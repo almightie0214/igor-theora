@@ -124,9 +124,62 @@ func caseFileProviderSwitchesOnExhausted(t *testing.T) {
 }
 
 func caseFileProviderSwitchesOnRejected(t *testing.T) {
+	t.Run("credential change clears only that account rejection", accountRejectedCredentials)
+	t.Run("settings reset retains exhaustion and cache", accountRejectedReset)
 	testHome(t)
 	for _, refresh := range []bool{false, true} {
 		t.Run(fmt.Sprint(refresh), func(t *testing.T) { checkRejectedSwitch(t, refresh) })
+	}
+}
+
+func accountRejectedCredentials(t *testing.T) {
+	p, calls := rejectingProvider(t)
+	assertRequestRejected(t, p)
+	assertRequestRejected(t, p)
+	assertAccountCalls(t, *calls, []string{"codex", "codex-2"})
+	file := p.files["codex"]
+	stamp := file.deniedStamp.Add(time.Minute)
+	writeProviderLogin(t, file.path, "codex", "codex", p.now().Add(24*time.Hour), stamp)
+	refresh := switchRequest()
+	refresh.Provider, refresh.Refresh = "codex", true
+	if _, err := p.Complete(t.Context(), refresh); !errors.Is(err, codex.ErrRefreshSkipped) {
+		t.Fatal("Refresh retried a rejected account", err)
+	}
+	assertAccountCalls(t, *calls, []string{"codex", "codex-2"})
+	assertRequestRejected(t, p)
+	assertRequestRejected(t, p)
+	assertAccountCalls(t, *calls, []string{"codex", "codex-2", "codex"})
+	p.accountResult(t.Context(), "codex", "codex", "fake-model", codex.Response{Status: "completed"}, nil)
+	assertRequestRejected(t, p)
+	assertAccountCalls(t, *calls, []string{"codex", "codex-2", "codex"})
+}
+
+func accountRejectedReset(t *testing.T) {
+	for _, kind := range []string{"usage", "credit", "model_unsupported"} {
+		t.Run(kind, func(t *testing.T) {
+			p, calls := rejectingProvider(t)
+			assertRequestRejected(t, p)
+			until := p.now().Add(time.Hour)
+			delete(p.state.Accounts, "codex-2")
+			if kind == "usage" {
+				p.quotas["codex-2"] = codex.Quota{Windows: []codex.QuotaWindow{{Label: "5h", UsedPercent: 100, ResetsAt: until}}}
+			} else {
+				p.state.Accounts["codex-2"] = accountState{State: "exhausted", Reason: kind + ": blocked", Until: until.Format(time.RFC3339)}
+			}
+			state := p.state.Accounts["codex-2"]
+			cache := p.state.CacheKeys["same-key"]
+			quota := p.quotas["codex-2"]
+			p.resetRejected()
+			if p.state.Accounts["codex-2"] != state || !reflect.DeepEqual(p.quotas["codex-2"], quota) || !reflect.DeepEqual(p.state.CacheKeys["same-key"], cache) {
+				t.Fatal("reset discarded exhaustion or cache")
+			}
+			_, err := p.Complete(t.Context(), switchRequest())
+			var exhausted *codex.ErrAccountExhausted
+			if !errors.As(err, &exhausted) {
+				t.Fatal("reset removed the request backoff", err)
+			}
+			assertAccountCalls(t, *calls, []string{"codex", "codex-2", "codex"})
+		})
 	}
 }
 

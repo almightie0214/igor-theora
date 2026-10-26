@@ -77,6 +77,7 @@ func newHostFixture(t *testing.T) (*engineHost, *hostModel) {
 	testHome(t)
 	h, err := newEngineHost(logs.logger())
 	designOK(t, err)
+	h.reader, _ = settingsFile(t)
 	h.revision = func() string { return "" }
 	h.checkUI = func(context.Context) error { return nil }
 	model := &hostModel{logs: logs, provider: h.provider, calls: make(chan codex.Request, 10), cancelled: make(chan string, 10), exit: make(chan struct{})}
@@ -91,7 +92,7 @@ func newHostFixture(t *testing.T) (*engineHost, *hostModel) {
 		role := engine.Role{Provider: "codex", Model: "fixture", ContextTokens: 200000}
 		deps := engine.Deps{Store: s, Git: hostGit{chatWriteGit: chatWriteGit{dir: cfg.Project.Path}}, Provider: model, Clock: chatWriteClock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}, Logger: logger,
 			ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts, HarnessContract: cfg.Project.HarnessContract,
-			Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role}, Revision: h.revision}
+			Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: role}, Revision: h.revision}
 		return deps, s.Close, nil
 	}
 	t.Cleanup(func() {

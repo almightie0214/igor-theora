@@ -48,7 +48,10 @@ func checkConfigUnknownKeys(t *testing.T) {
 			role := Role{Provider: "codex", Model: "custom", Effort: "high"}
 			c.Roles.Implementer, c.Roles.Maestro, c.Roles.Briefer = role, role, role
 		}},
-		{"role object window", `{"roles":{"implementer":{"context_tokens":-1}}}`, []string{"roles.implementer.context_tokens"}, func(c *Config) {}},
+		{"role object window", `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","context_tokens":-1}}}`, []string{"roles.implementer.context_tokens"}, func(c *Config) {
+			role := Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}
+			c.Roles.Implementer, c.Roles.Maestro, c.Roles.Briefer = role, role, role
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := Parse(path, []byte(tc.data))

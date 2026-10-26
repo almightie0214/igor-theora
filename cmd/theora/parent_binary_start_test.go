@@ -25,7 +25,7 @@ func inPlaceStartFailure(t *testing.T) {
 	role := engine.Role{Provider: "codex", Model: "fixture", ContextTokens: 200000}
 	deps := engine.Deps{Store: s, Git: repo, Provider: &chatWriteProvider{}, Clock: binaryStartClock{Clock: opts.clock, parent: ctx}, Logger: opts.logger,
 		ProjectPath: project, Branch: "main", BinaryPath: opts.binary, Revision: func() string { return head },
-		Limits: engineLimits(config.Default(project, "")), Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role}}
+		Limits: engineLimits(config.Default(project, "")), Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: role}}
 	calls := 0
 	opts.launch = func(binary string, _ []string, launch parentOptions, tail *childStderr) (int, error) {
 		calls++

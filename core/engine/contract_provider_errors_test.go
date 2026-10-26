@@ -43,6 +43,98 @@ func TestProviderAdmission(t *testing.T) {
 			checkProviderAdmission(t, tc.resp, tc.err, tc.pause)
 		})
 	}
+	for _, tc := range []struct {
+		name string
+		run  func(*testing.T)
+	}{
+		{"empty roles at startup", caseAdmissionEmptyRoles},
+		{"briefer unavailable at startup", func(t *testing.T) { caseAdmissionBriefer(t, false) }},
+		{"briefer unavailable after reload", func(t *testing.T) { caseAdmissionBriefer(t, true) }},
+		{"settings release auth pause", caseAdmissionAuthSettings},
+	} {
+		t.Run(tc.name, tc.run)
+	}
+}
+
+func caseAdmissionEmptyRoles(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	ready := f.e.settings()
+	f.deps.Roles = Roles{}
+	f.e = New(f.deps)
+	f.tick()
+	assertSetupAdmission(t, f, []string{"implementer", "reviewer", "maestro", "briefer"})
+	useSettings(f, ready)
+	f.done()
+	if len(readState(t, f).SetupNeeded) != 0 {
+		t.Fatal("setup observation survived valid roles")
+	}
+}
+
+func caseAdmissionBriefer(t *testing.T, reload bool) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	ready := f.e.settings()
+	missing := ready
+	missing.Roles.Briefer = Role{}
+	if reload {
+		useSettings(f, missing)
+	} else {
+		f.deps.Roles = missing.Roles
+		f.e = New(f.deps)
+	}
+	f.tick()
+	assertSetupAdmission(t, f, []string{"briefer"})
+	useSettings(f, ready)
+	f.done()
+	if len(readState(t, f).SetupNeeded) != 0 {
+		t.Fatal("login settings did not clear setup")
+	}
+}
+
+func assertSetupAdmission(t *testing.T, f *fixture, needed []string) {
+	if f.provider.requestCount() != 0 || len(f.runs("t1")) != 0 || !reflect.DeepEqual(readState(t, f).SetupNeeded, needed) {
+		t.Fatalf("unset roles admitted work: runs=%+v state=%+v", f.runs("t1"), readState(t, f))
+	}
+	writes := 0
+	f.e.deps.StateChanged = func() { writes++ }
+	if f.e.canStart() || f.e.canStart() || writes != 0 {
+		t.Fatal("unchanged setup admitted work or rewrote state", writes)
+	}
+}
+
+func caseAdmissionAuthSettings(t *testing.T) {
+	for _, provider := range []string{"codex", "claude"} {
+		t.Run(provider, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+				return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "denied"}
+			})
+			f.until(func() bool { return f.e.authPaused && len(f.e.active) == 0 })
+			f.tick()
+			if f.provider.count("t1/implementer") != 1 {
+				t.Fatal("unchanged auth retried")
+			}
+			next := f.e.settings()
+			next.Roles.Implementer.Provider = provider
+			useSettings(f, next)
+			if provider == "claude" {
+				f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+					return writeSubmit("t1.txt", "new provider\n"), nil
+				})
+				f.done()
+				if readState(t, f).AuthPaused != nil {
+					t.Fatal("settings did not clear auth observation")
+				}
+				return
+			}
+			f.until(func() bool { return f.provider.count("t1/implementer") == 2 && len(f.e.active) == 0 })
+			if !f.e.authPaused || f.e.canStart() || readState(t, f).AuthPaused == nil {
+				t.Fatal("same provider rejection did not pause the new version")
+			}
+		})
+	}
 }
 
 func checkRefreshAdmission(t *testing.T, resp codex.Response, cause error, paused bool) {

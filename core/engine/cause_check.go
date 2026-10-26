@@ -42,13 +42,17 @@ func (e *Engine) checkCause(ctx context.Context, a *attemptState, submit agent.S
 	if base == "" {
 		base = a.base
 	}
+	s, err := e.modelSettings(ctx, "review")
+	if err != nil {
+		return "", err
+	}
 	id, err := e.deps.Store.StartRun(ctx, store.Run{GoalID: store.LanesGoal, TaskID: store.LanesTask, ParentRun: a.runID,
 		Stage: "review", Attempt: a.task.Attempt, Round: a.round, Worktree: a.worktree,
 		BaseCommit: base, CandidateCommit: tree, StartedAt: e.deps.Clock.Now()})
 	if err != nil {
 		return "", err
 	}
-	spec, err := e.causeSpec(ctx, a, submit, fixed, id, base, tree)
+	spec, err := e.causeSpec(ctx, a, submit, fixed, id, base, tree, *s)
 	var result agent.Result
 	if err == nil {
 		result, err = agent.Run(ctx, spec)
@@ -83,7 +87,7 @@ func (e *Engine) storedCause(ctx context.Context, a *attemptState) (*agent.Cause
 	return nil, nil
 }
 
-func (e *Engine) causeSpec(ctx context.Context, a *attemptState, submit agent.Submit, fixed []int, id int64, base, tree string) (agent.Spec, error) {
+func (e *Engine) causeSpec(ctx context.Context, a *attemptState, submit agent.Submit, fixed []int, id int64, base, tree string, s Settings) (agent.Spec, error) {
 	stat, err := e.deps.Git.DiffStat(ctx, base, tree)
 	if err != nil {
 		return agent.Spec{}, err
@@ -102,7 +106,6 @@ func (e *Engine) causeSpec(ctx context.Context, a *attemptState, submit agent.Su
 			packet.OutsideAllowed = append(packet.OutsideAllowed, file)
 		}
 	}
-	s := e.settings()
 	model, l := agentModel(s, "cause"), s.Limits
 	spec := agent.Spec{Role: "cause", Worktree: a.worktree, BaseCommit: base, CandidateCommit: tree,
 		ProjectContracts: filepath.Join(e.deps.ProjectPath, ".theora"), HarnessContract: e.deps.HarnessContract, RoleContracts: e.deps.RoleContractsDir,

@@ -186,10 +186,8 @@ func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Lo
 		return engine.Deps{}, err
 	}
 	provider := newProvider()
-	if err := checkRoleClients(ctx, cfg.Roles, provider); err != nil {
-		return engine.Deps{}, err
-	}
-	roles, err := runRoles(ctx, cfg.Roles, cfg.Models, liveRoleWindows(ctx, func(name string) (*codex.Client, error) { return provider.client(ctx, name) }), logger)
+	available := roleProviders(ctx, provider.client)
+	roles, err := runRoles(ctx, cfg.Roles, cfg.Models, available, liveRoleWindows(ctx, func(name string) (*codex.Client, error) { return provider.client(ctx, name) }), logger)
 	if err != nil {
 		return engine.Deps{}, err
 	}
@@ -260,7 +258,11 @@ func attachGoalRegistration(deps *engine.Deps, issues *goalIssues) {
 	}
 }
 
-func runRoles(ctx context.Context, roles config.Roles, models config.Models, live func(string) (map[string]int, error), logger *slog.Logger) (engine.Roles, error) {
+func runRoles(ctx context.Context, roles config.Roles, models config.Models, available map[string]bool, live func(string) (map[string]int, error), logger *slog.Logger) (engine.Roles, error) {
+	if err := ctx.Err(); err != nil {
+		return engine.Roles{}, err
+	}
+	roles = availableRoles(roles, available)
 	catalog, err := runRoleCatalog(ctx, roles, models, live, logger)
 	if err != nil {
 		return engine.Roles{}, err
@@ -271,7 +273,7 @@ func runRoles(ctx context.Context, roles config.Roles, models config.Models, liv
 		role config.Role
 		dest *engine.Role
 	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}, {"maestro", roles.Maestro, &result.Maestro}, {"briefer", roles.Briefer, &result.Briefer}, {"curator", roles.Curator, &result.Curator}, {"retro", roles.Retro, &result.Retro}, {"checker", roles.Checker, &result.Checker}} {
-		if (entry.name == "curator" || entry.name == "retro" || entry.name == "checker") && entry.role.Provider == "" {
+		if entry.role.Provider == "" {
 			continue
 		}
 		resolved, err := resolveRoleList(entry.name, entry.role, catalog, true, logger)
@@ -364,12 +366,13 @@ type fileProvider struct {
 }
 
 type providerFile struct {
-	mu      sync.Mutex
-	path    string
-	stamp   time.Time
-	current *codex.Client
-	auth    *codex.Auth
-	checked time.Time
+	mu          sync.Mutex
+	path        string
+	stamp       time.Time
+	current     *codex.Client
+	auth        *codex.Auth
+	checked     time.Time
+	deniedStamp time.Time // Provider mutex; credential version that was rejected.
 }
 
 func newFileProvider(project string, logger *slog.Logger) *fileProvider {

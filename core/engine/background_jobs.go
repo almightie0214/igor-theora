@@ -31,7 +31,7 @@ type backgroundJob struct {
 
 // The caller owns admission and persistence under e.mu; workers never clear slots.
 func (e *Engine) startBackground(ctx context.Context, slot **backgroundJob, j *backgroundJob, work func(context.Context) error) {
-	workCtx, cancel := context.WithCancel(ctx)
+	workCtx, cancel := context.WithCancel(context.WithValue(ctx, modelSettingsKey{}, e.settings()))
 	j.cancel, j.done = cancel, make(chan error, 1)
 	*slot = j
 	go func() {

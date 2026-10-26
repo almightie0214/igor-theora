@@ -191,7 +191,7 @@ func checkParseMatchesLoad(t *testing.T) {
 func checkSaveRetro(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "theora.json")
-	original := []byte(`{"roles": {"retro": {}}, "limits": {"max_attempts":7}, "tools": {"run_allow":[["go"]]}}`)
+	original := []byte(`{"roles": {"retro": {"provider":"codex","model":"custom","effort":"high"}}, "limits": {"max_attempts":7}, "tools": {"run_allow":[["go"]]}}`)
 	if err := os.WriteFile(path, original, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ const listJSON = `[{"provider":"xai","model":"grok-4.7","effort":"high"},{"provi
 func checkAmbiguousTopLevelKeys(t *testing.T) {
 	for _, tc := range []struct{ name, text, key string }{
 		{"duplicate limits", `{"limits":{"max_attempts":7},"limits":{"max_fix_rounds":5}}`, "limits"},
-		{"nonstandard roles", `{"ROLES":{"reviewer":{"effort":"low"}}}`, "ROLES"},
+		{"nonstandard roles", `{"ROLES":{"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}}}`, "ROLES"},
 		{"folded unknown duplicates", `{"extra":1,"EXTRA":2}`, "EXTRA"},
 		{"nonstandard folded roles", `{"roleſ":{}}`, "roleſ"},
 	} {
@@ -287,13 +287,14 @@ func rolesFile(t *testing.T, text string) (string, Config, string) {
 }
 
 func checkSaveRoleKeepsOtherKeys(t *testing.T) {
-	text := `{"project": { "branch" : "main" }, "limits": {"max_attempts" : 7}, "tools": { "run_allow": [["go"]] }, "roles": {"implementer":{"model":"custom"}, "reviewer": { "effort" : "low" }, "curator": {}, "retro": {}}}`
+	text := `{"project": { "branch" : "main" }, "limits": {"max_attempts" : 7}, "tools": { "run_allow": [["go"]] }, "roles": {"implementer":{"provider":"codex","model":"custom","effort":"high"}, "reviewer": { "provider":"codex", "model":"gpt-6.1-sol", "effort" : "low" }, "curator": {"provider":"codex","model":"custom","effort":"high"}, "retro": {"provider":"codex","model":"custom","effort":"high"}}}`
 	path, cfg, _ := rolesFile(t, text)
 	for _, name := range []string{"implementer", "maestro", "briefer", "retro"} {
 		before := cfg.Roles.Implementer.Entries()
 		next := append([]Role{}, before...)
 		next[0].Effort = "max"
 		if name == "retro" {
+			before = cfg.Roles.Retro.Entries()
 			next = []Role{}
 		}
 		revision, err := SaveRole(path, name, before, next)
@@ -321,8 +322,7 @@ func checkSaveRoleKeepsOtherKeys(t *testing.T) {
 func checkSaveRoleConflict(t *testing.T) {
 	path, cfg, revision := rolesFile(t, `{}`)
 	before := cfg.Roles.Reviewer.Entries()
-	next := append([]Role{}, before...)
-	next[0].Model = "new"
+	next := []Role{{Provider: "codex", Model: "new", Effort: "high"}}
 	if _, err := SaveShownModels(path, Models{Shown: []string{"codex:other"}}, revision); err != nil {
 		t.Fatal(err)
 	}

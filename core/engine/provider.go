@@ -113,8 +113,11 @@ func (e *Engine) stopForAuth(task string, run int64, stage, provider string, cau
 		e.authModel = models[0]
 	}
 	e.authStamp = e.authTime()
+	e.settingsMu.Lock()
+	e.authVersion = e.settingsVersion
+	e.settingsMu.Unlock()
 	e.stateAuth(true, provider)
-	e.deps.Logger.Warn("provider rejected; fix auth (theora login) or roles model, then restart theora run", "task", task, "run", run, "stage", stage, "error", cause.Error())
+	e.deps.Logger.Warn("provider rejected; fix auth (theora login) or roles model", "task", task, "run", run, "stage", stage, "error", cause.Error())
 }
 
 func (e *Engine) authTime() time.Time {
@@ -190,13 +193,18 @@ func (e *Engine) providerAuthTime(provider string) time.Time {
 func (e *Engine) canStart() bool {
 	e.providerMu.Lock()
 	defer e.providerMu.Unlock()
+	e.settingsMu.Lock()
+	roles, version := e.deps.Roles, e.settingsVersion
+	e.settingsMu.Unlock()
+	needed := setupRoles(roles)
+	e.stateSetup(needed)
 	if e.authPaused {
 		stamp := e.authTime()
-		if stamp.IsZero() || stamp.Equal(e.authStamp) {
+		if version == e.authVersion && (stamp.IsZero() || stamp.Equal(e.authStamp)) {
 			return false
 		}
 		e.authPaused = false
 		e.stateAuth(false, "")
 	}
-	return !e.deps.Clock.Now().Before(e.startAfter)
+	return len(needed) == 0 && !e.deps.Clock.Now().Before(e.startAfter)
 }

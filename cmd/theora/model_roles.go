@@ -80,40 +80,32 @@ func resolveRoleList(name string, role config.Role, catalogs map[string]map[stri
 	return result, nil
 }
 
-func checkRoleClients(ctx context.Context, roles config.Roles, p *fileProvider) error {
-	lists := []config.Role{roles.Implementer, roles.Reviewer, roles.Maestro, roles.Briefer}
-	checked := make(map[string]error)
-	for _, role := range lists {
-		for _, entry := range role.Entries() {
-			if _, found := checked[entry.Provider]; found {
-				continue
-			}
-			_, err := p.client(ctx, entry.Provider)
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			checked[entry.Provider] = err
-			var exhausted *codex.ErrAccountExhausted
-			if err != nil && !errors.As(err, &exhausted) {
-				p.logger.Info("role provider unavailable at start", "provider", entry.Provider, "error", err)
-			}
+func roleProviders(ctx context.Context, client func(context.Context, string) (*codex.Client, error)) map[string]bool {
+	available := make(map[string]bool)
+	for _, provider := range codex.Providers {
+		_, err := client(ctx, provider.ID)
+		var exhausted *codex.ErrAccountExhausted
+		// Exhaustion is a request-time backoff, not missing setup (§8.4).
+		if err == nil || errors.As(err, &exhausted) {
+			available[provider.ID] = true
 		}
 	}
-	for _, role := range lists {
-		if !listHasClient(role, checked) {
-			return checked[role.Provider]
-		}
-	}
-	return nil
+	return available
 }
 
-func listHasClient(role config.Role, checked map[string]error) bool {
-	for _, entry := range role.Entries() {
-		var exhausted *codex.ErrAccountExhausted
-		// A restored exhaustion still passes start; it remains a request-time backoff (§8.4).
-		if err := checked[entry.Provider]; err == nil || errors.As(err, &exhausted) {
-			return true
+func availableRoles(roles config.Roles, available map[string]bool) config.Roles {
+	for _, role := range []*config.Role{&roles.Implementer, &roles.Reviewer, &roles.Maestro, &roles.Briefer, &roles.Curator, &roles.Retro, &roles.Checker} {
+		var entries []config.Role
+		for _, entry := range role.Entries() {
+			if available[entry.Provider] {
+				entries = append(entries, entry)
+			}
+		}
+		*role = config.Role{}
+		if len(entries) > 0 {
+			*role = entries[0]
+			role.Fallback = entries[1:]
 		}
 	}
-	return false
+	return roles
 }

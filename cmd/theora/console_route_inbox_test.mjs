@@ -71,6 +71,38 @@ async function checkInbox() {
 }
 await checkInbox();
 
+async function checkFirstSetup() {
+ const providers=[{id:'codex',name:'Codex',login:true,key:false,connected:true}];
+ run(`t=(id,...args)=>id.replace(/\\{(\\d+)\\}/g,(_,n)=>args[n]??'')`);
+ snapshot.providers=providers.map(provider=>({...provider,connected:false}));
+ snapshot.engine.setup_needed=['implementer','reviewer','maestro','briefer'];
+ snapshot.inbox=[{key:'existing',kind:'push_failed',title:'existing notice'}];
+ await move('/tasks');await push();if($('inbox').hidden)$('bell').click();
+ const setup=()=>document.querySelector('#inbox [data-setup]');
+ assert.equal(document.querySelector('#inbox .inbox-item'),setup(),'setup must be first');
+ assert.match(setup().textContent,/처음 설정/);
+ assert.deepEqual(setup().querySelectorAll('a').map(a=>a.getAttribute('href')),['/settings/accounts','/settings/roles']);
+ assert.match(setup().textContent,/구현자 · 검토자 · 조율자 · 보고자/);
+ assert.equal($('inbox-count').textContent,'2');
+ snapshot.providers=providers;await push();
+ assert.deepEqual(setup().querySelectorAll('a').map(a=>a.getAttribute('href')),['/settings/roles']);
+ apiOverrides.set('/api/settings',{roles:{},models:{},accounts:[],telegram:{}});
+ apiOverrides.set('/api/settings/models',{});
+ setup().querySelector('a').click();await flush();
+ assert.equal(location.pathname,'/settings/roles');
+ await move('/tasks');apiOverrides.delete('/api/settings');apiOverrides.delete('/api/settings/models');
+ snapshot.engine.setup_needed=['reviewer'];await push();
+ assert.match(setup().textContent,/검토자/);assert.doesNotMatch(setup().textContent,/구현자|조율자|보고자/);
+ snapshot.engine.setup_needed=[];await push();
+ assert.equal(setup(),null);assert.equal($('inbox-count').textContent,'1');
+ snapshot.providers=[];await push();
+ assert.deepEqual(setup().querySelectorAll('a').map(a=>a.getAttribute('href')),['/settings/accounts']);
+ snapshot.providers=providers;snapshot.inbox=[];await push();run('t=id=>id');
+ assert.equal(setup(),null);assert.equal($('inbox-count').hidden,true);
+ console.log('PASS first setup: first inbox item, only missing account/role steps and links, role names and count, completion removes item');
+}
+await checkFirstSetup();
+
 async function checkTaskInboxNavigation() {
  snapshot.inbox=[{kind:'blocked',key:'task-open',goal:'g',task:'t',text:'needs attention'}];
  await move('/design/1?source=B');$('bell').click();

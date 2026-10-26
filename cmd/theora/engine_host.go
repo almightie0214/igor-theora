@@ -139,6 +139,7 @@ func (h *engineHost) buildProject(ctx context.Context, cfg config.Config, logger
 func (h *engineHost) loadSettings(ctx context.Context) error {
 	if h.reader == nil {
 		h.reader = newSettingsReader(h.logger, h.provider.client)
+		h.reader.accept = h.provider.resetRejected
 	}
 	settings, version, err := h.reader.reload(ctx)
 	if err != nil || version == h.version {
@@ -448,6 +449,17 @@ func (h *engineHost) writeStateLocked() error {
 		}
 		if row.Observation.Rebuild != nil {
 			state.Rebuild = row.Observation.Rebuild
+		}
+	}
+	h.settingsMu.RLock()
+	roles := h.settings.Roles
+	h.settingsMu.RUnlock()
+	for _, entry := range []struct {
+		name string
+		role engine.Role
+	}{{"implementer", roles.Implementer}, {"reviewer", roles.Reviewer}, {"maestro", roles.Maestro}, {"briefer", roles.Briefer}} {
+		if entry.role.Model == "" {
+			state.SetupNeeded = append(state.SetupNeeded, entry.name)
 		}
 	}
 	data, err := json.Marshal(struct {

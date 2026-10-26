@@ -117,7 +117,7 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 	testHome(t)
 	dir, _, _, h := writeConsole(t)
 	path := settingsFileIn("theora.json")
-	writeTestFile(t, path, `{"roles":{"maestro":{},"curator":{},"retro":{},"checker":{}}}`)
+	writeTestFile(t, path, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"maestro":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"curator":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"retro":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"checker":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}}`)
 	settings, err := consoleSettings(dir)
 	if err != nil || len(settings["roles"].(map[string][]config.Role)) != 7 {
 		t.Fatal(settings, err)
@@ -202,7 +202,7 @@ func caseConsoleCacheSettings(t *testing.T) {
 	testHome(t)
 	dir, s, c, h := cacheConsole(t)
 	path := settingsFileIn("theora.json")
-	original := `{"roles": {"implementer": {"model":"custom"}}, "limits": {"max_attempts": 7}, "tools": {"run_allow": [["go"]]}}`
+	original := `{"roles": {"implementer": {"provider":"codex","model":"custom","effort":"high"}}, "limits": {"max_attempts": 7}, "tools": {"run_allow": [["go"]]}}`
 	writeTestFile(t, path, original)
 	wakes := 0
 	c.wakeEngine = func(project, address string) {
@@ -457,9 +457,6 @@ func cacheConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Han
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := config.Save(path, config.Default(dir, config.DefaultRoles(dir))); err != nil {
-		t.Fatal(err)
-	}
 	s, err := store.Open(filepath.Join(dir, "test.sqlite3"))
 	if err != nil {
 		t.Fatal(err)
@@ -474,7 +471,7 @@ func caseSaveLimitsKeepsOtherKeys(t *testing.T) {
 	testHome(t)
 	dir, _, c, h := limitsConsole(t)
 	path := settingsFileIn("theora.json")
-	original := `{"roles": {"implementer": {"model":"custom"}}, "limits": {"max_attempts": 7}, "tools": {"run_allow": [["go"]]}}`
+	original := `{"roles": {"implementer": {"provider":"codex","model":"custom","effort":"high"}}, "limits": {"max_attempts": 7}, "tools": {"run_allow": [["go"]]}}`
 	writeTestFile(t, path, original)
 	wakes := 0
 	c.wakeEngine = func(project, address string) {
@@ -568,9 +565,6 @@ func limitsConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Ha
 	configProject(t, dir)
 	path := settingsFileIn("theora.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := config.Save(path, config.Default(dir, config.DefaultRoles(dir))); err != nil {
 		t.Fatal(err)
 	}
 	s, err := store.Open(filepath.Join(dir, "test.sqlite3"))

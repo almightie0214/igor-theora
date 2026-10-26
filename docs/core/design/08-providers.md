@@ -143,7 +143,7 @@ Chat Completions SSE는 event 이름 없는 `data:` frame을 읽으며 `[DONE]`�
 | 구독 사용량 정지 | §8.5대로 (계정, 모델)만 건너뜀. 계정 상태를 exhausted로 쓰지 않음 |
 | 모델 미지원 | 계정 전체 exhausted, 지금+1시간, reason `model_unsupported: <본문>`; 다음 계정·항목 |
 | API 크레딧 소진 | 계정 전체 exhausted, 지금+1시간, reason `credit: <본문>`; 다음 계정·항목 |
-| 거부·일반 failed | 계정 rejected, 다음 계정·항목. 자식 수명 동안 유지 |
+| 거부·일반 failed | 계정 rejected, 다음 계정·항목. 성공적으로 적용한 홈 설정 판본 변경 또는 해당 계정 자격 파일 시각 변경까지 유지 |
 | 창 부족(대상 창 < NeedsWindow) | 보내지 않고 `ErrWindowTooSmall` 반환, 전환 없음 |
 | context 초과·모델 요청 일시 장애·ctx 취소·observer 실패·기타 오류 | 그대로 반환, 전환 없음 |
 
@@ -151,7 +151,7 @@ failed 중 `context_length_exceeded`는 전환하지 않고, 사용량 code 세 
 
 한 Complete에서 거부 등은 계정 단위, 사용량은 (계정, 모델) 단위로 중복 시도를 막는다. 남은 대상이 없고 사용량/소진으로 막힌 대상이 하나라도 있으면 `Response{Tried}`와 `ErrAccountExhausted`다. Until은 대상별 막힘 시각 중 가장 이른 아는 값이며 모르면 zero다. 거부뿐이면 이번 마지막 거부/failed를 반환하고 시도 자체가 없으면 첫 provider의 not logged in 거부다. 전환 전 SSE failed의 provider·model·account·ErrorCode·Usage는 Tried에 남기되 Items는 대화에 넣지 않는다. 마지막이 오류여도 Tried를 돌려준다. 사용량·예산 반영은 §7을 따른다.
 
-`theora run`은 implementer·reviewer·maestro·briefer 각각 목록 provider 중 하나라도 Client를 만들 수 있으면 시작한다. 복원된 `ErrAccountExhausted`도 시작 검사에서는 통과다. 빠진 provider는 INFO `role provider unavailable at start`이며 curator·retro는 이 검사에 넣지 않는다.
+`theora run`의 역할 해석은 쓸 수 있는 계정이 있는 provider의 항목만 창 계산에 넘긴다. 계정 있는 항목이 없으면 그 역할은 미설정이며 엔진 시작을 막지 않는다. 계정 있는 항목의 창을 모두 모르면 설정 오류다. implementer·reviewer·maestro·briefer가 모두 설정돼야 새 실행을 시작하며 빠진 역할은 run.state의 `setup_needed`로 안내한다. 로그인·로그아웃으로 계정이 있는 provider 집합이 바뀌면 역할을 다시 푼다. 비교처럼 모델을 고정해 저장하는 경로는 계정 유무로 항목을 빼지 않는다.
 
 **Refresh 계정 고정.** 모든 provider의 Refresh는 역할 모델 사슬을 돌지 않고 CacheKey(없으면 RunID)의 마지막 계정 하나만 쓴다. 기록 없음·provider/model 불일치·계정 rejected/exhausted·그 계정과 모델의 quotaSkip이면 보내지 않고 `codex.ErrRefreshSkipped`다. 요청의 model·effort·service tier는 되덮지 않는다. CacheTTL은 본 요청과 같이 Claude는 `5m`, 다른 provider는 빈 값으로 고정한다. reasoning 필터는 그대로 적용하되 계정 상태·cache_keys·reasoning 계정 기록·Tried를 바꾸거나 다른 계정·모델로 전환하지 않는다. 이 읽기는 본 대화의 진행이나 계정 거부 판정이 아니기 때문이다. compaction delta와 Refresh는 모두 계정 기록을 읽기만 한다.
 
@@ -163,7 +163,7 @@ CacheKey(없으면 RunID)별로 provider→마지막 계정 `accounts`와 계정
 
 **상태 파일.** 홈 `~/.theora/data/accounts.state`(0600, temp+rename)는 `accounts`의 state(active/exhausted/rejected)·until·reason·at과 `cache_keys`의 마지막 account·model·provider별 accounts·switched_providers·at을 담는다. 상태/캐시 기록이 바뀔 때 쓰며 쓸 때 7일 넘은 cache key를 버린다. 자식 시작은 아직 유효한 `model_unsupported: ` 소진과 cache key만 되살린다. rejected·credit 소진·active는 되살리지 않고 사용량은 quotas 표에서 읽는다. accounts가 없는 기록은 switched=true면 Codex·xAI 전환됨, 아니면 model이 있을 때 마지막 account의 provider를 기록하는 방식으로 읽고 다음 쓰기에는 현재 모양으로 쓴다. 쓰기 실패는 WARN이며 요청 결과는 바꾸지 않는다. 전환은 `provider account switch` 또는 `provider model switch` INFO(reason exhausted/rejected/quota, scrub한 사유 최대 200 rune)와 상태 저장·wake로 드러낸다.
 
-근거 구현: [계정 파일·순서](../../../cmd/theora/account_files.go), [등록·삭제](../../../cmd/theora/account_login.go), [선택·결과](../../../cmd/theora/account_switch.go), [상태·reasoning](../../../cmd/theora/account_state.go), [시작 검사](../../../cmd/theora/model_roles.go).
+근거 구현: [계정 파일·순서](../../../cmd/theora/account_files.go), [등록·삭제](../../../cmd/theora/account_login.go), [선택·결과](../../../cmd/theora/account_switch.go), [상태·reasoning](../../../cmd/theora/account_state.go), [역할 해석](../../../cmd/theora/model_roles.go).
 
 ### 8.5 사용량·한도·크레딧·프로필
 
@@ -211,7 +211,7 @@ fileProvider가 전환할 대상을 다 살핀 뒤 engine의 observedProvider가
 
 Refresh는 결과를 그대로 반환하며 backoff·startAfter·인증 대기를 만들거나 지우지 않는다. 채팅 모델 판정도 observedProvider 밖에서 실행하여 같은 admission 상태를 바꾸지 않는다. 보조 캐시 읽기·판정의 실패가 본 작업의 admission 상태를 바꾸면 안 되기 때문이다.
 
-대기는 거부한 역할 목록의 provider 자격 파일(기본과 n ≥ 2 번호 파일)의 mtime 최댓값을 본다. 로그인·계정 추가 뒤 wake로 자격 변경을 다시 검사해 풀며 목록 밖 provider·표시 파일·로그인 임시 파일은 해제 신호가 아니다. 역할 설정만 바꾸는 것은 인증 대기를 풀지 않는다. stage design과 assistant는 입력 모델 snapshot의 provider 자격 변경으로 풀린다. design_review는 reviewer, maestro는 maestro 역할 목록 provider의 자격 변경으로 풀린다.
+대기는 거부한 역할 목록의 provider 자격 파일(기본과 n ≥ 2 번호 파일)의 mtime 최댓값을 본다. 로그인·계정 추가 뒤 wake로 자격 변경을 다시 검사해 풀며 목록 밖 provider·표시 파일·로그인 임시 파일은 자격 변경 신호가 아니다. 성공적으로 적용한 홈 설정 판본이 바뀌어도 인증 대기를 푼다. 요청의 rejected·소진은 연결 계정의 부재가 아니며 provider 집합이나 역할을 비우지 않는다. fileProvider의 계정 rejected도 이 판본 변경에서만 전체 해제하고, 해당 계정 자격 파일 시각이 바뀌면 그 계정의 rejected만 해제한다. 사용량·크레딧·모델 미지원 소진과 캐시 기록은 유지한다. 같은 판본 wake·잘못된 설정·Refresh만으로는 rejected를 해제하지 않는다. 다른 provider로 바꾸거나 같은 provider를 유지해도 새 판본의 첫 기존 요청이 결과를 정하며, 다시 거부되면 다시 멈춘다. stage design과 assistant는 입력 모델 snapshot의 provider 자격을, design_review는 reviewer, maestro는 maestro 역할 목록 provider의 자격을 검사한다.
 
 ctx가 취소되지 않은 provider 오류는 상태 코드·scrub한 본문을 포함한 `provider_error` note로 run에 남긴다. 최종 응답의 provider·model·account와 전환 전 Tried를 구분해 기록하며, 사건 기록·사용량·예산의 정본은 §7이다.
 
