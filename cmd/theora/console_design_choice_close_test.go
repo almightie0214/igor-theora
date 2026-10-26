@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -75,5 +78,54 @@ func caseConsoleDesignChoiceClose(t *testing.T) {
 	designStatus(t, consolePost(h, "/design/send?project="+id, fmt.Sprintf(`{"chat":%d,"text":"일반 메시지"}`, q.ChatID)), 200, "")
 	if len(wakes) != 2 || wakes[1] != b {
 		t.Fatal("following send must wake only the target project once", wakes)
+	}
+	t.Run("snapshot", checkConsoleChoiceSnapshot)
+}
+
+func checkConsoleChoiceSnapshot(t *testing.T) {
+	for _, outcome := range []string{"close", "answer"} {
+		t.Run(outcome, func(t *testing.T) {
+			dir, s, _, h := writeConsole(t)
+			writer, err := store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
+			designOK(t, err)
+			defer writer.Close()
+			ctx := contractContext(t)
+			at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+			q, err := s.AcceptDesignTurn(ctx, 0, store.DesignTurnInput{Text: "ask", AcceptsChoices: true}, at)
+			designOK(t, err)
+			card := json.RawMessage(`{"questions":[{"title":"방향","options":[{"id":"a","label":"수정"}]}]}`)
+			designOK(t, s.AnswerDesignTurn(ctx, q.ID, 0, "choose", store.DesignTurnMeta{Decision: card}, at))
+			committed := false
+			readChat := func(ctx context.Context, id int64) (store.DesignChat, []store.DesignDelivery, error) {
+				chat, deliveries, err := s.DesignChatSnapshot(ctx, id)
+				designOK(t, err)
+				if outcome == "close" {
+					err = writer.CloseDesignChoice(ctx, id, q.ID, at)
+				} else {
+					_, err = writer.AnswerDesignChoice(ctx, id, q.ID, []store.DesignAnswer{{OptionID: "a"}}, store.DesignTurnInput{RequestID: "answer"}, at)
+				}
+				designOK(t, err)
+				committed = true
+				return chat, deliveries, nil
+			}
+			path := fmt.Sprintf("/api/design/%d", q.ChatID)
+			row, err, code := consoleDesignChat(httptest.NewRequest("GET", path, nil).WithContext(ctx), s, q.ChatID, readChat)
+			designOK(t, err)
+			if code != 200 || !committed {
+				t.Fatal("detail did not consume the snapshot read", code, committed)
+			}
+			turns := row["turns"].([]consoleRow)
+			if row["chat"].(consoleRow)["pending_choice"] != q.ID || len(turns) != 1 || turns[0]["choice_closed_at"] != nil {
+				t.Fatal("detail mixed card verdict with later turns", row)
+			}
+			next := designRead(t, h, path)
+			current := next["turns"].([]any)
+			if next["chat"].(map[string]any)["pending_choice"] != float64(0) {
+				t.Fatal("competing write was not committed", next)
+			}
+			if outcome == "close" && current[0].(map[string]any)["choice_closed_at"] != at.Format(time.RFC3339) || outcome == "answer" && (len(current) != 2 || current[1].(map[string]any)["kind"] != "answer") {
+				t.Fatal("detail did not read the next card state", next)
+			}
+		})
 	}
 }

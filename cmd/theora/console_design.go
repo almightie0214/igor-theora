@@ -219,17 +219,21 @@ func consoleDesignDetail(r *http.Request, s *store.Store) (any, error, int) {
 	if !ok {
 		return nil, errors.New("not found"), 404
 	}
-	return consoleDesignChat(r, s, id)
+	return consoleDesignChat(r, s, id, s.DesignChatSnapshot)
 }
 
-func consoleDesignChat(r *http.Request, s *store.Store, id int64) (consoleRow, error, int) {
+func consoleDesignChat(r *http.Request, s *store.Store, id int64, readChat func(context.Context, int64) (store.DesignChat, []store.DesignDelivery, error)) (consoleRow, error, int) {
 	ctx := r.Context()
-	c, turns, err := s.DesignChat(ctx, id)
+	c, deliveries, err := readChat(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errors.New("not found"), 404
 	}
 	if err != nil {
 		return nil, err, 500
+	}
+	turns := make([]store.DesignTurn, len(deliveries))
+	for i, d := range deliveries {
+		turns[i] = d.DesignTurn
 	}
 	stopping, err := designStopping(ctx, s, turns)
 	if err != nil {
@@ -238,10 +242,6 @@ func consoleDesignChat(r *http.Request, s *store.Store, id int64) (consoleRow, e
 	cleaning := false
 	rows := []consoleRow{}
 	uncached, cached, output := 0, 0, 0
-	deliveries, err := s.DesignDeliveries(ctx, id)
-	if err != nil {
-		return nil, err, 500
-	}
 	for _, d := range deliveries {
 		t := d.DesignTurn
 		row, err := designTurnRow(t, stopping[t.RunID])

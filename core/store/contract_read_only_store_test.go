@@ -27,6 +27,7 @@ func TestReadOnlyStore(t *testing.T) {
 		{"StoreReadOnly", checkStoreReadOnly},
 		{"ReadOnlyBeforeExecutionSchema", checkReadOnlyBeforeExecutionSchema},
 		{"DesignDeliveriesReadOnly", checkDesignDeliveriesReadOnly},
+		{"DesignChoiceSnapshot", checkDesignChoiceSnapshot},
 		{"GoalCardSnapshot", checkGoalCardSnapshot},
 		{"GoalCardErrors", checkGoalCardErrors},
 	} {
@@ -478,6 +479,76 @@ func checkReadOnlyFiles(t *testing.T, path string, before []os.DirEntry) {
 		if !known[file.Name()] && file.Name() != filepath.Base(path)+"-wal" && file.Name() != filepath.Base(path)+"-shm" {
 			t.Fatalf("read created unexpected file %s", file.Name())
 		}
+	}
+}
+
+func checkDesignChoiceSnapshot(t *testing.T) {
+	for _, action := range []string{"close", "answer"} {
+		t.Run(action, func(t *testing.T) { checkDesignChoiceRead(t, action) })
+	}
+}
+
+func checkDesignChoiceRead(t *testing.T, action string) {
+	ctx, cancel := context.WithCancel(context.Background())
+	if deadline, ok := t.Deadline(); ok {
+		cancel()
+		ctx, cancel = context.WithDeadline(context.Background(), deadline)
+	}
+	defer cancel()
+	path := filepath.Join(t.TempDir(), "choice.sqlite3")
+	writer, err := Open(path)
+	designError(t, err, nil)
+	defer writer.Close()
+	d, queued, run := choiceSource(t, writer)
+	publishChoice(t, writer, d, run)
+	_, err = writer.CancelDesignQueue(ctx, d.ChatID, queued.ID, queued.EditVersion, designAt())
+	designError(t, err, nil)
+	before, turnsBefore, err := writer.DesignChatSnapshot(ctx, d.ChatID)
+	designError(t, err, nil)
+	if before.PendingChoiceID != d.ID || !before.Pending || len(turnsBefore) != 2 || !turnsBefore[0].ChoiceClosedAt.IsZero() || turnsBefore[1].Kind == "answer" {
+		t.Fatal("fixture requires an unanswered open card", before, turnsBefore)
+	}
+	reader, err := OpenReadOnly(path)
+	designError(t, err, nil)
+	defer reader.Close()
+	updated := false
+	var answer DesignDelivery
+	wrapGoalCardRead(t, reader, path, "FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE t.chat_id=? ORDER BY t.id", func() {
+		updated = true
+		if action == "close" {
+			designError(t, writer.CloseDesignChoice(ctx, d.ChatID, d.ID, designAt()), nil)
+		} else {
+			answer, err = writer.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "a"}, {Text: "free"}}, DesignTurnInput{RequestID: "snapshot-answer"}, designAt())
+			designError(t, err, nil)
+		}
+	})
+	chat, turns, err := reader.DesignChatSnapshot(ctx, d.ChatID)
+	designError(t, err, nil)
+	if !updated || !reflect.DeepEqual(chat, before) || !reflect.DeepEqual(turns, turnsBefore) {
+		t.Fatalf("mixed choice snapshot after %s: chat=%+v turns=%+v; want %+v %+v; updated=%t", action, chat, turns, before, turnsBefore, updated)
+	}
+	after, turnsAfter, err := writer.DesignChatSnapshot(ctx, d.ChatID)
+	designError(t, err, nil)
+	if after.PendingChoiceID != 0 {
+		t.Fatal("writer left card pending", after)
+	}
+	checkDesignChoiceCommit(t, action, after, turnsAfter, d.ID, answer.ID)
+	chat, turns, err = reader.DesignChatSnapshot(ctx, d.ChatID)
+	designError(t, err, nil)
+	if !reflect.DeepEqual(chat, after) || !reflect.DeepEqual(turns, turnsAfter) {
+		t.Fatalf("next choice snapshot missed %s commit: chat=%+v turns=%+v; want %+v %+v", action, chat, turns, after, turnsAfter)
+	}
+}
+
+func checkDesignChoiceCommit(t *testing.T, action string, chat DesignChat, turns []DesignDelivery, source, answer int64) {
+	if action == "close" {
+		if chat.Pending || len(turns) != 2 || !turns[0].ChoiceClosedAt.Equal(designAt()) {
+			t.Fatal("close did not persist", chat, turns)
+		}
+		return
+	}
+	if len(turns) != 3 || turns[2].ID != answer || turns[2].Kind != "answer" || turns[2].SourceTurnID == nil || *turns[2].SourceTurnID != source || len(turns[2].Answers) == 0 {
+		t.Fatal("answer did not persist", answer, turns)
 	}
 }
 
