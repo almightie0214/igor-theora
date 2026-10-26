@@ -1,33 +1,33 @@
 .board-graph{width:100%;max-width:100%;min-width:0}
-.graph-goal{min-width:0;max-width:100%;margin-bottom:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg-sub)}
+.graph-goal{min-width:0;max-width:100%;margin-bottom:12px;border:1px solid var(--p-graph-goal-line);border-radius:8px;background:var(--p-graph-goal-bg)}
 .graph-scroll{width:100%;max-width:100%;min-width:0;overflow-x:auto}
 .board-graph svg{display:block}
 .graph-scroll foreignObject{overflow:visible}
 .graph-label{color:var(--muted);font-size:12px;display:flex;align-items:center;gap:8px;min-width:0;padding:4px 8px;flex-wrap:wrap}
 .graph-label .clip{min-width:0;max-width:100%}
 .goal-wait{flex:none}
-.graph-edge{fill:none;stroke:var(--line-strong);stroke-width:1}
+.graph-edge{fill:none;stroke:var(--p-graph-edge-line);stroke-width:1}
 .graph-edge.wait{stroke-dasharray:3 4}
 .graph-edge.cross{stroke-dasharray:5 4}
 .graph-edge.tip{stroke-dasharray:none}
 .graph-overlay{pointer-events:none}
-.graph-highlight{fill:none;stroke:var(--accent);stroke-width:1}
+.graph-highlight{fill:none;stroke:var(--p-graph-highlight-line);stroke-width:1}
 .graph-highlight.wait{stroke-dasharray:3 4}
 .graph-highlight.cross{stroke-dasharray:5 4}
-.graph-arrow{fill:var(--line-strong)}
-.graph-arrow.highlight{fill:var(--accent)}
-.graph-node{position:relative;width:200px;height:96px;padding:8px 12px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--bg);color:var(--text);cursor:pointer;overflow:hidden;transition:background-color var(--dur-fast),box-shadow var(--dur-fast)}
-.graph-node[data-status=running]{background:linear-gradient(var(--running-bg),var(--running-bg)) var(--bg)}
-.graph-stamp{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-18deg);color:var(--done);border:2px solid var(--done);border-radius:4px;padding:0 8px;font-size:20px;line-height:28px;font-weight:600;letter-spacing:4px;white-space:nowrap;opacity:.2;pointer-events:none;user-select:none}
+.graph-arrow{fill:var(--p-graph-edge-line)}
+.graph-arrow.highlight{fill:var(--p-graph-highlight-line)}
+.graph-node{position:relative;width:200px;height:96px;padding:8px 12px;border:1px solid var(--p-graph-node-line);border-radius:var(--r-lg);background:var(--p-graph-node-bg);color:var(--p-graph-node-text);cursor:pointer;overflow:hidden;transition:background-color var(--dur-fast),box-shadow var(--dur-fast)}
+.graph-node[data-status=running]{background:linear-gradient(var(--p-running-row-bg),var(--p-running-row-bg)) var(--p-graph-node-bg)}
+.graph-stamp{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-18deg);color:var(--p-graph-stamp-text);border:2px solid var(--p-graph-stamp-line);border-radius:4px;padding:0 8px;font-size:20px;line-height:28px;font-weight:600;letter-spacing:4px;white-space:nowrap;opacity:.2;pointer-events:none;user-select:none}
 .graph-node-status{display:flex;align-items:center;gap:4px;height:20px;font-size:12px;color:var(--text-sub)}
-.graph-node-status .dot.pending{background:var(--pending)}
-.graph-node-status .dot.running{background:var(--running)}
-.graph-node-status .dot.blocked{background:var(--blocked)}
-.graph-node-status .dot.done{background:var(--done)}
+.graph-node-status .dot.pending{background:var(--p-dot-pending-icon)}
+.graph-node-status .dot.running{background:var(--p-dot-running-icon)}
+.graph-node-status .dot.blocked{background:var(--p-dot-blocked-icon)}
+.graph-node-status .dot.done{background:var(--p-dot-done-icon)}
 .graph-node .mono{line-height:18px}
 .graph-node-title{font-size:13px;font-weight:500;line-height:18px;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.graph-node.match{background:var(--accent-soft)}
+.graph-node.match{background:var(--p-graph-match-bg)}
 .graph-node:hover{background:var(--bg-hover)}
-.graph-node.selected{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-ring)}
+.graph-node.selected{background:var(--p-graph-selected-bg);box-shadow:inset 0 0 0 1px var(--p-graph-selected-line)}
 .graph-node:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
 @media (width < 689px){.graph-label{flex-wrap:nowrap;overflow-x:auto;padding-block:0}.graph-label>.clip{flex:1;min-width:120px;padding-block:12px}.graph-label>:not(.clip){flex:none}}

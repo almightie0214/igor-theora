@@ -26,7 +26,9 @@ func TestThemeContrast(t *testing.T) {
 		values := themeDeclarations(block[2])
 		switch {
 		case block[1] == ":root,[data-theme]":
-			shared = values
+			for name, value := range values {
+				shared[name] = value
+			}
 		case strings.HasPrefix(block[1], "[data-scheme="):
 			schemes[strings.TrimSuffix(strings.TrimPrefix(block[1], "[data-scheme="), "]")] = values
 		default:
@@ -50,6 +52,7 @@ func TestThemeContrast(t *testing.T) {
 				}
 			}
 			checkThemeContrast(t, values)
+			checkThemePartContrast(t, values)
 		})
 	}
 	// Known channel results keep the CSS evaluator independent of the palettes.
@@ -134,6 +137,67 @@ func checkThemeContrast(t *testing.T, values map[string]string) {
 			check("--"+state+"-label", themeOver(color("--"+state+"-bg"), badge.face), state+" badge on "+badge.label, 4.5)
 		}
 	}
+}
+
+func checkThemePartContrast(t *testing.T, values map[string]string) {
+	color := func(name string) themeColor {
+		return themeValue(t, values, "var("+name+")", nil)
+	}
+	faces := map[string]themeColor{}
+	for _, base := range []string{"--bg", "--bg-sub"} {
+		for _, overlay := range []string{"", "--bg-hover", "--bg-active", "--accent-soft"} {
+			face := color(base)
+			if overlay != "" {
+				face = themeOver(color(overlay), face)
+			}
+			faces[base+overlay] = face
+		}
+	}
+	check := func(ink, label string, face themeColor, minimum float64) {
+		ratio := themeRatio(themeOver(color(ink), face), face)
+		if ratio < minimum {
+			t.Errorf("%s on %s: %.9f < %.1f", ink, label, ratio, minimum)
+		}
+	}
+	for _, row := range []struct {
+		parts   string
+		overlay string
+		minimum float64
+	}{
+		{"link-text nav-on-text tab-on-text tab-accent-text until-text priority-on-text menu-on-text chat-on-text label-on-text quota-account-on-text", "all", 4.5},
+		{"segment-on-text", "active", 4.5},
+		{"danger-text-text halt-text diff-add-text diff-del-text quota-reset-text log-ok-text log-error-text", "", 4.5},
+		{"table-head-meta-text", "sub", 4.5},
+		{"input-line", "", 3},
+		{"selected-row-line nav-on-line chat-on-line quota-account-on-line graph-selected-line folder-on-line", "all", 3},
+		{"state-icon-warn-icon state-icon-running-icon state-icon-blocked-icon", "", 3},
+	} {
+		for _, part := range strings.Fields(row.parts) {
+			ink := "--p-" + part
+			for label, face := range faces {
+				if themePartFace(label, row.overlay) {
+					check(ink, label, face, row.minimum)
+				}
+			}
+		}
+	}
+	for _, part := range []string{"primary", "danger", "popover", "dialog", "toast", "segment-on", "graph-node"} {
+		ink, bg := "--p-"+part+"-text", "--p-"+part+"-bg"
+		check(ink, bg, color(bg), 4.5)
+	}
+	for _, state := range []string{"pending", "ready", "running", "blocked", "done", "warn"} {
+		bg, ink := "--p-badge-"+state+"-bg", "--p-badge-"+state+"-text"
+		for _, label := range []string{"--bg", "--bg-sub", "--bg--accent-soft"} {
+			check(ink, bg+" over "+label, themeOver(color(bg), faces[label]), 4.5)
+		}
+	}
+}
+
+func themePartFace(label, overlay string) bool {
+	if overlay == "active" {
+		return strings.HasSuffix(label, "--bg-active")
+	}
+	return overlay == "all" || label == "--bg-sub" || overlay == "" && label == "--bg"
 }
 
 func themeValue(t *testing.T, values map[string]string, expr string, trail []string) themeColor {

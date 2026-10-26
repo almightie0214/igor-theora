@@ -1,9 +1,9 @@
-.provider-codex{background:var(--accent)}
-.provider-claude{background:var(--warn)}
-.provider-coral{background:var(--accent)}
-.provider-hive{background:var(--done)}
-.provider-xai{background:var(--text)}
-.dot.on{background:var(--done)}
+.provider-codex{background:var(--p-provider-codex-icon)}
+.provider-claude{background:var(--p-provider-claude-icon)}
+.provider-coral{background:var(--p-provider-coral-icon)}
+.provider-hive{background:var(--p-provider-hive-icon)}
+.provider-xai{background:var(--p-provider-xai-icon)}
+.dot.on{background:var(--p-engine-on-icon)}
 .provider-table{table-layout:fixed}
 .provider-table th{height:32px}
 .provider-table td{padding:10px}
@@ -19,10 +19,10 @@
 .provider-table .quota-line{margin:var(--sp-2) 0 0}
 #account-choices{display:grid;gap:8px;margin-bottom:12px}
 #claude-key-form{margin-bottom:12px}
-.error-text,.provider-table p.error-text{color:var(--danger-text)}
-.badge.open{background:var(--ready-bg)}
-.badge.open::before{background:var(--ready)}
-.badge.stopped{background:var(--pending-bg)}
+.error-text,.provider-table p.error-text{color:var(--p-danger-text-text)}
+.badge.open{background:var(--p-badge-ready-bg)}
+.badge.open::before{background:var(--p-badge-ready-icon)}
+.badge.stopped{background:var(--p-badge-pending-bg)}
 @media (width < 689px){
  .provider-table td{padding:0 4px;white-space:nowrap;overflow-x:auto;text-overflow:clip}
  .provider-table .account-actions{padding-top:0;white-space:nowrap;text-align:left}
