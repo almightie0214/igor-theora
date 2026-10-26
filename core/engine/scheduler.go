@@ -59,7 +59,7 @@ func (e *Engine) schedule(ctx context.Context) error {
 		return err
 	}
 	e.advanceLocal(ctx)
-	if _, err := e.syncGoalDesigns(ctx); err != nil {
+	if err := e.syncDocuments(ctx); err != nil {
 		return err
 	}
 	if err := e.checkRebuild(ctx); err != nil {

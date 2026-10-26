@@ -122,6 +122,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GoalReviewMissed — Goal review 결과는 blocking finding마다 해당 파일을 마지막으로 병합한 이 Goal의 Task와 그 병합 attempt의 마지막 통과 독립 리뷰 run을 missed로 가리키며, Goal 밖 파일·minor는 제외하고 통과 리뷰가 없으면 0, blocking이 없으면 빈 목록을 저장하고, 계산 실패는 오류·사용량 기록과 snapshot 정리 뒤 fix 없이 후속 리뷰를 허용하되 실행 중·성공 판정의 중복 시작은 막는다. — DESIGN §4.9
 - GoalReview — 복수 Task Goal의 마지막 리뷰는 touches를 점유하지 않고 현재 결과 전체를 독립 판정해 pass면 바로 done으로, 지적이면 현재 allowed로 원자적으로 거른 지적 파일을 touches로 저장해 재기동 뒤에도 fix round의 잠금에 쓰며 비거나 상한을 넘으면 등록 합집합을 유지한다. — DESIGN §4.2·§4.3·§4.9
 - GoalRevert — 되돌림 Task의 새 worktree는 착륙 N을 base로 한 역방향 commit R에서 시작하고 무변경 submit·main 동기화·충돌 round·이어받기·prepare 직후 재기동이 이를 일반 후보처럼 처리하며 게시 범위 누락·불일치는 준비를 거부한다. — DESIGN §4.3-1·§4.3-3·§4.7·§4.8
+- WikiPublish — 엔진은 성공한 위키 commit을 모델 없이 새 main 위로 게시하며 충돌은 버려 재요청하고, run별 PR의 대기·BEHIND·DIRTY 갱신 및 재시작에도 main의 trailer만 처리 완료로 삼는다. 사람의 human 이동·동시 편집은 Git 병합 경계를 따르고 과거 PR 누적으로 새 발행을 막지 않는다. — DESIGN §9.4·§12.11
 - WikiRun — 마지막 Task 병합과 Goal review PASS는 checker 설정과 무관하게 위키 요청을 한 번 남기며, 사서는 미처리 요청을 묶어 구축·갱신 자료와 정리 목록을 받고 검사를 통과한 변경만 commit note로 기록한다. 역할 꺼짐·요청 없음·git 처리 완료·게시 중에는 시작하지 않고 중단을 제외한 두 실패는 해당 요청을 건너뛴다. 실행 중 중복을 막고 안전 교체를 기다리며 Leave와 reset은 run을 interrupted로 닫고 위키 worktree를 정리한다. 실제 Git의 eol=crlf·autocrlf checkout에서도 손대지 않은 사람 파일과 기존 .gitignore는 제출을 막지 않고 두 파일의 실제 변경은 거부한다. — DESIGN §4.5·§12.11·§15.2·§15.4
 - LandingCheck — 착륙 확인 요청이 있는 done Goal을 정의의 앱으로 확인해 증거와 결과를 남기고, 실패를 한 번만 합집합 경로의 수정 Goal로 등록·시작하며 재시작에도 사용자 종료를 유지한다. 수정 역할은 연결된 결과와 evidence 전용 look을 받고 수정 Goal의 재실패는 새 Goal을 만들지 않으며, 정의·설계가 없거나 역할이 꺼지면 요청하지 않고 두 번 실패하면 원인을 남기고 포기한다. — DESIGN §12.10
 - GoalIssueCopy — issue는 로컬 Goal의 사본일 뿐이며 생성·댓글·checklist·닫기 실패나 응답 유실이 검증된 Task 병합을 취소하지 않는다. 병합 댓글은 리뷰 지적의 근거와 값이 있는 Trigger·Fix 칸을 전달한다. — DESIGN §4.3·§10
@@ -155,7 +156,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - EngineState — 엔진은 자기 관측과 냉기동 완료 부모 pid를 run.state에 유지하며 HostState가 있으면 엔진 관측은 callback에, 프로젝트 관측은 파일에 나누고 한쪽 쓰기 실패가 다른 쪽이나 작업 결과·부모 기록을 덮지 않는다. — DESIGN §15.6
 - ProjectProviderKeys — ProjectKey가 있으면 provider에 전달하는 cache key와 run id에 프로젝트 접두를 붙이고 빈 키는 원래 식별자를 쓴다. — DESIGN §15.6
 - ProjectLeave — 프로젝트 이탈은 tick 잠금을 쥔 설계 발행의 네트워크 대기에도 Run 취소를 먼저 전달하고 새 시작을 막으며 Run과 worker에 무기한 합류한 뒤 마지막 run 기록을 마친다. — DESIGN §15.2
-- FakeGitContract — 엔진 가짜 Git의 반환 결과 종류는 실제 gitops의 성공·충돌·거부·오류와 같은 의미이며 위키 종류·원문 읽기, 위키만 commit·빈 commit과 닿는 trailer 판정도 같은 입력으로 대조한다. — DESIGN §3.3·§9.4
+- FakeGitContract — 엔진 가짜 Git의 반환 결과 종류는 실제 gitops의 성공·충돌·거부·오류와 같은 의미이며 위키 종류·원문 읽기, 위키만 commit·빈 commit과 닿는 trailer 판정, 이동한 head 위 cherry-pick과 충돌·사람의 human 이동 병합도 같은 입력으로 대조한다. — DESIGN §3.3·§9.4
 - ConflictRoundsDoNotCountAsFixRounds — 충돌 round는 보통 수정 round 한도 밖에서 attempt의 현재 실행당 두 번까지 열리며, retry 뒤 같은 attempt 번호에도 새 충돌 round를 연다. — DESIGN §4.8
 
 ## core/gate

@@ -120,6 +120,13 @@ func (e *Engine) goalRepo(ctx context.Context, goal string) (Git, error) {
 	return e.repo(ctx, e.deps.Branch)
 }
 
+func (e *Engine) syncDocuments(ctx context.Context) error {
+	if _, err := e.syncGoalDesigns(ctx); err != nil {
+		return err
+	}
+	return e.syncWiki(ctx)
+}
+
 // Tick holds mu; mergeMu keeps design publication out of an active merge gate.
 func (e *Engine) syncGoalDesigns(ctx context.Context) (bool, error) {
 	if !e.ctl.ancillary() {
