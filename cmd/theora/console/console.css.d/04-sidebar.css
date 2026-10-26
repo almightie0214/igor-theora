@@ -8,7 +8,7 @@
 .nav-label{margin:14px 8px 4px;color:var(--muted);font-size:11px}
 #sidebar nav{display:grid;gap:2px}
 #sidebar nav a{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 8px;border-radius:8px;color:var(--text)}
-#sidebar nav a.active,#project-list a.active{background:var(--p-nav-on-bg);color:var(--p-nav-accent-text)}
+#sidebar nav a.active,#project-list a.active{background:var(--p-nav-on-bg)}
 .icon{width:16px;height:16px;display:inline-grid;flex:none}
 .icon svg{display:block}
 #project-list a{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;color:var(--text)}

@@ -43,7 +43,6 @@
  --p-logo-bg:var(--accent-fill);
  --p-logo-text:var(--on-accent);
  --p-nav-on-bg:var(--accent-soft);
- --p-nav-accent-text:var(--accent);
  --p-avatar-bg:var(--accent-fill);
  --p-avatar-text:var(--on-accent);
  --p-quota-summary-bg:var(--bg);
@@ -130,8 +129,6 @@
  --p-effort-fill:var(--accent);
  --p-effort-bg:var(--line);
  --p-segment-bg:var(--bg-sub);
- --p-segment-line:var(--line);
- --p-segment-pressed-bg:var(--bg-active);
  --p-segment-on-text:var(--text);
  --p-provider-codex-icon:var(--accent);
  --p-provider-claude-icon:var(--warn);
@@ -167,7 +164,6 @@
  --p-state-icon-running-icon:var(--running-icon);
  --p-state-icon-blocked-icon:var(--blocked-icon);
  --p-chat-on-text:var(--accent-text);
- --p-chat-active-bg:var(--bg-sub);
  --p-draft-bg:var(--bg-sub);
  --p-chat-message-bg:var(--bg-sub);
  --p-choice-bg:var(--bg-sub);
@@ -180,7 +176,6 @@
  --p-model-trigger-bg:var(--bg-hover);
  --p-trigger-open-bg:var(--bg-active);
  --p-code-bg:var(--bg-sub);
- --p-filter-on-icon:var(--accent);
  --p-input-focus-line:var(--accent);
  --p-nav-on-line:var(--accent-ring);
  --p-badge-pending-text:var(--pending-label);

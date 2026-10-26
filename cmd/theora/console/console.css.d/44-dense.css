@@ -7,7 +7,7 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]):focus,select:focu
 #sidebar nav a.active,#project-list a.active,.settings-nav a.active{background:var(--p-nav-on-bg);box-shadow:inset 0 0 0 1px var(--p-nav-on-line);color:var(--p-nav-on-text)}
 .design-chat.active{background:var(--p-chat-on-bg);box-shadow:inset 0 0 0 1px var(--p-chat-on-line);color:var(--p-chat-on-text)}
 #quota-list .quota-account.selected{background:var(--p-quota-account-on-bg);box-shadow:inset 0 0 0 1px var(--p-quota-account-on-line);color:var(--p-quota-account-on-text)}
-.badge,.kind-chip{color:var(--text-sub)}
+.badge{color:var(--text-sub)}
 .badge:is(.pending,.paused,.closed,.stopped){color:var(--p-badge-pending-text)}
 .badge.running{color:var(--p-badge-running-text)}
 .badge.blocked{color:var(--p-badge-blocked-text)}

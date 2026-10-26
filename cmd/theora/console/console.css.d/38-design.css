@@ -33,7 +33,6 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-chat-status.spinner{color:var(--p-state-icon-running-icon)}
 .design-chat-status.spinner svg{animation:log-spin 1s linear infinite}
 .design-chat-status.triangle{color:var(--p-state-icon-blocked-icon)}
-.design-chat.active{color:var(--p-chat-on-text);background:var(--p-chat-active-bg)}
 .design-conversation,.design-draft{display:flex;flex-direction:column}
 .design-conversation{container-type:size;--chat-pad:16px}
 .design-draft{border-left:1px solid var(--line);background:var(--p-draft-bg)}
@@ -228,7 +227,6 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .task-brief td button{white-space:normal;height:auto}
 @media (width >= 900px){.settings-nav{position:sticky;top:0;align-self:start}}
 .column-filter.icon-btn{width:24px;height:24px;min-height:24px;vertical-align:middle;margin-left:4px}
-.column-filter[aria-pressed=true]{color:var(--p-filter-on-icon)}
 .column-menu{position:fixed;inset:auto;margin:0;width:280px;max-width:var(--surface-width);color:var(--p-popover-text)}
 
 .column-menu [role=option]{cursor:pointer}

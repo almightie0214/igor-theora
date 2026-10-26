@@ -90,9 +90,9 @@ body.collapsed #quota-list{width:320px;max-height:min(var(--menu-surface-limit),
 #page-create,#page-tools{flex:none}
 #page-summary{font-size:12px;white-space:normal;overflow-wrap:anywhere;min-width:0}
 body[data-screen=settings] #content{padding:0}
-.segments{display:flex;background:var(--p-segment-bg);border:1px solid var(--p-segment-line);border-radius:6px;padding:2px}
+.segments{display:flex;background:var(--p-segment-bg);border-radius:6px;padding:2px}
 .segments button{border:0;min-height:24px;background:transparent;padding:0 8px}
-.segments .active,.theme-color .segments [aria-pressed=true]{background:var(--p-segment-pressed-bg);color:var(--p-segment-on-text)}
+.segments .active,.theme-color .segments [aria-pressed=true]{color:var(--p-segment-on-text)}
 @media (width < 689px){
  .settings-layout .settings-nav{padding-block:4px 0}
  .settings-layout .settings-body{padding-top:8px}
