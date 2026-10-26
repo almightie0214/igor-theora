@@ -120,7 +120,7 @@ func assistantChoiceRequest(turn store.DesignTurn, raw json.RawMessage) (string,
 }
 
 func untrustedInput(requestID string) (string, bool) {
-	for _, kind := range []string{"handover", "forward"} {
+	for _, kind := range []string{"handover", "forward", "carried"} {
 		if strings.HasPrefix(requestID, kind+":") {
 			return kind, true
 		}
