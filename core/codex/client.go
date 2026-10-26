@@ -292,6 +292,14 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 	if ctx.Err() != nil {
 		return Response{}, ctx.Err()
 	}
+	for key, values := range resp.Header {
+		if strings.Contains(strings.ToLower(key), "model") {
+			if result.ModelHeaders == nil {
+				result.ModelHeaders = make(map[string][]string)
+			}
+			result.ModelHeaders[key] = append([]string(nil), values...)
+		}
+	}
 	result.Error = safeBody([]byte(result.Error), secrets...)
 	if errors.Is(err, ErrStreamBroken) {
 		err = fmt.Errorf("%s: %w", scrub(err.Error(), secrets...), ErrStreamBroken)

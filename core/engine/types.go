@@ -266,6 +266,7 @@ type job struct {
 	last        attemptRun
 	runSettings *Settings // guarded by mu; fixed when the model stage opens
 	switching   bool      // guarded by mu and the engine's stageMu
+	held        bool      // guarded by mu and the engine's stageMu
 	userStop    bool      // set under stageMu and mu; scheduler reads under Engine.mu
 }
 
@@ -351,6 +352,7 @@ type Engine struct {
 	skippedHead             string
 	building                *buildJob
 	switching               *buildReady
+	switchPending           chan struct{} // closed once when a standalone candidate is ready
 	// After an inherit merge selects the incorporated head, and before that head is recorded as the prepare base.
 	afterSelectedHead func(ctx context.Context, head string)
 	// Test hook before the automatic compare-and-set.
@@ -405,7 +407,7 @@ func New(deps Deps) *Engine {
 	if deps.ApprovedCommand == nil {
 		deps.ApprovedCommand = gate.RunCommand
 	}
-	return &Engine{deps: deps, lockLessons: codex.LockFile, settingsChanged: make(chan struct{}), wake: make(chan struct{}, 1), curateDue: make(chan struct{}, 1), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
+	return &Engine{deps: deps, lockLessons: codex.LockFile, settingsChanged: make(chan struct{}), wake: make(chan struct{}, 1), curateDue: make(chan struct{}, 1), switchPending: make(chan struct{}), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
 		ctl: control{mode: store.ControlRunning}, state: runState{HostState: HostState{BinaryRevision: deps.Revision(), ColdDone: deps.ColdDone}}}
 }
 

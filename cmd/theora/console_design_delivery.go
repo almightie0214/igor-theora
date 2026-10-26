@@ -95,6 +95,8 @@ func (c *consoleControl) designQueue(ctx context.Context, path string, data []by
 		d, err = s.EditDesignQueue(ctx, in.Chat, in.Turn, *in.Version, input, c.now())
 	case "/design/queue/cancel":
 		d, err = s.CancelDesignQueue(ctx, in.Chat, in.Turn, *in.Version, c.now())
+	case "/design/queue/hold":
+		d, err = s.HoldDesignQueue(ctx, in.Chat, in.Turn, *in.Version, c.now())
 	case "/design/queue/now":
 		d, err = s.PromoteDesignQueue(ctx, in.Chat, in.Turn, *in.Version, c.now())
 	}

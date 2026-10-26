@@ -35,9 +35,6 @@ func (s *Store) StopDesignTurn(ctx context.Context, chat, turn int64, at time.Ti
 	if err = affected(res, err, "stop design turn"); err != nil {
 		return err
 	}
-	if err = pauseDesignQueue(ctx, tx, chat); err != nil {
-		return err
-	}
 	return tx.Commit()
 }
 

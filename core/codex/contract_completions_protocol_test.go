@@ -25,6 +25,7 @@ func TestCompletionsProtocol(t *testing.T) {
 		{"RefreshOutputLimit", func(t *testing.T) { checkRefreshOutputLimit(t, completionsBody, "max_tokens") }},
 		{"UnsupportedItems", checkCompletionsUnsupportedItems},
 		{"DecodeStream", checkCompletionsDecodeStream},
+		{"ServedModels", checkCompletionsServedModels},
 		{"FinishReasons", checkCompletionsFinishReasons},
 		{"BrokenStreams", checkCompletionsBrokenStreams},
 		{"DecodeErrors", checkCompletionsDecodeErrors},
@@ -218,6 +219,23 @@ func checkCompletionsDecodeStream(t *testing.T) {
 	}
 }
 
+func checkCompletionsServedModels(t *testing.T) {
+	stream := completionJSONFrame(t, map[string]any{"model": "A", "choices": []any{
+		map[string]any{"delta": map[string]string{"content": "ok"}}}}) +
+		completionJSONFrame(t, map[string]any{"model": "A"}) +
+		completionJSONFrame(t, map[string]any{"model": 42}) +
+		completionJSONFrame(t, map[string]any{"model": "B", "usage": map[string]int{"prompt_tokens": 9}}) +
+		completionJSONFrame(t, map[string]any{"model": "", "choices": []any{
+			map[string]any{"delta": map[string]string{}, "finish_reason": "stop"}}}) +
+		completionJSONFrame(t, map[string]any{"model": "B"}) + completionDone
+	client := completionClient(t, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, stream) })
+	got, err := client.Complete(context.Background(), Request{Model: "A"})
+	if err != nil || got.Status != "completed" || !reflect.DeepEqual(got.Served, []string{"A", "B"}) ||
+		got.Usage.Input != 9 || len(got.Items) != 1 || got.Items[0].Text != "ok" {
+		t.Fatalf("response %+v error %v", got, err)
+	}
+}
+
 func checkCompletionsFinishReasons(t *testing.T) {
 	for _, tc := range []struct{ reason, status, message string }{
 		{"stop", "completed", ""},
@@ -254,10 +272,15 @@ func checkCompletionsBrokenStreams(t *testing.T) {
 
 func checkCompletionsDecodeErrors(t *testing.T) {
 	t.Run("error chunk", func(t *testing.T) {
-		chunk := completionJSONFrame(t, map[string]any{"error": map[string]string{"code": "content_policy", "message": "denied"}})
-		client := completionClient(t, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, chunk) })
+		chunk := completionJSONFrame(t, map[string]any{"model": "reported", "error": map[string]string{"code": "content_policy", "message": "denied"}})
+		client := completionClient(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Model-Signal", "reported-header")
+			fmt.Fprint(w, chunk)
+		})
 		got, err := client.Complete(context.Background(), Request{Model: "m"})
-		if err != nil || got.Status != "failed" || got.Error != "denied" || got.ErrorCode != "content_policy" {
+		if err != nil || got.Status != "failed" || got.Error != "denied" || got.ErrorCode != "content_policy" ||
+			!reflect.DeepEqual(got.Served, []string{"reported"}) ||
+			!reflect.DeepEqual(got.ModelHeaders, map[string][]string{"X-Model-Signal": {"reported-header"}}) {
 			t.Fatalf("response %+v error %v", got, err)
 		}
 	})
@@ -297,17 +320,21 @@ func checkCompletionsObserverFailure(t *testing.T) {
 }
 
 func checkCompletionsBrokenRetries(t *testing.T) {
-	partial := completionDeltaFrame(t, map[string]any{"content": "partial"})
+	partial := completionJSONFrame(t, map[string]any{"model": "partial-model", "choices": []any{
+		map[string]any{"delta": map[string]string{"content": "partial"}}}})
 	t.Run("second response", func(t *testing.T) {
 		var bodies [][]byte
 		client := completionClient(t, func(w http.ResponseWriter, r *http.Request) {
 			body, _ := io.ReadAll(r.Body)
 			bodies = append(bodies, body)
 			if len(bodies) == 1 {
+				w.Header().Set("OpenAI-Model", "partial-header")
 				fmt.Fprint(w, partial)
 				return
 			}
-			fmt.Fprint(w, completionOKStream)
+			w.Header().Set("OpenAI-Model", "final-header")
+			fmt.Fprint(w, completionJSONFrame(t, map[string]any{"model": "final-model", "choices": []any{
+				map[string]any{"delta": map[string]string{"content": "ok"}, "finish_reason": "stop"}}})+completionDone)
 		})
 		var waits []time.Duration
 		client.opts.Wait = func(_ context.Context, delay time.Duration) error {
@@ -317,7 +344,9 @@ func checkCompletionsBrokenRetries(t *testing.T) {
 		got, err := client.Complete(context.Background(), Request{Model: "m",
 			Items: []Item{{Kind: "message", Role: "user", Text: "same"}}})
 		want := []Item{{Kind: "message", Role: "assistant", Text: "ok"}}
-		if err != nil || got.Status != "completed" || !reflect.DeepEqual(got.Items, want) {
+		if err != nil || got.Status != "completed" || !reflect.DeepEqual(got.Items, want) ||
+			!reflect.DeepEqual(got.Served, []string{"final-model"}) ||
+			!reflect.DeepEqual(got.ModelHeaders, map[string][]string{"Openai-Model": {"final-header"}}) {
 			t.Fatalf("response %+v error %v", got, err)
 		}
 		if len(bodies) != 2 || !reflect.DeepEqual(bodies[0], bodies[1]) {
@@ -325,6 +354,19 @@ func checkCompletionsBrokenRetries(t *testing.T) {
 		}
 		if !reflect.DeepEqual(waits, []time.Duration{2 * time.Second}) {
 			t.Fatalf("waits %v", waits)
+		}
+	})
+	t.Run("refresh partial", func(t *testing.T) {
+		calls := 0
+		client := completionClient(t, func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			w.Header().Set("OpenAI-Model", "partial-header")
+			fmt.Fprint(w, partial)
+		})
+		got, err := client.Complete(context.Background(), Request{Model: "m", Refresh: true})
+		if calls != 1 || !errors.Is(err, ErrStreamBroken) || !reflect.DeepEqual(got.Served, []string{"partial-model"}) ||
+			!reflect.DeepEqual(got.ModelHeaders, map[string][]string{"Openai-Model": {"partial-header"}}) {
+			t.Fatalf("calls %d response %+v error %v", calls, got, err)
 		}
 	})
 	t.Run("retry limit", func(t *testing.T) {

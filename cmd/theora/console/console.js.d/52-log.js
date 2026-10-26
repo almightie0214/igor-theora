@@ -118,6 +118,10 @@ function appendModelEvent(section,e,open,key) {
  section.querySelector(':scope>.event-waiting')?.remove();
  if(data.responseModel&&data.responseModel!==e.model)drawLogRow(section,{kind:'model_response',label:'모델 전환',at:e.at,text:data.responseModel+' · '+e.model},false,key);
  data.responseModel=e.model;
+ if(e.served?.length){
+  const line=drawLogRow(section,{kind:'model_response',label:t('응답 모델'),at:e.at,text:e.requested_model+' · '+e.served.join(', ')},false,key);
+  line.querySelector('.event-text').setAttribute('data-user','');
+ }
  const seconds=data.request?Math.max(0,Math.round((Date.parse(e.at)-Date.parse(data.request.at))/1000)):null;
  const pending={seq:e.seq,at:e.at,calls:e.calls,usage:e.usage+(seconds==null?'':' · '+t('{0}초',seconds)),usage_title:e.usage_title};
  data.request=null;

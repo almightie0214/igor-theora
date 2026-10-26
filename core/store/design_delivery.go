@@ -92,17 +92,20 @@ func designQueueRepeated(d DesignDelivery, version int64, action string) bool {
 	if d.EditVersion <= 0 || d.EditVersion-1 != version || !designQueueUnexecuted(d) {
 		return false
 	}
-	return (action == "cancel" && d.Delivery == "cancelled") || (action == "promote" && (d.Delivery == "ready" || d.Delivery == "steer"))
+	return (action == "cancel" && d.Delivery == "cancelled") || (action == "hold" && d.Delivery == "queued") || (action == "promote" && (d.Delivery == "ready" || d.Delivery == "steer"))
 }
 
 func checkDesignQueue(d DesignDelivery, version int64, action string) error {
 	if d.EditVersion != version || !designQueueUnexecuted(d) {
 		return ErrDesignQueueChanged
 	}
-	if d.Delivery == "queued" {
+	if d.Delivery == "queued" && action != "hold" {
 		return nil
 	}
-	if action == "claim" && (d.Delivery == "ready" || d.Delivery == "steer") {
+	if d.Delivery == "steer" && (action == "hold" || action == "edit" || action == "cancel" || action == "claim") {
+		return nil
+	}
+	if action == "claim" && d.Delivery == "ready" {
 		return nil
 	}
 	return ErrDesignQueueChanged
@@ -228,6 +231,10 @@ func (s *Store) CancelDesignQueue(ctx context.Context, chat, turn, version int64
 
 func (s *Store) PromoteDesignQueue(ctx context.Context, chat, turn, version int64, at time.Time) (DesignDelivery, error) {
 	return s.changeDesignQueue(ctx, chat, turn, version, "promote", DesignTurnInput{}, 0, at)
+}
+
+func (s *Store) HoldDesignQueue(ctx context.Context, chat, turn, version int64, at time.Time) (DesignDelivery, error) {
+	return s.changeDesignQueue(ctx, chat, turn, version, "hold", DesignTurnInput{}, 0, at)
 }
 
 // Candidate selection is advisory. The writer repeats this query at claim time.
@@ -381,6 +388,8 @@ func writeDesignQueue(ctx context.Context, tx *sql.Tx, d DesignDelivery, action 
 		}
 	case "cancel":
 		delivery = "cancelled"
+	case "hold":
+		delivery = "queued"
 	case "promote":
 		if _, err := tx.ExecContext(ctx, `UPDATE design_chats SET queue_paused=0 WHERE id=?`, d.ChatID); err != nil {
 			return err

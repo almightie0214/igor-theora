@@ -113,6 +113,33 @@ func caseConsoleComparePlan(t *testing.T) {
 	}
 }
 
+func caseConsoleCompareReport(t *testing.T) {
+	testHome(t)
+	dir := consoleModuleDir(t, "console_dom_fixture.mjs")
+	writeTestFile(t, filepath.Join(dir, "compare_report_test.mjs"), `
+import assert from 'node:assert/strict';
+import {boot,document,V} from './console_dom_fixture.mjs';
+boot('http://fixture.invalid/compare');
+const role={provider:'codex',model:'impl',effort:'high',fallback:[{provider:'claude',model:'next'}]};
+const data={id:'sample',goal:'g',goal_seq:1,created_at:'2026-01-01T00:00:00Z',stopped:true,grader:{provider:'claude',model:'judge'},arms:[{name:'a',implementer:role,reviewer:{provider:'codex',model:'review'},without:['delegate'],contracts:'123456789'}],tasks:{total:1,done:1,running:0},pairs_total:1,summary:[{arm:'a',n:1,passed:1,grade_passed:1,grade_blocking:2,r1_passed:1,rounds_mean:1,questions:3,outcomes:{},findings:2,cause_unresolved:1,cause_total:2,cache_rate:null,lines_median:null}],paired:[{arm:'b',n:1,better:1,equal:0,worse:0,rounds_delta:-1,wall_delta:2,tokens_delta:30,token_ratio:2}],pairs:[{pair:1,source:'g/t',arms:{a:{task:'p1-a',finished:true,outcome:'passed',grade:'pass',grade_blocking:2,attempt:1,rounds:1,tokens:123,wall_min:4}}}]};
+const target=document.createElement('div');document.body.append(target);target.innerHTML=V.compareReport(data);
+assert.match(target.textContent,/claude\/judge/);
+assert.match(document.body.textContent,/codex\/review/);
+assert.match(document.body.textContent,/claude\/next/);
+assert.match(document.body.textContent,/delegate/);
+assert.match(document.body.textContent,/12345678/);
+assert.match(document.body.textContent,/pass \(2\)/);
+assert.match(document.body.textContent,/123/);
+assert.match(document.body.textContent,/–/);
+for(const name of ['compare-arms','compare-summary','compare-cost','compare-paired','compare-pairs']) assert.ok(target.querySelector('[data-table="'+name+'"]'));
+const paired=target.querySelector('[data-table="compare-paired"] tbody tr');
+assert.ok(paired,'paired result row is present');
+const fields=['arm','n','better','equal','worse','rounds_delta','wall_delta','tokens_delta','token_ratio'];
+assert.deepEqual(fields.map(key=>paired.querySelector('[data-col="'+key+'"]').textContent),['b','1','1','0','0','-1','2','30','2']);
+`)
+	runConsoleBrowser(t, dir, "compare_report_test.mjs")
+}
+
 func caseConsoleCompareDialog(t *testing.T) {
 	testHome(t)
 	dir := consoleModuleDir(t, "console_dom_fixture.mjs")

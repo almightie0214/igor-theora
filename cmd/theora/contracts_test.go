@@ -241,6 +241,7 @@ func TestComparisonViews(t *testing.T) {
 	t.Run("CompareTaskFields", caseCompareTaskFields)
 	t.Run("ConsoleComparePlan", caseConsoleComparePlan)
 	t.Run("ConsoleCompareDialog", caseConsoleCompareDialog)
+	t.Run("ConsoleCompareReport", caseConsoleCompareReport)
 	t.Run("CompareProjection", caseCompareProjection)
 	t.Run("CompareLaneCost", caseCompareLaneCost)
 }
@@ -361,6 +362,8 @@ func TestConsoleInbox(t *testing.T) {
 func TestConsoleLog(t *testing.T) {
 	testHome(t)
 	t.Run("ConsoleLogSummaries", caseConsoleLogSummaries)
+	t.Run("ServedSummary", caseConsoleServedSummary)
+	t.Run("ServedProjection", caseConsoleServedProjection)
 	t.Run("ConsoleLogEventDetail", caseConsoleLogEventDetail)
 	t.Run("ConsoleLogFoldsMergedGate", caseConsoleLogFoldsMergedGate)
 	t.Run("RefreshProjection", caseConsoleRefreshProjection)

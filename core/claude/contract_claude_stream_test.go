@@ -24,6 +24,7 @@ func TestClaudeStream(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"ClaudeBrokenStreamRetries", checkClaudeBrokenStreamRetries},
+		{"ClaudeStreamModels", checkClaudeStreamModels},
 		{"ClaudeStreamObserver", checkClaudeStreamObserver},
 		{"ClaudeStreamPrivateBlocks", checkClaudeStreamPrivateBlocks},
 		{"ClaudeStreamObserverFailure", checkClaudeStreamObserverFailure},
@@ -42,6 +43,8 @@ func checkClaudeBrokenStreamRetries(t *testing.T) {
 		t.Fatal("fixture has no terminal event")
 	}
 	partial = strings.ReplaceAll(partial, "Hello", "discarded")
+	partial = strings.Replace(partial, `"message":{"usage":`, `"message":{"model":"discarded-model","usage":`, 1)
+	complete := strings.Replace(string(fixture), `"message":{"usage":`, `"message":{"model":"served-model","usage":`, 1)
 	var bodies [][]byte
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -51,7 +54,7 @@ func checkClaudeBrokenStreamRetries(t *testing.T) {
 			io.WriteString(w, partial)
 			return
 		}
-		w.Write(fixture)
+		io.WriteString(w, complete)
 	}))
 	defer server.Close()
 	auth := &codex.Auth{Provider: "claude", AccessToken: "test-access", ExpiresAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)}
@@ -60,11 +63,38 @@ func checkClaudeBrokenStreamRetries(t *testing.T) {
 	var waits []time.Duration
 	opts.Wait = func(_ context.Context, delay time.Duration) error { waits = append(waits, delay); return nil }
 	got, err := codex.NewClient(auth, opts).Complete(context.Background(), codex.Request{Provider: "claude", Model: "configured-model", Items: []codex.Item{{Kind: "message", Role: "user", Text: "Hello"}}})
-	if err != nil || got.Status != "completed" || len(got.Items) != 1 || got.Items[0].Text != "Hello world" || got.Usage != (codex.Usage{Input: 60, Output: 7, CachedInput: 20}) {
+	if err != nil || got.Status != "completed" || len(got.Items) != 1 || got.Items[0].Text != "Hello world" || got.Usage != (codex.Usage{Input: 60, Output: 7, CachedInput: 20}) || !reflect.DeepEqual(got.Served, []string{"served-model"}) {
 		t.Fatalf("response %+v error %v", got, err)
 	}
 	if len(bodies) != 2 || !bytes.Equal(bodies[0], bodies[1]) || !reflect.DeepEqual(waits, []time.Duration{2 * time.Second}) {
 		t.Fatalf("bodies %q waits %v", bodies, waits)
+	}
+}
+
+func checkClaudeStreamModels(t *testing.T) {
+	start := func(model any) string {
+		return messageFrame("message_start", map[string]any{"message": map[string]any{"model": model, "usage": map[string]int{"input_tokens": 9}}})
+	}
+	for _, tc := range []struct {
+		name  string
+		start string
+		want  []string
+	}{
+		{"missing and empty", messageFrame("message_start", map[string]any{"message": map[string]any{"usage": map[string]int{"input_tokens": 9}}}) + start("") + start(nil), nil},
+		{"invalid type", start(17) + start(map[string]string{"id": "not-a-name"}), nil},
+		{"distinct in order", start("claude-b ") + start("claude-a") + start("claude-b ") + start(""), []string{"claude-b ", "claude-a"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stream := tc.start + messageFrame("message_delta", map[string]any{
+				"message": map[string]string{"model": "not-a-start"},
+				"delta":   map[string]string{"stop_reason": "end_turn"},
+				"usage":   map[string]int{"output_tokens": 4},
+			}) + messageFrame("message_stop", map[string]any{})
+			got, err := Options(nil).Decode(strings.NewReader(stream), nil)
+			if err != nil || got.Status != "completed" || got.Usage != (codex.Usage{Input: 9, Output: 4}) || !reflect.DeepEqual(got.Served, tc.want) {
+				t.Fatalf("response %+v error %v, want models %v", got, err, tc.want)
+			}
+		})
 	}
 }
 

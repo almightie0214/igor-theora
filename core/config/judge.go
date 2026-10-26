@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/url"
@@ -45,6 +46,40 @@ func (j *Judge) ModelID() string {
 		prefix = "local"
 	}
 	return prefix + ":" + j.Model
+}
+
+func SaveJudge(path string, judge Judge, revision string) (string, error) {
+	rolesMu.Lock()
+	defer rolesMu.Unlock()
+	data, err := readConfigBytes(path)
+	if err != nil {
+		return "", err
+	}
+	if rolesRevision(data) != revision {
+		return "", ErrConfigChanged
+	}
+	if err := validateJudge(&judge); err != nil {
+		return "", err
+	}
+	fields, err := configFields(data)
+	if err != nil {
+		return "", err
+	}
+	changes := map[string]json.RawMessage{"url": nil}
+	for key, value := range map[string]string{"provider": judge.Provider, "model": judge.Model, "url": judge.URL} {
+		if key == "url" && value == "" {
+			continue
+		}
+		changes[key], err = json.Marshal(value)
+		if err != nil {
+			return "", err
+		}
+	}
+	fields["judge"], err = replaceConfigMembers(fields["judge"], changes)
+	if err != nil {
+		return "", err
+	}
+	return writeConfig(path, rawConfig(fields))
 }
 
 func validateModelSettings(c Config) error {

@@ -65,9 +65,11 @@ func (e *Engine) checkRebuild(ctx context.Context) error {
 	if err := e.collectBuild(ctx); err != nil {
 		return err
 	}
-	if e.deps.Switch == nil && e.switching != nil && e.deps.Clock.Now().Sub(e.switching.since) >= rebuildWaitCap {
-		e.deps.Logger.Warn("rebuild wait cap reached; switching", "head", e.switching.head)
-		return &ErrRestartInto{}
+	forced := e.rebuildCapReached()
+	if forced {
+		if err := e.switchAttempts(ctx, true); err != nil {
+			return err
+		}
 	}
 	if !e.retryReady("build") {
 		return nil
@@ -82,19 +84,29 @@ func (e *Engine) checkRebuild(ctx context.Context) error {
 	if err != nil || e.deps.Switch != nil {
 		return err
 	}
-	if !current || e.switching == nil {
+	if forced || !current || e.switching == nil {
 		return nil
 	}
-	return e.switchAttempts(ctx)
+	return e.switchAttempts(ctx, false)
+}
+
+func (e *Engine) rebuildCapReached() bool {
+	return e.deps.Switch == nil && e.switching != nil && e.deps.Clock.Now().Sub(e.switching.since) >= rebuildWaitCap
 }
 
 // Hold one snapshot through cancellation so no checked implement can close or open capture while another worker is checked, or before Run.stop.
-func (e *Engine) switchAttempts(ctx context.Context) error {
+func (e *Engine) switchAttempts(ctx context.Context, forced bool) error {
 	e.stageMu.Lock()
 	defer e.stageMu.Unlock()
-	safe, err := e.canSwitchJobs(ctx)
+	safe, err := e.canSwitchAttempts(ctx)
 	if err != nil || !safe {
 		return err
+	}
+	if !forced && (e.building != nil || e.readWorkersActive()) {
+		return nil
+	}
+	if forced {
+		e.deps.Logger.Warn("rebuild wait cap reached; switching", "head", e.switching.head)
 	}
 	e.CancelSwitch()
 	return &ErrRestartInto{}
@@ -107,9 +119,12 @@ func (e *Engine) LockSwitch() {
 }
 
 // CanSwitch requires LockSwitch; it does not cancel any work on an unsafe snapshot.
-func (e *Engine) CanSwitch(ctx context.Context) (bool, error) {
+func (e *Engine) CanSwitch(ctx context.Context, forced bool) (bool, error) {
 	if e.stopping {
 		return false, nil
+	}
+	if forced {
+		return e.canSwitchAttempts(ctx)
 	}
 	if e.deps.Switch == nil || e.deps.Switch.BuildEnabled() {
 		current, err := e.checkBuildHead(ctx)
@@ -124,6 +139,10 @@ func (e *Engine) canSwitchJobs(ctx context.Context) (bool, error) {
 	if e.building != nil || e.readWorkersActive() {
 		return false, nil
 	}
+	return e.canSwitchAttempts(ctx)
+}
+
+func (e *Engine) canSwitchAttempts(ctx context.Context) (bool, error) {
 	for _, j := range e.active {
 		safe, err := e.canSwitchAttempt(ctx, j)
 		if err != nil || !safe {
@@ -167,6 +186,7 @@ func (e *Engine) collectBuild(ctx context.Context) error {
 		} else {
 			if e.switching == nil {
 				e.switching = &buildReady{since: e.deps.Clock.Now()}
+				close(e.switchPending)
 				e.wakeInRun(rebuildWaitCap)
 				e.deps.Logger.Info("rebuild ready; waiting", "head", j.head, "runs", e.waitingRuns())
 			}
@@ -213,6 +233,9 @@ func (e *Engine) waitingRuns() []int64 {
 func (e *Engine) canSwitchAttempt(ctx context.Context, j *job) (bool, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	if j.held {
+		return true, nil
+	}
 	run := j.last
 	if !run.open || run.stage != "implement" {
 		return false, nil
@@ -230,6 +253,19 @@ func (e *Engine) canSwitchAttempt(ctx context.Context, j *job) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// Workers read pending without taking the scheduler mutex.
+func (e *Engine) pendingSwitch() bool {
+	if e.deps.Switch != nil {
+		return e.deps.Switch.Pending()
+	}
+	select {
+	case <-e.switchPending:
+		return true
+	default:
+		return false
+	}
 }
 
 func (e *Engine) checkBuildHead(ctx context.Context) (bool, error) {

@@ -1,0 +1,19 @@
+{
+  "판정 사용": "Use judge",
+  "사용 안 함은 켜기·끄기로 바꿉니다. 다시 켜면 저장된 방식을 씁니다.": "Use the power button to disable judging. Turning it back on uses the saved method.",
+  "판정 방식": "Judge method",
+  "로컬 서버": "Local server",
+  "채팅 모델": "Chat model",
+  "서버 주소": "Server address",
+  "모델 이름": "Model name",
+  "입력이 길면 서버가 자를 수 있음(Laya 512~1,024 토큰)": "Long inputs may be truncated by the server (Laya: 512–1,024 tokens)",
+  "계정 없음": "No account",
+  "판정을 쓰지 않는 기능": "Features not using the judge",
+  "연결된 계정의 모델만 고를 수 있습니다.": "Only models from connected accounts can be selected.",
+  "judge.unused.lessons": "Lesson selection — uses frequent types without scores.",
+  "judge.unused.relevant_files": "Related files — with more than 20 candidates, prioritizes current findings, then up to 5 files in path order.",
+  "judge.unused.memory": "Memory selection — includes the index but not topic bodies.",
+  "judge.unused.assistant_review": "Assistant action review — actions covered by review rules require user approval.",
+  "judge.unused.assistant_detect": "Assistant injection detection — uses pattern checks only.",
+  "judge.unused.uicheck": "Screen judging — uicheck is SKIPPED."
+}

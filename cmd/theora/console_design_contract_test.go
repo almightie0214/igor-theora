@@ -241,6 +241,7 @@ func caseConsoleDesignSend(t *testing.T) {
 	designStatus(t, consolePost(h, "/design/send", `{"chat":0,"text":"x","extra":1}`), 400, "")
 	t.Run("models", testDesignSendModels)
 	t.Run("attachments", testDesignSendFiles)
+	t.Run("hold", testConsoleDesignHold)
 }
 
 func assertDesignGoal(t *testing.T, s *store.Store, card string) {
