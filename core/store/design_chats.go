@@ -103,6 +103,9 @@ func (s *Store) AddDesignTurn(ctx context.Context, chat int64, input DesignTurnI
 
 // A retry returns the current snapshot, even after an edit.
 func (s *Store) AcceptDesignTurn(ctx context.Context, chat int64, input DesignTurnInput, at time.Time) (turn DesignDelivery, err error) {
+	if strings.HasPrefix(input.RequestID, "handover:") || strings.HasPrefix(input.RequestID, "forward:") {
+		return turn, errors.New("reserved design request_id prefix")
+	}
 	hash, err := designRequestHash(chat, input)
 	if err != nil {
 		return turn, err

@@ -88,12 +88,32 @@ func (s *Store) TelegramAssistantChat(ctx context.Context, chat, message int64) 
 	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(t.chat_id,0)
  FROM telegram_messages m LEFT JOIN design_turns t
  ON m.key='assistant-out:'||t.id OR (m.key LIKE 'handover-sent:%' AND t.request_id='handover:'||substr(m.key,15))
+ OR (m.key LIKE 'handover-paused:%' AND t.request_id='handover:'||substr(m.key,17))
  WHERE m.chat_id=? AND m.message_id=? AND m.message_id<>0
- AND (m.key LIKE 'handover-sent:%' OR m.key LIKE 'assistant-out:%')`, chat, message).Scan(&id)
+ AND (m.key LIKE 'handover-sent:%' OR m.key LIKE 'handover-paused:%' OR m.key LIKE 'assistant-out:%')`, chat, message).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, nil
 	}
 	return id, err == nil, err
+}
+
+// HandoverKeys includes completed tasks: a sent instruction can finish the task before its report.
+func (s *Store) HandoverKeys(ctx context.Context, task graph.TaskRef) ([]string, error) {
+	prefix := "handover:" + task.GoalID + "/" + task.ID + ":"
+	rows, err := s.db.QueryContext(ctx, `SELECT m.key FROM telegram_messages m JOIN design_turns t ON t.request_id=m.key WHERE substr(m.key,1,length(?))=? ORDER BY t.id`, prefix, prefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var keys []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		keys = append(keys, key)
+	}
+	return keys, rows.Err()
 }
 
 func (s *Store) TelegramQuestion(ctx context.Context, chat, message int64) (graph.TaskRef, bool, error) {

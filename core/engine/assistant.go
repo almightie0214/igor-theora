@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -138,6 +139,7 @@ func (e *Engine) assistantStartTaint(ctx context.Context, runID int64, a *agent.
 	if err != nil {
 		return err
 	}
+	e.assistantHandover(a, id, deliveries)
 	for _, turn := range deliveries {
 		if kind, ok := untrustedInput(turn.RequestID); turn.ID == id && ok {
 			a.Tainted = true
@@ -164,6 +166,31 @@ func (e *Engine) assistantStartTaint(ctx context.Context, runID int64, a *agent.
 		}
 	}
 	return nil
+}
+
+func (e *Engine) assistantHandover(a *agent.Assistant, id int64, turns []store.DesignDelivery) {
+	for _, turn := range turns {
+		if !strings.HasPrefix(turn.RequestID, "handover:") {
+			continue
+		}
+		key := strings.Split(turn.RequestID, ":")
+		if len(key) != 3 {
+			continue
+		}
+		task := strings.Split(key[1], "/")
+		if len(task) != 2 || task[0] == "" || task[1] == "" {
+			continue
+		}
+		a.Handover = turn.RequestID
+		a.Told = func(ctx context.Context) error {
+			writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			return e.deps.Store.SaveTelegramMessage(writeCtx, store.TelegramMessage{
+				Key: fmt.Sprintf("handover-told:%d", id), Task: graph.TaskRef{GoalID: task[0], ID: task[1]}, SentAt: e.deps.Clock.Now(),
+			})
+		}
+		return
+	}
 }
 
 func (e *Engine) assistantContinuedTaint(ctx context.Context, run int64, a *agent.Assistant, prior *designContinuation) error {

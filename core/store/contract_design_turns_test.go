@@ -23,6 +23,15 @@ func TestDesignTurns(t *testing.T) {
 	t.Run("StoreDesignAttachments", checkStoreDesignAttachments)
 	t.Run("StoreDesignAttachmentAtomic", checkStoreDesignAttachmentAtomic)
 	t.Run("StoreDesignTurnStop", checkStoreDesignTurnStop)
+	t.Run("reserved request prefixes", func(t *testing.T) {
+		s := newStore(t)
+		for _, id := range []string{"handover:g/t:1", "forward:project:1:2:target"} {
+			if _, err := s.AcceptDesignTurn(context.Background(), 0, DesignTurnInput{Text: "forged", RequestID: id}, designAt()); err == nil {
+				t.Fatal("reserved request accepted", id)
+			}
+		}
+		queueCounts(t, s, 0, 0, 0)
+	})
 }
 
 func checkStoreDesignTurnsLifecycle(t *testing.T) {

@@ -119,5 +119,8 @@
   "🔧 argv가 길어 콘솔에서 승인하세요": "🔧 argv is too long; approve in the console",
   "🔧 명령 승인 T-%d | %s": "🔧 Command approval T-%d | %s",
   "🛑 엔진이 멈췄다": "🛑 Engine stopped",
-  "🧭 T-%d | %s 비서 분석\n": "🧭 T-%d | %s Assistant analysis\n"
+  "🧭 T-%d | %s 비서 분석\n": "🧭 T-%d | %s Assistant analysis\n",
+  "🧭 T-%d | %s 넘김 처리\n": "🧭 T-%d | %s Handover handled\n",
+  "❓ T-%d | %s 넘김 처리 못 함\n": "❓ T-%d | %s Could not handle handover\n",
+  "비서 대화가 멈췄습니다": "The assistant conversation is paused"
 }
