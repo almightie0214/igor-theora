@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -85,8 +86,8 @@ func (e *Engine) memoryScores(ctx context.Context, runID int64, state string, to
 	bounded, cancel := e.deps.Clock.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	var scores map[string]float64
-	err := e.judgeCall(bounded, "memory", store.DesignGoal, store.DesignTask, runID, func(ctx context.Context) (codex.JudgeUsage, error) {
-		answers, usage, err := e.deps.Judge.Nouls(ctx, state, questions)
+	err := e.judgeCall(bounded, "memory", store.DesignGoal, store.DesignTask, runID, func(ctx context.Context, judge Judge, _ *config.Judge) (codex.JudgeUsage, error) {
+		answers, usage, err := judge.Nouls(ctx, state, questions)
 		if ctx.Err() != nil || e.deps.Clock.Now().Sub(start) >= 60*time.Second {
 			return usage, fmt.Errorf("selection exceeded 60 seconds")
 		}

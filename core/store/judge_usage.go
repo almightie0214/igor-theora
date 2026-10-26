@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -16,9 +17,27 @@ type JudgeUsage struct {
 	Requests, InputTokens, OutputTokens int64
 }
 
-type JudgeTotal struct{ Requests, InputTokens, OutputTokens int64 }
+type JudgeTotal struct {
+	Requests, InputTokens, OutputTokens int64
+	TypeSafeInputTokens, TypeSafeRows   int64
+}
 
 type JudgeTotals struct{ Today, Month, All JudgeTotal }
+
+// Rows predating source prefixes were all TypeSafe requests.
+func isTypeSafeJudgeModel(model string) bool {
+	return !strings.Contains(model, ":") || strings.HasPrefix(model, "typesafe:")
+}
+
+func (t *JudgeTotal) add(model string, count int64, u JudgeTotal) {
+	t.Requests += u.Requests
+	t.InputTokens += u.InputTokens
+	t.OutputTokens += u.OutputTokens
+	if isTypeSafeJudgeModel(model) {
+		t.TypeSafeInputTokens += u.InputTokens
+		t.TypeSafeRows += count
+	}
+}
 
 func (s *Store) AddJudgeUsage(ctx context.Context, u JudgeUsage) error {
 	run := sql.NullInt64{Int64: u.RunID, Valid: u.RunID != 0}
@@ -32,25 +51,35 @@ func (s *Store) AddJudgeUsage(ctx context.Context, u JudgeUsage) error {
 
 func (s *Store) JudgeTotals(ctx context.Context, now time.Time) (JudgeTotals, error) {
 	day := now.UTC().Format("2006-01-02")
-	var t JudgeTotals
-	err := s.db.QueryRowContext(ctx, `SELECT
- COALESCE(SUM(CASE WHEN substr(at,1,10)=?1 THEN requests END),0),COALESCE(SUM(CASE WHEN substr(at,1,10)=?1 THEN input_tokens END),0),COALESCE(SUM(CASE WHEN substr(at,1,10)=?1 THEN output_tokens END),0),
- COALESCE(SUM(CASE WHEN substr(at,1,7)=?2 THEN requests END),0),COALESCE(SUM(CASE WHEN substr(at,1,7)=?2 THEN input_tokens END),0),COALESCE(SUM(CASE WHEN substr(at,1,7)=?2 THEN output_tokens END),0),
- COALESCE(SUM(requests),0),COALESCE(SUM(input_tokens),0),COALESCE(SUM(output_tokens),0) FROM judge_usage`, day, day[:7]).Scan(
-		&t.Today.Requests, &t.Today.InputTokens, &t.Today.OutputTokens,
-		&t.Month.Requests, &t.Month.InputTokens, &t.Month.OutputTokens,
-		&t.All.Requests, &t.All.InputTokens, &t.All.OutputTokens)
+	var totals JudgeTotals
+	rows, err := s.db.QueryContext(ctx, `SELECT substr(at,1,10),model,COUNT(*),SUM(requests),SUM(input_tokens),SUM(output_tokens) FROM judge_usage GROUP BY substr(at,1,10),model`)
 	if err != nil {
-		return t, fmt.Errorf("sum judge usage: %w", err)
+		return totals, fmt.Errorf("sum judge usage: %w", err)
 	}
-	return t, nil
+	defer rows.Close()
+	for rows.Next() {
+		var at, model string
+		var count int64
+		var u JudgeTotal
+		if err := rows.Scan(&at, &model, &count, &u.Requests, &u.InputTokens, &u.OutputTokens); err != nil {
+			return totals, fmt.Errorf("read judge totals: %w", err)
+		}
+		totals.All.add(model, count, u)
+		if at == day {
+			totals.Today.add(model, count, u)
+		}
+		if strings.HasPrefix(at, day[:7]) {
+			totals.Month.add(model, count, u)
+		}
+	}
+	return totals, rows.Err()
 }
 
 func (s *Store) JudgeUsageBy(ctx context.Context, goal string) (map[string]JudgeTotal, error) {
-	query := `SELECT goal_id,SUM(requests),SUM(input_tokens),SUM(output_tokens) FROM judge_usage GROUP BY goal_id`
+	query := `SELECT goal_id,model,COUNT(*),SUM(requests),SUM(input_tokens),SUM(output_tokens) FROM judge_usage GROUP BY goal_id,model`
 	var args []any
 	if goal != "" {
-		query = `SELECT task_id,SUM(requests),SUM(input_tokens),SUM(output_tokens) FROM judge_usage WHERE goal_id=? GROUP BY task_id`
+		query = `SELECT task_id,model,COUNT(*),SUM(requests),SUM(input_tokens),SUM(output_tokens) FROM judge_usage WHERE goal_id=? GROUP BY task_id,model`
 		args = append(args, goal)
 	}
 	rows, err := s.db.QueryContext(ctx, query, args...)
@@ -60,11 +89,14 @@ func (s *Store) JudgeUsageBy(ctx context.Context, goal string) (map[string]Judge
 	defer rows.Close()
 	totals := map[string]JudgeTotal{}
 	for rows.Next() {
-		var id string
-		var t JudgeTotal
-		if err := rows.Scan(&id, &t.Requests, &t.InputTokens, &t.OutputTokens); err != nil {
+		var id, model string
+		var count int64
+		var u JudgeTotal
+		if err := rows.Scan(&id, &model, &count, &u.Requests, &u.InputTokens, &u.OutputTokens); err != nil {
 			return nil, fmt.Errorf("read judge usage: %w", err)
 		}
+		t := totals[id]
+		t.add(model, count, u)
 		totals[id] = t
 	}
 	return totals, rows.Err()

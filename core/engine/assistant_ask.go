@@ -8,6 +8,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -73,8 +74,8 @@ func (e *Engine) assistantJudgeCall(ctx context.Context, runID int64, purpose, t
 	bounded, cancel := e.deps.Clock.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	var scores map[string]float64
-	err := e.judgeCall(bounded, purpose, store.DesignGoal, store.DesignTask, runID, func(ctx context.Context) (codex.JudgeUsage, error) {
-		answers, usage, err := e.deps.Judge.Nouls(ctx, text, questions)
+	err := e.judgeCall(bounded, purpose, store.DesignGoal, store.DesignTask, runID, func(ctx context.Context, judge Judge, _ *config.Judge) (codex.JudgeUsage, error) {
+		answers, usage, err := judge.Nouls(ctx, text, questions)
 		if err != nil {
 			return usage, err
 		}

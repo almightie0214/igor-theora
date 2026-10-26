@@ -40,15 +40,21 @@ func judgeView(ctx context.Context, s *store.Store, judge *config.Judge, project
 		return nil, err
 	}
 	period := func(t store.JudgeTotal) consoleRow {
-		return consoleRow{"requests": t.Requests, "input": t.InputTokens, "output": t.OutputTokens, "cost": judgeCostText(judge.Cost(t.InputTokens))}
+		return consoleRow{"requests": t.Requests, "input": t.InputTokens, "output": t.OutputTokens, "cost": judgeUsageCost(judge, t)}
 	}
-	row := consoleRow{"name": "Jev (TypeSafe)", "today": period(totals.Today), "month": period(totals.Month), "all": period(totals.All),
-		"cap": "", "percent": nil, "status": "정상", "url": judgeConsoleURL}
-	if judge.MonthlyUSDCap > 0 {
+	name, url := "Jev (TypeSafe)", judgeConsoleURL
+	if judge.URL != "" {
+		name, url = "로컬 서버 "+judge.Model, ""
+	} else if judge.Provider != "typesafe" {
+		name, url = judge.Provider+" "+judge.Model, ""
+	}
+	row := consoleRow{"name": name, "today": period(totals.Today), "month": period(totals.Month), "all": period(totals.All),
+		"cap": "", "percent": nil, "status": "정상", "url": url}
+	if judge.IsJev() && judge.MonthlyUSDCap > 0 {
 		row["cap"] = "$" + strconv.FormatFloat(judge.MonthlyUSDCap, 'f', -1, 64)
-		row["percent"] = int(math.Round(100 * judge.Cost(totals.Month.InputTokens) / judge.MonthlyUSDCap))
+		row["percent"] = int(math.Round(100 * judge.Cost(totals.Month.TypeSafeInputTokens) / judge.MonthlyUSDCap))
 	}
-	if judge.Capped(totals.Month.InputTokens) {
+	if judge.Capped(totals.Month.TypeSafeInputTokens) {
 		row["status"] = lang.Text(code, "한도 도달")
 	}
 	// A 401 stops judging until the key changes; the child records it in run.state.
@@ -63,9 +69,16 @@ func judgeView(ctx context.Context, s *store.Store, judge *config.Judge, project
 	return row, nil
 }
 
+func judgeUsageCost(judge *config.Judge, total store.JudgeTotal) string {
+	if total.TypeSafeRows == 0 {
+		return ""
+	}
+	return judgeCostText(judge.Cost(total.TypeSafeInputTokens))
+}
+
 func judgeUsageOutput(out io.Writer, view consoleRow) error {
 	table := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(table, "\nJev (TypeSafe)\tREQUESTS\tINPUT\tOUTPUT\tCOST(EST)")
+	fmt.Fprintf(table, "\n%s\tREQUESTS\tINPUT\tOUTPUT\tCOST(EST)\n", view["name"])
 	for _, p := range [][2]string{{"today", "today (UTC)"}, {"month", "month (UTC)"}, {"all", "all"}} {
 		row := view[p[0]].(consoleRow)
 		fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%s\n", p[1], row["requests"], row["input"], row["output"], row["cost"])
@@ -74,6 +87,8 @@ func judgeUsageOutput(out io.Writer, view consoleRow) error {
 		fmt.Fprintf(table, "monthly cap\t%s\t%d%%\n", view["cap"], view["percent"])
 	}
 	fmt.Fprintf(table, "status\t%s\n", lang.Text(lang.Current(), view["status"].(string)))
-	fmt.Fprintf(table, "balance\t%s\n", judgeConsoleURL)
+	if view["url"] != "" {
+		fmt.Fprintf(table, "balance\t%s\n", view["url"])
+	}
 	return table.Flush()
 }

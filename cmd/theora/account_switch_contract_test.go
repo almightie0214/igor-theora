@@ -9,12 +9,67 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 )
+
+func caseJudgeAccountIsolation(t *testing.T) {
+	for _, status := range []int{400, 401, 200} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			var calls []string
+			judge := true
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls = append(calls, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+				if judge && status != 200 {
+					w.WriteHeader(status)
+					fmt.Fprint(w, "judge refused")
+					return
+				}
+				if judge {
+					w.Header().Set("x-codex-primary-used-percent", "42")
+					w.Header().Set("x-codex-primary-window-minutes", "300")
+				}
+				sendCompleted(w)
+			}))
+			defer srv.Close()
+			p := newAccountProvider(t, "codex", srv.URL)
+			for _, key := range []string{"codex", "codex-2"} {
+				file := p.files[key]
+				opts := codex.CodexOptions(file.auth)
+				opts.URL, opts.Now, opts.NoRefresh = srv.URL, p.now, true
+				file.current = codex.NewClient(file.auth, opts)
+			}
+			s := homeQuotaStore(t)
+			p.useStore(context.Background(), s)
+			p.saveAccountState()
+			before := readFileString(t, p.statePath)
+			ctx := context.WithValue(contractContext(t), judgeRequestKey{}, true)
+			_, err := p.Complete(ctx, codex.Request{Provider: "codex", Model: "judge-model", RunID: "judge-run", CacheKey: "judge-cache"})
+			if (err != nil) != (status != 200) {
+				t.Fatal("unexpected judge result", err)
+			}
+			after, readErr := os.ReadFile(p.statePath)
+			if readErr != nil || string(after) != before || len(p.state.Accounts) != 0 || len(p.state.CacheKeys) != 0 {
+				t.Fatal("judge wrote account state", p.state, readErr)
+			}
+			if status == 200 {
+				rows, err := s.Quotas(ctx)
+				if err != nil || len(rows) != 1 || rows[0].Provider != "codex" || rows[0].Windows[0].UsedPercent != 42 {
+					t.Fatal("judge quota lost", rows, err)
+				}
+			}
+			judge = false
+			resp, err := p.Complete(contractContext(t), codex.Request{Provider: "codex", Model: "role-model", CacheKey: "role-cache"})
+			if err != nil || resp.Account != "codex" || !reflect.DeepEqual(calls, []string{"codex-access", "codex-access"}) {
+				t.Fatal("judge refusal blocked role", resp, err, calls)
+			}
+		})
+	}
+}
 
 func caseFileProviderSwitchesOnExhausted(t *testing.T) {
 	testHome(t)

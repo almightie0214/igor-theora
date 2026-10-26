@@ -21,7 +21,7 @@ import (
 )
 
 func caseAssistantTurn(t *testing.T) {
-	for _, mode := range []string{"long wait", "changed", "close write failure", "close write canceled"} {
+	for _, mode := range []string{"long wait", "chat judge", "local judge", "changed", "close write failure", "close write canceled"} {
 		t.Run(mode, func(t *testing.T) { assistantAskLifetime(t, mode) })
 	}
 	f, chat := newAssistantFixture(t)
@@ -822,9 +822,7 @@ func assistantAskLifetime(t *testing.T, mode string) {
 	f, chat := newAssistantFixture(t)
 	clock := assistantWaitClock{testClock: f.clock, steps: make(chan chan struct{})}
 	f.e.deps.Clock = clock
-	f.e.deps.Judge = &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
-		return nil, errors.New("judge unavailable")
-	}}
+	f.e.deps.Judge = assistantModeJudge(mode)
 	path := filepath.Join(f.dir, "action.txt")
 	turn := queueAssistant(t, f, chat, "write the action")
 	outputs := make(chan string, 1)
@@ -853,7 +851,8 @@ func assistantAskLifetime(t *testing.T, mode string) {
 		t.Fatal("missing approval", asks)
 	}
 	ask := asks[0]
-	if mode == "long wait" {
+	allow := mode == "long wait" || strings.HasSuffix(mode, " judge")
+	if allow {
 		f.clock.advance(11 * time.Minute)
 		close(release)
 		release = assistantAskWait(t, f, clock, outputs)
@@ -875,7 +874,7 @@ func assistantAskLifetime(t *testing.T, mode string) {
 	output := awaitSignal(t, f.waitCtx, outputs)
 	data, err := os.ReadFile(path)
 	designOK(t, err)
-	if mode == "long wait" {
+	if allow {
 		if string(data) != "approved content" || strings.Contains(output, "tool_denied") {
 			t.Fatal("late approval did not execute", string(data), output)
 		}

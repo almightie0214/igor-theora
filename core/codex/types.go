@@ -111,6 +111,8 @@ type ErrProviderRejected struct {
 	Status int
 	Body   string
 	Cause  error
+	// Internal request identity; never serialized or included in Error.
+	AuthRevision string `json:"-"`
 }
 
 func (e *ErrProviderRejected) Unwrap() error { return e.Cause }

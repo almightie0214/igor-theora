@@ -4,16 +4,49 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
+
+func caseSettingsReloadJudge(t *testing.T) {
+	r, log := settingsFile(t)
+	var models []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var body struct{ Model string }
+		designOK(t, json.NewDecoder(req.Body).Decode(&body))
+		models = append(models, body.Model)
+		fmt.Fprint(w, `{"answers":{"q":{"noul":0.6}},"usage":{"input_tokens":2}}`)
+	}))
+	defer srv.Close()
+	put := func(model string) {
+		putSettings(t, r, fmt.Sprintf(`{"judge":{"provider":"typesafe","model":%q,"url":%q}}`, model, srv.URL))
+		_, _, err := r.reload(context.Background())
+		designOK(t, err)
+	}
+	put("first")
+	j := liveJudge{dir: settingsDir(), read: r.judgeSettings}
+	old, settings := j.Snapshot()
+	oldRevision := j.Revision()
+	put("second")
+	_, _, err := old.Nouls(context.Background(), "s", []codex.JudgeQuestion{{ID: "q"}})
+	designOK(t, err)
+	_, _, err = j.Nouls(context.Background(), "s", []codex.JudgeQuestion{{ID: "q"}})
+	designOK(t, err)
+	_, next := j.Snapshot()
+	if !reflect.DeepEqual(models, []string{"first", "second"}) || settings.ModelID() != "local:first" || next.ModelID() != "local:second" || oldRevision == j.Revision() || strings.Contains(log.String(), "needs restart") {
+		t.Fatal("judge snapshot/reload mismatch", models, settings, next, log.String())
+	}
+}
 
 func caseSettingsReloadFileVersions(t *testing.T) {
 	testHome(t)

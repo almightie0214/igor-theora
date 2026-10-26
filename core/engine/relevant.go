@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 // A nil dependency disables judging.
@@ -291,11 +292,11 @@ func (e *Engine) relevantAnswers(ctx context.Context, a *attemptState, questions
 		return nil, a.judgeInput.err
 	}
 	var answers map[string]float64
-	err := e.judgeCall(ctx, "relevant_files", a.task.GoalID, a.task.ID, a.runID, func(ctx context.Context) (codex.JudgeUsage, error) {
+	err := e.judgeCall(ctx, "relevant_files", a.task.GoalID, a.task.ID, a.runID, func(ctx context.Context, judge Judge, settings *config.Judge) (codex.JudgeUsage, error) {
 		var usage codex.JudgeUsage
 		var err error
-		note.Input = e.judgeCallInput(a, questions)
-		answers, usage, err = e.deps.Judge.Nouls(ctx, note.Input.State, questions)
+		note.Input = e.judgeCallInput(a, questions, settings)
+		answers, usage, err = judge.Nouls(ctx, note.Input.State, questions)
 		note.Requests, note.InputTokens = usage.Requests, usage.InputTokens
 		return usage, err
 	})
