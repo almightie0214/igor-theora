@@ -80,7 +80,7 @@ func newConsoleControl(ctx context.Context, home, wake string, signals *consoleS
 }
 
 func newConsoleControlAt(ctx context.Context, home, wake string, signals *consoleSignals, binary, current string, binaryError error) *consoleControl {
-	return &consoleControl{tray: desktopTray, openApp: func() error { return appWindow(findBrowserExecutable, startAppWindow) }, logger: slog.Default(), shutdownWait: 5 * time.Second, openLogin: openLogin, readCookies: readCookies, projectAdd: projectAdd, projectRemove: projectRemove, projectRename: projectRename, projectPath: projectPathMove, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: func(ctx context.Context, project string) (consoleRow, error) {
+	return &consoleControl{tray: desktopTray, openApp: func() error { return appWindow(findBrowserExecutable, appBrowserProfile, startAppWindow) }, logger: slog.Default(), shutdownWait: 5 * time.Second, openLogin: openLogin, readCookies: readCookies, projectAdd: projectAdd, projectRemove: projectRemove, projectRename: projectRename, projectPath: projectPathMove, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: func(ctx context.Context, project string) (consoleRow, error) {
 		return consoleEngineAt(ctx, project, current, binary, consoleGitMetadata)
 	}, wakeEngine: connectConsoleWake, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, home, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, providerPreset: providerOptions, ctx: ctx, home: home, signals: signals, exit: make(chan string, 1), binary: binary, binaryError: binaryError, start: func(binary string, args []string, project, logName string) (int, func() error, error) {
 		return startConsoleCommand(binary, args, project, logName)
