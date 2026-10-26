@@ -101,6 +101,10 @@ func consolePage(path string) bool {
 	return design || taskAddress(path) || compareReportPath(path, "/compare/report/")
 }
 
+func consoleShellPath(path string) bool {
+	return consolePage(path) || path == "/usage"
+}
+
 func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project string) bool {
 	if consoleAppAsset(w, r) {
 		return true
@@ -116,7 +120,7 @@ func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project
 		consoleServeStatic(w, r, consoleFiles)
 		return true
 	}
-	if path == "/visual" || consolePage(path) || consoleUsagePage(r) {
+	if path == "/visual" || consoleShellPath(path) && (path != "/usage" || consoleUsagePage(r)) {
 		name, media := "index.html", "text/html; charset=utf-8"
 		if path == "/visual" {
 			name = "visual.html"
