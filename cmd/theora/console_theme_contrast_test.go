@@ -170,7 +170,7 @@ func checkThemePartContrast(t *testing.T, values map[string]string) {
 		{"table-head-meta-text", "sub", 4.5},
 		{"input-line", "", 3},
 		{"selected-row-line nav-on-line chat-on-line quota-account-on-line graph-selected-line folder-on-line", "all", 3},
-		{"state-icon-warn-icon state-icon-running-icon state-icon-blocked-icon", "", 3},
+		{"state-icon-pending-icon state-icon-ready-icon state-icon-running-icon state-icon-blocked-icon state-icon-done-icon state-icon-warn-icon", "", 3},
 	} {
 		for _, part := range strings.Fields(row.parts) {
 			ink := "--p-" + part
