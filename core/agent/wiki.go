@@ -116,7 +116,7 @@ func wikiPage(name, text string, names map[string][]string) error {
 
 func wikiHeader(text string) error {
 	lines := strings.SplitN(strings.ReplaceAll(text, "\r\n", "\n"), "\n", 4)
-	if len(lines) < 3 || lines[0] != "---" || lines[2] != "---" || !strings.HasPrefix(lines[1], "description:") {
+	if len(lines) < 3 || lines[0] != "---" || lines[2] != "---" || !(strings.HasPrefix(lines[1], "description: ") || strings.HasPrefix(lines[1], "description:\t")) {
 		return fmt.Errorf("description requires three-line frontmatter")
 	}
 	return wikiDescription(strings.TrimSpace(strings.TrimPrefix(lines[1], "description:")))
@@ -142,8 +142,16 @@ func wikiDescription(value string) error {
 }
 
 func wikiPlain(value string) bool {
-	if strings.IndexAny(value, ",[]{}#&*!|>%@`") == 0 || strings.Contains(value, ": ") || strings.Contains(value, ":\t") || strings.Contains(value, " #") || strings.Contains(value, "\t#") {
+	if strings.IndexAny(value, ",[]{}#&*!|>%@`") == 0 {
 		return false
+	}
+	for i := range value {
+		if value[i] == ':' && (i+1 == len(value) || strings.ContainsRune(" \t", rune(value[i+1]))) {
+			return false
+		}
+		if value[i] == '#' && i > 0 && strings.ContainsRune(" \t", rune(value[i-1])) {
+			return false
+		}
 	}
 	for _, marker := range []string{"-", "?", ":"} {
 		if value == marker || strings.HasPrefix(value, marker+" ") || strings.HasPrefix(value, marker+"\t") {

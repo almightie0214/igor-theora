@@ -98,6 +98,20 @@ func checkWikiRoots(t *testing.T, base map[string]WikiFile, page func(string) Wi
 func checkWikiDescriptions(t *testing.T, base map[string]WikiFile) {
 	for _, name := range []string{"docs/wiki/Core.md", "docs/wiki/index.md"} {
 		for _, tc := range []struct {
+			line  string
+			valid bool
+		}{
+			{"description:설명", false},
+			{`description:"설명"`, false},
+			{"description:\t설명", true},
+		} {
+			after := maps.Clone(base)
+			after[name] = WikiFile{"file", "---\n" + tc.line + "\n---\nbody"}
+			if err := ValidateWiki(base, after); (err == nil) != tc.valid {
+				t.Errorf("%s: mapping %q valid=%v: %v", name, tc.line, tc.valid, err)
+			}
+		}
+		for _, tc := range []struct {
 			value string
 			valid bool
 		}{
@@ -114,6 +128,9 @@ func checkWikiDescriptions(t *testing.T, base map[string]WikiFile) {
 			{`{key: "a\nb"}`, false},
 			{"text # comment", false},
 			{"key: value", false},
+			{"설명:", false},
+			{`"설명:"`, true},
+			{"설명:끝", true},
 			{"- value", false},
 			{`"a\u2028b"`, false},
 			{"\"" + strings.Repeat("가", 200) + "\"", true},
