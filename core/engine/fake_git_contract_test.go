@@ -211,6 +211,7 @@ func TestFakeGitContract(t *testing.T) {
 		{"log-limit", contractLogLimit, []any{50, "History 50", "History 01", true}},
 		{"design", contractDesign, []any{true, true, true, true, true, true, true, true, true, true, true, true}},
 		{"design-invalid", contractDesignInvalid, []any{true, true, true}},
+		{"wiki-run", contractWikiRunGit, []any{0, "file", wikiIndex, wikiIndex, ".obsidian/\n", "base\n", "not wiki\n", 0, true, true, true, "", true, true, true}},
 		{"CommitBudget", contractCommitBudget, []any{true, true, true, true, true, true}},
 		{"task-forward", contractTaskForward, []any{true, true, true, true, true, true, true, true, true}},
 		{"compare-ref", contractCompareRef, []any{true, true, true, true, true, true, true, true}},

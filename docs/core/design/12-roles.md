@@ -319,6 +319,14 @@ checker는 착륙 뒤 앱에서 확인할 항목을 판정하는 선택 역할�
 
 librarian은 프로젝트 지식을 `docs/wiki/`의 Markdown 페이지로 쓰는 선택 역할이다. `roles.librarian` 생략은 꺼짐이고 부분 object는 Maestro 첫 항목의 빠진 값을 상속한다(§11.2). 계약은 `roles/librarian/agent.md`이며 프로젝트별 대체와 원문 길이는 §12.1을 따른다. 하네스 없이 자기 계약과 코드 상수 tool 안내를 받는다. 저장소 전체를 read_file·list_dir·search로 읽고 write_file·edit_file·delete_file은 `docs/wiki/` 아래에서만 쓴다. `docs/wiki/human/`은 읽고 링크할 수 있지만 더하거나 고치거나 지우지 못한다. 소유는 머리말 값이 아니라 경로로 정하며, 명령 실행과 `{tmp}` 접근은 없다.
 
+#### 요청·실행과 commit
+
+마지막 Task 병합과 Goal review PASS의 done 저장 직전 `wiki_request` note를 Goal마다 한 번 남긴다. 역할이 꺼져 있어도 요청은 남기지만 과거 done Goal을 소급하지는 않는다. ancillary 실행이 허용되고 새 run을 시작할 수 있으며 `roles.librarian`이 설정됐을 때 retro·check 다음에 슬롯 밖 사서 worker 하나를 연다. main에 닿는 `Wiki-Goals` trailer만 처리 완료다. 성공 run의 `wiki_commit` note가 있고 처리 미완료 Goal이 남았으며 `wiki_dropped`가 없으면 게시 중으로 보고 새 run을 막는다. 새 run은 게시 중이 아닐 때 미처리 요청 전부를 묶되, 해당 Goal을 `wiki_goals`에 담은 failed run이 둘 이상이면 건너뛴다. interrupted는 실패에 세지 않는다.
+
+예약 Goal·Task는 `theora-wiki/wiki`, stage `wiki`, attempt 0이다. 시작 때 처리 Goal 배열을 `wiki_goals` note에 먼저 남긴다. worker는 main head의 detached `.theora/worktrees/wiki`를 만들고 그 head에 `docs/wiki/index.md`가 없으면 구축, 있으면 갱신으로 실행한다. packet에는 모드, Goal id·제목·발행 설계 경로·Task별 병합 commit, 마지막 `Wiki-Base`부터 현재 head까지 위키 밖 변경 경로(최대 400개, 넘으면 총 개수), Goal별 교훈 쌍 원문(합계 12,000 rune), 정리 목록, 현재 목차를 담는다. 첫 위키 이력이 없으면 현재 tree의 위키 밖 파일을 안내한다. 없는 교훈 파일은 생략하지만 읽기 오류는 run 실패다. 모델·fallback·한도는 시작 snapshot을 쓰고 provider 거절은 사서 역할의 인증 대기로 기록한다.
+
+`submit_wiki` 콜백은 고정 base와 worktree의 파일 종류·원문 맵으로 아래 검사를 수행한다. 통과한 제출만 `CommitWiki`로 빈 변경도 `Wiki <run id>` commit으로 만들고 sha를 `wiki_commit` note에 남긴 뒤 run을 성공으로 닫는다. gate와 독립 리뷰는 이 문서 commit에 적용하지 않는다. 모델은 제출까지 맡으며 commit 생성·게시 판단은 엔진 책임이다. worker 종료 시 위키 worktree를 지우고 reset은 남은 running run을 interrupted로 닫아 재요청 가능하게 한다. 성공 commit은 게시 대기로 유지하며 그 자체는 main 처리 완료가 아니다.
+
 #### 페이지와 작성
 
 사서는 설계의 결과·이유·하지 않기로 한 것, 코드의 폴더·패키지·주요 타입·함수 책임과 의존, 리뷰 지적과 수정 쌍을 서로 연결한다. 페이지는 현재 상태와 이유를 쓰며 옛 동작은 지우고 근거 파일 경로를 본문에 남긴다. 구축에서는 저장소 전체와 발행 설계 `docs/design/`를 훑어 첫 목차와 페이지를 만들고, 갱신에서는 대상 Goal의 설계·바뀐 코드·관련 페이지와 정리 목록을 읽어 고친다. 위키가 코드와 다르면 코드가 맞다.

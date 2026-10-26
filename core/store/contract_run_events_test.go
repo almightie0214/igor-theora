@@ -21,6 +21,9 @@ func TestRunEvents(t *testing.T) {
 		{"EventsAreAppendOnly", checkEventsAreAppendOnly},
 		{"CheckStage", checkCheckStage},
 		{"CheckRunReservation", checkCheckRunReservation},
+		{"WikiRunReservation", checkWikiRunReservation},
+		{"WikiQueue", checkWikiQueue},
+		{"WikiNotes", checkWikiNotes},
 		{"CheckRunAtomic", checkCheckRunAtomic},
 		{"CheckQueue", checkCheckQueue},
 		{"CheckNotes", checkCheckNotes},
@@ -80,6 +83,12 @@ func checkCheckRunRepeated(t *testing.T, s *Store) {
 }
 
 func checkCheckRunAtomic(t *testing.T) {
+	for _, stage := range []string{"check", "wiki"} {
+		t.Run(stage, func(t *testing.T) { checkSideRunAtomic(t, stage) })
+	}
+}
+
+func checkSideRunAtomic(t *testing.T, stage string) {
 	for _, table := range []string{"goals", "tasks", "runs"} {
 		t.Run(table, func(t *testing.T) {
 			s := newStore(t)
@@ -88,7 +97,11 @@ func checkCheckRunAtomic(t *testing.T) {
 			if _, err := s.db.Exec(fmt.Sprintf(`CREATE TRIGGER reject_check BEFORE INSERT ON %s BEGIN SELECT RAISE(ABORT,'injected check failure'); END`, table)); err != nil {
 				t.Fatal(err)
 			}
-			if id, err := s.StartCheckRun(ctx, Run{StartedAt: time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)}); err == nil || id != 0 {
+			start := s.StartCheckRun
+			if stage == "wiki" {
+				start = s.StartWikiRun
+			}
+			if id, err := start(ctx, Run{StartedAt: time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)}); err == nil || id != 0 {
 				t.Fatalf("failed check run accepted: %d %v", id, err)
 			}
 			if after := seqState(t, s); after != before {
@@ -103,16 +116,22 @@ func checkCheckRunAtomic(t *testing.T) {
 }
 
 func checkCheckStage(t *testing.T) {
+	for _, stage := range []string{"check", "wiki"} {
+		t.Run(stage, func(t *testing.T) { checkSideStage(t, stage) })
+	}
+}
+
+func checkSideStage(t *testing.T, stage string) {
 	s := newStore(t)
 	ref := addTasks(t, s)
 	ctx := context.Background()
 	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
-	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "check", StartedAt: at})
+	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Stage: stage, StartedAt: at})
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := s.LastRun(ctx, ref, "check")
-	if err != nil || run.ID != id || run.Attempt != 0 || run.Stage != "check" {
+	run, err := s.LastRun(ctx, ref, stage)
+	if err != nil || run.ID != id || run.Attempt != 0 || run.Stage != stage {
 		t.Fatalf("check run: %+v %v", run, err)
 	}
 	latest, err := s.LatestTaskRuns(ctx)
@@ -123,7 +142,7 @@ func checkCheckStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	metrics, err := s.RetroMetrics(ctx, at, at.Add(time.Hour), nil)
-	if err != nil || metrics.Values["aux_failed@check"].Value != 1 {
+	if err != nil || metrics.Values["aux_failed@"+stage].Value != 1 {
 		t.Fatalf("check failure missing from ancillary metrics: %+v %v", metrics, err)
 	}
 }
