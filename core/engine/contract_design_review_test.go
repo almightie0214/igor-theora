@@ -36,8 +36,8 @@ func caseDesignReviewChanges(t *testing.T) {
 
 func checkDesignReviewChanges(t *testing.T, f *fixture, turn store.DesignTurn) {
 	row := readDesignTurn(t, f, turn)
-	body := "1. [blocking] design.md:12 — 結果を訂正\n규칙: 設計はユーザーの決定に従う\nユーザーの決定と異なる\n2. [minor] card.json — 説明を追加\n情報が不足\n리뷰 요약: 直してください"
-	if row.Answer != "설계 리뷰 r1: 수정 요청 — blocking 1, minor 1\n"+body || row.Error != "" || row.AnsweredModel != "codex/reviewer" || row.ContextWindow != 166667 {
+	body := "1. [blocking] design.md:12 — 結果を 訂正\n   - **규칙**: 設計は ユーザーの決定に従う\n   - **근거**: ユーザーの決定と 異なる 確認した 内容\n   - **경위**: この設計で 実装する\n   - **제안**: 決定に 従う\n2. [minor] card.json — 説明を追加\n   - **근거**: 情報が不足\n\n**리뷰 요약**: 直してください"
+	if row.Answer != "설계 리뷰 r1: 수정 요청 — blocking 1, minor 1\n\n"+body || row.Error != "" || row.AnsweredModel != "codex/reviewer" || row.ContextWindow != 166667 {
 		t.Fatal(row)
 	}
 	run, err := f.db.LastRun(f.ctx, designRef(), "design_review")
@@ -46,6 +46,52 @@ func checkDesignReviewChanges(t *testing.T, f *fixture, turn store.DesignTurn) {
 	if err != nil || next == nil || next.Kind != "revise" || next.Text != fmt.Sprintf("# Review findings\n반영한 판본은 draft_action register으로 다시 제안한다.\n설계 리뷰 r1 (run %d)의 지적을 반영한다.\n%s", run.ID, body) {
 		t.Fatal(next, err)
 	}
+}
+
+func caseDesignReviewChangesPriorTable(t *testing.T) {
+	f := newDesignFixture(t, nil)
+	chat := seedDesignTablePrior(t, f)
+	prior := queueDesignReview(t, f, chat, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 3})
+	storeDesignTableRound(t, f, prior, designReviewResult{Goal: "draft", Revision: 3, Review: &agent.Review{Verdict: "changes_requested", Findings: []agent.Finding{
+		{Severity: "blocking", Summary: "조건|가정\r\n수정"}, {Severity: "blocking", Summary: "새 예외"}, {Severity: "minor", Summary: "설명 보완"}, {Severity: "blocking", Summary: "남은 조건"},
+	}}}, true)
+	seedDesignOtherRounds(t, f, chat)
+	turn := queueDesignReview(t, f, chat, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 4})
+	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requireText(t, requestText(req), "# Prior findings", "조건|가정", "남은 조건")
+		return response(toolCall("submit_review", agent.Review{
+			Verdict: "changes_requested", Summary: "재검토 결과",
+			Findings: []agent.Finding{{Severity: "blocking", File: "design.md", Summary: "재지적", Rule: "결정 준수", Reason: "위반 잔존", Trigger: "설계대로 구현", Reraises: 4}},
+			Prior: []agent.PriorFinding{
+				{Finding: 3, Resolved: true, Reason: "설명\r보완"},
+				{Finding: 1, Resolved: true, Reason: "방식|변경\r\n완료"},
+				{Finding: 4, Resolved: false, Reason: "여전히|위반\n남음"},
+				{Finding: 2, Resolved: true, Reason: "예외\n추가"},
+			},
+		})), nil
+	})
+	designOK(t, f.e.startDesigner(f.ctx))
+	finishDesigner(t, f)
+	body := "1. [blocking] design.md — 재지적\n" +
+		"   - **규칙**: 결정 준수\n   - **근거**: 위반 잔존\n   - **경위**: 설계대로 구현\n\n" +
+		"**이전 지적 판정**\n\n" +
+		"| 지적 | 심각도 | 내용 | 대응 | 결과 |\n| --- | --- | --- | --- | --- |\n" +
+		"| r3-1 | blocking | 조건\\|가정 수정 | 방식\\|변경 완료 | 해결 |\n" +
+		"| r3-2 | blocking | 새 예외 | 예외 추가 | 해결 |\n" +
+		"| r3-3 | minor | 설명 보완 | 설명 보완 | 해결 |\n" +
+		"| r3-4 | blocking | 남은 조건 | 여전히\\|위반 남음 | 미해결 (r4-1 재지적) |\n\n" +
+		"**리뷰 요약**: 재검토 결과"
+	row := readDesignTurn(t, f, turn)
+	if row.Answer != "설계 리뷰 r4: 수정 요청 — blocking 1, minor 0\n\n"+body || row.Error != "" {
+		t.Fatal(row)
+	}
+	run, err := f.db.LastRun(f.ctx, designRef(), "design_review")
+	designOK(t, err)
+	next, err := f.db.PendingDesignTurn(f.ctx)
+	if err != nil || next == nil || next.Kind != "revise" || next.Text != fmt.Sprintf("# Review findings\n반영한 판본은 draft_action review으로 다시 제안한다.\n설계 리뷰 r4 (run %d)의 지적을 반영한다.\n%s", run.ID, body) {
+		t.Fatal(next, err)
+	}
+	checkDesignReviewUnregistered(t, f, chat)
 }
 
 func checkDesignReviewRun(t *testing.T, f *fixture, chat int64) {
@@ -231,7 +277,7 @@ func designReviewResponse() codex.Response {
 	r := response(toolCall("submit_review", agent.Review{
 		Verdict: "changes_requested", Summary: "直してください", Prior: []agent.PriorFinding{},
 		Findings: []agent.Finding{
-			{Severity: "blocking", File: "design.md", Line: 12, Summary: "結果を訂正", Reason: "ユーザーの決定と異なる", Trigger: "この設計で実装する", Rule: "設計はユーザーの決定に従う"},
+			{Severity: "blocking", File: "design.md", Line: 12, Summary: "結果を\r\n訂正", Reason: "ユーザーの決定と\r\n異なる\n確認した\r内容", Trigger: "この設計で\n実装する", Rule: "設計は\rユーザーの決定に従う", Fix: "決定に\r従う"},
 			{Severity: "minor", File: "card.json", Summary: "説明を追加", Reason: "情報が不足"},
 		},
 	}))
@@ -516,7 +562,7 @@ func caseDesignRegisterPassed(t *testing.T) {
 	}
 }
 
-func seedDesignTable(t *testing.T, f *fixture) int64 {
+func seedDesignTablePrior(t *testing.T, f *fixture) int64 {
 	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1})
 	storeDesignTableRound(t, f, turn, designReviewResult{Goal: "draft", Revision: 1, Review: &agent.Review{Verdict: "pass", Findings: []agent.Finding{{Severity: "minor", Summary: "범위 밖 이전 PASS"}}}}, true)
 	turn = queueDesignReview(t, f, turn.ChatID, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 2})
@@ -524,12 +570,17 @@ func seedDesignTable(t *testing.T, f *fixture) int64 {
 		{Severity: "blocking", Summary: "방식|가정\r\n수정"}, {Severity: "blocking", Summary: "예외"}, {Severity: "minor", Summary: "옛 지적"}, {Severity: "blocking", Summary: "남은 위반"},
 	}}
 	storeDesignTableRound(t, f, turn, designReviewResult{Goal: "draft", Revision: 2, Review: first}, true)
-	// A different draft, another chat and a reused PASS must not break this cycle.
+	seedDesignOtherRounds(t, f, turn.ChatID)
+	return turn.ChatID
+}
+
+// A different draft, another chat and a reused PASS must not break this cycle.
+func seedDesignOtherRounds(t *testing.T, f *fixture, chat int64) {
 	for _, entry := range []struct {
 		goal   string
 		chat   int64
 		reused int64
-	}{{"other", turn.ChatID, 0}, {"draft", 0, 0}, {"draft", turn.ChatID, 42}} {
+	}{{"other", chat, 0}, {"draft", 0, 0}, {"draft", chat, 42}} {
 		request := queueDesign(t, f, entry.chat, "stored review")
 		run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
 		designOK(t, err)
@@ -539,7 +590,11 @@ func seedDesignTable(t *testing.T, f *fixture) int64 {
 		designOK(t, err)
 		storeDesignTableRound(t, f, *next, designReviewResult{Goal: entry.goal, Revision: 9, Reused: entry.reused, Review: &agent.Review{Verdict: "pass", Findings: []agent.Finding{{Summary: "범위 밖"}}}}, true)
 	}
-	turn = queueDesignReview(t, f, turn.ChatID, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 3})
+}
+
+func seedDesignTable(t *testing.T, f *fixture) int64 {
+	chat := seedDesignTablePrior(t, f)
+	turn := queueDesignReview(t, f, chat, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 3})
 	second := &agent.Review{Verdict: "changes_requested", Findings: []agent.Finding{{Severity: "blocking", Summary: "재지적", Reraises: 4}}, Prior: []agent.PriorFinding{
 		{Finding: 3, Resolved: true, Reason: "옛 판단"}, {Finding: 1, Resolved: true, Reason: "방식|변경\n완료"},
 		{Finding: 4, Resolved: false, Reason: "같은 위반이 남음"}, {Finding: 2, Resolved: true, Reason: "예외 추가"},
