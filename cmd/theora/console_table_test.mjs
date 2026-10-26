@@ -24,6 +24,8 @@ globalThis.ResizeObserver.prototype.unobserve=function(node){this.nodes=this.nod
 const values=new Map(),listeners=new Map(),tables=new Map();
 const sizingBoard={...T.tables.board,cols:['id','task','goal','stage','actions']};
 globalThis.localStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
+values.set(T.storageKey('board'),JSON.stringify({id:100,goal:280,stage:250,actions:128}));
+for(const name of ['board','goals'])assert.deepEqual(T.readWidths(name),{id:100,goal:280,stage:250},name+' ignores the stored action width');
 function screenTables(name,area) {
  const def=name==='board'?sizingBoard:T.tables[name],cols=new Map(),handles=new Map(),attrs={};
  for(const key of def.cols)cols.set(key,{width:(def.columns?.[key]??T.columns[key]).width??0,setAttribute(_,value){this.width=Number(value);}});
@@ -82,6 +84,8 @@ for(const [screen,boundaries] of [['board',['id','task','goal','stage']],['accou
  assert.equal(def.room in T.readWidths(screen),false,`${screen} stored its remaining-area column`);
 }
 assert.equal('task' in JSON.parse(values.get(T.storageKey('board'))??'{}'),false,'the remaining-area column must not be stored');
+assert.equal('actions' in JSON.parse(values.get(T.storageKey('board'))??'{}'),false,'a board commit must not persist the action width');
+assert.equal('actions' in T.readWidths('board'),false,'the next board opening must have no stored action width');
 assert.equal(T.storageKey('board'),'theora.table.board');assert.equal(T.storageKey('board'),T.storageKey('goals'));
 assert.notEqual(T.storageKey('board'),T.storageKey('done'));assert.equal(T.storageKey('accounts'),'theora.table.accounts');
 const accountPair=pairOf('accounts','detail');
@@ -398,7 +402,7 @@ function drawSizing(def,area,id='') {
 }
 const actual=table=>Object.fromEntries([...table.querySelectorAll('col')].map(col=>[col.dataset.col,Number(col.getAttribute('width'))]));
 const pointer=(type,table,key,clientX=0)=>dom.root.fire(type,{target:table.querySelector(`[data-size="${key}"]`),button:0,pointerId:7,clientX,preventDefault(){}});
-const overflowDef={...sizingBoard,name:'overflow-board',key:'overflow-board'};
+const overflowDef={name:'overflow-board',key:'overflow-board',label:'Task',class:'task-table',cols:['id','task','goal','stage','actions'],room:'task',saved:['id','goal','stage','actions'],columns:{actions:{label:'동작',width:128,min:128}}};
 values.set(T.storageKey(overflowDef),JSON.stringify({id:100,goal:300,stage:272,actions:128}));
 let changing=drawSizing(overflowDef,1000);
 assert.deepEqual(actual(changing),{id:100,task:200,goal:300,stage:272,actions:128});

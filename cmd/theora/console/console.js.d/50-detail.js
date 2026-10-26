@@ -165,11 +165,8 @@ async function refreshTask(snapshotSerial) {
  if(data.innerHTML!==html){const open=data.querySelector('details')?.open;data.innerHTML=html;data.querySelector('details').open=open;}
 }
 
-for(const name of ['answer','tell','retry'])
- posted(name,{send:button=>{
-  const source=button.dataset.source||(button.dataset.retryRef?'':state.source);
-  return post('/task/'+name,{task:button.dataset.retryRef||state.taskRef,...(name==='retry'?{}:{text:$('task-message').value})},source,true);
- }});
+for(const name of ['answer','tell'])
+ posted(name,{send:button=>post('/task/'+name,{task:state.taskRef,text:$('task-message').value},button.dataset.source||state.source,true)});
 posted('grant',{send:button=>{
  const reason=button.dataset.grantRef?prompt(t('예산 승인 이유')):$('task-message').value, source=button.dataset.source||(button.dataset.grantRef?'':state.source);
  if(!reason||!reason.trim())throw new Error(t('예산 승인 이유를 입력하세요.'));

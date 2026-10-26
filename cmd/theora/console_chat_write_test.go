@@ -109,6 +109,9 @@ func (g chatWriteGit) IsAncestor(context.Context, string, string) (bool, error) 
 func (g chatWriteGit) PrepareIntegration(context.Context) (string, error)       { return g.dir, nil }
 func (g chatWriteGit) WorktreeHead(context.Context, string) (string, error)     { return "base", nil }
 func (g chatWriteGit) Local(context.Context, string, ...string) (string, error) { return "", nil }
+func (g chatWriteGit) WikiHistory(context.Context, string) (map[string]bool, string, error) {
+	return map[string]bool{}, "", nil
+}
 
 type chatWriteClock struct{ at time.Time }
 

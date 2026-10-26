@@ -1,13 +1,14 @@
-const icon = (name,body) => `<svg data-icon="${name}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const icon = (name,body,width='2.25') => `<svg data-icon="${name}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 export const icons = {
  play: icon('play','<path d="M6 3l14 9-14 9z"/>'),
  square: icon('square','<rect x="4" y="4" width="16" height="16" rx="2"/>'),
  pause: icon('pause','<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>'),
  playall: icon('playall','<path d="M3 6h11M3 12h7M3 18h7"/><path d="M15 10l6 4-6 4z"/>'),
  retry: icon('retry','<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>'),
- minimize: icon('minimize','<path d="M5 12h14"/>'),
- maximize: icon('maximize','<rect x="5" y="5" width="14" height="14"/>'),
- restore: icon('restore','<path d="M9 5V3h12v12h-2"/><rect x="3" y="9" width="12" height="12"/>'),
+ minimize: icon('minimize','<path d="M5.25 12.75H18.75"/>','1.5'),
+ maximize: icon('maximize','<rect x="5.25" y="5.25" width="13.5" height="13.5"/>','1.5'),
+ restore: icon('restore','<rect x="5.25" y="8.25" width="10.5" height="10.5"/><path d="M8.25 8.25V5.25H18.75V15.75H15.75"/>','1.5'),
+ close: icon('close','<path d="M5.25 5.25L18.75 18.75M18.75 5.25L5.25 18.75"/>','1.5'),
  plus: icon('plus','<path d="M5 12h14M12 5v14"/>'),
  refresh: icon('refresh','<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>'),
  send: icon('send','<path d="M14.54 21.69a.5.5 0 0 0 .94-.03l6.5-19a.5.5 0 0 0-.64-.64l-19 6.5a.5.5 0 0 0-.03.94l7.93 3.18a2 2 0 0 1 1.11 1.11z"/><path d="M21.85 2.15 10.91 13.09"/>'),
@@ -26,7 +27,7 @@ export const icons = {
  reply: icon('reply','<path d="M9 17l-5-5 5-5M20 18v-2a4 4 0 0 0-4-4H4"/>'),
  expand: icon('expand','<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>'),
  collapse: icon('collapse','<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>'),
- panel: icon('panel','<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/>'),
+ panel: icon('panel','<rect x="3.75" y="3.75" width="16.5" height="16.5" rx="2"/><path d="M15.75 3.75V20.25"/>','1.5'),
  down: icon('down','<path d="m6 9 6 6 6-6"/>'),
  newchat: icon('newchat','<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>'),
  bell: icon('bell','<path d="M10.268 21a2 2 0 0 0 3.464 0M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>'),

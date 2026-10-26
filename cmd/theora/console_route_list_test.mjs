@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {boot,run,flush,move,$,document,requests,goals,row,context,location,back,check} from './console_dom_fixture.mjs';
+import {boot,run,flush,move,$,document,requests,goals,row,context,location,back,check,rows,executionControls} from './console_dom_fixture.mjs';
 
 await move('/tasks?project=B&q=Beta&view=status&page=3');
 boot(location.href);await flush();check('B',0,1);assert.equal($('search').value,'Beta');assert.equal(run('state.page'),3);
@@ -8,10 +8,11 @@ boot(location.href);await flush();assert.equal(run('state.boardView'),'goals');a
 await move('/tasks?project=B&view=status');
 const beforeScope=requests.length;await move('/tasks?project=A');await move('/tasks?project=B');check('B',0,1);assert.equal(requests.length,beforeScope,'board scope change must use pushed data');
 console.log('PASS URL refresh/direct entry restores query/view/page; slow A cannot overwrite B');
+executionControls.B={contract:1,generation:0,available:true};rows[1].execution={selected:false};rows[1].execution_control={...executionControls.B};
 await move('/done?project=A&q=keep&view=tasks&page=2');
 const foreign=document.querySelectorAll('tr[data-task]').find(n=>n.dataset.task==='B/g/t');foreign.click();await flush();
 assert.equal(run('state.selected'),'B/g/t');assert.equal(new URL(location).searchParams.get('project'),'A');assert.equal(new URL(location).searchParams.get('source'),'B');
-assert.equal($('task-compose')!==null,true);assert.ok(document.querySelector('#detail [data-action="retry"]'));
+assert.equal($('task-compose')!==null,true);assert.ok(document.querySelector('#detail [data-action="task-execution"]'));
 assert.match($('detail-heading').textContent,/Beta Task/);assert.match($('detail-heading').textContent,/Beta ·/);assert.doesNotMatch($('detail-heading').textContent,/읽기 전용/);assert.ok(requests.includes('/api/task/g/t?project=B'));assert.ok(requests.some(p=>p.startsWith('/api/log/g/t?project=B&after=')));
 await run("detailTab('goal')");await flush();assert.ok(document.querySelector('#detail [data-action="goal-close"]'));assert.equal(document.querySelector('#detail [data-action="run-until"]'),null,'another project Goal offered the startup project run scope');
 const goalTask=document.querySelector('#detail-goal button[data-task]');assert.equal(goalTask.dataset.task,'B/g/t');
