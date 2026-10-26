@@ -191,13 +191,12 @@ func consoleDesignList(ctx context.Context, s *store.Store, project string) cons
 }
 
 func designListPreview(text string) string {
-	prefix := regexp.MustCompile(`^(?:(?:#{1,6}|>+|[-+*]|[0-9]+[.)])\s+)+`)
+	prefix := regexp.MustCompile(`^(?:>+\s*|(?:#{1,6}|[-+*]|[0-9]+[.)])\s+)+`)
 	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
+		line = prefix.ReplaceAllString(strings.Join(strings.Fields(line), " "), "")
 		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
 			continue
 		}
-		line = prefix.ReplaceAllString(line, "")
 		line = strings.NewReplacer("*", "", "_", "", "`", "").Replace(line)
 		line = strings.Join(strings.Fields(line), " ")
 		if line == "" {

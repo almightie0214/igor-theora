@@ -435,7 +435,7 @@ func caseConsoleDesignListPreview(t *testing.T) {
 	for _, s := range []*store.Store{sa, sb} {
 		_, err := s.AddDesignChat(ctx, "sandbox", nil, at)
 		designOK(t, err)
-		for _, answer := range []string{"# 제목\n\n본문", "\n```go\n> 1. **여러   단어**\n", strings.Repeat("가", 81), "error"} {
+		for _, answer := range []string{"# 제목\n\n본문", "\n```go\n> 1. **여러   단어**\n", strings.Repeat("가", 81), "error", "> ```go\n> fmt.Println(1)\n> ```", "> \u00a0- ~~~go\n  코드 본문\n  ~~~"} {
 			_, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "질문"}, at)
 			designOK(t, err)
 			run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
@@ -452,6 +452,8 @@ func caseConsoleDesignListPreview(t *testing.T) {
 		designOK(t, err)
 		_, err = s.CancelDesignQueue(ctx, chat, queued.ID, queued.EditVersion, at)
 		designOK(t, err)
+		_, _, err = s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: ">```go\n> 사용자 코드"}, at)
+		designOK(t, err)
 	}
 	rows := designRead(t, designFresh(a, sa), "/api/design")["chats"].([]any)
 	want := map[int]struct {
@@ -459,7 +461,8 @@ func caseConsoleDesignListPreview(t *testing.T) {
 		mine bool
 	}{
 		1: {"", false}, 2: {"제목", false}, 3: {"여러 단어", false},
-		4: {strings.Repeat("가", 80) + "…", false}, 5: {"실패 문구", false}, 6: {"첫 글", true},
+		4: {strings.Repeat("가", 80) + "…", false}, 5: {"실패 문구", false},
+		6: {"fmt.Println(1)", false}, 7: {"코드 본문", false}, 8: {"첫 글", true}, 9: {"사용자 코드", true},
 	}
 	if len(rows) != len(want)*2 {
 		t.Fatal(rows)
@@ -470,6 +473,58 @@ func caseConsoleDesignListPreview(t *testing.T) {
 		if !ok || row["preview"] != w.text || row["preview_mine"] != w.mine {
 			t.Fatalf("preview row=%v want=%+v", row, w)
 		}
+	}
+	checkDesignListQueue(t, a, sa, sb)
+}
+
+func checkDesignListQueue(t *testing.T, project string, sa, sb *store.Store) {
+	ctx, at := contractContext(t), time.Now()
+	sources := consoleProjectSources(project).Sources
+	if len(sources) != 2 || sources[0].ID == sources[1].ID {
+		t.Fatal("queue fixture sources", sources)
+	}
+	chats := map[string]int64{}
+	queued := make([]store.DesignDelivery, 0, 2)
+	stores := []*store.Store{sa, sb}
+	for i, s := range stores {
+		chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "이전 질문"}, at)
+		designOK(t, err)
+		run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
+		designOK(t, err)
+		_, err = s.ClaimDesignQueue(ctx, chat, turn, 0, run, at)
+		designOK(t, err)
+		item, err := s.AcceptDesignTurn(ctx, chat, store.DesignTurnInput{Text: "대기 첫 줄\n대기 둘째 줄", Mode: "queue", RequestID: "latest"}, at)
+		designOK(t, err)
+		if item.Delivery != "queued" {
+			t.Fatal("queue fixture", item)
+		}
+		designOK(t, s.AnswerDesignTurn(ctx, turn, run, "# 이전 답", store.DesignTurnMeta{}, at))
+		chats[sources[i].ID], queued = chat, append(queued, item)
+	}
+	h := designFresh(project, sa)
+	checkDesignListQueueRows(t, h, chats, "대기 첫 줄", true)
+	for i, item := range queued {
+		_, err := stores[i].CancelDesignQueue(ctx, item.ChatID, item.ID, item.EditVersion, at)
+		designOK(t, err)
+	}
+	checkDesignListQueueRows(t, h, chats, "이전 답", false)
+}
+
+func checkDesignListQueueRows(t *testing.T, h http.Handler, chats map[string]int64, text string, mine bool) {
+	rows := designRead(t, h, "/api/design")["chats"].([]any)
+	found := map[string]bool{}
+	for _, raw := range rows {
+		row := raw.(map[string]any)
+		project := row["project"].(string)
+		if id, ok := chats[project]; ok && row["id"] == float64(id) {
+			if row["preview"] != text || row["preview_mine"] != mine {
+				t.Fatalf("queue preview row=%v want=%q mine=%v", row, text, mine)
+			}
+			found[project] = true
+		}
+	}
+	if len(found) != len(chats) {
+		t.Fatal("missing source rows", found, chats)
 	}
 }
 
