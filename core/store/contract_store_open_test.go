@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -20,6 +21,8 @@ func TestStoreOpen(t *testing.T) {
 		{"OpenIsIdempotent", checkOpenIsIdempotent},
 		{"OpenPragmas", checkOpenPragmas},
 		{"EventsKindIndex", checkOpenEventsKindIndex},
+		{"IndexStats", checkOpenIndexStats},
+		{"IndexStatsAtomic", checkOpenIndexStatsAtomic},
 		{"GoalDefectColumn", checkOpenDefectColumn},
 		{"TaskChecks", checkOpenTaskChecks},
 		{"RunsRebuildKeepsRows", checkRunsRebuildKeepsRows},
@@ -81,6 +84,7 @@ func checkOpenEventsKindIndex(t *testing.T) {
 		}
 		defer s.Close()
 		assertEventsKindIndex(t, s)
+		assertOpenIndexStats(t, s)
 		after, err := s.Runs(ctx, ref, nil)
 		if err != nil || !reflect.DeepEqual(before, after) {
 			t.Fatalf("runs changed: %+v, %v", after, err)
@@ -91,6 +95,107 @@ func checkOpenEventsKindIndex(t *testing.T) {
 		}
 		if err := s.Close(); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+func checkOpenIndexStats(t *testing.T) {
+	for _, drop := range []bool{false, true} {
+		t.Run(fmt.Sprintf("drop_stats=%t", drop), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "core.sqlite3")
+			s, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var count int
+			if err := s.db.QueryRow("SELECT count(*) FROM sqlite_stat1 WHERE tbl IN ('runs','events')").Scan(&count); err != nil || count != 0 {
+				t.Fatalf("empty tables stats = %d, %v; want 0", count, err)
+			}
+			ref := addTasks(t, s)
+			id := actionRun(t, s, ref, "implement", "")
+			if err := s.AppendEvent(context.Background(), id, "note", `{}`, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if drop {
+				// Bypass the writer wrapper so the fixture really has no statistics.
+				db, err := sql.Open("sqlite", writerDSN(path))
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = db.Exec("DROP TABLE sqlite_stat1")
+				closeErr := db.Close()
+				if err != nil || closeErr != nil {
+					t.Fatalf("remove statistics: %v, %v", err, closeErr)
+				}
+			}
+			s, err = Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			assertOpenIndexStats(t, s)
+		})
+	}
+}
+
+func assertOpenIndexStats(t *testing.T, s *Store) {
+	for _, index := range []string{"events_kind", "events_run_kind", "runs_task"} {
+		var count int
+		if err := s.db.QueryRow("SELECT count(*) FROM sqlite_stat1 WHERE idx=?", index).Scan(&count); err != nil || count != 1 {
+			t.Fatalf("%s stats = %d, %v; want 1", index, count, err)
+		}
+	}
+}
+
+func checkOpenIndexStatsAtomic(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "core.sqlite3")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	addTasks(t, s)
+	reader, err := OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	for _, commit := range []bool{false, true} {
+		tx, err := s.db.BeginTx(context.Background(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if _, err := tx.ExecContext(context.Background(), "CREATE INDEX goals_title_stats ON goals(title)"); err != nil {
+			t.Fatal(err)
+		}
+		var count int
+		if err := tx.QueryRow("SELECT count(*) FROM sqlite_stat1 WHERE idx='goals_title_stats'").Scan(&count); err != nil || count != 1 {
+			t.Fatalf("transaction stats = %d, %v; want 1", count, err)
+		}
+		if err := reader.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name='goals_title_stats'").Scan(&count); err != nil || count != 0 {
+			t.Fatalf("uncommitted index = %d, %v; want 0", count, err)
+		}
+		want := 0
+		if commit {
+			err = tx.Commit()
+			want = 1
+		} else {
+			err = tx.Rollback()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, query := range []string{
+			"SELECT count(*) FROM sqlite_master WHERE name='goals_title_stats'",
+			"SELECT count(*) FROM sqlite_stat1 WHERE idx='goals_title_stats'",
+		} {
+			if err := reader.db.QueryRow(query).Scan(&count); err != nil || count != want {
+				t.Fatalf("commit=%t: %s = %d, %v; want %d", commit, query, count, err, want)
+			}
 		}
 	}
 }

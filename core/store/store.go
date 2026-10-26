@@ -41,7 +41,18 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 	db := s.db
-	if err := retryLocked(func() error { _, err := db.Exec(schema); return err }); err != nil {
+	if err := retryLocked(func() (err error) {
+		ctx := context.Background()
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer rollback(tx, &err)
+		if _, err = tx.ExecContext(ctx, schema); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}); err != nil {
 		return nil, errors.Join(fmt.Errorf("apply schema: %w", err), s.Close())
 	}
 	for _, change := range []func(*sql.DB) error{
@@ -55,6 +66,9 @@ func Open(path string) (*Store, error) {
 		if err := change(db); err != nil {
 			return nil, errors.Join(err, s.Close())
 		}
+	}
+	if err := retryLocked(func() error { _, err := db.Exec("ANALYZE"); return err }); err != nil {
+		return nil, errors.Join(fmt.Errorf("analyze database: %w", err), s.Close())
 	}
 	return s, nil
 }

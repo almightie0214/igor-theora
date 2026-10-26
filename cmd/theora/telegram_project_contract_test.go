@@ -231,9 +231,6 @@ func telegramNoticeSession(t *testing.T) {
 	w := newTelegramWatchCase(t, false)
 	telegramAsked(t, w.other)
 	telegramEscalate(t, w.other)
-	// A filled model prevents store.Open's model supplement from becoming a writer at bind.
-	_, err := compareDB(t, w.b).ExecContext(w.ctx, "UPDATE runs SET model='fixture' WHERE model=''")
-	designOK(t, err)
 	armed, reached, release := make(chan struct{}, 1), make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	defer once.Do(func() { close(release) })
@@ -258,7 +255,11 @@ func telegramNoticeSession(t *testing.T) {
 	before, err := w.other.DataVersion(w.ctx)
 	designOK(t, err)
 	armed <- struct{}{}
-	telegramBind(t, w.bot, w.home)
+	// Isolate the session change from bind's write Open and historical notice seeding.
+	w.bot.mu.Lock()
+	w.bot.cfg.ChatID = 42
+	w.bot.reset()
+	w.bot.mu.Unlock()
 	telegramWait(t, w.ctx, reached, "bound project check")
 	after, err := w.other.DataVersion(w.ctx)
 	designOK(t, err)

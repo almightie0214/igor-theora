@@ -24,6 +24,11 @@ func TestCommitSignals(t *testing.T) {
 	notices := make(chan []string, 16)
 	observed := make(chan error, 16)
 	SetCommitNotifier(func(p string, tables []string) {
+		// Open's statistics writes are not application changes in this fixture.
+		tables = slices.DeleteFunc(tables, func(table string) bool { return table == "sqlite_stat1" })
+		if len(tables) == 0 {
+			return
+		}
 		observed <- visibleNotice(p)
 		notices <- tables
 	})
