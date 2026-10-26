@@ -17,6 +17,8 @@ func TestWikiCommit(t *testing.T) {
 	}{
 		{"commit-and-empty", checkWikiCommit},
 		{"existing-ignore", checkWikiIgnore},
+		{"excluded-files", checkWikiExcludedFiles},
+		{"excluded-ignore", checkWikiExcludedIgnore},
 		{"committed-symlink-kind", checkWikiTreeKind},
 		{"symlink-kinds", checkWikiLinks},
 		{"moved-head", checkWikiMovedHead},
@@ -110,6 +112,55 @@ func checkWikiIgnore(t *testing.T) {
 	files, err = r.WikiAt(context.Background(), deleted)
 	if err != nil || len(files) != 1 {
 		t.Fatal("deletion not committed", files, err)
+	}
+}
+
+func checkWikiExcludedFiles(t *testing.T) {
+	for _, tc := range []struct {
+		name, page string
+		link       bool
+	}{
+		{"page-only", "new.md", false},
+		{"index-link", "new.md", true},
+		{"obsidian-page", ".obsidian/new.md", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, _, base, path := newWikiTree(t)
+			const ignore = "new.md\n.obsidian/\n"
+			const index = "---\ndescription: Index\n---\n"
+			put(t, path, "docs/wiki/.gitignore", ignore)
+			put(t, path, "docs/wiki/index.md", index)
+			put(t, path, "docs/wiki/.obsidian/config", "local\n")
+			head := wikiCommit(t, r, path, base, 1, "initial")
+			put(t, path, "docs/wiki/"+tc.page, "---\ndescription: New page\n---\n")
+			if tc.link {
+				put(t, path, "docs/wiki/index.md", index+"[[new]]\n")
+			}
+			if commit, err := r.CommitWiki(context.Background(), path, head, 2, []string{"next"}); err == nil || commit != "" {
+				t.Fatal("excluded page reported as committed", commit, err)
+			}
+			if got := gitTest(t, path, "rev-parse", "HEAD"); got != head {
+				t.Fatal("excluded page produced processing commit", got)
+			}
+			if data, err := os.ReadFile(filepath.Join(path, "docs/wiki/.gitignore")); err != nil || string(data) != ignore {
+				t.Fatal("ignore rules changed", string(data), err)
+			}
+		})
+	}
+}
+
+func checkWikiExcludedIgnore(t *testing.T) {
+	r, _, _, path := newWikiTree(t)
+	put(t, path, ".gitignore", ".theora/\ndocs/wiki/.gitignore\n")
+	gitTest(t, path, "add", ".gitignore")
+	gitTest(t, path, "commit", "-qm", "ignore fixture")
+	head := gitTest(t, path, "rev-parse", "HEAD")
+	put(t, path, "docs/wiki/index.md", "---\ndescription: Index\n---\n")
+	if commit, err := r.CommitWiki(context.Background(), path, head, 1, []string{"next"}); err == nil || commit != "" {
+		t.Fatal("excluded ignore file reported as committed", commit, err)
+	}
+	if got := gitTest(t, path, "rev-parse", "HEAD"); got != head {
+		t.Fatal("excluded ignore file produced processing commit", got)
 	}
 }
 

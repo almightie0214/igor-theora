@@ -139,6 +139,15 @@ func (r *Repo) CommitWiki(ctx context.Context, worktree, base string, run int64,
 	if _, err := r.run(ctx, path, nil, nil, "--literal-pathspecs", "add", "-A", "--", "docs/wiki"); err != nil {
 		return "", err
 	}
+	untracked, err := r.run(ctx, path, nil, nil, "ls-files", "--others", "-z", "--", "docs/wiki")
+	if err != nil {
+		return "", err
+	}
+	for _, name := range nulNames(untracked) {
+		if strings.HasSuffix(name, ".md") || name == "docs/wiki/.gitignore" {
+			return "", errors.New("wiki files were excluded from the index")
+		}
+	}
 	message := "Wiki " + strconv.FormatInt(run, 10) + "\n\nWiki-Base: " + base + "\nWiki-Goals: " + strings.Join(goals, " ")
 	if _, err := r.run(ctx, path, strings.NewReader(message), nil, "-c", "user.name=Theora Librarian", "-c", "user.email=theora@local", "commit", "--allow-empty", "--only", "-q", "-F", "-", "--", "docs/wiki"); err != nil {
 		return "", err
