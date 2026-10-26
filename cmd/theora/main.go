@@ -32,7 +32,7 @@ type arguments struct {
 	binary                                      string
 	attempt                                     int
 	run, seq                                    int64
-	deny                                        bool
+	deny, newBranch                             bool
 	raw, child, all, now, start, jsonOutput     bool
 	calibrate                                   bool
 	serve                                       int
@@ -99,6 +99,8 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.StringVar(&a.project, "project", cwd, "project directory")
 	fs.StringVar(&a.name, "name", "", "project name")
 	fs.StringVar(&a.clone, "clone", "", "repository address to clone into the project")
+	fs.StringVar(&a.branch, "branch", "", "integration branch for project add")
+	fs.BoolVar(&a.newBranch, "new-branch", false, "create the branch from HEAD")
 	fs.StringVar(&a.provider, "provider", "codex", "authentication provider: codex|claude|xai")
 	fs.StringVar(&a.account, "account", "", "account key for logout")
 	fs.IntVar(&a.attempt, "attempt", 0, "attempt number")
@@ -135,7 +137,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		}
 		flags = append(flags, word)
 		name := strings.TrimLeft(strings.SplitN(word, "=", 2)[0], "-")
-		if !map[string]bool{"raw": true, "child": true, "all": true, "now": true, "start": true, "json": true, "deny": true, "calibrate": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
+		if !map[string]bool{"raw": true, "child": true, "all": true, "now": true, "start": true, "json": true, "deny": true, "calibrate": true, "new-branch": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
 			i++
 			flags = append(flags, args[i])
 		}
@@ -238,7 +240,7 @@ func validateUICheckFlags(a arguments, fs *flag.FlagSet) error {
 func flagAllowed(command, name string) bool {
 	flags := map[string][]string{
 		"window":         {},
-		"project add":    {"project", "name", "clone"},
+		"project add":    {"project", "name", "clone", "branch", "new-branch"},
 		"project path":   {"project", "clone"},
 		"task approve":   {"project", "seq", "deny"},
 		"run":            {"project", "child", "cold-start", "binary", "start", "until"},

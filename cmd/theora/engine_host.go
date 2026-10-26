@@ -21,6 +21,7 @@ import (
 
 type hostProject struct {
 	entry   projectEntry
+	own     []byte
 	deps    engine.Deps
 	engine  *engine.Engine
 	close   func() error
@@ -252,6 +253,10 @@ func (h *engineHost) include(ctx context.Context, key string, entry projectEntry
 		row.Name = entry.Name
 		h.states[key] = row
 		h.stateMu.Unlock()
+		own, err := os.ReadFile(projectConfigPath(entry.Path))
+		if err != nil || string(own) != string(p.own) {
+			h.leave(key, p)
+		}
 		return
 	}
 	if reason, failed := h.failed[key]; failed {
@@ -309,7 +314,7 @@ func (h *engineHost) enter(ctx context.Context, key string, entry projectEntry) 
 		h.states[key] = row
 		return h.writeStateLocked()
 	}
-	return &hostProject{entry: entry, deps: deps, engine: engine.New(deps), close: close, runDone: make(chan error, 1)}, nil
+	return &hostProject{entry: entry, own: own, deps: deps, engine: engine.New(deps), close: close, runDone: make(chan error, 1)}, nil
 }
 
 var errForwardNotRunning = errors.New("forward target is not running")

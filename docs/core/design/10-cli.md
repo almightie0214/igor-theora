@@ -36,7 +36,7 @@ COM vtable 호출은 호스트의 `com` 하나가 소유하며 `//go:uintptresca
 | 명령 | 동작 |
 | --- | --- |
 | `theora` (인자 없음) | Windows에서 홈 설치·판본 게시·바로가기 생성 뒤 공유 UI 재사용·기동, 꺼진 홈 엔진 냉기동, WebView2 자체 창 열기 |
-| `theora project add <path> [--name <이름>] [--clone <주소>]` | 프로젝트 검증·없는 것 생성(clone 포함)·설정·DB·목록 등록 (§10.2) |
+| `theora project add <path> [--name <이름>] [--clone <주소>] [--branch <이름> [--new-branch]]` | 프로젝트 검증·없는 것 생성(clone 포함)·설정·DB·목록 등록 (§10.2) |
 | `theora project list` | 홈 `.theora/projects.json`의 이름·Goal 접두·경로·설정의 브랜치·설정 파일 존재 여부·사용 중 이유 출력 |
 | `theora project remove <이름>` | 목록에서만 제거하고 홈 엔진을 깨움. 그 프로젝트 UI가 사용 중이면 exit 2 (§10.2) |
 | `theora project rename <이름> <새 이름>` | 목록 이름 변경. 사용 중에도 된다 (§10.2) |
@@ -102,11 +102,13 @@ COM vtable 호출은 호스트의 `com` 하나가 소유하며 `//go:uintptresca
 
 `project add`는 “있으면 두고 없으면 만든다”는 한 절차다. 이름을 생략하면 디렉터리 마지막 이름을 쓴다. 경로는 절대 경로로 정규화하고, 목록에 같은 이름이나 같은 경로가 있으면 파일·설정을 만들기 전에 exit 1이다. 검증은 쓰기·네트워크 없이 판정(`projectPlan`)과 적용으로 나뉘므로 계획을 두 번 세워도 파일이 바뀌지 않는다. 검증 실패는 모아서 출력하고 exit 2이며 없는 경로를 만들지 않는다.
 
-브랜치는 입력이 아니라 자동이다. 설정이 있으면 그 `project.branch`이고 HEAD가 다르면 checkout을 안내하고 exit 2다. 설정이 없고 저장소가 있으면 HEAD가 `main`·`master`여야 한다 (detached·다른 브랜치는 exit 2). 저장소가 없으면 `git init -b main`, 설정이 있으면 그 브랜치다. clone이면 받아 온 기본 브랜치다(main·master가 아니면 exit 2). 있는 설정을 읽지 못하거나 `project.branch`가 비었으면 설정 부재로 보지 않고 파일·commit·DB·목록을 쓰기 전에 exit 2다. 그런 프로젝트는 등록을 성공으로 보고해도 실행할 수 없기 때문이다.
+통합 브랜치는 `--branch <이름>`으로 고르고 `--new-branch`면 현재 HEAD에서 새로 만든다. 입력을 생략하면 설정의 `project.branch` → 현재 HEAD 브랜치 → 저장소가 없으면 `main` 순서다. main·master로 제한하지 않는다. 기존 브랜치는 로컬에 있어야 하고 새 이름은 `git check-ref-format --branch`를 통과한 그대로의 이름이며 미존재여야 한다. 새 표시만 있거나 clone과 브랜치 입력을 함께 쓰면 exit 2다. 저장소가 없으면 고른 이름으로 `git init -b <이름>`이며 clone은 받아 온 기본 브랜치를 쓴다. detached HEAD는 브랜치를 고르면 등록할 수 있고 고르지 않으면 exit 2다.
+
+기존 저장소는 입력을 검증하고 HEAD와 다르면 `git switch <이름>`, 새 브랜치면 `git switch -c <이름>`을 먼저 한다. 그 checkout에서 파일·링크·dirty 검사와 `projectPlan` 전체를 다시 만들어야 선택한 브랜치의 파일 상태로 추가할 수 있다. 전환 자체가 거부되면 Git 원인 오류를 알리고 파일·commit·설정·DB·목록을 쓰지 않는다. 재검사가 실패하면 원래 브랜치로 `git switch`, 원래가 detached면 원래 commit으로 `git switch --detach`한 뒤 이번에 만든 브랜치만 `git branch -d`한다. 되돌림도 거부되면 원래 HEAD와 현재 브랜치 및 되돌림 오류를 함께 알린다. 이 실패 경계에서도 추가 파일은 쓰지 않는다. 재검사가 성공한 뒤에는 아래의 파일·commit·원격 게시·설정·DB·목록 절차를 따른다. 있는 설정을 읽지 못하거나 `project.branch`가 비었으면 설정 부재로 보지 않고 쓰기 전에 exit 2다. 그런 프로젝트는 등록을 성공으로 보고해도 실행할 수 없기 때문이다.
 
 `--clone <주소>`는 git이 없는 경로를 저장소 주소에서 시작한다. 주소는 `https://`·`ssh://`·`git@host:path`·로컬 절대 경로만 받고, `-`·`+`로 시작하면 git 실행 전에 exit 2다. 이미 `.git`이 있거나 비어 있지 않은 디렉터리도 clone을 부르기 전에 exit 2다. 받아 온 디렉터리는 지우지 않으며, clone 뒤 어느 단계가 실패해도(목록 쓰기와 `project path`의 마지막 사용 중 재검사 포함) 그 경로를 출력에 적는다. exit 코드는 실패 종류를 따른다: 검증(브랜치·dirty)·head 비교 불일치는 exit 2, 게시 거부를 포함한 실행 실패는 exit 1이다. clone 실행·오류 분류는 §9.1의 경계를 쓴다.
 
-디렉터리·primary non-bare 저장소·toplevel 일치·통합 worktree 경로 200자 이하를 검증하며, 발견된 상위 저장소의 하위 디렉터리를 새 저장소로 취급하지 않는다. 저장소가 없어도 설정이 있으면 clone 주소가 없으므로 init 뒤 목록에 오르고 설정은 그대로 둔다.
+디렉터리·primary non-bare 저장소·toplevel 일치·통합 worktree 경로 200자 이하를 검증하며, 발견된 상위 저장소의 하위 디렉터리를 새 저장소로 취급하지 않는다. 저장소가 없어도 설정이 있으면 clone 주소가 없으므로 init 뒤 목록에 오르고, 다른 이름을 명시하지 않으면 설정은 그대로 둔다.
 
 `.gitignore`는 줄 끝 CR을 뗀 뒤 끝 ASCII 공백을 떼어 `.theora/` 또는 `/.theora/`와 정확히 일치하는 줄이 없을 때만 `.theora/`를 더한다. 앞 공백·탭과 escape된 끝 공백은 일치하지 않는다. 기존 gate 파일은 두고, 없으면 표지에 따라 §6의 초안을 생성한다. 표지가 없으면 gate 파일을 만들지 않고 검사 정의를 직접 commit하라는 안내와 형식 링크를 출력한다. 대상 파일(`.gitignore`·`theora.gate.json`)과 상태 경로(`.theora`·`.theora/config`·`.theora/tmp`·`.theora/data`·`.theora/data/core.sqlite3`)의 링크는 쓰기 전에 거부한다. DB 경로도 같은 검사의 대상이므로 `.theora/data`가 밖을 가리키는 프로젝트는 등록되지 않고 바깥 디렉터리도 바뀌지 않는다.
 
@@ -114,7 +116,7 @@ COM vtable 호출은 호스트의 `com` 하나가 소유하며 `//go:uintptresca
 
 **원격이 있는 프로젝트는 add가 끝나면 원격 브랜치가 add의 commit을 담는다.** add가 commit을 만들 때(`commit: none`이 아닐 때) 로컬 branch head가 원격 추적 head와 같아야 한다. 원격 유무는 설정이 아니라 그 branch의 remote 설정(`branch.<b>.remote`)으로 보고, 이미 있던 저장소는 비교 전에 그 원격의 설정된 refspec으로 `fetch`한다. 아직 없는 원격 branch를 이름으로 요청하지 않으므로 빈 원격도 fetch를 마친 뒤 추적 ref 없음으로 비교한다. 방금 clone한 저장소는 받아 오지 않으며, 로컬이 unborn이고 추적 ref가 없는 것도 같은 상태로 본다. 다르면 아무것도 쓰지 않고 exit 2다("원격과 맞춘 뒤 다시 실행"). 같으면 위 commit을 `PushCommit`으로 non-force 게시하고, 성공한 뒤에 로컬 CAS와 index 맞추기를 한다. 게시가 거부되면 exit 1이며 설정·목록은 쓰지 않는다. 빈 원격이면 이 게시가 원격 branch를 처음 만들고 따로 upstream을 설정하지 않는다. 쓸 파일이 없으면 게시도 없으므로 비교·fetch·push를 하지 않고, 로컬이 뒤처져 있어도 목록에 오른다. 원격이 없으면 로컬 CAS만 한다.
 
-프로젝트 설정은 없을 때만 `project` 블록의 `branch`만 써서 만든다 ([§11](11-config.md)). `role_contracts`·`harness_contract`는 생략하여 판본이 바뀌면 그 판본의 기본 계약을 읽고, 이미 키가 있는 기존 설정은 그대로 둔다. 실행 위치에 관계없이 같은 형식이며 일반 설정·`project.settings`는 쓰지 않는다. 홈 설정 `~/.theora/config/theora.json`이 없어도 만들지 않고 기본값으로 읽으며 첫 설정 저장이 파일을 만든다. 프로젝트 경로는 설정 파일에 쓰지 않으며 그 위치가 정본이다. 등록 끝에 프로젝트 DB(`.theora/data/core.sqlite3`)를 열어 만들고 migration을 마치며, DB를 만들지 못하면 목록은 바뀌지 않고 exit 1이다. 목록 잠금 경합·홈 조회·쓰기 실패는 WARN만 내고 add는 성공한다. 콘솔 응답의 `warn` 필드는 이 목록 기록 경고를 나타내며 출력 문장의 언어와 무관하다. 콘솔은 이 필드로 경고 토스트를 판정하고 사용자가 닫을 때까지 남긴다. 등록을 마친 프로젝트는 엔진을 한 번 띄우지 않고도 콘솔에서 읽힌다.
+프로젝트 설정은 없을 때 `project` 블록의 `branch`만 써서 만든다. 기존 설정과 다른 브랜치를 골랐으면 저장된 `project` 객체의 다른 아는 필드 값과 생략 여부를 유지하고 `project.branch`만 고른 이름으로 저장한다. 로드 때 채운 기본 계약 경로는 쓰지 않으므로 생략된 계약은 다음 판본의 기본 계약을 계속 따른다 ([§11](11-config.md)). 새 프로젝트의 `role_contracts`·`harness_contract`는 생략하여 판본이 바뀌면 그 판본의 기본 계약을 읽고, 이미 키가 있는 기존 설정은 그대로 둔다. 실행 위치에 관계없이 같은 형식이며 일반 설정·`project.settings`는 쓰지 않는다. 홈 설정 `~/.theora/config/theora.json`이 없어도 만들지 않고 기본값으로 읽으며 첫 설정 저장이 파일을 만든다. 프로젝트 경로는 설정 파일에 쓰지 않으며 그 위치가 정본이다. 등록 끝에 프로젝트 DB(`.theora/data/core.sqlite3`)를 열어 만들고 migration을 마치며, DB를 만들지 못하면 목록은 바뀌지 않고 exit 1이다. 목록 잠금 경합·홈 조회·쓰기 실패는 WARN만 내고 add는 성공한다. 콘솔 응답의 `warn` 필드는 이 목록 기록 경고를 나타내며 출력 문장의 언어와 무관하다. 콘솔은 이 필드로 경고 토스트를 판정하고 사용자가 닫을 때까지 남긴다. 등록을 마친 프로젝트는 엔진을 한 번 띄우지 않고도 콘솔에서 읽힌다.
 
 사용 중 판정은 CLI와 콘솔이 함께 그 프로젝트의 `.theora/runtime/ui.pid`만 본다. 홈 엔진이 맡은 프로젝트나 실행 중 Task는 제거·경로 변경을 막지 않으며, 엔진은 목록에서 빠진 프로젝트를 내보내는 중으로 표시하고 worker 합류·마지막 기록 뒤 Store를 닫는다 (§15.2). `project remove`는 목록에서만 빼고 디렉터리·`.theora/`·DB는 그대로 둔다. `project rename`은 목록 이름만 바꾸므로 사용 중에도 되며, 새 이름이 비면 목록을 쓰기 전에 exit 2다(이름 없는 항목은 읽기 형식 오류다). `project path`는 새 디렉터리에 추가 절차를 먼저 밟은 뒤 목록 잠금 안에서 새 DB의 알림 이력을 seed하고 경로만 바꾸며, 새 경로가 다른 이름으로 이미 등록돼 있거나 그 프로젝트에서 UI가 사용 중이면 exit 2이고 절차가 실패하면 목록은 그대로다. 사용 중 조건은 절차 전과 목록 잠금 안에서 두 번 보므로, 절차 중에 그 프로젝트의 콘솔이 뜬 경우에도 목록이 바뀌지 않는다. 이름·경로 중복과 없는 이름은 exit 2다.
 

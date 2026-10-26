@@ -1,5 +1,5 @@
 #sidebar{position:fixed;inset:0 auto 0 0;width:220px;background:var(--p-side-bg);border-right:1px solid var(--p-side-line);padding:12px 10px;display:flex;flex-direction:column;z-index:4;overflow:auto}
-.side-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.side-head{display:flex;align-items:center;justify-content:center;gap:8px}
 #collapse{flex:none}
 .logo{width:28px;height:28px;display:none;flex:none}
 .brand{display:flex;align-items:center;min-width:0}
@@ -35,7 +35,6 @@
 .quota-head{display:flex;align-items:baseline;justify-content:space-between;gap:6px}
 .quota-provider h3{font-size:11px;color:var(--muted);margin:4px 0 2px}
 .quota-name{min-width:0;font-size:12px;overflow-wrap:anywhere}
-.quota-observed{flex:none;font-size:11px;color:var(--muted)}
 .quota-meta,.quota-balance{display:block;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
 #quota-list p{margin:2px 0;font-size:11px;overflow-wrap:anywhere}
 .quota-bar{--quota-fill:var(--p-quota-fill);position:relative;container-type:inline-size;display:flex;align-items:center;margin:2px 0;border-radius:6px;overflow:hidden;white-space:nowrap;font-size:11px;color:var(--p-quota-text);background:var(--p-quota-bg)}
