@@ -26,13 +26,63 @@ type AssistantRule struct {
 }
 
 func DefaultAssistant() *Assistant {
-	return &Assistant{Mode: "sandbox", Folders: []string{}, DetectThreshold: 0.65,
+	a := &Assistant{Mode: "sandbox", Folders: []string{}, DetectThreshold: 0.65,
 		Rules: []AssistantRule{
 			{Kind: "run", Target: []string{"theora", "status"}, Outside: true, Action: "allow"},
 			{Kind: "run", Target: []string{"theora", "usage"}, Outside: true, Action: "allow"},
 			{Kind: "run", Target: []string{"theora", "task"}, Outside: true, Action: "ask"},
 			{Kind: "run", Target: []string{"theora", "task"}, Outside: false, Action: "ask"},
 		}}
+	// Leaf prefixes leave flags before subcommands, aliases and unlisted operations for review.
+	for _, target := range [][]string{
+		{"gh", "status"},
+		{"gh", "issue", "list"},
+		{"gh", "issue", "view"},
+		{"gh", "issue", "status"},
+		{"gh", "pr", "list"},
+		{"gh", "pr", "view"},
+		{"gh", "pr", "status"},
+		{"gh", "pr", "diff"},
+		{"gh", "pr", "checks"},
+		{"gh", "run", "list"},
+		{"gh", "run", "view"},
+		{"gh", "run", "watch"},
+		{"gh", "workflow", "list"},
+		{"gh", "workflow", "view"},
+		{"gh", "search", "issues"},
+		{"gh", "search", "prs"},
+		{"gh", "search", "repos"},
+		{"gh", "search", "code"},
+		{"gh", "search", "commits"},
+		{"gh", "repo", "view"},
+		{"gh", "repo", "list"},
+		{"gh", "release", "list"},
+		{"gh", "release", "view"},
+		{"gh", "label", "list"},
+		{"gh", "extension", "list"},
+		{"gh", "secret", "list"},
+		{"gh", "variable", "list"},
+		{"gh", "issue", "create"},
+		{"gh", "issue", "comment"},
+		{"gh", "issue", "edit"},
+		{"gh", "issue", "close"},
+		{"gh", "issue", "reopen"},
+		{"gh", "pr", "create"},
+		{"gh", "pr", "comment"},
+		{"gh", "pr", "edit"},
+		{"gh", "pr", "close"},
+		{"gh", "pr", "reopen"},
+		{"gh", "pr", "review"},
+		{"gh", "pr", "ready"},
+		{"gh", "run", "rerun"},
+		{"gh", "run", "cancel"},
+		{"gh", "workflow", "run"},
+	} {
+		for _, outside := range []bool{false, true} {
+			a.Rules = append(a.Rules, AssistantRule{Kind: "run", Target: target, Outside: outside, Action: "allow"})
+		}
+	}
+	return a
 }
 
 func validateAssistant(a *Assistant) error {

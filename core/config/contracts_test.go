@@ -158,6 +158,23 @@ func checkAssistantDefaults(t *testing.T) {
 			{Kind: "run", Target: []string{"theora", "task"}, Outside: true, Action: "ask"},
 			{Kind: "run", Target: []string{"theora", "task"}, Outside: false, Action: "ask"},
 		}}
+	for _, command := range []string{
+		"gh status",
+		"gh issue list", "gh issue view", "gh issue status",
+		"gh pr list", "gh pr view", "gh pr status", "gh pr diff", "gh pr checks",
+		"gh run list", "gh run view", "gh run watch",
+		"gh workflow list", "gh workflow view",
+		"gh search issues", "gh search prs", "gh search repos", "gh search code", "gh search commits",
+		"gh repo view", "gh repo list", "gh release list", "gh release view",
+		"gh label list", "gh extension list", "gh secret list", "gh variable list",
+		"gh issue create", "gh issue comment", "gh issue edit", "gh issue close", "gh issue reopen",
+		"gh pr create", "gh pr comment", "gh pr edit", "gh pr close", "gh pr reopen",
+		"gh pr review", "gh pr ready", "gh run rerun", "gh run cancel", "gh workflow run",
+	} {
+		for _, outside := range []bool{false, true} {
+			want.Rules = append(want.Rules, AssistantRule{Kind: "run", Target: strings.Fields(command), Outside: outside, Action: "allow"})
+		}
+	}
 	if got := DefaultAssistant(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("assistant defaults = %#v; want %#v", got, want)
 	}
@@ -340,19 +357,20 @@ func checkAssistantSave(t *testing.T) {
 
 func testAssistantSavedRules(t *testing.T, path string, original []byte) {
 	rule := AssistantRule{Kind: "send", Target: []string{"mail_send"}, Action: "allow"}
+	defaults := len(DefaultAssistant().Rules)
 	for i := 0; i < 2; i++ {
 		if err := AddAssistantRule(path, rule); err != nil {
 			t.Fatal(err)
 		}
 		checkAssistantFields(t, original, assistantData(t, path))
 	}
-	if a := loadAssistant(t, path); len(a.Rules) != 5 || !reflect.DeepEqual(a.Rules[4], rule) {
+	if a := loadAssistant(t, path); len(a.Rules) != defaults+1 || !reflect.DeepEqual(a.Rules[defaults], rule) {
 		t.Fatalf("duplicate rule or wrong target: %#v", a)
 	}
 	if err := SaveAssistantSettings(path, "  나래  ", "unrestricted", nil, 1, nil); err != nil {
 		t.Fatal(err)
 	}
-	if a := loadAssistant(t, path); len(a.Rules) != 5 || a.Name != "나래" || a.Mode != "unrestricted" || a.DetectThreshold != 1 || len(a.Folders) != 0 || strings.Contains(string(assistantData(t, path)), "  나래  ") {
+	if a := loadAssistant(t, path); len(a.Rules) != defaults+1 || a.Name != "나래" || a.Mode != "unrestricted" || a.DetectThreshold != 1 || len(a.Folders) != 0 || strings.Contains(string(assistantData(t, path)), "  나래  ") {
 		t.Fatalf("settings lost rules or were not updated: %#v", a)
 	}
 	checkAssistantFields(t, original, assistantData(t, path))
