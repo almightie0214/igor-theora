@@ -106,14 +106,14 @@ function foldTool(node) {
  $('toolbar-menu').append(node);$('toolbar-more').hidden=false;
 }
 function fitToolbar() {
- const bar=$('filters'), width=bar.getBoundingClientRect().width;
+ const bar=$('filters'),style=getComputedStyle(bar),width=bar.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
  if(!Number.isFinite(width))return;
  if(width>toolbarWidth && !$('toolbar-menu').matches(':popover-open') && !$('search').matches(':focus'))resetToolbar();
  if(!$('toolbar-menu').matches(':popover-open') && !$('search').matches(':focus'))toolbarWidth=width;
  else toolbarWidth=Math.min(toolbarWidth,width);
- const overflowing=()=>$('toolbar-left').getBoundingClientRect().width+$('toolbar-right').getBoundingClientRect().width+8>width-24;
+ const overflowing=()=>$('toolbar-left').getBoundingClientRect().width+$('toolbar-right').getBoundingClientRect().width+8>width;
  const tools=$('page-tools');
- if(window.innerWidth-49<640)for(const node of [tools,$('project-operations'),$('engine-actions'),$('language'),$('theme')])foldTool(node);
+ if(window.innerWidth-49<640)for(const node of [tools,$('project-operations'),$('engine-actions'),$('app-install'),$('language'),$('theme')])foldTool(node);
  for(const id of ['project-operations','engine-actions','page-summary','counts']) {
   const node=$(id);if(overflowing() && node)foldTool(node);
  }
@@ -121,11 +121,46 @@ function fitToolbar() {
   bar.classList.add('search-folded');$('search-toggle').hidden=false;
   if($('search').matches(':focus')){bar.classList.add('search-open');$('search-toggle').setAttribute('aria-expanded','true');}
  }
- for(const node of [tools,$('project-filter'),$('language'),$('theme')])if(overflowing())foldTool(node);
+ for(const node of [tools,$('project-filter'),$('app-install'),$('language'),$('theme')])if(overflowing())foldTool(node);
 }
 function scheduleToolbar() {
  clearTimeout(toolbarTimer);toolbarTimer=setTimeout(fitToolbar,0);
 }
+const titlebarMode=window.matchMedia('(display-mode: window-controls-overlay)');
+const standaloneMode=window.matchMedia('(display-mode: standalone)');
+const collapseHome=$('collapse').parentElement;
+let appPrompt=null,appInstalling=false;
+function paintAppInstall() {
+ $('app-install').hidden=!appPrompt || standaloneMode.matches || titlebarMode.matches;
+ scheduleToolbar();
+}
+function titlebarHeader() {
+ const button=$('collapse'),parent=titlebarMode.matches?$('toolbar-left'):collapseHome;
+ if(button.parentElement!==parent) {
+  const focused=document.activeElement===button;
+  parent.prepend(button);
+  if(focused)button.focus({preventScroll:true});
+ }
+ paintAppInstall();
+}
+titlebarMode.addEventListener('change',titlebarHeader);
+standaloneMode.addEventListener('change',paintAppInstall);
+navigator.windowControlsOverlay?.addEventListener('geometrychange',scheduleToolbar);
+window.addEventListener('beforeinstallprompt',event=>{
+ event.preventDefault();appPrompt=event;paintAppInstall();
+});
+window.addEventListener('appinstalled',()=>{appPrompt=null;paintAppInstall();});
+$('app-install').onclick=async()=>{
+ if(!appPrompt || appInstalling)return;
+ const prompt=appPrompt;appInstalling=true;$('app-install').disabled=true;
+ try {await prompt.prompt();await prompt.userChoice;}
+ catch(error){toast(error.message);}
+ finally {
+  if(appPrompt===prompt)appPrompt=null;
+  appInstalling=false;$('app-install').disabled=false;paintAppInstall();
+ }
+};
+titlebarHeader();
 new ResizeObserver(scheduleToolbar).observe($('filters'));
 if(typeof MutationObserver!=='undefined')new MutationObserver(scheduleToolbar).observe($('filters'),{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden']});
 function openSearch() {

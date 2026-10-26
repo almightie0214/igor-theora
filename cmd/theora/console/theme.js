@@ -59,6 +59,7 @@ export function apply(theme) {
  root.dataset.theme=theme.base||theme.id;root.dataset.scheme=theme.scheme;
  applied=Object.keys(theme.vars||{});
  for(const key of applied)root.style.setProperty(key,theme.vars[key]);
+ document.querySelector('meta[name="theme-color"]').setAttribute('content',getComputedStyle(document.getElementById('filters')).backgroundColor);
 }
 export function customThemes() {
  try {const list=JSON.parse(localStorage.getItem('customThemes')||'[]');return Array.isArray(list)?list.filter(t=>t&&typeof t.id==='string'&&typeof t.name==='string'&&V.themes.some(b=>b.id===t.base)&&['light','dark'].includes(t.scheme)&&t.vars&&typeof t.vars==='object'&&!Array.isArray(t.vars)&&Object.values(t.vars).every(value=>typeof value==='string')):[];}catch{return [];}
