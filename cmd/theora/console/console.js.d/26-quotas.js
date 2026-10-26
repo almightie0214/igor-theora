@@ -31,9 +31,16 @@ function quotas() {
  keepFocus($('quota-list'),()=>{
   $('quota-list').innerHTML=html;state.quotaHTML=html;
   V.quotaFill($('quota-list'));
-  if($('quota-menu').open)V.placeSurface($('quota-list'),node);
+  if($('quota-menu').open)placeQuota();
  });
  $('quota-list').scrollTop=scrollTop;
+}
+
+function placeQuota() {
+ const summary=$('quota-menu').querySelector('summary'),list=$('quota-list');
+ if(summary.closest('.side-bottom') && !document.body.matches('.collapsed'))list.style.setProperty('width',summary.getBoundingClientRect().width+'px');
+ else list.style.removeProperty('width');
+ V.placeSurface(list,summary);
 }
 
 onAction('quota', ()=>refreshQuota());
