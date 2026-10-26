@@ -51,7 +51,7 @@
   if(open){
    if(menu.matches(':popover-open'))return;
    menu.hidden=false;menu.showPopover();button.setAttribute('aria-expanded','true');
-   $('design-model-search').value='';paintModelList();$('design-model-search').focus();
+   $('design-model-search').value='';paintModelList(true);$('design-model-search').focus();
   }else {
    if(menu.matches(':popover-open'))menu.hidePopover();
    menu.hidden=true;button.setAttribute('aria-expanded','false');
@@ -67,19 +67,20 @@
   button.onclick=()=>modelMenu(!menu.matches(':popover-open'));
   button.onkeydown=event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();modelMenu(true);}};
   picker.addEventListener('focusout',event=>{if(!picker.contains(event.relatedTarget))modelMenu(false);});
-  search.oninput=()=>{modelIndex=0;paintModelList();};
+  search.oninput=()=>{modelIndex=0;paintModelList(true);};
   search.onkeydown=event=>{
    if(event.isComposing||!menu.matches(':popover-open'))return;
    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();modelMenu(false);button.focus();return;}
    const options=$('design-model-list').querySelectorAll('[role=option]');
    if(!options.length)return;
-   if(['ArrowDown','ArrowUp','Home','End','Enter'].includes(event.key))event.preventDefault();
+   if(!['ArrowDown','ArrowUp','Home','End','Enter'].includes(event.key))return;
+   event.preventDefault();
    if(event.key==='Enter'){chooseModel(options[modelIndex].dataset.value);button.focus();return;}
    if(event.key==='ArrowDown')modelIndex=(modelIndex+1)%options.length;
    if(event.key==='ArrowUp')modelIndex=(modelIndex+options.length-1)%options.length;
    if(event.key==='Home')modelIndex=0;
    if(event.key==='End')modelIndex=options.length-1;
-   markModelOption();
+   markModelOption(true);
   };
   $('design-reasoning').oninput=()=>{
    const c=modelCapability(),levels=modelLevels(c),value=levels[Number($('design-reasoning').value)];
@@ -91,7 +92,7 @@
    tier=tier===fast.id?'default':fast.id;contextTokens=0;paintModels();saveModel();
   };
  }
- function paintModelList() {
+ function paintModelList(reveal=false) {
   const query=$('design-model-search').value.toLowerCase(),list=$('design-model-list');
   const options=modelOptions.filter(o=>o.label.toLowerCase().includes(query));
   const groups=V.providerIDs().map(provider=>{
@@ -111,13 +112,13 @@
   };
   modelIndex=Math.max(0,Math.min(modelIndex,options.length-1));
   const menu=$('design-model-menu');if(menu.matches(':popover-open'))V.placeSurface(menu,$('design-model'));
-  markModelOption();
+  markModelOption(reveal);
  }
- function markModelOption() {
+ function markModelOption(reveal) {
   const options=$('design-model-list').querySelectorAll('[role=option]'),active=options[modelIndex];
   for(const option of options)option.classList.toggle('active',option===active);
   const search=$('design-model-search');
-  if(active){search.setAttribute('aria-activedescendant',active.id);active.scrollIntoView({block:'nearest'});}
+  if(active){search.setAttribute('aria-activedescendant',active.id);if(reveal)active.scrollIntoView({block:'nearest'});}
   else search.removeAttribute('aria-activedescendant');
  }
  function paintModels() {

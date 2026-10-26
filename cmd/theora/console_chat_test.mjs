@@ -274,7 +274,7 @@ test('phone heading menu and model and turn folds keep their content without pos
 
 test('model popover keeps its search and delegates pointer and keyboard selections',async()=>{
  V.setProviderSource(()=>[{id:'codex',name:'Codex',connected:true}]);
- config.models.codex=[{id:'gpt-6.1-sol',reasoning_efforts:['low','medium','high']},{id:'sol-mini'}];
+ config.models.codex=[{id:'gpt-6.1-sol',reasoning_efforts:['low','medium','high']},{id:'sol-mini'},...Array.from({length:12},(_,i)=>({id:'extra-'+i}))];
  detail.chat.model={...config.roles.reviewer[0],effort:'low'};
  reply={status:200};await draw();await flush();
  const button=document.getElementById('design-model'),menu=document.getElementById('design-model-menu'),search=document.getElementById('design-model-search');
@@ -282,20 +282,38 @@ test('model popover keeps its search and delegates pointer and keyboard selectio
  const key=(value)=>{let prevented=false,stopped=false;search.onkeydown({key:value,isComposing:false,preventDefault(){prevented=true;},stopPropagation(){stopped=true;}});return {prevented,stopped};};
  const before=calls.length,measurements=[];
  // Measurement consumes the rendered options, with a taller box as real choices are inserted.
- const bounds=menu.getBoundingClientRect,anchor=button.getBoundingClientRect;
+ const bounds=menu.getBoundingClientRect,anchor=button.getBoundingClientRect,scroll=proto.scrollIntoView;
+ proto.scrollIntoView=function(){
+  const surface=this.closest('#design-model-menu');if(!surface)return scroll.call(this);
+  const box=this.getBoundingClientRect(),view=surface.getBoundingClientRect();
+  if(box.top<view.top)surface.scrollTop+=box.top-view.top;
+  else if(box.bottom>view.bottom)surface.scrollTop+=box.bottom-view.bottom;
+ };
  button.getBoundingClientRect=()=>({left:700,right:880,top:720,bottom:748,width:180,height:28});
- menu.getBoundingClientRect=()=>{const choices=menu.querySelectorAll('[role=option]').map(n=>n.dataset.value);measurements.push(choices);const height=44+choices.length*44;return {left:0,right:300,top:0,bottom:height,width:300,height};};
+ menu.getBoundingClientRect=()=>{const choices=menu.querySelectorAll('[role=option]').map(n=>n.dataset.value);measurements.push(choices);const height=Math.min(360,44+choices.length*44);return {left:0,right:300,top:0,bottom:height,width:300,height};};
  const measuredChoices=()=>assert.deepEqual(measurements.at(-1),menu.querySelectorAll('[role=option]').map(n=>n.dataset.value),'placement did not consume the current rendered choices');
  button.onkeydown({key:'ArrowDown',preventDefault(){}});measuredChoices();
  assert.equal(menu.matches(':popover-open'),true,'the model choices did not enter the native top layer');
  assert.equal(document.activeElement,search);
- const range=document.getElementById('design-reasoning');
+ const range=document.getElementById('design-reasoning'),focus=range.focus;
+ range.focus=function(options){focus.call(this,options);if(!options?.preventScroll)menu.scrollTop=0;};
+ key('End');assert.ok(menu.scrollTop>0,'End must bring a distant option into view');
+ const last=search.getAttribute('aria-activedescendant');
  search.dispatchEvent({type:'focusout',bubbles:true,relatedTarget:range});range.focus();
- assert.equal(document.activeElement,range);
- range.value='2';range.dispatchEvent({type:'input'});await flush();
+ const top=menu.scrollTop;
+ const kept=()=>{
+  assert.equal(menu.scrollTop,top,'a model repaint scrolled away from the slider');
+  assert.equal(document.getElementById('design-reasoning'),range);assert.equal(document.activeElement,range);
+  assert.equal(menu.matches(':popover-open'),true);assert.equal(search.getAttribute('aria-activedescendant'),last);
+ };
+ let finishModel;reply=new Promise(resolve=>finishModel=resolve);
+ range.value='2';range.dispatchEvent({type:'input'});await flush();kept();
  assert.equal(menu.matches(':popover-open'),true,'changing effort closed the model list');
  assert.equal(calls.length,before+1,'one effort input must save once');
  assert.deepEqual(calls.at(-1),{path:'/design/model',body:{chat:7,model:{provider:'codex',model:'gpt-6.1-sol',effort:'high',service_tier:'',context_tokens:0}}});
+ detail.chat.model={...calls.at(-1).body.model};
+ reply={status:200,model:detail.chat.model};finishModel(reply);await flush();kept();reply={status:200};
+ detail.turns[0].answer+=' 갱신';await draw();await flush();kept();
  range.dispatchEvent({type:'focusout',bubbles:true,relatedTarget:search});search.focus();
  search.value='sol';search.selectionStart=1;search.selectionEnd=3;search.oninput();
  assert.equal(menu.querySelectorAll('[role=option]').length,2);
@@ -318,7 +336,8 @@ test('model popover keeps its search and delegates pointer and keyboard selectio
  button.onclick();menu.hidePopover();button.onclick();await flush();
  assert.equal(menu.matches(':popover-open'),true);assert.equal(menu.hidden,false);assert.equal(document.activeElement,search);
  menu.hidePopover();await flush();assert.equal(menu.hidden,true);assert.equal(document.activeElement,button);
- menu.getBoundingClientRect=bounds;button.getBoundingClientRect=anchor;
+ menu.getBoundingClientRect=bounds;button.getBoundingClientRect=anchor;proto.scrollIntoView=scroll;
+ config.models.codex=config.models.codex.filter(m=>!m.id.startsWith('extra-'));
  delete detail.chat.model;
  globalThis.window.innerWidth=1024;globalThis.window.innerHeight=768;
 });
