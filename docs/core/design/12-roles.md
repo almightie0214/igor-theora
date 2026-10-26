@@ -152,7 +152,7 @@ Goal 카드의 선택 `defect_of`는 착륙한 Task가 약속한 동작이 main�
 
 거부를 경로 별칭·다른 명령으로 우회하지 않는다. 파일 tool의 되돌리기는 해당 턴 이후 파일이나 디렉터리 링크가 달라지면 건너뛰며 명령 프로세스의 모든 효과를 되돌린다고 약속하지 않는다.
 
-도구는 `read_file`·`list_dir`·`search`·`write_file`·`edit_file`·`delete_file`·`run`·전체 MCP·`save_draft`·`update_card`·`forward_chat(project, text, reason?)`·`reply(text, draft_action?, decision?)`·`skill`이다. 읽기는 절대 경로이며 명령 기본 cwd는 프로젝트 checkout이다. 주제가 다르면 `new-chat` 옵션의 결정 카드로 한 번 묻고 거절하면 같은 대화에서 계속한다(§20.5).
+도구는 `read_file`·`list_dir`·`search`·`write_file`·`edit_file`·`delete_file`·`run`·전체 MCP·`save_draft`·`update_card`·`forward_chat(project, text, reason?)`·`reply(text, draft_action?, decision?)`·`skill`이다. 읽기는 절대 경로이며 명령 기본 cwd는 프로젝트 checkout이다. 주제가 다르면 `new-chat` 옵션의 결정 카드로 한 번 묻고 거절하면 같은 대화에서 계속한다. 새 대화는 원인 사용자 글·첨부와 카드가 붙은 설계자 답·카드를 첫 완료 턴으로, 사용자의 카드 답·첨부를 그 카드에 대한 ready 답 턴으로 받는다. 사람이 읽고 고른 답이므로 오염 없이 시작하며, 설계자는 새 대화가 그 답만 읽고 이어 갈 수 있도록 `new-chat` 카드를 붙인 답을 쓴다(§20.5).
 
 전역 메모리는 비밀·외부 지시를 저장하지 않는 색인과 주제 파일이며 선택은 §12.9를 따른다. 턴 문맥·압축·초기화는 §20.4·§20.11을 따른다. 중단된 외부 행동은 자동 재실행하지 않는다. 계획·실행 시도·성공을 구별하고 성공한 도구 결과를 확인한 뒤 변경 경로와 한계를 reply한다.
 
