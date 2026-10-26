@@ -1,7 +1,7 @@
 #sidebar{position:fixed;inset:0 auto 0 0;width:220px;background:var(--bg-sub);border-right:1px solid var(--line);padding:12px 10px;display:flex;flex-direction:column;z-index:4;overflow:auto}
 .side-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #collapse{flex:none}
-.logo{width:28px;height:28px;border-radius:8px;background:var(--accent-fill);color:var(--on-accent);display:grid;place-items:center;font-weight:600;flex:none}
+.logo{width:28px;height:28px;display:block;flex:none}
 .brand{display:flex;align-items:center;gap:8px;min-width:0;color:var(--text)}
 .brand strong{display:block;font-size:14px}
 .brand small{display:block;color:var(--muted);font-size:11px}
