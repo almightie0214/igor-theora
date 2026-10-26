@@ -122,18 +122,33 @@ func testCompareProjectionPaired(t *testing.T) {
 	index, err := indexCompareTasks([]graph.Task{
 		{ID: "a", Status: graph.Done, Compare: `{"source":"g/t","pair":1,"arm":"a"}`},
 		{ID: "b", Status: graph.Done, Compare: `{"source":"g/t","pair":1,"arm":"b"}`},
-		{ID: "c", Status: graph.Running, Compare: `{"source":"g/u","pair":2,"arm":"a"}`},
+		{ID: "c", Status: graph.Done, Compare: `{"source":"g/u","pair":2,"arm":"a"}`},
 		{ID: "d", Status: graph.Done, Compare: `{"source":"g/u","pair":2,"arm":"b"}`},
+		{ID: "e", Status: graph.Done, Compare: `{"source":"g/v","pair":3,"arm":"a"}`},
+		{ID: "f", Status: graph.Done, Compare: `{"source":"g/v","pair":3,"arm":"b"}`},
+		{ID: "g", Status: graph.Running, Compare: `{"source":"g/w","pair":4,"arm":"a"}`},
+		{ID: "h", Status: graph.Done, Compare: `{"source":"g/w","pair":4,"arm":"b"}`},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	latest := map[string]store.AttemptRow{
-		"a": {Finished: true, GradeVerdict: "changes_requested", Rounds: 2, WallMin: 4, Review: store.Usage{Input: 20, CachedInput: 5, Output: 5}},
-		"b": {Finished: true, GradeVerdict: "pass", Rounds: 1, WallMin: 7, Other: store.Usage{Input: 40, Output: 10}},
-		"d": {Finished: true},
+		"a": {Finished: true, GradeVerdict: "changes_requested", Rounds: 2, WallMin: 4, Review: store.Usage{Input: 20, CachedInput: 5, Output: 5}, Grade: store.Usage{Input: 10, Output: 10}},
+		"b": {Finished: true, GradeVerdict: "pass", Rounds: 1, WallMin: 7, Other: store.Usage{Input: 40, Output: 10}, Grade: store.Usage{Input: 800, Output: 100}},
+		"c": {Finished: true, GradeVerdict: "pass", Rounds: 3, WallMin: 5, Implement: store.Usage{Input: 250, CachedInput: 100, Output: 50}},
+		"d": {Finished: true, GradeVerdict: "changes_requested", Rounds: 3, WallMin: 9, Review: store.Usage{Input: 240, Output: 20}},
+		"e": {Finished: true, Rounds: 2, WallMin: 2, Other: store.Usage{Input: 30, Output: 10}},
+		"f": {Finished: true, Rounds: 5, WallMin: 12, Implement: store.Usage{Input: 100, Output: 40}},
+		"g": {Finished: false, Rounds: 100},
+		"h": {Finished: true, Rounds: 100, Other: store.Usage{Input: 10000}},
 	}
 	row := comparePaired(index, latest)[0]
+	compareEqual(t, []any{row["n"], row["better"], row["equal"], row["worse"], *row["rounds_delta"].(*float64), *row["wall_delta"].(*float64), *row["tokens_delta"].(*float64), *row["token_ratio"].(*float64)}, []any{3, 1, 1, 1, 0.0, 4.0, 60.0, 450.0 / 260.0})
+	latest["f"] = store.AttemptRow{}
+	row = comparePaired(index, latest)[0]
+	compareEqual(t, []any{row["n"], *row["rounds_delta"].(*float64), *row["wall_delta"].(*float64), *row["tokens_delta"].(*float64), *row["token_ratio"].(*float64)}, []any{2, -0.5, 3.5, 45.0, 310.0 / 220.0})
+	latest["c"] = store.AttemptRow{}
+	row = comparePaired(index, latest)[0]
 	compareEqual(t, []any{row["n"], row["better"], row["equal"], row["worse"], *row["rounds_delta"].(*float64), *row["wall_delta"].(*float64), *row["tokens_delta"].(*float64), *row["token_ratio"].(*float64)}, []any{1, 1, 0, 0, -1.0, 3.0, 30.0, 2.5})
 	latest["a"] = store.AttemptRow{Finished: true}
 	row = comparePaired(index, latest)[0]
@@ -166,21 +181,25 @@ func testCompareProjectionStates(t *testing.T) {
 
 func testCompareProjectionSummary(t *testing.T) {
 	testHome(t)
+	twenty, hundred, unfinished := 20, 100, 999
 	ledger := []store.AttemptRow{
 		{Arm: "a", Finished: true, Outcome: "passed", Rounds: 1, WallMin: 1.2, Findings: 1, GradeVerdict: "pass", GradeBlocking: 2, GradeLines: new(int), Grade: store.Usage{Input: 25, CachedInput: 5, Output: 7}, Review: store.Usage{Input: 40, CachedInput: 10, Output: 6}, Other: store.Usage{Input: 20, CachedInput: 5, Output: 4}, Questions: 2, CauseFixed: 3, CauseUnresolved: 1, Lanes: 2, ImplementMin: 3, ReviewMin: 6, GateMin: 9, Implement: store.Usage{Input: 100, CachedInput: 20, Output: 10}},
 		{Arm: "a", Finished: true, Outcome: "gate_failed", Rounds: 0, WallMin: 2.4, Findings: 2, Implement: store.Usage{Input: 20, CachedInput: 5, Output: 1}},
-		{Arm: "a", Finished: true, Outcome: "passed", Rounds: 2, WallMin: 6.4, Findings: 3, Implement: store.Usage{Input: 300, CachedInput: 100, Output: 30}},
-		{Arm: "a", Finished: false, Outcome: "passed", Rounds: 99, WallMin: 99, Findings: 99, Implement: store.Usage{Input: 999, Output: 999}},
+		{Arm: "a", Finished: true, Outcome: "passed", Rounds: 2, WallMin: 6.4, Findings: 3, GradeVerdict: "pass", GradeLines: &twenty, Implement: store.Usage{Input: 300, CachedInput: 100, Output: 30}},
+		{Arm: "a", Finished: true, Outcome: "passed", Rounds: 3, GradeVerdict: "pass", GradeLines: &hundred},
+		{Arm: "a", Finished: false, Outcome: "passed", Rounds: 99, WallMin: 99, Findings: 99, GradeLines: &unfinished, Implement: store.Usage{Input: 999, Output: 999}},
 		{Arm: "b", Finished: true, Outcome: "review_rejected", Rounds: 2, WallMin: 7.25, Findings: 4, Implement: store.Usage{Input: 50, CachedInput: 10, Output: 10}},
 		{Arm: "unselected", Finished: true, Outcome: "passed", Rounds: 1},
 	}
 	summary := compareSummaries([]string{"a", "b", "c"}, ledger)
 	compareEqual(t, len(summary), 3)
 	a, b := summary[0], summary[1]
-	compareEqual(t, []any{a.Arm, a.N, a.Passed, a.R1Passed, *a.RoundsMean, a.ImplementUncached, a.ImplementOutput, *a.WallMeanMin, a.Findings, a.Outcomes["gate_failed"]}, []any{"a", 3, 2, 1, 1.0, 295, 41, 3.3, 6, 1})
+	compareEqual(t, []any{a.Arm, a.N, a.Passed, a.R1Passed, *a.RoundsMean, a.ImplementUncached, a.ImplementOutput, *a.WallMeanMin, a.Findings, a.Outcomes["gate_failed"]}, []any{"a", 4, 3, 1, 1.5, 295, 41, 2.5, 6, 1})
 	compareEqual(t, []any{b.Arm, b.N, b.Passed, b.R1Passed, *b.RoundsMean, b.ImplementUncached, b.ImplementOutput, *b.WallMeanMin, b.Findings}, []any{"b", 1, 0, 0, 2.0, 40, 10, 7.3, 4})
-	compareEqual(t, []any{a.GradePassed, a.GradeBlocking, a.GradeUncached, a.GradeOutput, a.ReviewUncached, a.ReviewOutput, a.OtherUncached, a.OtherOutput, a.Questions, a.CauseTotal, a.CauseUnresolved, a.Lanes, *a.LinesMedian, *a.ImplementMeanMin, *a.ReviewMeanMin, *a.GateMeanMin}, []any{1, 2, 20, 7, 30, 6, 15, 4, 2, 3, 1, 2, 0.0, 1.0, 2.0, 3.0})
+	compareEqual(t, []any{a.GradePassed, a.GradeBlocking, a.GradeUncached, a.GradeOutput, a.ReviewUncached, a.ReviewOutput, a.OtherUncached, a.OtherOutput, a.Questions, a.CauseTotal, a.CauseUnresolved, a.Lanes, *a.LinesMedian, *a.ImplementMeanMin, *a.ReviewMeanMin, *a.GateMeanMin}, []any{3, 2, 20, 7, 30, 6, 15, 4, 2, 3, 1, 2, 20.0, 0.8, 1.5, 2.3})
 	compareEqual(t, *a.CacheRate, float64(140)/480)
+	even := compareSummaries([]string{"a"}, ledger[:3])[0]
+	compareEqual(t, *even.LinesMedian, 10.0)
 	if summary[2].RoundsMean != nil || summary[2].CacheRate != nil || summary[2].LinesMedian != nil {
 		t.Fatal("empty summary has measured values")
 	}

@@ -131,7 +131,11 @@ assert.match(document.body.textContent,/12345678/);
 assert.match(document.body.textContent,/pass \(2\)/);
 assert.match(document.body.textContent,/123/);
 assert.match(document.body.textContent,/–/);
-for(const name of ['compare-arms','compare-summary','compare-cost','compare-paired','compare-pairs']) assert.ok(document.querySelector('[data-table="'+name+'"]'));
+for(const name of ['compare-arms','compare-summary','compare-cost','compare-paired','compare-pairs']) assert.ok(target.querySelector('[data-table="'+name+'"]'));
+const paired=target.querySelector('[data-table="compare-paired"] tbody tr');
+assert.ok(paired,'paired result row is present');
+const fields=['arm','n','better','equal','worse','rounds_delta','wall_delta','tokens_delta','token_ratio'];
+assert.deepEqual(fields.map(key=>paired.querySelector('[data-col="'+key+'"]').textContent),['b','1','1','0','0','-1','2','30','2']);
 `)
 	runConsoleBrowser(t, dir, "compare_report_test.mjs")
 }
