@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -362,8 +363,7 @@ func projectInstall(ctx context.Context, a *arguments, cwd string, out io.Writer
 	} else if cfg, err := config.Load(projectConfigPath(a.project)); err != nil {
 		return 1, err
 	} else if cfg.Project.Branch != a.branch {
-		cfg.Project.Branch = a.branch
-		if err := config.SaveProject(projectConfigPath(a.project), cfg.Project); err != nil {
+		if err := projectBranchConfig(a.project, a.branch); err != nil {
 			return 1, err
 		}
 		settings = "+ .theora/config/theora.json"
@@ -375,6 +375,52 @@ func projectInstall(ctx context.Context, a *arguments, cwd string, out io.Writer
 	fmt.Fprintf(out, "gate: %s\ngit: %s\ncommit: %s\n", lang.Text(language, target.plan.Gate), target.git, commit)
 	fmt.Fprintln(out, lang.Text(language, "계약을 이 프로젝트에 맞게 바꾸려면 .theora/AGENTS.md 또는 .theora/roles/<role>/agent.md를 둔다 (없으면 Theora 것을 쓴다)"))
 	return 0, nil
+}
+
+// Defaults belong to reads, not the saved choice of a project's contracts.
+func projectBranchConfig(project, branch string) error {
+	path := projectConfigPath(project)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if _, err := config.ParseWith(path, data, nil); err != nil {
+		return err
+	}
+	var saved struct {
+		Branch          string          `json:"branch"`
+		Landing         json.RawMessage `json:"landing,omitempty"`
+		RoleContracts   json.RawMessage `json:"role_contracts,omitempty"`
+		HarnessContract json.RawMessage `json:"harness_contract,omitempty"`
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	if _, err := decoder.Token(); err != nil {
+		return err
+	}
+	seen := make(map[string]bool)
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return err
+		}
+		key := token.(string)
+		name := strings.ToLower(key)
+		if seen[name] || (name == "project" && key != name) {
+			return fmt.Errorf("duplicate or noncanonical config key %q", key)
+		}
+		seen[name] = true
+		var raw json.RawMessage
+		if err := decoder.Decode(&raw); err != nil {
+			return err
+		}
+		if key == "project" {
+			if err := json.Unmarshal(raw, &saved); err != nil {
+				return err
+			}
+		}
+	}
+	saved.Branch = branch
+	return writeConfigJSON(filepath.Dir(path), filepath.Base(path), map[string]any{"project": saved})
 }
 
 // A validation failure wins; settings alone do not make a repository.

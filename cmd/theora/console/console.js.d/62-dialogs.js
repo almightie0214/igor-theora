@@ -40,8 +40,8 @@ function projectExistingRepo(data) {
 }
 function syncProjectBranch() {
  const row=$('project-branch-row');if(!row)return;
- const existing=projectExistingRepo($('project-dialog')?.inspect);
- row.hidden=projectStartChoice()==='clone';
+ const data=$('project-dialog')?.inspect, existing=projectExistingRepo(data);
+ row.hidden=!data || projectStartChoice()==='clone';
  $('project-branch-choice').hidden=!existing;
  $('project-branch-name-row').hidden=existing && $('project-branch-choice').value!=='';
 }
@@ -69,6 +69,12 @@ function bindProjectDialog(dialog) {
  path?.addEventListener('input',()=>{
   if(name && !dialog.nameEdited)name.value=projectPathName(path.value);
   clearTimeout(dialog.inspectTimer);
+  ++dialog.inspectSerial;dialog.inspect=null;dialog.inspectedPath=null;
+  if(dialog.kind==='add'){
+   dialog.querySelector('[data-action="project-submit"]').disabled=true;
+   applyProjectInspect({state:''});
+   $('project-actions').textContent='';
+  }
   dialog.inspectTimer=setTimeout(()=>readProjectInspect(dialog),300);
  });
  name?.addEventListener('input',()=>{dialog.nameEdited=true;});
@@ -84,13 +90,14 @@ function bindProjectDialog(dialog) {
 }
 async function readProjectInspect(dialog) {
  const path=$('project-path');if(!path || !dialog.isConnected)return;
- const serial=++dialog.inspectSerial;
- if(!path.value.trim()){dialog.inspect={state:''};applyProjectInspect(dialog.inspect);return;}
+ const serial=++dialog.inspectSerial, requestedPath=path.value;
+ if(!requestedPath.trim())return;
  try {
-  const data=await get('/api/project/inspect?path='+encodeURIComponent(path.value));
-  if(serial!==dialog.inspectSerial || !dialog.isConnected || dialog.busy)return;
-  dialog.inspect=data;applyProjectInspect(data);
- }catch(error){if(serial===dialog.inspectSerial && dialog.isConnected && $('project-status'))$('project-status').textContent=error.message;}
+  const data=await get('/api/project/inspect?path='+encodeURIComponent(requestedPath));
+  if(serial!==dialog.inspectSerial || path.value!==requestedPath || !dialog.isConnected || dialog.busy)return;
+  dialog.inspect=data;dialog.inspectedPath=requestedPath;applyProjectInspect(data);
+  if(dialog.kind==='add')dialog.querySelector('[data-action="project-submit"]').disabled=false;
+ }catch(error){if(serial===dialog.inspectSerial && path.value===requestedPath && dialog.isConnected && $('project-status'))$('project-status').textContent=error.message;}
 }
 function projectDialog(opener, options={}) {
  if($('project-dialog'))return;
@@ -105,6 +112,7 @@ function projectDialog(opener, options={}) {
  dialog.onclose=()=>{clearTimeout(dialog.inspectTimer);dialog.projectAbort?.abort();const back=dialog.returnFocus;dialog.remove();queueMicrotask(()=>returnFocus(back));};
  dialog.oncancel=()=>{dialog.projectAbort?.abort();};
  document.body.append(dialog);bindProjectDialog(dialog);dialog.showModal();
+ if(kind==='add')dialog.querySelector('[data-action="project-submit"]').disabled=true;
  (kind==='prefix'?$('project-prefix'):kind==='rename'?$('project-name'):$('project-path'))?.focus();
  if(kind==='move')readProjectInspect(dialog);
 }
@@ -138,6 +146,7 @@ function projectSubmitBody(dialog) {
  const kind=dialog.kind||'add', body={};
  if(kind==='prefix')return {name:dialog.projectName,prefix:$('project-prefix').value};
  if(kind==='rename'){body.name=dialog.projectName;body.new_name=$('project-name').value.trim();return body;}
+ if(kind==='add' && (!dialog.inspect || dialog.inspectedPath!==$('project-path').value))return null;
  if(kind==='move')body.name=dialog.projectName;
  else {const name=$('project-name').value.trim();if(name)body.name=name;}
  body.path=$('project-path').value;

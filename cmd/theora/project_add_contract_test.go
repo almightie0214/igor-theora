@@ -46,6 +46,7 @@ func TestProjectAdd(t *testing.T) {
 	t.Run("console-branches", caseConsoleProjectBranches)
 	t.Run("branch", caseProjectAddBranch)
 	t.Run("branch-choice", caseProjectBranchChoice)
+	t.Run("branch-settings", caseProjectBranchSettings)
 	t.Run("missing-path", caseProjectAddMissingPath)
 	t.Run("existing-project", caseProjectAddExisting)
 	t.Run("settings-no-git", caseProjectAddSettingsNoGit)

@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -118,8 +120,12 @@ func checkBranchAdded(t *testing.T, mode string, a arguments, r *branchProject) 
 	if mode == "new" && !slices.Contains(r.branches, a.branch) {
 		t.Fatal("new branch was not created", r.branches)
 	}
-	if mode == "settings" && !strings.Contains(readFileString(t, projectConfigPath(dir)), `"landing": "pr"`) {
-		t.Fatal("lost project settings")
+	if mode == "settings" {
+		cfg, err := config.Load(projectConfigPath(dir))
+		designOK(t, err)
+		if cfg.Project.Landing != "pr" {
+			t.Fatal("lost project settings", cfg.Project.Landing)
+		}
 	}
 	if mode == "replan" {
 		if readFileString(t, filepath.Join(dir, ".gitignore")) != ".theora/\n" {
@@ -266,6 +272,48 @@ func caseProjectAddBranch(t *testing.T) {
 	}
 	if registry, _ := projectRegistryRead(); len(registry.Projects) != 1 {
 		t.Fatal("topic branch was not registered", registry)
+	}
+}
+
+func caseProjectBranchSettings(t *testing.T) {
+	for _, mode := range []string{"omitted", "explicit", "init", "duplicate", "noncanonical"} {
+		t.Run(mode, func(t *testing.T) {
+			projectHome(t)
+			dir := t.TempDir()
+			r := &branchProject{head: "develop", branches: []string{"develop", "topic"}}
+			if mode != "init" {
+				writeTestFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/develop\n")
+			}
+			project := map[string]any{"branch": "develop", "landing": "pr"}
+			if mode == "explicit" {
+				project["role_contracts"] = t.TempDir()
+				project["harness_contract"] = filepath.Join(t.TempDir(), "AGENTS.md")
+			}
+			before := string(mustJSON(t, map[string]any{"project": project}))
+			if mode == "duplicate" {
+				before = `{"project":{"branch":"develop"},"project":{"landing":"pr"}}`
+			}
+			if mode == "noncanonical" {
+				before = `{"PROJECT":{"branch":"develop","landing":"pr"}}`
+			}
+			writeTestFile(t, projectConfigPath(dir), before)
+			inspect := func(context.Context, string) (projectRepository, string, []error) { return r, r.head, nil }
+			var out bytes.Buffer
+			code, err := projectAddWithGit(contractContext(t), arguments{project: dir, branch: "topic"}, dir, &out, inspect, stubBoundary(&r.projectStub))
+			if mode == "duplicate" || mode == "noncanonical" {
+				if code == 0 || err == nil || readFileString(t, projectConfigPath(dir)) != before {
+					t.Fatal("ambiguous partial save changed the file", code, err, out.String())
+				}
+				return
+			}
+			passedAdd(t, code, err, out.String())
+			project["branch"] = "topic"
+			var saved map[string]map[string]any
+			designOK(t, json.Unmarshal([]byte(readFileString(t, projectConfigPath(dir))), &saved))
+			if !reflect.DeepEqual(saved, map[string]map[string]any{"project": project}) {
+				t.Fatal("branch update changed stored fields or their omission", saved, project)
+			}
+		})
 	}
 }
 
