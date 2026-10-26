@@ -157,14 +157,7 @@ reply의 `draft_action`은 `{action:"review"|"register", revision, goal}`을 받
 
 `CloseDesignChoice`는 writer transaction에서 대화 수명을 확인하고 그 대화의 decision 턴인지와 답 턴 유무를 검사한다. 다른 대화·질문 아님·이미 답함은 `ErrDesignChoiceStale`이며, 이미 닫혔으면 시각을 바꾸지 않고 성공한다. 열린 카드는 `choice_closed_at`에 닫은 시각을 저장하며 대화의 `updated_at`·`queue_paused`·미읽음은 바꾸지 않는다. 닫힘은 재시작 뒤에도 유지하며 다시 열지 않는다. 닫힌 카드는 `design-choice-closed`로 질문 제목들과 오른쪽 아래 메타의 닫은 시각·`닫음`만 보인다. 시각이 없으면 시각만 생략하고 입력·버튼·답한 카드의 성공 배경은 두지 않는다. 하단 입력·첨부·전송은 대기 판정에서 빠져 풀린다. 상세 조회는 대화의 대기 판정과 표시할 전달 턴 목록을 `DesignChatSnapshot`의 한 읽기 transaction에서 가져오므로, 조회 중 다른 연결이 답하거나 닫아도 대기 카드 id와 카드 상태의 판본을 섞지 않는다. 닫힘을 설계자에게 따로 전달하거나 Telegram에 닫기 동작을 제공하지 않지만, 닫힌 카드 답 거부는 모든 클라이언트에 적용된다.
 
-주제가 다르면 설계자는 option id `new-chat`이 든 결정 카드로 한 번 묻고 거절하면 같은 대화에서 계속한다. new-chat 답은 같은 writer transaction 안에서 새 대화와 두 턴을 만든다. 원인 사용자 턴은 카드가 붙은 source에서 `source_turn_id`를 거슬러 올라가 처음 만나는 일반·answer 턴이다. 제목은 원인 글 첫 줄 60 rune이고 mode·folders는 원래 대화를, 모델은 카드 답 입력의 snapshot을 따른다.
-
-- 첫 턴은 일반 kind·done으로 원인 사용자 글·첨부·`accepts_choices`와 source의 설계자 답 전문·결정 카드를 복사하고 `answered_at`을 현재 시각으로 둔다. run·request_id·notice는 두지 않는다. 원인 턴 이외의 입력·첨부(원래 대화 첫 입력의 넘김 자료 등)는 함께 옮기지 않는다.
-- 둘째 턴은 kind `answer`·ready이며 `source_turn_id`로 첫 턴을 가리킨다. 원래 카드 답 턴의 글·`answers`·`accepts_choices`와 덧붙인 첨부를 복사하고 request_id는 두지 않는다. 첫 턴의 카드는 이 답 턴으로 소비되므로 새 대화 입력을 잠그지 않는다.
-
-첫 run은 새 packet의 Conversation에 옮긴 사용자 글·설계자 답·카드를, Message에 카드 답을 담는다. 답 전문은 첨부 예산이 아니라 Conversation의 압축 규칙을 따르므로 조용히 빠지지 않는다(§20.4). 사용자가 읽고 고른 답이므로 새 대화는 오염 없이 시작한다. 행동 판정은 첫 턴의 카드와 둘째 턴의 `answers`를 쓰는 기존 answer 경로를 따르며 등록 권한을 주지 않는다.
-
-원래 대화의 answer 턴은 `새 대화 <id>로 옮겼습니다` 답과 done delivery로 닫는다. 원래 턴과 첨부는 그대로 두며, 답 턴에 덧붙인 첨부도 원래 대화에 남고 새 대화 둘째 턴에 복사된다. 어느 단계든 실패하면 새 대화·턴·첨부와 원래 카드 소비를 모두 되돌린다. 같은 request-id 재요청은 기존 답 턴을 돌려주며 대화·턴·첨부를 중복 생성하지 않는다. 다른 선택은 보통 answer 입력이다.
+주제가 다르면 설계자는 option id `new-chat`이 든 결정 카드로 한 번 묻고 거절하면 같은 대화에서 계속한다. `new-chat` 답도 다른 선택과 같은 kind `answer`·ready 입력으로 원래 대화에 남는다. 모든 질문의 답 글·`answers`·첨부를 같은 답 턴에 저장하고 원래 대화의 다음 packet Message에 모든 질문의 답을 넣는다. 답 수용은 새 대화를 만들거나 답 턴을 완료하지 않으며 같은 request_id 재요청은 기존 답 턴을 반환한다. 따라서 설계자는 원래 대화에서 카드 답 전체를 받고 새 주제와 나머지 답을 각각 진행할 수 있다.
 
 사용자가 `new-chat`을 골랐거나 같은 프로젝트의 새 대화를 요청했을 때 설계자는 비종료 도구 `new_chat(text, attachments?)`으로 그 주제만 담은 대화를 열 수 있다. `text`는 공백 아닌 필수 문자열이며 새 대화가 그것만 읽고 이어갈 원래 요청·정한 것·근거·남은 질문을 담는다. `attachments`는 선택한 원래 대화 첨부 이름의 문자열 배열이다. 승인 카드와 행동 판정은 거치지 않는다. 엔진은 원래 대화의 mode만 복사하고 folders는 빈 목록으로 두며, 이번 턴의 model snapshot·`accepts_choices`로 queue 입력을 수용하여 ready 턴 하나를 만든다. 빈 folders는 Low 라벨 합집합을 바꾸지 않으므로 UI의 대화 범위 잠금 밖에서 생성한다(§11.5). 이름이 같은 첨부는 나중 턴의 것을 고르며 하나라도 없으면 생성하지 않는다. 글·첨부 한도 검사는 §20.2의 기존 입력 경계를 따른다.
 
