@@ -36,7 +36,7 @@ func (m Metrics) runMetrics(h retroHistory) {
 	usage := make(map[string]Usage)
 	usageIDs := make(map[string][]int64)
 	for _, r := range h.runs {
-		if !m.contains(r.StartedAt) {
+		if r.Stage == "grade" || !m.contains(r.StartedAt) {
 			continue
 		}
 		m.auxMetrics(r)

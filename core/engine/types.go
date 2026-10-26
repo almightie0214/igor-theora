@@ -310,6 +310,7 @@ type Engine struct {
 	taskCaches              map[taskKey]*taskCacheWorker
 	retro                   *backgroundJob
 	check                   *backgroundJob
+	grade                   *backgroundJob
 	wiki                    *backgroundJob
 	cardSync                *backgroundJob
 	cardMu                  sync.Mutex
@@ -356,6 +357,24 @@ type Engine struct {
 	beforeAttempt func()
 	// Test hook after priority planning and before durable revalidation.
 	beforePriorityPause func()
+}
+
+// The slot inventory is shared by collection, shutdown and safe binary switching.
+func (e *Engine) backgroundSlots() []**backgroundJob {
+	return []**backgroundJob{&e.brief, &e.cardSync, &e.retro, &e.check, &e.grade, &e.wiki, &e.maestro, &e.approved, &e.goalReview, &e.curator}
+}
+
+func (e *Engine) backgroundWorkers() []*backgroundJob {
+	var workers []*backgroundJob
+	for _, slot := range e.backgroundSlots() {
+		if *slot != nil {
+			workers = append(workers, *slot)
+		}
+	}
+	for _, worker := range e.designers {
+		workers = append(workers, worker)
+	}
+	return workers
 }
 
 func New(deps Deps) *Engine {

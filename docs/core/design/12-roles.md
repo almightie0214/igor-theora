@@ -64,6 +64,7 @@ reviewer는 읽기 전용 독립 판정자다. 판정 summary와 각 지적의 �
 | --- | --- |
 | Task | remote-tracking main의 base_commit..candidate_commit, Task spec·allowed·의존·gate 결과. 충돌 round도 같은 Task의 후보이며 upstream 의도를 되돌리거나 빠뜨리지 않았는지 본다(§4). |
 | Goal | main의 현재 결과와 Goal 설계·Task spec, `# Task merges`의 성공한 Task merge별 expected_old..new 승인 범위(각 40자 SHA·title·spec·변경 파일), `# Files now`. Task 리뷰를 반복하지 않고 전체 결과·장 사이 불일치·누락을 본다. |
+| 심판 | done 비교 Task의 보존 ref로 확인한 base..merged_commit. 비교 메타의 고정 grader 사슬과 실행 설정의 reviewer 계약을 쓰며 arm 계약·도구 제외·이전 지적·dispositions·원인 판정은 받지 않는다. 판정은 arm 결과를 바꾸지 않는 별도 grade 측정이다(§4). |
 | 설계 | `# Design review`의 해당 revision `# Design`·`# Goal card`·사용자 메시지·열린 Task 정보·이전 findings. diff나 gate가 없는 등록 전 설계 판정이다. |
 
 Task에서는 통계만 읽지 않고 실제 diff를 읽는다. allowed는 권한, touches는 스케줄 선언이다. allowed가 비어 있지 않으면 범위 밖 변경은 §3.5 규칙에 맞는 adjacent 또는 ask_user를 거친 Maestro의 allowed 확장(§12.4)으로만 허용하며 spec 산문이나 summary 설명은 이를 대신하지 않는다. allowed가 비어 있으면 spec 산문으로 범위를 판단한다. adjacent 근거 내용의 타당성은 실제 diff로 확인한다. 테스트 setup만 허용된 경우 assertion·기대값·timeout 변경을 setup이라고 인정하지 않는다. gate candidate와 head를 맞추며 검사 정의 부재를 통과로 취급하지 않는다.
