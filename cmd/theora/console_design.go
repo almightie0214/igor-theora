@@ -60,6 +60,9 @@ func (c *consoleControl) designAction(ctx context.Context, path string, data []b
 	if path == "/design/choice/answer" {
 		return c.designChoiceAnswer(ctx, data, s, target)
 	}
+	if path == "/design/choice/close" {
+		return c.designChoiceClose(ctx, data, s, target)
+	}
 	return c.designRegister(ctx, data, s, target)
 }
 
@@ -299,6 +302,9 @@ func designTurnRow(t store.DesignTurn, stopping bool) (consoleRow, error) {
 	row["forwardable"] = t.Answer != ""
 	if len(t.Decision) != 0 {
 		row["decision"] = t.Decision
+	}
+	if !t.ChoiceClosedAt.IsZero() {
+		row["choice_closed_at"] = t.ChoiceClosedAt
 	}
 	if t.DraftAction != nil {
 		row["draft_action"] = t.DraftAction

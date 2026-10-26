@@ -13,7 +13,7 @@ class Element {
  get ownerDocument(){return document;}
  showPopover(){this.open=true;this.ontoggle?.({newState:'open'});this.fire('toggle',{target:this,newState:'open'});}
  hidePopover(){this.open=false;this.ontoggle?.({newState:'closed'});this.fire('toggle',{target:this,newState:'closed'});}
- click(){const event={target:this,preventDefault(){},stopPropagation(){}};for(let node=this;node;node=node.parentElement){node.onclick?.(event);node.fire('click',event);}}
+ click(){if(this.disabled)return;const event={target:this,preventDefault(){},stopPropagation(){}};for(let node=this;node;node=node.parentElement){node.onclick?.(event);node.fire('click',event);}}
  checkVisibility(){for(let node=this;node;node=node.parentElement)if(node.hidden||node.inert||node.attrs.popover!==undefined&&!node.open||node.tagName==='dialog'&&!node.open)return false;return this.isConnected;}
  get className(){return this.attrs.class||'';}set className(v){this.attrs.class=v;}
  get classList(){return {contains:name=>this.className.split(' ').includes(name),add:(...names)=>{for(const name of names)this.classList.toggle(name,true);},remove:(...names)=>{for(const name of names)this.classList.toggle(name,false);},toggle:(name,on)=>{const names=new Set(this.className.split(' '));if(on??!names.has(name))names.add(name);else names.delete(name);this.className=[...names].join(' ');}};}

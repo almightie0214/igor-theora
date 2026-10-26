@@ -237,6 +237,7 @@ func checkReadOnlySchema(t *testing.T) {
 			t.Fatal("unsupported schema was modified")
 		}
 	}
+	t.Run("design read columns", checkReadOnlyDesignColumns)
 	path := filepath.Join(t.TempDir(), "empty.sqlite3")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -253,6 +254,54 @@ func checkReadOnlySchema(t *testing.T) {
 			s.Close()
 		}
 		t.Fatalf("unrelated database error=%v", err)
+	}
+}
+
+func checkReadOnlyDesignColumns(t *testing.T) {
+	for _, column := range []struct{ table, name string }{
+		{"design_turns", "choice_closed_at"},
+		{"design_turns", "decision"},
+		{"design_turns", "source_turn_id"},
+		{"design_chats", "checkpoint"},
+		{"design_turns", "answers"},
+	} {
+		t.Run(column.table+"."+column.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "design.sqlite3")
+			s, err := Open(path)
+			designError(t, err, nil)
+			ctx, at := context.Background(), designAt()
+			chat, turn := newDesignChat(t, s, "stored text", at)
+			designError(t, s.AnswerDesignTurn(ctx, turn, 0, "stored answer", DesignTurnMeta{}, at), nil)
+			if column.name == "source_turn_id" {
+				_, err = s.db.Exec(`DROP INDEX design_answer_source`)
+				designError(t, err, nil)
+			}
+			_, err = s.db.Exec("ALTER TABLE " + column.table + " DROP COLUMN " + column.name)
+			designError(t, err, nil)
+			designError(t, s.Close(), nil)
+			before := readDatabaseBytes(t, path)
+			r, err := OpenReadOnly(path)
+			if r != nil {
+				r.Close()
+			}
+			designError(t, err, ErrReadSchemaUnsupported)
+			if !bytes.Equal(before, readDatabaseBytes(t, path)) {
+				t.Fatal("unsupported design schema was modified")
+			}
+			s, err = Open(path)
+			designError(t, err, nil)
+			designError(t, s.Close(), nil)
+			r, err = OpenReadOnly(path)
+			designError(t, err, nil)
+			defer r.Close()
+			chats, err := r.DesignChats(ctx)
+			designError(t, err, nil)
+			_, turns, err := r.DesignChat(ctx, chat)
+			designError(t, err, nil)
+			if len(chats) != 1 || chats[0].ID != chat || len(turns) != 1 || turns[0].ID != turn || turns[0].Text != "stored text" || turns[0].Answer != "stored answer" {
+				t.Fatal("write Open did not restore design reads", chats, turns)
+			}
+		})
 	}
 }
 

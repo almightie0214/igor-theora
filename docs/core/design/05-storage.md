@@ -133,6 +133,7 @@ CREATE TABLE IF NOT EXISTS design_turns (
   source_turn_id INTEGER,
   decision TEXT,
   answers TEXT,
+  choice_closed_at TEXT,
   text TEXT NOT NULL,
   created_at TEXT NOT NULL,
   run_id INTEGER,
@@ -185,6 +186,7 @@ CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
 | `goals.design_published` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가. Task가 모두 done·closed인 Goal은 현재 design 원문의 SHA-256으로 채움 | 열·백필을 한 transaction으로 commit. 추가 충돌 뒤 열이 있으면 성공. 열린 Goal의 발행은 §4 참고 |
 | `design_turns.notice` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가. 답에서 안내를 나누는 백필은 하지 않음 | 중복 열 허용 |
 | `design_turns.kind` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
+| `design_turns.choice_closed_at` | 없으면 nullable `TEXT` 추가. NULL은 열린 카드, 시각은 닫은 카드다. 닫기는 writer transaction에서 대화·출처·답 유무를 확인하고 시각만 쓰며 대화 활동 시각·큐 정지·미읽음은 바꾸지 않는다. 이미 닫힌 카드의 재요청은 처음 시각을 유지한다 | 중복 열 허용 |
 | `design_turns.answers` | 없으면 nullable `TEXT` 추가. 질문 순서의 `{option_id,text,files}` 답 배열 JSON이며 답 수용 transaction이 받은 값을 그대로 저장한다. 기존 답의 백필은 하지 않음 | 중복 열 허용 |
 | `design_turns.model`·`answered_model`·`context_used`·`context_window` | 없으면 문자열은 `TEXT NOT NULL DEFAULT ''`, 측정은 `INTEGER NOT NULL DEFAULT 0` 추가 | 중복 열 허용. 첨부 표는 schema 멱등 적용 |
 | 설계 입력·큐·출처 열 | `design_turns.delivery`·`request_id`·`request_hash`·`accepts_choices`·`edit_version`·`previous_turn_id`·`source_turn_id`·`decision`, `design_chats.last_design_turn_id`·`queue_paused`·`registering_turn_id`를 위 기본값으로 추가 | 중복 열 허용. 뒤의 쓰기 transaction에서 부분 unique index `design_request_id` (`request_id<>''`, 대화 전체)·`design_answer_source` (`kind='answer'`)와 상태·출처 보충을 함께 처리 |
@@ -210,7 +212,7 @@ CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
 
 `store.Open`의 저장 변경은 이전 판독기가 무시할 수 있는 표·열·인덱스 추가만 한다. 새 status 값·열 의미 변경·삭제처럼 이전 바이너리가 자료의 의미를 잘못 다룰 변경은 실행 계약 번호를 함께 올린다. 새 자식이 DB를 연 뒤 시작에 실패하더라도 계약 지원 검사를 통과한 직전 바이너리와 감독 부모의 쓰기가 같은 DB에서 계속 동작해야 하기 때문이다 (§15.2).
 
-`OpenReadOnly(path)`는 존재하는 일반 DB 파일만 `mode=ro`로 열며 연결마다 `query_only=ON; foreign_keys=ON; busy_timeout=5000`을 적용한다. 연결은 하나이고 DB 생성·schema 적용·보충·데이터 변경·커밋 훅은 없다. WAL 조회용 `-wal`·`-shm` 보조 파일은 허용한다. 다른 연결의 새 commit을 읽어야 하므로 `immutable=1`은 쓰지 않는다. Goal·Task·의존·run·event 조회에 필요한 열과 대화별 안 읽은 수 집계의 `design_chats.kind`·`design_turns.chat_id`·`design_turns.unread`를 검사한다. 필요한 열이 없으면 `ErrReadSchemaUnsupported`와 함께 닫아 등록 프로젝트의 오류 출처로 제외하고, 추가 열은 허용한다. 읽기 연결에서는 열을 보충하지 않으며, 쓰기 `Open`으로 필요한 열을 보충한 DB는 다시 읽을 수 있다. 등록 프로젝트 출처·조회 불가의 화면 처리와 운영용 Store 경계는 §18 참고.
+`OpenReadOnly(path)`는 존재하는 일반 DB 파일만 `mode=ro`로 열며 연결마다 `query_only=ON; foreign_keys=ON; busy_timeout=5000`을 적용한다. 연결은 하나이고 DB 생성·schema 적용·보충·데이터 변경·커밋 훅은 없다. WAL 조회용 `-wal`·`-shm` 보조 파일은 허용한다. 다른 연결의 새 commit을 읽어야 하므로 `immutable=1`은 쓰지 않는다. Goal·Task·의존·run·event 조회에 필요한 열을 검사하며 대화 목록의 `designChatColumns`와 턴 읽기의 `designTurnColumns`를 실제 조회와 같은 JOIN에 두고 `LIMIT 0`으로 준비한다. 대기 판정의 상관 하위 질의가 읽는 `choice_closed_at`·`decision`·`source_turn_id`도 함께 확인하므로 미보충 출처가 읽기 가능으로 통과한 뒤 대화 조회에서 실패하지 않는다. 조회와 검사에 같은 SQL 상수를 써 필요한 열이 따로 어긋나지 않게 한다. 필요한 열이 없으면 `ErrReadSchemaUnsupported`와 함께 닫아 등록 프로젝트의 오류 출처로 제외하고, 추가 열은 허용한다. 읽기 연결에서는 열을 보충하지 않으며, 쓰기 `Open`으로 필요한 열을 보충한 DB는 다시 읽을 수 있다. 등록 프로젝트 출처·조회 불가의 화면 처리와 운영용 Store 경계는 §18 참고.
 
 설계 전달 상태 조회 `DesignDeliveries`도 저장된 전달 상태·출처를 순서대로 읽기만 하며, 쓰기 연결에서 호출해도 출처를 보충하거나 행을 바꾸지 않는다. 출처 보충은 쓰기 `Open`의 초기화와 pending·후속 턴 writer의 검증 transaction이 맡으므로 상세 조회가 쓰기 권한을 요구하지 않는다. 빈 대화와 없는 대화는 빈 결과이며, 취소된 context와 읽기 SQL 오류는 호출자에게 반환한다.
 
