@@ -4,7 +4,7 @@
 
 Goal 우선순위 목록은 `goals.priority`에 저장하며 없는 순위는 영이다. 목록 쓰기는 실행 선택과 같은 계약·writer transaction·generation 검사를 거친다. 알려진 일반 미완료 Goal만 중복 없이 받아 전체 순위를 비운 뒤 목록 순서로 쓰고 실행 generation을 한 번 올린다. 실패는 전부 rollback한다. 마지막 미완료 Task의 종료 전이는 같은 transaction에서 양수 priority를 지우고 generation을 한 번 올린다. 우선순위가 없으면 generation은 그대로이며, 닫은 Task를 다시 열어도 순위는 돌아오지 않는다. 순위를 바꾸는 모든 쓰기가 generation을 올려야 엔진이 판단 도중 바뀐 순위를 알아챈다.
 
-`Open`은 디렉터리·DB를 만들고 `core/store/schema.sql`을 멱등 적용한다. 기본 표 정의는 다음과 같다. `tasks.brief` 등 open이 더하는 열·인덱스·트리거는 뒤의 예외 표에 함께 적는다.
+`Open`은 디렉터리·DB를 만들고 `core/store/schema.sql`을 한 transaction으로 멱등 적용한 뒤, 보충 변경을 마치고 마지막에 `ANALYZE`를 한 번 실행한다. schema가 이미 최신인 DB도 통계가 없거나 빈 표에 자료가 들어온 경우가 있으므로 매 Open에 조건 없이 통계를 갱신한다. 쓰기 연결 wrapper는 statement 실행 전후 `PRAGMA schema_version`을 읽고 값이 바뀌면 같은 연결에서 바로 `ANALYZE`를 실행한다. 분석은 안쪽 연결을 직접 써 `sqlite_stat1` 생성으로 분석이 되풀이되지 않으며, 분석 오류는 statement 오류로 반환한다. 인덱스를 만드는 DDL은 transaction 안에서 실행해 인덱스와 통계를 같은 commit으로 공개하고 실패하면 함께 rollback한다. 통계 없는 인덱스는 플래너가 선택도를 모른 채 고르므로 기존 조회의 계획을 뒤집을 수 있다. 빈 표의 인덱스에 통계 행이 없는 것은 정상이다. 기본 표 정의는 다음과 같다. `tasks.brief` 등 open이 더하는 열·인덱스·트리거는 뒤의 예외 표에 함께 적는다.
 
 ```sql
 CREATE TABLE IF NOT EXISTS goals (
@@ -164,6 +164,7 @@ CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
 
 | 대상 | 조건·적용 내용 | 원자성·동시 open 처리 |
 | --- | --- | --- |
+| sqlite_stat1 | schema를 바꾼 statement 뒤 같은 연결의 ANALYZE(wrapper)와 Open 끝의 ANALYZE 한 번 | 통계 표·행 갱신. 이전 판독기 무시. 새 인덱스는 같은 commit으로 공개, 기존 DB는 다음 Open에서 통계를 갖춤 |
 | `runs.cached_input_tokens` | 없으면 `INTEGER NOT NULL DEFAULT 0` 추가 | 중복 열 허용. `runs` 재구성보다 먼저 실행 |
 | `runs.model` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가와 끝난 run의 모델 백필 | 한 연결의 `BEGIN IMMEDIATE`에서 추가·백필을 함께 commit. 중복 열 오류는 rollback 뒤 성공. 매 open에서 모델이 빈 종료 행 중 최근 7일의 `finished_at`도 보충하며 running은 제외 |
 | `runs.stage` CHECK | 코드의 stage 목록 중 저장된 CHECK에 빠진 값이 있으면 `runs_next`로 재구성 | 한 연결에서 FK OFF → transaction → FK ON. 첫 쓰기 뒤 CHECK 재검사. 이름에 맞춰 행을 복사하고 id·events 참조·캐시·인덱스·AUTOINCREMENT 다음 id 유지. 같은 transaction에서 모든 trigger·view의 SQL 원문을 보관하고 trigger → view 순으로 제거한 뒤 runs 교체 후 view → trigger 순으로 복원한다. SQLite RENAME은 다른 표의 trigger·view 참조도 검사하므로 SQL 텍스트에서 의존을 추측하거나 후속 Open 보충에 복원을 맡기지 않는다. 실패하면 객체 제거도 함께 rollback한다. 충돌 후 목록을 다시 읽어 모두 있으면 성공. 부분집합 검사라 추가 stage를 가진 정의는 축소하지 않음 |
@@ -215,7 +216,7 @@ CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
 
 실행 전용 조회는 보드 열 목록과 분리한다. `ExecutionControl`은 여섯 실행 열이 모두 없으면 Supported=false, control 행이 없으면 계약 0이다. 여섯 열은 한 transaction으로 함께 생기므로 일부만 있으면 계약 0이 아니라 `ErrExecutionSchemaUnsupported`다. 계약 번호만 읽는 `ReadExecutionControl(ctx, path)`은 같은 read-only 연결로 goals·tasks·run_control 표 존재만 확인하고 보드 열은 검사하지 않는다. 교체된 새 바이너리는 자기 쓰기 open이 새 보드 열을 더하기 전에 계약을 읽기 때문이다. `TaskExecution`은 지원하지 않는 schema에 `ErrExecutionSchemaUnsupported`를 반환하고, 지원 시 선택·세대·최초 요청 순서와 실행 중인 attempt 0 Goal review run id를 읽는다. run id 0은 슬롯 밖 리뷰가 없다는 뜻이다. 읽기 전용 연결은 실행 schema가 없어도 기존 보드·상세·run·event 조회를 계속할 수 있다. 실행 계약과 수동 냉기동의 활성화·백업·reset은 §4 참고.
 
-프로세스 시작 때 `store.SetCommitNotifier(func(dbPath string, tables []string))`를 한 번 설정하면 이후 쓰기 `Open`마다 전용 connector와 알림 goroutine 하나를 둔다. 새 물리 연결마다 preupdate·commit·rollback 훅을 건다. preupdate는 transaction의 표 이름을 모으고 commit은 집합을 대기 칸으로 옮겨 신호만 준다. rollback은 아직 대기 칸에 옮기지 않은 집합만 버린다. 자동 커밋도 같다.
+쓰기 `Open`은 알림 설정과 무관하게 전용 connector의 연결 wrapper를 두어 schema 변경 뒤 통계를 갱신한다. 프로세스 시작 때 `store.SetCommitNotifier(func(dbPath string, tables []string))`를 한 번 설정하면 이후 쓰기 `Open`마다 알림 goroutine 하나를 두고 새 물리 연결마다 preupdate·commit·rollback 훅을 건다. 알림 훅 등록만 `commitNotifier` 유무에 달려 있다. preupdate는 transaction의 표 이름을 모으고 commit은 집합을 대기 칸으로 옮겨 신호만 준다. rollback은 아직 대기 칸에 옮기지 않은 집합만 버린다. 자동 커밋도 같다.
 
 알림 goroutine은 풀의 유일한 연결을 얻은 상태에서 대기 칸을 비운 뒤 연결을 놓고, 절대 DB 경로와 정렬·중복 제거한 표 이름을 콜백에 보낸다. 쌓인 같은 표는 합친다. 따라서 성공한 커밋은 알림 시점에 다른 연결에서 보인다. commit 훅 뒤 커밋 실패의 거짓 알림은 허용하며 소비자는 알림을 사실 값이 아닌 재조회 신호로 쓴다. 연결 폐기·교체 시 훅을 풀고, `Close`는 남은 알림 전송·goroutine join 뒤 DB를 닫는다. 콜백은 SQLite 밖에서 실행되며 자신을 알린 Store의 `Close`를 호출해서는 안 된다(`Close`가 콜백 종료를 기다린다). 알림이 없거나 읽기 전용이면 훅·goroutine도 없다.
 

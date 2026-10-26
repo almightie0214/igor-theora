@@ -62,6 +62,9 @@ func (c *changeConnector) Connect(ctx context.Context) (driver.Conn, error) {
 		return nil, err
 	}
 	wrapped := &changeConn{conn.(changeDriverConn)}
+	if c.changes == nil {
+		return wrapped, nil
+	}
 	tables := make(map[string]bool)
 	wrapped.RegisterPreUpdateHook(func(d sqlite.SQLitePreUpdateData) { tables[d.TableName] = true })
 	wrapped.RegisterRollbackHook(func() { clear(tables) })
@@ -77,6 +80,33 @@ func (c *changeConnector) Connect(ctx context.Context) (driver.Conn, error) {
 		return 0
 	})
 	return wrapped, nil
+}
+
+func (c *changeConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	before, err := c.schemaVersion(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result, err := c.changeDriverConn.ExecContext(ctx, query, args)
+	if err != nil {
+		return result, err
+	}
+	after, err := c.schemaVersion(ctx)
+	if err == nil && before != after {
+		// Bypass the wrapper: the first ANALYZE can itself create sqlite_stat1.
+		_, err = c.changeDriverConn.ExecContext(ctx, "ANALYZE", nil)
+	}
+	return result, err
+}
+
+func (c *changeConn) schemaVersion(ctx context.Context) (driver.Value, error) {
+	rows, err := c.changeDriverConn.QueryContext(ctx, "PRAGMA schema_version", nil)
+	if err != nil {
+		return nil, err
+	}
+	values := make([]driver.Value, 1)
+	err = rows.Next(values)
+	return values[0], errors.Join(err, rows.Close())
 }
 
 func (c *changeConn) Close() error {
@@ -95,9 +125,8 @@ func openChanges(dsn, path string) (*Store, error) {
 	if commitNotifier != nil {
 		s.changes = &changes{pending: make(map[string]bool), wake: make(chan struct{}, 1),
 			stop: make(chan struct{}), done: make(chan error, 1), notify: commitNotifier, path: path}
-		connector = &changeConnector{connector, s.changes}
 	}
-	s.db = sql.OpenDB(connector)
+	s.db = sql.OpenDB(&changeConnector{connector, s.changes})
 	s.db.SetMaxOpenConns(1)
 	s.db.SetMaxIdleConns(1)
 	if s.changes != nil {

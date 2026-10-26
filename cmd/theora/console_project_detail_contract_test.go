@@ -16,8 +16,9 @@ func projectDBImage(t *testing.T, project string) string {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	image := map[string][][]any{"schema": projectDBRows(t, db, "SELECT * FROM sqlite_schema ORDER BY name")}
-	tables := projectDBRows(t, db, "SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name")
+	// A write Open refreshes planner statistics even when application data is unchanged.
+	image := map[string][][]any{"schema": projectDBRows(t, db, "SELECT * FROM sqlite_schema WHERE name NOT LIKE 'sqlite_stat%' ORDER BY name")}
+	tables := projectDBRows(t, db, "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_stat%' ORDER BY name")
 	for _, row := range tables {
 		name := row[0].(string)
 		image[name] = projectDBRows(t, db, `SELECT * FROM "`+strings.ReplaceAll(name, `"`, `""`)+`" ORDER BY rowid`)
