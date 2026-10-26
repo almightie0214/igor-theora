@@ -327,7 +327,8 @@ func checkAppEnvironment(t *testing.T, project string, env []string) {
 func checkAppBinaryHeader(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
-	control := newConsoleControl(contractContext(t), dir, "", newConsoleSignals())
+	ctx := contractContext(t)
+	control := newConsoleControl(ctx, dir, "", newConsoleSignals(ctx))
 	control.binary = filepath.Join(dir, "fixed.exe")
 	control.binaryError = nil
 	h := uiHandlerControl(s, dir, "127.0.0.1:7470", "", control.signals, control)

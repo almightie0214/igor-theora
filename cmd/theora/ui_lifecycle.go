@@ -18,7 +18,7 @@ import (
 func serveConsole(ctx context.Context, s *store.Store, project, address, wake string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	control := newConsoleControl(ctx, project, wake, newConsoleSignals())
+	control := newConsoleControl(ctx, project, wake, newConsoleSignals(ctx))
 	return control.serveConsole(ctx, cancel, s, address, wake)
 }
 

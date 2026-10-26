@@ -33,7 +33,7 @@ func caseConsoleWriteSourceBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sa.Close() })
-	signals := newConsoleSignals()
+	signals := newConsoleSignals(context.Background())
 	c := newConsoleControl(context.Background(), a, "", signals)
 	h := uiHandlerControl(sa, a, "127.0.0.1:1234", "", signals, c)
 	sources := consoleProjectSources(a).Sources
@@ -465,7 +465,7 @@ func cacheConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Han
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
-	signals := newConsoleSignals()
+	signals := newConsoleSignals(context.Background())
 	c := newConsoleControl(context.Background(), dir, "127.0.0.1:1234", signals)
 	return dir, s, c, uiHandlerControl(s, dir, "127.0.0.1:1234", "127.0.0.1:1234", signals, c)
 }
@@ -582,7 +582,7 @@ func limitsConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Ha
 			t.Error(err)
 		}
 	})
-	signals := newConsoleSignals()
+	signals := newConsoleSignals(context.Background())
 	c := newConsoleControl(context.Background(), dir, "127.0.0.1:1234", signals)
 	c.wakeEngine = func(string, string) { t.Error("unexpected wake") }
 	return dir, s, c, uiHandlerControl(s, dir, "127.0.0.1:1234", "127.0.0.1:1234", signals, c)
@@ -877,7 +877,7 @@ func writeConsoleWake(t *testing.T, wake string) (string, *store.Store, *console
 	dir, s := projectStore(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	signals := newConsoleSignals()
+	signals := newConsoleSignals(ctx)
 	c := newConsoleControl(ctx, dir, wake, signals)
 	c.issues = testIssues()
 	return dir, s, c, uiHandlerControl(s, dir, "127.0.0.1:1234", wake, signals, c)

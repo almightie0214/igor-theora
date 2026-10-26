@@ -102,7 +102,7 @@ func checkActivationComparison(t *testing.T, s *store.Store, h http.Handler) {
 
 func checkActivationEndpoints(t *testing.T, dir string, s *store.Store, log func(string, ...any)) {
 	ctx := context.Background()
-	control := newConsoleControl(ctx, dir, "127.0.0.1:1", newConsoleSignals())
+	control := newConsoleControl(ctx, dir, "127.0.0.1:1", newConsoleSignals(ctx))
 	launches := 0
 	control.start = func(string, []string, string, string) (int, func() error, error) {
 		launches++

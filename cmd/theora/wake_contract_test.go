@@ -12,7 +12,7 @@ func caseProjectWakeIsolation(t *testing.T) {
 	testHome(t)
 	a, _ := executionTestProject(t)
 	b, _ := executionTestProject(t)
-	signals := newConsoleSignals()
+	signals := newConsoleSignals(t.Context())
 	for _, project := range []string{a, b} {
 		own, remove, err := signals.subscribeChanges(project, []string{"tasks"})
 		if err != nil {
@@ -93,7 +93,7 @@ func checkHomeWatch(t *testing.T) {
 	c, _ := executionTestProject(t)
 	port := newEngineWatchPort(t)
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
-	signals := screenSignals(a)
+	signals := screenSignals(t.Context(), a)
 	var notices []<-chan struct{}
 	for _, project := range []string{a, b, c} {
 		notice, remove, err := signals.subscribeChanges(project, []string{"run.state"})
@@ -155,7 +155,7 @@ func checkPendingHomeWatch(t *testing.T) {
 	testHome(t)
 	project, _ := executionTestProject(t)
 	setEndpointContract(t, project, 0)
-	signals := newConsoleSignals()
+	signals := newConsoleSignals(t.Context())
 	own, remove, err := signals.subscribeChanges(project, []string{"run.state"})
 	if err != nil {
 		t.Fatal(err)

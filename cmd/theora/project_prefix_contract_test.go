@@ -205,7 +205,7 @@ func caseProjectPrefixSources(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			home := projectHome(t)
 			project, s := projectStore(t)
-			h := uiHandlerControl(s, project, "127.0.0.1:1234", "", newConsoleSignals(), nil)
+			h := uiHandlerControl(s, project, "127.0.0.1:1234", "", newConsoleSignals(t.Context()), nil)
 			entries := []projectEntry{{Name: "igor-theora", Path: t.TempDir(), Prefix: "IT"}}
 			want := []string{"G", "IT"}
 			if mode == "registered" {

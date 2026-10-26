@@ -22,7 +22,7 @@ func caseScreenBaseFirst(t *testing.T) {
 	if err := s.AppendEvent(t.Context(), id, "note", `{"question":"before"}`, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	signals := screenSignals(project)
+	signals := screenSignals(t.Context(), project)
 	events := openScreen(t, signals, project, "")
 	base := nextScreen(t, events)
 	if base.event != "base" {
@@ -65,7 +65,7 @@ func caseScreenRowsOnlyChanged(t *testing.T) {
 	if err := s.AddGoal(t.Context(), graph.Goal{ID: "g"}, tasks, nil); err != nil {
 		t.Fatal(err)
 	}
-	signals := screenSignals(project)
+	signals := screenSignals(t.Context(), project)
 	events := openScreen(t, signals, project, "")
 	if event := nextScreen(t, events); event.event != "base" {
 		t.Fatal(event)
@@ -174,8 +174,8 @@ func screenFind(t *testing.T, batch []screenWire, kind string) screenWire {
 	return screenWire{}
 }
 
-func screenSignals(project string) *consoleSignals {
-	s := newConsoleSignals()
+func screenSignals(ctx context.Context, project string) *consoleSignals {
+	s := newConsoleSignals(ctx)
 	s.hub = &changeHub{project: project, signals: s, sources: consoleProjectSources(project)}
 	return s
 }
@@ -193,7 +193,7 @@ func caseScreenProjectEngine(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
-	signals := screenSignals(a)
+	signals := screenSignals(t.Context(), a)
 	id := consoleProjectSources(a).Sources[1].ID
 	events := openScreen(t, signals, a, "?project="+id)
 	base := nextScreen(t, events)
@@ -234,7 +234,7 @@ func caseScreenEngineFailure(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}, {Path: c}})
-	signals := screenSignals(a)
+	signals := screenSignals(t.Context(), a)
 	sources := consoleProjectSources(a).Sources
 	bid, cid := sources[1].ID, sources[2].ID
 	events := openScreen(t, signals, a, "?project="+bid+","+cid)

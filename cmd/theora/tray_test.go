@@ -32,7 +32,8 @@ func trayModelCases(t *testing.T) {
 		{"running", "엔진 켜기", "Theora · 엔진 관측 오류", "", true},
 		{"", "엔진 켜기", "Theora · 엔진 관측 오류", "", false},
 	} {
-		c := newConsoleControl(contractContext(t), t.TempDir(), "", newConsoleSignals())
+		ctx := contractContext(t)
+		c := newConsoleControl(ctx, t.TempDir(), "", newConsoleSignals(ctx))
 		c.engineState = func(context.Context, string) (consoleRow, error) {
 			if tc.failure {
 				return nil, errors.New("observation failed")
@@ -157,7 +158,7 @@ func trayClosedCases(t *testing.T) {
 	testHome(t)
 	for _, canceled := range []bool{false, true} {
 		ctx, cancel := context.WithCancel(contractContext(t))
-		c := newConsoleControl(ctx, t.TempDir(), "", newConsoleSignals())
+		c := newConsoleControl(ctx, t.TempDir(), "", newConsoleSignals(ctx))
 		c.engineState = func(context.Context, string) (consoleRow, error) { t.Error("observed after closing"); return nil, nil }
 		c.openApp = func() error { t.Error("opened after closing"); return nil }
 		if canceled {
@@ -181,7 +182,7 @@ func trayWorkJoin(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			c := newConsoleControl(ctx, t.TempDir(), "", newConsoleSignals())
+			c := newConsoleControl(ctx, t.TempDir(), "", newConsoleSignals(ctx))
 			entered, release := make(chan struct{}), make(chan struct{})
 			loop, joined := make(chan error, 1), make(chan error, 1)
 			failure := errors.New("loop cleanup failed")
@@ -323,7 +324,7 @@ func trayServeError(t *testing.T) {
 			project, s := projectStore(t)
 			ctx, cancel := context.WithCancel(contractContext(t))
 			defer cancel()
-			c := newConsoleControl(ctx, project, "", newConsoleSignals())
+			c := newConsoleControl(ctx, project, "", newConsoleSignals(ctx))
 			failure := errors.New("tray failure")
 			started := make(chan struct{})
 			c.tray = func(func() trayMenu, func(int, string)) (func() error, <-chan error, error) {

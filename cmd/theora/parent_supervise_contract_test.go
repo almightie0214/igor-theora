@@ -380,7 +380,8 @@ func caseExternalInstalledRevision(t *testing.T) {
 		fixed := filepath.Join(t.TempDir(), "theora.exe")
 		writeTestFile(t, fixed, "startup binary")
 		uiHead := strings.Repeat("a", 40)
-		c := newConsoleControlAt(contractContext(t), t.TempDir(), "", newConsoleSignals(), fixed, uiHead, nil)
+		ctx := contractContext(t)
+		c := newConsoleControlAt(ctx, t.TempDir(), "", newConsoleSignals(ctx), fixed, uiHead, nil)
 		queried, err := binaryEntry()
 		designOK(t, err)
 		if sameProjectPath(fixed, queried) {

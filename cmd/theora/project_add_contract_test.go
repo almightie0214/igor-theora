@@ -689,7 +689,7 @@ func caseChangeHubListSignal(t *testing.T) {
 	projectHome(t)
 	dir := t.TempDir()
 	configProject(t, dir)
-	signals := newConsoleSignals()
+	signals := newConsoleSignals(t.Context())
 	hub := &changeHub{project: dir, signals: signals, sources: consoleProjectSources(dir)}
 	wake, take, remove := signals.subscribe()
 	defer remove()

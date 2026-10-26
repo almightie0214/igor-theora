@@ -221,7 +221,7 @@ func consoleInboxAllProjects(t *testing.T) {
 	if chatA != chatB {
 		t.Fatal("expected colliding chat IDs", chatA, chatB)
 	}
-	signals := screenSignals(a)
+	signals := screenSignals(t.Context(), a)
 	sources := consoleProjectSources(a).Sources
 	events := openScreen(t, signals, a, "?project="+sources[0].ID+","+sources[1].ID)
 	base := nextScreen(t, events)

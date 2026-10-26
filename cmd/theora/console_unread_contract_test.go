@@ -100,7 +100,7 @@ func caseConsoleDesignUnreadSources(t *testing.T) {
 	if len(sources) != 2 || sources[0].Error != "" || sources[1].Error != "" {
 		t.Fatal(sources)
 	}
-	signals := screenSignals(a)
+	signals := screenSignals(t.Context(), a)
 	query := "?project=" + sources[0].ID + "," + sources[1].ID
 	events := openScreen(t, signals, a, query)
 	checkUnreadBase(t, nextScreen(t, events), sources, []map[string]any{wantA, wantB})

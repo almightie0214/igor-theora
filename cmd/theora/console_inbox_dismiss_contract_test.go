@@ -86,7 +86,7 @@ func consoleDismissProject(t *testing.T) {
 			t.Fatal("dismiss changed readiness", ready, err)
 		}
 	}
-	events := openScreen(t, screenSignals(a), a, "?project="+sources[0].ID+","+sources[1].ID)
+	events := openScreen(t, screenSignals(t.Context(), a), a, "?project="+sources[0].ID+","+sources[1].ID)
 	base := nextScreen(t, events)
 	rows := base.data["sources"].([]any)
 	if len(rows) != 2 {
