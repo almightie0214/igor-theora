@@ -1,15 +1,13 @@
 // No CSS engine and no operational data.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {document,run,flush,move,boot,dispatch,V,apiOverrides,viewport,viewportEvent,mediaChange,mediaDefaults,writes} from './console_dom_fixture.mjs';
+import {document,run,flush,move,boot,V,apiOverrides,viewport,viewportEvent,mediaChange,mediaDefaults,writes} from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id),q=s=>document.querySelector(s);
 const row=key=>q(`[data-token="--${key}"]`),mode=(key,kind)=>row(key).querySelector(`[data-mode="${kind}"]`).click();
 const inline=key=>document.documentElement.style.getPropertyValue('--'+key);
 const locate=key=>row(key).querySelector('[data-locate]');
 function emit(node,type,extra={}) {
- const event={target:node,relatedTarget:null,...extra};
- for(let n=node;n;n=n.parentElement)for(const fn of n.handlers[type]||[])fn(event);
- dispatch(type,event);
+ node.dispatchEvent({type,bubbles:true,target:node,relatedTarget:null,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;},...extra});
 }
 function change(node,value,type='change'){node.value=String(value);emit(node,type);}
 const part=(key,field,value)=>change(row(key).querySelector(`[data-part="${field}"]`),value);
@@ -39,19 +37,54 @@ for(const key of keys) {
 assert.equal(q('#theme-editor').querySelectorAll('details').length,0);
 assert.equal(q('#theme-editor').querySelectorAll('summary').length,0);
 assert.deepEqual(q('#theme-editor').querySelectorAll('.theme-color-group h3').map(n=>n.textContent),['바탕','선','글자','버튼','점·아이콘','뱃지','로그 태그']);
-assert.deepEqual(q('.theme-sample').querySelector('.row').querySelectorAll('.badge').map(n=>n.textContent),['대기','열림','실행 중','막힘','완료','경고']);
-assert.deepEqual(q('.theme-sample').querySelectorAll('.kind-chip').map(n=>n.textContent),['읽기','수정','명령','제출','지적']);
+const sample=q('.theme-sample'),sampleParts=JSON.parse(run('JSON.stringify(Th.parts)'));
+const partNodes=[sample,...sample.querySelectorAll('[data-part]')];
+assert.equal(sample.dataset.part,'base-bg');
+assert.equal(new Set(sampleParts.map(p=>p.id)).size,sampleParts.length,'part identities must be distinct');
+assert.deepEqual(new Set(partNodes.map(n=>n.dataset.part)),new Set(sampleParts.map(p=>p.id)));
+for(const entry of sampleParts) {
+ const nodes=partNodes.filter(n=>n.dataset.part===entry.id);
+ assert.equal(nodes.length,1,entry.id+' must appear exactly once');
+ assert.equal(nodes[0].getAttribute('aria-label'),entry.name,entry.id+' accessible name');
+ assert.equal(nodes[0].getAttribute('tabindex'),'0',entry.id+' keyboard entry');
+ nodes[0].focus();assert.equal(document.activeElement,nodes[0],entry.id+' accepts focus');
+}
+const badge=sample.querySelector('[data-part="badge-blocked"]'),running=sample.querySelector('[data-part="body"]');
+assert.equal(badge.classList.contains('badge'),true);assert.equal(running.contains(badge),true);
+const nameTag=q('.theme-sample-wrap [data-part-name]');
+assert.equal(nameTag.hidden,true);assert.equal(nameTag.textContent,'');
+for(const [enter,leave] of [['pointerover','pointerout'],['focusin','focusout']]) {
+ emit(badge.querySelector('.dot')||badge,enter);
+ assert.equal(badge.classList.contains('theme-part-hover'),true);
+ assert.equal(running.classList.contains('theme-part-hover'),false,'the outer row must not replace the innermost part');
+ assert.equal(sample.querySelectorAll('.theme-part-hover').length,1);
+ assert.equal(nameTag.hidden,false);assert.equal(nameTag.textContent,'막힘 뱃지');
+ emit(badge,leave);
+ assert.equal(sample.querySelectorAll('.theme-part-hover').length,0);
+ assert.equal(nameTag.hidden,true);assert.equal(nameTag.textContent,'');
+}
+emit(badge,'pointerover');emit(sample,'pointerleave');
+assert.equal(sample.querySelectorAll('.theme-part-hover').length,0);assert.equal(nameTag.hidden,true);assert.equal(nameTag.textContent,'');
+emit(sample.querySelector('.brand .lockup path'),'pointerover');
+assert.equal(sample.querySelector('.theme-part-hover').dataset.part,'side');assert.equal(nameTag.textContent,'사이드바');
+emit(sample.querySelector('.brand .lockup path'),'pointerout');
+assert.equal(nameTag.hidden,true);assert.equal(nameTag.textContent,'');
+assert.deepEqual(['pending','ready','running','blocked','done','warn'].map(state=>sample.querySelector(`[data-part="badge-${state}"]`).textContent),['대기','열림','실행 중','막힘','완료','경고']);
+assert.deepEqual(sample.querySelectorAll('.kind-chip').map(n=>n.textContent),['구현','모델','기록','읽기','수정','명령','제출','지적','동작']);
 const sampleRows=q('.theme-sample table').querySelectorAll('tr');
-assert.equal(sampleRows.length,4);
+assert.equal(sampleRows.length,6);
 assert.equal(sampleRows[0].querySelectorAll('th').length,2);
 assert.equal(q('.theme-sample table').querySelectorAll('tr.group').length,1);
 assert.equal(sampleRows[1].classList.contains('group'),true);
 assert.equal(sampleRows[1].querySelector('td').getAttribute('colspan'),'2');
 assert.ok(sampleRows[1].querySelector('.dot.running'));
 assert.match(sampleRows[1].textContent,/실행 중/);
-assert.equal(sampleRows[1].querySelector('.count').textContent,'1');
-assert.match(sampleRows[2].textContent,/일반 행/);
-assert.equal(sampleRows[3].classList.contains('theme-selected'),true);
+assert.equal(sampleRows[1].querySelector('.count').textContent,'4');
+assert.equal(sampleRows[2].dataset.part,'running-row');
+assert.equal(sampleRows[3].dataset.part,'hover-row');
+assert.equal(sampleRows[4].classList.contains('theme-selected'),true);
+assert.equal(sampleRows[4].classList.contains('selected'),true);
+assert.match(sampleRows[5].textContent,/일반 행/);
 assert.equal(q('#theme-editor').querySelectorAll('[data-ratio]').length,6);
 assert.equal(q('[data-theme-delete]'),null);
 mode('accent','direct');
@@ -145,6 +178,23 @@ const rules=[...css.matchAll(/(?:^|\n)([^{}\n]+)\{([^{}]*)\}/g)].filter(([,selec
  return {selectorText:selector.replace(/\[data-(theme|scheme)=([\w-]+)\]/g,'[data-$1="$2"]'),style:Object.assign({length:Object.keys(vars).length,getPropertyValue:key=>vars[key]},Object.keys(vars))};
 });
 document.styleSheets={0:{cssRules:Object.assign({length:rules.length},rules)},length:1};
+const defaults=new Map();
+for(const rule of Array.from(document.styleSheets[0].cssRules))for(const key of Array.from(rule.style))if(key.startsWith('--p-'))defaults.set(key,rule.style.getPropertyValue(key));
+assert.ok(defaults.size>0,'the shipped part declarations must be loaded');
+const roles=new Set(sampleParts.flatMap(p=>Object.values(p.roles)));
+for(const key of defaults.keys())assert.equal(roles.has(key),true,key+' has no selectable part role');
+function checkPartRoles(entries) {
+ for(const entry of entries)for(const key of Object.values(entry.roles))if(key.startsWith('--p-'))assert.ok(defaults.has(key),key+' has no declared part default');
+}
+for(const [entries,missing] of [[sampleParts,''],[[...sampleParts,{roles:{bg:'--p-unlisted-bg'}}],'--p-unlisted-bg']]) {
+ if(missing)assert.throws(()=>checkPartRoles(entries),{message:missing+' has no declared part default'});
+ else checkPartRoles(entries);
+}
+const reached=new Set([...roles].filter(key=>!key.startsWith('--p-')));
+for(const key of roles)for(const match of (defaults.get(key)||'').matchAll(/var\((--[\w-]+)\)/g))reached.add(match[1]);
+const colorKeys=[...keys,'danger-icon'];
+assert.equal(colorKeys.length,50);
+for(const key of colorKeys)assert.equal(reached.has('--'+key),true,key+' cannot be reached through a part');
 await move('/settings/theme');
 const source=key=>row(key).querySelector('[data-origin]').textContent;
 for(const [key,text] of [['warn-bg','경고 12% · 투명'],['warn-icon','경고 75% · 본문'],['bg-hover','본문 5% · 투명'],['log-edit','경고 바탕'],['accent-ring','강조색'],['bg-group','보조 배경 50% · 기본 배경'],['warn-label','본문'],['line','테마 값']])assert.equal(source(key),text,key+' value source');
@@ -235,5 +285,5 @@ run('releaseThemeSettings()');await reading;await flush();assert.equal(row('acce
  toggle().click();assert.equal(inline('accent'),'#abcdef','the menu restored the saved theme over the edit');
  console.log('PASS ConsoleTheme menu and viewport continuity: the collapsed menu names the theme tab, opening and closing it and a visible-viewport or width change keep the edited value, the name, its selection and the focus, and the menu never restores the saved theme over the edit map');
 }
-console.log('PASS ConsoleTheme: usage-grouped token rows without details, automatic value sources from the live declarations and their refresh after mode, ratio and scheme changes; badge label rows black/white/auto without a palette; direct/mix/auto, ratios including zero, invalid percentages and map/stylesheet cycle rollback; locate toggle; scheme, CSS clipboard with base declarations; CSSOM palette, HSV area drag with pointer capture and its end, hue/saturation/value rows and the hex field; custom save/overwrite, CSP-safe picker, preview/select/boot, ephemeral edits and two-step deletion');
+console.log('PASS ConsoleTheme: every part appears exactly once with an accessible focus target, all shipped part tokens and 50 shared colors are reachable, nested badge pointer/focus feedback clears on exit; usage-grouped token rows without details, automatic value sources from the live declarations and their refresh after mode, ratio and scheme changes; badge label rows black/white/auto without a palette; direct/mix/auto, ratios including zero, invalid percentages and map/stylesheet cycle rollback; locate toggle; scheme, CSS clipboard with base declarations; CSSOM palette, HSV area drag with pointer capture and its end, hue/saturation/value rows and the hex field; custom save/overwrite, CSP-safe picker, preview/select/boot, ephemeral edits and two-step deletion');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped theme.js/console.js/views.js; isolated DOM/API and in-memory localStorage; native layout/CSS color computation NOT tested`);

@@ -59,10 +59,23 @@ async function scenario(url,english) {
  const editor=q('#theme-editor');translated(editor,english);
  assert.equal(q('#theme-name').value,english?'My theme':'나의 테마');
  const sample=q('.theme-sample');
- assert.equal(sample.querySelectorAll('.kind-chip').length,5);
+ const partNodes=[sample,...sample.querySelectorAll('[data-part]')];
+ assert.ok(partNodes.length>1);
+ for(const node of partNodes) {
+  assert.ok(node.getAttribute('aria-label'),node.dataset.part+' must have a part name');
+  if(english)assert.doesNotMatch(node.getAttribute('aria-label'),hangul,node.dataset.part);
+ }
+ const blocked=sample.querySelector('[data-part="badge-blocked"]'),nameTag=q('.theme-sample-wrap [data-part-name]');
+ const blockedName=english?'Blocked badge':'막힘 뱃지';
+ assert.equal(blocked.getAttribute('aria-label'),blockedName);
+ (blocked.querySelector('.dot')||blocked).dispatchEvent({type:'pointerover',bubbles:true});
+ assert.equal(nameTag.hidden,false);assert.equal(nameTag.textContent,blockedName);
+ blocked.dispatchEvent({type:'pointerout',bubbles:true});
+ assert.equal(nameTag.hidden,true);assert.equal(nameTag.textContent,'');
+ assert.equal(sample.querySelectorAll('.kind-chip').length,9);
  assert.equal(sample.querySelectorAll('th').length,2,'sample must use the real table header');
  const errors=sample.querySelectorAll('.kind-chip').map((node,index)=>node.classList.contains('kind-error')?index:null).filter(index=>index!==null);
- assert.deepEqual(errors,[4],'only the flag log is an error');
+ assert.deepEqual(errors,[7],'only the flag log is an error');
  for(const kind of ['mix','direct']) {
   mode('accent',kind);translated(row('accent'),english);
  }
@@ -90,7 +103,7 @@ async function scenario(url,english) {
  assert.equal(JSON.parse(run("localStorage.getItem('customThemes')")).length,1);
  q('[data-theme-delete]').click();await flush();
  assert.equal(run("localStorage.getItem('customThemes')"),'[]');
- console.log('PASS '+(english?'en':'ko')+' actual theme panel, editor, sample table/log chips, sources, mix/direct/palette, cycle, copy, default/custom name, two-step delete');
+ console.log('PASS '+(english?'en':'ko')+' actual theme panel, editor, part names and pointer label, sample table/9 log chips, sources, mix/direct/palette, cycle, copy, default/custom name, two-step delete');
  return errors;
 }
 const ko=await scenario(new URL('./console_dom_fixture.mjs',import.meta.url),false);
