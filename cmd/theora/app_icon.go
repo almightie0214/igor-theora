@@ -2,32 +2,22 @@ package main
 
 import (
 	"bytes"
+	"embed"
 	"encoding/binary"
-	"image"
-	"image/color"
-	"image/png"
+	"fmt"
 )
 
+// brandIcons holds the i/t app icon from docs/brand/logo, one PNG per served size.
+//
+//go:embed brand/icon-*.png
+var brandIcons embed.FS
+
 func appIcon(size int) ([]byte, error) {
-	picture := image.NewNRGBA(image.Rect(0, 0, size, size))
-	radius := size / 5
-	for y := 0; y < size; y++ {
-		for x := 0; x < size; x++ {
-			dx := max(radius-x, 0, x-(size-1-radius))
-			dy := max(radius-y, 0, y-(size-1-radius))
-			if dx*dx+dy*dy <= radius*radius {
-				picture.SetNRGBA(x, y, color.NRGBA{R: 0x5b, G: 0x5b, B: 0xd6, A: 255})
-			}
-			bar := x >= size/4 && x < size*3/4 && y >= size/4 && y < size*3/8
-			stem := x >= size*7/16 && x < size*9/16 && y >= size/4 && y < size*3/4
-			if bar || stem {
-				picture.SetNRGBA(x, y, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
-			}
-		}
+	data, err := brandIcons.ReadFile(fmt.Sprintf("brand/icon-%d.png", size))
+	if err != nil {
+		return nil, fmt.Errorf("app icon %dpx: %w", size, err)
 	}
-	var output bytes.Buffer
-	err := png.Encode(&output, picture)
-	return output.Bytes(), err
+	return bytes.Clone(data), nil
 }
 
 func appICO() ([]byte, error) {
