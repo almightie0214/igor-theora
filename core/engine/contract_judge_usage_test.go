@@ -23,20 +23,27 @@ import (
 type judgeChoice struct {
 	Judge
 	settings      config.Judge
+	revision      string
 	afterSnapshot func()
 }
 
 func (j *judgeChoice) Snapshot() (Judge, *config.Judge) {
 	snapshot := *j
-	if j.afterSnapshot != nil {
-		j.afterSnapshot()
-		j.afterSnapshot = nil
+	after := j.afterSnapshot
+	j.afterSnapshot = nil
+	if after != nil {
+		after()
 	}
 	return &snapshot, &snapshot.settings
 }
 
-func (j *judgeChoice) Ready() bool      { return j.Judge != nil }
-func (j *judgeChoice) Revision() string { return j.settings.ModelID() }
+func (j *judgeChoice) Ready() bool { return j.Judge != nil }
+func (j *judgeChoice) Revision() string {
+	if j.revision != "" {
+		return j.revision
+	}
+	return j.settings.ModelID()
+}
 func (j *judgeChoice) Supports(purpose string) bool {
 	return j.settings.IsJev() || purpose != "assistant_review" && purpose != "assistant_detect" && purpose != "uicheck"
 }
@@ -149,6 +156,105 @@ func caseJudgeModeSwitch(t *testing.T) {
 				t.Fatal("chat kept old 401 state")
 			}
 			checkJudgeModels(t, f, firstModel+",codex:chat-test")
+		})
+	}
+}
+
+func caseJudgeOldSnapshotAdmission(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	old, next := &testJudge{}, &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
+		return nil, &codex.ErrProviderRejected{Status: http.StatusUnauthorized}
+	}}
+	captured, release := make(chan struct{}), make(chan struct{})
+	choice := &judgeChoice{Judge: old, settings: config.Judge{Provider: "codex", Model: "chat"}, revision: "first"}
+	choice.afterSnapshot = func() {
+		close(captured)
+		select {
+		case <-release:
+		case <-f.ctx.Done():
+		}
+	}
+	f.deps.Judge = choice
+	f.e = New(f.deps)
+	topics := []memoryTopic{{file: "topic.md", description: "topic"}}
+	finished, joined := make(chan error, 1), make(chan struct{})
+	go func() {
+		defer close(joined)
+		_, err := f.e.memoryScores(f.ctx, 0, "old request", topics)
+		finished <- err
+	}()
+	t.Cleanup(func() { f.cancel(); <-joined })
+	select {
+	case <-captured:
+	case <-f.ctx.Done():
+		t.Fatal(f.ctx.Err())
+	}
+	choice.Judge, choice.revision = next, "current"
+	if _, err := f.e.memoryScores(f.ctx, 0, "new request", topics); err == nil {
+		t.Fatal("new credential did not return 401")
+	}
+	stopped := readState(t, f).JudgeUnauthorized
+	if stopped == nil {
+		t.Fatal("current credential 401 did not stop judging")
+	}
+	f.clock.advance(time.Second)
+	close(release)
+	select {
+	case err := <-finished:
+		if err != nil {
+			t.Fatal("old snapshot did not complete", err)
+		}
+	case <-f.ctx.Done():
+		t.Fatal(f.ctx.Err())
+	}
+	if _, err := f.e.memoryScores(f.ctx, 0, "current request", topics); !errors.Is(err, errJudgeUnauthorized) || next.calls != 1 || old.calls != 1 {
+		t.Fatalf("old admission cleared current 401: err=%v calls old=%d current=%d", err, old.calls, next.calls)
+	}
+	if at := readState(t, f).JudgeUnauthorized; at == nil || !at.Equal(*stopped) {
+		t.Fatalf("current 401 timestamp changed: %v want %v", at, stopped)
+	}
+	checkJudgeModels(t, f, "codex:chat,codex:chat")
+}
+
+type judgeKeyError struct {
+	error
+	key string
+}
+
+func (e *judgeKeyError) Unwrap() error       { return e.error }
+func (e *judgeKeyError) KeyRevision() string { return e.key }
+
+func caseJudgeRequestRevision(t *testing.T) {
+	t.Parallel()
+	for _, late := range []bool{false, true} {
+		t.Run(fmt.Sprintf("late=%t", late), func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			j := &testJudge{}
+			choice := &judgeChoice{Judge: j, settings: config.Judge{Provider: "codex", Model: "chat"}, revision: "initial"}
+			j.run = func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
+				choice.revision = "refreshed"
+				if late {
+					choice.revision = "external"
+				}
+				return nil, &judgeKeyError{error: &codex.ErrProviderRejected{Status: http.StatusUnauthorized}, key: "refreshed"}
+			}
+			f.write(".theora/data/run.state", "{}")
+			f.deps.Judge = choice
+			f.e = New(f.deps)
+			topics := []memoryTopic{{file: "topic.md", description: "topic"}}
+			if _, err := f.e.memoryScores(f.ctx, 0, "first request", topics); err == nil {
+				t.Fatal("request did not return 401")
+			}
+			if at := readState(t, f).JudgeUnauthorized; (at == nil) != late || at != nil && !at.Equal(f.clock.Now()) {
+				t.Fatalf("late=%t unauthorized=%v", late, at)
+			}
+			j.run = nil
+			_, err := f.e.memoryScores(f.ctx, 0, "next request", topics)
+			if late && (err != nil || j.calls != 2) || !late && (!errors.Is(err, errJudgeUnauthorized) || j.calls != 1) {
+				t.Fatalf("late=%t request credential not honored: err=%v calls=%d", late, err, j.calls)
+			}
 		})
 	}
 }

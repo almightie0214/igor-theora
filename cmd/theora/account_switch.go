@@ -126,7 +126,6 @@ func (p *fileProvider) judgeComplete(ctx context.Context, req codex.Request) (co
 	if file == nil {
 		return codex.Response{}, codex.ErrNotLoggedIn
 	}
-	revision := judgeIdentity(&config.Judge{Provider: req.Provider, Model: req.Model}, judgeFileKey(file.path))
 	result, err := p.sendAccount(ctx, req, file, key, codex.TargetAccount{}, accountState{})
 	if result.Quota != nil {
 		p.saveQuota(context.WithoutCancel(ctx), key, *result.Quota)
@@ -136,6 +135,11 @@ func (p *fileProvider) judgeComplete(ctx context.Context, req codex.Request) (co
 		p.saveQuota(context.WithoutCancel(ctx), key, reached.Quota)
 	}
 	if err != nil {
+		var rejected *codex.ErrProviderRejected
+		revision := ""
+		if errors.As(err, &rejected) && rejected.AuthRevision != "" {
+			revision = judgeIdentity(&config.Judge{Provider: req.Provider, Model: req.Model}, rejected.AuthRevision)
+		}
 		err = keyedJudgeError{err: err, revision: revision}
 	}
 	return result, err

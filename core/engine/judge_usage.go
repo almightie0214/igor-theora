@@ -96,7 +96,7 @@ func (e *Engine) judgeAdmit(ctx context.Context, judge Judge, settings *config.J
 		e.judgeMu.Unlock()
 		return key, errJudgeUnauthorized
 	}
-	if e.judgeStopped {
+	if e.judgeStopped && key == judgeRevision(e.deps.Judge) {
 		e.judgeStopped = false
 		e.deps.Logger.Info("judge restarted after key change", "task", task, "run", runID)
 		e.stateMu.Lock()
@@ -105,16 +105,20 @@ func (e *Engine) judgeAdmit(ctx context.Context, judge Judge, settings *config.J
 		e.stateMu.Unlock()
 	}
 	e.judgeMu.Unlock()
+	return key, e.judgeMonthlyCap(ctx, settings, task, runID)
+}
+
+func (e *Engine) judgeMonthlyCap(ctx context.Context, settings *config.Judge, task string, runID int64) error {
 	if settings == nil || !settings.IsJev() || settings.MonthlyUSDCap <= 0 {
-		return key, nil
+		return nil
 	}
 	now := e.deps.Clock.Now().UTC()
 	totals, err := e.deps.Store.JudgeTotals(ctx, now)
 	if err != nil {
-		return key, fmt.Errorf("read judge cost: %w", err)
+		return fmt.Errorf("read judge cost: %w", err)
 	}
 	if !settings.Capped(totals.Month.TypeSafeInputTokens) {
-		return key, nil
+		return nil
 	}
 	month := now.Format("2006-01")
 	e.judgeMu.Lock()
@@ -125,7 +129,7 @@ func (e *Engine) judgeAdmit(ctx context.Context, judge Judge, settings *config.J
 		e.deps.Logger.Warn("judge monthly cap reached", "task", task, "run", runID, "reason", errJudgeCap.Error(), "month", month,
 			"estimated_usd", settings.Cost(totals.Month.TypeSafeInputTokens), "cap_usd", settings.MonthlyUSDCap)
 	}
-	return key, errJudgeCap
+	return errJudgeCap
 }
 
 // A 401 stops judging only for the key the request was sent with (§12.9).

@@ -74,7 +74,7 @@ func (j liveJudge) client() (codex.Judge, *config.Judge, bool, string) {
 			if file != nil {
 				_, err := j.provider.loadClient(settings.Provider, file)
 				available = err == nil
-				key = judgeFileKey(file.path)
+				key = judgeFileRevision(file.path)
 			}
 		}
 		ready = ready && available
@@ -91,7 +91,7 @@ func (j liveJudge) Snapshot() (engine.Judge, *config.Judge) {
 func (j liveJudge) Ready() bool      { _, _, ready, _ := j.client(); return ready }
 func (j liveJudge) Revision() string { _, _, _, revision := j.client(); return revision }
 
-func judgeFileKey(path string) string {
+func judgeFileRevision(path string) string {
 	data, err := os.ReadFile(path)
 	var auth struct {
 		Key    string `json:"api_key"`
@@ -100,7 +100,7 @@ func judgeFileKey(path string) string {
 	if err != nil || json.Unmarshal(data, &auth) != nil {
 		return ""
 	}
-	return auth.Key + "\x00" + auth.Access
+	return keyRevision(auth.Key + "\x00" + auth.Access)
 }
 
 func judgeIdentity(settings *config.Judge, key string) string {

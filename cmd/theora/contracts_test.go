@@ -605,6 +605,7 @@ func TestJudgeSettings(t *testing.T) {
 	testHome(t)
 	t.Run("ConsoleJudgeKey", caseConsoleJudgeKey)
 	t.Run("ChatJudge", caseChatJudge)
+	t.Run("ChatCredentials", caseChatJudgeCredentials)
 	t.Run("LocalJudgeKey", caseLocalJudgeKey)
 	t.Run("SourceCosts", caseJudgeSourceCosts)
 	t.Run("RunJudgeFailsOpen", caseRunJudgeFailsOpen)

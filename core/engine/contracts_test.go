@@ -381,6 +381,8 @@ func TestJudgeAdmission(t *testing.T) {
 		{"JudgeStopsAfterUnauthorized", caseJudgeStopsAfterUnauthorized},
 		{"JudgeSettingsSnapshot", caseJudgeSettingsSnapshot},
 		{"JudgeModeSwitch", caseJudgeModeSwitch},
+		{"JudgeOldSnapshotAdmission", caseJudgeOldSnapshotAdmission},
+		{"JudgeRequestRevision", caseJudgeRequestRevision},
 		{"JudgePurpose", caseJudgePurpose},
 	})
 }

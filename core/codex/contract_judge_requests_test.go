@@ -2,18 +2,21 @@ package codex
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestJudgeRequests(t *testing.T) {
@@ -28,8 +31,142 @@ func TestJudgeRequests(t *testing.T) {
 		{"JudgeImageValidation", checkJudgeImageValidation},
 		{"BatchRequests", checkJudgeBatchRequests},
 		{"BatchAnswers", checkJudgeBatchAnswers},
+		{"SentAuthRevision", checkJudgeSentAuthRevision},
+		{"LateAuthRevision", checkJudgeLateAuthRevision},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkJudgeSentAuthRevision(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		expired    bool
+		apiKey     bool
+		tokenFails bool
+		models     int
+	}{
+		{"before_model_refresh", true, false, false, 1},
+		{"first_401_refresh", false, false, false, 2},
+		{"api_key", false, true, false, 1},
+		{"token_exchange_401", true, false, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+			auth := &Auth{Provider: "codex", AccessToken: "old-access", RefreshToken: "refresh", AccountID: "account", ExpiresAt: now.Add(time.Hour), path: filepath.Join(t.TempDir(), "auth.json")}
+			if tc.expired {
+				auth.ExpiresAt = now
+			}
+			if tc.apiKey {
+				auth.Provider, auth.APIKey, auth.AccessToken = "coral", "judge-secret-key", ""
+			}
+			if err := saveAuth(auth); err != nil {
+				t.Fatal(err)
+			}
+			models, tokens := 0, 0
+			last := ""
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/token" {
+					tokens++
+					if tc.tokenFails {
+						w.WriteHeader(401)
+						return
+					}
+					fmt.Fprint(w, `{"access_token":"new-access","expires_in":3600}`)
+					return
+				}
+				models++
+				last = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+				w.WriteHeader(401)
+				fmt.Fprint(w, "model rejected "+last)
+			}))
+			defer server.Close()
+			client := NewClient(auth, Options{URL: server.URL + "/model", TokenURL: server.URL + "/token", Now: func() time.Time { return now }})
+			_, err := client.Complete(context.Background(), Request{Model: "judge"})
+			want := ""
+			if tc.apiKey {
+				want = fmt.Sprintf("%x", sha256.Sum256([]byte("judge-secret-key\x00")))
+			} else if !tc.tokenFails {
+				want = fmt.Sprintf("%x", sha256.Sum256([]byte("\x00new-access")))
+			}
+			assertJudgeAuthRevision(t, err, want)
+			wantLast, wantTokens := "new-access", 1
+			if tc.apiKey {
+				wantLast, wantTokens = "judge-secret-key", 0
+			} else if tc.tokenFails {
+				wantLast = ""
+			}
+			if models != tc.models || tokens != wantTokens || last != wantLast {
+				t.Fatalf("model calls=%d token calls=%d last credential matched=%v", models, tokens, last == wantLast)
+			}
+		})
+	}
+}
+
+func checkJudgeLateAuthRevision(t *testing.T) {
+	ctx, cancel := authTestContext(t)
+	defer cancel()
+	auth := &Auth{Provider: "coral", APIKey: "old-judge-secret-key", path: filepath.Join(t.TempDir(), "auth.json")}
+	if err := saveAuth(auth); err != nil {
+		t.Fatal(err)
+	}
+	arrived, release := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer old-judge-secret-key" {
+			t.Error("unexpected sent credential")
+		}
+		close(arrived)
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return
+		}
+		w.WriteHeader(401)
+	}))
+	defer server.Close()
+	defer cancel()
+	client := NewClient(auth, Options{URL: server.URL})
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.Complete(ctx, Request{Model: "judge"})
+		done <- err
+	}()
+	awaitAuthStep(t, ctx, arrived, done)
+	if err := saveAuth(&Auth{Provider: "coral", APIKey: "new-judge-secret-key", path: auth.path}); err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	select {
+	case err := <-done:
+		want := fmt.Sprintf("%x", sha256.Sum256([]byte("old-judge-secret-key\x00")))
+		assertJudgeAuthRevision(t, err, want)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+func assertJudgeAuthRevision(t *testing.T, err error, want string) {
+	var rejected *ErrProviderRejected
+	if !errors.As(err, &rejected) || rejected.Status != 401 {
+		t.Fatalf("want provider 401, got %v", err)
+	}
+	if rejected.AuthRevision != want {
+		t.Fatalf("sent credential hash=%q want=%q", rejected.AuthRevision, want)
+	}
+	raw, marshalErr := json.Marshal(rejected)
+	if marshalErr != nil {
+		t.Fatal(marshalErr)
+	}
+	if strings.Contains(string(raw), "AuthRevision") || want != "" && (strings.Contains(err.Error(), want) || strings.Contains(string(raw), want)) {
+		t.Fatal("internal credential hash leaked")
+	}
+	for _, secret := range []string{"old-access", "new-access", "judge-secret-key"} {
+		if strings.Contains(err.Error(), secret) || strings.Contains(string(raw), secret) {
+			t.Fatal("credential leaked")
+		}
 	}
 }
 
