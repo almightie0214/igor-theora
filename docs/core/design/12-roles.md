@@ -161,7 +161,7 @@ Goal 카드의 선택 `defect_of`는 착륙한 Task가 약속한 동작이 main�
 
 거부를 경로 별칭·다른 명령으로 우회하지 않는다. 파일 tool의 되돌리기는 해당 턴 이후 파일이나 디렉터리 링크가 달라지면 건너뛰며 명령 프로세스의 모든 효과를 되돌린다고 약속하지 않는다.
 
-도구는 `read_file`·`list_dir`·`search`·`write_file`·`edit_file`·`delete_file`·`run`·전체 MCP·`save_draft`·`update_card`·`new_chat(text, attachments?)`·`forward_chat(project, text, reason?)`·`reply(text, draft_action?, decision?)`·`skill`이다. 읽기는 절대 경로이며 명령 기본 cwd는 프로젝트 checkout이다. 주제가 다르면 `new-chat` 옵션의 결정 카드로 한 번 묻고 거절하면 같은 대화에서 계속한다. 새 대화는 원인 사용자 글·첨부와 카드가 붙은 설계자 답·카드를 첫 완료 턴으로, 사용자의 카드 답·첨부를 그 카드에 대한 ready 답 턴으로 받는다. 사람이 읽고 고른 답이므로 오염 없이 시작하며, 설계자는 새 대화가 그 답만 읽고 이어 갈 수 있도록 `new-chat` 카드를 붙인 답을 쓴다(§20.5).
+도구는 `read_file`·`list_dir`·`search`·`write_file`·`edit_file`·`delete_file`·`run`·전체 MCP·`save_draft`·`update_card`·`new_chat(text, attachments?)`·`forward_chat(project, text, reason?)`·`reply(text, draft_action?, decision?)`·`skill`이다. 읽기는 절대 경로이며 명령 기본 cwd는 프로젝트 checkout이다. 주제가 다르면 `new-chat` 옵션의 결정 카드로 한 번 묻고 거절하면 같은 대화에서 계속한다. `new-chat` 답도 다른 선택과 같은 answer 입력으로 원래 대화에 남으며 모든 질문의 답을 원래 대화의 설계자가 받는다. 설계자는 그 주제만 맥락과 함께 적어 `new_chat`으로 열고 답에 링크를 남긴 뒤 나머지 답을 원래 대화에서 이어 간다(§20.5).
 
 `new_chat`은 사용자가 `new-chat`을 골랐거나 같은 프로젝트의 새 대화를 요청했을 때 그 주제만 맥락과 함께 적어 승인·행동 판정 없이 연다. 원래 mode·빈 folders·이번 턴 모델로 ready 턴 하나를 만들고 이름으로 고른 첨부만 복사한다. 한 턴은 오염 전환과 무관하게 한 대화만 열며 지운 대화를 다시 만들지 않는다. 호출 시점 run의 오염을 이어받는 입력 형식과 고정 결과는 §20.5를 따른다.
 
