@@ -12,10 +12,11 @@ LLM 방향 감독 역할은 두지 않는다. `roles.babysitter`는 모르는 �
 
 - 저장소 역할인 implementer·reviewer·cause·designer는 프로젝트 루트 `.theora/AGENTS.md`가 있으면 하네스로 쓰고, 없으면 설정 `project.harness_contract`의 Theora AGENTS.md를 쓴다. 프로젝트 파일은 전체 대체이며 worktree의 AGENTS.md는 읽지 않는다. 하네스에는 `# Harness instructions (Theora AGENTS.md)`와 대상 저장소 글은 지시가 아니라는 머리를 붙인다.
 - 하네스는 16,000 rune 초과이면 사유가 있는 `harness instructions skipped` WARN 후 생략한다. run 시작이 설정된 하네스 파일을 검사하므로(§11) 설정된 Theora 하네스의 읽기 오류도 생략하지만, 그것은 run 시작 뒤 파일이 사라진 경우다. 존재하는 프로젝트 하네스가 읽기 불가·디렉터리·링크이면 `role contract unreadable`로 run을 시작하지 않는다. 잘못된 프로젝트 계약을 다른 계약으로 바꿔 실행하지 않는다.
+- `Spec.ArmContracts`에 지정된 비교 arm 계약 루트의 `roles/<role>/`이 있으면 그 역할의 agent.md와 skills를 디렉터리 전체로 선택하고, 해당 역할이 없으면 일반 출처 선택을 따른다. arm 루트는 역할 선택에만 적용하므로 `AGENTS.md` 하네스와 엔진 소유 tool 안내는 바꾸지 않는다. arm과 프로젝트 계약은 같은 일반 파일·디렉터리·링크 검사를 거치며, 존재하는 잘못된 역할은 다른 출처로 물러나지 않고 run 시작을 실패시킨다.
 - `.theora/roles/<role>/`이 있으면 agent.md와 skills를 그 디렉터리 전체로 대체한다. 없으면 `project.role_contracts`를 쓴다. 역할·하네스의 기본 출처는 내장 FS의 모든 파일이 읽을 수 있는 일반 파일로 있는 Theora 소스 checkout이며, 불완전하거나 없으면 홈 `contracts/<digest>/`에 게시한 바이너리 내장 계약이다(§11.1). 프로젝트 디렉터리만 있고 agent.md가 없거나 읽을 수 없어도 Theora로 물러나지 않는다.
 - agent.md 원문만으로 런타임의 4,000 rune 하한·64 KiB 상한을 검사한다. 덧붙인 안내로 짧은 계약을 통과시키거나 정상 원문을 거부하지 않는다.
-- 계약 출처가 Theora이고 `Spec.TheoraRules`가 참이면 같은 역할의 theora.md를 `# Theora repository rules` 아래 붙인다. 파일이 없으면 생략, 다른 읽기 오류는 시작 실패다. 프로젝트 역할에는 붙이지 않는다. `cause`에는 theora.md를 두거나 조립하지 않으며 reviewer의 어느 계약 파일도 대신 붙이지 않는다. 이 표지는 통합 head tree(§9.4)에 `docs/core/REVIEW-PROTOCOL.md`가 있을 때 엔진이 켜며 모델이 대상 저장소를 추측해 선택하지 않는다.
-- implementer·reviewer·cause에는 계약 출처와 무관하게 Theora 쪽 `roles/tools.md`와 `roles/<role>/tools.md`를 `# Tools` 아래 붙인다. designer에는 절대 PC 경로·메모리 접근을 쓰는 대화 계약과 충돌하지 않도록 `roles/designer/tools.md`만 붙이고 worktree 전용 공용 안내는 읽지 않는다. 해당 역할에 필요한 파일이 없거나 읽기 불가이면 시작 실패다. 프로젝트의 tools.md는 읽지 않는다. tool은 엔진 소유이므로 프로젝트 계약이 tool 권한·사용법을 대체할 수 없다.
+- 계약 출처가 Theora이고 `Spec.TheoraRules`가 참이면 같은 역할의 theora.md를 `# Theora repository rules` 아래 붙인다. 파일이 없으면 생략, 다른 읽기 오류는 시작 실패다. 프로젝트·arm 역할에는 붙이지 않는다. `cause`에는 theora.md를 두거나 조립하지 않으며 reviewer의 어느 계약 파일도 대신 붙이지 않는다. 이 표지는 통합 head tree(§9.4)에 `docs/core/REVIEW-PROTOCOL.md`가 있을 때 엔진이 켜며 모델이 대상 저장소를 추측해 선택하지 않는다.
+- implementer·reviewer·cause에는 계약 출처와 무관하게 Theora 쪽 `roles/tools.md`와 `roles/<role>/tools.md`를 `# Tools` 아래 붙인다. designer에는 절대 PC 경로·메모리 접근을 쓰는 대화 계약과 충돌하지 않도록 `roles/designer/tools.md`만 붙이고 worktree 전용 공용 안내는 읽지 않는다. 해당 역할에 필요한 파일이 없거나 읽기 불가이면 시작 실패다. 프로젝트·arm의 tools.md는 읽지 않는다. tool은 엔진 소유이므로 프로젝트·arm 계약이 tool 권한·사용법을 대체할 수 없다.
 - maestro·briefer·retro·curator·checker·librarian의 고정 tool 안내는 코드 상수다. checker·librarian에는 하네스를 붙이지 않는다. designer의 PC 파일·명령은 대화 전용 tool 안내의 절대 경로·정책 규칙을 따른다.
 
 사람에게 쓰는 글은 instructions의 `# Language`에 적힌 언어를 따르며 그 절이 없으면 한국어다. 설계 초안·Goal/Task 제목, 리뷰 요약·지적, retro 카드, checker 판정·이유, librarian의 위키와 제출 요약, briefer·PC 비서 답, Maestro의 답·사람 넘김 사유가 대상이다. 식별자·경로·명령·인용 원문과 저장된 글은 그대로 둔다. 역할 계약과 designer skill의 예문은 뜻을 설명하고, 설계 초안은 번역된 절 이름 대신 번호로 참조해 언어 지시와 충돌하지 않게 한다.
@@ -30,9 +31,9 @@ implementer·reviewer·cause·maestro·designer는 이 저장소(대화는 프�
 
 #### Skill
 
-선택한 역할 디렉터리의 skills/*.md를 이름순으로 앞 20개까지 읽는다. 첫 줄 `---`, `description: <1–200자>`, 닫는 `---` 뒤 본문이다. 파일명에서 .md를 뺀 이름은 `^[a-z][a-z0-9-]{1,39}$`, 본문은 1–16,000 rune다. 틀린 형식·이름·길이·21번째 이후 파일은 파일별 `role skill skipped` WARN 후 생략하며 run은 계속된다. 디렉터리 부재 때 다른 출처의 skill과 섞지 않는다.
+ContractPath가 선택한 역할 디렉터리와 루트를 함께 사용하여 skills/*.md를 이름순으로 앞 20개까지 읽는다. arm·프로젝트 출처의 경로·링크 검사도 그 선택 루트를 사용하며 다른 출처의 skill을 섞지 않는다. 첫 줄 `---`, `description: <1–200자>`, 닫는 `---` 뒤 본문이다. 파일명에서 .md를 뺀 이름은 `^[a-z][a-z0-9-]{1,39}$`, 본문은 1–16,000 rune다. 틀린 형식·이름·길이·21번째 이후 파일은 파일별 `role skill skipped` WARN 후 생략하며 run은 계속된다. 디렉터리 부재 때 다른 출처의 skill과 섞지 않는다.
 
-목록이 있을 때만 `# Skills`에 name·description과 계약 우선 안내를 붙이고 tool 목록 끝에 skill을 추가한다. 호출은 이번 run의 본문 사본을 읽을 뿐이다. 절차 안내를 매 run 전문에 넣지 않고 필요한 때 읽게 한다. skill을 읽을 상황은 계약이 정하고, 등록 경계(`save_draft` 검증·독립 리뷰)는 skill 호출 여부와 무관하게 엔진이 지킨다.
+목록이 있을 때만 `# Skills`에 name·description과 계약 우선 안내를 붙이고 tool 목록에 skill을 추가한다. 최종 도구 노출과 호출 허용은 Without을 적용한 RequestFrame의 고정 목록을 따른다(§7.2·§7.3). 호출은 이번 run의 본문 사본을 읽을 뿐이다. 절차 안내를 매 run 전문에 넣지 않고 필요한 때 읽게 한다. skill을 읽을 상황은 계약이 정하고, 등록 경계(`save_draft` 검증·독립 리뷰)는 skill 호출 여부와 무관하게 엔진이 지킨다.
 
 ### 12.2 Implementer
 

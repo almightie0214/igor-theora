@@ -3,6 +3,9 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+
+	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -43,9 +46,165 @@ func caseCompareAttemptPinsBaseAndModel(t *testing.T) {
 	checkCompareDone(t, f, "t1", base, main)
 }
 
+func caseCompareRoleRuns(t *testing.T) {
+	for _, lanes := range []bool{true, false} {
+		t.Run(fmt.Sprintf("lanes-%t", lanes), func(t *testing.T) {
+			t.Parallel()
+			f := newCompareFixture(t, "t1")
+			a := compareArmSetup(t, f)
+			if !lanes {
+				a.compare.Without = append(a.compare.Without, "delegate")
+			}
+			data, err := json.Marshal(a.compare)
+			if err != nil {
+				t.Fatal(err)
+			}
+			scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id=? AND id='t1'", string(data), f.goalID)
+			spec := f.e.agentSpec(f.ctx, a, "implementer")
+			if (spec.Delegate != nil) != lanes {
+				t.Fatal("delegate callback does not follow arm", spec.Delegate != nil)
+			}
+			installCompareRoles(t, f, lanes)
+			f.done()
+			children := causeChildren(t, f)
+			if len(children) != 1 || children[0].Status != "succeeded" {
+				t.Fatal("arm cause did not complete", children, f.log.String())
+			}
+			rows, err := f.db.Runs(f.ctx, lanesRef(), nil)
+			if err != nil || len(runsAt(rows, "implement")) != map[bool]int{true: 1, false: 0}[lanes] {
+				t.Fatal("arm lane runs", rows, err)
+			}
+			if f.provider.count("t1/reviewer") != 0 || f.task("t1").Attempt != 1 {
+				t.Fatal("arm fell back to configured reviewer", f.task("t1"))
+			}
+		})
+	}
+}
+
+func compareArmSetup(t *testing.T, f *fixture) *attemptState {
+	a := f.e.newAttempt(f.task("t1"), nil)
+	a.compare.Reviewer = Role{Provider: "claude", Model: "arm-review", Effort: "high", ServiceTier: "default", ContextTokens: 166667,
+		Fallback: []codex.Target{{Provider: "codex", Model: "arm-fallback", ContextTokens: 166667}}}
+	a.compare.Without = []string{"search"}
+	a.compare.Contracts = strings.Repeat("a", 64)
+	root := filepath.Join(".theora", "compare", "contracts", a.compare.Contracts)
+	for _, role := range []string{"implementer", "reviewer", "cause"} {
+		f.write(filepath.Join(root, "roles", role, "agent.md"), strings.Repeat("Arm "+role+" contract. ", 220))
+	}
+	f.write(filepath.Join(root, "AGENTS.md"), "ARM HARNESS MUST NOT REACH MODEL")
+	f.write(".theora/AGENTS.md", "Project harness remains fixed.")
+	f.write(".theora/roles/cause/tools.md", "Use read-only tools and submit_cause.")
+	return a
+}
+
+func installCompareRoles(t *testing.T, f *fixture, lanes bool) {
+	step, reviews := 0, 0
+	f.provider.set("t1/arm-a", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		checkCompareRequest(t, req, "implementer", false)
+		if laneRequestIndex(req) > 0 {
+			return writeSubmit("left.txt", "lane answer\n"), nil
+		}
+		step++
+		if lanes && step == 1 {
+			return response(toolCall("delegate", map[string]any{"lanes": []agent.Lane{{Paths: []string{"left.txt"}, Brief: "Write left"}}})), nil
+		}
+		initial := 1
+		if lanes {
+			initial = 3
+		}
+		if step <= initial {
+			return writeSubmit("t1.txt", "initial\n"), nil
+		}
+		return response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "fixed\n"}), causeSubmit("fixed")), nil
+	})
+	f.provider.set("t1/arm-review", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		role := "reviewer"
+		if strings.Contains(req.Items[0].Text, "# Cause check") {
+			role = "cause"
+		}
+		checkCompareRequest(t, req, role, true)
+		if req.Provider != "claude" || req.Effort != "high" || req.ServiceTier != "default" || len(req.Fallback) != 1 || req.Fallback[0].Model != "arm-fallback" {
+			t.Error("review chain lost arm settings", req)
+		}
+		if role == "cause" {
+			return causeReply(true), nil
+		}
+		reviews++
+		if reviews == 1 {
+			return response(toolCall("submit_review", agent.Review{Prior: []agent.PriorFinding{}, Verdict: "changes_requested", Summary: "Fix", Findings: causeFindings()})), nil
+		}
+		return passReview(1, 2), nil
+	})
+}
+
+func checkCompareRequest(t *testing.T, req codex.Request, role string, search bool) {
+	requireText(t, req.Instructions, "Arm "+role+" contract.", "Project harness remains fixed.")
+	if strings.Contains(req.Instructions, "ARM HARNESS") {
+		t.Error("arm changed harness")
+	}
+	found := false
+	for _, tool := range req.Tools {
+		found = found || tool.Name == "search"
+	}
+	if found != search {
+		t.Error("arm tool removal crossed role boundary", role, found)
+	}
+}
+
+func caseCompareAuthModels(t *testing.T) {
+	for _, role := range []string{"implementer", "lane", "reviewer", "cause", "implement-finish", "review-finish"} {
+		t.Run(role, func(t *testing.T) {
+			t.Parallel()
+			f := newCompareFixture(t, "t1")
+			a := laneAttempt(t, f)
+			a.compare = compareArmSetup(t, f).compare
+			model := a.compare.Role
+			spec := f.e.agentSpec(f.ctx, a, "implementer")
+			switch role {
+			case "lane":
+				spec = f.e.laneSpec(f.ctx, a, &laneState{index: 1, runID: a.runID}, []agent.Lane{{Paths: []string{"left.txt"}}}, f.e.settings())
+			case "reviewer", "review-finish":
+				a.stage = "review"
+				spec = f.e.agentSpec(f.ctx, a, "reviewer")
+				model = a.compare.Reviewer
+			case "cause":
+				var err error
+				spec, err = f.e.causeSpec(f.ctx, a, agent.Submit{}, []int{1}, a.runID, a.base, a.base)
+				if err != nil {
+					t.Fatal(err)
+				}
+				model = a.compare.Reviewer
+			}
+			finish := strings.HasSuffix(role, "-finish")
+			f.provider.set("t1/"+model.Model, func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+				if finish {
+					return codex.Response{Status: "incomplete"}, nil
+				}
+				return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "arm authentication denied"}
+			})
+			_, err := agent.Run(f.ctx, spec)
+			if failure(err) != graph.ProviderRejected {
+				t.Fatal("script did not reject", err)
+			}
+			if finish {
+				out := f.e.fail(f.ctx, a, err)
+				if out.err != nil {
+					t.Fatal(out.err)
+				}
+			}
+			f.e.providerMu.Lock()
+			paused, got := f.e.authPaused, f.e.authRole()
+			f.e.providerMu.Unlock()
+			if !paused || !reflect.DeepEqual(got, model) {
+				t.Fatal("authentication pause lost arm chain", paused, got, model)
+			}
+		})
+	}
+}
+
 func caseCompareMetadataRejected(t *testing.T) {
 	t.Parallel()
-	for _, text := range []string{"{", "null", "{}", `{"pair":1,"base":"bad","role":{"Provider":"codex","Model":"arm-a"}}`} {
+	for _, text := range []string{"{", "null", "{}", `{"pair":1,"base":"bad","role":{"Provider":"codex","Model":"arm-a"}}`, `{"pair":1,"base":"` + strings.Repeat("a", 40) + `","role":{"Provider":"codex","Model":"arm-a"},"contracts":"../outside"}`} {
 		t.Run(text, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}, Compare: text}}, nil)
