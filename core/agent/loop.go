@@ -124,9 +124,9 @@ func (l *loop) run(parent context.Context) (Result, error) {
 
 func prepareSpec(s Spec) (Spec, error) {
 	switch s.Role {
-	case "implementer", "reviewer", "cause", "maestro", "briefer", "curator", "designer", "retro", "checker":
+	case "implementer", "reviewer", "cause", "maestro", "briefer", "curator", "designer", "retro", "checker", "librarian":
 	default:
-		return s, errors.New("role must be implementer, reviewer, cause, maestro, briefer, curator, designer, retro, or checker")
+		return s, errors.New("role must be implementer, reviewer, cause, maestro, briefer, curator, designer, retro, checker, or librarian")
 	}
 	if s.Provider == nil || s.Clock == nil {
 		return s, errors.New("provider and clock are required")
@@ -172,6 +172,8 @@ func toolGuidance(role string) string {
 		return retroToolInstructions
 	case "checker":
 		return checkerToolInstructions
+	case "librarian":
+		return librarianToolInstructions
 	case "implementer", "reviewer", "cause", "designer":
 		return ""
 	case "curator":
@@ -378,6 +380,8 @@ func (l *loop) finishTools() string {
 		return "`submit_cards`"
 	case "checker":
 		return "`submit_check`"
+	case "librarian":
+		return "`submit_wiki`"
 	case "designer", "briefer":
 		return "`reply`"
 	case "maestro":
@@ -526,6 +530,8 @@ func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, str
 		return l.retroCall(call)
 	case "checker":
 		return l.checkCall(call)
+	case "librarian":
+		return l.wikiCall(call)
 	case "designer":
 		return l.assistantCall(ctx, call)
 	case "curator":

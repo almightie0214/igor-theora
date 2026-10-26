@@ -195,5 +195,6 @@
   "입력 필요": "Input needed",
   "Claude 대화방은 5분 캐시와 답 뒤 {0}분의 KA를 사용합니다.": "Claude chats use a 5-minute cache and {0} minutes of KA after each answer.",
   "대화 캐시 유지 시간": "Chat cache keep-alive time",
-  "대화 캐시 유지 시간은 1~60 정수입니다.": "Chat cache keep-alive time must be an integer from 1 to 60."
+  "대화 캐시 유지 시간은 1~60 정수입니다.": "Chat cache keep-alive time must be an integer from 1 to 60.",
+  "사서": "Librarian"
 }
