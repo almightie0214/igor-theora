@@ -82,7 +82,7 @@
    menu.setAttribute('popover','auto');menu.setAttribute('role','listbox');menu.setAttribute('aria-label',t('프로젝트 선택'));
    menu.innerHTML=[{id:'',name:t('프로젝트 선택')},...options.projects].map(p=>`<button type="button" class="menu-item" role="option" tabindex="-1" data-value="${V.esc(p.id)}" title="${V.esc(p.name)}"><span class="menu-check" aria-hidden="true"></span><span class="menu-label" data-user>${V.esc(p.name)}</span></button>`).join('');
    const picker=document.createElement('div');picker.id='design-project-pick';picker.className='model-pick';
-   picker.append(button,menu);root.querySelector('#design-tools').prepend(picker);
+   picker.append(button,menu);const line=$('design-project-line');line.hidden=false;line.append(picker);
    paintProject(button,options.projects);
    let returnFocus=true;
    const focus=()=>{if($('design-project')===button&&location.pathname==='/design'&&bodyShown()&&button.checkVisibility())button.focus({preventScroll:true});};
@@ -165,8 +165,8 @@
   for(let n=node;n;n=n.parentElement||n.parentNode)if(n.dataset?.fold)return n;
   return null;
  }
- const foldName=block=>block.dataset.fold==='model'?t('모델 · ')+(currentModel().model||''):block.dataset.foldLabel;
- const foldKey=block=>block.dataset.fold==='model'?'model:'+(data?.chat?.id||0):block.dataset.fold;
+ const foldName=block=>block.dataset.foldLabel;
+ const foldKey=block=>block.dataset.fold;
  function foldFace(button,name,open) {
   const face=name+'\u0000'+open;
   if(button.designFoldFace===face)return;

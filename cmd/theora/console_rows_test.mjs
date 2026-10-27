@@ -202,7 +202,7 @@ assert.equal(control('design-model-menu').matches(':popover-open'),true);
 control('design-reasoning').value='4';control('design-reasoning').dispatchEvent({type:'input'});await flush();
 assert.equal(modelPosts.at(-1).model.effort,'max');
 assert.equal(control('design-model').textContent,'opus · max');
-assert.equal(control('design-model').getAttribute('aria-label'),'모델 claude/opus · 추론 max');
+assert.equal(control('design-model').getAttribute('aria-label'),'모델 claude/opus · 추론 max · 컨텍스트 측정값 없음');
 assert.equal(control('design-model-menu').matches(':popover-open'),true);
 const designTrack=(gaps,at)=>{assert.equal(control('design-reasoning').style['--gaps'],String(gaps));assert.equal(control('design-reasoning').style['--at'],String(at));};
 control('design-reasoning').value='1';control('design-reasoning').oninput();await flush();designTrack(4,1);assert.equal(modelPosts.at(-1).model.effort,'medium');
@@ -332,7 +332,7 @@ assert.equal(modelPosts.at(-1).model.effort,'ultra');assert.match(control('desig
 control('design-model').click();
 control('design-reasoning').value='0';control('design-reasoning').dispatchEvent({type:'input'});await flush();assert.equal(modelPosts.at(-1).model.effort,'low');
 assert.equal(control('design-model').textContent,'opus · low');
-assert.equal(control('design-model').getAttribute('aria-label'),'모델 claude/opus · 추론 low');
+assert.equal(control('design-model').getAttribute('aria-label'),'모델 claude/opus · 추론 low · 컨텍스트 측정값 없음');
 assert.equal(control('design-model-menu').matches(':popover-open'),true);
 await pickDesign('codex:saved');fastShown(true);await pressFast();await pressFast();
 await pickDesign('claude:unknown-cap');fastShown(false);assert.equal(control('design-effort-ticks').children.length,1);assert.match(control('design-effort-note').textContent,/high · 지원 미확인/);
@@ -750,24 +750,30 @@ console.log('PASS composer: attachment label, one-row textarea, bubble time, one
  Object.assign(detail.chat,{context_model:'codex/saved',context_used:116600,context_window:1000000,context_turn:80});
  config.models.codex[0].context_tokens=2000000;
  await drawChoices();
- const bar=()=>control('design-context');
+ const bar=()=>control('design-model'),contextMenu=()=>designRoot.querySelector('.design-menu-context');
+ const explanation=()=>contextMenu().querySelector('.context-note').textContent;
  const context=(text,percent,used,tone='')=>{
   const node=bar();
-  assert.equal(globalThis.document.querySelectorAll('#design-context').length,1);
-  assert.ok(node.classList.contains('context-meter'));
   assert.equal(node.classList.contains('warning'),tone==='warning');assert.equal(node.classList.contains('critical'),tone==='critical');
-  assert.equal(node.querySelector('.context-label').textContent,'컨텍스트');
-  assert.equal(node.querySelector('.context-value').textContent,text);
-  assert.equal(node.querySelector('.context-percent').textContent,percent);
+  assert.equal(contextMenu().querySelector('.context-label').textContent,'컨텍스트');
+  assert.equal(contextMenu().querySelector('.context-value').textContent,text);
+  assert.equal(contextMenu().querySelector('.context-percent').textContent,percent);
+  assert.equal(node.dataset.tip,node.getAttribute('aria-label'));
   assert.equal(node.getAttribute('data-used'),used);assert.equal(node.style.getPropertyValue('--used'),used);
-  assert.equal(node.getAttribute('tabindex'),'0');
-  assert.equal(node.getAttribute('aria-label'),`컨텍스트 ${text}${percent?' · '+percent:''} · ${node.dataset.tip}`);
+  const m=node.designModel;
+  assert.equal(node.getAttribute('aria-label'),`모델 ${m.provider}/${m.model} · 추론 ${m.effort||'선택 없음'} · 컨텍스트 ${text}${percent?' · '+percent:''}`);
  };
  context('116.6k / 1M','12%','12');
- assert.equal(bar().dataset.tip,'마지막 완료 요청 · 턴 80 · codex/saved');
- assert.doesNotMatch(bar().dataset.tip,/다음 요청에서 확인/);
- bar().focus();const valueNode=bar().querySelector('.context-value');await drawChoices();
- assert.equal(bar().querySelector('.context-value'),valueNode);assert.equal(globalThis.document.activeElement,bar());
+ assert.equal(explanation(),'마지막 완료 요청 · 턴 80 · codex/saved');
+ assert.doesNotMatch(explanation(),/다음 요청에서 확인/);
+ bar().focus();const button=bar(),valueNode=contextMenu().querySelector('.context-value'),face=bar().querySelector('span');
+ const writes=[],set=button.setAttribute,setStyle=button.style.setProperty;
+ button.setAttribute=function(...args){writes.push(args);return set.apply(this,args);};
+ button.style.setProperty=function(...args){writes.push(args);return setStyle.apply(this,args);};
+ await drawChoices();
+ button.setAttribute=set;button.style.setProperty=setStyle;
+ assert.equal(bar(),button);assert.equal(bar().querySelector('span'),face);assert.equal(contextMenu().querySelector('.context-value'),valueNode);assert.equal(globalThis.document.activeElement,bar());
+ assert.equal(writes.filter(([key])=>['data-used','--used','aria-label','data-tip'].includes(key)).length,0,'unchanged context rewrote the model gauge or accessible description');
  for(const [used,text,percent,fill,tone] of [
   [900000,'900.0k / 1M','90%','90','critical'],
   [740000,'740.0k / 1M','74%','74',''],
@@ -778,9 +784,9 @@ console.log('PASS composer: attachment label, one-row textarea, bubble time, one
  }
  await pickDesign('claude:opus');
  context('1.2M / 1M','120%','100','critical');
- assert.equal(bar().dataset.tip,'선택 모델 컨텍스트: 다음 요청에서 확인 · 마지막 완료 요청 · 턴 80 · codex/saved');
+ assert.equal(explanation(),'선택 모델 컨텍스트: 다음 요청에서 확인 · 마지막 완료 요청 · 턴 80 · codex/saved');
  detail.chat.context_model='';detail.chat.model={provider:'codex',model:'saved',effort:'high',context_tokens:1000000};
- await drawChoices();context('— / 1M','','0');assert.equal(bar().dataset.tip,'측정값 없음');
+ await drawChoices();context('— / 1M','','0');assert.equal(explanation(),'측정값 없음');
  detail.chat.model.context_tokens=0;
  await drawChoices();context('— / 2M','','0');
  config.models.codex[0].context_tokens=0;
@@ -789,11 +795,11 @@ console.log('PASS composer: attachment label, one-row textarea, bubble time, one
  await drawChoices();context('116.6k / 창 크기 미확인','','0');
  detail.chat.model.effort='';await drawChoices();
  assert.equal(control('design-model').textContent,'saved','an empty effort must not add a separator or placeholder');
- assert.equal(control('design-model').getAttribute('aria-label'),'모델 codex/saved');
+ assert.equal(control('design-model').getAttribute('aria-label'),'모델 codex/saved · 추론 선택 없음 · 컨텍스트 116.6k / 창 크기 미확인');
  config.design_model={provider:'codex',model:'saved',effort:'high',context_tokens:1000000};
  globalThis.location.pathname='/design';
  await api.draw(designRoot,0,'running',()=>globalThis.location.pathname==='/design');await flush();
  context('— / 1M','','0');
  globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
- console.log('PASS context bar: unique composer bar, measured value and own CSSOM fill, refresh and focus retained, 74/75/90/120% tones and capped fill, changed-model tip, room/catalog/unknown windows and new chat');
+ console.log('PASS model context: menu value/ratio/explanation and button gauge/access name, unchanged nodes and attributes plus focus retained, 74/75/90/120% tones and capped fill, changed-model tip, room/catalog/unknown windows and new chat');
 }

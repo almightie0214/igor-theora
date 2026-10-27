@@ -16,7 +16,7 @@ export function placeSurface(surface,opener,before=null) {
  surface.style.setProperty('--surface-room',Math.max(0,bottom-top)+'px');
  const r=opener.getBoundingClientRect(),box=surface.getBoundingClientRect();
  const below=Math.max(0,bottom-Math.max(top,r.bottom+4)),above=Math.max(0,Math.min(bottom,r.top-4)-top);
- const down=box.height<=below||below>=above;
+ const down=surface.dataset.place==='above'?!(box.height<=above||above>below):box.height<=below||below>=above;
  surface.style.setProperty('--surface-room',Math.max(0,down?below:above)+'px');
  surface.style.right='auto';surface.style.bottom='auto';
  surface.style.left=Math.max(left,Math.min(r.right-box.width,right-box.width))+'px';
