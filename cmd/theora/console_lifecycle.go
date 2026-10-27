@@ -57,7 +57,7 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string, target cons
 	return nil, 404, errors.New("not found")
 }
 
-// The cold parent owns reset, so it must acquire its own control lock.
+// Do not hold the project lock while waiting: the cold-start child needs it for reset.
 func (c *consoleControl) startExecutionEngine(ctx context.Context, target consoleTarget) (consoleRow, int, error) {
 	language := lang.Current()
 	c.mu.Lock()

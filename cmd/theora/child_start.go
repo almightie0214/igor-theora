@@ -85,7 +85,7 @@ func checkChildExecution(_ context.Context, _ string) error {
 	return nil
 }
 
-// Cold-start reset and execution requests share a project lock.
+// The lock orders cold-start reset with console comparison Goal control.
 func lockExecutionControl(ctx context.Context, project string) (func() error, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
