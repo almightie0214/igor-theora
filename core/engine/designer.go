@@ -229,7 +229,7 @@ func (e *Engine) designChatContext(ctx context.Context, a *attemptState, turn st
 		policy.Rules = append(policy.Rules, agent.AssistantRule{Kind: rule.Kind, Target: append([]string{}, rule.Target...), Outside: rule.Outside, Action: rule.Action})
 	}
 	spec.DetectThreshold = settings.DetectThreshold
-	spec.Assistant = &agent.Assistant{Policy: policy, MemoryDir: memory, UndoDir: assistantUndo(e.deps.ProjectPath, turn.ID), ProjectDir: e.deps.ProjectPath, TmpDir: filepath.Join(e.deps.ProjectPath, ".theora", "assistant", "tmp")}
+	spec.Assistant = &agent.Assistant{Policy: policy, MemoryDir: memory, UndoDir: assistantUndo(e.deps.ProjectPath, turn.ID), ProjectDir: e.deps.ProjectPath, TmpDir: filepath.Join(e.deps.ProjectPath, ".theora", "assistant", "tmp"), Command: e.deps.ApprovedCommand}
 	e.assistantCallbacks(a.runID, spec.Assistant, turn)
 	if continued, err := e.continueDesignChat(ctx, a, turn, spec, name); continued || err != nil {
 		return err

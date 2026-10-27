@@ -218,7 +218,7 @@ func (l *loop) assistantRun(ctx context.Context, args toolArguments, id string) 
 	}
 	spec := l.spec
 	spec.Worktree = cwd
-	command := &assistantTellCommand{executor: spec.commands()}
+	command := &assistantTellCommand{executor: spec.commands(), run: a.Command}
 	if a.handoverTell(AssistantAsk{Kind: "run", Argv: args.Argv, Cwd: cwd}) {
 		command.told = a.Told
 	}
@@ -246,12 +246,17 @@ func (a *Assistant) handoverTell(ask AssistantAsk) bool {
 // Observe the executor result, not command-controlled text resembling an exit line.
 type assistantTellCommand struct {
 	executor
+	run  func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
 	told func(context.Context) error
 	err  error
 }
 
 func (c *assistantTellCommand) RunCommand(ctx context.Context, dir string, argv []string, opts gate.Options) (gate.CommandResult, error) {
-	result, err := c.executor.RunCommand(ctx, dir, argv, opts)
+	run := c.run
+	if run == nil {
+		run = c.executor.RunCommand
+	}
+	result, err := run(ctx, dir, argv, opts)
 	if err == nil && result.ExitCode == 0 && c.told != nil {
 		c.err = c.told(ctx)
 	}

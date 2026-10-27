@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -23,6 +24,7 @@ type Assistant struct {
 	ProjectDir, TmpDir, Executable string
 	Ask                            func(context.Context, AssistantAsk) string
 	Review                         func(context.Context, AssistantAsk) (map[string]float64, error)
+	Command                        func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
 	Active                         func(context.Context) bool
 	Tainted                        bool
 	Handover                       string

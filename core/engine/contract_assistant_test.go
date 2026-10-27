@@ -375,45 +375,6 @@ func caseAssistantTurnReview(t *testing.T) {
 	t.Run("forward", assistantTurnReviewInput)
 }
 
-func assistantTurnHandover(t *testing.T) {
-	f, _ := newAssistantFixture(t, graph.Task{ID: "t1", Touches: []string{"one"}})
-	inboxBlockNeeds(f, "t1", "which?")
-	inboxFailRun(f, "t1", "implement", graph.NeedsInput)
-	run := inboxMaestro(f, "t1", `{"action":"escalate","reason":"person"}`)
-	key := fmt.Sprintf("handover:g1/t1:%d", run)
-	chat, err := f.db.AddHandoverChat(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, run, key, "T-1 넘김 분석\n처리하고 짧게 보고한다", store.DesignAttachment{Name: "handover.md", Mime: "text/plain", Data: []byte("cause")}, `{"provider":"codex","model":"designer","context_tokens":166667}`, "sandbox", nil, f.clock.Now())
-	designOK(t, err)
-	turn, err := f.db.HandoverTurn(f.ctx, key)
-	designOK(t, err)
-	for _, mode := range []string{"first", "restart", "next"} {
-		if mode == "next" {
-			designOK(t, f.db.AnswerDesignTurn(f.ctx, turn.ID, turn.RunID, "sent", store.DesignTurnMeta{}, f.clock.Now()))
-			turn = queueAssistant(t, f, chat, "고쳐서 보내")
-		}
-		a, err := f.e.openDesignTurn(f.ctx, turn)
-		designOK(t, err)
-		designOK(t, f.db.SetDesignTurnRun(f.ctx, turn.ID, a.runID))
-		turn.RunID = a.runID
-		if mode == "restart" {
-			a.designPrior = &designContinuation{chain: &designChain{Start: a.runID}, conversation: &agent.Conversation{}, tainted: true}
-		}
-		spec, err := f.e.designSpec(f.ctx, a, turn)
-		designOK(t, err)
-		if spec.Assistant.Handover != key || spec.Assistant.Told == nil || !spec.Assistant.Tainted {
-			t.Fatal(mode, spec.Assistant)
-		}
-		if mode == "restart" && !spec.Continued {
-			t.Fatal("restart did not continue")
-		}
-		designOK(t, spec.Assistant.Told(f.ctx))
-		designOK(t, spec.Assistant.Told(f.ctx))
-		found, err := f.db.HasTelegramMessage(f.ctx, fmt.Sprintf("handover-told:%d", turn.ID))
-		if err != nil || !found {
-			t.Fatal(mode, found, err)
-		}
-	}
-}
-
 func assistantTurnReviewInput(t *testing.T) {
 	f, chat := newAssistantFixture(t)
 	f.writeSettings(`{}`)

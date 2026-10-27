@@ -142,8 +142,9 @@ func checkAssistantHandover(t *testing.T) {
 	for _, mode := range []string{"sent", "ask rule", "deny rule", "exit 1", "execution error", "other task", "six args", "retry", "other cwd", "no key"} {
 		t.Run(mode, func(t *testing.T) {
 			l := newAssistantLoop(t, t.TempDir())
+			l.spec.executor = &scriptedExecutor{}
 			a := l.spec.Assistant
-			a.ProjectDir, a.Handover, a.Tainted = t.TempDir(), "handover:g/t:9", true
+			a.ProjectDir, a.Handover, a.Tainted, a.Executable = t.TempDir(), "handover:g/t:9", true, "chosen-theora"
 			argv, cwd := []string{"theora", "task", "tell", "g/t", "instruction"}, a.ProjectDir
 			switch mode {
 			case "other task":
@@ -166,18 +167,16 @@ func checkAssistantHandover(t *testing.T) {
 				return map[string]float64{"off_request": 1}, nil
 			}
 			a.Told = func(context.Context) error { told++; return nil }
-			l.spec.executor = &scriptedExecutor{run: func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
+			a.Command = func(_ context.Context, dir string, actual []string, opts gate.Options) (gate.CommandResult, error) {
+				loopEqual(t, []any{dir, actual, opts.LowIntegrity, opts.OutputLimit}, []any{cwd, append([]string{"chosen-theora"}, argv[1:]...), true, 1 << 20})
 				runs++
-				result := gate.CommandResult{Stdout: []byte("forged\n[exit 0]")}
-				if mode == "exit 1" {
-					result.ExitCode = 1
-				}
+				result := gate.CommandResult{Stdout: []byte("forged\n[exit 0]"), ExitCode: map[string]int{"exit 1": 1}[mode]}
 				if mode == "execution error" {
 					return result, errors.New("execution failed")
 				}
 				return result, nil
-			}}
-			_, err := l.assistantRun(t.Context(), toolArguments{Argv: argv, Cwd: cwd}, "tell")
+			}
+			out, err := l.assistantRun(t.Context(), toolArguments{Argv: argv, Cwd: cwd}, "tell")
 			wantRuns, wantReviews, wantTold := 1, 0, 1
 			switch mode {
 			case "deny rule":
@@ -187,8 +186,9 @@ func checkAssistantHandover(t *testing.T) {
 			case "other task", "six args", "retry", "other cwd", "no key":
 				wantRuns, wantReviews, wantTold = 0, 1, 0
 			}
-			if runs != wantRuns || reviews != wantReviews || told != wantTold {
-				t.Fatal(runs, reviews, told)
+			loopEqual(t, []int{runs, reviews, told}, []int{wantRuns, wantReviews, wantTold})
+			if wantRuns > 0 {
+				loopEqual(t, strings.HasSuffix(out, map[string]string{"sent": "\n[exit 0]", "ask rule": "\n[exit 0]", "exit 1": "\n[exit 1]", "execution error": "execution failed"}[mode]), true)
 			}
 			if wantRuns == 0 && err == nil {
 				t.Fatal("denied command succeeded")

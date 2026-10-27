@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -556,6 +557,17 @@ func createDesignInputChat(ctx context.Context, tx *sql.Tx, input DesignTurnInpu
 	chat, err := createDesignChat(ctx, tx, input.Text, at)
 	if err != nil {
 		return 0, err
+	}
+	parts := strings.Split(input.RequestID, ":")
+	if len(parts) == 3 && parts[0] == "handover" {
+		goal, task, found := strings.Cut(parts[1], "/")
+		run, runErr := strconv.ParseInt(parts[2], 10, 64)
+		if found && goal != "" && task != "" && !strings.Contains(task, "/") && runErr == nil && run > 0 {
+			_, err = tx.ExecContext(ctx, `INSERT INTO telegram_messages(key,chat_id,message_id,goal_id,task_id,sent_at) VALUES(?,0,0,?,?,?)`, "handover-chat:"+strconv.FormatInt(chat, 10), goal, task, timestamp(at))
+			if err != nil {
+				return 0, err
+			}
+		}
 	}
 	if input.ScopeMode == "" {
 		return chat, nil

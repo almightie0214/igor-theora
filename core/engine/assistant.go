@@ -139,7 +139,9 @@ func (e *Engine) assistantStartTaint(ctx context.Context, runID int64, a *agent.
 	if err != nil {
 		return err
 	}
-	e.assistantHandover(a, id, deliveries)
+	if err := e.assistantHandover(ctx, a, chat, id, deliveries); err != nil {
+		return err
+	}
 	for _, turn := range deliveries {
 		if kind, ok := untrustedInput(turn.RequestID); turn.ID == id && ok {
 			a.Tainted = true
@@ -168,9 +170,9 @@ func (e *Engine) assistantStartTaint(ctx context.Context, runID int64, a *agent.
 	return nil
 }
 
-func (e *Engine) assistantHandover(a *agent.Assistant, id int64, turns []store.DesignDelivery) {
+func (e *Engine) assistantHandover(ctx context.Context, a *agent.Assistant, chat, id int64, turns []store.DesignDelivery) error {
 	for _, turn := range turns {
-		if !strings.HasPrefix(turn.RequestID, "handover:") {
+		if turn.ChatID != chat || !strings.HasPrefix(turn.RequestID, "handover:") {
 			continue
 		}
 		key := strings.Split(turn.RequestID, ":")
@@ -178,8 +180,13 @@ func (e *Engine) assistantHandover(a *agent.Assistant, id int64, turns []store.D
 			continue
 		}
 		task := strings.Split(key[1], "/")
-		if len(task) != 2 || task[0] == "" || task[1] == "" {
+		run, err := strconv.ParseInt(key[2], 10, 64)
+		if len(task) != 2 || task[0] == "" || task[1] == "" || err != nil || run <= 0 {
 			continue
+		}
+		owned, err := e.deps.Store.HasTelegramMessage(ctx, fmt.Sprintf("handover-chat:%d", chat))
+		if err != nil || !owned {
+			return err
 		}
 		a.Handover = turn.RequestID
 		a.Told = func(ctx context.Context) error {
@@ -189,8 +196,9 @@ func (e *Engine) assistantHandover(a *agent.Assistant, id int64, turns []store.D
 				Key: fmt.Sprintf("handover-told:%d", id), Task: graph.TaskRef{GoalID: task[0], ID: task[1]}, SentAt: e.deps.Clock.Now(),
 			})
 		}
-		return
+		return nil
 	}
+	return nil
 }
 
 func (e *Engine) assistantContinuedTaint(ctx context.Context, run int64, a *agent.Assistant, prior *designContinuation) error {
