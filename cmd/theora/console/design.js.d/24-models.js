@@ -49,7 +49,7 @@
  let modelKeyboardHeight=0,modelReturnFocus=true;
  const modelTouch=()=>window.matchMedia?.('(hover: none), (pointer: coarse)')?.matches;
  const modelPC=()=>!modelTouch()&&(window.matchMedia?.('(width < 689px)')?.matches===false||(!window.matchMedia&&window.innerWidth>=689));
- let modelSideMode=false,modelModeWatched=false;
+ let modelSideMode=false,modelModeWatched=false,modelModeMenu=null;
  function sideOpen() {return modelPC()?$('design-model-side').matches(':popover-open'):$('design-model-menu').matches(':popover-open');}
  function modelSide(open,returnFocus=true) {
   const side=$('design-model-side'),name=$('design-model-name'),menu=$('design-model-menu');
@@ -68,7 +68,8 @@
  function syncModelMode() {
   const menu=$('design-model-menu'),side=$('design-model-side');if(!menu||!side||!currentEditor(editor))return;
   const pc=modelPC(),opened=menu.matches(':popover-open');
-  if(pc===modelSideMode&&side.hasAttribute('popover')===pc&&(!opened||menu.matches('[data-docked]')===!!modelTouch()))return;
+  if(menu===modelModeMenu&&pc===modelSideMode&&side.hasAttribute('popover')===pc&&(!opened||menu.matches('[data-docked]')===!!modelTouch()))return;
+  modelModeMenu=menu;
   const search=$('design-model-search');
   const inList=side.contains(document.activeElement);
   if(modelSideMode&&side.matches(':popover-open'))side.hidePopover();
@@ -82,7 +83,7 @@
    syncDock();
   }
   if(pc){
-   side.setAttribute('popover','auto');side.setAttribute('data-place','right');
+   side.setAttribute('popover','manual');side.setAttribute('data-place','right');
    menu.setAttribute('data-reserve','296');side.hidden=true;
    if(opened)V.placeSurface(menu,$('design-model'));
    if(opened&&inList){side.hidden=false;side.showPopover({source:$('design-model-name')});$('design-model-name').setAttribute('aria-expanded','true');V.placeSurface(side,menu);search.focus({preventScroll:true});}
@@ -167,6 +168,7 @@
    const open=side.matches(':popover-open');name.setAttribute('aria-expanded',String(open));
    if(!open)side.hidden=true;
   };
+  menu.onbeforetoggle=event=>{if(menu===$('design-model-menu')&&event.newState==='closed')modelSide(false,false);};
   menu.ontoggle=event=>{
    if(menu!==$('design-model-menu'))return;
    if(!menu.matches(':popover-open')){

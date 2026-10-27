@@ -381,6 +381,11 @@ test('model popover keeps its search and delegates pointer and keyboard selectio
  const name=document.getElementById('design-model-name'),search=document.getElementById('design-model-search'),list=document.getElementById('design-model-list'),range=document.getElementById('design-reasoning');
  const input=document.getElementById('design-text');input.value='작성 중';input.selectionStart=1;input.selectionEnd=3;
  const open=node=>node.matches(':popover-open'),key=(node,value)=>{let prevented=false,stopped=false;node.onkeydown({key:value,isComposing:false,target:node,preventDefault(){prevented=true;},stopPropagation(){stopped=true;}});return {prevented,stopped};};
+ const press=target=>{
+  target.dispatchEvent({type:'pointerdown',bubbles:true});target.focus({preventScroll:true});target.dispatchEvent({type:'pointerup',bubbles:true});
+  for(const surface of [side,menu])if(open(surface)&&surface.getAttribute('popover')!=='manual'&&!surface.contains(target)&&!surface.invoker?.contains(target))surface.hidePopover();
+  target.click();
+ };
  const before=calls.length;button.click();assert.ok(open(menu));assert.equal(open(side),false);assert.equal(document.activeElement,range);
  const context=menu.querySelector('.design-menu-context');
  assert.equal(context.querySelector('.context-value').textContent,'75.0k / 100.0k');assert.equal(context.querySelector('.context-percent').textContent,'75%');assert.equal(context.querySelector('.context-note').textContent,'마지막 완료 요청 · 턴 1 · codex/gpt-6.1-sol');
@@ -394,11 +399,13 @@ test('model popover keeps its search and delegates pointer and keyboard selectio
  assert.equal(calls.length,before+1);assert.equal(calls.at(-1).body.model.model,'sol-mini');assert.equal(open(menu),false);assert.equal(open(side),false);assert.equal(document.activeElement,button);
  button.click();name.click();search.value='gpt-6.1-sol';search.oninput();list.querySelector('.menu-label').click();await flush();
  assert.equal(calls.length,before+2);assert.equal(calls.at(-1).body.model.model,'gpt-6.1-sol');assert.equal(open(menu),false);assert.equal(open(side),false);assert.equal(document.activeElement,button);
- button.click();name.click();key(search,'End');const active=search.getAttribute('aria-activedescendant');list.scrollTop=42;range.focus();
+ button.click();name.click();search.value='extra';search.oninput();key(search,'End');const active=search.getAttribute('aria-activedescendant');list.scrollTop=42;press(range);
  let finish;reply=new Promise(resolve=>finish=resolve);range.value='2';range.dispatchEvent({type:'input'});await flush();
- const keep=()=>{assert.ok(open(menu));assert.ok(open(side));assert.equal(search.getAttribute('aria-activedescendant'),active);assert.equal(list.scrollTop,42);assert.equal(document.activeElement,range);};
+ const keep=(focused=range)=>{assert.ok(open(menu));assert.ok(open(side));assert.equal(search.value,'extra');assert.equal(search.getAttribute('aria-activedescendant'),active);assert.equal(list.scrollTop,42);assert.equal(document.activeElement,focused);};
  keep();detail.chat.model={...calls.at(-1).body.model};reply={status:200,model:detail.chat.model};finish(reply);await flush();keep();
  detail.turns[0].answer+=' 갱신';await draw();await flush();keep();
+ const fast=document.getElementById('design-fast'),fastBefore=calls.length;press(fast);await flush();keep(fast);
+ assert.equal(calls.length,fastBefore+1);assert.equal(calls.at(-1).body.model.service_tier,'priority');
  assert.equal(input.value,'작성 중');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,3);
  menu.hidePopover();await flush();assert.equal(open(side),false);
  // Native toggle delivery can lag a close and quick reopen; actual open state wins.
@@ -406,8 +413,17 @@ test('model popover keeps its search and delegates pointer and keyboard selectio
  side.hidePopover=function(){this.open=false;queueMicrotask(()=>this.ontoggle?.({newState:this.open?'open':'closed'}));};
  button.click();name.click();search.value='sol';search.oninput();key(search,'Escape');name.click();await flush();
  assert.ok(open(menu));assert.ok(open(side));assert.equal(search.value,'');assert.equal(document.activeElement,search);
- const count=calls.length;menu.hidePopover();await flush();assert.equal(open(menu),false);assert.equal(open(side),false);assert.equal(calls.length,count);
+ menu.hidePopover=function(){this.onbeforetoggle?.({newState:'closed'});this.open=false;queueMicrotask(()=>this.ontoggle?.({newState:'closed'}));};
+ menu.hidePopover();button.click();name.click();await flush();assert.ok(open(menu));assert.ok(open(side));assert.equal(document.activeElement,search);
+ const count=calls.length;press(input);await flush();assert.equal(open(menu),false);assert.equal(open(side),false);assert.equal(calls.length,count);
  assert.equal(input.value,'작성 중');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,3);
+ for(const id of [8,0,7]){
+  const previous=document.getElementById('design-model-menu');await api.draw(root,id,'stopped',()=>true);await flush();
+  const next=document.getElementById('design-model-menu');assert.notEqual(next,previous);document.getElementById('design-model').click();
+  assert.ok(next.hasAttribute('data-reserve'),'a replacement composer must reserve the sibling surface on first open');
+  document.getElementById('design-model-name').click();assert.ok(document.getElementById('design-model-side').matches(':popover-open'));next.hidePopover();
+ }
+ root.replaceChildren();await draw();await flush();document.getElementById('design-model').click();assert.ok(document.getElementById('design-model-menu').hasAttribute('data-reserve'),'re-entry must initialize the new surface');document.getElementById('design-model-menu').hidePopover();
  config.models.codex=config.models.codex.filter(m=>!m.id.startsWith('extra-'));delete detail.chat.model;
  for(const key of ['context_model','context_used','context_window','context_turn'])delete detail.chat[key];
  });
