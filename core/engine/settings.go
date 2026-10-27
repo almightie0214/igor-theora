@@ -5,15 +5,16 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 )
 
 type Settings struct {
-	Retro    config.Retro
-	Roles    Roles
-	Limits   Limits
-	RunAllow [][]string
+	Retro          config.Retro
+	Roles          Roles
+	Limits         Limits
+	RunIdleTimeout time.Duration
 }
 
 func validateSettings(s Settings) error {
@@ -38,7 +39,7 @@ func (e *Engine) settings() Settings {
 }
 
 func (e *Engine) settingsLocked() Settings {
-	return Settings{Retro: e.deps.Retro, Roles: e.deps.Roles, Limits: e.deps.Limits, RunAllow: e.deps.RunAllow}
+	return Settings{Retro: e.deps.Retro, Roles: e.deps.Roles, Limits: e.deps.Limits, RunIdleTimeout: e.deps.RunIdleTimeout}
 }
 
 type modelSettingsKey struct{}
@@ -142,15 +143,15 @@ func (e *Engine) reloadSettings(ctx context.Context) {
 	if !equalLimits(e.deps.Limits, next.Limits) {
 		changed = append(changed, "limits")
 	}
-	if !reflect.DeepEqual(e.deps.RunAllow, next.RunAllow) {
-		changed = append(changed, "run_allow")
+	if e.deps.RunIdleTimeout != next.RunIdleTimeout {
+		changed = append(changed, "run_idle_timeout")
 	}
 	if e.deps.Retro != next.Retro {
 		changed = append(changed, "retro")
 	}
 	e.settingsVersion = version
 	e.deps.Retro = next.Retro
-	e.deps.Roles, e.deps.Limits, e.deps.RunAllow = next.Roles, next.Limits, next.RunAllow
+	e.deps.Roles, e.deps.Limits, e.deps.RunIdleTimeout = next.Roles, next.Limits, next.RunIdleTimeout
 	close(e.settingsChanged)
 	e.settingsChanged = make(chan struct{})
 	e.settingsMu.Unlock()

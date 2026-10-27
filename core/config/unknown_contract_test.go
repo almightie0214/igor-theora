@@ -6,7 +6,25 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
+
+func checkConfigRunIdleTimeout(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "theora.json")
+	for _, tc := range []struct {
+		data string
+		want time.Duration
+	}{
+		{`{}`, 30 * time.Minute},
+		{`{"tools":{"run_idle_timeout":"1ns"}}`, time.Nanosecond},
+		{`{"tools":{"run_idle_timeout":"45m"}}`, 45 * time.Minute},
+	} {
+		cfg, err := Parse(path, []byte(tc.data))
+		if err != nil || time.Duration(cfg.Tools.RunIdleTimeout) != tc.want || len(cfg.Unknown) != 0 {
+			t.Fatalf("%s: tools=%+v unknown=%v err=%v", tc.data, cfg.Tools, cfg.Unknown, err)
+		}
+	}
+}
 
 func checkConfigUnknownKeys(t *testing.T) {
 	root := t.TempDir()
@@ -42,6 +60,9 @@ func checkConfigUnknownKeys(t *testing.T) {
 			c.Limits.MaxAttempts = 9
 		}},
 		{"removed keys", `{"gate":null,"project":{"release_branch":"old"},"limits":{"land_gate":false,"dirty_poll_interval":"0s","dirty_wait_limit":null,"max_input_chars":1,"tick_interval":"0s"},"roles":{"babysitter":null,"designer":[]}}`, []string{"gate", "limits.dirty_poll_interval", "limits.dirty_wait_limit", "limits.land_gate", "limits.max_input_chars", "limits.tick_interval", "project.release_branch", "roles.babysitter", "roles.designer"}, func(c *Config) {}},
+		{"removed tool keys", `{"tools":{"run_allow":[["go"]],"run_timeout":"-1s","run_idle_timeout":"45m"}}`, []string{"tools.run_allow", "tools.run_timeout"}, func(c *Config) {
+			c.Tools.RunIdleTimeout = Duration(45 * time.Minute)
+		}},
 		{"project path", `{"project":{"path":"/elsewhere/project"}}`, []string{"project.path"}, func(c *Config) {}},
 		{"project path null", `{"project":{"path":null}}`, []string{"project.path"}, func(c *Config) {}},
 		{"role list window", `{"roles":{"implementer":[{"provider":"codex","model":"custom","effort":"high","context_tokens":1048576}]}}`, []string{"roles.implementer[0].context_tokens"}, func(c *Config) {
@@ -72,6 +93,7 @@ func checkSaveLimitsDropsUnknownKeys(t *testing.T) {
  "models":{"capabilities":{"codex:custom":{"context_tokens":123456789,"removed":null}}},
  "judge":{"provider":"typesafe","model":"j","monthly_usd_cap":1.2300e+2,"removed":null},
  "limits":{"max_parallel_tasks":2,"max_attempts":7,"removed":true},
+ "tools":{"run_allow":[["go"]],"run_timeout":"15m","run_idle_timeout":"45m"},
  "removed":null
 }`
 	path, _, _ := rolesFile(t, text)
@@ -79,7 +101,7 @@ func checkSaveLimitsDropsUnknownKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)
-	if err != nil || bytes.Contains(data, []byte(`"removed"`)) || !bytes.Contains(data, []byte(`"m\u0061in"`)) || !bytes.Contains(data, []byte(`1.2300e+2`)) {
+	if err != nil || bytes.Contains(data, []byte(`"removed"`)) || bytes.Contains(data, []byte(`"run_allow"`)) || bytes.Contains(data, []byte(`"run_timeout"`)) || !bytes.Contains(data, []byte(`"run_idle_timeout":"45m"`)) || !bytes.Contains(data, []byte(`"m\u0061in"`)) || !bytes.Contains(data, []byte(`1.2300e+2`)) {
 		t.Fatalf("saved = %s, %v", data, err)
 	}
 	cfg, err := Parse(path, assistantData(t, path))

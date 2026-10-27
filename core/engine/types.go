@@ -211,7 +211,7 @@ type Deps struct {
 	Limits            Limits
 	Roles             Roles
 	Retro             config.Retro
-	RunAllow          [][]string
+	RunIdleTimeout    time.Duration
 	// Version zero means no successfully loaded settings yet.
 	Reload                                                 func(context.Context) (Settings, uint64, error)
 	ProjectPath, Branch, RoleContractsDir, HarnessContract string
@@ -277,7 +277,7 @@ type Engine struct {
 	lockLessons             func(context.Context, string) (func() error, error)
 	runCtx                  context.Context // guarded by providerMu
 	mu, mergeMu, providerMu sync.Mutex
-	settingsMu              sync.Mutex // guards roles, limits and run_allow after New
+	settingsMu              sync.Mutex // guards settings after New
 	settingsVersion         uint64
 	settingsChanged         chan struct{}
 	stopMu                  sync.Mutex         // serializes Run shutdown and Leave
@@ -406,7 +406,7 @@ func validateDeps(deps Deps) error {
 	if deps.Store == nil || deps.Git == nil || deps.Provider == nil || deps.Clock == nil || deps.ProjectPath == "" || deps.Branch == "" {
 		return fmt.Errorf("store, git, provider, clock, project path and branch are required")
 	}
-	return validateSettings(Settings{Roles: deps.Roles, Limits: deps.Limits, RunAllow: deps.RunAllow, Retro: deps.Retro})
+	return validateSettings(Settings{Roles: deps.Roles, Limits: deps.Limits, RunIdleTimeout: deps.RunIdleTimeout, Retro: deps.Retro})
 }
 
 func validateLimits(l Limits) error {

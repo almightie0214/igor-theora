@@ -20,6 +20,7 @@ func TestConfigParsing(t *testing.T) {
 		{"ParseMatchesLoad", checkParseMatchesLoad},
 		{"ProjectPathLocation", checkProjectPathLocation},
 		{"ConfigMissingKeysAndInvalidValues", checkConfigMissingKeysAndInvalidValues},
+		{"RunIdleTimeout", checkConfigRunIdleTimeout},
 		{"RemovedProjectKey", checkRemovedProjectKey},
 		{"ParseGate", checkParseGate},
 		{"UnknownKeys", checkConfigUnknownKeys},
@@ -448,7 +449,7 @@ func assistantFile(t *testing.T) (string, []byte) {
 	data := []byte(`{
  "roles": { "implementer": {"provider":"codex","model":"custom","effort":"high"} },
  "limits": { "max_parallel_tasks":2, "max_attempts": 7 },
- "tools": { "run_allow": [["go", "test"]] },
+ "tools": { "run_idle_timeout": "19m" },
  "models": { "shown": ["codex:custom"] }
 }`)
 	writeSettingsFile(t, path, string(data))
@@ -611,14 +612,14 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 		`{"limits":{"compaction_percent":49}}`, `{"limits":{"compaction_percent":96}}`,
 		`{"limits":{"compaction_percent":0}}`, `{"limits":{"compaction_percent":null}}`,
 		`{"limits":{"compaction_percent":80.5}}`, `{"limits":{"compaction_percent":"80"}}`,
-		`{"tools":{"run_timeout":"-1s"}}`, `{"limits":{"max_run_duration":"0s"}}`,
+		`{"tools":{"run_idle_timeout":"-1s"}}`, `{"tools":{"run_idle_timeout":"0s"}}`,
+		`{"tools":{"run_idle_timeout":null}}`, `{"tools":{"run_idle_timeout":"never"}}`,
+		`{"tools":{"run_idle_timeout":30}}`, `{"limits":{"max_run_duration":"0s"}}`,
 		`{"limits":{"provider_backoff_initial":"0s"}}`, `{"limits":{"provider_backoff_max":"0s"}}`,
 		`{"limits":{"provider_backoff_initial":"31m"}}`,
 		`{"project":{"role_contracts":"roles"}}`,
 		`{"project":{"harness_contract":"AGENTS.md"}}`, `{"project":{"harness_contract":null}}`,
 		`{"project":{"branch":""}}`,
-		`{"tools":{"run_allow":[[]]}}`, `{"tools":{"run_allow":[[""]]}}`,
-		`{"tools":{"run_allow":[["git","\u0000"]]}}`,
 		`[]`, `42`, `{"assistant":null}`, `{"judge":null}`, `{"limits":{"max_attempts":"three"}}`, `null`, `{"project":null}`, `{"limits":{"max_attempts":null}}`,
 		`{"roles":{"implementer":{"model":null}}}`,
 		`{} {}`, `{"typo":1} {}`, `{"project":`,
@@ -698,7 +699,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	original := []byte(`{
  "roles": { "implementer": {"provider":"codex","model":"custom","effort":"high"} },
  "limits": { "max_parallel_tasks":2, "compaction_percent": 50, "max_attempts": 7, "max_run_duration": "37s" },
- "tools": { "run_allow": [["go", "test"]] },
+ "tools": { "run_idle_timeout": "19m" },
  "models": { "shown": ["codex:custom"] }
 }`)
 	if err := os.WriteFile(path, original, 0600); err != nil {
@@ -771,7 +772,7 @@ func checkSaveChatMinutesKeepsOtherKeys(t *testing.T) {
 	original := []byte(`{
  "roles": { "implementer": {"provider":"codex","model":"custom","effort":"high"} },
  "limits": { "max_parallel_tasks":2 },
- "tools": { "run_allow": [["go", "test"]] },
+ "tools": { "run_idle_timeout": "19m" },
  "cache": { "chat_minutes":20, "keep_alive":{"claude":false} }
 }`)
 	if err := os.WriteFile(path, original, 0600); err != nil {

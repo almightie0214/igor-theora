@@ -9,6 +9,7 @@ import (
 	"os"
 	"reflect"
 	"sync"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -75,7 +76,7 @@ func (r *settingsReader) reload(ctx context.Context) (engine.Settings, uint64, e
 	for _, path := range cfg.Unknown {
 		r.logger.Warn("config unknown key", "path", path)
 	}
-	r.current = engine.Settings{Roles: roles, Retro: cfg.Retro, Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow}
+	r.current = engine.Settings{Roles: roles, Retro: cfg.Retro, Limits: engineLimits(cfg), RunIdleTimeout: time.Duration(cfg.Tools.RunIdleTimeout)}
 	r.shared = shared
 	r.cacheMu.Lock()
 	r.chatMinutes = cfg.Cache.ChatMinutes

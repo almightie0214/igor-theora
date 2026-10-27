@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -480,25 +479,6 @@ func editOutput(source, text string, first, last, budget int) (string, error) {
 		return "", err
 	}
 	return numberedOutput(source, text, len(before)+1, min(2000, len(context)), budget)
-}
-
-func runTool(ctx context.Context, spec Spec, argv []string, callID string) (string, bool) {
-	if !argvAllowed(argv, spec.RunAllow) {
-		return "tool_denied: argv does not match run_allow", true
-	}
-	argv, err := expandTempArgs(spec, argv)
-	if err != nil {
-		return toolFailure("run", err)
-	}
-	timeout := spec.Limits.RunTimeout
-	if timeout == 0 {
-		timeout = 15 * time.Minute
-	}
-	opts := gate.Options{Timeout: timeout, OutputLimit: 1 << 20}
-	if spec.TempDir != "" {
-		opts.Env = map[string]string{"TMP": spec.TempDir, "TEMP": spec.TempDir, "TMPDIR": spec.TempDir}
-	}
-	return runCommandTool(ctx, spec, argv, callID, opts)
 }
 
 func runCommandTool(ctx context.Context, spec Spec, argv []string, callID string, opts gate.Options) (string, bool) {

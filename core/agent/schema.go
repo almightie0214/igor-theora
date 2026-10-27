@@ -41,7 +41,7 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 		toolSchema("write_file", "Create or overwrite a text file.", "path content", map[string]any{"path": field("string"), "content": field("string")}),
 		toolSchema("edit_file", "Replace old text only when it occurs exactly once; return the changed lines with five lines of context on each side. Use path/old/new or edits (1-20 items of old/new with an optional path, applied in order, stops at the first failure). path may be given once at the top level for all items.", "", map[string]any{"path": field("string"), "old": field("string"), "new": field("string"), "edits": map[string]any{"type": "array", "minItems": 1, "maxItems": 20, "items": object("old new", map[string]any{"path": field("string"), "old": field("string"), "new": field("string")})}}),
 		toolSchema("delete_file", "Delete a file, never a directory.", "path", map[string]any{"path": field("string")}),
-		toolSchema("run", "Execute an allowed argv prefix with the run timeout and 64 KiB output cap.", "argv", map[string]any{"argv": array(field("string"))}),
+		toolSchema("run", "Execute argv in the worktree with a 64 KiB output cap; direct risky Git, gh and theora commands are rejected.", "argv", map[string]any{"argv": array(field("string"))}),
 	)
 	if role == "librarian" {
 		return append([]codex.ToolSpec{tools[0], tools[2], tools[3], tools[4], tools[5], tools[6]}, toolSchema("submit_wiki", "Submit the wiki changes for validation; correct rejections and submit again.", "summary", map[string]any{"summary": field("string")}))
@@ -62,10 +62,17 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 		case "read_file", "list_dir", "write_file", "edit_file", "delete_file":
 			tools[i].Description += " Paths {tmp} and {tmp}/... use this run's temp directory."
 		case "run":
-			tools[i].Description += " After run_allow checking, argv {tmp} and {tmp}/... expand to this run's temp directory."
+			tools[i].Description = runDescription(role)
 		}
 	}
 	return tools
+}
+
+func runDescription(role string) string {
+	if role == "checker" {
+		return "Execute an allowed argv prefix with the run timeout and 64 KiB output cap. After prefix checking, argv {tmp} and {tmp}/... expand to this run's temp directory."
+	}
+	return "Execute argv in the worktree with a 64 KiB output cap; direct risky Git, gh and theora commands are rejected. argv {tmp} and {tmp}/... expand to this run's temp directory."
 }
 
 // OmittableTools is the implementer tool domain, excluding its required finish tool.

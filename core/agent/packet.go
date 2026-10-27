@@ -14,7 +14,7 @@ type PacketInput struct {
 	BaseCommit, Branch, CandidateCommit                    string
 	DiffStat, GateSummary, ImplementerSummary              string
 	Dependencies                                           []PacketDependency
-	GateCommands, RunAllow                                 [][]string
+	GateCommands                                           [][]string
 	TaskChecks                                             [][]string
 	Previous                                               *PreviousAttempt
 	Operator                                               *OperatorAnswer
@@ -66,8 +66,6 @@ func BuildPacket(in PacketInput) string {
 	}
 	fmt.Fprintf(&b, "\n# Repository\n\nbase_commit: %s\nIntegration branch: %s\nGate commands:\n", in.BaseCommit, in.Branch)
 	in = writePacketGate(&b, in)
-	b.WriteString("\nrun_allow:\n")
-	writeCommands(&b, in.RunAllow)
 	if in.Role == "reviewer" {
 		writeReviewDiff(&b, in)
 	}

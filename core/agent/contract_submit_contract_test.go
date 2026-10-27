@@ -186,9 +186,9 @@ func checkAdjacentCommandScope(t *testing.T) {
 		name, rule, check string
 		rejected          bool
 	}{
-		{"allowed prefix", "2a", `,"check":["go","test","./core/agent"]`, false},
-		{"different subcommand", "2a", `,"check":["go","build"]`, true},
-		{"incomplete prefix", "2a", `,"check":["go"]`, true},
+		{"allowed command", "2a", `,"check":["go","test","./core/agent"]`, false},
+		{"other command", "2a", `,"check":["node","test.js"]`, false},
+		{"dangerous command", "2a", `,"check":["git","-C",".","commit"]`, true},
 		{"missing check", "2a", ``, false},
 		{"test setup without check", "1", ``, false},
 		{"declaration without check", "2b", ``, false},
@@ -196,7 +196,6 @@ func checkAdjacentCommandScope(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			args := `{"summary":"done","tests_run":[],"adjacent":[{"file":"x.go","rule":"` + tc.rule + `","reason":"cause"` + tc.check + `}]}`
 			s, p := testSpec(t, response(call("submit", args)))
-			s.RunAllow = [][]string{{"go", "test"}}
 			checked := false
 			s.CheckSubmit = func() error { checked = true; return nil }
 			r, err := Run(context.Background(), s)
@@ -204,7 +203,7 @@ func checkAdjacentCommandScope(t *testing.T) {
 				if err == nil || checked || r.Submit != nil || len(p.requests) != 2 {
 					t.Fatalf("disallowed check accepted: result=%+v checked=%t err=%v", r, checked, err)
 				}
-				if out := skillOutput(t, p.requests[1].Items, "submit"); !strings.Contains(out, "does not match run_allow") {
+				if out := skillOutput(t, p.requests[1].Items, "submit"); !strings.Contains(out, "direct git commit") {
 					t.Fatalf("rejection=%q", out)
 				}
 				return
@@ -212,7 +211,7 @@ func checkAdjacentCommandScope(t *testing.T) {
 			if err != nil || !checked || r.Submit == nil || len(p.requests) != 1 {
 				t.Fatalf("valid submit rejected: result=%+v checked=%t err=%v", r, checked, err)
 			}
-			if tc.name == "allowed prefix" {
+			if tc.name == "allowed command" {
 				data, err := json.Marshal(r.Submit.Adjacent[0])
 				var wire map[string]any
 				if err != nil || json.Unmarshal(data, &wire) != nil || fmt.Sprint(wire["check"]) != "[go test ./core/agent]" {
