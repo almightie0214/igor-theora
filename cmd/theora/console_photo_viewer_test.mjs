@@ -11,12 +11,16 @@ const D=await import(url((await read('design.js')).replace("'/static/views.js'",
 document.body=root;
 const proto=Object.getPrototypeOf(document.createElement('div'));
 const bounds=proto.getBoundingClientRect;
-proto.getBoundingClientRect=function(){return {...bounds.call(this),right:900,height:120,width:180};};
+let stageWidth=200,stageHeight=120;
+const width=Object.getOwnPropertyDescriptor(proto,'clientWidth').get,height=Object.getOwnPropertyDescriptor(proto,'clientHeight').get;
+Object.defineProperty(proto,'clientWidth',{get(){return this.classList.contains('photo-image')?stageWidth:width.call(this);}});
+Object.defineProperty(proto,'clientHeight',{get(){return this.classList.contains('photo-image')?stageHeight:height.call(this);}});
+proto.getBoundingClientRect=function(){if(this.classList.contains('photo-image'))return {left:0,top:0,right:stageWidth,bottom:stageHeight,width:stageWidth,height:stageHeight};return {...bounds.call(this),right:900,height:120,width:180};};
 window.matchMedia=()=>({matches:true,addEventListener(){}});
 const flush=async()=>{for(let i=0;i<12;i++)await new Promise(resolve=>setImmediate(resolve));};
 const images=[];let decodeGate=null;
 globalThis.createImageBitmap=async blob=>{
- const bytes=new Uint8Array(await blob.arrayBuffer()),image={bytes,width:20,height:10,closed:false,close(){this.closed=true;}};
+ const bytes=new Uint8Array(await blob.arrayBuffer()),image={bytes,width:400,height:200,closed:false,close(){this.closed=true;}};
  images.push(image);if(decodeGate)await decodeGate;return image;
 };
 const config={assistant:{name:'',mode:'sandbox',folders:[],rules:[]},roles:{reviewer:[{provider:'codex',model:'model',effort:'high'}]},models:{},models_shown:[]};
@@ -112,4 +116,73 @@ test('late reads cannot paint another selection or conversation',async()=>{
  button(11).click();await flush();const image=images.at(-1);assert.equal(image.closed,false);
  root.replaceChildren();for(const observer of MutationObserver.all)observer.check();await flush();assert.equal(dialog()?.open||false,false);
  decodeDone();decodeGate=null;await flush();assert.equal(image.closed,true,'화면 이탈 뒤 늦은 디코딩 자원을 닫는다');
+});
+
+const stage=()=>dialog().querySelector('.photo-image');
+const canvas=()=>dialog().querySelector('canvas');
+const rect=()=>{const [x,y,w,h]=canvas().drawArgs;return {x,y,w,h};};
+const near=(a,b)=>assert.ok(Math.abs(a-b)<0.01,`${a} != ${b}`);
+const event=(node,type,values={})=>{const e={type,bubbles:true,...values,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};node.dispatchEvent(e);return e;};
+const point=(type,id,x,y)=>event(stage(),type,{pointerId:id,pointerType:'touch',button:0,clientX:x,clientY:y});
+const resize=()=>{for(const observer of ResizeObserver.all)observer.check(stage());};
+
+test('zoom, pan, pinch and resizing keep the photo and conversation',async()=>{
+ current={chat:{id:7,title:'사진'},drafts:[],turns:[{id:1,text:'사진',answer:'답',delivery:'done',attachments:[photo(11,'first.png'),photo(13,'next.png')]},{id:2,text:'이전 글',answer:'답',delivery:'done'},{id:3,text:'다음 글',answer:'답',delivery:'done'}]};
+ await render(7,'A');await flush();
+ const input=document.getElementById('design-text'),thread=document.getElementById('design-thread');
+ input.value='작성 중';input.selectionStart=1;input.selectionEnd=3;thread.scrollTop=45;thread.fire('scroll');const place=thread.scrollTop;
+ button(11).click();await flush();const fit=rect();assert.deepEqual([...canvas().drawn.bytes],[11]);
+ const wheel=event(stage(),'wheel',{deltaY:-100,clientX:60,clientY:60});assert.equal(wheel.defaultPrevented,true);
+ const enlarged=rect();assert.ok(enlarged.w>fit.w);near((60-fit.x)/fit.w,(60-enlarged.x)/enlarged.w);
+ dialog().querySelector('.photo-zoom-out').click();assert.ok(rect().w<enlarged.w);
+ dialog().querySelector('.photo-zoom-in').click();assert.ok(rect().w>fit.w);
+ const beforeKey=rect();key(dialog(),'+');assert.ok(rect().w>beforeKey.w);key(dialog(),'-');assert.ok(rect().w<beforeKey.w*1.01);
+ point('pointerdown',1,100,60);point('pointermove',1,10000,60);const right=rect();assert.ok(right.x<=0&&right.x+right.w>=stageWidth);
+ point('pointermove',1,-10000,60);const left=rect();assert.ok(left.x<=0&&left.x+left.w>=stageWidth);assert.ok(left.x<right.x);
+ point('pointerup',1,-10000,60);
+ dialog().querySelector('.photo-fit').click();near(rect().w,fit.w);near(rect().x,fit.x);
+ point('pointerdown',1,60,60);point('pointerdown',2,140,60);point('pointermove',2,180,60);const pinch=rect();assert.ok(pinch.w>fit.w);
+ point('pointerup',2,180,60);const beforePan=rect();point('pointermove',1,80,60);assert.notEqual(rect().x,beforePan.x,'남은 한 손가락은 새 기준으로 이동');
+ point('pointercancel',1,80,60);const cancelled=rect();point('pointermove',1,20,60);assert.deepEqual(rect(),cancelled);
+ point('pointerdown',3,100,60);stage().releasePointerCapture(3);point('lostpointercapture',3,100,60);point('pointermove',3,20,60);assert.deepEqual(rect(),cancelled);
+ await render(7,'A');await flush();assert.equal(name(),'first.png');assert.deepEqual(rect(),cancelled,'같은 대화 갱신은 확대와 이동을 유지');
+ const center=(stageWidth/2-cancelled.x)/cancelled.w,relative=cancelled.w/fit.w;
+ stageWidth=300;stageHeight=180;resize();const resized=rect();near(resized.w/stageWidth,relative);near((stageWidth/2-resized.x)/resized.w,center);
+ dialog().querySelector('.photo-next').click();await flush();assert.equal(name(),'next.png');assert.deepEqual([...canvas().drawn.bytes],[13]);near(rect().w,stageWidth);
+ stageWidth=200;stageHeight=120;resize();near(rect().w,stageWidth);
+ for(let i=0;i<3;i++)dialog().querySelector('.photo-zoom-in').click();
+ point('pointerdown',1,100,60);point('pointermove',1,10000,60);point('pointermove',1,9990,60);point('pointerup',1,9990,60);
+ point('pointerdown',1,10,60);point('pointerdown',2,70,60);
+ const edge=rect(),anchor=(40-edge.x)/edge.w;
+ point('pointermove',2,50,60);near((30-rect().x)/rect().w,anchor);
+ point('pointerup',2,50,60);point('pointerup',1,10,60);
+ dialog().querySelector('.photo-close').click();assert.equal(input.value,'작성 중');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,3);assert.equal(thread.scrollTop,place);assert.deepEqual(writes,[]);
+ stageWidth=200;stageHeight=120;
+});
+
+test('fullscreen distinguishes browser exit, rejection and late completion',async()=>{
+ await render(7,'A');await flush();button(11).click();await flush();let view=dialog();
+ const full=()=>view.querySelector('.photo-full');
+ full().click();await flush();assert.ok(view.open);assert.equal(full().getAttribute('aria-pressed'),'true');assert.equal(view.querySelector('.photo-full-status').textContent,'브라우저 전체화면을 사용할 수 없어 앱 화면 전체로 표시합니다','미지원 안내');
+ full().click();await flush();
+ let deny=false,delay=false,finish;
+ proto.requestFullscreen=function(){
+  if(this.tagName==='dialog'||!this.isConnected)return Promise.reject(new TypeError('invalid fullscreen element'));
+  if(deny)return Promise.reject(Error('denied'));
+  const element=this,complete=()=>{document.fullscreenElement=element;document.dispatchEvent({type:'fullscreenchange'});};
+  if(delay)return new Promise(resolve=>{finish=()=>{complete();resolve();};});
+  complete();return Promise.resolve();
+ };
+ document.exitFullscreen=async()=>{document.fullscreenElement=null;document.dispatchEvent({type:'fullscreenchange'});};
+ await assert.rejects(view.requestFullscreen(),TypeError);
+ let surface=view.querySelector('.photo-surface');assert.ok(surface?.isConnected);
+ full().click();await flush();assert.equal(document.fullscreenElement,surface);assert.equal(full().getAttribute('aria-pressed'),'true');
+ key(view,'Escape');assert.ok(view.open,'native 전체화면에서 Esc는 뷰어를 닫지 않는다');
+ await document.exitFullscreen();assert.ok(view.open,'브라우저가 전체화면만 종료하면 뷰어는 유지');assert.equal(full().getAttribute('aria-pressed'),'false');
+ deny=true;full().click();await flush();assert.ok(view.open);assert.equal(full().getAttribute('aria-pressed'),'true');assert.equal(view.querySelector('.photo-full-status').textContent,'브라우저 전체화면을 사용할 수 없어 앱 화면 전체로 표시합니다','거부 안내');
+ full().click();await flush();deny=false;
+ full().click();await flush();assert.equal(document.fullscreenElement,surface);view.querySelector('.photo-close').click();await flush();assert.equal(document.fullscreenElement,null);assert.equal(view.open,false);
+ button(11).click();await flush();view=dialog();surface=view.querySelector('.photo-surface');assert.ok(surface?.isConnected);
+ delay=true;full().click();view.querySelector('.photo-close').click();finish();await flush();assert.equal(document.fullscreenElement,null,'닫힌 뒤 완료된 전체화면도 정리');assert.equal(view.open,false);assert.deepEqual(writes,[]);
+ delete proto.requestFullscreen;delete document.exitFullscreen;
 });
