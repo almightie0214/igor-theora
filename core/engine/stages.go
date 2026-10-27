@@ -100,7 +100,8 @@ func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) ag
 func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string, s Settings) agent.Spec {
 	spec := e.roleSpec(ctx, a, role, s)
 	if (role == "implementer" || role == "reviewer") && a.stage != "design_review" {
-		spec.MCPServers, spec.MCPInvalid = taskMCP()
+		spec.MCPServers, spec.MCPInvalid = runMCPServers()
+		spec.MCPScope = agent.MCPScope{Worktree: a.worktree, Required: "{worktree}", ReadOnly: true}
 	}
 	writer := role == "implementer" || role == "curator"
 	l := s.Limits

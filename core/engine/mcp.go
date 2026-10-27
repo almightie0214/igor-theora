@@ -33,7 +33,7 @@ func loadMCP() ([]agent.MCPServer, map[string]string, error) {
 }
 
 // Invalid names can contain credentials, so run notes do not publish them.
-func taskMCP() ([]agent.MCPServer, []agent.MCPServerStatus) {
+func runMCPServers() ([]agent.MCPServer, []agent.MCPServerStatus) {
 	servers, invalid, err := loadMCP()
 	if err != nil {
 		return nil, []agent.MCPServerStatus{{Name: "file", State: "error", Error: "failed to locate MCP settings"}}

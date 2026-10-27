@@ -253,7 +253,7 @@ func (e *Engine) openDesignMCP(ctx context.Context) (*agent.MCPSession, error) {
 	if err != nil {
 		return nil, err
 	}
-	session, statuses := agent.OpenMCP(ctx, entries, e.deps.ProjectPath, false)
+	session, statuses := agent.OpenMCP(ctx, entries, agent.MCPScope{Worktree: e.deps.ProjectPath, Approval: true})
 	states := make(map[string]agent.MCPServerStatus)
 	for _, status := range statuses {
 		states[status.Name] = status

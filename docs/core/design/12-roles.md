@@ -288,13 +288,13 @@ Jev 이미지 판정 요청은 이미지를 최상위 `assets` 맵(ref → `type
 
 확인 정의는 main head의 detached worktree에서 읽는 JSON 객체 하나다. `run_allow`는 checker의 허용 argv 접두 목록이고, 선택 `serve`는 `{argv,url}`, 선택 `timeout`은 serve HTTP 응답 대기 한도(양수 duration, 기본 `30m`)다. 모르는 키·빈 argv 등 잘못된 형식은 정의 오류다. `{port}`는 엔진이 고른 빈 loopback 포트로 치환한다. 신뢰하는 저장소의 실행 정의이지 OS sandbox가 아니며, 허용 환경은 gate 자식 경계를 따른다.
 
-ancillary 실행이 허용되고 새 run을 시작할 수 있을 때 retro 다음에 가장 오래된 대기 요청 하나를 슬롯 밖에서 연다. 동시에 check는 하나뿐이다. 첫 run을 열 때 예약 Goal·Task `theora-check/check`와 stage `check`·attempt 0 run을 한 transaction으로 만들고 이후에는 예약 행을 재사용한다. run에 `landing_check` 대상 Goal과 요청 사건 seq를 먼저 기록한 뒤 worker를 시작한다. worker는 `.theora/worktrees/check`를 main head에 다시 만들고 정의를 읽어 serve를 `gate.Start`로 띄운다. HTTP 응답을 받은 뒤에만 checker를 호출한다. packet에는 Goal 등록 JSON·설계·각 Task의 병합 commit·정의와 실제 serve URL을 넣으며, 수정 Goal이면 원 설계와 이전 실패 항목을 함께 준다.
+ancillary 실행이 허용되고 새 run을 시작할 수 있을 때 retro 다음에 가장 오래된 대기 요청 하나를 슬롯 밖에서 연다. 동시에 check는 하나뿐이다. 첫 run을 열 때 예약 Goal·Task `theora-check/check`와 stage `check`·attempt 0 run을 한 transaction으로 만들고 이후에는 예약 행을 재사용한다. run에 `landing_check` 대상 Goal과 요청 사건 seq를 먼저 기록한 뒤 worker를 시작한다. worker는 `.theora/worktrees/check`를 main head에 다시 만들고 정의를 읽어 serve를 `gate.Start`로 띄운다. HTTP 응답을 받은 뒤에만 checker를 호출한다. serve가 있으면 이때 MCP 설정을 읽어 `{serve}`가 있는 command 서버에 실제 URL origin을 전달하고 전체 도구를 승인 없이 쓴다. serve가 없으면 checker MCP는 없다. 세션은 run 종료 때 닫는다. packet에는 Goal 등록 JSON·설계·각 Task의 병합 commit·정의와 실제 serve URL을 넣으며, 수정 Goal이면 원 설계와 이전 실패 항목을 함께 준다.
 
 정의 오류·serve 시작 실패·응답 전 조기 종료·응답 timeout은 checker를 부르지 않고 `앱 시작` fail 항목으로 기록한다. 이유에는 정의 오류 또는 serve.log 끝부분을 담는다. 앱의 실패와 달리 브라우저 없음·캡처 불가는 look의 tool_error이며 checker가 manual로 판정한다. checker는 시작 snapshot의 checker 모델·fallback·일반 limits를 쓰고 `# Language`를 받는다. provider 거절은 checker 역할의 인증 대기로 기록한다. 확인 run 자체의 실패는 같은 요청을 한 번 더 열며, interrupted는 세지 않고 두 번 실패하면 포기한다. 정상 제출의 fail 항목은 run 실행 실패와 구별한다. 실행 실패 결과에는 받은편지함에서 원인을 알 수 있도록 제한된 오류 원문도 저장한다.
 
 #### 증거·정리
 
-`.theora/evidence/<goal>/check-<run>/`에는 look으로 본 이미지(`look-<n>.png` 등)·serve.log·report.md를 남긴다. look의 path는 worktree·`{tmp}` 파일, url은 이번 serve와 같은 origin만 받으며, evidence는 이 run에서 이미 저장한 이미지 이름만 받는다. 이미지 검사는 §20.2의 형식·MIME·5 MiB·가로세로 2,000 이하 규칙을 재사용한다. `Deps.Screenshot`은 CLI가 `uicheckBrowser`·`uicheckCapture`로 주입하며 콜백이나 브라우저가 없으면 캡처를 성공으로 꾸미지 않는다. 한 번 본 파일은 같은 바이트로 이름 재조회할 수 있고 모델 전달·compaction 경계는 §7.5를 따른다.
+`.theora/evidence/<goal>/check-<run>/`에는 look 또는 MCP 이미지 결과로 본 이미지(`look-<n>.png` 등)·serve.log·report.md를 남긴다. look의 path는 worktree·`{tmp}` 파일, url은 이번 serve와 같은 origin만 받으며, evidence는 이 run에서 이미 저장한 이미지 이름만 받는다. MCP 이미지도 같은 검사·번호·증거 목록을 거쳐 이름으로 다시 볼 수 있다. 이미지 검사는 §20.2의 형식·MIME·5 MiB·가로세로 2,000 이하 규칙을 재사용한다. `Deps.Screenshot`은 CLI가 `uicheckBrowser`·`uicheckCapture`로 주입하며 콜백이나 브라우저가 없으면 캡처를 성공으로 꾸미지 않는다. 한 번 본 파일은 같은 바이트로 이름 재조회할 수 있고 모델 전달·compaction 경계는 §7.5를 따른다.
 
 worker는 모든 반환 경로에서 serve tree를 Stop하고 worktree를 지운다. 결과 `{goal,items}`를 run에 저장하고 성공한 확인에는 항목·판정·이유·증거 이름 표인 report.md를 쓴다. reset은 남은 running check를 interrupted로 닫고 worktree를 정리하며 succeeded 결과의 report를 다시 쓴다. check worker는 종료 합류·교체 대기와 기다리는 run 목록에 포함한다 (§15.2·§15.4).
 
@@ -304,13 +304,13 @@ worker는 모든 반환 경로에서 serve tree를 Stop하고 worktree를 지운
 
 `Store.AddCheckFix`는 Goal·Task 등록, Goal start와 같은 실행 범위·선행 closure·요청 순서·generation 저장, 확인 run의 `fix_goal` 연결 note를 한 transaction으로 쓴다. 연결이 이미 있으면 아무것도 하지 않으며 reset도 같은 함수를 쓰므로 등록 뒤 사용자가 종료한 선택을 다시 켜지 않는다. id가 무관한 Goal과 충돌하거나 등록·선택이 실패하면 부분 행 없이 남기고 경고와 받은편지함에 등록 실패를 알린다. 수정 Goal이 done이면 설계가 없어도 다시 확인하고 원 설계·이전 실패 항목을 packet에 준다. 이 확인이 다시 fail이면 새 수정 Goal을 만들지 않고 사람에게 넘겨 반복 생성을 막는다.
 
-수정 Task의 implementer·reviewer 실행 입력에는 연결된 확인 run 결과의 항목·판정·이유·증거 이름을 `# Landing check`로 싣는다. 연결 run 조회와 결과 해석은 재확인 checker 입력과 같은 함수를 공유하여 연결 사실의 소유권을 한 곳에 둔다. 새 packet 조립과 이어가는 대화의 round message 양쪽을 같은 실행 경계에서 처리하므로 첫 packet이 재사용되어도 결과를 잃지 않는다. 이미지는 미리 싣거나 파일 경로로 넘기지 않으며, evidence 전용 `Spec.Look`으로 연결된 run 증거 폴더에 있는 `look-<n>.png|jpg|jpeg`를 요청할 때만 읽고 이미지 규칙을 재검사한다. path·url·경로 문법은 이 역할의 look에서 거부한다. 확인 알림은 §19.2의 받은편지함에만 보이고 Telegram에는 보내지 않는다.
+수정 Task의 implementer·reviewer 실행 입력에는 연결된 확인 run 결과의 항목·판정·이유·증거 이름을 `# Landing check`로 싣는다. 연결 run 조회와 결과 해석은 재확인 checker 입력과 같은 함수를 공유하여 연결 사실의 소유권을 한 곳에 둔다. 새 packet 조립과 이어가는 대화의 round message 양쪽을 같은 실행 경계에서 처리하므로 첫 packet이 재사용되어도 결과를 잃지 않는다. 이미지는 미리 싣거나 파일 경로로 넘기지 않으며, evidence 전용 `Spec.Look`으로 연결된 run 증거 폴더에 있는 `look-<n>.png|jpg|jpeg`를 요청할 때만 읽고 이미지 규칙을 재검사한다. path·url·이미지 바이트·경로 문법은 이 역할의 look에서 거부한다. 확인 알림은 §19.2의 받은편지함에만 보이고 Telegram에는 보내지 않는다.
 
 #### 역할·제출
 
 checker는 착륙 뒤 앱에서 확인할 항목을 판정하는 선택 역할이다. `roles.checker` 생략은 꺼짐이며 부분 object는 Maestro 첫 모델을 상속한다. 콘솔에서는 `착륙 확인`으로 보이고 모델의 끄기를 선택해 해제한다. 역할·모델·창·fallback과 인증 대기는 다른 역할과 같은 경계를 사용하며 `check` stage는 checker에 연결된다.
 
-입력의 Goal 등록본·설계·병합 commit·확인 정의에서 착륙 뒤 운영 관찰·운영자 단계·확인 방법 가운데 앱으로 볼 수 있는 항목을 고른다. 수정 Goal이면 packet의 이전 실패 항목을 다시 본다. 정의가 허용한 명령으로 실제 앱을 확인하고 직접 얻은 증거 없이 pass라고 하지 않는다. 코드를 고치거나 gate·독립 리뷰를 대신하지 않는다. 임시 환경에서 재현할 수 없는 운영 엔진 재시작·실제 운영 데이터·휴대폰·브라우저 부재 등의 항목은 manual이며, 관찰한 제품 실패와 구분한다.
+입력의 Goal 등록본·설계·병합 commit·확인 정의에서 착륙 뒤 운영 관찰·운영자 단계·확인 방법 가운데 앱으로 볼 수 있는 항목을 고른다. 수정 Goal이면 packet의 이전 실패 항목을 다시 본다. 정의가 허용한 명령으로 실제 앱을 확인하고 직접 얻은 증거 없이 pass라고 하지 않는다. `mcp__`가 있으면 화면 상호작용이 필요한 항목은 이번 임시 serve에 그 도구를 쓰고 시각 판정의 근거는 MCP 스크린샷 또는 look 이름으로 남긴다. 다른 사이트나 사용자 계정은 조작하지 않는다. 코드를 고치거나 gate·독립 리뷰를 대신하지 않는다. 임시 환경에서 재현할 수 없는 운영 엔진 재시작·실제 운영 데이터·휴대폰·브라우저 부재 등의 항목은 manual이며, 관찰한 제품 실패와 구분한다.
 
 계약은 `roles/checker/agent.md`를 쓰고 프로젝트 역할 대체·원문 길이 규칙은 §12.1을 따른다. 하네스는 붙이지 않고 tool 안내는 코드 상수다. read_file·list_dir는 worktree와 `{tmp}`, search는 worktree만 읽는다. write_file·edit_file·delete_file은 `{tmp}`만 쓰며 worktree 쓰기는 거부한다. run은 이번 Spec.RunAllow의 argv 접두만 허용한다. 파일·명령 실행의 권한이 별도 sandbox를 뜻하지는 않는다 (§7.3).
 

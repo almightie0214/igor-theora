@@ -19,7 +19,9 @@ merge 조건의 기계 검사는 대상 프로젝트 루트에 커밋된 `theora
 
 `gate.Start(ctx, dir, argv, env, out)`는 창 없는 배경 프로세스 tree를 시작하고 `*Background`를 돌려준다. cwd·허용 환경의 덮어쓰기·stdout/stderr를 받을 writer는 호출자가 정한다. 빈 argv·시작 실패는 오류다. `Done()` 채널은 launcher를 회수하고 출력을 drain한 뒤 닫혀 조기 종료를 알린다. 호출자는 모든 반환 경로에서 `Stop()`을 호출한다. Stop은 그룹 종료 → launcher 회수 대기 → 그룹 핸들 해제 순서이며, 프로세스의 exit 오류는 반환하지 않고 terminate·release 실패만 반환한다. 두 번째 Stop은 아무것도 하지 않고 nil이다.
 
-Windows 실행기는 창 표시와 소유자 수명 옵션을 독립적으로 받는다. `StartDesktop`은 창 표시와 소유자 수명을 둘 다 켜고, `Start`는 창 없이 소유자 수명만 켠다. 소유자 수명은 Job object의 `KILL_ON_JOB_CLOSE`로 묶으므로 엔진 비정상 종료 때도 launcher의 자손까지 끝난다. Unix는 gate 명령과 같은 process group을 쓰며 Stop으로 끝낸다. Unix 엔진 강제 종료 뒤 그룹이 남을 수 있는 경계는 gate 자식과 같고, 배경 실행이 이를 확장하지 않는다.
+`gate.StartPipe(ctx, dir, argv, env, stderr)`는 같은 배경 tree와 호출자가 닫을 stdin 쓰기·stdout 읽기 파이프를 반환한다. 허용 목록을 적용하지 않고 지정한 환경 전체를 쓰며 stderr는 지정 writer로 보낸다. 이때 `Done()`은 launcher 회수와 stderr drain을 알리고 stdout은 호출자가 읽는다. launcher를 회수해도 남은 자손이 파이프를 계속 쓸 수 있고 Stop은 그 자손까지 끝낸다. 시작 실패 시 만든 파이프와 프로세스 그룹을 정리한다. MCP command 서버는 이를 사용해 사용자 환경과 서버 설정 env를 전달한다(§13.5).
+
+Windows 실행기는 창 표시와 소유자 수명 옵션을 독립적으로 받는다. `StartDesktop`은 창 표시와 소유자 수명을 둘 다 켜고, `Start`와 `StartPipe`는 창 없이 소유자 수명만 켠다. 소유자 수명은 Job object의 `KILL_ON_JOB_CLOSE`로 묶으므로 엔진 비정상 종료 때도 launcher의 자손까지 끝난다. Unix는 gate 명령과 같은 process group을 쓰며 Stop으로 끝낸다. Unix 엔진 강제 종료 뒤 그룹이 남을 수 있는 경계는 gate 자식과 같고, 배경 실행이 이를 확장하지 않는다.
 
 병합 tree 검사·실패 뒤 round·재진입과 Goal review의 실행 순서는 §4가 정한다. Goal review run은 새 gate를 실행하지 않으므로 그 리뷰를 현재 main 전체의 새 gate 증거로 보지 않는다.
 

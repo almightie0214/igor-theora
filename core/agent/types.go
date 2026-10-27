@@ -112,8 +112,10 @@ type Spec struct {
 	Design                                            DesignActions
 	Assistant                                         *Assistant
 	MCP                                               *MCPSession
+	MCPScope                                          MCPScope
 	MCPServers                                        []MCPServer
 	MCPInvalid                                        []MCPServerStatus
+	StartMCPCommand                                   func(context.Context, []string, []string) (io.WriteCloser, io.ReadCloser, func() error, error)
 	Detect                                            func(context.Context, string) (float64, error)
 	DetectThreshold                                   float64
 	Instructions, RoleContracts, Packet, RoundMessage string

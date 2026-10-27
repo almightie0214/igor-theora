@@ -232,7 +232,7 @@ func TestGoalReview(t *testing.T) {
 }
 
 func TestLandingCheck(t *testing.T) {
-	t.Parallel()
+	checkLandingMCP(t)
 	checkInputs(t, []contractInput{
 		{"RequestBeforeCompletion", caseCheckRequestBeforeCompletion},
 		{"RequestConditions", caseCheckRequestConditions},

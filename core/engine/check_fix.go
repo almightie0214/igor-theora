@@ -102,7 +102,7 @@ func applyCheckFix(input *checkFixInput, spec *agent.Spec) {
 	}
 	namePattern := regexp.MustCompile(`^look-[1-9][0-9]*\.(png|jpg|jpeg)$`)
 	spec.Look = func(_ context.Context, args agent.LookRequest) (string, codex.Image, error) {
-		if args.Path != "" || args.URL != "" || !namePattern.MatchString(args.Evidence) {
+		if args.Image != nil || args.Path != "" || args.URL != "" || !namePattern.MatchString(args.Evidence) {
 			return "", codex.Image{}, errors.New("only a landing check evidence name is allowed")
 		}
 		image, err := checkPathImage(input.dir, filepath.Base(args.Evidence))
