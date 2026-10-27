@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -23,6 +24,7 @@ func TestRoleConfiguration(t *testing.T) {
 		}
 	})
 	t.Run("optional roles", checkOptionalRoleConfiguration)
+	t.Run("serialized roles", checkRoleRoundTrips)
 	t.Run("invalid roles", func(t *testing.T) { checkRoleConfigurationErrors(t, path) })
 	for _, tc := range []struct {
 		name, roles string
@@ -86,6 +88,46 @@ func TestRoleConfiguration(t *testing.T) {
 		})
 	}
 	t.Run("required fields", func(t *testing.T) { checkRequiredRoleFields(t, path) })
+}
+
+func checkRoleRoundTrips(t *testing.T) {
+	for _, tc := range []struct{ name, raw string }{
+		{"empty", `{}`},
+		{"implementer only", `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}}`},
+		{"reviewer only", `{"roles":{"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			project := t.TempDir()
+			path := filepath.Join(project, ".theora", "config", "theora.json")
+			cfg, err := Parse(path, []byte(tc.raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			roles, err := json.Marshal(cfg.Roles)
+			if err != nil {
+				t.Fatal(err)
+			}
+			full, err := json.Marshal(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := Save(path, cfg); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, data := range map[string][]byte{"roles": []byte(`{"roles":` + string(roles) + `}`), "config": full, "saved": saved} {
+				t.Run(name, func(t *testing.T) {
+					got, err := Parse(path, data)
+					if err != nil || !reflect.DeepEqual(got.Roles, cfg.Roles) {
+						t.Fatalf("serialized roles changed meaning: roles=%+v want=%+v err=%v", got.Roles, cfg.Roles, err)
+					}
+				})
+			}
+		})
+	}
 }
 
 func checkRequiredRoleFields(t *testing.T, path string) {

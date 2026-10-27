@@ -45,7 +45,7 @@ gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-ga
 
 ### 11.2 역할 목록과 모델 창
 
-`roles.<role>`은 object(길이 1) 또는 비어 있지 않은 배열이다. 배열 순서가 요청 우선순위다. object와 배열의 각 항목에는 provider·model·effort를 모두 직접 쓰며 기본값이나 부모에서 채우지 않는다. 빠진 필드·빈 문자열·공백은 그 필드 이름을 담은 오류다. provider는 `core/config.Providers` 허용 목록(등록 표와 같다, §8.1)의 이름만 허용한다. 빈 배열·같은 (provider,model) 중복도 오류다. 홈 설정에 roles가 없으면 네 필수 역할은 모두 미설정이며 특정 provider를 요구하지 않는다. 모델/effort 값의 실제 수용 여부와 계정·모델 전환은 [§8](08-providers.md)을 따른다.
+`roles.<role>`은 object(길이 1) 또는 비어 있지 않은 배열이다. 배열 순서가 요청 우선순위다. object와 배열의 각 항목에는 provider·model·effort를 모두 직접 쓰며 기본값이나 부모에서 채우지 않는다. 빠진 필드·빈 문자열·공백은 그 필드 이름을 담은 오류다. provider는 `core/config.Providers` 허용 목록(등록 표와 같다, §8.1)의 이름만 허용한다. 빈 배열·같은 (provider,model) 중복도 오류다. 홈 설정에 roles가 없으면 네 필수 역할은 모두 미설정이며 특정 provider를 요구하지 않는다. 역할 집합의 JSON 직렬화와 전체 설정 저장은 빈 역할 키를 생략하므로 빈 설정이나 일부 역할만 로드한 설정도 저장 후 같은 역할 의미로 다시 읽힌다. 미설정을 필수 필드가 빈 명시 object로 쓰지 않는다. 모델/effort 값의 실제 수용 여부와 계정·모델 전환은 [§8](08-providers.md)을 따른다.
 
 상속은 설정 로드의 `inheritRoles` 하나가 소유하며 Maestro ← Implementer, Briefer ← Maestro다. 역할 키가 없으면 부모 목록 전체를 받고, object면 필수 필드를 직접 적은 길이 1, 배열이면 상속 없음이다. reviewer는 implementer를 상속하지 않고 생략하면 미설정이다. implementer만 적으면 maestro·briefer도 그 값을 받지만 reviewer는 미설정이다. 선택 Curator·Retro·Checker·Librarian은 키 없음이면 끄고, object와 배열의 필수 필드도 직접 쓴다. 역할의 책임은 [§12](12-roles.md)을 따른다. librarian의 콘솔 이름은 `사서`이며 다른 선택 역할과 같이 저장·해제하고 모델 창·fallback을 해석한다. curator가 없으면 로컬 digest를 갱신하는 curate run을 열지 않을 뿐 짝 기록과 교훈 주입은 계속한다. checker의 콘솔 이름은 `착륙 확인`이며 모델의 끄기를 고르면 역할 키를 삭제한다. checker도 다른 역할과 같은 모델 창·한도를 쓰고 `check` stage의 모델과 인증 대기는 checker의 provider·fallback 목록을 따른다.
 
