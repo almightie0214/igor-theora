@@ -316,6 +316,9 @@ func checkTaskCacheState(t *testing.T, mode string) {
 		selectExecution(t, f, "task", "stop", "g1/t1")
 		f.e.Wake()
 		awaitSignal(t, f.waitCtx, worker.Done())
+		for f.task("t1").Status != graph.Paused {
+			awaitSignal(t, f.waitCtx, ticks)
+		}
 	}
 	stop()
 	for len(stopped) > 0 {
