@@ -572,19 +572,24 @@ func checkGitPushCommitToBranch(t *testing.T) {
 		}
 	}
 	t.Run("invalid input without git", func(t *testing.T) {
-		t.Setenv("PATH", t.TempDir())
+		missing := *r
+		missing.executable = filepath.Join(t.TempDir(), "missing-git")
+		if err := missing.PushCommit(ctx, "origin", base, "theora-release"); !errors.Is(err, os.ErrNotExist) && !errors.Is(err, exec.ErrNotFound) {
+			t.Fatalf("valid input did not reach the missing executable: %v", err)
+		}
 		for _, tc := range []struct{ remote, commit, branch string }{
 			{"", base, "theora-release"},
 			{"origin", "HEAD", "theora-release"},
 			{"origin", strings.Repeat("A", 40), "theora-release"},
 			{"origin", strings.Repeat("g", 40), "theora-release"},
-			{"origin", strings.Repeat("a", 64), "theora-release"},
+			{"origin", strings.Repeat("a", 63), "theora-release"},
+			{"origin", strings.Repeat("g", 64), "theora-release"},
 			{"origin", base, "-main"},
 			{"origin", base, "+main"},
 		} {
-			err := r.PushCommit(ctx, tc.remote, tc.commit, tc.branch)
-			if err == nil || errors.Is(err, exec.ErrNotFound) {
-				t.Fatalf("validation invoked git or accepted %+v: %v", tc, err)
+			err := missing.PushCommit(ctx, tc.remote, tc.commit, tc.branch)
+			if err == nil || errors.Is(err, os.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
+				t.Errorf("validation invoked git or accepted %+v: %v", tc, err)
 			}
 		}
 	})

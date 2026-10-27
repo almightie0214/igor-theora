@@ -140,9 +140,6 @@ func (r *Repo) PushCommit(ctx context.Context, remote, commit, branch string) er
 	if remote == "" {
 		return errors.New("remote is empty")
 	}
-	if len(commit) != 40 {
-		return errors.New("expected a 40-character commit object id")
-	}
 	if err := commitID(commit); err != nil {
 		return err
 	}

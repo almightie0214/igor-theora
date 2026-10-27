@@ -507,6 +507,81 @@ func checkAttachLocalOrigin(t *testing.T) {
 	}
 }
 
+func checkLocalOriginObjectFormat(t *testing.T) {
+	for _, mode := range []string{"engine-head", "unborn"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			gitTest(t, dir, "init", "--object-format=sha256", "-b", "main")
+			ctx := context.Background()
+			r, _, failures := InspectProject(ctx, dir)
+			if len(failures) != 0 {
+				t.Fatal(failures)
+			}
+			origin := filepath.Join(dir, ".theora", "origin.git")
+			if mode == "unborn" {
+				if ok, err := r.AttachLocalOrigin(ctx, dir, "main"); ok || err != nil {
+					t.Fatal("unborn", ok, err)
+				}
+			}
+			put(t, dir, ".gitignore", ".theora/\n")
+			gitTest(t, dir, "add", ".gitignore")
+			gitTest(t, dir, "commit", "-qm", "initial")
+			base := gitTest(t, dir, "rev-parse", "HEAD")
+			head := base
+			if mode == "engine-head" {
+				head = gitTest(t, dir, "commit-tree", base+"^{tree}", "-p", base, "-m", "integrated")
+				gitTest(t, dir, "update-ref", "refs/theora/main", head)
+			}
+			if ok, err := r.AttachLocalOrigin(ctx, dir, "main"); !ok || err != nil {
+				t.Fatal("attach", ok, err)
+			}
+			if got := gitTest(t, origin, "rev-parse", "--show-object-format"); got != "sha256" {
+				t.Fatal("origin object format", got)
+			}
+			if got, err := r.RemoteHead(ctx, "theora-local", "main"); err != nil || got != head {
+				t.Fatal("tracking head", got, err)
+			}
+			if gitTest(t, dir, "rev-parse", "HEAD") != base {
+				t.Fatal("checkout changed")
+			}
+			checkObjectFormatPush(t, r, dir, origin, head)
+		})
+	}
+	t.Run("different-format", checkDifferentOriginFormat)
+}
+
+func checkDifferentOriginFormat(t *testing.T) {
+	dir := t.TempDir()
+	gitTest(t, dir, "init", "--object-format=sha256", "-b", "main")
+	ctx := context.Background()
+	r, _, failures := InspectProject(ctx, dir)
+	if len(failures) != 0 {
+		t.Fatal(failures)
+	}
+	origin := filepath.Join(dir, ".theora", "origin.git")
+	gitTest(t, dir, "init", "--bare", "--object-format=sha1", origin)
+	if ok, err := r.AttachLocalOrigin(ctx, dir, "main"); ok || err == nil {
+		t.Fatal("different origin format accepted", ok, err)
+	}
+	if remote, ok, err := r.Remote(ctx, "main"); err != nil || ok {
+		t.Fatal("mismatched origin marked complete", remote, ok, err)
+	}
+}
+
+func checkObjectFormatPush(t *testing.T, r *Repo, dir, origin, head string) {
+	ctx := context.Background()
+	next := gitTest(t, dir, "commit-tree", head+"^{tree}", "-p", head, "-m", "next")
+	if err := r.PushCommit(ctx, "theora-local", next, "main"); err != nil {
+		t.Fatal("next push", err)
+	}
+	if err := r.PushCommit(ctx, "theora-local", head, "main"); err == nil {
+		t.Fatal("rewind accepted")
+	}
+	if got := gitTest(t, origin, "rev-parse", "refs/heads/main"); got != next {
+		t.Fatal("origin head", got)
+	}
+}
+
 func checkLocalOriginBounds(t *testing.T) {
 	for _, outer := range []string{".theora", "origin.git"} {
 		t.Run(outer, func(t *testing.T) {
