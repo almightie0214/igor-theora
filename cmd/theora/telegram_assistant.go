@@ -170,7 +170,7 @@ func telegramHandoverResult(ctx context.Context, s *store.Store, task graph.Task
 	if err != nil {
 		return telegramNotice{}, err
 	}
-	told, err := s.HasTelegramMessage(ctx, fmt.Sprintf("handover-told:%d", turn.ID))
+	told, err := s.HasChatMark(ctx, fmt.Sprintf("handover-told:%d", turn.ID))
 	if err != nil {
 		return telegramNotice{}, err
 	}
