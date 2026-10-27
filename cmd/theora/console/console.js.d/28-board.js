@@ -168,7 +168,6 @@ function boardTools() {
  if(!$('page-tools').querySelector('[data-board-view]'))$('page-tools').innerHTML=`<nav class="segments" aria-label="${V.esc(t('보드 보기'))}"><button data-board-view="status">${V.icons.list}${V.esc(t('상태별'))}</button><button data-board-view="goals">${V.icons.layers}${V.esc(t('Goal별'))}</button><button data-board-view="graph">${V.icons.graph}${V.esc(t('그래프'))}</button></nav><button class="small-label" data-priority-panel aria-label="${V.esc(t('우선순위'))}" aria-controls="page-detail">${V.icons.rank}${V.esc(t('우선순위'))}</button><button class="icon-btn" data-board-project-groups aria-label="${V.esc(t('프로젝트로 묶기'))}" data-tip="${V.esc(t('프로젝트로 묶기'))}">${V.icons.folder}</button><span id="board-running-chips" class="status-group-head"></span>`;
  const toggle=$('page-tools').querySelector('[data-board-project-groups]');
  toggle.hidden=!!state.project || state.boardView==='graph';toggle.setAttribute('aria-pressed',String(state.boardProjectGroups));
- document.querySelector('[data-priority-panel]').setAttribute('aria-pressed',String(state.priorityPanel));
  paintPagePanel();
  boardRunningChips();
  for(const button of $('page-tools').querySelectorAll('[data-board-view]')) {

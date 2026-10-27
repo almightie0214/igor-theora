@@ -493,6 +493,33 @@ console.log('PASS unchanged hints; plain progress header; running-group chip tog
   assert.equal($('#content-wrap').inert,width<900||expanded);
   if(width<900||expanded)assert.equal(document.activeElement,$('#priority-title'));else assert.equal(document.activeElement.dataset.task,'A/g/ready');
  }
+ // The right side belongs to whoever opened last: a press takes it away from an open Task detail.
+ for(const width of [1200,800]) {
+  const openDetail=async()=>{$('#stage').bounds={width:1200};$('#page-detail').classList.remove('expanded');run('sizePanels();');
+   const opener=$('#goal-board tr[data-task="A/g/ready"]');opener.focus();opener.click();await flush();
+   $('#stage').bounds={width};run('sizePanels();');
+   assert.equal($('#detail').hidden,false);};
+  assert.equal(storage.get('priorityPanel'),'on');assert.equal($('#page-detail').hidden,false);assert.equal($('[data-priority-panel]').getAttribute('aria-pressed'),'true');
+  // An open detail owns the right side, so the button stops claiming the hidden panel.
+  await openDetail();
+  assert.equal($('#page-detail').hidden,true);assert.equal($('[data-priority-panel]').getAttribute('aria-pressed'),'false');assert.equal(storage.get('priorityPanel'),'on');
+  $('[data-priority-panel]').click();await flush();
+  assert.equal($('#detail').hidden,true);assert.equal($('#page-detail').hidden,false);assert.equal($('[data-priority-panel]').getAttribute('aria-pressed'),'true');
+  assert.equal(storage.get('priorityPanel'),'on');assert.equal(run('location.pathname'),'/tasks');assert.equal(run('state.selected'),'');
+  assert.equal(document.activeElement,$('#priority-title'),'the press did not focus the returned panel title at '+width);
+  // The same press returns the panel after it had been turned off.
+  $('[data-priority-panel]').click();await flush();assert.equal($('#page-detail').hidden,true);assert.equal(storage.get('priorityPanel'),'off');
+  await openDetail();await flush();
+  assert.equal($('#page-detail').hidden,true);assert.equal($('[data-priority-panel]').getAttribute('aria-pressed'),'false');
+  $('[data-priority-panel]').click();await flush();
+  assert.equal($('#detail').hidden,true);assert.equal($('#page-detail').hidden,false);assert.equal($('[data-priority-panel]').getAttribute('aria-pressed'),'true');
+  assert.equal(storage.get('priorityPanel'),'on');assert.equal(run('location.pathname'),'/tasks');assert.equal(document.activeElement,$('#priority-title'));
+  // With no detail open the press stays a plain toggle.
+  $('[data-priority-panel]').click();await flush();
+  assert.equal($('#page-detail').hidden,true);assert.equal($('[data-priority-panel]').getAttribute('aria-pressed'),'false');assert.equal(storage.get('priorityPanel'),'off');
+  $('[data-priority-panel]').click();await flush();
+  assert.equal($('#page-detail').hidden,false);assert.equal($('[data-priority-panel]').getAttribute('aria-pressed'),'true');assert.equal(storage.get('priorityPanel'),'on');
+ }
  $('#page-detail').classList.remove('expanded');$('#stage').bounds={width:800};run('sizePanels();');
  $('#page-detail [data-page-back]').click();await flush();assert.equal($('#page-detail').hidden,true);assert.equal(document.activeElement,$('[data-priority-panel]'));assert.equal(storage.get('priorityPanel'),'off');
  $('[data-priority-panel]').click();await flush();
@@ -504,7 +531,7 @@ console.log('PASS unchanged hints; plain progress header; running-group chip tog
  $('[data-priority-panel]').click();await flush();
  globalThis.fetch=originalFetch;for(const id of Object.keys(executionControls))delete executionControls[id];Object.assign(executionControls,savedControls);goals.splice(0,goals.length,...savedGoals);rows.splice(0,rows.length,...savedRows);run('fetch=priorityFetch;execution=priorityExecution;');
  await move('/tasks?project=A&view=status');
- console.log('PASS priority panel: project groups; head add/remove and independent busy locks; mouse row, mouse/pen handle and icon, Alt reorder; delayed SSE, conflict/refusal/network rollback; cancel/cross-group no write; closed-panel toast; task close/back focus, narrow/expanded inert, toolbar fallback, screen memory, unavailable controls');
+ console.log('PASS priority panel: project groups; head add/remove and independent busy locks; mouse row, mouse/pen handle and icon, Alt reorder; delayed SSE, conflict/refusal/network rollback; cancel/cross-group no write; closed-panel toast; detail-hiding toggle press narrow and wide; task close/back focus, narrow/expanded inert, toolbar fallback, screen memory, unavailable controls');
 }
 const posts=[];let release;
 globalThis.fetch=async(path,options)=>{posts.push({path,body:JSON.parse(options.body)});await new Promise(r=>release=r);return {ok:true,status:200,json:async()=>({project:'A',generation:1000,accepted:true,control:{contract:1,generation:1000}})};};

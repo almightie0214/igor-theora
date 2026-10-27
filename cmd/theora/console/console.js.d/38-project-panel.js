@@ -1,7 +1,8 @@
 function paintPagePanel() {
- const project=screen==='projects' && state.projectOpen, priority=screen==='tasks' && state.priorityPanel;
+ const project=screen==='projects' && state.projectOpen, priority=priorityPanelShown();
  const panel=$('page-detail'), body=$('page-detail-body'), heading=$('page-detail-heading');
  panel.hidden=!!state.selected || !(project || priority);
+ document.querySelector('[data-priority-panel]')?.setAttribute('aria-pressed',String(priority));
  panel.setAttribute('aria-label',priority?t('우선순위'):t('상세 분석'));
  panel.querySelector('.panel-size').setAttribute('aria-label',priority?t('우선순위 패널 폭'):t('프로젝트 상세 폭'));
  if(priority){heading.replaceChildren();paintPriority();}
