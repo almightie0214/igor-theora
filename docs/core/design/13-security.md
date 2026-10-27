@@ -20,6 +20,7 @@ Theora는 사용자의 작업 tree를 임의 수정하지 않는다. 예외는 c
 
 - provider의 `<provider>-auth.json`·번호 auth 파일과 API 키 필드·갱신은 [§8.1](08-providers.md)을 따른다.
 - Telegram 봇 토큰은 telegram.json과 메모리에만 두고 provider 토큰과 같은 비노출 규칙을 쓴다. 알림 설정 응답에도 토큰은 없다([§19](19-notify.md)).
+- Web Push의 VAPID 개인 키와 구독 endpoint는 자격 자료다. 로그·오류·공개 응답에 넣지 않으며 전송 실패에는 endpoint나 서비스 응답 본문을 싣지 않는다. 공개 키만 브라우저에 전달한다(§19.9).
 - TypeSafe 키는 typesafe-auth.json의 api_key다. 판정 호출마다 다시 읽고 theora.json·DB·로그에는 넣지 않는다. 키는 1–1,024바이트의 공백 없는 출력 가능한 ASCII만 받아 `GET https://api.typesafe.ai/v1/models`(Bearer, 10초, redirect 금지)로 확인한다. 연결 실패·비200이면 저장하지 않고 상태 코드만 안내하며 200이면 저장한다. judge.url을 지정해도 이 키의 확인은 TypeSafe에 한다. 판정 요청에는 url이 없는 Jev 방식에서만 TypeSafe 키를 보내며 로컬 서버 url과 채팅 provider에는 보내지 않는다. 설정 응답의 judge는 키 유무·enabled·mode·provider·model·로컬 서버 url·ready·unused(판정을 쓰지 않는 기능 id)·TypeSafe 콘솔 링크(console_url)를 준다. 키·토큰 원문은 어느 방식에서도 싣지 않는다. 삭제는 파일이 없어도 성공이며 다음 판정부터 반영한다.
 - MCP 서버 토큰·환경 값은 mcp.json 자격 파일에 둔다. 화면은 token 유무·환경 키 이름을 보이고 원문을 돌려주지 않는다.
 
@@ -52,6 +53,7 @@ UI의 쓰기는 [§18](18-console.md)의 등록된 POST 경로만 받는다. Hos
 | Hive | api-cdn.thehive.ai Chat Completions(`/api/v3/chat/completions`)·모델 목록과 API 키 확인(`/api/v3/models`), Bearer API 키. 포털 세션 파일이 있으면 포털 세션 쿠키로 portal-customer-api.thehive.ai의 조직·잔액 |
 | CLI UA 버전 | api.github.com의 releases/latest, §8.1의 로그인·계정별 첫 요청/24시간 검사 |
 | Telegram | telegram.json이 있을 때 api.telegram.org, §19의 polling·발송 |
+| Web Push | HTTPS 기본 포트의 fcm.googleapis.com·updates.push.services.mozilla.com·push.apple.com 및 그 하위 host만, redirect 없이 발송. DNS 결과의 로컬·사설 주소를 거부하고 검사한 주소로 직접 연결한다 (§19.9). |
 | Git 게시 | 참가 프로젝트의 upstream remote에 git fetch·non-force push. 로컬 bare origin이면 네트워크 대신 로컬 저장소다 (§9.4) |
 | GitHub issue 사본 | upstream 주소 판정과 gh 인증을 통과하면 연결된 gh의 기본 저장소 API (§9.5) |
 | 프로젝트 clone | `project add --clone <주소>`·`project path --clone <주소>`가 받아 오는 사용자 지정 git 주소. 진행 중 취소는 호출자 context로 끊긴다 |

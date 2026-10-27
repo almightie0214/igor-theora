@@ -1,5 +1,5 @@
 ---
-description: Goal과 Task의 상태 전이, attempt 안의 prepare부터 merge까지의 단계, 실패 분류와 재진입 규칙을 설명한다
+description: Goal과 Task의 상태 전이, attempt 안의 prepare부터 merge까지의 단계, 실패 분류, 재진입 규칙, 우선순위를 빈자리 배정에만 쓰는 스케줄러를 설명한다
 ---
 
 # Task 수명주기와 attempt 절차
@@ -41,7 +41,22 @@ Task 상태는 `pending`(선행 미완료), `ready`, `running`, `done`(`merged_c
 
 ## 스케줄러
 
-엔진은 시작 때 한 번, 이후 wake를 받을 때만 tick한다(`core/engine/scheduler.go`, 주기 타이머 없음). `max_parallel_tasks`가 동시 attempt 수를 제한하고, `touches`(동시 실행 배제 선언)의 경로 포함 관계로 겹치는 Task는 함께 돌지 않는다. 순위가 있는 Goal 후보가 자리를 못 얻으면 낮은 순위 구현 Task를 멈추는 자리 양보가 있다. 보조 역할 worker(brief·retro·check·grade·wiki·maestro·curator 등)는 Task 슬롯 밖 background 칸에서 돈다 (`background_jobs.go`).
+엔진은 시작 때 한 번, 이후 wake를 받을 때만 tick한다(`core/engine/scheduler.go`, 주기 타이머 없음). `max_parallel_tasks`가 동시 attempt 수를 제한하고, `touches`(동시 실행 배제 선언)의 경로 포함 관계로 겹치는 Task는 함께 돌지 않는다. 보조 역할 worker(brief·retro·check·grade·wiki·maestro·curator 등)는 Task 슬롯 밖 background 칸에서 돈다 (`background_jobs.go`).
+
+### 우선순위는 빈자리 배정에만 쓴다
+
+Goal 우선순위나 더 높은 순위 후보의 등장은 실행 중인 Task를 멈추지 않는다. 우선순위를 기존 점유를 회수할 권한으로 쓰면 시작·보류·재시작 규칙이 사용자 정지 경로 위에 한 벌 더 생기기 때문에 선점(자리 양보)을 없앴다. 정본은 DESIGN §4.5·§4.10·§15.5(`docs/core/design/04-execution.md`, `15-engine.md`)이고 설계는 `docs/design/no-preempt.md`다.
+
+`core/engine/scheduler.go`의 `admit`는 한 번의 tick에서 다음 순서로 시작 대상을 정한다.
+
+1. `dependencyReady`가 ready 후보를 구하고 `controlCandidates`(`run_control.go`)가 실제 점유와 정렬된 후보를 낸다. active 없는 process continued는 점유가 아니라 후보다. 정렬은 `control.orderExecution`(`execution.go`)이 맡아 Goal 순위·미완료 선행 순위, 같은 순위의 continued, 뒤쪽 사슬 길이, 최초 요청·등록 순서를 쓴다. 비교 Task는 프로젝트 Task 뒤에 둔다.
+2. 빈자리 수는 `max(0, limit − len(occupied))`다. limit은 `Deps.Slots.Available()`가 있으면 그 값(프로젝트 합친 한도에서 남이 쥔 자리를 뺀 값), 없으면 프로젝트 `max_parallel_tasks`다. 종료 신호를 받은 worker도 합류·수거 전에는 점유다.
+3. `Engine.ready`가 `graph.Startable(candidates, occupied, shared)`(실제 점유와 앞서 고른 후보의 touches만 기준)로 시작 목록을 고르고, `designSelection`이 빈자리에 들어오는 비교 그룹을 골라 그 Goal의 설계가 통합 head에 발행됐는지 `designOnMain`으로 확인한다. 확인에 실패한 Goal은 후보에서 빼고 같은 점유·빈자리로 다시 계산한다.
+4. `startCandidates`(`compare.go`)가 그룹 단위로 시작한다. 비교 쌍은 `executionGroup`의 선택 generation 재검사를 거쳐 한꺼번에 시작하고, 공유 슬롯 `Take`/`Give`는 기존 소유자가 맡는다.
+
+결과로 높은 순위 후보가 점유의 touches에 막혀도 아직 없는 자리를 예약하지 않아 실행 가능한 독립 후보가 빈자리를 쓴다. 병렬 수를 낮추면 도는 Task는 계속하고 점유가 자연 종료로 새 한도 아래로 줄 때까지 새 시작만 기다린다. gate 실패 뒤 fix implement도 우선 후보 때문에 끊기지 않는다. 선점 계산(`PriorityAdmission` 등)과 `control.groups`·`generation`, `job.started`, 선점 pause hook은 코드에서 사라졌다(`core/graph/priority.go`에는 `ChainLengths`와 `PriorityGroups`만 있다).
+
+남아 있는 중단은 다른 이유의 것이다. 사용자 정지는 선택 해제 → 취소 → 합류·정리 → paused를 거치고(`core/engine/task_stop.go`), 시작하면 같은 attempt를 잇는다(`execution.go`의 `startPaused`). provider 오류, gate·검토 실패, 예산·attempt 한도, 엔진 종료와 안전한 바이너리 교체도 그대로다. `openStage`(`attempt.go`)의 implement 진입 `Wake`는 교체 안전 판정을 위해 남았고 `stageMu`도 사용자 정지·교체와 함께 쓴다. 사람 답 대기 해제 뒤 우선권은 이 Goal의 범위 밖이다. 이 위키는 새 테스트(`TestTaskAdmission` 등)를 실행하지 않았다.
 
 ## Goal 사이
 

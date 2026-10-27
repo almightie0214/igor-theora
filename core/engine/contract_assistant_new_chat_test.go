@@ -55,7 +55,7 @@ func topicFixture(t *testing.T, tainted bool) (*fixture, store.DesignTurn) {
 		designOK(t, f.db.DeleteDesignChat(f.ctx, chat))
 		input.ScopeMode, input.ScopeFolders = "sandbox", []string{folder}
 		var id int64
-		chat, id, err = f.db.AddForwardChat(f.ctx, "forward:source", input, f.clock.Now(), true)
+		chat, id, err = f.db.AddForwardChat(f.ctx, "forward:source:1:1:target", input, f.clock.Now(), true)
 		designOK(t, err)
 		turn.DesignTurn, err = f.db.DesignTurn(f.ctx, id)
 	} else {
