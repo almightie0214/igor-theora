@@ -151,7 +151,7 @@ failed 중 `context_length_exceeded`는 전환하지 않고, 사용량 code 세 
 
 한 Complete에서 거부 등은 계정 단위, 사용량은 (계정, 모델) 단위로 중복 시도를 막는다. 남은 대상이 없고 사용량/소진으로 막힌 대상이 하나라도 있으면 `Response{Tried}`와 `ErrAccountExhausted`다. Until은 대상별 막힘 시각 중 가장 이른 아는 값이며 모르면 zero다. 거부뿐이면 이번 마지막 거부/failed를 반환하고 시도 자체가 없으면 첫 provider의 not logged in 거부다. 전환 전 SSE failed의 provider·model·account·ErrorCode·Usage는 Tried에 남기되 Items는 대화에 넣지 않는다. 마지막이 오류여도 Tried를 돌려준다. 사용량·예산 반영은 §7을 따른다.
 
-`theora run`은 implementer·reviewer·maestro·briefer 각각 목록 provider 중 하나라도 Client를 만들 수 있으면 시작한다. 복원된 `ErrAccountExhausted`도 시작 검사에서는 통과다. 빠진 provider는 INFO `role provider unavailable at start`이며 curator·retro는 이 검사에 넣지 않는다.
+`theora run`은 미설정 역할이 있어도 시작한다. 연결 계정에 따른 역할 해석은 [§11.2](11-config.md#112-역할-목록과-모델-창), 필수 역할 미설정 시 `setup_needed`를 기록하고 새 실행만 대기시키는 admission은 [§15.5](15-engine.md#155-공유-설정-판본)를 따른다.
 
 **Refresh 계정 고정.** 모든 provider의 Refresh는 역할 모델 사슬을 돌지 않고 CacheKey(없으면 RunID)의 마지막 계정 하나만 쓴다. 기록 없음·provider/model 불일치·계정 rejected/exhausted·그 계정과 모델의 quotaSkip이면 보내지 않고 `codex.ErrRefreshSkipped`다. 요청의 model·effort·service tier는 되덮지 않는다. CacheTTL은 본 요청과 같이 Claude는 `5m`, 다른 provider는 빈 값으로 고정한다. reasoning 필터는 그대로 적용하되 계정 상태·cache_keys·reasoning 계정 기록·Tried를 바꾸거나 다른 계정·모델로 전환하지 않는다. 이 읽기는 본 대화의 진행이나 계정 거부 판정이 아니기 때문이다. compaction delta와 Refresh는 모두 계정 기록을 읽기만 한다.
 
@@ -163,7 +163,7 @@ CacheKey(없으면 RunID)별로 provider→마지막 계정 `accounts`와 계정
 
 **상태 파일.** 홈 `~/.theora/data/accounts.state`(0600, temp+rename)는 `accounts`의 state(active/exhausted/rejected)·until·reason·at과 `cache_keys`의 마지막 account·model·provider별 accounts·switched_providers·at을 담는다. 상태/캐시 기록이 바뀔 때 쓰며 쓸 때 7일 넘은 cache key를 버린다. 자식 시작은 아직 유효한 `model_unsupported: ` 소진과 cache key만 되살린다. rejected·credit 소진·active는 되살리지 않고 사용량은 quotas 표에서 읽는다. accounts가 없는 기록은 switched=true면 Codex·xAI 전환됨, 아니면 model이 있을 때 마지막 account의 provider를 기록하는 방식으로 읽고 다음 쓰기에는 현재 모양으로 쓴다. 쓰기 실패는 WARN이며 요청 결과는 바꾸지 않는다. 요청 결과의 계정 상태나 quota 관측이 실제로 바뀌면 저장 성공 여부와 무관하게 홈 변경 허브에 기존 `login` 신호를 보내 판정 카드와 계정 현황을 갱신한다. 계정 추가·제거와 사용 순서·크레딧 허용값은 유효한 실제 변경을 저장한 뒤 같은 신호를 보낸다. 같은 quota 재관측과 cache key만의 변경은 이 신호를 보내지 않는다. 전환은 `provider account switch` 또는 `provider model switch` INFO(reason exhausted/rejected/quota, scrub한 사유 최대 200 rune)와 상태 저장·wake로 드러낸다.
 
-근거 구현: [계정 파일·순서](../../../cmd/theora/account_files.go), [등록·삭제](../../../cmd/theora/account_login.go), [선택·결과](../../../cmd/theora/account_switch.go), [상태·reasoning](../../../cmd/theora/account_state.go), [시작 검사](../../../cmd/theora/model_roles.go).
+근거 구현: [계정 파일·순서](../../../cmd/theora/account_files.go), [등록·삭제](../../../cmd/theora/account_login.go), [선택·결과](../../../cmd/theora/account_switch.go), [상태·reasoning](../../../cmd/theora/account_state.go), [역할 해석](../../../cmd/theora/run.go)·[admission](../../../core/engine/provider.go).
 
 ### 8.5 사용량·한도·크레딧·프로필
 
