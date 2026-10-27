@@ -48,22 +48,26 @@ func (j *Judge) ModelID() string {
 	return prefix + ":" + j.Model
 }
 
-func SaveJudge(path string, judge Judge, revision string) (string, error) {
+func SaveJudge(path string, judge Judge, revision string) (string, bool, error) {
+	return saveJudge(path, judge, revision, writeConfig)
+}
+
+func saveJudge(path string, judge Judge, revision string, write func(string, []byte) (string, error)) (string, bool, error) {
 	rolesMu.Lock()
 	defer rolesMu.Unlock()
 	data, err := readConfigBytes(path)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if rolesRevision(data) != revision {
-		return "", ErrConfigChanged
+		return "", false, ErrConfigChanged
 	}
 	if err := validateJudge(&judge); err != nil {
-		return "", err
+		return "", false, err
 	}
 	fields, err := configFields(data)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	changes := map[string]json.RawMessage{"url": nil}
 	for key, value := range map[string]string{"provider": judge.Provider, "model": judge.Model, "url": judge.URL} {
@@ -72,14 +76,32 @@ func SaveJudge(path string, judge Judge, revision string) (string, error) {
 		}
 		changes[key], err = json.Marshal(value)
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
 	}
 	fields["judge"], err = replaceConfigMembers(fields["judge"], changes)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	return writeConfig(path, rawConfig(fields))
+	candidate := rawConfig(fields)
+	next, err := Parse(path, candidate)
+	if err != nil {
+		return "", false, err
+	}
+	before, priorErr := Parse(path, data)
+	changed := priorErr != nil || !sameJudge(before.Judge, next.Judge)
+	revision, err = write(path, candidate)
+	if err != nil {
+		return "", false, err
+	}
+	return revision, changed, nil
+}
+
+func sameJudge(a, b *Judge) bool {
+	if a == nil || b == nil {
+		return a.IsJev() && b.IsJev() && a.ModelID() == b.ModelID()
+	}
+	return a.Provider == b.Provider && a.Model == b.Model && a.URL == b.URL
 }
 
 func validateModelSettings(c Config) error {

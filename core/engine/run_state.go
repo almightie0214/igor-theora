@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -95,23 +96,22 @@ func (e *Engine) stateJudgeReset() {
 }
 
 func (e *Engine) writeRunState(state any) error {
-	if err := writeRunState(e.deps.ProjectPath, state); err != nil {
-		return err
-	}
-	if e.deps.StateChanged != nil {
-		e.deps.StateChanged()
-	}
-	return nil
-}
-
-func writeRunState(project string, state any) error {
 	data, err := json.Marshal(state)
 	if err != nil {
 		return fmt.Errorf("encode run.state: %w", err)
 	}
-	dir := filepath.Join(project, ".theora", "data")
+	dir := filepath.Join(e.deps.ProjectPath, ".theora", "data")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
+	}
+	path := filepath.Join(dir, "run.state")
+	current, err := os.ReadFile(path)
+	if err == nil {
+		if bytes.Equal(current, data) {
+			return nil
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("read run.state: %w", err)
 	}
 	file, err := os.CreateTemp(dir, "run-state-")
 	if err != nil {
@@ -126,7 +126,13 @@ func writeRunState(project string, state any) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(file.Name(), filepath.Join(dir, "run.state"))
+	if err := os.Rename(file.Name(), path); err != nil {
+		return err
+	}
+	if e.deps.StateChanged != nil {
+		e.deps.StateChanged()
+	}
+	return nil
 }
 
 func (e *Engine) stateTouchWaits(waits map[string][]string) {

@@ -67,10 +67,20 @@ func (h *changeHub) receive(project string, tables []string) {
 		return
 	}
 	root, err := engineRoot()
-	if err == nil && sameProjectPath(project, root) {
+	home := err == nil && sameProjectPath(project, root)
+	if home || slices.Contains(tables, "login") {
+		var path string
+		var pathErr error
+		if !home {
+			path, pathErr = consoleProjectPath(project)
+		}
 		for _, source := range h.sources.Sources {
-			h.signals.notice(source.Path, tables)
-			h.signals.screenChange(source.ID, tables)
+			delivered := tables
+			if !home && (pathErr != nil || source.Path != path) {
+				delivered = []string{"login"}
+			}
+			h.signals.notice(source.Path, delivered)
+			h.signals.screenChange(source.ID, delivered)
 		}
 		h.signals.publish(1)
 		return

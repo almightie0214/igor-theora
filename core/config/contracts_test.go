@@ -25,6 +25,7 @@ func TestConfigParsing(t *testing.T) {
 		{"UnknownKeys", checkConfigUnknownKeys},
 		{"JudgeSettings", checkJudgeConfig},
 		{"SaveJudge", checkJudgeSave},
+		{"SaveJudgeChanged", checkJudgeSaveChanged},
 		{"SaveJudgeKeyCase", checkJudgeKeyCase},
 		{"SaveJudgeRejected", checkJudgeSaveRejected},
 		{"CacheDefault", checkConfigCacheDefault},
@@ -97,9 +98,10 @@ func checkJudgeSave(t *testing.T) {
 		} {
 			before := rawFields(t, assistantData(t, path))
 			var err error
-			revision, err = SaveJudge(path, next, revision)
-			if err != nil {
-				t.Fatal(err)
+			var changed bool
+			revision, changed, err = SaveJudge(path, next, revision)
+			if err != nil || !changed {
+				t.Fatalf("save changed=%v err=%v", changed, err)
 			}
 			data := assistantData(t, path)
 			cfg, err := Parse(path, data)
@@ -137,8 +139,8 @@ func checkJudgeSaveRejected(t *testing.T) {
 	original := `{"judge":{"provider":"typesafe","model":"jev-preview"}}`
 	writeSettingsFile(t, path, original)
 	valid := Judge{Provider: "codex", Model: "luna"}
-	if _, err := SaveJudge(path, valid, "stale"); err != ErrConfigChanged {
-		t.Fatalf("revision error: %v", err)
+	if _, changed, err := SaveJudge(path, valid, "stale"); err != ErrConfigChanged || changed {
+		t.Fatalf("revision changed=%v error=%v", changed, err)
 	}
 	for _, invalid := range []Judge{
 		{Provider: "unknown", Model: "luna"},
@@ -146,12 +148,53 @@ func checkJudgeSaveRejected(t *testing.T) {
 		{Provider: "codex", Model: "luna", URL: "http://localhost"},
 		{Provider: "typesafe", Model: "laya", URL: "file:///judge"},
 	} {
-		if _, err := SaveJudge(path, invalid, rolesRevision([]byte(original))); err == nil {
-			t.Fatalf("accepted %+v", invalid)
+		if _, changed, err := SaveJudge(path, invalid, rolesRevision([]byte(original))); err == nil || changed {
+			t.Fatalf("input=%+v changed=%v error=%v", invalid, changed, err)
 		}
 	}
-	if string(assistantData(t, path)) != original {
-		t.Fatal("rejected save changed configuration")
+	writeErr := fmt.Errorf("config write failed")
+	var attempted []byte
+	revision, changed, err := saveJudge(path, valid, rolesRevision([]byte(original)), func(_ string, data []byte) (string, error) {
+		attempted = data
+		return "", writeErr
+	})
+	if err != writeErr || changed || revision != "" || len(attempted) == 0 || string(assistantData(t, path)) != original {
+		t.Fatalf("write revision=%q changed=%v error=%v", revision, changed, err)
+	}
+	original = `{"judge":{"provider":"typesafe","model":"jev-preview","usd_per_million_input":-1}}`
+	writeSettingsFile(t, path, original)
+	if _, changed, err := SaveJudge(path, valid, rolesRevision([]byte(original))); err == nil || changed || string(assistantData(t, path)) != original {
+		t.Fatalf("invalid candidate changed=%v error=%v", changed, err)
+	}
+}
+
+func checkJudgeSaveChanged(t *testing.T) {
+	jev := Judge{Provider: "typesafe", Model: "jev-preview"}
+	for _, tc := range []struct {
+		name, original string
+		next           Judge
+		changed        bool
+	}{
+		{"default", `{}`, jev, false},
+		{"reordered", `{"judge":{"url":"","model":"jev-preview","provider":"typesafe"}}`, jev, false},
+		{"folded duplicates and unknown", `{"judge":{"provider":"typesafe","Provider":"codex","model":"old","MODEL":"luna","url":"http://localhost:7","URL":"","usd_per_million_input":0.25,"extra":{"x":null}}}`, Judge{Provider: "codex", Model: "luna"}, false},
+		{"provider changed", `{"judge":{"provider":"typesafe","model":"jev-preview"}}`, Judge{Provider: "codex", Model: "jev-preview"}, true},
+		{"model changed", `{"judge":{"provider":"codex","model":"old"}}`, Judge{Provider: "codex", Model: "new"}, true},
+		{"url changed", `{"judge":{"provider":"typesafe","model":"local","url":"http://localhost:7"}}`, Judge{Provider: "typesafe", Model: "local", URL: "http://localhost:8"}, true},
+		{"invalid old provider", `{"judge":{"provider":"bad","model":"old"}}`, jev, true},
+		{"invalid old url", `{"judge":{"provider":"typesafe","model":"jev-preview","url":null}}`, jev, true},
+	} {
+		path := filepath.Join(t.TempDir(), "theora.json")
+		writeSettingsFile(t, path, tc.original)
+		revision, changed, err := SaveJudge(path, tc.next, rolesRevision([]byte(tc.original)))
+		if err != nil || changed != tc.changed {
+			t.Fatalf("%s: changed=%v want=%v error=%v", tc.name, changed, tc.changed, err)
+		}
+		data := assistantData(t, path)
+		cfg, err := Parse(path, data)
+		if err != nil || cfg.Judge == nil || cfg.Judge.Provider != tc.next.Provider || cfg.Judge.Model != tc.next.Model || cfg.Judge.URL != tc.next.URL || revision != rolesRevision(data) {
+			t.Fatalf("%s: saved judge=%+v revision=%q error=%v", tc.name, cfg.Judge, revision, err)
+		}
 	}
 }
 

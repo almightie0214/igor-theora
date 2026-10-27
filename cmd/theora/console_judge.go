@@ -43,7 +43,7 @@ func (c *consoleControl) judgeSave(data []byte, target consoleTarget) (consoleRo
 	default:
 		return nil, 400, errors.New("judge.mode must be jev, local or chat")
 	}
-	_, err := config.SaveJudge(settingsPath(), settings, input.Revision)
+	_, changed, err := config.SaveJudge(settingsPath(), settings, input.Revision)
 	if err != nil {
 		code := 400
 		if errors.Is(err, config.ErrConfigChanged) {
@@ -56,6 +56,9 @@ func (c *consoleControl) judgeSave(data []byte, target consoleTarget) (consoleRo
 		return nil, code, err
 	}
 	c.wakeEngine(c.home, target.Wake)
+	if changed {
+		c.signals.change(c.home, []string{"login"})
+	}
 	result, err := consoleSettings(c.home)
 	if err != nil {
 		return nil, 500, err
@@ -63,7 +66,7 @@ func (c *consoleControl) judgeSave(data []byte, target consoleTarget) (consoleRo
 	return consoleRow{"revision": result["revision"], "judge": result["judge"]}, 200, nil
 }
 
-func consoleJudge(settings *config.Judge) consoleRow {
+func consoleJudge(settings *config.Judge) (consoleRow, error) {
 	settings = judgeSettings(settings)
 	dir := settingsDir()
 	mode := "chat"
@@ -73,7 +76,10 @@ func consoleJudge(settings *config.Judge) consoleRow {
 			mode = "jev"
 		}
 	}
-	ready := judgeActive(dir, settings)
+	ready, err := judgeActive(context.Background(), dir, settings)
+	if err != nil {
+		return nil, err
+	}
 	judge := liveJudge{dir: dir, settings: settings}
 	unused := []string{}
 	for _, purpose := range []string{"lessons", "relevant_files", "memory", "assistant_review", "assistant_detect", "uicheck"} {
@@ -81,7 +87,7 @@ func consoleJudge(settings *config.Judge) consoleRow {
 			unused = append(unused, purpose)
 		}
 	}
-	return consoleRow{"mode": mode, "provider": settings.Provider, "model": settings.Model, "url": settings.URL, "key": readJudgeKey(dir) != "", "enabled": judgeEnabled(dir), "console_url": judgeConsoleHome, "ready": ready, "unused": unused}
+	return consoleRow{"mode": mode, "provider": settings.Provider, "model": settings.Model, "url": settings.URL, "key": readJudgeKey(dir) != "", "enabled": judgeEnabled(dir), "console_url": judgeConsoleHome, "ready": ready, "unused": unused}, nil
 }
 
 // Checked with GET /v1/models and stored in typesafe-auth.json; the key never reaches a response or an error (§13.2).
@@ -117,8 +123,13 @@ func (c *consoleControl) judgeKey(ctx context.Context, data []byte) (consoleRow,
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if writeConfigJSON(settingsDir(), "typesafe-auth.json", map[string]string{"api_key": input.Key}) != nil {
+	dir := settingsDir()
+	before := readJudgeKey(dir)
+	if writeConfigJSON(dir, "typesafe-auth.json", map[string]string{"api_key": input.Key}) != nil {
 		return nil, 500, errors.New(lang.Text(language, "TypeSafe 키 저장 실패"))
+	}
+	if before != input.Key {
+		c.signals.change(c.home, []string{"login"})
 	}
 	return consoleRow{}, 200, nil
 }
@@ -137,13 +148,22 @@ func (c *consoleControl) judgeSet(path string, data []byte) (consoleRow, int, er
 	defer c.mu.Unlock()
 	dir := settingsDir()
 	if path == "/judge/delete" {
-		if err := os.Remove(filepath.Join(dir, "typesafe-auth.json")); err != nil && !os.IsNotExist(err) {
-			return nil, 500, errors.New(lang.Text(language, "TypeSafe 키 삭제 실패"))
+		before := readJudgeKey(dir)
+		if err := os.Remove(filepath.Join(dir, "typesafe-auth.json")); err != nil {
+			if !os.IsNotExist(err) {
+				return nil, 500, errors.New(lang.Text(language, "TypeSafe 키 삭제 실패"))
+			}
+		} else if before != "" {
+			c.signals.change(c.home, []string{"login"})
 		}
 		return consoleRow{}, 200, nil
 	}
+	before := judgeEnabled(dir)
 	if writeConfigJSON(dir, "judge.json", map[string]bool{"enabled": *input.Enabled}) != nil {
 		return nil, 500, errors.New(lang.Text(language, "Jev 설정 저장 실패"))
+	}
+	if before != *input.Enabled {
+		c.signals.change(c.home, []string{"login"})
 	}
 	return consoleRow{"enabled": *input.Enabled}, 200, nil
 }

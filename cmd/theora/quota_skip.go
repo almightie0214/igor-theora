@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -149,6 +150,10 @@ func (p *fileProvider) useStore(ctx context.Context, s *store.Store) {
 		p.logger.Warn("read provider quotas", "error", err)
 		return
 	}
+	p.setQuotas(rows)
+}
+
+func (p *fileProvider) setQuotas(rows []store.Quota) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, row := range rows {
@@ -162,10 +167,21 @@ func (p *fileProvider) useStore(ctx context.Context, s *store.Store) {
 
 func (p *fileProvider) keepQueried(key string, q codex.Quota) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	before := p.quotas[key]
 	next := codex.Quota{Plan: q.Plan, Credits: q.Credits, CreditState: q.CreditState, Windows: append([]codex.QuotaWindow(nil), q.Windows...)}
 	if next.CreditState == "" {
-		next.CreditState = p.quotas[key].CreditState
+		next.CreditState = before.CreditState
 	}
 	p.quotas[key] = next
+	changed := !sameQuota(before, next)
+	p.mu.Unlock()
+	if changed {
+		accountChanged(p.dir)
+	}
+}
+
+func sameQuota(a, b codex.Quota) bool {
+	return a.Plan == b.Plan && a.Credits == b.Credits && a.CreditState == b.CreditState && slices.EqualFunc(a.Windows, b.Windows, func(x, y codex.QuotaWindow) bool {
+		return x.Label == y.Label && x.UsedPercent == y.UsedPercent && x.Severity == y.Severity && x.ResetsAt.Equal(y.ResetsAt)
+	})
 }
