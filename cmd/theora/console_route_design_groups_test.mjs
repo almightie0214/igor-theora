@@ -5,7 +5,7 @@ const {boot,run,flush,$,document,apiOverrides,requests,storage}=F;
 globalThis.document=document;
 globalThis.designViews=F.V;
 Object.defineProperty(globalThis,'location',{configurable:true,get:()=>F.location});
-globalThis.window={matchMedia:()=>({matches:false})};
+globalThis.window={matchMedia:()=>({matches:false}),addEventListener(){}};
 globalThis.localStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)};
 globalThis.ResizeObserver=class {observe(){}disconnect(){}};
 globalThis.MutationObserver=class {observe(){}disconnect(){}};

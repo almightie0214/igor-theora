@@ -53,6 +53,9 @@ data.engine.ui_page='new-page';run(`restartFault='/api/quotas'`);await refresh()
 console.log('PASS rebuild/error retention, restart status and persistent notices; revision-only and identical reconnect bases close ui notice without reload; page reloads once despite focus/dialog/write; quota/render errors remain errors');
 
 const {root,document:doc,Element}=await import('./restart_dom.mjs');
+const wideWindow={innerWidth:1024,innerHeight:768,matchMedia:()=>({matches:false}),addEventListener(){}};
+globalThis.window=wideWindow;
+Element.prototype.hasAttribute=function(name){return this.getAttribute(name)!==undefined;};
 const {create}=await import('./restart_design.mjs');
 const elementMatches=Element.prototype.matches;
 Element.prototype.matches=function(selector){return selector===':popover-open'?!!this.open:elementMatches.call(this,selector);};
@@ -148,7 +151,7 @@ console.log('PASS design 7 → 8 → new: same list/toggle, both scroll axes, ac
 {
  const savedDraftPreference=localStorage.getItem('theora.design.draft');
  const narrow={matches:true,listeners:[],addEventListener(t,fn){if(t==='change')this.listeners.push(fn);}};
-globalThis.window={innerWidth:390,innerHeight:844,matchMedia:q=>q==='(width < 1000px)'?narrow:{matches:false,addEventListener(){}}};
+globalThis.window={innerWidth:390,innerHeight:844,addEventListener(){},matchMedia:q=>q==='(width < 1000px)'?narrow:{matches:false,addEventListener(){}}};
 for(const id of [7,8])details.set(id,{chat:{...detail(id).chat,title:'Room '+id},turns:[{id:id*10,text:'Question '+id,answer:'Answer '+id,delivery:'done'}],drafts:[{id:'room-'+id,title:'Draft '+id,revision:id,goal_id:'',body:{design:'Draft '+id,tasks:[]}}]});
 root.replaceChildren();api=init();await draw(7);
 const list=()=>root.querySelector('.design-list'),body=()=>root.querySelector('.design-conversation'),draft=()=>root.querySelector('.design-draft');
@@ -294,7 +297,7 @@ console.log('PASS narrow panes keep the composer text and its attachment Blob th
  console.log('PASS narrow folds: chat usage and turn detail fold closed, opening a fold posts nothing, and a viewport change plus same-chat redraw keep the opened fold and its focus, composer text, attachment Blob and reading anchor');
 }
 localStorage.setItem('theora.design.draft',savedDraftPreference||'');
-globalThis.window=undefined;
+globalThis.window=wideWindow;
 console.log('PASS narrow panes: direct entry opens the body despite a stored draft; the list holds the composer text and selection, selects with the real route, returns focus to its trigger, keeps its place and active chat, keeps itself on a failed read and retries the same id');
 }
 records.clear();details.clear();errors=[];root.replaceChildren();api=init();await draw(7);input('chat seven');await attach();
