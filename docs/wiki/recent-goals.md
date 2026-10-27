@@ -26,6 +26,7 @@ description: 이 위키에 반영한 최근 Goal들이 무엇을 바꿨는지, �
 | `first-run-setup` (`git-guide`, `roles-empty`, `branch-choice`, `goal-review`) | Git 설치 안내와 재탐색, 빈 역할 기본값과 "처음 설정" 안내, 통합 브랜치 선택 | `core/gitops/repo.go`, `core/config/config.go`, `console_snapshot.go` | [[first-run-and-hosting]] |
 | `gh-default` (`gh-rules`, `gh-guide`, `goal-review`) | GitHub 작업은 gh 하나, 없으면 설치·로그인 안내와 다시 확인, 비서 기본 규칙에 gh 끝 명령 allow | `core/gitops/hosting.go`, `cmd/theora/run.go`, `core/config/assistant.go` | [[first-run-and-hosting]] |
 | `assistant-name` (`name-display`) | 대화 상대 이름을 설정 `assistant.name`으로, 없으면 `Theora`로 부른다 | `core/config/assistant.go`, `core/engine/contract_assistant_test.go` | [[design-chat]] |
+| `screen-terms` (`terms-display`) | 사람에게 보이는 글에서 역할은 화면 역할명, 채팅은 대화로 부른다. 화면 경계(Telegram `/status`, 받은편지함 조율자 행, 정지·한도 알림, 로그 요약, 보고자·검토 실패 안내, 넘김 대화, retro 카드 상담)와 agent의 `# Language` 용어 줄이 대상이고 저장 글·식별자는 원문 | `cmd/theora/telegram_status.go`의 `consoleRoleName`, `console_log_summary.go`, `console_snapshot.go`, `handover_chat.go`, `core/agent/loop.go`의 `languageSection`, `views.js.d/08-assistant-turn.js`의 `retroCardText` | [[screen-terms]] |
 
 ## 읽을 때 주의
 
