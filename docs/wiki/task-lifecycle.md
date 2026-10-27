@@ -18,7 +18,7 @@ Task 상태는 `pending`(선행 미완료), `ready`, `running`, `done`(`merged_c
 
 각 단계 진입은 새 run을 연다. 같은 `(goal, task, attempt, round, stage)`에 여러 run이 있을 수 있어 식별자는 정수 `runs.id`다.
 
-1. **prepare** — base는 `attemptHead`가 고르는 통합 head(upstream 있으면 remote-tracking, 없으면 `refs/theora/<branch>`)다. 등록 설계가 통합 head에 발행(`Design <goal>` commit)된 뒤에만 admission을 진행한다. 이전 attempt의 worktree는 확인 후 이어받는다 (`inherit.go`, `inherit_move.go`).
+1. **prepare** — base는 `attemptHead`가 고르는 통합 head(upstream의 remote-tracking head)다. 등록 설계가 통합 head에 발행(`Design <goal>` commit)된 뒤에만 admission을 진행한다. 이전 attempt의 worktree는 확인 후 이어받는다 (`inherit.go`, `inherit_move.go`).
 2. **implement** — implementer 루프. 성공하려면 `submit`이 필요하다. `delegate`로 같은 worktree의 독립 경로를 lane 1~4개에 맡길 수 있다(`lanes.go`). submit 때 직전 리뷰 지적에 `fixed`가 있으면 원인 판정(`cause_check.go`)이 한 번 돈다.
 3. **capture** — 엔진이 worktree 변경을 add·commit해 candidate로 기록한다. main head가 움직였으면 `capture_sync`로 병합한다. 충돌은 충돌 round로 보낸다 (`capture_sync.go`, `conflict*.go`).
 4. **gate** — base의 `theora.gate.json`으로 후보 tree를 검사한다. 파일이 없을 때만 gate 없이 리뷰로 가며 결과에 `gate: "absent"`를 남긴다 ([[gate-and-quality-rules]]).
