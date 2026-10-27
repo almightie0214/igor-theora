@@ -86,6 +86,10 @@ row('B',b[0].id).querySelector('time').focus();
 a[0].preview='다른 행의 새 글';
 await run('events.handlers.tables({data:JSON.stringify({project:"A",tables:["design_chats"]})})');await flush();
 assert.ok(document.activeElement===row('B',b[0].id).querySelector('time'),'a changed list must retain the focused timestamp in its own project');
+b[0].updated_at=localDate(year,month,day,7,45);
+await run('events.handlers.tables({data:JSON.stringify({project:"A",tables:["design_chats"]})})');await flush();
+assert.ok(document.activeElement===row('B',b[0].id).querySelector('time'),'updating the focused time must retain its focus');
+assert.equal(document.activeElement.getAttribute('datetime'),b[0].updated_at);
 
 const reads=countReads(),listNode=list(),composer=$('design-text');
 composer.value='keep this draft';composer.dispatchEvent({type:'input'});
