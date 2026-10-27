@@ -131,6 +131,7 @@
   }
   for(const key of [...folds])if(key.startsWith('queue:')&&!root.querySelector('[data-queue-bubble="'+key.slice(6)+'"]'))folds.delete(key);
   if(![...folds].some(key=>key.startsWith('queue:'))){queueOutside?.();queueOutside=null;}
+  for(const button of root.querySelectorAll('[data-photo-id]'))button.onclick=event=>{event.stopPropagation();openSentPhoto(button);};
   for(const button of root.querySelectorAll('[data-queue-action]')) {
    button.disabled=sending||!!accepted||!!data?.chat.registering_turn_id||(!!data?.chat.pending_choice&&button.dataset.queueAction!=='cancel');
    button.onclick=()=>queueAction(button.dataset.queueAction,Number(button.dataset.turn));
@@ -147,7 +148,7 @@
    bubble.setAttribute('aria-describedby','design-message-'+id);bubble.setAttribute('aria-expanded',String(always||open));bubble.setAttribute('aria-controls',actions.id);
   }
   bubble.onclick=event=>{
-   if(!touch||event.target.closest?.('a')||event.target.closest?.('[role=img]'))return;
+   if(!touch||['a','button','input','select','textarea','[role=button]','[role=img]'].some(selector=>{const node=event.target.closest?.(selector);return node&&node!==bubble;}))return;
    if(open)folds.delete('queue:'+id);else folds.add('queue:'+id);
    paintQueue(document);watchQueueActions();
   };

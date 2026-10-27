@@ -1,4 +1,9 @@
 {
+  "사진 보기": "View photo",
+  "이전 사진": "Previous photo",
+  "다음 사진": "Next photo",
+  "사진을 읽는 중입니다": "Loading photo",
+  "사진을 읽지 못했습니다": "Could not load photo",
   "보내는 중": "Sending",
   "전송 결과 미확인 · 눌러서 다시 확인": "Send result unconfirmed · Press to check again",
   "앞 메시지의 전송 결과를 먼저 확인하세요": "Check the previous message's send result first",
