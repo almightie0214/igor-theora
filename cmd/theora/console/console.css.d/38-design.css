@@ -76,7 +76,10 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-user>.design-bubble{width:85%}
 .design-bubble{min-width:0;max-width:100%;padding:8px 12px;border-radius:var(--r-lg);overflow-wrap:anywhere}
 .design-bubble.mine{background:var(--p-chat-message-bg)}
-.design-bubble.theirs{background:var(--p-chat-answer-bg)}
+.design-bubble.theirs{margin-right:24px;background:var(--p-chat-answer-bg)}
+/* Only the terminal block chain can collapse into the metadata boundary. */
+.design-bubble.theirs>[data-user],.design-bubble.theirs>div[data-user]>:last-child,.design-bubble.theirs>div[data-user]>blockquote:last-child blockquote> :last-child:not(blockquote:not(:last-child) *),.design-bubble.theirs>div[data-user]>blockquote:last-child> :last-child,.design-bubble.theirs>div[data-user]>:last-child li:last-child>:is(ul,ol):last-child:not(:is(ul,ol,blockquote):not(:last-child) *){margin-bottom:0}
+.design-bubble.theirs>.design-bubble-meta{margin-top:4px}
 .design-message{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
 .design-answer{display:flex;align-items:flex-start;gap:8px;margin-bottom:28px}
 .design-answer-column{flex:1;min-width:0;max-width:100%}
@@ -240,6 +243,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 @media (width >= 689px){
  .design-group:first-of-type>.design-group-head{margin-top:0}
 }
+@media (hover:hover) and (pointer:fine){.design-bubble.theirs .design-bubble-meta .design-fold{min-height:24px}}
 @media (width >= 689px) and (not (hover: none)) and (not (pointer: coarse)){
  /* Reserve the fixed controls, edit control, gaps and a usable text cell before allocating the project name. */
  .design-input{--entry-min:calc(16px + 16px + 84px + 36px + 20px);display:grid;grid-template-columns:minmax(0,auto) minmax(min(100%,var(--entry-min)),1fr);grid-template-rows:auto auto auto auto;padding-inline:max(var(--chat-pad),calc((100% - 880px)/2))}
@@ -320,6 +324,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .done-goal td[data-col=goal]>.chevron{position:absolute;left:6px;top:calc(50% - 8px)}
 :focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
 @media (width < 689px){
+ .design-bubble.theirs{margin-right:8px}
  .design-answer>.assistant-photo{display:none}
  .assistant-actions,.design-draft-heading,.design-draft .panel-tabs,.design-queue,.design-choice-meta,.design-queue-actions,.design-reasoning{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap}
  .assistant-actions>*,.design-draft-heading>*,.design-draft .panel-tabs>*,.design-queue>*,.design-choice-meta>*,.design-queue-actions>*,.design-reasoning>*{flex-shrink:0}
