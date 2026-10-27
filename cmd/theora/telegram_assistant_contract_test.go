@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
+	"net/http"
+	"net/http/httptest"
 
 	"strings"
 	"testing"
@@ -17,6 +20,85 @@ func TestTelegramChat(t *testing.T) {
 	t.Run("Approval", telegramChatApproval)
 	t.Run("ContextCommands", telegramChatContext)
 	t.Run("ScopeDefaults", telegramChatScope)
+	t.Run("Formatting", telegramChatFormatting)
+	t.Run("FormattingRejected", telegramChatFormatRejected)
+}
+
+func telegramChatFormatting(t *testing.T) {
+	b, s, api := newTelegramTest(t)
+	telegramBind(t, b, s)
+	ctx, at := contractContext(t), time.Now()
+	for i, row := range []struct{ raw, want string }{
+		{"**원인** `a<b` & <x>", "<b>원인</b> <code>a&lt;b</code> &amp; &lt;x&gt;"},
+		{"## 제목\n- 항목\n* 둘째", "<b>제목</b>\n• 항목\n• 둘째"},
+		{"짝 없는 **와 `표시", "짝 없는 **와 `표시"},
+		{"```**x**\n# 제목\n[글](https://e.x)```", "<pre>**x**\n# 제목\n[글](https://e.x)</pre>"},
+		{"`**x** # 제목 [글](https://e.x)`", "<code>**x** # 제목 [글](https://e.x)</code>"},
+		{"**`x` [글](https://e.x)**", "<b>`x` [글](https://e.x)</b>"},
+		{"# `x` [글](https://e.x)", "<b>`x` [글](https://e.x)</b>"},
+		{"[글](javascript:alert) [<글>](https://e.x/\"?a=1&b=2)", "[글](javascript:alert) <a href=\"https://e.x/&#34;?a=1&amp;b=2\">&lt;글&gt;</a>"},
+		{"[글](https://e.x/a b) [글](https://e.x/a\t)", "[글](https://e.x/a b) [글](https://e.x/a\t)"},
+		{"```미완성", "```미완성"},
+	} {
+		turn, err := s.AcceptAssistantTelegram(ctx, 42, int64(i+1), "질문", "", "sandbox", nil, at)
+		designOK(t, err)
+		designOK(t, s.AnswerDesignTurn(ctx, turn, 0, row.raw, store.DesignTurnMeta{}, at))
+		designOK(t, b.notify(ctx, s))
+		last := api.sends[len(api.sends)-1]
+		if last["parse_mode"] != "HTML" || last["text"] != row.want {
+			t.Fatal(row.raw, last, row.want)
+		}
+	}
+	turn, err := s.AcceptAssistantTelegram(ctx, 42, 99, "긴 답", "", "sandbox", nil, at)
+	designOK(t, err)
+	designOK(t, s.AnswerDesignTurn(ctx, turn, 0, "```"+strings.Repeat("가", 4500)+"```", store.DesignTurnMeta{}, at))
+	designOK(t, b.notify(ctx, s))
+	last := api.sends[len(api.sends)-1]["text"].(string)
+	if !strings.HasPrefix(last, "<pre>") || !strings.HasSuffix(last, "</pre>… 전체는 콘솔 대화 화면") {
+		t.Fatal(last)
+	}
+}
+
+func telegramChatFormatRejected(t *testing.T) {
+	for _, description := range []string{"Bad Request: can't parse entities: unsupported start tag", "Bad Request: chat not found"} {
+		t.Run(description, func(t *testing.T) {
+			b, s, _ := newTelegramTest(t)
+			telegramBind(t, b, s)
+			var sends []consoleRow
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var in consoleRow
+				if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+					t.Error(err)
+				}
+				sends = append(sends, in)
+				if len(sends) == 1 {
+					w.WriteHeader(400)
+					_ = json.NewEncoder(w).Encode(consoleRow{"ok": false, "error_code": 400, "description": description})
+					return
+				}
+				fmt.Fprint(w, `{"ok":true,"result":{"message_id":1}}`)
+			}))
+			defer server.Close()
+			b.base = server.URL
+			ctx, at := contractContext(t), time.Now()
+			turn, err := s.AcceptAssistantTelegram(ctx, 42, 1, "질문", "", "sandbox", nil, at)
+			designOK(t, err)
+			designOK(t, s.AnswerDesignTurn(ctx, turn, 0, "**원인** <x>", store.DesignTurnMeta{}, at))
+			err = b.notify(ctx, s)
+			format := strings.Contains(description, "can't parse entities")
+			if format {
+				designOK(t, err)
+			} else if err == nil {
+				t.Fatal("non-format rejection ignored")
+			}
+			if len(sends) != 1+boolCount(format) || sends[0]["parse_mode"] != "HTML" {
+				t.Fatal(sends)
+			}
+			if format && (sends[1]["parse_mode"] != nil || sends[1]["text"] != "**원인** <x>") {
+				t.Fatal(sends)
+			}
+		})
+	}
 }
 
 func telegramChatScope(t *testing.T) {
@@ -114,6 +196,12 @@ func telegramChatInput(t *testing.T) {
 	})
 }
 
+func telegramChatPlainCard(t *testing.T, card consoleRow) {
+	if card["parse_mode"] != nil {
+		t.Fatal("approval must remain plain text", card)
+	}
+}
+
 func telegramChatApproval(t *testing.T) {
 	testHome(t)
 	for _, tc := range []struct{ name, state, text, want, reply string }{
@@ -136,6 +224,7 @@ func telegramChatApproval(t *testing.T) {
 			}
 			designOK(t, b.notify(ctx, s))
 			designOK(t, b.notify(ctx, s))
+			telegramChatPlainCard(t, api.sends[0])
 			if len(api.sends) != 2 || api.sends[0]["reply_markup"] == nil {
 				t.Fatal(api.sends)
 			}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -138,6 +139,9 @@ func (e *Engine) assistantStartTaint(ctx context.Context, runID int64, a *agent.
 	if err != nil {
 		return err
 	}
+	if err := e.assistantHandover(ctx, a, chat, id, deliveries); err != nil {
+		return err
+	}
 	for _, turn := range deliveries {
 		if kind, ok := untrustedInput(turn.RequestID); turn.ID == id && ok {
 			a.Tainted = true
@@ -162,6 +166,37 @@ func (e *Engine) assistantStartTaint(ctx context.Context, runID int64, a *agent.
 			a.Tainted = true
 			return e.writeNote(ctx, runID, map[string]any{"assistant_taint": "history"})
 		}
+	}
+	return nil
+}
+
+func (e *Engine) assistantHandover(ctx context.Context, a *agent.Assistant, chat, id int64, turns []store.DesignDelivery) error {
+	for _, turn := range turns {
+		if turn.ChatID != chat || !strings.HasPrefix(turn.RequestID, "handover:") {
+			continue
+		}
+		key := strings.Split(turn.RequestID, ":")
+		if len(key) != 3 {
+			continue
+		}
+		task := strings.Split(key[1], "/")
+		run, err := strconv.ParseInt(key[2], 10, 64)
+		if len(task) != 2 || task[0] == "" || task[1] == "" || err != nil || run <= 0 {
+			continue
+		}
+		owned, err := e.deps.Store.HasTelegramMessage(ctx, fmt.Sprintf("handover-chat:%d", chat))
+		if err != nil || !owned {
+			return err
+		}
+		a.Handover = turn.RequestID
+		a.Told = func(ctx context.Context) error {
+			writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			return e.deps.Store.SaveTelegramMessage(writeCtx, store.TelegramMessage{
+				Key: fmt.Sprintf("handover-told:%d", id), Task: graph.TaskRef{GoalID: task[0], ID: task[1]}, SentAt: e.deps.Clock.Now(),
+			})
+		}
+		return nil
 	}
 	return nil
 }

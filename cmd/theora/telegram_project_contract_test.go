@@ -140,13 +140,14 @@ func telegramNoticeCommits(t *testing.T) {
 	designOK(t, err)
 	defer listener.Close()
 	w.bot.wake = listener.Addr().String()
+	telegramWatchAnswer(w, w.other, w.b, run)
 	w.commit(w.b)
 	events := w.next()
 	w.expect(events, "version", w.b)
 	w.expect(events, "check", w.b)
 	conn := acceptTestConnection(t, listener)
 	designOK(t, conn.Close())
-	key := fmt.Sprintf("input:g/t:%d", run)
+	key := fmt.Sprintf("handover-sent:g/t:%d", run)
 	for _, s := range []*store.Store{w.home, w.other, w.third} {
 		found, err := s.HasTelegramMessage(w.ctx, key)
 		designOK(t, err)
@@ -155,7 +156,7 @@ func telegramNoticeCommits(t *testing.T) {
 		}
 	}
 	sends := w.sent()
-	if len(sends) != 1 || sends[0]["text"] != "❓ T-5 | task · B\n사람 선택\n이 메시지에 답장하면 답변으로 기록됩니다" {
+	if len(sends) != 1 || sends[0]["text"] != "🧭 T-5 | task · B 넘김 처리\n처리했습니다\n이 메시지에 답장하면 이 대화로 이어집니다" {
 		t.Fatal(sends)
 	}
 	for _, s := range []*store.Store{w.home, w.other} {
@@ -181,7 +182,7 @@ func telegramNoticeCommits(t *testing.T) {
 	w.expect(events, "check")
 	w.expect(events, "version")
 	w.expect(w.tick(), "check")
-	telegramNoticeAskAgain(t, w.other)
+	telegramNoticeAskAgain(t, w)
 	w.expect(w.tick(), "check", w.b)
 	sends = w.sent()
 	if len(sends) != 2 {
@@ -194,7 +195,7 @@ func telegramNoticeSnapshot(w *telegramWatchCase) {
 	t := w.t
 	// Registry edits without a list signal must not change labels in the commit path.
 	writeConsoleSourceRegistry(t, w.homeDir, []projectEntry{{Name: "renamed-A", Path: w.bot.project, Prefix: "XA"}, {Name: "renamed-B", Path: w.b, Prefix: "XB"}})
-	telegramNoticeAskAgain(t, w.other)
+	telegramNoticeAskAgain(t, w)
 	seedStatusFixGoal(t, w.other, "done")
 	w.commit(w.b)
 	w.expect(w.next(), "check", w.b)
@@ -206,7 +207,7 @@ func telegramNoticeSnapshot(w *telegramWatchCase) {
 	for _, send := range sends[2:] {
 		text := send["text"].(string)
 		goal = goal || strings.HasPrefix(text, "✅ BB-")
-		question = question || strings.HasPrefix(text, "❓ T-5 | task · B\n")
+		question = question || strings.HasPrefix(text, "🧭 T-5 | task · B 넘김 처리\n")
 		if strings.Contains(text, "renamed") {
 			t.Fatal("candidate reread registry", text)
 		}
@@ -216,7 +217,8 @@ func telegramNoticeSnapshot(w *telegramWatchCase) {
 	}
 }
 
-func telegramNoticeAskAgain(t *testing.T, s *store.Store) {
+func telegramNoticeAskAgain(t *testing.T, w *telegramWatchCase) {
+	s := w.other
 	ctx := contractContext(t)
 	ref := graph.TaskRef{GoalID: "g", ID: "t"}
 	designOK(t, s.Answer(ctx, ref, "A로 진행", "human"))
@@ -224,13 +226,23 @@ func telegramNoticeAskAgain(t *testing.T, s *store.Store) {
 	id := seedRun(t, s, "implement", 1)
 	designOK(t, s.FinishRun(ctx, id, "failed", graph.NeedsInput, `{}`, store.Usage{}, time.Now()))
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "새 질문", MaxAttempts: 1})
-	telegramEscalate(t, s)
+	run := telegramEscalate(t, s)
+	telegramWatchAnswer(w, s, w.b, run)
+}
+
+func telegramWatchAnswer(w *telegramWatchCase, s *store.Store, project string, run int64) {
+	t := w.t
+	designOK(t, w.bot.openHandoverChats(w.ctx, s, project))
+	turn, err := s.HandoverTurn(w.ctx, fmt.Sprintf("handover:g/t:%d", run))
+	designOK(t, err)
+	designOK(t, s.AnswerDesignTurn(w.ctx, turn.ID, 0, "처리했습니다", store.DesignTurnMeta{}, time.Now()))
+	designOK(t, s.SaveTelegramMessage(w.ctx, store.TelegramMessage{Key: fmt.Sprintf("handover-told:%d", turn.ID), SentAt: time.Now()}))
 }
 
 func telegramNoticeSession(t *testing.T) {
 	w := newTelegramWatchCase(t, false)
 	telegramAsked(t, w.other)
-	telegramEscalate(t, w.other)
+	run := telegramEscalate(t, w.other)
 	armed, reached, release := make(chan struct{}, 1), make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	defer once.Do(func() { close(release) })
@@ -252,6 +264,7 @@ func telegramNoticeSession(t *testing.T) {
 	if len(w.sent()) != 0 {
 		t.Fatal(w.sent())
 	}
+	telegramWatchAnswer(w, w.other, w.b, run)
 	before, err := w.other.DataVersion(w.ctx)
 	designOK(t, err)
 	armed <- struct{}{}
@@ -280,12 +293,13 @@ func telegramNoticeFailure(t *testing.T) {
 	w.next()
 	telegramAsked(t, w.other)
 	run := telegramEscalate(t, w.other)
+	telegramWatchAnswer(w, w.other, w.b, run)
 	w.api.mu.Lock()
 	w.api.status = 500
 	w.api.mu.Unlock()
 	w.commit(w.b)
 	w.expect(w.next(), "check", w.b)
-	key := fmt.Sprintf("input:g/t:%d", run)
+	key := fmt.Sprintf("handover-sent:g/t:%d", run)
 	found, err := w.other.HasTelegramMessage(w.ctx, key)
 	designOK(t, err)
 	if found {
@@ -385,13 +399,13 @@ func telegramNoticeFallback(t *testing.T, state string) {
 	telegramWait(t, ctx, idle, "fallback check")
 	chats, err := s.DesignChats(ctx)
 	designOK(t, err)
-	if len(chats) != 1 || len(api.sends) != 1 || api.sends[0]["text"] != "❓ T-5 | task\n사람 선택\n이 메시지에 답장하면 답변으로 기록됩니다" {
+	if len(chats) != 1 || len(api.sends) != 0 {
 		t.Fatal(chats, api.sends)
 	}
 	seedStatusFixGoal(t, s, "done")
 	b.signals.committed(b.project, []string{"tasks"})
 	telegramWait(t, ctx, idle, "fallback goal check")
-	if len(api.sends) != 2 || !strings.HasPrefix(api.sends[1]["text"].(string), "✅ G-") {
+	if len(api.sends) != 1 || !strings.HasPrefix(api.sends[0]["text"].(string), "✅ G-") {
 		t.Fatal(api.sends)
 	}
 	cancel()

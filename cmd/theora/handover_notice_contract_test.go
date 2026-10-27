@@ -20,7 +20,7 @@ func TestHandoverNotice(t *testing.T) {
 	for _, source := range []string{"analysis", "handover output", "telegram output"} {
 		t.Run("reply/"+source, func(t *testing.T) { handoverNoticeReply(t, source) })
 	}
-	for _, state := range []string{"answered", "new Maestro running", "deleted"} {
+	for _, state := range []string{"answered", "new Maestro running", "deleted", "told", "closed"} {
 		t.Run("changed during send/"+state, func(t *testing.T) { handoverNoticeChanged(t, state) })
 		t.Run("changed behind reply/"+state, func(t *testing.T) { handoverNoticeBehindReply(t, state, false) })
 		if state != "new Maestro running" {
@@ -36,6 +36,151 @@ func TestHandoverNotice(t *testing.T) {
 	t.Run("busy queue", handoverNoticeQueue)
 	t.Run("inbox", handoverNoticeInbox)
 	t.Run("question reply", handoverNoticeQuestion)
+	for _, state := range []string{"first sent", "first continued", "done before finish", "later sent", "external tell", "paused", "paused sent", "paused external", "paused resolved", "closed sent"} {
+		t.Run("outcome/"+state, func(t *testing.T) { handoverNoticeOutcome(t, state) })
+	}
+	for _, kind := range []string{"question", "gate"} {
+		for _, opened := range []bool{false, true} {
+			t.Run(fmt.Sprintf("suppression/%s/%t", kind, opened), func(t *testing.T) { handoverNoticeSuppression(t, kind, opened) })
+		}
+	}
+}
+
+func handoverNoticeOutcome(t *testing.T, state string) {
+	b, s, api := newTelegramTest(t)
+	ctx, at := contractContext(t), time.Now().Truncate(time.Second)
+	telegramBind(t, b, s)
+	turn, key := handoverNoticeOutcomeState(t, b, s, state, at)
+	ref := graph.TaskRef{GoalID: "g", ID: "t"}
+	task, err := s.Task(ctx, ref)
+	designOK(t, err)
+	notices, err := telegramHandoverNotice(ctx, s, task, state == "closed sent")
+	designOK(t, err)
+	want := map[string]bool{"first sent": true, "first continued": true, "done before finish": true, "paused": true}[state]
+	if len(notices) != boolCount(want) {
+		t.Fatal(state, notices)
+	}
+	if !want {
+		return
+	}
+	cfg, session, _ := b.sendSession()
+	for i := 0; i < 2; i++ {
+		_, err := b.sendNotice(ctx, s, notices[0], cfg, session)
+		designOK(t, err)
+	}
+	if len(api.sends) != 1 {
+		t.Fatal("duplicate report", api.sends)
+	}
+	if state != "paused" {
+		if !strings.HasPrefix(notices[0].text, "🧭 T-5 | task 넘김 처리\n") || !strings.Contains(api.sends[0]["text"].(string), "<b>원인</b>") {
+			t.Fatal(notices, api.sends)
+		}
+		return
+	}
+	if !strings.HasPrefix(notices[0].key, "handover-paused:") || !strings.Contains(notices[0].text, "비서 대화가 멈췄습니다\n사람 선택") {
+		t.Fatal(notices)
+	}
+	handoverNoticeSendReply(t, b, s, 1, 77, "다시 처리해")
+	_, turns, err := s.DesignChat(ctx, turn.ChatID)
+	designOK(t, err)
+	if len(turns) != 2 || turns[1].Text != "다시 처리해" {
+		t.Fatal("paused report reply missed original chat", turns)
+	}
+	designOK(t, s.AnswerDesignTurn(ctx, turn.ID, 0, "처리했습니다", store.DesignTurnMeta{}, at))
+	designOK(t, s.SaveTelegramMessage(ctx, store.TelegramMessage{Key: fmt.Sprintf("handover-told:%d", turn.ID), SentAt: at}))
+	notices, err = telegramHandoverNotice(ctx, s, task, false)
+	designOK(t, err)
+	if len(notices) != 1 || notices[0].key != "handover-sent:"+strings.TrimPrefix(key, "handover:") {
+		t.Fatal(notices)
+	}
+	_, err = b.sendNotice(ctx, s, notices[0], cfg, session)
+	designOK(t, err)
+	if len(api.sends) != 2 {
+		t.Fatal("finished turn after pause did not report", api.sends)
+	}
+}
+
+func handoverNoticeOutcomeState(t *testing.T, b *telegramBot, s *store.Store, state string, at time.Time) (store.DesignTurn, string) {
+	ctx := contractContext(t)
+	turn, key := handoverNoticeStart(t, b, s)
+	ref := graph.TaskRef{GoalID: "g", ID: "t"}
+	paused := strings.HasPrefix(state, "paused")
+	told := map[string]bool{"first sent": true, "first continued": true, "done before finish": true, "closed sent": true, "paused sent": true}[state]
+	if state == "first continued" {
+		for i := 0; i < 2; i++ {
+			run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
+			designOK(t, err)
+			designOK(t, s.SetDesignTurnRun(ctx, turn.ID, run))
+			turn.RunID = run
+			designOK(t, s.FinishRun(ctx, run, "failed", graph.Interrupted, `{}`, store.Usage{}, at))
+		}
+	}
+	if told {
+		designOK(t, s.SaveTelegramMessage(ctx, store.TelegramMessage{Key: fmt.Sprintf("handover-told:%d", turn.ID), SentAt: at}))
+	}
+	if state == "done before finish" {
+		_, err := compareDB(t, b.project).ExecContext(ctx, `UPDATE tasks SET status='done',blocked_reason='' WHERE goal_id='g' AND id='t'`)
+		designOK(t, err)
+	}
+	if !paused {
+		designOK(t, s.AnswerDesignTurn(ctx, turn.ID, turn.RunID, "**원인** 처리했습니다", store.DesignTurnMeta{}, at))
+	}
+	if state == "later sent" {
+		_, next, err := s.AddDesignTurn(ctx, turn.ChatID, store.DesignTurnInput{Text: "수정 지시", RequestID: "later"}, at)
+		designOK(t, err)
+		designOK(t, s.SaveTelegramMessage(ctx, store.TelegramMessage{Key: fmt.Sprintf("handover-told:%d", next), SentAt: at}))
+	}
+	if state == "later sent" || state == "external tell" || state == "paused external" {
+		designOK(t, s.Tell(ctx, ref, "진행하세요", "human"))
+	}
+	if state == "paused resolved" {
+		designOK(t, s.Answer(ctx, ref, "진행", "human"))
+	}
+	if state == "closed sent" {
+		_, err := s.CloseGoal(ctx, "g", "닫음", "human")
+		designOK(t, err)
+	}
+	if paused {
+		designOK(t, s.PauseDesignQueue(ctx, turn.ChatID))
+	}
+	return turn, key
+}
+
+func handoverNoticeSuppression(t *testing.T, kind string, opened bool) {
+	b, s, api := newTelegramTest(t)
+	ctx := contractContext(t)
+	telegramBind(t, b, s)
+	var blocking int64
+	if kind == "gate" {
+		_, blocking = telegramGateBlocked(t, s)
+	} else {
+		_, blocking = telegramAsked(t, s)
+	}
+	telegramEscalate(t, s)
+	if opened {
+		designOK(t, b.openHandoverChats(ctx, s))
+	}
+	designOK(t, s.AppendEvent(ctx, blocking, "note", `{"maestro":"limit reached"}`, time.Now()))
+	designOK(t, b.notify(ctx, s))
+	var plain, limit int
+	for _, send := range api.sends {
+		text := send["text"].(string)
+		if strings.Contains(text, "Maestro 한도 도달") {
+			limit++
+		} else {
+			plain++
+		}
+	}
+	want := 1
+	if kind == "gate" {
+		want = 2
+	}
+	if opened {
+		want = 0
+	}
+	if plain != want || limit != 1 {
+		t.Fatal(kind, opened, api.sends)
+	}
 }
 
 func handoverNoticeProjectLabel(t *testing.T, extra int) {
@@ -45,7 +190,7 @@ func handoverNoticeProjectLabel(t *testing.T, extra int) {
 	ctx := contractContext(t)
 	footer := "\n이 메시지에 답장하면 이 대화로 이어집니다"
 	answer := "원인"
-	width := 4000 - len([]rune("🧭 T-5 | task ·  비서 분석\n"+answer+footer)) + extra
+	width := 4000 - len([]rune("🧭 T-5 | task ·  넘김 처리\n"+answer+footer)) + extra
 	if extra == 4000 {
 		width = 4000
 	}
@@ -59,6 +204,7 @@ func handoverNoticeProjectLabel(t *testing.T, extra int) {
 	turn, err := s.HandoverTurn(ctx, key)
 	designOK(t, err)
 	designOK(t, s.AnswerDesignTurn(ctx, turn.ID, 0, answer, store.DesignTurnMeta{}, time.Now()))
+	designOK(t, s.SaveTelegramMessage(ctx, store.TelegramMessage{Key: fmt.Sprintf("handover-told:%d", turn.ID), SentAt: time.Now()}))
 	source := telegramNoticeSource(project)
 	notices, err := telegramProjectCandidates(ctx, s, source, 42, time.Now())
 	designOK(t, err)
@@ -72,7 +218,7 @@ func handoverNoticeProjectLabel(t *testing.T, extra int) {
 		t.Fatal("project analysis lost its label, reply guidance or length bound", len([]rune(analysis)))
 	}
 	if extra == 0 {
-		if analysis != "🧭 T-5 | task · "+name+" 비서 분석\n"+answer+footer {
+		if analysis != "🧭 T-5 | task · "+name+" 넘김 처리\n"+answer+footer {
 			t.Fatal("an analysis at the limit was clipped")
 		}
 	} else if !strings.HasSuffix(analysis, "… 전체는 콘솔 대화 화면"+footer) {
@@ -80,7 +226,7 @@ func handoverNoticeProjectLabel(t *testing.T, extra int) {
 	}
 	more, err := b.notifyProject(ctx, s, source)
 	designOK(t, err)
-	if !more || len(api.sends) != 2 || api.sends[1]["text"] != analysis {
+	if !more || len(api.sends) != 1 || api.sends[0]["text"] != analysis {
 		t.Fatal("bounded project candidate did not reach Telegram", more, api.sends)
 	}
 }
@@ -139,7 +285,7 @@ func handoverNoticeDelivery(t *testing.T, state string) {
 	var analyses []string
 	for _, sent := range api.sends {
 		text := sent["text"].(string)
-		if strings.HasPrefix(text, "🧭 T-5 | task 비서 분석\n") {
+		if strings.HasPrefix(text, "❓ T-5 | task 넘김 처리 못 함\n") {
 			analyses = append(analyses, text)
 		}
 	}
@@ -158,8 +304,8 @@ func handoverNoticeDelivery(t *testing.T, state string) {
 }
 
 func handoverNoticeContents(t *testing.T, api *telegramFixture, text, state, answer string) {
-	if len(api.sends) != 2 || !strings.HasPrefix(api.sends[0]["text"].(string), "❓ T-5 | task\n") {
-		t.Fatal("original question must precede analysis", api.sends)
+	if len(api.sends) != 1 || api.sends[0]["parse_mode"] != "HTML" {
+		t.Fatal("only the formatted result should be sent", api.sends)
 	}
 	if !strings.HasSuffix(text, "\n이 메시지에 답장하면 이 대화로 이어집니다") {
 		t.Fatal(text)
@@ -168,8 +314,13 @@ func handoverNoticeContents(t *testing.T, api *telegramFixture, text, state, ans
 		if len([]rune(text)) != 4000 || !strings.Contains(text, "… 전체는 콘솔 대화 화면") {
 			t.Fatal("long analysis lost clipping or console guidance", len([]rune(text)))
 		}
-	} else if text != "🧭 T-5 | task 비서 분석\n"+answer+"\n이 메시지에 답장하면 이 대화로 이어집니다" {
-		t.Fatal(text)
+	} else {
+		if state == "error" {
+			answer += "\n사람 선택"
+		}
+		if text != "❓ T-5 | task 넘김 처리 못 함\n"+answer+"\n이 메시지에 답장하면 이 대화로 이어집니다" {
+			t.Fatal(text)
+		}
 	}
 }
 
@@ -256,11 +407,22 @@ func handoverNoticeChanged(t *testing.T, state string) {
 	designOK(t, s.AnswerDesignTurn(ctx, turn.ID, 0, "원인", store.DesignTurnMeta{}, time.Now()))
 	hold := api.holdSends()
 	t.Cleanup(func() { api.releaseSends(hold) })
+	accepted := make(chan struct{})
+	cfg, session, _ := b.sendSession()
+	go func() {
+		b.accept(ctx, s, b.session, telegramUpdate{Message: &telegramMessage{ID: 100, Chat: telegramChat{ID: 42}, Text: "/status"}})
+		close(accepted)
+	}()
+	telegramWait(t, ctx, hold.entered, "the status send")
 	done := make(chan error, 1)
-	go func() { done <- b.notify(ctx, s) }()
-	telegramWait(t, ctx, hold.entered, "the original question send")
+	task, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
+	designOK(t, err)
+	notices, err := telegramHandoverNotice(ctx, s, task, false)
+	designOK(t, err)
+	go func() { _, err := b.sendNotice(ctx, s, notices[0], cfg, session); done <- err }()
 	handoverNoticeExpire(t, s, turn, state)
 	api.releaseSends(hold)
+	telegramWait(t, ctx, accepted, "status completion")
 	designOK(t, telegramWait(t, ctx, done, "notification completion"))
 	recorded, err := s.HasTelegramMessage(ctx, "handover-sent:"+strings.TrimPrefix(key, "handover:"))
 	designOK(t, err)
@@ -342,7 +504,9 @@ func handoverNoticeBehindReply(t *testing.T, state string, held bool) {
 
 func handoverNoticeExpire(t *testing.T, s *store.Store, turn store.DesignTurn, state string) {
 	ctx := contractContext(t)
-	if state == "deleted" {
+	if state == "told" {
+		designOK(t, s.SaveTelegramMessage(ctx, store.TelegramMessage{Key: fmt.Sprintf("handover-told:%d", turn.ID), SentAt: time.Now()}))
+	} else if state == "deleted" {
 		designOK(t, s.DeleteDesignChat(ctx, turn.ChatID))
 	} else {
 		handoverChatChange(t, s, graph.TaskRef{GoalID: "g", ID: "t"}, state)
@@ -359,7 +523,7 @@ func handoverNoticeQueue(t *testing.T) {
 	designOK(t, b.notify(ctx, s))
 	_, _, err := s.AddDesignTurn(ctx, turn.ChatID, store.DesignTurnInput{Text: "먼저 처리할 글", Mode: "queue", RequestID: "console-first"}, at)
 	designOK(t, err)
-	handoverNoticeSendReply(t, b, s, 2, 50, "뒤에 처리")
+	handoverNoticeSendReply(t, b, s, 1, 50, "뒤에 처리")
 	deliveries, err := s.DesignDeliveries(ctx, turn.ChatID)
 	designOK(t, err)
 	if len(deliveries) != 3 || deliveries[2].Text != "뒤에 처리" || deliveries[2].Delivery != "queued" {
@@ -371,7 +535,7 @@ func handoverNoticeQueue(t *testing.T) {
 		t.Fatal("conversation reply also became a briefing")
 	}
 	designOK(t, s.PauseDesignQueue(ctx, turn.ChatID))
-	handoverNoticeSendReply(t, b, s, 2, 50, "뒤에 처리")
+	handoverNoticeSendReply(t, b, s, 1, 50, "뒤에 처리")
 	pending, err := s.PendingDesignTurns(ctx)
 	designOK(t, err)
 	if len(pending) != 0 {
@@ -433,7 +597,12 @@ func handoverNoticeQuestion(t *testing.T) {
 	b, s, api := newTelegramTest(t)
 	ctx := contractContext(t)
 	telegramBind(t, b, s)
-	turn, _ := handoverNoticeStart(t, b, s)
+	telegramAsked(t, s)
+	run := telegramEscalate(t, s)
+	designOK(t, b.notify(ctx, s))
+	designOK(t, b.openHandoverChats(ctx, s))
+	turn, err := s.HandoverTurn(ctx, fmt.Sprintf("handover:g/t:%d", run))
+	designOK(t, err)
 	designOK(t, s.AnswerDesignTurn(ctx, turn.ID, 0, "원인", store.DesignTurnMeta{}, time.Now()))
 	designOK(t, b.notify(ctx, s))
 	handoverNoticeSendReply(t, b, s, 1, 90, "A로 진행")
