@@ -27,7 +27,7 @@ func assetRelative(name, prefix string) (string, error) {
 		return "", err
 	}
 	for _, part := range strings.Split(rel, "/") {
-		if strings.HasPrefix(part, ".asset-") || part == "." || part == "" {
+		if part == "." || part == "" {
 			return "", pathDenial("invalid asset path")
 		}
 	}
@@ -41,6 +41,9 @@ func assetPath(spec Spec, name string) (string, string, error) {
 			return "", "", pathDenial("candidate access is unavailable for this role")
 		}
 		rel, err := assetRelative(name, "{assets}")
+		if err == nil && assetStagePath(rel) {
+			return "", "", pathDenial("candidate staging is unavailable")
+		}
 		return spec.AssetRoot, rel, err
 	}
 	rel, err := assetRelative(name, "{tools}")
@@ -53,6 +56,25 @@ func assetPath(spec Spec, name string) (string, string, error) {
 	}
 	base, rest, err := toolAssetDir(spec, parts)
 	return base, rest, err
+}
+
+func assetStageParent(parts []string) bool {
+	if len(parts) != 2 && len(parts) != 3 {
+		return false
+	}
+	kind := strings.TrimRight(parts[0], " .")
+	return len(parts) == 2 && strings.EqualFold(kind, "tools") ||
+		len(parts) == 3 && strings.EqualFold(kind, "skills")
+}
+
+func assetStagePath(rel string) bool {
+	parts := strings.Split(rel, "/")
+	for i, part := range parts {
+		if assetStageParent(parts[:i]) && strings.HasPrefix(strings.ToLower(part), ".asset-") {
+			return true
+		}
+	}
+	return false
 }
 
 func toolAssetDir(spec Spec, parts []string) (string, string, error) {
@@ -150,8 +172,9 @@ func assetFileTool(spec Spec, args toolArguments, name string, budget int) (stri
 			return "", err
 		}
 		filtered := names[:0]
+		stageParent := strings.HasPrefix(args.Path, "{assets}/") && assetStageParent(strings.Split(filepath.ToSlash(rel), "/"))
 		for _, n := range names {
-			if !strings.HasPrefix(n, ".asset-") {
+			if !stageParent || !strings.HasPrefix(strings.ToLower(n), ".asset-") {
 				filtered = append(filtered, listName(n))
 			}
 		}

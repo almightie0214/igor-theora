@@ -38,10 +38,11 @@ func TestAssetAccess(t *testing.T) {
 	checkAssetDenials(t, s, digest)
 	checkAssetVersions(t, s, digest)
 	checkAssetSavedNow(t)
+	checkAssetStagePaths(t)
 }
 
 func checkAssetSavedNow(t *testing.T) {
-	save := call("save_tool", `{"name":"fresh","description":"test","files":[{"path":"src.txt","content":"fresh content"}]}`)
+	save := call("save_tool", `{"name":"fresh","description":"test","files":[{"path":"src.txt","content":"fresh content"},{"path":".asset-config.json","content":"saved content"},{"path":".asset-dir/inner","content":"nested content"}]}`)
 	read := call("read_file", `{"path":"{tools}/fresh/src.txt"}`)
 	s, p := skillRunSpec(t, "implementer", response(save), response(read), response(call("submit", `{"summary":"done","tests_run":[]}`)))
 	s.AssetRoot, s.AssetHome = filepath.Join(t.TempDir(), "owner"), t.TempDir()
@@ -51,6 +52,55 @@ func checkAssetSavedNow(t *testing.T) {
 	}
 	if out := skillOutput(t, p.requests[2].Items, "read_file"); !strings.Contains(out, "fresh content") {
 		t.Fatalf("saved candidate not immediately readable: %q", out)
+	}
+	entries, err := os.ReadDir(filepath.Join(s.AssetRoot, "tools", "fresh"))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("candidate: %v %v", entries, err)
+	}
+	digest := entries[0].Name()
+	putSkillText(t, filepath.Join(s.AssetHome, "tools", "shared", ".asset-config.json"), "home content")
+	for _, tc := range []struct{ tool, path, want string }{
+		{"read_file", "{assets}/tools/fresh/" + digest + "/.asset-config.json", "saved content"},
+		{"read_file", "{tools}/fresh/.asset-config.json", "saved content"},
+		{"read_file", "{tools}/fresh/.asset-dir/inner", "nested content"},
+		{"list_dir", "{tools}/fresh", ".asset-config.json"},
+		{"list_dir", "{assets}/tools/fresh/" + digest, ".asset-dir/"},
+		{"read_file", "{tools}/shared/.asset-config.json", "home content"},
+		{"list_dir", "{tools}/shared", ".asset-config.json"},
+	} {
+		out, denied := invokeTool(t, s, tc.tool, map[string]any{"path": tc.path})
+		if denied || !strings.Contains(out, tc.want) {
+			t.Fatalf("%s %s: %q", tc.tool, tc.path, out)
+		}
+	}
+	var got []string
+	s.executor = &scriptedExecutor{run: func(_ context.Context, _ string, argv []string, _ gate.Options) (gate.CommandResult, error) {
+		got = append([]string(nil), argv...)
+		return gate.CommandResult{}, nil
+	}}
+	out, denied := invokeTool(t, s, "run", map[string]any{"argv": []string{"node", "{tools}/fresh/.asset-config.json", "{tools}/shared/.asset-config.json"}})
+	want := []string{"node", filepath.Join(s.AssetRoot, "tools", "fresh", digest, ".asset-config.json"), filepath.Join(s.AssetHome, "tools", "shared", ".asset-config.json")}
+	if denied || !strings.Contains(out, "[exit 0]") || !reflect.DeepEqual(got, want) {
+		t.Fatalf("argv=%q want=%q output=%q", got, want, out)
+	}
+}
+
+func checkAssetStagePaths(t *testing.T) {
+	s := Spec{Role: "implementer", Worktree: t.TempDir(), AssetRoot: t.TempDir(), AssetHome: t.TempDir()}
+	for _, parent := range []string{"tools/check", "skills/implementer/draft"} {
+		putSkillText(t, filepath.Join(s.AssetRoot, filepath.FromSlash(parent), ".asset-staging", "secret"), "unfinished")
+		for _, path := range []string{"{assets}/" + parent + "/.asset-staging", "{assets}/" + parent + "/.ASSET-staging/secret"} {
+			for _, tool := range []string{"read_file", "list_dir"} {
+				out, denied := invokeTool(t, s, tool, map[string]any{"path": path})
+				if !denied {
+					t.Fatalf("staged %s %s: %q", tool, path, out)
+				}
+			}
+		}
+		out, denied := invokeTool(t, s, "list_dir", map[string]any{"path": "{assets}/" + parent})
+		if denied || strings.Contains(out, ".asset-staging") {
+			t.Fatalf("staged listing %s: %q", parent, out)
+		}
 	}
 }
 
