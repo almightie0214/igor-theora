@@ -23,11 +23,6 @@ type restartState struct {
 	At     time.Time `json:"at"`
 	Reason string    `json:"reason"`
 }
-type localMainState struct {
-	Local  string `json:"local"`
-	Theora string `json:"theora"`
-}
-
 type rebuildState struct {
 	Stage    string     `json:"stage"`
 	Head     string     `json:"head"`
@@ -49,17 +44,15 @@ type HostState struct {
 }
 
 type projectState struct {
-	WriterPID         int                 `json:"writer_pid"`
-	LocalMainDiverged *localMainState     `json:"local_main_diverged,omitempty"`
-	PushFailed        *pushState          `json:"push_failed"`
-	TouchWaits        map[string][]string `json:"touch_waits"`
+	WriterPID  int                 `json:"writer_pid"`
+	PushFailed *pushState          `json:"push_failed"`
+	TouchWaits map[string][]string `json:"touch_waits"`
 }
 
 type runState struct {
 	HostState
-	LocalMainDiverged *localMainState     `json:"local_main_diverged,omitempty"`
-	PushFailed        *pushState          `json:"push_failed"`
-	TouchWaits        map[string][]string `json:"touch_waits"`
+	PushFailed *pushState          `json:"push_failed"`
+	TouchWaits map[string][]string `json:"touch_waits"`
 }
 
 // Serializes snapshots from admission, merge workers and rebuilds; no engine decision reads run.state.
@@ -71,7 +64,7 @@ func (e *Engine) writeStateLocked() {
 		if err := e.deps.HostState(s.HostState); err != nil {
 			e.deps.Logger.Warn("host run.state write failed", "error", err)
 		}
-		local = projectState{s.WriterPID, s.LocalMainDiverged, s.PushFailed, s.TouchWaits}
+		local = projectState{s.WriterPID, s.PushFailed, s.TouchWaits}
 	}
 	if err := e.writeRunState(local); err != nil {
 		e.deps.Logger.Warn("run.state write failed", "error", err)
@@ -176,24 +169,6 @@ func (e *Engine) statePush(failed bool) {
 		e.state.PushFailed = nil
 	}
 	e.writeStateLocked()
-}
-
-func (e *Engine) stateLocalMain(local, head string, diverged bool) {
-	e.stateMu.Lock()
-	defer e.stateMu.Unlock()
-	var next *localMainState
-	if diverged {
-		next = &localMainState{local, head}
-	}
-	if reflect.DeepEqual(e.state.LocalMainDiverged, next) {
-		return
-	}
-	first := e.state.LocalMainDiverged == nil
-	e.state.LocalMainDiverged = next
-	e.writeStateLocked()
-	if next != nil && first {
-		e.deps.Logger.Warn("local main diverged", "stage", "main", "local", local, "theora", head)
-	}
 }
 
 func (e *Engine) stateUncheckedBranch(head string) {

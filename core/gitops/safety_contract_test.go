@@ -24,7 +24,9 @@ func TestMain(m *testing.M) {
 }
 
 func TestRefPublication(t *testing.T) {
-	t.Run("CasRefNoDeref", checkCasRefNoDeref)
+	t.Run("IntegrationHeadWithoutUpstream", checkIntegrationHeadWithoutUpstream)
+	t.Run("AttachLocalOrigin", checkAttachLocalOrigin)
+	t.Run("AttachLocalOriginUnborn", checkLocalOriginUnborn)
 	t.Run("GitPushCommitToBranch", checkGitPushCommitToBranch)
 	t.Run("GitHubRepo", checkGitHubRepo)
 	t.Run("GitHubRepoSystemConfig", checkGitHubRepoSystemConfig)

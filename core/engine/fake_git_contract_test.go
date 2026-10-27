@@ -522,16 +522,12 @@ func contractAdvance(c *gitContract) []any {
 	path := c.tree("task", c.base)
 	c.write(path, "new.txt", "new\n")
 	id := c.capture(path)
-	ref := "refs/theora/main"
-	_, err := c.git.CasRef(c.ctx, ref, c.base, "")
+	_, err := c.git.AdvanceBranch(c.ctx, "main", id, c.base)
 	c.must(err)
-	_, err = c.git.CasRef(c.ctx, ref, id, c.base)
-	c.must(err)
-	head, err := c.git.RefHead(c.ctx, ref)
-	c.must(err)
-	_, staleErr := c.git.CasRef(c.ctx, ref, id, c.base)
+	head := c.head(c.git)
+	_, staleErr := c.git.AdvanceBranch(c.ctx, "main", id, c.base)
 	_, backErr := c.git.AdvanceBranch(c.ctx, "theora/g/task/a1", c.base, id)
-	return []any{head == id, staleErr != nil, backErr != nil, c.head(c.git) == c.base}
+	return []any{head == id, staleErr != nil, backErr != nil, c.head(c.git) == id}
 }
 
 func newGitContract(t *testing.T, real bool, template string) *gitContract {

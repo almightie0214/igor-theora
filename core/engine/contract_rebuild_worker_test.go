@@ -101,8 +101,12 @@ func rebuildSkipHistory(t *testing.T, format, movement string) (*gitContract, st
 	repo, err := gitops.Open(c.ctx, c.dir, "main")
 	c.must(err)
 	c.git = RepoGit{Repo: repo}
-	_, err = c.git.CasRef(c.ctx, "refs/theora/main", c.command("rev-parse", "HEAD"), "")
-	c.must(err)
+	remote := t.TempDir()
+	c.command("init", "--bare", "--object-format="+format, remote)
+	c.command("remote", "add", "fixture", remote)
+	c.command("push", "fixture", "HEAD:refs/heads/main")
+	c.command("config", "branch.main.remote", "fixture")
+	c.command("config", "branch.main.merge", "refs/heads/main")
 	return c, failed
 }
 

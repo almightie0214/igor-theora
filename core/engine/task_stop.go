@@ -168,7 +168,7 @@ func (e *Engine) checkStoppedPublication(ctx context.Context, task graph.Task, r
 	defer e.unlockMerge()
 	remote, err := e.mainRemote(ctx)
 	if err == nil {
-		_, err = e.refreshMergeMain(ctx, remote)
+		err = e.refreshMain(ctx, remote)
 	}
 	if err != nil {
 		return "", err

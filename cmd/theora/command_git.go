@@ -17,19 +17,33 @@ import (
 type projectRepository interface {
 	LocalIndex(context.Context, string, ...string) (string, error)
 	Clone(context.Context, string, string) error
-	Remote(context.Context, string) (string, bool, error)
+	upstreamRepository
 	TrackingHead(context.Context, string, string) (string, error)
 	Fetch(context.Context, string, string) (gitops.CommandResult, error)
 	PushCommit(context.Context, string, string, string) error
 }
+type upstreamRepository interface {
+	Remote(context.Context, string) (string, bool, error)
+	Upstream(context.Context, string) (string, bool, error)
+	AttachLocalOrigin(context.Context, string, string) (bool, error)
+}
 type hostingRepository interface {
 	Upstream(context.Context, string) (string, bool, error)
-}
-type runRepository interface {
-	hostingRepository
-	RefHead(context.Context, string) (string, error)
 	GitHubRepo(context.Context, string) (string, error)
 }
+
+func ensureUpstream(ctx context.Context, repo upstreamRepository, project, branch string) (bool, error) {
+	_, exists, err := repo.Remote(ctx, branch)
+	if err != nil {
+		return false, err
+	}
+	if exists {
+		_, complete, err := repo.Upstream(ctx, branch)
+		return complete, err
+	}
+	return repo.AttachLocalOrigin(ctx, project, branch)
+}
+
 type gateRepository interface {
 	IntegrationHead(context.Context) (string, error)
 	FileAt(context.Context, string, string) ([]byte, error)
@@ -291,6 +305,19 @@ func projectAddressError(address string) error {
 		}
 	}
 	return fmt.Errorf(lang.Text(language, "%w: 저장소 주소는 https://, ssh://, git@host:path 또는 로컬 절대 경로여야 한다"), errProjectInvalid)
+}
+
+func projectUpstreamNotice(ctx context.Context, target projectTarget, project string, out io.Writer) error {
+	complete, err := ensureUpstream(ctx, target.repo, project, target.branch)
+	if err != nil || complete {
+		return err
+	}
+	remote, _, err := target.repo.Remote(ctx, target.branch)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, lang.Text(lang.Current(), "upstream이 완전하지 않아 엔진이 참가하지 못한다: git branch --set-upstream-to=%s/%s %s\n"), remote, target.branch, target.branch)
+	return err
 }
 
 // A remote project must share the same head first, so add's commit cannot land on a branch the user moved.

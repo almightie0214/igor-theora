@@ -7,8 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-
-	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type ErrMergeConflict struct{ Files []string }
@@ -161,56 +159,6 @@ func (r *Repo) mergeForward(ctx context.Context, path, commit, expectedOld strin
 		return refusedCommand(fmt.Errorf("branch head is %s, not %s", actual, expectedOld))
 	}
 	return r.commandIn(ctx, path, "merge", "--ff-only", commit)
-}
-
-func (r *Repo) CasRef(ctx context.Context, ref, commit, expectedOld string) (CommandResult, error) {
-	if err := r.checkTheoraRef(ctx, ref); err != nil {
-		return refusedCommand(err)
-	}
-	if err := commitID(commit); err != nil {
-		return refusedCommand(err)
-	}
-	old := expectedOld
-	if old == "" {
-		old = strings.Repeat("0", len(commit))
-	} else if err := commitID(old); err != nil {
-		return refusedCommand(err)
-	}
-	return r.commandIn(ctx, r.path, "update-ref", "--no-deref", ref, commit, old)
-}
-
-func (r *Repo) checkTheoraRef(ctx context.Context, ref string) error {
-	branch, ok := strings.CutPrefix(ref, "refs/theora/")
-	if !ok || branch == "" {
-		return errors.New("expected refs/theora/<branch>")
-	}
-	return r.checkRef(ctx, branch)
-}
-
-var ErrSymbolicTheoraRef = errors.New("symbolic theora ref")
-
-func (r *Repo) RefHead(ctx context.Context, ref string) (string, error) {
-	if err := r.checkTheoraRef(ctx, ref); err != nil {
-		return "", err
-	}
-	if _, err := r.run(ctx, r.path, nil, nil, "symbolic-ref", "-q", ref); err == nil {
-		return "", fmt.Errorf(lang.Text(lang.Current(), "%w: %s는 symbolic ref다: 지우고 다시 시작하라"), ErrSymbolicTheoraRef, ref)
-	} else {
-		var exit *exec.ExitError
-		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
-			return "", err
-		}
-	}
-	out, err := r.run(ctx, r.path, nil, nil, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
-	if err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && exit.ExitCode() == 1 {
-			return "", nil
-		}
-		return "", err
-	}
-	id := strings.TrimSpace(string(out))
-	return id, commitID(id)
 }
 
 func (r *Repo) commandIn(ctx context.Context, dir string, args ...string) (CommandResult, error) {

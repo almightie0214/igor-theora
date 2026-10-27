@@ -33,48 +33,28 @@ func (e *Engine) finishPublished(ctx context.Context, a *attemptState, head stri
 			result.ExpectedOld, result.New, result.Continue = v.Head, v.Commit, nil
 			result.PublicationUnknown = false
 			a.merged = v.Commit
-			remote, err := e.mainRemote(ctx)
-			if err != nil {
-				return false, err
-			}
-			if remote != "" {
-				e.statePush(false)
-			}
+			e.statePush(false)
 			return true, nil
 		}
 	}
 	return false, nil
 }
 
-// Catch-up races use the merge loop's limit; a final publication check only needs the fresh head, even if catch-up raced.
-func (e *Engine) refreshMergeMain(ctx context.Context, remote string) (bool, error) {
-	err := e.refreshMain(ctx, remote)
-	var moved *mainCatchUpRace
-	if remote == "" && errors.As(err, &moved) {
-		return true, nil
-	}
-	return false, err
-}
-
-// Publication intent must be durable before the atomic push or engine-ref CAS.
+// Publication intent must be durable before the push.
 func (e *Engine) publishMerge(ctx context.Context, a *attemptState, remote, head, next string) (bool, error) {
 	note := mergeValidated{Head: head, Commit: next}
 	if err := e.writeNote(ctx, a.runID, map[string]any{"merge_validated": note}); err != nil {
 		return false, err
 	}
 	a.validated = append(a.validated, note)
-	if err := e.publishMain(ctx, remote, next, head); err != nil {
-		if remote != "" {
-			code := pushExitCode(err)
-			a.result.(*mergeResult).PushError = &code
-			e.statePush(true)
-		}
+	if err := e.publishMain(ctx, remote, next); err != nil {
+		code := pushExitCode(err)
+		a.result.(*mergeResult).PushError = &code
+		e.statePush(true)
 		return false, nil // The merge loop retries publication within its four tries.
 	}
 	a.merged = next
-	if remote != "" {
-		e.statePush(false)
-	}
+	e.statePush(false)
 	return true, nil
 }
 
@@ -112,15 +92,6 @@ func (e *Engine) advanceLocal(parent context.Context) {
 	}
 	ctx, cancel := e.deps.Clock.WithTimeout(parent, 30*time.Second)
 	defer cancel()
-	remote, err := e.mainRemote(ctx)
-	if err == nil && remote == "" {
-		err = e.refreshMain(ctx, remote)
-	}
-	if err != nil {
-		e.retryLater("main")
-		e.deps.Logger.Warn("main refresh failed", "stage", "main", "exit_code", pushExitCode(err))
-		return
-	}
 	head, err := e.goalHead(ctx, "")
 	if err != nil {
 		e.retryLater("main")
@@ -144,9 +115,7 @@ func (e *Engine) advanceLocal(parent context.Context) {
 			return
 		}
 		if !forward {
-			if remote != "" {
-				e.deps.Logger.Warn("local main is not behind tracking head", "stage", "main")
-			}
+			e.deps.Logger.Warn("local main is not behind tracking head", "stage", "main")
 			return
 		}
 	}

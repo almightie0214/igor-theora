@@ -88,8 +88,6 @@ type Git interface {
 	PushCommit(context.Context, string, string, string) error
 	Fetch(context.Context, string, string) (gitops.CommandResult, error)
 	RemoteHead(context.Context, string, string) (string, error)
-	RefHead(context.Context, string) (string, error)
-	CasRef(context.Context, string, string, string) (gitops.CommandResult, error)
 	PrepareGoalDesign(context.Context, string) (string, error)
 	CommitGoalDesign(context.Context, string, string, string) (string, error)
 	CommitBudget(context.Context, string, []byte, string) (string, error)

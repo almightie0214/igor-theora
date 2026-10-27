@@ -5,32 +5,9 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
-
-func (g *fakeGitBound) RefHead(ctx context.Context, ref string) (string, error) {
-	err := g.begin(ctx, "RefHead", ref)
-	defer g.state.mu.Unlock()
-	return g.state.branches[ref], err
-}
-
-func (g *fakeGitBound) CasRef(ctx context.Context, ref, next, old string) (gitops.CommandResult, error) {
-	err := g.begin(ctx, "CasRef", ref, next, old)
-	defer g.state.mu.Unlock()
-	if err != nil {
-		return gitops.CommandResult{}, err
-	}
-	if !strings.HasPrefix(ref, "refs/theora/") || strings.ContainsAny(ref, " .") {
-		return gitops.CommandResult{}, errors.New("invalid engine ref")
-	}
-	if actual := g.state.branches[ref]; actual != old {
-		return gitops.CommandResult{ExitCode: 1}, &gitops.ErrBranchMoved{Actual: actual}
-	}
-	g.state.branches[ref] = next
-	return gitops.CommandResult{}, nil
-}
 
 func (s *fakeGitState) mergeFiles(head, candidate string) (map[string][]byte, []string) {
 	base := s.commits[s.base(head, candidate)].files

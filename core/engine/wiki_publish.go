@@ -73,7 +73,7 @@ func (e *Engine) publishWiki(ctx context.Context) (bool, error) {
 	}
 	next, err := e.deps.Git.CherryPickWiki(ctx, head, note.Commit)
 	if err == nil {
-		err = e.publishMain(ctx, remote, next, head)
+		err = e.publishMain(ctx, remote, next)
 	}
 	if err == nil {
 		e.advanceLocal(ctx)

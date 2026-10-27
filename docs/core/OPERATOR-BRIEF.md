@@ -17,7 +17,7 @@
 - 설계 정본은 [docs/core/DESIGN.md](DESIGN.md)이며 구조 수치와 판정은 [code-structure-policy.md](../code-structure-policy.md)를 따른다. 충돌하면 DESIGN이 우선한다.
 - 초안은 `.theora/drafts/<goal-id>.md`에 designer 계약 형식(결과 → 부족한 것 → Task)으로 쓴다. `docs/design/`에 초안을 직접 두지 않는다. 엔진 발행 경로와 같은 추적되지 않는 파일은 로컬 main의 fast-forward를 막는다. 사용자 승인·Goal design 등록·엔진 발행 순서는 아래 시작 점검을 따른다.
 - 구현 전에 발행된 설계 파일의 Task 단락·지정 절, DESIGN의 지정 절과 §3, 해당 Task, [IMPLEMENTER-BRIEF](IMPLEMENTER-BRIEF.md)를 순서대로 읽는다. DESIGN 전체 읽기는 설계 세션의 몫이다 (§12).
-- Theora의 `project.branch`는 `main`이다. upstream이 있으면 Task base는 remote-tracking main head이며 없으면 엔진 소유 통합 ref다.
+- Theora의 `project.branch`는 `main`이며 Task base는 upstream의 remote-tracking main head다. 원격 설정이 없으면 프로젝트 추가·엔진 참가가 `.theora/origin.git`의 로컬 bare 원격 `theora-local`을 upstream으로 준비한다.
 - 사람은 main 직접 push로 절차를 우회하지 않는다. 엔진의 Task 병합·설계 commit non-force push만 예외다 ([DESIGN §4.3](design/04-execution.md#43-attempt-절차)).
 - Theora의 merge gate는 루트 `theora.gate.json`이며 `theora gate`(또는 `go run ./cmd/theora gate`) exit 0과 [REVIEW-PROTOCOL](REVIEW-PROTOCOL.md)의 독립 리뷰 PASS가 병합 조건이다 (DESIGN §6). 검증 원문은 증거 파일에 남긴다.
 - 기존 코어는 `legacy-core` 태그에 있다. 참고로만 읽고 새 코어에서 import하지 않는다.
@@ -35,7 +35,7 @@ go build -o .theora\runtime\theora.exe .\cmd\theora
 
 - 프로젝트 `.theora/config/theora.json`은 `project` 블록만 두고 `project.branch` = Task 병합 대상 `main`으로 둔다. 일반 설정은 홈 `~/.theora/config/theora.json`: `limits.max_parallel_tasks` 3~4, `max_fix_rounds` 3, `max_total_tokens` 1,000,000(캐시 제외, §7.6). 홈 파일이 없으면 기본값을 쓰고 첫 설정 저장이 만든다. `project.settings`는 모르는 키이므로 쓰지 않는다. `gate` 키는 없다 (DESIGN §6). 세션은 이 네 값만 고친다.
 - 엔진은 git 자동 정리를 끈다. pack 수가 50을 넘거나 한 달에 한 번, 엔진을 멈춘 동안 `git gc`를 실행한다.
-- main에 upstream이 있으면 엔진은 Task 병합과 설계 commit을 upstream에 non-force push한다. 없으면 엔진 소유 통합 ref에 CAS로 게시하고 안전할 때만 사용자 main을 ff-only로 따라가게 한다 (DESIGN §9.4). `gh`는 issue 사본 연동에 쓰며 호스팅 없이도 로컬 Goal이 정본이다.
+- 엔진은 Task 병합·설계 commit·위키를 upstream에 non-force push하고 안전할 때만 사용자 main을 ff-only로 따라가게 한다 (DESIGN §9.4). 로컬 bare origin도 같은 게시 경로를 쓴다. 사용자가 정한 `branch.<b>.remote`·`merge`는 바꾸지 않으므로 upstream 불완전으로 참가하지 못하면 사람이 추적 설정을 맞춘다. `gh`는 push 대상의 GitHub 판정이 통과한 프로젝트의 issue 사본 연동에만 쓰며 대상은 gh 기본 저장소다. 로컬 origin 등 `not_github` 프로젝트는 gh 안내·재판정을 하지 않고 호스팅 없이 로컬 Goal을 정본으로 쓴다.
 - 홈은 사용자 홈 아래 `~/.theora` 하나이며 바이너리도 관례상 그곳에 둔다. 자격·계정 순서·크레딧·MCP·판정기·Telegram·대화 모델 선택은 홈 `config/`, 계정 프로필 캐시는 홈 `data/account-profiles.json`이다. 등록 목록 `projects.json`·UI 주소 `ui-changes.addr`·언어 `language.json`도 홈에 둔다. 계정·대화 전환 상태는 홈 `~/.theora/data/accounts.state`, PC·계정 단위 사용량 관측은 홈 `~/.theora/data/core.sqlite3`의 `quotas` 표에 둔다. 홈 단일 엔진으로 전환할 때 운영자는 모든 프로젝트 엔진과 UI를 끈 뒤 기존 프로젝트의 `accounts.state`를 홈 `data/`로 옮기고, 홈 바이너리로 UI와 엔진을 켠다. 프로젝트 실행 DB·Goal·Task·run·events는 프로젝트에 남는다.
 - 홈 `config/`의 자격 파일(`codex-auth.json` 등, 역할의 provider별)이 없으면 브라우저 로그인이 필요하다. `theora login`·`logout`은 프로젝트 밖에서도 되며 홈 자격을 바꾸고 모든 등록 프로젝트와 명시/현재 프로젝트 엔진에 wake를 보낸다. 브라우저 로그인은 사용자 몫이므로 보고하고 그 provider를 쓰는 일은 멈춘다.
 - Goal 설계 파일은 그 Goal 결정의 정본으로 done 뒤에도 남는다. 현행 규칙은 그 동작을 바꾸는 Task가 DESIGN 장에 현재 동작과 이유로 쓰고, DESIGN은 설계 파일을 인용하지 않는다. DESIGN에는 날짜·관측·결정 기록·옛 동작을 쓰지 않는다.

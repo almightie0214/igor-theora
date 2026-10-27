@@ -55,12 +55,8 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
 func (e *Engine) publishDirect(ctx context.Context, a *attemptState, remote string, result *mergeResult) error {
 	gateRerun := false
 	for tries := 0; tries < 4; tries++ {
-		raced, err := e.refreshMergeMain(ctx, remote)
-		if err != nil {
+		if err := e.refreshMain(ctx, remote); err != nil {
 			return err
-		}
-		if raced {
-			continue
 		}
 		head, err := e.mergeGateHead(ctx, a)
 		if err != nil {
@@ -99,7 +95,7 @@ func (e *Engine) finishDirectMerge(ctx context.Context, a *attemptState, result 
 		defer cancel()
 		remote, readErr := e.mainRemote(check)
 		if readErr == nil {
-			_, readErr = e.refreshMergeMain(check, remote)
+			readErr = e.refreshMain(check, remote)
 		}
 		if readErr == nil {
 			var head string

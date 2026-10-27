@@ -175,15 +175,6 @@ func checkAdvanceBranchCreatesFastForwardsAndRefusesRewind(t *testing.T) {
 	path := taskTree(t, r, dir, base)
 	put(t, path, "file", "next\n")
 	next := capture(t, r, path, 1)
-	if _, err := r.CasRef(ctx, "refs/theora/main", base, ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.CasRef(ctx, "refs/theora/main", next, base); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := r.RefHead(ctx, "refs/theora/main"); err != nil || got != next {
-		t.Fatal(got, err)
-	}
 	if _, err := r.AdvanceBranch(ctx, "main", next, base); err != nil {
 		t.Fatal(err)
 	}
@@ -195,44 +186,17 @@ func checkAdvanceBranchCreatesFastForwardsAndRefusesRewind(t *testing.T) {
 	}
 }
 
-func checkCasRefNoDeref(t *testing.T) {
+func checkIntegrationHeadWithoutUpstream(t *testing.T) {
 	t.Parallel()
 	r, dir, base := repository(t)
 	ctx := context.Background()
-	path := taskTree(t, r, dir, base)
-	put(t, path, "file", "next\n")
-	next := capture(t, r, path, 1)
-	ref := "refs/theora/main"
 	if got, err := r.IntegrationHead(ctx); err != nil || got != base {
-		t.Fatal("initial local head", got, err)
+		t.Fatal("local head", got, err)
 	}
-	gitTest(t, dir, "symbolic-ref", ref, "refs/heads/main")
-	before := gitTest(t, dir, "status", "--porcelain")
-	index, err := os.ReadFile(filepath.Join(dir, ".git", "index"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.IntegrationHead(ctx); !errors.Is(err, ErrSymbolicTheoraRef) {
-		t.Fatal(err)
-	}
-	if _, err := r.CasRef(ctx, ref, next, base); err != nil {
-		t.Fatal(err)
-	}
-	if got := gitTest(t, dir, "rev-parse", "refs/heads/main"); got != base {
-		t.Fatal(got)
-	}
-	if got := gitTest(t, dir, "status", "--porcelain"); got != before {
-		t.Fatal(got)
-	}
-	after, err := os.ReadFile(filepath.Join(dir, ".git", "index"))
-	if err != nil || string(after) != string(index) {
-		t.Fatal("index changed", err)
-	}
-	if got, err := r.IntegrationHead(ctx); err != nil || got != next {
-		t.Fatal("engine ref head", got, err)
-	}
-	if _, err := r.CasRef(ctx, ref, base, base); err == nil {
-		t.Fatal("stale CAS accepted")
+	next := gitTest(t, dir, "commit-tree", base+"^{tree}", "-p", base, "-m", "next")
+	gitTest(t, dir, "update-ref", "refs/theora/main", next)
+	if got, err := r.IntegrationHead(ctx); err != nil || got != base {
+		t.Fatal("local head with retained ref", got, err)
 	}
 }
 

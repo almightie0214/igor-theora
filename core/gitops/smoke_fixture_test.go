@@ -394,3 +394,104 @@ func capture(t *testing.T, r *Repo, path string, round int) string {
 	}
 	return commit
 }
+
+func checkLocalOriginUnborn(t *testing.T) {
+	dir := t.TempDir()
+	gitTest(t, dir, "init", "-b", "main")
+	ctx := context.Background()
+	r, _, failures := InspectProject(ctx, dir)
+	if len(failures) != 0 {
+		t.Fatal(failures)
+	}
+	if ok, err := r.AttachLocalOrigin(ctx, dir, "main"); err != nil || ok {
+		t.Fatal("unborn initialization", ok, err)
+	}
+	if _, ok, err := r.Remote(ctx, "main"); err != nil || ok {
+		t.Fatal("unborn initialization marked complete", ok, err)
+	}
+	put(t, dir, ".gitignore", ".theora/\n")
+	gitTest(t, dir, "add", ".gitignore")
+	gitTest(t, dir, "commit", "-qm", "initial")
+	head := gitTest(t, dir, "rev-parse", "HEAD")
+	if ok, err := r.AttachLocalOrigin(ctx, dir, "main"); err != nil || !ok {
+		t.Fatal("first commit initialization", ok, err)
+	}
+	if got := gitTest(t, dir, "rev-parse", "theora-local/main"); got != head {
+		t.Fatal("first commit not published", got)
+	}
+	gitTest(t, dir, "config", "branch.main.remote", "")
+	if remote, ok, err := r.Remote(ctx, "main"); err != nil || !ok || remote != "" {
+		t.Fatal("existing empty remote key is not absent", remote, ok, err)
+	}
+}
+
+func prepareLocalOrigin(t *testing.T, r *Repo, dir, base, mode string) string {
+	origin := filepath.Join(dir, ".theora", "origin.git")
+	switch mode {
+	case "engine-head":
+		head := gitTest(t, dir, "commit-tree", base+"^{tree}", "-p", base, "-m", "integrated")
+		gitTest(t, dir, "update-ref", "refs/theora/main", head)
+		return head
+	case "interrupted", "diverged", "push-address":
+		gitTest(t, dir, "init", "--bare", origin)
+		gitTest(t, dir, "remote", "add", "theora-local", origin)
+		first := base
+		if mode == "diverged" {
+			first = gitTest(t, dir, "commit-tree", base+"^{tree}", "-m", "separate root")
+		}
+		if err := r.PushCommit(context.Background(), "theora-local", first, "main"); err != nil {
+			t.Fatal(err)
+		}
+		if mode == "interrupted" {
+			gitTest(t, dir, "config", "branch.main.merge", "refs/heads/main")
+		} else if mode == "push-address" {
+			gitTest(t, dir, "config", "remote.theora-local.pushurl", "https://example.invalid/owner/repo")
+		}
+	case "other-address":
+		gitTest(t, dir, "remote", "add", "theora-local", "https://example.invalid/owner/repo")
+	case "not-bare":
+		put(t, dir, ".theora/origin.git/not-a-repository", "keep\n")
+	}
+	return base
+}
+
+func checkAttachLocalOrigin(t *testing.T) {
+	for _, mode := range []string{"local-head", "engine-head", "interrupted", "diverged", "other-address", "push-address", "not-bare"} {
+		t.Run(mode, func(t *testing.T) {
+			r, dir, base := repository(t)
+			ctx := context.Background()
+			origin := filepath.Join(dir, ".theora", "origin.git")
+			head := prepareLocalOrigin(t, r, dir, base, mode)
+			before := gitTest(t, dir, "config", "--local", "--list")
+			ok, err := r.AttachLocalOrigin(ctx, dir, "main")
+			want := mode == "local-head" || mode == "engine-head" || mode == "interrupted"
+			if ok != want || (err == nil) != want {
+				t.Fatalf("attached=%v err=%v", ok, err)
+			}
+			if gitTest(t, dir, "rev-parse", "HEAD") != base {
+				t.Fatal("initialization changed checkout head")
+			}
+			if !want {
+				if got := gitTest(t, dir, "config", "--local", "--list"); got != before {
+					t.Fatal("failed initialization wrote configuration", got)
+				}
+				return
+			}
+			if got := gitTest(t, origin, "rev-parse", "--is-bare-repository"); got != "true" {
+				t.Fatal("origin is not bare", got)
+			}
+			if got := gitTest(t, dir, "rev-parse", "--abbrev-ref", "main@{upstream}"); got != "theora-local/main" {
+				t.Fatal("upstream", got)
+			}
+			if got := gitTest(t, origin, "rev-parse", "refs/heads/main"); got != head {
+				t.Fatal("origin head", got)
+			}
+			if got, err := r.IntegrationHead(ctx); err != nil || got != head {
+				t.Fatal("integration head", got, err)
+			}
+			if mode == "engine-head" && gitTest(t, dir, "rev-parse", "refs/theora/main") != head {
+				t.Fatal("initialization changed retained ref")
+			}
+		})
+	}
+}

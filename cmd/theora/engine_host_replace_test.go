@@ -651,7 +651,7 @@ type hostDeadlineGit struct {
 	entered, release chan struct{}
 }
 
-func (g *hostDeadlineGit) RefHead(ctx context.Context, ref string) (string, error) {
+func (g *hostDeadlineGit) RemoteHead(ctx context.Context, remote, branch string) (string, error) {
 	g.mu.Lock()
 	armed := g.armed
 	g.armed = false
@@ -664,7 +664,7 @@ func (g *hostDeadlineGit) RefHead(ctx context.Context, ref string) (string, erro
 			return "", ctx.Err()
 		}
 	}
-	return g.hostSourceGit.RefHead(ctx, ref)
+	return g.hostSourceGit.RemoteHead(ctx, remote, branch)
 }
 
 func hostDeadlineDuringCheck(t *testing.T) {

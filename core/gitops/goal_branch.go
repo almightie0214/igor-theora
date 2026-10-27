@@ -18,10 +18,6 @@ func (r *Repo) IntegrationHead(ctx context.Context) (string, error) {
 	if remote != "" {
 		return r.RemoteHead(ctx, remote, r.branch)
 	}
-	head, err := r.RefHead(ctx, "refs/theora/"+r.branch)
-	if err != nil || head != "" {
-		return head, err
-	}
 	return r.Head(ctx)
 }
 
