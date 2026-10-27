@@ -36,14 +36,14 @@ func caseDesignReviewChanges(t *testing.T) {
 
 func checkDesignReviewChanges(t *testing.T, f *fixture, turn store.DesignTurn) {
 	row := readDesignTurn(t, f, turn)
-	body := "1. [blocking] design.md:12 — 結果を 訂正\n   - **규칙**: 設計は ユーザーの決定に従う\n   - **근거**: ユーザーの決定と 異なる 確認した 内容\n   - **경위**: この設計で 実装する\n   - **제안**: 決定に 従う\n2. [minor] card.json — 説明を追加\n   - **근거**: 情報が不足\n\n**리뷰 요약**: 直してください"
-	if row.Answer != "설계 리뷰 r1: 수정 요청 — blocking 1, minor 1\n\n"+body || row.Error != "" || row.AnsweredModel != "codex/reviewer" || row.ContextWindow != 166667 {
+	body := "1. [blocking] design.md:12 — 結果を 訂正\n   - **규칙**: 設計は ユーザーの決定に従う\n   - **근거**: ユーザーの決定と 異なる 確認した 内容\n   - **경위**: この設計で 実装する\n   - **제안**: 決定に 従う\n2. [minor] card.json — 説明を追加\n   - **근거**: 情報が不足\n\n**검토 요약**: 直してください"
+	if row.Answer != "설계 검토 r1: 수정 요청 — blocking 1, minor 1\n\n"+body || row.Error != "" || row.AnsweredModel != "codex/reviewer" || row.ContextWindow != 166667 {
 		t.Fatal(row)
 	}
 	run, err := f.db.LastRun(f.ctx, designRef(), "design_review")
 	designOK(t, err)
 	next, err := f.db.PendingDesignTurn(f.ctx)
-	if err != nil || next == nil || next.Kind != "revise" || next.Text != fmt.Sprintf("# Review findings\n반영한 판본은 draft_action register으로 다시 제안한다.\n설계 리뷰 r1 (run %d)의 지적을 반영한다.\n%s", run.ID, body) {
+	if err != nil || next == nil || next.Kind != "revise" || next.Text != fmt.Sprintf("# Review findings\n반영한 판본은 draft_action register으로 다시 제안한다.\n설계 검토 r1 (run %d)의 지적을 반영한다.\n%s", run.ID, body) {
 		t.Fatal(next, err)
 	}
 }
@@ -80,15 +80,15 @@ func caseDesignReviewChangesPriorTable(t *testing.T) {
 		"| r3-2 | blocking | 새 예외 | 예외 추가 | 해결 |\n" +
 		"| r3-3 | minor | 설명 보완 | 설명 보완 | 해결 |\n" +
 		"| r3-4 | blocking | 남은 조건 | 여전히\\|위반 남음 | 미해결 (r4-1 재지적) |\n\n" +
-		"**리뷰 요약**: 재검토 결과"
+		"**검토 요약**: 재검토 결과"
 	row := readDesignTurn(t, f, turn)
-	if row.Answer != "설계 리뷰 r4: 수정 요청 — blocking 1, minor 0\n\n"+body || row.Error != "" {
+	if row.Answer != "설계 검토 r4: 수정 요청 — blocking 1, minor 0\n\n"+body || row.Error != "" {
 		t.Fatal(row)
 	}
 	run, err := f.db.LastRun(f.ctx, designRef(), "design_review")
 	designOK(t, err)
 	next, err := f.db.PendingDesignTurn(f.ctx)
-	if err != nil || next == nil || next.Kind != "revise" || next.Text != fmt.Sprintf("# Review findings\n반영한 판본은 draft_action review으로 다시 제안한다.\n설계 리뷰 r4 (run %d)의 지적을 반영한다.\n%s", run.ID, body) {
+	if err != nil || next == nil || next.Kind != "revise" || next.Text != fmt.Sprintf("# Review findings\n반영한 판본은 draft_action review으로 다시 제안한다.\n설계 검토 r4 (run %d)의 지적을 반영한다.\n%s", run.ID, body) {
 		t.Fatal(next, err)
 	}
 	checkDesignReviewUnregistered(t, f, chat)
@@ -181,7 +181,7 @@ func checkReviewPacket(t *testing.T, packet string) {
 			t.Errorf("packet missing %q", text)
 		}
 	}
-	for _, text := range []string{"NONOVERLAP-SPEC", "engine review text", "# Prior findings", "PRIVATE-ATTACHMENT-BODY", "OLD-DESIGNER-ANSWER", "리뷰를 시작합니다"} {
+	for _, text := range []string{"NONOVERLAP-SPEC", "engine review text", "# Prior findings", "PRIVATE-ATTACHMENT-BODY", "OLD-DESIGNER-ANSWER", "검토를 시작합니다"} {
 		if strings.Contains(packet, text) {
 			t.Errorf("packet contains %q", text)
 		}
@@ -288,13 +288,13 @@ func designReviewResponse() codex.Response {
 func checkReviewFailure(t *testing.T, f *fixture, turn store.DesignTurn, mode string) {
 	row := readDesignTurn(t, f, turn)
 	expected := map[string]string{
-		"missing":     "리뷰할 초안 r1이 지금 초안과 달라 리뷰하지 않았습니다.",
-		"revision":    "리뷰할 초안 r2이 지금 초안과 달라 리뷰하지 않았습니다.",
-		"goal":        "리뷰할 초안 r1이 지금 초안과 달라 리뷰하지 않았습니다.",
+		"missing":     "검토할 초안 r1이 지금 초안과 달라 검토하지 않았습니다.",
+		"revision":    "검토할 초안 r2이 지금 초안과 달라 검토하지 않았습니다.",
+		"goal":        "검토할 초안 r1이 지금 초안과 달라 검토하지 않았습니다.",
 		"failure":     "검토자가 답하지 못했습니다 (internal_error).",
 		"unavailable": "검토자가 답하지 못했습니다 (provider_unavailable).",
 		"rejected":    "검토자가 답하지 못했습니다 (provider_rejected).",
-		"budget":      "리뷰가 한도를 넘어 끊겼습니다. 다시 등록을 요청하면 리뷰를 새로 합니다.",
+		"budget":      "검토가 한도를 넘어 끊겼습니다. 다시 등록을 요청하면 검토를 새로 합니다.",
 		"stop":        store.DesignTurnStopped,
 	}[mode]
 	if row.Error != expected || row.Answer != "" {
@@ -345,7 +345,7 @@ func caseDesignReviewStopsAtPass(t *testing.T) {
 	for _, action := range []string{"review", "register"} {
 		value := &agent.MaestroResult{DraftAction: &agent.DraftAction{Action: action, Goal: "draft", Revision: 1}}
 		notice, err := f.e.designReplyProposal(f.ctx, turn.ChatID, value)
-		if err != nil || value.DraftAction != nil || !strings.Contains(notice, "바뀌지 않아 다시 리뷰하지 않습니다") {
+		if err != nil || value.DraftAction != nil || !strings.Contains(notice, "바뀌지 않아 다시 검토하지 않습니다") {
 			t.Fatal(value, notice, err)
 		}
 	}
@@ -372,7 +372,7 @@ func caseDesignReviewStopsAtPass(t *testing.T) {
 
 func checkDesignPassOnly(t *testing.T, f *fixture, turn store.DesignTurn, revision int64) {
 	row := readDesignTurn(t, f, turn)
-	if !strings.HasPrefix(row.Answer, fmt.Sprintf("설계 리뷰 r%d: PASS. Verified diff\n\n", revision)) || row.Notice != fmt.Sprintf("r%d은 등록 준비가 됐습니다. 등록 요청 전에는 등록하지 않습니다.", revision) || row.Error != "" {
+	if !strings.HasPrefix(row.Answer, fmt.Sprintf("설계 검토 r%d: PASS. Verified diff\n\n", revision)) || row.Notice != fmt.Sprintf("r%d은 등록 준비가 됐습니다. 등록 요청 전에는 등록하지 않습니다.", revision) || row.Error != "" {
 		t.Fatal(row)
 	}
 	checkDesignReviewUnregistered(t, f, turn.ChatID)
@@ -484,7 +484,7 @@ func caseDesignReviewTable(t *testing.T) {
 				finishDesigner(t, f)
 			}
 			row := readDesignTurn(t, f, turn)
-			requireText(t, row.Answer, "설계 리뷰 r4: PASS. 검토 완료\n\n| 지적 | 심각도 | 내용 | 대응 | 결과 |",
+			requireText(t, row.Answer, "설계 검토 r4: PASS. 검토 완료\n\n| 지적 | 심각도 | 내용 | 대응 | 결과 |",
 				"| r2-1 | blocking | 방식\\|가정 수정 | 방식\\|변경 완료 | 해결 |",
 				"| r2-2 | blocking | 예외 | 예외 추가 | 해결 |",
 				"| r2-3 | minor | 옛 지적 | 옛 판단 | 해결 |",
@@ -492,7 +492,7 @@ func caseDesignReviewTable(t *testing.T) {
 				"| r4-1 | minor | 남은 minor | 후속 설명 | 미해결 (PASS minor) |")
 			want := "| r3-1 | blocking | 재지적 | 방식 변경 | 해결 |"
 			if mode == "unjudged" {
-				want = "| r3-1 | blocking | 재지적 | 다음 리뷰가 판정하지 않음 |  |"
+				want = "| r3-1 | blocking | 재지적 | 다음 검토가 판정하지 않음 |  |"
 			}
 			requireText(t, row.Answer, want)
 			if row.Error != "" || strings.Count(row.Answer, "\n| r") != 6 || strings.Contains(row.Answer, "범위 밖") {
@@ -541,7 +541,7 @@ func caseDesignRegisterPassed(t *testing.T) {
 			wantCalls := 1
 			if changed {
 				wantCalls = 2
-			} else if value.Reused != passRun || run.Usage != (store.Usage{}) || row.Answer != fmt.Sprintf("설계 리뷰 r1: PASS (run %d 재사용).", passRun) {
+			} else if value.Reused != passRun || run.Usage != (store.Usage{}) || row.Answer != fmt.Sprintf("설계 검토 r1: PASS (run %d 재사용).", passRun) {
 				t.Fatal("PASS was not reused without tokens", row, run)
 			}
 			if f.provider.count("/reviewer") != wantCalls || row.Error != "" || !strings.Contains(row.Notice, "Goal draft를 등록했습니다") {
@@ -654,7 +654,7 @@ func queueDraftRegister(t *testing.T, f *fixture, chat, revision int64) store.De
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
 	row := readDesignTurn(t, f, request)
-	if revision == 1 && !strings.Contains(row.Notice, "리뷰 PASS한 판본이라 다시 리뷰하지 않고 등록합니다") {
+	if revision == 1 && !strings.Contains(row.Notice, "검토 PASS한 판본이라 다시 검토하지 않고 등록합니다") {
 		t.Fatal(row)
 	}
 	next, err := f.db.PendingDesignTurn(f.ctx)

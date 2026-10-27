@@ -37,7 +37,7 @@ for(const t of rows.filter(t=>t.status!=='done')) {
  assert.equal(task.querySelector('.full-title').dataset.tip,t.title);assert.match(row.getAttribute('aria-label'),new RegExp(t.execution.active?'실행 중':t.status==='ready'||t.status==='pending'?'대기':V.statusName(t.status)));
  assert.equal(row.querySelector('.project-origin'),null);assert.ok(!row.textContent.includes('Alpha'));
  const stage=row.querySelector('[data-col="stage"]');assert.equal(stage.querySelector('.badge'),null);
- if(t.execution.active)assert.equal(stage.textContent,'Goal 리뷰 · 시도 0 · 검토 2회차');
+ if(t.execution.active)assert.equal(stage.textContent,'Goal 최종 검토 · 시도 0 · 검토 2회차');
  if(t.id==='ready')assert.equal(stage.textContent,'시작 대기');
  if(t.status==='paused'){assert.equal(stage.textContent,'일시정지 · 시작 대기');assert.equal(row.querySelector('.dot'),null);}
  if(t.status==='pending')assert.match(stage.textContent,/선행 대기: T-531/);

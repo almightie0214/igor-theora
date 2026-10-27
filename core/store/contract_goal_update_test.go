@@ -21,6 +21,7 @@ func TestGoalUpdate(t *testing.T) {
 		{"GoalUpdateChangesSpecs", checkGoalUpdateChangesSpecs},
 		{"GoalUpdateAddsPrerequisiteToOpenTask", checkGoalUpdateAddsPrerequisiteToOpenTask},
 		{"GoalUpdateAddsTask", checkGoalUpdateAddsTask},
+		{"GoalUpdateAddsGoalReview", checkGoalUpdateAddsGoalReview},
 		{"TaskBriefAndAllowedUpdates", checkTaskBriefAndAllowedUpdates},
 		{"TaskChecks", checkTaskChecks},
 		{"GoalUpdateKeepsBriefWhenMissing", checkGoalUpdateKeepsBriefWhenMissing},
@@ -159,6 +160,25 @@ func checkGoalUpdateAddsTask(t *testing.T) {
 			checkAddedReviewEdges(t, s, "a", "b", "c")
 			checkAdditionReady(t, s)
 		})
+	}
+}
+
+func checkGoalUpdateAddsGoalReview(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	s := newStore(t)
+	addGoalText(t, s, `{"id":"g","title":"G","spec":"s","tasks":[{"id":"a","title":"A","spec":"t","touches":["core/"]}]}`)
+	if _, err := s.Task(context.Background(), graph.TaskRef{GoalID: "g", ID: "goal-review"}); err == nil {
+		t.Fatal("a single-Task Goal must not carry a goal-review Task")
+	}
+	// extendGoalReview creates the first goal-review, so this is where its title is fixed.
+	if count, err := s.UpdateGoal(context.Background(), []byte(`{"id":"g","add":[{"id":"b","title":"B","spec":"t","touches":["core/"]}]}`), "human"); err != nil || count != 2 {
+		t.Fatalf("addition: %d %v", count, err)
+	}
+	review, err := s.Task(context.Background(), graph.TaskRef{GoalID: "g", ID: "goal-review"})
+	if err != nil || review.Title != "Goal 최종 검토" {
+		t.Fatalf("new goal-review title = %q, %v", review.Title, err)
 	}
 }
 

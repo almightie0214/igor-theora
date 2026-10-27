@@ -53,7 +53,7 @@ func (e *Engine) designChangesBody(ctx context.Context, turn store.DesignTurn, v
 			fmt.Fprintf(&out, "\n**%s**\n\n%s", lang.Text(code, "이전 지적 판정"), table.String())
 		}
 	}
-	fmt.Fprintf(&out, "\n**%s**: %s", lang.Text(code, "리뷰 요약"), value.Review.Summary)
+	fmt.Fprintf(&out, "\n**%s**: %s", lang.Text(code, "검토 요약"), value.Review.Summary)
 	return out.String(), nil
 }
 
@@ -79,7 +79,7 @@ func designReviewRows(out *strings.Builder, round designReviewResult, next *desi
 		if out.Len() == 0 {
 			out.WriteString(lang.Text(code, "| 지적 | 심각도 | 내용 | 대응 | 결과 |\n| --- | --- | --- | --- | --- |\n"))
 		}
-		reason, fix := lang.Text(code, "다음 리뷰가 판정하지 않음"), ""
+		reason, fix := lang.Text(code, "다음 검토가 판정하지 않음"), ""
 		if round.Review.Verdict == "pass" {
 			reason, fix = finding.Reason, lang.Text(code, "미해결 (PASS minor)")
 		} else if next != nil {
@@ -105,5 +105,5 @@ func designFindingResponse(next designReviewResult, index int) (string, string) 
 		}
 		return prior.Reason, lang.Text(code, "해결")
 	}
-	return lang.Text(code, "다음 리뷰가 판정하지 않음"), ""
+	return lang.Text(code, "다음 검토가 판정하지 않음"), ""
 }

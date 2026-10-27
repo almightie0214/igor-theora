@@ -38,7 +38,7 @@ func addGoalTx(ctx context.Context, tx *sql.Tx, goal graph.Goal, tasks []graph.T
 	if err := checkGoalDefectOf(ctx, tx, goal.DefectOf); err != nil {
 		return err
 	}
-	tasks, edges = graph.WithGoalReview(tasks, edges, lang.Text(lang.Current(), "Goal 전체 리뷰"))
+	tasks, edges = graph.WithGoalReview(tasks, edges, lang.Text(lang.Current(), "Goal 최종 검토"))
 	now := timestamp(time.Now())
 	if _, err := tx.ExecContext(ctx, `INSERT INTO goals(id,title,spec,summary,defect_of,design,issue,seq,created_at,stopped) SELECT ?,?,?,?,?,?,?,COALESCE(MAX(seq),0)+1,?,
 		CASE WHEN ? AND COALESCE((SELECT execution_contract FROM run_control WHERE id=1),0)=1 THEN 1 ELSE 0 END FROM goals`, goal.ID, goal.Title, goal.Spec, goal.Summary, goal.DefectOf, goal.Design, goal.Issue, now, strings.HasPrefix(goal.ID, "theora-compare-")); err != nil {

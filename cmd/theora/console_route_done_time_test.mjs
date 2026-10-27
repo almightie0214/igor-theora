@@ -8,7 +8,7 @@ function checkDoneTime() {
   const at=new Date(now+offset).toISOString();assert.equal(V.relative(at,now),want);assert.equal(V.doneTime(at,new Date(now)),want);
  }
  for(const [value,want]of Object.entries({pending:'대기',ready:'대기',running:'실행 중',blocked:'막힘',done:'완료',paused:'일시정지',closed:'닫힘'})){assert.equal(V.statusName(value),want);assert.ok(V.badge(value).includes('>'+want+'</span>'));}
- for(const [value,want]of Object.entries({implement:'구현',review:'검토',merge:'병합',goal_review:'Goal 리뷰',gate:'Gate',design_review:'설계 검토',prepare:'준비',capture:'후보 기록'}))assert.equal(V.stageName(value),want);
+ for(const [value,want]of Object.entries({implement:'구현',review:'검토',merge:'병합',goal_review:'Goal 최종 검토',gate:'Gate',design_review:'설계 검토',prepare:'준비',capture:'후보 기록'}))assert.equal(V.stageName(value),want);
  assert.equal(V.stamp('2025-12-31T18:30:00-05:00'),'2026-01-01 08:30 KST');
  assert.equal(V.stamp('2025-12-31T16:00:00Z'),'2026-01-01 01:00 KST');
  assert.equal(V.runHeading('run 3 g/t/a2/implement-r4 [running] · go test ./active'),'run 3 g/t · 구현 · 시도 2 · 검토 4회차 [실행 중] · go test ./active');

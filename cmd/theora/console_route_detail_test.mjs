@@ -17,7 +17,7 @@ async function checkDetail() {
  assert.equal(storage.get('detailTab'),'task');assert.equal(taskTab.getAttribute('aria-selected'),'true');assert.equal($('raw').hidden,true);
  const overview=$('overview-data');assert.deepEqual(overview.querySelectorAll('.task-brief tbody th').map(n=>n.textContent),['왜','무엇을','어떻게','누가','언제','어디서']);
  for(const cell of overview.querySelectorAll('.task-brief td').slice(0,3)){assert.equal(cell.textContent,hostile);assert.equal(cell.querySelector('script'),null);assert.equal(cell.querySelector('[onmouseover]'),null);}
- assert.match(overview.textContent,/theora\/g\/t\/a0/);assert.match(overview.textContent,/Goal 리뷰/);
+ assert.match(overview.textContent,/theora\/g\/t\/a0/);assert.match(overview.textContent,/Goal 최종 검토/);
  assert.deepEqual(overview.querySelectorAll('[data-task]').map(n=>n.dataset.task),['A/g/before','A/g/after']);
  assert.equal(overview.querySelector('[data-action="goal-close"]'),null);
  for(const goal of [{summary:'Summary fallback'},{title:'Title fallback'},{}]) {
