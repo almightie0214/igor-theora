@@ -134,10 +134,8 @@ func (e *Engine) attemptHead(ctx context.Context, a *attemptState) (string, erro
 	if err != nil {
 		return "", err
 	}
-	if remote != "" {
-		if err := e.refreshMain(ctx, remote); err != nil {
-			e.deps.Logger.Warn("attempt base fetch failed", "task", a.task.GoalID+"/"+a.task.ID, "exit_code", pushExitCode(err))
-		}
+	if err := e.refreshMain(ctx, remote); err != nil {
+		e.deps.Logger.Warn("attempt base fetch failed", "task", a.task.GoalID+"/"+a.task.ID, "exit_code", pushExitCode(err))
 	}
 	return e.goalHead(ctx, a.task.GoalID)
 }

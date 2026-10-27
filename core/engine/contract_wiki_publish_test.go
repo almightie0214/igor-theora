@@ -24,7 +24,6 @@ func TestWikiPublish(t *testing.T) {
 	}{
 		{"direct", wikiPublishDirect},
 		{"moved-head", wikiPublishMoved},
-		{"local-ref", wikiPublishLocal},
 		{"conflict", wikiPublishConflict},
 		{"human-rename", wikiPublishHuman},
 		{"published-before-record", wikiPublishRestart},
@@ -120,22 +119,6 @@ func wikiPublishMoved(t *testing.T) {
 	want := wikiPublishEdit(human, "Librarian", 0)
 	if f.fileAt(head, "docs/wiki/topic.md") != want || f.fileAt(head, "outside.txt") != "Human outside wiki\n" || !reflect.DeepEqual(f.parents(head), []string{moved}) {
 		t.Fatal("이동 head의 사람 변경이 보존되지 않음")
-	}
-}
-
-func wikiPublishLocal(t *testing.T) {
-	t.Parallel()
-	f, _ := newWikiPublish(t)
-	g := f.git.(*fakeGit)
-	g.state.mu.Lock()
-	delete(g.state.tracking, "main")
-	g.state.mu.Unlock()
-	f.e = New(f.deps)
-	f.tick()
-	head := wikiPublishMain(t, f)
-	ref, err := f.git.RefHead(f.ctx, "refs/theora/main")
-	if err != nil || head != ref || f.fileAt(head, "docs/wiki/topic.md") != wikiPublishEdit(wikiPublishPage(), "Librarian", 0) {
-		t.Fatal("통합 ref 게시 실패", ref, head, err)
 	}
 }
 

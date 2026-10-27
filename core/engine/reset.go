@@ -31,7 +31,7 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 	if err := validateDeps(e.deps); err != nil {
 		return err
 	}
-	if err := e.resetMain(ctx); err != nil {
+	if _, err := e.mainRemote(ctx); err != nil {
 		return err
 	}
 	e.resetRunTemp(ctx)

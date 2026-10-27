@@ -272,9 +272,6 @@ func (g *fakeGitBound) IntegrationHead(ctx context.Context) (string, error) {
 	if head, ok := g.state.tracking[g.branch]; ok {
 		return head, err
 	}
-	if head := g.state.branches["refs/theora/"+g.branch]; head != "" {
-		return head, err
-	}
 	return g.state.branches[g.branch], err
 }
 func (g *fakeGitBound) BranchHead(ctx context.Context, branch string) (string, bool, error) {

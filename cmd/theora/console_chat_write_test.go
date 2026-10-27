@@ -16,6 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -100,8 +101,13 @@ type chatWriteGit struct {
 	dir string
 }
 
-func (g chatWriteGit) Upstream(context.Context, string) (string, bool, error) { return "", false, nil }
-func (g chatWriteGit) RefHead(context.Context, string) (string, error)        { return "base", nil }
+func (g chatWriteGit) Upstream(context.Context, string) (string, bool, error) {
+	return "origin", true, nil
+}
+func (g chatWriteGit) RemoteHead(context.Context, string, string) (string, error) { return "base", nil }
+func (g chatWriteGit) Fetch(context.Context, string, string) (gitops.CommandResult, error) {
+	return gitops.CommandResult{}, nil
+}
 func (g chatWriteGit) BranchHead(context.Context, string) (string, bool, error) {
 	return "base", true, nil
 }

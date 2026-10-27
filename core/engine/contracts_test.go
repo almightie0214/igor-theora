@@ -252,9 +252,7 @@ func TestGoalIssueCopy(t *testing.T) {
 func TestLocalMain(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
-		{"MergeLandsOnTheoraRefWithoutUpstream", caseMergeLandsOnTheoraRefWithoutUpstream},
 		{"LocalModeDirtyCheckoutDelaysAdvance", caseLocalModeDirtyCheckoutDelaysAdvance},
-		{"LocalModeDivergedMainWarns", caseLocalModeDivergedMainWarns},
 		{"LocalMainAncestryRetry", caseLocalMainAncestryRetry},
 	})
 }

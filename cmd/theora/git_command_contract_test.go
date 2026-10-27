@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,7 +14,7 @@ import (
 func issueGitCases(t *testing.T) {
 	testHome(t)
 	dir, _ := projectStore(t)
-	for _, mode := range []string{"local", "hosting", "auth-off", "read-error"} {
+	for _, mode := range []string{"local", "hosting", "auth-off", "read-error", "not-github"} {
 		t.Run(mode, func(t *testing.T) {
 			service := issueService(dir, nil)
 			host := &issueHost{}
@@ -31,11 +32,21 @@ func issueGitCases(t *testing.T) {
 				if mode == "read-error" {
 					return nil, errors.New("Git open failed")
 				}
-				return readStub{exists: mode != "local"}, nil
+				repo := readStub{exists: mode != "local"}
+				if mode == "not-github" {
+					repo.githubErr = errors.New("local upstream")
+				}
+				return repo, nil
 			}
 			got, err := service.hosting(contractContext(t))
 			if (err != nil) != (mode == "read-error") || (got == host) != (mode == "hosting") {
 				t.Fatal(got, err)
+			}
+			if mode == "not-github" {
+				n, warning, err := service.create(contractContext(t), graph.Goal{ID: "g"}, nil)
+				if n != 0 || warning != "" || err != nil || host.calls != 0 {
+					t.Fatal("non-GitHub created issue copy", n, warning, err, host.calls)
+				}
 			}
 		})
 	}

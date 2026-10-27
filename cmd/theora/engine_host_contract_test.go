@@ -725,7 +725,9 @@ type hostBuildGit struct {
 }
 
 func (g hostBuildGit) CommitExists(context.Context, string) (bool, error) { return true, nil }
-func (g hostBuildGit) RefHead(context.Context, string) (string, error)    { return *g.head, nil }
+func (g hostBuildGit) RemoteHead(context.Context, string, string) (string, error) {
+	return *g.head, nil
+}
 func (g hostBuildGit) BranchHead(context.Context, string) (string, bool, error) {
 	return *g.head, true, nil
 }

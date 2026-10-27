@@ -7,6 +7,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -16,6 +18,7 @@ type readStub struct {
 	changed, exists   bool
 	files, localFiles map[string][]byte
 	err               error
+	githubErr         error
 }
 
 func (f readStub) Head(context.Context) (string, error) { return "local-head", f.err }
@@ -48,10 +51,8 @@ func (f readStub) Upstream(context.Context, string) (string, bool, error) {
 	return "origin/main", f.exists, f.err
 }
 
-func (f readStub) RefHead(context.Context, string) (string, error) { return f.head, f.err }
-
 func (f readStub) GitHubRepo(context.Context, string) (string, error) {
-	return "github.example/owner/project", nil
+	return "github.example/owner/project", f.githubErr
 }
 
 func statusGitCases(t *testing.T) {
@@ -151,6 +152,7 @@ func hostingGitCases(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkHostingGit(t, cfg, tc) })
 	}
+	t.Run("local origin entry", hostingOriginEntry)
 }
 
 func checkHostingGit(t *testing.T, cfg config.Config, tc hostingGitCase) {
@@ -199,6 +201,100 @@ func (tc hostingGitCase) checkRun(t *testing.T, project string, host engine.Host
 	}
 }
 
+func hostingOriginEntry(t *testing.T) {
+	for _, mode := range []string{"engine-ahead", "remote-mismatch", "github", "push-mismatch", "partial", "non-ff", "incomplete"} {
+		t.Run(mode, func(t *testing.T) { checkHostingOrigin(t, mode) })
+	}
+}
+
+func hostingOriginFixture(t *testing.T, mode string) (*gitops.Repo, string, string) {
+	repo, dir := newOriginProject(t, false)
+	first := originGit(t, repo, "rev-parse", "HEAD")
+	switch mode {
+	case "engine-ahead":
+		tree := originGit(t, repo, "rev-parse", "HEAD^{tree}")
+		first = originGit(t, repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit-tree", tree, "-p", first, "-m", "engine")
+		originGit(t, repo, "update-ref", "refs/theora/main", first)
+	case "remote-mismatch":
+		originGit(t, repo, "remote", "add", "theora-local", t.TempDir())
+	case "github", "push-mismatch", "incomplete":
+		originGit(t, repo, "remote", "add", "origin", "https://github.example/owner/project.git")
+		originGit(t, repo, "config", "branch.main.remote", "origin")
+		originGit(t, repo, "update-ref", "refs/remotes/origin/main", first)
+		if mode != "incomplete" {
+			originGit(t, repo, "config", "branch.main.merge", "refs/heads/main")
+		}
+		if mode == "push-mismatch" {
+			originGit(t, repo, "remote", "set-url", "--push", "origin", "https://github.example/other/project.git")
+		}
+	case "partial", "non-ff":
+		complete, err := ensureUpstream(contractContext(t), repo, dir, "main")
+		if err != nil || !complete {
+			t.Fatal(complete, err)
+		}
+		originGit(t, repo, "config", "--unset", "branch.main.remote")
+		if mode == "non-ff" {
+			originGit(t, repo, "config", "--unset", "branch.main.merge")
+			tree := originGit(t, repo, "rev-parse", "HEAD^{tree}")
+			other := originGit(t, repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit-tree", tree, "-m", "unrelated")
+			originGit(t, repo, "update-ref", "refs/theora/main", other)
+		}
+	}
+	return repo, dir, first
+}
+
+func checkHostingOrigin(t *testing.T, mode string) {
+	repo, dir, first := hostingOriginFixture(t, mode)
+	before := originGit(t, repo, "config", "--local", "--list")
+	cfg := config.Default(dir, config.DefaultRoles(dir))
+	var logs strings.Builder
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	checks := 0
+	deps, reason, err := assembleProjectDeps(contractContext(t), cfg, logger, nil, func() *fileProvider {
+		return newFileProvider(dir, logger)
+	}, nil, func(context.Context, string) error { checks++; return nil })
+	bad := mode == "remote-mismatch" || mode == "non-ff" || mode == "incomplete"
+	if (err != nil) != bad {
+		t.Fatal(mode, reason, err, logs.String())
+	}
+	if bad {
+		checkOriginEntryRefused(t, repo, dir, mode, before, checks, err)
+		return
+	}
+	checkOriginHosting(t, deps, mode, reason, checks)
+	if mode != "push-mismatch" && mode != "github" {
+		if originGit(t, repo, "rev-parse", "main@{upstream}") != first || originGit(t, repo, "rev-parse", "--abbrev-ref", "main@{upstream}") != "theora-local/main" {
+			t.Fatal("local origin did not retain first head")
+		}
+	}
+}
+
+func checkOriginEntryRefused(t *testing.T, repo *gitops.Repo, dir, mode, before string, checks int, err error) {
+	if originGit(t, repo, "config", "--local", "--list") != before || checks != 0 {
+		t.Fatal("refused entry rewrote settings or checked gh", checks)
+	}
+	if mode == "incomplete" {
+		if !errors.Is(err, errRunUpstreamIncomplete) {
+			t.Fatal("incomplete upstream lost fixed error", err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".theora", "origin.git")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("user upstream created a local origin", err)
+		}
+	}
+}
+
+func checkOriginHosting(t *testing.T, deps engine.Deps, mode, reason string, checks int) {
+	if mode == "github" {
+		if reason != "" || checks != 1 || deps.Hosting != (gitops.GitHub{ProjectPath: deps.ProjectPath}) {
+			t.Fatal("issue host changed its repository", deps.Hosting, reason, checks)
+		}
+		return
+	}
+	if reason != "not_github" || checks != 0 || deps.Hosting != nil {
+		t.Fatal("non-GitHub called gh", reason, checks, deps.Hosting)
+	}
+}
+
 type hostingHostGit struct{ hostGit }
 
 func (g hostingHostGit) Upstream(context.Context, string) (string, bool, error) {
@@ -206,7 +302,7 @@ func (g hostingHostGit) Upstream(context.Context, string) (string, bool, error) 
 }
 
 func hostHostingSetup(t *testing.T) {
-	for _, reason := range []string{"gh_login", "gh_missing"} {
+	for _, reason := range []string{"gh_login", "gh_missing", "not_github"} {
 		t.Run(reason, func(t *testing.T) { checkHostHostingSetup(t, reason) })
 	}
 }
@@ -214,7 +310,13 @@ func hostHostingSetup(t *testing.T) {
 func checkHostHostingSetup(t *testing.T, reason string) {
 	h, _ := newHostFixture(t)
 	ctx := contractContext(t)
-	entry := hostEntry(t, "needs-gh")
+	realRepo, project := newOriginProject(t, false)
+	originGit(t, realRepo, "remote", "add", "origin", "https://github.example/owner/project.git")
+	originGit(t, realRepo, "config", "branch.main.remote", "origin")
+	originGit(t, realRepo, "config", "branch.main.merge", "refs/heads/main")
+	originGit(t, realRepo, "update-ref", "refs/remotes/origin/main", originGit(t, realRepo, "rev-parse", "HEAD"))
+	designOK(t, projectDatabase(project))
+	entry := projectEntry{Name: "needs-gh", Path: project}
 	key := strings.ToLower(entry.Path)
 	cfg := config.Default(entry.Path, config.DefaultRoles(entry.Path))
 	designOK(t, config.SaveProject(projectConfigPath(entry.Path), cfg.Project))
@@ -233,6 +335,9 @@ func checkHostHostingSetup(t *testing.T, reason string) {
 	build := h.build
 	h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
 		repo := readStub{exists: true}
+		if reason == "not_github" {
+			repo.githubErr = errors.New("local upstream")
+		}
 		host, why, err := runHosting(ctx, repo, cfg, logger, h.checkGh)
 		if err != nil {
 			return engine.Deps{}, nil, err
@@ -254,7 +359,24 @@ func checkHostHostingSetup(t *testing.T, reason string) {
 		t.Fatal("hosting-off project did not join")
 	}
 	authed = true
+	beforeChecks := checks
 	designOK(t, h.refresh(ctx))
+	if reason == "not_github" {
+		if checks != beforeChecks || old != h.projects[key] || old.left != nil {
+			t.Fatal("not_github was reconsidered", checks, beforeChecks)
+		}
+		return
+	}
+	checkHostingReentry(t, h, key, old)
+	before := checks
+	designOK(t, h.refresh(ctx))
+	if checks != before {
+		t.Fatal("enabled hosting checked again", checks, before)
+	}
+}
+
+func checkHostingReentry(t *testing.T, h *engineHost, key string, old *hostProject) {
+	ctx := contractContext(t)
 	if old.left == nil {
 		t.Fatal("hosting enabled without leaving old engine")
 	}
@@ -273,10 +395,5 @@ func checkHostHostingSetup(t *testing.T, reason string) {
 	}
 	if rows := readHostState(t, h); rows[0].HostingReason != "" || rows[0].Status != "running" {
 		t.Fatal("setup reason did not clear", rows)
-	}
-	before := checks
-	designOK(t, h.refresh(ctx))
-	if checks != before || h.projects[key] != p {
-		t.Fatal("enabled hosting checked again", checks, before)
 	}
 }

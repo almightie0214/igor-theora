@@ -341,6 +341,10 @@ func projectInstall(ctx context.Context, a *arguments, cwd string, out io.Writer
 	if err != nil {
 		return 1, err
 	}
+	complete, err := ensureUpstream(ctx, target.repo, a.project, a.branch)
+	if err != nil {
+		return 1, err
+	}
 	remote, code, err := projectRemote(ctx, target, head)
 	if err != nil {
 		return code, err
@@ -353,6 +357,11 @@ func projectInstall(ctx context.Context, a *arguments, cwd string, out io.Writer
 	})
 	if err != nil {
 		return 1, err
+	}
+	if !complete {
+		if err := projectUpstreamNotice(ctx, target, a.project, out); err != nil {
+			return 1, err
+		}
 	}
 	settings := "· .theora/config/theora.json (kept)"
 	if !projectHasSettings(a.project) {

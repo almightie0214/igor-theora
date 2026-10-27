@@ -48,6 +48,8 @@ func (r *branchProject) LocalIndex(ctx context.Context, index string, args ...st
 		if !slices.Contains(r.branches, strings.TrimPrefix(last, "refs/heads/")) {
 			return "", projectExitError{1}
 		}
+	case "update-ref":
+		r.branches = append(r.branches, strings.TrimPrefix(args[2], "refs/heads/"))
 	case "symbolic-ref":
 		return r.head, nil
 	case "switch":
@@ -56,6 +58,13 @@ func (r *branchProject) LocalIndex(ctx context.Context, index string, args ...st
 		r.branches = slices.DeleteFunc(r.branches, func(b string) bool { return b == args[2] })
 	}
 	return r.projectStub.LocalIndex(ctx, index, args...)
+}
+
+func (r *branchProject) AttachLocalOrigin(ctx context.Context, project, branch string) (bool, error) {
+	if !slices.Contains(r.branches, branch) {
+		return false, nil
+	}
+	return r.projectStub.AttachLocalOrigin(ctx, project, branch)
 }
 
 func (r *branchProject) switchBranch(args []string) error {

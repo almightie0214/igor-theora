@@ -54,13 +54,13 @@ Goal 상태는 저장하지 않고 Task에서 계산한다: 모두 done이면 `d
 
 #### 4.3-1 prepare
 
-보통 Task의 base는 `attemptHead`가 고르는 통합 head다. upstream이 있으면 `refreshMain`으로 fetch한 뒤 `goalHead`가 읽는 remote-tracking `<remote>/<project.branch>`, 없으면 엔진 소유 `refs/theora/<branch>`다. fetch 실패는 WARN 뒤 가진 ref를 쓴다. 새 worktree와 이어받기·구현 재진입은 같은 선택 지점을 지나므로 엔진 밖 push도 별도 수동 확인 없이 다음 attempt에 반영한다. 사용자 로컬 브랜치 head를 게시 결과의 정본으로 쓰지 않는다. 비교 attempt는 준비·이어받기·재시작 모두 `compare.base`를 고정 head로 쓴다.
+보통 Task의 base는 `attemptHead`가 고르는 통합 head다. 완전한 upstream을 갖춘 프로젝트만 참가하며, `refreshMain`으로 fetch한 뒤 `goalHead`가 읽는 remote-tracking `<remote>/<project.branch>`를 쓴다. 로컬 bare origin도 같은 규칙이다. fetch 실패는 WARN 뒤 가진 ref를 쓴다. 새 worktree와 이어받기·구현 재진입은 같은 선택 지점을 지나므로 엔진 밖 push도 별도 수동 확인 없이 다음 attempt에 반영한다. 사용자 로컬 브랜치 head를 게시 결과의 정본으로 쓰지 않는다. 비교 attempt는 준비·이어받기·재시작 모두 `compare.base`를 고정 head로 쓴다.
 
 비어 있지 않은 Goal 설계는 Task admission 전에 발행한다. 엔진은 merge 잠금을 `TryLock`으로 잡고 통합 head를 갱신한 뒤 integration worktree에서 `docs/design/<goal>.md` 한 파일만 쓴다. commit 제목은 `Design <goal-id>`, 빈 줄 뒤 본문은 `Design-Hash: <원문 SHA-256>`이며 gate하지 않는다. 이미 발행했는지는 fetch한 head의 가장 최근 `Design <goal-id>` commit의 `Design-Hash`만 본다. 파일 내용으로 판단하지 않으므로 Task가 리뷰를 거쳐 고친 설계를 되돌리지 않으며, 설계 A→B→A 갱신은 A를 다시 발행한다.
 
-설계 commit은 `designCommit` → `publishMain`으로 직접 게시한다. upstream이 있으면 non-force push하고 없으면 엔진 소유 통합 ref를 CAS로 갱신한다. 등록 설계가 통합 head에 들어간 뒤 admission을 진행한다 (§9.4).
+설계 commit은 `designCommit` → `publishMain`으로 upstream에 직접 non-force push한다. 등록 설계가 통합 head에 들어간 뒤 admission을 진행한다 (§9.4).
 
-fetch한 main의 최근 설계 hash가 등록 hash와 같아진 뒤 `design_published`에 hash를 기록한다. 직접 게시 성공도 표식을 기록한다. 표식은 발행 재시도를 건너뛰는 캐시일 뿐 admission의 증거가 아니다. 보통 Task의 자리를 고른 Goal은 그 Tick에 한 번 upstream을 fetch한 뒤 `designOnMain`으로 통합 head의 실제 최근 `Design-Hash`를 대조한다. 슬롯·touches 때문에 기다리기만 하는 Task는 이 fetch를 하지 않으며 upstream 없는 로컬 모드는 엔진 ref가 정본이므로 fetch하지 않는다. 표식이 같아도 main의 hash가 다르면 Task admission을 보류하고 표식을 비워 다음 동기화가 다시 발행한다. fetch가 실패하면 그 Goal은 그 Tick에 보류하고 다음 기회에 다시 판정하며 prepare의 가진 ref 사용 규칙으로 우회하지 않는다. 설계 확인에서 탈락한 Goal은 후보에서 제외한 뒤 슬롯·touches 계획을 다시 계산해 다른 Goal의 시작을 막지 않는다. fetch 중에는 stage 잠금을 놓으며, 최종 계획과 우선순위 자리 양보의 취소 효과는 다시 읽은 같은 stage snapshot에서 적용한다. dispatch에는 슬롯 안에서 설계 판정을 통과한 그룹만 넘긴다. 앞 그룹이 선택 해제나 슬롯 취득 거부로 실제 시작하지 못해도 미검증 뒤 후보로 대체하지 않고 다음 admission에서 다시 선택·검증한다. admission fetch 뒤 prepare fetch 사이의 외부 main 변경은 다음 admission에서 다시 판정한다. Goal review 시작도 같은 최신 판정 경계를 지난다.
+fetch한 main의 최근 설계 hash가 등록 hash와 같아진 뒤 `design_published`에 hash를 기록한다. 직접 게시 성공도 표식을 기록한다. 표식은 발행 재시도를 건너뛰는 캐시일 뿐 admission의 증거가 아니다. 보통 Task의 자리를 고른 Goal은 그 Tick에 한 번 upstream을 fetch한 뒤 `designOnMain`으로 통합 head의 실제 최근 `Design-Hash`를 대조한다. 슬롯·touches 때문에 기다리기만 하는 Task는 이 fetch를 하지 않는다. 표식이 같아도 main의 hash가 다르면 Task admission을 보류하고 표식을 비워 다음 동기화가 다시 발행한다. fetch가 실패하면 그 Goal은 그 Tick에 보류하고 다음 기회에 다시 판정하며 prepare의 가진 ref 사용 규칙으로 우회하지 않는다. 설계 확인에서 탈락한 Goal은 후보에서 제외한 뒤 슬롯·touches 계획을 다시 계산해 다른 Goal의 시작을 막지 않는다. fetch 중에는 stage 잠금을 놓으며, 최종 계획과 우선순위 자리 양보의 취소 효과는 다시 읽은 같은 stage snapshot에서 적용한다. dispatch에는 슬롯 안에서 설계 판정을 통과한 그룹만 넘긴다. 앞 그룹이 선택 해제나 슬롯 취득 거부로 실제 시작하지 못해도 미검증 뒤 후보로 대체하지 않고 다음 admission에서 다시 선택·검증한다. admission fetch 뒤 prepare fetch 사이의 외부 main 변경은 다음 admission에서 다시 판정한다. Goal review 시작도 같은 최신 판정 경계를 지난다.
 
 설계를 비우면 파일은 건드리지 않고 `design_published`만 비운다. 발행 실패는 WARN과 함께 그 Goal만 보류하고 Goal별 예약 하나로 1분 뒤 다시 시도한다. 설계 발행은 Task 질문을 만들지 않는다. 잠금이 사용 중이면 미루며, merge 잠금 해제 뒤 wake로 다시 판정한다. Maestro의 두 진입점도 사용자 checkout 대신 `goalHead`를 snapshot한다. issue는 진행의 전제조건이 아니다 (§19).
 
@@ -128,7 +128,7 @@ fetch부터 게시까지 엔진 전역 merge mutex로 직렬화한다. H는 이�
 
 ##### 4.3-6-1 head와 기존 게시 확인
 
-upstream이 있으면 fetch한다. 없으면 사용자 `<branch>`가 엔진 ref의 자손일 때 CAS로 따라잡은 뒤 엔진 ref를 읽는다. 갈라짐은 `run.state.local_main_diverged: {local,theora}`와 WARN으로 알리고 엔진 ref에서 계속하며, 풀리면 항목을 지운다.
+upstream을 fetch하고 remote-tracking `<remote>/<project.branch>`를 이번 통합 head로 읽는다. 로컬 bare origin도 fetch·push의 같은 경계를 쓴다.
 
 `merge_validated{head,commit}`에 기록된 N이 main에 포함되면 다시 병합하지 않고 그 기록의 H..N을 성공 결과로 쓴다. 게시된 뒤 main이 더 전진해도 결과 N을 바꾸지 않는다. 저장된 note의 다른 필드는 게시 판정에 쓰지 않으며, 조상 판정만으로 포함 여부를 정한다. 무변경 candidate가 이미 main에 있고 병합 tree 재검사가 필요하지 않으면 H..H로 끝낸다.
 
@@ -140,19 +140,19 @@ head가 base와 같고 `mergedGateDue`가 아니면 이미 후보 gate가 검사
 
 ##### 4.3-6-3 게시와 결과 저장
 
-게시 전에 merge run에 `merge_validated:{head:H,commit:N}` note를 쓴다. upstream 모드는 N을 remote main에 non-force push하고, 로컬 모드는 `refs/theora/<branch>`를 H에서 N으로 원자 CAS한다. 사용자 브랜치를 먼저 쓰지 않는다. 게시 성공 또는 포함 확인 뒤 성공 merge run result의 `expected_old=H`, `new=N`을 영속화한 다음에만 Task를 done으로 전이한다. 결과 저장 실패는 `interrupted`와 `publication_unknown`으로 남겨 attempt·worktree를 유지한다. 재진입은 게시 기록을 확인해 마친다.
+게시 전에 merge run에 `merge_validated:{head:H,commit:N}` note를 쓴다. N을 upstream의 `refs/heads/<branch>`에 non-force push한다. 사용자 브랜치를 먼저 쓰지 않는다. 게시 성공 또는 포함 확인 뒤 성공 merge run result의 `expected_old=H`, `new=N`을 영속화한 다음에만 Task를 done으로 전이한다. 결과 저장 실패는 `interrupted`와 `publication_unknown`으로 남겨 attempt·worktree를 유지한다. 재진입은 게시 기록을 확인해 마친다.
 
 Goal의 마지막 미완료 Task라면 성공 merge 결과 저장 뒤 done 전이 직전에 완료 run에 `{"wiki_request":"<goal>"}` note를 Goal마다 한 번 쓴다. 사서·checker 설정이나 설계·확인 정의 유무와 무관하며, 저장 오류는 완료를 막는다. 이미 done인 Goal에는 소급 요청하지 않고 대기열은 Goal이 done인 뒤에만 이를 돌려준다. 같은 자리에서 착륙 확인 요청도 판정한다. `roles.checker`가 설정되고 게시한 head에 `theora.check.json`이 있으며 Goal 등록 설계가 비어 있지 않거나 확인이 등록한 수정 Goal이면, 완료 run에 `{"landing_check_request":"<goal>"}` note를 Goal마다 한 번 쓴다. 파일 조회는 게시한 commit에서 하며 `gitops.ErrFileNotFound`만 정의 없음이다. 조건이 빠지면 INFO `landing check: none <goal> <이유>`를 남기고 완료한다. 조회·요청 저장 오류는 완료를 막는다. 요청 저장과 done 사이에 끊겨도 note가 남으며, 대기열은 Goal이 done인 뒤에만 이를 돌려주므로 완료됐는데 요청이 없는 틈을 만들지 않는다. 이미 done인 Goal에는 소급 요청하지 않는다. 요청의 저장·소비 규칙은 §5를 따른다.
 
 ##### 4.3-6-4 경합과 불명확한 게시
 
-게시 실패 뒤 통합 head를 다시 갱신해 N의 포함부터 확인한다. 포함돼 있으면 같은 H..N으로 성공한다. 포함되지 않았으면 새 head로 병합·gate·게시를 다시 시도한다. 최초 시도와 재시도 3회를 합쳐 최대 4회이며, 마지막 확인에도 포함되지 않았으면 `merge_raced`다. 원격의 네트워크·인증 등 다른 push 실패도 이 한도 안에서 재시도하고 exit code를 `push_error`에 남긴다. 로컬 모드는 fetch 대신 따라잡기·엔진 ref 조회, push 거부 대신 CAS 거부를 쓰며 push 실패 상태를 쓰지 않는다.
+게시 실패 뒤 통합 head를 다시 갱신해 N의 포함부터 확인한다. 포함돼 있으면 같은 H..N으로 성공한다. 포함되지 않았으면 새 head로 병합·gate·게시를 다시 시도한다. 최초 시도와 재시도 3회를 합쳐 최대 4회이며, 마지막 확인에도 포함되지 않았으면 `merge_raced`다. 원격의 네트워크·인증 등 다른 push 실패도 이 한도 안에서 재시도하고 exit code를 `push_error`에 남긴다.
 
 `merge_validated` 이후 오류로 끝날 때는 한 번 더 게시 포함 여부를 확인한다. fetch·조회 실패로 알 수 없으면 `merge_raced`로 소모하지 않고 `interrupted`, `publication_unknown: true`로 둔다. 확인된 미게시에서 생긴 충돌·병합 tree 실패는 해당 continuation 규칙을 따른다.
 
 ##### 4.3-6-5 사용자 checkout과 분리
 
-이 반복들은 같은 merge run 안에서 하며 병합 tree gate만 별도 run이다. 로컬 main 전진은 best-effort다. checkout된 브랜치에서 실행 직전 head를 확인하고 ff-only를 시도한다. checkout되지 않은 브랜치는 전진·생성하지 않고 head별 WARN만 남긴다. 뒤에 있지 않은 브랜치의 WARN은 upstream 모드에서만 남기며, 로컬 모드의 갈라짐은 `local_main_diverged`로 알린다. 두 경우는 재시도를 예약하지 않고 엔진이 다시 깨어날 때 본다. 조상 판정 오류는 정상적인 뒤처짐 판정과 구분해 `local main ancestry check failed` WARN(exit_code 포함)을 남긴다. git 오류는 1분 뒤 다시 시도하며 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. dirty·head 이동·전진 실패는 게시된 Task의 done을 취소하거나 질문을 만들지 않는다. 사용자의 변경을 지우거나 사용자 브랜치에 commit하지 않는다. ref 안전 규칙은 §9를 참고한다.
+이 반복들은 같은 merge run 안에서 하며 병합 tree gate만 별도 run이다. 로컬 main 전진은 best-effort다. checkout된 브랜치에서 실행 직전 head를 확인하고 ff-only를 시도한다. checkout되지 않은 브랜치는 전진·생성하지 않고 head별 WARN만 남긴다. 뒤에 있지 않은 브랜치도 head별 WARN만 남긴다. 이 경우들은 재시도를 예약하지 않고 엔진이 다시 깨어날 때 본다. 조상 판정 오류는 정상적인 뒤처짐 판정과 구분해 `local main ancestry check failed` WARN(exit_code 포함)을 남긴다. git 오류는 1분 뒤 다시 시도하며 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. dirty·head 이동·전진 실패는 게시된 Task의 done을 취소하거나 질문을 만들지 않는다. 사용자의 변경을 지우거나 사용자 브랜치에 commit하지 않는다. ref 안전 규칙은 §9를 참고한다.
 
 #### 4.3-7 done과 attempt 실패
 
@@ -213,7 +213,7 @@ Tick이 `e.mu` 아래 슬롯 생성·수집을 소유한다. `startBackground`�
 
 ### 4.6 재기동 reset
 
-시작 시 단 한 번 실행 기록과 worktree로 이어 갈 수 있는지 판정한다. upstream 모드는 시작 시 판정해 캐시하고 재시작 때만 바뀐다. 로컬 엔진 ref 초기화·symbolic ref 거부와 부모 냉기동 경계는 §9·§15를 참고한다.
+시작 시 단 한 번 실행 기록과 worktree로 이어 갈 수 있는지 판정한다. upstream은 참가 시 완전성을 확인하고 캐시하며 재참가 때 다시 읽는다. 원격 설정이 없을 때의 로컬 bare origin 초기화와 부모 냉기동 경계는 §9·§15를 참고한다.
 
 reset은 슬롯 밖 열린 run을 정리하고 running Task의 열린 run 전부를 먼저 `interrupted`로 닫는다. merge 안의 gate run도 포함한다. 그 뒤 §4.7로 복원 가능한 Task는 running을 유지하고 기존 worktree·브랜치로 `continued`에 둔다. 복원 실패는 task·attempt·사유를 WARN으로 남겨 그 Task만 ready로 reset하며 attempt를 늘리지 않는다. worktree·브랜치는 지우지 않고 다음 prepare에 맡긴다. integration worktree는 다시 만든다. 계약 1 냉기동으로 paused가 된 비교의 열린 run도 interrupted로 닫아 provenance를 유지하고 비교 전용 시작을 기다린다.
 

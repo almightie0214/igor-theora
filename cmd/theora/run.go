@@ -33,9 +33,10 @@ const errRunGateInvalid runConfigurationFault = "theora.gate.json을 정의하�
 const errRunContextInvalid runConfigurationFault = "role context_tokens configuration error"
 const errRunHarnessMissing runConfigurationFault = "project.harness_contract를 적어라"
 const errRunHarnessUnreadable runConfigurationFault = "project.harness_contract 파일을 읽을 수 없다"
+const errRunUpstreamIncomplete runConfigurationFault = "project.branch의 upstream이 완전하지 않다: branch.<b>.remote·merge와 추적 ref를 맞춘다"
 
 func runConfigurationError(err error) bool {
-	return errors.Is(err, errRunGateInvalid) || errors.Is(err, errRunContextInvalid) || errors.Is(err, errRunHarnessMissing) || errors.Is(err, errRunHarnessUnreadable) || errors.Is(err, gitops.ErrSymbolicTheoraRef)
+	return errors.Is(err, errRunGateInvalid) || errors.Is(err, errRunContextInvalid) || errors.Is(err, errRunHarnessMissing) || errors.Is(err, errRunHarnessUnreadable) || errors.Is(err, errRunUpstreamIncomplete)
 }
 
 func startRun(ctx context.Context, a arguments, out, stderr io.Writer, logger *slog.Logger) (int, error) {
@@ -48,7 +49,7 @@ func startRun(ctx context.Context, a arguments, out, stderr io.Writer, logger *s
 	return runCommand(ctx, a, out, stderr, logger)
 }
 
-func runHosting(ctx context.Context, repo runRepository, cfg config.Config, logger *slog.Logger, checkGh func(context.Context, string) error) (engine.Hosting, string, error) {
+func runHosting(ctx context.Context, repo hostingRepository, cfg config.Config, logger *slog.Logger, checkGh func(context.Context, string) error) (engine.Hosting, string, error) {
 	remote, reason, err := hostingEnabled(ctx, repo, cfg, checkGh)
 	enabled := reason == "" && err == nil
 	mode := "off"
@@ -67,11 +68,6 @@ func runHosting(ctx context.Context, repo runRepository, cfg config.Config, logg
 	if enabled {
 		hosting = gitops.GitHub{ProjectPath: cfg.Project.Path}
 	}
-	if remote == "" {
-		if _, err := repo.RefHead(ctx, "refs/theora/"+cfg.Project.Branch); err != nil {
-			return nil, reason, err
-		}
-	}
 	return hosting, reason, nil
 }
 
@@ -83,6 +79,12 @@ func hostingEnabled(ctx context.Context, repo hostingRepository, cfg config.Conf
 	}
 	if !exists {
 		return "", "no_upstream", nil
+	}
+	if _, err := repo.GitHubRepo(ctx, remote); err != nil {
+		if ctx.Err() != nil {
+			return remote, "", ctx.Err()
+		}
+		return remote, "not_github", nil
 	}
 	if err := checkGh(ctx, cfg.Project.Path); err != nil {
 		if ctx.Err() != nil {
@@ -122,7 +124,12 @@ func (h *engineHost) setHostingReason(key, reason string) {
 
 func (h *engineHost) retryHosting(ctx context.Context, key string, p *hostProject) {
 	cfg := config.Config{Project: config.Project{Path: p.entry.Path, Branch: p.deps.Branch}}
-	_, reason, err := hostingEnabled(ctx, p.deps.Git, cfg, h.checkGh)
+	repo, err := gitops.Open(ctx, p.entry.Path, p.deps.Branch)
+	if err != nil {
+		h.logger.Warn("recheck hosting", "project", p.entry.Path, "error", err)
+		return
+	}
+	_, reason, err := hostingEnabled(ctx, repo, cfg, h.checkGh)
 	if err != nil {
 		h.logger.Warn("recheck hosting", "project", p.entry.Path, "error", err)
 		return
@@ -225,6 +232,13 @@ func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Lo
 	repo, err := gitops.Open(ctx, cfg.Project.Path, cfg.Project.Branch)
 	if err != nil {
 		return engine.Deps{}, "", err
+	}
+	complete, err := ensureUpstream(ctx, repo, cfg.Project.Path, cfg.Project.Branch)
+	if err != nil {
+		return engine.Deps{}, "", err
+	}
+	if !complete {
+		return engine.Deps{}, "", errRunUpstreamIncomplete
 	}
 	checkGh := ghAuthStatus
 	if len(checks) > 0 {

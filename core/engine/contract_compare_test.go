@@ -546,13 +546,11 @@ func contractCompareRef(c *gitContract) []any {
 	c.must(c.git.RemoveWorktree(c.ctx, path, "theora/g/task/a1"))
 	kept, err := bound.CompareRef(c.ctx, "goal", "task", "")
 	c.must(err)
-	_, err = c.git.CasRef(c.ctx, "refs/theora/main", c.base, "")
-	c.must(err)
 	_, err = c.git.CompareRef(c.ctx, "goal", "task", c.base)
 	c.must(err)
 	updated, err := c.git.CompareRef(c.ctx, "goal", "task", "")
 	c.must(err)
-	integration, err := c.git.RefHead(c.ctx, "refs/theora/main")
+	integration, err := c.git.IntegrationHead(c.ctx)
 	c.must(err)
 	invalid := true
 	for _, names := range [][2]string{{"", "task"}, {"goal", "bad..task"}, {"goal.lock", "task"}, {"goal", "bad\nname"}} {

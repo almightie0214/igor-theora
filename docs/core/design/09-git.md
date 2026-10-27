@@ -4,7 +4,7 @@
 
 Git·gh 실행의 경로 탐색은 이름을 받는 `gitops.Executable`이 소유하며 인자를 생략하면 Git을 찾는다. 프로세스 PATH에서 먼저 찾고 없으면 `RefreshPath` 뒤 다시 찾는다. `RefreshPath`는 Windows 레지스트리의 `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment`와 `HKCU\Environment`의 Path를 환경 변수 확장 후 읽어, 자기 PATH에 없는 폴더만 뒤에 더한다. 기존 경로의 우선순위는 유지하며 실행 중 설치된 도구를 이후 자식도 찾게 한다. 실행 중인 UI·엔진도 다음 호출에서 설치를 감지하며 호스트는 참가 실패 프로젝트를 다음 갱신에 다시 시도한다. 탐색 실패 오류는 이름별 설치 안내를 담는다. Git은 현재 언어의 `winget install --id Git.Git -e --source winget`·`https://git-scm.com/download/win`, gh는 `winget install --id GitHub.cli -e --source winget` 뒤 `gh auth login`을 안내한다. Windows 밖은 PATH 탐색만 한다. `Open`은 찾은 Git의 `git --version`으로 2.36 이상인지 검사한다. `worktree list --porcelain -z`로 경로를 NUL 구분해 읽기 위한 최소 버전이다. PATH 결과가 `<root>/cmd/git.exe`이고 `<root>/mingw64/bin/git.exe`가 있으면 후자를 직접 실행해 래퍼 프로세스를 줄인다. 다른 설치 형태는 PATH 결과를 쓴다. 검증한 실행 경로는 Repo 사본도 공유한다.
 
-프로젝트 경로는 물리 경로 기준 저장소 toplevel과 같아야 하고, `.git`은 디렉터리여야 하며 bare·linked worktree를 프로젝트 루트로 쓰지 않는다. `project.branch`가 존재해야 한다. worktree 경로가 200자를 넘으면 거부한다. upstream은 선택이고 프로젝트 참가 때 정한 upstream은 재참가 뒤 다시 읽는다.
+프로젝트 경로는 물리 경로 기준 저장소 toplevel과 같아야 하고, `.git`은 디렉터리여야 하며 bare·linked worktree를 프로젝트 루트로 쓰지 않는다. `Open`은 `project.branch`의 commit head를 요구한다. `InspectProject`는 head 없는 unborn 저장소도 열어 프로젝트 추가가 첫 commit을 만들 수 있게 한다. worktree 경로가 200자를 넘으면 거부한다. 엔진 참가는 완전한 upstream을 요구하며 참가 때 정한 upstream은 재참가 뒤 다시 읽는다.
 
 engine은 소비자 정의 `Git` interface의 `Deps.Git`만 쓴다. 실제 어댑터는 `RepoGit{*gitops.Repo}`이며 `Bind(ctx,branch)`가 `WithBranch` 사본을 감싼다. `e.repo`는 Bind만 호출해 별도 저장소를 열거나 구체 타입 단언으로 우회하지 않는다. `WithBranch`는 경로·실행 파일·`refs`를 공유하고 branch만 바꾸며 이름과 head만 검사한다. 원본 branch는 바뀌지 않는다. `refNames`는 `check-ref-format refs/heads/<branch>`를 통과한 이름만 기억해 중복 프로세스를 줄이고 실패한 이름은 다시 검사한다.
 
@@ -18,6 +18,16 @@ engine은 소비자 정의 `Git` interface의 `Deps.Git`만 쓴다. 실제 어�
 `Clone(ctx, address, target)`은 `git clone -- <address> <target>`을 대상의 부모 디렉터리에서 실행한다. Git이 대상을 직접 만들므로 없거나 빈 디렉터리에만 받으며, 원격 이름은 Git 기본값(`origin`)이다. 주소가 옵션·force 표식으로 시작하면 Git을 실행하기 전에 거부하고, 오류에는 주소와 stderr 원문을 싣지 않고 위의 원인 이름만 붙인다. `CloneBoundary(target)`는 같은 규칙의 실행 경계(대상의 부모 디렉터리)를 돌려주므로, 아직 저장소가 없는 대상을 검증하지 않고 clone을 실행할 수 있다.
 
 `Remote(branch)`는 추적 ref가 아직 없어도 `branch.<b>.remote` 설정으로 원격 유무를 알려주고, `TrackingHead(remote, branch)`는 `refs/remotes/<remote>/<branch>`를 읽어 없으면 빈 값을 돌려준다. 둘 다 `Upstream`의 `@{upstream}` 해석에 기대지 않으므로, clone한 빈 원격을 "원격 있음·추적 ref 없음"으로 판별한다. `Fetch(ctx, remote, branch)`는 branch가 있으면 검증한 그 브랜치를 받고, 비어 있으면 `git fetch -- <remote>`로 원격의 설정된 refspec을 쓴다. 프로젝트 추가·갈음은 기존 clone의 빈 원격도 받아 온 뒤 로컬 unborn·추적 ref 없음이 같음을 판단해야 하므로, 아직 없는 브랜치를 명시해 fetch 실패를 일으키지 않는다.
+
+프로젝트 추가·경로 변경과 엔진 참가는 같은 `ensureUpstream`을 쓴다. `branch.<b>.remote` 키가 있으면 아무 설정도 쓰지 않고 `Upstream(branch)`으로 완전성만 확인한다. merge 설정이 빠져 upstream이 없으면 false, 추적 ref 조회 오류면 그 오류를 돌려준다. 사용자가 정한 remote·merge와 다른 원격은 보정하거나 덮어쓰지 않는다. 키가 없으면 `AttachLocalOrigin(ctx,path,branch)`으로 다음 순서의 로컬 origin 초기화를 수행한다.
+
+1. `<project>/.theora/origin.git`을 없을 때만 `init --bare`하고, 있으면 bare인지 확인한다. `.theora`와 `origin.git`은 링크가 아닌 실제 디렉터리여야 하고 해석한 경로가 프로젝트 안이어야 한다. 링크나 프로젝트 밖 경로는 게시 전에 거부한다.
+2. `theora-local` 원격을 그 절대 경로로 추가한다. 같은 이름이 다른 주소를 가리키면 오류이며 바꾸지 않는다.
+3. 첫 head는 `refs/theora/<branch>`가 commit이면 그것, 없으면 로컬 branch head다. 둘 다 없으면 false로 멈추어 첫 commit 뒤 다시 호출할 수 있게 한다.
+4. `PushCommit(theora-local,head,branch)`로 non-force push한 뒤 fetch하고 `RemoteHead(theora-local,<branch>)`가 그 head인지 확인한다. origin의 기존 branch가 첫 head의 조상이 아니거나 fetch 매핑이 그 branch의 추적 ref를 만들지 않으면 실패하며 branch 설정을 쓰지 않는다. 원격의 다른 fetch 설정을 덮어쓰지 않고 거부한다.
+5. `branch.<b>.merge=refs/heads/<b>`를 쓰고 마지막으로 `branch.<b>.remote=theora-local`을 쓴다. remote 쓰기가 완료 표식이므로 중간에 끊겨도 다음 호출이 같은 절차를 다시 실행해 끝낸다. 완료 표식은 그 추적 ref를 실제로 읽을 수 있을 때만 쓴다. 성공은 INFO `upstream: theora-local (created)`다.
+
+남은 `refs/theora/<branch>`는 지우지 않으며 초기화에서 첫 head를 고르는 것 외에는 통합 head 조회·게시에서 읽거나 쓰지 않는다. bare 초기화·원격 추가·config 쓰기도 위의 명령 경계와 §9.2의 잠금·환경을 따른다. `.theora/`는 프로젝트 추가가 무시 경로에 넣으므로 origin은 후보 파일이 되지 않는다. 프로젝트 추가의 첫 commit과 불완전 upstream 안내는 §10.2, 참가 거부는 §15.1을 따른다.
 
 구현: [Repo](../../../core/gitops/repo.go), [clone](../../../core/gitops/clone.go), [명령 실행](../../../core/gitops/command.go), [Git 어댑터](../../../core/engine/repo.go), [원격·추적 ref·push](../../../core/gitops/push.go).
 
@@ -68,19 +78,19 @@ Task당 worktree 하나를 round 사이에 유지한다. done 전이 뒤, 이어
 
 ### 9.4 통합 ref와 게시 형식
 
-Task 통합 대상은 `project.branch` upstream의 remote-tracking head이며 upstream이 없으면 엔진 소유 `refs/theora/<branch>`다. `goalHead`는 저장된 tracking/ref만 읽고 fetch하지 않는다. fetch는 merge 각 시도와 설계 발행 앞, 설계가 있는 Goal의 실제 Task admission·Goal review 시작 앞에서 하며 엔진 push 성공은 remote-tracking ref도 움직인다. 로컬 모드의 따라잡기는 사용자 branch가 엔진 ref의 자손일 때 CAS로 하고, 갈라지면 상태·WARN을 알리면서 엔진 ref에서 진행한다. 병합·gate·검증 note·게시·결과 저장·done의 순서와 재진입은 §4.3-6 참고.
+Task 통합 대상은 `project.branch` upstream의 remote-tracking head다. 로컬 bare origin도 같은 upstream 경로를 쓴다. `goalHead`는 저장된 tracking head만 읽고 fetch하지 않는다. fetch는 merge 각 시도와 설계 발행 앞, 설계가 있는 Goal의 실제 Task admission·Goal review 시작 앞에서 하며 엔진 push 성공은 remote-tracking ref도 움직인다. 병합·gate·검증 note·게시·결과 저장·done의 순서와 재진입은 §4.3-6 참고.
 
-엔진 밖의 표시·시작 검사는 `IntegrationHead(ctx)`로 같은 선택 규칙의 통합 head를 읽는다. upstream을 조회마다 다시 읽으며 fetch하지 않는다. upstream이 없고 엔진 ref도 아직 없으면 엔진 초기화의 `resetMain`과 같은 로컬 브랜치 head를 돌려준다. upstream·ref 조회 오류는 ref 없음으로 다루지 않고 반환한다. 엔진 안의 `goalHead`는 참가 때 정한 upstream을 재참가까지 유지한다 (§9.1).
+엔진 밖의 표시·시작 검사는 `IntegrationHead(ctx)`로 같은 선택 규칙의 통합 head를 읽는다. upstream을 조회마다 다시 읽으며 fetch하지 않는다. upstream이 없으면 로컬 브랜치 head를 돌려준다. upstream·head 조회 오류는 없음으로 다루지 않고 반환한다. 엔진 안의 `goalHead`는 참가 때 정한 upstream을 재참가까지 유지한다 (§9.1).
 
-엔진의 원격 게시는 `PushCommit(remote,commit,branch)`다. remote는 비지 않아야 하고 commit은 40자 hex, branch는 check-ref-format을 통과하고 옵션·force 표식으로 시작하지 않아야 한다. 명령은 `git push -- <remote> <commit>:refs/heads/<branch>`이며 force하지 않는다. 로컬 게시 `CasRef`는 `refs/theora/*`만 대상으로 하고 항상 `update-ref --no-deref <ref> <commit> <expected_old>`를 쓴다(생성은 old를 0으로 채운다). `RefHead`는 commit으로 읽고 ref가 없으면 빈 값, symbolic ref면 지우고 다시 시작하라는 오류다. 사용자 branch의 update-ref CAS는 하지 않는다.
+엔진의 원격 게시는 `PushCommit(remote,commit,branch)`다. remote는 비지 않아야 하고 commit은 40자 hex, branch는 check-ref-format을 통과하고 옵션·force 표식으로 시작하지 않아야 한다. 명령은 `git push -- <remote> <commit>:refs/heads/<branch>`이며 force하지 않는다. Task 병합·설계 발행·위키 게시 모두 이 non-force push 하나를 쓰며 사용자 branch를 게시 대상으로 먼저 갱신하지 않는다.
 
-비교 결과는 전용 `CompareRef`로 `refs/theora-compare/<goal>/<task>`에 쓰고 읽는다. Goal·Task id는 각각 ref 이름 검사(`check-ref-format`)를 통과해야 하며 commit은 전체 id로 제한한다. 통합 ref인 `refs/theora/<branch>`와 접두 관계가 없는 공간이므로 어떤 프로젝트 브랜치와도 충돌하지 않는다. 완료 뒤에도 지우지 않고 같은 Task의 새 통과 candidate가 덮어쓴다. 비교는 main 게시가 아니라 별도 증거 보존이다.
+비교 결과는 전용 `CompareRef`로 `refs/theora-compare/<goal>/<task>`에 쓰고 읽는다. Goal·Task id는 각각 ref 이름 검사(`check-ref-format`)를 통과해야 하며 commit은 전체 id로 제한한다. 프로젝트 통합 브랜치와 별도 ref 공간이므로 어떤 프로젝트 브랜치와도 충돌하지 않는다. 완료 뒤에도 지우지 않고 같은 Task의 새 통과 candidate가 덮어쓴다. 비교는 main 게시가 아니라 별도 증거 보존이다.
 
 `GitHubRepo(remote)`는 `remote get-url --all <remote>`와 `remote get-url --push --all <remote>`가 각각 한 줄이며 같은 주소일 때만 `HOST/OWNER/REPO`를 돌려준다. 주소 형식은 `https://`·`ssh://`·`git@host:owner/repo`이고 끝의 `.git`은 뗀다. 주소가 여러 개이거나 조회·push 대상이 다르거나 해석할 수 없으면 오류다. 두 조회는 네트워크 명령과 같은 설정 범위(system·global·local)를 읽어 `insteadOf`·`pushInsteadOf` 재작성 뒤의 실제 주소를 비교한다. push에만 재작성이 적용되어 조회 주소와 달라지면 거부하고, 양쪽이 같은 주소로 재작성되면 그 저장소를 반환한다. Git 조회와 게시의 대상이 같은 저장소인지 확인하기 위한 경계다. `remote get-url` 조회의 `--push` 옵션은 허용하지만 force push나 다른 명령의 push 인자 금지는 유지한다.
 
 프로젝트 추가의 명시한 브랜치 선택은 `switch`·`switch -c`로 사용자 checkout을 전환하며 재검사 실패 때만 원래 HEAD로 되돌리고 방금 만든 브랜치를 `branch -d`한다 (§10.2). 이 명령들은 §9.2의 쓰기 잠금을 쓴다. 엔진의 로컬 branch 전진은 이 선택과 별개이며 게시 결정과 분리된 best-effort다. `AdvanceBranch(branch,commit,expectedOld)`는 자손인지 확인하고 `worktree list --porcelain -z`의 `branch refs/heads/<branch>`로 checkout을 찾는다. checkout의 HEAD가 expectedOld일 때만 `merge --ff-only`하며 깨끗함을 미리 status로 제한하지 않는다. Git이 겹치지 않는 사용자 변경은 유지한 채 전진할 수 있기 때문이다. checkout되지 않았으면 `ErrBranchNotCheckedOut`이며 branch를 만들거나 옮기지 않는다. engine은 head마다 WARN 한 번으로 알리고 이후 다시 시도한다. 실패는 Task done을 바꾸지 않는다. 사용자 checkout 변경을 지우거나 사용자 branch에 commit하지 않으며 전진을 위해 사람에게 묻지 않는다.
 
-설계 발행은 `PrepareGoalDesign`으로 integration worktree를 준비하고 `docs/design/<goal>.md` 한 파일만 commit한다. 메시지는 `Design <goal-id>`와 빈 줄 뒤 `Design-Hash: <원문 sha256>`다. 이미 발행했는지는 통합 head에서 가장 최근의 정확한 `Design <goal-id>` 제목 commit의 hash만 본다. 파일 내용 비교나 더 오래된 같은 hash로 판단하지 않아 중간 Task의 파일 편집을 덮어쓰지 않는다. 이 commit은 별도 gate 없이 같은 merge mutex 안에서 따라잡기/fetch → `designCommit` → `publishMain`으로 직접 게시한다. 게시 대상은 엔진 ref CAS 또는 upstream non-force push다. 이미 통합 head에 등록 hash가 있거나 직접 게시가 성공하면 발행 표식을 기록하고, admission은 통합 head의 실제 hash를 별도로 확인한다. 발행 표식과 무관한 admission 판정·발행 실패의 1분 재시도는 §4 참고.
+설계 발행은 `PrepareGoalDesign`으로 integration worktree를 준비하고 `docs/design/<goal>.md` 한 파일만 commit한다. 메시지는 `Design <goal-id>`와 빈 줄 뒤 `Design-Hash: <원문 sha256>`다. 이미 발행했는지는 통합 head에서 가장 최근의 정확한 `Design <goal-id>` 제목 commit의 hash만 본다. 파일 내용 비교나 더 오래된 같은 hash로 판단하지 않아 중간 Task의 파일 편집을 덮어쓰지 않는다. 이 commit은 별도 gate 없이 같은 merge mutex 안에서 fetch → `designCommit` → `publishMain`으로 upstream에 직접 non-force push한다. 이미 통합 head에 등록 hash가 있거나 직접 게시가 성공하면 발행 표식을 기록하고, admission은 통합 head의 실제 hash를 별도로 확인한다. 발행 표식과 무관한 admission 판정·발행 실패의 1분 재시도는 §4 참고.
 
 위키의 Git 경계는 `WikiAt`·`WikiWorktree`·`CommitWiki`·`CherryPickWiki`·`WikiHistory`다. 읽기는 저장소 상대 경로를 키로 파일 종류(`file`·`symlink`·`other`)와 원문 바이트를 돌려준다. commit은 git tree mode로, 소유 detached `wiki` worktree는 Lstat과 Git index mode를 함께 읽어 종류를 판별하며 symlink의 대상 내용을 따라 읽지 않는다. `core.symlinks=false`로 Git symlink가 일반 파일로 checkout되어도 index의 symlink 종류를 유지한다. 내용 비교는 checkout 바이트를 써 줄바꿈 변환만으로 변경을 만들지 않으며, 이름·링크 대상 목록에서도 Git symlink를 일반 페이지로 세지 않는다. 위키가 없으면 빈 맵이고 조회 실패는 오류다. 형식과 `human/` 변경 검사는 호출자가 이 맵으로 하며 gitops는 agent를 import하지 않는다.
 
@@ -88,17 +98,17 @@ Task 통합 대상은 `project.branch` upstream의 remote-tracking head이며 up
 
 위키 게시의 head 이동은 통합 worktree에서 주어진 새 head 위로 cherry-pick하는 3-way 병합으로 처리한다. 빈 commit과 trailer도 유지하고, 충돌은 `ErrMergeConflict`의 경로 목록으로 구별해 abort하며 다른 실행 오류와 섞지 않는다. 사람과 사서가 같은 줄을 바꾼 충돌을 덮어쓰거나 git의 rename 병합 규칙을 바꾸지 않는다. 처리 완료의 정본은 게시 대상 main head에서 닿는 `Wiki <run id>` commit의 `Wiki-Goals` 합집합이며 merge의 두 번째 부모도 포함한다. `WikiHistory`는 같은 이력에서 가장 최근 위키 commit의 `Wiki-Base`도 돌려준다. 아직 main에 닿지 않는 성공 run의 commit이나 다른 제목의 trailer는 처리 완료가 아니다. 따라서 게시 뒤 결과 저장 전에 중단돼도 git에서 판정할 수 있다.
 
-엔진은 매 tick 설계 발행 다음에 같은 merge mutex 안에서 위키를 게시한다. 대상은 성공 run 가운데 처리 미완료 Goal을 담고 `wiki_dropped`가 없는 가장 최근 commit이다. fetch 또는 로컬 통합 ref 따라잡기 뒤 main의 trailer로 대상을 다시 판정하고 `CherryPickWiki`로 새 main 위 commit을 만든다. 게시는 설계와 같은 `publishMain`의 upstream non-force push 또는 통합 ref CAS다. `CherryPickWiki` → `publishMain`으로 직접 게시하여 main에 반영한다. 게시 뒤 처리 완료와 원본 ref 해제 여부는 main의 trailer로 판정한다.
+엔진은 매 tick 설계 발행 다음에 같은 merge mutex 안에서 위키를 게시한다. 대상은 성공 run 가운데 처리 미완료 Goal을 담고 `wiki_dropped`가 없는 가장 최근 commit이다. fetch 뒤 main의 trailer로 대상을 다시 판정하고 `CherryPickWiki`로 새 main 위 commit을 만든다. 게시는 설계와 같은 `publishMain`의 upstream non-force push다. `CherryPickWiki` → `publishMain`으로 직접 게시하여 main에 반영한다. 게시 뒤 처리 완료와 원본 ref 해제 여부는 main의 trailer로 판정한다.
 
-cherry-pick 충돌은 해당 run에 `wiki_dropped` note를 남겨 버리며 Goal들을 새 run 대상으로 돌려놓는다. 사람 파일을 다시 쓰거나 충돌을 모델에게 고치게 하지 않고, 실패 run으로도 세지 않는다. 그 밖의 조회·게시 오류는 1분 뒤 다시 판정하며 다른 Task를 막지 않는다. 게시 때 형식·이름·링크 재검사나 gate·독립 리뷰·모델 호출은 하지 않는다. 사람과의 동시 편집은 cherry-pick의 Git 3-way 병합과 non-force push 또는 통합 ref CAS 경계로 보호하며, 사람의 `human/` 이동에도 Git의 rename 처리를 그대로 따른다. 게시와 사람 commit이 겹쳐 생긴 이름·링크 어긋남은 다음 사서 run의 정리 목록이 다룬다.
+cherry-pick 충돌은 해당 run에 `wiki_dropped` note를 남겨 버리며 Goal들을 새 run 대상으로 돌려놓는다. 사람 파일을 다시 쓰거나 충돌을 모델에게 고치게 하지 않고, 실패 run으로도 세지 않는다. 그 밖의 조회·게시 오류는 1분 뒤 다시 판정하며 다른 Task를 막지 않는다. 게시 때 형식·이름·링크 재검사나 gate·독립 리뷰·모델 호출은 하지 않는다. 사람과의 동시 편집은 cherry-pick의 Git 3-way 병합과 upstream non-force push 경계로 보호하며, 사람의 `human/` 이동에도 Git의 rename 처리를 그대로 따른다. 게시와 사람 commit이 겹쳐 생긴 이름·링크 어긋남은 다음 사서 run의 정리 목록이 다룬다.
 
 Task 후보 diff에 `theora.budget.json`이 있으면 allowed·capture 검사에서 범위 위반이다. 엔진 승인 증가분은 병합 commit 위의 `Budget <goal>/<task>` commit, 본문 `Budget-Grant: <key> <old>→<new>`로 남긴다. 이것이 merged-tree gate·push 대상이다. fast 경로는 후보 위에 얹고 별도 merged-tree gate를 하지 않는다. 수정 round로 옮길 후보에서는 Budget commit을 빼서 Task가 상한 파일을 수정하지 않게 한다. 예산 판정은 §3, 병합 흐름은 §4 참고.
 
-구현: [통합·CAS·전진](../../../core/gitops/integration.go), [원격 게시](../../../core/gitops/push.go), [설계 commit](../../../core/gitops/goal_branch.go), [Budget commit](../../../core/gitops/budget_commit.go), [엔진 통합 head](../../../core/engine/goal_branch.go), [로컬 전진](../../../core/engine/main_merge.go).
+구현: [통합·전진](../../../core/gitops/integration.go), [원격 게시](../../../core/gitops/push.go), [설계 commit](../../../core/gitops/goal_branch.go), [Budget commit](../../../core/gitops/budget_commit.go), [엔진 통합 head](../../../core/engine/goal_branch.go), [로컬 전진](../../../core/engine/main_merge.go).
 
 ### 9.5 Hosting
 
-프로젝트 참가 때 upstream이 있고 `gh auth status`가 0일 때만 Hosting을 연결한다. 공통 판정은 upstream 없음 `no_upstream`(안내 없음), gh 탐색 실패 `gh_missing`, 인증 확인 실패 `gh_login`, 켜짐(빈 이유)을 반환하며 Goal issue 사본 등록도 같은 판정을 쓴다. 시작 INFO 한 줄은 `upstream: <remote>|none; hosting: on|off; hosting_reason: <이유>`다. 인증 확인과 `GitHub`의 기본 실행 파일은 §9.1의 이름 기반 탐색으로 gh를 찾고 `GH_PROMPT_DISABLED=1`·`GH_NO_UPDATE_NOTIFIER=1`을 준다. 인증은 gh가 소유한다. 설치·로그인 뒤의 재참가 경계는 §15.1을 따른다. `GitHub.Repo`가 비어 있지 않으면 모든 호출에서 하위 명령 뒤에 `--repo <Repo>`를 붙인다. 비어 있으면 gh의 기본 저장소를 쓰므로 기존 issue 사본 경로는 그대로다. 카드 정본·issue 사본과 실패 처리 규칙은 §19 참고.
+Hosting은 upstream 확인 → `GitHubRepo(remote)` → gh 탐색·인증 순서로 판정한다. upstream이 없으면 `no_upstream`, GitHubRepo가 실패하면 `not_github`, gh 탐색 실패는 `gh_missing`, 인증 확인 실패는 `gh_login`, 모두 통과하면 켜짐(빈 이유)이다. 로컬 경로나 조회·push 주소 불일치는 `not_github`로 gh 확인 전에 끝나며 gh 설치 안내·갱신 재판정 대상이 아니다. GitHubRepo는 주소 형식을 검증하되 https 호스트를 GitHub로 한정하지 않으므로 다른 https 호스트의 gh 실패도 요청 실패 WARN으로 드러난다. 프로젝트 참가, hosting 재판정, Goal issue 사본 등록이 같은 판정을 쓴다. 시작 INFO 한 줄은 `upstream: <remote>|none; hosting: on|off; hosting_reason: <이유>`다. 인증 확인과 `GitHub`의 기본 실행 파일은 §9.1의 이름 기반 탐색으로 gh를 찾고 `GH_PROMPT_DISABLED=1`·`GH_NO_UPDATE_NOTIFIER=1`을 준다. 인증은 gh가 소유한다. 설치·로그인 뒤의 재참가 경계는 §15.1을 따른다. `GitHubRepo`의 반환값은 켜짐 판정에만 쓰며 issue host의 Repo에 넘기지 않는다. Goal·retro 카드는 저장소 없이 issue 번호만 저장하므로 켜진 host는 `GitHub{ProjectPath}`로 gh 기본 저장소를 계속 쓴다. `GitHub.Repo`가 명시된 직접 호출은 하위 명령 뒤에 `--repo <Repo>`를 붙이지만 엔진과 CLI의 issue 사본 경로는 이를 설정하지 않는다. 카드 정본·issue 사본과 실패 처리 규칙은 §19 참고.
 
 `GitHub`는 issue 생성·편집·코멘트·닫기를 제공한다. 모든 호출은 argv·exit code·stdout·stderr의 `CommandResult` 기록을 돌려준다. 번호는 양수만 받는다. 출력은 stdout·stderr 각각 512 KiB로 제한하며 잘린 출력은 오류다. gh 오류에는 stderr 원문을 넣지 않는다. issue용 `Deps.Hosting`은 Repo 없이 gh 기본 저장소를 쓴다.
 

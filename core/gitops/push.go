@@ -114,7 +114,7 @@ func (r *Repo) Remote(ctx context.Context, branch string) (string, bool, error) 
 		return "", false, err
 	}
 	remote := strings.TrimSpace(string(out))
-	return remote, remote != "", nil
+	return remote, true, nil
 }
 
 func (r *Repo) TrackingHead(ctx context.Context, remote, branch string) (string, error) {

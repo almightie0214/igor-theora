@@ -1,4 +1,6 @@
 {
+  "project.branch의 upstream이 완전하지 않다: branch.<b>.remote·merge와 추적 ref를 맞춘다": "project.branch 的 upstream 不完整：请对齐 branch.<b>.remote、merge 和跟踪 ref",
+  "upstream이 완전하지 않아 엔진이 참가하지 못한다: git branch --set-upstream-to=%s/%s %s\n": "upstream 不完整，引擎无法加入：git branch --set-upstream-to=%s/%s %s\n",
   "Git이 필요합니다: %v": "需要 Git: %v",
   "다른 실행 파일(%s)로 띄운 Theora가 실행 중입니다. 그것을 종료한 뒤 다시 실행하세요": "由其他可执行文件（%s）启动的 Theora 正在运行。请将其关闭后重试",
   "7470 포트의 서비스를 확인할 수 없습니다: %v": "无法确认端口 7470 上的服务: %v",
