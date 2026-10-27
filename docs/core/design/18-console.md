@@ -19,7 +19,9 @@
 - API의 JSON 오류는 줄바꿈을 제거한 `{error}`다. `/execution`은 접수 여부를 잃지 않도록 오류에도 명령 응답 필드를 유지한다.
 - form POST는 `/task/answer`, `/task/retry`, `/task/tell`, `/task/grant`, `/goal/close`, `/goal/revert`다. `application/x-www-form-urlencoded` 본문만 해석하고 query와 합치지 않는다. 중복·미지 필드, 필수 값 누락을 거부한다. 허용 필드는 answer·tell의 `task,text`, retry의 `task`, grant의 `task,reason`, close의 `goal,reason`, revert의 `goal`이다.
 - 나머지 쓰기는 `/settings/assistant/avatar`의 이미지 원문 업로드(1 MiB 이하)를 제외하고 JSON 객체다. JSON 본문은 기본 64 KiB, `/design/send`·`/design/queue/edit`·`/design/choice/answer`·`/inbox/dismiss`는 16 MiB까지 받는다. 미지 필드·후행 JSON을 거부한다. 실행 명령은 중복 필드와 null도 거부한다.
-- `Sec-Fetch-Site`가 있으면 빈 값·`same-origin`·`none`만 허용하는 경로가 있다. GET은 `/api/assistant/avatar`, `/api/design/*`, `/api/mcp`, `/api/settings`, `/api/settings/models`, `/api/settings/cache`, `/api/project/inspect`, `/api/project/folders`다. 대화 상세·stream·첨부도 모두 보호한다. POST는 `/project/prefix`, `/project/folder`, `/execution`, `/execution/priority`, `/mcp/add`, `/mcp/delete`, `/task/approve_run`, `/compare/add`, `/run/goal`, `/retro/run`, `/settings/*`, `/design/*`다. 모든 POST에 이 검사가 있다고 간주하지 않는다.
+- `Sec-Fetch-Site`가 있으면 빈 값·`same-origin`·`none`만 허용하는 경로가 있다. GET은 `/api/assistant/avatar`, `/api/design/*`, `/api/mcp`, `/api/settings`, `/api/settings/models`, `/api/settings/cache`, `/api/project/inspect`, `/api/project/folders`, `/api/push`, `/api/notices`다. 대화 상세·stream·첨부도 모두 보호한다. POST는 `/project/prefix`, `/project/folder`, `/execution`, `/execution/priority`, `/mcp/add`, `/mcp/delete`, `/task/approve_run`, `/compare/add`, `/run/goal`, `/retro/run`, `/settings/*`, `/design/*`다. 모든 POST에 이 검사가 있다고 간주하지 않는다.
+
+Push GET·POST와 VAPID의 앱 origin은 공통 Host·Funnel 검사 뒤 포트 없는 `.ts.net` Host의 정규화된 HTTPS origin으로 정한다. backend TLS·scheme과 전달 헤더는 근거가 아니며 Origin이 있으면 이 origin과 같아야 한다. 로컬 HTTP에서는 push 상태만 미지원으로 조회하고 나머지 push 경로는 409다(§13.3·§19.10).
 
 `/static/lang.js`는 요청마다 홈의 현재 언어와 사전으로 만드는 leaf 모듈이며 `Cache-Control: no-store`다. `langCode`·`languages`(`Languages()`의 `{code,name}` 목록)와 `t(id, ...args)`를 export하고, `t`는 원문 id를 사전에서 찾아 `{n}` 자리를 인자로 채운다. 번역이 필요한 모듈은 이 leaf를 직접 import하여 모듈 로드 때 만드는 표도 같은 사전을 쓰고 순환 의존을 만들지 않는다. 화면 shell의 `index.html`은 Go 템플릿으로 현재 코드의 `<html lang>`과 정적 문구를 그린다. 별도 번들러 없이 기존 `.d` 묶음 경계를 유지한다. 콘솔의 `t('…')`와 Go의 `lang.Text(…, "…")`·`lang.All("…")` 리터럴 id는 `Languages()`에서 `ko`를 뺀 모든 지원 언어의 표에 있어야 하며, 자리표시자(콘솔 `{n}`, Go fmt 동사 순서)는 원문과 같아야 한다.
 
@@ -402,6 +404,7 @@ API가 사람에게 돌려주는 오류·안내 문구는 응답을 만들 때 �
 | `/api/settings[?profiles=1]` | language(홈의 현재 코드)·revision·roles·roles_inherited·accounts·login_error·portal_logins(§18.9의 key별 pending·error)·models·models_shown·design_model(§20.2의 초기 모델, 해석 불가이면 null)·limits·cache(`chat_minutes`: 1–60 정수 분, 없으면 10)·credits·judge(key: 키 존재, enabled, mode, provider, model, url: 로컬 서버 주소, console_url: TypeSafe 콘솔 링크, ready, unused: 판정을 쓰지 않는 기능 id 목록)·retro·assistant·telegram 공개 필드. `profiles=1`일 때만 구독 프로필을 조건부 조회해 캐시를 갱신한다. assistant는 키가 없으면 기본값으로 채워 선택 name과 avatar(사진 mtime 나노초 문자열, 없으면 빈 문자열)를 포함한다. 사진 교체를 반영하도록 `/api/assistant/avatar?v=<avatar>`로 읽는다. budget은 싣지 않는다. |
 | `/api/assistant/avatar` | 저장 사진 원문. sniff한 Content-Type·nosniff·Cache-Control: no-cache, 없으면 404. 대화 상세와 같은 Sec-Fetch-Site 보호를 받는다. |
 | `/api/settings/models`, `/api/mcp` | 후보와 provider별 상태, 비밀을 가린 MCP 서버 목록. |
+| `/api/push[?device=<id>]`, `/api/notices?device=<id>&after=<seq>` | 해당 origin의 자기 구독 상태·공개 키 또는 해당 기기 대상 journal과 조회 끝 번호. 입력·응답·격리는 §19.10. |
 | `/api/settings/cache` | 인자 없이 최근 7일의 모델 통계 행별 `provider,model,counts,effect`와 `days:7,since`. 효과는 §18.9의 Claude만의 입력 토큰 환산 %이며 다른 provider나 계산할 수 없는 행은 null이다. query 인자는 store 조회 전에 400이다. 집계 시작은 기간 밖도 포함한 가장 이른 모델 통계 run의 시작이며 모델 통계가 없을 때만 null이다. |
 | `/api/usage?by=goal\|stage\|model` | 해당 사용량 rows·total과 Jev 자료. |
 | `/api/compare`, `/api/compare/report/<id>`, `/api/compare/candidates` | 비교 목록·보고서·후보. 후보는 q·page로 검색하며 50개씩 제공한다. |
@@ -446,6 +449,7 @@ API가 사람에게 돌려주는 오류·안내 문구는 응답을 만들 때 �
 | `/mcp/add`, `/mcp/delete` | 프리셋 또는 이름·command/URL·token과 공백으로 구분한 읽기 `tools` 추가, 이름으로 삭제. 비밀 응답 금지. |
 | `/retro/run` | `{}`. 설정된 회고 역할을 지금 한 번 요청(§12). |
 | `/inbox/dismiss`, `/telegram/token`, `/telegram/bind`, `/telegram/test`, `/telegram/unbind` | 받은편지함 숨김·Telegram 설정/검사. 입력·응답은 §19. |
+| `/settings/push/subscribe`, `/settings/push/unsubscribe`, `/settings/push/test` | 해당 origin의 기기 등록·해제·기기 전용 테스트. 입력·응답과 대상 격리는 §19.10. |
 | `/design/delete`, `/design/scope`, `/design/compact`, `/design/reset` | {chat} (scope는 mode·folders 추가). §20.1의 작업 중이면 삭제는 409 `작업 중에는 삭제할 수 없습니다. 먼저 중지하세요.`다. 정지·답 저장 뒤에도 연결 run이 열려 있으면 거부한다. 없는 대화 404, 범위 검증 실패 400. 압축 job 요청·문맥 초기화는 §20의 checkpoint 규칙을 따른다. |
 | `/design/forward` | `?project=<보낸 출처 id>`와 `{chat, turn, target}` → `{project, chat, turn}`. query 출처에서 원본 답을 읽고 본문 target의 새 대화에 쓰며 그 대상 엔진을 깨운다. 검증·고정 입력·첨부·멱등 규칙은 §20.12. |
 | `/design/model`, `/design/send`, `/design/register`, `/design/stop`, `/design/read`, `/design/queue/edit`, `/design/queue/cancel`, `/design/queue/hold`, `/design/queue/now`, `/design/choice/answer`, `/design/choice/close` | 방 모델 즉시 저장·설계 전송·등록·중단·읽음 표시·예약 편집/취소/되돌리기/즉시 전달·선택 답변·결정 카드 닫기. 입력·응답은 §20. |

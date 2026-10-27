@@ -28,6 +28,7 @@ import (
 // home is the console's startup project; settings and credentials belong to the user's Theora home.
 type consoleControl struct {
 	mu                sync.Mutex
+	push              *pushStore
 	ctx               context.Context
 	home              string
 	signals           *consoleSignals
@@ -96,7 +97,7 @@ func newConsoleControlAt(ctx context.Context, home, wake string, signals *consol
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/language", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/execution/priority", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/forward", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/hold", "/design/queue/now", "/design/choice/answer", "/design/choice/close", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/judge/settings", "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/project/folder", "/goal/add", "/quota/refresh", "/engine/start", "/engine/wake", "/engine/stop", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/settings/push/subscribe", "/settings/push/unsubscribe", "/settings/push/test", "/settings/language", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/execution/priority", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/forward", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/hold", "/design/queue/now", "/design/choice/answer", "/design/choice/close", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/judge/settings", "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/project/folder", "/goal/add", "/quota/refresh", "/engine/start", "/engine/wake", "/engine/stop", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -160,6 +161,10 @@ func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, target co
 			consoleJSON(w, nil, errors.New("forbidden fetch site"), 403)
 			return
 		}
+	}
+	if strings.HasPrefix(r.URL.Path, "/settings/push/") {
+		c.pushWrite(w, r)
+		return
 	}
 	limit := int64(64 * 1024)
 	switch r.URL.Path {

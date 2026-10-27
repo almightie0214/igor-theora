@@ -176,3 +176,19 @@ Hosting이 있을 때만 엔진 소유 background worker 하나가 사본을 동
 ### 19.9 빈 Web Push 전송
 
 전송 경계는 본문 길이 0의 POST와 정수 TTL 86400을 사용한다. VAPID ES256의 aud는 push endpoint origin, sub는 정규화된 HTTPS 앱 origin, exp는 발신 시각에서 12시간 뒤이며 서명은 고정 폭 R||S다. endpoint는 자격정보·fragment 없는 HTTPS 기본 포트와 §13.4의 서비스 host만 받는다. redirect를 따르지 않고 DNS 주소를 검사한 뒤 그 주소로 직접 연결한다. 2xx는 수용, 404·410은 해당 구독 만료, 그 밖의 응답·연결 오류는 실패다. 요청과 DNS·연결·TLS handshake는 같은 호출자 context와 10초 제한을 따르고 반환 전에 연결 수립을 취소·합류하고 열린 연결을 닫는다. 오류에 endpoint·서비스 응답 본문을 넣지 않는다. 서비스 수용은 실제 기기 수신을 보장하지 않는다.
+
+### 19.10 기기별 구독과 journal
+
+콘솔 제어는 홈 `config/push.json`에 VAPID 개인 키와 구독 배열을, `data/push.json`에 단조 증가 seq·(project,event key) 중복 방지 집합·journal·기기별 발신 위치를 둔다. 구독 id는 정규화된 origin과 endpoint의 SHA-256이며 구독은 origin·endpoint·시작 번호를 가진다. payload 암호화 키는 저장하지 않는다. 디렉터리 0700, 파일 0600, 고유 임시 파일과 rename 및 UI 소유 잠금으로 교체하며 손상·읽기·저장 실패를 빈 상태로 덮지 않는다. 사건 key·seq·내용·target은 함께 저장한다.
+
+journal 행은 `seq,key,project,title,body,url,target`이다. target이 비면 전체 구독, 값이 있으면 해당 id만 대상이다. target은 서버가 정하며 조회와 발신은 같은 판정(`target`이 비었거나 기기 id와 같음)을 쓴다. 구독 시작 번호와 요청한 `after` 뒤의 대상만 읽으며 다른 기기의 본문·URL을 노출하지 않는다. 읽기 시작에 고정한 journal 번호 J를 `through`로 반환하여 대상에서 제외된 행도 안전하게 건너뛴다. 조회는 journal·발신 위치·다른 기기·받은편지함 숨김·unread를 바꾸지 않는다.
+
+| 경로 | 입력과 결과 |
+| --- | --- |
+| `GET /api/push?device=<id>` | 공개 키와 같은 origin의 자기 상태. device 생략은 미등록이며 endpoint·개인 키·다른 기기 목록은 내보내지 않는다. |
+| `POST /settings/push/subscribe` | `{endpoint}`를 검증하고 시작 번호와 함께 origin+endpoint별로 등록해 `{device,after}`를 반환한다. 활성 구독 재요청은 시작 번호를 밀지 않고, 해제 후 재등록은 새 시작 번호를 쓴다. |
+| `POST /settings/push/unsubscribe` | `{device}`로 해당 origin의 구독만 해제한다. 없는 구독은 멱등 성공, 다른 origin의 구독은 404다. 진행 중 기기 전송은 취소·합류해 늦은 결과가 재등록을 덮지 못하게 한다. 서비스 만료로 해제할 때도 같은 구독의 다른 진행 중 전송을 취소하고 원래 구독과 일치하는 결과만 적용한다. |
+| `POST /settings/push/test` | `{device}`의 구독 id를 target으로 한 테스트 사건을 저장한 뒤 빈 push를 보낸다. 서비스 수용이 성공이며 target·origin은 입력으로 받지 않는다. |
+| `GET /api/notices?device=<id>&after=<seq>` | 고정 J까지의 자기 대상 행을 `seq,key,project,title,body,url`로 반환하고 `through=J`를 준다. 음수·비정수·J 초과 after, 중복·미지 query는 400이고 없거나 다른 origin의 기기는 404다. |
+
+공통 Host·Origin·Funnel 및 Sec-Fetch-Site 보호와 외부 origin은 §13.3·§18.2를 따른다. GET은 제어를 보유한 읽기 경계에 연결하고 응답은 no-store다. 공개 응답·로그·오류에 개인 키나 endpoint를 넣지 않는다.
