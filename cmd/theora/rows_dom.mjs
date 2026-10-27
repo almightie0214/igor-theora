@@ -13,7 +13,7 @@ class Element {
  get ownerDocument(){return document;}
  showPopover(){this.open=true;this.ontoggle?.({newState:'open'});this.fire('toggle',{target:this,newState:'open'});}
  hidePopover(){this.open=false;this.ontoggle?.({newState:'closed'});this.fire('toggle',{target:this,newState:'closed'});}
- click(){if(this.disabled)return;const event={target:this,preventDefault(){},stopPropagation(){}};for(let node=this;node;node=node.parentElement){node.onclick?.(event);node.fire('click',event);}}
+ click(){if(this.disabled)return;const event={target:this,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};for(let node=this;node;node=node.parentElement){node.onclick?.(event);node.fire('click',event);if(event.stopped)break;}}
  checkVisibility(){for(let node=this;node;node=node.parentElement)if(node.hidden||node.inert||node.attrs.popover!==undefined&&!node.open||node.tagName==='dialog'&&!node.open)return false;return this.isConnected;}
  get className(){return this.attrs.class||'';}set className(v){this.attrs.class=v;}
  get classList(){return {contains:name=>this.className.split(' ').includes(name),add:(...names)=>{for(const name of names)this.classList.toggle(name,true);},remove:(...names)=>{for(const name of names)this.classList.toggle(name,false);},toggle:(name,on)=>{const names=new Set(this.className.split(' '));if(on??!names.has(name))names.add(name);else names.delete(name);this.className=[...names].join(' ');}};}
@@ -37,7 +37,7 @@ class Element {
  get innerHTML(){return this._html;}
  set textContent(v){this.replaceChildren();this._text=String(v??'');}
  get textContent(){return (this._text||'')+this.children.map(n=>n.textContent).join('');}
- matches(s){if(s===':popover-open')return !!this.open;const attr=s.match(/\[([\w-]+)(?:=["']?([^\]"']+)["']?)?\]/);if(attr&&(this.attrs[attr[1]]===undefined||(attr[2]!==undefined&&this.attrs[attr[1]]!==attr[2])))return false;
+ matches(s){if(s.includes(','))return s.split(',').some(part=>this.matches(part.trim()));if(s===':popover-open')return !!this.open;if(s==='dialog:modal')return this.tagName==='dialog'&&!!this.open;const attr=s.match(/\[([\w-]+)(?:=["']?([^\]"']+)["']?)?\]/);if(attr&&(this.attrs[attr[1]]===undefined||(attr[2]!==undefined&&this.attrs[attr[1]]!==attr[2])))return false;
   const id=s.match(/#([\w-]+)/);if(id&&this.id!==id[1])return false;const cls=s.match(/\.([\w-]+)/);if(cls&&!this.className.split(' ').includes(cls[1]))return false;
   const tag=s.match(/^[\w-]+/);return !tag||this.tagName===tag[0];
  }
@@ -46,7 +46,7 @@ class Element {
  closest(q){return this.matches(q)?this:this.parentElement?.closest(q)||null;}
  addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);}removeEventListener(k,fn){this.listeners[k]=(this.listeners[k]||[]).filter(f=>f!==fn);}
  fire(k,e={}){for(const f of this.listeners[k]||[])f(e);}
- dispatchEvent(event){event.target??=this;this['on'+event.type]?.(event);this.fire(event.type,event);if(event.bubbles)this.parentElement?.dispatchEvent(event);return !event.defaultPrevented;}
+ dispatchEvent(event){event.target??=this;this['on'+event.type]?.(event);this.fire(event.type,event);if(event.bubbles&&!event.stopped)this.parentElement?.dispatchEvent(event);return !event.defaultPrevented;}
  focus(options){if(this.disabled||!this.checkVisibility())return;document.activeElement=this;
   // A browser scrolls a scrollable ancestor unless preventScroll is given, so a screen that keeps the design list's place must prevent or restore it.
   if(options?.preventScroll)return;
@@ -56,10 +56,12 @@ class Element {
   else if(box.bottom>list.clientHeight)list.scrollTop+=Math.ceil(box.bottom-list.clientHeight);
  }
  contains(n){return n===this||this.children.some(c=>c.contains(n));}scrollIntoView(){}
- getContext(){assert.equal(this.tagName,'canvas');return {drawImage(){}};}
+ getContext(){assert.equal(this.tagName,'canvas');return {drawImage:(image)=>{this.drawn=image;},clearRect:()=>{this.drawn=null;}};}
+ showModal(){this.open=true;}
+ close(){this.open=false;this.fire('close',{target:this});}
  set height(value){assert.equal(this.tagName,'canvas');this.canvasHeight=value;}
  get height(){if(this.tagName==='canvas')return this.canvasHeight||0;if(this.hidden)return 0;if(this.tagName==='#text')return 20*Math.max(1,Math.ceil((this._text||'').length/40));return Math.max(20,this.children.reduce((n,c)=>n+c.height,0));}
- get clientHeight(){return this.id==='design-thread'?160:28;}get scrollHeight(){return this.id==='design-thread'?this.children.reduce((n,c)=>n+c.height,0):this.height;}
+ get clientWidth(){return 180;}get clientHeight(){return this.id==='design-thread'?160:28;}get scrollHeight(){return this.id==='design-thread'?this.children.reduce((n,c)=>n+c.height,0):this.height;}
  getBoundingClientRect(){if(this.inHidden)return {top:0,bottom:0};let top=0;if(this.id!=='design-thread'&&this.parent){top=this.parent.getBoundingClientRect().top-this.parent.scrollTop;for(const c of this.parent.children){if(c===this)break;top+=c.height;}}return {top,bottom:top+this.height};}
 }
 const root=new Element('main');
