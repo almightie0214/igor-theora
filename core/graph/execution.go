@@ -8,6 +8,10 @@ import (
 
 var ErrExecutionTargetUnknown = errors.New("execution target is not an eligible project task or goal")
 
+func controlTaskEnded(task Task) bool {
+	return task.Status == Done || (task.Status == Blocked && strings.HasPrefix(task.BlockedReason, "closed: "))
+}
+
 // The store excludes comparisons and reserved roles before calling this.
 func ExecutionScope(tasks []Task, edges []Edge, scope, target string, start bool) ([]TaskRef, error) {
 	if err := checkExecutionTarget(scope, target); err != nil {

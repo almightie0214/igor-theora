@@ -7,21 +7,20 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// Contract 1 does not read a project mode or Goal stop flag.
 // Comparison selection is only comparison rows, and a comparison stop pauses running arms like any Task.
-func (e *Engine) readExecution(ctx context.Context) (bool, error) {
+func (e *Engine) readExecution(ctx context.Context) error {
 	c, err := e.deps.Store.ExecutionControl(ctx)
-	if err != nil || c.Contract != 1 {
-		return false, err
+	if err != nil {
+		return err
 	}
 	tasks, edges, err := e.graph(ctx)
 	if err != nil {
-		return true, err
+		return err
 	}
-	p := control{execution: true, generation: c.Generation, scope: make(map[taskKey]bool), order: make(map[taskKey]int64), seq: make(map[taskKey]int)}
+	p := control{generation: c.Generation, scope: make(map[taskKey]bool), order: make(map[taskKey]int64), seq: make(map[taskKey]int)}
 	goals, err := e.deps.Store.Goals(ctx)
 	if err != nil {
-		return true, err
+		return err
 	}
 	positions := make(map[string]int)
 	for _, goal := range goals {
@@ -40,7 +39,7 @@ func (e *Engine) readExecution(ctx context.Context) (bool, error) {
 		r := ref(task)
 		state, err := e.deps.Store.TaskExecution(ctx, r)
 		if err != nil {
-			return true, err
+			return err
 		}
 		key := taskKey{task.GoalID, task.ID}
 		p.scope[key], p.order[key], p.seq[key] = state.Selected, state.FirstRequestOrder, task.Seq
@@ -57,7 +56,7 @@ func (e *Engine) readExecution(ctx context.Context) (bool, error) {
 		p.live[taskKey{r.GoalID, r.ID}] = true
 	}
 	e.ctl = p
-	return true, nil
+	return nil
 }
 
 // Comparisons remain behind ordinary tasks and never borrow a project's Goal rank.
@@ -91,9 +90,6 @@ func (c control) orderExecution(candidates []graph.TaskRef) []graph.TaskRef {
 }
 
 func (e *Engine) executionReady(tasks []graph.Task, edges []graph.Edge) []graph.TaskRef {
-	if !e.ctl.execution {
-		return graph.Ready(tasks, edges)
-	}
 	var selected []graph.TaskRef
 	for _, task := range tasks {
 		// Keep every ready comparison peer visible; filtering here would make a partially selected pair look complete.
@@ -106,9 +102,6 @@ func (e *Engine) executionReady(tasks []graph.Task, edges []graph.Edge) []graph.
 
 // Retry, answer and budget never select a Task, so recheck the durable intent at dispatch, not only at tick read.
 func (e *Engine) executionSelected(ctx context.Context, r graph.TaskRef) (bool, error) {
-	if !e.ctl.execution {
-		return true, nil
-	}
 	state, err := e.deps.Store.TaskExecution(ctx, r)
 	return state.Selected, err
 }

@@ -678,7 +678,7 @@ func caseCheckReset(t *testing.T) {
 func failingCheck(t *testing.T) (*fixture, store.Run, []byte) {
 	f := newCheckFixture(t, `{"run_allow":[]}`, true)
 	executionSQL(t, f, `UPDATE tasks SET allowed=touches WHERE goal_id='g1'`)
-	activateExecution(t, f)
+	clearSelection(t, f)
 	var pixels bytes.Buffer
 	if err := png.Encode(&pixels, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
 		t.Fatal(err)
@@ -838,7 +838,7 @@ func checkFixRegistrationErrors(t *testing.T) {
 		t.Run(fmt.Sprint(collision), func(t *testing.T) {
 			t.Parallel()
 			f := newCheckFixture(t, `{"run_allow":[]}`)
-			activateExecution(t, f)
+			clearSelection(t, f)
 			f.provider.set("check/checker", func(context.Context, codex.Request, int) (codex.Response, error) {
 				return response(toolCall("submit_check", agent.Check{Items: []agent.CheckItem{{Item: "表", Result: "fail", Reason: "結合失敗", Evidence: []string{}}}})), nil
 			})

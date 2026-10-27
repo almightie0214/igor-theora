@@ -113,7 +113,7 @@ func (e *Engine) completeGoalReview(ctx context.Context, r graph.TaskRef) error 
 }
 
 func (e *Engine) startGoalReview(ctx context.Context, r graph.TaskRef) error {
-	if e.goalReview != nil || !e.canStart() || !e.ctl.allows(r, false) {
+	if e.goalReview != nil || !e.canStart() || !e.ctl.allows(r) {
 		return nil
 	}
 	goal, err := e.deps.Store.Goal(ctx, r.GoalID)
@@ -145,10 +145,6 @@ func (e *Engine) startGoalReview(ctx context.Context, r graph.TaskRef) error {
 func (e *Engine) pollGoalReview(parent context.Context, r graph.TaskRef, j *backgroundJob) error {
 	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 	defer cancel()
-	control, err := e.deps.Store.ExecutionControl(ctx)
-	if err != nil || control.Contract != 1 {
-		return err
-	}
 	state, err := e.deps.Store.TaskExecution(ctx, r)
 	if err != nil {
 		return err
@@ -283,19 +279,11 @@ func (e *Engine) finishGoalReview(ctx context.Context, a *attemptState, result a
 }
 
 func (e *Engine) interruptGoalReview(ctx context.Context, a *attemptState, usage store.Usage) error {
-	control, err := e.deps.Store.ExecutionControl(ctx)
-	if err != nil {
+	if err := e.removeTaskTree(ctx, a.worktree, ""); err != nil {
 		return err
 	}
-	if control.Contract == 1 {
-		if err := e.removeTaskTree(ctx, a.worktree, ""); err != nil {
-			return err
-		}
-		// Keep durable ownership until collection or Reset reads the saved stop; parent cancellation alone cannot decide the final status.
-		return e.deps.Store.InterruptGoalReviewRun(ctx, a.runID, usage)
-	}
-	finishErr := e.deps.Store.FinishRun(ctx, a.runID, "interrupted", graph.Interrupted, "", usage, e.deps.Clock.Now())
-	return errors.Join(finishErr, e.removeTaskTree(ctx, a.worktree, ""))
+	// Keep durable ownership until collection or Reset reads the saved stop; parent cancellation alone cannot decide the final status.
+	return e.deps.Store.InterruptGoalReviewRun(ctx, a.runID, usage)
 }
 
 func (e *Engine) resetGoalReview(ctx context.Context) error {
@@ -303,36 +291,27 @@ func (e *Engine) resetGoalReview(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	control, err := e.deps.Store.ExecutionControl(ctx)
-	if err != nil {
-		return err
-	}
 	for _, run := range runs {
-		if control.Contract == 1 {
-			r := graph.TaskRef{GoalID: run.GoalID, ID: run.TaskID}
-			state, err := e.deps.Store.TaskExecution(ctx, r)
-			if err != nil {
+		r := graph.TaskRef{GoalID: run.GoalID, ID: run.TaskID}
+		state, err := e.deps.Store.TaskExecution(ctx, r)
+		if err != nil {
+			return err
+		}
+		if !state.Selected {
+			path := filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "release")
+			if err := e.removeTaskTree(ctx, path, ""); err != nil {
 				return err
 			}
-			if !state.Selected {
-				path := filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "release")
-				if err := e.removeTaskTree(ctx, path, ""); err != nil {
-					return err
-				}
-				if err := e.deps.Store.StopGoalReviewRun(ctx, run.ID, run.Usage, e.deps.Clock.Now()); err != nil {
-					return err
-				}
-				continue
+			if err := e.deps.Store.StopGoalReviewRun(ctx, run.ID, run.Usage, e.deps.Clock.Now()); err != nil {
+				return err
 			}
+			continue
 		}
 		if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, "", run.Usage, e.deps.Clock.Now()); err != nil {
 			return err
 		}
 	}
-	if control.Contract == 1 {
-		return e.resetGoalReviewResults(ctx)
-	}
-	return nil
+	return e.resetGoalReviewResults(ctx)
 }
 
 // A durable PASS can outlive its worker and a later deselection, so initialization finishes it without a selected ready reentry.

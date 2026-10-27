@@ -19,6 +19,7 @@ func TestStoreOpen(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"OpenIsIdempotent", checkOpenIsIdempotent},
+		{"OpenExecutionRow", checkOpenExecutionRow},
 		{"OpenPragmas", checkOpenPragmas},
 		{"EventsKindIndex", checkOpenEventsKindIndex},
 		{"IndexStats", checkOpenIndexStats},
@@ -31,6 +32,73 @@ func TestStoreOpen(t *testing.T) {
 		{"RunsRebuildConcurrentOpen", checkRunsRebuildConcurrentOpen},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkOpenExecutionRow(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "core.sqlite3")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("DELETE FROM run_control"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			<-start
+			opened, err := Open(path)
+			if err == nil {
+				err = opened.Close()
+			}
+			results <- err
+		}()
+	}
+	close(start)
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err = OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count, auto, generation int
+	if err := s.db.QueryRow("SELECT COUNT(*),COALESCE(MAX(auto_start),-1),COALESCE(MAX(command_generation),-1) FROM run_control").Scan(&count, &auto, &generation); err != nil || count != 1 || auto != 0 || generation != 0 {
+		t.Fatal(count, auto, generation, err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkOpenExecutionRowValues(t, s, path)
+}
+
+func checkOpenExecutionRowValues(t *testing.T, s *Store, path string) {
+	if _, err := s.db.Exec("UPDATE run_control SET auto_start=1,command_generation=7,mode='until',target='g/a'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var mode, target string
+	var auto, generation int
+	if err := s.db.QueryRow("SELECT auto_start,command_generation,mode,target FROM run_control").Scan(&auto, &generation, &mode, &target); err != nil || auto != 1 || generation != 7 || mode != "until" || target != "g/a" {
+		t.Fatal(auto, generation, mode, target, err)
 	}
 }
 

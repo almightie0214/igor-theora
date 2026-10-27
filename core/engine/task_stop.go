@@ -15,10 +15,6 @@ import (
 
 // Selection is already durable before this tick signals a worker; do not use switching, because process replacement leaves running Tasks for startup.
 func (e *Engine) stopTasks(ctx context.Context) error {
-	control, err := e.deps.Store.ExecutionControl(ctx)
-	if err != nil || control.Contract != 1 {
-		return err
-	}
 	for _, j := range e.active {
 		if j.userStop {
 			continue

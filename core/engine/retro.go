@@ -83,7 +83,7 @@ func (e *Engine) planRetroWake(ctx context.Context) error {
 
 func (e *Engine) startRetro(ctx context.Context) error {
 	s := e.settings()
-	if e.retro != nil || s.Roles.Retro.Provider == "" || !e.canStart() || !e.ctl.ancillary() {
+	if e.retro != nil || s.Roles.Retro.Provider == "" || !e.canStart() {
 		return nil
 	}
 	trigger, runs, err := e.retroAdmission(ctx, s.Retro)

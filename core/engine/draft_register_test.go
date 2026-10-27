@@ -33,7 +33,7 @@ func TestDraftRegister(t *testing.T) {
 
 func checkDraftRegistration(t *testing.T, mode string) {
 	f := newDesignFixture(t, nil)
-	activateExecution(t, f)
+	clearSelection(t, f)
 	card := draftGoal("draft")
 	if mode == "duplicate" {
 		card["id"] = "theora-compare-draft"

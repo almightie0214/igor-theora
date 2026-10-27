@@ -73,7 +73,7 @@ func (e *Engine) wikiNote(ctx context.Context, run int64) (wikiNote, error) {
 
 func (e *Engine) startWiki(ctx context.Context) error {
 	s := e.settings()
-	if e.wiki != nil || s.Roles.Librarian.Provider == "" || !e.canStart() || !e.ctl.ancillary() {
+	if e.wiki != nil || s.Roles.Librarian.Provider == "" || !e.canStart() {
 		return nil
 	}
 	requests, err := e.deps.Store.PendingWiki(ctx)

@@ -110,6 +110,7 @@ func checkIssueCloseNotes(t *testing.T) {
 	}
 	// A Goal review note is included, even though it has no positive attempt.
 	addExecutionGoal(t, s, "h", "goal-review")
+	executionCommand(t, s, 0, "goal", "start", "h")
 	id, _, err := s.StartGoalReviewRun(ctx, "h", "goal-review", DesignHash(""), at)
 	if err != nil || id == 0 {
 		t.Fatalf("review: %d %v", id, err)

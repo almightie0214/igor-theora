@@ -46,7 +46,7 @@ func newExecutionStore(t *testing.T) (*Store, string) {
 			t.Error(err)
 		}
 	})
-	if _, err := s.db.Exec("INSERT INTO run_control(id,mode,execution_contract) VALUES(1,'stopped',1)"); err != nil {
+	if _, err := s.db.Exec("UPDATE run_control SET execution_contract=1 WHERE id=1"); err != nil {
 		t.Fatal(err)
 	}
 	return s, path

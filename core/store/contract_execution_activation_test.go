@@ -152,16 +152,18 @@ func runningResetComparison(t *testing.T, s *Store, goal string) graph.TaskRef {
 func testExecutionResetInactive(t *testing.T) {
 	s, _ := newExecutionStore(t)
 	ctx := context.Background()
-	if _, err := s.db.Exec("UPDATE run_control SET execution_contract=0,command_generation=3"); err != nil {
+	addExecutionGoal(t, s, "g", "a")
+	if _, err := s.db.Exec("UPDATE run_control SET execution_contract=0,auto_start=1,command_generation=3; UPDATE tasks SET execution_selected=1 WHERE goal_id='g'"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ResetExecution(ctx); !errors.Is(err, ErrExecutionContractInactive) {
-		t.Fatal("reset activated preparation", err)
+	if generation, err := s.ResetExecution(ctx); err != nil || generation != 4 {
+		t.Fatal(generation, err)
 	}
 	control, err := s.ExecutionControl(ctx)
-	if err != nil || control.Contract != 0 || control.Generation != 3 {
+	if err != nil || control.Contract != 0 || control.AutoStart || control.Generation != 4 {
 		t.Fatal(control, err)
 	}
+	checkExecutionSelected(t, s, "g", "a", false, 4)
 }
 
 func checkExecutionReset(t *testing.T, s *Store, before []graph.Task, order int64) {
