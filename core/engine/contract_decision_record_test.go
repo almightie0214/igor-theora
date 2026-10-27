@@ -1,10 +1,12 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func TestDecisionRecord(t *testing.T) {
@@ -87,7 +90,7 @@ func checkDecisionReset(t *testing.T) {
 	}
 	var spec agent.Spec
 	f.e.bindDecision(&spec, a, a.runID, false)
-	input := agent.Decision{Situation: "s", Choice: "c", Reason: "r"}
+	input := agent.Decision{Situation: "상황 원문", Choice: "선택 원문", Reason: "근거 원문", Paths: []string{"src/example.go"}}
 	if _, err := spec.RecordDecision(f.ctx, "interrupted", input); err == nil {
 		t.Fatal("publication failure returned success")
 	}
@@ -101,16 +104,33 @@ func checkDecisionReset(t *testing.T) {
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	id, err := spec.RecordDecision(f.ctx, "interrupted", input)
-	if err != nil || id != fmt.Sprintf("D%d", rows[0].Seq) {
-		t.Fatalf("retry: %s %v", id, err)
-	}
+	id := fmt.Sprintf("D%d", rows[0].Seq)
 	data, err := os.ReadFile(path)
 	if err != nil || strings.Count(string(data), "## "+id+"\n") != 1 {
-		t.Fatalf("file: %s %v", data, err)
+		t.Fatalf("reset file: %s %v", data, err)
 	}
-	rows, err = f.db.Decisions(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"})
-	if err != nil || len(rows) != 1 {
-		t.Fatalf("rows: %+v %v", rows, err)
+	requireText(t, string(data), input.Situation, input.Choice, input.Reason, input.Paths[0])
+	afterReset, err := f.db.Decisions(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"})
+	if err != nil || !reflect.DeepEqual(afterReset, rows) {
+		t.Fatalf("reset events: %+v %v", afterReset, err)
+	}
+	checkDecisionRetry(t, f, spec, input, path, id, data, rows)
+}
+
+func checkDecisionRetry(t *testing.T, f *fixture, spec agent.Spec, input agent.Decision, path, id string, data []byte, rows []store.Decision) {
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	got, err := spec.RecordDecision(f.ctx, "interrupted", input)
+	if err != nil || got != id {
+		t.Fatalf("retry: %s %v", got, err)
+	}
+	restored, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(data, restored) {
+		t.Fatalf("retry file: %s %v", restored, err)
+	}
+	afterRetry, err := f.db.Decisions(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"})
+	if err != nil || !reflect.DeepEqual(afterRetry, rows) {
+		t.Fatalf("retry events: %+v %v", afterRetry, err)
 	}
 }
