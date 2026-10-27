@@ -22,7 +22,8 @@
   if($('design-edit-cancel'))$('design-edit-cancel').hidden=!editor?.editing;
   button.hidden=!!stopPress||!hasDraft()&&!uncertainSend()&&!editor?.editRequest?.uncertain;
   button.disabled=sending||pendingSend()||!!accepted||stopWaiting()||!!data?.chat.pending_choice;
-  button.setAttribute('aria-label',uncertainSend()?t('앞 메시지의 전송 결과를 먼저 확인하세요'):t('보내기 (Ctrl+Enter)'));
+  const sendLabel=uncertainSend()?t('앞 메시지의 전송 결과를 먼저 확인하세요'):t('보내기 (Ctrl+Enter)');
+  button.setAttribute('aria-label',sendLabel);button.setAttribute('data-tip',sendLabel);
   const input=$('design-text');
   const locked=!!data?.chat.pending_choice;
   if(input)input.placeholder=locked?t('결정 카드에 먼저 답하세요'):'';

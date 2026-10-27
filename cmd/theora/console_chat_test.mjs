@@ -190,7 +190,7 @@ test('a covered body keeps its reading anchor when the open chat is chosen again
 
 // A browser element reaches its parent only through parentElement/parentNode, so replace the fixture's `.parent` shorthand.
 const onlyStandardParents=node=>{const parent=node.parent;Object.defineProperty(node,'parent',{value:undefined,configurable:true});Object.defineProperty(node,'parentElement',{value:parent,configurable:true});Object.defineProperty(node,'parentNode',{value:parent,configurable:true});};
-test('phone heading menu and model and turn folds keep their content without posting',async()=>{
+test('phone heading menu and turn folds keep their content without posting',async()=>{
  globalThis.window.innerWidth=390;
  const usage={uncached:10,cached:2,output:3};
  detail.chat.title='전체 제목을 메뉴에서 읽는 아주 긴 대화 제목';Object.assign(detail.chat,usage);
@@ -201,7 +201,7 @@ test('phone heading menu and model and turn folds keep their content without pos
  const folds=()=>[...root.querySelectorAll('[data-fold]')];
  const trigger=key=>folds().find(n=>n.dataset.fold===key)?.designFold;
  const folded=node=>node.getAttribute('data-folded')!==undefined;
- assert.deepEqual(folds().map(n=>n.dataset.fold).sort(),['model','turn:1'],'phone usage is read in the heading menu, not a fold');
+ assert.deepEqual(folds().map(n=>n.dataset.fold).sort(),['turn:1'],'phone usage is read in the heading menu, not a fold');
  const head=root.querySelector('.design-heading'),menu=document.getElementById('design-chat-menu'),reading=menu.querySelector('.design-menu-reading');
  assert.equal(menu.children[0],reading);
  assert.equal(reading.querySelector('p').textContent,detail.chat.title);
@@ -220,8 +220,6 @@ test('phone heading menu and model and turn folds keep their content without pos
  key(menu,'Escape');assert.equal(document.activeElement,opener);assert.equal(menu.open,false);
  for(const node of folds())assert.ok(folded(node),node.dataset.fold+' was not folded');
  for(const node of folds())assert.equal(trigger(node.dataset.fold).getAttribute('aria-expanded'),'false');
- assert.match(trigger('model').textContent,/모델 · gpt-6\.1-sol/,'the closed model fold did not name the current model');
- assert.match(trigger('model').querySelector('.chevron').className,/folded/,'a closed fold did not show its chevron turned down');
  const answer=root.querySelector('[data-message="1:answer"]');
  const keep=answer.querySelector('[data-fold-keep]');
  assert.ok(keep&&keep.textContent.trim(),'the answer time disappeared with the turn detail');
@@ -230,19 +228,17 @@ test('phone heading menu and model and turn folds keep their content without pos
  for(const id of ['design-text','design-send','design-stop','design-attach'])
   assert.equal(document.getElementById(id).closest?.('[data-fold]')??null,null,id+' was folded away');
  assert.equal(calls.length,before,'folding a block posted something');
- trigger('model').onclick();
- assert.equal(folded(root.querySelector('#design-model-tools')),false);
- assert.equal(trigger('model').getAttribute('aria-expanded'),'true');
- assert.ok(document.getElementById('design-model'));
- assert.equal(localStorage.getItem('theora.design.model.tools'),null,'a fold was written to storage');
- assert.equal(calls.length,before,'opening the model fold posted a model change');
+ document.getElementById('design-model').click();
+ assert.equal(document.getElementById('design-model-menu').matches(':popover-open'),true);
+ assert.equal(calls.length,before,'opening model choices posted a model change');
  const input=document.getElementById('design-text');input.value='쓰던 글';input.selectionStart=1;input.selectionEnd=3;
  await draw();await flush();
- assert.equal(folded(root.querySelector('#design-model-tools')),false,'a redraw closed the model fold the person opened');
+ assert.equal(document.getElementById('design-model-menu').matches(':popover-open'),true,'a redraw closed model choices');
+ document.getElementById('design-model-menu').hidePopover();
  assert.equal(document.getElementById('design-text'),input);assert.equal(input.value,'쓰던 글');
  assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,3);
  globalThis.window.innerWidth=720;await draw();await flush();
- assert.deepEqual(folds().map(n=>n.dataset.fold).sort(),['model','turn:1','usage:7'],'the intermediate narrow layout retains the usage fold');
+ assert.deepEqual(folds().map(n=>n.dataset.fold).sort(),['turn:1','usage:7'],'the intermediate narrow layout retains the usage fold');
  const usageFold=()=>root.querySelector('.design-heading [data-fold]');
  assert.ok(usageFold(),'the heading offers no usage fold');
  root.querySelector('.design-heading [data-fold]').designFold.focus();
@@ -276,18 +272,15 @@ test('phone heading menu and model and turn folds keep their content without pos
  assert.equal(stop.hidden,false,'a running turn with empty input offered no stop');assert.equal(send.hidden,true);
  const marks=calls.length;stop.click();await flush();
  assert.deepEqual(calls.slice(marks).map(c=>[c.path,c.body]),[['/design/stop',{chat:7,turn:1}]],'the fold changed the stop target');
- const kept=trigger('model');
  detail.turns=[];await draw();await flush();
  assert.equal(trigger('turn:1'),undefined);
  assert.equal(root.querySelector('[data-fold="turn:1"]'),null);
- assert.equal(folded(root.querySelector('#design-model-tools')),false);
  detail.turns=[{id:1,text:'hello',answer:'안녕',delivery:'done',answered_model:'gpt-6.1-sol',context_used:42800,context_window:1000000,created_at:'2026-10-17T00:00:00Z',answered_at:'2026-10-17T00:00:10Z'}];
  Object.assign(detail.chat,{uncached:1200000,cached:0,output:0});
  globalThis.window.innerWidth=1024;
  await draw();await flush();
  for(const node of folds())assert.equal(folded(node),node.dataset.fold==='turn:1','wide turn metadata stays collapsed, other blocks remain visible');
  assert.deepEqual(folds().filter(n=>n.designFold).map(n=>n.dataset.fold),['turn:1'],'the answer time remains a trigger at wide widths');
- assert.equal(kept.isConnected,false,'a stale trigger stayed in the document');
  const wideAnswer=root.querySelector('[data-message="1:answer"]');
  const wideMeta=wideAnswer.querySelector('.design-bubble-meta');
  assert.match(wideMeta.querySelector('time').textContent,/^\d\d:\d\d$/);
@@ -365,8 +358,9 @@ test('bubbles keep time, metadata, work and decision input through updates',asyn
 
 test('model popover keeps its search and delegates pointer and keyboard selections',async()=>{
  V.setProviderSource(()=>[{id:'codex',name:'Codex',connected:true}]);
- config.models.codex=[{id:'gpt-6.1-sol',reasoning_efforts:['low','medium','high']},{id:'sol-mini'},...Array.from({length:12},(_,i)=>({id:'extra-'+i}))];
+ config.models.codex=[{id:'gpt-6.1-sol',reasoning_efforts:['low','medium','high'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'sol-mini'},...Array.from({length:12},(_,i)=>({id:'extra-'+i}))];
  detail.chat.model={...config.roles.reviewer[0],effort:'low'};
+ Object.assign(detail.chat,{context_model:'codex/gpt-6.1-sol',context_used:75000,context_window:100000,context_turn:1});
  reply={status:200};await draw();await flush();
  const button=document.getElementById('design-model'),menu=document.getElementById('design-model-menu'),search=document.getElementById('design-model-search');
  const click=target=>{const event={target};for(let node=target;node;node=node.parentElement)node.onclick?.(event);};
@@ -386,6 +380,10 @@ test('model popover keeps its search and delegates pointer and keyboard selectio
  button.onkeydown({key:'ArrowDown',preventDefault(){}});measuredChoices();
  assert.equal(menu.matches(':popover-open'),true,'the model choices did not enter the native top layer');
  assert.equal(document.activeElement,search);
+ const context=menu.querySelector('.design-menu-context');
+ assert.equal(context.querySelector('.context-value').textContent,'75.0k / 100.0k');
+ assert.equal(context.querySelector('.context-percent').textContent,'75%');
+ assert.equal(context.querySelector('.context-note').textContent,'마지막 완료 요청 · 턴 1 · codex/gpt-6.1-sol');
  const range=document.getElementById('design-reasoning'),focus=range.focus;
  range.focus=function(options){focus.call(this,options);if(!options?.preventScroll)menu.scrollTop=0;};
  key('End');assert.ok(menu.scrollTop>0,'End must bring a distant option into view');
@@ -405,14 +403,21 @@ test('model popover keeps its search and delegates pointer and keyboard selectio
  detail.chat.model={...calls.at(-1).body.model};
  reply={status:200,model:detail.chat.model};finishModel(reply);await flush();kept();reply={status:200};
  detail.turns[0].answer+=' 갱신';await draw();await flush();kept();
- range.dispatchEvent({type:'focusout',bubbles:true,relatedTarget:search});search.focus();
+ const fast=document.getElementById('design-fast'),fastBefore=calls.length;
+ range.dispatchEvent({type:'focusout',bubbles:true,relatedTarget:fast});fast.focus();fast.click();await flush();
+ assert.equal(calls.length,fastBefore+1);assert.equal(calls.at(-1).path,'/design/model');
+ assert.equal(calls.at(-1).body.model.service_tier,'priority');assert.equal(menu.matches(':popover-open'),true);
+ assert.equal(document.activeElement,fast);
+ menu.onkeydown({key:'Escape',preventDefault(){},stopPropagation(){}});
+ assert.equal(menu.matches(':popover-open'),false);assert.equal(document.activeElement,button);
+ button.click();search.focus();
  search.value='sol';search.selectionStart=1;search.selectionEnd=3;search.oninput();
  assert.equal(menu.querySelectorAll('[role=option]').length,2);
  key('End');const active=search.getAttribute('aria-activedescendant');
  assert.equal(document.getElementById(active)?.dataset.value,'codex:sol-mini','End did not activate the last searchable choice');
  assert.deepEqual(key('Escape'),{prevented:true,stopped:true},'the inner model menu did not consume Escape');
  assert.equal(menu.matches(':popover-open'),false);assert.equal(button.getAttribute('aria-expanded'),'false');assert.equal(document.activeElement,button);
- key('Enter');click(menu.querySelector('.menu-label'));await flush();assert.equal(calls.length,before+1,'closed choices accepted a key or pointer action');
+ key('Enter');click(menu.querySelector('.menu-label'));await flush();assert.equal(calls.length,before+2,'closed choices accepted a key or pointer action');
  button.onclick();measuredChoices();search.value='sol-mini';search.oninput();measuredChoices();
  key('Escape');button.onclick();assert.equal(search.value,'');measuredChoices();
  search.value='sol-mini';search.oninput();measuredChoices();key('Enter');await flush();
@@ -430,6 +435,7 @@ test('model popover keeps its search and delegates pointer and keyboard selectio
  menu.getBoundingClientRect=bounds;button.getBoundingClientRect=anchor;proto.scrollIntoView=scroll;
  config.models.codex=config.models.codex.filter(m=>!m.id.startsWith('extra-'));
  delete detail.chat.model;
+ for(const key of ['context_model','context_used','context_window','context_turn'])delete detail.chat[key];
  globalThis.window.innerWidth=1024;globalThis.window.innerHeight=768;
 });
 
@@ -578,10 +584,16 @@ test('shell viewport listeners keep an open chat model search and failed scope f
  try {
   await F.move('/design/7');
   const $=F.$;
-  $('design-model-tools').designFold.onclick();
   const button=$('design-model'),menu=$('design-model-menu'),search=$('design-model-search'),input=$('design-text');
   const key=value=>search.onkeydown({key:value,isComposing:false,preventDefault(){},stopPropagation(){}});
-  button.click();assert.equal(menu.matches(':popover-open'),true);
+  let nearTop=false;
+  button.getBoundingClientRect=()=>{const top=F.viewport.offsetTop+(nearTop?20:F.viewport.height/2);return {left:160,right:280,top,bottom:top+28,width:120,height:28};};
+  menu.getBoundingClientRect=()=>{const top=parseFloat(menu.style.top)||0;return {left:0,right:300,top,bottom:top+100,width:300,height:100};};
+  const above=()=>assert.ok(menu.getBoundingClientRect().bottom<=button.getBoundingClientRect().top,'model choices did not prefer the available space above the button');
+  button.click();assert.equal(menu.matches(':popover-open'),true);above();
+  key('Escape');nearTop=true;button.click();
+  assert.ok(menu.getBoundingClientRect().top>=button.getBoundingClientRect().bottom,'model choices did not switch below when there was no room above');
+  key('Escape');nearTop=false;button.click();above();
   search.value='sol';search.selectionStart=1;search.selectionEnd=3;search.oninput();key('End');
   const active=search.getAttribute('aria-activedescendant');
   assert.equal($(active).dataset.value,'codex:sol-mini');assert.equal(F.document.activeElement,search);
@@ -590,7 +602,7 @@ test('shell viewport listeners keep an open chat model search and failed scope f
   const composerKept=()=>{assert.equal($('design-text'),input);assert.equal(input.value,'작성 중');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,2);};
   for(const event of ['resize','scroll']){
    Object.assign(F.viewport,event==='resize'?{height:420}:{offsetTop:60});F.viewportEvent(event);await F.flush();
-   assert.equal(F.run('location.pathname'),'/design/7');assert.equal($('design-model-menu'),menu);assert.equal(menu.matches(':popover-open'),true);
+   assert.equal(F.run('location.pathname'),'/design/7');assert.equal($('design-model-menu'),menu);assert.equal(menu.matches(':popover-open'),true);above();
    assert.equal($('design-model-search'),search);assert.equal(search.value,'sol');assert.equal(search.selectionStart,1);assert.equal(search.selectionEnd,3);
    assert.equal(search.getAttribute('aria-activedescendant'),active);assert.equal(F.document.activeElement,search);composerKept();
    assert.equal(F.writes.length,before);assert.equal(F.requests.length,reads);
