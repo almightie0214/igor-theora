@@ -85,10 +85,12 @@
    let chip=[...chips.children].find(child=>child.choiceFile===file);
    if(!chip) {
     chip=document.createElement('span');chip.className='design-file';chip.choiceFile=file;
-    chip.innerHTML=`<span data-user>${V.esc(file.name)} · ${size(file.bytes.length)}</span><button data-choice-remove class="icon-btn" aria-label="${V.esc(t('{0} 제거',file.name))}" data-tip="${t("첨부 제거")}">${V.icons.x}</button>`;
-    if(file.preview)chip.prepend(file.preview);
+    chip.innerHTML=`${localFileLabel(file,index,'data-choice-photo')}<button data-choice-remove class="icon-btn" aria-label="${V.esc(t('{0} 제거',file.name))}" data-tip="${t("첨부 제거")}">${V.icons.x}</button>`;
+    if(file.preview)chip.querySelector('[data-choice-photo]')?.prepend(file.preview);
     chips.append(chip);
    }
+   const view=chip.querySelector('[data-choice-photo]');
+   if(view){view.dataset.choicePhoto=String(index);bindLocalPhoto(view,items,file,answer);}
    const button=chip.querySelector('[data-choice-remove]');button.disabled=locked;
    button.onclick=()=>{
     if(locked)return;

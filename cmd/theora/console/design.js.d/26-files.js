@@ -1,10 +1,25 @@
  function paintFiles() {changeReading(()=>{
   if(!$('design-files'))return;
-  $('design-files').innerHTML=files.map((a,i)=>`<span class="design-file"><span data-user>${V.esc(a.name)} · ${size(a.bytes.length)}</span><button data-remove-file="${i}" data-user data-app-label="${t("첨부 제거")}" class="icon-btn" aria-label="${V.esc(t('{0} 제거',a.name))}">${V.icons.x}</button></span>`).join('');
-  for(const [i,chip] of [...$('design-files').children].entries())if(files[i].preview)chip.prepend(files[i].preview);
+  $('design-files').innerHTML=files.map((a,i)=>`<span class="design-file">${localFileLabel(a,i,'data-draft-photo')}<button data-remove-file="${i}" data-user data-app-label="${t("첨부 제거")}" class="icon-btn" aria-label="${V.esc(t('{0} 제거',a.name))}">${V.icons.x}</button></span>`).join('');
+  for(const [i,chip] of [...$('design-files').children].entries()) {
+   const button=chip.querySelector('[data-draft-photo]');
+   if(button){if(files[i].preview)button.prepend(files[i].preview);bindLocalPhoto(button,files,files[i],editor);}
+  }
   for(const button of $('design-files').querySelectorAll('[data-remove-file]'))button.onclick=()=>{if(data?.chat.pending_choice)return;if(sending&&editor?.editing)return;files.splice(Number(button.dataset.removeFile),1);editor.change++;saveCompose();paintFiles();};
   $('design-error').textContent=fileError;resizeText();
  });}
+ function bindLocalPhoto(button,items,file,owner) {
+  button.photoFile=file;button.photoOwner=owner;
+  button.onclick=event=>{
+   event.stopPropagation();
+   const photos=items.filter(isPhoto),index=photos.indexOf(file);
+   if(index<0)return;
+   const entries=photos.map(a=>{const bytes=new Blob([a.bytes],{type:a.mime});return {name:a.name,mime:a.mime,read:()=>bytes};});
+   const find=()=>button.isConnected?button:[...document.querySelectorAll('[data-draft-photo],[data-choice-photo],[data-local-photo]')].find(node=>node.photoFile===file&&node.photoOwner===owner);
+   const trigger={get isConnected(){return !!find();},checkVisibility:()=>!!find()?.checkVisibility(),focus:options=>find()?.focus(options),dataset:{}};
+   openPhoto(entries,index,trigger,chatSource,chatID);
+  };
+ }
  function queueFiles(incoming) {
   if(data?.chat.pending_choice)return;
   if(sending&&editor?.editing)return;

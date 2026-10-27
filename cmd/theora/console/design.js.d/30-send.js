@@ -66,7 +66,10 @@
    put(node,localRequests().map(localBubble).join(''));
    for(const row of node.querySelectorAll('[data-local]')) {
     const r=requests.get(row.dataset.local);
-    for(const [i,chip] of [...row.querySelectorAll('.design-file')].entries())if(r.files[i].preview)chip.prepend(r.files[i].preview);
+    for(const [i,chip] of [...row.querySelectorAll('.design-file')].entries()) {
+     const button=chip.querySelector('[data-local-photo]');
+     if(button){if(r.files[i].preview)button.prepend(r.files[i].preview);bindLocalPhoto(button,r.files,r.files[i],r);}
+    }
    }
    for(const button of node.querySelectorAll('[data-local-action]')) {
     const r=requests.get(button.dataset.localAction);button.disabled=sending||!!data?.chat.pending_choice;
