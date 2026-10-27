@@ -38,7 +38,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-chat strong{min-width:0;flex:1 1 0;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:500}
 .design-chat time{flex:none;font-size:11px;line-height:20px;font-variant-numeric:tabular-nums;color:var(--muted)}
 .design-chat time:focus-visible{outline:2px solid var(--accent-ring);outline-offset:-2px}
-.design-chat-preview{display:block;overflow:hidden;text-overflow:ellipsis;font-size:12px;line-height:16px;color:var(--muted)}
+.design-chat-preview{display:block;min-height:16px;overflow:hidden;text-overflow:ellipsis;font-size:12px;line-height:16px;color:var(--muted)}
 .design-chat .badge{flex:none}
 .design-chat-status{display:inline-flex;flex:none;width:16px;height:16px}
 .design-chat-status.spinner{color:var(--p-state-icon-running-icon)}

@@ -20,6 +20,7 @@ Object.assign(a[0],{id:200,title:'<방 & 제목>',preview:'<script>내 글</scri
 Object.assign(a[1],{title:'😀 대화',preview:'비서의 답',updated_at:localDate(year,month,day===1?2:1)});
 Object.assign(a[2],{title:'',preview:'예전 답',updated_at:localDate(year-1,2,4)});
 Object.assign(a[3],{preview:'',updated_at:'0001-01-01T00:00:00Z'});
+Object.assign(a[4],{preview:'',preview_mine:false});
 a[6].pending=true;a[7].error='read error';a[7].unread_errors=0;
 a[8].unread_answers=2;a[9].error='unread error';a[9].unread_errors=1;
 b[2].kind='telegram';
@@ -66,6 +67,13 @@ F.dispatch('click',touch);
 assert.equal(touch.defaultPrevented,true);assert.equal(touch.stopped,true);
 assert.equal(document.activeElement,clock);assert.equal($('control-tip').textContent,F.V.stamp(a[0].updated_at));
 assert.equal(row('A',a[3].id).querySelector('time'),null,'a zero observation must not become a real date');
+const emptyRow=row('A',a[4].id),emptyClock=emptyRow.querySelector('time');
+assert.equal(emptyRow.querySelector('small').textContent,'');
+assert.equal(emptyClock.getAttribute('datetime'),a[4].updated_at);
+const emptyTouch={target:emptyClock,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};
+F.dispatch('click',emptyTouch);
+assert.equal(emptyTouch.defaultPrevented,true);assert.equal(emptyTouch.stopped,true);
+assert.equal(document.activeElement,emptyClock);assert.equal($('control-tip').textContent,F.V.stamp(a[4].updated_at));
 for(const [chat,initial,title,preview] of [[a[0],'<','<방 & 제목>','나: <script>내 글</script>'],[a[1],'😀','😀 대화','비서의 답'],[a[2],'새','새 대화','예전 답'],[a[3],'A',a[3].title,'']]) {
  const link=row('A',chat.id),circle=link.querySelector('.design-chat-initial');
  assert.equal(circle.getAttribute('aria-hidden'),'true');assert.equal(circle.textContent,initial);
