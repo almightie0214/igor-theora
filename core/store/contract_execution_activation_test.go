@@ -3,11 +3,61 @@ package store
 import (
 	"context"
 	"errors"
-	"github.com/almightie0214/igor-theora/core/graph"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
+
+func checkCompareSelection(t *testing.T) {
+	for _, stopped := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stopped=%t", stopped), func(t *testing.T) {
+			s, path := newExecutionStore(t)
+			ctx := context.Background()
+			const goal = "theora-compare-choice"
+			if err := s.AddGoal(ctx, graph.Goal{ID: goal}, []graph.Task{{GoalID: goal, ID: "a", Status: graph.ReadyStatus, Compare: `{"pair":1}`}}, nil); err != nil {
+				t.Fatal(err)
+			}
+			seedOldControl(t, s, true)
+			if _, err := s.db.Exec("UPDATE goals SET stopped=? WHERE id=?", stopped, goal); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.db.Exec("UPDATE tasks SET execution_selected=? WHERE goal_id=?", stopped, goal); err != nil {
+				t.Fatal(err)
+			}
+			other, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer other.Close()
+			checkExecutionSelected(t, other, goal, "a", stopped, 0)
+			if _, err := other.db.Exec(`CREATE TRIGGER reject_compare BEFORE UPDATE OF command_generation ON run_control BEGIN SELECT RAISE(ABORT,'compare rejected'); END`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := other.SetGoalStopped(ctx, goal, stopped); err == nil {
+				t.Fatal("selection failure ignored")
+			}
+			checkExecutionSelected(t, other, goal, "a", stopped, 0)
+			checkGoalPositions(t, other, 7, map[string]int{goal: 0})
+			if _, err := other.db.Exec("DROP TRIGGER reject_compare"); err != nil {
+				t.Fatal(err)
+			}
+			changed, err := other.SetGoalStopped(ctx, goal, stopped)
+			if err != nil || !changed {
+				t.Fatal(changed, err)
+			}
+			checkExecutionSelected(t, other, goal, "a", !stopped, 8)
+			checkGoalPositions(t, other, 8, map[string]int{goal: 0})
+			changed, err = other.SetGoalStopped(ctx, goal, stopped)
+			if err != nil || changed {
+				t.Fatal(changed, err)
+			}
+			checkGoalPositions(t, other, 8, map[string]int{goal: 0})
+		})
+	}
+}
 
 func checkExecutionParentReset(t *testing.T) {
 	s, _ := newExecutionStore(t)
