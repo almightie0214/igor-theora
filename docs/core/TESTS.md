@@ -23,7 +23,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - SubmitContract — implement와 review의 종료 결과는 summary·검증 근거·현재 지적별 disposition 및 prior 판정의 유효성을 검사한 뒤에만 받아들인다. 리뷰 지적은 스키마 description으로 근거·경위·제안을 안내하며 blocking의 rule·공백 아닌 trigger를 요구하고 선택 fix를 보존한다. cause의 submit_cause는 지정된 fixed 번호만 정확히 한 번씩 덮고 미해결 reason은 증상만 막음으로 시작해야 하며 submit 확인 hook은 부모 loop context를 받는다. — DESIGN §7.3·§12
 - PathBoundary — 저장소 파일 tool은 링크를 푼 실제 경로까지 작업 경계를 지켜 `.git`·`.theora`·외부 경로에 닿지 않는다. — DESIGN §7.3
 - FileTools — 읽기·쓰기·치환(한 호출의 여러 치환은 순서대로 적용하고 첫 실패에서 멈춘다)·목록·검색·diff는 허용 경로의 텍스트만 처리하고 잘못된 인자·바이너리·읽기 실패를 숨기지 않는다. — DESIGN §7.3
-- RunTool — run은 허용 argv만 제한된 환경·시간·출력으로 실행하며 실행 실패와 exit 결과를 구별해 모델에 돌려준다. 실행 파일 없음일 때만 설치 경로로 PATH를 갱신한 뒤 한 번 다시 실행하며 다른 오류·실패 exit는 재실행하지 않는다. — DESIGN §7.3
+- RunTool — run은 허용 argv만 제한된 환경·시간·출력으로 실행하며 실행 실패와 exit 결과를 구별해 모델에 돌려준다. 실행 파일 없음일 때만 설치 경로로 PATH를 갱신한 뒤 한 번 다시 실행하며 다른 오류·실패 exit는 재실행하지 않는다. 비서에 Assistant.Command가 주입되어도 허용·Ask 승인 후 명령 모두 같은 argv·cwd·옵션으로 갱신·한 번 재실행하고, 계속 없음·갱신 실패의 오류를 보존하며 기본 executor에는 재시도를 중첩하지 않는다. — DESIGN §7.3
 - RunTemporaryPaths — run별 임시 경로는 tool 경로와 argv에서 같은 격리 디렉터리를 가리키고 다른 작업 자료와 섞이지 않는다. — DESIGN §7.3
 - OutputReferences — 잘린 tool·gate 원문은 소유 run·Task 경계 안에서 줄 offset으로 다시 읽을 수 있고 UTF-8 경계와 생략량을 보존한다. — DESIGN §7.3·§7.4·§6.5
 - RequestHistory — 요청 참조 압축은 loop 밖에서 먼저 기록된 요청·응답을 포함한 run 기록 전체로 참조를 매기며 대화 원문과 tool 호출·결과 대응을 바꾸지 않고 유효하지 않은 기록·참조를 거부한다. — DESIGN §7.4

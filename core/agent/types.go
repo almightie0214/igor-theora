@@ -116,12 +116,13 @@ func (s Spec) commands() executor {
 	if s.executor != nil {
 		return s.executor
 	}
-	return commandExecutor{}
+	return commandExecutor{refreshPath: s.refreshPath}
 }
 
 type Spec struct {
 	contract                                          *requestContract
 	executor                                          executor
+	refreshPath                                       func() error
 	Role, Worktree, BaseCommit, CandidateCommit       string
 	DiffBases                                         []string
 	DiffRanges                                        []DiffRange
