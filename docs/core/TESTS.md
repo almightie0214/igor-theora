@@ -222,6 +222,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - DesignChatModelAddition — 방 모델 열 추가와 마지막 입력 snapshot 백필은 한 번만 적용되고 재open은 새 방 선택을 유지한다. — DESIGN §5.1
 - DesignUnread — 완료 턴의 미읽음 정상 답+오류는 대화별로 합산하며 Telegram·steered·미완료 턴과 0인 대화는 집계에서 빠지고, 읽음 표시는 그 대화의 지정한 턴만 지워 집계가 줄거나 키가 사라지며 재open에도 유지되고, unread 열이 없는 DB의 읽기 연결은 ErrReadSchemaUnsupported다. — DESIGN §5.1·§5.2·§20.1
 
+- ChatMarks — 대화 표식은 같은 물리 저장소에서 구 직접 연결과 새 API가 양방향으로 보며, 중복 생성·기존 입력 우선·삭제 뒤 재요청·재open·실패 rollback을 writer transaction으로 지킨다. — DESIGN §5.1·§5.5·§20.1·§20.5·§20.12
 - StoreOpen — 새 DB·기존 DB·동시 open은 필요한 schema와 pragma를 일관되게 준비하고, control 행이 없으면 자동시작과 generation이 0인 행 하나를 만들며 기존 행은 유지하고, runs 재구성에서 기존 행·사건·캐시와 다른 표의 참조를 포함한 trigger·view 동작을 유지하며 실패한 schema 변경으로 기존 행이나 schema 객체를 잃지 않는다. 인덱스 없는 schema로 만든 기존 DB를 다시 Open하면 sqlite_master에 events_kind가 생기고 기존 행이 유지된다. Open 뒤에는 DDL이 돌지 않았어도 행이 있는 표의 인덱스마다 sqlite_stat1 행이 있고, 빈 새 DB의 Open은 빈 표의 통계 행 없이 성공하며, transaction 안에서 인덱스를 만들면 통계가 같은 commit에 들고 rollback이면 둘 다 없다. — DESIGN §5
 - GoalRegistration — Goal과 Task·edge·자동 goal-review·표시 번호 및 내부 reverts는 한 번에 등록·조회되며 reverts는 Goal JSON으로 받지 않고 중복·미등록 선행·잘못된 입력은 부분 행 없이 거부된다. 착륙 확인 수정 Goal의 등록·실행 선택·연결도 원자적이며 연결된 run의 재호출은 사용자의 종료를 덮지 않는다. — DESIGN §5·§10·§4.9·§12.10
 - GoalCardDefectOf — defect_of는 등록된 비예약 Goal의 done Task만 가리키도록 원자 등록·갱신하고 생략 유지·빈 문자열 삭제·조회·재open을 지원하며 부적격 대상은 defect_of_unknown으로 거부한다. — DESIGN §5.1·§5.3·§10.3·§10.4

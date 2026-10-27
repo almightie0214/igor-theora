@@ -100,7 +100,7 @@ func (s *Store) TelegramAssistantChat(ctx context.Context, chat, message int64) 
 // HandoverKeys includes completed tasks: a sent instruction can finish the task before its report.
 func (s *Store) HandoverKeys(ctx context.Context, task graph.TaskRef) ([]string, error) {
 	prefix := "handover:" + task.GoalID + "/" + task.ID + ":"
-	rows, err := s.db.QueryContext(ctx, `SELECT m.key FROM telegram_messages m JOIN design_turns t ON t.request_id=m.key WHERE substr(m.key,1,length(?))=? ORDER BY t.id`, prefix, prefix)
+	rows, err := s.db.QueryContext(ctx, `SELECT m.key FROM chat_marks m JOIN design_turns t ON t.request_id=m.key WHERE substr(m.key,1,length(?))=? ORDER BY t.id`, prefix, prefix)
 	if err != nil {
 		return nil, err
 	}

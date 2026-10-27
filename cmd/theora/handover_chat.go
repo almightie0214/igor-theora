@@ -47,7 +47,7 @@ func (b *telegramBot) openHandoverChat(ctx context.Context, s *store.Store, task
 		return err
 	}
 	key := fmt.Sprintf("handover:%s/%s:%d", task.GoalID, task.ID, run)
-	exists, err := s.HasTelegramMessage(ctx, key)
+	exists, err := s.HasChatMark(ctx, key)
 	if err != nil || exists {
 		return err
 	}

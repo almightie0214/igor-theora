@@ -73,6 +73,28 @@ CREATE TABLE IF NOT EXISTS quotas (
 CREATE TABLE IF NOT EXISTS telegram_messages (
   key TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL,
   goal_id TEXT, task_id TEXT, sent_at TEXT NOT NULL);
+CREATE VIEW IF NOT EXISTS chat_marks AS
+WITH parts AS (
+  SELECT key, goal_id, task_id, sent_at,
+    '[' || replace(json_quote(key), ':', '","') || ']' AS tokens
+  FROM telegram_messages WHERE chat_id=0 AND message_id=0
+), fields AS (
+  SELECT *, json_array_length(tokens) AS n, json_extract(tokens,'$[0]') AS kind,
+    json_extract(tokens,'$[1]') AS a, json_extract(tokens,'$[2]') AS b,
+    json_extract(tokens,'$[3]') AS c, json_extract(tokens,'$[4]') AS d
+  FROM parts
+)
+SELECT key, goal_id, task_id, sent_at AS at FROM fields WHERE
+  (kind IN ('handover-chat','handover-told') AND n=2 AND CAST(CAST(a AS INTEGER) AS TEXT)=a AND CAST(a AS INTEGER)>0)
+  OR (kind='newchat' AND n=3 AND CAST(CAST(a AS INTEGER) AS TEXT)=a AND CAST(a AS INTEGER)>0 AND CAST(CAST(b AS INTEGER) AS TEXT)=b AND CAST(b AS INTEGER)>0)
+  OR (kind='forward' AND n=5 AND a<>'' AND d<>'' AND CAST(CAST(b AS INTEGER) AS TEXT)=b AND CAST(b AS INTEGER)>0 AND CAST(CAST(c AS INTEGER) AS TEXT)=c AND CAST(c AS INTEGER)>0)
+  OR (kind='handover' AND n=3 AND instr(a,'/')>1 AND instr(a,'/')<length(a) AND instr(substr(a,instr(a,'/')+1),'/')=0 AND CAST(CAST(b AS INTEGER) AS TEXT)=b AND CAST(b AS INTEGER)>0);
+CREATE TRIGGER IF NOT EXISTS chat_marks_insert INSTEAD OF INSERT ON chat_marks BEGIN
+  INSERT INTO telegram_messages(key,chat_id,message_id,goal_id,task_id,sent_at)
+    VALUES(NEW.key,0,0,NEW.goal_id,NEW.task_id,NEW.at);
+  SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM chat_marks WHERE key=NEW.key)
+    THEN RAISE(ABORT,'invalid chat mark') END;
+END;
 CREATE TABLE IF NOT EXISTS briefings (
   id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL,
   text TEXT NOT NULL, created_at TEXT NOT NULL, run_id INTEGER, answer TEXT,
@@ -165,6 +187,7 @@ CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
 
 | 대상 | 조건·적용 내용 | 원자성·동시 open 처리 |
 | --- | --- | --- |
+| `chat_marks` VIEW·insert trigger | `telegram_messages`의 record-only 대화 표식을 투영하고 삽입을 같은 물리 표에 기록 | `IF NOT EXISTS`로 설치. 기존 행을 복사하지 않으며 구 writer와 새 reader/writer가 같은 저장 사실을 공유 |
 | sqlite_stat1 | schema를 바꾼 statement 뒤 같은 연결의 ANALYZE(wrapper)와 Open 끝의 ANALYZE 한 번 | 통계 표·행 갱신. 이전 판독기 무시. 새 인덱스는 같은 commit으로 공개, 기존 DB는 다음 Open에서 통계를 갖춤 |
 | `runs.cached_input_tokens` | 없으면 `INTEGER NOT NULL DEFAULT 0` 추가 | 중복 열 허용. `runs` 재구성보다 먼저 실행 |
 | `runs.model` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가와 끝난 run의 모델 백필 | 한 연결의 `BEGIN IMMEDIATE`에서 추가·백필을 함께 commit. 중복 열 오류는 rollback 뒤 성공. 매 open에서 모델이 빈 종료 행 중 최근 7일의 `finished_at`도 보충하며 running은 제외 |
@@ -285,7 +308,7 @@ attempt 장부는 grade의 모든 시도 사용량을 `grade_usage`(`Grade` Usag
 ### 5.5 보조 표의 저장 계약
 
 - `quotas.provider`에는 계정 key를 쓴다. `SaveQuota`는 plan·credits·windows를 통째 교체하고 observed_at 갱신·오류 비우기를 한다. credit_state는 비어 있지 않을 때만 바꾼다. `MergeQuota`는 창을 라벨별로 바꾸거나 더하고 다른 창은 남긴다. plan·credits·credit_state도 비지 않은 입력만 적용하며 오류는 그대로다. 값이 바뀔 때만 observed_at을 갱신하고 true를 반환하므로 같은 응답 헤더마다 DB를 쓰지 않는다. `SaveQuotaError`는 마지막 정상 값은 남기고 error·error_at만 쓴다. 한도·계정 정책은 §8 참고.
-- `telegram_messages`는 사건 key의 중복 방지 기록이다. 전송 없이 기록만 할 때 message_id는 0이다. chat을 바꿔도 행은 유지하므로 같은 사건을 새 chat에 재전송하지 않는다. `briefings`는 같은 `(chat_id,message_id)` 재삽입에 false다. 미완료는 answer NULL·error 빈 값·생성 후 10분 이내이고, 같은 chat에 미완료 3개 이상이면 `ErrBriefingFull`이다. 알림·브리핑 흐름은 §19 참고.
+- `telegram_messages`는 Telegram 사건 key의 중복 방지 기록이다. 전송 없이 기록만 할 때 message_id는 0이다. chat을 바꿔도 행은 유지하므로 같은 사건을 새 chat에 재전송하지 않는다. 대화 생성·소유·지시 기록은 논리 `chat_marks` VIEW를 쓴다. 이 VIEW는 `telegram_messages`에서 chat_id·message_id가 모두 0이고 유효한 `newchat`·`forward`·`handover`·`handover-chat`·`handover-told` key인 행만 `key`·`goal_id`·`task_id`·`sent_at`을 `at`으로 투영한다. INSTEAD OF INSERT trigger는 같은 물리 표에 chat_id·message_id 0으로 삽입하므로 별도 복사본이나 이중 쓰기가 없다. 전송 행과 잘못된 key는 대화 소유 증거가 아니다. 중복 생성 판정은 즉시 writer transaction 안에서 key 존재를 먼저 조회한 뒤 plain INSERT하며 VIEW의 RowsAffected나 UPSERT에 기대지 않는다. 대화·입력과 표식은 함께 commit하거나 rollback한다(§20.1·§20.5·§20.12). `briefings`는 같은 `(chat_id,message_id)` 재삽입에 false다. 미완료는 answer NULL·error 빈 값·생성 후 10분 이내이고, 같은 chat에 미완료 3개 이상이면 `ErrBriefingFull`이다. 알림·브리핑 흐름은 §19 참고.
 - `judge_usage`는 관련 파일 선택(relevant_files)·교훈 선택(lessons)을 prepare run에, 메모리 주제 선택(memory)·비서 결과 감지(assistant_detect)·행동 판정(assistant_review)을 design run에 요청별 한 행으로 남긴다. 실패도 error와 함께 기록한다. 이번 달 UTC 입력 토큰 합이 판정 비용 상한·사용량의 근거다. curator 값은 저장된 행 보존을 위해 CHECK에만 남는다. 메모리 선택은 같은 run의 `memory_pick` note에 `{given:[파일…], scores, outcome}`을 남긴다. 판정 역할·비용 정책·대화의 메모리 선택은 §12 참고.
 - briefer·designer·retro·lanes (`theora-lanes/lanes`) 예약 Goal/Task는 open에서 멱등 생성하고 blocked·closed 사유로 둔다. `theora-lanes/lanes`는 lane과 원인 판정 자식 run을 함께 담으며 원인 판정 전용 Goal·stage는 만들지 않는다. check·wiki 예약 행은 각각 첫 `StartCheckRun`·`StartWikiRun`에서 run과 같은 transaction으로 지연 생성한다. 예약 목록에는 보존 행 제외용 항목도 있다. 일반 Goal 목록·교차 의존 대상에서 제외하며 Goal별 사용량은 run이 있을 때만 보인다. `RetroMetrics`는 store를 읽어 계산하고 지표를 저장하지 않는다(§12).
 - `AddDesignTurn`의 턴과 첨부는 한 transaction이다. 첨부는 최대 5개, 이름 1~200 byte(슬래시·역슬래시·NUL 금지), text/plain은 UTF-8·NUL 없음·턴 합 256 KiB다. image/png·image/jpeg는 실제 MIME 일치·개당 5 MiB·가로/세로 각각 2,000px 이하이며 전체 첨부 턴 합 10 MiB다. 검증 실패는 `*DesignAttachmentError{Reason}`로 반환해 턴도 남기지 않는다. 답/오류의 `DesignTurnMeta`도 같은 UPDATE에서 저장한다. `design_drafts`는 `(chat_id,id)`가 키이고 `PutDesignDraft`가 body·title을 upsert하며 revision을 올린다. 초안마다 `goal_id`·`registered_at`·`registered_run`을 따로 가지므로 한 대화의 여러 초안이 서로의 등록 상태를 덮지 않는다. 등록 판본(`DesignDraft.RegisteredRevision`)은 `registered_run`의 결과 revision이며 미등록은 0이다. `registered_run` 값은 있는데 해당 run이 없거나 결과 revision을 읽을 수 없으면 추정하지 않고 초안 조회·준비 판정·등록을 오류로 끝낸다. 등록 run은 등록을 commit한 리뷰 run 또는 끝난 오류 없는 PASS 턴의 run이어서 steer가 결과를 덮지 않는다. `DesignReady`는 각 초안의 같은 대화 최신 `design_review` 결과가 현재 revision의 PASS이고 그 턴이 `delivery='done'`·오류 없음이며 그 판본을 등록하지 않았을 때 대화 id·제목, 초안 id·제목·revision, PASS run을 돌려준다. `RegisterReadyDesign`은 writer transaction에서 같은 판정을 다시 하고 `registering_turn_id`가 있으면 `ErrDesignNotReady`, 판본이 다르면 `ErrDesignDraftChanged`로 거부한다. 준비된 초안은 Goal 쓰기와 등록 연결을 함께 commit하고 카드 원문을 반환한다. 같은 판본의 다른 run 등록은 `design_draft_register_once` 트리거가 막으며 Go writer는 그 abort를 `ErrDesignAlreadyRegistered`로 변환할 뿐 별도 중복 판정을 두지 않는다. 대화 `mode`·`folders`는 그 대화의 작업 범위이고 `checkpoint`·`checkpoint_tainted`는 대화 요약, `design_turns.compacted_at`은 접힌 턴 표식이다. `DeleteDesignChat`은 run이 연결된 턴이 미완료(`answer IS NULL AND error=''`)이거나 연결 run의 `status='running'`이면 `ErrDesignChatRunning`으로 거부한다. 정지나 답 저장 뒤에도 run 정리가 끝나야 지울 수 있고, 끊긴 run의 미완료 턴도 작업 중이다. run 없는 ready·queued·steer 입력과 미답 결정 카드만 있으면 지울 수 있다. 작업 중 판정 SQL 한 조각을 `DesignChat.Running` 조회와 삭제 검사가 공유하며, 삭제 검사는 writer 잠금 아래 삭제와 같은 transaction에서 한다. 삭제는 첨부·턴·초안·대화 행만 지우며 `goals`·`runs`·`events`는 남긴다. 설계 초안·큐·질문·정지·등록의 transaction 계약과 API는 §20 참고.

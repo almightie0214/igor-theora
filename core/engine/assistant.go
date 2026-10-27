@@ -183,7 +183,7 @@ func (e *Engine) assistantHandover(ctx context.Context, a *agent.Assistant, chat
 		if len(task) != 2 || task[0] == "" || task[1] == "" || err != nil || run <= 0 {
 			continue
 		}
-		owned, err := e.deps.Store.HasTelegramMessage(ctx, fmt.Sprintf("handover-chat:%d", chat))
+		owned, err := e.deps.Store.HasChatMark(ctx, fmt.Sprintf("handover-chat:%d", chat))
 		if err != nil || !owned {
 			return err
 		}
@@ -191,9 +191,7 @@ func (e *Engine) assistantHandover(ctx context.Context, a *agent.Assistant, chat
 		a.Told = func(ctx context.Context) error {
 			writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			defer cancel()
-			return e.deps.Store.SaveTelegramMessage(writeCtx, store.TelegramMessage{
-				Key: fmt.Sprintf("handover-told:%d", id), Task: graph.TaskRef{GoalID: task[0], ID: task[1]}, SentAt: e.deps.Clock.Now(),
-			})
+			return e.deps.Store.SaveChatMark(writeCtx, fmt.Sprintf("handover-told:%d", id), graph.TaskRef{GoalID: task[0], ID: task[1]}, e.deps.Clock.Now())
 		}
 		return nil
 	}
