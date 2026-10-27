@@ -64,8 +64,11 @@ func (w *telegramWatchCase) start(observe ...func(string, string)) {
 		case <-ctx.Done():
 		}
 	}
+	control := newConsoleControl(ctx, w.bot.project, w.bot.wake, w.bot.signals)
+	control.telegram = w.bot
+	control.push = newPushStore(w.t.TempDir())
 	done := make(chan error, 1)
-	go func() { done <- w.bot.watch(ctx) }()
+	go func() { done <- control.watchNotices(ctx, control.push) }()
 	w.t.Cleanup(func() {
 		cancel()
 		wait := context.WithoutCancel(w.ctx)
@@ -394,8 +397,11 @@ func telegramNoticeFallback(t *testing.T, state string) {
 			}
 		}
 	}
+	control := newConsoleControl(ctx, b.project, b.wake, b.signals)
+	control.telegram = b
+	control.push = newPushStore(t.TempDir())
 	done := make(chan error, 1)
-	go func() { done <- b.watch(ctx) }()
+	go func() { done <- control.watchNotices(ctx, control.push) }()
 	telegramWait(t, ctx, idle, "fallback check")
 	chats, err := s.DesignChats(ctx)
 	designOK(t, err)

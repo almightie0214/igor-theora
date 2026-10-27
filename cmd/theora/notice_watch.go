@@ -108,9 +108,7 @@ func (w *telegramWatch) check(ctx context.Context, paths map[string]bool, all bo
 			}
 			target, err := consoleTargetOpen(w.bot.project, p.source)
 			if err != nil {
-				if w.push != nil {
-					w.pushFailed[key] = true
-				}
+				w.pushFailed[key] = true
 				continue
 			}
 			p.store = target.Store
@@ -126,12 +124,10 @@ func (w *telegramWatch) inspect(ctx context.Context, key string, p *telegramProj
 	version, err := p.store.DataVersion(ctx)
 	if err != nil {
 		w.failed[key] = true
-		if w.push != nil {
-			w.pushFailed[key] = true
-		}
+		w.pushFailed[key] = true
 		return
 	}
-	if w.push != nil && (!p.pushReady || p.pushVersion != version || w.pushFailed[key]) {
+	if !p.pushReady || p.pushVersion != version || w.pushFailed[key] {
 		w.control.noticeMu.Lock()
 		err := noticeRecordProject(ctx, w.push, p.store, p.source)
 		w.control.noticeMu.Unlock()
@@ -156,15 +152,8 @@ func (w *telegramWatch) inspect(ctx context.Context, key string, p *telegramProj
 	}
 }
 
-func (b *telegramBot) watch(ctx context.Context) error {
-	return b.watchWithPush(ctx, nil, nil)
-}
-
-func (c *consoleControl) watchNotices(ctx context.Context, p *pushStore) error {
-	return c.telegram.watchWithPush(ctx, c, p)
-}
-
-func (b *telegramBot) watchWithPush(ctx context.Context, control *consoleControl, push *pushStore) (err error) {
+func (c *consoleControl) watchNotices(ctx context.Context, push *pushStore) (err error) {
+	b := c.telegram
 	ticks := b.noticeTicks
 	if ticks == nil {
 		ticker := time.NewTicker(60 * time.Second)
@@ -186,7 +175,7 @@ func (b *telegramBot) watchWithPush(ctx context.Context, control *consoleControl
 		return err
 	}
 	defer removeHome()
-	w := &telegramWatch{bot: b, projects: map[string]*telegramProjectWatch{}, failed: map[string]bool{}, push: push, control: control, pushFailed: map[string]bool{}}
+	w := &telegramWatch{bot: b, projects: map[string]*telegramProjectWatch{}, failed: map[string]bool{}, push: push, control: c, pushFailed: map[string]bool{}}
 	defer func() {
 		w.sends.Wait()
 		for _, p := range w.projects {
@@ -229,9 +218,6 @@ func (b *telegramBot) watchWithPush(ctx context.Context, control *consoleControl
 }
 
 func (w *telegramWatch) dispatch(ctx context.Context, wake chan struct{}) {
-	if w.push == nil {
-		return
-	}
 	w.control.noticeMu.Lock()
 	w.pushHome(ctx)
 	w.control.noticeMu.Unlock()

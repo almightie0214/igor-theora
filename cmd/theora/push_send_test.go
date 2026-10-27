@@ -204,11 +204,7 @@ func checkPushSendPositionFailure(t *testing.T) {
 }
 
 func checkPushSendJoin(t *testing.T) {
-	deadline, ok := t.Deadline()
-	if !ok {
-		t.Fatal("test deadline missing")
-	}
-	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	ctx, cancel := context.WithCancel(contractContext(t))
 	defer cancel()
 	p := newPushStore(t.TempDir())
 	origin := "https://one.ts.net"
@@ -217,6 +213,15 @@ func checkPushSendJoin(t *testing.T) {
 	addPushGeneral(t, p)
 	arrived := make(chan struct{})
 	canceled := make(chan struct{})
+	bSaved := make(chan struct{})
+	var saved sync.Once
+	p.write = func(path string, value any) error {
+		err := pushWrite(path, value)
+		if state, ok := value.(pushData); err == nil && ok && state.Positions[b] == 1 {
+			saved.Do(func() { close(bSaved) })
+		}
+		return err
+	}
 	p.transport = pushTestTransport(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Path == "/a" {
 			close(arrived)
@@ -230,13 +235,21 @@ func checkPushSendJoin(t *testing.T) {
 	if err := p.sendPending(ctx, &wg, nil); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-arrived:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	waitPushSignal(t, ctx, arrived)
 	if err := p.sendPending(ctx, &wg, nil); err != nil {
 		t.Fatal(err)
+	}
+	waitPushSignal(t, ctx, bSaved)
+	select {
+	case <-canceled:
+		t.Fatal("A ended before B completed")
+	default:
+	}
+	p.mu.Lock()
+	d, err := p.data()
+	p.mu.Unlock()
+	if err != nil || d.Positions[a] != 0 || d.Positions[b] != 1 {
+		t.Fatalf("independent positions: %+v %v", d.Positions, err)
 	}
 	if _, code, err := p.unsubscribe(origin, a); err != nil || code != 200 {
 		t.Fatal(code, err)
@@ -247,7 +260,7 @@ func checkPushSendJoin(t *testing.T) {
 		t.Fatal("unsubscribe did not join the send")
 	}
 	wg.Wait()
-	d, err := p.data()
+	d, err = p.data()
 	if err != nil || d.Positions[a] != 0 || d.Positions[b] != 1 {
 		t.Fatalf("positions: %+v %v", d.Positions, err)
 	}
