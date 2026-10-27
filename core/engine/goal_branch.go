@@ -190,9 +190,6 @@ func (e *Engine) publishGoalDesign(ctx context.Context, card graph.Goal, hash st
 		return false, err
 	}
 	if prior != hash {
-		if e.deps.Pulls != nil {
-			return false, e.publishDesignPull(ctx, card, remote, head, hash)
-		}
 		next, err := e.designCommit(ctx, card, head)
 		if err != nil {
 			return false, err
@@ -211,50 +208,6 @@ func (e *Engine) designCommit(ctx context.Context, card graph.Goal, head string)
 		return "", err
 	}
 	return e.deps.Git.CommitGoalDesign(ctx, tree, card.ID, card.Design)
-}
-
-func (e *Engine) publishDesignPull(ctx context.Context, card graph.Goal, remote, head, hash string) error {
-	target := pullIntent{Repo: e.deps.Pulls.Repository(), Base: e.deps.Branch, Branch: "theora/design/" + card.ID}
-	pulls, err := e.branchPulls(ctx, 0, target)
-	if err != nil {
-		return err
-	}
-	next := ""
-	for _, pr := range pulls {
-		if pr.State != "OPEN" {
-			continue
-		}
-		if err := e.pullHead(ctx, pr); err != nil {
-			return err
-		}
-		prior, err := e.deps.Git.LatestDesignHash(ctx, card.ID, pr.HeadRefOid)
-		if err != nil {
-			return err
-		}
-		if prior == hash && pr.MergeStateStatus != "BEHIND" && pr.MergeStateStatus != "DIRTY" {
-			next = pr.HeadRefOid
-		}
-		break
-	}
-	if next == "" {
-		next, err = e.designCommit(ctx, card, head)
-		if err != nil {
-			return err
-		}
-	}
-	v := mergeValidated{Head: head, Commit: next, Pull: &target}
-	pr, err := e.openPull(ctx, 0, remote, v, "Design "+card.ID, card.ID+"/design\n", nil, func(v mergeValidated) error {
-		next = v.Commit
-		return nil
-	})
-	if err != nil || pr.Number == 0 {
-		return err
-	}
-	switch pr.MergeStateStatus {
-	case "CLEAN", "HAS_HOOKS", "UNSTABLE":
-		_, err = e.deps.Pulls.MergePull(ctx, pr.Number, next)
-	}
-	return err
 }
 
 // A publication marker is only a retry cache; admission requires a fresh main observation.

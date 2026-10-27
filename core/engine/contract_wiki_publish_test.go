@@ -26,9 +26,6 @@ func TestWikiPublish(t *testing.T) {
 		{"moved-head", wikiPublishMoved},
 		{"local-ref", wikiPublishLocal},
 		{"conflict", wikiPublishConflict},
-		{"open-pr", wikiPublishWaiting},
-		{"pr-states", wikiPublishStates},
-		{"pr-history", wikiPublishHistory},
 		{"human-rename", wikiPublishHuman},
 		{"published-before-record", wikiPublishRestart},
 		{"backoff", wikiPublishBackoff},
@@ -83,10 +80,20 @@ func wikiPublishUnchanged(t *testing.T, f *fixture, count int, runs []store.Run)
 func wikiPublishDirect(t *testing.T) {
 	t.Parallel()
 	f, run := newWikiPublish(t)
+	_, host, _ := attachPullFixture(f)
+	queries := 0
+	host.onList = func(string) { queries++ }
+	pushes, picks := len(f.calls("PushCommit")), len(f.calls("CherryPickWiki"))
 	wikiPublishHeld(t, f, run.ID, true)
 	count, runs := f.provider.requestCount(), wikiRuns(t, f)
 	f.tick()
 	head := wikiPublishMain(t, f)
+	if queries != 0 || host.created != 0 || len(host.autos) != 0 || host.disabled != 0 {
+		t.Fatal("위키 게시가 PR을 호출함", queries, host)
+	}
+	if len(f.calls("PushCommit")) != pushes+1 || len(f.calls("CherryPickWiki")) != picks+1 || f.publishedHead() != head {
+		t.Fatal("위키가 cherry-pick 후 main에 직접 push되지 않음")
+	}
 	if got := f.fileAt(head, "docs/wiki/topic.md"); got != wikiPublishEdit(wikiPublishPage(), "Librarian", 0) {
 		t.Fatal("위키 변경 누락", got)
 	}
@@ -216,27 +223,17 @@ func wikiPublishLock(t *testing.T) {
 }
 
 func wikiPublishHuman(t *testing.T) {
-	for _, pull := range []bool{false, true} {
-		for _, conflict := range []bool{false, true} {
-			name := map[bool]string{false: "direct", true: "pr"}[pull] + "/" + map[bool]string{false: "disjoint", true: "same-line"}[conflict]
-			t.Run(name, func(t *testing.T) {
-				t.Parallel()
-				wikiPublishHumanCase(t, pull, conflict)
-			})
-		}
+	for _, conflict := range []bool{false, true} {
+		name := map[bool]string{false: "disjoint", true: "same-line"}[conflict]
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			wikiPublishHumanCase(t, conflict)
+		})
 	}
 }
 
-func wikiPublishHumanCase(t *testing.T, pull, conflict bool) {
+func wikiPublishHumanCase(t *testing.T, conflict bool) {
 	f, first := newWikiPublish(t)
-	var host *wikiPublishHost
-	if pull {
-		host = &wikiPublishHost{pullHost: &pullHost{git: f.git, repo: "github.com/test/repo", pulls: map[string][]gitops.Pull{}}, f: f}
-		f.deps.Pulls = host
-		f.e = New(f.deps)
-		f.tick()
-		wikiPublishPull(t, f, host, first)
-	}
 	line := 15
 	if conflict {
 		line = 0
@@ -247,10 +244,6 @@ func wikiPublishHumanCase(t *testing.T, pull, conflict bool) {
 	}
 	moved := f.commit(map[string]string{"docs/wiki/human/topic.md": human})
 	f.moveMain(moved)
-	if pull {
-		wikiPublishState(host, first, "DIRTY")
-		f.clock.advance(time.Minute)
-	}
 	f.tick()
 	if conflict {
 		if string(wikiNotes(t, f, first.ID)["wiki_dropped"]) != "true" || f.publishedHead() != moved || f.fileAt(moved, "docs/wiki/human/topic.md") != human {
@@ -263,13 +256,6 @@ func wikiPublishHumanCase(t *testing.T, pull, conflict bool) {
 			t.Fatal("충돌을 새 사서 run 실패로 소모함", second)
 		}
 		return
-	}
-	if pull {
-		wikiPublishState(host, first, "CLEAN")
-		f.clock.advance(time.Minute)
-		f.tick()
-		f.clock.advance(time.Minute)
-		f.tick()
 	}
 	head := wikiPublishMain(t, f)
 	if f.fileAt(head, "docs/wiki/human/topic.md") != wikiPublishEdit(human, "Librarian", 0) {
