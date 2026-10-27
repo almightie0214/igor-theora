@@ -25,6 +25,9 @@ func TestTaskGitState(t *testing.T) {
 	}
 	t.Run("lane_join", func(t *testing.T) { checkTaskGitChange(t, "head", true) })
 	t.Run("record_failure", checkTaskGitRecordFailure)
+	for _, kind := range []string{"read", "head"} {
+		t.Run("retry_after_changed_"+kind, func(t *testing.T) { checkTaskGitRejectedAgain(t, kind) })
+	}
 	for _, after := range []bool{false, true} {
 		name := "read_before_model"
 		if after {
@@ -34,8 +37,13 @@ func TestTaskGitState(t *testing.T) {
 	}
 	t.Run("capture_restart", checkTaskGitCaptureRestart)
 	t.Run("capture_sync_changed", checkTaskCaptureSyncChanged)
+	t.Run("capture_sync_mark_restart", checkMarkedCaptureSyncRestart)
 	t.Run("capture_restart_chain", checkTaskCaptureRestartChain)
 	t.Run("head_sync_restart", checkTaskHeadSyncRestart)
+	for _, valid := range []bool{true, false} {
+		t.Run(fmt.Sprintf("head_sync_conflict_%t", valid), func(t *testing.T) { checkHeadSyncConflictRestart(t, valid) })
+		t.Run(fmt.Sprintf("move_sync_conflict_%t", valid), func(t *testing.T) { checkMoveSyncConflictRestart(t, valid) })
+	}
 	t.Run("engine_conflict", checkTaskGitConflict)
 	t.Run("interrupted", checkTaskGitInterrupted)
 	t.Run("next_attempt", checkTaskGitNextAttempt)
@@ -154,6 +162,48 @@ func assertTaskGitChangedNote(t *testing.T, f *fixture) {
 	}
 }
 
+func checkTaskGitRejectedAgain(t *testing.T, kind string) {
+	f := newFixture(t, oneTask(), nil)
+	f.e.deps.Limits.MaxAttempts = 1
+	path, branch := f.e.taskTree(graph.Task{GoalID: "g1", ID: "t1"}, 1)
+	fault := &taskStateFailureGit{Git: f.git}
+	f.e.deps.Git = fault
+	var original string
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			original = f.treeHead(path)
+			if kind == "read" {
+				fault.fail.Store(true)
+				if err := os.WriteFile(filepath.Join(path, "t1.txt"), []byte("local work\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				changeTaskGit(t, f, path, "head")
+			}
+		} else {
+			fault.fail.Store(false)
+			if kind == "head" {
+				g := f.git.(*fakeGit)
+				g.state.mu.Lock()
+				g.state.setHead(path, original)
+				g.state.mu.Unlock()
+			}
+			if n > 1 {
+				return response(toolCall("ask_user", map[string]any{"question": "Why was submit rejected?"})), nil
+			}
+		}
+		return response(laneTerminal("submit")), nil
+	})
+	f.until(func() bool { return f.task("t1").Status == graph.Blocked || f.task("t1").Status == graph.Done })
+	if f.task("t1").BlockedReason != "internal_error" || f.provider.count("t1/implementer") < 2 {
+		t.Fatal(f.task("t1"))
+	}
+	assertTaskGitUntouched(t, f, path, branch, original, kind)
+	if len(f.calls("RemoveWorktree")) != 0 {
+		t.Fatal("changed tree removed")
+	}
+}
+
 func checkTaskGitRecordFailure(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 1
@@ -197,6 +247,65 @@ func checkTaskCaptureRestartChain(t *testing.T) {
 	}
 	f.e = New(f.e.deps)
 	checkCaptureRestartResult(t, f, a, commit, true)
+}
+
+func markedCaptureFixture(t *testing.T) (*fixture, *attemptState, *taskStateFailureGit, string) {
+	f := newFixture(t, oneTask(), nil)
+	_, a := seedRestartAttempt(t, f)
+	if err := f.e.implement(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.openStage(f.ctx, a, "capture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.captureCandidate(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	target := moveSyncHead(f, "upstream.txt", "new\n")
+	fault := &taskStateFailureGit{Git: f.git}
+	fault.fail.Store(true)
+	f.e.deps.Git = fault
+	if err := f.e.finishCaptureSync(f.ctx, a, captureSyncNote{From: a.base, To: target, Candidate: a.candidate}); err == nil || !a.gitChanged {
+		t.Fatal("failed read did not mark capture sync", err)
+	}
+	return f, a, fault, target
+}
+
+func checkMarkedCaptureSyncRestart(t *testing.T) {
+	f, a, fault, target := markedCaptureFixture(t)
+	head, branch := f.treeHead(a.worktree), f.branchHead(a.branch)
+	file, err := os.ReadFile(filepath.Join(a.worktree, "t1.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	captures, merges, pushes, removals := len(f.calls("Capture")), len(f.calls("MergeHead")), len(f.calls("PushCommit")), len(f.calls("RemoveWorktree"))
+	a.result = nil
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	fault.fail.Store(false)
+	f.e = New(f.e.deps)
+	if next, err := f.e.restartAttempt(f.ctx, a.task); err == nil {
+		t.Fatal("marked capture accepted", next)
+	}
+	fresh := f.e.newAttempt(a.task, nil)
+	fresh.captureSync = &captureSyncNote{From: a.base, To: target, Candidate: a.candidate}
+	if err := f.e.openStage(f.ctx, fresh, "capture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.capture(f.ctx, fresh); err == nil || !fresh.gitChanged {
+		t.Fatal("marked capture sync reused", err)
+	}
+	after, err := os.ReadFile(filepath.Join(a.worktree, "t1.txt"))
+	if err != nil || string(after) != string(file) || f.treeHead(a.worktree) != head || f.branchHead(a.branch) != branch {
+		t.Fatal("marked capture state changed", err)
+	}
+	if len(f.calls("Capture")) != captures || len(f.calls("MergeHead")) != merges || len(f.calls("PushCommit")) != pushes || len(f.calls("RemoveWorktree")) != removals {
+		t.Fatal("marked capture used")
+	}
 }
 
 func checkTaskCaptureSyncChanged(t *testing.T) {
@@ -255,6 +364,112 @@ func checkTaskHeadSyncRestart(t *testing.T) {
 	restarted, err := f.e.restartAttempt(f.ctx, a.task)
 	if err != nil || restarted == nil || restarted.base != target || restarted.gitExpected == nil || restarted.gitExpected.Head != merged {
 		t.Fatal("head sync intent not restored", restarted, err)
+	}
+}
+
+func checkHeadSyncConflictRestart(t *testing.T, valid bool) {
+	f := newFixture(t, oneTask(), nil)
+	_, a := seedRestartAttempt(t, f)
+	file := filepath.Join(a.worktree, "base.txt")
+	if err := os.WriteFile(file, []byte("candidate\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	candidate, err := f.git.Capture(f.ctx, a.worktree, gitops.Message{Summary: "candidate", Task: "g1/t1", Attempt: 1, Round: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.recordTaskGit(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	target := moveSyncHead(f, "base.txt", "upstream\n")
+	if err := f.e.recordHeadIntent(f.ctx, a, target); err != nil {
+		t.Fatal(err)
+	}
+	if !valid {
+		target = moveSyncHead(f, "base.txt", "other\n")
+	}
+	before := makeSyncConflict(t, f, a.worktree, file, target)
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	restarted, err := f.e.restartAttempt(f.ctx, a.task)
+	if !valid {
+		if err == nil {
+			t.Fatal("wrong target accepted", restarted)
+		}
+		checkRejectedSync(t, f, a.worktree, file, before, candidate)
+		assertTaskGitChangedNote(t, f)
+		return
+	}
+	if err != nil || restarted == nil {
+		t.Fatal("conflict not restored", restarted, err)
+	}
+	checkRestoredSync(t, f, restarted, file, candidate)
+}
+
+func checkRestoredSync(t *testing.T, f *fixture, a *attemptState, file, candidate string) {
+	if f.git.PendingMerge(f.ctx, a.worktree) || f.treeHead(a.worktree) != candidate || a.headNote == nil || a.headNote.Outcome != "conflict" {
+		t.Fatal("conflict state or notice", a.headNote)
+	}
+	after, err := os.ReadFile(file)
+	if err != nil || string(after) != "candidate\n" {
+		t.Fatal("candidate file lost", string(after), err)
+	}
+}
+
+func checkMoveSyncConflictRestart(t *testing.T, valid bool) {
+	f, source, a, note := moveFixture(t)
+	advanceMoveFixture(t, f, source, a, "after_owner")
+	target := moveSyncHead(f, "kept.txt", "upstream\n")
+	head := f.treeHead(a.worktree)
+	if err := f.e.writeNote(f.ctx, a.runID, map[string]any{"inherit_sync_intent": map[string]any{"journal_run": note.JournalRun, "head": head, "target": target, "clean": true}}); err != nil {
+		t.Fatal(err)
+	}
+	if !valid {
+		target = moveSyncHead(f, "kept.txt", "other\n")
+	}
+	file := filepath.Join(a.worktree, "kept.txt")
+	before := makeSyncConflict(t, f, a.worktree, file, target)
+	carry := len(f.calls("Carry"))
+	ok, err := f.e.completeMove(f.ctx, a, f.git, f.runs("t1"), note)
+	if !valid {
+		if err == nil || ok {
+			t.Fatal("wrong move target accepted", err)
+		}
+		checkRejectedSync(t, f, a.worktree, file, before, head)
+		if len(f.calls("Carry")) != carry || len(f.calls("RemoveRegistered")) != 0 {
+			t.Fatal("wrong move target carried or removed")
+		}
+		return
+	}
+	if err != nil || !ok || f.git.PendingMerge(f.ctx, a.worktree) || f.treeHead(a.worktree) != head || len(f.calls("Carry")) != carry {
+		t.Fatal("move conflict not restored", ok, err)
+	}
+	after, err := os.ReadFile(file)
+	if err != nil || string(after) != "kept" {
+		t.Fatal("carried file lost", string(after), err)
+	}
+}
+
+func makeSyncConflict(t *testing.T, f *fixture, path, file, target string) []byte {
+	if files, err := f.git.MergeHead(f.ctx, path, target); err != nil || len(files) == 0 {
+		t.Fatal("expected conflict", files, err)
+	}
+	before, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return before
+}
+
+func checkRejectedSync(t *testing.T, f *fixture, path, file string, before []byte, head string) {
+	after, err := os.ReadFile(file)
+	if err != nil || string(after) != string(before) || !f.git.PendingMerge(f.ctx, path) || f.treeHead(path) != head {
+		t.Fatal("rejected conflict state changed", err)
+	}
+	if len(f.calls("AbortMerge")) != 0 || len(f.calls("PushCommit")) != 0 {
+		t.Fatal("rejected conflict aborted or published")
 	}
 }
 

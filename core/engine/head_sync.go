@@ -19,6 +19,7 @@ type taskHeadIntent struct {
 	From   string       `json:"from"`
 	Target string       `json:"target"`
 	State  taskGitState `json:"state"`
+	Clean  bool         `json:"clean"`
 }
 
 func (e *Engine) recordHeadIntent(ctx context.Context, a *attemptState, target string) error {
@@ -29,7 +30,11 @@ func (e *Engine) recordHeadIntent(ctx context.Context, a *attemptState, target s
 	if len(runs) == 0 || a.gitExpected == nil {
 		return fmt.Errorf("head sync expectation missing")
 	}
-	intent := taskHeadIntent{Round: a.round, From: a.base, Target: target, State: *a.gitExpected}
+	dirty, err := e.deps.Git.Dirty(ctx, a.worktree)
+	if err != nil {
+		return err
+	}
+	intent := taskHeadIntent{Round: a.round, From: a.base, Target: target, State: *a.gitExpected, Clean: !dirty && len(a.gitExpected.Operations) == 0}
 	return e.writeNote(ctx, runs[len(runs)-1].ID, map[string]any{"task_git_head_intent": intent})
 }
 
@@ -41,7 +46,7 @@ func (e *Engine) acceptHeadIntent(ctx context.Context, a *attemptState, runs []s
 		}
 		return nil, e.markTaskGit(ctx, a, after, state, actual, err)
 	}
-	if actual.Head == state.Head {
+	if actual.Head == state.Head && slices.Equal(actual.Operations, state.Operations) {
 		return state, nil
 	}
 	for i := len(runs) - 1; i >= 0; i-- {
@@ -49,40 +54,47 @@ func (e *Engine) acceptHeadIntent(ctx context.Context, a *attemptState, runs []s
 		if run.ID < after {
 			break
 		}
-		events, err := e.deps.Store.Events(ctx, run.ID)
+		matched, err := e.acceptHeadRun(ctx, a, state, actual, run.ID)
 		if err != nil {
 			return nil, err
 		}
-		for j := len(events) - 1; j >= 0; j-- {
-			if events[j].Kind != "note" {
-				continue
-			}
-			var note struct {
-				Intent *taskHeadIntent `json:"task_git_head_intent"`
-			}
-			if err := json.Unmarshal([]byte(events[j].Payload), &note); err != nil {
-				return nil, err
-			}
-			if note.Intent == nil {
-				continue
-			}
-			intent := note.Intent
-			if !matchesHeadIntent(a, state, *intent) {
-				continue
-			}
-			matched, err := e.applyHeadIntent(ctx, a, state, actual, *intent)
-			if err != nil {
-				if ctx.Err() != nil {
-					return nil, ctx.Err()
-				}
-				return nil, e.markTaskGit(ctx, a, run.ID, state, actual, err)
-			}
-			if matched {
-				return &taskGitState{Path: a.worktree, Branch: a.branch, Head: actual.Head}, nil
-			}
+		if matched {
+			return &taskGitState{Path: a.worktree, Branch: a.branch, Head: actual.Head}, nil
 		}
 	}
 	return state, nil
+}
+
+func (e *Engine) acceptHeadRun(ctx context.Context, a *attemptState, state *taskGitState, actual gitops.TaskState, id int64) (bool, error) {
+	events, err := e.deps.Store.Events(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	for j := len(events) - 1; j >= 0; j-- {
+		if events[j].Kind != "note" {
+			continue
+		}
+		var note struct {
+			Intent *taskHeadIntent `json:"task_git_head_intent"`
+		}
+		if err := json.Unmarshal([]byte(events[j].Payload), &note); err != nil {
+			return false, err
+		}
+		if note.Intent == nil || !matchesHeadIntent(a, state, *note.Intent) {
+			continue
+		}
+		matched, err := e.applyHeadIntent(ctx, a, state, actual, *note.Intent)
+		if err != nil {
+			if ctx.Err() != nil {
+				return false, ctx.Err()
+			}
+			return false, e.markTaskGit(ctx, a, id, state, actual, err)
+		}
+		if matched {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func matchesHeadIntent(a *attemptState, state *taskGitState, intent taskHeadIntent) bool {
@@ -90,6 +102,16 @@ func matchesHeadIntent(a *attemptState, state *taskGitState, intent taskHeadInte
 }
 
 func (e *Engine) applyHeadIntent(ctx context.Context, a *attemptState, state *taskGitState, actual gitops.TaskState, intent taskHeadIntent) (bool, error) {
+	if intent.Clean && actual.Head == state.Head && slices.Equal(actual.Operations, []string{"MERGE_HEAD=" + intent.Target}) {
+		if err := e.deps.Git.AbortMerge(ctx, a.worktree); err != nil {
+			return false, err
+		}
+		note := headSyncNote{From: intent.From, To: intent.Target, Outcome: "conflict", Candidate: a.candidate}
+		a.headNote = &note
+		a.feedback += "\n" + headSyncText(note)
+		a.syncHead = false
+		return true, nil
+	}
 	parents, err := e.deps.Git.CommitParents(ctx, actual.Head)
 	if err != nil {
 		return false, err

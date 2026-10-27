@@ -270,6 +270,7 @@ func (e *Engine) inspectTaskSources(ctx context.Context, a *attemptState, runs [
 		}
 		if state == nil {
 			state, id = e.recordedSourceState(a, runs, attempt)
+			applySourceCapture(state, runs, attempt, 0)
 		}
 		present, err := sourcePathPresent(state.Path)
 		if err != nil {
@@ -285,6 +286,10 @@ func (e *Engine) inspectTaskSources(ctx context.Context, a *attemptState, runs [
 			}
 		}
 		applySourceCapture(state, runs, attempt, id)
+		state, id, err = e.prepareSourceState(ctx, a, runs, attempt, state, id)
+		if err != nil {
+			return err
+		}
 		if id == 0 {
 			id = a.runID
 		}
@@ -307,17 +312,25 @@ func (e *Engine) inspectTaskSources(ctx context.Context, a *attemptState, runs [
 
 func applySourceCapture(state *taskGitState, runs []store.Run, attempt int, id int64) {
 	for _, run := range runs {
-		if run.Attempt == attempt && run.ID > id && (run.Stage == "capture" || run.Stage == "merge") {
-			if next := conflictContinue(run); next != nil && run.Stage == "capture" && next.Kind == "conflict" {
-				state.Head, state.Operations = next.PreviousCandidate, []string{"MERGE_HEAD=" + next.Base}
-			}
-			var result struct {
-				AfterAbort *mergedNext `json:"after_abort"`
-			}
-			if run.Status == "succeeded" || json.Unmarshal([]byte(run.Result), &result) == nil && result.AfterAbort != nil {
-				if head, ok := recordedOnRun(run); ok {
-					state.Head, state.Operations = head, nil
-				}
+		if run.Attempt != attempt || run.ID < id {
+			continue
+		}
+		var result struct {
+			AfterAbort *mergedNext `json:"after_abort"`
+		}
+		if json.Unmarshal([]byte(run.Result), &result) == nil && result.AfterAbort != nil {
+			state.Head, state.Operations = result.AfterAbort.Candidate, nil
+			continue
+		}
+		if run.ID == id || (run.Stage != "capture" && run.Stage != "merge") {
+			continue
+		}
+		if next := conflictContinue(run); next != nil && run.Stage == "capture" && next.Kind == "conflict" {
+			state.Head, state.Operations = next.PreviousCandidate, []string{"MERGE_HEAD=" + next.Base}
+		}
+		if run.Status == "succeeded" {
+			if head, ok := recordedOnRun(run); ok {
+				state.Head, state.Operations = head, nil
 			}
 		}
 	}
@@ -376,6 +389,9 @@ func (e *Engine) markTaskGit(ctx context.Context, a *attemptState, id int64, exp
 }
 
 func (e *Engine) verifyTaskGit(ctx context.Context, a *attemptState, expected *taskGitState, id int64) error {
+	if a.gitChanged {
+		return fmt.Errorf("task git state previously changed: %s", a.worktree)
+	}
 	actual, err := e.deps.Git.TaskState(ctx, a.worktree, a.branch)
 	if err == nil && (expected == nil || expected.Path != a.worktree || expected.Branch != a.branch || expected.Head != actual.Head || !slices.Equal(expected.Operations, actual.Operations)) {
 		err = fmt.Errorf("state does not match recorded expectation")
@@ -397,6 +413,9 @@ func taskStateReadError(ctx context.Context, a *attemptState, err error) error {
 }
 
 func (e *Engine) restartTaskGit(ctx context.Context, a *attemptState, last store.Run) error {
+	if err := e.checkStoredTaskGit(ctx, a); err != nil {
+		return err
+	}
 	if last.Stage != "implement" {
 		return nil
 	}
@@ -583,6 +602,9 @@ func (e *Engine) openTaskGit(ctx context.Context, a *attemptState) error {
 }
 
 func (e *Engine) recordTaskGit(ctx context.Context, a *attemptState) error {
+	if a.gitChanged {
+		return fmt.Errorf("task git state previously changed: %s", a.worktree)
+	}
 	actual, err := e.deps.Git.TaskState(ctx, a.worktree, a.branch)
 	if err != nil {
 		if ctx.Err() != nil {

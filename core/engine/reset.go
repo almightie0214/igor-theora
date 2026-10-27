@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -130,6 +131,165 @@ func (e *Engine) removeTaskTree(ctx context.Context, path, branch string) error 
 		return err
 	}
 	return e.deps.Git.RemoveWorktree(ctx, path, branch)
+}
+
+type prepareTreeNote struct {
+	Kind    string       `json:"kind"`
+	State   taskGitState `json:"state"`
+	Tree    string       `json:"tree,omitempty"`
+	Base    string       `json:"base"`
+	Journal int64        `json:"journal"`
+}
+
+func sourcePathPresent(path string) (bool, error) {
+	_, err := os.Lstat(path)
+	if err == nil {
+		return true, nil
+	}
+	if !os.IsNotExist(err) {
+		return false, err
+	}
+	_, err = os.Lstat(path + ".owner")
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (e *Engine) continuePrepareTree(ctx context.Context, a *attemptState, repo Git, runs []store.Run, source *treeSource, note *prepareTreeNote) (bool, error) {
+	state, _, err := e.prepareSourceState(ctx, a, runs, source.attempt, &note.State, note.Journal)
+	if err != nil {
+		return false, err
+	}
+	source.commit, source.base = state.Head, note.Base
+	if note.Kind == "fresh" {
+		a.base = note.Base
+		a.result = map[string]string{"base_commit": note.Base, "head_commit": state.Head}
+		return true, nil
+	}
+	if state.Head == note.State.Head {
+		return false, nil
+	}
+	move := moveNote{Commit: note.State.Head, Tree: note.Tree, JournalRun: note.Journal}
+	matched, err := e.checkMoveSync(ctx, a, repo, move, source.path, state.Head)
+	if err != nil || !matched {
+		return false, err
+	}
+	parents, err := repo.CommitParents(ctx, state.Head)
+	if err != nil {
+		return false, err
+	}
+	source.base = parents[1]
+	return false, nil
+}
+
+func (e *Engine) pendingPrepareTree(ctx context.Context, a *attemptState, runs []store.Run, attempt int) (*prepareTreeNote, error) {
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.ID == a.runID || run.Attempt != attempt || run.Stage != "prepare" {
+			continue
+		}
+		if run.Status == "succeeded" {
+			return nil, nil
+		}
+		events, err := e.deps.Store.Events(ctx, run.ID)
+		if err != nil {
+			return nil, err
+		}
+		for j := len(events) - 1; j >= 0; j-- {
+			if events[j].Kind != "note" {
+				continue
+			}
+			var value struct {
+				Prepare *prepareTreeNote `json:"task_git_prepare"`
+			}
+			if err := json.Unmarshal([]byte(events[j].Payload), &value); err != nil {
+				return nil, err
+			}
+			if value.Prepare != nil {
+				return value.Prepare, nil
+			}
+		}
+	}
+	return nil, nil
+}
+
+func (e *Engine) prepareSourceState(ctx context.Context, a *attemptState, runs []store.Run, attempt int, state *taskGitState, id int64) (*taskGitState, int64, error) {
+	note, err := e.pendingPrepareTree(ctx, a, runs, attempt)
+	if err != nil || note == nil {
+		return state, id, err
+	}
+	path, branch := e.taskTree(a.task, attempt)
+	copy := *a
+	copy.task.Attempt, copy.worktree, copy.branch = attempt, path, branch
+	actual, err := e.prepareActualState(ctx, &copy, *note)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, id, ctx.Err()
+		}
+		marked := e.markTaskGit(ctx, &copy, note.Journal, &note.State, actual, err)
+		if attempt == a.task.Attempt {
+			a.gitChanged = true
+		}
+		return nil, id, marked
+	}
+	return &taskGitState{Path: path, Branch: branch, Head: actual.Head}, note.Journal, nil
+}
+
+func (e *Engine) prepareActualState(ctx context.Context, a *attemptState, note prepareTreeNote) (gitops.TaskState, error) {
+	actual, err := e.deps.Git.TaskState(ctx, a.worktree, a.branch)
+	if err != nil {
+		return actual, err
+	}
+	if note.State.Path != a.worktree || note.State.Branch != a.branch {
+		return actual, fmt.Errorf("prepare ownership does not match")
+	}
+	if len(actual.Operations) != 0 && note.Kind == "adopt" {
+		move := moveNote{Commit: note.State.Head, Tree: note.Tree, JournalRun: note.Journal}
+		if err := e.abortMoveSync(ctx, a, e.deps.Git, move, a.worktree, actual); err != nil {
+			return actual, err
+		}
+		actual, err = e.deps.Git.TaskState(ctx, a.worktree, a.branch)
+		if err != nil {
+			return actual, err
+		}
+	}
+	if len(actual.Operations) != 0 {
+		return actual, fmt.Errorf("prepare operations do not match")
+	}
+	return actual, e.checkPrepareTree(ctx, a, note, actual.Head)
+}
+
+func (e *Engine) checkPrepareTree(ctx context.Context, a *attemptState, note prepareTreeNote, head string) error {
+	if note.Kind == "fresh" {
+		dirty, err := e.deps.Git.Dirty(ctx, a.worktree)
+		if err != nil {
+			return err
+		}
+		if dirty || head != note.State.Head {
+			return fmt.Errorf("fresh tree changed")
+		}
+		return nil
+	}
+	if note.Kind != "adopt" || note.Tree == "" {
+		return fmt.Errorf("prepare expectation missing")
+	}
+	move := moveNote{Commit: note.State.Head, Tree: note.Tree, JournalRun: note.Journal}
+	if head == note.State.Head {
+		tree, _, err := e.deps.Git.SubmitTree(ctx, a.worktree, head)
+		if err != nil {
+			return err
+		}
+		if tree != note.Tree {
+			return fmt.Errorf("prepare tree changed")
+		}
+		return nil
+	}
+	matched, err := e.checkMoveSync(ctx, a, e.deps.Git, move, a.worktree, head)
+	if err != nil || matched {
+		return err
+	}
+	return checkCarriedMove(ctx, e.deps.Git, move, a.worktree, head)
 }
 
 func (e *Engine) salvage(ctx context.Context, a *attemptState) (string, error) {

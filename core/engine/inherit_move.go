@@ -270,7 +270,7 @@ func (e *Engine) checkMoveState(ctx context.Context, a *attemptState, repo Git, 
 	if note.Commit == "" || note.Tree == "" {
 		return inheritSkip{"move expectation missing"}
 	}
-	state, err := repo.TaskMoveState(ctx, path, branch)
+	state, err := e.readMoveState(ctx, a, repo, note, path, branch, moved)
 	if err != nil {
 		return err
 	}
@@ -294,6 +294,68 @@ func (e *Engine) checkMoveState(ctx context.Context, a *attemptState, repo Git, 
 		}
 	}
 	return checkCarriedMove(ctx, repo, note, path, state.Head)
+}
+
+func (e *Engine) readMoveState(ctx context.Context, a *attemptState, repo Git, note moveNote, path, branch string, moved bool) (gitops.TaskState, error) {
+	state, err := repo.TaskMoveState(ctx, path, branch)
+	if err != nil || !moved || slices.Equal(state.Operations, note.Operations) {
+		return state, err
+	}
+	if err := e.abortMoveSync(ctx, a, repo, note, path, state); err != nil {
+		return state, err
+	}
+	return repo.TaskMoveState(ctx, path, branch)
+}
+
+func (e *Engine) abortMoveSync(ctx context.Context, a *attemptState, repo Git, note moveNote, path string, state gitops.TaskState) error {
+	if len(note.Operations) != 0 || len(state.Operations) != 1 || !strings.HasPrefix(state.Operations[0], "MERGE_HEAD=") {
+		return fmt.Errorf("move %s unexpected operations: %v", path, state.Operations)
+	}
+	target := strings.TrimPrefix(state.Operations[0], "MERGE_HEAD=")
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
+	if err != nil {
+		return err
+	}
+	for _, run := range runs {
+		if run.Stage != "prepare" || run.ID < note.JournalRun {
+			continue
+		}
+		events, err := e.deps.Store.Events(ctx, run.ID)
+		if err != nil {
+			return err
+		}
+		for _, event := range events {
+			if event.Kind != "note" {
+				continue
+			}
+			matched, err := matchesMoveConflict(event.Payload, note.JournalRun, state.Head, target)
+			if err != nil {
+				return err
+			}
+			if matched {
+				if err := checkMoveCommit(ctx, repo, note, path, state.Head); err != nil {
+					return err
+				}
+				return repo.AbortMerge(ctx, path)
+			}
+		}
+	}
+	return fmt.Errorf("move %s unexpected operations: %v", path, state.Operations)
+}
+
+func matchesMoveConflict(payload string, journal int64, head, target string) (bool, error) {
+	var value struct {
+		Sync *struct {
+			Journal int64  `json:"journal_run"`
+			Head    string `json:"head"`
+			Target  string `json:"target"`
+			Clean   bool   `json:"clean"`
+		} `json:"inherit_sync_intent"`
+	}
+	if err := json.Unmarshal([]byte(payload), &value); err != nil {
+		return false, err
+	}
+	return value.Sync != nil && value.Sync.Clean && value.Sync.Journal == journal && value.Sync.Head == head && value.Sync.Target == target, nil
 }
 
 func (e *Engine) checkMoveSync(ctx context.Context, a *attemptState, repo Git, note moveNote, path, head string) (bool, error) {
@@ -349,7 +411,7 @@ func matchesMoveSync(payload string, journal int64, parents []string) (bool, err
 	return value.Sync != nil && value.Sync.Journal == journal && value.Sync.Head == parents[0] && value.Sync.Target == parents[1], nil
 }
 
-func checkCarriedMove(ctx context.Context, repo Git, note moveNote, path, head string) error {
+func checkMoveCommit(ctx context.Context, repo Git, note moveNote, path, head string) error {
 	if head != note.Commit {
 		parents, err := repo.CommitParents(ctx, head)
 		if err != nil {
@@ -363,12 +425,22 @@ func checkCarriedMove(ctx context.Context, repo Git, note moveNote, path, head s
 	if err != nil {
 		return err
 	}
+	if tree != note.Tree {
+		return fmt.Errorf("move %s tree: expected %s, actual %s", path, note.Tree, tree)
+	}
+	return nil
+}
+
+func checkCarriedMove(ctx context.Context, repo Git, note moveNote, path, head string) error {
+	if err := checkMoveCommit(ctx, repo, note, path, head); err != nil {
+		return err
+	}
 	dirty, err := repo.Dirty(ctx, path)
 	if err != nil {
 		return err
 	}
-	if tree != note.Tree || dirty {
-		return fmt.Errorf("move %s tree: expected %s clean, actual %s dirty=%t", path, note.Tree, tree, dirty)
+	if dirty {
+		return fmt.Errorf("move %s tree is dirty", path)
 	}
 	return nil
 }
@@ -430,7 +502,11 @@ func (e *Engine) mergeIfMoved(ctx context.Context, repo Git, a *attemptState, wo
 		if err != nil {
 			return nil, err
 		}
-		intent := map[string]any{"journal_run": journal[0], "head": before, "target": head}
+		dirty, err := repo.Dirty(ctx, worktree)
+		if err != nil {
+			return nil, err
+		}
+		intent := map[string]any{"journal_run": journal[0], "head": before, "target": head, "clean": !dirty && !repo.PendingMerge(ctx, worktree)}
 		if err := e.writeNote(ctx, a.runID, map[string]any{"inherit_sync_intent": intent}); err != nil {
 			return nil, err
 		}

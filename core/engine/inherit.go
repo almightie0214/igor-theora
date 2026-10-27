@@ -68,6 +68,10 @@ func (e *Engine) freshTree(ctx context.Context, a *attemptState) error {
 	}
 	a.base = base
 	a.result = map[string]string{"base_commit": base, "head_commit": head}
+	note := prepareTreeNote{Kind: "fresh", State: taskGitState{Path: a.worktree, Branch: a.branch, Head: head}, Base: base, Journal: a.runID}
+	if err := e.writeNote(ctx, a.runID, map[string]any{"task_git_prepare": note}); err != nil {
+		return err
+	}
 	return e.deps.Git.AddWorktree(ctx, a.worktree, a.branch, head)
 }
 
@@ -94,8 +98,28 @@ func (e *Engine) adoptTree(ctx context.Context, a *attemptState) (bool, error) {
 	if err != nil || source == nil {
 		return false, err
 	}
-	if err := e.cleanSourceConflict(ctx, a, repo, source, runs); err != nil {
-		return false, err
+	prepared := false
+	if source.attempt == a.task.Attempt {
+		note, err := e.pendingPrepareTree(ctx, a, runs, source.attempt)
+		if err != nil {
+			return false, err
+		}
+		if note != nil {
+			fresh, err := e.continuePrepareTree(ctx, a, repo, runs, source, note)
+			if err != nil || fresh {
+				return fresh, err
+			}
+			prepared = true
+		}
+	}
+	return e.adoptSource(ctx, a, repo, runs, source, prepared)
+}
+
+func (e *Engine) adoptSource(ctx context.Context, a *attemptState, repo Git, runs []store.Run, source *treeSource, prepared bool) (bool, error) {
+	if !prepared {
+		if err := e.cleanSourceConflict(ctx, a, repo, source, runs); err != nil {
+			return false, err
+		}
 	}
 	if reason := e.sourceReady(ctx, repo, *source); reason != "" {
 		e.warnInherit(a, reason)
@@ -306,21 +330,6 @@ func latestBase(runs []store.Run, attempt int, skip int64) string {
 	return base
 }
 
-func sourcePathPresent(path string) (bool, error) {
-	_, err := os.Lstat(path)
-	if err == nil {
-		return true, nil
-	}
-	if !os.IsNotExist(err) {
-		return false, err
-	}
-	_, err = os.Lstat(path + ".owner")
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	return err == nil, err
-}
-
 func (e *Engine) recordedSourceState(a *attemptState, runs []store.Run, attempt int) (*taskGitState, int64) {
 	path, branch := e.taskTree(a.task, attempt)
 	head, _ := recordedCommit(runs, attempt, a.runID)
@@ -371,10 +380,18 @@ func (e *Engine) dropSource(ctx context.Context, task graph.Task, source treeSou
 }
 
 func (e *Engine) adoptInPlace(ctx context.Context, a *attemptState, repo Git, runs []store.Run, source treeSource) (bool, error) {
+	tree, _, err := repo.SubmitTree(ctx, source.path, source.commit)
+	if err != nil {
+		return false, err
+	}
+	intent := prepareTreeNote{Kind: "adopt", State: taskGitState{Path: source.path, Branch: source.branch, Head: source.commit}, Tree: tree, Base: source.base, Journal: a.runID}
+	if err := e.writeNote(ctx, a.runID, map[string]any{"task_git_prepare": intent}); err != nil {
+		return false, err
+	}
 	if err := carryDirty(ctx, repo, source.path, a.task.GoalID, a.task.ID, source.attempt); err != nil {
 		return false, err
 	}
-	note, err := e.mergeIfMoved(ctx, repo, a, source.path, source.base)
+	note, err := e.mergeIfMoved(ctx, repo, a, source.path, source.base, intent.Journal)
 	if err != nil {
 		if skip, ok := err.(inheritSkip); ok {
 			e.warnInherit(a, skip.reason)

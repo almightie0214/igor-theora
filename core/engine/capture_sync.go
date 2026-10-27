@@ -60,6 +60,9 @@ func (e *Engine) capture(ctx context.Context, a *attemptState) error {
 
 // Every replacement capture writes the same intent before touching the worktree, so another interruption follows the same path.
 func (e *Engine) finishCaptureSync(ctx context.Context, a *attemptState, note captureSyncNote) error {
+	if err := e.checkStoredTaskGit(ctx, a); err != nil {
+		return err
+	}
 	if err := e.writeNote(ctx, a.runID, map[string]any{"capture_sync": note}); err != nil {
 		return err
 	}
@@ -120,7 +123,29 @@ func (e *Engine) acceptSyncedCapture(ctx context.Context, a *attemptState, repo 
 	return nil
 }
 
+func (e *Engine) checkStoredTaskGit(ctx context.Context, a *attemptState) error {
+	if a.gitChanged {
+		return fmt.Errorf("task git state previously changed: %s", a.worktree)
+	}
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), nil)
+	if err != nil {
+		return taskStateReadError(ctx, a, err)
+	}
+	bad, err := e.changedTaskAttempts(ctx, runs)
+	if err != nil {
+		return taskStateReadError(ctx, a, err)
+	}
+	if bad[a.task.Attempt] {
+		a.gitChanged = true
+		return fmt.Errorf("task git state previously changed: %s", a.worktree)
+	}
+	return nil
+}
+
 func (e *Engine) checkCaptureSyncState(ctx context.Context, a *attemptState, note captureSyncNote) (gitops.TaskState, error) {
+	if a.gitChanged {
+		return gitops.TaskState{}, fmt.Errorf("task git state previously changed: %s", a.worktree)
+	}
 	expected := &taskGitState{Path: a.worktree, Branch: a.branch, Head: note.Candidate}
 	actual, err := e.deps.Git.TaskState(ctx, a.worktree, a.branch)
 	if err == nil && actual.Head == note.Candidate && len(actual.Operations) != 0 && !slices.Equal(actual.Operations, []string{"MERGE_HEAD=" + note.To}) {

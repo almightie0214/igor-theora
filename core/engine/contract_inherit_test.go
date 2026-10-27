@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -199,6 +200,20 @@ func caseInheritRejectsMismatchedHead(t *testing.T) {
 	for _, kind := range []string{"head", "operation", "file"} {
 		t.Run("changed_"+kind, func(t *testing.T) { checkMoveChanged(t, kind) })
 	}
+	t.Run("conflict_failure_prepare", checkConflictFailurePrepare)
+	for _, abort := range []string{"after_abort", "source_abort"} {
+		for _, sync := range []bool{false, true} {
+			t.Run(fmt.Sprintf("prepare_%s_sync_%t", abort, sync), func(t *testing.T) { checkPrepareAfterAbort(t, abort, sync) })
+		}
+	}
+	for _, valid := range []bool{true, false} {
+		t.Run(fmt.Sprintf("prepare_sync_conflict_%t", valid), func(t *testing.T) { checkInPlaceSyncConflict(t, valid) })
+	}
+	for _, phase := range []string{"fresh", "before_carry", "after_carry", "after_sync"} {
+		for _, valid := range []bool{true, false} {
+			t.Run(fmt.Sprintf("prepare_%s_%t", phase, valid), func(t *testing.T) { checkPrepareRestart(t, phase, valid) })
+		}
+	}
 }
 
 func caseMoveOwnerMismatch(t *testing.T) {
@@ -338,6 +353,301 @@ func checkMoveChanged(t *testing.T, kind string) {
 	if readErr != nil || string(after) != string(file) || f.branchHead(source.branch) != branch || f.treeHead(source.worktree) != before || len(f.calls("Carry")) != count || len(f.calls("RemoveRegistered")) != 0 || len(f.calls("PushCommit")) != 0 {
 		t.Fatal("changed move modified")
 	}
+}
+
+func checkConflictFailurePrepare(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	f.e.deps.Limits.MaxAttempts = 2
+	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		switch n {
+		case 0:
+			moveSyncHead(f, "base.txt", "upstream\n")
+			return writeSubmit("base.txt", "candidate\n"), nil
+		case 1:
+			path, _ := f.e.taskTree(graph.Task{GoalID: "g1", ID: "t1"}, 1)
+			if err := os.WriteFile(filepath.Join(path, "base.txt"), []byte("partial edit\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			return response(codex.Item{Kind: "message", Role: "assistant", Text: "No submission."}), nil
+		case 2:
+			return response(codex.Item{Kind: "message", Role: "assistant", Text: "No submission."}), nil
+		default:
+			return writeSubmit("base.txt", "resolved\n"), nil
+		}
+	})
+	f.until(func() bool { return f.task("t1").Status == graph.Done || f.task("t1").Status == graph.Blocked })
+	if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 2 {
+		t.Fatalf("conflict failure did not continue: %+v %s", task, f.log.String())
+	}
+	if got := f.fileAt(f.remoteHead(), "base.txt"); got != "resolved\n" {
+		t.Fatal("resolved result missing", got)
+	}
+	foundAbort := false
+	for _, run := range f.runs("t1") {
+		if run.Attempt != 1 || run.Stage != "implement" {
+			continue
+		}
+		var result attemptRunResult
+		if json.Unmarshal([]byte(run.Result), &result) == nil && result.AfterAbort != nil {
+			foundAbort = true
+		}
+	}
+	bad, err := f.e.changedTaskAttempts(f.ctx, f.runs("t1"))
+	if err != nil || !foundAbort || len(bad) != 0 {
+		t.Fatal("abort continuation marked changed", foundAbort, bad, err)
+	}
+}
+
+func conflictPrepareSource(t *testing.T, kind string) (*fixture, *attemptState, treeSource) {
+	f, _ := newConflictFixture(t)
+	f.e.deps.Limits.MaxAttempts = 2
+	a := seedConflictBoundary(t, f)
+	seedConflictStop(t, f, a, "after_request")
+	if err := f.e.recordTaskGit(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if kind == "after_abort" {
+		out := f.e.fail(f.ctx, a, &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "context"})
+		if out.err != nil {
+			t.Fatal(out.err)
+		}
+	} else if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	a.afterAbort = nil
+	if err := f.e.openStage(f.ctx, a, "prepare"); err != nil {
+		t.Fatal(err)
+	}
+	runs := f.runs("t1")
+	commit, base := recordedCommit(runs, a.task.Attempt, a.runID)
+	source := treeSource{attempt: a.task.Attempt, path: a.worktree, branch: a.branch, commit: commit, base: base}
+	if err := f.e.cleanSourceConflict(f.ctx, a, f.git, &source, runs); err != nil {
+		t.Fatal(err)
+	}
+	assertConflictAbortRecord(t, f, a, kind)
+	return f, a, source
+}
+
+func assertConflictAbortRecord(t *testing.T, f *fixture, a *attemptState, kind string) {
+	found := false
+	if kind == "after_abort" {
+		for _, run := range f.runs("t1") {
+			if strings.Contains(run.Result, `"after_abort"`) {
+				found = true
+			}
+		}
+	} else {
+		events, err := f.db.Events(f.ctx, a.runID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range events {
+			if strings.Contains(event.Payload, `"source_abort"`) {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatal("conflict abort record missing", kind)
+	}
+}
+
+func prepareCarriedConflict(t *testing.T, f *fixture, a *attemptState, source treeSource, sync bool) string {
+	if err := os.WriteFile(filepath.Join(a.worktree, "kept.txt"), []byte("kept"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tree, _, err := f.git.SubmitTree(f.ctx, a.worktree, source.commit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	note := prepareTreeNote{Kind: "adopt", State: taskGitState{Path: source.path, Branch: source.branch, Head: source.commit}, Tree: tree, Base: source.base, Journal: a.runID}
+	if err := f.e.writeNote(f.ctx, a.runID, map[string]any{"task_git_prepare": note}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.git.Carry(f.ctx, a.worktree, a.task.GoalID, a.task.ID, a.task.Attempt); err != nil {
+		t.Fatal(err)
+	}
+	wantBase := source.base
+	if sync {
+		f.write("base.txt", "candidate\n")
+		moveSyncHead(f, "upstream.txt", "new\n")
+		synced, err := f.e.mergeIfMoved(f.ctx, f.git, a, a.worktree, source.base, a.runID)
+		if err != nil || synced.Outcome != "merged" {
+			t.Fatal("sync did not merge", synced, err)
+		}
+		wantBase = f.remoteHead()
+	}
+	return wantBase
+}
+
+func checkPrepareAfterAbort(t *testing.T, kind string, sync bool) {
+	f, a, source := conflictPrepareSource(t, kind)
+	wantBase := prepareCarriedConflict(t, f, a, source, sync)
+	head := f.treeHead(a.worktree)
+	a.result = nil
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	next := f.e.newAttempt(a.task, nil)
+	if err := f.e.openStage(f.ctx, next, "prepare"); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := f.e.adoptTree(f.ctx, next)
+	if err != nil || !ok || next.base != wantBase || f.treeHead(next.worktree) != head {
+		t.Fatal("prepare after conflict changed", ok, err, next.base, wantBase)
+	}
+	data, err := os.ReadFile(filepath.Join(next.worktree, "kept.txt"))
+	bad, readErr := f.e.changedTaskAttempts(f.ctx, f.runs("t1"))
+	if err != nil || string(data) != "kept" || readErr != nil || len(bad) != 0 {
+		t.Fatal("inherited state changed", string(data), err, bad, readErr)
+	}
+}
+
+func checkInPlaceSyncConflict(t *testing.T, valid bool) {
+	f, a := prepareRestartFixture(t, "after_carry")
+	target := moveSyncHead(f, "kept.txt", "upstream\n")
+	head := f.treeHead(a.worktree)
+	intent := map[string]any{"journal_run": a.runID, "head": head, "target": target, "clean": true}
+	if err := f.e.writeNote(f.ctx, a.runID, map[string]any{"inherit_sync_intent": intent}); err != nil {
+		t.Fatal(err)
+	}
+	if !valid {
+		target = moveSyncHead(f, "kept.txt", "other\n")
+	}
+	file := filepath.Join(a.worktree, "kept.txt")
+	before := makeSyncConflict(t, f, a.worktree, file, target)
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	next := f.e.newAttempt(a.task, nil)
+	if err := f.e.openStage(f.ctx, next, "prepare"); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := f.e.adoptTree(f.ctx, next)
+	if !valid {
+		if err == nil || ok || !next.gitChanged {
+			t.Fatal("wrong prepare sync accepted", err)
+		}
+		checkRejectedSync(t, f, a.worktree, file, before, head)
+		return
+	}
+	if err != nil || !ok || f.git.PendingMerge(f.ctx, a.worktree) {
+		t.Fatal("prepare conflict not restored", err)
+	}
+	checkPreparedTree(t, f, a, next, "after_carry")
+}
+
+func checkPrepareRestart(t *testing.T, phase string, valid bool) {
+	f, a := prepareRestartFixture(t, phase)
+	if !valid {
+		changeTaskGit(t, f, a.worktree, "head")
+	}
+	head, branch := f.treeHead(a.worktree), f.branchHead(a.branch)
+	file, err := os.ReadFile(filepath.Join(a.worktree, "base.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	carry, captures, pushes, removals := len(f.calls("Carry")), len(f.calls("Capture")), len(f.calls("PushCommit")), len(f.calls("RemoveWorktree"))
+	a.result = nil
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	next := f.e.newAttempt(a.task, nil)
+	if err := f.e.openStage(f.ctx, next, "prepare"); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := f.e.adoptTree(f.ctx, next)
+	if valid {
+		if err != nil || !ok {
+			t.Fatalf("%s prepare restart: %v", phase, err)
+		}
+		checkPreparedTree(t, f, a, next, phase)
+		return
+	}
+	if err == nil || !next.gitChanged || ok {
+		t.Fatalf("%s changed tree accepted: %v", phase, err)
+	}
+	assertPrepareUnchanged(t, f, a, head, branch, file)
+	if len(f.calls("Carry")) != carry || len(f.calls("Capture")) != captures || len(f.calls("PushCommit")) != pushes || len(f.calls("RemoveWorktree")) != removals {
+		t.Fatal("changed prepare tree was used")
+	}
+	assertTaskGitChangedNote(t, f)
+}
+
+func checkPreparedTree(t *testing.T, f *fixture, old, next *attemptState, phase string) {
+	wantBase := old.base
+	if phase == "after_sync" {
+		wantBase = f.remoteHead()
+	}
+	if next.base != wantBase {
+		t.Fatalf("prepare base=%s want %s", next.base, wantBase)
+	}
+	if phase != "fresh" {
+		data, err := os.ReadFile(filepath.Join(next.worktree, "kept.txt"))
+		if err != nil || string(data) != "kept" {
+			t.Fatal("prepared changes lost", string(data), err)
+		}
+	}
+	bad, err := f.e.changedTaskAttempts(f.ctx, f.runs("t1"))
+	if err != nil || len(bad) != 0 {
+		t.Fatal("normal prepare marked changed", bad, err)
+	}
+}
+
+func assertPrepareUnchanged(t *testing.T, f *fixture, a *attemptState, head, branch string, file []byte) {
+	after, err := os.ReadFile(filepath.Join(a.worktree, "base.txt"))
+	if err != nil || string(after) != string(file) || f.treeHead(a.worktree) != head || f.branchHead(a.branch) != branch {
+		t.Fatal("changed prepare tree was modified", err)
+	}
+}
+
+func prepareRestartFixture(t *testing.T, phase string) (*fixture, *attemptState) {
+	f := newFixture(t, oneTask(), nil)
+	if phase == "fresh" {
+		f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+		a := f.e.newAttempt(f.task("t1"), nil)
+		if err := f.e.openStage(f.ctx, a, "prepare"); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.e.freshTree(f.ctx, a); err != nil {
+			t.Fatal(err)
+		}
+		return f, a
+	}
+	_, a := seedTaskImplementRun(t, f, "t1")
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(a.worktree, "kept.txt"), []byte("kept"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.openStage(f.ctx, a, "prepare"); err != nil {
+		t.Fatal(err)
+	}
+	tree, _, err := f.git.SubmitTree(f.ctx, a.worktree, a.base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	note := prepareTreeNote{Kind: "adopt", State: taskGitState{Path: a.worktree, Branch: a.branch, Head: a.base}, Tree: tree, Base: a.base, Journal: a.runID}
+	if err := f.e.writeNote(f.ctx, a.runID, map[string]any{"task_git_prepare": note}); err != nil {
+		t.Fatal(err)
+	}
+	if phase != "before_carry" {
+		if _, err := f.git.Carry(f.ctx, a.worktree, "g1", "t1", 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if phase == "after_sync" {
+		moveSyncHead(f, "upstream.txt", "new\n")
+		if _, err := f.e.mergeIfMoved(f.ctx, f.git, a, a.worktree, a.base, a.runID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return f, a
 }
 
 func checkMoveSource(t *testing.T, f *fixture, source *attemptState) {
