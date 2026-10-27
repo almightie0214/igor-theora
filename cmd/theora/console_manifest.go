@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // The manifest lists every embedded size but the apple-touch one, so browsers that build
@@ -41,6 +45,18 @@ func consoleAppIconSize(path string) int {
 }
 
 func consoleAppAsset(w http.ResponseWriter, r *http.Request) bool {
+	if r.URL.Path == "/push-worker.js" {
+		data, err := consoleAssetBytes(consoleFiles, "push-worker.js")
+		if err != nil {
+			http.NotFound(w, r)
+			return true
+		}
+		text, _ := json.Marshal(lang.Text(lang.Current(), "Theora에 새 알림이 있습니다"))
+		data = bytes.Replace(data, []byte(`"Theora에 새 알림이 있습니다"`), text, 1)
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		_, _ = w.Write(data)
+		return true
+	}
 	if r.URL.Path == "/manifest.webmanifest" {
 		w.Header().Set("Content-Type", "application/manifest+json")
 		_, _ = w.Write([]byte(consoleAppManifest))
