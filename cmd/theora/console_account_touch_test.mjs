@@ -6,12 +6,12 @@ await openAccounts();
 
 const captureLosses=[];
 document.addEventListener('lostpointercapture',event=>captureLosses.push(event.target));
-function at(type,target,x,y){point(type,target,x,y,'touch');}
-async function pull(target,y0,y1,end='pointerup'){
- at('pointerdown',target,24,y0);
- at('pointermove',target,24,y0+10);
- at('pointermove',target,24,y1);
- if(end)at(end,target,24,y1);
+function at(type,target,x,y,pointerType='touch'){point(type,target,x,y,pointerType);}
+async function pull(target,y0,y1,end='pointerup',pointerType='touch'){
+ at('pointerdown',target,24,y0,pointerType);
+ at('pointermove',target,24,y0+10,pointerType);
+ at('pointermove',target,24,y1,pointerType);
+ if(end)at(end,target,24,y1,pointerType);
  await flush();
 }
 const handle=key=>row(key).querySelector('.order-handle');
@@ -35,14 +35,14 @@ const accountMove=()=>{const from=row('claude').getBoundingClientRect(),to=row('
  assert.deepEqual(posts(),[],'a column boundary saved account order');
  assert.notEqual(run(`localStorage.getItem('theora.table.accounts')`),null,'the boundary gesture did not reach column sizing');
 }
-for(const origin of ['button','icon']){
+for(const pointerType of ['touch','mouse','pen'])for(const origin of ['button','icon']){
  await restoredAccounts();
  const owner=handle('claude'),source=origin==='icon'?owner.querySelector('circle'):owner;
  assert.equal(owner.getAttribute('aria-label'),'순서 이동');
  assert.equal(owner.disabled,false);
  const [y0,y1]=accountMove();captureLosses.length=0;
- await pull(source,y0,y1);
- if(origin==='icon')assert.ok(captureLosses.includes(source),'the implicit icon capture never transferred');
+ await pull(source,y0,y1,'pointerup',pointerType);
+ if(pointerType==='touch' && origin==='icon')assert.ok(captureLosses.includes(source),'the implicit icon capture never transferred');
  assert.deepEqual(posts(),[{path:'/provider/order',body:{provider:'claude',accounts:['claude-2','claude','claude-3']}}],origin+' drop');
 }
 async function restoredAccounts(){await run('refresh(true)');await flush();clear();assert.deepEqual(order(),['claude','claude-2','claude-3']);}
@@ -69,10 +69,12 @@ await cancelledAccount('pointerout');
  table().querySelector('th[data-col=usage] button').click();
  const before=order(), source=handle('claude'), [y0,y1]=accountMove();
  assert.equal(source.disabled,true,'a sorted account handle stayed operable');
- clear();await pull(source,y0,y1);
- assert.deepEqual(order(),before,'a sorted touch handle reordered accounts');
- assert.deepEqual(posts(),[],'a sorted touch handle saved account order');
- assert.equal(run('dragPointer'),null);
+ for(const pointerType of ['touch','mouse','pen']){
+  clear();await pull(source,y0,y1,'pointerup',pointerType);
+  assert.deepEqual(order(),before,'a sorted '+pointerType+' handle reordered accounts');
+  assert.deepEqual(posts(),[],'a sorted '+pointerType+' handle saved account order');
+  assert.equal(run('dragPointer'),null);
+ }
 }
 
 await installSettings();
@@ -114,14 +116,14 @@ assert.deepEqual(models(),['codex:sol','codex:extra']);
  assert.deepEqual(sent(),[],'a column boundary saved role order');
  assert.notEqual(run(`localStorage.getItem('theora.table.roles')`),null,'the boundary gesture did not reach column sizing');
 }
-for(const origin of ['button','icon']){
+for(const pointerType of ['touch','mouse','pen'])for(const origin of ['button','icon']){
  await rolePair();
  const owner=roleHandle(),source=origin==='icon'?owner.querySelector('circle'):owner;
  assert.equal(owner.getAttribute('aria-label'),'순서 이동');
  assert.equal(owner.disabled,false);
  const [y0,y1]=roleMove();captureLosses.length=0;
- await pull(source,y0,y1);await advance(500);
- if(origin==='icon')assert.ok(captureLosses.includes(source),'the implicit role icon capture never transferred');
+ await pull(source,y0,y1,'pointerup',pointerType);await advance(500);
+ if(pointerType==='touch' && origin==='icon')assert.ok(captureLosses.includes(source),'the implicit role icon capture never transferred');
  assert.equal(sent().length,1,origin+' role drop must save once');
  assert.equal(sent()[0].path,'/settings/roles');
  assert.equal(sent()[0].body.role,'implementer');
@@ -157,9 +159,11 @@ await cancelledRole('pointerout');
  const before=models(), source=roleHandle(), [y0,y1]=roleMove();
  assert.notDeepEqual(before,['codex:sol','codex:extra'],'the model sort did not change the shown order');
  assert.equal(source.disabled,true,'a sorted role handle stayed operable');
- clearSent();await pull(source,y0,y1);await advance(500);
- assert.deepEqual(models(),before,'a sorted touch handle reordered a role');
- assert.deepEqual(sent(),[],'a sorted touch handle saved role order');
- assert.equal(run('dragPointer'),null);
+ for(const pointerType of ['touch','mouse','pen']){
+  clearSent();await pull(source,y0,y1,'pointerup',pointerType);await advance(500);
+  assert.deepEqual(models(),before,'a sorted '+pointerType+' handle reordered a role');
+  assert.deepEqual(sent(),[],'a sorted '+pointerType+' handle saved role order');
+  assert.equal(run('dragPointer'),null);
+ }
 }
-console.log('PASS touch order: row swipe and column boundary do not save order; slider saves effort without reordering; handle drop saves account and role order; sort, pointercancel, capture loss and departure keep the previous order');
+console.log('PASS pointer order: touch row swipe and column boundary do not save order; slider saves effort without reordering; touch/mouse/pen handle and icon drop save account and role order once; sort, pointercancel, capture loss and departure keep the previous order');

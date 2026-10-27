@@ -418,6 +418,16 @@ console.log('PASS unchanged hints; plain progress header; running-group chip tog
  assert.deepEqual(order(),['h','g']);assert.match($('[data-priority-project="A"] [role="alert"]').textContent,/refused priority/);
  await key('g','ArrowUp');failures.at(-1)(new Error('network disconnected'));await flush();
  assert.deepEqual(order(),['h','g']);assert.match($('[data-priority-project="A"] [role="alert"]').textContent,/network disconnected/);
+ for(const pointerType of ['mouse','pen'])for(const selector of ['.order-handle','.order-handle circle']) {
+  const list=$('[data-priority-project="A"] .priority-list'),before=order(),count=posts.length,generation=executionControls.A.generation;
+  list.getBoundingClientRect=()=>({left:0,right:500,top:100,bottom:200});
+  for(const row of list.children)row.getBoundingClientRect=()=>({left:0,right:500,top:100+list.children.indexOf(row)*48,bottom:148+list.children.indexOf(row)*48,height:48,width:500});
+  const source=list.children[1].querySelector(selector),input={...pointer,pointerType,target:source};assert.ok(source);
+  dispatch('pointerdown',{...input,clientY:160});dispatch('pointermove',{...input,clientY:104});dispatch('pointerup',{...input,clientY:104});await flush();
+  assert.equal(posts.length,count+1,pointerType+' '+selector+' drop must save once');
+  assert.deepEqual(posts.at(-1),{path:'/execution/priority?project=A',body:{project:'A',goals:[...before].reverse(),expected_generation:generation}});
+  await accept();assert.deepEqual(order(),[...before].reverse());
+ }
  const count=posts.length,cancelList=$('[data-priority-project="A"] .priority-list');cancelList.getBoundingClientRect=()=>({left:0,right:500,top:100,bottom:200});
  for(const row of cancelList.children)row.getBoundingClientRect=()=>({left:0,right:500,top:100+cancelList.children.indexOf(row)*48,bottom:148+cancelList.children.indexOf(row)*48,height:48,width:500});
  const cancelRow=$('[data-priority-project="A"] [data-priority-item="g"]');
@@ -494,7 +504,7 @@ console.log('PASS unchanged hints; plain progress header; running-group chip tog
  $('[data-priority-panel]').click();await flush();
  globalThis.fetch=originalFetch;for(const id of Object.keys(executionControls))delete executionControls[id];Object.assign(executionControls,savedControls);goals.splice(0,goals.length,...savedGoals);rows.splice(0,rows.length,...savedRows);run('fetch=priorityFetch;execution=priorityExecution;');
  await move('/tasks?project=A&view=status');
- console.log('PASS priority panel: project groups; head add/remove and independent busy locks; mouse/Alt reorder; delayed SSE, conflict/refusal/network rollback; cancel/cross-group no write; closed-panel toast; task close/back focus, narrow/expanded inert, toolbar fallback, screen memory, unavailable controls');
+ console.log('PASS priority panel: project groups; head add/remove and independent busy locks; mouse row, mouse/pen handle and icon, Alt reorder; delayed SSE, conflict/refusal/network rollback; cancel/cross-group no write; closed-panel toast; task close/back focus, narrow/expanded inert, toolbar fallback, screen memory, unavailable controls');
 }
 const posts=[];let release;
 globalThis.fetch=async(path,options)=>{posts.push({path,body:JSON.parse(options.body)});await new Promise(r=>release=r);return {ok:true,status:200,json:async()=>({project:'A',generation:1000,accepted:true,control:{contract:1,generation:1000}})};};
