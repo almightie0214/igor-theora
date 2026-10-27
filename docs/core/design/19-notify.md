@@ -192,3 +192,11 @@ journal 행은 `seq,key,project,title,body,url,target`이다. target이 비면 �
 | `GET /api/notices?device=<id>&after=<seq>` | 고정 J까지의 자기 대상 행을 `seq,key,project,title,body,url`로 반환하고 `through=J`를 준다. 음수·비정수·J 초과 after, 중복·미지 query는 400이고 없거나 다른 origin의 기기는 404다. |
 
 공통 Host·Origin·Funnel 및 Sec-Fetch-Site 보호와 외부 origin은 §13.3·§18.2를 따른다. GET은 제어를 보유한 읽기 경계에 연결하고 응답은 no-store다. 공개 응답·로그·오류에 개인 키나 endpoint를 넣지 않는다.
+
+### 19.11 대화와 운영 사건
+
+대화 사건은 저장된 완료 답·안내·오류를 `turn:<id>`, 엔진 전달 첫 입력을 `delivery:<id>`, 활성 비서 승인을 `approval:<run>:<seq>`로 구별한다. 읽음 상태와 무관하며 사용자 입력·미완료 조각·steered·사용자 정지는 제외한다. 과거 자동 넘김 분석도 초기 baseline으로 기록해 소급 알리지 않는다. 번호의 최대값이 아니라 사건 키 집합을 쓰므로 먼저 생성된 턴이 늦게 끝나도 놓치지 않는다. 출처 프로젝트를 포함한 상대 대화 링크와 기존 한 줄 미리보기를 사용한다.
+
+일반 사건은 모든 기기가 대상이다. `(project,key)`를 기록하고 새 key·번호·행을 한 번의 파일 교체로 게시한다. 초기 완료 답과 전달 입력의 baseline은 key만 기록해 오래된 사건을 소급 발송하지 않으며 현재 활성 승인은 알린다. 조회·저장 실패는 완료로 확정하지 않는다.
+
+운영 사건은 홈에서만 만든다. 부모의 반복 재기동 실패는 시작 시각의 `restart-failing:<시각>` 하나이며 횟수 갱신은 새 사건이 아니다. §19.6의 비사용자 엔진 정지도 같은 정지 카드 키를 쓴다. Jev 방식에서 양수 월 상한의 90%에 도달하면 시작·등록 프로젝트를 경로로 중복 제거해 `JudgeTotals`의 UTC 월 TypeSafe 입력 합과 현재 단가의 `Cost`를 비교하고 `judge-90:<UTC 월>`을 한 번 기록한다. 로컬·채팅과 상한 0은 제외하고 상한 강제와 기본값은 바꾸지 않는다.
