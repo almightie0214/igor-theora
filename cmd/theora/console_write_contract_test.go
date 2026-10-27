@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 	"io"
 	"net"
@@ -522,6 +523,7 @@ func caseSaveLimitsKeepsOtherKeys(t *testing.T) {
 	checkLimitsSaved(t, dir, path, original, wakes)
 	data := readFileString(t, path)
 	t.Run("invalid input leaves file", func(t *testing.T) { limitsSaveRejections(t, h, path, data, &wakes) })
+	t.Run("duration error language", func(t *testing.T) { limitsErrorLanguage(t, h) })
 	t.Run("write failure leaves file", func(t *testing.T) { limitsSaveFailure(t, h, path, &wakes) })
 }
 
@@ -545,6 +547,30 @@ func checkLimitsSaved(t *testing.T, dir, path, original string, wakes int) {
 	settings, err := consoleSettings(dir)
 	if err != nil || settings["limits"].(consoleRow)["compaction_percent"] != 80 || settings["tools"].(config.Tools).RunIdleTimeout != config.Duration(2*time.Hour) {
 		t.Fatal(settings, err)
+	}
+}
+
+func limitsErrorLanguage(t *testing.T, h http.Handler) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ code, text string }{
+		{"ko", "명령 무출력 한도는 0보다 큰 시간이어야 합니다. 예: 30m"}, {"en", "Command idle timeout must be a positive duration. Example: 30m"},
+		{"ja", "コマンド無出力の制限時間には0より大きい時間を指定してください。例: 30m"},
+		{"zh-Hans", "命令无输出时限必须是大于 0 的时长。例如：30m"},
+		{"zh-Hant", "命令無輸出時限必須是大於 0 的時間長度。例如：30m"},
+	} {
+		if err := lang.Save(home, tc.code); err != nil {
+			t.Fatal(err)
+		}
+		for _, field := range []string{"", `,"run_idle_timeout":null`, `,"run_idle_timeout":"bad"`, `,"run_idle_timeout":"0s"`} {
+			out := consolePost(h, "/settings/limits", `{"max_parallel_tasks":4,"compaction_percent":80`+field+`}`)
+			var body map[string]any
+			if err := json.Unmarshal(out.Body.Bytes(), &body); err != nil || out.Code != 400 || body["error"] != tc.text {
+				t.Fatal(tc.code, field, out.Code, out.Body, err)
+			}
+		}
 	}
 }
 

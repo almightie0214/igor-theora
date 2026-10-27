@@ -162,6 +162,7 @@
   "high · 지원 미확인": "high · Support unknown",
   "비교 가능한 완료 Task가 없습니다": "No completed Tasks available for comparison",
   "명령 무출력 한도": "Command idle timeout",
+  "명령 무출력 한도는 0보다 큰 시간이어야 합니다. 예: 30m": "Command idle timeout must be a positive duration. Example: 30m",
   "출력이 없는 동안만 셉니다. 다음 구현 run부터 적용됩니다.": "Counts only while there is no output. Applies from the next implementation run.",
   "최대 병렬작업 허용 설정값": "Maximum parallel Tasks",
   "저장하면 다음 admission부터 적용됩니다. 낮춰도 진행 중인 Task는 멈추지 않습니다.": "Applies from the next admission after saving. Lowering it does not stop active Tasks.",

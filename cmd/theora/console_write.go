@@ -497,17 +497,18 @@ func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, 
 	if input.CompactionPercent < 50 || input.CompactionPercent > 95 {
 		return nil, 400, errors.New("compaction_percent must be an integer from 50 to 95")
 	}
-	if input.RunIdleTimeout == nil {
-		return nil, 400, errors.New("run_idle_timeout must be a positive duration")
+	idle := ""
+	if input.RunIdleTimeout != nil {
+		idle = *input.RunIdleTimeout
 	}
-	if duration, err := time.ParseDuration(*input.RunIdleTimeout); err != nil || duration <= 0 {
-		return nil, 400, errors.New("run_idle_timeout must be a positive duration")
+	if duration, err := time.ParseDuration(idle); err != nil || duration <= 0 {
+		return nil, 400, errors.New(lang.Text(lang.Current(), "명령 무출력 한도는 0보다 큰 시간이어야 합니다. 예: 30m"))
 	}
-	if err := config.SaveLimits(settingsPath(), input.MaxParallel, input.CompactionPercent, *input.RunIdleTimeout); err != nil {
+	if err := config.SaveLimits(settingsPath(), input.MaxParallel, input.CompactionPercent, idle); err != nil {
 		return nil, 500, err
 	}
 	c.wakeEngine(c.home, target.Wake)
-	return consoleRow{"max_parallel_tasks": input.MaxParallel, "compaction_percent": input.CompactionPercent, "run_idle_timeout": *input.RunIdleTimeout}, 200, nil
+	return consoleRow{"max_parallel_tasks": input.MaxParallel, "compaction_percent": input.CompactionPercent, "run_idle_timeout": idle}, 200, nil
 }
 
 func (c *consoleControl) cacheMinutes(data []byte, target consoleTarget) (consoleRow, int, error) {
