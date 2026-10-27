@@ -98,6 +98,7 @@ func checkNoticeAnalysis(t *testing.T) {
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	turn, _ := handoverNoticeStart(t, b, s)
+	designOK(t, s.SaveTelegramMessage(t.Context(), store.TelegramMessage{Key: fmt.Sprintf("handover-told:%d", turn.ID), SentAt: time.Now()}))
 	designOK(t, s.AnswerDesignTurn(t.Context(), turn.ID, 0, "분석 원문\n"+strings.Repeat("analysis ", 600), store.DesignTurnMeta{}, time.Now()))
 	designOK(t, b.notify(t.Context(), s))
 	found := false

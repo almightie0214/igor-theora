@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -89,9 +90,17 @@ type Response struct {
 	Items                    []Item
 	Usage                    Usage
 	Status, Error, ErrorCode string
-	CacheTTL                 string `json:"CacheTTL,omitempty"`
-	Refresh                  bool   `json:"Refresh,omitempty"`
+	Served                   []string            `json:"Served,omitempty"`
+	ModelHeaders             map[string][]string `json:"ModelHeaders,omitempty"`
+	CacheTTL                 string              `json:"CacheTTL,omitempty"`
+	Refresh                  bool                `json:"Refresh,omitempty"`
 	Effort, ServiceTier      string
+}
+
+func (r *Response) recordServed(model string) {
+	if model != "" && !slices.Contains(r.Served, model) {
+		r.Served = append(r.Served, model)
+	}
 }
 
 var ErrProviderUnavailable = errors.New("provider_unavailable")

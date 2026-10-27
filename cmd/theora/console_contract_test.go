@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 
 	"sort"
 	"strings"
@@ -96,6 +97,58 @@ func caseConsoleLogSummaries(t *testing.T) {
 		t.Fatal(rows)
 	}
 	checkConsoleStreamNotes(t, s, dir, id)
+}
+
+func caseConsoleServedSummary(t *testing.T) {
+	for _, tc := range []struct{ payload, want string }{
+		{`{"Model":"A","Served":["B"],"ModelHeaders":{"oPeNaI-mOdEl":["A"]}}`, "B"},
+		{`{"Model":"A","Served":["A"],"ModelHeaders":{"openai-model":["B"]}}`, "B"},
+		{`{"Model":"A","Served":["A","B","B","C",""],"ModelHeaders":{"OPENAI-MODEL":["C","D","B",""],"X-Codex-Safety-Buffering-Faster-Model":["X"]}}`, "B,C,D"},
+		{`{"Model":"A","Served":["A"],"ModelHeaders":{"OpenAI-Model":["A"]}}`, ""},
+		{`{"Model":"A","ModelHeaders":{"X-Codex-Safety-Buffering-Faster-Model":["B"],"X-Models-Etag":["C"]}}`, ""},
+		{`{"Model":"A"}`, ""},
+		{`{"Served":["B"],"ModelHeaders":{"OpenAI-Model":["C"]}}`, ""},
+	} {
+		row := consoleLogEvent(store.Event{Kind: "model_response", Payload: tc.payload})
+		served, present := row["served"].([]string)
+		if strings.Join(served, ",") != tc.want || present != (tc.want != "") {
+			t.Fatalf("%s: served=%v", tc.payload, row["served"])
+		}
+		if present && row["requested_model"] != "A" {
+			t.Fatalf("%s: requested_model=%v", tc.payload, row["requested_model"])
+		}
+	}
+}
+
+func caseConsoleServedProjection(t *testing.T) {
+	testHome(t)
+	dir, s := projectStore(t)
+	seedTask(t, s)
+	id := seedRun(t, s, "implement", 1)
+	ctx := contractContext(t)
+	payload := `{"Provider":"codex","Model":"A","Account":"account","Served":["A","B"],"ModelHeaders":{"OpenAI-Model":["C"]},"Usage":{"Input":100,"CachedInput":25,"Output":7},"Cache":{"PrevInput":50},"Items":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"answer"}]}]}`
+	designOK(t, s.AppendEvent(ctx, id, "model_response", payload, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
+	events, err := s.ScreenEvents(ctx, 0)
+	designOK(t, err)
+	runs, err := s.ScreenRuns(ctx, []int64{id})
+	designOK(t, err)
+	messages := screenLogs("p", screenView{}, screenView{runs: runs, events: events})
+	if len(messages) != 1 {
+		t.Fatal(messages)
+	}
+	push := messages[0].data.(consoleRow)["runs"].([]consoleRow)[0]["events"].([]consoleRow)[0]
+	raw, err := json.Marshal(push)
+	designOK(t, err)
+	var actual consoleRow
+	designOK(t, json.Unmarshal(raw, &actual))
+	var logs []struct{ Events []consoleRow }
+	designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/g/t")), &logs))
+	if len(logs) != 1 || len(logs[0].Events) != 1 || !reflect.DeepEqual(actual, logs[0].Events[0]) {
+		t.Fatalf("push=%v api=%v", actual, logs)
+	}
+	if !reflect.DeepEqual(actual["served"], []any{"B", "C"}) || actual["requested_model"] != "A" || actual["usage"] != "100 (재사용 50%) · 출력 7" || actual["text"] != "answer" {
+		t.Fatal(actual)
+	}
 }
 
 func checkSummaries(t *testing.T, s *store.Store, ctx context.Context, id int64, cases []struct {

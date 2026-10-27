@@ -1,9 +1,20 @@
 import assert from 'node:assert/strict';
 import {$,table,row,keys,point,hostile,box,safe,sent,clearSent,save,role,openAccounts,installSettings} from './console_account_setup.mjs';
-import {document,run,flush,dispatch,move,V,mediaChange} from './console_dom_fixture.mjs';
+import {document,run,flush,dispatch,move,V,mediaChange,eventStream} from './console_dom_fixture.mjs';
 
 await openAccounts();
 await installSettings();
+{
+ await run('refresh(true)');await flush();
+ const notify=async()=>{await eventStream.handlers.tables({data:JSON.stringify({project:run('currentProject()'),tables:['login']})});await flush();};
+ const count=run('settingsReads.length');
+ run('settingsServer.judge={...settingsServer.judge,mode:"local",provider:"typesafe",model:"laya",url:"http://127.0.0.1:8000/v1/systemone",enabled:true,key:false}');
+ await notify();assert.equal(run('settingsReads.length'),count+1);assert.equal($('judge-mode').value,'local');assert.equal($('judge-model').value,'laya');assert.equal($('judge-key').querySelectorAll('[data-judge-unused]').length,3);assert.match($('judge-state').textContent,/사용 중/);
+ run('settingsServer.judge.enabled=false');await notify();assert.equal($('judge-key').querySelectorAll('[data-judge-unused]').length,6);assert.match($('judge-state').textContent,/꺼짐/);
+ run('settingsServer.judge={...settingsServer.judge,mode:"jev",provider:"typesafe",model:"jev-preview",url:"",enabled:true,key:true}');await notify();assert.equal($('judge-key').querySelectorAll('[data-judge-unused]').length,0);assert.match($('judge-state').textContent,/사용 중/);
+ run('settingsServer.judge.key=false');await notify();assert.equal($('judge-key').querySelectorAll('[data-judge-unused]').length,6);assert.match($('judge-state').textContent,/키 없음/);
+ console.log('PASS judge change events: another window reads and displays the saved mode, toggle, key and unused list');
+}
 mediaChange('(width < 689px)',true);
 const accountName=row('codex').querySelector('[data-col="account"] [aria-expanded]');
 assert.ok(accountName,'account name has no touch reading path');
@@ -18,11 +29,53 @@ const judge=()=>$('judge-key');let keyInput=$('judge-key-input');
 assert.equal(judge().querySelector('.toggle-state'),null);assert.equal(keyInput.getAttribute('type'),'password');assert.equal(keyInput.getAttribute('autocomplete'),'off');assert.match(judge().textContent,/키 없음/);
 assert.equal(judge().querySelector('[data-action="judge-delete"]').disabled,true);
 const link=judge().querySelector('a');assert.equal(link.getAttribute('rel'),'noopener noreferrer');assert.equal(link.href,'https://typesafe.invalid/');assert.equal(link.getAttribute('target'),'_blank');
-box.innerHTML=V.judgeKeyCard({url:'https://typesafe.invalid/?q='+hostile});assert.equal(box.querySelectorAll('a').length,1);assert.equal(box.querySelector('a').getAttribute('href'),'https://typesafe.invalid/?q='+hostile);assert.equal(box.querySelectorAll('img,script,[onerror],[onclick]').length,0);
+box.innerHTML=V.judgeKeyCard({console_url:'https://typesafe.invalid/?q='+hostile});assert.equal(box.querySelectorAll('a').length,1);assert.equal(box.querySelector('a').getAttribute('href'),'https://typesafe.invalid/?q='+hostile);assert.equal(box.querySelectorAll('img,script,[onerror],[onclick]').length,0);
 keyInput.value='test-secret';clearSent();judge().querySelector('[data-action="judge-key"]').click();await flush();assert.equal(keyInput.value,'');assert.deepEqual(sent()[0].body,{key:'test-secret'});
 run('settingsServer.judge.key=true');await run('refresh(true)');await flush();assert.match(judge().textContent,/키 있음/);assert.equal(judge().querySelector('[data-action="judge-delete"]').disabled,false);
-clearSent();let toggle=judge().querySelector('[data-judge-enabled]');assert.equal(toggle.getAttribute('aria-label'),'Jev 사용');toggle.click();await save();assert.equal(toggle.getAttribute('aria-pressed'),'false');assert.deepEqual(sent()[0].body,{enabled:false});assert.equal(sent()[0].path,'/judge/enabled');
+clearSent();let toggle=judge().querySelector('[data-judge-enabled]');assert.equal(toggle.getAttribute('aria-label'),'판정 사용');toggle.click();await save();assert.equal(toggle.getAttribute('aria-pressed'),'false');assert.deepEqual(sent()[0].body,{enabled:false});assert.equal(sent()[0].path,'/judge/enabled');
 run('settingsStatus=400');toggle.click();await save();assert.equal(toggle.getAttribute('aria-pressed'),'true');assert.match(judge().querySelector('.model-error').textContent,/test refusal/);run('settingsStatus=200');
+const unused=()=>judge().querySelectorAll('[data-judge-unused]');
+assert.equal(unused().length,6);assert.match(unused()[0].textContent,/교훈 선택/);
+judge().querySelector('[data-action="settings-retry"]').click();await flush();
+const mode=()=>$('judge-mode'), choose=value=>{mode().value=value;dispatch('change',{target:mode()});};
+choose('local');assert.equal(judge().querySelector('[data-judge-mode="jev"]').hidden,true);
+assert.match(judge().querySelector('[data-judge-mode="local"]').textContent,/Laya 512~1,024/);
+$('judge-url').value='http://127.0.0.1:8000/v1/systemone';$('judge-model').value='laya';
+const local=$('judge-model');local.focus();clearSent();
+run('settingsReadHold=true');const judgeReading=run('refresh(true)');await flush();
+local.value='laya-edit';dispatch('input',{target:local});run('settingsReadHold=false;settingsReadRelease()');await judgeReading;await flush();
+assert.equal($('judge-model'),local);assert.equal(local.value,'laya-edit');assert.equal(document.activeElement,local);assert.deepEqual(sent(),[]);
+judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+assert.equal(sent()[0].path,'/judge/settings');assert.equal(sent()[0].body.mode,'local');assert.equal(sent()[0].body.model,'laya-edit');assert.ok(sent()[0].body.revision);
+assert.equal(unused().length,3);assert.match($('judge-state').textContent,/使用|사용 중/);
+clearSent();judge().querySelector('[data-judge-enabled]').click();await save();assert.equal(unused().length,6);assert.match($('judge-state').textContent,/꺼짐/);
+judge().querySelector('[data-judge-enabled]').click();await save();assert.equal(unused().length,3);assert.equal(mode().value,'local');
+run('for(const data of [state.settings,settingsServer])for(const a of data.accounts)if(a.provider==="claude")a.connected=false');
+choose('chat');await flush();assert.match($('judge-model-note').textContent,/목록 받는 중/);
+run('modelsHold=false;modelsRelease()');await flush();
+assert.ok($('judge-chat-model').querySelector('option[value="codex:sol"]'));
+assert.equal(!!$('judge-chat-model').querySelector('option[value="claude:a"]'),false);
+$('judge-chat-model').value='codex:sol';clearSent();judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+assert.deepEqual({...sent()[0].body,revision:'revision'},{mode:'chat',provider:'codex',model:'sol',revision:'revision'});assert.equal(unused().length,3);
+choose('local');$('judge-url').value='bad';$('judge-model').value='typed';run('settingsStatus=400');
+const saveJudge=judge().querySelector('[data-action="judge-settings-save"]');saveJudge.focus();saveJudge.click();await save();
+assert.equal($('judge-model').value,'typed');assert.match($('judge-settings').querySelector('.model-error').textContent,/test refusal/);assert.equal(document.activeElement,saveJudge);
+run('settingsStatus=409');judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+assert.equal(mode().value,'chat');assert.equal($('judge-chat-model').value,'codex:sol');assert.equal(document.activeElement.dataset.action,'judge-settings-save');
+run('settingsStatus=200;settingsServer.accounts.find(a=>a.provider==="codex").connected=false');await run('refresh(true)');await flush();
+assert.match($('judge-state').textContent,/계정 없음/);assert.equal(unused().length,6);
+assert.equal($('judge-chat-model').value,'codex:sol');assert.equal($('judge-chat-model').querySelector('option[value="codex:sol"]').disabled,true);
+run('settingsServer.accounts.find(a=>a.provider==="codex").connected=true');await run('refresh(true)');await flush();
+assert.equal($('judge-chat-model').querySelector('option[value="codex:sol"]').disabled,false);assert.equal(unused().length,3);
+choose('jev');judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+assert.equal(run('settingsServer.judge.mode'),'jev');assert.equal(run('settingsServer.judge.url'),'');
+const pendingKey=$('judge-key-input');pendingKey.value='pending-key';choose('local');$('judge-url').value='bad';$('judge-model').value='unsaved';
+run('settingsStatus=400');judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+clearSent();judge().querySelector('[data-action="judge-settings-cancel"]').click();await flush();
+assert.equal(mode().value,'jev');assert.equal($('judge-key-input').value,'pending-key');await run('refresh(true)');await flush();
+assert.equal($('judge-key-input')===pendingKey,true,'cancelling the method discarded the independent key edit');
+judge().querySelector('[data-action="key-cancel"]').click();await run('refresh(true)');await flush();
+assert.equal($('judge-key-input')===pendingKey,false,'cancelled method fields kept blocking later settings reads');assert.deepEqual(sent(),[]);run('settingsStatus=200');
 run('state.saveDrafts.clear();state.saveMarks.clear();state.saveQueue.clear();settingsHold=true');clearSent();
 dispatch('keydown',{target:row('claude'),altKey:true,key:'ArrowDown'});await flush();assert.equal(sent().length,1);
 dispatch('keydown',{target:row('claude'),altKey:true,key:'ArrowDown'});dispatch('keydown',{target:row('claude-2'),altKey:true,key:'ArrowDown'});await flush();assert.equal(sent().length,1);const finalOrder=keys();
@@ -87,4 +140,140 @@ console.log('PASS settings behavior: account states/escape, chip matrix, lazy mo
  // Leave the later checks on the accounts tab they expect.
  await move('/settings/accounts');await run('refresh(true)');await flush();
  console.log('PASS settings menu: collapse names the current tab with all seven links, opening and Escape touch only the nav and return to the trigger, menu hits send nothing while a real edit saves once, a late settings reply keeps the tab and its edit, and a picked tab navigates, closes and names itself');
+}
+
+{
+ run('state.models=null;state.modelsRequested=false;modelsHold=true;modelsFail=false');
+ const before=run('modelsReads');await move('/settings');clearSent();
+ assert.equal(document.querySelector('.settings-body').dataset.settingsTab,'accounts');
+ choose('chat');await flush();
+ assert.equal(run('modelsReads'),before+1,'the default settings account form did not request chat models');
+ assert.match($('judge-model-note').textContent,/목록 받는 중/);
+ run('modelsHold=false;modelsRelease()');await flush();
+ const select=$('judge-chat-model'),sol=select.querySelector('option[value="codex:sol"]');
+ assert.ok(sol&&!sol.disabled,'the default settings account form did not offer the connected model');
+ assert.equal(select.querySelector('option[value="claude:a"]'),null,'a disconnected provider was offered');
+ select.value='codex:sol';dispatch('change',{target:select});judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ assert.deepEqual({...sent().at(-1).body,revision:'revision'},{mode:'chat',provider:'codex',model:'sol',revision:'revision'});
+
+ run('state.models=null;state.modelsRequested=false;modelsHold=true');
+ const reads=run('modelsReads');await move('/settings/accounts');
+ assert.equal(run('modelsReads'),reads+1,'the account route did not request the saved chat model');
+ const selected=$('judge-chat-model');assert.equal(selected.value,'codex:sol');
+ selected.value='';dispatch('change',{target:selected});selected.focus();clearSent();
+ run('modelsHold=false;modelsRelease()');await flush();
+ assert.equal(selected.value,'','a model reply restored a selection the user cleared');
+ assert.equal(document.activeElement,selected);assert.deepEqual(sent(),[]);
+ assert.ok(selected.querySelector('option[value="codex:extra"]'));
+ selected.value='codex:extra';dispatch('change',{target:selected});judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ assert.deepEqual({...sent().at(-1).body,revision:'revision'},{mode:'chat',provider:'codex',model:'extra',revision:'revision'});
+
+ run('state.models=null;state.modelsRequested=false;modelsHold=false');
+ const fallbackReads=run('modelsReads');await move('/settings/other');
+ assert.equal(document.querySelector('.settings-body').dataset.settingsTab,'accounts');
+ assert.equal(run('modelsReads'),fallbackReads+1,'an account fallback did not request its chat candidates');
+ assert.ok($('judge-chat-model').querySelector('option[value="codex:sol"]'));
+ const fallback=$('judge-chat-model');fallback.value='codex:sol';dispatch('change',{target:fallback});fallback.focus();clearSent();
+ run('settingsReadHold=true');const fallbackRead=run('refresh(true)');await flush();
+ run('settingsReadHold=false;settingsReadRelease()');await fallbackRead;await flush();
+ assert.ok($('judge-chat-model')===fallback,'a fallback account refresh replaced the edited form');
+ assert.equal(fallback.value,'codex:sol');assert.equal(document.activeElement,fallback);assert.deepEqual(sent(),[]);
+ run('state.models=null;state.modelsRequested=false');
+ const nonAccountReads=run('modelsReads');await move('/settings/execution');
+ assert.equal(run('modelsReads'),nonAccountReads,'an unrelated settings tab requested judge models');
+
+ run('modelsHold=true');await move('/settings');
+ const delayed=$('judge-chat-model');assert.match($('judge-model-note').textContent,/목록 받는 중/);
+ choose('local');const url=$('judge-url');url.value='http://127.0.0.1:8000/v1/systemone';url.focus();clearSent();
+ run('modelsHold=false;modelsRelease()');await flush();
+ assert.equal($('judge-url'),url);assert.equal(document.activeElement,url);assert.match(url.value,/127\.0\.0\.1/);
+ const cachedReads=run('modelsReads');choose('chat');await flush();
+ assert.equal(run('modelsReads'),cachedReads,'returning to chat ignored the completed catalog');
+ assert.equal($('judge-chat-model'),delayed);assert.equal(delayed.value,'codex:extra');
+ assert.match($('judge-model-note').textContent,/연결된 계정/);assert.deepEqual(sent(),[]);
+
+ choose('jev');$('judge-key-input').value='unfinished';
+ run('state.models=null;state.modelsRequested=false;modelsFail=true');
+ choose('chat');delayed.focus();await flush();
+ assert.match($('judge-model-note').textContent,/model list unavailable/);
+ assert.equal(delayed.value,'codex:extra');assert.equal(document.activeElement,delayed);assert.equal($('judge-key-input').value,'unfinished');
+ run('modelsFail=false');choose('local');choose('chat');await flush();
+ assert.match($('judge-model-note').textContent,/연결된 계정/);assert.equal(delayed.value,'codex:extra');assert.deepEqual(sent(),[]);
+
+ run('state.models=null;state.modelsRequested=false;modelsHold=true;modelsFail=true');
+ await move('/settings/other');const oldRelease=run('modelsRelease');
+ await move('/settings/execution');run('modelsFail=false');await move('/settings/accounts');
+ const latest=$('judge-chat-model');latest.focus();
+ run('modelsHold=false;modelsRelease()');await flush();
+ assert.ok(latest.querySelector('option[value="codex:extra"]'));assert.match($('judge-model-note').textContent,/연결된 계정/);
+ oldRelease();await flush();
+ assert.equal($('judge-chat-model'),latest);assert.equal(document.activeElement,latest);assert.equal(latest.value,'codex:extra');
+ assert.match($('judge-model-note').textContent,/연결된 계정/);assert.deepEqual(sent(),[]);
+ console.log('PASS judge model routes: default, explicit and fallback account forms use connected candidates; selection, focus, failures and late replies are kept across mode and tab changes');
+}
+
+{
+ await move('/settings/execution');
+ run('settingsStatus=200;settingsServer.revision="initial-r0";settingsServer.judge={...settingsServer.judge,key:true,enabled:true,mode:"jev",provider:"typesafe",model:"jev-preview",url:""};state.settingsDirty=true;state.settingsSerial++');
+ await move('/settings/accounts');await run('refresh(true)');await flush();
+ const form=$('judge-settings'),key=$('judge-key-input');key.value='unsent-key';
+ run('settingsServer.revision="external-r1";settingsServer.limits.max_parallel_tasks=7');
+ judge().querySelector('[data-action="judge-settings-cancel"]').click();await flush();
+ assert.equal(form.dataset.revision,'external-r1');
+ choose('local');$('judge-url').value='http://127.0.0.1:9000/v1/systemone';$('judge-model').value='first';clearSent();
+ judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ const firstRevision=run('settingsServer.revision');
+ assert.equal(sent()[0].body.revision,'external-r1');
+ assert.equal(form.dataset.revision,firstRevision,'a successful save did not advance its form baseline');
+ assert.equal(run('state.settings.limits.max_parallel_tasks'),7,'cancel lost other settings in the accepted snapshot');
+ $('judge-model').value='second';judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ assert.equal(sent()[1].body.revision,firstRevision);assert.equal(run('settingsReplies.at(-1)'),200);
+ assert.equal($('judge-key-input')===key,true);assert.equal(key.value,'unsent-key');assert.equal($('judge-model').value,'second');
+
+ const formRevision=form.dataset.revision;
+ run('settingsServer.revision="other-observed"');await run('refresh(true)');await flush();
+ assert.equal(run('state.settings.revision'),'other-observed');assert.equal(form.dataset.revision,formRevision);
+ run('settingsServer.revision='+JSON.stringify(formRevision));clearSent();$('judge-model').value='form-only';
+ judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ const formSuccess=run('settingsServer.revision');
+ assert.equal(form.dataset.revision,formSuccess,'form did not follow its own successful base');
+ assert.equal(run('state.settings.revision'),'other-observed','save replaced another observed revision');
+ $('judge-model').value='form-next';judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ assert.equal(sent().at(-1).body.revision,formSuccess);assert.equal(run('settingsReplies.at(-1)'),200);assert.equal(key.value,'unsent-key');
+
+ const retryRevision=form.dataset.revision;run('settingsStatus=400');$('judge-model').value='retry-model';
+ judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ assert.match($('judge-settings').querySelector('.model-error').textContent,/test refusal/);assert.equal(key.value,'unsent-key');
+ run('settingsStatus=200');clearSent();$('judge-settings').querySelector('[data-action="settings-retry"]').click();await flush();await save();
+ assert.equal(sent()[0].body.revision,retryRevision);assert.equal(run('settingsReplies.at(-1)'),200);
+ assert.equal(form.dataset.revision,run('settingsServer.revision'));assert.equal(key.value,'unsent-key');
+
+ clearSent();run('settingsHold=true');$('judge-model').value='in-flight';judge().querySelector('[data-action="judge-settings-save"]').click();
+ const inFlight=run('clearTimeout(state.saveTimer);state.saveTimer=null;flushSettings()');await flush();
+ $('judge-model').value='queued';judge().querySelector('[data-action="judge-settings-save"]').click();
+ run('settingsHold=false;settingsRelease()');await inFlight;await flush();const accepted=run('settingsServer.revision');await save();
+ assert.equal(sent().length,2);assert.equal(sent()[1].body.revision,accepted,'queued draft did not follow its successful predecessor');
+ assert.equal(run('settingsReplies.at(-1)'),200);assert.equal(key.value,'unsent-key');
+
+ clearSent();run('settingsJudgeReplyHold=true');$('judge-model').value='old-save';judge().querySelector('[data-action="judge-settings-save"]').click();
+ const delayedSave=run('clearTimeout(state.saveTimer);state.saveTimer=null;flushSettings()');await flush();
+ run('settingsServer.revision="accepted-r3";settingsServer.judge={...settingsServer.judge,mode:"jev",provider:"typesafe",model:"jev-preview",url:""}');
+ judge().querySelector('[data-action="judge-settings-cancel"]').click();await flush();
+ assert.equal(form.dataset.revision,'accepted-r3');assert.equal(mode().value,'jev');assert.equal(unused().length,0);
+ run('settingsJudgeReplyHold=false;settingsJudgeReplyRelease()');await delayedSave;await flush();
+ assert.equal(form.dataset.revision,'accepted-r3','late save overwrote the accepted form baseline');
+ assert.equal(run('state.settings.revision'),'accepted-r3','late save overwrote the accepted settings baseline');
+ assert.equal(run('state.settings.judge.mode'),'jev');assert.equal(unused().length,0);assert.equal(key.value,'unsent-key');
+ choose('local');$('judge-url').value='http://127.0.0.1:9000/v1/systemone';$('judge-model').value='after-cancel';
+ judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ assert.equal(sent().at(-1).body.revision,'accepted-r3');assert.equal(run('settingsReplies.at(-1)'),200);assert.equal(key.value,'unsent-key');
+
+ run('settingsReadHold=true');const oldRead=run('refresh(true)');await flush();
+ run('settingsReadHold=false;settingsServer.revision="accepted-r4";settingsServer.limits.max_parallel_tasks=8');
+ judge().querySelector('[data-action="judge-settings-cancel"]').click();await flush();
+ assert.equal(form.dataset.revision,'accepted-r4');
+ run('settingsReadRelease()');await oldRead;await flush();
+ assert.equal(run('state.settings.revision'),'accepted-r4','an earlier settings reply replaced the accepted snapshot');
+ assert.equal(run('state.settings.limits.max_parallel_tasks'),8);assert.equal(form.dataset.revision,'accepted-r4');assert.equal(key.value,'unsent-key');
+ console.log('PASS judge revisions: cancel snapshot, chained saves, newer accepted cancel and stale settings reads keep their own baselines and independent key edit');
 }

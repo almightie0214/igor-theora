@@ -232,7 +232,7 @@ func TestGoalReview(t *testing.T) {
 }
 
 func TestLandingCheck(t *testing.T) {
-	t.Parallel()
+	checkLandingMCP(t)
 	checkInputs(t, []contractInput{
 		{"RequestBeforeCompletion", caseCheckRequestBeforeCompletion},
 		{"RequestConditions", caseCheckRequestConditions},
@@ -464,7 +464,7 @@ func TestSettingsReload(t *testing.T) {
 }
 
 func TestRebuild(t *testing.T) {
-	checkInputs(t, []contractInput{
+	checkInputs(t, append([]contractInput{
 		{"RebuildSkip", caseRebuildSkip},
 		{"RebuildGitRetry", caseRebuildGitRetry},
 		{"RebuildWorkerAllowsActionsAndCompletedAttempts", caseRebuildWorkerAllowsActionsAndCompletedAttempts},
@@ -474,7 +474,7 @@ func TestRebuild(t *testing.T) {
 		{"RebuildPendingCandidate", caseRebuildPendingCandidate},
 		{"HostSource", caseRebuildHostSource},
 		{"HostSafety", caseRebuildHostSafety},
-	})
+	}, rebuildStageInputs()...))
 }
 
 func TestEventWake(t *testing.T) {
@@ -493,7 +493,7 @@ func TestEngineState(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"RunStateShowsAuthPause", caseRunStateShowsAuthPause},
 		{"RunStateWriteFailureDoesNotStopAdmission", caseRunStateWriteFailureDoesNotStopAdmission},
-		{"RunStateColdDone", caseRunStateColdDone},
+		{"RunState", caseRunState},
 		{"HostStateRouting", caseHostStateRouting},
 	})
 }

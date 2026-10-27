@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
@@ -85,7 +86,8 @@ func (b *contentBlock) item() (codex.Item, bool) {
 type messageEvent struct {
 	Index   int `json:"index"`
 	Message struct {
-		Usage messageUsage `json:"usage"`
+		Model json.RawMessage `json:"model"`
+		Usage messageUsage    `json:"usage"`
 	} `json:"message"`
 	Block contentBlock `json:"content_block"`
 	Delta struct {
@@ -136,7 +138,7 @@ func applyMessageEvent(result *codex.Response, usage *messageUsage, blocks map[i
 	}
 	switch name {
 	case "message_start":
-		usage.merge(event.Message.Usage)
+		applyMessageStart(result, usage, event)
 	case "content_block_start":
 		blocks[event.Index] = &event.Block
 		return false, observeBlock(observer, &event.Block, event.Index, "start", "")
@@ -166,6 +168,14 @@ func applyMessageEvent(result *codex.Response, usage *messageUsage, blocks map[i
 		return true, nil
 	}
 	return false, nil
+}
+
+func applyMessageStart(result *codex.Response, usage *messageUsage, event messageEvent) {
+	var model string
+	if json.Unmarshal(event.Message.Model, &model) == nil && model != "" && !slices.Contains(result.Served, model) {
+		result.Served = append(result.Served, model)
+	}
+	usage.merge(event.Message.Usage)
 }
 
 func observeBlock(observer codex.StreamObserver, block *contentBlock, index int, delta, text string) error {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/almightie0214/igor-theora/core/lang"
 )
@@ -42,7 +43,8 @@ func (c *consoleControl) credits(data []byte, target consoleTarget) (consoleRow,
 	defer c.mu.Unlock()
 	dir := settingsDir()
 	allow := consoleCredits(dir, consoleAccounts(c.home))
-	if _, found := allow[input.Account]; !found {
+	previous, found := allow[input.Account]
+	if !found {
 		return nil, 400, errors.New("account must be a current subscription account")
 	}
 	allow[input.Account] = *input.Allow
@@ -50,6 +52,9 @@ func (c *consoleControl) credits(data []byte, target consoleTarget) (consoleRow,
 		return nil, 500, err
 	}
 	c.wakeEngine(c.home, target.Wake)
+	if previous != *input.Allow {
+		c.signals.change(c.home, []string{"login"})
+	}
 	return consoleRow{"credits": allow}, 200, nil
 }
 
@@ -98,6 +103,10 @@ func (c *consoleControl) disconnect(data []byte, target consoleTarget) (consoleR
 }
 
 func (c *consoleControl) order(data []byte, target consoleTarget) (consoleRow, int, error) {
+	return c.orderWith(data, target, writeOrderDoc)
+}
+
+func (c *consoleControl) orderWith(data []byte, target consoleTarget, write func(string, accountOrderDoc) error) (consoleRow, int, error) {
 	var input struct {
 		Provider string   `json:"provider"`
 		Accounts []string `json:"accounts"`
@@ -119,11 +128,15 @@ func (c *consoleControl) order(data []byte, target consoleTarget) (consoleRow, i
 	if err != nil {
 		return nil, 500, err
 	}
+	previous := orderAccounts(keys, doc, input.Provider)
 	doc[input.Provider] = input.Accounts
-	if err := writeOrderDoc(dir, doc); err != nil {
+	if err := write(dir, doc); err != nil {
 		return nil, 500, err
 	}
 	c.wakeEngine(c.home, target.Wake)
+	if !slices.Equal(previous, input.Accounts) {
+		c.signals.change(c.home, []string{"login"})
+	}
 	return consoleRow{}, 200, nil
 }
 

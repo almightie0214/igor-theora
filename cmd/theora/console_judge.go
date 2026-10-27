@@ -7,12 +7,88 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 const judgeModelsURL = "https://api.typesafe.ai/v1/models"
+
+func (c *consoleControl) judgeSave(data []byte, target consoleTarget) (consoleRow, int, error) {
+	var input struct {
+		Mode     string `json:"mode"`
+		Provider string `json:"provider"`
+		Model    string `json:"model"`
+		URL      string `json:"url"`
+		Revision string `json:"revision"`
+	}
+	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	settings := config.Judge{Provider: "typesafe", Model: "jev-preview"}
+	switch input.Mode {
+	case "jev":
+	case "local":
+		if strings.TrimSpace(input.URL) == "" {
+			return nil, 400, errors.New("judge.url must not be empty for local mode")
+		}
+		settings.Model, settings.URL = input.Model, input.URL
+	case "chat":
+		if input.Provider == "typesafe" {
+			return nil, 400, errors.New("judge.provider must be a chat provider")
+		}
+		settings.Provider, settings.Model = input.Provider, input.Model
+	default:
+		return nil, 400, errors.New("judge.mode must be jev, local or chat")
+	}
+	_, changed, err := config.SaveJudge(settingsPath(), settings, input.Revision)
+	if err != nil {
+		code := 400
+		if errors.Is(err, config.ErrConfigChanged) {
+			code = 409
+		}
+		var pathErr *os.PathError
+		if errors.As(err, &pathErr) {
+			code = 500
+		}
+		return nil, code, err
+	}
+	c.wakeEngine(c.home, target.Wake)
+	if changed {
+		c.signals.change(c.home, []string{"login"})
+	}
+	result, err := consoleSettings(c.home)
+	if err != nil {
+		return nil, 500, err
+	}
+	return consoleRow{"revision": result["revision"], "judge": result["judge"]}, 200, nil
+}
+
+func consoleJudge(settings *config.Judge) (consoleRow, error) {
+	settings = judgeSettings(settings)
+	dir := settingsDir()
+	mode := "chat"
+	if settings.Provider == "typesafe" {
+		mode = "local"
+		if settings.URL == "" {
+			mode = "jev"
+		}
+	}
+	ready, err := judgeActive(context.Background(), dir, settings)
+	if err != nil {
+		return nil, err
+	}
+	judge := liveJudge{dir: dir, settings: settings}
+	unused := []string{}
+	for _, purpose := range []string{"lessons", "relevant_files", "memory", "assistant_review", "assistant_detect", "uicheck"} {
+		if !ready || !judge.Supports(purpose) {
+			unused = append(unused, purpose)
+		}
+	}
+	return consoleRow{"mode": mode, "provider": settings.Provider, "model": settings.Model, "url": settings.URL, "key": readJudgeKey(dir) != "", "enabled": judgeEnabled(dir), "console_url": judgeConsoleHome, "ready": ready, "unused": unused}, nil
+}
 
 // Checked with GET /v1/models and stored in typesafe-auth.json; the key never reaches a response or an error (§13.2).
 func (c *consoleControl) judgeKey(ctx context.Context, data []byte) (consoleRow, int, error) {
@@ -47,8 +123,13 @@ func (c *consoleControl) judgeKey(ctx context.Context, data []byte) (consoleRow,
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if writeConfigJSON(settingsDir(), "typesafe-auth.json", map[string]string{"api_key": input.Key}) != nil {
+	dir := settingsDir()
+	before := readJudgeKey(dir)
+	if writeConfigJSON(dir, "typesafe-auth.json", map[string]string{"api_key": input.Key}) != nil {
 		return nil, 500, errors.New(lang.Text(language, "TypeSafe 키 저장 실패"))
+	}
+	if before != input.Key {
+		c.signals.change(c.home, []string{"login"})
 	}
 	return consoleRow{}, 200, nil
 }
@@ -67,13 +148,22 @@ func (c *consoleControl) judgeSet(path string, data []byte) (consoleRow, int, er
 	defer c.mu.Unlock()
 	dir := settingsDir()
 	if path == "/judge/delete" {
-		if err := os.Remove(filepath.Join(dir, "typesafe-auth.json")); err != nil && !os.IsNotExist(err) {
-			return nil, 500, errors.New(lang.Text(language, "TypeSafe 키 삭제 실패"))
+		before := readJudgeKey(dir)
+		if err := os.Remove(filepath.Join(dir, "typesafe-auth.json")); err != nil {
+			if !os.IsNotExist(err) {
+				return nil, 500, errors.New(lang.Text(language, "TypeSafe 키 삭제 실패"))
+			}
+		} else if before != "" {
+			c.signals.change(c.home, []string{"login"})
 		}
 		return consoleRow{}, 200, nil
 	}
+	before := judgeEnabled(dir)
 	if writeConfigJSON(dir, "judge.json", map[string]bool{"enabled": *input.Enabled}) != nil {
 		return nil, 500, errors.New(lang.Text(language, "Jev 설정 저장 실패"))
+	}
+	if before != *input.Enabled {
+		c.signals.change(c.home, []string{"login"})
 	}
 	return consoleRow{"enabled": *input.Enabled}, 200, nil
 }

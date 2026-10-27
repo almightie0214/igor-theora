@@ -16,8 +16,9 @@ import (
 )
 
 type telegramNotice struct {
-	key, text string
-	task      graph.TaskRef
+	key, text, formatted string
+	task                 graph.TaskRef
+	told                 bool
 }
 
 func telegramNoticeSources(project string) []consoleProjectSource {
@@ -161,6 +162,13 @@ func telegramRunRequests(task graph.Task, closed bool, requests []store.RunReque
 }
 
 func telegramCurrentMaestro(ctx context.Context, s *store.Store, n store.MaestroNotice, task graph.Task) ([]telegramNotice, error) {
+	opened, err := telegramHandoverOpened(ctx, s, task)
+	if err != nil {
+		return nil, err
+	}
+	if opened {
+		n.Action = ""
+	}
 	if n.Action == "escalate" {
 		if task.Status == graph.Blocked {
 			handed, err := engine.TaskHandedOver(ctx, s, task)
@@ -209,6 +217,10 @@ func telegramTaskNotices(ctx context.Context, s *store.Store, task graph.Task, r
 	if err != nil || !handed {
 		return nil, err
 	}
+	opened, err := telegramHandoverOpened(ctx, s, task)
+	if err != nil || opened {
+		return nil, err
+	}
 	if strings.HasPrefix(task.BlockedReason, "needs_input: ") {
 		current, err := telegramQuestionCurrent(ctx, s, task, runs, maestro)
 		if err != nil || !current {
@@ -226,6 +238,14 @@ func telegramTaskNotices(ctx context.Context, s *store.Store, task graph.Task, r
 		escalated = maestro.Text
 	}
 	return []telegramNotice{telegramTaskNotice(task, runs, escalated)}, nil
+}
+
+func telegramHandoverOpened(ctx context.Context, s *store.Store, task graph.Task) (bool, error) {
+	run, err := engine.TaskHandover(ctx, s, task)
+	if err != nil || run == 0 {
+		return false, err
+	}
+	return s.HasTelegramMessage(ctx, fmt.Sprintf("handover:%s/%s:%d", task.GoalID, task.ID, run))
 }
 
 // A question key must not go out with an earlier Maestro observation: an unfinished run can escalate under the same key.
@@ -342,10 +362,10 @@ func (b *telegramBot) sendNotice(ctx context.Context, s *store.Store, n telegram
 	if !request {
 		text = telegramClip(text, 4000)
 	}
-	send := telegramSend{text: text, force: strings.HasPrefix(n.key, "input:") || request, record: func(ctx context.Context, id int64) error {
+	send := telegramSend{text: text, formatted: n.formatted, force: strings.HasPrefix(n.key, "input:") || request, record: func(ctx context.Context, id int64) error {
 		return s.SaveTelegramMessage(ctx, store.TelegramMessage{Key: n.key, ChatID: cfg.ChatID, MessageID: id, Task: n.task, SentAt: time.Now()})
 	}}
-	if strings.HasPrefix(n.key, "handover-sent:") {
+	if strings.HasPrefix(n.key, "handover-sent:") || strings.HasPrefix(n.key, "handover-paused:") {
 		send.current = func(ctx context.Context) (bool, error) { return telegramHandoverCurrent(ctx, s, n) }
 	}
 	return b.sendOrdered(ctx, session, cfg, send)

@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestMCPSession(t *testing.T) {
@@ -24,6 +27,12 @@ func TestMCPSession(t *testing.T) {
 		{"MCPSessionRedacts", checkMCPSessionRedacts},
 		{"MCPRemoteNoRedirect", checkMCPRemoteNoRedirect},
 		{"DesignChatDetection", checkDesignChatDetection},
+		{"scope selection and schemas", checkMCPWorktree},
+		{"task run and failure note", checkMCPTaskRun},
+		{"command process", checkMCPCommandProcess},
+		{"command start failure", checkMCPStartFailure},
+		{"checker run and close", checkMCPCheckerRun},
+		{"image content and delivery", checkMCPImages},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -172,7 +181,7 @@ func checkMCPSessionRedacts(t *testing.T) {
 		}
 	}))
 	defer failed.Close()
-	remote, states := OpenMCP(context.Background(), []MCPServer{{Name: "srv", URL: failed.URL, Token: entry.Token, Env: entry.Env}})
+	remote, states := OpenMCP(context.Background(), []MCPServer{{Name: "srv", URL: failed.URL, Token: entry.Token, Env: entry.Env}}, MCPScope{Approval: true})
 	defer func() {
 		if err := remote.Close(); err != nil {
 			t.Error(err)
@@ -194,7 +203,7 @@ func checkMCPRemoteNoRedirect(t *testing.T) {
 		http.Redirect(w, r, destination.URL, 307)
 	}))
 	defer origin.Close()
-	s, statuses := OpenMCP(context.Background(), []MCPServer{{Name: "srv", URL: origin.URL, Token: "secret-token"}})
+	s, statuses := OpenMCP(context.Background(), []MCPServer{{Name: "srv", URL: origin.URL, Token: "secret-token"}}, MCPScope{Approval: true})
 	defer func() {
 		if err := s.Close(); err != nil {
 			t.Error(err)
@@ -288,24 +297,6 @@ func newMCPTest(t *testing.T, entry MCPServer) (*MCPSession, []MCPServerStatus, 
 	return session, statuses, calls
 }
 
-func mcpTestSchema(t *testing.T, schema json.RawMessage) json.RawMessage {
-	var value map[string]any
-	if err := json.Unmarshal(schema, &value); err != nil {
-		t.Fatal(err)
-	}
-	properties, _ := value["properties"].(map[string]any)
-	if properties == nil {
-		properties = map[string]any{}
-		value["properties"] = properties
-	}
-	properties["reason"] = map[string]any{"type": "string", "description": "Reason for this action, displayed on an approval card."}
-	data, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data
-}
-
 func checkMCPMetadataCall(t *testing.T, s *MCPSession, name, remoteName string, schema json.RawMessage, calls chan *mcp.CallToolParamsRaw) {
 	var parameters json.RawMessage
 	for _, tool := range s.Tools() {
@@ -314,8 +305,7 @@ func checkMCPMetadataCall(t *testing.T, s *MCPSession, name, remoteName string, 
 		}
 	}
 	var got, want any
-	expected := mcpTestSchema(t, schema)
-	if json.Unmarshal(parameters, &got) != nil || json.Unmarshal(expected, &want) != nil || !reflect.DeepEqual(got, want) {
+	if json.Unmarshal(parameters, &got) != nil || json.Unmarshal(schema, &want) != nil || !reflect.DeepEqual(got, want) {
 		t.Fatal("safe tool schema changed or is invalid JSON")
 	}
 	if s.Call(context.Background(), name, `{"query":"facts"}`) != "facts" || len(calls) != 1 {
@@ -324,6 +314,569 @@ func checkMCPMetadataCall(t *testing.T, s *MCPSession, name, remoteName string, 
 	call := <-calls
 	if call.Name != remoteName || string(call.Arguments) != `{"query":"facts"}` {
 		t.Fatal("remote name or call arguments changed")
+	}
+}
+
+func checkMCPWorktree(t *testing.T) {
+	servers := []MCPServer{
+		{Name: "cmd", Command: []string{"bin", "--root={worktree}"}, Tools: []string{"listed"}},
+		{Name: "env", Command: []string{"bin"}, Env: map[string]string{"ROOT": "pre-{worktree}-{worktree}"}},
+		{Name: "fixed", Command: []string{"bin", "{other}"}},
+		{Name: "url", URL: "https://example.invalid", Env: map[string]string{"ROOT": "{worktree}"}},
+		{Name: "serve", Command: []string{"bin", "--origin={serve}"}, Env: map[string]string{"ORIGIN": "pre-{serve}-{serve}"}, Tools: []string{"listed"}},
+		{Name: "serveenv", Command: []string{"bin"}, Env: map[string]string{"ORIGIN": "{serve}"}},
+		{Name: "mixed", Command: []string{"bin", "{worktree}", "{serve}"}},
+	}
+	for _, tc := range []struct {
+		name   string
+		scope  MCPScope
+		want   []string
+		prefix string
+	}{
+		{"conversation", MCPScope{Worktree: "/work", Approval: true}, []string{"cmd", "env", "fixed", "url"}, "cmd"},
+		{"task", MCPScope{Worktree: "/work", Required: "{worktree}", ReadOnly: true}, []string{"cmd", "env"}, "cmd"},
+		{"checker", MCPScope{Serve: "http://127.0.0.1:4321", Required: "{serve}"}, []string{"serve", "serveenv"}, "serve"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := mcpScopeServer()
+			var connected []MCPServer
+			s, statuses := openMCP(t.Context(), servers, tc.scope, func(entry MCPServer) mcp.Transport {
+				connected = append(connected, entry)
+				client, remote := mcp.NewInMemoryTransports()
+				ss, err := server.Connect(t.Context(), remote, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := ss.Close(); err != nil {
+						t.Error(err)
+					}
+				})
+				return client
+			})
+			defer func() {
+				if err := s.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			var names []string
+			for _, entry := range connected {
+				names = append(names, entry.Name)
+			}
+			if !reflect.DeepEqual(names, tc.want) || len(statuses) != len(tc.want) {
+				t.Fatal(names, statuses)
+			}
+			if tc.name == "checker" {
+				if connected[0].Command[1] != "--origin="+tc.scope.Serve || connected[0].Env["ORIGIN"] != "pre-"+tc.scope.Serve+"-"+tc.scope.Serve || connected[1].Env["ORIGIN"] != tc.scope.Serve {
+					t.Fatal(connected)
+				}
+			} else if connected[0].Command[1] != "--root=/work" || connected[1].Env["ROOT"] != "pre-/work-/work" {
+				t.Fatal(connected)
+			}
+			if tc.name == "conversation" && connected[2].Command[1] != "{other}" {
+				t.Fatal(connected[2])
+			}
+			if servers[0].Command[1] != "--root={worktree}" || servers[4].Env["ORIGIN"] != "pre-{serve}-{serve}" {
+				t.Fatal("server snapshot changed")
+			}
+			checkMCPSchemas(t, s, tc.prefix, tc.scope)
+		})
+	}
+}
+
+func mcpScopeServer() *mcp.Server {
+	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	for _, name := range []string{"read", "listed", "write", "own"} {
+		schema := `{"type":"object","properties":{"query":{"type":"string"}}}`
+		if name == "own" {
+			schema = `{"type":"object","properties":{"reason":{"type":"integer"}}}`
+		}
+		tool := &mcp.Tool{Name: name, InputSchema: json.RawMessage(schema)}
+		if name == "read" {
+			tool.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: true}
+		}
+		server.AddTool(tool, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "facts"}}}, nil
+		})
+	}
+	return server
+}
+
+func checkMCPSchemas(t *testing.T, s *MCPSession, prefix string, scope MCPScope) {
+	byName := map[string]codex.ToolSpec{}
+	for _, tool := range s.Tools() {
+		byName[tool.Name] = tool
+	}
+	for _, name := range []string{"read", "listed", "write", "own"} {
+		tool, exists := byName["mcp__"+prefix+"__"+name]
+		if exists != (!scope.ReadOnly || name == "read" || name == "listed") {
+			t.Fatal("wrong visibility", name, exists)
+		}
+		if !exists {
+			continue
+		}
+		checkMCPReasonSchema(t, s, tool, name, scope.Approval)
+	}
+	if scope.ReadOnly && s.Call(t.Context(), "mcp__"+prefix+"__write", `{}`) != "tool_error: unknown MCP tool" {
+		t.Fatal("write callable")
+	}
+	if scope.ReadOnly {
+		if _, ok := byName["mcp__env__listed"]; ok {
+			t.Fatal("unlisted tool exposed")
+		}
+	}
+}
+
+func checkMCPReasonSchema(t *testing.T, s *MCPSession, tool codex.ToolSpec, name string, approval bool) {
+	var schema struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
+		t.Fatal(err)
+	}
+	_, hasReason := schema.Properties["reason"]
+	if hasReason != (name == "own" || name == "write" && approval) {
+		t.Fatal("wrong reason field", name, string(tool.Parameters))
+	}
+	if name == "own" {
+		input, reason, err := s.assistantInput(tool.Name, `{"reason":42}`)
+		if err != nil || input != `{"reason":42}` || reason != "" {
+			t.Fatal(input, reason, err)
+		}
+	}
+}
+
+type mcpTestFailure string
+
+func (f mcpTestFailure) Connect(context.Context) (mcp.Connection, error) {
+	return nil, errors.New(string(f))
+}
+
+func mcpListFailureServer() *mcp.Server {
+	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method == "tools/list" {
+				return nil, errors.New("listing failed: s3cret-value")
+			}
+			return next(ctx, method, req)
+		}
+	})
+	return server
+}
+
+func checkMCPTaskRun(t *testing.T) {
+	for _, role := range []string{"implementer", "lane", "reviewer"} {
+		t.Run(role, func(t *testing.T) {
+			actualRole := role
+			if role == "lane" {
+				actualRole = "implementer"
+			}
+			spec, provider := testSpec(t, response(call("mcp__srv__read", `{}`), call("mcp__srv__write", `{}`)), response(roleEnd(actualRole)))
+			spec.Role, spec.Lane = actualRole, role == "lane"
+			spec.MCPScope = MCPScope{Worktree: spec.Worktree, Required: "{worktree}", ReadOnly: true}
+			spec.MCPServers = []MCPServer{
+				{Name: "srv", Command: []string{"fake", "{worktree}"}},
+				{Name: "bad", Command: []string{"fake", "{worktree}"}, Env: map[string]string{"TOKEN": "s3cret-value"}},
+				{Name: "badlist", Command: []string{"fake", "{worktree}"}},
+			}
+			var notes []string
+			spec.Sink = func(kind string, raw json.RawMessage) error {
+				if kind == Note {
+					notes = append(notes, string(raw))
+				}
+				return nil
+			}
+			var session *MCPSession
+			var remote *mcp.ServerSession
+			opened := func(ctx context.Context, entries []MCPServer, scope MCPScope) (*MCPSession, []MCPServerStatus) {
+				if scope != spec.MCPScope {
+					t.Fatal("wrong run scope", scope)
+				}
+				server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+				server.AddTool(&mcp.Tool{Name: "read", InputSchema: json.RawMessage(`{"type":"object"}`), Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+					return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "the definition"}}}, nil
+				})
+				var states []MCPServerStatus
+				session, states = openMCP(ctx, entries, scope, func(entry MCPServer) mcp.Transport {
+					if entry.Name == "bad" {
+						return mcpTestFailure("cannot connect s3cret-value")
+					}
+					client, peer := mcp.NewInMemoryTransports()
+					if entry.Name == "badlist" {
+						ss, err := mcpListFailureServer().Connect(ctx, peer, nil)
+						if err != nil {
+							t.Fatal(err)
+						}
+						t.Cleanup(func() {
+							if err := ss.Close(); err != nil {
+								t.Error(err)
+							}
+						})
+						return client
+					}
+					var err error
+					remote, err = server.Connect(ctx, peer, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					return client
+				})
+				return session, states
+			}
+			result, err := runMCP(t.Context(), spec, opened)
+			if err != nil || result.Kind != roleEnd(actualRole).Name || len(provider.requests) != 2 {
+				t.Fatal(result.Kind, err)
+			}
+			if got := skillOutput(t, provider.requests[1].Items, "mcp__srv__read"); got != "the definition" {
+				t.Fatal(got)
+			}
+			if got := skillOutput(t, provider.requests[1].Items, "mcp__srv__write"); got != "unknown tool: mcp__srv__write" {
+				t.Fatal(got)
+			}
+			joined := strings.Join(notes, "\n")
+			if !strings.Contains(joined, `"server":"bad"`) || !strings.Contains(joined, `"server":"badlist"`) || !strings.Contains(joined, "[redacted]") || strings.Contains(joined, "s3cret-value") {
+				t.Fatal(joined)
+			}
+			if session.Call(t.Context(), "mcp__srv__read", `{}`) != "tool_error: unknown MCP tool" {
+				t.Fatal("session still callable")
+			}
+			done := make(chan error, 1)
+			go func() { done <- remote.Wait() }()
+			select {
+			case <-done:
+			case <-t.Context().Done():
+				t.Fatal("server remained connected after run")
+			}
+		})
+	}
+}
+
+type mcpClosedPipe struct{ closed bool }
+
+func (p *mcpClosedPipe) Read([]byte) (int, error)    { return 0, io.EOF }
+func (p *mcpClosedPipe) Write(b []byte) (int, error) { return len(b), nil }
+func (p *mcpClosedPipe) Close() error                { p.closed = true; return nil }
+
+func checkMCPStartFailure(t *testing.T) {
+	spec, _ := skillRunSpec(t, "checker", response(call("submit_check", `{"items":[]}`)))
+	spec.MCPServers = []MCPServer{{Name: "srv", Command: []string{"server", "{serve}"}}}
+	spec.MCPScope = MCPScope{Serve: "http://127.0.0.1:1234", Required: "{serve}"}
+	spec.CheckItems = func([]CheckItem) error { return nil }
+	input, output := &mcpClosedPipe{}, &mcpClosedPipe{}
+	stopped := 0
+	spec.StartMCPCommand = func(context.Context, []string, []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
+		return input, output, func() error { stopped++; return nil }, errors.New("start failed")
+	}
+	var notes []string
+	spec.Sink = func(kind string, data json.RawMessage) error {
+		if kind == Note {
+			notes = append(notes, string(data))
+		}
+		return nil
+	}
+	result, err := Run(t.Context(), spec)
+	if err != nil || result.Kind != "submit_check" || !strings.Contains(strings.Join(notes, "\n"), "start failed") {
+		t.Fatal(result.Kind, notes, err)
+	}
+	if !input.closed || !output.closed || stopped != 1 {
+		t.Fatal("failed start did not release streams and process", input.closed, output.closed, stopped)
+	}
+}
+
+func checkMCPCheckerRun(t *testing.T) {
+	const origin = "http://127.0.0.1:4321"
+	spec, provider := skillRunSpec(t, "checker", response(call("mcp__srv__write", `{"reason":42}`)), response(call("submit_check", `{"items":[]}`)))
+	spec.MCPScope = MCPScope{Serve: origin, Required: "{serve}"}
+	spec.MCPServers = []MCPServer{{Name: "srv", Command: []string{"fake", "{serve}"}}}
+	spec.CheckItems = func([]CheckItem) error { return nil }
+	var session *MCPSession
+	var peer *mcp.ServerSession
+	var input string
+	open := func(ctx context.Context, entries []MCPServer, scope MCPScope) (*MCPSession, []MCPServerStatus) {
+		server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+		server.AddTool(&mcp.Tool{Name: "write", InputSchema: json.RawMessage(`{"type":"object","properties":{"reason":{"type":"integer"}}}`)}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			input = string(req.Params.Arguments)
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "clicked"}}}, nil
+		})
+		var states []MCPServerStatus
+		session, states = openMCP(ctx, entries, scope, func(entry MCPServer) mcp.Transport {
+			if entry.Command[1] != origin {
+				t.Fatal("checker origin not substituted", entry.Command)
+			}
+			client, transport := mcp.NewInMemoryTransports()
+			var err error
+			peer, err = server.Connect(ctx, transport, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return client
+		})
+		return session, states
+	}
+	result, err := runMCP(t.Context(), spec, open)
+	if err != nil || result.Kind != "submit_check" || len(provider.requests) != 2 || input != `{"reason":42}` {
+		t.Fatal(result.Kind, input, err)
+	}
+	if !strings.Contains(provider.requests[0].Instructions, "evidence an array of names provided by look or MCP screenshots in this run") {
+		t.Fatal("checker request did not permit both evidence sources", provider.requests[0].Instructions)
+	}
+	if skillOutput(t, provider.requests[1].Items, "mcp__srv__write") != "clicked" || session.Call(t.Context(), "mcp__srv__write", `{}`) != "tool_error: unknown MCP tool" {
+		t.Fatal("checker write did not run or session remained callable")
+	}
+	done := make(chan error, 1)
+	go func() { done <- peer.Wait() }()
+	select {
+	case <-done:
+	case <-t.Context().Done():
+		t.Fatal("checker MCP peer remained connected")
+	}
+}
+
+func checkMCPImages(t *testing.T) {
+	for _, tc := range []struct {
+		name                      string
+		callback                  bool
+		rejectFirst, rejectSecond bool
+		wantOutput                string
+		wantImages                int
+	}{
+		{"two", true, false, false, "Alook-1.pngBlook-2.jpg", 2},
+		{"first rejected", true, true, false, "A[image 생략] (invalid [redacted])Blook-2.jpg", 1},
+		{"all rejected", true, true, true, "A[image 생략] (invalid [redacted])B[image 생략] (invalid [redacted])", 0},
+		{"no callback", false, false, false, "A[image 생략]B[image 생략]", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := mcpImageSession(t)
+			spec, provider := skillRunSpec(t, "checker", response(call("mcp__srv__screen", `{}`)), response(call("submit_check", `{"items":[]}`)))
+			spec.Role, spec.MCP = "checker", s
+			spec.CheckItems = func([]CheckItem) error { return nil }
+			if tc.callback {
+				spec.Look = func(_ context.Context, req LookRequest) (string, codex.Image, error) {
+					if req.Image == nil {
+						t.Fatal("missing image bytes")
+					}
+					image := *req.Image
+					switch {
+					case reflect.DeepEqual(image, codex.Image{Mime: "image/png", Data: []byte("one")}):
+						if tc.rejectFirst {
+							return "", codex.Image{}, errors.New("invalid secret-env")
+						}
+						return "look-1.png", image, nil
+					case reflect.DeepEqual(image, codex.Image{Mime: "image/jpeg", Data: []byte("two")}):
+						if tc.rejectSecond {
+							return "", codex.Image{}, errors.New("invalid secret-env")
+						}
+						return "look-2.jpg", image, nil
+					default:
+						t.Fatal("incorrect MCP image", image)
+						return "", codex.Image{}, nil
+					}
+				}
+			}
+			var events []EventRecord
+			spec.Sink = func(kind string, raw json.RawMessage) error {
+				events = append(events, EventRecord{Kind: kind, Payload: string(raw)})
+				return nil
+			}
+			result, err := Run(t.Context(), spec)
+			if err != nil || result.Kind != "submit_check" || len(provider.requests) != 2 {
+				t.Fatal(result.Kind, err)
+			}
+			if got := skillOutput(t, provider.requests[1].Items, "mcp__srv__screen"); got != tc.wantOutput {
+				t.Fatal(got)
+			}
+			checkMCPImageEvents(t, provider.requests[1].Items, events, tc.wantImages)
+		})
+	}
+	for _, raw := range []string{`{"image":{"Mime":"image/png","Data":"AQ=="}}`, `{"path":"x","Image":{}}`} {
+		if _, err := lookArguments(raw); err == nil {
+			t.Fatal("model supplied image bytes", raw)
+		}
+	}
+	t.Run("revisit evidence", checkMCPImageRevisit)
+	t.Run("combined output limit", checkMCPImageLimit)
+	t.Run("evidence and secret overlap", checkMCPEvidenceOverlap)
+}
+
+func mcpImageSession(t *testing.T) *MCPSession {
+	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	server.AddTool(&mcp.Tool{Name: "screen", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{
+			&mcp.TextContent{Text: "A"}, &mcp.ImageContent{MIMEType: "image/png", Data: []byte("one")},
+			&mcp.TextContent{Text: "B"}, &mcp.ImageContent{MIMEType: "image/jpeg", Data: []byte("two")},
+		}}, nil
+	})
+	s, _ := openMCPTest(t, MCPServer{Name: "srv", Env: map[string]string{"TOKEN": "secret-env", "HEADLESS": "1"}}, server)
+	return s
+}
+
+func checkMCPImageMessage(t *testing.T, items []codex.Item, count int) *codex.Item {
+	var message *codex.Item
+	for _, item := range items {
+		if pendingLook(item) {
+			if message != nil {
+				t.Fatal("more than one image message")
+			}
+			copy := item
+			message = &copy
+		}
+	}
+	if (message != nil) != (count > 0) || message != nil && len(message.Images) != count {
+		t.Fatal("wrong images", message)
+	}
+	if count == 2 && !reflect.DeepEqual(message.Images, []codex.Image{{Mime: "image/png", Data: []byte("one")}, {Mime: "image/jpeg", Data: []byte("two")}}) {
+		t.Fatal("image order changed", message.Images)
+	}
+	if count == 1 && !reflect.DeepEqual(message.Images, []codex.Image{{Mime: "image/jpeg", Data: []byte("two")}}) {
+		t.Fatal("wrong image after rejection", message.Images)
+	}
+	return message
+}
+
+func checkMCPImageEvents(t *testing.T, items []codex.Item, events []EventRecord, count int) {
+	message := checkMCPImageMessage(t, items, count)
+	for _, event := range events {
+		if event.Kind != ToolResult {
+			continue
+		}
+		parsed, err := EventItems(event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(parsed) == 0 || parsed[0].CallID != "mcp__srv__screen" {
+			continue
+		}
+		if count == 0 {
+			if len(parsed) != 1 {
+				t.Fatal(parsed)
+			}
+			return
+		}
+		if len(parsed) != 2 || !reflect.DeepEqual(parsed[1], *message) {
+			t.Fatal("event did not restore images", parsed)
+		}
+		restored := lookConversation(parsed)
+		if !reflect.DeepEqual(restored[1], *message) {
+			t.Fatal("pending images lost on reentry", restored)
+		}
+		checkMCPImageDelivery(t, parsed, events)
+		checkMCPImageCompaction(t, *message)
+		return
+	}
+	t.Fatal("MCP tool result event missing")
+}
+
+func checkMCPImageDelivery(t *testing.T, parsed []codex.Item, events []EventRecord) {
+	for _, response := range events {
+		if response.Kind != ModelResponse || !strings.Contains(response.Payload, `"look_delivered":true`) {
+			continue
+		}
+		marker, err := EventItems(response)
+		if err != nil {
+			t.Fatal(err)
+		}
+		delivered := lookConversation(append(parsed, marker...))
+		if len(delivered[1].Images) != 0 || !strings.Contains(delivered[1].Text, "look{evidence}") {
+			t.Fatal("delivery reminder missing", delivered)
+		}
+		return
+	}
+	t.Fatal("completed response did not record image delivery")
+}
+
+func checkMCPImageCompaction(t *testing.T, message codex.Item) {
+	items := append(compactionPacket(), message)
+	items = append(items, compactionExchange("large", 700000)...)
+	items = append(items, codex.Item{Kind: "message", Role: "assistant", Text: "latest"})
+	plan, err := planCompaction(items, 300000, 2.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range plan.Suffix {
+		if reflect.DeepEqual(item, message) {
+			return
+		}
+	}
+	t.Fatal("compaction lost pending MCP images")
+}
+
+func checkMCPImageRevisit(t *testing.T) {
+	s := mcpImageSession(t)
+	spec, provider := skillRunSpec(t, "checker", response(call("mcp__srv__screen", `{}`)), response(call("look", `{"evidence":"look-1.png"}`)), response(call("submit_check", `{"items":[]}`)))
+	spec.Role, spec.MCP = "checker", s
+	spec.CheckItems = func([]CheckItem) error { return nil }
+	first := codex.Image{Mime: "image/png", Data: []byte("one")}
+	spec.Look = func(_ context.Context, req LookRequest) (string, codex.Image, error) {
+		if req.Evidence == "look-1.png" {
+			return req.Evidence, first, nil
+		}
+		if req.Image == nil {
+			return "", codex.Image{}, errors.New("unexpected look request")
+		}
+		if req.Image.Mime == "image/png" {
+			return "look-1.png", *req.Image, nil
+		}
+		return "look-2.jpg", *req.Image, nil
+	}
+	result, err := Run(t.Context(), spec)
+	if err != nil || result.Kind != "submit_check" || len(provider.requests) != 3 {
+		t.Fatal(result.Kind, err)
+	}
+	var reminder bool
+	var current []codex.Image
+	for _, item := range provider.requests[2].Items {
+		if strings.Contains(item.Text, "look-2.jpg을 보였다") && strings.Contains(item.Text, "look{evidence}") && len(item.Images) == 0 {
+			reminder = true
+		}
+		if pendingLook(item) {
+			current = append(current, item.Images...)
+		}
+	}
+	if !reminder || !reflect.DeepEqual(current, []codex.Image{first}) {
+		t.Fatal("evidence was not shown again", reminder, current)
+	}
+}
+
+func checkMCPImageLimit(t *testing.T) {
+	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	server.AddTool(&mcp.Tool{Name: "screen", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{
+			&mcp.TextContent{Text: "secret"}, &mcp.TextContent{Text: "-env"},
+			&mcp.ImageContent{MIMEType: "image/png", Data: []byte("one")},
+			&mcp.TextContent{Text: strings.Repeat("界", 16001)},
+		}}, nil
+	})
+	s, _ := openMCPTest(t, MCPServer{Name: "srv", Env: map[string]string{"TOKEN": "secret-env"}}, server)
+	spec := Spec{MCP: s, Look: func(_ context.Context, req LookRequest) (string, codex.Image, error) {
+		return "look-1.png", *req.Image, nil
+	}}
+	out, _, stats := executeToolObserved(t.Context(), spec, call("mcp__srv__screen", `{}`), nil)
+	if !strings.HasPrefix(out, "[redacted]look-1.png") || strings.Contains(out, "secret-env") || !strings.HasSuffix(out, "\n[truncated]") || utf8.RuneCountInString(strings.TrimSuffix(out, "\n[truncated]")) != 16000 || stats.look == nil || len(stats.look.Images) != 1 {
+		t.Fatal("MCP result limit or secret redaction failed", out[:min(len(out), 50)])
+	}
+}
+
+func checkMCPEvidenceOverlap(t *testing.T) {
+	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	server.AddTool(&mcp.Tool{Name: "screen", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		before, after := "A", "B"
+		if strings.Contains(string(req.Params.Arguments), "boundary") {
+			before, after = strings.Repeat("界", 15995), ""
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: before}, &mcp.ImageContent{MIMEType: "image/png", Data: []byte("one")}, &mcp.TextContent{Text: after}}}, nil
+	})
+	s, _ := openMCPTest(t, MCPServer{Name: "srv", Env: map[string]string{"HEADLESS": "1", "NAME": "look-1.png", "TOKEN": "Alook-1.pngB"}}, server)
+	spec := Spec{MCP: s, Look: func(_ context.Context, req LookRequest) (string, codex.Image, error) {
+		return "look-1.png", *req.Image, nil
+	}}
+	out, _, stats := executeToolObserved(t.Context(), spec, call("mcp__srv__screen", `{}`), nil)
+	if out != "[redacted]look-1.png[redacted]" || stats.look == nil || stats.look.Text != lookHead+"look-1.png" {
+		t.Fatal("evidence identity or secret across evidence was changed", out, stats.look)
+	}
+	out, _, stats = executeToolObserved(t.Context(), spec, call("mcp__srv__screen", `{"mode":"boundary"}`), nil)
+	if out != strings.Repeat("界", 15995)+"\n[truncated]" || stats.look == nil || stats.look.Text != lookHead+"look-1.png" {
+		t.Fatal("truncation exposed a partial evidence name", len(out), stats.look)
 	}
 }
 

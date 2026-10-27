@@ -57,6 +57,9 @@ func AssistantUnchanged(ask AssistantAsk) bool {
 func (l *loop) assistantPermit(ctx context.Context, action AssistantAction, ask AssistantAsk, truncated bool) error {
 	a := l.spec.Assistant
 	decision := l.assistantDecision(action)
+	if decision != "deny" && a.handoverTell(ask) {
+		decision = "allow"
+	}
 	if decision == "review" {
 		judged, err := l.assistantJudge(ctx, ask, truncated)
 		if err != nil {
@@ -215,8 +218,49 @@ func (l *loop) assistantRun(ctx context.Context, args toolArguments, id string) 
 	}
 	spec := l.spec
 	spec.Worktree = cwd
+	command := &assistantTellCommand{executor: spec.commands(), run: a.Command}
+	if a.handoverTell(AssistantAsk{Kind: "run", Argv: args.Argv, Cwd: cwd}) {
+		command.told = a.Told
+	}
+	spec.executor = command
 	out, _ := runCommandTool(ctx, spec, argv, id, opts)
-	return out, nil
+	return out, command.err
+}
+
+func (a *Assistant) handoverTell(ask AssistantAsk) bool {
+	key := strings.Split(a.Handover, ":")
+	if len(key) != 3 || key[0] != "handover" || key[1] == "" || key[2] == "" || ask.Kind != "run" || len(ask.Argv) != 5 {
+		return false
+	}
+	if !argvAllowed(ask.Argv, [][]string{{"theora", "task", "tell", key[1]}}) {
+		return false
+	}
+	project, err := resolveExisting(a.ProjectDir, 0)
+	if err != nil || !filepath.IsAbs(project) {
+		return false
+	}
+	cwd, err := resolveExisting(ask.Cwd, 0)
+	return err == nil && cwd == project
+}
+
+// Observe the executor result, not command-controlled text resembling an exit line.
+type assistantTellCommand struct {
+	executor
+	run  func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
+	told func(context.Context) error
+	err  error
+}
+
+func (c *assistantTellCommand) RunCommand(ctx context.Context, dir string, argv []string, opts gate.Options) (gate.CommandResult, error) {
+	run := c.run
+	if run == nil {
+		run = c.executor.RunCommand
+	}
+	result, err := run(ctx, dir, argv, opts)
+	if err == nil && result.ExitCode == 0 && c.told != nil {
+		c.err = c.told(ctx)
+	}
+	return result, err
 }
 
 func (l *loop) assistantMCP(ctx context.Context, call codex.Item) (string, error) {

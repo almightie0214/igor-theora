@@ -6,8 +6,109 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
+
+func checkJudgeKeyCase(t *testing.T) {
+	original := `{"judge":{"provider":"codex","Provider":"typesafe","MODEL":"laya","url":"http://localhost:7","URL":"http://localhost:8","usd_per_million_input":0.5,"usd_per_million_input":0.7,"USD_PER_MILLION_INPUT":0.8,"monthly_usd_cap":2.00,"MONTHLY_USD_CAP":3.00}}`
+	for _, next := range []Judge{
+		{Provider: "typesafe", Model: "jev-preview"},
+		{Provider: "codex", Model: "luna"},
+		{Provider: "typesafe", Model: "local", URL: "http://localhost:9"},
+	} {
+		t.Run(next.Model, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "theora.json")
+			writeSettingsFile(t, path, original)
+			checkJudgeSnapshot(t, path, []byte(original), Judge{Provider: "typesafe", Model: "laya", URL: "http://localhost:8"})
+			_, _, err := SaveJudge(path, next, rolesRevision([]byte(original)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			data := readSettingsFile(t, path)
+			checkJudgeSnapshot(t, path, data, next)
+			judge := rawFields(t, rawFields(t, data)["judge"])
+			for key := range judge {
+				for _, name := range []string{"provider", "model", "url"} {
+					if strings.EqualFold(key, name) && key != name {
+						t.Fatal("stale selection key", key)
+					}
+				}
+			}
+			if !strings.Contains(string(data), `"usd_per_million_input":0.5,"usd_per_million_input":0.7,"USD_PER_MILLION_INPUT":0.8,"monthly_usd_cap":2.00,"MONTHLY_USD_CAP":3.00`) {
+				t.Fatal("judge price raw members or order changed", string(data))
+			}
+		})
+	}
+}
+
+func checkJudgeSnapshot(t *testing.T, path string, data []byte, want Judge) {
+	price := .8
+	want.USDPerMillionInput, want.MonthlyUSDCap = &price, 3
+	cfg, err := Parse(path, data)
+	if err != nil || !reflect.DeepEqual(cfg.Judge, &want) {
+		t.Fatal("judge selection or prices changed", cfg.Judge, err)
+	}
+}
+
+func checkFoldedUpdates(t *testing.T) {
+	for _, tc := range []struct {
+		name, object, raw, owned string
+		keep                     []string
+		save                     func(string, Config) error
+		correct                  func(Config) bool
+	}{
+		{"limits", "limits", `{"limits":{"max_attempts":5,"MAX_ATTEMPTS":7,"max_parallel_taſks":4}}`, "max_parallel_tasks", []string{"max_attempts", "MAX_ATTEMPTS"},
+			func(path string, _ Config) error { return SaveLimits(path, 6, 80) },
+			func(c Config) bool {
+				return c.Limits.MaxParallelTasks == 6 && c.Limits.CompactionPercent == 80 && c.Limits.MaxAttempts == 7
+			}},
+		{"cache", "cache", `{"cache":{"chat_minuteſ":20}}`, "chat_minutes", nil,
+			func(path string, _ Config) error { return SaveChatMinutes(path, 12) },
+			func(c Config) bool { return c.Cache.ChatMinutes == 12 }},
+		{"role", "roles", `{"roles":{"implementer":{"model":"first"},"IMPLEMENTER":{"model":"second"},"REVIEWER":{"model":"old"}}}`, "reviewer", []string{"implementer", "IMPLEMENTER"},
+			func(path string, c Config) error {
+				_, err := SaveRole(path, "reviewer", c.Roles.Reviewer.Entries(), []Role{{Provider: "codex", Model: "new", Effort: "high"}})
+				return err
+			},
+			func(c Config) bool { return c.Roles.Implementer.Model == "second" && c.Roles.Reviewer.Model == "new" }},
+		{"role off", "roles", `{"roles":{"implementer":{"model":"first"},"checker":{"model":"assist"},"checKer":{"model":"other"}}}`, "checker", []string{"implementer"},
+			func(path string, c Config) error {
+				_, err := SaveRole(path, "checker", c.Roles.Checker.Entries(), nil)
+				return err
+			},
+			func(c Config) bool { return rolesEqual(c.Roles.Checker, Role{}) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "theora.json")
+			writeSettingsFile(t, path, tc.raw)
+			before, err := Parse(path, []byte(tc.raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.save(path, before); err != nil {
+				t.Fatal(err)
+			}
+			data := readSettingsFile(t, path)
+			after, err := Parse(path, data)
+			if err != nil || !tc.correct(after) {
+				t.Fatalf("selection or unrelated field changed: parallel=%d attempts=%d cache=%d implementer=%s reviewer=%s err=%v", after.Limits.MaxParallelTasks, after.Limits.MaxAttempts, after.Cache.ChatMinutes, after.Roles.Implementer.Model, after.Roles.Reviewer.Model, err)
+			}
+			prior := rawFields(t, rawFields(t, []byte(tc.raw))[tc.object])
+			updated := rawFields(t, rawFields(t, data)[tc.object])
+			for _, key := range tc.keep {
+				if string(prior[key]) != string(updated[key]) {
+					t.Fatalf("unrelated %s changed: %s", key, data)
+				}
+			}
+			for key := range updated {
+				if strings.EqualFold(key, tc.owned) && key != tc.owned {
+					t.Fatal("stale setting key", key)
+				}
+			}
+		})
+	}
+}
 
 func configHome(t *testing.T) string {
 	home := t.TempDir()

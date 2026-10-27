@@ -24,6 +24,10 @@ func TestConfigParsing(t *testing.T) {
 		{"ParseGate", checkParseGate},
 		{"UnknownKeys", checkConfigUnknownKeys},
 		{"JudgeSettings", checkJudgeConfig},
+		{"SaveJudge", checkJudgeSave},
+		{"SaveJudgeChanged", checkJudgeSaveChanged},
+		{"SaveJudgeKeyCase", checkJudgeKeyCase},
+		{"SaveJudgeRejected", checkJudgeSaveRejected},
 		{"CacheDefault", checkConfigCacheDefault},
 		{"CacheChatMinutes", checkConfigCacheChatMinutes},
 		{"SharedSettings", checkConfigSharedSettings},
@@ -79,6 +83,118 @@ func checkJudgeConfig(t *testing.T) {
 				t.Fatalf("cap=%v want=%v", tc.j.Capped(1000000), wantCap)
 			}
 		})
+	}
+}
+
+func checkJudgeSave(t *testing.T) {
+	for _, initial := range []string{`{}`, `{"judge":{"provider":"typesafe","model":"jev-preview","usd_per_million_input":0.12300,"monthly_usd_cap":4.50},"cache":{"chat_minutes":12}}`} {
+		path := filepath.Join(t.TempDir(), "theora.json")
+		writeSettingsFile(t, path, initial)
+		revision := rolesRevision([]byte(initial))
+		for _, next := range []Judge{
+			{Provider: "typesafe", Model: "laya", URL: "http://localhost:8080/v1/systemone"},
+			{Provider: "codex", Model: "luna"},
+			{Provider: "typesafe", Model: "jev-preview"},
+		} {
+			before := rawFields(t, assistantData(t, path))
+			var err error
+			var changed bool
+			revision, changed, err = SaveJudge(path, next, revision)
+			if err != nil || !changed {
+				t.Fatalf("save changed=%v err=%v", changed, err)
+			}
+			data := assistantData(t, path)
+			cfg, err := Parse(path, data)
+			if err != nil || cfg.Judge == nil {
+				t.Fatalf("saved judge=%+v err=%v", cfg.Judge, err)
+			}
+			if got := []string{cfg.Judge.Provider, cfg.Judge.Model, cfg.Judge.URL, revision}; !reflect.DeepEqual(got, []string{next.Provider, next.Model, next.URL, rolesRevision(data)}) {
+				t.Fatalf("saved selection=%v", got)
+			}
+			after := rawFields(t, data)
+			priorJudge := map[string]json.RawMessage{}
+			if before["judge"] != nil {
+				priorJudge = rawFields(t, before["judge"])
+			}
+			gotJudge := rawFields(t, after["judge"])
+			for _, key := range []string{"usd_per_million_input", "monthly_usd_cap"} {
+				if string(gotJudge[key]) != string(priorJudge[key]) {
+					t.Fatalf("judge.%s changed: %s", key, data)
+				}
+			}
+			if next.URL == "" && gotJudge["url"] != nil {
+				t.Fatalf("empty url retained: %s", data)
+			}
+			delete(before, "judge")
+			delete(after, "judge")
+			if !reflect.DeepEqual(before, after) {
+				t.Fatalf("other settings changed: %s", data)
+			}
+		}
+	}
+}
+
+func checkJudgeSaveRejected(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "theora.json")
+	original := `{"judge":{"provider":"typesafe","model":"jev-preview"}}`
+	writeSettingsFile(t, path, original)
+	valid := Judge{Provider: "codex", Model: "luna"}
+	if _, changed, err := SaveJudge(path, valid, "stale"); err != ErrConfigChanged || changed {
+		t.Fatalf("revision changed=%v error=%v", changed, err)
+	}
+	for _, invalid := range []Judge{
+		{Provider: "unknown", Model: "luna"},
+		{Provider: "codex", Model: " "},
+		{Provider: "codex", Model: "luna", URL: "http://localhost"},
+		{Provider: "typesafe", Model: "laya", URL: "file:///judge"},
+	} {
+		if _, changed, err := SaveJudge(path, invalid, rolesRevision([]byte(original))); err == nil || changed {
+			t.Fatalf("input=%+v changed=%v error=%v", invalid, changed, err)
+		}
+	}
+	writeErr := fmt.Errorf("config write failed")
+	var attempted []byte
+	revision, changed, err := saveJudge(path, valid, rolesRevision([]byte(original)), func(_ string, data []byte) (string, error) {
+		attempted = data
+		return "", writeErr
+	})
+	if err != writeErr || changed || revision != "" || len(attempted) == 0 || string(assistantData(t, path)) != original {
+		t.Fatalf("write revision=%q changed=%v error=%v", revision, changed, err)
+	}
+	original = `{"judge":{"provider":"typesafe","model":"jev-preview","usd_per_million_input":-1}}`
+	writeSettingsFile(t, path, original)
+	if _, changed, err := SaveJudge(path, valid, rolesRevision([]byte(original))); err == nil || changed || string(assistantData(t, path)) != original {
+		t.Fatalf("invalid candidate changed=%v error=%v", changed, err)
+	}
+}
+
+func checkJudgeSaveChanged(t *testing.T) {
+	jev := Judge{Provider: "typesafe", Model: "jev-preview"}
+	for _, tc := range []struct {
+		name, original string
+		next           Judge
+		changed        bool
+	}{
+		{"default", `{}`, jev, false},
+		{"reordered", `{"judge":{"url":"","model":"jev-preview","provider":"typesafe"}}`, jev, false},
+		{"folded duplicates and unknown", `{"judge":{"provider":"typesafe","Provider":"codex","model":"old","MODEL":"luna","url":"http://localhost:7","URL":"","usd_per_million_input":0.25,"extra":{"x":null}}}`, Judge{Provider: "codex", Model: "luna"}, false},
+		{"provider changed", `{"judge":{"provider":"typesafe","model":"jev-preview"}}`, Judge{Provider: "codex", Model: "jev-preview"}, true},
+		{"model changed", `{"judge":{"provider":"codex","model":"old"}}`, Judge{Provider: "codex", Model: "new"}, true},
+		{"url changed", `{"judge":{"provider":"typesafe","model":"local","url":"http://localhost:7"}}`, Judge{Provider: "typesafe", Model: "local", URL: "http://localhost:8"}, true},
+		{"invalid old provider", `{"judge":{"provider":"bad","model":"old"}}`, jev, true},
+		{"invalid old url", `{"judge":{"provider":"typesafe","model":"jev-preview","url":null}}`, jev, true},
+	} {
+		path := filepath.Join(t.TempDir(), "theora.json")
+		writeSettingsFile(t, path, tc.original)
+		revision, changed, err := SaveJudge(path, tc.next, rolesRevision([]byte(tc.original)))
+		if err != nil || changed != tc.changed {
+			t.Fatalf("%s: changed=%v want=%v error=%v", tc.name, changed, tc.changed, err)
+		}
+		data := assistantData(t, path)
+		cfg, err := Parse(path, data)
+		if err != nil || cfg.Judge == nil || cfg.Judge.Provider != tc.next.Provider || cfg.Judge.Model != tc.next.Model || cfg.Judge.URL != tc.next.URL || revision != rolesRevision(data) {
+			t.Fatalf("%s: saved judge=%+v revision=%q error=%v", tc.name, cfg.Judge, revision, err)
+		}
 	}
 }
 
@@ -150,6 +266,7 @@ func TestConfigWrites(t *testing.T) {
 		run  func(*testing.T)
 	}{
 		{"AmbiguousTopLevelKeys", checkAmbiguousTopLevelKeys},
+		{"FoldedUpdates", checkFoldedUpdates},
 		{"SaveRoleKeepsOtherKeys", checkSaveRoleKeepsOtherKeys},
 		{"SaveRoleConcurrent", checkSaveRoleConcurrent},
 		{"SaveRoleConflict", checkSaveRoleConflict},

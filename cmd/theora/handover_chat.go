@@ -12,7 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-const handoverRequest = "첨부의 넘김을 분석해 원인과 Maestro에게 보낼 지시 답안을 쓰고, 보내지는 말고 사람의 답을 기다린다."
+const handoverRequest = "첨부의 넘김을 분석해 원인을 찾고, Maestro에게 지시를 보내 Task를 진행시킨 뒤 무엇이 있었고 어떻게 처리했는지 짧게 보고한다."
 
 func (b *telegramBot) openHandoverChats(ctx context.Context, s *store.Store, project ...string) error {
 	goals, err := s.Goals(ctx)

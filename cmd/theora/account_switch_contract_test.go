@@ -2,18 +2,22 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -69,6 +73,119 @@ func caseJudgeAccountIsolation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func caseJudgeReadBoundary(t *testing.T) {
+	port, err := openWakePort("127.0.0.1:0")
+	designOK(t, err)
+	wakes := make(chan struct{}, 4)
+	var calls atomic.Int32
+	port.judge = func() judgeReading {
+		calls.Add(1)
+		ready := true
+		return judgeReading{Ready: &ready, Identity: "settings"}
+	}
+	go port.serve(func() { wakes <- struct{}{} })
+	closed := false
+	t.Cleanup(func() {
+		if !closed {
+			port.close()
+		}
+	})
+	watch, err := net.Dial("tcp", port.listener.Addr().String())
+	designOK(t, err)
+	defer watch.Close()
+	awaitSignal(t, wakes)
+	port.mu.Lock()
+	var watchDone <-chan struct{}
+	for _, done := range port.clients {
+		watchDone = done
+	}
+	port.mu.Unlock()
+	if watchDone == nil {
+		t.Fatal("watch connection not admitted")
+	}
+	for _, command := range []string{"?invalid\n", "?judge\n"} {
+		conn, err := net.Dial("tcp", port.listener.Addr().String())
+		designOK(t, err)
+		if deadline, ok := t.Deadline(); ok {
+			designOK(t, conn.SetDeadline(deadline))
+		}
+		awaitSignal(t, wakes)
+		_, err = io.WriteString(conn, command)
+		designOK(t, err)
+		var result judgeReading
+		designOK(t, json.NewDecoder(conn).Decode(&result))
+		designOK(t, conn.Close())
+		if command == "?invalid\n" && (result.Error == "" || result.Ready != nil) || command == "?judge\n" && (result.Error != "" || result.Ready == nil || !*result.Ready) {
+			t.Fatal("invalid or valid query response", command, result)
+		}
+	}
+	port.close()
+	closed = true
+	awaitSignal(t, watchDone)
+	if calls.Load() != 1 {
+		t.Fatal("invalid query invoked the provider", calls.Load())
+	}
+	var b [1]byte
+	if _, err := watch.Read(b[:]); !errors.Is(err, io.EOF) {
+		t.Fatal("watch was not closed when the port joined", err)
+	}
+}
+
+type judgeListener struct {
+	incoming chan net.Conn
+	closed   chan struct{}
+}
+
+func (l *judgeListener) Accept() (net.Conn, error) {
+	select {
+	case conn := <-l.incoming:
+		return conn, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+func (l *judgeListener) Close() error   { close(l.closed); return nil }
+func (l *judgeListener) Addr() net.Addr { return &net.TCPAddr{} }
+
+func caseJudgeReadJoin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		listener := &judgeListener{incoming: make(chan net.Conn), closed: make(chan struct{})}
+		port := &wakePort{listener: listener, clients: make(map[net.Conn]chan struct{}), done: make(chan struct{})}
+		entered, release, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		released := false
+		defer func() {
+			if !released {
+				close(release)
+			}
+		}()
+		port.judge = func() judgeReading {
+			close(entered)
+			<-release
+			close(finished)
+			return judgeReading{Error: "stopped"}
+		}
+		go port.serve(func() {})
+		client, server := net.Pipe()
+		defer client.Close()
+		listener.incoming <- server
+		_, err := io.WriteString(client, "?judge\n")
+		designOK(t, err)
+		<-entered
+		joined := make(chan struct{})
+		go func() { port.close(); close(joined) }()
+		synctest.Wait()
+		select {
+		case <-joined:
+			t.Fatal("shutdown did not wait for the admitted query")
+		default:
+		}
+		close(release)
+		released = true
+		<-joined
+		<-finished
+	})
 }
 
 func caseFileProviderSwitchesOnExhausted(t *testing.T) {

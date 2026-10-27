@@ -8,6 +8,10 @@ function settingsPayload(kind) {
  if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value),compaction_percent:Number($('compaction-percent').dataset.current)};
  if(kind==='cache')return {chat_minutes:Number($('chat-minutes').value)};
  if(kind==='judge')return {enabled:document.querySelector('[data-judge-enabled]').getAttribute('aria-pressed')==='true'};
+ if(kind==='judge-settings'){
+  const mode=$('judge-mode').value, key=$('judge-chat-model').value, colon=key.indexOf(':');
+  return {mode,...(mode==='local'?{url:$('judge-url').value.trim(),model:$('judge-model').value.trim()}:mode==='chat'?{provider:key.slice(0,colon),model:key.slice(colon+1)}:{}),revision:$('judge-settings').dataset.revision};
+ }
  if(kind.startsWith('credits:'))return {account:kind.slice(8),allow:document.querySelector(`[data-credits="${CSS.escape(kind.slice(8))}"]`).getAttribute('aria-pressed')==='true'};
  const shown=[...(state.settings.models_shown||[])],capabilities={};
  const used=V.configuredModels(readRoles());
@@ -74,13 +78,26 @@ async function sendSettings() {
  const payload=state.saveDrafts.get(kind);
  if(['retro','models'].includes(kind)&&!payload.revision)payload.revision=state.settings.revision;
  if(kind.startsWith('role:'))state.saveMarks.set(kind,{...state.saveMarks.get(kind),sent:payload.entries.map(r=>({...r}))});
+ // The form and the latest settings read can have different revision baselines.
+ const sentRevision=payload.revision||state.settings.revision;
  saveMark(kind,'saving');
  try {
-  const path=kind.startsWith('role:')?'/settings/roles':kind==='judge'?'/judge/enabled':kind.startsWith('credits:')?'/provider/credits':'/settings/'+kind;
+  const path=kind.startsWith('role:')?'/settings/roles':kind==='judge-settings'?'/judge/settings':kind==='judge'?'/judge/enabled':kind.startsWith('credits:')?'/provider/credits':'/settings/'+kind;
   const result=await post(path,['retro','models'].includes(kind)?{revision:state.settings.revision,...payload}:payload);
   if(result.status===200) {
    const beforeRoles=state.settings.roles;
-   if(result.revision)state.settings.revision=result.revision;
+   const form=$('judge-settings'),sameForm=form?.dataset.revision===sentRevision,sameSettings=state.settings.revision===sentRevision;
+   if(result.revision){
+    if(sameForm)form.dataset.revision=result.revision;
+    const draft=state.saveDrafts.get('judge-settings');
+    if(draft&&draft!==payload&&draft.revision===sentRevision)draft.revision=result.revision;
+    if(sameSettings)state.settings.revision=result.revision;
+   }
+   const judge=result.judge||(kind==='judge'?(await get('/api/settings')).judge:null);
+   if(judge){
+    if(kind!=='judge-settings'||sameSettings)state.settings.judge=judge;
+    if((kind!=='judge-settings'||sameForm)&&$('judge-state'))$('judge-state').innerHTML=V.judgeState(judge);
+   }
    if(kind==='models'){
     const beforeSaved=state.settings.savedModels;
     state.settings.savedModels=Object.fromEntries(V.providers().map(p=>p.id).map(provider=>[provider,payload.shown.filter(key=>key.startsWith(provider+':')).map(key=>({id:key.slice(provider.length+1),...payload.capabilities[key]}))]));
@@ -203,7 +220,7 @@ async function post(path,data,source='',form=false,signal=null) {
  const response=await fetch(source?sourcePath(path,source):path,{method:'POST',keepalive:path.startsWith('/settings/'),...(signal?{signal}:{}),headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
  const text=await response.text();
  let result;try{result=JSON.parse(text);}catch{result={message:text};}
- if(!response.ok && !path.startsWith('/settings/') && !path.startsWith('/design/'))throw new Error(result.error||result.message||String(response.status));
+ if(!response.ok && !path.startsWith('/settings/') && path!=='/judge/settings' && !path.startsWith('/design/'))throw new Error(result.error||result.message||String(response.status));
  return {...result,status:response.status};
  }catch(error){if(signal?.aborted)throw Object.assign(new Error(t('요청 취소')),{cancelled:true});throw Object.assign(error,{address:origin});}
 }

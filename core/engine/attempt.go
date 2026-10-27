@@ -250,6 +250,10 @@ func (e *Engine) stage(ctx context.Context, a *attemptState, stage string, execu
 	if err := execute(); err != nil {
 		return err
 	}
+	if stage == "implement" && e.holdFinishedImplement(a) {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	if stage == "review" && a.compare != nil {
 		if _, err := e.deps.Git.CompareRef(ctx, a.task.GoalID, a.task.ID, a.candidate); err != nil {
 			return err
@@ -260,20 +264,38 @@ func (e *Engine) stage(ctx context.Context, a *attemptState, stage string, execu
 	return e.closeStage(writeCtx, a, nil, "")
 }
 
+func (e *Engine) holdFinishedImplement(a *attemptState) bool {
+	if a.job == nil {
+		return false
+	}
+	e.stageMu.Lock()
+	a.job.mu.Lock()
+	held := e.pendingSwitch()
+	if held {
+		a.job.held = true
+	}
+	a.job.mu.Unlock()
+	e.stageMu.Unlock()
+	if held {
+		e.Wake()
+	}
+	return held
+}
+
 func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, patch string) error {
 	if a.job != nil {
 		e.stageMu.Lock()
 		defer e.stageMu.Unlock()
 		a.job.mu.Lock()
 		defer a.job.mu.Unlock()
-		if a.job.switching && cause == nil {
+		if a.job.switching && cause == nil && a.merged == "" {
 			cause = context.Canceled
 		}
 	}
 	if a.runID == 0 {
 		return nil
 	}
-	data, err := stageResult(a, patch, budgetCause(cause))
+	data, err := stageResult(a, patch, cause)
 	if err != nil {
 		return err
 	}
@@ -298,9 +320,7 @@ func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, p
 		a.job.last.open = false
 	}
 	a.runID = 0
-	if a.stage == "implement" {
-		e.Wake()
-	}
+	e.Wake()
 	return nil
 }
 
@@ -314,7 +334,8 @@ func (a *attemptState) stageContinuationID() int64 {
 	return 0
 }
 
-func stageResult(a *attemptState, patch, budget string) ([]byte, error) {
+func stageResult(a *attemptState, patch string, cause error) ([]byte, error) {
+	budget := budgetCause(cause)
 	data, err := json.Marshal(a.result)
 	if err != nil {
 		return nil, fmt.Errorf("encode stage result: %w", err)
@@ -330,6 +351,10 @@ func stageResult(a *attemptState, patch, budget string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+	}
+	data, err = heldStageResult(data, a, cause)
+	if err != nil {
+		return nil, err
 	}
 	if patch != "" || budget != "" {
 		data, err = mergeResultFields(data, patch, budget, a.salvageBytes)
@@ -348,6 +373,13 @@ func stageResult(a *attemptState, patch, budget string) ([]byte, error) {
 		}
 	}
 	return data, err
+}
+
+func heldStageResult(data []byte, a *attemptState, cause error) ([]byte, error) {
+	if a.stage == "merge" && a.job != nil && a.job.held && failure(cause) == graph.Interrupted {
+		return withBoolField(data, "held")
+	}
+	return data, nil
 }
 
 func withErrorField(data []byte, cause error) ([]byte, error) {

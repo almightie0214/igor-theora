@@ -107,7 +107,7 @@ func caseCompareGrade(t *testing.T) {
 				t.Fatal("grade did not use slot-free worker ownership", f.e.waitingRuns())
 			}
 			f.e.LockSwitch()
-			safe, err := f.e.CanSwitch(f.ctx)
+			safe, err := f.e.CanSwitch(f.ctx, false)
 			f.e.UnlockSwitch()
 			if err != nil || safe {
 				t.Fatal("binary switch ignored grade", safe, err)

@@ -139,6 +139,8 @@ func (b *telegramBot) reset() {
 
 type telegramAPIError struct{ status int }
 
+type telegramFormatError struct{ telegramAPIError }
+
 func (e *telegramAPIError) Error() string {
 	code := lang.Current()
 	if e.status == 401 {
@@ -162,15 +164,24 @@ func (b *telegramBot) call(ctx context.Context, token, method string, input, res
 		return errors.New(lang.Text(code, "Telegram 네트워크 오류"))
 	}
 	defer resp.Body.Close()
+	var envelope struct {
+		OK          bool            `json:"ok"`
+		Result      json.RawMessage `json:"result"`
+		Code        int             `json:"error_code"`
+		Description string          `json:"description"`
+	}
+	decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&envelope)
+	status := resp.StatusCode
+	if status == 200 {
+		status = envelope.Code
+	}
+	if decodeErr == nil && status == 400 && strings.Contains(envelope.Description, "can't parse entities") {
+		return &telegramFormatError{telegramAPIError{400}}
+	}
 	if resp.StatusCode != 200 {
 		return &telegramAPIError{resp.StatusCode}
 	}
-	var envelope struct {
-		OK     bool            `json:"ok"`
-		Result json.RawMessage `json:"result"`
-		Code   int             `json:"error_code"`
-	}
-	if json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&envelope) != nil {
+	if decodeErr != nil {
 		return errors.New(lang.Text(code, "Telegram 응답 형식 오류"))
 	}
 	if !envelope.OK {
@@ -192,7 +203,7 @@ func (b *telegramBot) sendReply(ctx context.Context, text string, force bool, re
 }
 
 // Uses the sampled token and chat, so a send never reads settings that changed after the check.
-func (b *telegramBot) sendText(ctx context.Context, token string, chat int64, text string, force bool, reply int64) (int64, error) {
+func (b *telegramBot) sendText(ctx context.Context, token string, chat int64, text string, force bool, reply int64, formatted ...string) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	input := consoleRow{"chat_id": chat, "text": b.cleanToken(token, text)}
@@ -202,10 +213,19 @@ func (b *telegramBot) sendText(ctx context.Context, token string, chat int64, te
 	if force {
 		input["reply_markup"] = consoleRow{"force_reply": true}
 	}
+	if len(formatted) > 0 && formatted[0] != "" {
+		input["text"], input["parse_mode"] = b.cleanToken(token, formatted[0]), "HTML"
+	}
 	var msg struct {
 		ID int64 `json:"message_id"`
 	}
 	err := b.call(ctx, token, "sendMessage", input, &msg)
+	var formatError *telegramFormatError
+	if input["parse_mode"] == "HTML" && errors.As(err, &formatError) {
+		delete(input, "parse_mode")
+		input["text"] = b.cleanToken(token, text)
+		err = b.call(ctx, token, "sendMessage", input, &msg)
+	}
 	if err == nil && msg.ID <= 0 {
 		err = errors.New(lang.Text(lang.Current(), "Telegram 메시지 번호 없음"))
 	}
@@ -213,11 +233,11 @@ func (b *telegramBot) sendText(ctx context.Context, token string, chat int64, te
 }
 
 type telegramSend struct {
-	text    string
-	force   bool
-	reply   int64
-	current func(context.Context) (bool, error)
-	record  func(ctx context.Context, id int64) error
+	text, formatted string
+	force           bool
+	reply           int64
+	current         func(context.Context) (bool, error)
+	record          func(ctx context.Context, id int64) error
 }
 
 // Holds sendMu across current-state validation, send and record: neither a queued notice nor a reply may use a pre-lock observation.
@@ -237,7 +257,7 @@ func (b *telegramBot) sendOrdered(ctx context.Context, session context.Context, 
 			return true, err
 		}
 	}
-	id, err := b.sendText(session, token, chat, send.text, send.force, send.reply)
+	id, err := b.sendText(session, token, chat, send.text, send.force, send.reply, send.formatted)
 	if err != nil {
 		if session.Err() != nil {
 			return false, nil // The session ended mid-send; that is not this pass's failure.

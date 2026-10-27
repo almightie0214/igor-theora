@@ -7,10 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -70,10 +74,9 @@ func (j liveJudge) client() (codex.Judge, *config.Judge, bool, string) {
 	} else {
 		available := false
 		if j.provider != nil {
-			file, _, _ := j.provider.nextAccount(settings.Provider, settings.Model, nil)
+			file, _, _ := j.provider.selectAccount(settings.Provider, settings.Model, nil, false)
 			if file != nil {
-				_, err := j.provider.loadClient(settings.Provider, file)
-				available = err == nil
+				available = judgeAccountReady(settings.Provider, file)
 				key = judgeFileRevision(file.path)
 			}
 		}
@@ -90,6 +93,24 @@ func (j liveJudge) Snapshot() (engine.Judge, *config.Judge) {
 
 func (j liveJudge) Ready() bool      { _, _, ready, _ := j.client(); return ready }
 func (j liveJudge) Revision() string { _, _, _, revision := j.client(); return revision }
+
+// Inspecting readiness must not reload or refresh the shared credential.
+func judgeAccountReady(provider string, file *providerFile) bool {
+	file.mu.Lock()
+	defer file.mu.Unlock()
+	info, err := os.Stat(file.path)
+	if err != nil {
+		return false
+	}
+	if file.current != nil && info.ModTime().Equal(file.stamp) {
+		return true
+	}
+	auth, err := codex.LoadAuth(file.path)
+	if err != nil || auth.Provider != provider {
+		return false
+	}
+	return file.current == nil || auth.IsAPIKey() == file.auth.IsAPIKey()
+}
 
 func judgeFileRevision(path string) string {
 	data, err := os.ReadFile(path)
@@ -212,20 +233,130 @@ func (j liveJudge) chatBatch(settings *config.Judge) func(context.Context, any, 
 	}
 }
 
-func judgeActive(dir string, settings *config.Judge) bool {
+type judgeReading struct {
+	Identity string `json:"identity,omitempty"`
+	Ready    *bool  `json:"ready,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+func (h *engineHost) readJudge(ctx context.Context) judgeReading {
+	reply := make(chan judgeReading, 1)
+	select {
+	case h.judgeReads <- reply:
+	case <-ctx.Done():
+		return judgeReading{Error: "engine stopped"}
+	}
+	select {
+	case result := <-reply:
+		return result
+	case <-ctx.Done():
+		return judgeReading{Error: "engine stopped"}
+	}
+}
+
+// The connection's wake must be applied before the settings snapshot is observed.
+func (h *engineHost) answerJudge(ctx context.Context, reply chan<- judgeReading) {
+	select {
+	case <-h.wake:
+		if err := h.handleWake(ctx); err != nil {
+			reply <- judgeReading{Error: "engine settings unavailable"}
+			return
+		}
+	default:
+	}
+	reply <- h.judgeReading()
+}
+
+func (h *engineHost) judgeReading() judgeReading {
+	h.settingsMu.RLock()
+	judge, ok := h.judge.(liveJudge)
+	h.settingsMu.RUnlock()
+	if !ok {
+		return judgeReading{Error: "judge settings unavailable"}
+	}
+	_, settings, ready, _ := judge.client()
+	return judgeReading{Identity: judgeIdentity(settings, ""), Ready: &ready}
+}
+
+func judgeActive(ctx context.Context, dir string, settings *config.Judge) (bool, error) {
 	if settings.Provider == "typesafe" {
-		return (liveJudge{dir: dir, settings: settings}).Ready()
+		return (liveJudge{dir: dir, settings: settings}).Ready(), nil
 	}
 	if !judgeEnabled(dir) {
-		return false
+		return false, nil
 	}
-	for _, key := range accountFiles(dir, settings.Provider) {
-		_, n, _ := accountNumberFromKey(settings.Provider, key)
-		if _, err := codex.LoadAuth(filepath.Join(dir, accountFileName(settings.Provider, n, ".json"))); err == nil {
-			return true
+	endpoint, err := readExecutionEndpoint()
+	if err != nil {
+		if endpoint.PID > 0 && processAlive(endpoint.PID) || endpoint.PID <= 0 && !errors.Is(err, os.ErrNotExist) {
+			return false, fmt.Errorf("judge availability endpoint: %w", err)
+		}
+		stopped, stateErr := judgeEngineStopped()
+		if stateErr != nil {
+			return false, stateErr
+		}
+		if !stopped {
+			return false, fmt.Errorf("judge availability endpoint: %w", err)
+		}
+		return judgeStoppedReady(ctx, dir, settings)
+	}
+	return judgeEndpointReady(ctx, endpoint, settings)
+}
+
+func judgeEngineStopped() (bool, error) {
+	state, err := readEngineState()
+	if err != nil {
+		return false, fmt.Errorf("read judge engine state: %w", err)
+	}
+	parent, err := readParentState()
+	if err != nil {
+		return false, fmt.Errorf("read judge parent state: %w", err)
+	}
+	var writer int
+	if raw := state["writer_pid"]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &writer); err != nil {
+			return false, fmt.Errorf("read judge engine pid: %w", err)
 		}
 	}
-	return false
+	return (writer <= 0 || !processAlive(writer)) && (parent.PID <= 0 || !processAlive(parent.PID)), nil
+}
+
+func judgeStoppedReady(ctx context.Context, dir string, settings *config.Judge) (bool, error) {
+	saved, err := readAccountState(filepath.Join(filepath.Dir(dir), "data", "accounts.state"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, fmt.Errorf("read judge account state: %w", err)
+	}
+	rows, err := homeQuotas(ctx)
+	if err != nil {
+		return false, fmt.Errorf("read judge quotas: %w", err)
+	}
+	p := &fileProvider{dir: dir, logger: slog.Default(), now: time.Now, files: make(map[string]*providerFile),
+		state: resetAccounts(saved, time.Now()), quotas: make(map[string]codex.Quota), skipping: make(map[string]codex.QuotaWindow)}
+	p.setQuotas(rows)
+	return (liveJudge{dir: dir, settings: settings, provider: p}).Ready(), nil
+}
+
+func judgeEndpointReady(ctx context.Context, endpoint executionEndpoint, settings *config.Judge) (bool, error) {
+	conn, err := (&net.Dialer{Timeout: wakeTimeout}).DialContext(ctx, "tcp", endpoint.Address)
+	if err != nil {
+		return false, fmt.Errorf("query judge availability: %w", err)
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(wakeTimeout)); err != nil {
+		return false, fmt.Errorf("query judge availability: %w", err)
+	}
+	if _, err := fmt.Fprint(conn, "?judge\n"); err != nil {
+		return false, fmt.Errorf("query judge availability: %w", err)
+	}
+	var result judgeReading
+	decoder := json.NewDecoder(conn)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&result); err != nil {
+		return false, fmt.Errorf("query judge availability: %w", err)
+	}
+	if decoder.Decode(new(any)) != io.EOF || result.Error != "" || result.Ready == nil || result.Identity != judgeIdentity(settings, "") {
+		return false, errors.New("judge availability or settings unavailable")
+	}
+	return *result.Ready, nil
 }
 
 // A missing or unreadable judge.json is on.

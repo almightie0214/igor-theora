@@ -202,6 +202,9 @@ func (e *Engine) continueDesignChat(ctx context.Context, a *attemptState, turn s
 	if err != nil {
 		return false, err
 	}
+	if err := e.assistantHandover(ctx, spec.Assistant, turn.ChatID, turn.ID, turns); err != nil {
+		return false, err
+	}
 	current := designDeliveryAt(turns, turn.ID)
 	var previous store.DesignDelivery
 	if current.PreviousTurnID != nil {
