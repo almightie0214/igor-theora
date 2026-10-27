@@ -11,8 +11,8 @@
   if(readingThread&&bodyShown()){const position=captureReading(readingThread);position.bottom=reading?.bottom??position.bottom;reading=position;}
   const dialog=document.createElement('dialog');dialog.className='design-photo-viewer';
   dialog.setAttribute('aria-label',t('사진 보기'));
-  dialog.innerHTML=`<div class="photo-head"><button type="button" class="photo-name" data-user aria-expanded="false"></button><span class="photo-count"></span><button type="button" class="icon-btn photo-close" aria-label="${t('닫기')}" data-tip="${t('닫기')}">${V.icons.x}</button></div><div class="photo-stage"><button type="button" class="icon-btn photo-prev" aria-label="${t('이전 사진')}" data-tip="${t('이전 사진')}">${V.icons.down}</button><div class="photo-image"><canvas role="img"></canvas><p class="photo-status" role="status"></p></div><button type="button" class="icon-btn photo-next" aria-label="${t('다음 사진')}" data-tip="${t('다음 사진')}">${V.icons.down}</button></div><div class="photo-tools"><button type="button" class="photo-zoom-out">${t('사진 축소')}</button><button type="button" class="photo-zoom-in">${t('사진 확대')}</button><button type="button" class="photo-fit">${t('화면 맞춤')}</button><button type="button" class="photo-full" aria-pressed="false">${t('전체화면')}</button><span class="photo-full-status" role="status"></span></div>`;
-  const state={dialog,items,index,trigger,source,chat,sequence:0,image:null,zoom:1,x:0,y:0,fit:0,points:new Map(),full:false,fullSequence:0};photo=state;
+  dialog.innerHTML=`<div class="photo-surface"><div class="photo-head"><button type="button" class="photo-name" data-user aria-expanded="false"></button><span class="photo-count"></span><button type="button" class="icon-btn photo-close" aria-label="${t('닫기')}" data-tip="${t('닫기')}">${V.icons.x}</button></div><div class="photo-stage"><button type="button" class="icon-btn photo-prev" aria-label="${t('이전 사진')}" data-tip="${t('이전 사진')}">${V.icons.down}</button><div class="photo-image"><canvas role="img"></canvas><p class="photo-status" role="status"></p></div><button type="button" class="icon-btn photo-next" aria-label="${t('다음 사진')}" data-tip="${t('다음 사진')}">${V.icons.down}</button></div><div class="photo-tools"><button type="button" class="small-label photo-zoom-out">${t('사진 축소')}</button><button type="button" class="small-label photo-zoom-in">${t('사진 확대')}</button><button type="button" class="small-label photo-fit">${t('화면 맞춤')}</button><button type="button" class="small-label photo-full" aria-pressed="false">${t('전체화면')}</button><span class="photo-full-status" role="status"></span></div></div>`;
+  const state={dialog,surface:dialog.querySelector('.photo-surface'),items,index,trigger,source,chat,sequence:0,image:null,zoom:1,x:0,y:0,fit:0,points:new Map(),full:false,fullSequence:0};photo=state;
   const name=dialog.querySelector('.photo-name'),prev=dialog.querySelector('.photo-prev'),next=dialog.querySelector('.photo-next');
   name.onclick=()=>name.setAttribute('aria-expanded',String(name.getAttribute('aria-expanded')!=='true'));
   prev.onclick=()=>movePhoto(-1);next.onclick=()=>movePhoto(1);
@@ -21,10 +21,10 @@
   dialog.querySelector('.photo-zoom-out').onclick=()=>zoomPhoto(state,1/1.25);
   dialog.querySelector('.photo-fit').onclick=()=>fitPhoto(state);
   dialog.querySelector('.photo-full').onclick=()=>togglePhotoFull(state);
-  dialog.addEventListener('cancel',event=>{event.preventDefault();event.stopPropagation();if(document.fullscreenElement!==dialog)closePhoto();});
+  dialog.addEventListener('cancel',event=>{event.preventDefault();event.stopPropagation();if(document.fullscreenElement!==state.surface)closePhoto();});
   dialog.addEventListener('keydown',event=>{
    if(event.isComposing)return;
-   if(event.key==='Escape'){event.stopPropagation();if(document.fullscreenElement!==dialog){event.preventDefault();closePhoto();}}
+   if(event.key==='Escape'){event.stopPropagation();if(document.fullscreenElement!==state.surface){event.preventDefault();closePhoto();}}
    else if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();event.stopPropagation();movePhoto(event.key==='ArrowLeft'?-1:1);}
    else if(event.key==='+'||event.key==='='||event.key==='-'){event.preventDefault();event.stopPropagation();zoomPhoto(state,event.key==='-'?1/1.25:1.25);}
   });
@@ -77,10 +77,10 @@
   canvas.style.width=width+'px';canvas.style.height=height+'px';canvas.width=Math.max(1,Math.round(width*ratio));canvas.height=Math.max(1,Math.round(height*ratio));
   canvas.getContext('2d').drawImage(image,(width/2+state.x-w/2)*ratio,(height/2+state.y-h/2)*ratio,w*ratio,h*ratio);
  }
- function zoomPhoto(state,factor,x=0,y=0) {
+ function zoomPhoto(state,factor,x=0,y=0,dx=0,dy=0) {
   if(!state.image||!Number.isFinite(factor)||factor<=0)return;
   const zoom=Math.max(1,state.zoom*factor),change=zoom/state.zoom;
-  const nextX=x-(x-state.x)*change,nextY=y-(y-state.y)*change;
+  const nextX=x-(x-state.x)*change+dx,nextY=y-(y-state.y)*change+dy;
   if(![zoom,nextX,nextY,state.image.width*state.fit*zoom,state.image.height*state.fit*zoom].every(Number.isFinite))return;
   state.x=nextX;state.y=nextY;state.zoom=zoom;drawPhoto(state);
  }
@@ -99,14 +99,15 @@
   const before=state.gesture;state.points.set(event.pointerId,{x:event.clientX,y:event.clientY});const after=photoGesture(state);
   if(!before||!after)return;
   const rect=event.currentTarget.getBoundingClientRect();
-  if(before.d>0&&after.d>0)zoomPhoto(state,after.d/before.d,before.x-rect.left-rect.width/2,before.y-rect.top-rect.height/2);
-  state.x+=after.x-before.x;state.y+=after.y-before.y;drawPhoto(state);state.gesture=after;
+  const factor=before.d>0&&after.d>0?after.d/before.d:1;
+  zoomPhoto(state,factor,before.x-rect.left-rect.width/2,before.y-rect.top-rect.height/2,after.x-before.x,after.y-before.y);
+  state.gesture=after;
  }
  function photoPointerEnd(state,event) {state.points.delete(event.pointerId);state.gesture=photoGesture(state);}
  function endPhotoGesture(state) {state.points.clear();state.gesture=null;}
  function photoFullChanged(state) {
   if(photo!==state)return;
-  if(document.fullscreenElement===state.dialog){state.nativeFull=true;return;}
+  if(document.fullscreenElement===state.surface){state.nativeFull=true;return;}
   if(state.nativeFull){state.nativeFull=false;setPhotoFull(state,false);}
  }
  function setPhotoFull(state,full) {
@@ -117,21 +118,21 @@
  async function togglePhotoFull(state) {
   const sequence=++state.fullSequence;
   if(state.full){
-   if(document.fullscreenElement===state.dialog){try{await document.exitFullscreen();}catch(error){return;}}
+   if(document.fullscreenElement===state.surface){try{await document.exitFullscreen();}catch(error){return;}}
    if(photo===state&&sequence===state.fullSequence)setPhotoFull(state,false);return;
   }
   setPhotoFull(state,true);
   try {
-   if(!state.dialog.requestFullscreen)throw new Error('unsupported');
-   await state.dialog.requestFullscreen();
-   if(photo!==state||sequence!==state.fullSequence||!state.full){if(document.fullscreenElement===state.dialog)await document.exitFullscreen();}
+   if(!state.surface.requestFullscreen)throw new Error('unsupported');
+   await state.surface.requestFullscreen();
+   if(photo!==state||sequence!==state.fullSequence||!state.full){if(document.fullscreenElement===state.surface)await document.exitFullscreen();}
   }catch(error){if(photo===state&&sequence===state.fullSequence&&state.full)state.dialog.querySelector('.photo-full-status').textContent=t('브라우저 전체화면을 사용할 수 없어 앱 화면 전체로 표시합니다');}
  }
  function closePhoto(back=true) {
   const state=photo;if(!state)return;
   photo=null;state.sequence++;state.fullSequence++;state.sizes?.disconnect();state.image?.close();endPhotoGesture(state);
   document.removeEventListener('fullscreenchange',state.fullChanged);
-  if(document.fullscreenElement===state.dialog)document.exitFullscreen().catch(()=>{});
+  if(document.fullscreenElement===state.surface)document.exitFullscreen().catch(()=>{});
   if(state.dialog.open)state.dialog.close();state.dialog.remove();
   if(back&&state.chat===chatID&&state.source===chatSource&&bodyShown()) {
    const trigger=state.trigger.isConnected?state.trigger:[...document.querySelectorAll('[data-photo-id]')].find(node=>node.dataset.photoId===state.trigger.dataset.photoId);
