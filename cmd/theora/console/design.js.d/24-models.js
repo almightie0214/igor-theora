@@ -46,31 +46,85 @@
   $('design-model-note').textContent=changed?t('이 모델의 지원에 맞춰 다음 전송 설정을 기본값으로 바꿨습니다.'):'';
   paintModels();modelMenu(false);saveModel();
  }
- function modelMenu(open) {
-  const menu=$('design-model-menu'),button=$('design-model');
+ let modelKeyboardHeight=0,modelReturnFocus=true;
+ const modelTouch=()=>window.matchMedia?.('(hover: none), (pointer: coarse)')?.matches;
+ function measureModelKeyboard() {
+  const view=window.visualViewport;
+  if(document.activeElement===$('design-text')&&view?.scale===1&&Number.isFinite(view.height)&&view.height>0){
+   const height=window.innerHeight-view.height;
+   if(Number.isFinite(height)&&height>0)modelKeyboardHeight=height;
+  }
+ }
+ function dockClearance() {
+  const nav=$('bottom-tabs');
+  if(!nav||nav.parentElement!==$('workspace'))return 0;
+  const height=nav.getBoundingClientRect().height;
+  return Number.isFinite(height)&&height>0?height:0;
+ }
+ function syncDock() {
+  const menu=$('design-model-menu');
+  if(!menu?.matches('[data-docked]'))return;
+  menu.style.setProperty('--dock-offset',dockClearance()+'px');
+ }
+ let dockWatched=false;
+ function watchDock() {
+  if(dockWatched||typeof document.addEventListener!=='function')return;
+  dockWatched=true;
+  // Shell moves the phone nav during the same focus event; read it after that move.
+  const sync=()=>queueMicrotask(syncDock);
+  document.addEventListener('focusin',sync);
+  document.addEventListener('focusout',sync);
+  if(typeof window.addEventListener==='function')window.addEventListener('resize',sync);
+  window.matchMedia?.('(width < 689px)')?.addEventListener?.('change',sync);
+ }
+ function modelMenu(open,returnFocus=true) {
+  const menu=$('design-model-menu'),button=$('design-model');if(!menu)return;
   if(open){
    if(menu.matches(':popover-open'))return;
+   modelReturnFocus=true;
+   if(modelTouch()){
+    measureModelKeyboard();
+    const visible=parseFloat(document.documentElement.style.getPropertyValue('--view-height'))||window.innerHeight;
+    const height=modelKeyboardHeight||visible*.4;
+    menu.parentElement.style.setProperty('--panel-height',height+'px');menu.setAttribute('data-docked','');
+    // The shell's CSS viewport values place this mode, not the trigger's rectangle.
+    menu.surfaceAnchor=null;
+    for(const name of ['top','left','right','bottom','--surface-room'])menu.style.removeProperty(name);
+    $('design-text').blur();
+    syncDock();
+   }
    menu.hidden=false;menu.showPopover({source:button});button.setAttribute('aria-expanded','true');
-   $('design-model-search').value='';paintModelList(true);$('design-model-search').focus();
+   $('design-model-search').value='';paintModelList(true);
+   if(!menu.matches('[data-docked]'))$('design-model-search').focus();
   }else {
+   modelReturnFocus=returnFocus;
    if(menu.matches(':popover-open'))menu.hidePopover();
-   menu.hidden=true;button.setAttribute('aria-expanded','false');
+   menu.hidden=true;menu.removeAttribute('data-docked');button.setAttribute('aria-expanded','false');
   }
  }
  function bindModels() {
   const button=$('design-model'),search=$('design-model-search'),menu=$('design-model-menu');
   menu.setAttribute('data-place','above');
+  watchDock();
   menu.ontoggle=event=>{
    if(!menu.matches(':popover-open')){
-    menu.hidden=true;button.setAttribute('aria-expanded','false');focusChatTrigger('design-model');
+    menu.hidden=true;menu.removeAttribute('data-docked');button.setAttribute('aria-expanded','false');
+    if(modelReturnFocus)focusChatTrigger('design-model');
    }
   };
-  button.onclick=event=>{event?.preventDefault();modelMenu(!menu.matches(':popover-open'));};
-  button.onkeydown=event=>{if(!event.isComposing&&['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();modelMenu(true);}};
+  button.onpointerdown=()=>{if(modelTouch())measureModelKeyboard();};
+  button.onclick=event=>{event?.preventDefault();const open=menu.matches(':popover-open');modelMenu(!open);if(open)button.focus({preventScroll:true});};
+  button.onkeydown=event=>{
+   if(event.isComposing)return;
+   if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();modelMenu(true);}
+   if(event.key==='Escape'&&menu.matches(':popover-open')){event.preventDefault();event.stopPropagation();modelMenu(false);button.focus({preventScroll:true});}
+  };
+  const input=$('design-text'),closePanel=()=>{if(menu.matches('[data-docked]'))modelMenu(false,false);};
+  input.addEventListener('pointerdown',closePanel);input.addEventListener('focus',closePanel);
   menu.onkeydown=event=>{
    if(!event.isComposing&&event.key==='Escape'&&menu.matches(':popover-open')){event.preventDefault();event.stopPropagation();modelMenu(false);button.focus({preventScroll:true});}
   };
-  menu.addEventListener('focusout',event=>{if(!menu.contains(event.relatedTarget)&&event.relatedTarget!==button)modelMenu(false);});
+  menu.addEventListener('focusout',event=>{if(!menu.contains(event.relatedTarget)&&event.relatedTarget!==button)modelMenu(false,false);});
   search.oninput=()=>{modelIndex=0;paintModelList(true);};
   search.onkeydown=event=>{
    if(event.isComposing||!menu.matches(':popover-open'))return;
@@ -115,7 +169,7 @@
    chooseModel(option.dataset.value);$('design-model').focus();
   };
   modelIndex=Math.max(0,Math.min(modelIndex,options.length-1));
-  const menu=$('design-model-menu');if(menu.matches(':popover-open'))V.placeSurface(menu,$('design-model'));
+  const menu=$('design-model-menu');if(menu.matches(':popover-open')&&!menu.matches('[data-docked]'))V.placeSurface(menu,$('design-model'));
   markModelOption(reveal);
  }
  function markModelOption(reveal) {
