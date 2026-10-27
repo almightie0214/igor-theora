@@ -1,4 +1,9 @@
 {
+  "사진 확대": "Zoom in",
+  "사진 축소": "Zoom out",
+  "화면 맞춤": "Fit to screen",
+  "전체화면": "Full screen",
+  "브라우저 전체화면을 사용할 수 없어 앱 화면 전체로 표시합니다": "Browser full screen is unavailable; showing the photo across the app instead",
   "사진 보기": "View photo",
   "이전 사진": "Previous photo",
   "다음 사진": "Next photo",
