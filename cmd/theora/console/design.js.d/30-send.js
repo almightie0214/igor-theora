@@ -21,7 +21,7 @@
   if(!pendingTurn()||sending||stopWaiting()||stopPress&&stopPress.turn!==pendingTurn().id)clearStopPress();
   if($('design-edit-cancel'))$('design-edit-cancel').hidden=!editor?.editing;
   button.hidden=!!stopPress||!hasDraft()&&!uncertainSend()&&!editor?.editRequest?.uncertain;
-  button.disabled=sending||uncertainSend()||!!accepted||stopWaiting()||!!data?.chat.pending_choice;
+  button.disabled=sending||pendingSend()||!!accepted||stopWaiting()||!!data?.chat.pending_choice;
   button.setAttribute('aria-label',uncertainSend()?t('앞 메시지의 전송 결과를 먼저 확인하세요'):t('보내기 (Ctrl+Enter)'));
   const input=$('design-text');
   const locked=!!data?.chat.pending_choice;
@@ -79,7 +79,7 @@
   if(visible) {
    const e=editor;await e.composeLoad;await adding;
    if(!currentEditor(e)||r.key!==composeKey())return false;
-   if(e.composing||e.editing||e.input.value||files.length) {
+   if(pendingFiles.has(r.key)||e.composing||e.editing||e.input.value||files.length) {
     if(explicit){fileError=t('작성 중인 메시지와 첨부를 먼저 보내거나 비운 뒤 되돌리세요');paintFiles();}
     return false;
    }
@@ -93,13 +93,16 @@
   if(explicit)return false;
   return composeTask(async db=>{
    const value=await composeIO(db,'readonly',r.key);
-   if(value?.text||value?.files.length)return false;
-   await composeIO(db,'readwrite',r.key,composeValue(r.payload.text,r.files));
-   await composeIO(db,'readwrite',sendKey(r),null);requests.delete(r.payload.request_id);return true;
+   if(pendingFiles.has(r.key)||currentEditor(editor)&&r.key===composeKey()||value?.text||value?.files.length)return false;
+   const draft={key:r.key,text:r.payload.text,files:[...r.files],jobs:0};pendingFiles.set(draft.key,draft);
+   try {
+    await composeIO(db,'readwrite',draft.key,composeValue(draft.text,draft.files));
+    await composeIO(db,'readwrite',sendKey(r),null);requests.delete(r.payload.request_id);return true;
+   }finally{if(!draft.jobs&&pendingFiles.get(draft.key)===draft)pendingFiles.delete(draft.key);}
   });
  }
  async function showAccepted(result,r,e) {
-  const active=()=>currentEditor(e)&&chatID===r.chat;
+  const active=()=>currentEditor(e)&&chatID===r.chat&&chatSource===r.source;
   if(!active())return;
   accepted={chat:result.chat,turn:result.turn};fileError='';paintFiles();paintLocal();
   if(result.input){data=data||{chat:{id:result.chat},turns:[]};data.turns=data.turns.some(turn=>turn.id===result.turn)?data.turns.map(turn=>turn.id===result.turn?result.input:turn):data.turns.concat(result.input);renderQueue();}
@@ -107,13 +110,17 @@
   else await navigate(chatPath(result.chat,r.source),{chat:result.chat,current:active,adopt:()=>{chatID=result.chat;}});
  }
  async function transmit(r) {
-  if(sending||r.state==='rejected'||data?.chat.pending_choice)return;
-  const e=editor;r.state='sending';sending=true;paintSend();paintLocal();
+  if(sending||r.posting||r.state==='rejected'||data?.chat.pending_choice)return;
+  const e=editor;r.posting=true;r.state='sending';sending=true;paintSend();paintLocal();
   let result;
   try {
    await saveRequest(r);
    result=await post('/design/send',r.payload,r.source);
-   if(result.status===200){await acceptedCompose(result,r,e);await showAccepted(result,r,r.chat&&r.key===composeKey()?editor:e);return;}
+   if(result.status===200){
+    await acceptedCompose(result,r,e);
+    const target={chat:r.payload.chat,source:r.source};
+    await showAccepted(result,target,target.chat&&r.key===composeKey()?editor:e);return;
+   }
    r.reason=result.error||'';r.state=result.status>=500?'uncertain':'rejected';
    await saveRequest(r);
    if(r.state==='rejected')await restoreRequest(r);
@@ -122,6 +129,7 @@
    if(!result){r.state='uncertain';await saveRequest(r).catch(()=>{});}
    if(currentEditor(e)){fileError=result?.status===200?t('메시지는 수용됨 · 저장 상태를 다시 불러오세요'):result?error.message:t('전송 결과 미확인 · 같은 요청을 재전송하세요');paintFiles();fail(error);}
   }finally{
+   r.posting=false;
    if(currentEditor(e))sending=false;
    if(currentEditor(editor)&&r.key===composeKey()){paintSend();paintLocal();paintQueue(document);}
   }
@@ -139,12 +147,12 @@
  }
  async function send() {
   const e=editor;
-  if(!currentEditor(e)||e.composing||sending||uncertainSend()||stopWaiting()||accepted||data?.chat.pending_choice)return;
+  if(!currentEditor(e)||e.composing||sending||pendingSend()||stopWaiting()||accepted||data?.chat.pending_choice)return;
   if(!chatID&&$('design-project')&&!chatSource){fileError=t('프로젝트를 선택하세요');paintFiles();return;}
   sending=true;paintSend();
   try {
    await e.composeLoad;await adding;
-   if(!currentEditor(e))return;
+   if(!currentEditor(e)||e.composing||pendingSend()||stopWaiting()||accepted||data?.chat.pending_choice)return;
    if(e.editRequest?.uncertain){await sendEdit(e,e.editRequest.payload);return;}
    const text=e.input.value,chat=chatID||0;
    if(new TextEncoder().encode(text).length>32768){fileError=t('메시지는 32 KiB 이하의 text여야 합니다');paintFiles();return;}
@@ -153,11 +161,11 @@
    const payload={chat,text,mode,accepts_choices:true,attachments:files.map(({name,mime,data})=>({name,mime,data}))};
    if(choice&&modelDirty){const colon=choice.indexOf(':');payload.model={...$('design-model').designModel,provider:choice.slice(0,colon),model:choice.slice(colon+1),effort:$('design-effort').value};}
    if(e.editing){await sendEdit(e,payload);return;}
-   const r={key:composeKey(),source:chatSource,chat,payload:{...payload,request_id:crypto.randomUUID()},files:[...files],state:'sending',at:new Date(localRequests().reduce((at,r)=>Math.max(at,Date.parse(r.at)+1),Date.now())).toISOString(),reason:''};
+   const r={key:composeKey(),source:chatSource,payload:{...payload,request_id:crypto.randomUUID()},files:[...files],state:'sending',at:new Date(localRequests().reduce((at,r)=>Math.max(at,Date.parse(r.at)+1),Date.now())).toISOString(),reason:''};
    const change=e.change,items=files;
-   await saveRequest(r);
-   if(!currentEditor(e)){await deleteRequest(r);return;}
    requests.set(r.payload.request_id,r);
+   try{await saveRequest(r);}catch(error){requests.delete(r.payload.request_id);throw error;}
+   if(!currentEditor(e)){await deleteRequest(r);return;}
    if(e.change===change&&!e.composing)e.input.value='';
    files=files===items?[]:files.filter(f=>!r.files.includes(f));
    e.change++;fileError='';saveCompose();paintFiles();paintLocal();

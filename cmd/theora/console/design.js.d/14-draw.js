@@ -155,7 +155,7 @@
   input.onpaste=event=>{const images=[...event.clipboardData.items].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);if(images.length){event.preventDefault();queueFiles(images);}};
   $('design-send').onclick=send;
   $('design-stop').onclick=stop;
-  $('design-edit-cancel').onclick=()=>{if(!sending&&!uncertainSend()&&!e.editRequest?.uncertain){e.editing=null;e.editRequest=null;fileError='';saveCompose();paintFiles();paintSend();paintQueue(document);input.focus({preventScroll:true});}};
+  $('design-edit-cancel').onclick=()=>{if(!sending&&!pendingSend()&&!e.editRequest?.uncertain){e.editing=null;e.editRequest=null;fileError='';saveCompose();paintFiles();paintSend();paintQueue(document);input.focus({preventScroll:true});}};
   $('design-attach').onclick=()=>$('design-file-input').click();
   $('design-file-input').onchange=event=>{queueFiles([...event.target.files]);event.target.value='';};
   bindModels();

@@ -25,8 +25,8 @@
      const next=[...draft.files,a],total=next.reduce((n,f)=>n+f.bytes.length,0),text=next.filter(f=>f.mime==='text/plain').reduce((n,f)=>n+f.bytes.length,0);
      if(total>10*1048576||text>256*1024)throw Error(t('첨부 합계는 10 MiB, text 합계는 256 KiB까지입니다'));
      draft.files=next;
-     if(visible()){files=next;editor.change++;paintFiles();saveCompose();}
-     else if(!editing){const value=composeValue(draft.text,next);composeTask(db=>composeIO(db,'readwrite',draft.key,value)).catch(()=>{});}
+     if(visible()){files=next;editor.change++;paintFiles();await saveCompose();}
+     else if(!editing){const value=composeValue(draft.text,next);await composeTask(db=>composeIO(db,'readwrite',draft.key,value)).catch(()=>{});}
     }catch(error){if(visible()){fileError=error.message;paintFiles();}}
    }
   }).finally(()=>{if(--draft.jobs===0&&pendingFiles.get(draft.key)===draft)pendingFiles.delete(draft.key);});
@@ -159,7 +159,7 @@
  }
  async function editQueue(turn) {
   const e=editor,change=e.change,oldFiles=files;
-  if(e.composing||uncertainSend()||e.editing||e.input.value||files.length){fileError=t('작성 중인 메시지와 첨부를 먼저 보내거나 비운 뒤 수정하세요');paintFiles();return;}
+  if(e.composing||pendingSend()||e.editing||e.input.value||files.length){fileError=t('작성 중인 메시지와 첨부를 먼저 보내거나 비운 뒤 수정하세요');paintFiles();return;}
   sending=true;paintSend();paintQueue(document);
   try {
    await adding;

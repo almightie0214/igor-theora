@@ -5,7 +5,7 @@ import {root} from './rows_dom.mjs';
 import {File} from 'node:buffer';
 import {webcrypto} from 'node:crypto';
 globalThis.File=File;if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
-const records=new Map();let storageFault=false;
+const records=new Map();let storageFault=false,cursorGate=null,draftReadGate=null;
 globalThis.IDBKeyRange={bound:(lower,upper)=>({lower,upper})};
 const database={transaction(){
  const tx={objectStore:()=>({get:key=>op('get',key),openCursor:range=>op('cursor',range),put:(value,key)=>op('put',key,value),delete:key=>op('delete',key)})};
@@ -17,10 +17,16 @@ const database={transaction(){
     const entry=entries[index++];req.result=entry?{key:entry[0],value:structuredClone(entry[1]),continue:()=>setImmediate(finish)}:null;
     req.onsuccess?.();if(entry)return;
    }
-   if(kind==='get')req.result=structuredClone(records.get(key));
+   if(kind==='get'){
+    req.result=structuredClone(records.get(key));
+    if(draftReadGate?.key===key){const gate=draftReadGate;draftReadGate=null;gate.arrived.resolve();gate.release.promise.then(()=>tx.oncomplete?.());return;}
+   }
    if(kind==='put')records.set(key,structuredClone(value));if(kind==='delete')records.delete(key);
    tx.oncomplete?.();
-  };setImmediate(finish);return req;
+  };
+  if(kind==='cursor'&&cursorGate){const gate=cursorGate;cursorGate=null;gate.arrived.resolve();gate.release.promise.then(()=>setImmediate(finish));}
+  else setImmediate(finish);
+  return req;
  };return tx;
 }};
 globalThis.indexedDB={open(name,version){assert.equal(name,'theora-design');assert.equal(version,1);const req={result:database};setImmediate(()=>req.onsuccess?.());return req;}};
@@ -813,7 +819,7 @@ test('request bubbles own sending, uncertainty, rejection and drafts across cont
   const room={chat:{id:chat,title:'요청별'},turns:[],drafts:[]},writes=[],errors=[];
   let controller,reply,arrived,shownChat=chat,shownSource=source;
   const projects=[{id:'alpha',name:'시작',current:true},{id:'beta',name:'다른 출처'}];
-  const draw=async(id=shownChat,from=shownSource)=>{shownChat=id;shownSource=from;location.pathname=id?'/design/'+id:'/design';location.search='?source='+from;await controller.draw(root,id,'stopped',()=>true,{source:from,projects});await controller.chatIdle();};
+  const draw=async(id=shownChat,from=shownSource,idle=true)=>{shownChat=id;shownSource=from;location.pathname=id?'/design/'+id:'/design';location.search='?source='+from;await controller.draw(root,id,'stopped',()=>true,{source:from,projects});if(idle)await controller.chatIdle();};
   const create=()=>{controller=D.create(async path=>path==='/api/design'?{chats:[room.chat],projects}:path==='/api/settings'?config:structuredClone({...room,chat:{...room.chat,id:shownChat}}),async(path,payload,from)=>{
    if(path!=='/design/send')return {status:200};
    writes.push({path,payload:structuredClone(payload),source:from});arrived.resolve();const result=await reply.promise;
@@ -821,8 +827,8 @@ test('request bubbles own sending, uncertainty, rejection and drafts across cont
     return result;
   },async(path,first)=>{if(first?.current())first.adopt();const url=new URL(path,'http://fixture');await draw(Number(url.pathname.split('/').at(-1))||0,url.searchParams.get('source')||'');},error=>errors.push(error.message),()=>draw(),()=>{});};
   const start=()=>{reply=deferred();arrived=deferred();const done=button().onclick();return {done,arrived:arrived.promise,finish:reply.resolve};};
-  const attach=async(name='note.txt')=>{document.getElementById('design-file-input').onchange({target:{files:[new File(['첨부 bytes'],name,{type:'text/plain'})],value:''}});await controller.chatIdle();};
-  create();await draw();return {room,writes,errors,draw,attach,start,idle:()=>controller.chatIdle(),fresh:async()=>{await controller.chatIdle();root.replaceChildren();create();await draw();},retry:async(id,status)=>{reply=deferred();arrived=deferred();const done=action(id).onclick();await arrived.promise;reply.resolve(status);await done;await controller.chatIdle();}};
+  const attach=async(name='note.txt',mime='text/plain')=>{document.getElementById('design-file-input').onchange({target:{files:[new File(['첨부 bytes'],name,{type:mime})],value:''}});await controller.chatIdle();};
+  create();await draw();return {room,writes,errors,draw,attach,start,idle:()=>controller.chatIdle(),fresh:async(idle=true)=>{if(idle)await controller.chatIdle();root.replaceChildren();create();await draw(shownChat,shownSource,idle);},retry:async(id,status)=>{reply=deferred();arrived=deferred();const done=action(id).onclick();await arrived.promise;reply.resolve(status);await done;await controller.chatIdle();}};
  };
  await t.test('handoff shows a spinner and retains identical later text and Blob after 200',async()=>{
   const s=await setup();type('같은 글');await s.attach();const pending=s.start();await pending.arrived;
@@ -845,7 +851,7 @@ test('request bubbles own sending, uncertainty, rejection and drafts across cont
   const s=await setup(0);type('A');let pending=s.start();await pending.arrived;type('B');pending.finish({status:400,error:'A 거절'});await pending.done;
   const a=s.writes[0].payload.request_id;await s.draw(0,'beta');pending=s.start();await pending.arrived;await s.draw(0,'alpha');type('새 작성값');await s.attach();pending.finish({status:200,chat:9,turn:90});await pending.done;await s.idle();
   assert.equal(location.pathname,'/design/9');assert.equal(location.search,'?source=beta');assert.equal(input().value,'새 작성값');assert.equal(records.has(0),false);assert.equal(records.get('beta:9').text,'새 작성값');assert.ok(records.has('send:beta:9:'+a));
-  await s.fresh();assert.equal(local(a).dataset.state,'rejected');assert.equal(records.get('send:beta:9:'+a).source,'alpha');
+  await s.fresh();assert.equal(local(a).dataset.state,'rejected');assert.equal(records.get('send:beta:9:'+a).source,'alpha');assert.equal(records.get('send:beta:9:'+a).chat,0);
  });
  for(const outcome of ['500','connection'])await t.test(outcome+' keeps the original request and blocks fresh sends across restart',async()=>{
   const s=await setup(outcome==='500'?0:7,'beta');type('원래 글');await s.attach();const pending=s.start();await pending.arrived;const sent=s.writes[0],id=sent.payload.request_id;
@@ -860,6 +866,43 @@ test('request bubbles own sending, uncertainty, rejection and drafts across cont
   const s=await setup();type('A');const pending=s.start();await pending.arrived;const id=s.writes[0].payload.request_id;
   await s.draw(8);await s.draw(7);type('B');pending.finish({status:500,error:'미확인'});await pending.done;
   assert.equal(local(id).dataset.state,'uncertain');assert.equal(button().disabled,true);assert.equal(input().value,'B');
+ });
+ for(const chat of [7,0])for(const handoff of ['pending','read'])await t.test('off-screen rejection retains its request beside a decoding draft at key '+chat+' during '+handoff,async()=>{
+  const s=await setup(chat);type('A');await s.attach('A.txt');const pending=s.start();await pending.arrived;const id=s.writes[0].payload.request_id;
+  const bitmap=globalThis.createImageBitmap,arrived=deferred(),release=deferred(),decoded=deferred(),read={key:chat,arrived:deferred(),release:deferred()};
+  globalThis.createImageBitmap=async file=>{
+   if(file.name==='B.png'){arrived.resolve();await release.promise;}
+   const image=await bitmap(file);return {...image,close(){image.close();if(!file.name)decoded.resolve();}};
+  };
+  try {
+   document.getElementById('design-file-input').onchange({target:{files:[new File(['B image'],'B.png',{type:'image/png'})],value:''}});await arrived.promise;
+   await s.draw(8,'alpha',false);if(handoff==='read')draftReadGate=read;
+   pending.finish({status:400,error:'A 거절'});
+   if(handoff==='read'){await read.arrived.promise;release.resolve();await decoded.promise;await flush();read.release.resolve();}
+   await pending.done;
+  }finally{read.release.resolve();draftReadGate=null;release.resolve();globalThis.createImageBitmap=bitmap;await s.idle();}
+  const rejected=records.get('send:'+chat+':'+id);assert.ok(rejected,'the original request must outlive the pending draft writer');assert.equal(rejected.state,'rejected');assert.equal(rejected.payload.text,'A');assert.equal(await rejected.files[0].blob.text(),'첨부 bytes');
+  assert.equal(records.get(chat).text,'');assert.deepEqual(records.get(chat).files.map(f=>f.name),['B.png']);assert.equal(await records.get(chat).files[0].blob.text(),'B image');
+  await s.draw(chat);assert.ok(local(id));assert.match(document.getElementById('design-files').textContent,/B\.png/);assert.equal(input().value,'');
+ });
+ for(const phase of ['cursor','image'])await t.test('Ctrl+Enter waits for '+phase+' restoration before checking pending requests',async()=>{
+  const s=await setup();type('A');await s.attach('A.png','image/png');const pending=s.start();await pending.arrived;const id=s.writes[0].payload.request_id;
+  pending.finish({status:500,error:'미확인'});await pending.done;await s.idle();
+  const bitmap=globalThis.createImageBitmap,arrived=deferred(),release=deferred();
+  if(phase==='cursor')cursorGate={arrived,release};
+  else globalThis.createImageBitmap=async file=>{if(file.name==='A.png'){arrived.resolve();await release.promise;}return bitmap(file);};
+  try {
+   await s.fresh(false);await arrived.promise;type('B');input().onkeydown({key:'Enter',ctrlKey:true,preventDefault(){}});
+  }finally{release.resolve();globalThis.createImageBitmap=bitmap;cursorGate=null;await s.idle();}
+  assert.equal(s.writes.length,1,'restored uncertainty must block a new request id');assert.equal(local(id).dataset.state,'uncertain');assert.equal(button().disabled,true);assert.equal(input().value,'B');assert.equal(records.get(7).text,'B');
+ });
+ await t.test('a pending new-chat request stays locked after re-entry and rejects reversed response ownership',async()=>{
+  const s=await setup(0);type('A');const first=s.start();await first.arrived;
+  await s.draw(8);await s.draw(0);type('B');const second=s.start();
+  second.finish({status:200,chat:9,turn:90,input:{id:90,text:'B',delivery:'queued'}});await second.done;
+  first.finish({status:200,chat:10,turn:100,input:{id:100,text:'A',delivery:'queued'}});await first.done;await s.idle();
+  assert.equal(s.writes.length,1,'re-entry must not admit a second request before the first result');assert.equal(location.pathname,'/design');assert.equal(input().value,'B');assert.equal(records.get(0).text,'B');assert.equal(root.querySelector('[data-thread-turn="100"]'),null);assert.equal(button().disabled,false);
+  s.room.turns=[];const next=s.start();await next.arrived;assert.equal(s.writes.at(-1).payload.chat,0);assert.equal(s.writes.at(-1).payload.text,'B');next.finish({status:200,chat:9,turn:90});await next.done;assert.equal(location.pathname,'/design/9');
  });
  await t.test('400 returns text and Blob only to an empty composer and keeps the reason',async()=>{
   const s=await setup();type('되돌릴 글');await s.attach();const pending=s.start();await pending.arrived;const id=s.writes[0].payload.request_id;pending.finish({status:400,error:'거절 이유'});await pending.done;await s.idle();

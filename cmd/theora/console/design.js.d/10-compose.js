@@ -45,7 +45,7 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
   if(!currentEditor(editor)||editor.editing)return;
   const key=editor.composeKey??composeKey(),value=composeValue(editor.input.value,files);
   const pending=pendingFiles.get(key);if(pending){pending.text=editor.input.value;pending.files=files;}
-  composeTask(db=>composeIO(db,'readwrite',key,value)).catch(()=>{});
+  return composeTask(db=>composeIO(db,'readwrite',key,value)).catch(()=>{});
  }
  async function chatIdle() {
   await editor?.composeLoad;
@@ -72,14 +72,16 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
  const requests=new Map();
  const localRequests=()=>[...requests.values()].filter(r=>r.key===composeKey()).sort((a,b)=>a.at.localeCompare(b.at));
  const uncertainSend=()=>localRequests().some(r=>r.state==='uncertain');
+ const pendingSend=()=>localRequests().some(r=>r.state==='sending'||r.state==='uncertain');
  const sendKey=r=>'send:'+r.key+':'+r.payload.request_id;
  function saveRequest(r) {
-  const value={state:r.state,source:r.source,chat:r.chat,payload:r.payload,files:composeValue('',r.files).files,reason:r.reason,at:r.at};
+  const value={state:r.state,source:r.source,chat:r.payload.chat,payload:r.payload,files:composeValue('',r.files).files,reason:r.reason,at:r.at};
   return composeTask(db=>composeIO(db,'readwrite',sendKey(r),value));
  }
  async function deleteRequest(r) {
   await composeTask(db=>composeIO(db,'readwrite',sendKey(r),null));
   requests.delete(r.payload.request_id);
+  if(currentEditor(editor)&&r.key===composeKey()){paintLocal();paintSend();}
  }
  async function loadRequests(e,key) {
   try {
@@ -96,18 +98,18 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
    for(const value of values) {
     const id=value.payload.request_id;if(requests.has(id))continue;
     const loaded=await Promise.all(value.files.map(f=>readFile(new File([f.blob],f.name,{type:f.mime}))));
-    requests.set(id,{...value,key,files:loaded,state:value.state==='sending'?'uncertain':value.state});
+    if(!requests.has(id))requests.set(id,{...value,key,files:loaded,state:value.state==='sending'?'uncertain':value.state});
    }
    if(currentEditor(e)){reconcileRequests();paintLocal();paintSend();}
   }catch{}
  }
  function reconcileRequests() {
   const ids=new Set((data?.turns||[]).map(turn=>turn.request_id));
-  for(const r of localRequests())if(ids.has(r.payload.request_id))deleteRequest(r).then(()=>{paintLocal();paintSend();}).catch(fail);
+  for(const r of localRequests())if(ids.has(r.payload.request_id))deleteRequest(r).catch(fail);
  }
  async function acceptedCompose(result,r,e) {
   await deleteRequest(r);
-  if(r.chat||!currentEditor(e)||chatID!==0)return;
+  if(r.payload.chat||!currentEditor(e)||chatID!==0)return;
   await e.composeLoad;
   if(!currentEditor(e)||chatID!==0)return;
   const key=r.key,nextKey=composeKey(result.chat,r.source);
@@ -118,7 +120,7 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
   const value=composeValue(e.input.value,files);
   await composeTask(async db=>{await composeIO(db,'readwrite',nextKey,value);await composeIO(db,'readwrite',key,null);});
   for(const other of remaining) {
-   const oldKey=sendKey(other);other.key=nextKey;other.chat=result.chat;
+   const oldKey=sendKey(other);other.key=nextKey;
    await saveRequest(other);await composeTask(db=>composeIO(db,'readwrite',oldKey,null));
   }
  }
