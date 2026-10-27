@@ -53,6 +53,13 @@ func TestTaskGitState(t *testing.T) {
 		t.Run(fmt.Sprintf("move_sync_conflict_%t", valid), func(t *testing.T) { checkMoveSyncConflictRestart(t, valid) })
 	}
 	t.Run("engine_conflict", checkTaskGitConflict)
+	for _, attempt := range []int{1, 2} {
+		t.Run(fmt.Sprintf("head_sync_failed_inherit_%d", attempt), func(t *testing.T) { checkFailedHeadSyncInherit(t, attempt) })
+	}
+	for _, phase := range []string{"before", "after", "changed"} {
+		t.Run("failure_abort_restart_"+phase, func(t *testing.T) { checkFailureAbortRestart(t, phase) })
+	}
+	t.Run("head_sync_prior_abort_inherit", checkHeadSyncPriorAbortInherit)
 	t.Run("interrupted", checkTaskGitInterrupted)
 	t.Run("next_attempt", checkTaskGitNextAttempt)
 	for _, owner := range []bool{true, false} {

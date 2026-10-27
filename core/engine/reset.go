@@ -133,6 +133,37 @@ func (e *Engine) removeTaskTree(ctx context.Context, path, branch string) error 
 	return e.deps.Git.RemoveWorktree(ctx, path, branch)
 }
 
+func (e *Engine) cleanAdoptSource(ctx context.Context, a *attemptState, repo Git, source *treeSource, runs []store.Run) error {
+	previous := *source
+	if err := e.cleanSourceConflict(ctx, a, repo, source, runs); err != nil {
+		return err
+	}
+	events, err := e.deps.Store.Events(ctx, a.runID)
+	if err != nil {
+		return err
+	}
+	aborted := false
+	for _, event := range events {
+		if event.Kind != "note" {
+			continue
+		}
+		var value struct {
+			Abort *sourceAbortNote `json:"task_git_abort"`
+		}
+		if err := json.Unmarshal([]byte(event.Payload), &value); err != nil {
+			return err
+		}
+		if value.Abort != nil && value.Abort.Attempt == source.attempt {
+			aborted = true
+		}
+	}
+	source.commit = previous.commit
+	if !aborted {
+		source.base = previous.base
+	}
+	return nil
+}
+
 func (e *Engine) sourceTransitions(ctx context.Context, a *attemptState, runs []store.Run, attempt int, state *taskGitState, id int64) (*taskGitState, int64, error) {
 	id = applySourceCapture(state, runs, attempt, id)
 	state, id, err := e.sourceAbortState(ctx, a, runs, attempt, state, id)
@@ -219,7 +250,7 @@ func (e *Engine) recordSourceAbort(ctx context.Context, a *attemptState, repo Gi
 
 func (e *Engine) sourceAbortState(ctx context.Context, a *attemptState, runs []store.Run, attempt int, state *taskGitState, after int64) (*taskGitState, int64, error) {
 	for _, run := range runs {
-		if run.ID < after || run.Stage != "prepare" {
+		if run.ID < after || (run.Stage != "prepare" && run.Stage != "implement") {
 			continue
 		}
 		events, err := e.deps.Store.Events(ctx, run.ID)

@@ -345,103 +345,102 @@ func (e *Engine) abortMoveSync(ctx context.Context, a *attemptState, repo Git, n
 		return fmt.Errorf("move %s unexpected operations: %v", path, state.Operations)
 	}
 	target := strings.TrimPrefix(state.Operations[0], "MERGE_HEAD=")
-	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
+	intents, err := e.moveSyncIntents(ctx, a, note.JournalRun)
 	if err != nil {
 		return err
 	}
-	for _, run := range runs {
-		if run.Stage != "prepare" || run.ID < note.JournalRun {
+	for i, intent := range intents {
+		if intent.Head != state.Head || intent.Target != target {
 			continue
 		}
-		events, err := e.deps.Store.Events(ctx, run.ID)
+		synced, err := moveSyncChain(ctx, repo, note, path, state.Head, intents[:i])
 		if err != nil {
 			return err
 		}
-		for _, event := range events {
-			if event.Kind != "note" {
-				continue
-			}
-			matched, err := matchesMoveConflict(event.Payload, note.JournalRun, state.Head, target)
-			if err != nil {
+		if !synced {
+			if err := checkMoveCommit(ctx, repo, note, path, state.Head); err != nil {
 				return err
 			}
-			if matched {
-				if err := checkMoveCommit(ctx, repo, note, path, state.Head); err != nil {
-					return err
-				}
-				return repo.AbortMerge(ctx, path)
-			}
 		}
+		return repo.AbortMerge(ctx, path)
 	}
 	return fmt.Errorf("move %s unexpected operations: %v", path, state.Operations)
 }
 
-func matchesMoveConflict(payload string, journal int64, head, target string) (bool, error) {
-	var value struct {
-		Sync *struct {
-			Journal int64  `json:"journal_run"`
-			Head    string `json:"head"`
-			Target  string `json:"target"`
-			Clean   bool   `json:"clean"`
-		} `json:"inherit_sync_intent"`
-	}
-	if err := json.Unmarshal([]byte(payload), &value); err != nil {
-		return false, err
-	}
-	return value.Sync != nil && value.Sync.Clean && value.Sync.Journal == journal && value.Sync.Head == head && value.Sync.Target == target, nil
+type moveSyncIntent struct {
+	Journal int64  `json:"journal_run"`
+	Head    string `json:"head"`
+	Target  string `json:"target"`
+	Clean   bool   `json:"clean"`
 }
 
-func (e *Engine) checkMoveSync(ctx context.Context, a *attemptState, repo Git, note moveNote, path, head string) (bool, error) {
-	if head == note.Commit {
-		return false, nil
-	}
-	parents, err := repo.CommitParents(ctx, head)
-	if err != nil {
-		return false, err
-	}
-	if len(parents) != 2 {
-		return false, nil
-	}
+func (e *Engine) moveSyncIntents(ctx context.Context, a *attemptState, journal int64) ([]moveSyncIntent, error) {
 	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
+	var intents []moveSyncIntent
 	for _, run := range runs {
-		if run.Stage != "prepare" || run.ID < note.JournalRun {
+		if run.Stage != "prepare" || run.ID < journal {
 			continue
 		}
 		events, err := e.deps.Store.Events(ctx, run.ID)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		for _, event := range events {
 			if event.Kind != "note" {
 				continue
 			}
-			matched, err := matchesMoveSync(event.Payload, note.JournalRun, parents)
-			if err != nil {
-				return false, err
+			var value struct {
+				Sync *moveSyncIntent `json:"inherit_sync_intent"`
 			}
-			if matched {
-				return true, checkCarriedMove(ctx, repo, note, path, parents[0])
+			if err := json.Unmarshal([]byte(event.Payload), &value); err != nil {
+				return nil, err
+			}
+			if value.Sync != nil && value.Sync.Journal == journal && value.Sync.Clean {
+				intents = append(intents, *value.Sync)
 			}
 		}
 	}
-	return false, nil
+	return intents, nil
 }
 
-func matchesMoveSync(payload string, journal int64, parents []string) (bool, error) {
-	var value struct {
-		Sync *struct {
-			Journal int64  `json:"journal_run"`
-			Head    string `json:"head"`
-			Target  string `json:"target"`
-		} `json:"inherit_sync_intent"`
+// Walk recorded intents backwards so every merge is justified in execution order.
+func moveSyncChain(ctx context.Context, repo Git, note moveNote, path, head string, intents []moveSyncIntent) (bool, error) {
+	matched := false
+	for i := len(intents) - 1; i >= 0 && head != note.Commit; i-- {
+		parents, err := repo.CommitParents(ctx, head)
+		if err != nil {
+			return false, err
+		}
+		if len(parents) == 2 && parents[0] == intents[i].Head && parents[1] == intents[i].Target {
+			head, matched = parents[0], true
+		}
 	}
-	if err := json.Unmarshal([]byte(payload), &value); err != nil {
+	if !matched {
+		return false, nil
+	}
+	return true, checkMoveCommit(ctx, repo, note, path, head)
+}
+
+func (e *Engine) checkMoveSync(ctx context.Context, a *attemptState, repo Git, note moveNote, path, head string) (bool, error) {
+	intents, err := e.moveSyncIntents(ctx, a, note.JournalRun)
+	if err != nil {
 		return false, err
 	}
-	return value.Sync != nil && value.Sync.Journal == journal && value.Sync.Head == parents[0] && value.Sync.Target == parents[1], nil
+	matched, err := moveSyncChain(ctx, repo, note, path, head, intents)
+	if err != nil || !matched {
+		return matched, err
+	}
+	dirty, err := repo.Dirty(ctx, path)
+	if err != nil {
+		return true, err
+	}
+	if dirty {
+		return true, fmt.Errorf("move %s tree is dirty", path)
+	}
+	return true, nil
 }
 
 func checkMoveCommit(ctx context.Context, repo Git, note moveNote, path, head string) error {

@@ -259,7 +259,7 @@ func (e *Engine) changedTaskAttempts(ctx context.Context, runs []store.Run) (map
 	return bad, nil
 }
 
-func (e *Engine) inspectTaskSources(ctx context.Context, a *attemptState, runs []store.Run, bad map[int]bool) error {
+func (e *Engine) inspectTaskSources(ctx context.Context, a *attemptState, runs []store.Run, bad map[int]bool, heads map[int]string) error {
 	for attempt := range attemptNumbers(runs, a.task.Attempt) {
 		if bad[attempt] {
 			continue
@@ -304,7 +304,9 @@ func (e *Engine) inspectTaskSources(ctx context.Context, a *attemptState, runs [
 				a.gitChanged = true
 				return err
 			}
+			continue
 		}
+		heads[attempt] = state.Head
 	}
 	return nil
 }
@@ -425,6 +427,10 @@ func (e *Engine) checkPriorTaskGit(ctx context.Context, a *attemptState) error {
 		state = a.gitExpected
 	}
 	if state != nil {
+		state, id, err = e.sourceAbortState(ctx, a, runs, a.task.Attempt, state, id)
+		if err != nil {
+			return err
+		}
 		previous := *state
 		state, err = e.acceptHeadIntent(ctx, a, runs, state, id)
 		if err != nil {

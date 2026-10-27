@@ -201,6 +201,9 @@ func caseInheritRejectsMismatchedHead(t *testing.T) {
 		t.Run("changed_"+kind, func(t *testing.T) { checkMoveChanged(t, kind) })
 	}
 	t.Run("conflict_failure_prepare", checkConflictFailurePrepare)
+	for _, mode := range []string{"merged", "conflict", "during_complete", "dirty", "wrong_target", "wrong_parent"} {
+		t.Run("move_two_sync_"+mode, func(t *testing.T) { checkMoveTwoSync(t, mode) })
+	}
 	inheritRestartCases(t)
 }
 
@@ -301,6 +304,116 @@ func checkMoveRestart(t *testing.T, phase string) {
 	data, err := os.ReadFile(filepath.Join(a.worktree, "kept.txt"))
 	if err != nil || string(data) != "kept" {
 		t.Fatal("lost carried file", string(data), err)
+	}
+}
+
+func checkMoveTwoSync(t *testing.T, mode string) {
+	f, source, a, note := moveFixture(t)
+	advanceMoveFixture(t, f, source, a, "after_owner")
+	moveSyncHead(f, "first.txt", "first\n")
+	first, err := f.e.mergeIfMoved(f.ctx, f.git, a, a.worktree, note.Base, note.JournalRun)
+	if err != nil || first.Outcome != "merged" {
+		t.Fatal("first sync", first, err)
+	}
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	a = f.e.newAttempt(a.task, nil)
+	if err := f.e.openStage(f.ctx, a, "prepare"); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(a.worktree, "kept.txt")
+	if mode == "conflict" || mode == "wrong_target" {
+		target := moveSyncHead(f, "kept.txt", "second\n")
+		intent := map[string]any{"journal_run": note.JournalRun, "head": f.treeHead(a.worktree), "target": target, "clean": true}
+		if err := f.e.writeNote(f.ctx, a.runID, map[string]any{"inherit_sync_intent": intent}); err != nil {
+			t.Fatal(err)
+		}
+		if mode == "wrong_target" {
+			target = moveSyncHead(f, "kept.txt", "other\n")
+		}
+		makeSyncConflict(t, f, a.worktree, file, target)
+	} else {
+		moveSyncHead(f, "second.txt", "second\n")
+		if mode != "during_complete" {
+			second, err := f.e.mergeIfMoved(f.ctx, f.git, a, a.worktree, note.Base, note.JournalRun)
+			if err != nil || second.Outcome != "merged" {
+				t.Fatal("second sync", second, err)
+			}
+		}
+		if mode == "dirty" {
+			if err := os.WriteFile(file, []byte("changed"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if mode == "wrong_parent" {
+			g := f.git.(*fakeGit)
+			g.state.mu.Lock()
+			w := g.state.worktrees[a.worktree]
+			current := g.state.commits[w.head]
+			id := g.state.commit([]string{note.Commit, current.parents[1]}, current.files)
+			g.state.setHead(a.worktree, id)
+			g.state.mu.Unlock()
+		}
+	}
+	assertMoveTwoSyncRestart(t, f, a, note, mode, file)
+}
+
+func assertMoveTwoSyncRestart(t *testing.T, f *fixture, a *attemptState, note moveNote, mode, file string) {
+	head, branch := f.treeHead(a.worktree), f.branchHead(a.branch)
+	before, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	carry, capture, push, remove, abort := len(f.calls("Carry")), len(f.calls("Capture")), len(f.calls("PushCommit")), len(f.calls("RemoveWorktree")), len(f.calls("AbortMerge"))
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	next := f.e.newAttempt(a.task, nil)
+	if err := f.e.openStage(f.ctx, next, "prepare"); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := f.e.completeMove(f.ctx, next, f.git, f.runs("t1"), note)
+	if mode == "merged" || mode == "conflict" {
+		if err != nil || !ok || f.git.PendingMerge(f.ctx, a.worktree) || f.treeHead(a.worktree) != head || len(f.calls("Carry")) != carry {
+			t.Fatal("valid sync restart", mode, ok, err)
+		}
+		return
+	}
+	if mode == "during_complete" {
+		checkCompletedSecondSync(t, f, next, head, carry, ok, err)
+		return
+	}
+	if err == nil || ok || !next.gitChanged {
+		t.Fatal("changed sync accepted", mode, ok, err)
+	}
+	checkMoveSyncUnchanged(t, f, a, file, before, head, branch)
+	checkMoveSyncCalls(t, f, mode, []int{carry, capture, push, remove, abort})
+}
+
+func checkCompletedSecondSync(t *testing.T, f *fixture, a *attemptState, before string, carry int, ok bool, err error) {
+	if err != nil || !ok || f.treeHead(a.worktree) == before || a.base != f.remoteHead() || len(f.calls("Carry")) != carry {
+		t.Fatal("second sync during completion", ok, err)
+	}
+	if f.fileAt(f.treeHead(a.worktree), "second.txt") != "second\n" {
+		t.Fatal("second sync content missing")
+	}
+}
+
+func checkMoveSyncUnchanged(t *testing.T, f *fixture, a *attemptState, file string, before []byte, head, branch string) {
+	after, err := os.ReadFile(file)
+	if err != nil || string(after) != string(before) || f.treeHead(a.worktree) != head || f.branchHead(a.branch) != branch {
+		t.Fatal("changed sync modified", err)
+	}
+}
+
+func checkMoveSyncCalls(t *testing.T, f *fixture, mode string, before []int) {
+	for i, method := range []string{"Carry", "Capture", "PushCommit", "RemoveWorktree", "AbortMerge"} {
+		if len(f.calls(method)) != before[i] {
+			t.Fatal("changed sync was used", mode, method)
+		}
 	}
 }
 

@@ -206,6 +206,12 @@ func (e *Engine) abortConflict(ctx context.Context, a *attemptState) error {
 	if a.conflictTree == nil {
 		return fmt.Errorf("pending merge without conflict continuation")
 	}
+	if a.runID != 0 {
+		source := &treeSource{attempt: a.task.Attempt, path: a.worktree, branch: a.branch}
+		if err := e.recordSourceAbort(ctx, a, repo, source, a.conflictTree.Next); err != nil {
+			return err
+		}
+	}
 	if err := repo.AbortMerge(ctx, a.worktree); err != nil {
 		return err
 	}

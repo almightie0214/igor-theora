@@ -124,7 +124,7 @@ func (e *Engine) adoptTree(ctx context.Context, a *attemptState) (bool, error) {
 
 func (e *Engine) adoptSource(ctx context.Context, a *attemptState, repo Git, runs []store.Run, source *treeSource, prepared bool) (bool, error) {
 	if !prepared {
-		if err := e.cleanSourceConflict(ctx, a, repo, source, runs); err != nil {
+		if err := e.cleanAdoptSource(ctx, a, repo, source, runs); err != nil {
 			return false, err
 		}
 	}
@@ -163,17 +163,18 @@ func (e *Engine) inheritSource(ctx context.Context, a *attemptState, repo Git, r
 	if err != nil {
 		return nil, err
 	}
-	if err := e.inspectTaskSources(ctx, a, runs, bad); err != nil {
+	heads := map[int]string{}
+	if err := e.inspectTaskSources(ctx, a, runs, bad, heads); err != nil {
 		return nil, err
 	}
 	if bad[a.task.Attempt] {
 		a.gitChanged = true
 		return nil, fmt.Errorf("task git state changed: %s", a.worktree)
 	}
-	if source, ok := e.ownedSource(ctx, repo, a.task, a.task.Attempt, runs, a.runID); ok {
+	if source, ok := e.ownedSource(ctx, repo, a.task, a.task.Attempt, runs, a.runID, heads); ok {
 		return source, nil
 	}
-	best := e.bestTaskSource(ctx, a, repo, runs, bad)
+	best := e.bestTaskSource(ctx, a, repo, runs, bad, heads)
 	if best == nil {
 		return nil, nil
 	}
@@ -181,7 +182,7 @@ func (e *Engine) inheritSource(ctx context.Context, a *attemptState, repo Git, r
 		if !seen || attempt == best.attempt || attempt == a.task.Attempt || bad[attempt] {
 			continue
 		}
-		source, ok := e.ownedSource(ctx, repo, a.task, attempt, runs, a.runID)
+		source, ok := e.ownedSource(ctx, repo, a.task, attempt, runs, a.runID, heads)
 		if ok {
 			if err := e.dropSource(ctx, a.task, *source); err != nil {
 				return nil, err
@@ -191,13 +192,13 @@ func (e *Engine) inheritSource(ctx context.Context, a *attemptState, repo Git, r
 	return best, nil
 }
 
-func (e *Engine) bestTaskSource(ctx context.Context, a *attemptState, repo Git, runs []store.Run, bad map[int]bool) *treeSource {
+func (e *Engine) bestTaskSource(ctx context.Context, a *attemptState, repo Git, runs []store.Run, bad map[int]bool, heads map[int]string) *treeSource {
 	var best *treeSource
 	for attempt, seen := range attemptNumbers(runs, a.task.Attempt) {
 		if attempt == a.task.Attempt || !seen || bad[attempt] {
 			continue
 		}
-		source, ok := e.ownedSource(ctx, repo, a.task, attempt, runs, a.runID)
+		source, ok := e.ownedSource(ctx, repo, a.task, attempt, runs, a.runID, heads)
 		if !ok {
 			continue
 		}
@@ -218,12 +219,16 @@ func attemptNumbers(runs []store.Run, current int) map[int]bool {
 	return seen
 }
 
-func (e *Engine) ownedSource(ctx context.Context, repo Git, task graph.Task, attempt int, runs []store.Run, skip int64) (*treeSource, bool) {
+func (e *Engine) ownedSource(ctx context.Context, repo Git, task graph.Task, attempt int, runs []store.Run, skip int64, heads map[int]string) (*treeSource, bool) {
 	path, branch := e.taskTree(task, attempt)
 	if !repo.Confirmed(ctx, path, branch) {
 		return nil, false
 	}
-	commit, base := recordedCommit(runs, attempt, skip)
+	_, base := recordedCommit(runs, attempt, skip)
+	commit, ok := heads[attempt]
+	if !ok {
+		return nil, false
+	}
 	latest := int64(0)
 	for _, run := range runs {
 		if run.Attempt == attempt && run.ID > latest {
