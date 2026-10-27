@@ -55,6 +55,28 @@
    if(Number.isFinite(height)&&height>0)modelKeyboardHeight=height;
   }
  }
+ function dockClearance() {
+  const nav=$('bottom-tabs');
+  if(!nav||nav.parentElement!==$('workspace'))return 0;
+  const height=nav.getBoundingClientRect().height;
+  return Number.isFinite(height)&&height>0?height:0;
+ }
+ function syncDock() {
+  const menu=$('design-model-menu');
+  if(!menu?.matches('[data-docked]'))return;
+  menu.style.setProperty('--dock-offset',dockClearance()+'px');
+ }
+ let dockWatched=false;
+ function watchDock() {
+  if(dockWatched||typeof document.addEventListener!=='function')return;
+  dockWatched=true;
+  // Shell moves the phone nav during the same focus event; read it after that move.
+  const sync=()=>queueMicrotask(syncDock);
+  document.addEventListener('focusin',sync);
+  document.addEventListener('focusout',sync);
+  if(typeof window.addEventListener==='function')window.addEventListener('resize',sync);
+  window.matchMedia?.('(width < 689px)')?.addEventListener?.('change',sync);
+ }
  function modelMenu(open,returnFocus=true) {
   const menu=$('design-model-menu'),button=$('design-model');if(!menu)return;
   if(open){
@@ -69,6 +91,7 @@
     menu.surfaceAnchor=null;
     for(const name of ['top','left','right','bottom','--surface-room'])menu.style.removeProperty(name);
     $('design-text').blur();
+    syncDock();
    }
    menu.hidden=false;menu.showPopover({source:button});button.setAttribute('aria-expanded','true');
    $('design-model-search').value='';paintModelList(true);
@@ -82,6 +105,7 @@
  function bindModels() {
   const button=$('design-model'),search=$('design-model-search'),menu=$('design-model-menu');
   menu.setAttribute('data-place','above');
+  watchDock();
   menu.ontoggle=event=>{
    if(!menu.matches(':popover-open')){
     menu.hidden=true;menu.removeAttribute('data-docked');button.setAttribute('aria-expanded','false');

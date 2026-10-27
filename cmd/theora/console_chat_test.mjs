@@ -616,7 +616,7 @@ test('shell viewport listeners keep an open chat model search and failed scope f
   const nativeFocus=input.focus;
   input.focus=function(){const prior=F.document.activeElement;nativeFocus.call(this);if(prior!==this&&F.document.activeElement===this)this.dispatchEvent({type:'focus'});};
   let blurs=0;
-  input.blur=function(){assert.equal(menu.matches(':popover-open'),false,'blur must precede panel opening');blurs++;if(F.document.activeElement===this)F.document.activeElement=F.document.body;};
+  input.blur=function(){assert.equal(menu.matches(':popover-open'),false,'blur must precede panel opening');blurs++;if(F.document.activeElement===this)F.document.activeElement=F.document.body;this.dispatchEvent({type:'focusout',bubbles:true,relatedTarget:F.document.activeElement});};
   // Delayed native toggle must not pull focus back from a textarea press.
   p.dispatchEvent=function(event){
    if(event.type==='toggle'&&this===menu){queueMicrotask(()=>dispatch.call(this,event));return true;}
@@ -639,6 +639,19 @@ test('shell viewport listeners keep an open chat model search and failed scope f
   button.dispatchEvent({type:'pointerdown'});button.focus();pressModel();await F.flush();
   assert.equal(menu.matches(':popover-open'),true);assert.equal(menu.hasAttribute('data-docked'),true);
   assert.equal(panelHeight(),844-480+'px');assert.ok(blurs>0);assert.notEqual(F.document.activeElement,input);assert.notEqual(F.document.activeElement,search);
+  const nav=$('bottom-tabs');
+  nav.getBoundingClientRect=()=>({height:72,top:772,bottom:844,left:0,right:390,width:390});
+  pressModel();await F.flush();closed();
+  input.focus();input.dispatchEvent({type:'focusin',bubbles:true});await F.flush();
+  assert.equal(nav.parentElement.id,'toolbar-menu','editing focus did not fold the phone nav');
+  pressModel();await F.flush();
+  assert.equal(menu.matches(':popover-open'),true);assert.equal(menu.hasAttribute('data-docked'),true);
+  assert.equal(nav.parentElement.id,'workspace','opening the panel did not restore the phone nav');
+  assert.equal(menu.style.getPropertyValue('--dock-offset'),'72px','panel clearance did not follow the restored nav box');
+  assert.equal(menu.style.getPropertyValue('bottom'),'','an inline bottom ignored the restored nav');
+  search.focus();search.dispatchEvent({type:'focusin',bubbles:true});await F.flush();
+  assert.equal(nav.parentElement.id,'toolbar-menu');assert.equal(menu.style.getPropertyValue('--dock-offset'),'0px');
+  assert.equal(menu.hasAttribute('data-docked'),true);composerKept();
   search.value='sol';search.selectionStart=1;search.selectionEnd=3;search.oninput();key('End');search.focus();
   const phoneActive=search.getAttribute('aria-activedescendant'),phoneReads=F.requests.length,phoneWrites=F.writes.length;
   for(const event of ['resize','scroll']){

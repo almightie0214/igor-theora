@@ -206,8 +206,8 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 #design-model-menu:popover-open{display:flex;flex-direction:column}
 #design-model-list{flex:none}
 #design-model-menu[hidden]{display:none}
-.design-input:has(#design-model-menu[data-docked]){--panel-space:min(var(--panel-height),max(0px,calc(100cqh - 115px)));max-height:calc(100cqh - 52px)}
-#design-model-menu[data-docked]{top:auto;left:calc(var(--view-left,0px) + var(--safe-left));bottom:calc(100% - var(--view-top,0px) - var(--view-height,100dvh));width:calc(var(--view-width,100vw) - var(--safe-left) - var(--safe-right));max-width:none;height:var(--panel-space);max-height:var(--panel-space);box-sizing:border-box;padding-bottom:calc(var(--menu-surface-inset) + var(--safe-bottom));border-radius:var(--r-lg) var(--r-lg) 0 0;overscroll-behavior:contain}
+.design-input:has(#design-model-menu[data-docked]){--panel-space:min(var(--panel-height),max(0px,calc(100cqh - 115px)));max-height:calc(100cqh - 52px);padding-bottom:var(--panel-space)}
+#design-model-menu[data-docked]{top:auto;left:calc(var(--view-left,0px) + var(--safe-left));bottom:calc(100% - var(--view-top,0px) - var(--view-height,100dvh) + var(--dock-offset,0px));width:calc(var(--view-width,100vw) - var(--safe-left) - var(--safe-right));max-width:none;height:var(--panel-space);max-height:var(--panel-space);box-sizing:border-box;padding-bottom:calc(var(--menu-surface-inset) + var(--safe-bottom));border-radius:var(--r-lg) var(--r-lg) 0 0;overscroll-behavior:contain}
 #design-fast{flex:none;align-self:flex-start;margin:var(--sp-1) var(--sp-2)}
 #design-fast:disabled{opacity:.4}
 .design-reasoning{width:auto;max-width:100%;min-width:0;flex:none;flex-wrap:wrap;gap:var(--sp-1);padding:8px}
@@ -316,6 +316,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
  .design-files>*{flex:none}
  .design-input{padding-bottom:calc(4px + var(--panel-space,0px))}
  body:has(#toolbar-menu #bottom-tabs) .design-input{padding-bottom:calc(4px + var(--safe-bottom) + var(--panel-space,0px))}
+ body:has(#toolbar-menu #bottom-tabs) .design-input:has(#design-model-menu[data-docked]){padding-bottom:var(--panel-space)}
  .context-meter{flex:1 1 0;min-width:0;max-width:none;order:1;margin-inline:0}
  .context-line{overflow-x:auto}
  .context-line>*{flex:none}
