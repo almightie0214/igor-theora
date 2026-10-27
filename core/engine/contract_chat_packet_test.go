@@ -74,7 +74,7 @@ func checkChatPacket(t *testing.T) {
 		}
 		last = at
 	}
-	requireText(t, text, "earlier user", "earlier answer", "## open revision 1", "BODY-open", "memory index", "모드: unrestricted", "지정 폴더: "+f.dir+"\n", "메모리 폴더: ", "## Base: "+f.head()[:12]+", 미커밋 변경 1건", "## Message\ncurrent user")
+	requireText(t, text, "네 이름: Theora\n", "earlier user", "Theora: earlier answer\n", "## open revision 1", "BODY-open", "memory index", "모드: unrestricted", "지정 폴더: "+f.dir+"\n", "메모리 폴더: ", "## Base: "+f.head()[:12]+", 미커밋 변경 1건", "## Message\ncurrent user")
 	for _, private := range []string{"PRIVATE-TOOL", "PRIVATE-NOTICE", "BODY-registered"} {
 		if strings.Contains(text, private) {
 			t.Fatal("excluded content entered packet", private, text)

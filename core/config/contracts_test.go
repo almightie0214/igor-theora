@@ -227,9 +227,7 @@ func TestContextWindow(t *testing.T) {
 	path := configHome(t)
 	writeSettingsFile(t, path, `{}`)
 	data := `{"roles":{"reviewer":{"provider":"codex","model":"new-model","effort":"high"}}}`
-	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeSettingsFile(t, path, data)
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatalf("unknown model rejected at load: %v", err)
@@ -342,10 +340,7 @@ func checkAssistantDefaults(t *testing.T) {
 	if got := DefaultAssistant(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("assistant defaults = %#v; want %#v", got, want)
 	}
-	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "core", "design", "11-config.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := assistantData(t, filepath.Join("..", "..", "docs", "core", "design", "11-config.md"))
 	_, section, found := strings.Cut(string(data), "### 11.5 ")
 	if !found {
 		t.Fatal("missing assistant settings section")
@@ -361,6 +356,19 @@ func checkAssistantDefaults(t *testing.T) {
 	cfg, err := Parse(filepath.Join(t.TempDir(), "theora.json"), []byte(block))
 	if err != nil || len(cfg.Unknown) != 0 || !reflect.DeepEqual(cfg.Assistant, want) {
 		t.Fatalf("documented assistant defaults = %#v; error = %v", cfg, err)
+	}
+	for _, tc := range []struct {
+		a    *Assistant
+		want string
+	}{
+		{&Assistant{Name: "  코리스  "}, "코리스"},
+		{&Assistant{Name: " \u2003 "}, "Theora"},
+		{&Assistant{}, "Theora"},
+		{nil, "Theora"},
+	} {
+		if got := AssistantDisplayName(tc.a); got != tc.want {
+			t.Fatalf("display name for %+v = %q; want %q", tc.a, got, tc.want)
+		}
 	}
 }
 
@@ -444,9 +452,7 @@ func assistantFile(t *testing.T) (string, []byte) {
  "tools": { "run_allow": [["go", "test"]] },
  "models": { "shown": ["codex:custom"] }
 }`)
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeSettingsFile(t, path, string(data))
 	return path, data
 }
 
@@ -749,10 +755,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	if err := SaveLimits(path, 16, 95); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := assistantData(t, path)
 	checkLimitsRaw(t, original, data)
 
 	prior, err := os.ReadFile(old)
@@ -825,10 +828,7 @@ func checkSaveChatMinutesKeepsOtherKeys(t *testing.T) {
 	if err := SaveChatMinutes(path, 12); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := assistantData(t, path)
 	before, after := rawFields(t, original), rawFields(t, data)
 	for _, key := range []string{"roles", "limits", "tools"} {
 		if string(before[key]) != string(after[key]) {

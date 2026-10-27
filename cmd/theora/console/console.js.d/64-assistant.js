@@ -73,7 +73,7 @@ async function assistantSettingsAction(action,button) {
   const result=await post(avatarAction?'/settings/assistant/avatar/delete':ruleAction?'/settings/assistant/rule':'/settings/assistant',body);
   if(result.status!==200){
    const folder=result.error?.match(/^folder must be an existing absolute directory: (.*)$/);
-   throw new Error(folder?t("이 폴더를 찾을 수 없습니다: ")+JSON.parse(folder[1]):result.error||t("비서 설정을 저장하지 못했습니다."));
+   throw new Error(folder?t("이 폴더를 찾을 수 없습니다: ")+JSON.parse(folder[1]):result.error||t("대화 설정을 저장하지 못했습니다."));
   }
   const data=await get('/api/settings');state.settings.assistant=data.assistant;state.settings.revision=data.revision;
   if(section!==$('assistant-settings'))return;

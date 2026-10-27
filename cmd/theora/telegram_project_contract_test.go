@@ -704,7 +704,7 @@ func telegramProjectAlways(t *testing.T, b *telegramBot, home, other *store.Stor
 		t.Fatal(asks)
 	}
 	record(fmt.Sprintf("assistant-ask:%d:1", run), 104)
-	send(104, 204, "항상", telegramAssistantCard(asks[0]))
+	send(104, 204, "항상", telegramAssistantCard(asks[0], "Theora"))
 	decision, err := other.AssistantDecision(ctx, run, 1)
 	if err != nil || decision != "always" {
 		t.Fatal(decision, err)

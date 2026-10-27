@@ -9,10 +9,10 @@ export function assistantFolder(folder) {
  return `<div class="row assistant-folder"><input class="mono" data-assistant-folder aria-label="${esc(t('작업 폴더'))}" value="${esc(folder)}" readonly>${actionButton(t('삭제'),'assistant-folder-delete')}</div>`;
 }
 export function assistantPhoto(a) {
- return `<span class="assistant-photo">${a?.avatar?`<img src="/api/assistant/avatar?v=${encodeURIComponent(a.avatar)}" alt="${esc(a.name||t('비서'))}">`:icons.chat}</span>`;
+ return `<span class="assistant-photo">${a?.avatar?`<img src="/api/assistant/avatar?v=${encodeURIComponent(a.avatar)}" alt="${esc(a.name||'Theora')}">`:icons.chat}</span>`;
 }
 export function assistantIdentity(a) {
- return assistantPhoto(a)+`<span data-user>${esc(a?.name||t('비서'))}</span>`;
+ return assistantPhoto(a)+`<span data-user>${esc(a?.name||'Theora')}</span>`;
 }
 export function assistantRules(rules) {
  return rules.map((r,i)=>{
@@ -24,7 +24,7 @@ export function assistantRules(rules) {
 export function assistantSettings(a) {
  const modes=[['sandbox',t('안전 모드 (권장)'),t('파일은 작업 폴더 안에서만 바로 고치고, 밖은 행동 판정을 거칩니다. 명령은 보통 작업 폴더에만 쓸 수 있는 보호 상자 안에서 실행합니다. 보호 상자 밖 실행은 아래 규칙대로 허락·질문·차단합니다.')],['unrestricted',t('자유 모드'),t('파일을 어디서든 바로 고칩니다. 명령도 보호 상자 없이 실행합니다.')]];
  return `<section class="settings-section" id="assistant-settings"><h2>${t('대화')}</h2>
- <h3>${t('프로필')}</h3><div class="row assistant-profile"><div id="assistant-profile-photo">${assistantPhoto(a)}</div>${actionButton(t('사진 바꾸기'),'assistant-avatar-pick')}${actionButton(t('사진 삭제'),'assistant-avatar-delete',a.avatar?'':'disabled')}<input id="assistant-avatar" type="file" accept="image/png,image/jpeg,image/webp" hidden></div><label>${t('이름')}<input id="assistant-name" placeholder="${esc(t('비서'))}" maxlength="20" value="${esc(a.name||'')}"></label>
+ <h3>${t('프로필')}</h3><div class="row assistant-profile"><div id="assistant-profile-photo">${assistantPhoto(a)}</div>${actionButton(t('사진 바꾸기'),'assistant-avatar-pick')}${actionButton(t('사진 삭제'),'assistant-avatar-delete',a.avatar?'':'disabled')}<input id="assistant-avatar" type="file" accept="image/png,image/jpeg,image/webp" hidden></div><label>${t('이름')}<input id="assistant-name" placeholder="Theora" maxlength="20" value="${esc(a.name||'')}"></label>
  <h3>${t('새 대화 기본 범위')}</h3><div id="assistant-mode" class="assistant-modes">${modes.map(([value,title,note])=>`<label><input type="radio" name="assistant-mode" value="${value}" ${a.mode===value?'checked':''}><strong>${title}</strong><span>${note}</span></label>`).join('')}</div><p>${t('명령과 MCP 쓰기 도구는 어느 모드든 아래 규칙대로 허락·질문·차단합니다. MCP 읽기 도구는 묻지 않고 씁니다. 큰 파일 쓰기와 외부 글을 읽은 뒤의 행동은 이번 턴의 요청과 실행할 행동만 보는 판정을 거칩니다. 매번 묻기 규칙, 판정 실패, 판정 입력에 다 담지 못한 쓰기, 외부 글을 읽은 뒤의 메모리 쓰기는 직접 승인받습니다.')}</p>
  <h3>${t('작업 폴더')}</h3><div id="assistant-folders">${(a.folders||[]).map(assistantFolder).join('')}</div><div class="row assistant-folder"><label>${t('폴더 경로 붙여넣기 (예: D:\\문서\\메모)')}<input id="assistant-folder-new" placeholder="${esc(t('폴더 경로 붙여넣기'))}"></label>${actionButton(t('추가'),'assistant-folder-add')}</div>
  <h3>${t('외부 글 경계')}</h3><p>${t('웹 페이지·메일 같은 외부 글에 숨은 지시가 있으면 주입 의심으로 표시해 자료로만 넘기고, 그 글을 읽은 뒤의 행동은 판정합니다. 엄격할수록 더 자주 걸립니다.')}</p><label class="effort-control"><input id="assistant-threshold" type="range" min="0" max="2" step="1" value="1" data-current="${esc(a.detect_threshold)}" aria-label="${esc(t('외부 글 경계'))}"><output id="assistant-threshold-note"></output></label><p>${t('엄격 · 보통 · 느슨')}</p>${actionButton(t('저장'),'assistant-save')}

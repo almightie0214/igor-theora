@@ -58,7 +58,7 @@ func caseAssistantTurn(t *testing.T) {
 	finishDesigner(t, f)
 	one, two := awaitSignal(t, f.waitCtx, requests), awaitSignal(t, f.waitCtx, requests)
 	requireText(t, one.Instructions, "personal PC assistant", "Use absolute paths for PC file tools", "MEMORY.md")
-	requireText(t, one.Items[0].Text, "# Conversation", "# Memory", "기억: facts.md", "# Turn\n네 이름: 비서\n", "첫 사용자", "끼어든 사용자")
+	requireText(t, one.Items[0].Text, "# Conversation", "# Memory", "기억: facts.md", "# Turn\n네 이름: Theora\n", "첫 사용자", "끼어든 사용자")
 	requireText(t, briefJSON(two.Items), "TOOL-OUTPUT-PRIVATE")
 	if row := readDesignTurn(t, f, first); row.Answer != "첫 답" || strings.Contains(one.Items[0].Text, store.DesignSteeredText) {
 		t.Fatal(row)
@@ -79,7 +79,7 @@ func caseAssistantTurn(t *testing.T) {
 	f.tick()
 	finishDesigner(t, f)
 	next := awaitSignal(t, f.waitCtx, requests)
-	requireText(t, next.Items[0].Text, "# Turn\n네 이름: 나래\n", "첫 사용자", "첫 답", "두 번째 사용자")
+	requireText(t, next.Items[0].Text, "# Turn\n네 이름: 나래\n", "첫 사용자", "나래: 첫 답\n", "두 번째 사용자")
 	if len(next.Items) != 1 || strings.Contains(briefJSON(next.Items), "TOOL-OUTPUT-PRIVATE") || strings.Contains(briefJSON(next.Items), `"function_call"`) {
 		t.Fatal("prior tools leaked", next.Items)
 	}

@@ -18,6 +18,7 @@ func TestTelegramChat(t *testing.T) {
 	testHome(t)
 	t.Run("InputAndDelete", telegramChatInput)
 	t.Run("Approval", telegramChatApproval)
+	t.Run("ApprovalNames", telegramChatApprovalNames)
 	t.Run("ContextCommands", telegramChatContext)
 	t.Run("ScopeDefaults", telegramChatScope)
 	t.Run("Formatting", telegramChatFormatting)
@@ -205,8 +206,8 @@ func telegramChatPlainCard(t *testing.T, card consoleRow) {
 func telegramChatApproval(t *testing.T) {
 	testHome(t)
 	for _, tc := range []struct{ name, state, text, want, reply string }{
-		{"allow", "", "승인", "allow", "비서 승인을 기록했습니다"},
-		{"deny", "", "거부", "deny", "비서 거부을 기록했습니다"},
+		{"allow", "", "승인", "allow", "Theora 승인 결정 기록: 승인"},
+		{"deny", "", "거부", "deny", "Theora 승인 결정 기록: 거부"},
 		{"closed", "closed", "승인", "closed", "만료됨"},
 		{"decided", "deny", "승인", "deny", "이미 처리됨"},
 		{"closed old title", "closed", "승인", "closed", "만료됨"},
@@ -229,7 +230,7 @@ func telegramChatApproval(t *testing.T) {
 				t.Fatal(api.sends)
 			}
 			card := api.sends[0]["text"].(string)
-			if !strings.HasPrefix(card, "🔐 비서 승인 요청\n") || !strings.Contains(card, "항상") {
+			if !strings.HasPrefix(card, "🔐 Theora 승인 요청\n") || !strings.Contains(card, "항상") {
 				t.Fatal(card)
 			}
 			if tc.state != "" {
@@ -242,7 +243,7 @@ func telegramChatApproval(t *testing.T) {
 			}
 			switch tc.name {
 			case "closed old title":
-				card = strings.Replace(card, "🔐 비서 승인 요청\n", "🔐 비서 승인 요청 (10분)\n", 1)
+				card = strings.Replace(card, "🔐 Theora 승인 요청\n", "🔐 비서 승인 요청 (10분)\n", 1)
 			case "decided truncated":
 				card = telegramAssistantConsole
 			}
@@ -270,6 +271,101 @@ func telegramChatApproval(t *testing.T) {
 			}
 		})
 	}
+}
+
+func telegramNoticeNames(t *testing.T) {
+	for _, name := range []string{"", "코리스"} {
+		t.Run(name, func(t *testing.T) {
+			testHome(t)
+			b, s, api := newTelegramTest(t)
+			telegramBind(t, b, s)
+			designOK(t, config.SaveAssistantSettings(settingsPath(), name, "sandbox", nil, 0.8, nil))
+			assistantConsoleAsk(t, s, time.Now())
+			designOK(t, b.notify(t.Context(), s))
+			want := name
+			if want == "" {
+				want = "Theora"
+			}
+			blocked := api.sends[1]["text"].(string)
+			if blocked != "⚠ "+want+": 주입 의심 내용을 표시해 넘겼습니다: <img src=x>" {
+				t.Fatal(blocked)
+			}
+			b.accept(t.Context(), s, b.session, telegramUpdate{Message: &telegramMessage{ID: 10, Chat: telegramChat{ID: 42}, Text: "/help"}})
+			help := api.sends[len(api.sends)-1]["text"].(string)
+			if !strings.Contains(help, "넘김 처리·"+want+" 답 메시지에 답장하면 해당 대화로 이어집니다") {
+				t.Fatal(help)
+			}
+		})
+	}
+}
+
+func telegramChatApprovalNames(t *testing.T) {
+	for _, rule := range []bool{false, true} {
+		for _, kind := range []string{"named", "renamed", "old", "bad prefix", "missing footer", "long", "unlinked"} {
+			t.Run(fmt.Sprintf("%t/%s", rule, kind), func(t *testing.T) {
+				telegramChatApprovalName(t, rule, kind)
+			})
+		}
+	}
+}
+
+func telegramChatApprovalName(t *testing.T, rule bool, kind string) {
+	testHome(t)
+	b, s, api := newTelegramTest(t)
+	telegramBind(t, b, s)
+	ctx, at := t.Context(), time.Now()
+	designOK(t, config.SaveAssistantSettings(settingsPath(), "코리스", "sandbox", nil, 0.8, nil))
+	_, _, run := assistantConsoleAsk(t, s, at)
+	ask := store.AssistantAsk{Seq: 2, At: at, Kind: "run", Argv: []string{"echo", "hello"}}
+	if rule {
+		ask.Rule = &store.AssistantRule{Kind: "run", Target: []string{"echo"}, Action: "allow"}
+	}
+	if kind == "long" {
+		ask.Reason = strings.Repeat("긴", 4000)
+	}
+	assistantNote(t, s, run, map[string]any{"assistant_ask": ask}, at)
+	designOK(t, b.notify(ctx, s))
+	card := api.sends[1]["text"].(string)
+	if !strings.HasPrefix(card, "🔐 코리스 승인 요청") {
+		t.Fatal(card)
+	}
+	card = telegramChatSentCard(card, kind)
+	if kind == "renamed" {
+		designOK(t, config.SaveAssistantSettings(settingsPath(), "다른이름", "sandbox", nil, 0.8, nil))
+	}
+	message := int64(2)
+	if kind == "unlinked" {
+		message = 999
+	}
+	text, handled := b.assistantReply(ctx, s, b.project, &telegramMessage{Text: "거부", Chat: telegramChat{ID: 42}, Reply: &telegramMessage{ID: message, Text: card}})
+	decision, err := s.AssistantDecision(ctx, run, 2)
+	designOK(t, err)
+	valid := map[string]bool{"named": true, "renamed": true, "old": true}[kind]
+	if (decision == "deny") != valid || handled != (kind != "unlinked") {
+		t.Fatal(kind, decision, handled, text)
+	}
+	name := "코리스"
+	if kind == "renamed" {
+		name = "다른이름"
+	}
+	if valid && text != name+" 승인 결정 기록: 거부" {
+		t.Fatal(text)
+	}
+	if !valid && handled && text != "콘솔에서 결정하세요" {
+		t.Fatal(text)
+	}
+}
+
+func telegramChatSentCard(card, kind string) string {
+	switch kind {
+	case "old":
+		card = strings.Replace(card, "코리스", "비서", 1)
+	case "bad prefix":
+		card = strings.Replace(card, "🔐 ", "🔧 ", 1)
+	case "missing footer":
+		card = strings.Split(card, "\n")[0]
+	}
+	return card
 }
 
 func telegramChatContext(t *testing.T) {
@@ -323,7 +419,7 @@ func telegramChatContext(t *testing.T) {
 
 func caseTelegramAssistantCards(t *testing.T) {
 	testHome(t)
-	_, s, _, h := assistantConsole(t)
+	project, s, _, h := assistantConsole(t)
 	ctx, at := context.Background(), time.Now()
 	chat, err := s.TelegramChat(ctx, "sandbox", nil, at)
 	designOK(t, err)
@@ -337,7 +433,7 @@ func caseTelegramAssistantCards(t *testing.T) {
 		id, err := s.AcceptAssistantTelegram(ctx, 42, int64(i+1), "사용자", "", "sandbox", nil, at)
 		designOK(t, err)
 		designOK(t, s.AnswerDesignTurn(ctx, id, 0, answer, store.DesignTurnMeta{Notice: notice}, at))
-		notices, err := telegramAssistantNotices(ctx, s, 42, at)
+		notices, err := telegramAssistantNotices(ctx, s, project, 42, at)
 		designOK(t, err)
 		want := notice
 		if answer != "" {
@@ -363,7 +459,7 @@ func caseTelegramAssistantCards(t *testing.T) {
 		{store.AssistantAsk{Kind: "write", Tool: "edit_file", Old: "before", New: "after"}, []string{"고치기", "old: before", "new: after"}},
 		{store.AssistantAsk{Kind: "write", Tool: "delete_file"}, []string{"지우기"}},
 	} {
-		text := telegramAssistantCard(tc.ask)
+		text := telegramAssistantCard(tc.ask, "Theora")
 		for _, part := range tc.parts {
 			if !strings.Contains(text, part) {
 				t.Fatal(text, part)

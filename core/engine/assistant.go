@@ -17,7 +17,6 @@ import (
 )
 
 const assistantInterrupted = "이 요청은 중간에 멈췄습니다(엔진 재시작·연결 오류 등). 이미 한 일은 위 기록을 보고, 필요하면 다시 말해 주세요."
-const assistantDisabled = "비서가 꺼져 있습니다. 콘솔 설정에서 켜세요."
 
 func assistantUndo(project string, turn int64) string {
 	return filepath.Join(project, ".theora", "assistant", "undo", strconv.FormatInt(turn, 10))
@@ -220,13 +219,13 @@ func assistantContextTurns(turns []store.DesignTurn, id int64) []store.DesignTur
 	return blocks
 }
 
-func assistantTurnBlock(turn store.DesignTurn) string {
+func assistantTurnBlock(turn store.DesignTurn, name string) string {
 	block := fmt.Sprintf("\n사용자: %s\n", turn.Text)
 	for _, file := range turn.Attachments {
 		block += "첨부: " + file.Name + "\n"
 	}
 	if turn.Answer != "" {
-		block += "비서: " + turn.Answer + "\n"
+		block += name + ": " + turn.Answer + "\n"
 	}
 	if len(turn.Decision) != 0 {
 		block += "결정 카드: " + string(turn.Decision) + "\n"
@@ -234,7 +233,7 @@ func assistantTurnBlock(turn store.DesignTurn) string {
 	return block
 }
 
-func assistantConversation(turns []store.DesignTurn, id int64) string {
+func assistantConversation(turns []store.DesignTurn, id int64, name string) string {
 	kept := assistantContextTurns(turns, id)
 	prefix := ""
 	var blocks, missed []string
@@ -247,7 +246,7 @@ func assistantConversation(turns []store.DesignTurn, id int64) string {
 			missed = append(missed, line)
 			continue
 		}
-		blocks = append(blocks, assistantTurnBlock(turn))
+		blocks = append(blocks, assistantTurnBlock(turn, name))
 	}
 	if len(missed) > 0 {
 		prefix += "## 답하지 못한 메시지\n" + strings.Join(missed, "")

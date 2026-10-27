@@ -39,7 +39,7 @@ func checkRegistrationContext(t *testing.T, f *fixture, turn, row store.DesignTu
 	_, turns, err := f.db.DesignChat(f.ctx, turn.ChatID)
 	designOK(t, err)
 	packet := chatPacket(t, f, turn)
-	requireText(t, packet+assistantConversation(turns, 0), row.Answer, "依頼した設計者の回答")
+	requireText(t, packet+assistantConversation(turns, 0, "Theora"), row.Answer, "依頼した設計者の回答")
 	if strings.Contains(packet, row.Notice) || strings.Contains(packet, "리뷰를 시작합니다") {
 		t.Fatal("registration notice in context", packet)
 	}

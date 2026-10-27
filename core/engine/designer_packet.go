@@ -59,7 +59,7 @@ func (e *Engine) designMessage(ctx context.Context, runID int64, turn store.Desi
 		heading = "##"
 		files = designHistoryFiles(files, nil, turn.ID)
 	}
-	if err := writeDesignContext(&out, chat, history, turn.ID, chain, continuing); err != nil {
+	if err := writeDesignContext(&out, chat, history, turn.ID, chain, continuing, name); err != nil {
 		return "", nil, err
 	}
 	out.WriteString("\n" + heading + " Draft\n")
@@ -101,13 +101,13 @@ func designImages(files []store.DesignAttachment, included map[int64]bool) []cod
 	return images
 }
 
-func writeDesignContext(out *strings.Builder, chat store.DesignChat, history []store.DesignTurn, current int64, chain *designChain, continuing bool) error {
+func writeDesignContext(out *strings.Builder, chat store.DesignChat, history []store.DesignTurn, current int64, chain *designChain, continuing bool, name string) error {
 	if continuing {
 		out.WriteString("# Turn\n")
 		history = designUncarried(history, chain.Turns)
 		if len(history) > 0 {
 			out.WriteString("\n## 그 사이 대화\n")
-			out.WriteString(assistantConversation(history, current))
+			out.WriteString(assistantConversation(history, current, name))
 		}
 	} else {
 		fmt.Fprintf(out, "# Chat\n%d — %s\n", chat.ID, chat.Title)
@@ -116,7 +116,7 @@ func writeDesignContext(out *strings.Builder, chat store.DesignChat, history []s
 		}
 		chain.Checkpoint = designCheckpointHash(chat.Checkpoint)
 		out.WriteString("\n# Conversation\n")
-		out.WriteString(assistantConversation(history, current))
+		out.WriteString(assistantConversation(history, current, name))
 	}
 	for _, row := range history {
 		chain.Turns = append(chain.Turns, row.ID)

@@ -76,7 +76,7 @@ assert.ok(document.querySelector('.design-group-head [data-chat-new]'));assert.o
 assert.ok(calls.some(c=>c.path==='/api/design/1'));
 const answerHeads=document.querySelectorAll('.design-heading .assistant-answer-heading');
 assert.ok(answerHeads.length>=1);
-for(const head of answerHeads){assert.equal(head.querySelector('[data-user]').textContent,'비서');assert.ok(head.querySelector('.assistant-photo'));assert.ok(head.querySelector('svg'));}
+for(const head of answerHeads){assert.equal(head.querySelector('[data-user]').textContent,'Theora');assert.equal(head.getAttribute('aria-label'),'Theora');assert.ok(head.querySelector('.assistant-photo'));assert.ok(head.querySelector('svg'));}
 for(const answer of document.querySelectorAll('.design-answer'))assert.ok(answer.querySelector('.assistant-photo svg'),'the answer column keeps the shared profile icon');
 let card=document.querySelector('.assistant-ask');
 const source=run('assistantStreams.find(s=>s.path.startsWith("/api/design/stream/"))');assert.ok(source,'assistant did not open the shared stream');
@@ -215,3 +215,23 @@ assert.equal(calls.filter(c=>c.path==='/design/model').at(-1).body.chat,0,'new r
 await move('/design/1');
 assert.equal($('design-model').value,'codex:second');assert.equal($('design-model').designModel.effort,'low');assert.equal($('design-fast').getAttribute('aria-pressed'),'true');
 console.log('PASS room model: last-pick new room, no Default, immediate serialized model/effort/Fast saves including chat 0, first-send snapshot and persisted assistant selection on re-entry');
+
+for(const name of ['', '코리스']) {
+ await move('/tasks');
+ const expected=name||'Theora';
+ run(`{const profileNetwork=assistantNetwork;assistantNetwork=async(path,options)=>{const response=await profileNetwork(path,options);if(path!=='/api/settings')return response;const data=await response.json();data.assistant={...data.assistant,name:${JSON.stringify(name)},avatar:'profile-photo'};return {...response,text:async()=>JSON.stringify(data),json:async()=>data};};}`);
+ run(`Object.assign(design,(()=>{${designCode}\nreturn create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);})());`);
+ await move('/design/1');
+ const heading=document.querySelector('.design-heading .assistant-answer-heading');
+ assert.equal(heading.querySelector('[data-user]').textContent,expected);
+ assert.equal(heading.getAttribute('aria-label'),expected);
+ assert.equal(heading.querySelector('img').getAttribute('alt'),expected);
+ for(const answer of document.querySelectorAll('.design-answer'))assert.equal(answer.querySelector('.assistant-photo img').getAttribute('alt'),expected);
+ assert.doesNotMatch(heading.textContent,/비서/);
+ const settings=document.createElement('div');
+ settings.innerHTML=run(`V.assistantSettings({name:${JSON.stringify(name)},avatar:'profile-photo',mode:'sandbox'})`);
+ assert.equal(settings.querySelector('#assistant-name').getAttribute('placeholder'),'Theora');
+ assert.equal(settings.querySelector('#assistant-name').value,name);
+ assert.equal(settings.querySelector('#assistant-profile-photo img').getAttribute('alt'),expected);
+}
+console.log('PASS display name: chat heading, accessible name, heading/answer photo alt and settings profile use configured name or Theora; name placeholder is Theora');

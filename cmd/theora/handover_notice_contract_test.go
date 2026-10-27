@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -39,6 +40,7 @@ func TestHandoverNotice(t *testing.T) {
 	for _, state := range []string{"first sent", "first continued", "done before finish", "later sent", "external tell", "paused", "paused sent", "paused external", "paused resolved", "closed sent"} {
 		t.Run("outcome/"+state, func(t *testing.T) { handoverNoticeOutcome(t, state) })
 	}
+	t.Run("outcome/paused named", handoverNoticePausedName)
 	for _, kind := range []string{"question", "gate"} {
 		for _, opened := range []bool{false, true} {
 			t.Run(fmt.Sprintf("suppression/%s/%t", kind, opened), func(t *testing.T) { handoverNoticeSuppression(t, kind, opened) })
@@ -54,7 +56,7 @@ func handoverNoticeOutcome(t *testing.T, state string) {
 	ref := graph.TaskRef{GoalID: "g", ID: "t"}
 	task, err := s.Task(ctx, ref)
 	designOK(t, err)
-	notices, err := telegramHandoverNotice(ctx, s, task, state == "closed sent")
+	notices, err := telegramHandoverNotice(ctx, s, task, state == "closed sent", b.project)
 	designOK(t, err)
 	want := map[string]bool{"first sent": true, "first continued": true, "done before finish": true, "paused": true}[state]
 	if len(notices) != boolCount(want) {
@@ -77,7 +79,7 @@ func handoverNoticeOutcome(t *testing.T, state string) {
 		}
 		return
 	}
-	if !strings.HasPrefix(notices[0].key, "handover-paused:") || !strings.Contains(notices[0].text, "비서 대화가 멈췄습니다\n사람 선택") {
+	if !strings.HasPrefix(notices[0].key, "handover-paused:") || !strings.Contains(notices[0].text, "Theora 대화가 멈췄습니다\n사람 선택") {
 		t.Fatal(notices)
 	}
 	handoverNoticeSendReply(t, b, s, 1, 77, "다시 처리해")
@@ -88,7 +90,7 @@ func handoverNoticeOutcome(t *testing.T, state string) {
 	}
 	designOK(t, s.AnswerDesignTurn(ctx, turn.ID, 0, "처리했습니다", store.DesignTurnMeta{}, at))
 	designOK(t, s.SaveTelegramMessage(ctx, store.TelegramMessage{Key: fmt.Sprintf("handover-told:%d", turn.ID), SentAt: at}))
-	notices, err = telegramHandoverNotice(ctx, s, task, false)
+	notices, err = telegramHandoverNotice(ctx, s, task, false, b.project)
 	designOK(t, err)
 	if len(notices) != 1 || notices[0].key != "handover-sent:"+strings.TrimPrefix(key, "handover:") {
 		t.Fatal(notices)
@@ -97,6 +99,21 @@ func handoverNoticeOutcome(t *testing.T, state string) {
 	designOK(t, err)
 	if len(api.sends) != 2 {
 		t.Fatal("finished turn after pause did not report", api.sends)
+	}
+}
+
+func handoverNoticePausedName(t *testing.T) {
+	testHome(t)
+	b, s, api := newTelegramTest(t)
+	telegramBind(t, b, s)
+	designOK(t, config.SaveAssistantSettings(settingsPath(), "코리스", "sandbox", nil, 0.8, nil))
+	at := time.Now()
+	handoverNoticeOutcomeState(t, b, s, "paused", at)
+	source := consoleProjectSource{Path: b.project}
+	more, err := b.notifyProject(t.Context(), s, source)
+	designOK(t, err)
+	if !more || len(api.sends) != 1 || !strings.Contains(api.sends[0]["text"].(string), "코리스 대화가 멈췄습니다\n사람 선택") {
+		t.Fatal(more, api.sends)
 	}
 }
 
@@ -417,7 +434,7 @@ func handoverNoticeChanged(t *testing.T, state string) {
 	done := make(chan error, 1)
 	task, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
 	designOK(t, err)
-	notices, err := telegramHandoverNotice(ctx, s, task, false)
+	notices, err := telegramHandoverNotice(ctx, s, task, false, b.project)
 	designOK(t, err)
 	go func() { _, err := b.sendNotice(ctx, s, notices[0], cfg, session); done <- err }()
 	handoverNoticeExpire(t, s, turn, state)
@@ -458,7 +475,7 @@ func handoverNoticeBehindReply(t *testing.T, state string, held bool) {
 	designOK(t, s.AnswerDesignTurn(ctx, turn.ID, 0, "원인", store.DesignTurnMeta{}, time.Now()))
 	task, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
 	designOK(t, err)
-	notices, err := telegramHandoverNotice(ctx, s, task, false)
+	notices, err := telegramHandoverNotice(ctx, s, task, false, b.project)
 	designOK(t, err)
 	if len(notices) != 1 {
 		t.Fatal(notices)
@@ -551,7 +568,7 @@ func handoverNoticeInbox(t *testing.T) {
 	read := func() []consoleRow {
 		tasks, err := s.Tasks(ctx, "g")
 		designOK(t, err)
-		d := &consoleData{}
+		d := &consoleData{Project: consoleRow{"path": b.project}}
 		designOK(t, consoleActionInbox(ctx, s, d, tasks, map[string]bool{}))
 		var rows []consoleRow
 		for _, row := range d.Inbox {
@@ -566,8 +583,17 @@ func handoverNoticeInbox(t *testing.T) {
 	}
 	designOK(t, s.AnswerDesignTurn(ctx, turn.ID, 0, "원인\n답안\n셋째 줄", store.DesignTurnMeta{}, time.Now()))
 	rows := read()
-	if len(rows) != 1 || rows[0]["chat"] != turn.ChatID || rows[0]["key"] != key || rows[0]["goal"] != "g" || rows[0]["task"] != "t" || rows[0]["title"] != "T-5 | task" || rows[0]["text"] != "원인\n답안" {
+	if len(rows) != 1 {
 		t.Fatal(rows)
+	}
+	for field, want := range (consoleRow{"chat": turn.ChatID, "key": key, "goal": "g", "task": "t", "title": "T-5 | task", "text": "원인\n답안", "assistant_name": "Theora"}) {
+		if rows[0][field] != want {
+			t.Fatal(field, rows[0][field], want)
+		}
+	}
+	designOK(t, config.SaveAssistantSettings(settingsPath(), "코리스", "sandbox", nil, 0.8, nil))
+	if rows := read(); len(rows) != 1 || rows[0]["assistant_name"] != "코리스" {
+		t.Fatal("inbox display name did not follow settings", rows)
 	}
 	designOK(t, s.DeleteDesignChat(ctx, turn.ChatID))
 	if rows := read(); len(rows) != 0 {

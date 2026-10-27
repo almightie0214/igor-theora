@@ -23,6 +23,7 @@ func TestChatCheckpoint(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 
 	t.Run("automatic and queued", checkChatCheckpointAuto)
+	t.Run("display name budget", checkChatCheckpointNameBudget)
 	t.Run("manual merge taint reset", checkChatCheckpointManual)
 	t.Run("failures", checkChatCheckpointFailures)
 	t.Run("compact restart", checkChatCompactRestart)
@@ -62,7 +63,7 @@ func checkChatCheckpointAuto(t *testing.T) {
 	packets := make(chan string, 3)
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if agent.CheckpointRequest(req) {
-			requireText(t, req.Items[0].Text, "history user 0", "history user 1")
+			requireText(t, req.Items[0].Text, "history user 0", "history user 1", "Theora: ")
 			if strings.Contains(req.Items[0].Text, "delayed queued user") || strings.Contains(req.Items[0].Text, "history user 2") {
 				t.Error("summary included unselected turns")
 			}
@@ -103,6 +104,34 @@ func checkChatCheckpointAuto(t *testing.T) {
 	}
 }
 
+func checkChatCheckpointNameBudget(t *testing.T) {
+	for _, name := range []string{"", strings.Repeat("별", 20)} {
+		t.Run(fmt.Sprintf("name length %d", len([]rune(name))), func(t *testing.T) {
+			f, chat := newAssistantFixture(t)
+			f.writeSettings(fmt.Sprintf(`{"assistant":{"name":%q,"mode":"sandbox","folders":[],"rules":[],"detect_threshold":0.8}}`, name))
+			for i := 0; i < 2; i++ {
+				turn := queueDesign(t, f, chat, "a")
+				completeChatInput(t, f, turn, strings.Repeat("答", 19920), false)
+			}
+			turn := queueDesign(t, f, chat, "next")
+			summarized := false
+			f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				if agent.CheckpointRequest(req) {
+					summarized = true
+					requireText(t, req.Items[0].Text, name+": ")
+					return chatDeltaResponse(chatDelta), nil
+				}
+				return response(toolCall("reply", map[string]any{"text": "done"})), nil
+			})
+			f.tick()
+			finishDesigner(t, f)
+			if summarized != (name != "") || readDesignTurn(t, f, turn).Answer != "done" {
+				t.Fatal("compaction threshold omitted the display name", summarized)
+			}
+		})
+	}
+}
+
 func assertChatCheckpointPacket(t *testing.T, packet string) {
 	requireText(t, packet, "# Checkpoint\n", "## decisions\n- first decision", "history user 2", "history user 3")
 	_, conversation, _ := strings.Cut(packet, "# Conversation\n")
@@ -138,6 +167,7 @@ func assertChatCompactionNote(t *testing.T, events []store.Event, removed int) {
 func checkChatCheckpointManual(t *testing.T) {
 
 	f, chat := newAssistantFixture(t)
+	f.writeSettings(`{"assistant":{"name":"나래","mode":"sandbox","folders":[],"rules":[],"detect_threshold":0.8}}`)
 	first := queueDesign(t, f, chat, "exposed input")
 	completeChatInput(t, f, first, strings.Repeat("答", 500), true)
 	_, err := f.db.PutDesignDraft(f.ctx, chat, "draft", []byte(`{"title":"keep","design":"keep draft"}`), f.clock.Now())
@@ -147,6 +177,7 @@ func checkChatCheckpointManual(t *testing.T) {
 			t.Error("manual compaction ran tools")
 		}
 		if n == 0 {
+			requireText(t, req.Items[0].Text, "나래: ")
 			return chatDeltaResponse(chatDelta), nil
 		}
 		requireText(t, req.Items[0].Text, "first decision", "blocker", "work", "finding", "first note")
@@ -247,7 +278,7 @@ func checkChatContextReset(t *testing.T, f *fixture, chat int64) {
 	}
 	path := filepath.Join(f.dir, ".theora", "assistant", "memory", "reset.md")
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		if strings.Contains(req.Items[0].Text, "# Checkpoint") || strings.Contains(req.Items[0].Text, "비서: asked") {
+		if strings.Contains(req.Items[0].Text, "# Checkpoint") || strings.Contains(req.Items[0].Text, "나래: asked") {
 			t.Error("reset context leaked")
 		}
 		if len(req.Items) == 1 {

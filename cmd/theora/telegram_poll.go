@@ -153,7 +153,7 @@ func (b *telegramBot) messageText(ctx context.Context, s *store.Store, m *telegr
 	case m.Text == "/reset":
 		text = b.resetChat(ctx, s, time.Now())
 	case m.Text == "/help":
-		text = telegramControlHelp(ctx, s)
+		text = telegramControlHelp(ctx, s, b.project)
 	default:
 		text = b.briefRequest(ctx, s, m, time.Now())
 	}
@@ -301,8 +301,12 @@ func (b *telegramBot) control(ctx context.Context, s *store.Store, command strin
 	return controlLine(result.Control)
 }
 
-func telegramControlHelp(ctx context.Context, s *store.Store) string {
+func telegramControlHelp(ctx context.Context, s *store.Store, project string) string {
 	code := lang.Current()
+	name, err := telegramAssistantName(project)
+	if err != nil {
+		return lang.Text(code, "대화 설정을 확인하지 못했습니다")
+	}
 	control, err := s.ExecutionControl(ctx)
 	if err != nil {
 		return lang.Text(code, "실행 계약 조회 실패")
@@ -311,7 +315,7 @@ func telegramControlHelp(ctx context.Context, s *store.Store) string {
 	if control.Contract == 1 {
 		commands = lang.Text(code, "/run: 연결 프로젝트의 현재 Task 전체 시작\n/stop: 연결 프로젝트 Task 즉시 종료 요청\n/halt: 제거됨 — /stop 사용")
 	}
-	return lang.Text(code, "/status: 엔진·Task·한도 상태 조회\n") + commands + lang.Text(code, "\n/compact: Telegram 대화 압축\n/reset: Telegram 대화 문맥 초기화\n질문(❓) 메시지에 답장하면 Task 답변으로 기록됩니다\n비서 분석·비서 출력 메시지에 답장하면 해당 대화로 이어집니다\n일반 글은 Telegram 대화로, 그 밖의 답장·명령은 담당자 브리핑으로 보냅니다")
+	return lang.Text(code, "/status: 엔진·Task·한도 상태 조회\n") + commands + fmt.Sprintf(lang.Text(code, "\n/compact: Telegram 대화 압축\n/reset: Telegram 대화 문맥 초기화\n질문(❓) 메시지에 답장하면 Task 답변으로 기록됩니다\n넘김 처리·%s 답 메시지에 답장하면 해당 대화로 이어집니다\n일반 글은 Telegram 대화로, 그 밖의 답장·명령은 담당자 브리핑으로 보냅니다"), name)
 }
 
 func (b *telegramBot) answer(ctx context.Context, s *store.Store, project string, m *telegramMessage) string {

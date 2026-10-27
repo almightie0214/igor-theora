@@ -187,14 +187,17 @@ async function checkTaskInboxNavigation() {
 }
 await checkTaskInboxNavigation();
 
-snapshot.inbox=[{kind:'handover',key:'handover:g/t:42',chat:1,goal:'g',task:'t',title:'T-1 | Alpha Task',text:'원인 분석\n지시 답안'}];
+run('t=consoleText');
+snapshot.inbox=[{kind:'handover',assistant_name:'Theora',key:'handover:g/t:42',chat:1,goal:'g',task:'t',title:'T-1 | Alpha Task',text:'원인 분석\n지시 답안'}];
+sourceInboxes.set('B',[{...snapshot.inbox[0],assistant_name:'코리스'}]);
 await move('/tasks');await push();$('bell').click();
-assert.match($('inbox').textContent,/비서 분석/);assert.match($('inbox').textContent,/T-1 \| Alpha Task/);
+assert.deepEqual(document.querySelectorAll('#inbox .inbox-kind').map(n=>n.textContent),['Theora 분석','코리스 분석']);
+assert.doesNotMatch($('inbox').textContent,/비서/);assert.match($('inbox').textContent,/T-1 \| Alpha Task/);
 document.querySelector('#inbox [data-action="design-open"][data-source="A"]').click();await flush();
 assert.equal(location.pathname,'/design/1');assert.equal(location.searchParams.get('source'),'A');
 assert.equal(body.dataset.screen,'design');assert.equal($('inbox').hidden,true);
-snapshot.inbox=[];await push();
-console.log('PASS handover inbox navigation: assistant analysis opens its chat with matching source and closes inbox');
+snapshot.inbox=[];sourceInboxes.set('B',[]);await push();run('t=id=>id');
+console.log('PASS handover inbox navigation: Theora/configured-name analysis per source opens its chat with matching source and closes inbox');
 
 async function checkLandingInbox() {
  const manual='직접 볼 것: 화면\n모바일\n확인, two, three(외 1개)';

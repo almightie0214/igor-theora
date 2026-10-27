@@ -17,6 +17,7 @@ import (
 
 type telegramNotice struct {
 	key, text, formatted string
+	project              string
 	task                 graph.TaskRef
 	told                 bool
 }
@@ -102,7 +103,7 @@ func telegramProjectCandidates(ctx context.Context, s *store.Store, source conso
 				return nil, err
 			}
 			result = append(result, taskNotices...)
-			analysis, err := telegramHandoverNotice(ctx, s, t, closed[g.ID])
+			analysis, err := telegramHandoverNotice(ctx, s, t, closed[g.ID], source.Path)
 			if err != nil {
 				return nil, err
 			}
@@ -120,7 +121,7 @@ func telegramProjectCandidates(ctx context.Context, s *store.Store, source conso
 		result = append(result, ns...)
 	}
 	result = append(result, analyses...)
-	assistant, err := telegramAssistantNotices(ctx, s, chat, now)
+	assistant, err := telegramAssistantNotices(ctx, s, source.Path, chat, now)
 	return append(result, assistant...), err
 }
 

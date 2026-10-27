@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -39,7 +41,11 @@ func (e *Engine) runChatCompact(ctx context.Context, a *attemptState, turn store
 	if err != nil {
 		return store.DesignTurnMeta{}, err
 	}
-	n, err := e.compactChat(ctx, a, turn, &spec, true)
+	cfg, err := config.Load(filepath.Join(e.deps.ProjectPath, ".theora", "config", "theora.json"))
+	if err != nil {
+		return store.DesignTurnMeta{}, err
+	}
+	n, err := e.compactChat(ctx, a, turn, &spec, true, config.AssistantDisplayName(cfg.Assistant))
 	text := fmt.Sprintf(lang.Text(code, "압축했습니다 (%d턴)"), n)
 	if n < 0 {
 		text = lang.Text(code, "압축하지 못했습니다.")
@@ -48,14 +54,14 @@ func (e *Engine) runChatCompact(ctx context.Context, a *attemptState, turn store
 	return store.DesignTurnMeta{}, err
 }
 
-func chatCompactCount(turns []store.DesignTurn, all bool) (int, int) {
-	before := utf8.RuneCountInString(assistantConversation(turns, 0))
+func chatCompactCount(turns []store.DesignTurn, all bool, name string) (int, int) {
+	before := utf8.RuneCountInString(assistantConversation(turns, 0, name))
 	if all {
 		return len(turns), before
 	}
 	n := 0
 	if before > 39900 {
-		for n < len(turns)-1 && utf8.RuneCountInString(assistantConversation(turns[n:], 0)) > before/2 {
+		for n < len(turns)-1 && utf8.RuneCountInString(assistantConversation(turns[n:], 0, name)) > before/2 {
 			n++
 		}
 	}
@@ -63,17 +69,17 @@ func chatCompactCount(turns []store.DesignTurn, all bool) (int, int) {
 }
 
 // One attempt per starting turn; a failed summary leaves the conversation intact so the next turn still proceeds.
-func (e *Engine) compactChat(ctx context.Context, a *attemptState, turn store.DesignTurn, spec *agent.Spec, all bool) (int, error) {
+func (e *Engine) compactChat(ctx context.Context, a *attemptState, turn store.DesignTurn, spec *agent.Spec, all bool, name string) (int, error) {
 	chat, turns, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
 	if err != nil {
 		return 0, err
 	}
 	kept := assistantContextTurns(turns, turn.ID)
-	n, before := chatCompactCount(kept, all)
+	n, before := chatCompactCount(kept, all, name)
 	if n == 0 {
 		return 0, nil // The newest completed turn must remain.
 	}
-	resp, err := e.chatCheckpointCall(ctx, a, spec, agent.ChatCheckpointRequest(*spec, []byte(chat.Checkpoint), assistantConversation(kept[:n], 0)))
+	resp, err := e.chatCheckpointCall(ctx, a, spec, agent.ChatCheckpointRequest(*spec, []byte(chat.Checkpoint), assistantConversation(kept[:n], 0, name)))
 	var data []byte
 	if err == nil {
 		data, err = agent.MergeChatCheckpoint([]byte(chat.Checkpoint), resp)
@@ -82,7 +88,7 @@ func (e *Engine) compactChat(ctx context.Context, a *attemptState, turn store.De
 	if err == nil {
 		err = errors.Join(writeChatCheckpoint(&previous, chat.Checkpoint), writeChatCheckpoint(&next, string(data)))
 	}
-	after := utf8.RuneCountInString(assistantConversation(kept[n:], 0)) + utf8.RuneCountInString(next.String())
+	after := utf8.RuneCountInString(assistantConversation(kept[n:], 0, name)) + utf8.RuneCountInString(next.String())
 	charsBefore := before + utf8.RuneCountInString(previous.String())
 	if err == nil && after >= charsBefore {
 		err = errors.New("compaction did not reduce input")

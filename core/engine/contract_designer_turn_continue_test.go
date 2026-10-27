@@ -357,6 +357,11 @@ func checkDesignInterveningReview(t *testing.T) {
 
 func checkDesignReviewCarry(t *testing.T, verdict string) {
 	f := newDesignFixture(t, nil)
+	name := "Theora"
+	if verdict == "changes_requested" {
+		name = "나래"
+		f.writeSettings(`{"assistant":{"name":"나래","mode":"sandbox","folders":[],"rules":[],"detect_threshold":0.65}}`)
+	}
 	first := queueDesign(t, f, 0, "prepare draft")
 	requests := make(chan codex.Request, 4)
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -401,7 +406,7 @@ func checkDesignReviewCarry(t *testing.T, verdict string) {
 	f.tick()
 	finishDesigner(t, f)
 	req := awaitSignal(t, f.waitCtx, requests)
-	requireText(t, req.Items[len(req.Items)-1].Text, "## 그 사이 대화", review.Answer)
+	requireText(t, req.Items[len(req.Items)-1].Text, "네 이름: "+name+"\n", "## 그 사이 대화", name+": "+review.Answer)
 	chain := designChainAt(t, f, next)
 	if !containsDesignTurn(chain.Turns, review.ID) {
 		t.Fatal(chain)

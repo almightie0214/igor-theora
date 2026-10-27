@@ -54,7 +54,7 @@ func caseDesignerContinuesTurn(t *testing.T) {
 	if message.Role != "user" || !strings.HasPrefix(message.Text, "# Turn\n") {
 		t.Fatal(message)
 	}
-	requireText(t, message.Text, "current draft 原文", "## Draft\n## draft revision 1", "\n## Goals\n", "## Message\ncontinue 原文", "## Base: ", "## Finish")
+	requireText(t, message.Text, "네 이름: Theora\n", "current draft 原文", "## Draft\n## draft revision 1", "\n## Goals\n", "## Message\ncontinue 原文", "## Base: ", "## Finish")
 	if strings.Contains(message.Text, `"function_call"`) || strings.Contains(message.Text, "function_call_output") || strings.Contains(message.Text, store.DesignSteeredText) {
 		t.Fatal("an earlier tool call, result or notice entered the packet", message.Text)
 	}
@@ -98,7 +98,7 @@ func chatPacket(t *testing.T, f *fixture, turn store.DesignTurn) string {
 	a := &attemptState{runID: 1}
 	spec, err := f.e.designSpec(f.ctx, a, turn)
 	designOK(t, err)
-	packet, _, err := f.e.designPacket(f.ctx, a.runID, turn, spec, "비서")
+	packet, _, err := f.e.designPacket(f.ctx, a.runID, turn, spec, "Theora")
 	designOK(t, err)
 	return packet
 }

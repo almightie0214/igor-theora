@@ -210,13 +210,11 @@ func (e *Engine) designChatContext(ctx context.Context, a *attemptState, turn st
 	if err != nil {
 		return err
 	}
-	settings, name := config.DefaultAssistant(), "비서"
-	if cfg.Assistant != nil {
-		settings, name = cfg.Assistant, cfg.Assistant.Name
+	settings := cfg.Assistant
+	if settings == nil {
+		settings = config.DefaultAssistant()
 	}
-	if name == "" {
-		name = "비서"
-	}
+	name := config.AssistantDisplayName(settings)
 	memory := filepath.Join(e.deps.ProjectPath, ".theora", "assistant", "memory")
 	if err := os.MkdirAll(memory, 0700); err != nil {
 		return err
@@ -234,7 +232,7 @@ func (e *Engine) designChatContext(ctx context.Context, a *attemptState, turn st
 	if continued, err := e.continueDesignChat(ctx, a, turn, spec, name); continued || err != nil {
 		return err
 	}
-	if _, err := e.compactChat(ctx, a, turn, spec, false); err != nil {
+	if _, err := e.compactChat(ctx, a, turn, spec, false, name); err != nil {
 		return err
 	}
 	if err := e.assistantStartTaint(ctx, a.runID, spec.Assistant, turn.ChatID, turn.ID); err != nil {

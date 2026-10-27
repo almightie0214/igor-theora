@@ -183,7 +183,7 @@ limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no
 }
 ```
 
-선택 문자열 name은 앞뒤 공백을 자른 1–20 rune이며 제어 문자를 받지 않는다. 공백만인 입력은 거부하고 빈 문자열은 키를 빼고 저장한다. 이름이 없으면 표시 이름은 `비서`다. 사진은 설정이 아니라 `.theora/data/assistant-avatar` 상태 파일이다(§18.11).
+선택 문자열 name은 앞뒤 공백을 자른 1–20 rune이며 제어 문자를 받지 않는다. 공백만인 입력은 거부하고 빈 문자열은 키를 빼고 저장한다. 표시 이름은 `config.AssistantDisplayName` 한 곳에서 name의 앞뒤 공백을 자른 값으로 정하고 비었거나 assistant 설정이 없으면 `Theora`다. 엔진 입력·콘솔·Telegram은 이 이름을 쓰며 고유 이름은 번역하지 않는다. 이름 뒤에 받침에 따라 달라지는 조사는 붙이지 않고 주어는 `<이름>: <문장>`으로 쓴다. 사진은 설정이 아니라 `.theora/data/assistant-avatar` 상태 파일이다(§18.11).
 
 mode는 sandbox 또는 unrestricted, folders는 쓰기 허용 절대 경로(대소문자 무시 중복 금지), detect_threshold는 0보다 크고 1 이하인 주입 감지와 행동 판정의 기준값이다. name·rules·detect_threshold는 다음 대화 턴부터 적용한다. 실행 정책의 mode·folders는 설정 기본값이 아니라 해당 대화의 저장된 범위를 쓰며 메모리 폴더를 허용 폴더에 더한다.
 

@@ -25,6 +25,15 @@ type AssistantRule struct {
 	Action  string   `json:"action"`
 }
 
+func AssistantDisplayName(a *Assistant) string {
+	if a != nil {
+		if name := strings.TrimSpace(a.Name); name != "" {
+			return name
+		}
+	}
+	return "Theora"
+}
+
 func DefaultAssistant() *Assistant {
 	a := &Assistant{Mode: "sandbox", Folders: []string{}, DetectThreshold: 0.65,
 		Rules: []AssistantRule{

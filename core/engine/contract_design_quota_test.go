@@ -196,7 +196,7 @@ func TestDesignUnansweredContext(t *testing.T) {
 	for _, line := range []string{"quota", "stopped", "arbitrary display error"} {
 		rows := []store.DesignDelivery{{DesignTurn: store.DesignTurn{ID: 1, Answer: "prior answer"}}, {DesignTurn: store.DesignTurn{ID: 2, Text: "question and answer", Error: line, Attachments: []store.DesignAttachmentInfo{{Name: "file.txt"}}}}, {DesignTurn: store.DesignTurn{ID: 3}}}
 		turns := designTurns(rows)
-		text := assistantConversation(turns, 3)
+		text := assistantConversation(turns, 3, "Theora")
 		requireText(t, text, "question and answer", "## 답하지 못한 메시지", "첨부 1개는 다시 보내지 않았다", "prior answer")
 		if strings.Contains(text, line) {
 			t.Fatal("display error leaked", text)

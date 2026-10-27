@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -249,9 +250,15 @@ func consoleHandoverInbox(ctx context.Context, s *store.Store, d *consoleData, t
 		if at.IsZero() {
 			at = turn.CreatedAt
 		}
+		project, _ := d.Project["path"].(string)
+		cfg, err := config.Load(projectConfigPath(project))
+		if err != nil {
+			return err
+		}
 		lines := strings.SplitN(text, "\n", 3)
 		d.Inbox = append(d.Inbox, consoleRow{
-			"kind": "handover", "chat": turn.ChatID, "goal": task.GoalID, "task": task.ID, "key": key,
+			"assistant_name": config.AssistantDisplayName(cfg.Assistant),
+			"kind":           "handover", "chat": turn.ChatID, "goal": task.GoalID, "task": task.ID, "key": key,
 			"title": fmt.Sprintf("T-%d | %s", task.Seq, task.Title),
 			"text":  strings.Join(lines[:min(2, len(lines))], "\n"), "at": at,
 		})

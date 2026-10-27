@@ -825,6 +825,7 @@ func TestTelegramConversation(t *testing.T) {
 
 func TestTelegramNotices(t *testing.T) {
 	testHome(t)
+	t.Run("DisplayName", telegramNoticeNames)
 	t.Run("parent-restart", caseTelegramParentRestart)
 	t.Run("TelegramGoalPrefix", caseTelegramGoalPrefix)
 	t.Run("TelegramNotifiesOnce", caseTelegramNotifiesOnce)
