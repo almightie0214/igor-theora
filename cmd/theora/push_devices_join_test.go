@@ -11,7 +11,7 @@ import (
 func checkPushDeviceJoin(t *testing.T, origin string) {
 	ctx := contractContext(t)
 	p := newPushStore(t.TempDir())
-	row, code, err := p.subscribe(origin, "https://fcm.googleapis.com/a")
+	row, code, err := p.subscribe(origin, "https://fcm.googleapis.com/a", noPushBaseline)
 	if err != nil || code != 200 {
 		t.Fatal(code, err)
 	}
@@ -37,7 +37,7 @@ func checkPushDeviceJoin(t *testing.T, origin string) {
 		t.Fatal("unsubscribe returned before send finished")
 	default:
 	}
-	row, code, err = p.subscribe(origin, "https://fcm.googleapis.com/a")
+	row, code, err = p.subscribe(origin, "https://fcm.googleapis.com/a", noPushBaseline)
 	if err != nil || code != 200 {
 		t.Fatal(code, err)
 	}

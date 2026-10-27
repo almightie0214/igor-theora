@@ -32,7 +32,7 @@ func TestPushDevices(t *testing.T) {
 	if err != nil || state.Positions[aid] != 1 || state.Positions[bid] != 0 {
 		t.Fatalf("delivery positions: %+v %v", state.Positions, err)
 	}
-	again, code, err := p.subscribe(origin, "https://fcm.googleapis.com/a")
+	again, code, err := p.subscribe(origin, "https://fcm.googleapis.com/a", noPushBaseline)
 	if err != nil || code != 200 || again["after"] != a["after"] {
 		t.Fatal(again, code, err)
 	}
@@ -47,8 +47,10 @@ func TestPushDevices(t *testing.T) {
 	t.Run("expired send cannot remove a new subscription", func(t *testing.T) { checkPushExpiredOverlap(t, origin) })
 }
 
+func noPushBaseline() error { return nil }
+
 func addPushDevice(t *testing.T, p *pushStore, origin, name string) (consoleRow, string) {
-	row, code, err := p.subscribe(origin, "https://fcm.googleapis.com/"+name)
+	row, code, err := p.subscribe(origin, "https://fcm.googleapis.com/"+name, noPushBaseline)
 	if err != nil || code != 200 {
 		t.Fatal(code, err)
 	}
@@ -86,7 +88,7 @@ func checkPushDeviceReopen(t *testing.T, home, origin, aid, bid string) {
 	if _, code, err = p.unsubscribe(origin, aid); err != nil || code != 200 {
 		t.Fatal(code, err)
 	}
-	again, code, err := p.subscribe(origin, "https://fcm.googleapis.com/a")
+	again, code, err := p.subscribe(origin, "https://fcm.googleapis.com/a", noPushBaseline)
 	if err != nil || code != 200 || again["after"] != int64(2) {
 		t.Fatal(again, code, err)
 	}
@@ -103,7 +105,7 @@ func checkPushDeviceFailures(t *testing.T, home, origin string) {
 		if err := os.WriteFile(path, bad, 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, code, _ := p.subscribe(origin, "https://fcm.googleapis.com/c"); code != 500 {
+		if _, code, _ := p.subscribe(origin, "https://fcm.googleapis.com/c", noPushBaseline); code != 500 {
 			t.Fatal(code)
 		}
 		got, err := os.ReadFile(path)
@@ -114,7 +116,7 @@ func checkPushDeviceFailures(t *testing.T, home, origin string) {
 	t.Run("write failure", func(t *testing.T) {
 		home := t.TempDir()
 		p := newPushStore(home)
-		row, code, err := p.subscribe(origin, "https://fcm.googleapis.com/a")
+		row, code, err := p.subscribe(origin, "https://fcm.googleapis.com/a", noPushBaseline)
 		if err != nil || code != 200 {
 			t.Fatal(code, err)
 		}

@@ -45,12 +45,15 @@ func (p *pushStore) status(origin, device string) (consoleRow, int, error) {
 	}
 	return consoleRow{"supported": true, "active": active, "public_key": pushPublicKey(key)}, http.StatusOK, nil
 }
-func (p *pushStore) subscribe(origin, endpoint string) (consoleRow, int, error) {
+func (p *pushStore) subscribe(origin, endpoint string, before func() error) (consoleRow, int, error) {
 	if !pushOriginValid(origin) {
 		return nil, http.StatusBadRequest, errors.New("invalid push origin")
 	}
 	if _, err := pushEndpoint(endpoint); err != nil {
 		return nil, http.StatusBadRequest, err
+	}
+	if err := before(); err != nil {
+		return pushError(err)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()

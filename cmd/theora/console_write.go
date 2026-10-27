@@ -29,6 +29,7 @@ import (
 type consoleControl struct {
 	mu                sync.Mutex
 	push              *pushStore
+	noticeMu          sync.Mutex
 	ctx               context.Context
 	home              string
 	signals           *consoleSignals

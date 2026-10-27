@@ -160,11 +160,16 @@ func (c *consoleControl) pushWrite(w http.ResponseWriter, r *http.Request) {
 	var code int
 	switch r.URL.Path {
 	case "/settings/push/subscribe":
-		value, code, err = store.subscribe(pushOrigin(r), input)
+		c.noticeMu.Lock()
+		value, code, err = store.subscribe(pushOrigin(r), input, func() error {
+			return c.noticeBaseline(r.Context(), store)
+		})
+		c.noticeMu.Unlock()
 	case "/settings/push/unsubscribe":
 		value, code, err = store.unsubscribe(pushOrigin(r), input)
 	case "/settings/push/test":
 		value, code, err = store.test(r.Context(), pushOrigin(r), input)
+		c.signals.committed(c.home, []string{"design_turns"})
 	}
 	consoleJSON(w, value, err, code)
 }

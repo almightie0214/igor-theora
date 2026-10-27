@@ -25,7 +25,9 @@ func pushAPIRequest(h http.Handler, method, path, host, body string, headers map
 }
 
 func TestConsolePushAPI(t *testing.T) {
-	c := newConsoleControl(context.Background(), t.TempDir(), "", newConsoleSignals(context.Background()))
+	projectHome(t)
+	project, _ := projectStore(t)
+	c := newConsoleControl(context.Background(), project, "", newConsoleSignals(context.Background()))
 	c.push = newPushStore(t.TempDir())
 	c.push.transport = pushTestTransport(func(r *http.Request) (*http.Response, error) {
 		parts := strings.Split(strings.Split(strings.TrimPrefix(r.Header.Get("Authorization"), "vapid t="), ", k=")[0], ".")
