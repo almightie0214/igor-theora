@@ -24,6 +24,10 @@ func caseTelegramFreeTextCreatesBriefing(t *testing.T) {
 	if pending, err := s.PendingBriefing(ctx, time.Now()); err != nil || pending != nil {
 		t.Fatal(pending, err)
 	}
+	b.accept(ctx, s, b.session, telegramUpdate{Message: &telegramMessage{ID: 3, Chat: telegramChat{ID: 42}, Text: "/help"}})
+	if help := api.sends[len(api.sends)-1]["text"].(string); !strings.Contains(help, lang.Text(lang.Current(), "보고자")) || strings.Contains(help, "담당자") {
+		t.Fatal("help does not name the briefer", help)
+	}
 	briefEngineState(t, b, true)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

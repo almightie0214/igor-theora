@@ -27,7 +27,7 @@ func TestLanguageNotice(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	designOK(t, lang.Save(home, "en"))
-	t.Run("Telegram delivery", checkNoticeDelivery)
+	t.Run("Telegram delivery", func(t *testing.T) { checkNoticeDelivery(t, home) })
 	t.Run("analysis delivery", checkNoticeAnalysis)
 	t.Run("ready inbox", checkNoticeReadyInbox)
 	t.Run("old approval cards", func(t *testing.T) { checkNoticeApprovals(t, home) })
@@ -36,7 +36,7 @@ func TestLanguageNotice(t *testing.T) {
 	}
 }
 
-func checkNoticeDelivery(t *testing.T) {
+func checkNoticeDelivery(t *testing.T, home string) {
 	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
@@ -68,9 +68,37 @@ func checkNoticeDelivery(t *testing.T) {
 		}
 		logNoKorean(t, text)
 	}
-	if !strings.Contains(api.sends[len(api.sends)-2]["text"].(string), "Inbox") || !strings.Contains(api.sends[len(api.sends)-1]["text"].(string), lang.Text(lang.Current(), "보고자")) {
-		t.Fatal("status or help response missing", api.sends)
+	if !strings.Contains(api.sends[len(api.sends)-2]["text"].(string), "Inbox") {
+		t.Fatal("status response missing", api.sends)
 	}
+	t.Run("running stage names", func(t *testing.T) {
+		t.Cleanup(func() { designOK(t, lang.Save(home, "en")) })
+		for _, tc := range []struct{ code, implementer, merger string }{
+			{"ko", "구현자", "조율자"},
+			{"en", "Implementer", "Maestro"},
+		} {
+			designOK(t, lang.Save(home, tc.code))
+			b, s, _ := newTelegramTest(t)
+			telegramBind(t, b, s)
+			ref, _ := telegramAsked(t, s)
+			transitionTask(t, s, ref, graph.Event{Kind: graph.Answer})
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+			seedRun(t, s, "implement", 2)
+			goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g2","title":"goal","spec":"spec","tasks":[{"id":"merge","title":"merge","spec":"spec","touches":["m.txt"]}]}`))
+			designOK(t, err)
+			designOK(t, s.AddGoal(t.Context(), goal, tasks, edges))
+			mergeRef := graph.TaskRef{GoalID: "g2", ID: "merge"}
+			transitionTask(t, s, mergeRef, graph.Event{Kind: graph.AttemptStarted})
+			_, err = s.StartRun(t.Context(), store.Run{GoalID: "g2", TaskID: "merge", Attempt: 1, Round: 2, Stage: "merge", StartedAt: time.Now()})
+			designOK(t, err)
+			status, err := telegramStatus(t.Context(), s, b.project, time.Now())
+			designOK(t, err)
+			if consoleRoleName(tc.code, "implement") != tc.implementer || consoleRoleName(tc.code, "merge") != tc.merger ||
+				!strings.Contains(status, tc.implementer+" r2") || !strings.Contains(status, tc.merger+" r2") || strings.Contains(status, " implement ") || strings.Contains(status, " merge ") {
+				t.Fatal(status)
+			}
+		}
+	})
 	rows, err := s.UnsentBriefings(t.Context(), 42, at.Add(time.Hour))
 	designOK(t, err)
 	if len(rows) != 0 {
