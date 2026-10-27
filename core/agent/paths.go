@@ -88,7 +88,13 @@ func runTempBase(spec Spec) (string, error) {
 func expandTempArgs(spec Spec, argv []string) ([]string, error) {
 	expanded := append([]string(nil), argv...)
 	for i, arg := range expanded {
-		if isTempPath(arg) {
+		if arg == "{tools}" || strings.HasPrefix(arg, "{tools}/") {
+			path, err := expandAssetArg(spec, arg)
+			if err != nil {
+				return nil, err
+			}
+			expanded[i] = path
+		} else if isTempPath(arg) {
 			base, err := runTempBase(spec)
 			if err != nil {
 				return nil, err

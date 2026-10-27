@@ -6,7 +6,7 @@ Theora는 신뢰하는 저장소에만 쓴다. 파일 도구의 루트 경계와
 
 파일 도구는 자기 worktree를 기준으로 절대 경로·상위 이동·경계 밖 링크·Git 메타데이터·Theora 실행 상태 접근을 막는다. implementer의 `{tmp}`는 run마다 따로 만들고 끝에 지우는 같은 루트 경계의 임시 영역이다. 구체적 경로 문법·tool_denied 누적·도구 권한은 [§7.3](07-agent.md)이 소유한다. run은 셸이 아닌 argv로 실행하고 cwd·프로세스 종료는 [§6](06-gate.md), 환경 allowlist는 [§6.6](06-gate.md#66-자식-환경과-임시-자료)을 따른다. 이 제한을 파일 격리 이상의 프로세스 보안으로 해석하지 않는다.
 
-개발 보조물 저장은 모델이 선택한 파일 루트나 홈에 직접 쓰는 권한이 아니다. 엔진이 Task·attempt·작성 run별 후보 위치를 정하고 부모와 lane의 소유를 분리한다. skill과 도구 묶음의 입력·경로를 검증하고 완성된 후보만 digest와 함께 공개하며 저장 실패에서 부분 후보를 공개하지 않는다. 후보 저장은 홈 게시나 일반 파일 도구의 `.theora` 접근을 허용하지 않는다(§7.3).
+개발 보조물 저장은 모델이 선택한 파일 루트나 홈에 직접 쓰는 권한이 아니다. 엔진이 Task·attempt·작성 run별 후보 위치를 정하고 부모와 lane의 소유를 분리한다. skill과 도구 묶음의 입력·경로를 검증하고 완성된 후보만 digest와 함께 공개하며 저장 실패에서 부분 후보를 공개하지 않는다. 자기 후보와 홈 공용 도구의 제한된 읽기 별칭은 일반 파일 tool의 `.theora` 접근이나 후보·홈 쓰기 권한을 열지 않는다. 도구 argv 확장도 기존 명령 보호와 역할 권한을 따른다(§7.3).
 
 Theora는 사용자의 작업 tree를 임의 수정하지 않는다. 예외는 checkout된 main의 ff-only 전진([§4.3-6-5](04-execution.md))과 project add가 대상 파일의 index를 맞추는 동작·대상 파일 commit의 원격 게시([§10](10-cli.md))이다. git stderr 원문은 오류에 싣지 않고 고정 문구와 대조한 원인 이름(config_unreadable·permission_denied·worktree_incomplete·lock_held·object_missing·not_repository·unknown, 네트워크는 auth_failed·repository_not_found·network_unreachable)만 붙인다. clone 주소도 오류에 싣지 않는다. git 실행 경계의 정본은 [§9](09-git.md)이다.
 

@@ -46,9 +46,29 @@ func TestPathBoundary(t *testing.T) {
 			}
 		}
 	}
+	checkAssetAccessLinks(t, outside)
 	actual, err := os.ReadFile(filepath.Join(outside, "secret"))
 	if err != nil || string(actual) != "private" {
 		t.Fatalf("outside changed: %s %v", actual, err)
+	}
+}
+
+func checkAssetAccessLinks(t *testing.T, outside string) {
+	s := Spec{Role: "implementer", Worktree: t.TempDir(), AssetRoot: t.TempDir(), AssetHome: t.TempDir()}
+	toolDirectoryLink(t, outside, filepath.Join(s.AssetRoot, "linked"))
+	if err := os.MkdirAll(filepath.Join(s.AssetHome, "tools"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	toolDirectoryLink(t, outside, filepath.Join(s.AssetHome, "tools", "linked"))
+	for _, path := range []string{"{assets}/linked/secret", "{tools}/linked/secret"} {
+		out, denied := invokeTool(t, s, "read_file", map[string]any{"path": path})
+		if !denied {
+			t.Fatalf("linked read %q: %q", path, out)
+		}
+	}
+	out, denied := invokeTool(t, s, "run", map[string]any{"argv": []string{"node", "{tools}/linked/secret"}})
+	if !denied {
+		t.Fatalf("linked command: %q", out)
 	}
 }
 

@@ -14,6 +14,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/agent
 
+- AssetAccess — 자기 후보와 공용 도구만 별칭으로 읽고 기존 명령 정책과 역할 권한을 지켜 실행하며 쓰기·잘못된 경로·링크를 거부한다. — DESIGN §7.3·§13.1
 - DecisionRecord — 구현자와 lane은 유효한 판단을 기록하고 대화를 계속하며 잘못된 입력과 저장 실패를 처리한다 — DESIGN §7.3
 
 - CandidateAssets — 구현자와 lane의 후보 저장은 skill·도구 묶음의 유효한 입력만 완성 파일과 digest로 남기고 잘못된 입력·충돌은 부분 후보를 게시하지 않는다. — DESIGN §7.3·§12.1·§13.1
@@ -86,6 +87,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/engine
 
+- AssetAccess — 엔진은 같은 attempt의 이어가는 구현자에게 자기 후보를 연결하고 다른 Task·lane과 분리하며 공용 도구 홈을 역할에 전달한다. — DESIGN §7.3·§13.1
 - DecisionRecord — 실제 작성 run의 판단을 Task 파일과 검토 원문에 게시하고 중단 뒤 완결한다 — DESIGN §7.7·§5.6
 - CandidateAssets — 엔진이 후보 저장 소유를 프로젝트·Task·attempt·부모 또는 lane run에 연결해 다른 소유자의 후보와 분리한다. — DESIGN §7.3·§13.1
 - ReviewCurrentTask — 복원 문맥을 쓰는 리뷰에도 현재 등록 Task·허용 경로·Operator answer와 현재 리뷰 증거를 전달한다. — DESIGN §7.7·§7.8

@@ -110,6 +110,9 @@ func fileTool(spec Spec, args toolArguments, name string, rules *ruleState, budg
 	requested := args.Path
 	output, rel, err := fileToolPath(spec, args, name, rules, budget)
 	if errors.Is(err, fs.ErrNotExist) {
+		if assetAlias(requested) {
+			return "", fmt.Errorf("not found: %s", jsonString(requested))
+		}
 		return "", missingPath(spec, requested, rel)
 	}
 	return output, err
@@ -168,6 +171,10 @@ func jsonNames(names []string) string {
 }
 
 func fileToolPath(spec Spec, args toolArguments, name string, rules *ruleState, budget int) (string, string, error) {
+	if assetAlias(args.Path) {
+		output, err := assetFileTool(spec, args, name, budget)
+		return output, "", err
+	}
 	base := spec.Worktree
 	temporary := isTempPath(args.Path)
 	if temporary {
