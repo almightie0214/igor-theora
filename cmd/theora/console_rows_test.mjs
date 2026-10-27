@@ -694,9 +694,10 @@ assert.equal(elements(status).at(-1),control('design-timing'));
 const userRow=designRoot.querySelector('[data-message="80:user"]'),queue=userRow.querySelector('.design-queue');
 assert.equal(userRow.querySelector('.design-user-row').querySelector('time'),null);
 assert.equal(queue.children[0].tagName,'time');assert.match(queue.children[0].textContent,/^\d\d:\d\d$/);
-assert.ok(userRow.children.indexOf(queue)>userRow.children.indexOf(userRow.querySelector('.design-user-row')));
-for(const id of [80,81]){const answer=designRoot.querySelector(`[data-message="${id}:answer"]`);assert.equal(elements(answer)[0].textContent,'비서');assert.equal(answer.querySelectorAll('.assistant-answer-heading').length,1);}
-for(const id of [82,83,84])assert.equal(designRoot.querySelector(`[data-message="${id}:answer"]`).querySelector('.assistant-answer-heading'),null);
+const userBubble=userRow.querySelector('.design-bubble');
+assert.ok(userBubble.children.indexOf(queue)>userBubble.children.indexOf(userRow.querySelector('.design-user-row')));
+for(const id of [80,81]){const answer=designRoot.querySelector(`[data-message="${id}:answer"]`);assert.ok(answer.querySelector('.assistant-photo svg'));assert.equal(answer.querySelectorAll('.design-bubble').length,1);}
+for(const id of [82,83,84])assert.equal(designRoot.querySelector(`[data-message="${id}:answer"]`).querySelector('.design-bubble'),null);
 assert.equal(status.hidden,false);assert.equal(control('design-delivery-note').textContent,'응답 중');
 assert.equal(status.querySelector('time'),null);assert.equal(control('design-edit-cancel').hidden,true);
 assert.equal(control('design-send').hidden,true);assert.equal(control('design-stop').hidden,false);assert.equal(control('design-stop').disabled,false);

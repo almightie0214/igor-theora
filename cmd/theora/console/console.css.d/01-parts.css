@@ -168,7 +168,8 @@
  --p-state-icon-blocked-icon:var(--blocked-icon);
  --p-chat-on-text:var(--accent-text);
  --p-draft-bg:var(--bg-sub);
- --p-chat-message-bg:var(--bg-sub);
+ --p-chat-message-bg:var(--accent-soft);
+ --p-chat-answer-bg:var(--bg-sub);
  --p-choice-bg:var(--bg-sub);
  --p-choice-done-bg:var(--done-bg);
  --p-attachment-bg:var(--bg-sub);

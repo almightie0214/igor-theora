@@ -7,6 +7,13 @@
   if(!active&&stream===s)closeStream();
   return active;
  }
+ function placeStream(s) {
+  const column=s.root.querySelector(`[data-message="${s.turn}:answer"] .design-answer-column`);if(!column)return;
+  const reply=[...s.items.values()].some(item=>item.kind==='reply');
+  s.node.classList.toggle('design-bubble',reply);s.node.classList.toggle('theirs',reply);
+  const card=column.querySelector(`[data-progress="${s.turn}"]`),target=reply?column:card;
+  if(target&&s.node.parentElement!==target){if(reply)column.insertBefore(s.node,card);else card.append(s.node);}
+ }
  function mountStream(root) {
   const turn=data?.turns?.find(turn=>turn.delivery==='running'&&turn.run_id&&!turn.answer&&!turn.error&&!turn.stopping);
   if(!turn||data.chat.stopping){closeStream();return;}
@@ -20,7 +27,7 @@
    connectStream(s);
   }
   if(!stream.done)changeReading(()=>{
-   root.querySelector(`[data-message="${turn.id}:answer"]`)?.append(stream.node);
+   placeStream(stream);
    root.querySelector('.design-heading').append(stream.jump);
   });
  }
@@ -51,7 +58,7 @@
    if(value.chat?.id!==s.chat||!value.turns?.some(turn=>turn.id===s.turn))return;
    s.done=true;s.source.close();
    // The read-only terminal omits delivery and input state, so keep the last full detail until GET succeeds.
-   changeReading(()=>{s.node.querySelector('.design-stream-items').replaceChildren();s.jump.remove();});
+   changeReading(()=>{s.items.clear();s.node.querySelector('.design-stream-items').replaceChildren();s.jump.remove();placeStream(s);});
    streamStatus(s,t('응답 종료 · 저장 상태 확인 중'));
    Promise.resolve(reload()).catch(error=>{
      if(error.cancelled)return;
@@ -71,7 +78,7 @@
    }
    const p=progress.get(s.turn);
    if(p){p.commentary=[...s.items.values()].filter(item=>item.kind==='commentary').at(-1)?.text;paintProgress(p);}
-   s.seq=seq;paintStreamJump();
+   s.seq=seq;placeStream(s);paintStreamJump();
   });
  }
  function foldStream(s,e,snapshot=false) {

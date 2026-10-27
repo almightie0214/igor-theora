@@ -38,16 +38,16 @@
  function putChoiceMessages(node,html,card) {
   // Only the question's transcript siblings change; moving the input out and back would terminate native IME.
   const staged=document.createElement('div');staged.innerHTML=html;
-  const answer=card.parentElement,article=answer.parentElement,keys=new Set();
+  const column=card.parentElement,answer=column.parentElement,article=answer.parentElement,keys=new Set();
   for(const next of [...staged.children]) {
    const key=next.dataset.threadTurn;keys.add(key);
    const current=node.querySelector(`[data-thread-turn="${key}"]`);
    if(current!==article) {if(current)current.replaceWith(next);else node.append(next);continue;}
-   const nextAnswer=next.querySelector('.design-answer'),nextCard=nextAnswer.querySelector('[data-choice]');
-   for(const child of [...article.children])if(child!==answer)child.remove();
-   for(const child of [...next.children])if(child!==nextAnswer)answer.before(child);
-   for(const child of [...answer.children])if(child!==card)child.remove();
-   for(const child of [...nextAnswer.children])if(child!==nextCard)card.before(child);
+   const nextAnswer=next.querySelector('.design-answer'),nextColumn=nextAnswer.querySelector('.design-answer-column'),nextCard=nextColumn.querySelector('[data-choice]');
+   for(const [parent,keep,stagedParent,stagedKeep] of [[article,answer,next,nextAnswer],[answer,column,nextAnswer,nextColumn],[column,card,nextColumn,nextCard]]) {
+    for(const child of [...parent.children])if(child!==keep)child.remove();
+    for(const child of [...stagedParent.children])if(child!==stagedKeep)keep.before(child);
+   }
   }
   for(const child of [...node.children])if(!keys.has(child.dataset.threadTurn))child.remove();
  }

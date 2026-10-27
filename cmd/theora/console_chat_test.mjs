@@ -256,13 +256,15 @@ test('phone heading menu and model and turn folds keep their content without pos
  Object.assign(detail.chat,{uncached:1200000,cached:0,output:0});
  globalThis.window.innerWidth=1024;
  await draw();await flush();
- for(const node of folds())assert.equal(folded(node),false,'a wide screen folded '+node.dataset.fold);
- assert.deepEqual(folds().map(n=>n.designFold).filter(Boolean),[],'a wide screen kept a fold trigger');
+ for(const node of folds())assert.equal(folded(node),node.dataset.fold==='turn:1','wide turn metadata stays collapsed, other blocks remain visible');
+ assert.deepEqual(folds().filter(n=>n.designFold).map(n=>n.dataset.fold),['turn:1'],'the answer time remains a trigger at wide widths');
  assert.equal(kept.isConnected,false,'a stale trigger stayed in the document');
  const wideAnswer=root.querySelector('[data-message="1:answer"]');
- const wideLine=wideAnswer.children.filter(n=>n.tagName==='small');
- assert.equal(wideLine.length,1,'a wide screen split the answer time from its detail');
- assert.match(wideLine[0].textContent,/^\d\d:\d\d · gpt-6\.1-sol · 소요 0분 10초 · 입력 0 \(캐시 0\) · 출력 0$/,'the wide line must contain the completed request time, model, duration and tokens');
+ const wideMeta=wideAnswer.querySelector('.design-bubble-meta');
+ assert.match(wideMeta.querySelector('time').textContent,/^\d\d:\d\d$/);
+ assert.equal(wideMeta.querySelector('[data-fold-content]').hidden,true);
+ trigger('turn:1').click();
+ assert.match(wideMeta.querySelector('[data-fold-content]').textContent,/^gpt-6\.1-sol · 소요 0분 10초 · 입력 0 \(캐시 0\) · 출력 0$/,'the expanded metadata contains model, duration and tokens');
  assert.equal(root.querySelector('.design-chat-stats').textContent,'누적 사용량 · 입력 1.2M (캐시 0) · 출력 0');
  globalThis.window.innerWidth=390;detail.drafts=[];await draw();await flush();
  const noGoalMenu=document.getElementById('design-chat-menu');noGoalMenu.showPopover();
@@ -270,6 +272,66 @@ test('phone heading menu and model and turn folds keep their content without pos
  noGoalMenu.hidePopover();globalThis.window.innerWidth=1024;detail.drafts=drafts;
  detail.chat.usage=undefined;detail.chat.uncached=undefined;detail.chat.cached=undefined;detail.chat.output=undefined;detail.chat.title='한 대화';
  detail.turns=[{id:1,text:'hello',answer:'안녕',delivery:'done'}];
+});
+
+test('bubbles keep time, metadata, work and decision input through updates',async()=>{
+ root.replaceChildren();window.innerWidth=1440;
+ const previousMedia=window.matchMedia,queries=new Map();
+ window.matchMedia=query=>{if(!queries.has(query))queries.set(query,{matches:false,addEventListener(_type,fn){this.change=fn;}});return queries.get(query);};
+ const room={chat:{id:7,title:'말풍선',pending_choice:70},drafts:[],turns:[
+  {id:70,text:'내 글',answer:'저장 답',delivery:'done',run_id:700,answered_model:'measured-model',uncached:4,cached:2,output:3,created_at:'2026-10-17T00:00:00Z',answered_at:'2026-10-17T00:01:02Z',attachments:[{id:1,name:'note.txt',mime:'text/plain',size:4}],asks:[{run:700,status:'pending',request:{kind:'run',seq:1,argv:['echo'],reason:'승인 이유'}}],decision:{questions:[{title:'질문',options:[{id:'a',label:'하나'}]}]}},
+  {id:71,text:'진행 글',delivery:'running',run_id:701,created_at:'2026-10-17T00:02:00Z'},
+  {id:72,text:'오류 질문',error:'오류',delivery:'done',answered_at:'2026-10-17T00:03:00Z'}
+ ]};
+ const writes=[];let controller;
+ const render=()=>controller.draw(root,7,'running',()=>true);
+ controller=D.create(async path=>path==='/api/design'?{chats:[room.chat]}:path==='/api/settings'?config:path.startsWith('/api/log/')?[]:structuredClone(room),async(path,body)=>{writes.push({path,body});return {status:200};},async()=>{},error=>assert.fail(error.message),render,()=>{});
+ const answer=id=>root.querySelector(`[data-message="${id}:answer"]`),meta=()=>answer(70).querySelector('.design-bubble-meta'),button=()=>meta().querySelector('button');
+ const width=async value=>{window.innerWidth=value;for(const [query,entry] of queries){const next=value<(query.includes('689')?689:1000);if(entry.matches!==next){entry.matches=next;entry.change?.();}}await flush();};
+ // The DOM double dispatches listeners; the unprevented native button default activates Enter and Space.
+ const activate=key=>{const event={type:'keydown',key,bubbles:true,preventDefault(){this.defaultPrevented=true;}};button().dispatchEvent(event);if(!event.defaultPrevented)button().click();};
+ try {
+  await render();await flush();
+  const mine=root.querySelector('[data-message="70:user"]').querySelector('.design-bubble');
+  assert.ok(mine.classList.contains('mine'));assert.equal(mine.querySelector('.design-message').textContent,'내 글');
+  assert.equal(mine.querySelector('time').getAttribute('datetime'),room.turns[0].created_at);assert.equal(mine.querySelector('.design-file').getAttribute('href'),'/api/design/attachment/1');
+  const bubble=answer(70).querySelector('.design-bubble'),work=answer(70).querySelector('[data-progress]');
+  assert.ok(bubble.classList.contains('theirs'));assert.match(bubble.textContent,/저장 답/);
+  assert.equal(button().querySelector('time').getAttribute('datetime'),room.turns[0].answered_at);
+  assert.equal(button().getAttribute('aria-expanded'),'false');assert.equal(meta().querySelector('[data-fold-content]').hidden,true);
+  assert.equal(bubble.nextElementSibling,work);assert.ok(work.classList.contains('design-turn-card'));
+  assert.equal(work.nextElementSibling.className,'assistant-ask');assert.equal(work.nextElementSibling.nextElementSibling.dataset.choice,'70');
+  assert.equal(answer(71).querySelector('.design-bubble'),null);assert.ok(answer(71).querySelector('[data-progress]'));
+  assert.match(answer(72).querySelector('.design-bubble').textContent,/오류/);
+  button().click();assert.equal(button().getAttribute('aria-expanded'),'true');
+  assert.equal(meta().querySelector('[data-fold-content]').hidden,false);assert.equal(meta().querySelector('[data-fold-content]').textContent,'measured-model · 소요 1분 2초 · 입력 6 (캐시 2) · 출력 3');
+  activate('Enter');assert.equal(button().getAttribute('aria-expanded'),'false');activate(' ');assert.equal(button().getAttribute('aria-expanded'),'true');
+  const oldButton=button();oldButton.focus();room.turns[0].answer+=' 갱신';await render();await flush();
+  assert.notEqual(button(),oldButton);assert.equal(document.activeElement,button());assert.equal(button().getAttribute('aria-expanded'),'true');
+  await width(390);assert.equal(document.activeElement,button());assert.equal(button().getAttribute('aria-expanded'),'true');
+  activate('Enter');assert.equal(button().getAttribute('aria-expanded'),'false');assert.equal(meta().querySelector('[data-fold-content]').hidden,true);
+  activate(' ');assert.equal(button().getAttribute('aria-expanded'),'true');await width(1440);assert.equal(document.activeElement,button());assert.equal(button().getAttribute('aria-expanded'),'true');
+  const source=EventSource.all.at(-1),push=(seq,events)=>source.emit('update',seq,{turn:71,run:701,events});
+  push(1,[{seq:1,request:1,attempt:1,kind:'reply',item:0,op:'begin',text:'답 후보'}]);
+  const candidate=answer(71).querySelector('.design-stream-text'),liveBubble=candidate.closest('.design-bubble');
+  assert.ok(liveBubble);assert.equal(liveBubble.nextElementSibling,answer(71).querySelector('[data-progress]'));
+  push(2,[{seq:2,request:1,attempt:1,kind:'reply',item:0,op:'append',text:' 이어짐'}]);assert.equal(candidate.textContent,'답 후보 이어짐');
+  room.turns[1].text+=' 갱신';await render();await flush();
+  assert.equal(answer(71).querySelector('.design-stream-text'),candidate);assert.equal(candidate.closest('.design-bubble').nextElementSibling,answer(71).querySelector('[data-progress]'));
+  push(3,[{seq:3,request:1,attempt:1,kind:'reply',item:0,op:'reset'}]);assert.equal(answer(71).querySelector('.design-bubble'),null);
+  source.emit('snapshot',4,{turn:71,run:701,items:[{request:2,attempt:1,kind:'reply',item:0,op:'end',text:'다시 받은 후보'}]});
+  assert.equal(answer(71).querySelector('.design-bubble').querySelector('.design-stream-text').textContent,'다시 받은 후보');
+  source.emit('snapshot',5,{turn:71,run:701,items:[]});assert.equal(answer(71).querySelector('.design-bubble'),null);
+  const card=answer(70).querySelector('[data-choice]'),direct=card.querySelectorAll('[data-choice-option]').find(n=>n.dataset.choiceOption==='');
+  direct.onchange();const note=card.querySelector('[data-choice-note]');note.value='조합 중인 답';note.oninput();note.selectionStart=2;note.selectionEnd=5;note.focus();note.oncompositionstart();
+  const chain=[];for(let n=note;n&&n!==root;n=n.parentElement)chain.push(n);
+  const remove=proto.remove;
+  proto.remove=function(){assert.equal(this.contains(note),false,'redraw disconnected the composing decision input');return remove.call(this);};
+  try {room.turns[0].answer+=' 새 본문';await render();await flush();} finally {proto.remove=remove;}
+  assert.ok(answer(70).querySelector('[data-choice]')===card,'redraw replaced the open decision card');assert.ok(card.querySelector('[data-choice-note]')===note,'redraw replaced its input');
+  for(const node of chain)assert.ok(node.isConnected);assert.equal(document.activeElement,note);assert.equal(note.value,'조합 중인 답');assert.equal(note.selectionStart,2);assert.equal(note.selectionEnd,5);assert.equal(note.designComposing,true);
+  note.oncompositionend();assert.match(answer(70).querySelector('.design-bubble').textContent,/새 본문/);assert.deepEqual(writes,[]);
+ } finally {window.matchMedia=previousMedia;window.innerWidth=1024;root.replaceChildren();}
 });
 
 test('model popover keeps its search and delegates pointer and keyboard selections',async()=>{
@@ -575,7 +637,7 @@ test('answer forwarding uses raw-answer eligibility and the open conversation so
  assert.equal(buttons.length,1,'notice-only and unmarked turns must not offer forwarding');
  const button=buttons[0],menu=document.getElementById(button.getAttribute('aria-controls'));
  assert.equal(button.dataset.forwardTurn,'70');assert.equal(button.textContent,'다른 프로젝트로 보내기');
- assert.ok(button.closest('.assistant-answer-heading'),'forwarding is not in the answer heading');
+ assert.ok(button.closest('.design-bubble'),'forwarding is not in the answer bubble');
  button.onkeydown({key:'ArrowDown',preventDefault(){}});
  assert.equal(menu.open,true);assert.equal(button.getAttribute('aria-expanded'),'true');
  assert.deepEqual(menu.querySelectorAll('[data-forward-target]').map(n=>n.dataset.forwardTarget),['alpha','gamma'],'exclude the open conversation project, not the startup project');

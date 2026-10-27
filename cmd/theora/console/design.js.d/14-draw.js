@@ -175,8 +175,9 @@
  function applyFolds(root,focusFold) {
   const narrow=narrowScreen();
   for(const block of root.querySelectorAll('[data-fold]')) {
-   let button=block.designFold;
-   if(!narrow){button?.remove();block.designFold=null;block.removeAttribute('data-folded');block.removeAttribute('data-fold-open');continue;}
+   const turn=block.dataset.fold.startsWith('turn:');
+   let button=block.designFold||block.querySelector('.design-fold');
+   if(!narrow&&!turn){button?.remove();block.designFold=null;block.removeAttribute('data-folded');block.removeAttribute('data-fold-open');continue;}
    if(!button||!button.isConnected){
     button=document.createElement('button');button.type='button';button.className='small-label design-fold';
     button.innerHTML=V.chevron(false)+`<span>${V.esc(block.dataset.foldLabel)}</span>`;
@@ -184,7 +185,9 @@
    }
    const open=folds.has(foldKey(block));
    button.setAttribute('aria-expanded',String(open));
-   foldFace(button,foldName(block),open);
+   if(turn)block.querySelector('[data-fold-content]').hidden=!open;
+   else foldFace(button,foldName(block),open);
+   block.designFold=button;
    block.setAttribute('data-fold-open','');
    block.toggleAttribute('data-folded',!open);
    button.onclick=()=>{
@@ -193,10 +196,10 @@
    };
   }
   for(const key of [...folds])if(key.startsWith('turn:')&&!root.querySelector(`[data-fold="${key}"]`))folds.delete(key);
-  if(focusFold){const again=root.querySelector(`[data-fold="${focusFold}"]`)?.designFold;if(again)again.focus();}
+  if(focusFold){const again=root.querySelector(`[data-fold="${focusFold}"]`)?.designFold;if(again)again.focus({preventScroll:true});}
  }
  // Read focus before DOM replacement destroys the trigger.
  function focusFoldKey() {
   const active=document.activeElement;
-  return active?.className?.split(' ')?.includes('design-fold')?foldOf(active)?.dataset.fold||null:null;
+  return active?.closest?.('.design-fold')?foldOf(active)?.dataset.fold||null:null;
  }

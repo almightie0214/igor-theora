@@ -6,7 +6,7 @@
    if(!slot&&!p?.node.isConnected){progress.delete(turn.id);continue;}
    if(!slot&&p.runID!==turn.run_id)slot=p.node;
    if(!p||p.runID!==turn.run_id) {
-    const node=document.createElement('div');node.className='design-progress';
+    const node=document.createElement('div');node.className='design-progress design-turn-card';node.setAttribute('data-progress',turn.id);
     node.innerHTML=turn.run_id?`<button class="design-progress-head" aria-expanded="false"><span class="design-progress-arrow chevron folded">${V.icons.down}</span> <span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span> <span class="design-progress-activity"></span></button><div class="design-progress-log" hidden><p class="error-text" hidden></p><section data-run="${turn.run_id}"><div class="run-heading"></div></section></div>`:'<p class="muted"><span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></p>';
     p={source:chatSource,node,runID:turn.run_id,after:0,open:false,opened:false,follow:false,logTop:0,busy:0,loaded:false,queue:Promise.resolve(),calls:new Map(),activity:t('시작하는 중')};
     progress.set(turn.id,p);
@@ -27,7 +27,7 @@
     });
    }
    const pending=!turn.answer&&!turn.error&&!['queued','steer','cancelled'].includes(turn.delivery);
-   p.pending=pending;p.turn=turn;if(slot)slot.replaceWith(p.node);paintProgress(p);
+   p.pending=pending;p.turn=turn;if(slot&&slot!==p.node)slot.replaceWith(p.node);paintProgress(p);
    if(!p.loaded&&p.runID)loadProgress(turn.id,p);
   }
   progressClocks();

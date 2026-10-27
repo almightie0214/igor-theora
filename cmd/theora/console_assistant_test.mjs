@@ -57,10 +57,10 @@ assert.ok($('design-text'));assert.ok($('design-attach'));assert.ok($('design-mo
 assert.ok(document.querySelector('.design-list'));assert.ok(document.querySelector('.design-draft'));
 assert.ok(document.querySelector('.design-group-head [data-chat-new]'));assert.ok(document.querySelector('[data-draft-tab]'));assert.equal(document.querySelector('[data-choice]'),null);
 assert.ok(calls.some(c=>c.path==='/api/design/1'));
-const answerHeads=document.querySelectorAll('.assistant-answer-heading');
-assert.ok(answerHeads.length>=2);
+const answerHeads=document.querySelectorAll('.design-heading .assistant-answer-heading');
+assert.ok(answerHeads.length>=1);
 for(const head of answerHeads){assert.equal(head.querySelector('[data-user]').textContent,'비서');assert.ok(head.querySelector('.assistant-photo'));assert.ok(head.querySelector('svg'));}
-assert.equal(document.querySelector('.design-answer-heading'),null,'assistant must retain its profile heading, not Theora');
+for(const answer of document.querySelectorAll('.design-answer'))assert.ok(answer.querySelector('.assistant-photo svg'),'the answer column keeps the shared profile icon');
 let card=document.querySelector('.assistant-ask');
 const source=run('assistantStreams.find(s=>s.path.startsWith("/api/design/stream/"))');assert.ok(source,'assistant did not open the shared stream');
 const streamURL=new URL(source.path,'http://fixture.invalid'),chat=Number(streamURL.pathname.split('/').at(-1)),streamTurn=Number(streamURL.searchParams.get('turn')),streamRun=Number(streamURL.searchParams.get('run'));

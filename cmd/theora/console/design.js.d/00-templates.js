@@ -106,7 +106,7 @@ function turnRequest(turn,clock,source) {
   const details=turn.kind==='revise'?`<details class="design-findings"><summary>${t("리뷰 지적 보기")}</summary>${V.sourceBox(turn.text,true,'text')}</details>`:'';
   return `<div class="design-system" data-message="${turn.id}:system"><p>${V.esc(label)} ${clock}</p>${details}</div>`;
  }
- return `<div class="design-user" data-message="${turn.id}:user"><div class="design-user-row"><p data-user class="design-message">${V.esc(turn.text)}</p></div><div class="design-files">${attachments(turn.attachments,source)}</div><div class="design-queue" data-queue="${turn.id}">${clock}<small class="small-label" data-delivery="${turn.id}" role="status"></small>${turn.delivery==='queued'?['now','edit','cancel'].map((action,i)=>`<button class="small-label" data-queue-action="${action}" data-turn="${turn.id}">${[t('지금 보내기'),t('수정'),t('취소')][i]}</button>`).join(''):''}</div></div>`;
+ return `<div class="design-user" data-message="${turn.id}:user"><div class="design-bubble mine"><div class="design-user-row"><p data-user class="design-message">${V.esc(turn.text)}</p></div><div class="design-files">${attachments(turn.attachments,source)}</div><div class="design-bubble-meta design-queue" data-queue="${turn.id}">${clock}<small class="small-label" data-delivery="${turn.id}" role="status"></small>${turn.delivery==='queued'?['now','edit','cancel'].map((action,i)=>`<button class="small-label" data-queue-action="${action}" data-turn="${turn.id}">${[t('지금 보내기'),t('수정'),t('취소')][i]}</button>`).join(''):''}</div></div></div>`;
 }
 const choiceAnswerLines=(text,titles)=>{
  const parts=[];let current=[];
@@ -149,6 +149,13 @@ function chatHeading(data,profile,source) {
  const reading=phone?`<div class="design-menu-reading"><p data-user>${V.esc(chatTitle(c))}</p>${usage}</div>${links}<div class="menu-sep" role="separator"></div>`:'';
  return `<button id="design-list-toggle" class="icon-btn" aria-label="${t("대화 목록")}" data-tip="${t("대화 목록")}" hidden>${V.icons.list}</button><h2 class="assistant-answer-heading" aria-label="${V.esc(profile?.name||t('비서'))}">${V.assistantIdentity(profile)}</h2><p data-user>${V.esc(chatTitle(c))}</p>${c?`<button id="design-menu-button" class="icon-btn" popovertarget="design-chat-menu" aria-label="${t("대화 메뉴")}" data-tip="${t("대화 메뉴")}" aria-haspopup="menu" aria-expanded="false">`+V.icons.more+`</button><div id="design-chat-menu" class="row-menu" popover role="menu" aria-label="${t("대화 메뉴")}">`+reading+chatActions(c)+'</div>':''}${phone?'':usage+links}`;
 }
+function answerBubble(turn,clock,source) {
+ if(!turn.answer&&!turn.error)return '';
+ const detail=`${V.esc(turn.answered_model||'')}${!turn.answered_model?t('실제 모델 미측정'):''}${completedDuration(turn)} · ${tokens(turn)}`;
+ const body=turn.error?`<p data-user class="error-text">${V.esc(t(turn.error))}</p>`:turn.delivery==='steered'?`<p data-user class="muted">${V.esc(turn.answer)}</p>`:`<div data-user>${V.md(turn.kind==='review'?reviewText(turn.answer):turn.answer,'design-turn-'+source+'/'+turn.id,source)}</div>`;
+ const forward=turn.answer&&turn.forwardable===true?`<button class="small-label" data-forward-turn="${turn.id}" aria-haspopup="menu" aria-expanded="false" aria-controls="design-forward-${turn.id}">${t('다른 프로젝트로 보내기')}</button><div id="design-forward-${turn.id}" class="row-menu" popover="auto" role="menu" aria-label="${t('다른 프로젝트로 보내기')}"></div>`:'';
+ return `<div class="design-bubble theirs">${body}${forward}<div class="design-bubble-meta" ${foldAttrs('turn:'+turn.id,t('모델·토큰'))}><span data-fold-content hidden>${detail}</span><button type="button" class="design-fold" data-fold-keep aria-expanded="false" aria-label="${t('모델·토큰')}${clock?' · '+localTime(turn.answered_at).clock:''}">${clock||t('모델·토큰')}</button></div></div>`;
+}
 function thread(data,engine,profile,source) {
  const c=data?.chat,usage=`${t('누적 사용량')} · ${tokens(c)}`,heading=chatHeading(data,profile,source);
  let day='';
@@ -159,9 +166,8 @@ function thread(data,engine,profile,source) {
  };
  const turns=(data?.turns||[]).map(turn=>{
   const user=time(turn.created_at),answer=time(turn.answered_at);
-  const detail=turn.answer||turn.answered_model?`${V.esc(turn.answered_model)}${!turn.answered_model?t('실제 모델 미측정'):''}${completedDuration(turn)} · ${tokens(turn)}`:'';
-  const meta=detail?`<small ${foldAttrs('turn:'+turn.id,t('모델·토큰'))}>${answer.clock?`<span data-fold-keep>${answer.clock} · </span>`:''}<span data-fold-content>${detail}</span></small>`:answer.clock?`<small>${answer.clock}</small>`:'';
-  return `<article data-thread-turn="${turn.id}">${user.divider}${turnRequest(turn,user.clock,source)}${answer.divider}<div class="design-answer" data-message="${turn.id}:answer">${turn.answer?`<div class="assistant-answer-heading">${V.assistantIdentity(profile)}${turn.forwardable===true?`<button class="small-label" data-forward-turn="${turn.id}" aria-haspopup="menu" aria-expanded="false" aria-controls="design-forward-${turn.id}">${t('다른 프로젝트로 보내기')}</button><div id="design-forward-${turn.id}" class="row-menu" popover="auto" role="menu" aria-label="${t('다른 프로젝트로 보내기')}"></div>`:''}</div>`:''}${turn.run_id||(!turn.answer&&!turn.error&&!['queued','steer','cancelled'].includes(turn.delivery))?`<div data-progress="${turn.id}"></div>`:''}${turn.error?`<p data-user class="error-text">${V.esc(t(turn.error))}</p>`:turn.delivery==='steered'?`<p data-user class="muted">${V.esc(turn.answer)}</p>`:turn.answer?`<div data-user>${V.md(turn.kind==='review'?reviewText(turn.answer):turn.answer,'design-turn-'+source+'/'+turn.id,source)}</div>`:''}${meta}${V.assistantTurn(turn)}${decisionCard(turn,data.turns,c?.pending_choice===turn.id,source)}</div></article>`;
+  const work=turn.run_id||(!turn.answer&&!turn.error&&!['queued','steer','cancelled'].includes(turn.delivery))?`<div class="design-turn-card" data-progress="${turn.id}"></div>`:'';
+  return `<article data-thread-turn="${turn.id}">${user.divider}${turnRequest(turn,user.clock,source)}${answer.divider}<div class="design-answer" data-message="${turn.id}:answer">${V.assistantPhoto(profile)}<div class="design-answer-column">${answerBubble(turn,answer.clock,source)}${work}${V.assistantTurn(turn)}${decisionCard(turn,data.turns,c?.pending_choice===turn.id,source)}</div></div></article>`;
  }).join('');
  return {heading,usage,messages:turns};
 }

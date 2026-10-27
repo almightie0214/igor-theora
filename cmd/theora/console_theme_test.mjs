@@ -112,6 +112,20 @@ $('theme-part-menu').querySelector('[data-role="--p-chat-initial-bg"]').click();
 assert.equal($('theme-palette').querySelector('[data-origin]').textContent,"공통 색 '강조색'을 따름");
 $('theme-palette').hidePopover();
 closeSurfaces();
+for(const [id,label,source] of [['chat-message','내 말풍선','선택 바탕'],['chat-answer','답 말풍선','보조 배경']]) {
+ node(id).click();
+ assert.equal($('theme-part-menu').querySelector('[data-part-title]').textContent,label);
+ const role='--p-'+id+'-bg';
+ assert.deepEqual($('theme-part-menu').querySelectorAll('[data-role]').map(n=>n.dataset.role),[role]);
+ $('theme-part-menu').querySelector('[data-role]').click();
+ assert.equal($('theme-palette').querySelector('[data-origin]').textContent,`공통 색 '${source}'을 따름`);
+ assert.equal($('theme-palette').querySelector('[data-shared]').hidden,false);
+ $('theme-palette').querySelector('[data-mode="direct"]').click();change($('theme-color-input'),'#123456','input');
+ assert.equal(inline('p-'+id+'-bg'),'#123456');
+ assert.equal(inline('p-'+(id==='chat-message'?'chat-answer':'chat-message')+'-bg'),'');
+ $('theme-palette').querySelector('[data-mode="auto"]').click();assert.equal(inline('p-'+id+'-bg'),'');
+ closeSurfaces();
+}
 openToken('p-badge-blocked-bg');
 assert.equal($('theme-palette').querySelector('[data-origin]').textContent,"공통 색 '막힘 바탕'을 따름");
 assert.equal($('theme-palette').querySelector('[data-shared]').hidden,false);
@@ -242,7 +256,7 @@ change($('theme-color-input'),'#12','input');
 assert.equal(inline('accent'),'#561212','an invalid hex value was applied');
 $('theme-palette').hidePopover();
 // Newly selected swatches are fixed direct colors, even when their roles have referenced or mixed defaults.
-for(const [key,source,ratio] of [['p-badge-blocked-bg','blocked',63],['p-primary-bg','accent-fill',null],['p-chat-initial-bg','accent',null],['blocked-bg','blocked',29],['accent-ring','accent',null]]) {
+for(const [key,source,ratio] of [['p-badge-blocked-bg','blocked',63],['p-primary-bg','accent-fill',null],['p-chat-initial-bg','accent',null],['p-chat-message-bg','accent-soft',null],['p-chat-answer-bg','bg-sub',null],['blocked-bg','blocked',29],['accent-ring','accent',null]]) {
  mode(key,'direct');
  const swatch=$('theme-palette').querySelector('[data-color]');assert.ok(swatch,key+' needs a direct color choice');swatch.click();
  const pickedColor=inline(key);assert.match(pickedColor,/^#[\da-f]{6}$/i,key+' swatch stored a live declaration instead of a fixed color');
