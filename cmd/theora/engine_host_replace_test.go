@@ -4,9 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/engine"
 	"io"
 	"log/slog"
 	"os"
@@ -15,6 +12,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/engine"
 )
 
 type hostSwitchAttempt struct {
@@ -311,43 +311,29 @@ func hostExternalSignal(t *testing.T) {
 }
 
 func hostExternalBuild(t *testing.T) {
-	for _, halt := range []bool{false, true} {
-		t.Run("halt="+fmt.Sprint(halt), func(t *testing.T) {
-			h, calls := newHostBuildFixture(t)
-			ctx, cancel := context.WithCancel(contractContext(t))
-			defer cancel()
-			h.binaryRevision = readCandidateFixture
-			hostRegistry(t, hostEntry(t, "a"))
-			designOK(t, h.refresh(ctx))
-			hostBuildSignal(t, calls.started)
-			head := strings.Repeat("c", 40)
-			writeTestFile(t, h.binary+".new", head)
-			if halt {
-				h.checkCandidate(ctx)
-				if !h.replace.project("").Pending() {
-					t.Fatal("build in progress rejected external candidate")
-				}
-			}
-			h.signals = &childSignals{ctx: ctx, cancel: cancel, halted: halt}
-			cancel()
-			err := h.shutdown(context.Canceled)
-			code, failure := runChild(ctx, "", err)
-			want := 0
-			if halt {
-				want = 3
-			}
-			if code != want || failure != nil || readFileString(t, h.binary+".new") != head {
-				t.Fatal("shutdown discarded external candidate", code, failure)
-			}
-			opts := parentOptions{revision: readCandidateFixture, logger: h.logger}
-			writeTestFile(t, h.binary, strings.Repeat("a", 40))
-			r := parentReplacement{}
-			designOK(t, r.accept(contractContext(t), h.binary, opts))
-			designOK(t, r.complete(h.binary, opts))
-			if readFileString(t, h.binary) != head {
-				t.Fatal("next replacement lost external build-time candidate")
-			}
-		})
+	h, calls := newHostBuildFixture(t)
+	ctx, cancel := context.WithCancel(contractContext(t))
+	defer cancel()
+	h.binaryRevision = readCandidateFixture
+	hostRegistry(t, hostEntry(t, "a"))
+	designOK(t, h.refresh(ctx))
+	hostBuildSignal(t, calls.started)
+	head := strings.Repeat("c", 40)
+	writeTestFile(t, h.binary+".new", head)
+	h.signals = &childSignals{ctx: ctx, cancel: cancel}
+	cancel()
+	err := h.shutdown(context.Canceled)
+	code, failure := runChild(ctx, "", err)
+	if code != 0 || failure != nil || readFileString(t, h.binary+".new") != head {
+		t.Fatal("shutdown discarded external candidate", code, failure)
+	}
+	opts := parentOptions{revision: readCandidateFixture, logger: h.logger}
+	writeTestFile(t, h.binary, strings.Repeat("a", 40))
+	r := parentReplacement{}
+	designOK(t, r.accept(contractContext(t), h.binary, opts))
+	designOK(t, r.complete(h.binary, opts))
+	if readFileString(t, h.binary) != head {
+		t.Fatal("next replacement lost external build-time candidate")
 	}
 }
 

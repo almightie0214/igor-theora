@@ -259,7 +259,7 @@ func (s *consoleSignals) watchTicks(ctx context.Context, project string, retry <
 	var conn net.Conn
 	var readDone chan struct{}
 	dial := func() {
-		// UI monitoring never uses the contract-0 CLI port or an injected wake address.
+		// UI monitoring never uses an injected wake address.
 		endpoint, err := readExecutionEndpoint()
 		if err != nil {
 			return

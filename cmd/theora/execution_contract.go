@@ -3,17 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -108,37 +105,6 @@ func lockExecutionControl(ctx context.Context, project string) (func() error, er
 	return release, nil
 }
 
-type executionControlChanged struct{}
-
-func (executionControlChanged) Error() string {
-	return lang.Text(lang.Current(), "execution contract 1 requires /execution; stop --now와 /halt는 제거되었습니다. start/stop [goal[/task]] 또는 /run, /stop을 사용하세요")
-}
-
-func oldControlCode(err error) int {
-	var changed executionControlChanged
-	if errors.As(err, &changed) {
-		return 2
-	}
-	return 1
-}
-
-// CLI and Telegram may have read contract 0 before activation, so their check and old effects stay under this lock.
-func controlRun(ctx context.Context, s *store.Store, project, wake, action, target string) (result controlResult, err error) {
-	release, err := lockExecutionControl(ctx, project)
-	if err != nil {
-		return result, err
-	}
-	defer func() { err = errors.Join(err, release()) }()
-	control, err := s.ExecutionControl(ctx)
-	if err != nil {
-		return result, err
-	}
-	if control.Contract == 1 {
-		return result, executionControlChanged{}
-	}
-	return applyRunControl(ctx, s, project, wake, action, target)
-}
-
 func activateParentExecution(ctx context.Context, project string, s *store.Store) (int64, error) {
 	dir := filepath.Join(project, ".theora", "backups")
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -164,16 +130,10 @@ func writeExecutionColdStart(ctx context.Context, s *store.Store, a arguments) e
 }
 
 func selectExecutionColdStart(ctx context.Context, s *store.Store, a arguments, generation int64) error {
-	request := store.ExecutionRequest{Action: "start", Scope: "project", ExpectedGeneration: generation}
-	if a.until != "" {
-		request.Target = a.until
-		request.Scope = "goal"
-		if strings.Contains(a.until, "/") {
-			request.Scope = "task"
-		}
-	} else if !a.start {
+	if !a.start {
 		return nil
 	}
+	request := store.ExecutionRequest{Action: "start", Scope: "project", ExpectedGeneration: generation}
 	_, err := s.SelectExecution(ctx, request)
 	return err
 }

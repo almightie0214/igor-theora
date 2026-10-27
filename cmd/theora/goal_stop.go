@@ -16,11 +16,7 @@ func goalStopCommand(ctx context.Context, s *store.Store, a arguments, out io.Wr
 	if err != nil {
 		return commandCode(err), err
 	}
-	control, err := s.ExecutionControl(ctx)
-	if err != nil {
-		return 1, err
-	}
-	if control.Contract == 1 && !strings.HasPrefix(id, "theora-compare-") {
+	if !strings.HasPrefix(id, "theora-compare-") {
 		action := strings.TrimPrefix(a.command, "goal ")
 		return executionCommand(ctx, s, a.project, "goal", action, id, out)
 	}

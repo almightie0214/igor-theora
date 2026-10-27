@@ -580,7 +580,6 @@ func TestExecutionRequests(t *testing.T) {
 	testHome(t)
 	t.Run("GoalPriority", caseExecutionPriorityRequests)
 	t.Run("ExecutionCommandScopes", caseExecutionCommandScopes)
-	t.Run("ExecutionRemovedCommands", caseExecutionRemovedCommands)
 	t.Run("ExecutionComparisonCommands", caseExecutionComparisonCommands)
 }
 
@@ -794,6 +793,7 @@ func TestStatusOutput(t *testing.T) {
 	t.Run("statusGitCases", statusGitCases)
 	t.Run("host-source", statusHostSource)
 	t.Run("StatusHidesFinishedGoals", caseStatusHidesFinishedGoals)
+	t.Run("StatusWithoutControlRow", caseStatusWithoutControlRow)
 	t.Run("MaestroDestinations", statusMaestroDestinations)
 	t.Run("HistoricalMaestro", caseHistoricalMaestro)
 }

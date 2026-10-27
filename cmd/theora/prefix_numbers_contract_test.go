@@ -113,9 +113,13 @@ func casePrefixOutputs(t *testing.T) {
 	t.Run("status and stop", func(t *testing.T) {
 		_, project, s := prefixProject(t)
 		seedTask(t, s)
+		_, err := s.SetRunControl(context.Background(), store.RunControl{Mode: store.ControlStopped}, nil)
+		designOK(t, err)
+		setEndpointContract(t, project, 1)
+		readyConsoleExecution(t, project)
 		prefixStatus(t, project, "IT-5")
 		code, out, stderr := invoke(t, project, "goal", "stop", "IT-5")
-		if code != 0 || out != "IT-5 g stopped\n" || stderr != "" {
+		if code != 0 || out != "종료 요청 (중단·정리 확인 중): goal g · 명령 세대 1\n" || stderr != "" {
 			t.Fatal(code, out, stderr)
 		}
 	})

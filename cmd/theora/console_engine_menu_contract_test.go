@@ -258,16 +258,4 @@ func caseConsoleComparison(t *testing.T) {
 			}
 		})
 	}
-	t.Run("CLI-contract-zero", func(t *testing.T) {
-		b, sb := executionTestProject(t)
-		seedTask(t, sb)
-		setEndpointContract(t, b, 0)
-		for _, action := range []string{"stop", "start"} {
-			code, _, stderr := invoke(t, b, "goal", action, "g")
-			goal, err := sb.Goal(t.Context(), "g")
-			if code != 0 || stderr != "" || err != nil || goal.Stopped != (action == "stop") {
-				t.Fatal(code, stderr, goal, err)
-			}
-		}
-	})
 }
