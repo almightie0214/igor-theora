@@ -126,6 +126,7 @@ func (e *Engine) finishCause(parent context.Context, id int64, header string, re
 			status = "interrupted"
 		}
 	}
+	e.clearRunAuth(id, true)
 	data, err := json.Marshal(result.Cause)
 	if err == nil && kind == graph.InternalError {
 		data, err = withErrorField(data, cause)

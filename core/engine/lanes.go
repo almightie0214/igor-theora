@@ -184,6 +184,7 @@ func (e *Engine) finishLane(parent context.Context, lane *laneState, result agen
 			status = "interrupted"
 		}
 	}
+	e.clearRunAuth(lane.runID, true)
 	data, err := json.Marshal(result.Submit)
 	if err == nil && kind == graph.InternalError {
 		data, err = withErrorField(data, cause)

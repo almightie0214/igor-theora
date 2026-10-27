@@ -81,10 +81,14 @@ func (p *fileProvider) resetAccountState() {
 	p.saveAccountState()
 }
 
-// A valid new settings version permits the next ordinary request, without discarding usage or cache history.
-func (p *fileProvider) resetRejected() {
+// Settings publication and rejection updates share a lock so a late result cannot restore an old rejection.
+func (p *fileProvider) applySettings(version uint64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.settingsVersion == version {
+		return
+	}
+	p.settingsVersion = version
 	changed := false
 	for key, state := range p.state.Accounts {
 		if state.State == "rejected" {

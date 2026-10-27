@@ -143,11 +143,11 @@ Chat Completions SSE는 event 이름 없는 `data:` frame을 읽으며 `[DONE]`�
 | 구독 사용량 정지 | §8.5대로 (계정, 모델)만 건너뜀. 계정 상태를 exhausted로 쓰지 않음 |
 | 모델 미지원 | 계정 전체 exhausted, 지금+1시간, reason `model_unsupported: <본문>`; 다음 계정·항목 |
 | API 크레딧 소진 | 계정 전체 exhausted, 지금+1시간, reason `credit: <본문>`; 다음 계정·항목 |
-| 거부·일반 failed | 계정 rejected, 다음 계정·항목. 성공적으로 적용한 홈 설정 판본 변경 또는 해당 계정 자격 파일 시각 변경까지 유지 |
+| 거부·일반 failed | 계정 rejected, 다음 계정·항목. 거부가 속한 run의 설정 판본과 실제 송신 자격 파일 시각을 기준으로 성공적으로 적용한 홈 설정 판본 변경 또는 해당 계정 자격 파일 시각 변경까지 유지 |
 | 창 부족(대상 창 < NeedsWindow) | 보내지 않고 `ErrWindowTooSmall` 반환, 전환 없음 |
 | context 초과·모델 요청 일시 장애·ctx 취소·observer 실패·기타 오류 | 그대로 반환, 전환 없음 |
 
-failed 중 `context_length_exceeded`는 전환하지 않고, 사용량 code 세 개는 §8.5대로 처리한다. Responses 과부하 code는 Client가 먼저 재시도한다. 거부·모델 미지원·크레딧 소진은 계정 단위라 뒤의 다른 모델에도 같은 계정을 쓰지 않는다. 구독 사용량은 모델 전용 창이 있어 다른 모델에는 같은 계정을 쓸 수 있다. 겹친 늦은 성공은 rejected나 아직 유효한 credit exhausted를 active로 되돌리지 않는다.
+failed 중 `context_length_exceeded`는 전환하지 않고, 사용량 code 세 개는 §8.5대로 처리한다. Responses 과부하 code는 Client가 먼저 재시도한다. 거부·모델 미지원·크레딧 소진은 계정 단위라 뒤의 다른 모델에도 같은 계정을 쓰지 않는다. 구독 사용량은 모델 전용 창이 있어 다른 모델에는 같은 계정을 쓸 수 있다. 겹친 늦은 성공은 rejected나 아직 유효한 credit exhausted를 active로 되돌리지 않는다. 설정이나 해당 자격이 바뀐 뒤 도착한 이전 요청의 거부는 새 판본에 rejected를 다시 쓰거나 새 요청의 거부를 지우지 않는다. 판본이 아직 같은 요청의 거부는 그대로 유지한다.
 
 한 Complete에서 거부 등은 계정 단위, 사용량은 (계정, 모델) 단위로 중복 시도를 막는다. 남은 대상이 없고 사용량/소진으로 막힌 대상이 하나라도 있으면 `Response{Tried}`와 `ErrAccountExhausted`다. Until은 대상별 막힘 시각 중 가장 이른 아는 값이며 모르면 zero다. 거부뿐이면 이번 마지막 거부/failed를 반환하고 시도 자체가 없으면 첫 provider의 not logged in 거부다. 전환 전 SSE failed의 provider·model·account·ErrorCode·Usage는 Tried에 남기되 Items는 대화에 넣지 않는다. 마지막이 오류여도 Tried를 돌려준다. 사용량·예산 반영은 §7을 따른다.
 
@@ -211,8 +211,8 @@ fileProvider가 전환할 대상을 다 살핀 뒤 engine의 observedProvider가
 
 Refresh는 결과를 그대로 반환하며 backoff·startAfter·인증 대기를 만들거나 지우지 않는다. 채팅 모델 판정도 observedProvider 밖에서 실행하여 같은 admission 상태를 바꾸지 않는다. 보조 캐시 읽기·판정의 실패가 본 작업의 admission 상태를 바꾸면 안 되기 때문이다.
 
-대기는 거부한 역할 목록의 provider 자격 파일(기본과 n ≥ 2 번호 파일)의 mtime 최댓값을 본다. 로그인·계정 추가 뒤 wake로 자격 변경을 다시 검사해 풀며 목록 밖 provider·표시 파일·로그인 임시 파일은 자격 변경 신호가 아니다. 성공적으로 적용한 홈 설정 판본이 바뀌어도 인증 대기를 푼다. 요청의 rejected·소진은 연결 계정의 부재가 아니며 provider 집합이나 역할을 비우지 않는다. fileProvider의 계정 rejected도 이 판본 변경에서만 전체 해제하고, 해당 계정 자격 파일 시각이 바뀌면 그 계정의 rejected만 해제한다. 사용량·크레딧·모델 미지원 소진과 캐시 기록은 유지한다. 같은 판본 wake·잘못된 설정·Refresh만으로는 rejected를 해제하지 않는다. 다른 provider로 바꾸거나 같은 provider를 유지해도 새 판본의 첫 기존 요청이 결과를 정하며, 다시 거부되면 다시 멈춘다. stage design과 assistant는 입력 모델 snapshot의 provider 자격을, design_review는 reviewer, maestro는 maestro 역할 목록 provider의 자격을 검사한다.
+대기는 거부한 run이 고정한 설정 판본과 그 역할 목록의 provider 자격 파일(기본과 n ≥ 2 번호 파일)별 시각을 본다. 각 시도에는 HTTP 요청에 실제 사용한 자격의 파일 시각을 연결한다. 갱신·Reload와 요청 완료가 겹쳐도 응답 뒤에 읽은 현재 파일을 거부된 판본으로 추정하지 않는다. 모델 송신 전 토큰 교환이 거부되면 교환에 사용한 자격의 시각을 쓰되 모델 송신 해시는 만들지 않는다. 에이전트가 반복된 incomplete나 알 수 없는 응답을 거부로 분류해 인증 대기에 전달하는 경로도 그 응답의 판본을 사용한다. 로그인·계정 추가 뒤 wake로 자격 변경을 다시 검사해 풀며 목록 밖 provider·표시 파일·로그인 임시 파일은 자격 변경 신호가 아니다. 성공적으로 적용한 홈 설정 판본이 바뀌어도 인증 대기를 푼다. 요청의 rejected·소진은 연결 계정의 부재가 아니며 provider 집합이나 역할을 비우지 않는다. fileProvider의 계정 rejected도 이 판본 변경에서만 전체 해제하고, 해당 계정 자격 파일 시각이 바뀌면 그 계정의 rejected만 해제한다. 사용량·크레딧·모델 미지원 소진과 캐시 기록은 유지한다. 같은 판본 wake·잘못된 설정·Refresh만으로는 rejected를 해제하지 않는다. 다른 provider로 바꾸거나 같은 provider를 유지해도 새 판본의 첫 기존 요청이 결과를 정하며, 다시 거부되면 다시 멈춘다. 변경 경계를 지난 옛 요청의 늦은 거부는 새 판본의 요청 기회를 없애지 않으며 이미 새 판본이 거부한 대기를 지우지도 않는다. 내부 자격 식별과 시각은 오류 문구·JSON·로그·저장 파일에 싣지 않는다. stage design과 assistant는 입력 모델 snapshot의 provider 자격을, design_review는 reviewer, maestro는 maestro 역할 목록 provider의 자격을 검사한다.
 
 ctx가 취소되지 않은 provider 오류는 상태 코드·scrub한 본문을 포함한 `provider_error` note로 run에 남긴다. 최종 응답의 provider·model·account와 전환 전 Tried를 구분해 기록하며, 사건 기록·사용량·예산의 정본은 §7이다.
 
-근거 구현: [오류 관측·역할·authTime](../../../core/engine/provider.go), [대상 선택 결과](../../../cmd/theora/account_switch.go), [요청 결과 기록](../../../core/agent/loop.go).
+근거 구현: [오류 관측·역할·자격 판본](../../../core/engine/provider.go), [대상 선택 결과](../../../cmd/theora/account_switch.go), [요청 결과 기록](../../../core/agent/loop.go).

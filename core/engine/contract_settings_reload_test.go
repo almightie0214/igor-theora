@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 	"reflect"
 	"strings"
 	"testing"
@@ -85,8 +87,11 @@ func caseSettingsReloadNextRun(t *testing.T) {
 	t.Run("unset roles keep open run", caseSettingsUnsetOpenRun)
 	t.Run("opened model stage snapshot", caseSettingsStageSnapshot)
 	t.Run("opened background snapshot", caseSettingsBackgroundSnapshot)
+	t.Run("design provider snapshot", caseSettingsDesignerSnapshot)
 	t.Run("cause child waits for setup", caseSettingsCauseWait)
 	t.Run("cause child start snapshot", caseSettingsCauseSnapshot)
+	t.Run("cause child rejected version", func(t *testing.T) { caseSettingsChildRejection(t, true) })
+	t.Run("delegate rejected version", func(t *testing.T) { caseSettingsChildRejection(t, false) })
 	t.Run("delegate waits for setup", caseSettingsLaneWait)
 }
 
@@ -142,6 +147,7 @@ func caseSettingsLaneWait(t *testing.T) {
 	if req.Provider != "claude" || req.Model != "lane-after-setup" || req.ContextTokens != 500000 {
 		t.Fatal("delegate used parent settings instead of its start snapshot", req)
 	}
+	assertRequestVersion(t, req, 2)
 	if rows := laneRows(t, f, parent); len(rows) != 1 || rows[0].Status != "succeeded" {
 		t.Fatal("configured lane did not finish", rows)
 	}
@@ -193,6 +199,57 @@ func caseSettingsCauseWait(t *testing.T) {
 	children := causeChildren(t, f)
 	if checks != 1 || len(children) != 1 || children[0].Status != "succeeded" {
 		t.Fatal("configured cause check did not finish", checks, children)
+	}
+}
+
+func caseSettingsChildRejection(t *testing.T, cause bool) {
+	for _, changed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("changed=%t", changed), func(t *testing.T) {
+			f := newCauseFixture(t)
+			a := laneAttempt(t, f)
+			entered, release := make(chan struct{}, 1), make(chan struct{})
+			role := "implementer"
+			if cause {
+				role = "reviewer"
+				a.round, a.findings = 2, causeFindings()
+				a.feedback = agent.BuildRoundMessage(2, "", a.findings)
+			}
+			f.provider.set("t1/"+role, func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+				entered <- struct{}{}
+				select {
+				case <-release:
+					return codex.Response{}, &codex.ErrProviderRejected{Status: 400, Body: "denied"}
+				case <-ctx.Done():
+					return codex.Response{}, ctx.Err()
+				}
+			})
+			done := make(chan error, 1)
+			if cause {
+				go func() {
+					_, err := f.e.checkCause(f.ctx, a, agent.Submit{Dispositions: []agent.Disposition{{Finding: 1, Action: "fixed"}}}, a.base)
+					done <- err
+				}()
+			} else {
+				if _, err := f.e.delegate(f.ctx, a, laneInputs()[:1], f.e.settings()); err != nil {
+					t.Fatal(err)
+				}
+				go func() { _, err := joinLanes(f.waitCtx, a); done <- err }()
+			}
+			awaitSignal(t, f.waitCtx, entered)
+			if changed {
+				next := f.e.settings()
+				next.Roles.Implementer.Model = "new-model"
+				useSettings(f, next)
+				f.e.reloadSettings(f.ctx)
+			}
+			close(release)
+			if err := awaitSignal(t, f.waitCtx, done); err != nil {
+				t.Fatal(err)
+			}
+			if f.e.authPaused == changed || f.e.canStart() != changed {
+				t.Fatal("child rejection used the wrong settings version", changed)
+			}
+		})
 	}
 }
 
@@ -249,6 +306,7 @@ func caseSettingsCauseSnapshot(t *testing.T) {
 	if req.Provider != "codex" || req.Model != "reviewer" || req.ContextTokens != 166667 {
 		t.Fatalf("opened cause run lost its settings: %s/%s %d", req.Provider, req.Model, req.ContextTokens)
 	}
+	assertRequestVersion(t, req, 0)
 	if err := awaitSignal(t, f.waitCtx, done); err != nil {
 		t.Fatal(err)
 	}
@@ -288,6 +346,44 @@ func caseSettingsBackgroundSnapshot(t *testing.T) {
 	if spec.ProviderName != "codex" || spec.Model != "maestro" || spec.ContextTokens != 166667 {
 		t.Fatal("opened background run lost its settings", spec.ProviderName, spec.Model, spec.ContextTokens)
 	}
+	selectedRequest := make(chan codex.Request, 1)
+	f.provider.set("t1/maestro", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		selectedRequest <- req
+		return response(), nil
+	})
+	_, err := spec.Provider.Complete(f.ctx, codex.Request{Provider: spec.ProviderName, Model: spec.Model, Items: []codex.Item{{Text: "ID: t1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRequestVersion(t, awaitSignal(t, f.waitCtx, selectedRequest), 0)
+}
+
+func caseSettingsDesignerSnapshot(t *testing.T) {
+	f := newFixture(t, nil, nil)
+	ctx := context.WithValue(f.ctx, modelSettingsKey{}, f.e.settings())
+	next := f.e.settings()
+	next.Roles.Implementer = Role{Provider: "claude", Model: "changed", ContextTokens: 500000}
+	useSettings(f, next)
+	f.e.reloadSettings(f.ctx)
+	turn := store.DesignTurn{Kind: "compact", Model: `{"Provider":"codex","Model":"selected","context_tokens":166667}`}
+	spec, err := f.e.designSpec(ctx, &attemptState{stage: "design"}, turn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected := make(chan codex.Request, 1)
+	f.provider.set("t1/selected", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		selected <- req
+		return response(), nil
+	})
+	_, err = spec.Provider.Complete(f.ctx, codex.Request{Provider: spec.ProviderName, Model: spec.Model, Items: []codex.Item{{Text: "ID: t1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := awaitSignal(t, f.waitCtx, selected)
+	if req.Provider != "codex" || req.Model != "selected" {
+		t.Fatal("design turn lost its selected model", req)
+	}
+	assertRequestVersion(t, req, 0)
 }
 
 func caseSettingsStageSnapshot(t *testing.T) {
@@ -307,6 +403,16 @@ func caseSettingsStageSnapshot(t *testing.T) {
 	if opened.ProviderName != "codex" || opened.Model != "implementer" || opened.ContextTokens != 166667 {
 		t.Fatal("settings changed between run opening and model spec", opened.ProviderName, opened.Model, opened.ContextTokens)
 	}
+	selected := make(chan codex.Request, 1)
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		selected <- req
+		return response(), nil
+	})
+	_, err := opened.Provider.Complete(f.ctx, codex.Request{Provider: opened.ProviderName, Model: opened.Model, Items: []codex.Item{{Text: "ID: t1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRequestVersion(t, awaitSignal(t, f.waitCtx, selected), 0)
 	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
 		t.Fatal(err)
 	}

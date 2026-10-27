@@ -15,13 +15,22 @@ import (
 
 // Selection and state changes hold the provider mutex; model, query, and refresh I/O do not (§8.4).
 // This request's attempted set is an account, or an account and model after a usage stop, even if a reset passes meanwhile (§8.4).
-func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
+func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (reply codex.Response, failure error) {
 	if ctx.Value(judgeRequestKey{}) != nil {
 		return p.judgeComplete(ctx, req)
 	}
 	if req.Refresh {
 		return p.refreshAccount(ctx, req)
 	}
+	p.mu.Lock()
+	version := p.settingsVersion
+	p.mu.Unlock()
+	if req.SettingsVersion != nil {
+		version = *req.SettingsVersion
+	}
+	req.SettingsVersion = &version
+	var uses []codex.AuthUse
+	defer func() { reply.AuthUses = uses }()
 	if req.Provider == "" {
 		req.Provider = "codex"
 	}
@@ -45,11 +54,12 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		}
 		tried = appendFailed(tried, result)
 		result, err = p.sendAccount(ctx, sent, file, key, from, state)
+		uses = append(uses, result.AuthUses...)
 		if ctx.Err() != nil {
 			return triedError(tried, result, ctx.Err())
 		}
 		var scope string
-		state, scope = p.accountResult(ctx, sent.Provider, key, sent.Model, result, err)
+		state, scope = p.accountResult(ctx, sent.Provider, key, sent.Model, result, err, version)
 		if scope == "" {
 			result.Tried = tried
 			return result, err
@@ -167,7 +177,7 @@ func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool, b
 		}
 	}()
 	for _, target := range targets {
-		file, key, seen := p.nextAccount(target.Provider, target.Model, attempted)
+		file, key, seen := p.nextAccount(target.Provider, target.Model, attempted, true)
 		if seen.usage {
 			blocked.add(seen.until)
 		}
@@ -199,6 +209,10 @@ func (p *fileProvider) sendAccount(ctx context.Context, req codex.Request, file 
 		p.targetSwitch(req, from, to, state)
 	}
 	if err != nil {
+		var rejected *codex.ErrProviderRejected
+		if errors.As(err, &rejected) && !rejected.AuthStamp.IsZero() {
+			return codex.Response{AuthStamp: rejected.AuthStamp, AuthUses: []codex.AuthUse{{File: filepath.Base(file.path), Stamp: rejected.AuthStamp}}}, err
+		}
 		return codex.Response{}, err
 	}
 	if observer := req.Observer; observer != nil {
@@ -208,6 +222,13 @@ func (p *fileProvider) sendAccount(ctx context.Context, req codex.Request, file 
 		}
 	}
 	result, err := client.Complete(ctx, req)
+	var rejected *codex.ErrProviderRejected
+	if result.AuthStamp.IsZero() && errors.As(err, &rejected) {
+		result.AuthStamp = rejected.AuthStamp
+	}
+	if !result.AuthStamp.IsZero() || result.AuthRevision != "" {
+		result.AuthUses = append(result.AuthUses, codex.AuthUse{File: filepath.Base(file.path), Stamp: result.AuthStamp})
+	}
 	if err == nil {
 		result.Provider, result.Model, result.Account = req.Provider, req.Model, key
 		result.CacheTTL, result.Effort, result.ServiceTier = req.CacheTTL, req.Effort, req.ServiceTier
@@ -228,7 +249,7 @@ func (p *fileProvider) targetSwitch(req codex.Request, from, to codex.TargetAcco
 
 // Observations stay on the account that sent the request, not a newly selected priority account.
 // A usage stop never writes accounts.state (§8.4).
-func (p *fileProvider) accountResult(ctx context.Context, provider, key, model string, result codex.Response, err error) (accountState, string) {
+func (p *fileProvider) accountResult(ctx context.Context, provider, key, model string, result codex.Response, err error, version uint64) (accountState, string) {
 	if result.Quota != nil {
 		p.saveQuota(ctx, key, *result.Quota)
 	}
@@ -251,26 +272,47 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 		return state, key + "\x00" + model
 	}
 	p.mu.Lock()
+	defer p.mu.Unlock()
+	if state.State == "rejected" && !p.currentRejection(key, result, version) {
+		return state, key
+	}
 	// Only settings or credentials clear a rejection; late success/model denial cannot (§8.4).
 	if prior := p.state.Accounts[key]; prior.State == "rejected" {
 		state = prior
 	} else {
 		p.state.Accounts[key] = state
-		if state.State == "rejected" {
-			if file := p.files[key]; file != nil {
-				if info, err := os.Stat(file.path); err == nil {
-					file.deniedStamp = info.ModTime()
-				}
-			}
-		}
 		p.saveAccountState()
 	}
-	p.mu.Unlock()
 	return state, key
 }
 
+// Older requests cannot restore or replace a rejection after settings or credentials changed.
+// The provider mutex protects this comparison and the subsequent account update.
+func (p *fileProvider) currentRejection(key string, result codex.Response, version uint64) bool {
+	if version != p.settingsVersion {
+		return false
+	}
+	file := p.files[key]
+	if file == nil {
+		return true
+	}
+	stamp := result.AuthStamp
+	info, err := os.Stat(file.path)
+	if !stamp.IsZero() && err == nil && !info.ModTime().Equal(stamp) {
+		return false
+	}
+	// An unknown failed read cannot identify a newly visible credential file.
+	if stamp.IsZero() && result.AuthRevision == "" && err == nil {
+		return false
+	}
+	if p.state.Accounts[key].State != "rejected" {
+		file.deniedStamp = stamp
+	}
+	return true
+}
+
 // An empty model checks connected accounts, not request eligibility (§8.4).
-func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool) (*providerFile, string, blockedTargets) {
+func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool, checkCredentials ...bool) (*providerFile, string, blockedTargets) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var blocked blockedTargets
@@ -283,7 +325,9 @@ func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool
 			p.files[key] = file
 		}
 		if model != "" {
-			p.checkRejectedCredentials(key, file)
+			if len(checkCredentials) > 0 && checkCredentials[0] {
+				p.checkRejectedCredentials(key, file)
+			}
 			state := p.state.Accounts[key]
 			until, _ := time.Parse(time.RFC3339, state.Until)
 			if state.State == "exhausted" && until.After(now) {

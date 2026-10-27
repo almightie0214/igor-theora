@@ -151,7 +151,7 @@ func checkRoundCache(t *testing.T, mode string) {
 	f.clock.advance(4*time.Minute + 30*time.Second)
 	got := awaitSignal(t, f.waitCtx, sent)
 	want.Provider, want.Model, want.Effort, want.ServiceTier, want.CacheTTL, want.Refresh, want.Fallback = "claude", "implementer", "high", "sent-tier", "5m", true, nil
-	want.Observer, want.ContextTokens, want.NeedsWindow = nil, 0, 0
+	want.Observer, want.ContextTokens, want.NeedsWindow, want.SettingsVersion = nil, 0, 0, nil
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal("refresh differs from sent snapshot")
 	}

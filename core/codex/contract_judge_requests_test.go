@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -63,8 +64,16 @@ func checkJudgeSentAuthRevision(t *testing.T) {
 			if err := saveAuth(auth); err != nil {
 				t.Fatal(err)
 			}
+			initialStamp := time.Date(2020, 2, 3, 0, 0, 0, 0, time.UTC)
+			if err := os.Chtimes(auth.path, initialStamp, initialStamp); err != nil {
+				t.Fatal(err)
+			}
+			if err := auth.Reload(); err != nil {
+				t.Fatal(err)
+			}
 			models, tokens := 0, 0
 			last := ""
+			var lastStamp time.Time
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/token" {
 					tokens++
@@ -77,24 +86,29 @@ func checkJudgeSentAuthRevision(t *testing.T) {
 				}
 				models++
 				last = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+				info, err := os.Stat(auth.path)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				lastStamp = info.ModTime()
 				w.WriteHeader(401)
 				fmt.Fprint(w, "model rejected "+last)
 			}))
 			defer server.Close()
 			client := NewClient(auth, Options{URL: server.URL + "/model", TokenURL: server.URL + "/token", Now: func() time.Time { return now }})
-			_, err := client.Complete(context.Background(), Request{Model: "judge"})
-			want := ""
-			if tc.apiKey {
-				want = fmt.Sprintf("%x", sha256.Sum256([]byte("judge-secret-key\x00")))
-			} else if !tc.tokenFails {
-				want = fmt.Sprintf("%x", sha256.Sum256([]byte("\x00new-access")))
+			result, err := client.Complete(context.Background(), Request{Model: "judge"})
+			want, wantLast, wantTokens := judgeSentIdentity(tc.apiKey, tc.tokenFails)
+			rejectedStamp := lastStamp
+			if tc.tokenFails {
+				rejectedStamp = initialStamp
 			}
-			assertJudgeAuthRevision(t, err, want)
-			wantLast, wantTokens := "new-access", 1
-			if tc.apiKey {
-				wantLast, wantTokens = "judge-secret-key", 0
-			} else if tc.tokenFails {
-				wantLast = ""
+			assertJudgeAuthRevision(t, err, want, rejectedStamp)
+			if result.AuthRevision != want || !result.AuthStamp.Equal(lastStamp) {
+				t.Fatalf("result differs from final sent credential: stamp=%v", result.AuthStamp)
+			}
+			if want != "" && !tc.apiKey && lastStamp.Equal(initialStamp) {
+				t.Fatal("refreshed credential retained the old file stamp")
 			}
 			if models != tc.models || tokens != wantTokens || last != wantLast {
 				t.Fatalf("model calls=%d token calls=%d last credential matched=%v", models, tokens, last == wantLast)
@@ -103,11 +117,28 @@ func checkJudgeSentAuthRevision(t *testing.T) {
 	}
 }
 
+func judgeSentIdentity(apiKey, tokenFails bool) (string, string, int) {
+	if apiKey {
+		return fmt.Sprintf("%x", sha256.Sum256([]byte("judge-secret-key\x00"))), "judge-secret-key", 0
+	}
+	if tokenFails {
+		return "", "", 1
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte("\x00new-access"))), "new-access", 1
+}
+
 func checkJudgeLateAuthRevision(t *testing.T) {
 	ctx, cancel := authTestContext(t)
 	defer cancel()
 	auth := &Auth{Provider: "coral", APIKey: "old-judge-secret-key", path: filepath.Join(t.TempDir(), "auth.json")}
 	if err := saveAuth(auth); err != nil {
+		t.Fatal(err)
+	}
+	stamp := time.Date(2020, 2, 3, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(auth.path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.Reload(); err != nil {
 		t.Fatal(err)
 	}
 	arrived, release := make(chan struct{}), make(chan struct{})
@@ -127,8 +158,10 @@ func checkJudgeLateAuthRevision(t *testing.T) {
 	defer cancel()
 	client := NewClient(auth, Options{URL: server.URL})
 	done := make(chan error, 1)
+	response := make(chan Response, 1)
 	go func() {
-		_, err := client.Complete(ctx, Request{Model: "judge"})
+		result, err := client.Complete(ctx, Request{Model: "judge"})
+		response <- result
 		done <- err
 	}()
 	awaitAuthStep(t, ctx, arrived, done)
@@ -142,25 +175,29 @@ func checkJudgeLateAuthRevision(t *testing.T) {
 	select {
 	case err := <-done:
 		want := fmt.Sprintf("%x", sha256.Sum256([]byte("old-judge-secret-key\x00")))
-		assertJudgeAuthRevision(t, err, want)
+		assertJudgeAuthRevision(t, err, want, stamp)
+		result := <-response
+		if result.AuthRevision != want || !result.AuthStamp.Equal(stamp) {
+			t.Fatal("late response did not retain the sent credential identity")
+		}
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
 }
 
-func assertJudgeAuthRevision(t *testing.T, err error, want string) {
+func assertJudgeAuthRevision(t *testing.T, err error, want string, stamp time.Time) {
 	var rejected *ErrProviderRejected
 	if !errors.As(err, &rejected) || rejected.Status != 401 {
 		t.Fatalf("want provider 401, got %v", err)
 	}
-	if rejected.AuthRevision != want {
-		t.Fatalf("sent credential hash=%q want=%q", rejected.AuthRevision, want)
+	if rejected.AuthRevision != want || !rejected.AuthStamp.Equal(stamp) {
+		t.Fatalf("sent credential identity mismatch: stamp=%v want=%v", rejected.AuthStamp, stamp)
 	}
 	raw, marshalErr := json.Marshal(rejected)
 	if marshalErr != nil {
 		t.Fatal(marshalErr)
 	}
-	if strings.Contains(string(raw), "AuthRevision") || want != "" && (strings.Contains(err.Error(), want) || strings.Contains(string(raw), want)) {
+	if strings.Contains(string(raw), "AuthRevision") || strings.Contains(string(raw), "AuthStamp") || want != "" && (strings.Contains(err.Error(), want) || strings.Contains(string(raw), want)) {
 		t.Fatal("internal credential hash leaked")
 	}
 	for _, secret := range []string{"old-access", "new-access", "judge-secret-key"} {

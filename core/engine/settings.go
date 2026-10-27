@@ -14,6 +14,7 @@ type Settings struct {
 	Roles    Roles
 	Limits   Limits
 	RunAllow [][]string
+	version  uint64
 }
 
 func validateSettings(s Settings) error {
@@ -34,7 +35,11 @@ func validateSettings(s Settings) error {
 func (e *Engine) settings() Settings {
 	e.settingsMu.Lock()
 	defer e.settingsMu.Unlock()
-	return Settings{Retro: e.deps.Retro, Roles: e.deps.Roles, Limits: e.deps.Limits, RunAllow: e.deps.RunAllow}
+	return e.settingsLocked()
+}
+
+func (e *Engine) settingsLocked() Settings {
+	return Settings{Retro: e.deps.Retro, Roles: e.deps.Roles, Limits: e.deps.Limits, RunAllow: e.deps.RunAllow, version: e.settingsVersion}
 }
 
 type modelSettingsKey struct{}
@@ -84,7 +89,7 @@ func (e *Engine) modelSettings(ctx context.Context, stage string) (*Settings, er
 			return nil, err
 		}
 		e.settingsMu.Lock()
-		s := Settings{Retro: e.deps.Retro, Roles: e.deps.Roles, Limits: e.deps.Limits, RunAllow: e.deps.RunAllow}
+		s := e.settingsLocked()
 		changed := e.settingsChanged
 		e.settingsMu.Unlock()
 		if len(setupRoles(s.Roles)) == 0 {

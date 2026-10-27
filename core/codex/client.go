@@ -105,7 +105,7 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 		if err == nil && resp.StatusCode == http.StatusUnauthorized {
 			if sent.apiKey != "" {
 				closeResponse(resp)
-				return Response{}, &ErrProviderRejected{Status: 401, Body: sent.provider + " API key rejected", AuthRevision: sent.revision()}
+				return sentResult(Response{}, &ErrProviderRejected{Status: 401, Body: sent.provider + " API key rejected"}, sent)
 			}
 			if !refreshed && !req.Refresh {
 				resp.Body.Close()
@@ -130,7 +130,7 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 				total.Windows = append([]QuotaWindow(nil), seen.Windows...)
 				result.Quota = &total
 			}
-			return result, authRejection(done, sent)
+			return sentResult(result, done, sent)
 		}
 		retries++
 	}
@@ -140,12 +140,21 @@ func (v authValues) revision() string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(v.apiKey+"\x00"+v.access)))
 }
 
-func authRejection(err error, sent authValues) error {
+func sentResult(result Response, err error, sent authValues) (Response, error) {
 	var rejected *ErrProviderRejected
-	if errors.As(err, &rejected) && rejected.Status == http.StatusUnauthorized {
-		rejected.AuthRevision = sent.revision()
+	var quota *ErrQuotaReached
+	var credit *ErrCreditExhausted
+	var unsupported *ErrModelUnsupported
+	if err == nil || errors.As(err, &rejected) || errors.As(err, &quota) || errors.As(err, &credit) || errors.As(err, &unsupported) {
+		result.AuthStamp = sent.stamp
+		if rejected != nil || result.Status == "failed" {
+			result.AuthRevision = sent.revision()
+		}
+		if rejected != nil {
+			rejected.AuthRevision, rejected.AuthStamp = result.AuthRevision, result.AuthStamp
+		}
 	}
-	return err
+	return result, err
 }
 
 func closeResponse(resp *http.Response) {

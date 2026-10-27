@@ -28,8 +28,8 @@ type settingsReader struct {
 	cacheMu     sync.Mutex
 	chatMinutes int
 	judge       *config.Judge
-	afterRead   func() // test hook: a save between reading and parsing
-	accept      func() // Only a successfully resolved new version clears request rejections.
+	afterRead   func()       // test hook: a save between reading and parsing
+	accept      func(uint64) // Only a successfully resolved new version clears request rejections.
 }
 
 func newSettingsReader(logger *slog.Logger, client func(context.Context, string) (*codex.Client, error)) *settingsReader {
@@ -82,9 +82,9 @@ func (r *settingsReader) reload(ctx context.Context) (engine.Settings, uint64, e
 	r.chatMinutes = cfg.Cache.ChatMinutes
 	r.judge = judgeSettings(cfg.Judge)
 	r.cacheMu.Unlock()
-	if r.accept != nil {
-		r.accept()
-	}
 	r.version++
+	if r.accept != nil {
+		r.accept(r.version)
+	}
 	return r.current, r.version, nil
 }
