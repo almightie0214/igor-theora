@@ -114,6 +114,7 @@ func (e *Engine) openConflict(ctx context.Context, a *attemptState, head string,
 
 func (e *Engine) continueConflictRound(a *attemptState) {
 	tree := a.conflictTree
+	a.gitExpected = nil
 	a.keepReviewDispositions()
 	a.base, a.candidate, a.round = tree.Next.Base, "", tree.Round+1
 	a.entry, a.fromReview = "implement", false
@@ -162,14 +163,20 @@ func (e *Engine) moveConflictTree(ctx context.Context, a *attemptState) error {
 			return err
 		}
 	}
+	if err := e.writeNote(ctx, a.runID, map[string]any{"task_git_move": map[string]string{"head": head, "target": next.Base}}); err != nil {
+		return err
+	}
 	files, err := repo.MergeHead(ctx, a.worktree, next.Base)
 	if err != nil {
 		return err
 	}
 	if len(files) == 0 {
 		a.capturedHead, err = e.treeHead(ctx, a.worktree)
+		if err != nil {
+			return err
+		}
 	}
-	return err
+	return e.recordTaskGit(ctx, a)
 }
 
 func applyConflictNext(a *attemptState, run store.Run) error {
@@ -198,6 +205,12 @@ func (e *Engine) abortConflict(ctx context.Context, a *attemptState) error {
 	}
 	if a.conflictTree == nil {
 		return fmt.Errorf("pending merge without conflict continuation")
+	}
+	if a.runID != 0 {
+		source := &treeSource{attempt: a.task.Attempt, path: a.worktree, branch: a.branch}
+		if err := e.recordSourceAbort(ctx, a, repo, source, a.conflictTree.Next); err != nil {
+			return err
+		}
 	}
 	if err := repo.AbortMerge(ctx, a.worktree); err != nil {
 		return err

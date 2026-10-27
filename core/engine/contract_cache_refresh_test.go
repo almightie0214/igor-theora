@@ -419,7 +419,8 @@ func checkAdoptedCache(t *testing.T, f *fixture) {
 	task := f.task("t1")
 	a := f.e.newAttempt(task, nil)
 	a.base = f.base
-	a.capturedHead = f.commit(map[string]string{"adopted.txt": "adopted"})
+	a.capturedHead = f.treeHead(a.worktree)
+	a.gitExpected = &taskGitState{Path: a.worktree, Branch: a.branch, Head: a.capturedHead}
 	designOK(t, f.e.stage(f.ctx, a, "implement", func() error { return f.e.implement(f.ctx, a) }))
 	// A request-free implement must not hide the earlier source from either consumer.
 	a.conversation, a.runID = &agent.Conversation{}, 1<<60

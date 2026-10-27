@@ -322,6 +322,9 @@ func checkRelevantSubmitNotes(t *testing.T) {
 			a := prepareRelevant(t, f, "src/f01.go src/f02.go src/f03.go")
 			submit := func(files map[string]string) {
 				err := f.e.stage(f.ctx, a, "implement", func() error {
+					if err := f.e.recordTaskGit(f.ctx, a); err != nil {
+						return err
+					}
 					for name, body := range files {
 						if err := os.WriteFile(filepath.Join(a.worktree, name), []byte(body), 0600); err != nil {
 							return err

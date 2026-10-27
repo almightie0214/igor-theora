@@ -73,6 +73,9 @@ type Git interface {
 	RemoveRegistered(context.Context, string) error
 	RenameBranch(context.Context, string, string) error
 	StageFiles(context.Context, string) ([]string, error)
+	TaskState(context.Context, string, string) (gitops.TaskState, error)
+	TaskCommitTree(context.Context, string) (string, error)
+	TaskMoveState(context.Context, string, string) (gitops.TaskState, error)
 	StagedData(context.Context, string, string) ([]byte, error)
 	UpstreamLog(context.Context, string, string) ([]string, error)
 	WorktreeHead(context.Context, string) (string, error)

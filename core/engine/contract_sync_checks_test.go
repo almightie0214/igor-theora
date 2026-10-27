@@ -17,6 +17,12 @@ func checkDelayedConflict(t *testing.T, f *fixture, a *attemptState) {
 		t.Fatal("restart left merge")
 	}
 	a.submit = &agent.Submit{Summary: "keep"}
+	if err := f.e.recordTaskGit(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.e.submitNotice(f.ctx, a, *a.submit); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
 		t.Fatal(err)
 	}

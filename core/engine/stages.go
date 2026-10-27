@@ -179,13 +179,7 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 	if err := e.goalFixInput(ctx, a); err != nil {
 		return err
 	}
-	if err := e.moveConflictTree(ctx, a); err != nil {
-		return err
-	}
-	if a.capturedHead != "" {
-		return nil
-	}
-	if err := e.moveMergedTree(ctx, a); err != nil {
+	if err := e.openTaskGit(ctx, a); err != nil || a.capturedHead != "" {
 		return err
 	}
 	if err := e.implementNotes(ctx, a); err != nil {
@@ -199,6 +193,15 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 		return &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit"}
 	}
 	result, err := e.agent(ctx, a, implementRole(a.task.GoalID))
+	return e.finishImplement(ctx, a, result, err)
+}
+
+func (e *Engine) finishImplement(ctx context.Context, a *attemptState, result agent.Result, err error) error {
+	if ctx.Err() == nil {
+		if gitErr := e.verifyTaskGit(ctx, a, a.gitExpected, a.runID); gitErr != nil {
+			return gitErr
+		}
+	}
 	if laneErr := laneRecordError(a); laneErr != nil {
 		err = &agent.RunError{Failure: string(graph.InternalError), Cause: errors.Join(laneErr, err)}
 	}
@@ -244,7 +247,13 @@ func (e *Engine) captureCandidate(ctx context.Context, a *attemptState) (err err
 		if err == nil {
 			err = e.checkBudgetCandidate(ctx, a)
 		}
+		if err == nil && a.gitExpected != nil {
+			a.gitExpected = &taskGitState{Path: a.worktree, Branch: a.branch, Head: a.candidate}
+		}
 	}()
+	if err := e.verifyTaskGit(ctx, a, a.gitExpected, a.runID); err != nil {
+		return err
+	}
 	if a.capturedHead != "" {
 		a.candidate, a.capturedHead = a.capturedHead, ""
 		a.result = map[string]string{"candidate_commit": a.candidate}
@@ -253,32 +262,16 @@ func (e *Engine) captureCandidate(ctx context.Context, a *attemptState) (err err
 	if err := e.checkConflictMarkers(ctx, a); err != nil {
 		return err
 	}
+	if err := e.recordCaptureIntent(ctx, a); err != nil {
+		return err
+	}
 	commit, err := e.deps.Git.Capture(ctx, a.worktree, gitops.Message{Summary: a.submit.Summary,
 		Task: a.task.GoalID + "/" + a.task.ID, Attempt: a.task.Attempt, Round: a.round})
 	if adopted, adoptErr := e.captureConflictHead(ctx, a, err); adopted || adoptErr != nil {
 		return adoptErr
 	}
-	if errors.Is(err, gitops.ErrNothingToCommit) && a.round >= 2 && a.candidate != "" {
-		a.result = map[string]any{"candidate_commit": a.candidate, "unchanged": true}
-		return nil
-	}
-	if errors.Is(err, gitops.ErrNothingToCommit) && a.round == 1 {
-		head, headErr := e.treeHead(ctx, a.worktree)
-		if headErr != nil {
-			return headErr
-		}
-		if head == a.base {
-			allowed, allowErr := e.unchangedGoalFix(ctx, a)
-			if allowErr != nil {
-				return allowErr
-			}
-			if !allowed {
-				return err
-			}
-		}
-		a.candidate = head
-		a.result = map[string]any{"candidate_commit": head, "unchanged": true}
-		return nil
+	if errors.Is(err, gitops.ErrNothingToCommit) {
+		return e.unchangedCapture(ctx, a, err)
 	}
 	if err != nil {
 		return err

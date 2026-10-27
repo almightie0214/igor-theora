@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -92,12 +94,52 @@ func doneJournal(payload, result string) (int64, bool) {
 	return wrap.Done.JournalRun, true
 }
 
+func (e *Engine) sourceReady(ctx context.Context, repo Git, source treeSource) string {
+	if source.commit == "" {
+		return "recorded commit missing"
+	}
+	head, err := repo.WorktreeHead(ctx, source.path)
+	if err != nil {
+		return "worktree head unreadable"
+	}
+	if head != source.commit {
+		return fmt.Sprintf("HEAD expected %s, actual %s", source.commit, head)
+	}
+	dirty, err := repo.Dirty(ctx, source.path)
+	if err != nil {
+		return "worktree status unreadable"
+	}
+	if !dirty && head == source.base {
+		return "nothing to keep"
+	}
+	return ""
+}
+
 func (e *Engine) startMove(ctx context.Context, a *attemptState, source treeSource) (moveNote, error) {
+	state, err := e.deps.Git.TaskState(ctx, source.path, source.branch)
+	if err == nil && (state.Head != source.commit || len(state.Operations) != 0) {
+		err = fmt.Errorf("source %s: expected HEAD %s without operation, actual %+v", source.path, source.commit, state)
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return moveNote{}, err
+		}
+		markErr := e.markMoveChanged(ctx, a, moveNote{From: source.attempt, To: a.task.Attempt}, err)
+		return moveNote{}, errors.Join(err, markErr)
+	}
+	tree, _, err := e.deps.Git.SubmitTree(ctx, source.path, source.commit)
+	if err != nil {
+		if ctx.Err() != nil {
+			return moveNote{}, err
+		}
+		markErr := e.markMoveChanged(ctx, a, moveNote{From: source.attempt, To: a.task.Attempt}, err)
+		return moveNote{}, errors.Join(err, markErr)
+	}
 	_, branch := e.taskTree(a.task, a.task.Attempt)
 	note := moveNote{
 		From: source.attempt, To: a.task.Attempt,
 		FromBranch: source.branch, ToBranch: branch,
-		Commit: source.commit, Base: source.base, JournalRun: a.runID,
+		Commit: source.commit, Tree: tree, Operations: state.Operations, Base: source.base, JournalRun: a.runID,
 	}
 	if err := e.writeNote(ctx, a.runID, map[string]any{"inherit_move": note}); err != nil {
 		return moveNote{}, err
@@ -106,17 +148,20 @@ func (e *Engine) startMove(ctx context.Context, a *attemptState, source treeSour
 }
 
 func (e *Engine) completeMove(ctx context.Context, a *attemptState, repo Git, runs []store.Run, note moveNote) (bool, error) {
+	bad, err := e.changedTaskAttempts(ctx, runs)
+	if err != nil {
+		return false, err
+	}
+	if bad[note.From] || bad[note.To] {
+		a.gitChanged = true
+		return false, errors.New("interrupted move contains a changed task tree")
+	}
 	headNote, err := e.finishMoveSteps(ctx, a, repo, note)
 	if err != nil {
-		if skip, ok := err.(inheritSkip); ok {
-			e.warnInherit(a, skip.reason)
-			if dropErr := e.abandonMove(ctx, a, repo, note); dropErr != nil {
-				return false, dropErr
+		if ctx.Err() == nil {
+			if markErr := e.markMoveChanged(ctx, a, note, err); markErr != nil {
+				return false, errors.Join(err, markErr)
 			}
-			if doneErr := e.writeMoveDone(ctx, a, note.JournalRun, "abandoned"); doneErr != nil {
-				return false, doneErr
-			}
-			return false, nil
 		}
 		return false, err
 	}
@@ -129,7 +174,7 @@ func (e *Engine) completeMove(ctx context.Context, a *attemptState, repo Git, ru
 func (e *Engine) finishMoveSteps(ctx context.Context, a *attemptState, repo Git, note moveNote) (*headSyncNote, error) {
 	fromPath, _ := e.taskTree(a.task, note.From)
 	toPath, _ := e.taskTree(a.task, note.To)
-	if err := journalReady(ctx, repo, note, fromPath, toPath); err != nil {
+	if err := e.journalReady(ctx, a, repo, note, fromPath, toPath); err != nil {
 		return nil, err
 	}
 	branchDone, pathDone, err := moveProgress(ctx, repo, fromPath, toPath, note.FromBranch, note.ToBranch)
@@ -155,7 +200,19 @@ func (e *Engine) finishMoveSteps(ctx context.Context, a *attemptState, repo Git,
 	if err := moveOutputs(e.attemptOutputs(a.task, note.From), e.attemptOutputs(a.task, note.To)); err != nil {
 		return nil, err
 	}
-	return e.mergeIfMoved(ctx, repo, a, toPath, note.Base)
+	headNote, err := e.mergeIfMoved(ctx, repo, a, toPath, note.Base, note.JournalRun)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.checkMoveState(ctx, a, repo, note, toPath, note.ToBranch, true); err != nil {
+		return nil, err
+	}
+	state, err := repo.TaskState(ctx, toPath, note.ToBranch)
+	if err != nil {
+		return nil, err
+	}
+	a.gitExpected = &taskGitState{Path: toPath, Branch: note.ToBranch, Head: state.Head, Operations: state.Operations}
+	return headNote, nil
 }
 
 func moveProgress(ctx context.Context, repo Git, fromPath, toPath, fromBranch, toBranch string) (bool, bool, error) {
@@ -205,7 +262,7 @@ func judgePair(from, to bool) (done, ok bool) {
 	}
 }
 
-func journalReady(ctx context.Context, repo Git, note moveNote, fromPath, toPath string) error {
+func (e *Engine) journalReady(ctx context.Context, a *attemptState, repo Git, note moveNote, fromPath, toPath string) error {
 	branchDone, pathDone, err := moveProgress(ctx, repo, fromPath, toPath, note.FromBranch, note.ToBranch)
 	if err != nil {
 		return err
@@ -227,16 +284,195 @@ func journalReady(ctx context.Context, repo Git, note moveNote, fromPath, toPath
 	if err := journalOwner(ctx, repo, note, fromPath, toPath, pathDone, branchDone); err != nil {
 		return err
 	}
-	if note.Commit == "" {
-		return inheritSkip{"recorded commit missing"}
+	return e.checkMoveState(ctx, a, repo, note, path, branch, branchDone || pathDone)
+}
+
+func (e *Engine) markMoveChanged(ctx context.Context, a *attemptState, note moveNote, cause error) error {
+	a.gitChanged = true
+	for _, attempt := range []int{note.From, note.To} {
+		path, branch := e.taskTree(a.task, attempt)
+		payload := map[string]any{"task_git_changed": map[string]any{"path": path, "branch": branch, "attempt": attempt, "reason": cause.Error()}}
+		if err := e.writeNote(context.WithoutCancel(ctx), a.runID, payload); err != nil {
+			return err
+		}
 	}
-	head, err := repo.WorktreeHead(ctx, path)
+	return nil
+}
+
+func (e *Engine) checkMoveState(ctx context.Context, a *attemptState, repo Git, note moveNote, path, branch string, moved bool) error {
+	if note.Commit == "" || note.Tree == "" {
+		return inheritSkip{"move expectation missing"}
+	}
+	state, err := e.readMoveState(ctx, a, repo, note, path, branch, moved)
 	if err != nil {
-		return inheritSkip{"worktree head unreadable"}
+		return err
 	}
-	ancestor, err := repo.IsAncestor(ctx, note.Commit, head)
-	if err != nil || !ancestor {
-		return inheritSkip{"recorded commit is not an ancestor of HEAD"}
+	if !slices.Equal(state.Operations, note.Operations) {
+		return fmt.Errorf("move %s operations: expected %v, actual %v", path, note.Operations, state.Operations)
+	}
+	if state.Head == note.Commit && !moved {
+		tree, _, err := repo.SubmitTree(ctx, path, note.Commit)
+		if err != nil {
+			return err
+		}
+		if tree != note.Tree {
+			return fmt.Errorf("move %s tree: expected %s, actual %s", path, note.Tree, tree)
+		}
+		return nil
+	}
+	if moved {
+		selected, err := e.checkMoveSync(ctx, a, repo, note, path, state.Head)
+		if err != nil || selected {
+			return err
+		}
+	}
+	return checkCarriedMove(ctx, repo, note, path, state.Head)
+}
+
+func (e *Engine) readMoveState(ctx context.Context, a *attemptState, repo Git, note moveNote, path, branch string, moved bool) (gitops.TaskState, error) {
+	state, err := repo.TaskMoveState(ctx, path, branch)
+	if err != nil || !moved || slices.Equal(state.Operations, note.Operations) {
+		return state, err
+	}
+	if err := e.abortMoveSync(ctx, a, repo, note, path, state); err != nil {
+		return state, err
+	}
+	return repo.TaskMoveState(ctx, path, branch)
+}
+
+func (e *Engine) abortMoveSync(ctx context.Context, a *attemptState, repo Git, note moveNote, path string, state gitops.TaskState) error {
+	if len(note.Operations) != 0 || len(state.Operations) != 1 || !strings.HasPrefix(state.Operations[0], "MERGE_HEAD=") {
+		return fmt.Errorf("move %s unexpected operations: %v", path, state.Operations)
+	}
+	target := strings.TrimPrefix(state.Operations[0], "MERGE_HEAD=")
+	intents, err := e.moveSyncIntents(ctx, a, note.JournalRun)
+	if err != nil {
+		return err
+	}
+	for i, intent := range intents {
+		if intent.Head != state.Head || intent.Target != target {
+			continue
+		}
+		synced, err := moveSyncChain(ctx, repo, note, path, state.Head, intents[:i])
+		if err != nil {
+			return err
+		}
+		if !synced {
+			if err := checkMoveCommit(ctx, repo, note, path, state.Head); err != nil {
+				return err
+			}
+		}
+		return repo.AbortMerge(ctx, path)
+	}
+	return fmt.Errorf("move %s unexpected operations: %v", path, state.Operations)
+}
+
+type moveSyncIntent struct {
+	Journal int64  `json:"journal_run"`
+	Head    string `json:"head"`
+	Target  string `json:"target"`
+	Clean   bool   `json:"clean"`
+}
+
+func (e *Engine) moveSyncIntents(ctx context.Context, a *attemptState, journal int64) ([]moveSyncIntent, error) {
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
+	if err != nil {
+		return nil, err
+	}
+	var intents []moveSyncIntent
+	for _, run := range runs {
+		if run.Stage != "prepare" || run.ID < journal {
+			continue
+		}
+		events, err := e.deps.Store.Events(ctx, run.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, event := range events {
+			if event.Kind != "note" {
+				continue
+			}
+			var value struct {
+				Sync *moveSyncIntent `json:"inherit_sync_intent"`
+			}
+			if err := json.Unmarshal([]byte(event.Payload), &value); err != nil {
+				return nil, err
+			}
+			if value.Sync != nil && value.Sync.Journal == journal && value.Sync.Clean {
+				intents = append(intents, *value.Sync)
+			}
+		}
+	}
+	return intents, nil
+}
+
+// Walk recorded intents backwards so every merge is justified in execution order.
+func moveSyncChain(ctx context.Context, repo Git, note moveNote, path, head string, intents []moveSyncIntent) (bool, error) {
+	matched := false
+	for i := len(intents) - 1; i >= 0 && head != note.Commit; i-- {
+		parents, err := repo.CommitParents(ctx, head)
+		if err != nil {
+			return false, err
+		}
+		if len(parents) == 2 && parents[0] == intents[i].Head && parents[1] == intents[i].Target {
+			head, matched = parents[0], true
+		}
+	}
+	if !matched {
+		return false, nil
+	}
+	return true, checkMoveCommit(ctx, repo, note, path, head)
+}
+
+func (e *Engine) checkMoveSync(ctx context.Context, a *attemptState, repo Git, note moveNote, path, head string) (bool, error) {
+	intents, err := e.moveSyncIntents(ctx, a, note.JournalRun)
+	if err != nil {
+		return false, err
+	}
+	matched, err := moveSyncChain(ctx, repo, note, path, head, intents)
+	if err != nil || !matched {
+		return matched, err
+	}
+	dirty, err := repo.Dirty(ctx, path)
+	if err != nil {
+		return true, err
+	}
+	if dirty {
+		return true, fmt.Errorf("move %s tree is dirty", path)
+	}
+	return true, nil
+}
+
+func checkMoveCommit(ctx context.Context, repo Git, note moveNote, path, head string) error {
+	if head != note.Commit {
+		parents, err := repo.CommitParents(ctx, head)
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(parents, []string{note.Commit}) {
+			return fmt.Errorf("move %s HEAD: expected parent %s, actual %s with parents %v", path, note.Commit, head, parents)
+		}
+	}
+	tree, err := repo.TaskCommitTree(ctx, head)
+	if err != nil {
+		return err
+	}
+	if tree != note.Tree {
+		return fmt.Errorf("move %s tree: expected %s, actual %s", path, note.Tree, tree)
+	}
+	return nil
+}
+
+func checkCarriedMove(ctx context.Context, repo Git, note moveNote, path, head string) error {
+	if err := checkMoveCommit(ctx, repo, note, path, head); err != nil {
+		return err
+	}
+	dirty, err := repo.Dirty(ctx, path)
+	if err != nil {
+		return err
+	}
+	if dirty {
+		return fmt.Errorf("move %s tree is dirty", path)
 	}
 	return nil
 }
@@ -246,12 +482,8 @@ func (e *Engine) carryLocated(ctx context.Context, repo Git, a *attemptState, no
 	if pathDone {
 		path = toPath
 	}
-	runs, err := e.deps.Store.Runs(ctx, ref(a.task), nil)
-	if err != nil {
-		return err
-	}
-	source := treeSource{attempt: note.From, path: path, branch: note.FromBranch}
-	if err := e.cleanSourceConflict(ctx, a, repo, &source, runs); err != nil {
+	head, err := repo.WorktreeHead(ctx, path)
+	if err != nil || head != note.Commit || pathDone {
 		return err
 	}
 	return carryDirty(ctx, repo, path, a.task.GoalID, a.task.ID, note.From)
@@ -292,10 +524,24 @@ func moveOutputs(from, to string) error {
 	}
 }
 
-func (e *Engine) mergeIfMoved(ctx context.Context, repo Git, a *attemptState, worktree, recordedBase string) (*headSyncNote, error) {
+func (e *Engine) mergeIfMoved(ctx context.Context, repo Git, a *attemptState, worktree, recordedBase string, journal ...int64) (*headSyncNote, error) {
 	head, err := e.attemptHead(ctx, a)
 	if err != nil {
 		return nil, err
+	}
+	if len(journal) != 0 && head != recordedBase {
+		before, err := repo.WorktreeHead(ctx, worktree)
+		if err != nil {
+			return nil, err
+		}
+		dirty, err := repo.Dirty(ctx, worktree)
+		if err != nil {
+			return nil, err
+		}
+		intent := map[string]any{"journal_run": journal[0], "head": before, "target": head, "clean": !dirty && !repo.PendingMerge(ctx, worktree)}
+		if err := e.writeNote(ctx, a.runID, map[string]any{"inherit_sync_intent": intent}); err != nil {
+			return nil, err
+		}
 	}
 	note, err := e.inspectHead(ctx, repo, head, worktree, recordedBase)
 	if err != nil {
@@ -345,112 +591,6 @@ func ownerAcceptable(owner string, note moveNote, pathDone, branchDone bool) boo
 		return owner == note.ToBranch
 	}
 	return owner == note.FromBranch || owner == note.ToBranch
-}
-
-func (e *Engine) abandonMove(ctx context.Context, a *attemptState, repo Git, note moveNote) error {
-	fromPath, toPath := treePathOf(e, a, note.From), treePathOf(e, a, note.To)
-	for _, path := range []string{fromPath, toPath} {
-		if path == "" {
-			continue
-		}
-		if err := dropJournalPath(ctx, repo, path, note, fromPath, toPath); err != nil {
-			return err
-		}
-	}
-	// Keep both markers until every registered checkout is judged and removed; a moved checkout may still be owned only by the old-path marker.
-	for _, path := range []string{fromPath, toPath} {
-		if path != "" {
-			if err := repo.RemoveOwner(path); err != nil {
-				return err
-			}
-		}
-	}
-	return deleteFreeBranches(ctx, repo, note, fromPath, toPath)
-}
-
-func deleteFreeBranches(ctx context.Context, repo Git, note moveNote, fromPath, toPath string) error {
-	for _, branch := range []string{note.FromBranch, note.ToBranch} {
-		if branch == "" {
-			continue
-		}
-		checked, err := branchCheckedOut(ctx, repo, branch, fromPath, toPath)
-		if err != nil {
-			return err
-		}
-		if checked {
-			continue
-		}
-		if err := repo.DeleteTaskBranch(ctx, branch); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func branchCheckedOut(ctx context.Context, repo Git, branch, fromPath, toPath string) (bool, error) {
-	for _, path := range []string{fromPath, toPath} {
-		if path == "" {
-			continue
-		}
-		registered, ok, err := repo.RegisteredBranch(ctx, path)
-		if err != nil {
-			return false, err
-		}
-		if ok && registered == branch {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-func dropJournalPath(ctx context.Context, repo Git, path string, note moveNote, fromPath, toPath string) error {
-	branch, ok, err := repo.RegisteredBranch(ctx, path)
-	if err != nil {
-		return err
-	}
-	if !ok || (branch != note.FromBranch && branch != note.ToBranch) {
-		return nil
-	}
-	owned, err := journalOwned(ctx, repo, note, path, fromPath, toPath)
-	if err != nil || !owned {
-		return err
-	}
-	return repo.RemoveRegistered(ctx, path)
-}
-
-func journalOwned(ctx context.Context, repo Git, note moveNote, path, fromPath, toPath string) (bool, error) {
-	_, owner, err := repo.Registration(ctx, path)
-	if err != nil {
-		return false, err
-	}
-	if ownedByJournal(owner, note) {
-		return true, nil
-	}
-	if strings.TrimSpace(owner) != "" {
-		return false, nil
-	}
-	other := toPath
-	if path == toPath {
-		other = fromPath
-	}
-	_, previous, err := repo.Registration(ctx, other)
-	if err != nil {
-		return false, err
-	}
-	return ownedByJournal(previous, note), nil
-}
-
-func ownedByJournal(owner string, note moveNote) bool {
-	owner = strings.TrimSpace(owner)
-	return owner == note.FromBranch || owner == note.ToBranch
-}
-
-func treePathOf(e *Engine, a *attemptState, attempt int) string {
-	if attempt < 1 {
-		return ""
-	}
-	path, _ := e.taskTree(a.task, attempt)
-	return path
 }
 
 func (e *Engine) writeNote(ctx context.Context, runID int64, payload any) error {

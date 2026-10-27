@@ -72,9 +72,13 @@ prepare는 history를 읽고 §4.7의 worktree 이어받기를 먼저 판정한�
 
 #### 4.3-2 implement
 
+구현 단계 진입 전에 엔진이 base, 이전 capture 후보와 엔진의 병합·충돌 이동 기록으로 정당화한 자기 Task worktree의 기대 HEAD·브랜치 연결·진행 중 Git 작업 상태를 `task_git_state` run note에 기록한다. 소유 경로·owner·실제 checkout·Git 등록도 확인하며 기록과 조회가 성공한 뒤에만 모델을 부른다. 정상 충돌 해소의 `MERGE_HEAD`는 기대 상태로 허용하고 파일 편집 동안 그 상태를 유지한다. 엔진이 정상 이동한 경우에만 해당 기록과 함께 기대값을 갱신한다.
+
 round 1부터 §7의 implementer 루프를 실행한다. 성공하려면 `submit`을 호출해야 한다. 오류 없이 반환했어도 종료 결과가 없으면 `no_submit`이다. tool 없는 완료 응답만 연속 두 번이면 §7.2의 `no_progress`다. attempt의 역할 run 설정은 `attemptRole` 한 곳에서 고른다. 비교 Task의 implementer·lane은 fallback을 포함한 `compare.role`, reviewer·cause는 메타의 `reviewer` 모델 사슬을 쓴다. reviewer는 등록 시점 실행 설정 또는 arm의 명시적 사슬로 고정된다. reviewer·grader 모델이 없는 메타는 attempt 시작 전에 거부한다. 보통 Task와 Maestro는 실행 설정을 그대로 쓴다. 비교의 `contracts`가 있으면 `.theora/compare/contracts/<sha256>`를 역할 계약 후보 루트로 넘기며, 해당 역할 폴더 선택과 하네스 분리는 §12.1을 따른다. implementer·lane에만 `without` 도구 제외 목록을 넘기고 `delegate`를 빼면 엔진의 Delegate 콜백도 두지 않는다. agent·cause·lane spec은 같은 역할 spec 조립을 쓰고, provider 관측과 종료 시점 인증 일시정지도 같은 역할 설정 선택을 지나므로 구현과 리뷰의 모델 사슬이 섞이지 않는다.
 
 implementer는 `delegate`로 같은 worktree의 독립 paths를 lane 1~4개에 맡긴다. 모든 입력을 검사한 뒤 부모 루프에서 run과 spec 전부를 만들고 goroutine을 시작하므로 attempt 상태를 lane과 공유하지 않는다. lane은 예약 Goal/Task `theora-lanes/lanes`의 implement run이며 `parent_run`으로 부모를 가리켜 일반 Task run 목록·복원 순서에 끼지 않는다. 부모는 자기 몫을 계속하고 submit·ask_user에서 전부 합류한 비종료 안내를 받은 뒤 검사·재제출한다. 합류 전 부모는 lane paths 안, lane은 자기 paths 밖 쓰기를 거부한다. lane 실패는 부모가 판단하며 attempt 실패로 전파하지 않는다. lane의 internal_error도 §4.4와 같이 result.error에 원인을 최대 2,000자로 남겨 최초 note나 agent 준비·기록 실패를 나중에 조회할 수 있게 한다. 각 lane goroutine만 취소와 무관한 30초 기록 문맥으로 행을 한 번 닫고 done 채널을 닫는다. agent의 Close는 모든 반환 경로에서 lane 종료를 기다린 뒤 TempDir 삭제·salvage·부모 종료가 진행되게 한다. lane 종료 기록 실패는 implement 실행의 internal_error로 돌려 기존 fail·salvage·closeStage가 부모 행을 한 번 기록한다. 사용자 정지는 lane·원인 판정의 열린 자식 run까지 모두 끝나 부모 attempt의 OpenLaneRuns가 비어야 paused가 되며, 시작 초기화는 열린 lane과 원인 판정 자식 run을 interrupted로 닫는다. 재진입 Restart에는 이전 부모 run의 stage가 implement인 자식만 lane으로 적어 paths·저장 status/failure와 남은 편집을 확인해 다시 맡기거나 직접 하라는 안내를 덧붙인다.
+
+구현 반환 뒤, 부모 submit에서 lane 합류 뒤 `SubmitTree` 이전, capture의 add 이전에 기록한 기대 상태와 실제 상태를 대조한다. lane은 부모와 worktree를 공유하므로 합류 뒤 검사가 최종 제출 경계다. 불일치나 조회 실패는 정상으로 취급하지 않으며 기대값·실제값·경로·원인을 run에 남겨 기존 `internal_error` attempt 실패로 처리한다. 한 번 이상으로 판정한 구현 run은 실제 상태가 다시 일치하거나 조회가 성공해도 재제출·capture할 수 없다. 이때 `task_git_changed` note로 이상 tree를 표시하고 파일·실제 index·HEAD·공유 ref를 자동 원복하지 않는다 (§4.7·§9.3).
 
 submit은 lane 합류와 구조·예산 검증, 허용 경로 확인을 거친 뒤 원인 판정을 한다. 현재 round 메시지에 리뷰 또는 Goal review findings가 있고 dispositions에 `fixed`가 하나 이상이며, 이 attempt의 implement events에 첫 줄이 `cause check notice: round <n>`인 submit tool_result가 아직 없을 때만 판정한다. lane submit·`rejected`뿐인 submit·gate-only·충돌 round는 판정하지 않는다. 판정은 round를 소비하지 않으므로 마지막 보통 round에도 실행한다.
 
@@ -98,7 +102,7 @@ capture·gate·review, 병합 잠금·병합 tree gate와 그 실패 뒤 수정 
 
 #### 4.3-3 capture
 
-엔진이 worktree의 변경을 `.gitignore`를 존중해 add·commit하고 `candidate_commit`을 기록한다. round 1 무변경은 `empty_candidate`다. 다만 worktree HEAD가 base와 다르면 그 HEAD를 candidate로 채택할 수 있고, Goal review 지적을 전부 거절하는 무변경 수정은 §4.9의 예외를 따른다. round ≥ 2 무변경은 직전 candidate와 `unchanged: true`를 기록한다 (§4.8).
+엔진이 기대 Git 상태를 확인한 뒤 worktree의 변경을 `.gitignore`를 존중해 add·commit하고 `candidate_commit`을 기록한다. round 1 무변경은 `empty_candidate`다. 다만 엔진 기록으로 정당화된 worktree HEAD가 base와 다르면 그 HEAD를 candidate로 채택할 수 있고, Goal review 지적을 전부 거절하는 무변경 수정은 §4.9의 예외를 따른다. round ≥ 2 무변경은 직전 candidate와 `unchanged: true`를 기록한다 (§4.8).
 
 commit 전 cached diff의 삭제되지 않은 모든 파일에서 충돌 표식의 세 줄 짝을 검사한다. `MERGE_HEAD`가 있으면 status가 비어 있어도 부모 둘인 commit을 만든다. 표식이 남으면 commit하지 않고 충돌 round를 연다 (§4.8).
 
@@ -158,7 +162,7 @@ Goal의 마지막 미완료 Task라면 성공 merge 결과 저장 뒤 done 전�
 
 게시 결과 저장 뒤 `merged_commit`과 done 전이를 기록하고 의존 Task의 준비 여부를 다시 계산한다. 그 뒤 Task worktree·브랜치·attempt 출력을 정리한다. 정리 실패여도 done과 적용된 commit은 유지하며 오류를 반환해 엔진 실행을 끝낸다. 같은 candidate를 다시 병합해 정리를 숨기지 않는다. done 또는 attempt 실패가 저장되면 다음 tick이 Task 캐시 유지 worker를 cancel·join한다(§4.3-2).
 
-소모 실패는 salvage 전에 진행 중 merge를 abort하고 §4.8의 `after_abort`를 기록한다. base 대비 diff(untracked 포함)를 `<project>/.theora/salvage/<goal>--<task>--a<attempt>.patch`에 쓰고 run을 닫는다. worktree·브랜치·소유 표식·attempt 출력은 남기며 다음 prepare가 이어받기를 판정한다. 삭제는 done 뒤, 이어받지 않기로 판정한 prepare, 사람이 정리할 때뿐이다. Goal close도 worktree를 지우지 않는다.
+소모 실패는 정상 상태의 tree에 한해 salvage 전에 충돌의 기대 상태와 abort 의도를 기록하고 진행 중 merge를 abort한 뒤 §4.8의 `after_abort`를 기록한다. 결과 저장 전 중단돼도 같은 의도에 맞는 abort 전·후 상태만 복원한다. base 대비 diff(untracked 포함)를 `<project>/.theora/salvage/<goal>--<task>--a<attempt>.patch`에 쓰고 run을 닫는다. `task_git_changed`로 표시한 이상 tree에는 abort·salvage·carry commit을 하지 않고 현장 파일과 index·ref를 남긴다. worktree·브랜치·소유 표식·attempt 출력은 남기며 다음 prepare가 이어받기를 판정한다. 정상 tree의 삭제는 done 뒤, 이어받지 않기로 판정한 prepare, 사람이 정리할 때뿐이다. 이상 tree는 자동 삭제하지 않으며 Goal close도 worktree를 지우지 않는다.
 
 다음 attempt에는 실패 종류·마지막 submit 요약·salvage(최대 200 KiB)·마지막 gate 출력 또는 findings를 전달한다 (§7.7). patch는 보조 입력이지 자동 적용 명령이 아니다. patch가 없거나 읽히지 않으면 원본 task·run·stage를 가진 WARN과 함께 patch만 비워 전달하며, 이 부재로 attempt를 실패시키지 않는다.
 
@@ -223,6 +227,8 @@ reset은 슬롯 밖 열린 run을 정리하고 running Task의 열린 run 전부
 
 별도 attempt checkpoint를 저장하지 않는다. 현재 attempt의 runs·events·worktree를 읽고 Maestro run은 attempt stage 순서에서 제외한다. done 비교 Task의 grade는 attempt 재진입 대상이 아니다. reset은 열린 grade를 interrupted로 닫고 전용 worktree를 정리하며, 성공 기록이 없으면 별도 대기열에서 다시 시작한다. base·candidate·round·submit·gate 출력·findings·dispositions·질문·답을 복원한다. `continue`, `synced`, `head_sync`도 적용하며 `after_abort`의 base·candidate는 같은 run의 continue보다 우선한다. merge의 continuation은 그 안의 gate 기록을 검사한 뒤 적용한다.
 
+같은 attempt·round의 구현 재진입은 저장된 `task_git_state` 기대값을 이어 쓰고 구현 시작 전에 실제 상태를 검사한다. 명령 실행 뒤 검사 전에 중단됐더라도 바뀐 디스크 HEAD를 새 기준으로 삼지 않는다. 기록을 읽지 못하거나 검증에 실패하면 정상 상태로 진행하지 않는다. 실패 run의 `after_abort`는 같은 run의 기대 note보다 뒤에 적용한다. 엔진의 head 동기화는 병합 전 기대 HEAD·대상 head·깨끗한 시작 상태를 기록한다. 중단 뒤 부모와 깨끗한 작업 상태가 맞는 commit은 인정하고, 기록된 대상의 중간 충돌이면 abort해 원래 동기화 절차를 완결한다. 동기화 결과 note의 base가 이미 적용된 상태에서도 그 이전 기대값과 병합 의도를 함께 검증한다. 새 implement 행만 저장된 경우에는 모델 요청 전의 중단과 기록된 의도·부모·행 메타데이터가 일치할 때만 결과를 이어간다. 복원한 병합은 그 run의 결과와 기대 HEAD를 기록한 뒤 진행하므로 후속 편집·반복 중단이나 다음 head 병합에서도 같은 전이를 다시 적용하지 않는다. capture도 수락한 submit tree와 기대 상태를 미리 기록하며 중단 뒤 부모·tree와 깨끗한 작업 상태가 일치할 때만 commit을 채택한다.
+
 예약 Task의 lane·원인 판정 자식 run은 부모 Task의 복원 순서에 들어가지 않는다. 판정 중 중단된 열린 자식은 초기화에서 interrupted로 닫고 부모 implement를 잇는다. 결과 없는 submit 호출은 대화에서 빠지므로 재제출하면 succeeded 판정이 없는 경우 다시 판정한다. succeeded 저장 뒤 안내 저장 전에 중단됐다면 새 판정 없이 저장 결과를 사용한다 (§4.3-2).
 
 대화는 다음 순서로 복원한다.
@@ -242,7 +248,7 @@ Refresh 요청·응답 쌍은 기록에만 남고 대화 snapshot·응답 Items�
 | implement, 본 요청 있음 | 같은 attempt·round의 새 implement run에 복원 Prior와 Restart를 보낸다. |
 | implement, 본 요청 없음, round 1 | packet을 다시 채워 implement를 시작한다. 대화·이월 예산은 초기화한다. |
 | implement, 본 요청 없음, round ≥ 2 | round를 일으킨 gate·review를 같은 candidate로 다시 한다. 병합 tree·충돌 continuation이면 그 round의 implement를 다시 연다. 답·승인 chain은 위 예외를 따른다. |
-| capture | `capture_sync` 의도가 있으면 §4.8의 새 capture run으로 완결한다. 그 밖에는 HEAD와 직전 candidate(없으면 base)를 비교해 commit됐으면 채택하고, 아니면 capture한다. 충돌 round는 새 head가 HEAD의 조상이고 MERGE_HEAD가 없고 dirty가 아닐 때만 commit됨으로 본다. |
+| capture | `capture_sync` 의도가 있으면 §4.8의 새 capture run으로 완결한다. 그 밖에는 엔진의 capture 기록으로 정당화된 commit인지 확인하고 직전 candidate(없으면 base)와 비교해 commit됐으면 채택하고, 아니면 기대 상태를 검증한 뒤 capture한다. 구현자가 남긴 commit은 엔진 동기화로 채택하지 않는다. 충돌 round는 새 head가 HEAD의 조상이고 MERGE_HEAD가 없고 dirty가 아닐 때만 commit됨으로 본다. |
 | gate | 같은 candidate로 gate를 다시 실행한다. 실패하면 복원한 implementer 대화의 fix round다. |
 | review | 현재 candidate·검사 입력에 맞는 성공 후보 gate를 먼저 고르고 없으면 같은 round의 gate부터 다시 실행한다. 선택한 gate 결과가 복원할 리뷰 대화의 첫 packet에 실린 결과와 같을 때만 판정 없이 끝난 연속 review 중 model_response가 있는 가장 최근 대화를 잇는다. 그 밖에는 현재 검사 결과를 넣은 새 review다. gate 정의가 없으면 gate 없이 대화를 잇는다. |
 | merge·capture의 충돌 continue | base=새 head, candidate 비움, previous candidate를 기억하고 round+1 implement를 연다. |
@@ -265,17 +271,17 @@ run 순서 검사는 `captureWithoutGate`로 `gate: "absent"`가 저장된 captu
 
 #### 다음 prepare의 worktree 이어받기
 
-확인 없이 지우지 않기 위해 새 worktree 생성 전에 다음 순서로 찾는다.
+확인 없이 지우지 않기 위해 새 worktree 생성 전에 다음 순서로 찾는다. `task_git_changed`로 표시된 이상 tree는 이어받기·carry·자동 삭제 대상에서 제외하고 현장을 남긴다.
 
 1. 현재 attempt의 앞선 prepare에서 `inherit_move` note가 있고 같은 journal의 `inherit_move_done`이 없는 이동 중 가장 큰 journal_run 하나.
 2. 현재 attempt 번호 경로의 소유 worktree.
 3. 이 Task의 다른 attempt run에 나온 경로 중 소유 worktree. 여러 개면 가장 큰 run id를 가진 번호를 쓰고 나머지 소유 자료를 정리한다.
 
-기록한 마지막 commit은 최신 기록부터 capture candidate·sync된 implement candidate·병합 continue candidate·prepare inherited.head·prepare base에서 찾고 after_abort를 우선한다. worktree·소유 표식·git 등록이 일치하고, 기록 commit이 HEAD의 조상이며, dirty이거나 HEAD가 그 attempt base와 다를 때 이어받는다. 남은 변경은 carry commit한다. 번호가 다르면 먼저 `inherit_move{from,to,from_branch,to_branch,commit,journal_run}` note를 쓰고 브랜치 rename → worktree move → 소유 표식 교체 → attempt 출력 이동 순으로 옮긴다. 같은 번호면 제자리에서 쓴다.
+이어받기 source의 HEAD는 task Git 상태 검사에서 시간순 기록과 실제 상태가 일치한 기대 HEAD를 쓴다. 따라서 round 1의 head sync처럼 candidate가 비어 있어도 검증된 엔진 HEAD를 이전 prepare result로 덮지 않는다. base는 각 run의 기록을 따르고 after_abort를 우선한다. worktree·소유 표식·git 등록과 기대 Git 상태가 일치하고 dirty이거나 HEAD가 그 attempt base와 다를 때 이어받는다. 남은 변경은 carry commit한다. 번호가 다르면 먼저 `inherit_move`에 경로·브랜치·commit·Git 작업 상태와 제출 tree를 기록하고 carry → 브랜치 rename → worktree move → 소유 표식 교체 → attempt 출력 이동 순으로 옮긴다. 같은 번호면 제자리에서 쓴다.
 
-중단된 이동은 등록·브랜치·소유 표식·출력 위치로 완료된 단계를 건너뛰어 완결한다. 양쪽 브랜치가 모두 있거나 모두 없는 등 판정 불가면 소유가 확인된 이름만 정리한다. 이동을 끝내거나 포기하면 `inherit_move_done{journal_run,outcome: inherited|abandoned}` note를 남겨 다시 고르지 않게 한다. 새 prepare가 note 전 다시 끊겨도 원래 journal을 찾는다.
+최초 worktree 생성과 제자리 carry·head 동기화도 효과 전 기대 상태와 tree를 기록한다. 결과 저장 전 중단되면 이 기록과 실제 소유·HEAD·작업 상태·tree·부모를 대조해 엔진 이동만 이어간다. `source_abort`는 정리 전 소유 attempt·HEAD·Git 작업 상태를 검증해 함께 기록한다. 다음 journal 전 중단됐어도 그 상태와 abort 뒤 상태만 이어가고 다른 작업 상태는 거부한다. 이 prepare 기록은 앞서 처리한 `after_abort`·`source_abort`보다 나중이므로 복원한 HEAD·base에 이전 충돌 결과를 다시 적용하지 않는다. prepare가 완결한 HEAD는 새 `task_git_state`로 기록해 이후 implement가 이전 기대값을 선택하지 않는다. 중단된 attempt 번호 이동은 등록·브랜치·소유 표식과 기록한 HEAD·Git 작업 상태·tree를 대조하고 완료된 단계를 건너뛰어 완결한다. carry가 이미 commit됐다면 기록 commit을 유일한 부모로 하고 기록 tree와 일치하는 깨끗한 결과만 인정한다. 뒤이은 엔진 head 병합은 사전 기록한 이동 journal·부모·대상과 carry tree를 대조해 인정한다. 중단 사이 통합 head가 다시 전진하면 같은 journal의 sync 의도들을 순서대로 대조하고 그 연쇄의 각 부모부터 최초 carry tree까지 확인한다. 중간 충돌도 동일한 연쇄와 기록된 대상이 맞을 때만 abort한다. 소유 또는 상태를 판단하지 못하면 두 attempt를 이상 tree로 표시하고 파일과 ref를 남겨 실패한다. 이동 완료는 `inherit_move_done{journal_run,outcome: inherited}` note로 기록한다. 새 prepare가 note 전 다시 끊겨도 원래 journal을 찾는다.
 
-이어받은 tree는 위 head sync로 main을 맞춘다. 충돌해도 abort 뒤 tree와 이전 base를 이어받고 첫 capture의 충돌 round에 맡긴다. prepare result에 `base_commit`, `inherited{attempt,head,conversation}`을 남긴다. 이어받지 못하면 사유를 WARN으로 남긴 뒤 소유 worktree·브랜치·출력을 지우고 새 base에서 만든다. salvage는 이 경우의 보조 입력이다.
+이어받은 tree는 위 head sync로 main을 맞춘다. 충돌해도 abort 뒤 tree와 이전 base를 이어받고 첫 capture의 충돌 round에 맡긴다. prepare result에 `base_commit`, `inherited{attempt,head,conversation}`을 남긴다. 이어받지 못하면 사유를 WARN으로 남긴 뒤 정상 소유 worktree·브랜치·출력을 지우고 새 base에서 만든다. 이상 tree는 삭제하거나 재사용하지 않는다. salvage는 정상 tree에 한해 이 경우의 보조 입력이다.
 
 대화는 실패 종류에 따라 결정한다. `merged_gate_failed`·`merge_raced`·`budget_exhausted`의 limit 실패는 본 요청이 있는 이전 implement 대화를 이어 `# Attempt <n>`으로 시작한다. context·입력 상한과 그 밖의 소모 실패는 새 대화다. 대화 복원만 실패해도 tree는 그대로 쓰고 새 대화를 시작한다. head sync의 전체 결과를 전달해 대화를 잇는 `# Attempt <n>` 안내와 새 대화 packet의 `Inherited worktree` 줄에 위와 같은 결과별 문구를 붙인다. 병합하지 못한 head와 다음 절차를 두 대화 경로 모두에서 알리기 위해서다. prepare의 base는 `merged`면 병합한 통합 head, 아니면 기록 base를 유지한다. 새 attempt는 round 1·새 예산이며 이전 findings는 참고용이다. 이어받은 tree가 있으므로 packet에 salvage 본문을 중복 주입하지 않는다. 비교 attempt는 이 절에서도 고정 base를 벗어나 sync하지 않는다.
 

@@ -120,6 +120,7 @@ func TestOwnedWorktree(t *testing.T) {
 	t.Run("CheckoutDetached", checkCheckoutDetached)
 	t.Run("CheckDetached", checkCheckDetached)
 	t.Run("GateBaseDetached", checkGateBaseDetached)
+	t.Run("TaskStateOperations", checkTaskStateOperations)
 }
 
 func TestCandidateCapture(t *testing.T) {
@@ -468,6 +469,7 @@ func checkGitMergeHeadReportsConflicts(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(files, []string{"file"}) || !r.PendingMerge(ctx, path) {
 			t.Fatalf("%v %v", files, err)
 		}
+		checkTaskStateValue(t, r, path, TaskState{Head: candidate, Operations: []string{"MERGE_HEAD=" + head}})
 		if err := r.AbortMerge(ctx, path); err != nil {
 			t.Fatal(err)
 		}
@@ -479,6 +481,7 @@ func checkGitMergeHeadReportsConflicts(t *testing.T) {
 		}
 		put(t, path, "file", "candidate\n")
 		gitTest(t, path, "add", "-A")
+		checkTaskStateValue(t, r, path, TaskState{Head: candidate, Operations: []string{"MERGE_HEAD=" + head}})
 		if got := gitTest(t, path, "status", "--porcelain"); got != "" {
 			t.Fatal(got)
 		}
@@ -752,6 +755,57 @@ func detachedCheckoutPath(t *testing.T, r *Repo, dir, base, mode string) string 
 		}
 	}
 	return path
+}
+
+func checkTaskStateOperations(t *testing.T) {
+	r, dir, base := repository(t)
+	path := taskTree(t, r, dir, base)
+	ctx := context.Background()
+	checkTaskStateValue(t, r, path, TaskState{Head: base})
+	put(t, path, "staged.txt", "staged\n")
+	gitTest(t, path, "add", "staged.txt")
+	index := gitTest(t, path, "diff", "--cached")
+	checkTaskStateValue(t, r, path, TaskState{Head: base})
+	if got := gitTest(t, path, "diff", "--cached"); got != index || index == "" {
+		t.Fatal("task state changed staged index")
+	}
+	gitTest(t, path, "checkout", "--detach")
+	if _, err := r.TaskState(ctx, path, "theora/g/t/a1"); err == nil {
+		t.Fatal("detached checkout accepted")
+	}
+	gitTest(t, path, "checkout", "theora/g/t/a1")
+	if _, err := r.TaskState(ctx, path, "theora/g/wrong/a1"); err == nil {
+		t.Fatal("wrong branch accepted")
+	}
+	for _, name := range []string{"BISECT_LOG", "BISECT_START", "CHERRY_PICK_HEAD", "rebase-apply", "rebase-merge"} {
+		t.Run(name, func(t *testing.T) {
+			marker := gitTest(t, path, "rev-parse", "--path-format=absolute", "--git-path", name)
+			file := marker
+			if strings.HasPrefix(name, "rebase-") {
+				file = filepath.Join(marker, "next")
+			}
+			put(t, filepath.Dir(file), filepath.Base(file), "one\n")
+			first, err := r.TaskState(ctx, path, "theora/g/t/a1")
+			if err != nil || len(first.Operations) != 1 || !strings.HasPrefix(first.Operations[0], name+"=") {
+				t.Fatal("operation absent", first, err)
+			}
+			put(t, filepath.Dir(file), filepath.Base(file), "two\n")
+			second, err := r.TaskState(ctx, path, "theora/g/t/a1")
+			if err != nil || reflect.DeepEqual(first, second) {
+				t.Fatal("operation change missed", second, err)
+			}
+			if err := os.RemoveAll(marker); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func checkTaskStateValue(t *testing.T, r *Repo, path string, want TaskState) {
+	got, err := r.TaskState(context.Background(), path, "theora/g/t/a1")
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatal("task state", got, want, err)
+	}
 }
 
 func checkWorktreeOwnershipAndRecreation(t *testing.T) {

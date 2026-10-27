@@ -6,7 +6,6 @@ import (
 	"errors"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
-	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"os"
 	"path/filepath"
@@ -327,17 +326,10 @@ func caseRebuildHoldsConflictCommit(t *testing.T) {
 	t.Parallel()
 	f, _ := newConflictFixture(t)
 	a := seedConflictBoundary(t, f)
-	f.e.continueConflictRound(a)
-	if err := f.e.moveConflictTree(f.ctx, a); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(a.worktree, "base.txt"), []byte("resolved\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	commit, err := f.git.Capture(f.ctx, a.worktree, gitops.Message{Summary: "resolve", Task: "g1/t1", Attempt: 1, Round: 2})
-	if err != nil {
-		t.Fatal(err)
-	}
+	next := f.commit(map[string]string{"base.txt": "candidate\n"})
+	f.moveMain(next)
+	merges := runsAt(f.runs("t1"), "merge")
+	scopeSQL(t, f, `UPDATE runs SET result=json_set(result, '$.continue.base', ?) WHERE id=?`, next, merges[len(merges)-1].ID)
 	s := &testSwitch{}
 	f.deps.Switch, f.e.deps.Switch = s, s
 	ready, proceed := make(chan struct{}), make(chan struct{})
@@ -349,6 +341,7 @@ func caseRebuildHoldsConflictCommit(t *testing.T) {
 	close(proceed)
 	awaitHeld(f, "t1", "implement")
 	checkConflictHeld(t, f)
+	commit := f.treeHead(a.worktree)
 	s.pending = false
 	f.deps.Gate = f.e.deps.Gate
 	f.e = New(f.deps)

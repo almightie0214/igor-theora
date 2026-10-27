@@ -10,9 +10,242 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+type taskHeadIntent struct {
+	Round  int          `json:"round"`
+	From   string       `json:"from"`
+	Target string       `json:"target"`
+	State  taskGitState `json:"state"`
+	Clean  bool         `json:"clean"`
+}
+
+func (e *Engine) recordHeadIntent(ctx context.Context, a *attemptState, target string) error {
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
+	if err != nil {
+		return err
+	}
+	if len(runs) == 0 || a.gitExpected == nil {
+		return fmt.Errorf("head sync expectation missing")
+	}
+	dirty, err := e.deps.Git.Dirty(ctx, a.worktree)
+	if err != nil {
+		return err
+	}
+	intent := taskHeadIntent{Round: a.round, From: a.base, Target: target, State: *a.gitExpected, Clean: !dirty && len(a.gitExpected.Operations) == 0}
+	return e.writeNote(ctx, runs[len(runs)-1].ID, map[string]any{"task_git_head_intent": intent})
+}
+
+func (e *Engine) acceptHeadIntent(ctx context.Context, a *attemptState, runs []store.Run, state *taskGitState, after int64) (*taskGitState, error) {
+	actual, err := e.deps.Git.TaskState(ctx, a.worktree, a.branch)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, e.markTaskGit(ctx, a, after, state, actual, err)
+	}
+	if state.Path != a.worktree || state.Branch != a.branch {
+		return state, nil
+	}
+	if actual.Head == state.Head && slices.Equal(actual.Operations, state.Operations) {
+		return state, nil
+	}
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.ID < after {
+			break
+		}
+		matched, err := e.acceptHeadRun(ctx, a, state, actual, run, runs, after)
+		if err != nil {
+			return nil, err
+		}
+		if matched {
+			return &taskGitState{Path: a.worktree, Branch: a.branch, Head: actual.Head}, nil
+		}
+	}
+	return state, nil
+}
+
+func (e *Engine) acceptHeadRun(ctx context.Context, a *attemptState, state *taskGitState, actual gitops.TaskState, run store.Run, runs []store.Run, after int64) (bool, error) {
+	events, err := e.deps.Store.Events(ctx, run.ID)
+	if err != nil {
+		return false, err
+	}
+	for j := len(events) - 1; j >= 0; j-- {
+		if events[j].Kind != "note" {
+			continue
+		}
+		var note struct {
+			Intent *taskHeadIntent `json:"task_git_head_intent"`
+			State  *taskGitState   `json:"task_git_state"`
+		}
+		if err := json.Unmarshal([]byte(events[j].Payload), &note); err != nil {
+			return false, err
+		}
+		if run.ID == after && note.State != nil {
+			break
+		}
+		if note.Intent == nil || run.Round != a.round {
+			continue
+		}
+		applied := headIntentApplied(a, state, actual, *note.Intent, run.ID, runs)
+		if !matchesHeadIntent(a, state, *note.Intent) && !applied {
+			continue
+		}
+		matched, err := e.applyHeadIntent(ctx, a, state, actual, *note.Intent, applied)
+		if err != nil {
+			if ctx.Err() != nil {
+				return false, ctx.Err()
+			}
+			return false, e.markTaskGit(ctx, a, run.ID, state, actual, err)
+		}
+		if matched {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func matchesHeadIntent(a *attemptState, state *taskGitState, intent taskHeadIntent) bool {
+	return intent.Round == a.round && intent.From == a.base && sameHeadState(intent.State, *state)
+}
+
+func sameHeadState(a, b taskGitState) bool {
+	return a.Path == b.Path && a.Branch == b.Branch && a.Head == b.Head && slices.Equal(a.Operations, b.Operations)
+}
+
+func headIntentApplied(a *attemptState, state *taskGitState, actual gitops.TaskState, intent taskHeadIntent, id int64, runs []store.Run) bool {
+	if intent.Round != a.round || !sameHeadState(intent.State, *state) {
+		return false
+	}
+	if a.candidate != "" && a.candidate != actual.Head && (a.round != 1 || a.candidate != state.Head) {
+		return false
+	}
+	for _, check := range a.headChecks {
+		if check.run <= id || !matchesHeadResult(a, intent, check.note) {
+			continue
+		}
+		for _, run := range runs {
+			if run.ID == check.run && run.Round == a.round && run.Stage == "implement" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func matchesHeadResult(a *attemptState, intent taskHeadIntent, note headSyncNote) bool {
+	return note.From == intent.From && note.To == intent.Target && note.To == a.base && note.Candidate == a.candidate
+}
+
+func (e *Engine) applyHeadIntent(ctx context.Context, a *attemptState, state *taskGitState, actual gitops.TaskState, intent taskHeadIntent, applied bool) (bool, error) {
+	if !applied && intent.Clean && actual.Head == state.Head && slices.Equal(actual.Operations, []string{"MERGE_HEAD=" + intent.Target}) {
+		if err := e.deps.Git.AbortMerge(ctx, a.worktree); err != nil {
+			return false, err
+		}
+		note := headSyncNote{From: intent.From, To: intent.Target, Outcome: "conflict", Candidate: a.candidate}
+		a.headNote = &note
+		a.feedback += "\n" + headSyncText(note)
+		a.syncHead = false
+		return true, nil
+	}
+	parents, err := e.deps.Git.CommitParents(ctx, actual.Head)
+	if err != nil {
+		return false, err
+	}
+	dirty, err := e.deps.Git.Dirty(ctx, a.worktree)
+	if err != nil {
+		return false, err
+	}
+	if !intent.Clean || dirty || len(actual.Operations) != 0 || !slices.Equal(parents, []string{state.Head, intent.Target}) {
+		return false, nil
+	}
+	if applied {
+		return true, nil
+	}
+	a.base = intent.Target
+	if a.round >= 2 && a.candidate != "" {
+		a.candidate = actual.Head
+	}
+	a.packet.BaseCommit = a.base
+	a.headNote = &headSyncNote{From: intent.From, To: intent.Target, Outcome: "merged", Candidate: a.candidate}
+	a.feedback += "\n" + headSyncText(headSyncNote{From: intent.From, To: intent.Target, Outcome: "merged", Candidate: actual.Head})
+	a.syncHead = false
+	return true, nil
+}
+
+func appendRestartHead(a *attemptState, last store.Run) {
+	if last.Stage != "implement" || a.entry != "implement" || a.gitExpected == nil || a.headNote != nil || a.headSyncedRound != a.round || len(a.headChecks) == 0 {
+		return
+	}
+	note := a.headChecks[len(a.headChecks)-1].note
+	if note.To != a.base {
+		return
+	}
+	note.Candidate = a.gitExpected.Head
+	a.feedback += "\n" + headSyncText(note)
+}
+
+func (e *Engine) readOpeningHead(ctx context.Context, a *attemptState, run store.Run, events []store.Event) error {
+	if run.Stage != "implement" || run.BaseCommit == a.base || readHeadSync(events) != nil {
+		return nil
+	}
+	if run.Status != "interrupted" {
+		return fmt.Errorf("run %d head sync result missing", run.ID)
+	}
+	for _, event := range events {
+		if event.Kind == agent.ModelRequest {
+			return fmt.Errorf("run %d head sync result missing before request", run.ID)
+		}
+	}
+	state, err := e.openingHeadState(ctx, a, run)
+	if err != nil {
+		return err
+	}
+	if a.base != run.BaseCommit || a.candidate != run.CandidateCommit {
+		return fmt.Errorf("run %d head sync metadata mismatch", run.ID)
+	}
+	if a.headNote == nil {
+		return fmt.Errorf("run %d head sync intent missing", run.ID)
+	}
+	if err := e.writeNote(ctx, run.ID, map[string]any{"head_sync": a.headNote, "task_git_state": state}); err != nil {
+		return err
+	}
+	a.headNote = nil
+	a.gitExpected = state
+	return nil
+}
+
+func (e *Engine) openingHeadState(ctx context.Context, a *attemptState, run store.Run) (*taskGitState, error) {
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), nil)
+	if err != nil {
+		return nil, err
+	}
+	var prior []store.Run
+	for _, item := range runs {
+		if item.Attempt == a.task.Attempt && item.ID < run.ID {
+			prior = append(prior, item)
+		}
+	}
+	state, id, changed, err := e.taskGitNotes(ctx, prior, a.task.Attempt, a.round)
+	if err != nil {
+		return nil, err
+	}
+	if changed || state == nil {
+		return nil, fmt.Errorf("run %d head sync expectation missing", run.ID)
+	}
+	state, err = e.acceptHeadIntent(ctx, a, prior, state, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.verifyTaskGit(ctx, a, state, id); err != nil {
+		return nil, err
+	}
+	return state, nil
+}
 
 type headSyncNote struct {
 	From      string `json:"from"`
@@ -64,9 +297,25 @@ func (e *Engine) inspectHead(ctx context.Context, repo Git, head, worktree, base
 	return note, err
 }
 
+func (e *Engine) prepareOpeningSync(ctx context.Context, a *attemptState) error {
+	if !a.syncHead {
+		return nil
+	}
+	if err := e.beginTaskGit(ctx, a); err != nil {
+		return err
+	}
+	if !a.syncHead {
+		return nil
+	}
+	return e.syncOpeningImplement(ctx, a)
+}
+
 func (e *Engine) syncOpeningImplement(ctx context.Context, a *attemptState) error {
 	if err := e.moveMergedTree(ctx, a); err != nil {
 		return err
+	}
+	if a.mergedTree != nil {
+		a.gitExpected = &taskGitState{Path: a.worktree, Branch: a.branch, Head: a.mergedTree.Next.Candidate}
 	}
 	repo, err := e.repo(ctx, e.deps.Branch)
 	if err != nil {
@@ -76,11 +325,17 @@ func (e *Engine) syncOpeningImplement(ctx context.Context, a *attemptState) erro
 	if err != nil {
 		return err
 	}
+	if head != a.base {
+		if err := e.recordHeadIntent(ctx, a, head); err != nil {
+			return err
+		}
+	}
 	note, err := e.inspectHead(ctx, repo, head, a.worktree, a.base)
 	if err != nil {
 		return err
 	}
 	if note.Outcome == "merged" {
+		a.gitExpected = &taskGitState{Path: a.worktree, Branch: a.branch, Head: note.Candidate}
 		a.base = note.To
 		if a.round >= 2 && a.candidate != "" {
 			a.candidate = note.Candidate

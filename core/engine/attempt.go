@@ -69,6 +69,9 @@ type attemptState struct {
 	lessons                                   string
 	lanes                                     []*laneState
 	job                                       *job
+	gitExpected                               *taskGitState
+	gitSubmitTree                             string
+	gitChanged                                bool
 }
 
 // Non-review rounds submit no dispositions; retain the last finding response.
@@ -121,6 +124,7 @@ func (e *Engine) runAttemptStages(ctx context.Context, a *attemptState, prepare 
 		if result.Continue.Kind == "conflict" {
 			e.continueConflictRound(a)
 		} else {
+			a.gitExpected = nil
 			e.continueMergedRound(a)
 		}
 		err = nil
@@ -187,6 +191,7 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 			return closeErr
 		}
 		a.round++
+		a.gitExpected = nil
 		a.mergedGateDue = false
 		a.continuedFrom, a.spentTokens, a.spentDuration = 0, 0, 0
 		a.fromReview = kind == graph.ReviewRejected
@@ -204,8 +209,8 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 	if stage == "implement" {
 		a.reviewPrior = nil
 	}
-	if stage == "implement" && a.syncHead {
-		if err := e.syncOpeningImplement(ctx, a); err != nil {
+	if stage == "implement" {
+		if err := e.prepareOpeningSync(ctx, a); err != nil {
 			return err
 		}
 	}
@@ -484,13 +489,13 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 		return outcome{err: err}
 	}
 	patch := ""
-	if !event.LimitReached && kind != graph.LineBudgetExceeded && kind != graph.Interrupted && kind != graph.ProviderUnavailable && kind != graph.ProviderRejected && kind != graph.NeedsInput {
+	if !a.gitChanged && !event.LimitReached && kind != graph.LineBudgetExceeded && kind != graph.Interrupted && kind != graph.ProviderUnavailable && kind != graph.ProviderRejected && kind != graph.NeedsInput {
 		if abortErr := e.abortConflict(ctx, a); abortErr != nil {
 			return outcome{err: abortErr}
 		}
 	}
 	// Interrupted work continues without salvage; provider failures are still salvaged (§4.4).
-	if kind != graph.Interrupted {
+	if kind != graph.Interrupted && !a.gitChanged {
 		patch, err = e.salvage(ctx, a)
 	}
 	err = errors.Join(err, e.closeStage(ctx, a, cause, patch))
