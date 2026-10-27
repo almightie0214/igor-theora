@@ -21,7 +21,7 @@ func checkJudgeKeyCase(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "theora.json")
 			writeSettingsFile(t, path, original)
 			checkJudgeSnapshot(t, path, []byte(original), Judge{Provider: "typesafe", Model: "laya", URL: "http://localhost:8"})
-			_, err := SaveJudge(path, next, rolesRevision([]byte(original)))
+			_, _, err := SaveJudge(path, next, rolesRevision([]byte(original)))
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -450,6 +450,7 @@ func TestConsoleScreen(t *testing.T) {
 	t.Run("JudgeScreenAvailability", caseJudgeScreenAvailability)
 	t.Run("JudgeScreenSettings", caseJudgeScreenSettings)
 	t.Run("JudgeScreenSources", caseJudgeScreenSources)
+	t.Run("JudgeScreenWrites", caseJudgeScreenWrites)
 	t.Run("ScreenRemovedKeys", caseScreenRemovedKeys)
 	t.Run("ScreenSharedProviderAccounts", caseScreenSharedProviderAccounts)
 }

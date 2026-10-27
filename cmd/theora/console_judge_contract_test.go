@@ -285,6 +285,10 @@ func newJudgeScreenFor(t *testing.T, second, wantReady bool, prepare func(*judge
 	ticks := make(chan string, 8)
 	f := newJudgeAvailabilityFor(t, second, func(f *judgeAvailabilityFixture) {
 		hostRegistry(t, projectEntry{Name: "screen", Path: f.project})
+		// The real host reloads settings; role-catalog I/O is outside this screen contract.
+		f.host.reader = newSettingsReader(f.host.logger, func(context.Context, string) (*codex.Client, error) {
+			return nil, errors.New("catalog unavailable in screen fixture")
+		})
 		build := f.host.build
 		f.host.build = func(ctx context.Context, cfg config.Config, log *slog.Logger) (engine.Deps, func() error, error) {
 			deps, close, err := build(ctx, cfg, log)
