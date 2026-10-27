@@ -41,9 +41,6 @@ func (h *engineHost) shutdown(err error) (result error) {
 	if closeErr != nil {
 		return closeErr
 	}
-	if h.signals.isHalted() && errors.Is(err, context.Canceled) {
-		return &engine.ErrRestartInto{}
-	}
 	return err
 }
 
@@ -112,7 +109,7 @@ func (h *engineHost) logShutdown(original, result, cleanup error, switching, pen
 		level = slog.LevelWarn
 	}
 	h.logger.Log(context.Background(), level, "host shutdown", "cause", cause, "error", original,
-		"halted", h.signals.isHalted(), "stop_seen", stopSeen, "pending", pending, "switching", switching,
+		"stop_seen", stopSeen, "pending", pending, "switching", switching,
 		"candidate", candidate, "result", shutdownResult(result), "cleanup_error", cleanup)
 }
 

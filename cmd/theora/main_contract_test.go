@@ -53,22 +53,21 @@ func caseArgumentsAndVersion(t *testing.T) {
 func caseRunControlFlags(t *testing.T) {
 	testHome(t)
 	for _, args := range [][]string{
-		{"run", "--start", "--until", "g/t"}, {"run", "--start=false", "--until", "g/t"},
-		{"run", "--until"}, {"run", "--until="}, {"run", "--until", "g/"}, {"run", "--binary", "manual.exe"},
-		{"status", "--start"}, {"start", "--until", "g/t"},
+		{"run", "--binary", "manual.exe"},
+		{"status", "--start"},
 	} {
 		if code, _, stderr := invoke(t, t.TempDir(), args...); code != 2 || stderr == "" {
 			t.Fatal(args, code, stderr)
 		}
 	}
-	for _, args := range [][]string{{"run", "--start"}, {"--start", "run"}, {"run", "--until", "g/t"}, {"run", "--until=g"}} {
+	for _, args := range [][]string{{"run", "--start"}, {"--start", "run"}} {
 		dir := t.TempDir()
 		a, err := parseArguments(args, dir)
 		if err != nil {
 			t.Fatal(args, err)
 		}
 		child, err := parseArguments(a.childArgs, dir)
-		if err != nil || !child.child || child.start != a.start || child.until != a.until {
+		if err != nil || !child.child || child.start != a.start {
 			t.Fatal(args, child, err)
 		}
 	}

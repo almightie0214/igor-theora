@@ -21,9 +21,6 @@ func (parentRestartRequired) Error() string {
 }
 
 func writeChildControl(ctx context.Context, project string, a arguments) (code int, err error) {
-	if a.until != "" {
-		return 2, errors.New(lang.Text(lang.Current(), "--until은 제거되었습니다. start [goal[/task]]을 사용하세요"))
-	}
 	s, err := store.Open(filepath.Join(project, ".theora", "data", "core.sqlite3"))
 	if err != nil {
 		return 1, err
@@ -51,9 +48,6 @@ func writeChildControl(ctx context.Context, project string, a arguments) (code i
 		err = writeExecutionColdStart(ctx, s, a)
 	}
 	if err != nil {
-		return 1, err
-	}
-	if err := os.Remove(runtimePath(project, "halt")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return 1, err
 	}
 	return 0, nil
