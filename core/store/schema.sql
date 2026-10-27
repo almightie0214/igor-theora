@@ -98,9 +98,6 @@ CREATE TABLE IF NOT EXISTS judge_usage (
   error TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS run_control (
   id INTEGER PRIMARY KEY CHECK (id = 1),
-  mode TEXT NOT NULL CHECK (mode IN ('stopped','running','until','draining')),
-  target TEXT NOT NULL DEFAULT '',
-  execution_contract INTEGER NOT NULL DEFAULT 0 CHECK (execution_contract IN (0,1)),
   auto_start INTEGER NOT NULL DEFAULT 0 CHECK (auto_start IN (0,1)),
   command_generation INTEGER NOT NULL DEFAULT 0 CHECK (command_generation >= 0));
 CREATE TABLE IF NOT EXISTS design_chats (

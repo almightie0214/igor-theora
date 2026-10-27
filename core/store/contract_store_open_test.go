@@ -20,6 +20,8 @@ func TestStoreOpen(t *testing.T) {
 	}{
 		{"OpenIsIdempotent", checkOpenIsIdempotent},
 		{"OpenExecutionRow", checkOpenExecutionRow},
+		{"OpenOldControl", checkOpenOldControl},
+		{"OpenOldControlFailure", checkOpenOldControlFailure},
 		{"OpenWithoutOldControlColumns", checkOpenWithoutOldControlColumns},
 		{"OpenPragmas", checkOpenPragmas},
 		{"EventsKindIndex", checkOpenEventsKindIndex},
@@ -36,14 +38,117 @@ func TestStoreOpen(t *testing.T) {
 	}
 }
 
+func assertControlColumns(t *testing.T, s *Store, want string) {
+	var got string
+	if err := s.db.QueryRow("SELECT group_concat(name, ',') FROM pragma_table_info('run_control')").Scan(&got); err != nil || got != want {
+		t.Fatalf("control columns=%q, want %q: %v", got, want, err)
+	}
+}
+
+func checkOpenOldControl(t *testing.T) {
+	for _, row := range []bool{true, false} {
+		t.Run(fmt.Sprintf("row=%t", row), func(t *testing.T) {
+			s, path := newExecutionStore(t)
+			seedOldControl(t, s, row)
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			start, results := make(chan struct{}), make(chan error, 2)
+			for range 2 {
+				go func() {
+					<-start
+					opened, err := Open(path)
+					if err == nil {
+						err = opened.Close()
+					}
+					results <- err
+				}()
+			}
+			close(start)
+			for range 2 {
+				if err := <-results; err != nil {
+					t.Fatal(err)
+				}
+			}
+			opened, err := OpenReadOnly(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertControlColumns(t, opened, "id,auto_start,command_generation")
+			var count, auto, generation int
+			err = opened.db.QueryRow("SELECT COUNT(*),MAX(auto_start),MAX(command_generation) FROM run_control").Scan(&count, &auto, &generation)
+			wantAuto, wantGeneration := 0, 0
+			if row {
+				wantAuto, wantGeneration = 1, 7
+			}
+			if err != nil || count != 1 || auto != wantAuto || generation != wantGeneration {
+				t.Fatal(count, auto, generation, err)
+			}
+			if err := opened.Close(); err != nil {
+				t.Fatal(err)
+			}
+			checkReaddedControlColumn(t, path, wantAuto, wantGeneration)
+		})
+	}
+}
+
+func checkReaddedControlColumn(t *testing.T, path string, wantAuto, wantGeneration int) {
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("ALTER TABLE run_control ADD COLUMN execution_contract INTEGER NOT NULL DEFAULT 0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	assertControlColumns(t, s, "id,auto_start,command_generation")
+	var auto, generation int
+	if err := s.db.QueryRow("SELECT auto_start,command_generation FROM run_control").Scan(&auto, &generation); err != nil || auto != wantAuto || generation != wantGeneration {
+		t.Fatal(auto, generation, err)
+	}
+}
+
+func checkOpenOldControlFailure(t *testing.T) {
+	s, path := newExecutionStore(t)
+	seedOldControl(t, s, true)
+	if _, err := s.db.Exec(`CREATE TRIGGER control_guard AFTER UPDATE ON run_control BEGIN SELECT NEW.execution_contract; END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := Open(path)
+	if err == nil {
+		opened.Close()
+		t.Fatal("open accepted a column referenced by a trigger")
+	}
+	if !strings.Contains(err.Error(), "execution_contract") {
+		t.Fatalf("unexpected open error: %v", err)
+	}
+	reader, err := OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	assertControlColumns(t, reader, "id,mode,target,execution_contract,auto_start,command_generation")
+	var mode, target string
+	var contract, auto, generation int
+	if err := reader.db.QueryRow("SELECT mode,target,execution_contract,auto_start,command_generation FROM run_control").Scan(&mode, &target, &contract, &auto, &generation); err != nil || mode != "running" || target != "g/a" || contract != 1 || auto != 1 || generation != 7 {
+		t.Fatal(mode, target, contract, auto, generation, err)
+	}
+}
+
 func checkOpenWithoutOldControlColumns(t *testing.T) {
 	s, path := newExecutionStore(t)
 	addExecutionGoal(t, s, "g", "a")
-	for _, column := range []string{"mode", "target", "execution_contract"} {
-		if _, err := s.db.Exec("ALTER TABLE run_control DROP COLUMN " + column); err != nil {
-			t.Fatal(err)
-		}
-	}
+	assertControlColumns(t, s, "id,auto_start,command_generation")
 	other, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +216,7 @@ func checkOpenExecutionRow(t *testing.T) {
 }
 
 func checkOpenExecutionRowValues(t *testing.T, s *Store, path string) {
-	if _, err := s.db.Exec("UPDATE run_control SET auto_start=1,command_generation=7,mode='until',target='g/a'"); err != nil {
+	if _, err := s.db.Exec("UPDATE run_control SET auto_start=1,command_generation=7"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -122,10 +227,9 @@ func checkOpenExecutionRowValues(t *testing.T, s *Store, path string) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	var mode, target string
 	var auto, generation int
-	if err := s.db.QueryRow("SELECT auto_start,command_generation,mode,target FROM run_control").Scan(&auto, &generation, &mode, &target); err != nil || auto != 1 || generation != 7 || mode != "until" || target != "g/a" {
-		t.Fatal(auto, generation, mode, target, err)
+	if err := s.db.QueryRow("SELECT auto_start,command_generation FROM run_control").Scan(&auto, &generation); err != nil || auto != 1 || generation != 7 {
+		t.Fatal(auto, generation, err)
 	}
 }
 
