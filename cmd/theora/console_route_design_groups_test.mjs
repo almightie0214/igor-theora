@@ -14,8 +14,15 @@ const D=await import('data:text/javascript;base64,'+Buffer.from(code).toString('
 const model={provider:'codex',model:'fixture',effort:'high',context_tokens:200000};
 const chats=(project,length)=>Array.from({length},(_,i)=>({id:(project==='A'?100:200)+i,title:project+' room '+i,project,project_name:project==='A'?'Alpha':'Beta',updated_at:new Date(Date.UTC(2026,0,project==='A'?30:15)-i*3600000).toISOString()}));
 const a=chats('A',12),b=chats('B',11);
+const now=new Date(),year=now.getFullYear(),month=now.getMonth(),day=now.getDate();
+const localDate=(y,m,d,h=12,min=34)=>new Date(y,m,d,h,min).toISOString();
+Object.assign(a[0],{id:200,title:'<방 & 제목>',preview:'<script>내 글</script>',preview_mine:true,updated_at:localDate(year,month,day)});
+Object.assign(a[1],{title:'😀 대화',preview:'비서의 답',updated_at:localDate(year,month,day===1?2:1)});
+Object.assign(a[2],{title:'',preview:'예전 답',updated_at:localDate(year-1,2,4)});
+Object.assign(a[3],{preview:'',updated_at:'0001-01-01T00:00:00Z'});
 a[6].pending=true;a[7].error='read error';a[7].unread_errors=0;
 a[8].unread_answers=2;a[9].error='unread error';a[9].unread_errors=1;
+b[2].kind='telegram';
 for(const chat of b.slice(5,10))chat.unread_answers=1;
 apiOverrides.set('/api/settings',{roles:{reviewer:[model]},models:{},models_shown:[]});
 apiOverrides.set('/api/design',{chats:[...a,...b],partial:true,projects:[{id:'A',name:'Alpha'},{id:'B',name:'Beta'},{id:'C',name:'Gamma'},{id:'D',name:'Delta',error:'database unavailable'}]});
@@ -26,7 +33,8 @@ const head=project=>list().querySelector(`[data-chat-group="${project}"]`);
 const group=project=>head(project).closest('.design-group');
 const more=project=>group(project).querySelector(`[data-chat-more="${project}"]`);
 const links=project=>group(project).querySelectorAll('.design-chat');
-const indices=project=>links(project).map(n=>Number(new URL(n.href).pathname.split('/').at(-1))-(project==='A'?100:200));
+const indices=project=>links(project).map(n=>(project==='A'?a:b).findIndex(c=>c.id===Number(new URL(n.href).pathname.split('/').at(-1))));
+const row=(project,id)=>links(project).find(n=>new URL(n.href).pathname==='/design/'+id);
 const countReads=()=>requests.filter(path=>path==='/api/design').length;
 const firstA=[0,1,2,3,4,6,8,9,10];
 const firstB=[0,1,2,3,4,5,6,7,8,9];
@@ -42,7 +50,42 @@ assert.deepEqual(indices('A'),firstA);
 assert.deepEqual(indices('B'),firstB);
 assert.ok(more('A'));assert.ok(more('B'));
 assert.equal(group('A').querySelector('.design-chat.active').getAttribute('href'),'/design/110?source=A');
+const pad=n=>String(n).padStart(2,'0');
+for(const [chat,expected] of [[a[0],'12:34'],[a[1],`${pad(month+1)}-${pad(day===1?2:1)}`],[a[2],`${year-1}-03-04`]]) {
+ const link=row('A',chat.id),time=link.querySelector('time');
+ assert.ok(time);assert.equal(time.textContent,expected);assert.equal(time.getAttribute('datetime'),chat.updated_at);
+ assert.equal(time.getAttribute('title'),F.V.stamp(chat.updated_at));
+ assert.equal(time.getAttribute('data-tip'),F.V.stamp(chat.updated_at));assert.equal(time.getAttribute('tabindex'),'0');
+}
+const clock=row('A',a[0].id).querySelector('time');
+clock.focus();F.dispatch('focusin',{target:clock});
+assert.equal(document.activeElement,clock);assert.equal($('control-tip').textContent,F.V.stamp(a[0].updated_at));
+assert.equal($('control-tip').matches(':popover-open'),true);
+const touch={target:clock,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};
+F.dispatch('click',touch);
+assert.equal(touch.defaultPrevented,true);assert.equal(touch.stopped,true);
+assert.equal(document.activeElement,clock);assert.equal($('control-tip').textContent,F.V.stamp(a[0].updated_at));
+assert.equal(row('A',a[3].id).querySelector('time'),null,'a zero observation must not become a real date');
+for(const [chat,initial,title,preview] of [[a[0],'<','<방 & 제목>','나: <script>내 글</script>'],[a[1],'😀','😀 대화','비서의 답'],[a[2],'새','새 대화','예전 답'],[a[3],'A',a[3].title,'']]) {
+ const link=row('A',chat.id),circle=link.querySelector('.design-chat-initial');
+ assert.equal(circle.getAttribute('aria-hidden'),'true');assert.equal(circle.textContent,initial);
+ assert.match(circle.getAttribute('data-tone'),/^[0-5]$/);assert.equal(link.querySelector('strong').textContent,title);
+ assert.equal(link.querySelector('small').textContent,preview);assert.equal(link.querySelector('script'),null);
+}
+assert.equal(row('A',a[6].id).querySelector('.design-chat-status').getAttribute('aria-label'),'답하는 중');
+assert.equal(row('A',a[8].id).querySelector('.unread-count').textContent,'2');
+assert.equal(row('A',a[9].id).querySelector('.design-chat-status').getAttribute('aria-label'),'오류');
+assert.equal(row('B',b[2].id).querySelector('.badge').textContent,'Telegram');
+const tone=link=>link.querySelector('.design-chat-initial').getAttribute('data-tone');
+const tones=links('A').map(tone),otherTone=tone(row('B',b[0].id));
+assert.notEqual(tones[0],otherTone,'the project must affect the tone for the same chat id');
 console.log('PASS project groups: server first-activity order, empty Gamma group, failed Delta only in alert, project-free rows, open/pending/unread exceptions but not a read last-turn error');
+console.log('PASS list rows: escaped titles and previews, mine and answer, blank title, unicode initial, local dates and full time, invalid time, accessible status/count and Telegram');
+
+row('B',b[0].id).querySelector('time').focus();
+a[0].preview='다른 행의 새 글';
+await run('events.handlers.tables({data:JSON.stringify({project:"A",tables:["design_chats"]})})');await flush();
+assert.ok(document.activeElement===row('B',b[0].id).querySelector('time'),'a changed list must retain the focused timestamp in its own project');
 
 const reads=countReads(),listNode=list(),composer=$('design-text');
 composer.value='keep this draft';composer.dispatchEvent({type:'input'});
@@ -68,6 +111,8 @@ assert.equal(countReads(),reads,'show-more read the list instead of using the sa
 await run('events.handlers.tables({data:JSON.stringify({project:"A",tables:["design_chats"]})})');await flush();
 assert.ok(countReads()>reads,'design_chats notification did not reread the list');
 assert.equal(links('A').length,12);assert.equal(more('A'),null);
+assert.deepEqual(firstA.map(i=>tone(row('A',a[i].id))),tones);
+assert.equal(tone(row('B',b[0].id)),otherTone);
 console.log('PASS show-more: five-position increments, newly exposed first-link focus, no-new-row focus on the replacement button, no GETs, list/composer retained, and expanded range survives actual tables notification');
 
 const beforeFold=countReads();

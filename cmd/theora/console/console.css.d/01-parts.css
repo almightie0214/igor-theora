@@ -160,6 +160,7 @@
  --p-assistant-request-bg:var(--bg-sub);
  --p-chat-on-bg:var(--accent-soft);
  --p-chat-on-line:var(--accent-ring);
+ --p-chat-initial-bg:var(--accent);
  --p-state-icon-pending-icon:var(--pending-icon);
  --p-state-icon-ready-icon:var(--ready-icon);
  --p-state-icon-done-icon:var(--done-icon);

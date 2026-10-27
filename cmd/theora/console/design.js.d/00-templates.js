@@ -43,6 +43,17 @@ ${modelTools()}
 <div id="design-model-menu" popover="auto" hidden><div class="design-reasoning effort-control"><small>${t("추론")}</small><input id="design-reasoning" type="range" min="0" step="1" aria-label="${t("추론 강도")}" aria-describedby="design-effort-note" list="design-effort-ticks"><datalist id="design-effort-ticks"></datalist><small id="design-effort-note"></small></div><input id="design-model-search" class="menu-search" type="search" role="combobox" aria-label="${t("모델 검색")}" aria-autocomplete="list" aria-expanded="true" aria-controls="design-model-list"><div id="design-model-list" role="listbox" aria-label="${t("모델")}"></div></div></div><small id="design-model-note" role="status"></small>`;
 }
 
+function chatTime(at) {
+ const local=localTime(at);if(!local)return '';
+ const today=localTime(new Date()),text=local.day===today.day?local.clock:local.day.slice(0,4)===today.day.slice(0,4)?local.day.slice(5):local.day;
+ const stamp=V.esc(V.stamp(at));
+ return `<time datetime="${V.esc(at)}" title="${stamp}" data-tip="${stamp}" tabindex="0">${text}</time>`;
+}
+function chatTone(project,id) {
+ let hash=2166136261;const key=JSON.stringify([project,id]);
+ for(let i=0;i<key.length;i++)hash=Math.imul(hash^key.charCodeAt(i),16777619);
+ return (hash>>>0)%6;
+}
 function chatBadge(c,open) {
  const name=c.pending?'spinner':c.error?'triangle':'';
  const label=c.pending?t('답하는 중'):c.error?t('오류'):'';
@@ -59,7 +70,10 @@ function chatGroup(group,id,source,folded,limit,back='') {
  const key=V.esc(group.project),name=V.esc(group.name),closed=folded.has(group.project);
  const open=c=>c.id===id&&(!c.project||c.project===source);
  const visible=group.chats.filter((c,i)=>i<limit||open(c)||c.pending||(c.unread_answers||0)+(c.unread_errors||0)>0);
- const rows=visible.map(c=>`<div class="design-chat-row ${open(c)?'active':''}"><a class="design-chat ${open(c)?'active':''}" href="${chatPath(c.id,c.project)}"><strong data-user>${V.esc(chatTitle(c))}</strong>${chatBadge(c,open(c))}</a><button class="icon-btn row-actions" data-chat-menu="${c.id}" data-project="${V.esc(c.project||'')}" aria-label="${V.esc(t('{0} 대화 메뉴',chatTitle(c)))}" data-tip="${V.esc(t('{0} 대화 메뉴',chatTitle(c)))}" aria-haspopup="menu" aria-expanded="false">${V.icons.more}</button></div>`).join('');
+ const rows=visible.map(c=>{
+  const title=chatTitle(c),initial=[...title][0],userTitle=c.title===title?' data-user':'';
+  return `<div class="design-chat-row ${open(c)?'active':''}"><a class="design-chat ${open(c)?'active':''}" href="${chatPath(c.id,c.project)}"><span class="design-chat-initial" aria-hidden="true" data-tone="${chatTone(group.project,c.id)}"${userTitle}>${V.esc(initial)}</span><span class="design-chat-content"><span class="design-chat-line"><strong data-user>${V.esc(title)}</strong>${chatTime(c.updated_at)}${chatBadge(c,open(c))}</span><small class="design-chat-preview">${c.preview_mine?V.esc(t('나: ')):''}<span data-user>${V.esc(c.preview||'')}</span></small></span></a><button class="icon-btn row-actions" data-chat-menu="${c.id}" data-project="${V.esc(c.project||'')}" aria-label="${V.esc(t('{0} 대화 메뉴',title))}" data-tip="${V.esc(t('{0} 대화 메뉴',title))}" aria-haspopup="menu" aria-expanded="false">${V.icons.more}</button></div>`;
+ }).join('');
  const more=visible.length<group.chats.length?`<button class="small-label" data-chat-more="${key}">${t("더 보기")}</button>`:'';
  return `<div class="design-group"><div class="design-group-head">${back}<button data-chat-group="${key}" aria-expanded="${!closed}">${V.chevron(closed)}<span data-user title="${name}">${name}</span></button><button class="icon-btn" data-chat-new="${key}" aria-label="${t('{0} 새 대화',name)}" data-tip="${t('{0} 새 대화',name)}">${V.icons.plus}</button></div>${closed?'':rows+more}</div>`;
 }

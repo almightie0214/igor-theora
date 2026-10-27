@@ -6,6 +6,7 @@
   "Goal {0} 확인": "View Goal {0}",
   "입력 {0} (캐시 {1}) · 출력 {2}": "Input {0} (cached {1}) · Output {2}",
   "새 대화": "New chat",
+  "나: ": "Me: ",
   "다른 프로젝트로 보내기": "Send to another project",
   "등록된 다른 프로젝트가 없습니다.": "No other registered projects.",
   "chat, turn, target을 확인하세요": "Check chat, turn, and target",
