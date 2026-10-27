@@ -428,9 +428,9 @@ test('two separate Escape presses stop only an answering conversation',async t=>
    const event={key:'Escape',timeStamp,repeat:false,defaultPrevented:false,isComposing:false,target,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;},...fields};
    for(let node=target;node;node=node.parentElement){node.onkeydown?.(event);node.fire('keydown',event);if(event.stopped)break;}
   };
-  const hint=()=>{assert.equal(note().getAttribute('role'),'status');assert.equal(note().textContent,'한 번 더 누르면 중지');assert.ok(note().checkVisibility());};
+  const hint=()=>{assert.equal(note().getAttribute('role'),'status');assert.equal(note().textContent,'한 번 더 누르면 중지');assert.ok(note().checkVisibility());assert.equal(document.getElementById('design-stop').checkVisibility(),true,'the stop hint target must be visible');assert.equal(document.getElementById('design-send').hidden,true);};
   const quiet=()=>{assert.notEqual(note().textContent,'한 번 더 누르면 중지');assert.equal(writes.filter(w=>w.path==='/design/stop').length,0);};
-  return {room,writes,render,input,note,key,hint,quiet,holdSend};
+  return {room,writes,render,input,note,key,hint,quiet,holdSend,idle:controller.chatIdle};
  };
  try {
   await t.test('first press at zero and second within one second use the stop button target once',async()=>{
@@ -479,6 +479,32 @@ test('two separate Escape presses stop only an answering conversation',async t=>
    if(state==='stopping')s.room.chat.stopping=true;
    else {s.room.turns[0].delivery=state;if(state==='done')s.room.turns[0].answer='완료';}
    await s.render();s.key(0);s.key(500);s.quiet();
+  });
+  for(const draft of ['text','attachment','queue edit'])await t.test(draft+' keeps a visible stop hint without losing the draft',async()=>{
+   const s=await setup();
+   if(draft==='queue edit'){
+    s.room.turns.push({id:71,text:'수정할 대기 글',delivery:'queued',edit_version:1});await s.render();
+    await root.querySelector('[data-queue-action="edit"]').onclick();
+   }else if(draft==='attachment'){
+    const file=new Blob(['첨부 내용'],{type:'text/plain'});file.name='hint.txt';
+    document.getElementById('design-file-input').onchange({target:{files:[file],value:''}});await s.idle();
+   }else {s.input().value='작성 중인 글';s.input().dispatchEvent({type:'input'});}
+   const value=s.input().value,files=document.getElementById('design-files').textContent;
+   const kept=()=>{assert.equal(s.input().value,value);assert.equal(document.getElementById('design-files').textContent,files);if(draft==='queue edit')assert.equal(document.getElementById('design-edit-cancel').hidden,false);};
+   assert.equal(document.getElementById('design-send').checkVisibility(),true);assert.equal(document.getElementById('design-stop').hidden,true);
+   if(draft==='text')document.getElementById('design-send').focus();
+   s.key(0,{},draft==='text'?document.activeElement:s.input());s.hint();kept();
+   if(draft==='text')assert.equal(document.activeElement,document.getElementById('design-stop'));
+   await s.render();s.hint();kept();
+   s.key(500,{repeat:true});s.hint();advance(1000);s.quiet();kept();
+   assert.equal(document.getElementById('design-send').checkVisibility(),true);assert.equal(document.getElementById('design-stop').hidden,true);
+   if(draft==='text')assert.equal(document.activeElement,document.getElementById('design-send'));
+   s.key(1100);s.hint();s.key(1500);await flush();kept();
+   assert.deepEqual(s.writes,[{path:'/design/stop',body:{chat:7,turn:70}}]);
+   if(draft==='queue edit')document.getElementById('design-edit-cancel').click();
+   s.input().value='';s.input().dispatchEvent({type:'input'});
+   for(const button of document.getElementById('design-files').querySelectorAll('[data-remove-file]'))button.click();
+   await s.idle();
   });
   await t.test('a pending send does not count Escape',async()=>{
    const s=await setup(),held=s.holdSend();s.input().value='추가 질문';

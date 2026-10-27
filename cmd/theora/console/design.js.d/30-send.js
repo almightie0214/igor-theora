@@ -17,11 +17,11 @@
   paintSend();
  }
  function paintSend() {
-  const button=$('design-send');if(!button)return;
+  const button=$('design-send'),focused=document.activeElement;if(!button)return;
   if(!pendingTurn()||sending||stopWaiting()||stopPress&&stopPress.turn!==pendingTurn().id)clearStopPress();
   if(editor?.retry&&!editor.retry.uncertain&&!editor.editing&&!editor.input.value&&!files.length)editor.retry=null;
   if($('design-edit-cancel'))$('design-edit-cancel').hidden=!editor?.editing;
-  button.hidden=!hasDraft()&&!editor?.retry?.uncertain;
+  button.hidden=!!stopPress||!hasDraft()&&!editor?.retry?.uncertain;
   button.disabled=sending||!!accepted||stopWaiting()||!!data?.chat.pending_choice;
   button.setAttribute('aria-label',t('보내기 (Ctrl+Enter)'));
   const input=$('design-text');
@@ -39,6 +39,8 @@
    stop.setAttribute('aria-busy',String(!!stopWaiting()));
    stop.classList.toggle('design-stop-armed',!!stopPress);
    put(stop,stopWaiting()?V.icons.spinner:V.icons.square);
+   if(focused===button&&button.hidden&&!stop.hidden)stop.focus({preventScroll:true});
+   else if(focused===stop&&stop.hidden&&!button.hidden)button.focus({preventScroll:true});
   }
   const status=$('design-stop-status');if(status)status.textContent=stopPress?t('한 번 더 누르면 중지'):'';
  }
