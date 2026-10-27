@@ -13,6 +13,8 @@ type PacketInput struct {
 	GoalDesign                                             string
 	BaseCommit, Branch, CandidateCommit                    string
 	DiffStat, GateSummary, ImplementerSummary              string
+	Decisions                                              string
+	DecisionAttempt                                        int
 	Dependencies                                           []PacketDependency
 	GateCommands                                           [][]string
 	TaskChecks                                             [][]string
@@ -91,6 +93,9 @@ func BuildPacket(in PacketInput) string {
 	if in.Role == "reviewer" {
 		writeAllowedReview(&b, in)
 		writeReviewContext(&b, in)
+		if in.Decisions != "" {
+			fmt.Fprintf(&b, "\n# Decisions\n\n현재 attempt: %d. 다른 attempt의 기록은 이력이다.\n\n%s", in.DecisionAttempt, in.Decisions)
+		}
 		b.WriteString("\n# Finish\n\n검토가 끝나면 `submit_review`를 호출한다.\n")
 	} else {
 		b.WriteString("\n# Finish\n\n작업이 끝나면 `submit`을 호출한다. 결정이 사용자의 것이면 `ask_user`를 호출한다.\n")

@@ -177,6 +177,7 @@ type Spec struct {
 	CheckSubmit                                       func() error
 	SubmitNotice                                      func(context.Context, Submit) (string, error)
 	Delegate                                          func(context.Context, []Lane) (string, error)
+	RecordDecision                                    func(context.Context, string, Decision) (string, error)
 	Join                                              func(context.Context) (string, error)
 	// Lanes must finish before their temporary files are removed.
 	Close       func()
@@ -190,6 +191,13 @@ type Spec struct {
 	ChatBoundary func(context.Context) (bool, error)
 	// Events already stored in this run before the loop starts.
 	Recorded []EventRecord
+}
+
+type Decision struct {
+	Situation string   `json:"situation"`
+	Choice    string   `json:"choice"`
+	Reason    string   `json:"reason"`
+	Paths     []string `json:"paths,omitempty"`
 }
 
 type Lane struct {
