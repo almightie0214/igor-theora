@@ -22,6 +22,7 @@ description: 설계 대화 화면의 텔레그램식 말풍선 본문과 답 오
 - 시각은 말풍선 안 오른쪽 아래다. 내 글의 시각은 펼침 없는 `<time>`, 답의 시각은 keep 줄 오른쪽의 `button.design-fold`(`aria-expanded`)이며 누르면 모델·소요·토큰이 시각 위에 펼쳐진다. 펼침은 `14-draw.js`의 `applyFolds`가 `turn:<id>` 키로 관리하며, 이 키는 폭과 무관하게 적용되고 다른 fold 키는 좁은 화면에서만 버튼이 생긴다. 휴대폰에서는 펼친 상세 줄을 한 줄 가로 스크롤로 둔다(`38-design.css`의 휴대폰 규칙).
 - `cancelled` 턴은 `thread`가 걸러서 그리지 않고 날짜 구분선에서도 빠진다.
 - 색은 테마 부분 `chat-message`(이름은 `내 말풍선`, id 유지)와 `chat-answer`(기본 `--bg-sub`)다(`console.css.d/01-parts.css`의 `--p-chat-answer-bg`, `theme.js` 부분 표·샘플).
+- **첨부 사진**: 보낸 PNG·JPEG 첨부는 `attachments`(`00-templates.js`)가 링크가 아닌 `button.design-file[data-photo-id]`로 그려 화면 안 뷰어를 연다. 텍스트 첨부만 새 탭 `<a>`로 남는다. 뷰어는 [[console-photo-viewer]]를 본다.
 
 ## 대기 글: 버튼 줄과 상태 아이콘
 
