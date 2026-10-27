@@ -25,13 +25,14 @@ func TestDesignTurns(t *testing.T) {
 	t.Run("StoreDesignAttachmentAtomic", checkStoreDesignAttachmentAtomic)
 	t.Run("StoreDesignTurnStop", checkStoreDesignTurnStop)
 	t.Run("reserved request prefixes", checkReservedDesignRequests)
+	t.Run("reserved choice and lookup", checkReservedDesignChoice)
 	t.Run("handover chat owner", checkHandoverChatOwner)
 }
 
 func checkReservedDesignRequests(t *testing.T) {
 	s := newStore(t)
 	ctx, at := context.Background(), designAt()
-	for _, id := range []string{"handover:g/t:1", "forward:project:1:2:target"} {
+	for _, id := range []string{"handover:g/t:1", "forward:project:1:2:target", "newchat:1:2", "carried:1:2"} {
 		input := DesignTurnInput{Text: "forged", RequestID: id}
 		if _, err := s.AcceptDesignTurn(ctx, 0, input, at); err == nil {
 			t.Fatal("reserved request accepted", id)
@@ -56,6 +57,35 @@ func checkReservedDesignRequests(t *testing.T) {
 		designError(t, s.DeleteDesignChat(ctx, turn.ChatID), nil)
 	}
 	queueCounts(t, s, 0, 0, 0)
+}
+
+func checkReservedDesignChoice(t *testing.T) {
+	s := newStore(t)
+	ctx, at := context.Background(), designAt()
+	d, _, run := choiceSource(t, s)
+	publishChoice(t, s, d, run)
+	answers := []DesignAnswer{{OptionID: "a"}, {Text: "free"}}
+	for _, id := range []string{"newchat:1:2", "carried:1:2"} {
+		input := DesignTurnInput{RequestID: id}
+		for _, source := range []int64{0, d.ID} {
+			t.Run(fmt.Sprintf("lookup %s %d", id, source), func(t *testing.T) {
+				_, err := s.FindDesignRequest(ctx, d.ChatID, source, answers, input)
+				if err == nil || !strings.Contains(err.Error(), "reserved design request_id prefix") {
+					t.Fatalf("lookup %s source %d: %v", id, source, err)
+				}
+			})
+		}
+		t.Run("choice "+id, func(t *testing.T) {
+			_, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, input, at)
+			if err == nil || !strings.Contains(err.Error(), "reserved design request_id prefix") {
+				t.Fatalf("choice %s: %v", id, err)
+			}
+		})
+	}
+	chat, _ := readDesignChat(t, s, d.ChatID)
+	if chat.PendingChoiceID != d.ID {
+		t.Fatal(chat)
+	}
 }
 
 func checkHandoverChatOwner(t *testing.T) {

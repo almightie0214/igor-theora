@@ -32,9 +32,7 @@ func (s *Store) DesignNotices(ctx context.Context) (notices []DesignNotice, err 
 	return append(notices, asks...), tx.Commit()
 }
 
-const designNoticeDeliverySQL = `(substr(t.request_id,1,8)='forward:' OR
- ((substr(t.request_id,1,8)='newchat:' OR substr(t.request_id,1,8)='carried:') AND EXISTS
- (SELECT 1 FROM chat_marks m WHERE m.key='newchat:'||substr(t.request_id,9))))`
+const designNoticeDeliverySQL = `EXISTS(SELECT 1 FROM chat_marks m WHERE m.key='delivery:'||t.chat_id||':'||t.id)`
 
 func designNoticeTurns(ctx context.Context, tx *sql.Tx) ([]DesignNotice, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT t.id,t.chat_id,c.title,t.text,COALESCE(t.answer,''),t.notice,t.error,t.delivery,`+designNoticeDeliverySQL+`
