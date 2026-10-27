@@ -162,9 +162,10 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 - GateCommands — 명령은 기본 또는 명령별 지정 디렉터리에서 순서대로 실행되어 첫 실패에서 멈추고, 2a 검사 argv는 리터럴로 유지하며 affected 선택은 기본 디렉터리에서 하고, 명령별 기대 exit≠0은 실제 nonzero 종료만 수용하고 시작 오류·취소·timeout은 수용하지 않으며 표지·기대값을 결과와 진행에 남긴다. — DESIGN §6
 - GateAffected — affected는 현재 정의의 placeholder만 결정된 패키지로 확장하며 빈 결과는 해당 명령을 생략하고 실패·잘림은 gate 실패다. — DESIGN §6
-- GateProcess — 전체 명령 목록의 deadline이나 취소는 자식 process tree를 끝내고 출력 핸들이 남아도 반환을 무기한 막지 않으며, desktop 실행은 창을 보이고 launcher가 먼저 끝나도 stop이 그 그룹(손자 포함)을 끝내고 launcher를 회수하며 두 번째 stop은 아무것도 하지 않는다. 배경 Start는 지정 cwd·허용 환경·출력을 적용하고 조기 종료를 Done으로 알리며 Stop은 손자까지 끝내고 exit 오류를 반환하지 않으며 재호출은 무동작이다. 파이프 배경 실행은 지정 전체 환경과 stdin·stdout을 연결하고 launcher 조기 종료 뒤에도 Stop으로 후손을 끝내며 재호출은 무동작이다. — DESIGN §6
+- GateCommandIdle — 선택한 무출력 한도는 stdout·stderr와 캡처 상한 뒤 출력을 활동으로 세고 최신 활동과 만료 경합을 판정하며 무출력·취소·종료 뒤 감시 작업을 합류한다. — DESIGN §6.1
+- GateProcess — 무출력 만료와 전체 명령 목록의 deadline이나 취소는 자식 process tree를 끝내고 출력 핸들이 남아도 반환을 무기한 막지 않으며, desktop 실행은 창을 보이고 launcher가 먼저 끝나도 stop이 그 그룹(손자 포함)을 끝내고 launcher를 회수하며 두 번째 stop은 아무것도 하지 않는다. 배경 Start는 지정 cwd·허용 환경·출력을 적용하고 조기 종료를 Done으로 알리며 Stop은 손자까지 끝내고 exit 오류를 반환하지 않으며 재호출은 무동작이다. 파이프 배경 실행은 지정 전체 환경과 stdin·stdout을 연결하고 launcher 조기 종료 뒤에도 Stop으로 후손을 끝내며 재호출은 무동작이다. — DESIGN §6
 - GateOutput — 출력은 정해진 상한·생략량과 UTF-8 경계를 지키며 진행·명령 종료·실패 요약과 원문 읽기를 제공하고, 표지와 기대 exit를 표시하며 nonzero 기대 명령은 기대 충족 여부와 무관하게 발췌를 남긴다. — DESIGN §6·§4.3·§7.4
-- GateEnvironment — gate 자식은 표준 범주(Windows 시스템·프로필, POSIX 사용자·locale, XDG 기본 디렉터리)와 실행 공통·명시적 예외 변수만 상속하고 호출자 덮어쓰기를 중복 없이 적용하며 THEORA_BUDGET_FILE은 명시적으로 전달한 값만 쓴다. — DESIGN §6.6
+- GateEnvironment — gate 자식은 표준 범주(Windows 시스템·프로필, POSIX 사용자·locale, XDG 기본 디렉터리)와 실행 공통·명시적 예외 변수만 상속하고 호출자 덮어쓰기를 중복 없이 적용하며 THEORA_BUDGET_FILE은 명시적으로 전달한 값만 쓴다. 선택된 구현 명령은 별도의 빈 GH 설정 디렉터리와 Git 자격 축소 환경을 사용하고 생성 실패 시 실행하지 않는다. — DESIGN §6.6
 
 GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으로 검사하지 않는다. 소스 리뷰는 `Start`·파이프 배경 실행·`StartDesktop`이 모두 소유자 수명 옵션을 켜고 Windows 실행기의 같은 `endWithOwner` 경로로 `KILL_ON_JOB_CLOSE`를 설정하는지 확인한다. Windows 엔진 강제 종료 뒤 serve 자손이 남지 않는지 확인하는 일은 착륙 뒤 운영자 관찰이며 리뷰 전 필수 검사가 아니다.
 

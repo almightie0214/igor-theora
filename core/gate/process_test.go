@@ -3,6 +3,7 @@ package gate
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -61,6 +62,8 @@ func processChild(args []string) error {
 		return connectedChild(args[0], args[1])
 	case "delay":
 		return delayChild(args[1])
+	case "idle", "environment":
+		return taskChild(args)
 	case "output":
 		fmt.Print(strings.Repeat("o", 2<<20))
 		fmt.Fprint(os.Stderr, strings.Repeat("e", 2<<20))
@@ -225,7 +228,7 @@ func TestGateCommands(t *testing.T) {
 	for _, tc := range []struct {
 		argv []string
 		opts Options
-	}{{nil, Options{}}, {[]string{""}, Options{}}, {[]string{filepath.Join(t.TempDir(), "absent")}, Options{}}, {childArgs("args"), Options{Timeout: -1}}, {childArgs("args"), Options{OutputLimit: -1}}} {
+	}{{nil, Options{}}, {[]string{""}, Options{}}, {[]string{filepath.Join(t.TempDir(), "absent")}, Options{}}, {childArgs("args"), Options{Timeout: -1}}, {childArgs("args"), Options{IdleTimeout: -1}}, {childArgs("args"), Options{OutputLimit: -1}}} {
 		result, err := RunCommand(context.Background(), t.TempDir(), tc.argv, tc.opts)
 		if err == nil || result.ExitCode != -1 {
 			t.Fatalf("invalid command: %+v %v", result, err)
@@ -412,7 +415,7 @@ func checkAffectedResult(t *testing.T, report Report, trace, selected string, al
 }
 
 func TestGateProcess(t *testing.T) {
-	for _, mode := range []string{"cancel", "deadline", "open-output"} {
+	for _, mode := range []string{"cancel", "deadline", "idle", "open-output"} {
 		t.Run(mode, func(t *testing.T) { checkProcessTree(t, mode) })
 	}
 	t.Run("desktop", checkDesktopStop)
@@ -726,6 +729,9 @@ func checkProcessTree(t *testing.T, mode string) {
 	if mode == "deadline" {
 		opts.Timeout = 2 * time.Second
 	}
+	if mode == "idle" {
+		opts.IdleTimeout = time.Second
+	}
 	if mode == "open-output" {
 		child = "open-tree"
 	}
@@ -751,7 +757,7 @@ func checkProcessTree(t *testing.T, mode string) {
 	}
 	err = <-done
 	want := error(context.Canceled)
-	if mode == "deadline" {
+	if mode == "deadline" || mode == "idle" {
 		want = context.DeadlineExceeded
 	}
 	if mode == "open-output" {
@@ -774,6 +780,131 @@ func checkDisconnected(t *testing.T, conn net.Conn) {
 	}
 	if len(data) != 0 {
 		t.Fatalf("unexpected descendant data %q", data)
+	}
+}
+
+func taskChild(args []string) error {
+	if args[0] == "idle" {
+		return idleChild(args[1])
+	}
+	return environmentChild()
+}
+
+func environmentChild() error {
+	if dir := os.Getenv("GH_CONFIG_DIR"); dir != "" {
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) != 0 {
+			return fmt.Errorf("gh directory not empty: %v", err)
+		}
+	}
+	return json.NewEncoder(os.Stdout).Encode(os.Environ())
+}
+
+func idleChild(address string) error {
+	conn, err := net.Dial("tcp", address)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	for {
+		var command string
+		if _, err := fmt.Fscan(conn, &command); err != nil {
+			return err
+		}
+		switch command {
+		case "stdout":
+			fmt.Fprint(os.Stdout, "aa")
+		case "stderr":
+			fmt.Fprint(os.Stderr, "bb")
+		case "exit":
+			return nil
+		}
+	}
+}
+
+func TestGateCommandIdle(t *testing.T) {
+	t.Run("empty write", checkEmptyIdleWrite)
+	for _, mode := range []string{"stdout", "stderr", "capped", "silent", "cancel", "exit"} {
+		t.Run(mode, func(t *testing.T) { checkIdleCommand(t, mode) })
+	}
+}
+
+func checkIdleCommand(t *testing.T, mode string) {
+	ctx, cancel := processContext(t)
+	defer cancel()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	stop := context.AfterFunc(ctx, func() { listener.Close() })
+	defer stop()
+	clock := newTestClock()
+	done := make(chan error, 1)
+	dir := t.TempDir()
+	go func() {
+		_, err := RunCommand(ctx, dir, childArgs("idle", listener.Addr().String()), Options{IdleTimeout: 10 * time.Second, Clock: clock, OutputLimit: 1})
+		done <- err
+	}()
+	conn, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	<-clock.calls
+	fire := <-clock.wakes
+	for len(clock.reads) > 0 {
+		<-clock.reads
+	}
+	if mode == "stdout" || mode == "stderr" || mode == "capped" {
+		checkIdleActivity(t, ctx, conn, clock, fire, mode)
+		fmt.Fprintln(conn, "exit")
+	} else if mode == "silent" {
+		clock.advance(10 * time.Second)
+		fire()
+	} else if mode == "cancel" {
+		cancel()
+	} else {
+		fmt.Fprintln(conn, "exit")
+	}
+	err = <-done
+	select {
+	case <-clock.ended:
+	default:
+		t.Fatal("command returned before timer joined")
+	}
+	checkIdleResult(t, mode, err)
+}
+
+func checkTaskEnvironment(t *testing.T) {
+	for _, name := range []string{"GH_TOKEN", "GITHUB_TOKEN", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GH_CONFIG_DIR"} {
+		t.Setenv(name, "host-secret")
+	}
+	for _, mode := range []string{"normal", "task", "per-command", "bad-temp"} {
+		t.Run(mode, func(t *testing.T) {
+			root := t.TempDir()
+			opts := Options{Env: map[string]string{"TMPDIR": root}}
+			if mode == "task" || mode == "bad-temp" {
+				opts.TaskEnv = true
+			}
+			if mode == "bad-temp" {
+				opts.Env["TMPDIR"] = filepath.Join(root, "missing")
+			}
+			if mode == "per-command" {
+				opts.CommandOptions = []CommandOptions{{TaskEnv: true}}
+			}
+			report, err := Run(context.Background(), root, [][]string{childArgs("environment")}, opts)
+			if mode == "bad-temp" {
+				if err == nil || len(report.Commands) != 1 || report.Commands[0].ExitCode != -1 {
+					t.Fatalf("report=%+v err=%v", report, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkTaskValues(t, report.Commands[0].Stdout, root, mode)
+		})
 	}
 }
 
