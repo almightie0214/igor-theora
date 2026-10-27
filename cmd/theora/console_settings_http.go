@@ -21,7 +21,6 @@ func (c *consoleControl) settings(w http.ResponseWriter, r *http.Request, s *sto
 	}
 	value, err := consoleSettingsView(r.Context(), s, c.home, time.Now(), r.URL.Query().Get("profiles") == "1")
 	if err == nil {
-		value["telegram"] = c.telegram.public()
 		c.mu.Lock()
 		value["login_error"] = c.loginError
 		logins := make(map[string]portalLoginState, len(c.portalLogins))

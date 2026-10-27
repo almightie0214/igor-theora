@@ -53,8 +53,7 @@ func TestProjectAdd(t *testing.T) {
 	t.Run("plan-writes-nothing", caseProjectPlanWriteFree)
 	t.Run("no-path-on-failure", caseProjectAddFailureWritesNothing)
 	t.Run("database", caseProjectAddDatabase)
-	t.Run("late-add-no-seed", caseProjectLateAddSeed)
-	t.Run("seed-failure", caseProjectSeedFailure)
+	t.Run("late-add", caseProjectLateAdd)
 	t.Run("registry-change", caseProjectRegistryChange)
 	t.Run("busy", caseProjectRegistryBusy)
 	t.Run("source-branch", caseConsoleProjectSourceBranch)
@@ -181,9 +180,6 @@ func caseProjectAddMissingPath(t *testing.T) {
 		t.Fatal(cfg, err)
 	}
 	checkProjectDatabase(t, dir)
-	var notices int
-	designOK(t, compareDB(t, dir).QueryRow("SELECT count(*) FROM telegram_messages").Scan(&notices))
-	compareEqual(t, notices, 0)
 	registry, err := projectRegistryRead()
 	if err != nil || len(registry.Projects) != 1 || registry.Projects[0].Name != "fresh" {
 		t.Fatal(registry, err)
@@ -193,13 +189,12 @@ func caseProjectAddMissingPath(t *testing.T) {
 func caseProjectAddExisting(t *testing.T) {
 	testHome(t)
 	projectHome(t)
-	dir, s := telegramSeedRepo(t)
-	keys := telegramSeedHistory(t, s)
+	dir := t.TempDir()
+	existingRepo(t, dir)
 	stub := &projectStub{}
 	var out bytes.Buffer
 	code, err := projectAddWithGit(contractContext(t), arguments{project: dir, name: "mine"}, dir, &out, projectStubInspect(t, dir, stub), stubBoundary(stub))
 	passedAdd(t, code, err, out.String())
-	telegramSeedIDs(t, dir, keys)
 	for _, text := range []string{"· .gitignore (kept)", "· theora.gate.json (kept)", "commit: none", "· .theora/config/theora.json (kept)"} {
 		if !strings.Contains(out.String(), text) {
 			t.Fatal("summary lost", text, out.String())
@@ -536,8 +531,7 @@ func caseProjectRegistryChange(t *testing.T) {
 }
 
 func checkProjectPathReplacement(t *testing.T, name, first string, out *bytes.Buffer) string {
-	newDir, s := projectStore(t)
-	keys := telegramSeedHistory(t, s)
+	newDir, _ := projectStore(t)
 	writeTestFile(t, filepath.Join(newDir, "go.mod"), "module fixture\n")
 	out.Reset()
 	code, err := projectPathMove(contractContext(t), name, newDir, "", newDir, out, projectStubInspect(t, newDir, &projectStub{}), stalledClone())
@@ -552,7 +546,6 @@ func checkProjectPathReplacement(t *testing.T, name, first string, out *bytes.Bu
 		t.Fatal(registry, err)
 	}
 	checkProjectDatabase(t, newDir)
-	telegramSeedIDs(t, newDir, keys)
 	if _, err := os.Stat(filepath.Join(first, ".theora")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("path replacement touched the old directory", err)
 	}
@@ -865,16 +858,17 @@ func caseProjectCreatedPhysicalPath(t *testing.T) {
 	}
 }
 
-func caseProjectLateAddSeed(t *testing.T) {
+func caseProjectLateAdd(t *testing.T) {
 	projectHome(t)
-	dir, s := telegramSeedRepo(t)
+	dir := t.TempDir()
+	existingRepo(t, dir)
 	stub := &projectStub{}
-	var keys []string
+	added := false
 	inspect := func(ctx context.Context, path string) (projectRepository, string, []error) {
-		if keys == nil {
+		if !added {
 			code, err, out := addFor(t, dir, &projectStub{})
 			passedAdd(t, code, err, out)
-			keys = telegramSeedHistory(t, s)
+			added = true
 		}
 		return projectStubInspect(t, dir, stub)(ctx, path)
 	}
@@ -883,28 +877,6 @@ func caseProjectLateAddSeed(t *testing.T) {
 	passedAdd(t, code, err, out.String())
 	if !strings.Contains(out.String(), "목록: WARN "+errProjectExists.Error()) {
 		t.Fatal("late duplicate was not refused by the locked recheck", out.String())
-	}
-	for _, key := range keys {
-		found, err := s.HasTelegramMessage(contractContext(t), key)
-		designOK(t, err)
-		compareEqual(t, found, false)
-	}
-}
-
-func caseProjectSeedFailure(t *testing.T) {
-	home := projectHome(t)
-	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "kept", Path: t.TempDir()}})
-	path, err := projectRegistryFile()
-	designOK(t, err)
-	before := readFileString(t, path)
-	broken := t.TempDir()
-	writeTestFile(t, filepath.Join(broken, ".theora", "data", "core.sqlite3"), "not a database")
-	err = projectRegistryUpdate(func(r *projectRegistry) error {
-		r.Projects[0].Path = broken
-		return nil
-	})
-	if err == nil || readFileString(t, path) != before {
-		t.Fatal("failed seed changed the list", err)
 	}
 }
 

@@ -326,9 +326,13 @@ func consoleInboxEscalateResolves(t *testing.T) {
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	consoleNeedsInput(t, s, ref, "Which branch?", 1)
-	finishConsoleMaestro(t, s, "t", `{"action":"escalate","reason":"Human choice"}`)
+	finishConsoleMaestro(t, s, "t", `{"action":"escalate","to":"human","reason":"Human choice"}`)
+	chats, err := s.DesignChats(t.Context())
+	if err != nil || len(chats) != 0 {
+		t.Fatalf("expected handover without a chat: %+v, %v", chats, err)
+	}
 	handed := consoleInboxOf(t, s, dir)
-	if len(handed) != 2 || handed[0]["kind"] != "needs_input" || handed[1]["kind"] != "maestro" {
+	if len(handed) != 2 || handed[0]["kind"] != "needs_input" || handed[0]["text"] != "Which branch?" || handed[1]["kind"] != "maestro" || handed[1]["text"] != "Human choice" || handed[1]["goal"] != ref.GoalID || handed[1]["task"] != ref.ID {
 		t.Fatalf("handed inbox: %+v", handed)
 	}
 	if err := s.Answer(context.Background(), ref, "use text", "human"); err != nil {

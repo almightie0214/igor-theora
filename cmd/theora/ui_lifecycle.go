@@ -60,17 +60,13 @@ func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *stor
 		return "", err
 	}
 	defer stopWatches()
-	telegramDone := make(chan struct{})
-	go func() { defer close(telegramDone); control.telegram.poll(ctx, s, (clock{}).Wait) }()
 	push, err := control.pushStore()
 	if err != nil {
-		cancel()
-		<-telegramDone
 		return "", err
 	}
 	noticesDone := make(chan error, 1)
 	go func() { noticesDone <- control.watchNotices(ctx, push) }()
-	defer func() { cancel(); <-telegramDone; err = errors.Join(err, <-noticesDone) }()
+	defer func() { cancel(); err = errors.Join(err, <-noticesDone) }()
 	server := &http.Server{Handler: control.handler(uiHandlerControl(s, project, listener.Addr().String(), wake, signals, control)), ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()

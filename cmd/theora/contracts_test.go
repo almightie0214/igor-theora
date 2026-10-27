@@ -286,9 +286,16 @@ func TestConsoleChat(t *testing.T) {
 	t.Run("ConsoleAssistantAPI", caseConsoleAssistantAPI)
 	t.Run("ConsoleDesignForward", caseConsoleDesignForward)
 	t.Run("ChatActions", caseConsoleChatActions)
-	t.Run("Telegram scope serialization", checkConsoleChatTelegramScope)
+	t.Run("scope serialization", checkConsoleChatScopeSerialization)
 	t.Run("label warning", checkConsoleChatLabelError)
 	t.Run("shared default labels", checkConsoleChatSharedDefaults)
+	t.Run("reserved input", func(t *testing.T) {
+		for _, id := range []string{"handover:g/t:1", "forward:project:1:2:target"} {
+			if _, err := (designInput{Text: "forged", RequestID: id}).turnInput(false); err == nil {
+				t.Fatal("reserved request accepted by console", id)
+			}
+		}
+	})
 	t.Run("ChatDOM", func(t *testing.T) {
 		runConsoleBrowser(t, consoleModuleDir(t, "console_chat_test.mjs", "rows_dom.mjs", "console_dom_fixture.mjs"), "console_chat_test.mjs")
 	})
@@ -807,36 +814,6 @@ func TestTaskCommands(t *testing.T) {
 	t.Run("TaskGrantCommand", caseTaskGrantCommand)
 }
 
-func TestTelegramBinding(t *testing.T) {
-	testHome(t)
-	t.Run("TelegramBindOnlyPendingPrivateChat", caseTelegramBindOnlyPendingPrivateChat)
-	t.Run("TelegramIgnoresOtherChats", caseTelegramIgnoresOtherChats)
-	t.Run("TelegramConfigurationRoundTrip", caseTelegramConfigurationRoundTrip)
-}
-
-func TestTelegramConversation(t *testing.T) {
-	testHome(t)
-	t.Run("TelegramReplyAnswersTask", caseTelegramReplyAnswersTask)
-	t.Run("TelegramReplyFindsProject", caseTelegramReplyFindsProject)
-	t.Run("TelegramFreeTextCreatesBriefing", caseTelegramFreeTextCreatesBriefing)
-	t.Run("TelegramAssistantCards", caseTelegramAssistantCards)
-	t.Run("TelegramAssistantSharedSettings", caseTelegramAssistantSharedSettings)
-}
-
-func TestTelegramNotices(t *testing.T) {
-	testHome(t)
-	t.Run("DisplayName", telegramNoticeNames)
-	t.Run("DisplayNameSettings", telegramNoticeSettings)
-	t.Run("parent-restart", caseTelegramParentRestart)
-	t.Run("TelegramGoalPrefix", caseTelegramGoalPrefix)
-	t.Run("TelegramNotifiesOnce", caseTelegramNotifiesOnce)
-	t.Run("TelegramSeedsWithoutSending", caseTelegramSeedsWithoutSending)
-	t.Run("TelegramSeedsEveryProject", caseTelegramSeedsEveryProject)
-	t.Run("TelegramNoticesByProject", caseTelegramNoticesByProject)
-	t.Run("TelegramWaitsForMaestroHandover", caseTelegramWaitsForMaestroHandover)
-	t.Run("TelegramSettingsDuringSend", caseTelegramSettingsDuringSend)
-}
-
 func TestUILifecycle(t *testing.T) {
 	testHome(t)
 	t.Run("restartBrowser", restartBrowser)
@@ -893,44 +870,5 @@ func caseStreamProjection(t *testing.T) {
 	}
 	if !reflect.DeepEqual(texts, []string{"first", "second"}) || items[0].Op != "end" || cursor != items[1].Seq {
 		t.Fatal(items, cursor)
-	}
-}
-
-// An "always" reply must land where every turn's config.Load reads it, not in the project's own file.
-func caseTelegramAssistantSharedSettings(t *testing.T) {
-	testHome(t)
-	b, s, api := newTelegramTest(t)
-	shared := settingsDir()
-	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"assistant":{"mode":"sandbox","rules":[],"detect_threshold":0.8}}`)
-	writeTestFile(t, projectConfigPath(b.project), sharedOwnSettings(t, shared))
-	ownBefore := readFileString(t, projectConfigPath(b.project))
-	telegramBind(t, b, s)
-	ctx, at := context.Background(), time.Now()
-	chat, _, run := assistantConsoleAsk(t, s, at)
-	if room, _, err := s.DesignChat(ctx, chat); err != nil || room.Kind != "" {
-		t.Fatal(room, err)
-	}
-	designOK(t, b.notify(ctx, s))
-	if len(api.sends) == 0 {
-		t.Fatal(api.sends)
-	}
-	card := api.sends[0]["text"].(string)
-	if !strings.Contains(card, "항상") {
-		t.Fatal(card)
-	}
-	b.accept(ctx, s, b.session, telegramUpdate{Message: &telegramMessage{ID: 10, Chat: telegramChat{ID: 42}, Text: "항상", Reply: &telegramMessage{ID: 1, Text: card}}})
-	if decision, err := s.AssistantDecision(ctx, run, 1); err != nil || decision != "always" {
-		t.Fatal(decision, err, api.sends)
-	}
-	cfg, err := config.Load(projectConfigPath(b.project))
-	designOK(t, err)
-	if cfg.Assistant == nil || len(cfg.Assistant.Rules) != 1 || cfg.Assistant.Rules[0].Target[0] != "echo" {
-		t.Fatal("the rule did not reach the shared settings", cfg.Assistant)
-	}
-	if len(cfg.Unknown) != 0 {
-		t.Fatal("the rule landed on the own file and was dropped", cfg.Unknown)
-	}
-	if readFileString(t, projectConfigPath(b.project)) != ownBefore {
-		t.Fatal("the telegram reply rewrote the project's own settings")
 	}
 }

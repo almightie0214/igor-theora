@@ -1,14 +1,11 @@
 package main
 
 import (
-	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -157,43 +154,4 @@ func prefixStatus(t *testing.T, project, label string) {
 		}
 	}
 	t.Fatal("missing Goal row", out)
-}
-
-func caseTelegramGoalPrefix(t *testing.T) {
-	testHome(t)
-	for _, mode := range []string{"registered", "unregistered", "invalid"} {
-		t.Run(mode, func(t *testing.T) {
-			path, project, s := prefixProject(t)
-			ref := seedTask(t, s)
-			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-			run := seedRun(t, s, "merge", 1)
-			at := time.Date(2026, 1, 2, 3, 5, 0, 0, time.UTC)
-			ctx := context.Background()
-			if err := s.AppendEvent(ctx, run, "note", `{"issue_close_failed":7}`, at); err != nil {
-				t.Fatal(err)
-			}
-			if err := s.FinishRun(ctx, run, "succeeded", "", "", store.Usage{}, at); err != nil {
-				t.Fatal(err)
-			}
-			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "abc"})
-			label := "IT-5"
-			if mode == "unregistered" {
-				writeConsoleSourceRegistry(t, filepath.Dir(filepath.Dir(path)), []projectEntry{{Name: "other", Path: t.TempDir(), Prefix: "OT"}})
-				label = "G-5"
-			} else if mode == "invalid" {
-				writeTestFile(t, path, "invalid")
-				label = "G-5"
-			}
-			notices, err := telegramCandidates(ctx, s, project)
-			if err != nil || len(notices) != 2 {
-				t.Fatal(notices, err)
-			}
-			want := []string{fmt.Sprintf("✅ %s | goal 완료 (1 Tasks)", label), fmt.Sprintf("⚠️ %s | g: main 병합됨, issue #7을 닫지 못함 — 직접 닫아 주세요", label)}
-			for i, text := range want {
-				if notices[i].text != text {
-					t.Fatal(notices[i], text)
-				}
-			}
-		})
-	}
 }

@@ -42,12 +42,4 @@ posted('judge-key',{refresh:'settings', send:async button=>{
  if(input.value===key)input.value='';
  return result;
 }});
-posted('telegram-token',{refresh:'settings', send:async button=>{
- const input=$('telegram-token'),token=input.value;
- const result=await post('/telegram/token',{token});
- if(input.value===token)input.value='';
- return result;
-}});
-posted('telegram-bind',{refresh:'settings', send:()=>post('/telegram/bind',{chat_id:state.settings.telegram.pending?.chat_id})});
-for(const name of ['telegram-test','telegram-unbind'])posted(name,{refresh:'settings'});
 

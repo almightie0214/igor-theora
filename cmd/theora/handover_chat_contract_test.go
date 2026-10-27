@@ -17,222 +17,9 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
-	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
-
-func TestHandoverChat(t *testing.T) {
-	testHome(t)
-	for _, configured := range []bool{false, true} {
-		t.Run(fmt.Sprintf("lifetime configured=%t", configured), func(t *testing.T) {
-			handoverChatLifetime(t, configured)
-		})
-	}
-	for _, state := range []string{"no maestro", "limit", "running", "reply", "closed", "not blocked"} {
-		t.Run(state, func(t *testing.T) { handoverChatAbsent(t, state) })
-	}
-	t.Run("other project defaults and deletion", handoverChatProject)
-	t.Run("stored title", handoverChatStoredTitle)
-	t.Run("failed admission is atomic", handoverChatAdmission)
-	t.Run("reserved input", func(t *testing.T) {
-		for _, id := range []string{"handover:g/t:1", "forward:project:1:2:target"} {
-			if _, err := (designInput{Text: "forged", RequestID: id}).turnInput(false); err == nil {
-				t.Fatal("reserved request accepted by console", id)
-			}
-		}
-	})
-	for _, state := range []string{"new Maestro running", "new Maestro reply", "new escalate", "answered", "new block and limit", "closed"} {
-		t.Run("expired before admission/"+state, func(t *testing.T) { handoverChatExpired(t, state) })
-	}
-}
-
-func handoverChatLifetime(t *testing.T, configured bool) {
-	dir, s := projectStore(t)
-	ctx := contractContext(t)
-	defaults := config.DefaultAssistant()
-	if configured {
-		writeTestFile(t, settingsPath(), designRoomConfig)
-		writeTestFile(t, settingsFileIn("design-model.json"), designSecondPick)
-		defaults.Mode, defaults.Folders = "unrestricted", []string{t.TempDir()}
-		designOK(t, config.SaveAssistantSettings(settingsPath(), "", defaults.Mode, defaults.Folders, defaults.DetectThreshold, nil))
-	}
-	model, _, err := designInitialModel(dir)
-	designOK(t, err)
-	b := newTelegram(ctx, dir, testWakeAddress(t), "", newConsoleSignals(ctx))
-	defer b.cancel()
-	_, _ = telegramAsked(t, s)
-	run := seedRun(t, s, "maestro", 1)
-	reason := "첫 줄\n" + strings.Repeat("사유 전문\n", 1000) + "마지막 줄"
-	result, err := json.Marshal(map[string]string{"action": "escalate", "reason": reason})
-	designOK(t, err)
-	designOK(t, s.FinishRun(ctx, run, "succeeded", "", string(result), store.Usage{}, time.Now()))
-	before, err := s.Events(ctx, run)
-	designOK(t, err)
-	designOK(t, b.checkNotices(ctx, s))
-	chats, err := s.DesignChats(ctx)
-	designOK(t, err)
-	if len(chats) != 1 {
-		t.Fatal(chats)
-	}
-	chat := chats[0].ID
-	handoverChatContents(t, s, chat, defaults, model, reason, run)
-	_, turns, err := s.DesignChat(ctx, chat)
-	designOK(t, err)
-	key := fmt.Sprintf("handover:g/t:%d", run)
-	handoverChatRecord(t, dir, key, turns[0].ID)
-	designOK(t, b.checkNotices(ctx, s))
-	fresh, err := store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
-	designOK(t, err)
-	defer fresh.Close()
-	freshBot := newTelegram(ctx, dir, b.wake, "", newConsoleSignals(ctx))
-	defer freshBot.cancel()
-	designOK(t, freshBot.checkNotices(ctx, fresh))
-	chats, err = fresh.DesignChats(ctx)
-	designOK(t, err)
-	if len(chats) != 1 {
-		t.Fatal(chats)
-	}
-	after, err := s.Events(ctx, run)
-	designOK(t, err)
-	if !reflect.DeepEqual(before, after) {
-		t.Fatal("chat admission changed Maestro events", before, after)
-	}
-	designOK(t, s.DeleteDesignChat(ctx, chat))
-	designOK(t, freshBot.checkNotices(ctx, fresh))
-	chats, err = s.DesignChats(ctx)
-	designOK(t, err)
-	if len(chats) != 0 {
-		t.Fatal("deleted handover reopened", chats)
-	}
-	telegramEscalate(t, s)
-	designOK(t, b.checkNotices(ctx, s))
-	chats, err = s.DesignChats(ctx)
-	designOK(t, err)
-	if len(chats) != 1 || chats[0].ID == chat {
-		t.Fatal("new escalate did not open a new chat", chats)
-	}
-	telegramEscalate(t, s)
-	designOK(t, b.checkNotices(ctx, s))
-	chats, err = s.DesignChats(ctx)
-	designOK(t, err)
-	if len(chats) != 2 {
-		t.Fatal("new escalate reused an existing handover chat", chats)
-	}
-}
-
-func (b *telegramBot) checkNotices(ctx context.Context, s *store.Store) error {
-	chatErr := b.openHandoverChats(ctx, s)
-	return errors.Join(chatErr, b.notify(ctx, s))
-}
-
-func handoverChatStoredTitle(t *testing.T) {
-	testHome(t)
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	designOK(t, lang.Save(home, "en"))
-	dir, s := projectStore(t)
-	ctx := contractContext(t)
-	b := newTelegram(ctx, dir, testWakeAddress(t), "", newConsoleSignals(ctx))
-	defer b.cancel()
-	_, _ = telegramAsked(t, s)
-	telegramEscalate(t, s)
-	designOK(t, b.openHandoverChats(ctx, s))
-	chats, err := s.DesignChats(ctx)
-	designOK(t, err)
-	if len(chats) != 1 || chats[0].Title != "T-5 넘김 분석" {
-		t.Fatal(chats)
-	}
-	_, turns, err := s.DesignChat(ctx, chats[0].ID)
-	designOK(t, err)
-	if len(turns) != 1 || !strings.HasPrefix(turns[0].Text, "T-5 넘김 분석\n") || strings.Contains(chats[0].Title, "handover analysis") {
-		t.Fatal(chats[0].Title, turns)
-	}
-}
-
-func handoverChatProject(t *testing.T) {
-	home := projectHome(t)
-	a, sa := projectStore(t)
-	b, sb := projectStore(t)
-	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: a, Name: "Alpha"}, {Path: b, Name: "Beta"}})
-	ctx := contractContext(t)
-	writeTestFile(t, settingsPath(), designRoomConfig)
-	writeTestFile(t, settingsFileIn("design-model.json"), designSecondPick)
-	defaults := config.DefaultAssistant()
-	defaults.Mode, defaults.Folders = "unrestricted", []string{t.TempDir()}
-	designOK(t, config.SaveAssistantSettings(settingsPath(), "", defaults.Mode, defaults.Folders, defaults.DetectThreshold, nil))
-	model, _, err := designInitialModel(b)
-	designOK(t, err)
-	port, err := openWakePort("127.0.0.1:0")
-	designOK(t, err)
-	wakes := make(chan struct{}, 1)
-	go port.serve(func() { wakes <- struct{}{} })
-	defer port.close()
-	bot := newTelegram(ctx, a, port.listener.Addr().String(), "", newConsoleSignals(ctx))
-	defer bot.cancel()
-	// An unreadable startup configuration must not block another project's handover.
-	writeTestFile(t, projectConfigPath(a), "{")
-	_, _ = telegramAsked(t, sb)
-	run := telegramEscalate(t, sb)
-	designOK(t, bot.openHandoverChats(ctx, sb, b))
-	select {
-	case <-wakes:
-	case <-ctx.Done():
-		t.Fatal("external handover did not wake engine")
-	}
-	chats, err := sb.DesignChats(ctx)
-	designOK(t, err)
-	if len(chats) != 1 {
-		t.Fatal("external handover lacks a single chat", chats)
-	}
-	handoverChatContents(t, sb, chats[0].ID, defaults, model, "사람 선택", run)
-	other, err := sa.DesignChats(ctx)
-	designOK(t, err)
-	if len(other) != 0 {
-		t.Fatal("external handover wrote a startup chat", other)
-	}
-	_, turns, err := sb.DesignChat(ctx, chats[0].ID)
-	designOK(t, err)
-	handoverChatRecord(t, b, fmt.Sprintf("handover:g/t:%d", run), turns[0].ID)
-	designOK(t, sb.DeleteDesignChat(ctx, chats[0].ID))
-	designOK(t, bot.openHandoverChats(ctx, sb, b))
-	chats, err = sb.DesignChats(ctx)
-	designOK(t, err)
-	if len(chats) != 0 {
-		t.Fatal("deleted external handover reopened", chats)
-	}
-}
-
-func handoverChatContents(t *testing.T, s *store.Store, chat int64, defaults *config.Assistant, model, reason string, run int64) {
-	ctx := contractContext(t)
-	room, turns, err := s.DesignChat(ctx, chat)
-	designOK(t, err)
-	if room.Title != "T-5 넘김 분석" || room.Kind != "" || room.Mode != defaults.Mode || !reflect.DeepEqual(room.Folders, defaults.Folders) || room.Model != model {
-		t.Fatal(room, model, defaults)
-	}
-	const text = "T-5 넘김 분석\n첨부의 넘김을 분석해 원인을 찾고, 조율자에게 지시를 보내 Task를 진행시킨 뒤 무엇이 있었고 어떻게 처리했는지 짧게 보고한다."
-	if len(turns) != 1 || turns[0].Text != text || turns[0].AcceptsChoices || turns[0].Model != model {
-		t.Fatal(turns)
-	}
-	files, err := s.DesignAttachments(ctx, room.ID)
-	designOK(t, err)
-	handoverChatAttachment(t, files, reason, run)
-}
-
-func handoverChatAttachment(t *testing.T, files []store.DesignAttachment, reason string, run int64) {
-	if len(files) != 1 || files[0].Name != "handover.md" || files[0].Mime != "text/plain" {
-		t.Fatal(files)
-	}
-	for _, want := range []string{"T-5 | task", "g/t", "needs_input: 어느 쪽?\n질문 원문", reason, fmt.Sprintf("조율자 run: %d", run), "## 조율자 넘김 사유"} {
-		if !strings.Contains(string(files[0].Data), want) {
-			t.Fatalf("attachment lacks %q", want)
-		}
-	}
-	if strings.Contains(string(files[0].Data), "Maestro") {
-		t.Fatal("handover attachment kept internal role name", string(files[0].Data))
-	}
-}
 
 func handoverChatRecord(t *testing.T, dir, key string, turn int64) {
 	ctx := contractContext(t)
@@ -252,138 +39,6 @@ func handoverChatRecord(t *testing.T, dir, key string, turn int64) {
 	}
 }
 
-func handoverChatAbsent(t *testing.T, state string) {
-	dir, s := projectStore(t)
-	ctx := contractContext(t)
-	ref, blocking := telegramAsked(t, s)
-	switch state {
-	case "limit":
-		designOK(t, s.AppendEvent(ctx, blocking, "note", `{"maestro":"limit reached"}`, time.Now()))
-	case "running", "reply":
-		telegramEscalate(t, s)
-		id := seedRun(t, s, "maestro", 2)
-		if state == "reply" {
-			designOK(t, s.FinishRun(ctx, id, "succeeded", "", `{"action":"reply","text":"done"}`, store.Usage{}, time.Now()))
-		}
-	case "closed":
-		telegramEscalate(t, s)
-		_, err := s.CloseGoal(ctx, "g", "closed", "human")
-		designOK(t, err)
-	case "not blocked":
-		telegramEscalate(t, s)
-		transitionTask(t, s, ref, graph.Event{Kind: graph.Answer})
-	}
-	b := newTelegram(ctx, dir, testWakeAddress(t), "", newConsoleSignals(ctx))
-	defer b.cancel()
-	designOK(t, b.checkNotices(ctx, s))
-	chats, err := s.DesignChats(ctx)
-	designOK(t, err)
-	if len(chats) != 0 {
-		t.Fatal(chats)
-	}
-}
-
-func handoverChatAdmission(t *testing.T) {
-	testHome(t)
-	dir, s := projectStore(t)
-	ctx := contractContext(t)
-	model, _, err := designInitialModel(dir)
-	designOK(t, err)
-	ref, _ := telegramAsked(t, s)
-	run := telegramEscalate(t, s)
-	key := fmt.Sprintf("handover:g/t:%d", run)
-	file := store.DesignAttachment{Name: "handover.md", Mime: "text/plain", Data: []byte{0}}
-	_, err = s.AddHandoverChat(ctx, ref, run, key, "T-5 넘김 분석", file, model, "sandbox", nil, time.Now())
-	if err == nil {
-		t.Fatal("invalid attachment accepted")
-	}
-	chats, err := s.DesignChats(ctx)
-	designOK(t, err)
-	found, err := s.HasTelegramMessage(ctx, key)
-	designOK(t, err)
-	if len(chats) != 0 || found {
-		t.Fatal("failed admission left chat or marker", chats, found)
-	}
-	file.Data = []byte("complete reason")
-	id, err := s.AddHandoverChat(ctx, ref, run, key, "T-5 넘김 분석", file, model, "sandbox", nil, time.Now())
-	designOK(t, err)
-	if id == 0 {
-		t.Fatal("valid retry did not open chat")
-	}
-}
-
-func handoverChatExpired(t *testing.T, state string) {
-	dir, s := projectStore(t)
-	ctx := contractContext(t)
-	ref, _ := telegramAsked(t, s)
-	run := telegramEscalate(t, s)
-	task, err := s.Task(ctx, ref)
-	designOK(t, err)
-	// Drive the watcher's lookup and writer admission synchronously, with a committed change between them.
-	candidate, err := engine.TaskHandover(ctx, s, task)
-	designOK(t, err)
-	if candidate != run {
-		t.Fatal("fixture lacks a current handover", candidate, run)
-	}
-	key := fmt.Sprintf("handover:g/t:%d", candidate)
-	model, _, err := designInitialModel(dir)
-	designOK(t, err)
-	handoverChatChange(t, s, ref, state)
-	notices, err := s.MaestroNotices(ctx, ref.GoalID)
-	designOK(t, err)
-	if state == "new block and limit" && (len(notices) != 1 || !notices[0].Limit) {
-		t.Fatal("fixture lacks the new limit notice", notices)
-	}
-	events, err := s.Events(ctx, run)
-	designOK(t, err)
-	file := store.DesignAttachment{Name: "handover.md", Mime: "text/plain", Data: []byte("stale question and reason")}
-	id, err := s.AddHandoverChat(ctx, ref, candidate, key, "T-5 넘김 분석\n"+handoverRequest, file, model, "sandbox", nil, time.Now())
-	designOK(t, err)
-	if id != 0 {
-		t.Fatal("expired handover opened a chat", id)
-	}
-	db, err := sql.Open("sqlite", filepath.Join(dir, ".theora", "data", "core.sqlite3"))
-	designOK(t, err)
-	defer db.Close()
-	var chats, turns, records int
-	designOK(t, db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM design_chats), (SELECT count(*) FROM design_turns), (SELECT count(*) FROM telegram_messages WHERE key=?)`, key).Scan(&chats, &turns, &records))
-	if chats != 0 || turns != 0 || records != 0 {
-		t.Fatal("expired admission left rows", chats, turns, records)
-	}
-	afterNotices, err := s.MaestroNotices(ctx, ref.GoalID)
-	designOK(t, err)
-	afterEvents, err := s.Events(ctx, run)
-	designOK(t, err)
-	if !reflect.DeepEqual(notices, afterNotices) || !reflect.DeepEqual(events, afterEvents) {
-		t.Fatal("expired admission changed Maestro notices or events", notices, afterNotices, events, afterEvents)
-	}
-}
-
-func handoverChatChange(t *testing.T, s *store.Store, ref graph.TaskRef, state string) {
-	ctx := contractContext(t)
-	switch state {
-	case "new Maestro running", "new Maestro reply":
-		id := seedRun(t, s, "maestro", 2)
-		if state == "new Maestro reply" {
-			designOK(t, s.FinishRun(ctx, id, "succeeded", "", `{"action":"reply","text":"done"}`, store.Usage{}, time.Now()))
-		}
-	case "new escalate":
-		telegramEscalate(t, s)
-	case "answered", "new block and limit":
-		designOK(t, s.Answer(ctx, ref, "A로 진행", "human"))
-		if state == "new block and limit" {
-			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-			id := seedRun(t, s, "implement", 2)
-			designOK(t, s.FinishRun(ctx, id, "failed", graph.NeedsInput, `{}`, store.Usage{}, time.Now()))
-			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "새 질문", MaxAttempts: 1})
-			designOK(t, s.AppendEvent(ctx, id, "note", `{"maestro":"limit reached"}`, time.Now()))
-		}
-	case "closed":
-		_, err := s.CloseGoal(ctx, ref.GoalID, "closed", "human")
-		designOK(t, err)
-	}
-}
-
 func forwardConsole(t *testing.T) (string, string, *store.Store, *store.Store, *consoleControl, http.Handler) {
 	home := projectHome(t)
 	a, sa := executionTestProject(t)
@@ -392,7 +47,6 @@ func forwardConsole(t *testing.T) (string, string, *store.Store, *store.Store, *
 	ctx := contractContext(t)
 	signals := newConsoleSignals(ctx)
 	c := newConsoleControl(ctx, b, "127.0.0.1:1", signals)
-	t.Cleanup(c.telegram.cancel)
 	h := uiHandlerControl(sb, b, "127.0.0.1:1234", "127.0.0.1:1", signals, c)
 	return a, b, sa, sb, c, h
 }
@@ -645,7 +299,6 @@ func forwardChatConcurrent(t *testing.T) {
 	designOK(t, sa.AnswerDesignTurn(ctx, turn, 0, "원본 답", store.DesignTurnMeta{}, at))
 	c.wakeEngine = func(string, string) {}
 	second := newConsoleControl(ctx, b, "", newConsoleSignals(ctx))
-	t.Cleanup(second.telegram.cancel)
 	second.wakeEngine = func(string, string) {}
 	h2 := uiHandlerControl(sb, b, "127.0.0.1:1234", "", second.signals, second)
 	from, _ := consoleProjectSources(a).resolve("")
@@ -722,7 +375,6 @@ func hostForwardLifetime(t *testing.T) {
 		t.Fatal("deleted forward left chats", chats)
 	}
 	c := newConsoleControl(ctx, a.Path, "", newConsoleSignals(ctx))
-	t.Cleanup(c.telegram.cancel)
 	c.wakeEngine = func(string, string) {}
 	body := []byte(fmt.Sprintf(`{"chat":%d,"turn":%d,"target":%q}`, chat, turn, to.ID))
 	row, code, err := c.designForward(ctx, body, consoleTarget{Path: a.Path, Store: pa.deps.Store})
@@ -799,7 +451,7 @@ func hostForwardAdmission(t *testing.T) {
 	from, _ := consoleProjectSources(a.Path).resolve("")
 	to, _ := consoleProjectSources(b.Path).resolve("")
 	key := fmt.Sprintf("forward:%s:%d:%d:%s", from.ID, chat, turn, to.ID)
-	found, err := pb.deps.Store.HasTelegramMessage(ctx, key)
+	found, err := pb.deps.Store.HasChatMark(ctx, key)
 	designOK(t, err)
 	if found {
 		t.Fatal("failed admission left event marker")

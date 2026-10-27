@@ -98,18 +98,6 @@ func consoleSettings(project string) (consoleRow, error) {
 	accounts := consoleAccounts(project)
 	roleLists := consoleRoleLists(cfg.Roles)
 	choices := consoleSavedModels(cfg.Models)
-	telegram := consoleRow{"configured": false, "chat_title": "", "pending": nil, "error": ""}
-	// Only public fields are decoded: a bot token must never reach a response.
-	if raw, err := os.ReadFile(settingsFileIn("telegram.json")); err == nil {
-		var public struct {
-			ChatTitle string `json:"chat_title"`
-		}
-		if json.Unmarshal(raw, &public) == nil {
-			telegram["configured"], telegram["chat_title"] = true, public.ChatTitle
-		} else {
-			telegram["error"] = lang.Text(language, "알림 파일 형식 오류")
-		}
-	}
 	if cfg.Assistant == nil {
 		cfg.Assistant = config.DefaultAssistant()
 	}
@@ -133,7 +121,7 @@ func consoleSettings(project string) (consoleRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	return consoleRow{"language": language, "design_model": designModel, "assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks, "compaction_percent": cfg.Limits.CompactionPercent}, "cache": cfg.Cache, "roles": roleLists, "roles_inherited": consoleRolesInherited(written), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "telegram": telegram, "credits": consoleCredits(settingsDir(), accounts), "judge": judge}, nil
+	return consoleRow{"language": language, "design_model": designModel, "assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks, "compaction_percent": cfg.Limits.CompactionPercent}, "cache": cfg.Cache, "roles": roleLists, "roles_inherited": consoleRolesInherited(written), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "credits": consoleCredits(settingsDir(), accounts), "judge": judge}, nil
 }
 
 type consoleModelItem struct {

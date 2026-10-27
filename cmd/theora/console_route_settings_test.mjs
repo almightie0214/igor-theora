@@ -47,12 +47,12 @@ async function checkSettingsMenu() {
  {
   const readsBefore=requests.filter(path=>path.startsWith('/api/settings')).length;
   let release=null;
-  apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({cache:{chat_minutes:12},telegram:{token_set:true}}));}));
+  apiOverrides.set('/api/settings',new Promise(resolve=>{release=()=>resolve(settings({cache:{chat_minutes:12},retro:{running:true}}));}));
   const held=run('refresh(true)');await flush();
   assert.equal(release!==null,true,'the held settings reply was never armed');
   assert.equal(requests.filter(path=>path.startsWith('/api/settings')).length,readsBefore+1,'the held settings GET never reached the API');
   release();await held;await flush();
-  assert.equal(run('state.settings.telegram.token_set'),true,'the released settings reply never applied');
+  assert.equal(run('state.settings.retro.running'),true,'the released settings reply never applied');
  }
  apiOverrides.set('/api/settings',settings({cache:{chat_minutes:12},assistant:{name:'saved name',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]}}));
  await run('clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();state.saveDrafts.clear();state.saveMarks.clear();state.settingsSerial++;');
