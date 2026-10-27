@@ -202,7 +202,7 @@ func (tc hostingGitCase) checkRun(t *testing.T, project string, host engine.Host
 }
 
 func hostingOriginEntry(t *testing.T) {
-	for _, mode := range []string{"engine-ahead", "remote-mismatch", "github", "push-mismatch", "partial", "non-ff", "incomplete"} {
+	for _, mode := range []string{"engine-ahead", "remote-mismatch", "github", "push-mismatch", "partial", "non-ff", "incomplete", "theora-file"} {
 		t.Run(mode, func(t *testing.T) { checkHostingOrigin(t, mode) })
 	}
 }
@@ -217,6 +217,8 @@ func hostingOriginFixture(t *testing.T, mode string) (*gitops.Repo, string, stri
 		originGit(t, repo, "update-ref", "refs/theora/main", first)
 	case "remote-mismatch":
 		originGit(t, repo, "remote", "add", "theora-local", t.TempDir())
+	case "theora-file":
+		writeTestFile(t, filepath.Join(dir, ".theora"), "not a directory\n")
 	case "github", "push-mismatch", "incomplete":
 		originGit(t, repo, "remote", "add", "origin", "https://github.example/owner/project.git")
 		originGit(t, repo, "config", "branch.main.remote", "origin")
@@ -253,7 +255,7 @@ func checkHostingOrigin(t *testing.T, mode string) {
 	deps, reason, err := assembleProjectDeps(contractContext(t), cfg, logger, nil, func() *fileProvider {
 		return newFileProvider(dir, logger)
 	}, nil, func(context.Context, string) error { checks++; return nil })
-	bad := mode == "remote-mismatch" || mode == "non-ff" || mode == "incomplete"
+	bad := mode == "remote-mismatch" || mode == "non-ff" || mode == "incomplete" || mode == "theora-file"
 	if (err != nil) != bad {
 		t.Fatal(mode, reason, err, logs.String())
 	}

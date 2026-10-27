@@ -27,6 +27,7 @@ func TestRefPublication(t *testing.T) {
 	t.Run("IntegrationHeadWithoutUpstream", checkIntegrationHeadWithoutUpstream)
 	t.Run("AttachLocalOrigin", checkAttachLocalOrigin)
 	t.Run("AttachLocalOriginUnborn", checkLocalOriginUnborn)
+	t.Run("AttachLocalOriginBounds", checkLocalOriginBounds)
 	t.Run("GitPushCommitToBranch", checkGitPushCommitToBranch)
 	t.Run("GitHubRepo", checkGitHubRepo)
 	t.Run("GitHubRepoSystemConfig", checkGitHubRepoSystemConfig)

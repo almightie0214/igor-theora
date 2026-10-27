@@ -21,11 +21,11 @@ engine은 소비자 정의 `Git` interface의 `Deps.Git`만 쓴다. 실제 어�
 
 프로젝트 추가·경로 변경과 엔진 참가는 같은 `ensureUpstream`을 쓴다. `branch.<b>.remote` 키가 있으면 아무 설정도 쓰지 않고 `Upstream(branch)`으로 완전성만 확인한다. merge 설정이 빠져 upstream이 없으면 false, 추적 ref 조회 오류면 그 오류를 돌려준다. 사용자가 정한 remote·merge와 다른 원격은 보정하거나 덮어쓰지 않는다. 키가 없으면 `AttachLocalOrigin(ctx,path,branch)`으로 다음 순서의 로컬 origin 초기화를 수행한다.
 
-1. `<project>/.theora/origin.git`을 없을 때만 `init --bare`하고, 있으면 bare인지 확인한다.
+1. `<project>/.theora/origin.git`을 없을 때만 `init --bare`하고, 있으면 bare인지 확인한다. `.theora`와 `origin.git`은 링크가 아닌 실제 디렉터리여야 하고 해석한 경로가 프로젝트 안이어야 한다. 링크나 프로젝트 밖 경로는 게시 전에 거부한다.
 2. `theora-local` 원격을 그 절대 경로로 추가한다. 같은 이름이 다른 주소를 가리키면 오류이며 바꾸지 않는다.
 3. 첫 head는 `refs/theora/<branch>`가 commit이면 그것, 없으면 로컬 branch head다. 둘 다 없으면 false로 멈추어 첫 commit 뒤 다시 호출할 수 있게 한다.
-4. `PushCommit(theora-local,head,branch)`로 non-force push한 뒤 fetch한다. origin의 기존 branch가 첫 head의 조상이 아니면 실패하고 branch 설정을 쓰지 않는다.
-5. `branch.<b>.merge=refs/heads/<b>`를 쓰고 마지막으로 `branch.<b>.remote=theora-local`을 쓴다. remote 쓰기가 완료 표식이므로 중간에 끊겨도 다음 호출이 같은 절차를 다시 실행해 끝낸다. 성공은 INFO `upstream: theora-local (created)`다.
+4. `PushCommit(theora-local,head,branch)`로 non-force push한 뒤 fetch하고 `RemoteHead(theora-local,<branch>)`가 그 head인지 확인한다. origin의 기존 branch가 첫 head의 조상이 아니거나 fetch 매핑이 그 branch의 추적 ref를 만들지 않으면 실패하며 branch 설정을 쓰지 않는다. 원격의 다른 fetch 설정을 덮어쓰지 않고 거부한다.
+5. `branch.<b>.merge=refs/heads/<b>`를 쓰고 마지막으로 `branch.<b>.remote=theora-local`을 쓴다. remote 쓰기가 완료 표식이므로 중간에 끊겨도 다음 호출이 같은 절차를 다시 실행해 끝낸다. 완료 표식은 그 추적 ref를 실제로 읽을 수 있을 때만 쓴다. 성공은 INFO `upstream: theora-local (created)`다.
 
 남은 `refs/theora/<branch>`는 지우지 않으며 초기화에서 첫 head를 고르는 것 외에는 통합 head 조회·게시에서 읽거나 쓰지 않는다. bare 초기화·원격 추가·config 쓰기도 위의 명령 경계와 §9.2의 잠금·환경을 따른다. `.theora/`는 프로젝트 추가가 무시 경로에 넣으므로 origin은 후보 파일이 되지 않는다. 프로젝트 추가의 첫 commit과 불완전 upstream 안내는 §10.2, 참가 거부는 §15.1을 따른다.
 

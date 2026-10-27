@@ -3,6 +3,7 @@ package gitops
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -22,8 +23,15 @@ func (r *Repo) AttachLocalOrigin(ctx context.Context, project, branch string) (b
 	if !samePath(path, r.path) {
 		return false, errors.New("local origin requires the project repository")
 	}
-	origin := filepath.Join(path, ".theora", "origin.git")
+	origin, err := localOriginPath(path)
+	if err != nil {
+		return false, err
+	}
 	if err := r.localOriginBare(ctx, origin); err != nil {
+		return false, err
+	}
+	// Re-resolve after creating it so a link placed in the window cannot redirect the push.
+	if origin, err = localOriginPath(path); err != nil {
 		return false, err
 	}
 	if err := r.localOriginRemote(ctx, origin); err != nil {
@@ -33,10 +41,7 @@ func (r *Repo) AttachLocalOrigin(ctx context.Context, project, branch string) (b
 	if err != nil || head == "" {
 		return false, err
 	}
-	if err := r.PushCommit(ctx, "theora-local", head, branch); err != nil {
-		return false, err
-	}
-	if _, err := r.Fetch(ctx, "theora-local", branch); err != nil {
+	if err := r.publishFirstHead(ctx, branch, head); err != nil {
 		return false, err
 	}
 	if _, err := r.run(ctx, r.path, nil, nil, "config", "branch."+branch+".merge", "refs/heads/"+branch); err != nil {
@@ -48,6 +53,58 @@ func (r *Repo) AttachLocalOrigin(ctx context.Context, project, branch string) (b
 	}
 	slog.Info("upstream: theora-local (created)", "project", path)
 	return true, nil
+}
+
+// The first head is the engine's integrated commit or the local branch, and the remote-tracking ref proves it arrived.
+func (r *Repo) publishFirstHead(ctx context.Context, branch, head string) error {
+	if err := r.PushCommit(ctx, "theora-local", head, branch); err != nil {
+		return err
+	}
+	if _, err := r.Fetch(ctx, "theora-local", branch); err != nil {
+		return err
+	}
+	tracking, err := r.RemoteHead(ctx, "theora-local", branch)
+	if err != nil {
+		return fmt.Errorf("theora-local tracking ref: %w", err)
+	}
+	if tracking != head {
+		return fmt.Errorf("theora-local tracks %s, not the first head %s", tracking, head)
+	}
+	return nil
+}
+
+// A link would put the engine's origin outside the project, so both parts must be real directories.
+func localOriginPath(project string) (string, error) {
+	theora := filepath.Join(project, ".theora")
+	origin := filepath.Join(theora, "origin.git")
+	for _, dir := range []string{theora, origin} {
+		if err := localOriginPart(project, dir); err != nil {
+			return "", err
+		}
+	}
+	return origin, nil
+}
+
+// Both the kind and the resolved path are checked: not every reparse point reports a link mode.
+func localOriginPart(project, dir string) error {
+	info, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%s must be a directory, not a link", filepath.Base(dir))
+	}
+	physical, err := physicalPath(dir)
+	if err != nil {
+		return err
+	}
+	if rel, err := filepath.Rel(project, physical); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("%s resolves outside the project", filepath.Base(dir))
+	}
+	return nil
 }
 
 func (r *Repo) localOriginBare(ctx context.Context, origin string) error {

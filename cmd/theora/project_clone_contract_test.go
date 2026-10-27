@@ -600,6 +600,51 @@ func caseNoUpstreamCreatesLocalOrigin(t *testing.T) {
 	for _, mode := range []string{"new", "engine-head", "engine-ahead", "unborn", "incomplete", "existing"} {
 		t.Run(mode, func(t *testing.T) { checkOriginAdd(t, mode) })
 	}
+	t.Run("linked-origin", caseOriginLinkRefused)
+}
+
+func caseOriginLinkRefused(t *testing.T) {
+	projects := []string{"add", "path"}
+	for _, target := range projects {
+		t.Run(target, func(t *testing.T) { checkOriginLinkRefused(t, target) })
+	}
+}
+
+func checkOriginLinkRefused(t *testing.T, target string) {
+	home := projectHome(t)
+	repo, dir := newOriginProject(t, false)
+	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
+	outside := filepath.Join(t.TempDir(), "origin.git")
+	originGit(t, repo, "init", "--bare", outside)
+	if err := os.Symlink(outside, filepath.Join(dir, ".theora", "origin.git")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	before := originGit(t, repo, "config", "--local", "--list")
+	args := arguments{project: dir}
+	var code int
+	var err error
+	var out bytes.Buffer
+	if target == "add" {
+		code, err = projectAdd(contractContext(t), args, dir, &out)
+	} else {
+		writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "moved", Path: t.TempDir()}})
+		code, err = projectPathMove(contractContext(t), "moved", dir, "", dir, &out, inspectProjectGit, projectCloneRepo)
+	}
+	if code == 0 || err == nil {
+		t.Fatal("linked origin was accepted", code, err, out.String())
+	}
+	if got := originGit(t, repo, "config", "--local", "--list"); got != before {
+		t.Fatal("refused add wrote configuration", got)
+	}
+	if got := originGit(t, repo, "for-each-ref", "--format=%(refname)", "refs/remotes/theora-local"); got != "" {
+		t.Fatal("refused add created a tracking ref", got)
+	}
+	if _, err := os.Stat(filepath.Join(outside, "refs", "heads", "main")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("refused add published into the linked repository", err)
+	}
+	if registry, _ := projectRegistryRead(); len(registry.Projects) != 0 {
+		t.Fatal("refused add reached the list", registry)
+	}
 }
 
 func checkOriginAdd(t *testing.T, mode string) {

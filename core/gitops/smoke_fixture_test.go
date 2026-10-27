@@ -449,6 +449,17 @@ func prepareLocalOrigin(t *testing.T, r *Repo, dir, base, mode string) string {
 		}
 	case "other-address":
 		gitTest(t, dir, "remote", "add", "theora-local", "https://example.invalid/owner/repo")
+	case "url-only":
+		gitTest(t, dir, "init", "--bare", origin)
+		gitTest(t, dir, "config", "remote.theora-local.url", origin)
+	case "other-fetch-branch":
+		gitTest(t, dir, "init", "--bare", origin)
+		gitTest(t, dir, "remote", "add", "theora-local", origin)
+		gitTest(t, dir, "config", "remote.theora-local.fetch", "+refs/heads/other:refs/remotes/theora-local/other")
+	case "origin-file":
+		put(t, dir, ".theora/origin.git", "not a repository\n")
+	case "theora-file":
+		put(t, dir, ".theora", "not a directory\n")
 	case "not-bare":
 		put(t, dir, ".theora/origin.git/not-a-repository", "keep\n")
 	}
@@ -456,7 +467,7 @@ func prepareLocalOrigin(t *testing.T, r *Repo, dir, base, mode string) string {
 }
 
 func checkAttachLocalOrigin(t *testing.T) {
-	for _, mode := range []string{"local-head", "engine-head", "interrupted", "diverged", "other-address", "push-address", "not-bare"} {
+	for _, mode := range []string{"local-head", "engine-head", "interrupted", "diverged", "other-address", "push-address", "url-only", "other-fetch-branch", "origin-file", "theora-file", "not-bare"} {
 		t.Run(mode, func(t *testing.T) {
 			r, dir, base := repository(t)
 			ctx := context.Background()
@@ -491,6 +502,41 @@ func checkAttachLocalOrigin(t *testing.T) {
 			}
 			if mode == "engine-head" && gitTest(t, dir, "rev-parse", "refs/theora/main") != head {
 				t.Fatal("initialization changed retained ref")
+			}
+		})
+	}
+}
+
+func checkLocalOriginBounds(t *testing.T) {
+	for _, outer := range []string{".theora", "origin.git"} {
+		t.Run(outer, func(t *testing.T) {
+			r, dir, base := repository(t)
+			ctx := context.Background()
+			outside := t.TempDir()
+			link, target := filepath.Join(dir, ".theora"), outside
+			if outer == "origin.git" {
+				link = filepath.Join(dir, ".theora", "origin.git")
+				target = filepath.Join(outside, "origin.git")
+				gitTest(t, outside, "init", "--bare", target)
+			}
+			if err := os.Symlink(target, link); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+			before := gitTest(t, dir, "config", "--local", "--list")
+			ok, err := r.AttachLocalOrigin(ctx, dir, "main")
+			if ok || err == nil {
+				t.Fatal("linked origin accepted", ok, err)
+			}
+			if got := gitTest(t, dir, "config", "--local", "--list"); got != before {
+				t.Fatal("rejected origin wrote configuration", got)
+			}
+			for _, ref := range []string{"refs/heads/main", "theora-local/main"} {
+				if out := gitTest(t, outside, "for-each-ref", "--format=%(refname)", ref); out != "" {
+					t.Fatal("published into the linked repository", ref, out)
+				}
+			}
+			if gitTest(t, dir, "rev-parse", "HEAD") != base {
+				t.Fatal("rejected origin changed the checkout")
 			}
 		})
 	}

@@ -307,6 +307,9 @@ func projectAddressError(address string) error {
 	return fmt.Errorf(lang.Text(language, "%w: 저장소 주소는 https://, ssh://, git@host:path 또는 로컬 절대 경로여야 한다"), errProjectInvalid)
 }
 
+// The notice key is a constant so the language test can check it like the literal keys.
+const projectUpstreamNoticeText = "upstream이 완전하지 않아 엔진이 참가하지 못한다: git branch --set-upstream-to=%s/%s %s\n"
+
 func projectUpstreamNotice(ctx context.Context, target projectTarget, project string, out io.Writer) error {
 	complete, err := ensureUpstream(ctx, target.repo, project, target.branch)
 	if err != nil || complete {
@@ -316,7 +319,7 @@ func projectUpstreamNotice(ctx context.Context, target projectTarget, project st
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, lang.Text(lang.Current(), "upstream이 완전하지 않아 엔진이 참가하지 못한다: git branch --set-upstream-to=%s/%s %s\n"), remote, target.branch, target.branch)
+	_, err = fmt.Fprintf(out, lang.Text(lang.Current(), projectUpstreamNoticeText), remote, target.branch, target.branch)
 	return err
 }
 

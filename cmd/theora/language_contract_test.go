@@ -122,6 +122,11 @@ func consoleLanguageRefusals(t *testing.T, handler http.Handler, home string, wa
 	}
 }
 
+var languageConstantIDs = []string{
+	string(errRunUpstreamIncomplete),
+	projectUpstreamNoticeText,
+}
+
 func TestLanguageTables(t *testing.T) {
 	testHome(t)
 	ids := map[string]bool{}
@@ -149,6 +154,10 @@ func TestLanguageTables(t *testing.T) {
 	}
 	if len(ids) == 0 {
 		t.Fatal("no literal language calls found")
+	}
+	// Keys referenced through constants are invisible to the literal collector.
+	for _, id := range languageConstantIDs {
+		ids[id] = true
 	}
 	for _, language := range lang.Languages() {
 		code := language.Code
