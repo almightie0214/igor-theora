@@ -20,24 +20,10 @@ type mergeResult struct {
 	PushError          *int        `json:"push_error,omitempty"`
 	PublicationUnknown bool        `json:"publication_unknown,omitempty"`
 	Gate               string      `json:"gate,omitempty"`
-	Question           string      `json:"question,omitempty"`
-}
-
-func (e *Engine) autoPull(ctx context.Context, a *attemptState, pr gitops.Pull, commit string) error {
-	records, err := e.deps.Pulls.AutoMerge(ctx, pr.Number, commit)
-	if noteErr := e.pullCommands(ctx, a.runID, records, nil); noteErr != nil {
-		return noteErr
-	}
-	return pullRequestFailure(ctx, "pr merge --auto", pr.URL, records, err)
 }
 
 func (e *Engine) merge(ctx context.Context, a *attemptState) error {
-	var err error
-	if e.deps.Pulls != nil || hasPullIntent(a.validated) {
-		err = e.mergePull(ctx, a)
-	} else {
-		err = e.mergeLocked(ctx, a)
-	}
+	err := e.mergeLocked(ctx, a)
 	if err == nil && a.merged != "" {
 		e.lessonsDue()
 	}
@@ -136,68 +122,6 @@ func (e *Engine) finishDirectMerge(ctx context.Context, a *attemptState, result 
 		e.recordLessons(ctx, a)
 	}
 	return err
-}
-
-func (e *Engine) mergePull(ctx context.Context, a *attemptState) (err error) {
-	a.result = &mergeResult{}
-	err = e.lockAttemptMerge(ctx, a)
-	if err != nil {
-		if len(a.validated) == 0 {
-			return err
-		}
-		e.mergeMu.Lock() // Existing PR intent must be disabled and checked before returning.
-	}
-	defer e.unlockMerge()
-	defer func() {
-		if err != nil && len(a.validated) > 0 {
-			err = e.leavePull(ctx, a, err)
-		}
-		var checks *pullCheckFailure
-		var request *pullRequestError
-		if errors.As(err, &checks) && ctx.Err() == nil {
-			err = e.remoteGate(ctx, a, checks)
-		} else if errors.As(err, &request) {
-			a.question = request.Error()
-			a.result.(*mergeResult).Question = a.question
-			err = &agent.RunError{Failure: string(graph.NeedsInput), Cause: err}
-		}
-		if err == nil && a.merged != "" {
-			a.question = ""
-			e.advanceLocal(context.WithoutCancel(ctx))
-			e.recordLessons(ctx, a)
-			// 대기에서 돌아온 성공 결과도 게시 잠금 안에서 저장한다.
-			write, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-			err = e.closeStage(write, a, nil, "")
-			cancel()
-		}
-	}()
-	if err != nil {
-		return err
-	}
-	remote, err := e.mainRemote(ctx)
-	if err != nil {
-		return err
-	}
-	warned := map[string]bool{}
-	rerun := false
-	for {
-		if err := e.pullStage(ctx, a, remote, &rerun); err != nil {
-			return err
-		}
-		if a.merged != "" {
-			return nil
-		}
-		e.holdAttempt(a, true)
-		e.unlockMerge()
-		waitErr := e.waitPull(ctx, a, remote, warned)
-		if err := e.lockAttemptMerge(ctx, a); err != nil {
-			e.mergeMu.Lock() // Cleanup must still serialize with publication.
-			return err
-		}
-		if waitErr != nil || a.merged != "" {
-			return waitErr
-		}
-	}
 }
 
 // A waiter never holds stageMu while acquiring mergeMu; the decision uses the same stage snapshot.

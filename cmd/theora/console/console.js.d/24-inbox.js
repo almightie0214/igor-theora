@@ -22,7 +22,7 @@ function setupInbox() {
  const steps=[];
  if(accountsMissing)steps.push(`<a href="/settings/accounts">${t('프로바이더 계정 추가')}</a>`);
  if(needed.length)steps.push(`<a href="/settings/roles">${V.esc(t('역할별 모델 고르기 ({0})',needed.map(V.roleName).join(' · ')))}</a>`);
- if(hosting.length)steps.push(`${V.esc(t('GitHub 작업(issue 사본·PR)에 gh (선택)'))} · <span data-user>${hosting.map(project=>V.esc(project.name)).join(' · ')}</span><br><code>winget install --id GitHub.cli -e --source winget</code> → <code>gh auth login</code> ${V.actionButton(t('다시 확인'),'hosting-check')}`);
+ if(hosting.length)steps.push(`${V.esc(t('GitHub 작업(issue 사본)에 gh (선택)'))} · <span data-user>${hosting.map(project=>V.esc(project.name)).join(' · ')}</span><br><code>winget install --id GitHub.cli -e --source winget</code> → <code>gh auth login</code> ${V.actionButton(t('다시 확인'),'hosting-check')}`);
  return `<div class="inbox-item" data-setup><strong class="inbox-title">${t('처음 설정')}</strong><ol>${steps.map(step=>`<li>${step}</li>`).join('')}</ol></div>`;
 }
 function paintInbox() {

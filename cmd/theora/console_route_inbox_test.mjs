@@ -141,7 +141,7 @@ async function checkHostingSetup() {
  snapshot.engine.setup_needed=['reviewer'];
  snapshot.engine.projects=[{name:'Push project',hosting_reason:'gh_missing',status:'active'},{name:hostile,hosting_reason:'gh_login',status:'unavailable'},{name:'No upstream',hosting_reason:'no_upstream'},{name:'Enabled',hosting_reason:''}];
  await push();if($('inbox').hidden)$('bell').click();
- assert.match(setup().textContent,/GitHub 작업\(issue 사본·PR\)에 gh \(선택\)/);
+ assert.match(setup().textContent,/GitHub 작업\(issue 사본\)에 gh \(선택\)/);
  assert.ok(setup().textContent.includes('Push project'));assert.ok(setup().textContent.includes(hostile));assert.equal(setup().querySelector('img'),null);
  assert.doesNotMatch(setup().textContent,/No upstream|Enabled/);
  assert.deepEqual(setup().querySelectorAll('code').map(n=>n.textContent),['winget install --id GitHub.cli -e --source winget','gh auth login']);

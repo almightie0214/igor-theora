@@ -148,6 +148,7 @@ func TestAnswerContinuation(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"AnswerContinuesAttempt", caseAnswerContinuesAttempt},
+		{"StoredMergeAnswer", caseStoredMergeAnswer},
 		{"AnswerFallbackInheritsTree", caseAnswerFallbackInheritsTree},
 		{"AnswerCache", caseAnswerCache},
 	})

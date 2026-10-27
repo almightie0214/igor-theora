@@ -26,7 +26,6 @@ func TestMain(m *testing.M) {
 func TestRefPublication(t *testing.T) {
 	t.Run("CasRefNoDeref", checkCasRefNoDeref)
 	t.Run("GitPushCommitToBranch", checkGitPushCommitToBranch)
-	t.Run("PullBranchPublication", checkPullBranchPublication)
 	t.Run("GitHubRepo", checkGitHubRepo)
 	t.Run("GitHubRepoSystemConfig", checkGitHubRepoSystemConfig)
 }
@@ -387,68 +386,6 @@ func checkForbiddenGitArgumentVariants(t *testing.T) {
 		})
 		if found != tc.forbidden {
 			t.Errorf("%s: forbidden=%v, want %v", tc.args, found, tc.forbidden)
-		}
-	}
-}
-
-func checkPullBranchPublication(t *testing.T) {
-	r, dir, base := repository(t)
-	ctx := context.Background()
-	bare := t.TempDir()
-	gitTest(t, bare, "init", "--bare")
-	gitTest(t, dir, "remote", "add", "origin", bare)
-	prior := gitTest(t, dir, "commit-tree", base+"^{tree}", "-p", base, "-m", "prior")
-	if err := r.PushCommit(ctx, "origin", prior, "theora/g/t/a1"); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct{ branch, want string }{{"theora/g/t/a1", prior}, {"absent", ""}} {
-		if got, err := r.RemoteBranchHead(ctx, "origin", tc.branch); err != nil || got != tc.want {
-			t.Fatal(tc.branch, got, err)
-		}
-	}
-	path := taskTree(t, r, dir, base)
-	put(t, path, "file", "candidate\n")
-	commit := capture(t, r, path, 1)
-	joined, err := r.JoinCommit(ctx, commit, prior)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if gitTest(t, dir, "rev-parse", joined+"^{tree}") != gitTest(t, dir, "rev-parse", commit+"^{tree}") || gitTest(t, dir, "show", "-s", "--format=%P", joined) != commit+" "+prior {
-		t.Fatal("join must keep candidate tree and both parents")
-	}
-	if got := gitTest(t, dir, "show", "-s", "--format=%an <%ae>%n%B", joined); got != "Theora <theora@local>\nTheora PR update" {
-		t.Fatal(got)
-	}
-	if err := r.PushCommit(ctx, "origin", joined, "theora/g/t/a1"); err != nil {
-		t.Fatal("non-force join push", err)
-	}
-	for _, pair := range [][2]string{{"HEAD", prior}, {commit, "HEAD"}, {strings.Repeat("g", 40), prior}} {
-		if _, err := r.JoinCommit(ctx, pair[0], pair[1]); err == nil {
-			t.Fatal("accepted invalid commit", pair)
-		}
-	}
-	checkRemotePullObject(t, r, dir, bare, base)
-}
-
-func checkRemotePullObject(t *testing.T, r *Repo, dir, bare, base string) {
-	ctx := context.Background()
-	pull := gitTest(t, bare, "commit-tree", base+"^{tree}", "-p", base, "-m", "remote pull")
-	gitTest(t, bare, "update-ref", "refs/pull/12/head", pull)
-	if _, err := r.CommitParents(ctx, pull); err == nil {
-		t.Fatal("remote pull object already local")
-	}
-	if err := r.FetchPullHead(ctx, "origin", 12); err != nil {
-		t.Fatal(err)
-	}
-	if got := gitTest(t, dir, "rev-parse", "FETCH_HEAD"); got != pull {
-		t.Fatal(got)
-	}
-	if got := gitTest(t, dir, "for-each-ref", "refs/pull/"); got != "" {
-		t.Fatal("fetch created local pull ref", got)
-	}
-	for _, n := range []int{0, -1} {
-		if err := r.FetchPullHead(ctx, "origin", n); err == nil {
-			t.Fatal("accepted invalid pull number", n)
 		}
 	}
 }

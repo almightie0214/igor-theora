@@ -471,6 +471,11 @@ func caseTaskStopPublishedMerge(t *testing.T) {
 			f.tick()
 			awaitSignal(t, f.waitCtx, g.entered)
 			j := f.e.active[taskKey{"g1", "t1"}]
+			merge := runsAt(f.runs("t1"), "merge")[0]
+			appendRestartEvent(t, f, merge.ID, "note", map[string]any{"merge_validated": map[string]any{
+				"head": merge.BaseCommit, "commit": merge.CandidateCommit, "code": merge.CandidateCommit,
+				"pull": map[string]string{"repo": "github.com/test/repo", "base": "main", "branch": "theora/g1/t1/a1"},
+			}}, f.clock.Now())
 			selectExecution(t, f, "task", "stop", "g1/t1")
 			f.tick()
 			awaitAttempt(f, j)

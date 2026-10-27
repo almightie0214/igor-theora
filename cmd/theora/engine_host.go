@@ -257,10 +257,6 @@ func (h *engineHost) include(ctx context.Context, key string, entry projectEntry
 	h.setHostingReason(key, "")
 	p, err := h.enter(ctx, key, entry)
 	if err != nil {
-		var setup *hostingSetupError
-		if errors.As(err, &setup) {
-			h.setHostingReason(key, setup.reason)
-		}
 		h.logProject(entry.Path, "enter_failed", err)
 		h.record(key, entry, "unavailable", err.Error())
 		return

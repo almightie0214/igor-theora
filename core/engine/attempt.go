@@ -54,7 +54,6 @@ type attemptState struct {
 	acceptedBases                             []string
 	diffBases                                 []string
 	entry, capturedHead                       string
-	restartedMerge                            bool
 	mergedTree                                *mergedTree
 	conflictTree                              *mergedTree
 	afterAbort                                *mergedNext

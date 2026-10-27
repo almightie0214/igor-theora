@@ -284,7 +284,7 @@ func caseSharedPairsFailures(t *testing.T) {
 
 func caseSharedPairsCancelled(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"direct", "pull", "goal review"} {
+	for _, mode := range []string{"direct", "goal review"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			checkSharedPairsCancelled(t, mode)
@@ -368,9 +368,6 @@ func sharedCancelWork(t *testing.T, mode, dir string) (*fixture, func(context.Co
 		return sharedCancelReview(t, dir)
 	}
 	f := newSharedPairs(t, dir, "project:a")
-	if mode == "pull" {
-		f, _, _ = attachPullFixture(f)
-	}
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	writeMissedRun(f, "t1", 1, "review", "failed", graph.ReviewRejected, `{"verdict":"changes_requested","findings":[{"file":"t1.txt","summary":"Missing behavior"}]}`)

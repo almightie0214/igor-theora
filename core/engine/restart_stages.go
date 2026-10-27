@@ -58,7 +58,7 @@ func (e *Engine) selectLaterEntry(ctx context.Context, a *attemptState, runs []s
 		a.entry, a.round = last.Stage, last.Round
 	}
 	if last.Stage == "merge" || last.Worktree == filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "integration") {
-		a.entry, a.restartedMerge = "merge", true
+		a.entry = "merge"
 	}
 	if a.entry == "capture" {
 		if err := e.selectCaptureEntry(ctx, a, last); err != nil {
