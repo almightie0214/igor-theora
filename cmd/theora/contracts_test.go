@@ -366,6 +366,7 @@ func TestConsoleInbox(t *testing.T) {
 	t.Run("InboxShowsDesignReady", caseInboxShowsDesignReady)
 	t.Run("LandingCheck", caseInboxLandingCheck)
 	t.Run("ConsoleInboxDropsResolvedMaestro", caseConsoleInboxDropsResolvedMaestro)
+	t.Run("HistoricalHandoverAnalysis", caseInboxHistoricalHandover)
 }
 
 func TestConsoleLog(t *testing.T) {

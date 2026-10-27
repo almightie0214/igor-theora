@@ -29,7 +29,7 @@ import (
 type consoleControl struct {
 	mu                sync.Mutex
 	push              *pushStore
-	noticeMu          sync.Mutex
+	noticeMu          sync.Locker
 	ctx               context.Context
 	home              string
 	signals           *consoleSignals
@@ -80,7 +80,7 @@ func newConsoleControl(ctx context.Context, home, wake string, signals *consoleS
 }
 
 func newConsoleControlAt(ctx context.Context, home, wake string, signals *consoleSignals, binary, current string, binaryError error) *consoleControl {
-	return &consoleControl{tray: desktopTray, openApp: func() error {
+	return &consoleControl{noticeMu: &sync.Mutex{}, tray: desktopTray, openApp: func() error {
 		entry, err := binaryEntry()
 		if err != nil {
 			return err

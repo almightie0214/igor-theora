@@ -38,6 +38,11 @@ type pushWatchCase struct {
 
 func newPushWatchCase(t *testing.T, p *pushStore) *pushWatchCase {
 	w := &pushWatchCase{t: t, ctx: contractContext(t), homeDir: projectHome(t), ticks: make(chan time.Time), arrived: make(chan struct{}), release: make(chan struct{})}
+	if deadline, ok := t.Deadline(); ok {
+		ctx, cancel := context.WithDeadline(w.ctx, deadline.Add(-time.Second))
+		t.Cleanup(cancel)
+		w.ctx = ctx
+	}
 	open := func() (string, *store.Store) {
 		path := t.TempDir()
 		s, err := store.Open(filepath.Join(path, ".theora", "data", "core.sqlite3"))
@@ -52,6 +57,7 @@ func newPushWatchCase(t *testing.T, p *pushStore) *pushWatchCase {
 	w.control = newConsoleControl(w.ctx, w.project, "", newConsoleSignals(w.ctx))
 	w.control.push = p
 	w.control.engineState = func(ctx context.Context, _ string) (consoleRow, error) {
+		failing := w.failing.Load()
 		select {
 		case w.arrived <- struct{}{}:
 		case <-ctx.Done():
@@ -62,7 +68,7 @@ func newPushWatchCase(t *testing.T, p *pushStore) *pushWatchCase {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
-		if w.failing.Load() {
+		if failing {
 			return consoleRow{"restart_failing": &parentRestartFailing{At: "start", Count: 3}}, nil
 		}
 		return consoleRow{}, nil
@@ -120,11 +126,17 @@ func (w *pushWatchCase) commit(project string) {
 }
 func (w *pushWatchCase) stop(cancel context.CancelFunc, done <-chan error) {
 	cancel()
+	wait := context.WithoutCancel(w.ctx)
+	if deadline, ok := w.t.Deadline(); ok {
+		var stop context.CancelFunc
+		wait, stop = context.WithDeadline(wait, deadline)
+		defer stop()
+	}
 	select {
 	case err := <-done:
 		designOK(w.t, err)
-	case <-w.ctx.Done():
-		w.t.Fatal(w.ctx.Err())
+	case <-wait.Done():
+		w.t.Fatal(wait.Err())
 	}
 }
 
@@ -239,9 +251,10 @@ func checkPushWatchHome(t *testing.T) {
 	cancel, done := w.start()
 	defer w.stop(cancel, done)
 	w.next()
+	w.tick()
+	w.proceed()
 	w.failing.Store(true)
 	w.control.signals.engineChanged(w.project)
-	w.proceed()
 	w.sent(sent)
 	w.tickIdle()
 	d := pushWatchData(t, p)
@@ -288,9 +301,24 @@ func checkPushWatchJoin(t *testing.T) {
 	}
 }
 
+type noticeLockSignal struct {
+	sync.Locker
+	entered chan struct{}
+}
+
+func (l *noticeLockSignal) Lock() {
+	select {
+	case l.entered <- struct{}{}:
+	default:
+	}
+	l.Locker.Lock()
+}
+
 func checkPushWatchRegistration(t *testing.T) {
 	p := newPushStore(t.TempDir())
 	w := newPushWatchCase(t, p)
+	lock := &noticeLockSignal{Locker: w.control.noticeMu, entered: make(chan struct{}, 2)}
+	w.control.noticeMu = lock
 	addPushGeneral(t, p)
 	pushWatchAnswer(t, w.ctx, w.home, "old")
 	h := http.HandlerFunc(w.control.pushWrite)
@@ -299,6 +327,7 @@ func checkPushWatchRegistration(t *testing.T) {
 	if bad.Code != 400 || !reflect.DeepEqual(before, pushWatchData(t, p)) {
 		t.Fatal("invalid endpoint changed baseline", bad.Code)
 	}
+	waitPushSignal(t, w.ctx, lock.entered)
 	entered, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	p.write = func(path string, value any) error {
@@ -319,15 +348,22 @@ func checkPushWatchRegistration(t *testing.T) {
 		return &http.Response{StatusCode: 201, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
 	response := make(chan *http.Response, 1)
+	requestDone := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	defer func() { unblock(); <-requestDone }()
 	go func() {
+		defer close(requestDone)
 		r := pushAPIRequest(h, "POST", "/settings/push/subscribe", "one.ts.net", `{"endpoint":"https://fcm.googleapis.com/a"}`, nil)
 		response <- r.Result()
 	}()
 	waitPushSignal(t, w.ctx, entered)
+	waitPushSignal(t, w.ctx, lock.entered)
 	cancel, done := w.start()
-	defer w.stop(cancel, done)
+	defer func() { unblock(); w.stop(cancel, done) }()
+	waitPushSignal(t, w.ctx, lock.entered)
 	pushWatchAnswer(t, w.ctx, w.home, "after scan")
-	close(release)
+	unblock()
 	var result *http.Response
 	select {
 	case result = <-response:
