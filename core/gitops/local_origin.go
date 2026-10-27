@@ -108,11 +108,16 @@ func localOriginPart(project, dir string) error {
 }
 
 func (r *Repo) localOriginBare(ctx context.Context, origin string) error {
+	format, err := r.run(ctx, r.path, nil, nil, "rev-parse", "--show-object-format")
+	if err != nil {
+		return err
+	}
+	objectFormat := strings.TrimSpace(string(format))
 	if _, err := os.Stat(origin); os.IsNotExist(err) {
 		if err := os.MkdirAll(filepath.Dir(origin), 0700); err != nil {
 			return err
 		}
-		_, err = r.run(ctx, r.path, nil, nil, "init", "--bare", origin)
+		_, err = r.run(ctx, r.path, nil, nil, "init", "--bare", "--object-format="+objectFormat, origin)
 		return err
 	} else if err != nil {
 		return err
@@ -123,6 +128,13 @@ func (r *Repo) localOriginBare(ctx context.Context, origin string) error {
 	}
 	if strings.TrimSpace(string(out)) != "true" {
 		return errors.New("local origin must be a bare repository")
+	}
+	out, err = r.run(ctx, origin, nil, nil, "rev-parse", "--show-object-format")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(out)) != objectFormat {
+		return errors.New("local origin object format differs from project")
 	}
 	return nil
 }

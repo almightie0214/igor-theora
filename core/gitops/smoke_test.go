@@ -578,7 +578,8 @@ func checkGitPushCommitToBranch(t *testing.T) {
 			{"origin", "HEAD", "theora-release"},
 			{"origin", strings.Repeat("A", 40), "theora-release"},
 			{"origin", strings.Repeat("g", 40), "theora-release"},
-			{"origin", strings.Repeat("a", 64), "theora-release"},
+			{"origin", strings.Repeat("a", 63), "theora-release"},
+			{"origin", strings.Repeat("g", 64), "theora-release"},
 			{"origin", base, "-main"},
 			{"origin", base, "+main"},
 		} {
