@@ -212,6 +212,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 #design-model-menu{position:fixed;inset:auto;margin:0;width:300px;max-width:var(--surface-width);color:var(--p-popover-text)}
 #design-model-menu:popover-open{display:flex;flex-direction:column}
 #design-model-list{flex:none}
+.design-model-heading{display:none}
 #design-model-menu[hidden]{display:none}
 .design-input:has(#design-model-menu[data-docked]){--panel-space:min(var(--panel-height),max(0px,calc(100cqh - 115px)));max-height:calc(100cqh - 52px);padding-bottom:var(--panel-space)}
 #design-model-menu[data-docked]{top:auto;left:calc(var(--view-left,0px) + var(--safe-left));bottom:calc(100% - var(--view-top,0px) - var(--view-height,100dvh) + var(--dock-offset,0px));width:calc(var(--view-width,100vw) - var(--safe-left) - var(--safe-right));max-width:none;height:var(--panel-space);max-height:var(--panel-space);box-sizing:border-box;padding-bottom:calc(var(--menu-surface-inset) + var(--safe-bottom));border-radius:var(--r-lg) var(--r-lg) 0 0;overscroll-behavior:contain}
@@ -269,6 +270,25 @@ body[data-screen=design] #content-wrap{overflow:hidden}
  #design-action>:is(#design-send,#design-stop):focus-visible{outline-offset:6px}
  .design-input>#design-model-note{grid-area:3/1/4/3}
  .design-input>#design-error{grid-area:4/1/5/3}
+ #design-model-menu:popover-open{position:fixed;display:flex;overflow:auto;box-sizing:border-box;padding:12px 16px}
+ .design-model-heading{display:flex;flex-direction:column;align-items:flex-start;min-width:0;padding-left:calc(50px + (100% - 48px) * var(--fast-at,0))}
+ #design-effort-name{font-size:14px;line-height:20px;font-weight:600;color:var(--accent)}
+ #design-model-name{display:block;width:100%;min-width:0;height:auto;min-height:0;padding:0;border:0;background:transparent;text-align:left;font-size:15px;line-height:22px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ #design-fast.icon-btn{position:absolute;top:15px;left:calc(40px + (100% - 80px) * var(--fast-at,0));translate:-50% 0;align-self:auto;width:36px;min-width:36px;height:36px;min-height:36px;padding:6px;margin:0}
+ #design-fast svg{width:24px;height:24px}
+ .design-reasoning{order:1;max-width:none;width:auto;padding:12px 18px;display:block}
+ .design-reasoning>small:first-child{display:none}
+ #design-reasoning{width:100%;min-width:0;background:radial-gradient(circle at 2px 50%,var(--p-effort-tick) 2px,transparent 2px) 4px 50%/calc((100% - 12px) / var(--gaps,1)) 4px repeat-x}
+ #design-reasoning[max="0"]{background-repeat:no-repeat}
+ #design-effort-note{display:block;white-space:normal}
+ #design-effort-note:not([data-warning]){position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .design-menu-context{order:2;flex-wrap:nowrap;min-width:0;overflow-x:auto;white-space:nowrap;padding:0;gap:var(--sp-1)}
+ .design-menu-context>*:not(.context-note){flex:none}
+ .design-menu-context .context-note{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ #design-model-side:popover-open{position:fixed;inset:auto;margin:0;display:flex;flex-direction:column;box-sizing:border-box;width:288px;max-width:var(--surface-width);max-height:min(280px,var(--surface-room,var(--surface-height)));overflow:hidden;padding:var(--menu-surface-inset);background:var(--p-popover-bg);color:var(--p-popover-text);border:var(--menu-surface-border);border-radius:var(--menu-surface-corner);box-shadow:var(--menu-surface-lift)}
+ #design-model-side .menu-search{position:static;flex:none}
+ #design-model-side #design-model-list{flex:1 1 auto;min-height:0;overflow-y:auto;scroll-padding-top:var(--menu-head-height)}
+ #design-model-side .menu-head{top:0}
 }
 @media (width >= 1500px){.design-layout{grid-template-columns:240px minmax(0,1fr) 330px}.design-layout.draft-closed{grid-template-columns:240px minmax(0,1fr)}.design-messages{padding-top:42px}.design-draft-heading{padding-top:26px}.design-draft-body{padding:0 26px 26px}}
 @media (width < 1100px){.design-messages{padding-block:28px}.design-input{padding-bottom:calc(15px + var(--panel-space,0px))}}

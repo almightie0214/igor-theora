@@ -6,6 +6,7 @@ export function placeSurface(surface,opener,before=null) {
  surface.surfaceAnchor=opener;
  if(!opener?.isConnected)return;
  const scrollTop=surface.scrollTop,scrollLeft=surface.scrollLeft;
+ const list=surface.dataset.place==='right'?surface.querySelector('[role=listbox]'):null,listTop=list?.scrollTop;
  const doc=surface.ownerDocument,win=doc.defaultView,root=doc.documentElement;
  const style=win?.getComputedStyle?.(root)||root.style;
  const number=name=>parseFloat(style.getPropertyValue(name))||0;
@@ -15,14 +16,20 @@ export function placeSurface(surface,opener,before=null) {
  const bottom=before?.checkVisibility()?Math.min(edge,before.getBoundingClientRect().top-8):edge;
  surface.style.setProperty('--surface-room',Math.max(0,bottom-top)+'px');
  const r=opener.getBoundingClientRect(),box=surface.getBoundingClientRect();
- const below=Math.max(0,bottom-Math.max(top,r.bottom+4)),above=Math.max(0,Math.min(bottom,r.top-4)-top);
- const down=surface.dataset.place==='above'?!(box.height<=above||above>below):box.height<=below||below>=above;
- surface.style.setProperty('--surface-room',Math.max(0,down?below:above)+'px');
  surface.style.right='auto';surface.style.bottom='auto';
- surface.style.left=Math.max(left,Math.min(r.right-box.width,right-box.width))+'px';
- surface.style.top=Math.max(top,Math.min(down?r.bottom+4:r.top-4-Math.min(box.height,above),bottom-Math.min(box.height,down?below:above)))+'px';
+ if(surface.dataset.place==='right'){
+  surface.style.left=Math.max(left,Math.min(r.right+8,right-box.width))+'px';
+  surface.style.top=Math.max(top,Math.min(r.top,bottom-box.height))+'px';
+ }else{
+  const below=Math.max(0,bottom-Math.max(top,r.bottom+4)),above=Math.max(0,Math.min(bottom,r.top-4)-top);
+  const down=surface.dataset.place==='above'?!(box.height<=above||above>below):box.height<=below||below>=above;
+  surface.style.setProperty('--surface-room',Math.max(0,down?below:above)+'px');
+  const reserve=Math.max(0,parseFloat(surface.dataset.reserve)||0);
+  surface.style.left=Math.max(left,Math.min(r.right-box.width,right-box.width-reserve))+'px';
+  surface.style.top=Math.max(top,Math.min(down?r.bottom+4:r.top-4-Math.min(box.height,above),bottom-Math.min(box.height,down?below:above)))+'px';
+ }
  // Measuring with more room may clamp the scroll offset; restore only after the final limits and position are in place.
- surface.scrollTop=scrollTop;surface.scrollLeft=scrollLeft;
+ surface.scrollTop=scrollTop;surface.scrollLeft=scrollLeft;if(list)list.scrollTop=listTop;
 }
 export function bindTips(doc) {
  const win=doc.defaultView;
