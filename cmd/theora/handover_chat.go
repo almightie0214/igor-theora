@@ -66,8 +66,8 @@ func (b *telegramBot) openHandoverChat(ctx context.Context, s *store.Store, task
 	}
 	code := lang.Current()
 	attachment := store.DesignAttachment{Name: "handover.md", Mime: "text/plain", Data: []byte(fmt.Sprintf(
-		"# T-%d | %s\n\nTask: %s/%s\n%s %d\n\n## 막힘 사유\n%s\n\n%s\n%s\n",
-		task.Seq, task.Title, task.GoalID, task.ID, lang.Text(code, "조율자 run:"), run, task.BlockedReason, lang.Text(code, "## 조율자 넘김 사유"), result.Reason))}
+		"# T-%d | %s\n\nTask: %s/%s\n%s\n\n## 막힘 사유\n%s\n\n%s\n%s\n",
+		task.Seq, task.Title, task.GoalID, task.ID, fmt.Sprintf(lang.Text(code, "조율자 run: %d"), run), task.BlockedReason, lang.Text(code, "## 조율자 넘김 사유"), result.Reason))}
 	b.chatMu.Lock()
 	defer b.chatMu.Unlock()
 	cfg, err := config.Load(projectConfigPath(target))
