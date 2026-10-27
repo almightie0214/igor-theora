@@ -147,7 +147,7 @@ Chat Completions SSE는 event 이름 없는 `data:` frame을 읽으며 `[DONE]`�
 | 창 부족(대상 창 < NeedsWindow) | 보내지 않고 `ErrWindowTooSmall` 반환, 전환 없음 |
 | context 초과·모델 요청 일시 장애·ctx 취소·observer 실패·기타 오류 | 그대로 반환, 전환 없음 |
 
-failed 중 `context_length_exceeded`는 전환하지 않고, 사용량 code 세 개는 §8.5대로 처리한다. Responses 과부하 code는 Client가 먼저 재시도한다. 거부·모델 미지원·크레딧 소진은 계정 단위라 뒤의 다른 모델에도 같은 계정을 쓰지 않는다. 구독 사용량은 모델 전용 창이 있어 다른 모델에는 같은 계정을 쓸 수 있다. 겹친 늦은 성공은 rejected나 아직 유효한 credit exhausted를 active로 되돌리지 않는다. 설정이나 해당 자격이 바뀐 뒤 도착한 이전 요청의 거부는 새 판본에 rejected를 다시 쓰거나 새 요청의 거부를 지우지 않는다. 판본이 아직 같은 요청의 거부는 그대로 유지한다. 설정 적용 또는 역할 요청의 계정 선택에서 rejected를 실제 해제하면 잠금 해제 뒤 홈 변경 허브에 알린다. 판정 가용성 화면이 같은 계정 상태를 다시 읽도록 하며 무변경이나 판정의 읽기만으로는 알리지 않는다.
+failed 중 `context_length_exceeded`는 전환하지 않고, 사용량 code 세 개는 §8.5대로 처리한다. Responses 과부하 code는 Client가 먼저 재시도한다. 거부·모델 미지원·크레딧 소진은 계정 단위라 뒤의 다른 모델에도 같은 계정을 쓰지 않는다. 구독 사용량은 모델 전용 창이 있어 다른 모델에는 같은 계정을 쓸 수 있다. 같은 자격이나 이전 자격의 늦은 성공은 rejected나 아직 유효한 credit exhausted를 active로 되돌리지 않는다. 진행 중 요청이 OAuth 갱신·재전송으로 새 자격을 사용한 경우에는 결과 게시도 그 자격의 시각으로 기존 rejected를 비교한다. 현재 설정·자격의 새 결과는 이전 자격의 rejected 대신 자기 거부·소진·성공을 기록하며, 새 거부에는 실제 송신 자격 시각을 함께 고정한다. 설정이나 해당 자격이 바뀐 뒤 도착한 이전 요청의 거부는 새 판본에 rejected를 다시 쓰거나 새 요청의 거부를 지우지 않는다. 판본이 아직 같은 요청의 거부는 그대로 유지한다. 설정 적용 또는 역할 요청의 계정 선택에서 rejected를 실제 해제하면 잠금 해제 뒤 홈 변경 허브에 알린다. 판정 가용성 화면이 같은 계정 상태를 다시 읽도록 하며 무변경이나 판정의 읽기만으로는 알리지 않는다.
 
 한 Complete에서 거부 등은 계정 단위, 사용량은 (계정, 모델) 단위로 중복 시도를 막는다. 남은 대상이 없고 사용량/소진으로 막힌 대상이 하나라도 있으면 `Response{Tried}`와 `ErrAccountExhausted`다. Until은 대상별 막힘 시각 중 가장 이른 아는 값이며 모르면 zero다. 거부뿐이면 이번 마지막 거부/failed를 반환하고 시도 자체가 없으면 첫 provider의 not logged in 거부다. 전환 전 SSE failed의 provider·model·account·ErrorCode·Usage는 Tried에 남기되 Items는 대화에 넣지 않는다. 마지막이 오류여도 Tried를 돌려준다. 사용량·예산 반영은 §7을 따른다.
 

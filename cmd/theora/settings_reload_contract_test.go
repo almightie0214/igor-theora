@@ -50,6 +50,7 @@ func caseSettingsReloadJudge(t *testing.T) {
 
 func caseSettingsReloadFileVersions(t *testing.T) {
 	t.Run("account changes without settings edits", settingsAccountChanges)
+	t.Run("account files without settings edits", settingsAccountFiles)
 	t.Run("valid version retries rejected provider once", settingsRejectedProvider)
 	t.Run("late settings rejections", settingsLateRejections)
 	testHome(t)
@@ -272,6 +273,56 @@ func settingsAccountChanges(t *testing.T) {
 	}
 	if readFileString(t, r.path) != original {
 		t.Fatal("account changes rewrote settings")
+	}
+}
+
+func settingsAccountFiles(t *testing.T) {
+	testHome(t)
+	p := newFileProvider(t.TempDir(), quietLogger())
+	catalog := settingsClients(t)
+	r := newSettingsReader(quietLogger(), func(ctx context.Context, name string) (*codex.Client, error) {
+		if _, err := p.client(ctx, name); err != nil {
+			return nil, err
+		}
+		return catalog(ctx, name)
+	})
+	putSettings(t, r, `{"roles":{"implementer":{"provider":"claude","model":"claude-opus-5-5","effort":"high"}}}`)
+	original := readFileString(t, r.path)
+	writeTestFile(t, filepath.Join(p.dir, "claude-auth.json"), `{broken`)
+	second := filepath.Join(p.dir, "claude-auth-2.json")
+	var version uint64
+	for _, step := range []struct {
+		name              string
+		connected, change bool
+	}{
+		{"all files invalid", false, true},
+		{"valid second account", true, true},
+		{"same connected provider set", true, false},
+		{"valid account removed", false, true},
+		{"valid account restored", true, true},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			if step.connected {
+				writeTestFile(t, second, `{"provider":"claude","api_key":"test-key"}`)
+			} else if err := os.Remove(second); err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			s, next, err := r.reload(t.Context())
+			if err != nil || (s.Roles.Implementer.Provider == "claude") != step.connected || (next > version) != step.change {
+				t.Fatal("account files did not determine the applied version", s.Roles, next, version, err)
+			}
+			want := map[string]bool{}
+			if step.connected {
+				want["claude"] = true
+			}
+			if !reflect.DeepEqual(r.providers, want) {
+				t.Fatal("provider set did not follow valid account files", r.providers, want)
+			}
+			version = next
+		})
+	}
+	if readFileString(t, r.path) != original {
+		t.Fatal("account files rewrote settings")
 	}
 }
 

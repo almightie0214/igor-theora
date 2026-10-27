@@ -258,7 +258,7 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 	switch state.State {
 	case "":
 		if err == nil && result.Status != "failed" {
-			p.markAccountActive(provider, key)
+			p.markAccountActive(provider, key, result, version)
 		}
 		return state, ""
 	case "quota":
@@ -271,16 +271,22 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 		}
 		return state, key + "\x00" + model
 	}
+	return p.writeAccountOutcome(key, result, state, version), key
+}
+
+func (p *fileProvider) writeAccountOutcome(key string, result codex.Response, state accountState, version uint64) accountState {
 	p.mu.Lock()
-	if state.State == "rejected" && !p.currentRejection(key, result, version) {
+	if state.State == "rejected" && !p.currentAccountResult(key, result, version) {
 		p.mu.Unlock()
-		return state, key
+		return state
 	}
-	// Only settings or credentials clear a rejection; late success/model denial cannot (§8.4).
 	prior := p.state.Accounts[key]
-	if prior.State == "rejected" {
+	if p.keepAccountRejection(key, result, version) {
 		state = prior
 	} else {
+		if state.State == "rejected" && p.files[key] != nil {
+			p.files[key].deniedStamp = result.AuthStamp
+		}
 		p.state.Accounts[key] = state
 		p.saveAccountState()
 	}
@@ -288,12 +294,11 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 	if prior != state {
 		accountChanged(p.dir)
 	}
-	return state, key
+	return state
 }
 
-// Older requests cannot restore or replace a rejection after settings or credentials changed.
-// The provider mutex protects this comparison and the subsequent account update.
-func (p *fileProvider) currentRejection(key string, result codex.Response, version uint64) bool {
+// Caller holds the provider mutex through the outcome update.
+func (p *fileProvider) currentAccountResult(key string, result codex.Response, version uint64) bool {
 	if version != p.settingsVersion {
 		return false
 	}
@@ -310,10 +315,16 @@ func (p *fileProvider) currentRejection(key string, result codex.Response, versi
 	if stamp.IsZero() && result.AuthRevision == "" && err == nil {
 		return false
 	}
-	if p.state.Accounts[key].State != "rejected" {
-		file.deniedStamp = stamp
-	}
 	return true
+}
+
+// Only a current result from changed credentials can replace a prior rejection (§8.4).
+func (p *fileProvider) keepAccountRejection(key string, result codex.Response, version uint64) bool {
+	if p.state.Accounts[key].State != "rejected" {
+		return false
+	}
+	file := p.files[key]
+	return file == nil || result.AuthStamp.IsZero() || file.deniedStamp.Equal(result.AuthStamp) || !p.currentAccountResult(key, result, version)
 }
 
 // An empty model checks connected accounts, not request eligibility (§8.4).

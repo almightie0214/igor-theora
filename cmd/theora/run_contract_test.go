@@ -24,6 +24,7 @@ import (
 func TestRoleConfiguration(t *testing.T) {
 	testHome(t)
 	t.Run("account availability", roleAccounts)
+	t.Run("account files", roleAccountFiles)
 	t.Run("comparison arms without accounts", roleCompareAccounts)
 	for _, raw := range []string{
 		`{}`,
@@ -82,6 +83,41 @@ func roleAccounts(t *testing.T) {
 		if !reflect.DeepEqual(roles.Implementer, want) || !reflect.DeepEqual(roles.Librarian, want) {
 			t.Fatal("account filtering", roles, want)
 		}
+	}
+}
+
+func roleAccountFiles(t *testing.T) {
+	for _, tc := range []struct {
+		name, first, second string
+		readFailure, want   bool
+	}{
+		{"bad JSON before connected", `{broken`, `{"provider":"claude","api_key":"test-key"}`, false, true},
+		{"missing credentials before connected", `{"provider":"claude"}`, `{"provider":"claude","api_key":"test-key"}`, false, true},
+		{"read error before connected", `{}`, `{"provider":"claude","api_key":"test-key"}`, true, true},
+		{"all invalid", `{broken`, `{"provider":"claude"}`, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testHome(t)
+			p := newFileProvider(t.TempDir(), quietLogger())
+			writeTestFile(t, filepath.Join(p.dir, "claude-auth.json"), tc.first)
+			writeTestFile(t, filepath.Join(p.dir, "claude-auth-2.json"), tc.second)
+			if tc.readFailure {
+				p.files["claude"].path = t.TempDir()
+			}
+			p.state.Accounts["claude"] = accountState{State: "rejected", Reason: "request rejected"}
+			p.state.Accounts["claude-2"] = accountState{State: "exhausted", Reason: "credit: empty", Until: p.now().Add(time.Hour).UTC().Format(time.RFC3339)}
+			before := mustJSON(t, p.state)
+			available := roleProviders(t.Context(), p.client)
+			role := config.Role{Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}
+			roles, err := runRoles(t.Context(), config.Roles{Implementer: role}, config.Models{}, available, failedCatalog, quietLogger())
+			designOK(t, err)
+			if available["claude"] != tc.want || (roles.Implementer.Provider == "claude") != tc.want {
+				t.Fatal("connected account hidden by first file", available, roles.Implementer)
+			}
+			if !bytes.Equal(before, mustJSON(t, p.state)) {
+				t.Fatal("setup check changed request state", p.state)
+			}
+		})
 	}
 }
 

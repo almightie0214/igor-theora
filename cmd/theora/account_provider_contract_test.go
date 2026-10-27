@@ -283,6 +283,135 @@ func checkOldAccountRejection(t *testing.T, old accountReply, stamp time.Time, k
 	}
 }
 
+type refreshedAccountWire struct {
+	kind             string
+	entered, release chan struct{}
+	sent             chan string
+}
+
+func (w *refreshedAccountWire) ServeHTTP(out http.ResponseWriter, req *http.Request) {
+	if req.URL.Path == "/token" {
+		fmt.Fprint(out, `{"access_token":"new-access","refresh_token":"new-refresh","expires_in":3600}`)
+		return
+	}
+	var body struct{ Model string }
+	if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+		out.WriteHeader(400)
+		return
+	}
+	auth := req.Header.Get("Authorization")
+	w.sent <- body.Model + ":" + auth
+	if body.Model == "second" && auth == "Bearer claude-access" {
+		close(w.entered)
+		select {
+		case <-w.release:
+		case <-req.Context().Done():
+			return
+		}
+		out.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if auth == "Bearer new-access" {
+		switch w.kind {
+		case "failed":
+			cacheRefreshReply(out, "refusal")
+			return
+		case "completed":
+			cacheRefreshReply(out, "end_turn")
+			return
+		case "credit":
+			out.WriteHeader(400)
+			fmt.Fprint(out, `{"error":{"message":"credit balance is too low"}}`)
+			return
+		case "model":
+			out.WriteHeader(400)
+			fmt.Fprint(out, `{"error":{"message":"model is not supported"}}`)
+			return
+		}
+	}
+	out.WriteHeader(400)
+	fmt.Fprint(out, `{"error":{"message":"rejected"}}`)
+}
+
+func accountRefreshedResult(t *testing.T, kind string) {
+	wire := &refreshedAccountWire{kind: kind, entered: make(chan struct{}), release: make(chan struct{}), sent: make(chan string, 8)}
+	server := httptest.NewServer(wire)
+	t.Cleanup(server.Close)
+	p := newAccountProvider(t, "claude", server.URL)
+	designOK(t, os.Remove(p.files["claude-2"].path))
+	file := p.files["claude"]
+	opts := claude.Options(file.auth)
+	opts.URL, opts.TokenURL, opts.QuotaURL, opts.Now = server.URL+"/model", server.URL+"/token", "", p.now
+	file.current = codex.NewClient(file.auth, opts)
+	ctx, cancel := context.WithCancel(contractContext(t))
+	req := codex.Request{Provider: "claude", Model: "second", CacheKey: "second"}
+	done := make(chan accountReply, 1)
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		response, err := p.Complete(ctx, req)
+		done <- accountReply{response, err}
+	}()
+	t.Cleanup(func() { cancel(); <-finished })
+	select {
+	case <-wire.entered:
+	case <-ctx.Done():
+		t.Fatal("second request did not start")
+	}
+	awaitAccountCall(t, wire.sent, "second:Bearer claude-access")
+	_, err := p.Complete(ctx, codex.Request{Provider: "claude", Model: "first", CacheKey: "first"})
+	var rejected *codex.ErrProviderRejected
+	if !errors.As(err, &rejected) || p.state.Accounts["claude"].State != "rejected" {
+		t.Fatal("first request did not record rejection", err)
+	}
+	awaitAccountCall(t, wire.sent, "first:Bearer claude-access")
+	close(wire.release)
+	var reply accountReply
+	select {
+	case reply = <-done:
+	case <-ctx.Done():
+		t.Fatal("refreshed request did not finish")
+	}
+	awaitAccountCall(t, wire.sent, "second:Bearer new-access")
+	checkRefreshedAccount(t, p, wire, reply)
+}
+
+func checkRefreshedAccount(t *testing.T, p *fileProvider, wire *refreshedAccountWire, reply accountReply) {
+	want := map[string]string{"http": "rejected", "failed": "rejected", "credit": "exhausted", "model": "exhausted", "completed": "active"}[wire.kind]
+	state := readStateFile(t, p.statePath).Accounts["claude"]
+	if state.State != want || p.state.Accounts["claude"] != state {
+		t.Fatal("new credential outcome was hidden by an older rejection", wire.kind, state, reply)
+	}
+	if want == "active" {
+		if reply.err != nil || reply.response.Status != "completed" {
+			t.Fatal("new credential success was lost", reply)
+		}
+		return
+	}
+	if want == "rejected" {
+		info, err := os.Stat(p.files["claude"].path)
+		designOK(t, err)
+		if !p.files["claude"].deniedStamp.Equal(info.ModTime()) {
+			t.Fatal("new rejection did not bind to refreshed credentials")
+		}
+	} else if state.Until != p.now().Add(time.Hour).Format(time.RFC3339) || !strings.HasPrefix(state.Reason, map[string]string{"credit": "credit: ", "model": "model_unsupported: "}[wire.kind]) {
+		t.Fatal("new credential exhaustion was lost", state)
+	}
+	j := liveJudge{dir: p.dir, settings: &config.Judge{Provider: "claude", Model: "second"}, provider: p}
+	if j.Ready() {
+		t.Fatal("denied account was advertised as ready")
+	}
+	_, err := p.Complete(contractContext(t), codex.Request{Provider: "claude", Model: "second"})
+	if err == nil {
+		t.Fatal("denied account sent another request")
+	}
+	select {
+	case call := <-wire.sent:
+		t.Fatal("new credential outcome did not stop another send", call)
+	default:
+	}
+}
+
 func accountRejectedScreen(t *testing.T) {
 	f, screen := newJudgeScreen(t)
 	checkJudgeScreenBase(t, screen, true)

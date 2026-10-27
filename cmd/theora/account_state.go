@@ -249,7 +249,7 @@ func providerReasoning(input []codex.Item, provider string, switched bool) []cod
 	return items
 }
 
-func (p *fileProvider) markAccountActive(provider, key string) {
+func (p *fileProvider) markAccountActive(provider, key string, result codex.Response, version uint64) {
 	changed := false
 	p.mu.Lock()
 	defer func() {
@@ -259,7 +259,7 @@ func (p *fileProvider) markAccountActive(provider, key string) {
 		}
 	}()
 	state := p.state.Accounts[key]
-	if state.State == "active" || state.State == "rejected" {
+	if state.State == "active" || p.keepAccountRejection(key, result, version) {
 		return
 	}
 	// A late success must not clear a still-valid credit exhaustion (§8.4).

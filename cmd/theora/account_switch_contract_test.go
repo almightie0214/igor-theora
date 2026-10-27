@@ -247,6 +247,9 @@ func caseFileProviderSwitchesOnRejected(t *testing.T) {
 	t.Run("sent credentials across account switches", accountSentUses)
 	t.Run("late token exchange rejection", accountLateTokenRejection)
 	t.Run("cancellation leaves account state", accountCanceledState)
+	for _, kind := range []string{"http", "failed", "credit", "model", "completed"} {
+		t.Run("refreshed concurrent result "+kind, func(t *testing.T) { accountRefreshedResult(t, kind) })
+	}
 	t.Run("late success keeps the new rejection", func(t *testing.T) {
 		checkLateAccountRejection(t, false, "completed", true)
 	})

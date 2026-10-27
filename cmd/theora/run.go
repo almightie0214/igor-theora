@@ -415,18 +415,30 @@ func (p *fileProvider) selectedClient(ctx context.Context, name string) (*codex.
 	if name == "" {
 		name = "codex"
 	}
-	file, key, blocked := p.nextAccount(name, "", nil)
-	if file == nil {
-		if blocked.usage {
-			return nil, name, &codex.ErrAccountExhausted{Until: blocked.until}
+	tried := make(map[string]bool)
+	var lastErr error
+	lastKey := name
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, lastKey, err
 		}
-		return nil, name, &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", name, name)}
-	}
-	client, err := p.loadClient(name, file)
-	if err == nil {
+		file, key, _ := p.nextAccount(name, "", tried)
+		if file == nil {
+			if lastErr != nil {
+				return nil, lastKey, lastErr
+			}
+			return nil, name, &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", name, name)}
+		}
+		client, err := p.loadClient(name, file)
+		if err != nil {
+			// Setup and catalog reads need any connected account, not only the first file (§8.4).
+			tried[key+"\x00"] = true
+			lastErr, lastKey = err, key
+			continue
+		}
 		p.updateUserAgent(ctx, name, file)
+		return client, key, nil
 	}
-	return client, key, err
 }
 
 // Serializes initialization and Reload, which can wait for a refresh, without holding up another account's selection.
