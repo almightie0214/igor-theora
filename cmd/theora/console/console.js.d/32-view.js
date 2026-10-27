@@ -41,8 +41,7 @@ async function settingsScreen(serial,redraw) {
  if (state.settings && !state.settingsDirty && !state.loginPending && route==='/settings/notify' && !redraw) {
   const data=await get('/api/settings');
   if(serial!==state.serial)return;
-  state.settings.telegram=data.telegram;updateRetroStatus(data.retro);
-  $('telegram-state').innerHTML=V.telegramState(data.telegram);
+  updateRetroStatus(data.retro);
   state.settingsDirty=false;
   return;
  }

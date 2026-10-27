@@ -31,7 +31,7 @@ for(const tab of ['accounts','roles','execution','notify','mcp','chat','theme'])
 render(V.accountDialog());render(V.retroStartDialog(12));render(V.retroStartModels(data,target));
 const folderForm=render(V.folderForm());
 assert.equal(folderForm.querySelector('#folder-path').textContent,english?'Choose a folder':'폴더를 고르세요');
-render(V.telegramState({}));render(V.retroStatus({configured:false,every:'off'}));
+render(V.retroStatus({configured:false,every:'off'}));
 render(V.judgeKeyCard({key:false,enabled:false}));
 for(const state of ['active','exhausted','rejected','idle'])render(V.accountBadge({...account,state,until:'2030-01-01T00:00:00Z'}));
 render(V.accountBadge({...account,state:'exhausted',reason:'credit: empty'}));

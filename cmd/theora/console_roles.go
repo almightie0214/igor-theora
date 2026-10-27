@@ -5,8 +5,23 @@ import (
 	"encoding/json"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func consoleRoleName(code, value string) string {
+	name := map[string]string{
+		"designer": "설계자", "implementer": "구현자", "reviewer": "검토자", "maestro": "조율자",
+		"briefer": "보고자", "curator": "정리자", "retro": "회고자", "checker": "착륙 확인", "librarian": "사서",
+		"implement": "구현자", "review": "검토자", "design": "설계자", "design_review": "검토자",
+		"brief": "보고자", "curate": "정리자", "check": "착륙 확인", "grade": "심판", "goal_review": "검토자",
+		"gate": "Gate", "merge": "조율자", "watch": "감시",
+	}[value]
+	if name == "" {
+		return value
+	}
+	return lang.Text(code, name)
+}
 
 func consoleRoleLists(roles config.Roles) map[string][]config.Role {
 	return map[string][]config.Role{

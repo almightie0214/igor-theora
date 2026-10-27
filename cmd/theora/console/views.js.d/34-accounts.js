@@ -10,9 +10,6 @@ export function retroStartModels(settings,current) {
   return keys.length?`<optgroup label="${esc(providerName(provider))}">${keys.map(key=>`<option value="${esc(key)}" ${key===selected?'selected':''}>${esc(key.slice(provider.length+1))}</option>`).join('')}</optgroup>`:'';
  }).join('');
 }
-export function telegramState(telegram) {
- return `<p>${t('연결된 chat: {0}',telegram.chat_title?`<span data-user>${esc(telegram.chat_title)}</span>`:t('없음'))}</p><p>${t('연결 대기: {0}',telegram.pending?.chat_title?`<span data-user>${esc(telegram.pending.chat_title)}</span>`:t('없음'))}</p>${actionButton(t('이 chat 연결'),'telegram-bind',telegram.pending?'':'disabled')}${actionButton(t('테스트 메시지'),'telegram-test',telegram.chat_title?'':'disabled')}${actionButton(t('연결 해제'),'telegram-unbind',telegram.configured?'':'disabled')}<p class="warning">${esc(telegram.error)}</p>`;
-}
 export function accountRow(a,credits={},portalLogins={}) {
  const attrs=`data-provider="${esc(a.provider)}" data-account="${esc(a.key)}"`;
  const tokenAt=String(a.expires_at??'');

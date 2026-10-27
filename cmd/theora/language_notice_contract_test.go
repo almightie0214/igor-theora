@@ -27,93 +27,25 @@ func TestLanguageNotice(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	designOK(t, lang.Save(home, "en"))
-	t.Run("Telegram delivery", func(t *testing.T) { checkNoticeDelivery(t, home) })
-	t.Run("analysis delivery", checkNoticeAnalysis)
+	t.Run("inbox language", checkNoticeDelivery)
+	t.Run("running stage names", checkNoticeRoleNames)
 	t.Run("ready inbox", checkNoticeReadyInbox)
-	t.Run("old approval cards", func(t *testing.T) { checkNoticeApprovals(t, home) })
 	for _, code := range []string{"ko", "en"} {
 		t.Run("retro "+code, func(t *testing.T) { checkNoticeRetro(t, home, code) })
 	}
 }
 
-func checkNoticeDelivery(t *testing.T, home string) {
-	testHome(t)
-	b, s, api := newTelegramTest(t)
-	telegramBind(t, b, s)
-	_, blocking := telegramAsked(t, s)
-	telegramEscalate(t, s)
-	designOK(t, s.AppendEvent(t.Context(), blocking, "note", `{"maestro":"limit reached"}`, time.Now()))
-	newRunRequest(t, s, graph.TaskRef{GoalID: "g", ID: "t"}, []string{"echo", "사용자 인자"}, "사용자 사유")
-	assistantConsoleAsk(t, s, time.Now())
-	at := time.Now()
-	_, err := s.MergeQuota(t.Context(), "claude", store.Quota{Windows: []store.QuotaWindow{{Label: "1주 · 모델", UsedPercent: 20, ResetsAt: at.Add(time.Hour)}}}, at)
-	designOK(t, err)
-	added, err := s.AddBriefing(t.Context(), 42, 100, "사용자 질문", at.Add(-11*time.Minute))
-	designOK(t, err)
-	if !added {
-		t.Fatal("briefing not admitted")
-	}
-	designOK(t, b.notify(t.Context(), s))
-	b.accept(t.Context(), s, b.session, telegramUpdate{Message: &telegramMessage{ID: 101, Chat: telegramChat{ID: 42}, Text: "/status"}})
-	b.accept(t.Context(), s, b.session, telegramUpdate{Message: &telegramMessage{ID: 102, Chat: telegramChat{ID: 42}, Text: "/help"}})
-	for _, prefix := range []string{"❓", "🧭", "🔧", "🔐"} {
-		if !telegramSent(api, prefix) {
-			t.Fatalf("missing %s delivery: %v", prefix, api.sends)
-		}
-	}
-	for _, sent := range api.sends {
-		text := sent["text"].(string)
-		for _, user := range []string{"사용자 인자", "사용자 사유", "사람 선택", "어느 쪽?\n질문 원문", "어느 쪽?", "외부 내용\n  확인"} {
-			text = strings.ReplaceAll(text, user, "USER")
-		}
-		logNoKorean(t, text)
-	}
-	if !strings.Contains(api.sends[len(api.sends)-2]["text"].(string), "Inbox") {
-		t.Fatal("status response missing", api.sends)
-	}
-	t.Run("running stage names", func(t *testing.T) {
-		t.Cleanup(func() { designOK(t, lang.Save(home, "en")) })
-		for _, tc := range []struct{ code, implementer, merger string }{
-			{"ko", "구현자", "조율자"},
-			{"en", "Implementer", "Maestro"},
-		} {
-			designOK(t, lang.Save(home, tc.code))
-			b, s, _ := newTelegramTest(t)
-			telegramBind(t, b, s)
-			ref, _ := telegramAsked(t, s)
-			transitionTask(t, s, ref, graph.Event{Kind: graph.Answer})
-			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-			seedRun(t, s, "implement", 2)
-			goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g2","title":"goal","spec":"spec","tasks":[{"id":"merge","title":"merge","spec":"spec","touches":["m.txt"]}]}`))
-			designOK(t, err)
-			designOK(t, s.AddGoal(t.Context(), goal, tasks, edges))
-			mergeRef := graph.TaskRef{GoalID: "g2", ID: "merge"}
-			transitionTask(t, s, mergeRef, graph.Event{Kind: graph.AttemptStarted})
-			_, err = s.StartRun(t.Context(), store.Run{GoalID: "g2", TaskID: "merge", Attempt: 1, Round: 2, Stage: "merge", StartedAt: time.Now()})
-			designOK(t, err)
-			status, err := telegramStatus(t.Context(), s, b.project, time.Now())
-			designOK(t, err)
-			if consoleRoleName(tc.code, "implement") != tc.implementer || consoleRoleName(tc.code, "merge") != tc.merger ||
-				!strings.Contains(status, tc.implementer+" r2") || !strings.Contains(status, tc.merger+" r2") || strings.Contains(status, " implement ") || strings.Contains(status, " merge ") {
-				t.Fatal(status)
-			}
-		}
-	})
-	rows, err := s.UnsentBriefings(t.Context(), 42, at.Add(time.Hour))
-	designOK(t, err)
-	if len(rows) != 0 {
-		t.Fatal("timeout not recorded", rows)
-	}
-	briefEngineState(t, b, true)
-	for id := int64(201); id <= 203; id++ {
-		_, err := s.AddBriefing(t.Context(), 42, id, "question", time.Now())
-		designOK(t, err)
-	}
-	b.accept(t.Context(), s, b.session, telegramUpdate{Message: &telegramMessage{ID: 204, Chat: telegramChat{ID: 42}, Text: "another question", Reply: &telegramMessage{ID: 999}}})
-	logNoKorean(t, api.sends[len(api.sends)-1]["text"].(string))
+func checkNoticeDelivery(t *testing.T) {
+	_, s := projectStore(t)
+	ref := seedTask(t, s)
+	consoleNeedsInput(t, s, ref, "Which?", 1)
+	newRunRequest(t, s, ref, []string{"echo", "사용자 인자"}, "사용자 사유")
 	data := consoleData{Engine: consoleRow{"state": "stopped", "stopped_at": "now", "stop_reason": "exit", "last_exit": 1, "restarts": 2}}
 	consoleSystemInbox(&data)
 	designOK(t, consoleRunRequestInbox(t.Context(), s, &data, []graph.Task{{GoalID: "g", ID: "t", Seq: 5, Title: "사용자 제목"}}, nil))
+	if len(data.Inbox) != 2 || data.Inbox[1]["title"] != "🔧 Command approval T-5 | 사용자 제목" || data.Inbox[1]["text"] != "사용자 사유" || !strings.Contains(fmt.Sprint(data.Inbox[1]["argv"]), "사용자 인자") {
+		t.Fatal("inbox lost translated labels or user content", data.Inbox)
+	}
 	for _, row := range data.Inbox {
 		text := fmt.Sprint(row["title"], row["text"])
 		text = strings.NewReplacer("사용자 제목", "USER", "사용자 사유", "USER").Replace(text)
@@ -121,27 +53,17 @@ func checkNoticeDelivery(t *testing.T, home string) {
 	}
 }
 
-func checkNoticeAnalysis(t *testing.T) {
-	testHome(t)
-	b, s, api := newTelegramTest(t)
-	telegramBind(t, b, s)
-	turn, _ := handoverNoticeStart(t, b, s)
-	designOK(t, s.SaveTelegramMessage(t.Context(), store.TelegramMessage{Key: fmt.Sprintf("handover-told:%d", turn.ID), SentAt: time.Now()}))
-	designOK(t, s.AnswerDesignTurn(t.Context(), turn.ID, 0, "분석 원문\n"+strings.Repeat("analysis ", 600), store.DesignTurnMeta{}, time.Now()))
-	designOK(t, b.notify(t.Context(), s))
-	found := false
-	for _, sent := range api.sends {
-		text := sent["text"].(string)
-		logNoKorean(t, strings.NewReplacer("사람 선택", "USER", "분석 원문", "USER").Replace(text))
-		if strings.HasPrefix(text, "🧭 T-5") {
-			found = true
-			if len([]rune(text)) != 4000 || !strings.Contains(text, "분석 원문") || !strings.Contains(strings.ToLower(text), "console") {
-				t.Fatal("analysis lost authored text or console guidance", text)
-			}
+func checkNoticeRoleNames(t *testing.T) {
+	for _, tc := range []struct{ code, implementer, merger string }{
+		{"ko", "구현자", "조율자"},
+		{"en", "Implementer", "Maestro"},
+	} {
+		if got := consoleRoleName(tc.code, "implement"); got != tc.implementer {
+			t.Fatalf("%s implement: %q, want %q", tc.code, got, tc.implementer)
 		}
-	}
-	if !found {
-		t.Fatal("analysis not sent", api.sends)
+		if got := consoleRoleName(tc.code, "merge"); got != tc.merger {
+			t.Fatalf("%s merge: %q, want %q", tc.code, got, tc.merger)
+		}
 	}
 }
 
@@ -157,86 +79,6 @@ func checkNoticeReadyInbox(t *testing.T) {
 	text := data.Inbox[0]["text"].(string)
 	title := data.Inbox[0]["title"].(string)
 	logNoKorean(t, strings.ReplaceAll(text, title, "USER"))
-}
-
-func checkNoticeApprovals(t *testing.T, home string) {
-	for _, kind := range []string{"task", "assistant"} {
-		for _, word := range []string{"승인", "approve", "承認", "批准", "核准", "clipped"} {
-			t.Run(kind+"/"+word, func(t *testing.T) { checkNoticeApproval(t, home, kind, word) })
-		}
-	}
-}
-
-func checkNoticeApproval(t *testing.T, home, kind, word string) {
-	sentCode := "ko"
-	if word == "批准" {
-		sentCode = "en"
-	} else if word == "核准" {
-		sentCode = "ja"
-	}
-	designOK(t, lang.Save(home, sentCode))
-	b, s, api := newTelegramTest(t)
-	telegramBind(t, b, s)
-	var seq, run int64
-	ref := graph.TaskRef{GoalID: "g", ID: "t"}
-	if kind == "task" {
-		telegramGateBlocked(t, s)
-		reason := "reason"
-		if word == "clipped" {
-			reason = strings.Repeat("x", 4100)
-		}
-		seq = newRunRequest(t, s, ref, []string{"echo", "hello"}, reason).Seq
-	} else {
-		_, _, run = assistantConsoleAsk(t, s, time.Now())
-	}
-	designOK(t, b.notify(t.Context(), s))
-	card, message := noticeApprovalCard(t, api, kind)
-	if word == "clipped" && kind == "assistant" {
-		card = telegramAssistantConsole
-	}
-	designOK(t, lang.Save(home, "en"))
-	reply := word
-	if word == "clipped" {
-		reply = "approve"
-	}
-	b.accept(t.Context(), s, b.session, telegramUpdate{Message: &telegramMessage{ID: 200, Chat: telegramChat{ID: 42}, Text: reply, Reply: &telegramMessage{ID: message, Text: card}}})
-	approved := false
-	if kind == "task" {
-		requests, err := s.RunRequests(t.Context(), ref)
-		designOK(t, err)
-		for _, request := range requests {
-			if request.Seq == seq {
-				approved = request.Approval != nil && *request.Approval
-			}
-		}
-	} else {
-		decision, err := s.AssistantDecision(t.Context(), run, 1)
-		designOK(t, err)
-		approved = decision == "allow"
-	}
-	if approved != (word != "clipped") {
-		t.Fatal("wrong approval outcome", approved, api.sends)
-	}
-	response := api.sends[len(api.sends)-1]["text"].(string)
-	logNoKorean(t, strings.ReplaceAll(response, word, "USER"))
-	if word == "clipped" && !strings.Contains(strings.ToLower(response), "console") {
-		t.Fatal("clipped card did not direct to console", response)
-	}
-}
-
-func noticeApprovalCard(t *testing.T, api *telegramFixture, kind string) (string, int64) {
-	var card string
-	var message int64
-	for i, sent := range api.sends {
-		text := sent["text"].(string)
-		if kind == "task" && strings.HasPrefix(text, "🔧") || kind == "assistant" && strings.HasPrefix(text, "🔐") {
-			card, message = text, int64(i+1)
-		}
-	}
-	if card == "" {
-		t.Fatal("approval card missing", api.sends)
-	}
-	return card, message
 }
 
 func checkNoticeRetro(t *testing.T, home, code string) {

@@ -101,11 +101,11 @@ Task가 질문으로 멈추면 콘솔 받은편지함 또는 `task answer <goal>
 
 ## 신뢰 경계
 
-모델의 파일 도구는 자기 worktree 밖을 읽고 쓰지 못하고, 명령 실행은 allowlist argv를 worktree cwd에서 돌린다. **그 명령(`go test` 등)은 사용자 계정의 OS 권한으로 돈다. 샌드박스가 없다.** 그래서 Theora는 자기가 신뢰하는 저장소에서 자기 계정으로 쓰는 도구다. 신뢰하지 않는 코드를 Goal로 주거나 모르는 저장소를 대상으로 하면 그 저장소의 테스트·빌드 스크립트가 사용자 권한으로 실행된다. 기본 연결은 provider API·GitHub(`gh`, release 조회)·통합 브랜치의 Git upstream remote(push·fetch)·설정했을 때 Telegram이고, 설정에서 Jev(`judge`)를 켜면 `api.typesafe.ai` 또는 설정한 `judge.url`로도 Task 자료(제목·spec·경로·finding 요약)를 보낸다. host 목록과 전송 범위는 [§13](docs/core/design/13-security.md)을 따른다. provider 토큰은 `.theora/config/*-auth*.json`과 메모리에만 있고 로그·DB·콘솔 응답에 없다.
+모델의 파일 도구는 자기 worktree 밖을 읽고 쓰지 못하고, 명령 실행은 allowlist argv를 worktree cwd에서 돌린다. **그 명령(`go test` 등)은 사용자 계정의 OS 권한으로 돈다. 샌드박스가 없다.** 그래서 Theora는 자기가 신뢰하는 저장소에서 자기 계정으로 쓰는 도구다. 신뢰하지 않는 코드를 Goal로 주거나 모르는 저장소를 대상으로 하면 그 저장소의 테스트·빌드 스크립트가 사용자 권한으로 실행된다. 기본 연결은 provider API·GitHub(`gh`, release 조회)·통합 브랜치의 Git upstream remote(push·fetch)이고, 설정에서 Jev(`judge`)를 켜면 `api.typesafe.ai` 또는 설정한 `judge.url`로도 Task 자료(제목·spec·경로·finding 요약)를 보낸다. host 목록과 전송 범위는 [§13](docs/core/design/13-security.md)을 따른다. provider 토큰은 `.theora/config/*-auth*.json`과 메모리에만 있고 로그·DB·콘솔 응답에 없다.
 
 ## 설정과 문서
 
-설정은 `.theora/config/theora.json` 하나다 (역할별 provider·model, limits, tools). 콘솔 설정 페이지가 같은 파일을 고친다. Telegram은 선택이며 콘솔 설정에서 넣는다.
+설정은 `.theora/config/theora.json` 하나다 (역할별 provider·model, limits, tools). 콘솔 설정 페이지가 같은 파일을 고친다. 기기별 push는 콘솔 알림 설정에서 켠다.
 
 `theora gate [--all] --project "<프로젝트 절대 경로>"`는 현재 tree의 gate 파일을 설정 파일 없이도 실행하고 명령별 argv·exit code·stdout·stderr를 출력한다. 순서대로 실행해 첫 실패에서 멈추며, 모두 통과하면 exit 0, 명령 실패는 1, 파일이 없으면 `검사 없음` 안내와 exit 0, 형식이 틀리면 2다. gate에 affected가 정의돼 있으면 기본은 영향받는 패키지만 테스트하고 `--all`은 전체를 테스트한다. 엔진은 시작 시 통합 브랜치 head의 gate를 검증하고 후보 tree는 base commit의, 병합 tree는 새 head의 gate로 검사한다. 이 저장소의 gate는 Go build·vet·영향받는 패키지 test와 structurecheck(구조·gofmt)·uicheck를 실행한다.
 

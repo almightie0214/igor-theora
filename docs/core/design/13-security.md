@@ -10,7 +10,7 @@ Theora는 신뢰하는 저장소에만 쓴다. 파일 도구의 루트 경계와
 
 Theora는 사용자의 작업 tree를 임의 수정하지 않는다. 예외는 checkout된 main의 ff-only 전진([§4.3-6-5](04-execution.md))과 project add가 대상 파일의 index를 맞추는 동작·대상 파일 commit의 원격 게시([§10](10-cli.md))이다. git stderr 원문은 오류에 싣지 않고 고정 문구와 대조한 원인 이름(config_unreadable·permission_denied·worktree_incomplete·lock_held·object_missing·not_repository·unknown, 네트워크는 auth_failed·repository_not_found·network_unreachable)만 붙인다. clone 주소도 오류에 싣지 않는다. git 실행 경계의 정본은 [§9](09-git.md)이다.
 
-**사람의 명령 승인.** bound private chat·로컬 콘솔·CLI에서 사람이 argv JSON 원문을 보고 결정한 명령만 받는다. engine은 attempt worktree에서 셸 없이 그 argv를 그대로 실행하며 run_allow는 적용하지 않는다. 이 경로에서는 사람이 허용 목록이다. argv는 로그·note에 그대로 남으므로 토큰을 넣지 않으며 사람이 이를 보고 거부해야 한다. implementer의 직접 명령 정책을 바꾸는 승인이 아니다. 승인·실행 동작은 §4·§7을 따른다.
+**사람의 명령 승인.** 로컬 콘솔·CLI에서 사람이 argv JSON 원문을 보고 결정한 명령만 받는다. engine은 attempt worktree에서 셸 없이 그 argv를 그대로 실행하며 run_allow는 적용하지 않는다. 이 경로에서는 사람이 허용 목록이다. argv는 로그·note에 그대로 남으므로 토큰을 넣지 않으며 사람이 이를 보고 거부해야 한다. implementer의 직접 명령 정책을 바꾸는 승인이 아니다. 승인·실행 동작은 §4·§7을 따른다.
 
 **외부 도구.** 자동 엔진의 호스팅 CLI는 `gh`(auth status, issue create·edit·comment·close)다. upstream과 `GitHubRepo` 주소 판정을 먼저 통과한 뒤 gh 탐색·인증이 성공해야 연결되며, issue 사본은 gh 기본 저장소에 쓴다(§9.5). 조회·push 주소가 다른 원격이나 로컬 origin 등 `not_github`는 gh를 확인하지 않는다. Git과 gh는 `gitops.Executable`로 탐색하며, 실행 파일이 없으면 `RefreshPath`가 레지스트리 시스템·사용자 Path에서 기존 PATH에 없는 폴더만 뒤에 더한 뒤 다시 찾는다. 실행 중 설치된 도구를 찾되 기존 명령 우선순위는 바꾸지 않는다. `gh_missing`·`gh_login`인 참가 프로젝트에만 설치·`gh auth login` 안내와 다시 확인을 제공하며, `no_upstream`·`not_github`는 안내하거나 갱신마다 재판정하지 않는다. Theora가 설치하거나 로그인을 대신하지 않는다. force push는 허용하지 않는다. 모델 CLI는 로그인에 사용하지 않는다. MCP를 설정하면 아래의 사용자 지정 command/https 연결도 있다. Task의 허용 명령과 사람의 승인 명령은 위의 별도 실행 경계다.
 
@@ -21,7 +21,6 @@ Theora는 사용자의 작업 tree를 임의 수정하지 않는다. 예외는 c
 토큰·API 키 원문은 자체 자격 파일(0600, temp+rename)과 메모리에서만 취급하고 로그·events/DB·오류·stdout·UI 응답에 넣지 않는다. 자격 경로는 프로젝트와 무관한 홈 `~/.theora/config/` 아래다. 홈은 `config.HomeDir()`가 정하며 로그인·로그아웃도 프로젝트 파일을 요구하지 않는다.
 
 - provider의 `<provider>-auth.json`·번호 auth 파일과 API 키 필드·갱신은 [§8.1](08-providers.md)을 따른다.
-- Telegram 봇 토큰은 telegram.json과 메모리에만 두고 provider 토큰과 같은 비노출 규칙을 쓴다. 알림 설정 응답에도 토큰은 없다([§19](19-notify.md)).
 - Web Push의 VAPID 개인 키와 구독 endpoint는 자격 자료다. 로그·오류·공개 응답에 넣지 않으며 전송 실패에는 endpoint나 서비스 응답 본문을 싣지 않는다. 공개 키만 브라우저에 전달한다(§19.9).
 - TypeSafe 키는 typesafe-auth.json의 api_key다. 판정 호출마다 다시 읽고 theora.json·DB·로그에는 넣지 않는다. 키는 1–1,024바이트의 공백 없는 출력 가능한 ASCII만 받아 `GET https://api.typesafe.ai/v1/models`(Bearer, 10초, redirect 금지)로 확인한다. 연결 실패·비200이면 저장하지 않고 상태 코드만 안내하며 200이면 저장한다. judge.url을 지정해도 이 키의 확인은 TypeSafe에 한다. 판정 요청에는 url이 없는 Jev 방식에서만 TypeSafe 키를 보내며 로컬 서버 url과 채팅 provider에는 보내지 않는다. 설정 응답의 judge는 키 유무·enabled·mode·provider·model·로컬 서버 url·ready·unused(판정을 쓰지 않는 기능 id)·TypeSafe 콘솔 링크(console_url)를 준다. 키·토큰 원문은 어느 방식에서도 싣지 않는다. 삭제는 파일이 없어도 성공이며 다음 판정부터 반영한다.
 - MCP 서버 토큰·환경 값은 mcp.json 자격 파일에 둔다. 화면은 token 유무·환경 키 이름을 보이고 원문을 돌려주지 않는다.
@@ -56,7 +55,6 @@ Push 경로의 외부 앱 origin은 공통 Host·Funnel 검사를 통과한 포�
 | Coral | inference.coralbricks.ai Responses(`/v1/responses`)·모델 목록(`/v1/models`)·잔액(`/v1/quota`), Bearer API 키 |
 | Hive | api-cdn.thehive.ai Chat Completions(`/api/v3/chat/completions`)·모델 목록과 API 키 확인(`/api/v3/models`), Bearer API 키. 포털 세션 파일이 있으면 포털 세션 쿠키로 portal-customer-api.thehive.ai의 조직·잔액 |
 | CLI UA 버전 | api.github.com의 releases/latest, §8.1의 로그인·계정별 첫 요청/24시간 검사 |
-| Telegram | telegram.json이 있을 때 api.telegram.org, §19의 polling·발송 |
 | Web Push | HTTPS 기본 포트의 fcm.googleapis.com·updates.push.services.mozilla.com·push.apple.com 및 그 하위 host만, redirect 없이 발송. DNS 결과의 로컬·사설 주소를 거부하고 검사한 주소로 직접 연결한다 (§19.9). |
 | Git 게시 | 참가 프로젝트의 upstream remote에 git fetch·non-force push. 로컬 bare origin이면 네트워크 대신 로컬 저장소다 (§9.4) |
 | GitHub issue 사본 | upstream 주소 판정과 gh 인증을 통과하면 연결된 gh의 기본 저장소 API (§9.5) |

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -12,6 +13,68 @@ import (
 	"testing"
 	"time"
 )
+
+func caseInboxHistoricalHandover(t *testing.T) {
+	testHome(t)
+	for _, result := range []string{"answer", "notice", "error"} {
+		t.Run(result, func(t *testing.T) {
+			testHome(t)
+			dir, s := projectStore(t)
+			ctx, at := t.Context(), time.Now()
+			ref, _ := telegramAsked(t, s)
+			run := telegramEscalate(t, s)
+			key := fmt.Sprintf("handover:%s/%s:%d", ref.GoalID, ref.ID, run)
+			chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "T-5 넘김 분석\n사람 선택"}, at)
+			designOK(t, err)
+			// Existing analyses have a reserved request id that ordinary input cannot create.
+			compareSQL(t, compareDB(t, dir), `UPDATE design_turns SET request_id=? WHERE id=?`, key, turn)
+			read := func() []consoleRow {
+				var found []consoleRow
+				for _, row := range consoleInboxOf(t, s, dir) {
+					if row["kind"] == "handover" {
+						found = append(found, row)
+					}
+				}
+				return found
+			}
+			if rows := read(); len(rows) != 0 {
+				t.Fatal("unfinished analysis in inbox", rows)
+			}
+			text := "원인\n답안"
+			switch result {
+			case "answer":
+				designOK(t, s.AnswerDesignTurn(ctx, turn, 0, text+"\n셋째 줄", store.DesignTurnMeta{}, at))
+			case "notice":
+				text = "분석 안내"
+				designOK(t, s.AnswerDesignTurn(ctx, turn, 0, "", store.DesignTurnMeta{Notice: text}, at))
+			case "error":
+				text = "분석 오류"
+				designOK(t, s.FailDesignTurn(ctx, turn, 0, text, store.DesignTurnMeta{}))
+			}
+			rows := read()
+			if len(rows) != 1 {
+				t.Fatal(rows)
+			}
+			for field, want := range (consoleRow{"chat": float64(chat), "key": key, "goal": "g", "task": "t", "title": "T-5 | task", "text": text, "assistant_name": "Theora"}) {
+				if rows[0][field] != want {
+					t.Fatal(field, rows[0][field], want)
+				}
+			}
+			designOK(t, config.SaveAssistantSettings(settingsPath(), "코리스", "sandbox", nil, 0.8, nil))
+			if rows = read(); len(rows) != 1 || rows[0]["assistant_name"] != "코리스" {
+				t.Fatal("inbox display name did not follow settings", rows)
+			}
+			if result == "answer" {
+				designOK(t, s.DeleteDesignChat(ctx, chat))
+			} else {
+				designOK(t, s.Answer(ctx, ref, "진행", "human"))
+			}
+			if rows = read(); len(rows) != 0 {
+				t.Fatal("deleted or resolved analysis remains in inbox", rows)
+			}
+		})
+	}
+}
 
 func caseInboxLandingCheck(t *testing.T) {
 	testHome(t)
@@ -326,9 +389,13 @@ func consoleInboxEscalateResolves(t *testing.T) {
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	consoleNeedsInput(t, s, ref, "Which branch?", 1)
-	finishConsoleMaestro(t, s, "t", `{"action":"escalate","reason":"Human choice"}`)
+	finishConsoleMaestro(t, s, "t", `{"action":"escalate","to":"human","reason":"Human choice"}`)
+	chats, err := s.DesignChats(t.Context())
+	if err != nil || len(chats) != 0 {
+		t.Fatalf("expected handover without a chat: %+v, %v", chats, err)
+	}
 	handed := consoleInboxOf(t, s, dir)
-	if len(handed) != 2 || handed[0]["kind"] != "needs_input" || handed[1]["kind"] != "maestro" {
+	if len(handed) != 2 || handed[0]["kind"] != "needs_input" || handed[0]["text"] != "Which branch?" || handed[1]["kind"] != "maestro" || handed[1]["text"] != "Human choice" || handed[1]["goal"] != ref.GoalID || handed[1]["task"] != ref.ID {
 		t.Fatalf("handed inbox: %+v", handed)
 	}
 	if err := s.Answer(context.Background(), ref, "use text", "human"); err != nil {

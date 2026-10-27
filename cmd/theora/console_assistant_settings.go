@@ -14,8 +14,6 @@ func (c *consoleControl) assistantSettings(ctx context.Context, route string, da
 	s := target.Store
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.telegram.chatMu.Lock()
-	defer c.telegram.chatMu.Unlock()
 	if route == "/settings/assistant/avatar" || route == "/settings/assistant/avatar/delete" {
 		return c.assistantAvatarSet(route, data)
 	}

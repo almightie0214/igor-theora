@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -64,22 +63,6 @@ func caseExecutionCommandScopes(t *testing.T) {
 	after, err := sa.ExecutionControl(context.Background())
 	if err != nil || before != after {
 		t.Fatal(before, after, err)
-	}
-	bot := newTelegram(context.Background(), a, "", "http://unused.invalid", newConsoleSignals(context.Background()))
-	for _, tc := range []struct {
-		command string
-		keys    []string
-	}{
-		{"/run", []string{"g/a", "g/b", "other/a"}},
-		{"/stop", nil},
-	} {
-		text := bot.messageText(context.Background(), sa, &telegramMessage{Text: tc.command})
-		if !strings.Contains(text, "명령 세대") {
-			t.Fatal(tc.command, text)
-		}
-		selectedConsoleExecution(t, sa, tc.keys...)
-		selectedConsoleExecution(t, sb)
-		awaitSignal(t, wake)
 	}
 }
 
@@ -175,10 +158,6 @@ func caseStatusWithoutControlRow(t *testing.T) {
 	want := "실행 선택: generation=0 auto_start=false · running 0 · paused 0 · waiting 0 · stopping 0 · unselected "
 	if code != 0 || stderr != "" || !strings.HasPrefix(line, want) {
 		t.Fatal(code, out, stderr)
-	}
-	text, err := telegramStatus(context.Background(), s, project, time.Now())
-	if err != nil || strings.SplitN(text, "\n", 2)[0] != line {
-		t.Fatal(text, err)
 	}
 }
 

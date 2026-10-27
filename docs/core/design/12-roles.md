@@ -99,9 +99,7 @@ Maestro는 막힌 Task와 operator tell을 분류하는 슬롯 밖 단일 판단
 
 자동 대상은 closed가 아닌 blocked Task다. 진행 중인 Maestro가 없고 엔진이 새 run을 시작할 수 있을 때 하나를 연다. 현재 막힘 뒤의 판단을 중복 시작하지 않고, tell이 있으면 그 사건 뒤의 답하지 않은 메시지를 판단한다. 시작 note maestro_trigger에는 automatic·message와 message_seq를 기록한다. 부모는 프로세스 감독만 하므로 Maestro를 호출하지 않으며 `RecordMaestroTrigger`는 parent를 거부한다. 저장된 parent trigger run은 이력으로만 읽고 Task 대기 지표에서 제외한다. 실행 중 들어온 tell은 그 run 이후의 새 판단으로 남아 packet snapshot 뒤에 유실되지 않는다. 자동 판단은 Task당 10회, 한 tell에 따른 일반 실패는 3회까지다. provider_unavailable·provider_rejected·interrupted는 tell 실패 횟수에 넣지 않는다. 한도에 닿으면 `maestro: limit reached` note를 남긴다. 새 tell은 새 사건이므로 자동 한도와 구별한다.
 
-TaskHandedOver는 현재 blocked 원인 뒤의 소진되지 않은 human escalate와 limit note 등을 기록에서 판정한다. needs_input 자체를 바로 사람 질문으로 보이지 않는다. 명령 결과나 거부로 소진된 escalate도 새 질문으로 다시 보이지 않는다. 받은편지함·Telegram·브리핑이 막힘 넘김의 같은 bool 판정을 쓰며, 세 면의 Maestro 알림 원천은 `HumanMaestroNotices`다. 이 원천은 사람 대상(to human 또는 생략)이 아닌 escalate의 Action·Text·To만 비우고 같은 알림의 한도는 독립적으로 남긴다. 이전 human escalate 때문에 넘김 판정이 참이어도 최신 designer escalate 본문이 사람에게 나가지 않게 하기 위해서다. Telegram은 추가로 막히지 않은 Task에서 tell 뒤의 Maestro human escalate와 한도도 사건 키별 한 번 보내며 받은편지함·브리핑에는 넣지 않는다(§19).
-
-넘김 분석의 현재 넘김은 별도로 `TaskHandover`가 판정한다. closed 사유가 아닌 blocked Task의 현재 막힘 run 뒤에서 가장 최근 비-consult Maestro run 하나를 고르고, 그 run이 성공한 미소진 human escalate일 때만 그 run id를 돌려준다. 최신 run이 실행 중이거나 reply·answer·retry 등 다른 결과이면 이전 escalate가 있어도 0이다. 한도 도달만 있는 막힘, 닫힌 Goal, 막히지 않은 Task는 제외한다. store의 `MaestroHandover`와 `MaestroHandedOver`는 명령 결과·거부에 따른 소진 조건을 공유하되 기존 bool의 한도 포함 의미는 바꾸지 않는다. 넘김 키는 `handover:<goal>/<task>:<run id>`이며 UI 시작 프로젝트에서 넘김마다 분석 대화 하나를 연다(§20).
+TaskHandedOver는 현재 blocked 원인 뒤의 소진되지 않은 human escalate와 limit note 등을 기록에서 판정한다. needs_input 자체를 바로 사람 질문으로 보이지 않는다. 명령 결과나 거부로 소진된 escalate도 새 질문으로 다시 보이지 않는다. 받은편지함·브리핑이 막힘 넘김의 같은 bool 판정을 쓰며, 두 면의 Maestro 알림 원천은 `HumanMaestroNotices`다. 이 원천은 사람 대상(to human 또는 생략)이 아닌 escalate의 Action·Text·To만 비우고 같은 알림의 한도는 독립적으로 남긴다. 이전 human escalate 때문에 넘김 판정이 참이어도 최신 designer escalate 본문이 사람에게 나가지 않게 하기 위해서다.
 
 #### 스스로 판단하고 사람에게 넘기기
 
@@ -129,19 +127,19 @@ implementer는 승인 명령을 직접 요청할 수 없으며 ask_user로 needs
 
 ### 12.5 Briefer
 
-briefer는 요청이 올 때만 store 사실을 설명하는 Telegram 창구다. 엔진이 새 run을 시작할 수 있고 진행 중인 brief가 없으면 가장 오래된 미완료 요청 하나를 슬롯 밖에서 시작한다. 예약 `theora-briefer/briefer`, stage brief, attempt 0이며 worktree는 없다. provider 장애·거부·중단은 요청을 남기고 그 밖 실패는 error로 기록한다. 사용량은 brief로 따로 집계한다. 요청·답을 저장하는 `briefings` 표도 §3.1의 SQLite 테이블 수 상한에 포함한다.
+briefer는 요청이 올 때 store 사실을 설명한다. 엔진이 새 run을 시작할 수 있고 진행 중인 brief가 없으면 가장 오래된 미완료 요청 하나를 슬롯 밖에서 시작한다. 예약 `theora-briefer/briefer`, stage brief, attempt 0이며 worktree는 없다. provider 장애·거부·중단은 요청을 남기고 그 밖 실패는 error로 기록한다. 사용량은 brief로 따로 집계한다. 요청·답을 저장하는 `briefings` 표도 §3.1의 SQLite 테이블 수 상한에 포함한다.
 
 입력은 `# Briefing`(원문·Now UTC), `# Goal outcomes`(진행 Goal id·제목·summary), `# Snapshot`(열린 Task·Inbox), Engine: running과 run.state JSON·quotas JSON, `# Conversation`(같은 채팅의 최근 24시간·10개, 질문/답 각 1,000자), `# Finish`다. 과거 답보다 현재 store가 우선이며 quota에도 관측 시각이 있다.
 
-답은 질문의 언어가 아니라 `# Language`의 언어로 쓰며 첫 문장은 질문의 직접 답이다. 약 1,500자를 목표로 하고 Telegram은 4,000자에서 자른다. Goal마다 `<goal-id> (<title>)` 아래 summary와 남은 것을 보인다. Task 순서는 사용자 행동 필요 → 막힘/대기(조율자 역할이 처리 중 — 이름은 `# Language`의 화면 역할명) → 진행 중 → 시작 전, done은 개수만이다. 사람 넘김 판정이 된 Inbox 항목만 사용자 행동 필요이며 answer는 이미 내린 결정이다. stage·attempt·round·시간은 막힘 설명이나 질문에 필요할 때만 쓴다.
+답은 질문의 언어가 아니라 `# Language`의 언어로 쓰며 첫 문장은 질문의 직접 답이다. 약 1,500자를 목표로 한다. Goal마다 `<goal-id> (<title>)` 아래 summary와 남은 것을 보인다. Task 순서는 사용자 행동 필요 → 막힘/대기(조율자 역할이 처리 중 — 이름은 `# Language`의 화면 역할명) → 진행 중 → 시작 전, done은 개수만이다. 사람 넘김 판정이 된 Inbox 항목만 사용자 행동 필요이며 answer는 이미 내린 결정이다. stage·attempt·round·시간은 막힘 설명이나 질문에 필요할 때만 쓴다.
 
 task·log·usage는 조회만 한다. tell은 사용자가 명시한 원문 지시를 요청당 최대 세 Task에 전달하고 같은 요청·Task에는 한 번만 기록한다. 시작 전 Task·예약 내부 Task에는 전달하지 않는다. 전달 성공은 실행 성공이 아니다. lifecycle·파일·명령 권한은 없으며 최종 답은 reply로 끝낸다. 막힘 설명은 explain-stuck, 비용·토큰·quota는 usage-briefing skill을 읽되 그 안내가 권한을 늘리지는 않는다.
 
 ### 12.6 Designer
 
-`roles/designer/` 계약은 모든 대화에 사용하며 실행 모델은 입력 snapshot으로만 정한다. designer는 사용자 요청을 관찰 가능한 결과와 확인 방법으로 구체화하고 그에 맞는 `# Language`의 언어로 설계 초안·Goal 카드를 만든다. 요청·직접 관찰·제안을 구별한다. 설계와 등록은 초안으로 하고 직접 Goal을 등록하거나 Task를 구현하지 않으며, 그 밖의 PC 작업은 같은 대화에서 정책 안에서 직접 한다. 첫 턴이 `T-<n> 넘김 분석`이고 `handover.md` 첨부가 있는 대화는 모든 턴에서 grill 대신 handover skill을 따른다. 첨부 전문을 자료로 읽고 코드·설계·로그로 원인을 확인한 뒤 Goal 결과를 가장 잘 지키고 되돌리기 쉬운 지시를 골라 같은 턴에 `theora task tell <goal>/<task> "<지시>"`를 바로 실행한다. 사람이 결정할 일도 이 기준으로 고르고, 사람만 할 수 있는 로그인·결제·비밀 값 입력은 지시와 보고에 적는다. 후속 수정 요청도 고친 지시를 바로 보내며 보낼지 묻지 않는다. 실행 결과를 확인하고 지시 전달 성공과 Task 실행 성공을 구별한다. 답은 네 줄 안팎(목표 400자 이하)의 막힘·원인·보낸 지시 요지·결과이며 굵은 라벨과 인라인 코드를 쓰되 머리글·표·코드 블록·지시 전문·근거 목록·argv는 넣지 않는다. 처리 못 하면 사람의 할 일을 한 줄 더한다. 대상 저장소가 Theora가 아니면 Theora DESIGN·예산·금지어를 강요하지 않고 해당 저장소의 실제 자료를 근거로 쓴다. 다른 프로젝트 전달은 사람이 `다른 프로젝트로 보내기` 버튼으로 보내거나, 사람의 요청을 받은 설계자가 그쪽 사람이 읽을 전달 글을 써 `forward_chat`으로 대화를 열고 답에 링크를 적는다. 사용자가 시키지 않은 전달은 하지 않으며 이슈 생성이나 다른 프로젝트 직접 쓰기로 우회하지 않는다. 설계 결과·동의·초안 저장·결정 카드·독립 review·등록 흐름의 정본은 §20이다.
+`roles/designer/` 계약은 모든 대화에 사용하며 실행 모델은 입력 snapshot으로만 정한다. designer는 사용자 요청을 관찰 가능한 결과와 확인 방법으로 구체화하고 그에 맞는 `# Language`의 언어로 설계 초안·Goal 카드를 만든다. 요청·직접 관찰·제안을 구별한다. 설계와 등록은 초안으로 하고 직접 Goal을 등록하거나 Task를 구현하지 않으며, 그 밖의 PC 작업은 같은 대화에서 정책 안에서 직접 한다. 대상 저장소가 Theora가 아니면 Theora DESIGN·예산·금지어를 강요하지 않고 해당 저장소의 실제 자료를 근거로 쓴다. 다른 프로젝트 전달은 사람이 `다른 프로젝트로 보내기` 버튼으로 보내거나, 사람의 요청을 받은 설계자가 그쪽 사람이 읽을 전달 글을 써 `forward_chat`으로 대화를 열고 답에 링크를 적는다. 사용자가 시키지 않은 전달은 하지 않으며 이슈 생성이나 다른 프로젝트 직접 쓰기로 우회하지 않는다. 설계 결과·동의·초안 저장·결정 카드·독립 review·등록 흐름의 정본은 §20이다.
 
-설계자 계약은 매 턴 쓰는 역할·권한·근거·초안 요청·사용자 선택·reply·초안 id와 revision 유지 규칙을 담고, 상황별 절차는 skill로 나눈다. 초안을 쓰거나 고치거나 저장하거나, `# Review findings`에 답하거나, 등록·리뷰를 제안하기 전에는 `draft`를 읽는다. `draft`는 gate 생성 표, 초안 형식·검사·카드·저장·리뷰 지적·등록 절차를 담는다. 첫 턴이 `retro 카드 <id>`로 시작하면 `retro-card`를 읽어 카드 확인·수정·폐기·채택 경계를 따른다. 초안 요청까지 결과를 묻는 `grill`, 넘김 분석의 `handover`, 요청받은 초안 확인이나 큰 수정 뒤의 `sketch-review` 호출 규칙은 각각 유지한다. 엔진은 skill 호출을 추적하거나 이를 이유로 도구를 거부하지 않으며, `save_draft`의 `ParseGoalSpec` 카드 검증과 등록 전 독립 리뷰 PASS가 등록 경계를 지킨다.
+설계자 계약은 매 턴 쓰는 역할·권한·근거·초안 요청·사용자 선택·reply·초안 id와 revision 유지 규칙을 담고, 상황별 절차는 skill로 나눈다. 초안을 쓰거나 고치거나 저장하거나, `# Review findings`에 답하거나, 등록·리뷰를 제안하기 전에는 `draft`를 읽는다. `draft`는 gate 생성 표, 초안 형식·검사·카드·저장·리뷰 지적·등록 절차를 담는다. 첫 턴이 `retro 카드 <id>`로 시작하면 `retro-card`를 읽어 카드 확인·수정·폐기·채택 경계를 따른다. 초안 요청까지 결과를 묻는 `grill`, 요청받은 초안 확인이나 큰 수정 뒤의 `sketch-review` 호출 규칙은 각각 유지한다. 엔진은 skill 호출을 추적하거나 이를 이유로 도구를 거부하지 않으며, `save_draft`의 `ParseGoalSpec` 카드 검증과 등록 전 독립 리뷰 PASS가 등록 경계를 지킨다.
 
 초안은 `## <번호>. <선택한 언어의 절 이름>` 형식이며 0절은 결과, 1절은 부족한 것이다. 1절의 파일:행은 직접 확인한 사실이어야 한다. main이 움직일 수 있으므로 이전 턴의 인용도 save_draft 전에 다시 확인한다. Markdown과 카드의 결과·Task spec·allowed·touches·deps·brief를 맞추고 필요한 변경 경로를 빠뜨리지 않는다. 완료 조건은 필요한 동작이 없으면 실패할 확인이어야 한다. 여러 Task Goal의 goal-review는 엔진이 붙인다. 검사 체계를 처음 만드는 Task라면 gate 파일 생성도 명시 spec·allowed에 넣고 §6의 명령 표를 따른다.
 
@@ -161,7 +159,7 @@ Goal 카드의 선택 `defect_of`는 착륙한 Task가 약속한 동작이 main�
 
 결정 카드 답의 사용자 요청은 저장된 답 구조의 질문 순서로 답한 질문의 제목·설명, 고른 option id의 label·설명(직접 입력이면 `직접 입력`), 사용자가 덧붙이거나 직접 쓴 글과 답 턴 글을 담는다. 머리에 `설계자가 쓴 질문과 사용자가 고른 선택지다. 사용자는 이것을 읽고 골랐다.`를 명시한다. 사람이 읽고 고른 행동 설명은 그 사람의 허락이므로 카드를 쓴 run의 오염 여부와 무관하게 넣는다. 사용자가 선택한 허락과 외부 자료 노출 여부는 별개의 경계이므로 오염 판정을 이 경계로 쓸 수 없다. 고르지 않은 선택지·추천 표시·설계자 reply 본문·이전 입력은 넣지 않는다. 답 구조가 없는 답 턴은 고른 것을 복원할 수 없으므로 답 턴 글만 쓴다. 일반 입력과 넘김 분석의 판정 요청은 턴 글만 쓴다.
 
-비서 승인 요청은 run이 활성이고 턴이 미답이며 해당 요청의 종료 note가 없을 때 유효하다. 시간 만료나 남은 시간 표시는 두지 않으며 기다리는 동안에도 턴의 `max_run_duration`(기본 2시간)은 흐른다. 사람의 승인·항상·거부(`assistant_decision`, by `human`)와 엔진의 닫음(`assistant_decision`, decision `closed`, by `engine`)은 `DecideAssistantAsk`의 같은 writer transaction에서 기존 종료 기록을 확인하고 없을 때만 기록한다. 먼저 확정된 결과 하나만 남으며 닫음 뒤 사람 결정은 `ErrAssistantAskExpired`, 사람 결정 뒤 호출은 `ErrAssistantAskDecided`다. 엔진은 대상 변경이나 ctx 취소로 대기를 끝낼 때 닫음을 저장하거나 먼저 확정된 사람 결정을 확인한다. 저장 실패는 1초 뒤 재시도하며 기록 없이 대기를 끝내지 않는다. ctx 종료로 기록하지 못한 채 run이 끝나면 run 비활성이 요청을 닫는다. 사람 승인이 먼저여도 실행 직전 대상 변경 검사는 유지하므로 바뀐 대상은 실행하지 않고 `대상이 바뀌었거나 요청이 중단되었다 — 다시 요청한다`로 거절한다. store 대기 목록·읽기 전용 상태 판정과 콘솔·Telegram은 같은 종료 기록과 run·턴 수명을 따르므로 엔진이 대기를 끝낸 요청을 다시 승인할 수 없다. Task 명령 승인도 요청한 Task가 그 막힘에 있는 동안 유효하며 별도 시간 만료는 두지 않는다.
+비서 승인 요청은 run이 활성이고 턴이 미답이며 해당 요청의 종료 note가 없을 때 유효하다. 시간 만료나 남은 시간 표시는 두지 않으며 기다리는 동안에도 턴의 `max_run_duration`(기본 2시간)은 흐른다. 사람의 승인·항상·거부(`assistant_decision`, by `human`)와 엔진의 닫음(`assistant_decision`, decision `closed`, by `engine`)은 `DecideAssistantAsk`의 같은 writer transaction에서 기존 종료 기록을 확인하고 없을 때만 기록한다. 먼저 확정된 결과 하나만 남으며 닫음 뒤 사람 결정은 `ErrAssistantAskExpired`, 사람 결정 뒤 호출은 `ErrAssistantAskDecided`다. 엔진은 대상 변경이나 ctx 취소로 대기를 끝낼 때 닫음을 저장하거나 먼저 확정된 사람 결정을 확인한다. 저장 실패는 1초 뒤 재시도하며 기록 없이 대기를 끝내지 않는다. ctx 종료로 기록하지 못한 채 run이 끝나면 run 비활성이 요청을 닫는다. 사람 승인이 먼저여도 실행 직전 대상 변경 검사는 유지하므로 바뀐 대상은 실행하지 않고 `대상이 바뀌었거나 요청이 중단되었다 — 다시 요청한다`로 거절한다. store 대기 목록·읽기 전용 상태 판정과 콘솔은 같은 종료 기록과 run·턴 수명을 따르므로 엔진이 대기를 끝낸 요청을 다시 승인할 수 없다. Task 명령 승인도 요청한 Task가 그 막힘에 있는 동안 유효하며 별도 시간 만료는 두지 않는다.
 
 거부를 경로 별칭·다른 명령으로 우회하지 않는다. 파일 tool의 되돌리기는 해당 턴 이후 파일이나 디렉터리 링크가 달라지면 건너뛰며 명령 프로세스의 모든 효과를 되돌린다고 약속하지 않는다.
 
@@ -260,7 +258,7 @@ packet 기간은 마지막 성공 retro의 started_at부터 지금, 처음이면
 
 submit_cards는 0–5장, title 1–80자, problem·improvement·effect 각각 1–300자, proposal 1–6,000자, evidence 1–10개다. 각 metric이 입력 Metrics 키이며 value가 소수 둘째 자리까지 같아야 한다. 거절은 tool_error 후 계속하고 빈 배열도 정상 종료다. 관측→숫자→제안 순서로 쓰며 문제는 사용자가 겪는 말, 효과는 비교할 단위로 적는다. 기존 Goal·카드와 겹치면 그 id를 적고 새 해결책을 확정하지 않는다.
 
-카드의 사람용 내용은 `# Language`의 언어로 쓴다. designer가 본문을 고칠 때도 문제·개선·효과의 `**<라벨>.** <내용>` 줄 형식을 지키며 판독에 필요한 문제 줄을 남긴다. 성공 카드의 정본은 `.theora/retro/cards/R<run>.<n>.md`다. status·issue·synced·notified·goal·reason 머리 여섯 줄, `---`, 제목·문제·개선·효과·근거·제안 본문으로 temp+rename한다. 형식 오류·64 KiB 초과는 WARN 후 무시하고 같은 run 카드는 다시 쓰지 않는다. issue는 사본이며 UI·Telegram 노출·동기화는 §19, 카드로 시작한 설계 대화의 버림·등록에 따른 채택은 §20에서 정한다.
+카드의 사람용 내용은 `# Language`의 언어로 쓴다. designer가 본문을 고칠 때도 문제·개선·효과의 `**<라벨>.** <내용>` 줄 형식을 지키며 판독에 필요한 문제 줄을 남긴다. 성공 카드의 정본은 `.theora/retro/cards/R<run>.<n>.md`다. status·issue·synced·notified·goal·reason 머리 여섯 줄, `---`, 제목·문제·개선·효과·근거·제안 본문으로 temp+rename한다. 형식 오류·64 KiB 초과는 WARN 후 무시하고 같은 run 카드는 다시 쓰지 않는다. issue는 사본이며 UI 노출·동기화는 §19, 카드로 시작한 설계 대화의 버림·등록에 따른 채택은 §20에서 정한다.
 
 ### 12.9 판정
 
@@ -306,7 +304,7 @@ worker는 모든 반환 경로에서 serve tree를 Stop하고 worktree를 지운
 
 `Store.AddCheckFix`는 Goal·Task 등록, Goal start와 같은 실행 범위·선행 closure·요청 순서·generation 저장, 확인 run의 `fix_goal` 연결 note를 한 transaction으로 쓴다. 연결이 이미 있으면 아무것도 하지 않으며 reset도 같은 함수를 쓰므로 등록 뒤 사용자가 종료한 선택을 다시 켜지 않는다. id가 무관한 Goal과 충돌하거나 등록·선택이 실패하면 부분 행 없이 남기고 경고와 받은편지함에 등록 실패를 알린다. 수정 Goal이 done이면 설계가 없어도 다시 확인하고 원 설계·이전 실패 항목을 packet에 준다. 이 확인이 다시 fail이면 새 수정 Goal을 만들지 않고 사람에게 넘겨 반복 생성을 막는다.
 
-수정 Task의 implementer·reviewer 실행 입력에는 연결된 확인 run 결과의 항목·판정·이유·증거 이름을 `# Landing check`로 싣는다. 연결 run 조회와 결과 해석은 재확인 checker 입력과 같은 함수를 공유하여 연결 사실의 소유권을 한 곳에 둔다. 새 packet 조립과 이어가는 대화의 round message 양쪽을 같은 실행 경계에서 처리하므로 첫 packet이 재사용되어도 결과를 잃지 않는다. 이미지는 미리 싣거나 파일 경로로 넘기지 않으며, evidence 전용 `Spec.Look`으로 연결된 run 증거 폴더에 있는 `look-<n>.png|jpg|jpeg`를 요청할 때만 읽고 이미지 규칙을 재검사한다. path·url·이미지 바이트·경로 문법은 이 역할의 look에서 거부한다. 확인 알림은 §19.2의 받은편지함에만 보이고 Telegram에는 보내지 않는다.
+수정 Task의 implementer·reviewer 실행 입력에는 연결된 확인 run 결과의 항목·판정·이유·증거 이름을 `# Landing check`로 싣는다. 연결 run 조회와 결과 해석은 재확인 checker 입력과 같은 함수를 공유하여 연결 사실의 소유권을 한 곳에 둔다. 새 packet 조립과 이어가는 대화의 round message 양쪽을 같은 실행 경계에서 처리하므로 첫 packet이 재사용되어도 결과를 잃지 않는다. 이미지는 미리 싣거나 파일 경로로 넘기지 않으며, evidence 전용 `Spec.Look`으로 연결된 run 증거 폴더에 있는 `look-<n>.png|jpg|jpeg`를 요청할 때만 읽고 이미지 규칙을 재검사한다. path·url·이미지 바이트·경로 문법은 이 역할의 look에서 거부한다. 확인 알림은 §19.2의 받은편지함에 보인다.
 
 #### 역할·제출
 

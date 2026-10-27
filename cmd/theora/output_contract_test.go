@@ -341,10 +341,6 @@ func caseHistoricalMaestro(t *testing.T) {
 		if rows := consoleInboxOf(t, s, dir); len(rows) != 0 {
 			t.Fatalf("historical inbox: %+v", rows)
 		}
-		notices, err := telegramCandidates(t.Context(), s, dir)
-		if err != nil || len(notices) != 0 {
-			t.Fatalf("historical Telegram: %+v %v", notices, err)
-		}
 		checkStatusHistory(t, s)
 		events, err := s.Events(t.Context(), id)
 		runs, runErr := s.Runs(t.Context(), ref, nil)

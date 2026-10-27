@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/store"
+	"io"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func checkConsoleChatSharedDefaults(t *testing.T) {
@@ -72,110 +75,104 @@ func checkConsoleChatLabelError(t *testing.T) {
 	}
 }
 
-// A settings writer pauses after its chat snapshot, inside the label callback.
-// Telegram admission must use that same lock, then copy the new defaults instead of the folder just unlabelled.
-func checkConsoleChatTelegramScope(t *testing.T) {
+func checkConsoleChatScopeSerialization(t *testing.T) {
 	testHome(t)
-	t.Run("admission first", checkTelegramScopeAdmission)
-	for _, text := range []string{"hello", "/compact", "/reset"} {
-		t.Run(text, func(t *testing.T) {
-			_, s, c, h := assistantConsole(t)
-			c.wakeEngine = func(string, string) {}
-			ctx := contractContext(t)
-			folder := t.TempDir()
-			labels := map[string]bool{}
-			c.labelLow = func(path string) error { labels[path] = true; return nil }
-			c.unlabelLow = func(path string) error { delete(labels, path); return nil }
-			settings := func(folders string) *httptest.ResponseRecorder {
-				return consolePost(h, "/settings/assistant", `{"mode":"sandbox","folders":`+folders+`,"detect_threshold":0.8}`)
-			}
-			designStatus(t, settings(fmt.Sprintf("[%q]", folder)), 200, "")
-			// A deleted Telegram room must not retain defaults when it is recreated.
-			id, err := s.TelegramChat(ctx, "sandbox", []string{folder}, time.Now())
-			designOK(t, err)
-			chatPost(t, h, "/design/delete", consoleRow{"chat": id}, 200)
-			entered := make(chan bool, 1)
-			hold, release := context.WithCancel(ctx)
-			defer release()
-			c.unlabelLow = func(path string) error {
-				delete(labels, path)
-				if path == folder {
-					held := !c.telegram.chatMu.TryLock()
-					if !held {
-						c.telegram.chatMu.Unlock()
-					}
-					entered <- held
-					<-hold.Done()
-				}
-				return nil
-			}
-			settingsDone := make(chan *httptest.ResponseRecorder, 1)
-			go func() { settingsDone <- settings("[]") }()
-			select {
-			case held := <-entered:
-				if !held {
-					release()
-					<-settingsDone
-					t.Fatal("settings snapshot and labels are not serialized with Telegram")
-				}
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
-			requestDone := make(chan string, 1)
-			go func() {
-				if text == "/reset" {
-					requestDone <- c.telegram.resetChat(ctx, s, time.Now())
-					return
-				}
-				result, handled := c.telegram.assistantRequest(ctx, s, &telegramMessage{ID: 1, Chat: telegramChat{ID: 42}, Text: text}, time.Now())
-				if !handled {
-					result = "not handled"
-				}
-				requestDone <- result
-			}()
-			release()
-			select {
-			case out := <-settingsDone:
-				designStatus(t, out, 200, "")
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
-			select {
-			case result := <-requestDone:
-				want := ""
-				if text == "/reset" {
-					want = "대화 문맥을 초기화했습니다"
-				}
-				if result != want {
-					t.Fatal(result)
-				}
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
-			chats, err := s.DesignChats(ctx)
-			designOK(t, err)
-			if len(chats) != 1 || chats[0].Kind != "telegram" || len(chats[0].Folders) != 0 || labels[folder] {
-				t.Fatal(chats, labels)
-			}
+	t.Run("settings first", checkConsoleSettingsFirst)
+	t.Run("admission first", checkConsoleAdmissionFirst)
+}
 
-		})
+func checkConsoleSettingsFirst(t *testing.T) {
+	_, s, c, h := assistantConsole(t)
+	c.wakeEngine = func(string, string) {}
+	ctx := contractContext(t)
+	folder := t.TempDir()
+	labels := map[string]bool{}
+	c.labelLow = func(path string) error { labels[path] = true; return nil }
+	c.unlabelLow = func(path string) error { delete(labels, path); return nil }
+	chatPost(t, h, "/settings/assistant", consoleRow{"mode": "sandbox", "folders": []string{folder}, "detect_threshold": 0.8}, 200)
+	entered := make(chan struct{})
+	hold, release := context.WithCancel(ctx)
+	defer release()
+	c.unlabelLow = func(path string) error {
+		delete(labels, path)
+		if path == folder {
+			close(entered)
+			<-hold.Done()
+		}
+		return nil
+	}
+	settingsDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		settingsDone <- consolePost(h, "/settings/assistant", `{"mode":"sandbox","folders":[],"detect_threshold":0.8}`)
+	}()
+	awaitSignal(t, entered)
+	if c.mu.TryLock() {
+		c.mu.Unlock()
+		release()
+		awaitScopeResponse(t, ctx, settingsDone)
+		t.Fatal("settings snapshot and labels are not serialized")
+	}
+	requestDone := make(chan *httptest.ResponseRecorder, 1)
+	started := make(chan struct{})
+	go func() {
+		body := &scopeSignalReader{Reader: strings.NewReader(`{"chat":0,"text":"new chat"}`), entered: started}
+		request := httptest.NewRequest("POST", "http://localhost:1234/design/send", body).WithContext(ctx)
+		request.Header.Set("Content-Type", "application/json")
+		out := httptest.NewRecorder()
+		h.ServeHTTP(out, request)
+		requestDone <- out
+	}()
+	awaitSignal(t, started)
+	release()
+	designStatus(t, awaitScopeResponse(t, ctx, settingsDone), 200, "")
+	designStatus(t, awaitScopeResponse(t, ctx, requestDone), 200, "")
+	chats, err := s.DesignChats(ctx)
+	designOK(t, err)
+	if len(chats) != 1 || len(chats[0].Folders) != 0 || labels[folder] {
+		t.Fatal(chats, labels)
 	}
 }
 
-// Pauses the store's first context observation after Telegram loaded defaults, without a production test hook.
+type scopeSignalReader struct {
+	io.Reader
+	once    sync.Once
+	entered chan struct{}
+}
+
+func (r *scopeSignalReader) Read(p []byte) (int, error) {
+	r.once.Do(func() { close(r.entered) })
+	return r.Reader.Read(p)
+}
+
+func awaitScopeResponse(t *testing.T, ctx context.Context, done <-chan *httptest.ResponseRecorder) *httptest.ResponseRecorder {
+	select {
+	case out := <-done:
+		return out
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+		return nil
+	}
+}
+
+// Pause the first store context observation inside the admission lock, after defaults were read.
 type chatReadContext struct {
 	context.Context
+	mu      *sync.Mutex
 	once    sync.Once
 	entered chan struct{}
 	hold    context.Context
 }
 
 func (c *chatReadContext) Done() <-chan struct{} {
-	c.once.Do(func() { close(c.entered); <-c.hold.Done() })
+	if c.mu.TryLock() {
+		c.mu.Unlock()
+	} else {
+		c.once.Do(func() { close(c.entered); <-c.hold.Done() })
+	}
 	return c.Context.Done()
 }
-func checkTelegramScopeAdmission(t *testing.T) {
-	testHome(t)
+
+func checkConsoleAdmissionFirst(t *testing.T) {
 	_, s, c, h := assistantConsole(t)
 	c.wakeEngine = func(string, string) {}
 	ctx := contractContext(t)
@@ -186,44 +183,32 @@ func checkTelegramScopeAdmission(t *testing.T) {
 	chatPost(t, h, "/settings/assistant", consoleRow{"mode": "sandbox", "folders": []string{folder}, "detect_threshold": 0.8}, 200)
 	hold, release := context.WithCancel(ctx)
 	defer release()
-	read := &chatReadContext{Context: ctx, entered: make(chan struct{}), hold: hold}
-	inputDone := make(chan string, 1)
+	read := &chatReadContext{Context: ctx, mu: &c.mu, entered: make(chan struct{}), hold: hold}
+	inputDone := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		out, _ := c.telegram.assistantRequest(read, s, &telegramMessage{ID: 1, Chat: telegramChat{ID: 42}, Text: "hello"}, time.Now())
+		req := httptest.NewRequest("POST", "http://localhost:1234/design/send", strings.NewReader(`{"chat":0,"text":"new chat"}`)).WithContext(read)
+		req.Header.Set("Content-Type", "application/json")
+		out := httptest.NewRecorder()
+		h.ServeHTTP(out, req)
 		inputDone <- out
 	}()
 	select {
 	case <-read.entered:
 	case out := <-inputDone:
-		t.Fatal(out)
+		t.Fatal("admission did not hold scope lock", out.Body.String())
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
-	}
-	if c.telegram.chatMu.TryLock() {
-		c.telegram.chatMu.Unlock()
-		release()
-		<-inputDone
-		t.Fatal("Telegram defaults read is outside the scope/label boundary")
 	}
 	settingsDone := make(chan *httptest.ResponseRecorder, 1)
+	started := make(chan struct{})
 	go func() {
+		close(started)
 		settingsDone <- consolePost(h, "/settings/assistant", `{"mode":"sandbox","folders":[],"detect_threshold":0.8}`)
 	}()
+	awaitSignal(t, started)
 	release()
-	select {
-	case out := <-inputDone:
-		if out != "" {
-			t.Fatal(out)
-		}
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	select {
-	case out := <-settingsDone:
-		designStatus(t, out, 200, "")
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	designStatus(t, awaitScopeResponse(t, ctx, inputDone), 200, "")
+	designStatus(t, awaitScopeResponse(t, ctx, settingsDone), 200, "")
 	chats, err := s.DesignChats(ctx)
 	designOK(t, err)
 	if len(chats) != 1 || len(chats[0].Folders) != 1 || chats[0].Folders[0] != folder || !labels[folder] {
