@@ -45,7 +45,7 @@ func caseConsoleWriteSourceBoundary(t *testing.T) {
 	for _, path := range []string{"/settings/limits", "/project/add", "/engine/wake"} {
 		body := `{"path":` + string(target) + `}`
 		if path == "/settings/limits" {
-			body = `{"max_parallel_tasks":3,"compaction_percent":50}`
+			body = `{"max_parallel_tasks":3,"compaction_percent":50,"run_idle_timeout":"30m"}`
 		}
 		if path == "/engine/wake" {
 			body = `{}`
@@ -57,13 +57,13 @@ func caseConsoleWriteSourceBoundary(t *testing.T) {
 			t.Fatal(path, "repeated source", out.Code, out.Body)
 		}
 	}
-	if out := projectRequest(h, "POST", "/settings/limits?project="+strings.Repeat("0", 64), "application/json", `{"max_parallel_tasks":3,"compaction_percent":50}`); out.Code != 400 {
+	if out := projectRequest(h, "POST", "/settings/limits?project="+strings.Repeat("0", 64), "application/json", `{"max_parallel_tasks":3,"compaction_percent":50,"run_idle_timeout":"30m"}`); out.Code != 400 {
 		t.Fatal("unknown source", out.Code, out.Body)
 	}
-	if out := projectRequest(h, "POST", "/settings/limits?project="+current+"&days=7", "application/json", `{"max_parallel_tasks":3,"compaction_percent":50}`); out.Code != 400 {
+	if out := projectRequest(h, "POST", "/settings/limits?project="+current+"&days=7", "application/json", `{"max_parallel_tasks":3,"compaction_percent":50,"run_idle_timeout":"30m"}`); out.Code != 400 {
 		t.Fatal("extra query", out.Code, out.Body)
 	}
-	if out := projectRequest(h, "POST", "/settings/limits?project="+current, "application/json", `{"max_parallel_tasks":3,"compaction_percent":50}`); out.Code != 200 {
+	if out := projectRequest(h, "POST", "/settings/limits?project="+current, "application/json", `{"max_parallel_tasks":3,"compaction_percent":50,"run_idle_timeout":"30m"}`); out.Code != 200 {
 		t.Fatal("current source", out.Code, out.Body)
 	}
 	// A remove by list name would succeed if the source boundary let the request through, so 400 is the boundary itself.
@@ -504,18 +504,28 @@ func caseSaveLimitsKeepsOtherKeys(t *testing.T) {
 	dir, _, c, h := limitsConsole(t)
 	path := settingsFileIn("theora.json")
 	original := `{"roles": {"implementer": {"provider":"codex","model":"custom","effort":"high"}}, "limits": {"max_attempts": 7}, "tools": {"run_idle_timeout": "45m"}}`
+	if settings, err := consoleSettings(dir); err != nil || settings["tools"].(config.Tools).RunIdleTimeout != config.Duration(30*time.Minute) {
+		t.Fatal("default idle timeout", settings, err)
+	}
 	writeTestFile(t, path, original)
 	wakes := 0
 	c.wakeEngine = func(project, address string) {
 		wakes++
 		cfg, err := config.Load(path)
-		if project != c.home || address != "127.0.0.1:1234" || err != nil || cfg.Limits.MaxParallelTasks != 4 || cfg.Limits.CompactionPercent != 80 {
+		if project != c.home || address != "127.0.0.1:1234" || err != nil || cfg.Limits.MaxParallelTasks != 4 || cfg.Limits.CompactionPercent != 80 || cfg.Tools.RunIdleTimeout != config.Duration(2*time.Hour) {
 			t.Error("wake before save", cfg, err)
 		}
 	}
-	if r := consolePost(h, "/settings/limits", `{"max_parallel_tasks":4,"compaction_percent":80}`); r.Code != 200 {
+	if r := consolePost(h, "/settings/limits", `{"max_parallel_tasks":4,"compaction_percent":80,"run_idle_timeout":"2h"}`); r.Code != 200 || !strings.Contains(r.Body.String(), `"run_idle_timeout":"2h"`) {
 		t.Fatal(r.Code, r.Body)
 	}
+	checkLimitsSaved(t, dir, path, original, wakes)
+	data := readFileString(t, path)
+	t.Run("invalid input leaves file", func(t *testing.T) { limitsSaveRejections(t, h, path, data, &wakes) })
+	t.Run("write failure leaves file", func(t *testing.T) { limitsSaveFailure(t, h, path, &wakes) })
+}
+
+func checkLimitsSaved(t *testing.T, dir, path, original string, wakes int) {
 	var before, after map[string]json.RawMessage
 	_ = json.Unmarshal([]byte(original), &before)
 	data, err := os.ReadFile(path)
@@ -525,55 +535,59 @@ func caseSaveLimitsKeepsOtherKeys(t *testing.T) {
 	if err := json.Unmarshal(data, &after); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"roles", "tools"} {
-		if string(before[key]) != string(after[key]) {
-			t.Fatal("raw key changed", key)
-		}
+	if string(before["roles"]) != string(after["roles"]) {
+		t.Fatal("raw roles changed")
 	}
 	cfg, err := config.Load(path)
-	if err != nil || cfg.Limits.MaxAttempts != 7 || cfg.Limits.CompactionPercent != 80 || wakes != 1 {
+	if err != nil || cfg.Limits.MaxAttempts != 7 || cfg.Limits.CompactionPercent != 80 || cfg.Tools.RunIdleTimeout != config.Duration(2*time.Hour) || wakes != 1 {
 		t.Fatal(cfg, wakes, err)
 	}
 	settings, err := consoleSettings(dir)
-	if err != nil || settings["limits"].(consoleRow)["compaction_percent"] != 80 {
+	if err != nil || settings["limits"].(consoleRow)["compaction_percent"] != 80 || settings["tools"].(config.Tools).RunIdleTimeout != config.Duration(2*time.Hour) {
 		t.Fatal(settings, err)
 	}
-	t.Run("invalid input leaves file", func(t *testing.T) {
-		for _, body := range []string{
-			`{"max_parallel_tasks":4,"compaction_percent":49}`, `{"max_parallel_tasks":4,"compaction_percent":96}`,
-			`{"max_parallel_tasks":4,"compaction_percent":80.5}`, `{"max_parallel_tasks":4,"compaction_percent":null}`,
-			`{"max_parallel_tasks":4}`, `{"max_parallel_tasks":0,"compaction_percent":80}`,
-		} {
-			if r := consolePost(h, "/settings/limits", body); r.Code != 400 {
-				t.Fatal(body, r.Code, r.Body)
-			}
-			if after := readFileString(t, path); after != string(data) || wakes != 1 {
-				t.Fatal("invalid input changed file or woke engine", body, after, wakes)
-			}
+}
+
+func limitsSaveRejections(t *testing.T, h http.Handler, path, original string, wakes *int) {
+	for _, body := range []string{
+		`{"max_parallel_tasks":4,"compaction_percent":49,"run_idle_timeout":"30m"}`, `{"max_parallel_tasks":4,"compaction_percent":96,"run_idle_timeout":"30m"}`,
+		`{"max_parallel_tasks":4,"compaction_percent":80.5,"run_idle_timeout":"30m"}`, `{"max_parallel_tasks":4,"compaction_percent":null,"run_idle_timeout":"30m"}`,
+		`{"max_parallel_tasks":4,"run_idle_timeout":"30m"}`, `{"max_parallel_tasks":0,"compaction_percent":80,"run_idle_timeout":"30m"}`,
+		`{"max_parallel_tasks":4,"compaction_percent":80}`, `{"max_parallel_tasks":4,"compaction_percent":80,"run_idle_timeout":null}`,
+		`{"max_parallel_tasks":4,"compaction_percent":80,"run_idle_timeout":"1h","run_idle_timeout":null}`,
+		`{"max_parallel_tasks":4,"compaction_percent":80,"run_idle_timeout":"0"}`, `{"max_parallel_tasks":4,"compaction_percent":80,"run_idle_timeout":"-1s"}`,
+		`{"max_parallel_tasks":4,"compaction_percent":80,"run_idle_timeout":"bad"}`, `{"max_parallel_tasks":4,"compaction_percent":80,"run_idle_timeout":42}`,
+	} {
+		if r := consolePost(h, "/settings/limits", body); r.Code != 400 {
+			t.Fatal(body, r.Code, r.Body)
 		}
-	})
-	t.Run("write failure leaves file", func(t *testing.T) {
-		writeTestFile(t, path, `{"tools":{"run_idle_timeout":"-1s"}}`)
-		if r := consolePost(h, "/settings/limits", `{"max_parallel_tasks":2,"compaction_percent":50}`); r.Code != 500 {
-			t.Fatal(r.Code, r.Body)
+		if after := readFileString(t, path); after != original || *wakes != 1 {
+			t.Fatal("invalid input changed file or woke engine", body, after, *wakes)
 		}
-		data, err = os.ReadFile(path)
-		if err != nil || string(data) != `{"tools":{"run_idle_timeout":"-1s"}}` {
-			t.Fatal("failed validation published file", string(data), err)
-		}
-		if err := os.Remove(path); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Mkdir(path, 0700); err != nil {
-			t.Fatal(err)
-		}
-		if r := consolePost(h, "/settings/limits", `{"max_parallel_tasks":2,"compaction_percent":50}`); r.Code != 500 {
-			t.Fatal(r.Code, r.Body)
-		}
-		if wakes != 1 {
-			t.Fatal("failed save woke engine", wakes)
-		}
-	})
+	}
+}
+
+func limitsSaveFailure(t *testing.T, h http.Handler, path string, wakes *int) {
+	writeTestFile(t, path, `{"cache":{"chat_minutes":0}}`)
+	if r := consolePost(h, "/settings/limits", `{"max_parallel_tasks":2,"compaction_percent":50,"run_idle_timeout":"30m"}`); r.Code != 500 {
+		t.Fatal(r.Code, r.Body)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != `{"cache":{"chat_minutes":0}}` {
+		t.Fatal("failed validation published file", string(data), err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if r := consolePost(h, "/settings/limits", `{"max_parallel_tasks":2,"compaction_percent":50,"run_idle_timeout":"30m"}`); r.Code != 500 {
+		t.Fatal(r.Code, r.Body)
+	}
+	if *wakes != 1 {
+		t.Fatal("failed save woke engine", *wakes)
+	}
 }
 
 func awaitSignal(t *testing.T, ch <-chan struct{}) {

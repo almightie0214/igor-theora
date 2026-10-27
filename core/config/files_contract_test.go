@@ -248,7 +248,7 @@ func checkAmbiguousTopLevelKeys(t *testing.T) {
 					_, err := SaveShownModels(path, Models{Shown: []string{"codex:new"}}, revision)
 					return err
 				}},
-				{"limits", func(path string, _ Config, _ string) error { return SaveLimits(path, 4, 80) }},
+				{"limits", func(path string, _ Config, _ string) error { return SaveLimits(path, 4, 80, "30m") }},
 				{"cache", func(path string, _ Config, _ string) error {
 					return SaveChatMinutes(path, 12)
 				}},

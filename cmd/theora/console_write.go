@@ -484,8 +484,9 @@ func (c *consoleControl) roles(ctx context.Context, data []byte, target consoleT
 
 func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
-		MaxParallel       int `json:"max_parallel_tasks"`
-		CompactionPercent int `json:"compaction_percent"`
+		MaxParallel       int     `json:"max_parallel_tasks"`
+		CompactionPercent int     `json:"compaction_percent"`
+		RunIdleTimeout    *string `json:"run_idle_timeout"`
 	}
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
@@ -496,11 +497,17 @@ func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, 
 	if input.CompactionPercent < 50 || input.CompactionPercent > 95 {
 		return nil, 400, errors.New("compaction_percent must be an integer from 50 to 95")
 	}
-	if err := config.SaveLimits(settingsPath(), input.MaxParallel, input.CompactionPercent); err != nil {
+	if input.RunIdleTimeout == nil {
+		return nil, 400, errors.New("run_idle_timeout must be a positive duration")
+	}
+	if duration, err := time.ParseDuration(*input.RunIdleTimeout); err != nil || duration <= 0 {
+		return nil, 400, errors.New("run_idle_timeout must be a positive duration")
+	}
+	if err := config.SaveLimits(settingsPath(), input.MaxParallel, input.CompactionPercent, *input.RunIdleTimeout); err != nil {
 		return nil, 500, err
 	}
 	c.wakeEngine(c.home, target.Wake)
-	return consoleRow{"max_parallel_tasks": input.MaxParallel, "compaction_percent": input.CompactionPercent}, 200, nil
+	return consoleRow{"max_parallel_tasks": input.MaxParallel, "compaction_percent": input.CompactionPercent, "run_idle_timeout": *input.RunIdleTimeout}, 200, nil
 }
 
 func (c *consoleControl) cacheMinutes(data []byte, target consoleTarget) (consoleRow, int, error) {

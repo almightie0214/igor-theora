@@ -97,7 +97,7 @@ func checkSaveLimitsDropsUnknownKeys(t *testing.T) {
  "removed":null
 }`
 	path, _, _ := rolesFile(t, text)
-	if err := SaveLimits(path, 4, 50); err != nil {
+	if err := SaveLimits(path, 4, 50, "45m"); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)

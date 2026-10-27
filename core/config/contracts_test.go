@@ -275,11 +275,19 @@ func TestConfigWrites(t *testing.T) {
 		{"SaveLimitsInvalidLeavesFile", func(t *testing.T) {
 			path, unchanged := assistantFile(t)
 			for _, limits := range [][2]int{{0, 80}, {17, 80}, {3, 49}, {3, 96}} {
-				if err := SaveLimits(path, limits[0], limits[1]); err == nil {
+				if err := SaveLimits(path, limits[0], limits[1], "30m"); err == nil {
 					t.Fatalf("accepted invalid limits %v", limits)
 				}
 				if got := assistantData(t, path); string(got) != string(unchanged) {
 					t.Fatalf("invalid limits %v changed file: %s", limits, got)
+				}
+			}
+			for _, idle := range []string{"", "0", "0s", "-1s", "invalid", "999999999999999999999h"} {
+				if err := SaveLimits(path, 3, 80, idle); err == nil {
+					t.Fatalf("accepted invalid idle duration %q", idle)
+				}
+				if got := assistantData(t, path); string(got) != string(unchanged) {
+					t.Fatalf("invalid idle duration %q changed file: %s", idle, got)
 				}
 			}
 		}},
@@ -709,7 +717,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	if err := os.Link(path, old); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveLimits(path, 16, 95); err != nil {
+	if err := SaveLimits(path, 16, 95, "1h30m"); err != nil {
 		t.Fatal(err)
 	}
 	data := assistantData(t, path)
@@ -720,14 +728,14 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 		t.Fatalf("non-atomic replacement: %s %v", prior, err)
 	}
 	cfg, err := Parse(path, assistantData(t, path))
-	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{16, 95} {
+	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{16, 95} || time.Duration(cfg.Tools.RunIdleTimeout) != 90*time.Minute {
 		t.Fatal(cfg, err)
 	}
-	if err := SaveLimits(path, 1, 50); err != nil {
+	if err := SaveLimits(path, 1, 50, "1ns"); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err = Parse(path, assistantData(t, path))
-	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{1, 50} {
+	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{1, 50} || time.Duration(cfg.Tools.RunIdleTimeout) != time.Nanosecond {
 		t.Fatal(cfg, err)
 	}
 	entries, err := os.ReadDir(filepath.Dir(path))
@@ -744,10 +752,14 @@ func checkLimitsRaw(t *testing.T, original, data []byte) {
 	if err := json.Unmarshal(data, &after); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"roles", "tools", "models"} {
+	for _, key := range []string{"roles", "models"} {
 		if string(before[key]) != string(after[key]) {
 			t.Fatalf("%s raw content changed: %s", key, after[key])
 		}
+	}
+	tools := rawFields(t, after["tools"])
+	if len(tools) != 1 || string(tools["run_idle_timeout"]) != `"1h30m"` {
+		t.Fatalf("idle duration not saved: %s", after["tools"])
 	}
 	var a, b map[string]json.RawMessage
 	if err := json.Unmarshal(before["limits"], &a); err != nil {
