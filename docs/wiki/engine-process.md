@@ -12,11 +12,11 @@ description: 감독 부모와 엔진 자식, 홈 단일 엔진 호스트, wake, 
 - **자식**이 호스트 하나를 만들어 등록 프로젝트마다 `engine.Engine`을 들인다 (`cmd/theora/engine_host.go`, `engine_host_slots.go`). Store·Git·gate·worktree·병합은 프로젝트 엔진이, provider·계정 상태·설정 판본·동시 Task 한도·바이너리 교체는 호스트가 소유한다.
 - **UI**(`theora ui`, 기본 `127.0.0.1:7470`)는 엔진과 별개 프로세스라 엔진이 꺼져도 조회·설정이 된다 ([[console-ui]]).
 - 소유권은 OS 파일 잠금이 정한다. 부모는 `parent.lock`, 자식은 `engine.lock`을 `codex.TryLockFile`로 기다리지 않고 얻는다. pid나 파일 존재로 배타 소유를 판정하지 않는다.
-- 냉기동은 사람이 켠 부모가 표시를 넘긴 첫 자식에서만 실행 선택·자동시작을 비우고 generation을 올린다. 자동 교체와 실패 재시도는 선택을 그대로 둔다 (`cmd/theora/execution_contract.go`, 프로젝트별 DB 실행 계약 확인).
+- 냉기동은 사람이 켠 부모가 표시를 넘긴 첫 자식에서만 실행 선택·자동시작을 비우고 generation을 올린다. 호스트의 `resetColdStart`가 프로젝트마다 `.theora/data/execution-control.lock`을 잡고 `writeChildControl` → `Store.ResetExecution` 한 번을 하며, `--start`이면 이어서 프로젝트 전체 시작을 선택한다(`writeExecutionColdStart`). 자동 교체와 실패 재시도는 선택을 그대로 둔다. DB가 어떤 판본이든 같은 길이며 실행 계약 번호 판정·활성화·백업·공유 UI 확인은 없다 (`cmd/theora/child_start.go`, `engine_host.go`). 자세한 이유는 [[exec-control-selection]].
 
 ## 자식 종료 코드
 
-0이면 부모도 종료, 2(인자·설정 오류)도 재시작 없이 종료, 3은 교체 요청이다. 교체 요청이면 부모가 `<bin>.new` 후보를 `<bin>`으로 옮기고 같은 경로로 다시 띄운다. 그 밖의 종료는 10초 뒤 재시도하고 10분 안에 3회 모이면 `restart_failing`을 기록해 알린다. 교체한 바이너리가 빠른 실패 구간에 죽으면 직전 바이너리로 되돌리고, 복귀한 호스트가 `replace-<head 12자>` 수정 Goal(Task `startup-fix`)을 등록·선택한다. 부모 코드 변경은 사람이 부모를 재시작해야 한다.
+0이면 부모도 종료, 2(인자·설정 오류)도 재시작 없이 종료, 3은 교체 요청이다. 사람의 긴급종료 신호(`runtime/halt`)와 그에 따른 exit 3 재기동은 없어졌다. 진행 중 Task를 끊는 사람의 명령은 사용자 정지뿐이다 ([[exec-control-selection]]). 교체 요청이면 부모가 `<bin>.new` 후보를 `<bin>`으로 옮기고 같은 경로로 다시 띄운다. 그 밖의 종료는 10초 뒤 재시도하고 10분 안에 3회 모이면 `restart_failing`을 기록해 알린다. 교체한 바이너리가 빠른 실패 구간에 죽으면 직전 바이너리로 되돌리고, 복귀한 호스트가 `replace-<head 12자>` 수정 Goal(Task `startup-fix`)을 등록·선택한다. 부모 코드 변경은 사람이 부모를 재시작해야 한다.
 
 ## wake
 

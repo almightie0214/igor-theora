@@ -12,7 +12,7 @@ Task 상태는 `pending`(선행 미완료), `ready`, `running`, `done`(`merged_c
 
 - 최초 `AttemptStarted`만 attempt를 0에서 1로 만든다. 소모 실패는 상한 미만이면 번호를 올리고, 상한에 닿으면 `blocked`다.
 - `Retry`는 attempt를 0으로 돌리고 `Answer`·`BudgetGrant`·reset은 유지한다. `Answer`는 `needs_input: ` 막힘에만, `BudgetGrant`는 `budget_exhausted: `·`line_budget: ` 막힘에만 허용된다.
-- 실행 선택(`start`/`stop`/`restart`)은 lifecycle과 별개다. `start`·`stop`은 선택만 저장하고 상태를 바꾸지 않는다. Task 범위 `restart`만 같은 transaction에서 closed가 아닌 blocked를 `Retry`로 풀고 선택을 저장한다 (`core/store/execution.go`의 40행 부근 검증과 88행 분기, [[console-board-and-detail]]).
+- 실행 선택(`start`/`stop`/`restart`)은 lifecycle과 별개다. `start`·`stop`은 선택만 저장하고 상태를 바꾸지 않는다. Task 범위 `restart`만 같은 transaction에서 closed가 아닌 blocked를 `Retry`로 풀고 선택을 저장한다 (`core/store/execution.go`의 `executionSelection` 검증과 `executionSelectionTx`의 restart 분기, [[console-board-and-detail]]). 실행 의도는 저장된 선택 하나이고 엔진은 `readExecution`만 읽는다 ([[exec-control-selection]]).
 
 ## attempt 단계
 

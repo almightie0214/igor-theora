@@ -152,13 +152,15 @@ await frame('rows',{project:'A',providers:providerRows});await flush();
 const {readFile}=await import('node:fs/promises');
 // A separate DOM keeps the board fixture unchanged.
 const {root:designRoot,timers:designTimers,composeRecords,composeWrites}=await import('./rows_dom.mjs');
+globalThis.window.addEventListener??=()=>{};globalThis.window.removeEventListener??=()=>{};
+Object.getPrototypeOf(designRoot).hasAttribute=function(name){return this.getAttribute(name)!==undefined;};
 globalThis.rowsViews=F.V;
 const designCode=(await readFile(new URL('./console/design.js',import.meta.url),'utf8')).replace("import * as V from '/static/views.js';",'const V=globalThis.rowsViews;');
 const D=await import('data:text/javascript;base64,'+Buffer.from(designCode).toString('base64'));
 const detail={chat:{id:7,pending:true,model:{provider:'codex',model:'outside',effort:'high',service_tier:'priority',context_tokens:200}},turns:[{id:70,text:'question',delivery:'running',run_id:700,model:{provider:'codex',model:'earlier',effort:'low',context_tokens:200},created_at:'2026-10-17T00:00:00Z'}]};
 const five=['low','medium','high','xhigh','max'];
 const config={roles:{reviewer:[{provider:'codex',model:'fixture',effort:'high'}],implementer:[{provider:'claude',model:'opus',effort:'ultra'}]},models_shown:['codex:saved','claude:unknown-cap','claude:opus','claude:disabled'],models:{orca:[{id:'ocean'}],codex:[{id:'saved',reasoning_efforts:['high'],service_tiers:[{id:'priority',name:'Fast'}]}],claude:[{id:'unknown-cap'},{id:'opus',reasoning_efforts:five,service_tiers:[]},{id:'disabled',reasoning_efforts:[],service_tiers:[]}],xai:[{id:'grok',reasoning_efforts:['low','medium','high','xhigh'],service_tiers:[]}]}};
-const designReads=[],modelPosts=[],choicePosts=[],closePosts=[],composerPosts=[];let fetchedRuns=[],delayRead=null,designValid=true,choiceReply={status:200},closeReply={status:200},choiceReload=()=>{},composerReply={status:503,error:'결과 확인 필요'};
+const designReads=[],modelPosts=[],choicePosts=[],closePosts=[],composerPosts=[],modelFailures=[];let modelReply=null,fetchedRuns=[],delayRead=null,designValid=true,choiceReply={status:200},closeReply={status:200},choiceReload=()=>{},composerReply={status:503,error:'결과 확인 필요'};
 // The console fixture realm has no height, so each row is sized as one fixture line.
 const consoleDraw=run('drawLogRun');
 const fitRow=node=>{if(!Number.isFinite(node.height))Object.defineProperty(node,'height',{value:20,configurable:true});};
@@ -171,12 +173,12 @@ const api=D.create(async path=>{
  if(path==='/api/settings/models')assert.fail('chat queried live models');
  if(path.startsWith('/api/log/'))return delayRead?await delayRead:fetchedRuns;
  throw Error('unexpected design read '+path);
-},async(path,body,source)=>{if(path==='/design/choice/close'){closePosts.push({body:structuredClone(body),source});if(closeReply instanceof Error)throw closeReply;return await closeReply;}if(['/design/stop','/design/send'].includes(path)){composerPosts.push({path,body:structuredClone(body)});return await composerReply;}if(path==='/design/choice/answer'){choicePosts.push(structuredClone(body));return await choiceReply;}assert.equal(path,'/design/model');assert.equal(body.chat,7);modelPosts.push(structuredClone(body));detail.chat.model=structuredClone(body.model);return {status:200,model:detail.chat.model};},()=>{},error=>assert.fail(error.message),()=>choiceReload(),drawRows);
+},async(path,body,source)=>{if(path==='/design/choice/close'){closePosts.push({body:structuredClone(body),source});if(closeReply instanceof Error)throw closeReply;return await closeReply;}if(['/design/stop','/design/send'].includes(path)){composerPosts.push({path,body:structuredClone(body)});return await composerReply;}if(path==='/design/choice/answer'){choicePosts.push(structuredClone(body));return await choiceReply;}assert.equal(path,'/design/model');assert.equal(body.chat,7);modelPosts.push(structuredClone(body));if(modelReply)return modelReply;detail.chat.model=structuredClone(body.model);return {status:200,model:detail.chat.model};},()=>{},error=>{if(!modelReply)assert.fail(error.message);modelFailures.push(error.message);},()=>choiceReload(),drawRows);
 await move('/design/7');
 await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathname==='/design/7');await flush();
 Object.assign(run('design'),{log:api.log,refreshLogs:api.refreshLogs});
 assert.equal(designReads.filter(p=>p==='/api/settings').length,1);
-const modelButton=globalThis.document.getElementById('design-model');modelButton.onclick();
+const modelButton=globalThis.document.getElementById('design-model');modelButton.onclick();globalThis.document.getElementById('design-model-name').click();
 const designOptions=()=>designRoot.querySelector('#design-model-list').querySelectorAll('[role=option]');
 assert.deepEqual(designOptions().map(n=>n.dataset.value),['orca:ocean','codex:outside','codex:saved','claude:disabled','claude:opus','claude:unknown-cap','xai:grok']);
 const first=designOptions()[0];
@@ -189,7 +191,7 @@ designRoot.querySelector('#design-model-list').querySelector('[data-value="claud
 assert.equal(modelButton.designModel.effort,'high','unconfirmed capabilities cleared the chosen effort');
 assert.match(globalThis.document.getElementById('design-effort-note').textContent,/지원 미확인/);
 const control=id=>globalThis.document.getElementById(id);
-const pickDesign=async value=>{if(!control('design-model-menu').matches(':popover-open'))control('design-model').click();const option=designOptions().find(n=>n.dataset.value===value);assert.equal(option.textContent,value.slice(value.indexOf(':')+1),'option text must be the model id alone');option.click();await flush();assert.equal(control('design-model').textContent,value.slice(value.indexOf(':')+1)+' · '+modelPosts.at(-1).model.effort);assert.equal(control('design-model').title,value.replace(':',' / '));};
+const pickDesign=async value=>{if(!control('design-model-menu').matches(':popover-open'))control('design-model').click();if(!control('design-model-side').matches(':popover-open'))control('design-model-name').click();const option=designOptions().find(n=>n.dataset.value===value);assert.equal(option.textContent,value.slice(value.indexOf(':')+1),'option text must be the model id alone');option.click();await flush();assert.equal(control('design-model').textContent,value.slice(value.indexOf(':')+1)+' · '+modelPosts.at(-1).model.effort);assert.equal(control('design-model').title,value.replace(':',' / '));};
 const fastShown=shown=>{assert.equal(control('design-fast-state'),null);assert.equal(control('design-model').querySelector('[data-icon=down]'),null);const button=control('design-fast');assert.equal(button.hidden,!shown);const note=control(button.getAttribute('aria-describedby'));assert.equal(note.hidden,true,'Fast description must not occupy a visible line');if(shown){assert.equal(button.title,'Fast: 추가 사용량이 생길 수 있습니다.');assert.match(note.textContent,/Fast: 추가 사용량/);}};
 const pressFast=async()=>{const button=control('design-fast'),before=button.getAttribute('aria-pressed');button.onclick();await flush();assert.equal(button.getAttribute('aria-pressed'),String(before!=='true'));assert.equal(modelPosts.at(-1).model.service_tier,before==='true'?'default':'priority');};
 fastShown(false);assert.equal(control('design-effort-ticks').children.length,1);
@@ -201,7 +203,7 @@ control('design-model').click();
 assert.equal(control('design-model-menu').matches(':popover-open'),true);
 control('design-reasoning').value='4';control('design-reasoning').dispatchEvent({type:'input'});await flush();
 assert.equal(modelPosts.at(-1).model.effort,'max');
-assert.equal(control('design-model').textContent,'opus · max');
+assert.equal(control('design-model').textContent,'opus · max');assert.equal(control('design-effort-name').textContent,'max');
 assert.equal(control('design-model').getAttribute('aria-label'),'모델 claude/opus · 추론 max · 컨텍스트 측정값 없음');
 assert.equal(control('design-model-menu').matches(':popover-open'),true);
 const designTrack=(gaps,at)=>{assert.equal(control('design-reasoning').style['--gaps'],String(gaps));assert.equal(control('design-reasoning').style['--at'],String(at));};
@@ -209,6 +211,8 @@ control('design-reasoning').value='1';control('design-reasoning').oninput();awai
 await pickDesign('xai:grok');assert.equal(control('design-reasoning').max,'3');
 control('design-reasoning').value='3';control('design-reasoning').oninput();await flush();designTrack(3,3);assert.equal(modelPosts.at(-1).model.effort,'xhigh');
 await pickDesign('codex:saved');designTrack(1,0);assert.equal(control('design-reasoning').max,'0');assert.equal(control('design-reasoning').disabled,false);fastShown(true);await pressFast();await pressFast();
+control('design-model').click();control('design-text').value='저장 실패 중 작성';modelReply={status:503,error:'모델 저장 실패'};const failedAt=modelPosts.length;await pressFast();
+assert.equal(modelPosts.length,failedAt+1);assert.equal(control('design-fast').getAttribute('aria-pressed'),'true');assert.equal(control('design-text').value,'저장 실패 중 작성');assert.equal(control('design-model-menu').matches(':popover-open'),true);assert.deepEqual(modelFailures,['모델 저장 실패']);modelReply=null;
 await pickDesign('claude:disabled');
 assert.equal(modelPosts.at(-1).model.effort,'high','empty capability list cleared effort in /design/model');
 assert.equal(control('design-reasoning').disabled,true);assert.equal(control('design-reasoning').max,'0');designTrack(1,0);assert.match(control('design-effort-note').textContent,/high · 강도 미지원/);fastShown(false);
@@ -331,7 +335,7 @@ assert.deepEqual(control('design-effort-ticks').children.map(n=>n.getAttribute('
 assert.equal(modelPosts.at(-1).model.effort,'ultra');assert.match(control('design-effort-note').textContent,/ultra · 지원 목록에 없음/);assert.equal(control('design-reasoning').disabled,false);
 control('design-model').click();
 control('design-reasoning').value='0';control('design-reasoning').dispatchEvent({type:'input'});await flush();assert.equal(modelPosts.at(-1).model.effort,'low');
-assert.equal(control('design-model').textContent,'opus · low');
+assert.equal(control('design-model').textContent,'opus · low');assert.equal(control('design-effort-name').textContent,'low');
 assert.equal(control('design-model').getAttribute('aria-label'),'모델 claude/opus · 추론 low · 컨텍스트 측정값 없음');
 assert.equal(control('design-model-menu').matches(':popover-open'),true);
 await pickDesign('codex:saved');fastShown(true);await pressFast();await pressFast();

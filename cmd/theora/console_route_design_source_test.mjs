@@ -29,7 +29,7 @@ function projectPointer(button,pointerType) {
 globalThis.document=document;
 globalThis.designViews=F.V;
 Object.defineProperty(globalThis,'location',{configurable:true,get:()=>F.location});
-globalThis.window={matchMedia:()=>({matches:false})};
+globalThis.window={matchMedia:()=>({matches:false}),addEventListener(){}};
 globalThis.localStorage={getItem:()=>null,setItem(){}};
 globalThis.ResizeObserver=class {observe(){}disconnect(){}};
 globalThis.MutationObserver=class {observe(){}disconnect(){}};
@@ -41,7 +41,7 @@ const config=design_model=>({design_model,roles:{reviewer:[model],implementer:[p
 const settingsCount=()=>requests.filter(path=>path==='/api/settings').length;
 const modelSaves=()=>writes.filter(w=>w.url.pathname==='/design/model');
 async function choose(m) {
- $('design-model').click();
+ $('design-model').click();$('design-model-name').click();
  const option=document.querySelector(`[data-value="codex:${m.model}"]`);assert.ok(option);option.click();await flush();
 }
 async function projectPick(value) {

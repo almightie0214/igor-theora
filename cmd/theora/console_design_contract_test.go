@@ -829,6 +829,8 @@ import {readFile} from 'node:fs/promises';
 process.argv[2]='rows';
 const F=await import('./console_dom_fixture.mjs');
 const {root}=await import('./rows_dom.mjs');
+Object.getPrototypeOf(root).hasAttribute=function(name){return this.getAttribute(name)!==undefined;};
+window.addEventListener=()=>{};
 globalThis.rowsViews=F.V;
 const code=(await readFile(new URL('./console/design.js',import.meta.url),'utf8')).replace("import * as V from '/static/views.js';",'const V=globalThis.rowsViews;');
 const D=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));

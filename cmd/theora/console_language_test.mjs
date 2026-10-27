@@ -92,7 +92,7 @@ console.log('PASS language switch: unsaved folder addition/removal asks and canc
 // Real composer operations remain owned by the module after navigation removes its DOM.
 globalThis.document=document;globalThis.designViews=F.V;globalThis.File=File;
 Object.defineProperty(globalThis,'location',{configurable:true,get:()=>F.location});
-globalThis.window={matchMedia:()=>({matches:false})};globalThis.localStorage={getItem:()=>null,setItem(){}};
+globalThis.window={matchMedia:()=>({matches:false}),addEventListener(){}};globalThis.localStorage={getItem:()=>null,setItem(){}};
 globalThis.ResizeObserver=class{observe(){}disconnect(){}};globalThis.MutationObserver=class{observe(){}disconnect(){}};
 const records=new Map(),held=[];let holdWrites=false;
 const database={createObjectStore(){},transaction(_store,mode){
