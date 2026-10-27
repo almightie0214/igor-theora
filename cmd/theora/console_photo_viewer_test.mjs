@@ -202,18 +202,22 @@ const chosen=(name,contents,mime)=>new File([contents],name,{type:mime});
 async function addFiles(input,items,controller) {
  input.onchange({target:{files:items,value:''}});await controller.chatIdle();await flush();
 }
-async function localRoom(room,respond=async()=>({status:200})) {
- root.replaceChildren();composeRecords.clear();composeWrites.length=0;location.pathname='/design/7';location.search='?source=A';
- const posted=[];let c;
- const draw=async()=>{await c.draw(root,7,'running',()=>true,{source:'A',projects:[{id:'A',current:true,name:'A'}]});await c.chatIdle();await flush();};
+async function localRoom(room,respond=async()=>({status:200}),initial=7) {
+ root.replaceChildren();composeRecords.clear();composeWrites.length=0;location.pathname=initial?'/design/'+initial:'/design';location.search='?source=A';
+ const posted=[];let c,id=initial,source='A';
+ const draw=async()=>{await c.draw(root,id,'running',()=>true,{source,projects:initial?[{id:'A',current:true,name:'A'}]:[]});await c.chatIdle();await flush();};
  c=D.create(async path=>{
   if(path==='/api/design')return {chats:[{...room.chat,project:'A'}]};
   if(path==='/api/settings')return config;
   if(path.startsWith('/api/design/attachment/'))return new Uint8Array([Number(path.match(/attachment\/(\d+)/)[1])]).buffer;
   if(path.startsWith('/api/log/'))return [];
   return structuredClone(room);
- },async(path,body)=>{posted.push({path,body:structuredClone(body)});return respond(path,body);},async()=>{},error=>{throw error;},draw,()=>{});
- await draw();return {c,draw,posted};
+ },async(path,body)=>{posted.push({path,body:structuredClone(body)});return respond(path,body);},async(path,first)=>{
+  const url=new URL(path,'http://fixture');if(first&&!first.current())return;
+  location.pathname=url.pathname;location.search=url.search;first?.adopt();id=Number(url.pathname.split('/').at(-1))||0;source=url.searchParams.get('source')||'';await draw();
+ },error=>{throw error;},draw,()=>{});
+ const move=async(next,nextSource='A')=>{id=next;source=nextSource;location.pathname=next?'/design/'+next:'/design';location.search='?source='+nextSource;await draw();};
+ await draw();return {c,draw,move,posted};
 }
 const mixed=()=>[chosen('note.txt','note','text/plain'),chosen('one.png','one bytes','image/png'),chosen('two.jpg','two bytes','image/jpeg')];
 const assertPhoto=async(opener,title,shown,index,total)=>{
@@ -280,6 +284,37 @@ test('local request photos remain readable while sending and uncertain',async()=
  await assertPhoto(view(),'two.jpg','two bytes',2,2);closeView();assert.equal(composeWrites.length,saves);assert.deepEqual(composeRecords.get('send:7:'+id),record);assert.equal(s.posted.length,1);
  pending.resolve({status:500,error:'미확인'});await send;await s.c.chatIdle();await flush();assert.equal(row().dataset.state,'uncertain');assert.equal(document.getElementById('design-send').disabled,true);
  const after=composeWrites.length;await assertPhoto(view(),'two.jpg','two bytes',2,2);closeView();assert.equal(composeWrites.length,after);assert.equal(s.posted.length,1);
+});
+
+test('first acceptance carries an open request or draft photo into the adopted chat',async()=>{
+ for(const kind of ['request','draft']) {
+  const room={chat:{id:7,title:'새 대화'},drafts:[],turns:[]},pending=deferred(),arrived=deferred();
+  const s=await localRoom(room,async path=>{if(path==='/design/send'){arrived.resolve();return pending.promise;}return {status:200};},0);
+  text().value='첫 전송';text().dispatchEvent({type:'input'});await addFiles(document.getElementById('design-file-input'),mixed(),s.c);
+  const send=document.getElementById('design-send').onclick();await arrived.promise;await flush();
+  const request=s.posted[0].body.request_id;
+  if(kind==='draft')await addFiles(document.getElementById('design-file-input'),[chosen('draft.png','draft','image/png')],s.c);
+  const opener=kind==='request'?root.querySelector(`[data-local="${request}"]`)?.querySelector('[data-local-photo="1"]'):draftPhoto(0);
+  await assertPhoto(opener,kind==='request'?'one.png':'draft.png',kind==='request'?'one bytes':'draft',1,kind==='request'?2:1);
+  const turn={id:90,text:'첫 전송',request_id:request,delivery:'done',attachments:[photo(19,'server.png')]};room.turns.push(turn);
+  pending.resolve({status:200,chat:7,turn:90,input:turn});await send;await s.c.chatIdle();await flush();
+  assert.equal(location.pathname,'/design/7');assert.ok(dialog().open);assert.equal(name(),kind==='request'?'one.png':'draft.png');
+  assert.deepEqual(bytes(),[...new TextEncoder().encode(kind==='request'?'one bytes':'draft')]);
+  if(kind==='request'){dialog().querySelector('.photo-next').click();await flush();assert.equal(name(),'two.jpg');assert.deepEqual(bytes(),[...new TextEncoder().encode('two bytes')]);}
+  closeView();assert.ok(document.activeElement===(kind==='request'?document.getElementById('design-menu-button'):draftPhoto(0)),kind+' 포커스 복귀');
+ }
+});
+
+test('late first acceptance does not adopt a different conversation viewer',async()=>{
+ const room={chat:{id:7,title:'새 대화'},drafts:[],turns:[]},pending=deferred(),arrived=deferred();
+ const s=await localRoom(room,async path=>{if(path==='/design/send'){arrived.resolve();return pending.promise;}return {status:200};},0);
+ text().value='첫 전송';text().dispatchEvent({type:'input'});await addFiles(document.getElementById('design-file-input'),[chosen('first.png','first','image/png')],s.c);
+ const send=document.getElementById('design-send').onclick();await arrived.promise;await flush();
+ room.chat={id:8,title:'다른 대화'};room.turns=[{id:81,text:'다른 사진',delivery:'done',attachments:[photo(13,'other.png')]}];
+ await s.move(8,'B');button(13).click();await flush();assert.ok(dialog().open);assert.equal(name(),'other.png');
+ pending.resolve({status:200,chat:7,turn:90});await send;await flush();
+ assert.equal(location.pathname,'/design/8');assert.ok(dialog().open);assert.equal(name(),'other.png');
+ closeView();assert.ok(document.activeElement===button(13),'다른 대화의 사진 버튼으로 복귀');
 });
 
 test('rejected requests remain separate and accepted bubble replacement keeps the open bytes',async()=>{

@@ -111,7 +111,10 @@
   accepted={chat:result.chat,turn:result.turn};fileError='';paintFiles();paintLocal();
   if(result.input){data=data||{chat:{id:result.chat},turns:[]};data.turns=data.turns.some(turn=>turn.id===result.turn)?data.turns.map(turn=>turn.id===result.turn?result.input:turn):data.turns.concat(result.input);renderQueue();}
   if(r.chat)await reload().catch(error=>{if(!error.cancelled)throw error;});
-  else await navigate(chatPath(result.chat,r.source),{chat:result.chat,current:active,adopt:()=>{chatID=result.chat;}});
+  else await navigate(chatPath(result.chat,r.source),{chat:result.chat,current:active,adopt:()=>{
+   if(photo?.chat===chatID){photo.chat=result.chat;photo.source=r.source;}
+   chatID=result.chat;
+  }});
  }
  async function transmit(r) {
   if(sending||r.posting||r.state==='rejected'||data?.chat.pending_choice)return;
