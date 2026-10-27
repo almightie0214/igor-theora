@@ -8,7 +8,7 @@ let dragPointer=null;
 document.addEventListener('pointerdown',event=>{
  const touch=event.pointerType==='touch';
  const kind=dragKinds.find(kind=>event.target.closest(touch?kind.touch:kind.handle));
- if(!kind || event.button!==0 || state.dragging || (!touch && event.target.closest(kind.skip)))return;
+ if(!kind || event.button!==0 || state.dragging || (!touch && !event.target.closest(kind.touch) && event.target.closest(kind.skip)))return;
  const line=event.target.closest(touch?kind.touch:kind.handle), entry=line.closest(kind.item), list=entry.closest(kind.list);
  if(entry.matches('tr[data-account]') && !accountOrderable(entry.closest('table')))return;
  if(entry.matches('tr[data-role-row]') && !roleOrderable())return;
