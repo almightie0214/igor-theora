@@ -303,7 +303,8 @@ test('bubbles keep time, metadata, work and decision input through updates',asyn
  const room={chat:{id:7,title:'말풍선',pending_choice:70},drafts:[],turns:[
   {id:70,text:'내 글',answer:'저장 답',delivery:'done',run_id:700,answered_model:'measured-model',uncached:4,cached:2,output:3,created_at:'2026-10-17T00:00:00Z',answered_at:'2026-10-17T00:01:02Z',attachments:[{id:1,name:'note.txt',mime:'text/plain',size:4}],asks:[{run:700,status:'pending',request:{kind:'run',seq:1,argv:['echo'],reason:'승인 이유'}}],decision:{questions:[{title:'질문',options:[{id:'a',label:'하나'}]}]}},
   {id:71,text:'진행 글',delivery:'running',run_id:701,created_at:'2026-10-17T00:02:00Z'},
-  {id:72,text:'오류 질문',error:'오류',delivery:'done',answered_at:'2026-10-17T00:03:00Z'}
+  {id:72,text:'오류 질문',error:'오류',delivery:'done',answered_at:'2026-10-17T00:03:00Z'},
+  {id:73,text:'시작 대기',delivery:'ready',created_at:'2026-10-17T00:04:00Z'}
  ]};
  const writes=[];let controller;
  const render=()=>controller.draw(root,7,'running',()=>true);
@@ -321,9 +322,18 @@ test('bubbles keep time, metadata, work and decision input through updates',asyn
   assert.ok(bubble.classList.contains('theirs'));assert.match(bubble.textContent,/저장 답/);
   assert.equal(button().querySelector('time').getAttribute('datetime'),room.turns[0].answered_at);
   assert.equal(button().getAttribute('aria-expanded'),'false');assert.equal(meta().querySelector('[data-fold-content]').hidden,true);
-  assert.equal(bubble.nextElementSibling,work);assert.ok(work.classList.contains('design-turn-card'));
-  assert.equal(work.nextElementSibling.className,'assistant-ask');assert.equal(work.nextElementSibling.nextElementSibling.dataset.choice,'70');
-  assert.equal(answer(71).querySelector('.design-bubble'),null);assert.ok(answer(71).querySelector('[data-progress]'));
+  assert.ok(work.nextElementSibling===bubble,'the work line must precede the answer bubble');assert.equal(work.classList.contains('design-turn-card'),false,'the work line must not be a bordered card');
+  assert.equal(bubble.nextElementSibling.className,'assistant-ask');assert.equal(bubble.nextElementSibling.nextElementSibling.dataset.choice,'70');
+  const head=work.querySelector('.design-progress-head'),arrow=head.querySelector('.design-progress-arrow');
+  assert.equal(head.children.filter(n=>n.tagName!=='#text').at(-1),arrow);assert.ok(arrow.classList.contains('folded'));
+  head.click();assert.equal(head.getAttribute('aria-expanded'),'true');assert.equal(arrow.classList.contains('folded'),false);assert.equal(work.querySelector('.design-progress-log').hidden,false);
+  head.click();assert.equal(head.getAttribute('aria-expanded'),'false');
+  assert.equal(answer(71).querySelector('.design-bubble'),null);
+  const work71=answer(71).querySelector('[data-progress]');assert.ok(work71);
+  const initialStatus=answer(71).querySelector('.design-stream');assert.ok(initialStatus);
+  assert.ok(work71.nextElementSibling===initialStatus,'the initial stream status follows the work line');
+  const waiting=answer(73).querySelector('.design-answer-column');
+  assert.deepEqual(waiting.children.filter(n=>n.tagName!=='#text').map(n=>n.getAttribute('data-progress')),['73'],'before a run starts the answer column holds only its work line');
   assert.match(answer(72).querySelector('.design-bubble').textContent,/오류/);
   button().click();assert.equal(button().getAttribute('aria-expanded'),'true');
   assert.equal(meta().querySelector('[data-fold-content]').hidden,false);assert.equal(meta().querySelector('[data-fold-content]').textContent,'measured-model · 소요 1분 2초 · 입력 6 (캐시 2) · 출력 3');
@@ -336,11 +346,15 @@ test('bubbles keep time, metadata, work and decision input through updates',asyn
   const source=EventSource.all.at(-1),push=(seq,events)=>source.emit('update',seq,{turn:71,run:701,events});
   push(1,[{seq:1,request:1,attempt:1,kind:'reply',item:0,op:'begin',text:'답 후보'}]);
   const candidate=answer(71).querySelector('.design-stream-text'),liveBubble=candidate.closest('.design-bubble');
-  assert.ok(liveBubble);assert.equal(liveBubble.nextElementSibling,answer(71).querySelector('[data-progress]'));
+  assert.ok(liveBubble);assert.equal(answer(71).querySelector('[data-progress]').nextElementSibling,liveBubble,'the live reply candidate must follow the work line');
   push(2,[{seq:2,request:1,attempt:1,kind:'reply',item:0,op:'append',text:' 이어짐'}]);assert.equal(candidate.textContent,'답 후보 이어짐');
+  assert.equal(work71.nextElementSibling,liveBubble,'an incremental update must keep the candidate after the work line');
   room.turns[1].text+=' 갱신';await render();await flush();
-  assert.equal(answer(71).querySelector('.design-stream-text'),candidate);assert.equal(candidate.closest('.design-bubble').nextElementSibling,answer(71).querySelector('[data-progress]'));
+  assert.equal(answer(71).querySelector('.design-stream-text'),candidate);assert.equal(answer(71).querySelector('[data-progress]').nextElementSibling,candidate.closest('.design-bubble'),'a redraw must keep the candidate after the work line');
   push(3,[{seq:3,request:1,attempt:1,kind:'reply',item:0,op:'reset'}]);assert.equal(answer(71).querySelector('.design-bubble'),null);
+  const status=answer(71).querySelector('.design-stream');assert.ok(status);
+  assert.equal(answer(71).querySelector('[data-progress]').nextElementSibling,status,'the stream status sits outside and after the work line');
+  assert.equal(answer(71).querySelector('[data-progress]').contains(status),false);
   source.emit('snapshot',4,{turn:71,run:701,items:[{request:2,attempt:1,kind:'reply',item:0,op:'end',text:'다시 받은 후보'}]});
   assert.equal(answer(71).querySelector('.design-bubble').querySelector('.design-stream-text').textContent,'다시 받은 후보');
   source.emit('snapshot',5,{turn:71,run:701,items:[]});assert.equal(answer(71).querySelector('.design-bubble'),null);
@@ -771,8 +785,22 @@ test('answer forwarding uses raw-answer eligibility and the open conversation so
  const buttons=root.querySelectorAll('[data-forward-turn]');
  assert.equal(buttons.length,1,'notice-only and unmarked turns must not offer forwarding');
  const button=buttons[0],menu=document.getElementById(button.getAttribute('aria-controls'));
- assert.equal(button.dataset.forwardTurn,'70');assert.equal(button.textContent,'다른 프로젝트로 보내기');
+ const meta=button.closest('.design-bubble-meta'),keep=button.parentElement;
+ assert.ok(meta,'the send button belongs in the answer metadata');assert.equal(keep.parentElement,meta);
+ assert.equal(button.dataset.forwardTurn,'70');
+ assert.ok(button.classList.contains('icon-btn'),'forwarding is not an icon button');
+ assert.equal(button.textContent,'');assert.equal(button.querySelector('svg').dataset.icon,'forward');
+ assert.equal(button.getAttribute('aria-label'),'다른 프로젝트로 보내기');assert.equal(button.dataset.tip,'다른 프로젝트로 보내기');
+ assert.equal(button.getAttribute('aria-haspopup'),'menu');
  assert.ok(button.closest('.design-bubble'),'forwarding is not in the answer bubble');
+ assert.equal(menu.parentElement,keep,'the menu must share the trigger\'s line');
+ assert.notEqual(keep.getAttribute('data-fold-keep'),undefined,'the shared line must stay visible while the metadata is folded');
+ assert.deepEqual([...meta.children].filter(n=>n.tagName!=='#text').map(n=>n.getAttribute('data-fold-content')!==undefined?'content':n.getAttribute('data-fold-keep')!==undefined?'keep':n.className||n.tagName),['content','keep']);
+ assert.equal(meta.getAttribute('data-folded'),'','the metadata starts folded');
+ const foldTrigger=meta.querySelector('.design-fold');
+ foldTrigger.click();assert.equal(meta.getAttribute('data-folded'),undefined);
+ assert.equal(root.querySelector('[data-forward-turn="70"]'),button,'expanding the metadata replaced the send button');
+ assert.equal(menu.parentElement,keep);foldTrigger.click();assert.equal(meta.getAttribute('data-folded'),'');
  button.onkeydown({key:'ArrowDown',preventDefault(){}});
  assert.equal(menu.open,true);assert.equal(button.getAttribute('aria-expanded'),'true');
  assert.deepEqual(menu.querySelectorAll('[data-forward-target]').map(n=>n.dataset.forwardTarget),['alpha','gamma'],'exclude the open conversation project, not the startup project');

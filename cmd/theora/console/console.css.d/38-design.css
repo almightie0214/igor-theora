@@ -86,10 +86,13 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-bubble .design-bubble-meta{color:var(--text-sub)}
 .design-bubble-meta[data-fold]{display:flex;flex-direction:column;align-items:flex-end;min-width:0;color:var(--text-sub);font-size:var(--fs-xs);line-height:16px}
 .design-bubble-meta[data-fold] [data-fold-content]{order:-1;max-width:100%}
+.design-bubble-meta[data-fold] [data-fold-keep]{display:flex;align-items:center;gap:var(--sp-1);min-width:0;max-width:100%}
+.design-bubble-meta .design-forward.icon-btn{width:24px;min-width:24px;min-height:24px}
+@media (hover:none),(pointer:coarse){.design-bubble-meta .design-forward.icon-btn{width:44px;min-width:44px;min-height:44px}}
 .design-bubble-meta .design-fold{font-size:var(--fs-xs);font-weight:400}
 .design-bubble-meta .design-fold:hover{background:transparent}
 #design-thread .design-bubble time{color:var(--text-sub)}
-.design-turn-card{min-width:0;margin-top:8px;padding:8px 12px;border:1px solid var(--line);border-radius:var(--r-lg)}
+.design-work{min-width:0;margin-bottom:var(--sp-2)}
 .design-bubble :is(.table-scroll,pre,.md-visual-frame){max-width:100%}
 .design-bubble pre{white-space:pre;overflow-wrap:normal;overflow-x:auto}
 .design-bubble .md-visual-frame{overflow-x:auto}
