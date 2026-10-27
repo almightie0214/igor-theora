@@ -161,7 +161,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 
 .design-compose-row{display:flex;align-items:flex-end;gap:var(--sp-1);flex:none;min-width:0}
 .design-compose-row>.design-compose{flex:1;min-width:0}
-.design-compose-row>.icon-btn.icon-btn{border-radius:50%}
+.design-compose-row>:is(#design-attach,#design-send,#design-stop).icon-btn{border-radius:var(--r-full)}
 #design-project-line{flex:none;margin-bottom:var(--sp-2);min-width:0}
 .design-input>#design-model-note,.design-input>#design-error{flex:none;max-height:max(32px,8cqh);overflow-y:auto;overscroll-behavior:contain}
 #design-text{display:block;flex:1;width:100%;min-width:0;border:0;border-radius:var(--r-md);min-height:28px;line-height:20px;padding:4px;margin:0;resize:none;max-height:max(28px,40cqh);overflow-y:auto;background:var(--p-input-bg);font-size:var(--fs-md)}
