@@ -31,7 +31,7 @@ PC에 Theora 홈은 사용자 홈의 `~/.theora` 하나다. `config.HomeDir()`�
 
 `theora project add`는 `project.branch`만 담은 프로젝트 파일을 만들며 계약 경로를 고정하거나 홈 설정을 만들지 않는다. curator·retro·checker·librarian 역할, judge·assistant는 생략 시 각 기본 동작을 쓰고 나머지 일반 설정은 위 기본값을 쓴다. 실행·gate 파일 등록 절차는 [§10](10-cli.md)을 따른다.
 
-Task 병합은 upstream non-force push 또는 upstream이 없을 때 엔진 소유 통합 ref 게시를 쓴다(§9.4). 설정에 남은 `project.landing`은 다른 모르는 키와 같이 경로를 모아 버리며 엔진 참가를 막지 않는다.
+Task 병합·설계 발행·위키 게시는 완전한 upstream에 non-force push하는 한 경로를 쓴다. 원격 설정이 없으면 로컬 bare origin을 upstream으로 준비한다(§9.4). 설정에 남은 `project.landing`은 다른 모르는 키와 같이 경로를 모아 버리며 엔진 참가를 막지 않는다.
 
 `project.path`는 설정 파일에 쓰지 않는다. 프로젝트 경로의 정본은 설정 파일의 위치이며 `<프로젝트>/.theora/config/theora.json`이 있는 곳이 그 프로젝트다. 그래서 파일에 `project.path`가 있으면 모르는 키처럼 경로별로 버리고(§11.1), 폴더를 옮기거나 통째로 복사해도 새 위치가 프로젝트 경로다. `project.role_contracts`는 절대 경로, branch는 비어 있지 않아야 한다. 기본 역할 경로와 하네스는 하나의 출처 판정을 쓴다. 빌드 소스 Theora checkout 아래에 내장 FS의 모든 파일이 같은 상대 경로의 읽을 수 있는 일반 파일로 있을 때만 그 checkout의 `roles/`·`AGENTS.md`를 쓴다. 루트가 없거나 비어 있거나 역할·tool·skill 중 하나라도 빠졌으면 바이너리에 담은 계약을 쓴다. 필수 목록은 별도로 두지 않고 내장 FS에서 얻는다.
 
@@ -201,7 +201,7 @@ sandbox 폴더의 Low 라벨은 등록된 모든 프로젝트의 sandbox 대화 
 
 ### 11.6 저장과 적용 시점
 
-프로젝트 추가에서 기존 `project.branch`를 바꿀 때는 저장된 프로젝트 객체의 다른 아는 필드 원문 값과 생략 여부를 유지한다. 로더가 채운 `role_contracts`·`harness_contract` 기본값을 직렬화하지 않아 브랜치 선택이 계약 판본을 고정하지 않으며, 명시한 계약 경로와 landing은 유지한다. 이 부분 저장도 모르는 키는 버리고 중복·비정규 표기의 최상위 키는 원본 파일을 바꾸지 않고 거부한다.
+프로젝트 추가에서 기존 `project.branch`를 바꿀 때는 저장된 프로젝트 객체의 다른 아는 필드 원문 값과 생략 여부를 유지한다. 로더가 채운 `role_contracts`·`harness_contract` 기본값을 직렬화하지 않아 브랜치 선택이 계약 판본을 고정하지 않으며, 명시한 계약 경로는 유지한다. 이 부분 저장도 모르는 키는 버리고 중복·비정규 표기의 최상위 키는 원본 파일을 바꾸지 않고 거부한다.
 
 SaveRole·SaveShownModels·SaveJudge·SaveRetro·SaveLimits·SaveChatMinutes·비서 설정 저장은 같은 프로세스 mutex와 같은 디렉터리 0600 임시 파일·rename을 쓴다. 공통 파일 읽기 경계는 대상 파일이 없으면 빈 객체(`{}`)를 원본으로 삼고 그 바이트의 SHA-256을 revision으로 쓴다. 다른 읽기 오류는 그대로 반환한다. 첫 저장은 디렉터리를 만들고 임시 파일·rename으로 게시한다. MCP·판정기 등 별도 JSON 설정의 공통 writer도 홈 설정 디렉터리가 없으면 만든 뒤 게시한다. 임시 경로를 `Load`하여 다른 파일을 검증하지 않고, 게시할 바이트 자체를 해석·검증하므로 검증 실패는 파일을 만들거나 바꾸지 않는다. SaveShownModels·SaveRetro는 원본 바이트 SHA-256 revision 비교와 지정 최상위 키의 RawMessage 치환을 하며 다른 아는 키 원문을 보존한다. SaveRole은 잠금 아래 현재 해석된 대상 역할 목록을 before와 비교하고 roles 객체의 역할 키 하나만 교체하여 다른 아는 역할 키와 다른 아는 최상위 키 원문을 보존한다. 해당 비교 불일치는 ErrConfigChanged(콘솔 409)다. 검증 실패는 파일을 바꾸지 않는다. 외부 편집과의 프로세스 간 잠금은 아니다. 모든 부분 저장은 모르는 키를 남기지 않고 다른 아는 키의 값 원문을 보존하며, 최상위는 키 정렬·두 칸 들여쓰기로 다시 쓴다. SaveRole·SaveJudge·SaveLimits·SaveChatMinutes는 대상 객체에서 교체·삭제하는 키의 모든 대소문자 변형을 로더와 같은 기준으로 제거하고, 다른 아는 멤버의 값 원문과 순서를 보존한다. 중복 멤버를 재정렬하면 저장하지 않은 설정의 해석값이 바뀔 수 있기 때문이다. 대소문자를 무시하고 같은 최상위 키가 두 번 이상 나오거나 아는 최상위 키가 정확한 소문자 표기가 아니면, 그 키 이름을 담은 오류를 반환하고 파일 바이트를 그대로 둔다. 저장기는 최상위 객체에서 로더의 중복 병합 규칙(§11.1)을 재현하지 않아 관계없는 값을 바꾸거나 잃지 않는다.
 

@@ -10,7 +10,7 @@ Theora는 사용자의 작업 tree를 임의 수정하지 않는다. 예외는 c
 
 **사람의 명령 승인.** bound private chat·로컬 콘솔·CLI에서 사람이 argv JSON 원문을 보고 결정한 명령만 받는다. engine은 attempt worktree에서 셸 없이 그 argv를 그대로 실행하며 run_allow는 적용하지 않는다. 이 경로에서는 사람이 허용 목록이다. argv는 로그·note에 그대로 남으므로 토큰을 넣지 않으며 사람이 이를 보고 거부해야 한다. implementer의 run_allow 자체를 넓히는 승인이 아니다. 승인·실행 동작은 §4·§7을 따른다.
 
-**외부 도구.** 자동 엔진의 호스팅 CLI는 upstream이 있는 프로젝트에서 gh auth status가 성공했을 때 연결되는 `gh`(auth status, issue create·edit·comment·close)다. Git과 gh는 `gitops.Executable`로 탐색하며, 실행 파일이 없으면 `RefreshPath`가 레지스트리 시스템·사용자 Path에서 기존 PATH에 없는 폴더만 뒤에 더한 뒤 다시 찾는다. 실행 중 설치된 도구를 찾되 기존 명령 우선순위는 바꾸지 않는다. gh가 없거나 로그인 전인 등록 프로젝트에는 설치·`gh auth login` 안내와 다시 확인을 제공하며 Theora가 설치하거나 로그인을 대신하지 않는다. force push는 허용하지 않는다. 모델 CLI는 로그인에 사용하지 않는다. MCP를 설정하면 아래의 사용자 지정 command/https 연결도 있다. Task의 허용 명령과 사람의 승인 명령은 위의 별도 실행 경계다.
+**외부 도구.** 자동 엔진의 호스팅 CLI는 `gh`(auth status, issue create·edit·comment·close)다. upstream과 `GitHubRepo` 주소 판정을 먼저 통과한 뒤 gh 탐색·인증이 성공해야 연결되며, issue 사본은 gh 기본 저장소에 쓴다(§9.5). 조회·push 주소가 다른 원격이나 로컬 origin 등 `not_github`는 gh를 확인하지 않는다. Git과 gh는 `gitops.Executable`로 탐색하며, 실행 파일이 없으면 `RefreshPath`가 레지스트리 시스템·사용자 Path에서 기존 PATH에 없는 폴더만 뒤에 더한 뒤 다시 찾는다. 실행 중 설치된 도구를 찾되 기존 명령 우선순위는 바꾸지 않는다. `gh_missing`·`gh_login`인 참가 프로젝트에만 설치·`gh auth login` 안내와 다시 확인을 제공하며, `no_upstream`·`not_github`는 안내하거나 갱신마다 재판정하지 않는다. Theora가 설치하거나 로그인을 대신하지 않는다. force push는 허용하지 않는다. 모델 CLI는 로그인에 사용하지 않는다. MCP를 설정하면 아래의 사용자 지정 command/https 연결도 있다. Task의 허용 명령과 사람의 승인 명령은 위의 별도 실행 경계다.
 
 근거 구현: [도구 경계](../../../core/agent/tools.go), [파일 루트](../../../core/agent/paths.go), [git 오류 분류](../../../core/gitops/git_class.go), [호스팅 CLI](../../../core/gitops/hosting.go).
 
@@ -52,7 +52,8 @@ UI의 쓰기는 [§18](18-console.md)의 등록된 POST 경로만 받는다. Hos
 | Hive | api-cdn.thehive.ai Chat Completions(`/api/v3/chat/completions`)·모델 목록과 API 키 확인(`/api/v3/models`), Bearer API 키. 포털 세션 파일이 있으면 포털 세션 쿠키로 portal-customer-api.thehive.ai의 조직·잔액 |
 | CLI UA 버전 | api.github.com의 releases/latest, §8.1의 로그인·계정별 첫 요청/24시간 검사 |
 | Telegram | telegram.json이 있을 때 api.telegram.org, §19의 polling·발송 |
-| GitHub issue 사본 | main에 upstream이 있을 때 그 remote의 git fetch·non-force push, 연결된 gh의 GitHub API |
+| Git 게시 | 참가 프로젝트의 upstream remote에 git fetch·non-force push. 로컬 bare origin이면 네트워크 대신 로컬 저장소다 (§9.4) |
+| GitHub issue 사본 | upstream 주소 판정과 gh 인증을 통과하면 연결된 gh의 기본 저장소 API (§9.5) |
 | 프로젝트 clone | `project add --clone <주소>`·`project path --clone <주소>`가 받아 오는 사용자 지정 git 주소. 진행 중 취소는 호출자 context로 끊긴다 |
 | 판정 | Jev는 활성일 때 api.typesafe.ai/v1/systemone, 로컬은 키 없이 judge.url, 채팅은 선택 provider의 위 모델 endpoint. 키 확인은 api.typesafe.ai/v1/models |
 | MCP | 사용자가 등록한 https URL 또는 command가 연결하는 서비스 |

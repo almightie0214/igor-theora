@@ -153,6 +153,7 @@ func hostingGitCases(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) { checkHostingGit(t, cfg, tc) })
 	}
 	t.Run("local origin entry", hostingOriginEntry)
+	t.Run("sha256 origin entry", hostingSHAOriginEntry)
 }
 
 func checkHostingGit(t *testing.T, cfg config.Config, tc hostingGitCase) {
@@ -292,6 +293,40 @@ func checkOriginHosting(t *testing.T, deps engine.Deps, mode, reason string, che
 	}
 	if reason != "not_github" || checks != 0 || deps.Hosting != nil {
 		t.Fatal("non-GitHub called gh", reason, checks, deps.Hosting)
+	}
+}
+
+func hostingSHAOriginEntry(t *testing.T) {
+	ctx := contractContext(t)
+	dir := t.TempDir()
+	repo, err := gitops.CloneBoundary(filepath.Join(dir, "unused"))
+	designOK(t, err)
+	originGit(t, repo, "init", "-b", "main", "--object-format=sha256")
+	repo, _, failures := gitops.InspectProject(ctx, dir)
+	if len(failures) != 0 {
+		t.Fatal(failures)
+	}
+	originGit(t, repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit", "--allow-empty", "-m", "initial")
+	local := originGit(t, repo, "rev-parse", "HEAD")
+	tree := originGit(t, repo, "rev-parse", "HEAD^{tree}")
+	first := originGit(t, repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit-tree", tree, "-p", local, "-m", "engine")
+	originGit(t, repo, "update-ref", "refs/theora/main", first)
+	cfg := config.Default(dir, config.DefaultRoles(dir))
+	logger := slog.New(slog.NewTextHandler(&strings.Builder{}, nil))
+	deps, reason, err := assembleProjectDeps(ctx, cfg, logger, nil, func() *fileProvider {
+		return newFileProvider(dir, logger)
+	}, nil, func(context.Context, string) error { t.Error("gh checked for local origin"); return nil })
+	if err != nil || reason != "not_github" {
+		t.Fatal(reason, err)
+	}
+	if len(first) != 64 || originGit(t, repo, "rev-parse", "main@{upstream}") != first {
+		t.Fatal("engine head not transferred", first)
+	}
+	next := originGit(t, repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit-tree", tree, "-p", first, "-m", "next")
+	designOK(t, deps.Git.PushCommit(ctx, "theora-local", next, "main"))
+	head, err := deps.Git.RemoteHead(ctx, "theora-local", "main")
+	if err != nil || head != next {
+		t.Fatal("subsequent publication", head, err)
 	}
 }
 
