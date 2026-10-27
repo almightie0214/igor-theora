@@ -1,0 +1,45 @@
+---
+description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, 소유 경계, 지켜야 할 불변식 중심으로 묶어 정리한다
+---
+
+# 리뷰 교훈
+
+리뷰 지적과 수정을 "무엇이 틀렸나"가 아니라 **어떤 가정이 깨졌고 현재 코드가 어떤 경계에서 지키는가**로 정리한다. 항목 id(`L…`)는 교훈 자료의 식별자이고 `fixed_in` run은 생략했다. 관측한 사실은 교훈 자료의 서술이며 이 위키가 직접 다시 실행한 것은 아니다. 코드 위치는 현재 파일에서 확인했다. 원칙(원인에서 고치고 같은 원인을 공유하는 형제 경로도 함께 고친다)은 `AGENTS.md`를 본다 ([[project-overview]]).
+
+## 위키 제출·commit·게시 ([[project-wiki]])
+
+- **L13224.0 — 디렉터리 `git add` 성공은 모든 허용 파일이 stage됐다는 뜻이 아니다.** `core/gitops/wiki.go`의 `CommitWiki`가 `git add -A -- docs/wiki`만 믿으면 `.gitignore` 규칙에 가려진 새 페이지를 누락한 채 성공 commit과 처리 완료 표식을 만든다. 현재는 ignore를 적용하지 않은 미추적 파일 조회를 추가해 폴더와 규칙 출처를 가리지 않고 Markdown·엔진 `.gitignore` 누락을 commit 전에 거부한다. 기존 ignore와 Obsidian 설정을 강제로 추가하지는 않고 정상 빈 commit 경로는 유지한다.
+- **L13251.0 — 허용 루트 판정에 별칭 정규화를 섞지 않는다.** `core/agent/wiki.go`의 `wikiWritable`이 금지 별칭용 소문자·끝 점/공백 정규화를 허용 루트 판정에도 적용해 실제로 다른 디렉터리를 `docs/wiki`로 간주했다. 정확한 `docs/wiki/` 접두 판정과 `human` 별칭의 보수적 거부를 분리했다. 이 판정을 공유하는 `checkFileWrite`(write/edit/delete 도구), 변경·삭제 감지, `WikiIssues`가 함께 고쳐졌다.
+- **L13251.1 / L13313.0 — YAML 머리말은 접두 하나로 판정하지 않는다.** 첫 물리 줄만 값으로 읽거나(`wikiHeader`), `description:` 접두만으로 키 경계를 인정하거나, 콜론 뒤 부분 문자열만 보는 `wikiPlain` 때문에 여러 줄 값·태그·앵커·매핑·끝 콜론이 통과했다. 머리말 전체 구조 검사와 따옴표/plain 해석을 분리하고, plain 값은 제한 문법을 위치 기반으로 스캔하며, 해석한 값의 개행·Unicode 줄 구분자·길이를 검사한다. 키 뒤 공백/탭 구분자를 요구한다. 목차와 일반 페이지가 같은 경로를 쓴다.
+- **L13590.0 — Git blob과 checkout 바이트는 같은 표현이 아니다.** 제출 비교가 Git blob과 checkout을 섞으면 `eol=crlf`·`core.autocrlf=true`에서 손대지 않은 사람 파일과 `.gitignore`가 변경으로 판정된다. `core/engine/wiki.go`의 `executeWiki`가 모델 실행 전 base checkout의 `WikiWorktree` 맵을 고정하고 제출 뒤 같은 API의 맵과 비교한다. 파일별 예외나 정규화는 두지 않는다.
+- **L13685.0 — Lstat의 일반 파일이 Git의 일반 파일은 아니다.** `core.symlinks=false` checkout에서는 Git symlink가 일반 파일로 보인다. `gitops.WikiWorktree`가 index mode와 Lstat을 함께 반영해 종류를 판별하고, 이름·링크 대상 목록과 gitlink 디렉터리 처리를 같이 고쳤다. `CommitWiki`는 stage 뒤 변경 전후 Git mode도 검증한다.
+- **L13685.1 — 게시 대기 원본은 worktree 수명과 분리해 Git 참조로 붙든다.** commit을 SHA로만 돌려주면 정상 `git gc` 뒤 게시가 영구 정체될 수 있다. `CommitWiki`가 반환 전에 `refs/theora-wiki/<run id>`로 고정하고, main trailer로 처리 확인 또는 명시 버림이 확정된 뒤에만 `ReleaseWiki`로 푼다. 정상 종료·reset은 성공 run의 ref를 유지하고 실패·중단 run의 ref는 정리한다. 직접 게시와 PR 갱신 모두 같은 원본을 쓴다 ([[git-and-publishing]]).
+
+## 엔진 교체 ([[engine-process]])
+
+- **L13872.0 — 만료 사건은 판정이 시작됐는지로 기록한다.** `cmd/theora/engine_host.go`의 `switchDeadline`이 deadline 경과를 "이미 forced 판정을 했다"로 간주해, 일반 판정 도중 상한을 넘으면 최초 forced 판정이 사라졌다. pending 후보별로 forced 판정 시작 여부를 mutex 아래 기록하고 deadline과 그 기록을 함께 읽어, 미처리 상한만 즉시 판정한다. 상한 뒤 unsafe·오류, 소스 Ready, 외부 후보가 같은 경계를 쓴다.
+
+## 판정 서비스 ([[judge-service]])
+
+- **L12915.0 — 실패한 요청의 자격은 보낸 쪽이 알려 준다.** `cmd/theora/account_switch.go`의 `judgeComplete`가 송신 전에 읽은 자격 파일을 "실제 실패한 요청의 자격"으로 가정했지만, `Client.Complete` 내부의 갱신과 동시 `Reload`가 그 가정을 깨뜨린다. `core/codex/client.go`가 실제 송신한 키/토큰의 해시를 API 키 직접 401과 OAuth 최종 401에 붙여(`types.go`의 JSON 제외 `AuthRevision`) 전달한다. 모델 전송이 없는 토큰 교환 401은 빈 식별자다. 원문 자격과 해시는 오류·로그·DB에 내지 않는다.
+- **L12915.1 — 정지와 해제의 소유권을 대칭으로 둔다.** `core/engine/judge_usage.go`의 `judgeAdmit`이 snapshot Revision이 저장된 정지 키와 다르기만 하면 정지를 해제해, 늦게 들어온 옛 snapshot이 새 설정의 401 정지를 풀었다. 이제 admission 키가 현재 live Revision과 같을 때만 다른 키의 정지를 해제하며 `judgeStop`의 현재 Revision 검사와 맞는다.
+- **L12971.0 — 사용량 구조체는 모든 방식의 완전한 값을 담아야 한다.** Jev의 입력 전용 사용량을 모든 방식의 사용량으로 간주해 채팅 판정의 출력 토큰이 버려지고 기록이 항상 출력 0이었다. `core/codex/judge.go`(선언·응답 해석·배치 합산), `cmd/theora/judge.go`(chatBatch 변환·Jev 재시도 합산), `core/engine/judge_usage.go`(저장 행)에서 `OutputTokens`를 전달·합산하게 고쳤다. 교훈 자료의 이 항목은 중간에서 끊겨 있어 그 뒤 서술은 확인하지 못했다.
+
+## MCP·증거 ([[mcp-and-landing-check]])
+
+- **L13958.0 — 서버가 준 글과 엔진 소유 식별자를 같은 치환 대상으로 삼지 않는다.** MCP 환경값과 겹치는 증거 이름이 비밀 치환으로 변조되어 `submit_check`와 재열람이 실패했다. `core/agent/mcp.go`의 결합 후 전체 출력 치환과 `core/agent/look.go`의 메시지 이름 치환을 직접 고쳐, 서버 텍스트·오류만 가리고 엔진이 발급한 이름은 결과와 이미지 메시지에서 원문으로 유지한다. 서버 글과 이름을 걸치는 비밀, 출력 절단 경계도 처리했다.
+
+## 비교 보고서 ([[compare-ab]])
+
+- **L13793.0 — 표가 있다는 것과 값이 맞다는 것은 다르다.** 한 쌍이나 표 존재만으로는 중앙값·합 비율·실제 표시를 구별하지 못한다. `cmd/theora/compare_projection_contract_test.go`의 쌍 fixture와 `console_compare_contract_test.go`의 DOM 단언을 서로 다른 세 쌍·심판 사용량·미완료 쌍, 짝수 쌍, 변경 줄 다중 관측으로 고쳤다. 첫 값·평균·비율 평균·심판 비용 포함·화면 행 제거 변형이 각각 실패함을 확인했다고 자료는 적는다.
+
+## 콘솔 ([[console-chat-composer]], [[console-chat-thread]])
+
+- **L13439.0 — 표시 갱신과 사용자의 탐색 의도를 구분한다.** `design.js.d/24-models.js`의 `markModelOption`이 항상 `scrollIntoView`를 실행해 슬라이더를 조작하는 동안 활성 옵션으로 스크롤되어 슬라이더가 화면 밖으로 갔다. `paintModelList(reveal)`·`markModelOption(reveal)`에 탐색 의도를 명시해 메뉴 열기·검색·키보드 목록 탐색만 스크롤한다. 근거는 UI/UX 원칙 11·12와 DESIGN §20.9다.
+- **L13770.0 — 줄머리 표식은 접두를 뗀 뒤에 판정한다.** `cmd/theora/console_design.go`의 `designListPreview`가 인용·목록을 떼기 전의 원문 시작만 코드 표식으로 검사해, 인용(`>`)이나 목록(`-`) 안의 코드 펜스 시작 줄이 미리보기로 뽑혔다. 공백 정규화와 접두 제거를 먼저 하고 두 코드 표식을 건너뛰게 했다. 같은 변환을 시작·외부 출처의 답·오류·사용자 글이 모두 쓴다. 테스트(`console_design_contract_test.go`)도 실제 최신 queued 턴과 이전 답을 같은 대화에 두어 선택 순서(`ORDER BY id DESC`, 취소 제외)를 구별하게 고쳤다(L13770.1).
+- **L14016.0 / L14135.0 / L14211.0 — CSS는 마크업이 아니라 실제 cascade로 대조한다.** 빈 미리보기 행의 44px 터치 영역 잘림, 대기 버튼의 `border:0`이 공통 `.small-label`에 덮임, 입력 줄 원형 모서리가 ID 기반 `46-controls.css` 규칙에 덮임은 모두 "내 선택자가 이긴다"는 가정이 깨진 사례다. 원인 소유 규칙(`.design-chat-preview`, `button.small-label`, `#design-attach/#design-send/#design-stop`)에서 특이도나 최소 높이를 고쳤고 브라우저 실측은 하지 않았다고 자료는 적는다 ([[console-chat-thread]]).
+- **L14067.0 — DOM 소유 위치를 옮기면 그 노드를 겨냥한 반응형 규칙도 옮긴다.** 답 메타가 `.design-bubble-meta [data-fold-content]`로 이동했는데 휴대폰 한 줄 가로 스크롤 규칙이 옛 선택자에 남아 줄바꿈되었다. `38-design.css`의 휴대폰 규칙을 새 상세 줄에 연결했다.
+- **L14130.0 — 표시 결정에는 그 표시를 약속한 모든 상태를 넣는다.** `30-send.js`의 `paintSend`가 작성값만 보고 보내기/중지를 정해, 첫 Esc의 중지 강조가 숨은 버튼에 적용되었다. 예고 상태(`stopPress`)를 같은 결정에 넣고 전환 시 포커스도 이었다.
+- **L14151.0 / L14151.1 / L14151.2 — 비동기 작성값과 전송 잠금은 요청 수명이 소유한다.** 비활성 대화의 거절 복원이 처리 중인 첨부 저장을 못 보고 내용을 잃었고(`queueFiles`가 후행 저장을 기다리지 않음), 전송 잠금이 editor 교체로 초기화되는 bool이라 복원·화면 전환으로 우회되었으며, 미확인과 확정 거절이 같은 아이콘이었다. 저장 완료까지 `jobs`·`pendingFiles`를 유지하고, 잠금은 `requests` Map의 `sending`·`uncertain`으로 옮기며, rejected는 `alert`·uncertain은 `triangle`로 구별했다 ([[console-chat-thread]]).
+- **L14238.0 — 고정 배치는 가시 영역 바닥이 입력부 바닥이라는 가정을 확인한다.** 휴대폰에서 textarea blur 뒤 셸이 내비를 흐름에 되돌려 docked 패널과 입력 줄 사이에 띠가 생겼다. `24-models.js`의 `syncDock`이 내비의 실제 높이를 `--dock-offset`으로 반영한다 ([[console-chat-composer]]).
+- **L13508.0 — flex 자식의 min-content가 부모 하한이 된다.** 모델 도구의 일반 flex min-content가 긴 모델 이름의 intrinsic 폭을 부모 하한으로 올려 모델 버튼 축소를 막았다. 부모 하한만 0으로 바꾸는 임시 수정은 자식의 최소 폭을 외부 flex 배분에 전달하지 못해 버렸고, 소유 지점인 모델 도구 내부에 최소 80px grid 트랙을 두는 방식으로 고쳤다고 자료는 적는다. 지금의 입력부는 별도 설정 줄과 `.design-model-tools`가 없는 구성이라(`console.css.d/38-design.css`에서 검색되지 않음) 이 CSS 자체는 남아 있지 않다. 원리, 즉 최소 폭은 내부 overflow가 아니라 바깥 폭 배분 단계에서 보장해야 한다는 점만 유효하다.

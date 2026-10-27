@@ -1,0 +1,54 @@
+---
+description: Theora 프로젝트 위키의 진입점. 개요, 코드 지도, 실행·저장·Git·역할·콘솔·위키 분야별 페이지로 가는 목차
+---
+
+# Theora 위키 목차
+
+Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·재작업·통합 브랜치 반영까지 계속 진행시키는 로컬 실행기다. 이 위키는 현재 코드와 설계의 결과·이유를 연결해 둔다. 위키는 코드보다 늦을 수 있으니 서로 다르면 코드가 맞다. 설계 정본은 `docs/core/DESIGN.md`와 `docs/design/<goal>.md`다.
+
+## 처음 읽는다면
+
+1. [[project-overview]] — 무엇을 하는 도구이고 Goal에서 병합까지 어떻게 흐르는가
+2. [[repo-map]] — 폴더와 core 패키지 책임, import 방향
+3. [[task-lifecycle]] — Task 상태, attempt의 prepare→merge, 실패 분류
+
+## 실행과 프로세스
+
+- [[task-lifecycle]] — 상태 전이, 단계, 재진입, 스케줄러
+- [[engine-process]] — 감독 부모/엔진 자식/UI, wake, 재빌드와 안전한 교체, 설정 판본
+- [[roles-and-agent-loop]] — 여덟 설정 역할과 designer·cause, 계약 조립, 모델 루프, 캐시 유지
+- [[gate-and-quality-rules]] — gate 정의와 이 저장소의 검사, 코드 규모·구조 상한, 테스트 계약 규칙
+- [[compare-ab]] — arm별 모델·리뷰어·도구·계약 비교와 심판
+
+## 저장과 외부 연결
+
+- [[storage-sqlite]] — 프로젝트 DB와 홈 DB, 표 그룹, 읽기 전용 연결과 변경 알림
+- [[git-and-publishing]] — Git 실행 보호, 소유 worktree, 통합 ref와 게시, 설계·위키 commit, hosting
+- [[providers-and-accounts]] — provider 종류, 계정 순서와 모델 사슬, 실패·대기, 응답 모델 기록
+- [[judge-service]] — Jev·로컬 서버·채팅 모델 판정과 기능별 제한
+- [[config-and-home]] — 홈과 프로젝트 `.theora`, 설정 병합과 기본값, 언어
+- [[first-run-and-hosting]] — 처음 사용자의 Git·계정·브랜치 안내와 gh 기본 경로
+- [[mcp-and-landing-check]] — MCP 연결 범위, 이미지 증거, 착륙 확인
+
+## 화면과 대화
+
+- [[console-ui]] — 서버 경계, 출처별 읽기, 번들 구조, 갱신 경로, 아이콘
+- [[console-board-and-detail]] — 다시 시작 동작, 동작 열·여백, 상세 머리, 드래그 손잡이
+- [[console-chat-thread]] — 말풍선 본문·답 아래 카드, 대기 글 버튼·상태 아이콘, 요청별 보내기 기록, 두 줄 목록 행
+- [[console-chat-composer]] — 입력 줄과 모델 선택창, 컨텍스트 게이지, 휴대폰 패널, 스크롤 유지 규칙
+- [[design-chat]] — 설계 대화, 초안·리뷰·등록, 대기열·끼어들기·중지, 목록 미리보기, 넘김 자동 지시, 비서 이름
+
+## 지식 체계와 기록
+
+- [[project-wiki]] — 이 위키의 형식 규약, 사서 역할, 제출 검사, 게시, 사람 페이지 경계
+- [[review-lessons]] — 리뷰 지적에서 얻은 깨진 가정과 현재 지켜야 할 경계
+- [[recent-goals]] — 최근 Goal들의 결과와 확인한 코드 위치
+
+## 저장소 안 다른 문서
+
+- 규칙 정본 `docs/core/DESIGN.md`(장 분할 `docs/core/design/`), 테스트 계약 `docs/core/TESTS.md`, 구조 정책 `docs/code-structure-policy.md`
+- UI 기준 `docs/core/ui-design-standard.md`, `docs/core/uiux-principles.md`
+- 운영 절차 `docs/core/OPERATOR-BRIEF.md`, 리뷰 절차 `docs/core/REVIEW-PROTOCOL.md`, 구현 절차 `docs/core/IMPLEMENTER-BRIEF.md`
+- 사용법 `README.md`, 벤치마크 준비 `benchmarks/swebench/README.md`, 옛 코어 참고 `docs/legacy.md`
+
+사람이 직접 쓰는 페이지는 `docs/wiki/human/` 아래에 두며 현재 이 위키에는 없다.
