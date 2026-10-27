@@ -52,14 +52,13 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-draft .panel-tabs{gap:4px;flex-wrap:wrap;margin:0;border:0}
 .design-draft .panel-tabs button{font-size:12px;font-weight:500;min-height:24px;border-radius:var(--r-sm);padding:0 8px}
 .design-draft-body{padding:0 23px 23px;font-size:13px;line-height:1.8}
-.design-heading{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;flex:none;padding:12px max(var(--chat-pad), calc(54px - max(0px, (100cqw - 824px) / 2))) 12px var(--chat-pad)}
+.design-heading{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;flex:none;padding:12px 54px 12px var(--chat-pad)}
 .design-heading h2{font-size:14px;min-width:0;max-width:100%}
 .design-heading small{min-width:0;width:100%}
 #design-draft-toggle{position:absolute;top:12px;right:12px;z-index:4}
 .design-conversation>.warning{margin:0 12px}
 .design-conversation>.warning:empty{display:none}
 #design-thread,.design-draft-body{flex:1;min-height:0;overflow:auto}
-.design-heading,.design-messages,.design-local-messages,.design-input{width:auto;max-width:824px;margin:0 0 0 max(0px, (100cqw - 824px) / 2)}
 .design-messages,.design-local-messages{padding:24px var(--chat-pad);font-size:var(--fs-read);line-height:23px}
 .design-local-messages:empty{display:none}
 .design-local-messages .design-bubble-meta{display:flex;align-items:center;justify-content:flex-end;gap:var(--sp-1)}
@@ -80,7 +79,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-bubble.theirs{background:var(--p-chat-answer-bg)}
 .design-message{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
 .design-answer{display:flex;align-items:flex-start;gap:8px;margin-bottom:28px}
-.design-answer-column{flex:0 1 85%;min-width:0;max-width:100%}
+.design-answer-column{flex:1;min-width:0;max-width:100%}
 .design-answer:not(:has(.design-bubble))>.assistant-photo{visibility:hidden}
 .design-answer h2{font-size:18px;line-height:1.5;letter-spacing:-.5px;font-weight:500;margin:2px 0 13px}
 .design-bubble .design-bubble-meta{color:var(--text-sub)}
@@ -267,6 +266,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .markdown li{margin:4px 0}
 .markdown-table{table-layout:fixed}
 .markdown th,.markdown td{padding:8px;height:auto}
+.design-bubble.theirs .markdown-table tbody td{height:auto;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;vertical-align:top}
 .goal-checklist{list-style:none;padding:0;margin:16px 0}
 .goal-checklist li{display:flex;align-items:center;gap:8px;padding:6px;border-radius:6px}
 .goal-checklist li.selected{background:var(--p-selected-row-bg);box-shadow:inset 0 0 0 1px var(--p-selected-row-line)}
@@ -293,7 +293,6 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 :focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
 @media (width < 689px){
  .design-answer>.assistant-photo{display:none}
- .design-answer-column{flex-basis:95%}
  .assistant-actions,.design-draft-heading,.design-draft .panel-tabs,.design-queue,.design-choice-meta,.design-queue-actions,.design-reasoning{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap}
  .assistant-actions>*,.design-draft-heading>*,.design-draft .panel-tabs>*,.design-queue>*,.design-choice-meta>*,.design-queue-actions>*,.design-reasoning>*{flex-shrink:0}
  .design-queue,.design-choice-meta{justify-content:safe flex-end}
