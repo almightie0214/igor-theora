@@ -13,6 +13,9 @@ import (
 )
 
 func (e *Engine) submitNotice(ctx context.Context, a *attemptState, submit agent.Submit) (string, error) {
+	if err := e.verifyTaskGit(ctx, a, a.gitExpected, a.runID); err != nil {
+		return "", err
+	}
 	tree, files, err := e.deps.Git.SubmitTree(ctx, a.worktree, a.base)
 	if err != nil {
 		return "", fmt.Errorf("inspect submit tree: %w", err)
@@ -21,7 +24,15 @@ func (e *Engine) submitNotice(ctx context.Context, a *attemptState, submit agent
 	if notice, err := e.checkSubmitScope(a, submit, files); err != nil || notice != "" {
 		return notice, err
 	}
-	return e.checkCause(ctx, a, submit, tree)
+	notice, err := e.checkCause(ctx, a, submit, tree)
+	if err != nil || notice != "" {
+		return notice, err
+	}
+	if err := e.writeNote(ctx, a.runID, map[string]string{"task_git_submit": tree}); err != nil {
+		return "", err
+	}
+	a.gitSubmitTree = tree
+	return "", nil
 }
 
 func (e *Engine) checkSubmitScope(a *attemptState, submit agent.Submit, files []string) (string, error) {

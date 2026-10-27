@@ -19,13 +19,15 @@ type inheritSkip struct{ reason string }
 func (e inheritSkip) Error() string { return e.reason }
 
 type moveNote struct {
-	From       int    `json:"from"`
-	To         int    `json:"to"`
-	FromBranch string `json:"from_branch"`
-	ToBranch   string `json:"to_branch"`
-	Commit     string `json:"commit"`
-	Base       string `json:"base,omitempty"`
-	JournalRun int64  `json:"journal_run"`
+	From       int      `json:"from"`
+	To         int      `json:"to"`
+	FromBranch string   `json:"from_branch"`
+	ToBranch   string   `json:"to_branch"`
+	Commit     string   `json:"commit"`
+	Tree       string   `json:"tree,omitempty"`
+	Operations []string `json:"operations,omitempty"`
+	Base       string   `json:"base,omitempty"`
+	JournalRun int64    `json:"journal_run"`
 }
 
 func (e *Engine) prepare(ctx context.Context, a *attemptState) error {
@@ -65,7 +67,7 @@ func (e *Engine) freshTree(ctx context.Context, a *attemptState) error {
 		return err
 	}
 	a.base = base
-	a.result = map[string]string{"base_commit": base}
+	a.result = map[string]string{"base_commit": base, "head_commit": head}
 	return e.deps.Git.AddWorktree(ctx, a.worktree, a.branch, head)
 }
 
@@ -97,6 +99,15 @@ func (e *Engine) adoptTree(ctx context.Context, a *attemptState) (bool, error) {
 	}
 	if reason := e.sourceReady(ctx, repo, *source); reason != "" {
 		e.warnInherit(a, reason)
+		if reason != "nothing to keep" {
+			if err := e.markSourceChanged(ctx, a, *source, reason); err != nil {
+				return false, err
+			}
+			if source.attempt == a.task.Attempt {
+				a.gitChanged = true
+				return false, fmt.Errorf("task git state changed: %s", source.path)
+			}
+		}
 		return false, nil
 	}
 	if source.attempt == a.task.Attempt {
@@ -117,12 +128,42 @@ type treeSource struct {
 }
 
 func (e *Engine) inheritSource(ctx context.Context, a *attemptState, repo Git, runs []store.Run) (*treeSource, error) {
+	bad, err := e.changedTaskAttempts(ctx, runs)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.inspectTaskSources(ctx, a, runs, bad); err != nil {
+		return nil, err
+	}
+	if bad[a.task.Attempt] {
+		a.gitChanged = true
+		return nil, fmt.Errorf("task git state changed: %s", a.worktree)
+	}
 	if source, ok := e.ownedSource(ctx, repo, a.task, a.task.Attempt, runs, a.runID); ok {
 		return source, nil
 	}
+	best := e.bestTaskSource(ctx, a, repo, runs, bad)
+	if best == nil {
+		return nil, nil
+	}
+	for attempt, seen := range attemptNumbers(runs, a.task.Attempt) {
+		if !seen || attempt == best.attempt || attempt == a.task.Attempt || bad[attempt] {
+			continue
+		}
+		source, ok := e.ownedSource(ctx, repo, a.task, attempt, runs, a.runID)
+		if ok {
+			if err := e.dropSource(ctx, a.task, *source); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return best, nil
+}
+
+func (e *Engine) bestTaskSource(ctx context.Context, a *attemptState, repo Git, runs []store.Run, bad map[int]bool) *treeSource {
 	var best *treeSource
 	for attempt, seen := range attemptNumbers(runs, a.task.Attempt) {
-		if attempt == a.task.Attempt || !seen {
+		if attempt == a.task.Attempt || !seen || bad[attempt] {
 			continue
 		}
 		source, ok := e.ownedSource(ctx, repo, a.task, attempt, runs, a.runID)
@@ -133,22 +174,7 @@ func (e *Engine) inheritSource(ctx context.Context, a *attemptState, repo Git, r
 			best = source
 		}
 	}
-	if best == nil {
-		return nil, nil
-	}
-	for attempt, seen := range attemptNumbers(runs, a.task.Attempt) {
-		if !seen || attempt == best.attempt || attempt == a.task.Attempt {
-			continue
-		}
-		source, ok := e.ownedSource(ctx, repo, a.task, attempt, runs, a.runID)
-		if !ok {
-			continue
-		}
-		if err := e.dropSource(ctx, a.task, *source); err != nil {
-			return nil, err
-		}
-	}
-	return best, nil
+	return best
 }
 
 func attemptNumbers(runs []store.Run, current int) map[int]bool {
@@ -205,6 +231,7 @@ func recordedOnRun(run store.Run) (string, bool) {
 	}
 	var value struct {
 		Base      string `json:"base_commit"`
+		Head      string `json:"head_commit"`
 		Candidate string `json:"candidate_commit"`
 		Continue  struct {
 			Candidate string `json:"candidate"`
@@ -231,14 +258,15 @@ func recordedOnRun(run store.Run) (string, bool) {
 			return value.Continue.Candidate, true
 		}
 	case "prepare":
-		if value.Inherited.Head != "" {
-			return value.Inherited.Head, true
-		}
-		if value.Base != "" {
-			return value.Base, true
-		}
-		if run.BaseCommit != "" {
-			return run.BaseCommit, true
+		return firstRecordedHead(value.Head, value.Inherited.Head, value.Base, run.BaseCommit)
+	}
+	return "", false
+}
+
+func firstRecordedHead(heads ...string) (string, bool) {
+	for _, head := range heads {
+		if head != "" {
+			return head, true
 		}
 	}
 	return "", false
@@ -278,6 +306,42 @@ func latestBase(runs []store.Run, attempt int, skip int64) string {
 	return base
 }
 
+func sourcePathPresent(path string) (bool, error) {
+	_, err := os.Lstat(path)
+	if err == nil {
+		return true, nil
+	}
+	if !os.IsNotExist(err) {
+		return false, err
+	}
+	_, err = os.Lstat(path + ".owner")
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (e *Engine) recordedSourceState(a *attemptState, runs []store.Run, attempt int) (*taskGitState, int64) {
+	path, branch := e.taskTree(a.task, attempt)
+	head, _ := recordedCommit(runs, attempt, a.runID)
+	state := &taskGitState{Path: path, Branch: branch, Head: head}
+	var id int64
+	for _, run := range runs {
+		if run.Attempt != attempt || run.ID == a.runID || run.Stage == "maestro" {
+			continue
+		}
+		if run.ID > id {
+			id = run.ID
+		}
+		if next := conflictContinue(run); next != nil && run.Stage == "capture" && next.Kind == "conflict" {
+			state.Operations = []string{"MERGE_HEAD=" + next.Base}
+		} else if run.Stage == "capture" && run.Status == "succeeded" {
+			state.Operations = nil
+		}
+	}
+	return state, id
+}
+
 func (e *Engine) sourceReady(ctx context.Context, repo Git, source treeSource) string {
 	if source.commit == "" {
 		return "recorded commit missing"
@@ -286,9 +350,8 @@ func (e *Engine) sourceReady(ctx context.Context, repo Git, source treeSource) s
 	if err != nil {
 		return "worktree head unreadable"
 	}
-	ancestor, err := repo.IsAncestor(ctx, source.commit, head)
-	if err != nil || !ancestor {
-		return "recorded commit is not an ancestor of HEAD"
+	if head != source.commit {
+		return fmt.Sprintf("HEAD expected %s, actual %s", source.commit, head)
 	}
 	dirty, err := repo.Dirty(ctx, source.path)
 	if err != nil {

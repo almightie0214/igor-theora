@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -61,29 +63,22 @@ func (e *Engine) finishCaptureSync(ctx context.Context, a *attemptState, note ca
 	if err := e.writeNote(ctx, a.runID, map[string]any{"capture_sync": note}); err != nil {
 		return err
 	}
+	state, err := e.checkCaptureSyncState(ctx, a, note)
+	if err != nil {
+		return err
+	}
 	repo, err := e.repo(ctx, a.branch)
 	if err != nil {
 		return err
 	}
-	head, err := repo.WorktreeHead(ctx, a.worktree)
-	if err != nil {
-		return err
-	}
+	head := state.Head
 	a.base, a.candidate = note.From, note.Candidate
 	if err := e.checkBudgetCandidate(ctx, a); err != nil {
 		return err
 	}
 	a.captureSync = nil
 	if head != note.Candidate {
-		parents, err := repo.CommitParents(ctx, head)
-		if err != nil {
-			return err
-		}
-		if len(parents) != 2 || parents[0] != note.Candidate || parents[1] != note.To || repo.PendingMerge(ctx, a.worktree) {
-			return fmt.Errorf("capture sync HEAD does not match intent")
-		}
-		e.applySyncedCapture(a, note.To, head)
-		return nil
+		return e.acceptSyncedCapture(ctx, a, repo, note, state)
 	}
 	files, err := mergeCaptureHead(ctx, repo, a, note.To)
 	if err != nil {
@@ -102,6 +97,44 @@ func (e *Engine) finishCaptureSync(ctx context.Context, a *attemptState, note ca
 	return nil
 }
 
+func (e *Engine) acceptSyncedCapture(ctx context.Context, a *attemptState, repo Git, note captureSyncNote, state gitops.TaskState) error {
+	expected := &taskGitState{Path: a.worktree, Branch: a.branch, Head: note.Candidate}
+	parents, err := repo.CommitParents(ctx, state.Head)
+	if err == nil && (!slices.Equal(parents, []string{note.Candidate, note.To}) || len(state.Operations) != 0) {
+		err = fmt.Errorf("capture sync HEAD does not match intent")
+	}
+	if err == nil {
+		var dirty bool
+		dirty, err = repo.Dirty(ctx, a.worktree)
+		if err == nil && dirty {
+			err = fmt.Errorf("capture sync tree not clean")
+		}
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return e.markTaskGit(ctx, a, a.runID, expected, state, err)
+	}
+	e.applySyncedCapture(a, note.To, state.Head)
+	return nil
+}
+
+func (e *Engine) checkCaptureSyncState(ctx context.Context, a *attemptState, note captureSyncNote) (gitops.TaskState, error) {
+	expected := &taskGitState{Path: a.worktree, Branch: a.branch, Head: note.Candidate}
+	actual, err := e.deps.Git.TaskState(ctx, a.worktree, a.branch)
+	if err == nil && actual.Head == note.Candidate && len(actual.Operations) != 0 && !slices.Equal(actual.Operations, []string{"MERGE_HEAD=" + note.To}) {
+		err = fmt.Errorf("capture sync operation does not match intent")
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return actual, ctx.Err()
+		}
+		return actual, e.markTaskGit(ctx, a, a.runID, expected, actual, err)
+	}
+	return actual, nil
+}
+
 func mergeCaptureHead(ctx context.Context, repo Git, a *attemptState, head string) ([]string, error) {
 	if repo.PendingMerge(ctx, a.worktree) {
 		return repo.ConflictFiles(ctx, a.worktree)
@@ -111,6 +144,7 @@ func mergeCaptureHead(ctx context.Context, repo Git, a *attemptState, head strin
 
 func (e *Engine) applySyncedCapture(a *attemptState, base, candidate string) {
 	a.base, a.candidate = base, candidate
+	a.gitExpected = &taskGitState{Path: a.worktree, Branch: a.branch, Head: candidate}
 	a.packet.BaseCommit = base
 	a.result = map[string]any{"candidate_commit": candidate, "synced": syncedTree{Base: base, Candidate: candidate}}
 }

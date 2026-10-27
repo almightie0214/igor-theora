@@ -365,6 +365,10 @@ func stopBeforeCauseNotice(t *testing.T, f *fixture) string {
 	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
 		t.Fatal(err)
 	}
+	a.gitExpected = nil
+	if err := f.e.openTaskGit(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
 	spec := f.e.agentSpec(f.ctx, a, "implementer")
 	var first string
 	notice := spec.SubmitNotice

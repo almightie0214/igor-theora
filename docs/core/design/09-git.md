@@ -54,6 +54,8 @@ worktree를 읽는 명령은 clean·process filter를 실행할 수 있으므로
 
 Task branch는 `theora/<goal>/<task>/a<n>`, 경로는 `.theora/worktrees/` 아래다. 생성은 `git worktree add -b <branch> <path> <base_commit>`이다. 생성 전에 `<path>.owner`를 배타 생성하고 branch명(detached면 빈 문자열)을 기록한다. Git 생성 실패에도 기록을 남겨 다음 정리가 소유권을 판단할 수 있게 한다. 등록된 worktree 안에서 명령을 실행하기 전 소유 검사(`ownedTree`)는 `rev-parse --show-toplevel`이 가리키는 실제 checkout과 요청 경로도 같은지 확인한다. 등록·owner가 남아 있어도 `.git` 연결이 없어 상위 사용자 저장소로 탐색되면 거부한다. 삭제는 기록·Git 등록이 일치하거나 등록·경로가 없음을 확인한 뒤 worktree와 소유 branch를 제거하고 마지막에 owner를 지운다. `git worktree remove --force <path>`는 Theora 소유 worktree 제거에만, `git branch -D`는 소유 `theora/` branch에만 쓴다. force push·`reset --hard`·`clean`으로 사용자 변경을 지우지 않는다.
 
+Task 상태 검사에서 gitops는 소유 경로·owner·실제 checkout·Git 등록 브랜치와 HEAD commit, 진행 중 merge·bisect·rebase·cherry-pick·am 상태를 읽고 오류를 반환한다. 판정은 engine이 기록된 기대 상태와 대조해 맡는다. 이 검사는 정상 충돌의 `MERGE_HEAD`를 표현하며 파일 수정 자체를 금지하지 않는다. 공유 heads·tags·remotes를 스냅샷하거나 원복하지 않고 원격 조회로 push 여부를 판정하지 않는다. 정상 스크립트의 SSH·로컬 bare 원격 쓰기는 감지하지 못할 수 있다 (§4.3·§4.7).
+
 엔진 소유 detached `build` worktree는 빌드 때 `CheckoutDetached`로 판정 head에 맞춘다. `.theora/worktrees` 바로 아래 경로, 빈 `.owner`와 detached 등록의 일치, 전체 commit id를 검증한 뒤 `checkout --force --detach <head>`와 `clean -ffdx`를 실행한다. 사용자 변경이 들어갈 자리가 아니므로 추적 파일 수정과 untracked·무시 파일을 모두 지우며 폴더 자체는 지우지 않는다. 두 명령은 §9.2의 쓰기이며 맞추기는 원자적이지 않다.
 
 슬롯 밖 역할·빌드의 detached worktree 허용 이름은 `maestro`·`build`·`release`(Goal review 경로)·`designer`·`designer-<chat>`·`retro`·`check`(착륙 확인 경로)·`grade`(심판 실행 경로)·`wiki`(사서 쓰기 경로)다. chat은 1 이상 10진수이고 앞 0이 없다. integration도 전용 detached worktree이며 등록·owner 확인을 거친다. 회귀 검사 전용 detached worktree는 `.theora/tmp/run-<gate run>-gate-base`만 허용하며 run은 1 이상 10진수이고 앞 0이 없다. `AddWorktree`·`RemoveWorktree`가 같은 소유 표식·등록·실제 경로 검사를 사용하므로 시작 정리도 이 API로 지정 경로만 지운다. 다른 등록까지 지우는 `git worktree prune`은 사용하지 않는다.
@@ -72,7 +74,7 @@ salvage는 별도 임시 index에 `read-tree HEAD` → `add -A` → `diff --cach
 
 소유 Task worktree에서 이어 가기·충돌 처리에 쓰는 Git API는 `FastForwardTask`, `MergeHead`, `ConflictFiles`, `PendingMerge`, `AbortMerge`, `UpstreamLog`, `StageFiles`, `CommitParents` 등이다. `merge --ff-only <M>`으로 병합 tree로 옮기고 reset하지 않는다. carry commit은 capture와 같은 신원, 메시지 `theora carry <goal>/<task> a<n>`이다. head 동기화는 깨끗한 worktree에서 `merge --no-ff --no-edit <head>`를 하며 충돌 round는 표식과 MERGE_HEAD를 남긴다. abort 뒤의 표식 변경 파일 정리는 `--literal-pathspecs restore --source=HEAD --staged --worktree -- <path>`로 경로를 한정한다. staged 내용은 `ls-files --stage -z`·`cat-file`로 읽고 upstream log는 50줄까지다.
 
-Task당 worktree 하나를 round 사이에 유지한다. done 전이 뒤, 이어받지 않기로 판정했을 때, 또는 사람의 명시적 정리 때 제거한다. goal close·reset은 Task worktree를 지우지 않는다. attempt 번호 이동은 branch rename → worktree move(force 없이) → owner 교체 순서이며, 중단되면 다음 prepare가 기록과 등록을 대조해 남은 이동을 완결하거나 소유가 확인된 것만 정리한다. 이어받기 조건·round 전이는 §4 참고.
+Task당 worktree 하나를 round 사이에 유지한다. 정상 tree는 done 전이 뒤, 이어받지 않기로 판정했을 때, 또는 사람의 명시적 정리 때 제거한다. 기대 상태와 불일치해 표시된 이상 tree는 salvage·carry·이어받기·자동 삭제에서 제외하고 파일·실제 index·HEAD·공유 ref를 그대로 남긴다. goal close·reset은 Task worktree를 지우지 않는다. attempt 번호 이동은 기록한 commit·작업 상태·tree를 확인한 뒤 carry → branch rename → worktree move(force 없이) → owner 교체 순서이며, 중단되면 다음 prepare가 기록과 등록을 대조해 남은 이동을 완결한다. 상태나 소유를 판정하지 못하는 이동은 자동 정리하지 않는다. 이어받기 조건·round 전이는 §4 참고.
 
 구현: [worktree](../../../core/gitops/worktree.go), [capture·salvage](../../../core/gitops/changes.go), [제출 tree](../../../core/gitops/submit_tree.go), [Task fast-forward](../../../core/gitops/task_forward.go), [병합 API](../../../core/gitops/merge_head.go), [detached 이름](../../../core/gitops/maestro.go).
 

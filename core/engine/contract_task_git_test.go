@@ -1,0 +1,488 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/graph"
+)
+
+func TestTaskGitState(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"head", "detached", "branch", "merge"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			checkTaskGitChange(t, kind, false)
+		})
+	}
+	t.Run("lane_join", func(t *testing.T) { checkTaskGitChange(t, "head", true) })
+	t.Run("record_failure", checkTaskGitRecordFailure)
+	for _, after := range []bool{false, true} {
+		name := "read_before_model"
+		if after {
+			name = "read_after_model"
+		}
+		t.Run(name, func(t *testing.T) { checkTaskGitReadFailure(t, after) })
+	}
+	t.Run("capture_restart", checkTaskGitCaptureRestart)
+	t.Run("capture_sync_changed", checkTaskCaptureSyncChanged)
+	t.Run("capture_restart_chain", checkTaskCaptureRestartChain)
+	t.Run("head_sync_restart", checkTaskHeadSyncRestart)
+	t.Run("engine_conflict", checkTaskGitConflict)
+	t.Run("interrupted", checkTaskGitInterrupted)
+	t.Run("next_attempt", checkTaskGitNextAttempt)
+	for _, owner := range []bool{true, false} {
+		t.Run(fmt.Sprintf("missing_tree_owner_%t", owner), func(t *testing.T) { checkTaskMissingTree(t, owner) })
+	}
+	t.Run("file_edit", func(t *testing.T) {
+		f := newFixture(t, oneTask(), nil)
+		f.done()
+		if got := f.fileAt(f.remoteHead(), "t1.txt"); got != "implemented\n" {
+			t.Fatal(got)
+		}
+	})
+}
+
+func changeTaskGit(t *testing.T, f *fixture, path, kind string) string {
+	g := f.git.(*fakeGit)
+	g.state.mu.Lock()
+	defer g.state.mu.Unlock()
+	w := g.state.worktrees[path]
+	switch kind {
+	case "head":
+		id := g.state.commit([]string{w.head}, g.state.commits[w.head].files, "outside commit")
+		g.state.setHead(path, id)
+		w = g.state.worktrees[path]
+	case "detached":
+		w.branch = ""
+	case "branch":
+		w.branch = "other"
+		g.state.branches[w.branch] = w.head
+	case "merge":
+		w.pending, w.target = true, w.head
+	}
+	g.state.worktrees[path] = w
+	if err := os.WriteFile(filepath.Join(path, "t1.txt"), []byte("local work\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return w.head
+}
+
+func checkTaskGitChange(t *testing.T, kind string, lane bool) {
+	f := newFixture(t, oneTask(), nil)
+	f.e.deps.Limits.MaxAttempts = 1
+	path, branch := f.e.taskTree(graph.Task{GoalID: "g1", ID: "t1"}, 1)
+	var changed string
+	g := f.git.(*fakeGit)
+	g.state.mu.Lock()
+	g.state.branches["other-task"] = f.base
+	otherHead := g.state.commit([]string{f.base}, g.state.commits[f.base].files, "other task")
+	g.state.mu.Unlock()
+	parentStep := 0
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if laneRequestIndex(req) > 0 {
+			changed = changeTaskGit(t, f, path, kind)
+			g.state.mu.Lock()
+			g.state.branches["other-task"] = otherHead
+			g.state.mu.Unlock()
+			return response(laneTerminal("submit")), nil
+		}
+		if lane {
+			parentStep++
+			if parentStep == 1 {
+				return response(toolCall("delegate", map[string]any{"lanes": laneInputs()[:1]})), nil
+			}
+			return response(laneTerminal("submit")), nil
+		}
+		changed = changeTaskGit(t, f, path, kind)
+		g.state.mu.Lock()
+		g.state.branches["other-task"] = otherHead
+		g.state.mu.Unlock()
+		return response(laneTerminal("submit")), nil
+	})
+	f.until(func() bool { return f.task("t1").Status == graph.Blocked || f.task("t1").Status == graph.Done })
+	if f.task("t1").BlockedReason != "internal_error" {
+		t.Fatal(f.task("t1"))
+	}
+	assertTaskGitUntouched(t, f, path, branch, changed, kind)
+	if got := f.branchHead("other-task"); got != otherHead {
+		t.Fatalf("other task ref changed: %s != %s", got, otherHead)
+	}
+}
+
+func assertTaskGitUntouched(t *testing.T, f *fixture, path, branch, changed, kind string) {
+	if len(f.calls("SubmitTree")) != 0 || len(f.calls("Capture")) != 0 || len(f.calls("PushCommit")) != 0 || len(f.calls("Salvage")) != 0 {
+		t.Fatalf("changed tree used: submit=%v capture=%v push=%v salvage=%v", f.calls("SubmitTree"), f.calls("Capture"), f.calls("PushCommit"), f.calls("Salvage"))
+	}
+	if got := f.treeHead(path); got != changed {
+		t.Fatalf("head changed: %s != %s", got, changed)
+	}
+	data, err := os.ReadFile(filepath.Join(path, "t1.txt"))
+	if err != nil || string(data) != "local work\n" {
+		t.Fatalf("worktree: %q %v", data, err)
+	}
+	if f.branchHead(branch) != changed && kind == "head" {
+		t.Fatal("task ref changed")
+	}
+	if f.remoteHead() != f.base {
+		t.Fatal("remote changed")
+	}
+	assertTaskGitChangedNote(t, f)
+}
+
+func assertTaskGitChangedNote(t *testing.T, f *fixture) {
+	found := false
+	for _, run := range f.runs("t1") {
+		events, err := f.db.Events(f.ctx, run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range events {
+			found = found || strings.Contains(event.Payload, "task_git_changed")
+		}
+	}
+	if !found {
+		t.Fatal("changed tree not recorded")
+	}
+}
+
+func checkTaskGitRecordFailure(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	f.e.deps.Limits.MaxAttempts = 1
+	scopeSQL(t, f, `CREATE TRIGGER deny_task_git_note BEFORE INSERT ON events WHEN NEW.kind='note' AND NEW.payload LIKE '%task_git_state%' BEGIN SELECT RAISE(FAIL,'task state denied'); END`)
+	f.until(func() bool { return f.task("t1").Status == graph.Blocked || f.task("t1").Status == graph.Done })
+	if f.task("t1").BlockedReason != "internal_error" || f.provider.count("t1/implementer") != 0 {
+		t.Fatal(f.task("t1"), f.provider.count("t1/implementer"))
+	}
+	if len(f.calls("Capture")) != 0 || len(f.calls("PushCommit")) != 0 {
+		t.Fatal("record failure created candidate or published")
+	}
+}
+
+func checkTaskCaptureRestartChain(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	_, a := seedRestartAttempt(t, f)
+	if err := f.e.implement(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.openStage(f.ctx, a, "capture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.recordCaptureIntent(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	commit, err := f.git.Capture(f.ctx, a.worktree, gitops.Message{Summary: "capture", Task: "g1/t1", Attempt: 1, Round: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.openStage(f.ctx, a, "capture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	checkCaptureRestartResult(t, f, a, commit, true)
+}
+
+func checkTaskCaptureSyncChanged(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	_, a := seedRestartAttempt(t, f)
+	if err := f.e.implement(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.openStage(f.ctx, a, "capture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.captureCandidate(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	note := captureSyncNote{From: a.base, To: f.commit(map[string]string{"other.txt": "upstream"}), Candidate: a.candidate}
+	changed := changeTaskGit(t, f, a.worktree, "head")
+	before := len(f.calls("Capture"))
+	if err := f.e.finishCaptureSync(f.ctx, a, note); err == nil || !a.gitChanged {
+		t.Fatal("unexpected sync HEAD accepted", err)
+	}
+	if f.treeHead(a.worktree) != changed || len(f.calls("Capture")) != before || len(f.calls("PushCommit")) != 0 {
+		t.Fatal("changed sync tree used")
+	}
+	data, err := os.ReadFile(filepath.Join(a.worktree, "t1.txt"))
+	if err != nil || string(data) != "local work\n" {
+		t.Fatal("changed sync file lost", string(data), err)
+	}
+	assertTaskGitChangedNote(t, f)
+}
+
+func checkTaskHeadSyncRestart(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	_, a := seedRestartAttempt(t, f)
+	if err := f.e.recordTaskGit(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	target := moveSyncHead(f, "upstream.txt", "upstream\n")
+	if err := f.e.recordHeadIntent(f.ctx, a, target); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := f.e.repo(f.ctx, a.branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files, err := repo.MergeHead(f.ctx, a.worktree, target); err != nil || len(files) != 0 {
+		t.Fatal(files, err)
+	}
+	merged := f.treeHead(a.worktree)
+	f.e = New(f.e.deps)
+	restarted, err := f.e.restartAttempt(f.ctx, a.task)
+	if err != nil || restarted == nil || restarted.base != target || restarted.gitExpected == nil || restarted.gitExpected.Head != merged {
+		t.Fatal("head sync intent not restored", restarted, err)
+	}
+}
+
+func checkTaskGitConflict(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	path, branch := f.e.taskTree(graph.Task{GoalID: "g1", ID: "t1"}, 1)
+	var head string
+	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			head = moveSyncHead(f, "base.txt", "upstream\n")
+			return writeSubmit("base.txt", "candidate\n"), nil
+		}
+		before, err := f.git.TaskState(f.ctx, path, branch)
+		if err != nil || len(before.Operations) != 1 || before.Operations[0] != "MERGE_HEAD="+head {
+			t.Errorf("missing engine conflict state: %+v %v", before, err)
+			return response(toolCall("ask_user", map[string]any{"question": "Conflict state missing"})), nil
+		}
+		if err := os.WriteFile(filepath.Join(path, "base.txt"), []byte("resolved\n"), 0600); err != nil {
+			t.Error(err)
+			return response(toolCall("ask_user", map[string]any{"question": "Conflict file unavailable"})), nil
+		}
+		after, err := f.git.TaskState(f.ctx, path, branch)
+		if err != nil || after.Head != before.Head || len(after.Operations) != 1 || after.Operations[0] != before.Operations[0] {
+			t.Errorf("editing changed conflict state: %+v %v", after, err)
+		}
+		return response(laneTerminal("submit")), nil
+	})
+	f.until(func() bool { return f.task("t1").Status == graph.Done || f.task("t1").Status == graph.Blocked })
+	if f.task("t1").Status != graph.Done || f.fileAt(f.remoteHead(), "base.txt") != "resolved\n" {
+		t.Fatalf("conflict did not finish: %+v %s", f.task("t1"), f.log.String())
+	}
+}
+
+type taskStateFailureGit struct {
+	Git
+	fail atomic.Bool
+}
+
+func (g *taskStateFailureGit) TaskState(ctx context.Context, path, branch string) (gitops.TaskState, error) {
+	if g.fail.Load() {
+		return gitops.TaskState{}, errors.New("task state read failed")
+	}
+	return g.Git.TaskState(ctx, path, branch)
+}
+
+func checkTaskGitReadFailure(t *testing.T, after bool) {
+	f := newFixture(t, oneTask(), nil)
+	f.e.deps.Limits.MaxAttempts = 1
+	g := &taskStateFailureGit{Git: f.git}
+	g.fail.Store(!after)
+	f.e.deps.Git = g
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		g.fail.Store(true)
+		return response(toolCall("ask_user", map[string]any{"question": "Continue?"})), nil
+	})
+	f.until(func() bool { return f.task("t1").Status == graph.Blocked || f.task("t1").Status == graph.Done })
+	want := 0
+	if after {
+		want = 1
+	}
+	if f.task("t1").BlockedReason != "internal_error" || f.provider.count("t1/implementer") != want {
+		t.Fatal(f.task("t1"), f.provider.count("t1/implementer"))
+	}
+	if len(f.calls("Capture")) != 0 || len(f.calls("PushCommit")) != 0 || len(f.calls("Salvage")) != 0 {
+		t.Fatal("read error used an unverified tree")
+	}
+}
+
+func checkTaskGitCaptureRestart(t *testing.T) {
+	for _, valid := range []bool{true, false} {
+		name := "engine_commit"
+		if !valid {
+			name = "unexpected_commit"
+		}
+		t.Run(name, func(t *testing.T) { checkCaptureRestart(t, valid) })
+	}
+}
+
+func checkCaptureRestart(t *testing.T, valid bool) {
+	f := newFixture(t, oneTask(), nil)
+	_, a := seedRestartAttempt(t, f)
+	if err := f.e.implement(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.openStage(f.ctx, a, "capture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.recordCaptureIntent(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if !valid {
+		if err := os.WriteFile(filepath.Join(a.worktree, "t1.txt"), []byte("unexpected\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit, err := f.git.Capture(f.ctx, a.worktree, gitops.Message{Summary: "Capture task", Task: "g1/t1", Attempt: 1, Round: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	checkCaptureRestartResult(t, f, a, commit, valid)
+}
+
+func checkCaptureRestartResult(t *testing.T, f *fixture, a *attemptState, commit string, valid bool) {
+	restarted, err := f.e.restartAttempt(f.ctx, a.task)
+	if !valid {
+		if err == nil {
+			t.Fatal("unexpected commit accepted", restarted)
+		}
+		if f.treeHead(a.worktree) != commit || f.remoteHead() != f.base || len(f.calls("PushCommit")) != 0 {
+			t.Fatal("unexpected commit changed or published")
+		}
+		assertTaskGitChangedNote(t, f)
+		return
+	}
+	if err != nil || restarted == nil {
+		t.Fatal("engine commit not recognized", err)
+	}
+	out := f.e.runAttempt(f.ctx, restarted, false)
+	if out.err != nil || out.event.Kind != graph.AttemptMerged || f.fileAt(f.remoteHead(), "t1.txt") != "implemented\n" {
+		t.Fatal("engine commit did not continue", out, f.log.String())
+	}
+	if len(f.calls("Capture")) != 1 {
+		t.Fatal("restart captured twice", f.calls("Capture"))
+	}
+}
+
+func checkTaskGitInterrupted(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	_, a := seedRestartAttempt(t, f)
+	ctx, cancel := context.WithCancel(f.ctx)
+	var changed string
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		changed = changeTaskGit(t, f, a.worktree, "head")
+		cancel()
+		return codex.Response{}, context.Canceled
+	})
+	err := f.e.implement(ctx, a)
+	if failure(err) != graph.Interrupted {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, err, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	restarted, err := f.e.restartAttempt(f.ctx, a.task)
+	if err == nil && restarted == nil {
+		t.Fatal("restart discarded the recorded state")
+	}
+	if err == nil {
+		out := f.e.runAttempt(f.ctx, restarted, false)
+		if out.err != nil || out.event.Failure != graph.InternalError {
+			t.Fatal(out)
+		}
+	}
+	if f.provider.count("t1/implementer") != 1 || len(f.calls("SubmitTree")) != 0 || len(f.calls("Capture")) != 0 || len(f.calls("PushCommit")) != 0 {
+		t.Fatal("restart used changed tree")
+	}
+	if got := f.treeHead(a.worktree); got != changed {
+		t.Fatal("restart changed head", got, changed)
+	}
+	data, readErr := os.ReadFile(filepath.Join(a.worktree, "t1.txt"))
+	if readErr != nil || string(data) != "local work\n" {
+		t.Fatal("restart changed file", string(data), readErr)
+	}
+}
+
+func checkTaskMissingTree(t *testing.T, owner bool) {
+	f := newFixture(t, oneTask(), nil)
+	f.e.deps.Limits.MaxAttempts = 1
+	f.e.deps.Limits.MaxFixRounds = 1
+	f.setGate(gateArgs("fail"))
+	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+	path, branch := f.e.taskTree(f.task("t1"), 1)
+	head := f.branchHead(branch)
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatal(err)
+	}
+	if !owner {
+		if err := os.Remove(path + ".owner"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.transition("t1", graph.Event{Kind: graph.Retry, AllDependenciesDone: true})
+	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+	if f.task("t1").BlockedReason != "internal_error" || f.branchHead(branch) != head {
+		t.Fatal("missing tree changed task ref", f.task("t1"))
+	}
+	if _, err := os.Stat(path + ".owner"); owner && err != nil {
+		t.Fatal("missing tree owner removed", err)
+	}
+	assertTaskGitChangedNote(t, f)
+}
+
+func checkTaskGitNextAttempt(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	f.e.deps.Limits.MaxAttempts = 2
+	path, _ := f.e.taskTree(graph.Task{GoalID: "g1", ID: "t1"}, 1)
+	var changed string
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			changed = changeTaskGit(t, f, path, "head")
+			return response(toolCall("ask_user", map[string]any{"question": "Continue?"})), nil
+		}
+		if n > 2 {
+			t.Log(laneRequestText(req))
+			return response(toolCall("ask_user", map[string]any{"question": "Why was submit rejected?"})), nil
+		}
+		return writeSubmit("t1.txt", "fresh\n"), nil
+	})
+	f.until(func() bool { return f.task("t1").Status == graph.Blocked || f.task("t1").Status == graph.Done })
+	if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 2 {
+		t.Fatal(task, f.log.String())
+	}
+	if f.fileAt(f.remoteHead(), "t1.txt") != "fresh\n" || f.treeHead(path) != changed {
+		t.Fatal("changed tree was reused or modified")
+	}
+	data, err := os.ReadFile(filepath.Join(path, "t1.txt"))
+	if err != nil || string(data) != "local work\n" {
+		t.Fatal("original tree lost", string(data), err)
+	}
+	if len(f.calls("Carry")) != 0 {
+		t.Fatal("changed tree carried", f.calls("Carry"))
+	}
+}

@@ -197,7 +197,7 @@ func TestFakeGitContract(t *testing.T) {
 		{"chat-base", contractChatBase, []any{0, 2, true}},
 		{"i", contractWorktree, []any{true, true, true, "base\n", true, true, true, false, false}},
 		{"j", contractBind, []any{true, true, true, true, true, true, true, true, "error"}},
-		{"k", contractMove, []any{false, true, true, true, true, false, true, true, "base\n", true}},
+		{"k", contractMove, []any{false, true, true, true, true, false, true, true, "base\n", true, true, true}},
 		{"graph", contractGraph, []any{true, false, true}},
 		{"advance", contractAdvance, []any{true, true, true, true}},
 		{"markers", contractMarkers, []any{"base.txt", true, true, true, true, true}},
@@ -214,6 +214,7 @@ func TestFakeGitContract(t *testing.T) {
 		{"wiki-pick-rename-conflict", func(c *gitContract) []any { return contractWikiPick(c, "rename-conflict") }, []any{"conflict", "docs/wiki/human/topic.md", wikiPublishEdit(wikiPublishPage(), "Human", 0), true, true, true}},
 		{"CommitBudget", contractCommitBudget, []any{true, true, true, true, true, true}},
 		{"task-forward", contractTaskForward, []any{true, true, true, true, true, true, true, true, true}},
+		{"task-state", contractTaskState, []any{true, true, true, true, true, true, true, true, true, true, true, true}},
 		{"compare-ref", contractCompareRef, []any{true, true, true, true, true, true, true, true}},
 	}
 	for _, scenario := range scenarios {
@@ -240,6 +241,45 @@ func TestFakeGitContract(t *testing.T) {
 			}
 		})
 	}
+}
+
+func contractTaskState(c *gitContract) []any {
+	path, _, left, right := c.fork(true)
+	branch := "theora/g/left/a1"
+	state, err := c.git.TaskState(c.ctx, path, branch)
+	c.must(err)
+	initial := state.Head == left && len(state.Operations) == 0
+	_, err = c.git.MergeHead(c.ctx, path, right)
+	c.must(err)
+	state, err = c.git.TaskState(c.ctx, path, branch)
+	c.must(err)
+	pending := state.Head == left && slices.Equal(state.Operations, []string{"MERGE_HEAD=" + right})
+	c.write(path, "base.txt", "resolved\n")
+	state, err = c.git.TaskState(c.ctx, path, branch)
+	c.must(err)
+	edited := state.Head == left && slices.Equal(state.Operations, []string{"MERGE_HEAD=" + right})
+	merged := c.capture(path)
+	state, err = c.git.TaskState(c.ctx, path, branch)
+	c.must(err)
+	captured := state.Head == merged && len(state.Operations) == 0
+	tree, _, err := c.git.SubmitTree(c.ctx, path, merged)
+	c.must(err)
+	commitTree, err := c.git.TaskCommitTree(c.ctx, merged)
+	c.must(err)
+	_, missingCommit := c.git.TaskCommitTree(c.ctx, strings.Repeat("0", 40))
+	_, wrongBranch := c.git.TaskState(c.ctx, path, "theora/g/right/a1")
+	c.must(os.WriteFile(path+".owner", []byte("other"), 0600))
+	_, wrongOwner := c.git.TaskState(c.ctx, path, branch)
+	c.must(os.WriteFile(path+".owner", []byte(branch), 0600))
+	ctx, cancel := context.WithCancel(c.ctx)
+	cancel()
+	_, cancelled := c.git.TaskState(ctx, path, branch)
+	_, missing := c.git.TaskState(c.ctx, filepath.Join(c.dir, ".theora", "worktrees", "absent"), branch)
+	_, err = c.git.Local(c.ctx, path, "checkout", "--detach", merged)
+	c.must(err)
+	_, detached := c.git.TaskState(c.ctx, path, branch)
+	_, notTask := c.git.TaskState(c.ctx, path, "main")
+	return []any{initial, pending, edited, captured, wrongBranch != nil, wrongOwner != nil, cancelled != nil, missing != nil, detached != nil, notTask != nil, tree == commitTree, missingCommit != nil}
 }
 
 func contractCapture(c *gitContract) []any {
@@ -494,14 +534,18 @@ func contractMove(c *gitContract) []any {
 	c.must(err)
 	registered, owner, err := c.git.Registration(c.ctx, from)
 	c.must(err)
+	beforeState, err := c.git.TaskMoveState(c.ctx, from, next)
+	c.must(err)
 	c.must(c.git.MoveWorktree(c.ctx, from, to))
+	afterState, err := c.git.TaskMoveState(c.ctx, to, next)
+	c.must(err)
 	name, ok, err := c.git.RegisteredBranch(c.ctx, to)
 	c.must(err)
 	_, oldOK, err := c.git.RegisteredBranch(c.ctx, from)
 	c.must(err)
 	c.must(c.git.WriteOwner(to, next))
 	c.must(c.git.RemoveOwner(from))
-	return []any{oldExists, newExists, registered == next, owner == old, ok && name == next, oldOK, c.git.Confirmed(c.ctx, to, next), c.treeHead(to) == c.base, c.disk(to, "base.txt"), c.head(c.git) == c.base}
+	return []any{oldExists, newExists, registered == next, owner == old, ok && name == next, oldOK, c.git.Confirmed(c.ctx, to, next), c.treeHead(to) == c.base, c.disk(to, "base.txt"), c.head(c.git) == c.base, beforeState.Head == c.base && len(beforeState.Operations) == 0, afterState.Head == c.base && len(afterState.Operations) == 0}
 }
 
 func contractGraph(c *gitContract) []any {

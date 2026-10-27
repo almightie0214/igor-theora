@@ -53,7 +53,7 @@ func caseInheritUnmergedNotice(t *testing.T) {
 			head := moveSyncHead(f, "base.txt", "upstream\n")
 			seen := make(chan struct{}, 1)
 			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-				if n == 0 {
+				if n == 1 {
 					text := req.Items[0].Text
 					if kind == graph.MergeRaced {
 						text = req.Items[len(req.Items)-1].Text
@@ -85,11 +85,12 @@ func inheritNoticeFixture(t *testing.T, kind graph.Failure) (*fixture, string) {
 	f := newFixture(t, oneTask(), nil)
 	f.setGate(gateArgs("fail"))
 	_, a := seedRestartAttempt(t, f)
-	if err := os.WriteFile(filepath.Join(a.worktree, "base.txt"), []byte("candidate\n"), 0600); err != nil {
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return writeSubmit("base.txt", "candidate\n"), nil
+	})
+	if err := f.e.implement(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	a.submit = &agent.Submit{Summary: "candidate"}
-	a.result = a.submit
 	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -160,6 +161,7 @@ func caseInheritRejectsMismatchedHead(t *testing.T) {
 	f.setGate(gateArgs("fail"))
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 	path, _ := f.e.taskTree(f.task("t1"), 1)
+	original := f.base
 	g := f.git.(*fakeGit)
 	g.state.mu.Lock()
 	g.state.setHead(path, f.base)
@@ -174,12 +176,173 @@ func caseInheritRejectsMismatchedHead(t *testing.T) {
 		if n > 0 && strings.Contains(req.Items[0].Text, "Inherited worktree:") {
 			t.Error("mismatched head was inherited")
 		}
+		if n > 3 {
+			return response(toolCall("ask_user", map[string]any{"question": "Why was submit rejected?"})), nil
+		}
 		return writeSubmit("t1.txt", "fresh\n"), nil
 	})
 	f.transition("t1", graph.Event{Kind: graph.Retry, AllDependenciesDone: true})
-	f.done()
-	requireText(t, f.log.String(), "inherit skipped", "recorded commit is not an ancestor of HEAD")
-	if strings.TrimSpace(f.fileAt(f.remoteHead(), "t1.txt")) != "fresh" {
-		t.Fatal("fallback did not create a new candidate")
+	f.until(func() bool { return f.task("t1").Status == graph.Done || f.task("t1").Status == graph.Blocked })
+	if task := f.task("t1"); task.Status != graph.Blocked || task.BlockedReason != "internal_error" {
+		t.Fatal(task, f.log.String())
+	}
+	if f.treeHead(path) != original {
+		t.Fatal("mismatched head was changed")
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal("mismatched tree removed", err)
+	}
+	t.Run("InterruptedMoveOwnerMismatch", caseMoveOwnerMismatch)
+	for _, phase := range []string{"before_carry", "after_carry", "after_rename", "after_move", "after_owner", "after_sync"} {
+		t.Run(phase, func(t *testing.T) { checkMoveRestart(t, phase) })
+	}
+	for _, kind := range []string{"head", "operation", "file"} {
+		t.Run("changed_"+kind, func(t *testing.T) { checkMoveChanged(t, kind) })
+	}
+}
+
+func caseMoveOwnerMismatch(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	task, source := seedTaskImplementRun(t, f, "t1")
+	if err := os.WriteFile(filepath.Join(source.worktree, "kept.txt"), []byte("kept"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	task.Attempt = 2
+	a := f.e.newAttempt(task, nil)
+	if err := f.e.openStage(f.ctx, a, "prepare"); err != nil {
+		t.Fatal(err)
+	}
+	note, err := f.e.startMove(f.ctx, a, treeSource{attempt: 1, path: source.worktree, branch: source.branch, commit: source.base, base: source.base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source.worktree+".owner", []byte("other"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	beforeCarry, beforeRemove, beforePush := len(f.calls("Carry")), len(f.calls("RemoveRegistered")), len(f.calls("PushCommit"))
+	_, err = f.e.completeMove(f.ctx, a, f.git, f.runs("t1"), note)
+	if err == nil || !a.gitChanged {
+		t.Fatalf("move accepted: %v", err)
+	}
+	checkMoveSource(t, f, source)
+	if len(f.calls("Carry")) != beforeCarry || len(f.calls("RemoveRegistered")) != beforeRemove || len(f.calls("PushCommit")) != beforePush {
+		t.Fatal("unexpected carry, removal, or push")
+	}
+	bad, err := f.e.changedTaskAttempts(f.ctx, f.runs("t1"))
+	if err != nil || !bad[1] || !bad[2] {
+		t.Fatalf("changed attempts = %v, %v", bad, err)
+	}
+}
+
+func moveFixture(t *testing.T) (*fixture, *attemptState, *attemptState, moveNote) {
+	f := newFixture(t, oneTask(), nil)
+	task, source := seedTaskImplementRun(t, f, "t1")
+	if err := os.WriteFile(filepath.Join(source.worktree, "kept.txt"), []byte("kept"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	task.Attempt = 2
+	a := f.e.newAttempt(task, nil)
+	if err := f.e.openStage(f.ctx, a, "prepare"); err != nil {
+		t.Fatal(err)
+	}
+	note, err := f.e.startMove(f.ctx, a, treeSource{attempt: 1, path: source.worktree, branch: source.branch, commit: source.base, base: source.base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f, source, a, note
+}
+
+func checkMoveRestart(t *testing.T, phase string) {
+	f, source, a, note := moveFixture(t)
+	advanceMoveFixture(t, f, source, a, phase)
+	if phase == "after_sync" {
+		moveSyncHead(f, "upstream.txt", "new\n")
+		if _, err := f.e.mergeIfMoved(f.ctx, f.git, a, a.worktree, note.Base, note.JournalRun); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := len(f.calls("Carry"))
+	ok, err := f.e.completeMove(f.ctx, a, f.git, f.runs("t1"), note)
+	if err != nil || !ok {
+		t.Fatal("move restart failed", phase, err)
+	}
+	if phase != "before_carry" && len(f.calls("Carry")) != count {
+		t.Fatal("carried twice")
+	}
+	data, err := os.ReadFile(filepath.Join(a.worktree, "kept.txt"))
+	if err != nil || string(data) != "kept" {
+		t.Fatal("lost carried file", string(data), err)
+	}
+}
+
+func advanceMoveFixture(t *testing.T, f *fixture, source, a *attemptState, phase string) {
+	step := map[string]int{"before_carry": 0, "after_carry": 1, "after_rename": 2, "after_move": 3, "after_owner": 4, "after_sync": 4}[phase]
+	if step >= 1 {
+		if _, err := f.git.Carry(f.ctx, source.worktree, "g1", "t1", 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if step >= 2 {
+		if err := f.git.RenameBranch(f.ctx, source.branch, a.branch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if step >= 3 {
+		if err := f.git.MoveWorktree(f.ctx, source.worktree, a.worktree); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if step >= 4 {
+		if err := f.git.WriteOwner(a.worktree, a.branch); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.git.RemoveOwner(source.worktree); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func checkMoveChanged(t *testing.T, kind string) {
+	f, source, a, note := moveFixture(t)
+	g := f.git.(*fakeGit)
+	switch kind {
+	case "head":
+		g.state.mu.Lock()
+		w := g.state.worktrees[source.worktree]
+		id := g.state.commit([]string{w.head}, map[string][]byte{"other": []byte("different")})
+		g.state.setHead(source.worktree, id)
+		g.state.mu.Unlock()
+	case "operation":
+		g.state.mu.Lock()
+		w := g.state.worktrees[source.worktree]
+		w.pending, w.target = true, w.head
+		g.state.worktrees[source.worktree] = w
+		g.state.mu.Unlock()
+	case "file":
+		if err := os.WriteFile(filepath.Join(source.worktree, "kept.txt"), []byte("changed"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := f.treeHead(source.worktree)
+	branch := f.branchHead(source.branch)
+	file, err := os.ReadFile(filepath.Join(source.worktree, "kept.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := len(f.calls("Carry"))
+	_, err = f.e.completeMove(f.ctx, a, f.git, f.runs("t1"), note)
+	if err == nil || !a.gitChanged {
+		t.Fatalf("changed move accepted: %v", err)
+	}
+	after, readErr := os.ReadFile(filepath.Join(source.worktree, "kept.txt"))
+	if readErr != nil || string(after) != string(file) || f.branchHead(source.branch) != branch || f.treeHead(source.worktree) != before || len(f.calls("Carry")) != count || len(f.calls("RemoveRegistered")) != 0 || len(f.calls("PushCommit")) != 0 {
+		t.Fatal("changed move modified")
+	}
+}
+
+func checkMoveSource(t *testing.T, f *fixture, source *attemptState) {
+	data, err := os.ReadFile(filepath.Join(source.worktree, "kept.txt"))
+	if err != nil || string(data) != "kept" || f.treeHead(source.worktree) != source.base || f.branchHead(source.branch) != source.base {
+		t.Fatalf("source changed: %q %v", data, err)
 	}
 }

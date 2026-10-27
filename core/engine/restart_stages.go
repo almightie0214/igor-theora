@@ -101,6 +101,9 @@ func (e *Engine) selectCaptureEntry(ctx context.Context, a *attemptState, last s
 	if selected, err := e.captureSyncEntry(ctx, a, last); selected || err != nil {
 		return err
 	}
+	if err := e.validateCaptureEntry(ctx, a, last); err != nil {
+		return err
+	}
 	repo, err := e.repo(ctx, a.branch)
 	if err != nil {
 		return err
@@ -114,17 +117,9 @@ func (e *Engine) selectCaptureEntry(ctx context.Context, a *attemptState, last s
 		previous = a.base
 	}
 	// Compare with the candidate before this capture, even if its result was written just before process death.
-	committed := head != previous
-	if a.conflictTree != nil && a.round == a.conflictTree.Round+1 {
-		committed, err = repo.IsAncestor(ctx, a.conflictTree.Next.Base, head)
-		if err != nil {
-			return err
-		}
-		dirty, readErr := repo.Dirty(ctx, a.worktree)
-		if readErr != nil {
-			return readErr
-		}
-		committed = committed && !repo.PendingMerge(ctx, a.worktree) && !dirty
+	committed, err := e.capturedOnRestart(ctx, a, repo, head, previous)
+	if err != nil {
+		return err
 	}
 	if committed {
 		if head == a.candidate && last.Status == "succeeded" {
@@ -135,6 +130,21 @@ func (e *Engine) selectCaptureEntry(ctx context.Context, a *attemptState, last s
 		}
 	}
 	return nil
+}
+
+func (e *Engine) capturedOnRestart(ctx context.Context, a *attemptState, repo Git, head, previous string) (bool, error) {
+	if a.conflictTree == nil || a.round != a.conflictTree.Round+1 {
+		return head != previous, nil
+	}
+	included, err := repo.IsAncestor(ctx, a.conflictTree.Next.Base, head)
+	if err != nil {
+		return false, err
+	}
+	dirty, err := repo.Dirty(ctx, a.worktree)
+	if err != nil {
+		return false, err
+	}
+	return included && !repo.PendingMerge(ctx, a.worktree) && !dirty, nil
 }
 
 func integrationGate(run store.Run) bool {

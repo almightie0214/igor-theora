@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha1"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -455,6 +456,85 @@ func (g *fakeGitBound) Capture(ctx context.Context, path string, message gitops.
 	}
 	return g.state.capture(path, text)
 }
+func (g *fakeGitBound) TaskState(ctx context.Context, path, branch string) (gitops.TaskState, error) {
+	err := g.begin(ctx, "TaskState", path, branch)
+	defer g.state.mu.Unlock()
+	if err != nil {
+		return gitops.TaskState{}, err
+	}
+	if !strings.HasPrefix(branch, "theora/") {
+		return gitops.TaskState{}, errors.New("task state requires a task branch")
+	}
+	w, err := g.state.tree(path)
+	if err != nil {
+		return gitops.TaskState{}, err
+	}
+	owner, err := os.ReadFile(path + ".owner")
+	if err != nil {
+		return gitops.TaskState{}, err
+	}
+	if string(owner) != branch || w.branch != branch {
+		return gitops.TaskState{}, errors.New("worktree ownership or branch mismatch")
+	}
+	if info, err := os.Stat(path); err != nil {
+		return gitops.TaskState{}, err
+	} else if !info.IsDir() {
+		return gitops.TaskState{}, errors.New("worktree path is not a directory")
+	}
+	state := gitops.TaskState{Head: w.head}
+	if w.pending {
+		state.Operations = []string{"MERGE_HEAD=" + w.target}
+	}
+	return state, nil
+}
+
+func (g *fakeGitBound) TaskCommitTree(ctx context.Context, commit string) (string, error) {
+	err := g.begin(ctx, "TaskCommitTree", commit)
+	defer g.state.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	value, ok := g.state.commits[commit]
+	if !ok {
+		return "", errors.New("unknown commit")
+	}
+	data, err := json.Marshal(value.files)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha1.Sum(data)), nil
+}
+
+func (g *fakeGitBound) TaskMoveState(ctx context.Context, path, branch string) (gitops.TaskState, error) {
+	err := g.begin(ctx, "TaskMoveState", path, branch)
+	defer g.state.mu.Unlock()
+	if err != nil {
+		return gitops.TaskState{}, err
+	}
+	if !strings.HasPrefix(branch, "theora/") {
+		return gitops.TaskState{}, errors.New("task state requires a task branch")
+	}
+	w, err := g.state.tree(path)
+	if err != nil {
+		return gitops.TaskState{}, err
+	}
+	if w.branch != branch {
+		return gitops.TaskState{}, errors.New("move registration branch mismatch")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return gitops.TaskState{}, err
+	}
+	if !info.IsDir() {
+		return gitops.TaskState{}, errors.New("worktree path is not a directory")
+	}
+	state := gitops.TaskState{Head: w.head}
+	if w.pending {
+		state.Operations = []string{"MERGE_HEAD=" + w.target}
+	}
+	return state, nil
+}
+
 func (g *fakeGitBound) WorktreeHead(ctx context.Context, path string) (string, error) {
 	err := g.begin(ctx, "WorktreeHead", path)
 	defer g.state.mu.Unlock()

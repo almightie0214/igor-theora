@@ -69,6 +69,9 @@ func caseRestartSyncConflictLeavesWorktree(t *testing.T) {
 				t.Fatal(err)
 			}
 			pending := f.git.PendingMerge(f.ctx, first.worktree)
+			if err := f.e.recordTaskGit(f.ctx, first); err != nil {
+				t.Fatal(err)
+			}
 			a := restartSync(t, f)
 			if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
 				t.Fatal(err)

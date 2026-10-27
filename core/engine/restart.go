@@ -71,16 +71,9 @@ func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptS
 		return nil, err
 	}
 	runs = currentAttemptRuns(runs, task.Attempt)
-	if len(runs) == 0 {
-		// A selected Task can be stopped after admission and before its first run; it still owns this attempt, and nil starts prepare.
-		if task.Status == graph.Paused {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("no current attempt runs")
-	}
-	last := runs[len(runs)-1]
-	if last.Stage == "prepare" {
-		return nil, nil
+	last, proceed, err := restartLast(task, runs)
+	if err != nil || !proceed {
+		return nil, err
 	}
 	a := e.newAttempt(task, nil)
 	if a.compareErr != nil {
@@ -111,14 +104,28 @@ func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptS
 	if err := e.taskPacket(ctx, a); err != nil {
 		return nil, err
 	}
+	if err := e.restartTaskGit(ctx, a, last); err != nil {
+		return nil, err
+	}
 	if err := e.selectRestartEntry(ctx, a, runs[start:], found); err != nil {
 		return nil, err
 	}
 	if err := e.restartReady(ctx, a, last, found, chain != nil); err != nil {
 		return nil, err
 	}
-	a.syncHead = true
+	a.syncHead = a.headNote == nil
 	return a, e.laneRestart(ctx, a)
+}
+
+func restartLast(task graph.Task, runs []store.Run) (store.Run, bool, error) {
+	if len(runs) == 0 {
+		if task.Status == graph.Paused {
+			return store.Run{}, false, nil
+		}
+		return store.Run{}, false, fmt.Errorf("no current attempt runs")
+	}
+	last := runs[len(runs)-1]
+	return last, last.Stage != "prepare", nil
 }
 
 func (e *Engine) recountContinued(ctx context.Context, a *attemptState, runs []store.Run, last store.Run, found, chain bool) error {

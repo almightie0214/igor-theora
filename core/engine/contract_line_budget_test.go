@@ -80,6 +80,14 @@ func caseCandidateBudgetFileOutOfScope(t *testing.T) {
 		t.Fatal("submit allowed global budget change")
 	}
 	a.submit = &agent.Submit{Summary: "invalid", TestsRun: []string{}}
+	if err := f.e.recordTaskGit(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	tree, _, err := f.git.SubmitTree(f.ctx, a.worktree, a.base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.gitSubmitTree = tree
 	if err := f.e.captureCandidate(f.ctx, a); failure(err) != graph.ToolDenied {
 		t.Fatalf("capture accepted %v", err)
 	}

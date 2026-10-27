@@ -105,9 +105,13 @@ func (e *Engine) removePriorTrees(ctx context.Context, task graph.Task) error {
 	if err != nil {
 		return err
 	}
+	bad, err := e.changedTaskAttempts(ctx, runs)
+	if err != nil {
+		return err
+	}
 	seen := make(map[int]bool)
 	for _, run := range append(runs, store.Run{Attempt: task.Attempt}) {
-		if run.Stage == "maestro" || seen[run.Attempt] {
+		if run.Stage == "maestro" || seen[run.Attempt] || bad[run.Attempt] {
 			continue
 		}
 		seen[run.Attempt] = true

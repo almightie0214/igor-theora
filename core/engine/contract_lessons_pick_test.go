@@ -565,6 +565,9 @@ func checkSharedPickSnapshot(t *testing.T) {
 	})
 	for run := 1; run <= 2; run++ {
 		if err := f.e.stage(f.ctx, a, "implement", func() error {
+			if err := f.e.recordTaskGit(f.ctx, a); err != nil {
+				return err
+			}
 			if err := f.e.taskPacket(f.ctx, a); err != nil {
 				return err
 			}
@@ -580,6 +583,9 @@ func checkSharedPickSnapshot(t *testing.T) {
 		t.Fatalf("shared snapshot changed on restart: attempt=%+v calls=%d err=%v", restarted, j.calls, err)
 	}
 	if err := f.e.stage(f.ctx, restarted, "implement", func() error {
+		if err := f.e.recordTaskGit(f.ctx, restarted); err != nil {
+			return err
+		}
 		_, err := f.e.agent(f.ctx, restarted, "implementer")
 		return err
 	}); err != nil {
