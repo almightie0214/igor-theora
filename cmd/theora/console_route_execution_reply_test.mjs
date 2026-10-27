@@ -4,7 +4,7 @@ import {boot,run,flush,move,dispatch,$,document,counts,requests,rows,goals,row,e
 {
  await move('/tasks?view=status');await flush();
  run('sourceViews.get("B").counts.running=1;sourceViews.get("B").tasks[0].status="running"');
- const before=requests.length, control={contract:1,available:true,generation:2,auto_start:false};
+ const before=requests.length, control={available:true,generation:2,auto_start:false};
  const view={project:'A',execution:control,goals:[{...goals[0],stopped:true}],tasks:[{...rows[0],execution:{selected:true,active:false,stopping:false,state:'waiting',generation:2}}]};
  run('screenRows('+JSON.stringify({...view,goal_tasks:view.tasks})+')');await flush();
  assert.equal(requests.length,before,'applying a command reply triggered another API read');
@@ -31,7 +31,7 @@ import {boot,run,flush,move,dispatch,$,document,counts,requests,rows,goals,row,e
  await move('/tasks?project=B&view=status');await flush();
  let stream=run('projectStreams.get("B")');
  assert.equal(stream.path,'/events?project=B','foreign board has no engine event subscription');
- run('state.projects.push({id:"C",name:"third"});state.browse.execution.C={contract:1,generation:0};state.project="";syncPolling()');
+ run('state.projects.push({id:"C",name:"third"});state.browse.execution.C={available:true,generation:0};state.project="";syncPolling()');
  assert.equal(run('projectStreams.get("B")'),run('projectStreams.get("C")'),'visible sources consumed separate permanent browser connections');
  assert.equal(run('projectStreams.get("B").path'),'/events?project=B%2CC');
  run('state.projects=state.projects.filter(p=>p.id!=="C");delete state.browse.execution.C;state.project="B";syncPolling()');
@@ -50,7 +50,7 @@ import {boot,run,flush,move,dispatch,$,document,counts,requests,rows,goals,row,e
  for(const key of Object.keys(foreign))delete foreign[key];Object.assign(foreign,prior);setExecutionControls({});
  console.log('PASS foreign execution SSE: completion from engine event; registered engine and inbox monitoring survives hidden tabs, filtering and detail close');
  rows[0].execution={selected:false,active:false,stopping:false,state:'unselected',generation:2};
- executionControls.A={contract:1,available:true,generation:2,auto_start:false};
+ executionControls.A={available:true,generation:2,auto_start:false};
  await move('/tasks?project=A&view=status');await flush();
  const originalFetch=globalThis.fetch;let releaseReply,replyBody=null,sentPath='';
  globalThis.fetch=async(path)=>{sentPath=path;await new Promise(resolve=>{releaseReply=resolve;});return {ok:true,status:200,json:async()=>structuredClone(replyBody)};};
@@ -68,14 +68,14 @@ import {boot,run,flush,move,dispatch,$,document,counts,requests,rows,goals,row,e
   $('#board tr[data-task="A/g/t"] [data-action="task-execution"]').click();await flush();
   assert.equal(new URL(sentPath,'http://fixture.invalid').pathname,'/execution');
   waitingTask();
-  replyBody={project:'A',generation:3,accepted:true,control:{contract:1,generation:3,available:true}};
+  replyBody={project:'A',generation:3,accepted:true,control:{generation:3,available:true}};
   releaseReply();await flush();
   waitingTask();
   const stale=[{...rows[0],execution:{selected:false,active:false,stopping:false,state:'unselected',generation:2}}];
-  run('screenRows('+JSON.stringify({project:'A',execution:{contract:1,available:true,generation:3,auto_start:false},counts:counts(),tasks:stale,goal_tasks:stale})+')');await flush();
+  run('screenRows('+JSON.stringify({project:'A',execution:{available:true,generation:3,auto_start:false},counts:counts(),tasks:stale,goal_tasks:stale})+')');await flush();
   waitingTask();
   const reached=[{...rows[0],execution:{selected:true,active:false,stopping:false,state:'waiting',generation:3}}];
-  run('screenRows('+JSON.stringify({project:'A',execution:{contract:1,available:true,generation:3,auto_start:false},counts:counts(),tasks:reached,goal_tasks:reached})+')');await flush();
+  run('screenRows('+JSON.stringify({project:'A',execution:{available:true,generation:3,auto_start:false},counts:counts(),tasks:reached,goal_tasks:reached})+')');await flush();
   const selected=$('#board tr[data-task="A/g/t"] [data-action="task-execution"]');
   assert.equal(selected.dataset.executionAction,'stop');assert.equal(selected.hasAttribute('disabled'),false);assert.equal(selected.getAttribute('aria-busy'),null);
  } finally {globalThis.fetch=originalFetch;}
@@ -85,7 +85,7 @@ import {boot,run,flush,move,dispatch,$,document,counts,requests,rows,goals,row,e
  assert.equal(labelled.textContent,'일시정지');assert.equal(labelled.getAttribute('data-app-label'),'일시정지');
  assert.equal(labelled.getAttribute('aria-label').split(' · ').at(-1),'일시정지 요청 중…');
  assert.equal(labelRoot.querySelector('small'),null);
- const bulk={execution_control:{contract:1,available:true,generation:3,auto_start:false},execution_scope:'goal',execution_key:'A/g/@goal',execution_name:'Alpha · G-1',execution_next:'start',execution_busy:true,execution_pending:'stop'};
+ const bulk={execution_control:{available:true,generation:3,auto_start:false},execution_scope:'goal',execution_key:'A/g/@goal',execution_name:'Alpha · G-1',execution_next:'start',execution_busy:true,execution_pending:'stop'};
  for(const compact of [false,true]) {
   labelRoot.innerHTML=V.bulkExecution(bulk,false,compact);
   const buttons=labelRoot.querySelectorAll('[data-action="bulk-execution"]');assert.equal(buttons.length,1);

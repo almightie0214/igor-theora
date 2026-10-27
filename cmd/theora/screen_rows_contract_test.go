@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -69,6 +70,9 @@ func caseScreenRowsOnlyChanged(t *testing.T) {
 	events := openScreen(t, signals, project, "")
 	if event := nextScreen(t, events); event.event != "base" {
 		t.Fatal(event)
+	}
+	if _, err := s.StartRun(t.Context(), store.Run{GoalID: "g", TaskID: "a", Attempt: 1, Round: 1, Stage: "implement", StartedAt: time.Now()}); err != nil {
+		t.Fatal(err)
 	}
 	transitionTask(t, s, graph.TaskRef{GoalID: "g", ID: "a"}, graph.Event{Kind: graph.AttemptStarted})
 	signals.hub.commit(filepath.Join(project, ".theora", "data", "core.sqlite3"), []string{"tasks"})

@@ -23,6 +23,7 @@ func caseConsoleExecutionScope(t *testing.T) {
 	log := consoleExecutionEvidence(t)
 	a, sa, b, sb, id, _, h := consoleExecutionFixture(t)
 	wake := readyConsoleExecution(t, b)
+	checkConsoleGoalExecution(t, h, id)
 	checkConsoleOwnership(t, h, a, b, id)
 	beforeA := projectDBImage(t, a)
 	for _, tc := range []struct {
@@ -63,13 +64,33 @@ func caseConsoleExecutionScope(t *testing.T) {
 	selectedConsoleExecution(t, sa, "g/a")
 	selectedConsoleExecution(t, sb, "other/a")
 	checkConsoleRestart(t, h, a, b, id, sb, wake)
-	setEndpointContract(t, b, 0)
-	beforeB := projectDBImage(t, b)
-	out = projectRequest(h, "POST", "/execution", "application/json", executionBody(id, "project", "start", "", 6))
-	if out.Code != 503 || projectDBImage(t, b) != beforeB {
-		t.Fatal("contract 0 must be unavailable without writes", out.Code, out.Body)
+	log("registered source isolation; strict invalid/terminal/foreign/comparison refusal; Host/Origin: verified")
+}
+
+func checkConsoleGoalExecution(t *testing.T, h http.Handler, id string) {
+	out := projectRequest(h, "GET", "/api/goal/g?project="+id, "", "")
+	var detail struct {
+		Execution map[string]any   `json:"execution"`
+		Tasks     []map[string]any `json:"tasks"`
 	}
-	log("registered source isolation; strict invalid/terminal/foreign/comparison refusal; Host/Origin; contract 0 unavailable: verified")
+	if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &detail) != nil || len(detail.Tasks) != 4 {
+		t.Fatal(out.Code, out.Body)
+	}
+	if detail.Execution["available"] != true {
+		t.Fatal(detail.Execution)
+	}
+	if _, exists := detail.Execution["contract"]; exists {
+		t.Fatal(detail.Execution)
+	}
+	for _, task := range detail.Tasks {
+		control, ok := task["execution_control"].(map[string]any)
+		if task["execution"] == nil || !ok || control["available"] != true {
+			t.Fatal(task)
+		}
+		if _, exists := control["contract"]; exists {
+			t.Fatal(control)
+		}
+	}
 }
 
 func checkConsoleRestart(t *testing.T, h http.Handler, a, b, id string, s *store.Store, wake <-chan struct{}) {
@@ -342,8 +363,8 @@ func caseConsoleExecutionWriteScope(t *testing.T) {
 		t.Fatal("requested project unchanged")
 	}
 	checkConsoleHomeWrites(t, h, a, wakeA, wakeB)
-	consoleContractZeroGoal(t, h, sb, a, b, id, wakeA, wakeB)
-	log("requested project only; console project unchanged; unknown source 400; contract 0 goal add: verified")
+	consoleGoalWake(t, h, sb, a, b, id, wakeA, wakeB)
+	log("requested project only; console project unchanged; unknown source 400; goal add: verified")
 }
 
 func checkConsoleHomeWrites(t *testing.T, h http.Handler, a string, wakeA, wakeB <-chan struct{}) {
@@ -362,21 +383,20 @@ func checkConsoleHomeWrites(t *testing.T, h http.Handler, a string, wakeA, wakeB
 	}
 }
 
-func consoleContractZeroGoal(t *testing.T, h http.Handler, sb *store.Store, a, b, id string, wakeA, wakeB <-chan struct{}) {
-	setEndpointContract(t, b, 0)
+func consoleGoalWake(t *testing.T, h http.Handler, sb *store.Store, a, b, id string, wakeA, wakeB <-chan struct{}) {
 	before := projectDBImage(t, b)
-	body := `{"id":"contract0","title":"Zero","spec":"s","tasks":[{"id":"one","title":"One","spec":"s","touches":["x.txt"]}]}`
+	body := `{"id":"added-wake","title":"Wake","spec":"s","tasks":[{"id":"one","title":"One","spec":"s","touches":["x.txt"]}]}`
 	if out := projectRequest(h, "POST", "/goal/add?project="+id, "application/json", body); out.Code != 200 || projectDBImage(t, b) == before {
-		t.Fatal("contract 0 goal add", out.Code, out.Body)
+		t.Fatal("goal add", out.Code, out.Body)
 	}
-	if goals, err := sb.Goals(context.Background()); err != nil || !consoleHasGoal(goals, "contract0") {
+	if goals, err := sb.Goals(context.Background()); err != nil || !consoleHasGoal(goals, "added-wake") {
 		t.Fatal(goals, err)
 	}
 	awaitSignal(t, wakeB)
 	checkConsolePendingWake(t, h, a, b, id, body)
 	select {
 	case <-wakeA:
-		t.Fatal("contract 0 goal add woke the console project")
+		t.Fatal("goal add woke the console project")
 	default:
 	}
 }
@@ -398,7 +418,7 @@ func checkConsolePendingWake(t *testing.T, h http.Handler, a, b, id, body string
 			t.Fatal(state, address, err)
 		}
 		beforeA, beforeB := projectDBImage(t, a), projectDBImage(t, b)
-		input := strings.Replace(body, `"id":"contract0"`, `"id":"`+state+`"`, 1)
+		input := strings.Replace(body, `"id":"added-wake"`, `"id":"`+state+`"`, 1)
 		out := projectRequest(h, "POST", "/goal/add?project="+id, "application/json", input)
 		if out.Code != 200 || projectDBImage(t, a) != beforeA || projectDBImage(t, b) == beforeB {
 			t.Fatal(state, out.Code, out.Body)
@@ -490,9 +510,6 @@ func consoleExecutionFixture(t *testing.T) (string, *store.Store, string, *store
 	signals := newConsoleSignals(context.Background())
 	c := newConsoleControl(context.Background(), a, "127.0.0.1:1", signals)
 	c.binary = "fixture.exe"
-	c.support = func(context.Context, string) (executionSupport, error) {
-		return executionSupport{Parent: 1, Child: 1}, nil
-	}
 	c.start = func(string, []string, string, string) (int, func() error, error) {
 		return 0, nil, errors.New("unexpected launch")
 	}
@@ -509,7 +526,7 @@ func readyConsoleExecution(t *testing.T, project string) <-chan struct{} {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writeParentState(parentState{PID: os.Getpid(), ExecutionContract: 1, Protocol: 3}); err != nil {
+	if err := writeParentState(parentState{PID: os.Getpid(), Protocol: 3}); err != nil {
 		t.Fatal(err)
 	}
 	projects := []hostProjectState{}

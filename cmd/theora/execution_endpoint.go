@@ -9,20 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type executionEndpoint struct {
 	PID     int    `json:"pid"`
 	Address string `json:"address"`
-}
-
-// Reading never creates or migrates the database; a missing or unreadable one cannot authorize a contract-0 fallback.
-func projectExecutionContract(ctx context.Context, project string) (int, error) {
-	path := filepath.Join(project, ".theora", "data", "core.sqlite3")
-	control, err := store.ReadExecutionControl(ctx, path)
-	return control.Contract, err
 }
 
 func validateExecutionAddress(address string) error {

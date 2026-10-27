@@ -771,15 +771,7 @@ func hostForwardWake(t *testing.T, h *engineHost, model *hostModel, pa *hostProj
 func hostForwardAdmission(t *testing.T) {
 	h, _ := newHostFixture(t)
 	ctx := contractContext(t)
-	a, b, c := hostEntry(t, "Alpha"), hostEntry(t, "Beta"), hostEntry(t, "Denied")
-	for _, entry := range []projectEntry{a, b} {
-		s, err := store.Open(filepath.Join(entry.Path, ".theora", "data", "core.sqlite3"))
-		designOK(t, err)
-		_, err = activateParentExecution(ctx, entry.Path, s)
-		designOK(t, err)
-		designOK(t, s.Close())
-	}
-	h.checkUI = func(context.Context) error { return errors.New("activation refused") }
+	a, b, c := hostEntry(t, "Alpha"), hostEntry(t, "Beta"), hostEntry(t, "not-repo")
 	hostRegistry(t, a, b, c)
 	designOK(t, h.loadSettings(ctx))
 	for _, entry := range []projectEntry{a, b, c} {
@@ -788,7 +780,7 @@ func hostForwardAdmission(t *testing.T) {
 	pa, pb := h.projects[strings.ToLower(a.Path)], h.projects[strings.ToLower(b.Path)]
 	chat, turn, err := pa.deps.Store.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "source"}, h.clock.Now())
 	designOK(t, err)
-	for _, target := range []string{"Alpha", "unknown", "Denied"} {
+	for _, target := range []string{"Alpha", "unknown", "not-repo"} {
 		_, err := pa.deps.ForwardChat(ctx, chat, turn, target, "text")
 		if err == nil {
 			t.Fatal("invalid target accepted", target)
@@ -798,7 +790,7 @@ func hostForwardAdmission(t *testing.T) {
 	designOK(t, err)
 	defer sc.Close()
 	if h.states[strings.ToLower(c.Path)].Status != "unavailable" {
-		t.Fatal("fixture lacks rejected activation")
+		t.Fatal("fixture lacks unavailable project")
 	}
 	_, err = pa.deps.ForwardChat(ctx, chat, turn, "Beta", string([]byte{0}))
 	if err == nil {

@@ -70,7 +70,6 @@ func checkDesignCompareScope(t *testing.T) {
 	testHome(t)
 	a, sa := executionTestProject(t)
 	b, sb, _ := compareFixture(t)
-	setEndpointContract(t, b, 1)
 	home := filepath.Join(a, "home")
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)

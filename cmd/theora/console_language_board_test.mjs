@@ -39,7 +39,7 @@ for(const seconds of [0,70,3600,3720,86400,90000,-10,-70,-3600,-3720,-86400,-900
 if(english)assert.equal(V.relative(new Date(now-3720000).toISOString(),now),'1 hours 2 minutes ago');
 translated(render(V.stale('0001-01-01T00:00:00Z','not observed')));
 translated(render(V.stale(new Date(now).toISOString(),'old')));
-const control={contract:1,generation:1,available:true,auto_start:false};
+const control={generation:1,available:true,auto_start:false};
 setExecutionControls({A:control,B:control});
 const base={...rows[0],project:'A',project_name:user[0],goal_title:user[1],title:user[2],goal:'g',execution_control:control,attempt:2,round:3};
 rows.splice(0,rows.length,...['running','paused','blocked','pending','ready'].map((status,i)=>({...base,id:'t'+i,seq:i+1,status,stage:'implement',blocked_reason:'needs_input: '+user[3],deps:['t3'],links:i?['t0']:[],waits:i===4?['t0']:[],execution:{selected:i===0,active:i===0,stopping:false}})));

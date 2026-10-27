@@ -19,12 +19,12 @@ run(`
   if(url.pathname==='/api/settings/cache')return reply({days:7,since:null,rows:[]});
   const response=await toolbarFetch(path,options);
   if(url.pathname==='/api/project-board'){
-   const data=await response.json();data.execution={A:{contract:1,generation:1,available:true,auto_start:false}};
+   const data=await response.json();data.execution={A:{generation:1,available:true,auto_start:false}};
    return reply(data);
   }
   return response;
  };
- state.snapshot.execution={contract:1,generation:1};header(state.snapshot);
+ state.snapshot.execution={available:true,generation:1};header(state.snapshot);
 `);
 function toolbar(visible=true) {
  const header=document.querySelector('header'),filters=$('filters');

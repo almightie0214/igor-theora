@@ -6,7 +6,7 @@ await move('/tasks?project=A&view=status');
 run(`
  const menuData=JSON.parse(JSON.stringify(state.snapshot)), menuFetch=fetch;
  const menuPosts=[];let menuRelease=null,menuHold=false,menuReloads=0,menuFinish=true;
- menuData.execution={contract:1,generation:0};
+ menuData.execution={available:true,generation:0};
  fetch=async(path,options)=>{
   if(options?.method==='POST'){
    const url=new URL(path,location);menuPosts.push([url.pathname,url.searchParams.get('project')]);

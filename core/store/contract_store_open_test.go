@@ -20,6 +20,7 @@ func TestStoreOpen(t *testing.T) {
 	}{
 		{"OpenIsIdempotent", checkOpenIsIdempotent},
 		{"OpenExecutionRow", checkOpenExecutionRow},
+		{"OpenWithoutOldControlColumns", checkOpenWithoutOldControlColumns},
 		{"OpenPragmas", checkOpenPragmas},
 		{"EventsKindIndex", checkOpenEventsKindIndex},
 		{"IndexStats", checkOpenIndexStats},
@@ -33,6 +34,32 @@ func TestStoreOpen(t *testing.T) {
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
+}
+
+func checkOpenWithoutOldControlColumns(t *testing.T) {
+	s, path := newExecutionStore(t)
+	addExecutionGoal(t, s, "g", "a")
+	for _, column := range []string{"mode", "target", "execution_contract"} {
+		if _, err := s.db.Exec("ALTER TABLE run_control DROP COLUMN " + column); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	var count int
+	if err := other.db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('run_control') WHERE name IN ('mode','target','execution_contract')").Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+	generation := executionCommand(t, other, 0, "task", "start", "g/a")
+	checkExecutionSelected(t, other, "g", "a", true, generation)
+	generation, err = other.ResetExecution(context.Background())
+	if err != nil || generation != 2 {
+		t.Fatal(generation, err)
+	}
+	checkExecutionSelected(t, other, "g", "a", false, generation)
 }
 
 func checkOpenExecutionRow(t *testing.T) {

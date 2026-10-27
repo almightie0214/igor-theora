@@ -20,7 +20,7 @@ function translated(root,omit='') {
  }
 }
 const clearToasts=()=>run(`for(const node of [...$('toasts').children])removeToast(node);clearAreaError();`);
-const control={contract:1,generation:1,available:true,auto_start:false};
+const control={generation:1,available:true,auto_start:false};
 setExecutionControls({A:control});
 Object.assign(rows[0],{title:'사용자 Task 제목',goal_title:'사용자 Goal 제목',status:'running',stage:'implement',execution_control:control,execution:{selected:true,active:true,stopping:false,state:'active',generation:1}});
 const at='2026-10-15T12:00:00Z';

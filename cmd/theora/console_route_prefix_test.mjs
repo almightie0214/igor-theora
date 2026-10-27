@@ -39,7 +39,7 @@ for(const [id,prefix] of [['A','AL'],['B','BE']]) {
 console.log('PASS prefix labels: status cells, Goal groups, Task detail, column filter, graph external nodes and waits use each row source');
 await issueWarning('A','AL-1',7);await issueWarning('B','BE-1',23);
 
-setExecutionControls({A:{contract:1,generation:1,available:true},B:{contract:1,generation:1,available:true}});
+setExecutionControls({A:{generation:1,available:true},B:{generation:1,available:true}});
 boot('http://fixture.invalid/tasks?project=B&view=goals');await flush();
 run('sourceViews.get("B").goals.forEach(g=>{delete g.project;g.priority=1});goalBoard()');
 document.querySelector('[data-priority-panel]').click();await flush();

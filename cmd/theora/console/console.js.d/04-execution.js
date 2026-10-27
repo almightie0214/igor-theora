@@ -4,14 +4,14 @@ function executionUI() {
  return execution??=E.create({paint:paintExecution});
 }
 function acceptExecution(source,control) {
- return control?.contract!==1 || executionUI().accept(source,control);
+ return !control?.available || executionUI().accept(source,control);
 }
 function executionTask(task,control=task.execution_control) {
  if(!task.execution)return task;
  return executionUI().decorate({...task,execution_control:control});
 }
 function bulkTarget(scope,source,goal='',control=state.browse?.execution?.[source]) {
- if(!source || control?.contract!==1 || scope==='goal' && goal.startsWith('theora-'))return;
+ if(!source || !control?.available || scope==='goal' && goal.startsWith('theora-'))return;
  const project=state.projects.find(p=>p.id===source);
  const title=boardData()?.goals?.find(g=>g.project===source && g.id===goal);
  const rows=(sourceViews.get(source)?.tasks||[]).filter(row=>!groupExcluded(row) && (scope!=='goal' || row.goal===goal)).map(row=>executionTask({...row,project:source,execution_control:control}));
@@ -93,7 +93,7 @@ function groupMember(t,status) {
 }
 function groupReason(row) {
  if(!row)return t('대상을 찾을 수 없습니다.');
- if(row.execution_control?.contract!==1 || !row.execution_control.available)return t('실행 제어를 사용할 수 없습니다.');
+ if(!row.execution_control?.available)return t('실행 제어를 사용할 수 없습니다.');
  if(row.execution?.stopping)return t('일시정지 확인을 기다리는 중입니다.');
  if(row.execution_busy)return t('이미 진행 중인 요청이 있습니다.');
  return '';
@@ -103,13 +103,13 @@ function groupPlan(status,project='') {
  if(!data || screen!=='tasks' || state.boardView!=='status')return null;
  const base=data.tasks.filter(t=>(!project || t.project===project) && !groupExcluded(t) && columnMatches(t) && (V.taskStatus(t)===status || status==='running' && V.taskStatus(t)==='paused'));
  const shown=base.filter(t=>groupMember(t,status)).sort(compareTasks).map(t=>executionTask(t));
- const plan={status,key:project?project+'|'+status:status,contract:base.some(t=>t.execution_control?.contract===1),targets:[],blocked:[],groups:[]};
+ const plan={status,key:project?project+'|'+status:status,available:base.some(t=>t.execution_control?.available),targets:[],blocked:[],groups:[]};
  const groups=new Map();
  for(const row of shown) {
   const reason=groupReason(row), name=projectName(row.project);
   if(reason)plan.blocked.push({name,task:V.taskLabel(row,false),reason});else plan.targets.push(row);
  }
- plan.action=groupActionOf(status,shown.filter(row=>row.execution_control?.contract===1));
+ plan.action=groupActionOf(status,shown.filter(row=>row.execution_control?.available));
  plan.targets=plan.targets.filter(row=>groupOn(row)===(plan.action==='stop'));
  for(const row of plan.targets) {
   const group=groups.get(row.project)||{name:projectName(row.project),tasks:[]};
@@ -119,7 +119,7 @@ function groupPlan(status,project='') {
 }
 function groupAction(status,project='') {
  if(status!=='running' && status!=='pending')return null;
- const plan=groupPlan(status,project);if(!plan?.contract)return null;
+ const plan=groupPlan(status,project);if(!plan?.available)return null;
  const verb=groupVerb(state.groupBusy.get(plan.key)||plan.action), busy=state.groupBusy.has(plan.key), blocked=plan.blocked.length;
  return {status,key:plan.key,label:verb,busy,
   name:[project?projectName(project):'',V.statusName(status),t('묶음'),t('{0}개',plan.targets.length),verb,busy?t('요청 중…'):''].filter(Boolean).join(' '),

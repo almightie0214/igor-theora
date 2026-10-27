@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -11,18 +10,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
-
-func caseExecutionActivation(t *testing.T) {
-	testHome(t)
-	t.Run("rollback-and-endpoints", testActivationRollback)
-}
 
 func caseExecutionColdStart(t *testing.T) {
 	testHome(t)
@@ -54,7 +47,7 @@ func caseExecutionColdStart(t *testing.T) {
 					}
 				}
 				c, err := s.ExecutionControl(ctx)
-				if err != nil || c.AutoStart || c.Contract != 1 || c.Generation < 3 {
+				if err != nil || c.AutoStart || c.Generation < 3 {
 					t.Fatal(c, err)
 				}
 				for _, goal := range []string{"g", "other"} {
@@ -78,86 +71,16 @@ func caseExecutionColdStart(t *testing.T) {
 			if code != 0 || err != nil || calls != 2 {
 				t.Fatal(code, err, calls)
 			}
+			backups, err := filepath.Glob(filepath.Join(dir, ".theora", "backups", "*"))
+			if err != nil || len(backups) != 0 {
+				t.Fatal("cold start created backup", backups, err)
+			}
 			log("manual flags=%v: scoped selection checked before both launches; automatic replacement retained selection", flags)
 		})
 	}
 }
 
-func checkActivationComparison(t *testing.T, s *store.Store, h http.Handler) {
-	ctx := context.Background()
-	goal := "theora-compare-endpoint"
-	ref := graph.TaskRef{GoalID: goal, ID: "a", Isolated: true}
-	if err := s.AddGoal(ctx, graph.Goal{ID: goal}, []graph.Task{{GoalID: goal, ID: "a", Status: graph.ReadyStatus, Compare: `{"pair":1}`}}, nil); err != nil {
-		t.Fatal(err)
-	}
-	for _, action := range []string{"start", "stop"} {
-		body := fmt.Sprintf(`{"goal":%q,"action":%q}`, goal, action)
-		out := projectRequest(h, "POST", "/run/goal", "application/json", body)
-		state, err := s.TaskExecution(ctx, ref)
-		if out.Code != 200 || err != nil || state.Selected != (action == "start") {
-			t.Fatal("comparison control changed", out.Code, out.Body, state, err)
-		}
-	}
-}
-
-func checkActivationEndpoints(t *testing.T, dir string, s *store.Store, log func(string, ...any)) {
-	ctx := context.Background()
-	control := newConsoleControl(ctx, dir, "127.0.0.1:1", newConsoleSignals(ctx))
-	launches := 0
-	control.start = func(string, []string, string, string) (int, func() error, error) {
-		launches++
-		return 0, func() error { return nil }, nil
-	}
-	h := uiHandlerControl(s, dir, "127.0.0.1:1234", "127.0.0.1:1", nil, control)
-	for _, contract := range []int{0, 1} {
-		setEndpointContract(t, dir, contract)
-		before := projectDBImage(t, dir)
-		out := consolePost(h, "/run/control", "{\"action\":\"start\"}")
-		if out.Code != 405 || launches != 0 || before != projectDBImage(t, dir) {
-			t.Fatal(out.Code, out.Body, launches)
-		}
-		log("unregistered control contract=%d -> HTTP %d; no writes or launch", contract, out.Code)
-	}
-
-	control.support = func(context.Context, string) (executionSupport, error) {
-		return executionSupport{Parent: 1, Child: 1}, nil
-	}
-	control.start = func(string, []string, string, string) (int, func() error, error) {
-		launches++
-		return 0, nil, errors.New("injected engine launch failure")
-	}
-	before := projectDBImage(t, dir)
-	out := consolePost(h, "/engine/start", `{}`)
-	if out.Code != 500 || launches != 1 || before != projectDBImage(t, dir) {
-		t.Fatal(out.Code, out.Body, launches)
-	}
-	checkActivationComparison(t, s, h)
-}
-
 func parentContractEvidence(t *testing.T) func(string, ...any) { return t.Logf }
-
-func testActivationRollback(t *testing.T) {
-	testHome(t)
-	log := parentContractEvidence(t)
-	ctx := context.Background()
-	dir, s := executionTestProject(t)
-	setEndpointContract(t, dir, 0)
-	seedTask(t, s)
-	projectionSQL(t, dir, `CREATE TRIGGER fail_activation BEFORE UPDATE OF auto_start ON run_control BEGIN SELECT RAISE(ABORT,'activation failure'); END`)
-	opts := parentTestOptions(t, "fixture", io.Discard, io.Discard)
-	code, err := coldChildControl(ctx, dir, arguments{coldStart: 123}, opts)
-	c, readErr := s.ExecutionControl(ctx)
-	backups, globErr := filepath.Glob(filepath.Join(dir, ".theora", "backups", "*.sqlite3"))
-	if code != 1 || err == nil || readErr != nil || globErr != nil || c.Contract != 0 || len(backups) != 1 {
-		t.Fatal("activation failure launched or committed", code, err, c, readErr, backups, globErr)
-	}
-	log("injected migration failure: code=%d, contract=%d, backup=%s, error=%v", code, c.Contract, filepath.Base(backups[0]), err)
-	projectionSQL(t, dir, `DROP TRIGGER fail_activation`)
-	if code, err := coldChildControl(ctx, dir, arguments{coldStart: 123}, opts); code != 0 || err != nil {
-		t.Fatal(code, err)
-	}
-	checkActivationEndpoints(t, dir, s, log)
-}
 
 func caseReplacementStartup(t *testing.T) {
 	testHome(t)
@@ -368,27 +291,12 @@ func caseReplacementAdmission(t *testing.T) {
 
 func caseReplacementWire(t *testing.T) {
 	testHome(t)
-	for _, command := range []string{executionContractCommand, "__rebuild-skip"} {
+	for _, command := range []string{"__rebuild-skip"} {
 		var out, stderr bytes.Buffer
 		code := execute(contractContext(t), []string{command}, filepath.Join(t.TempDir(), "no-project"), &out, &stderr, "")
 		want := "1\n"
-		if command == executionContractCommand {
-			want = "{\"parent\":1,\"child\":1,\"activate\":true}\n"
-		}
 		if code != 0 || out.String() != want || stderr.Len() != 0 {
 			t.Fatal(command, code, out.String(), stderr.String())
-		}
-		if command == executionContractCommand {
-			var old struct {
-				Parent   int  `json:"parent"`
-				Child    int  `json:"child"`
-				Activate bool `json:"activate"`
-			}
-			decoder := json.NewDecoder(&out)
-			decoder.DisallowUnknownFields()
-			if err := decoder.Decode(&old); err != nil || old.Parent != 1 || old.Child != 1 || !old.Activate {
-				t.Fatal(old, err)
-			}
 		}
 	}
 }

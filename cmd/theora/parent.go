@@ -30,20 +30,19 @@ type parentOptions struct {
 }
 
 type parentState struct {
-	ExecutionContract int                   `json:"execution_contract"`
-	Restarts          int                   `json:"restarts"`
-	LastExit          int                   `json:"last_exit"`
-	Installed         string                `json:"installed"`
-	Binary            string                `json:"binary"`
-	Revision          string                `json:"binary_revision"`
-	PID               int                   `json:"pid"`
-	StoppedAt         string                `json:"stopped_at,omitempty"`
-	StopReason        string                `json:"stop_reason,omitempty"`
-	Protocol          int                   `json:"protocol"`
-	ColdStart         int                   `json:"cold_start,omitempty"`
-	ReplaceFailed     *parentReplaceFailed  `json:"replace_failed,omitempty"`
-	RestartFailing    *parentRestartFailing `json:"restart_failing,omitempty"`
-	RestartSteady     string                `json:"restart_steady,omitempty"`
+	Restarts       int                   `json:"restarts"`
+	LastExit       int                   `json:"last_exit"`
+	Installed      string                `json:"installed"`
+	Binary         string                `json:"binary"`
+	Revision       string                `json:"binary_revision"`
+	PID            int                   `json:"pid"`
+	StoppedAt      string                `json:"stopped_at,omitempty"`
+	StopReason     string                `json:"stop_reason,omitempty"`
+	Protocol       int                   `json:"protocol"`
+	ColdStart      int                   `json:"cold_start,omitempty"`
+	ReplaceFailed  *parentReplaceFailed  `json:"replace_failed,omitempty"`
+	RestartFailing *parentRestartFailing `json:"restart_failing,omitempty"`
+	RestartSteady  string                `json:"restart_steady,omitempty"`
 }
 
 type parentReplaceFailed struct {

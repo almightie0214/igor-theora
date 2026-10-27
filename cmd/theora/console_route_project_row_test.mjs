@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {boot,flush,$,document,mediaDefaults,setExecutionControls} from './console_dom_fixture.mjs';
 
-setExecutionControls({A:{contract:1,available:true,generation:1,auto_start:false}});
+setExecutionControls({A:{available:true,generation:1,auto_start:false}});
 for(const touch of [false,true]) {
  mediaDefaults.set('(hover: none), (pointer: coarse)',touch);
  boot('http://fixture.invalid/projects');await flush();
