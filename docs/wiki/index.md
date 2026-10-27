@@ -23,18 +23,18 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 ## 저장과 외부 연결
 
 - [[storage-sqlite]] — 프로젝트 DB와 홈 DB, 표 그룹, 읽기 전용 연결과 변경 알림
-- [[git-and-publishing]] — Git 실행 보호, 소유 worktree, 통합 ref와 게시, 설계·위키 commit, hosting
+- [[git-and-publishing]] — Git 실행 보호, 소유 worktree, upstream push 한 길의 게시와 로컬 bare origin 보장, 설계·위키 commit, hosting 판정
 - [[providers-and-accounts]] — provider 종류, 계정 순서와 모델 사슬, 실패·대기, 응답 모델 기록
 - [[judge-service]] — Jev·로컬 서버·채팅 모델 판정과 기능별 제한
 - [[config-and-home]] — 홈과 프로젝트 `.theora`, 설정 병합과 기본값, 언어
-- [[first-run-and-hosting]] — 처음 사용자의 Git·계정·브랜치 안내와 gh 기본 경로
+- [[first-run-and-hosting]] — 처음 사용자의 Git·계정·브랜치 안내와 gh 기본 경로, `not_github` 등 hosting 꺼진 이유
 - [[mcp-and-landing-check]] — MCP 연결 범위, 이미지 증거, 착륙 확인
 
 ## 화면과 대화
 
 - [[console-ui]] — 서버 경계, 출처별 읽기, 번들 구조, 갱신 경로, 아이콘
 - [[console-board-and-detail]] — 다시 시작 동작, 동작 열·여백, 상세 머리, 우선순위 패널과 상세의 자리, 드래그 손잡이
-- [[console-chat-thread]] — 말풍선 본문, 답 위 작업 기록 줄, 시각 줄 보내기 아이콘, 대기 글 버튼·상태 아이콘, 요청별 보내기 기록, 두 줄 목록 행
+- [[console-chat-thread]] — 말풍선 본문과 답 열 폭·답 속 표 줄바꿈, 답 위 작업 기록 줄, 시각 줄 보내기 아이콘, 대기 글 버튼·상태 아이콘, 요청별 보내기 기록, 두 줄 목록 행
 - [[console-chat-composer]] — 입력 줄과 모델 선택창, 컨텍스트 게이지, 휴대폰 패널, 스크롤 유지 규칙
 - [[design-chat]] — 설계 대화, 초안·리뷰·등록, 대기열·끼어들기·중지, 목록 미리보기, 넘김 자동 지시, 비서 이름
 - [[screen-terms]] — 사람에게 보이는 글의 역할 이름(화면 역할명)·"대화" 용어 규칙, 활동어 "검토"(설계 검토·Goal 최종 검토), 적용 경계와 원문으로 남는 저장 글, agent `# Language` 용어 줄

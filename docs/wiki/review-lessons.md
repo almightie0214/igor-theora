@@ -13,7 +13,18 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 - **L13251.1 / L13313.0 — YAML 머리말은 접두 하나로 판정하지 않는다.** 첫 물리 줄만 값으로 읽거나(`wikiHeader`), `description:` 접두만으로 키 경계를 인정하거나, 콜론 뒤 부분 문자열만 보는 `wikiPlain` 때문에 여러 줄 값·태그·앵커·매핑·끝 콜론이 통과했다. 머리말 전체 구조 검사와 따옴표/plain 해석을 분리하고, plain 값은 제한 문법을 위치 기반으로 스캔하며, 해석한 값의 개행·Unicode 줄 구분자·길이를 검사한다. 키 뒤 공백/탭 구분자를 요구한다. 목차와 일반 페이지가 같은 경로를 쓴다.
 - **L13590.0 — Git blob과 checkout 바이트는 같은 표현이 아니다.** 제출 비교가 Git blob과 checkout을 섞으면 `eol=crlf`·`core.autocrlf=true`에서 손대지 않은 사람 파일과 `.gitignore`가 변경으로 판정된다. `core/engine/wiki.go`의 `executeWiki`가 모델 실행 전 base checkout의 `WikiWorktree` 맵을 고정하고 제출 뒤 같은 API의 맵과 비교한다. 파일별 예외나 정규화는 두지 않는다.
 - **L13685.0 — Lstat의 일반 파일이 Git의 일반 파일은 아니다.** `core.symlinks=false` checkout에서는 Git symlink가 일반 파일로 보인다. `gitops.WikiWorktree`가 index mode와 Lstat을 함께 반영해 종류를 판별하고, 이름·링크 대상 목록과 gitlink 디렉터리 처리를 같이 고쳤다. `CommitWiki`는 stage 뒤 변경 전후 Git mode도 검증한다.
-- **L13685.1 — 게시 대기 원본은 worktree 수명과 분리해 Git 참조로 붙든다.** commit을 SHA로만 돌려주면 정상 `git gc` 뒤 게시가 영구 정체될 수 있다. `CommitWiki`가 반환 전에 `refs/theora-wiki/<run id>`로 고정하고, main trailer로 처리 확인 또는 명시 버림이 확정된 뒤에만 `ReleaseWiki`로 푼다. 정상 종료·reset은 성공 run의 ref를 유지하고 실패·중단 run의 ref는 정리한다. 직접 게시와 PR 갱신 모두 같은 원본을 쓴다 ([[git-and-publishing]]).
+- **L13685.1 — 게시 대기 원본은 worktree 수명과 분리해 Git 참조로 붙든다.** commit을 SHA로만 돌려주면 정상 `git gc` 뒤 게시가 영구 정체될 수 있다. `CommitWiki`가 반환 전에 `refs/theora-wiki/<run id>`로 고정하고, main trailer로 처리 확인 또는 명시 버림이 확정된 뒤에만 `ReleaseWiki`로 푼다. 정상 종료·reset은 성공 run의 ref를 유지하고 실패·중단 run의 ref는 정리한다. 게시는 upstream push 하나뿐이라 재시도도 같은 원본을 쓴다 ([[git-and-publishing]]).
+
+## 로컬 origin과 upstream 보장 ([[git-and-publishing]])
+
+`simplify-landing`의 `local-origin`·`goal-review` 검토에서 나온 교훈이다. 검증 실행 결과는 교훈 자료의 서술이며 이 위키가 다시 실행하지 않았다.
+
+- **L14236.0 — 엔진 소유 경로도 링크를 따라가면 프로젝트 밖이다.** `AttachLocalOrigin`이 프로젝트만 `physicalPath`로 확인하고 `.theora/origin.git`을 그대로 붙이면 `os.Stat`과 `git -C`가 링크를 따라 바깥 bare 저장소에 게시할 수 있다. `core/gitops/local_origin.go`의 `localOriginPath`·`localOriginPart`가 두 부분의 Lstat 종류와 해석 결과를 함께 검사하고 bare 초기화 뒤 한 번 더 해석한다. add·path·엔진 참가가 모두 이 경계를 지나므로 한 자리 수정으로 막힌다.
+- **L14236.1 — 주소가 같다고 초기화가 끝난 것은 아니다.** 명시 branch fetch는 FETCH_HEAD만 갱신할 수 있는데 추적 ref를 확인하지 않고 remote 완료 키를 쓰면 `ensureUpstream`이 재초기화를 건너뛴다. `publishFirstHead`가 push → fetch → `RemoteHead`가 첫 head와 같은지 확인한 뒤에만 완료 키를 쓰고, 사용자가 정한 다른 fetch 설정은 지우지 않고 거부한다.
+- **L14349.1 — 허용하던 입력을 새 경계가 좁히지 않는지 본다.** origin 생성이 프로젝트의 객체 형식 대신 Git 기본값을 쓰고 `PushCommit`이 공통 `commitID` 앞에 40자 제한을 중복해 SHA-256 저장소가 참가하지 못했다. `localOriginBare`가 `--show-object-format`을 따르고 `PushCommit`은 공통 검증만 쓴다.
+- **L14236.2 — 번역 검사가 수집하는 문자열의 모양을 가정하지 않는다.** `TestLanguageTables`가 직접 문자열 리터럴만 수집해 상수 기반 `errRunUpstreamIncomplete`와 add 안내 키의 누락을 놓쳤다. `cmd/theora/language_contract_test.go`의 `languageConstantIDs`가 상수 키를 같은 누락·자리표시자 검사에 넣는다.
+- **L14300.0 / L14318.0 / L14373.0 — 회귀 테스트는 실제로 실행되고 요구를 단언해야 한다.** 링크 fixture가 부모 디렉터리와 바깥 저장소를 잘못 가정해 전 플랫폼에서 skip되거나 실패했고(`core/gitops/smoke_fixture_test.go`, `cmd/theora/project_clone_contract_test.go`), path 대상의 목록 단언이 add와 같은 절대값(빈 목록)이라 Linux에서 틀렸다. 링크 생성 실패는 probe 링크까지 실패할 때만 skip하고, 목록은 호출 전후 동일 비교로 단언하며, 링크 없는 `file` 행을 더해 권한 없는 플랫폼에서도 거부 경계가 실행된다. 잘못된 객체 ID 테스트는 PATH를 비워도 `Repo`에 저장된 실행 파일 경로가 남는다는 사실을 놓쳐 `commitID` 제거를 검출하지 못했으므로, 실행 파일을 없는 경로로 지정하고 사전 거부와 실행 오류를 구분한다. 자료에 따르면 Linux 실행은 그 환경에서 확인되지 않았다.
+- **L14349.0 — 최종 전환 뒤 중간 계약 문장이 DESIGN에 남지 않게 한다.** §11·§13의 독립 설명이 엔진 ref 게시·landing 보존·이전 hosting 조건을 계속 적고 있었다. 해당 정본 문장을 직접 고쳐 단일 upstream 게시, 모르는 `project.landing` 키 제거, `GitHubRepo` 선판정과 `not_github`를 적었다.
 
 ## 엔진 교체 ([[engine-process]])
 
