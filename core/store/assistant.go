@@ -144,15 +144,11 @@ func (s *Store) addInputChat(ctx context.Context, key, alternate string, input D
 		return 0, 0, err
 	}
 	if keep {
-		res, err := tx.ExecContext(ctx, `INSERT INTO telegram_messages(key,chat_id,message_id,goal_id,task_id,sent_at) VALUES(?,0,0,'','',?) ON CONFLICT(key) DO NOTHING`, key, timestamp(at))
+		inserted, err := insertChatMark(ctx, tx, key, graph.TaskRef{}, at)
 		if err != nil {
 			return 0, 0, err
 		}
-		count, err := res.RowsAffected()
-		if err != nil {
-			return 0, 0, err
-		}
-		if count == 0 {
+		if !inserted {
 			return 0, 0, ErrForwardDeleted
 		}
 	}
@@ -190,12 +186,8 @@ func (s *Store) AddHandoverChat(ctx context.Context, task graph.TaskRef, run int
 	if err != nil || current != run {
 		return 0, err
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO telegram_messages(key,chat_id,message_id,goal_id,task_id,sent_at) VALUES(?,0,0,'','',?) ON CONFLICT(key) DO NOTHING`, key, timestamp(at))
-	if err != nil {
-		return 0, err
-	}
-	count, err := res.RowsAffected()
-	if err != nil || count == 0 {
+	inserted, err := insertChatMark(ctx, tx, key, graph.TaskRef{}, at)
+	if err != nil || !inserted {
 		return 0, err
 	}
 	if err = checkDesignChatScope(mode, folders); err != nil {

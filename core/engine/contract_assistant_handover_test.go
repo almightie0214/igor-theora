@@ -103,12 +103,12 @@ func checkHandoverReadFailure(t *testing.T, f *fixture, turn store.DesignTurn, i
 		reopenDesignQueue(t, f)
 	}
 	before := f.provider.count("/designer")
-	executionSQL(t, f, `ALTER TABLE telegram_messages RENAME TO marker_reads_disabled`)
+	executionSQL(t, f, `DROP VIEW chat_marks`)
 	handoverScript(f)
 	f.tick()
 	finishDesigner(t, f)
 	row := readDesignTurn(t, f, turn)
-	if row.Error == "" || row.Answer != "" || f.provider.count("/designer") != before || !strings.Contains(f.log.String(), "no such table: telegram_messages") {
+	if row.Error == "" || row.Answer != "" || f.provider.count("/designer") != before || !strings.Contains(f.log.String(), "no such table: chat_marks") {
 		t.Fatal("owner read error did not stop the turn", row, f.log.String())
 	}
 	select {
@@ -214,7 +214,7 @@ func checkUnownedHandover(t *testing.T, f *fixture, original store.DesignTurn, k
 	turn := queueAssistant(t, f, chat, "old handover input")
 	executionSQL(t, f, `UPDATE design_turns SET request_id=? WHERE id=?`, key, turn.ID)
 	checkHandoverRecord(t, f, fmt.Sprintf("handover-chat:%d", chat), 0, "", "")
-	found, err := f.db.HasTelegramMessage(f.ctx, key)
+	found, err := f.db.HasChatMark(f.ctx, key)
 	if err != nil || !found {
 		t.Fatal("old creation record is required for this case", found, err)
 	}

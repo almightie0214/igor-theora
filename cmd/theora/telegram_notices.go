@@ -246,7 +246,7 @@ func telegramHandoverOpened(ctx context.Context, s *store.Store, task graph.Task
 	if err != nil || run == 0 {
 		return false, err
 	}
-	return s.HasTelegramMessage(ctx, fmt.Sprintf("handover:%s/%s:%d", task.GoalID, task.ID, run))
+	return s.HasChatMark(ctx, fmt.Sprintf("handover:%s/%s:%d", task.GoalID, task.ID, run))
 }
 
 // A question key must not go out with an earlier Maestro observation: an unfinished run can escalate under the same key.
