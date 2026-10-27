@@ -161,7 +161,7 @@ const sent=JSON.parse(writes.at(-1).options.body);
 assert.equal(sent.text,'Beta draft');assert.deepEqual(sent.attachments,[{name:'beta.txt',mime:'text/plain',data:btoa('Beta bytes')}]);
 assert.deepEqual(sent.model,picks.T);
 await projectPick('A');
-assert.equal($('design-project').value,'A');assert.equal($('design-text').value,'Beta draft');
+assert.equal($('design-project').value,'A');assert.equal($('design-text').value,'');
 finishFirstSend({chat:1,turn:1});await flush();apiOverrides.set('/design/send',{chat:1,turn:1});
 assert.equal(F.location.pathname,'/design/1');assert.equal(F.location.searchParams.get('source'),'B');
 assert.ok(requests.includes('/api/design/1?project=B'));
@@ -425,9 +425,9 @@ for(const outcome of [400,503,'transport']) {
  assert.equal(original.url.searchParams.get('project'),'A');
  assert.match($('design-error').textContent,outcome==='transport'?/전송 결과 미확인/:/first send not accepted/);
  await projectPick('B');
- assert.equal($('design-project').value,'B');assert.equal($('design-text').value,text);
- assert.match($('design-files').textContent,/retry.txt/);chip(picks.S);
- apiOverrides.set('/design/send',{chat:1,turn:1});$('design-send').click();await flush();
+ assert.equal($('design-project').value,'B');assert.equal($('design-text').value,outcome===400?text:'');
+ assert.match((outcome===400?$('design-files'):document.querySelector('.design-local-messages')).textContent,/retry.txt/);chip(picks.S);
+ apiOverrides.set('/design/send',{chat:1,turn:1});(outcome===400?$('design-send'):document.querySelector('[data-local-action]')).click();await flush();
  assert.equal(writes.length,before+2);const next=writes.at(-1),nextBody=JSON.parse(next.options.body),target=outcome===400?'B':'A';
  assert.equal(next.url.searchParams.get('project'),target,'retry destination must follow certainty and source identity');
  if(outcome===400) {

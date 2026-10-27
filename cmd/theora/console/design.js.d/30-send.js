@@ -19,11 +19,10 @@
  function paintSend() {
   const button=$('design-send'),focused=document.activeElement;if(!button)return;
   if(!pendingTurn()||sending||stopWaiting()||stopPress&&stopPress.turn!==pendingTurn().id)clearStopPress();
-  if(editor?.retry&&!editor.retry.uncertain&&!editor.editing&&!editor.input.value&&!files.length)editor.retry=null;
   if($('design-edit-cancel'))$('design-edit-cancel').hidden=!editor?.editing;
-  button.hidden=!!stopPress||!hasDraft()&&!editor?.retry?.uncertain;
-  button.disabled=sending||!!accepted||stopWaiting()||!!data?.chat.pending_choice;
-  button.setAttribute('aria-label',t('보내기 (Ctrl+Enter)'));
+  button.hidden=!!stopPress||!hasDraft()&&!uncertainSend()&&!editor?.editRequest?.uncertain;
+  button.disabled=sending||uncertainSend()||!!accepted||stopWaiting()||!!data?.chat.pending_choice;
+  button.setAttribute('aria-label',uncertainSend()?t('앞 메시지의 전송 결과를 먼저 확인하세요'):t('보내기 (Ctrl+Enter)'));
   const input=$('design-text');
   const locked=!!data?.chat.pending_choice;
   if(input)input.placeholder=locked?t('결정 카드에 먼저 답하세요'):'';
@@ -59,46 +58,112 @@
   }catch(error){fail(error);}
   finally{if(active()){stopping=false;paintSend();}}
  }
- async function send() {
-  if(editor?.composing)return;
-  if(sending || stopWaiting())return;
-  if(accepted)return;
-  if(data?.chat.pending_choice)return;
-  const input=$('design-text'),e=editor,change=e?.change,text=input?.value||'',chat=chatID||0;
+ function paintLocal() {
+  const node=document.querySelector('.design-local-messages');if(!node)return;
+  const focus=document.activeElement?.closest?.('[data-local]')?.dataset.local;
+  changeReading(()=>{
+   put(node,localRequests().map(localBubble).join(''));
+   for(const row of node.querySelectorAll('[data-local]')) {
+    const r=requests.get(row.dataset.local);
+    for(const [i,chip] of [...row.querySelectorAll('.design-file')].entries())if(r.files[i].preview)chip.prepend(r.files[i].preview);
+   }
+   for(const button of node.querySelectorAll('[data-local-action]')) {
+    const r=requests.get(button.dataset.localAction);button.disabled=sending||!!data?.chat.pending_choice;
+    button.onclick=()=>r.state==='rejected'?restoreRequest(r,true).catch(fail):transmit(r);
+   }
+   if(focus&&bodyShown())(node.querySelector('[data-local="'+focus+'"]')?.querySelector('button,[tabindex]')||editor?.input)?.focus({preventScroll:true});
+  });
+ }
+ async function restoreRequest(r,explicit=false) {
+  const visible=currentEditor(editor)&&r.key===composeKey();
+  if(visible) {
+   const e=editor;await e.composeLoad;await adding;
+   if(!currentEditor(e)||r.key!==composeKey())return false;
+   if(e.composing||e.editing||e.input.value||files.length) {
+    if(explicit){fileError=t('작성 중인 메시지와 첨부를 먼저 보내거나 비운 뒤 되돌리세요');paintFiles();}
+    return false;
+   }
+   e.input.value=r.payload.text;files=[...r.files];e.change++;
+   const value=composeValue(e.input.value,files);
+   await composeTask(db=>composeIO(db,'readwrite',r.key,value));
+   await deleteRequest(r);
+   if(currentEditor(e)){fileError=r.reason||'';paintFiles();paintLocal();e.input.focus({preventScroll:true});}
+   return true;
+  }
+  if(explicit)return false;
+  return composeTask(async db=>{
+   const value=await composeIO(db,'readonly',r.key);
+   if(value?.text||value?.files.length)return false;
+   await composeIO(db,'readwrite',r.key,composeValue(r.payload.text,r.files));
+   await composeIO(db,'readwrite',sendKey(r),null);requests.delete(r.payload.request_id);return true;
+  });
+ }
+ async function showAccepted(result,r,e) {
+  const active=()=>currentEditor(e)&&chatID===r.chat;
+  if(!active())return;
+  accepted={chat:result.chat,turn:result.turn};fileError='';paintFiles();paintLocal();
+  if(result.input){data=data||{chat:{id:result.chat},turns:[]};data.turns=data.turns.some(turn=>turn.id===result.turn)?data.turns.map(turn=>turn.id===result.turn?result.input:turn):data.turns.concat(result.input);renderQueue();}
+  if(r.chat)await reload().catch(error=>{if(!error.cancelled)throw error;});
+  else await navigate(chatPath(result.chat,r.source),{chat:result.chat,current:active,adopt:()=>{chatID=result.chat;}});
+ }
+ async function transmit(r) {
+  if(sending||r.state==='rejected'||data?.chat.pending_choice)return;
+  const e=editor;r.state='sending';sending=true;paintSend();paintLocal();
+  let result;
+  try {
+   await saveRequest(r);
+   result=await post('/design/send',r.payload,r.source);
+   if(result.status===200){await acceptedCompose(result,r,e);await showAccepted(result,r,r.chat&&r.key===composeKey()?editor:e);return;}
+   r.reason=result.error||'';r.state=result.status>=500?'uncertain':'rejected';
+   await saveRequest(r);
+   if(r.state==='rejected')await restoreRequest(r);
+   if(currentEditor(e)){fileError=r.reason;paintFiles();}
+  }catch(error) {
+   if(!result){r.state='uncertain';await saveRequest(r).catch(()=>{});}
+   if(currentEditor(e)){fileError=result?.status===200?t('메시지는 수용됨 · 저장 상태를 다시 불러오세요'):result?error.message:t('전송 결과 미확인 · 같은 요청을 재전송하세요');paintFiles();fail(error);}
+  }finally{
+   if(currentEditor(e))sending=false;
+   if(currentEditor(editor)&&r.key===composeKey()){paintSend();paintLocal();paintQueue(document);}
+  }
+ }
+ async function sendEdit(e,payload) {
+  const request=e.editRequest?.uncertain?e.editRequest:{payload,change:e.change,files:[...files],edit:e.editing,source:e.source};
+  e.editRequest=request;request.uncertain=true;
+  const result=await post('/design/queue/edit',{...request.payload,mode:undefined,turn:request.edit.id,edit_version:request.edit.edit_version},request.source);
+  request.uncertain=result.status>=500;
   if(!currentEditor(e))return;
-   if(!chat&&$('design-project')&&!chatSource){fileError=t('프로젝트를 선택하세요');paintFiles();return;}
-  const active=()=>currentEditor(e)&&chatID===chat;
-  if(!e.retry?.uncertain&&new TextEncoder().encode(text).length>32768){fileError=t('메시지는 32 KiB 이하의 text여야 합니다');paintFiles();return;}
-  const choice=$('design-model').value,chosenEffort=$('design-effort').value;
-  const mode=data?.chat.queue_paused?'steer':pendingTurn()?'queue':'send';
-  const payload={chat,text,mode,accepts_choices:true};
-  if(choice&&modelDirty){const colon=choice.indexOf(':');payload.model={...$('design-model').designModel,provider:choice.slice(0,colon),model:choice.slice(colon+1),effort:chosenEffort};}
+  if(result.status!==200){fileError=result.error;paintFiles();if(result.status===409)await reload();return;}
+  e.editRequest=null;e.editing=null;files=files.filter(f=>!request.files.includes(f));
+  if(e.change===request.change&&!e.composing)e.input.value='';
+  fileError='';saveCompose();paintFiles();await showAccepted(result,{chat:chatID,source:e.source},e);
+ }
+ async function send() {
+  const e=editor;
+  if(!currentEditor(e)||e.composing||sending||uncertainSend()||stopWaiting()||accepted||data?.chat.pending_choice)return;
+  if(!chatID&&$('design-project')&&!chatSource){fileError=t('프로젝트를 선택하세요');paintFiles();return;}
   sending=true;paintSend();
   try {
-   await adding;
-   if(!active())return;
-   if(!e.retry?.uncertain&&!text.trim()&&!files.length){fileError=t('메시지나 첨부를 추가하세요');paintFiles();return;}
-   payload.attachments=files.map(({name,mime,data})=>({name,mime,data}));
-   const intent=JSON.stringify({source:chatSource,payload}),edit=e.editing;
-   if(!e.retry||(!e.retry.uncertain&&e.retry.intent!==intent))e.retry={source:chatSource,intent,payload:{...payload,request_id:crypto.randomUUID()},change,files:[...files],edit};
-   const request=e.retry;
-   request.uncertain=true;
-   const result=request.edit?await post('/design/queue/edit',{...request.payload,mode:undefined,request_id:undefined,turn:request.edit.id,edit_version:request.edit.edit_version},request.source):await post('/design/send',request.payload,request.source);
-   request.uncertain=result.status>=500;
-   if(result.status===200)await acceptedCompose(chat,result,request,active);
-   if(!active())return;
-   if(result.status!==200){fileError=result.error;paintFiles();if(request.edit&&result.status===409)await reload();return;}
-   accepted={chat:result.chat,turn:result.turn};
-   if(result.input){data=data||{chat:{id:result.chat},turns:[]};data.turns=data.turns.some(turn=>turn.id===result.turn)?data.turns.map(turn=>turn.id===result.turn?result.input:turn):data.turns.concat(result.input);renderQueue();}
-   e.retry=null;e.editing=null;
-   files=files.filter(f=>!request.files.includes(f));fileError='';paintFiles();
-   if(e.change===request.change&&!e.composing){input.value='';resizeText();}
-   if(request.edit)saveCompose();
-   paintSend();
-   if(chat)await reload().catch(error=>{if(!error.cancelled)throw error;});
-   else await navigate(chatPath(result.chat,chatSource),{chat:result.chat,current:active,adopt:()=>{chatID=result.chat;}});
-  } catch(error){if(currentEditor(e)){fileError=accepted?t('메시지는 수용됨 · 저장 상태를 다시 불러오세요'):t('전송 결과 미확인 · 같은 요청을 재전송하세요');paintFiles();fail(error);}}
-  finally{if(currentEditor(e)){sending=false;paintSend();paintQueue(document);}}
+   await e.composeLoad;await adding;
+   if(!currentEditor(e))return;
+   if(e.editRequest?.uncertain){await sendEdit(e,e.editRequest.payload);return;}
+   const text=e.input.value,chat=chatID||0;
+   if(new TextEncoder().encode(text).length>32768){fileError=t('메시지는 32 KiB 이하의 text여야 합니다');paintFiles();return;}
+   if(!text.trim()&&!files.length){fileError=t('메시지나 첨부를 추가하세요');paintFiles();return;}
+   const choice=$('design-model').value,mode=data?.chat.queue_paused?'steer':pendingTurn()?'queue':'send';
+   const payload={chat,text,mode,accepts_choices:true,attachments:files.map(({name,mime,data})=>({name,mime,data}))};
+   if(choice&&modelDirty){const colon=choice.indexOf(':');payload.model={...$('design-model').designModel,provider:choice.slice(0,colon),model:choice.slice(colon+1),effort:$('design-effort').value};}
+   if(e.editing){await sendEdit(e,payload);return;}
+   const r={key:composeKey(),source:chatSource,chat,payload:{...payload,request_id:crypto.randomUUID()},files:[...files],state:'sending',at:new Date(localRequests().reduce((at,r)=>Math.max(at,Date.parse(r.at)+1),Date.now())).toISOString(),reason:''};
+   const change=e.change,items=files;
+   await saveRequest(r);
+   if(!currentEditor(e)){await deleteRequest(r);return;}
+   requests.set(r.payload.request_id,r);
+   if(e.change===change&&!e.composing)e.input.value='';
+   files=files===items?[]:files.filter(f=>!r.files.includes(f));
+   e.change++;fileError='';saveCompose();paintFiles();paintLocal();
+   sending=false;await transmit(r);
+  }catch(error){if(currentEditor(e)){fileError=e.editRequest?.uncertain?t('전송 결과 미확인 · 같은 요청을 재전송하세요'):error.message;paintFiles();fail(error);}}
+  finally{if(currentEditor(e)){sending=false;paintSend();paintLocal();paintQueue(document);}}
  }
  return {draw,log,refreshLogs,chatIdle};
 }

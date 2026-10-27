@@ -35,7 +35,7 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
  function composeIO(db,mode,key,value) {
   return new Promise((resolve,reject)=>{
    const tx=db.transaction('compose',mode),store=tx.objectStore('compose');
-   const request=mode==='readonly'?store.get(key):value?.text||value?.files.length?store.put(value,key):store.delete(key);
+   const request=mode==='readonly'?store.get(key):value?.state||value?.text||value?.files.length?store.put(value,key):store.delete(key);
    tx.oncomplete=()=>resolve(request.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
   });
  }
@@ -69,47 +69,56 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
    e.input.value=value.text;files=loaded;paintFiles();resizeText();
   }catch{}
  }
- const sameFile=(a,b)=>a.name===b.name&&a.mime===b.mime&&a.bytes.length===b.bytes.length&&a.bytes.every((byte,i)=>byte===b.bytes[i]);
- function unsentFiles(items,sent) {
-  const remaining=sent.slice();
-  return items.filter(f=>{const index=remaining.findIndex(item=>sameFile(item,f));if(index<0)return true;remaining.splice(index,1);return false;});
+ const requests=new Map();
+ const localRequests=()=>[...requests.values()].filter(r=>r.key===composeKey()).sort((a,b)=>a.at.localeCompare(b.at));
+ const uncertainSend=()=>localRequests().some(r=>r.state==='uncertain');
+ const sendKey=r=>'send:'+r.key+':'+r.payload.request_id;
+ function saveRequest(r) {
+  const value={state:r.state,source:r.source,chat:r.chat,payload:r.payload,files:composeValue('',r.files).files,reason:r.reason,at:r.at};
+  return composeTask(db=>composeIO(db,'readwrite',sendKey(r),value));
  }
- async function acceptedCompose(chat,result,request,active) {
-  const key=composeKey(chat,request.source),nextKey=composeKey(result.chat,request.source);
-  if(request.edit)return;
-  if(composeKey()===key&&!editor?.editing)await editor?.composeLoad;
-  if(active()||(composeKey()===key&&currentEditor(editor)&&!editor.editing)) {
-   // A shared new draft may change destination while its first send is in flight.
-   if(!chat&&active()){chatSource=request.source;editor.source=request.source;}
-   editor.change++;
-   if(editor.input.value===request.payload.text&&!editor.composing){editor.input.value='';resizeText();}
-   files=unsentFiles(files,request.files);paintFiles();
-   const value=composeValue(editor.input.value,files);
-   editor.composeKey=nextKey;
-   const pending=pendingFiles.get(key);
-   if(pending){pending.text=editor.input.value;pending.files=files;if(!chat){pending.key=nextKey;pendingFiles.delete(key);pendingFiles.set(nextKey,pending);}}
-   composeTask(async db=>{await composeIO(db,'readwrite',nextKey,value);if(!chat)await composeIO(db,'readwrite',key,null);}).catch(()=>{});
-  }else {
-   const pending=pendingFiles.get(key);
-   if(pending) {
-    if(pending.text===request.payload.text)pending.text='';
-    pending.files=unsentFiles(pending.files,request.files);
-    if(!chat){pending.key=nextKey;pendingFiles.delete(key);pendingFiles.set(nextKey,pending);}
-    const value=composeValue(pending.text,pending.files);
-    composeTask(async db=>{await composeIO(db,'readwrite',nextKey,value);if(!chat)await composeIO(db,'readwrite',key,null);}).catch(()=>{});
-    return;
+ async function deleteRequest(r) {
+  await composeTask(db=>composeIO(db,'readwrite',sendKey(r),null));
+  requests.delete(r.payload.request_id);
+ }
+ async function loadRequests(e,key) {
+  try {
+   const values=await composeTask(db=>new Promise((resolve,reject)=>{
+    const tx=db.transaction('compose','readonly'),prefix='send:'+key+':',values=[];
+    const read=tx.objectStore('compose').openCursor(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+    read.onsuccess=()=>{
+     const cursor=read.result;if(!cursor)return;
+     if(cursor.key===prefix+cursor.value.payload.request_id)values.push(cursor.value);
+     cursor.continue();
+    };
+    tx.oncomplete=()=>resolve(values);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
+   }));
+   for(const value of values) {
+    const id=value.payload.request_id;if(requests.has(id))continue;
+    const loaded=await Promise.all(value.files.map(f=>readFile(new File([f.blob],f.name,{type:f.mime}))));
+    requests.set(id,{...value,key,files:loaded,state:value.state==='sending'?'uncertain':value.state});
    }
-   await composeTask(async db=>{
-    const value=await composeIO(db,'readonly',key)||{text:'',files:[]};
-    if(value.text===request.payload.text)value.text='';
-    const remaining=[],sentFiles=request.files.slice();
-    for(const f of value.files) {
-     const bytes=new Uint8Array(await f.blob.arrayBuffer());
-     const index=sentFiles.findIndex(sent=>sent.name===f.name&&sent.mime===f.mime&&sent.bytes.length===bytes.length&&sent.bytes.every((b,i)=>b===bytes[i]));
-     if(index<0)remaining.push(f);else sentFiles.splice(index,1);
-    }
-    value.files=remaining;await composeIO(db,'readwrite',nextKey,value);
-    if(!chat)await composeIO(db,'readwrite',key,null);
-   }).catch(()=>{});
+   if(currentEditor(e)){reconcileRequests();paintLocal();paintSend();}
+  }catch{}
+ }
+ function reconcileRequests() {
+  const ids=new Set((data?.turns||[]).map(turn=>turn.request_id));
+  for(const r of localRequests())if(ids.has(r.payload.request_id))deleteRequest(r).then(()=>{paintLocal();paintSend();}).catch(fail);
+ }
+ async function acceptedCompose(result,r,e) {
+  await deleteRequest(r);
+  if(r.chat||!currentEditor(e)||chatID!==0)return;
+  await e.composeLoad;
+  if(!currentEditor(e)||chatID!==0)return;
+  const key=r.key,nextKey=composeKey(result.chat,r.source);
+  chatSource=r.source;e.source=r.source;e.composeKey=nextKey;
+  const pending=pendingFiles.get(key);
+  if(pending){pending.key=nextKey;pendingFiles.delete(key);pendingFiles.set(nextKey,pending);}
+  const remaining=localRequests();
+  const value=composeValue(e.input.value,files);
+  await composeTask(async db=>{await composeIO(db,'readwrite',nextKey,value);await composeIO(db,'readwrite',key,null);});
+  for(const other of remaining) {
+   const oldKey=sendKey(other);other.key=nextKey;other.chat=result.chat;
+   await saveRequest(other);await composeTask(db=>composeIO(db,'readwrite',oldKey,null));
   }
  }

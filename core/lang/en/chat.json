@@ -1,4 +1,9 @@
 {
+  "보내는 중": "Sending",
+  "전송 결과 미확인 · 눌러서 다시 확인": "Send result unconfirmed · Press to check again",
+  "앞 메시지의 전송 결과를 먼저 확인하세요": "Check the previous message's send result first",
+  "보내지 못함 · 눌러서 입력칸으로 되돌리기": "Could not send · Press to return to the composer",
+  "작성 중인 메시지와 첨부를 먼저 보내거나 비운 뒤 되돌리세요": "Send or clear the current message and attachments before returning this message",
   "chat과 source_turn_id는 양수여야 합니다": "chat and source_turn_id must be positive",
   "결정 카드 닫기": "Close decision card",
   "결정 카드 닫는 중…": "Closing decision card…",

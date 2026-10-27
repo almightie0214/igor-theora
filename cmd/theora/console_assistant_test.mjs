@@ -15,6 +15,23 @@ run('globalThis').TextEncoder=TextEncoder;
 run('globalThis').TextDecoder=TextDecoder;
 run('globalThis').btoa=btoa;
 run('globalThis').Blob=Blob;
+run('globalThis').IDBKeyRange={bound:(lower,upper)=>({lower,upper})};
+const composeRecords=new Map();
+const composeDB={transaction(){
+ const tx={objectStore:()=>({get:key=>op('get',key),openCursor:range=>op('cursor',range),put:(value,key)=>op('put',key,value),delete:key=>op('delete',key)})};
+ const op=(kind,key,value)=>{
+  const request={},entries=kind==='cursor'?[...composeRecords].filter(([k])=>typeof k==='string'&&k>=key.lower&&k<=key.upper):[];let index=0;
+  const finish=()=>{
+   if(kind==='cursor'){
+    const entry=entries[index++];request.result=entry?{key:entry[0],value:entry[1],continue:()=>queueMicrotask(finish)}:null;
+    request.onsuccess?.();if(entry)return;
+   }
+   if(kind==='get')request.result=composeRecords.get(key);
+   if(kind==='put')composeRecords.set(key,value);if(kind==='delete')composeRecords.delete(key);tx.oncomplete?.();
+  };queueMicrotask(finish);return request;
+ };return tx;
+}};
+run('globalThis').indexedDB={open(){const request={result:composeDB};queueMicrotask(()=>request.onsuccess?.());return request;}};
 const calls=[];
 run('globalThis').assistantNetwork=async(path,options={})=>{
  const url=new URL(path,process.argv[2]);

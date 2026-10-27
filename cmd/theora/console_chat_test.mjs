@@ -2,6 +2,28 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 import {root} from './rows_dom.mjs';
+import {File} from 'node:buffer';
+import {webcrypto} from 'node:crypto';
+globalThis.File=File;if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
+const records=new Map();let storageFault=false;
+globalThis.IDBKeyRange={bound:(lower,upper)=>({lower,upper})};
+const database={transaction(){
+ const tx={objectStore:()=>({get:key=>op('get',key),openCursor:range=>op('cursor',range),put:(value,key)=>op('put',key,value),delete:key=>op('delete',key)})};
+ const op=(kind,key,value)=>{
+  const req={},entries=kind==='cursor'?[...records].filter(([k])=>typeof k==='string'&&k>=key.lower&&k<=key.upper).sort(([a],[b])=>a.localeCompare(b)):[];let index=0;
+  const finish=()=>{
+   if(storageFault){tx.error=Error('storage unavailable');tx.onabort?.();return;}
+   if(kind==='cursor'){
+    const entry=entries[index++];req.result=entry?{key:entry[0],value:structuredClone(entry[1]),continue:()=>setImmediate(finish)}:null;
+    req.onsuccess?.();if(entry)return;
+   }
+   if(kind==='get')req.result=structuredClone(records.get(key));
+   if(kind==='put')records.set(key,structuredClone(value));if(kind==='delete')records.delete(key);
+   tx.oncomplete?.();
+  };setImmediate(finish);return req;
+ };return tx;
+}};
+globalThis.indexedDB={open(name,version){assert.equal(name,'theora-design');assert.equal(version,1);const req={result:database};setImmediate(()=>req.onsuccess?.());return req;}};
 const read=name=>readFile(new URL('console/'+name,import.meta.url),'utf8');
 const url=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 const graph=url(await read('graph.js')),table=url(await read('table.js'));
@@ -9,6 +31,7 @@ const views=url((await read('views.js')).replace("'./graph.js'",JSON.stringify(g
 const V=await import(views);
 const D=await import(url((await read('design.js')).replace("'/static/views.js'",JSON.stringify(views))));
 const proto=Object.getPrototypeOf(document.createElement('div'));
+Object.defineProperty(proto,'id',{configurable:true,get(){return this.getAttribute('id');},set(value){this.setAttribute('id',value);}});
 proto.showModal=function(){this.open=true;};
 proto.showPopover=function(){if(!this.open){this.open=true;this.ontoggle?.({newState:'open'});}};
 proto.hidePopover=function(){if(this.open){this.open=false;this.ontoggle?.({newState:'closed'});}};
@@ -683,7 +706,7 @@ test('answer forwarding uses raw-answer eligibility and the open conversation so
 });
 
 test('queue bubbles toggle delivery, edit, cancel and keep accessible actions through refresh',async()=>{
- root.replaceChildren();const priorMedia=window.matchMedia,match=proto.matches;
+ records.clear();root.replaceChildren();const priorMedia=window.matchMedia,match=proto.matches;
  window.matchMedia=query=>({matches:query==='(hover: none), (pointer: coarse)'});
  proto.matches=function(selector){if(selector===':popover-open')return this.attrs.popover!==undefined&&!!this.open;if(selector==='dialog:modal')return this.tagName==='dialog'&&!!this.open;return match.call(this,selector);};
  const room={chat:{id:7,title:'대기 동작'},drafts:[],turns:[
@@ -692,7 +715,7 @@ test('queue bubbles toggle delivery, edit, cancel and keep accessible actions th
   {id:72,text:'완료',answer:'답',delivery:'done',decision:{questions:[{title:'질문',options:[]}]}},
   {id:73,text:'질문: 답',kind:'answer',source_turn_id:72,delivery:'done'}
  ]},writes=[];
- let controller,conflict=false,reloads=0;
+ let controller,conflict=false,editUncertain=false,reloads=0;
  const render=()=>controller.draw(root,7,'running',()=>true);
  controller=D.create(async(path,type)=>{
   if(path==='/api/design')return {chats:[room.chat]};if(path==='/api/settings')return config;
@@ -703,6 +726,7 @@ test('queue bubbles toggle delivery, edit, cancel and keep accessible actions th
  },async(path,body)=>{
   writes.push({path,body:structuredClone(body)});
   if(path==='/design/send')return {status:400,error:'전송 거절'};
+  if(path==='/design/queue/edit'&&editUncertain){editUncertain=false;return {status:503,error:'수정 결과 미확인'};}
   const turn=room.turns.find(t=>t.id===body.turn);
   if(conflict){conflict=false;turn.text='다른 창 수정';turn.edit_version++;return {status:409,error:'변경됨'};}
   assert.equal(body.edit_version,turn.edit_version);turn.edit_version++;
@@ -748,6 +772,13 @@ test('queue bubbles toggle delivery, edit, cancel and keep accessible actions th
    assert.equal(room.turns[1].delivery,delivery);assert.equal(input().value,'');
    room.turns[1].attachments=[{id:1,name:'note.txt',mime:'text/plain',size:4}];
   }
+  await render();await action('edit').onclick();input().value='미확인 수정';input().dispatchEvent({type:'input'});
+  editUncertain=true;await document.getElementById('design-send').onclick();const editPost=structuredClone(writes.at(-1));
+  input().value='수정 뒤 새 글';input().dispatchEvent({type:'input'});document.getElementById('design-edit-cancel').click();
+  assert.equal(document.getElementById('design-edit-cancel').hidden,false);
+  await document.getElementById('design-send').onclick();assert.deepEqual(writes.at(-1),editPost);assert.equal(input().value,'수정 뒤 새 글');
+  assert.equal(root.querySelector('[data-local]'),null);assert.equal([...records.keys()].some(key=>String(key).startsWith('send:')),false);
+  input().value='';input().dispatchEvent({type:'input'});room.turns[1].attachments=[{id:1,name:'note.txt',mime:'text/plain',size:4}];
   await render();await action('edit').onclick();input().value='충돌한 수정';input().dispatchEvent({type:'input'});
   const editReads=reloads;conflict=true;await document.getElementById('design-send').onclick();
   assert.ok(reloads>editReads);assert.equal(bubble().querySelector('.design-message').textContent,'다른 창 수정');assert.equal(input().value,'충돌한 수정');
@@ -769,6 +800,99 @@ test('queue bubbles toggle delivery, edit, cancel and keep accessible actions th
   room.chat.stopping=true;await render();const stop=document.getElementById('design-stop');
   assert.equal(stop.disabled,true);assert.equal(stop.getAttribute('aria-busy'),'true');assert.equal(stop.getAttribute('aria-label'),'생성 정리 중');
  } finally {window.matchMedia=priorMedia;proto.matches=match;root.replaceChildren();}
+});
+
+test('request bubbles own sending, uncertainty, rejection and drafts across controllers',async t=>{
+ const input=()=>document.getElementById('design-text'),button=()=>document.getElementById('design-send');
+ const type=text=>{input().value=text;input().dispatchEvent({type:'input'});};
+ const local=id=>root.querySelector('[data-local="'+id+'"]'),action=id=>local(id)?.querySelector('[data-local-action]');
+ const stored=()=>[...records].filter(([key])=>String(key).startsWith('send:'));
+ const deferred=()=>{let resolve;const promise=new Promise(done=>resolve=done);return {promise,resolve};};
+ const setup=async(chat=7,source='alpha')=>{
+  records.clear();root.replaceChildren();location.pathname=chat?'/design/'+chat:'/design';location.search='?source='+source;
+  const room={chat:{id:chat,title:'요청별'},turns:[],drafts:[]},writes=[],errors=[];
+  let controller,reply,arrived,shownChat=chat,shownSource=source;
+  const projects=[{id:'alpha',name:'시작',current:true},{id:'beta',name:'다른 출처'}];
+  const draw=async(id=shownChat,from=shownSource)=>{shownChat=id;shownSource=from;location.pathname=id?'/design/'+id:'/design';location.search='?source='+from;await controller.draw(root,id,'stopped',()=>true,{source:from,projects});await controller.chatIdle();};
+  const create=()=>{controller=D.create(async path=>path==='/api/design'?{chats:[room.chat],projects}:path==='/api/settings'?config:structuredClone({...room,chat:{...room.chat,id:shownChat}}),async(path,payload,from)=>{
+   if(path!=='/design/send')return {status:200};
+   writes.push({path,payload:structuredClone(payload),source:from});arrived.resolve();const result=await reply.promise;
+    if(result.status===200)room.turns.push(result.input||{id:result.turn,text:payload.text,request_id:payload.request_id,delivery:'queued'});
+    return result;
+  },async(path,first)=>{if(first?.current())first.adopt();const url=new URL(path,'http://fixture');await draw(Number(url.pathname.split('/').at(-1))||0,url.searchParams.get('source')||'');},error=>errors.push(error.message),()=>draw(),()=>{});};
+  const start=()=>{reply=deferred();arrived=deferred();const done=button().onclick();return {done,arrived:arrived.promise,finish:reply.resolve};};
+  const attach=async(name='note.txt')=>{document.getElementById('design-file-input').onchange({target:{files:[new File(['첨부 bytes'],name,{type:'text/plain'})],value:''}});await controller.chatIdle();};
+  create();await draw();return {room,writes,errors,draw,attach,start,idle:()=>controller.chatIdle(),fresh:async()=>{await controller.chatIdle();root.replaceChildren();create();await draw();},retry:async(id,status)=>{reply=deferred();arrived=deferred();const done=action(id).onclick();await arrived.promise;reply.resolve(status);await done;await controller.chatIdle();}};
+ };
+ await t.test('handoff shows a spinner and retains identical later text and Blob after 200',async()=>{
+  const s=await setup();type('같은 글');await s.attach();const pending=s.start();await pending.arrived;
+  const id=s.writes[0].payload.request_id;
+  assert.equal(input().value,'');assert.equal(document.getElementById('design-files').children.length,0);
+  assert.equal(local(id).querySelector('[role=img]').getAttribute('aria-label'),'보내는 중');
+  assert.equal(records.get('send:7:'+id).state,'sending');assert.equal(records.get('send:7:'+id).files[0].blob instanceof Blob,true);
+  type('같은 글');await s.attach();pending.finish({status:200,chat:7,turn:70,input:{id:70,request_id:id,text:'같은 글',delivery:'queued'}});await pending.done;await s.idle();
+  assert.equal(stored().length,0);assert.equal(local(id),null);assert.equal(input().value,'같은 글');assert.equal(records.get(7).text,'같은 글');assert.equal(records.get(7).files.length,1);
+  assert.equal(await records.get(7).files[0].blob.text(),'첨부 bytes');
+ });
+ for(const chat of [7,0])await t.test('late 200 cannot consume an off-screen draft at key '+chat,async()=>{
+  const s=await setup(chat);type('동일 글');await s.attach();const pending=s.start();await pending.arrived;
+  type('동일 글');await s.attach();await s.draw(8);if(!chat){await s.draw(0,'beta');type('다른 출처 새 작성값');await s.attach('beta.txt');await s.draw(8);}
+  pending.finish({status:200,chat:chat||9,turn:70});await pending.done;await s.idle();
+  assert.equal(records.get(chat).text,chat?'동일 글':'다른 출처 새 작성값');assert.deepEqual(records.get(chat).files.map(f=>f.name),chat?['note.txt']:['note.txt','beta.txt']);assert.equal(input().value,'');assert.equal(stored().length,0);
+  await s.draw(chat,chat?'alpha':'beta');assert.equal(input().value,chat?'동일 글':'다른 출처 새 작성값');
+ });
+ await t.test('active new chat adopts the request source and migrates its new draft and rejected records',async()=>{
+  const s=await setup(0);type('A');let pending=s.start();await pending.arrived;type('B');pending.finish({status:400,error:'A 거절'});await pending.done;
+  const a=s.writes[0].payload.request_id;await s.draw(0,'beta');pending=s.start();await pending.arrived;await s.draw(0,'alpha');type('새 작성값');await s.attach();pending.finish({status:200,chat:9,turn:90});await pending.done;await s.idle();
+  assert.equal(location.pathname,'/design/9');assert.equal(location.search,'?source=beta');assert.equal(input().value,'새 작성값');assert.equal(records.has(0),false);assert.equal(records.get('beta:9').text,'새 작성값');assert.ok(records.has('send:beta:9:'+a));
+  await s.fresh();assert.equal(local(a).dataset.state,'rejected');assert.equal(records.get('send:beta:9:'+a).source,'alpha');
+ });
+ for(const outcome of ['500','connection'])await t.test(outcome+' keeps the original request and blocks fresh sends across restart',async()=>{
+  const s=await setup(outcome==='500'?0:7,'beta');type('원래 글');await s.attach();const pending=s.start();await pending.arrived;const sent=s.writes[0],id=sent.payload.request_id;
+  // A rejected Promise is delivered by resolving the held provider with a thenable.
+  pending.finish(outcome==='500'?{status:500,error:'미확인'}:Promise.reject(Error('network lost')));await pending.done;
+  assert.equal(local(id).dataset.state,'uncertain');assert.match(action(id).getAttribute('aria-label'),/전송 결과 미확인/);assert.equal(button().disabled,true);
+  type('새 작성값');await s.idle();if(outcome==='500')await s.draw(0,'alpha');await s.fresh();assert.equal(local(id).dataset.state,'uncertain');assert.equal(input().value,'새 작성값');assert.equal(button().disabled,true);assert.equal(s.writes.length,1);
+  await button().onclick();assert.equal(s.writes.length,1);
+  await s.retry(id,{status:200,chat:7,turn:71});assert.deepEqual(s.writes[1],sent);assert.equal(stored().length,0);assert.equal(input().value,'새 작성값');
+ });
+ await t.test('an in-flight result updates a replacement editor after leaving and returning',async()=>{
+  const s=await setup();type('A');const pending=s.start();await pending.arrived;const id=s.writes[0].payload.request_id;
+  await s.draw(8);await s.draw(7);type('B');pending.finish({status:500,error:'미확인'});await pending.done;
+  assert.equal(local(id).dataset.state,'uncertain');assert.equal(button().disabled,true);assert.equal(input().value,'B');
+ });
+ await t.test('400 returns text and Blob only to an empty composer and keeps the reason',async()=>{
+  const s=await setup();type('되돌릴 글');await s.attach();const pending=s.start();await pending.arrived;const id=s.writes[0].payload.request_id;pending.finish({status:400,error:'거절 이유'});await pending.done;await s.idle();
+  assert.equal(input().value,'되돌릴 글');assert.equal(document.getElementById('design-files').children.length,1);assert.equal(local(id),null);assert.equal(stored().length,0);assert.match(document.getElementById('design-error').textContent,/거절 이유/);
+  await s.fresh();assert.equal(input().value,'되돌릴 글');assert.equal(await records.get(7).files[0].blob.text(),'첨부 bytes');assert.equal(s.writes.length,1);
+ });
+ await t.test('multiple rejected requests survive later acceptance and return independently in send order',async()=>{
+  const uuid=crypto.randomUUID;let seq=3;crypto.randomUUID=()=> '00000000-0000-4000-8000-'+String(seq--).padStart(12,'0');
+  try {
+  const s=await setup();type('A');await s.attach('A.txt');let pending=s.start();await pending.arrived;const a=s.writes.at(-1).payload.request_id;type('B');pending.finish({status:400,error:'A 이유'});await pending.done;
+  assert.equal(local(a).dataset.state,'rejected');assert.equal(action(a).getAttribute('aria-description'),'A 이유');assert.equal(button().disabled,false);
+  pending=s.start();await pending.arrived;pending.finish({status:200,chat:7,turn:70,input:{id:70,text:'B',delivery:'done'}});await pending.done;
+  assert.ok(records.has('send:7:'+a));assert.ok(local(a));
+  type('D');await s.attach('D.txt');pending=s.start();await pending.arrived;const d=s.writes.at(-1).payload.request_id;type('C');pending.finish({status:400,error:'D 이유'});await pending.done;await s.idle();
+  await s.fresh();assert.deepEqual(root.querySelectorAll('[data-local]').map(n=>n.dataset.local),[a,d]);assert.equal(input().value,'C');assert.equal(s.writes.length,3);
+  for(const id of [a,d]){await action(id).onclick();assert.match(document.getElementById('design-error').textContent,/먼저 보내거나 비운 뒤/);assert.equal(input().value,'C');}
+  type('');await s.idle();await action(a).onclick();assert.equal(input().value,'A');assert.match(document.getElementById('design-files').textContent,/A\.txt/);assert.doesNotMatch(document.getElementById('design-files').textContent,/D\.txt/);assert.ok(local(d));assert.equal(local(a),null);
+  type('');document.getElementById('design-files').querySelector('[data-remove-file]').click();await s.idle();await action(d).onclick();assert.equal(input().value,'D');assert.match(document.getElementById('design-files').textContent,/D\.txt/);assert.equal(stored().length,0);assert.equal(s.writes.length,3);
+  }finally{crypto.randomUUID=uuid;}
+ });
+ await t.test('detail request ids remove only matching records and interrupted sending becomes uncertain',async()=>{
+  const s=await setup();type('A');let pending=s.start();await pending.arrived;const a=s.writes[0].payload.request_id;type('B');pending.finish({status:400,error:'거절'});await pending.done;
+  const b='interrupted';records.set('send:7:'+b,{state:'sending',source:'alpha',chat:7,payload:{chat:7,text:'B',request_id:b,attachments:[]},files:[],reason:'',at:'2099-01-01T00:00:00Z'});
+  const other='send:7:8:other';records.set(other,{...structuredClone(records.get('send:7:'+b)),source:'7',chat:8,payload:{chat:8,text:'다른 출처',request_id:'other',attachments:[]}});
+  s.room.turns=[{id:70,text:'A',delivery:'done',request_id:a}];await s.fresh();await s.idle();
+  assert.equal(local(a),null);assert.equal(records.has('send:7:'+a),false);assert.equal(local(b).dataset.state,'uncertain');assert.equal(input().value,'B');assert.equal(stored().length,2);assert.equal(s.writes.length,1);
+  assert.deepEqual(root.querySelectorAll('[data-local]').map(n=>n.dataset.local),[b]);assert.equal(records.get(other).source,'7');
+ });
+ await t.test('failed storage leaves the composer and attachment intact without posting',async()=>{
+  const s=await setup();type('저장 실패');await s.attach();storageFault=true;await button().onclick();storageFault=false;
+  assert.equal(s.writes.length,0);assert.equal(input().value,'저장 실패');assert.equal(document.getElementById('design-files').children.length,1);assert.match(document.getElementById('design-error').textContent,/storage unavailable/);
+ });
+ root.replaceChildren();records.clear();location.search='';
 });
 
 test('settings tab exposes shared conversation profile and new-chat scope',()=>{

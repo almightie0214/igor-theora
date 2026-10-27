@@ -2,12 +2,12 @@
   if(!$('design-files'))return;
   $('design-files').innerHTML=files.map((a,i)=>`<span class="design-file"><span data-user>${V.esc(a.name)} · ${size(a.bytes.length)}</span><button data-remove-file="${i}" data-user data-app-label="${t("첨부 제거")}" class="icon-btn" aria-label="${V.esc(t('{0} 제거',a.name))}">${V.icons.x}</button></span>`).join('');
   for(const [i,chip] of [...$('design-files').children].entries())if(files[i].preview)chip.prepend(files[i].preview);
-  for(const button of $('design-files').querySelectorAll('[data-remove-file]'))button.onclick=()=>{if(data?.chat.pending_choice)return;if(sending)return;files.splice(Number(button.dataset.removeFile),1);editor.change++;saveCompose();paintFiles();};
+  for(const button of $('design-files').querySelectorAll('[data-remove-file]'))button.onclick=()=>{if(data?.chat.pending_choice)return;if(sending&&editor?.editing)return;files.splice(Number(button.dataset.removeFile),1);editor.change++;saveCompose();paintFiles();};
   $('design-error').textContent=fileError;resizeText();
  });}
  function queueFiles(incoming) {
   if(data?.chat.pending_choice)return;
-  if(sending)return;
+  if(sending&&editor?.editing)return;
   const e=editor,key=e.composeKey??composeKey(),editing=e.editing;e.change++;
   // Navigation may replace the editor, but not the in-flight draft this selection belongs to.
   let draft=pendingFiles.get(key);
@@ -113,6 +113,7 @@
   queueOutside=()=>{body.removeEventListener('pointerdown',outside,true);body.removeEventListener('keydown',queueEscape,true);};
  }
  function paintQueue(root) {
+  reconcileRequests();paintLocal();
   for(const turn of data?.turns||[]) {
    const node=root.querySelector('[data-delivery="'+turn.id+'"]'),p=progress.get(turn.id);
    const applied=p?.runID===turn.run_id&&p?.applied,finished=['done','steered'].includes(turn.delivery);
@@ -158,7 +159,7 @@
  }
  async function editQueue(turn) {
   const e=editor,change=e.change,oldFiles=files;
-  if(e.composing||e.retry?.uncertain||e.editing||e.input.value||files.length){fileError=t('작성 중인 메시지와 첨부를 먼저 보내거나 비운 뒤 수정하세요');paintFiles();return;}
+  if(e.composing||uncertainSend()||e.editing||e.input.value||files.length){fileError=t('작성 중인 메시지와 첨부를 먼저 보내거나 비운 뒤 수정하세요');paintFiles();return;}
   sending=true;paintSend();paintQueue(document);
   try {
    await adding;
@@ -169,7 +170,7 @@
     loaded.push({name:a.name,mime:a.mime,bytes,data:btoa(binary),preview});
    }
    if(!currentEditor(e)||data?.chat.pending_choice||e.change!==change||e.composing||files!==oldFiles||files.length||e.input.value)return;
-   e.retry=null;e.editing={id:turn.id,edit_version:turn.edit_version};e.input.value=turn.text;e.change++;
+   e.editing={id:turn.id,edit_version:turn.edit_version};e.input.value=turn.text;e.change++;
    files=loaded;
    fileError='';paintFiles();paintModels();e.input.focus();
   }catch(error){if(!error.cancelled && currentEditor(e)){fileError=error.message;paintFiles();}}

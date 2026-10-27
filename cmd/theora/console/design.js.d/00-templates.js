@@ -171,6 +171,12 @@ function thread(data,engine,profile,source) {
  }).join('');
  return {heading,usage,messages:turns};
 }
+function localBubble(r) {
+ const id=V.esc(r.payload.request_id),busy=r.state==='sending';
+ const label=busy?t('보내는 중'):r.state==='uncertain'?t('전송 결과 미확인 · 눌러서 다시 확인'):t('보내지 못함 · 눌러서 입력칸으로 되돌리기');
+ const icon=busy?`<span class="design-delivery-icon spinner" role="img" tabindex="0" aria-label="${label}" title="${label}" data-tip="${label}">${V.icons.spinner}</span>`:`<button class="icon-btn design-local-action" data-local-action="${id}" aria-label="${label}" aria-description="${V.esc(r.reason||'')}" title="${V.esc(label+(r.reason?' · '+r.reason:''))}" data-tip="${V.esc(label+(r.reason?' · '+r.reason:''))}">${V.icons.triangle}</button>`;
+ return `<div class="design-user" data-local="${id}" data-state="${r.state}"><div class="design-bubble mine"><p data-user class="design-message">${V.esc(r.payload.text)}</p><div class="design-files">${r.files.map(f=>`<span class="design-file"><span data-user>${V.esc(f.name)} · ${size(f.bytes.length)}</span></span>`).join('')}</div><div class="design-bubble-meta">${timeMark(r.at)}${icon}</div></div></div>`;
+}
 function inputPanel() {
  return `${composer()}<p id="design-error" class="error-text" role="alert"></p>`;
 }

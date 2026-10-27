@@ -64,17 +64,23 @@ globalThis.createImageBitmap=async blob=>{const bytes=Buffer.from(await blob.arr
 const records=new Map(),history=[],reads=[];
 let holdRead=false,writeFault=false,openFault=false;
 const database={createObjectStore(){},transaction(_store,mode){
- const tx={objectStore(){return {get:key=>operation('get',key),put:(v,key)=>operation('put',key,v),delete:key=>operation('delete',key)};}};
+ const tx={objectStore(){return {get:key=>operation('get',key),openCursor:range=>operation('cursor',range),put:(v,key)=>operation('put',key,v),delete:key=>operation('delete',key)};}};
  const operation=(kind,key,value)=>{
-  const request={};const finish=()=>{
+  const request={},entries=kind==='cursor'?[...records].filter(([k])=>typeof k==='string'&&k>=key.lower&&k<=key.upper).sort(([a],[b])=>a.localeCompare(b)):[];let index=0;
+  const finish=()=>{
    if(mode==='readwrite'&&writeFault){tx.error=Error('quota');tx.onabort?.();return;}
    if(kind==='get')request.result=records.has(key)?structuredClone(records.get(key)):undefined;
+   if(kind==='cursor'){
+    const entry=entries[index++];request.result=entry?{key:entry[0],value:structuredClone(entry[1]),continue:()=>setImmediate(finish)}:null;
+    request.onsuccess?.();if(entry)return;
+   }
    if(kind==='put')records.set(key,structuredClone(value));if(kind==='delete')records.delete(key);
    history.push([kind,key]);tx.oncomplete?.();
   };
   setImmediate(()=>{if(kind==='get'&&holdRead)reads.push(finish);else finish();});return request;
  };return tx;
 }};
+globalThis.IDBKeyRange={bound:(lower,upper)=>({lower,upper})};
 globalThis.indexedDB={open(name,version){assert.equal(name,'theora-design');assert.equal(version,1);const req={result:database};setImmediate(()=>openFault?req.onerror?.():req.onsuccess?.());return req;}};
 const settle=async()=>{for(let i=0;i<35;i++)await new Promise(r=>setImmediate(r));};
 let nextResult=null,posts=[],errors=[],api,settingsReads=0,readBlock=null,readFault='';
@@ -225,7 +231,7 @@ console.log('PASS narrow panes keep the composer text and its attachment Blob th
  assert.equal(posts.length,before,'a send ran while the input was composing');
  field.fire('compositionend');await settle();
  assert.equal(posts.length,before,'finishing the composition sent on its own');
- nextResult=Promise.resolve({status:503,error:'저장소 사용 불가'});send();await settle();nextResult=null;
+ nextResult=Promise.resolve({status:400,error:'입력 거절'});send();await settle();nextResult=null;
  assert.equal(posts.at(-1).payload.text,'한글 조합');
  assert.equal(text().value,'한글 조합','a refused send dropped the typed text');
  assert.equal(chips().length,1,'a refused send dropped the attachment');
@@ -313,24 +319,24 @@ for(const chat of [7,0]){
  assert.equal(text().value,'chat eight');assert.equal(records.has(chat),false);await draw(chat||10);assert.equal(text().value,'');assert.equal(chips().length,0);
  await draw(chat);input('send this');await attach();pending=deferred();nextResult=pending.promise;send();await settle();await draw(8);await draw(chat);input('different stored text');await attach('extra.png');await draw(8);
  pending.resolve({status:200,chat:chat||11,turn:102});await settle();nextResult=null;
- if(!chat)assert.equal(records.has(0),false);
- await draw(chat||11);assert.equal(text().value,'different stored text');assert.equal(chips().length,1);assert.match(chips()[0].textContent,/extra.png/);
+ if(!chat)assert.equal(records.get(0).text,'different stored text');
+ await draw(chat);assert.equal(text().value,'different stored text');assert.equal(chips().length,1);assert.match(chips()[0].textContent,/extra.png/);
 }
-console.log('PASS existing/new sends accepted off-screen consume original text/files, never navigate away; differing later stored text/files remain');
+console.log('PASS existing/new sends accepted off-screen delete their own records without navigating or moving later drafts from key 0');
 
-// Stored blobs have no identity across page loads, so acceptance consumes a multiset.
+// A later identical file is a new draft, even after navigation.
 await draw(8);input('duplicate image');await attach('same.png');pending=deferred();nextResult=pending.promise;send();await settle();await draw(7);await draw(8);await attach('same.png');await draw(7);
 pending.resolve({status:200,chat:8,turn:103});await settle();nextResult=null;await draw(8);assert.equal(chips().length,1);assert.match(chips()[0].textContent,/same.png/);
-console.log('PASS off-screen acceptance consumes only the sent count of identical image blobs');
+console.log('PASS off-screen acceptance leaves later identical image blobs in the draft');
 input('');for(const chip of [...chips()])chip.querySelector('[data-remove-file]').onclick();await settle();
 
-// Restored files have new identities, including twins.
+// Returning before acceptance restores only the new draft, not the sent request.
 for(const chat of [7,0]) {
  await draw(chat);input('');for(const chip of [...chips()])chip.querySelector('[data-remove-file]').onclick();await settle();input('return before acceptance');await attach('return.png');pending=deferred();nextResult=pending.promise;send();await settle();await draw(8);await draw(chat);
- assert.equal(text().value,'return before acceptance');assert.equal(chips().length,1);
+ assert.equal(text().value,'');assert.equal(chips().length,0);
  pending.resolve({status:200,chat:chat||12,turn:104});await settle();nextResult=null;
  assert.equal(location.pathname,chat?'/design/'+chat:'/design');assert.equal(text().value,'');assert.equal(chips().length,0);assert.equal(records.has(chat),false);
- input('next draft');await settle();assert.equal(records.get(chat||12).files.length,0,'sent files must not be saved again');
+ input('next draft');await settle();assert.equal(records.get(chat).files.length,0,'sent files must not be saved again');
  input('');await settle();
 }
 await draw(7);input('sent text');await attach('twins.png');pending=deferred();nextResult=pending.promise;send();await settle();await draw(8);holdRead=true;await draw(7);
@@ -340,7 +346,7 @@ input('sent text');await attach('twins.png');pending=deferred();nextResult=pendi
 pending.resolve({status:200,chat:7,turn:106});await settle();nextResult=null;
 assert.equal(text().value,'new unsent text');assert.equal(chips().length,1);assert.equal(records.get(7).files.length,1);assert.equal(records.get(7).text,'new unsent text');
 input('');chips()[0].querySelector('[data-remove-file]').onclick();await settle();
-console.log('PASS return before acceptance consumes visible restored text/files, waits for a pending load, retains newer text/image count, leaves navigation alone, and cannot save sent files again');
+console.log('PASS return before acceptance keeps sent text/files out of the composer, waits for a pending load, retains newer text/images and navigation, and cannot save sent files again');
 
 await draw(8);input('chat eight');await settle();
 for(const chat of [7,0])for(const returnEarly of [false,true]) {
@@ -361,10 +367,10 @@ for(const chat of [7,0]) {
  globalThis.createImageBitmap=async blob=>{if(!started){started=true;await bitmap.promise;}return decode(blob);};
  node('design-file-input').onchange({target:{files:[new File(['image'],'later.png',{type:'image/png'})],value:''}});await draw(8);
  pending.resolve({status:200,chat:chat||13,turn:107});await settle();nextResult=null;bitmap.resolve();await settle();globalThis.createImageBitmap=decode;
- if(!chat)assert.equal(records.has(0),false);await draw(chat||13);assert.equal(text().value,'');assert.equal(chips().length,1);assert.match(chips()[0].textContent,/later.png/);assert.equal(records.get(chat||13).files.length,1);
+ if(!chat)assert.equal(records.get(0).files.length,1);await draw(chat);assert.equal(text().value,'');assert.equal(chips().length,1);assert.match(chips()[0].textContent,/later.png/);assert.equal(records.get(chat).files.length,1);
  chips()[0].querySelector('[data-remove-file]').onclick();await settle();
 }
-console.log('PASS immediate navigation during queued/blocked image decoding saves origin attachment and preview without changing another chat; pending selections follow accepted first-send migration');
+console.log('PASS immediate navigation during queued/blocked image decoding saves origin attachment and preview without changing another chat; off-screen acceptance leaves pending selections at their draft key');
 
 await draw(7);input('');for(const chip of [...chips()])chip.querySelector('[data-remove-file]').onclick();await settle();details.set(7,{chat:{id:7,queue_paused:true},turns:[{id:70,text:'queued original',delivery:'queued',edit_version:1,attachments:[]}]});
 await draw(7);root.querySelector('[data-queue-action="edit"]').onclick();await settle();assert.equal(text().value,'queued original');input('editing queued');await settle();assert.equal(records.has(7),false);
@@ -415,14 +421,15 @@ await draw(8);assert.equal(text().value,'Keep editable chat draft');
 await draw(19);send();await settle();assert.equal(posts.at(-1).path,'/design/send');assert.equal(posts.at(-1).payload.chat,19);assert.equal(posts.at(-1).payload.text,'Restored follow-up draft');assert.equal(records.has(19),false);
 console.log('PASS published draft direct entry, chat navigation and repeated draw retain transcript/Goal link/next draft tabs, restore composition and send follow-up without changing another chat draft');
 
-// Storage errors stay silent and must not disable input, files or sending.
+// A failed request-record write leaves the live draft intact and does not post.
 for(const fault of ['absent','open','write']){
  root.replaceChildren();if(fault==='absent')delete globalThis.indexedDB;
- else {globalThis.indexedDB={open(){const req={result:database};setImmediate(()=>openFault?req.onerror?.():req.onsuccess?.());return req;}};}
- openFault=fault==='open';writeFault=fault==='write';api=init();await draw(8);input('storage '+fault);await attach();assert.equal(text().value,'storage '+fault);assert.equal(chips().length,1);send();await settle();assert.equal(posts.at(-1).payload.text,'storage '+fault);assert.equal(text().value,'');assert.equal(chips().length,0);
+ else {globalThis.indexedDB={open(){const req={result:database,error:Error('open failed')};setImmediate(()=>openFault?req.onerror?.():req.onsuccess?.());return req;}};}
+ openFault=fault==='open';writeFault=fault==='write';api=init();await draw(8);input('storage '+fault);await attach();assert.equal(text().value,'storage '+fault);assert.equal(chips().length,1);
+ const posted=posts.length;send();await settle();assert.equal(posts.length,posted);assert.equal(text().value,'storage '+fault);assert.equal(chips().length,1);
 }
-assert.deepEqual(errors,[]);
-console.log('PASS missing IndexedDB, open failure and transaction/quota failure preserve live composition/send without toast');
+assert.equal(errors.length,3);errors=[];
+console.log('PASS missing IndexedDB, open failure and transaction/quota failure retain the live draft and prevent an unrecorded send');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; actual console.js/design.js, isolated DOM/API/IndexedDB, fake clock/bitmap; no operating state or browser layout exercised`);
 
 // Preview decoding must consume the transformed POST bytes, not the source File.

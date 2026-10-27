@@ -47,7 +47,7 @@
   if(!sameChat) {
    const fromList=panel==='list';panel='chat';
    readingClose();editor=null;
-   const panes=`<section class="design-conversation"><div class="design-heading"></div><div id="design-thread"><div class="design-messages"></div></div><div class="design-input">${inputPanel()}</div></section><section class="design-draft"></section>`;
+   const panes=`<section class="design-conversation"><div class="design-heading"></div><div id="design-thread"><div class="design-messages"></div><div class="design-local-messages"></div></div><div class="design-input">${inputPanel()}</div></section><section class="design-draft"></section>`;
    if(entering) {
     root.innerHTML=`<div class="design-layout"><button id="design-draft-toggle" class="icon-btn">${panelIcon}</button><aside class="design-list"></aside>${panes}</div>`;
     $('design-draft-toggle').onclick=()=>toggleDraft(!draftOpen());
@@ -56,7 +56,7 @@
     for(const selector of ['.design-conversation','.design-draft'])root.querySelector(selector)?.replaceWith(next.querySelector(selector));
    }
    root.querySelector('.design-conversation').onkeydown=stopKey;
-   bindProject(root,id,options);bindEditor();if(editor)editor.composeLoad=loadCompose(editor,composeKey(id));
+   bindProject(root,id,options);bindEditor();if(editor)editor.composeLoad=Promise.all([loadCompose(editor,composeKey(id)),loadRequests(editor,composeKey(id))]);
    updateContents(root,list,id,engine,valid,position,sameChat);
    const close=readingClose;readingClose=()=>{closeQueueActions(false);close();};
    if(fromList&&narrowScreen())$('design-list-toggle')?.focus();
@@ -142,7 +142,7 @@
   }
   function bindEditor() {
   const input=$('design-text');if(!input)return;
-  const e={input,source:chatSource,composing:false,retry:null,editing:null};editor=e;e.change=0;
+  const e={input,source:chatSource,composing:false,editing:null,editRequest:null};editor=e;e.change=0;
   for(const type of ['input','compositionstart','compositionend'])input.addEventListener(type,()=>{e.change++;});
   input.addEventListener('compositionstart',()=>{e.composing=true;});
   input.addEventListener('compositionend',()=>{e.composing=false;resizeText();});
@@ -155,7 +155,7 @@
   input.onpaste=event=>{const images=[...event.clipboardData.items].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);if(images.length){event.preventDefault();queueFiles(images);}};
   $('design-send').onclick=send;
   $('design-stop').onclick=stop;
-  $('design-edit-cancel').onclick=()=>{if(!sending&&!e.retry?.uncertain){e.editing=null;e.retry=null;fileError='';saveCompose();paintFiles();paintSend();paintQueue(document);input.focus({preventScroll:true});}};
+  $('design-edit-cancel').onclick=()=>{if(!sending&&!uncertainSend()&&!e.editRequest?.uncertain){e.editing=null;e.editRequest=null;fileError='';saveCompose();paintFiles();paintSend();paintQueue(document);input.focus({preventScroll:true});}};
   $('design-attach').onclick=()=>$('design-file-input').click();
   $('design-file-input').onchange=event=>{queueFiles([...event.target.files]);event.target.value='';};
   bindModels();

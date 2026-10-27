@@ -59,8 +59,11 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-conversation>.warning{margin:0 12px}
 .design-conversation>.warning:empty{display:none}
 #design-thread,.design-draft-body{flex:1;min-height:0;overflow:auto}
-.design-heading,.design-messages,.design-input{width:auto;max-width:824px;margin:0 0 0 max(0px, (100cqw - 824px) / 2)}
-.design-messages{padding:24px var(--chat-pad);font-size:var(--fs-read);line-height:23px}
+.design-heading,.design-messages,.design-local-messages,.design-input{width:auto;max-width:824px;margin:0 0 0 max(0px, (100cqw - 824px) / 2)}
+.design-messages,.design-local-messages{padding:24px var(--chat-pad);font-size:var(--fs-read);line-height:23px}
+.design-local-messages:empty{display:none}
+.design-local-messages .design-bubble-meta{display:flex;align-items:center;justify-content:flex-end;gap:var(--sp-1)}
+.design-local-action.icon-btn{color:var(--p-danger-text-text)}
 .design-input{display:flex;flex-direction:column;flex:none;max-height:max(115px,60cqh);overflow-y:auto;overscroll-behavior:contain;padding:0 var(--chat-pad) 17px}
 #design-thread{overflow-anchor:none;scroll-behavior:auto}
 .design-date{text-align:center;color:var(--muted);font-size:11px;margin:12px 0;border-bottom:1px solid var(--line)}
