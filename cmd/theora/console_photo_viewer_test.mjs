@@ -10,6 +10,8 @@ const views=url((await read('views.js')).replace("'./graph.js'",JSON.stringify(g
 const D=await import(url((await read('design.js')).replace("'/static/views.js'",JSON.stringify(views))));
 document.body=root;
 const proto=Object.getPrototypeOf(document.createElement('div'));
+proto.hasAttribute=function(name){return this.getAttribute(name)!==undefined;};
+window.addEventListener=()=>{};
 const bounds=proto.getBoundingClientRect;
 proto.getBoundingClientRect=function(){return {...bounds.call(this),right:900,height:120,width:180};};
 window.matchMedia=()=>({matches:true,addEventListener(){}});
