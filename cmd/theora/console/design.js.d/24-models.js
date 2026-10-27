@@ -71,7 +71,8 @@
   if(menu===modelModeMenu&&pc===modelSideMode&&side.hasAttribute('popover')===pc&&(!opened||menu.matches('[data-docked]')===!!modelTouch()))return;
   modelModeMenu=menu;
   const search=$('design-model-search');
-  const inList=side.contains(document.activeElement);
+  const focus=document.activeElement,inList=side.contains(focus);
+  const inName=focus===$('design-model-name'),inContext=focus===$('design-context-read');
   if(modelSideMode&&side.matches(':popover-open'))side.hidePopover();
   modelSideMode=pc;
   if(opened&&!modelTouch())menu.removeAttribute('data-docked');
@@ -90,7 +91,8 @@
   }else{
    side.removeAttribute('popover');side.hidden=false;side.surfaceAnchor=null;menu.removeAttribute('data-reserve');
    $('design-model-name').setAttribute('aria-expanded','false');
-   if(opened&&inList)search.focus({preventScroll:true});
+   if(opened&&(inList||inName))search.focus({preventScroll:true});
+   else if(inContext)$('design-model').focus({preventScroll:true});
   }
   if(opened&&!pc&&!menu.matches('[data-docked]'))V.placeSurface(menu,$('design-model'));
  }
