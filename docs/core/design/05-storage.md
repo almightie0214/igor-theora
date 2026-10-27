@@ -107,9 +107,6 @@ CREATE TABLE IF NOT EXISTS judge_usage (
   error TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS run_control (
   id INTEGER PRIMARY KEY CHECK (id = 1),
-  mode TEXT NOT NULL CHECK (mode IN ('stopped','running','until','draining')),
-  target TEXT NOT NULL DEFAULT '',
-  execution_contract INTEGER NOT NULL DEFAULT 0 CHECK (execution_contract IN (0,1)),
   auto_start INTEGER NOT NULL DEFAULT 0 CHECK (auto_start IN (0,1)),
   command_generation INTEGER NOT NULL DEFAULT 0 CHECK (command_generation >= 0));
 CREATE TABLE IF NOT EXISTS design_chats (
@@ -202,7 +199,7 @@ CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
 | `tasks.compare`·`reverts` | 없으면 각각 `TEXT NOT NULL DEFAULT ''` 추가. 별도 백필 없음 | 중복 열 허용 |
 | `goals.stopped` | 없으면 `INTEGER NOT NULL DEFAULT 0` 추가 | 중복 열 허용 |
 | `goals.priority` | 없으면 위 기본값과 비음수 CHECK로 추가. 별도 백필 없음 | 중복 열 허용 |
-| 실행 열·`tasks.status` CHECK | `goals.first_request_order`, `tasks.execution_selected`·`command_generation`, `run_control.auto_start`·`command_generation`을 없으면 `INTEGER NOT NULL DEFAULT 0`과 위 CHECK로 추가. status에 `paused`가 없으면 저장된 status IN 목록만 확장해 `tasks_next`로 재구성 | 한 연결에서 FK OFF → `BEGIN IMMEDIATE` → 잠금 뒤 검사. 열·rowid·행·seq·인덱스·트리거·FK·run/event를 유지하고 FK 검사 후 함께 commit/rollback, 끝에 FK ON. 같은 잠금 안에서 `run_control` 행 수가 0이면 `id=1, mode='stopped', target=''` 행을 삽입하고 기존 행은 바꾸지 않음 |
+| 실행 열·`tasks.status` CHECK | `goals.first_request_order`, `tasks.execution_selected`·`command_generation`, `run_control.auto_start`·`command_generation`을 없으면 `INTEGER NOT NULL DEFAULT 0`과 위 CHECK로 추가. status에 `paused`가 없으면 저장된 status IN 목록만 확장해 `tasks_next`로 재구성 | 한 연결에서 FK OFF → `BEGIN IMMEDIATE` → 잠금 뒤 검사. 열·rowid·행·seq·인덱스·트리거·FK·run/event를 유지하고 FK 검사 후 함께 commit/rollback, 끝에 FK ON. 같은 잠금 안에서 `run_control.mode`·`target`·`execution_contract`가 있으면 제거하고 `id=1` 행을 없을 때 삽입하며 기존 자동시작·generation은 유지. 제거 실패는 전체 rollback, 동시 open은 잠금 뒤 재검사 |
 | `runs.progress` | 없으면 `TEXT` 추가 | 중복 열 허용 |
 | `tasks.brief` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
 | `quotas.credit_state` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
