@@ -335,14 +335,11 @@ type Engine struct {
 	backoff                 time.Duration
 	startAfter              time.Time
 	authPaused              bool
-	authStamps              map[string]time.Time
-	authSources             []string
-	authVersion             uint64
+	authStamp               time.Time
 	authProvider            string
 	authStage               string
 	authModel               *Role // guarded by providerMu; nil uses settings
 	authNotified            map[int64]bool
-	authPending             map[int64]authView
 	judgeMu                 sync.Mutex
 	judgeStopped            bool   // a 401 stops judging until the key changes
 	judgeStoppedKey         string // settings and credentials revision at the 401

@@ -525,7 +525,7 @@ func checkJudgeScreenBase(t *testing.T, p *judgeScreenProbe, ready bool) {
 
 func blockJudgeScreen(t *testing.T, f *judgeAvailabilityFixture, name string) {
 	if name == "exhausted" {
-		f.provider.accountResult(contractContext(t), "codex", "codex", "cheap-model", codex.Response{}, &codex.ErrModelUnsupported{Status: 404, Body: "unsupported"}, f.provider.settingsVersion)
+		f.provider.accountResult(contractContext(t), "codex", "codex", "cheap-model", codex.Response{}, &codex.ErrModelUnsupported{Status: 404, Body: "unsupported"})
 		return
 	}
 	f.block(t, name)
@@ -534,7 +534,7 @@ func blockJudgeScreen(t *testing.T, f *judgeAvailabilityFixture, name string) {
 func unblockJudgeScreen(t *testing.T, f *judgeAvailabilityFixture, name string) {
 	ctx := contractContext(t)
 	if name == "exhausted" {
-		f.provider.accountResult(ctx, "codex", "codex", "cheap-model", codex.Response{Status: "completed"}, nil, f.provider.settingsVersion)
+		f.provider.accountResult(ctx, "codex", "codex", "cheap-model", codex.Response{Status: "completed"}, nil)
 		return
 	}
 	f.provider.keepQueried("codex", codex.Quota{Windows: []codex.QuotaWindow{{Label: "week · cheap", UsedPercent: 0, ResetsAt: time.Now().Add(time.Hour)}}})

@@ -3,8 +3,6 @@ package codex
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 
 	"errors"
 	"fmt"
@@ -12,8 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -25,7 +21,6 @@ func TestProviderRetry(t *testing.T) {
 		name  string
 		check func(*testing.T)
 	}{
-		{"SentAuthResults", checkSentAuthResults},
 		{"OptionsReject", checkOptionsReject},
 		{"RetryPolicy", checkRetryPolicy},
 		{"CoralRejections", checkCoralRejections},
@@ -38,137 +33,6 @@ func TestProviderRetry(t *testing.T) {
 		{"BrokenStreamAfterUsage", checkBrokenStreamAfterUsage},
 	} {
 		t.Run(scenario.name, scenario.check)
-	}
-}
-
-func checkSentAuthResults(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		status int
-		failed bool
-	}{
-		{"completed", 200, false},
-		{"failed", 200, true},
-		{"bad request", 400, false},
-		{"key rejected", 401, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			checkSentAuthResult(t, tc.status, tc.failed)
-		})
-	}
-}
-
-type sentAuthResult struct {
-	response Response
-	err      error
-}
-
-func checkSentAuthResult(t *testing.T, status int, failed bool) {
-	ctx, cancel := authTestContext(t)
-	defer cancel()
-	path := filepath.Join(t.TempDir(), "auth.json")
-	old := &Auth{Provider: "coral", APIKey: "first-secret-key", path: path}
-	if err := saveAuth(old); err != nil {
-		t.Fatal(err)
-	}
-	oldStamp := time.Date(2020, 1, 2, 0, 0, 0, 0, time.UTC)
-	if err := os.Chtimes(path, oldStamp, oldStamp); err != nil {
-		t.Fatal(err)
-	}
-	auth, err := LoadAuth(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	arrived, release := make(chan struct{}), make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer first-secret-key" {
-			t.Error("request used the wrong credential")
-		}
-		close(arrived)
-		select {
-		case <-release:
-		case <-ctx.Done():
-			return
-		}
-		w.WriteHeader(status)
-		if failed {
-			fmt.Fprint(w, failedEvent("invalid_request", "first-secret-key"))
-		} else if status == 200 {
-			respondText(t, w)
-		} else {
-			fmt.Fprint(w, "rejected first-secret-key")
-		}
-	}))
-	defer server.Close()
-	defer cancel()
-	client := NewClient(auth, Options{URL: server.URL})
-	version := uint64(19)
-	req := Request{Model: "m", SettingsVersion: &version}
-	done := make(chan sentAuthResult, 1)
-	go func() {
-		result, err := client.Complete(ctx, req)
-		done <- sentAuthResult{result, err}
-	}()
-	select {
-	case <-arrived:
-	case early := <-done:
-		t.Fatalf("request ended before sending: %v", early.err)
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	next := &Auth{Provider: "coral", APIKey: "second-secret-key", path: path}
-	if err := saveAuth(next); err != nil {
-		t.Fatal(err)
-	}
-	if err := auth.Reload(); err != nil {
-		t.Fatal(err)
-	}
-	close(release)
-	select {
-	case got := <-done:
-		want := fmt.Sprintf("%x", sha256.Sum256([]byte("first-secret-key\x00")))
-		assertSentAuthResult(t, req, got, want, oldStamp, status, failed)
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-}
-
-func assertSentAuthResult(t *testing.T, req Request, got sentAuthResult, want string, stamp time.Time, status int, failed bool) {
-	revision := want
-	if status == http.StatusOK && !failed {
-		revision = ""
-	}
-	if got.response.AuthRevision != revision || !got.response.AuthStamp.Equal(stamp) {
-		t.Fatalf("result did not retain sent credential identity: stamp=%v", got.response.AuthStamp)
-	}
-	if status >= 400 {
-		var rejected *ErrProviderRejected
-		if !errors.As(got.err, &rejected) || rejected.Status != status || rejected.AuthRevision != want || !rejected.AuthStamp.Equal(stamp) {
-			t.Fatalf("rejection did not retain sent credential identity: %v", got.err)
-		}
-		assertPrivateAuth(t, rejected, want, stamp)
-		for _, private := range []string{want, stamp.Format(time.RFC3339), "first-secret-key", "second-secret-key"} {
-			if strings.Contains(got.err.Error(), private) {
-				t.Fatal("internal request identity or secret leaked in error")
-			}
-		}
-	} else if got.err != nil || (got.response.Status == "failed") != failed {
-		t.Fatalf("unexpected response status=%q err=%v", got.response.Status, got.err)
-	}
-	got.response.AuthUses = []AuthUse{{File: "private-auth-file", Stamp: stamp}}
-	assertPrivateAuth(t, got.response, want, stamp)
-	assertPrivateAuth(t, req, want, stamp)
-}
-
-func assertPrivateAuth(t *testing.T, value any, revision string, stamp time.Time) {
-	raw, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, private := range []string{"AuthRevision", "AuthStamp", "AuthUses", "SettingsVersion", "private-auth-file", revision, stamp.Format(time.RFC3339), "first-secret-key", "second-secret-key"} {
-		if strings.Contains(string(raw), private) {
-			t.Fatal("internal request identity or secret was serialized")
-		}
 	}
 }
 

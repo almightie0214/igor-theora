@@ -92,46 +92,6 @@ func resetAccounts(saved accountsState, now time.Time) accountsState {
 	return state
 }
 
-// Settings publication and rejection updates share a lock so a late result cannot restore an old rejection.
-func (p *fileProvider) applySettings(version uint64) {
-	changed := false
-	p.mu.Lock()
-	defer func() {
-		p.mu.Unlock()
-		if changed {
-			accountChanged(p.dir)
-		}
-	}()
-	if p.settingsVersion == version {
-		return
-	}
-	p.settingsVersion = version
-	for key, state := range p.state.Accounts {
-		if state.State == "rejected" {
-			delete(p.state.Accounts, key)
-			changed = true
-		}
-	}
-	if changed {
-		p.saveAccountState()
-	}
-}
-
-// Caller holds the provider mutex; Refresh never enters this selection path.
-func (p *fileProvider) checkRejectedCredentials(key string, file *providerFile) bool {
-	if p.state.Accounts[key].State != "rejected" {
-		return false
-	}
-	info, err := os.Stat(file.path)
-	if err != nil || info.ModTime().Equal(file.deniedStamp) {
-		return false
-	}
-	delete(p.state.Accounts, key)
-	p.saveAccountState()
-	file.deniedStamp = info.ModTime()
-	return true
-}
-
 // Caller holds the provider mutex. A failed write cannot change a model result.
 func (p *fileProvider) saveAccountState() {
 	cutoff := p.now().Add(-7 * 24 * time.Hour)
@@ -249,7 +209,7 @@ func providerReasoning(input []codex.Item, provider string, switched bool) []cod
 	return items
 }
 
-func (p *fileProvider) markAccountActive(provider, key string, result codex.Response, version uint64) {
+func (p *fileProvider) markAccountActive(provider, key string) {
 	changed := false
 	p.mu.Lock()
 	defer func() {
@@ -259,7 +219,7 @@ func (p *fileProvider) markAccountActive(provider, key string, result codex.Resp
 		}
 	}()
 	state := p.state.Accounts[key]
-	if state.State == "active" || p.keepAccountRejection(key, result, version) {
+	if state.State == "active" || state.State == "rejected" {
 		return
 	}
 	// A late success must not clear a still-valid credit exhaustion (§8.4).

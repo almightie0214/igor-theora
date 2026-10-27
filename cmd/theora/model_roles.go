@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 
@@ -84,9 +83,7 @@ func roleProviders(ctx context.Context, client func(context.Context, string) (*c
 	available := make(map[string]bool)
 	for _, provider := range codex.Providers {
 		_, err := client(ctx, provider.ID)
-		var exhausted *codex.ErrAccountExhausted
-		// Exhaustion is a request-time backoff, not missing setup (§8.4).
-		if err == nil || errors.As(err, &exhausted) {
+		if err == nil {
 			available[provider.ID] = true
 		}
 	}

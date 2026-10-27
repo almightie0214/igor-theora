@@ -324,9 +324,6 @@ func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, p
 	if a.job != nil && a.job.last.id == a.runID {
 		a.job.last.open = false
 	}
-	if kind != graph.ProviderRejected {
-		e.clearRunAuth(a.runID, false)
-	}
 	a.runID = 0
 	e.Wake()
 	return nil

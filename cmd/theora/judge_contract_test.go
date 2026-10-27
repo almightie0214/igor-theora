@@ -515,7 +515,7 @@ func (f *judgeAvailabilityFixture) block(t *testing.T, name string) {
 			t.Fatal("role request did not produce the expected account state", result, err)
 		}
 	case "exhausted":
-		f.provider.accountResult(ctx, "codex", "codex", "cheap-model", codex.Response{}, &codex.ErrCreditExhausted{Status: 429, Body: "no credits"}, f.provider.settingsVersion)
+		f.provider.accountResult(ctx, "codex", "codex", "cheap-model", codex.Response{}, &codex.ErrCreditExhausted{Status: 429, Body: "no credits"})
 	case "quota", "other model":
 		label := "week · cheap"
 		if name == "other model" {
@@ -524,9 +524,7 @@ func (f *judgeAvailabilityFixture) block(t *testing.T, name string) {
 		f.provider.saveQuota(ctx, "codex", codex.Quota{Windows: []codex.QuotaWindow{{Label: label, UsedPercent: 100, ResetsAt: time.Now().Add(time.Hour)}}})
 	case "state write failure":
 		designOK(t, os.MkdirAll(f.provider.statePath, 0700))
-		info, err := os.Stat(f.provider.files["codex"].path)
-		designOK(t, err)
-		f.provider.accountResult(ctx, "codex", "codex", "cheap-model", codex.Response{AuthStamp: info.ModTime()}, &codex.ErrProviderRejected{Status: 400, Body: "denied"}, f.provider.settingsVersion)
+		f.provider.accountResult(ctx, "codex", "codex", "cheap-model", codex.Response{}, &codex.ErrProviderRejected{Status: 400, Body: "denied"})
 	case "quota write failure":
 		failed, err := store.Open(filepath.Join(t.TempDir(), "quota.sqlite3"))
 		designOK(t, err)

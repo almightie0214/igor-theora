@@ -95,6 +95,7 @@ func roleAccountFiles(t *testing.T) {
 		{"missing credentials before connected", `{"provider":"claude"}`, `{"provider":"claude","api_key":"test-key"}`, false, true},
 		{"read error before connected", `{}`, `{"provider":"claude","api_key":"test-key"}`, true, true},
 		{"all invalid", `{broken`, `{"provider":"claude"}`, false, false},
+		{"rejected connected account", `{"provider":"claude","api_key":"test-key"}`, `{broken`, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			testHome(t)

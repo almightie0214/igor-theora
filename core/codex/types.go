@@ -48,10 +48,9 @@ type ErrStreamObserver struct{ Cause error }
 func (e *ErrStreamObserver) Error() string { return "stream observer: " + e.Cause.Error() }
 
 type Request struct {
-	Observer        StreamObserver `json:"-"`
-	Fallback        []Target       `json:"-"`
-	Provider        string         `json:"-"`
-	SettingsVersion *uint64        `json:"-"`
+	Observer StreamObserver `json:"-"`
+	Fallback []Target       `json:"-"`
+	Provider string         `json:"-"`
 	// ContextTokens is the first target's window. NeedsWindow is the smallest window that sends Items without their own compaction; 0 means no measure yet.
 	ContextTokens                      int `json:"-"`
 	NeedsWindow                        int `json:"-"`
@@ -84,11 +83,6 @@ type ToolSpec struct {
 
 type Usage struct{ Input, Output, CachedInput, CacheWrite5m, CacheWrite1h int }
 
-type AuthUse struct {
-	File  string
-	Stamp time.Time
-}
-
 type Response struct {
 	Provider, Model, Account string
 	Tried                    []Tried
@@ -101,9 +95,6 @@ type Response struct {
 	CacheTTL                 string              `json:"CacheTTL,omitempty"`
 	Refresh                  bool                `json:"Refresh,omitempty"`
 	Effort, ServiceTier      string
-	AuthRevision             string    `json:"-"`
-	AuthStamp                time.Time `json:"-"`
-	AuthUses                 []AuthUse `json:"-"`
 }
 
 func (r *Response) recordServed(model string) {
@@ -130,8 +121,7 @@ type ErrProviderRejected struct {
 	Body   string
 	Cause  error
 	// Internal request identity; never serialized or included in Error.
-	AuthRevision string    `json:"-"`
-	AuthStamp    time.Time `json:"-"`
+	AuthRevision string `json:"-"`
 }
 
 func (e *ErrProviderRejected) Unwrap() error { return e.Cause }

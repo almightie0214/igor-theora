@@ -14,7 +14,6 @@ type Settings struct {
 	Roles    Roles
 	Limits   Limits
 	RunAllow [][]string
-	version  uint64
 }
 
 func validateSettings(s Settings) error {
@@ -39,7 +38,7 @@ func (e *Engine) settings() Settings {
 }
 
 func (e *Engine) settingsLocked() Settings {
-	return Settings{Retro: e.deps.Retro, Roles: e.deps.Roles, Limits: e.deps.Limits, RunAllow: e.deps.RunAllow, version: e.settingsVersion}
+	return Settings{Retro: e.deps.Retro, Roles: e.deps.Roles, Limits: e.deps.Limits, RunAllow: e.deps.RunAllow}
 }
 
 type modelSettingsKey struct{}

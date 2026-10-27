@@ -141,7 +141,6 @@ func (h *engineHost) buildProject(ctx context.Context, cfg config.Config, logger
 func (h *engineHost) loadSettings(ctx context.Context) error {
 	if h.reader == nil {
 		h.reader = newSettingsReader(h.logger, h.provider.client)
-		h.reader.accept = h.provider.applySettings
 	}
 	settings, version, err := h.reader.reload(ctx)
 	if err != nil || version == h.version {

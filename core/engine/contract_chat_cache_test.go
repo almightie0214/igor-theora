@@ -82,7 +82,7 @@ func checkChatCacheSchedule(t *testing.T, minutes int) {
 		got := awaitSignal(t, f.waitCtx, sent)
 		want := main
 		want.Refresh, want.Fallback, want.CacheTTL = true, nil, "5m"
-		want.Observer, want.ContextTokens, want.NeedsWindow, want.SettingsVersion = nil, 0, 0, nil
+		want.Observer, want.ContextTokens, want.NeedsWindow = nil, 0, 0
 		if !reflect.DeepEqual(got, want) {
 			t.Fatal("Refresh changed the last main request")
 		}

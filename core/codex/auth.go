@@ -44,7 +44,6 @@ type Auth struct {
 	Email        string    `json:"email,omitempty"`
 	ExpiresAt    time.Time `json:"expires_at"`
 	path         string
-	stamp        time.Time
 	mu           sync.Mutex
 	exchanges    uint64 // Reload leaves this unchanged
 }
@@ -77,31 +76,14 @@ func (a *Auth) IsAPIKey() bool {
 }
 
 func LoadAuth(path string) (*Auth, error) {
-	file, err := os.Open(path)
+	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNotLoggedIn
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read authentication file: %w", err)
 	}
-	defer file.Close()
-	before, err := file.Stat()
-	if err != nil {
-		return nil, fmt.Errorf("stat authentication file: %w", err)
-	}
-	data, err := io.ReadAll(file)
-	if err != nil {
-		return nil, fmt.Errorf("read authentication file: %w", err)
-	}
-	after, err := file.Stat()
-	if err != nil {
-		return nil, fmt.Errorf("stat authentication file: %w", err)
-	}
-	if !before.ModTime().Equal(after.ModTime()) || before.Size() != after.Size() {
-		return nil, errors.New("authentication file changed while reading")
-	}
-	// The open handle identifies the same file even if its path is replaced during the read.
-	auth := &Auth{path: path, stamp: after.ModTime()}
+	auth := &Auth{path: path}
 	if json.Unmarshal(data, auth) != nil {
 		return nil, ErrAuthFileInvalid
 	}
@@ -187,7 +169,7 @@ type authValues struct {
 	access, account string
 	apiKey          string
 	workspace       string
-	expires, stamp  time.Time
+	expires         time.Time
 	secrets         []string
 	exchanges       uint64
 }
@@ -196,7 +178,7 @@ func (a *Auth) credentials() authValues {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return authValues{provider: a.Provider, access: a.AccessToken, account: a.AccountID, apiKey: a.APIKey, workspace: a.WorkspaceID, expires: a.ExpiresAt,
-		stamp: a.stamp, secrets: []string{a.AccessToken, a.RefreshToken, a.IDToken, a.APIKey}, exchanges: a.exchanges}
+		secrets: []string{a.AccessToken, a.RefreshToken, a.IDToken, a.APIKey}, exchanges: a.exchanges}
 }
 
 func (v authValues) setHeaders(h http.Header) {
@@ -276,12 +258,6 @@ func (a *Auth) refreshIfCurrent(ctx context.Context, client *Client, sent authVa
 }
 
 func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
-	defer func() {
-		var rejected *ErrProviderRejected
-		if errors.As(err, &rejected) && rejected.AuthStamp.IsZero() {
-			rejected.AuthStamp = a.stamp
-		}
-	}()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -385,7 +361,6 @@ func (a *Auth) adopt(next *Auth) error {
 	a.AccessToken, a.RefreshToken, a.IDToken = next.AccessToken, next.RefreshToken, next.IDToken
 	a.AccountID, a.UserAgent, a.ExpiresAt = next.AccountID, next.UserAgent, next.ExpiresAt
 	a.Email, a.APIKey, a.WorkspaceID = next.Email, next.APIKey, next.WorkspaceID
-	a.stamp = next.stamp
 	return nil
 }
 
@@ -460,17 +435,12 @@ func saveAuth(auth *Auth) error {
 	if err := file.Sync(); err != nil {
 		return fmt.Errorf("flush authentication: %w", err)
 	}
-	info, err := file.Stat()
-	if err != nil {
-		return fmt.Errorf("stat authentication temporary file: %w", err)
-	}
 	if err := file.Close(); err != nil {
 		return fmt.Errorf("close authentication: %w", err)
 	}
 	if err := os.Rename(file.Name(), auth.path); err != nil {
 		return fmt.Errorf("replace authentication: %w", err)
 	}
-	auth.stamp = info.ModTime()
 	return nil
 }
 

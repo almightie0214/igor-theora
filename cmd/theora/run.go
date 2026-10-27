@@ -352,9 +352,7 @@ func engineLimits(c config.Config) engine.Limits {
 }
 
 type fileProvider struct {
-	mu              sync.Mutex
-	settingsVersion uint64
-
+	mu         sync.Mutex
 	files      map[string]*providerFile
 	dir        string
 	project    string
@@ -374,13 +372,12 @@ type fileProvider struct {
 }
 
 type providerFile struct {
-	mu          sync.Mutex
-	path        string
-	stamp       time.Time
-	current     *codex.Client
-	auth        *codex.Auth
-	checked     time.Time
-	deniedStamp time.Time // Provider mutex; credential version that was rejected.
+	mu      sync.Mutex
+	path    string
+	stamp   time.Time
+	current *codex.Client
+	auth    *codex.Auth
+	checked time.Time
 }
 
 func newFileProvider(project string, logger *slog.Logger) *fileProvider {
@@ -456,7 +453,7 @@ func (p *fileProvider) loadClient(name string, file *providerFile) (*codex.Clien
 	}
 	if file.current != nil && !info.ModTime().Equal(file.stamp) {
 		if err := file.auth.Reload(); err != nil {
-			return nil, &codex.ErrProviderRejected{Body: "invalid " + name + " authentication; run theora login --provider " + name, Cause: err, AuthStamp: info.ModTime()}
+			return nil, &codex.ErrProviderRejected{Body: "invalid " + name + " authentication; run theora login --provider " + name, Cause: err}
 		}
 		file.stamp = info.ModTime()
 	}
@@ -466,7 +463,7 @@ func (p *fileProvider) loadClient(name string, file *providerFile) (*codex.Clien
 			return nil, missing
 		}
 		if err != nil || auth.Provider != name {
-			return nil, &codex.ErrProviderRejected{Body: "invalid " + name + " authentication; run theora login --provider " + name, AuthStamp: info.ModTime()}
+			return nil, &codex.ErrProviderRejected{Body: "invalid " + name + " authentication; run theora login --provider " + name}
 		}
 		opts := providerOptions(name, auth)
 		opts.Logger = p.logger

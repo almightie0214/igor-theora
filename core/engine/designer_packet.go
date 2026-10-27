@@ -312,9 +312,7 @@ func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.Des
 	spec.ProviderName, spec.Model, spec.Effort = model.Provider, model.Model, model.Effort
 	spec.ContextTokens, spec.ServiceTier, spec.Fallback = model.ContextTokens, model.ServiceTier, model.Fallback
 	a.designModel = &Role{Provider: spec.ProviderName, Model: spec.Model, Effort: spec.Effort, ServiceTier: spec.ServiceTier, ContextTokens: spec.ContextTokens, Fallback: spec.Fallback}
-	provider := spec.Provider.(observedProvider)
-	provider.task, provider.run, provider.stage, provider.model = store.DesignGoal+"/"+store.DesignTask, a.runID, a.stage, a.designModel
-	spec.Provider = provider
+	spec.Provider = observedProvider{engine: e, task: store.DesignGoal + "/" + store.DesignTask, run: a.runID, stage: a.stage, model: a.designModel}
 	spec.CacheKey = fmt.Sprintf("design-chat:%d", turn.ChatID)
 	spec.AcceptsChoices = turn.AcceptsChoices && turn.Kind != "review"
 	spec.Design = designActions{ctx: ctx, e: e, chat: turn.ChatID, turn: turn.ID}

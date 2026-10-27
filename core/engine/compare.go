@@ -85,7 +85,7 @@ func (e *Engine) attemptRole(a *attemptState, s Settings, role string) (Role, st
 
 func (e *Engine) attemptProvider(a *attemptState, role string, s Settings) observedProvider {
 	model, _, _ := e.attemptRole(a, s, role)
-	return observedProvider{engine: e, task: a.task.GoalID + "/" + a.task.ID, run: a.runID, stage: a.stage, model: &model, version: &s.version}
+	return observedProvider{engine: e, task: a.task.GoalID + "/" + a.task.ID, run: a.runID, stage: a.stage, model: &model}
 }
 
 func (e *Engine) roleSpec(ctx context.Context, a *attemptState, role string, s Settings) agent.Spec {
