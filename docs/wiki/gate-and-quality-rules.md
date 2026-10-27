@@ -1,0 +1,38 @@
+---
+description: gate 정의와 실행 방식, 이 저장소의 검사 구성, 코드 규모 예산·구조 상한, 테스트 계약 규칙을 설명한다
+---
+
+# Gate와 품질 규칙
+
+정본은 `docs/core/design/06-gate.md`(§6), `03-budgets.md`(§3), `docs/code-structure-policy.md`, `docs/core/TESTS.md`다. 구현은 `core/gate/`, `core/policy/`, `cmd/gatetest/`, `cmd/affected/`, `cmd/structurecheck/`+`internal/structurecheck/`다.
+
+## gate 정의
+
+대상 프로젝트 루트에 **커밋된** `theora.gate.json`이 병합 조건의 기계 검사다. JSON 객체 하나로 `commands`(비지 않은 argv 배열의 배열), 선택 `affected`(argv 하나), 선택 `timeout`(기본 `30m`)을 가진다. 모르는 키·null·빈 argv는 오류이고 셸 문자열로 해석하지 않는다. 첫 실패에서 멈추며 timeout은 명령 전체 목록의 deadline 하나다.
+
+- 후보 gate는 attempt의 `base_commit`에서 정의를 읽고 후보 worktree에서, 병합 tree gate는 병합 직전 통합 head H의 정의를 integration worktree에서 실행한다. 후보가 자기 검사 정의를 약하게 만들 수 없도록 **후보가 아닌 base의 정의**를 쓴다.
+- 파일 읽기의 `gitops.ErrFileNotFound`만 "정의 없음"이다. 이때 gate run 없이 리뷰하고 결과에 `gate: "absent"`를 남긴다. 파싱 실패나 빈 commands는 gate 실패다.
+- `{affected}` 자리는 `affected` argv의 stdout(변경 경로를 stdin으로 준 결과)로 펼쳐진다. 자리 없이 키만 쓰거나 그 반대는 오류다.
+- 실행은 `core/gate`가 프로세스 tree 단위로 시작·종료한다(Unix 프로세스 그룹, Windows Job object). `gate.Start`·`StartPipe`·`StartDesktop`은 플랫폼 분기가 허용된 몇 안 되는 자리다 (`process_unix.go`, `process_windows.go`).
+- 출력은 실패 명령 발췌 16 KiB, stdout·stderr 캡처 각 1 MiB 상한이며 `core/gate.Summary`가 요약 경계를 모은다.
+- 사람이 `theora gate [--all]`로 같은 파일을 실행할 수 있다. 파일이 없으면 "검사 없음" 안내와 exit 0이다.
+
+## 이 저장소의 gate (`theora.gate.json`)
+
+순서대로 `go build ./...`, `go vet ./...`, `go run ./cmd/gatetest -timeout=45m {affected}`, `go run ./cmd/structurecheck -root .`, `go run ./cmd/theora uicheck`이며 전체 timeout은 60분이다. build·vet·structurecheck는 전체를, 테스트만 `cmd/affected`가 고른 영향 패키지를 검사한다. `cmd/gatetest`는 cmd/theora 밖 패키지를 한 번의 `go test`로 먼저 돌리고 성공했을 때만 cmd/theora를 따로 검사한다. `uicheck`는 판정할 수 없는 환경(Jev·브라우저 불가)에서 SKIPPED exit 0이다.
+
+## 코드 규모와 구조
+
+- `theora.budget.json`의 다섯 키(`core_lines`, `core_package_lines`, `cmd_theora_lines`, `core_packages`, `sqlite_tables`)가 전역 상한이다. Task는 이 파일을 고치지 않는다. 줄 수 초과분은 엔진이 gate 전에 측정해 `line_grant`로 승인하고, 표·패키지 수 초과는 Maestro가 판단한다. 줄 수 승인은 코드 품질 승인이 아니다 (`core/policy`, `core/engine/line_budget.go`).
+- 구조 상한(`docs/core/design/03-budgets.md` §3.1): production Go 파일 logical lines 권장 400/하드 600, 테스트 파일 600/900, 함수 60/100, cyclomatic complexity 하드 15, nesting depth 하드 4. 하드 초과는 병합을 막는다. 측정은 `internal/structurecheck`의 AST 기반이며 `go/format` 결과와 원문이 다르면 hard finding이다.
+- 자동 예외는 `generated`, `vendor`, `fixture`(`testdata` 경로) 셋뿐이고 수동 예외는 root의 `structure-exceptions.json` 하나다. 우회 주석이나 CLI flag는 없다.
+- 구조 원칙: 한 lifecycle 한 writer, 결정/저장/외부 effect/표시 분리, 잡동사니 패키지 금지. 줄 수만 맞추려는 무의미한 분할은 blocking이다. 금지 어휘(`recover`, `resume`, `settle`, `manager`, `helper`, `util`, `common` 등)는 식별자·파일명에 쓰지 않는다 (§3.2).
+- 코드 규칙 요약: 오류는 원인별 sentinel, 시간은 `Clock` 주입, goroutine 생성은 engine과 프로세스 출력 drain 중심, 플랫폼 분기는 지정 파일만, 로그는 `log/slog` JSON stderr.
+
+## 테스트 계약
+
+`TESTS.md`가 패키지별 `계약 이름 — 한 문장 — DESIGN §n`을 적고 최상위 `Test<계약 이름>` 하나가 검사한다 (`TestContractList`가 대응을 확인). 입력 변형은 한 테스트의 표 한 줄이다. 세 층은 (1) 순수 로직 표 테스트, (2) 가짜 Git·실행기·provider로 tick을 직접 부르는 엔진·명령 계약(`core/engine/fake_git_test.go`), (3) `os/exec`를 허용하는 다섯 파일의 스모크다(`core/gitops/smoke_test.go`, `core/engine/fake_git_contract_test.go`, `core/gate/process_test.go`, `core/agent/boundary_test.go`, `cmd/theora/console_browser_test.go`). 동기화는 채널 신호와 join만 쓰고 `time.Sleep`·폴링·벽시계 창을 두지 않는다. UI 모양(색·px·배치·폭)은 자동 단언하지 않고 리뷰와 착륙 뒤 검수가 본다 ([[console-board-and-detail]]).
+
+## 리뷰와의 관계
+
+병합 조건은 gate exit 0(또는 정의 없음)과 독립 리뷰 PASS다. 리뷰어는 구조 정책의 blocking 항목(하드 상한, writer 중복, 근거 없는 production 예외 등)을 판정한다 ([[roles-and-agent-loop]], [[task-lifecycle]]). 사례는 [[review-lessons]]에 있다.
