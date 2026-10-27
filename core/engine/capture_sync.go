@@ -3,10 +3,14 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
+	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -39,6 +43,9 @@ func readCaptureSync(events []store.Event) *captureSyncNote {
 
 func (e *Engine) capture(ctx context.Context, a *attemptState) error {
 	e.recordRelevantUsed(ctx, a)
+	if interrupted, err := e.interruptedCaptureAbort(ctx, a); interrupted || err != nil {
+		return err
+	}
 	if a.captureSync != nil {
 		return e.finishCaptureSync(ctx, a, *a.captureSync)
 	}
@@ -160,6 +167,208 @@ func (e *Engine) checkCaptureSyncState(ctx context.Context, a *attemptState, not
 	return actual, nil
 }
 
+func (e *Engine) captureAbortState(ctx context.Context, a *attemptState, state *taskGitState, runID int64, candidate, target string) (*taskGitState, error) {
+	if state.Head == candidate && slices.Equal(state.Operations, []string{"MERGE_HEAD=" + target}) {
+		return state, nil
+	}
+	events, err := e.deps.Store.Events(ctx, runID)
+	if err != nil {
+		return state, err
+	}
+	sync := readCaptureSync(events)
+	intent, err := parseCaptureIntent(events)
+	if err != nil {
+		return state, err
+	}
+	if sync == nil || sync.Candidate != candidate || sync.To != target {
+		return state, fmt.Errorf("capture sync intent missing or state mismatch")
+	}
+	if intent == nil {
+		intent, err = e.priorCaptureIntent(ctx, a, runID)
+		if err != nil {
+			return state, err
+		}
+	}
+	if candidate != state.Head {
+		if err := e.matchCapturedCommit(ctx, state, candidate, intent); err != nil {
+			return state, err
+		}
+	} else if len(state.Operations) != 0 {
+		return state, fmt.Errorf("capture sync candidate has pending operations")
+	}
+	return &taskGitState{Path: state.Path, Branch: state.Branch, Head: candidate, Operations: []string{"MERGE_HEAD=" + target}}, nil
+}
+
+func (e *Engine) priorCaptureIntent(ctx context.Context, a *attemptState, runID int64) (*captureIntent, error) {
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), nil)
+	if err != nil {
+		return nil, err
+	}
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.ID >= runID {
+			continue
+		}
+		if run.Stage != "capture" || run.Status != "interrupted" {
+			break
+		}
+		events, err := e.deps.Store.Events(ctx, run.ID)
+		if err != nil {
+			return nil, err
+		}
+		intent, err := parseCaptureIntent(events)
+		if err != nil || intent != nil {
+			return intent, err
+		}
+	}
+	return nil, nil
+}
+
+func captureAbortNote(events []store.Event, attempt int) (*mergedNext, bool, error) {
+	for _, event := range events {
+		if event.Kind != "note" {
+			continue
+		}
+		var note struct {
+			Abort  *sourceAbortNote `json:"task_git_abort"`
+			Source *mergedNext      `json:"source_abort"`
+		}
+		if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
+			return nil, false, err
+		}
+		if note.Abort != nil && note.Abort.Attempt == attempt {
+			return note.Source, true, nil
+		}
+	}
+	return nil, false, nil
+}
+
+func (e *Engine) checkCaptureAbortRestart(ctx context.Context, a *attemptState, last store.Run) error {
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
+	if err != nil {
+		return err
+	}
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.Stage != "capture" || run.Round != last.Round {
+			break
+		}
+		events, err := e.deps.Store.Events(ctx, run.ID)
+		if err != nil {
+			return err
+		}
+		_, found, err := captureAbortNote(events, a.task.Attempt)
+		if err != nil {
+			return err
+		}
+		if found {
+			return e.validateCaptureEntry(ctx, a, last)
+		}
+	}
+	return nil
+}
+
+func (e *Engine) interruptedCaptureAbort(ctx context.Context, a *attemptState) (bool, error) {
+	if a.gitExpected == nil {
+		return false, nil
+	}
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
+	if err != nil {
+		return false, err
+	}
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.ID == a.runID {
+			continue
+		}
+		if run.Stage != "capture" || run.Round != a.round || run.Status != "interrupted" {
+			break
+		}
+		events, err := e.deps.Store.Events(ctx, run.ID)
+		if err != nil {
+			return false, err
+		}
+		source, found, err := captureAbortNote(events, a.task.Attempt)
+		if err != nil || !found {
+			if err != nil {
+				return false, err
+			}
+			continue
+		}
+		if source == nil {
+			return false, fmt.Errorf("capture abort source missing")
+		}
+		if err := e.verifyTaskGit(ctx, a, a.gitExpected, run.ID); err != nil {
+			return true, err
+		}
+		a.base, a.candidate = source.Base, source.Candidate
+		if len(a.gitExpected.Operations) == 0 {
+			a.afterAbort = source
+		} else {
+			a.conflictTree = &mergedTree{Next: mergedNext{Base: strings.TrimPrefix(a.gitExpected.Operations[0], "MERGE_HEAD="), PreviousBase: a.base, PreviousCandidate: a.candidate}, Round: a.round}
+		}
+		return true, &agent.RunError{Failure: string(graph.MergeConflict)}
+	}
+	return false, nil
+}
+
+func (e *Engine) cleanCaptureAbort(ctx context.Context, a *attemptState, repo Git, source *treeSource, runs []store.Run) (bool, error) {
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.ID == a.runID || run.Attempt != source.attempt || run.Stage == "maestro" {
+			continue
+		}
+		if run.Stage != "capture" || run.Status != "interrupted" {
+			return false, nil
+		}
+		events, err := e.deps.Store.Events(ctx, run.ID)
+		if err != nil {
+			return false, err
+		}
+		note, found, err := captureAbortNote(events, source.attempt)
+		if err != nil {
+			return false, err
+		}
+		if !found {
+			continue
+		}
+		if note == nil {
+			return false, fmt.Errorf("capture abort source missing")
+		}
+		if err := e.verifyCaptureSource(ctx, a, source, runs); err != nil {
+			return false, err
+		}
+		if repo.PendingMerge(ctx, source.path) {
+			if err := repo.AbortMerge(ctx, source.path); err != nil {
+				return true, err
+			}
+		}
+		if err := e.dropConflictMarkers(ctx, repo, source.path); err != nil {
+			return true, err
+		}
+		source.base, source.commit = note.Base, note.Candidate
+		return true, nil
+	}
+	return false, nil
+}
+
+func (e *Engine) verifyCaptureSource(ctx context.Context, a *attemptState, source *treeSource, runs []store.Run) error {
+	state, id, _, err := e.taskGitNotes(ctx, runs, source.attempt, 0)
+	if err != nil {
+		return err
+	}
+	if state == nil {
+		return fmt.Errorf("capture abort expectation missing")
+	}
+	state, id, err = e.sourceTransitions(ctx, a, runs, source.attempt, state, id)
+	if err != nil {
+		return err
+	}
+	copy := *a
+	copy.task.Attempt, copy.worktree, copy.branch, copy.runID = source.attempt, source.path, source.branch, 0
+	return e.verifyTaskGit(ctx, &copy, state, id)
+}
+
 func mergeCaptureHead(ctx context.Context, repo Git, a *attemptState, head string) ([]string, error) {
 	if repo.PendingMerge(ctx, a.worktree) {
 		return repo.ConflictFiles(ctx, a.worktree)
@@ -172,4 +381,120 @@ func (e *Engine) applySyncedCapture(a *attemptState, base, candidate string) {
 	a.gitExpected = &taskGitState{Path: a.worktree, Branch: a.branch, Head: candidate}
 	a.packet.BaseCommit = base
 	a.result = map[string]any{"candidate_commit": candidate, "synced": syncedTree{Base: base, Candidate: candidate}}
+}
+
+func (e *Engine) sourceAbortState(ctx context.Context, a *attemptState, runs []store.Run, attempt int, state *taskGitState, after int64) (*taskGitState, int64, error) {
+	for _, run := range runs {
+		if run.ID < after || run.Stage == "maestro" {
+			continue
+		}
+		if completedSourceAbort(run, state) {
+			continue
+		}
+		events, err := e.deps.Store.Events(ctx, run.ID)
+		if err != nil {
+			return nil, after, err
+		}
+		for _, event := range events {
+			if event.Kind != "note" {
+				continue
+			}
+			var value struct {
+				Abort *sourceAbortNote `json:"task_git_abort"`
+			}
+			if err := json.Unmarshal([]byte(event.Payload), &value); err != nil {
+				return nil, after, err
+			}
+			if value.Abort == nil || value.Abort.Attempt != attempt {
+				continue
+			}
+			var matched bool
+			state, matched, err = e.applySourceAbort(ctx, a, run, attempt, state, value.Abort)
+			if err != nil {
+				return nil, after, err
+			}
+			if matched {
+				after = run.ID
+			}
+		}
+	}
+	return state, after, nil
+}
+
+func completedSourceAbort(run store.Run, state *taskGitState) bool {
+	var result attemptRunResult
+	return json.Unmarshal([]byte(run.Result), &result) == nil && result.AfterAbort != nil && result.AfterAbort.Candidate == state.Head && len(state.Operations) == 0
+}
+
+func (e *Engine) applySourceAbort(ctx context.Context, a *attemptState, run store.Run, attempt int, state *taskGitState, note *sourceAbortNote) (*taskGitState, bool, error) {
+	if !matchesSourceAbort(note, attempt, state) && run.Stage == "capture" && run.Attempt == attempt {
+		before := note.Before
+		if len(before.Operations) == 1 && strings.HasPrefix(before.Operations[0], "MERGE_HEAD=") {
+			var err error
+			state, err = e.captureAbortState(ctx, a, state, run.ID, before.Head, strings.TrimPrefix(before.Operations[0], "MERGE_HEAD="))
+			if err != nil {
+				return nil, false, e.markAbortError(ctx, a, run.ID, attempt, state, err)
+			}
+		}
+	}
+	if !matchesSourceAbort(note, attempt, state) {
+		return state, false, nil
+	}
+	actual, err := e.deps.Git.TaskState(ctx, state.Path, state.Branch)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, false, ctx.Err()
+		}
+		copy := *a
+		copy.task.Attempt, copy.worktree, copy.branch = attempt, state.Path, state.Branch
+		marked := e.markTaskGit(ctx, &copy, run.ID, state, actual, err)
+		if attempt == a.task.Attempt {
+			a.gitChanged = true
+		}
+		return nil, false, marked
+	}
+	if actual.Head == state.Head && len(actual.Operations) == 0 {
+		state.Operations = nil
+	}
+	return state, true, nil
+}
+
+func (e *Engine) markAbortError(ctx context.Context, a *attemptState, id int64, attempt int, state *taskGitState, cause error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	copy := *a
+	copy.task.Attempt, copy.worktree, copy.branch = attempt, state.Path, state.Branch
+	actual, err := e.deps.Git.TaskState(ctx, state.Path, state.Branch)
+	if attempt == a.task.Attempt {
+		a.gitChanged = true
+	}
+	return e.markTaskGit(ctx, &copy, id, state, actual, errors.Join(cause, err))
+}
+
+func (e *Engine) matchCapturedCommit(ctx context.Context, expected *taskGitState, head string, intent *captureIntent) error {
+	if intent == nil || intent.State.Path != expected.Path || intent.State.Branch != expected.Branch || intent.State.Head != expected.Head || !slices.Equal(intent.State.Operations, expected.Operations) {
+		return fmt.Errorf("capture intent missing or state mismatch")
+	}
+	parents := []string{expected.Head}
+	for _, operation := range expected.Operations {
+		if strings.HasPrefix(operation, "MERGE_HEAD=") {
+			parents = append(parents, strings.TrimPrefix(operation, "MERGE_HEAD="))
+		}
+	}
+	actualParents, err := e.deps.Git.CommitParents(ctx, head)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(parents, actualParents) {
+		return fmt.Errorf("capture parent mismatch")
+	}
+	tree, err := e.deps.Git.TaskCommitTree(ctx, head)
+	if err != nil {
+		return err
+	}
+	if tree != intent.Tree {
+		return fmt.Errorf("capture tree mismatch")
+	}
+	return nil
 }

@@ -59,6 +59,14 @@ func TestTaskGitState(t *testing.T) {
 	for _, phase := range []string{"before", "after", "changed"} {
 		t.Run("failure_abort_restart_"+phase, func(t *testing.T) { checkFailureAbortRestart(t, phase) })
 	}
+	for _, kind := range []string{"markers", "sync"} {
+		for _, phase := range []string{"finished", "before", "after", "changed"} {
+			t.Run("capture_abort_"+kind+"_"+phase, func(t *testing.T) { checkCaptureAbort(t, kind, phase, false) })
+		}
+		for _, phase := range []string{"before", "after"} {
+			t.Run("capture_abort_run_"+kind+"_"+phase, func(t *testing.T) { checkCaptureAbort(t, kind, phase, true) })
+		}
+	}
 	t.Run("head_sync_prior_abort_inherit", checkHeadSyncPriorAbortInherit)
 	t.Run("interrupted", checkTaskGitInterrupted)
 	t.Run("next_attempt", checkTaskGitNextAttempt)

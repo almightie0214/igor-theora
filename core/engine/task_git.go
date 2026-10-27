@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -115,6 +114,10 @@ func (e *Engine) validateCaptureEntry(ctx context.Context, a *attemptState, last
 	if state == nil {
 		return e.markTaskGit(ctx, a, last.ID, nil, gitops.TaskState{}, fmt.Errorf("capture expectation missing"))
 	}
+	state, id, err = e.sourceAbortState(ctx, a, runs, a.task.Attempt, state, id)
+	if err != nil {
+		return err
+	}
 	actual, err := e.deps.Git.TaskState(ctx, a.worktree, a.branch)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -187,18 +190,8 @@ func (e *Engine) matchCaptureIntent(ctx context.Context, a *attemptState, expect
 	if intent == nil || intent.State.Head != expected.Head || !slices.Equal(intent.State.Operations, expected.Operations) || len(actual.Operations) != 0 {
 		return fmt.Errorf("capture intent missing or state mismatch")
 	}
-	parents := []string{expected.Head}
-	for _, operation := range expected.Operations {
-		if strings.HasPrefix(operation, "MERGE_HEAD=") {
-			parents = append(parents, strings.TrimPrefix(operation, "MERGE_HEAD="))
-		}
-	}
-	actualParents, err := e.deps.Git.CommitParents(ctx, actual.Head)
-	if err != nil {
+	if err := e.matchCapturedCommit(ctx, expected, actual.Head, intent); err != nil {
 		return err
-	}
-	if !slices.Equal(parents, actualParents) {
-		return fmt.Errorf("capture parent mismatch")
 	}
 	dirty, err := e.deps.Git.Dirty(ctx, a.worktree)
 	if err != nil {
@@ -206,13 +199,6 @@ func (e *Engine) matchCaptureIntent(ctx context.Context, a *attemptState, expect
 	}
 	if dirty {
 		return fmt.Errorf("captured tree has uncommitted changes")
-	}
-	tree, _, err := e.deps.Git.SubmitTree(ctx, a.worktree, a.base)
-	if err != nil {
-		return err
-	}
-	if tree != intent.Tree {
-		return fmt.Errorf("capture tree mismatch")
 	}
 	return nil
 }
@@ -398,6 +384,9 @@ func taskStateReadError(ctx context.Context, a *attemptState, err error) error {
 func (e *Engine) restartTaskGit(ctx context.Context, a *attemptState, last store.Run) error {
 	if err := e.checkStoredTaskGit(ctx, a); err != nil {
 		return err
+	}
+	if last.Stage == "capture" {
+		return e.checkCaptureAbortRestart(ctx, a, last)
 	}
 	if last.Stage != "implement" {
 		return nil

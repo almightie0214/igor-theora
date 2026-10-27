@@ -135,7 +135,19 @@ func (e *Engine) removeTaskTree(ctx context.Context, path, branch string) error 
 
 func (e *Engine) cleanAdoptSource(ctx context.Context, a *attemptState, repo Git, source *treeSource, runs []store.Run) error {
 	previous := *source
-	if err := e.cleanSourceConflict(ctx, a, repo, source, runs); err != nil {
+	handled, err := e.cleanCaptureAbort(ctx, a, repo, source, runs)
+	if err != nil {
+		return err
+	}
+	if !handled {
+		if err := e.cleanSourceConflict(ctx, a, repo, source, runs); err != nil {
+			return err
+		}
+	}
+	if handled {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	events, err := e.deps.Store.Events(ctx, a.runID)
@@ -226,6 +238,13 @@ func (e *Engine) recordSourceAbort(ctx context.Context, a *attemptState, repo Gi
 	if err != nil {
 		return err
 	}
+	if a.stage == "capture" && source.attempt == a.task.Attempt {
+		expected, err = e.captureAbortState(ctx, a, expected, a.runID, next.PreviousCandidate, next.Base)
+		if err != nil {
+			actual, readErr := repo.TaskState(ctx, source.path, source.branch)
+			return e.markTaskGit(ctx, a, a.runID, expected, actual, errors.Join(err, readErr))
+		}
+	}
 	actual, err := repo.TaskState(ctx, source.path, source.branch)
 	if err == nil && !validSourceAbort(source, next, expected, actual) {
 		err = fmt.Errorf("source abort state does not match recorded conflict")
@@ -246,50 +265,6 @@ func (e *Engine) recordSourceAbort(ctx context.Context, a *attemptState, repo Gi
 		"source_abort":   &mergedNext{Base: next.PreviousBase, Candidate: next.PreviousCandidate},
 		"task_git_abort": sourceAbortNote{Attempt: source.attempt, Before: *expected},
 	})
-}
-
-func (e *Engine) sourceAbortState(ctx context.Context, a *attemptState, runs []store.Run, attempt int, state *taskGitState, after int64) (*taskGitState, int64, error) {
-	for _, run := range runs {
-		if run.ID < after || (run.Stage != "prepare" && run.Stage != "implement") {
-			continue
-		}
-		events, err := e.deps.Store.Events(ctx, run.ID)
-		if err != nil {
-			return nil, after, err
-		}
-		for _, event := range events {
-			if event.Kind != "note" {
-				continue
-			}
-			var value struct {
-				Abort *sourceAbortNote `json:"task_git_abort"`
-			}
-			if err := json.Unmarshal([]byte(event.Payload), &value); err != nil {
-				return nil, after, err
-			}
-			if !matchesSourceAbort(value.Abort, attempt, state) {
-				continue
-			}
-			actual, err := e.deps.Git.TaskState(ctx, state.Path, state.Branch)
-			if err != nil {
-				if ctx.Err() != nil {
-					return nil, after, ctx.Err()
-				}
-				copy := *a
-				copy.task.Attempt, copy.worktree, copy.branch = attempt, state.Path, state.Branch
-				marked := e.markTaskGit(ctx, &copy, run.ID, state, actual, err)
-				if attempt == a.task.Attempt {
-					a.gitChanged = true
-				}
-				return nil, after, marked
-			}
-			if actual.Head == state.Head && len(actual.Operations) == 0 {
-				state.Operations = nil
-			}
-			after = run.ID
-		}
-	}
-	return state, after, nil
 }
 
 type prepareTreeNote struct {

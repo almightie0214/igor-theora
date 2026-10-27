@@ -823,3 +823,140 @@ func copyDir(src, dst string) error {
 		return os.WriteFile(target, data, 0600)
 	})
 }
+
+func captureAbortFixture(t *testing.T, kind string) (*fixture, *attemptState, error) {
+	f, _ := newConflictFixture(t)
+	f.e.deps.Limits.MaxAttempts = 2
+	a := seedConflictBoundary(t, f)
+	seedConflictStop(t, f, a, "after_request")
+	if err := f.e.recordTaskGit(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if kind == "sync" {
+		f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+			moveSyncHead(f, "base.txt", "second upstream\n")
+			return writeSubmit("base.txt", "first resolution\n"), nil
+		})
+		if err := f.e.implement(f.ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	err := f.e.stage(f.ctx, a, "capture", func() error { return f.e.capture(f.ctx, a) })
+	want := graph.ConflictUnresolved
+	if kind == "sync" {
+		want = graph.MergeConflict
+	}
+	if failure(err) != want {
+		t.Fatal("second conflict", err)
+	}
+	if err := f.e.closeStage(f.ctx, a, err, ""); err != nil {
+		t.Fatal(err)
+	}
+	a = mustRestartConflict(t, f, a.task)
+	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
+		t.Fatal(err)
+	}
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		if kind == "sync" {
+			moveSyncHead(f, "base.txt", "new upstream\n")
+			return writeSubmit("base.txt", "resolved\n"), nil
+		}
+		return response(laneTerminal("submit")), nil
+	})
+	if err := f.e.implement(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	err = f.e.stage(f.ctx, a, "capture", func() error { return f.e.capture(f.ctx, a) })
+	if failure(err) != graph.MergeConflict || !f.git.PendingMerge(f.ctx, a.worktree) {
+		t.Fatal("third conflict", err)
+	}
+	return f, a, err
+}
+
+func checkCaptureAbort(t *testing.T, kind, phase string, run bool) {
+	f, a, cause := captureAbortFixture(t, kind)
+	if phase != "finished" {
+		f.e.deps.Git = stopFailureAbortGit{Git: f.git, after: phase != "before"}
+	}
+	out := f.e.fail(f.ctx, a, cause)
+	if phase == "finished" {
+		if out.err != nil || out.event.Failure != graph.MergeConflict || f.git.PendingMerge(f.ctx, a.worktree) {
+			t.Fatal("conflict failure not finalized", out)
+		}
+		bad, err := f.e.changedTaskAttempts(f.ctx, f.runs("t1"))
+		if err != nil || len(bad) != 0 {
+			t.Fatal("normal conflict marked changed", bad, err)
+		}
+		next := f.e.newAttempt(a.task, nil)
+		if err := f.e.openStage(f.ctx, next, "prepare"); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := f.e.adoptTree(f.ctx, next); err != nil || !ok {
+			t.Fatal("finished abort not inherited", ok, err)
+		}
+		return
+	}
+	if !errors.Is(out.err, context.Canceled) {
+		t.Fatal("abort not interrupted", out.err)
+	}
+	checkCaptureAbortRestart(t, f, a, phase, run)
+}
+
+func checkCaptureAbortRestart(t *testing.T, f *fixture, a *attemptState, phase string, run bool) {
+	f.e.deps.Git = f.git
+	if phase == "changed" {
+		changeTaskGit(t, f, a.worktree, "merge")
+	}
+	head, branch := f.treeHead(a.worktree), f.branchHead(a.branch)
+	file, err := os.ReadFile(filepath.Join(a.worktree, "base.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := []int{len(f.calls("AbortMerge")), len(f.calls("Capture")), len(f.calls("PushCommit"))}
+	a.result, a.afterAbort = nil, nil
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	restarted, err := f.e.restartAttempt(f.ctx, a.task)
+	if phase == "changed" {
+		if err == nil || restarted != nil {
+			t.Fatal("changed capture abort accepted", restarted, err)
+		}
+		checkFailureAbortUnchanged(t, f, a, head, branch, file, counts)
+		assertTaskGitChangedNote(t, f)
+		return
+	}
+	if err != nil || restarted == nil {
+		t.Fatal("capture abort restart", restarted, err)
+	}
+	checkCaptureAbortContinuation(t, f, a, restarted, run)
+}
+
+func checkCaptureAbortContinuation(t *testing.T, f *fixture, a, restarted *attemptState, run bool) {
+	if run {
+		out := f.e.runAttempt(f.ctx, restarted, false)
+		if out.err != nil || out.event.Failure != graph.MergeConflict {
+			t.Fatal("capture did not finish conflict failure", out.err, out.event)
+		}
+		return
+	}
+	next := f.e.newAttempt(a.task, nil)
+	if err := f.e.openStage(f.ctx, next, "prepare"); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := f.e.adoptTree(f.ctx, next)
+	if err != nil || !ok {
+		t.Fatal("capture abort not inherited", ok, err)
+	}
+	bad, err := f.e.changedTaskAttempts(f.ctx, f.runs("t1"))
+	if err != nil || len(bad) != 0 {
+		t.Fatal("normal abort marked changed", bad, err)
+	}
+}
