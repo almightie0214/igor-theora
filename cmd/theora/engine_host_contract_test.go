@@ -119,8 +119,36 @@ type hostGit struct {
 
 func (g hostGit) Bind(context.Context, string) (engine.Git, error) { return g, nil }
 func (g hostGit) Confirmed(context.Context, string, string) bool   { return false }
-func (g hostGit) AddWorktree(_ context.Context, path, _, _ string) error {
-	return os.MkdirAll(path, 0700)
+func (g hostGit) AddWorktree(_ context.Context, path, _, base string) error {
+	if err := os.MkdirAll(path, 0700); err != nil {
+		return err
+	}
+	return os.WriteFile(path+".head", []byte(base), 0600)
+}
+func (g hostGit) BranchExists(ctx context.Context, branch string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	parts := strings.Split(branch, "/")
+	if len(parts) != 4 || parts[0] != "theora" {
+		return false, nil
+	}
+	path := filepath.Join(g.dir, ".theora", "worktrees", strings.Join(parts[1:], "--"))
+	_, err := os.Stat(path + ".head")
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+func (g hostGit) TaskState(ctx context.Context, path, _ string) (gitops.TaskState, error) {
+	if err := ctx.Err(); err != nil {
+		return gitops.TaskState{}, err
+	}
+	data, err := os.ReadFile(path + ".head")
+	if err != nil {
+		return gitops.TaskState{}, err
+	}
+	return gitops.TaskState{Head: string(data)}, nil
 }
 func (g hostGit) BaseTreeFiles(_ context.Context, head string) ([]string, error) {
 	return g.trees[head], nil
