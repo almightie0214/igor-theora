@@ -55,7 +55,7 @@ func caseConsoleRetroRunNow(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
-	writeTestFile(t, settingsFileIn("theora.json"), `{"roles":{"retro":{}},"retro":{"every":"off"}}`)
+	writeTestFile(t, settingsFileIn("theora.json"), `{"roles":{"retro":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}},"retro":{"every":"off"}}`)
 	if r := consolePost(h, "/retro/run", `{}`); r.Code != 200 {
 		t.Fatal(r.Code, r.Body)
 	}
@@ -93,7 +93,7 @@ func caseConsoleRetroSettings(t *testing.T) {
 	testHome(t)
 	_, s, c, h := writeConsole(t)
 	path := settingsFileIn("theora.json")
-	original := `{"roles":{"implementer":{"model":"custom"}},"tools":{"run_allow":[["go"]]}}`
+	original := `{"roles":{"implementer":{"provider":"codex","model":"custom","effort":"high"}},"tools":{"run_allow":[["go"]]}}`
 	writeTestFile(t, path, original)
 	settings := designRead(t, h, "/api/settings")
 	retro := settings["retro"].(map[string]any)
@@ -122,7 +122,7 @@ func caseConsoleRetroSettings(t *testing.T) {
 	}
 	checkRetroSettingsFile(t, path, original)
 	checkConsoleRetroNext(t, s)
-	writeTestFile(t, path, `{"roles":{"retro":{}},"retro":{"every":"1d","at":"09:00"}}`)
+	writeTestFile(t, path, `{"roles":{"retro":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}},"retro":{"every":"1d","at":"09:00"}}`)
 	settings = designRead(t, h, "/api/settings")
 	retro = settings["retro"].(map[string]any)
 	if retro["configured"] != true || retro["next"] == nil || retro["last"].(map[string]any)["trigger"] != "now" {

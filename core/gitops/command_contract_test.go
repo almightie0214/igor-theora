@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -188,6 +189,7 @@ func TestHostingCommands(t *testing.T) {
 	t.Run("pull input", checkPullInput)
 	t.Run("pull branch input", checkPullBranchInput)
 	t.Run("pull JSON", checkPullJSON)
+	t.Run("gh lookup", checkHostingPath)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	h := GitHub{ProjectPath: t.TempDir(), Executable: filepath.Join(t.TempDir(), "gh.exe")}
@@ -226,6 +228,23 @@ func TestHostingCommands(t *testing.T) {
 			}
 		}
 	})
+}
+
+func checkHostingPath(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"gh", "gh.exe"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("PATHEXT", ".EXE")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, _, records, err := (GitHub{}).CreateIssue(ctx, "title", "body.md")
+	if !errors.Is(err, context.Canceled) || len(records) != 1 || len(records[0].Argv) == 0 || filepath.Dir(records[0].Argv[0]) != dir {
+		t.Fatalf("default gh did not use resolved path: %+v, %v", records, err)
+	}
 }
 
 func checkPullCommands(t *testing.T) {

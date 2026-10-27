@@ -82,6 +82,234 @@ func caseSettingsReloadNextRun(t *testing.T) {
 		t.Fatal(a, b)
 	}
 	t.Run("versions are tracked per engine", caseSettingsReloadVersions)
+	t.Run("unset roles keep open run", caseSettingsUnsetOpenRun)
+	t.Run("opened model stage snapshot", caseSettingsStageSnapshot)
+	t.Run("opened background snapshot", caseSettingsBackgroundSnapshot)
+	t.Run("cause child waits for setup", caseSettingsCauseWait)
+	t.Run("cause child start snapshot", caseSettingsCauseSnapshot)
+	t.Run("delegate waits for setup", caseSettingsLaneWait)
+}
+
+func caseSettingsLaneWait(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	entered, waiting, unexpected := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
+	selected := make(chan codex.Request, 1)
+	release := make(chan struct{})
+	f.e.afterSetupWait = func() { waiting <- struct{}{} }
+	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		if laneRequestIndex(req) > 0 {
+			unexpected <- struct{}{}
+			return writeSubmit("left.txt", "wrong lane settings\n"), nil
+		}
+		if n == 0 {
+			entered <- struct{}{}
+			select {
+			case <-release:
+				return response(toolCall("delegate", map[string]any{"lanes": laneInputs()[:1]})), nil
+			case <-ctx.Done():
+				return codex.Response{}, ctx.Err()
+			}
+		}
+		return writeSubmit("t1.txt", "parent snapshot\n"), nil
+	})
+	f.provider.set("t1/lane-after-setup", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		selected <- req
+		return writeSubmit("left.txt", "new lane settings\n"), nil
+	})
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	ready := f.e.settings()
+	missing := ready
+	missing.Roles.Reviewer = Role{}
+	useSettings(f, missing)
+	f.tick()
+	close(release)
+	select {
+	case <-waiting:
+	case <-unexpected:
+		t.Fatal("delegate opened a child while setup was needed")
+	case <-f.waitCtx.Done():
+		t.Fatal("delegate did not wait for setup", f.log.String())
+	}
+	parent := runsAt(f.runs("t1"), "implement")[0].ID
+	if children := laneRows(t, f, parent); len(children) != 0 {
+		t.Fatal("lane run opened before setup", children)
+	}
+	ready.Roles.Implementer = Role{Provider: "claude", Model: "lane-after-setup", Effort: "high", ContextTokens: 500000}
+	useSettings(f, ready)
+	f.done()
+	req := awaitSignal(t, f.waitCtx, selected)
+	if req.Provider != "claude" || req.Model != "lane-after-setup" || req.ContextTokens != 500000 {
+		t.Fatal("delegate used parent settings instead of its start snapshot", req)
+	}
+	if rows := laneRows(t, f, parent); len(rows) != 1 || rows[0].Status != "succeeded" {
+		t.Fatal("configured lane did not finish", rows)
+	}
+}
+
+func caseSettingsCauseWait(t *testing.T) {
+	f := newCauseFixture(t)
+	checks := 0
+	installCauseReview(t, f, "resolved", &checks)
+	entered, waiting, unexpected := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
+	release := make(chan struct{})
+	f.e.afterSetupWait = func() { waiting <- struct{}{} }
+	f.provider.set("t1/", func(context.Context, codex.Request, int) (codex.Response, error) {
+		unexpected <- struct{}{}
+		return codex.Response{}, errors.New("unset cause model reached provider")
+	})
+	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return writeSubmit("t1.txt", "initial\n"), nil
+		}
+		entered <- struct{}{}
+		select {
+		case <-release:
+			return response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "fixed\n"}), causeSubmit("fixed")), nil
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		}
+	})
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	ready := f.e.settings()
+	missing := ready
+	missing.Roles.Reviewer = Role{}
+	useSettings(f, missing)
+	f.tick()
+	close(release)
+	select {
+	case <-waiting:
+	case <-unexpected:
+		t.Fatal("cause child opened with an unset reviewer")
+	case <-f.waitCtx.Done():
+		t.Fatal("cause child did not wait for setup", f.log.String())
+	}
+	if children := causeChildren(t, f); len(children) != 0 {
+		t.Fatal("cause run opened before setup", children)
+	}
+	useSettings(f, ready)
+	f.done()
+	children := causeChildren(t, f)
+	if checks != 1 || len(children) != 1 || children[0].Status != "succeeded" {
+		t.Fatal("configured cause check did not finish", checks, children)
+	}
+}
+
+type causeSnapshotGit struct {
+	Git
+	entered chan struct{}
+	release <-chan struct{}
+}
+
+func (g causeSnapshotGit) DiffStat(ctx context.Context, base, head string) ([]byte, error) {
+	select {
+	case g.entered <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	select {
+	case <-g.release:
+		return g.Git.DiffStat(ctx, base, head)
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func caseSettingsCauseSnapshot(t *testing.T) {
+	f := newCauseFixture(t)
+	a := laneAttempt(t, f)
+	a.round = 2
+	a.findings = causeFindings()
+	a.feedback = agent.BuildRoundMessage(2, "", a.findings)
+	entered, release := make(chan struct{}, 1), make(chan struct{})
+	f.e.deps.Git = causeSnapshotGit{Git: f.e.deps.Git, entered: entered, release: release}
+	selected := make(chan codex.Request, 1)
+	for _, model := range []string{"reviewer", "changed-reviewer"} {
+		f.provider.set("t1/"+model, func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+			selected <- req
+			return causeReply(true), nil
+		})
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.e.checkCause(f.ctx, a, agent.Submit{Dispositions: []agent.Disposition{{Finding: 1, Action: "fixed"}}}, a.base)
+		done <- err
+	}()
+	awaitSignal(t, f.waitCtx, entered)
+	if children := causeChildren(t, f); len(children) != 1 || children[0].Status != "running" {
+		t.Fatal("cause run was not opened before spec preparation", children)
+	}
+	next := f.e.settings()
+	next.Roles.Reviewer = Role{Provider: "claude", Model: "changed-reviewer", ContextTokens: 500000}
+	useSettings(f, next)
+	f.e.reloadSettings(f.ctx)
+	close(release)
+	req := awaitSignal(t, f.waitCtx, selected)
+	if req.Provider != "codex" || req.Model != "reviewer" || req.ContextTokens != 166667 {
+		t.Fatalf("opened cause run lost its settings: %s/%s %d", req.Provider, req.Model, req.ContextTokens)
+	}
+	if err := awaitSignal(t, f.waitCtx, done); err != nil {
+		t.Fatal(err)
+	}
+	if children := causeChildren(t, f); len(children) != 1 || children[0].Status != "succeeded" {
+		t.Fatal("cause run did not finish", children)
+	}
+}
+
+func caseSettingsBackgroundSnapshot(t *testing.T) {
+	f := newFixture(t, nil, nil)
+	entered, release := make(chan struct{}), make(chan struct{})
+	selected := make(chan agent.Spec, 1)
+	var slot *backgroundJob
+	f.e.startBackground(f.ctx, &slot, &backgroundJob{}, func(ctx context.Context) error {
+		close(entered)
+		select {
+		case <-release:
+			selected <- f.e.agentSpec(ctx, &attemptState{stage: "brief"}, "briefer")
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	defer func() {
+		slot.cancel()
+		if err := waitBackground(f.waitCtx, slot); err != nil {
+			t.Error(err)
+		}
+	}()
+	awaitSignal(t, f.waitCtx, entered)
+	next := f.e.settings()
+	next.Roles.Briefer = Role{}
+	useSettings(f, next)
+	f.e.reloadSettings(f.ctx)
+	close(release)
+	spec := awaitSignal(t, f.waitCtx, selected)
+	if spec.ProviderName != "codex" || spec.Model != "maestro" || spec.ContextTokens != 166667 {
+		t.Fatal("opened background run lost its settings", spec.ProviderName, spec.Model, spec.ContextTokens)
+	}
+}
+
+func caseSettingsStageSnapshot(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	a := f.e.newAttempt(f.task("t1"), nil)
+	a.task.Attempt = 1
+	a.job = &job{}
+	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
+		t.Fatal(err)
+	}
+	next := f.e.settings()
+	next.Roles.Implementer = Role{Provider: "claude", Model: "changed", ContextTokens: 1000000}
+	next.Roles.Reviewer = Role{}
+	useSettings(f, next)
+	f.e.reloadSettings(f.ctx)
+	opened := f.e.agentSpec(f.ctx, a, "implementer")
+	if opened.ProviderName != "codex" || opened.Model != "implementer" || opened.ContextTokens != 166667 {
+		t.Fatal("settings changed between run opening and model spec", opened.ProviderName, opened.Model, opened.ContextTokens)
+	}
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func caseSettingsReloadVersions(t *testing.T) {
@@ -121,7 +349,11 @@ func caseSettingsReloadRejected(t *testing.T) {
 	bad.Roles.Implementer.ContextTokens = 0
 	useSettings(f, bad)
 	f.tick()
-	if !reflect.DeepEqual(original, f.e.settings()) || strings.Count(f.log.String(), "settings reload rejected") != 3 {
+	bad = original
+	bad.Roles.Librarian = Role{Provider: "codex", Model: "librarian"}
+	useSettings(f, bad)
+	f.tick()
+	if !reflect.DeepEqual(original, f.e.settings()) || strings.Count(f.log.String(), "settings reload rejected") != 4 {
 		t.Fatal(f.e.settings(), f.log.String())
 	}
 	ctx, cancel := context.WithCancel(f.ctx)
@@ -129,7 +361,7 @@ func caseSettingsReloadRejected(t *testing.T) {
 	if err := f.e.Tick(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	if strings.Count(f.log.String(), "settings reload rejected") != 3 {
+	if strings.Count(f.log.String(), "settings reload rejected") != 4 {
 		t.Fatal(f.log.String())
 	}
 	f.e.deps.Reload = func(context.Context) (Settings, uint64, error) {
@@ -149,8 +381,63 @@ func caseSettingsReloadRejected(t *testing.T) {
 		return good, 1, nil
 	}
 	f.tick()
-	if !reflect.DeepEqual(f.e.settings().Roles.Briefer, original.Roles.Maestro) {
+	if f.e.settings().Roles.Briefer.Model != "" || !reflect.DeepEqual(readState(t, f).SetupNeeded, []string{"briefer"}) {
 		t.Fatal(f.e.settings())
+	}
+}
+
+func caseSettingsUnsetOpenRun(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
+	f.e.deps.Limits.MaxParallelTasks = 1
+	entered := make(chan context.Context, 1)
+	release := make(chan struct{})
+	waiting, unexpected := make(chan struct{}, 1), make(chan struct{}, 1)
+	f.e.afterSetupWait = func() { waiting <- struct{}{} }
+	f.provider.set("t1/", func(context.Context, codex.Request, int) (codex.Response, error) {
+		unexpected <- struct{}{}
+		return codex.Response{}, errors.New("unset model reached provider")
+	})
+	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		entered <- ctx
+		select {
+		case <-release:
+			return writeSubmit("t1.txt", "open run\n"), nil
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		}
+	})
+	f.tick()
+	ctx := awaitSignal(t, f.waitCtx, entered)
+	ready := f.e.settings()
+	missing := ready
+	missing.Roles = Roles{}
+	useSettings(f, missing)
+	f.tick()
+	if ctx.Err() != nil || len(f.e.active) != 1 || len(f.runs("t2")) != 0 || len(readState(t, f).SetupNeeded) != 4 {
+		t.Fatal("unset roles changed open run or admitted next task")
+	}
+	close(release)
+	select {
+	case <-waiting:
+	case <-unexpected:
+		t.Fatal("successor review reached the provider while required roles were unset")
+	case <-f.waitCtx.Done():
+		t.Fatal("completed implement did not reach setup wait", f.log.String())
+	}
+	runs := f.runs("t1")
+	if len(runsAt(runs, "review")) != 0 || runsAt(runs, "implement")[0].Status != "succeeded" || runsAt(runs, "gate")[0].Status != "succeeded" {
+		t.Fatal("open run did not finish without opening its successor", runs)
+	}
+	ready.Roles.Reviewer.Model = "review-after-setup"
+	for _, task := range []string{"t1", "t2", "goal-review"} {
+		f.provider.set(task+"/review-after-setup", func(context.Context, codex.Request, int) (codex.Response, error) { return passReview(), nil })
+	}
+	useSettings(f, ready)
+	f.done()
+	review := runsAt(f.runs("t1"), "review")
+	if len(review) != 1 || !reflect.DeepEqual(modelsForRun(t, f, review[0].ID), []string{"review-after-setup"}) {
+		t.Fatal("waiting review did not use configured settings", review)
 	}
 }
 

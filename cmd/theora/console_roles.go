@@ -10,10 +10,10 @@ import (
 
 func consoleRoleLists(roles config.Roles) map[string][]config.Role {
 	return map[string][]config.Role{
-		"implementer": roles.Implementer.Entries(),
-		"reviewer":    roles.Reviewer.Entries(),
-		"maestro":     roles.Maestro.Entries(),
-		"briefer":     roles.Briefer.Entries(),
+		"implementer": consoleWatchEntries(roles.Implementer),
+		"reviewer":    consoleWatchEntries(roles.Reviewer),
+		"maestro":     consoleWatchEntries(roles.Maestro),
+		"briefer":     consoleWatchEntries(roles.Briefer),
 		"curator":     consoleWatchEntries(roles.Curator),
 		"retro":       consoleWatchEntries(roles.Retro),
 		"checker":     consoleWatchEntries(roles.Checker),

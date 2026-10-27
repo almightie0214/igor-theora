@@ -1,3 +1,4 @@
 {
+  "GitHub CLI(gh)를 설치하고 로그인하세요.\n\nwinget install --id GitHub.cli -e --source winget\n\ngh auth login": "Install GitHub CLI (gh) and sign in.\n\nwinget install --id GitHub.cli -e --source winget\n\ngh auth login",
   "Git을 설치하세요.\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\n설치가 끝나면 자동으로 시작합니다. 확인: 지금 다시 확인, 취소: 시작 중단.": "Install Git.\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\nStartup will continue automatically after installation. OK: check again now; Cancel: stop startup."
 }

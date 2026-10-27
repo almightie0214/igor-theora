@@ -287,7 +287,7 @@ func noticeRunEngine(t *testing.T, s *store.Store, project string, provider *not
 	ctx, cancel := context.WithCancel(contractContext(t))
 	defer cancel()
 	var logs bytes.Buffer
-	e := engine.New(engine.Deps{Store: s, ProjectPath: project, Branch: "main", RoleContractsDir: roles, Git: chatWriteGit{dir: project}, Provider: provider, Judge: &chatWriteJudge{}, Clock: chatWriteClock{at: at}, Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role}, Revision: func() string { return "" }, Logger: slog.New(slog.NewTextHandler(&logs, nil)), AfterTick: func() {
+	e := engine.New(engine.Deps{Store: s, ProjectPath: project, Branch: "main", RoleContractsDir: roles, Git: chatWriteGit{dir: project}, Provider: provider, Judge: &chatWriteJudge{}, Clock: chatWriteClock{at: at}, Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: role}, Revision: func() string { return "" }, Logger: slog.New(slog.NewTextHandler(&logs, nil)), AfterTick: func() {
 		if done() {
 			cancel()
 		}

@@ -31,11 +31,12 @@ type hostProject struct {
 }
 
 type hostProjectState struct {
-	Name        string           `json:"name"`
-	Path        string           `json:"path"`
-	Status      string           `json:"status"`
-	Reason      string           `json:"reason,omitempty"`
-	Observation engine.HostState `json:"observation"`
+	Name          string           `json:"name"`
+	Path          string           `json:"path"`
+	Status        string           `json:"status"`
+	Reason        string           `json:"reason,omitempty"`
+	HostingReason string           `json:"hosting_reason,omitempty"`
+	Observation   engine.HostState `json:"observation"`
 }
 
 type hostRestartState struct {
@@ -63,6 +64,7 @@ type engineHost struct {
 	replace          hostReplace
 	build            func(context.Context, config.Config, *slog.Logger) (engine.Deps, func() error, error)
 	checkUI          func(context.Context) error
+	checkGh          func(context.Context, string) error
 	revision         func() string
 	binaryRevision   func(context.Context, string) (string, error)
 	candidateChecked bool
@@ -104,6 +106,7 @@ func newEngineHost(logger *slog.Logger) (*engineHost, error) {
 	h.slots.wake = h.Wake
 	h.replace.now, h.replace.wake, h.replace.logger = h.clock.Now, h.Wake, logger
 	h.build = h.buildProject
+	h.checkGh = ghAuthStatus
 	h.checkUI = func(ctx context.Context) error {
 		return checkParentUIExecution(ctx, filepath.Dir(home), parentOptions{})
 	}
@@ -121,21 +124,6 @@ func (h *engineHost) signal() {
 	case h.notice <- struct{}{}:
 	default:
 	}
-}
-
-func (h *engineHost) buildProject(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
-	s, err := store.Open(filepath.Join(cfg.Project.Path, ".theora", "data", "core.sqlite3"))
-	if err != nil {
-		return engine.Deps{}, nil, err
-	}
-	deps, err := assembleProjectDeps(ctx, cfg, logger, s, func() *fileProvider { return h.provider }, h.judge)
-	if err == nil {
-		err = attachLineBudget(ctx, &deps)
-	}
-	if err != nil {
-		return engine.Deps{}, nil, errors.Join(err, s.Close())
-	}
-	return deps, s.Close, nil
 }
 
 func (h *engineHost) loadSettings(ctx context.Context) error {
@@ -257,6 +245,8 @@ func (h *engineHost) include(ctx context.Context, key string, entry projectEntry
 		own, err := os.ReadFile(projectConfigPath(entry.Path))
 		if err != nil || string(own) != string(p.own) {
 			h.leave(key, p)
+		} else if p.left == nil && (row.HostingReason == "gh_missing" || row.HostingReason == "gh_login") {
+			h.retryHosting(ctx, key, p)
 		}
 		return
 	}
@@ -264,8 +254,13 @@ func (h *engineHost) include(ctx context.Context, key string, entry projectEntry
 		h.record(key, entry, "unavailable", reason)
 		return
 	}
+	h.setHostingReason(key, "")
 	p, err := h.enter(ctx, key, entry)
 	if err != nil {
+		var setup *hostingSetupError
+		if errors.As(err, &setup) {
+			h.setHostingReason(key, setup.reason)
+		}
 		h.logProject(entry.Path, "enter_failed", err)
 		h.record(key, entry, "unavailable", err.Error())
 		return
@@ -454,6 +449,17 @@ func (h *engineHost) writeStateLocked() error {
 		}
 		if row.Observation.Rebuild != nil {
 			state.Rebuild = row.Observation.Rebuild
+		}
+	}
+	h.settingsMu.RLock()
+	roles := h.settings.Roles
+	h.settingsMu.RUnlock()
+	for _, entry := range []struct {
+		name string
+		role engine.Role
+	}{{"implementer", roles.Implementer}, {"reviewer", roles.Reviewer}, {"maestro", roles.Maestro}, {"briefer", roles.Briefer}} {
+		if entry.role.Model == "" {
+			state.SetupNeeded = append(state.SetupNeeded, entry.name)
 		}
 	}
 	data, err := json.Marshal(struct {

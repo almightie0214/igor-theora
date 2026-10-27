@@ -23,13 +23,16 @@ import (
 
 func TestRoleConfiguration(t *testing.T) {
 	testHome(t)
+	t.Run("account availability", roleAccounts)
+	t.Run("account files", roleAccountFiles)
+	t.Run("comparison arms without accounts", roleCompareAccounts)
 	for _, raw := range []string{
 		`{}`,
 		`{"roles":{"checker":[{"provider":"hive","model":"check-model","effort":"high"},{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}]}}`,
 	} {
 		cfg, err := config.Parse(filepath.Join(t.TempDir(), "theora.json"), []byte(raw))
 		designOK(t, err)
-		roles, err := runRoles(context.Background(), cfg.Roles, cfg.Models, func(provider string) (map[string]int, error) {
+		roles, err := runRoles(context.Background(), cfg.Roles, cfg.Models, map[string]bool{"hive": true, "codex": true}, func(provider string) (map[string]int, error) {
 			if provider == "hive" {
 				return map[string]int{"check-model": 50000}, nil
 			}
@@ -58,6 +61,98 @@ func TestRoleConfiguration(t *testing.T) {
 			t.Fatalf("checker contract source = %v", record)
 		}
 	})
+}
+
+func roleAccounts(t *testing.T) {
+	testHome(t)
+	p := newFileProvider(t.TempDir(), quietLogger())
+	ctx := context.Background()
+	available := roleProviders(ctx, p.client)
+	role := roleChain([]config.Role{{Provider: "codex", Model: "unknown", Effort: "high"}, {Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}})
+	for _, connected := range []bool{false, true} {
+		if connected {
+			writeTestFile(t, filepath.Join(p.dir, "claude-auth.json"), `{"provider":"claude","api_key":"test-key"}`)
+			available = roleProviders(ctx, p.client)
+		}
+		roles, err := runRoles(ctx, config.Roles{Implementer: role, Librarian: role}, config.Models{}, available, failedCatalog, quietLogger())
+		designOK(t, err)
+		want := engine.Role{}
+		if connected {
+			want = engine.Role{Provider: "claude", Model: "claude-opus-5-5", Effort: "high", ContextTokens: 1000000}
+		}
+		if !reflect.DeepEqual(roles.Implementer, want) || !reflect.DeepEqual(roles.Librarian, want) {
+			t.Fatal("account filtering", roles, want)
+		}
+	}
+}
+
+func roleAccountFiles(t *testing.T) {
+	for _, tc := range []struct {
+		name, first, second string
+		readFailure, want   bool
+	}{
+		{"bad JSON before connected", `{broken`, `{"provider":"claude","api_key":"test-key"}`, false, true},
+		{"missing credentials before connected", `{"provider":"claude"}`, `{"provider":"claude","api_key":"test-key"}`, false, true},
+		{"read error before connected", `{}`, `{"provider":"claude","api_key":"test-key"}`, true, true},
+		{"all invalid", `{broken`, `{"provider":"claude"}`, false, false},
+		{"rejected connected account", `{"provider":"claude","api_key":"test-key"}`, `{broken`, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testHome(t)
+			p := newFileProvider(t.TempDir(), quietLogger())
+			writeTestFile(t, filepath.Join(p.dir, "claude-auth.json"), tc.first)
+			writeTestFile(t, filepath.Join(p.dir, "claude-auth-2.json"), tc.second)
+			if tc.readFailure {
+				p.files["claude"].path = t.TempDir()
+			}
+			p.state.Accounts["claude"] = accountState{State: "rejected", Reason: "request rejected"}
+			p.state.Accounts["claude-2"] = accountState{State: "exhausted", Reason: "credit: empty", Until: p.now().Add(time.Hour).UTC().Format(time.RFC3339)}
+			before := mustJSON(t, p.state)
+			available := roleProviders(t.Context(), p.client)
+			role := config.Role{Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}
+			roles, err := runRoles(t.Context(), config.Roles{Implementer: role}, config.Models{}, available, failedCatalog, quietLogger())
+			designOK(t, err)
+			if available["claude"] != tc.want || (roles.Implementer.Provider == "claude") != tc.want {
+				t.Fatal("connected account hidden by first file", available, roles.Implementer)
+			}
+			if !bytes.Equal(before, mustJSON(t, p.state)) {
+				t.Fatal("setup check changed request state", p.state)
+			}
+		})
+	}
+}
+
+func roleCompareAccounts(t *testing.T) {
+	testHome(t)
+	_, s, cfg := compareFixture(t)
+	var plan map[string]any
+	designOK(t, json.Unmarshal(comparePlanJSON("accountless", "a", "b"), &plan))
+	cfg.Roles.Reviewer = config.Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}
+	plan["grader"] = []config.Role{{Provider: "xai", Model: "grok-4.7", Effort: "high"}}
+	plan["arms"] = map[string]any{
+		"a": map[string]any{"implementer": []config.Role{{Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}}},
+		"b": map[string]any{"implementer": []config.Role{{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}}},
+	}
+	catalog := func(role config.Role) (map[string]map[string]int, error) {
+		return runRoleCatalog(context.Background(), config.Roles{Implementer: role}, config.Models{}, failedCatalog, quietLogger())
+	}
+	code, err := addCompare(context.Background(), s, mustJSON(t, plan), cfg, &bytes.Buffer{}, "127.0.0.1:0", catalog, quietLogger())
+	if code != 0 || err != nil {
+		t.Fatal("accountless comparison failed", code, err)
+	}
+	tasks, err := s.Tasks(context.Background(), "theora-compare-accountless")
+	designOK(t, err)
+	if len(tasks) != 4 {
+		t.Fatal("comparison dropped accountless arms", tasks)
+	}
+	for _, task := range tasks {
+		var meta compareTaskMeta
+		designOK(t, json.Unmarshal([]byte(task.Compare), &meta))
+		want := map[string]string{"a": "claude-opus-5-5", "b": "gpt-6.1-sol"}[meta.Arm]
+		if meta.Role.Model != want || meta.Role.ContextTokens == 0 || meta.Reviewer.Model != "gpt-6.1-sol" || meta.Grader.Model != "grok-4.7" {
+			t.Fatal("comparison did not freeze accountless models", meta)
+		}
+	}
 }
 
 type judgeScreenState struct {

@@ -60,7 +60,7 @@ func TestConsoleDesignDefaultReads(t *testing.T) {
 	}
 }
 
-const designRoomConfig = `{"assistant":{"mode":"sandbox","detect_threshold":0.8},"roles":{"reviewer":[{"provider":"codex","model":"first","effort":"high","context_tokens":9999},{"provider":"codex","model":"other","effort":"high","context_tokens":9999}]},"models":{"shown":["codex:first","codex:second"],"capabilities":{"codex:first":{"context_tokens":1234},"codex:second":{"context_tokens":2345,"reasoning_efforts":["low"],"service_tiers":[{"id":"priority","name":"Fast"}]}}}}`
+const designRoomConfig = `{"assistant":{"mode":"sandbox","detect_threshold":0.8},"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"reviewer":[{"provider":"codex","model":"first","effort":"high","context_tokens":9999},{"provider":"codex","model":"other","effort":"high","context_tokens":9999}]},"models":{"shown":["codex:first","codex:second"],"capabilities":{"codex:first":{"context_tokens":1234},"codex:second":{"context_tokens":2345,"reasoning_efforts":["low"],"service_tiers":[{"id":"priority","name":"Fast"}]}}}}`
 
 const designSecondPick = `{"provider":"codex","model":"second","effort":"low","service_tier":"priority"}`
 const designFirstPick = `{"provider":"codex","model":"first","effort":"high"}`
@@ -132,7 +132,7 @@ func checkDesignReviewerStart(t *testing.T) {
 				shown = `["codex:second"]`
 				writeTestFile(t, settingsFileIn("design-model.json"), `{"provider":"codex","model":"outside","effort":"high"}`)
 			}
-			cfg := `{"models":{"shown":` + shown + `,"capabilities":{"codex:second":{"context_tokens":2345,"reasoning_efforts":["low"],"service_tiers":[{"id":"priority","name":"Fast"}]}}}}`
+			cfg := `{"roles":{"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}},"models":{"shown":` + shown + `,"capabilities":{"codex:second":{"context_tokens":2345,"reasoning_efforts":["low"],"service_tiers":[{"id":"priority","name":"Fast"}]}}}}`
 			writeTestFile(t, settingsPath(), cfg)
 			initial := designRead(t, h, "/api/settings")["design_model"].(map[string]any)
 			checkDesignReviewerLimits(t, h, initial)

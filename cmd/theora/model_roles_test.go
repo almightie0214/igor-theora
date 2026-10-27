@@ -32,6 +32,7 @@ func TestRoleWindows(t *testing.T) {
 	testHome(t)
 	t.Run("ChainWindows", roleWindowChains)
 	t.Run("StartAndReloadWindows", roleWindowStart)
+	t.Run("account filter before window filter", roleWindowAccounts)
 	t.Run("CompareWindows", roleWindowCompare)
 }
 
@@ -214,7 +215,7 @@ func roleWindowStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	roles, err := runRoles(context.Background(), cfg.Roles, cfg.Models, failedCatalog, quietLogger())
+	roles, err := runRoles(context.Background(), cfg.Roles, cfg.Models, map[string]bool{"coral": true, "codex": true, "claude": true}, failedCatalog, quietLogger())
 	want := engine.Role{Provider: "coral", Model: "deepseek-v4.1-flash-fast", Effort: "high", ContextTokens: 1048576,
 		Fallback: []codex.Target{{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high", ContextTokens: 1050000}, {Provider: "claude", Model: "claude-opus-5-5", Effort: "low", ContextTokens: 1000000}}}
 	if err != nil || !reflect.DeepEqual(roles.Implementer, want) || !reflect.DeepEqual(roles.Maestro, want) {
@@ -228,7 +229,7 @@ func roleWindowStart(t *testing.T) {
 	if err := os.WriteFile(path, []byte(startRole), 0600); err != nil {
 		t.Fatal(err)
 	}
-	client := func(context.Context, string) (*codex.Client, error) { return nil, errors.New("catalog 403") }
+	client := settingsClients(t)
 	if s, _, err := newSettingsReader(quietLogger(), client).reload(context.Background()); err != nil || !reflect.DeepEqual(s.Roles.Implementer, want) {
 		t.Fatalf("settings reload: %+v %v", s, err)
 	}
@@ -238,8 +239,22 @@ func roleWindowStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runRoles(context.Background(), cfg.Roles, cfg.Models, failedCatalog, quietLogger()); !errors.Is(err, errRunContextInvalid) {
+	if _, err := runRoles(context.Background(), cfg.Roles, cfg.Models, map[string]bool{"coral": true}, failedCatalog, quietLogger()); !errors.Is(err, errRunContextInvalid) {
 		t.Fatalf("start without any known window: %v", err)
+	}
+}
+
+func roleWindowAccounts(t *testing.T) {
+	testHome(t)
+	role := roleChain([]config.Role{{Provider: "coral", Model: "missing-account", Effort: "high"}, {Provider: "codex", Model: "unknown", Effort: "high"}, {Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}})
+	var log bytes.Buffer
+	roles, err := runRoles(context.Background(), config.Roles{Implementer: role}, config.Models{}, map[string]bool{"codex": true}, failedCatalog, slog.New(slog.NewJSONHandler(&log, nil)))
+	if err != nil || roles.Implementer.Model != "gpt-6.1-sol" || len(roles.Implementer.Fallback) != 0 {
+		t.Fatal(roles, err)
+	}
+	warns, _ := roleWindowLogs(t, &log)
+	if !reflect.DeepEqual(warns, []int{0}) {
+		t.Fatal("accountless entry reached window validation", warns, log.String())
 	}
 }
 

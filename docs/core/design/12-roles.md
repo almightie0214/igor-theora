@@ -308,7 +308,7 @@ worker는 모든 반환 경로에서 serve tree를 Stop하고 worktree를 지운
 
 #### 역할·제출
 
-checker는 착륙 뒤 앱에서 확인할 항목을 판정하는 선택 역할이다. `roles.checker` 생략은 꺼짐이며 부분 object는 Maestro 첫 모델을 상속한다. 콘솔에서는 `착륙 확인`으로 보이고 모델의 끄기를 선택해 해제한다. 역할·모델·창·fallback과 인증 대기는 다른 역할과 같은 경계를 사용하며 `check` stage는 checker에 연결된다.
+checker는 착륙 뒤 앱에서 확인할 항목을 판정하는 선택 역할이다. `roles.checker` 키 생략은 꺼짐이며 명시 object·배열 항목의 provider·model·effort는 직접 적어야 하고 누락은 해당 필드 이름을 담은 설정 오류이며, object에서 선택 `service_tier` 생략은 Maestro 첫 항목을 상속하되 명시한 빈 문자열·default는 상속을 끊고 배열은 상속하지 않는다(§11.2). 콘솔에서는 `착륙 확인`으로 보이고 모델의 끄기를 선택해 해제한다. 역할·모델·창·fallback과 인증 대기는 다른 역할과 같은 경계를 사용하며 `check` stage는 checker에 연결된다.
 
 입력의 Goal 등록본·설계·병합 commit·확인 정의에서 착륙 뒤 운영 관찰·운영자 단계·확인 방법 가운데 앱으로 볼 수 있는 항목을 고른다. 수정 Goal이면 packet의 이전 실패 항목을 다시 본다. 정의가 허용한 명령으로 실제 앱을 확인하고 직접 얻은 증거 없이 pass라고 하지 않는다. `mcp__`가 있으면 화면 상호작용이 필요한 항목은 이번 임시 serve에 그 도구를 쓰고 시각 판정의 근거는 MCP 스크린샷 또는 look 이름으로 남긴다. 다른 사이트나 사용자 계정은 조작하지 않는다. 코드를 고치거나 gate·독립 리뷰를 대신하지 않는다. 임시 환경에서 재현할 수 없는 운영 엔진 재시작·실제 운영 데이터·휴대폰·브라우저 부재 등의 항목은 manual이며, 관찰한 제품 실패와 구분한다.
 
@@ -318,7 +318,7 @@ checker는 착륙 뒤 앱에서 확인할 항목을 판정하는 선택 역할�
 
 ### 12.11 Librarian과 위키
 
-librarian은 프로젝트 지식을 `docs/wiki/`의 Markdown 페이지로 쓰는 선택 역할이다. `roles.librarian` 생략은 꺼짐이고 부분 object는 Maestro 첫 항목의 빠진 값을 상속한다(§11.2). 계약은 `roles/librarian/agent.md`이며 프로젝트별 대체와 원문 길이는 §12.1을 따른다. 하네스 없이 자기 계약과 코드 상수 tool 안내를 받는다. 저장소 전체를 read_file·list_dir·search로 읽고 write_file·edit_file·delete_file은 `docs/wiki/` 아래에서만 쓴다. `docs/wiki/human/`은 읽고 링크할 수 있지만 더하거나 고치거나 지우지 못한다. 소유는 머리말 값이 아니라 경로로 정하며, 명령 실행과 `{tmp}` 접근은 없다.
+librarian은 프로젝트 지식을 `docs/wiki/`의 Markdown 페이지로 쓰는 선택 역할이다. `roles.librarian` 키 생략은 꺼짐이며 명시 object·배열 항목의 provider·model·effort는 직접 적어야 하고 누락은 해당 필드 이름을 담은 설정 오류이며, object에서 선택 `service_tier` 생략은 Maestro 첫 항목을 상속하되 명시한 빈 문자열·default는 상속을 끊고 배열은 상속하지 않는다(§11.2). 계약은 `roles/librarian/agent.md`이며 프로젝트별 대체와 원문 길이는 §12.1을 따른다. 하네스 없이 자기 계약과 코드 상수 tool 안내를 받는다. 저장소 전체를 read_file·list_dir·search로 읽고 write_file·edit_file·delete_file은 `docs/wiki/` 아래에서만 쓴다. `docs/wiki/human/`은 읽고 링크할 수 있지만 더하거나 고치거나 지우지 못한다. 소유는 머리말 값이 아니라 경로로 정하며, 명령 실행과 `{tmp}` 접근은 없다.
 
 #### 요청·실행과 commit
 

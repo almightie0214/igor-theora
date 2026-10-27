@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {run,flush,move,dispatch,$,document,body,html,counts,requests,rows,push,apiOverrides,writes,eventStream,snapshot,sourceInboxes,location,back,boardRows,designDraws} from './console_dom_fixture.mjs';
+import {run,flush,move,dispatch,$,document,body,html,counts,requests,rows,projects,engines,push,apiOverrides,writes,eventStream,snapshot,sourceInboxes,location,back,boardRows,designDraws} from './console_dom_fixture.mjs';
 
 async function checkInbox() {
  const hostile='<img src=x onerror="bad"> "';
@@ -70,6 +70,93 @@ async function checkInbox() {
  console.log('PASS inbox: labels, literal argv/reason, decision/retro, approve/deny payloads, single/all dismiss, empty state, auth route and hostile URL/body filtering; inside stays open, outside/bell/Escape close with ARIA, Escape focus/default only while open');
 }
 await checkInbox();
+
+async function checkFirstSetup() {
+ const providers=[{id:'codex',name:'Codex',login:true,key:false,connected:true}];
+ run(`t=(id,...args)=>id.replace(/\\{(\\d+)\\}/g,(_,n)=>args[n]??'')`);
+ const initialEngine=snapshot.engine;
+ snapshot.providers=providers;snapshot.engine={error:'startup engine unreadable',ui_revision:'x',ui_page:'page-a',ui_style:'style-a'};
+ engines.B.setup_needed=['reviewer'];await push();
+ assert.ok(document.querySelector('#inbox [data-setup]'),'a readable source must supply setup before the startup observation is available');
+ engines.B.setup_needed=[];await push();
+ assert.equal(document.querySelector('#inbox [data-setup]'),null,'a fresh fallback observation must update setup');
+ snapshot.engine=initialEngine;delete engines.B.setup_needed;
+ snapshot.providers=providers.map(provider=>({...provider,connected:false}));
+ snapshot.engine.setup_needed=['implementer','reviewer','maestro','briefer'];
+ snapshot.inbox=[{key:'existing',kind:'push_failed',title:'existing notice'}];
+ await move('/tasks');await push();if($('inbox').hidden)$('bell').click();
+ const setup=()=>document.querySelector('#inbox [data-setup]');
+ assert.equal(document.querySelector('#inbox .inbox-item'),setup(),'setup must be first');
+ assert.match(setup().textContent,/처음 설정/);
+ assert.deepEqual(setup().querySelectorAll('a').map(a=>a.getAttribute('href')),['/settings/accounts','/settings/roles']);
+ assert.match(setup().textContent,/구현자 · 검토자 · 조율자 · 보고자/);
+ assert.equal($('inbox-count').textContent,'2');
+ document.querySelector('[data-action="inbox-dismiss-all"]').click();await flush();
+ assert.ok(setup(),'marking notices read hid the required setup');assert.equal($('inbox-count').textContent,'1');
+ snapshot.inbox=[];await push();snapshot.inbox=[{key:'existing',kind:'push_failed',title:'existing notice'}];await push();
+ apiOverrides.set('/api/settings',{roles:{},models:{},accounts:[],telegram:{}});
+ apiOverrides.set('/api/settings/models',{});
+ setup().querySelector('a').click();await flush();
+ assert.equal(location.pathname,'/settings/accounts');await move('/tasks');
+ snapshot.providers=providers;await push();
+ assert.deepEqual(setup().querySelectorAll('a').map(a=>a.getAttribute('href')),['/settings/roles']);
+ setup().querySelector('a').click();await flush();
+ assert.equal(location.pathname,'/settings/roles');
+ await move('/tasks');apiOverrides.delete('/api/settings');apiOverrides.delete('/api/settings/models');
+ snapshot.engine.setup_needed=['reviewer'];await push();
+ assert.match(setup().textContent,/검토자/);assert.doesNotMatch(setup().textContent,/구현자|조율자|보고자/);
+ snapshot.engine.setup_needed=[];await push();
+ assert.equal(setup(),null);assert.equal($('inbox-count').textContent,'1');
+ snapshot.providers=[];await push();
+ assert.deepEqual(setup().querySelectorAll('a').map(a=>a.getAttribute('href')),['/settings/accounts']);
+ snapshot.providers=providers;snapshot.inbox=[];await push();
+ assert.equal(setup(),null);assert.equal($('inbox-count').hidden,true);
+ snapshot.engine.setup_needed=['reviewer'];engines.B.setup_needed=['reviewer'];await push();
+ snapshot.engine.setup_needed=[];await push();
+ assert.equal(setup(),null,'an older external observation overrode the current home engine');
+ const primaryEngine=snapshot.engine;
+ const unreadable={error:'startup engine unreadable',ui_revision:'x',ui_page:'page-a',ui_style:'style-a'};
+ snapshot.engine=unreadable;await push();
+ assert.equal(!!setup(),false,'an engine error revived an older external observation');
+ snapshot.engine=primaryEngine;snapshot.engine.setup_needed=['reviewer'];await push();
+ assert.ok(setup(),'the current home engine reported a missing role');
+ snapshot.engine=unreadable;await push();
+ assert.ok(setup(),'an engine error was mistaken for completed setup');
+ apiOverrides.set('/api/projects',{projects:projects.map(p=>p.id==='B'?{...p,error:'database unreadable'}:p)});
+ await eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['projects']})});await flush();
+ assert.ok(setup(),'an unreadable external source erased the last home observation');
+ apiOverrides.set('/api/projects',{projects:projects.filter(p=>p.id!=='B')});
+ await eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['projects']})});await flush();
+ assert.ok(setup(),'a removed external source erased the last home observation');
+ engines.B.setup_needed=[];snapshot.engine=primaryEngine;snapshot.engine.setup_needed=[];apiOverrides.delete('/api/projects');
+ await eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['projects']})});await flush();
+ await push();assert.equal(setup(),null,'a valid completed observation did not remove setup');run('t=id=>id');
+ console.log('PASS first setup: first inbox item, missing steps and working links, read protection, completion ignores stale sources and observation failures');
+}
+await checkFirstSetup();
+
+async function checkHostingSetup() {
+ const setup=()=>document.querySelector('#inbox [data-setup]');
+ const hostile='<img src=x onerror="bad">';
+ snapshot.engine.setup_needed=['reviewer'];
+ snapshot.engine.projects=[{name:'Push project',hosting_reason:'gh_missing',status:'active'},{name:hostile,hosting_reason:'gh_login',status:'unavailable'},{name:'No upstream',hosting_reason:'no_upstream'},{name:'Enabled',hosting_reason:''}];
+ await push();if($('inbox').hidden)$('bell').click();
+ assert.match(setup().textContent,/GitHub 작업\(issue 사본·PR\)에 gh \(선택\)/);
+ assert.ok(setup().textContent.includes('Push project'));assert.ok(setup().textContent.includes(hostile));assert.equal(setup().querySelector('img'),null);
+ assert.doesNotMatch(setup().textContent,/No upstream|Enabled/);
+ assert.deepEqual(setup().querySelectorAll('code').map(n=>n.textContent),['winget install --id GitHub.cli -e --source winget','gh auth login']);
+ const before=requests.length;
+ setup().querySelector('[data-action="hosting-check"]').click();await flush();
+ assert.equal(writes.at(-1).url.pathname,'/engine/wake');assert.equal(writes.at(-1).url.search,'');assert.equal(writes.at(-1).options.method,'POST');assert.deepEqual(JSON.parse(writes.at(-1).options.body),{});
+ assert.equal(requests.length,before+1,'check must only wake, not refresh or install gh');assert.ok(setup().querySelector('[data-action="hosting-check"]'),'wake acknowledgement is not completed setup');
+ const observed=snapshot.engine;snapshot.engine={error:'engine unreadable',ui_revision:observed.ui_revision,ui_page:observed.ui_page,ui_style:observed.ui_style};await push();
+ assert.ok(setup().querySelector('[data-action="hosting-check"]'),'read failure must not hide gh setup');
+ snapshot.engine={...observed,projects:observed.projects.map(p=>({...p,hosting_reason:''}))};await push();
+ assert.equal(setup().querySelector('[data-action="hosting-check"]'),null);assert.match(setup().textContent,/역할별 모델/);
+ snapshot.engine.setup_needed=[];await push();assert.equal(setup(),null);
+ console.log('PASS gh setup: missing/login active/unavailable project names, optional install/login commands, escaped labels, wake-only POST, observation-error retention and step-only completion');
+}
+await checkHostingSetup();
 
 async function checkTaskInboxNavigation() {
  snapshot.inbox=[{kind:'blocked',key:'task-open',goal:'g',task:'t',text:'needs attention'}];

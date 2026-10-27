@@ -43,6 +43,7 @@ type HostState struct {
 	ColdDone          int           `json:"cold_done,omitempty"`
 	BinaryRevision    string        `json:"binary_revision"`
 	AuthPaused        *authState    `json:"auth_paused"`
+	SetupNeeded       []string      `json:"setup_needed,omitempty"`
 	LastRestart       *restartState `json:"last_restart"`
 	JudgeUnauthorized *time.Time    `json:"judge_unauthorized,omitempty"`
 }
@@ -140,6 +141,15 @@ func (e *Engine) stateTouchWaits(waits map[string][]string) {
 	defer e.stateMu.Unlock()
 	if !reflect.DeepEqual(e.state.TouchWaits, waits) {
 		e.state.TouchWaits = waits
+		e.writeStateLocked()
+	}
+}
+
+func (e *Engine) stateSetup(needed []string) {
+	e.stateMu.Lock()
+	defer e.stateMu.Unlock()
+	if !reflect.DeepEqual(e.state.SetupNeeded, needed) {
+		e.state.SetupNeeded = needed
 		e.writeStateLocked()
 	}
 }

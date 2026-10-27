@@ -681,4 +681,25 @@ assert.equal(run('settingsServer.roles_inherited.maestro'),undefined,'the server
 assert.equal(inheritance(),'','a saved role kept the parent note until the tab was reopened');
 assert.deepEqual(models('maestro'),['codex:sol']);
 console.log('PASS role inheritance note: a role with its own saved array stops claiming a parent, before and after the save reply');
+{
+ run(`for(const name of Object.keys(settingsObjects))delete settingsObjects[name];
+  settingsServer.roles_inherited={maestro:'implementer',briefer:'maestro'};
+  for(const name of ['implementer','reviewer','maestro','briefer'])settingsServer.roles[name]=[];
+  state.roleArrays.clear();state.roleEdited.clear();state.saveMarks.clear();`);
+ await run('refresh(true)');clearSent();
+ for(const name of ['implementer','reviewer','maestro','briefer']){
+  assert.equal(entries(name).length,1,'an unset required role must keep one model picker');
+  assert.equal(entries(name)[0].querySelector('.model-name').textContent,'모델 선택');
+ }
+ assert.equal(role('maestro').querySelector('.role-inherited').textContent,'구현자 설정을 따름');
+ await advance();assert.deepEqual(sent(),[],'showing empty rows must not save them');
+ pick(first(),'claude:a');await save();
+ assert.equal(sent().length,1);
+ assert.equal(sent()[0].path,'/settings/roles');
+ assert.deepEqual(sent()[0].body,{role:'implementer',before:[],entries:[{provider:'claude',model:'a',effort:'high',service_tier:''}]});
+ assert.deepEqual(Array.from(run('settingsReplies')),[200]);
+ assert.equal(first().dataset.model,'claude:a');
+ assert.equal(entries('maestro')[0].dataset.model,'claude:a');
+ console.log('PASS first role setup: empty required roles show one picker without writes; first model selection saves provider/model/high effort and updates inherited roles');
+}
 console.log('PASS role table: sorted reorder refused on keyboard/drag/menu, sorted edit and deletes keep the substitute order, a server index names its sent array under a sort, a late error stays on the save mark, one-item list replaces a stored value, rows stay in their role');

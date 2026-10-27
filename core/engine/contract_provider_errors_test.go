@@ -43,6 +43,63 @@ func TestProviderAdmission(t *testing.T) {
 			checkProviderAdmission(t, tc.resp, tc.err, tc.pause)
 		})
 	}
+	for _, tc := range []struct {
+		name string
+		run  func(*testing.T)
+	}{
+		{"empty roles at startup", caseAdmissionEmptyRoles},
+		{"briefer unavailable at startup", func(t *testing.T) { caseAdmissionBriefer(t, false) }},
+		{"briefer unavailable after reload", func(t *testing.T) { caseAdmissionBriefer(t, true) }},
+	} {
+		t.Run(tc.name, tc.run)
+	}
+}
+
+func caseAdmissionEmptyRoles(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	ready := f.e.settings()
+	f.deps.Roles = Roles{}
+	f.e = New(f.deps)
+	f.tick()
+	assertSetupAdmission(t, f, []string{"implementer", "reviewer", "maestro", "briefer"})
+	useSettings(f, ready)
+	f.done()
+	if len(readState(t, f).SetupNeeded) != 0 {
+		t.Fatal("setup observation survived valid roles")
+	}
+}
+
+func caseAdmissionBriefer(t *testing.T, reload bool) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	ready := f.e.settings()
+	missing := ready
+	missing.Roles.Briefer = Role{}
+	if reload {
+		useSettings(f, missing)
+	} else {
+		f.deps.Roles = missing.Roles
+		f.e = New(f.deps)
+	}
+	f.tick()
+	assertSetupAdmission(t, f, []string{"briefer"})
+	useSettings(f, ready)
+	f.done()
+	if len(readState(t, f).SetupNeeded) != 0 {
+		t.Fatal("login settings did not clear setup")
+	}
+}
+
+func assertSetupAdmission(t *testing.T, f *fixture, needed []string) {
+	if f.provider.requestCount() != 0 || len(f.runs("t1")) != 0 || !reflect.DeepEqual(readState(t, f).SetupNeeded, needed) {
+		t.Fatalf("unset roles admitted work: runs=%+v state=%+v", f.runs("t1"), readState(t, f))
+	}
+	writes := 0
+	f.e.deps.StateChanged = func() { writes++ }
+	if f.e.canStart() || f.e.canStart() || writes != 0 {
+		t.Fatal("unchanged setup admitted work or rewrote state", writes)
+	}
 }
 
 func checkRefreshAdmission(t *testing.T, resp codex.Response, cause error, paused bool) {

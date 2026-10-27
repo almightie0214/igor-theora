@@ -265,7 +265,7 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 	return state, key
 }
 
-// An empty model is a start check, so usage is not judged (§8.4).
+// An empty model checks connected accounts, not request eligibility (§8.4).
 func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool) (*providerFile, string, blockedTargets) {
 	return p.selectAccount(provider, model, tried, true)
 }
@@ -276,16 +276,16 @@ func (p *fileProvider) selectAccount(provider, model string, tried map[string]bo
 	var blocked blockedTargets
 	now := p.now()
 	for _, key := range readAccountOrderIfChanged(p.dir, provider, &p.order, p.logger) {
-		state := p.state.Accounts[key]
-		until, _ := time.Parse(time.RFC3339, state.Until)
-		if state.State == "exhausted" && until.After(now) {
-			blocked.add(until)
-			continue
-		}
-		if state.State == "rejected" || tried[key] {
-			continue
-		}
 		if model != "" {
+			state := p.state.Accounts[key]
+			until, _ := time.Parse(time.RFC3339, state.Until)
+			if state.State == "exhausted" && until.After(now) {
+				blocked.add(until)
+				continue
+			}
+			if state.State == "rejected" || tried[key] {
+				continue
+			}
 			w, skip := p.quotaSkip(provider, key, model, now)
 			if record {
 				blocked.changed = p.noteSkip(provider, key, model, w, skip) || blocked.changed

@@ -21,18 +21,12 @@ var ErrConfigChanged = errors.New("configuration changed; reload before saving")
 var rolesMu sync.Mutex
 
 func (roles Roles) MarshalJSON() ([]byte, error) {
-	values := map[string]Role{"implementer": roles.Implementer, "reviewer": roles.Reviewer, "maestro": roles.Maestro, "briefer": roles.Briefer}
-	if !rolesEqual(roles.Curator, Role{}) {
-		values["curator"] = roles.Curator
-	}
-	if !rolesEqual(roles.Retro, Role{}) {
-		values["retro"] = roles.Retro
-	}
-	if !rolesEqual(roles.Checker, Role{}) {
-		values["checker"] = roles.Checker
-	}
-	if !rolesEqual(roles.Librarian, Role{}) {
-		values["librarian"] = roles.Librarian
+	values := map[string]Role{"implementer": roles.Implementer, "reviewer": roles.Reviewer, "maestro": roles.Maestro, "briefer": roles.Briefer,
+		"curator": roles.Curator, "retro": roles.Retro, "checker": roles.Checker, "librarian": roles.Librarian}
+	for name, role := range values {
+		if rolesEqual(role, Role{}) {
+			delete(values, name)
+		}
 	}
 	return json.Marshal(values)
 }

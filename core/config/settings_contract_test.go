@@ -66,13 +66,13 @@ func checkFoldedUpdates(t *testing.T) {
 		{"cache", "cache", `{"cache":{"chat_minuteſ":20}}`, "chat_minutes", nil,
 			func(path string, _ Config) error { return SaveChatMinutes(path, 12) },
 			func(c Config) bool { return c.Cache.ChatMinutes == 12 }},
-		{"role", "roles", `{"roles":{"implementer":{"model":"first"},"IMPLEMENTER":{"model":"second"},"REVIEWER":{"model":"old"}}}`, "reviewer", []string{"implementer", "IMPLEMENTER"},
+		{"role", "roles", `{"roles":{"implementer":{"provider":"codex","model":"first","effort":"high"},"IMPLEMENTER":{"provider":"codex","model":"second","effort":"high"},"REVIEWER":{"provider":"codex","model":"old","effort":"high"}}}`, "reviewer", []string{"implementer", "IMPLEMENTER"},
 			func(path string, c Config) error {
 				_, err := SaveRole(path, "reviewer", c.Roles.Reviewer.Entries(), []Role{{Provider: "codex", Model: "new", Effort: "high"}})
 				return err
 			},
 			func(c Config) bool { return c.Roles.Implementer.Model == "second" && c.Roles.Reviewer.Model == "new" }},
-		{"role off", "roles", `{"roles":{"implementer":{"model":"first"},"checker":{"model":"assist"},"checKer":{"model":"other"}}}`, "checker", []string{"implementer"},
+		{"role off", "roles", `{"roles":{"implementer":{"provider":"codex","model":"first","effort":"high"},"checker":{"provider":"codex","model":"assist","effort":"high"},"checKer":{"provider":"codex","model":"other","effort":"high"}}}`, "checker", []string{"implementer"},
 			func(path string, c Config) error {
 				_, err := SaveRole(path, "checker", c.Roles.Checker.Entries(), nil)
 				return err

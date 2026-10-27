@@ -57,9 +57,10 @@ func TestGitPathSkipsWrapper(t *testing.T) {
 		})
 	}
 	t.Run("installed_paths", gitInstalledPaths)
+	t.Run("gh_installed_paths", ghInstalledPaths)
 	t.Run("not_found", func(t *testing.T) {
 		t.Setenv("PATH", t.TempDir())
-		got, err := gitPath(func() []string { return []string{t.TempDir()} })
+		got, err := executablePath("git", func() []string { return []string{t.TempDir()} })
 		if err == nil || got != "" {
 			t.Fatalf("missing git = %q, %v; want error", got, err)
 		}
@@ -69,6 +70,40 @@ func TestGitPathSkipsWrapper(t *testing.T) {
 			}
 		}
 	})
+}
+
+func ghInstalledPaths(t *testing.T) {
+	dir, old := t.TempDir(), t.TempDir()
+	t.Setenv("PATH", old)
+	t.Setenv("PATHEXT", ".EXE")
+	for _, name := range []string{"gh", "gh.exe"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := executablePath("gh", func() []string { return []string{old, dir, dir + string(filepath.Separator)} })
+	if err != nil || (got != filepath.Join(dir, "gh") && got != filepath.Join(dir, "gh.exe")) {
+		t.Fatalf("installed gh = %q, %v", got, err)
+	}
+	if got := os.Getenv("PATH"); got != old+string(os.PathListSeparator)+dir {
+		t.Fatalf("PATH changed order or duplicated entries: %q", got)
+	}
+	if again, err := Executable("gh"); err != nil || again != got {
+		t.Fatalf("public gh lookup = %q, %v; want %q", again, err, got)
+	}
+	t.Setenv("PATH", old)
+	if _, err := executablePath("gh", func() []string { return nil }); err == nil || !strings.Contains(err.Error(), "winget install --id GitHub.cli -e --source winget") || !strings.Contains(err.Error(), "gh auth login") {
+		t.Fatalf("missing gh guide: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "gh"), nil, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "gh.exe"), nil, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := executablePath("gh", func() []string { t.Fatal("existing executable refreshed PATH"); return nil }); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func gitInstalledPaths(t *testing.T) {
@@ -108,12 +143,12 @@ func gitInstalledPaths(t *testing.T) {
 			if tc.user {
 				paths = []string{oldPath, dir}
 			}
-			got, err := gitPath(func() []string { return paths })
-			if err != nil || got != want {
+			got, err := executablePath("git", func() []string { return paths })
+			if err != nil || (got != want && got != filepath.Join(dir, "git")) {
 				t.Fatalf("installed git = %q, %v; want %q", got, err, want)
 			}
-			if got := os.Getenv("PATH"); got != dir+string(os.PathListSeparator)+oldPath {
-				t.Fatalf("child PATH = %q; want installed directory before %q", got, oldPath)
+			if got := os.Getenv("PATH"); got != oldPath+string(os.PathListSeparator)+dir {
+				t.Fatalf("child PATH = %q; want installed directory after %q", got, oldPath)
 			}
 			if got, err := Executable(); err != nil || got == "" {
 				t.Fatalf("next lookup = %q, %v; want propagated git", got, err)

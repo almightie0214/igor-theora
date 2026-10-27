@@ -98,6 +98,8 @@ func checkChildMixedTickFailure(t *testing.T, failure error) {
 func TestInstallHome(t *testing.T) {
 	testHome(t)
 	t.Run("first console saves", installHomeSaves)
+	t.Run("empty roles engine startup and first model save", installHomeEngine)
+	t.Run("unavailable projects retain home setup guidance", installHomeUnavailable)
 	t.Run("first auxiliary save", func(t *testing.T) {
 		testHome(t)
 		project, _, _, handler := writeConsole(t)
@@ -141,8 +143,10 @@ func installHomeSaves(t *testing.T) {
 	designOK(t, err)
 	roles := settings["roles"].(map[string][]config.Role)
 	before := roles["implementer"]
-	entries := append([]config.Role{}, before...)
-	entries[0].ServiceTier = "priority"
+	if len(before) != 0 {
+		t.Fatal("fresh home has a default role", before)
+	}
+	entries := []config.Role{{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high", ServiceTier: "priority"}}
 	body := mustJSON(t, consoleRow{"role": "implementer", "before": before, "entries": entries})
 	response := consolePost(h, "/settings/roles", string(body))
 	if response.Code != 200 {
@@ -180,6 +184,172 @@ func installHomeSaves(t *testing.T) {
 	if err != nil || len(entriesOnDisk) != 1 || entriesOnDisk[0].Name() != "theora.json" {
 		t.Fatal(entriesOnDisk, err)
 	}
+}
+
+func hostEntry(t *testing.T, name string) projectEntry {
+	path := filepath.Join(t.TempDir(), name)
+	designOK(t, os.MkdirAll(path, 0700))
+	cfg := config.Default(path, config.DefaultRoles(path))
+	designOK(t, config.SaveProject(projectConfigPath(path), cfg.Project))
+	designOK(t, projectDatabase(path))
+	return projectEntry{Name: name, Path: path}
+}
+
+func installHomeEngine(t *testing.T) {
+	h, model := newHostFixture(t)
+	ctx := contractContext(t)
+	designOK(t, os.RemoveAll(settingsDir()))
+	catalog := settingsClients(t)
+	h.reader = newSettingsReader(h.logger, func(ctx context.Context, name string) (*codex.Client, error) {
+		if _, err := h.provider.client(ctx, name); err != nil {
+			return nil, err
+		}
+		return catalog(ctx, name)
+	})
+	designOK(t, h.refresh(ctx))
+	initial, err := readRunState(filepath.Dir(h.home))
+	designOK(t, err)
+	var unregistered []string
+	designOK(t, json.Unmarshal(initial["setup_needed"], &unregistered))
+	if strings.Join(unregistered, ",") != "implementer,reviewer,maestro,briefer" {
+		t.Fatal("home without projects lost setup guidance", unregistered)
+	}
+	entry := hostEntry(t, "first-engine")
+	hostSelectedTask(t, entry, "g")
+	ticks := make(chan struct{}, 32)
+	build := h.build
+	h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
+		deps, close, err := build(ctx, cfg, logger)
+		deps.Roles = h.settings.Roles
+		deps.AfterTick = func() { ticks <- struct{}{} }
+		return deps, close, err
+	}
+	designOK(t, h.loadSettings(ctx))
+	key := strings.ToLower(entry.Path)
+	h.order = []string{key}
+	h.include(ctx, key, entry)
+	p := h.projects[key]
+	if p == nil {
+		t.Fatal("empty home could not enter", h.states)
+	}
+	h.startProjects(ctx, false)
+	awaitSignal(t, ticks)
+	state, err := readRunState(filepath.Dir(h.home))
+	designOK(t, err)
+	var needed []string
+	designOK(t, json.Unmarshal(state["setup_needed"], &needed))
+	if strings.Join(needed, ",") != "implementer,reviewer,maestro,briefer" {
+		t.Fatal("missing setup observation", needed)
+	}
+	snapshot, err := consoleSnapshot(ctx, p.deps.Store, entry.Path)
+	designOK(t, err)
+	if strings.Join(snapshot.Engine["setup_needed"].([]string), ",") != strings.Join(needed, ",") {
+		t.Fatal("snapshot lost setup observation", snapshot.Engine)
+	}
+	task, err := p.deps.Store.Task(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
+	if err != nil || task.Attempt != 0 {
+		t.Fatal("unset roles started a task", task, err)
+	}
+	if _, err := os.Stat(settingsPath()); !os.IsNotExist(err) {
+		t.Fatal("startup wrote home settings", err)
+	}
+	chosen := installHomeRoleSelection(t, ctx, entry.Path, p.deps.Store)
+	writeProviderLogin(t, authPath("codex"), "codex", "first", h.clock.Now().AddDate(5, 0, 0), h.clock.Now())
+	designOK(t, h.loadSettings(ctx))
+	if h.settings.Roles.Implementer.Model != chosen.Model {
+		t.Fatal("reload lost first role", h.settings.Roles)
+	}
+	p.engine.Wake()
+	request := hostCall(t, model.calls)
+	if request.Model != chosen.Model {
+		t.Fatal("first configured task did not start", request.Model)
+	}
+	state, err = readRunState(filepath.Dir(h.home))
+	designOK(t, err)
+	if len(state["setup_needed"]) != 0 {
+		t.Fatal("setup did not clear", string(state["setup_needed"]))
+	}
+}
+
+func installHomeUnavailable(t *testing.T) {
+	h, _ := newHostFixture(t)
+	ctx := contractContext(t)
+	designOK(t, os.RemoveAll(settingsDir()))
+	writeProviderLogin(t, authPath("codex"), "codex", "first", h.clock.Now().AddDate(5, 0, 0), h.clock.Now())
+	catalog := settingsClients(t)
+	h.reader = newSettingsReader(h.logger, func(ctx context.Context, name string) (*codex.Client, error) {
+		if _, err := h.provider.client(ctx, name); err != nil {
+			return nil, err
+		}
+		return catalog(ctx, name)
+	})
+	a, b := hostEntry(t, "not-repo-one"), hostEntry(t, "not-repo-two")
+	hostRegistry(t, a, b)
+	s, err := store.Open(filepath.Join(a.Path, ".theora", "data", "core.sqlite3"))
+	designOK(t, err)
+	defer s.Close()
+	for _, step := range []struct {
+		name, needed string
+		configure    bool
+	}{
+		{"unset roles", "implementer,reviewer,maestro,briefer", false},
+		{"configured roles", "", true},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			if step.configure {
+				installHomeRoleSelection(t, ctx, a.Path, s)
+			}
+			designOK(t, h.refresh(ctx))
+			rows := readHostState(t, h)
+			if len(h.projects) != 0 || len(rows) != 2 || rows[0].Status != "unavailable" || rows[1].Status != "unavailable" {
+				t.Fatal("failed project participation changed", rows)
+			}
+			state, err := readRunState(filepath.Dir(h.home))
+			designOK(t, err)
+			var needed []string
+			if len(state["setup_needed"]) > 0 {
+				designOK(t, json.Unmarshal(state["setup_needed"], &needed))
+			}
+			if strings.Join(needed, ",") != step.needed {
+				t.Fatal("failed projects hid home setup status", needed)
+			}
+			snapshot, err := consoleSnapshot(ctx, s, a.Path)
+			designOK(t, err)
+			connected := 0
+			for _, provider := range snapshot.Providers {
+				if provider["connected"] == true {
+					connected++
+				}
+			}
+			if connected != 1 || strings.Join(snapshot.Engine["setup_needed"].([]string), ",") != step.needed {
+				t.Fatal("snapshot lost home setup guidance", snapshot.Providers, snapshot.Engine)
+			}
+		})
+	}
+}
+
+func installHomeRoleSelection(t *testing.T, ctx context.Context, project string, s *store.Store) config.Role {
+	signals := newConsoleSignals(ctx)
+	control := newConsoleControl(ctx, project, "127.0.0.1:1", signals)
+	control.models = func(context.Context, string, string) (consoleModelList, error) {
+		return consoleModelList{}, errors.New("offline")
+	}
+	handler := uiHandlerControl(s, project, "127.0.0.1:1234", "", signals, control)
+	chosen := config.Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}
+	for _, name := range []string{"implementer", "reviewer"} {
+		settings, err := consoleSettings(project)
+		designOK(t, err)
+		before := settings["roles"].(map[string][]config.Role)[name]
+		body := mustJSON(t, consoleRow{"role": name, "before": before, "entries": []config.Role{chosen}})
+		if out := consolePost(handler, "/settings/roles", string(body)); out.Code != 200 {
+			t.Fatal(out.Code, out.Body)
+		}
+	}
+	cfg, err := config.Load(projectConfigPath(project))
+	if err != nil || cfg.Roles.Implementer.Model != chosen.Model || cfg.Roles.Briefer.Model != chosen.Model {
+		t.Fatal("first save did not load", cfg.Roles, err)
+	}
+	return chosen
 }
 
 func installHomeProject(t *testing.T) {
@@ -337,7 +507,7 @@ func caseProjectAddSharedSettings(t *testing.T) {
 	// A cwd that holds no settings is not a Theora project.
 	plain, out := addFrom(t, t.TempDir())
 	whole, err := config.Load(projectConfigPath(plain))
-	if err != nil || whole.Limits.MaxParallelTasks == 0 || whole.Roles.Implementer.Provider == "" {
+	if err != nil || whole.Limits.MaxParallelTasks == 0 || whole.Roles.Implementer.Provider != "" {
 		t.Fatal("basic add lost the default settings", whole, err)
 	}
 	if strings.Contains(readFileString(t, projectConfigPath(plain)), `"settings"`) {

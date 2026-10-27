@@ -196,6 +196,8 @@ func (e *Engine) providerAuthTime(provider string) time.Time {
 func (e *Engine) canStart() bool {
 	e.providerMu.Lock()
 	defer e.providerMu.Unlock()
+	needed := setupRoles(e.settings().Roles)
+	e.stateSetup(needed)
 	if e.authPaused {
 		stamp := e.authTime()
 		if stamp.IsZero() || stamp.Equal(e.authStamp) {
@@ -204,5 +206,5 @@ func (e *Engine) canStart() bool {
 		e.authPaused = false
 		e.stateAuth(false, "")
 	}
-	return !e.deps.Clock.Now().Before(e.startAfter)
+	return len(needed) == 0 && !e.deps.Clock.Now().Before(e.startAfter)
 }

@@ -23,7 +23,7 @@ func caseConsoleModelCapabilities(t *testing.T) {
 	testHome(t)
 	_, _, c, h := writeConsole(t)
 	path := settingsFileIn("theora.json")
-	const cfg = `{"roles":{"reviewer":{"provider":"codex","model":"saved","effort":"ultra","service_tier":"priority"}},"models":{"shown":["xai:kept"],"capabilities":{"xai:kept":{"context_tokens":4321}}}}`
+	const cfg = `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"reviewer":{"provider":"codex","model":"saved","effort":"ultra","service_tier":"priority"}},"models":{"shown":["xai:kept"],"capabilities":{"xai:kept":{"context_tokens":4321}}}}`
 	writeTestFile(t, path, cfg)
 	c.models = capabilityModels(t, map[string]string{
 		"/hive":   `{"data":[]}`,

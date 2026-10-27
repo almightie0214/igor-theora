@@ -94,6 +94,11 @@ func (e *Engine) delegate(ctx context.Context, a *attemptState, lanes []agent.La
 	if err := checkLanes(a, lanes); err != nil {
 		return "tool_error: " + err.Error(), nil
 	}
+	next, err := e.modelSettings(ctx, "implement")
+	if err != nil {
+		return "", err
+	}
+	s = *next
 	var opened []*laneState
 	var specs []agent.Spec
 	for i, lane := range lanes {

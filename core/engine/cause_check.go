@@ -40,13 +40,17 @@ func (e *Engine) checkCause(ctx context.Context, a *attemptState, submit agent.S
 	if base == "" {
 		base = a.base
 	}
+	s, err := e.modelSettings(ctx, "review")
+	if err != nil {
+		return "", err
+	}
 	id, err := e.deps.Store.StartRun(ctx, store.Run{GoalID: store.LanesGoal, TaskID: store.LanesTask, ParentRun: a.runID,
 		Stage: "review", Attempt: a.task.Attempt, Round: a.round, Worktree: a.worktree,
 		BaseCommit: base, CandidateCommit: tree, StartedAt: e.deps.Clock.Now()})
 	if err != nil {
 		return "", err
 	}
-	spec, err := e.causeSpec(ctx, a, submit, fixed, id, base, tree)
+	spec, err := e.causeSpec(context.WithValue(ctx, modelSettingsKey{}, *s), a, submit, fixed, id, base, tree)
 	var result agent.Result
 	if err == nil {
 		result, err = agent.Run(ctx, spec)
@@ -102,7 +106,7 @@ func (e *Engine) causeSpec(ctx context.Context, a *attemptState, submit agent.Su
 	}
 	child := *a
 	child.runID, child.stage, child.base, child.candidate, child.packet = id, "review", base, tree, packet
-	spec := e.roleSpec(ctx, &child, "cause", e.settings())
+	spec := e.roleSpec(ctx, &child, "cause", e.contextSettings(ctx))
 	spec.Cause, spec.OutputDir, spec.CheckSubmit = fixed, "", nil
 	spec.ReadOutput = func(callID string) (string, error) { return e.deps.Store.RunToolOutput(ctx, id, callID) }
 	return spec, nil

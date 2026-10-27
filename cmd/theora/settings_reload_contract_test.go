@@ -49,9 +49,11 @@ func caseSettingsReloadJudge(t *testing.T) {
 }
 
 func caseSettingsReloadFileVersions(t *testing.T) {
+	t.Run("account changes without settings edits", settingsAccountChanges)
+	t.Run("account files without settings edits", settingsAccountFiles)
 	testHome(t)
 	r, log := settingsFile(t)
-	putSettings(t, r, `{"roles":{"implementer":{"model":"gpt-6.1-sol","old_window":null}},"limits":{"max_attempts":7}}`)
+	putSettings(t, r, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","old_window":null}},"limits":{"max_attempts":7}}`)
 	ctx := context.Background()
 	first, version, err := r.reload(ctx)
 	if err != nil || version == 0 || first.Roles.Implementer.ContextTokens != 1050000 || first.Limits.MaxAttempts != 7 {
@@ -63,7 +65,7 @@ func caseSettingsReloadFileVersions(t *testing.T) {
 	if strings.Count(log.String(), `"msg":"config unknown key"`) != 1 || !strings.Contains(log.String(), `"level":"WARN","msg":"config unknown key","path":"roles.implementer.old_window"`) {
 		t.Fatal(log.String())
 	}
-	putSettings(t, r, `{"roles":{"implementer":{"provider":"claude","model":"claude-opus-5-5"}}}`)
+	putSettings(t, r, `{"roles":{"implementer":{"provider":"claude","model":"claude-opus-5-5","effort":"high"}}}`)
 	if s, nextVersion, err := r.reload(ctx); err != nil || nextVersion == version || s.Roles.Implementer.Model != "claude-opus-5-5" || s.Roles.Implementer.ContextTokens != 1000000 {
 		t.Fatal(s, err)
 	}
@@ -89,8 +91,10 @@ func caseSettingsReloadInvalidJSON(t *testing.T) {
 func caseSettingsReloadSingleRead(t *testing.T) {
 	testHome(t)
 	r, _ := settingsFile(t)
-	putSettings(t, r, `{"roles":{"implementer":{"provider":"claude","model":"claude-opus-5-5"}}}`)
-	r.afterRead = func() { putSettings(t, r, `{"roles":{"implementer":{"model":"gpt-6.1-sol"}}}`) }
+	putSettings(t, r, `{"roles":{"implementer":{"provider":"claude","model":"claude-opus-5-5","effort":"high"}}}`)
+	r.afterRead = func() {
+		putSettings(t, r, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}}`)
+	}
 	s, _, err := r.reload(context.Background())
 	if err != nil || reflect.DeepEqual(s, engine.Settings{}) || s.Roles.Implementer.Model != "claude-opus-5-5" {
 		t.Fatal(s, err)
@@ -208,11 +212,110 @@ func settingsFile(t *testing.T) (*settingsReader, *bytes.Buffer) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, settingsPath(), `{}`)
+	writeTestFile(t, settingsPath(), `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}}`)
 	if err := os.WriteFile(path, []byte(`{}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	log := &bytes.Buffer{}
-	r := newSettingsReader(slog.New(slog.NewJSONHandler(log, nil)), func(context.Context, string) (*codex.Client, error) { return nil, codex.ErrNotLoggedIn })
+	r := newSettingsReader(slog.New(slog.NewJSONHandler(log, nil)), settingsClients(t))
 	return r, log
+}
+
+func settingsAccountChanges(t *testing.T) {
+	testHome(t)
+	r, _ := settingsFile(t)
+	putSettings(t, r, `{"roles":{"implementer":{"provider":"claude","model":"claude-opus-5-5","effort":"high"},"reviewer":{"provider":"claude","model":"claude-opus-5-5","effort":"high"},"briefer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}}`)
+	original := readFileString(t, r.path)
+	client := settingsClients(t)
+	connected := map[string]bool{}
+	r.client = func(ctx context.Context, name string) (*codex.Client, error) {
+		if !connected[name] {
+			return nil, codex.ErrNotLoggedIn
+		}
+		return client(ctx, name)
+	}
+	var version uint64
+	for _, step := range []struct {
+		name           string
+		claude, codex  bool
+		missingBriefer bool
+	}{
+		{"no accounts", false, false, true},
+		{"claude login", true, false, true},
+		{"briefer provider login", true, true, false},
+		{"briefer provider logout", true, false, true},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			connected["claude"], connected["codex"] = step.claude, step.codex
+			s, next, err := r.reload(context.Background())
+			if err != nil || next <= version || (s.Roles.Maestro.Model != "") != step.claude || (s.Roles.Briefer.Model == "") != step.missingBriefer {
+				t.Fatal("account change did not update roles", s.Roles, next, version, err)
+			}
+			version = next
+			if _, same, err := r.reload(context.Background()); err != nil || same != version {
+				t.Fatal("unchanged provider set changed the version", same, version, err)
+			}
+		})
+	}
+	if readFileString(t, r.path) != original {
+		t.Fatal("account changes rewrote settings")
+	}
+}
+
+func settingsAccountFiles(t *testing.T) {
+	testHome(t)
+	p := newFileProvider(t.TempDir(), quietLogger())
+	catalog := settingsClients(t)
+	r := newSettingsReader(quietLogger(), func(ctx context.Context, name string) (*codex.Client, error) {
+		if _, err := p.client(ctx, name); err != nil {
+			return nil, err
+		}
+		return catalog(ctx, name)
+	})
+	putSettings(t, r, `{"roles":{"implementer":{"provider":"claude","model":"claude-opus-5-5","effort":"high"}}}`)
+	original := readFileString(t, r.path)
+	writeTestFile(t, filepath.Join(p.dir, "claude-auth.json"), `{broken`)
+	second := filepath.Join(p.dir, "claude-auth-2.json")
+	var version uint64
+	for _, step := range []struct {
+		name              string
+		connected, change bool
+	}{
+		{"all files invalid", false, true},
+		{"valid second account", true, true},
+		{"same connected provider set", true, false},
+		{"valid account removed", false, true},
+		{"valid account restored", true, true},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			if step.connected {
+				writeTestFile(t, second, `{"provider":"claude","api_key":"test-key"}`)
+			} else if err := os.Remove(second); err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			s, next, err := r.reload(t.Context())
+			if err != nil || (s.Roles.Implementer.Provider == "claude") != step.connected || (next > version) != step.change {
+				t.Fatal("account files did not determine the applied version", s.Roles, next, version, err)
+			}
+			want := map[string]bool{}
+			if step.connected {
+				want["claude"] = true
+			}
+			if !reflect.DeepEqual(r.providers, want) {
+				t.Fatal("provider set did not follow valid account files", r.providers, want)
+			}
+			version = next
+		})
+	}
+	if readFileString(t, r.path) != original {
+		t.Fatal("account files rewrote settings")
+	}
+}
+
+func settingsClients(t *testing.T) func(context.Context, string) (*codex.Client, error) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) }))
+	t.Cleanup(server.Close)
+	return func(_ context.Context, name string) (*codex.Client, error) {
+		return codex.NewClient(&codex.Auth{Provider: name, APIKey: "test-key"}, codex.Options{ModelsURL: server.URL}), nil
+	}
 }

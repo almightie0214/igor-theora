@@ -2,9 +2,9 @@
 
 ### 9.1 저장소와 실행 경계
 
-모든 production Git 실행의 경로 탐색은 `gitops.Executable`이 소유한다. 프로세스 PATH에서 먼저 찾고, Windows에서 없으면 매 호출마다 레지스트리의 `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment`와 `HKCU\Environment`의 Path를 환경 변수 확장 후 읽어 `git.exe`를 찾는다. 발견한 폴더를 자기 PATH 앞에 붙여 이후 자식도 같은 Git을 찾게 한다. 실행 중인 UI·엔진도 다음 호출에서 설치를 감지하며 호스트는 참가 실패 프로젝트를 다음 갱신에 다시 시도한다. 탐색 실패 오류는 현재 언어의 설치 안내(`winget install --id Git.Git -e --source winget`, `https://git-scm.com/download/win`)를 담는다. Windows 밖은 PATH 탐색만 한다. `Open`은 찾은 Git의 `git --version`으로 2.36 이상인지 검사한다. `worktree list --porcelain -z`로 경로를 NUL 구분해 읽기 위한 최소 버전이다. PATH 결과가 `<root>/cmd/git.exe`이고 `<root>/mingw64/bin/git.exe`가 있으면 후자를 직접 실행해 래퍼 프로세스를 줄인다. 다른 설치 형태는 PATH 결과를 쓴다. 검증한 실행 경로는 Repo 사본도 공유한다.
+Git·gh 실행의 경로 탐색은 이름을 받는 `gitops.Executable`이 소유하며 인자를 생략하면 Git을 찾는다. 프로세스 PATH에서 먼저 찾고 없으면 `RefreshPath` 뒤 다시 찾는다. `RefreshPath`는 Windows 레지스트리의 `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment`와 `HKCU\Environment`의 Path를 환경 변수 확장 후 읽어, 자기 PATH에 없는 폴더만 뒤에 더한다. 기존 경로의 우선순위는 유지하며 실행 중 설치된 도구를 이후 자식도 찾게 한다. 실행 중인 UI·엔진도 다음 호출에서 설치를 감지하며 호스트는 참가 실패 프로젝트를 다음 갱신에 다시 시도한다. 탐색 실패 오류는 이름별 설치 안내를 담는다. Git은 현재 언어의 `winget install --id Git.Git -e --source winget`·`https://git-scm.com/download/win`, gh는 `winget install --id GitHub.cli -e --source winget` 뒤 `gh auth login`을 안내한다. Windows 밖은 PATH 탐색만 한다. `Open`은 찾은 Git의 `git --version`으로 2.36 이상인지 검사한다. `worktree list --porcelain -z`로 경로를 NUL 구분해 읽기 위한 최소 버전이다. PATH 결과가 `<root>/cmd/git.exe`이고 `<root>/mingw64/bin/git.exe`가 있으면 후자를 직접 실행해 래퍼 프로세스를 줄인다. 다른 설치 형태는 PATH 결과를 쓴다. 검증한 실행 경로는 Repo 사본도 공유한다.
 
-프로젝트 경로는 물리 경로 기준 저장소 toplevel과 같아야 하고, `.git`은 디렉터리여야 하며 bare·linked worktree를 프로젝트 루트로 쓰지 않는다. `project.branch`가 존재해야 한다. worktree 경로가 200자를 넘으면 거부한다. upstream은 선택이고 엔진 시작 때 정한 upstream은 재시작 뒤 다시 읽는다.
+프로젝트 경로는 물리 경로 기준 저장소 toplevel과 같아야 하고, `.git`은 디렉터리여야 하며 bare·linked worktree를 프로젝트 루트로 쓰지 않는다. `project.branch`가 존재해야 한다. worktree 경로가 200자를 넘으면 거부한다. upstream은 선택이고 프로젝트 참가 때 정한 upstream은 재참가 뒤 다시 읽는다.
 
 engine은 소비자 정의 `Git` interface의 `Deps.Git`만 쓴다. 실제 어댑터는 `RepoGit{*gitops.Repo}`이며 `Bind(ctx,branch)`가 `WithBranch` 사본을 감싼다. `e.repo`는 Bind만 호출해 별도 저장소를 열거나 구체 타입 단언으로 우회하지 않는다. `WithBranch`는 경로·실행 파일·`refs`를 공유하고 branch만 바꾸며 이름과 head만 검사한다. 원본 branch는 바뀌지 않는다. `refNames`는 `check-ref-format refs/heads/<branch>`를 통과한 이름만 기억해 중복 프로세스를 줄이고 실패한 이름은 다시 검사한다.
 
@@ -70,7 +70,7 @@ Task당 worktree 하나를 round 사이에 유지한다. done 전이 뒤, 이어
 
 Task 통합 대상은 `project.branch` upstream의 remote-tracking head이며 upstream이 없으면 엔진 소유 `refs/theora/<branch>`다. `goalHead`는 저장된 tracking/ref만 읽고 fetch하지 않는다. fetch는 merge 각 시도와 설계 발행 앞, 설계가 있는 Goal의 실제 Task admission·Goal review 시작 앞에서 하며 엔진 push 성공은 remote-tracking ref도 움직인다. 로컬 모드의 따라잡기는 사용자 branch가 엔진 ref의 자손일 때 CAS로 하고, 갈라지면 상태·WARN을 알리면서 엔진 ref에서 진행한다. 병합·gate·검증 note·게시·결과 저장·done의 순서와 재진입은 §4.3-6 참고.
 
-엔진 밖의 표시·시작 검사는 `IntegrationHead(ctx)`로 같은 선택 규칙의 통합 head를 읽는다. upstream을 조회마다 다시 읽으며 fetch하지 않는다. upstream이 없고 엔진 ref도 아직 없으면 엔진 초기화의 `resetMain`과 같은 로컬 브랜치 head를 돌려준다. upstream·ref 조회 오류는 ref 없음으로 다루지 않고 반환한다. 엔진 안의 `goalHead`는 시작 때 정한 upstream을 재시작까지 유지한다 (§9.1).
+엔진 밖의 표시·시작 검사는 `IntegrationHead(ctx)`로 같은 선택 규칙의 통합 head를 읽는다. upstream을 조회마다 다시 읽으며 fetch하지 않는다. upstream이 없고 엔진 ref도 아직 없으면 엔진 초기화의 `resetMain`과 같은 로컬 브랜치 head를 돌려준다. upstream·ref 조회 오류는 ref 없음으로 다루지 않고 반환한다. 엔진 안의 `goalHead`는 참가 때 정한 upstream을 재참가까지 유지한다 (§9.1).
 
 엔진의 원격 게시는 `PushCommit(remote,commit,branch)`다. remote는 비지 않아야 하고 commit은 40자 hex, branch는 check-ref-format을 통과하고 옵션·force 표식으로 시작하지 않아야 한다. 명령은 `git push -- <remote> <commit>:refs/heads/<branch>`이며 force하지 않는다. 로컬 게시 `CasRef`는 `refs/theora/*`만 대상으로 하고 항상 `update-ref --no-deref <ref> <commit> <expected_old>`를 쓴다(생성은 old를 0으로 채운다). `RefHead`는 commit으로 읽고 ref가 없으면 빈 값, symbolic ref면 지우고 다시 시작하라는 오류다. 사용자 branch의 update-ref CAS는 하지 않는다.
 
@@ -100,7 +100,7 @@ Task 후보 diff에 `theora.budget.json`이 있으면 allowed·capture 검사에
 
 ### 9.5 Hosting
 
-자식 시작 때 upstream이 있고 `gh auth status`가 0일 때만 Hosting을 연결한다. 시작 INFO는 `upstream: <remote>|none; hosting: on|off`다. `gh`는 PATH에서 실행하고 `GH_PROMPT_DISABLED=1`·`GH_NO_UPDATE_NOTIFIER=1`을 준다. 인증은 gh가 소유한다. `GitHub.Repo`가 비어 있지 않으면 모든 호출에서 하위 명령 뒤에 `--repo <Repo>`를 붙인다. `Repository()`는 `GitHub.Repo` 값을 그대로 반환한다. 비어 있으면 gh의 기본 저장소를 쓰므로 기존 issue 사본 경로는 그대로다. 카드 정본·issue 사본과 실패 처리 규칙은 §19 참고.
+프로젝트 참가 때 upstream이 있고 `gh auth status`가 0일 때만 Hosting을 연결한다. 공통 판정은 upstream 없음 `no_upstream`(안내 없음), gh 탐색 실패 `gh_missing`, 인증 확인 실패 `gh_login`, 켜짐(빈 이유)을 반환하며 Goal issue 사본 등록도 같은 판정을 쓴다. 시작 INFO 한 줄은 `upstream: <remote>|none; hosting: on|off; hosting_reason: <이유>`다. 인증 확인과 `GitHub`의 기본 실행 파일은 §9.1의 이름 기반 탐색으로 gh를 찾고 `GH_PROMPT_DISABLED=1`·`GH_NO_UPDATE_NOTIFIER=1`을 준다. 인증은 gh가 소유한다. 설치·로그인 뒤의 재참가 경계는 §15.1을 따른다. `GitHub.Repo`가 비어 있지 않으면 모든 호출에서 하위 명령 뒤에 `--repo <Repo>`를 붙인다. `Repository()`는 `GitHub.Repo` 값을 그대로 반환한다. 비어 있으면 gh의 기본 저장소를 쓰므로 기존 issue 사본 경로는 그대로다. 카드 정본·issue 사본과 실패 처리 규칙은 §19 참고.
 
 `GitHub`는 issue 생성·편집·코멘트·닫기와 다음 PR 연산을 제공한다. 모든 호출은 argv·exit code·stdout·stderr의 `CommandResult` 기록을 돌려준다. 번호는 양수만 받고 head·base가 `-`로 시작하면 실행 전에 거부하며 생성 head는 `theora/` 아래여야 한다.
 
@@ -114,6 +114,6 @@ Task 후보 diff에 `theora.budget.json`이 있으면 allowed·capture 검사에
 | `RequiredChecks(n)` | `pr checks <n> --required --json name,bucket,link`; 정상 JSON이면 양수 exit code와 무관하게 bucket을 반환하되 취소·출력 잘림은 오류다 |
 | `FailedLog(id)` | `run view <id> --log-failed`; 로그 출력 잘림은 오류 대신 잘림 여부로 반환한다 |
 
-출력은 stdout·stderr 각각 512 KiB로 제한하며 로그 조회 외의 잘린 출력은 오류다. gh 오류에는 stderr 원문을 넣지 않는다. PR 어댑터의 연산은 엔진의 issue 사본 연결과 별개다. `project.landing: "pr"`인 프로젝트 참가 때는 upstream·gh 인증과 `GitHubRepo(upstream)`을 모두 확인해야 한다. 실패는 `errRunLandingHosting` 설정 오류로 그 프로젝트의 참가만 거부하며 직접 push로 물러나지 않는다. 성공하면 조회·push 주소에서 얻은 명시 저장소의 `GitHub{ProjectPath, Repo}`를 `Deps.Pulls`에 연결한다. issue용 `Deps.Hosting`은 Repo 없이 gh 기본 저장소를 계속 쓰며, 기본 `push` 모드는 PR 어댑터를 연결하지 않는다. 이 선택은 참가 때 고정하므로 프로젝트 설정 파일이 바뀌면 호스트가 기존 엔진의 퇴장·합류를 마친 뒤 다시 참가시켜 적용한다(§11.6).
+출력은 stdout·stderr 각각 512 KiB로 제한하며 로그 조회 외의 잘린 출력은 오류다. gh 오류에는 stderr 원문을 넣지 않는다. PR 어댑터의 연산은 엔진의 issue 사본 연결과 별개다. `project.landing: "pr"`인 프로젝트 참가 때는 upstream·gh 인증과 `GitHubRepo(upstream)`을 모두 확인해야 한다. 실패는 `errRunLandingHosting`을 감싼 이유 포함 오류 값으로 그 프로젝트의 참가만 거부하며 직접 push로 물러나지 않는다. 호스트는 참가 실패 때도 이 오류 값의 hosting 이유를 같은 프로젝트 상태 칸에 기록한다. 성공하면 조회·push 주소에서 얻은 명시 저장소의 `GitHub{ProjectPath, Repo}`를 `Deps.Pulls`에 연결한다. issue용 `Deps.Hosting`은 Repo 없이 gh 기본 저장소를 계속 쓰며, 기본 `push` 모드는 PR 어댑터를 연결하지 않는다. 이 선택은 참가 때 고정하므로 프로젝트 설정 파일이 바뀌면 호스트가 기존 엔진의 퇴장·합류를 마친 뒤 다시 참가시켜 적용한다(§11.6).
 
 구현: [gh 실행](../../../core/gitops/hosting.go), [시작 조립](../../../cmd/theora/run.go).

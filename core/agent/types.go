@@ -7,10 +7,12 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os/exec"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
 type Actions interface {
@@ -87,22 +89,40 @@ type executor interface {
 	RunCommand(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
 }
 
-type commandExecutor struct{}
+type commandExecutor struct {
+	run         func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
+	refreshPath func() error
+}
 
-func (commandExecutor) RunCommand(ctx context.Context, dir string, argv []string, opts gate.Options) (gate.CommandResult, error) {
-	return gate.RunCommand(ctx, dir, argv, opts)
+func (c commandExecutor) RunCommand(ctx context.Context, dir string, argv []string, opts gate.Options) (gate.CommandResult, error) {
+	run, refresh := c.run, c.refreshPath
+	if run == nil {
+		run = gate.RunCommand
+	}
+	if refresh == nil {
+		refresh = gitops.RefreshPath
+	}
+	result, err := run(ctx, dir, argv, opts)
+	if !errors.Is(err, exec.ErrNotFound) {
+		return result, err
+	}
+	if refreshErr := refresh(); refreshErr != nil {
+		return result, errors.Join(err, refreshErr)
+	}
+	return run(ctx, dir, argv, opts)
 }
 
 func (s Spec) commands() executor {
 	if s.executor != nil {
 		return s.executor
 	}
-	return commandExecutor{}
+	return commandExecutor{refreshPath: s.refreshPath}
 }
 
 type Spec struct {
 	contract                                          *requestContract
 	executor                                          executor
+	refreshPath                                       func() error
 	Role, Worktree, BaseCommit, CandidateCommit       string
 	DiffBases                                         []string
 	DiffRanges                                        []DiffRange

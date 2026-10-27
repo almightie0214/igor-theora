@@ -50,9 +50,11 @@ func (r *Role) UnmarshalJSON(data []byte) error {
 		}
 		return nil
 	}
-	value := roleValue(*r)
-	value.Fallback = nil
+	value := roleValue{ServiceTier: r.ServiceTier}
 	if err := strictRoleJSON(data, &value); err != nil {
+		return err
+	}
+	if err := requiredRoleFields(value); err != nil {
 		return err
 	}
 	*r = Role(value)
@@ -60,8 +62,12 @@ func (r *Role) UnmarshalJSON(data []byte) error {
 }
 
 func requiredRoleFields(role roleValue) error {
-	if strings.TrimSpace(role.Provider) == "" || strings.TrimSpace(role.Model) == "" || strings.TrimSpace(role.Effort) == "" {
-		return fmt.Errorf("role list entries require provider, model, effort")
+	for _, field := range []struct{ name, value string }{
+		{"provider", role.Provider}, {"model", role.Model}, {"effort", role.Effort},
+	} {
+		if strings.TrimSpace(field.value) == "" {
+			return fmt.Errorf("role entries require %s", field.name)
+		}
 	}
 	return nil
 }

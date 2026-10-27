@@ -53,33 +53,22 @@ func validateRoles(roles Roles) error {
 		{"reviewer", roles.Reviewer},
 		{"maestro", roles.Maestro},
 		{"briefer", roles.Briefer},
+		{"curator", roles.Curator},
+		{"retro", roles.Retro},
+		{"checker", roles.Checker},
+		{"librarian", roles.Librarian},
 	} {
 		if err := validateRoleList(entry.name, entry.role); err != nil {
 			return err
 		}
 	}
-	if !rolesEqual(roles.Curator, Role{}) {
-		if err := validateRoleList("curator", roles.Curator); err != nil {
-			return err
-		}
-	}
-	if !rolesEqual(roles.Retro, Role{}) {
-		if err := validateRoleList("retro", roles.Retro); err != nil {
-			return err
-		}
-	}
-	if !rolesEqual(roles.Checker, Role{}) {
-		if err := validateRoleList("checker", roles.Checker); err != nil {
-			return err
-		}
-	}
-	if !rolesEqual(roles.Librarian, Role{}) {
-		return validateRoleList("librarian", roles.Librarian)
-	}
 	return nil
 }
 
 func validateRoleList(name string, list Role) error {
+	if rolesEqual(list, Role{}) {
+		return nil
+	}
 	seen := make(map[string]bool)
 	for _, role := range list.Entries() {
 		if err := requiredRoleFields(roleValue(role)); err != nil {

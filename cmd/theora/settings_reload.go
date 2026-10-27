@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"reflect"
 	"sync"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -18,6 +19,7 @@ import (
 type settingsReader struct {
 	path        string
 	last        string
+	providers   map[string]bool
 	current     engine.Settings
 	version     uint64
 	shared      []byte
@@ -56,16 +58,17 @@ func (r *settingsReader) reload(ctx context.Context) (engine.Settings, uint64, e
 	if r.afterRead != nil {
 		r.afterRead()
 	}
+	available := roleProviders(ctx, r.client)
 	hash := fmt.Sprintf("%x", sha256.Sum256(shared))
-	if hash == r.last {
+	if hash == r.last && reflect.DeepEqual(available, r.providers) {
 		return r.current, r.version, nil
 	}
-	r.last = hash
+	r.last, r.providers = hash, available
 	cfg, err := config.ParseWith(r.path, []byte("{}"), shared)
 	if err != nil {
 		return r.current, r.version, err
 	}
-	roles, err := runRoles(ctx, cfg.Roles, cfg.Models, liveRoleWindows(ctx, func(name string) (*codex.Client, error) { return r.client(ctx, name) }), r.logger)
+	roles, err := runRoles(ctx, cfg.Roles, cfg.Models, available, liveRoleWindows(ctx, func(name string) (*codex.Client, error) { return r.client(ctx, name) }), r.logger)
 	if err != nil {
 		return r.current, r.version, err
 	}

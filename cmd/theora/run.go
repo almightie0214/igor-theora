@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -48,52 +49,117 @@ func startRun(ctx context.Context, a arguments, out, stderr io.Writer, logger *s
 	return runCommand(ctx, a, out, stderr, logger)
 }
 
-func runHosting(ctx context.Context, repo runRepository, cfg config.Config, logger *slog.Logger, checkGh func(context.Context, string) error) (engine.Hosting, engine.Pulls, error) {
-	remote, enabled, err := hostingEnabled(ctx, repo, cfg, checkGh)
+type hostingSetupError struct {
+	reason string
+	err    error
+}
+
+func (e *hostingSetupError) Error() string { return e.err.Error() + "; hosting_reason=" + e.reason }
+func (e *hostingSetupError) Unwrap() error { return e.err }
+
+func runHosting(ctx context.Context, repo runRepository, cfg config.Config, logger *slog.Logger, checkGh func(context.Context, string) error) (engine.Hosting, engine.Pulls, string, error) {
+	remote, reason, err := hostingEnabled(ctx, repo, cfg, checkGh)
+	enabled := reason == "" && err == nil
+	mode := "off"
+	if enabled {
+		mode = "on"
+	}
+	loggedRemote := remote
+	if loggedRemote == "" {
+		loggedRemote = "none"
+	}
+	logger.Info(fmt.Sprintf("upstream: %s; hosting: %s; hosting_reason: %s", loggedRemote, mode, reason))
 	var pulls engine.Pulls
 	if cfg.Project.Landing == "pr" {
 		if err != nil || !enabled {
-			return nil, nil, fmt.Errorf("%w: upstream=%q, hosting=%t, error=%v", errRunLandingHosting, remote, enabled, err)
+			return nil, nil, reason, &hostingSetupError{reason: reason, err: fmt.Errorf("%w: upstream=%q, hosting=%t, error=%v", errRunLandingHosting, remote, enabled, err)}
 		}
 		target, err := repo.GitHubRepo(ctx, remote)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%w: %v", errRunLandingHosting, err)
+			return nil, nil, reason, &hostingSetupError{reason: reason, err: fmt.Errorf("%w: %v", errRunLandingHosting, err)}
 		}
 		pulls = gitops.GitHub{ProjectPath: cfg.Project.Path, Repo: target}
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, reason, err
 	}
 	var hosting engine.Hosting
-	mode := "off"
 	if enabled {
 		hosting = gitops.GitHub{ProjectPath: cfg.Project.Path}
-		mode = "on"
 	}
 	if remote == "" {
-		remote = "none"
 		if _, err := repo.RefHead(ctx, "refs/theora/"+cfg.Project.Branch); err != nil {
-			return nil, nil, err
+			return nil, nil, reason, err
 		}
 	}
-	logger.Info("upstream: " + remote + "; hosting: " + mode)
-	return hosting, pulls, nil
+	return hosting, pulls, reason, nil
 }
 
 // Registration and run startup use the same hosting decision.
-func hostingEnabled(ctx context.Context, repo hostingRepository, cfg config.Config, checkGh func(context.Context, string) error) (string, bool, error) {
+func hostingEnabled(ctx context.Context, repo hostingRepository, cfg config.Config, checkGh func(context.Context, string) error) (string, string, error) {
 	remote, exists, err := repo.Upstream(ctx, cfg.Project.Branch)
 	if err != nil {
-		return "", false, err
+		return "", "", err
 	}
 	if !exists {
-		return "", false, nil
+		return "", "no_upstream", nil
 	}
-	return remote, checkGh(ctx, cfg.Project.Path) == nil, nil
+	if err := checkGh(ctx, cfg.Project.Path); err != nil {
+		if ctx.Err() != nil {
+			return remote, "", ctx.Err()
+		}
+		if errors.Is(err, exec.ErrNotFound) {
+			return remote, "gh_missing", nil
+		}
+		return remote, "gh_login", nil
+	}
+	return remote, "", nil
+}
+
+func (h *engineHost) buildProject(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
+	s, err := store.Open(filepath.Join(cfg.Project.Path, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		return engine.Deps{}, nil, err
+	}
+	deps, reason, err := assembleProjectDeps(ctx, cfg, logger, s, func() *fileProvider { return h.provider }, h.judge, h.checkGh)
+	h.setHostingReason(strings.ToLower(cfg.Project.Path), reason)
+	if err == nil {
+		err = attachLineBudget(ctx, &deps)
+	}
+	if err != nil {
+		return engine.Deps{}, nil, errors.Join(err, s.Close())
+	}
+	return deps, s.Close, nil
+}
+
+func (h *engineHost) setHostingReason(key, reason string) {
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	row := h.states[key]
+	row.HostingReason = reason
+	h.states[key] = row
+}
+
+func (h *engineHost) retryHosting(ctx context.Context, key string, p *hostProject) {
+	cfg := config.Config{Project: config.Project{Path: p.entry.Path, Branch: p.deps.Branch}}
+	_, reason, err := hostingEnabled(ctx, p.deps.Git, cfg, h.checkGh)
+	if err != nil {
+		h.logger.Warn("recheck hosting", "project", p.entry.Path, "error", err)
+		return
+	}
+	if reason == "" {
+		h.leave(key, p)
+	} else {
+		h.setHostingReason(key, reason)
+	}
 }
 
 func ghAuthStatus(ctx context.Context, project string) error {
-	cmd := exec.CommandContext(ctx, "gh", "auth", "status")
+	executable, err := gitops.Executable("gh")
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, executable, "auth", "status")
 	cmd.Dir = project
 	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1")
 	return cmd.Run()
@@ -169,37 +235,35 @@ func loginProvider(ctx context.Context, provider, path string, out io.Writer, pk
 	return err
 }
 
-func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Logger, s *store.Store, newProvider func() *fileProvider, judge engine.Judge, checks ...func(context.Context, string) error) (engine.Deps, error) {
+func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Logger, s *store.Store, newProvider func() *fileProvider, judge engine.Judge, checks ...func(context.Context, string) error) (deps engine.Deps, hostingReason string, err error) {
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
 	if err := logContractSources(cfg.Project, logger); err != nil {
-		return engine.Deps{}, err
+		return engine.Deps{}, "", err
 	}
 	repo, err := gitops.Open(ctx, cfg.Project.Path, cfg.Project.Branch)
 	if err != nil {
-		return engine.Deps{}, err
+		return engine.Deps{}, "", err
 	}
 	checkGh := ghAuthStatus
 	if len(checks) > 0 {
 		checkGh = checks[0]
 	}
-	hosting, pulls, err := runHosting(ctx, repo, cfg, logger, checkGh)
+	hosting, pulls, hostingReason, err := runHosting(ctx, repo, cfg, logger, checkGh)
 	if err != nil {
-		return engine.Deps{}, err
+		return engine.Deps{}, hostingReason, err
 	}
 	if err := requireRunGate(ctx, repo, logger); err != nil {
-		return engine.Deps{}, err
+		return engine.Deps{}, hostingReason, err
 	}
 	provider := newProvider()
-	if err := checkRoleClients(ctx, cfg.Roles, provider); err != nil {
-		return engine.Deps{}, err
-	}
-	roles, err := runRoles(ctx, cfg.Roles, cfg.Models, liveRoleWindows(ctx, func(name string) (*codex.Client, error) { return provider.client(ctx, name) }), logger)
+	available := roleProviders(ctx, provider.client)
+	roles, err := runRoles(ctx, cfg.Roles, cfg.Models, available, liveRoleWindows(ctx, func(name string) (*codex.Client, error) { return provider.client(ctx, name) }), logger)
 	if err != nil {
-		return engine.Deps{}, err
+		return engine.Deps{}, hostingReason, err
 	}
-	deps := engine.Deps{
+	deps = engine.Deps{
 		StateChanged: func() { sendChange(cfg.Project.Path, []string{"run.state"}) },
 		Judge:        judge, Hosting: hosting, Pulls: pulls,
 		Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Logger: logger,
@@ -217,7 +281,7 @@ func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Lo
 		ProjectPath:     cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts, HarnessContract: cfg.Project.HarnessContract,
 	}
 	attachGoalRegistration(&deps, &goalIssues{host: hosting, wait: clock{}.Wait})
-	return deps, nil
+	return deps, hostingReason, nil
 }
 
 func logContractSources(project config.Project, logger *slog.Logger) error {
@@ -266,7 +330,11 @@ func attachGoalRegistration(deps *engine.Deps, issues *goalIssues) {
 	}
 }
 
-func runRoles(ctx context.Context, roles config.Roles, models config.Models, live func(string) (map[string]int, error), logger *slog.Logger) (engine.Roles, error) {
+func runRoles(ctx context.Context, roles config.Roles, models config.Models, available map[string]bool, live func(string) (map[string]int, error), logger *slog.Logger) (engine.Roles, error) {
+	if err := ctx.Err(); err != nil {
+		return engine.Roles{}, err
+	}
+	roles = availableRoles(roles, available)
 	catalog, err := runRoleCatalog(ctx, roles, models, live, logger)
 	if err != nil {
 		return engine.Roles{}, err
@@ -277,7 +345,7 @@ func runRoles(ctx context.Context, roles config.Roles, models config.Models, liv
 		role config.Role
 		dest *engine.Role
 	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}, {"maestro", roles.Maestro, &result.Maestro}, {"briefer", roles.Briefer, &result.Briefer}, {"curator", roles.Curator, &result.Curator}, {"retro", roles.Retro, &result.Retro}, {"checker", roles.Checker, &result.Checker}, {"librarian", roles.Librarian, &result.Librarian}} {
-		if (entry.name == "curator" || entry.name == "retro" || entry.name == "checker" || entry.name == "librarian") && entry.role.Provider == "" {
+		if entry.role.Provider == "" {
 			continue
 		}
 		resolved, err := resolveRoleList(entry.name, entry.role, catalog, true, logger)
@@ -410,18 +478,30 @@ func (p *fileProvider) selectedClient(ctx context.Context, name string) (*codex.
 	if name == "" {
 		name = "codex"
 	}
-	file, key, blocked := p.nextAccount(name, "", nil)
-	if file == nil {
-		if blocked.usage {
-			return nil, name, &codex.ErrAccountExhausted{Until: blocked.until}
+	tried := make(map[string]bool)
+	var lastErr error
+	lastKey := name
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, lastKey, err
 		}
-		return nil, name, &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", name, name)}
-	}
-	client, err := p.loadClient(name, file)
-	if err == nil {
+		file, key, _ := p.nextAccount(name, "", tried)
+		if file == nil {
+			if lastErr != nil {
+				return nil, lastKey, lastErr
+			}
+			return nil, name, &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", name, name)}
+		}
+		client, err := p.loadClient(name, file)
+		if err != nil {
+			// Setup and catalog reads need any connected account, not only the first file (§8.4).
+			tried[key+"\x00"] = true
+			lastErr, lastKey = err, key
+			continue
+		}
 		p.updateUserAgent(ctx, name, file)
+		return client, key, nil
 	}
-	return client, key, err
 }
 
 // Serializes initialization and Reload, which can wait for a refresh, without holding up another account's selection.

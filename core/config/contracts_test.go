@@ -226,7 +226,7 @@ func TestContextWindow(t *testing.T) {
 	}
 	path := configHome(t)
 	writeSettingsFile(t, path, `{}`)
-	data := `{"roles":{"reviewer":{"model":"new-model"}}}`
+	data := `{"roles":{"reviewer":{"provider":"codex","model":"new-model","effort":"high"}}}`
 	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -439,7 +439,7 @@ func checkAssistantConfig(t *testing.T) {
 func assistantFile(t *testing.T) (string, []byte) {
 	path := filepath.Join(t.TempDir(), "theora.json")
 	data := []byte(`{
- "roles": { "implementer": {"model":"custom"} },
+ "roles": { "implementer": {"provider":"codex","model":"custom","effort":"high"} },
  "limits": { "max_parallel_tasks":2, "max_attempts": 7 },
  "tools": { "run_allow": [["go", "test"]] },
  "models": { "shown": ["codex:custom"] }
@@ -734,7 +734,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "theora.json")
 	original := []byte(`{
- "roles": { "implementer": {"model":"custom"} },
+ "roles": { "implementer": {"provider":"codex","model":"custom","effort":"high"} },
  "limits": { "max_parallel_tasks":2, "compaction_percent": 50, "max_attempts": 7, "max_run_duration": "37s" },
  "tools": { "run_allow": [["go", "test"]] },
  "models": { "shown": ["codex:custom"] }
@@ -810,7 +810,7 @@ func checkSaveChatMinutesKeepsOtherKeys(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "theora.json")
 	original := []byte(`{
- "roles": { "implementer": {"model":"custom"} },
+ "roles": { "implementer": {"provider":"codex","model":"custom","effort":"high"} },
  "limits": { "max_parallel_tasks":2 },
  "tools": { "run_allow": [["go", "test"]] },
  "cache": { "chat_minutes":20, "keep_alive":{"claude":false} }
@@ -859,7 +859,7 @@ func rawFields(t *testing.T, data []byte) map[string]json.RawMessage {
 
 func checkSaveChatMinutesValues(t *testing.T) {
 	t.Parallel()
-	original := []byte(`{"roles":{"implementer":{"model":"custom"}}}`)
+	original := []byte(`{"roles":{"implementer":{"provider":"codex","model":"custom","effort":"high"}}}`)
 	for _, minutes := range []int{1, 60, 0, 61} {
 		path := filepath.Join(t.TempDir(), "theora.json")
 		if err := os.WriteFile(path, original, 0600); err != nil {
