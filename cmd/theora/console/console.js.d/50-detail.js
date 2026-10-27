@@ -1,7 +1,7 @@
 Object.assign(state,{goalRequest:null});
 function revealDetail() {
  const panel=$('detail');
- $('page-detail').hidden=true;
+ paintPagePanel();
  panel.hidden=false;sizePanels();
  panel.scrollTop=0;
  if(panelRange().width<900)$('detail-back').focus({preventScroll:true});
