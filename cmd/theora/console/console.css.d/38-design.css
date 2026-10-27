@@ -136,7 +136,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-queue-actions{display:flex;justify-content:safe flex-end;gap:var(--sp-1);width:85%;min-width:0;max-width:100%;opacity:0}
 .design-user:is(:hover,:focus-within)>.design-queue-actions,.design-queue-actions[data-always]{opacity:1}
 .design-queue-actions[hidden]{display:none}
-.design-queue-actions button{border:0;background:transparent}
+.design-queue-actions button.small-label{border:0}
 .design-user[data-editing]>.design-bubble{outline:2px solid var(--accent-ring);outline-offset:2px}
 .design-delivery-icon{display:inline-flex;align-items:center;justify-content:center;color:var(--text-sub)}
 .design-delivery-icon.spinner svg,#design-stop[aria-busy=true] svg{animation:log-spin 1s linear infinite}
