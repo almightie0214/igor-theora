@@ -331,6 +331,32 @@ func consoleModelName(response codex.Response) string {
 	return fmt.Sprintf("%s/%s@%s", response.Provider, response.Model, response.Account)
 }
 
+func consoleServed(response codex.Response) []string {
+	if response.Model == "" {
+		return nil
+	}
+	names := append([]string(nil), response.Served...)
+	var keys []string
+	for key := range response.ModelHeaders {
+		if strings.EqualFold(key, "OpenAI-Model") {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		names = append(names, response.ModelHeaders[key]...)
+	}
+	var served []string
+	seen := map[string]bool{}
+	for _, name := range names {
+		if name != "" && name != response.Model && !seen[name] {
+			served = append(served, name)
+			seen[name] = true
+		}
+	}
+	return served
+}
+
 func consoleModelFields(row consoleRow, payload string) string {
 	code := lang.Current()
 	var response codex.Response
@@ -361,6 +387,9 @@ func consoleModelFields(row consoleRow, payload string) string {
 	}
 	row["model"] = consoleModelName(response)
 	row["usage"], row["usage_title"] = usage, title
+	if served := consoleServed(response); len(served) > 0 {
+		row["served"], row["requested_model"] = served, response.Model
+	}
 	if response.Refresh {
 		row["refresh"] = true
 		return ""

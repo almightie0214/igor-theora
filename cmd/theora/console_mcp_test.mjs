@@ -73,7 +73,7 @@ preset('fetch').click();await waitFor(()=>!!$('mcp-error').textContent&&!run('st
 assert.match($('mcp-error').textContent,/같은 이름/);assert.ok(row('github'));noSecrets();
 section().querySelector('summary').click();
 $('mcp-name').value='manual';$('mcp-command').value='runner --flag';$('mcp-url').value='';$('mcp-token').value='direct-token-unique';
-await add(section().querySelectorAll('[data-action="mcp-add"]').at(-1),{name:'manual',command:'runner --flag',url:'',token:'direct-token-unique'},'manual');
+await add(section().querySelectorAll('[data-action="mcp-add"]').at(-1),{name:'manual',command:'runner --flag',url:'',token:'direct-token-unique',tools:''},'manual');
 assert.match(row('manual').textContent,/runner --flag/);assert.equal($('mcp-token').value,'');
 let count=calls.length;
 row('manual').querySelector('[data-action="mcp-delete"]').click();await flush();

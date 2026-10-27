@@ -36,6 +36,8 @@ func processChild(args []string) error {
 		return markChild(args)
 	case "killed":
 		return killChild()
+	case "pipe":
+		return pipeChild()
 	case "background":
 		data, err := os.ReadFile("input")
 		if err != nil {
@@ -53,16 +55,10 @@ func processChild(args []string) error {
 		fmt.Print("selector failed\n")
 		fmt.Fprint(os.Stderr, "selector stderr\n")
 		os.Exit(7)
-	case "tree", "open-tree", "hold-tree":
+	case "tree", "open-tree", "hold-tree", "pipe-tree", "hold-pipe":
 		return treeChild(args[0], args[1])
-	case "connected":
-		conn, err := net.Dial("tcp", args[1])
-		if err != nil {
-			return err
-		}
-		defer conn.Close()
-		_, err = io.Copy(io.Discard, conn)
-		return err
+	case "connected", "pipe-connected":
+		return connectedChild(args[0], args[1])
 	case "delay":
 		return delayChild(args[1])
 	case "output":
@@ -118,19 +114,66 @@ func killChild() error {
 }
 
 func treeChild(mode, address string) error {
-	argv := childArgs("connected", address)
+	child := "connected"
+	if mode == "pipe-tree" || mode == "hold-pipe" {
+		child = "pipe-connected"
+	}
+	argv := childArgs(child, address)
 	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if mode == "tree" {
 		return cmd.Run()
 	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	if mode == "hold-pipe" {
+		return cmd.Wait()
+	}
 	if mode == "hold-tree" {
 		<-make(chan struct{})
 	}
 	return nil
+}
+
+func pipeChild() error {
+	data, err := os.ReadFile("input")
+	if err != nil {
+		return err
+	}
+	for {
+		var message string
+		_, err = fmt.Fscan(os.Stdin, &message)
+		if errors.Is(err, io.EOF) {
+			_, err = fmt.Fprint(os.Stderr, "stderr")
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		if _, err = fmt.Fprintf(os.Stdout, "%s|%s|%s|%s|%s\n", data, os.Getenv("PIPE_VALUE"), os.Getenv("SECRET"), os.Getenv("PARENT_ONLY"), message); err != nil {
+			return err
+		}
+	}
+}
+
+func connectedChild(mode, address string) error {
+	conn, err := net.Dial("tcp", address)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if mode == "pipe-connected" {
+		var value string
+		if _, err := fmt.Fscan(os.Stdin, &value); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintln(os.Stdout, value); err != nil {
+			return err
+		}
+	}
+	_, err = io.Copy(io.Discard, conn)
+	return err
 }
 
 func markChild(args []string) error {
@@ -374,9 +417,12 @@ func TestGateProcess(t *testing.T) {
 	}
 	t.Run("desktop", checkDesktopStop)
 	t.Run("background output", checkBackgroundOutput)
+	t.Run("pipe output", checkPipeOutput)
 	for _, mode := range []string{"stop", "cancel", "early"} {
 		t.Run("background "+mode, func(t *testing.T) { checkBackgroundTree(t, mode) })
+		t.Run("pipe "+mode, func(t *testing.T) { checkPipeTree(t, mode) })
 	}
+	t.Run("pipe invalid", checkPipeInvalid)
 	t.Run("background invalid", func(t *testing.T) {
 		for _, argv := range [][]string{nil, {""}, {filepath.Join(t.TempDir(), "absent")}} {
 			if b, err := Start(context.Background(), t.TempDir(), argv, nil, nil); err == nil || b != nil {
@@ -394,6 +440,135 @@ func TestGateProcess(t *testing.T) {
 			t.Fatal("ran after deadline", err)
 		}
 	})
+}
+
+func checkPipeOutput(t *testing.T) {
+	t.Setenv("PIPE_VALUE", "parent")
+	t.Setenv("SECRET", "host-secret")
+	t.Setenv("PARENT_ONLY", "not-supplied")
+	for _, tc := range []struct {
+		name   string
+		env    []string
+		value  string
+		secret string
+	}{
+		{"supplied", []string{"PIPE_VALUE=configured", "SECRET=selected"}, "configured", "selected"},
+		{"empty", nil, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "input"), []byte("cwd"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := processContext(t)
+			defer cancel()
+			var stderr bytes.Buffer
+			b, stdin, stdout, err := StartPipe(ctx, dir, childArgs("pipe"), tc.env, &stderr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer b.Stop()
+			defer stdin.Close()
+			defer stdout.Close()
+			for _, message := range []string{"first", "second"} {
+				checkPipeRoundTrip(t, stdin, stdout, message, "cwd|"+tc.value+"|"+tc.secret+"||"+message)
+			}
+			if err := stdin.Close(); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-b.Done():
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if stderr.String() != "stderr" {
+				t.Fatalf("stderr = %q", stderr.String())
+			}
+			if err := b.Stop(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func checkPipeRoundTrip(t *testing.T, stdin io.Writer, stdout io.Reader, message, want string) {
+	if _, err := fmt.Fprintln(stdin, message); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if _, err := fmt.Fscan(stdout, &got); err != nil || got != want {
+		t.Fatalf("pipe response = %q, err = %v, want %q", got, err, want)
+	}
+}
+
+func checkPipeInvalid(t *testing.T) {
+	for _, argv := range [][]string{nil, {""}, {filepath.Join(t.TempDir(), "absent")}} {
+		b, stdin, stdout, err := StartPipe(context.Background(), t.TempDir(), argv, nil, nil)
+		if err == nil || b != nil || stdin != nil || stdout != nil {
+			t.Fatalf("StartPipe(%q) = %v, %v, %v, %v", argv, b, stdin, stdout, err)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	b, stdin, stdout, err := StartPipe(ctx, t.TempDir(), childArgs("pipe"), nil, nil)
+	if !errors.Is(err, context.Canceled) || b != nil || stdin != nil || stdout != nil {
+		t.Fatalf("canceled StartPipe = %v, %v, %v, %v", b, stdin, stdout, err)
+	}
+}
+
+func checkPipeTree(t *testing.T, mode string) {
+	ctx, cancel := processContext(t)
+	defer cancel()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	end := context.AfterFunc(ctx, func() { listener.Close() })
+	defer end()
+	child := "hold-pipe"
+	if mode == "early" {
+		child = "pipe-tree"
+	}
+	b, stdin, stdout, err := StartPipe(ctx, t.TempDir(), childArgs(child, listener.Addr().String()), os.Environ(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Stop()
+	defer stdin.Close()
+	defer stdout.Close()
+	conn, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if deadline, ok := t.Deadline(); ok {
+		if err := conn.SetReadDeadline(deadline); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if mode == "early" {
+		select {
+		case <-b.Done():
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	checkPipeRoundTrip(t, stdin, stdout, "grandchild", "grandchild")
+	if mode == "cancel" {
+		cancel()
+		<-b.Done()
+	}
+	if err := b.Stop(); err != nil {
+		t.Fatalf("Stop = %v", err)
+	}
+	checkDisconnected(t, conn)
+	if data, err := io.ReadAll(stdout); err != nil || strings.TrimSpace(string(data)) != "" {
+		t.Fatalf("stdout after Stop = %q, %v", data, err)
+	}
+	if err := b.Stop(); err != nil {
+		t.Fatalf("second Stop = %v", err)
+	}
 }
 
 func checkBackgroundOutput(t *testing.T) {

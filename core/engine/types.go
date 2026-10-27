@@ -103,6 +103,7 @@ type Git interface {
 	WikiWorktree(context.Context, string) (map[string]gitops.WikiFile, error)
 	WikiHistory(context.Context, string) (map[string]bool, string, error)
 	CommitWiki(context.Context, string, string, int64, []string) (string, error)
+	ReleaseWiki(context.Context, int64) error
 	CherryPickWiki(context.Context, string, string) (string, error)
 	AddWorktree(context.Context, string, string, string) error
 	CheckoutDetached(context.Context, string, string) error
@@ -242,6 +243,7 @@ type Deps struct {
 	Screenshot      func(context.Context, string, string, int, int) error
 	// Tests replace process launch; production uses gate.Start.
 	startCheckProcess func(context.Context, string, []string, map[string]string, io.Writer) (checkProcess, error)
+	startMCPCommand   func(context.Context, []string, []string) (io.WriteCloser, io.ReadCloser, func() error, error)
 	// AfterTick observes completed ticks; it does not participate in scheduling.
 	AfterTick    func()
 	StateChanged func()
@@ -264,6 +266,7 @@ type job struct {
 	mu        sync.Mutex
 	last      attemptRun
 	switching bool // guarded by mu and the engine's stageMu
+	held      bool // guarded by mu and the engine's stageMu
 	userStop  bool // set under stageMu and mu; scheduler reads under Engine.mu
 }
 
@@ -310,6 +313,7 @@ type Engine struct {
 	taskCaches              map[taskKey]*taskCacheWorker
 	retro                   *backgroundJob
 	check                   *backgroundJob
+	grade                   *backgroundJob
 	wiki                    *backgroundJob
 	cardSync                *backgroundJob
 	cardMu                  sync.Mutex
@@ -346,6 +350,7 @@ type Engine struct {
 	skippedHead             string
 	building                *buildJob
 	switching               *buildReady
+	switchPending           chan struct{} // closed once when a standalone candidate is ready
 	// After an inherit merge selects the incorporated head, and before that head is recorded as the prepare base.
 	afterSelectedHead func(ctx context.Context, head string)
 	// Test hook before the automatic compare-and-set.
@@ -356,6 +361,24 @@ type Engine struct {
 	beforeAttempt func()
 	// Test hook after priority planning and before durable revalidation.
 	beforePriorityPause func()
+}
+
+// The slot inventory is shared by collection, shutdown and safe binary switching.
+func (e *Engine) backgroundSlots() []**backgroundJob {
+	return []**backgroundJob{&e.brief, &e.cardSync, &e.retro, &e.check, &e.grade, &e.wiki, &e.maestro, &e.approved, &e.goalReview, &e.curator}
+}
+
+func (e *Engine) backgroundWorkers() []*backgroundJob {
+	var workers []*backgroundJob
+	for _, slot := range e.backgroundSlots() {
+		if *slot != nil {
+			workers = append(workers, *slot)
+		}
+	}
+	for _, worker := range e.designers {
+		workers = append(workers, worker)
+	}
+	return workers
 }
 
 func New(deps Deps) *Engine {
@@ -381,7 +404,7 @@ func New(deps Deps) *Engine {
 	if deps.ApprovedCommand == nil {
 		deps.ApprovedCommand = gate.RunCommand
 	}
-	return &Engine{deps: deps, lockLessons: codex.LockFile, wake: make(chan struct{}, 1), curateDue: make(chan struct{}, 1), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
+	return &Engine{deps: deps, lockLessons: codex.LockFile, wake: make(chan struct{}, 1), curateDue: make(chan struct{}, 1), switchPending: make(chan struct{}), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
 		ctl: control{mode: store.ControlRunning}, state: runState{HostState: HostState{BinaryRevision: deps.Revision(), ColdDone: deps.ColdDone}}}
 }
 

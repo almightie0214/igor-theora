@@ -37,7 +37,8 @@ proto.matches=function(selector){return selector.split(',').some(part=>{
  if(s.includes(':checked')&&!this.checked)return false;
  return baseMatch.call(this,s.replace(/:last-child|:not\(:disabled\)|:not\(\[hidden\]\)|:checked/g,'').replace(/\[([\w-]+)=([^"\]]+)\]/g,'[$1="$2"]'));
 });};
-proto.insertBefore=function(node,next){node.remove();node.parent=this;this.children.splice(next?this.children.indexOf(next):this.children.length,0,node);};
+// Browsers drop capture held by a moved node or anything inside it; lostpointercapture follows at the next pointer event.
+proto.insertBefore=function(node,next){for(const [id,owner] of pendingCapture)if(node.contains(owner))pendingCapture.delete(id);node.remove();node.parent=this;this.children.splice(next?this.children.indexOf(next):this.children.length,0,node);};
 proto.showModal=function(){this.open=true;};proto.close=function(value=''){this.open=false;this.returnValue=value;this.onclose?.();for(const fn of this.handlers.close||[])fn();};
 const pointerCapture=new Map(), pendingCapture=new Map();
 proto.setPointerCapture=function(id){pendingCapture.set(id,this);};
@@ -119,7 +120,7 @@ async function openAccounts(){await move('/settings/accounts');await run('refres
 async function installSettings(){run(`
  const settingsFetch=fetch, settingsPosts=[], settingsReplies=[], settingsReads=[], settingsTimers=new Map();let settingsTimerID=0,settingsTick=0;
  setTimeout=(fn,ms)=>{const id=++settingsTimerID;settingsTimers.set(id,{fn,at:settingsTick+ms});return id;};clearTimeout=id=>settingsTimers.delete(id);
- let settingsHold=false,settingsRelease,settingsStatus=200,settingsRoleError='roles.implementer[0]: invalid model',settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease,cacheReads=[],cacheHold=false,cachePending=[],cacheFail=false,cacheEmpty=false,cacheSince='2026-10-20T00:00:00Z',cacheTag=0;
+ let settingsHold=false,settingsRelease,settingsJudgeReplyHold=false,settingsJudgeReplyRelease,settingsStatus=200,settingsRoleError='roles.implementer[0]: invalid model',settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,modelsFail=false,settingsReadHold=false,settingsReadRelease,cacheReads=[],cacheHold=false,cachePending=[],cacheFail=false,cacheEmpty=false,cacheSince='2026-10-20T00:00:00Z',cacheTag=0;
  let measureHold=false,measureRelease,measureReply={};
  const measure={reply:value=>measureReply=value,hold:on=>{measureHold=on;}};
  // Each read carries the tag from when it started, so a test can tell which reply painted.
@@ -131,12 +132,18 @@ async function installSettings(){run(`
  ]});
  const target=(provider,model)=>({provider,model,effort:'high',service_tier:'default'});
  const settingsObjects={};
- const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2,compaction_percent:50},cache:{chat_minutes:10},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],maestro:[target('codex','sol')],briefer:[target('codex','sol')],curator:[],retro:[],checker:[]},roles_inherited:{maestro:'implementer',briefer:'maestro'}};
+ const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2,compaction_percent:50},cache:{chat_minutes:10},judge:{key:false,enabled:true,mode:'jev',provider:'typesafe',model:'jev-preview',url:'',console_url:'https://typesafe.invalid/',ready:false,unused:['lessons','relevant_files','memory','assistant_review','assistant_detect','uicheck']},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],maestro:[target('codex','sol')],briefer:[target('codex','sol')],curator:[],retro:[],checker:[]},roles_inherited:{maestro:'implementer',briefer:'maestro'}};
  const modelCatalog={codex:[{id:'sol',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'unknown',provider_tokens:0,context_tokens:0,listed:true},{id:'tabled',provider_tokens:0,context_tokens:1000000,listed:true},{id:'retired',provider_tokens:0,context_tokens:0,listed:false}],claude:[{id:'a',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]}],xai:[{id:'x',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','high']}],status:{codex:{ok:true},claude:{ok:false,error:'lookup failed'},xai:{ok:true}}};
  // /api/settings carries the saved selection and its stored capabilities, not the live lookup.
  settingsServer.models={codex:[{id:'sol',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'tabled',context_tokens:0,listed:true}],claude:[{id:'a',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]},{id:'retained',context_tokens:234567,listed:true,reasoning_efforts:['high','max'],service_tiers:[]}],xai:[{id:'x',context_tokens:100,listed:true,reasoning_efforts:['low','high']}]};
  settingsServer.models_shown.push('claude:retained');
  modelCatalog.claude.push({id:'retained',provider_tokens:0,context_tokens:0,listed:true,capability_lookup_failed:true});
+ const settingsJudgeState=()=>{
+  const j=settingsServer.judge;
+  j.ready=j.enabled&&(j.mode==='jev'?j.key:j.mode==='local'||settingsServer.accounts.some(a=>a.provider===j.provider&&a.connected));
+  j.unused=!j.ready?['lessons','relevant_files','memory','assistant_review','assistant_detect','uicheck']:j.mode==='jev'?[]:['assistant_review','assistant_detect','uicheck'];
+  return j;
+ };
  fetch=async(path,options={})=>{
   const url=new URL(path,location),reply=data=>({ok:true,status:200,json:async()=>JSON.parse(JSON.stringify(data)),text:async()=>JSON.stringify(data)});
   if(options.method==='POST'){
@@ -160,11 +167,19 @@ async function installSettings(){run(`
      }
     }
    }
-   settingsReplies.push(status);settingsServer.revision='r'+(++settingsRevision);
-   return {ok:status===200,status,text:async()=>JSON.stringify(status===200?{revision:settingsServer.revision,roles:settingsServer.roles,roles_inherited:settingsServer.roles_inherited}:{error:url.pathname==='/settings/roles'?settingsRoleError:'test refusal'})};
+   if(status===200&&url.pathname==='/judge/settings'){
+    if(body.revision!==settingsServer.revision)status=409;
+    else settingsServer.judge={...settingsServer.judge,mode:body.mode,provider:body.provider||'typesafe',model:body.model||'jev-preview',url:body.url||''};
+   }
+   if(status===200&&url.pathname==='/judge/enabled')settingsServer.judge.enabled=body.enabled;
+   const j=settingsJudgeState();
+   settingsReplies.push(status);if(status===200)settingsServer.revision='r'+(++settingsRevision);
+   const result=JSON.stringify(status===200?{revision:settingsServer.revision,roles:settingsServer.roles,roles_inherited:settingsServer.roles_inherited,...(url.pathname==='/judge/settings'?{judge:j}:{})}:{error:url.pathname==='/settings/roles'?settingsRoleError:'test refusal'});
+   if(url.pathname==='/judge/settings'&&status===200&&settingsJudgeReplyHold)await new Promise(resolve=>settingsJudgeReplyRelease=resolve);
+   return {ok:status===200,status,text:async()=>result};
   }
-  if(url.pathname==='/api/settings'){settingsReads.push(url.pathname+url.search);if(settingsReadHold)await new Promise(resolve=>settingsReadRelease=resolve);return reply(settingsServer);}
-  if(url.pathname==='/api/settings/models'){modelsReads++;if(modelsHold)await new Promise(resolve=>modelsRelease=resolve);return reply(modelCatalog);}
+  if(url.pathname==='/api/settings'){settingsReads.push(url.pathname+url.search);settingsJudgeState();const snapshot=JSON.parse(JSON.stringify(settingsServer));if(settingsReadHold)await new Promise(resolve=>settingsReadRelease=resolve);return reply(snapshot);}
+  if(url.pathname==='/api/settings/models'){const fail=modelsFail;modelsReads++;if(modelsHold)await new Promise(resolve=>modelsRelease=resolve);if(fail)throw new Error('model list unavailable');return reply(modelCatalog);}
   if(url.pathname==='/api/settings/cache'){
    const request={tag:cacheTag,fail:cacheFail,body:cacheServer(cacheTag)};cacheReads.push(url.search);
    if(cacheHold){cachePending.push(request);await new Promise(resolve=>request.release=resolve);}

@@ -44,13 +44,15 @@ func (e *Engine) pendingWiki(ctx context.Context, completed map[string]bool) (*s
 		if err != nil {
 			return nil, err
 		}
-		if note.Commit == "" || note.Dropped {
+		if note.Commit == "" {
 			continue
 		}
-		for _, goal := range note.Goals {
-			if !completed[goal] {
-				return &run, nil
-			}
+		if !note.Dropped && slices.ContainsFunc(note.Goals, func(goal string) bool { return !completed[goal] }) {
+			return &run, nil
+		}
+		// DB notes cannot keep Git objects alive; release only after a terminal verdict.
+		if err := e.deps.Git.ReleaseWiki(ctx, run.ID); err != nil {
+			return nil, err
 		}
 	}
 	return nil, nil
@@ -130,6 +132,9 @@ func (e *Engine) runWiki(ctx context.Context, a *attemptState, spec agent.Spec, 
 	}
 	cleanCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	err = errors.Join(err, e.removeTaskTree(cleanCtx, a.worktree, ""))
+	if err != nil || ctx.Err() != nil {
+		err = errors.Join(err, e.deps.Git.ReleaseWiki(cleanCtx, a.runID))
+	}
 	cancel()
 	if ctx.Err() != nil {
 		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: errors.Join(ctx.Err(), err)}
@@ -251,6 +256,11 @@ func (e *Engine) resetWiki(ctx context.Context) error {
 	for _, run := range runs {
 		if run.Status == "running" {
 			if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, run.Usage, e.deps.Clock.Now()); err != nil && !errors.Is(err, store.ErrRunAlreadyFinished) {
+				return err
+			}
+		}
+		if run.Status != "succeeded" {
+			if err := e.deps.Git.ReleaseWiki(ctx, run.ID); err != nil {
 				return err
 			}
 		}

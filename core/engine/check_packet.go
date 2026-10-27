@@ -170,7 +170,16 @@ func (e *Engine) checkLook(tree, dir, origin, temp string) (func(context.Context
 		}
 		var data codex.Image
 		var err error
-		if args.URL != "" {
+		if args.Image != nil {
+			ext := ""
+			switch args.Image.Mime {
+			case "image/png":
+				ext = ".png"
+			case "image/jpeg":
+				ext = ".jpg"
+			}
+			data, err = checkImage(args.Image.Data, ext)
+		} else if args.URL != "" {
 			name := filepath.Join(dir, fmt.Sprintf("look-%d.png", len(seen)+1))
 			data, err = e.checkCapture(ctx, origin, name, args)
 		} else {

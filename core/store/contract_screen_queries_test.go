@@ -15,6 +15,8 @@ func TestScreenQueries(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"ScreenEventsCursor", checkScreenEventsCursor},
+		{"ScreenResponseProjection", checkScreenResponseProjection},
+		{"ScreenResponseInputs", checkScreenResponseInputs},
 		{"ScreenRunsHeaders", checkScreenRunsHeaders},
 		{"ScreenReadCanceled", checkScreenReadCanceled},
 	} {
@@ -51,10 +53,96 @@ func checkScreenEventsCursor(t *testing.T) {
 	if events[0].RunID != b || events[1].RunID != a {
 		t.Fatal(events)
 	}
+	got := []string{events[1].Kind, events[1].Payload, events[2].Kind, events[2].Payload}
+	if !reflect.DeepEqual(got, []string{"note", `{"question":"next"}`, "note", `{"question":"next"}`}) {
+		t.Fatalf("notes: %v", got)
+	}
 	checkScreenRequest(t, events[0].Payload)
 	none, err := reader.ScreenEvents(ctx, 5)
 	if err != nil || len(none) != 0 {
 		t.Fatalf("%+v %v", none, err)
+	}
+}
+
+func checkScreenResponseProjection(t *testing.T) {
+	reader, writer, _, run, _ := newTaskLogPair(t)
+	ctx := t.Context()
+	seq, err := reader.ScreenLastSeq(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"Provider":"codex","Model":"A","Account":"main","Served":["B","A"],` +
+		`"ModelHeaders":{"OpenAI-Model":["B","A"],"X-Models-Etag":["etag"]},` +
+		`"Cache":{"PrevInput":123,"Extra":{"a":true}},"Refresh":true,` +
+		`"Usage":{"Input":150,"CachedInput":100,"Output":3},"Extra":{"unknown":[null,9007199254740993],"duplicate":1,"duplicate":2},` +
+		`"Items":[{"type":"message","role":"assistant","content":[{"text":"` + strings.Repeat("가", 100) + `"},{"text":"` + strings.Repeat("나", 80) + `"}]},` +
+		`{"type":"reasoning","secret":"hidden"},{"type":"function_call","name":"run","arguments":"long"}]}`
+	if err := writer.AppendEvent(ctx, run, "model_response", payload, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	events, err := reader.ScreenEvents(ctx, seq)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("projection events=%+v err=%v", events, err)
+	}
+	var original, projected map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(payload), &original); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(events[0].Payload), &projected); err != nil {
+		t.Fatal(err)
+	}
+	wantItems := `[{"type":"message","content":[{"text":"` + strings.Repeat("가", 100) + strings.Repeat("나", 61) + `"}]},` +
+		`{"type":"function_call","content":[{"text":null}]}]`
+	if string(projected["Items"]) != wantItems {
+		t.Fatalf("items=%s want=%s", projected["Items"], wantItems)
+	}
+	delete(original, "Items")
+	delete(projected, "Items")
+	if !reflect.DeepEqual(projected, original) {
+		t.Fatalf("projection fields=%s; original=%s", events[0].Payload, payload)
+	}
+	stored, err := reader.Events(ctx, run)
+	if err != nil || len(stored) == 0 || stored[len(stored)-1].Payload != payload {
+		t.Fatalf("stored events=%+v err=%v", stored, err)
+	}
+}
+
+func checkScreenResponseInputs(t *testing.T) {
+	reader, writer, _, run, _ := newTaskLogPair(t)
+	ctx := t.Context()
+	cases := []struct{ name, payload, want string }{
+		{"missing", `{"Model":"m"}`, `{"Model":"m"}`},
+		{"null", `{"Items":null,"Model":"m"}`, `{"Items":null,"Model":"m"}`},
+		{"empty", `{"Items":[],"Model":"m"}`, `{"Items":[],"Model":"m"}`},
+		{"not array", `{"Items":"invalid","Model":"m"}`, `{"Items":"invalid","Model":"m"}`},
+		{"non-object", `[]`, `[]`},
+		{"invalid JSON", `{"Items":[`, `{"Items":[`},
+		{"invalid items", `{"Items":["bad",42,null,{"type":"message","content":["bad",{"text":"ok"}]},{"type":"function_call"}]}`,
+			`{"Items":[{"type":"message","content":[{"text":"ok"}]},{"type":"function_call","content":[{"text":null}]}]}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			seq, err := reader.ScreenLastSeq(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			payload := tc.payload
+			if !json.Valid([]byte(payload)) {
+				payload = `{}`
+			}
+			if err := writer.AppendEvent(ctx, run, "model_response", payload, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if payload != tc.payload {
+				if _, err := writer.db.ExecContext(ctx, `UPDATE events SET payload=? WHERE seq=?`, tc.payload, seq+1); err != nil {
+					t.Fatal(err)
+				}
+			}
+			events, err := reader.ScreenEvents(ctx, seq)
+			if err != nil || len(events) != 1 || events[0].Payload != tc.want {
+				t.Fatalf("events=%+v err=%v, want=%s", events, err, tc.want)
+			}
+		})
 	}
 }
 

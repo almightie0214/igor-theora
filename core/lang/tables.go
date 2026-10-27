@@ -56,7 +56,7 @@ func Table(code string) map[string]string { return table(tables, code) }
 
 func table(fsys fs.FS, code string) map[string]string {
 	result := map[string]string{}
-	if !valid(fsys, code) || code == "ko" {
+	if !valid(fsys, code) {
 		return result
 	}
 	names, err := fs.Glob(fsys, code+"/*.json")

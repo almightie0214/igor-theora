@@ -8,12 +8,24 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
+
+type hostSwitchAttempt struct {
+	hostSwitchFixture
+	checks []bool
+}
+
+func (p *hostSwitchAttempt) CanSwitch(ctx context.Context, forced bool) (bool, error) {
+	p.checks = append(p.checks, forced)
+	return p.hostSwitchFixture.CanSwitch(ctx)
+}
 
 func hostSwitchCheckLog(t *testing.T) {
 	t.Run("head changes while locking", hostSwitchHeadLog)
@@ -25,9 +37,11 @@ func hostSwitchCheckLog(t *testing.T) {
 		err             string
 	}{
 		{name: "empty", paths: []any{}, verdicts: []any{}, ready: true},
-		{name: "safe and unsafe", projects: []hostSwitchProject{{path: "one", engine: &hostSwitchFixture{safe: true}}, {path: "two", engine: &hostSwitchFixture{}}}, paths: []any{"one", "two"}, verdicts: []any{"safe", "unsafe"}},
-		{name: "query error", projects: []hostSwitchProject{{path: "one", engine: &hostSwitchFixture{err: errors.New("query failed")}}, {path: "two", engine: &hostSwitchFixture{safe: true}}}, paths: []any{"one", "two"}, verdicts: []any{"error: query failed"}, err: "query failed"},
-		{name: "deadline", projects: []hostSwitchProject{{path: "one", engine: &hostSwitchFixture{}}}, paths: []any{"one"}, verdicts: []any{}, forced: true, ready: true},
+		{name: "safe and unsafe", projects: []hostSwitchProject{{path: "one", engine: &hostSwitchAttempt{hostSwitchFixture: hostSwitchFixture{safe: true}}}, {path: "two", engine: &hostSwitchAttempt{}}}, paths: []any{"one", "two"}, verdicts: []any{"safe", "unsafe"}},
+		{name: "query error", projects: []hostSwitchProject{{path: "one", engine: &hostSwitchAttempt{hostSwitchFixture: hostSwitchFixture{err: errors.New("query failed")}}}, {path: "two", engine: &hostSwitchAttempt{hostSwitchFixture: hostSwitchFixture{safe: true}}}}, paths: []any{"one", "two"}, verdicts: []any{"error: query failed"}, err: "query failed"},
+		{name: "deadline safe", projects: []hostSwitchProject{{path: "one", engine: &hostSwitchAttempt{hostSwitchFixture: hostSwitchFixture{safe: true}}}, {path: "two", engine: &hostSwitchAttempt{hostSwitchFixture: hostSwitchFixture{safe: true}}}}, paths: []any{"one", "two"}, verdicts: []any{"safe", "safe"}, forced: true, ready: true},
+		{name: "deadline unsafe", projects: []hostSwitchProject{{path: "one", engine: &hostSwitchAttempt{}}, {path: "two", engine: &hostSwitchAttempt{hostSwitchFixture: hostSwitchFixture{safe: true}}}}, paths: []any{"one", "two"}, verdicts: []any{"unsafe", "safe"}, forced: true},
+		{name: "deadline query error", projects: []hostSwitchProject{{path: "one", engine: &hostSwitchAttempt{hostSwitchFixture: hostSwitchFixture{safe: true}}}, {path: "two", engine: &hostSwitchAttempt{hostSwitchFixture: hostSwitchFixture{err: errors.New("query failed")}}}}, paths: []any{"one", "two"}, verdicts: []any{"safe", "error: query failed"}, forced: true, err: "query failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logs := &hostLogBuffer{}
@@ -46,6 +60,12 @@ func hostSwitchCheckLog(t *testing.T) {
 			}
 			if err != nil && err.Error() != tc.err {
 				t.Fatal(err)
+			}
+			for _, project := range tc.projects[:len(tc.verdicts)] {
+				checks := project.engine.(*hostSwitchAttempt).checks
+				if len(checks) != 1 || checks[0] != tc.forced {
+					t.Fatal("incorrect forced checks", project.path, checks)
+				}
 			}
 			rows := logs.records(t)
 			pending := hostLogIndex(t, rows, -1, map[string]any{"msg": "switch pending", "head": "next", "source": "source", "since": "2026-01-01T00:00:00Z", "level": "INFO"})
@@ -72,7 +92,7 @@ func hostSwitchCheckLog(t *testing.T) {
 }
 
 type hostSwitchWait struct {
-	hostSwitchFixture
+	hostSwitchAttempt
 	locking chan struct{}
 	proceed chan struct{}
 }
@@ -80,7 +100,7 @@ type hostSwitchWait struct {
 func (p *hostSwitchWait) LockSwitch() {
 	close(p.locking)
 	<-p.proceed
-	p.hostSwitchFixture.LockSwitch()
+	p.hostSwitchAttempt.LockSwitch()
 }
 
 func hostSwitchHeadLog(t *testing.T) {
@@ -91,7 +111,7 @@ func hostSwitchHeadLog(t *testing.T) {
 	r.setSource("source")
 	source := r.project("source")
 	source.Ready("first")
-	p := &hostSwitchWait{hostSwitchFixture: hostSwitchFixture{safe: true}, locking: make(chan struct{}), proceed: make(chan struct{}, 1)}
+	p := &hostSwitchWait{hostSwitchAttempt: hostSwitchAttempt{hostSwitchFixture: hostSwitchFixture{safe: true}}, locking: make(chan struct{}), proceed: make(chan struct{}, 1)}
 	defer close(p.proceed)
 	done := make(chan error, 1)
 	go func() {
@@ -165,7 +185,7 @@ func hostCancelledCandidate(t *testing.T) {
 	for _, joined := range []bool{false, true} {
 		ctx, cancel := context.WithCancel(contractContext(t))
 		r := hostReplace{pending: true, since: at, now: func() time.Time { return at }}
-		x := &hostSwitchFixture{safe: true}
+		x := &hostSwitchAttempt{hostSwitchFixture: hostSwitchFixture{safe: true}}
 		projects := []hostSwitchProject{{path: "x", engine: x}}
 		if joined {
 			projects = nil
@@ -211,7 +231,7 @@ func hostExternalOutcomes(t *testing.T) {
 			if !deadline.Equal(at.Add(3*time.Minute)) || h.replace.source != "" {
 				t.Fatal("source-free candidate lacks deadline", deadline)
 			}
-			p := &hostSwitchFixture{}
+			p := &hostSwitchAttempt{}
 			ready, err := h.replace.decide(ctx, []hostSwitchProject{{engine: p}})
 			designOK(t, err)
 			if ready || p.cancelled {
@@ -225,8 +245,14 @@ func hostExternalOutcomes(t *testing.T) {
 			at = deadline
 			ready, err = h.replace.decide(ctx, []hostSwitchProject{{engine: p}})
 			designOK(t, err)
+			if ready || p.cancelled {
+				t.Fatal("external deadline interrupted unsafe work")
+			}
+			p.safe = true
+			ready, err = h.replace.decide(ctx, []hostSwitchProject{{engine: p}})
+			designOK(t, err)
 			if !ready || !p.cancelled {
-				t.Fatal("external deadline did not force switch")
+				t.Fatal("external deadline did not switch after work became safe")
 			}
 		})
 	}
@@ -458,7 +484,292 @@ func hostRejectedOffers(t *testing.T) {
 	}
 }
 
+type hostBlockedGit struct {
+	hostGit
+	entered chan struct{}
+}
+
+func (g hostBlockedGit) AddWorktree(ctx context.Context, _, _, _ string) error {
+	close(g.entered)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+type hostLoopClock struct {
+	chatWriteClock
+	armed, waiting, proceed chan struct{}
+}
+
+func (c *hostLoopClock) Now() time.Time {
+	select {
+	case <-c.armed:
+		close(c.waiting)
+		<-c.proceed
+	default:
+	}
+	return c.at
+}
+
+type hostCheckWriter struct {
+	logs          *hostLogBuffer
+	armed, checks chan struct{}
+	first         bool
+}
+
+func (w *hostCheckWriter) Write(data []byte) (int, error) {
+	n, err := w.logs.Write(data)
+	if strings.Contains(string(data), `"msg":"switch check"`) {
+		if !w.first {
+			w.first = true
+			w.armed <- struct{}{}
+		}
+		select {
+		case w.checks <- struct{}{}:
+		default:
+		}
+	}
+	return n, err
+}
+
+func hostDeadlineTimer(t *testing.T) {
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	h := &engineHost{clock: chatWriteClock{at: at}}
+	h.replace.since = at
+	delay := at.Add(3 * time.Minute).Sub(at)
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	for _, tc := range []struct {
+		name             string
+		pending, checked bool
+		elapsed          time.Duration
+		timer, due       bool
+	}{
+		{"no pending", false, false, 0, false, false},
+		{"future", true, false, time.Minute, true, false},
+		{"deadline before check", true, false, 3 * time.Minute, false, true},
+		{"deadline checked", true, true, 3 * time.Minute, false, false},
+		{"past deadline checked", true, true, 4 * time.Minute, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h.replace.pending, h.replace.forcedChecked = tc.pending, tc.checked
+			h.clock = chatWriteClock{at: at.Add(tc.elapsed)}
+			deadline, due := h.switchDeadline(timer)
+			if (deadline != nil) != tc.timer || due != tc.due {
+				t.Fatal("incorrect deadline wait", deadline != nil, due, tc.timer, tc.due)
+			}
+			timer.Stop()
+		})
+	}
+}
+
+func hostDeadlineLoop(t *testing.T) {
+	h, model := newHostFixture(t)
+	parent := contractContext(t)
+	ctx, cancel := context.WithCancel(parent)
+	entry := hostEntry(t, "busy")
+	hostSelectedTask(t, entry, "g")
+	hostRegistry(t, entry)
+	designOK(t, h.loadSettings(ctx))
+	key := strings.ToLower(entry.Path)
+	h.include(ctx, key, entry)
+	p := h.projects[key]
+	entered := make(chan struct{})
+	p.deps.Git = hostBlockedGit{hostGit: p.deps.Git.(hostGit), entered: entered}
+	p.engine = engine.New(p.deps)
+	at := time.Date(2026, 1, 1, 0, 3, 0, 0, time.UTC)
+	clock := &hostLoopClock{chatWriteClock: chatWriteClock{at: at}, armed: make(chan struct{}, 1), waiting: make(chan struct{}), proceed: make(chan struct{})}
+	h.clock = clock
+	writer := &hostCheckWriter{logs: model.logs, armed: clock.armed, checks: make(chan struct{}, 1)}
+	h.replace.logger = slog.New(slog.NewJSONHandler(writer, nil))
+	h.replace.now = func() time.Time { return at }
+	done := make(chan error, 1)
+	go func() { done <- h.Run(ctx) }()
+	defer func() {
+		select {
+		case <-clock.proceed:
+		default:
+			close(clock.proceed)
+		}
+		cancel()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Error("host did not stop cleanly", err)
+			}
+		case <-parent.Done():
+			t.Error("host did not join")
+		}
+	}()
+	awaitSignal(t, entered)
+	h.replace.mu.Lock()
+	h.replace.pending, h.replace.head, h.replace.since = true, "next", at.Add(-3*time.Minute)
+	h.replace.mu.Unlock()
+	h.signal()
+	awaitSignal(t, writer.checks)
+	awaitSignal(t, clock.waiting)
+	rows := model.logs.records(t)
+	first := hostLogIndex(t, rows, -1, map[string]any{"msg": "switch check", "forced": true, "ready": false, "projects": []any{entry.Path}, "verdicts": []any{"unsafe"}})
+	for _, row := range rows[first+1:] {
+		if row["msg"] == "switch check" {
+			t.Fatal("host repeated the check before a signal", rows)
+		}
+	}
+	h.signal()
+	close(clock.proceed)
+	awaitSignal(t, writer.checks)
+	select {
+	case <-h.notice:
+		t.Fatal("forced recheck did not wait for the signal")
+	default:
+	}
+	rows = model.logs.records(t)
+	hostLogIndex(t, rows, first, map[string]any{"msg": "switch check", "forced": true, "ready": false, "projects": []any{entry.Path}, "verdicts": []any{"unsafe"}})
+}
+
+type hostDeadlineClock struct {
+	chatWriteClock
+	mu sync.Mutex
+	at time.Time
+}
+
+func (c *hostDeadlineClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.at
+}
+
+func (c *hostDeadlineClock) set(at time.Time) {
+	c.mu.Lock()
+	c.at = at
+	c.mu.Unlock()
+}
+
+type hostDeadlineGit struct {
+	hostSourceGit
+	mu               sync.Mutex
+	armed            bool
+	entered, release chan struct{}
+}
+
+func (g *hostDeadlineGit) RefHead(ctx context.Context, ref string) (string, error) {
+	g.mu.Lock()
+	armed := g.armed
+	g.armed = false
+	g.mu.Unlock()
+	if armed {
+		close(g.entered)
+		select {
+		case <-g.release:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	return g.hostSourceGit.RefHead(ctx, ref)
+}
+
+func hostDeadlineDuringCheck(t *testing.T) {
+	h, model, entry := hostShutdownFixture(t)
+	ctx, cancel := context.WithCancel(contractContext(t))
+	defer cancel()
+	designOK(t, h.loadSettings(ctx))
+	key := strings.ToLower(entry.Path)
+	h.include(ctx, key, entry)
+	p := h.projects[key]
+	g := &hostDeadlineGit{hostSourceGit: p.deps.Git.(hostSourceGit), entered: make(chan struct{}), release: make(chan struct{})}
+	p.deps.Git = g
+	ticked, proceed := make(chan struct{}, 1), make(chan struct{})
+	afterTick := p.deps.AfterTick
+	p.deps.AfterTick = func() {
+		select {
+		case ticked <- struct{}{}:
+		default:
+		}
+		<-proceed
+		afterTick()
+	}
+	p.engine = engine.New(p.deps)
+	h.replace.setSource(key)
+	h.candidateChecked = true
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	clock := &hostDeadlineClock{at: start.Add(2 * time.Minute)}
+	normalStarted := make(chan struct{}, 1)
+	h.clock = clock
+	h.replace.now = func() time.Time {
+		select {
+		case normalStarted <- struct{}{}:
+		default:
+		}
+		return clock.Now()
+	}
+	writer := &hostCheckWriter{logs: model.logs, armed: make(chan struct{}, 1), checks: make(chan struct{}, 1)}
+	h.replace.logger = slog.New(slog.NewJSONHandler(writer, nil))
+	done, joined := make(chan error, 1), make(chan struct{})
+	go func() { defer close(joined); done <- h.Run(ctx) }()
+	defer func() {
+		cancel()
+		model.stop()
+		select {
+		case <-proceed:
+		default:
+			close(proceed)
+		}
+		select {
+		case <-g.release:
+		default:
+			close(g.release)
+		}
+		awaitSignal(t, joined)
+	}()
+	hostCall(t, model.calls)
+	awaitSignal(t, ticked)
+	p.engine.LockSwitch()
+	locked := true
+	defer func() {
+		if locked {
+			p.engine.UnlockSwitch()
+		}
+	}()
+	h.replace.mu.Lock()
+	h.replace.pending, h.replace.head, h.replace.since = true, "next", start
+	h.replace.mu.Unlock()
+	h.signal()
+	awaitSignal(t, normalStarted)
+	g.mu.Lock()
+	g.armed = true
+	g.mu.Unlock()
+	p.engine.UnlockSwitch()
+	locked = false
+	awaitSignal(t, g.entered)
+	clock.set(start.Add(3 * time.Minute))
+	close(g.release)
+	awaitSignal(t, writer.checks)
+	rows := model.logs.records(t)
+	first := hostLogIndex(t, rows, -1, map[string]any{"msg": "switch check", "forced": false, "ready": false, "verdicts": []any{"unsafe"}})
+	select {
+	case <-model.cancelled:
+	case <-ctx.Done():
+		t.Fatal("deadline crossing did not cancel the read worker")
+	}
+	close(proceed)
+	model.stop()
+	select {
+	case err := <-done:
+		var restart *engine.ErrRestartInto
+		if !errors.As(err, &restart) {
+			t.Fatal("deadline crossed during a normal check did not switch", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("host did not finish switching")
+	}
+	rows = model.logs.records(t)
+	forced := hostLogIndex(t, rows, first, map[string]any{"msg": "switch check", "forced": true, "ready": true, "verdicts": []any{"safe"}})
+	hostLogIndex(t, rows, forced, map[string]any{"msg": "switch decided", "forced": true, "head": "next"})
+}
+
 func TestHostReplace(t *testing.T) {
+	t.Run("deadline during normal check", hostDeadlineDuringCheck)
+	t.Run("deadline timer", hostDeadlineTimer)
+	t.Run("deadline host loop waits for signal", hostDeadlineLoop)
 	t.Run("rejected candidate keeps host operating", hostRejectedOperating)
 	t.Run("rejected candidate new requests", hostRejectedOffers)
 	t.Run("external candidate during source startup", hostExternalStartup)
@@ -481,7 +792,8 @@ func TestHostReplace(t *testing.T) {
 	}{
 		{"unsafe waits", false, time.Minute, false, false},
 		{"all safe", true, time.Minute, false, true},
-		{"deadline", false, 3 * time.Minute, false, true},
+		{"deadline unsafe", false, 3 * time.Minute, false, false},
+		{"deadline safe", true, 3 * time.Minute, false, true},
 		{"query failure", true, time.Minute, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -500,7 +812,8 @@ func TestHostReplace(t *testing.T) {
 			if !a.Pending() || !b.Pending() || !deadline.Equal(r.deadline()) {
 				t.Fatal("pending not shared or deadline extended")
 			}
-			x, y := &hostSwitchFixture{safe: true}, &hostSwitchFixture{safe: tc.safe}
+			x := &hostSwitchAttempt{hostSwitchFixture: hostSwitchFixture{safe: true}}
+			y := &hostSwitchAttempt{hostSwitchFixture: hostSwitchFixture{safe: tc.safe}}
 			if tc.queryError {
 				y.err = errors.New("query failed")
 			}

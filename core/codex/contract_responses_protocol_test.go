@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,6 +21,9 @@ func TestResponsesProtocol(t *testing.T) {
 	}{
 		{"RequestBodyMatchesDesign", checkRequestBodyMatchesDesign},
 		{"DecodeStreamFixtures", checkDecodeStreamFixtures},
+		{"ServedModels", checkResponsesServedModels},
+		{"ModelHeaders", checkResponseModelHeaders},
+		{"ModelHeaderErrors", checkResponseModelHeaderErrors},
 		{"ImageItemRoundTrip", checkImageItemRoundTrip},
 		{"ResponsesBodyOutputSchema", checkResponsesBodyOutputSchema},
 		{"XAIOptionsMatchDesign", checkXAIOptionsMatchDesign},
@@ -150,6 +155,94 @@ func checkDecodeStreamFixtures(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func checkResponsesServedModels(t *testing.T) {
+	for _, tc := range []struct {
+		name, stream, status string
+		served               []string
+	}{
+		{"changed", "event: response.created\ndata: {\"response\":{\"model\":\"B\"}}\n\n" +
+			"event: response.in_progress\ndata: {\"response\":{\"model\":\"B\"}}\n\n" +
+			"event: response.completed\ndata: {\"response\":{\"model\":\"A\"}}\n\n", "completed", []string{"B", "A"}},
+		{"same", "event: response.created\ndata: {\"response\":{\"model\":\"A\"}}\n\n" +
+			"event: response.in_progress\ndata: {\"response\":{\"model\":\"A\"}}\n\n" +
+			"event: response.completed\ndata: {\"response\":{\"model\":\"A\"}}\n\n", "completed", []string{"A"}},
+		{"other events", "data: {\"type\":\"response.custom\",\"response\":{\"model\":\"B\",\"usage\":\"other shape\"}}\n\n" +
+			"event: response.output_item.done\ndata: {\"item\":{\"type\":\"message\"},\"response\":{\"model\":\"C\"}}\n\n" +
+			"event: response.completed\ndata: {\"response\":{\"model\":\"A\"}}\n\n", "completed", []string{"B", "C", "A"}},
+		{"failed", "event: response.created\ndata: {\"response\":{\"model\":\"\"}}\n\n" +
+			"event: response.failed\ndata: {\"response\":{\"model\":\"B\",\"error\":{\"message\":\"denied\"}}}\n\n", "failed", []string{"B"}},
+		{"incomplete", "event: response.custom\ndata: ignored-invalid-json\n\n" +
+			"event: response.incomplete\ndata: {\"response\":{\"model\":\" Model \"}}\n\n", "incomplete", []string{" Model "}},
+		{"absent", "event: response.completed\ndata: {\"response\":{}}\n\n", "completed", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := DecodeStream(strings.NewReader(tc.stream))
+			if err != nil || got.Status != tc.status || !reflect.DeepEqual(got.Served, tc.served) {
+				t.Fatalf("response %+v error %v, want served %v", got, err, tc.served)
+			}
+		})
+	}
+}
+
+func checkResponseModelHeaders(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("openai-model", "header-A")
+		w.Header().Add("OPENAI-MODEL", "header-B")
+		w.Header().Set("x-mODeLs-etag", "etag-value")
+		w.Header().Set("x-codex-safety-buffering-faster-model", "candidate")
+		w.Header().Set("x-other", "ignore")
+		w.WriteHeader(http.StatusCreated)
+		w.Write([]byte("event: response.created\ndata: {\"response\":{\"model\":\"body-B\"}}\n\nevent: response.completed\ndata: {\"response\":{\"model\":\"body-A\"}}\n\n"))
+	}))
+	defer server.Close()
+	got, err := NewClient(testAuth(), Options{URL: server.URL}).Complete(context.Background(), Request{Model: "requested"})
+	want := map[string][]string{"Openai-Model": {"header-A", "header-B"}, "X-Models-Etag": {"etag-value"},
+		"X-Codex-Safety-Buffering-Faster-Model": {"candidate"}}
+	if err != nil || got.Status != "completed" || !reflect.DeepEqual(got.Served, []string{"body-B", "body-A"}) ||
+		!reflect.DeepEqual(got.ModelHeaders, want) {
+		t.Fatalf("response %+v error %v, want headers %v", got, err, want)
+	}
+	raw, err := json.Marshal(got)
+	var fields map[string]json.RawMessage
+	if err != nil || json.Unmarshal(raw, &fields) != nil || string(fields["Served"]) != `["body-B","body-A"]` ||
+		string(fields["ModelHeaders"]) == "" {
+		t.Fatalf("encoded response %s error %v", raw, err)
+	}
+	bare, err := json.Marshal(Response{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields = nil
+	if err := json.Unmarshal(bare, &fields); err != nil || fields["Served"] != nil || fields["ModelHeaders"] != nil {
+		t.Fatalf("empty response encoded as %s, error %v", bare, err)
+	}
+}
+
+func checkResponseModelHeaderErrors(t *testing.T) {
+	decodeErr := errors.New("decode failed")
+	client := NewClient(testAuth(), Options{Decode: func(io.Reader, StreamObserver) (Response, error) {
+		return Response{Model: "requested", Served: []string{"body"}, Usage: Usage{Input: 7}}, decodeErr
+	}})
+	headers := http.Header{"oPeNaI-mOdEl": {" raw ", "B", "B", ""}, "X-mOdELs-ETag": {"etag"}, "other": {"skip"}}
+	resp := &http.Response{StatusCode: 299, Header: headers, Body: io.NopCloser(strings.NewReader(""))}
+	got, err := client.readResponse(context.Background(), resp, nil, nil)
+	want := map[string][]string{"oPeNaI-mOdEl": {" raw ", "B", "B", ""}, "X-mOdELs-ETag": {"etag"}}
+	if err != decodeErr || got.Model != "requested" || !reflect.DeepEqual(got.Served, []string{"body"}) ||
+		got.Usage.Input != 7 || !reflect.DeepEqual(got.ModelHeaders, want) {
+		t.Fatalf("response %+v error %v, want headers %v", got, err, want)
+	}
+	headers["oPeNaI-mOdEl"][0] = "changed"
+	if got.ModelHeaders["oPeNaI-mOdEl"][0] != " raw " {
+		t.Fatalf("headers alias transport storage: %v", got.ModelHeaders)
+	}
+	resp.StatusCode, resp.Body = http.StatusBadRequest, io.NopCloser(strings.NewReader("denied"))
+	got, err = client.readResponse(context.Background(), resp, nil, nil)
+	var rejected *ErrProviderRejected
+	if !errors.As(err, &rejected) || rejected.Status != http.StatusBadRequest || !reflect.DeepEqual(got, Response{}) {
+		t.Fatalf("rejection response %+v error %v", got, err)
 	}
 }
 

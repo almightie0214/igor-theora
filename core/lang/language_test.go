@@ -80,6 +80,16 @@ func languageAddedDirectory(t *testing.T) {
 }
 
 func TestLanguageSetting(t *testing.T) {
+	t.Run("judge_notices", func(t *testing.T) {
+		for _, language := range Languages() {
+			for _, purpose := range []string{"lessons", "relevant_files", "memory", "assistant_review", "assistant_detect", "uicheck"} {
+				id := "judge.unused." + purpose
+				if text := Text(language.Code, id); text == "" || text == id {
+					t.Fatalf("%s: missing judge notice %s", language.Code, purpose)
+				}
+			}
+		}
+	})
 	t.Run("directories", languageDirectories)
 	t.Run("added_directory", languageAddedDirectory)
 	t.Run("read", func(t *testing.T) {

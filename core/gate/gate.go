@@ -375,10 +375,43 @@ func Start(ctx context.Context, dir string, argv []string, env map[string]string
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env = dir, Environment(env)
 	cmd.Stdout, cmd.Stderr = out, out
+	return startBackground(ctx, cmd)
+}
+
+// StartPipe leaves stdin and stdout open to the caller and uses the supplied environment as-is.
+// The caller owns both pipes and must Stop the background tree on every return path.
+func StartPipe(ctx context.Context, dir string, argv []string, env []string, stderr io.Writer) (*Background, io.WriteCloser, io.ReadCloser, error) {
+	if len(argv) == 0 || argv[0] == "" {
+		return nil, nil, nil, fmt.Errorf("command argv must contain an executable")
+	}
+	// Explicit pipes survive launcher collection while descendants still use them.
+	input, stdin, err := os.Pipe()
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("open stdin pipe: %w", err)
+	}
+	stdout, output, err := os.Pipe()
+	if err != nil {
+		return nil, nil, nil, errors.Join(fmt.Errorf("open stdout pipe: %w", err), input.Close(), stdin.Close())
+	}
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Dir, cmd.Env = dir, append([]string{}, env...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = input, output, stderr
+	b, err := startBackground(ctx, cmd)
+	err = errors.Join(err, input.Close(), output.Close())
+	if err != nil {
+		if b != nil {
+			err = errors.Join(err, b.Stop())
+		}
+		return nil, nil, nil, errors.Join(err, stdin.Close(), stdout.Close())
+	}
+	return b, stdin, stdout, nil
+}
+
+func startBackground(ctx context.Context, cmd *exec.Cmd) (*Background, error) {
 	cmd.WaitDelay = time.Second
 	group, err := startProcess(ctx, cmd, false, false, true)
 	if err != nil {
-		return nil, fmt.Errorf("execute %q: %w", argv[0], err)
+		return nil, fmt.Errorf("execute %q: %w", cmd.Args[0], err)
 	}
 	b := &Background{done: make(chan struct{}), group: group}
 	go func() {
@@ -389,7 +422,7 @@ func Start(ctx context.Context, dir string, argv []string, env map[string]string
 	return b, nil
 }
 
-// Done closes after the launcher is collected and its output is drained.
+// Done closes after launcher collection and executor-owned output draining; StartPipe stdout is caller-owned.
 func (b *Background) Done() <-chan struct{} { return b.done }
 
 // Stop terminates the tree, joins its launcher, then releases the group handle.

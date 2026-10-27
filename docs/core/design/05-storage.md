@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS task_edges (
 CREATE TABLE IF NOT EXISTS runs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
   attempt INTEGER NOT NULL, round INTEGER NOT NULL,
-  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','maestro','release','brief','watch','land','curate','goal_review','design','retro','design_review','check','wiki')),
+  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','maestro','release','brief','watch','land','curate','goal_review','design','retro','design_review','check','wiki','grade')),
   status TEXT NOT NULL CHECK (status IN ('running','succeeded','failed','interrupted')),
   failure TEXT, started_at TEXT NOT NULL, finished_at TEXT,
   worktree TEXT, base_commit TEXT, candidate_commit TEXT, merged_commit TEXT,
@@ -200,7 +200,7 @@ CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
 | `model_usage` 집계·`model_usage_add` 트리거 | 트리거가 없으면 집계 표를 비우고 events 전체로 다시 채운 뒤 트리거 생성 | `BEGIN IMMEDIATE` 뒤 검사. 백필·트리거를 함께 commit/rollback. 트리거 자체가 백필 완료 표시이며 이후 events INSERT와 같은 transaction에서 누적 |
 | `runs.cache`·`runs_cache_add` 트리거 | 없으면 `cache TEXT` 열을 더한다. 저장된 트리거 SQL이 현재 정의와 다르거나 없으면 교체·생성한다. 트리거는 `model_response.Cache`의 `Add` 정수 합과 판정한 `Result` 횟수를 `<provider>/<model>`별로 누적한다 | 열 추가는 중복 허용. 쓰기 잠금을 잡은 transaction에서 정의를 비교하고 DROP·CREATE를 함께 commit/rollback한다. 기존 `runs.cache` 합은 그대로 두며 옛 events를 다시 읽어 채우지 않는다 |
 
-`runs.stage`는 `prepare`·`implement`·`capture`·`gate`·`review`·`merge`·`maestro`·`brief`·`curate`·`goal_review`·`design`·`design_review`·`retro`·`check`·`wiki`를 허용한다. `check`·`wiki`는 슬롯 밖 실행으로 attempt 0을 허용하고 Task의 현재 stage 조회에서 제외한다. `release`·`land`·`watch`는 저장된 행을 열 수 있도록 CHECK에만 남는다. 재구성 SQL은 `core/store`의 Go 문자열이며 새 표를 남기지 않는다. 기본 인덱스 `runs_task(goal_id,task_id)`·`events_run_kind(run_id,kind)`·`events_kind(kind)`는 schema의 `CREATE INDEX IF NOT EXISTS`로 적용해 Task별 run, run별 event, 종류로 거르는 착륙 확인 요청·명령 승인 note 조회의 전체 스캔을 피한다. 기존 DB의 인덱스는 다음 쓰기 `Open`에서 생성되며 읽기 전용 연결은 schema를 적용하지 않는다.
+`runs.stage`는 `prepare`·`implement`·`capture`·`gate`·`review`·`merge`·`maestro`·`brief`·`curate`·`goal_review`·`design`·`design_review`·`retro`·`check`·`wiki`·`grade`를 허용한다. `check`·`wiki`는 슬롯 밖 실행으로 attempt 0을 허용하고 Task의 현재 stage 조회에서 제외한다. `grade`도 슬롯 밖 측정 run이며 완료된 비교 Task의 현재 양수 attempt에 기록한다. 현재 stage·실행 표시·attempt 결과·실행 경계·시간·회고 지표·issue 알림에는 넣지 않으며 사용량과 `model_usage`에는 포함하고 `judge_usage`에는 쓰지 않는다. `release`·`land`·`watch`는 저장된 행을 열 수 있도록 CHECK에만 남는다. 재구성 SQL은 `core/store`의 Go 문자열이며 새 표를 남기지 않는다. 기본 인덱스 `runs_task(goal_id,task_id)`·`events_run_kind(run_id,kind)`·`events_kind(kind)`는 schema의 `CREATE INDEX IF NOT EXISTS`로 적용해 Task별 run, run별 event, 종류로 거르는 착륙 확인 요청·명령 승인 note 조회의 전체 스캔을 피한다. 기존 DB의 인덱스는 다음 쓰기 `Open`에서 생성되며 읽기 전용 연결은 schema를 적용하지 않는다.
 
 설계 필드 보충은 답/안내/오류가 있으면 done, 열린 run 연결이면 running, 나머지는 ready로 맞춘다. 실행 predecessor와 마지막 designer는 실제 실행이 확인되는 행에서 NULL만 채우고, 재연결·완료 때 확정된 순서를 바꾸지 않는다. request id 없는 행의 hash는 빈 값, capability는 false다. source가 NULL인 review/revise는 같은 대화의 바로 앞 턴의 stage·완료 답·오류 없음·등록 제안 또는 changes_requested 결과를 검증해 source와 부모 capability를 함께 쓴다. 확인할 수 없는 pending은 원문을 유지하고 명시적 대기 오류로 자동 실행·등록에서 제외한다. open뿐 아니라 pending 조회·답/후속 턴 writer의 쓰기 transaction에서도 출처를 보충하므로 그 사이 쓰인 행도 검증한다. 새 writer는 직접 부모 id와 capability를 답과 함께 쓴다. 같은 transaction이 `design_turn_unread` 트리거도 만든다. 트리거는 미완료 턴이 답·안내·오류로 완료되는 전이에서만 그 턴의 `unread`를 1로 쓰고 `delivery`가 `steered`인 종료는 표시하지 않는다. 완료 writer가 여러 곳이고 `answered_at`이 비는 경로도 있어 판정을 writer마다 두지 않는다. 표시를 지우는 쓰기는 `MarkDesignTurnsRead` 하나이며 그 대화의 지정한 턴만 0으로 바꾸고 `design_chats.updated_at`은 바꾸지 않는다. 대화 동작은 §20 참고.
 
@@ -251,7 +251,7 @@ CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
 - `Instructions`·`Tools`는 첫 요청·변경 때만 쓰고 생략하면 직전 값이다. Model·Effort·RunID·CacheKey·ServiceTier 등 작은 필드는 요청마다 쓴다.
 - 조립은 `core/agent`의 순수 함수가 한 run의 seq 순 events를 받아 한다. store는 provider 요청 타입을 알지 않는다. 참조 대상 없음·Keep 범위 초과는 오류다. Items를 직접 가진 요청도 읽는다. provider 호출·기록 전에 조립 결과와 실제 요청 JSON을 대조하고, 다르면 Keep=0·원문 Append·Instructions/Tools 전문으로 다시 검사한다. 원문도 불일치하면 기록 오류로 멈춘다.
 
-`runs.parent_run`은 lane과 원인 판정 run이 부모 implement run id를 가리키고 보통 run은 NULL이다. 두 자식은 예약 `theora-lanes/lanes`의 run이므로 부모 Task의 runs·events·명령 대상·재시작 stage 순서에 섞이지 않는다. lane은 stage implement, 원인 판정은 stage review로 구별한다. Goal·Task 사용량과 attempt 장부는 두 자식의 토큰을 부모의 Goal·Task·attempt 실행에 귀속시키며, 장부의 Implement 사용량에만 더하고 run·실패 수·Outcome·Findings·시간에는 넣지 않는다. 따라서 예약 Goal에는 이 사용량이 남지 않고 부모의 비용에 포함된다. 원인 판정 run의 attempt·round·worktree는 부모와 같고 base는 직전 candidate(없으면 attempt base), candidate는 submit tree다. 열린 자식의 초기화·사용자 정지와 저장 결과 재사용은 §4.3-2·§4.7을 따른다.
+`runs.parent_run`은 lane과 원인 판정 run이 부모 implement run id를 가리키고 보통 run은 NULL이다. 두 자식은 예약 `theora-lanes/lanes`의 run이므로 부모 Task의 runs·events·명령 대상·재시작 stage 순서에 섞이지 않는다. lane은 stage implement, 원인 판정은 stage review로 구별한다. Goal·Task 사용량과 attempt 장부는 두 자식의 토큰을 부모의 Goal·Task·attempt 실행에 귀속시키며, 장부에서 lane 사용량은 Implement에, 원인 판정 사용량은 Review에 더하고 run·실패 수·Outcome·Findings·시간에는 넣지 않는다. 장부의 `lanes`는 자식 stage implement run 수다. `cause_fixed`는 자식 stage review 결과의 `prior` 항목 수이고 `cause_unresolved`는 그중 `resolved=false`인 수다. 따라서 예약 Goal에는 이 사용량이 남지 않고 부모의 비용에 포함된다. 원인 판정 run의 attempt·round·worktree는 부모와 같고 base는 직전 candidate(없으면 attempt base), candidate는 submit tree다. 열린 자식의 초기화·사용자 정지와 저장 결과 재사용은 §4.3-2·§4.7을 따른다.
 
 `runs`에는 `(goal_id,task_id,attempt,round,stage)` 유일 제약을 두지 않는다. 재진입마다 새 run id를 쌓기 때문이다. 최근 run은 시각이 아니라 가장 큰 id다(같은 시각인 run도 순서가 있어야 한다). attempt 번호 조회는 그 번호의 현재 실행만 돌려주며 prepare 앞 구간에 interrupted가 아닌 run이 있어야 새 실행 경계가 된다. retry·reset으로 번호가 반복돼도 앞 실행과 섞지 않는다.
 
@@ -267,9 +267,14 @@ CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
 
 위키 요청은 완료 run의 `note` 사건 `{"wiki_request":"<goal>"}`로 Goal당 한 번 저장한다. `RequestWiki`는 같은 Goal 요청의 중복 INSERT를 막으며 `PendingWiki`는 모든 Task가 `done`인 요청만 사건 seq 순서로 돌려준다. `closed`는 완료가 아니다. wiki run 시작의 `{"wiki_goals":["<goal>",…]}` note에 포함된 Goal마다 interrupted를 제외한 실패 run이 둘 이상이면 요청을 건너뛴다. 중복 note·배열 원소는 같은 run을 여러 번 세지 않는다. 성공 run은 이 조회에서 소비하지 않는다. 처리 완료는 main에서 닿는 Git trailer, 게시 중 여부는 성공 run의 `wiki_commit` note와 Git 이력, 버림은 `wiki_dropped` note로 엔진이 판정한다. 그래서 DB의 성공만으로 요청을 잃지 않으며 기존 done Goal에 소급 요청하지 않는다. `StartWikiRun`은 `theora-wiki/wiki` 예약 Goal·Task와 run을 한 transaction에서 지연 생성하고 재사용한다. 사서의 토큰은 이 예약 Goal의 사용량에 남으며 일반 Goal 목록·Task stage·attempt 장부에는 섞이지 않는다.
 
+심판 대기열 `PendingGrades`는 `grader` 메타가 있는 done 비교 Task를 Goal·Task 순서로 읽는다. 현재 attempt에 성공한 grade가 없고 interrupted가 아닌 실패 grade가 둘 미만인 Task만 대기하며, 보존 ref가 없거나 달라 실패 result에 `unavailable=true`를 쓴 경우에는 다시 기다리지 않는다. 열린 run은 재시작 때 interrupted로 닫아 다시 대기한다. 새 표나 요청 사건은 필요하지 않으며 성공 run이 중복 실행을 막는 기록이다.
+
+attempt 장부는 grade의 모든 시도 사용량을 `grade_usage`(`Grade` Usage)에 별도로 더하고 Implement·Review·Other에는 넣지 않는다. 성공 grade만 `grade`(verdict), `grade_blocking`(severity blocking findings 수), `grade_lines`(엔진이 센 추가+삭제 줄 수)를 채운다. grade가 없거나 실패뿐이면 verdict는 빈 값, lines는 null이며, 실제 0줄은 0으로 구별한다. grade는 FirstRun·LastRun·실행 경계·Outcome·round·질문·시간을 바꾸지 않는다.
+
 `runs.result`는 stage별 JSON이다.
 
 - implement는 submit 인자, 일반 review는 submit_review 인자다. 원인 판정 자식 review는 submit_cause의 `{prior:[{finding,resolved,reason}]}`를 저장한다. 원인 판정 결과는 부모 implement의 수용된 submit이나 교훈 기록을 덮지 않는다.
+- grade는 reviewer의 submit_review 결과에 `lines`를 더한 JSON이다. 보존 ref 확인 실패는 `{unavailable:true,error}`이며 재시도하지 않는다. arm의 리뷰 통과 여부는 그대로 두고 심판 verdict와 비용은 별도로 읽는다.
 - gate는 `{commands:[{argv,exit_code,stdout_truncated,stderr_truncated,output_event,skipped?}],passed,output,affected?,skipped?}`다. output은 요약이고 원문은 events에 있다. gate 진행 JSON은 `runs.progress`에 저장한다. 요약·진행 형식은 §6 참고.
 - merge는 `{heads_tried,expected_old,new,reason?,files,continue?,push_error?,publication_unknown?,gate?}`다. 매 시도의 head를 heads_tried에 쌓는다. 재진입·게시 판단은 §4 참고.
 - 이어 가기의 `continued_from`은 시작 note와 result에 남으며 implement·review의 interrupted 종료 때도 note에서 result로 옮긴다(§4).

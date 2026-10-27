@@ -38,7 +38,7 @@ function childMutation(target,addedNodes=[],removedNodes=[]) {
 }
 const pointerOwners=new Map();
 class Element {
- constructor(tag='div'){this.tag=tag;this.style={setProperty(k,v){this[k]=v;},getPropertyValue(k){return this[k]||'';},removeProperty(k){delete this[k];}};this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.value='';this.selectionStart=0;this.selectionEnd=0;this.scrollTop=0;this._scrollLeft=0;this.scrollHeight=0;this.clientHeight=100;this.clientWidth=1168;this._text='';this._html='';this.handlers={};}
+ constructor(tag='div'){this.tag=tag;this.style={setProperty(k,v){this[k]=v;},getPropertyValue(k){return this[k]||'';},removeProperty(k){delete this[k];}};this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.selectionStart=0;this.selectionEnd=0;this.scrollTop=0;this._scrollLeft=0;this.scrollHeight=0;this.clientHeight=100;this.clientWidth=1168;this._text='';this._html='';this.handlers={};}
  get id(){return this.attrs.id||'';} set id(x){this.attrs.id=x;}
  get disabled(){return this.hasAttribute('disabled');} set disabled(value){this.toggleAttribute('disabled',!!value);}
  get hidden(){return this.hasAttribute('hidden');} set hidden(value){this.toggleAttribute('hidden',!!value);}
@@ -47,7 +47,7 @@ class Element {
  set scrollLeft(value){if(this.isConnected)this._scrollLeft=Number(value);}
  get tagName(){return this.tag.toUpperCase();}
  get type(){return this.getAttribute('type')||'text';} set type(value){this.setAttribute('type',value);}
- get value(){return this._value??'';} set value(value){this._value=String(value);}
+ get value(){return this._value??(this.tag==='select'?(this.options.find(o=>o.defaultSelected)||this.options[0])?.getAttribute('value')||'':'');} set value(value){this._value=String(value);}
  get defaultValue(){return this.tag==='textarea'?this._text:this.getAttribute('value')||'';}
  get defaultChecked(){return this.hasAttribute('checked');}
  get checked(){return this._checked??this.defaultChecked;} set checked(value){this._checked=!!value;}

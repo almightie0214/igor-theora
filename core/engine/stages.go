@@ -99,6 +99,10 @@ func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) ag
 
 func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string, s Settings) agent.Spec {
 	spec := e.roleSpec(ctx, a, role, s)
+	if (role == "implementer" || role == "reviewer") && a.stage != "design_review" {
+		spec.MCPServers, spec.MCPInvalid = runMCPServers()
+		spec.MCPScope = agent.MCPScope{Worktree: a.worktree, Required: "{worktree}", ReadOnly: true}
+	}
 	writer := role == "implementer" || role == "curator"
 	l := s.Limits
 	if role == "reviewer" {
@@ -551,7 +555,7 @@ func (e *Engine) reviewNotes(ctx context.Context, a *attemptState) error {
 	return nil
 }
 
-func (e *Engine) review(ctx context.Context, a *attemptState) error {
+func (e *Engine) reviewPacket(ctx context.Context, a *attemptState) error {
 	stat, err := e.deps.Git.DiffStat(ctx, a.base, a.candidate)
 	if err != nil {
 		return err
@@ -577,7 +581,11 @@ func (e *Engine) review(ctx context.Context, a *attemptState) error {
 			a.packet.OutsideTouches = append(a.packet.OutsideTouches, file)
 		}
 	}
-	if err := e.goalFixReview(ctx, a); err != nil {
+	return e.goalFixReview(ctx, a)
+}
+
+func (e *Engine) review(ctx context.Context, a *attemptState) error {
+	if err := e.reviewPacket(ctx, a); err != nil {
 		return err
 	}
 	result, err := e.agent(ctx, a, "reviewer")

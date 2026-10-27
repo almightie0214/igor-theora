@@ -1,10 +1,21 @@
 package agent
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestPathBoundary(t *testing.T) {
@@ -50,4 +61,281 @@ func toolDirectoryLink(t *testing.T, target, link string) {
 	if err != nil {
 		t.Fatalf("create directory link: %s %v", output, err)
 	}
+}
+
+func checkMCPCommandProcess(t *testing.T) {
+	if mode := os.Getenv("THEORA_TEST_MCP_MODE"); mode != "" {
+		err := mcpCommandChild(mode)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(99)
+		}
+		os.Exit(0)
+	}
+	t.Setenv("THEORA_TEST_MCP_COLLISION", "parent")
+	for _, failure := range []string{"", "initialize", "tools/list"} {
+		name := failure
+		if name == "" {
+			name = "close"
+		}
+		t.Run(name, func(t *testing.T) { checkMCPCommandProcessCase(t, failure) })
+	}
+}
+
+func checkMCPCommandProcessCase(t *testing.T, failure string) {
+	ctx := t.Context()
+	if deadline, ok := t.Deadline(); ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, deadline)
+		defer cancel()
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	stop := context.AfterFunc(ctx, func() { listener.Close() })
+	defer stop()
+	temp := t.TempDir()
+	entry := MCPServer{
+		Name:    "srv",
+		Command: []string{os.Args[0], "-test.run=^TestMCPSession$/^command_process$"},
+		Env: map[string]string{
+			"THEORA_TEST_MCP_MODE": "launcher", "THEORA_TEST_MCP_FAILURE": failure,
+			"THEORA_TEST_MCP_ADDRESS": listener.Addr().String(), "THEORA_TEST_MCP_COLLISION": "child",
+			"TEMP": temp, "TMP": temp, "TMPDIR": temp,
+		},
+	}
+	type signals struct {
+		launcher, server net.Conn
+		err              error
+	}
+	ready := make(chan signals, 1)
+	deadline, _ := t.Deadline()
+	go func() {
+		launcher, server, err := mcpCommandSignals(listener, deadline)
+		ready <- signals{launcher, server, err}
+	}()
+	session, statuses := OpenMCP(ctx, []MCPServer{entry}, MCPScope{})
+	defer func() {
+		if err := session.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if len(statuses) != 1 || (failure == "" && statuses[0].State != "connected") ||
+		(failure != "" && (statuses[0].State != "error" || !strings.Contains(statuses[0].Error, "intentional failure"))) {
+		t.Fatal(statuses)
+	}
+	var signal signals
+	select {
+	case signal = <-ready:
+	case <-ctx.Done():
+		t.Fatal("process signals did not arrive", ctx.Err())
+	}
+	if signal.err != nil {
+		t.Fatal(signal.err)
+	}
+	defer signal.launcher.Close()
+	defer signal.server.Close()
+	checkMCPCommandDisconnected(t, signal.launcher)
+	if failure == "" {
+		checkMCPCommandClose(t, ctx, session)
+	}
+	checkMCPCommandDisconnected(t, signal.server)
+}
+
+func mcpCommandSignals(listener net.Listener, deadline time.Time) (launcher, server net.Conn, err error) {
+	var opened []net.Conn
+	defer func() {
+		if err != nil {
+			for _, conn := range opened {
+				conn.Close()
+			}
+		}
+	}()
+	for range 2 {
+		var conn net.Conn
+		conn, err = listener.Accept()
+		if err != nil {
+			return
+		}
+		opened = append(opened, conn)
+		if err = conn.SetReadDeadline(deadline); err != nil {
+			return
+		}
+		var kind [1]byte
+		if _, err = io.ReadFull(conn, kind[:]); err != nil {
+			return
+		}
+		switch kind[0] {
+		case 'L':
+			launcher = conn
+			if _, err = conn.Write([]byte{'A'}); err != nil {
+				return
+			}
+		case 'S':
+			server = conn
+			if err = mcpReceiveReady(conn); err != nil {
+				return
+			}
+		default:
+			err = fmt.Errorf("unknown process signal %q", kind)
+			return
+		}
+	}
+	if launcher == nil || server == nil {
+		err = errors.New("launcher or server signal missing")
+	}
+	return
+}
+
+func mcpReceiveReady(conn net.Conn) error {
+	var ready [1]byte
+	if _, err := io.ReadFull(conn, ready[:]); err != nil {
+		return err
+	}
+	if ready[0] != 'R' {
+		return fmt.Errorf("unexpected server signal %q", ready)
+	}
+	_, err := conn.Write([]byte{'A'})
+	return err
+}
+
+func mcpSendReady(conn net.Conn) error {
+	if _, err := conn.Write([]byte{'R'}); err != nil {
+		return err
+	}
+	var ack [1]byte
+	if _, err := io.ReadFull(conn, ack[:]); err != nil {
+		return err
+	}
+	if ack[0] != 'A' {
+		return fmt.Errorf("unexpected server ack %q", ack)
+	}
+	return nil
+}
+
+func checkMCPCommandDisconnected(t *testing.T, conn net.Conn) {
+	data, err := io.ReadAll(conn)
+	if err != nil {
+		var network net.Error
+		if !errors.As(err, &network) || network.Timeout() {
+			t.Fatalf("server did not disconnect: %v", err)
+		}
+	}
+	if len(data) != 0 {
+		t.Fatalf("unexpected server data: %q", data)
+	}
+}
+
+func checkMCPCommandClose(t *testing.T, ctx context.Context, session *MCPSession) {
+	if got := session.Call(ctx, "mcp__srv__alive", `{}`); got != "alive" {
+		t.Fatalf("grandchild did not answer after launcher exit: %q", got)
+	}
+	if err := session.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func mcpCommandChild(mode string) error {
+	if os.Getenv("THEORA_TEST_MCP_COLLISION") != "child" {
+		return errors.New("server environment did not override parent")
+	}
+	if mode == "launcher" {
+		launcher, err := net.Dial("tcp", os.Getenv("THEORA_TEST_MCP_ADDRESS"))
+		if err != nil {
+			return err
+		}
+		if _, err := launcher.Write([]byte{'L'}); err != nil {
+			return err
+		}
+		var ack [1]byte
+		if _, err := io.ReadFull(launcher, ack[:]); err != nil {
+			return err
+		}
+		if ack[0] != 'A' {
+			return fmt.Errorf("unexpected launcher ack %q", ack)
+		}
+		cmd := exec.Command(os.Args[0], "-test.run=^TestMCPSession$/^command_process$")
+		cmd.Env = append(os.Environ(), "THEORA_TEST_MCP_MODE=server")
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		// The socket is closed by process exit, not before it, so EOF proves launcher exit.
+		runtime.KeepAlive(launcher)
+		os.Exit(0)
+	}
+	if mode != "server" {
+		return fmt.Errorf("unknown command mode %q", mode)
+	}
+	conn, err := net.Dial("tcp", os.Getenv("THEORA_TEST_MCP_ADDRESS"))
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := conn.Write([]byte{'S'}); err != nil {
+		return err
+	}
+	failure := os.Getenv("THEORA_TEST_MCP_FAILURE")
+	if failure == "initialize" {
+		return mcpCommandRejectInitialize(conn)
+	}
+	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	server.AddTool(&mcp.Tool{Name: "alive", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "alive"}}}, nil
+	})
+	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method == failure {
+				if err := mcpSendReady(conn); err != nil {
+					return nil, err
+				}
+				return nil, errors.New("intentional failure")
+			}
+			return next(ctx, method, req)
+		}
+	})
+	if failure == "" {
+		if err := mcpSendReady(conn); err != nil {
+			return err
+		}
+	}
+	serverErr := server.Run(context.Background(), &mcp.StdioTransport{})
+	// Keep the descendant alive after the MCP connection closes until its process group is stopped.
+	_, readErr := io.Copy(io.Discard, conn)
+	return errors.Join(serverErr, readErr)
+}
+
+func mcpCommandRejectInitialize(conn net.Conn) error {
+	decoder := json.NewDecoder(os.Stdin)
+	for {
+		var request struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		if err := decoder.Decode(&request); err != nil {
+			return err
+		}
+		if request.Method != "server/discover" && request.Method != "initialize" {
+			return fmt.Errorf("unexpected MCP method %q", request.Method)
+		}
+		if request.Method == "initialize" {
+			if err := mcpSendReady(conn); err != nil {
+				return err
+			}
+		}
+		response := map[string]any{
+			"jsonrpc": "2.0", "id": request.ID,
+			"error": map[string]any{"code": -32603, "message": "intentional failure"},
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(response); err != nil {
+			return err
+		}
+		if request.Method == "initialize" {
+			break
+		}
+	}
+	_, err := io.Copy(io.Discard, conn)
+	return err
 }

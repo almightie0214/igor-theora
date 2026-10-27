@@ -249,19 +249,11 @@ func (e *Engine) openDesignMCP(ctx context.Context) (*agent.MCPSession, error) {
 	if e.deps.openMCP != nil {
 		return e.deps.openMCP(ctx)
 	}
-	dir, err := config.SettingsDir()
+	entries, invalid, err := loadMCP()
 	if err != nil {
 		return nil, err
 	}
-	servers, invalid, loadErr := config.LoadMCP(filepath.Join(dir, "mcp.json"))
-	if loadErr != nil {
-		invalid["file"] = loadErr.Error()
-	}
-	var entries []agent.MCPServer
-	for name, s := range servers {
-		entries = append(entries, agent.MCPServer{Name: name, Command: s.Command, Env: s.Env, URL: s.URL, Token: s.Token, Tools: s.Tools})
-	}
-	session, statuses := agent.OpenMCP(ctx, entries)
+	session, statuses := agent.OpenMCP(ctx, entries, agent.MCPScope{Worktree: e.deps.ProjectPath, Approval: true})
 	states := make(map[string]agent.MCPServerStatus)
 	for _, status := range statuses {
 		states[status.Name] = status

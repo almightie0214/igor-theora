@@ -557,6 +557,19 @@ func (h *engineHost) restart() error {
 	return &engine.ErrRestartInto{}
 }
 
+// An expired deadline still needs its first decision if another check crossed it.
+func (h *engineHost) switchDeadline(timer *time.Timer) (<-chan time.Time, bool) {
+	at, checked := h.replace.deadlineState()
+	if at.IsZero() {
+		return nil, false
+	}
+	if delay := at.Sub(h.clock.Now()); delay > 0 {
+		timer.Reset(delay)
+		return timer.C, false
+	}
+	return nil, !checked
+}
+
 func (h *engineHost) Run(ctx context.Context) (err error) {
 	defer func() { err = h.shutdown(err) }()
 	if err := h.refresh(ctx); err != nil {
@@ -566,31 +579,33 @@ func (h *engineHost) Run(ctx context.Context) (err error) {
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
 	for {
-		var deadline <-chan time.Time
-		if at := h.replace.deadline(); !at.IsZero() {
-			timer.Reset(at.Sub(h.clock.Now()))
-			deadline = timer.C
-		}
-		select {
-		case <-ctx.Done():
+		deadline, due := h.switchDeadline(timer)
+		if err := ctx.Err(); err != nil {
 			h.checkShutdownSignal()
-			return ctx.Err()
-		case <-h.wake:
-			if h.signals.takeReplace() {
-				h.checkCandidate(ctx)
-			}
-			clear(h.failed)
-			if err := h.refresh(ctx); err != nil {
-				h.logger.Warn("refresh engine projects", "error", err)
-			}
-		case <-h.notice:
-			h.collect()
-			if err := h.update(ctx, false); err != nil {
-				h.logger.Warn("refresh engine projects", "error", err)
-			}
-		case <-deadline:
+			return err
 		}
-		timer.Stop()
+		if !due {
+			select {
+			case <-ctx.Done():
+				h.checkShutdownSignal()
+				return ctx.Err()
+			case <-h.wake:
+				if h.signals.takeReplace() {
+					h.checkCandidate(ctx)
+				}
+				clear(h.failed)
+				if err := h.refresh(ctx); err != nil {
+					h.logger.Warn("refresh engine projects", "error", err)
+				}
+			case <-h.notice:
+				h.collect()
+				if err := h.update(ctx, false); err != nil {
+					h.logger.Warn("refresh engine projects", "error", err)
+				}
+			case <-deadline:
+			}
+			timer.Stop()
+		}
 		ready, err := h.replace.decide(ctx, h.switchProjects())
 		if err != nil {
 			h.logger.Warn("engine switch check", "error", err)

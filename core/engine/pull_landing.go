@@ -355,55 +355,6 @@ func pullRequestFailure(ctx context.Context, operation, link string, records []g
 	return &pullRequestError{operation, link, exit}
 }
 
-func (e *Engine) mergePull(ctx context.Context, a *attemptState) (err error) {
-	e.mergeMu.Lock()
-	defer e.unlockMerge()
-	a.result = &mergeResult{}
-	defer func() {
-		if err != nil && len(a.validated) > 0 {
-			err = e.leavePull(ctx, a, err)
-		}
-		var checks *pullCheckFailure
-		var request *pullRequestError
-		if errors.As(err, &checks) && ctx.Err() == nil {
-			err = e.remoteGate(ctx, a, checks)
-		} else if errors.As(err, &request) {
-			a.question = request.Error()
-			a.result.(*mergeResult).Question = a.question
-			err = &agent.RunError{Failure: string(graph.NeedsInput), Cause: err}
-		}
-		if err == nil && a.merged != "" {
-			a.question = ""
-			e.advanceLocal(context.WithoutCancel(ctx))
-			e.recordLessons(ctx, a)
-			// 대기에서 돌아온 성공 결과도 게시 잠금 안에서 저장한다.
-			write, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-			err = e.closeStage(write, a, nil, "")
-			cancel()
-		}
-	}()
-	remote, err := e.mainRemote(ctx)
-	if err != nil {
-		return err
-	}
-	warned := map[string]bool{}
-	rerun := false
-	for {
-		if err := e.pullStage(ctx, a, remote, &rerun); err != nil {
-			return err
-		}
-		if a.merged != "" {
-			return nil
-		}
-		e.unlockMerge()
-		err := e.waitPull(ctx, a, remote, warned)
-		e.mergeMu.Lock()
-		if err != nil || a.merged != "" {
-			return err
-		}
-	}
-}
-
 func (e *Engine) waitPull(ctx context.Context, a *attemptState, remote string, warned map[string]bool) error {
 	for {
 		again, err := e.checkWaitingPull(ctx, a, remote)

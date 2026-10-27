@@ -241,6 +241,7 @@ func TestComparisonViews(t *testing.T) {
 	t.Run("CompareTaskFields", caseCompareTaskFields)
 	t.Run("ConsoleComparePlan", caseConsoleComparePlan)
 	t.Run("ConsoleCompareDialog", caseConsoleCompareDialog)
+	t.Run("ConsoleCompareReport", caseConsoleCompareReport)
 	t.Run("CompareProjection", caseCompareProjection)
 	t.Run("CompareLaneCost", caseCompareLaneCost)
 }
@@ -311,6 +312,7 @@ func TestConsoleDesign(t *testing.T) {
 	t.Run("ConsoleDesignChoiceClose", caseConsoleDesignChoiceClose)
 	t.Run("ConsoleDesignSourceScope", caseConsoleDesignSourceScope)
 	t.Run("ConsoleDesignAllProjects", caseConsoleDesignAllProjects)
+	t.Run("ConsoleDesignListPreview", caseConsoleDesignListPreview)
 	t.Run("ConsoleDesignStartPathScope", checkDesignStartPathScope)
 	t.Run("ConsoleDesignCompareScope", checkDesignCompareScope)
 	t.Run("ConsoleDesignAttachment", caseConsoleDesignAttachment)
@@ -360,6 +362,8 @@ func TestConsoleInbox(t *testing.T) {
 func TestConsoleLog(t *testing.T) {
 	testHome(t)
 	t.Run("ConsoleLogSummaries", caseConsoleLogSummaries)
+	t.Run("ServedSummary", caseConsoleServedSummary)
+	t.Run("ServedProjection", caseConsoleServedProjection)
 	t.Run("ConsoleLogEventDetail", caseConsoleLogEventDetail)
 	t.Run("ConsoleLogFoldsMergedGate", caseConsoleLogFoldsMergedGate)
 	t.Run("RefreshProjection", caseConsoleRefreshProjection)
@@ -409,6 +413,7 @@ func caseConsoleRefreshProjection(t *testing.T) {
 func TestConsoleMCP(t *testing.T) {
 	testHome(t)
 	t.Run("ConsoleMCPAddPreset", caseConsoleMCPAddPreset)
+	t.Run("ConsoleMCPDirect", caseConsoleMCPDirect)
 	t.Run("ConsoleMCPDamaged", caseConsoleMCPDamaged)
 	t.Run("ConsoleMCPCredentialSnapshot", caseConsoleMCPCredentialSnapshot)
 	t.Run("ConsoleMCPDOM", caseConsoleMCPDOM)

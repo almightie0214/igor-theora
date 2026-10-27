@@ -362,10 +362,7 @@ func (f *fixture) waitJobs() {
 			f.t.Fatalf("attempt join: %s", f.log.String())
 		}
 	}
-	jobs := []*backgroundJob{f.e.maestro, f.e.goalReview, f.e.curator, f.e.cardSync, f.e.approved, f.e.brief, f.e.retro, f.e.check, f.e.wiki}
-	for _, j := range f.e.designers {
-		jobs = append(jobs, j)
-	}
+	jobs := f.e.backgroundWorkers()
 	if err := waitBackground(f.waitCtx, jobs...); err != nil {
 		f.t.Fatal(err)
 	}

@@ -172,7 +172,7 @@ func checkHostShutdownLog(t *testing.T, rows []map[string]any, root, project, si
 		}
 	}
 	if decided {
-		last = hostLogIndex(t, rows, last, map[string]any{"msg": "switch check", "head": "next", "forced": true, "ready": true, "projects": []any{project}, "verdicts": []any{}, "error": nil})
+		last = hostLogIndex(t, rows, last, map[string]any{"msg": "switch check", "head": "next", "forced": true, "ready": true, "projects": []any{project}, "verdicts": []any{"safe"}, "error": nil})
 		last = hostLogIndex(t, rows, last, map[string]any{"msg": "switch decided", "head": "next", "forced": true, "projects": []any{project}})
 	}
 	if !kept {

@@ -98,7 +98,21 @@ func (g *fakeGitBound) CommitWiki(ctx context.Context, tree, base string, run in
 	message := fmt.Sprintf("Wiki %d\n\nWiki-Base: %s\nWiki-Goals: %s", run, base, strings.Join(goals, " "))
 	id := g.state.commit([]string{w.head}, staged, message)
 	g.state.setHead(tree, id)
+	g.state.branches[fmt.Sprintf("refs/theora-wiki/%d", run)] = id
 	return id, nil
+}
+
+func (g *fakeGitBound) ReleaseWiki(ctx context.Context, run int64) error {
+	err := g.begin(ctx, "ReleaseWiki", run)
+	defer g.state.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if run < 1 {
+		return fmt.Errorf("wiki release requires a run")
+	}
+	delete(g.state.branches, fmt.Sprintf("refs/theora-wiki/%d", run))
+	return nil
 }
 
 func contractWikiRunGit(c *gitContract) []any {
@@ -122,6 +136,11 @@ func contractWikiRunGit(c *gitContract) []any {
 	c.must(err)
 	all, lastBase, err := c.git.WikiHistory(c.ctx, empty)
 	c.must(err)
+	c.must(c.git.ReleaseWiki(c.ctx, 1))
+	c.must(c.git.ReleaseWiki(c.ctx, 1))
+	if c.git.ReleaseWiki(c.ctx, 0) == nil {
+		c.t.Fatal("wiki ref release accepted an invalid run")
+	}
 	return []any{len(before), work["docs/wiki/index.md"].Kind, string(work["docs/wiki/index.md"].Data),
 		string(at["docs/wiki/index.md"].Data), string(at["docs/wiki/.gitignore"].Data),
 		c.at(id, "base.txt"), c.disk(path, "base.txt"), len(unpublished), goals["g1"] && goals["g2"], base == c.base,

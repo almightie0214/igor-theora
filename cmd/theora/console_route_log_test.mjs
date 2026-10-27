@@ -91,6 +91,23 @@ async function checkLog() {
  await run('loadLog()');assert.equal(refreshed.querySelectorAll('.event').length,4);assert.equal(refreshed.querySelectorAll('.kind-chip').filter(n=>n.textContent==='캐시 갱신').length,2);
  assert.ok(!refreshed.textContent.includes('(빈 응답)'));assert.ok(!refreshed.textContent.includes('전환'));assert.ok(!refreshed.textContent.includes('discarded'));
  assert.equal(refreshed.querySelectorAll('.event-usage').at(-1).textContent,'continued tokens · 4초');
+ batch=[section(61,[
+  event(60,'model_request',{model:'org/name'}),
+  event(61,'model_response',{model:'hive/org/name@account',requested_model:'org/name',served:['B<script>','C'],calls:0,message:'answer',usage:'one'}),
+  event(62,'model_response',{model:'hive/org/name@account',calls:0,message:'no difference',usage:'two'}),
+  event(63,'model_response',{model:'hive/org/name@account',requested_model:'org/name',served:['B'],calls:1,usage:'three'}),
+  event(64,'tool_call',{label:'run',text:'pending tool'}),
+  event(65,'model_response',{refresh:true,model:'hive/org/name@account',requested_model:'org/name',served:['refresh-only'],calls:0,usage:'refresh'}),
+  event(66,'model_response',{model:'hive/org/name@account',requested_model:'org/name',served:['C'],calls:2,usage:'four'})
+ ],{open:false})];
+ await run('loadLog()');const servedRows=$('log-run-61').querySelectorAll(':scope>.event');
+ assert.deepEqual(servedRows.map(n=>[n.querySelector('.kind-chip').textContent,n.querySelector('.event-text').textContent]),[
+  ['응답 모델','org/name · B<script>, C'],['모델','answer'],['모델','no difference'],
+  ['응답 모델','org/name · B'],['명령','명령 · pending tool'],['캐시 갱신',''],['응답 모델','org/name · C'],['모델','(호출 2개)']
+ ]);
+ assert.equal(servedRows[0].querySelector('script'),null);assert.equal(servedRows[0].querySelector('.event-text').getAttribute('data-user'),'');
+ assert.equal(servedRows[4].querySelector('.event-usage').textContent,'three');assert.equal(servedRows[7].querySelector('.event-usage').textContent,'four');
+ assert.ok(!servedRows.some(n=>n.textContent.includes('refresh-only')));
  context.fetch=original;
  for(const [kind,label,tone,shown] of [['stage_start','', 'start'],['model_response','','model'],['note','','note'],['needs_input','','error'],...['read_file','list_dir','search'].map(x=>['tool_call',x,'read']),...['edit_file','write_file','delete_file'].map(x=>['tool_call',x,'write']),['tool_call','run','run'],['tool_call','submit','submit'],['tool_call','ask_user','submit'],['tool_call','read_output','read','출력'],['tool_call','diff','read','비교'],['tool_call','skill','read','스킬'],['tool_call','submit_review','submit','판정']]) {
   const root=new Element();root.innerHTML=V.eventChip({kind,label});assert.ok(root.querySelector('.kind-'+tone),kind+label);if(shown)assert.equal(root.querySelector('.kind-chip').textContent,shown);

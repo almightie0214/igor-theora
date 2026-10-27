@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -183,9 +184,9 @@ func (e *Engine) executeCheck(ctx context.Context, a *attemptState, spec agent.S
 	if err != nil {
 		return result, err
 	}
-	origin := ""
-	if def.Serve != nil {
-		origin = def.Serve.URL
+	origin, err := e.checkMCP(&spec, def)
+	if err != nil {
+		return result, err
 	}
 	spec.Packet = "# Landing check\nID: check\n\n" + spec.Packet
 	spec.RunAllow = def.RunAllow
@@ -199,6 +200,25 @@ func (e *Engine) executeCheck(ctx context.Context, a *attemptState, spec agent.S
 		result.Items = answer.Check.Items
 	}
 	return result, err
+}
+
+func (e *Engine) checkMCP(spec *agent.Spec, def checkDefinition) (string, error) {
+	spec.StartMCPCommand = agent.StartMCPCommand
+	if e.deps.startMCPCommand != nil {
+		spec.StartMCPCommand = e.deps.startMCPCommand
+	}
+	if def.Serve == nil {
+		spec.MCP, spec.MCPServers, spec.MCPInvalid = nil, nil, nil
+		return "", nil
+	}
+	u, err := url.Parse(def.Serve.URL)
+	if err != nil {
+		return "", err
+	}
+	origin := u.Scheme + "://" + u.Host
+	spec.MCPServers, spec.MCPInvalid = runMCPServers()
+	spec.MCPScope = agent.MCPScope{Serve: origin, Required: "{serve}"}
+	return origin, nil
 }
 
 func checkStartLog(goal string, cause error, log *os.File) (checkResult, error) {

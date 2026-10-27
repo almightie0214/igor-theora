@@ -64,6 +64,7 @@ reviewer는 읽기 전용 독립 판정자다. 판정 summary와 각 지적의 �
 | --- | --- |
 | Task | remote-tracking main의 base_commit..candidate_commit, Task spec·allowed·의존·gate 결과. 충돌 round도 같은 Task의 후보이며 upstream 의도를 되돌리거나 빠뜨리지 않았는지 본다(§4). |
 | Goal | main의 현재 결과와 Goal 설계·Task spec, `# Task merges`의 성공한 Task merge별 expected_old..new 승인 범위(각 40자 SHA·title·spec·변경 파일), `# Files now`. Task 리뷰를 반복하지 않고 전체 결과·장 사이 불일치·누락을 본다. |
+| 심판 | done 비교 Task의 보존 ref로 확인한 base..merged_commit. 비교 메타의 고정 grader 사슬과 실행 설정의 reviewer 계약을 쓰며 arm 계약·도구 제외·이전 지적·dispositions·원인 판정은 받지 않는다. 판정은 arm 결과를 바꾸지 않는 별도 grade 측정이다(§4). |
 | 설계 | `# Design review`의 해당 revision `# Design`·`# Goal card`·사용자 메시지·열린 Task 정보·이전 findings. diff나 gate가 없는 등록 전 설계 판정이다. |
 
 Task에서는 통계만 읽지 않고 실제 diff를 읽는다. allowed는 권한, touches는 스케줄 선언이다. allowed가 비어 있지 않으면 범위 밖 변경은 §3.5 규칙에 맞는 adjacent 또는 ask_user를 거친 Maestro의 allowed 확장(§12.4)으로만 허용하며 spec 산문이나 summary 설명은 이를 대신하지 않는다. allowed가 비어 있으면 spec 산문으로 범위를 판단한다. adjacent 근거 내용의 타당성은 실제 diff로 확인한다. 테스트 setup만 허용된 경우 assertion·기대값·timeout 변경을 setup이라고 인정하지 않는다. gate candidate와 head를 맞추며 검사 정의 부재를 통과로 취급하지 않는다.
@@ -110,7 +111,7 @@ Maestro는 Goal 결과를 따르는 경로 확장을 스스로 판단한다. Goa
 
 Maestro가 사람에게 넘길지 판단할 때 공개 API·공개 계약은 저장소 밖에서 쓰는 계약(CLI 명령·플래그, HTTP 경로·요청·응답, 설정 키, 저장 파일·DB 형식, 저장소 밖 소비자가 import하는 라이브러리 API)과 기존 exported 식별자의 시그니처 변경·삭제이며, 같은 저장소의 다른 패키지만 쓸 새 exported 식별자 추가와 기존 exported 식별자의 동작 변경은 아니다. 저장소 안의 동작 변경은 식별자가 exported인지가 아니라 그 변경이 바꾸는 것(Goal 결과·저장소 밖 계약·화면·비용·환경·권한)으로 판단한다. 이 정의는 어떤 경우로 경로를 승인했든 변경 내용에 적용된다. 경로 승인은 경로만 승인한다. 설계에 없는 새 패키지·디렉터리, §3.2 예외, 결과·공개 계약·화면·비용·환경·권한을 바꾸는 변경 자체는 경로 승인과 무관하게 escalate한다.
 
-승인할 경로는 `update_goal`로 allowed·touches에 더한 뒤 answer하며 첫 줄에 더한 경로와 근거(설계 절·DESIGN 문장·원인 위치, 필요한 식별자와 그것을 부르는 설계 절·원인 위치, 또는 계약 이름)를 쓴다. 재개 시 Task를 다시 읽어 확장된 allowed를 제출 범위 점검에도 적용하므로, 구현자의 승인 주장이나 summary 설명으로 경로 확장을 대신하지 않는다. 기록은 §3.5-5를 따르며 Goal 설계 파일의 경로 목록은 등록 때의 계획으로 둔다. Goal 범위 안의 반복 승인을 판단자에게 맡겨 사람 넘김을 사람이 소유한 결정으로 좁히기 위해서다. 새 내부 exported 선언과 계약 목록 줄은 Goal이 정한 변경에 기계적으로 따라오며 사람이 소유한 결정이 아니다. 기존 식별자의 시그니처 변경·삭제는 Task 밖 호출자를 함께 고치게 해 변경을 승인한 경로 밖으로 넓히므로 사람에게 남긴다. 동작 변경은 같은 패키지 작업과 원인 수정에서 늘 일어나므로 exported 여부가 아니라 바꾸는 것으로 판단한다.
+승인할 경로는 `update_goal`로 allowed에, 그 아래에서 Task가 바꿀 파일은 touches에 더한 뒤 answer하며 첫 줄에 더한 경로와 근거(설계 절·DESIGN 문장·원인 위치, 필요한 식별자와 그것을 부르는 설계 절·원인 위치, 또는 계약 이름)를 쓴다. 재개 시 Task를 다시 읽어 확장된 allowed를 제출 범위 점검에도 적용하므로, 구현자의 승인 주장이나 summary 설명으로 경로 확장을 대신하지 않는다. 기록은 §3.5-5를 따르며 Goal 설계 파일의 경로 목록은 등록 때의 계획으로 둔다. Goal 범위 안의 반복 승인을 판단자에게 맡겨 사람 넘김을 사람이 소유한 결정으로 좁히기 위해서다. 새 내부 exported 선언과 계약 목록 줄은 Goal이 정한 변경에 기계적으로 따라오며 사람이 소유한 결정이 아니다. 기존 식별자의 시그니처 변경·삭제는 Task 밖 호출자를 함께 고치게 해 변경을 승인한 경로 밖으로 넓히므로 사람에게 남긴다. 동작 변경은 같은 패키지 작업과 원인 수정에서 늘 일어나므로 exported 여부가 아니라 바꾸는 것으로 판단한다.
 
 #### 사람이 승인한 명령
 
@@ -287,13 +288,13 @@ Jev 이미지 판정 요청은 이미지를 최상위 `assets` 맵(ref → `type
 
 확인 정의는 main head의 detached worktree에서 읽는 JSON 객체 하나다. `run_allow`는 checker의 허용 argv 접두 목록이고, 선택 `serve`는 `{argv,url}`, 선택 `timeout`은 serve HTTP 응답 대기 한도(양수 duration, 기본 `30m`)다. 모르는 키·빈 argv 등 잘못된 형식은 정의 오류다. `{port}`는 엔진이 고른 빈 loopback 포트로 치환한다. 신뢰하는 저장소의 실행 정의이지 OS sandbox가 아니며, 허용 환경은 gate 자식 경계를 따른다.
 
-ancillary 실행이 허용되고 새 run을 시작할 수 있을 때 retro 다음에 가장 오래된 대기 요청 하나를 슬롯 밖에서 연다. 동시에 check는 하나뿐이다. 첫 run을 열 때 예약 Goal·Task `theora-check/check`와 stage `check`·attempt 0 run을 한 transaction으로 만들고 이후에는 예약 행을 재사용한다. run에 `landing_check` 대상 Goal과 요청 사건 seq를 먼저 기록한 뒤 worker를 시작한다. worker는 `.theora/worktrees/check`를 main head에 다시 만들고 정의를 읽어 serve를 `gate.Start`로 띄운다. HTTP 응답을 받은 뒤에만 checker를 호출한다. packet에는 Goal 등록 JSON·설계·각 Task의 병합 commit·정의와 실제 serve URL을 넣으며, 수정 Goal이면 원 설계와 이전 실패 항목을 함께 준다.
+ancillary 실행이 허용되고 새 run을 시작할 수 있을 때 retro 다음에 가장 오래된 대기 요청 하나를 슬롯 밖에서 연다. 동시에 check는 하나뿐이다. 첫 run을 열 때 예약 Goal·Task `theora-check/check`와 stage `check`·attempt 0 run을 한 transaction으로 만들고 이후에는 예약 행을 재사용한다. run에 `landing_check` 대상 Goal과 요청 사건 seq를 먼저 기록한 뒤 worker를 시작한다. worker는 `.theora/worktrees/check`를 main head에 다시 만들고 정의를 읽어 serve를 `gate.Start`로 띄운다. HTTP 응답을 받은 뒤에만 checker를 호출한다. serve가 있으면 이때 MCP 설정을 읽어 `{serve}`가 있는 command 서버에 실제 URL origin을 전달하고 전체 도구를 승인 없이 쓴다. serve가 없으면 checker MCP는 없다. 세션은 run 종료 때 닫는다. packet에는 Goal 등록 JSON·설계·각 Task의 병합 commit·정의와 실제 serve URL을 넣으며, 수정 Goal이면 원 설계와 이전 실패 항목을 함께 준다.
 
 정의 오류·serve 시작 실패·응답 전 조기 종료·응답 timeout은 checker를 부르지 않고 `앱 시작` fail 항목으로 기록한다. 이유에는 정의 오류 또는 serve.log 끝부분을 담는다. 앱의 실패와 달리 브라우저 없음·캡처 불가는 look의 tool_error이며 checker가 manual로 판정한다. checker는 시작 snapshot의 checker 모델·fallback·일반 limits를 쓰고 `# Language`를 받는다. provider 거절은 checker 역할의 인증 대기로 기록한다. 확인 run 자체의 실패는 같은 요청을 한 번 더 열며, interrupted는 세지 않고 두 번 실패하면 포기한다. 정상 제출의 fail 항목은 run 실행 실패와 구별한다. 실행 실패 결과에는 받은편지함에서 원인을 알 수 있도록 제한된 오류 원문도 저장한다.
 
 #### 증거·정리
 
-`.theora/evidence/<goal>/check-<run>/`에는 look으로 본 이미지(`look-<n>.png` 등)·serve.log·report.md를 남긴다. look의 path는 worktree·`{tmp}` 파일, url은 이번 serve와 같은 origin만 받으며, evidence는 이 run에서 이미 저장한 이미지 이름만 받는다. 이미지 검사는 §20.2의 형식·MIME·5 MiB·가로세로 2,000 이하 규칙을 재사용한다. `Deps.Screenshot`은 CLI가 `uicheckBrowser`·`uicheckCapture`로 주입하며 콜백이나 브라우저가 없으면 캡처를 성공으로 꾸미지 않는다. 한 번 본 파일은 같은 바이트로 이름 재조회할 수 있고 모델 전달·compaction 경계는 §7.5를 따른다.
+`.theora/evidence/<goal>/check-<run>/`에는 look 또는 MCP 이미지 결과로 본 이미지(`look-<n>.png` 등)·serve.log·report.md를 남긴다. look의 path는 worktree·`{tmp}` 파일, url은 이번 serve와 같은 origin만 받으며, evidence는 이 run에서 이미 저장한 이미지 이름만 받는다. MCP 이미지도 같은 검사·번호·증거 목록을 거쳐 이름으로 다시 볼 수 있다. 이미지 검사는 §20.2의 형식·MIME·5 MiB·가로세로 2,000 이하 규칙을 재사용한다. `Deps.Screenshot`은 CLI가 `uicheckBrowser`·`uicheckCapture`로 주입하며 콜백이나 브라우저가 없으면 캡처를 성공으로 꾸미지 않는다. 한 번 본 파일은 같은 바이트로 이름 재조회할 수 있고 모델 전달·compaction 경계는 §7.5를 따른다.
 
 worker는 모든 반환 경로에서 serve tree를 Stop하고 worktree를 지운다. 결과 `{goal,items}`를 run에 저장하고 성공한 확인에는 항목·판정·이유·증거 이름 표인 report.md를 쓴다. reset은 남은 running check를 interrupted로 닫고 worktree를 정리하며 succeeded 결과의 report를 다시 쓴다. check worker는 종료 합류·교체 대기와 기다리는 run 목록에 포함한다 (§15.2·§15.4).
 
@@ -303,13 +304,13 @@ worker는 모든 반환 경로에서 serve tree를 Stop하고 worktree를 지운
 
 `Store.AddCheckFix`는 Goal·Task 등록, Goal start와 같은 실행 범위·선행 closure·요청 순서·generation 저장, 확인 run의 `fix_goal` 연결 note를 한 transaction으로 쓴다. 연결이 이미 있으면 아무것도 하지 않으며 reset도 같은 함수를 쓰므로 등록 뒤 사용자가 종료한 선택을 다시 켜지 않는다. id가 무관한 Goal과 충돌하거나 등록·선택이 실패하면 부분 행 없이 남기고 경고와 받은편지함에 등록 실패를 알린다. 수정 Goal이 done이면 설계가 없어도 다시 확인하고 원 설계·이전 실패 항목을 packet에 준다. 이 확인이 다시 fail이면 새 수정 Goal을 만들지 않고 사람에게 넘겨 반복 생성을 막는다.
 
-수정 Task의 implementer·reviewer 실행 입력에는 연결된 확인 run 결과의 항목·판정·이유·증거 이름을 `# Landing check`로 싣는다. 연결 run 조회와 결과 해석은 재확인 checker 입력과 같은 함수를 공유하여 연결 사실의 소유권을 한 곳에 둔다. 새 packet 조립과 이어가는 대화의 round message 양쪽을 같은 실행 경계에서 처리하므로 첫 packet이 재사용되어도 결과를 잃지 않는다. 이미지는 미리 싣거나 파일 경로로 넘기지 않으며, evidence 전용 `Spec.Look`으로 연결된 run 증거 폴더에 있는 `look-<n>.png|jpg|jpeg`를 요청할 때만 읽고 이미지 규칙을 재검사한다. path·url·경로 문법은 이 역할의 look에서 거부한다. 확인 알림은 §19.2의 받은편지함에만 보이고 Telegram에는 보내지 않는다.
+수정 Task의 implementer·reviewer 실행 입력에는 연결된 확인 run 결과의 항목·판정·이유·증거 이름을 `# Landing check`로 싣는다. 연결 run 조회와 결과 해석은 재확인 checker 입력과 같은 함수를 공유하여 연결 사실의 소유권을 한 곳에 둔다. 새 packet 조립과 이어가는 대화의 round message 양쪽을 같은 실행 경계에서 처리하므로 첫 packet이 재사용되어도 결과를 잃지 않는다. 이미지는 미리 싣거나 파일 경로로 넘기지 않으며, evidence 전용 `Spec.Look`으로 연결된 run 증거 폴더에 있는 `look-<n>.png|jpg|jpeg`를 요청할 때만 읽고 이미지 규칙을 재검사한다. path·url·이미지 바이트·경로 문법은 이 역할의 look에서 거부한다. 확인 알림은 §19.2의 받은편지함에만 보이고 Telegram에는 보내지 않는다.
 
 #### 역할·제출
 
 checker는 착륙 뒤 앱에서 확인할 항목을 판정하는 선택 역할이다. `roles.checker` 생략은 꺼짐이며 부분 object는 Maestro 첫 모델을 상속한다. 콘솔에서는 `착륙 확인`으로 보이고 모델의 끄기를 선택해 해제한다. 역할·모델·창·fallback과 인증 대기는 다른 역할과 같은 경계를 사용하며 `check` stage는 checker에 연결된다.
 
-입력의 Goal 등록본·설계·병합 commit·확인 정의에서 착륙 뒤 운영 관찰·운영자 단계·확인 방법 가운데 앱으로 볼 수 있는 항목을 고른다. 수정 Goal이면 packet의 이전 실패 항목을 다시 본다. 정의가 허용한 명령으로 실제 앱을 확인하고 직접 얻은 증거 없이 pass라고 하지 않는다. 코드를 고치거나 gate·독립 리뷰를 대신하지 않는다. 임시 환경에서 재현할 수 없는 운영 엔진 재시작·실제 운영 데이터·휴대폰·브라우저 부재 등의 항목은 manual이며, 관찰한 제품 실패와 구분한다.
+입력의 Goal 등록본·설계·병합 commit·확인 정의에서 착륙 뒤 운영 관찰·운영자 단계·확인 방법 가운데 앱으로 볼 수 있는 항목을 고른다. 수정 Goal이면 packet의 이전 실패 항목을 다시 본다. 정의가 허용한 명령으로 실제 앱을 확인하고 직접 얻은 증거 없이 pass라고 하지 않는다. `mcp__`가 있으면 화면 상호작용이 필요한 항목은 이번 임시 serve에 그 도구를 쓰고 시각 판정의 근거는 MCP 스크린샷 또는 look 이름으로 남긴다. 다른 사이트나 사용자 계정은 조작하지 않는다. 코드를 고치거나 gate·독립 리뷰를 대신하지 않는다. 임시 환경에서 재현할 수 없는 운영 엔진 재시작·실제 운영 데이터·휴대폰·브라우저 부재 등의 항목은 manual이며, 관찰한 제품 실패와 구분한다.
 
 계약은 `roles/checker/agent.md`를 쓰고 프로젝트 역할 대체·원문 길이 규칙은 §12.1을 따른다. 하네스는 붙이지 않고 tool 안내는 코드 상수다. read_file·list_dir는 worktree와 `{tmp}`, search는 worktree만 읽는다. write_file·edit_file·delete_file은 `{tmp}`만 쓰며 worktree 쓰기는 거부한다. run은 이번 Spec.RunAllow의 argv 접두만 허용한다. 파일·명령 실행의 권한이 별도 sandbox를 뜻하지는 않는다 (§7.3).
 
@@ -325,7 +326,7 @@ librarian은 프로젝트 지식을 `docs/wiki/`의 Markdown 페이지로 쓰는
 
 예약 Goal·Task는 `theora-wiki/wiki`, stage `wiki`, attempt 0이다. 시작 때 처리 Goal 배열을 `wiki_goals` note에 먼저 남긴다. worker는 main head의 detached `.theora/worktrees/wiki`를 만들고 그 head에 `docs/wiki/index.md`가 없으면 구축, 있으면 갱신으로 실행한다. packet에는 모드, Goal id·제목·발행 설계 경로·Task별 병합 commit, 마지막 `Wiki-Base`부터 현재 head까지 위키 밖 변경 경로(최대 400개, 넘으면 총 개수), Goal별 교훈 쌍 원문(합계 12,000 rune), 정리 목록, 현재 목차를 담는다. 첫 위키 이력이 없으면 현재 tree의 위키 밖 파일을 안내한다. 없는 교훈 파일은 생략하지만 읽기 오류는 run 실패다. 모델·fallback·한도는 시작 snapshot을 쓰고 provider 거절은 사서 역할의 인증 대기로 기록한다.
 
-`submit_wiki` 콜백은 base를 detached checkout한 직후 모델 실행 전에 읽은 파일 종류·원문 맵을 고정하고, 제출 때 같은 worktree를 다시 읽어 아래 검사를 수행한다. Git blob과 checkout은 줄바꿈·checkout filter 때문에 표현이 다를 수 있으므로 두 비교 입력 모두 checkout 바이트를 쓴다. 금지 파일을 정규화하거나 검사에서 빼지 않아 사람 파일과 기존 `.gitignore`의 실제 변경은 그대로 거부한다. 통과한 제출만 `CommitWiki`로 빈 변경도 `Wiki <run id>` commit으로 만들고 sha를 `wiki_commit` note에 남긴 뒤 run을 성공으로 닫는다. gate와 독립 리뷰는 이 문서 commit에 적용하지 않는다. 모델은 제출까지 맡으며 commit 생성·게시 판단은 엔진 책임이다. worker 종료 시 위키 worktree를 지우고 reset은 남은 running run을 interrupted로 닫아 재요청 가능하게 한다. 성공 commit은 게시 대기로 유지하며 그 자체는 main 처리 완료가 아니다.
+`submit_wiki` 콜백은 base를 detached checkout한 직후 모델 실행 전에 읽은 파일 종류·원문 맵을 고정하고, 제출 때 같은 worktree를 다시 읽어 아래 검사를 수행한다. Git blob과 checkout은 줄바꿈·checkout filter 때문에 표현이 다를 수 있으므로 두 비교 입력 모두 checkout 바이트를 쓴다. 종류는 Lstat과 Git index mode를 함께 반영하여 `core.symlinks=false`의 일반 파일 checkout도 Git symlink로 판별한다. 그래서 그 파일의 수정·삭제를 거부하고 링크 대상 일반 페이지로도 세지 않는다. 금지 파일을 정규화하거나 검사에서 빼지 않아 사람 파일과 기존 `.gitignore`의 실제 변경은 그대로 거부한다. 통과한 제출만 `CommitWiki`로 빈 변경도 `Wiki <run id>` commit으로 만들고 sha를 `wiki_commit` note에 남긴 뒤 run을 성공으로 닫는다. gate와 독립 리뷰는 이 문서 commit에 적용하지 않는다. 모델은 제출까지 맡으며 commit 생성·게시 판단은 엔진 책임이다. worker 종료 시 위키 worktree를 지우고 reset은 남은 running run을 interrupted로 닫아 재요청 가능하게 한다. 성공 commit은 반환 전 만든 `refs/theora-wiki/<run id>`로 게시 대기 수명을 유지하며 그 자체는 main 처리 완료가 아니다. 정상 종료·reset은 성공 run의 ref를 지우지 않으므로 정지 중 Git GC 뒤에도 같은 원본을 직접 게시하거나 PR 갱신에 쓴다. main trailer로 모든 Goal의 처리가 확인되거나 명시적 버림이 기록된 뒤에만 ref를 해제한다(§9.4).
 
 게시에는 모델을 다시 부르지 않는다. 엔진은 ancillary 실행이 허용된 tick의 설계 발행 다음에 merge 잠금 안에서 가장 최근 미완료 성공 commit을 새 main 위로 cherry-pick해 직접 게시하거나 run별 위키 PR을 갱신한다(§9.4). 사서 역할을 꺼도 이미 만든 commit의 게시는 계속한다. PR 대기와 게시 재시도는 새 사서 run이나 실패 횟수를 만들지 않으며, `wiki_head` note는 열린 PR 재사용을 위한 게시 head일 뿐 처리 완료 표식이 아니다. 충돌은 `wiki_dropped` note로 버리고 같은 Goal을 새 run 대상에 돌려놓는다. 재시작도 note와 main의 Git 이력으로 게시 중·처리 완료를 다시 계산하므로 이미 main에 들어간 요청을 재생성하지 않는다.
 

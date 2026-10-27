@@ -194,10 +194,16 @@ const report={id:'report',goal:'compare-goal',goal_seq:7,created_at:'2025-01-01T
  {pair:1,source:'source/one',source_seq:{goal:1,task:1},source_title:'First',arms:{alpha:{task:'one-alpha',finished:true,outcome:'passed',attempt:1,rounds:1,implement_uncached:900,implement_output:900,wall_min:2,execution:1}}}
 ]};
 table=draw(V.compareReport(report),'compare-summary');
-frame(table,['arm','n','passed','r1','rounds','uncached','output','wall','findings'],'arm');
-for(const key of ['n','passed','r1','rounds','uncached','output','wall','findings']) {
+frame(table,['arm','n','passed','grade_passed','grade_blocking','r1_passed','rounds_mean','questions','outcomes','findings','cause'],'arm');
+for(const key of ['n','passed','r1_passed','rounds_mean','findings']) {
  assert.ok(rows(table).every(row=>{const value=row.querySelector(`[data-col="${key}"]`).getAttribute('data-sort-value');return value!==null && Number.isFinite(Number(value));}),'summary '+key+' has raw numeric values');
- click(table,key);assert.deepEqual(values(table,'arm'),key==='r1'?['alpha','beta']:['beta','alpha'],'summary '+key+' numeric order');assert.equal(mark(table,key),'ascending');
+ click(table,key);assert.deepEqual(values(table,'arm'),['beta','alpha'],'summary '+key+' numeric order');assert.equal(mark(table,key),'ascending');
+ click(table,key);click(table,key);assert.deepEqual(values(table,'arm'),['alpha','beta']);
+}
+table=draw(V.compareReport(report),'compare-cost');
+for(const key of ['implement_uncached','implement_output','wall_mean_min']) {
+ assert.ok(rows(table).every(row=>{const value=row.querySelector(`[data-col="${key}"]`).getAttribute('data-sort-value');return value!==null && Number.isFinite(Number(value));}),'cost '+key+' has raw numeric values');
+ click(table,key);assert.deepEqual(values(table,'arm'),['beta','alpha'],'cost '+key+' numeric order');assert.equal(mark(table,key),'ascending');
  click(table,key);click(table,key);assert.deepEqual(values(table,'arm'),['alpha','beta']);
 }
 console.log('PASS comparison list/summary: shared frames/boundaries, original comparison row targets, numeric progress/counts and summary ratios/means');

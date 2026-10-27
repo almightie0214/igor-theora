@@ -61,6 +61,10 @@ func (r *Repo) WikiWorktree(ctx context.Context, worktree string) (map[string]Wi
 	if err != nil {
 		return nil, err
 	}
+	kinds, err := r.wikiIndexKinds(ctx, path)
+	if err != nil {
+		return nil, err
+	}
 	root, err := os.OpenRoot(path)
 	if err != nil {
 		return nil, err
@@ -97,13 +101,23 @@ func (r *Repo) WikiWorktree(ctx context.Context, worktree string) (map[string]Wi
 			return err
 		}
 		info, err := root.Lstat(name)
-		if err != nil || info.IsDir() {
+		if err != nil {
 			return err
+		}
+		if info.IsDir() {
+			if kind := kinds[name]; kind != "" && kind != "file" {
+				files[name] = WikiFile{Kind: kind}
+				return fs.SkipDir
+			}
+			return nil
 		}
 		file := WikiFile{Kind: "other"}
 		switch {
 		case info.Mode().IsRegular():
 			file.Kind = "file"
+			if kind := kinds[name]; kind != "" {
+				file.Kind = kind
+			}
 			file.Data, err = root.ReadFile(name)
 		case info.Mode()&os.ModeSymlink != 0:
 			file.Kind = "symlink"
@@ -115,6 +129,31 @@ func (r *Repo) WikiWorktree(ctx context.Context, worktree string) (map[string]Wi
 		return err
 	})
 	return files, err
+}
+
+// Git can check out a symlink as a regular file when core.symlinks is false.
+func (r *Repo) wikiIndexKinds(ctx context.Context, path string) (map[string]string, error) {
+	out, err := r.run(ctx, path, nil, nil, "ls-files", "--stage", "-z", "--", "docs/wiki")
+	if err != nil {
+		return nil, err
+	}
+	kinds := map[string]string{}
+	for _, entry := range nulNames(out) {
+		header, name, _ := strings.Cut(entry, "\t")
+		fields := strings.Fields(header)
+		if len(fields) != 3 || fields[2] != "0" {
+			return nil, errors.New("wiki index must be resolved")
+		}
+		kind := "other"
+		switch fields[0] {
+		case "100644", "100755":
+			kind = "file"
+		case "120000":
+			kind = "symlink"
+		}
+		kinds[name] = kind
+	}
+	return kinds, nil
 }
 
 func (r *Repo) CommitWiki(ctx context.Context, worktree, base string, run int64, goals []string) (string, error) {
@@ -136,24 +175,59 @@ func (r *Repo) CommitWiki(ctx context.Context, worktree, base string, run int64,
 	if err := wikiIgnore(path); err != nil {
 		return "", err
 	}
-	if _, err := r.run(ctx, path, nil, nil, "--literal-pathspecs", "add", "-A", "--", "docs/wiki"); err != nil {
+	if err := r.stageWiki(ctx, path); err != nil {
 		return "", err
-	}
-	untracked, err := r.run(ctx, path, nil, nil, "ls-files", "--others", "-z", "--", "docs/wiki")
-	if err != nil {
-		return "", err
-	}
-	for _, name := range nulNames(untracked) {
-		if strings.HasSuffix(name, ".md") || name == "docs/wiki/.gitignore" {
-			return "", errors.New("wiki files were excluded from the index")
-		}
 	}
 	message := "Wiki " + strconv.FormatInt(run, 10) + "\n\nWiki-Base: " + base + "\nWiki-Goals: " + strings.Join(goals, " ")
 	if _, err := r.run(ctx, path, strings.NewReader(message), nil, "-c", "user.name=Theora Librarian", "-c", "user.email=theora@local", "commit", "--allow-empty", "--only", "-q", "-F", "-", "--", "docs/wiki"); err != nil {
 		return "", err
 	}
 	out, err := r.run(ctx, path, nil, nil, "rev-parse", "HEAD")
-	return strings.TrimSpace(string(out)), err
+	if err != nil {
+		return "", err
+	}
+	commit := strings.TrimSpace(string(out))
+	if _, err := r.run(ctx, path, nil, nil, "update-ref", "--no-deref", "refs/theora-wiki/"+strconv.FormatInt(run, 10), commit); err != nil {
+		return "", err
+	}
+	return commit, nil
+}
+
+func (r *Repo) stageWiki(ctx context.Context, path string) error {
+	if _, err := r.run(ctx, path, nil, nil, "--literal-pathspecs", "add", "-A", "--", "docs/wiki"); err != nil {
+		return err
+	}
+	untracked, err := r.run(ctx, path, nil, nil, "ls-files", "--others", "-z", "--", "docs/wiki")
+	if err != nil {
+		return err
+	}
+	for _, name := range nulNames(untracked) {
+		if strings.HasSuffix(name, ".md") || name == "docs/wiki/.gitignore" {
+			return errors.New("wiki files were excluded from the index")
+		}
+	}
+	out, err := r.run(ctx, path, nil, nil, "diff", "--cached", "--raw", "-z", "--no-renames", "--ignore-submodules=none", "HEAD", "--", "docs/wiki")
+	if err != nil {
+		return err
+	}
+	entries := nulNames(out)
+	for i := 0; i < len(entries); i += 2 {
+		fields := strings.Fields(strings.TrimPrefix(entries[i], ":"))
+		for _, mode := range fields[:2] {
+			if mode != "000000" && mode != "100644" && mode != "100755" {
+				return errors.New("wiki changes must be regular files")
+			}
+		}
+	}
+	return nil
+}
+
+func (r *Repo) ReleaseWiki(ctx context.Context, run int64) error {
+	if run < 1 {
+		return errors.New("wiki release requires a run")
+	}
+	_, err := r.run(ctx, r.path, nil, nil, "update-ref", "--no-deref", "-d", "refs/theora-wiki/"+strconv.FormatInt(run, 10))
+	return err
 }
 
 func wikiIgnore(path string) error {
