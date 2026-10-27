@@ -11,8 +11,8 @@
   const column=s.root.querySelector(`[data-message="${s.turn}:answer"] .design-answer-column`);if(!column)return;
   const reply=[...s.items.values()].some(item=>item.kind==='reply');
   s.node.classList.toggle('design-bubble',reply);s.node.classList.toggle('theirs',reply);
-  const card=column.querySelector(`[data-progress="${s.turn}"]`),target=reply?column:card;
-  if(target&&s.node.parentElement!==target){if(reply)column.insertBefore(s.node,card);else card.append(s.node);}
+  const line=column.querySelector(`[data-progress="${s.turn}"]`);
+  if(line&&line.nextElementSibling!==s.node)line.parentElement.insertBefore(s.node,line.nextElementSibling);
  }
  function mountStream(root) {
   const turn=data?.turns?.find(turn=>turn.delivery==='running'&&turn.run_id&&!turn.answer&&!turn.error&&!turn.stopping);

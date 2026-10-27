@@ -25,6 +25,7 @@ export const icons = {
  filter: icon('filter','<path d="M22 3H2l8 9.46V19l4 2v-8.54z"/>'),
  checkcheck: icon('checkcheck','<path d="M18 6 7 17l-5-5M22 10l-7.5 7.5L13 16"/>'),
  reply: icon('reply','<path d="M9 17l-5-5 5-5M20 18v-2a4 4 0 0 0-4-4H4"/>'),
+ forward: icon('forward','<path d="M15 17l5-5-5-5M4 18v-2a4 4 0 0 1 4-4h12"/>'),
  expand: icon('expand','<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>'),
  collapse: icon('collapse','<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>'),
  panel: icon('panel','<rect x="3.75" y="3.75" width="16.5" height="16.5" rx="2"/><path d="M15.75 3.75V20.25"/>','1.5'),

@@ -148,8 +148,10 @@ function answerBubble(turn,clock,source) {
  if(!turn.answer&&!turn.error)return '';
  const detail=`${V.esc(turn.answered_model||'')}${!turn.answered_model?t('실제 모델 미측정'):''}${completedDuration(turn)} · ${tokens(turn)}`;
  const body=turn.error?`<p data-user class="error-text">${V.esc(t(turn.error))}</p>`:turn.delivery==='steered'?`<p data-user class="muted">${V.esc(turn.answer)}</p>`:`<div data-user>${V.md(turn.kind==='review'?reviewText(turn.answer):turn.answer,'design-turn-'+source+'/'+turn.id,source)}</div>`;
- const forward=turn.answer&&turn.forwardable===true?`<button class="small-label" data-forward-turn="${turn.id}" aria-haspopup="menu" aria-expanded="false" aria-controls="design-forward-${turn.id}">${t('다른 프로젝트로 보내기')}</button><div id="design-forward-${turn.id}" class="row-menu" popover="auto" role="menu" aria-label="${t('다른 프로젝트로 보내기')}"></div>`:'';
- return `<div class="design-bubble theirs">${body}${forward}<div class="design-bubble-meta" ${foldAttrs('turn:'+turn.id,t('모델·토큰'))}><span data-fold-content hidden>${detail}</span><button type="button" class="design-fold" data-fold-keep aria-expanded="false" aria-label="${t('모델·토큰')}${clock?' · '+localTime(turn.answered_at).clock:''}">${clock||t('모델·토큰')}</button></div></div>`;
+ const label=t('다른 프로젝트로 보내기');
+ const forward=turn.answer&&turn.forwardable===true?`<button type="button" class="icon-btn design-forward" data-forward-turn="${turn.id}" aria-haspopup="menu" aria-expanded="false" aria-controls="design-forward-${turn.id}" aria-label="${label}" data-tip="${label}">${V.icons.forward}</button><div id="design-forward-${turn.id}" class="row-menu" popover="auto" role="menu" aria-label="${label}"></div>`:'';
+ // 메타 접힘이 popover까지 숨기지 않도록 모든 동작 요소를 keep 줄 안에 둔다.
+ return `<div class="design-bubble theirs">${body}<div class="design-bubble-meta" ${foldAttrs('turn:'+turn.id,t('모델·토큰'))}><span data-fold-content hidden>${detail}</span><div data-fold-keep>${forward}<button type="button" class="design-fold" aria-expanded="false" aria-label="${t('모델·토큰')}${clock?' · '+localTime(turn.answered_at).clock:''}">${clock||t('모델·토큰')}</button></div></div></div>`;
 }
 function thread(data,engine,profile,source) {
  const c=data?.chat,usage=`${t('누적 사용량')} · ${tokens(c)}`,heading=chatHeading(data,profile,source);
@@ -161,8 +163,8 @@ function thread(data,engine,profile,source) {
  };
  const turns=(data?.turns||[]).filter(turn=>turn.delivery!=='cancelled').map(turn=>{
   const user=time(turn.created_at),answer=time(turn.answered_at);
-  const work=turn.run_id||(!turn.answer&&!turn.error&&!['queued','steer','cancelled'].includes(turn.delivery))?`<div class="design-turn-card" data-progress="${turn.id}"></div>`:'';
-  return `<article data-thread-turn="${turn.id}">${user.divider}${turnRequest(turn,user.clock,source)}${answer.divider}<div class="design-answer" data-message="${turn.id}:answer">${V.assistantPhoto(profile)}<div class="design-answer-column">${answerBubble(turn,answer.clock,source)}${work}${V.assistantTurn(turn)}${decisionCard(turn,data.turns,c?.pending_choice===turn.id,source)}</div></div></article>`;
+  const work=turn.run_id||(!turn.answer&&!turn.error&&!['queued','steer','cancelled'].includes(turn.delivery))?`<div class="design-work" data-progress="${turn.id}"></div>`:'';
+  return `<article data-thread-turn="${turn.id}">${user.divider}${turnRequest(turn,user.clock,source)}${answer.divider}<div class="design-answer" data-message="${turn.id}:answer">${V.assistantPhoto(profile)}<div class="design-answer-column">${work}${answerBubble(turn,answer.clock,source)}${V.assistantTurn(turn)}${decisionCard(turn,data.turns,c?.pending_choice===turn.id,source)}</div></div></article>`;
  }).join('');
  return {heading,usage,messages:turns};
 }
