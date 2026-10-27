@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
-import {root} from './rows_dom.mjs';
+import {root,composeRecords,composeWrites} from './rows_dom.mjs';
+import {File} from 'node:buffer';
+import {webcrypto} from 'node:crypto';
+globalThis.File=File;if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
 
 const read=name=>readFile(new URL('console/'+name,import.meta.url),'utf8');
 const url=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
@@ -187,4 +190,149 @@ test('fullscreen distinguishes browser exit, rejection and late completion',asyn
  button(11).click();await flush();view=dialog();surface=view.querySelector('.photo-surface');assert.ok(surface?.isConnected);
  delay=true;full().click();view.querySelector('.photo-close').click();finish();await flush();assert.equal(document.fullscreenElement,null,'닫힌 뒤 완료된 전체화면도 정리');assert.equal(view.open,false);assert.deepEqual(writes,[]);
  delete proto.requestFullscreen;delete document.exitFullscreen;
+});
+
+const deferred=()=>{let resolve;const promise=new Promise(done=>resolve=done);return {promise,resolve};};
+const text=()=>document.getElementById('design-text');
+const draftFiles=()=>document.getElementById('design-files');
+const draftPhoto=i=>draftFiles().querySelector(`[data-draft-photo="${i}"]`);
+const closeView=()=>dialog().querySelector('.photo-close').click();
+const bytes=()=>[...canvas().drawn.bytes];
+const chosen=(name,contents,mime)=>new File([contents],name,{type:mime});
+async function addFiles(input,items,controller) {
+ input.onchange({target:{files:items,value:''}});await controller.chatIdle();await flush();
+}
+async function localRoom(room,respond=async()=>({status:200}),initial=7) {
+ root.replaceChildren();composeRecords.clear();composeWrites.length=0;location.pathname=initial?'/design/'+initial:'/design';location.search='?source=A';
+ const posted=[];let c,id=initial,source='A';
+ const draw=async()=>{await c.draw(root,id,'running',()=>true,{source,projects:initial?[{id:'A',current:true,name:'A'}]:[]});await c.chatIdle();await flush();};
+ c=D.create(async path=>{
+  if(path==='/api/design')return {chats:[{...room.chat,project:'A'}]};
+  if(path==='/api/settings')return config;
+  if(path.startsWith('/api/design/attachment/'))return new Uint8Array([Number(path.match(/attachment\/(\d+)/)[1])]).buffer;
+  if(path.startsWith('/api/log/'))return [];
+  return structuredClone(room);
+ },async(path,body)=>{posted.push({path,body:structuredClone(body)});return respond(path,body);},async(path,first)=>{
+  const url=new URL(path,'http://fixture');if(first&&!first.current())return;
+  location.pathname=url.pathname;location.search=url.search;first?.adopt();id=Number(url.pathname.split('/').at(-1))||0;source=url.searchParams.get('source')||'';await draw();
+ },error=>{throw error;},draw,()=>{});
+ const move=async(next,nextSource='A')=>{id=next;source=nextSource;location.pathname=next?'/design/'+next:'/design';location.search='?source='+nextSource;await draw();};
+ await draw();return {c,draw,move,posted};
+}
+const mixed=()=>[chosen('note.txt','note','text/plain'),chosen('one.png','one bytes','image/png'),chosen('two.jpg','two bytes','image/jpeg')];
+const assertPhoto=async(opener,title,shown,index,total)=>{
+ assert.ok(opener,'보기 버튼이 있어야 한다');opener.focus();opener.click();await flush();
+ assert.ok(dialog()?.open);assert.equal(name(),title);assert.match(count(),new RegExp(index+'\\s*\\/\\s*'+total));
+ assert.deepEqual(bytes(),[...new TextEncoder().encode(shown)]);
+};
+
+test('draft and queued edit view only their verified photos without saving or removing',async()=>{
+ const room={chat:{id:7,title:'작성'},drafts:[],turns:[{id:5,text:'대기 원문',delivery:'queued',edit_version:1,attachments:[note,photo(15,'queue.png')]}]};
+ const s=await localRoom(room);text().value='작성 글';text().dispatchEvent({type:'input'});
+ await addFiles(document.getElementById('design-file-input'),mixed(),s.c);
+ text().selectionStart=1;text().selectionEnd=3;const stored=composeRecords.get(7),writesBefore=composeWrites.length;
+ await assertPhoto(draftPhoto(2),'two.jpg','two bytes',2,2);
+ dialog().querySelector('.photo-prev').click();await flush();assert.equal(name(),'one.png');assert.deepEqual(bytes(),[...new TextEncoder().encode('one bytes')]);
+ closeView();await flush();assert.equal(document.activeElement,draftPhoto(2));assert.equal(text().value,'작성 글');assert.equal(text().selectionStart,1);assert.equal(text().selectionEnd,3);
+ assert.equal(composeRecords.get(7),stored);assert.equal(composeWrites.length,writesBefore);assert.deepEqual(s.posted,[]);
+ assert.deepEqual(await Promise.all(stored.files.map(f=>f.blob.text())),['note','one bytes','two bytes']);
+ const original=draftPhoto(1);await assertPhoto(original,'one.png','one bytes',1,2);
+ await addFiles(document.getElementById('design-file-input'),[chosen('later.png','later','image/png')],s.c);
+ assert.notEqual(draftPhoto(1),original);assert.match(count(),/1\s*\/\s*2/);closeView();assert.equal(document.activeElement,draftPhoto(1));
+ draftFiles().querySelector('[data-remove-file="3"]').click();await s.c.chatIdle();
+ room.chat.pending_choice=70;room.turns.push({id:70,text:'질문',answer:'답',delivery:'done',decision:{questions:[{title:'선택',options:[]}]}});await s.draw();
+ assert.equal(text().disabled,true);assert.equal(draftFiles().querySelector('[data-remove-file="1"]').disabled,true);const lockedWrites=composeWrites.length;
+ draftFiles().querySelector('[data-remove-file="1"]').click();await assertPhoto(draftPhoto(1),'one.png','one bytes',1,2);closeView();
+ assert.equal(draftFiles().children.length,3);assert.equal(composeWrites.length,lockedWrites);assert.deepEqual(s.posted,[]);
+ room.chat.pending_choice=0;room.turns.pop();await s.draw();
+ draftFiles().querySelector('[data-remove-file="1"]').click();await s.c.chatIdle();assert.equal(dialog()?.open||false,false);assert.equal(draftFiles().children.length,2);
+ for(const b of [...draftFiles().querySelectorAll('[data-remove-file]')].reverse())b.click();text().value='';await s.c.chatIdle();
+ root.querySelector('[data-queue-action="edit"]').click();await s.c.chatIdle();await flush();
+ assert.equal(text().value,'대기 원문');text().selectionStart=1;text().selectionEnd=2;
+ const saves=composeWrites.length;await assertPhoto(draftPhoto(1),'queue.png',String.fromCharCode(15),1,1);
+ closeView();assert.equal(text().value,'대기 원문');assert.equal(text().selectionStart,1);assert.equal(text().selectionEnd,2);assert.equal(composeWrites.length,saves);assert.deepEqual(s.posted,[]);
+});
+
+test('choice photos stay in their question and remain readable when locked',async()=>{
+ const room={chat:{id:7,title:'결정',pending_choice:70},drafts:[],turns:[{id:70,text:'질문',answer:'답',delivery:'done',decision:{questions:[{title:'첫 질문',options:[]},{title:'둘째 질문',options:[]}]}}]};
+ const reply=deferred(),arrived=deferred();const s=await localRoom(room,async(path)=>{if(path==='/design/choice/answer'){arrived.resolve();return reply.promise;}return {status:200};});
+ const card=()=>root.querySelector('[data-choice="70"]'),question=i=>card().querySelector(`[data-choice-question="${i}"]`);
+ question(0).querySelector('[data-choice-option]').onchange();
+ let input=question(0).querySelector('[data-choice-note]');input.value='첫 답';input.oninput();input.selectionStart=1;input.selectionEnd=2;
+ await addFiles(question(0).querySelector('[data-choice-file-input]'),mixed(),s.c);
+ const saves=composeWrites.length;await assertPhoto(question(0).querySelector('[data-choice-photo="2"]'),'two.jpg','two bytes',2,2);
+ closeView();assert.equal(input.value,'첫 답');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,2);assert.equal(composeWrites.length,saves);assert.deepEqual(s.posted,[]);
+ question(0).querySelector('[data-choice-advance]').click();question(1).querySelector('[data-choice-option]').onchange();
+ input=question(1).querySelector('[data-choice-note]');input.value='둘째 답';input.oninput();
+ await addFiles(question(1).querySelector('[data-choice-file-input]'),[chosen('other.png','other','image/png')],s.c);
+ await assertPhoto(question(1).querySelector('[data-choice-photo="0"]'),'other.png','other',1,1);closeView();
+ question(1).querySelector('[data-choice-advance]').click();await arrived.promise;await flush();
+ assert.equal(question(1).querySelector('[data-choice-remove]').disabled,true);
+ const lockWrites=composeWrites.length;await assertPhoto(question(1).querySelector('[data-choice-photo="0"]'),'other.png','other',1,1);closeView();
+ assert.equal(composeWrites.length,lockWrites);assert.equal(s.posted.length,1);assert.equal(s.posted[0].body.answers[0].text,'첫 답');assert.equal(s.posted[0].body.answers[1].text,'둘째 답');
+ assert.deepEqual(s.posted[0].body.answers[0].attachments.map(a=>a.name),['note.txt','one.png','two.jpg']);assert.equal(s.posted[0].body.answers[1].attachments[0].data,btoa('other'));
+ reply.resolve({status:500,error:'미확인'});await flush();
+});
+
+test('local request photos remain readable while sending and uncertain',async()=>{
+ const room={chat:{id:7,title:'요청'},drafts:[],turns:[]},pending=deferred(),arrived=deferred();
+ const s=await localRoom(room,async(path)=>{if(path==='/design/send'){arrived.resolve();return pending.promise;}return {status:200};});
+ text().value='원래 요청';text().dispatchEvent({type:'input'});await addFiles(document.getElementById('design-file-input'),mixed(),s.c);
+ const send=document.getElementById('design-send').onclick();await arrived.promise;await flush();
+ const id=s.posted[0].body.request_id,row=()=>root.querySelector(`[data-local="${id}"]`),view=()=>row()?.querySelector('[data-local-photo="2"]');
+ assert.equal(row().dataset.state,'sending');const record=structuredClone(composeRecords.get('send:7:'+id)),saves=composeWrites.length;
+ await assertPhoto(view(),'two.jpg','two bytes',2,2);closeView();assert.equal(composeWrites.length,saves);assert.deepEqual(composeRecords.get('send:7:'+id),record);assert.equal(s.posted.length,1);
+ pending.resolve({status:500,error:'미확인'});await send;await s.c.chatIdle();await flush();assert.equal(row().dataset.state,'uncertain');assert.equal(document.getElementById('design-send').disabled,true);
+ const after=composeWrites.length;await assertPhoto(view(),'two.jpg','two bytes',2,2);closeView();assert.equal(composeWrites.length,after);assert.equal(s.posted.length,1);
+});
+
+test('first acceptance carries an open request or draft photo into the adopted chat',async()=>{
+ for(const kind of ['request','draft']) {
+  const room={chat:{id:7,title:'새 대화'},drafts:[],turns:[]},pending=deferred(),arrived=deferred();
+  const s=await localRoom(room,async path=>{if(path==='/design/send'){arrived.resolve();return pending.promise;}return {status:200};},0);
+  text().value='첫 전송';text().dispatchEvent({type:'input'});await addFiles(document.getElementById('design-file-input'),mixed(),s.c);
+  const send=document.getElementById('design-send').onclick();await arrived.promise;await flush();
+  const request=s.posted[0].body.request_id;
+  if(kind==='draft')await addFiles(document.getElementById('design-file-input'),[chosen('draft.png','draft','image/png')],s.c);
+  const opener=kind==='request'?root.querySelector(`[data-local="${request}"]`)?.querySelector('[data-local-photo="1"]'):draftPhoto(0);
+  await assertPhoto(opener,kind==='request'?'one.png':'draft.png',kind==='request'?'one bytes':'draft',1,kind==='request'?2:1);
+  const turn={id:90,text:'첫 전송',request_id:request,delivery:'done',attachments:[photo(19,'server.png')]};room.turns.push(turn);
+  pending.resolve({status:200,chat:7,turn:90,input:turn});await send;await s.c.chatIdle();await flush();
+  assert.equal(location.pathname,'/design/7');assert.ok(dialog().open);assert.equal(name(),kind==='request'?'one.png':'draft.png');
+  assert.deepEqual(bytes(),[...new TextEncoder().encode(kind==='request'?'one bytes':'draft')]);
+  if(kind==='request'){dialog().querySelector('.photo-next').click();await flush();assert.equal(name(),'two.jpg');assert.deepEqual(bytes(),[...new TextEncoder().encode('two bytes')]);}
+  closeView();assert.ok(document.activeElement===(kind==='request'?document.getElementById('design-menu-button'):draftPhoto(0)),kind+' 포커스 복귀');
+ }
+});
+
+test('late first acceptance does not adopt a different conversation viewer',async()=>{
+ const room={chat:{id:7,title:'새 대화'},drafts:[],turns:[]},pending=deferred(),arrived=deferred();
+ const s=await localRoom(room,async path=>{if(path==='/design/send'){arrived.resolve();return pending.promise;}return {status:200};},0);
+ text().value='첫 전송';text().dispatchEvent({type:'input'});await addFiles(document.getElementById('design-file-input'),[chosen('first.png','first','image/png')],s.c);
+ const send=document.getElementById('design-send').onclick();await arrived.promise;await flush();
+ room.chat={id:8,title:'다른 대화'};room.turns=[{id:81,text:'다른 사진',delivery:'done',attachments:[photo(13,'other.png')]}];
+ await s.move(8,'B');button(13).click();await flush();assert.ok(dialog().open);assert.equal(name(),'other.png');
+ pending.resolve({status:200,chat:7,turn:90});await send;await flush();
+ assert.equal(location.pathname,'/design/8');assert.ok(dialog().open);assert.equal(name(),'other.png');
+ closeView();assert.ok(document.activeElement===button(13),'다른 대화의 사진 버튼으로 복귀');
+});
+
+test('rejected requests remain separate and accepted bubble replacement keeps the open bytes',async()=>{
+ const room={chat:{id:7,title:'요청'},drafts:[],turns:[]};let pending=deferred(),arrived=deferred();
+ const s=await localRoom(room,async(path)=>{if(path==='/design/send'){arrived.resolve();return pending.promise;}return {status:200};});
+ const begin=async()=>{const done=document.getElementById('design-send').onclick();await arrived.promise;await flush();return {done};};
+ text().value='거절 요청';text().dispatchEvent({type:'input'});await addFiles(document.getElementById('design-file-input'),mixed(),s.c);
+ let {done:send}=await begin();const first=s.posted[0].body.request_id;
+ text().value='새 작성값';text().dispatchEvent({type:'input'});pending.resolve({status:400,error:'거절'});await send;await s.c.chatIdle();await flush();
+ const row=()=>root.querySelector(`[data-local="${first}"]`),view=()=>row().querySelector('[data-local-photo="1"]');
+ assert.equal(row().dataset.state,'rejected');const record=structuredClone(composeRecords.get('send:7:'+first)),saves=composeWrites.length;
+ await assertPhoto(view(),'one.png','one bytes',1,2);closeView();assert.equal(text().value,'새 작성값');assert.equal(composeWrites.length,saves);assert.deepEqual(composeRecords.get('send:7:'+first),record);
+ pending=deferred();arrived=deferred();await addFiles(document.getElementById('design-file-input'),[chosen('later.png','later','image/png'),chosen('last.jpg','last','image/jpeg')],s.c);
+ ({done:send}=await begin());const second=s.posted[1].body.request_id,secondRow=()=>root.querySelector(`[data-local="${second}"]`);
+ const opener=secondRow().querySelector('[data-local-photo="0"]');await assertPhoto(opener,'later.png','later',1,2);
+ const turn={id:90,text:'새 작성값',request_id:second,delivery:'done',attachments:[photo(19,'server.png')]};room.turns.push(turn);
+ pending.resolve({status:200,chat:7,turn:90,input:turn});await send;await s.c.chatIdle();await flush();
+ assert.equal(secondRow(),null);assert.ok(dialog().open);assert.equal(name(),'later.png');assert.deepEqual(bytes(),[...new TextEncoder().encode('later')]);assert.ok(row());
+ dialog().querySelector('.photo-next').click();await flush();assert.equal(name(),'last.jpg');assert.deepEqual(bytes(),[...new TextEncoder().encode('last')]);
+ closeView();assert.equal(document.activeElement,document.getElementById('design-menu-button'));assert.equal(composeRecords.has('send:7:'+second),false);assert.deepEqual(composeRecords.get('send:7:'+first),record);
 });
