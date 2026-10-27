@@ -61,7 +61,11 @@ func telegramAssistantMessage(t store.DesignTurn, header, footer string) telegra
 		head = head[:len([]rune(body))]
 	}
 	body = strings.TrimPrefix(body, string(head))
-	return telegramNotice{text: text, formatted: html.EscapeString(string(head)) + telegramMarkdown(body, clipped) + html.EscapeString(footer)}
+	runes := []rune(body)
+	answerSize := len([]rune(t.Answer))
+	split := min(answerSize, len(runes))
+	formatted := telegramMarkdown(string(runes[:split]), clipped && len(runes) < answerSize) + html.EscapeString(string(runes[split:]))
+	return telegramNotice{text: text, formatted: html.EscapeString(string(head)) + formatted + html.EscapeString(footer)}
 }
 
 func telegramMarkdown(text string, clipped bool) string {
@@ -188,14 +192,14 @@ func telegramHandoverResult(ctx context.Context, s *store.Store, task graph.Task
 				return telegramNotice{}, err
 			}
 			prefix = "handover-paused:"
-			turn.Answer = text
+			turn.Notice = text
 		}
 		if turn.DisplayAnswer() == "" || prefix == "handover-paused:" {
 			reason, err := telegramHandoverReason(ctx, s, task, run)
 			if err != nil {
 				return telegramNotice{}, err
 			}
-			turn.Answer += turn.Error + "\n" + reason
+			turn.Notice += turn.Error + "\n" + reason
 		}
 	}
 	if !turn.Complete() {

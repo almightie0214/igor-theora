@@ -40,7 +40,13 @@ func TestHandoverNotice(t *testing.T) {
 	for _, state := range []string{"first sent", "first continued", "done before finish", "later sent", "external tell", "paused", "paused sent", "paused external", "paused resolved", "closed sent"} {
 		t.Run("outcome/"+state, func(t *testing.T) { handoverNoticeOutcome(t, state) })
 	}
-	t.Run("outcome/paused named", handoverNoticePausedName)
+	for _, row := range []struct{ name, text string }{
+		{"코리스", "코리스"},
+		{"**코리스**", "**코리스**"},
+		{"`<&>`", "`&lt;&amp;&gt;`"},
+	} {
+		t.Run("outcome/paused name "+row.name, func(t *testing.T) { handoverNoticePausedName(t, row.name, row.text) })
+	}
 	for _, kind := range []string{"question", "gate"} {
 		for _, opened := range []bool{false, true} {
 			t.Run(fmt.Sprintf("suppression/%s/%t", kind, opened), func(t *testing.T) { handoverNoticeSuppression(t, kind, opened) })
@@ -102,17 +108,17 @@ func handoverNoticeOutcome(t *testing.T, state string) {
 	}
 }
 
-func handoverNoticePausedName(t *testing.T) {
+func handoverNoticePausedName(t *testing.T, name, text string) {
 	testHome(t)
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
-	designOK(t, config.SaveAssistantSettings(settingsPath(), "코리스", "sandbox", nil, 0.8, nil))
+	designOK(t, config.SaveAssistantSettings(settingsPath(), name, "sandbox", nil, 0.8, nil))
 	at := time.Now()
 	handoverNoticeOutcomeState(t, b, s, "paused", at)
 	source := consoleProjectSource{Path: b.project}
 	more, err := b.notifyProject(t.Context(), s, source)
 	designOK(t, err)
-	if !more || len(api.sends) != 1 || !strings.Contains(api.sends[0]["text"].(string), "코리스 대화가 멈췄습니다\n사람 선택") {
+	if !more || len(api.sends) != 1 || api.sends[0]["parse_mode"] != "HTML" || !strings.Contains(api.sends[0]["text"].(string), text+" 대화가 멈췄습니다\n사람 선택") {
 		t.Fatal(more, api.sends)
 	}
 }

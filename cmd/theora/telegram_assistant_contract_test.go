@@ -22,6 +22,7 @@ func TestTelegramChat(t *testing.T) {
 	t.Run("ContextCommands", telegramChatContext)
 	t.Run("ScopeDefaults", telegramChatScope)
 	t.Run("Formatting", telegramChatFormatting)
+	t.Run("FixedText", telegramChatFixedText)
 	t.Run("FormattingRejected", telegramChatFormatRejected)
 }
 
@@ -57,6 +58,30 @@ func telegramChatFormatting(t *testing.T) {
 	last := api.sends[len(api.sends)-1]["text"].(string)
 	if !strings.HasPrefix(last, "<pre>") || !strings.HasSuffix(last, "</pre>… 전체는 콘솔 대화 화면") {
 		t.Fatal(last)
+	}
+}
+
+func telegramChatFixedText(t *testing.T) {
+	b, s, api := newTelegramTest(t)
+	telegramBind(t, b, s)
+	ctx, at := t.Context(), time.Now()
+	for i, row := range []struct{ answer, notice, failure, want string }{
+		{"**답**", "`안내` & <x>", "", "<b>답</b>\n\n`안내` &amp; &lt;x&gt;"},
+		{"", "**안내** & <x>", "", "**안내** &amp; &lt;x&gt;"},
+		{"", "", "`오류` & <x>", "`오류` &amp; &lt;x&gt;"},
+	} {
+		turn, err := s.AcceptAssistantTelegram(ctx, 42, int64(i+1), "질문", "", "sandbox", nil, at)
+		designOK(t, err)
+		if row.failure != "" {
+			designOK(t, s.FailDesignTurn(ctx, turn, 0, row.failure, store.DesignTurnMeta{}))
+		} else {
+			designOK(t, s.AnswerDesignTurn(ctx, turn, 0, row.answer, store.DesignTurnMeta{Notice: row.notice}, at))
+		}
+		designOK(t, b.notify(ctx, s))
+		last := api.sends[len(api.sends)-1]
+		if last["parse_mode"] != "HTML" || last["text"] != row.want {
+			t.Fatal(last, row.want)
+		}
 	}
 }
 
