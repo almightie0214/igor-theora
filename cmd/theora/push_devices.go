@@ -95,17 +95,22 @@ func (p *pushStore) unsubscribe(origin, device string) (consoleRow, int, error) 
 			return pushError(err)
 		}
 	}
-	var pending []*pushFlight
-	for flight := range p.flights[device] {
-		flight.cancel()
-		pending = append(pending, flight)
-	}
+	pending := p.cancelFlights(device)
 	p.mu.Unlock()
 	for _, flight := range pending {
 		<-flight.done
 	}
 	return consoleRow{"ok": true}, http.StatusOK, nil
 }
+func (p *pushStore) cancelFlights(device string) []*pushFlight {
+	var pending []*pushFlight
+	for flight := range p.flights[device] {
+		flight.cancel()
+		pending = append(pending, flight)
+	}
+	return pending
+}
+
 func pushForDevice(n pushNotice, device string) bool {
 	return n.Target == "" || n.Target == device
 }
@@ -175,18 +180,17 @@ func (p *pushStore) test(ctx context.Context, origin, device string) (consoleRow
 		p.flights[device] = map[*pushFlight]bool{}
 	}
 	p.flights[device][flight] = true
-	endpoint := c.Devices[i].Endpoint
-	start := c.Devices[i].Start
+	subscription := c.Devices[i]
 	transport := p.transport
 	p.mu.Unlock()
-	result, sendErr := sendPush(ctx, transport, key, endpoint, origin, time.Now())
+	result, sendErr := sendPush(ctx, transport, key, subscription.Endpoint, origin, time.Now())
 	defer cancel()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	defer close(flight.done)
 	delete(p.flights[device], flight)
 	if result == pushExpired && ctx.Err() == nil {
-		if err = p.expire(device, endpoint); err != nil {
+		if err = p.expire(subscription); err != nil {
 			return pushError(err)
 		}
 	}
@@ -199,41 +203,45 @@ func (p *pushStore) test(ctx context.Context, origin, device string) (consoleRow
 	if ctx.Err() != nil {
 		return nil, http.StatusBadGateway, errors.New("push delivery canceled")
 	}
-	if err = p.sent(device, endpoint, start, n.Seq); err != nil {
+	if err = p.sent(subscription, n.Seq); err != nil {
 		return pushError(err)
 	}
 	return consoleRow{"ok": true}, http.StatusOK, nil
 }
 
-func (p *pushStore) sent(device, endpoint string, start, seq int64) error {
+func (p *pushStore) sent(subscription pushDevice, seq int64) error {
 	c, _, err := p.config()
 	if err != nil {
 		return err
 	}
-	i, ok := pushFind(c, device)
-	if !ok || c.Devices[i].Endpoint != endpoint || c.Devices[i].Start != start {
+	i, ok := pushFind(c, subscription.ID)
+	if !ok || c.Devices[i] != subscription {
 		return nil
 	}
 	d, err := p.data()
 	if err != nil {
 		return err
 	}
-	if d.Positions[device] >= seq {
+	if d.Positions[subscription.ID] >= seq {
 		return nil
 	}
-	d.Positions[device] = seq
+	d.Positions[subscription.ID] = seq
 	return p.saveData(d)
 }
 
-func (p *pushStore) expire(device, endpoint string) error {
+func (p *pushStore) expire(subscription pushDevice) error {
 	c, _, err := p.config()
 	if err != nil {
 		return err
 	}
-	i, ok := pushFind(c, device)
-	if !ok || c.Devices[i].Endpoint != endpoint {
+	i, ok := pushFind(c, subscription.ID)
+	if !ok || c.Devices[i] != subscription {
 		return nil
 	}
 	c.Devices = append(c.Devices[:i], c.Devices[i+1:]...)
-	return p.saveConfig(c)
+	if err := p.saveConfig(c); err != nil {
+		return err
+	}
+	p.cancelFlights(subscription.ID)
+	return nil
 }

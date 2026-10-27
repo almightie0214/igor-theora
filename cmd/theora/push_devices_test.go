@@ -44,6 +44,7 @@ func TestPushDevices(t *testing.T) {
 	checkPushDeviceReopen(t, home, origin, aid, bid)
 	checkPushDeviceFailures(t, home, origin)
 	t.Run("unsubscribe joins", func(t *testing.T) { checkPushDeviceJoin(t, origin) })
+	t.Run("expired send cannot remove a new subscription", func(t *testing.T) { checkPushExpiredOverlap(t, origin) })
 }
 
 func addPushDevice(t *testing.T, p *pushStore, origin, name string) (consoleRow, string) {
@@ -129,6 +130,18 @@ func checkPushDeviceFailures(t *testing.T, home, origin string) {
 		after, err := os.ReadFile(path)
 		if err != nil || string(before) != string(after) {
 			t.Fatal(err)
+		}
+		blocked := filepath.Join(home, "secret-blocked")
+		if err := os.WriteFile(blocked, []byte("block"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		p.write = func(_ string, value any) error { return pushWrite(filepath.Join(blocked, "push.json"), value) }
+		if _, code, err = p.unsubscribe(origin, row["device"].(string)); code != 500 || err == nil || strings.Contains(err.Error(), "secret-blocked") {
+			t.Fatalf("write failure leaked path: %d %v", code, err)
+		}
+		after, err = os.ReadFile(path)
+		if err != nil || string(before) != string(after) {
+			t.Fatalf("failed write changed config: %v", err)
 		}
 		if _, code, _ = p.test(context.Background(), origin, row["device"].(string)); code != 500 {
 			t.Fatal(code)

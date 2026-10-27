@@ -187,7 +187,7 @@ journal 행은 `seq,key,project,title,body,url,target`이다. target이 비면 �
 | --- | --- |
 | `GET /api/push?device=<id>` | 공개 키와 같은 origin의 자기 상태. device 생략은 미등록이며 endpoint·개인 키·다른 기기 목록은 내보내지 않는다. |
 | `POST /settings/push/subscribe` | `{endpoint}`를 검증하고 시작 번호와 함께 origin+endpoint별로 등록해 `{device,after}`를 반환한다. 활성 구독 재요청은 시작 번호를 밀지 않고, 해제 후 재등록은 새 시작 번호를 쓴다. |
-| `POST /settings/push/unsubscribe` | `{device}`로 해당 origin의 구독만 해제한다. 없는 구독은 멱등 성공, 다른 origin의 구독은 404다. 진행 중 기기 전송은 취소·합류해 늦은 결과가 재등록을 덮지 못하게 한다. |
+| `POST /settings/push/unsubscribe` | `{device}`로 해당 origin의 구독만 해제한다. 없는 구독은 멱등 성공, 다른 origin의 구독은 404다. 진행 중 기기 전송은 취소·합류해 늦은 결과가 재등록을 덮지 못하게 한다. 서비스 만료로 해제할 때도 같은 구독의 다른 진행 중 전송을 취소하고 원래 구독과 일치하는 결과만 적용한다. |
 | `POST /settings/push/test` | `{device}`의 구독 id를 target으로 한 테스트 사건을 저장한 뒤 빈 push를 보낸다. 서비스 수용이 성공이며 target·origin은 입력으로 받지 않는다. |
 | `GET /api/notices?device=<id>&after=<seq>` | 고정 J까지의 자기 대상 행을 `seq,key,project,title,body,url`로 반환하고 `through=J`를 준다. 음수·비정수·J 초과 after, 중복·미지 query는 400이고 없거나 다른 origin의 기기는 404다. |
 

@@ -75,30 +75,7 @@ func pushRead(path string, out any) (bool, error) {
 	return true, nil
 }
 func pushWrite(path string, value any) error {
-	b, err := json.Marshal(value)
-	if err != nil {
-		return errors.New("push state encoding failed")
-	}
-	dir := filepath.Dir(path)
-	if err = os.MkdirAll(dir, 0700); err != nil {
-		return errors.New("push state write failed")
-	}
-	f, err := os.CreateTemp(dir, ".push-*")
-	if err != nil {
-		return errors.New("push state write failed")
-	}
-	name := f.Name()
-	defer os.Remove(name)
-	if err = f.Chmod(0600); err == nil {
-		_, err = f.Write(b)
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(name, path)
-	}
-	if err != nil {
+	if err := writeConfigJSON(filepath.Dir(path), filepath.Base(path), value); err != nil {
 		return errors.New("push state write failed")
 	}
 	return nil
