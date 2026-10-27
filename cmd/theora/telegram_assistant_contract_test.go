@@ -299,6 +299,32 @@ func telegramNoticeNames(t *testing.T) {
 	}
 }
 
+func telegramNoticeSettings(t *testing.T) {
+	b, s, _ := newTelegramTest(t)
+	ctx, at := t.Context(), time.Now()
+	ref := seedTask(t, s)
+	task, err := s.Task(ctx, ref)
+	designOK(t, err)
+	turn, err := s.AcceptAssistantTelegram(ctx, 42, 1, "質問", "", "sandbox", nil, at)
+	designOK(t, err)
+	designOK(t, s.AnswerDesignTurn(ctx, turn, 0, "stored answer", store.DesignTurnMeta{}, at))
+	writeTestFile(t, projectConfigPath(b.project), `{"project":{"branch":""}}`)
+	notices, err := telegramAssistantNotices(ctx, s, b.project, 42, at)
+	designOK(t, err)
+	if len(notices) != 1 || notices[0].text != "stored answer" {
+		t.Fatal("stored output required a profile", notices)
+	}
+	handover, err := telegramHandoverNotice(ctx, s, task, false, b.project)
+	designOK(t, err)
+	if len(handover) != 0 {
+		t.Fatal(handover)
+	}
+	assistantConsoleAsk(t, s, at)
+	if _, err := telegramAssistantNotices(ctx, s, b.project, 42, at); err == nil || !strings.Contains(err.Error(), "project.branch") {
+		t.Fatal("named notices must return the settings error", err)
+	}
+}
+
 func telegramChatApprovalNames(t *testing.T) {
 	for _, rule := range []bool{false, true} {
 		for _, kind := range []string{"named", "renamed", "old", "bad prefix", "missing footer", "long", "unlinked"} {

@@ -141,17 +141,13 @@ func telegramHandoverNotice(ctx context.Context, s *store.Store, task graph.Task
 	if closed {
 		return nil, nil
 	}
-	name, err := telegramAssistantName(project)
-	if err != nil {
-		return nil, err
-	}
 	keys, err := s.HandoverKeys(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID})
 	if err != nil {
 		return nil, err
 	}
 	var notices []telegramNotice
 	for _, key := range keys {
-		n, err := telegramHandoverResult(ctx, s, task, key, project, name)
+		n, err := telegramHandoverResult(ctx, s, task, key, project)
 		if err != nil {
 			return nil, err
 		}
@@ -162,7 +158,7 @@ func telegramHandoverNotice(ctx context.Context, s *store.Store, task graph.Task
 	return notices, nil
 }
 
-func telegramHandoverResult(ctx context.Context, s *store.Store, task graph.Task, key, project, name string) (telegramNotice, error) {
+func telegramHandoverResult(ctx context.Context, s *store.Store, task graph.Task, key, project string) (telegramNotice, error) {
 	turn, err := s.HandoverTurn(ctx, key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return telegramNotice{}, nil
@@ -187,12 +183,12 @@ func telegramHandoverResult(ctx context.Context, s *store.Store, task graph.Task
 		}
 		heading = "❓ T-%d | %s 넘김 처리 못 함\n"
 		if !turn.Complete() {
-			state, err := s.DesignInputState(ctx, turn.ChatID)
-			if err != nil || !state.QueuePaused {
+			text, err := telegramHandoverPaused(ctx, s, turn.ChatID, project)
+			if err != nil || text == "" {
 				return telegramNotice{}, err
 			}
 			prefix = "handover-paused:"
-			turn.Answer = fmt.Sprintf(lang.Text(lang.Current(), "%s 대화가 멈췄습니다"), name)
+			turn.Answer = text
 		}
 		if turn.DisplayAnswer() == "" || prefix == "handover-paused:" {
 			reason, err := telegramHandoverReason(ctx, s, task, run)
@@ -209,6 +205,18 @@ func telegramHandoverResult(ctx context.Context, s *store.Store, task graph.Task
 	n.project = project
 	n.key, n.task, n.told = prefix+strings.TrimPrefix(key, "handover:"), graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, told
 	return n, nil
+}
+
+func telegramHandoverPaused(ctx context.Context, s *store.Store, chat int64, project string) (string, error) {
+	state, err := s.DesignInputState(ctx, chat)
+	if err != nil || !state.QueuePaused {
+		return "", err
+	}
+	name, err := telegramAssistantName(project)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf(lang.Text(lang.Current(), "%s 대화가 멈췄습니다"), name), nil
 }
 
 func telegramHandoverReason(ctx context.Context, s *store.Store, task graph.Task, run int64) (string, error) {
@@ -442,10 +450,6 @@ func telegramAssistantCard(a store.AssistantAsk, name string) string {
 
 func telegramAssistantNotices(ctx context.Context, s *store.Store, project string, chat int64, now time.Time) ([]telegramNotice, error) {
 	code := lang.Current()
-	name, err := telegramAssistantName(project)
-	if err != nil {
-		return nil, err
-	}
 	turns, err := s.AssistantTelegramTurns(ctx, chat)
 	if err != nil {
 		return nil, err
@@ -460,12 +464,19 @@ func telegramAssistantNotices(ctx context.Context, s *store.Store, project strin
 	if err != nil {
 		return nil, err
 	}
-	for _, a := range asks {
-		notices = append(notices, telegramNotice{key: fmt.Sprintf("assistant-ask:%d:%d", a.RunID, a.Seq), text: telegramAssistantCard(a, name)})
-	}
 	events, err := s.AssistantBlockedEvents(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if len(asks)+len(events) == 0 {
+		return notices, nil
+	}
+	name, err := telegramAssistantName(project)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range asks {
+		notices = append(notices, telegramNotice{key: fmt.Sprintf("assistant-ask:%d:%d", a.RunID, a.Seq), text: telegramAssistantCard(a, name)})
 	}
 	for _, e := range events {
 		var note struct {
