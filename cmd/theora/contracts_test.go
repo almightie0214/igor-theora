@@ -580,6 +580,7 @@ func TestExecutionRequests(t *testing.T) {
 	t.Run("GoalPriority", caseExecutionPriorityRequests)
 	t.Run("ExecutionCommandScopes", caseExecutionCommandScopes)
 	t.Run("ExecutionComparisonCommands", caseExecutionComparisonCommands)
+	t.Run("ComparisonStartOldDatabase", caseComparisonStartOldDatabase)
 }
 
 func TestGateCommand(t *testing.T) {
