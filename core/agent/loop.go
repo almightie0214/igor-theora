@@ -158,11 +158,27 @@ func prepareSpec(s Spec) (Spec, error) {
 	if err != nil {
 		return s, err
 	}
-	s.Instructions += "\n\n# Language\n\nWrite human-facing text in " + lang.Name(lang.Current()) + "."
+	return finishSpec(s), nil
+}
+
+func finishSpec(s Spec) Spec {
+	s.Instructions += languageSection()
 	if (s.Role == "implementer" || s.Role == "reviewer") && s.Lessons != "" {
 		s.Instructions += "\n\n" + s.Lessons
 	}
-	return s, nil
+	return s
+}
+
+func languageSection() string {
+	code := lang.Current()
+	line := "In text written for a person, call roles "
+	for i, id := range []string{"설계자", "구현자", "검토자", "조율자", "보고자", "정리자", "회고자", "착륙 확인"} {
+		if i > 0 {
+			line += "·"
+		}
+		line += lang.Text(code, id)
+	}
+	return "\n\n# Language\n\nWrite human-facing text in " + lang.Name(code) + ".\n" + line + " and a conversation " + lang.Text(code, "대화") + "; leave identifiers, commands, paths and quoted source text unchanged."
 }
 
 func toolGuidance(role string) string {
@@ -367,28 +383,15 @@ func (l *loop) notice(body string) {
 }
 
 func (l *loop) finishTools() string {
-	switch l.spec.Role {
-	case "implementer":
-		if l.spec.Lane {
-			return "`submit`"
-		}
-		return "`submit` 또는 `ask_user`"
-	case "reviewer":
-		return "`submit_review`"
-	case "cause":
-		return "`submit_cause`"
-	case "curator":
-		return "`submit_digest`"
-	case "retro":
-		return "`submit_cards`"
-	case "checker":
-		return "`submit_check`"
-	case "librarian":
-		return "`submit_wiki`"
-	case "designer", "briefer":
-		return "`reply`"
-	case "maestro":
-		return "`answer`·`retry`·`grant_budget`·`close_goal`·`reply`·`escalate` 중 하나"
+	if l.spec.Role == "implementer" && l.spec.Lane {
+		return "`submit`"
+	}
+	names := map[string]string{
+		"implementer": "`submit` 또는 `ask_user`", "reviewer": "`submit_review`", "cause": "`submit_cause`", "curator": "`submit_digest`",
+		"retro": "`submit_cards`", "checker": "`submit_check`", "librarian": "`submit_wiki`", "designer": "`reply`", "briefer": "`reply`",
+		"maestro": "`answer`·`retry`·`grant_budget`·`close_goal`·`reply`·`escalate` 중 하나"}
+	if name := names[l.spec.Role]; name != "" {
+		return name
 	}
 	return "종료 tool"
 }

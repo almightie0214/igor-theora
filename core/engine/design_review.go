@@ -314,7 +314,7 @@ func (e *Engine) finishDesignReview(ctx context.Context, turn store.DesignTurn, 
 		if failure(err) == graph.Interrupted {
 			return nil // A resultless pending review can be retried after restart.
 		}
-		text := fmt.Sprintf(lang.Text(code, "리뷰어가 답하지 못했습니다 (%s)."), failure(err))
+		text := fmt.Sprintf(lang.Text(code, "검토자가 답하지 못했습니다 (%s)."), failure(err))
 		var mismatch *designReviewMismatch
 		if errors.As(err, &mismatch) {
 			text = mismatch.Error()

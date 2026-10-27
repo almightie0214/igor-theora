@@ -306,9 +306,9 @@ func consoleMaestroRow(n store.MaestroNotice, task graph.Task) consoleRow {
 		text = n.Text
 	}
 	if n.Limit {
-		text += " limit reached"
+		text += " " + lang.Text(lang.Current(), "한도 도달")
 	}
-	return consoleRow{"kind": "maestro", "goal": n.Task.GoalID, "task": n.Task.ID, "seq": task.Seq, "task_title": task.Title, "title": "Maestro", "text": strings.TrimSpace(text), "at": n.At, "url": "", "run": n.RunID, "limit_seq": n.LimitSeq}
+	return consoleRow{"kind": "maestro", "goal": n.Task.GoalID, "task": n.Task.ID, "seq": task.Seq, "task_title": task.Title, "title": consoleRoleName(lang.Current(), "maestro"), "text": strings.TrimSpace(text), "at": n.At, "url": "", "run": n.RunID, "limit_seq": n.LimitSeq}
 }
 
 func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleRow, []graph.Task, error) {
@@ -478,7 +478,7 @@ func consoleStopNotice(row consoleRow) consoleRow {
 	}
 	code := lang.Current()
 	title := lang.Text(code, "🛑 엔진이 멈췄다")
-	text := fmt.Sprintf(lang.Text(code, "이유: %s\n마지막 exit code: %v\nrestarts: %v\n멈춘 시각: %s\n콘솔에서 다시 시작"), reason, row["last_exit"], row["restarts"], at)
+	text := fmt.Sprintf(lang.Text(code, "이유: %s\n마지막 exit code: %v\nrestarts: %v\n멈춘 시각: %s\n콘솔에서 다시 시작"), consoleRoleName(code, reason), row["last_exit"], row["restarts"], at)
 	return consoleRow{"kind": "engine_stopped", "key": "engine-stopped:" + at, "goal": "", "task": "", "title": title, "text": text, "at": at, "url": ""}
 }
 

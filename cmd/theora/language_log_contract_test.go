@@ -42,6 +42,10 @@ func logNoKorean(t *testing.T, text string) {
 
 func checkLanguageLogAPI(t *testing.T) {
 	testHome(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	designOK(t, lang.Save(home, "en"))
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	id := seedRun(t, s, "implement", 1)
@@ -59,8 +63,10 @@ func checkLanguageLogAPI(t *testing.T) {
 		{"tool_result", `{"output":"one\n[exit 0]"}`},
 		{"tool_result", `{"output":"tool_error: missing","items":2,"failed":1}`},
 		{"tool_result", `{"Argv":["go","test"],"ExitCode":1}`},
-		{"note", `{"line_grant":{"by":"engine","over":{"core_lines":1}}}`},
 		{"note", `{"operator_action":{"action":"update_goal","changed":{"task":{"deps":["g/p"]}},"before":{}}}`},
+		{"note", `{"operator_action":{"action":"update_goal","by":"maestro","changed":{"task":{"title":"x"}},"before":{}}}`},
+		{"note", `{"line_grant":{"by":"maestro","over":{"sqlite_tables":1}}}`},
+		{"note", `{"maestro":"limit reached"}`},
 	}
 	for _, tc := range cases {
 		if err := s.AppendEvent(t.Context(), id, tc.kind, tc.payload, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
@@ -88,15 +94,27 @@ func checkLanguageLogAPI(t *testing.T) {
 		logNoKorean(t, string(data))
 		logNoKorean(t, consoleGet(t, s, dir, fmt.Sprintf("/api/log/g/t?event=%.0f", event["seq"])))
 	}
-	if rows[0].Events[14]["more"] != true {
-		t.Fatal("translated Goal update no longer opens", rows[0].Events[14])
-	}
+	logScreenRoleLog(t, home, s, dir, rows[0].Events)
 	user := "사람과 agent의 글"
 	if got := consoleResponseDetail(`{"Items":[{"type":"message","content":[{"text":"` + user + `"}]}]}`); got != user {
 		t.Fatal("authored content changed", got)
 	}
 	payload, _ := json.Marshal(map[string]string{"output": strings.Repeat("x", 200001)})
 	logNoKorean(t, consoleEventDetail(store.Event{Kind: "tool_result", Payload: string(payload)}))
+}
+
+func logScreenRoleLog(t *testing.T, home string, s *store.Store, dir string, events []consoleRow) {
+	if events[13]["more"] != true || !strings.Contains(fmt.Sprint(events[14]["text"]), "Maestro:") || !strings.Contains(fmt.Sprint(events[15]["text"]), "Maestro:") || events[16]["text"] != "Limit reached" {
+		t.Fatal("screen role summary missing", events[14:])
+	}
+	designOK(t, lang.Save(home, "ko"))
+	korean := consoleGet(t, s, dir, "/api/log/g/t")
+	for _, want := range []string{"\"text\":\"조율자: \"", "조율자: sqlite_tables +1", "\"label\":\"조율자\"", "\"text\":\"한도 도달\""} {
+		if !strings.Contains(korean, want) {
+			t.Fatal("Korean log summary missing", want, korean)
+		}
+	}
+	designOK(t, lang.Save(home, "en"))
 }
 
 func checkLanguageLogUsage(t *testing.T, home string) {

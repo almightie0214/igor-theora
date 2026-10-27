@@ -1,8 +1,11 @@
+export function retroCardText(text) {
+ const match=String(text??'').match(/^retro 카드 (\S+?)(를 상담하자)?$/);
+ return match?t(match[2]?'회고 카드 {0}를 상담하자':'회고 카드 {0}',match[1]):text;
+}
 export function chatTitle(chat) {
  const title=chat?.title;if(!title)return t('새 대화');
- const retro=title.match(/^retro 카드 (\S+?)(를 상담하자)?$/),handover=title.match(/^(T-\d+) 넘김 분석$/);
- if(retro)return retro[2]?t('retro 카드 {0}를 상담하자',retro[1]):t('retro 카드 {0}',retro[1]);
- return handover?t('{0} 넘김 분석',handover[1]):title;
+ const retro=title.match(/^retro 카드 /),handover=title.match(/^(T-\d+) 넘김 분석$/);
+ return retro?retroCardText(title):handover?t('{0} 넘김 분석',handover[1]):title;
 }
 export function confirmAssistantUndo(turn,button,action,refresh) {
  const dialog=document.createElement('dialog');dialog.className='assistant-confirm';

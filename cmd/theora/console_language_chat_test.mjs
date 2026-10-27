@@ -5,7 +5,7 @@ import * as F from './console_dom_fixture.mjs';
 const {run,move,flush,$,document,Element,apiOverrides,snapshot,writes,V,push}=F;
 const code=process.argv[2],english=code==='en';
 const hangul=/[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/;
-const authored=['사용자 프로젝트','사람이 쓴 질문','agent가 쓴 답','리뷰어가 쓴 답','카드 질문 원문','카드 설명 원문','선택지 원문','선택지 설명 원문','덧붙인 사용자 글','승인 사유 원문','주입 자료 원문','사용자 초안','사용자 제목'];
+const authored=['사용자 프로젝트','사람이 쓴 질문','agent가 쓴 답','리뷰어가 쓴 답','카드 질문 원문','카드 설명 원문','선택지 원문','선택지 설명 원문','덧붙인 사용자 글','승인 사유 원문','주입 자료 원문','사용자 초안','사용자 제목','사용자가 직접 쓴 retro 카드 메모'];
 const withoutAuthored=text=>authored.reduce((out,value)=>out.replaceAll(value,''),text);
 function translated(root) {
  assert.ok(root,'missing rendered chat surface');
@@ -27,6 +27,8 @@ const reviews=[
 ];
 const room={chat:{id:7,project:'A',project_name:authored[0],title:'retro 카드 12',mode:'sandbox',folders:[],model:target,pending_choice:5},turns:[
  {id:1,kind:'review',text:rawReview,answer:authored[3],delivery:'done'},
+ {id:14,text:'retro 카드 12를 상담하자',answer:authored[2],delivery:'done'},
+ {id:15,text:authored[13],answer:authored[2],delivery:'done'},
  {id:2,text:authored[1],error:rawStop,delivery:'done'},
  {id:3,text:authored[1],answer:authored[2],delivery:'done',answered_model:'model-a',created_at:'2026-01-01T01:00:00Z',answered_at:'2026-01-01T01:01:02Z',usage:{uncached:2,cached:3,output:4}},
  {id:4,text:authored[1],delivery:'queued',edit_version:1},
@@ -61,7 +63,9 @@ assert.equal(document.querySelector('[data-message="13:user"] .design-message').
 assert.equal(document.querySelector('[data-message="13:answer"] div[data-user] p').textContent,'설계 리뷰 r2: PASS. '+authored[3]);
 translated($('content'));
 const titles=document.querySelector('.design-list').querySelectorAll('a.design-chat strong').map(node=>node.textContent);
-assert.ok(titles.some(title=>(english?/^Retro card 12$/i:/^retro 카드 12$/).test(title)),JSON.stringify(titles));
+assert.ok(titles.some(title=>(english?/^Retrospective card 12$/:/^회고 카드 12$/).test(title)),JSON.stringify(titles));
+assert.equal(document.querySelector('[data-message="14:user"] .design-message').textContent,english?'Let\'s discuss retrospective card 12':'회고 카드 12를 상담하자');
+assert.equal(document.querySelector('[data-message="15:user"] .design-message').textContent,authored[13]);
 assert.ok(titles.some(title=>(english?/^T-5 handover analysis$/i:/^T-5 넘김 분석$/).test(title)),JSON.stringify(titles));
 assert.match(document.querySelector('[data-message="1:system"]').textContent,english?/Design review r2 \(run 9\)/i:/설계 리뷰 r2 \(run 9\)/);
 assert.equal(document.querySelector('[data-message="2:answer"] .error-text').textContent,english?'The user stopped generation.':rawStop);
@@ -149,6 +153,8 @@ const openRetro=async()=>{
 let dialog=await openRetro();
 assert.equal(dialog.querySelector('h2').textContent,english?'Start design consultation':'설계 상담 시작');
 assert.equal(dialog.querySelector('[data-action="retro-start-submit"]').textContent,english?'Start design':'설계 시작');
+assert.match(dialog.querySelector('.dialog-note').textContent,english?/retrospective card 12/i:/회고 카드 12/);
+assert.doesNotMatch(dialog.querySelector('.dialog-note').textContent,/retro 카드/);
 const beforeCancel=sendCount();
 dialog.querySelector('[data-action="retro-start-cancel"]').click();await flush();
 assert.equal($('retro-start-dialog'),null);assert.equal(sendCount(),beforeCancel);assert.equal(document.activeElement,$('bell'));

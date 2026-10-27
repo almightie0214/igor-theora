@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 	"net"
 	"net/http"
@@ -186,7 +187,7 @@ func caseTelegramReplyAnswersTask(t *testing.T) {
 	}
 	m.Reply.ID = 999
 	b.accept(ctx, s, b.session, telegramUpdate{Message: m})
-	if !strings.HasPrefix(api.sends[sent+2]["text"].(string), "엔진이 꺼져 있어 담당자가 없습니다") {
+	if !strings.HasPrefix(api.sends[sent+2]["text"].(string), lang.Text(lang.Current(), "엔진이 꺼져 있어 보고자가 없습니다\n")) {
 		t.Fatal(api.sends)
 	}
 }

@@ -20,7 +20,7 @@ LLM 방향 감독 역할은 두지 않는다. `roles.babysitter`는 모르는 �
 - implementer·reviewer·cause에는 계약 출처와 무관하게 Theora 쪽 `roles/tools.md`와 `roles/<role>/tools.md`를 `# Tools` 아래 붙인다. designer에는 절대 PC 경로·메모리 접근을 쓰는 대화 계약과 충돌하지 않도록 `roles/designer/tools.md`만 붙이고 worktree 전용 공용 안내는 읽지 않는다. 해당 역할에 필요한 파일이 없거나 읽기 불가이면 시작 실패다. 프로젝트·arm의 tools.md는 읽지 않는다. tool은 엔진 소유이므로 프로젝트·arm 계약이 tool 권한·사용법을 대체할 수 없다.
 - maestro·briefer·retro·curator·checker·librarian의 고정 tool 안내는 코드 상수다. checker·librarian에는 하네스를 붙이지 않는다. designer의 PC 파일·명령은 대화 전용 tool 안내의 절대 경로·정책 규칙을 따른다.
 
-사람에게 쓰는 글은 instructions의 `# Language`에 적힌 언어를 따르며 그 절이 없으면 한국어다. 설계 초안·Goal/Task 제목, 리뷰 요약·지적, retro 카드, checker 판정·이유, librarian의 위키와 제출 요약, briefer·PC 비서 답, Maestro의 답·사람 넘김 사유가 대상이다. 식별자·경로·명령·인용 원문과 저장된 글은 그대로 둔다. 역할 계약과 designer skill의 예문은 뜻을 설명하고, 설계 초안은 번역된 절 이름 대신 번호로 참조해 언어 지시와 충돌하지 않게 한다.
+사람에게 쓰는 글은 instructions의 `# Language`에 적힌 언어를 따르며 그 절이 없으면 한국어다. 같은 절에는 용어 한 줄이 있다. 사람에게 쓰는 글에서 역할은 현재 언어 표의 화면 역할명(한국어 설계자·구현자·검토자·조율자·보고자·정리자·회고자·착륙 확인, 영어 표는 조율자를 `Maestro`로 쓴다)으로, 대화는 그 표의 대화 낱말로 부른다. 식별자·명령·경로·인용 원문은 그대로 둔다. 이 줄은 `# Language`를 만드는 한 곳에만 있으며 모든 역할에 같이 붙는다. 설계 초안·Goal/Task 제목, 리뷰 요약·지적, retro 카드, checker 판정·이유, librarian의 위키와 제출 요약, briefer·PC 비서 답, Maestro의 답·사람 넘김 사유가 대상이다. 식별자·경로·명령·인용 원문과 저장된 글은 그대로 둔다. 역할 계약과 designer skill의 예문은 뜻을 설명하고, 설계 초안은 번역된 절 이름 대신 번호로 참조해 언어 지시와 충돌하지 않게 한다.
 
 최종 순서는 §7.7과 같다. 모두 run 시작 때 읽은 사본으로 고정하며 역할 계약과 하네스 출처는 `contracts` INFO에 남긴다. 저장소 역할 계약 검사는 agent.md의 4,000 rune 최소만 두고 agent.md나 agent.md+theora.md 합계의 길이 상한은 두지 않는다. 매 턴 필요 없는 절차는 skill로 분리하여 필요한 상황에서 읽게 한다. 런타임은 agent.md 원문에 4,000 rune 이상·64 KiB 이하 검사를 그대로 적용한다.
 
@@ -131,7 +131,7 @@ briefer는 요청이 올 때만 store 사실을 설명하는 Telegram 창구다.
 
 입력은 `# Briefing`(원문·Now UTC), `# Goal outcomes`(진행 Goal id·제목·summary), `# Snapshot`(열린 Task·Inbox), Engine: running과 run.state JSON·quotas JSON, `# Conversation`(같은 채팅의 최근 24시간·10개, 질문/답 각 1,000자), `# Finish`다. 과거 답보다 현재 store가 우선이며 quota에도 관측 시각이 있다.
 
-답은 질문의 언어가 아니라 `# Language`의 언어로 쓰며 첫 문장은 질문의 직접 답이다. 약 1,500자를 목표로 하고 Telegram은 4,000자에서 자른다. Goal마다 `<goal-id> (<title>)` 아래 summary와 남은 것을 보인다. Task 순서는 사용자 행동 필요 → 막힘/대기(Maestro 처리) → 진행 중 → 시작 전, done은 개수만이다. 사람 넘김 판정이 된 Inbox 항목만 사용자 행동 필요이며 answer는 이미 내린 결정이다. stage·attempt·round·시간은 막힘 설명이나 질문에 필요할 때만 쓴다.
+답은 질문의 언어가 아니라 `# Language`의 언어로 쓰며 첫 문장은 질문의 직접 답이다. 약 1,500자를 목표로 하고 Telegram은 4,000자에서 자른다. Goal마다 `<goal-id> (<title>)` 아래 summary와 남은 것을 보인다. Task 순서는 사용자 행동 필요 → 막힘/대기(조율자 역할이 처리 중 — 이름은 `# Language`의 화면 역할명) → 진행 중 → 시작 전, done은 개수만이다. 사람 넘김 판정이 된 Inbox 항목만 사용자 행동 필요이며 answer는 이미 내린 결정이다. stage·attempt·round·시간은 막힘 설명이나 질문에 필요할 때만 쓴다.
 
 task·log·usage는 조회만 한다. tell은 사용자가 명시한 원문 지시를 요청당 최대 세 Task에 전달하고 같은 요청·Task에는 한 번만 기록한다. 시작 전 Task·예약 내부 Task에는 전달하지 않는다. 전달 성공은 실행 성공이 아니다. lifecycle·파일·명령 권한은 없으며 최종 답은 reply로 끝낸다. 막힘 설명은 explain-stuck, 비용·토큰·quota는 usage-briefing skill을 읽되 그 안내가 권한을 늘리지는 않는다.
 

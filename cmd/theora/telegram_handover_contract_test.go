@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 	"strings"
 	"testing"
@@ -23,6 +24,7 @@ func caseTelegramWaitsForMaestroHandover(t *testing.T) {
 	t.Run("new blocking run waits again", telegramWaitsNewBlock)
 	t.Run("human then designer", telegramDesignerAfterHuman)
 	t.Run("running tell escalate", telegramRunningTellEscalate)
+	t.Run("screen role names", telegramScreenRoleNames)
 }
 
 func telegramCheckHumanAnswer(t *testing.T, s *store.Store, ref graph.TaskRef, id int64) {
@@ -274,7 +276,7 @@ func telegramDesignerAfterHuman(t *testing.T) {
 			} else if !telegramSent(api, "⛔ T-5 | task") {
 				t.Fatal(api.sends)
 			}
-			if tc.limit && !telegramSent(api, "🧭 T-5 | task Maestro 한도 도달") {
+			if tc.limit && !telegramSent(api, "🧭 T-5 | task"+lang.Text(lang.Current(), " 조율자 한도 도달")) {
 				t.Fatal(api.sends)
 			}
 			if yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("maestro:g/t:%d", designer)); err != nil || yes {
@@ -282,6 +284,53 @@ func telegramDesignerAfterHuman(t *testing.T) {
 			}
 		})
 	}
+}
+
+func telegramScreenRoleNames(t *testing.T) {
+	testHome(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for _, tc := range []struct{ code, implementer, merger string }{
+		{"ko", "구현자", "조율자"},
+		{"en", "Implementer", "Maestro"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			designOK(t, lang.Save(home, tc.code))
+			b, s, api := newTelegramTest(t)
+			telegramBind(t, b, s)
+			ref, blocking := telegramAsked(t, s)
+			designOK(t, s.AppendEvent(t.Context(), blocking, "note", `{"maestro":"limit reached"}`, time.Now()))
+			designOK(t, b.notify(t.Context(), s))
+			if !telegramSent(api, "🧭 T-5 | task"+lang.Text(tc.code, " 조율자 한도 도달")) || strings.Contains(strings.Join(telegramTexts(api), "\n"), "Maestro 한도 도달") {
+				t.Fatal(api.sends)
+			}
+			transitionTask(t, s, ref, graph.Event{Kind: graph.Answer})
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+			seedRun(t, s, "implement", 2)
+			goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g2","title":"goal","spec":"spec","tasks":[{"id":"merge","title":"merge","spec":"spec","touches":["m.txt"]}]}`))
+			designOK(t, err)
+			designOK(t, s.AddGoal(t.Context(), goal, tasks, edges))
+			mergeRef := graph.TaskRef{GoalID: "g2", ID: "merge"}
+			transitionTask(t, s, mergeRef, graph.Event{Kind: graph.AttemptStarted})
+			_, err = s.StartRun(t.Context(), store.Run{GoalID: "g2", TaskID: "merge", Attempt: 1, Round: 2, Stage: "merge", StartedAt: time.Now()})
+			designOK(t, err)
+			status, err := telegramStatus(t.Context(), s, b.project, time.Now())
+			designOK(t, err)
+			implementer, merger := consoleRoleName(tc.code, "implement"), consoleRoleName(tc.code, "merge")
+			if implementer != tc.implementer || merger != tc.merger || !strings.Contains(status, tc.implementer+" r2") || !strings.Contains(status, tc.merger+" r2") || strings.Contains(status, " implement ") || strings.Contains(status, " merge ") {
+				t.Fatal(status, implementer, merger)
+			}
+		})
+	}
+}
+
+func telegramTexts(api *telegramFixture) []string {
+	texts := []string{}
+	for _, send := range api.sends {
+		texts = append(texts, fmt.Sprint(send["text"]))
+	}
+	return texts
 }
 
 func telegramRunningTellEscalate(t *testing.T) {

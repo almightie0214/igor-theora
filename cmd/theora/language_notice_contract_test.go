@@ -68,8 +68,8 @@ func checkNoticeDelivery(t *testing.T) {
 		}
 		logNoKorean(t, text)
 	}
-	if !strings.Contains(api.sends[len(api.sends)-2]["text"].(string), "Inbox") {
-		t.Fatal("status response missing", api.sends)
+	if !strings.Contains(api.sends[len(api.sends)-2]["text"].(string), "Inbox") || !strings.Contains(api.sends[len(api.sends)-1]["text"].(string), lang.Text(lang.Current(), "보고자")) {
+		t.Fatal("status or help response missing", api.sends)
 	}
 	rows, err := s.UnsentBriefings(t.Context(), 42, at.Add(time.Hour))
 	designOK(t, err)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 	"path/filepath"
 	"strings"
@@ -124,6 +125,7 @@ func caseConsoleInboxDropsResolvedMaestro(t *testing.T) {
 	testHome(t)
 	t.Run("escalate", consoleInboxEscalateResolves)
 	t.Run("limit", consoleInboxLimitReached)
+	t.Run("screen names", consoleInboxScreenNames)
 	t.Run("answer", consoleInboxAnswerNoRow)
 	t.Run("done", consoleInboxDoneDropsBoth)
 	t.Run("human then designer", consoleInboxDesignerAfterHuman)
@@ -368,8 +370,46 @@ func consoleInboxDesignerAfterHuman(t *testing.T) {
 			if len(inbox) != want || inbox[0]["kind"] != "needs_input" || inbox[0]["text"] != "Which?" {
 				t.Fatal(inbox)
 			}
-			if limit && (inbox[1]["kind"] != "maestro" || inbox[1]["text"] != "limit reached") {
+			if limit && (inbox[1]["kind"] != "maestro" || inbox[1]["text"] != lang.Text(lang.Current(), "한도 도달")) {
 				t.Fatal(inbox)
+			}
+		})
+	}
+}
+
+func consoleInboxScreenNames(t *testing.T) {
+	testHome(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for _, tc := range []struct{ code, title, limit string }{
+		{"ko", "조율자", "한도 도달"},
+		{"en", "Maestro", "Limit reached"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			designOK(t, lang.Save(home, tc.code))
+			dir, s := projectStore(t)
+			ref := seedTask(t, s)
+			id := consoleNeedsInput(t, s, ref, "Which?", 1)
+			designOK(t, s.AppendEvent(t.Context(), id, "note", `{"maestro":"limit reached"}`, time.Now()))
+			inbox := consoleInboxOf(t, s, dir)
+			if len(inbox) != 2 || inbox[1]["title"] != tc.title || inbox[1]["text"] != tc.limit {
+				t.Fatal(inbox)
+			}
+			joined := fmt.Sprint(inbox[1]["title"], inbox[1]["text"])
+			if strings.Contains(joined, "limit reached") || tc.code == "ko" && strings.Contains(joined, "Maestro") {
+				t.Fatal(inbox[1])
+			}
+			for _, reason := range []string{"maestro", "exit"} {
+				data := consoleData{Engine: consoleRow{"state": "stopped", "stopped_at": "2026-10-26T00:00:00Z", "stop_reason": reason, "last_exit": 1, "restarts": 0}}
+				consoleSystemInbox(&data)
+				want := reason
+				if reason == "maestro" {
+					want = tc.title
+				}
+				if !strings.Contains(fmt.Sprint(data.Inbox[len(data.Inbox)-1]["text"]), "이유: "+want) && !strings.Contains(fmt.Sprint(data.Inbox[len(data.Inbox)-1]["text"]), "Reason: "+want) {
+					t.Fatal(reason, data.Inbox)
+				}
 			}
 		})
 	}
@@ -384,7 +424,7 @@ func consoleInboxLimitReached(t *testing.T) {
 		t.Fatal(err)
 	}
 	inbox := consoleInboxOf(t, s, dir)
-	if len(inbox) != 2 || inbox[1]["text"] != "limit reached" {
+	if len(inbox) != 2 || inbox[1]["text"] != lang.Text(lang.Current(), "한도 도달") {
 		t.Fatalf("limit inbox: %+v", inbox)
 	}
 }

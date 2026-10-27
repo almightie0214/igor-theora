@@ -299,7 +299,7 @@ func telegramMaestroNotices(n store.MaestroNotice, task graph.Task) []telegramNo
 		result = append(result, telegramNotice{task: n.Task, key: fmt.Sprintf("maestro:%s:%d", name, n.RunID), text: fmt.Sprintf("🧭 T-%d | %s\n%s", task.Seq, task.Title, n.Text)})
 	}
 	if n.Limit {
-		result = append(result, telegramNotice{task: n.Task, key: fmt.Sprintf("limit:%s:%d", name, n.LimitSeq), text: fmt.Sprintf("🧭 T-%d | %s", task.Seq, task.Title) + lang.Text(lang.Current(), " Maestro 한도 도달")})
+		result = append(result, telegramNotice{task: n.Task, key: fmt.Sprintf("limit:%s:%d", name, n.LimitSeq), text: fmt.Sprintf("🧭 T-%d | %s", task.Seq, task.Title) + lang.Text(lang.Current(), " 조율자 한도 도달")})
 	}
 	return result
 }

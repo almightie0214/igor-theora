@@ -9,10 +9,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-const handoverRequest = "첨부의 넘김을 분석해 원인을 찾고, Maestro에게 지시를 보내 Task를 진행시킨 뒤 무엇이 있었고 어떻게 처리했는지 짧게 보고한다."
+const handoverRequest = "첨부의 넘김을 분석해 원인을 찾고, 조율자에게 지시를 보내 Task를 진행시킨 뒤 무엇이 있었고 어떻게 처리했는지 짧게 보고한다."
 
 func (b *telegramBot) openHandoverChats(ctx context.Context, s *store.Store, project ...string) error {
 	goals, err := s.Goals(ctx)
@@ -63,9 +64,10 @@ func (b *telegramBot) openHandoverChat(ctx context.Context, s *store.Store, task
 			break
 		}
 	}
+	code := lang.Current()
 	attachment := store.DesignAttachment{Name: "handover.md", Mime: "text/plain", Data: []byte(fmt.Sprintf(
-		"# T-%d | %s\n\nTask: %s/%s\nMaestro run: %d\n\n## 막힘 사유\n%s\n\n## Maestro 넘김 사유\n%s\n",
-		task.Seq, task.Title, task.GoalID, task.ID, run, task.BlockedReason, result.Reason))}
+		"# T-%d | %s\n\nTask: %s/%s\n%s %d\n\n## 막힘 사유\n%s\n\n%s\n%s\n",
+		task.Seq, task.Title, task.GoalID, task.ID, lang.Text(code, "조율자 run:"), run, task.BlockedReason, lang.Text(code, "## 조율자 넘김 사유"), result.Reason))}
 	b.chatMu.Lock()
 	defer b.chatMu.Unlock()
 	cfg, err := config.Load(projectConfigPath(target))
@@ -80,7 +82,7 @@ func (b *telegramBot) openHandoverChat(ctx context.Context, s *store.Store, task
 	if err != nil {
 		return err
 	}
-	text := fmt.Sprintf("T-%d 넘김 분석\n%s", task.Seq, handoverRequest)
+	text := fmt.Sprintf(lang.Text(code, "T-%d 넘김 분석"), task.Seq) + "\n" + lang.Text(code, handoverRequest)
 	id, err := s.AddHandoverChat(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, run, key, text, attachment, model, defaults.Mode, defaults.Folders, time.Now())
 	if err != nil {
 		return err

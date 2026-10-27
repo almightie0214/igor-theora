@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"os"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -21,8 +23,38 @@ func TestRoleInstructions(t *testing.T) {
 		{"LessonsExcludedRoles", checkLessonsExcludedRoles},
 		{"SharedToolsForRepositoryRoles", checkSharedToolsForRepositoryRoles},
 		{"CheckerContractAndConstantTools", checkCheckerContractAndConstantTools},
+		{"ScreenTermsFollowLanguageTable", checkScreenTermsFollowLanguageTable},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkScreenTermsFollowLanguageTable(t *testing.T) {
+	for _, code := range []string{"ko", "en"} {
+		t.Run(code, func(t *testing.T) { checkScreenTermsLanguage(t, code) })
+	}
+}
+
+func checkScreenTermsLanguage(t *testing.T, code string) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if err := lang.Save(home, code); err != nil {
+		t.Fatal(err)
+	}
+	s, p := skillRunSpec(t, "designer", response(call("reply", `{"text":"done"}`)))
+	if _, err := Run(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	text := p.requests[0].Instructions
+	ids := []string{"설계자", "구현자", "검토자", "조율자", "보고자", "정리자", "회고자", "착륙 확인"}
+	names := make([]string, len(ids))
+	for i, id := range ids {
+		names[i] = lang.Text(code, id)
+	}
+	want := "In text written for a person, call roles " + strings.Join(names, "·") + " and a conversation " + lang.Text(code, "대화") + "; leave identifiers, commands, paths and quoted source text unchanged."
+	if strings.Count(text, "# Language\n") != 1 || strings.Count(text, want) != 1 {
+		t.Fatal(text)
 	}
 }
 
@@ -49,7 +81,7 @@ func checkCheckerContractAndConstantTools(t *testing.T) {
 			if _, err := Run(t.Context(), s); err != nil {
 				t.Fatal(err)
 			}
-			want := contract + "\n\n" + checkerToolInstructions + "\n\n# Language\n\nWrite human-facing text in 한국어."
+			want := contract + "\n\n" + checkerToolInstructions + languageSection()
 			if len(p.requests) != 1 || p.requests[0].Instructions != want {
 				t.Fatal("checker must receive its own contract and constant tool guidance without any harness or shared tool file")
 			}
@@ -172,7 +204,7 @@ func checkTheoraRulesInstructionOrder(t *testing.T) {
 			want := repositoryInstructions + "\n\nHarness marker\n\n" + contract +
 				"\n\n# Theora repository rules\n\n" + theoraRuleText +
 				"\n\n" + roleToolText(s.Role) + "\n\n" + skillInstructions + "\n\n- check: Check the change" +
-				"\n\n# Language\n\nWrite human-facing text in 한국어.\n\n" + s.Lessons
+				languageSection() + "\n\n" + s.Lessons
 			if len(p.requests) != 1 || p.requests[0].Instructions != want {
 				t.Fatal("expected harness, contract, Theora rules, tool guidance, skills, lessons")
 			}
@@ -276,7 +308,7 @@ func sharedToolsOtherRoles(t *testing.T) {
 			if _, err := Run(context.Background(), s); err != nil {
 				t.Fatal(err)
 			}
-			if len(p.requests) != 1 || p.requests[0].Instructions != s.Instructions+"\n\n"+toolGuidance(role)+"\n\n# Language\n\nWrite human-facing text in 한국어." {
+			if len(p.requests) != 1 || p.requests[0].Instructions != s.Instructions+"\n\n"+toolGuidance(role)+languageSection() {
 				t.Fatal("tools changed a non-repository role")
 			}
 		})
@@ -323,7 +355,7 @@ func sharedToolsRun(t *testing.T, role, mode string) {
 		want += "\n\n" + bodies["tools.md"]
 	}
 	want += "\n\n" + bodies[filepath.Join(role, "tools.md")]
-	want += "\n\n" + skillInstructions + "\n\n- check: Check marker\n\n# Language\n\nWrite human-facing text in 한국어."
+	want += "\n\n" + skillInstructions + "\n\n- check: Check marker" + languageSection()
 	got := p.requests[0].Instructions
 	if got != want || strings.Count(got, "# Tools\n") != 1 || strings.Contains(got, "Project tools") || strings.Contains(got, "Project shared tools") {
 		t.Fatalf("wrong assembly: %q", got)

@@ -482,7 +482,7 @@ func consoleGoalUpdateText(update consoleGoalUpdate) string {
 		parts = append(parts, lang.Text(code, "선행 +")+dep)
 	}
 	if update.By != "" {
-		return update.By + ": " + strings.Join(parts, " · ")
+		return consoleRoleName(code, update.By) + ": " + strings.Join(parts, " · ")
 	}
 	return strings.Join(parts, " · ")
 }
@@ -492,12 +492,19 @@ func consoleEventSummary(event store.Event) (string, string) {
 		return consoleGoalUpdateLabel, consoleGoalUpdateText(update)
 	}
 	var note struct {
-		Grant *struct {
+		Maestro string `json:"maestro"`
+		Grant   *struct {
 			By   string         `json:"by"`
 			Over map[string]int `json:"over"`
 		} `json:"line_grant"`
 	}
-	if event.Kind != "note" || json.Unmarshal([]byte(event.Payload), &note) != nil || note.Grant == nil {
+	if event.Kind != "note" || json.Unmarshal([]byte(event.Payload), &note) != nil {
+		return briefer.EventSummary(event)
+	}
+	if note.Maestro == "limit reached" {
+		return consoleRoleName(lang.Current(), "maestro"), lang.Text(lang.Current(), "한도 도달")
+	}
+	if note.Grant == nil {
 		return briefer.EventSummary(event)
 	}
 	var parts []string
@@ -505,7 +512,7 @@ func consoleEventSummary(event store.Event) (string, string) {
 		parts = append(parts, fmt.Sprintf("%s +%d", key, value))
 	}
 	sort.Strings(parts)
-	return lang.Text(lang.Current(), "줄 예산 승인"), note.Grant.By + ": " + strings.Join(parts, ", ")
+	return lang.Text(lang.Current(), "줄 예산 승인"), consoleRoleName(lang.Current(), note.Grant.By) + ": " + strings.Join(parts, ", ")
 }
 
 func consoleEvent(event store.Event) consoleRow {

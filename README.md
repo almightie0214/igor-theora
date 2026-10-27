@@ -3,7 +3,7 @@
 Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·재작업·main 반영까지 사람 대신 계속 진행시키는 로컬 실행기다. 사용자는 Goal(결과와 확인 방법, Task 목록)을 정하고 질문에 답하며, 정상적인 검사 실패·리뷰 지적의 수정 반복은 엔진이 한다.
 
 ```text
-Goal 등록 (콘솔 설계 채팅 또는 goal.json)
+Goal 등록 (콘솔 설계 대화 또는 goal.json)
 → 의존이 끝난 Task를 자동 선택
 → Implementer가 Task 전용 worktree에서 구현
 → theora.gate.json이 있으면 후보 tree 검사 (없으면 검사 없이 리뷰)
@@ -59,7 +59,7 @@ Windows에서 네이티브로 돈다. Linux/macOS에서는 아래 바이너리 �
    .theora/bin/theora.exe run --start --project "<프로젝트 절대 경로>"
    ```
    끝나면 보이는 것: 콘솔과 실행 중인 엔진. `--start` 없는 `run`은 선택·자동시작을 비운 **대기 상태**로 뜨며 콘솔 시작 버튼이나 `theora start [goal[/task]]`로 범위를 선택한다. 시작은 필요한 미완료 선행을 포함한다. `theora stop [goal[/task]]`은 그 범위의 작업을 즉시 중단 요청하고 자료를 유지하며, 부모·엔진 자체의 종료는 Ctrl+C 또는 엔진 메뉴로 한다. `--until`·`stop --now`는 제거 안내와 exit 2다 ([§10.1](docs/core/design/10-cli.md#101-명령과-인자)). 별도 터미널의 start·stop에도 `--project "<프로젝트 절대 경로>"`를 붙인다.
-5. **Goal 등록.** 콘솔 `설계` 페이지의 설계 채팅으로 결과·확인 방법·Task를 정하고 등록한다 (등록 전 리뷰어 검토를 거친다). 또는 아래 예제를 Theora checkout의 `.theora/goal.json`에 저장해 등록한다. 대상의 `README.md` 한 줄을 고치는 docs Task다.
+5. **Goal 등록.** 콘솔 `설계` 페이지의 설계 대화로 결과·확인 방법·Task를 정하고 등록한다 (등록 전 검토자 검토를 거친다). 또는 아래 예제를 Theora checkout의 `.theora/goal.json`에 저장해 등록한다. 대상의 `README.md` 한 줄을 고치는 docs Task다.
    ```json
    {
      "id": "first-doc", "title": "첫 문서 변경", "spec": "README에 Theora 문서 자동화 안내를 추가한다. main에 병합·push된 README.md에 안내 문장이 있는지 확인한다.",
