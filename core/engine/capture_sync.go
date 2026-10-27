@@ -313,41 +313,73 @@ func (e *Engine) interruptedCaptureAbort(ctx context.Context, a *attemptState) (
 }
 
 func (e *Engine) cleanCaptureAbort(ctx context.Context, a *attemptState, repo Git, source *treeSource, runs []store.Run) (bool, error) {
+	note, err := e.findCaptureAbort(ctx, a, source.attempt, runs)
+	if err != nil || note == nil {
+		return false, err
+	}
+	if err := e.verifyCaptureSource(ctx, a, source, runs); err != nil {
+		return false, err
+	}
+	if repo.PendingMerge(ctx, source.path) {
+		if err := repo.AbortMerge(ctx, source.path); err != nil {
+			return true, err
+		}
+	}
+	if err := e.dropConflictMarkers(ctx, repo, source.path); err != nil {
+		return true, err
+	}
+	source.base, source.commit = note.Base, note.Candidate
+	return true, nil
+}
+
+func (e *Engine) findCaptureAbort(ctx context.Context, a *attemptState, attempt int, runs []store.Run) (*mergedNext, error) {
 	for i := len(runs) - 1; i >= 0; i-- {
 		run := runs[i]
-		if run.ID == a.runID || run.Attempt != source.attempt || run.Stage == "maestro" {
+		if run.ID == a.runID || run.Attempt != attempt || run.Stage == "maestro" {
 			continue
-		}
-		if run.Stage != "capture" || run.Status != "interrupted" {
-			return false, nil
 		}
 		events, err := e.deps.Store.Events(ctx, run.ID)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
-		note, found, err := captureAbortNote(events, source.attempt)
-		if err != nil {
-			return false, err
-		}
-		if !found {
+		if run.Stage == "prepare" && run.Status == "interrupted" {
+			recorded, err := prepareTreeRecorded(events)
+			if err != nil || recorded {
+				return nil, err
+			}
 			continue
 		}
-		if note == nil {
-			return false, fmt.Errorf("capture abort source missing")
+		if run.Stage != "capture" || run.Status != "interrupted" {
+			return nil, nil
 		}
-		if err := e.verifyCaptureSource(ctx, a, source, runs); err != nil {
+		note, found, err := captureAbortNote(events, attempt)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			if note == nil {
+				return nil, fmt.Errorf("capture abort source missing")
+			}
+			return note, nil
+		}
+	}
+	return nil, nil
+}
+
+func prepareTreeRecorded(events []store.Event) (bool, error) {
+	for _, event := range events {
+		if event.Kind != "note" {
+			continue
+		}
+		var note map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
 			return false, err
 		}
-		if repo.PendingMerge(ctx, source.path) {
-			if err := repo.AbortMerge(ctx, source.path); err != nil {
-				return true, err
+		for _, key := range []string{"task_git_prepare", "inherit_move", "inherit_move_done", "inherit_sync_intent", "task_git_state", "task_git_abort", "task_git_changed", "source_abort", "head_sync"} {
+			if _, ok := note[key]; ok {
+				return true, nil
 			}
 		}
-		if err := e.dropConflictMarkers(ctx, repo, source.path); err != nil {
-			return true, err
-		}
-		source.base, source.commit = note.Base, note.Candidate
-		return true, nil
 	}
 	return false, nil
 }

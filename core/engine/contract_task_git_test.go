@@ -60,7 +60,7 @@ func TestTaskGitState(t *testing.T) {
 		t.Run("failure_abort_restart_"+phase, func(t *testing.T) { checkFailureAbortRestart(t, phase) })
 	}
 	for _, kind := range []string{"markers", "sync"} {
-		for _, phase := range []string{"finished", "before", "after", "changed", "repeat", "repeat_changed", "repeat_head"} {
+		for _, phase := range []string{"finished", "before", "after", "changed", "repeat", "repeat_changed", "repeat_head", "prepare_empty", "prepare_clean", "prepare_next", "prepare_clean_next"} {
 			t.Run("capture_abort_"+kind+"_"+phase, func(t *testing.T) { checkCaptureAbort(t, kind, phase, false) })
 		}
 		for _, phase := range []string{"before", "after", "repeat"} {
@@ -82,21 +82,21 @@ func TestTaskGitState(t *testing.T) {
 	})
 }
 
-func repeatCaptureAbort(t *testing.T, f *fixture, a *attemptState, phase string, run bool) {
-	f.e.deps.Git = stopFailureAbortGit{Git: f.git, after: true}
-	out := f.e.runAttempt(f.ctx, a, false)
-	if !errors.Is(out.err, context.Canceled) {
-		t.Fatal("second abort not interrupted", out.err)
-	}
-	next := strings.TrimPrefix(phase, "repeat_")
-	if next == "repeat" {
-		next = "after"
-	}
-	checkCaptureAbortRestart(t, f, a, next, run)
-	if next == "after" {
-		if bad, err := f.e.changedTaskAttempts(f.ctx, f.runs("t1")); err != nil || len(bad) != 0 {
-			t.Fatal("repeated normal abort marked changed", bad, err)
+func interruptedAbortPrepare(t *testing.T, f *fixture, a *attemptState, phase string) {
+	next := f.e.newAttempt(a.task, nil)
+	designOK(t, f.e.openStage(f.ctx, next, "prepare"))
+	if strings.Contains(phase, "clean") {
+		runs := f.runs("t1")
+		source, err := f.e.inheritSource(f.ctx, next, f.git, runs)
+		if err != nil || source == nil {
+			t.Fatal("abort source missing", err)
 		}
+		designOK(t, f.e.cleanAdoptSource(f.ctx, next, f.git, source, runs))
+		designOK(t, f.e.writeNote(f.ctx, next.runID, map[string]string{"inspection": "complete"}))
+	}
+	designOK(t, f.e.closeStage(f.ctx, next, context.Canceled, ""))
+	if strings.HasSuffix(phase, "next") {
+		a.task.Attempt++
 	}
 }
 

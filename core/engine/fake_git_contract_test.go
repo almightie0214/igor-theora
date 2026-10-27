@@ -856,9 +856,7 @@ func captureAbortFixture(t *testing.T, kind string) (*fixture, *attemptState, er
 		t.Fatal(err)
 	}
 	a = mustRestartConflict(t, f, a.task)
-	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, f.e.openStage(f.ctx, a, "implement"))
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		if kind == "sync" {
 			moveSyncHead(f, "base.txt", "new upstream\n")
@@ -919,9 +917,7 @@ func checkCaptureAbortRestart(t *testing.T, f *fixture, a *attemptState, phase s
 		t.Fatal(err)
 	}
 	a.result, a.afterAbort = nil, nil
-	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, f.e.closeStage(f.ctx, a, context.Canceled, ""))
 	f.e = New(f.e.deps)
 	restarted, err := f.e.restartAttempt(f.ctx, a.task)
 	if phase == "changed" || phase == "head" {
@@ -938,6 +934,9 @@ func checkCaptureAbortRestart(t *testing.T, f *fixture, a *attemptState, phase s
 	if strings.HasPrefix(phase, "repeat") {
 		repeatCaptureAbort(t, f, restarted, phase, run)
 		return
+	}
+	if strings.HasPrefix(phase, "prepare") {
+		interruptedAbortPrepare(t, f, a, phase)
 	}
 	checkCaptureAbortContinuation(t, f, a, restarted, run)
 }
