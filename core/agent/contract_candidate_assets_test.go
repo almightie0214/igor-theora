@@ -20,6 +20,8 @@ func TestCandidateAssets(t *testing.T) {
 	t.Run("invalid candidates", checkCandidateInputs)
 	t.Run("record failure", checkCandidateRecordFailure)
 	t.Run("immutable versions", checkCandidateVersions)
+	t.Run("filesystem failures", checkCandidateFilesystemFailures)
+	t.Run("link boundaries", checkCandidateLinks)
 }
 
 func checkCandidateFiles(t *testing.T) {
@@ -179,6 +181,73 @@ func checkCandidateVersions(t *testing.T) {
 	}
 	if !seen["first"] || !seen["second"] {
 		t.Fatalf("contents=%v", seen)
+	}
+}
+
+func checkCandidateFilesystemFailures(t *testing.T) {
+	for _, phase := range []string{"write", "rename"} {
+		t.Run(phase, func(t *testing.T) { candidateFilesystemFailure(t, phase) })
+	}
+}
+
+func candidateFilesystemFailure(t *testing.T, phase string) {
+	first := call("save_tool", `{"name":"test-tool","description":"test","files":[{"path":"seed","content":"kept"}]}`)
+	second := call("save_tool", `{"name":"test-tool","description":"test","files":[{"path":"a","content":"first"},{"path":"b","content":"second"}]}`)
+	first.CallID, second.CallID = "seed", "failure"
+	s, p := skillRunSpec(t, "implementer", response(first, second), response(call("submit", `{"summary":"done","tests_run":[]}`)))
+	s.AssetRoot, s.AssetHome = filepath.Join(t.TempDir(), "owner"), t.TempDir()
+	notes, reached := 0, false
+	s.Sink = func(kind string, data json.RawMessage) error {
+		if kind == Note && strings.Contains(string(data), "asset_candidate") {
+			notes++
+		}
+		return nil
+	}
+	s.assetOps = &assetOps{}
+	if phase == "write" {
+		s.assetOps.write = func(root *os.Root, name string, data []byte) error {
+			if name == "b" {
+				first, err := root.ReadFile("a")
+				if err != nil || string(first) != "first" {
+					t.Fatalf("first staged file: %q %v", first, err)
+				}
+				if err := root.Mkdir("b", 0700); err != nil {
+					t.Fatal(err)
+				}
+				reached = true
+				return root.WriteFile(name, data, 0600)
+			}
+			return root.WriteFile(name, data, 0600)
+		}
+	} else {
+		count := 0
+		s.assetOps.rename = func(root *os.Root, old, next string) error {
+			count++
+			if count == 2 {
+				data, err := root.ReadFile(filepath.Join(old, "b"))
+				if err != nil || string(data) != "second" {
+					t.Fatalf("staged before rename: %q %v", data, err)
+				}
+				reached = true
+				return root.Rename("missing-staging", next)
+			}
+			return root.Rename(old, next)
+		}
+	}
+	if _, err := Run(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	if !reached || notes != 1 || !strings.HasPrefix(skillOutput(t, p.requests[1].Items, "seed"), "saved ") || !strings.HasPrefix(skillOutput(t, p.requests[1].Items, "failure"), "tool_error:") {
+		t.Fatalf("phase=%s reached=%v notes=%d outputs=%+v", phase, reached, notes, p.requests[1].Items)
+	}
+	dir := filepath.Join(s.AssetRoot, "tools", "test-tool")
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || !entries[0].IsDir() {
+		t.Fatalf("partial or missing candidates: %v %v", entries, err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, entries[0].Name(), "seed"))
+	if err != nil || string(data) != "kept" {
+		t.Fatalf("prior candidate changed: %q %v", data, err)
 	}
 }
 

@@ -24,6 +24,11 @@ type assetFile struct {
 	Content string `json:"content"`
 }
 
+type assetOps struct {
+	write  func(*os.Root, string, []byte) error
+	rename func(*os.Root, string, string) error
+}
+
 type assetInput struct {
 	Role        string      `json:"role"`
 	Name        string      `json:"name"`
@@ -48,7 +53,7 @@ func (l *loop) saveAsset(call codex.Item) (bool, string, error) {
 		return false, "tool_error: candidate recording is unavailable", nil
 	}
 	digest := assetDigest(files)
-	created, err := writeAsset(l.spec.AssetRoot, target, digest, files)
+	created, err := writeAsset(l.spec.AssetRoot, target, digest, files, l.spec.assetOps)
 	if err != nil {
 		return false, "tool_error: " + err.Error(), nil
 	}
@@ -292,7 +297,7 @@ func inspectAssetPath(name string) error {
 		if err != nil {
 			return err
 		}
-		if info.Mode()&os.ModeSymlink != 0 || (!info.IsDir() && !info.Mode().IsRegular()) {
+		if !assetModeAllowed(info.Mode()) {
 			return errors.New("asset path contains a link or special file")
 		}
 		if i != 0 && !info.IsDir() {
@@ -302,7 +307,11 @@ func inspectAssetPath(name string) error {
 	return nil
 }
 
-func writeAsset(base, target, digest string, files map[string][]byte) (bool, error) {
+func assetModeAllowed(mode os.FileMode) bool {
+	return mode.IsRegular() || mode.Type() == os.ModeDir
+}
+
+func writeAsset(base, target, digest string, files map[string][]byte, ops *assetOps) (bool, error) {
 	if base == "" || !filepath.IsAbs(base) {
 		return false, errors.New("asset root is unavailable")
 	}
@@ -329,7 +338,7 @@ func writeAsset(base, target, digest string, files map[string][]byte) (bool, err
 	if err := inspectAssetPath(staging); err != nil {
 		return false, err
 	}
-	if err := writeAssetFiles(staging, files); err != nil {
+	if err := writeAssetFiles(staging, files, ops); err != nil {
 		return false, err
 	}
 	if err := inspectAssetPath(dir); err != nil {
@@ -340,10 +349,17 @@ func writeAsset(base, target, digest string, files map[string][]byte) (bool, err
 	} else if !os.IsNotExist(err) {
 		return false, err
 	}
-	if err := root.Rename(filepath.Base(staging), digest); err != nil {
+	if err := ops.publish(root, filepath.Base(staging), digest); err != nil {
 		return false, fmt.Errorf("publish candidate: %w", err)
 	}
 	return true, nil
+}
+
+func (ops *assetOps) publish(root *os.Root, old, next string) error {
+	if ops != nil && ops.rename != nil {
+		return ops.rename(root, old, next)
+	}
+	return root.Rename(old, next)
 }
 
 func matchAsset(dir string, files map[string][]byte) error {
@@ -360,11 +376,11 @@ func matchAsset(dir string, files map[string][]byte) error {
 		if err != nil {
 			return err
 		}
+		if !assetModeAllowed(entry.Type()) {
+			return errors.New("candidate contains a special file")
+		}
 		if entry.IsDir() {
 			return nil
-		}
-		if !entry.Type().IsRegular() {
-			return errors.New("candidate contains a special file")
 		}
 		want, ok := files[name]
 		if !ok {
@@ -389,17 +405,26 @@ func matchAsset(dir string, files map[string][]byte) error {
 	return nil
 }
 
-func writeAssetFiles(staging string, files map[string][]byte) error {
+func writeAssetFiles(staging string, files map[string][]byte, ops *assetOps) error {
 	tmp, err := os.OpenRoot(staging)
 	if err != nil {
 		return err
 	}
 	defer tmp.Close()
-	for name, data := range files {
+	write := func(root *os.Root, name string, data []byte) error { return root.WriteFile(name, data, 0600) }
+	if ops != nil && ops.write != nil {
+		write = ops.write
+	}
+	paths := make([]string, 0, len(files))
+	for name := range files {
+		paths = append(paths, name)
+	}
+	slices.Sort(paths)
+	for _, name := range paths {
 		if err := tmp.MkdirAll(filepath.Dir(name), 0700); err != nil {
 			return err
 		}
-		if err := tmp.WriteFile(name, data, 0600); err != nil {
+		if err := write(tmp, name, files[name]); err != nil {
 			return err
 		}
 	}

@@ -123,6 +123,7 @@ type Spec struct {
 	contract                                          *requestContract
 	executor                                          executor
 	refreshPath                                       func() error
+	assetOps                                          *assetOps
 	Role, Worktree, BaseCommit, CandidateCommit       string
 	DiffBases                                         []string
 	DiffRanges                                        []DiffRange

@@ -63,6 +63,136 @@ func toolDirectoryLink(t *testing.T, target, link string) {
 	}
 }
 
+func checkCandidateLinks(t *testing.T) {
+	if assetModeAllowed(os.ModeDir|os.ModeIrregular) || assetModeAllowed(os.ModeSymlink) || !assetModeAllowed(os.ModeDir) {
+		t.Fatal("candidate mode classification permits a linked directory")
+	}
+	for _, place := range []string{"owner", "home", "contract"} {
+		t.Run(place, func(t *testing.T) { checkCandidateLinkedPath(t, place) })
+	}
+	t.Run("existing candidate", checkCandidateLinkedVersion)
+	t.Run("failed recording", checkCandidateLinkedCleanup)
+}
+
+func checkCandidateLinkedPath(t *testing.T, place string) {
+	name, args := "save_skill", `{"role":"reviewer","name":"draft","description":"x","body":"content"}`
+	if place == "owner" {
+		name, args = "save_tool", `{"name":"test-tool","description":"x","files":[{"path":"a","content":"content"}]}`
+	}
+	s, p := skillRunSpec(t, "implementer", response(call(name, args)), response(call("submit", `{"summary":"done","tests_run":[]}`)))
+	s.AssetRoot, s.AssetHome = filepath.Join(t.TempDir(), "owner"), t.TempDir()
+	outside := t.TempDir()
+	putSkillText(t, filepath.Join(outside, "marker"), "unchanged")
+	var link string
+	switch place {
+	case "owner":
+		link = filepath.Join(s.AssetRoot, "tools")
+	case "home":
+		link = filepath.Join(s.AssetHome, "skills")
+	case "contract":
+		link = filepath.Join(s.RoleContracts, "reviewer", "skills")
+	}
+	if err := os.MkdirAll(filepath.Dir(link), 0700); err != nil {
+		t.Fatal(err)
+	}
+	toolDirectoryLink(t, outside, link)
+	info, err := os.Lstat(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%s directory link mode: %v", place, info.Mode())
+	notes := 0
+	s.Sink = func(kind string, data json.RawMessage) error {
+		if kind == Note && strings.Contains(string(data), "asset_candidate") {
+			notes++
+		}
+		return nil
+	}
+	if _, err := Run(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	out := skillOutput(t, p.requests[1].Items, name)
+	if !strings.HasPrefix(out, "tool_error:") || notes != 0 {
+		t.Fatalf("%s: output=%s notes=%d", place, out, notes)
+	}
+	checkLinkTarget(t, outside)
+}
+
+func checkLinkTarget(t *testing.T, outside string) {
+	entries, err := os.ReadDir(outside)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "marker" {
+		t.Fatalf("link target changed: %v %v", entries, err)
+	}
+	data, err := os.ReadFile(filepath.Join(outside, "marker"))
+	if err != nil || string(data) != "unchanged" {
+		t.Fatalf("link target content: %q %v", data, err)
+	}
+}
+
+func checkCandidateLinkedVersion(t *testing.T) {
+	raw := `{"name":"test-tool","description":"x","files":[{"path":"a","content":"content"}]}`
+	first, second := call("save_tool", raw), call("save_tool", raw)
+	first.CallID, second.CallID = "first", "second"
+	s, p := skillRunSpec(t, "implementer", response(first), response(second), response(call("submit", `{"summary":"done","tests_run":[]}`)))
+	s.AssetRoot, s.AssetHome = filepath.Join(t.TempDir(), "owner"), t.TempDir()
+	outside := t.TempDir()
+	putSkillText(t, filepath.Join(outside, "marker"), "unchanged")
+	var digest string
+	notes := 0
+	s.Sink = func(kind string, data json.RawMessage) error {
+		var note struct {
+			Candidate struct {
+				Digest string `json:"digest"`
+			} `json:"asset_candidate"`
+		}
+		if kind == Note && json.Unmarshal(data, &note) == nil && note.Candidate.Digest != "" {
+			digest = note.Candidate.Digest
+			notes++
+		}
+		return nil
+	}
+	p.before = func() {
+		if len(p.requests) == 2 {
+			toolDirectoryLink(t, outside, filepath.Join(s.AssetRoot, "tools", "test-tool", digest, "linked"))
+		}
+	}
+	if _, err := Run(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	if notes != 1 || !strings.HasPrefix(skillOutput(t, p.requests[2].Items, "second"), "tool_error:") {
+		t.Fatalf("linked candidate accepted: notes=%d", notes)
+	}
+	checkLinkTarget(t, outside)
+}
+
+func checkCandidateLinkedCleanup(t *testing.T) {
+	s, _ := skillRunSpec(t, "implementer", response(call("save_tool", `{"name":"test-tool","description":"x","files":[{"path":"a","content":"content"}]}`)))
+	s.AssetRoot, s.AssetHome = filepath.Join(t.TempDir(), "owner"), t.TempDir()
+	outside := t.TempDir()
+	putSkillText(t, filepath.Join(outside, "marker"), "unchanged")
+	s.Sink = func(kind string, data json.RawMessage) error {
+		var note struct {
+			Candidate struct {
+				Digest string `json:"digest"`
+			} `json:"asset_candidate"`
+		}
+		if kind != Note || json.Unmarshal(data, &note) != nil || note.Candidate.Digest == "" {
+			return nil
+		}
+		dir := filepath.Join(s.AssetRoot, "tools", "test-tool", note.Candidate.Digest)
+		if err := os.Rename(dir, dir+"-original"); err != nil {
+			t.Fatal(err)
+		}
+		toolDirectoryLink(t, outside, dir)
+		return errors.New("record failed")
+	}
+	_, err := Run(t.Context(), s)
+	if err == nil || !strings.Contains(err.Error(), "record failed") || !strings.Contains(err.Error(), "asset path contains a link or special file") {
+		t.Fatalf("linked cleanup was not rejected: %v", err)
+	}
+	checkLinkTarget(t, outside)
+}
+
 func checkMCPCommandProcess(t *testing.T) {
 	if mode := os.Getenv("THEORA_TEST_MCP_MODE"); mode != "" {
 		err := mcpCommandChild(mode)
