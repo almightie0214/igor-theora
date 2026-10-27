@@ -604,13 +604,15 @@ func caseNoUpstreamCreatesLocalOrigin(t *testing.T) {
 }
 
 func caseOriginLinkRefused(t *testing.T) {
-	projects := []string{"add", "path"}
-	for _, target := range projects {
-		t.Run(target, func(t *testing.T) { checkOriginLinkRefused(t, target) })
+	for _, mode := range []string{"file", "link"} {
+		for _, target := range []string{"add", "path"} {
+			t.Run(mode+"/"+target, func(t *testing.T) { checkOriginLinkRefused(t, mode, target) })
+		}
 	}
 }
 
-func checkOriginLinkRefused(t *testing.T, target string) {
+// A file already in the way needs no link privilege, so the same refusal runs on every platform.
+func checkOriginLinkRefused(t *testing.T, mode, target string) {
 	home := projectHome(t)
 	repo, dir := newOriginProject(t, false)
 	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
@@ -619,18 +621,25 @@ func checkOriginLinkRefused(t *testing.T, target string) {
 	if err := os.MkdirAll(filepath.Join(dir, ".theora"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if !projectLink(t, outside, filepath.Join(dir, ".theora", "origin.git")) {
+	origin := filepath.Join(dir, ".theora", "origin.git")
+	if mode == "file" {
+		writeTestFile(t, origin, "not a repository\n")
+	} else if !projectLink(t, outside, origin) {
 		t.Skip("creating a link needs a privilege this platform denies")
 	}
 	before := originGit(t, repo, "config", "--local", "--list")
 	args := arguments{project: dir}
+	if target == "path" {
+		writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "moved", Path: t.TempDir()}})
+	}
+	// The list must keep exactly what it held before, which differs per target.
+	listed := registrySnapshot(t)
 	var code int
 	var err error
 	var out bytes.Buffer
 	if target == "add" {
 		code, err = projectAdd(contractContext(t), args, dir, &out)
 	} else {
-		writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "moved", Path: t.TempDir()}})
 		code, err = projectPathMove(contractContext(t), "moved", dir, "", dir, &out, inspectProjectGit, projectCloneRepo)
 	}
 	if code == 0 || err == nil {
@@ -645,9 +654,17 @@ func checkOriginLinkRefused(t *testing.T, target string) {
 	if _, err := os.Stat(filepath.Join(outside, "refs", "heads", "main")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("refused add published into the linked repository", err)
 	}
-	if registry, _ := projectRegistryRead(); len(registry.Projects) != 0 {
-		t.Fatal("refused add reached the list", registry)
+	if got := registrySnapshot(t); got != listed {
+		t.Fatalf("refused %s changed the list: %s", target, got)
 	}
+}
+
+func registrySnapshot(t *testing.T) string {
+	registry, err := projectRegistryRead()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprint(registry.Projects)
 }
 
 func checkOriginAdd(t *testing.T, mode string) {
