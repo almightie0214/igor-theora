@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/url"
 	"os/exec"
-	"strconv"
 	"strings"
 )
 
@@ -68,54 +67,6 @@ func githubURL(u *url.URL) error {
 		}
 	}
 	return nil
-}
-
-func (r *Repo) RemoteBranchHead(ctx context.Context, remote, branch string) (string, error) {
-	if remote == "" || strings.HasPrefix(remote, "-") {
-		return "", errors.New("remote name")
-	}
-	if err := r.checkRef(ctx, branch); err != nil {
-		return "", err
-	}
-	ref := "refs/heads/" + branch
-	out, err := r.run(ctx, r.path, nil, nil, "ls-remote", "--", remote, ref)
-	if err != nil {
-		return "", err
-	}
-	if len(out) == 0 {
-		return "", nil
-	}
-	fields := strings.Fields(string(out))
-	if len(fields) != 2 || fields[1] != ref {
-		return "", errors.New("unexpected remote branch response")
-	}
-	return fields[0], commitID(fields[0])
-}
-
-func (r *Repo) FetchPullHead(ctx context.Context, remote string, n int) error {
-	if n <= 0 {
-		return errors.New("pull number must be positive")
-	}
-	if remote == "" || strings.HasPrefix(remote, "-") {
-		return errors.New("remote name")
-	}
-	_, err := r.run(ctx, r.path, nil, nil, "fetch", "--", remote, "refs/pull/"+strconv.Itoa(n)+"/head")
-	return err
-}
-
-func (r *Repo) JoinCommit(ctx context.Context, commit, prior string) (string, error) {
-	if err := commitID(commit); err != nil {
-		return "", err
-	}
-	if err := commitID(prior); err != nil {
-		return "", err
-	}
-	out, err := r.run(ctx, r.path, nil, nil, "-c", "user.name=Theora", "-c", "user.email=theora@local", "commit-tree", commit+"^{tree}", "-p", commit, "-p", prior, "-m", "Theora PR update")
-	if err != nil {
-		return "", err
-	}
-	id := strings.TrimSpace(string(out))
-	return id, commitID(id)
 }
 
 // Remote names can contain slashes, so splitting a tracking ref is ambiguous.

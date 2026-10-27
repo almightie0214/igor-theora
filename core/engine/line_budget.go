@@ -211,12 +211,12 @@ func selectLineEntry(a *attemptState, last store.Run) bool {
 	if stop := readLineStop(last); stop != nil {
 		a.entry = "gate"
 		if stop.Stage == "merged" {
-			a.entry, a.restartedMerge = "merge", true
+			a.entry = "merge"
 		}
 		return true
 	}
 	if last.Stage == "merge" && last.Failure == graph.LineBudgetExceeded {
-		a.entry, a.restartedMerge = "merge", true
+		a.entry = "merge"
 		return true
 	}
 	return false

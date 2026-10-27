@@ -116,7 +116,7 @@ func (e *Engine) continueConflictRound(a *attemptState) {
 	tree := a.conflictTree
 	a.keepReviewDispositions()
 	a.base, a.candidate, a.round = tree.Next.Base, "", tree.Round+1
-	a.entry, a.restartedMerge, a.fromReview = "implement", false, false
+	a.entry, a.fromReview = "implement", false
 	a.mergedGateDue = false
 	a.continuedFrom, a.spentTokens, a.spentDuration = 0, 0, 0
 	a.mergedTree = nil

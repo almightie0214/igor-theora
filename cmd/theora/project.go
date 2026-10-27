@@ -389,7 +389,6 @@ func projectBranchConfig(project, branch string) error {
 	}
 	var saved struct {
 		Branch          string          `json:"branch"`
-		Landing         json.RawMessage `json:"landing,omitempty"`
 		RoleContracts   json.RawMessage `json:"role_contracts,omitempty"`
 		HarnessContract json.RawMessage `json:"harness_contract,omitempty"`
 	}

@@ -31,7 +31,7 @@ PC에 Theora 홈은 사용자 홈의 `~/.theora` 하나다. `config.HomeDir()`�
 
 `theora project add`는 `project.branch`만 담은 프로젝트 파일을 만들며 계약 경로를 고정하거나 홈 설정을 만들지 않는다. curator·retro·checker·librarian 역할, judge·assistant는 생략 시 각 기본 동작을 쓰고 나머지 일반 설정은 위 기본값을 쓴다. 실행·gate 파일 등록 절차는 [§10](10-cli.md)을 따른다.
 
-`project.landing`은 `push`(기본) 또는 `pr`이며 생략·빈 문자열은 `push`로 읽고 다른 값과 null은 설정 오류(exit 2)다. `project add`는 이 키를 쓰지 않는다. `push`는 upstream이 있으면 직접 게시하고 없으면 엔진 소유 통합 ref에 게시한다. `pr`은 검증 commit을 PR 브랜치로 게시해 GitHub의 병합을 기다린다. `pr`은 upstream과 성공한 gh 인증이 필요하며, 원격의 조회·push 주소가 각각 하나로 같고 GitHub 저장소로 해석되어야 한다. 이 조건을 확인하지 못하면 해당 프로젝트는 엔진 호스트에 참가하지 못하며 직접 push로 물러나지 않는다(§9.4·§9.5·§15.1). 프로젝트 설정 파일이 바뀌면 호스트가 그 프로젝트를 퇴장 후 새 설정으로 다시 참가시킨다(§11.6). **PR을 기다리는 Task가 있으면 `landing`이나 원격 주소를 바꾸지 않는다.** 게시 의도에 기록된 저장소와 지금 대상이 다르면 다른 저장소의 PR을 건드리지 않고 게시 불명확으로 남기기 때문이다.
+Task 병합은 upstream non-force push 또는 upstream이 없을 때 엔진 소유 통합 ref 게시를 쓴다(§9.4). 설정에 남은 `project.landing`은 다른 모르는 키와 같이 경로를 모아 버리며 엔진 참가를 막지 않는다.
 
 `project.path`는 설정 파일에 쓰지 않는다. 프로젝트 경로의 정본은 설정 파일의 위치이며 `<프로젝트>/.theora/config/theora.json`이 있는 곳이 그 프로젝트다. 그래서 파일에 `project.path`가 있으면 모르는 키처럼 경로별로 버리고(§11.1), 폴더를 옮기거나 통째로 복사해도 새 위치가 프로젝트 경로다. `project.role_contracts`는 절대 경로, branch는 비어 있지 않아야 한다. 기본 역할 경로와 하네스는 하나의 출처 판정을 쓴다. 빌드 소스 Theora checkout 아래에 내장 FS의 모든 파일이 같은 상대 경로의 읽을 수 있는 일반 파일로 있을 때만 그 checkout의 `roles/`·`AGENTS.md`를 쓴다. 루트가 없거나 비어 있거나 역할·tool·skill 중 하나라도 빠졌으면 바이너리에 담은 계약을 쓴다. 필수 목록은 별도로 두지 않고 내장 FS에서 얻는다.
 

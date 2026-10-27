@@ -80,17 +80,11 @@ func wikiPublishUnchanged(t *testing.T, f *fixture, count int, runs []store.Run)
 func wikiPublishDirect(t *testing.T) {
 	t.Parallel()
 	f, run := newWikiPublish(t)
-	_, host, _ := attachPullFixture(f)
-	queries := 0
-	host.onList = func(string) { queries++ }
 	pushes, picks := len(f.calls("PushCommit")), len(f.calls("CherryPickWiki"))
 	wikiPublishHeld(t, f, run.ID, true)
 	count, runs := f.provider.requestCount(), wikiRuns(t, f)
 	f.tick()
 	head := wikiPublishMain(t, f)
-	if queries != 0 || host.created != 0 || len(host.autos) != 0 || host.disabled != 0 {
-		t.Fatal("위키 게시가 PR을 호출함", queries, host)
-	}
 	if len(f.calls("PushCommit")) != pushes+1 || len(f.calls("CherryPickWiki")) != picks+1 || f.publishedHead() != head {
 		t.Fatal("위키가 cherry-pick 후 main에 직접 push되지 않음")
 	}

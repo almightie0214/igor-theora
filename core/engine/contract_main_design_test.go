@@ -13,25 +13,19 @@ import (
 func TestGoalDesignPublication(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
-		{"DesignDirectWithPulls", caseDesignDirectWithPulls},
+		{"DesignDirect", caseDesignDirect},
 		{"DesignTaskEditsRemainOnMain", caseDesignTaskEditsRemainOnMain},
 		{"DesignPublishFailureIsPerGoal", caseDesignPublishFailureIsPerGoal},
 		{"DesignAdmission", caseDesignAdmission},
 	})
 }
 
-func caseDesignDirectWithPulls(t *testing.T) {
+func caseDesignDirect(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	_, host, _ := attachPullFixture(f)
-	queries := 0
-	host.onList = func(string) { queries++ }
 	entered, _ := holdControlTask(f, "t1")
 	updateDesign(t, f, "Card design\n")
 	f.tick()
-	if queries != 0 || host.created != 0 || len(host.autos) != 0 || host.disabled != 0 {
-		t.Fatal("설계 발행이 PR을 호출함", queries, host)
-	}
 	head := f.publishedHead()
 	if len(f.calls("PushCommit")) != 1 || f.fileAt(head, "docs/design/g1.md") != "Card design\n" || designCard(t, f).DesignPublished == "" {
 		t.Fatal("설계를 main에 직접 push하지 않음", f.calls("PushCommit"), designCard(t, f))

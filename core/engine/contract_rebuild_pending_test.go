@@ -174,8 +174,6 @@ func rebuildStageInputs() []contractInput {
 		{"RebuildHoldsFinishedImplement", caseRebuildHoldsFinishedImplement},
 		{"RebuildHoldsConflictCommit", caseRebuildHoldsConflictCommit},
 		{"RebuildMergeAfterLock", caseRebuildMergeAfterLock},
-		{"RebuildWaitingPull", caseRebuildWaitingPull},
-		{"RebuildPullLandsDuringStop", caseRebuildPullLandsDuringStop},
 	}
 }
 
@@ -438,75 +436,4 @@ func caseRebuildMergeAfterLock(t *testing.T) {
 	if len(merges) != 2 || merges[1].CandidateCommit != candidate || merges[1].Status != "succeeded" || merges[1].Attempt != first.Attempt || merges[1].Round != first.Round {
 		t.Fatal("merge did not continue with the same candidate", merges)
 	}
-}
-
-func caseRebuildPullLandsDuringStop(t *testing.T) {
-	t.Parallel()
-	f, h, c := newPullFixture(t, oneTask())
-	s := &testSwitch{}
-	f.deps.Switch = s
-	f.e = New(f.deps)
-	f.tick()
-	pullWait(t, f, c)
-	intent := lastPullIntent(t, f)
-	var landed string
-	h.onDisable = func() { landed = landPull(f, h, intent.Pull.Branch, f.base, intent.Commit, false) }
-	s.pending = true
-	f.e.LockSwitch()
-	safe, err := f.e.CanSwitch(f.ctx, false)
-	if err == nil && safe {
-		f.e.CancelSwitch()
-	}
-	f.e.UnlockSwitch()
-	if err != nil || !safe {
-		t.Fatal("waiting PR blocked switch", safe, err)
-	}
-	awaitAttempt(f, f.e.active[taskKey{"g1", "t1"}])
-	if err := f.e.Leave(f.ctx); err != nil {
-		t.Fatal(err)
-	}
-	run, task := runsAt(f.runs("t1"), "merge")[0], f.task("t1")
-	if landed == "" || run.Status != "succeeded" || task.Status != graph.Done || task.MergedCommit != landed {
-		t.Fatal("confirmed PR publication lost its successful result", run, task, landed)
-	}
-}
-
-func caseRebuildWaitingPull(t *testing.T) {
-	t.Parallel()
-	f, h, c := newPullFixture(t, oneTask())
-	s := &testSwitch{}
-	f.deps.Switch = s
-	f.e = New(f.deps)
-	f.tick()
-	pullWait(t, f, c)
-	intent := lastPullIntent(t, f)
-	gateCount := len(runsAt(f.runs("t1"), "gate"))
-	s.pending = true
-	f.e.LockSwitch()
-	safe, err := f.e.CanSwitch(f.ctx, false)
-	if err == nil && safe {
-		f.e.CancelSwitch()
-	}
-	f.e.UnlockSwitch()
-	if err != nil || !safe {
-		t.Fatal("waiting PR blocked switch", safe, err)
-	}
-	awaitAttempt(f, f.e.active[taskKey{"g1", "t1"}])
-	if err := f.e.Leave(f.ctx); err != nil {
-		t.Fatal(err)
-	}
-	first := runsAt(f.runs("t1"), "merge")[0]
-	if first.Status != "interrupted" || !strings.Contains(first.Result, `"held":true`) || h.disabled != 1 || pullSnapshot(h, intent.Pull.Branch).AutoMergeRequest != nil {
-		t.Fatal("waiting PR did not disable and record held", first)
-	}
-	s.pending = false
-	f.e = New(f.deps)
-	f.tick()
-	wait := pullWait(t, f, c)
-	if next := lastPullIntent(t, f); next.Commit != intent.Commit || len(runsAt(f.runs("t1"), "gate")) != gateCount {
-		t.Fatal("PR restart changed candidate or reran gate", next, intent)
-	}
-	landPull(f, h, intent.Pull.Branch, f.base, intent.Commit, false)
-	close(wait)
-	f.done()
 }

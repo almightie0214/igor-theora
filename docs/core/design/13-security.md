@@ -10,7 +10,7 @@ Theora는 사용자의 작업 tree를 임의 수정하지 않는다. 예외는 c
 
 **사람의 명령 승인.** bound private chat·로컬 콘솔·CLI에서 사람이 argv JSON 원문을 보고 결정한 명령만 받는다. engine은 attempt worktree에서 셸 없이 그 argv를 그대로 실행하며 run_allow는 적용하지 않는다. 이 경로에서는 사람이 허용 목록이다. argv는 로그·note에 그대로 남으므로 토큰을 넣지 않으며 사람이 이를 보고 거부해야 한다. implementer의 run_allow 자체를 넓히는 승인이 아니다. 승인·실행 동작은 §4·§7을 따른다.
 
-**외부 도구.** 자동 엔진의 호스팅 CLI는 upstream이 있는 프로젝트에서 gh auth status가 성공했을 때 연결되는 `gh`(auth status, issue create·edit·comment·close, pr list·create·merge·checks, run view)다. Git과 gh는 `gitops.Executable`로 탐색하며, 실행 파일이 없으면 `RefreshPath`가 레지스트리 시스템·사용자 Path에서 기존 PATH에 없는 폴더만 뒤에 더한 뒤 다시 찾는다. 실행 중 설치된 도구를 찾되 기존 명령 우선순위는 바꾸지 않는다. gh가 없거나 로그인 전인 등록 프로젝트에는 설치·`gh auth login` 안내와 다시 확인을 제공하며 Theora가 설치하거나 로그인을 대신하지 않는다. PR 호출은 `GitHub.Repo`가 있으면 `--repo`로 저장소를 고정하며, PR 병합은 기대 head를 `--match-head-commit`으로 지정한다. auto-merge 끄기도 pr merge 연산이며 force push는 허용하지 않는다. 모델 CLI는 로그인에 사용하지 않는다. MCP를 설정하면 아래의 사용자 지정 command/https 연결도 있다. Task의 허용 명령과 사람의 승인 명령은 위의 별도 실행 경계다.
+**외부 도구.** 자동 엔진의 호스팅 CLI는 upstream이 있는 프로젝트에서 gh auth status가 성공했을 때 연결되는 `gh`(auth status, issue create·edit·comment·close)다. Git과 gh는 `gitops.Executable`로 탐색하며, 실행 파일이 없으면 `RefreshPath`가 레지스트리 시스템·사용자 Path에서 기존 PATH에 없는 폴더만 뒤에 더한 뒤 다시 찾는다. 실행 중 설치된 도구를 찾되 기존 명령 우선순위는 바꾸지 않는다. gh가 없거나 로그인 전인 등록 프로젝트에는 설치·`gh auth login` 안내와 다시 확인을 제공하며 Theora가 설치하거나 로그인을 대신하지 않는다. force push는 허용하지 않는다. 모델 CLI는 로그인에 사용하지 않는다. MCP를 설정하면 아래의 사용자 지정 command/https 연결도 있다. Task의 허용 명령과 사람의 승인 명령은 위의 별도 실행 경계다.
 
 근거 구현: [도구 경계](../../../core/agent/tools.go), [파일 루트](../../../core/agent/paths.go), [git 오류 분류](../../../core/gitops/git_class.go), [호스팅 CLI](../../../core/gitops/hosting.go).
 

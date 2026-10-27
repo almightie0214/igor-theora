@@ -59,6 +59,27 @@ func caseAnswerContinuesAttempt(t *testing.T) {
 	t.Run("round2", func(t *testing.T) { t.Parallel(); answerRoundTwoFindings(t) })
 }
 
+func caseStoredMergeAnswer(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	a := seedMergeReady(t, f)
+	if err := f.e.openStage(f.ctx, a, "merge"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.FinishRun(f.ctx, a.runID, "failed", graph.NeedsInput, `{"question":"Repository settings?"}`, a.usage, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	appendRestartEvent(t, f, a.runID, "note", map[string]any{"operator_answer": agent.OperatorAnswer{Question: "Repository settings?", Answer: "Updated"}}, f.clock.Now())
+	f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Repository settings?", MaxAttempts: f.deps.Limits.MaxAttempts})
+	f.transition("t1", graph.Event{Kind: graph.Answer})
+	if ready, err := f.e.restartAttempt(f.ctx, f.task("t1")); err != nil || ready == nil || ready.entry != "merge" {
+		t.Fatal("stored merge fixture cannot restart", ready, err)
+	}
+	if next, err := f.e.answeredImplement(f.ctx, f.task("t1")); err != nil || next != nil {
+		t.Fatal("stored merge answer entered merge", next, err)
+	}
+}
+
 func caseAnswerFallbackInheritsTree(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)

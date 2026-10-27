@@ -123,8 +123,8 @@ func checkBranchAdded(t *testing.T, mode string, a arguments, r *branchProject) 
 	if mode == "settings" {
 		cfg, err := config.Load(projectConfigPath(dir))
 		designOK(t, err)
-		if cfg.Project.Landing != "pr" {
-			t.Fatal("lost project settings", cfg.Project.Landing)
+		if cfg.Project.HarnessContract != filepath.Join(dir, "harness.md") {
+			t.Fatal("lost project settings", cfg.Project.HarnessContract)
 		}
 	}
 	if mode == "replan" {
@@ -157,7 +157,7 @@ func prepareBranchMode(t *testing.T, mode string, a *arguments, r *branchProject
 		}
 	}
 	if mode == "settings" || mode == "settings-default" {
-		writeTestFile(t, projectConfigPath(a.project), `{"project":{"branch":"develop","landing":"pr"}}`)
+		writeTestFile(t, projectConfigPath(a.project), string(mustJSON(t, map[string]any{"project": map[string]any{"branch": "develop", "harness_contract": filepath.Join(a.project, "harness.md")}})))
 		if mode == "settings-default" {
 			writeTestFile(t, projectConfigPath(a.project), `{"project":{"branch":"topic"}}`)
 		}
@@ -284,17 +284,17 @@ func caseProjectBranchSettings(t *testing.T) {
 			if mode != "init" {
 				writeTestFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/develop\n")
 			}
-			project := map[string]any{"branch": "develop", "landing": "pr"}
+			project := map[string]any{"branch": "develop"}
 			if mode == "explicit" {
 				project["role_contracts"] = t.TempDir()
 				project["harness_contract"] = filepath.Join(t.TempDir(), "AGENTS.md")
 			}
 			before := string(mustJSON(t, map[string]any{"project": project}))
 			if mode == "duplicate" {
-				before = `{"project":{"branch":"develop"},"project":{"landing":"pr"}}`
+				before = `{"project":{"branch":"develop"},"project":{"harness_contract":""}}`
 			}
 			if mode == "noncanonical" {
-				before = `{"PROJECT":{"branch":"develop","landing":"pr"}}`
+				before = `{"PROJECT":{"branch":"develop","harness_contract":""}}`
 			}
 			writeTestFile(t, projectConfigPath(dir), before)
 			inspect := func(context.Context, string) (projectRepository, string, []error) { return r, r.head, nil }

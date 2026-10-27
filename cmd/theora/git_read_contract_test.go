@@ -16,7 +16,6 @@ type readStub struct {
 	changed, exists   bool
 	files, localFiles map[string][]byte
 	err               error
-	github            func(string) (string, error)
 }
 
 func (f readStub) Head(context.Context) (string, error) { return "local-head", f.err }
@@ -51,8 +50,8 @@ func (f readStub) Upstream(context.Context, string) (string, bool, error) {
 
 func (f readStub) RefHead(context.Context, string) (string, error) { return f.head, f.err }
 
-func (f readStub) GitHubRepo(_ context.Context, remote string) (string, error) {
-	return f.github(remote)
+func (f readStub) GitHubRepo(context.Context, string) (string, error) {
+	return "github.example/owner/project", nil
 }
 
 func statusGitCases(t *testing.T) {
@@ -133,12 +132,9 @@ func gateGitCases(t *testing.T) {
 }
 
 type hostingGitCase struct {
-	name, landing, reason   string
+	name, reason            string
 	upstream, auth, missing bool
-	bad, repoBad            bool
-	landingFault, wantHost  bool
-	wantRepo                string
-	wantLookups             int
+	bad, wantHost           bool
 }
 
 func hostingGitCases(t *testing.T) {
@@ -152,12 +148,6 @@ func hostingGitCases(t *testing.T) {
 		{name: "auth-off", upstream: true, reason: "gh_login"},
 		{name: "gh-absent", upstream: true, missing: true, reason: "gh_missing"},
 		{name: "read-error", upstream: true, auth: true, bad: true},
-		{name: "pr-local", landing: "pr", landingFault: true, reason: "no_upstream"},
-		{name: "pr-auth-off", landing: "pr", upstream: true, landingFault: true, reason: "gh_login"},
-		{name: "pr-gh-absent", landing: "pr", upstream: true, missing: true, landingFault: true, reason: "gh_missing"},
-		{name: "pr-read-error", landing: "pr", upstream: true, auth: true, bad: true, landingFault: true},
-		{name: "pr-address-error", landing: "pr", upstream: true, auth: true, repoBad: true, landingFault: true, wantLookups: 1},
-		{name: "pr-hosting", landing: "pr", upstream: true, auth: true, wantHost: true, wantRepo: "github.example/owner/project", wantLookups: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkHostingGit(t, cfg, tc) })
 	}
@@ -167,18 +157,6 @@ func checkHostingGit(t *testing.T, cfg config.Config, tc hostingGitCase) {
 	repo := readStub{head: strings.Repeat("a", 40), exists: tc.upstream}
 	if tc.bad {
 		repo.err = errors.New("injected upstream read error")
-	}
-	cfg.Project.Landing = tc.landing
-	addresses := 0
-	repo.github = func(remote string) (string, error) {
-		addresses++
-		if remote != "origin/main" {
-			t.Fatal("PR repository lookup did not use upstream", remote)
-		}
-		if tc.repoBad {
-			return "", errors.New("injected GitHub address rejection")
-		}
-		return "github.example/owner/project", nil
 	}
 	checks := 0
 	check := func(context.Context, string) error {
@@ -196,13 +174,10 @@ func checkHostingGit(t *testing.T, cfg config.Config, tc hostingGitCase) {
 		return nil
 	}
 	var logs strings.Builder
-	host, pulls, reason, err := runHosting(contractContext(t), repo, cfg, slog.New(slog.NewTextHandler(&logs, nil)), check)
-	tc.checkRun(t, host, pulls, reason, err, logs.String())
+	host, reason, err := runHosting(contractContext(t), repo, cfg, slog.New(slog.NewTextHandler(&logs, nil)), check)
+	tc.checkRun(t, cfg.Project.Path, host, reason, err, logs.String())
 	if !tc.upstream && checks != 0 {
 		t.Fatal("local mode called hosting")
-	}
-	if addresses != tc.wantLookups {
-		t.Fatal("PR repository lookups", addresses)
 	}
 	issues := &goalIssues{project: cfg.Project.Path, host: gitops.GitHub{}, checkGh: check,
 		open: func(context.Context, string, string) (hostingRepository, error) { return repo, nil }}
@@ -212,31 +187,14 @@ func checkHostingGit(t *testing.T, cfg config.Config, tc hostingGitCase) {
 	}
 }
 
-func (tc hostingGitCase) checkRun(t *testing.T, host engine.Hosting, pulls engine.Pulls, reason string, err error, logs string) {
+func (tc hostingGitCase) checkRun(t *testing.T, project string, host engine.Hosting, reason string, err error, logs string) {
 	if reason != tc.reason || !strings.Contains(logs, "hosting_reason: "+tc.reason) {
 		t.Fatal("hosting reason", reason, logs)
 	}
-	if tc.landingFault {
-		var setup *hostingSetupError
-		if !errors.As(err, &setup) || setup.reason != tc.reason {
-			t.Fatal("PR setup reason", err)
-		}
-	}
-	failed := tc.bad || tc.landingFault
-	if (err != nil) != failed || (host != nil) != tc.wantHost {
+	if (err != nil) != tc.bad || (host != nil) != tc.wantHost {
 		t.Fatal(host, err)
 	}
-	if errors.Is(err, errRunLandingHosting) != tc.landingFault || runConfigurationError(err) != tc.landingFault {
-		t.Fatal("landing fault classification", err)
-	}
-	gotRepo := ""
-	if pulls != nil {
-		gotRepo = pulls.Repository()
-	}
-	if gotRepo != tc.wantRepo {
-		t.Fatal("PR adapter repository", gotRepo, tc.wantRepo)
-	}
-	if host != nil && host.(gitops.GitHub).Repo != "" {
+	if host != nil && host.(gitops.GitHub) != (gitops.GitHub{ProjectPath: project}) {
 		t.Fatal("issue adapter repository changed", host)
 	}
 }
@@ -248,20 +206,17 @@ func (g hostingHostGit) Upstream(context.Context, string) (string, bool, error) 
 }
 
 func hostHostingSetup(t *testing.T) {
-	for _, tc := range []struct{ reason, landing string }{
-		{"gh_login", "push"}, {"gh_missing", "push"}, {"gh_login", "pr"}, {"gh_missing", "pr"},
-	} {
-		t.Run(tc.reason+"/"+tc.landing, func(t *testing.T) { checkHostHostingSetup(t, tc.reason, tc.landing) })
+	for _, reason := range []string{"gh_login", "gh_missing"} {
+		t.Run(reason, func(t *testing.T) { checkHostHostingSetup(t, reason) })
 	}
 }
 
-func checkHostHostingSetup(t *testing.T, reason, landing string) {
+func checkHostHostingSetup(t *testing.T, reason string) {
 	h, _ := newHostFixture(t)
 	ctx := contractContext(t)
 	entry := hostEntry(t, "needs-gh")
 	key := strings.ToLower(entry.Path)
 	cfg := config.Default(entry.Path, config.DefaultRoles(entry.Path))
-	cfg.Project.Landing = landing
 	designOK(t, config.SaveProject(projectConfigPath(entry.Path), cfg.Project))
 	authed, checks := false, 0
 	h.checkGh = func(context.Context, string) error {
@@ -277,42 +232,43 @@ func checkHostHostingSetup(t *testing.T, reason, landing string) {
 	}
 	build := h.build
 	h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
-		repo := readStub{exists: true, github: func(string) (string, error) { return "github.example/o/r", nil }}
-		host, pulls, why, err := runHosting(ctx, repo, cfg, logger, h.checkGh)
+		repo := readStub{exists: true}
+		host, why, err := runHosting(ctx, repo, cfg, logger, h.checkGh)
 		if err != nil {
 			return engine.Deps{}, nil, err
 		}
 		h.setHostingReason(key, why)
 		deps, close, err := build(ctx, cfg, logger)
 		deps.Git = hostingHostGit{hostGit{chatWriteGit: chatWriteGit{dir: cfg.Project.Path}}}
-		deps.Hosting, deps.Pulls = host, pulls
+		deps.Hosting = host
 		return deps, close, err
 	}
 	hostRegistry(t, entry)
 	designOK(t, h.refresh(ctx))
 	rows := readHostState(t, h)
-	if rows[0].HostingReason != reason || (rows[0].Status == "unavailable") != (landing == "pr") {
+	if rows[0].HostingReason != reason || rows[0].Status != "running" {
 		t.Fatal("setup reason not published", rows)
 	}
 	old := h.projects[key]
+	if old == nil {
+		t.Fatal("hosting-off project did not join")
+	}
 	authed = true
 	designOK(t, h.refresh(ctx))
-	if old != nil {
-		if old.left == nil {
-			t.Fatal("hosting enabled without leaving old engine")
-		}
-		select {
-		case err := <-old.left:
-			old.left <- err
-			designOK(t, err)
-		case <-ctx.Done():
-			t.Fatal("hosting reentry did not join")
-		}
-		h.collect()
-		designOK(t, h.update(ctx, false))
+	if old.left == nil {
+		t.Fatal("hosting enabled without leaving old engine")
 	}
+	select {
+	case err := <-old.left:
+		old.left <- err
+		designOK(t, err)
+	case <-ctx.Done():
+		t.Fatal("hosting reentry did not join")
+	}
+	h.collect()
+	designOK(t, h.update(ctx, false))
 	p := h.projects[key]
-	if p == nil || p == old || p.deps.Hosting == nil || (p.deps.Pulls != nil) != (landing == "pr") {
+	if p == nil || p == old || p.deps.Hosting == nil {
 		t.Fatal("project did not join with new hosting", p)
 	}
 	if rows := readHostState(t, h); rows[0].HostingReason != "" || rows[0].Status != "running" {

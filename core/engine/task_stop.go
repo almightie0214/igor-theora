@@ -143,9 +143,6 @@ func (e *Engine) stoppedPublication(ctx context.Context, task graph.Task, runs [
 		}
 		validated = append(validated, notes...)
 		if run.Status == "succeeded" && result.New != "" {
-			if hasPullIntent(validated) {
-				return e.checkStoppedPublication(ctx, task, run, validated)
-			}
 			return result.New, nil
 		}
 	}
@@ -179,30 +176,12 @@ func (e *Engine) checkStoppedPublication(ctx context.Context, task graph.Task, r
 	a := e.newAttempt(task, nil)
 	a.round, a.base, a.candidate = run.Round, run.BaseCommit, run.CandidateCommit
 	a.validated, a.result, a.runID = validated, &mergeResult{}, run.ID
-	if err := e.disableAttemptPulls(ctx, a); err != nil {
-		return "", err
-	}
-	// 꺼짐을 확인한 무변경 성공도 열린 PR을 남길 수 있다.
-	if run.Status == "succeeded" {
-		var result mergeResult
-		if err := json.Unmarshal(normalizeResult(run.Result), &result); err != nil {
-			return "", err
-		}
-		if result.New != "" {
-			return result.New, nil
-		}
-	}
-	if hasPullIntent(validated) {
-		if _, err := e.refreshMergeMain(ctx, remote); err != nil {
-			return "", err
-		}
-	}
 	head, err := e.mergeGateHead(ctx, a)
 	if err != nil {
 		return "", err
 	}
 	for _, v := range validated {
-		_, _, included, err := e.publishedIntent(ctx, a.runID, v, head)
+		included, err := e.deps.Git.IsAncestor(ctx, v.Commit, head)
 		if err != nil {
 			return "", err
 		}
