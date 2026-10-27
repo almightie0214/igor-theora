@@ -47,13 +47,13 @@ description: 설계 대화(designer)의 저장 모델, 초안·결정 카드·�
 
 ## 넘김 대화와 자동 지시 (handover-autosend)
 
-Maestro가 사람에게 넘긴 Task마다 UI 감시가 전용 생성 함수 `AddHandoverChat`(`core/store/assistant.go`)로 넘김 대화를 연다. 첫 입력은 엔진 고정 글이며 근거 자료(`handover.md`)는 첨부로만 싣는다. `handover:`·`forward:` request id는 전용 함수만 만들 수 있고 일반 입력 경로는 거부한다.
+Maestro가 사람에게 넘긴 Task마다 UI 감시가 전용 생성 함수 `AddHandoverChat`(`core/store/assistant.go`)로 넘김 대화를 연다. 첫 입력은 엔진 고정 글이며 근거 자료(`handover.md`)는 첨부로만 싣는다. 첫 입력의 첫 줄 `T-<n> 넘김 분석`은 대화 제목이자 화면의 제목 변환 키라 언어와 무관하게 한국어 원문으로 저장하고, 둘째 줄과 첨부 머리의 역할 이름은 화면 역할명 `조율자`다 ([[screen-terms]]). `handover:`·`forward:` request id는 전용 함수만 만들 수 있고 일반 입력 경로는 거부한다.
 
 설계의 결과(`docs/design/handover-autosend.md`)는 이렇다. 비서가 원인을 찾아 `theora task tell <goal>/<task> "<지시>"`로 Maestro에게 바로 지시를 보내고, 사람에게는 "이런 일이 있었고 이렇게 처리했다"는 짧은 보고를 Telegram으로 알린다. 넘김 대화가 열릴 때는 알림을 보내지 않고 비서가 처리하지 못했을 때만 사람을 부른다. 보내기 허용은 argv 모양(정확히 5개 인자), 대상 Task, 대화의 프로젝트 cwd가 모두 맞을 때만 판정 없이 허용된다. 받아들인 위험은 다른 agent가 쓴 근거 글의 영향을 받은 지시가 사람 확인 없이 갈 수 있다는 점이며 남는 방어는 Maestro 계약, 리뷰·gate, 사람의 사후 수정이다. 코드 존재는 `core/engine/maestro_tell.go`의 `TaskHandoverWaiting`과 `cmd/theora/telegram_assistant.go`의 `telegramHandoverResult`로 확인했고 알림 문구·Markdown 서식의 세부는 확인하지 않았다.
 
 ## 비서 이름 (assistant-name)
 
-설정 `assistant.name`(1–20 rune, 빈칸 허용, `core/config/assistant.go`)이 있으면 화면·Telegram·모델 입력의 대화 상대 이름이 그 값이고 없으면 `Theora`다. 엔진 packet의 `# Turn`에 `네 이름: <name>`을 넣고 이전 턴 답 앞 접두도 같은 이름을 쓴다. `core/engine/contract_assistant_test.go`가 이름 없음→`Theora`, 이름 있음→그 이름을 검사한다. 대화 상대 이름만 다룬다. "채팅/대화", "구현자/Maestro" 같은 다른 용어 통일은 범위 밖이다.
+설정 `assistant.name`(1–20 rune, 빈칸 허용, `core/config/assistant.go`)이 있으면 화면·Telegram·모델 입력의 대화 상대 이름이 그 값이고 없으면 `Theora`다. 엔진 packet의 `# Turn`에 `네 이름: <name>`을 넣고 이전 턴 답 앞 접두도 같은 이름을 쓴다. `core/engine/contract_assistant_test.go`가 이름 없음→`Theora`, 이름 있음→그 이름을 검사한다. 대화 상대 이름만 다룬다. "채팅/대화", "구현자/Maestro" 같은 용어 통일은 별도 Goal이며 [[screen-terms]]에 있다.
 
 ## 다른 프로젝트로 보내기
 

@@ -33,6 +33,11 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 
 - **L13793.0 — 표가 있다는 것과 값이 맞다는 것은 다르다.** 한 쌍이나 표 존재만으로는 중앙값·합 비율·실제 표시를 구별하지 못한다. `cmd/theora/compare_projection_contract_test.go`의 쌍 fixture와 `console_compare_contract_test.go`의 DOM 단언을 서로 다른 세 쌍·심판 사용량·미완료 쌍, 짝수 쌍, 변경 줄 다중 관측으로 고쳤다. 첫 값·평균·비율 평균·심판 비용 포함·화면 행 제거 변형이 각각 실패함을 확인했다고 자료는 적는다.
 
+## 화면 용어 ([[screen-terms]])
+
+- **L14254.0 — 저장 시점 번역을 파싱·트리거 키까지 넓히지 않는다.** 넘김 대화 제목 줄 `T-%d 넘김 분석`을 `lang.Text`로 감싸면 비한국어 설정에서 저장 제목과 첫 턴 첫 줄이 번역본으로 저장된다. 이 줄은 화면의 제목 변환(`chatTitle`)이 알아보는 키다. 소유 지점인 `cmd/theora/handover_chat.go`의 `openHandoverChat`가 제목 줄만 원문으로 저장하고 표시 번역은 `chatTitle`이 맡는다. retro 카드 접두는 처음부터 원문 저장이고 첨부 머리와 둘째 줄은 파싱 키가 아니라 번역해 저장한다. 근거는 DESIGN §20 "판정·파싱에 쓰는 저장 글은 원문 유지, 화면에서만 번역"과 §20.1이다.
+- **L14266.0 — TESTS.md의 계약 문장은 그 이름의 top-level 테스트가 단언한다.** 계약 문장을 적은 이름과 실제 단언이 다른 테스트에 있으면 문장과 `Test<계약 이름>` 대응이 어긋난다. `/status` 실행 목록은 `LanguageNotice`(`checkNoticeDelivery`), 정지 알림은 `TelegramNotices`, 도움말의 `보고자`는 `TelegramConversation`이 직접 단언하도록 옮겼고 중복은 남기지 않았다. 근거는 DESIGN §3.3과 `docs/core/REVIEW-PROTOCOL.md`다. 자료는 `consoleRoleName` 제거·`보고자`→`담당자` 변이로 해당 테스트가 실패함을 확인했다고 적는다.
+
 ## 콘솔 ([[console-chat-composer]], [[console-chat-thread]])
 
 - **L13439.0 — 표시 갱신과 사용자의 탐색 의도를 구분한다.** `design.js.d/24-models.js`의 `markModelOption`이 항상 `scrollIntoView`를 실행해 슬라이더를 조작하는 동안 활성 옵션으로 스크롤되어 슬라이더가 화면 밖으로 갔다. `paintModelList(reveal)`·`markModelOption(reveal)`에 탐색 의도를 명시해 메뉴 열기·검색·키보드 목록 탐색만 스크롤한다. 근거는 UI/UX 원칙 11·12와 DESIGN §20.9다.
