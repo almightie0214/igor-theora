@@ -616,8 +616,11 @@ func checkOriginLinkRefused(t *testing.T, target string) {
 	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
 	outside := filepath.Join(t.TempDir(), "origin.git")
 	originGit(t, repo, "init", "--bare", outside)
-	if err := os.Symlink(outside, filepath.Join(dir, ".theora", "origin.git")); err != nil {
-		t.Skipf("symlink unavailable: %v", err)
+	if err := os.MkdirAll(filepath.Join(dir, ".theora"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if !projectLink(t, outside, filepath.Join(dir, ".theora", "origin.git")) {
+		t.Skip("creating a link needs a privilege this platform denies")
 	}
 	before := originGit(t, repo, "config", "--local", "--list")
 	args := arguments{project: dir}
@@ -636,7 +639,7 @@ func checkOriginLinkRefused(t *testing.T, target string) {
 	if got := originGit(t, repo, "config", "--local", "--list"); got != before {
 		t.Fatal("refused add wrote configuration", got)
 	}
-	if got := originGit(t, repo, "for-each-ref", "--format=%(refname)", "refs/remotes/theora-local"); got != "" {
+	if got := originGit(t, repo, "for-each-ref", "--format=%(refname)"); strings.Contains(got, "theora-local") {
 		t.Fatal("refused add created a tracking ref", got)
 	}
 	if _, err := os.Stat(filepath.Join(outside, "refs", "heads", "main")); !errors.Is(err, os.ErrNotExist) {

@@ -512,15 +512,17 @@ func checkLocalOriginBounds(t *testing.T) {
 		t.Run(outer, func(t *testing.T) {
 			r, dir, base := repository(t)
 			ctx := context.Background()
-			outside := t.TempDir()
-			link, target := filepath.Join(dir, ".theora"), outside
+			outside := filepath.Join(t.TempDir(), "outside")
+			gitTest(t, filepath.Dir(outside), "init", "--bare", outside)
+			link := filepath.Join(dir, ".theora")
 			if outer == "origin.git" {
 				link = filepath.Join(dir, ".theora", "origin.git")
-				target = filepath.Join(outside, "origin.git")
-				gitTest(t, outside, "init", "--bare", target)
+				if err := os.MkdirAll(filepath.Join(dir, ".theora"), 0700); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if err := os.Symlink(target, link); err != nil {
-				t.Skipf("symlink unavailable: %v", err)
+			if !linkTarget(t, outside, link) {
+				t.Skip("creating a link needs a privilege this platform denies")
 			}
 			before := gitTest(t, dir, "config", "--local", "--list")
 			ok, err := r.AttachLocalOrigin(ctx, dir, "main")
@@ -530,14 +532,30 @@ func checkLocalOriginBounds(t *testing.T) {
 			if got := gitTest(t, dir, "config", "--local", "--list"); got != before {
 				t.Fatal("rejected origin wrote configuration", got)
 			}
-			for _, ref := range []string{"refs/heads/main", "theora-local/main"} {
-				if out := gitTest(t, outside, "for-each-ref", "--format=%(refname)", ref); out != "" {
-					t.Fatal("published into the linked repository", ref, out)
-				}
+			if out := gitTest(t, outside, "for-each-ref", "--format=%(refname)"); out != "" {
+				t.Fatal("published into the linked repository", out)
 			}
 			if gitTest(t, dir, "rev-parse", "HEAD") != base {
 				t.Fatal("rejected origin changed the checkout")
 			}
 		})
 	}
+}
+
+// A missing link end is a broken fixture, and so is a link failure on a platform that can make links.
+func linkTarget(t *testing.T, target, link string) bool {
+	err := os.Symlink(target, link)
+	if err == nil {
+		return true
+	}
+	for _, end := range []string{target, filepath.Dir(link)} {
+		if _, statErr := os.Stat(end); statErr != nil {
+			t.Fatalf("link end is missing: %s: %v", end, statErr)
+		}
+	}
+	probe := t.TempDir()
+	if probeErr := os.Symlink(probe, filepath.Join(probe, "target")); probeErr == nil {
+		t.Fatalf("create link: %v", err)
+	}
+	return false
 }

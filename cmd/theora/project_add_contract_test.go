@@ -908,7 +908,7 @@ func caseProjectSeedFailure(t *testing.T) {
 	}
 }
 
-// A missing link end is a broken fixture, not a platform limit.
+// A missing link end is a broken fixture, and so is a link failure on a platform that can make links.
 func projectLink(t *testing.T, target, link string) bool {
 	if os.Symlink(target, link) == nil {
 		return true
@@ -917,6 +917,10 @@ func projectLink(t *testing.T, target, link string) bool {
 		if _, err := os.Stat(end); err != nil {
 			t.Fatal("link end is missing", end, err)
 		}
+	}
+	probe := t.TempDir()
+	if err := os.Symlink(probe, filepath.Join(probe, "target")); err == nil {
+		t.Fatal("creating a link failed on a platform that allows links")
 	}
 	return false
 }
