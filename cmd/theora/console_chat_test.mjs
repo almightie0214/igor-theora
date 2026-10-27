@@ -568,9 +568,10 @@ test('shell viewport listeners keep an open chat model search and failed scope f
  Object.assign(room.chat,{title:'머리 메뉴에서 읽는 전체 대화 제목',uncached:10,cached:2,output:3});
  room.drafts=[{id:'registered',title:'등록 초안',goal_id:'g'}];
  F.apiOverrides.set('/api/design',{chats:[room.chat]});F.apiOverrides.set('/api/design/7',room);F.apiOverrides.set('/api/settings',config);
- F.mediaChange('(hover: none), (pointer: coarse)',true);F.mediaChange('(width < 689px)',true);F.mediaChange('(width < 1000px)',true);
+ F.mediaChange('(hover: none), (pointer: coarse)',false);F.mediaChange('(width < 689px)',true);F.mediaChange('(width < 1000px)',true);
  F.run(`
   ResizeObserver.prototype.disconnect=function(){};MutationObserver.prototype.disconnect=function(){};
+  window.innerHeight=844;window.innerWidth=390;
   state.snapshot.providers=[{id:'codex',name:'Codex',connected:true}];
   const chatBaseFetch=fetch;let chatScopeFails=true;
   fetch=async(path,options)=>{
@@ -610,6 +611,60 @@ test('shell viewport listeners keep an open chat model search and failed scope f
   key('Enter');await F.flush();
   assert.deepEqual(JSON.parse(F.writes.at(-1).options.body),{chat:7,model:{provider:'codex',model:'sol-mini',effort:'high',service_tier:'',context_tokens:0}});
   assert.equal(F.writes.at(-1).url.pathname,'/design/model');assert.equal(menu.matches(':popover-open'),false);assert.equal(F.document.activeElement,button);
+  F.mediaChange('(hover: none), (pointer: coarse)',true);
+  Object.assign(F.viewport,{height:844,offsetTop:0});F.viewportEvent('resize');
+  const nativeFocus=input.focus;
+  input.focus=function(){const prior=F.document.activeElement;nativeFocus.call(this);if(prior!==this&&F.document.activeElement===this)this.dispatchEvent({type:'focus'});};
+  let blurs=0;
+  input.blur=function(){assert.equal(menu.matches(':popover-open'),false,'blur must precede panel opening');blurs++;if(F.document.activeElement===this)F.document.activeElement=F.document.body;};
+  // Delayed native toggle must not pull focus back from a textarea press.
+  p.dispatchEvent=function(event){
+   if(event.type==='toggle'&&this===menu){queueMicrotask(()=>dispatch.call(this,event));return true;}
+   return dispatch.call(this,event);
+  };
+  // The fixture's generic outside-click pass knows placed anchors, not native invoker sources.
+  const pressModel=()=>button.onclick({preventDefault(){}});
+  const panelHeight=()=>menu.parentElement.style.getPropertyValue('--panel-height');
+  const closed=()=>{assert.equal(menu.matches(':popover-open'),false);assert.equal(menu.hasAttribute('data-docked'),false);assert.equal(button.getAttribute('aria-expanded'),'false');};
+  pressModel();await F.flush();assert.equal(menu.hasAttribute('data-docked'),true);
+  assert.equal(panelHeight(),844*.4+'px','a first panel without a keyboard uses forty percent');
+  assert.notEqual(F.document.activeElement,search,'touch opening must not raise the search keyboard');
+  pressModel();await F.flush();closed();assert.equal(F.document.activeElement,button);
+  input.focus();Object.assign(F.viewport,{height:500});F.viewportEvent('resize');
+  pressModel();await F.flush();assert.equal(panelHeight(),844-500+'px');assert.notEqual(F.document.activeElement,input);
+  assert.equal(menu.matches(':popover-open'),true);assert.equal(menu.hasAttribute('data-docked'),true);
+  pressModel();await F.flush();closed();
+  input.focus();Object.assign(F.viewport,{height:480});F.viewportEvent('resize');
+  // Pointer focus can leave the textarea before click; measure on pointerdown.
+  button.dispatchEvent({type:'pointerdown'});button.focus();pressModel();await F.flush();
+  assert.equal(menu.matches(':popover-open'),true);assert.equal(menu.hasAttribute('data-docked'),true);
+  assert.equal(panelHeight(),844-480+'px');assert.ok(blurs>0);assert.notEqual(F.document.activeElement,input);assert.notEqual(F.document.activeElement,search);
+  search.value='sol';search.selectionStart=1;search.selectionEnd=3;search.oninput();key('End');search.focus();
+  const phoneActive=search.getAttribute('aria-activedescendant'),phoneReads=F.requests.length,phoneWrites=F.writes.length;
+  for(const event of ['resize','scroll']){
+   Object.assign(F.viewport,event==='resize'?{height:844}:{offsetTop:30});F.viewportEvent(event);await F.flush();
+   assert.equal(menu.matches(':popover-open'),true);assert.equal(menu.hasAttribute('data-docked'),true);assert.equal(panelHeight(),'364px');
+   assert.equal($('design-model-search'),search);assert.equal(search.value,'sol');assert.equal(search.selectionStart,1);assert.equal(search.selectionEnd,3);
+   assert.equal(search.getAttribute('aria-activedescendant'),phoneActive);assert.equal(F.document.activeElement,search);composerKept();
+   assert.equal(F.requests.length,phoneReads);assert.equal(F.writes.length,phoneWrites);
+  }
+  input.dispatchEvent({type:'pointerdown'});closed();input.focus();await F.flush();assert.equal(F.document.activeElement,input);composerKept();
+  Object.assign(F.viewport,{height:844});F.viewportEvent('resize');
+  pressModel();await F.flush();assert.equal(panelHeight(),'364px','without a keyboard the previous measured height is reused');
+  input.focus();await F.flush();closed();assert.equal(F.document.activeElement,input);
+  pressModel();button.onkeydown({key:'Escape',preventDefault(){},stopPropagation(){}});await F.flush();closed();assert.equal(F.document.activeElement,button);
+  pressModel();await F.flush();const chosenWrites=F.writes.length;
+  menu.querySelectorAll('[role=option]').find(option=>option.dataset.value==='codex:gpt-6.1-sol').querySelector('.menu-label').click();await F.flush();
+  assert.equal(F.writes.length,chosenWrites+1);assert.equal(F.writes.at(-1).url.pathname,'/design/model');
+  assert.equal(JSON.parse(F.writes.at(-1).options.body).model.model,'gpt-6.1-sol');closed();assert.equal(F.document.activeElement,button);composerKept();
+  const beforePanels=F.writes.length;
+  for(const name of ['list','draft']){
+   pressModel();await F.flush();assert.equal(menu.hasAttribute('data-docked'),true);
+   $('design-'+name+'-toggle').click();await F.flush();closed();
+   assert.equal(F.document.activeElement.checkVisibility(),true);assert.notEqual(F.document.activeElement,button);
+   $(name==='list'?'design-list-back':'design-draft-toggle').click();await F.flush();composerKept();
+  }
+  assert.equal(F.writes.length,beforePanels);p.dispatchEvent=dispatch;
   $('design-menu-button').onkeydown({key:'ArrowDown',preventDefault(){}});
   $('design-chat-menu').querySelector('[data-chat-action="scope"]').click();
   const dialog=F.document.querySelector('dialog'),mode=$('chat-mode'),folders=$('chat-folders'),confirm=dialog.querySelector('[data-chat-dialog="dialog-confirm"]');
