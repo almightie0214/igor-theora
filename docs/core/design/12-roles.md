@@ -32,6 +32,8 @@ implementer·reviewer·cause·maestro·designer는 이 저장소(대화는 프�
 
 #### Skill
 
+implementer와 lane이 작성한 skill은 기존 Skill 형식으로 엔진이 정한 작성자 소유 후보에 저장한다(§7.3). 저장은 역할 계약이나 실행 권한을 바꾸지 않으며 홈 skill을 게시하지 않는다.
+
 ContractPath가 선택한 역할 디렉터리와 루트를 함께 사용하여 skills/*.md를 이름순으로 앞 20개까지 읽는다. arm·프로젝트 출처의 경로·링크 검사도 그 선택 루트를 사용하며 다른 출처의 skill을 섞지 않는다. 첫 줄 `---`, `description: <1–200자>`, 닫는 `---` 뒤 본문이다. 파일명에서 .md를 뺀 이름은 `^[a-z][a-z0-9-]{1,39}$`, 본문은 1–16,000 rune다. 틀린 형식·이름·길이·21번째 이후 파일은 파일별 `role skill skipped` WARN 후 생략하며 run은 계속된다. 디렉터리 부재 때 다른 출처의 skill과 섞지 않는다.
 
 목록이 있을 때만 `# Skills`에 name·description과 계약 우선 안내를 붙이고 tool 목록에 skill을 추가한다. 최종 도구 노출과 호출 허용은 Without을 적용한 RequestFrame의 고정 목록을 따른다(§7.2·§7.3). 호출은 이번 run의 본문 사본을 읽을 뿐이다. 절차 안내를 매 run 전문에 넣지 않고 필요한 때 읽게 한다. skill을 읽을 상황은 계약이 정하고, 등록 경계(`save_draft` 검증·독립 리뷰)는 skill 호출 여부와 무관하게 엔진이 지킨다.

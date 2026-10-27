@@ -111,6 +111,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		a.reviewPrior.apply(&spec)
 	} else if writer {
 		if role == "implementer" {
+			e.bindAssets(ctx, &spec, a, 0)
 			e.bindLanes(&spec, a, s)
 			spec.Lessons = a.lessons
 			fillAllowed(&spec, a.task.Allowed)

@@ -53,6 +53,7 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 		tools = append(tools, submitSchema(), toolSchema("ask_user", "Stop when an operator decision is required; question has at most 2000 characters.", "question", map[string]any{"question": field("string"), "context": field("string")}))
 	}
 	if role == "implementer" {
+		tools = append(tools, assetSchemas()...)
 		lanes := array(object("paths brief", map[string]any{"paths": array(field("string")), "brief": field("string")}))
 		lanes["minItems"], lanes["maxItems"] = 1, 4
 		tools = append(tools, toolSchema("delegate", "Start independent lanes and continue working outside their paths. Results arrive at submit or ask_user before termination.", "lanes", map[string]any{"lanes": lanes}))

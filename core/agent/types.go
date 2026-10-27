@@ -123,6 +123,7 @@ type Spec struct {
 	contract                                          *requestContract
 	executor                                          executor
 	refreshPath                                       func() error
+	assetOps                                          *assetOps
 	Role, Worktree, BaseCommit, CandidateCommit       string
 	DiffBases                                         []string
 	DiffRanges                                        []DiffRange
@@ -169,6 +170,7 @@ type Spec struct {
 	Sink                                              Sink
 	OutputDir                                         string
 	TempDir                                           string
+	AssetRoot, AssetHome                              string
 	Logger                                            *slog.Logger
 	ReadOutput                                        func(callID string) (string, error)
 	Look                                              func(context.Context, LookRequest) (string, codex.Image, error)
