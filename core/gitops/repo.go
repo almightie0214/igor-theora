@@ -162,30 +162,67 @@ func (r *Repo) repositoryChecks(ctx context.Context, allowAbsent bool) []error {
 
 func gitExecutable() (string, error) { return Executable() }
 
-// Executable also checks installed Windows paths so a running process can see a new Git installation.
-func Executable() (string, error) { return gitPath(installedGitPaths) }
-
-func gitPath(paths func() []string) (string, error) {
-	path, err := exec.LookPath("git")
-	if err == nil {
-		return directGitPath(path), nil
+// Executable defaults to Git so existing Git callers share the same lookup boundary.
+func Executable(names ...string) (string, error) {
+	name := "git"
+	if len(names) > 0 {
+		name = names[0]
 	}
-	for _, value := range paths() {
+	return executablePath(name, installedGitPaths)
+}
+
+func executablePath(name string, paths func() []string) (string, error) {
+	path, err := exec.LookPath(name)
+	if errors.Is(err, exec.ErrNotFound) {
+		if refreshErr := refreshPath(paths()); refreshErr != nil {
+			return "", errors.Join(err, refreshErr)
+		}
+		path, err = exec.LookPath(name)
+	}
+	if err != nil {
+		guide := "Git을 설치하세요.\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\n설치가 끝나면 자동으로 시작합니다. 확인: 지금 다시 확인, 취소: 시작 중단."
+		if name == "gh" {
+			guide = "GitHub CLI(gh)를 설치하고 로그인하세요.\n\nwinget install --id GitHub.cli -e --source winget\n\ngh auth login"
+		}
+		return "", fmt.Errorf("%s\nfind %s executable: %w", lang.Text(lang.Current(), guide), name, err)
+	}
+	if name == "git" {
+		path = directGitPath(path)
+	}
+	return path, nil
+}
+
+// RefreshPath keeps existing command precedence when tools are installed during a run.
+func RefreshPath() error { return refreshPath(installedGitPaths()) }
+
+func refreshPath(values []string) error {
+	current := os.Getenv("PATH")
+	dirs := filepath.SplitList(current)
+	for _, value := range values {
 		for _, dir := range filepath.SplitList(value) {
-			if dir == "" {
+			if dir == "" || pathListed(dirs, dir) {
 				continue
 			}
-			path, findErr := exec.LookPath(filepath.Join(dir, "git.exe"))
-			if findErr != nil {
-				continue
+			dirs = append(dirs, dir)
+			if current != "" {
+				current += string(os.PathListSeparator)
 			}
-			if err := os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH")); err != nil {
-				return "", fmt.Errorf("add git directory to PATH: %w", err)
-			}
-			return directGitPath(path), nil
+			current += dir
 		}
 	}
-	return "", fmt.Errorf("%s\nfind git executable: %w", lang.Text(lang.Current(), "Git을 설치하세요.\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\n설치가 끝나면 자동으로 시작합니다. 확인: 지금 다시 확인, 취소: 시작 중단."), err)
+	if current == os.Getenv("PATH") {
+		return nil
+	}
+	return os.Setenv("PATH", current)
+}
+
+func pathListed(dirs []string, dir string) bool {
+	for _, existing := range dirs {
+		if strings.EqualFold(filepath.Clean(existing), filepath.Clean(dir)) {
+			return true
+		}
+	}
+	return false
 }
 
 func directGitPath(path string) string {

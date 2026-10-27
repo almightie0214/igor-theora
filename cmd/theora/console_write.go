@@ -97,7 +97,7 @@ func newConsoleControlAt(ctx context.Context, home, wake string, signals *consol
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/language", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/execution/priority", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/forward", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/hold", "/design/queue/now", "/design/choice/answer", "/design/choice/close", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/judge/settings", "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/project/folder", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/settings/language", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/execution/priority", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/forward", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/hold", "/design/queue/now", "/design/choice/answer", "/design/choice/close", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/judge/settings", "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/project/folder", "/goal/add", "/quota/refresh", "/engine/start", "/engine/wake", "/engine/stop", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -218,8 +218,22 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, t
 	case "/judge/delete", "/judge/enabled":
 		return c.judgeSet(path, data)
 	}
+	return c.processAction(ctx, path, data, target)
+}
+
+func (c *consoleControl) processAction(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
 	if err := decodeConsole(data, &struct{}{}); err != nil {
 		return nil, 400, err
+	}
+	if path == "/engine/wake" {
+		registry, err := projectRegistryRead()
+		if err != nil {
+			return nil, 500, err
+		}
+		for _, project := range registry.Projects {
+			connectProjectWake(project.Path, "")
+		}
+		return consoleRow{}, 200, nil
 	}
 	return c.lifecycle(ctx, path, target)
 }

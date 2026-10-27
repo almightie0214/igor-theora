@@ -33,7 +33,11 @@ func (h GitHub) run(ctx context.Context, args ...string) (CommandResult, bool, e
 	}
 	name := h.Executable
 	if name == "" {
-		name = "gh"
+		var err error
+		name, err = Executable("gh")
+		if err != nil {
+			return CommandResult{ExitCode: -1}, false, err
+		}
 	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = h.ProjectPath

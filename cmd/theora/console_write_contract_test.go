@@ -42,10 +42,13 @@ func caseConsoleWriteSourceBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/settings/limits", "/project/add"} {
+	for _, path := range []string{"/settings/limits", "/project/add", "/engine/wake"} {
 		body := `{"path":` + string(target) + `}`
 		if path == "/settings/limits" {
 			body = `{"max_parallel_tasks":3,"compaction_percent":50}`
+		}
+		if path == "/engine/wake" {
+			body = `{}`
 		}
 		if out := projectRequest(h, "POST", path+"?project="+foreign, "application/json", body); out.Code != 400 || strings.Contains(out.Body.String(), "max_parallel_tasks") || strings.Contains(out.Body.String(), "repository") {
 			t.Fatal(path, "foreign source was accepted past the boundary", out.Code, out.Body)
@@ -168,9 +171,10 @@ func caseConsoleCheckerSelectAndDisable(t *testing.T) {
 }
 
 func caseConsoleWritesRejectForeignOrigin(t *testing.T) {
+	t.Run("wake registered projects", checkConsoleEngineWake)
 	testHome(t)
 	_, _, _, h := writeConsole(t)
-	paths := []string{"/settings/roles", "/provider/connect", "/provider/disconnect", "/provider/order", "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop"}
+	paths := []string{"/settings/roles", "/provider/connect", "/provider/disconnect", "/provider/order", "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/goal/add", "/quota/refresh", "/engine/start", "/engine/wake", "/engine/stop", "/ui/restart", "/ui/stop"}
 	for _, path := range paths {
 		req := httptest.NewRequest("POST", "http://localhost:1234"+path, strings.NewReader(`{}`))
 		req.Header.Set("Content-Type", "application/json")
@@ -195,6 +199,34 @@ func caseConsoleWritesRejectForeignOrigin(t *testing.T) {
 		if r := consolePost(h, "/ui/stop", body); r.Code != 400 {
 			t.Fatal(r.Code, r.Body)
 		}
+	}
+}
+
+func checkConsoleEngineWake(t *testing.T) {
+	testHome(t)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, h := writeConsole(t)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: t.TempDir()}, {Path: t.TempDir()}})
+	address, accepted := quotaListener(t)
+	root, err := engineRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(root, ".theora", "data", "run.state"), fmt.Sprintf(`{"writer_pid":%d}`, os.Getpid()))
+	writeTestFile(t, runtimePath(root, "execution.json"), string(mustJSON(t, executionEndpoint{PID: os.Getpid(), Address: address})))
+	for _, body := range []string{`{"unknown":1}`, `null`, `{} {}`} {
+		if r := consolePost(h, "/engine/wake", body); r.Code != 400 {
+			t.Fatal(body, r.Code, r.Body)
+		}
+	}
+	if r := consolePost(h, "/engine/wake", `{}`); r.Code != 200 {
+		t.Fatal(r.Code, r.Body)
+	}
+	for i := 0; i < 2; i++ {
+		awaitSignal(t, accepted)
 	}
 }
 

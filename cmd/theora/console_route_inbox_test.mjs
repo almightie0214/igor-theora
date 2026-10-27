@@ -135,6 +135,29 @@ async function checkFirstSetup() {
 }
 await checkFirstSetup();
 
+async function checkHostingSetup() {
+ const setup=()=>document.querySelector('#inbox [data-setup]');
+ const hostile='<img src=x onerror="bad">';
+ snapshot.engine.setup_needed=['reviewer'];
+ snapshot.engine.projects=[{name:'Push project',hosting_reason:'gh_missing',status:'active'},{name:hostile,hosting_reason:'gh_login',status:'unavailable'},{name:'No upstream',hosting_reason:'no_upstream'},{name:'Enabled',hosting_reason:''}];
+ await push();if($('inbox').hidden)$('bell').click();
+ assert.match(setup().textContent,/GitHub 작업\(issue 사본·PR\)에 gh \(선택\)/);
+ assert.ok(setup().textContent.includes('Push project'));assert.ok(setup().textContent.includes(hostile));assert.equal(setup().querySelector('img'),null);
+ assert.doesNotMatch(setup().textContent,/No upstream|Enabled/);
+ assert.deepEqual(setup().querySelectorAll('code').map(n=>n.textContent),['winget install --id GitHub.cli -e --source winget','gh auth login']);
+ const before=requests.length;
+ setup().querySelector('[data-action="hosting-check"]').click();await flush();
+ assert.equal(writes.at(-1).url.pathname,'/engine/wake');assert.equal(writes.at(-1).url.search,'');assert.equal(writes.at(-1).options.method,'POST');assert.deepEqual(JSON.parse(writes.at(-1).options.body),{});
+ assert.equal(requests.length,before+1,'check must only wake, not refresh or install gh');assert.ok(setup().querySelector('[data-action="hosting-check"]'),'wake acknowledgement is not completed setup');
+ const observed=snapshot.engine;snapshot.engine={error:'engine unreadable',ui_revision:observed.ui_revision,ui_page:observed.ui_page,ui_style:observed.ui_style};await push();
+ assert.ok(setup().querySelector('[data-action="hosting-check"]'),'read failure must not hide gh setup');
+ snapshot.engine={...observed,projects:observed.projects.map(p=>({...p,hosting_reason:''}))};await push();
+ assert.equal(setup().querySelector('[data-action="hosting-check"]'),null);assert.match(setup().textContent,/역할별 모델/);
+ snapshot.engine.setup_needed=[];await push();assert.equal(setup(),null);
+ console.log('PASS gh setup: missing/login active/unavailable project names, optional install/login commands, escaped labels, wake-only POST, observation-error retention and step-only completion');
+}
+await checkHostingSetup();
+
 async function checkTaskInboxNavigation() {
  snapshot.inbox=[{kind:'blocked',key:'task-open',goal:'g',task:'t',text:'needs attention'}];
  await move('/design/1?source=B');$('bell').click();

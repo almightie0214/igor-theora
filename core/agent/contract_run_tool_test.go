@@ -11,6 +11,7 @@ import (
 )
 
 func TestRunTool(t *testing.T) {
+	t.Run("installed command", checkRunPath)
 	for _, tc := range []struct {
 		name   string
 		result gate.CommandResult

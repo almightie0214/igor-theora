@@ -54,8 +54,8 @@ func (g *goalIssues) hosting(ctx context.Context) (issueHosting, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, enabled, err := hostingEnabled(ctx, repo, cfg, g.checkGh)
-	if err != nil || !enabled {
+	_, reason, err := hostingEnabled(ctx, repo, cfg, g.checkGh)
+	if err != nil || reason != "" {
 		return nil, err
 	}
 	return g.host, nil
