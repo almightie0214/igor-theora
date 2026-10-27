@@ -12,10 +12,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// Distinguishes an old read-only project from a prepared (0) or activated (1) project; an absent row stays contract 0.
+// Unsupported read-only projects can still supply board data.
 type ExecutionControl struct {
 	Supported  bool
-	Contract   int
 	AutoStart  bool
 	Generation int64
 }
@@ -35,19 +34,19 @@ func (s *Store) ExecutionControl(ctx context.Context) (ExecutionControl, error) 
 	err := s.db.QueryRowContext(ctx, `SELECT
  (SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name IN ('execution_selected','command_generation'))+
  (SELECT COUNT(*) FROM pragma_table_info('goals') WHERE name='first_request_order')+
- (SELECT COUNT(*) FROM pragma_table_info('run_control') WHERE name IN ('execution_contract','auto_start','command_generation'))`).Scan(&columns)
+ (SELECT COUNT(*) FROM pragma_table_info('run_control') WHERE name IN ('auto_start','command_generation'))`).Scan(&columns)
 	if err != nil {
 		return c, fmt.Errorf("inspect execution columns: %w", err)
 	}
 	if columns == 0 {
 		return c, nil
 	}
-	if columns != 6 {
-		// ensureExecutionSchema commits all six together, so a partial set is not contract 0.
-		return c, fmt.Errorf("%w: %d of 6 execution columns", ErrExecutionSchemaUnsupported, columns)
+	if columns != 5 {
+		// Execution columns are committed together, so a partial set is invalid.
+		return c, fmt.Errorf("%w: %d of 5 execution columns", ErrExecutionSchemaUnsupported, columns)
 	}
 	c.Supported = true
-	err = s.db.QueryRowContext(ctx, "SELECT execution_contract,auto_start,command_generation FROM run_control WHERE id=1").Scan(&c.Contract, &c.AutoStart, &c.Generation)
+	err = s.db.QueryRowContext(ctx, "SELECT auto_start,command_generation FROM run_control WHERE id=1").Scan(&c.AutoStart, &c.Generation)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, nil
 	}
@@ -59,26 +58,7 @@ func (s *Store) ExecutionControl(ctx context.Context) (ExecutionControl, error) 
 
 // A manual parent cold start, not child replacement. Clears intent and pauses running comparisons; keeps request order, paused state, attempts and runs.
 // Writer authority invalidates stale UI commands.
-func (s *Store) ResetExecution(ctx context.Context) (int64, error) {
-	return s.resetExecution(ctx, false)
-}
-
-// Only a supported cold parent holding the child lock. VACUUM INTO includes committed WAL data; a failed transition keeps the backup and rolls back every write.
-func (s *Store) ActivateExecution(ctx context.Context, backup string) (int64, error) {
-	control, err := s.ExecutionControl(ctx)
-	if err != nil {
-		return 0, err
-	}
-	if !control.Supported || control.Contract != 0 {
-		return 0, ErrExecutionSchemaUnsupported
-	}
-	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", backup); err != nil {
-		return 0, fmt.Errorf("backup execution database: %w", err)
-	}
-	return s.resetExecution(ctx, true)
-}
-
-func (s *Store) resetExecution(ctx context.Context, activate bool) (generation int64, err error) {
+func (s *Store) ResetExecution(ctx context.Context) (generation int64, err error) {
 	control, err := s.ExecutionControl(ctx)
 	if err != nil {
 		return 0, err
@@ -91,18 +71,6 @@ func (s *Store) resetExecution(ctx context.Context, activate bool) (generation i
 		return 0, fmt.Errorf("begin execution reset: %w", err)
 	}
 	defer rollback(tx, &err)
-	if activate {
-		// First write owns the decision; only a prepared contract may advance.
-		result, failure := tx.ExecContext(ctx, `INSERT INTO run_control(id,mode,target,execution_contract) VALUES(1,'stopped','',1)
-			ON CONFLICT(id) DO UPDATE SET execution_contract=1,mode='stopped',target='' WHERE execution_contract=0`)
-		if failure != nil {
-			return 0, fmt.Errorf("activate execution contract: %w", failure)
-		}
-		count, failure := result.RowsAffected()
-		if failure != nil || count != 1 {
-			return 0, errors.Join(ErrExecutionSchemaUnsupported, failure)
-		}
-	}
 	generation, err = lockExecutionRequest(ctx, tx, control.Generation)
 	if err != nil {
 		return generation, err
@@ -191,7 +159,7 @@ func executionEvents(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 	return []graph.Event{{Kind: graph.UserStopped, GoalReviewRunning: background}, {Kind: graph.ExecutionStarted, AllDependenciesDone: dependenciesDone}}, nil
 }
 
-// No activation or status backfill. All six columns and the CHECK expansion commit together, even for concurrent opens.
+// The execution columns and CHECK expansion commit together, even for concurrent opens.
 func ensureExecutionSchema(db *sql.DB) (err error) {
 	ctx := context.Background()
 	conn, err := db.Conn(ctx)
@@ -239,7 +207,6 @@ func addExecutionColumns(ctx context.Context, conn *sql.Conn) error {
 		{"goals", "first_request_order", "first_request_order >= 0"},
 		{"tasks", "execution_selected", "execution_selected IN (0,1)"},
 		{"tasks", "command_generation", "command_generation >= 0"},
-		{"run_control", "execution_contract", "execution_contract IN (0,1)"},
 		{"run_control", "auto_start", "auto_start IN (0,1)"},
 		{"run_control", "command_generation", "command_generation >= 0"},
 	} {

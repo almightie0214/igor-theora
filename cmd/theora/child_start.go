@@ -6,9 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -31,26 +35,82 @@ func writeChildControl(ctx context.Context, project string, a arguments) (code i
 			code = 1
 		}
 	}()
-	control, err := s.ExecutionControl(ctx)
-	if err != nil {
-		return 1, err
-	}
-	if control.Contract > executionChildContract {
-		return 1, fmt.Errorf(lang.Text(lang.Current(), "자식이 실행 계약 %d을 지원하지 않습니다"), control.Contract)
-	}
-	if control.Contract == 0 && executionActivationReady {
-		generation, failure := activateParentExecution(ctx, project, s)
-		if failure != nil {
-			return 1, failure
-		}
-		err = selectExecutionColdStart(ctx, s, a, generation)
-	} else {
-		err = writeExecutionColdStart(ctx, s, a)
-	}
+	err = writeExecutionColdStart(ctx, s, a)
 	if err != nil {
 		return 1, err
 	}
 	return 0, nil
+}
+
+func readBinaryRevision(ctx context.Context, binary string) (string, error) {
+	info, err := os.Lstat(binary)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("binary must be a regular file")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, binary, "version")
+	output := childStderr{out: io.Discard}
+	cmd.Stdout, cmd.Stderr = &output, io.Discard
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("read binary revision: %w", err)
+	}
+	return binaryVersion(string(output.data))
+}
+
+func checkChildExecution(_ context.Context, _ string) error {
+	root, err := engineRoot()
+	if err != nil {
+		return err
+	}
+	parent, err := readParentState()
+	if err != nil {
+		return err
+	}
+	if parent.Protocol < 3 || parent.PID <= 0 || !processAlive(parent.PID) {
+		state, err := readEngineState()
+		if err != nil {
+			return err
+		}
+		state["parent_restart_required"] = json.RawMessage("true")
+		delete(state, "parent")
+		if err := writeChildState(root, state); err != nil {
+			return err
+		}
+		return parentRestartRequired{}
+	}
+	return nil
+}
+
+// Cold-start reset and execution requests share a project lock.
+func lockExecutionControl(ctx context.Context, project string) (func() error, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	release, err := codex.LockFile(ctx, filepath.Join(project, ".theora", "data", "execution-control.lock"))
+	if err != nil {
+		return nil, fmt.Errorf("execution control is busy; retry /execution: %w", err)
+	}
+	return release, nil
+}
+
+func writeExecutionColdStart(ctx context.Context, s *store.Store, a arguments) error {
+	generation, err := s.ResetExecution(ctx)
+	if err != nil {
+		return err
+	}
+	return selectExecutionColdStart(ctx, s, a, generation)
+}
+
+func selectExecutionColdStart(ctx context.Context, s *store.Store, a arguments, generation int64) error {
+	if !a.start {
+		return nil
+	}
+	request := store.ExecutionRequest{Action: "start", Scope: "project", ExpectedGeneration: generation}
+	_, err := s.SelectExecution(ctx, request)
+	return err
 }
 
 func childColdDone(state map[string]json.RawMessage) (int, error) {

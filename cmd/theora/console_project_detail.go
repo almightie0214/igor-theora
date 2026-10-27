@@ -119,7 +119,7 @@ func consoleTargetPath(path string) bool {
 	return false
 }
 
-// Wake is left empty so it is resolved from the project, not injected. Execution endpoints check their contract before opening a write Store.
+// Wake is left empty so it is resolved from the project, not injected.
 func consoleTargetOpen(home string, source consoleProjectSource) (consoleTarget, error) {
 	path, err := consoleProjectDatabase(source.Path)
 	if err != nil {

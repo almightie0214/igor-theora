@@ -81,7 +81,7 @@ CLI 실행 제어는 `/execution`과 같은 출처·명령 세대·기동·wake 
 
 `log`·`task` 명령의 Task 인자는 `T-<n>`을 대소문자 무시로 받고 없는 번호는 `unknown task T-<n>`과 exit 2다. `start/stop` 범위 인자는 소문자 slug `goal[/task]`다. 표시 번호를 JSON id나 deps로 치환하지 않는다 (`cmd/theora/seq.go`, `main.go`의 `controlTarget` 검사).
 
-`goal revert`는 Goal 인자 하나를 받아 되돌림 Goal을 등록한 뒤 같은 프로세스에서 `start <새 Goal id>`와 같은 계약 1 실행 요청을 보낸다. 성공 출력은 새 Goal 번호이며 실행 완료가 아닌 등록·시작 요청 결과다. 등록 전 검증 거부는 상태를 바꾸지 않고 exit 2다. 등록 뒤 시작 요청이 실패하면 등록은 유지하고 새 Goal 번호와 오류를 함께 알린다. 접수된 실행 의도도 후속 wake 오류만으로 되돌리지 않는다.
+`goal revert`는 Goal 인자 하나를 받아 되돌림 Goal을 등록한 뒤 같은 프로세스에서 `start <새 Goal id>`와 같은 실행 요청을 보낸다. 성공 출력은 새 Goal 번호이며 실행 완료가 아닌 등록·시작 요청 결과다. 등록 전 검증 거부는 상태를 바꾸지 않고 exit 2다. 등록 뒤 시작 요청이 실패하면 등록은 유지하고 새 Goal 번호와 오류를 함께 알린다. 접수된 실행 의도도 후속 wake 오류만으로 되돌리지 않는다.
 
 ### 10.2 프로젝트 목록과 추가
 
@@ -156,7 +156,7 @@ issue는 사본이므로 등록을 막는 전제 조건이 아니다. hosting of
 
 #### 착륙한 Goal 되돌리기
 
-`goal revert`는 실행 계약 1 DB의 done Goal만 받는다. 대상 Task를 선행으로 삼는 다른 Goal이 모두 done 또는 closed여야 하며, 열린 의존 Goal이 있으면 등록 전에 거부한다. done 의존 Goal이 있으면 그 번호를 새 Goal spec에 경고로 남기되 자동으로 연쇄 되돌리지 않는다. 대상 Goal·Task의 상태·merged_commit·설계 파일은 바꾸지 않으며 대상 Goal은 done으로 남는다. 되돌림 기록은 `revert-<대상 Goal seq>`라는 새 Goal이고 같은 대상을 다시 요청하면 같은 id의 중복으로 거부한다. 되돌림 Goal을 되돌리면 원래 변경을 다시 넣는다.
+`goal revert`는 done Goal만 받는다. 대상 Task를 선행으로 삼는 다른 Goal이 모두 done 또는 closed여야 하며, 열린 의존 Goal이 있으면 등록 전에 거부한다. done 의존 Goal이 있으면 그 번호를 새 Goal spec에 경고로 남기되 자동으로 연쇄 되돌리지 않는다. 대상 Goal·Task의 상태·merged_commit·설계 파일은 바꾸지 않으며 대상 Goal은 done으로 남는다. 되돌림 기록은 `revert-<대상 Goal seq>`라는 새 Goal이고 같은 대상을 다시 요청하면 같은 id의 중복으로 거부한다. 되돌림 Goal을 되돌리면 원래 변경을 다시 넣는다.
 
 대상 Task마다 공유 `engine.MergeRange`로 성공 merge run의 `new`가 `MergedCommit`과 일치하는 {H,N}을 찾고, §9의 `RevertCommit(H,N)`으로 R을 만든 뒤 `ChangedFiles(N,R)`이 비지 않은 Task만 고른다. merge run 없는 무수정 PASS Goal review, H..H 무변경 수정, `theora.budget.json`·`docs/design/` 보호 경로만 바꾼 Task는 빠지고 지적을 고쳐 실제 게시한 Goal review는 포함한다. 되돌릴 Task가 하나도 없으면 거부한다. N의 조상 관계로 최신 착륙부터 정렬하며 run id로 순서를 대신하지 않는다. 조상 관계로 줄 서지 않으면 오류다.
 
@@ -188,7 +188,7 @@ CLI의 close·update 완료 문구와 콘솔의 close 완료 문구는 현재 �
 
 ### 10.5 status
 
-`status`와 UI 텍스트 `/status`는 첫 줄에 실행 의도, 둘째 줄에 엔진 상태를 쓰고 기본으로 끝나지 않은 Goal의 표만 보인다. DB와 무관하게 첫 줄은 `실행 선택: generation=<n> auto_start=<bool> · running <n> · paused <n> · waiting <n> · stopping <n> · unselected <n>`이며 실행 자료가 없는 행은 집계하지 않는다. 계약 1 Task의 STATUS 칸도 저장 lifecycle에 선택·활동 상태와 `selected`·`active`·`gen=<Task 명령 세대>/<전체 세대>`를 함께 보인다 (`cmd/theora/console_execution_view.go`). 지정 Goal은 완료돼도 표시하고 `--all`은 전체다. 표 열은 `NO ID STATUS ATTEMPT STAGE BLOCKED_REASON MERGED_COMMIT`이며 번호는 §10.1의 프로젝트 접두 Goal 번호와 `T-<n>` 표기, ID는 slug다. pending 사유는 done 아닌 선행만 `waits <선행>[, …]`으로 적고 교차 선행은 `<goal>/<task>`다. 사유의 줄바꿈·탭은 공백으로 바꾸고 80 rune 초과는 79 rune+`…`, 빈 값은 `-`다. commit은 앞 12자이며 따옴표·말줄임을 붙이지 않는다. 표가 비면 `진행 중인 Goal 없음`, 숨긴 것이 있으면 `숨긴 Goal: done <n> · closed <m> (--all)`(0 항목 생략)을 쓴다 (`cmd/theora/output.go`).
+`status`와 UI 텍스트 `/status`는 첫 줄에 실행 의도, 둘째 줄에 엔진 상태를 쓰고 기본으로 끝나지 않은 Goal의 표만 보인다. DB와 무관하게 첫 줄은 `실행 선택: generation=<n> auto_start=<bool> · running <n> · paused <n> · waiting <n> · stopping <n> · unselected <n>`이며 실행 자료가 없는 행은 집계하지 않는다. Task의 STATUS 칸도 저장 lifecycle에 선택·활동 상태와 `selected`·`active`·`gen=<Task 명령 세대>/<전체 세대>`를 함께 보인다 (`cmd/theora/console_execution_view.go`). 지정 Goal은 완료돼도 표시하고 `--all`은 전체다. 표 열은 `NO ID STATUS ATTEMPT STAGE BLOCKED_REASON MERGED_COMMIT`이며 번호는 §10.1의 프로젝트 접두 Goal 번호와 `T-<n>` 표기, ID는 slug다. pending 사유는 done 아닌 선행만 `waits <선행>[, …]`으로 적고 교차 선행은 `<goal>/<task>`다. 사유의 줄바꿈·탭은 공백으로 바꾸고 80 rune 초과는 79 rune+`…`, 빈 값은 `-`다. commit은 앞 12자이며 따옴표·말줄임을 붙이지 않는다. 표가 비면 `진행 중인 Goal 없음`, 숨긴 것이 있으면 `숨긴 Goal: done <n> · closed <m> (--all)`(0 항목 생략)을 쓴다 (`cmd/theora/output.go`).
 
 엔진 줄은 `엔진: 켜짐 · 바이너리 <12자>` 또는 `엔진: 꺼짐 · 마지막 바이너리 <12자>`다. revision은 프로세스의 링크 값(없으면 내장 VCS 값)으로 기록하므로 같은 진입 경로의 파일이 교체돼도 실행 중인 부모·자식의 정체는 바뀌지 않는다. revision 없으면 `바이너리 기록 없음`이다. 바이너리와 부모 revision의 표시용 비교 저장소는 홈 `run.state.source_project`이며 그 소스 프로젝트 설정의 통합 head를 쓴다 (§9.4, 엔진의 판정 head와 같은 선택 규칙). 조회 대상·UI 시작 프로젝트로 소스를 다시 고르거나 대신 비교하지 않는다. 소스가 비어 있으면 비교를 생략하고, 소스 경로·설정·revision이 잘못됐거나 git 조회가 실패하면 기존 비교 오류 표시를 유지한다. 켜졌으면 이 소스의 통합 head와 비교해 ` = main`, ` · main보다 <n> commit 뒤, 빌드 대상 변경 있음|없음`, ` · main의 조상이 아님`을 붙인다. git 비교 실패는 `main 비교 실패: <한 줄 오류>`이며 비교 실패만으로 status를 실패시키지 않는다. 자동 재빌드의 판정 head와 같은 선택 규칙이지만 upstream을 조회마다 다시 읽는다 (§15.4). 엔진은 시작 때 정한 upstream을 재시작까지 유지하므로(§9.1) 실행 중 upstream 설정을 바꾸면 엔진이 다시 시작할 때까지 두 기준이 다를 수 있다. 재빌드 실패 head를 같은 자식이 다시 빌드하지 않으므로 이 줄은 재빌드·재시작을 단정하지 않는다. 부모 revision 이후 통합 head에서 `cmd/theora/parent*.go`(테스트 제외)가 바뀌었을 때만 `부모 <12자> 코드 바뀜 → run 재시작 필요`를 붙인다 (`cmd/theora/state.go`).
 

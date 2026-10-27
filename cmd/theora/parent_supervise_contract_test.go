@@ -275,7 +275,6 @@ func parentUnsupportedChild(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, s := executionTestProject(t)
 			ctx := contractContext(t)
-			setEndpointContract(t, dir, 1)
 			calls := 0
 
 			opts := parentTestOptions(t, "old", io.Discard, io.Discard)
@@ -288,7 +287,7 @@ func parentUnsupportedChild(t *testing.T) {
 				if calls == 1 {
 					return runChild(ctx, dir, &engine.ErrRestartInto{})
 				}
-				if err := writeParentState(parentState{PID: os.Getpid(), ExecutionContract: 1, Protocol: tc.protocol}); err != nil {
+				if err := writeParentState(parentState{PID: os.Getpid(), Protocol: tc.protocol}); err != nil {
 					t.Fatal(err)
 				}
 				return startRun(ctx, arguments{child: true, project: dir}, io.Discard, io.Discard, opts.logger)
@@ -574,7 +573,6 @@ func coldCandidateHost(t *testing.T, base *engineHost, a arguments, opts parentO
 	h.binary, h.coldStart = opts.binary, a.coldStart
 	h.binaryRevision = opts.revision
 	h.revision = func() string { return installed }
-	h.checkUI = func(context.Context) error { return nil }
 	h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
 		deps, close, err := base.build(ctx, cfg, logger)
 		deps.Git = hostSourceGit{hostGit: hostGit{chatWriteGit: chatWriteGit{dir: cfg.Project.Path}}, present: source && filepath.Base(cfg.Project.Path) == "source"}
@@ -588,7 +586,6 @@ func seedColdCandidateProject(t *testing.T, entry projectEntry) {
 	s, err := store.Open(filepath.Join(entry.Path, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
 	defer s.Close()
-	setEndpointContract(t, entry.Path, 1)
 	seedTask(t, s)
 	control, err := s.SelectExecution(contractContext(t), store.ExecutionRequest{Action: "start", Scope: "project"})
 	designOK(t, err)
@@ -604,7 +601,7 @@ func checkColdCandidateSelection(t *testing.T, entries []projectEntry, generatio
 		defer s.Close()
 		control, err := s.ExecutionControl(contractContext(t))
 		designOK(t, err)
-		if control.AutoStart || control.Contract != 1 {
+		if control.AutoStart {
 			t.Fatal("cold start left automatic execution enabled", control)
 		}
 		if generations != nil && control.Generation != generations[i]+int64(boolCount(i == 0 && selected != "")) {

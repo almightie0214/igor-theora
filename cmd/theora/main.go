@@ -69,9 +69,6 @@ func executeWithIssues(ctx context.Context, args []string, cwd string, out, stde
 	if len(args) == 0 {
 		return appLaunch(ctx, cwd, stderr, appLaunchSettings())
 	}
-	if len(args) == 1 && args[0] == executionContractCommand {
-		return executionSupportCommand(out)
-	}
 	if len(args) == 1 && args[0] == "__rebuild-skip" {
 		_, err := fmt.Fprintln(out, "1")
 		return resultCode(err)

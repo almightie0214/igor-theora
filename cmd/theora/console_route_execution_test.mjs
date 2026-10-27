@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {body,requests,E} from './console_dom_fixture.mjs';
 
 {
- const original=globalThis.fetch,calls=[],replies=[],control={contract:1,available:true,generation:10};
+ const original=globalThis.fetch,calls=[],replies=[],control={available:true,generation:10};
  const ui=E.create({paint(){}}),task={project:'A',goal:'g',id:'t',execution_control:control};
  globalThis.fetch=async(path,options)=>{calls.push({path,body:JSON.parse(options.body)});return new Promise(resolve=>replies.push(resolve));};
  const reply=(generation)=>replies.at(-1)({ok:true,status:200,json:async()=>({project:'A',accepted:true,generation,control:{...control,generation}})});
@@ -23,7 +23,7 @@ import {body,requests,E} from './console_dom_fixture.mjs';
 
 {
  const original=globalThis.fetch, calls=[], applied=[], replies=[];
- const control={contract:1,available:true,generation:1};
+ const control={available:true,generation:1};
  const row=generation=>({generation});
  const task=(id,generation=1)=>({project:'A',goal:'g',id,execution_control:{...control,generation}});
  const ui=E.create({get:()=>assert.fail('command re-read its target'),refresh:()=>assert.fail('command refreshed the whole screen'),paint(){},apply:view=>applied.push(view)});
@@ -75,7 +75,7 @@ import {body,requests,E} from './console_dom_fixture.mjs';
 }
 {
  const original=globalThis.fetch, calls=[], replies=[];
- const control=generation=>({contract:1,available:true,generation});
+ const control=generation=>({available:true,generation});
  const seq={a:1,b:2,c:3,d:4};
  const row=(id,generation=1,extra={})=>({project:'B',goal:'g',id,seq:seq[id],execution_control:{...control(1),generation},execution:{generation},...extra});
  const rows=new Map(['a','b','c','d'].map(id=>[id,row(id)]));
@@ -88,7 +88,7 @@ import {body,requests,E} from './console_dom_fixture.mjs';
   const blocked=await ui.commandGroup([{project:'B',goal:'g',id:'x',seq:9},{project:'B',goal:'g',id:'a',seq:1}],'start',()=>null);
   assert.deepEqual([blocked.total,blocked.sent,blocked.unsent,blocked.failed.reason,blocked.failed.accepted],[2,0,2,'대상을 찾을 수 없습니다.',null],'a blocked target was sent or reported as accepted');
   assert.equal(calls.length,0,'a blocked group sent a request');
-  assert.equal((await ui.command({...rows.get('a'),execution_control:{contract:1,available:false,generation:1}},'start')).sent,false,'an unavailable control sent a request');
+  assert.equal((await ui.command({...rows.get('a'),execution_control:{available:false,generation:1}},'start')).sent,false,'an unavailable control sent a request');
   const group=ui.commandGroup(['c','a','b'].map(id=>({project:'B',goal:'g',id,seq:seq[id]})),'start',latest);
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(sends('B').length,1,'the group sent more than one request before the first reply');

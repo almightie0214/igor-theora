@@ -178,7 +178,7 @@ func (c *consoleControl) execute(ctx context.Context, input consoleExecutionInpu
 	}
 	value["accepted"] = true // This acknowledges intent, never completion of a stop.
 	control, err := s.ExecutionControl(ctx)
-	value["control"] = consoleRow{"supported": control.Supported, "contract": control.Contract, "auto_start": control.AutoStart, "generation": control.Generation}
+	value["control"] = consoleExecutionControl(control)
 	if err == nil {
 		var connErr error
 		conn, failure := dialProjectWake(ctx, source.Path, "")
@@ -202,9 +202,6 @@ func consoleExecutionStore(ctx context.Context, source consoleProjectSource) (*s
 	if !control.Supported {
 		return nil, store.ErrExecutionSchemaUnsupported
 	}
-	if control.Contract != 1 {
-		return nil, store.ErrExecutionContractInactive
-	}
 	return store.Open(path)
 }
 
@@ -215,7 +212,7 @@ func consoleExecutionCode(err error) int {
 		return 503
 	case err == nil:
 		return 200
-	case errors.Is(err, store.ErrExecutionContractInactive), errors.Is(err, store.ErrExecutionSchemaUnsupported):
+	case errors.Is(err, store.ErrExecutionSchemaUnsupported):
 		return 503
 	case errors.Is(err, graph.ErrExecutionTargetUnknown):
 		return 400
@@ -232,7 +229,7 @@ func (c *consoleControl) executionEngine(ctx context.Context, project string, s 
 		return expected, err
 	}
 	live := parent.PID > 0 && processAlive(parent.PID)
-	if live && (parent.ExecutionContract < 1 || parent.Protocol < 3) {
+	if live && parent.Protocol < 3 {
 		return expected, &consoleExecutionSupportError{"execution requires a supported parent; restart theora run"}
 	}
 	flight := c.executionProcess()
@@ -272,17 +269,6 @@ func (c *consoleControl) launchExecution(ctx context.Context) (*consoleExecution
 		return nil, c.binaryError
 	}
 	binary := c.binary
-	probe := c.support
-	if probe == nil {
-		probe = readExecutionSupport
-	}
-	support, err := probe(ctx, binary)
-	if err != nil {
-		return nil, err
-	}
-	if support.Parent < 1 || support.Child < 1 {
-		return nil, &consoleExecutionSupportError{"binary does not support execution contract 1; restart with a supported binary"}
-	}
 	root, err := engineRoot()
 	if err != nil {
 		return nil, err
@@ -333,7 +319,7 @@ func consoleExecutionHostReady(project string, flight *consoleExecutionProcess) 
 	if parent.PID <= 0 || !processAlive(parent.PID) {
 		return false, nil
 	}
-	if parent.ExecutionContract < 1 || parent.Protocol < 3 {
+	if parent.Protocol < 3 {
 		return false, &consoleExecutionSupportError{"restart theora run with a supported parent"}
 	}
 	if flight != nil && parent.PID != flight.pid {
@@ -370,9 +356,6 @@ func consoleExecutionReady(ctx context.Context, project string, s *store.Store, 
 	control, err := s.ExecutionControl(ctx)
 	if err != nil {
 		return false, err
-	}
-	if control.Contract != 1 {
-		return false, store.ErrExecutionContractInactive
 	}
 	if control.Generation != generation {
 		return false, store.ErrExecutionGeneration

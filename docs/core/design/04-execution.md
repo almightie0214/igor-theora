@@ -353,7 +353,7 @@ pass는 구현 attempt·worktree·merge 없이 현재 main head를 merged_commit
 
 #### 저장된 실행 선택
 
-일반 Task의 실행 의도는 `Store.SelectExecution`과 같은 선택 쓰기 경계가 저장하고 엔진 admission이 읽는다. 조회·자동 자식 교체만으로 선택 집합을 넓히지 않으며 CLI 등록은 아래 자동시작 규칙을 따른다. 실행 전용 읽기는 일반 Goal·Task 조회와 분리해 지원 여부를 확인한다. 지원하지 않는 읽기 schema는 `ErrExecutionSchemaUnsupported`다. 쓰기 Open은 control 행 하나를 보장한다 (§5). 부모 냉기동·백업·원자적 활성화와 자동 교체는 §15를 참고한다.
+일반 Task의 실행 의도는 `Store.SelectExecution`과 같은 선택 쓰기 경계가 저장하고 엔진 admission이 읽는다. 조회·자동 자식 교체만으로 선택 집합을 넓히지 않으며 CLI 등록은 아래 자동시작 규칙을 따른다. 실행 전용 읽기는 일반 Goal·Task 조회와 분리해 지원 여부를 확인한다. 지원하지 않는 읽기 schema는 `ErrExecutionSchemaUnsupported`다. 쓰기 Open은 control 행 하나를 보장한다 (§5). 사람이 켠 냉기동의 선택 초기화와 자동 교체는 §15를 참고한다.
 
 요청은 scope(project/goal/task), action(start/stop/restart), target(프로젝트면 빈 값, 그 밖에 Goal 또는 goal/task), ExpectedGeneration이다. `restart`는 Task 범위만 받으며 Goal·프로젝트 범위는 변경 없이 거부한다. writer transaction을 시작할 때 권한을 얻은 뒤 generation·등록 snapshot을 읽고 범위·선행 closure·선택·Task generation·Goal 최초 요청 순서·프로젝트 종료의 auto OFF와 `restart` 대상의 필요한 `Retry`를 함께 commit한다. stale generation과 전이·기록·generation 쓰기를 포함한 모든 실패는 전부 rollback한다. `CheckExecution`은 같은 snapshot으로 검증만 하며 막힘·선택·기록을 바꾸지 않는다.
 

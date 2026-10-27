@@ -4,58 +4,10 @@ import (
 	"context"
 	"errors"
 	"github.com/almightie0214/igor-theora/core/graph"
-	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 )
-
-func TestExecutionActivation(t *testing.T) {
-	for _, scenario := range []struct {
-		name  string
-		check func(*testing.T)
-	}{
-		{"ExecutionActivation", checkExecutionActivation},
-		{"ExecutionParentReset", checkExecutionParentReset},
-		{"ExecutionParentResetRollback", checkExecutionParentResetRollback},
-	} {
-		t.Run(scenario.name, scenario.check)
-	}
-}
-
-func checkExecutionActivation(t *testing.T) {
-	s, path := newExecutionStore(t)
-	ctx := context.Background()
-	addExecutionGoal(t, s, "g", "a", "b")
-	ref := runningResetComparison(t, s, "theora-compare-activation")
-	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: time.Now()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AppendEvent(ctx, id, "note", `{"activation":"keep"}`, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`UPDATE run_control SET execution_contract=0,auto_start=1;
-		CREATE TRIGGER fail_activation BEFORE UPDATE OF auto_start ON run_control BEGIN SELECT RAISE(ABORT,'activation failed'); END`); err != nil {
-		t.Fatal(err)
-	}
-	before, err := s.Tasks(ctx, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	backup := filepath.Join(filepath.Dir(path), "activation.sqlite3")
-	if _, err := s.ActivateExecution(ctx, backup); err == nil {
-		t.Fatal("activation ignored storage failure")
-	}
-	control, err := s.ExecutionControl(ctx)
-	after, readErr := s.Tasks(ctx, "")
-	if err != nil || readErr != nil || control.Contract != 0 || !control.AutoStart || !reflect.DeepEqual(before, after) {
-		t.Fatal("failed activation did not roll back", control, before, after, err, readErr)
-	}
-	checkExecutionBackup(t, backup, id)
-	finishExecutionActivation(t, s, ref, backup)
-}
 
 func checkExecutionParentReset(t *testing.T) {
 	s, _ := newExecutionStore(t)
@@ -78,7 +30,6 @@ func checkExecutionParentReset(t *testing.T) {
 		t.Fatal(generation, err)
 	}
 	checkExecutionReset(t, s, before, order)
-	t.Run("inactive", testExecutionResetInactive)
 }
 
 func checkExecutionParentResetRollback(t *testing.T) {
@@ -149,27 +100,10 @@ func runningResetComparison(t *testing.T, s *Store, goal string) graph.TaskRef {
 	return ref
 }
 
-func testExecutionResetInactive(t *testing.T) {
-	s, _ := newExecutionStore(t)
-	ctx := context.Background()
-	addExecutionGoal(t, s, "g", "a")
-	if _, err := s.db.Exec("UPDATE run_control SET execution_contract=0,auto_start=1,command_generation=3; UPDATE tasks SET execution_selected=1 WHERE goal_id='g'"); err != nil {
-		t.Fatal(err)
-	}
-	if generation, err := s.ResetExecution(ctx); err != nil || generation != 4 {
-		t.Fatal(generation, err)
-	}
-	control, err := s.ExecutionControl(ctx)
-	if err != nil || control.Contract != 0 || control.AutoStart || control.Generation != 4 {
-		t.Fatal(control, err)
-	}
-	checkExecutionSelected(t, s, "g", "a", false, 4)
-}
-
 func checkExecutionReset(t *testing.T, s *Store, before []graph.Task, order int64) {
 	ctx := context.Background()
 	control, err := s.ExecutionControl(ctx)
-	if err != nil || control.Contract != 1 || control.AutoStart || control.Generation != 3 {
+	if err != nil || control.AutoStart || control.Generation != 3 {
 		t.Fatal(control, err)
 	}
 	for _, id := range []string{"a", "b", "goal-review"} {
@@ -184,52 +118,5 @@ func checkExecutionReset(t *testing.T, s *Store, before []graph.Task, order int6
 	}
 	if _, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "project", Action: "start", ExpectedGeneration: 2}); !errors.Is(err, ErrExecutionGeneration) {
 		t.Fatal("stale command admitted", err)
-	}
-}
-
-func finishExecutionActivation(t *testing.T, s *Store, ref graph.TaskRef, backup string) {
-	ctx := context.Background()
-	if _, err := s.db.Exec("DROP TRIGGER fail_activation"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.ActivateExecution(ctx, backup); err == nil {
-		t.Fatal("overwrote nonempty backup")
-	}
-	if _, err := s.ActivateExecution(ctx, backup+".next"); err != nil {
-		t.Fatal(err)
-	}
-	checkActivatedTasks(t, s, ref)
-}
-
-func checkActivatedTasks(t *testing.T, s *Store, ref graph.TaskRef) {
-	ctx := context.Background()
-	control, err := s.ExecutionControl(ctx)
-	task, taskErr := s.Task(ctx, ref)
-	runs, runErr := s.Runs(ctx, ref, nil)
-	if err != nil || taskErr != nil || runErr != nil || control.Contract != 1 || control.AutoStart || task.Status != graph.Paused || task.Attempt != 1 || len(runs) != 1 || runs[0].Status != "running" {
-		t.Fatal("activation lost lifecycle data", control, task, runs, err, taskErr, runErr)
-	}
-	tasks, err := s.Tasks(ctx, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, task := range tasks {
-		if state := executionState(t, s, task.GoalID, task.ID); state.Selected {
-			t.Fatal("activation selected existing work", task, state)
-		}
-	}
-}
-
-func checkExecutionBackup(t *testing.T, backup string, id int64) {
-	ctx := context.Background()
-	copy, err := OpenReadOnly(backup)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer copy.Close()
-	copied, err := copy.ExecutionControl(ctx)
-	events, eventErr := copy.Events(ctx, id)
-	if err != nil || eventErr != nil || copied.Contract != 0 || len(events) != 1 || !strings.Contains(events[0].Payload, "keep") {
-		t.Fatal("backup omitted committed WAL", copied, events, err, eventErr)
 	}
 }

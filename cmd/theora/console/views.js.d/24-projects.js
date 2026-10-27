@@ -12,7 +12,7 @@ export function projects(d) {
   const label=p.engine?.state==='running'&&!p.engine.error?(member?.status==='running'?engineLabel(p.engine):member?.status==='leaving'?t('내보내는 중'):t('맡지 못함')):engineLabel(p.engine);
   return `<tr><td data-col="project"><a data-user data-tip="${esc(p.name)}" href="/tasks?project=${esc(p.id)}">${esc(p.name)}</a></td><td data-col="path" class="mono">${clipped(p.path)}${p.error?`<small>${esc(p.error)}</small>`:''}</td>${numericCell('progress',p.error?'':total?done/total:0,p.error?'—':`${progress(total,done)} <small>${total?Math.round(done/total*100):0}%</small>`)}<td data-col="engine" data-sort-value="${esc(label)}"><span class="project-engine-state"><small>${esc(label)}</small>${member?.reason?`<small data-user>${esc(member.reason)}</small>`:''}</span></td>${numericCell('running',p.counts?.running,p.counts?.running??'—')}${numericCell('pending',p.counts?p.counts.pending+p.counts.ready:'',p.counts?p.counts.pending+p.counts.ready:'—')}<td data-col="detail"><span class="detail-actions"><span class="row-actions"><button class="small-label" data-project="${esc(p.id)}">${t('Goal · 개요')}</button>${bulkExecution(p.execution_ui,false,true)}</span>${projectMenu(p)}</span></td></tr>`;
  }).join('');
- const bulk=d.projects.some(p=>p.execution_ui?.execution_control?.contract===1);
+ const bulk=d.projects.some(p=>p.execution_ui?.execution_control?.available);
  return tableFrame({...tableDef('projects'),class:'project-table'+(bulk?' bulk-project-table':'')},'',rows,{arrow:icons.down});
 }
 export function projectPanel(d,tab='goals') {

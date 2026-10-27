@@ -332,7 +332,7 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 	for _, run := range runs {
 		active[run.GoalID+"/"+run.TaskID] = run
 	}
-	all, err := s.ConsoleTasks(ctx, control.Contract == 1)
+	all, err := s.ConsoleTasks(ctx, control.Supported)
 	if err != nil {
 		return nil, nil, nil, err
 	}

@@ -154,7 +154,6 @@ func checkHomeWatch(t *testing.T) {
 func checkPendingHomeWatch(t *testing.T) {
 	testHome(t)
 	project, _ := executionTestProject(t)
-	setEndpointContract(t, project, 0)
 	signals := newConsoleSignals(t.Context())
 	own, remove, err := signals.subscribeChanges(project, []string{"run.state"})
 	if err != nil {
@@ -185,7 +184,6 @@ func checkPendingHomeWatch(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	// Home ownership is independent of the project's execution contract.
 	awaitSignal(t, port.accepted)
 	awaitSignal(t, own)
 	closed := port.clientDone(t)

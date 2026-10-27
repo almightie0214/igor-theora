@@ -506,7 +506,6 @@ func TestEngineParent(t *testing.T) {
 	t.Run("hostingGitCases", hostingGitCases)
 	t.Run("ExecutionColdStart", caseExecutionColdStart)
 	t.Run("ExternalColdCandidate", caseExternalColdCandidate)
-	t.Run("ExecutionActivation", caseExecutionActivation)
 	t.Run("ReplacementAdmission", caseReplacementAdmission)
 	t.Run("RejectedCandidateSkip", caseRejectedCandidateSkip)
 	t.Run("ReplacementWire", caseReplacementWire)

@@ -140,7 +140,7 @@ func newClosePausedStore(t *testing.T) *Store {
 		}
 	}
 	control, err := s.ExecutionControl(context.Background())
-	if err != nil || control.Contract != 1 || control.AutoStart || control.Generation == 0 {
+	if err != nil || control.AutoStart || control.Generation == 0 {
 		t.Fatal(control, err)
 	}
 	return s

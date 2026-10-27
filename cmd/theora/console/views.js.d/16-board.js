@@ -36,7 +36,7 @@ export function taskExecution(task,compact=false) {
  return `<span class="task-execution"><button type="button" data-user data-app-label="${esc(label)}" class="${compact?'icon-btn execution-icon'+(action!=='stop'?' btn-accent':''):'small-label'}" ${compact?`data-icon="${icon}"`:''} data-action="task-execution" data-execution-key="${esc(taskKey(task))}" data-execution-action="${action}" aria-label="${esc(name)}" aria-description="${esc(description)}" ${compact?'':`title="${esc(description)}"`} ${disabled?'disabled':''} ${x.stopping||task.execution_busy?'aria-busy="true"':''}>${compact?icons[icon]:label}</button>${reason}${task.execution_error?`<small class="error-text" role="status" data-tip="${esc(task.execution_error)}">${esc(task.execution_error)}</small>`:''}</span>`;
 }
 export function bulkExecution(task,auto=false,compact=false) {
- if(task?.execution_control?.contract!==1)return '';
+ if(!task?.execution_control?.available)return '';
  const scope=task.execution_scope, label=scope==='goal'?'Goal':t('프로젝트');
  const attrs=`data-action="bulk-execution" data-execution-scope="${scope}" data-execution-source="${esc(task.project)}" data-target="${esc(task.goal||'')}"`;
  const button=(action,text,extra='')=>{const busy=!!task.execution_busy && task.execution_pending===action, icon=busy?'spinner':action==='start'?'playall':'pause';
@@ -106,7 +106,7 @@ export function goalGroup(g,folded,goals=[]) {
  const chip=g.priority>0?`<span class="chip">${esc(t('우선 {0}',g.priority))}</span>`:'';
  const eligible=!['done','closed'].includes(g.status) && !g.id.startsWith('theora-');
  const control=g.execution_ui?.execution_control, priorityName=goalLabel(g,true)+' · '+(g.priority>0?t('우선순위에서 빼기'):t('우선순위에 넣기'));
- const rank=eligible && control?.contract===1?`<button type="button" class="icon-btn execution-icon" data-priority-toggle="${esc(g.id)}" data-source="${esc(g.project)}" aria-pressed="${g.priority>0}" aria-label="${esc(priorityName)}" ${g.priority_busy||!control.available?'disabled':''}>${icons.rank}</button>`:'';
+ const rank=eligible && control?.available?`<button type="button" class="icon-btn execution-icon" data-priority-toggle="${esc(g.id)}" data-source="${esc(g.project)}" aria-pressed="${g.priority>0}" aria-label="${esc(priorityName)}" ${g.priority_busy||!control.available?'disabled':''}>${icons.rank}</button>`:'';
  const action=eligible?rank+bulkExecution(g.execution_ui,false,true):'';
  return `<tr class="group"><td colspan="${columnCount('goals')}"><div class="goal-group-actions"><button data-goal-group="${esc(goalKey(g))}" aria-expanded="${!folded}">${chevron(folded)}<strong data-user class="clip" data-tip="${esc(caption)}">${esc(caption)}</strong>${goalWaitChips(g.waits_for,goals,g.project)}${badge(g.status)}${chip}<span class="count">${progress(g.total,g.done)}</span></button>${action}</div></td></tr>`;
 }

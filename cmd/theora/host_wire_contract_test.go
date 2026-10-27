@@ -24,8 +24,8 @@ func coldChildControl(ctx context.Context, project string, a arguments, opts par
 	if err != nil {
 		return 1, err
 	}
-	h := &engineHost{coldStart: a.coldStart, startAll: a.start, checkUI: func(ctx context.Context) error { return checkParentUIExecution(ctx, project, opts) }}
-	err = errors.Join(h.activate(ctx, project, s), s.Close())
+	h := &engineHost{coldStart: a.coldStart, startAll: a.start}
+	err = errors.Join(h.resetColdStart(ctx, project), s.Close())
 	if err == nil {
 		root, failure := engineRoot()
 		err = failure
@@ -94,7 +94,7 @@ func hostOutsideProject(t *testing.T) {
 	outside := t.TempDir()
 	ctx, cancel := context.WithCancel(contractContext(t))
 	cancel()
-	designOK(t, writeParentState(parentState{PID: os.Getpid(), Protocol: 3, ExecutionContract: 1}))
+	designOK(t, writeParentState(parentState{PID: os.Getpid(), Protocol: 3}))
 	if code := execute(ctx, []string{"run", "--child"}, outside, io.Discard, io.Discard, ""); code != 0 {
 		t.Fatal("run required project settings outside a project", code)
 	}

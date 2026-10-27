@@ -8,7 +8,7 @@ boot(location.href);await flush();assert.equal(run('state.boardView'),'goals');a
 await move('/tasks?project=B&view=status');
 const beforeScope=requests.length;await move('/tasks?project=A');await move('/tasks?project=B');check('B',0,1);assert.equal(requests.length,beforeScope,'board scope change must use pushed data');
 console.log('PASS URL refresh/direct entry restores query/view/page; slow A cannot overwrite B');
-executionControls.B={contract:1,generation:0,available:true};rows[1].execution={selected:false};rows[1].execution_control={...executionControls.B};
+executionControls.B={generation:0,available:true};rows[1].execution={selected:false};rows[1].execution_control={...executionControls.B};
 await move('/done?project=A&q=keep&view=tasks&page=2');
 const foreign=document.querySelectorAll('tr[data-task]').find(n=>n.dataset.task==='B/g/t');foreign.click();await flush();
 assert.equal(run('state.selected'),'B/g/t');assert.equal(new URL(location).searchParams.get('project'),'A');assert.equal(new URL(location).searchParams.get('source'),'B');

@@ -284,7 +284,7 @@ func checkRevertTask(t *testing.T, f revertRequestFixture, task, target graph.Ta
 }
 
 func caseGoalRevertRejections(t *testing.T) {
-	for _, name := range []string{"not done", "contract zero", "no merge", "empty range", "protected paths", "open dependent", "mismatch", "unrelated", "open", "revert", "files", "ancestor"} {
+	for _, name := range []string{"not done", "no merge", "empty range", "protected paths", "open dependent", "mismatch", "unrelated", "open", "revert", "files", "ancestor"} {
 		t.Run(name, func(t *testing.T) {
 			testHome(t)
 			f := newRevertRequest(t, false)
@@ -306,9 +306,6 @@ func prepareRevertRejection(t *testing.T, f revertRequestFixture, name string) (
 	case "not done":
 		compareSQL(t, f.db, "UPDATE tasks SET status='ready' WHERE goal_id='target' AND id='older'")
 		return 2, "완료된 Goal"
-	case "contract zero":
-		setEndpointContract(t, f.project, 0)
-		return 2, "실행 계약 1"
 	case "no merge":
 		compareSQL(t, f.db, "DELETE FROM runs WHERE goal_id='target'")
 		return 2, "되돌릴 변경"
@@ -340,7 +337,7 @@ func caseGoalRevertRouting(t *testing.T) {
 			t.Fatal("revert requires one argument", args, code, out, stderr)
 		}
 	}
-	for _, name := range []string{"not done", "contract zero", "no merge", "open dependent"} {
+	for _, name := range []string{"not done", "no merge", "open dependent"} {
 		t.Run(name, func(t *testing.T) {
 			testHome(t)
 			f := newRevertRequest(t, false)

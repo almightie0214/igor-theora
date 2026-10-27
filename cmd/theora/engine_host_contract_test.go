@@ -25,8 +25,8 @@ import (
 func TestEngineHost(t *testing.T) {
 	t.Run("membership and shared provider", hostMembership)
 	t.Run("shared lessons home", hostSharedLessonsHome)
-	t.Run("activation", hostActivation)
-	t.Run("isolated activation and store failures", hostAdmissionFailures)
+	t.Run("cold start", hostColdStart)
+	t.Run("isolated store failures", hostAdmissionFailures)
 	t.Run("settings versions", hostSettingsVersions)
 	t.Run("project settings reentry", hostProjectSettings)
 	t.Run("hosting setup reentry", hostHostingSetup)
@@ -81,7 +81,6 @@ func newHostFixture(t *testing.T) (*engineHost, *hostModel) {
 	designOK(t, err)
 	h.reader, _ = settingsFile(t)
 	h.revision = func() string { return "" }
-	h.checkUI = func(context.Context) error { return nil }
 	model := &hostModel{logs: logs, provider: h.provider, calls: make(chan codex.Request, 10), cancelled: make(chan string, 10), exit: make(chan struct{})}
 	h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
 		if strings.Contains(filepath.Base(cfg.Project.Path), "not-repo") {
@@ -263,7 +262,7 @@ func hostDetach(t *testing.T, h *engineHost, model *hostModel, a, b, bad project
 		t.Fatal("open run not interrupted", runs)
 	}
 	designOK(t, s.Close())
-	// Active contract and generation survive re-registration, while the unfinished turn starts again.
+	// Selection and generation survive re-registration, while the unfinished turn starts again.
 	hostRegistry(t, a, b, bad)
 	designOK(t, h.refresh(ctx))
 	restarted := hostCall(t, model.calls)
@@ -339,17 +338,15 @@ func readHostState(t *testing.T, h *engineHost) []hostProjectState {
 	return state.Projects
 }
 
-func hostActivation(t *testing.T) {
+func hostColdStart(t *testing.T) {
 	for _, tc := range []struct {
-		name               string
-		active, cold, done bool
-		changed, start     bool
+		name                       string
+		cold, done, changed, start bool
 	}{
-		{"first activation on automatic launch", false, false, false, true, false},
-		{"manual cold start", true, true, false, true, false},
-		{"automatic replacement", true, false, false, false, false},
-		{"partial cold retry", true, true, true, false, false},
-		{"completed cold launch retains start argument", false, false, false, true, true},
+		{"manual cold start", true, false, true, false},
+		{"automatic replacement", false, false, false, false},
+		{"partial cold retry", true, true, false, false},
+		{"cold start with start flag", true, false, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, _ := newHostFixture(t)
@@ -359,14 +356,8 @@ func hostActivation(t *testing.T) {
 			designOK(t, err)
 			defer s.Close()
 			seedTask(t, s)
-			if tc.active {
-				_, err = activateParentExecution(ctx, entry.Path, s)
-				designOK(t, err)
-				control, err := s.ExecutionControl(ctx)
-				designOK(t, err)
-				_, err = s.SelectExecution(ctx, store.ExecutionRequest{Action: "start", Scope: "project", ExpectedGeneration: control.Generation})
-				designOK(t, err)
-			}
+			_, err = s.SelectExecution(ctx, store.ExecutionRequest{Action: "start", Scope: "project"})
+			designOK(t, err)
 			h.startAll = tc.start
 			if tc.cold {
 				h.coldStart = 42
@@ -376,24 +367,18 @@ func hostActivation(t *testing.T) {
 			}
 			before, err := s.ExecutionControl(ctx)
 			designOK(t, err)
-			designOK(t, h.activate(ctx, entry.Path, s))
+			designOK(t, h.resetColdStart(ctx, entry.Path))
 			after, err := s.ExecutionControl(ctx)
 			designOK(t, err)
 			selected, err := s.TaskExecution(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
 			designOK(t, err)
-			if after.Contract != 1 || (after.Generation != before.Generation) != tc.changed {
+			if (after.Generation != before.Generation) != tc.changed {
 				t.Fatal(before, after)
 			}
-			if tc.changed && selected.Selected || !tc.changed && !selected.Selected {
+			if selected.Selected != (!tc.changed || tc.start) {
 				t.Fatal("execution selection changed incorrectly", selected)
 			}
-			if !tc.active {
-				files, err := filepath.Glob(filepath.Join(entry.Path, ".theora", "backups", "execution-0-*.sqlite3"))
-				designOK(t, err)
-				if len(files) != 1 {
-					t.Fatal("activation lacks backup", files)
-				}
-			}
+
 		})
 	}
 }
@@ -402,32 +387,13 @@ func hostAdmissionFailures(t *testing.T) {
 	h, _ := newHostFixture(t)
 	ctx := contractContext(t)
 	active, denied, broken := hostEntry(t, "active"), hostEntry(t, "denied"), hostEntry(t, "broken-store")
-	s, err := store.Open(filepath.Join(active.Path, ".theora", "data", "core.sqlite3"))
-	designOK(t, err)
-	_, err = activateParentExecution(ctx, active.Path, s)
-	designOK(t, err)
-	designOK(t, s.Close())
-	h.checkUI = func(context.Context) error { return errors.New("UI does not support execution control") }
 	hostRegistry(t, active, denied, broken)
 	designOK(t, os.Remove(filepath.Join(broken.Path, ".theora", "data", "core.sqlite3")))
 	designOK(t, os.MkdirAll(filepath.Join(broken.Path, ".theora", "data", "core.sqlite3"), 0700))
 	designOK(t, h.refresh(ctx))
 	rows := readHostState(t, h)
-	if len(h.projects) != 1 || len(rows) != 3 || rows[0].Status != "running" || rows[1].Status != "unavailable" || rows[2].Status != "unavailable" {
+	if len(h.projects) != 2 || len(rows) != 3 || rows[0].Status != "running" || rows[1].Status != "running" || rows[2].Status != "unavailable" {
 		t.Fatal("one admission failure affected other projects", rows)
-	}
-	s, err = store.Open(filepath.Join(denied.Path, ".theora", "data", "core.sqlite3"))
-	designOK(t, err)
-	defer s.Close()
-	control, err := s.ExecutionControl(ctx)
-	designOK(t, err)
-	if control.Contract != 0 {
-		t.Fatal("failed activation changed execution selection", control)
-	}
-	files, err := filepath.Glob(filepath.Join(denied.Path, ".theora", "backups", "execution-0-*.sqlite3"))
-	designOK(t, err)
-	if len(files) != 0 {
-		t.Fatal("unsupported UI caused an activation backup", files)
 	}
 }
 
@@ -479,16 +445,10 @@ func hostSelectedTask(t *testing.T, entry projectEntry, goal string) {
 	s, err := store.Open(filepath.Join(entry.Path, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
 	defer s.Close()
-	control, err := s.ExecutionControl(ctx)
-	designOK(t, err)
-	if control.Contract == 0 {
-		_, err = activateParentExecution(ctx, entry.Path, s)
-		designOK(t, err)
-	}
 	g, tasks, edges, err := graph.ParseGoalSpec([]byte(fmt.Sprintf(`{"id":%q,"title":"goal","spec":"spec","tasks":[{"id":"t","title":"task","spec":"spec","touches":[%q]}]}`, goal, goal+".txt")))
 	designOK(t, err)
 	designOK(t, s.AddGoal(ctx, g, tasks, edges))
-	control, err = s.ExecutionControl(ctx)
+	control, err := s.ExecutionControl(ctx)
 	designOK(t, err)
 	_, err = s.SelectExecution(ctx, store.ExecutionRequest{Action: "start", Scope: "project", ExpectedGeneration: control.Generation})
 	designOK(t, err)

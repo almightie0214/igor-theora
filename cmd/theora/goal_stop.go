@@ -55,7 +55,7 @@ func (c *consoleControl) goalStop(ctx context.Context, data []byte, target conso
 	if !strings.HasPrefix(input.Goal, "theora-compare-") {
 		return nil, 409, errors.New("Goal control is comparison-only; use /execution for ordinary Goals")
 	}
-	// Serialize comparison effects with cold activation.
+	// Serialize comparison effects with cold reset.
 	release, err := lockExecutionControl(ctx, target.Path)
 	if err != nil {
 		return nil, 500, err

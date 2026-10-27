@@ -306,7 +306,6 @@ func checkReadOnlyDesignColumns(t *testing.T) {
 	}
 }
 
-// A replacement binary reads the contract before its write open adds board columns.
 func checkReadOnlyControl(t *testing.T) {
 	ctx := context.Background()
 	s, path := newExecutionStore(t)
@@ -314,7 +313,8 @@ func checkReadOnlyControl(t *testing.T) {
 		mutation string
 		want     error
 	}{
-		{"UPDATE run_control SET command_generation=4", nil},
+		{"UPDATE run_control SET auto_start=1,command_generation=4", nil},
+		{"ALTER TABLE run_control DROP COLUMN execution_contract", nil},
 		{"ALTER TABLE goals DROP COLUMN priority", nil},
 		{"ALTER TABLE goals DROP COLUMN first_request_order", ErrExecutionSchemaUnsupported},
 		{"DROP TABLE tasks", ErrReadSchemaUnsupported},
@@ -329,7 +329,7 @@ func checkReadOnlyControl(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || !control.Supported || control.Contract != 1 || control.Generation != 4 {
+		if err != nil || !control.Supported || !control.AutoStart || control.Generation != 4 {
 			t.Fatalf("%s: %+v %v", step.mutation, control, err)
 		}
 	}

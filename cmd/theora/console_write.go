@@ -70,7 +70,6 @@ type consoleControl struct {
 	unlabelLow        func(string) error
 	issues            *goalIssues
 	execution         *consoleExecutionProcess
-	support           func(context.Context, string) (executionSupport, error)
 	wakeEngine        func(string, string)
 }
 

@@ -13,7 +13,7 @@ export function create({paint}) {
   return Number.isSafeInteger(row) && row>=entry.reply?'':entry.action;
  };
  function accept(source,control) {
-  if(!control || control.contract!==1)return true;
+  if(!control?.available)return true;
   const previous=generations.get(source)||0;
   if(control.generation<previous)return false;
   generations.set(source,control.generation);return true;
