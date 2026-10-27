@@ -52,7 +52,7 @@ func uiHandlerControl(s *store.Store, project, address, wakeAt string, signals *
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'")
-		tailnet := strings.HasSuffix(r.Host, ".ts.net")
+		tailnet := strings.HasSuffix(strings.ToLower(r.Host), ".ts.net")
 		if r.Header.Get("Tailscale-Funnel-Request") != "" || r.Host != local && r.Host != named && !tailnet {
 			uiRequestError(w, r, "forbidden host", http.StatusForbidden)
 			return
@@ -74,16 +74,15 @@ func uiHandlerControl(s *store.Store, project, address, wakeAt string, signals *
 		if r.URL.Path == "/run" {
 			w.Header().Set("Theora-Binary", control.binary)
 		}
+		if control.ownedRequest(w, r, s) {
+			return
+		}
 		if r.Method == http.MethodPost {
 			consoleProjectWrite(w, r, s, project, wakeAt, control)
 			return
 		}
 		if r.URL.Path == "/events" {
 			signals.projectStream(w, r, project)
-			return
-		}
-		if r.URL.Path == "/api/settings" || r.URL.Path == "/api/settings/models" {
-			control.settings(w, r, s)
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/design/stream/") {
@@ -98,7 +97,7 @@ func uiOriginAllowed(r *http.Request, local, named string, tailnet bool) bool {
 	if !present {
 		return true
 	}
-	return len(origins) == 1 && (origins[0] == "http://"+local || origins[0] == "http://"+named || tailnet && origins[0] == "https://"+r.Host)
+	return len(origins) == 1 && (origins[0] == "http://"+local || origins[0] == "http://"+named || tailnet && origins[0] == "https://"+strings.ToLower(r.Host))
 }
 
 func uiRequestError(w http.ResponseWriter, r *http.Request, message string, status int) {
