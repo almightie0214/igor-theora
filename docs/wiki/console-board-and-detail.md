@@ -1,10 +1,10 @@
 ---
-description: Task 보드·상세의 실행 버튼과 다시 시작(restart) 동작, 동작 열 폭, 본문 여백, 상세 머리 줄, 순서 이동 손잡이 드래그를 현재 코드 기준으로 설명한다
+description: Task 보드·상세의 실행 버튼과 다시 시작(restart) 동작, 동작 열 폭, 본문 여백, 상세 머리 줄, 우선순위 패널과 상세의 자리, 순서 이동 손잡이 드래그를 현재 코드 기준으로 설명한다
 ---
 
 # 콘솔 보드와 Task 상세
 
-설계 근거는 `docs/design/console-trim.md`(`start-unblocks`, `board-trim`), `detail-head-line.md`, `priority-handle-drag.md`이고 현행 규칙은 DESIGN §18.4~§18.7·§18.11, `docs/core/ui-design-standard.md`다. 콘솔 전체 구조는 [[console-ui]]를 본다.
+설계 근거는 `docs/design/console-trim.md`(`start-unblocks`, `board-trim`), `detail-head-line.md`, `priority-handle-drag.md`, `priority-over-detail.md`이고 현행 규칙은 DESIGN §18.4~§18.7·§18.11, `docs/core/ui-design-standard.md`다. 콘솔 전체 구조는 [[console-ui]]를 본다.
 
 ## 막힌 Task의 "다시 시작" (restart)
 
@@ -26,6 +26,18 @@ description: Task 보드·상세의 실행 버튼과 다시 시작(restart) 동�
 ## Task 상세 머리 줄
 
 넓은 화면의 상세에서 버튼만 있던 위쪽 줄을 없애고, 동작 버튼·확대·닫기를 맥락 줄(`프로젝트 · Goal 번호 · Goal 이름`) 오른쪽 끝에 붙였다. 맥락 줄이 길면 버튼 앞에서 말줄임한다. 제목 줄은 패널 폭을 다 쓰며, 좁은 배치(내용 폭 900·689 미만)와 프로젝트 상세·우선순위 패널은 바뀌지 않았다. 구현은 `console.css.d/14-detail.css`의 `#detail>.detail-head` grid(`minmax(80px,1fr) auto`)와 `.detail-context` 말줄임 규칙이다 (`detail-head-line` Goal).
+
+## 우선순위 패널과 Task 상세의 자리
+
+**왜.** 보드 오른쪽 자리는 우선순위 패널과 Task 상세가 번갈아 쓴다. 예전에는 보이는지 판정이 두 곳에 있었고 `우선순위` 버튼의 눌림 표시와 토글은 저장된 켜짐 값만 봤다. 그래서 상세가 열린 채 버튼이 눌려 보이고, 누르면 보이지도 않는 패널을 끄는 동작이 됐다.
+
+**현재 동작.** 오른쪽 자리는 마지막에 연 쪽이 쓴다.
+- 판정은 `priorityPanelShown()` 하나다: 보드 화면(`screen==='tasks'`)이고 `state.priorityPanel`이 켜졌으며 `state.selected`가 없을 때 보인다 (`console.js.d/30-goal-board.js`). `paintPagePanel`(`38-project-panel.js`)이 이 값으로 `#page-detail` 숨김과 버튼 `aria-pressed`를 정하고, 상세를 여는 `revealDetail`(`50-detail.js`)도 `paintPagePanel`을 거쳐 패널을 숨긴다.
+- `togglePriorityPanel`은 `open=!priorityPanelShown()`으로 정한다. 상세가 열려 있으면 `closeTaskDetail`(`14-panels.js`, 닫기 버튼과 같은 경로: 초안 저장·주소를 목록으로 교체·선택 해제)로 닫고 `priorityPanel`을 `on`으로 저장한 뒤 포커스를 `#priority-title`에 둔다. 상세가 없으면 기존처럼 열기·닫기 토글이다. `⋯` 메뉴에 접힌 버튼도 같고 메뉴는 닫힌다.
+- 우선순위가 켜진 채 Task를 열면 패널만 숨고 저장값은 `on`으로 남으며 버튼 `aria-pressed`는 `false`다. 상세를 닫거나 뒤로 가면 패널이 돌아온다. 새 문구·저장 키·서버 요청은 없다.
+- 패널과 상세를 나란히 보이는 배치와 작업 이력·프로젝트 화면 변경은 하지 않기로 했다.
+
+자동 단언은 `cmd/theora/console_board_columns_test.mjs`의 우선순위 패널 블록이 맡고, 실제 창 캡처 확인은 착륙 뒤 운영자 몫이다. 이 위키는 그 테스트를 실행하거나 화면을 보지 않았다. 규칙 문장은 DESIGN §18.5, `docs/core/ui-design-standard.md`, `docs/core/TESTS.md`에 있다.
 
 ## 순서 이동 손잡이 드래그
 
