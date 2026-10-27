@@ -23,6 +23,7 @@ description: 이 위키에 반영한 최근 Goal들이 무엇을 바꿨는지, �
 | `handover-autosend` (`auto-tell`) | 넘김 대화의 비서가 `theora task tell`로 Maestro에게 바로 지시를 보내고 짧은 보고만 알린다 | `core/store/assistant.go`, `core/engine/maestro_tell.go`, `cmd/theora/telegram_assistant.go` | [[design-chat]] |
 | `round-cache-pause-wait` (`pause-wait`) | `RoundCache/paused` 테스트가 캐시 worker 종료가 아니라 Task가 `paused`로 저장되는 것을 tick 신호로 기다린 뒤 엔진을 끈다. 제품 코드 변경 없음 | `core/engine/contract_cache_refresh_test.go` | [[gate-and-quality-rules]] |
 | `priority-handle-drag` (`handle-drag`) | 순서 이동 손잡이를 마우스로 잡아도 행 본문과 같은 드래그 경로를 탄다 | `console.js.d/44-drag.js` | [[console-board-and-detail]] |
+| `priority-over-detail` (`priority-takes-panel`) | Task 상세가 열린 채 `우선순위`를 누르면 상세가 닫히고 패널이 열린다. 보임 판정은 `priorityPanelShown()` 하나이고 버튼 눌림은 패널이 실제로 보일 때만 켜진다 | `console.js.d/30-goal-board.js`, `38-project-panel.js`, `50-detail.js`, `28-board.js` | [[console-board-and-detail]] |
 | `first-run-setup` (`git-guide`, `roles-empty`, `branch-choice`, `goal-review`) | Git 설치 안내와 재탐색, 빈 역할 기본값과 "처음 설정" 안내, 통합 브랜치 선택 | `core/gitops/repo.go`, `core/config/config.go`, `console_snapshot.go` | [[first-run-and-hosting]] |
 | `gh-default` (`gh-rules`, `gh-guide`, `goal-review`) | GitHub 작업은 gh 하나, 없으면 설치·로그인 안내와 다시 확인, 비서 기본 규칙에 gh 끝 명령 allow | `core/gitops/hosting.go`, `cmd/theora/run.go`, `core/config/assistant.go` | [[first-run-and-hosting]] |
 | `assistant-name` (`name-display`) | 대화 상대 이름을 설정 `assistant.name`으로, 없으면 `Theora`로 부른다 | `core/config/assistant.go`, `core/engine/contract_assistant_test.go` | [[design-chat]] |
