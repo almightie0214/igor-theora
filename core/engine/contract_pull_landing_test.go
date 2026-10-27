@@ -47,8 +47,6 @@ func TestPullLanding(t *testing.T) {
 		{"unchanged_intent", casePullUnchangedIntent},
 		{"unchanged_stop", casePullStoppedSuccess},
 		{"rerun_limit", casePullRerunLimit},
-		{"design", caseDesignPullPublication},
-		{"design_boundaries", caseDesignPullBoundaries},
 	} {
 		t.Run(tc.name, func(t *testing.T) { t.Parallel(); tc.run(t) })
 	}

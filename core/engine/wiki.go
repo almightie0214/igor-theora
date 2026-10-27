@@ -25,7 +25,6 @@ func (e *Engine) wikiTree() string {
 type wikiNote struct {
 	Goals   []string `json:"wiki_goals"`
 	Commit  string   `json:"wiki_commit"`
-	Head    string   `json:"wiki_head"`
 	Dropped bool     `json:"wiki_dropped"`
 }
 

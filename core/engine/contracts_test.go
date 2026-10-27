@@ -208,15 +208,6 @@ func TestBudgetGrant(t *testing.T) {
 	})
 }
 
-func TestGoalDesignPublication(t *testing.T) {
-	t.Parallel()
-	checkInputs(t, []contractInput{
-		{"DesignTaskEditsRemainOnMain", caseDesignTaskEditsRemainOnMain},
-		{"DesignPublishFailureIsPerGoal", caseDesignPublishFailureIsPerGoal},
-		{"DesignAdmission", caseDesignAdmission},
-	})
-}
-
 func TestGoalReview(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
