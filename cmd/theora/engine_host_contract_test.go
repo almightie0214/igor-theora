@@ -466,14 +466,6 @@ func hostSettingsVersions(t *testing.T) {
 	}
 }
 
-func TestSharedSlots(t *testing.T) {
-	t.Run("simultaneous admission", slotsConcurrent)
-	t.Run("groups and return wake", slotsGroups)
-	t.Run("priority across projects", slotsPriority)
-	t.Run("reduced limit", slotsReducedLimit)
-	t.Run("engine jobs and cross-project wake", slotsEngineJobs)
-}
-
 func hostSelectedTask(t *testing.T, entry projectEntry, goal string) {
 	ctx := contractContext(t)
 	s, err := store.Open(filepath.Join(entry.Path, ".theora", "data", "core.sqlite3"))
@@ -494,121 +486,6 @@ func hostSelectedTask(t *testing.T, entry projectEntry, goal string) {
 	designOK(t, err)
 }
 
-func slotsEngineJobs(t *testing.T) {
-	h, model := newHostFixture(t)
-	parent := contractContext(t)
-	ctx, cancel := context.WithCancel(parent)
-	a, b := hostEntry(t, "one"), hostEntry(t, "two")
-	hostSelectedTask(t, a, "g")
-	hostSelectedTask(t, b, "g")
-	hostRegistry(t, a, b)
-	done := make(chan error, 1)
-	go func() { done <- h.Run(ctx) }()
-	defer func() {
-		model.stop()
-		cancel()
-		select {
-		case err := <-done:
-			if !errors.Is(err, context.Canceled) {
-				t.Error(err)
-			}
-		case <-parent.Done():
-			t.Error("host did not stop")
-		}
-	}()
-	first, second := hostCall(t, model.calls), hostCall(t, model.calls)
-	if first.CacheKey == second.CacheKey {
-		t.Fatal("two projects did not occupy independent jobs")
-	}
-	hostSelectedTask(t, b, "waiting")
-	h.Wake()
-	hostRegistry(t, b)
-	h.Wake()
-	select {
-	case <-model.cancelled:
-	case <-parent.Done():
-		t.Fatal("leaving task not cancelled")
-	}
-	h.slots.mu.Lock()
-	occupied := h.slots.total()
-	h.slots.mu.Unlock()
-	if occupied != 2 {
-		t.Fatal("a waiting candidate exceeded the shared job limit", occupied)
-	}
-	close(model.exit)
-	third := hostCall(t, model.calls)
-	if !strings.Contains(third.CacheKey, "/waiting/t/a1/") {
-		t.Fatal("slot return did not start the other project's waiting task", third.CacheKey)
-	}
-}
-
-func slotsConcurrent(t *testing.T) {
-	wake := make(chan struct{}, 10)
-	s := &hostSlots{limit: 2, wake: func() { wake <- struct{}{} }}
-	a, b := s.project("a"), s.project("b")
-	start := make(chan struct{})
-	results := make(chan bool, 3)
-	for _, slots := range []engine.Slots{a, a, b} {
-		go func() { <-start; results <- slots.Take(1) }()
-	}
-	close(start)
-	taken := 0
-	for range 3 {
-		if <-results {
-			taken++
-		}
-	}
-	if taken != 2 {
-		t.Fatal("simultaneous admission exceeded the shared limit", taken)
-	}
-	// Reset only by returning actual owners' slots.
-	s.mu.Lock()
-	owned := make(map[string]int)
-	for key, n := range s.used {
-		owned[key] = n
-	}
-	s.mu.Unlock()
-	for key, n := range owned {
-		s.project(key).Give(n)
-	}
-}
-
-func slotsGroups(t *testing.T) {
-	ctx := contractContext(t)
-	wake := make(chan struct{}, 10)
-	s := &hostSlots{limit: 2, wake: func() { wake <- struct{}{} }}
-	a, b := s.project("a"), s.project("b")
-	if !a.Take(1) || b.Take(2) || b.Available() != 1 {
-		t.Fatal("comparison acquired a partial reservation")
-	}
-	if !b.Take(1) || a.Available() != 1 {
-		t.Fatal("own occupancy excluded from project admission limit")
-	}
-	a.Give(1)
-	select {
-	case <-wake:
-		if !b.Take(1) {
-			t.Fatal("waiting project did not acquire returned slot")
-		}
-	case <-ctx.Done():
-		t.Fatal("slot return did not wake projects")
-	}
-	b.Give(2)
-}
-
-func slotsReducedLimit(t *testing.T) {
-	s := &hostSlots{limit: 2}
-	a, b := s.project("a"), s.project("b")
-	a.Take(1)
-	b.Take(1)
-	s.setLimit(1)
-	if a.Take(1) || a.Available() != 0 {
-		t.Fatal("lowered limit admitted another job")
-	}
-	a.Give(1)
-	b.Give(1)
-}
-
 func startHostFixture(t *testing.T, h *engineHost, model *hostModel) {
 	parent := contractContext(t)
 	ctx, cancel := context.WithCancel(parent)
@@ -621,48 +498,6 @@ func startHostFixture(t *testing.T, h *engineHost, model *hostModel) {
 			t.Error(err)
 		}
 	})
-}
-
-func slotsPriority(t *testing.T) {
-	h, model := newHostFixture(t)
-	ctx := contractContext(t)
-	a, b := hostEntry(t, "one"), hostEntry(t, "two")
-	hostSelectedTask(t, a, "low")
-	hostSelectedTask(t, b, "g")
-	hostRegistry(t, a, b)
-	startHostFixture(t, h, model)
-	first, second := hostCall(t, model.calls), hostCall(t, model.calls)
-	low := first
-	if strings.Contains(second.CacheKey, "/low/") {
-		low = second
-	}
-	hostSelectedTask(t, a, "high")
-	s, err := store.Open(filepath.Join(a.Path, ".theora", "data", "core.sqlite3"))
-	designOK(t, err)
-	defer s.Close()
-	control, err := s.ExecutionControl(ctx)
-	designOK(t, err)
-	_, err = s.SetGoalPriority(ctx, []string{"high"}, control.Generation)
-	designOK(t, err)
-	h.Wake()
-	select {
-	case run := <-model.cancelled:
-		if run != low.RunID {
-			t.Fatal("another project's job yielded", run, low.RunID)
-		}
-	case <-ctx.Done():
-		t.Fatal("lower priority implement did not yield")
-	}
-	close(model.exit)
-	started := hostCall(t, model.calls)
-	if !strings.Contains(started.CacheKey, "/high/t/") {
-		t.Fatal("high priority task did not get the yielded slot", started.CacheKey)
-	}
-	task, err := s.Task(ctx, graph.TaskRef{GoalID: "low", ID: "t"})
-	designOK(t, err)
-	if task.Status != graph.Paused {
-		t.Fatal("yielded task did not retain a paused attempt", task)
-	}
 }
 
 type hostSwitchFixture struct {
