@@ -81,7 +81,7 @@ func takeStop(_ string) (bool, error) {
 }
 
 func writeRuntimeSignal(project, name string) error {
-	if name == "stop" || name == "quota" || name == "halt" {
+	if name == "stop" || name == "quota" {
 		root, err := engineRoot()
 		if err != nil {
 			return err

@@ -33,11 +33,10 @@ type arguments struct {
 	attempt                                     int
 	run, seq                                    int64
 	deny, newBranch                             bool
-	raw, child, all, now, start, jsonOutput     bool
+	raw, child, all, start, jsonOutput          bool
 	calibrate                                   bool
 	serve                                       int
-	untilSet, nowSet                            bool
-	until, since                                string
+	since                                       string
 	childArgs                                   []string
 	wakeAt                                      string
 	issues                                      *goalIssues
@@ -108,8 +107,6 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.Int64Var(&a.seq, "seq", 0, "run request note seq")
 	fs.BoolVar(&a.deny, "deny", false, "deny the run request")
 	fs.BoolVar(&a.start, "start", false, "start work with the engine")
-	fs.StringVar(&a.until, "until", "", "run up to <goal>[/<task>]")
-	fs.BoolVar(&a.now, "now", false, "halt current work and wait for a new child")
 	fs.BoolVar(&a.all, "all", false, "test all packages for gate")
 	fs.StringVar(&a.out, "out", "", "uicheck capture directory")
 	fs.StringVar(&a.browser, "browser", "", "uicheck headless browser executable")
@@ -137,7 +134,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		}
 		flags = append(flags, word)
 		name := strings.TrimLeft(strings.SplitN(word, "=", 2)[0], "-")
-		if !map[string]bool{"raw": true, "child": true, "all": true, "now": true, "start": true, "json": true, "deny": true, "calibrate": true, "new-branch": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
+		if !map[string]bool{"raw": true, "child": true, "all": true, "start": true, "json": true, "deny": true, "calibrate": true, "new-branch": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
 			i++
 			flags = append(flags, args[i])
 		}
@@ -145,10 +142,6 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	if err := fs.Parse(flags); err != nil {
 		return a, err
 	}
-	fs.Visit(func(f *flag.Flag) {
-		a.untilSet = a.untilSet || f.Name == "until"
-		a.nowSet = a.nowSet || f.Name == "now"
-	})
 	if len(words) == 0 {
 		return a, errors.New("usage: theora <project add|project remove|project rename|project path|project list|login|logout|goal add|goal show|compare add|goal update|goal close|goal revert|goal issue|goal stop|goal start|run|start|stop|status|log|events compact|task retry|task answer|task tell|task grant|task approve|usage|retro metrics|retro attempts|ui|window|gate|uicheck|version>")
 	}
@@ -203,20 +196,12 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 }
 
 func validateRunFlags(a arguments, fs *flag.FlagSet) error {
-	start, until, cold := false, false, false
+	cold := false
 	fs.Visit(func(f *flag.Flag) {
-		start = start || f.Name == "start"
-		until = until || f.Name == "until"
 		cold = cold || f.Name == "cold-start"
 	})
 	if cold && (!a.child || a.coldStart < 1) {
 		return errors.New(lang.Text(lang.Current(), "--cold-start에는 내부 자식과 부모 pid가 필요합니다"))
-	}
-	if start && until {
-		return errors.New("--start and --until cannot be used together")
-	}
-	if until && !controlTarget(a.until) {
-		return errors.New("--until requires <goal>[/<task>]")
 	}
 	return nil
 }
@@ -243,8 +228,7 @@ func flagAllowed(command, name string) bool {
 		"project add":    {"project", "name", "clone", "branch", "new-branch"},
 		"project path":   {"project", "clone"},
 		"task approve":   {"project", "seq", "deny"},
-		"run":            {"project", "child", "cold-start", "binary", "start", "until"},
-		"stop":           {"project", "now"},
+		"run":            {"project", "child", "cold-start", "binary", "start"},
 		"gate":           {"project", "all"},
 		"status":         {"project", "all"},
 		"uicheck":        {"project", "out", "browser", "calibrate", "serve"},
@@ -262,9 +246,6 @@ func flagAllowed(command, name string) bool {
 
 func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Writer, logger *slog.Logger) (int, error) {
 	if a.command == "run" {
-		if err := executionRunFlags(a); err != nil {
-			return 2, err
-		}
 		return startRun(ctx, a, out, stderr, logger)
 	}
 	if code, done, err := dispatchSettingsFree(ctx, a, cwd, out, stderr); done {
@@ -279,7 +260,7 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 		return resultCode(err), err
 	}
 	if map[string]bool{"start": true, "stop": true}[a.command] {
-		return runControlCommand(ctx, a, cfg.Project.Path, out, 60*time.Second)
+		return runControlCommand(ctx, a, cfg.Project.Path, out)
 	}
 	if a.command == "retro metrics" {
 		return retroMetricsCommand(ctx, a, cfg, out, time.Now())

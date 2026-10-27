@@ -3,13 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
@@ -64,6 +63,22 @@ func caseExecutionCommandScopes(t *testing.T) {
 	if err != nil || before != after {
 		t.Fatal(before, after, err)
 	}
+	bot := newTelegram(context.Background(), a, "", "http://unused.invalid", newConsoleSignals(context.Background()))
+	for _, tc := range []struct {
+		command string
+		keys    []string
+	}{
+		{"/run", []string{"g/a", "g/b", "other/a"}},
+		{"/stop", nil},
+	} {
+		text := bot.messageText(context.Background(), sa, &telegramMessage{Text: tc.command})
+		if !strings.Contains(text, "명령 세대") {
+			t.Fatal(tc.command, text)
+		}
+		selectedConsoleExecution(t, sa, tc.keys...)
+		selectedConsoleExecution(t, sb)
+		awaitSignal(t, wake)
+	}
 }
 
 func caseExecutionComparisonCommands(t *testing.T) {
@@ -83,36 +98,20 @@ func caseExecutionComparisonCommands(t *testing.T) {
 	selectedConsoleExecution(t, sa)
 }
 
-func caseExecutionRemovedCommands(t *testing.T) {
+func caseStatusWithoutControlRow(t *testing.T) {
 	testHome(t)
-	log := consoleExecutionEvidence(t)
-	a, sa, _, sb, _, _, _ := consoleExecutionFixture(t)
-	readyConsoleExecution(t, a)
-	before, err := sa.ExecutionControl(context.Background())
-	if err != nil {
-		t.Fatal(err)
+	project, s := projectStore(t)
+	seedTask(t, s)
+	projectionSQL(t, project, "DELETE FROM run_control")
+	code, out, stderr := invoke(t, project, "status")
+	line := strings.SplitN(out, "\n", 2)[0]
+	want := "실행 선택: generation=0 auto_start=false · running 0 · paused 0 · waiting 0 · stopping 0 · unselected "
+	if code != 0 || stderr != "" || !strings.HasPrefix(line, want) {
+		t.Fatal(code, out, stderr)
 	}
-	for _, args := range [][]string{{"run", "--until", "g"}, {"run", "--until=g/a"}, {"stop", "--now"}, {"stop", "g/a", "--now=false"}} {
-		code, out, stderr := invoke(t, a, args...)
-		log("removed CLI %q: exit=%d stdout=%q stderr=%q", args, code, out, stderr)
-		if code != 2 || out != "" || !strings.Contains(stderr, "제거") {
-			t.Fatal(args, code, out, stderr)
-		}
-	}
-	b := newTelegram(context.Background(), a, "", "http://unused.invalid", newConsoleSignals(context.Background()))
-	text := b.control(context.Background(), sa, "/halt")
-	log("Telegram /halt: %s", text)
-	if !strings.Contains(text, "제거") {
-		t.Fatal(text)
-	}
-	after, err := sa.ExecutionControl(context.Background())
-	if err != nil || before != after {
-		t.Fatal(before, after, err)
-	}
-	selectedConsoleExecution(t, sa)
-	selectedConsoleExecution(t, sb)
-	if _, err := os.Stat(runtimePath(a, "halt")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("removed command wrote halt", err)
+	text, err := telegramStatus(context.Background(), s, project, time.Now())
+	if err != nil || strings.SplitN(text, "\n", 2)[0] != line {
+		t.Fatal(text, err)
 	}
 }
 

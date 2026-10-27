@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -37,11 +38,11 @@ func telegramStatus(ctx context.Context, s *store.Store, project string, now tim
 	if err != nil {
 		return "", err
 	}
-	c, err := s.RunControl(ctx)
-	if err != nil {
+	var selection bytes.Buffer
+	if err := statusExecution(ctx, s, nil, &selection); err != nil {
 		return "", err
 	}
-	engine := controlLine(c) + lang.Text(code, "\n엔진 ") + snapshot.Engine["state"].(string)
+	engine := strings.TrimSuffix(selection.String(), "\n") + lang.Text(code, "\n엔진 ") + snapshot.Engine["state"].(string)
 	for _, key := range []string{"auth_paused", "push_failed"} {
 		if v := snapshot.Engine[key]; v != nil {
 			text, _ := json.Marshal(v)

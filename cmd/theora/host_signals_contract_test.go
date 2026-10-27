@@ -28,10 +28,8 @@ func caseHostShutdown(t *testing.T) {
 		decided, keepCandidate bool
 		code                   int
 	}{
-		{name: "halt", signal: "halt", code: 3},
-		{name: "halt with pending candidate", signal: "halt", pending: true, code: 3},
-		{name: "halt project close error", signal: "halt", badCandidate: true, code: 1},
 		{name: "stop", signal: "stop"},
+		{name: "stop project close error", signal: "stop", badCandidate: true, code: 1},
 		{name: "stop with pending candidate", signal: "stop", pending: true},
 		{name: "context cancellation"},
 		{name: "context cancellation with pending candidate", pending: true},
@@ -180,9 +178,6 @@ func checkHostShutdownLog(t *testing.T, rows []map[string]any, root, project, si
 		if signal != "" {
 			path = runtimePath(root, signal)
 		}
-		if signal == "halt" {
-			action = "consumed"
-		}
 		last = hostLogIndex(t, rows, last, map[string]any{"msg": "host signal", "signal": cause, "action": action, "path": path})
 	}
 	if left > last {
@@ -207,9 +202,6 @@ func checkHostShutdownSummary(t *testing.T, rows []map[string]any, last int, sig
 	if cause == "" {
 		cause = "interrupt"
 	}
-	if signal == "halt" {
-		result = "restart"
-	}
 	if bad {
 		result = "failure"
 	}
@@ -223,7 +215,7 @@ func checkHostShutdownSummary(t *testing.T, rows []map[string]any, last int, sig
 	if bad {
 		level = "WARN"
 	}
-	last = hostLogIndex(t, rows, last, map[string]any{"msg": "host shutdown", "level": level, "cause": cause, "halted": signal == "halt", "stop_seen": signal == "stop", "pending": pending, "switching": decided, "candidate": candidate, "result": result})
+	last = hostLogIndex(t, rows, last, map[string]any{"msg": "host shutdown", "level": level, "cause": cause, "stop_seen": signal == "stop", "pending": pending, "switching": decided, "candidate": candidate, "result": result})
 	if (rows[last]["cleanup_error"] != nil) != bad || rows[last]["error"] == nil {
 		t.Fatal("shutdown lost original or cleanup error", rows[last])
 	}
@@ -274,7 +266,7 @@ func caseHostShutdownLog(t *testing.T) {
 }
 
 func caseHostSignalLog(t *testing.T) {
-	for _, signal := range []string{"stop", "halt", "quota", "interrupt"} {
+	for _, signal := range []string{"stop", "quota", "interrupt"} {
 		t.Run(signal, func(t *testing.T) {
 			testHome(t)
 			root, err := engineRoot()
@@ -295,7 +287,7 @@ func caseHostSignalLog(t *testing.T) {
 			if signal != "interrupt" {
 				path = runtimePath(root, signal)
 			}
-			if signal == "halt" || signal == "quota" {
+			if signal == "quota" {
 				action, count = "consumed", 2
 			}
 			rows := logs.records(t)
@@ -360,17 +352,6 @@ func hostSendShutdown(t *testing.T, signal string, cancel context.CancelFunc) {
 		cancel()
 		return
 	}
-	if signal == "stop" {
-		designOK(t, writeRuntimeSignal("", signal))
-		connectProjectWake("", "")
-		return
-	}
-	project, s := projectStore(t)
-	_, err := s.SetRunControl(contractContext(t), store.RunControl{Mode: store.ControlRunning}, nil)
-	designOK(t, err)
-	result, err := controlRun(contractContext(t), s, project, "", "halt", "")
-	designOK(t, err)
-	if result.Child != os.Getpid() || result.Control.Mode != store.ControlStopped {
-		t.Fatal("contract zero halt did not reach the home child", result)
-	}
+	designOK(t, writeRuntimeSignal("", signal))
+	connectProjectWake("", "")
 }

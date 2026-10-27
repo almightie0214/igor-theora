@@ -98,14 +98,6 @@ func statusExecution(ctx context.Context, s *store.Store, args []string, out io.
 	if err != nil {
 		return err
 	}
-	if c.Contract != 1 {
-		ctl, err := s.RunControl(ctx)
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintln(out, controlLine(ctl))
-		return err
-	}
 	_, rows, _, err := consoleTasks(ctx, s)
 	if err != nil {
 		return err
@@ -115,7 +107,10 @@ func statusExecution(ctx context.Context, s *store.Store, args []string, out io.
 		if row["closed"] == true || len(args) > 0 && row["goal"] != args[0] {
 			continue
 		}
-		state := row["execution"].(consoleRow)
+		state, ok := row["execution"].(consoleRow)
+		if !ok {
+			continue
+		}
 		counts[fmt.Sprint(state["state"])]++
 		if state["active"] == true {
 			counts["running"]++

@@ -27,7 +27,6 @@ type childSignals struct {
 	store         *store.Store
 	query         func(context.Context, string) (codex.Quota, error)
 	done          chan struct{}
-	halted        bool
 	stopSeen      bool
 	interrupted   bool
 	replaceSeen   bool
@@ -44,15 +43,6 @@ type childSignals struct {
 
 type pollRequests struct{ all, hive bool }
 
-func (s *childSignals) isHalted() bool {
-	if s == nil {
-		return false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.halted
-}
-
 func (s *childSignals) cause() string {
 	if s == nil {
 		return ""
@@ -60,8 +50,6 @@ func (s *childSignals) cause() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
-	case s.halted:
-		return "halt"
 	case s.stopSeen:
 		return "stop"
 	case s.interrupted:
@@ -108,12 +96,6 @@ func (s *childSignals) takeReplace() bool {
 func (s *childSignals) control() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := os.Remove(runtimePath(s.project, "halt")); err == nil {
-		s.logSignal("halt", "consumed", runtimePath(s.project, "halt"))
-		s.halted = true
-		s.cancel()
-		return true
-	}
 	if _, err := os.Stat(runtimePath(s.project, "stop")); err == nil {
 		if !s.stopSeen {
 			s.logSignal("stop", "seen", runtimePath(s.project, "stop"))
