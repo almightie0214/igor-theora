@@ -213,12 +213,14 @@ SaveRole·SaveShownModels·SaveJudge·SaveRetro·SaveLimits·SaveChatMinutes·�
 
 일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. 프로젝트 설정 파일 변경은 호스트가 그 프로젝트를 기존 `leave` 경로로 내보내 worker 합류·Store 닫기를 마친 뒤 다음 갱신에 새 설정으로 다시 참가시킨다. 호스트는 참가 때 읽은 프로젝트 설정 바이트를 기억하고 갱신마다 비교하며 읽기 실패도 변경으로 본다. 목록 제거 직후 재추가를 호스트가 관찰하지 못해도 통합 브랜치 등 참가 설정이 오래 남지 않게 하기 위해서다. judge 변경은 다음 판정 호출부터, models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. `cache.chat_minutes`는 run snapshot이 아니라 deps의 현재 설정 함수 `ChatKeepMinutes()`로 읽으므로 다음 대화방 캐시 유지 worker 시작부터 새 값을 쓴다. 이미 시작한 worker의 끝 시각은 바꾸지 않는다. 대화방 worker는 다음 턴 문맥 결정 전과 엔진 종료 때 cancel·join하며 교체 대기의 활성 읽기 작업에는 세지 않는다(§15·§20.3). Claude 요청 TTL은 설정과 무관하게 `5m`이고 다른 provider 요청은 TTL이 없다. 홈 역할 다시 읽기의 변경 판정은 홈 `theora.json` bytes의 hash와 읽을 수 있는 연결 계정이 있는 provider 이름 집합을 함께 본다. 따라서 설정 파일을 바꾸지 않은 로그인·로그아웃도 역할을 다시 풀며, 네 필수 역할이 모두 실행 가능해지면 다음 admission부터 새 run을 시작한다. 미설정 역할이 있어도 엔진은 시작하고 이미 열린 run은 건드리지 않으며 `setup_needed`로 빠진 역할을 안내한다. 인증 멈춤은 해당 provider 자격 파일 시각이 바뀔 때만 풀리며 설정 변경만으로는 풀리지 않는다(§8.6·§15.5). 한 판본의 bytes를 그대로 파싱에 넘겨 읽은 판본과 검증하는 판본이 다르지 않게 한다. 프로젝트 파일은 별도 참가 수명에 묶여 있으며 홈 일반 설정을 프로젝트마다 다시 풀지 않는다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
 
-일반 설정과 다른 수명·비밀을 가진 파일은 분리한다. 아래 절대 홈 경로를 적은 언어 파일 외에는 모두 `~/.theora/config/` 아래다.
+일반 설정과 다른 수명·비밀을 가진 파일은 분리한다. 아래 절대 홈 경로를 적은 파일 외에는 모두 `~/.theora/config/` 아래다.
 
 | 파일 | 소유 규칙 |
 | --- | --- |
 | `<provider>-auth*.json`, accounts.json, credits.json | 인증·계정·요청별 순서와 구독 크레딧, §8 |
 | telegram.json | 알림 연결 자격, §13·[§19](19-notify.md) |
+| push.json | VAPID 개인 키와 origin별 구독 id·endpoint·시작 journal 번호. 자격 자료이며 공개 키와 해당 기기 id만 응답한다(§13·§19.10). |
+| `~/.theora/data/push.json` | 단조 증가 번호·사건 중복 방지 집합·journal·기기별 발신 위치. 조회 위치는 별도다(§19.10). |
 | typesafe-auth.json, judge.json | 판정마다 읽는 키·토글, §11.4·§13 |
 | mcp.json | MCP 서버·토큰·환경·도구 선언, §13·§7 |
 | design-model.json | 사람이 마지막으로 고른 대화 모델의 provider·model·effort·service_tier 하나(빈 tier 생략). 창은 저장하지 않고 읽을 때 계산한다. §20.2·§20.10 |
