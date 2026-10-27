@@ -133,9 +133,6 @@ func (e *Engine) startAncillary(ctx context.Context) error {
 	if err := e.startDesigner(ctx); err != nil {
 		return err
 	}
-	if !e.ctl.ancillary() {
-		return nil
-	}
 	for _, start := range []func(context.Context) error{e.startRetro, e.startCheck, e.startGrade, e.startWiki, e.startMaestro} {
 		if err := start(ctx); err != nil {
 			return err
@@ -299,7 +296,7 @@ func (e *Engine) startEligible(ctx context.Context, r graph.TaskRef, selection b
 		return task, false, err
 	}
 	key := taskKey{r.GoalID, r.ID}
-	allowed := task.Status == graph.ReadyStatus || (e.ctl.execution && task.Status == graph.Paused) ||
+	allowed := task.Status == graph.ReadyStatus || task.Status == graph.Paused ||
 		(task.Status == graph.Running && e.continued[key] != nil)
 	return task, allowed && e.active[key] == nil, nil
 }

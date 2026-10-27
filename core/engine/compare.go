@@ -211,7 +211,7 @@ func (e *Engine) startCandidates(ctx context.Context, ready, candidates []graph.
 			continue
 		}
 		start := e.start
-		if e.ctl.execution && group[0].Pair != "" {
+		if group[0].Pair != "" {
 			selected, err := e.executionGroup(ctx, group)
 			if err != nil {
 				return err

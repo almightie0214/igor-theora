@@ -1,8 +1,17 @@
 package gate
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestGateOutput(t *testing.T) {
@@ -34,7 +43,151 @@ func TestGateOutput(t *testing.T) {
 	}
 }
 
+type testClock struct {
+	mu    sync.Mutex
+	now   time.Time
+	calls chan time.Duration
+	wakes chan context.CancelFunc
+	reads chan struct{}
+	ended chan struct{}
+}
+
+func newTestClock() *testClock {
+	return &testClock{now: time.Unix(1, 0), calls: make(chan time.Duration, 8), wakes: make(chan context.CancelFunc, 8), reads: make(chan struct{}, 8), ended: make(chan struct{}, 8)}
+}
+
+func (c *testClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	select {
+	case c.reads <- struct{}{}:
+	default:
+	}
+	return c.now
+}
+
+func (c *testClock) WithTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	c.wakes <- cancel
+	c.calls <- d
+	return ctx, func() { cancel(); c.ended <- struct{}{} }
+}
+
+func (c *testClock) advance(d time.Duration) {
+	c.mu.Lock()
+	c.now = c.now.Add(d)
+	c.mu.Unlock()
+}
+
+func checkEmptyIdleWrite(t *testing.T) {
+	ctx, stop := processContext(t)
+	defer stop()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	clock := newTestClock()
+	watch := startIdle(ctx, 10*time.Second, clock, cancel)
+	defer watch.close()
+	<-clock.calls
+	fire := <-clock.wakes
+	clock.advance(9 * time.Second)
+	out := cappedOutput{limit: 1, idle: watch}
+	if n, err := out.Write(nil); n != 0 || err != nil {
+		t.Fatalf("empty write = %d, %v", n, err)
+	}
+	clock.advance(time.Second)
+	fire()
+	<-ctx.Done()
+	if !errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
+		t.Fatalf("cause=%v", context.Cause(ctx))
+	}
+}
+
+func checkIdleActivity(t *testing.T, ctx context.Context, conn net.Conn, clock *testClock, fire context.CancelFunc, mode string) {
+	stream, count := mode, 1
+	if mode == "capped" {
+		stream, count = "stdout", 2
+		clock.advance(time.Second)
+	} else {
+		clock.advance(9 * time.Second)
+	}
+	for i := 0; i < count; i++ {
+		if i == 1 {
+			clock.advance(8 * time.Second)
+		}
+		if _, err := fmt.Fprintln(conn, stream); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-clock.reads:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	clock.advance(time.Second)
+	fire()
+	select {
+	case d := <-clock.calls:
+		if d != 9*time.Second {
+			t.Fatalf("remaining=%v", d)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	<-clock.wakes
+	<-clock.ended
+}
+
+func checkIdleResult(t *testing.T, mode string, err error) {
+	if mode == "silent" {
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("idle error=%v", err)
+		}
+	} else if mode == "cancel" {
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancel error=%v", err)
+		}
+	} else if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkTaskValues(t *testing.T, data []byte, root, mode string) {
+	var entries []string
+	if err := json.Unmarshal(data, &entries); err != nil {
+		t.Fatal(err)
+	}
+	values := map[string]string{}
+	for _, entry := range entries {
+		k, v, _ := strings.Cut(entry, "=")
+		values[strings.ToUpper(k)] = v
+	}
+	for _, key := range []string{"GH_TOKEN", "GITHUB_TOKEN"} {
+		if _, ok := values[key]; ok {
+			t.Errorf("%s inherited", key)
+		}
+	}
+	if mode == "normal" {
+		if _, ok := values["GIT_CONFIG_COUNT"]; ok {
+			t.Fatal("unexpected task environment")
+		}
+		return
+	}
+	for key, want := range map[string]string{"GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "credential.helper", "GIT_CONFIG_VALUE_0": ""} {
+		if v, ok := values[key]; !ok || v != want {
+			t.Errorf("%s=%q present=%v", key, v, ok)
+		}
+	}
+	dir := values["GH_CONFIG_DIR"]
+	if filepath.Dir(dir) != root {
+		t.Errorf("gh directory %q outside %q", dir, root)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("gh directory not removed: %v", err)
+	}
+}
+
 func TestGateEnvironment(t *testing.T) {
+	t.Run("task command", checkTaskEnvironment)
 	for _, tc := range []struct {
 		name, names string
 		allowed     bool

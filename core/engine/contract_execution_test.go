@@ -17,6 +17,28 @@ import (
 	"time"
 )
 
+func controlTasks(ids ...string) []graph.Task {
+	var tasks []graph.Task
+	for _, id := range ids {
+		tasks = append(tasks, graph.Task{ID: id, Touches: []string{id + ".txt"}})
+	}
+	return tasks
+}
+
+func holdControlTask(f *fixture, id string) (<-chan struct{}, chan<- struct{}) {
+	entered, release := make(chan struct{}, 4), make(chan struct{})
+	f.provider.set(id+"/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		entered <- struct{}{}
+		select {
+		case <-release:
+			return writeSubmit(id+".txt", "controlled\n"), nil
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		}
+	})
+	return entered, release
+}
+
 func caseExecutionAdmission(t *testing.T) {
 	t.Parallel()
 	t.Run("G5 then project with slots touches and dependencies", testExecutionOrder)
@@ -30,10 +52,10 @@ func caseExecutionAdmission(t *testing.T) {
 func testExecutionOrder(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
+	clearSelection(t, f)
 	addExecutionGoal(t, f, "g2", controlTasks("later"), nil)
 	addExecutionGoal(t, f, "g5", []graph.Task{{ID: "first", Touches: []string{"same.txt"}}, {ID: "next", Touches: []string{"next.txt"}}}, []graph.Edge{{From: "first", To: "next"}})
 	addExecutionGoal(t, f, "g6", []graph.Task{{ID: "overlap", Touches: []string{"same.txt"}}}, nil)
-	activateExecution(t, f)
 	selectExecution(t, f, "goal", "start", "g5")
 	selectExecution(t, f, "project", "start", "")
 	first, release := holdControlTask(f, "first")
@@ -82,7 +104,9 @@ func testExecutionPaused(t *testing.T) {
 	if err := f.e.collect(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	activateExecution(t, f)
+	clearSelection(t, f)
+	// An older running attempt may predate stored request ordering.
+	executionSQL(t, f, "UPDATE goals SET first_request_order=0 WHERE id='g1'")
 
 	f.transition("old", graph.Event{Kind: graph.AttemptStarted})
 	a, err := f.e.restartAttempt(f.ctx, f.task("old"))
@@ -134,7 +158,7 @@ func testExecutionContinued(t *testing.T, higherRank bool) {
 	if err := f.e.collect(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	activateExecution(t, f)
+	clearSelection(t, f)
 	f.transition("old", graph.Event{Kind: graph.AttemptStarted})
 	a, err := f.e.restartAttempt(f.ctx, f.task("old"))
 	if err != nil || a == nil {
@@ -170,7 +194,7 @@ func testExecutionContinued(t *testing.T, higherRank bool) {
 func testExecutionOlderPaused(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, controlTasks("old"), nil)
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "goal", "start", "g1")
 	entered, _ := holdControlTask(f, "old")
 	f.tick()
@@ -201,7 +225,7 @@ func testExecutionActive(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, controlTasks("active"), nil)
 	addExecutionGoal(t, f, "g5", controlTasks("selected"), nil)
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "goal", "start", "g5")
 	selectExecution(t, f, "goal", "stop", "g5")
 	selectExecution(t, f, "goal", "start", "g1")
@@ -218,8 +242,10 @@ func testExecutionActive(t *testing.T) {
 	}
 }
 
-func activateExecution(t *testing.T, f *fixture) {
-	executionSQL(t, f, "INSERT INTO run_control(id,mode,execution_contract) VALUES(1,'stopped',1) ON CONFLICT(id) DO UPDATE SET execution_contract=1")
+func clearSelection(t *testing.T, f *fixture) {
+	if _, err := f.db.ResetExecution(f.ctx); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func selectExecution(t *testing.T, f *fixture, scope, action, target string) {
@@ -321,7 +347,7 @@ func caseSharedSlotReservations(t *testing.T) {
 	})
 	t.Run("selection change returns unused reservation", func(t *testing.T) {
 		f := newFixture(t, oneTask(), nil)
-		activateExecution(t, f)
+		clearSelection(t, f)
 		selectExecution(t, f, "project", "start", "")
 		book := &slotBook{limit: 1, afterTake: func() { selectExecution(t, f, "project", "stop", "") }}
 		f.e.deps.Slots = book
@@ -488,7 +514,7 @@ func checkProjectLeave(t *testing.T, run bool) {
 
 func testSharedConvergence(t *testing.T) {
 	f := newFixture(t, controlTasks("a", "b"), nil)
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "goal", "start", "g1")
 	book := &slotBook{limit: 2}
 	f.e.deps.Slots = book

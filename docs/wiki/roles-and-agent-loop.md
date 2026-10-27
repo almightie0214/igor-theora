@@ -23,7 +23,7 @@ description: 설정 역할과 계약 파일의 출처·조립, 모델 루프와 
 
 ## 계약 조립
 
-역할 일·판단 기준·제출 형식은 `roles/<role>/agent.md`, 저장소 전용 규칙은 `theora.md`, 도구 설명은 `roles/tools.md`와 `roles/<role>/tools.md`, 상황별 절차는 `skills/*.md`다. 프로젝트의 `.theora/AGENTS.md`와 `.theora/roles/<role>/`가 있으면 Theora 것을 **디렉터리 전체**로 대체하고, 대상 저장소 루트의 `AGENTS.md`는 지시로 읽지 않는다. 존재하는데 읽을 수 없는 프로젝트 계약은 다른 출처로 물러나지 않고 run을 시작하지 않는다. agent.md는 4,000 rune 미만이면 시작 오류이고 64 KiB 상한이다 (`core/agent/skills.go`의 계약 읽기가 `role contract unreadable` 오류를 내며, 길이 하한·상한의 정본은 §12.1이다. 상한 검사 위치는 확인하지 않았다). 비교 arm의 `contracts`는 digest로 복사해 역할 폴더 선택에만 적용한다 ([[compare-ab]]). tool은 엔진 소유라 프로젝트·arm 계약이 권한을 바꿀 수 없다.
+역할 일·판단 기준·제출 형식은 `roles/<role>/agent.md`, 저장소 전용 규칙은 `theora.md`, 도구 설명은 `roles/tools.md`와 `roles/<role>/tools.md`, 상황별 절차는 `skills/*.md`다. 프로젝트의 `.theora/AGENTS.md`와 `.theora/roles/<role>/`가 있으면 Theora 것을 **디렉터리 전체**로 대체하고, 대상 저장소 루트의 `AGENTS.md`는 지시로 읽지 않는다. 존재하는데 읽을 수 없는 프로젝트 계약은 다른 출처로 물러나지 않고 run을 시작하지 않는다. agent.md는 4,000 rune 미만이면 시작 오류이고 64 KiB 상한이다 (`core/agent/skills.go`의 계약 읽기가 `role contract unreadable` 오류를 내며, 길이 하한·상한의 정본은 §12.1이다. 상한 검사 위치는 확인하지 않았다). 비교 arm의 `contracts`는 digest로 복사해 역할 폴더 선택에만 적용한다 ([[compare-ab]]). tool은 엔진 소유라 프로젝트·arm 계약이 권한을 바꿀 수 없다. 설계자의 저장소 규칙 `roles/designer/theora.md`는 일반 Task의 예산 파일 수정·상한 증액 나열을 금지하되, 사용자가 예산 체계 폐지를 명시적으로 요청한 Goal에는 삭제와 소비·강제 경로 제거를 함께 설계하는 좁은 예외를 둔다 ([[gate-and-quality-rules]]).
 
 implementer·reviewer·cause·maestro·designer 계약에는 `docs/wiki/index.md`가 있으면 판단 전에 `read_file`로 읽고 관련 링크를 따라가며, 코드와 다르면 코드가 맞고 위키는 고치지 않는다는 문단이 있다 ([[project-wiki]]).
 

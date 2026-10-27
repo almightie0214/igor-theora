@@ -19,7 +19,7 @@
 | `running` | 양의 attempt가 진행 중이다. 세부 stage는 run에 있다. |
 | `done` | `merged_commit`이 있다. 보통 Task는 main에 게시된 결과, Goal review pass는 리뷰 완료 시점의 통합 head, 비교 Task는 main에 게시하지 않은 리뷰 통과 candidate다. |
 | `blocked` | `blocked_reason`이 있다. 답·승인·retry처럼 그 원인에 맞는 동작이 필요하다. |
-| `paused` | 계약 1에서 실제 사용자 중단·정리를 확인하고 자료를 유지하며 대기한다. 단순 선택 해제와 다르다. |
+| `paused` | 실제 사용자 중단·정리를 확인하고 자료를 유지하며 대기한다. 단순 선택 해제와 다르다. |
 
 다음 표와 달리 상태를 직접 바꾸지 않는다. 의존 완료와 게시 확인 같은 외부 조건은 호출자가 확인한다.
 
@@ -35,10 +35,10 @@
 | blocked | ready | 의존이 완료된 `Retry`(Task 범위 `restart`의 막힌 대상 포함), 또는 원인이 맞는 `Answer`·`BudgetGrant` |
 | blocked | pending | `Retry`(Task 범위 `restart`의 막힌 대상 포함)인데 done이 아닌 선행이 있음 |
 | pending·ready·blocked·paused | blocked | `Close`, reason `closed: <사유>`, attempt 유지 |
-| running | paused | 계약 1 `UserStopped`, 실제 종료·정리 확인, attempt 유지 |
-| ready | paused | 계약 1의 attempt 0 `goal-review`가 실행 중인 별도 run을 소유하고 중단·정리 확인 |
-| paused | running | 계약 1 `ExecutionStarted`, 의존 완료, 기존 양의 attempt로 실제 재시작 |
-| paused | ready | 계약 1의 attempt 0 `goal-review` 재시작, 별도 리뷰 경로 유지 |
+| running | paused | `UserStopped`, 실제 종료·정리 확인, attempt 유지 |
+| ready | paused | attempt 0 `goal-review`가 실행 중인 별도 run을 소유하고 중단·정리 확인 |
+| paused | running | `ExecutionStarted`, 의존 완료, 기존 양의 attempt로 실제 재시작 |
+| paused | ready | attempt 0 `goal-review` 재시작, 별도 리뷰 경로 유지 |
 
 최초 `AttemptStarted`만 attempt 0을 1로 만든다. 소모 실패는 상한 미만이면 다음 attempt 번호로 올리고, 상한에서는 그 번호로 blocked가 된다. `Retry`는 0으로 돌리고 `Answer`·`BudgetGrant`·reset은 유지한다. `Answer`는 `needs_input: ` blocked에만, `BudgetGrant`는 `budget_exhausted: `·`line_budget: ` blocked에만 허용한다. 빈 질문·빈 merge commit·알 수 없는 failure는 거부한다. `Transition`은 상태뿐 아니라 결과 attempt·reason·merged commit을 함께 반환하므로 store에 별도 전이 계산을 두지 않는다.
 
@@ -116,7 +116,7 @@ commit 직후 main head가 base와 다르면 먼저 `capture_sync{from,to,candid
 
 reviewer는 읽기 전용 tool로 `base_commit..candidate_commit`을 보고 `submit_review`로 끝낸다. `changes_requested`면 같은 implementer 대화에 findings를 붙여 fix round로 간다. implementer는 각 finding을 고치거나 근거와 함께 거절하고 `submit.dispositions`에 모든 번호를 정확히 한 번씩 보고한다. 다음 review는 새 대화로 이전 findings·dispositions를 받아 해결 여부부터 본다. 보통 round 상한이면 `review_rejected`다. pass면 merge로 간다. 비교 Task는 merge run 없이 candidate를 `refs/theora-compare/<goal>/<task>`에 먼저 기록한 뒤 `ReviewPassed`로 done 처리한다. ref 쓰기 실패는 완료를 막으며, 완료 뒤 Task worktree·브랜치가 정리되어도 ref는 지우지 않는다. 같은 Task의 새 attempt는 ref를 새 통과 candidate로 덮어쓴다. 심판 사슬은 arm의 리뷰 통과와 완료 판정에는 쓰지 않는다.
 
-메타에 grader가 있는 done 비교 Task는 별도 측정 run `grade`로 판정한다. 현재 attempt에 성공한 grade가 없고 interrupted가 아닌 실패가 2개 미만이면 대기한다. ancillary 허용·provider 시작 조건에서 한 번에 하나를 Task 슬롯 밖 background job으로 실행한다. 보존 ref가 Task의 merged_commit과 일치할 때만 `.theora/worktrees/grade`에 그 candidate를 detached로 펼치며, ref가 없거나 다르면 실패로 기록하고 다시 대기하지 않는다. 다른 실행 실패는 최대 두 번 시도하고 interrupted는 실패 횟수에 넣지 않는다.
+메타에 grader가 있는 done 비교 Task는 별도 측정 run `grade`로 판정한다. 현재 attempt에 성공한 grade가 없고 interrupted가 아닌 실패가 2개 미만이면 대기한다. provider 시작 조건에서 한 번에 하나를 Task 슬롯 밖 background job으로 실행한다. 보존 ref가 Task의 merged_commit과 일치할 때만 `.theora/worktrees/grade`에 그 candidate를 detached로 펼치며, ref가 없거나 다르면 실패로 기록하고 다시 대기하지 않는다. 다른 실행 실패는 최대 두 번 시도하고 interrupted는 실패 횟수에 넣지 않는다.
 
 심판은 메타 grader 모델·fallback과 실행 설정의 reviewer 계약을 쓴다. arm 계약·without 없이 round 1 리뷰와 같은 Task·base..candidate·검사 근거·구현 주장을 주되 이전 findings·dispositions·원인 판정은 주지 않는다. `submit_review` 결과의 pass와 changes_requested 모두 성공한 측정이며 결과에 Git numstat의 추가+삭제 줄 합 `lines`를 기록한다(이진 파일은 줄 수 없음). grade의 실패·취소·재시작은 arm의 상태·attempt·결과·비용·시간을 바꾸지 않는다. 심판 비용은 일반 usage·model_usage에는 들고 arm 장부에는 별도 Grade로 기록하며 Jev judge_usage·retro 지표·현재 Task stage·issue 알림에서는 제외한다. 인증 거부는 착륙 확인과 같은 일시정지를 하되 실제 grader 모델 사슬을 따른다.
 
@@ -184,7 +184,7 @@ run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejec
 
 - 새 attempt는 `max_parallel_tasks`를 넘겨 시작하지 않는다 (§11). `Deps.Slots`가 있으면 `Available()`이 돌려주는 이 프로젝트의 한도(합친 한도에서 다른 프로젝트 점유를 뺀 값)를 admission에 쓴다. 실제 dispatch 직전에 `Take(n)`으로 그룹 전체를 한꺼번에 얻고, 거부되면 그 그룹은 시작하지 않는다. 비교 그룹의 일부만 자리를 얻지 않는다. 띄우지 못한 예약은 즉시, 띄운 job의 자리는 worker가 종료할 때 `Give(n)`으로 돌려준다. 슬롯 공급자는 취득·반납을 mutex 아래 직렬화하고 반납 뒤 모든 프로젝트를 깨운다. nil이면 설정 한도만 쓰는 프로젝트 단독 동작이다. 수를 낮춰 이미 넘친 점유는 종료하면서 줄어들며, 낮추는 것만으로 멈추지 않는다. 같은 Task의 attempt를 동시에 둘 시작하지 않는다. implement·gate·review는 Task 간 병렬이고 merge만 전역 mutex로 직렬이다.
 - touches는 `\`를 `/`로 바꾸고 소문자화·clean한 경로의 양방향 포함으로 배제한다. 이 비교 안에서만 끝 `/`를 떼며, 루트는 전체 경로를 포함하고 나머지는 같거나 부모 경로 뒤 `/`로 이어진 자식만 포함한다. 파일 이름이 이어지는 다른 파일·디렉터리까지 잠그지 않기 위해서다. `limits.shared_paths`는 shared 경로가 선언을 포함할 때만 배타 경로에서 빼며, shared를 포함하는 넓은 선언은 남긴다. 선언이 전부 shared면 다른 Task를 막거나 막히지 않는다. 빈 touches가 저장된 Task는 혼자 실행한다. 새 Task의 touches는 필수다. 권한인 allowed·lane paths는 파일 묶음을 이름 접두로 허용하므로 정규화에서 끝 `/`를 보존한 이름 접두 판정을 쓴다. touches의 allowed 포함 검사·쓰기 허용·lane 겹침과 잠금·설계 리뷰의 관련 Task 판정도 이 이름 접두 관계를 쓴다. touches 배제는 스케줄링이지 쓰기 금지가 아니며 선언 밖 변경은 리뷰 입력에 표시한다.
-- 점유는 running Task에서 `continued`에만 있고 `active`에는 없는 멈춘 attempt를 뺀 것이다. active 없는 continued는 후보이지 점유가 아니다. 새 후보와 허용된 이어 가기는 정렬된 순서에서 실제 점유와 먼저 고른 후보의 touches를 기준으로 `Startable`이 고른다. 종료 중인 worker도 합류·수거 전까지 점유다. 빈자리 수는 `max(0, limit − 점유 수)`이며 점유가 한도 이상이면 새 Task는 기다린다. 계약 1의 순서는 §4.10, 계약 0의 순서는 그 소절을 따른다. 계약 1의 process continued는 같은 Goal 우선순위 안에서 새 후보보다 먼저 자리와 touches를 받는다. 선택된 paused는 새 후보보다 무조건 앞세우지 않는다. 반쯤 고친 worktree의 파일을 다른 Task가 먼저 고쳐 head sync와 충돌 round 비용이 생기는 것을 줄이기 위해서다.
+- 점유는 running Task에서 `continued`에만 있고 `active`에는 없는 멈춘 attempt를 뺀 것이다. active 없는 continued는 후보이지 점유가 아니다. 새 후보와 허용된 이어 가기는 정렬된 순서에서 실제 점유와 먼저 고른 후보의 touches를 기준으로 `Startable`이 고른다. 종료 중인 worker도 합류·수거 전까지 점유다. 빈자리 수는 `max(0, limit − 점유 수)`이며 점유가 한도 이상이면 새 Task는 기다린다. 순서는 §4.10을 따른다. process continued는 같은 Goal 우선순위 안에서 새 후보보다 먼저 자리와 touches를 받는다. 선택된 paused는 새 후보보다 무조건 앞세우지 않는다. 반쯤 고친 worktree의 파일을 다른 Task가 먼저 고쳐 head sync와 충돌 round 비용이 생기는 것을 줄이기 위해서다.
 - 비교 Task(`Compare != ""`, `Isolated`)는 touches 배제를 양방향으로 건너뛰되 같은 Task 중복은 금지한다. 같은 `Pair`의 ready arm은 남은 슬롯이 그 수 이상일 때 같은 Tick에 모두 dispatch한다. 부족하면 그 그룹을 건너뛰고 뒤 후보를 본다. ready arm 하나라도 실행 범위·선택에서 빠지면 그룹 전부 보류한다. running·done·blocked인 arm은 그 수에 세지 않아 다음 attempt가 홀로 시작할 수 있다. 비교 선택을 읽는 동안 generation이 바뀌면 그룹을 보류하며, 그룹 승인 뒤 arm 사이의 종료는 그 그룹을 일부만 시작시키지 않는다.
 
 우선순위는 빈자리의 후보 순서만 정한다. 높은 순위 후보가 점유의 touches에 막혀도 빈자리나 touches를 예약하지 않으므로 실행 가능한 독립 후보는 시작할 수 있다. 순위 변경·새 후보·병렬 수 감소는 진행 중인 implement와 gate·review·merge 또는 fix round를 취소하지 않는다. `Startable`의 목록은 슬롯으로 먼저 자르지 않고 빈자리 수와 함께 `startCandidates`에 넘겨 비교 그룹의 취득을 한 곳에서 처리한다.
@@ -194,14 +194,14 @@ run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejec
 1. 호스트가 전달한 공유 설정과 판본 읽기. 같은 판본은 엔진별로 재적용하지 않는다.
 2. `e.mu` 아래 최초 reset, designer 중단·Task 중단 처리, 완료 수집. 엔진이 정지 중이면 새 worker를 시작하지 않고 여기서 끝낸다.
 3. 회고 카드 동기화 시작, 실행 제어 읽기 뒤 Task 캐시 유지 worker를 저장 상태로 맞추고(§4.3-2), 로컬 main 전진, 설계 발행, 위키 게시, 재빌드·교체 판정, curator 확인을 한다. 같은 Tick에서 시작한 빌드도 curate 시작을 미루며 빌드·교체 대기 중에는 curate 알림만 남긴다. 교체가 결정되면 curator를 확인하지 않고 재시작 reset의 알림으로 남은 쌍을 다시 본다. 교체 대기 중이면 designer만 시작하고 admission을 하지 않는다.
-4. ready 계산, Goal review 처리·시작. `canStart`가 참이면 brief → designer → (ancillary 허용 시) retro → check → grade → wiki → Maestro를 확인하고 빈 슬롯만큼 attempt를 시작한다.
+4. ready 계산, Goal review 처리·시작. `canStart`가 참이면 brief → designer → retro → check → grade → wiki → Maestro를 확인하고 빈 슬롯만큼 attempt를 시작한다.
 5. 승인된 명령을 확인한다. 정상 Tick 종료 시 다음 회고 시각을 예약한다.
 
 백그라운드 슬롯은 brief·cardSync·retro·check·grade·wiki·maestro·approved·goalReview·curator와 설계 대화별 designer다. 고정 칸은 `backgroundSlots` 한 목록에서 완료 수거·종료 취소와 합류·교체 대기 조회에 공급하며, curator를 교체에서 기다리지 않는 정책은 별도로 유지한다. Task 슬롯을 쓰지 않으며 역할별 시작 정책은 §12·§20을 따른다. brief는 한 번에 하나, 가장 오래된 미완료 요청부터이며 예약 Goal `theora-briefer`의 stage `brief`, attempt 0을 쓴다. Maestro는 한 번에 하나, stage `maestro`, 대상 Task의 현재 attempt와 그 Task의 n번째 Maestro round를 쓴다.
 
 Tick이 `e.mu` 아래 슬롯 생성·수집을 소유한다. `startBackground`는 메타·슬롯을 공개한 뒤 worker를 시작하고 worker는 완료 값을 보내고 wake할 뿐이다. 완료 수집은 attempt → brief → cardSync → retro → check → grade → wiki → maestro → approved → goalReview → curator → 대화별 designer 순이며 첫 오류에서 멈춘다. 완료 값은 한 번 소비한다. poll이 있는 Goal review는 Task 마무리 확인 실패 시 결과를 되돌려 소유권을 유지한다. `waitBackground`는 받은 완료 값을 채널에 돌려놓아 마지막 수집에 남긴다. 대기 상한 30초 초과 오류는 `read job shutdown exceeded 30s`다.
 
-승인된 명령은 admission 뒤 승인됐고 결과 없는 요청의 첫 항목 하나를 시작한다. Task 슬롯·실행 선택·mode·provider 상태와 무관하되 교체 대기나 엔진 정지 중에는 시작하지 않는다. 실행 직전 요청의 유효성을 다시 검사한다. 정지·교체 대기의 읽기 작업에 포함되며, 결과 저장 전에 엔진이 끊기면 다시 실행될 수 있다. 승인·출력·보안 계약은 §12·§13을 참고한다.
+승인된 명령은 admission 뒤 승인됐고 결과 없는 요청의 첫 항목 하나를 시작한다. Task 슬롯·실행 선택·provider 상태와 무관하되 교체 대기나 엔진 정지 중에는 시작하지 않는다. 실행 직전 요청의 유효성을 다시 검사한다. 정지·교체 대기의 읽기 작업에 포함되며, 결과 저장 전에 엔진이 끊기면 다시 실행될 수 있다. 승인·출력·보안 계약은 §12·§13을 참고한다.
 
 `touch_waits`는 admission 뒤 실제 점유와 시작한 후보를 active로, 시작하지 않은 후보를 waiting으로 나누어 `graph.TouchWaits`로 계산한다. shared·비교 배제도 위 규칙과 같다. run.state에는 바뀔 때만 쓰고 admission이 없던 Tick은 `{}`다. 엔진은 이 표시용 값을 판정 입력으로 읽지 않는다. issue 대기는 scheduler에 없다.
 
@@ -211,7 +211,7 @@ Tick이 `e.mu` 아래 슬롯 생성·수집을 소유한다. `startBackground`�
 
 시작 시 단 한 번 실행 기록과 worktree로 이어 갈 수 있는지 판정한다. upstream은 참가 시 완전성을 확인하고 캐시하며 재참가 때 다시 읽는다. 원격 설정이 없을 때의 로컬 bare origin 초기화와 부모 냉기동 경계는 §9·§15를 참고한다.
 
-reset은 슬롯 밖 열린 run을 정리하고 running Task의 열린 run 전부를 먼저 `interrupted`로 닫는다. merge 안의 gate run도 포함한다. 그 뒤 §4.7로 복원 가능한 Task는 running을 유지하고 기존 worktree·브랜치로 `continued`에 둔다. 복원 실패는 task·attempt·사유를 WARN으로 남겨 그 Task만 ready로 reset하며 attempt를 늘리지 않는다. worktree·브랜치는 지우지 않고 다음 prepare에 맡긴다. integration worktree는 다시 만든다. 계약 1 냉기동으로 paused가 된 비교의 열린 run도 interrupted로 닫아 provenance를 유지하고 비교 전용 시작을 기다린다.
+reset은 슬롯 밖 열린 run을 정리하고 running Task의 열린 run 전부를 먼저 `interrupted`로 닫는다. merge 안의 gate run도 포함한다. 그 뒤 §4.7로 복원 가능한 Task는 running을 유지하고 기존 worktree·브랜치로 `continued`에 둔다. 복원 실패는 task·attempt·사유를 WARN으로 남겨 그 Task만 ready로 reset하며 attempt를 늘리지 않는다. worktree·브랜치는 지우지 않고 다음 prepare에 맡긴다. integration worktree는 다시 만든다. 냉기동으로 paused가 된 비교의 열린 run도 interrupted로 닫아 provenance를 유지하고 비교 전용 시작을 기다린다.
 
 프로세스 교체는 작업의 실행 의도를 유지하는 재기동이고 사용자 종료의 paused 처리와 다르다 (§4.10). 복원된 Task도 실행 제어·의존·슬롯·touches를 통과해야 실제로 시작한다. reset 때 한도를 넘겨 일괄 재시작하지 않는다.
 
@@ -253,7 +253,7 @@ review 대화의 첫 item은 user message이며 `\nDiff: <base>..<candidate>\n`�
 
 run 순서 검사는 `captureWithoutGate`로 `gate: "absent"`가 저장된 capture → review를 round 1부터 허용한다. 표식 없는 gate 생략이나 근거 없는 merge 직행은 거부한다. worktree·소유 표식·브랜치 누락, event 파싱·run 순서 불일치로 복원할 수 없으면 시작 시에는 그 Task만 reset한다. 실행 중 ready 재진입의 provider·답 경로는 WARN 뒤 같은 attempt의 prepare로 간다. history는 provider 실패 run의 salvage를 전달하되 그 앞 실패 요약·gate 출력·findings를 provider 실패로 덮지 않는다.
 
-시작 밖에서도 같은 복원 함수를 쓴다: provider 실패 뒤 `providerEntry`, 답·한도 승인 뒤 `answeredImplement`·`budgetLimit`, interrupted merge의 `pendingMerge`, 코드 예산 승인 뒤 `grantedLinesEntry`, 계약 1 paused 재시작이다. `sameAsInterrupted`는 interrupted와 provider 실패를 같은 순서 검사 대상으로 받는다. 이들은 새 attempt를 강제로 만드는 경로가 아니다.
+시작 밖에서도 같은 복원 함수를 쓴다: provider 실패 뒤 `providerEntry`, 답·한도 승인 뒤 `answeredImplement`·`budgetLimit`, interrupted merge의 `pendingMerge`, 코드 예산 승인 뒤 `grantedLinesEntry`, paused 재시작이다. `sameAsInterrupted`는 interrupted와 provider 실패를 같은 순서 검사 대상으로 받는다. 이들은 새 attempt를 강제로 만드는 경로가 아니다.
 
 사람의 답을 기다리는 blocked Task도 §4.3-2 Task worker의 범위다. implementer의 `ask_user` 뒤 Maestro가 사람에게 넘겨도 같은 원본과 비용 누계로 유지하며, 답·한도 승인·line 승인 뒤 새 implement run을 연 직후 합류한다. Task 닫기·사용자 정지는 다음 tick에 합류하고 다시 시작하지 않는다. worker는 `readWorkersActive`에 들지 않아 엔진 교체 대기를 막지 않는다(§15).
 
@@ -325,7 +325,7 @@ gate·review·병합 tree 실패가 여는 보통 round는 `max_fix_rounds`에 �
 
 deps의 Task id는 같은 Goal, `<goal>/<task>`는 다른 Goal을 가리킨다. 자기 Goal을 긴 형식으로 쓰거나 slug·조각 수가 맞지 않으면 `deps_format`이다. edge는 `Edge{GoalID,FromGoal,From,To}`로, GoalID·To가 후행이고 FromGoal·From이 선행이다. 빈 FromGoal은 GoalID와 같다. 같은 Goal에서는 누락·자기 의존·중복·사이클을 검증하고 교차 edge는 store에서 등록된 비예약 선행 Task인지 검증한다. 없는 선행은 오타와 구별할 수 없으므로 부분 등록 없이 `missing_dependency`로 거부한다.
 
-같은 Goal·다른 Goal 모두 직접 선행 Task가 done이어야 준비된다. 없는 선행은 done으로 간주하지 않는다. 다른 독립 Task나 선행 Goal의 나머지 Task는 막지 않는다. closed 선행도 의존을 풀지 않으며 retry 뒤 done이 될 때까지 기다린다. `Ready`는 순수 계산으로 pending·ready 중 의존 완료를 고르고 seq → 의존 수 → Task id → Goal id 순으로 정렬한다. `DependenciesDone`이 pending→ready를 표현한다. 계약 1의 일반 admission에는 §4.10 요청 순서를 적용한다.
+같은 Goal·다른 Goal 모두 직접 선행 Task가 done이어야 준비된다. 없는 선행은 done으로 간주하지 않는다. 다른 독립 Task나 선행 Goal의 나머지 Task는 막지 않는다. closed 선행도 의존을 풀지 않으며 retry 뒤 done이 될 때까지 기다린다. `Ready`는 순수 계산으로 pending·ready 중 의존 완료를 고르고 seq → 의존 수 → Task id → Goal id 순으로 정렬한다. `DependenciesDone`이 pending→ready를 표현한다. 일반 admission에는 §4.10 요청 순서를 적용한다.
 
 `goal update`는 기존 deps를 지울 수 없다. 기존 pending·blocked Task(goal-review 제외)에만 선행 추가를 허용한다. 자동 Goal review edge와 새 Task의 edge도 포함해 최종 edge를 쓴 같은 transaction에서 선행 방향을 거슬러 Goal 경계를 넘는 사이클을 검사하며 오류면 모두 rollback한다. 선행 추가가 실행 선택 snapshot을 넓히지는 않는다. 저장소의 `Edges(goal)`는 양쪽 Goal 관련 edge를 돌려주므로 엔진이 전체 그래프를 합칠 때 `edge.GoalID == goal.ID`인 것만 취해 중복하지 않는다. 저장·CLI 표시는 §5·§10을 참고한다.
 
@@ -347,11 +347,11 @@ pass는 구현 attempt·worktree·merge 없이 현재 main head를 merged_commit
 
 ### 4.10 실행 제어 계약
 
-#### 계약 1: 저장된 실행 선택
+#### 저장된 실행 선택
 
-일반 Task의 실행 의도는 `Store.SelectExecution`과 같은 선택 쓰기 경계가 저장하고 엔진 admission이 읽는다. 조회·자동 자식 교체만으로 선택 집합을 넓히지 않으며 CLI 등록은 아래 자동시작 규칙을 따른다. 실행 전용 읽기는 일반 Goal·Task 조회와 분리해 지원 여부를 확인한다. 지원하지 않는 읽기 schema는 `ErrExecutionSchemaUnsupported`, 계약 1이 아닌 선택 쓰기는 `ErrExecutionContractInactive`다. Open 자체는 실행 계약을 활성화하지 않는다 (§5). 부모 냉기동·백업·원자적 활성화와 자동 교체는 §15를 참고한다.
+일반 Task의 실행 의도는 `Store.SelectExecution`과 같은 선택 쓰기 경계가 저장하고 엔진 admission이 읽는다. 조회·자동 자식 교체만으로 선택 집합을 넓히지 않으며 CLI 등록은 아래 자동시작 규칙을 따른다. 실행 전용 읽기는 일반 Goal·Task 조회와 분리해 지원 여부를 확인한다. 지원하지 않는 읽기 schema는 `ErrExecutionSchemaUnsupported`다. 쓰기 Open은 control 행 하나를 보장한다 (§5). 부모 냉기동·백업·원자적 활성화와 자동 교체는 §15를 참고한다.
 
-요청은 scope(project/goal/task), action(start/stop/restart), target(프로젝트면 빈 값, 그 밖에 Goal 또는 goal/task), ExpectedGeneration이다. `restart`는 Task 범위만 받으며 Goal·프로젝트 범위는 변경 없이 거부한다. writer transaction을 시작할 때 권한을 얻은 뒤 계약·generation·등록 snapshot을 읽고 범위·선행 closure·선택·Task generation·Goal 최초 요청 순서·프로젝트 종료의 auto OFF와 `restart` 대상의 필요한 `Retry`를 함께 commit한다. stale generation과 전이·기록·generation 쓰기를 포함한 모든 실패는 전부 rollback한다. `CheckExecution`은 같은 snapshot으로 검증만 하며 막힘·선택·기록을 바꾸지 않는다.
+요청은 scope(project/goal/task), action(start/stop/restart), target(프로젝트면 빈 값, 그 밖에 Goal 또는 goal/task), ExpectedGeneration이다. `restart`는 Task 범위만 받으며 Goal·프로젝트 범위는 변경 없이 거부한다. writer transaction을 시작할 때 권한을 얻은 뒤 generation·등록 snapshot을 읽고 범위·선행 closure·선택·Task generation·Goal 최초 요청 순서·프로젝트 종료의 auto OFF와 `restart` 대상의 필요한 `Retry`를 함께 commit한다. stale generation과 전이·기록·generation 쓰기를 포함한 모든 실패는 전부 rollback한다. `CheckExecution`은 같은 snapshot으로 검증만 하며 막힘·선택·기록을 바꾸지 않는다.
 
 - start와 Task 범위 restart는 요청 시점 범위의 일반 미완료 Task와 필요한 미완료 선행을 추가한다. stop은 지정 범위만 해제한다. 함께 켰던 선행이나 다른 후행을 자동으로 끄거나 다시 켜지 않는다. 비교·예약 내부 역할은 명시 target·선행 closure에서도 제외하며 done·closed를 되돌리지 않는다.
 - 전체 시작 뒤 개별 종료는 유지한다. 다시 전체 start를 명시하면 그 시점의 개별 종료 대상도 포함하는 새 snapshot이다. 이후 CLI 등록·goal-review 선행 추가는 이미 선택한 snapshot을 넓히지 않는다. 대화 등록은 아래 규칙으로 새 Task와 필요한 선행을 별도로 시작한다.
@@ -359,7 +359,7 @@ pass는 구현 attempt·worktree·merge 없이 현재 main head를 merged_commit
 - 최초 start·restart로 선택된 Goal에만 최초 요청 순서를 한 번 부여한다. 동시에 새로 선택한 여러 Goal은 Goal seq 순이다. 중복 시작·종료·재시작이나 같은 Goal의 나중 Task는 기존 순서를 유지한다.
 - 일반 후보는 Goal 우선순위가 있는 것부터 작은 순위 순으로, 같은 순위나 순위가 없으면 process continued 먼저 → 뒤쪽 사슬 길이가 큰 것 → Goal 최초 요청 순서 → Task seq 순으로 고른다. process continued는 running이고 `continued`에 있지만 active job이 없는 Task이며, 이 여부는 판단마다 메모리에서 계산하고 저장하지 않는다. paused는 이 키에 들지 않으며 더 높은 순위의 새 후보는 process continued보다 먼저 고른다. 사슬 길이는 끝나지 않은 후행으로 이어지는 가장 긴 경로의 Task 수이며 자기 자신은 세지 않고 다른 Goal의 후행도 포함한다. 끝나지 않은 Task는 done도 아니고 `closed: ` 사유의 blocked도 아닌 Task다. 같은 순위와 이어 가기 여부 안에서 긴 사슬을 먼저 푸는 것은 전체 작업을 빨리 끝내기 위해서다. 소요 시간은 추정하지 않는다. 비교 후보는 일반 후보 뒤에 둔다.
 - 프로젝트별 Goal 우선순위 목록은 그 Goal의 끝나지 않은 Task와 끝나지 않은 전이 선행 전체에 순위를 준다. 공유 선행은 각 Goal 묶음에 모두 들며 실행 순위는 가장 높은 것을 받는다. 사용자가 고른 Goal을 먼저 끝내려면 다른 Goal의 선행도 먼저 풀어야 하기 때문이다. 순위는 실행 선택과 별개라 미선택 Task를 시작하지 않는다. 순서나 큐를 따로 저장하지 않고 자리 판단마다 현재 그래프·선택·목록에서 다시 계산하여 등록·추가·목록 변경을 반영한다. 선행이나 touches 대기 중인 앞 Goal 때문에 실행 가능한 독립적인 뒤 Goal까지 막지 않으며, 순위는 다음 빈자리의 시작 후보에만 적용한다 (§4.5).
-- `SetGoalPriority`는 선택 쓰기와 같은 writer transaction에서 계약·expected generation을 확인한다. 알려진 일반 미완료 Goal만 중복 없이 받아 전체 순위를 비운 뒤 목록 순서를 저장하고 generation을 한 번 올린다. 실패는 전부 rollback한다. Goal이 done·closed가 되는 Task 전이는 같은 transaction에서 양의 순위를 지우고 generation을 한 번 올린다. 순위를 바꾸는 모든 쓰기가 generation을 올리므로 엔진이 판단 중 목록 변경을 알아챌 수 있고, 닫은 Goal을 다시 열어도 옛 순위는 돌아오지 않는다.
+- `SetGoalPriority`는 선택 쓰기와 같은 writer transaction에서 expected generation을 확인한다. 알려진 일반 미완료 Goal만 중복 없이 받아 전체 순위를 비운 뒤 목록 순서를 저장하고 generation을 한 번 올린다. 실패는 전부 rollback한다. Goal이 done·closed가 되는 Task 전이는 같은 transaction에서 양의 순위를 지우고 generation을 한 번 올린다. 순위를 바꾸는 모든 쓰기가 generation을 올리므로 엔진이 판단 중 목록 변경을 알아챌 수 있고, 닫은 Goal을 다시 열어도 옛 순위는 돌아오지 않는다.
 - `start`·`stop`은 status·attempt·blocked reason·기록을 바꾸지 않는다. `restart`는 같은 transaction의 같은 snapshot에서 대상 하나가 closed가 아닌 blocked일 때만 기존 `Retry`를 적용한다. 의존이 완료됐으면 ready, 남았으면 pending으로 바꾸고 attempt는 0으로 돌리며 그 Task의 최근 run에 `operator_action{by:"human",action:"retry"}`를 남긴다(기록할 run이 없으면 note 없음). 막히지 않은 대상은 상태·attempt를 유지한 채 start와 같이 선택만 저장하고, 함께 선택하는 선행의 막힘은 풀지 않는다. closed 대상은 `ErrExecutionTargetEnded`로 거부한다. 막힘 해제와 시작 요청이 갈라지지 않게 하되 일반 일괄 시작이 막힘을 풀지는 않기 위한 구분이다. 어떤 선택 요청도 job을 만들지 않는다. `ExecutionCandidates`는 선택된 pending·ready·paused에 의존 완료 조건을 적용하는 순수 함수이며 blocked를 우회하지 않는다. paused는 실제 dispatch 때만 `ExecutionStarted`로 기존 attempt를 잇는다.
 
 사용자 종료는 선택 해제를 먼저 저장한 뒤 해당 job만 취소한다. worker 종료·그 run 임시 자료 정리를 확인할 때까지 running의 슬롯·touches를 유지한다. worktree·브랜치·대화·attempt·출력·사용량은 남기고 paused를 기록한다. 종료 도중 start는 최신 선택·generation만 기록하며 기존 job이 끝나기 전에 새 job을 띄우지 않는다. 늦은 lifecycle·run 결과는 선택·generation을 쓰지 않는다. 확정 게시가 있으면 done이며 게시 여부가 불명확하면 새 게시 없는 확인 경로로 판정하기 전까지 running과 자료를 유지한다. 중단·정리·기록 실패를 paused 성공으로 숨기지 않는다. 같은 프로세스의 paused 재시작은 §4.7을 재사용하며 전체 reset·integration 재생성·전체 임시 자료 삭제를 하지 않는다.
@@ -368,27 +368,8 @@ merge 중 정지 확인은 이미 영속화된 성공 결과가 있으면 그 co
 
 attempt 0 Goal review도 소유 Task의 선택을 수집 시 확인해 Task·Goal·프로젝트 종료에 포함한다. 취소된 리뷰는 snapshot 정리 뒤 소유한 열린 run을 확인하면서 paused 전이와 interrupted 종료를 한 transaction에 기록한다. 실패하면 슬롯과 열린 run을 유지한다. 저장된 PASS는 선택 해제·수집 경합·재기동에도 done으로 마치고, findings는 선택됐을 때 기존 수정 경로로 간다. paused attempt 0 재시작은 선택·의존·중복 run을 transaction에서 재검사해 ready와 새 Goal review run을 함께 만들며 일반 implement attempt·worktree를 만들지 않는다.
 
-자동시작은 `SetExecutionAutoStart`가 expected generation을 확인해 auto_start·명령 세대만 바꾼다. ON은 기존 Task를 소급 선택하지 않고 OFF는 기존 선택을 해제하지 않는다. 공개 AddGoal·AddGoalTx·UpdateGoal·UpdateGoalTx의 Task 삽입 transaction은 현재 auto를 읽어 새 일반 Task만 현재 세대로 선택하고 최초 Goal 순서를 부여한다. CLI·자동시작 등록은 선행·기존 Task·기존 goal-review의 선택을 넓히지 않고 Goal stopped 값으로 미래 등록을 막지 않는다. 대화 등록은 삽입 단계의 자동시작 선택 없이, Goal 쓰기와 같은 writer transaction 안에서 새 일반 Task(새 Goal의 자동 goal-review 포함)와 필요한 미완료 선행 closure를 Task 시작과 같은 선택 쓰기 한 번으로 시작한다. 자동시작 ON/OFF와 무관하게 명령 세대를 한 번 올리고 이번에 처음 선택된 Goal 전체에 Goal seq 순으로 최초 요청 순서를 부여하므로 선행이 미선택이라 멈추거나 자동시작에 따라 순서가 달라지지 않는다. 같은 id 갱신의 기존 Task·기존 goal-review는 새 Task의 선행일 때만 포함한다. 계약 0·예약 Goal·새 Task 없음이면 선택·세대를 바꾸지 않는다. 프로젝트 전체 종료는 선택 해제와 auto OFF를 함께 저장한다. 이후 전체 시작이 auto를 다시 켜지는 않는다.
+자동시작은 `SetExecutionAutoStart`가 expected generation을 확인해 auto_start·명령 세대만 바꾼다. ON은 기존 Task를 소급 선택하지 않고 OFF는 기존 선택을 해제하지 않는다. 공개 AddGoal·AddGoalTx·UpdateGoal·UpdateGoalTx의 Task 삽입 transaction은 현재 auto를 읽어 새 일반 Task만 현재 세대로 선택하고 최초 Goal 순서를 부여한다. CLI·자동시작 등록은 선행·기존 Task·기존 goal-review의 선택을 넓히지 않고 Goal stopped 값으로 미래 등록을 막지 않는다. 대화 등록은 삽입 단계의 자동시작 선택 없이, Goal 쓰기와 같은 writer transaction 안에서 새 일반 Task(새 Goal의 자동 goal-review 포함)와 필요한 미완료 선행 closure를 Task 시작과 같은 선택 쓰기 한 번으로 시작한다. 자동시작 ON/OFF와 무관하게 명령 세대를 한 번 올리고 이번에 처음 선택된 Goal 전체에 Goal seq 순으로 최초 요청 순서를 부여하므로 선행이 미선택이라 멈추거나 자동시작에 따라 순서가 달라지지 않는다. 같은 id 갱신의 기존 Task·기존 goal-review는 새 Task의 선행일 때만 포함한다. 예약 Goal·새 Task 없음이면 선택·세대를 바꾸지 않는다. 프로젝트 전체 종료는 선택 해제와 auto OFF를 함께 저장한다. 이후 전체 시작이 auto를 다시 켜지는 않는다.
 
 비교는 프로젝트 선택에서 제외하고 비교 전용 Goal 시작·종료 어댑터가 비교 Task의 별도 선택만 갱신한다. 새 비교는 미선택으로 등록하며 프로젝트 auto에 끌려가지 않는다. 비교 종료는 arm 선택을 해제하므로 실행 중·process continued arm도 일반 Task 종료와 같이 취소해 paused로 두며, 비교 시작이 같은 attempt를 잇는다. paused arm만 남으면 Goal 닫기가 가능하다. 비교 내부 순서·그룹 슬롯·격리 규칙은 §4.5와 같다. 비-Task 역할을 프로젝트 종료로 일괄 취소하지 않는다. Maestro·tell은 유지하며 독립된 answer·retry·grant는 lifecycle만 바꾸고 선택을 추가하지 않는다. Task 범위 `restart`는 막힌 대상의 `Retry`와 선택 저장을 함께 수행한다. 사용자 종료 뒤 ready가 되어도 미선택 일반 Task는 admission하지 않는다.
 
 구현 위치: `core/store/execution.go`·`execution_schema.go`·`goal_priority.go`·`goal_review.go`, `core/graph/execution.go`·`priority.go`, `core/engine/execution.go`·`task_stop.go`·`goal_review.go`. 명령·HTTP 경계는 §10·§18, 프로세스 시작 경계는 §15를 참고한다.
-
-#### 계약 0 (구 부모)
-
-계약 0은 `run_control` 한 행의 mode·target을 읽는다. mode는 stopped·running·until·draining이며 target은 until에서만 `<goal>` 또는 `<goal>/<task>`다. 행이 없으면 running으로 읽는다. `SetRunControl(c, from)`은 from=nil이면 upsert, 아니면 저장된 mode·target이 둘 다 일치할 때만 CAS한다. 없는 target은 `ErrControlTargetUnknown`, 이미 끝난 범위는 `ErrControlTargetDone`으로 거부한다.
-
-until 범위 `graph.UpTo`는 target의 경계 seq 이하인 끝나지 않은 Task와 역방향 edge로 찾은 끝나지 않은 선행 전부다. 경계는 판정마다 target Task의 seq 또는 target Goal 소속 Task의 최대 seq로 계산한다. 경계 밖의 새 Task는 선행 closure에 들지 않는 한 포함하지 않는다. `scope`는 전체 범위, `LiveScope`는 stopped Goal의 running 아닌 Task를 뺀 범위다. stopped Goal은 새 attempt·Goal review를 막지만 진행 중 attempt는 끊지 않는다. 시작하지 않은 stopped Goal Task는 touches를 점유하지 않는다.
-
-| mode | 새 attempt·Goal review | 이어 가기 | Maestro·curator·retro·check·wiki·설계 발행·위키 게시 | brief·designer |
-| --- | --- | --- | --- | --- |
-| running | 허용 | 허용 | 허용 | 허용 |
-| until | live 안 | scope 안 | 허용 | 허용 |
-| draining | 금지 | 범위와 무관하게 허용 | 금지 | 허용 |
-| stopped | 금지 | 금지 | 금지 | 허용 |
-
-허용된 continued를 신규 후보보다 앞에 두고 슬롯·touches로 함께 고른다. draining이 모든 이어 가기를 허용하는 이유는 프로세스 교체가 진행 중 attempt를 continued로 바꾸더라도 별도 attempt별 표시 없이 끝까지 마치게 하기 위해서다. until의 live가 비면 `until reached`, target이 없으면 `until target missing` 사유로 draining이 된다. draining에서 active·continued·Maestro·curator·Goal review가 모두 없으면 stopped(`drained`)가 된다. 자동 쓰기는 읽은 mode·target으로 CAS해 사람의 새 요청을 덮지 않으며 바뀌면 INFO `run control`을 남긴다. CAS가 실패하면 다음 판정에서 다시 읽는다.
-
-줄 이동·종료는 active attempt를 끊지 않고 fix·충돌 round까지 끝내게 한다. 범위 밖 attempt가 실패해 ready가 되면 다시 시작하지 않는다. 즉시 중단은 긴급종료다. 완료 수집·로컬 main 전진·재빌드 판정은 mode와 무관하다. 계약 1의 일반 Task는 이 mode·target·Goal stopped를 admission 정본으로 쓰지 않는다.
-
-구현 위치: `core/store/run_control.go`, `core/engine/run_control.go`, `core/graph/upto.go`.

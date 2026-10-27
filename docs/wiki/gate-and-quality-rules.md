@@ -23,7 +23,8 @@ description: gate 정의와 실행 방식, 이 저장소의 검사 구성, 코�
 
 ## 코드 규모와 구조
 
-- `theora.budget.json`의 다섯 키(`core_lines`, `core_package_lines`, `cmd_theora_lines`, `core_packages`, `sqlite_tables`)가 전역 상한이다. Task는 이 파일을 고치지 않는다. 줄 수 초과분은 엔진이 gate 전에 측정해 `line_grant`로 승인하고, 표·패키지 수 초과는 Maestro가 판단한다. 줄 수 승인은 코드 품질 승인이 아니다 (`core/policy`, `core/engine/line_budget.go`).
+- `theora.budget.json`의 다섯 키(`core_lines`, `core_package_lines`, `cmd_theora_lines`, `core_packages`, `sqlite_tables`)가 전역 상한이다. 일반 Task는 이 파일을 고치거나 상한 증액을 allowed·touches에 넣지 않는다. 줄 수 초과분은 엔진이 gate 전에 측정해 `line_grant`로 승인하고, 표·패키지 수 초과는 Maestro가 판단한다. 줄 수 승인은 코드 품질 승인이 아니다 (`core/policy`, `core/engine/line_budget.go`).
+- **예산 체계 폐지 설계 예외**: 사용자가 예산 체계 자체의 폐지를 명시적으로 요청한 Goal에 한해 설계자는 `theora.budget.json` 삭제와 그 파일을 소비·강제하는 경로 제거를 **함께** 설계할 수 있다. 예산 초과, 상한 증액, 대체 예산 파일, 경로 승인만으로는 예외가 아니다. 삭제 순서는 Task마다 엔진이 가동되고 기존 base 기준 gate 규칙을 지키게 계획해야 한다. 이는 설계 단계의 허용이며 현재 제출 불변 점검·gate·독립 검토를 우회하거나 삭제 실행을 허용하지 않는다. 이 예외를 적은 곳은 `docs/core/design/03-budgets.md` §3.1, `roles/designer/theora.md`, `docs/core/OPERATOR-BRIEF.md` §2 세 문서이고, `core/agent/contract_role_files_test.go`의 `TestRoleFiles`가 설계자 계약의 핵심 안내 누락을 잡는다 (`docs/core/TESTS.md`의 `RoleFiles` 줄). 예산 파일과 실행 예산 코드는 이 Goal에서 바뀌지 않았고 실제 폐지·삭제는 후속 Goal의 몫이다 ([[recent-goals]]).
 - 구조 상한(`docs/core/design/03-budgets.md` §3.1): production Go 파일 logical lines 권장 400/하드 600, 테스트 파일 600/900, 함수 60/100, cyclomatic complexity 하드 15, nesting depth 하드 4. 하드 초과는 병합을 막는다. 측정은 `internal/structurecheck`의 AST 기반이며 `go/format` 결과와 원문이 다르면 hard finding이다.
 - 자동 예외는 `generated`, `vendor`, `fixture`(`testdata` 경로) 셋뿐이고 수동 예외는 root의 `structure-exceptions.json` 하나다. 우회 주석이나 CLI flag는 없다.
 - 구조 원칙: 한 lifecycle 한 writer, 결정/저장/외부 effect/표시 분리, 잡동사니 패키지 금지. 줄 수만 맞추려는 무의미한 분할은 blocking이다. 금지 어휘(`recover`, `resume`, `settle`, `manager`, `helper`, `util`, `common` 등)는 식별자·파일명에 쓰지 않는다 (§3.2).

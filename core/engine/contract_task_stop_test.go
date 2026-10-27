@@ -65,7 +65,7 @@ func caseTaskStopStages(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			entered := stopStage(t, f, stage)
-			activateExecution(t, f)
+			clearSelection(t, f)
 			selectExecution(t, f, "task", "start", "g1/t1")
 			f.tick()
 			awaitSignal(t, f.waitCtx, entered)
@@ -148,7 +148,7 @@ func caseTaskStopLatestStart(t *testing.T) {
 		}
 		return writeSubmit("t1.txt", "new answer"), nil
 	})
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "task", "start", "g1/t1")
 	f.e.deps.Limits.MaxParallelTasks = 2
 	f.tick()
@@ -198,7 +198,7 @@ func caseTaskStopBeforePrepare(t *testing.T) {
 				default:
 				}
 			}
-			activateExecution(t, f)
+			clearSelection(t, f)
 			selectExecution(t, f, "task", "start", "g1/t1")
 			f.tick()
 			awaitSignal(t, f.waitCtx, entered)
@@ -238,7 +238,7 @@ func caseTaskStopPublishedMerge(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			g := &taskStopGit{Git: f.git, entered: make(chan struct{}), publish: mode != "unknown absent", unknown: mode != "confirmed"}
 			f.e.deps.Git = g
-			activateExecution(t, f)
+			clearSelection(t, f)
 			selectExecution(t, f, "task", "start", "g1/t1")
 			f.tick()
 			awaitSignal(t, f.waitCtx, g.entered)

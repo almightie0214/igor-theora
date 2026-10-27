@@ -17,6 +17,8 @@ merge 조건의 기계 검사는 대상 프로젝트 루트에 커밋된 `theora
 
 파일은 JSON 객체 하나이며, `commands`는 비지 않은 argv 배열의 배열이다. 선택 키는 argv 하나인 `affected`와 양수 duration인 `timeout`(기본 `30m`)이다. 모르는 키·null·추가 JSON 객체·빈 argv는 오류다. 셸 문자열로 해석하지 않고 지정 tree를 cwd로 명령을 차례로 실행하며, 첫 실행 오류나 기대 exit 불충족에서 멈춘다(gate 파일 명령은 exit 0). timeout은 명령마다 새로 보장하는 시간이 아니라 affected 선택을 포함한 전체 명령 목록의 한 deadline이다. timeout·취소 때 자식 process tree 전체를 끝내고 출력 핸들 대기도 제한한다. 프로세스 경계는 Unix 프로세스 그룹과 Windows Job object 또는 process group/tree kill로 구현한다.
 
+`RunCommand`는 선택된 양수 `IdleTimeout`으로 무출력 시간을 제한할 수 있다. stdout·stderr의 비어 있지 않은 수신은 캡처 상한 뒤에도 활동 시각을 갱신하며 시작 시각부터 센다. 만료 경합에서는 최신 활동을 다시 확인하고, 만료·취소는 process tree를 끝낸 뒤 출력 drain과 타이머를 합류한다. 양수 무출력 한도와 총시간 0의 조합에는 총시간 기본값을 붙이지 않는다. 그 밖의 단일 명령과 gate 전체 deadline의 기본값은 유지한다. 시계는 호출자가 주입할 수 있다.
+
 `gate.Start(ctx, dir, argv, env, out)`는 창 없는 배경 프로세스 tree를 시작하고 `*Background`를 돌려준다. cwd·허용 환경의 덮어쓰기·stdout/stderr를 받을 writer는 호출자가 정한다. 빈 argv·시작 실패는 오류다. `Done()` 채널은 launcher를 회수하고 출력을 drain한 뒤 닫혀 조기 종료를 알린다. 호출자는 모든 반환 경로에서 `Stop()`을 호출한다. Stop은 그룹 종료 → launcher 회수 대기 → 그룹 핸들 해제 순서이며, 프로세스의 exit 오류는 반환하지 않고 terminate·release 실패만 반환한다. 두 번째 Stop은 아무것도 하지 않고 nil이다.
 
 `gate.StartPipe(ctx, dir, argv, env, stderr)`는 같은 배경 tree와 호출자가 닫을 stdin 쓰기·stdout 읽기 파이프를 반환한다. 허용 목록을 적용하지 않고 지정한 환경 전체를 쓰며 stderr는 지정 writer로 보낸다. 이때 `Done()`은 launcher 회수와 stderr drain을 알리고 stdout은 호출자가 읽는다. launcher를 회수해도 남은 자손이 파이프를 계속 쓸 수 있고 Stop은 그 자손까지 끝낸다. 시작 실패 시 만든 파이프와 프로세스 그룹을 정리한다. MCP command 서버는 이를 사용해 사용자 환경과 서버 설정 env를 전달한다(§13.5).
@@ -94,6 +96,8 @@ round 메시지·reviewer packet·다음 attempt packet·병합 tree round와 ru
 | 호출자 전용: candidate gate 예산 | `THEORA_BUDGET_FILE` |
 
 Go·네트워크 변수는 OS 표준 범주가 아니라 Theora 자신의 gate와 네트워크 접근에 필요한 예외다. 호출자 덮어쓰기는 목록에 있는 같은 이름의 부모 값을 대신하며, 목록 밖 이름은 덮어쓰기로도 넣지 않는다. 실행별 `TMP`·`TEMP`·`TMPDIR`도 이 경계를 쓴다. Windows 환경 이름은 대소문자를 가리지 않으므로 `LOCALAPPDATA`를 포함한 각 이름은 표에 한 번만 두고 자식에도 중복해 넣지 않는다. 에이전트 git 읽기는 이 환경 뒤에 `GIT_TERMINAL_PROMPT=0`, `GIT_CONFIG_NOSYSTEM=1`을 붙인다.
+
+명시적으로 선택된 구현 명령 환경은 위 목록에 엔진이 만든 `GIT_TERMINAL_PROMPT=0`, 빈 `credential.helper`를 지정하는 `GIT_CONFIG_COUNT`·`GIT_CONFIG_KEY_0`·`GIT_CONFIG_VALUE_0`, run 임시 영역의 빈 폴더를 가리키는 `GH_CONFIG_DIR`을 더한다. 폴더 생성 실패는 실행 전 오류이며 명령 종료 뒤 제거한다. 부모 Git 설정 변수나 GH 토큰은 상속하지 않는다. 사용자 홈과 SSH 접근을 새로 차단하지 않으며 모든 HTTPS 인증의 차단을 보장하지 않는다. 이 선택이 없는 gate·비서 명령의 환경은 그대로다.
 
 목록 밖 값은 provider 키·토큰 등 자식에 필요 없는 사용자 정의 비밀이 새지 않게 넘기지 않는다. 제외 범주와 한계는 다음과 같다.
 

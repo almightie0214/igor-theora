@@ -201,7 +201,7 @@ func newTaskCacheFixture(t *testing.T, model string) (*fixture, chan context.Con
 	f.provider.set("t1/implementer", respond)
 	f.provider.set("t1/"+model, respond)
 	f.e = New(f.deps)
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "task", "start", "g1/t1")
 	t.Cleanup(func() { f.e.cancelTaskCaches()() })
 	return f, waits, sent, stopped, gateEntered

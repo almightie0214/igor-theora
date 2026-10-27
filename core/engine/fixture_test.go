@@ -230,6 +230,9 @@ func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue
 			t.Error(err)
 		}
 	})
+	if _, err = f.db.SetExecutionAutoStart(ctx, true, 0); err != nil {
+		t.Fatal(err)
+	}
 	for i := range tasks {
 		tasks[i].GoalID = "g1"
 		tasks[i].Title = tasks[i].ID

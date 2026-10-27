@@ -109,7 +109,7 @@ func schedulingFixture(t *testing.T) *fixture {
 	addExecutionGoal(t, f, "long", controlTasks("long", "middle", "end"), []graph.Edge{{From: "long", To: "middle"}, {From: "middle", To: "end"}})
 	addExecutionGoal(t, f, "before", controlTasks("prep"), nil)
 	addExecutionGoal(t, f, "high", controlTasks("target"), []graph.Edge{{FromGoal: "before", From: "prep", To: "target"}})
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "project", "start", "")
 	f.e.deps.Limits.MaxParallelTasks = 1
 	return f
@@ -199,7 +199,7 @@ func testVacantPriority(t *testing.T) {
 	f := newFixture(t, controlTasks("low"), nil)
 	addExecutionGoal(t, f, "other", controlTasks("other"), nil)
 	addExecutionGoal(t, f, "high", controlTasks("high"), nil)
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "goal", "start", "g1")
 	f.e.deps.Limits.MaxParallelTasks = 1
 	low, release := holdVacant(f, "low")
@@ -232,7 +232,7 @@ func testVacantPriority(t *testing.T) {
 func testVacantTouches(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, controlTasks("low"), nil)
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "goal", "start", "g1")
 	low, _ := holdVacant(f, "low")
 	f.tick()
@@ -255,7 +255,7 @@ func testVacantReduced(t *testing.T) {
 	t.Parallel()
 	ids := []string{"a", "b", "c", "d"}
 	f := newFixture(t, controlTasks(ids...), nil)
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "goal", "start", "g1")
 	f.e.deps.Limits.MaxParallelTasks = 4
 	contexts := make([]<-chan context.Context, 4)
@@ -311,7 +311,7 @@ func testVacantFix(t *testing.T) {
 			return codex.Response{}, ctx.Err()
 		}
 	})
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "goal", "start", "g1")
 	f.tick()
 	ctx := awaitSignal(t, f.waitCtx, entered)

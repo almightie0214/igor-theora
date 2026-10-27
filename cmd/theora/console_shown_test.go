@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func TestSavedModelChoices(t *testing.T) {
@@ -71,9 +70,6 @@ func checkDesignCompareScope(t *testing.T) {
 	testHome(t)
 	a, sa := executionTestProject(t)
 	b, sb, _ := compareFixture(t)
-	if _, err := sb.SetRunControl(context.Background(), store.RunControl{Mode: store.ControlStopped}, nil); err != nil {
-		t.Fatal(err)
-	}
 	setEndpointContract(t, b, 1)
 	home := filepath.Join(a, "home")
 	t.Setenv("HOME", home)

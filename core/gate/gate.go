@@ -18,7 +18,13 @@ const maxOutput = 1 << 20
 // Zero values select a 30 minute timeout and 1 MiB per output stream. Env overrides only allowed variables.
 // Affected selects packages from ChangedFiles when a command uses {affected}; All replaces selection with ./... .
 type Options struct {
-	Timeout        time.Duration
+	Timeout     time.Duration
+	IdleTimeout time.Duration
+	Clock       interface {
+		Now() time.Time
+		WithTimeout(context.Context, time.Duration) (context.Context, context.CancelFunc)
+	}
+	TaskEnv        bool
 	OutputLimit    int
 	Env            map[string]string
 	Affected       []string
@@ -35,6 +41,7 @@ type CommandOptions struct {
 	Dir           string // Empty selects the Run directory; affected selection always uses that directory.
 	Label         string
 	ExpectFailure bool
+	TaskEnv       bool
 	LiteralArgs   bool // Auxiliary checks use argv literally, not gate placeholders.
 }
 
@@ -184,6 +191,9 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Re
 	if err != nil {
 		return report, err
 	}
+	if opts.Timeout == 0 {
+		opts.Timeout = 30 * time.Minute
+	}
 	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
 	steps := len(commands)
@@ -304,9 +314,9 @@ func RunCommand(ctx context.Context, dir string, argv []string, opts Options) (C
 	return runCommand(ctx, dir, argv, opts, nil, CommandOptions{})
 }
 
-func runCommand(ctx context.Context, dir string, argv []string, opts Options, p *commandProgress, command CommandOptions) (CommandResult, error) {
+func runCommand(ctx context.Context, dir string, argv []string, opts Options, p *commandProgress, command CommandOptions) (result CommandResult, resultErr error) {
 	started := time.Now()
-	result := CommandResult{Argv: append([]string(nil), argv...), ExitCode: -1, Label: command.Label, ExpectFailure: command.ExpectFailure}
+	result = CommandResult{Argv: append([]string(nil), argv...), ExitCode: -1, Label: command.Label, ExpectFailure: command.ExpectFailure}
 	opts, err := checkedOptions(opts)
 	if err != nil {
 		return result, err
@@ -314,21 +324,45 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 	if len(argv) == 0 || argv[0] == "" {
 		return result, fmt.Errorf("command argv must contain an executable")
 	}
-	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
-	defer cancel()
+	if opts.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, opts.Timeout)
+		defer cancel()
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	env := Environment(opts.Env)
+	if opts.TaskEnv || command.TaskEnv {
+		var cleanup func() error
+		env, cleanup, err = taskEnvironment(opts.Env)
+		if err != nil {
+			return result, err
+		}
+		defer func() {
+			if err := cleanup(); err != nil {
+				resultErr = errors.Join(resultErr, fmt.Errorf("remove gh configuration directory: %w", err))
+			}
+		}()
+	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir, cmd.Env = dir, Environment(opts.Env)
+	cmd.Dir, cmd.Env = dir, env
 	if opts.Stdin != "" {
 		cmd.Stdin = strings.NewReader(opts.Stdin)
 	}
-	stdout := cappedOutput{limit: opts.OutputLimit, progress: p}
-	stderr := cappedOutput{limit: opts.OutputLimit}
+	watch := startIdle(ctx, opts.IdleTimeout, opts.Clock, cancel)
+	defer watch.close()
+	stdout := cappedOutput{limit: opts.OutputLimit, progress: p, idle: watch}
+	stderr := cappedOutput{limit: opts.OutputLimit, idle: watch}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	// Bound pipe draining if a descendant keeps inherited output handles open.
 	cmd.WaitDelay = time.Second
 	group, err := startProcess(ctx, cmd, opts.LowIntegrity, false, false)
 	if err == nil {
 		err = p.wait(cmd, func(err error) error {
+			watch.close()
+			if cause := context.Cause(ctx); cause != nil {
+				err = errors.Join(cause, err)
+			}
 			if command.ExpectFailure && ctx.Err() == nil {
 				var exit *exec.ExitError
 				if errors.As(err, &exit) && exit.ExitCode() != 0 {
@@ -345,7 +379,7 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 	result.StdoutTruncated, result.StderrTruncated = stdout.truncated, stderr.truncated
 	result.Duration = time.Since(started)
 	if err != nil {
-		return result, fmt.Errorf("execute %q: %w", argv[0], errors.Join(ctx.Err(), err))
+		return result, fmt.Errorf("execute %q: %w", argv[0], errors.Join(context.Cause(ctx), err))
 	}
 	return result, nil
 }
@@ -470,10 +504,13 @@ func checkedOptions(opts Options) (Options, error) {
 	if opts.Timeout < 0 {
 		return opts, fmt.Errorf("command timeout must not be negative")
 	}
+	if opts.IdleTimeout < 0 {
+		return opts, fmt.Errorf("command idle timeout must not be negative")
+	}
 	if opts.OutputLimit < 0 {
 		return opts, fmt.Errorf("command output limit must not be negative")
 	}
-	if opts.Timeout == 0 {
+	if opts.Timeout == 0 && opts.IdleTimeout == 0 {
 		opts.Timeout = 30 * time.Minute
 	}
 	if opts.OutputLimit == 0 || opts.OutputLimit > maxOutput {
@@ -487,9 +524,11 @@ type cappedOutput struct {
 	limit     int
 	truncated bool
 	progress  *commandProgress
+	idle      *idleWatch
 }
 
 func (out *cappedOutput) Write(data []byte) (int, error) {
+	out.idle.activity(data)
 	if out.progress != nil && out.progress.observe != nil {
 		out.progress.write(data)
 	}

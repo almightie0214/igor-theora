@@ -2,7 +2,7 @@
 
 ### 3.1 코드 규모
 
-전역 상한의 정본은 통합 브랜치의 `theora.budget.json`이다. Task는 이 파일을 고치지 않는다. 형식은 `core_lines`·`core_package_lines`·`cmd_theora_lines`·`core_packages`·`sqlite_tables` 다섯 키의 객체이며 모르는 키·중복 키·빠진 키·양의 정수가 아닌 값은 오류다. gate 검사는 `core/policy.ReadBudget`·`MeasureBudget`으로 상한을 읽고 후보를 측정한다.
+전역 상한의 정본은 통합 브랜치의 `theora.budget.json`이다. 일반 Task는 이 파일을 고치거나 상한 증액을 allowed·touches에 넣지 않는다. 사용자가 예산 체계 자체의 폐지를 명시적으로 요청한 Goal에 한해 설계자는 이 파일의 삭제와 소비·강제 경로 제거를 함께 설계할 수 있다. 예산 초과, 상한 증액, 대체 예산 파일이나 경로 승인만으로는 예외가 되지 않는다. 삭제 순서는 Task마다 엔진이 가동되고 기존 base 기준 gate 규칙을 지키도록 계획한다. 이 설계 예외는 현재 제출 불변 점검·gate·독립 검토를 우회하거나 삭제 실행을 허용하지 않는다. 형식은 `core_lines`·`core_package_lines`·`cmd_theora_lines`·`core_packages`·`sqlite_tables` 다섯 키의 객체이며 모르는 키·중복 키·빠진 키·양의 정수가 아닌 값은 오류다. gate 검사는 `core/policy.ReadBudget`·`MeasureBudget`으로 상한을 읽고 후보를 측정한다.
 
 줄 수는 `core/**`·`cmd/theora/**`의 production `.go`만 센다. `_test.go` 줄은 제외하지만 테스트만 있는 디렉터리도 core 패키지 수에 든다. `core_package_lines`는 가장 큰 core 패키지의 줄 수다. 콘솔 HTML·JS·CSS는 이 예산에 세지 않는다. 토큰 줄 셈법은 §3.4-2, 구조 측정·판정·예외는 [코드 구조 정책](../../code-structure-policy.md)을 따른다.
 

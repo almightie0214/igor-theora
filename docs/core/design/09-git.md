@@ -21,7 +21,7 @@ engine은 소비자 정의 `Git` interface의 `Deps.Git`만 쓴다. 실제 어�
 
 프로젝트 추가·경로 변경과 엔진 참가는 같은 `ensureUpstream`을 쓴다. `branch.<b>.remote` 키가 있으면 아무 설정도 쓰지 않고 `Upstream(branch)`으로 완전성만 확인한다. merge 설정이 빠져 upstream이 없으면 false, 추적 ref 조회 오류면 그 오류를 돌려준다. 사용자가 정한 remote·merge와 다른 원격은 보정하거나 덮어쓰지 않는다. 키가 없으면 `AttachLocalOrigin(ctx,path,branch)`으로 다음 순서의 로컬 origin 초기화를 수행한다.
 
-1. `<project>/.theora/origin.git`을 없을 때만 `init --bare`하고, 있으면 bare인지 확인한다. `.theora`와 `origin.git`은 링크가 아닌 실제 디렉터리여야 하고 해석한 경로가 프로젝트 안이어야 한다. 링크나 프로젝트 밖 경로는 게시 전에 거부한다.
+1. `<project>/.theora/origin.git`을 없을 때만 프로젝트와 같은 객체 형식으로 `init --bare`하고, 있으면 bare이며 같은 객체 형식인지 확인한다. `.theora`와 `origin.git`은 링크가 아닌 실제 디렉터리여야 하고 해석한 경로가 프로젝트 안이어야 한다. 링크나 프로젝트 밖 경로는 게시 전에 거부한다.
 2. `theora-local` 원격을 그 절대 경로로 추가한다. 같은 이름이 다른 주소를 가리키면 오류이며 바꾸지 않는다.
 3. 첫 head는 `refs/theora/<branch>`가 commit이면 그것, 없으면 로컬 branch head다. 둘 다 없으면 false로 멈추어 첫 commit 뒤 다시 호출할 수 있게 한다.
 4. `PushCommit(theora-local,head,branch)`로 non-force push한 뒤 fetch하고 `RemoteHead(theora-local,<branch>)`가 그 head인지 확인한다. origin의 기존 branch가 첫 head의 조상이 아니거나 fetch 매핑이 그 branch의 추적 ref를 만들지 않으면 실패하며 branch 설정을 쓰지 않는다. 원격의 다른 fetch 설정을 덮어쓰지 않고 거부한다.
@@ -82,7 +82,7 @@ Task 통합 대상은 `project.branch` upstream의 remote-tracking head다. 로�
 
 엔진 밖의 표시·시작 검사는 `IntegrationHead(ctx)`로 같은 선택 규칙의 통합 head를 읽는다. upstream을 조회마다 다시 읽으며 fetch하지 않는다. upstream이 없으면 로컬 브랜치 head를 돌려준다. upstream·head 조회 오류는 없음으로 다루지 않고 반환한다. 엔진 안의 `goalHead`는 참가 때 정한 upstream을 재참가까지 유지한다 (§9.1).
 
-엔진의 원격 게시는 `PushCommit(remote,commit,branch)`다. remote는 비지 않아야 하고 commit은 40자 hex, branch는 check-ref-format을 통과하고 옵션·force 표식으로 시작하지 않아야 한다. 명령은 `git push -- <remote> <commit>:refs/heads/<branch>`이며 force하지 않는다. Task 병합·설계 발행·위키 게시 모두 이 non-force push 하나를 쓰며 사용자 branch를 게시 대상으로 먼저 갱신하지 않는다.
+엔진의 원격 게시는 `PushCommit(remote,commit,branch)`다. remote는 비지 않아야 하고 commit은 40자 또는 64자의 소문자 hex 전체 객체 ID, branch는 check-ref-format을 통과하고 옵션·force 표식으로 시작하지 않아야 한다. 명령은 `git push -- <remote> <commit>:refs/heads/<branch>`이며 force하지 않는다. Task 병합·설계 발행·위키 게시 모두 이 non-force push 하나를 쓰며 사용자 branch를 게시 대상으로 먼저 갱신하지 않는다.
 
 비교 결과는 전용 `CompareRef`로 `refs/theora-compare/<goal>/<task>`에 쓰고 읽는다. Goal·Task id는 각각 ref 이름 검사(`check-ref-format`)를 통과해야 하며 commit은 전체 id로 제한한다. 프로젝트 통합 브랜치와 별도 ref 공간이므로 어떤 프로젝트 브랜치와도 충돌하지 않는다. 완료 뒤에도 지우지 않고 같은 Task의 새 통과 candidate가 덮어쓴다. 비교는 main 게시가 아니라 별도 증거 보존이다.
 
