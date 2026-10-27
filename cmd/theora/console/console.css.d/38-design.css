@@ -133,12 +133,19 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 @media (hover:none),(pointer:coarse){.design-choice-head{min-width:44px;min-height:44px}.design-choice label{min-height:44px}.design-choice [data-choice-note]{font-size:16px}.design-choice .design-compose{gap:0}}
 .design-queue{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin-top:5px;color:var(--muted);font-size:11px}
 .design-queue [data-delivery]:empty,.design-choice-meta [data-delivery]:empty{display:none}
-.design-delivery-tools{display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0;max-width:100%}
-.design-delivery-tools small{min-width:0;font-size:var(--fs-xs);color:var(--muted)}
-.design-delivery-tools[hidden]{display:none}
+.design-queue-actions{display:flex;justify-content:safe flex-end;gap:var(--sp-1);width:85%;min-width:0;max-width:100%;opacity:0}
+.design-user:is(:hover,:focus-within)>.design-queue-actions,.design-queue-actions[data-always]{opacity:1}
+.design-queue-actions[hidden]{display:none}
+.design-queue-actions button{border:0;background:transparent}
+.design-user[data-editing]>.design-bubble{outline:2px solid var(--accent-ring);outline-offset:2px}
+.design-delivery-icon{display:inline-flex;align-items:center;justify-content:center;color:var(--text-sub)}
+.design-delivery-icon.spinner svg,#design-stop[aria-busy=true] svg{animation:log-spin 1s linear infinite}
+.design-sr{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#design-stop.design-stop-armed{box-shadow:0 0 0 2px var(--accent-ring)}
+@media (hover:none),(pointer:coarse){.design-queue-actions{opacity:1;gap:0}.design-delivery-icon{min-width:44px;min-height:44px}}
+@media (prefers-reduced-motion:reduce){.design-delivery-icon.spinner svg,#design-stop[aria-busy=true] svg{animation:none}}
 .design-queue time,.design-choice-meta time{white-space:nowrap;flex:none}
-#design-timing{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
-.design-input [hidden],#design-timing[hidden]{display:none}
+.design-input [hidden]{display:none}
 .design-file{display:inline-flex;align-items:center;gap:6px;background:var(--p-attachment-bg);border-radius:8px;padding:4px 8px;font-size:12px;max-width:100%;overflow-wrap:anywhere}
 .design-file img{height:96px;max-width:100%;min-width:0;object-fit:contain}
 .design-file canvas{display:block;flex:none;max-width:96px;max-height:96px}
@@ -149,7 +156,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-input>.design-files{margin:var(--sp-2) 0;flex:0 1 auto;min-height:28px;max-height:max(72px,18cqh);overflow-y:auto;overscroll-behavior:contain}
 .design-input>.design-files:empty{display:none}
 
-.design-input>.design-delivery-tools,.design-input>.design-compose{flex:none}
+.design-input>.design-compose{flex:none}
 .design-input>#design-model-note,.design-input>#design-error{flex:none;max-height:max(32px,8cqh);overflow-y:auto;overscroll-behavior:contain}
 .design-input>#design-tools{flex:none}
 .design-model-tools{flex:0 1 auto;min-height:28px;max-height:max(72px,16cqh);overflow-y:auto;overscroll-behavior:contain}
@@ -277,8 +284,8 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 @media (width < 689px){
  .design-answer>.assistant-photo{display:none}
  .design-answer-column{flex-basis:95%}
- .assistant-actions,.design-draft-heading,.design-draft .panel-tabs,.design-queue,.design-choice-meta,.design-delivery-tools,#design-timing,.design-model-tools,.design-reasoning{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap}
- .assistant-actions>*,.design-draft-heading>*,.design-draft .panel-tabs>*,.design-queue>*,.design-choice-meta>*,.design-delivery-tools>*,#design-timing>*,.design-reasoning>*{flex-shrink:0}
+ .assistant-actions,.design-draft-heading,.design-draft .panel-tabs,.design-queue,.design-choice-meta,.design-queue-actions,.design-model-tools,.design-reasoning{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap}
+ .assistant-actions>*,.design-draft-heading>*,.design-draft .panel-tabs>*,.design-queue>*,.design-choice-meta>*,.design-queue-actions>*,.design-reasoning>*{flex-shrink:0}
  .design-queue,.design-choice-meta,.design-model-tools{justify-content:safe flex-end}
  #design-list-back{margin:0;flex:none}
  .design-group-head{margin-top:0;min-height:44px}

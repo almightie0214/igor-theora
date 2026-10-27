@@ -34,9 +34,7 @@ function attachments(items,source) {
  return (items||[]).map(a=>`<a class="design-file" href="${projectPath('/api/design/attachment/'+a.id,source)}" target="_blank" rel="noopener">${a.mime.startsWith('image/')?`<img src="${projectPath('/api/design/attachment/'+a.id,source)}" alt="${V.esc(a.name)}" height="96">`:''}<span data-user>${V.esc(a.name)} · ${size(a.size)}</span></a>`).join('');
 }
 function composer() {
- return `<div class="design-delivery-tools" hidden><small id="design-delivery-note" role="status"></small><button id="design-edit-cancel" class="small-label" hidden>${t("수정 닫기")}</button>
-<div id="design-timing" role="group" aria-label="${t("메시지 전달 시점")}" hidden><button id="design-queue-mode" class="small-label" aria-pressed="true">${t("끝나면 보내기")}</button><button id="design-steer-mode" class="small-label" aria-pressed="false">${t("지금 끼어들기")}</button></div></div>
-<div id="design-files" class="design-files"></div><div class="design-compose"><button id="design-attach" class="icon-btn" aria-label="${t("파일 첨부")}">${V.icons.plus}</button><textarea id="design-text" rows="1" aria-label="${t("메시지 (32 KiB)")}"></textarea><button id="design-send" class="icon-btn btn-accent" aria-label="${t("보내기 (Ctrl+Enter)")}" hidden>${V.icons.send}</button><button id="design-stop" class="icon-btn btn-accent" aria-label="${t("중지")}" data-tip="${t("중지")}" hidden>${V.icons.square}</button></div>
+ return `<span id="design-stop-status" class="design-sr" role="status"></span><div id="design-files" class="design-files"></div><div class="design-compose"><button id="design-edit-cancel" class="icon-btn" aria-label="${t('수정 닫기')}" data-tip="${t('수정 닫기')}" hidden>${V.icons.x}</button><button id="design-attach" class="icon-btn" aria-label="${t("파일 첨부")}">${V.icons.plus}</button><textarea id="design-text" rows="1" aria-label="${t("메시지 (32 KiB)")}"></textarea><button id="design-send" class="icon-btn btn-accent" aria-label="${t("보내기 (Ctrl+Enter)")}" hidden>${V.icons.send}</button><button id="design-stop" class="icon-btn btn-accent" aria-label="${t("중지")}" data-tip="${t("중지")}" hidden>${V.icons.square}</button></div>
 <div id="design-tools" class="design-compose-tools"><input id="design-file-input" type="file" multiple accept="${accept}" hidden>
 <div id="design-context" class="context-meter" tabindex="0"><span class="context-line"><span class="context-label">${t("컨텍스트")}</span><strong class="context-value"></strong><span class="context-percent"></span></span><span class="context-track" aria-hidden="true"><span class="context-fill"></span></span></div>
 ${modelTools()}
@@ -106,7 +104,9 @@ function turnRequest(turn,clock,source) {
   const details=turn.kind==='revise'?`<details class="design-findings"><summary>${t("리뷰 지적 보기")}</summary>${V.sourceBox(turn.text,true,'text')}</details>`:'';
   return `<div class="design-system" data-message="${turn.id}:system"><p>${V.esc(label)} ${clock}</p>${details}</div>`;
  }
- return `<div class="design-user" data-message="${turn.id}:user"><div class="design-bubble mine"><div class="design-user-row"><p data-user class="design-message">${V.esc(turn.text)}</p></div><div class="design-files">${attachments(turn.attachments,source)}</div><div class="design-bubble-meta design-queue" data-queue="${turn.id}">${clock}<small class="small-label" data-delivery="${turn.id}" role="status"></small>${turn.delivery==='queued'?['now','edit','cancel'].map((action,i)=>`<button class="small-label" data-queue-action="${action}" data-turn="${turn.id}">${[t('지금 보내기'),t('수정'),t('취소')][i]}</button>`).join(''):''}</div></div></div>`;
+ const waiting=['queued','steer'].includes(turn.delivery);
+ const actions=waiting?`<div id="design-actions-${turn.id}" class="design-queue-actions" data-queue="${turn.id}">${['toggle','edit','cancel'].map((action,i)=>`<button class="small-label" data-queue-action="${action}" data-turn="${turn.id}">${[turn.delivery==='steer'?t('끼어들기 취소'):t('끼어들기'),t('수정'),t('취소')][i]}</button>`).join('')}</div>`:'';
+ return `<div class="design-user" data-message="${turn.id}:user"><div class="design-bubble mine"${waiting?` data-queue-bubble="${turn.id}"`:''}><div class="design-user-row"><p id="design-message-${turn.id}" data-user class="design-message">${V.esc(turn.text)}</p></div><div class="design-files">${attachments(turn.attachments,source)}</div><div class="design-bubble-meta design-queue">${clock}<span data-delivery="${turn.id}"></span></div></div>${actions}</div>`;
 }
 const choiceAnswerLines=(text,titles)=>{
  const parts=[];let current=[];
@@ -128,7 +128,7 @@ function decisionCard(turn,answers,pending,source) {
  if(answer) {
   cls+=' design-choice-done';
   body=choiceAnswerLines(answer.text,d.questions.map(q=>q.title)).map(line=>`<p data-user class="design-choice-answer">✓ ${V.esc(line)}</p>`).join('');
-  body+=`<div class="design-files">${attachments(answer.attachments,source)}</div><div class="design-choice-meta">${timeMark(answer.created_at)}<small class="design-choice-reply">${t("결정 카드에 답함")}</small><small class="small-label" data-delivery="${answer.id}" role="status"></small></div>`;
+  body+=`<div class="design-files">${attachments(answer.attachments,source)}</div><div class="design-choice-meta">${timeMark(answer.created_at)}<span data-delivery="${answer.id}"></span></div>`;
  }
  else if(turn.choice_closed_at) {
   cls+=' design-choice-closed';
@@ -164,7 +164,7 @@ function thread(data,engine,profile,source) {
   const divider=day===local.day?'':`<div class="design-date">${local.day}</div>`;day=local.day;
   return {divider,clock:timeMark(at)};
  };
- const turns=(data?.turns||[]).map(turn=>{
+ const turns=(data?.turns||[]).filter(turn=>turn.delivery!=='cancelled').map(turn=>{
   const user=time(turn.created_at),answer=time(turn.answered_at);
   const work=turn.run_id||(!turn.answer&&!turn.error&&!['queued','steer','cancelled'].includes(turn.delivery))?`<div class="design-turn-card" data-progress="${turn.id}"></div>`:'';
   return `<article data-thread-turn="${turn.id}">${user.divider}${turnRequest(turn,user.clock,source)}${answer.divider}<div class="design-answer" data-message="${turn.id}:answer">${V.assistantPhoto(profile)}<div class="design-answer-column">${answerBubble(turn,answer.clock,source)}${work}${V.assistantTurn(turn)}${decisionCard(turn,data.turns,c?.pending_choice===turn.id,source)}</div></div></article>`;

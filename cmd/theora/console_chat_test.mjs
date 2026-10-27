@@ -198,7 +198,7 @@ test('phone heading menu and model and turn folds keep their content without pos
  assert.ok(keep&&keep.textContent.trim(),'the answer time disappeared with the turn detail');
  assert.equal(keep.parentElement.getAttribute('data-folded'),'','the answer time shares the folded block');
  assert.equal(answer.querySelector('[data-fold]').getAttribute('data-folded'),'','the turn detail was not folded');
- for(const id of ['design-text','design-send','design-stop','design-queue-mode','design-steer-mode','design-attach'])
+ for(const id of ['design-text','design-send','design-stop','design-attach'])
   assert.equal(document.getElementById(id).closest?.('[data-fold]')??null,null,id+' was folded away');
  assert.equal(calls.length,before,'folding a block posted something');
  trigger('model').onclick();
@@ -423,7 +423,7 @@ test('two separate Escape presses stop only an answering conversation',async t=>
   const render=(id=7)=>controller.draw(root,id,'stopped',()=>true);
   controller=D.create(async path=>path==='/api/design'?{chats:[room.chat]}:path==='/api/settings'?config:structuredClone(room),async(path,body)=>{writes.push({path,body});if(path==='/design/send'&&sendGate){sendArrived();return sendGate;}return {status:200};},async()=>{},error=>assert.fail(error.message),render,()=>{},()=>{});
   await render();await flush();
-  const input=()=>document.getElementById('design-text'),note=()=>document.getElementById('design-delivery-note');
+  const input=()=>document.getElementById('design-text'),note=()=>document.getElementById('design-stop-status');
   const key=(timeStamp,fields={},target=input())=>{
    const event={key:'Escape',timeStamp,repeat:false,defaultPrevented:false,isComposing:false,target,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;},...fields};
    for(let node=target;node;node=node.parentElement){node.onkeydown?.(event);node.fire('keydown',event);if(event.stopped)break;}
@@ -654,6 +654,95 @@ test('answer forwarding uses raw-answer eligibility and the open conversation so
  await menu.querySelector('[data-forward-target="alpha"]').onclick();
  assert.equal(menu.open,false);assert.deepEqual(moves,['/design/99?source=alpha']);
  assert.deepEqual(sent.at(-1),{path:'/design/forward',body:{chat:7,turn:70,target:'alpha'},source:'beta'});
+});
+
+test('queue bubbles toggle delivery, edit, cancel and keep accessible actions through refresh',async()=>{
+ root.replaceChildren();const priorMedia=window.matchMedia,match=proto.matches;
+ window.matchMedia=query=>({matches:query==='(hover: none), (pointer: coarse)'});
+ proto.matches=function(selector){if(selector===':popover-open')return this.attrs.popover!==undefined&&!!this.open;if(selector==='dialog:modal')return this.tagName==='dialog'&&!!this.open;return match.call(this,selector);};
+ const room={chat:{id:7,title:'대기 동작'},drafts:[],turns:[
+  {id:70,text:'응답 중',delivery:'running',run_id:700},
+  {id:71,text:'대기 원문',delivery:'queued',edit_version:2,attachments:[{id:1,name:'note.txt',mime:'text/plain',size:4}]},
+  {id:72,text:'완료',answer:'답',delivery:'done',decision:{questions:[{title:'질문',options:[]}]}},
+  {id:73,text:'질문: 답',kind:'answer',source_turn_id:72,delivery:'done'}
+ ]},writes=[];
+ let controller,conflict=false,reloads=0;
+ const render=()=>controller.draw(root,7,'running',()=>true);
+ controller=D.create(async(path,type)=>{
+  if(path==='/api/design')return {chats:[room.chat]};if(path==='/api/settings')return config;
+  if(type==='arrayBuffer')return new TextEncoder().encode('file').buffer;
+  if(path.includes('?event='))return {kind:'model_request',text:'model\n\nuser:\n입력'};
+  if(path.startsWith('/api/log/'))return [];
+  return structuredClone(room);
+ },async(path,body)=>{
+  writes.push({path,body:structuredClone(body)});
+  if(path==='/design/send')return {status:400,error:'전송 거절'};
+  const turn=room.turns.find(t=>t.id===body.turn);
+  if(conflict){conflict=false;turn.text='다른 창 수정';turn.edit_version++;return {status:409,error:'변경됨'};}
+  assert.equal(body.edit_version,turn.edit_version);turn.edit_version++;
+  if(path.endsWith('/now'))turn.delivery='steer';
+  if(path.endsWith('/hold'))turn.delivery='queued';
+  if(path.endsWith('/edit')){turn.text=body.text;turn.attachments=[];}
+  if(path.endsWith('/cancel'))turn.delivery='cancelled';
+  return {status:200,chat:7,turn:turn.id,input:structuredClone(turn)};
+ },async()=>{},error=>assert.fail(error.message),async()=>{reloads++;await render();},()=>0);
+ const bubble=()=>root.querySelector('[data-queue-bubble="71"]'),actions=()=>root.querySelector('[data-queue="71"]');
+ const action=name=>actions().querySelector('[data-queue-action="'+name+'"]'),input=()=>document.getElementById('design-text');
+ const key=(node,value)=>node.dispatchEvent({type:'keydown',key:value,bubbles:true,timeStamp:0,preventDefault(){this.defaultPrevented=true;}});
+ const icon=id=>root.querySelector('[data-delivery="'+id+'"] [role=img]');
+ try {
+  await render();await controller.chatIdle();
+  assert.equal(icon(70).getAttribute('aria-label'),'반영 중');assert.equal(icon(70).getAttribute('tabindex'),'0');
+  assert.equal(icon(73).getAttribute('aria-label'),'반영됨');assert.equal(icon(73).getAttribute('title'),'반영됨');
+  assert.equal(root.querySelector('[data-delivery="71"]').children.length,0);
+  assert.equal(bubble().getAttribute('role'),'button');assert.equal(bubble().getAttribute('aria-label'),'대기 메시지 동작');
+  assert.equal(bubble().getAttribute('aria-expanded'),'false');assert.equal(actions().hidden,true);
+  bubble().querySelector('.design-message').click();assert.equal(bubble().getAttribute('aria-expanded'),'true');assert.equal(actions().checkVisibility(),true);
+  const link=bubble().querySelector('a');link.click();assert.equal(bubble().getAttribute('aria-expanded'),'true','an attachment link toggled its bubble');
+  bubble().focus();room.turns[0].text+=' 갱신';await render();
+  assert.equal(bubble().getAttribute('aria-expanded'),'true');assert.equal(document.activeElement,bubble());
+  key(bubble(),'Escape');assert.equal(bubble().getAttribute('aria-expanded'),'false');assert.equal(actions().hidden,true);
+  assert.equal(document.getElementById('design-stop-status').textContent,'','closing queue actions must not arm stop');
+  for(const value of ['Enter',' ']){key(bubble(),value);assert.equal(bubble().getAttribute('aria-expanded'),'true');root.fire('pointerdown',{target:input()});assert.equal(bubble().getAttribute('aria-expanded'),'false');}
+  bubble().click();assert.equal(action('toggle').textContent,'끼어들기');await action('toggle').onclick();
+  assert.deepEqual(writes.at(-1),{path:'/design/queue/now',body:{chat:7,turn:71,edit_version:2}});
+  assert.equal(action('toggle').textContent,'끼어들기 취소');assert.equal(actions().hidden,false);
+  assert.equal(root.querySelector('[data-delivery="71"]').children.length,0);
+  await action('toggle').onclick();assert.deepEqual(writes.at(-1),{path:'/design/queue/hold',body:{chat:7,turn:71,edit_version:3}});
+  for(const delivery of ['queued','steer']) {
+   room.turns[1].delivery=delivery;await render();await action('edit').onclick();
+   assert.equal(input().value,room.turns[1].text);assert.equal(document.getElementById('design-edit-cancel').getAttribute('aria-label'),'수정 닫기');
+   assert.equal(root.querySelector('[data-message="71:user"]').getAttribute('data-editing'),'');
+   input().value='닫아도 남길 글';input().dispatchEvent({type:'input'});document.getElementById('design-edit-cancel').click();
+   assert.equal(input().value,'닫아도 남길 글');assert.equal(document.getElementById('design-files').querySelectorAll('.design-file').length,1);
+   input().value='';document.getElementById('design-files').querySelector('[data-remove-file]').click();
+   await action('edit').onclick();input().value=delivery+' 수정';input().dispatchEvent({type:'input'});
+   const version=room.turns[1].edit_version;await document.getElementById('design-send').onclick();
+   assert.equal(writes.at(-1).path,'/design/queue/edit');assert.equal(writes.at(-1).body.edit_version,version);assert.equal(writes.at(-1).body.text,delivery+' 수정');
+   assert.equal(room.turns[1].delivery,delivery);assert.equal(input().value,'');
+   room.turns[1].attachments=[{id:1,name:'note.txt',mime:'text/plain',size:4}];
+  }
+  await render();await action('edit').onclick();input().value='충돌한 수정';input().dispatchEvent({type:'input'});
+  const editReads=reloads;conflict=true;await document.getElementById('design-send').onclick();
+  assert.ok(reloads>editReads);assert.equal(bubble().querySelector('.design-message').textContent,'다른 창 수정');assert.equal(input().value,'충돌한 수정');
+  document.getElementById('design-edit-cancel').click();document.getElementById('design-files').querySelector('[data-remove-file]').click();
+  input().value='응답 중 추가';input().dispatchEvent({type:'input'});await document.getElementById('design-send').onclick();
+  assert.equal(writes.at(-1).path,'/design/send');assert.equal(writes.at(-1).body.mode,'queue');input().value='';input().dispatchEvent({type:'input'});
+  const before=reloads;conflict=true;await action('toggle').onclick();assert.ok(reloads>before);assert.equal(bubble().querySelector('.design-message').textContent,'다른 창 수정');
+  room.chat.queue_paused=true;room.turns[1].delivery='queued';await render();root.fire('pointerdown',{target:input()});
+  assert.equal(action('toggle').textContent,'지금 보내기');assert.equal(actions().checkVisibility(),true);
+  await controller.log({goal:'theora-designer',task:'designer',runs:[{run:700,events:[{seq:1,kind:'model_request'}]}]});
+  assert.equal(icon(70).getAttribute('aria-label'),'반영됨');
+  const version=room.turns[1].edit_version;await action('cancel').onclick();
+  assert.deepEqual(writes.at(-1),{path:'/design/queue/cancel',body:{chat:7,turn:71,edit_version:version}});
+  assert.equal(root.querySelector('[data-thread-turn="71"]'),null);await render();assert.equal(root.querySelector('[data-thread-turn="71"]'),null);
+  room.turns.push({id:74,text:'새 질문',answer:'골라 주세요',delivery:'done',decision:{questions:[{title:'선택',options:[{id:'a',label:'하나'}]}]}});room.chat.pending_choice=74;await render();assert.equal(input().placeholder,'결정 카드에 먼저 답하세요');assert.equal(input().disabled,true);assert.equal(document.getElementById('design-attach').disabled,true);assert.equal(document.getElementById('design-send').hidden,true);
+  room.chat.pending_choice=0;room.turns[0].answer='끝남';await render();
+  input().value='멈춘 대화의 새 글';input().dispatchEvent({type:'input'});await document.getElementById('design-send').onclick();
+  assert.equal(writes.at(-1).body.mode,'steer');input().value='';input().dispatchEvent({type:'input'});
+  room.chat.stopping=true;await render();const stop=document.getElementById('design-stop');
+  assert.equal(stop.disabled,true);assert.equal(stop.getAttribute('aria-busy'),'true');assert.equal(stop.getAttribute('aria-label'),'생성 정리 중');
+ } finally {window.matchMedia=priorMedia;proto.matches=match;root.replaceChildren();}
 });
 
 test('settings tab exposes shared conversation profile and new-chat scope',()=>{

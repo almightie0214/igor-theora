@@ -58,6 +58,7 @@
    root.querySelector('.design-conversation').onkeydown=stopKey;
    bindProject(root,id,options);bindEditor();if(editor)editor.composeLoad=loadCompose(editor,composeKey(id));
    updateContents(root,list,id,engine,valid,position,sameChat);
+   const close=readingClose;readingClose=()=>{closeQueueActions(false);close();};
    if(fromList&&narrowScreen())$('design-list-toggle')?.focus();
    return;
   }
@@ -141,7 +142,7 @@
   }
   function bindEditor() {
   const input=$('design-text');if(!input)return;
-  const e={input,source:chatSource,composing:false,retry:null,editing:null,mode:'queue'};editor=e;e.change=0;
+  const e={input,source:chatSource,composing:false,retry:null,editing:null};editor=e;e.change=0;
   for(const type of ['input','compositionstart','compositionend'])input.addEventListener(type,()=>{e.change++;});
   input.addEventListener('compositionstart',()=>{e.composing=true;});
   input.addEventListener('compositionend',()=>{e.composing=false;resizeText();});
@@ -154,8 +155,7 @@
   input.onpaste=event=>{const images=[...event.clipboardData.items].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);if(images.length){event.preventDefault();queueFiles(images);}};
   $('design-send').onclick=send;
   $('design-stop').onclick=stop;
-  for(const mode of ['queue','steer'])$('design-'+mode+'-mode').onclick=()=>{e.mode=mode;paintSend();};
-  $('design-edit-cancel').onclick=()=>{if(!sending&&!e.retry?.uncertain){e.editing=null;e.retry=null;fileError='';saveCompose();paintFiles();}};
+  $('design-edit-cancel').onclick=()=>{if(!sending&&!e.retry?.uncertain){e.editing=null;e.retry=null;fileError='';saveCompose();paintFiles();paintSend();paintQueue(document);input.focus({preventScroll:true});}};
   $('design-attach').onclick=()=>$('design-file-input').click();
   $('design-file-input').onchange=event=>{queueFiles([...event.target.files]);event.target.value='';};
   bindModels();
@@ -196,10 +196,17 @@
    };
   }
   for(const key of [...folds])if(key.startsWith('turn:')&&!root.querySelector(`[data-fold="${key}"]`))folds.delete(key);
-  if(focusFold){const again=root.querySelector(`[data-fold="${focusFold}"]`)?.designFold;if(again)again.focus({preventScroll:true});}
+  if(focusFold){
+   const queue=focusFold.match(/^queue:(\d+):(.*)$/);
+   if(queue)paintQueue(root);
+   const again=queue?root.querySelector(queue[2]?`[data-queue="${queue[1]}"] [data-queue-action="${queue[2]}"]`:`[data-queue-bubble="${queue[1]}"]`):root.querySelector(`[data-fold="${focusFold}"]`)?.designFold;
+   if(again)again.focus({preventScroll:true});
+  }
  }
  // Read focus before DOM replacement destroys the trigger.
  function focusFoldKey() {
   const active=document.activeElement;
+  const action=active?.closest?.('[data-queue-action]'),bubble=active?.closest?.('[data-queue-bubble]');
+  if(action||bubble)return `queue:${action?.dataset.turn||bubble.dataset.queueBubble}:${action?.dataset.queueAction||''}`;
   return active?.closest?.('.design-fold')?foldOf(active)?.dataset.fold||null:null;
  }

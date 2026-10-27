@@ -93,7 +93,7 @@ const draw=async id=>{location.pathname=id?'/design/'+id:'/design';await api.dra
 const node=id=>doc.getElementById(id),text=()=>node('design-text'),chips=()=>node('design-files').children;
 const input=value=>{text().value=value;text().fire('input');text().oninput();};
 const attach=async(name='picture.png')=>{node('design-file-input').onchange({target:{files:[new File(['image'],name,{type:'image/png'})],value:''}});await settle();};
-const send=()=>{node('design-send').onclick();};
+const send=()=>node('design-send').onclick();
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
 {
 for(const id of [7,8])details.set(id,{chat:{...detail(id).chat,title:'Room '+id},turns:[{id:id*10,text:'Question '+id,answer:'Answer '+id,delivery:'done'}],drafts:[{id:'room-'+id,title:'Draft '+id,revision:id,goal_id:'',body:{design:'Draft '+id,tasks:[]}}]});
@@ -375,10 +375,10 @@ console.log('PASS queue edit never persists; edit close persists remaining input
 for(const [status,remaining] of [[200,'typed while edit was sending'],[200,null],[409,'still editing after rejection']]) {
  await draw(8);details.set(7,{chat:{id:7,queue_paused:true},turns:[{id:70,text:'queued original',delivery:'queued',edit_version:1,attachments:[]}]});await draw(7);
  assert.equal(text().value,'');root.querySelector('[data-queue-action="edit"]').onclick();await settle();input('sent queue edit');await attach('edited.png');
- pending=deferred();nextResult=pending.promise;send();await settle();
+ pending=deferred();nextResult=pending.promise;const editSending=send();await settle();
  const editPost=posts.at(-1);assert.equal(editPost.path,'/design/queue/edit');assert.equal(editPost.payload.text,'sent queue edit');assert.equal(editPost.payload.turn,70);assert.equal(editPost.payload.edit_version,1);assert.equal(editPost.payload.attachments.length,1);
  if(remaining!==null)input(remaining);await settle();assert.equal(records.has(7),false,'pending edits must not be saved as unsent drafts');
- pending.resolve(status===200?{status,chat:7,turn:70,input:{id:70,text:editPost.payload.text,delivery:'queued',edit_version:2,attachments:[]}}:{status,error:'queue edit rejected'});await settle();nextResult=null;
+ pending.resolve(status===200?{status,chat:7,turn:70,input:{id:70,text:editPost.payload.text,delivery:'queued',edit_version:2,attachments:[]}}:{status,error:'queue edit rejected'});await editSending;await settle();nextResult=null;
  if(status===200) {
   assert.equal(text().value,remaining||'');assert.equal(chips().length,0);assert.equal(node('design-edit-cancel').hidden,true);
   if(remaining!==null){assert.equal(records.get(7)?.text,remaining);assert.equal(records.get(7).files.length,0);}

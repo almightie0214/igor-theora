@@ -89,16 +89,68 @@
    return preview;
   }finally{image.close();}
  }
+ let queueOutside=null;
+ function closeQueueActions(redraw=true) {
+  for(const key of [...folds])if(key.startsWith('queue:'))folds.delete(key);
+  queueOutside?.();queueOutside=null;
+  if(redraw)paintQueue(document);
+ }
+ function queueEscape(event) {
+  if(event.key!=='Escape'||event.defaultPrevented||event.isComposing||editor?.composing||document.querySelector(':popover-open,dialog:modal'))return;
+  if(![...folds].some(key=>key.startsWith('queue:')))return;
+  const row=document.activeElement?.closest?.('.design-user');
+  closeQueueActions();row?.querySelector('[data-queue-bubble]')?.focus({preventScroll:true});
+  event.preventDefault();
+ }
+ function watchQueueActions() {
+  if(queueOutside||![...folds].some(key=>key.startsWith('queue:')))return;
+  const body=document.body;
+  const outside=event=>{
+   const row=event.target.closest?.('.design-user'),id=row?.querySelector('[data-queue-bubble]')?.dataset.queueBubble;
+   if(!id||!folds.has('queue:'+id))closeQueueActions();
+  };
+  body.addEventListener('pointerdown',outside,true);body.addEventListener('keydown',queueEscape,true);
+  queueOutside=()=>{body.removeEventListener('pointerdown',outside,true);body.removeEventListener('keydown',queueEscape,true);};
+ }
  function paintQueue(root) {
-  const labels={ready:t('수용됨 · 실행 대기'),queued:t('대기열'),steer:t('반영 대기 · 현재 단계가 끝나면 반영'),running:t('반영 중 · 모델 요청 대기'),done:t('작업 종료'),cancelled:t('취소됨'),steered:t('추가 지시로 이어가는 중')};
   for(const turn of data?.turns||[]) {
-   const node=root.querySelector(`[data-delivery="${turn.id}"]`),p=progress.get(turn.id);
-   if(node)node.textContent=(p?.runID===turn.run_id&&p?.applied&&turn.delivery!=='steered'?t('반영됨'):labels[turn.delivery]||'')+(turn.delivery==='queued'&&data.chat.queue_paused?t(' · 자동 전송 정지'):'');
+   const node=root.querySelector('[data-delivery="'+turn.id+'"]'),p=progress.get(turn.id);
+   const applied=p?.runID===turn.run_id&&p?.applied,finished=['done','steered'].includes(turn.delivery);
+   const icon=finished||applied?'checkcheck':['ready','running'].includes(turn.delivery)?'spinner':'';
+   const shown=!['queued','steer','cancelled'].includes(turn.delivery)&&icon;
+   const label=icon==='spinner'?t('반영 중'):t('반영됨');
+   if(node)put(node,shown?'<span class="design-delivery-icon '+icon+'" role="img" tabindex="0" aria-label="'+label+'" title="'+label+'" data-tip="'+label+'">'+V.icons[icon]+'</span>':'');
   }
+  const touch=typeof window!=='undefined'&&!!window.matchMedia?.('(hover: none), (pointer: coarse)')?.matches;
+  for(const row of root.querySelectorAll('.design-user')) {
+   const bubble=row.querySelector('[data-queue-bubble]');
+   row.toggleAttribute('data-editing',!!editor?.editing&&row.dataset.message===editor.editing.id+':user');
+   if(!bubble)continue;
+   paintQueueActions(row,bubble,touch);
+  }
+  for(const key of [...folds])if(key.startsWith('queue:')&&!root.querySelector('[data-queue-bubble="'+key.slice(6)+'"]'))folds.delete(key);
+  if(![...folds].some(key=>key.startsWith('queue:'))){queueOutside?.();queueOutside=null;}
   for(const button of root.querySelectorAll('[data-queue-action]')) {
    button.disabled=sending||!!accepted||!!data?.chat.registering_turn_id||(!!data?.chat.pending_choice&&button.dataset.queueAction!=='cancel');
    button.onclick=()=>queueAction(button.dataset.queueAction,Number(button.dataset.turn));
   }
+ }
+ function paintQueueActions(row,bubble,touch) {
+  const id=Number(bubble.dataset.queueBubble),turn=data.turns.find(turn=>turn.id===id),actions=row.querySelector('.design-queue-actions');
+  const always=turn.delivery==='queued'&&(data.chat.queue_paused||!pendingTurn()),open=folds.has('queue:'+id);
+  actions.hidden=touch&&!always&&!open;actions.toggleAttribute('data-always',always);
+  actions.querySelector('[data-queue-action="toggle"]').textContent=turn.delivery==='steer'?t('끼어들기 취소'):always?t('지금 보내기'):t('끼어들기');
+  for(const attr of ['role','tabindex','aria-label','aria-describedby','aria-expanded','aria-controls'])bubble.removeAttribute(attr);
+  if(touch) {
+   bubble.setAttribute('role','button');bubble.setAttribute('tabindex','0');bubble.setAttribute('aria-label',t('대기 메시지 동작'));
+   bubble.setAttribute('aria-describedby','design-message-'+id);bubble.setAttribute('aria-expanded',String(always||open));bubble.setAttribute('aria-controls',actions.id);
+  }
+  bubble.onclick=event=>{
+   if(!touch||event.target.closest?.('a')||event.target.closest?.('[role=img]'))return;
+   if(open)folds.delete('queue:'+id);else folds.add('queue:'+id);
+   paintQueue(document);watchQueueActions();
+  };
+  bubble.onkeydown=event=>{if(touch&&event.target===bubble&&!event.isComposing&&['Enter',' '].includes(event.key)){event.preventDefault();bubble.click();}};
  }
  function renderQueue() {
   const root=document.querySelector('.design-layout');if(!root)return;
@@ -127,6 +179,7 @@
   const e=editor,turn=data?.turns.find(turn=>turn.id===id);
   if(!currentEditor(e)||!turn||sending||accepted||(data.chat.pending_choice&&action!=='cancel'))return;
   if(action==='edit'){await editQueue(turn);return;}
+  if(action==='toggle')action=turn.delivery==='steer'?'hold':'now';
   const chat=chatID;
   sending=true;paintSend();paintQueue(document);
   try {
