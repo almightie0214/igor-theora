@@ -25,13 +25,14 @@ func TestDesignTurns(t *testing.T) {
 	t.Run("StoreDesignAttachmentAtomic", checkStoreDesignAttachmentAtomic)
 	t.Run("StoreDesignTurnStop", checkStoreDesignTurnStop)
 	t.Run("reserved request prefixes", checkReservedDesignRequests)
+	t.Run("reserved choice and lookup", checkReservedDesignChoice)
 	t.Run("handover chat owner", checkHandoverChatOwner)
 }
 
 func checkReservedDesignRequests(t *testing.T) {
 	s := newStore(t)
 	ctx, at := context.Background(), designAt()
-	for _, id := range []string{"handover:g/t:1", "forward:project:1:2:target"} {
+	for _, id := range []string{"handover:g/t:1", "forward:project:1:2:target", "newchat:1:2", "carried:1:2"} {
 		input := DesignTurnInput{Text: "forged", RequestID: id}
 		if _, err := s.AcceptDesignTurn(ctx, 0, input, at); err == nil {
 			t.Fatal("reserved request accepted", id)
@@ -56,6 +57,67 @@ func checkReservedDesignRequests(t *testing.T) {
 		designError(t, s.DeleteDesignChat(ctx, turn.ChatID), nil)
 	}
 	queueCounts(t, s, 0, 0, 0)
+}
+
+func checkReservedDesignChoice(t *testing.T) {
+	for _, id := range []string{"newchat:1:2", "carried:1:2"} {
+		for _, choice := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s choice=%t", id, choice), func(t *testing.T) {
+				checkReservedDesignPrior(t, id, choice)
+			})
+		}
+	}
+}
+
+func checkReservedDesignPrior(t *testing.T, id string, choice bool) {
+	s := newStore(t)
+	ctx, at := context.Background(), designAt()
+	input := DesignTurnInput{Text: "same input", RequestID: "ordinary"}
+	var source, chat int64
+	var answers []DesignAnswer
+	var prior DesignDelivery
+	var hash string
+	var err error
+	if choice {
+		d, _, run := choiceSource(t, s)
+		publishChoice(t, s, d, run)
+		chat, source = d.ChatID, d.ID
+		answers = []DesignAnswer{{OptionID: "a"}, {Text: "free"}}
+		hash, err = designChoiceHash(chat, source, answers, input)
+		designError(t, err, nil)
+		prior, err = s.AnswerDesignChoice(ctx, chat, source, answers, input, at)
+	} else {
+		hash, err = designRequestHash(0, input)
+		designError(t, err, nil)
+		prior, err = s.AcceptDesignTurn(ctx, 0, input, at)
+	}
+	designError(t, err, nil)
+	_, err = s.db.ExecContext(ctx, `UPDATE design_turns SET request_id=? WHERE id=?`, id, prior.ID)
+	designError(t, err, nil)
+	before, err := s.DesignDeliveries(ctx, prior.ChatID)
+	designError(t, err, nil)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	designError(t, err, nil)
+	matched, err := designRequestTurn(ctx, tx, id, hash)
+	designError(t, err, nil)
+	designError(t, tx.Commit(), nil)
+	if matched.ID != prior.ID {
+		t.Fatal("fixture cannot return prior request", matched, prior)
+	}
+	input.RequestID = id
+	if _, err = s.FindDesignRequest(ctx, chat, source, answers, input); err == nil || !strings.Contains(err.Error(), "reserved design request_id prefix") {
+		t.Fatalf("lookup %s: %v", id, err)
+	}
+	if choice {
+		if _, err = s.AnswerDesignChoice(ctx, chat, source, answers, input, at); err == nil || !strings.Contains(err.Error(), "reserved design request_id prefix") {
+			t.Fatalf("choice %s: %v", id, err)
+		}
+	}
+	after, err := s.DesignDeliveries(ctx, prior.ChatID)
+	designError(t, err, nil)
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("reserved retry changed input", before, after)
+	}
 }
 
 func checkHandoverChatOwner(t *testing.T) {

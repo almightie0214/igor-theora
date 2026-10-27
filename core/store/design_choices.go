@@ -67,6 +67,9 @@ func nullableDesignChoice(raw json.RawMessage) any {
 }
 
 func designChoiceHash(chat, source int64, answers []DesignAnswer, input DesignTurnInput) (string, error) {
+	if err := checkDesignUserRequest(input.RequestID); err != nil {
+		return "", err
+	}
 	if input.RequestID == "" || source <= 0 || chat <= 0 || (input.Mode != "" && input.Mode != "send") {
 		return "", errors.New("design choice answer requires chat, source, request id and no queue mode")
 	}

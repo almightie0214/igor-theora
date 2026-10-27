@@ -42,7 +42,7 @@ func (in designInput) turnInput(answer bool) (store.DesignTurnInput, error) {
 		return input, errors.New(lang.Text(language, "request_id가 필요합니다"))
 	}
 	switch strings.SplitAfterN(in.RequestID, ":", 2)[0] {
-	case "handover:", "forward:":
+	case "handover:", "forward:", "newchat:", "carried:":
 		return input, errors.New(lang.Text(language, "예약된 request_id 접두는 사용할 수 없습니다"))
 	}
 	return input, nil

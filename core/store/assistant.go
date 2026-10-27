@@ -170,6 +170,10 @@ func (s *Store) addInputChat(ctx context.Context, key, alternate string, input D
 	if err != nil {
 		return 0, 0, err
 	}
+	_, err = insertChatMark(ctx, tx, fmt.Sprintf("delivery:%d:%d", chat, turn), graph.TaskRef{}, at)
+	if err != nil {
+		return 0, 0, err
+	}
 	return chat, turn, tx.Commit()
 }
 
