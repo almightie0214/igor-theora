@@ -232,7 +232,7 @@ func TestGoalReview(t *testing.T) {
 }
 
 func TestLandingCheck(t *testing.T) {
-	t.Parallel()
+	checkLandingMCP(t)
 	checkInputs(t, []contractInput{
 		{"RequestBeforeCompletion", caseCheckRequestBeforeCompletion},
 		{"RequestConditions", caseCheckRequestConditions},
@@ -493,7 +493,7 @@ func TestEngineState(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"RunStateShowsAuthPause", caseRunStateShowsAuthPause},
 		{"RunStateWriteFailureDoesNotStopAdmission", caseRunStateWriteFailureDoesNotStopAdmission},
-		{"RunStateColdDone", caseRunStateColdDone},
+		{"RunState", caseRunState},
 		{"HostStateRouting", caseHostStateRouting},
 	})
 }

@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
@@ -32,27 +35,182 @@ func telegramAssistantText(t store.DesignTurn, header, footer string) string {
 	return text + footer
 }
 
+func telegramAssistantMessage(t store.DesignTurn, header, footer string) telegramNotice {
+	text := telegramAssistantText(t, header, footer)
+	body := strings.TrimSuffix(text, footer)
+	answer := t.DisplayAnswer()
+	if answer == "" {
+		answer = t.Error
+	}
+	clipped := len([]rune(header+answer+footer)) > 4000
+	if clipped {
+		guide := lang.Text(lang.Current(), "… 전체는 콘솔 대화 화면")
+		body = strings.TrimSuffix(body, guide)
+		footer = guide + footer
+	}
+	head := []rune(header)
+	if len(head) > len([]rune(body)) {
+		head = head[:len([]rune(body))]
+	}
+	body = strings.TrimPrefix(body, string(head))
+	return telegramNotice{text: text, formatted: html.EscapeString(string(head)) + telegramMarkdown(body, clipped) + html.EscapeString(footer)}
+}
+
+func telegramMarkdown(text string, clipped bool) string {
+	var out strings.Builder
+	for text != "" {
+		before, rest, found := strings.Cut(text, "```")
+		if !found {
+			out.WriteString(telegramMarkdownLines(text))
+			break
+		}
+		code, after, closed := strings.Cut(rest, "```")
+		if !closed && !clipped {
+			out.WriteString(telegramMarkdownLines(before) + html.EscapeString("```"+rest))
+			break
+		}
+		out.WriteString(telegramMarkdownLines(before))
+		out.WriteString("<pre>" + html.EscapeString(code) + "</pre>")
+		text = after
+	}
+	return out.String()
+}
+
+func telegramMarkdownLines(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if hashes := len(line) - len(strings.TrimLeft(line, "#")); hashes > 0 && strings.HasPrefix(line[hashes:], " ") {
+			lines[i] = "<b>" + html.EscapeString(strings.TrimPrefix(line[hashes:], " ")) + "</b>"
+			continue
+		}
+		if strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "* ") {
+			line = "• " + line[2:]
+		}
+		lines[i] = telegramMarkdownInline(line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func telegramMarkdownInline(text string) string {
+	var out strings.Builder
+	for len(text) > 0 {
+		marker, tag := "", ""
+		switch {
+		case strings.HasPrefix(text, "**"):
+			marker, tag = "**", "b"
+		case strings.HasPrefix(text, "`"):
+			marker, tag = "`", "code"
+		}
+		if marker != "" {
+			inside, rest, found := strings.Cut(text[len(marker):], marker)
+			if found {
+				out.WriteString("<" + tag + ">" + html.EscapeString(inside) + "</" + tag + ">")
+				text = rest
+				continue
+			}
+		}
+		if strings.HasPrefix(text, "[") {
+			label, tail, found := strings.Cut(text[1:], "](")
+			address, rest, closed := strings.Cut(tail, ")")
+			if found && closed && telegramLinkAddress(address) {
+				out.WriteString("<a href=\"" + html.EscapeString(address) + "\">" + html.EscapeString(label) + "</a>")
+				text = rest
+				continue
+			}
+		}
+		runes := []rune(text)
+		out.WriteString(html.EscapeString(string(runes[0])))
+		text = string(runes[1:])
+	}
+	return out.String()
+}
+
+func telegramLinkAddress(address string) bool {
+	return (strings.HasPrefix(address, "https://") || strings.HasPrefix(address, "http://")) && strings.IndexFunc(address, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) < 0
+}
+
 func telegramHandoverNotice(ctx context.Context, s *store.Store, task graph.Task, closed bool) ([]telegramNotice, error) {
-	code := lang.Current()
 	if closed {
 		return nil, nil
 	}
-	run, err := engine.TaskHandover(ctx, s, task)
-	if err != nil || run == 0 {
+	keys, err := s.HandoverKeys(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID})
+	if err != nil {
 		return nil, err
 	}
-	key := fmt.Sprintf("handover:%s/%s:%d", task.GoalID, task.ID, run)
+	var notices []telegramNotice
+	for _, key := range keys {
+		n, err := telegramHandoverResult(ctx, s, task, key)
+		if err != nil {
+			return nil, err
+		}
+		if n.key != "" {
+			notices = append(notices, n)
+		}
+	}
+	return notices, nil
+}
+
+func telegramHandoverResult(ctx context.Context, s *store.Store, task graph.Task, key string) (telegramNotice, error) {
 	turn, err := s.HandoverTurn(ctx, key)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return telegramNotice{}, nil
 	}
-	if err != nil || !turn.Complete() {
-		return nil, err
+	if err != nil {
+		return telegramNotice{}, err
 	}
-	header := fmt.Sprintf(lang.Text(code, "🧭 T-%d | %s 비서 분석\n"), task.Seq, task.Title)
-	footer := lang.Text(code, "\n이 메시지에 답장하면 이 대화로 이어집니다")
-	text := telegramAssistantText(turn, header, footer)
-	return []telegramNotice{{key: "handover-sent:" + strings.TrimPrefix(key, "handover:"), text: text, task: graph.TaskRef{GoalID: task.GoalID, ID: task.ID}}}, nil
+	told, err := s.HasTelegramMessage(ctx, fmt.Sprintf("handover-told:%d", turn.ID))
+	if err != nil {
+		return telegramNotice{}, err
+	}
+	_, runText, _ := strings.Cut(strings.TrimPrefix(key, "handover:"), ":")
+	run, err := strconv.ParseInt(runText, 10, 64)
+	if err != nil {
+		return telegramNotice{}, err
+	}
+	prefix, heading := "handover-sent:", "🧭 T-%d | %s 넘김 처리\n"
+	if !told {
+		waiting, err := engine.TaskHandoverWaiting(ctx, s, task, run)
+		if err != nil || !waiting {
+			return telegramNotice{}, err
+		}
+		heading = "❓ T-%d | %s 넘김 처리 못 함\n"
+		if !turn.Complete() {
+			state, err := s.DesignInputState(ctx, turn.ChatID)
+			if err != nil || !state.QueuePaused {
+				return telegramNotice{}, err
+			}
+			prefix = "handover-paused:"
+			turn.Answer = lang.Text(lang.Current(), "비서 대화가 멈췄습니다")
+		}
+		if turn.DisplayAnswer() == "" || prefix == "handover-paused:" {
+			reason, err := telegramHandoverReason(ctx, s, task, run)
+			if err != nil {
+				return telegramNotice{}, err
+			}
+			turn.Answer += turn.Error + "\n" + reason
+		}
+	}
+	if !turn.Complete() {
+		return telegramNotice{}, nil
+	}
+	n := telegramAssistantMessage(turn, fmt.Sprintf(lang.Text(lang.Current(), heading), task.Seq, task.Title), lang.Text(lang.Current(), "\n이 메시지에 답장하면 이 대화로 이어집니다"))
+	n.key, n.task, n.told = prefix+strings.TrimPrefix(key, "handover:"), graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, told
+	return n, nil
+}
+
+func telegramHandoverReason(ctx context.Context, s *store.Store, task graph.Task, run int64) (string, error) {
+	runs, err := s.Runs(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, nil)
+	if err != nil {
+		return "", err
+	}
+	for _, r := range runs {
+		if r.ID == run {
+			var result struct{ Reason string }
+			err := json.Unmarshal([]byte(r.Result), &result)
+			return result.Reason, err
+		}
+	}
+	return "", nil
 }
 
 func telegramHandoverCurrent(ctx context.Context, s *store.Store, n telegramNotice) (bool, error) {
@@ -60,8 +218,17 @@ func telegramHandoverCurrent(ctx context.Context, s *store.Store, n telegramNoti
 	if err != nil {
 		return false, err
 	}
-	notices, err := telegramHandoverNotice(ctx, s, task, false)
-	return len(notices) == 1 && notices[0].key == n.key, err
+	tasks, err := s.Tasks(ctx, task.GoalID)
+	if err != nil {
+		return false, err
+	}
+	notices, err := telegramHandoverNotice(ctx, s, task, graph.GoalStatus(tasks) == "closed")
+	for _, current := range notices {
+		if current.key == n.key && current.told == n.told {
+			return true, err
+		}
+	}
+	return false, err
 }
 
 func (b *telegramBot) assistantChatReply(ctx context.Context, s *store.Store, project string, m *telegramMessage, at time.Time) (string, bool) {
@@ -256,8 +423,9 @@ func telegramAssistantNotices(ctx context.Context, s *store.Store, chat int64, n
 	}
 	var notices []telegramNotice
 	for _, t := range turns {
-		text := telegramAssistantText(t, "", "")
-		notices = append(notices, telegramNotice{key: fmt.Sprintf("assistant-out:%d", t.ID), text: text})
+		n := telegramAssistantMessage(t, "", "")
+		n.key = fmt.Sprintf("assistant-out:%d", t.ID)
+		notices = append(notices, n)
 	}
 	asks, err := s.PendingAssistantAsks(ctx)
 	if err != nil {

@@ -54,7 +54,7 @@ Go 직접 의존은 §2.2의 허용 목록(네 모듈)의 부분집합이다. �
 | `core/gitops/smoke_test.go` | 병합 commit·충돌 표식·worktree·ref CAS·push 거절·crash 뒤 디스크 상태, `WithBranch`·`InspectProject`·`BuildChanged`. 실제 git 스모크는 테스트 열 개 이하. |
 | `core/engine/fake_git_contract_test.go` | 가짜 결과 종류(commit·parent·ff/no-ff/충돌·CAS 실패·push 거절·파일 없음·빈 후보·dirty)마다 같은 시나리오를 가짜와 실제 `gitops.Repo`에 돌려 결과 일치를 확인. 일반 fixture의 `Deps.Git`은 `fake_git_test.go`의 기록형 가짜만 사용. |
 | `core/gate/process_test.go` | 실행기의 deadline·process tree 종료. |
-| `core/agent/boundary_test.go` | §7.3의 실제 디렉터리 링크 경계. 다른 agent 도구 실행은 가짜 실행기. |
+| `core/agent/boundary_test.go` | §7.3의 실제 디렉터리 링크와 command MCP 세션의 프로세스 수명 경계. 다른 agent 도구 실행은 가짜 실행기. |
 | `cmd/theora/console_browser_test.go` | Node 브라우저 runner를 띄우는 유일한 함수. 동작 검사 `.mjs`는 이 함수를 거치며 파일당 runner 하나. 화면·스타일·뷰포트 sweep `.mjs`는 두지 않고 UI 기준은 리뷰가 확인. |
 
 **필요한 테스트.** 테스트·표 줄은 다음을 모두 만족할 때만 둔다. (1) 계약의 약속을 지킨다: DESIGN 절 번호가 있는 외부 관찰 약속 한 문장이며 실패 입력도 약속이다. (2) 그 약속이 깨지면 실패한다: 요구 동작을 빼거나 바꾼 구현에서 이 단언이 실패해야 한다. (3) 중복이 아니다: 같은 동작을 같은 층에서 이미 보는 테스트·표 줄이 없다. 새 입력은 다른 결과·경계·실패를 내는 경우에만 기존 계약의 표에 한 줄로 더하고, 같은 분기를 다른 값으로 반복하지 않는다. 새 계약은 새 외부 약속일 때만이며 기존 계약의 입력 변형이면 그 계약의 표에 넣는다.

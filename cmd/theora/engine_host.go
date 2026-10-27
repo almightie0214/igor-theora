@@ -58,6 +58,7 @@ type engineHost struct {
 	failed           map[string]string
 	order            []string
 	wake, notice     chan struct{}
+	judgeReads       chan chan judgeReading
 	slots            hostSlots
 	replace          hostReplace
 	build            func(context.Context, config.Config, *slog.Logger) (engine.Deps, func() error, error)
@@ -146,10 +147,10 @@ func (h *engineHost) loadSettings(ctx context.Context) error {
 	if err != nil || version == h.version {
 		return err
 	}
+	h.settingsMu.Lock()
 	if h.version == 0 {
 		h.judge = liveJudge{dir: settingsDir(), read: h.reader.judgeSettings, provider: h.provider}
 	}
-	h.settingsMu.Lock()
 	h.settings, h.version = settings, version
 	h.slots.setLimit(settings.Limits.MaxParallelTasks)
 	h.settingsMu.Unlock()
@@ -602,13 +603,11 @@ func (h *engineHost) Run(ctx context.Context) (err error) {
 				h.checkShutdownSignal()
 				return ctx.Err()
 			case <-h.wake:
-				if h.signals.takeReplace() {
-					h.checkCandidate(ctx)
-				}
-				clear(h.failed)
-				if err := h.refresh(ctx); err != nil {
+				if err := h.handleWake(ctx); err != nil {
 					h.logger.Warn("refresh engine projects", "error", err)
 				}
+			case reply := <-h.judgeReads:
+				h.answerJudge(ctx, reply)
 			case <-h.notice:
 				h.collect()
 				if err := h.update(ctx, false); err != nil {

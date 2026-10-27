@@ -1,9 +1,20 @@
 import assert from 'node:assert/strict';
 import {$,table,row,keys,point,hostile,box,safe,sent,clearSent,save,role,openAccounts,installSettings} from './console_account_setup.mjs';
-import {document,run,flush,dispatch,move,V,mediaChange} from './console_dom_fixture.mjs';
+import {document,run,flush,dispatch,move,V,mediaChange,eventStream} from './console_dom_fixture.mjs';
 
 await openAccounts();
 await installSettings();
+{
+ await run('refresh(true)');await flush();
+ const notify=async()=>{await eventStream.handlers.tables({data:JSON.stringify({project:run('currentProject()'),tables:['login']})});await flush();};
+ const count=run('settingsReads.length');
+ run('settingsServer.judge={...settingsServer.judge,mode:"local",provider:"typesafe",model:"laya",url:"http://127.0.0.1:8000/v1/systemone",enabled:true,key:false}');
+ await notify();assert.equal(run('settingsReads.length'),count+1);assert.equal($('judge-mode').value,'local');assert.equal($('judge-model').value,'laya');assert.equal($('judge-key').querySelectorAll('[data-judge-unused]').length,3);assert.match($('judge-state').textContent,/사용 중/);
+ run('settingsServer.judge.enabled=false');await notify();assert.equal($('judge-key').querySelectorAll('[data-judge-unused]').length,6);assert.match($('judge-state').textContent,/꺼짐/);
+ run('settingsServer.judge={...settingsServer.judge,mode:"jev",provider:"typesafe",model:"jev-preview",url:"",enabled:true,key:true}');await notify();assert.equal($('judge-key').querySelectorAll('[data-judge-unused]').length,0);assert.match($('judge-state').textContent,/사용 중/);
+ run('settingsServer.judge.key=false');await notify();assert.equal($('judge-key').querySelectorAll('[data-judge-unused]').length,6);assert.match($('judge-state').textContent,/키 없음/);
+ console.log('PASS judge change events: another window reads and displays the saved mode, toggle, key and unused list');
+}
 mediaChange('(width < 689px)',true);
 const accountName=row('codex').querySelector('[data-col="account"] [aria-expanded]');
 assert.ok(accountName,'account name has no touch reading path');

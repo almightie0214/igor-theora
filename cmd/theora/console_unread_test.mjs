@@ -89,8 +89,8 @@ for(const [id,icon,label] of [[11,'spinner','답하는 중'],[8,'triangle','오�
 }
 for(const row of document.querySelectorAll('.design-chat')) {
  assert.deepEqual(row.querySelectorAll('.badge').map(b=>b.textContent),row===item(10)?['Telegram']:[]);
- assert.equal(row.querySelector('time'),null);
- assert.equal(row.querySelector('small'),null,'list update time remains');
+ assert.equal(row.querySelector('time').getAttribute('datetime'),at);
+ assert.equal(row.querySelector('small').textContent,'');
  assert.doesNotMatch(row.textContent,/답하는 중|오류|새 답|새 오류/);
 }
 assert.equal(item(11).querySelector('strong').textContent,'대화 11');
@@ -176,7 +176,7 @@ const sourceItem=project=>document.querySelector(`.design-chat[href="/design/7?s
 assert.deepEqual(counts(sourceItem('A')),[['2','img','읽지 않은 답 2개']],'a different project with the same chat id lost its badge');
 assert.deepEqual(counts(sourceItem('B')),[]);
 assert.equal(sourceItem('A').closest('.design-group').querySelector('[data-chat-group] [data-user]').textContent,'Alpha','the project group label was removed with the time');
-assert.equal(sourceItem('B').querySelector('time'),null);
+assert.equal(sourceItem('B').querySelector('time').getAttribute('datetime'),at);
 function navigationCount(total) {
  const badges=document.querySelectorAll('[data-design-unread]');assert.equal(badges.length,2);
  for(const badge of badges) {
@@ -203,6 +203,6 @@ const fresh=F.baseFor('B');fresh.snapshot.design_unread={'7':6,'12':4};
 await emit('B','base',{sources:[fresh]});await flush();navigationCount(16);
 for(const project of ['A','B'])await emit(project,'rows',{project,design_unread:{}});
 await flush();navigationCount(0);
-console.log('PASS unread icons and totals: accessible spinner/triangle, one combined numeric row badge, no list time, Telegram unchanged, source-qualified open exclusion, all-source navigation counts and settings rows updates, empty totals hide and clear link labels');
+console.log('PASS unread icons and totals: accessible spinner/triangle, one combined numeric row badge, list update time, Telegram unchanged, source-qualified open exclusion, all-source navigation counts and settings rows updates, empty totals hide and clear link labels');
 console.log('PASS console page entry: hidden first base draws without reading, visibilitychange reads once, unread-free draws do not, held and abandoned detail reads store nothing, a narrow screen\'s list or draft covering the body stores nothing and its return reads the turns it shows, a failed read leaves no toast and retries');
 console.log(`Environment ${process.version} ${process.platform}/${process.arch}; shipped console.js and design.js on the isolated fixture DOM, no browser layout or style checks`);

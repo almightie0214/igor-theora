@@ -43,17 +43,24 @@ func topicFixture(t *testing.T, tainted bool) (*fixture, store.DesignTurn) {
 	old, err := f.db.AcceptDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: "older", Model: model, Attachments: []store.DesignAttachment{{Name: "memo.txt", Mime: "text/plain", Data: []byte("OLD-MEMO")}}}, f.clock.Now())
 	designOK(t, err)
 	designOK(t, f.db.StopDesignTurn(f.ctx, chat, old.ID, f.clock.Now()))
-	request := "source"
-	if tainted {
-		request = "forward:source"
-	}
-	turn, err := f.db.AcceptDesignTurn(f.ctx, chat, store.DesignTurnInput{
-		Text: "ORIGINAL-NOT-TOPIC", Model: model, RequestID: request, AcceptsChoices: true,
+	input := store.DesignTurnInput{
+		Text: "ORIGINAL-NOT-TOPIC", Model: model, RequestID: "source", AcceptsChoices: true,
 		Attachments: []store.DesignAttachment{
 			{Name: "memo.txt", Mime: "text/plain", Data: []byte("LATEST-MEMO")},
 			{Name: "private.txt", Mime: "text/plain", Data: []byte("DO-NOT-COPY")},
 		},
-	}, f.clock.Now())
+	}
+	var turn store.DesignDelivery
+	if tainted {
+		designOK(t, f.db.DeleteDesignChat(f.ctx, chat))
+		input.ScopeMode, input.ScopeFolders = "sandbox", []string{folder}
+		var id int64
+		chat, id, err = f.db.AddForwardChat(f.ctx, "forward:source", input, f.clock.Now(), true)
+		designOK(t, err)
+		turn.DesignTurn, err = f.db.DesignTurn(f.ctx, id)
+	} else {
+		turn, err = f.db.AcceptDesignTurn(f.ctx, chat, input, f.clock.Now())
+	}
 	designOK(t, err)
 	designOK(t, f.db.SetDesignChatModel(f.ctx, chat, `{"provider":"codex","model":"other","context_tokens":166667}`, f.clock.Now()))
 	f.writeSettings(`{"assistant":{"mode":"unrestricted","folders":[],"rules":[],"detect_threshold":0.8}}`)

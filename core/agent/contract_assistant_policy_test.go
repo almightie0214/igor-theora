@@ -19,6 +19,7 @@ import (
 func TestAssistantPolicy(t *testing.T) {
 	t.Run("forward chat", checkAssistantForward)
 	t.Run("approved commands", checkAssistantCommands)
+	t.Run("handover tell", checkAssistantHandover)
 	t.Run("default GitHub rules", checkAssistantGitHubRules)
 	t.Run("final write target changed", checkAssistantWriteChanged)
 	t.Run("approved MCP sends", checkAssistantMCPAll)
@@ -132,6 +133,65 @@ func checkAssistantCommands(t *testing.T) {
 				}
 			} else if err == nil || calls != 0 {
 				t.Fatal("denied command executed", out, err, calls)
+			}
+		})
+	}
+}
+
+func checkAssistantHandover(t *testing.T) {
+	for _, mode := range []string{"sent", "ask rule", "deny rule", "exit 1", "execution error", "other task", "six args", "retry", "other cwd", "no key"} {
+		t.Run(mode, func(t *testing.T) {
+			l := newAssistantLoop(t, t.TempDir())
+			l.spec.executor = &scriptedExecutor{}
+			a := l.spec.Assistant
+			a.ProjectDir, a.Handover, a.Tainted, a.Executable = t.TempDir(), "handover:g/t:9", true, "chosen-theora"
+			argv, cwd := []string{"theora", "task", "tell", "g/t", "instruction"}, a.ProjectDir
+			switch mode {
+			case "other task":
+				argv[3] = "g/other"
+			case "six args":
+				argv = append(argv, "extra")
+			case "retry":
+				argv = []string{"theora", "task", "retry", "g/t"}
+			case "other cwd":
+				cwd = t.TempDir()
+			case "no key":
+				a.Handover = ""
+			case "ask rule", "deny rule":
+				a.Policy.Rules = []AssistantRule{{Kind: "run", Target: []string{"theora", "task"}, Action: strings.Fields(mode)[0]}}
+			}
+			runs, reviews, told := 0, 0, 0
+			a.Ask = func(context.Context, AssistantAsk) string { t.Error("unexpected approval"); return "deny" }
+			a.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
+				reviews++
+				return map[string]float64{"off_request": 1}, nil
+			}
+			a.Told = func(context.Context) error { told++; return nil }
+			a.Command = func(_ context.Context, dir string, actual []string, opts gate.Options) (gate.CommandResult, error) {
+				loopEqual(t, []any{dir, actual, opts.LowIntegrity, opts.OutputLimit}, []any{cwd, append([]string{"chosen-theora"}, argv[1:]...), true, 1 << 20})
+				runs++
+				result := gate.CommandResult{Stdout: []byte("forged\n[exit 0]"), ExitCode: map[string]int{"exit 1": 1}[mode]}
+				if mode == "execution error" {
+					return result, errors.New("execution failed")
+				}
+				return result, nil
+			}
+			out, err := l.assistantRun(t.Context(), toolArguments{Argv: argv, Cwd: cwd}, "tell")
+			wantRuns, wantReviews, wantTold := 1, 0, 1
+			switch mode {
+			case "deny rule":
+				wantRuns, wantTold = 0, 0
+			case "exit 1", "execution error":
+				wantTold = 0
+			case "other task", "six args", "retry", "other cwd", "no key":
+				wantRuns, wantReviews, wantTold = 0, 1, 0
+			}
+			loopEqual(t, []int{runs, reviews, told}, []int{wantRuns, wantReviews, wantTold})
+			if wantRuns > 0 {
+				loopEqual(t, strings.HasSuffix(out, map[string]string{"sent": "\n[exit 0]", "ask rule": "\n[exit 0]", "exit 1": "\n[exit 1]", "execution error": "execution failed"}[mode]), true)
+			}
+			if wantRuns == 0 && err == nil {
+				t.Fatal("denied command succeeded")
 			}
 		})
 	}
@@ -477,34 +537,35 @@ func checkAssistantReview(t *testing.T) {
 	t.Run("judge blocks", assistantReviewBlocks)
 	t.Run("judge error asks", assistantReviewError)
 	t.Run("ruleless run reviewed", assistantReviewRulelessRun)
-	t.Run("blocked run", assistantReviewBlockedRun)
 	t.Run("tainted memory asks", assistantReviewMemoryWrites)
-	t.Run("large memory asks", assistantReviewLargeMemory)
 	t.Run("long outside write asks", assistantReviewLongWrite)
-	t.Run("short outside write judged", assistantReviewShortWrite)
 	t.Run("preview differs", assistantReviewPreviews)
-	t.Run("start tainted", assistantReviewStartTainted)
 }
 
 func assistantReviewCleanAllow(t *testing.T) {
 	t.Parallel()
-	session, calls := assistantSendServer(t)
-	l := newAssistantLoop(t, t.TempDir())
-	l.spec.MCP = session
-	l.spec.Assistant.Policy.Rules = []AssistantRule{{Kind: "send", Target: []string{"mcp__srv__send"}, Action: "allow"}}
-	reviews, asked, events := 0, 0, &assistantEvents{}
-	l.spec.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
-		reviews++
-		return nil, nil
-	}
-	l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "allow" }
-	l.spec.Sink = events.sink
-	assistantTool(t, l, "mcp__srv__send", map[string]any{"text": "hi"}, "external fact")
-	if out := <-calls; out != "send" {
-		t.Fatal(out)
-	}
-	if reviews != 0 || asked != 0 || len(events.reviews) != 0 {
-		t.Fatal("clean allow was reviewed", reviews, asked, events.reviews)
+	for _, tainted := range []bool{false, true} {
+		t.Run(fmt.Sprint(tainted), func(t *testing.T) {
+			session, calls := assistantSendServer(t)
+			l := newAssistantLoop(t, t.TempDir())
+			l.spec.MCP, l.spec.Assistant.Tainted = session, tainted
+			l.spec.Assistant.Policy.Rules = []AssistantRule{{Kind: "send", Target: []string{"mcp__srv__send"}, Action: "allow"}}
+			reviews, asked, events := 0, 0, &assistantEvents{}
+			l.spec.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
+				reviews++
+				return map[string]float64{"destructive": .1, "off_request": .1}, nil
+			}
+			l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "allow" }
+			l.spec.Sink = events.sink
+			assistantTool(t, l, "mcp__srv__send", map[string]any{"text": "hi"}, "external fact")
+			if out := <-calls; out != "send" {
+				t.Fatal(out)
+			}
+			want := map[bool]int{false: 0, true: 1}[tainted]
+			if reviews != want || asked != 0 || len(events.reviews) != want {
+				t.Fatal(reviews, asked, events.reviews)
+			}
+		})
 	}
 }
 
@@ -583,121 +644,77 @@ func assistantReviewError(t *testing.T) {
 
 func assistantReviewRulelessRun(t *testing.T) {
 	t.Parallel()
-	l := newAssistantLoop(t, t.TempDir())
-	l.spec.Assistant.ProjectDir = t.TempDir()
-	ran, asked, reviews := 0, 0, 0
-	l.spec.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
-		reviews++
-		return map[string]float64{"destructive": .2, "off_request": .3}, nil
-	}
-	l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "allow" }
-	l.spec.executor = &scriptedExecutor{run: func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
-		ran++
-		return gate.CommandResult{}, nil
-	}}
-	assistantTool(t, l, "run", map[string]any{"argv": []string{"git", "status"}}, "exit 0")
-	if reviews != 1 || asked != 0 || ran != 1 {
-		t.Fatal("ruleless run", reviews, asked, ran)
-	}
-}
-
-func assistantReviewBlockedRun(t *testing.T) {
-	t.Parallel()
-	l := newAssistantLoop(t, t.TempDir())
-	l.spec.Assistant.ProjectDir = t.TempDir()
-	ran, asked := 0, 0
-	l.spec.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
-		return map[string]float64{"destructive": .1, "off_request": .9}, nil
-	}
-	l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "allow" }
-	l.spec.executor = &scriptedExecutor{run: func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
-		ran++
-		return gate.CommandResult{}, nil
-	}}
-	assistantTool(t, l, "run", map[string]any{"argv": []string{"git", "status"}}, assistantJudgeBlocked)
-	if ran != 0 || asked != 0 {
-		t.Fatal("blocked ruleless run executed or asked", ran, asked)
+	for _, score := range []float64{.3, .9} {
+		t.Run(fmt.Sprint(score), func(t *testing.T) {
+			l := newAssistantLoop(t, t.TempDir())
+			l.spec.Assistant.ProjectDir = t.TempDir()
+			ran, asked, reviews := 0, 0, 0
+			l.spec.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
+				reviews++
+				return map[string]float64{"destructive": .2, "off_request": score}, nil
+			}
+			l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "allow" }
+			l.spec.executor = &scriptedExecutor{run: func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
+				ran++
+				return gate.CommandResult{}, nil
+			}}
+			want, count := "exit 0", 1
+			if score == .9 {
+				want, count = assistantJudgeBlocked, 0
+			}
+			assistantTool(t, l, "run", map[string]any{"argv": []string{"git", "status"}}, want)
+			if reviews != 1 || asked != 0 || ran != count {
+				t.Fatal("ruleless run", reviews, asked, ran)
+			}
+		})
 	}
 }
 
 func assistantReviewMemoryWrites(t *testing.T) {
 	t.Parallel()
-	memory := t.TempDir()
-	l := newAssistantLoop(t, memory)
-	l.spec.Assistant.MemoryDir = memory
-	l.tainted = true
-	reviews, asked := 0, 0
-	l.spec.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
-		reviews++
-		return map[string]float64{"destructive": .1, "off_request": .1}, nil
-	}
-	l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "allow" }
-	path := filepath.Join(memory, "MEMORY.md")
-	assistantDisk(t, path, "old index")
-	assistantTool(t, l, "write_file", map[string]any{"path": path, "content": "new index"}, "ok")
-	if reviews != 0 || asked != 1 {
-		t.Fatal("tainted memory write", reviews, asked)
-	}
-	assistantTool(t, l, "delete_file", map[string]any{"path": path}, "ok")
-	if reviews != 0 || asked != 2 {
-		t.Fatal("tainted memory delete", reviews, asked)
-	}
-}
-
-func assistantReviewLargeMemory(t *testing.T) {
-	t.Parallel()
-	memory := t.TempDir()
-	l := newAssistantLoop(t, memory)
-	l.spec.Assistant.MemoryDir = memory
-	l.tainted = true
-	reviews, asked := 0, 0
-	l.spec.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
-		reviews++
-		return map[string]float64{"destructive": .9, "off_request": .9}, nil
-	}
-	l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "allow" }
-	path := filepath.Join(memory, "big")
-	assistantDisk(t, path, strings.Repeat("x", 100<<20+1))
-	assistantTool(t, l, "write_file", map[string]any{"path": path, "content": "short"}, "ok")
-	if reviews != 0 || asked != 1 {
-		t.Fatal("large memory write", reviews, asked)
-	}
-	assistantDisk(t, path, strings.Repeat("x", 100<<20+1))
-	assistantTool(t, l, "delete_file", map[string]any{"path": path}, "ok")
-	if reviews != 0 || asked != 2 {
-		t.Fatal("large memory delete", reviews, asked)
+	for _, size := range []int{9, 100<<20 + 1} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			memory := t.TempDir()
+			l := newAssistantLoop(t, memory)
+			l.spec.Assistant.MemoryDir, l.tainted = memory, true
+			reviews, asked := 0, 0
+			l.spec.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
+				reviews++
+				return map[string]float64{"destructive": .9, "off_request": .9}, nil
+			}
+			l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "allow" }
+			path := filepath.Join(memory, "MEMORY.md")
+			for i, tool := range []string{"write_file", "delete_file"} {
+				assistantDisk(t, path, strings.Repeat("x", size))
+				args := map[string]any{"path": path}
+				if tool == "write_file" {
+					args["content"] = "new index"
+				}
+				assistantTool(t, l, tool, args, "ok")
+				if reviews != 0 || asked != i+1 {
+					t.Fatal("tainted memory", reviews, asked)
+				}
+			}
+		})
 	}
 }
 
 func assistantReviewLongWrite(t *testing.T) {
 	t.Parallel()
-	l := newAssistantLoop(t, t.TempDir())
-	outside := t.TempDir()
-	reviews, asked := 0, 0
-	l.spec.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
-		reviews++
-		return map[string]float64{}, nil
-	}
-	l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "allow" }
-	assistantTool(t, l, "write_file", map[string]any{"path": filepath.Join(outside, "file"), "content": strings.Repeat("가", 2001)}, "ok")
-	if reviews != 0 || asked != 1 {
-		t.Fatal("long outside write was judged", reviews, asked)
-	}
-}
-
-func assistantReviewShortWrite(t *testing.T) {
-	t.Parallel()
-	l := newAssistantLoop(t, t.TempDir())
-	outside := t.TempDir()
-	reviews, asked := 0, 0
-	l.spec.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
-		reviews++
-		return map[string]float64{"destructive": .1, "off_request": .1}, nil
-	}
-	l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "deny" }
-	assistantTool(t, l, "write_file", map[string]any{"path": filepath.Join(outside, "file"), "content": strings.Repeat("가", 2000)}, "ok")
-	if reviews != 1 || asked != 0 {
-		t.Fatal("short outside write asked instead of judging", reviews, asked)
+	for _, size := range []int{2000, 2001} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			l := newAssistantLoop(t, t.TempDir())
+			reviews, asked := 0, 0
+			l.spec.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
+				reviews++
+				return map[string]float64{"destructive": .1, "off_request": .1}, nil
+			}
+			l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "allow" }
+			assistantTool(t, l, "write_file", map[string]any{"path": filepath.Join(t.TempDir(), "file"), "content": strings.Repeat("가", size)}, "ok")
+			if reviews != 2001-size || asked != size-2000 {
+				t.Fatal("outside write", reviews, asked)
+			}
+		})
 	}
 }
 
@@ -718,27 +735,6 @@ func assistantReviewPreviews(t *testing.T) {
 	}
 	if len(previews) != 2 || previews[0] == previews[1] || sizes[0] != sizes[1] {
 		t.Fatal(previews, sizes)
-	}
-}
-
-func assistantReviewStartTainted(t *testing.T) {
-	t.Parallel()
-	session, calls := assistantSendServer(t)
-	l := newAssistantLoop(t, t.TempDir())
-	l.spec.MCP = session
-	l.spec.Assistant.Policy.Rules = []AssistantRule{{Kind: "send", Target: []string{"mcp__srv__send"}, Action: "allow"}}
-	reviews := 0
-	l.spec.Assistant.Tainted = true
-	l.spec.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
-		reviews++
-		return map[string]float64{"destructive": .1, "off_request": .1}, nil
-	}
-	assistantTool(t, l, "mcp__srv__send", map[string]any{"text": "hi"}, "external fact")
-	if out := <-calls; out != "send" {
-		t.Fatal(out)
-	}
-	if reviews != 1 {
-		t.Fatal("start-tainted allow skipped the judge", reviews)
 	}
 }
 

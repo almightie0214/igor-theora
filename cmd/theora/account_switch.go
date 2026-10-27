@@ -148,7 +148,7 @@ func (p *fileProvider) judgeComplete(ctx context.Context, req codex.Request) (co
 	if err != nil {
 		var rejected *codex.ErrProviderRejected
 		revision := ""
-		if errors.As(err, &rejected) && rejected.AuthRevision != "" {
+		if errors.As(err, &rejected) && rejected.Status == 401 && rejected.AuthRevision != "" {
 			revision = judgeIdentity(&config.Judge{Provider: req.Provider, Model: req.Model}, rejected.AuthRevision)
 		}
 		err = keyedJudgeError{err: err, revision: revision}
@@ -272,16 +272,21 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 		return state, key + "\x00" + model
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if state.State == "rejected" && !p.currentRejection(key, result, version) {
+		p.mu.Unlock()
 		return state, key
 	}
 	// Only settings or credentials clear a rejection; late success/model denial cannot (§8.4).
-	if prior := p.state.Accounts[key]; prior.State == "rejected" {
+	prior := p.state.Accounts[key]
+	if prior.State == "rejected" {
 		state = prior
 	} else {
 		p.state.Accounts[key] = state
 		p.saveAccountState()
+	}
+	p.mu.Unlock()
+	if prior != state {
+		accountChanged(p.dir)
 	}
 	return state, key
 }
@@ -313,20 +318,25 @@ func (p *fileProvider) currentRejection(key string, result codex.Response, versi
 
 // An empty model checks connected accounts, not request eligibility (§8.4).
 func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool, checkCredentials ...bool) (*providerFile, string, blockedTargets) {
+	return p.selectAccount(provider, model, tried, true, checkCredentials...)
+}
+
+func (p *fileProvider) selectAccount(provider, model string, tried map[string]bool, record bool, checkCredentials ...bool) (*providerFile, string, blockedTargets) {
+	changed := false
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer func() {
+		p.mu.Unlock()
+		if changed {
+			accountChanged(p.dir)
+		}
+	}()
 	var blocked blockedTargets
 	now := p.now()
 	for _, key := range readAccountOrderIfChanged(p.dir, provider, &p.order, p.logger) {
-		file := p.files[key]
-		if file == nil {
-			_, number, _ := accountNumberFromKey(provider, key)
-			file = &providerFile{path: filepath.Join(p.dir, accountFileName(provider, number, ".json"))}
-			p.files[key] = file
-		}
+		file := p.accountFile(provider, key, record)
 		if model != "" {
-			if len(checkCredentials) > 0 && checkCredentials[0] {
-				p.checkRejectedCredentials(key, file)
+			if record && len(checkCredentials) > 0 && checkCredentials[0] {
+				changed = p.checkRejectedCredentials(key, file) || changed
 			}
 			state := p.state.Accounts[key]
 			until, _ := time.Parse(time.RFC3339, state.Until)
@@ -338,7 +348,9 @@ func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool
 				continue
 			}
 			w, skip := p.quotaSkip(provider, key, model, now)
-			blocked.changed = p.noteSkip(provider, key, model, w, skip) || blocked.changed
+			if record {
+				blocked.changed = p.noteSkip(provider, key, model, w, skip) || blocked.changed
+			}
 			if skip {
 				blocked.add(w.ResetsAt)
 				continue
@@ -350,6 +362,19 @@ func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool
 		return file, key, blocked
 	}
 	return nil, "", blocked
+}
+
+// Caller holds the provider mutex; read-only selection must not register a file.
+func (p *fileProvider) accountFile(provider, key string, record bool) *providerFile {
+	file := p.files[key]
+	if file == nil {
+		_, number, _ := accountNumberFromKey(provider, key)
+		file = &providerFile{path: filepath.Join(p.dir, accountFileName(provider, number, ".json"))}
+		if record {
+			p.files[key] = file
+		}
+	}
+	return file
 }
 
 // A usage stop is not account exhaustion; only model denial and credit exhaustion take the one-hour cooldown (§8.4).

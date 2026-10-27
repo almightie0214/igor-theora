@@ -32,6 +32,8 @@ func TestAccountSelection(t *testing.T) {
 	testHome(t)
 	t.Run("CoralChain", caseCoralChain)
 	t.Run("JudgeAccountIsolation", caseJudgeAccountIsolation)
+	t.Run("JudgeReadBoundary", caseJudgeReadBoundary)
+	t.Run("JudgeReadJoin", caseJudgeReadJoin)
 	t.Run("FileProviderSwitchesOnExhausted", caseFileProviderSwitchesOnExhausted)
 	t.Run("FileProviderSwitchesOnRejected", caseFileProviderSwitchesOnRejected)
 	t.Run("FileProviderFallsToNextModel", caseFileProviderFallsToNextModel)
@@ -413,6 +415,7 @@ func caseConsoleRefreshProjection(t *testing.T) {
 func TestConsoleMCP(t *testing.T) {
 	testHome(t)
 	t.Run("ConsoleMCPAddPreset", caseConsoleMCPAddPreset)
+	t.Run("ConsoleMCPDirect", caseConsoleMCPDirect)
 	t.Run("ConsoleMCPDamaged", caseConsoleMCPDamaged)
 	t.Run("ConsoleMCPCredentialSnapshot", caseConsoleMCPCredentialSnapshot)
 	t.Run("ConsoleMCPDOM", caseConsoleMCPDOM)
@@ -444,6 +447,10 @@ func TestConsoleScreen(t *testing.T) {
 	t.Run("ScreenBaseFirst", caseScreenBaseFirst)
 	t.Run("ScreenProjectEngine", caseScreenProjectEngine)
 	t.Run("ScreenEngineFailure", caseScreenEngineFailure)
+	t.Run("JudgeScreenAvailability", caseJudgeScreenAvailability)
+	t.Run("JudgeScreenSettings", caseJudgeScreenSettings)
+	t.Run("JudgeScreenSources", caseJudgeScreenSources)
+	t.Run("JudgeScreenWrites", caseJudgeScreenWrites)
 	t.Run("ScreenRemovedKeys", caseScreenRemovedKeys)
 	t.Run("ScreenSharedProviderAccounts", caseScreenSharedProviderAccounts)
 }
@@ -614,6 +621,12 @@ func TestJudgeSettings(t *testing.T) {
 	testHome(t)
 	t.Run("ConsoleJudgeKey", caseConsoleJudgeKey)
 	t.Run("ChatJudge", caseChatJudge)
+	t.Run("ChatAvailability", caseJudgeAvailability)
+	t.Run("ChildStateChanges", caseJudgeChildStateChanges)
+	t.Run("LiveSaveAvailability", caseJudgeLiveSaveAvailability)
+	t.Run("CredentialRead", caseJudgeCredentialRead)
+	t.Run("StoppedAvailability", caseJudgeStoppedAvailability)
+	t.Run("AvailabilityFailure", caseJudgeAvailabilityFailure)
 	t.Run("ChatCredentials", caseChatJudgeCredentials)
 	t.Run("LocalJudgeKey", caseLocalJudgeKey)
 	t.Run("SourceCosts", caseJudgeSourceCosts)
@@ -633,6 +646,7 @@ func TestLoginAccounts(t *testing.T) {
 	t.Run("CoralKey", caseCoralKey)
 	t.Run("LoginAddsNextAccount", caseLoginAddsNextAccount)
 	t.Run("LogoutAccountRemovesFileAndOrder", caseLogoutAccountRemovesFileAndOrder)
+	t.Run("ScreenAccountChanges", caseJudgeScreenCLIAccounts)
 	t.Run("AccountLoginFailureCleanup", caseAccountLoginFailureCleanup)
 }
 

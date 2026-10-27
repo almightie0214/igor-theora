@@ -6,6 +6,7 @@
   "Goal {0} 확인": "View Goal {0}",
   "입력 {0} (캐시 {1}) · 출력 {2}": "Input {0} (cached {1}) · Output {2}",
   "새 대화": "New chat",
+  "나: ": "Me: ",
   "다른 프로젝트로 보내기": "Send to another project",
   "등록된 다른 프로젝트가 없습니다.": "No other registered projects.",
   "chat, turn, target을 확인하세요": "Check chat, turn, and target",
@@ -228,7 +229,10 @@
   "일반 실행": "Normal execution",
   "웹 페이지·메일 같은 외부 글에 숨은 지시가 있으면 주입 의심으로 표시해 자료로만 넘기고, 그 글을 읽은 뒤의 행동은 판정합니다. 엄격할수록 더 자주 걸립니다.": "Hidden instructions in external content such as web pages and mail are flagged as suspected injection and passed only as data. Actions after reading that content are evaluated. Stricter settings flag more often.",
   "다음 설계 턴부터 적용됩니다.": "Applies from the next design turn.",
-  "서버를 추가하면 대화가 이 도구를 씁니다.": "Add a server to use its tools in chats.",
+  "서버 도구는 대화에서 씁니다. 구현·리뷰 run에는 명령 또는 환경 변수에 {worktree}가 있는 command 서버의 읽기 도구만 붙습니다.": "Server tools are used in chats. Implementation and review runs use only read-only tools from command servers with {worktree} in a command or environment value.",
+  "명령 또는 환경 변수에 {serve}가 있고 {worktree}는 없는 command 서버는 착륙 확인에만 붙으며 쓰기 도구를 포함한 모든 도구를 승인 없이 씁니다.": "Command servers with {serve} and no {worktree} in their command or environment values connect only to landing checks, which use all their tools, including write tools, without approval.",
+  "읽기 도구 (공백으로 구분)": "Read-only tools (space-separated)",
+  "구현·리뷰 run에도 다음 시작부터 적용됩니다.": "Also applies to implementation and review runs starting after the change.",
   "직접 추가": "Add manually",
   "항상 허용": "Always allow",
   "전송 실패": "Send failed",
@@ -271,5 +275,7 @@
   "설계 리뷰 · {0} {1}": "Design review · {0} {1}",
   "설계 리뷰 {0}: 수정 요청 — blocking {1}, minor {2}": "Design review {0}: Changes requested — blocking {1}, minor {2}",
   "설계 리뷰 {0}: PASS (run {1} 재사용).": "Design review {0}: PASS (run {1} reused).",
-  "설계 리뷰 {0}: PASS.": "Design review {0}: PASS."
+  "설계 리뷰 {0}: PASS.": "Design review {0}: PASS.",
+  "첨부의 넘김을 분석해 원인을 찾고, Maestro에게 지시를 보내 Task를 진행시킨 뒤 무엇이 있었고 어떻게 처리했는지 짧게 보고한다.": "Analyze the attached handover, find the cause, send Maestro an instruction to move the Task forward, then briefly report what happened and how it was handled.",
+  "예약된 request_id 접두는 사용할 수 없습니다": "Reserved request_id prefixes are not allowed"
 }

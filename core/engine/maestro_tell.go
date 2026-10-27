@@ -7,6 +7,23 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+// A queued instruction is already an answer even before Maestro starts its next run.
+func TaskHandoverWaiting(ctx context.Context, s *store.Store, task graph.Task, run int64) (bool, error) {
+	current, err := TaskHandover(ctx, s, task)
+	if err != nil || current == 0 || current != run {
+		return false, err
+	}
+	runs, err := s.Runs(ctx, ref(task), nil)
+	if err != nil {
+		return false, err
+	}
+	messages, err := s.OperatorMessages(ctx, ref(task))
+	if err != nil {
+		return false, err
+	}
+	return messageMaestro(task, runs, messages) == nil, nil
+}
+
 func (e *Engine) maestroTarget(ctx context.Context, task graph.Task, runs []store.Run) (*maestroCandidate, error) {
 	messages, err := e.deps.Store.OperatorMessages(ctx, ref(task))
 	if err != nil {

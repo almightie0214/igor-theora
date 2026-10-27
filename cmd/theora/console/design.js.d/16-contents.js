@@ -58,6 +58,7 @@
   chatListing=list;
   const node=listNode(),top=node.scrollTop,left=node.scrollLeft,active=document.activeElement;
   const focused=node.contains(active),keys=['id','href','data-chat-group','data-chat-new','data-chat-more','data-chat-menu','data-project'];
+  const timeHref=active?.matches('time[data-tip]')?active.closest('a.design-chat')?.getAttribute('href'):null;
   put(node,chatList(list,chatID,chatSource,chatFolded,chatLimits));
   bindRowMenu(node);
   node.scrollTop=top;node.scrollLeft=left;
@@ -65,7 +66,7 @@
   const back=$('design-list-back');
   back.hidden=!(narrowScreen()&&panel==='list'&&bodyReady());
   back.onclick=()=>returnToBody('design-list-toggle');
-  if(focused)focusList([...node.querySelectorAll('button,a')].find(next=>keys.every(key=>next.getAttribute(key)===active.getAttribute(key))));
+  if(focused)focusList([...node.querySelectorAll('button,a,time[data-tip]')].find(next=>timeHref?next.matches('time[data-tip]')&&next.closest('a.design-chat')?.getAttribute('href')===timeHref:next.matches('button,a')&&keys.every(key=>next.getAttribute(key)===active.getAttribute(key))));
   for(const button of node.querySelectorAll('[data-chat-new]'))button.onclick=()=>{markPick();navigate(chatPath(0,button.dataset.chatNew)).catch(fail);};
   for(const button of node.querySelectorAll('[data-chat-group]'))button.onclick=()=>{
    const key=button.dataset.chatGroup;

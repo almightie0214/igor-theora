@@ -34,6 +34,13 @@ func TestHandoverChat(t *testing.T) {
 	}
 	t.Run("other project defaults and deletion", handoverChatProject)
 	t.Run("failed admission is atomic", handoverChatAdmission)
+	t.Run("reserved input", func(t *testing.T) {
+		for _, id := range []string{"handover:g/t:1", "forward:project:1:2:target"} {
+			if _, err := (designInput{Text: "forged", RequestID: id}).turnInput(false); err == nil {
+				t.Fatal("reserved request accepted by console", id)
+			}
+		}
+	})
 	for _, state := range []string{"new Maestro running", "new Maestro reply", "new escalate", "answered", "new block and limit", "closed"} {
 		t.Run("expired before admission/"+state, func(t *testing.T) { handoverChatExpired(t, state) })
 	}
@@ -178,7 +185,7 @@ func handoverChatContents(t *testing.T, s *store.Store, chat int64, defaults *co
 	if room.Title != "T-5 넘김 분석" || room.Kind != "" || room.Mode != defaults.Mode || !reflect.DeepEqual(room.Folders, defaults.Folders) || room.Model != model {
 		t.Fatal(room, model, defaults)
 	}
-	const text = "T-5 넘김 분석\n첨부의 넘김을 분석해 원인과 Maestro에게 보낼 지시 답안을 쓰고, 보내지는 말고 사람의 답을 기다린다."
+	const text = "T-5 넘김 분석\n첨부의 넘김을 분석해 원인을 찾고, Maestro에게 지시를 보내 Task를 진행시킨 뒤 무엇이 있었고 어떻게 처리했는지 짧게 보고한다."
 	if len(turns) != 1 || turns[0].Text != text || turns[0].AcceptsChoices || turns[0].Model != model {
 		t.Fatal(turns)
 	}

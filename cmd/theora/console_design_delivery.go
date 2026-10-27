@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
@@ -34,11 +35,15 @@ func (in designInput) turnInput(answer bool) (store.DesignTurnInput, error) {
 	if in.Chat < 0 || len(in.Text) > 32768 || (!answer && strings.TrimSpace(in.Text) == "" && len(in.Attachments) == 0) {
 		return input, errors.New(lang.Text(language, "메시지는 text 또는 첨부가 있어야 하며 text는 32 KiB 이하입니다"))
 	}
-	if in.Mode != "" && in.Mode != "send" && in.Mode != "queue" && in.Mode != "steer" {
+	if !slices.Contains([]string{"", "send", "queue", "steer"}, in.Mode) {
 		return input, errors.New(lang.Text(language, "mode는 queue 또는 steer여야 합니다"))
 	}
 	if (in.Mode == "queue" || in.Mode == "steer" || answer) && strings.TrimSpace(in.RequestID) == "" {
 		return input, errors.New(lang.Text(language, "request_id가 필요합니다"))
+	}
+	switch strings.SplitAfterN(in.RequestID, ":", 2)[0] {
+	case "handover:", "forward:":
+		return input, errors.New(lang.Text(language, "예약된 request_id 접두는 사용할 수 없습니다"))
 	}
 	return input, nil
 }

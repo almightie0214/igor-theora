@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"encoding/json"
 	"fmt"
 	"net"
 	"sync"
@@ -31,6 +33,7 @@ type wakePort struct {
 	mu       sync.Mutex
 	clients  map[net.Conn]chan struct{}
 	done     chan struct{}
+	judge    func() judgeReading
 }
 
 func openWakePort(address string) (*wakePort, error) {
@@ -53,8 +56,8 @@ func (p *wakePort) serve(wake func()) {
 		p.mu.Lock()
 		p.clients[conn] = done
 		p.mu.Unlock()
-		go p.read(conn, done)
 		wake()
+		go p.read(conn, done)
 	}
 }
 
@@ -66,11 +69,33 @@ func (p *wakePort) read(conn net.Conn, done chan struct{}) {
 		delete(p.clients, conn)
 		p.mu.Unlock()
 	}()
-	var data [1]byte
+	reader := bufio.NewReader(conn)
+	b, err := reader.ReadByte()
+	if err != nil {
+		return
+	}
+	if b == '?' {
+		p.readJudge(conn, reader)
+		return
+	}
 	for {
-		if _, err := conn.Read(data[:]); err != nil {
+		if _, err := reader.ReadByte(); err != nil {
 			return
 		}
+	}
+}
+
+func (p *wakePort) readJudge(conn net.Conn, reader *bufio.Reader) {
+	if err := conn.SetDeadline(time.Now().Add(wakeTimeout)); err != nil {
+		return
+	}
+	line, err := reader.ReadSlice('\n')
+	result := judgeReading{Error: "invalid judge query"}
+	if err == nil && string(line) == "judge\n" && p.judge != nil {
+		result = p.judge()
+	}
+	if err := json.NewEncoder(conn).Encode(result); err != nil {
+		return
 	}
 }
 

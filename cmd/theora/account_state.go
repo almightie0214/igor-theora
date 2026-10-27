@@ -57,39 +57,55 @@ func (p *fileProvider) resetAccountState() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.state = accountsState{Accounts: make(map[string]accountState), CacheKeys: make(map[string]accountCache)}
-	data, err := os.ReadFile(p.statePath)
+	saved, err := readAccountState(p.statePath)
 	if errors.Is(err, os.ErrNotExist) {
 		return
-	}
-	var saved accountsState
-	if err == nil {
-		err = json.Unmarshal(data, &saved)
 	}
 	if err != nil {
 		p.logger.Warn("read accounts state", "error", err)
 		return
 	}
-	for key, state := range saved.Accounts {
-		until, err := time.Parse(time.RFC3339, state.Until)
-		if state.State == "exhausted" && err == nil && until.After(p.now()) && strings.HasPrefix(state.Reason, "model_unsupported: ") {
-			p.state.Accounts[key] = state
+	p.state = resetAccounts(saved, p.now())
+	p.saveAccountState()
+}
+
+func readAccountState(path string) (accountsState, error) {
+	var saved accountsState
+	data, err := os.ReadFile(path)
+	if err == nil {
+		err = json.Unmarshal(data, &saved)
+	}
+	return saved, err
+}
+
+func resetAccounts(saved accountsState, now time.Time) accountsState {
+	state := accountsState{Accounts: make(map[string]accountState), CacheKeys: make(map[string]accountCache)}
+	for key, account := range saved.Accounts {
+		until, err := time.Parse(time.RFC3339, account.Until)
+		if account.State == "exhausted" && err == nil && until.After(now) && strings.HasPrefix(account.Reason, "model_unsupported: ") {
+			state.Accounts[key] = account
 		}
 	}
 	for key, cache := range saved.CacheKeys {
-		p.state.CacheKeys[key] = accountCacheFromRecord(cache)
+		state.CacheKeys[key] = accountCacheFromRecord(cache)
 	}
-	p.saveAccountState()
+	return state
 }
 
 // Settings publication and rejection updates share a lock so a late result cannot restore an old rejection.
 func (p *fileProvider) applySettings(version uint64) {
+	changed := false
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer func() {
+		p.mu.Unlock()
+		if changed {
+			accountChanged(p.dir)
+		}
+	}()
 	if p.settingsVersion == version {
 		return
 	}
 	p.settingsVersion = version
-	changed := false
 	for key, state := range p.state.Accounts {
 		if state.State == "rejected" {
 			delete(p.state.Accounts, key)
@@ -102,17 +118,18 @@ func (p *fileProvider) applySettings(version uint64) {
 }
 
 // Caller holds the provider mutex; Refresh never enters this selection path.
-func (p *fileProvider) checkRejectedCredentials(key string, file *providerFile) {
+func (p *fileProvider) checkRejectedCredentials(key string, file *providerFile) bool {
 	if p.state.Accounts[key].State != "rejected" {
-		return
+		return false
 	}
 	info, err := os.Stat(file.path)
 	if err != nil || info.ModTime().Equal(file.deniedStamp) {
-		return
+		return false
 	}
 	delete(p.state.Accounts, key)
 	p.saveAccountState()
 	file.deniedStamp = info.ModTime()
+	return true
 }
 
 // Caller holds the provider mutex. A failed write cannot change a model result.
@@ -233,8 +250,14 @@ func providerReasoning(input []codex.Item, provider string, switched bool) []cod
 }
 
 func (p *fileProvider) markAccountActive(provider, key string) {
+	changed := false
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	defer func() {
+		p.mu.Unlock()
+		if changed {
+			accountChanged(p.dir)
+		}
+	}()
 	state := p.state.Accounts[key]
 	if state.State == "active" || state.State == "rejected" {
 		return
@@ -252,4 +275,9 @@ func (p *fileProvider) markAccountActive(provider, key string) {
 	}
 	p.state.Accounts[key] = accountState{State: "active", At: p.now().UTC()}
 	p.saveAccountState()
+	changed = true
+}
+
+func accountChanged(dir string) {
+	sendChange(filepath.Dir(filepath.Dir(dir)), []string{"login"})
 }

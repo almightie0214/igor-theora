@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -116,14 +117,16 @@ func (clock) Wait(ctx context.Context, d time.Duration) error {
 }
 
 func authenticate(ctx context.Context, command, provider, account, project string, out io.Writer, logins ...func(context.Context, string) error) error {
-	if _, err := config.SettingsDir(); err != nil {
+	dir, err := config.SettingsDir()
+	if err != nil {
 		return err
 	}
+	before := accountFiles(dir, provider)
 	if command == "logout" {
 		if err := logoutAccount(project, provider, account); err != nil {
 			return err
 		}
-		wakeAccountProjects(project)
+		wakeAccountProjects(project, dir, provider, before)
 		return nil
 	}
 	login := func(ctx context.Context, path string) error {
@@ -135,12 +138,15 @@ func authenticate(ctx context.Context, command, provider, account, project strin
 	if err := addAccount(ctx, provider, project, login); err != nil {
 		return err
 	}
-	wakeAccountProjects(project)
+	wakeAccountProjects(project, dir, provider, before)
 	return nil
 }
 
-func wakeAccountProjects(project string) {
+func wakeAccountProjects(project, dir, provider string, before []string) {
 	connectProjectWake(project, "")
+	if !slices.Equal(before, accountFiles(dir, provider)) {
+		accountChanged(dir)
+	}
 }
 
 // Endpoints and polling time are injectable without changing project configuration.
@@ -482,19 +488,24 @@ func (p *fileProvider) updateUserAgent(ctx context.Context, name string, file *p
 
 func (p *fileProvider) saveQuota(ctx context.Context, provider string, q codex.Quota) {
 	p.mu.Lock()
-	current := p.quotas[provider]
+	before := p.quotas[provider]
+	current := before
 	current.Windows = append([]codex.QuotaWindow(nil), current.Windows...)
 	p.quotas[provider] = *codex.MergeQuota(&current, q)
+	changed := !sameQuota(before, p.quotas[provider])
 	p.mu.Unlock()
+	if changed {
+		defer accountChanged(p.dir)
+	}
 	if p.store == nil {
 		return
 	}
-	changed, err := p.store.MergeQuota(ctx, provider, storedQuota(q), p.now())
+	stored, err := p.store.MergeQuota(ctx, provider, storedQuota(q), p.now())
 	if err != nil {
 		p.logger.Warn("save provider quota", "provider", provider, "error", err)
 		return
 	}
-	if !changed {
+	if !stored {
 		return
 	}
 	conn, err := dialProjectWake(ctx, p.project, p.wake)

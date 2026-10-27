@@ -283,6 +283,36 @@ func checkOldAccountRejection(t *testing.T, old accountReply, stamp time.Time, k
 	}
 }
 
+func accountRejectedScreen(t *testing.T) {
+	f, screen := newJudgeScreen(t)
+	checkJudgeScreenBase(t, screen, true)
+	f.block(t, "rejected")
+	screen.changed(t)
+	checkJudgeScreenChange(t, f, screen, false)
+	f.provider.applySettings(f.provider.settingsVersion + 1)
+	screen.changed(t)
+	checkJudgeScreenChange(t, f, screen, true)
+	before := screen.count.Load()
+	f.provider.applySettings(f.provider.settingsVersion)
+	screen.idle(t, before)
+
+	f.block(t, "rejected")
+	screen.changed(t)
+	checkJudgeScreenChange(t, f, screen, false)
+	file := f.provider.files["codex"]
+	writeProviderLogin(t, file.path, "codex", "new", f.provider.now().Add(time.Hour), file.deniedStamp.Add(time.Minute))
+	before = screen.count.Load()
+	if f.live().Ready() || f.provider.state.Accounts["codex"].State != "rejected" {
+		t.Fatal("read-only judge changed the rejected account")
+	}
+	screen.idle(t, before)
+	if selected, _, _ := f.provider.nextAccount("codex", "cheap-model", nil, true); selected == nil {
+		t.Fatal("role selection did not release changed credentials")
+	}
+	screen.changed(t)
+	checkJudgeScreenChange(t, f, screen, true)
+}
+
 func accountLateTokenRejection(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	model := make(chan string, 1)

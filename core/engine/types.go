@@ -243,6 +243,7 @@ type Deps struct {
 	Screenshot      func(context.Context, string, string, int, int) error
 	// Tests replace process launch; production uses gate.Start.
 	startCheckProcess func(context.Context, string, []string, map[string]string, io.Writer) (checkProcess, error)
+	startMCPCommand   func(context.Context, []string, []string) (io.WriteCloser, io.ReadCloser, func() error, error)
 	// AfterTick observes completed ticks; it does not participate in scheduling.
 	AfterTick    func()
 	StateChanged func()
