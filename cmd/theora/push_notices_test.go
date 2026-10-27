@@ -22,7 +22,6 @@ func TestPushNotices(t *testing.T) {
 	checkPushNoticeWrite(t, p)
 	checkPushNoticeBaseline(t)
 	checkPushNoticeLate(t, now)
-	checkPushNoticeInput(t)
 }
 
 func checkPushNoticeProjects(t *testing.T, p *pushStore, a, b *store.Store, now time.Time) {
@@ -186,22 +185,6 @@ func checkPushNoticeLate(t *testing.T, now time.Time) {
 	d, err := p.data()
 	if err != nil || len(d.Journal) != 2 || d.Journal[1].Body != "error" {
 		t.Fatal(d, err)
-	}
-}
-
-func checkPushNoticeInput(t *testing.T) {
-	testHome(t)
-	_, s, _, h := writeConsole(t)
-	ctx := context.Background()
-	for _, id := range []string{"newchat:10:20", "carried:10:20"} {
-		response := consolePost(h, "/design/send", `{"text":"my input","request_id":"`+id+`"}`)
-		if response.Code != 400 {
-			t.Fatalf("%s: %d %s", id, response.Code, response.Body)
-		}
-	}
-	chats, err := s.DesignChats(ctx)
-	if err != nil || len(chats) != 0 {
-		t.Fatal(chats, err)
 	}
 }
 
