@@ -39,6 +39,10 @@ implementer·reviewer·cause·maestro·designer 계약에는 `docs/wiki/index.md
 
 `reply` 하나로 끝나는 역할(designer 대화·briefer)은 tool 호출 없이 글만 있어도 그 글을 답으로 받는다. 연속 두 번 진전이 없으면 `no_progress`, provider 응답이 `incomplete`로 반복되면 `provider_rejected`다. step 횟수 상한은 없고 캐시 입력을 뺀 토큰·실행 시간·무진전·거부 횟수로 제어한다 (`budget`은 `limits`, [[config-and-home]]).
 
+## 사람에게 쓰는 글의 언어와 용어
+
+모든 역할 지시문 끝에는 `core/agent/loop.go`의 `languageSection`이 만든 `# Language` 절이 붙는다(`finishSpec`). 사람에게 쓰는 글의 언어와 함께, 역할은 현재 언어 표의 화면 역할명(설계자·구현자·검토자·조율자·보고자·정리자·회고자·착륙 확인)으로, 대화는 그 표의 `대화` 낱말로 부르라는 한 줄이 들어 있다. 역할 계약 본문의 내부 역할 이름은 그대로이고 사람에게 쓸 표현을 지정한 문장만 이 줄에 맞춘다. 이유와 화면 쪽 적용은 [[screen-terms]]에 있다.
+
 ## tool 경계
 
 저장소 파일 tool은 worktree 상대 경로만 받고 `.git`·`.theora`·링크를 통한 탈출을 거부한다(`core/agent/paths.go`). checker는 `{tmp}`만 쓰고, librarian은 `docs/wiki/`(단 `human/` 제외)만 쓰며 `run`이 없다. `run` 명령은 `tools.run_allow` allowlist argv만 worktree cwd에서 실행한다. 서버 글·MCP 결과의 비밀은 가리되 엔진이 발급한 증거 이름은 원문으로 유지한다 ([[mcp-and-landing-check]], [[review-lessons]]).
