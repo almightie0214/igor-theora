@@ -77,7 +77,7 @@ type checkProcess interface {
 
 func (e *Engine) startCheck(ctx context.Context) error {
 	s := e.settings()
-	if e.check != nil || s.Roles.Checker.Provider == "" || !e.canStart() || !e.ctl.ancillary() {
+	if e.check != nil || s.Roles.Checker.Provider == "" || !e.canStart() {
 		return nil
 	}
 	requests, err := e.deps.Store.PendingChecks(ctx)

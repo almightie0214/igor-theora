@@ -58,7 +58,7 @@ func (s *Store) ExecutionControl(ctx context.Context) (ExecutionControl, error) 
 }
 
 // A manual parent cold start, not child replacement. Clears intent and pauses running comparisons; keeps request order, paused state, attempts and runs.
-// Writer authority invalidates stale UI commands. Cannot activate contract 0.
+// Writer authority invalidates stale UI commands.
 func (s *Store) ResetExecution(ctx context.Context) (int64, error) {
 	return s.resetExecution(ctx, false)
 }
@@ -184,13 +184,6 @@ func executionEvents(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 	if tr.To != graph.Paused && task.Status != graph.Paused {
 		return nil, nil
 	}
-	var contract int
-	if err := tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT execution_contract FROM run_control WHERE id=1),0)").Scan(&contract); err != nil {
-		return nil, fmt.Errorf("read transition contract: %w", err)
-	}
-	if contract != 1 {
-		return nil, fmt.Errorf("paused requires execution contract 1: %w", graph.ErrTransitionNotAllowed)
-	}
 	var background bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runs WHERE goal_id=? AND task_id=? AND stage='goal_review' AND attempt=0 AND status='running')`, task.GoalID, task.ID).Scan(&background); err != nil {
 		return nil, fmt.Errorf("read transition Goal review: %w", err)
@@ -224,6 +217,15 @@ func ensureExecutionSchema(db *sql.DB) (err error) {
 	}()
 	if err = addExecutionColumns(ctx, conn); err != nil {
 		return err
+	}
+	var count int
+	if err = conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM run_control").Scan(&count); err != nil {
+		return fmt.Errorf("count execution control: %w", err)
+	}
+	if count == 0 {
+		if _, err = conn.ExecContext(ctx, "INSERT INTO run_control(id,mode,target) VALUES(1,'stopped','')"); err != nil {
+			return fmt.Errorf("create execution control: %w", err)
+		}
 	}
 	if err = expandTaskStatus(ctx, conn); err != nil {
 		return fmt.Errorf("expand task status: %w", err)

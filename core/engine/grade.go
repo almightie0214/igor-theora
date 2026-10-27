@@ -25,7 +25,7 @@ func (e *Engine) gradeTree() string {
 }
 
 func (e *Engine) startGrade(ctx context.Context) error {
-	if e.grade != nil || !e.canStart() || !e.ctl.ancillary() {
+	if e.grade != nil || !e.canStart() {
 		return nil
 	}
 	tasks, err := e.deps.Store.PendingGrades(ctx)

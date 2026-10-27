@@ -336,8 +336,6 @@ type Engine struct {
 	switchPending           chan struct{} // closed once when a standalone candidate is ready
 	// After an inherit merge selects the incorporated head, and before that head is recorded as the prepare base.
 	afterSelectedHead func(ctx context.Context, head string)
-	// Test hook before the automatic compare-and-set.
-	afterControlRead func()
 	// Test hook between arms of an admitted group.
 	afterGroupArm func(graph.TaskRef)
 	// Test hook before the worker opens its first stage.
@@ -389,7 +387,7 @@ func New(deps Deps) *Engine {
 		deps.ApprovedCommand = gate.RunCommand
 	}
 	return &Engine{deps: deps, lockLessons: codex.LockFile, settingsChanged: make(chan struct{}), wake: make(chan struct{}, 1), curateDue: make(chan struct{}, 1), switchPending: make(chan struct{}), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
-		ctl: control{mode: store.ControlRunning}, state: runState{HostState: HostState{BinaryRevision: deps.Revision(), ColdDone: deps.ColdDone}}}
+		state: runState{HostState: HostState{BinaryRevision: deps.Revision(), ColdDone: deps.ColdDone}}}
 }
 
 // Prefix only at the provider boundary so child runs and cache refreshes use the same namespace.

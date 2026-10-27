@@ -162,7 +162,7 @@ func testActivationRollback(t *testing.T) {
 func caseReplacementStartup(t *testing.T) {
 	testHome(t)
 	t.Setenv("THEORA_REBUILD_SKIP", "inherited-must-not-leak")
-	for _, mode := range []string{"ordinary", "added-column", "contract-zero", "write-error"} {
+	for _, mode := range []string{"ordinary", "added-column", "write-error"} {
 		t.Run(mode, func(t *testing.T) { checkReplacementStartup(t, mode) })
 	}
 }
@@ -170,9 +170,6 @@ func caseReplacementStartup(t *testing.T) {
 func checkReplacementStartup(t *testing.T, mode string) {
 	ctx := contractContext(t)
 	dir, s := executionTestProject(t)
-	if mode == "contract-zero" {
-		setEndpointContract(t, dir, 0)
-	}
 	if mode == "write-error" {
 		projectionSQL(t, dir, `CREATE TRIGGER fail_startup_goal BEFORE INSERT ON goals BEGIN SELECT RAISE(ABORT,'startup Goal write error'); END`)
 	}
@@ -234,11 +231,8 @@ func checkReplacementStartup(t *testing.T, mode string) {
 	if !strings.Contains(logs.String(), "WARN") {
 		t.Fatal("missing return warning", logs.String())
 	}
-	switch mode {
-	case "write-error", "contract-zero":
-		if !strings.Contains(logs.String(), "register replacement startup Goal") {
-			t.Fatal("missing registration warning", logs.String())
-		}
+	if mode == "write-error" && !strings.Contains(logs.String(), "register replacement startup Goal") {
+		t.Fatal("missing registration warning", logs.String())
 	}
 }
 
@@ -280,7 +274,7 @@ func checkStartupGoal(t *testing.T, ctx context.Context, s *store.Store, head, b
 		t.Fatal(tasks[0])
 	}
 	state, err := s.TaskExecution(ctx, graph.TaskRef{GoalID: id, ID: "startup-fix"})
-	if err != nil || state.Selected != (mode != "contract-zero") {
+	if err != nil || !state.Selected {
 		t.Fatal(state, err)
 	}
 }

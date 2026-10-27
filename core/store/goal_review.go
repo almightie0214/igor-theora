@@ -78,17 +78,17 @@ func goalReviewCandidate(ctx context.Context, tx *sql.Tx, goal, task string, sup
 	if err != nil {
 		return current, false, err
 	}
-	var contract int
-	var selected bool
-	if supported {
-		if err = tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT execution_contract FROM run_control WHERE id=1),0),execution_selected FROM tasks WHERE goal_id=? AND id=?", goal, task).Scan(&contract, &selected); err != nil {
-			return current, false, err
-		}
+	if !supported {
+		return current, false, ErrExecutionSchemaUnsupported
 	}
-	if contract == 1 && !selected {
+	var selected bool
+	if err = tx.QueryRowContext(ctx, "SELECT execution_selected FROM tasks WHERE goal_id=? AND id=?", goal, task).Scan(&selected); err != nil {
+		return current, false, err
+	}
+	if !selected {
 		return current, false, nil
 	}
-	if current.Status != graph.ReadyStatus && !(contract == 1 && current.Status == graph.Paused && current.Attempt == 0) {
+	if current.Status != graph.ReadyStatus && !(current.Status == graph.Paused && current.Attempt == 0) {
 		return current, false, nil
 	}
 	missing, err := dependenciesMissing(ctx, tx, goal, task)

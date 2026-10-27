@@ -384,7 +384,8 @@ func caseCompareMetadataRejected(t *testing.T) {
 	for _, text := range texts {
 		t.Run(text, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}, Compare: text}}, nil)
+			f := newCompareFixture(t, "t1")
+			scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id=? AND id='t1'", text, f.goalID)
 			f.e.deps.Limits.MaxAttempts = 1
 			f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 			runs := taskAttemptRuns(f.runs("t1"))
@@ -402,7 +403,7 @@ func caseCompareMetadataRejected(t *testing.T) {
 func caseCompareStopPausesRunningArms(t *testing.T) {
 	t.Parallel()
 	f := newCompareFixture(t, "t1")
-	activateExecution(t, f)
+	clearSelection(t, f)
 	entered := make(chan struct{})
 	f.provider.set("t1/arm-a", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
@@ -462,6 +463,7 @@ func newCompareFixture(t *testing.T, ids ...string) *fixture {
 	if err := f.db.AddGoal(f.ctx, graph.Goal{ID: f.goalID, Title: "Compare", Spec: "Offline arms"}, tasks, nil); err != nil {
 		t.Fatal(err)
 	}
+	setCompareStopped(t, f, false)
 	return f
 }
 

@@ -238,7 +238,7 @@ func newDesignDeselection(t *testing.T, changed bool) *fixture {
 
 func checkDesignDeselection(t *testing.T, changed bool) {
 	f := newDesignDeselection(t, changed)
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "project", "start", "")
 	f.e.deps.Limits.MaxParallelTasks = 1
 	calls := 0

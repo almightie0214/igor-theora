@@ -10,7 +10,7 @@ import (
 
 // Tick owns selection; publication shares the Task/design merge boundary.
 func (e *Engine) syncWiki(ctx context.Context) error {
-	if !e.ctl.ancillary() || !e.retryReady("wiki") {
+	if !e.retryReady("wiki") {
 		return nil
 	}
 	_, pending, err := e.wikiPublication(ctx)

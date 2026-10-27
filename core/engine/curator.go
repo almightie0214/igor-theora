@@ -42,9 +42,6 @@ func (e *Engine) checkCurator(ctx context.Context) error {
 	default:
 		return nil
 	}
-	if !e.ctl.ancillary() {
-		return nil
-	}
 	s := e.settings()
 	if (s.Roles.Curator.Provider == "" && len(s.Roles.Curator.Fallback) == 0) || !e.canStart() {
 		return nil

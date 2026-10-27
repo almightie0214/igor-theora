@@ -588,8 +588,6 @@ func seedColdCandidateProject(t *testing.T, entry projectEntry) {
 	s, err := store.Open(filepath.Join(entry.Path, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
 	defer s.Close()
-	_, err = s.SetRunControl(contractContext(t), store.RunControl{Mode: store.ControlStopped}, nil)
-	designOK(t, err)
 	setEndpointContract(t, entry.Path, 1)
 	seedTask(t, s)
 	control, err := s.SelectExecution(contractContext(t), store.ExecutionRequest{Action: "start", Scope: "project"})

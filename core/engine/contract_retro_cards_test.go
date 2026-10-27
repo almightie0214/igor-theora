@@ -155,9 +155,7 @@ func newCardFixture(t *testing.T) (*fixture, *testHosting) {
 	f.write(".theora/config/theora.json", `{}`)
 	f.writeSettings(`{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high"}},"models":{"shown":["codex:reviewer"],"capabilities":{"codex:reviewer":{"context_tokens":166667}}}}`)
 	f.e.reset = true
-	if _, err := f.db.SetRunControl(f.ctx, store.RunControl{Mode: store.ControlStopped}, nil); err != nil {
-		t.Fatal(err)
-	}
+	clearSelection(t, f)
 	h := &testHosting{f: f}
 	f.e.deps.Hosting = h
 	if err := f.e.writeRetroCards(100, retroResult{Cards: []agent.Card{{Title: "title", Problem: "problem", Improvement: "improvement", Effect: "effect", Proposal: "proposal"}}}); err != nil {

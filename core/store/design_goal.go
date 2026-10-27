@@ -87,13 +87,11 @@ func designGoalUpdate(ctx context.Context, tx *sql.Tx, body []byte, goal string,
 }
 
 func startDesignTasks(ctx context.Context, tx *sql.Tx, goal string, before map[string]graph.Task) (bool, error) {
-	var contract int
 	var generation int64
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT execution_contract FROM run_control WHERE id=1),0),
-		COALESCE((SELECT command_generation FROM run_control WHERE id=1),0)`).Scan(&contract, &generation); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT command_generation FROM run_control WHERE id=1),0)`).Scan(&generation); err != nil {
 		return false, err
 	}
-	if contract != 1 || !DesignGoalUpdatable(goal) {
+	if !DesignGoalUpdatable(goal) {
 		return false, nil
 	}
 	tasks, edges, err := executionSnapshot(ctx, tx)
