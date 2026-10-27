@@ -16,7 +16,7 @@ description: core/store의 SQLite 구성, 표 그룹, 단일 writer 규칙, 읽�
 - 연결마다 `journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`, 연결 수는 하나(`SetMaxOpenConns(1)`)다. 쓰기 연결은 `_txlock=immediate`라 transaction을 시작할 때 writer 잠금을 잡는다. 읽다가 쓰기로 넘어갈 때 다른 프로세스가 끼어들어 실패하는 일을 없애기 위해서다.
 - 쓰는 경로가 없는 읽기 함수는 `ReadOnly` transaction이라 다른 쓰기 중에도 기다리지 않는다. 쓰기 Store의 조회도 그 연결을 쥐므로 events를 행마다 다시 훑는 상관 조회는 두지 않는다.
 - 시각은 RFC3339 UTC 문자열이다. `Open`은 schema를 멱등 적용하고 마지막에 `ANALYZE`를 실행하며, schema_version이 바뀌면 같은 연결에서 통계를 갱신한다. 통계 없는 인덱스는 플래너가 선택도를 모른 채 계획을 뒤집을 수 있기 때문이다.
-- 이전 바이너리가 의미를 잘못 다룰 변경(새 status 값, 열 의미 변경)은 실행 계약 번호를 함께 올린다. 단순 표·열·인덱스 추가는 이전 판독기가 무시할 수 있어야 한다 (§5.2).
+- `Open`의 저장 변경은 직전 설치 바이너리(빠른 실패 복귀 대상)가 같은 DB를 계속 열고 쓸 수 있어야 한다. 그래서 열 삭제·값 의미 변경은 그 자료를 쓰지 않는 판본이 먼저 설치된 다음 판본에서만 한다. 실행 계약 번호는 더 이상 없다 (§5.2, [[exec-control-selection]]).
 
 ## 표 그룹 (`schema.sql`)
 
@@ -32,7 +32,7 @@ description: core/store의 SQLite 구성, 표 그룹, 단일 writer 규칙, 읽�
 
 ## 쓰기 소유
 
-- Task 상태 전이는 `core/graph.Next`를 적용하는 store 메서드 한 곳이 소유한다 (`core/store/actions.go`, `tasks.go`). 실행 선택(`start`/`stop`/`restart`)은 `execution.go`가 `run_control`의 generation 검사와 함께 쓴다 ([[task-lifecycle]]).
+- Task 상태 전이는 `core/graph.Next`를 적용하는 store 메서드 한 곳이 소유한다 (`core/store/actions.go`, `tasks.go`). 실행 선택(`start`/`stop`/`restart`)은 `execution.go`가 `run_control`의 generation 검사와 함께 쓴다. `run_control`은 `id`·`auto_start`·`command_generation` 세 열과 행 하나이며, 쓰기 `Open`의 `ensureExecutionSchema`가 행을 보장하고 옛 `mode`·`target`·`execution_contract` 열이 있으면 지운다 ([[task-lifecycle]], [[exec-control-selection]]).
 - Goal 우선순위는 `goals.priority`에 저장되고 순위를 바꾸는 모든 쓰기가 generation을 올린다. 그래야 엔진이 판단 도중 바뀐 순위를 알아챈다.
 - 설계 초안 정본은 `design_drafts`이고 등록 판정은 같은 Goal writer transaction에서 초안의 id·revision을 비교한다 ([[design-chat]]).
 - 위키 note(`wiki_request`, `wiki_goals`, `wiki_commit`, `wiki_dropped`)는 runs/events의 note로 남는다 ([[project-wiki]]).

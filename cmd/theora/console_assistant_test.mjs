@@ -82,7 +82,7 @@ let card=document.querySelector('.assistant-ask');
 const source=run('assistantStreams.find(s=>s.path.startsWith("/api/design/stream/"))');assert.ok(source,'assistant did not open the shared stream');
 const streamURL=new URL(source.path,'http://fixture.invalid'),chat=Number(streamURL.pathname.split('/').at(-1)),streamTurn=Number(streamURL.searchParams.get('turn')),streamRun=Number(streamURL.searchParams.get('run'));
 assert.equal($('design-model').value,'codex:first','empty room must use first reviewer');
-$('design-model').click();
+$('design-model').click();$('design-model-name').click();
 assert.equal([...$('design-model-list').querySelectorAll('[role=option]')].some(n=>n.textContent.includes('기본')),false);
 $('design-model-list').querySelector('[data-value="codex:second"]').click();
 $('design-reasoning').value='0';$('design-reasoning').oninput();$('design-fast').click();
@@ -204,7 +204,7 @@ console.log('PASS assistant uses one saved settings read and zero live model-lis
 await move('/design?project=A');
 assert.equal($('design-model').value,'codex:second','new room did not start at the last explicit pick');
 const savesBeforeNew=calls.filter(c=>c.path==='/design/model').length;
-$('design-model').click();$('design-model-list').querySelector('[data-value="codex:second"]').click();
+$('design-model').click();$('design-model-name').click();$('design-model-list').querySelector('[data-value="codex:second"]').click();
 $('design-text').value='new room';$('design-text').oninput();$('design-send').click();
 await waitFor(()=>calls.filter(c=>c.path==='/design/send').length===2);
 const newSend=calls.filter(c=>c.path==='/design/send').at(-1);
