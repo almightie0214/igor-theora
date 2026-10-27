@@ -2,10 +2,7 @@ package main
 
 import (
 	"context"
-	"fmt"
-	"net"
 	"net/http"
-	"net/url"
 	"time"
 )
 
@@ -53,32 +50,4 @@ func parentUIResponse(ctx context.Context, ui *parentUIOptions) (*http.Response,
 	}
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return client.Do(req)
-}
-
-// A shared preparation console can outlive its parent; do not activate beneath a process that cannot take the new lock or reject halt.
-func checkParentUIExecution(ctx context.Context, project string, opts parentOptions) error {
-	ui := parentUISettings(project, opts)
-	address, err := url.Parse(ui.address)
-	if err != nil {
-		return fmt.Errorf("parse shared UI address: %w", err)
-	}
-	if address.Scheme != "http" || address.Host == "" {
-		return fmt.Errorf("invalid shared UI address %q", ui.address)
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	// A successful bind is absence without platform socket codes; failure is not absence, so an unresponsive listener must still pass the capability check.
-	if listener, err := net.Listen("tcp", address.Host); err == nil {
-		return listener.Close()
-	}
-	resp, err := parentUIResponse(ctx, ui)
-	if err != nil {
-		return fmt.Errorf("cannot verify shared UI execution control; restart UI with the supported binary before theora run: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("Theora-Execution-Control") != "1" {
-		return fmt.Errorf("shared UI requires restart with the supported binary before theora run (execution control 1 required)")
-	}
-	return nil
 }

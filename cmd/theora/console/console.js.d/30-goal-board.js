@@ -66,7 +66,7 @@ function paintPriority() {
  if(state.dragging?.list.closest('#page-detail-body')===box)return;
  const groups=state.projects.filter(p=>!state.project || p.id===state.project).map(project=>{
   const entry=state.priorities.get(project.id), control=sourceViews.get(project.id)?.execution;
-  return {project,items:priorityCurrent(project.id).map(g=>({...g,project:project.id})),busy:!!entry?.busy,error:entry?.error||'',available:control?.contract===1 && control.available};
+  return {project,items:priorityCurrent(project.id).map(g=>({...g,project:project.id})),busy:!!entry?.busy,error:entry?.error||'',available:!!control?.available};
  }).filter(group=>state.project || group.items.length);
  const html=V.goalPriority(groups);
  if(box.priorityHTML===html)return;
@@ -94,7 +94,7 @@ function togglePriorityPanel() {
 }
 function priorityOrderable(list) {
  const project=list.closest('[data-priority-project]')?.dataset.priorityProject, control=sourceViews.get(project)?.execution;
- return control?.contract===1 && control.available && !state.priorities.get(project)?.busy;
+ return !!control?.available && !state.priorities.get(project)?.busy;
 }
 function paintPriorityBoard() {
  if(screen!=='tasks')return;
@@ -103,7 +103,7 @@ function paintPriorityBoard() {
 }
 async function savePriority(project,items) {
  const control=sourceViews.get(project)?.execution;
- if(control?.contract!==1 || !control.available || state.priorities.get(project)?.busy)return;
+ if(!control?.available || state.priorities.get(project)?.busy)return;
  const entry={busy:true,error:'',items};state.priorities.set(project,entry);paintPriorityBoard();
  try {
   const result=await executionUI().priority(project,items.map(g=>g.id),control);

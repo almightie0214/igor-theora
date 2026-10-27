@@ -18,7 +18,8 @@ func TestExecutionCommands(t *testing.T) {
 	}{
 		{"ExecutionSelection", checkExecutionSelection},
 		{"ExecutionSelectionErrors", checkExecutionSelectionErrors},
-		{"ContractZeroCommands", checkContractZeroCommands},
+		{"ExecutionParentReset", checkExecutionParentReset},
+		{"ExecutionParentResetRollback", checkExecutionParentResetRollback},
 		{"TaskRestart", checkExecutionTaskRestart},
 		{"TaskRestartErrors", checkExecutionTaskRestartErrors},
 		{"ExecutionAutoStart", checkExecutionAutoStart},
@@ -27,61 +28,6 @@ func TestExecutionCommands(t *testing.T) {
 		{"GoalPriorityEnd", checkGoalPriorityEnd},
 	} {
 		t.Run(scenario.name, scenario.check)
-	}
-}
-
-func checkContractZeroCommands(t *testing.T) {
-	for _, missing := range []bool{false, true} {
-		t.Run(fmt.Sprintf("missing=%t", missing), func(t *testing.T) {
-			s, path := newExecutionStore(t)
-			ctx := context.Background()
-			query := "UPDATE run_control SET execution_contract=0"
-			if missing {
-				query = "DELETE FROM run_control"
-			}
-			if _, err := s.db.Exec(query); err != nil {
-				t.Fatal(err)
-			}
-			other, err := Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer other.Close()
-			addExecutionGoal(t, other, "g", "a")
-			generation := executionCommand(t, other, 0, "task", "start", "g/a")
-			checkExecutionSelected(t, other, "g", "a", true, generation)
-			if got, err := other.SelectExecution(ctx, ExecutionRequest{"task", "stop", "g/a", 0}); got != 1 || !errors.Is(err, ErrExecutionGeneration) {
-				t.Fatal(got, err)
-			}
-			generation = autoStartCommand(t, other, true, generation)
-			if got, err := other.SetExecutionAutoStart(ctx, false, 1); got != generation || !errors.Is(err, ErrExecutionGeneration) {
-				t.Fatal(got, err)
-			}
-			generation, err = other.SetGoalPriority(ctx, []string{"g"}, generation)
-			if err != nil || generation != 3 {
-				t.Fatal(generation, err)
-			}
-			if got, err := other.SetGoalPriority(ctx, nil, 2); got != generation || !errors.Is(err, ErrExecutionGeneration) {
-				t.Fatal(got, err)
-			}
-			checkContractZeroComparison(t, other)
-		})
-	}
-}
-
-func checkContractZeroComparison(t *testing.T, s *Store) {
-	ctx := context.Background()
-	goal := "theora-compare-check"
-	if err := s.AddGoal(ctx, graph.Goal{ID: goal}, []graph.Task{{GoalID: goal, ID: "a", Status: graph.ReadyStatus, Compare: `{}`}}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if changed, err := s.SetGoalStopped(ctx, goal, false); err != nil || !changed {
-		t.Fatal(changed, err)
-	}
-	checkExecutionSelected(t, s, goal, "a", true, 4)
-	control, err := s.ExecutionControl(ctx)
-	if err != nil || control.Contract != 0 || !control.AutoStart || control.Generation != 4 {
-		t.Fatal(control, err)
 	}
 }
 
@@ -777,14 +723,14 @@ func checkGoalPriorityErrors(t *testing.T) {
 		t.Fatal("expected priority generation write failure")
 	}
 	checkGoalPositions(t, s, 1, map[string]int{"a": 1, "b": 2})
-	if _, err := s.db.Exec("DROP TRIGGER reject_priority; UPDATE run_control SET execution_contract=0"); err != nil {
+	if _, err := s.db.Exec("DROP TRIGGER reject_priority"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.SetGoalPriority(ctx, nil, 1); err != nil || got != 2 {
 		t.Fatal(got, err)
 	}
 	checkGoalPositions(t, s, 2, map[string]int{"a": 0, "b": 0})
-	if _, err := s.db.Exec("UPDATE run_control SET execution_contract=1,command_generation=?", int64(math.MaxInt64)); err != nil {
+	if _, err := s.db.Exec("UPDATE run_control SET command_generation=?", int64(math.MaxInt64)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SetGoalPriority(ctx, nil, math.MaxInt64); !errors.Is(err, ErrExecutionSequenceFull) {

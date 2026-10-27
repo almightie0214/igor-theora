@@ -12,12 +12,12 @@ import (
 )
 
 func consoleExecutionControl(c store.ExecutionControl) consoleRow {
-	return consoleRow{"supported": c.Supported, "contract": c.Contract, "available": c.Supported && c.Contract == 1, "auto_start": c.AutoStart, "generation": c.Generation}
+	return consoleRow{"supported": c.Supported, "available": c.Supported, "auto_start": c.AutoStart, "generation": c.Generation}
 }
 
-// Contract 1 keeps the stored lifecycle as status. Activity is an open running Task or a Goal-review run, not selection alone.
+// Activity is an open running Task or a Goal-review run, not selection alone.
 func consoleExecutionTask(ctx context.Context, s *store.Store, c store.ExecutionControl, row consoleRow, task graph.Task, run store.Run, open bool) error {
-	if c.Contract != 1 {
+	if !c.Supported {
 		return nil
 	}
 	state, err := s.TaskExecution(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID})
@@ -29,7 +29,7 @@ func consoleExecutionTask(ctx context.Context, s *store.Store, c store.Execution
 }
 
 func consoleExecutionRow(c store.ExecutionControl, row consoleRow, task graph.Task, state store.TaskExecution, run store.Run, open bool) {
-	if c.Contract != 1 {
+	if !c.Supported {
 		return
 	}
 	active := open && task.Status == graph.Running
@@ -74,7 +74,7 @@ func consoleExecutionPhase(status graph.Status, selected, active, stopping bool)
 
 func taskExecutionLabel(ctx context.Context, s *store.Store, task graph.Task, runs []store.Run) (string, error) {
 	c, err := s.ExecutionControl(ctx)
-	if err != nil || c.Contract != 1 {
+	if err != nil || !c.Supported {
 		return string(task.Status), err
 	}
 	row := consoleRow{}

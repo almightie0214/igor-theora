@@ -396,9 +396,10 @@ func consoleGoal(ctx context.Context, s *store.Store, id string) (consoleRow, er
 		return nil, err
 	}
 	rows := []consoleRow{}
-	if view["execution"].(consoleRow)["contract"] == 1 {
+	if view["execution"].(consoleRow)["available"] == true {
 		for _, task := range view["tasks"].([]consoleRow) {
 			if task["goal"] == id {
+				task["execution_control"] = view["execution"]
 				rows = append(rows, task)
 			}
 		}

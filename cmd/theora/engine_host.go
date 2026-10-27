@@ -63,7 +63,6 @@ type engineHost struct {
 	slots            hostSlots
 	replace          hostReplace
 	build            func(context.Context, config.Config, *slog.Logger) (engine.Deps, func() error, error)
-	checkUI          func(context.Context) error
 	checkGh          func(context.Context, string) error
 	revision         func() string
 	binaryRevision   func(context.Context, string) (string, error)
@@ -107,9 +106,6 @@ func newEngineHost(logger *slog.Logger) (*engineHost, error) {
 	h.replace.now, h.replace.wake, h.replace.logger = h.clock.Now, h.Wake, logger
 	h.build = h.buildProject
 	h.checkGh = ghAuthStatus
-	h.checkUI = func(ctx context.Context) error {
-		return checkParentUIExecution(ctx, filepath.Dir(home), parentOptions{})
-	}
 	return h, nil
 }
 
@@ -280,7 +276,7 @@ func (h *engineHost) enter(ctx context.Context, key string, entry projectEntry) 
 	if err != nil {
 		return nil, err
 	}
-	if err := h.activate(ctx, entry.Path, deps.Store); err != nil {
+	if err := h.resetColdStart(ctx, entry.Path); err != nil {
 		return nil, errors.Join(err, close())
 	}
 	deps.ForwardChat = func(ctx context.Context, chat, turn int64, target, text string) (engine.ForwardedChat, error) {
@@ -353,19 +349,15 @@ func (h *engineHost) forwardChat(ctx context.Context, entry projectEntry, s *sto
 	return opened, err
 }
 
-func (h *engineHost) activate(ctx context.Context, project string, s *store.Store) (err error) {
+func (h *engineHost) resetColdStart(ctx context.Context, project string) (err error) {
+	if h.coldStart == 0 {
+		return nil
+	}
 	release, err := lockExecutionControl(ctx, project)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	control, err := s.ExecutionControl(ctx)
-	if err != nil {
-		return err
-	}
-	if control.Contract == 1 && h.coldStart == 0 {
-		return nil
-	}
 	state, err := readRunState(project)
 	if err != nil {
 		return err
@@ -374,11 +366,8 @@ func (h *engineHost) activate(ctx context.Context, project string, s *store.Stor
 	if err != nil {
 		return err
 	}
-	if control.Contract == 1 && done == h.coldStart {
+	if done == h.coldStart {
 		return nil
-	}
-	if err := h.checkUI(ctx); err != nil {
-		return err
 	}
 	if _, err := writeChildControl(ctx, project, arguments{start: h.startAll && h.coldStart != 0}); err != nil {
 		return err

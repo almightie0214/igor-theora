@@ -62,13 +62,6 @@ func goalRevert(ctx context.Context, s *store.Store, project, goalArg string, ou
 	if err != nil {
 		return 2, err
 	}
-	control, err := s.ExecutionControl(ctx)
-	if err != nil {
-		return 1, err
-	}
-	if control.Contract != 1 {
-		return 2, errors.New(lang.Text(lang.Current(), "되돌리기는 실행 계약 1이 필요합니다"))
-	}
 	tasks, err := s.Tasks(ctx, id)
 	if err != nil {
 		return 1, err

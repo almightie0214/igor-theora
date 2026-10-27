@@ -17,7 +17,7 @@ func OpenReadOnly(path string) (*Store, error) {
 	return openReadOnly(path, readSchema)
 }
 
-// Checks only the control tables: a replacement binary reads the contract before its write open adds new board columns.
+// Execution reads do not require the additional board columns.
 func ReadExecutionControl(ctx context.Context, path string) (ExecutionControl, error) {
 	s, err := openReadOnly(path, []string{"SELECT 1 FROM goals, tasks, run_control LIMIT 0"})
 	if err != nil {

@@ -14,7 +14,6 @@ import (
 type designStartCase struct {
 	name, route, change string
 	auto, cross         bool
-	inactive            bool
 	selected            []string
 	failure             error
 }
@@ -30,8 +29,6 @@ func TestDesignRegistrationStart(t *testing.T) {
 		{name: "FieldsOnly", route: "ready", change: "fields", auto: true},
 		{name: "CLIOff", route: "cli", cross: true},
 		{name: "CLIOn", route: "cli", cross: true, auto: true, selected: []string{"ready/one", "ready/two", "ready/goal-review"}},
-		{name: "ContractZeroReady", route: "ready", inactive: true, cross: true, selected: []string{"prior/root", "prior/need", "ready/one", "ready/two", "ready/goal-review"}},
-		{name: "ContractZeroReview", route: "review", inactive: true, cross: true, selected: []string{"prior/root", "prior/need", "ready/one", "ready/two", "ready/goal-review"}},
 		{name: "DraftChanged", route: "ready", change: "stale", failure: ErrDesignDraftChanged},
 		{name: "UpdateRefused", route: "ready", change: "refused"},
 		{name: "GenerationFull", route: "review", change: "generation", failure: ErrExecutionSequenceFull},
@@ -131,14 +128,11 @@ func prepareDesignStart(t *testing.T, s *Store, tc designStartCase) (string, str
 			designError(t, err, nil)
 		}
 	}
-	contract, generation := 1, int64(7)
-	if tc.inactive {
-		contract = 0
-	}
+	generation := int64(7)
 	if tc.change == "generation" {
 		generation = math.MaxInt64
 	}
-	_, err := s.db.Exec(`UPDATE run_control SET execution_contract=?,command_generation=?,auto_start=? WHERE id=1`, contract, generation, tc.auto)
+	_, err := s.db.Exec(`UPDATE run_control SET command_generation=?,auto_start=? WHERE id=1`, generation, tc.auto)
 	designError(t, err, nil)
 	if tc.change == "order" {
 		_, err = s.db.Exec(`UPDATE goals SET first_request_order=? WHERE id='prior'`, int64(math.MaxInt64))

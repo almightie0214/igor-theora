@@ -52,7 +52,6 @@ func cliEnglish(t *testing.T, text string) {
 func languageCliCommands(t *testing.T) {
 	testHome(t)
 	dir, _ := executionTestProject(t)
-	setEndpointContract(t, dir, 0)
 	if err := projectRegistryUpdate(func(registry *projectRegistry) error {
 		registry.Projects = []projectEntry{{Name: "Example", Path: dir}}
 		return nil
@@ -66,14 +65,8 @@ func languageCliCommands(t *testing.T) {
 		}
 		cliEnglish(t, out)
 	}
-	setEndpointContract(t, dir, 1)
-	code, out, stderr := invoke(t, dir, "status")
-	if code != 0 || stderr != "" {
-		t.Fatal("contract 1 status", code, out, stderr)
-	}
-	cliEnglish(t, out)
 	writeTestFile(t, filepath.Join(dir, "theora.gate.json"), `{"commands":[]}`)
-	code, out, stderr = invoke(t, dir, "gate")
+	code, out, stderr := invoke(t, dir, "gate")
 	if code != 2 || out != "" {
 		t.Fatal(code, out, stderr)
 	}

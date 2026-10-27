@@ -18,10 +18,9 @@ type ExecutionRequest struct {
 }
 
 var (
-	ErrExecutionContractInactive = errors.New("execution selection requires contract 1")
-	ErrExecutionGeneration       = errors.New("execution command generation changed")
-	ErrExecutionSequenceFull     = errors.New("execution sequence is exhausted")
-	ErrExecutionTargetEnded      = errors.New("execution target has no unfinished project tasks")
+	ErrExecutionGeneration   = errors.New("execution command generation changed")
+	ErrExecutionSequenceFull = errors.New("execution sequence is exhausted")
+	ErrExecutionTargetEnded  = errors.New("execution target has no unfinished project tasks")
 )
 
 // Selection does not dispatch or cancel jobs.

@@ -74,9 +74,6 @@ func trayActionCases(t *testing.T) {
 					awaitSignal(t, c.execution.done)
 				}
 			}()
-			c.support = func(context.Context, string) (executionSupport, error) {
-				return executionSupport{Parent: 1, Child: 1}, nil
-			}
 			c.start = func(binary string, args []string, project, log string) (int, func() error, error) {
 				started = true
 				root, err := engineRoot()
@@ -132,9 +129,6 @@ func trayChangedCases(t *testing.T) {
 			state = tc.latest
 			if state == "running" {
 				readyConsoleExecution(t, c.home)
-			}
-			c.support = func(context.Context, string) (executionSupport, error) {
-				return executionSupport{Parent: 1, Child: 1}, nil
 			}
 			c.start = func(string, []string, string, string) (int, func() error, error) {
 				t.Error("displayed stop was replaced by engine start")

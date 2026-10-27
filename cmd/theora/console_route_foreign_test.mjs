@@ -23,7 +23,7 @@ assert.ok(foreignRow,'the foreign board row is missing');
 assert.equal(document.querySelector('#board tr[data-task="A/g/t"] [data-action="run-until"]'),null);
 assert.equal(foreignRow.querySelector('[data-action="run-until"]'),null,'the startup project run scope was offered on another project row');
 assert.equal(foreignRow.getAttribute('aria-label').includes('Beta'),true,'a whole-project row did not name its project');
-executionControls.B={contract:1,generation:0,available:true,auto_start:false};
+executionControls.B={generation:0,available:true,auto_start:false};
 rows[1].execution={selected:false,active:false,generation:0};rows[1].execution_control={...executionControls.B};
 globalThis.fetch=async(path,options)=>{
  const url=new URL(path,'http://fixture.invalid');writes.push({url,options});

@@ -14,7 +14,7 @@ async function search(text) {$('search').value=text;$('search').oninput();await 
 function task(project,id,seq,status,goal='g') {
  return {...row(project),id,seq,status,goal,goal_seq:goal==='g'?1:2,goal_title:project.name+' '+goal,
   title:project.name+' '+id,questions:[],execution:{selected:status==='running',active:status==='running',stopping:false},
-  execution_control:{contract:1,generation:10,available:true}};
+  execution_control:{generation:10,available:true}};
 }
 rows.splice(0,rows.length,...projects.flatMap(p=>[
  task(p,'active',1,'running'),task(p,'wait',2,'ready'),...(p.id==='A'?[task(p,'later',3,'pending'),task(p,'paused',5,'paused')]:[]),task(p,'complete',4,'done','ended')
@@ -24,7 +24,7 @@ goals.splice(0,goals.length,...projects.flatMap(p=>['g','ended'].map((id,i)=>({
  done:i?1:0,total:rows.filter(t=>t.project===p.id&&t.goal===id).length,
  tasks:rows.filter(t=>t.project===p.id&&t.goal===id)
 }))));
-setExecutionControls(Object.fromEntries(projects.map(p=>[p.id,{contract:1,generation:10,available:true,auto_start:false}])));
+setExecutionControls(Object.fromEntries(projects.map(p=>[p.id,{generation:10,available:true,auto_start:false}])));
 storage.delete('boardProjectGroups');storage.delete('boardProjectFolds');
 boot('http://fixture.invalid/tasks?view=status');await flush();
 assert.ok(toggle()?.checkVisibility(),'all-project status board has no grouping toggle');
@@ -110,7 +110,7 @@ try {
   posts.push({source,body});
   if(posts.length===1)await new Promise(resolve=>release=resolve);
   const generation=body.expected_generation+1;
-  return {ok:true,status:200,json:async()=>({project:source,accepted:true,generation,control:{contract:1,generation}})};
+  return {ok:true,status:200,json:async()=>({project:source,accepted:true,generation,control:{available:true,generation}})};
  };
  const alphaStart=one('[data-group-action="A|pending"]');assert.ok(alphaStart);assert.equal(alphaStart.textContent,'시작');
  alphaStart.focus();alphaStart.click();await flush();

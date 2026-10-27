@@ -160,8 +160,6 @@ func caseExecutionPriorityRequests(t *testing.T) {
 	if err != nil || goal.Priority != 1 {
 		t.Fatal(goal, err)
 	}
-	setEndpointContract(t, b, 0)
-	assertExecutionRejected(t, h, a, b, "/execution/priority", priorityBody(id, []string{}, 4), 503, t.Logf)
 }
 
 func checkPriorityRows(t *testing.T, rows []consoleRow, goals []string) {

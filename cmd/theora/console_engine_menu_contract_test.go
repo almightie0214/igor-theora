@@ -106,9 +106,6 @@ func consoleMenuStart(t *testing.T, mode string) {
 	wait := make(chan struct{})
 	defer close(wait)
 	c.binary = "fixture.exe"
-	c.support = func(context.Context, string) (executionSupport, error) {
-		return executionSupport{Parent: 1, Child: 1}, nil
-	}
 	c.start = func(binary string, args []string, project, log string) (int, func() error, error) {
 		calls++
 		if binary != "fixture.exe" || !reflect.DeepEqual(args, []string{"run"}) || project != func() string { root, _ := engineRoot(); return root }() || log != "run.log" {
@@ -147,13 +144,13 @@ func consoleMenuStart(t *testing.T, mode string) {
 		if mode == "fresh" {
 			want = 1
 		}
-		if control.Contract != 1 || control.AutoStart || control.Generation != want {
+		if control.AutoStart || control.Generation != want {
 			t.Fatal("cold start did not reset execution", control)
 		}
 		selectedConsoleExecution(t, s)
 		selectedConsoleExecution(t, sa)
 	}
-	t.Logf("%s: launches=%d; contract=%d generation=%d auto=%t", mode, calls, control.Contract, control.Generation, control.AutoStart)
+	t.Logf("%s: launches=%d; generation=%d auto=%t", mode, calls, control.Generation, control.AutoStart)
 }
 
 func caseConsoleEngineSignals(t *testing.T) {
@@ -228,34 +225,29 @@ func caseConsoleEngineObservation(t *testing.T) {
 
 func caseConsoleComparison(t *testing.T) {
 	testHome(t)
-	for _, contract := range []int{0, 1} {
-		t.Run([]string{"before-engine", "activated"}[contract], func(t *testing.T) {
-			a, _, b, sb, id, c, h := consoleExecutionFixture(t)
-			setEndpointContract(t, b, contract)
-			wakes := 0
-			c.wakeEngine = func(project, _ string) {
-				wakes++
-				if project != b {
-					t.Error("wrong wake", project)
-				}
-			}
-			beforeA, beforeB := projectDBImage(t, a), projectDBImage(t, b)
-			for _, action := range []string{"start", "stop"} {
-				out := consolePost(h, "/run/goal?project="+id, `{"goal":"g","action":"`+action+`"}`)
-				if out.Code != 409 || !strings.Contains(out.Body.String(), "/execution") || wakes != 0 || projectDBImage(t, b) != beforeB {
-					t.Fatal(action, out.Code, out.Body, wakes)
-				}
-			}
-			for _, action := range []string{"start", "stop"} {
-				out := consolePost(h, "/run/goal?project="+id, `{"goal":"theora-compare-test","action":"`+action+`"}`)
-				goal, err := sb.Goal(t.Context(), "theora-compare-test")
-				if out.Code != 200 || err != nil || goal.Stopped != (action == "stop") {
-					t.Fatal(action, out.Code, out.Body, goal, err)
-				}
-			}
-			if wakes != 2 || projectDBImage(t, a) != beforeA {
-				t.Fatal("comparison scope", wakes)
-			}
-		})
+	a, _, b, sb, id, c, h := consoleExecutionFixture(t)
+	wakes := 0
+	c.wakeEngine = func(project, _ string) {
+		wakes++
+		if project != b {
+			t.Error("wrong wake", project)
+		}
+	}
+	beforeA, beforeB := projectDBImage(t, a), projectDBImage(t, b)
+	for _, action := range []string{"start", "stop"} {
+		out := consolePost(h, "/run/goal?project="+id, `{"goal":"g","action":"`+action+`"}`)
+		if out.Code != 409 || !strings.Contains(out.Body.String(), "/execution") || wakes != 0 || projectDBImage(t, b) != beforeB {
+			t.Fatal(action, out.Code, out.Body, wakes)
+		}
+	}
+	for _, action := range []string{"start", "stop"} {
+		out := consolePost(h, "/run/goal?project="+id, `{"goal":"theora-compare-test","action":"`+action+`"}`)
+		goal, err := sb.Goal(t.Context(), "theora-compare-test")
+		if out.Code != 200 || err != nil || goal.Stopped != (action == "stop") {
+			t.Fatal(action, out.Code, out.Body, goal, err)
+		}
+	}
+	if wakes != 2 || projectDBImage(t, a) != beforeA {
+		t.Fatal("comparison scope", wakes)
 	}
 }

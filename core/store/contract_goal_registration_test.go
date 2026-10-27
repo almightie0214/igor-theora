@@ -26,20 +26,9 @@ func TestGoalRegistration(t *testing.T) {
 		{"RevertsJSONBoundary", checkRevertsJSONBoundary},
 		{"CheckFixRegistration", checkCheckFixRegistration},
 		{"CheckFixRollback", checkCheckFixRollback},
-		{"ContractZeroAutoStart", checkRegistrationAutoStartZero},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
-}
-
-func checkRegistrationAutoStartZero(t *testing.T) {
-	s, _ := newExecutionStore(t)
-	if _, err := s.db.Exec("UPDATE run_control SET execution_contract=0"); err != nil {
-		t.Fatal(err)
-	}
-	generation := autoStartCommand(t, s, true, 0)
-	addExecutionGoal(t, s, "g", "a")
-	checkExecutionSelected(t, s, "g", "a", true, generation)
 }
 
 func checkCheckFixRegistration(t *testing.T) {
