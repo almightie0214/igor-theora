@@ -63,7 +63,7 @@ func uiKnownPath(path string) bool {
 		return consoleStaticKnown(consoleFiles, path)
 	}
 	switch path {
-	case "/api/assistant/avatar", "/api/mcp", "/visual", "/api/projects", "/api/project-board", "/api/project-done", "/api/project/inspect", "/api/project/folders", "/api/compare", "/api/compare/candidates", "/api/design", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/cache", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close", "/goal/revert":
+	case "/api/push", "/api/notices", "/api/assistant/avatar", "/api/mcp", "/visual", "/api/projects", "/api/project-board", "/api/project-done", "/api/project/inspect", "/api/project/folders", "/api/compare", "/api/compare/candidates", "/api/design", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/cache", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close", "/goal/revert":
 		return true
 	}
 	return consoleResourcePath(path)
@@ -272,7 +272,7 @@ func consoleServeStatic(w http.ResponseWriter, r *http.Request, fsys fs.FS) bool
 
 func consoleReadSite(r *http.Request) bool {
 	path, site := r.URL.Path, r.Header.Get("Sec-Fetch-Site")
-	protected := path == "/api/design" || strings.HasPrefix(path, "/api/design/") || path == "/api/assistant/avatar" || path == "/api/mcp" || path == "/api/settings" || path == "/api/settings/models" || path == "/api/settings/cache" || path == "/api/project/inspect" || path == "/api/project/folders"
+	protected := path == "/api/push" || path == "/api/notices" || path == "/api/design" || strings.HasPrefix(path, "/api/design/") || path == "/api/assistant/avatar" || path == "/api/mcp" || path == "/api/settings" || path == "/api/settings/models" || path == "/api/settings/cache" || path == "/api/project/inspect" || path == "/api/project/folders"
 	return !protected || site == "" || site == "same-origin" || site == "none"
 }
 
