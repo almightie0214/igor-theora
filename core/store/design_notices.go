@@ -1,0 +1,102 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+)
+
+type DesignNotice struct {
+	Key    string
+	ChatID int64
+	Title  string
+	Text   string
+}
+
+// A snapshot prevents an approval from being paired with a different turn state.
+func (s *Store) DesignNotices(ctx context.Context) (notices []DesignNotice, err error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer rollback(tx, &err)
+	notices, err = designNoticeTurns(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	asks, err := designNoticeAsks(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	return append(notices, asks...), tx.Commit()
+}
+
+const designNoticeDeliverySQL = `EXISTS(SELECT 1 FROM chat_marks m WHERE m.key='delivery:'||t.chat_id||':'||t.id)`
+
+func designNoticeTurns(ctx context.Context, tx *sql.Tx) ([]DesignNotice, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT t.id,t.chat_id,c.title,t.text,COALESCE(t.answer,''),t.notice,t.error,t.delivery,`+designNoticeDeliverySQL+`
+ FROM design_turns t JOIN design_chats c ON c.id=t.chat_id
+ WHERE (t.delivery NOT IN ('steered','cancelled') AND t.error<>? AND
+ (COALESCE(t.answer,'')<>'' OR t.notice<>'' OR t.error<>'')) OR `+designNoticeDeliverySQL+` ORDER BY t.id`, DesignTurnStopped)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var notices []DesignNotice
+	for rows.Next() {
+		var n DesignNotice
+		var id int64
+		var input, status string
+		var delivered bool
+		var turn DesignTurn
+		if err := rows.Scan(&id, &n.ChatID, &n.Title, &input, &turn.Answer, &turn.Notice, &turn.Error, &status, &delivered); err != nil {
+			return nil, err
+		}
+		if delivered {
+			delivery := n
+			delivery.Key, delivery.Text = fmt.Sprintf("delivery:%d", id), input
+			notices = append(notices, delivery)
+		}
+		if turn.Complete() && turn.Error != DesignTurnStopped && status != "steered" && status != "cancelled" {
+			n.Key = fmt.Sprintf("turn:%d", id)
+			n.Text = turn.DisplayAnswer()
+			if n.Text == "" {
+				n.Text = turn.Error
+			}
+			notices = append(notices, n)
+		}
+	}
+	return notices, rows.Err()
+}
+
+func designNoticeAsks(ctx context.Context, tx *sql.Tx) ([]DesignNotice, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT t.chat_id,c.title,e.run_id,json_extract(e.payload,'$.assistant_ask')
+ FROM runs r JOIN design_turns t ON t.run_id=r.id JOIN design_chats c ON c.id=t.chat_id
+ JOIN events e ON e.run_id=r.id AND e.kind='note'
+ WHERE r.status='running' AND r.stage='design' AND t.answer IS NULL AND t.error=''
+ AND json_valid(e.payload) AND json_type(e.payload,'$.assistant_ask')='object'
+ AND NOT EXISTS(SELECT 1 FROM events d WHERE d.run_id=e.run_id AND d.kind='note' AND json_valid(d.payload)
+ AND json_extract(d.payload,'$.assistant_decision.seq')=json_extract(e.payload,'$.assistant_ask.seq')) ORDER BY e.seq`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var notices []DesignNotice
+	for rows.Next() {
+		var n DesignNotice
+		var run int64
+		var raw string
+		if err := rows.Scan(&n.ChatID, &n.Title, &run, &raw); err != nil {
+			return nil, err
+		}
+		var ask AssistantAsk
+		if err := json.Unmarshal([]byte(raw), &ask); err != nil {
+			return nil, err
+		}
+		n.Key = fmt.Sprintf("approval:%d:%d", run, ask.Seq)
+		n.Text = ask.Reason
+		notices = append(notices, n)
+	}
+	return notices, rows.Err()
+}

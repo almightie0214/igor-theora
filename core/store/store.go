@@ -48,6 +48,15 @@ func Open(path string) (*Store, error) {
 			return err
 		}
 		defer rollback(tx, &err)
+		var oldView bool
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='view' AND name='chat_marks' AND instr(sql,?)=0)`, "kind IN ('newchat','delivery')").Scan(&oldView); err != nil {
+			return err
+		}
+		if oldView {
+			if _, err = tx.ExecContext(ctx, `DROP TRIGGER IF EXISTS chat_marks_insert; DROP VIEW chat_marks`); err != nil {
+				return err
+			}
+		}
 		if _, err = tx.ExecContext(ctx, schema); err != nil {
 			return err
 		}
