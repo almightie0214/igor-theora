@@ -467,7 +467,7 @@ func caseConsoleSharedSettingsWrite(t *testing.T) {
 		t.Fatal(settings)
 	}
 	for _, save := range []struct{ path, body string }{
-		{"/settings/limits", `{"max_parallel_tasks":4,"compaction_percent":80}`},
+		{"/settings/limits", `{"max_parallel_tasks":4,"compaction_percent":80,"run_idle_timeout":"30m"}`},
 		{"/settings/cache", `{"chat_minutes":12}`},
 	} {
 		if r := consolePost(h, save.path, save.body); r.Code != 200 {

@@ -3,18 +3,30 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 )
 
-func SaveLimits(path string, maxParallel, compactionPercent int) error {
+func SaveLimits(path string, maxParallel, compactionPercent int, idle string) error {
 	if maxParallel < 1 || maxParallel > 16 {
 		return fmt.Errorf("max_parallel_tasks must be an integer from 1 to 16")
 	}
 	if err := validateCompactionPercent(compactionPercent); err != nil {
 		return err
 	}
-	return saveKeys(path, "limits", map[string]json.RawMessage{
-		"max_parallel_tasks": json.RawMessage(fmt.Sprint(maxParallel)),
-		"compaction_percent": json.RawMessage(fmt.Sprint(compactionPercent)),
+	duration, err := time.ParseDuration(idle)
+	if err != nil || duration <= 0 {
+		return fmt.Errorf("tools.run_idle_timeout must be a positive duration")
+	}
+	raw, err := json.Marshal(idle)
+	if err != nil {
+		return err
+	}
+	return saveKeys(path, map[string]map[string]json.RawMessage{
+		"limits": {
+			"max_parallel_tasks": json.RawMessage(fmt.Sprint(maxParallel)),
+			"compaction_percent": json.RawMessage(fmt.Sprint(compactionPercent)),
+		},
+		"tools": {"run_idle_timeout": raw},
 	})
 }
 
@@ -29,10 +41,10 @@ func SaveChatMinutes(path string, minutes int) error {
 	if err := (Cache{ChatMinutes: minutes}).validate(); err != nil {
 		return err
 	}
-	return saveKeys(path, "cache", map[string]json.RawMessage{"chat_minutes": json.RawMessage(fmt.Sprint(minutes))})
+	return saveKeys(path, map[string]map[string]json.RawMessage{"cache": {"chat_minutes": json.RawMessage(fmt.Sprint(minutes))}})
 }
 
-func saveKeys(path, object string, changes map[string]json.RawMessage) error {
+func saveKeys(path string, changes map[string]map[string]json.RawMessage) error {
 	rolesMu.Lock()
 	defer rolesMu.Unlock()
 	data, err := readConfigBytes(path)
@@ -43,9 +55,11 @@ func saveKeys(path, object string, changes map[string]json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	fields[object], err = replaceConfigMembers(fields[object], changes)
-	if err != nil {
-		return fmt.Errorf("%s: %w", object, err)
+	for object, members := range changes {
+		fields[object], err = replaceConfigMembers(fields[object], members)
+		if err != nil {
+			return fmt.Errorf("%s: %w", object, err)
+		}
 	}
 	_, err = writeConfig(path, rawConfig(fields))
 	return err

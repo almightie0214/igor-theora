@@ -98,6 +98,9 @@ func (l *loop) hasTool(name string) bool {
 }
 
 func (l *loop) acceptTerminal(ctx context.Context, call codex.Item) (bool, string, error) {
+	if l.spec.Role == "implementer" && (call.Name == "save_skill" || call.Name == "save_tool") {
+		return l.saveAsset(call)
+	}
 	if call.Name == "skill" && len(l.spec.Skills) > 0 {
 		return false, loadSkill(l.spec.Skills, call.Arguments), nil
 	}

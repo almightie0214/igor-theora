@@ -5,7 +5,7 @@ function readRoles() {
 function settingsPayload(kind) {
  if(kind.startsWith('role:')){const role=kind.slice(5);return {role,before:state.saveDrafts.get(kind)?.before||state.settings.roles[role]||[],entries:roleArray(role).map(r=>({...r}))};}
  if(kind==='retro')return {retro:{every:state.settings.retro.every,at:state.settings.retro.at}};
- if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value),compaction_percent:Number($('compaction-percent').dataset.current)};
+ if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value),compaction_percent:Number($('compaction-percent').dataset.current),run_idle_timeout:$('run-idle-timeout').value};
  if(kind==='cache')return {chat_minutes:Number($('chat-minutes').value)};
  if(kind==='judge')return {enabled:document.querySelector('[data-judge-enabled]').getAttribute('aria-pressed')==='true'};
  if(kind==='judge-settings'){
@@ -47,7 +47,7 @@ function autosave(kind) {
  if(state.saveDrafts.get(kind)?.revision)payload.revision=state.saveDrafts.get(kind).revision;
  state.saveDrafts.set(kind,payload);
  if(kind==='retro')Object.assign(state.settings.retro,payload.retro);
- if(kind==='limits')state.settings.limits={max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent};
+ if(kind==='limits'){state.settings.limits={max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent};state.settings.tools={...state.settings.tools,run_idle_timeout:payload.run_idle_timeout};}
  if(kind==='cache')state.settings.cache={chat_minutes:payload.chat_minutes};
  if(kind==='judge')state.settings.judge={...state.settings.judge,enabled:payload.enabled};
  if(kind.startsWith('credits:'))state.settings.credits={...state.settings.credits,[payload.account]:payload.allow};
@@ -206,7 +206,7 @@ document.addEventListener('input',event=>{
   event.target.dataset.current=event.target.value;
   $('compaction-percent-value').textContent=event.target.value+'%';
  }
- if(event.target.id==='max-parallel-tasks')autosave('limits');
+ if(['max-parallel-tasks','run-idle-timeout'].includes(event.target.id))autosave('limits');
  if(event.target.id==='chat-minutes')autosave('cache');
 });
 document.addEventListener('click',event=>{

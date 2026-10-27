@@ -108,7 +108,6 @@ func checkSubmitScopeCase(t *testing.T, tc submitScopeCase) {
 		allowed = nil
 	}
 	f := newFixture(t, []graph.Task{{ID: "t1", Allowed: allowed}}, nil)
-	f.e.deps.RunAllow = [][]string{{"go"}}
 	entries := []agent.Adjacent{}
 	if tc.rule != "" {
 		entries = append(entries, agent.Adjacent{File: tc.file, Rule: tc.rule, Reason: "file-specific grounds", Check: tc.check})

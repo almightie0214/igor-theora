@@ -108,7 +108,6 @@ func checkEarlierCheckResults(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.base = f.commit(map[string]string{"pkg/cause.go": "bad\n"})
 	f.moveMain(f.base)
-	f.e.deps.RunAllow = [][]string{{"fixture"}}
 	f.e.deps.Limits.MaxFixRounds = 3
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		check := gateArgs("content", "pkg/cause.go", "fixed\n")

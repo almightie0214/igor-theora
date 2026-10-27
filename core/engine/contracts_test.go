@@ -406,15 +406,25 @@ func TestSettingsReload(t *testing.T) {
 			a := f.e.newAttempt(f.task("t1"), nil)
 			a.worktree = f.dir
 			a.packet.TaskID = "t1"
+			f.e.deps.RunIdleTimeout = 30 * time.Minute
 			opened := f.e.agentSpec(f.ctx, a, "implementer")
 			next := f.e.settings()
+			next.RunIdleTimeout = 45 * time.Minute
 			next.Limits.CompactionPercent = 80
 			useSettings(f, next)
 			f.e.reloadSettings(f.ctx)
 			later := f.e.agentSpec(f.ctx, a, "implementer")
 			lane := f.e.laneSpec(f.ctx, a, &laneState{index: 1}, []agent.Lane{{Paths: []string{"t1.txt"}}}, f.e.settings())
+			a.compare = &compareMeta{Role: f.e.settings().Roles.Implementer}
+			comparison := f.e.agentSpec(f.ctx, a, "implementer")
+			if comparison.RunIdleTimeout != 45*time.Minute {
+				t.Fatalf("comparison idle timeout=%v", comparison.RunIdleTimeout)
+			}
 			if opened.Limits.CompactionPercent != 50 || later.Limits.CompactionPercent != 80 || lane.Limits.CompactionPercent != 80 {
 				t.Fatal(opened.Limits, later.Limits, lane.Limits)
+			}
+			if got, want := [3]time.Duration{opened.RunIdleTimeout, later.RunIdleTimeout, lane.RunIdleTimeout}, [3]time.Duration{30 * time.Minute, 45 * time.Minute, 45 * time.Minute}; got != want {
+				t.Fatalf("idle snapshot=%v want=%v", got, want)
 			}
 			var needs []int
 			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {

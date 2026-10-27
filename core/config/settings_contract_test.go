@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func checkJudgeKeyCase(t *testing.T) {
@@ -59,10 +60,13 @@ func checkFoldedUpdates(t *testing.T) {
 		correct                  func(Config) bool
 	}{
 		{"limits", "limits", `{"limits":{"max_attempts":5,"MAX_ATTEMPTS":7,"max_parallel_taſks":4}}`, "max_parallel_tasks", []string{"max_attempts", "MAX_ATTEMPTS"},
-			func(path string, _ Config) error { return SaveLimits(path, 6, 80) },
+			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m") },
 			func(c Config) bool {
 				return c.Limits.MaxParallelTasks == 6 && c.Limits.CompactionPercent == 80 && c.Limits.MaxAttempts == 7
 			}},
+		{"tools", "tools", `{"tools":{"RUN_IDLE_TIMEOUT":"2h","run_idle_timeout":"3h"}}`, "run_idle_timeout", nil,
+			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m") },
+			func(c Config) bool { return c.Tools.RunIdleTimeout == Duration(45*time.Minute) }},
 		{"cache", "cache", `{"cache":{"chat_minuteſ":20}}`, "chat_minutes", nil,
 			func(path string, _ Config) error { return SaveChatMinutes(path, 12) },
 			func(c Config) bool { return c.Cache.ChatMinutes == 12 }},
@@ -271,8 +275,10 @@ func checkFirstConfigSave(t *testing.T) {
 			_, err := SaveRole(path, "reviewer", cfg.Roles.Reviewer.Entries(), []Role{{Provider: "codex", Model: "custom", Effort: "high"}})
 			return err
 		}, func(cfg Config) bool { return cfg.Roles.Reviewer.Model == "custom" }},
-		{"limits", func(path string, _ Config) error { return SaveLimits(path, 4, 80) },
-			func(cfg Config) bool { return cfg.Limits.MaxParallelTasks == 4 && cfg.Limits.CompactionPercent == 80 }},
+		{"limits", func(path string, _ Config) error { return SaveLimits(path, 4, 80, "45m") },
+			func(cfg Config) bool {
+				return cfg.Limits.MaxParallelTasks == 4 && cfg.Limits.CompactionPercent == 80 && cfg.Tools.RunIdleTimeout == Duration(45*time.Minute)
+			}},
 		{"cache", func(path string, _ Config) error { return SaveChatMinutes(path, 12) },
 			func(cfg Config) bool { return cfg.Cache.ChatMinutes == 12 }},
 		{"models", func(path string, _ Config) error {

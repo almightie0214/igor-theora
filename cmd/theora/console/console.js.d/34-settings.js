@@ -4,7 +4,7 @@ function applySettingsDrafts(data) {
  for(const [kind,payload] of state.saveDrafts){
   if(kind==='models')data.models_shown=payload.shown;
   if(kind==='retro')Object.assign(data.retro,payload.retro);
-  if(kind==='limits')data.limits={max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent};
+  if(kind==='limits'){data.limits={max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent};data.tools={...data.tools,run_idle_timeout:payload.run_idle_timeout};}
   if(kind==='cache')data.cache={chat_minutes:payload.chat_minutes};
   if(kind==='judge')data.judge={...data.judge,enabled:payload.enabled};
   if(kind==='judge-settings')Object.assign(data.judge,payload);
@@ -64,7 +64,7 @@ function paintSettings(data,force=false) {
  if(tab==='theme'&&$('theme-editor'))return;
  // A full redraw replaces the table the panel sits over, so the panel goes with it: nothing to return to.
  closeModelPanel(false);
- const layout=V.settings({...data,roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,modelsOpen:state.modelsOpen,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheReport:state.cacheReport},tab);
+ const layout=V.settings({...data,limits:{...data.limits,run_idle_timeout:data.tools?.run_idle_timeout},roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,modelsOpen:state.modelsOpen,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheReport:state.cacheReport},tab);
  if(!force && settingsFormDirty(tab)){accountQuotas();paintSettingsNav();return;}
  keepFocus($('content'),()=>{$('content').innerHTML=layout;});
  if($('judge-settings'))$('judge-settings').dataset.revision=data.revision;

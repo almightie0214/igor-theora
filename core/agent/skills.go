@@ -275,9 +275,13 @@ func readSelectedSkill(s Spec, source, root, file string) (Skill, error) {
 	return readSkill(file)
 }
 
+func skillNameValid(name string) bool {
+	return regexp.MustCompile(`^[a-z][a-z0-9-]{1,39}$`).MatchString(name)
+}
+
 func readSkill(file string) (Skill, error) {
 	name := strings.TrimSuffix(filepath.Base(file), ".md")
-	if !regexp.MustCompile(`^[a-z][a-z0-9-]{1,39}$`).MatchString(name) {
+	if !skillNameValid(name) {
 		return Skill{}, errors.New("invalid skill name")
 	}
 	data, err := os.ReadFile(file)

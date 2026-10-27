@@ -41,7 +41,7 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 	// Invalid definitions fail in the gate stage, not prepare; absence has no gate.
 	definition, gateErr := e.loadGate(ctx, a.base)
 	a.packet.GateAbsent = errors.Is(gateErr, gitops.ErrFileNotFound)
-	a.packet.GateCommands, a.packet.RunAllow = definition.Commands, e.settings().RunAllow
+	a.packet.GateCommands = definition.Commands
 	base := a.packetBase
 	if base == "" {
 		base = a.base
@@ -111,6 +111,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		a.reviewPrior.apply(&spec)
 	} else if writer {
 		if role == "implementer" {
+			e.bindAssets(ctx, &spec, a, 0)
 			e.bindLanes(&spec, a, s)
 			spec.Lessons = a.lessons
 			fillAllowed(&spec, a.task.Allowed)

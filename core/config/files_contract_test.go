@@ -71,7 +71,7 @@ func checkShownModelsConfig(t *testing.T) {
 }
 
 func checkShownModelsSave(t *testing.T) {
-	text := `{"roles": {"implementer": [{"provider":"xai","model":"grok-4.7","effort":"high"},{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}]}, "tools": {"run_allow": [["go"],["git","status"]]}, "limits": { "max_attempts" : 7 }, "models":{"shown":[]}}`
+	text := `{"roles": {"implementer": [{"provider":"xai","model":"grok-4.7","effort":"high"},{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}]}, "tools": {"run_idle_timeout": "45m"}, "limits": { "max_attempts" : 7 }, "models":{"shown":[]}}`
 	path, _, revision := rolesFile(t, text)
 	shown := []string{"xai:grok-4.7", "claude:claude-opus-5-5", "codex:gpt-6-astra"}
 	next, err := SaveShownModels(path, Models{Shown: shown}, revision)
@@ -191,7 +191,7 @@ func checkParseMatchesLoad(t *testing.T) {
 func checkSaveRetro(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "theora.json")
-	original := []byte(`{"roles": {"retro": {"provider":"codex","model":"custom","effort":"high"}}, "limits": {"max_attempts":7}, "tools": {"run_allow":[["go"]]}}`)
+	original := []byte(`{"roles": {"retro": {"provider":"codex","model":"custom","effort":"high"}}, "limits": {"max_attempts":7}, "tools": {"run_idle_timeout":"45m"}}`)
 	if err := os.WriteFile(path, original, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func checkAmbiguousTopLevelKeys(t *testing.T) {
 					_, err := SaveShownModels(path, Models{Shown: []string{"codex:new"}}, revision)
 					return err
 				}},
-				{"limits", func(path string, _ Config, _ string) error { return SaveLimits(path, 4, 80) }},
+				{"limits", func(path string, _ Config, _ string) error { return SaveLimits(path, 4, 80, "30m") }},
 				{"cache", func(path string, _ Config, _ string) error {
 					return SaveChatMinutes(path, 12)
 				}},
@@ -287,7 +287,7 @@ func rolesFile(t *testing.T, text string) (string, Config, string) {
 }
 
 func checkSaveRoleKeepsOtherKeys(t *testing.T) {
-	text := `{"project": { "branch" : "main" }, "limits": {"max_attempts" : 7}, "tools": { "run_allow": [["go"]] }, "roles": {"implementer":{"provider":"codex","model":"custom","effort":"high"}, "reviewer": { "provider":"codex", "model":"gpt-6.1-sol", "effort" : "low" }, "curator": {"provider":"codex","model":"custom","effort":"high"}, "retro": {"provider":"codex","model":"custom","effort":"high"}}}`
+	text := `{"project": { "branch" : "main" }, "limits": {"max_attempts" : 7}, "tools": { "run_idle_timeout": "45m" }, "roles": {"implementer":{"provider":"codex","model":"custom","effort":"high"}, "reviewer": { "provider":"codex", "model":"gpt-6.1-sol", "effort" : "low" }, "curator": {"provider":"codex","model":"custom","effort":"high"}, "retro": {"provider":"codex","model":"custom","effort":"high"}}}`
 	path, cfg, _ := rolesFile(t, text)
 	for _, name := range []string{"implementer", "maestro", "briefer", "retro"} {
 		before := cfg.Roles.Implementer.Entries()

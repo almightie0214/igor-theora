@@ -20,7 +20,7 @@ func (l *loop) finishSubmit(ctx context.Context, call codex.Item) (bool, string,
 		err = validateSubmit(value, l.spec.RoundMessage, l.spec.Lane)
 	}
 	if err == nil && !l.spec.Lane {
-		err = validateAdjacentCommands(value.Adjacent, l.spec.RunAllow)
+		err = validateAdjacentCommands(value.Adjacent)
 	}
 	if err == nil && l.spec.CheckSubmit != nil {
 		err = l.spec.CheckSubmit()
@@ -140,10 +140,12 @@ func validateDispositions(dispositions []Disposition, indices []int) error {
 	return nil
 }
 
-func validateAdjacentCommands(entries []Adjacent, allowed [][]string) error {
+func validateAdjacentCommands(entries []Adjacent) error {
 	for _, entry := range entries {
-		if entry.Rule == "2a" && len(entry.Check) > 0 && !argvAllowed(entry.Check, allowed) {
-			return fmt.Errorf("adjacent check for %s does not match run_allow", entry.File)
+		if entry.Rule == "2a" && len(entry.Check) > 0 {
+			if err := TaskCommandPolicy(entry.Check); err != nil {
+				return fmt.Errorf("adjacent check for %s: %w", entry.File, err)
+			}
 		}
 	}
 	return nil

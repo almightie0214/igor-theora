@@ -150,6 +150,7 @@ func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState,
 	spec.Provider = provider
 	spec.Logger = e.deps.Logger.With("task", a.task.GoalID+"/"+a.task.ID, "run", lane.runID, "stage", a.stage)
 	spec.RunID = strconv.FormatInt(lane.runID, 10)
+	e.bindAssets(ctx, &spec, a, lane.runID)
 	spec.CacheKey = fmt.Sprintf("%s/%s/a%d/lane%d", a.task.GoalID, a.task.ID, a.task.Attempt, lane.index)
 	spec.TempDir = filepath.Join(e.runTemp(a.runID, "implementer"), fmt.Sprintf("lane%d", lane.index))
 	spec.OutputDir = filepath.Join(e.attemptOutputs(a.task, a.task.Attempt), fmt.Sprintf("lane%d", lane.runID))

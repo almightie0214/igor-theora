@@ -32,6 +32,8 @@ implementer·reviewer·cause·maestro·designer는 이 저장소(대화는 프�
 
 #### Skill
 
+implementer와 lane이 작성한 skill은 기존 Skill 형식으로 엔진이 정한 작성자 소유 후보에 저장한다(§7.3). 저장은 역할 계약이나 실행 권한을 바꾸지 않으며 홈 skill을 게시하지 않는다.
+
 ContractPath가 선택한 역할 디렉터리와 루트를 함께 사용하여 skills/*.md를 이름순으로 앞 20개까지 읽는다. arm·프로젝트 출처의 경로·링크 검사도 그 선택 루트를 사용하며 다른 출처의 skill을 섞지 않는다. 첫 줄 `---`, `description: <1–200자>`, 닫는 `---` 뒤 본문이다. 파일명에서 .md를 뺀 이름은 `^[a-z][a-z0-9-]{1,39}$`, 본문은 1–16,000 rune다. 틀린 형식·이름·길이·21번째 이후 파일은 파일별 `role skill skipped` WARN 후 생략하며 run은 계속된다. 디렉터리 부재 때 다른 출처의 skill과 섞지 않는다.
 
 목록이 있을 때만 `# Skills`에 name·description과 계약 우선 안내를 붙이고 tool 목록에 skill을 추가한다. 최종 도구 노출과 호출 허용은 Without을 적용한 RequestFrame의 고정 목록을 따른다(§7.2·§7.3). 호출은 이번 run의 본문 사본을 읽을 뿐이다. 절차 안내를 매 run 전문에 넣지 않고 필요한 때 읽게 한다. skill을 읽을 상황은 계약이 정하고, 등록 경계(`save_draft` 검증·독립 리뷰)는 skill 호출 여부와 무관하게 엔진이 지킨다.
@@ -119,7 +121,7 @@ implementer는 승인 명령을 직접 요청할 수 없으며 ask_user로 needs
 
 이 경로는 worktree 자산 취득·implementer가 실행할 수 없는 검사 한 번·새는 프로세스 종료에 쓴다. main·설정·자격 변경, worktree 밖 삭제, 네트워크 전송, 비밀이 든 argv를 요청하지 않는다. 사람이 argv JSON 원문과 사유를 보고 seq를 승인/거부한다(§10·§19). 자동 승인 목록은 없다.
 
-승인은 현재 blocking run·blocked Task·열린 Goal인지 확인하고 `run_approval{request,approve,by}`를 한 번 기록한다. 엔진은 슬롯 밖 job 하나로 승인 요청을 실행 직전에 다시 검증한다. 만료는 `run_result.error=expired`, worktree 부재는 `worktree missing`이며 명령을 실행하지 않는다. cwd는 blocking run의 worktree, 임시 환경 TMP·TEMP·TMPDIR는 전용 디렉터리, timeout은 tools.run_timeout(0이면 15분)이다. shell이나 run_allow를 거치지 않고 사람이 본 argv 그대로 실행한다. 캡처 상한과 결과 64 KiB·UTF-8·exit 보존은 §7.4를 따른다.
+승인은 현재 blocking run·blocked Task·열린 Goal인지 확인하고 `run_approval{request,approve,by}`를 한 번 기록한다. 엔진은 슬롯 밖 job 하나로 승인 요청을 실행 직전에 다시 검증한다. 만료는 `run_result.error=expired`, worktree 부재는 `worktree missing`이며 명령을 실행하지 않는다. cwd는 blocking run의 worktree, 임시 환경 TMP·TEMP·TMPDIR는 전용 디렉터리, timeout은 내부 총시간 기본 15분이다. shell이나 run_allow를 거치지 않고 사람이 본 argv 그대로 실행한다. 캡처 상한과 결과 64 KiB·UTF-8·exit 보존은 §7.4를 따른다.
 
 `run_result{request,exit,output,error,duration_ms}`와 최신 run의 `operator_message{by: engine}`를 한 transaction으로 남기며 본문은 `# Approved run`·argv·exit·출력이다. 거부도 by: human 메시지 `명령 승인 거부: <argv JSON>`를 남겨 Maestro를 다시 깨운다. 결과 전 재시작은 유효성을 다시 확인해 같은 명령을 재실행할 수 있으므로 정확히 한 번의 외부 효과를 보장하지 않는다. 결과가 기록돼야 해당 human escalate가 소진된다. 실행 로그는 `approved run <goal>/<task> exit=<n> duration=<d>`다.
 

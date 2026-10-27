@@ -20,6 +20,7 @@ func TestConfigParsing(t *testing.T) {
 		{"ParseMatchesLoad", checkParseMatchesLoad},
 		{"ProjectPathLocation", checkProjectPathLocation},
 		{"ConfigMissingKeysAndInvalidValues", checkConfigMissingKeysAndInvalidValues},
+		{"RunIdleTimeout", checkConfigRunIdleTimeout},
 		{"RemovedProjectKey", checkRemovedProjectKey},
 		{"ParseGate", checkParseGate},
 		{"UnknownKeys", checkConfigUnknownKeys},
@@ -274,11 +275,19 @@ func TestConfigWrites(t *testing.T) {
 		{"SaveLimitsInvalidLeavesFile", func(t *testing.T) {
 			path, unchanged := assistantFile(t)
 			for _, limits := range [][2]int{{0, 80}, {17, 80}, {3, 49}, {3, 96}} {
-				if err := SaveLimits(path, limits[0], limits[1]); err == nil {
+				if err := SaveLimits(path, limits[0], limits[1], "30m"); err == nil {
 					t.Fatalf("accepted invalid limits %v", limits)
 				}
 				if got := assistantData(t, path); string(got) != string(unchanged) {
 					t.Fatalf("invalid limits %v changed file: %s", limits, got)
+				}
+			}
+			for _, idle := range []string{"", "0", "0s", "-1s", "invalid", "999999999999999999999h"} {
+				if err := SaveLimits(path, 3, 80, idle); err == nil {
+					t.Fatalf("accepted invalid idle duration %q", idle)
+				}
+				if got := assistantData(t, path); string(got) != string(unchanged) {
+					t.Fatalf("invalid idle duration %q changed file: %s", idle, got)
 				}
 			}
 		}},
@@ -448,7 +457,7 @@ func assistantFile(t *testing.T) (string, []byte) {
 	data := []byte(`{
  "roles": { "implementer": {"provider":"codex","model":"custom","effort":"high"} },
  "limits": { "max_parallel_tasks":2, "max_attempts": 7 },
- "tools": { "run_allow": [["go", "test"]] },
+ "tools": { "run_idle_timeout": "19m" },
  "models": { "shown": ["codex:custom"] }
 }`)
 	writeSettingsFile(t, path, string(data))
@@ -611,14 +620,14 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 		`{"limits":{"compaction_percent":49}}`, `{"limits":{"compaction_percent":96}}`,
 		`{"limits":{"compaction_percent":0}}`, `{"limits":{"compaction_percent":null}}`,
 		`{"limits":{"compaction_percent":80.5}}`, `{"limits":{"compaction_percent":"80"}}`,
-		`{"tools":{"run_timeout":"-1s"}}`, `{"limits":{"max_run_duration":"0s"}}`,
+		`{"tools":{"run_idle_timeout":"-1s"}}`, `{"tools":{"run_idle_timeout":"0s"}}`,
+		`{"tools":{"run_idle_timeout":null}}`, `{"tools":{"run_idle_timeout":"never"}}`,
+		`{"tools":{"run_idle_timeout":30}}`, `{"limits":{"max_run_duration":"0s"}}`,
 		`{"limits":{"provider_backoff_initial":"0s"}}`, `{"limits":{"provider_backoff_max":"0s"}}`,
 		`{"limits":{"provider_backoff_initial":"31m"}}`,
 		`{"project":{"role_contracts":"roles"}}`,
 		`{"project":{"harness_contract":"AGENTS.md"}}`, `{"project":{"harness_contract":null}}`,
 		`{"project":{"branch":""}}`,
-		`{"tools":{"run_allow":[[]]}}`, `{"tools":{"run_allow":[[""]]}}`,
-		`{"tools":{"run_allow":[["git","\u0000"]]}}`,
 		`[]`, `42`, `{"assistant":null}`, `{"judge":null}`, `{"limits":{"max_attempts":"three"}}`, `null`, `{"project":null}`, `{"limits":{"max_attempts":null}}`,
 		`{"roles":{"implementer":{"model":null}}}`,
 		`{} {}`, `{"typo":1} {}`, `{"project":`,
@@ -698,7 +707,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	original := []byte(`{
  "roles": { "implementer": {"provider":"codex","model":"custom","effort":"high"} },
  "limits": { "max_parallel_tasks":2, "compaction_percent": 50, "max_attempts": 7, "max_run_duration": "37s" },
- "tools": { "run_allow": [["go", "test"]] },
+ "tools": { "run_idle_timeout": "19m" },
  "models": { "shown": ["codex:custom"] }
 }`)
 	if err := os.WriteFile(path, original, 0600); err != nil {
@@ -708,7 +717,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	if err := os.Link(path, old); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveLimits(path, 16, 95); err != nil {
+	if err := SaveLimits(path, 16, 95, "1h30m"); err != nil {
 		t.Fatal(err)
 	}
 	data := assistantData(t, path)
@@ -719,14 +728,14 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 		t.Fatalf("non-atomic replacement: %s %v", prior, err)
 	}
 	cfg, err := Parse(path, assistantData(t, path))
-	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{16, 95} {
+	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{16, 95} || time.Duration(cfg.Tools.RunIdleTimeout) != 90*time.Minute {
 		t.Fatal(cfg, err)
 	}
-	if err := SaveLimits(path, 1, 50); err != nil {
+	if err := SaveLimits(path, 1, 50, "1ns"); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err = Parse(path, assistantData(t, path))
-	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{1, 50} {
+	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{1, 50} || time.Duration(cfg.Tools.RunIdleTimeout) != time.Nanosecond {
 		t.Fatal(cfg, err)
 	}
 	entries, err := os.ReadDir(filepath.Dir(path))
@@ -743,10 +752,14 @@ func checkLimitsRaw(t *testing.T, original, data []byte) {
 	if err := json.Unmarshal(data, &after); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"roles", "tools", "models"} {
+	for _, key := range []string{"roles", "models"} {
 		if string(before[key]) != string(after[key]) {
 			t.Fatalf("%s raw content changed: %s", key, after[key])
 		}
+	}
+	tools := rawFields(t, after["tools"])
+	if len(tools) != 1 || string(tools["run_idle_timeout"]) != `"1h30m"` {
+		t.Fatalf("idle duration not saved: %s", after["tools"])
 	}
 	var a, b map[string]json.RawMessage
 	if err := json.Unmarshal(before["limits"], &a); err != nil {
@@ -771,7 +784,7 @@ func checkSaveChatMinutesKeepsOtherKeys(t *testing.T) {
 	original := []byte(`{
  "roles": { "implementer": {"provider":"codex","model":"custom","effort":"high"} },
  "limits": { "max_parallel_tasks":2 },
- "tools": { "run_allow": [["go", "test"]] },
+ "tools": { "run_idle_timeout": "19m" },
  "cache": { "chat_minutes":20, "keep_alive":{"claude":false} }
 }`)
 	if err := os.WriteFile(path, original, 0600); err != nil {

@@ -59,7 +59,6 @@ func checkPacketLayout(t *testing.T) {
 		TaskID: "task-6", TaskTitle: "task title", TaskSpec: "task spec",
 		Dependencies: []PacketDependency{{Title: "dependency", MergedCommit: "abc123"}},
 		BaseCommit:   "base123", Branch: "core/p1", GateCommands: [][]string{{"go", "test", "./..."}},
-		RunAllow: [][]string{{"go"}, {"git", "diff"}},
 		Previous: &PreviousAttempt{Failure: "gate_failed", Summary: "prior summary", SalvagePatch: "patch content",
 			GateOutput: "gate error", Findings: []Finding{{Severity: "blocking", File: "x.go", Line: 7, Summary: "old finding", Reason: "old reason"}}},
 		Operator: &OperatorAnswer{Question: "which option?", Answer: "option A"},
@@ -73,7 +72,7 @@ func checkPacketLayout(t *testing.T) {
 		}
 		last = at
 	}
-	for _, want := range []string{"goal title", "goal spec", "task-6", "task title", "task spec", "dependency", "abc123", "base123", "core/p1", `["go","test","./..."]`, `["git","diff"]`, "gate_failed", "prior summary", "patch content", "gate error", "1. {", "old finding", "old reason", "which option?", "option A", "submit", "ask_user"} {
+	for _, want := range []string{"goal title", "goal spec", "task-6", "task title", "task spec", "dependency", "abc123", "base123", "core/p1", `["go","test","./..."]`, "gate_failed", "prior summary", "patch content", "gate error", "1. {", "old finding", "old reason", "which option?", "option A", "submit", "ask_user"} {
 		if !strings.Contains(packet, want) {
 			t.Errorf("packet missing %q", want)
 		}
@@ -128,7 +127,7 @@ func checkPacketAdjacentChecks(t *testing.T) {
 			if tc.absent {
 				heading += " (gate 없음: 실행하지 않음)"
 			}
-			want := heading + "\n- x.go: [\"go\",\"test\",\"./x\"]\n\nrun_allow:\n"
+			want := heading + "\n- x.go: [\"go\",\"test\",\"./x\"]\n"
 			if tc.role == "reviewer" && !strings.Contains(packet, want) {
 				t.Fatalf("missing adjacent repository checks %q:\n%s", want, packet)
 			}
@@ -192,7 +191,6 @@ func checkPacketTaskChecks(t *testing.T) {
 				Role: scenario.role, GateAbsent: scenario.absent,
 				GateCommands: [][]string{{"go", "build", "./..."}},
 				TaskChecks:   [][]string{{"go", "test", "./core/engine", "-run", "TestGateTaskChecks", "-count=1"}},
-				RunAllow:     [][]string{{"go"}},
 			})
 			gateLine := "- [\"go\",\"build\",\"./...\"]\n"
 			checksLine := "Task checks:\n"
@@ -201,7 +199,7 @@ func checkPacketTaskChecks(t *testing.T) {
 				checksLine = "Task checks: (gate 없음: 실행하지 않음)\n"
 			}
 			want := "Gate commands:\n" + gateLine + "\n" + checksLine +
-				"- [\"go\",\"test\",\"./core/engine\",\"-run\",\"TestGateTaskChecks\",\"-count=1\"]\n\nrun_allow:\n"
+				"- [\"go\",\"test\",\"./core/engine\",\"-run\",\"TestGateTaskChecks\",\"-count=1\"]\n"
 			if !strings.Contains(packet, want) {
 				t.Errorf("packet missing repository checks %q:\n%s", want, packet)
 			}
@@ -239,10 +237,10 @@ func checkCausePacketBoundary(t *testing.T) {
 		Adjacent: []Adjacent{{File: "core/agent/other.go", Rule: "2b", Reason: "required declaration"}},
 		Branch:   "excluded-branch", GateSummary: "excluded-gate-result", ImplementerSummary: "excluded-claims",
 		Dependencies: []PacketDependency{{Title: "excluded-dependency", MergedCommit: "excluded-merge"}},
-		GateCommands: [][]string{{"excluded-gate-command"}}, RunAllow: [][]string{{"excluded-run-allow"}},
-		Previous:   &PreviousAttempt{Failure: "excluded-failure", Summary: "excluded-summary", SalvagePatch: "excluded-patch", GateOutput: "excluded-old-gate"},
-		Operator:   &OperatorAnswer{Question: "excluded-question", Answer: "excluded-answer"},
-		CodeBudget: "excluded-budget", SyncReview: "excluded-sync", RelevantFiles: "excluded-files", OutsideTouches: []string{"excluded-touches"},
+		GateCommands: [][]string{{"excluded-gate-command"}},
+		Previous:     &PreviousAttempt{Failure: "excluded-failure", Summary: "excluded-summary", SalvagePatch: "excluded-patch", GateOutput: "excluded-old-gate"},
+		Operator:     &OperatorAnswer{Question: "excluded-question", Answer: "excluded-answer"},
+		CodeBudget:   "excluded-budget", SyncReview: "excluded-sync", RelevantFiles: "excluded-files", OutsideTouches: []string{"excluded-touches"},
 		Round: 2, UnchangedFix: true, Lane: &LanePacket{Brief: "excluded-lane"},
 	})
 	for _, want := range []string{

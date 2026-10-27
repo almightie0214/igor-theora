@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/gate"
 )
 
@@ -82,6 +83,9 @@ func (e *Engine) gateBaseCommands(ctx context.Context, a *attemptState, opts *ga
 			files = append(files, entry.File)
 		}
 		if len(entry.Check) > 0 {
+			if err := agent.TaskCommandPolicy(entry.Check); err != nil {
+				return nil, "", fmt.Errorf("invalid 2a check: %w", err)
+			}
 			commands = append(commands, entry.Check, entry.Check)
 		}
 	}
@@ -102,8 +106,8 @@ func (e *Engine) gateBaseCommands(ctx context.Context, a *attemptState, opts *ga
 	}
 	for range len(commands) / 2 {
 		opts.CommandOptions = append(opts.CommandOptions,
-			gate.CommandOptions{Dir: path, Label: "[base]", ExpectFailure: true, LiteralArgs: true},
-			gate.CommandOptions{Label: "[candidate]", LiteralArgs: true})
+			gate.CommandOptions{Dir: path, Label: "[base]", ExpectFailure: true, LiteralArgs: true, TaskEnv: true},
+			gate.CommandOptions{Label: "[candidate]", LiteralArgs: true, TaskEnv: true})
 	}
 	return commands, path, nil
 }

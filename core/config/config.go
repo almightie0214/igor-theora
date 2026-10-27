@@ -94,8 +94,7 @@ type Limits struct {
 }
 
 type Tools struct {
-	RunAllow   [][]string `json:"run_allow"`
-	RunTimeout Duration   `json:"run_timeout"`
+	RunIdleTimeout Duration `json:"run_idle_timeout"`
 }
 
 type Duration time.Duration
@@ -129,7 +128,7 @@ func Default(projectPath, roleContracts string) Config {
 			MaxTotalTokens: 1000000, MaxRunDuration: Duration(2 * time.Hour), NoProgressWindow: 4,
 			ProviderBackoffInitial: Duration(time.Minute), ProviderBackoffMax: Duration(30 * time.Minute),
 		},
-		Tools: Tools{RunAllow: [][]string{{"go"}, {"git", "status"}, {"git", "diff"}, {"git", "log"}}, RunTimeout: Duration(15 * time.Minute)},
+		Tools: Tools{RunIdleTimeout: Duration(30 * time.Minute)},
 	}
 }
 
@@ -417,7 +416,7 @@ func (c Config) validate() error {
 		{"limits.max_run_duration", c.Limits.MaxRunDuration},
 		{"limits.provider_backoff_initial", c.Limits.ProviderBackoffInitial},
 		{"limits.provider_backoff_max", c.Limits.ProviderBackoffMax},
-		{"tools.run_timeout", c.Tools.RunTimeout},
+		{"tools.run_idle_timeout", c.Tools.RunIdleTimeout},
 	} {
 		if entry.value <= 0 {
 			return fmt.Errorf("%s must be positive", entry.key)
@@ -444,7 +443,7 @@ func (c Config) validate() error {
 	if err := c.Cache.validate(); err != nil {
 		return err
 	}
-	return validateCommands("tools.run_allow", c.Tools.RunAllow)
+	return nil
 }
 
 func validateSharedPaths(paths []string) error {
