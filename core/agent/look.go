@@ -74,7 +74,7 @@ func mcpLook(ctx context.Context, spec Spec, call codex.Item) (string, bool, bat
 		receive = func(image codex.Image) (string, error) {
 			name, checked, err := spec.Look(ctx, LookRequest{Image: &image})
 			if err == nil {
-				names = append(names, spec.MCP.redact(name))
+				names = append(names, name)
 				images = append(images, checked)
 			}
 			return name, err

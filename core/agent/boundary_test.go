@@ -138,7 +138,6 @@ func checkMCPCommandProcessCase(t *testing.T, failure string) {
 	defer signal.launcher.Close()
 	defer signal.server.Close()
 	checkMCPCommandDisconnected(t, signal.launcher)
-	checkMCPCommandReady(t, signal.server)
 	if failure == "" {
 		checkMCPCommandClose(t, ctx, session)
 	}
@@ -176,6 +175,9 @@ func mcpCommandSignals(listener net.Listener, deadline time.Time) (launcher, ser
 			}
 		case 'S':
 			server = conn
+			if err = mcpReceiveReady(conn); err != nil {
+				return
+			}
 		default:
 			err = fmt.Errorf("unknown process signal %q", kind)
 			return
@@ -187,16 +189,30 @@ func mcpCommandSignals(listener net.Listener, deadline time.Time) (launcher, ser
 	return
 }
 
-func checkMCPCommandReady(t *testing.T, conn net.Conn) {
-	if deadline, ok := t.Deadline(); ok {
-		if err := conn.SetReadDeadline(deadline); err != nil {
-			t.Fatal(err)
-		}
-	}
+func mcpReceiveReady(conn net.Conn) error {
 	var ready [1]byte
-	if _, err := io.ReadFull(conn, ready[:]); err != nil || ready[0] != 'R' {
-		t.Fatalf("server signal = %q, %v", ready, err)
+	if _, err := io.ReadFull(conn, ready[:]); err != nil {
+		return err
 	}
+	if ready[0] != 'R' {
+		return fmt.Errorf("unexpected server signal %q", ready)
+	}
+	_, err := conn.Write([]byte{'A'})
+	return err
+}
+
+func mcpSendReady(conn net.Conn) error {
+	if _, err := conn.Write([]byte{'R'}); err != nil {
+		return err
+	}
+	var ack [1]byte
+	if _, err := io.ReadFull(conn, ack[:]); err != nil {
+		return err
+	}
+	if ack[0] != 'A' {
+		return fmt.Errorf("unexpected server ack %q", ack)
+	}
+	return nil
 }
 
 func checkMCPCommandDisconnected(t *testing.T, conn net.Conn) {
@@ -272,7 +288,7 @@ func mcpCommandChild(mode string) error {
 	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			if method == failure {
-				if _, err := conn.Write([]byte{'R'}); err != nil {
+				if err := mcpSendReady(conn); err != nil {
 					return nil, err
 				}
 				return nil, errors.New("intentional failure")
@@ -281,7 +297,7 @@ func mcpCommandChild(mode string) error {
 		}
 	})
 	if failure == "" {
-		if _, err := conn.Write([]byte{'R'}); err != nil {
+		if err := mcpSendReady(conn); err != nil {
 			return err
 		}
 	}
@@ -305,7 +321,7 @@ func mcpCommandRejectInitialize(conn net.Conn) error {
 			return fmt.Errorf("unexpected MCP method %q", request.Method)
 		}
 		if request.Method == "initialize" {
-			if _, err := conn.Write([]byte{'R'}); err != nil {
+			if err := mcpSendReady(conn); err != nil {
 				return err
 			}
 		}

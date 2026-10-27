@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -408,6 +409,7 @@ func (s *MCPSession) call(ctx context.Context, name, arguments string, receive f
 		return s.output("tool_error: " + err.Error())
 	}
 	var text strings.Builder
+	var parts []string
 	code := lang.Current()
 	if result.IsError {
 		text.WriteString("tool_error: ")
@@ -423,7 +425,8 @@ func (s *MCPSession) call(ctx context.Context, name, arguments string, receive f
 				text.WriteString(fmt.Sprintf(lang.Text(code, "[%s 생략]"), "image"))
 				text.WriteString(" (" + err.Error() + ")")
 			} else {
-				text.WriteString(name)
+				parts = append(parts, text.String(), name)
+				text.Reset()
 			}
 			continue
 		}
@@ -439,7 +442,99 @@ func (s *MCPSession) call(ctx context.Context, name, arguments string, receive f
 		}
 		text.WriteString(fmt.Sprintf(lang.Text(code, "[%s 생략]"), kind.Type))
 	}
-	return s.output(text.String())
+	if len(parts) == 0 {
+		return s.output(text.String())
+	}
+	return s.evidenceOutput(append(parts, text.String()))
+}
+
+// Even parts are server text, odd parts are engine-owned evidence identifiers.
+func (s *MCPSession) evidenceOutput(parts []string) string {
+	var boundaries []int
+	var joined strings.Builder
+	for i, part := range parts {
+		if i%2 == 0 {
+			parts[i] = s.redact(part)
+		} else {
+			boundaries = append(boundaries, joined.Len())
+		}
+		joined.WriteString(parts[i])
+		if i%2 != 0 {
+			boundaries = append(boundaries, joined.Len())
+		}
+	}
+	masks := s.evidenceCrossings(joined.String(), boundaries)
+	var out strings.Builder
+	var names []mcpRange
+	offset := 0
+	for i, part := range parts {
+		if i%2 == 0 {
+			out.WriteString(mcpMaskedText(part, offset, masks))
+		} else {
+			start := out.Len()
+			out.WriteString(part)
+			names = append(names, mcpRange{start, out.Len()})
+		}
+		offset += len(part)
+	}
+	return mcpLimit(out.String(), names)
+}
+
+type mcpRange struct{ start, end int }
+
+// A secret can span server text and a name; mask its server-owned portion only.
+func (s *MCPSession) evidenceCrossings(text string, boundaries []int) []mcpRange {
+	var masks []mcpRange
+	for _, secret := range s.secrets {
+		if len(secret) < 2 {
+			continue
+		}
+		for _, boundary := range boundaries {
+			from := max(0, boundary-len(secret)+1)
+			end := min(len(text), boundary+len(secret)-1)
+			for from < boundary && end-from >= len(secret) {
+				index := strings.Index(text[from:end], secret)
+				if index < 0 || from+index >= boundary {
+					break
+				}
+				start := from + index
+				if start+len(secret) > boundary {
+					masks = append(masks, mcpRange{start, start + len(secret)})
+				}
+				from = start + 1
+			}
+		}
+	}
+	sort.Slice(masks, func(i, j int) bool { return masks[i].start < masks[j].start })
+	count := 0
+	for _, mask := range masks {
+		if count > 0 && mask.start <= masks[count-1].end {
+			masks[count-1].end = max(masks[count-1].end, mask.end)
+		} else {
+			masks[count] = mask
+			count++
+		}
+	}
+	return masks[:count]
+}
+
+func mcpMaskedText(text string, offset int, masks []mcpRange) string {
+	var out strings.Builder
+	end, cursor := offset+len(text), offset
+	first := sort.Search(len(masks), func(i int) bool { return masks[i].end > offset })
+	for _, mask := range masks[first:] {
+		if mask.start >= end {
+			break
+		}
+		start, stop := max(cursor, mask.start), min(end, mask.end)
+		if start < stop {
+			out.WriteString(text[cursor-offset : start-offset])
+			out.WriteString("[redacted]")
+			cursor = stop
+		}
+	}
+	out.WriteString(text[cursor-offset:])
+	return out.String()
 }
 
 func (s *MCPSession) redact(text string) string {
@@ -453,11 +548,28 @@ func (s *MCPSession) redact(text string) string {
 }
 
 func (s *MCPSession) output(text string) string {
-	chars := []rune(s.redact(text))
-	if len(chars) > 16000 {
-		return string(chars[:16000]) + "\n[truncated]"
+	return mcpLimit(s.redact(text), nil)
+}
+
+func mcpLimit(text string, names []mcpRange) string {
+	chars := []rune(text)
+	if len(chars) <= 16000 {
+		return string(chars)
 	}
-	return string(chars)
+	cut, cursor, count := 16000, 0, 0
+	for _, name := range names {
+		count += utf8.RuneCountInString(text[cursor:name.start])
+		if count >= cut {
+			break
+		}
+		end := count + utf8.RuneCountInString(text[name.start:name.end])
+		if end > cut {
+			cut = count
+			break
+		}
+		cursor, count = name.end, end
+	}
+	return string(chars[:cut]) + "\n[truncated]"
 }
 
 func stopMCPProcess(stop func() error) error {

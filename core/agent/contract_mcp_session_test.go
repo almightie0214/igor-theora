@@ -696,6 +696,7 @@ func checkMCPImages(t *testing.T) {
 	}
 	t.Run("revisit evidence", checkMCPImageRevisit)
 	t.Run("combined output limit", checkMCPImageLimit)
+	t.Run("evidence and secret overlap", checkMCPEvidenceOverlap)
 }
 
 func mcpImageSession(t *testing.T) *MCPSession {
@@ -706,7 +707,7 @@ func mcpImageSession(t *testing.T) *MCPSession {
 			&mcp.TextContent{Text: "B"}, &mcp.ImageContent{MIMEType: "image/jpeg", Data: []byte("two")},
 		}}, nil
 	})
-	s, _ := openMCPTest(t, MCPServer{Name: "srv", Env: map[string]string{"TOKEN": "secret-env"}}, server)
+	s, _ := openMCPTest(t, MCPServer{Name: "srv", Env: map[string]string{"TOKEN": "secret-env", "HEADLESS": "1"}}, server)
 	return s
 }
 
@@ -853,6 +854,29 @@ func checkMCPImageLimit(t *testing.T) {
 	out, _, stats := executeToolObserved(t.Context(), spec, call("mcp__srv__screen", `{}`), nil)
 	if !strings.HasPrefix(out, "[redacted]look-1.png") || strings.Contains(out, "secret-env") || !strings.HasSuffix(out, "\n[truncated]") || utf8.RuneCountInString(strings.TrimSuffix(out, "\n[truncated]")) != 16000 || stats.look == nil || len(stats.look.Images) != 1 {
 		t.Fatal("MCP result limit or secret redaction failed", out[:min(len(out), 50)])
+	}
+}
+
+func checkMCPEvidenceOverlap(t *testing.T) {
+	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	server.AddTool(&mcp.Tool{Name: "screen", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		before, after := "A", "B"
+		if strings.Contains(string(req.Params.Arguments), "boundary") {
+			before, after = strings.Repeat("界", 15995), ""
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: before}, &mcp.ImageContent{MIMEType: "image/png", Data: []byte("one")}, &mcp.TextContent{Text: after}}}, nil
+	})
+	s, _ := openMCPTest(t, MCPServer{Name: "srv", Env: map[string]string{"HEADLESS": "1", "NAME": "look-1.png", "TOKEN": "Alook-1.pngB"}}, server)
+	spec := Spec{MCP: s, Look: func(_ context.Context, req LookRequest) (string, codex.Image, error) {
+		return "look-1.png", *req.Image, nil
+	}}
+	out, _, stats := executeToolObserved(t.Context(), spec, call("mcp__srv__screen", `{}`), nil)
+	if out != "[redacted]look-1.png[redacted]" || stats.look == nil || stats.look.Text != lookHead+"look-1.png" {
+		t.Fatal("evidence identity or secret across evidence was changed", out, stats.look)
+	}
+	out, _, stats = executeToolObserved(t.Context(), spec, call("mcp__srv__screen", `{"mode":"boundary"}`), nil)
+	if out != strings.Repeat("界", 15995)+"\n[truncated]" || stats.look == nil || stats.look.Text != lookHead+"look-1.png" {
+		t.Fatal("truncation exposed a partial evidence name", len(out), stats.look)
 	}
 }
 

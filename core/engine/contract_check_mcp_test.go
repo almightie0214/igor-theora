@@ -35,9 +35,9 @@ func checkLandingMCP(t *testing.T) {
 func checkLookMCP(t *testing.T) {
 	path := filepath.Join(os.Getenv("HOME"), ".theora", "config", "mcp.json")
 	designOK(t, os.MkdirAll(filepath.Dir(path), 0700))
-	designOK(t, os.WriteFile(path, []byte(`{"servers":{"screen":{"command":["fixture-mcp","--origin","{serve}"],"env":{"CHECK_ORIGIN":"{serve}/env"}},"task":{"command":["unexpected","{worktree}"]},"mixed":{"command":["unexpected","{serve}","{worktree}"]},"plain":{"command":["unexpected"]},"remote":{"url":"https://example.invalid"}}}`), 0600))
+	designOK(t, os.WriteFile(path, []byte(`{"servers":{"screen":{"command":["fixture-mcp","--origin","{serve}"],"env":{"CHECK_ORIGIN":"{serve}/env","HEADLESS":"1"}},"task":{"command":["unexpected","{worktree}"]},"mixed":{"command":["unexpected","{serve}","{worktree}"]},"plain":{"command":["unexpected"]},"remote":{"url":"https://example.invalid"}}}`), 0600))
 	t.Cleanup(func() { designOK(t, os.Remove(path)) })
-	for _, mode := range []string{"success", "initialize", "tools/list", "no serve"} {
+	for _, mode := range []string{"success", "reopen", "initialize", "tools/list", "no serve"} {
 		t.Run(mode, func(t *testing.T) { checkMCPRun(t, mode) })
 	}
 }
@@ -88,7 +88,7 @@ func checkMCPRun(t *testing.T, mode string) {
 	default:
 		t.Fatal("serve was not stopped")
 	}
-	if mode != "success" {
+	if mode != "success" && mode != "reopen" {
 		if len(notes) == 0 || !strings.Contains(strings.Join(notes, "\n"), `"mcp_error"`) {
 			t.Fatal("missing MCP failure note", notes)
 		}
@@ -119,7 +119,7 @@ func checkMCPProvider(t *testing.T, mode string, pixels []byte) script {
 					}
 				}
 			}
-			if mode == "success" {
+			if mode == "success" || mode == "reopen" {
 				if !slices.Equal(tools, []string{"mcp__screen__mail_send", "mcp__screen__screenshot"}) {
 					t.Fatal("wrong checker tools", tools)
 				}
@@ -130,16 +130,45 @@ func checkMCPProvider(t *testing.T, mode string, pixels []byte) script {
 			}
 			return response(toolCall("submit_check", agent.Check{Items: []agent.CheckItem{}})), nil
 		}
-		found := false
-		for _, item := range req.Items {
-			for _, img := range item.Images {
-				found = found || bytes.Equal(img.Data, pixels)
-			}
-		}
-		if !found || !strings.Contains(briefJSON(req.Items), "look-1.png") || !strings.Contains(briefJSON(req.Items), "sent") {
-			return codex.Response{}, errors.New("MCP write or evidence was not delivered")
+		checkMCPDelivery(t, req, pixels, n > 1)
+		if mode == "reopen" && n == 1 {
+			return response(toolCall("look", agent.LookRequest{Evidence: "look-1.png"})), nil
 		}
 		return response(toolCall("submit_check", agent.Check{Items: []agent.CheckItem{{Item: "screen", Result: "pass", Reason: "seen", Evidence: []string{"look-1.png"}}}})), nil
+	}
+}
+
+func checkMCPDelivery(t *testing.T, req codex.Request, pixels []byte, reopened bool) {
+	outputs := map[string]string{}
+	var images []codex.Item
+	delivered := false
+	for _, item := range req.Items {
+		if item.Kind == "function_call_output" {
+			outputs[item.CallID] = item.Output
+		}
+		if item.Kind == "message" && item.Role == "user" {
+			if len(item.Images) > 0 {
+				images = append(images, item)
+			} else if strings.Contains(item.Text, "look-1.png") && strings.Contains(item.Text, "look{evidence}") {
+				delivered = true
+			}
+		}
+	}
+	if outputs["mcp__screen__mail_send"] != "sent [redacted]" {
+		t.Errorf("MCP text secret was not redacted: %q", outputs["mcp__screen__mail_send"])
+	}
+	if outputs["mcp__screen__screenshot"] != "look-1.png" {
+		t.Errorf("MCP image output = %q, want look-1.png", outputs["mcp__screen__screenshot"])
+	}
+	if reopened && (!delivered || outputs["look"] != "look-1.png") {
+		t.Errorf("evidence was not re-opened after delivery: delivered=%v output=%q", delivered, outputs["look"])
+	}
+	checkMCPImages(t, images, pixels)
+}
+
+func checkMCPImages(t *testing.T, images []codex.Item, pixels []byte) {
+	if len(images) != 1 || images[0].Text != "# Look\n\nlook-1.png" || len(images[0].Images) != 1 || images[0].Images[0].Mime != "image/png" || !bytes.Equal(images[0].Images[0].Data, pixels) {
+		t.Errorf("image message did not carry the exact evidence name and bytes: %+v", images)
 	}
 }
 
@@ -183,7 +212,7 @@ func (p *checkMCPPipe) start(_ context.Context, argv, env []string) (io.WriteClo
 	default:
 		p.t.Error("MCP started before serve responded")
 	}
-	if p.starts != 1 || !slices.Equal(argv, []string{"fixture-mcp", "--origin", p.origin}) || !slices.Contains(env, "CHECK_ORIGIN="+p.origin+"/env") {
+	if p.starts != 1 || !slices.Equal(argv, []string{"fixture-mcp", "--origin", p.origin}) || !slices.Contains(env, "CHECK_ORIGIN="+p.origin+"/env") || !slices.Contains(env, "HEADLESS=1") {
 		return nil, nil, nil, errors.New("unexpected MCP command or environment")
 	}
 	input, writer := io.Pipe()
@@ -235,6 +264,7 @@ func (p *checkMCPPipe) serve(input io.ReadCloser, output io.WriteCloser) {
 		out := httptest.NewRecorder()
 		p.peer.serve(out, req)
 		body = strings.Replace(out.Body.String(), `"name":"web_read"`, `"name":"screenshot"`, 1)
+		body = strings.Replace(body, `{"text":"sent","type":"text"}`, `{"text":"sent 1","type":"text"}`, 1)
 		image := `{"data":"` + base64.StdEncoding.EncodeToString(p.image) + `","mimeType":"image/png","type":"image"}`
 		body = strings.Replace(body, `{"text":"screen-image","type":"text"}`, image, 1)
 		if _, err := io.WriteString(output, body); err != nil {
