@@ -158,7 +158,7 @@ func roleFileTexts() map[string][]string {
 			"current Task's required actions and current findings", "not the full Don't and Fix", "Shared filenames or terms alone are not evidence", "another Task, history, quotations, or an allowed-path list",
 			"contrast a positive action with a confusing mere mention", "trace effects along that path", "Explicitly required regression tests count as current work", "Do not include or exclude a lesson solely because the edit is documentation, code, or tests", "do not add an examples field or any new required digest field",
 		},
-		"roles/designer/theora.md":                 {"List `core/lang/` only when the expanded paths would push touches over 50.", "the file remains the record of that Goal's decisions, while current rules belong in DESIGN itself.", "!Phase 1", "!or point to the Goal design", "!2026-10-"},
+		"roles/designer/theora.md":                 designerRulesTexts(),
 		"roles/designer/skills/sketch-review.md":   {"which DESIGN sections are rewritten in place by the very Task that changes their behavior?", "Does DESIGN avoid pointing to this Goal's design file?", "!which should only point to this Goal's design", "!2026-10-"},
 		"roles/implementer/theora.md":              {"!Phase 1", "!1,000 lines", "!100,000 characters", "!2026-10-"},
 		"roles/implementer/skills/gate-failure.md": {"!174 failed gates", "!2026-10-"},
@@ -183,6 +183,18 @@ func roleFileTexts() map[string][]string {
 		texts[file] = append(texts[file], "If `docs/wiki/index.md` exists in this repository (the project checkout for conversations), read it with `read_file` before judging the work, then follow its links to read pages relevant to the current task. `[[name]]` means the `.md` page with that name under `docs/wiki/`. The wiki may lag behind the code; when they disagree, the code is authoritative. The librarian writes the wiki; do not edit it in other roles.")
 	}
 	return texts
+}
+
+func designerRulesTexts() []string {
+	return []string{
+		"List `core/lang/` only when the expanded paths would push touches over 50.", "the file remains the record of that Goal's decisions, while current rules belong in DESIGN itself.",
+		"For ordinary Tasks, do not modify `theora.budget.json` or list cap increases in allowed or touches",
+		"Only when the user explicitly requests abolition of the budget system",
+		"plan deletion of `theora.budget.json` together with removal of its consumption and enforcement paths",
+		"An overrun, cap increase, replacement budget file or path approval alone does not qualify",
+		"does not bypass current submission checks, gate or independent review",
+		"!Phase 1", "!or point to the Goal design", "!2026-10-",
+	}
 }
 
 func reviewerFileTexts() []string {
