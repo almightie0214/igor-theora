@@ -186,14 +186,19 @@ func ensureExecutionSchema(db *sql.DB) (err error) {
 	if err = addExecutionColumns(ctx, conn); err != nil {
 		return err
 	}
-	var count int
-	if err = conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM run_control").Scan(&count); err != nil {
-		return fmt.Errorf("count execution control: %w", err)
-	}
-	if count == 0 {
-		if _, err = conn.ExecContext(ctx, "INSERT INTO run_control(id,mode,target) VALUES(1,'stopped','')"); err != nil {
-			return fmt.Errorf("create execution control: %w", err)
+	for _, name := range []string{"mode", "target", "execution_contract"} {
+		var found bool
+		if err = conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('run_control') WHERE name=?)", name).Scan(&found); err != nil {
+			return fmt.Errorf("inspect run_control.%s: %w", name, err)
 		}
+		if found {
+			if _, err = conn.ExecContext(ctx, "ALTER TABLE run_control DROP COLUMN "+name); err != nil {
+				return fmt.Errorf("drop run_control.%s: %w", name, err)
+			}
+		}
+	}
+	if _, err = conn.ExecContext(ctx, "INSERT INTO run_control(id) VALUES(1) ON CONFLICT(id) DO NOTHING"); err != nil {
+		return fmt.Errorf("create execution control: %w", err)
 	}
 	if err = expandTaskStatus(ctx, conn); err != nil {
 		return fmt.Errorf("expand task status: %w", err)

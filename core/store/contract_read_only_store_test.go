@@ -26,6 +26,7 @@ func TestReadOnlyStore(t *testing.T) {
 	}{
 		{"StoreReadOnly", checkStoreReadOnly},
 		{"ReadOnlyBeforeExecutionSchema", checkReadOnlyBeforeExecutionSchema},
+		{"ReadOnlyControlColumns", checkReadOnlyControlColumns},
 		{"DesignDeliveriesReadOnly", checkDesignDeliveriesReadOnly},
 		{"DesignChoiceSnapshot", checkDesignChoiceSnapshot},
 		{"GoalCardSnapshot", checkGoalCardSnapshot},
@@ -147,7 +148,7 @@ func executionOldStore(t *testing.T, path string) *Store {
 			definition = strings.Replace(definition, line+"\n", "", 1)
 		}
 	}
-	definition = strings.Replace(definition, "  target TEXT NOT NULL DEFAULT '',\n", "  target TEXT NOT NULL DEFAULT '');\n", 1)
+	definition = strings.Replace(definition, "  id INTEGER PRIMARY KEY CHECK (id = 1),\nCREATE TABLE IF NOT EXISTS design_chats", "  id INTEGER PRIMARY KEY CHECK (id = 1));\nCREATE TABLE IF NOT EXISTS design_chats", 1)
 	return runsStoreWithDefinition(t, path, "native", definition)
 }
 
@@ -306,6 +307,31 @@ func checkReadOnlyDesignColumns(t *testing.T) {
 	}
 }
 
+func checkReadOnlyControlColumns(t *testing.T) {
+	s, path := newExecutionStore(t)
+	seedOldControl(t, s, true)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want := ExecutionControl{Supported: true, AutoStart: true, Generation: 7}
+	before, err := ReadExecutionControl(context.Background(), path)
+	if err != nil || before != want {
+		t.Fatal(before, err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertControlColumns(t, s, "id,auto_start,command_generation")
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	after, err := ReadExecutionControl(context.Background(), path)
+	if err != nil || after != want {
+		t.Fatal(after, err)
+	}
+}
+
 func checkReadOnlyControl(t *testing.T) {
 	ctx := context.Background()
 	s, path := newExecutionStore(t)
@@ -314,7 +340,7 @@ func checkReadOnlyControl(t *testing.T) {
 		want     error
 	}{
 		{"UPDATE run_control SET auto_start=1,command_generation=4", nil},
-		{"ALTER TABLE run_control DROP COLUMN execution_contract", nil},
+		{"ALTER TABLE run_control ADD COLUMN execution_contract INTEGER NOT NULL DEFAULT 0", nil},
 		{"ALTER TABLE goals DROP COLUMN priority", nil},
 		{"ALTER TABLE goals DROP COLUMN first_request_order", ErrExecutionSchemaUnsupported},
 		{"DROP TABLE tasks", ErrReadSchemaUnsupported},
