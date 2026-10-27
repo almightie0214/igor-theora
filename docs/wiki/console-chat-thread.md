@@ -1,18 +1,22 @@
 ---
-description: 설계 대화 화면의 텔레그램식 말풍선 본문, 답 아래 카드, 대기 글 버튼과 상태 아이콘, 요청별 보내기 기록, 두 줄 대화 목록 행의 현재 구조와 이유
+description: 설계 대화 화면의 텔레그램식 말풍선 본문, 답 위 작업 기록 줄, 시각 줄 보내기 아이콘, 대기 글 버튼과 상태 아이콘, 요청별 보내기 기록, 두 줄 대화 목록 행의 현재 구조
 ---
 
-# 대화 본문: 말풍선·카드·대기 글·보내기 기록·목록 행
+# 대화 본문: 말풍선·작업 기록 줄·대기 글·보내기 기록·목록 행
 
-`chat-bubbles` Goal(`docs/design/chat-bubbles.md`)이 만든 대화 화면의 현재 구조다. 정본은 `docs/core/design/20-design-chat.md` §20.8–§20.10, 모양은 `docs/core/ui-design-standard.md`다. 입력 줄과 모델 선택창은 [[console-chat-composer]], 서버가 주는 값과 대기열 규칙은 [[design-chat]], 번들 구조는 [[console-ui]]를 본다. 설계의 목표와 코드 사실을 구별하기 위해 아래는 `cmd/theora/console/design.js.d/`와 `console.css.d/38-design.css`를 읽고 확인한 것만 적는다. 폭·색·px는 자동 단언하지 않으며([[gate-and-quality-rules]]), 이 위키는 실제 브라우저 관찰을 하지 않았다.
+`chat-bubbles` Goal(`docs/design/chat-bubbles.md`)이 만든 대화 화면에 `chat-work-line` Goal(`docs/design/chat-work-line.md`)이 작업 기록 줄과 보내기 버튼을 얇게 바꾼 현재 구조다. 정본은 `docs/core/design/20-design-chat.md` §20.8–§20.10, 모양은 `docs/core/ui-design-standard.md`다. 입력 줄과 모델 선택창은 [[console-chat-composer]], 서버가 주는 값과 대기열 규칙은 [[design-chat]], 번들 구조는 [[console-ui]]를 본다. 설계의 목표와 코드 사실을 구별하기 위해 아래는 `cmd/theora/console/design.js.d/`와 `console.css.d/38-design.css`를 읽고 확인한 것만 적는다. 폭·색·px는 자동 단언하지 않으며([[gate-and-quality-rules]]), 이 위키는 실제 브라우저 관찰을 하지 않았다.
 
 ## 말풍선 본문
 
-`00-templates.js`의 `thread`가 턴마다 `article[data-thread-turn]`을 그리고 `turnRequest`(내 글), `answerBubble`(답), 작업 기록 카드, 승인·결정 카드를 이어 붙인다.
+`00-templates.js`의 `thread`가 턴마다 `article[data-thread-turn]`을 그리고 `turnRequest`(내 글), 작업 기록 줄, `answerBubble`(답), 승인·결정 카드를 이어 붙인다.
 
-- 내 글은 오른쪽 `.design-user > .design-bubble.mine`, 답은 왼쪽 `.design-answer > (사진) + .design-answer-column`이다. 답 열 안 순서는 `.design-bubble.theirs` → 작업 기록 카드 `.design-turn-card[data-progress]` → `V.assistantTurn`(승인) → `decisionCard`(결정)다. 답이 없으면 말풍선 없이 카드만 둔다. 말풍선과 카드를 나눈 이유는 진행 줄·승인·결정이 답 본문과 한 흐름에 섞여 있던 것을 분리하려는 것이다.
+- 내 글은 오른쪽 `.design-user > .design-bubble.mine`, 답은 왼쪽 `.design-answer > (사진) + .design-answer-column`이다. 답 열 안 순서는 작업 기록 줄 `.design-work[data-progress]` → `.design-bubble.theirs` → `V.assistantTurn`(승인) → `decisionCard`(결정)다. 답이 없는 진행 턴은 말풍선 없이 줄만 둔다. 줄은 `run_id`가 있거나 아직 답·오류가 없는 진행 턴에만 생긴다. 승인·결정은 답 본문과 한 흐름에 섞이지 않게 말풍선 밖 카드로 둔다.
+- **작업 기록 줄**: 테두리·배경·안쪽 여백이 없는 한 줄이다(`console.css.d/38-design.css`의 `.design-work`는 아래 간격만 준다. 예전 `.design-turn-card` 규칙은 없다). `20-progress.js`의 `mountProgress`가 노드를 `design-progress design-work`로 만들고, 머리 버튼 안 순서는 typing 점 → `.design-progress-text` → `.design-progress-activity` → 펼침 화살표다. 화살표는 접힘에서 `folded`로 오른쪽, 펼침에서 아래를 가리킨다. 펼침·로그 읽기·따라가기와 `.design-progress-head`·`-log` 이름은 그대로라 다른 fixture가 같은 이름으로 누른다. 사용자 요청이 "테두리 없이 얇게, 답 위쪽"이었기 때문에 카드가 아닌 줄이 되었다.
+- **응답 중 배치**: `22-stream.js`의 `placeStream`이 스트림 노드(`.design-stream`)를 늘 작업 기록 줄의 다음 형제로 둔다. 답 후보가 있으면 `design-bubble theirs`를 켜고, 없으면 끈 채 상태 글만 보인다. 줄 안에 붙이는 분기는 없다. 줄 노드가 없으면 붙이지 않는다.
+- **보내기 아이콘**: `answerBubble`이 답 말풍선 `.design-bubble-meta`의 직속 자식을 `[data-fold-content]`와 `data-fold-keep` 줄 둘로만 만든다. keep 줄 왼쪽에 `button.icon-btn.design-forward`(`data-forward-turn`, `aria-haspopup="menu"`, `aria-controls`)와 바로 뒤 메뉴 div `#design-forward-<id>`(`row-menu`, `popover`)를, 오른쪽 끝에 시각 버튼 `.design-fold`를 둔다. 버튼은 글자 없이 `V.icons.forward`(`views.js.d/04-icons.js`, `reply`의 좌우 반전인 꺾인 오른쪽 화살표)만 담고 접근 이름·`data-tip`이 `다른 프로젝트로 보내기`다. `forwardable === true`인 답에만 있다. 메뉴 동작은 `18-assistant.js`의 `bindForward`가 같은 속성을 읽어 그대로 한다. 우클릭 메뉴는 두지 않기로 했다.
+- **keep 줄에 두는 이유**: 접힘 CSS `[data-folded]>:not(.design-fold):not([data-fold-keep]){display:none!important}`가 메타의 다른 직속 자식을 숨기며 author `!important`가 popover 열림 표시보다 앞선다. 버튼이나 메뉴 div를 메타 직속에 두면 접힌 기본 상태에서 사라지거나 열리지 않으므로, 메타에 들어가는 모든 동작 요소는 keep 줄 안에 둔다. 크기는 24px 아이콘 버튼이고 터치(`(hover:none),(pointer:coarse)`)에서는 44×44다.
 - 폭은 `38-design.css`에서 내 글 85%, 답 열 85%이고, 689px 미만 휴대폰에서는 답 열이 95%(`flex-basis`)이며 비서 사진은 숨는다. 표·그림·코드는 말풍선 안에서 가로 스크롤한다.
-- 시각은 말풍선 안 오른쪽 아래다. 내 글의 시각은 펼침 없는 `<time>`, 답의 시각은 `button.design-fold`(`aria-expanded`)이며 누르면 모델·소요·토큰이 시각 위에 펼쳐진다. 펼침은 `14-draw.js`의 `applyFolds`가 `turn:<id>` 키로 관리하며, 이 키는 폭과 무관하게 적용되고 다른 fold 키는 좁은 화면에서만 버튼이 생긴다. 휴대폰에서는 펼친 상세 줄을 한 줄 가로 스크롤로 둔다(`38-design.css`의 휴대폰 규칙).
+- 시각은 말풍선 안 오른쪽 아래다. 내 글의 시각은 펼침 없는 `<time>`, 답의 시각은 keep 줄 오른쪽의 `button.design-fold`(`aria-expanded`)이며 누르면 모델·소요·토큰이 시각 위에 펼쳐진다. 펼침은 `14-draw.js`의 `applyFolds`가 `turn:<id>` 키로 관리하며, 이 키는 폭과 무관하게 적용되고 다른 fold 키는 좁은 화면에서만 버튼이 생긴다. 휴대폰에서는 펼친 상세 줄을 한 줄 가로 스크롤로 둔다(`38-design.css`의 휴대폰 규칙).
 - `cancelled` 턴은 `thread`가 걸러서 그리지 않고 날짜 구분선에서도 빠진다.
 - 색은 테마 부분 `chat-message`(이름은 `내 말풍선`, id 유지)와 `chat-answer`(기본 `--bg-sub`)다(`console.css.d/01-parts.css`의 `--p-chat-answer-bg`, `theme.js` 부분 표·샘플).
 
