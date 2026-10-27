@@ -115,7 +115,7 @@ func checkGoalReviewMissed(t *testing.T, last string) {
 	review := agent.Review{Verdict: verdict, Findings: findings, Summary: "Goal verdict", Prior: []agent.PriorFinding{}}
 	git := &missedQueryGit{Git: f.git}
 	if last == "ancestry-error" {
-		activateExecution(t, f)
+		clearSelection(t, f)
 		selectExecution(t, f, "project", "start", "")
 		f.e.deps.Git = git
 	}

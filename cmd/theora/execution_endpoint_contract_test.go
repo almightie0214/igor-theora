@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -127,9 +126,6 @@ func executionTestProject(t *testing.T) (string, *store.Store) {
 			t.Error(err)
 		}
 	})
-	if _, err := s.SetRunControl(context.Background(), store.RunControl{Mode: store.ControlStopped}, nil); err != nil {
-		t.Fatal(err)
-	}
 	setEndpointContract(t, dir, 1)
 	return dir, s
 }

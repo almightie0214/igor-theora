@@ -26,9 +26,20 @@ func TestGoalRegistration(t *testing.T) {
 		{"RevertsJSONBoundary", checkRevertsJSONBoundary},
 		{"CheckFixRegistration", checkCheckFixRegistration},
 		{"CheckFixRollback", checkCheckFixRollback},
+		{"ContractZeroAutoStart", checkRegistrationAutoStartZero},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
+}
+
+func checkRegistrationAutoStartZero(t *testing.T) {
+	s, _ := newExecutionStore(t)
+	if _, err := s.db.Exec("UPDATE run_control SET execution_contract=0"); err != nil {
+		t.Fatal(err)
+	}
+	generation := autoStartCommand(t, s, true, 0)
+	addExecutionGoal(t, s, "g", "a")
+	checkExecutionSelected(t, s, "g", "a", true, generation)
 }
 
 func checkCheckFixRegistration(t *testing.T) {
@@ -89,7 +100,6 @@ func checkCheckFixRollback(t *testing.T) {
 		{"collision", "INSERT INTO goals(id,title,spec,seq,created_at) VALUES('check-1','Unrelated','Existing',6,'2026-01-01T00:00:00Z')"},
 		{"selection", `CREATE TRIGGER reject_fix_selection BEFORE UPDATE OF command_generation ON run_control BEGIN SELECT RAISE(ABORT,'selection rejected'); END`},
 		{"link", `CREATE TRIGGER reject_fix_link BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'link rejected'); END`},
-		{"inactive contract", "UPDATE run_control SET execution_contract=0"},
 		{"unfinished check", "UPDATE runs SET status='running',finished_at=NULL"},
 		{"wrong stage", "UPDATE runs SET stage='retro'"},
 		{"missing run", "DELETE FROM runs"},

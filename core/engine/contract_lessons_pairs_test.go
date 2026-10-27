@@ -196,7 +196,7 @@ func checkReviewerDefect(t *testing.T, mode string) {
 	passed := seedReviewerTask(f, "t1", f.base, first)
 	seedReviewerTask(f, "t2", outside, last)
 	f.done()
-	activateExecution(t, f)
+	clearSelection(t, f)
 	seedImplementerLessons(f)
 	if mode == "write-error" {
 		f.write(".theora/lessons/reviewer", "not a directory")

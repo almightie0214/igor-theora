@@ -24,7 +24,7 @@ var (
 	ErrExecutionTargetEnded      = errors.New("execution target has no unfinished project tasks")
 )
 
-// Does not dispatch or cancel jobs, and does not expose an operational command under contract 0.
+// Selection does not dispatch or cancel jobs.
 // The returned generation is current even on a generation mismatch.
 func (s *Store) SelectExecution(ctx context.Context, request ExecutionRequest) (int64, error) {
 	return s.executionSelection(ctx, request, true)
@@ -156,7 +156,7 @@ func selectRegisteredTask(ctx context.Context, tx *sql.Tx, task graph.Task) erro
 	}
 	var enabled bool
 	var generation int64
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT execution_contract=1 AND auto_start=1 FROM run_control WHERE id=1),0),
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT auto_start FROM run_control WHERE id=1),0),
 		COALESCE((SELECT command_generation FROM run_control WHERE id=1),0)`).Scan(&enabled, &generation); err != nil {
 		return fmt.Errorf("read registration auto start: %w", err)
 	}
@@ -174,14 +174,9 @@ func selectRegisteredTask(ctx context.Context, tx *sql.Tx, task graph.Task) erro
 }
 
 func selectCompareGoal(ctx context.Context, tx *sql.Tx, goal string, stopped bool) error {
-	var contract int
 	var generation int64
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT execution_contract FROM run_control WHERE id=1),0),
-		COALESCE((SELECT command_generation FROM run_control WHERE id=1),0)`).Scan(&contract, &generation); err != nil {
-		return fmt.Errorf("read comparison contract: %w", err)
-	}
-	if contract != 1 {
-		return nil
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT command_generation FROM run_control WHERE id=1),0)`).Scan(&generation); err != nil {
+		return fmt.Errorf("read comparison generation: %w", err)
 	}
 	if _, err := lockExecutionRequest(ctx, tx, generation); err != nil {
 		return err
@@ -197,14 +192,9 @@ func selectCompareGoal(ctx context.Context, tx *sql.Tx, goal string, stopped boo
 }
 
 func lockExecutionRequest(ctx context.Context, tx *sql.Tx, expected int64) (int64, error) {
-	var contract int
 	var generation int64
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT execution_contract FROM run_control WHERE id=1),0),
-		COALESCE((SELECT command_generation FROM run_control WHERE id=1),0)`).Scan(&contract, &generation); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT command_generation FROM run_control WHERE id=1),0)`).Scan(&generation); err != nil {
 		return 0, fmt.Errorf("read execution generation: %w", err)
-	}
-	if contract != 1 {
-		return generation, ErrExecutionContractInactive
 	}
 	if generation != expected {
 		return generation, ErrExecutionGeneration

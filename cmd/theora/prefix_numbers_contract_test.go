@@ -113,8 +113,6 @@ func casePrefixOutputs(t *testing.T) {
 	t.Run("status and stop", func(t *testing.T) {
 		_, project, s := prefixProject(t)
 		seedTask(t, s)
-		_, err := s.SetRunControl(context.Background(), store.RunControl{Mode: store.ControlStopped}, nil)
-		designOK(t, err)
 		setEndpointContract(t, project, 1)
 		readyConsoleExecution(t, project)
 		prefixStatus(t, project, "IT-5")

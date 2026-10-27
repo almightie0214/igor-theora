@@ -165,14 +165,6 @@ func TestTaskStop(t *testing.T) {
 	})
 }
 
-func TestExecutionControl(t *testing.T) {
-	t.Parallel()
-	checkInputs(t, []contractInput{
-		{"RunControlAdmission", caseRunControlAdmission},
-		{"RunControlDrainAfterRestart", caseRunControlDrainAfterRestart},
-	})
-}
-
 func TestGateDefinition(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{

@@ -109,7 +109,7 @@ func schedulingFixture(t *testing.T) *fixture {
 	addExecutionGoal(t, f, "long", controlTasks("long", "middle", "end"), []graph.Edge{{From: "long", To: "middle"}, {From: "middle", To: "end"}})
 	addExecutionGoal(t, f, "before", controlTasks("prep"), nil)
 	addExecutionGoal(t, f, "high", controlTasks("target"), []graph.Edge{{FromGoal: "before", From: "prep", To: "target"}})
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "project", "start", "")
 	f.e.deps.Limits.MaxParallelTasks = 1
 	return f
@@ -177,7 +177,7 @@ func testPriorityGate(t *testing.T) {
 	f := newFixture(t, controlTasks("t1", "other"), nil)
 	gateEntered := stopStage(t, f, "gate")
 	otherEntered, _ := holdControlTask(f, "other")
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "project", "start", "")
 	f.tick()
 	awaitSignal(t, f.waitCtx, gateEntered)
@@ -213,7 +213,7 @@ func testPriorityImplementWake(t *testing.T) {
 		return codex.Response{}, ctx.Err()
 	})
 	high, _ := holdControlTask(f, "high")
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "goal", "start", "g1")
 	ticks := make(chan int64, 64)
 	f.deps.AfterTick = func() {
@@ -258,7 +258,7 @@ func testPriorityOverlap(t *testing.T) {
 	f := newFixture(t, controlTasks("overlap", "unrelated"), nil)
 	a, _ := holdControlTask(f, "overlap")
 	b, _ := holdControlTask(f, "unrelated")
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "project", "start", "")
 	f.tick()
 	awaitSignal(t, f.waitCtx, a)
@@ -289,7 +289,7 @@ func testPriorityReducedLimit(t *testing.T) {
 		ch, _ := holdControlTask(f, id)
 		entered = append(entered, ch)
 	}
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "project", "start", "")
 	f.e.deps.Limits.MaxParallelTasks = 4
 	f.tick()
@@ -337,7 +337,7 @@ func testPriorityCompareSlot(t *testing.T) {
 	arm.ID = "c"
 	addExecutionGoal(t, f, "theora-compare-y", []graph.Task{arm}, nil)
 	addExecutionGoal(t, f, "low", controlTasks("l", "n"), nil)
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "project", "start", "")
 	low, canceled := holdPriorityStop(t, f, "l")
 	n, _ := holdControlTask(f, "n")
@@ -372,7 +372,7 @@ func testPriorityCompareSlot(t *testing.T) {
 func testPriorityImmediate(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, controlTasks("l"), nil)
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "project", "start", "")
 	low, canceled := holdPriorityStop(t, f, "l")
 	f.tick()

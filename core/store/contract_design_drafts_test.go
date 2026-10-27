@@ -187,12 +187,12 @@ func checkReadyRegistration(t *testing.T, s *Store, chat, passRun int64) {
 	var answer, notice string
 	var unread int
 	designError(t, s.db.QueryRow(`SELECT answer,notice,unread FROM design_turns WHERE chat_id=? AND kind='review' AND run_id=?`, chat, passRun).Scan(&answer, &notice, &unread), nil)
-	if answer != "PASS" || notice != "Goal ready를 등록했습니다. [Goal 확인](/projects)." || unread != 0 {
+	if answer != "PASS" || notice != "Goal ready를 등록했습니다. 바로 시작합니다. [Goal 확인](/projects)." || unread != 0 {
 		t.Fatalf("answer=%q notice=%q unread=%d", answer, notice, unread)
 	}
 	_, err = s.RegisterReadyDesign(ctx, chat, "ready", 1, at)
 	designError(t, err, ErrDesignNotReady)
-	if notice := turnNotice(t, s, chat, passRun); notice != "Goal ready를 등록했습니다. [Goal 확인](/projects)." {
+	if notice := turnNotice(t, s, chat, passRun); notice != "Goal ready를 등록했습니다. 바로 시작합니다. [Goal 확인](/projects)." {
 		t.Fatalf("notice after refused re-registration = %q", notice)
 	}
 }

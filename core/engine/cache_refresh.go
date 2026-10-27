@@ -276,7 +276,7 @@ func (e *Engine) taskCacheSource(ctx context.Context, task graph.Task) (*cacheSn
 		return nil, nil
 	}
 	selected, err := e.executionSelected(ctx, ref(task))
-	if err != nil || !selected || (!e.ctl.execution && !e.ctl.allows(ref(task), true)) {
+	if err != nil || !selected {
 		return nil, err
 	}
 	runs, err := e.deps.Store.Runs(ctx, ref(task), &task.Attempt)

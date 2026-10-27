@@ -66,7 +66,7 @@ func caseTaskStopStages(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			entered := stopStage(t, f, stage)
-			activateExecution(t, f)
+			clearSelection(t, f)
 			selectExecution(t, f, "task", "start", "g1/t1")
 			f.tick()
 			awaitSignal(t, f.waitCtx, entered)
@@ -119,7 +119,7 @@ func testPriorityPauseLifecycle(t *testing.T) {
 	addExecutionGoal(t, f, "high", controlTasks("high"), nil)
 	entered := stopStage(t, f, "implement")
 	high, release := holdControlTask(f, "high")
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "goal", "start", "g1")
 	f.e.deps.Limits.MaxParallelTasks = 1
 	f.tick()
@@ -180,7 +180,7 @@ func testPriorityPausePartialJoin(t *testing.T) {
 	entered1, canceled1, release1 := holdPriorityJoin(t, f, "t1")
 	entered2, canceled2, release2 := holdPriorityJoin(t, f, "t2")
 	high, _ := holdControlTask(f, "high")
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "goal", "start", "g1")
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered1)
@@ -252,7 +252,7 @@ func testPriorityPauseStale(t *testing.T) {
 				<-ctx.Done()
 				return codex.Response{}, ctx.Err()
 			})
-			activateExecution(t, f)
+			clearSelection(t, f)
 			selectExecution(t, f, "goal", "start", "g1")
 			f.e.deps.Limits.MaxParallelTasks = 1
 			f.tick()
@@ -376,7 +376,7 @@ func caseTaskStopLatestStart(t *testing.T) {
 		}
 		return writeSubmit("t1.txt", "new answer"), nil
 	})
-	activateExecution(t, f)
+	clearSelection(t, f)
 	selectExecution(t, f, "task", "start", "g1/t1")
 	f.e.deps.Limits.MaxParallelTasks = 2
 	f.tick()
@@ -426,7 +426,7 @@ func caseTaskStopBeforePrepare(t *testing.T) {
 				default:
 				}
 			}
-			activateExecution(t, f)
+			clearSelection(t, f)
 			selectExecution(t, f, "task", "start", "g1/t1")
 			f.tick()
 			awaitSignal(t, f.waitCtx, entered)
@@ -466,7 +466,7 @@ func caseTaskStopPublishedMerge(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			g := &taskStopGit{Git: f.git, entered: make(chan struct{}), publish: mode != "unknown absent", unknown: mode != "confirmed"}
 			f.e.deps.Git = g
-			activateExecution(t, f)
+			clearSelection(t, f)
 			selectExecution(t, f, "task", "start", "g1/t1")
 			f.tick()
 			awaitSignal(t, f.waitCtx, g.entered)
