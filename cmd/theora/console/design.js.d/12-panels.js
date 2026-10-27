@@ -94,6 +94,13 @@
   const label=c?.context_model?`${t('마지막 완료 요청 · 턴 {0} · {1}',c.context_turn,c.context_model)}`:t('측정값 없음');
   const tip=(c?.context_model&&choice!==c.context_model?t('선택 모델 컨텍스트: 다음 요청에서 확인 · '):'')+label;
   const note=menu.querySelector('.context-note');if(note.textContent!==tip)note.textContent=tip;
+  const action=$('design-action'),read=$('design-context-read');
+  if(action.className!==classes)action.className=classes;
+  if(action.dataset.used!==fill){action.setAttribute('data-used',fill);action.style.setProperty('--used',fill);}
+  const description=t('컨텍스트')+' · '+text+(ratio?' · '+ratio:'')+' · '+tip;
+  if(read.textContent!==description)read.textContent=description;
+  if(read.dataset.tip!==description)read.setAttribute('data-tip',description);
+  if(action.getAttribute('title')!==description)action.setAttribute('title',description);
   const name=t('모델 {0} · 추론 {1} · 컨텍스트 {2}',choice,m.effort||t('선택 없음'),text+(ratio?' · '+ratio:''));
   if(node.getAttribute('aria-label')!==name)node.setAttribute('aria-label',name);
   if(node.dataset.tip!==name)node.setAttribute('data-tip',name);

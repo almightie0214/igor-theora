@@ -672,6 +672,7 @@ console.log('PASS design choices: one card, head toggles, option notes and Next,
 composeRecords.clear();
 globalThis.location.pathname='/design/7';
 detail.chat.pending_choice=0;detail.chat.pending=true;
+Object.assign(detail.chat,{context_model:'codex/saved',context_used:750000,context_window:1000000,context_turn:80});
 detail.turns=[
  {id:80,text:'긴 사용자 글 '.repeat(100),answer:'첫 답',delivery:'done',created_at:'2026-10-17T00:00:00Z'},
  {id:81,text:'다음 글',answer:'둘째 답',delivery:'done'},
@@ -680,6 +681,14 @@ detail.turns=[
  {id:84,text:'진행 글',delivery:'running'}
 ];
 choiceReload=drawChoices;await drawChoices();
+const actionReading=()=>{
+ const action=control('design-action'),read=control('design-context-read');
+ assert.ok(action.contains(read));assert.equal(action.getAttribute('data-used'),'75');assert.ok(action.classList.contains('warning'));
+ assert.match(read.textContent,/750\.0k \/ 1M/);assert.match(read.textContent,/75%/);assert.match(read.textContent,/턴 80.*codex\/saved/);
+ assert.equal(read.getAttribute('tabindex'),'0');
+ for(const id of ['design-send','design-stop'])assert.equal(control(id).getAttribute('aria-describedby'),'design-context-read');
+};
+actionReading();
 assert.ok(control('design-attach').querySelector('svg[data-icon="plus"]'));
 assert.doesNotMatch(control('design-attach').textContent,/\+/);
 assert.equal(control('design-attach').getAttribute('aria-label'),'파일 첨부');
@@ -705,10 +714,13 @@ const file=new Blob(['첨부'],{type:'text/plain'});file.name='note.txt';
 control('design-file-input').onchange({target:{files:[file],value:''}});await flush();
 assert.match(control('design-files').textContent,/note.txt/);assert.equal(control('design-send').hidden,false,'attachment-only send');assert.equal(control('design-stop').hidden,true);
 control('design-files').querySelector('[data-remove-file]').onclick();assert.equal(control('design-send').hidden,true);assert.equal(control('design-stop').hidden,false);
-input.value='추가 지시';input.oninput();assert.equal(control('design-send').hidden,false);assert.equal(control('design-stop').hidden,true);assert.equal(control('design-send').getAttribute('aria-label'),'보내기 (Ctrl+Enter)');
+input.value='추가 지시';input.oninput();assert.equal(control('design-send').hidden,false);assert.equal(control('design-stop').hidden,true);assert.equal(control('design-send').getAttribute('aria-label'),'보내기 (Ctrl+Enter)');actionReading();
 input.value='';input.oninput();assert.equal(control('design-send').hidden,true);assert.equal(control('design-stop').hidden,false);
 input.value='추가 지시';input.oninput();
-await control('design-send').onclick();await flush();assert.equal(composerPosts.at(-1).path,'/design/send');assert.equal(composerPosts.at(-1).body.mode,'queue');
+let finishSend;composerReply=new Promise(resolve=>finishSend=resolve);
+const sending=control('design-send').onclick();await flush();assert.equal(composerPosts.at(-1).path,'/design/send');assert.equal(composerPosts.at(-1).body.mode,'queue');
+actionReading();assert.equal(control('design-send').disabled,true);
+finishSend({status:503,error:'결과 확인 필요'});await sending;await flush();
 input.value='';input.oninput();assert.equal(control('design-send').hidden,false,'uncertain send remains available without draft');assert.equal(control('design-stop').hidden,true);
 composerReply={status:400,error:'전송 거절'};
 await designRoot.querySelector('[data-local-action]').onclick();await flush();assert.deepEqual(composerPosts.at(-1),composerPosts.at(-2),'retry must keep its send intent');
@@ -724,7 +736,7 @@ const cleanupState=()=>{
  assert.equal(control('design-stop').getAttribute('aria-label'),'생성 정리 중');assert.equal(control('design-stop').getAttribute('data-tip'),'생성 정리 중');
  assert.equal(control('design-stop').getAttribute('aria-busy'),'true');
 };
-cleanupState();
+cleanupState();actionReading();
 const stopCount=composerPosts.length;
 await control('design-stop').onclick();await control('design-send').onclick();assert.equal(composerPosts.length,stopCount,'cleanup must not issue another request');
 detail.turns.at(-1).error='사용자 정지';detail.chat.pending=false;detail.chat.stopping=true;detail.chat.queue_paused=true;
@@ -736,10 +748,11 @@ assert.equal(control('design-send').getAttribute('aria-label'),'보내기 (Ctrl+
 await control('design-send').onclick();assert.equal(composerPosts.length,stopCount);
 input.value='';input.oninput();
 detail.chat.stopping=false;await drawChoices();
-assert.equal(control('design-send').hidden,true);assert.equal(control('design-stop').hidden,true);
+assert.equal(control('design-send').hidden,true);assert.equal(control('design-stop').hidden,true);actionReading();
+const passive=control('design-context-read'),beforePassive=composerPosts.length;passive.focus();assert.equal(globalThis.document.activeElement,passive);passive.click();await flush();assert.equal(composerPosts.length,beforePassive);
 detail.chat.queue_paused=false;await drawChoices();
 assert.equal(control('design-send').hidden,true);assert.equal(control('design-stop').hidden,true);
-detail.chat.queue_paused=false;detail.chat.pending_choice=81;await drawChoices();assert.equal(control('design-text').placeholder,'결정 카드에 먼저 답하세요');
+detail.chat.queue_paused=false;detail.chat.pending_choice=81;await drawChoices();assert.equal(control('design-text').placeholder,'결정 카드에 먼저 답하세요');actionReading();
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
 console.log('PASS composer: attachment label, one-row textarea, bubble time, one shared profile per answer; exclusive Send/Stop for empty/whitespace/attachment/text/retry, Stop name and tip, sole Stop POST, disabled cleanup before and after reply, draft during cleanup, paused/idle actions and choice placeholder');
 
@@ -753,8 +766,9 @@ console.log('PASS composer: attachment label, one-row textarea, bubble time, one
  const bar=()=>control('design-model'),contextMenu=()=>designRoot.querySelector('.design-menu-context');
  const explanation=()=>contextMenu().querySelector('.context-note').textContent;
  const context=(text,percent,used,tone='')=>{
-  const node=bar();
-  assert.equal(node.classList.contains('warning'),tone==='warning');assert.equal(node.classList.contains('critical'),tone==='critical');
+  const node=bar(),action=control('design-action'),read=control('design-context-read');
+  for(const gauge of [node,action]){assert.equal(gauge.classList.contains('warning'),tone==='warning');assert.equal(gauge.classList.contains('critical'),tone==='critical');assert.equal(gauge.getAttribute('data-used'),used);assert.equal(gauge.style.getPropertyValue('--used'),used);}
+  assert.ok(read.textContent.includes(text));if(percent)assert.ok(read.textContent.includes(percent));assert.ok(read.textContent.includes(explanation()));
   assert.equal(contextMenu().querySelector('.context-label').textContent,'컨텍스트');
   assert.equal(contextMenu().querySelector('.context-value').textContent,text);
   assert.equal(contextMenu().querySelector('.context-percent').textContent,percent);
@@ -767,11 +781,16 @@ console.log('PASS composer: attachment label, one-row textarea, bubble time, one
  assert.equal(explanation(),'마지막 완료 요청 · 턴 80 · codex/saved');
  assert.doesNotMatch(explanation(),/다음 요청에서 확인/);
  bar().focus();const button=bar(),valueNode=contextMenu().querySelector('.context-value'),face=bar().querySelector('span');
- const writes=[],set=button.setAttribute,setStyle=button.style.setProperty;
+ const action=control('design-action'),read=control('design-context-read'),writes=[],set=button.setAttribute,setStyle=button.style.setProperty,actionSet=action.setAttribute,actionStyle=action.style.setProperty;
+ action.setAttribute=function(...args){writes.push(args);return actionSet.apply(this,args);};
+ action.style.setProperty=function(...args){writes.push(args);return actionStyle.apply(this,args);};
+ const readText=read.textContent,descriptor=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(read),'textContent');let readWrites=0;
+ Object.defineProperty(read,'textContent',{configurable:true,get(){return descriptor.get.call(this);},set(value){readWrites++;descriptor.set.call(this,value);}});
  button.setAttribute=function(...args){writes.push(args);return set.apply(this,args);};
  button.style.setProperty=function(...args){writes.push(args);return setStyle.apply(this,args);};
  await drawChoices();
- button.setAttribute=set;button.style.setProperty=setStyle;
+ button.setAttribute=set;button.style.setProperty=setStyle;action.setAttribute=actionSet;action.style.setProperty=actionStyle;
+ assert.equal(control('design-action'),action);assert.equal(control('design-context-read'),read);assert.equal(read.textContent,readText);assert.equal(readWrites,0,'unchanged context rewrote the reading node');delete read.textContent;
  assert.equal(bar(),button);assert.equal(bar().querySelector('span'),face);assert.equal(contextMenu().querySelector('.context-value'),valueNode);assert.equal(globalThis.document.activeElement,bar());
  assert.equal(writes.filter(([key])=>['data-used','--used','aria-label','data-tip'].includes(key)).length,0,'unchanged context rewrote the model gauge or accessible description');
  for(const [used,text,percent,fill,tone] of [

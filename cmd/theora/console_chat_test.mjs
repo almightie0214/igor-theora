@@ -916,6 +916,35 @@ test('queue bubbles toggle delivery, edit, cancel and keep accessible actions th
  } finally {window.matchMedia=priorMedia;proto.matches=match;root.replaceChildren();}
 });
 
+test('new chat project selection keeps the composer and its model',async()=>{
+ records.clear();root.replaceChildren();window.innerWidth=1024;location.pathname='/design';location.search='?source=alpha';
+ const projects=[{id:'alpha',name:'첫 프로젝트',current:true},{id:'beta',name:'둘째 프로젝트'}],writes=[],moves=[];
+ const options={projects,source:'alpha'};let controller;
+ const draw=async()=>{await controller.draw(root,0,'stopped',()=>true,options);await controller.chatIdle();};
+ controller=D.create(async path=>path==='/api/design'?{chats:[],projects}:path==='/api/settings'?config:null,async(path,body,source)=>{writes.push({path,body,source});return path==='/design/model'?{status:200,model:body.model}:{status:400,error:'거절'};},async path=>{
+  moves.push(path);const url=new URL(path,'http://fixture');location.pathname=url.pathname;location.search=url.search;options.source=url.searchParams.get('source')||'';await draw();
+ },error=>assert.fail(error.message),draw,()=>{});
+ try {
+  await draw();const input=document.getElementById('design-text'),model=document.getElementById('design-model');
+  model.click();const search=document.getElementById('design-model-search');search.value='sol-mini';search.oninput();search.onkeydown({key:'Enter',preventDefault(){},stopPropagation(){}});await flush();
+  assert.equal(model.value,'codex:sol-mini');assert.equal(writes.at(-1).path,'/design/model');
+  input.value='프로젝트 전환 전 글';input.dispatchEvent({type:'input'});input.selectionStart=2;input.selectionEnd=8;input.selectionDirection='backward';
+  const file=new File(['실제 첨부'],'draft.txt',{type:'text/plain'});document.getElementById('design-file-input').onchange({target:{files:[file],value:''}});await controller.chatIdle();
+  const selected=model.value,chosen=structuredClone(model.designModel),count=writes.length;
+  const button=document.getElementById('design-project');button.click();
+  const menu=document.getElementById('design-project-menu');assert.equal(menu.matches(':popover-open'),true);
+  menu.querySelector('[data-value="beta"]').click();await controller.chatIdle();await flush();
+  assert.deepEqual(moves,['/design?source=beta']);assert.equal(writes.length,count);
+  assert.equal(document.getElementById('design-text'),input);assert.equal(input.value,'프로젝트 전환 전 글');
+  assert.equal(input.selectionStart,2);assert.equal(input.selectionEnd,8);assert.equal(input.selectionDirection,'backward');
+  assert.match(document.getElementById('design-files').textContent,/draft\.txt/);assert.equal(await records.get(0).files[0].blob.text(),'실제 첨부');
+  assert.equal(document.getElementById('design-model'),model);assert.equal(model.value,selected);assert.deepEqual(model.designModel,chosen);
+  assert.match(document.getElementById('design-project').getAttribute('aria-label'),/둘째 프로젝트/);
+  await document.getElementById('design-send').onclick();await controller.chatIdle();
+  assert.equal(writes.at(-1).path,'/design/send');assert.equal(writes.at(-1).source,'beta');assert.equal(writes.at(-1).body.text,'프로젝트 전환 전 글');assert.equal(writes.at(-1).body.attachments[0].name,'draft.txt');assert.equal(writes.at(-1).body.model.model,'sol-mini');
+ } finally {root.replaceChildren();records.clear();location.search='';}
+});
+
 test('request bubbles own sending, uncertainty, rejection and drafts across controllers',async t=>{
  const input=()=>document.getElementById('design-text'),button=()=>document.getElementById('design-send');
  const type=text=>{input().value=text;input().dispatchEvent({type:'input'});};
