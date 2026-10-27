@@ -8,6 +8,7 @@ description: 이 위키에 반영한 최근 Goal들이 무엇을 바꿨는지, �
 
 | Goal | 현재 결과 | 확인한 코드 | 자세히 |
 | --- | --- | --- | --- |
+| `simplify-exec-control` (`drop-old-commands`, `selection-only`, `drop-contract`, `drop-run-columns`, `goal-review`) | 실행 의도는 저장된 실행 선택(start/stop/restart·자동시작·우선순위) 하나다. 실행 계약 번호·활성화·백업, 옛 mode·target, `--until`·`--now`·Telegram `/halt`·`runtime/halt`, 공유 UI 계약 검사가 사라졌고 `run_control`은 세 열과 행 하나다. 비교 Goal만 전용 시작·종료로 선택된다 | `core/store/execution.go`, `execution_schema.go`, `goal_stop.go`, `core/engine/execution.go`, `run_control.go`, `cmd/theora/child_start.go`, `run_control.go`, `console_execution_view.go`, `console_api.go` | [[exec-control-selection]], [[engine-process]], [[storage-sqlite]] |
 | `no-preempt` (`vacant-slots`) | 우선순위·병렬 수 감소가 실행 중 Task를 멈추지 않는다. 우선순위는 다음 빈자리의 후보 순서에만 쓰고 점유가 한도 이상이면 새 시작만 기다린다. 선점 계산·취소 hook이 제거되었고 사용자 정지·안전 교체는 그대로다 | `core/engine/scheduler.go`(`admit`, `ready`, `designSelection`), `execution.go`, `run_control.go`, `compare.go`(`startCandidates`), `core/graph/priority.go` | [[task-lifecycle]] |
 | `simplify-landing` (`drop-pr-publish`, `drop-pr-merge`, `local-origin`, `goal-review`) | main에 들어가는 길이 merge 잠금 아래 fetch → upstream non-force push 하나다. PR 착륙·`project.landing`·엔진 소유 `refs/theora/<branch>` 게시·`local_main_diverged`가 없다. upstream이 없으면 엔진이 `.theora/origin.git`과 `theora-local`을 만들고, hosting은 `GitHubRepo`가 성공할 때만 켠다(아니면 `not_github`) | `core/gitops/local_origin.go`(`AttachLocalOrigin`), `push.go`(`PushCommit`), `cmd/theora/command_git.go`(`ensureUpstream`), `run.go`(`hostingEnabled`, `errRunUpstreamIncomplete`), `core/engine/goal_branch.go`(`publishMain`) | [[git-and-publishing]], [[first-run-and-hosting]] |
 | `chat-table-read` (`wide-answer`) | 대화 답 열이 사진 옆 남은 폭을 모두 쓰고(824px 상한·85%/95% 답 열 제한 제거) 답 말풍선 안 Markdown 표 본문 셀은 줄바꿈한다. 다른 표와 공통 표 틀은 그대로다. 실제 화면 확인은 설계상 착륙 뒤 몫이다 | `cmd/theora/console/console.css.d/38-design.css` | [[console-chat-thread]] |
@@ -42,4 +43,5 @@ description: 이 위키에 반영한 최근 Goal들이 무엇을 바꿨는지, �
 - `chat-bubbles`의 실제 브라우저 화면 검수와 실기기 확인은 설계상 착륙 뒤 운영자·사용자 몫이다. 이 위키는 그 결과를 확인하지 못했다.
 - README의 일부 서술(역할 기본값 등)은 이 표의 Goal들보다 오래됐을 수 있다. 코드와 DESIGN이 맞다 ([[config-and-home]]).
 - `simplify-landing`의 착륙 뒤 운영 관찰(빈 저장소 add, 기존 로컬 모드 프로젝트의 재참가, GitHub 프로젝트의 hosting·issue 사본, 콘솔 gh 단계 문구)과 `chat-table-read`의 W01~W04, `answer-spacing`의 A01~A04 화면 확인은 설계상 운영자·착륙 확인의 몫이다. 이 위키는 그 결과를 확인하지 못했다.
+- `simplify-exec-control`의 착륙 뒤 운영 관찰(UI 재시작 시점, 두 프로젝트의 콘솔 실행 조작 검수, `theora status` 첫 줄)도 운영자 몫이며 이 위키는 결과를 확인하지 못했다.
 - 리뷰에서 나온 교훈은 [[review-lessons]]에 있다.
