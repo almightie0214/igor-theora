@@ -172,22 +172,31 @@ func selectRegisteredTask(ctx context.Context, tx *sql.Tx, task graph.Task) erro
 	return nil
 }
 
-func selectCompareGoal(ctx context.Context, tx *sql.Tx, goal string, stopped bool) error {
+const compareUnfinished = `goal_id=? AND compare<>'' AND status<>'done'
+	AND NOT (status='blocked' AND substr(COALESCE(blocked_reason,''),1,8)='closed: ')`
+
+func selectCompareGoal(ctx context.Context, tx *sql.Tx, goal string, stopped, changed bool) (bool, error) {
+	var mismatch bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE `+compareUnfinished+` AND execution_selected<>?)`, goal, !stopped).Scan(&mismatch); err != nil {
+		return false, fmt.Errorf("check comparison selection: %w", err)
+	}
+	if !changed && !mismatch {
+		return false, nil
+	}
 	var generation int64
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT command_generation FROM run_control WHERE id=1),0)`).Scan(&generation); err != nil {
-		return fmt.Errorf("read comparison generation: %w", err)
+		return false, fmt.Errorf("read comparison generation: %w", err)
 	}
 	if _, err := lockExecutionRequest(ctx, tx, generation); err != nil {
-		return err
+		return false, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET execution_selected=?,command_generation=? WHERE goal_id=? AND compare<>''
-		AND status<>'done' AND NOT (status='blocked' AND substr(COALESCE(blocked_reason,''),1,8)='closed: ')`, !stopped, generation+1, goal); err != nil {
-		return fmt.Errorf("write comparison selection: %w", err)
+	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET execution_selected=?,command_generation=? WHERE `+compareUnfinished, !stopped, generation+1, goal); err != nil {
+		return false, fmt.Errorf("write comparison selection: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE run_control SET command_generation=? WHERE id=1", generation+1); err != nil {
-		return fmt.Errorf("write comparison generation: %w", err)
+		return false, fmt.Errorf("write comparison generation: %w", err)
 	}
-	return nil
+	return true, nil
 }
 
 func lockExecutionRequest(ctx context.Context, tx *sql.Tx, expected int64) (int64, error) {

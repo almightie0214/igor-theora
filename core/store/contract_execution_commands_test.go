@@ -20,6 +20,7 @@ func TestExecutionCommands(t *testing.T) {
 		{"ExecutionSelectionErrors", checkExecutionSelectionErrors},
 		{"ExecutionParentReset", checkExecutionParentReset},
 		{"ExecutionParentResetRollback", checkExecutionParentResetRollback},
+		{"CompareSelection", checkCompareSelection},
 		{"TaskRestart", checkExecutionTaskRestart},
 		{"TaskRestartErrors", checkExecutionTaskRestartErrors},
 		{"ExecutionAutoStart", checkExecutionAutoStart},

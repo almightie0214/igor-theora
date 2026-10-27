@@ -58,13 +58,15 @@ func (s *Store) SetGoalStopped(ctx context.Context, goal string, stopped bool) (
 	if !unfinished {
 		return false, ErrGoalFinished
 	}
-	if n != 0 && strings.HasPrefix(goal, "theora-compare-") {
-		if err := selectCompareGoal(ctx, tx, goal, stopped); err != nil {
+	changed = n != 0
+	if strings.HasPrefix(goal, "theora-compare-") {
+		changed, err = selectCompareGoal(ctx, tx, goal, stopped, changed)
+		if err != nil {
 			return false, err
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		return false, fmt.Errorf("commit goal stop: %w", err)
 	}
-	return n != 0, nil
+	return changed, nil
 }
