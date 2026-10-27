@@ -175,4 +175,4 @@ Hosting이 있을 때만 엔진 소유 background worker 하나가 사본을 동
 
 ### 19.9 빈 Web Push 전송
 
-전송 경계는 본문 길이 0의 POST와 정수 TTL 86400을 사용한다. VAPID ES256의 aud는 push endpoint origin, sub는 정규화된 HTTPS 앱 origin, exp는 발신 시각에서 12시간 뒤이며 서명은 고정 폭 R||S다. endpoint는 자격정보·fragment 없는 HTTPS 기본 포트와 §13.4의 서비스 host만 받는다. redirect를 따르지 않고 DNS 주소를 검사한 뒤 그 주소로 직접 연결한다. 2xx는 수용, 404·410은 해당 구독 만료, 그 밖의 응답·연결 오류는 실패다. 요청은 호출자 context와 10초 제한을 따르며 오류에 endpoint·서비스 응답 본문을 넣지 않는다. 서비스 수용은 실제 기기 수신을 보장하지 않는다.
+전송 경계는 본문 길이 0의 POST와 정수 TTL 86400을 사용한다. VAPID ES256의 aud는 push endpoint origin, sub는 정규화된 HTTPS 앱 origin, exp는 발신 시각에서 12시간 뒤이며 서명은 고정 폭 R||S다. endpoint는 자격정보·fragment 없는 HTTPS 기본 포트와 §13.4의 서비스 host만 받는다. redirect를 따르지 않고 DNS 주소를 검사한 뒤 그 주소로 직접 연결한다. 2xx는 수용, 404·410은 해당 구독 만료, 그 밖의 응답·연결 오류는 실패다. 요청과 DNS·연결·TLS handshake는 같은 호출자 context와 10초 제한을 따르고 반환 전에 연결 수립을 취소·합류하고 열린 연결을 닫는다. 오류에 endpoint·서비스 응답 본문을 넣지 않는다. 서비스 수용은 실제 기기 수신을 보장하지 않는다.

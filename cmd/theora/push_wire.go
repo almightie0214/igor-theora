@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/tls"
 	"errors"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -67,7 +69,61 @@ func pushOriginValid(origin string) bool {
 	return err == nil && sub.Scheme == "https" && sub.Host != "" && sub.Host == strings.ToLower(sub.Host) && strings.HasSuffix(sub.Host, ".ts.net") && sub.User == nil && sub.Opaque == "" && sub.Path == "" && sub.RawQuery == "" && !sub.ForceQuery && sub.Fragment == "" && !strings.Contains(origin, "#")
 }
 
+// Transport may start a dial after request cancellation; close prevents late work and joins active dials.
+type pushConnections struct {
+	ctx    context.Context
+	dial   func(context.Context, string, string) (net.Conn, error)
+	mu     sync.Mutex
+	closed bool
+	active sync.WaitGroup
+	opened []net.Conn
+}
+
+func (p *pushConnections) connect(_ context.Context, network, address string) (net.Conn, error) {
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return nil, errors.New("push connection closed")
+	}
+	p.active.Add(1)
+	p.mu.Unlock()
+	defer p.active.Done()
+	// Transport's dial context can outlive the request, so use the owning context.
+	conn, err := p.dial(p.ctx, network, address)
+	if err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	p.opened = append(p.opened, conn)
+	p.mu.Unlock()
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	secure := tls.Client(conn, &tls.Config{ServerName: host})
+	if err := secure.HandshakeContext(p.ctx); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return secure, nil
+}
+
+func (p *pushConnections) close() {
+	p.mu.Lock()
+	p.closed = true
+	p.mu.Unlock()
+	p.active.Wait()
+	for _, conn := range p.opened {
+		conn.Close()
+	}
+}
+
 func sendPush(ctx context.Context, transport http.RoundTripper, key *ecdsa.PrivateKey, endpoint, origin string, now time.Time) (pushResult, error) {
+	return sendPushWithDial(ctx, transport, key, endpoint, origin, now, pushDial)
+}
+
+func sendPushWithDial(ctx context.Context, transport http.RoundTripper, key *ecdsa.PrivateKey, endpoint, origin string, now time.Time, dial func(context.Context, string, string) (net.Conn, error)) (pushResult, error) {
 	u, err := pushEndpoint(endpoint)
 	if err != nil {
 		return pushFailed, err
@@ -79,10 +135,20 @@ func sendPush(ctx context.Context, transport http.RoundTripper, key *ecdsa.Priva
 	if err != nil {
 		return pushFailed, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	if transport == nil {
-		transport = &http.Transport{DialContext: pushDial, DisableKeepAlives: true}
+		connections := &pushConnections{ctx: ctx, dial: dial}
+		wire := &http.Transport{DialTLSContext: connections.connect, DisableKeepAlives: true}
+		transport = wire
+		defer func() {
+			cancel()
+			connections.close()
+			wire.CloseIdleConnections()
+		}()
+	} else {
+		defer cancel()
 	}
-	client := &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
 	if err != nil {
 		return pushFailed, errors.New("invalid push request")

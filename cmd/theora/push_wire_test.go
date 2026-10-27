@@ -51,6 +51,89 @@ func TestPushWire(t *testing.T) {
 		}
 	})
 	checkPushOutcomes(t, key, endpoint, origin, now)
+	checkPushLifetime(t, key, endpoint, origin, now)
+}
+
+func checkPushLifetime(t *testing.T, key *ecdsa.PrivateKey, endpoint, origin string, now time.Time) {
+	t.Run("dial cancellation joins", func(t *testing.T) {
+		parent := contractContext(t)
+		ctx, cancel := context.WithCancel(parent)
+		defer cancel()
+		entered, canceled, release, done := make(chan bool, 1), make(chan struct{}), make(chan struct{}), make(chan error, 1)
+		defer close(release)
+		dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
+			deadline, ok := ctx.Deadline()
+			entered <- ok && time.Until(deadline) <= 10*time.Second
+			<-ctx.Done()
+			close(canceled)
+			<-release
+			return nil, ctx.Err()
+		}
+		go func() { _, err := sendPushWithDial(ctx, nil, key, endpoint, origin, now, dial); done <- err }()
+		select {
+		case limited := <-entered:
+			if !limited {
+				t.Fatal("dial has no 10-second deadline")
+			}
+		case <-ctx.Done():
+			t.Fatal("dial did not start")
+		}
+		cancel()
+		select {
+		case <-canceled:
+		case <-parent.Done():
+			t.Fatal("dial did not observe cancellation")
+		}
+		select {
+		case <-done:
+			t.Fatal("returned before dial finished")
+		default:
+		}
+		select {
+		case release <- struct{}{}:
+		case <-parent.Done():
+			t.Fatal("dial did not finish")
+		}
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("cancel: %v", err)
+			}
+		case <-parent.Done():
+			t.Fatal("send did not finish")
+		}
+	})
+	t.Run("TLS cancellation closes connection", func(t *testing.T) {
+		parent := contractContext(t)
+		ctx, cancel := context.WithCancel(parent)
+		defer cancel()
+		client, peer := net.Pipe()
+		defer peer.Close()
+		if deadline, ok := t.Deadline(); ok {
+			if err := peer.SetDeadline(deadline); err != nil {
+				t.Fatal(err)
+			}
+		}
+		done := make(chan error, 1)
+		dial := func(context.Context, string, string) (net.Conn, error) { return client, nil }
+		go func() { _, err := sendPushWithDial(ctx, nil, key, endpoint, origin, now, dial); done <- err }()
+		buf := make([]byte, 4096)
+		if n, err := peer.Read(buf); n == 0 || err != nil {
+			t.Fatalf("TLS did not start: %d %v", n, err)
+		}
+		cancel()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("cancel: %v", err)
+			}
+		case <-parent.Done():
+			t.Fatal("TLS did not finish")
+		}
+		if _, err := peer.Read(buf); !errors.Is(err, io.EOF) {
+			t.Fatalf("connection left open: %v", err)
+		}
+	})
 }
 
 func checkPushAuth(t *testing.T, authorization string, key *ecdsa.PrivateKey, origin string, now time.Time) {
