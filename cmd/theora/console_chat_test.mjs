@@ -554,7 +554,7 @@ test('shell viewport listeners keep an open chat model search and failed scope f
  p.removeEventListener=function(type,fn){this.handlers[type]=(this.handlers[type]||[]).filter(f=>f!==fn);};
  Object.defineProperty(p,'disabled',{configurable:true,get(){return this.hasAttribute('disabled');},set(on){this.toggleAttribute('disabled',on);}});
  const room=structuredClone(detail);
- Object.assign(room.chat,{title:'머리 메뉴에서 읽는 전체 대화 제목',uncached:10,cached:2,output:3});
+ Object.assign(room.chat,{title:'머리 메뉴에서 읽는 전체 대화 제목',uncached:10,cached:2,output:3,context_model:'codex/gpt-6.1-sol',context_used:75000,context_window:100000,context_turn:1});
  room.drafts=[{id:'registered',title:'등록 초안',goal_id:'g'}];
  F.apiOverrides.set('/api/design',{chats:[room.chat]});F.apiOverrides.set('/api/design/7',room);F.apiOverrides.set('/api/settings',config);
  F.mediaChange('(hover: none), (pointer: coarse)',false);F.mediaChange('(width < 689px)',true);F.mediaChange('(width < 1000px)',true);
@@ -606,6 +606,23 @@ test('shell viewport listeners keep an open chat model search and failed scope f
   assert.deepEqual(JSON.parse(F.writes.at(-1).options.body),{chat:7,model:{provider:'codex',model:'sol-mini',effort:'high',service_tier:'',context_tokens:0}});
   assert.equal(F.writes.at(-1).url.pathname,'/design/model');assert.equal(menu.matches(':popover-open'),false);assert.equal(F.document.activeElement,button);
   F.run('window.innerWidth=800');F.mediaChange('(width < 689px)',false);await F.flush();
+  for(const target of ['design-model-name','design-context-read'])for(const mode of ['width','touch']){
+   const name=$('design-model-name'),read=$('design-context-read');
+   if(target==='design-model-name'){button.click();assert.equal(F.document.activeElement,name);}
+   else {read.focus();assert.match(read.textContent,/75%/);assert.match(button.getAttribute('aria-label'),/75%/);}
+   search.value='sol';search.selectionStart=1;search.selectionEnd=3;
+   const writes=F.writes.length,requests=F.requests.length;
+   if(mode==='width'){F.run('window.innerWidth=390');F.mediaChange('(width < 689px)',true);}
+   else F.mediaChange('(hover: none), (pointer: coarse)',true);
+   await F.flush();
+   assert.equal(F.document.activeElement,target==='design-model-name'?search:button,`${target} lost focus on ${mode} transition`);
+   assert.equal(search.value,'sol');assert.equal(search.selectionStart,1);assert.equal(search.selectionEnd,3);
+   assert.equal(F.writes.length,writes);assert.equal(F.requests.length,requests);composerKept();
+   if(target==='design-model-name'){assert.equal(menu.matches(':popover-open'),true);key('Escape');await F.flush();}
+   if(mode==='width'){F.run('window.innerWidth=800');F.mediaChange('(width < 689px)',false);}
+   else F.mediaChange('(hover: none), (pointer: coarse)',false);
+   await F.flush();
+  }
   button.click();$('design-model-name').click();assert.equal(side.matches(':popover-open'),true);
   $('design-reasoning').dispatchEvent({type:'keydown',key:'Escape',bubbles:true,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}});
   assert.equal(menu.matches(':popover-open'),false);assert.equal(side.matches(':popover-open'),false);assert.equal(F.document.activeElement,button);
