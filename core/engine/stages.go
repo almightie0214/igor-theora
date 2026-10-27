@@ -109,9 +109,13 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		spec.Lessons = e.reviewerLessons(ctx, a)
 		spec.DiffBases = a.diffBases
 		a.reviewPrior.apply(&spec)
+		if spec.Prior != nil && a.packet.Decisions != "" {
+			spec.RoundMessage += fmt.Sprintf("\n# Decisions\n\n현재 attempt: %d. 다른 attempt의 기록은 이력이다.\n\n%s", a.task.Attempt, a.packet.Decisions)
+		}
 	} else if writer {
 		if role == "implementer" {
 			e.bindAssets(ctx, &spec, a, 0)
+			e.bindDecision(&spec, a, a.runID, false)
 			e.bindLanes(&spec, a, s)
 			spec.Lessons = a.lessons
 			fillAllowed(&spec, a.task.Allowed)
@@ -556,6 +560,9 @@ func (e *Engine) reviewPacket(ctx context.Context, a *attemptState) error {
 	}
 	files, err := e.deps.Git.ChangedFiles(ctx, a.base, a.candidate)
 	if err != nil {
+		return err
+	}
+	if err := e.reviewDecisions(ctx, a); err != nil {
 		return err
 	}
 	a.packet.CandidateCommit, a.packet.DiffStat = a.candidate, string(stat)

@@ -54,6 +54,7 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 	}
 	if role == "implementer" {
 		tools = append(tools, assetSchemas()...)
+		tools = append(tools, decisionSchema())
 		lanes := array(object("paths brief", map[string]any{"paths": array(field("string")), "brief": field("string")}))
 		lanes["minItems"], lanes["maxItems"] = 1, 4
 		tools = append(tools, toolSchema("delegate", "Start independent lanes and continue working outside their paths. Results arrive at submit or ask_user before termination.", "lanes", map[string]any{"lanes": lanes}))

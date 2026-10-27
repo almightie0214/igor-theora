@@ -264,6 +264,8 @@ CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
 
 `events`가 실행의 증거다. append-only이며 UPDATE·DELETE하지 않는다. 예외는 `events compact`의 기존 요청 payload 변환뿐이다(§10). 응답 원문 JSON과 tool 호출·결과를 저장하며 tool 출력의 상한·전체 출력 파일 수명은 §7 참고.
 
+구현 결정도 작성 run의 `note`로 저장한다. 같은 run과 call_id의 내용이 같으면 기존 event를 돌려주고 다르면 오류다. event seq가 결정 번호 D의 정본이며 lane의 기록은 lane run에 속한다. 별도 표나 번호 카운터 없이 부모 Task로 모은다.
+
 `model_request`는 대화 전체를 매번 중복 저장하지 않도록 참조 형식으로 기록한다.
 
 - `Keep`은 같은 run의 직전 요청 Items 앞부분을 그대로 쓰는 개수이고 첫 요청은 0이다.
@@ -314,6 +316,7 @@ attempt 장부는 grade의 모든 시도 사용량을 `grade_usage`(`Grade` Usag
 
 ### 5.6 DB 밖 파일
 
+- 구현 결정은 `.theora/decisions/<goal>/<task>.md`에 event seq 순서로 렌더링한다. 같은 Task의 기록과 파일 게시를 잠금으로 직렬화하고 임시 파일을 rename한다. 저장 후 게시 실패는 성공으로 답하지 않으며 같은 호출과 reset이 event로 파일을 완결한다. 독립 검토에는 같은 원문을 전달한다.
 - 실패 변경 patch는 `.theora/salvage/`에 둔다. 실패 attempt 마지막 run result의 `salvage_patch`가 경로를 가리키고, `budget="limit"`이면 `salvage_bytes`에 크기도 기록한다. 큰 patch 본문을 DB에 넣지 않는다.
 - 전체 tool 출력은 `.theora/outputs/` 아래 attempt 파일이며 §7이 읽기·삭제 수명을 정한다.
 - 홈 `~/.theora/data/accounts.state`는 모든 프로젝트가 공유하는 계정·대화 전환 상태 파일이다(§8).
