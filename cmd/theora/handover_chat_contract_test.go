@@ -33,6 +33,7 @@ func TestHandoverChat(t *testing.T) {
 		t.Run(state, func(t *testing.T) { handoverChatAbsent(t, state) })
 	}
 	t.Run("other project defaults and deletion", handoverChatProject)
+	t.Run("stored title", handoverChatStoredTitle)
 	t.Run("failed admission is atomic", handoverChatAdmission)
 	t.Run("reserved input", func(t *testing.T) {
 		for _, id := range []string{"handover:g/t:1", "forward:project:1:2:target"} {
@@ -123,6 +124,31 @@ func handoverChatLifetime(t *testing.T, configured bool) {
 func (b *telegramBot) checkNotices(ctx context.Context, s *store.Store) error {
 	chatErr := b.openHandoverChats(ctx, s)
 	return errors.Join(chatErr, b.notify(ctx, s))
+}
+
+func handoverChatStoredTitle(t *testing.T) {
+	testHome(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	designOK(t, lang.Save(home, "en"))
+	dir, s := projectStore(t)
+	ctx := contractContext(t)
+	b := newTelegram(ctx, dir, testWakeAddress(t), "", newConsoleSignals(ctx))
+	defer b.cancel()
+	_, _ = telegramAsked(t, s)
+	telegramEscalate(t, s)
+	designOK(t, b.openHandoverChats(ctx, s))
+	chats, err := s.DesignChats(ctx)
+	designOK(t, err)
+	if len(chats) != 1 || chats[0].Title != "T-5 넘김 분석" {
+		t.Fatal(chats)
+	}
+	_, turns, err := s.DesignChat(ctx, chats[0].ID)
+	designOK(t, err)
+	if len(turns) != 1 || !strings.HasPrefix(turns[0].Text, "T-5 넘김 분석\n") || strings.Contains(chats[0].Title, "handover analysis") {
+		t.Fatal(chats[0].Title, turns)
+	}
 }
 
 func handoverChatProject(t *testing.T) {

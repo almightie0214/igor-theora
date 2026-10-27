@@ -82,7 +82,7 @@ func (b *telegramBot) openHandoverChat(ctx context.Context, s *store.Store, task
 	if err != nil {
 		return err
 	}
-	text := fmt.Sprintf(lang.Text(code, "T-%d 넘김 분석"), task.Seq) + "\n" + lang.Text(code, handoverRequest)
+	text := fmt.Sprintf("T-%d 넘김 분석", task.Seq) + "\n" + lang.Text(code, handoverRequest)
 	id, err := s.AddHandoverChat(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, run, key, text, attachment, model, defaults.Mode, defaults.Folders, time.Now())
 	if err != nil {
 		return err
