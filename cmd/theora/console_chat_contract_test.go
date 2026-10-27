@@ -56,7 +56,29 @@ func caseConsoleChatActions(t *testing.T) {
 		t.Fatal("unused folder stayed labeled")
 	}
 	checkConsoleChatDefaults(t, s, c, h, folder, labels)
+	checkConsoleChatReservedInput(t, s, h, at)
 	checkConsoleChatDelete(t, s, h, first)
+}
+
+func checkConsoleChatReservedInput(t *testing.T, s *store.Store, h http.Handler, at time.Time) {
+	ctx := context.Background()
+	for i, prefix := range []string{"newchat", "carried"} {
+		source, sourceTurn := int64(10+i), int64(20+i)
+		text := "전달된 입력"
+		chat, turn, err := s.AddTopicChat(ctx, source, sourceTurn, i == 1, store.DesignTurnInput{Text: text, ScopeMode: "sandbox"}, at)
+		designOK(t, err)
+		request := fmt.Sprintf("%s:%d:%d", prefix, source, sourceTurn)
+		before := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))
+		turns := before["turns"].([]any)
+		if len(turns) != 1 || turns[0].(map[string]any)["id"] != float64(turn) || turns[0].(map[string]any)["text"] != text || turns[0].(map[string]any)["request_id"] != request {
+			t.Fatal(before)
+		}
+		chatPost(t, h, "/design/send", consoleRow{"chat": chat, "text": text, "mode": "queue", "request_id": request}, 400)
+		after := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))
+		if !reflect.DeepEqual(before, after) {
+			t.Fatal("rejected input changed chat", before, after)
+		}
+	}
 }
 
 func checkConsoleChatDefaults(t *testing.T, s *store.Store, c *consoleControl, h http.Handler, folder string, labels map[string]bool) {

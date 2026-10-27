@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,8 +27,13 @@ func checkChatMarkRecords(t *testing.T) {
 	defer old.Close()
 	_, err = old.Exec(`CREATE TABLE telegram_messages (key TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL, goal_id TEXT, task_id TEXT, sent_at TEXT NOT NULL)`)
 	designError(t, err, nil)
+	view := schema[strings.Index(schema, "CREATE VIEW IF NOT EXISTS chat_marks"):strings.Index(schema, "CREATE TABLE IF NOT EXISTS briefings")]
+	view = strings.Replace(view, "kind IN ('newchat','delivery')", "kind='newchat'", 1)
+	_, err = old.Exec(view)
+	designError(t, err, nil)
 	keys := [][3]string{
 		{"newchat:1:2", "newchat:3:4", "newchat:5:6"},
+		{"delivery:1:2", "delivery:3:4", "delivery:5:6"},
 		{"forward:src:1:2:dst", "forward:src:3:4:dst", "forward:src:5:6:dst"},
 		{"handover:g/t:1", "handover:g/t:2", "handover:g/t:3"},
 		{"handover-chat:1", "handover-chat:2", "handover-chat:3"},
@@ -83,7 +89,7 @@ func checkChatMarkExcluded(t *testing.T, s *Store, old *sql.DB, at time.Time) {
 		key           string
 		chat, message int64
 	}{
-		{"newchat:0:2", 0, 0}, {"newchat:1:abc", 0, 0},
+		{"newchat:0:2", 0, 0}, {"newchat:1:abc", 0, 0}, {"delivery:0:2", 0, 0}, {"delivery:1:02", 0, 0},
 		{"forward:src:1:2", 0, 0}, {"handover:g/:1", 0, 0},
 		{"handover-chat:0", 0, 0}, {"handover-told:-1", 0, 0},
 		{"assistant-out:4", 0, 0}, {`newchat:1\:2`, 0, 0}, {"handover-chat:42", 42, 0},
@@ -94,6 +100,11 @@ func checkChatMarkExcluded(t *testing.T, s *Store, old *sql.DB, at time.Time) {
 		found, err := s.HasChatMark(context.Background(), row.key)
 		if err != nil || found {
 			t.Fatal("non-mark exposed", row.key, found, err)
+		}
+	}
+	for _, key := range []string{"delivery:0:2", "delivery:1:02", "delivery:1:2:3"} {
+		if err := s.SaveChatMark(context.Background(), key, graph.TaskRef{}, at); err == nil {
+			t.Fatal("invalid mark accepted", key)
 		}
 	}
 }
@@ -125,6 +136,12 @@ func checkChatMarkCreation(t *testing.T) {
 			key = "newchat:21:22"
 		}
 		first := checkChatMarkRace(t, a, b, input, key, create)
+		mark := fmt.Sprintf("delivery:%d:%d", first.chat, first.turn)
+		found, err := b.HasChatMark(ctx, mark)
+		if err != nil || !found {
+			t.Fatal("delivery mark missing", mark, err)
+		}
+		checkDeliveryMarkOpen(t, path, first)
 		changed := input
 		changed.Text = "later"
 		chat, turn, err := create(b, changed)
@@ -140,7 +157,7 @@ func checkChatMarkCreation(t *testing.T) {
 		if !errors.Is(err, ErrForwardDeleted) {
 			t.Fatal("deleted chat recreated", key, err)
 		}
-		found, err := b.HasChatMark(ctx, key)
+		found, err = b.HasChatMark(ctx, key)
 		if err != nil || !found {
 			t.Fatal("deletion lost mark", key, found, err)
 		}
@@ -149,6 +166,28 @@ func checkChatMarkCreation(t *testing.T) {
 		}
 	}
 	checkChatMarkRollback(t, a, b)
+	checkDeliveryMarkRollback(t, a, b)
+}
+
+func checkDeliveryMarkOpen(t *testing.T, path string, source chatMarkResult) {
+	ctx := context.Background()
+	fresh, err := Open(path)
+	designError(t, err, nil)
+	mark := fmt.Sprintf("delivery:%d:%d", source.chat, source.turn)
+	found, err := fresh.HasChatMark(ctx, mark)
+	if err != nil || !found {
+		t.Fatal("delivery mark lost after reopen", mark, err)
+	}
+	notices, err := fresh.DesignNotices(ctx)
+	designError(t, err, nil)
+	present := false
+	for _, n := range notices {
+		present = present || n.ChatID == source.chat && n.Key == fmt.Sprintf("delivery:%d", source.turn)
+	}
+	if !present {
+		t.Fatal("reopened source missing", mark, notices)
+	}
+	designError(t, fresh.Close(), nil)
 }
 
 func checkChatMarkRace(t *testing.T, a, b *Store, input DesignTurnInput, key string, create func(*Store, DesignTurnInput) (int64, int64, error)) chatMarkResult {
@@ -205,6 +244,38 @@ func checkChatMarkRollback(t *testing.T, a, b *Store) {
 	if err != nil || chat == 0 || turn == 0 {
 		t.Fatal("retry after rollback failed", chat, turn, err)
 	}
+}
+
+func checkDeliveryMarkRollback(t *testing.T, a, b *Store) {
+	ctx, at := context.Background(), designAt()
+	_, err := a.db.Exec(`CREATE TRIGGER reject_delivery BEFORE INSERT ON telegram_messages WHEN NEW.key LIKE 'delivery:%' BEGIN SELECT RAISE(ABORT,'delivery write failed'); END`)
+	designError(t, err, nil)
+	input := DesignTurnInput{Text: "will fail", ScopeMode: "sandbox", Attachments: []DesignAttachment{{Name: "note.txt", Mime: "text/plain", Data: []byte("body")}}}
+	for _, topic := range []bool{false, true} {
+		counts := make(map[string]int)
+		for _, table := range []string{"design_chats", "design_turns", "design_attachments", "telegram_messages"} {
+			var count int
+			designError(t, b.db.QueryRow("SELECT count(*) FROM "+table).Scan(&count), nil)
+			counts[table] = count
+		}
+		if topic {
+			_, _, err = a.AddTopicChat(ctx, 100, 200, true, input, at)
+		} else {
+			_, _, err = a.AddForwardChat(ctx, "forward:src:100:200:dst", input, at, true)
+		}
+		if err == nil {
+			t.Fatal("delivery write failure ignored")
+		}
+		for table, before := range counts {
+			var after int
+			designError(t, b.db.QueryRow("SELECT count(*) FROM "+table).Scan(&after), nil)
+			if before != after {
+				t.Fatal("failed delivery changed", table, before, after)
+			}
+		}
+	}
+	_, err = a.db.Exec(`DROP TRIGGER reject_delivery`)
+	designError(t, err, nil)
 }
 
 func checkChatMarkHandover(t *testing.T) {
