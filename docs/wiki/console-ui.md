@@ -4,7 +4,7 @@ description: 운영 콘솔의 서버 경계, 출처별 읽기, 화면 번들 구
 
 # 콘솔 (운영 UI)
 
-정본은 `docs/core/design/18-console.md`(§18)이고 모양은 `docs/core/ui-design-standard.md`, 동작 원칙은 `docs/core/uiux-principles.md`가 정한다. 화면 개별 동작은 [[console-board-and-detail]], [[console-chat-composer]], [[design-chat]]를 본다.
+정본은 `docs/core/design/18-console.md`(§18)이고 모양은 `docs/core/ui-design-standard.md`, 동작 원칙은 `docs/core/uiux-principles.md`가 정한다. 화면 개별 동작은 [[console-board-and-detail]], [[console-chat-thread]], [[console-chat-composer]], [[design-chat]]를 본다.
 
 ## 서버와 프로세스
 

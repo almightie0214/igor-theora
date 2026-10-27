@@ -33,7 +33,13 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 
 - **L13793.0 — 표가 있다는 것과 값이 맞다는 것은 다르다.** 한 쌍이나 표 존재만으로는 중앙값·합 비율·실제 표시를 구별하지 못한다. `cmd/theora/compare_projection_contract_test.go`의 쌍 fixture와 `console_compare_contract_test.go`의 DOM 단언을 서로 다른 세 쌍·심판 사용량·미완료 쌍, 짝수 쌍, 변경 줄 다중 관측으로 고쳤다. 첫 값·평균·비율 평균·심판 비용 포함·화면 행 제거 변형이 각각 실패함을 확인했다고 자료는 적는다.
 
-## 콘솔 ([[console-chat-composer]])
+## 콘솔 ([[console-chat-composer]], [[console-chat-thread]])
 
 - **L13439.0 — 표시 갱신과 사용자의 탐색 의도를 구분한다.** `design.js.d/24-models.js`의 `markModelOption`이 항상 `scrollIntoView`를 실행해 슬라이더를 조작하는 동안 활성 옵션으로 스크롤되어 슬라이더가 화면 밖으로 갔다. `paintModelList(reveal)`·`markModelOption(reveal)`에 탐색 의도를 명시해 메뉴 열기·검색·키보드 목록 탐색만 스크롤한다. 근거는 UI/UX 원칙 11·12와 DESIGN §20.9다.
+- **L13770.0 — 줄머리 표식은 접두를 뗀 뒤에 판정한다.** `cmd/theora/console_design.go`의 `designListPreview`가 인용·목록을 떼기 전의 원문 시작만 코드 표식으로 검사해, 인용(`>`)이나 목록(`-`) 안의 코드 펜스 시작 줄이 미리보기로 뽑혔다. 공백 정규화와 접두 제거를 먼저 하고 두 코드 표식을 건너뛰게 했다. 같은 변환을 시작·외부 출처의 답·오류·사용자 글이 모두 쓴다. 테스트(`console_design_contract_test.go`)도 실제 최신 queued 턴과 이전 답을 같은 대화에 두어 선택 순서(`ORDER BY id DESC`, 취소 제외)를 구별하게 고쳤다(L13770.1).
+- **L14016.0 / L14135.0 / L14211.0 — CSS는 마크업이 아니라 실제 cascade로 대조한다.** 빈 미리보기 행의 44px 터치 영역 잘림, 대기 버튼의 `border:0`이 공통 `.small-label`에 덮임, 입력 줄 원형 모서리가 ID 기반 `46-controls.css` 규칙에 덮임은 모두 "내 선택자가 이긴다"는 가정이 깨진 사례다. 원인 소유 규칙(`.design-chat-preview`, `button.small-label`, `#design-attach/#design-send/#design-stop`)에서 특이도나 최소 높이를 고쳤고 브라우저 실측은 하지 않았다고 자료는 적는다 ([[console-chat-thread]]).
+- **L14067.0 — DOM 소유 위치를 옮기면 그 노드를 겨냥한 반응형 규칙도 옮긴다.** 답 메타가 `.design-bubble-meta [data-fold-content]`로 이동했는데 휴대폰 한 줄 가로 스크롤 규칙이 옛 선택자에 남아 줄바꿈되었다. `38-design.css`의 휴대폰 규칙을 새 상세 줄에 연결했다.
+- **L14130.0 — 표시 결정에는 그 표시를 약속한 모든 상태를 넣는다.** `30-send.js`의 `paintSend`가 작성값만 보고 보내기/중지를 정해, 첫 Esc의 중지 강조가 숨은 버튼에 적용되었다. 예고 상태(`stopPress`)를 같은 결정에 넣고 전환 시 포커스도 이었다.
+- **L14151.0 / L14151.1 / L14151.2 — 비동기 작성값과 전송 잠금은 요청 수명이 소유한다.** 비활성 대화의 거절 복원이 처리 중인 첨부 저장을 못 보고 내용을 잃었고(`queueFiles`가 후행 저장을 기다리지 않음), 전송 잠금이 editor 교체로 초기화되는 bool이라 복원·화면 전환으로 우회되었으며, 미확인과 확정 거절이 같은 아이콘이었다. 저장 완료까지 `jobs`·`pendingFiles`를 유지하고, 잠금은 `requests` Map의 `sending`·`uncertain`으로 옮기며, rejected는 `alert`·uncertain은 `triangle`로 구별했다 ([[console-chat-thread]]).
+- **L14238.0 — 고정 배치는 가시 영역 바닥이 입력부 바닥이라는 가정을 확인한다.** 휴대폰에서 textarea blur 뒤 셸이 내비를 흐름에 되돌려 docked 패널과 입력 줄 사이에 띠가 생겼다. `24-models.js`의 `syncDock`이 내비의 실제 높이를 `--dock-offset`으로 반영한다 ([[console-chat-composer]]).
 - **L13508.0 — flex 자식의 min-content가 부모 하한이 된다.** 모델 도구의 일반 flex min-content가 긴 모델 이름의 intrinsic 폭을 부모 하한으로 올려 모델 버튼 축소를 막았다. 부모 하한만 0으로 바꾸는 임시 수정은 자식의 최소 폭을 외부 flex 배분에 전달하지 못해 버렸고, 소유 지점인 모델 도구 내부에 최소 80px grid 트랙을 두는 방식으로 고쳤다고 자료는 적는다. 지금의 입력부는 별도 설정 줄과 `.design-model-tools`가 없는 구성이라(`console.css.d/38-design.css`에서 검색되지 않음) 이 CSS 자체는 남아 있지 않다. 원리, 즉 최소 폭은 내부 overflow가 아니라 바깥 폭 배분 단계에서 보장해야 한다는 점만 유효하다.

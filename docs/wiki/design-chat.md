@@ -35,6 +35,16 @@ description: 설계 대화(designer)의 저장 모델, 초안·결정 카드·�
 
 정지는 언어와 무관하게 같은 취소 경로(`DesignTurnStopped` 표식)를 따른다. 실행 중인 대화 삭제는 거부된다(`ErrDesignChatRunning`). 엔진 교체 대기 중에도 설계 턴은 시작한다. 사람이 기다리는 대화이기 때문이다 ([[engine-process]]).
 
+`chat-bubbles` Goal 이후의 대기열 규칙은 이렇다 (화면은 [[console-chat-thread]]).
+
+- **중지는 그 답만 멈춘다.** `core/store/design_stops.go`의 `StopDesignTurn`은 턴을 `done`+`DesignTurnStopped`로 끝내고 `queue_paused`를 건드리지 않는다. 그래서 대기·끼어들기 글은 그대로 남고 run 정리 뒤 디스패치 우선순위(`designDispatchCandidate`: 열린 run → answer → steer → ready → queued → review/revise 순)대로 다음 글이 간다. 실패로 끝난 턴을 기록하는 경로(`core/store/design_chats.go`의 실패 기록 뒤 `pauseDesignQueue`)와 `PauseDesignQueue`는 여전히 큐를 멈추고 미실행 steer를 queued로 돌린다. 실패 경로의 멈춤은 이 Goal에서 바꾸지 않았다(`docs/design/chat-bubbles.md` §10).
+- **끼어들기 되돌리기(hold)**: `Store.HoldDesignQueue`가 `changeDesignQueue`의 `hold` 동작으로, run에 묶이지 않은 미실행 `steer`를 `queued`로 바꾸고 `edit_version`을 올린다. 같은 직전 version의 재요청은 현재 결과를 주고(`designQueueRepeated`), queued·ready·running이나 실행에 묶인 대상은 `ErrDesignQueueChanged`다. 미실행 steer의 `edit`·`cancel`도 `checkDesignQueue`가 받는다. HTTP는 `POST /design/queue/hold {chat, turn, edit_version}`(`cmd/theora/console_design_delivery.go`, 쓰기 경로 목록은 `console_write.go`)이고 처리 뒤 `wakeEngine`을 부른다(같은 핸들러, 다른 큐 동작과 공통). 끼어들기 경계 판정(`designSteerQuery`)은 매번 다시 읽으므로 되돌린 글은 끼어들지 않고 고친 글은 고친 내용으로 claim된다.
+- **취소한 글은 숨긴다**: 화면은 `cancelled` 턴을 그리지 않고 문맥에도 없다. 모델에 닿기 전 글만 고칠 수 있고 이미 도착한 글은 고치지 않는다.
+
+## 대화 목록 미리보기
+
+`GET /api/design` 행은 `preview`·`preview_mine`을 싣는다. 원료는 `core/store/design_chats.go`의 `designChatPreviewColumns`가 `DesignChats` 질의 한 번에 읽는다. 마지막 **비취소** 턴(id 내림차순 첫 행)의 답, 없으면 오류, 그것도 없으면 사용자 글의 앞 1,000자와, 답·오류가 없는 내 글인지 여부다(`DesignChat.Preview`, `PreviewMine`). `cmd/theora/console_design.go`의 `designListPreview`가 한 줄로 다듬는다. 줄머리 인용·제목·목록·번호 표시와 `*`·`_`·백틱을 지우고 공백을 접은 뒤 코드 블록 시작 줄(백틱 세 개 또는 `~~~` 펜스)을 건너뛰고 첫 글 줄을 취하며, 80 rune을 넘으면 80 rune + `…`다. 접두 제거와 공백 정규화를 코드 표식 검사보다 먼저 해야 인용·목록 안의 코드 블록 시작 줄이 본문으로 뽑히지 않는다(L13770.0). 외부 출처 프로젝트도 같은 변환을 쓴다(`consoleDesignList`).
+
 ## 넘김 대화와 자동 지시 (handover-autosend)
 
 Maestro가 사람에게 넘긴 Task마다 UI 감시가 전용 생성 함수 `AddHandoverChat`(`core/store/assistant.go`)로 넘김 대화를 연다. 첫 입력은 엔진 고정 글이며 근거 자료(`handover.md`)는 첨부로만 싣는다. `handover:`·`forward:` request id는 전용 함수만 만들 수 있고 일반 입력 경로는 거부한다.

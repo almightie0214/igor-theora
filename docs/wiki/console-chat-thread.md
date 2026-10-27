@@ -1,0 +1,55 @@
+---
+description: 설계 대화 화면의 텔레그램식 말풍선 본문, 답 아래 카드, 대기 글 버튼과 상태 아이콘, 요청별 보내기 기록, 두 줄 대화 목록 행의 현재 구조와 이유
+---
+
+# 대화 본문: 말풍선·카드·대기 글·보내기 기록·목록 행
+
+`chat-bubbles` Goal(`docs/design/chat-bubbles.md`)이 만든 대화 화면의 현재 구조다. 정본은 `docs/core/design/20-design-chat.md` §20.8–§20.10, 모양은 `docs/core/ui-design-standard.md`다. 입력 줄과 모델 선택창은 [[console-chat-composer]], 서버가 주는 값과 대기열 규칙은 [[design-chat]], 번들 구조는 [[console-ui]]를 본다. 설계의 목표와 코드 사실을 구별하기 위해 아래는 `cmd/theora/console/design.js.d/`와 `console.css.d/38-design.css`를 읽고 확인한 것만 적는다. 폭·색·px는 자동 단언하지 않으며([[gate-and-quality-rules]]), 이 위키는 실제 브라우저 관찰을 하지 않았다.
+
+## 말풍선 본문
+
+`00-templates.js`의 `thread`가 턴마다 `article[data-thread-turn]`을 그리고 `turnRequest`(내 글), `answerBubble`(답), 작업 기록 카드, 승인·결정 카드를 이어 붙인다.
+
+- 내 글은 오른쪽 `.design-user > .design-bubble.mine`, 답은 왼쪽 `.design-answer > (사진) + .design-answer-column`이다. 답 열 안 순서는 `.design-bubble.theirs` → 작업 기록 카드 `.design-turn-card[data-progress]` → `V.assistantTurn`(승인) → `decisionCard`(결정)다. 답이 없으면 말풍선 없이 카드만 둔다. 말풍선과 카드를 나눈 이유는 진행 줄·승인·결정이 답 본문과 한 흐름에 섞여 있던 것을 분리하려는 것이다.
+- 폭은 `38-design.css`에서 내 글 85%, 답 열 85%이고, 689px 미만 휴대폰에서는 답 열이 95%(`flex-basis`)이며 비서 사진은 숨는다. 표·그림·코드는 말풍선 안에서 가로 스크롤한다.
+- 시각은 말풍선 안 오른쪽 아래다. 내 글의 시각은 펼침 없는 `<time>`, 답의 시각은 `button.design-fold`(`aria-expanded`)이며 누르면 모델·소요·토큰이 시각 위에 펼쳐진다. 펼침은 `14-draw.js`의 `applyFolds`가 `turn:<id>` 키로 관리하며, 이 키는 폭과 무관하게 적용되고 다른 fold 키는 좁은 화면에서만 버튼이 생긴다. 휴대폰에서는 펼친 상세 줄을 한 줄 가로 스크롤로 둔다(`38-design.css`의 휴대폰 규칙).
+- `cancelled` 턴은 `thread`가 걸러서 그리지 않고 날짜 구분선에서도 빠진다.
+- 색은 테마 부분 `chat-message`(이름은 `내 말풍선`, id 유지)와 `chat-answer`(기본 `--bg-sub`)다(`console.css.d/01-parts.css`의 `--p-chat-answer-bg`, `theme.js` 부분 표·샘플).
+
+## 대기 글: 버튼 줄과 상태 아이콘
+
+글자 상태("반영됨" 등)와 입력창 위 안내 줄(`#design-timing`·`#design-delivery-note`)은 없다. 대신:
+
+- **상태 아이콘**: `26-files.js`의 `paintQueue`가 내 말풍선의 `[data-delivery]` 자리에 아이콘 하나를 둔다. ready·running은 spinner(`반영 중`), 반영됐거나 done·steered면 `checkcheck`(`반영됨`)이고 queued·steer·cancelled에는 없다. `role="img"`와 접근 이름을 가진다. 답한 결정 카드의 메타도 같은 자리를 쓴다.
+- **버튼 줄**: queued·steer 말풍선 아래 `.design-queue-actions`에 테두리 없는 글자 버튼 `toggle`·`edit`·`cancel`이 있다. queued의 첫 버튼은 `끼어들기`(`/design/queue/now`), steer면 `끼어들기 취소`(`/design/queue/hold`)다. 큐가 멈췄거나(`queue_paused`) 응답 중이 아닌 queued는 첫 버튼이 `지금 보내기`이고 줄을 늘 보인다(`paintQueueActions`의 `always`). `수정`은 `editQueue`가 글·첨부를 작성창에 올려 `/design/queue/edit`로 보내며, 수정 중에는 입력 상자 안 ✕(`#design-edit-cancel`)와 대상 말풍선 `data-editing`이 표시된다. `queueAction`이 요청을 보내고 409면 다시 읽는다.
+- **보이기**: 정밀 포인터는 hover·`:focus-within`에서 opacity로 드러내고, 터치(`(hover: none), (pointer: coarse)`)에서는 말풍선이 `button`(`aria-expanded`, `대기 메시지 동작`)이 되어 누름·Enter·Space로 펼치며 다른 곳 누름·Esc로 접는다(`closeQueueActions`, `queueEscape`). 펼침은 `queue:<id>` 키로 다시 그려도 남는다.
+- **보내기/중지 단일 자리**: `30-send.js`의 `paintSend`가 보내기와 중지를 같은 자리에서 번갈아 보인다. 정리 중(`stopWaiting`)에는 중지가 spinner·`disabled`·`aria-busy`·`생성 정리 중`이다. 첫 Esc는 중지를 1초 `design-stop-armed`로 강조하고 숨긴 `#design-stop-status`가 `한 번 더 누르면 중지`를 읽는다. 강조는 중지가 실제로 보일 때만 의미가 있으므로 `stopPress`를 보내기 표시 결정에 포함한다(L14130.0). 결정 카드를 기다리는 동안 입력·첨부·보내기가 잠기고 placeholder가 `결정 카드에 먼저 답하세요`다.
+
+응답 중 보내기는 `mode:queue`, 큐가 멈춘 대화의 보내기는 `steer`다(`send`의 `mode` 계산). 서버 쪽 hold·중지 규칙은 [[design-chat]]에 있다.
+
+## 보내는 중·미확인·거절 기록
+
+보낼 때 글·첨부는 그 요청의 **보내기 기록**으로 옮겨 가고 입력칸은 비며, 그 뒤 쓴 글은 내용이 같아도 새 작성값이다. 이전에는 수용 때 내용을 비교해 작성값을 지워 입력칸을 먼저 비우면 다음 글을 잃을 수 있었다.
+
+- **저장**: `10-compose.js`의 IndexedDB `theora-design`/`compose` 저장소에 작성값과 다른 키 `send:<작성 키>:<request_id>`로 요청마다 하나다(`sendKey`, `saveRequest`, `deleteRequest`). 값은 `{state:'sending'|'uncertain'|'rejected', source, chat, payload, files, reason, at}`다. 화면 메모리는 request_id별 `requests` Map이고 `localRequests()`가 `at` 순으로 돌려준다. `loadRequests`가 `send:<키>:` 접두 범위를 읽어 새로고침·새 controller 뒤에도 복원하며 `sending`은 `uncertain`으로 바뀐다. 상세에 같은 `request_id` 턴이 이미 있으면 `reconcileRequests`가 그 기록만 지운다.
+- **전송**: `30-send.js`의 `send`가 기록을 만들고 `transmit`이 POST한다. 대기 글 수정(`sendEdit`)은 기록·말풍선 없이 기존 경로다.
+  - 200: 그 요청 기록만 지우고(`acceptedCompose`→`deleteRequest`) 서버 턴으로 바꾼다. 새 대화(chat 0)였다면 같은 editor가 아직 그 대화를 볼 때만 출처와 키를 새 id로 옮긴다.
+  - 5xx·연결 오류: `uncertain`. 말풍선의 `triangle` 아이콘 버튼을 누르면 같은 request_id·payload·출처로 다시 보낸다. 미확인 기록이 있는 동안 보내기는 비활성이고 접근 이름이 `앞 메시지의 전송 결과를 먼저 확인하세요`다(`uncertainSend`, `pendingSend`).
+  - 4xx: 입력칸이 비어 있으면 `restoreRequest`가 글·첨부를 입력칸에 되돌리고 이유를 오류 줄에 보인다. 아니면 `rejected`로 남아 `alert` 아이콘의 `보내지 못함` 말풍선이 된다. 보내기는 막지 않고, 여러 개가 함께 남을 수 있으며 각각 입력칸이 비었을 때만 따로 되돌린다.
+- **미확인과 거절은 다른 아이콘**: `localBubble`이 rejected에는 `alert`, uncertain에는 `triangle`을 쓴다(L14151.2).
+
+리뷰에서 확인된 소유 경계(상세는 [[review-lessons]]): 잠금은 editor 교체로 초기화되는 bool이 아니라 `requests` Map의 `sending`·`uncertain`이 가진다. 첨부 디코딩이 끝나기 전에 후행 저장이 예약만 되면 거절 복원이 작성값을 놓치므로 `26-files.js`의 `queueFiles`가 저장을 기다리고 `saveCompose`가 Promise를 돌려준다.
+
+## 두 줄 대화 목록 행
+
+`chatGroup`의 링크는 두 줄이다. 첫 줄은 보조기기에서 숨긴 첫 글자 원(`span.design-chat-initial`, `data-tone` 0–5)·제목·`<time>`·상태 아이콘(`chatBadge`)·읽지 않은 수·Telegram 배지이고, 둘째 줄은 `small.design-chat-preview`다(`preview_mine`이면 `나: ` 접두). 그룹·더 보기·행 메뉴 `row-actions`는 이전 그대로다.
+
+- `data-tone`은 `chatTone(project, id)`의 고정 해시를 6으로 나눈 값이라 같은 대화는 늘 같은 색이다. 색은 테마 부분 `chat-initial`(`--p-chat-initial-bg`, 기본 `--accent`)의 색상을 `tone*60`도 돌린 값이다(`38-design.css`의 `.design-chat-initial`).
+- 시각 `chatTime(updated_at)`: 오늘 `HH:MM`, 올해 `MM-DD`, 그 밖 `YYYY-MM-DD`이고 전체 시각은 `title`·`data-tip`이다. 상대 시간을 쓰는 일반 원칙의 예외로 UI 기준 문서에 적혀 있다.
+- 빈 미리보기여도 갱신 시각의 44px 터치 영역이 행 아래에서 잘리지 않도록 `.design-chat-preview`에 한 줄 최소 높이를 둔다(L14016.0).
+- 미리보기 문자열은 서버가 만든다. 원료 조회는 `core/store/design_chats.go`의 `designChatPreviewColumns`, 다듬기는 `cmd/theora/console_design.go`의 `designListPreview`다([[design-chat]]).
+
+## 주의할 CSS 의존
+
+- 같은 속성을 여러 규칙이 다루는 곳에서는 선택자 특이도가 실제로 이기는지 확인해야 했다. 대기 버튼의 `border:0`은 `button.small-label`로, 입력 줄 원형 버튼의 모서리는 `#design-attach/#design-send/#design-stop` ID 선택자로 올렸다(L14135.0, L14211.0). 같은 클래스를 쓰는 형제 버튼이 한 규칙으로 함께 고쳐진다.
+- 휴대폰 모델 패널이 열렸을 때의 여백 규칙은 [[console-chat-composer]]에 있다.

@@ -1,5 +1,5 @@
 ---
-description: 이 위키 구축 시점에 반영한 최근 17개 Goal이 무엇을 바꿨는지, 어느 코드와 페이지에서 확인하는지 한눈에 보는 표
+description: 이 위키에 반영한 최근 Goal들이 무엇을 바꿨는지, 어느 코드와 페이지에서 확인하는지 한눈에 보는 표
 ---
 
 # 최근 Goal 결과 표
@@ -8,6 +8,7 @@ description: 이 위키 구축 시점에 반영한 최근 17개 Goal이 무엇�
 
 | Goal | 현재 결과 | 확인한 코드 | 자세히 |
 | --- | --- | --- | --- |
+| `chat-bubbles` (`queue-hold`, `chat-preview`, `list-rows`, `bubble-thread`, `queue-actions`, `send-retry`, `compose-line`, `phone-panel`, `goal-review`) | 설계 대화가 텔레그램식 말풍선(내 글 오른쪽·답 왼쪽, 카드는 답 아래), 아이콘 상태, 대기 글 버튼(끼어들기 토글·수정·취소), 요청별 보내기 기록, `[+][입력·모델][보내기]` 입력 줄과 휴대폰 모델 패널, 미리보기 두 줄 목록 행이 되었다. 중지는 그 답만 멈춘다 | `design.js.d/00-templates.js`, `10-compose.js`, `26-files.js`, `30-send.js`, `24-models.js`, `38-design.css`, `core/store/design_delivery.go`, `design_stops.go`, `design_chats.go`, `cmd/theora/console_design.go` | [[console-chat-thread]], [[console-chat-composer]], [[design-chat]] |
 | `console-trim` (`start-unblocks`, `board-trim`, `compose-row`, `goal-review`) | 막힌 Task는 `restart` 실행 동작 하나(`다시 시작`)로 막힘을 풀고 시작한다. 보드 동작 열은 68px·비저장, 정밀 포인터 본문 오른쪽 여백 4px. 대화 모델 버튼은 `모델 · 강도`, 추론 슬라이더는 모델 선택창 안 | `core/store/execution.go`, `console_execution.go`, `16-board.js`, `04-execution.js`, `table.js`, `30-models.css`, `24-models.js` | [[console-board-and-detail]], [[console-chat-composer]] |
 | `thin-window-icons` (`thin-icons`) | 창 버튼 4종과 `panel` 아이콘만 `stroke-width` 1.5, 창 닫기는 전용 `close` 아이콘 | `views.js.d/04-icons.js` | [[console-ui]] |
 | `project-wiki` (`librarian-role`, `wiki-commit`, `wiki-run`, `wiki-publish`, `wiki-read`, `goal-review`) | `docs/wiki/` 위키를 사서 역할이 Goal done마다 갱신하고 엔진이 `Wiki` commit으로 게시, 다섯 역할이 목차를 읽는다 | `core/agent/wiki.go`, `core/engine/wiki.go`, `wiki_publish.go`, `core/gitops/wiki.go`, `roles/librarian/` | [[project-wiki]] |
@@ -28,6 +29,7 @@ description: 이 위키 구축 시점에 반영한 최근 17개 Goal이 무엇�
 
 ## 읽을 때 주의
 
-- `console-trim`의 `compose-row`가 만든 "설정 줄 한 줄" 규칙은 현재 레이아웃(설정 줄 없음)으로 대체된 것으로 읽는다. 어느 변경이 그랬는지 확인하지 못했다 ([[console-chat-composer]]).
+- `console-trim`의 `compose-row`가 만든 "설정 줄 한 줄" 규칙은 `chat-bubbles`의 `compose-line`이 설정 줄을 없애면서 대체되었다 ([[console-chat-composer]]).
+- `chat-bubbles`의 실제 브라우저 화면 검수와 실기기 확인은 설계상 착륙 뒤 운영자·사용자 몫이다. 이 위키는 그 결과를 확인하지 못했다.
 - README의 일부 서술(역할 기본값 등)은 이 표의 Goal들보다 오래됐을 수 있다. 코드와 DESIGN이 맞다 ([[config-and-home]]).
 - 리뷰에서 나온 교훈은 [[review-lessons]]에 있다.
