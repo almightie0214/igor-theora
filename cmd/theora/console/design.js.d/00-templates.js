@@ -33,6 +33,11 @@ function attachments(items,source) {
   return a.mime==='image/png'||a.mime==='image/jpeg'?`<button type="button" class="design-file" data-photo-id="${V.esc(a.id)}" aria-label="${V.esc(t('사진 보기')+' · '+a.name)}"><img src="${path}" alt="" height="96">${label}</button>`:`<a class="design-file" href="${path}" target="_blank" rel="noopener">${label}</a>`;
  }).join('');
 }
+const isPhoto=a=>a.mime==='image/png'||a.mime==='image/jpeg';
+function localFileLabel(a,i,attr) {
+ const label=`<span data-user>${V.esc(a.name)} · ${size(a.bytes.length)}</span>`;
+ return isPhoto(a)?`<button type="button" ${attr}="${i}" aria-label="${V.esc(t('사진 보기')+' · '+a.name)}">${label}</button>`:label;
+}
 function composer() {
  return `<span id="design-stop-status" class="design-sr" role="status"></span><div id="design-project-line" hidden></div><div id="design-files" class="design-files"></div><div class="design-compose-row"><button id="design-attach" class="icon-btn" aria-label="${t("파일 첨부")}" data-tip="${t("파일 첨부")}">${V.icons.plus}</button><div class="design-compose"><button id="design-edit-cancel" class="icon-btn" aria-label="${t('수정 닫기')}" data-tip="${t('수정 닫기')}" hidden>${V.icons.x}</button><textarea id="design-text" rows="1" aria-label="${t("메시지 (32 KiB)")}"></textarea><button id="design-model" aria-label="${t("모델")}" aria-haspopup="listbox" aria-expanded="false" aria-controls="design-model-menu" popovertarget="design-model-menu"></button><input id="design-effort" type="hidden"></div><div id="design-action" role="group"><span id="design-context-read" tabindex="0"></span><button id="design-send" class="icon-btn btn-accent" aria-label="${t("보내기 (Ctrl+Enter)")}" aria-describedby="design-context-read" data-tip="${t("보내기 (Ctrl+Enter)")}" hidden>${V.icons.send}</button><button id="design-stop" class="icon-btn btn-accent" aria-label="${t("중지")}" aria-describedby="design-context-read" data-tip="${t("중지")}" hidden>${V.icons.square}</button></div></div>
 <input id="design-file-input" type="file" multiple accept="${accept}" hidden>
@@ -175,7 +180,7 @@ function localBubble(r) {
  const id=V.esc(r.payload.request_id),busy=r.state==='sending';
  const label=busy?t('보내는 중'):r.state==='uncertain'?t('전송 결과 미확인 · 눌러서 다시 확인'):t('보내지 못함 · 눌러서 입력칸으로 되돌리기');
  const icon=busy?`<span class="design-delivery-icon spinner" role="img" tabindex="0" aria-label="${label}" title="${label}" data-tip="${label}">${V.icons.spinner}</span>`:`<button class="icon-btn design-local-action" data-local-action="${id}" aria-label="${label}" aria-description="${V.esc(r.reason||'')}" title="${V.esc(label+(r.reason?' · '+r.reason:''))}" data-tip="${V.esc(label+(r.reason?' · '+r.reason:''))}">${V.icons[r.state==='rejected'?'alert':'triangle']}</button>`;
- return `<div class="design-user" data-local="${id}" data-state="${r.state}"><div class="design-bubble mine"><p data-user class="design-message">${V.esc(r.payload.text)}</p><div class="design-files">${r.files.map(f=>`<span class="design-file"><span data-user>${V.esc(f.name)} · ${size(f.bytes.length)}</span></span>`).join('')}</div><div class="design-bubble-meta">${timeMark(r.at)}${icon}</div></div></div>`;
+ return `<div class="design-user" data-local="${id}" data-state="${r.state}"><div class="design-bubble mine"><p data-user class="design-message">${V.esc(r.payload.text)}</p><div class="design-files">${r.files.map((f,i)=>`<span class="design-file">${localFileLabel(f,i,'data-local-photo')}</span>`).join('')}</div><div class="design-bubble-meta">${timeMark(r.at)}${icon}</div></div></div>`;
 }
 function inputPanel() {
  return `${composer()}<p id="design-error" class="error-text" role="alert"></p>`;
