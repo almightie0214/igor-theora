@@ -52,6 +52,8 @@ function goalSections(d,goals,all,matches,key='@finished') {
 }
 Object.assign(state,{priorityPanel:false});
 try {state.priorityPanel=localStorage.getItem('priorityPanel')==='on';}catch{}
+// The right side belongs to whoever opened last, so an open Task detail hides the priority panel.
+function priorityPanelShown() {return screen==='tasks' && state.priorityPanel && !state.selected;}
 function priorityItems(project) {
  return (sourceViews.get(project)?.goals||[]).filter(g=>!['done','closed'].includes(g.status) && !g.id.startsWith('theora-') && g.priority>0).sort((a,b)=>a.priority-b.priority);
 }
@@ -77,12 +79,15 @@ function priorityFocus(focus) {
  (row||$('priority-title'))?.focus({preventScroll:true});
 }
 function togglePriorityPanel() {
- state.priorityPanel=!state.priorityPanel;remember('priorityPanel',state.priorityPanel?'on':'off');
- if(!state.priorityPanel)$('page-detail').classList.remove('expanded');
+ // A press takes the right side: an open Task detail closes, and the panel is on unless it already was.
+ const open=!priorityPanelShown();
+ state.priorityPanel=open;remember('priorityPanel',open?'on':'off');
  if($('toolbar-menu').matches(':popover-open'))$('toolbar-menu').hidePopover();
+ if(open && state.selected)closeTaskDetail();
+ if(!open)$('page-detail').classList.remove('expanded');
  boardTools();
- if(state.priorityPanel && !state.selected)$('priority-title')?.focus({preventScroll:true});
- else if(!state.priorityPanel) {
+ if(open && !state.selected)$('priority-title')?.focus({preventScroll:true});
+ else if(!open) {
   const toggle=document.querySelector('[data-priority-panel]');
   (toggle?.checkVisibility()?toggle:$('toolbar-more')).focus({preventScroll:true});
  }
