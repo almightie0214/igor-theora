@@ -14,7 +14,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 
 ## 실행과 프로세스
 
-- [[task-lifecycle]] — 상태 전이, 단계, 재진입, 스케줄러
+- [[task-lifecycle]] — 상태 전이, 단계, 재진입, 스케줄러와 빈자리 배정(선점 없음)
 - [[engine-process]] — 감독 부모/엔진 자식/UI, wake, 재빌드와 안전한 교체, 설정 판본
 - [[roles-and-agent-loop]] — 여덟 설정 역할과 designer·cause, 계약 조립, 모델 루프, 캐시 유지
 - [[gate-and-quality-rules]] — gate 정의와 이 저장소의 검사, 코드 규모·구조 상한, 테스트 계약 규칙
