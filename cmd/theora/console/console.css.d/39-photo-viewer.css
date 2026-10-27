@@ -5,6 +5,8 @@ dialog.design-photo-viewer[open]{width:calc(var(--surface-width) - 16px);height:
 .design-photo-viewer .photo-count,.design-photo-viewer .photo-close{flex:none}
 .design-photo-viewer .photo-stage{display:flex;align-items:center;min-height:0;flex:1;gap:8px}
 .design-photo-viewer .photo-prev,.design-photo-viewer .photo-next{flex:none}
+.design-photo-viewer .photo-prev svg{transform:rotate(90deg)}
+.design-photo-viewer .photo-next svg{transform:rotate(-90deg)}
 .design-photo-viewer .photo-image{display:flex;align-items:center;justify-content:center;position:relative;min-width:0;min-height:0;height:100%;flex:1}
 .design-photo-viewer canvas{display:block;max-width:100%;max-height:100%}
 .design-photo-viewer canvas[hidden]{display:none}
