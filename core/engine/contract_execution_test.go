@@ -261,10 +261,11 @@ func executionSQL(t *testing.T, f *fixture, query string, args ...any) {
 }
 
 type slotBook struct {
-	mu          sync.Mutex
-	limit, used int
-	deny        bool
-	afterTake   func()
+	mu           sync.Mutex
+	limit, used  int
+	taken, given int
+	deny         bool
+	afterTake    func()
 }
 
 func (s *slotBook) Available() int { return s.limit }
@@ -275,40 +276,22 @@ func (s *slotBook) Take(n int) bool {
 		return false
 	}
 	s.used += n
+	s.taken += n
 	if s.afterTake != nil {
 		s.afterTake()
 	}
 	return true
 }
-func (s *slotBook) Give(n int) { s.mu.Lock(); defer s.mu.Unlock(); s.used -= n }
+func (s *slotBook) Give(n int) { s.mu.Lock(); defer s.mu.Unlock(); s.used -= n; s.given += n }
+func (s *slotBook) totals() (int, int, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.used, s.taken, s.given
+}
 func (s *slotBook) count() int { s.mu.Lock(); defer s.mu.Unlock(); return s.used }
 
 func caseSharedSlotReservations(t *testing.T) {
-	t.Run("shared availability drives priority yield", func(t *testing.T) {
-		f := newFixture(t, oneTask(), nil)
-		addExecutionGoal(t, f, "high", controlTasks("high"), nil)
-		activateExecution(t, f)
-		selectExecution(t, f, "goal", "start", "g1")
-		book := &slotBook{limit: 1}
-		f.e.deps.Slots = book
-		low, _ := holdControlTask(f, "t1")
-		high, _ := holdControlTask(f, "high")
-		f.tick()
-		awaitSignal(t, f.waitCtx, low)
-		j := f.e.active[taskKey{"g1", "t1"}]
-		selectExecution(t, f, "goal", "start", "high")
-		setSchedulingPriority(t, f, []string{"high"})
-		f.tick()
-		if !j.userStop {
-			t.Fatal("priority ignored shared availability")
-		}
-		awaitAttempt(f, j)
-		f.tick()
-		awaitSignal(t, f.waitCtx, high)
-		if book.count() != 1 || f.task("t1").Status != graph.Paused {
-			t.Fatal("shared priority admission", book.count(), f.task("t1"))
-		}
-	})
+	t.Run("shared limit converges after natural completion", testSharedConvergence)
 	t.Run("pair denied atomically and returned on finish", func(t *testing.T) {
 		f := newCompareFixture(t, "t1", "t2")
 		book := &slotBook{limit: 2, deny: true}
@@ -500,5 +483,52 @@ func checkProjectLeave(t *testing.T, run bool) {
 	f.tick()
 	if len(f.runs("t1")) != before {
 		t.Fatal("left project admitted work")
+	}
+}
+
+func testSharedConvergence(t *testing.T) {
+	f := newFixture(t, controlTasks("a", "b"), nil)
+	activateExecution(t, f)
+	selectExecution(t, f, "goal", "start", "g1")
+	book := &slotBook{limit: 2}
+	f.e.deps.Slots = book
+	a, releaseA := holdVacant(f, "a")
+	b, releaseB := holdVacant(f, "b")
+	f.tick()
+	ctxA, ctxB := awaitSignal(t, f.waitCtx, a), awaitSignal(t, f.waitCtx, b)
+	book.limit = 1
+	addExecutionGoal(t, f, "high", controlTasks("high"), nil)
+	selectExecution(t, f, "goal", "start", "high")
+	setSchedulingPriority(t, f, []string{"high"})
+	high, releaseHigh := holdVacant(f, "high")
+	f.tick()
+	checkVacantWorker(t, f, "g1", "a", ctxA)
+	checkVacantWorker(t, f, "g1", "b", ctxB)
+	if used, taken, given := book.totals(); used != 2 || taken != 2 || given != 0 {
+		t.Fatal("slots changed", used, taken, given)
+	}
+	j := f.e.active[taskKey{"g1", "a"}]
+	releaseA <- struct{}{}
+	awaitAttempt(f, j)
+	f.tick()
+	checkVacantWorker(t, f, "g1", "b", ctxB)
+	if used, taken, given := book.totals(); used != 1 || taken != 2 || given != 1 || len(f.e.active) != 1 {
+		t.Fatal("equal limit admitted work", used, taken, given)
+	}
+	j = f.e.active[taskKey{"g1", "b"}]
+	releaseB <- struct{}{}
+	awaitAttempt(f, j)
+	f.tick()
+	highCtx := awaitSignal(t, f.waitCtx, high)
+	checkVacantWorker(t, f, "high", "high", highCtx)
+	if used, taken, given := book.totals(); used != 1 || taken != 3 || given != 2 {
+		t.Fatal("wrong slot accounting", used, taken, given)
+	}
+	j = f.e.active[taskKey{"high", "high"}]
+	releaseHigh <- struct{}{}
+	awaitAttempt(f, j)
+	f.tick()
+	if used, taken, given := book.totals(); used != 0 || taken != 3 || given != 3 {
+		t.Fatal("slot not returned", used, taken, given)
 	}
 }

@@ -240,7 +240,6 @@ type outcome struct {
 	err   error
 }
 type job struct {
-	started     time.Time
 	task        graph.Task
 	cancel      context.CancelFunc
 	done        chan outcome
@@ -344,8 +343,6 @@ type Engine struct {
 	beforeAttempt func()
 	// Test hook after a model stage observes missing setup, before waiting for settings.
 	afterSetupWait func()
-	// Test hook after priority planning and before durable revalidation.
-	beforePriorityPause func()
 }
 
 // The slot inventory is shared by collection, shutdown and safe binary switching.

@@ -117,11 +117,12 @@ func (e *Engine) admit(ctx context.Context) error {
 	if e.deps.Slots != nil {
 		limit = e.deps.Slots.Available()
 	}
-	plan, err := e.ready(ctx, ready, candidates, occupied, limit, limits.SharedPaths)
+	slots := max(0, limit-len(occupied))
+	selected, err := e.ready(ctx, ready, candidates, occupied, slots, limits.SharedPaths)
 	if err != nil {
 		return err
 	}
-	return e.startCandidates(ctx, ready, plan.Start, plan.Slots)
+	return e.startCandidates(ctx, ready, selected, slots)
 }
 
 // Admits the non-Task roles before the Task occupancy snapshot.
@@ -159,27 +160,21 @@ func touchWaitsAfterAdmit(candidates []graph.TaskRef, occupied []graph.Task, sta
 	return graph.TouchWaits(waiting, active, shared)
 }
 
-// Replan without rejected Goals before reserving touches or yielding occupied slots.
-func (e *Engine) ready(ctx context.Context, ready, candidates []graph.TaskRef, occupied []graph.Task, limit int, shared []string) (graph.AdmissionPlan, error) {
+// Recompute startable work when a Goal's design cannot be confirmed.
+func (e *Engine) ready(ctx context.Context, ready, candidates []graph.TaskRef, occupied []graph.Task, slots int, shared []string) ([]graph.TaskRef, error) {
 	checked := map[string]bool{}
 	for {
-		e.stageMu.Lock()
-		plan := e.admissionPlan(candidates, occupied, limit, shared)
-		selected, id := designSelection(ready, plan.Start, plan.Slots, checked)
+		selected, id := designSelection(ready, graph.Startable(candidates, occupied, shared), slots, checked)
 		if id == "" {
-			plan.Start = selected
-			plan, err := e.holdAdmission(ctx, plan)
-			e.stageMu.Unlock()
-			return plan, err
+			return selected, nil
 		}
-		e.stageMu.Unlock()
 		goal, err := e.deps.Store.Goal(ctx, id)
 		if err != nil {
-			return graph.AdmissionPlan{}, err
+			return nil, err
 		}
 		valid, err := e.designOnMain(ctx, goal)
 		if err != nil {
-			return graph.AdmissionPlan{}, err
+			return nil, err
 		}
 		checked[id] = true
 		if !valid {
@@ -291,7 +286,7 @@ func (e *Engine) startAdmitted(ctx context.Context, r graph.TaskRef) error {
 	return e.startTask(ctx, task)
 }
 
-// A comparison group has already accepted selection as a unit; ordinary starts and priority holds must recheck it.
+// A comparison group has already accepted selection as a unit; ordinary starts must recheck it.
 func (e *Engine) startEligible(ctx context.Context, r graph.TaskRef, selection bool) (graph.Task, bool, error) {
 	if selection {
 		selected, err := e.executionSelected(ctx, r)
@@ -364,7 +359,7 @@ func (e *Engine) startReady(ctx context.Context, task graph.Task) error {
 
 func (e *Engine) launch(ctx context.Context, task graph.Task, prior *attemptState) {
 	workCtx, cancel := context.WithCancel(ctx)
-	j := &job{task: task, started: e.deps.Clock.Now(), cancel: cancel, done: make(chan outcome, 1)}
+	j := &job{task: task, cancel: cancel, done: make(chan outcome, 1)}
 	e.active[taskKey{task.GoalID, task.ID}] = j
 	a := e.newAttempt(task, prior)
 	a.job = j

@@ -233,7 +233,7 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 	a.runID = id
 	if a.job != nil {
 		a.job.last = attemptRun{id: id, stage: stage, open: true, round: a.round, continuedFrom: a.continuedFrom}
-		// A waiting priority candidate may now be able to borrow this slot.
+		// The switch decision depends on the newly opened implement run.
 		if stage == "implement" {
 			e.Wake()
 		}

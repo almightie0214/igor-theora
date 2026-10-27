@@ -9,19 +9,17 @@ import (
 )
 
 type control struct {
-	execution  bool
-	generation int64
-	groups     map[int][]graph.TaskRef
-	order      map[taskKey]int64
-	seq        map[taskKey]int
-	priority   map[string]int
-	chains     map[string]int
-	mode       string
-	scope      map[taskKey]bool
-	live       map[taskKey]bool
-	continued  map[taskKey]bool
-	stopped    map[string]bool
-	reason     string
+	execution bool
+	order     map[taskKey]int64
+	seq       map[taskKey]int
+	priority  map[string]int
+	chains    map[string]int
+	mode      string
+	scope     map[taskKey]bool
+	live      map[taskKey]bool
+	continued map[taskKey]bool
+	stopped   map[string]bool
+	reason    string
 }
 
 type controlBusy struct {
