@@ -29,7 +29,7 @@
   }
   if(configError)fail(configError);
   const sameChat=chatID===id&&(chatSource===source||!id)&&!entering;
-  if(sameChat&&!id){chatSource=source;if(editor)editor.source=source;bindProject(root,id,options);}
+  if(sameChat&&!id){if(chatSource!==source)closePhoto(false);chatSource=source;if(editor)editor.source=source;bindProject(root,id,options);}
   data=detail;
   for(const turn of data?.turns||[])turn.undo_result=undoResults.get(composeKey(turn.id,source));
   if(accepted?.chat===id&&detail?.turns.some(turn=>turn.id===accepted.turn))accepted=null;

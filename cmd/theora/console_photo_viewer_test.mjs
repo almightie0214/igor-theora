@@ -286,6 +286,38 @@ test('local request photos remain readable while sending and uncertain',async()=
  const after=composeWrites.length;await assertPhoto(view(),'two.jpg','two bytes',2,2);closeView();assert.equal(composeWrites.length,after);assert.equal(s.posted.length,1);
 });
 
+test('new chat source moves close draft and request photos without changing the composer',async t=>{
+ const room={chat:{id:7,title:'새 대화'},drafts:[],turns:[]},pending=deferred(),arrived=deferred();
+ t.after(()=>{decodeGate=null;pending.resolve({status:500,error:'미확인'});delete proto.requestFullscreen;delete document.exitFullscreen;root.replaceChildren();for(const observer of MutationObserver.all)observer.check();});
+ const s=await localRoom(room,async path=>{if(path==='/design/send'){arrived.resolve();return pending.promise;}return {status:200};},0);
+ text().value='보낼 글';text().dispatchEvent({type:'input'});await addFiles(document.getElementById('design-file-input'),mixed(),s.c);
+ const send=document.getElementById('design-send').onclick();await arrived.promise;await flush();
+ const request=s.posted[0].body.request_id,record=structuredClone(composeRecords.get('send:0:'+request));
+ text().value='새 작성 글';text().dispatchEvent({type:'input'});await addFiles(document.getElementById('design-file-input'),[chosen('draft.png','draft','image/png')],s.c);
+ const input=text(),model=document.getElementById('design-model').value;input.selectionStart=1;input.selectionEnd=3;
+ await assertPhoto(draftPhoto(0),'draft.png','draft',1,1);
+ dialog().querySelector('.photo-zoom-in').click();const size=rect(),first=dialog(),image=canvas().drawn;
+ await s.draw();assert.equal(dialog(),first);assert.deepEqual(rect(),size,'같은 출처 갱신은 사진과 확대 유지');
+ const saves=composeWrites.length;await s.move(0,'B');
+ assert.equal(!!dialog(),false,'새 대화 출처 변경은 작성 사진을 닫는다');assert.equal(image.closed,true);
+ assert.equal(text(),input);assert.equal(input.value,'새 작성 글');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,3);
+ assert.equal(document.getElementById('design-model').value,model);assert.equal(draftFiles().children.length,1);
+ assert.equal(composeWrites.length,saves);assert.deepEqual(composeRecords.get('send:0:'+request),record);
+ let finishFull;proto.requestFullscreen=function(){const surface=this;return new Promise(resolve=>{finishFull=()=>{document.fullscreenElement=surface;document.dispatchEvent({type:'fullscreenchange'});resolve();};});};
+ document.exitFullscreen=async()=>{document.fullscreenElement=null;document.dispatchEvent({type:'fullscreenchange'});};
+ const decoded=deferred();decodeGate=decoded.promise;
+ const opener=root.querySelector(`[data-local="${request}"]`).querySelector('[data-local-photo="1"]');opener.click();await flush();
+ const late=images.at(-1),old=dialog();assert.ok(old.open);old.querySelector('.photo-full').click();
+ await s.move(0,'A');assert.equal(!!dialog(),false,'되돌아갈 때 로컬 요청 사진을 닫는다');
+ finishFull();decoded.resolve();decodeGate=null;await flush();
+ assert.equal(document.fullscreenElement,null);assert.equal(late.closed,true);assert.equal(old.isConnected,false);assert.equal(old.querySelector('canvas').drawn,undefined);
+ assert.equal(text(),input);assert.equal(input.value,'새 작성 글');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,3);
+ assert.equal(draftFiles().children.length,1);assert.equal(composeWrites.length,saves);assert.deepEqual(composeRecords.get('send:0:'+request),record);
+ await assertPhoto(draftPhoto(0),'draft.png','draft',1,1);closeView();assert.equal(composeWrites.length,saves);
+ assert.equal(s.posted.length,1);delete proto.requestFullscreen;delete document.exitFullscreen;
+ pending.resolve({status:500,error:'미확인'});await send;await s.c.chatIdle();await flush();
+});
+
 test('first acceptance carries an open request or draft photo into the adopted chat',async()=>{
  for(const kind of ['request','draft']) {
   const room={chat:{id:7,title:'새 대화'},drafts:[],turns:[]},pending=deferred(),arrived=deferred();
