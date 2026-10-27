@@ -746,6 +746,28 @@ func TestSettingsReload(t *testing.T) {
 			}
 		}
 	})
+	t.Run("IdleTimeout", func(t *testing.T) {
+		r, _ := settingsFile(t)
+		for _, tc := range []struct {
+			data string
+			want time.Duration
+			bad  bool
+		}{
+			{`{}`, 30 * time.Minute, false},
+			{`{"tools":{"run_idle_timeout":"45m"}}`, 45 * time.Minute, false},
+			{`{"tools":{"run_idle_timeout":"0s"}}`, 45 * time.Minute, true},
+		} {
+			putSettings(t, r, tc.data)
+			s, _, err := r.reload(context.Background())
+			if tc.bad {
+				if err == nil || r.current.RunIdleTimeout != tc.want {
+					t.Fatalf("invalid reload: current=%v err=%v", r.current.RunIdleTimeout, err)
+				}
+			} else if err != nil || s.RunIdleTimeout != tc.want {
+				t.Fatalf("idle timeout=%v err=%v", s.RunIdleTimeout, err)
+			}
+		}
+	})
 	t.Run("SettingsReloadFileVersions", caseSettingsReloadFileVersions)
 	t.Run("JudgeSnapshot", caseSettingsReloadJudge)
 	t.Run("SettingsReloadInvalidJSON", caseSettingsReloadInvalidJSON)

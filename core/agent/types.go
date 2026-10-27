@@ -161,6 +161,7 @@ type Spec struct {
 	ServiceTier                                       string
 	Limits                                            Limits
 	RunAllow                                          [][]string
+	RunIdleTimeout                                    time.Duration
 	Allowed                                           []string
 	AllowedPath                                       func(rel string) bool
 	Clock                                             Clock

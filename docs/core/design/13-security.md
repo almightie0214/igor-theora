@@ -2,7 +2,7 @@
 
 ### 13.1 신뢰하는 저장소와 실행 권한
 
-Theora는 신뢰하는 저장소에만 쓴다. 파일 도구의 루트 경계와 attempt worktree·엔진 병합은 모델의 파일 접근 및 후보 통합을 제한하지만, Task의 allowlist 명령은 사용자 계정의 OS 권한으로 실행한다. `tools.run_allow`의 argv 접두는 sandbox가 아니다. `go run`·`node`처럼 허용한 명령은 임의 코드를 실행할 수 있다. Task 명령에 OS sandbox·계정 분리는 없다.
+Theora는 신뢰하는 저장소에만 쓴다. 파일 도구의 루트 경계와 attempt worktree·엔진 병합은 모델의 파일 접근 및 후보 통합을 제한하지만, Task 명령은 사용자 계정의 OS 권한으로 실행한다. 직접 위험 Git·gh·theora 호출의 고정 거부는 사고 예방이지 sandbox가 아니다. 실행 파일 이름 변경·별칭·스크립트 내부 호출을 추적하지 않으며 SSH나 로컬 bare 원격으로의 push도 놓칠 수 있다. 공유 ref 변화의 행위자를 추정하거나 자동 원복하지 않는다. Task 명령에 OS sandbox·계정 분리는 없다.
 
 파일 도구는 자기 worktree를 기준으로 절대 경로·상위 이동·경계 밖 링크·Git 메타데이터·Theora 실행 상태 접근을 막는다. implementer의 `{tmp}`는 run마다 따로 만들고 끝에 지우는 같은 루트 경계의 임시 영역이다. 구체적 경로 문법·tool_denied 누적·도구 권한은 [§7.3](07-agent.md)이 소유한다. run은 셸이 아닌 argv로 실행하고 cwd·프로세스 종료는 [§6](06-gate.md), 환경 allowlist는 [§6.6](06-gate.md#66-자식-환경과-임시-자료)을 따른다. 이 제한을 파일 격리 이상의 프로세스 보안으로 해석하지 않는다.
 
@@ -10,7 +10,7 @@ Theora는 신뢰하는 저장소에만 쓴다. 파일 도구의 루트 경계와
 
 Theora는 사용자의 작업 tree를 임의 수정하지 않는다. 예외는 checkout된 main의 ff-only 전진([§4.3-6-5](04-execution.md))과 project add가 대상 파일의 index를 맞추는 동작·대상 파일 commit의 원격 게시([§10](10-cli.md))이다. git stderr 원문은 오류에 싣지 않고 고정 문구와 대조한 원인 이름(config_unreadable·permission_denied·worktree_incomplete·lock_held·object_missing·not_repository·unknown, 네트워크는 auth_failed·repository_not_found·network_unreachable)만 붙인다. clone 주소도 오류에 싣지 않는다. git 실행 경계의 정본은 [§9](09-git.md)이다.
 
-**사람의 명령 승인.** bound private chat·로컬 콘솔·CLI에서 사람이 argv JSON 원문을 보고 결정한 명령만 받는다. engine은 attempt worktree에서 셸 없이 그 argv를 그대로 실행하며 run_allow는 적용하지 않는다. 이 경로에서는 사람이 허용 목록이다. argv는 로그·note에 그대로 남으므로 토큰을 넣지 않으며 사람이 이를 보고 거부해야 한다. implementer의 run_allow 자체를 넓히는 승인이 아니다. 승인·실행 동작은 §4·§7을 따른다.
+**사람의 명령 승인.** bound private chat·로컬 콘솔·CLI에서 사람이 argv JSON 원문을 보고 결정한 명령만 받는다. engine은 attempt worktree에서 셸 없이 그 argv를 그대로 실행하며 run_allow는 적용하지 않는다. 이 경로에서는 사람이 허용 목록이다. argv는 로그·note에 그대로 남으므로 토큰을 넣지 않으며 사람이 이를 보고 거부해야 한다. implementer의 직접 명령 정책을 바꾸는 승인이 아니다. 승인·실행 동작은 §4·§7을 따른다.
 
 **외부 도구.** 자동 엔진의 호스팅 CLI는 `gh`(auth status, issue create·edit·comment·close)다. upstream과 `GitHubRepo` 주소 판정을 먼저 통과한 뒤 gh 탐색·인증이 성공해야 연결되며, issue 사본은 gh 기본 저장소에 쓴다(§9.5). 조회·push 주소가 다른 원격이나 로컬 origin 등 `not_github`는 gh를 확인하지 않는다. Git과 gh는 `gitops.Executable`로 탐색하며, 실행 파일이 없으면 `RefreshPath`가 레지스트리 시스템·사용자 Path에서 기존 PATH에 없는 폴더만 뒤에 더한 뒤 다시 찾는다. 실행 중 설치된 도구를 찾되 기존 명령 우선순위는 바꾸지 않는다. `gh_missing`·`gh_login`인 참가 프로젝트에만 설치·`gh auth login` 안내와 다시 확인을 제공하며, `no_upstream`·`not_github`는 안내하거나 갱신마다 재판정하지 않는다. Theora가 설치하거나 로그인을 대신하지 않는다. force push는 허용하지 않는다. 모델 CLI는 로그인에 사용하지 않는다. MCP를 설정하면 아래의 사용자 지정 command/https 연결도 있다. Task의 허용 명령과 사람의 승인 명령은 위의 별도 실행 경계다.
 
@@ -74,7 +74,7 @@ Push 경로의 외부 앱 origin은 공통 Host·Funnel 검사를 통과한 포�
 
 ### 13.5 MCP와 대화의 PC 경계
 
-MCP는 mcp.json의 서버 선언을 명시적으로 신뢰하는 연결이다. command transport는 셸 없이 지정 argv를 실행하며 사용자 환경 전체에 설정 env를 더한다. gate·serve와 같은 프로세스 그룹으로 띄워 세션을 닫을 때 launcher가 먼저 끝나도 후손까지 종료하고 Windows에서는 소유 엔진이 끝나도 job이 종료된다. Task run_allow를 서버 실행의 sandbox로 쓰지 않는다. HTTP transport는 자격정보 없는 절대 https URL에만 연결하고 Bearer token을 보내며 redirect를 따르지 않는다. 연결·도구 목록은 30초 제한이다. 연결 가능한 서버의 전체 도구를 대화에 노출하고 읽기 도구는 바로 호출하며 나머지는 send 규칙·행동 판정·승인을 따른다. implementer·reviewer Task run에는 `{worktree}`가 있는 command 서버의 읽기 선언 도구만 노출하여 MCP 쓰기가 allowed·lane 파일 경계를 우회하지 않게 한다. checker는 `{serve}` command 서버의 읽기·쓰기 도구를 승인 없이 실행하며 브라우저 조작은 이번 임시 serve만 대상으로 하도록 역할에 지시한다. 서버 옵션의 `--allowed-origins`와 이 지시는 보안 경계가 아니고 Theora가 다른 origin으로의 이동을 막지도 않는다. 사용자 로그인이 없는 격리 브라우저 프로필을 권한다. 서버의 읽기 선언은 OS 격리나 외부 서비스의 무해함을 증명하지 않는다. 역할별 노출·턴 수명은 §7을 따른다.
+MCP는 mcp.json의 서버 선언을 명시적으로 신뢰하는 연결이다. command transport는 셸 없이 지정 argv를 실행하며 사용자 환경 전체에 설정 env를 더한다. gate·serve와 같은 프로세스 그룹으로 띄워 세션을 닫을 때 launcher가 먼저 끝나도 후손까지 종료하고 Windows에서는 소유 엔진이 끝나도 job이 종료된다. Task 직접 명령 정책을 서버 실행의 sandbox로 쓰지 않는다. HTTP transport는 자격정보 없는 절대 https URL에만 연결하고 Bearer token을 보내며 redirect를 따르지 않는다. 연결·도구 목록은 30초 제한이다. 연결 가능한 서버의 전체 도구를 대화에 노출하고 읽기 도구는 바로 호출하며 나머지는 send 규칙·행동 판정·승인을 따른다. implementer·reviewer Task run에는 `{worktree}`가 있는 command 서버의 읽기 선언 도구만 노출하여 MCP 쓰기가 allowed·lane 파일 경계를 우회하지 않게 한다. checker는 `{serve}` command 서버의 읽기·쓰기 도구를 승인 없이 실행하며 브라우저 조작은 이번 임시 serve만 대상으로 하도록 역할에 지시한다. 서버 옵션의 `--allowed-origins`와 이 지시는 보안 경계가 아니고 Theora가 다른 origin으로의 이동을 막지도 않는다. 사용자 로그인이 없는 격리 브라우저 프로필을 권한다. 서버의 읽기 선언은 OS 격리나 외부 서비스의 무해함을 증명하지 않는다. 역할별 노출·턴 수명은 §7을 따른다.
 
 MCP 반환값은 신뢰하지 않는 외부 자료다. 알려진 token·env 값은 서버 결과·오류에서 가리고 비밀이 이름·schema에 섞인 도구는 노출하지 않는다. 엔진이 생성한 증거 식별자는 서버 자료가 아니므로 비밀과 글자가 겹쳐도 원문으로 유지하며, 비밀이 서버 글과 증거 식별자에 걸치면 서버 글 부분을 가린다. 대화에서 주입 패턴에 걸리거나 판별기 점수가 기준 이상인 결과는 버리지 않고 머리말과 JSON 문자열로 이스케이프해 자료로 넘기며 `assistant_blocked` note에 원문의 앞 16,000 rune을 남긴다(§7.4). 비서의 MCP 쓰기·외부 실행은 assistant 규칙과 행동 판정·사람 결정 경로를 따르며 Task 파일 도구와 같은 권한이라고 가정하지 않는다. 행동 판정 입력은 이번 턴 사용자 글과 실행하려는 행동만 담고 도구 결과·읽은 파일·모델이 쓴 reason은 담지 않는다. 대화 mode·폴더와 설정 임계값·규칙은 §11.5, 실행·주입 감지·승인은 §7·§12를 따른다.
 

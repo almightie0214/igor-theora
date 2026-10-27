@@ -316,6 +316,18 @@ func TestAdjacentBaseCheck(t *testing.T) {
 	}
 	t.Run("reset", checkAdjacentBaseReset)
 	t.Run("test_argv_changed", checkAdjacentTestArgv)
+	t.Run("stored_denied", checkAdjacentStoredDenied)
+}
+
+func checkAdjacentStoredDenied(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	a := &attemptState{runID: 1, submit: &agent.Submit{Adjacent: []agent.Adjacent{{File: "pkg/cause.go", Rule: "2a", Check: []string{"git", "-C", ".", "push"}}}}}
+	var opts gate.Options
+	commands, path, err := f.e.gateBaseCommands(f.ctx, a, &opts)
+	if err == nil || len(commands) != 0 || path != "" || len(f.calls("BaseCheckCommit")) != 0 {
+		t.Fatalf("stored denied command reached gate preparation: %v %q %v", commands, path, err)
+	}
 }
 
 func checkAdjacentTestArgv(t *testing.T) {
@@ -323,7 +335,6 @@ func checkAdjacentTestArgv(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.base = f.commit(map[string]string{"pkg/cause.go": "bad\n", "pkg/other.go": "bad\n"})
 	f.moveMain(f.base)
-	f.e.deps.RunAllow = [][]string{{"fixture"}}
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return adjacentSubmit("upper_new"), nil
 	})
@@ -368,9 +379,7 @@ func (g *adjacentGate) Run(ctx context.Context, dir string, commands [][]string,
 	if len(commands) != 7 || len(opts.CommandOptions) != 6 {
 		t.Fatalf("check pair order: %v %+v", commands, opts.CommandOptions)
 	}
-	if !opts.CommandOptions[0].LiteralArgs || !opts.CommandOptions[1].LiteralArgs {
-		t.Fatal("check argv must be literal")
-	}
+	checkAdjacentOptions(t, opts)
 	base := opts.CommandOptions[0].Dir
 	for _, path := range []string{"pkg/cause.go", "pkg/other.go"} {
 		data, err := os.ReadFile(filepath.Join(base, path))
@@ -394,6 +403,17 @@ func (g *adjacentGate) Run(ctx context.Context, dir string, commands [][]string,
 	return (scriptGate{}).Run(ctx, dir, commands, opts)
 }
 
+func checkAdjacentOptions(t *testing.T, opts gate.Options) {
+	for _, option := range opts.CommandOptions {
+		if !option.LiteralArgs || !option.TaskEnv {
+			t.Fatal("check argv must be literal and use task environment", option)
+		}
+	}
+	if opts.TaskEnv {
+		t.Fatal("task environment leaked to gate commands")
+	}
+}
+
 func checkAdjacentBase(t *testing.T, mode string) {
 	t.Parallel()
 	tasks := oneTask()
@@ -415,7 +435,6 @@ func checkAdjacentBase(t *testing.T, mode string) {
 		f.base = f.commit(nil)
 	}
 	f.moveMain(f.base)
-	f.e.deps.RunAllow = [][]string{{"fixture"}}
 	f.e.deps.Limits.MaxAttempts, f.e.deps.Limits.MaxFixRounds = 1, 1
 	g := &adjacentGate{f: f, mode: mode}
 	f.e.deps.Gate = g
@@ -428,7 +447,7 @@ func checkAdjacentBase(t *testing.T, mode string) {
 			for _, item := range req.Items {
 				outputs.WriteString(item.Output)
 			}
-			want := "does not match run_allow"
+			want := "git"
 			if mode == "missing_check" {
 				want = "§3.5 밖"
 			}
@@ -487,7 +506,7 @@ func adjacentSubmit(mode string) codex.Response {
 		check = nil
 	}
 	if mode == "denied" {
-		check = []string{"notallowed"}
+		check = []string{"git", "push"}
 	}
 	body := "fixed\n"
 	return response(

@@ -109,7 +109,7 @@ func roleFileTexts() map[string][]string {
 			"Delete them when finished; the engine's cleanup at run end is only a safety net.",
 			"Only the implementer may use `{tmp}/` paths to access the run's temporary directory.",
 			"For rule `2a`, also provide `\"check\": [\"<command>\", \"<argument>\"]` on each entry",
-			"a disallowed argv rejects submit", "rather than a loading or build error",
+			"a prohibited or invalid argv rejects submit", "rather than a loading or build error",
 			"Rules `1` and `2b` do not require it.",
 			"Submit rejects missing or invalid adjacent grounds every time", "spec prose or summary explanations cannot substitute.",
 		},

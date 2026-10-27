@@ -93,7 +93,7 @@ func caseConsoleRetroSettings(t *testing.T) {
 	testHome(t)
 	_, s, c, h := writeConsole(t)
 	path := settingsFileIn("theora.json")
-	original := `{"roles":{"implementer":{"provider":"codex","model":"custom","effort":"high"}},"tools":{"run_allow":[["go"]]}}`
+	original := `{"roles":{"implementer":{"provider":"codex","model":"custom","effort":"high"}},"tools":{"run_idle_timeout":"45m"}}`
 	writeTestFile(t, path, original)
 	settings := designRead(t, h, "/api/settings")
 	retro := settings["retro"].(map[string]any)

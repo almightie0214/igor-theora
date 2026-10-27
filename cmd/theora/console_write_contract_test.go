@@ -234,7 +234,7 @@ func caseConsoleCacheSettings(t *testing.T) {
 	testHome(t)
 	dir, s, c, h := cacheConsole(t)
 	path := settingsFileIn("theora.json")
-	original := `{"roles": {"implementer": {"provider":"codex","model":"custom","effort":"high"}}, "limits": {"max_attempts": 7}, "tools": {"run_allow": [["go"]]}}`
+	original := `{"roles": {"implementer": {"provider":"codex","model":"custom","effort":"high"}}, "limits": {"max_attempts": 7}, "tools": {"run_idle_timeout": "45m"}}`
 	writeTestFile(t, path, original)
 	wakes := 0
 	c.wakeEngine = func(project, address string) {
@@ -255,12 +255,12 @@ func caseConsoleCacheSettings(t *testing.T) {
 	if settings, err := consoleSettings(dir); err != nil || settings["cache"].(config.Cache).ChatMinutes != 12 {
 		t.Fatal(settings, err)
 	}
-	writeTestFile(t, path, `{"tools":{"run_timeout":"-1s"}}`)
+	writeTestFile(t, path, `{"tools":{"run_idle_timeout":"-1s"}}`)
 	if r := consolePost(h, "/settings/cache", `{"chat_minutes":12}`); r.Code != 500 {
 		t.Fatal(r.Code, r.Body)
 	}
 	data, err := os.ReadFile(path)
-	if err != nil || string(data) != `{"tools":{"run_timeout":"-1s"}}` {
+	if err != nil || string(data) != `{"tools":{"run_idle_timeout":"-1s"}}` {
 		t.Fatal("failed validation published file", string(data), err)
 	}
 	if wakes != 1 {
@@ -503,7 +503,7 @@ func caseSaveLimitsKeepsOtherKeys(t *testing.T) {
 	testHome(t)
 	dir, _, c, h := limitsConsole(t)
 	path := settingsFileIn("theora.json")
-	original := `{"roles": {"implementer": {"provider":"codex","model":"custom","effort":"high"}}, "limits": {"max_attempts": 7}, "tools": {"run_allow": [["go"]]}}`
+	original := `{"roles": {"implementer": {"provider":"codex","model":"custom","effort":"high"}}, "limits": {"max_attempts": 7}, "tools": {"run_idle_timeout": "45m"}}`
 	writeTestFile(t, path, original)
 	wakes := 0
 	c.wakeEngine = func(project, address string) {
@@ -553,12 +553,12 @@ func caseSaveLimitsKeepsOtherKeys(t *testing.T) {
 		}
 	})
 	t.Run("write failure leaves file", func(t *testing.T) {
-		writeTestFile(t, path, `{"tools":{"run_timeout":"-1s"}}`)
+		writeTestFile(t, path, `{"tools":{"run_idle_timeout":"-1s"}}`)
 		if r := consolePost(h, "/settings/limits", `{"max_parallel_tasks":2,"compaction_percent":50}`); r.Code != 500 {
 			t.Fatal(r.Code, r.Body)
 		}
 		data, err = os.ReadFile(path)
-		if err != nil || string(data) != `{"tools":{"run_timeout":"-1s"}}` {
+		if err != nil || string(data) != `{"tools":{"run_idle_timeout":"-1s"}}` {
 			t.Fatal("failed validation published file", string(data), err)
 		}
 		if err := os.Remove(path); err != nil {

@@ -27,10 +27,10 @@ func TestRunTool(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
-			s := Spec{Role: "implementer", Worktree: t.TempDir(), TempDir: t.TempDir(), RunAllow: [][]string{{"go", "test"}}, Limits: Limits{RunTimeout: time.Minute}}
+			s := Spec{Role: "implementer", Worktree: t.TempDir(), TempDir: t.TempDir(), RunIdleTimeout: time.Minute}
 			s.executor = &scriptedExecutor{run: func(ctx context.Context, dir string, argv []string, opts gate.Options) (gate.CommandResult, error) {
 				calls++
-				if dir != s.Worktree || !reflect.DeepEqual(argv, []string{"go", "test", s.TempDir}) || opts.Timeout != time.Minute || opts.OutputLimit != 1<<20 || !reflect.DeepEqual(opts.Env, map[string]string{"TMP": s.TempDir, "TEMP": s.TempDir, "TMPDIR": s.TempDir}) {
+				if dir != s.Worktree || !reflect.DeepEqual(argv, []string{"go", "test", s.TempDir}) || opts.Timeout != 0 || opts.IdleTimeout != time.Minute || !opts.TaskEnv || opts.OutputLimit != 1<<20 || !reflect.DeepEqual(opts.Env, map[string]string{"TMP": s.TempDir, "TEMP": s.TempDir, "TMPDIR": s.TempDir}) {
 					t.Fatalf("execution: %s %v %+v", dir, argv, opts)
 				}
 				if tc.err == context.Canceled && ctx.Err() != context.Canceled {
@@ -47,15 +47,15 @@ func TestRunTool(t *testing.T) {
 			if denied || out != tc.want || calls != 1 {
 				t.Fatalf("output=%q denied=%t calls=%d", out, denied, calls)
 			}
-			out, denied = runTool(ctx, s, []string{"go", "run", "bad"}, "blocked")
-			if !denied || !strings.HasPrefix(out, "tool_denied:") || calls != 1 {
-				t.Fatalf("allow list: %q %t calls=%d", out, denied, calls)
+			out, denied = runTool(ctx, s, []string{"git", "-C", ".", "commit"}, "blocked")
+			if denied || !strings.Contains(out, "direct git commit") || calls != 1 {
+				t.Fatalf("policy: %q %t calls=%d", out, denied, calls)
 			}
 		})
 	}
 	t.Run("full output", func(t *testing.T) {
 		raw := strings.Repeat("head\n", 20000) + "THE END"
-		s := Spec{Role: "implementer", OutputDir: t.TempDir(), RunAllow: [][]string{{"print"}}, executor: &scriptedExecutor{run: func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
+		s := Spec{Role: "implementer", OutputDir: t.TempDir(), executor: &scriptedExecutor{run: func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
 			return gate.CommandResult{Stdout: []byte(raw), ExitCode: 9}, nil
 		}}}
 		out, denied := runTool(context.Background(), s, []string{"print"}, "call-output")

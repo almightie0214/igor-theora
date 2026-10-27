@@ -123,7 +123,7 @@ implementer는 승인 명령을 직접 요청할 수 없으며 ask_user로 needs
 
 이 경로는 worktree 자산 취득·implementer가 실행할 수 없는 검사 한 번·새는 프로세스 종료에 쓴다. main·설정·자격 변경, worktree 밖 삭제, 네트워크 전송, 비밀이 든 argv를 요청하지 않는다. 사람이 argv JSON 원문과 사유를 보고 seq를 승인/거부한다(§10·§19). 자동 승인 목록은 없다.
 
-승인은 현재 blocking run·blocked Task·열린 Goal인지 확인하고 `run_approval{request,approve,by}`를 한 번 기록한다. 엔진은 슬롯 밖 job 하나로 승인 요청을 실행 직전에 다시 검증한다. 만료는 `run_result.error=expired`, worktree 부재는 `worktree missing`이며 명령을 실행하지 않는다. cwd는 blocking run의 worktree, 임시 환경 TMP·TEMP·TMPDIR는 전용 디렉터리, timeout은 tools.run_timeout(0이면 15분)이다. shell이나 run_allow를 거치지 않고 사람이 본 argv 그대로 실행한다. 캡처 상한과 결과 64 KiB·UTF-8·exit 보존은 §7.4를 따른다.
+승인은 현재 blocking run·blocked Task·열린 Goal인지 확인하고 `run_approval{request,approve,by}`를 한 번 기록한다. 엔진은 슬롯 밖 job 하나로 승인 요청을 실행 직전에 다시 검증한다. 만료는 `run_result.error=expired`, worktree 부재는 `worktree missing`이며 명령을 실행하지 않는다. cwd는 blocking run의 worktree, 임시 환경 TMP·TEMP·TMPDIR는 전용 디렉터리, timeout은 내부 총시간 기본 15분이다. shell이나 run_allow를 거치지 않고 사람이 본 argv 그대로 실행한다. 캡처 상한과 결과 64 KiB·UTF-8·exit 보존은 §7.4를 따른다.
 
 `run_result{request,exit,output,error,duration_ms}`와 최신 run의 `operator_message{by: engine}`를 한 transaction으로 남기며 본문은 `# Approved run`·argv·exit·출력이다. 거부도 by: human 메시지 `명령 승인 거부: <argv JSON>`를 남겨 Maestro를 다시 깨운다. 결과 전 재시작은 유효성을 다시 확인해 같은 명령을 재실행할 수 있으므로 정확히 한 번의 외부 효과를 보장하지 않는다. 결과가 기록돼야 해당 human escalate가 소진된다. 실행 로그는 `approved run <goal>/<task> exit=<n> duration=<d>`다.
 
