@@ -58,6 +58,14 @@ worktree의 `write_file`·`edit_file`·`delete_file`은 실제 경로 검사 뒤
 
 librarian은 worktree 전체를 읽고 `docs/wiki/` 아래만 쓰며 `docs/wiki/human/` 아래의 생성·수정·삭제는 거부한다. 쓰기 경계는 `checkFileWrite`의 역할별 판정에서 실제 경로에도 적용한다. 허용 루트는 철자 그대로의 `docs/wiki/`이며 대소문자나 끝 점·공백을 정규화해 별도 루트에 쓰기를 허용하지 않는다. human의 대소문자·끝 점·공백 별칭은 거부에만 사용한다. `{tmp}` 예외와 `run`은 제공하지 않는다. 위키 제출의 형식·링크·사람 파일 보호 검사는 §12.11을 따른다.
 
+#### 개발 보조물 후보
+
+implementer와 그 lane은 `save_skill`·`save_tool`로 개발 보조물을 worktree와 run 임시 폴더 밖의 작성자 소유 후보로 저장한다. 엔진이 프로젝트·Goal·Task·attempt·작성 run에 묶인 `<project>/.theora/agent-assets/<goal>/<task>/a<attempt>/<owner-run>/`을 정하므로 모델은 소유자나 홈 경로를 선택할 수 없다. 부모와 lane은 서로 다른 소유자를 쓰고 다른 Task·attempt도 분리한다. 후보는 실패·정지 때 run TempDir처럼 삭제하지 않으며 저장만으로 홈에 게시하거나 제품 diff에 넣지 않는다.
+
+`save_skill`은 알려진 역할과 기존 Skill의 이름·한 줄 1–200 rune 설명·1–16,000 rune 본문을 검사한다. 역할은 실행 권한을 늘리지 않는다. 계약 skill이나 내용이 다른 홈 skill과 이름이 충돌하면 덮지 않고 오류다. `save_tool`은 같은 이름·설명 문법과 UTF-8 파일 묶음을 받는다. 파일은 묶음 상대 경로여야 하며 중복·대소문자 별칭·절대 경로·상위 이동·링크·특수 파일·메타데이터 경로를 거부한다. 엔진 소유 `tool.json`을 입력으로 덮을 수 없고 바이너리 업로드·설치기·새 Go 모듈은 허용하지 않는다.
+
+완성 파일과 정렬된 경로·바이트의 SHA-256을 임시 위치에서 준비한 뒤 후보로 공개한다. 같은 소유자와 이름의 내용 변경은 새 digest를 만들어 이전 후보를 바꾸지 않는다. 실패한 저장은 부분 후보를 공개하지 않으며 성공 note에는 엔진이 확인한 소유·종류·이름·digest를 기록한다. 일반 파일 tool의 worktree·임시 경계와 `run`의 명령 보호는 바뀌지 않는다.
+
 #### 저장소 tool
 
 | tool | 역할 | 인자와 동작 |
@@ -83,6 +91,7 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 | `submit` | implementer | `summary`(필수, 첫 줄 72자 이하), `tests_run`(문자열 배열), `dispositions?`(fixed는 cause 필수), `notes?`, `adjacent?`. 구조·예산·허용 경로 점검과 해당할 때 원인 판정의 안내 처리를 거쳐야 성공 종료한다. |
 | `ask_user` | implementer | `question`(필수, 2,000자 이하), `context?`. 합류 안내가 없으면 `needs_input`으로 끝낸다. Lane에는 제공하지 않고 호출도 거부한다. |
 | `delegate` | implementer | `lanes`(1–4개), 각 항목은 `paths`(1–16개, 각 200바이트 이하)와 `brief`(1–4,000자). 엔진이 허용 범위·lane 간 겹침·열린 lane 부재를 검사한다. 같은 worktree에서 맡기고 비종료로 돌아온다. `Spec.Delegate`가 nil이거나 Without에 있으면 제공하지 않고 호출도 unknown tool로 거절하여 거부 횟수에 센다. |
+| `save_skill`·`save_tool` | implementer·lane | 각각 `role`, `name`, `description`, `body` 또는 `name`, `description`, `files`를 검증해 작성자 소유 완성 후보로 저장하는 비종료 tool이다. `files` 항목은 `path`, `content`다. 저장 경계는 위 개발 보조물 후보 절을 따른다. Without은 최종 노출 목록에서 이 도구도 제외한다. |
 | `submit_review` | reviewer | `verdict`, `summary`, `findings`, `prior`. finding은 severity·file·line?·summary·reason·trigger?·fix?·rule?·reraises?를, prior는 finding·resolved·reason을 담으며 blocking은 rule과 공백 아닌 trigger 필수다. blocking이 있으면 changes_requested, 없으면 pass만 유효하다. |
 | `submit_cause` | cause | `prior` 배열만 받는다. 판정할 fixed 번호마다 finding·resolved·reason을 정확히 한 번씩 쓰며 verdict·새 findings는 없다. 검증을 통과하면 `Result.Cause`에 저장하고 종료한다. |
 | `answer`·`retry`·`grant_budget`·`close_goal` | maestro | 각각 `text` 또는 `reason`이며 `retry.reason`은 생략할 수 있다. 엔진 action 성공 뒤 종료한다. |

@@ -14,6 +14,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/agent
 
+- CandidateAssets — 구현자와 lane의 후보 저장은 skill·도구 묶음의 유효한 입력만 완성 파일과 digest로 남기고 잘못된 입력·충돌은 부분 후보를 게시하지 않는다. — DESIGN §7.3·§12.1·§13.1
 - RoleInstructions — 프로젝트의 명시적 하네스·역할 대체와 Theora 전용 규칙·엔진 tool 안내를 출처 경계대로 조립하고 designer에는 worktree 전용 공용 안내를 제외하고 cause에는 reviewer 계약 없이 자기 계약·하네스·공용 도구 안내만 붙이고 checker에는 하네스 없이 자기 계약과 코드 상수 tool 안내를 붙이며 읽을 수 없는 필수 계약으로 run을 시작하지 않는다. 기대 지시문의 `# Language`는 현재 언어 표의 화면 역할명(착륙 확인 포함)과 대화 낱말을 담은 용어 줄을 포함한다. — DESIGN §7.7·§12
 - RoleFiles — implementer·reviewer·cause·maestro·designer의 agent.md는 위키 목차가 있으면 판단 전에 자기 read_file로 읽고 관련 링크를 따라 읽으며 링크 해석·코드 우선·다른 역할의 위키 수정 금지를 안내하고 저장소 역할 계약은 agent.md 4,000 rune 최소만 검사하고 길이 상한은 두지 않으며 skill은 지정 길이·형식을 지키고 designer의 초안·등록 절차와 retro 카드 절차는 각각 draft·retro-card skill에만 두고 계약에 읽을 상황을 지정하며 금지 문구는 계약과 skill 모두에 없고 역할별 권한·작업·검증 보고 규칙을 지키며 designer의 저장소 규칙은 일반 Task의 상한 변경을 금지하고 사용자의 명시적 예산 체계 폐지 요청에만 파일 삭제와 소비·강제 경로 제거를 함께 설계하도록 하며 제출 점검·gate·독립 검토 우회를 금지하고 checker 계약은 착륙 뒤 항목 선정·증거 기반 pass/fail/manual·이전 실패 재확인·코드 수정 금지를 지키며 implementer·reviewer 계약은 첫 결함 수정부터 원인·형제 경로 확인을 요구하고 reviewer 계약은 새 지적을 원인별로 묶되 이전 지적의 번호별 재지적과 찾은 경로 전부의 보고를 요구하며 cause 계약은 fixed 원인 판정·남은 원인의 모든 발견 자리 보고·읽기 전용·submit_cause 경계를 지키고 designer tools에는 Theora 콘솔 경로의 `theora://` 표기와 `theora project list`의 이름을 쓰는 `?project=<name>` 안내가 있다. 보고자 계약의 사람용 표현에는 `(Maestro handling)`이 없다. — DESIGN §3.1·§12·§20.9
 - SkillLoading — 역할의 유효한 skill만 정해진 순서·개수로 제공하고 skill 호출은 안내를 읽을 뿐 권한을 늘리지 않는다. 제공 지시문은 현재 언어 표의 화면 역할명과 대화 낱말을 담은 용어 줄을 포함한다. — DESIGN §7.7·§12
@@ -32,7 +33,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - Checkpoint — 요약은 이전 checkpoint의 활성 항목과 제거 기록을 함께 받아 지정 스키마의 전체 목록·증분만 돌려주고 변경 파일·명령·예산 등 기계 필드는 실행 기록에서 만들어 모델이 덮어쓰지 못하며 delta는 OutputSchema 유무로 식별한다. — DESIGN §7.5
 - ContinuedBudget — 이어 간 대화의 첫 응답과 모델 전환은 이전 입력을 다시 과금하지 않으며 새 창의 입력 적합성은 직전 실측으로 판정한다. — DESIGN §7.5·§7.6
 - DirectionNotices — implementer의 성공한 범위 밖 쓰기·테스트 삭제에만 run당 규칙별 한 번 알리고 이를 finding이나 쓰기 거부로 취급하지 않는다. — DESIGN §7.8
-- RoleTools — RequestFrame에 고정한 노출 도구만 호출할 수 있고 Without은 파일 쓰기·delegate·ask_user·look·skill·MCP를 포함한 최종 목록에서 제외하며 고정 뒤 필드 변경으로 호출 권한을 늘릴 수 없다. arm 역할 계약은 프로젝트·Theora보다 우선하고 해당 역할이 없으면 일반 출처를 쓰며 skills도 선택 루트에서만 읽고 잘못된 arm 계약은 시작 실패, 잘못된 skill은 생략하며 하네스·엔진 tool 안내를 바꾸지 않는다. reviewer·Maestro·briefer·designer·curator·retro·checker·librarian은 각 역할에 허용된 tool과 종료 동작만 사용할 수 있고 checker는 worktree 읽기·임시 경로 쓰기·정의 접두 명령만 실행하며 형식이 유효한 submit_check로 끝내며 librarian은 worktree 읽기와 human/을 제외한 docs/wiki/ 쓰기만 허용하고 run 없이 submit_wiki로 끝낸다. Spec.Look이 있는 run만 path·url·evidence 중 하나로 이미지를 받아 tool 결과 뒤 user message로 한 번 전달한 뒤 이름으로 바꾸며 evidence로 같은 바이트를 다시 본다. — DESIGN §7.2·§7.3·§12
+- RoleTools — RequestFrame에 고정한 노출 도구만 호출할 수 있고 Without은 파일 쓰기·delegate·ask_user·save_skill·save_tool·look·skill·MCP를 포함한 최종 목록에서 제외하며 고정 뒤 필드 변경으로 호출 권한을 늘릴 수 없다. arm 역할 계약은 프로젝트·Theora보다 우선하고 해당 역할이 없으면 일반 출처를 쓰며 skills도 선택 루트에서만 읽고 잘못된 arm 계약은 시작 실패, 잘못된 skill은 생략하며 하네스·엔진 tool 안내를 바꾸지 않는다. reviewer·Maestro·briefer·designer·curator·retro·checker·librarian은 각 역할에 허용된 tool과 종료 동작만 사용할 수 있고 checker는 worktree 읽기·임시 경로 쓰기·정의 접두 명령만 실행하며 형식이 유효한 submit_check로 끝내며 librarian은 worktree 읽기와 human/을 제외한 docs/wiki/ 쓰기만 허용하고 run 없이 submit_wiki로 끝낸다. Spec.Look이 있는 run만 path·url·evidence 중 하나로 이미지를 받아 tool 결과 뒤 user message로 한 번 전달한 뒤 이름으로 바꾸며 evidence로 같은 바이트를 다시 본다. — DESIGN §7.2·§7.3·§12
 - WikiSubmit — 위키 변경 검사는 변경 경로의 일반 Markdown·human/ 보호·description·이름 유일성·링크·삭제 참조·목차 존재와 크기를 지키며 그대로인 사람 파일의 불량 형식과 human/index.md는 구축·목차 갱신을 막지 않고, 정리 목록은 사서 페이지의 중복 이름(사람 페이지와 겹침 포함)과 끊긴 링크를 찾는다. — DESIGN §12.11
 - DesignerReply — 설계 답변은 유효한 결정 카드·초안 행동만 내고 리뷰 요청과 등록 요청을 구별하고 카드 답은 리뷰만 요청할 수 있으며 사용자 선택을 등록 권한으로 오해하지 않는다. — DESIGN §12·§20.5
 - DesignStream — 설계 응답 preview는 유효한 답변 텍스트와 생각 요약만 제한 크기로 전달하고 실패한 HTTP 시도의 조각을 다음 시도에 남기지 않는다. — DESIGN §7.2·§20.8·§8.2
@@ -81,6 +82,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - BundledContracts — 기본 역할·하네스는 내장 파일이 모두 읽히는 완전한 소스 checkout만 쓰고, 소스 없음·빈 트리·agent 누락·designer tool 누락·상대 소스 경로는 홈 `contracts/<digest 12자>/`에 바이트 그대로 게시한 내장 계약을 쓴다. 같은 판본의 재호출과 미리 게시된 완전한 폴더는 다시 쓰지 않으며, 부재를 함께 본 동시 게시도 완전한 같은 폴더를 반환하고 임시 폴더를 남기지 않는다. 홈 쓰기 실패는 오류와 빈 기본 하네스다. — DESIGN §11.1·§12.1
 
 ## core/engine
+- CandidateAssets — 엔진이 후보 저장 소유를 프로젝트·Task·attempt·부모 또는 lane run에 연결해 다른 소유자의 후보와 분리한다. — DESIGN §7.3·§13.1
 - ReviewCurrentTask — 복원 문맥을 쓰는 리뷰에도 현재 등록 Task·허용 경로·Operator answer와 현재 리뷰 증거를 전달한다. — DESIGN §7.7·§7.8
 
 - RoleLanguage — implement·review·설계 리뷰·Goal 리뷰·designer·Maestro·briefer·retro·checker의 실제 provider 요청은 run 시작 시 선택된 언어를 # Language로 받고 이어가는 run도 바뀐 언어를 다시 읽는다. — DESIGN §7.7·§12

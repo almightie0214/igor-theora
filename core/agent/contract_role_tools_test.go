@@ -34,6 +34,7 @@ func TestRoleTools(t *testing.T) {
 		{"DesignerNewChatArguments", checkDesignerNewChatArguments},
 		{"hidden lane tools", checkHiddenLaneTools},
 		{"fixed tools exclusion", checkExcludedTools},
+		{"candidate tool roles", checkCandidateToolRoles},
 		{"arm contracts", checkArmContracts},
 		{"invalid arm contracts", checkInvalidArmContracts},
 		{"look input boundary", checkLookInputBoundary},
@@ -364,6 +365,8 @@ func checkExcludedTools(t *testing.T) {
 		call("look", `{"evidence":"look-1.png"}`),
 		call("skill", `{"name":"check"}`),
 		call("mcp__arm__hidden", `{}`),
+		call("save_skill", `{"role":"reviewer","name":"hidden","description":"x","body":"x"}`),
+		call("save_tool", `{"name":"hidden","description":"x","files":[{"path":"x","content":"x"}]}`),
 	}
 	s, p := testSpec(t, response(hidden...), response(roleEnd("implementer")))
 	s.Delegate = func(context.Context, []Lane) (string, error) {
@@ -403,6 +406,25 @@ func checkExcludedTools(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(s.Worktree, "hidden.txt")); !os.IsNotExist(err) {
 		t.Fatalf("excluded write executed: %v", err)
+	}
+}
+
+func checkCandidateToolRoles(t *testing.T) {
+	for _, role := range []string{"reviewer", "cause", "maestro", "briefer", "curator", "designer", "retro", "checker", "librarian"} {
+		for _, tool := range specTools(Spec{Role: role}) {
+			if tool.Name == "save_skill" || tool.Name == "save_tool" {
+				t.Fatalf("%s advertises %s", role, tool.Name)
+			}
+		}
+	}
+	for _, lane := range []bool{false, true} {
+		names := map[string]bool{}
+		for _, tool := range specTools(Spec{Role: "implementer", Lane: lane}) {
+			names[tool.Name] = true
+		}
+		if !names["save_skill"] || !names["save_tool"] {
+			t.Fatalf("lane=%v tools=%v", lane, names)
+		}
 	}
 }
 
