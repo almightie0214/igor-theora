@@ -311,7 +311,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
  .design-model-tools{flex:none;max-width:45%;min-height:44px}
  .design-model-tools[data-fold-open]{flex:0 1 auto;min-width:44px}
  #design-model-menu .menu-label{white-space:normal;overflow:visible;overflow-wrap:anywhere}
- .design-stream-status,.design-stream-item>small{white-space:nowrap;overflow-x:auto}
+ .design-bubble-meta [data-fold-content],.design-stream-status,.design-stream-item>small{white-space:nowrap;overflow-x:auto}
  .design-progress-head{white-space:nowrap;overflow-x:auto;max-width:100%;justify-content:flex-start}
  .design-progress-activity{flex:none;overflow:visible;text-overflow:clip}
  .design-heading .design-stream-jump{white-space:nowrap;overflow-x:auto;flex:0 1 auto;min-width:44px}
