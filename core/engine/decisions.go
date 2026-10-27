@@ -1,0 +1,178 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+func (e *Engine) bindDecision(spec *agent.Spec, a *attemptState, runID int64, lane bool) {
+	task, round := a.task, a.round
+	spec.RecordDecision = func(ctx context.Context, callID string, input agent.Decision) (string, error) {
+		d := store.Decision{RunID: runID, Goal: task.GoalID, Task: task.ID, Attempt: task.Attempt, Round: round,
+			Lane: lane, CallID: callID, Situation: input.Situation, Choice: input.Choice, Reason: input.Reason, Paths: input.Paths}
+		var recorded store.Decision
+		err := e.withDecisionLock(ctx, ref(task), func() error {
+			var err error
+			recorded, err = e.deps.Store.RecordDecision(ctx, d, e.deps.Clock.Now())
+			if err != nil {
+				return err
+			}
+			_, err = e.publishDecisions(ctx, ref(task))
+			return err
+		})
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("D%d", recorded.Seq), nil
+	}
+}
+
+// The event and its complete projection share the same cross-process task lock.
+func (e *Engine) withDecisionLock(ctx context.Context, ref graph.TaskRef, fn func() error) (err error) {
+	dir, err := e.decisionDirectory(ref)
+	if err != nil {
+		return err
+	}
+	lock := filepath.Join(dir, ref.ID+".lock")
+	if err := decisionRegular(lock); err != nil {
+		return err
+	}
+	release, err := codex.LockFile(ctx, lock)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, release()) }()
+	return fn()
+}
+
+func (e *Engine) decisionDirectory(ref graph.TaskRef) (string, error) {
+	for _, id := range []string{ref.GoalID, ref.ID} {
+		if id == "" || id == "." || id == ".." || strings.ContainsAny(id, `/\\`) {
+			return "", fmt.Errorf("invalid decision task identity %q", id)
+		}
+	}
+	dir := e.deps.ProjectPath
+	for _, part := range []string{".theora", "decisions", ref.GoalID} {
+		dir = filepath.Join(dir, part)
+		info, err := os.Lstat(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			if err = os.Mkdir(dir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+				return "", err
+			}
+			info, err = os.Lstat(dir)
+		}
+		if err != nil {
+			return "", err
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("invalid decision directory %s", dir)
+		}
+	}
+	return dir, nil
+}
+
+func decisionRegular(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("invalid decision file %s", path)
+	}
+	return nil
+}
+
+func renderDecisions(items []store.Decision) string {
+	var b strings.Builder
+	for _, d := range items {
+		author := "parent"
+		if d.Lane {
+			author = "lane"
+		}
+		fmt.Fprintf(&b, "## D%d\n\nGoal: %s / Task: %s / attempt: %d / round: %d / %s run: %d / call_id: %s\n\n", d.Seq, d.Goal, d.Task, d.Attempt, d.Round, author, d.RunID, d.CallID)
+		fmt.Fprintf(&b, "### Situation\n\n%s\n\n### Choice\n\n%s\n\n### Reason\n\n%s\n\n", d.Situation, d.Choice, d.Reason)
+		if len(d.Paths) > 0 {
+			fmt.Fprintf(&b, "### Paths\n\n")
+			for _, path := range d.Paths {
+				fmt.Fprintf(&b, "- %s\n", path)
+			}
+			b.WriteByte('\n')
+		}
+	}
+	return b.String()
+}
+
+func (e *Engine) publishDecisions(ctx context.Context, ref graph.TaskRef) (string, error) {
+	items, err := e.deps.Store.Decisions(ctx, ref)
+	if err != nil || len(items) == 0 {
+		return "", err
+	}
+	text := renderDecisions(items)
+	dir := filepath.Join(e.deps.ProjectPath, ".theora", "decisions", ref.GoalID)
+	file, err := os.CreateTemp(dir, ".decision-*")
+	if err != nil {
+		return "", err
+	}
+	name := file.Name()
+	defer os.Remove(name)
+	_, err = file.WriteString(text)
+	err = errors.Join(err, file.Close())
+	if err != nil {
+		return "", err
+	}
+	if _, err := e.decisionDirectory(ref); err != nil {
+		return "", err
+	}
+	target := filepath.Join(dir, ref.ID+".md")
+	if err := decisionRegular(target); err != nil {
+		return "", err
+	}
+	if err := os.Rename(name, target); err != nil {
+		return "", err
+	}
+	return text, nil
+}
+
+func (e *Engine) reviewDecisions(ctx context.Context, a *attemptState) error {
+	items, err := e.deps.Store.Decisions(ctx, ref(a.task))
+	if err != nil {
+		return err
+	}
+	a.packet.Decisions, a.packet.DecisionAttempt = "", a.task.Attempt
+	if len(items) == 0 {
+		return nil
+	}
+	return e.withDecisionLock(ctx, ref(a.task), func() error {
+		var err error
+		a.packet.Decisions, err = e.publishDecisions(ctx, ref(a.task))
+		return err
+	})
+}
+
+func (e *Engine) resetDecisions(ctx context.Context) error {
+	tasks, err := e.deps.Store.DecisionTasks(ctx)
+	if err != nil {
+		return err
+	}
+	for _, task := range tasks {
+		if err := e.withDecisionLock(ctx, task, func() error {
+			_, err := e.publishDecisions(ctx, task)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
