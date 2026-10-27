@@ -1,5 +1,5 @@
 ---
-description: 사람에게 보이는 글에서 역할은 화면 역할명, 채팅은 대화로 부르는 규칙이 어느 경계에서 적용되고 무엇이 원문으로 남는지 설명한다
+description: 사람에게 보이는 글에서 역할은 화면 역할명, 채팅은 대화, 리뷰 활동은 검토로 부르는 규칙이 어느 경계에서 적용되고 무엇이 원문으로 남는지 설명한다
 ---
 
 # 화면 용어 규칙 (screen-terms)
@@ -10,7 +10,7 @@ description: 사람에게 보이는 글에서 역할은 화면 역할명, 채팅
 
 - 바꾸는 것은 **화면 경계**다. 저장 키, API 필드, 이벤트 이름, snapshot 원시 값, 저장된 대화 제목, 코드 식별자(`maestro`, `reviewer`)와 DESIGN·역할 계약의 내부 역할 설명은 그대로다.
 - 파싱·연결·트리거 키로 쓰이는 저장 글은 번역하지 않는다. 표시할 때만 번역한다 (DESIGN §20 "판정·파싱에 쓰는 저장 글은 원문 유지, 화면에서만 번역"). 아래 retro 카드 접두와 넘김 대화 제목 줄이 그 사례다.
-- 활동어 "리뷰"/"검토"(`설계 리뷰 …` 안내, `Goal 리뷰` 단계)와 DESIGN의 API 종류 기술어 "채팅 방식·채팅 모델"은 바꾸지 않았다. 후자는 Chat Completions 방식을 가리키는 기술어다 ([[judge-service]]).
+- 활동어는 "검토"로 통일했다(설계 검토·Goal 최종 검토, 아래 "검토 활동어" 절). DESIGN의 API 종류 기술어 "채팅 방식·채팅 모델"은 바꾸지 않았다. 후자는 Chat Completions 방식을 가리키는 기술어다 ([[judge-service]]).
 - CLI `theora status`와 같은 표를 내는 UI 텍스트 `/status`(`cmd/theora/output.go`·`ui.go`)는 agent·스크립트가 읽는 도구 출력이라 이번 범위 밖이다. 콘솔 화면은 이 표가 아니라 snapshot을 그린다.
 
 ## 이름 표 두 벌
@@ -33,6 +33,7 @@ description: 사람에게 보이는 글에서 역할은 화면 역할명, 채팅
 | Telegram 한도 알림 | `telegram_notices.go` | ` 조율자 한도 도달` |
 | 보고자 요청 고정 안내 | `telegram_brief.go`의 `briefRequest`·`sendBriefings`, `core/store/briefings.go` | `엔진이 꺼져 있어 보고자가 없습니다`, `보고자가 답하지 못했습니다(시간 초과)`. `telegramControlHelp`(`telegram_poll.go`)의 마지막 줄도 `보고자 브리핑` |
 | 설계 검토 실패 안내 | `core/engine/design_review.go` | `검토자가 답하지 못했습니다 (<failure>).` |
+| 설계 검토 턴 글·단계 이름 | `design_review.go`, `designer_continue.go`, `00-templates.js`, `12-names.js` | `설계 검토 r<n>: …`, `Goal 최종 검토` (아래 "검토 활동어" 절) |
 
 콘솔 로그에서 문장으로 요약하는 것은 이 세 가지(조율자 한도 note, Goal 갱신, 줄 예산 승인)뿐이다. 그 밖의 note·도구 결과는 기록 원문을 잘라 보이는 기술 기록이라 `briefer.EventSummary`가 하던 대로 둔다.
 
@@ -52,6 +53,16 @@ retro 카드 상담의 화면 글은 `회고 카드 …`다. 저장되는 첫 �
 - 둘째 줄 `handoverRequest`("…조율자에게 지시를 보내…")와 첨부 `handover.md`의 `조율자 run: %d`·`## 조율자 넘김 사유`는 `lang.Text`로 번역해 저장한다. 파싱 키가 아니다.
 
 리뷰에서 나온 교훈은 [[review-lessons]]의 "화면 용어" 절에 있다.
+
+## 검토 활동어 (`review-terms`)
+
+설계 `docs/design/review-terms.md`의 결과다. 사용자 결정은 "설계 리뷰는 설계 검토로 가고 골 리뷰는 골 최종 검토"다. 화면 역할명 "검토자"와 활동어가 같은 낱말이 된다.
+
+- **설계 검토 글은 새 저장 글이 `설계 검토 …`다.** `core/engine/designer_continue.go`의 검토 요청 턴 `설계 검토 · <goal> r<n>`, `design_review.go`의 답 첫 줄(`설계 검토 r<n>: 수정 요청 — blocking …`·`: PASS.`·`: PASS (run <id> 재사용).`)과 반영 턴 글 `설계 검토 r<n> (run <id>)의 지적을 반영한다.`가 그렇다. 답 본문의 `**검토 요약**`·`다음 검토가 판정하지 않음`(`design_review_answer.go`)과 안내·오류 글(`design_review.go`·`designer.go`, 언어 표 키 `r%d 설계 검토를 시작합니다…`·`검토가 한도를 넘어…` 등)도 같은 낱말이다.
+- **화면은 옛 머리와 새 머리를 모두 읽는다.** 저장된 대화 턴은 영구 기록이라 착륙 전 `설계 리뷰 …` 머리가 남는다. `cmd/theora/console/design.js.d/00-templates.js`의 `reviewText`(머리 다섯 꼴)와 `turnRequest`(반영 턴의 판본 추출)가 정규식 `설계 (?:리뷰|검토)`로 둘을 같이 읽어 언어 표 글(`설계 검토 …` 키)로 보인다. 머리 밖의 옛 본문(`**리뷰 요약**` 등)은 기록 원문 그대로 보이고 고치지 않는다. 콘솔 글 `검토 지적 반영 · {0}`·`검토 지적 보기`는 같은 파일이 쓴다.
+- **Goal 최종 검토.** 콘솔 단계 이름 `goal_review`는 `Goal 최종 검토`(`views.js.d/12-names.js`의 `stageNames`)이고, 새로 등록하는 Goal의 goal-review Task 제목도 언어 표 키 `Goal 최종 검토`다(`core/store/tasks.go`의 `addGoalTx`와 `core/store/goal_update.go`가 `graph.WithGoalReview`에 넘긴다). Task id `goal-review`와 단계 값 `goal_review`는 그대로다. 영어 표는 `Goal final review`·`Design review`다(`core/lang/en/board.json`).
+- **바꾸지 않은 것.** 이미 저장된 열린 Task 행의 옛 제목 `Goal 전체 리뷰`는 전환 코드 없이 운영자가 `theora goal update`로 한 번 바꾸는 것으로 설계에 정했다. 이 위키는 그 전환을 했는지 확인하지 못했다. Task spec·모델에게 주는 packet(`core/engine/goal_review.go`의 `Title: Goal 전체 리뷰`, `design_review.go`의 `# Design review` 입력), REVIEW-PROTOCOL·DESIGN의 과정 이름 "리뷰"는 agent·개발 문서의 글이라 그대로다.
+- 테스트: `TestDesignRegistration`·`TestDraftRegister`·`TestDraftReviewHistory`(`core/engine/contract_design_review*_test.go`, `draft_register_test.go`), `TestLanguageTalk`(`language_talk_contract_test.go`, goal-review 제목), `TestGoalUpdate`(`core/store/contract_goal_update_test.go`), `TestLanguageChat`(`console_language_chat_test.mjs`) 등이 새 글을 단언한다. 테스트는 다시 실행하지 않았다.
 
 ## agent가 사람에게 쓰는 글
 
