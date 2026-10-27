@@ -96,6 +96,9 @@ func (e *Engine) readAttemptRun(ctx context.Context, a *attemptState, run store.
 	if err != nil {
 		return false, err
 	}
+	if err := e.readOpeningHead(ctx, a, run, events); err != nil {
+		return false, err
+	}
 	if err := applyHeadSync(a, run, events); err != nil {
 		return false, err
 	}

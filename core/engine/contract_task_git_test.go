@@ -13,6 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func TestTaskGitState(t *testing.T) {
@@ -40,6 +41,13 @@ func TestTaskGitState(t *testing.T) {
 	t.Run("capture_sync_mark_restart", checkMarkedCaptureSyncRestart)
 	t.Run("capture_restart_chain", checkTaskCaptureRestartChain)
 	t.Run("head_sync_restart", checkTaskHeadSyncRestart)
+	t.Run("head_sync_two_restart", checkTwoHeadSyncRestart)
+	for _, changed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("head_sync_row_restart_%t", changed), func(t *testing.T) { checkHeadSyncRowRestart(t, changed) })
+	}
+	for _, changed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("head_sync_note_restart_%t", changed), func(t *testing.T) { checkTaskHeadSyncNoteRestart(t, changed) })
+	}
 	for _, valid := range []bool{true, false} {
 		t.Run(fmt.Sprintf("head_sync_conflict_%t", valid), func(t *testing.T) { checkHeadSyncConflictRestart(t, valid) })
 		t.Run(fmt.Sprintf("move_sync_conflict_%t", valid), func(t *testing.T) { checkMoveSyncConflictRestart(t, valid) })
@@ -365,6 +373,201 @@ func checkTaskHeadSyncRestart(t *testing.T) {
 	if err != nil || restarted == nil || restarted.base != target || restarted.gitExpected == nil || restarted.gitExpected.Head != merged {
 		t.Fatal("head sync intent not restored", restarted, err)
 	}
+}
+
+func headSyncStart(t *testing.T) (*fixture, *attemptState) {
+	f := newFixture(t, oneTask(), nil)
+	_, a := seedRestartAttempt(t, f)
+	if err := f.e.recordTaskGit(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	return f, a
+}
+
+func assertHeadMerged(t *testing.T, f *fixture, id int64) {
+	if note := readHeadSync(syncEvents(t, f, id)); note == nil || note.Outcome != "merged" {
+		t.Fatal("sync note missing", note)
+	}
+}
+
+func checkTwoHeadSyncRestart(t *testing.T) {
+	f, a := headSyncStart(t)
+	moveSyncHead(f, "first.txt", "first\n")
+	a.syncHead = true
+	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	first, err := f.e.restartAttempt(f.ctx, a.task)
+	if err != nil || first == nil {
+		t.Fatal("first sync restart", err)
+	}
+	target := moveSyncHead(f, "second.txt", "second\n")
+	if err := f.e.openStage(f.ctx, first, "implement"); err != nil {
+		t.Fatal(err)
+	}
+	merged := f.treeHead(first.worktree)
+	assertHeadMerged(t, f, first.runID)
+	if err := f.e.closeStage(f.ctx, first, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	next, err := f.e.restartAttempt(f.ctx, a.task)
+	if err != nil || next == nil || next.base != target || next.gitExpected == nil || next.gitExpected.Head != merged {
+		t.Fatal("two syncs not restored", next, err)
+	}
+	bad, err := f.e.changedTaskAttempts(f.ctx, f.runs("t1"))
+	if err != nil || len(bad) != 0 {
+		t.Fatal("two syncs marked changed", bad, err)
+	}
+}
+
+func checkHeadSyncRowRestart(t *testing.T, changed bool) {
+	f, a := headSyncStart(t)
+	target := moveSyncHead(f, "upstream.txt", "upstream\n")
+	a.syncHead = true
+	if err := f.e.prepareOpeningSync(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	merged := f.treeHead(a.worktree)
+	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: a.task.GoalID, TaskID: a.task.ID, Attempt: a.task.Attempt, Round: a.round, Stage: "implement", Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate, StartedAt: f.clock.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.runID, a.stage, a.result = id, "implement", nil
+	if changed {
+		merged = changeTaskGit(t, f, a.worktree, "head")
+	}
+	pushes, captures := len(f.calls("PushCommit")), len(f.calls("Capture"))
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	restarted, err := f.e.restartAttempt(f.ctx, a.task)
+	if changed {
+		checkHeadSyncRejected(t, f, a, restarted, merged, pushes, captures, err)
+		return
+	}
+	if err != nil || restarted == nil || restarted.base != target || restarted.gitExpected == nil || restarted.gitExpected.Head != merged {
+		t.Fatal("unrecorded sync not restored", restarted, err)
+	}
+	checkRepeatedSync(t, f, a, restarted, merged)
+}
+
+func checkRepeatedSync(t *testing.T, f *fixture, a, restarted *attemptState, merged string) {
+	if err := f.e.openStage(f.ctx, restarted, "implement"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, restarted, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	next, err := f.e.restartAttempt(f.ctx, a.task)
+	if err != nil || next == nil || next.gitExpected == nil || next.gitExpected.Head != merged {
+		t.Fatal("repeated head sync restart", next, err)
+	}
+	checkHeadSyncDirection(t, f, next)
+	if err := f.e.closeStage(f.ctx, next, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	if again, err := f.e.restartAttempt(f.ctx, a.task); err != nil || again == nil {
+		t.Fatal("edited sync restart", again, err)
+	}
+}
+
+func checkHeadSyncDirection(t *testing.T, f *fixture, restarted *attemptState) {
+	if !strings.Contains(restarted.feedback, "엔진이 그 head를 이 worktree에 병합했다") {
+		t.Fatal("sync direction missing", restarted.feedback)
+	}
+	seen := false
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		for _, item := range req.Items {
+			if strings.Contains(item.Text, "엔진이 그 head를 이 worktree에 병합했다") {
+				seen = true
+			}
+		}
+		return writeSubmit("t1.txt", "resumed\n"), nil
+	})
+	if err := f.e.openStage(f.ctx, restarted, "implement"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.implement(f.ctx, restarted); err != nil || !seen {
+		t.Fatal("sync direction not delivered", err)
+	}
+}
+
+func checkTaskHeadSyncNoteRestart(t *testing.T, changed bool) {
+	f := newFixture(t, oneTask(), nil)
+	_, a := seedRestartAttempt(t, f)
+	if err := f.e.recordTaskGit(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	target := moveSyncHead(f, "upstream.txt", "upstream\n")
+	a.syncHead = true
+	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
+		t.Fatal(err)
+	}
+	merged := f.treeHead(a.worktree)
+	assertHeadMerged(t, f, a.runID)
+	if changed {
+		merged = changeTaskGit(t, f, a.worktree, "head")
+	}
+	pushes, captures := len(f.calls("PushCommit")), len(f.calls("Capture"))
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	restarted, err := f.e.restartAttempt(f.ctx, a.task)
+	if changed {
+		checkHeadSyncRejected(t, f, a, restarted, merged, pushes, captures, err)
+		return
+	}
+	checkHeadSyncRestored(t, f, a, restarted, target, merged, err)
+}
+
+func checkHeadSyncRestored(t *testing.T, f *fixture, a, restarted *attemptState, target, merged string, err error) {
+	if err != nil || restarted == nil || restarted.base != target || restarted.gitExpected == nil || restarted.gitExpected.Head != merged {
+		t.Fatal("recorded sync not restored", restarted, err)
+	}
+	if restarted.headNote != nil {
+		t.Fatal("already recorded sync would be written twice", restarted.headNote)
+	}
+	if err := f.e.openStage(f.ctx, restarted, "implement"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, restarted, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	next, err := f.e.restartAttempt(f.ctx, a.task)
+	if err != nil || next == nil || next.gitExpected == nil || next.gitExpected.Head != merged {
+		t.Fatal("second restart did not retain sync", next, err)
+	}
+	checkHeadSyncDirection(t, f, next)
+}
+
+func checkHeadSyncRejected(t *testing.T, f *fixture, a, restarted *attemptState, head string, pushes, captures int, err error) {
+	if err == nil {
+		t.Fatal("unexpected commit accepted", restarted)
+	}
+	if f.treeHead(a.worktree) != head || f.branchHead(a.branch) != head || len(f.calls("Capture")) != captures || len(f.calls("PushCommit")) != pushes {
+		t.Fatalf("unexpected tree changed or used: head=%s branch=%s want=%s capture=%v push=%d/%d", f.treeHead(a.worktree), f.branchHead(a.branch), head, f.calls("Capture"), len(f.calls("PushCommit")), pushes)
+	}
+	data, readErr := os.ReadFile(filepath.Join(a.worktree, "t1.txt"))
+	if readErr != nil || string(data) != "local work\n" {
+		t.Fatal("unexpected tree file changed", readErr)
+	}
+	assertTaskGitChangedNote(t, f)
 }
 
 func checkHeadSyncConflictRestart(t *testing.T, valid bool) {

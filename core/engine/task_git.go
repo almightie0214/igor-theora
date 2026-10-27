@@ -269,8 +269,8 @@ func (e *Engine) inspectTaskSources(ctx context.Context, a *attemptState, runs [
 			return err
 		}
 		if state == nil {
-			state, id = e.recordedSourceState(a, runs, attempt)
-			applySourceCapture(state, runs, attempt, 0)
+			state, _ = e.recordedSourceState(a, runs, attempt)
+			id = 0
 		}
 		present, err := sourcePathPresent(state.Path)
 		if err != nil {
@@ -285,8 +285,7 @@ func (e *Engine) inspectTaskSources(ctx context.Context, a *attemptState, runs [
 				continue
 			}
 		}
-		applySourceCapture(state, runs, attempt, id)
-		state, id, err = e.prepareSourceState(ctx, a, runs, attempt, state, id)
+		state, id, err = e.sourceTransitions(ctx, a, runs, attempt, state, id)
 		if err != nil {
 			return err
 		}
@@ -310,30 +309,12 @@ func (e *Engine) inspectTaskSources(ctx context.Context, a *attemptState, runs [
 	return nil
 }
 
-func applySourceCapture(state *taskGitState, runs []store.Run, attempt int, id int64) {
-	for _, run := range runs {
-		if run.Attempt != attempt || run.ID < id {
-			continue
-		}
-		var result struct {
-			AfterAbort *mergedNext `json:"after_abort"`
-		}
-		if json.Unmarshal([]byte(run.Result), &result) == nil && result.AfterAbort != nil {
-			state.Head, state.Operations = result.AfterAbort.Candidate, nil
-			continue
-		}
-		if run.ID == id || (run.Stage != "capture" && run.Stage != "merge") {
-			continue
-		}
-		if next := conflictContinue(run); next != nil && run.Stage == "capture" && next.Kind == "conflict" {
-			state.Head, state.Operations = next.PreviousCandidate, []string{"MERGE_HEAD=" + next.Base}
-		}
-		if run.Status == "succeeded" {
-			if head, ok := recordedOnRun(run); ok {
-				state.Head, state.Operations = head, nil
-			}
-		}
-	}
+func validSourceAbort(source *treeSource, next mergedNext, expected *taskGitState, actual gitops.TaskState) bool {
+	return expected.Path == source.path && expected.Branch == source.branch && expected.Head == next.PreviousCandidate && actual.Head == expected.Head && slices.Equal(actual.Operations, expected.Operations) && (len(expected.Operations) == 0 || len(expected.Operations) == 1 && expected.Operations[0] == "MERGE_HEAD="+next.Base)
+}
+
+func matchesSourceAbort(note *sourceAbortNote, attempt int, state *taskGitState) bool {
+	return note != nil && note.Attempt == attempt && note.Before.Path == state.Path && note.Before.Branch == state.Branch && note.Before.Head == state.Head && slices.Equal(note.Before.Operations, state.Operations)
 }
 
 func (e *Engine) taskGitNotes(ctx context.Context, runs []store.Run, attempt, round int) (*taskGitState, int64, bool, error) {
@@ -440,13 +421,22 @@ func (e *Engine) checkPriorTaskGit(ctx context.Context, a *attemptState) error {
 		a.gitChanged = true
 		return fmt.Errorf("task git state previously changed: %s", a.worktree)
 	}
+	if a.gitExpected != nil {
+		state = a.gitExpected
+	}
 	if state != nil {
+		previous := *state
 		state, err = e.acceptHeadIntent(ctx, a, runs, state, id)
 		if err != nil {
 			return err
 		}
 		if err := e.verifyTaskGit(ctx, a, state, id); err != nil {
 			return err
+		}
+		if !sameHeadState(previous, *state) {
+			if err := e.writeNote(ctx, runs[len(runs)-1].ID, map[string]any{"task_git_state": state}); err != nil {
+				return err
+			}
 		}
 		a.gitExpected = state
 	}

@@ -94,6 +94,27 @@ func doneJournal(payload, result string) (int64, bool) {
 	return wrap.Done.JournalRun, true
 }
 
+func (e *Engine) sourceReady(ctx context.Context, repo Git, source treeSource) string {
+	if source.commit == "" {
+		return "recorded commit missing"
+	}
+	head, err := repo.WorktreeHead(ctx, source.path)
+	if err != nil {
+		return "worktree head unreadable"
+	}
+	if head != source.commit {
+		return fmt.Sprintf("HEAD expected %s, actual %s", source.commit, head)
+	}
+	dirty, err := repo.Dirty(ctx, source.path)
+	if err != nil {
+		return "worktree status unreadable"
+	}
+	if !dirty && head == source.base {
+		return "nothing to keep"
+	}
+	return ""
+}
+
 func (e *Engine) startMove(ctx context.Context, a *attemptState, source treeSource) (moveNote, error) {
 	state, err := e.deps.Git.TaskState(ctx, source.path, source.branch)
 	if err == nil && (state.Head != source.commit || len(state.Operations) != 0) {
@@ -179,7 +200,19 @@ func (e *Engine) finishMoveSteps(ctx context.Context, a *attemptState, repo Git,
 	if err := moveOutputs(e.attemptOutputs(a.task, note.From), e.attemptOutputs(a.task, note.To)); err != nil {
 		return nil, err
 	}
-	return e.mergeIfMoved(ctx, repo, a, toPath, note.Base, note.JournalRun)
+	headNote, err := e.mergeIfMoved(ctx, repo, a, toPath, note.Base, note.JournalRun)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.checkMoveState(ctx, a, repo, note, toPath, note.ToBranch, true); err != nil {
+		return nil, err
+	}
+	state, err := repo.TaskState(ctx, toPath, note.ToBranch)
+	if err != nil {
+		return nil, err
+	}
+	a.gitExpected = &taskGitState{Path: toPath, Branch: note.ToBranch, Head: state.Head, Operations: state.Operations}
+	return headNote, nil
 }
 
 func moveProgress(ctx context.Context, repo Git, fromPath, toPath, fromBranch, toBranch string) (bool, bool, error) {

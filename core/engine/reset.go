@@ -133,6 +133,134 @@ func (e *Engine) removeTaskTree(ctx context.Context, path, branch string) error 
 	return e.deps.Git.RemoveWorktree(ctx, path, branch)
 }
 
+func (e *Engine) sourceTransitions(ctx context.Context, a *attemptState, runs []store.Run, attempt int, state *taskGitState, id int64) (*taskGitState, int64, error) {
+	id = applySourceCapture(state, runs, attempt, id)
+	state, id, err := e.sourceAbortState(ctx, a, runs, attempt, state, id)
+	if err != nil {
+		return nil, id, err
+	}
+	return e.prepareSourceState(ctx, a, runs, attempt, state, id)
+}
+
+func applySourceCapture(state *taskGitState, runs []store.Run, attempt int, id int64) int64 {
+	for _, run := range runs {
+		if run.Attempt != attempt || run.ID < id {
+			continue
+		}
+		var result struct {
+			AfterAbort *mergedNext `json:"after_abort"`
+		}
+		if json.Unmarshal([]byte(run.Result), &result) == nil && result.AfterAbort != nil {
+			state.Head, state.Operations = result.AfterAbort.Candidate, nil
+			id = run.ID
+			continue
+		}
+		if run.ID == id || (run.Stage != "capture" && run.Stage != "merge") {
+			continue
+		}
+		if next := conflictContinue(run); next != nil && run.Stage == "capture" && next.Kind == "conflict" {
+			state.Head, state.Operations = next.PreviousCandidate, []string{"MERGE_HEAD=" + next.Base}
+			id = run.ID
+		}
+		if run.Status == "succeeded" {
+			if head, ok := recordedOnRun(run); ok {
+				state.Head, state.Operations = head, nil
+				id = run.ID
+			}
+		}
+	}
+	return id
+}
+
+type sourceAbortNote struct {
+	Attempt int          `json:"attempt"`
+	Before  taskGitState `json:"before"`
+}
+
+func (e *Engine) recordSourceAbort(ctx context.Context, a *attemptState, repo Git, source *treeSource, next mergedNext) error {
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), nil)
+	if err != nil {
+		return err
+	}
+	expected, id, _, err := e.taskGitNotes(ctx, runs, source.attempt, 0)
+	if err != nil {
+		return err
+	}
+	if expected == nil {
+		expected, _ = e.recordedSourceState(a, runs, source.attempt)
+		id = 0
+	}
+	id = applySourceCapture(expected, runs, source.attempt, id)
+	expected, _, err = e.sourceAbortState(ctx, a, runs, source.attempt, expected, id)
+	if err != nil {
+		return err
+	}
+	actual, err := repo.TaskState(ctx, source.path, source.branch)
+	if err == nil && !validSourceAbort(source, next, expected, actual) {
+		err = fmt.Errorf("source abort state does not match recorded conflict")
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		copy := *a
+		copy.task.Attempt, copy.worktree, copy.branch = source.attempt, source.path, source.branch
+		marked := e.markTaskGit(ctx, &copy, a.runID, expected, actual, err)
+		if source.attempt == a.task.Attempt {
+			a.gitChanged = true
+		}
+		return marked
+	}
+	return e.writeNote(ctx, a.runID, map[string]any{
+		"source_abort":   &mergedNext{Base: next.PreviousBase, Candidate: next.PreviousCandidate},
+		"task_git_abort": sourceAbortNote{Attempt: source.attempt, Before: *expected},
+	})
+}
+
+func (e *Engine) sourceAbortState(ctx context.Context, a *attemptState, runs []store.Run, attempt int, state *taskGitState, after int64) (*taskGitState, int64, error) {
+	for _, run := range runs {
+		if run.ID < after || run.Stage != "prepare" {
+			continue
+		}
+		events, err := e.deps.Store.Events(ctx, run.ID)
+		if err != nil {
+			return nil, after, err
+		}
+		for _, event := range events {
+			if event.Kind != "note" {
+				continue
+			}
+			var value struct {
+				Abort *sourceAbortNote `json:"task_git_abort"`
+			}
+			if err := json.Unmarshal([]byte(event.Payload), &value); err != nil {
+				return nil, after, err
+			}
+			if !matchesSourceAbort(value.Abort, attempt, state) {
+				continue
+			}
+			actual, err := e.deps.Git.TaskState(ctx, state.Path, state.Branch)
+			if err != nil {
+				if ctx.Err() != nil {
+					return nil, after, ctx.Err()
+				}
+				copy := *a
+				copy.task.Attempt, copy.worktree, copy.branch = attempt, state.Path, state.Branch
+				marked := e.markTaskGit(ctx, &copy, run.ID, state, actual, err)
+				if attempt == a.task.Attempt {
+					a.gitChanged = true
+				}
+				return nil, after, marked
+			}
+			if actual.Head == state.Head && len(actual.Operations) == 0 {
+				state.Operations = nil
+			}
+			after = run.ID
+		}
+	}
+	return state, after, nil
+}
+
 type prepareTreeNote struct {
 	Kind    string       `json:"kind"`
 	State   taskGitState `json:"state"`
@@ -164,6 +292,10 @@ func (e *Engine) continuePrepareTree(ctx context.Context, a *attemptState, repo 
 	source.commit, source.base = state.Head, note.Base
 	if note.Kind == "fresh" {
 		a.base = note.Base
+		a.gitExpected = state
+		if err := e.recordTaskGit(ctx, a); err != nil {
+			return false, err
+		}
 		a.result = map[string]string{"base_commit": note.Base, "head_commit": state.Head}
 		return true, nil
 	}

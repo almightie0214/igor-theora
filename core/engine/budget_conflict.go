@@ -52,7 +52,7 @@ func (e *Engine) cleanSourceConflict(ctx context.Context, a *attemptState, repo 
 	}
 	next := old.conflictTree.Next
 	// Persist the restored identity before abort so a restart cannot adopt the stopped implement's newer conflict base.
-	if err := e.writeNote(ctx, a.runID, map[string]any{"source_abort": &mergedNext{Base: next.PreviousBase, Candidate: next.PreviousCandidate}}); err != nil {
+	if err := e.recordSourceAbort(ctx, a, repo, source, next); err != nil {
 		return err
 	}
 	if repo.PendingMerge(ctx, source.path) {

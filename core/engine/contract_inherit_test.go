@@ -201,6 +201,15 @@ func caseInheritRejectsMismatchedHead(t *testing.T) {
 		t.Run("changed_"+kind, func(t *testing.T) { checkMoveChanged(t, kind) })
 	}
 	t.Run("conflict_failure_prepare", checkConflictFailurePrepare)
+	inheritRestartCases(t)
+}
+
+func inheritRestartCases(t *testing.T) {
+	for _, attempt := range []int{1, 2} {
+		for _, phase := range []string{"before", "after", "changed"} {
+			t.Run(fmt.Sprintf("source_abort_restart_%d_%s", attempt, phase), func(t *testing.T) { checkSourceAbortRestart(t, attempt, phase) })
+		}
+	}
 	for _, abort := range []string{"after_abort", "source_abort"} {
 		for _, sync := range []bool{false, true} {
 			t.Run(fmt.Sprintf("prepare_%s_sync_%t", abort, sync), func(t *testing.T) { checkPrepareAfterAbort(t, abort, sync) })
@@ -208,6 +217,11 @@ func caseInheritRejectsMismatchedHead(t *testing.T) {
 	}
 	for _, valid := range []bool{true, false} {
 		t.Run(fmt.Sprintf("prepare_sync_conflict_%t", valid), func(t *testing.T) { checkInPlaceSyncConflict(t, valid) })
+	}
+	for _, phase := range []string{"after_carry", "after_sync"} {
+		for _, again := range []bool{false, true} {
+			t.Run(fmt.Sprintf("prepare_implement_%s_restart_%t", phase, again), func(t *testing.T) { checkPreparedImplement(t, phase, again) })
+		}
 	}
 	for _, phase := range []string{"fresh", "before_carry", "after_carry", "after_sync"} {
 		for _, valid := range []bool{true, false} {
@@ -398,6 +412,91 @@ func checkConflictFailurePrepare(t *testing.T) {
 	}
 }
 
+type stopSourceAbortGit struct{ Git }
+
+func (g stopSourceAbortGit) Bind(ctx context.Context, branch string) (Git, error) {
+	bound, err := g.Git.Bind(ctx, branch)
+	if err != nil {
+		return nil, err
+	}
+	return stopSourceAbortGit{bound}, nil
+}
+func (g stopSourceAbortGit) AbortMerge(context.Context, string) error { return context.Canceled }
+
+func sourceAbortFixture(t *testing.T, attempt int, phase string) (*fixture, *attemptState, *attemptState) {
+	f, _ := newConflictFixture(t)
+	f.e.deps.Limits.MaxAttempts = 2
+	source := seedConflictBoundary(t, f)
+	seedConflictStop(t, f, source, "after_request")
+	if err := f.e.recordTaskGit(f.ctx, source); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, source, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	task := source.task
+	task.Attempt = attempt
+	a := f.e.newAttempt(task, nil)
+	if err := f.e.openStage(f.ctx, a, "prepare"); err != nil {
+		t.Fatal(err)
+	}
+	commit, base := recordedCommit(f.runs("t1"), 1, a.runID)
+	old := treeSource{attempt: 1, path: source.worktree, branch: source.branch, commit: commit, base: base}
+	if phase == "before" {
+		f.e.deps.Git = stopSourceAbortGit{f.git}
+	}
+	err := f.e.cleanSourceConflict(f.ctx, a, f.e.deps.Git, &old, f.runs("t1"))
+	if phase == "before" {
+		if err != context.Canceled || !f.git.PendingMerge(f.ctx, source.worktree) {
+			t.Fatal("abort did not stop before effect", err)
+		}
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	f.e.deps.Git = f.git
+	return f, source, a
+}
+
+func checkSourceAbortRestart(t *testing.T, attempt int, phase string) {
+	f, source, a := sourceAbortFixture(t, attempt, phase)
+	if phase == "changed" {
+		changeTaskGit(t, f, source.worktree, "merge")
+	}
+	head, branch := f.treeHead(source.worktree), f.branchHead(source.branch)
+	file, err := os.ReadFile(filepath.Join(source.worktree, "base.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aborts, carry := len(f.calls("AbortMerge")), len(f.calls("Carry"))
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	next := f.e.newAttempt(a.task, nil)
+	if err := f.e.openStage(f.ctx, next, "prepare"); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := f.e.adoptTree(f.ctx, next)
+	if phase != "changed" {
+		if err != nil || !ok || f.git.PendingMerge(f.ctx, next.worktree) {
+			t.Fatal("normal abort not inherited", ok, err)
+		}
+		return
+	}
+	if ok {
+		t.Fatal("changed source inherited", err)
+	}
+	assertChangedAbortTree(t, f, source, head, branch, file, aborts, carry)
+}
+
+func assertChangedAbortTree(t *testing.T, f *fixture, source *attemptState, head, branch string, file []byte, aborts, carry int) {
+	bad, readErr := f.e.changedTaskAttempts(f.ctx, f.runs("t1"))
+	after, fileErr := os.ReadFile(filepath.Join(source.worktree, "base.txt"))
+	if readErr != nil || !bad[1] || fileErr != nil || string(after) != string(file) || f.treeHead(source.worktree) != head || f.branchHead(source.branch) != branch || len(f.calls("AbortMerge")) != aborts || len(f.calls("Carry")) != carry {
+		t.Fatal("changed source modified", readErr, fileErr)
+	}
+}
+
 func conflictPrepareSource(t *testing.T, kind string) (*fixture, *attemptState, treeSource) {
 	f, _ := newConflictFixture(t)
 	f.e.deps.Limits.MaxAttempts = 2
@@ -539,6 +638,59 @@ func checkInPlaceSyncConflict(t *testing.T, valid bool) {
 	checkPreparedTree(t, f, a, next, "after_carry")
 }
 
+func checkPreparedImplement(t *testing.T, phase string, again bool) {
+	f, old := prepareRestartFixture(t, phase)
+	old.result = nil
+	if err := f.e.closeStage(f.ctx, old, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	a := f.e.newAttempt(old.task, nil)
+	if err := f.e.openStage(f.ctx, a, "prepare"); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := f.e.adoptTree(f.ctx, a)
+	if err != nil || !ok {
+		t.Fatal("prepare reentry", ok, err)
+	}
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if again {
+		f.e = New(f.e.deps)
+		a = f.e.newAttempt(old.task, nil)
+		if err := f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }); err != nil {
+			t.Fatal("prepare after restart", err)
+		}
+	}
+	assertPreparedCapture(t, f, a)
+}
+
+func assertPreparedCapture(t *testing.T, f *fixture, a *attemptState) {
+	if err := f.e.taskPacket(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.implement(f.ctx, a); err != nil {
+		t.Fatal("implement after prepare", err)
+	}
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.openStage(f.ctx, a, "capture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.captureCandidate(f.ctx, a); err != nil || a.candidate == "" {
+		t.Fatal("capture after prepare", err)
+	}
+	bad, err := f.e.changedTaskAttempts(f.ctx, f.runs("t1"))
+	if err != nil || len(bad) != 0 {
+		t.Fatal("normal prepare marked changed", bad, err)
+	}
+}
+
 func checkPrepareRestart(t *testing.T, phase string, valid bool) {
 	f, a := prepareRestartFixture(t, phase)
 	if !valid {
@@ -619,6 +771,9 @@ func prepareRestartFixture(t *testing.T, phase string) (*fixture, *attemptState)
 		return f, a
 	}
 	_, a := seedTaskImplementRun(t, f, "t1")
+	if err := f.e.recordTaskGit(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
 		t.Fatal(err)
 	}

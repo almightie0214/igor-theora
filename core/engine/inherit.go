@@ -72,7 +72,14 @@ func (e *Engine) freshTree(ctx context.Context, a *attemptState) error {
 	if err := e.writeNote(ctx, a.runID, map[string]any{"task_git_prepare": note}); err != nil {
 		return err
 	}
-	return e.deps.Git.AddWorktree(ctx, a.worktree, a.branch, head)
+	if err := e.deps.Git.AddWorktree(ctx, a.worktree, a.branch, head); err != nil {
+		return err
+	}
+	a.gitExpected = &note.State
+	if err := e.verifyTaskGit(ctx, a, a.gitExpected, a.runID); err != nil {
+		return err
+	}
+	return e.recordTaskGit(ctx, a)
 }
 
 func (e *Engine) adoptTree(ctx context.Context, a *attemptState) (bool, error) {
@@ -351,27 +358,6 @@ func (e *Engine) recordedSourceState(a *attemptState, runs []store.Run, attempt 
 	return state, id
 }
 
-func (e *Engine) sourceReady(ctx context.Context, repo Git, source treeSource) string {
-	if source.commit == "" {
-		return "recorded commit missing"
-	}
-	head, err := repo.WorktreeHead(ctx, source.path)
-	if err != nil {
-		return "worktree head unreadable"
-	}
-	if head != source.commit {
-		return fmt.Sprintf("HEAD expected %s, actual %s", source.commit, head)
-	}
-	dirty, err := repo.Dirty(ctx, source.path)
-	if err != nil {
-		return "worktree status unreadable"
-	}
-	if !dirty && head == source.base {
-		return "nothing to keep"
-	}
-	return ""
-}
-
 func (e *Engine) dropSource(ctx context.Context, task graph.Task, source treeSource) error {
 	if err := e.deps.Git.RemoveWorktree(ctx, source.path, source.branch); err != nil {
 		return err
@@ -399,6 +385,14 @@ func (e *Engine) adoptInPlace(ctx context.Context, a *attemptState, repo Git, ru
 		}
 		return false, err
 	}
+	actual, err := e.prepareActualState(ctx, a, intent)
+	if err != nil {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		return false, e.markTaskGit(ctx, a, a.runID, &intent.State, actual, err)
+	}
+	a.gitExpected = &taskGitState{Path: a.worktree, Branch: a.branch, Head: actual.Head, Operations: actual.Operations}
 	return e.finishAdopt(ctx, a, repo, runs, source.attempt, note)
 }
 
@@ -413,8 +407,14 @@ func (e *Engine) finishAdopt(ctx context.Context, a *attemptState, repo Git, run
 	if e.afterSelectedHead != nil {
 		e.afterSelectedHead(ctx, incorporated)
 	}
-	treeHead, err := repo.WorktreeHead(ctx, a.worktree)
-	if err != nil {
+	if a.gitExpected == nil {
+		return false, errors.New("adopted task git expectation missing")
+	}
+	treeHead := a.gitExpected.Head
+	if err := e.verifyTaskGit(ctx, a, a.gitExpected, a.runID); err != nil {
+		return false, err
+	}
+	if err := e.recordTaskGit(ctx, a); err != nil {
 		return false, err
 	}
 	a.base = incorporated
