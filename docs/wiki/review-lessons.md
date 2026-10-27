@@ -26,6 +26,11 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 - **L14300.0 / L14318.0 / L14373.0 — 회귀 테스트는 실제로 실행되고 요구를 단언해야 한다.** 링크 fixture가 부모 디렉터리와 바깥 저장소를 잘못 가정해 전 플랫폼에서 skip되거나 실패했고(`core/gitops/smoke_fixture_test.go`, `cmd/theora/project_clone_contract_test.go`), path 대상의 목록 단언이 add와 같은 절대값(빈 목록)이라 Linux에서 틀렸다. 링크 생성 실패는 probe 링크까지 실패할 때만 skip하고, 목록은 호출 전후 동일 비교로 단언하며, 링크 없는 `file` 행을 더해 권한 없는 플랫폼에서도 거부 경계가 실행된다. 잘못된 객체 ID 테스트는 PATH를 비워도 `Repo`에 저장된 실행 파일 경로가 남는다는 사실을 놓쳐 `commitID` 제거를 검출하지 못했으므로, 실행 파일을 없는 경로로 지정하고 사전 거부와 실행 오류를 구분한다. 자료에 따르면 Linux 실행은 그 환경에서 확인되지 않았다.
 - **L14349.0 — 최종 전환 뒤 중간 계약 문장이 DESIGN에 남지 않게 한다.** §11·§13의 독립 설명이 엔진 ref 게시·landing 보존·이전 hosting 조건을 계속 적고 있었다. 해당 정본 문장을 직접 고쳐 단일 upstream 게시, 모르는 `project.landing` 키 제거, `GitHubRepo` 선판정과 `not_github`를 적었다.
 
+## 실행 선택 ([[exec-control-selection]])
+
+- **L14537.0 — 주석은 잠금의 실제 소유 범위를 추적해 쓴다.** 냉기동 reset은 자식 호스트가 `execution-control.lock` 아래에서 하고, 콘솔 쪽 호출자는 비교 Goal 제어(`goalStop`)뿐이다. 계약 관련 주석을 바꾸면서 이 소유와 호출 범위를 따라가지 않아 `cmd/theora/console_lifecycle.go`는 reset 소유자를, `child_start.go`는 잠금 범위를 틀리게 적고 있었다. 지금 `startExecutionEngine`의 주석은 자식이 reset 잠금을 필요로 하므로 UI가 대기 중 그 잠금을 쥐면 안 된다고 하고, `lockExecutionControl`의 주석은 냉기동 reset과 콘솔 비교 Goal 제어를 직렬화한다고 쓴다. 호출자는 `engine_host.go`의 `resetColdStart`와 `goal_stop.go`다 ([[engine-process]]).
+- **L14714.0 — "변화 없음"이 "이미 일치"는 아니다.** 최초 활성화를 없앤 뒤 옛 DB의 미선택 비교 Goal은 시작 요청을 받아도 선택되지 않았다. 공용 writer `SetGoalStopped`(`core/store/goal_stop.go`)가 `goals.stopped`가 안 바뀌었으면 arm 선택도 일치한다고 가정했기 때문이다. 비교 선택 writer `selectCompareGoal`(`core/store/execution.go`)이 미완료 arm의 `execution_selected`를 직접 읽어(`mismatch`), 명시적 시작·종료에서 불일치를 generation과 함께 원자 저장한다. 같은 writer를 쓰는 CLI·HTTP가 함께 고쳐지고 반대 방향(stop 불일치)도 같다. Open이나 참가만으로는 비교를 선택하지 않는다. 자료는 CLI·HTTP 회귀와 양방향·쓰기 실패 store 검사가 통과했다고 적는다 ([[compare-ab]]).
+
 ## 엔진 교체 ([[engine-process]])
 
 - **L13872.0 — 만료 사건은 판정이 시작됐는지로 기록한다.** `cmd/theora/engine_host.go`의 `switchDeadline`이 deadline 경과를 "이미 forced 판정을 했다"로 간주해, 일반 판정 도중 상한을 넘으면 최초 forced 판정이 사라졌다. pending 후보별로 forced 판정 시작 여부를 mutex 아래 기록하고 deadline과 그 기록을 함께 읽어, 미처리 상한만 즉시 판정한다. 상한 뒤 unsafe·오류, 소스 Ready, 외부 후보가 같은 경계를 쓴다.
