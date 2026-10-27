@@ -60,10 +60,10 @@ func TestTaskGitState(t *testing.T) {
 		t.Run("failure_abort_restart_"+phase, func(t *testing.T) { checkFailureAbortRestart(t, phase) })
 	}
 	for _, kind := range []string{"markers", "sync"} {
-		for _, phase := range []string{"finished", "before", "after", "changed"} {
+		for _, phase := range []string{"finished", "before", "after", "changed", "repeat", "repeat_changed", "repeat_head"} {
 			t.Run("capture_abort_"+kind+"_"+phase, func(t *testing.T) { checkCaptureAbort(t, kind, phase, false) })
 		}
-		for _, phase := range []string{"before", "after"} {
+		for _, phase := range []string{"before", "after", "repeat"} {
 			t.Run("capture_abort_run_"+kind+"_"+phase, func(t *testing.T) { checkCaptureAbort(t, kind, phase, true) })
 		}
 	}
@@ -80,6 +80,24 @@ func TestTaskGitState(t *testing.T) {
 			t.Fatal(got)
 		}
 	})
+}
+
+func repeatCaptureAbort(t *testing.T, f *fixture, a *attemptState, phase string, run bool) {
+	f.e.deps.Git = stopFailureAbortGit{Git: f.git, after: true}
+	out := f.e.runAttempt(f.ctx, a, false)
+	if !errors.Is(out.err, context.Canceled) {
+		t.Fatal("second abort not interrupted", out.err)
+	}
+	next := strings.TrimPrefix(phase, "repeat_")
+	if next == "repeat" {
+		next = "after"
+	}
+	checkCaptureAbortRestart(t, f, a, next, run)
+	if next == "after" {
+		if bad, err := f.e.changedTaskAttempts(f.ctx, f.runs("t1")); err != nil || len(bad) != 0 {
+			t.Fatal("repeated normal abort marked changed", bad, err)
+		}
+	}
 }
 
 func changeTaskGit(t *testing.T, f *fixture, path, kind string) string {

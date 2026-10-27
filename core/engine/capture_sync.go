@@ -384,6 +384,7 @@ func (e *Engine) applySyncedCapture(a *attemptState, base, candidate string) {
 }
 
 func (e *Engine) sourceAbortState(ctx context.Context, a *attemptState, runs []store.Run, attempt int, state *taskGitState, after int64) (*taskGitState, int64, error) {
+	var prior *sourceAbortNote
 	for _, run := range runs {
 		if run.ID < after || run.Stage == "maestro" {
 			continue
@@ -408,17 +409,28 @@ func (e *Engine) sourceAbortState(ctx context.Context, a *attemptState, runs []s
 			if value.Abort == nil || value.Abort.Attempt != attempt {
 				continue
 			}
+			if sameAbortedState(prior, value.Abort, state) {
+				after = run.ID
+				continue
+			}
 			var matched bool
 			state, matched, err = e.applySourceAbort(ctx, a, run, attempt, state, value.Abort)
 			if err != nil {
 				return nil, after, err
 			}
+			prior = nil
 			if matched {
-				after = run.ID
+				prior, after = value.Abort, run.ID
 			}
 		}
 	}
 	return state, after, nil
+}
+
+func sameAbortedState(prior, note *sourceAbortNote, state *taskGitState) bool {
+	done := note.Before
+	done.Operations = nil
+	return prior != nil && sameHeadState(prior.Before, note.Before) && sameHeadState(*state, done)
 }
 
 func completedSourceAbort(run store.Run, state *taskGitState) bool {

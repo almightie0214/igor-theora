@@ -882,7 +882,7 @@ func captureAbortFixture(t *testing.T, kind string) (*fixture, *attemptState, er
 func checkCaptureAbort(t *testing.T, kind, phase string, run bool) {
 	f, a, cause := captureAbortFixture(t, kind)
 	if phase != "finished" {
-		f.e.deps.Git = stopFailureAbortGit{Git: f.git, after: phase != "before"}
+		f.e.deps.Git = stopFailureAbortGit{Git: f.git, after: phase != "before" && !strings.HasPrefix(phase, "repeat")}
 	}
 	out := f.e.fail(f.ctx, a, cause)
 	if phase == "finished" {
@@ -910,22 +910,21 @@ func checkCaptureAbort(t *testing.T, kind, phase string, run bool) {
 
 func checkCaptureAbortRestart(t *testing.T, f *fixture, a *attemptState, phase string, run bool) {
 	f.e.deps.Git = f.git
-	if phase == "changed" {
-		changeTaskGit(t, f, a.worktree, "merge")
+	if kind := map[string]string{"changed": "merge", "head": "head"}[phase]; kind != "" {
+		changeTaskGit(t, f, a.worktree, kind)
 	}
-	head, branch := f.treeHead(a.worktree), f.branchHead(a.branch)
+	head, branch, counts := f.treeHead(a.worktree), f.branchHead(a.branch), []int{len(f.calls("AbortMerge")), len(f.calls("Capture")), len(f.calls("PushCommit"))}
 	file, err := os.ReadFile(filepath.Join(a.worktree, "base.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	counts := []int{len(f.calls("AbortMerge")), len(f.calls("Capture")), len(f.calls("PushCommit"))}
 	a.result, a.afterAbort = nil, nil
 	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.e = New(f.e.deps)
 	restarted, err := f.e.restartAttempt(f.ctx, a.task)
-	if phase == "changed" {
+	if phase == "changed" || phase == "head" {
 		if err == nil || restarted != nil {
 			t.Fatal("changed capture abort accepted", restarted, err)
 		}
@@ -935,6 +934,10 @@ func checkCaptureAbortRestart(t *testing.T, f *fixture, a *attemptState, phase s
 	}
 	if err != nil || restarted == nil {
 		t.Fatal("capture abort restart", restarted, err)
+	}
+	if strings.HasPrefix(phase, "repeat") {
+		repeatCaptureAbort(t, f, restarted, phase, run)
+		return
 	}
 	checkCaptureAbortContinuation(t, f, a, restarted, run)
 }
