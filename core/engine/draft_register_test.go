@@ -197,7 +197,7 @@ func checkDraftReset(t *testing.T, after bool) {
 	if after {
 		want = "Goal draft 등록을 재시작 뒤 확인했습니다."
 	}
-	if !strings.Contains(row.Notice, want) || row.Answer != "설계 리뷰 r1: PASS. Verified diff\n\n지적 없이 PASS" || row.Error != "" {
+	if !strings.Contains(row.Notice, want) || row.Answer != "설계 검토 r1: PASS. Verified diff\n\n지적 없이 PASS" || row.Error != "" {
 		t.Fatal(row)
 	}
 	checkReviewDelivery(t, f, turn)

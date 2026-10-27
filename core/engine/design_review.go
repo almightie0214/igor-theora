@@ -29,7 +29,7 @@ type designReviewResult struct {
 type designReviewMismatch struct{ revision int64 }
 
 func (err *designReviewMismatch) Error() string {
-	return fmt.Sprintf(lang.Text(lang.Current(), "리뷰할 초안 r%d이 지금 초안과 달라 리뷰하지 않았습니다."), err.revision)
+	return fmt.Sprintf(lang.Text(lang.Current(), "검토할 초안 r%d이 지금 초안과 달라 검토하지 않았습니다."), err.revision)
 }
 
 func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn store.DesignTurn) (store.DesignTurnMeta, error) {
@@ -86,16 +86,16 @@ func (e *Engine) designProposalNotice(ctx context.Context, chat int64, a *agent.
 	code := lang.Current()
 	switch a.Action {
 	case "review":
-		return fmt.Sprintf(lang.Text(code, "r%d 설계 리뷰를 시작합니다. PASS하면 지적 대응을 보이고 등록 요청을 기다립니다."), a.Revision), nil
+		return fmt.Sprintf(lang.Text(code, "r%d 설계 검토를 시작합니다. PASS하면 지적 대응을 보이고 등록 요청을 기다립니다."), a.Revision), nil
 	case "register":
 		id, err := e.designReadyRun(ctx, chat, a.Goal, a.Revision)
 		if err != nil {
 			return "", err
 		}
 		if id != 0 {
-			return fmt.Sprintf(lang.Text(code, "r%d은 리뷰 PASS한 판본이라 다시 리뷰하지 않고 등록합니다."), a.Revision), nil
+			return fmt.Sprintf(lang.Text(code, "r%d은 검토 PASS한 판본이라 다시 검토하지 않고 등록합니다."), a.Revision), nil
 		}
-		return fmt.Sprintf(lang.Text(code, "r%d 설계 리뷰를 시작합니다. PASS하면 바로 등록하고, 지적이 있으면 설계자가 고친 뒤 다시 리뷰합니다."), a.Revision), nil
+		return fmt.Sprintf(lang.Text(code, "r%d 설계 검토를 시작합니다. PASS하면 바로 등록하고, 지적이 있으면 설계자가 고친 뒤 다시 검토합니다."), a.Revision), nil
 	default:
 		return "", errors.New("draft action must be review or register")
 	}
@@ -319,7 +319,7 @@ func (e *Engine) finishDesignReview(ctx context.Context, turn store.DesignTurn, 
 		if errors.As(err, &mismatch) {
 			text = mismatch.Error()
 		} else if failure(err) == graph.BudgetExhausted {
-			text = lang.Text(code, "리뷰가 한도를 넘어 끊겼습니다. 다시 등록을 요청하면 리뷰를 새로 합니다.")
+			text = lang.Text(code, "검토가 한도를 넘어 끊겼습니다. 다시 등록을 요청하면 검토를 새로 합니다.")
 		}
 		return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, text, meta)
 	}
@@ -351,12 +351,12 @@ func (e *Engine) finishDesignReview(ctx context.Context, turn store.DesignTurn, 
 		if err != nil {
 			return err
 		}
-		answer = fmt.Sprintf("설계 리뷰 r%d: 수정 요청 — blocking %d, minor %d\n\n%s", value.Revision, blocking, minor, body)
+		answer = fmt.Sprintf("설계 검토 r%d: 수정 요청 — blocking %d, minor %d\n\n%s", value.Revision, blocking, minor, body)
 		model, err := e.designReviseModel(ctx, turn.ChatID)
 		if err != nil {
 			return err
 		}
-		next = &store.DesignTurnNext{Kind: "revise", Model: model, Text: fmt.Sprintf("# Review findings\n반영한 판본은 draft_action %s으로 다시 제안한다.\n설계 리뷰 r%d (run %d)의 지적을 반영한다.\n%s", value.action, value.Revision, runID, body)}
+		next = &store.DesignTurnNext{Kind: "revise", Model: model, Text: fmt.Sprintf("# Review findings\n반영한 판본은 draft_action %s으로 다시 제안한다.\n설계 검토 r%d (run %d)의 지적을 반영한다.\n%s", value.action, value.Revision, runID, body)}
 	}
 	return e.deps.Store.AnswerDesignTurnThen(ctx, turn.ID, runID, answer, meta, e.deps.Clock.Now(), next)
 }
@@ -438,7 +438,7 @@ func (e *Engine) registerDesignReview(ctx context.Context, turn store.DesignTurn
 
 func (e *Engine) designPassAnswer(ctx context.Context, turn store.DesignTurn, value *designReviewResult) (string, error) {
 	if value.Reused != 0 {
-		return fmt.Sprintf("설계 리뷰 r%d: PASS (run %d 재사용).", value.Revision, value.Reused), nil
+		return fmt.Sprintf("설계 검토 r%d: PASS (run %d 재사용).", value.Revision, value.Reused), nil
 	}
 	_, turns, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
 	if err != nil {
@@ -461,7 +461,7 @@ func (e *Engine) designPassAnswer(ctx context.Context, turn store.DesignTurn, va
 		}
 	}
 	rounds = append(rounds, *value)
-	return fmt.Sprintf("설계 리뷰 r%d: PASS. %s\n\n%s", value.Revision, value.Review.Summary, designReviewTable(rounds)), nil
+	return fmt.Sprintf("설계 검토 r%d: PASS. %s\n\n%s", value.Revision, value.Review.Summary, designReviewTable(rounds)), nil
 }
 
 func designReadyNotice(revision int64) string {

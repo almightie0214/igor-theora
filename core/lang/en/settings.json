@@ -152,7 +152,6 @@
   "원인 불명": "Unknown cause",
   "최근 7일 기록 없음": "No records in the last 7 days",
   "집계 시작 {0} · 최근 7일 · 입력 토큰 환산(모델별 캐시 읽기·쓰기 단가 배수) · 효과는 캐시 유지가 없었다면 5분 뒤 만료됐다고 보고 셉니다": "Collection started {0} · Last 7 days · Input token equivalent (model-specific cache read/write price multipliers) · Effect assumes the cache would have expired after 5 minutes without keep alive",
-  "구현자 run이 도구 실행·리뷰 대기로 멈춘 동안 4분 30초마다 캐시를 다시 읽어 5분 캐시를 이어 갑니다(round 사이 대기는 최대 60분). 켜기·끄기는 다음 캐시 유지부터 적용됩니다.": "While an implementer run waits for tools or review, reread the cache every 4 minutes 30 seconds to keep the 5-minute cache alive (up to 60 minutes between rounds). Enabling or disabling applies from the next keep-alive session.",
   "Role·모델": "Roles · Models",
   "실행 설정": "Execution settings",
   "서버를 읽는 중…": "Loading servers…",

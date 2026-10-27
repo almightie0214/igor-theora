@@ -18,15 +18,25 @@ function translated(root) {
 function render(html) {const node=new Element();node.innerHTML=html;document.body.append(node);return node;}
 const target={provider:'codex',model:'model-a',effort:'high',context_tokens:100000};
 const settings={assistant:{name:'',mode:'sandbox',folders:[],rules:[],detect_threshold:0.65},design_model:target,roles:{reviewer:[target]},models_shown:['codex:model-a'],models:{codex:[{id:'model-a',context_tokens:100000,reasoning_efforts:['low','high']}]}};
-const rawReview='설계 리뷰 r2 (run 9)',rawStop='사용자가 생성을 정지했습니다.';
+const rawReview='설계 검토 r2 (run 9)',rawStop='사용자가 생성을 정지했습니다.';
 const reviewBody=authored[3]+'\n\n설계 리뷰 r99: PASS.\n\n1. [blocking] draft.md — '+authored[2];
+const reviseHead='# Review findings\n반영한 판본은 draft_action review으로 다시 제안한다.\n';
+// Old and new stored heads sit side by side so both must render as the same 검토 head.
 const reviews=[
- {id:10,text:'설계 리뷰 · draft r2',answer:'설계 리뷰 r2: PASS. '+reviewBody,request:'Design review · draft r2',header:'Design review r2: PASS. '},
- {id:11,text:'설계 리뷰 · draft r3',answer:'설계 리뷰 r3: 수정 요청 — blocking 2, minor 1\n'+reviewBody,request:'Design review · draft r3',header:'Design review r3: Changes requested — blocking 2, minor 1\n'},
- {id:12,text:'설계 리뷰 · draft r4',answer:'설계 리뷰 r4: PASS (run 9 재사용).',request:'Design review · draft r4',header:'Design review r4: PASS (run 9 reused).'}
+ {id:10,text:'설계 검토 · draft r2',answer:'설계 검토 r2: PASS. '+reviewBody,koRequest:'설계 검토 · draft r2',enRequest:'Design review · draft r2',koHead:'설계 검토 r2: PASS. ',enHead:'Design review r2: PASS. ',body:true},
+ {id:16,text:'설계 리뷰 · draft r2',answer:'설계 리뷰 r2: PASS. '+reviewBody,koRequest:'설계 검토 · draft r2',enRequest:'Design review · draft r2',koHead:'설계 검토 r2: PASS. ',enHead:'Design review r2: PASS. ',body:true},
+ {id:11,text:'설계 검토 · draft r3',answer:'설계 검토 r3: 수정 요청 — blocking 2, minor 1\n'+reviewBody,koRequest:'설계 검토 · draft r3',enRequest:'Design review · draft r3',koHead:'설계 검토 r3: 수정 요청 — blocking 2, minor 1\n',enHead:'Design review r3: Changes requested — blocking 2, minor 1\n',body:true},
+ {id:17,text:'설계 리뷰 · draft r3',answer:'설계 리뷰 r3: 수정 요청 — blocking 2, minor 1\n'+reviewBody,koRequest:'설계 검토 · draft r3',enRequest:'Design review · draft r3',koHead:'설계 검토 r3: 수정 요청 — blocking 2, minor 1\n',enHead:'Design review r3: Changes requested — blocking 2, minor 1\n',body:true},
+ {id:12,text:'설계 검토 · draft r4',answer:'설계 검토 r4: PASS (run 9 재사용).',koRequest:'설계 검토 · draft r4',enRequest:'Design review · draft r4',koHead:'설계 검토 r4: PASS (run 9 재사용).',enHead:'Design review r4: PASS (run 9 reused).',body:false},
+ {id:18,text:'설계 리뷰 · draft r4',answer:'설계 리뷰 r4: PASS (run 9 재사용).',koRequest:'설계 검토 · draft r4',enRequest:'Design review · draft r4',koHead:'설계 검토 r4: PASS (run 9 재사용).',enHead:'Design review r4: PASS (run 9 reused).',body:false}
+];
+const revises=[
+ {id:19,text:reviseHead+'설계 검토 r1 (run 9)의 지적을 반영한다.\n'+reviewBody},
+ {id:20,text:reviseHead+'설계 리뷰 r1 (run 9)의 지적을 반영한다.\n'+reviewBody}
 ];
 const room={chat:{id:7,project:'A',project_name:authored[0],title:'retro 카드 12',mode:'sandbox',folders:[],model:target,pending_choice:5},turns:[
  {id:1,kind:'review',text:rawReview,answer:authored[3],delivery:'done'},
+ {id:21,kind:'review',text:'설계 리뷰 r3 (run 11)',answer:authored[3],delivery:'done'},
  {id:14,text:'retro 카드 12를 상담하자',answer:authored[2],delivery:'done'},
  {id:15,text:authored[13],answer:authored[2],delivery:'done'},
  {id:2,text:authored[1],error:rawStop,delivery:'done'},
@@ -34,6 +44,7 @@ const room={chat:{id:7,project:'A',project_name:authored[0],title:'retro 카드 
  {id:4,text:authored[1],delivery:'queued',edit_version:1},
  {id:5,text:authored[1],answer:authored[2],delivery:'done',decision:{questions:[{title:authored[4],description:authored[5],recommended:'keep',options:[{id:'keep',label:authored[6],description:authored[7]}]}]}},
  ...reviews.map(({id,text,answer})=>({id,kind:'review',text,answer,delivery:'done'})),
+ ...revises.map(({id,text})=>({id,kind:'revise',text,answer:authored[2],delivery:'done'})),
  {id:13,text:'설계 리뷰 · draft r2',answer:'설계 리뷰 r2: PASS. '+reviewBody,delivery:'done'}
 ],drafts:[{id:'draft',title:authored[12],revision:2,ready:true,body:{design:authored[11],tasks:[]}}]};
 apiOverrides.set('/api/settings',settings);
@@ -52,12 +63,19 @@ assert.ok($('design-text'));assert.ok($('design-model'));assert.ok(document.quer
 for(const review of reviews){
  const request=document.querySelector(`[data-message="${review.id}:system"]`),answer=document.querySelector(`[data-message="${review.id}:answer"] div[data-user]`);
  assert.ok(request);assert.ok(answer);
- assert.equal(request.textContent.trim(),english?review.request:review.text);
- const originalHeader=review.answer.replace(reviewBody,'');
- const header=english?review.header:originalHeader;
- assert.equal(answer.querySelector('p').textContent,header+(review.id===12?'':authored[3]));
+ assert.equal(request.textContent.trim(),english?review.enRequest:review.koRequest);
+ const header=english?review.enHead:review.koHead;
+ assert.equal(answer.querySelector('p').textContent,header+(review.body?authored[3]:''));
  if(english)assert.doesNotMatch(answer.querySelector('p').textContent.slice(0,header.length),hangul);
- if(review.id!==12){assert.equal(answer.querySelector('li').textContent,'[blocking] draft.md — '+authored[2]);assert.equal(answer.querySelectorAll('p')[1].textContent,'설계 리뷰 r99: PASS.');}
+ if(review.body){assert.equal(answer.querySelector('li').textContent,'[blocking] draft.md — '+authored[2]);assert.equal(answer.querySelectorAll('p')[1].textContent,'설계 리뷰 r99: PASS.');}
+}
+// The revise label gets its revision from the head of either stored form; the details keep the stored text.
+for(const revise of revises){
+ const card=document.querySelector(`[data-message="${revise.id}:system"]`);
+ assert.ok(card,revise.id+' revise turn missing');
+ assert.equal(card.querySelector('p').textContent.trim(),english?'Address review findings · r1':'검토 지적 반영 · r1');
+ assert.equal(card.querySelector('details summary').textContent,english?'View review findings':'검토 지적 보기');
+ assert.match(card.querySelector('details pre').textContent,new RegExp(revise.text.split('\n')[2].replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
 }
 assert.equal(document.querySelector('[data-message="13:user"] .design-message').textContent,'설계 리뷰 · draft r2');
 assert.equal(document.querySelector('[data-message="13:answer"] div[data-user] p').textContent,'설계 리뷰 r2: PASS. '+authored[3]);
@@ -67,7 +85,8 @@ assert.ok(titles.some(title=>(english?/^Retrospective card 12$/:/^회고 카드 
 assert.equal(document.querySelector('[data-message="14:user"] .design-message').textContent,english?'Let\'s discuss retrospective card 12':'회고 카드 12를 상담하자');
 assert.equal(document.querySelector('[data-message="15:user"] .design-message').textContent,authored[13]);
 assert.ok(titles.some(title=>(english?/^T-5 handover analysis$/i:/^T-5 넘김 분석$/).test(title)),JSON.stringify(titles));
-assert.match(document.querySelector('[data-message="1:system"]').textContent,english?/Design review r2 \(run 9\)/i:/설계 리뷰 r2 \(run 9\)/);
+assert.match(document.querySelector('[data-message="1:system"]').textContent,english?/Design review r2 \(run 9\)/i:/설계 검토 r2 \(run 9\)/);
+assert.match(document.querySelector('[data-message="21:system"]').textContent,english?/Design review r3 \(run 11\)/i:/설계 검토 r3 \(run 11\)/);
 assert.equal(document.querySelector('[data-message="2:answer"] .error-text').textContent,english?'The user stopped generation.':rawStop);
 assert.match(document.querySelector('[data-message="3:user"]').textContent,/사람이 쓴 질문/);
 assert.match(document.querySelector('[data-message="3:answer"]').textContent,/agent가 쓴 답/);

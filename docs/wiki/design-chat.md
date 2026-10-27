@@ -26,7 +26,7 @@ description: 설계 대화(designer)의 저장 모델, 초안·결정 카드·�
 ## 초안 → 리뷰 → 등록
 
 1. designer가 초안(설계 Markdown + Goal JSON)을 제안하면 사람이 결정 카드에 답하거나 수정한다.
-2. 등록은 사람이 요청한 초안만이다. 요청 전에 reviewer 계약으로 **독립 설계 리뷰**(`design_review` run)를 한 번 거친다. 같은 초안 id·revision이 이미 PASS면 다시 리뷰하지 않는다.
+2. 등록은 사람이 요청한 초안만이다. 요청 전에 reviewer 계약으로 **독립 설계 리뷰**(`design_review` run)를 한 번 거친다. 같은 초안 id·revision이 이미 PASS면 다시 리뷰하지 않는다. 사람에게 보이는 글(대화의 검토 턴·답·안내)에서는 이 과정을 "설계 검토"라 부르며 저장 머리는 `설계 검토 r<n> …`이다. 옛 `설계 리뷰 …` 머리 기록도 화면이 같이 읽는다 ([[screen-terms]]의 검토 활동어 절).
 3. changes_requested면 지적과 이전 지적 판정을 담은 revise 턴이 이어지고 반복 횟수 상한은 없다. 사용자 입력·정지·같은 revision 재요청·실패·예산 한도에서 멈춘다.
 4. PASS 뒤 등록은 한 writer transaction에서 초안 revision 대조, Goal 추가/갱신, 새 Task와 필요한 선행 Task의 실행 선택까지 함께 한다. 같은 판본의 중복 등록은 `design_draft_register_once` 트리거가 막는다.
 5. 등록 뒤 Goal 설계는 엔진이 `docs/design/<goal>.md`로 발행한다 ([[git-and-publishing]]). Goal issue 사본은 hosting이 있을 때만 만든다 ([[first-run-and-hosting]]).

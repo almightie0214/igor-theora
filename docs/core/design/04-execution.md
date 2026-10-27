@@ -4,7 +4,7 @@
 
 ### 4.1 식별자
 
-- Goal id와 Task id는 `^[a-z0-9][a-z0-9-]{0,39}$`인 slug다. Task id는 Goal 안에서 유일하며 전역 참조는 `<goal>/<task>`다. 자동 `goal-review`의 제목은 store가 생성 시점의 `lang.Current()`로 번역해 순수 함수 `graph.WithGoalReview`에 넘긴다. 기본값 ko의 제목은 `Goal 전체 리뷰`이며 저장한 제목은 언어 전환으로 바꾸지 않는다.
+- Goal id와 Task id는 `^[a-z0-9][a-z0-9-]{0,39}$`인 slug다. Task id는 Goal 안에서 유일하며 전역 참조는 `<goal>/<task>`다. 자동 `goal-review`의 제목은 store가 생성 시점의 `lang.Current()`로 번역해 순수 함수 `graph.WithGoalReview`에 넘긴다. 기본값 ko의 제목은 `Goal 최종 검토`이며 저장한 제목은 언어 전환으로 바꾸지 않는다.
 - attempt는 Task 안에서 1부터 시작한다. 미시작 Task의 attempt는 0이다. run의 식별자는 행을 열 때 발급하는 정수 `runs.id`다 (§5). 재진입과 병합 tree 검사 때문에 같은 `(goal, task, attempt, round, stage)`에 여러 run이 있을 수 있다.
 - `goal/task/a<attempt>/<stage>[-r<round>]`는 표시 라벨이지 식별자가 아니다. round는 implement round를 열 때 증가하고 그 round의 capture·gate·review·merge가 같은 번호를 쓴다. 슬롯 밖 읽기 역할의 attempt·round는 §4.5·§4.9처럼 별도로 정한다.
 
@@ -333,9 +333,9 @@ deps의 Task id는 같은 Goal, `<goal>/<task>`는 다른 Goal을 가리킨다. 
 
 `goal update`는 기존 deps를 지울 수 없다. 기존 pending·blocked Task(goal-review 제외)에만 선행 추가를 허용한다. 자동 Goal review edge와 새 Task의 edge도 포함해 최종 edge를 쓴 같은 transaction에서 선행 방향을 거슬러 Goal 경계를 넘는 사이클을 검사하며 오류면 모두 rollback한다. 선행 추가가 실행 선택 snapshot을 넓히지는 않는다. 저장소의 `Edges(goal)`는 양쪽 Goal 관련 edge를 돌려주므로 엔진이 전체 그래프를 합칠 때 `edge.GoalID == goal.ID`인 것만 취해 중복하지 않는다. 저장·CLI 표시는 §5·§10을 참고한다.
 
-#### Goal 전체 리뷰
+#### Goal 최종 검토
 
-`WithGoalReview`는 Task가 2개 이상이고 `goal-review`가 없으며 `theora-` 예약 Goal이 아닐 때 마지막 Task를 덧붙인다. 제목은 `Goal 전체 리뷰`, spec은 “이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.”다. deps는 다른 Task 전부, 등록 시 touches·allowed는 합집합이다. touches 50·allowed 100개를 넘으면 두 목록을 같은 깊이의 상위 접두로 줄여 포함 관계를 유지한다. 다른 Task의 allowed가 하나라도 비었으면 review allowed도 빈 목록이다.
+`WithGoalReview`는 Task가 2개 이상이고 `goal-review`가 없으며 `theora-` 예약 Goal이 아닐 때 마지막 Task를 덧붙인다. 제목은 `Goal 최종 검토`, spec은 “이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.”다. deps는 다른 Task 전부, 등록 시 touches·allowed는 합집합이다. touches 50·allowed 100개를 넘으면 두 목록을 같은 깊이의 상위 접두로 줄여 포함 관계를 유지한다. 다른 Task의 allowed가 하나라도 비었으면 review allowed도 빈 목록이다.
 
 그 Task의 의존과 설계 발행이 완료되면 시작 직전에 `designOnMain`으로 fetch한 main의 실제 설계 hash를 확인하고, 슬롯 밖에서 한 번에 하나, reviewer 사슬로 stage `goal_review`, attempt 0·round 0 run을 연다. 발행 표식이 같아도 main이 다르거나 fetch가 실패하면 그 Tick에는 시작하지 않는다. 성공한 리뷰 판정이 없는 실패·중단 run은 다음 실행 기회에 다시 열고 그동안 보통 attempt admission은 하지 않는다. `internal_error`의 `result.error`는 진단 기록이므로 재실행을 막지 않으며, 실행 중인 run과 성공 결과가 있는 run만 중복 시작을 막는다. `StartGoalReviewRun`의 transaction은 design hash가 인자 및 design_published와 같은지 확인해 고정한 설계를 반환한다. Goal review run이 하나라도 있으면 design 변경은 `design_fixed`로 거부한다. 이 리뷰 단계는 touches를 점유하지 않는다.
 

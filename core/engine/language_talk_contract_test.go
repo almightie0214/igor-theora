@@ -35,7 +35,7 @@ func TestLanguageTalk(t *testing.T) {
 	designOK(t, lang.Save(home, "ko"))
 	t.Run("Korean title", func(t *testing.T) {
 		f := newDesignFixture(t, []graph.Task{{ID: "first"}, {ID: "second"}})
-		if got := f.task("goal-review").Title; got != "Goal 전체 리뷰" {
+		if got := f.task("goal-review").Title; got != "Goal 최종 검토" {
 			t.Fatal(got)
 		}
 	})
@@ -132,7 +132,7 @@ func languageTalkRegistration(t *testing.T) {
 	talkEnglish(t, first.Notice)
 	next, err := f.db.PendingDesignTurn(f.ctx)
 	designOK(t, err)
-	if next == nil || next.Kind != "review" || next.Text != "설계 리뷰 · draft r1" {
+	if next == nil || next.Kind != "review" || next.Text != "설계 검토 · draft r1" {
 		t.Fatal(next)
 	}
 	turn := *next
@@ -143,7 +143,7 @@ func languageTalkRegistration(t *testing.T) {
 	row := readDesignTurn(t, f, turn)
 	talkEnglish(t, row.Notice)
 	requireText(t, row.Notice, "Registered Goal draft", "Issue warning", "theora goal issue draft")
-	if !strings.HasPrefix(row.Answer, "설계 리뷰 r1: PASS.") {
+	if !strings.HasPrefix(row.Answer, "설계 검토 r1: PASS.") {
 		t.Fatal("review heading is not the canonical original", row.Answer)
 	}
 	tasks, err := f.db.Tasks(f.ctx, "draft")
@@ -152,7 +152,7 @@ func languageTalkRegistration(t *testing.T) {
 	for _, task := range tasks {
 		if task.ID == "goal-review" {
 			found = true
-			if task.Title != "Whole-Goal review" {
+			if task.Title != "Goal final review" {
 				t.Fatal(task.Title)
 			}
 		}

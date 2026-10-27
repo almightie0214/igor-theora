@@ -85,18 +85,18 @@ function chatList(list,id,source,folded,limits) {
 }
 function reviewText(text) {
  return text
-  .replace(/^설계 리뷰 · (\S+) (r\d+)(?=\n|$)/,(_,goal,revision)=>t('설계 리뷰 · {0} {1}',goal,revision))
-  .replace(/^설계 리뷰 (r\d+): 수정 요청 — blocking (\d+), minor (\d+)(?=\n|$)/,(_,revision,blocking,minor)=>t('설계 리뷰 {0}: 수정 요청 — blocking {1}, minor {2}',revision,blocking,minor))
-  .replace(/^설계 리뷰 (r\d+): PASS \(run (\d+) 재사용\)\./,(_,revision,run)=>t('설계 리뷰 {0}: PASS (run {1} 재사용).',revision,run))
-  .replace(/^설계 리뷰 (r\d+): PASS\./,(_,revision)=>t('설계 리뷰 {0}: PASS.',revision))
-  .replace(/^설계 리뷰 (r\d+) \(run (\d+)\)/,(_,revision,run)=>t('설계 리뷰 {0} (run {1})',revision,run));
+  .replace(/^설계 (?:리뷰|검토) · (\S+) (r\d+)(?=\n|$)/,(_,goal,revision)=>t('설계 검토 · {0} {1}',goal,revision))
+  .replace(/^설계 (?:리뷰|검토) (r\d+): 수정 요청 — blocking (\d+), minor (\d+)(?=\n|$)/,(_,revision,blocking,minor)=>t('설계 검토 {0}: 수정 요청 — blocking {1}, minor {2}',revision,blocking,minor))
+  .replace(/^설계 (?:리뷰|검토) (r\d+): PASS \(run (\d+) 재사용\)\./,(_,revision,run)=>t('설계 검토 {0}: PASS (run {1} 재사용).',revision,run))
+  .replace(/^설계 (?:리뷰|검토) (r\d+): PASS\./,(_,revision)=>t('설계 검토 {0}: PASS.',revision))
+  .replace(/^설계 (?:리뷰|검토) (r\d+) \(run (\d+)\)/,(_,revision,run)=>t('설계 검토 {0} (run {1})',revision,run));
 }
 function turnRequest(turn,clock,source) {
  if(turn.kind==='answer')return '';
  if(turn.kind==='review'||turn.kind==='revise') {
-  const revision=turn.text.match(/^설계 리뷰 (r\d+) \(run \d+\)/m)?.[1]||'';
-  const label=turn.kind==='review'?reviewText(turn.text):t('리뷰 지적 반영 · {0}',revision);
-  const details=turn.kind==='revise'?`<details class="design-findings"><summary>${t("리뷰 지적 보기")}</summary>${V.sourceBox(turn.text,true,'text')}</details>`:'';
+  const revision=turn.text.match(/^설계 (?:리뷰|검토) (r\d+) \(run \d+\)/m)?.[1]||'';
+  const label=turn.kind==='review'?reviewText(turn.text):t('검토 지적 반영 · {0}',revision);
+  const details=turn.kind==='revise'?`<details class="design-findings"><summary>${t("검토 지적 보기")}</summary>${V.sourceBox(turn.text,true,'text')}</details>`:'';
   return `<div class="design-system" data-message="${turn.id}:system"><p>${V.esc(label)} ${clock}</p>${details}</div>`;
  }
  const waiting=['queued','steer'].includes(turn.delivery);

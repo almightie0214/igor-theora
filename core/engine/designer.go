@@ -354,7 +354,7 @@ func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *ag
 		return "", err
 	}
 	if latest != nil && latest.Revision == a.Revision && latest.Review != nil && latest.Review.Verdict == "changes_requested" {
-		return fmt.Sprintf(lang.Text(lang.Current(), "초안 r%d은 이미 리뷰 지적을 받았고 바뀌지 않아 다시 리뷰하지 않습니다. 지적을 고치거나 결정을 알려 주세요."), a.Revision), nil
+		return fmt.Sprintf(lang.Text(lang.Current(), "초안 r%d은 이미 검토 지적을 받았고 바뀌지 않아 다시 검토하지 않습니다. 지적을 고치거나 결정을 알려 주세요."), a.Revision), nil
 	}
 	result.DraftAction = a
 	return notice, nil
