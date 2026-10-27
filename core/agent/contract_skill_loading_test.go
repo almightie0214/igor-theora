@@ -57,7 +57,7 @@ func checkSkillsListedAndLoaded(t *testing.T) {
 		t.Fatalf("result=%+v err=%v requests=%d", r, err, len(p.requests))
 	}
 	block := "# Skills\n\nEach skill below is guidance for one situation. When your current step matches a description, call skill with that name; the guidance returns as the tool result. Skills add no tools or permissions, and the role contract above takes precedence.\n\n- alpha: First situation\n- zulu: Last situation"
-	want := contract + "\n\n" + roleToolText(s.Role) + "\n\n" + block + "\n\n# Language\n\nWrite human-facing text in 한국어.\n\n" + s.Lessons
+	want := contract + "\n\n" + roleToolText(s.Role) + "\n\n" + block + languageSection() + "\n\n" + s.Lessons
 	for _, req := range p.requests {
 		if req.Instructions != want {
 			t.Fatalf("instructions differ: %q", req.Instructions)

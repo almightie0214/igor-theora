@@ -315,7 +315,7 @@ func telegramControlHelp(ctx context.Context, s *store.Store, project string) st
 	if control.Contract == 1 {
 		commands = lang.Text(code, "/run: 연결 프로젝트의 현재 Task 전체 시작\n/stop: 연결 프로젝트 Task 즉시 종료 요청\n/halt: 제거됨 — /stop 사용")
 	}
-	return lang.Text(code, "/status: 엔진·Task·한도 상태 조회\n") + commands + fmt.Sprintf(lang.Text(code, "\n/compact: Telegram 대화 압축\n/reset: Telegram 대화 문맥 초기화\n질문(❓) 메시지에 답장하면 Task 답변으로 기록됩니다\n넘김 처리·%s 답 메시지에 답장하면 해당 대화로 이어집니다\n일반 글은 Telegram 대화로, 그 밖의 답장·명령은 담당자 브리핑으로 보냅니다"), name)
+	return lang.Text(code, "/status: 엔진·Task·한도 상태 조회\n") + commands + fmt.Sprintf(lang.Text(code, "\n/compact: Telegram 대화 압축\n/reset: Telegram 대화 문맥 초기화\n질문(❓) 메시지에 답장하면 Task 답변으로 기록됩니다\n넘김 처리·%s 답 메시지에 답장하면 해당 대화로 이어집니다\n일반 글은 Telegram 대화로, 그 밖의 답장·명령은 보고자 브리핑으로 보냅니다"), name)
 }
 
 func (b *telegramBot) answer(ctx context.Context, s *store.Store, project string, m *telegramMessage) string {

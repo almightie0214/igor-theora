@@ -105,7 +105,7 @@ func (s *Store) UnsentBriefings(ctx context.Context, chat int64, at time.Time) (
 func (s *Store) MarkBriefingSent(ctx context.Context, id int64, at time.Time, timeout bool) error {
 	text := ""
 	if timeout {
-		text = lang.Text(lang.Current(), "담당자가 답하지 못했습니다(시간 초과)")
+		text = lang.Text(lang.Current(), "보고자가 답하지 못했습니다(시간 초과)")
 	}
 	_, err := s.db.ExecContext(ctx, `UPDATE briefings SET sent_at=?,error=CASE WHEN ?!='' THEN ? ELSE error END WHERE id=? AND sent_at IS NULL`, timestamp(at), text, text, id)
 	return err

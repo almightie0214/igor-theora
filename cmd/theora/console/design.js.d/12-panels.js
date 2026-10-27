@@ -111,6 +111,7 @@
   const layout=document.querySelector('.design-layout');if(!layout)return;
   const narrow=narrowScreen(),fallback=narrow&&!bodyReady();
   const list=panel==='list'||fallback,showChat=bodyWanted(),showDraft=!fallback&&draftOpen();
+  if(!showChat)modelMenu(false,false);
   saveListPlace();
   layout.classList.toggle('draft-closed',!showDraft);
   const panes=[[layout.querySelector('.design-list'),!narrow||list],[layout.querySelector('.design-conversation'),showChat],[layout.querySelector('.design-draft'),showDraft]];

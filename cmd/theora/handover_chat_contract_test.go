@@ -33,6 +33,7 @@ func TestHandoverChat(t *testing.T) {
 		t.Run(state, func(t *testing.T) { handoverChatAbsent(t, state) })
 	}
 	t.Run("other project defaults and deletion", handoverChatProject)
+	t.Run("stored title", handoverChatStoredTitle)
 	t.Run("failed admission is atomic", handoverChatAdmission)
 	t.Run("reserved input", func(t *testing.T) {
 		for _, id := range []string{"handover:g/t:1", "forward:project:1:2:target"} {
@@ -125,6 +126,31 @@ func (b *telegramBot) checkNotices(ctx context.Context, s *store.Store) error {
 	return errors.Join(chatErr, b.notify(ctx, s))
 }
 
+func handoverChatStoredTitle(t *testing.T) {
+	testHome(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	designOK(t, lang.Save(home, "en"))
+	dir, s := projectStore(t)
+	ctx := contractContext(t)
+	b := newTelegram(ctx, dir, testWakeAddress(t), "", newConsoleSignals(ctx))
+	defer b.cancel()
+	_, _ = telegramAsked(t, s)
+	telegramEscalate(t, s)
+	designOK(t, b.openHandoverChats(ctx, s))
+	chats, err := s.DesignChats(ctx)
+	designOK(t, err)
+	if len(chats) != 1 || chats[0].Title != "T-5 넘김 분석" {
+		t.Fatal(chats)
+	}
+	_, turns, err := s.DesignChat(ctx, chats[0].ID)
+	designOK(t, err)
+	if len(turns) != 1 || !strings.HasPrefix(turns[0].Text, "T-5 넘김 분석\n") || strings.Contains(chats[0].Title, "handover analysis") {
+		t.Fatal(chats[0].Title, turns)
+	}
+}
+
 func handoverChatProject(t *testing.T) {
 	home := projectHome(t)
 	a, sa := projectStore(t)
@@ -185,19 +211,26 @@ func handoverChatContents(t *testing.T, s *store.Store, chat int64, defaults *co
 	if room.Title != "T-5 넘김 분석" || room.Kind != "" || room.Mode != defaults.Mode || !reflect.DeepEqual(room.Folders, defaults.Folders) || room.Model != model {
 		t.Fatal(room, model, defaults)
 	}
-	const text = "T-5 넘김 분석\n첨부의 넘김을 분석해 원인을 찾고, Maestro에게 지시를 보내 Task를 진행시킨 뒤 무엇이 있었고 어떻게 처리했는지 짧게 보고한다."
+	const text = "T-5 넘김 분석\n첨부의 넘김을 분석해 원인을 찾고, 조율자에게 지시를 보내 Task를 진행시킨 뒤 무엇이 있었고 어떻게 처리했는지 짧게 보고한다."
 	if len(turns) != 1 || turns[0].Text != text || turns[0].AcceptsChoices || turns[0].Model != model {
 		t.Fatal(turns)
 	}
 	files, err := s.DesignAttachments(ctx, room.ID)
 	designOK(t, err)
+	handoverChatAttachment(t, files, reason, run)
+}
+
+func handoverChatAttachment(t *testing.T, files []store.DesignAttachment, reason string, run int64) {
 	if len(files) != 1 || files[0].Name != "handover.md" || files[0].Mime != "text/plain" {
 		t.Fatal(files)
 	}
-	for _, want := range []string{"T-5 | task", "g/t", "needs_input: 어느 쪽?\n질문 원문", reason, fmt.Sprintf("Maestro run: %d", run)} {
+	for _, want := range []string{"T-5 | task", "g/t", "needs_input: 어느 쪽?\n질문 원문", reason, fmt.Sprintf("조율자 run: %d", run), "## 조율자 넘김 사유"} {
 		if !strings.Contains(string(files[0].Data), want) {
 			t.Fatalf("attachment lacks %q", want)
 		}
+	}
+	if strings.Contains(string(files[0].Data), "Maestro") {
+		t.Fatal("handover attachment kept internal role name", string(files[0].Data))
 	}
 }
 

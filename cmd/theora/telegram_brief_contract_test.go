@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 	"net"
 	"os"
@@ -17,11 +18,15 @@ func caseTelegramFreeTextCreatesBriefing(t *testing.T) {
 	ctx := context.Background()
 	m := &telegramMessage{ID: 1, Chat: telegramChat{ID: 42}, Text: "지금 어때?", Reply: &telegramMessage{ID: 999}}
 	b.accept(ctx, s, b.session, telegramUpdate{ID: 1, Message: m})
-	if len(api.sends) != 1 || !strings.Contains(api.sends[0]["text"].(string), "엔진이 꺼져 있어 담당자가 없습니다") {
+	if len(api.sends) != 1 || !strings.Contains(api.sends[0]["text"].(string), lang.Text(lang.Current(), "엔진이 꺼져 있어 보고자가 없습니다\n")) {
 		t.Fatal(api.sends)
 	}
 	if pending, err := s.PendingBriefing(ctx, time.Now()); err != nil || pending != nil {
 		t.Fatal(pending, err)
+	}
+	b.accept(ctx, s, b.session, telegramUpdate{Message: &telegramMessage{ID: 3, Chat: telegramChat{ID: 42}, Text: "/help"}})
+	if help := api.sends[len(api.sends)-1]["text"].(string); !strings.Contains(help, lang.Text(lang.Current(), "보고자")) || strings.Contains(help, "담당자") {
+		t.Fatal("help does not name the briefer", help)
 	}
 	briefEngineState(t, b, true)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -90,7 +95,7 @@ func checkBriefAdmission(t *testing.T, b *telegramBot, s *store.Store, api *tele
 	if len(api.sends) != before+4 {
 		t.Fatal(api.sends)
 	}
-	if api.sends[len(api.sends)-1]["text"] != "담당자가 답하지 못했습니다(시간 초과)" {
+	if api.sends[len(api.sends)-1]["text"] != lang.Text(lang.Current(), "보고자가 답하지 못했습니다(시간 초과)") {
 		t.Fatal(api.sends)
 	}
 

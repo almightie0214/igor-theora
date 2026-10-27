@@ -31,7 +31,7 @@ func (b *telegramBot) briefRequest(ctx context.Context, s *store.Store, m *teleg
 		if err != nil {
 			status = lang.Text(code, "상태 조회 실패")
 		}
-		return telegramClip(lang.Text(code, "엔진이 꺼져 있어 담당자가 없습니다\n")+status, 4000)
+		return telegramClip(lang.Text(code, "엔진이 꺼져 있어 보고자가 없습니다\n")+status, 4000)
 	}
 	added, err := s.AddBriefing(ctx, m.Chat.ID, m.ID, b.clean(m.Text), now)
 	if errors.Is(err, store.ErrBriefingFull) {
@@ -61,7 +61,7 @@ func (b *telegramBot) sendBriefings(ctx context.Context, s *store.Store, now tim
 			text = row.Error
 		}
 		if timeout {
-			text = lang.Text(code, "담당자가 답하지 못했습니다(시간 초과)")
+			text = lang.Text(code, "보고자가 답하지 못했습니다(시간 초과)")
 		}
 		more, err := b.sendOrdered(ctx, session, cfg, telegramSend{text: telegramClip(text, 4000), reply: row.MessageID, record: func(context.Context, int64) error {
 			return s.MarkBriefingSent(ctx, row.ID, now, timeout)

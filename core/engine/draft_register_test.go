@@ -278,7 +278,7 @@ func caseDesignRegisterReadFailure(t *testing.T) {
 	row := readDesignTurn(t, f, turn)
 	run, err := f.db.LastRun(f.ctx, designRef(), "design_review")
 	designOK(t, err)
-	if row.Error != "리뷰어가 답하지 못했습니다 (internal_error)." || row.Answer != "" || run.Status != "failed" || run.Failure != graph.InternalError {
+	if row.Error != "검토자가 답하지 못했습니다 (internal_error)." || row.Answer != "" || run.Status != "failed" || run.Failure != graph.InternalError {
 		t.Fatal("read failure did not close the review", row, run)
 	}
 	if f.provider.count("/reviewer") != 1 {

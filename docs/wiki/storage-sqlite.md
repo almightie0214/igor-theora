@@ -1,0 +1,46 @@
+---
+description: core/store의 SQLite 구성, 표 그룹, 단일 writer 규칙, 읽기 전용 연결과 커밋 알림, DB 밖 파일을 설명한다
+---
+
+# 저장소 (SQLite)
+
+정본은 `docs/core/design/05-storage.md`(§5)이고 구현은 `core/store/`다. 스키마 본문은 `core/store/schema.sql`이며 열을 보충하는 `Open` 로직이 뒤따른다.
+
+## DB 위치
+
+- 프로젝트 실행 자료(Goal·Task·run·events·모델 사용량·설계 대화)는 `<project>/.theora/data/core.sqlite3`.
+- PC·계정 단위 사용량 관측(`quotas`)은 홈 `~/.theora/data/core.sqlite3`. 호스트의 provider 하나가 홈 Store를 공유하고 콘솔 계정·한도 화면도 이것을 읽는다 ([[providers-and-accounts]]).
+
+## 연결 규칙 (왜)
+
+- 연결마다 `journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`, 연결 수는 하나(`SetMaxOpenConns(1)`)다. 쓰기 연결은 `_txlock=immediate`라 transaction을 시작할 때 writer 잠금을 잡는다. 읽다가 쓰기로 넘어갈 때 다른 프로세스가 끼어들어 실패하는 일을 없애기 위해서다.
+- 쓰는 경로가 없는 읽기 함수는 `ReadOnly` transaction이라 다른 쓰기 중에도 기다리지 않는다. 쓰기 Store의 조회도 그 연결을 쥐므로 events를 행마다 다시 훑는 상관 조회는 두지 않는다.
+- 시각은 RFC3339 UTC 문자열이다. `Open`은 schema를 멱등 적용하고 마지막에 `ANALYZE`를 실행하며, schema_version이 바뀌면 같은 연결에서 통계를 갱신한다. 통계 없는 인덱스는 플래너가 선택도를 모른 채 계획을 뒤집을 수 있기 때문이다.
+- 이전 바이너리가 의미를 잘못 다룰 변경(새 status 값, 열 의미 변경)은 실행 계약 번호를 함께 올린다. 단순 표·열·인덱스 추가는 이전 판독기가 무시할 수 있어야 한다 (§5.2).
+
+## 표 그룹 (`schema.sql`)
+
+| 그룹 | 표 |
+| --- | --- |
+| 작업 그래프 | `goals`, `tasks`, `task_edges` |
+| 실행 증거 | `runs`, `events`, `model_usage` |
+| 계정·알림 | `quotas`, `telegram_messages`, `briefings`, `judge_usage` |
+| 실행 제어 | `run_control` |
+| 설계 대화 | `design_chats`, `design_drafts`, `design_turns`, `design_attachments` |
+
+표 개수 상한은 `theora.budget.json`의 `sqlite_tables`다. 새 표는 설계가 정하고 상한 승인을 거친다 ([[gate-and-quality-rules]]). 예약 Goal(`theora-briefer`, `theora-lanes/lanes`, `theora-wiki/wiki` 등)은 보조 역할 run을 담는 행이며 일반 Goal 목록에서 제외된다.
+
+## 쓰기 소유
+
+- Task 상태 전이는 `core/graph.Next`를 적용하는 store 메서드 한 곳이 소유한다 (`core/store/actions.go`, `tasks.go`). 실행 선택(`start`/`stop`/`restart`)은 `execution.go`가 `run_control`의 generation 검사와 함께 쓴다 ([[task-lifecycle]]).
+- Goal 우선순위는 `goals.priority`에 저장되고 순위를 바꾸는 모든 쓰기가 generation을 올린다. 그래야 엔진이 판단 도중 바뀐 순위를 알아챈다.
+- 설계 초안 정본은 `design_drafts`이고 등록 판정은 같은 Goal writer transaction에서 초안의 id·revision을 비교한다 ([[design-chat]]).
+- 위키 note(`wiki_request`, `wiki_goals`, `wiki_commit`, `wiki_dropped`)는 runs/events의 note로 남는다 ([[project-wiki]]).
+
+## 읽기 전용과 변경 신호
+
+`OpenReadOnly`(`core/store/read.go`)는 존재하는 일반 DB만 `mode=ro`로 열고 필요한 열이 없으면 `ErrReadSchemaUnsupported`로 해당 출처를 오류 출처로 제외한다. 프로세스 시작 때 한 번 `store.SetCommitNotifier`를 설정하면 쓰기 Store가 commit 뒤 `{project, tables}`를 알린다 (`core/store/changes.go`). 알림은 사실 값이 아닌 **재조회 신호**이며 거짓 알림을 허용한다. 콘솔은 이를 변경 허브로 받아 SSE로 화면을 갱신한다 ([[console-ui]], [[engine-process]]).
+
+## DB 밖 파일
+
+실패 patch는 `.theora/salvage/`, 전체 tool 출력은 `.theora/outputs/`, worktree는 `.theora/worktrees/`, 비교 계약 사본은 `.theora/compare/contracts/<sha256>/`다. 큰 본문을 DB에 넣지 않는다.

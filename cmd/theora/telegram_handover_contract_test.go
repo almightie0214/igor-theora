@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 	"strings"
 	"testing"
@@ -23,6 +24,7 @@ func caseTelegramWaitsForMaestroHandover(t *testing.T) {
 	t.Run("new blocking run waits again", telegramWaitsNewBlock)
 	t.Run("human then designer", telegramDesignerAfterHuman)
 	t.Run("running tell escalate", telegramRunningTellEscalate)
+	t.Run("screen role names", telegramScreenRoleNames)
 }
 
 func telegramCheckHumanAnswer(t *testing.T, s *store.Store, ref graph.TaskRef, id int64) {
@@ -274,7 +276,7 @@ func telegramDesignerAfterHuman(t *testing.T) {
 			} else if !telegramSent(api, "⛔ T-5 | task") {
 				t.Fatal(api.sends)
 			}
-			if tc.limit && !telegramSent(api, "🧭 T-5 | task Maestro 한도 도달") {
+			if tc.limit && !telegramSent(api, "🧭 T-5 | task"+lang.Text(lang.Current(), " 조율자 한도 도달")) {
 				t.Fatal(api.sends)
 			}
 			if yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("maestro:g/t:%d", designer)); err != nil || yes {
@@ -282,6 +284,46 @@ func telegramDesignerAfterHuman(t *testing.T) {
 			}
 		})
 	}
+}
+
+func telegramScreenRoleNames(t *testing.T) {
+	testHome(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for _, code := range []string{"ko", "en"} {
+		t.Run(code, func(t *testing.T) {
+			designOK(t, lang.Save(home, code))
+			b, s, api := newTelegramTest(t)
+			telegramBind(t, b, s)
+			_, blocking := telegramAsked(t, s)
+			designOK(t, s.AppendEvent(t.Context(), blocking, "note", `{"maestro":"limit reached"}`, time.Now()))
+			designOK(t, b.notify(t.Context(), s))
+			if !telegramSent(api, "🧭 T-5 | task"+lang.Text(code, " 조율자 한도 도달")) || strings.Contains(strings.Join(telegramTexts(api), "\n"), "Maestro 한도 도달") {
+				t.Fatal(api.sends)
+			}
+			for _, stop := range []struct{ reason, want string }{
+				{"maestro", lang.Text(code, "조율자")},
+				{"exit", "exit"},
+			} {
+				designOK(t, writeParentState(parentState{StoppedAt: "2026-10-26T00:00:00Z", StopReason: stop.reason}))
+				notices, err := telegramSystemNotices(t.Context(), s, b.project)
+				designOK(t, err)
+				want := fmt.Sprintf(lang.Text(code, "이유: %s\n마지막 exit code: %v\nrestarts: %v\n멈춘 시각: %s\n콘솔에서 다시 시작"), stop.want, 0, 0, "2026-10-26T00:00:00Z")
+				if len(notices) != 1 || !strings.Contains(notices[0].text, want) {
+					t.Fatal(stop.reason, notices)
+				}
+			}
+		})
+	}
+}
+
+func telegramTexts(api *telegramFixture) []string {
+	texts := []string{}
+	for _, send := range api.sends {
+		texts = append(texts, fmt.Sprint(send["text"]))
+	}
+	return texts
 }
 
 func telegramRunningTellEscalate(t *testing.T) {

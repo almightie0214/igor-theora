@@ -291,9 +291,9 @@ func checkReviewFailure(t *testing.T, f *fixture, turn store.DesignTurn, mode st
 		"missing":     "리뷰할 초안 r1이 지금 초안과 달라 리뷰하지 않았습니다.",
 		"revision":    "리뷰할 초안 r2이 지금 초안과 달라 리뷰하지 않았습니다.",
 		"goal":        "리뷰할 초안 r1이 지금 초안과 달라 리뷰하지 않았습니다.",
-		"failure":     "리뷰어가 답하지 못했습니다 (internal_error).",
-		"unavailable": "리뷰어가 답하지 못했습니다 (provider_unavailable).",
-		"rejected":    "리뷰어가 답하지 못했습니다 (provider_rejected).",
+		"failure":     "검토자가 답하지 못했습니다 (internal_error).",
+		"unavailable": "검토자가 답하지 못했습니다 (provider_unavailable).",
+		"rejected":    "검토자가 답하지 못했습니다 (provider_rejected).",
 		"budget":      "리뷰가 한도를 넘어 끊겼습니다. 다시 등록을 요청하면 리뷰를 새로 합니다.",
 		"stop":        store.DesignTurnStopped,
 	}[mode]

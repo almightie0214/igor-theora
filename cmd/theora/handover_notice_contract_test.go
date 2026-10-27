@@ -10,6 +10,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -188,7 +189,7 @@ func handoverNoticeSuppression(t *testing.T, kind string, opened bool) {
 	var plain, limit int
 	for _, send := range api.sends {
 		text := send["text"].(string)
-		if strings.Contains(text, "Maestro 한도 도달") {
+		if strings.Contains(text, lang.Text(lang.Current(), " 조율자 한도 도달")) {
 			limit++
 		} else {
 			plain++

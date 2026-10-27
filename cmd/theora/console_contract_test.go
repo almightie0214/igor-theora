@@ -58,7 +58,7 @@ func caseConsoleLogSummaries(t *testing.T) {
 		{"note", `{"operator_action":{"reason":"중단"}}`, "operator_action", "중단", false},
 		// A short field list still opens the detail; a note recorded without previous values names the new values.
 		{"note", `{"operator_action":{"action":"update_goal","by":"human","changed":{"goal":{"design":"new design"},"task":{"spec":"new spec"}},"before":{"goal":{"design":"old design"},"task":{"spec":"old spec"}}}}`, "Goal 갱신", "human: Goal design · Task spec", true},
-		{"note", `{"operator_action":{"action":"update_goal","by":"maestro","changed":{"goal":{"title":"t","spec":"s"},"task":{"spec":"x","deps":["g/p"]}}}}`, "Goal 갱신", "maestro: Goal title · Goal spec · Task spec · 선행 +g/p", true},
+		{"note", `{"operator_action":{"action":"update_goal","by":"maestro","changed":{"goal":{"title":"t","spec":"s"},"task":{"spec":"x","deps":["g/p"]}}}}`, "Goal 갱신", "조율자: Goal title · Goal spec · Task spec · 선행 +g/p", true},
 	}
 	checkSummaries(t, s, ctx, id, cases)
 	// Reuse is the previous input read from cache, not this input's cache share, and is omitted when that input is absent.

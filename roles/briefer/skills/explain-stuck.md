@@ -24,7 +24,7 @@ Attempt-ending failures such as `empty_candidate`, `no_submit`, `budget_exhauste
 
 `interrupted`, `provider_unavailable` and `provider_rejected` do not consume an attempt. The engine restarts or continues the same attempt when it can: provider unavailability waits through backoff, provider rejection waits for authentication to change, and interruption is handled at restart. Report recorded auth or provider pauses without assuming a quota or credentials cause from the enum alone.
 
-A blocked Task, including `needs_input`, is assigned to Maestro first (except a Goal closed with `closed: `). If Maestro answers with `answer` or chooses `retry`, the engine can proceed again subject to scheduling; `answer` retains the attempt counter, while `retry` resets it. Only an Inbox handover with `escalate` or `limit=true` makes it the user's turn. An `answer` line is a Maestro decision already made, not an unanswered request to the user. Without handover evidence, say stopped/waiting (Maestro handling), not "you must answer."
+A blocked Task, including `needs_input`, is assigned to Maestro first (except a Goal closed with `closed: `). If Maestro answers with `answer` or chooses `retry`, the engine can proceed again subject to scheduling; `answer` retains the attempt counter, while `retry` resets it. Only an Inbox handover with `escalate` or `limit=true` makes it the user's turn. An `answer` line is a Maestro decision already made, not an unanswered request to the user. Without handover evidence, say stopped/waiting (조율자 역할이 처리 중 — 이름은 `# Language`의 화면 역할명), not "you must answer."
 
 ## Keep the answer bounded and honest
 

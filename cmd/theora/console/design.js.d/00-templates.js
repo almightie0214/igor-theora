@@ -101,7 +101,7 @@ function turnRequest(turn,clock,source) {
  }
  const waiting=['queued','steer'].includes(turn.delivery);
  const actions=waiting?`<div id="design-actions-${turn.id}" class="design-queue-actions" data-queue="${turn.id}">${['toggle','edit','cancel'].map((action,i)=>`<button class="small-label" data-queue-action="${action}" data-turn="${turn.id}">${[turn.delivery==='steer'?t('끼어들기 취소'):t('끼어들기'),t('수정'),t('취소')][i]}</button>`).join('')}</div>`:'';
- return `<div class="design-user" data-message="${turn.id}:user"><div class="design-bubble mine"${waiting?` data-queue-bubble="${turn.id}"`:''}><div class="design-user-row"><p id="design-message-${turn.id}" data-user class="design-message">${V.esc(turn.text)}</p></div><div class="design-files">${attachments(turn.attachments,source)}</div><div class="design-bubble-meta design-queue">${clock}<span data-delivery="${turn.id}"></span></div></div>${actions}</div>`;
+ return `<div class="design-user" data-message="${turn.id}:user"><div class="design-bubble mine"${waiting?` data-queue-bubble="${turn.id}"`:''}><div class="design-user-row"><p id="design-message-${turn.id}" data-user class="design-message">${V.esc(V.retroCardText(turn.text))}</p></div><div class="design-files">${attachments(turn.attachments,source)}</div><div class="design-bubble-meta design-queue">${clock}<span data-delivery="${turn.id}"></span></div></div>${actions}</div>`;
 }
 const choiceAnswerLines=(text,titles)=>{
  const parts=[];let current=[];

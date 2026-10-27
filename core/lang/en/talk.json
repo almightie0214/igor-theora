@@ -25,7 +25,7 @@
   "경위": "Trigger",
   "리뷰 요약": "Review summary",
   "이전 지적 판정": "Prior finding assessments",
-  "리뷰어가 답하지 못했습니다 (%s).": "The reviewer could not answer (%s).",
+  "검토자가 답하지 못했습니다 (%s).": "The reviewer could not answer (%s).",
   "리뷰가 한도를 넘어 끊겼습니다. 다시 등록을 요청하면 리뷰를 새로 합니다.": "The review was interrupted after exceeding its limit. Request registration again to start a new review.",
   "등록할 초안 또는 요청 출처가 바뀌어 등록하지 않았습니다. 다시 등록을 요청하세요.": "The draft or request source changed, so nothing was registered. Request registration again.",
   "r%d은 이미 등록했습니다 (Goal %s).": "Revision r%d is already registered (Goal %s).",
