@@ -46,7 +46,7 @@ class Element {
  closest(q){return this.matches(q)?this:this.parentElement?.closest(q)||null;}
  addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);}removeEventListener(k,fn){this.listeners[k]=(this.listeners[k]||[]).filter(f=>f!==fn);}
  fire(k,e={}){for(const f of this.listeners[k]||[])f(e);}
- dispatchEvent(event){event.target??=this;this['on'+event.type]?.(event);this.fire(event.type,event);if(event.bubbles&&!event.stopped)this.parentElement?.dispatchEvent(event);return !event.defaultPrevented;}
+ dispatchEvent(event){event.target??=this;event.currentTarget=this;this['on'+event.type]?.(event);this.fire(event.type,event);if(event.bubbles&&!event.stopped)this.parentElement?.dispatchEvent(event);return !event.defaultPrevented;}
  focus(options){if(this.disabled||!this.checkVisibility())return;document.activeElement=this;
   // A browser scrolls a scrollable ancestor unless preventScroll is given, so a screen that keeps the design list's place must prevent or restore it.
   if(options?.preventScroll)return;
@@ -56,7 +56,10 @@ class Element {
   else if(box.bottom>list.clientHeight)list.scrollTop+=Math.ceil(box.bottom-list.clientHeight);
  }
  contains(n){return n===this||this.children.some(c=>c.contains(n));}scrollIntoView(){}
- getContext(){assert.equal(this.tagName,'canvas');return {drawImage:(image)=>{this.drawn=image;},clearRect:()=>{this.drawn=null;}};}
+ getContext(){assert.equal(this.tagName,'canvas');return {drawImage:(image,...args)=>{this.drawn=image;this.drawArgs=args;},clearRect:()=>{this.drawn=null;}};}
+ setPointerCapture(id){(this.pointers??=new Set()).add(id);}
+ hasPointerCapture(id){return this.pointers?.has(id)||false;}
+ releasePointerCapture(id){this.pointers?.delete(id);}
  showModal(){this.open=true;}
  close(){this.open=false;this.fire('close',{target:this});}
  set height(value){assert.equal(this.tagName,'canvas');this.canvasHeight=value;}
@@ -66,7 +69,8 @@ class Element {
 }
 const root=new Element('main');
 globalThis.window??={innerWidth:1024,innerHeight:768};
-globalThis.document={createElement:tag=>new Element(tag),getElementById:id=>root.querySelector('#'+id),querySelector:q=>root.querySelector(q),querySelectorAll:q=>root.querySelectorAll(q),activeElement:null,documentElement:new Element('html'),get defaultView(){return globalThis.window;}};
+const documentListeners={};
+globalThis.document={createElement:tag=>new Element(tag),getElementById:id=>root.querySelector('#'+id),querySelector:q=>root.querySelector(q),querySelectorAll:q=>root.querySelectorAll(q),activeElement:null,documentElement:new Element('html'),get defaultView(){return globalThis.window;},addEventListener(type,fn){(documentListeners[type]??=[]).push(fn);},removeEventListener(type,fn){documentListeners[type]=(documentListeners[type]||[]).filter(f=>f!==fn);},dispatchEvent(event){for(const fn of documentListeners[event.type]||[])fn(event);}};
 globalThis.createImageBitmap=async blob=>{assert.ok(blob instanceof Blob);return {width:1,height:1,close(){}};};
 const storage=new Map();globalThis.location={pathname:'/design/7'};globalThis.localStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)};
 globalThis.ResizeObserver=class{static all=[];constructor(fn){this.fn=fn;this.nodes=[];this.active=true;ResizeObserver.all.push(this);}observe(node){this.nodes.push(node);}disconnect(){this.active=false;}check(node){if(this.active&&this.nodes.includes(node))this.fn();}};
