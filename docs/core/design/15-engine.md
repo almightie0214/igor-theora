@@ -65,6 +65,8 @@ Ctrl+C·부모 context 취소는 교체 결정 전에는 호스트 `Run`의 `ctx
 
 `switch check`는 판정에 든 프로젝트 경로와 그 프로젝트의 판정을 함께 기록한다. 기록용 head는 모든 참여 프로젝트의 `LockSwitch`를 얻고 `CanSwitch`가 완료 빌드까지 수집한 뒤 읽어, 잠금 대기나 판정 중 수집된 후보도 실제 판정 snapshot과 같은 head로 남긴다. 판정·결정 기록은 프로젝트 잠금을 놓기 전에 쓴다. 대기 시간과 무관하게 각 프로젝트의 같은 안전 조건을 판정하며 `verdicts`는 판정한 프로젝트별 결과다. 판정 오류로 중간에 멈추면 거기까지의 verdicts와 오류를 남긴다. 참여 프로젝트가 비어도 빈 projects·verdicts와 ready true를 기록하고 `switch decided`를 이어 남긴다. 부모 `action`은 `parentExit`가 종료를 고르면 stop, 빠른 실패 복귀면 rollback, code 2면 config다. code 3에서 후보를 설치하면 replace, 후보가 없거나 설치를 거부해 같은 바이너리를 다시 띄우면 restart이며, 그 밖은 retry다. 기록은 판정 입력이 아니며 이를 위한 상태 파일·DB 표·재시도·goroutine은 두지 않는다.
 
+Task 입력은 준비 상태이며 Open과 엔진 초기화는 `task_inputs_active`를 바꾸지 않는다. 검증되지 않은 입력 소비를 재시작만으로 켜지 않으며 준비 비트 0의 기존 질문·tell 경로를 유지한다 (§5.1·§5.3).
+
 ### 15.3 사건과 wake
 
 엔진은 reset 완료 뒤 관리 Tick과 채팅 처리를 각각 한 번 실행하고, 관리는 버퍼 1의 `wake chan struct{}`, 채팅 루프는 별도 버퍼 1의 `chatWake` 또는 context 취소를 기다린다. `Wake`는 두 채널과 답 대기자용 방송 채널을 모두 깨우며 어느 경로도 다른 경로의 신호를 소비하지 않는다. 각 채널의 중복 wake는 한 비트로 합치되 입력·정지·설정과 job 완료는 영속 상태를 다시 읽어 처리하므로 합쳐진 신호 때문에 입력을 잃지 않는다. 답 대기자는 방송 채널을 먼저 잡은 뒤 영속 입력을 읽어 조회·대기 사이 도착한 답도 놓치지 않는다. stage·Maestro·빌드 등 작업은 결과를 done 채널에 넣은 직후, 엔진 store Actions는 성공한 커밋 뒤 깨운다. 점유 attempt가 implement run을 열 때도 추적 상태를 공개한 뒤 깨워 교체 안전을 다시 판정한다. 모든 stage 종료를 저장한 뒤와 대기 merge·멈춘 implement에 들어갈 때도 깨워 교체 안전을 다시 판정한다. implement 종료는 긴 gate·사람 대기의 Task 캐시 유지 worker도 외부 신호 없이 맞춘다(§4.3-2). 이 사건은 첫 진입과 fix·충돌 등 모든 구현 재진입에 적용해 현재 단계의 안전 판정을 갱신한다. 주기 tick·안전망 polling은 두지 않는다. 직접 고친 설정은 다음 wake에서 읽고, 엔진 밖 upstream 변경은 보통 Task의 `attemptHead`가 fetch하여 다음 base에 반영한다 (§4.3-1, `core/engine/wake.go`, `scheduler.go`).

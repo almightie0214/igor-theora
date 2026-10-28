@@ -12,7 +12,7 @@ Task를 돌릴지 말지는 DB에 저장된 **실행 선택** 하나로만 정�
 
 ## 지금 있는 것
 
-- **의도의 정본**: `tasks.execution_selected`·`command_generation`, `goals.first_request_order`·`priority`, `run_control.auto_start`·`command_generation`. `run_control`은 `id`·`auto_start`·`command_generation` 세 열과 행 하나다 (`core/store/schema.sql`).
+- **의도의 정본**: `tasks.execution_selected`·`command_generation`, `goals.first_request_order`·`priority`, `run_control.auto_start`·`command_generation`. `run_control`은 `id`·`auto_start`·`command_generation`과 실행 제어가 아닌 입력 준비 비트 `task_inputs_active`(기본 0, [[storage-sqlite]]의 "Task 입력 준비 비트") 네 열과 행 하나다 (`core/store/schema.sql`).
 - **쓰기 경계**: `Store.SelectExecution`·`SetExecutionAutoStart`·`SetGoalPriority`가 generation만 보고 저장하며 어긋나면 `ErrExecutionGeneration`으로 거부한다 (`core/store/execution.go`의 `lockExecutionRequest`). 계약 번호 검사는 없다.
 - **쓰기 Open의 행 보장**: `ensureExecutionSchema`(`core/store/execution_schema.go`)가 한 `BEGIN IMMEDIATE` 안에서 실행 열을 더하고, `run_control`에 `mode`·`target`·`execution_contract` 열이 있으면 지우고, `INSERT INTO run_control(id) VALUES(1) ON CONFLICT(id) DO NOTHING`으로 행을 보장한다. 호스트가 맡기 전 DB도 선택 열 기본값이 0이라 사람이 시작할 때까지 새 attempt가 없다.
 - **읽기**: `ExecutionControl`은 `Supported`·`AutoStart`·`Generation`이다. 실행 열 다섯 개가 모두 있으면 지원, 하나도 없으면 미지원, 일부만 있으면 `ErrExecutionSchemaUnsupported`다 (`core/store/execution_schema.go`, 읽기 전용 쪽은 `core/store/read.go`의 `ReadExecutionControl`).
@@ -33,7 +33,7 @@ Task를 돌릴지 말지는 DB에 저장된 **실행 선택** 하나로만 정�
 `store.Open`의 저장 변경은 직전 설치 바이너리(부모의 빠른 실패 복귀 대상)가 같은 DB를 계속 열고 쓸 수 있게 한다. 그래서 열 삭제·값 의미 변경은 그 자료를 읽거나 쓰지 않는 판본이 먼저 설치된 다음 판본에서만 한다. 옛 바이너리가 지운 열을 다시 더하면 다음 쓰기 Open이 다시 지운다. 이 순서 때문에 Goal이 Task 넷으로 쪼개졌다(옛 명령 삭제 → 선택만 따르기 → 계약 삭제 → 열 삭제). 열 삭제는 마지막이었다 (설계 §3).
 
 - 더 옛 공유 UI는 지원하지 않는다. 그 UI는 `parent.state.execution_contract`와 DB 계약 번호를 확인하므로 실행 요청 거부로 드러나고 UI 재시작으로 푼다. UI는 자동 교체되지 않는다.
-- 열 제거는 `ALTER TABLE run_control DROP COLUMN`이며 세 열에 인덱스·트리거·다른 표 참조가 없어서 SQLite가 허용한다. 실패하면 transaction 전체가 rollback되고 Open이 실패한다.
+- 열 제거는 `ALTER TABLE run_control DROP COLUMN`이며 지운 세 열(`mode`·`target`·`execution_contract`)에 인덱스·트리거·다른 표 참조가 없어서 SQLite가 허용한다. 실패하면 transaction 전체가 rollback되고 Open이 실패한다.
 - 설계는 이 순서의 전제(`drop-run-columns` 시점에 설치된 바이너리가 `drop-contract` 이후 판본)를 자동으로 막지 않고 운영 관찰로 남겼다. 이 위키는 그 설치 상태를 확인하지 못했다.
 
 ## 비교 Goal은 따로 선택된다
