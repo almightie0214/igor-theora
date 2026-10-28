@@ -17,6 +17,37 @@ type SampleUsage struct {
 	Input, CachedInput, Output, CacheWrite5m, CacheWrite1h int64
 	Known                                                  *UsageKnown
 	CacheWriteTotal                                        *int64
+	invalid                                                UsageKnown
+}
+
+func (u *SampleUsage) UnmarshalJSON(data []byte) error {
+	type plain SampleUsage
+	var value plain
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	*u = SampleUsage(value)
+	if u.Known == nil {
+		return nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	for _, field := range []struct {
+		name    string
+		known   bool
+		invalid *bool
+	}{
+		{"Input", u.Known.Input, &u.invalid.Input},
+		{"CachedInput", u.Known.CachedInput, &u.invalid.CachedInput},
+		{"Output", u.Known.Output, &u.invalid.Output},
+		{"CacheWrite5m", u.Known.CacheWrite5m, &u.invalid.CacheWrite5m},
+		{"CacheWrite1h", u.Known.CacheWrite1h, &u.invalid.CacheWrite1h},
+	} {
+		*field.invalid = field.known && (len(fields[field.name]) == 0 || string(fields[field.name]) == "null")
+	}
+	return nil
 }
 
 // Seq and Position identify a sample within one source: response=0, tried=index+1.
