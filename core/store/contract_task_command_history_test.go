@@ -13,6 +13,7 @@ import (
 
 func TestTaskCommandHistory(t *testing.T) {
 	t.Run("handover", checkCurrentHandover)
+	t.Run("other task", checkHistoryOtherTask)
 	for _, source := range []string{"human", "limit"} {
 		t.Run("notice "+source, func(t *testing.T) { checkHistoryNotice(t, source) })
 	}
@@ -59,6 +60,28 @@ func checkTaskCommandHistory(t *testing.T, state string) {
 	after, err = s.Events(ctx, blocking)
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatalf("history changed after lookup: %v %v", after, err)
+	}
+}
+
+func checkHistoryOtherTask(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	ref, blocking := askedTask(t, s)
+	maestro := endedMaestro(t, s, ref, "succeeded", "", `{"action":"escalate","to":"human","reason":"ordinary question"}`)
+	other := actionRun(t, s, graph.TaskRef{GoalID: ref.GoalID, ID: "b"}, "implement", graph.NeedsInput)
+	payload := fmt.Sprintf(`{"run_request":{"argv":["other"],"maestro_run":%d}}`, maestro)
+	if err := s.AppendEvent(ctx, other, "note", payload, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	block := Run{ID: blocking, GoalID: ref.GoalID, TaskID: ref.ID}
+	checkHandedOver(t, s, block, true)
+	current, err := s.MaestroHandover(ctx, block)
+	if err != nil || current != maestro {
+		t.Fatalf("current handover=%d err=%v", current, err)
+	}
+	notices, err := s.HumanMaestroNotices(ctx, ref.GoalID)
+	if err != nil || len(notices) != 1 || notices[0].Text != "ordinary question" {
+		t.Fatalf("human notices=%+v err=%v", notices, err)
 	}
 }
 

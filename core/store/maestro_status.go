@@ -24,20 +24,20 @@ func (s *Store) MaestroNotices(ctx context.Context, goalID string) ([]MaestroNot
 
 func (s *Store) maestroNotices(ctx context.Context, goalID string, human bool) ([]MaestroNotice, error) {
 	rows, err := s.db.QueryContext(ctx, `WITH notices AS (
-		SELECT t.goal_id,t.id,CASE WHEN r.status='succeeded' THEN COALESCE(r.result,'') ELSE '' END AS result,
+		SELECT t.goal_id,t.id,CASE WHEN h.status='succeeded' THEN COALESCE(h.result,'') ELSE '' END AS result,
 		COALESCE((SELECT MAX(e.seq) FROM events e JOIN runs n ON n.id=e.run_id
 		 WHERE n.goal_id=t.goal_id AND n.task_id=t.id AND e.kind='note'
 		 AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.maestro') END='limit reached'),0) AS limit_seq,
-		COALESCE((SELECT MAX(seq) FROM events WHERE run_id=r.id),0) AS last_seq,
-		COALESCE(r.id,0) AS run_id,COALESCE(r.finished_at,r.started_at,'') AS run_at,
-		`+noTaskCommandSQL+`r.id) AS no_command
-		FROM tasks t LEFT JOIN runs r ON r.id=(SELECT MAX(r.id) FROM runs r
+		COALESCE((SELECT MAX(seq) FROM events WHERE run_id=h.id),0) AS last_seq,
+		COALESCE(h.id,0) AS run_id,COALESCE(h.finished_at,h.started_at,'') AS run_at,
+		CASE WHEN ? THEN `+noTaskCommandSQL+` ELSE 1 END AS no_command
+		FROM tasks t LEFT JOIN runs h ON h.id=(SELECT MAX(r.id) FROM runs r
 		 WHERE goal_id=t.goal_id AND task_id=t.id AND stage='maestro' AND NOT EXISTS(SELECT 1 FROM events c WHERE c.run_id=r.id AND c.kind='note'
  AND CASE WHEN json_valid(c.payload) THEN json_extract(c.payload,'$.maestro_trigger.kind') END='consult'))
 		WHERE (?='' OR t.goal_id=?))
 		SELECT goal_id,id,result,limit_seq,last_seq,run_id,no_command,
 		CASE WHEN limit_seq>last_seq THEN COALESCE((SELECT at FROM events WHERE seq=limit_seq),'') ELSE run_at END
-		FROM notices ORDER BY goal_id,id`, goalID, goalID)
+		FROM notices ORDER BY goal_id,id`, human, goalID, goalID)
 	if err != nil {
 		return nil, fmt.Errorf("query maestro notices: %w", err)
 	}
@@ -78,14 +78,15 @@ func (s *Store) HumanMaestroNotices(ctx context.Context, goalID string) ([]Maest
 	return s.maestroNotices(ctx, goalID, true)
 }
 
-const noTaskCommandSQL = `NOT EXISTS(SELECT 1 FROM events q WHERE q.kind='note' AND json_valid(q.payload)
+const noTaskCommandSQL = `NOT EXISTS(SELECT 1 FROM runs b CROSS JOIN events q ON q.run_id=b.id AND q.kind='note'
+ WHERE b.goal_id=h.goal_id AND b.task_id=h.task_id AND json_valid(q.payload)
  AND json_type(q.payload,'$.run_request')='object'
- AND json_extract(q.payload,'$.run_request.maestro_run')=`
+ AND json_extract(q.payload,'$.run_request.maestro_run')=h.id)`
 
 const maestroHumanEscalate = `h.status='succeeded'
  AND CASE WHEN json_valid(h.result) THEN json_extract(h.result,'$.action') END='escalate'
  AND CASE WHEN json_valid(h.result) THEN COALESCE(json_extract(h.result,'$.to'),'human') END='human'
- AND ` + noTaskCommandSQL + `h.id)`
+ AND ` + noTaskCommandSQL
 
 const maestroHandoverSQL = `WITH latest AS (
  SELECT r.* FROM runs r WHERE goal_id=? AND task_id=? AND stage='maestro' AND id>?
