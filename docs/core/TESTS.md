@@ -80,7 +80,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/engine
 
-- AdvisorRun — 준비된 읽기 전용 자식 판단은 요청별 결과를 저장하고 reviewer·비교 reviewer 사슬과 자식 id·사용량을 유지하며 부모와 병행하되 같은 부모의 요청은 순서대로 실행한다. 부모 취소는 합류·행 종료까지 기다리고 결과와 답 입력은 원자·멱등 저장하여 확정 뒤 중단·재Open에서도 재판정하지 않는다. 실패는 오류 입력으로 남긴다. — DESIGN §4.3-2·§5.1·§7.3·§12.3-2
+- AdvisorRun — 준비된 읽기 전용 자식 판단은 요청별 결과를 저장하고 reviewer·비교 reviewer 사슬과 자식 id·사용량을 유지하며 부모와 병행하되 같은 부모의 요청은 순서대로 실행한다. 부모 취소는 합류·행 종료까지 기다리고 결과와 답 입력은 원자·멱등 저장하여 확정 뒤 중단·재Open에서도 재판정하지 않는다. 실패는 오류 입력으로 남긴다. 최초 연결에서도 저장 원천의 종류·결정 신원과 본문을 확인하고 거부된 원천에는 자식/note를 남기지 않는다. — DESIGN §4.3-2·§5.1·§7.3·§12.3-2
 
 - TaskInputDelivery — 활성 Task 입력은 첫/다음 구현 본 요청에 순서대로 한 번 추가되고 submit 직전 입력은 한 턴 더 전달하며, 요청 저장 전후 중단·재Open에도 중복/유실 없이 복원하고 저장 실패에는 송신하지 않으며 paused·gate·review·merge 입력은 다음 attempt까지 남긴다. 창 거절 뒤 미읽은 입력을 delta로 소비하지 않고 본 요청에 유지하며, 압축 중단·복원과 요청 없는 연속 중단 run 뒤에도 앞선 입력 대화를 유지한다. — DESIGN §5.3·§7.2·§7.5·§7.7
 
@@ -250,7 +250,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - RunEvents — run의 식별·결과·실패·사용량과 append-only events는 자기 Task에 귀속되며 실패한 쓰기는 부분 결과를 남기지 않는다. 첫 착륙 확인과 위키의 예약 행·run도 원자적으로 생성해 재사용하며 위키 요청은 done Goal만 돌려주고 두 실패를 센다. — DESIGN §5·§12.10·§12.11
 - RequestReferences — 대화 요청 압축·치환은 검증된 run만 원자 변경하고 실패 run과 다른 run의 events를 바꾸지 않는다. — DESIGN §5.4·§10.6
 - TaskLogs — 필터·증분·원문 조회는 해당 Task의 run·event만 일관된 snapshot으로 읽고 event 없는 run 머리와 중첩 gate 관계를 잃지 않는다. — DESIGN §5.4·§18.6
-- UsageQueries — Goal·Task·stage·모델·attempt 집계는 캐시·tried와 종료 run의 Refresh 사용량 가산을 구별해 실제 사용량을 합산하고 사용 기록 없는 예약 Goal을 숨기며, 응답 비용 Add와 판정한 Result는 run에 실제 provider/model별로 누적되고 Result 없는 비용은 follows를 세지 않는다. CacheStats는 input 키가 있는 모델 통계 행만 기간 안 run에서 합산하며 집계 시작도 같은 정의로 기간과 무관하게 구한다. Open은 다른 본문의 캐시 트리거를 원자적으로 교체하고 기존 합은 유지하며 백필 없이 새 응답부터 더한다. — DESIGN §5.4·§8.5·§10.7
+- UsageQueries — Goal·Task·stage·모델·attempt 집계는 캐시·tried와 종료 run의 Refresh 사용량 가산을 구별해 실제 사용량을 합산하고 advisor→lane→부모 구현 사슬에서도 원래 Task의 입력 소유와 Review 비용·Goal/Task 사용량이 일치하며 자식 수는 부모 run 수를 늘리지 않고 사용 기록 없는 예약 Goal을 숨기며, 응답 비용 Add와 판정한 Result는 run에 실제 provider/model별로 누적되고 Result 없는 비용은 follows를 세지 않는다. CacheStats는 input 키가 있는 모델 통계 행만 기간 안 run에서 합산하며 집계 시작도 같은 정의로 기간과 무관하게 구한다. Open은 다른 본문의 캐시 트리거를 원자적으로 교체하고 기존 합은 유지하며 백필 없이 새 응답부터 더한다. — DESIGN §5.4·§8.5·§10.7
 - QuotaStorage — 관측 갱신은 조회 snapshot과 헤더 병합 규칙을 지키며 조회 실패가 마지막 성공 관측을 지우지 않는다. — DESIGN §5.5·§8.5
 - JudgeUsage — 판정의 요청·토큰·오류를 purpose별로 기록하고 UTC 오늘·월·전체·Goal별 집계를 제공하며, 옛 CHECK의 DB는 open에서 `memory` purpose를 받도록 재구성된다. 출처 붙은 새 행과 출처 없는 옛 행을 함께 읽어 전체·Goal별 TypeSafe 합계를 다른 방식과 구별한다. — DESIGN §5.1·§5.5·§12.9
 - MaestroNotices — 사람 면의 Maestro 알림은 사람 대상이 아닌 escalate 내용만 비우고 한도와 run 식별자는 유지한다. Maestro 결정·한도는 원인 run과 목적지를 기준으로 읽어 해결된 사건을 현재 사람 넘김으로 오인하지 않으며 상담·parent 트리거 생성을 거부하고 저장된 상담은 이력에만 남긴다. — DESIGN §12.4·§19.1

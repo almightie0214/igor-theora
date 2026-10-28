@@ -192,7 +192,7 @@ reviewer packet에는 candidate, diff 통계, gate 요약, touches 밖 변경 �
 
 구현 대화를 복원할 때 첫 user packet의 형식과 base를 검증하지만 그 원문을 reviewer의 현재 작업 권한으로 재사용하지 않는다. 새 reviewer packet은 현재 attempt packet에서 조립한다. 재진입 시 현재 등록 Task를 `a.task`로 받아 `taskPacket`이 spec·allowed를 채우고, run 기록에서 읽은 적용할 Operator answer를 함께 전달한다. 따라서 같은 base의 구현 문맥에 예전 범위가 있어도 현재 등록 정보와 답을 가리지 않으며, base가 다른 구현 packet도 reviewer 입력을 대체하지 않는다. 현재 candidate·diff·gate 결과·이전 findings·dispositions는 리뷰 단계에서 더한다. 구현자 summary의 승인 주장은 등록 Task나 Operator answer를 대신하지 않는다.
 
-`advisor` packet은 원래 Goal 제목·요청·설계 위치, 현재 Task spec·base, 원천 요청 id·종류·부모 run과 본문, 관련 결정·사람 답 및 Task가 가리키는 DESIGN을 읽으라는 안내를 담는다. 부모 Conversation·Sink는 공유하지 않으며 자기 submit_advice로 한 요청만 판단한다. 중간 diff·gate·최종 독립 리뷰 의무를 붙이지 않는다. 구현자의 결정·질문 생산자 연결 전에도 이 자식 실행·검증·저장 경계는 준비되어 있다.
+`advisor` packet은 원래 Goal 제목·요청·설계 위치, 현재 Task spec·base, 원천 요청 id·종류·부모 run과 저장 event payload 원문(결정의 상황·선택·이유 또는 질문 포함), 관련 결정·사람 답 및 Task가 가리키는 DESIGN을 읽으라는 안내를 담는다. 부모 Conversation·Sink는 공유하지 않으며 자기 submit_advice로 한 요청만 판단한다. 중간 diff·gate·최종 독립 리뷰 의무를 붙이지 않는다. 구현자의 결정·질문 생산자 연결 전에도 이 자식 실행·검증·저장 경계는 준비되어 있다.
 
 `cause` packet은 일반 Task·reviewer packet을 덜어 만드는 대신 다음 자료만 고른다. Goal 맥락, Task spec·allowed, `# Cause check`의 직전 candidate(없으면 attempt base)..submit tree 범위와 diff stat, allowed 밖 변경과 submit adjacent 대조, 현재 round의 findings 전부와 이번 dispositions(cause 포함), 판정할 fixed 번호와 `roles/reviewer/agent.md`의 "Prior findings and dispositions" 절을 가리키는 해결 기준 안내다. gate·예산·동기화 리뷰·implementer claims·이전 attempt와 일반 리뷰 지시는 넣지 않는다. allowed·prior 자료 출력과 일반 리뷰 의무를 분리해 자료만 사용하며 attempt packet·독립 리뷰의 원래 findings는 바꾸지 않는다.
 

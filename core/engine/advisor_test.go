@@ -24,6 +24,7 @@ func TestAdvisorRun(t *testing.T) {
 	t.Run("stored result after stop", checkAdvisorStored)
 	t.Run("reset pending child", checkAdvisorReset)
 	t.Run("result rollback", checkAdvisorRollback)
+	t.Run("source identity", checkAdvisorSourceIdentity)
 }
 
 func advisorFixture(t *testing.T) (*fixture, *attemptState, agent.Spec, *advisorQueue) {
@@ -43,7 +44,11 @@ func advisorSource(t *testing.T, f *fixture, a *attemptState, kind, body string)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return agent.AdviceRequest{ID: d.Seq, Kind: kind, Body: body}
+		event, err := f.db.TaskEvent(f.ctx, ref(a.task), d.Seq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return agent.AdviceRequest{ID: d.Seq, Kind: kind, Body: event.Payload}
 	}
 	data, _ := json.Marshal(map[string]string{"advisor_question": body})
 	if err := f.db.AppendEvent(f.ctx, a.runID, "note", string(data), f.clock.Now()); err != nil {
@@ -53,7 +58,7 @@ func advisorSource(t *testing.T, f *fixture, a *attemptState, kind, body string)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return agent.AdviceRequest{ID: events[len(events)-1].Seq, Kind: kind, Body: body}
+	return agent.AdviceRequest{ID: events[len(events)-1].Seq, Kind: kind, Body: string(data)}
 }
 
 func advisorReply(id int64, verdict string) codex.Response {
