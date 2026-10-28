@@ -63,13 +63,18 @@ func checkInputCutoverConsumers(t *testing.T) {
 	}
 	defer old.Close()
 	writeCutoverInput(t, f, old, a.runID, "reopened old writer")
+	consumeCutoverInputs(t, f, a, path)
+}
+
+func consumeCutoverInputs(t *testing.T, f *fixture, a *attemptState, path string) {
 	if err := f.db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	f.db, err = store.Open(path)
+	opened, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.db = opened
 	f.deps.Store = f.db
 	// The prepared consumer reads the durable bit through its existing hooks; no Reset activates it here.
 	f.e = New(f.deps)

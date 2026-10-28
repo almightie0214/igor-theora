@@ -45,6 +45,17 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 	if err := e.resetSideRuns(ctx); err != nil {
 		return err
 	}
+	if err := e.resetTaskRuns(ctx); err != nil {
+		return err
+	}
+	if _, err := e.deps.Git.PrepareIntegration(ctx); err != nil {
+		return err
+	}
+	e.reset = true
+	return nil
+}
+
+func (e *Engine) resetTaskRuns(ctx context.Context) error {
 	if err := e.interruptPausedComparisons(ctx); err != nil {
 		return err
 	}
@@ -71,10 +82,6 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 			return err
 		}
 	}
-	if _, err := e.deps.Git.PrepareIntegration(ctx); err != nil {
-		return err
-	}
-	e.reset = true
 	return nil
 }
 
