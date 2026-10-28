@@ -163,7 +163,7 @@ func roleFileTexts() map[string][]string {
 			"날짜·이력·Goal 설계 링크를 DESIGN에 넣지 않으며",
 			"!Phase 1", "!Phase 2", "!P1-T", "!TASKS.md", "!core/p1", "!core/p2", "!2026-10-",
 		},
-		"docs/core/REVIEW-PROTOCOL.md": {"동작을 바꾼 Task가 해당 DESIGN 장을 같은 Task에서 고치지 않았거나, DESIGN에 날짜·이력 서술이나 `docs/design/<goal>.md` 링크를 넣었으면 blocking이다.", "규칙: <비롯된 규칙>", "§4의 다섯 질문", "다음 다섯을 반드시 묻는다", "지울 수 있는 선행이 있는가", "계약도 이유도 없는 선행(파일 겹침·서술 순서만을 이유로 한 선행 포함)은 blocking이다.", "소비하는 계약(교차 `goal-review`면 Goal 전체 완료 이유)이 적힌 선행은 남긴다.", "신호이며 그 자체로 blocking이 아니다", "`save_draft` 결과의 `width:` 줄", "!§4의 네 질문", "!다음 넷을", "!분할 뒤에는 §N을 담은", "!2026-10-"},
+		"docs/core/REVIEW-PROTOCOL.md": {"동작을 바꾼 Task가 해당 DESIGN 장을 같은 Task에서 고치지 않았거나, DESIGN에 날짜·이력 서술이나 `docs/design/<goal>.md` 링크를 넣었으면 blocking이다.", "규칙: <비롯된 규칙>", "§4의 다섯 질문", "다음 다섯을 반드시 묻는다", "지울 수 있는 선행이 있는가", "계약도 이유도 없는 선행(파일 겹침·서술 순서만을 이유로 한 선행 포함)은 blocking이다.", "소비하는 계약(교차 `goal-review`면 Goal 전체 완료 이유)이 적힌 선행은 남긴다.", "신호이며 그 자체로 blocking이 아니다", "`# Graph width`에 Goal id·초안 revision과 함께 제공한 `width:` 줄", "해당 저장 카드에서 `save_draft`와 같은 계산으로 다시 구하며", "!§4의 네 질문", "!다음 넷을", "!분할 뒤에는 §N을 담은", "!2026-10-"},
 	}
 	for _, role := range []string{"implementer", "reviewer", "cause", "advisor", "maestro", "designer"} {
 		file := "roles/" + role + "/agent.md"
@@ -228,7 +228,7 @@ func reviewerFileTexts() []string {
 		"For conflicts with other Goals (question 4), use `# Open tasks`' current store information, including overlapping Tasks' full specs",
 		"For question 5, read each Task paragraph's deps and the contract it names.",
 		"A dep with no consumed contract named (or, for a cross-goal dep on `goal-review`, no stated reason why that whole Goal must finish first) is a blocking finding.",
-		"A dep naming that contract or whole-Goal reason stays.", "they are not findings by themselves", "Use that save_draft result's `width:` line, not the designer's prose, for the numbers.",
+		"A dep naming that contract or whole-Goal reason stays.", "they are not findings by themselves", "Use the engine-computed `width:` line in `# Graph width`, bound to the supplied Goal id and draft revision, not the designer's prose, for the numbers.", "It is recalculated from that saved card with the same calculation as save_draft.",
 		"Published design files may be older than the registered cards and are not evidence for this question",
 		"Compare `# User messages` with the draft's section 0 (outcome)",
 		"a design that departs from the user's requests or decisions is blocking",
