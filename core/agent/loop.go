@@ -565,7 +565,7 @@ func (l *loop) implementerCall(ctx context.Context, call codex.Item) (bool, stri
 	if (call.Name == "submit" || call.Name == "ask_user") && l.spec.Join != nil {
 		notice, err := l.spec.Join(ctx)
 		if err != nil {
-			return false, "", &RunError{Failure: "internal_error", Cause: err}
+			return false, notice, &RunError{Failure: "internal_error", Cause: err}
 		}
 		if notice != "" {
 			l.pauseCalls = true

@@ -148,7 +148,7 @@ func checkJoinErrors(t *testing.T) {
 				case "parent":
 					cancel()
 				default:
-					return "", failure
+					return "joined report before failure", failure
 				}
 				<-ctx.Done()
 				return "", ctx.Err()
@@ -161,8 +161,8 @@ func checkJoinErrors(t *testing.T) {
 			if kind == "duration" && runErr.Budget != "limit" || kind == "internal" && !errors.Is(err, failure) {
 				t.Fatal(err)
 			}
-			if r.Kind != "" || len(p.requests) != 1 {
-				t.Fatalf("accepted terminal after join error: %+v", r)
+			if r.Kind != "" || len(p.requests) != 1 || kind == "internal" && !strings.Contains(skillOutput(t, r.Conversation.Items, "submit"), "joined report before failure") {
+				t.Fatalf("accepted terminal or lost report after join error: %+v", r)
 			}
 		})
 	}

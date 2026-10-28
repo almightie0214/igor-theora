@@ -47,13 +47,14 @@ func (e *Engine) runAdvised(ctx context.Context, a *attemptState, spec agent.Spe
 			return agent.Result{}, err
 		}
 		if wait.ID != 0 && human {
-			expired, err := e.continueAnswerWait(ctx, a, spec)
-			if expired || err != nil {
+			expired, err := e.continueAnswerWait(ctx, a, &spec)
+			if err != nil {
 				spec.Close()
-				if expired {
-					err = errAnswerWait
-				}
 				return agent.Result{}, err
+			}
+			if expired {
+				spec.Close()
+				return agent.Result{}, errAnswerWait
 			}
 			spec.PriorCache, err = e.priorCache(ctx, a)
 			if err != nil {
@@ -84,7 +85,7 @@ func (e *Engine) bindAdvisors(spec *agent.Spec, a *attemptState) *advisorQueue {
 			notice, err = join(ctx)
 		}
 		if err != nil {
-			return "", err
+			return notice, err
 		}
 		advice, err := q.join(ctx)
 		return notice + advice, err
@@ -183,10 +184,10 @@ func (q *advisorQueue) join(ctx context.Context) (string, error) {
 		select {
 		case <-job.done:
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return notice.String(), ctx.Err()
 		}
 		if job.err != nil {
-			return "", job.err
+			return notice.String(), job.err
 		}
 		if !job.joined {
 			fmt.Fprintf(&notice, "검토자 자식 run %d 판단이 저장되었다. Task 입력의 답·지시를 확인한다.\n", job.id)

@@ -471,6 +471,21 @@ func implementDuration(run store.Run, events []store.Event) (time.Duration, erro
 		return 0, err
 	}
 	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].Kind == agent.Note && !run.FinishedAt.IsZero() {
+			var note struct {
+				Wait *store.AnswerWait `json:"answer_wait"`
+			}
+			if err := json.Unmarshal([]byte(events[i].Payload), &note); err != nil {
+				return 0, err
+			}
+			if note.Wait != nil {
+				duration := run.FinishedAt.Sub(run.StartedAt)
+				if duration < 0 {
+					return 0, fmt.Errorf("answer wait ends before run %d", run.ID)
+				}
+				return duration, nil
+			}
+		}
 		switch events[i].Kind {
 		case agent.ModelRequest, agent.ModelResponse, agent.ToolCall, agent.ToolResult:
 			duration := events[i].At.Sub(run.StartedAt)

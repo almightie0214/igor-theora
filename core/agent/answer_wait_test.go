@@ -33,6 +33,7 @@ func checkWaitAnswerResults(t *testing.T) {
 		t.Run(map[bool]string{false: "answer", true: "expired"}[expired], func(t *testing.T) {
 			s, p := testSpec(t, response(call("wait_answer", `{}`), call("write_file", `{"path":"ignored","content":"bad"}`)), response(roleEnd("implementer")))
 			ready, closed, called, consumed := false, false, 0, 0
+			notice := "## lane 1 run 27\nsubmitted\n합류 보고: 고유한 답 대기 수정 결과"
 			var results []codex.Item
 			s.Close = func() { closed = true }
 			s.Sink = func(kind string, data json.RawMessage) error {
@@ -45,11 +46,11 @@ func checkWaitAnswerResults(t *testing.T) {
 				}
 				return nil
 			}
-			s.WaitAnswer = func(ctx context.Context) (bool, error) {
+			s.WaitAnswer = func(ctx context.Context) (bool, string, error) {
 				called++
 				loopEqual(t, ctx.Err(), nil)
 				ready = !expired
-				return expired, nil
+				return expired, notice, nil
 			}
 			s.TaskInputs = func(context.Context) ([]TaskInput, error) {
 				if ready {
@@ -70,10 +71,16 @@ func checkWaitAnswerResults(t *testing.T) {
 			if len(results) == 0 || results[0].CallID != "wait_answer" || results[0].Output == "" {
 				t.Fatalf("wait result not recorded: %+v", results)
 			}
+			if !strings.Contains(results[0].Output, notice) {
+				t.Fatalf("joined report missing from recorded output: %q", results[0].Output)
+			}
 			if expired {
 				loopEqual(t, []any{r.Kind, len(p.requests), consumed}, []any{"answer_wait", 1, 0})
 			} else {
 				loopEqual(t, []any{r.Kind, len(p.requests), consumed}, []any{"submit", 2, 1})
+				if out := skillOutput(t, p.requests[1].Items, "wait_answer"); !strings.Contains(out, notice) {
+					t.Fatalf("joined report missing from next request output: %q", out)
+				}
 				body := "# Task input 7 (human_answer)\n\nanswer from human"
 				found := 0
 				for _, item := range p.requests[1].Items {
@@ -95,9 +102,9 @@ func checkWaitAnswerArguments(t *testing.T) {
 	for _, raw := range []string{`null`, `[]`, `{} {}`, `{"extra":1}`, `{"Extra":null}`} {
 		t.Run(raw, func(t *testing.T) {
 			s, p := testSpec(t, response(call("wait_answer", raw)), response(roleEnd("implementer")))
-			s.WaitAnswer = func(context.Context) (bool, error) {
+			s.WaitAnswer = func(context.Context) (bool, string, error) {
 				t.Fatal("invalid arguments invoked wait")
-				return false, nil
+				return false, "", nil
 			}
 			r, err := Run(loopContext(t), s)
 			if err != nil || r.Kind != "submit" || len(p.requests) != 2 {
@@ -114,9 +121,9 @@ func checkWaitAnswerAvailability(t *testing.T) {
 	for _, mode := range []string{"absent", "lane", "reviewer", "without"} {
 		t.Run(mode, func(t *testing.T) {
 			s, p := testSpec(t, response(call("wait_answer", `{}`)), response(roleEnd("implementer")))
-			s.WaitAnswer = func(context.Context) (bool, error) {
+			s.WaitAnswer = func(context.Context) (bool, string, error) {
 				t.Fatal("unavailable wait invoked")
-				return false, nil
+				return false, "", nil
 			}
 			switch mode {
 			case "absent":
@@ -149,19 +156,19 @@ func checkWaitAnswerErrors(t *testing.T) {
 			defer cancel()
 			s.Limits.MaxRunDuration = time.Minute
 			fault := errors.New("wait failed")
-			s.WaitAnswer = func(ctx context.Context) (bool, error) {
+			s.WaitAnswer = func(ctx context.Context) (bool, string, error) {
 				switch mode {
 				case "parent":
 					cancel()
 				case "duration":
 					s.Clock.(*fixedClock).advance(time.Minute)
 				case "sink":
-					return true, nil
+					return true, "", nil
 				default:
-					return false, fault
+					return false, "joined report before wait failure", fault
 				}
 				<-ctx.Done()
-				return false, ctx.Err()
+				return false, "", ctx.Err()
 			}
 			if mode == "sink" {
 				s.Sink = func(kind string, _ json.RawMessage) error {
@@ -171,12 +178,15 @@ func checkWaitAnswerErrors(t *testing.T) {
 					return nil
 				}
 			}
-			_, err := Run(parent, s)
+			r, err := Run(parent, s)
 			want := map[string]string{"internal": "internal_error", "parent": "interrupted", "duration": "budget_exhausted", "sink": "internal_error"}[mode]
 			assertFailure(t, err, want)
 			loopEqual(t, len(p.requests), 1)
 			if mode == "internal" || mode == "sink" {
 				loopEqual(t, errors.Is(err, fault), true)
+			}
+			if mode == "internal" {
+				loopEqual(t, skillOutput(t, r.Conversation.Items, "wait_answer"), "joined report before wait failure")
 			}
 		})
 	}
@@ -187,9 +197,9 @@ func checkWaitAnswerRefresh(t *testing.T) {
 	x := &toolRefreshTrial{mode: "delegate", clock: &toolClock{armed: make(chan toolAlarm, 16)}, signal: make(chan string, 16)}
 	s, _ := testSpec(t)
 	s.Clock, s.Sink = x.clock, x.sink
-	s.WaitAnswer = func(ctx context.Context) (bool, error) {
+	s.WaitAnswer = func(ctx context.Context) (bool, string, error) {
 		_, err := x.block(ctx)
-		return false, err
+		return false, "", err
 	}
 	s.Provider = designStreamProvider(func(ctx context.Context, req codex.Request) (codex.Response, error) {
 		r, err := x.complete(ctx, req)

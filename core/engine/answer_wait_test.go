@@ -21,6 +21,9 @@ func TestHumanAnswerWait(t *testing.T) {
 	t.Run("reviewer has no human deadline", checkHumanReviewer)
 	t.Run("missing request is a tool error", checkHumanNoRequest)
 	t.Run("answer admission", checkHumanAdmission)
+	t.Run("lane reports and record failure", checkHumanLaneReports)
+	t.Run("input after join starts", checkHumanInputDuringJoin)
+	t.Run("restored duration budget", checkHumanWaitBudget)
 }
 
 type answerClock struct {
@@ -161,7 +164,7 @@ func checkHumanReviewerCase(t *testing.T, input bool) {
 	f.e.bindAnswerWait(&spec, a, q)
 	done := make(chan error, 1)
 	go func() {
-		expired, err := spec.WaitAnswer(f.ctx)
+		expired, _, err := spec.WaitAnswer(f.ctx)
 		if expired {
 			err = fmt.Errorf("reviewer wait used human deadline")
 		}

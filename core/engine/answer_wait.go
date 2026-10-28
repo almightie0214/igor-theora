@@ -44,29 +44,63 @@ func (e *Engine) notifyAnswers() {
 
 func (e *Engine) bindAnswerWait(spec *agent.Spec, a *attemptState, q *advisorQueue) {
 	join := spec.Join
-	spec.WaitAnswer = func(ctx context.Context) (bool, error) {
-		inputs, err := e.deps.Store.PendingTaskInputs(ctx, a.runID)
-		if err != nil || len(inputs) > 0 {
-			return false, err
-		}
-		reviewerPending := false
-		for _, job := range q.jobs {
-			reviewerPending = reviewerPending || !job.joined
+	spec.WaitAnswer = func(ctx context.Context) (bool, string, error) {
+		ready, err := e.waitAnswerChildren(ctx, a, q)
+		if err != nil || ready {
+			return false, "", err
 		}
 		if join != nil {
-			if _, err := join(ctx); err != nil {
-				return false, err
+			notice, err := join(ctx)
+			if err != nil || notice != "" {
+				return false, notice, err
 			}
 		}
-		inputs, err = e.deps.Store.PendingTaskInputs(ctx, a.runID)
+		expired, err := e.waitHumanAnswer(ctx, a)
+		return expired, "", err
+	}
+}
+
+func (e *Engine) waitAnswerChildren(ctx context.Context, a *attemptState, q *advisorQueue) (bool, error) {
+	var children []<-chan struct{}
+	for _, lane := range a.lanes {
+		if !lane.joined {
+			children = append(children, lane.done)
+		}
+	}
+	for _, job := range q.jobs {
+		if !job.joined {
+			children = append(children, job.done)
+		}
+	}
+	for _, done := range children {
+		ready, err := e.waitAnswerChild(ctx, a.runID, done)
+		if err != nil || ready {
+			return ready, err
+		}
+	}
+	return e.waitAnswerChild(ctx, a.runID, nil)
+}
+
+func (e *Engine) waitAnswerChild(ctx context.Context, run int64, done <-chan struct{}) (bool, error) {
+	for {
+		changed := e.answerSignal()
+		inputs, err := e.deps.Store.PendingTaskInputs(ctx, run)
 		if err != nil || len(inputs) > 0 {
-			return false, err
+			return len(inputs) > 0, err
 		}
-		human, err := e.deps.Store.HasHumanQuestion(ctx, a.runID)
-		if err != nil || (!human && reviewerPending) {
-			return false, err
+		if done == nil {
+			return false, ctx.Err()
 		}
-		return e.waitHumanAnswer(ctx, a)
+		if e.afterAnswerJoin != nil {
+			e.afterAnswerJoin()
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-done:
+			return false, nil
+		case <-changed:
+		}
 	}
 }
 
@@ -103,7 +137,18 @@ func (e *Engine) waitHumanAnswer(ctx context.Context, a *attemptState) (bool, er
 	}
 }
 
-func (e *Engine) continueAnswerWait(ctx context.Context, a *attemptState, spec agent.Spec) (bool, error) {
+func (e *Engine) continueAnswerWait(parent context.Context, a *attemptState, spec *agent.Spec) (expired bool, err error) {
+	started := e.deps.Clock.Now()
+	ctx, cancel := e.deps.Clock.WithTimeout(parent, spec.Limits.MaxRunDuration)
+	defer cancel()
+	defer func() {
+		spec.Limits.MaxRunDuration -= e.deps.Clock.Now().Sub(started)
+		if parent.Err() != nil {
+			expired, err = false, &agent.RunError{Failure: string(graph.Interrupted), Cause: parent.Err()}
+		} else if ctx.Err() != nil || spec.Limits.MaxRunDuration <= 0 {
+			expired, err = false, &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit", Cause: ctx.Err()}
+		}
+	}()
 	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
 	if err != nil {
 		return false, err
@@ -114,7 +159,7 @@ func (e *Engine) continueAnswerWait(ctx context.Context, a *attemptState, spec a
 	}
 	join := e.startCache(ctx, cache, time.Time{})
 	defer join()
-	return spec.WaitAnswer(ctx)
+	return e.waitHumanAnswer(ctx, a)
 }
 
 func (e *Engine) setAnswerWaiting(a *attemptState, waiting bool) {

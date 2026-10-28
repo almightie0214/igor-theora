@@ -343,6 +343,8 @@ type Engine struct {
 	afterGroupArm func(graph.TaskRef)
 	// Test hook before the worker opens its first stage.
 	beforeAttempt func()
+	// Test hook after the input read, before waiting for a child or input signal.
+	afterAnswerJoin func()
 	// Test hook after a model stage observes missing setup, before waiting for settings.
 	afterSetupWait func()
 }

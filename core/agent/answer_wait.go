@@ -17,17 +17,20 @@ func (l *loop) waitAnswer(ctx context.Context, call codex.Item) (bool, string, e
 	if err := decodeArguments(call.Arguments, &struct{}{}); err != nil {
 		return false, "tool_error: " + err.Error(), nil
 	}
-	expired, err := l.spec.WaitAnswer(ctx)
+	expired, notice, err := l.spec.WaitAnswer(ctx)
 	if errors.Is(err, ErrAnswerRequestAbsent) {
 		return false, "tool_error: " + err.Error(), nil
 	}
 	if err != nil {
-		return false, "", &RunError{Failure: "internal_error", Cause: err}
+		return false, notice, &RunError{Failure: "internal_error", Cause: err}
+	}
+	if notice != "" {
+		notice = "\n\n" + notice
 	}
 	if expired {
 		l.result.Kind = "answer_wait"
-		return true, "사람 답 기한이 지나 자리를 내준다.", nil
+		return true, "사람 답 기한이 지나 자리를 내준다." + notice, nil
 	}
 	l.pauseCalls = true
-	return false, "답 또는 지시가 도착했다. 다음 요청의 Task 입력을 읽고 계속하라.", nil
+	return false, "답 또는 지시가 도착했다. 다음 요청의 Task 입력을 읽고 계속하라." + notice, nil
 }

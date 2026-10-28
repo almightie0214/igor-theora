@@ -136,7 +136,8 @@ func (e *Engine) runAttemptStages(ctx context.Context, a *attemptState, prepare 
 
 func (e *Engine) runAttempt(ctx context.Context, a *attemptState, prepare bool) outcome {
 	err := e.runAttemptStages(ctx, a, prepare)
-	if errors.Is(err, errAnswerWait) && ctx.Err() == nil {
+	// A wrapped control marker must not hide a recording or cleanup failure.
+	if err == errAnswerWait && ctx.Err() == nil {
 		return e.finishAnswerWait(ctx, a)
 	}
 	if err == nil && a.compare != nil {
