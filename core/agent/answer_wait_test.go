@@ -48,7 +48,10 @@ func checkWaitAnswerResults(t *testing.T) {
 			}
 			s.WaitAnswer = func(ctx context.Context) (bool, string, error) {
 				called++
-				loopEqual(t, ctx.Err(), nil)
+				if err := ctx.Err(); err != nil {
+					t.Errorf("wait received a cancelled context: %v", err)
+					return false, "", err
+				}
 				ready = !expired
 				return expired, notice, nil
 			}
@@ -59,7 +62,10 @@ func checkWaitAnswerResults(t *testing.T) {
 				return nil, nil
 			}
 			s.TaskRequest = func(_ context.Context, _ json.RawMessage, ids []int64) error {
-				loopEqual(t, ids, []int64{7})
+				if len(ids) != 1 || ids[0] != 7 {
+					t.Errorf("unexpected task input ids: %v", ids)
+					return errors.New("unexpected task input ids")
+				}
 				ready = false
 				consumed++
 				return nil
@@ -103,8 +109,8 @@ func checkWaitAnswerArguments(t *testing.T) {
 		t.Run(raw, func(t *testing.T) {
 			s, p := testSpec(t, response(call("wait_answer", raw)), response(roleEnd("implementer")))
 			s.WaitAnswer = func(context.Context) (bool, string, error) {
-				t.Fatal("invalid arguments invoked wait")
-				return false, "", nil
+				t.Errorf("invalid arguments invoked wait")
+				return false, "", errors.New("invalid arguments invoked wait")
 			}
 			r, err := Run(loopContext(t), s)
 			if err != nil || r.Kind != "submit" || len(p.requests) != 2 {
@@ -122,8 +128,8 @@ func checkWaitAnswerAvailability(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			s, p := testSpec(t, response(call("wait_answer", `{}`)), response(roleEnd("implementer")))
 			s.WaitAnswer = func(context.Context) (bool, string, error) {
-				t.Fatal("unavailable wait invoked")
-				return false, "", nil
+				t.Errorf("unavailable wait invoked")
+				return false, "", errors.New("unavailable wait invoked")
 			}
 			switch mode {
 			case "absent":
