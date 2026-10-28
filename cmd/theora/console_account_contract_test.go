@@ -199,9 +199,11 @@ func consoleRows(t *testing.T, h http.Handler, path string) []consoleRow {
 func caseProviderSnapshots(t *testing.T) {
 	testHome(t)
 	project, _, _, h := writeConsole(t)
-	if err := os.WriteFile(settingsFileIn("codex-auth.json"), []byte("{}"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	shared := settingsDir()
+	writeTestFile(t, filepath.Join(shared, "theora.json"), `{}`)
+	writeTestFile(t, filepath.Join(shared, "codex-auth.json"), `{"access_token":"shared-token","refresh_token":"shared-refresh","expires_at":"2099-01-01T00:00:00Z"}`)
+	writeTestFile(t, projectConfigPath(project), sharedOwnSettings(t, shared))
+	assertFileAbsent(t, filepath.Join(project, ".theora", "config", "codex-auth.json"))
 	out := httptest.NewRecorder()
 	h.ServeHTTP(out, httptest.NewRequest("GET", "http://localhost:1234/api/snapshot", nil))
 	if out.Code != 200 {
