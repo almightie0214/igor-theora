@@ -18,7 +18,7 @@ func TestAssistantDecisions(t *testing.T) {
 		{"AssistantAskExpired", checkAssistantAskExpired},
 		{"AssistantAskConcurrent", checkAssistantAskConcurrent},
 		{"AssistantAskWriteFailure", checkAssistantAskWriteFailure},
-		{"AcceptAssistantTelegramConcurrent", checkAcceptAssistantTelegramConcurrent},
+		{"AssistantRunReads", checkAssistantRunReads},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -209,45 +209,6 @@ func checkAssistantAskConcurrent(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func checkAcceptAssistantTelegramConcurrent(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "telegram.sqlite3")
-	s, err := Open(path)
-	designError(t, err, nil)
-	defer s.Close()
-	second, err := Open(path)
-	designError(t, err, nil)
-	defer second.Close()
-	type result struct {
-		id  int64
-		err error
-	}
-	results := make(chan result, 8)
-	for i := 0; i < 8; i++ {
-		target := s
-		if i%2 == 0 {
-			target = second
-		}
-		go func() {
-			id, err := target.AcceptAssistantTelegram(context.Background(), 42, 1, "once", "", "sandbox", nil, designAt())
-			results <- result{id, err}
-		}()
-	}
-	var id int64
-	for i := 0; i < 8; i++ {
-		r := <-results
-		if r.err != nil || (id != 0 && r.id != id) {
-			t.Fatal(r, id)
-		}
-		id = r.id
-	}
-	var turns, keys int
-	designError(t, s.db.QueryRow(`SELECT count(*) FROM design_turns`).Scan(&turns), nil)
-	designError(t, s.db.QueryRow(`SELECT count(*) FROM telegram_messages`).Scan(&keys), nil)
-	if turns != 1 || keys != 1 {
-		t.Fatal(turns, keys)
 	}
 }
 

@@ -2,122 +2,27 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
-	"path/filepath"
 	"testing"
 	"time"
 )
 
-func TestTelegramChatLookup(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "core.sqlite3")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := s.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	other, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := other.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	// A write attempt must fail immediately rather than wait for the other writer.
-	if _, err := s.db.Exec("PRAGMA busy_timeout=0"); err != nil {
-		t.Fatal(err)
-	}
-	var want int64
-	for _, tc := range []struct {
-		name   string
-		create bool
-		locked bool
-	}{
-		{"missing", true, false},
-		{"existing", false, false},
-		{"writer_locked", false, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var before, after int
-			if err := other.db.QueryRow("PRAGMA data_version").Scan(&before); err != nil {
-				t.Fatal(err)
-			}
-			var tx *sql.Tx
-			if tc.locked {
-				tx, err = other.db.Begin()
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer tx.Rollback()
-				if _, err := tx.Exec("UPDATE design_chats SET id=id WHERE kind='telegram'"); err != nil {
-					t.Fatal(err)
-				}
-			}
-			id, err := s.TelegramChat(context.Background(), "sandbox", nil, designAt())
-			if tx != nil {
-				if err := tx.Rollback(); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err != nil || id <= 0 {
-				t.Fatal(id, err)
-			}
-			if tc.create {
-				want = id
-			}
-			if id != want {
-				t.Fatalf("chat id = %d, want %d", id, want)
-			}
-			var count int
-			if err := other.db.QueryRow("SELECT count(*) FROM design_chats WHERE kind='telegram'").Scan(&count); err != nil || count != 1 {
-				t.Fatal(count, err)
-			}
-			if err := other.db.QueryRow("PRAGMA data_version").Scan(&after); err != nil {
-				t.Fatal(err)
-			}
-			if (after != before) != tc.create {
-				t.Fatalf("data_version %d -> %d, want commit = %t", before, after, tc.create)
-			}
-		})
-	}
-	checkTelegramChatKind(t, s, want)
-}
-
-func checkTelegramChatKind(t *testing.T, s *Store, chat int64) {
+func checkAssistantRunReads(t *testing.T) {
+	s := newStore(t)
 	ctx, at := context.Background(), designAt()
-	var kind, title string
-	designError(t, s.db.QueryRow(`SELECT kind,title FROM design_chats WHERE id=?`, chat).Scan(&kind, &title), nil)
-	if kind != "telegram" || title != "Telegram" {
-		t.Fatalf("kind = %q, title = %q", kind, title)
-	}
-	turn, err := s.AcceptAssistantTelegram(ctx, 42, 1, "Telegram question", "", "sandbox", nil, at)
-	designError(t, err, nil)
-	general, generalTurn := newDesignChat(t, s, "ordinary chat", at)
-	chats, err := s.DesignChats(ctx)
-	designError(t, err, nil)
-	if len(chats) != 2 {
-		t.Fatalf("chats = %+v", chats)
-	}
-	telegramRun := askRun(t, s, turn, 1, at)
-	generalRun := askRun(t, s, generalTurn, 1, at)
+	_, first := newDesignChat(t, s, "first chat", at)
+	_, second := newDesignChat(t, s, "second chat", at)
+	firstRun := askRun(t, s, first, 1, at)
+	secondRun := askRun(t, s, second, 1, at)
 	asks, err := s.PendingAssistantAsks(ctx)
 	designError(t, err, nil)
-	if len(asks) != 2 || asks[0].RunID != telegramRun || asks[1].RunID != generalRun {
+	if len(asks) != 2 || asks[0].RunID != firstRun || asks[1].RunID != secondRun {
 		t.Fatalf("asks = %+v", asks)
 	}
-	for _, run := range []int64{telegramRun, generalRun} {
+	for _, run := range []int64{firstRun, secondRun} {
 		if active, err := s.AssistantRunActive(ctx, run); err != nil || !active {
 			t.Fatalf("run %d active = %t, %v", run, active, err)
 		}
-	}
-	if general == chat {
-		t.Fatal("general input landed in the Telegram chat")
 	}
 	checkAskReadsByRun(t, s, at)
 	checkBlockedReadsByRun(t, s, at)
@@ -125,8 +30,7 @@ func checkTelegramChatKind(t *testing.T, s *Store, chat int64) {
 
 func checkAskReadsByRun(t *testing.T, s *Store, at time.Time) {
 	ctx := context.Background()
-	turn, err := s.AcceptAssistantTelegram(ctx, 42, 2, "ask after finish", "", "sandbox", nil, at)
-	designError(t, err, nil)
+	_, turn := newDesignChat(t, s, "ask after finish", at)
 	run := askRun(t, s, turn, 2, at)
 	if err := s.FinishRun(ctx, run, "succeeded", "", "", Usage{}, at); err != nil {
 		t.Fatal(err)
@@ -150,9 +54,8 @@ func checkBlockedReadsByRun(t *testing.T, s *Store, at time.Time) {
 	for _, note := range []string{"first", "second"} {
 		designError(t, s.AppendEvent(ctx, run, "note", fmt.Sprintf(`{"assistant_blocked":{"source":%q}}`, note), at), nil)
 	}
-	for _, message := range []int64{3, 4} {
-		turn, err := s.AcceptAssistantTelegram(ctx, 42, message, "blocked turns", "", "sandbox", nil, at)
-		designError(t, err, nil)
+	for range 2 {
+		_, turn := newDesignChat(t, s, "blocked turns", at)
 		designError(t, s.SetDesignTurnRun(ctx, turn, run), nil)
 	}
 	events, err := s.AssistantBlockedEvents(ctx)

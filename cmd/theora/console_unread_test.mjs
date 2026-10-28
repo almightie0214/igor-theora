@@ -50,7 +50,7 @@ const readTurns=()=>[turn(70,false,{answer:'첫 답'}),turn(71,false,{error:'설
 const settings={roles:{reviewer:[{provider:'codex',model:'fixture'}]},models:{}};
 
 async function page(hidden) {
- apiOverrides.set('/api/design',{chats:[chat(7,{unread_answers:1,unread_errors:1}),chat(8,{error:true,unread_answers:3,unread_errors:1}),chat(9),chat(10,{kind:'telegram'}),chat(11,{pending:true,error:true,unread_answers:2,unread_errors:1})]});
+ apiOverrides.set('/api/design',{chats:[chat(7,{unread_answers:1,unread_errors:1}),chat(8,{error:true,unread_answers:3,unread_errors:1}),chat(9),chat(10,{kind:'telegram',unread_answers:1,unread_errors:1}),chat(11,{pending:true,error:true,unread_answers:2,unread_errors:1})]});
  apiOverrides.set('/api/design/7',detail(7,unread()));
  apiOverrides.set('/api/design/9',detail(9,[]));
  apiOverrides.set('/api/settings',settings);
@@ -74,10 +74,9 @@ assert.match(document.getElementById('design-thread').textContent,/첫 답/);
 assert.deepEqual(counts(item(8)),[['4','img','읽지 않은 답 4개']]);
 assert.deepEqual(counts(item(9)),[]);
 assert.deepEqual(counts(item(7)),[]);
-assert.deepEqual(counts(item(10)),[]);
+assert.deepEqual(counts(item(10)),[['2','img','읽지 않은 답 2개']],'a stored chat uses ordinary unread counts regardless of its saved kind');
 assert.equal(item(9).querySelector('.design-chat-status'),null);
 assert.equal(item(10).querySelector('.design-chat-status'),null);
-assert.deepEqual(item(10).querySelectorAll('.badge').map(badge=>badge.textContent),['Telegram'],'a Telegram chat shows no count');
 assert.deepEqual(counts(item(11)),[['3','img','읽지 않은 답 3개']]);
 for(const [id,icon,label] of [[11,'spinner','답하는 중'],[8,'triangle','오류']]) {
  assert.equal(item(id).querySelectorAll('.design-chat-status').length,1);
@@ -88,7 +87,6 @@ for(const [id,icon,label] of [[11,'spinner','답하는 중'],[8,'triangle','오�
  assert.equal(status.textContent,'');
 }
 for(const row of document.querySelectorAll('.design-chat')) {
- assert.deepEqual(row.querySelectorAll('.badge').map(b=>b.textContent),row===item(10)?['Telegram']:[]);
  assert.equal(row.querySelector('time').getAttribute('datetime'),at);
  assert.equal(row.querySelector('small').textContent,'');
  assert.doesNotMatch(row.textContent,/답하는 중|오류|새 답|새 오류/);
@@ -203,6 +201,6 @@ const fresh=F.baseFor('B');fresh.snapshot.design_unread={'7':6,'12':4};
 await emit('B','base',{sources:[fresh]});await flush();navigationCount(16);
 for(const project of ['A','B'])await emit(project,'rows',{project,design_unread:{}});
 await flush();navigationCount(0);
-console.log('PASS unread icons and totals: accessible spinner/triangle, one combined numeric row badge, list update time, Telegram unchanged, source-qualified open exclusion, all-source navigation counts and settings rows updates, empty totals hide and clear link labels');
+console.log('PASS unread icons and totals: accessible spinner/triangle, one combined numeric row badge, list update time, stored chat kind uses ordinary counts, source-qualified open exclusion, all-source navigation counts and settings rows updates, empty totals hide and clear link labels');
 console.log('PASS console page entry: hidden first base draws without reading, visibilitychange reads once, unread-free draws do not, held and abandoned detail reads store nothing, a narrow screen\'s list or draft covering the body stores nothing and its return reads the turns it shows, a failed read leaves no toast and retries');
 console.log(`Environment ${process.version} ${process.platform}/${process.arch}; shipped console.js and design.js on the isolated fixture DOM, no browser layout or style checks`);

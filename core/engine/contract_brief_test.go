@@ -13,6 +13,8 @@ func briefJSON(value any) string { data, _ := json.Marshal(value); return string
 func caseBriefHistory(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil, nil)
+	scopeSQL(t, f, `INSERT INTO goals(id,title,spec,created_at) VALUES('theora-briefer','history','reserved','2026-01-01T00:00:00Z');
+ INSERT INTO tasks(goal_id,id,title,spec,status,blocked_reason,created_at,updated_at) VALUES('theora-briefer','briefer','history','reserved','blocked','closed: reserved','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`)
 	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.BriefGoal, TaskID: store.BriefTask, Stage: "brief", Round: 1, StartedAt: f.clock.Now()})
 	if err != nil {
 		t.Fatal(err)
@@ -20,9 +22,6 @@ func caseBriefHistory(t *testing.T) {
 	scopeSQL(t, f, `UPDATE runs SET input_tokens=17,output_tokens=4,cached_input_tokens=3 WHERE id=?`, id)
 	if err := f.db.AppendEvent(f.ctx, id, "note", `{"text":"history"}`, f.clock.Now()); err != nil {
 		t.Fatal(err)
-	}
-	if added, err := f.db.AddBriefing(f.ctx, 42, 1, "question", f.clock.Now()); err != nil || !added {
-		t.Fatal(added, err)
 	}
 	f.tick()
 	f.tick()

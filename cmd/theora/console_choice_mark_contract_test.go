@@ -22,33 +22,27 @@ func TestConsoleDesignChoiceMark(t *testing.T) {
 	})
 }
 
-func choiceMarkQuestion(t *testing.T, s *store.Store, telegram bool) store.DesignDelivery {
+func choiceMarkQuestion(t *testing.T, s *store.Store) store.DesignDelivery {
 	ctx, at := contractContext(t), time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	var chat int64
-	var err error
-	if telegram {
-		chat, err = s.TelegramChat(ctx, "sandbox", nil, at)
-		designOK(t, err)
-	}
-	q, err := s.AcceptDesignTurn(ctx, chat, store.DesignTurnInput{Text: "ask", AcceptsChoices: true}, at)
+	q, err := s.AcceptDesignTurn(ctx, 0, store.DesignTurnInput{Text: "ask", AcceptsChoices: true}, at)
 	designOK(t, err)
 	card := json.RawMessage(`{"questions":[{"title":"방향","options":[{"id":"a","label":"수정"}]}]}`)
 	designOK(t, s.AnswerDesignTurn(ctx, q.ID, 0, "choose", store.DesignTurnMeta{Decision: card}, at))
 	return q
 }
 
-func choiceMarkChats(t *testing.T, s *store.Store) []store.DesignDelivery {
+func choiceMarkChats(t *testing.T, s *store.Store, project string) []store.DesignDelivery {
 	ctx, at := contractContext(t), time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	first := choiceMarkQuestion(t, s, false)
-	answered := choiceMarkQuestion(t, s, false)
+	first := choiceMarkQuestion(t, s)
+	answered := choiceMarkQuestion(t, s)
 	_, err := s.AnswerDesignChoice(ctx, answered.ChatID, answered.ID, []store.DesignAnswer{{OptionID: "a"}}, store.DesignTurnInput{RequestID: "mark-answer"}, at)
 	designOK(t, err)
-	closed := choiceMarkQuestion(t, s, false)
+	closed := choiceMarkQuestion(t, s)
 	designOK(t, s.CloseDesignChoice(ctx, closed.ChatID, closed.ID, at))
-	choiceMarkQuestion(t, s, true)
 	_, _, err = s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "no card"}, at)
 	designOK(t, err)
-	last := choiceMarkQuestion(t, s, false)
+	last := choiceMarkQuestion(t, s)
+	projectionSQL(t, project, fmt.Sprintf(`UPDATE design_chats SET kind='telegram' WHERE id=%d`, last.ChatID))
 	return []store.DesignDelivery{first, last}
 }
 
@@ -63,7 +57,7 @@ func caseConsoleChoiceMarkSources(t *testing.T) {
 	if got := designRead(t, h, "/api/snapshot")["design_choices"]; !reflect.DeepEqual(got, []any{}) {
 		t.Fatalf("empty snapshot choices = %#v, want []", got)
 	}
-	qa, qb := choiceMarkChats(t, sa), choiceMarkChats(t, sb)
+	qa, qb := choiceMarkChats(t, sa, a), choiceMarkChats(t, sb, b)
 	wantA := []any{float64(qa[0].ChatID), float64(qa[1].ChatID)}
 	wantB := []any{float64(qb[0].ChatID), float64(qb[1].ChatID)}
 	if got := designRead(t, h, "/api/snapshot")["design_choices"]; !reflect.DeepEqual(got, wantA) {
@@ -108,7 +102,7 @@ func caseConsoleChoiceMarkSourceError(t *testing.T) {
 	a, sa := executionTestProject(t)
 	b, sb := executionTestProject(t)
 	c, sc := executionTestProject(t)
-	q := choiceMarkQuestion(t, sc, false)
+	q := choiceMarkQuestion(t, sc)
 	designOK(t, sb.Close())
 	db, err := sql.Open("sqlite", filepath.Join(b, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)

@@ -75,6 +75,8 @@ CREATE TABLE IF NOT EXISTS quotas (
   plan TEXT NOT NULL DEFAULT '', credits TEXT NOT NULL DEFAULT '',
   windows TEXT NOT NULL DEFAULT '[]', error TEXT NOT NULL DEFAULT '', error_at TEXT,
   credit_state TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS chat_marks (
+  key TEXT PRIMARY KEY, goal_id TEXT, task_id TEXT, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS judge_usage (
   id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
   purpose TEXT NOT NULL CHECK (purpose IN ('relevant_files','curator','lessons','assistant_detect','assistant_review','memory')),

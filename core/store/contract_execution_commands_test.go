@@ -468,6 +468,7 @@ func recordExecutionStop(t *testing.T, s *Store, task graph.Task, at time.Time) 
 func testExecutionRestart(t *testing.T) {
 	s, _ := newExecutionStore(t)
 	ctx := context.Background()
+	noticePastBrief(t, s)
 	addExecutionGoal(t, s, "g", "a", "b", "c")
 	addExecutionGoal(t, s, "compare", "arm")
 	for _, query := range []string{

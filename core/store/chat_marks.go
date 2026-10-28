@@ -3,36 +3,28 @@ package store
 import (
 	"context"
 	"database/sql"
-	_ "embed"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-//go:embed notice_schema.sql
-var noticeSchema string
-
-// The object test and every dedicated installation effect share Open's writer lock.
-func ensureNoticeSchema(ctx context.Context, tx *sql.Tx) error {
-	var finalTable, oldView bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_marks')`).Scan(&finalTable); err != nil {
-		return err
+// HandoverKeys includes completed tasks: an instruction can finish a task before its report.
+func (s *Store) HandoverKeys(ctx context.Context, task graph.TaskRef) ([]string, error) {
+	prefix := "handover:" + task.GoalID + "/" + task.ID + ":"
+	rows, err := s.db.QueryContext(ctx, `SELECT m.key FROM chat_marks m JOIN design_turns t ON t.request_id=m.key WHERE substr(m.key,1,length(?))=? ORDER BY t.id`, prefix, prefix)
+	if err != nil {
+		return nil, err
 	}
-	if finalTable {
-		return nil
-	}
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='view' AND name='chat_marks' AND instr(sql,?)=0)`, "kind IN ('newchat','delivery')").Scan(&oldView); err != nil {
-		return err
-	}
-	if oldView {
-		if _, err := tx.ExecContext(ctx, `DROP TRIGGER IF EXISTS chat_marks_insert; DROP VIEW chat_marks`); err != nil {
-			return err
+	defer rows.Close()
+	var keys []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
 		}
+		keys = append(keys, key)
 	}
-	if _, err := tx.ExecContext(ctx, noticeSchema); err != nil {
-		return err
-	}
-	return addBriefTask(tx)
+	return keys, rows.Err()
 }
 
 func chatMark(ctx context.Context, q interface {
