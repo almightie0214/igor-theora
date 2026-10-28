@@ -1,5 +1,5 @@
 ---
-description: 감독 부모와 엔진 자식, 홈 단일 엔진 호스트, wake, 바이너리 재빌드와 교체 시점, 공유 설정 판본, UI 수명을 설명한다
+description: 감독 부모와 엔진 자식, 홈 단일 엔진 호스트, wake, Goal 완료·표시 Task 병합 때의 재빌드와 시간 상한 없는 교체 대기, 공유 설정 판본, UI 수명을 설명한다
 ---
 
 # 엔진 프로세스와 바이너리 교체
@@ -20,15 +20,19 @@ description: 감독 부모와 엔진 자식, 홈 단일 엔진 호스트, wake, 
 
 ## wake
 
-엔진은 버퍼 1의 wake 채널과 context 취소만 기다린다. 중복 wake는 하나로 합친다. 시각이 정해진 일(backoff 만료, 설계/위키 게시 재시도 1분, 로컬 main 전진 오류 1분, 교체 상한 3분 등)은 스스로 wake를 예약한다 (`core/engine/wake.go`, `scheduler.go`). 외부 신호는 홈 `runtime/execution.json`의 loopback endpoint로 들어온다 (`cmd/theora/execution_endpoint.go`, `wake.go`). 화면 변경 신호는 별도 허브(`change_hub.go`, `core/store/changes.go`)로 UI에 전달된다.
+엔진은 버퍼 1의 wake 채널과 context 취소만 기다린다. 중복 wake는 하나로 합친다. 시각이 정해진 일(backoff 만료, 설계/위키 게시 재시도 1분, 로컬 main 전진 오류 1분, 재빌드 판정 Git 오류 1분 등)은 스스로 wake를 예약한다 (`core/engine/wake.go`, `scheduler.go`). 외부 신호는 홈 `runtime/execution.json`의 loopback endpoint로 들어온다 (`cmd/theora/execution_endpoint.go`, `wake.go`). 화면 변경 신호는 별도 허브(`change_hub.go`, `core/store/changes.go`)로 UI에 전달된다.
 
 ## 재빌드와 교체
 
-- 실행 바이너리 revision을 가진 등록 소스 프로젝트가 있을 때만 자동 재빌드가 켜진다. 판정 head가 자기 revision의 자손(또는 갈라짐)이고 `core`·`cmd/theora`·`go.mod`·`go.sum`·`contracts.go`·`AGENTS.md`·`roles`가 바뀌었을 때만 빌드한다. docs만 바뀌면 빌드하지 않는다 (`core/engine/rebuild.go`).
-- 빌드는 소스 프로젝트의 detached `.theora/worktrees/build`에서 `go build -ldflags "-X ...engine.BuildRevision=<head>"`로 `<bin>.build`를 만들고 `<bin>.new`로 게시한다.
-- **교체는 안전 경계에서만.** 호스트가 최초 대기 시각과 3분 상한을 하나로 소유하고, 등록 프로젝트 전체의 `LockSwitch`를 잡은 채 `CanSwitch`로 판정한다 (`cmd/theora/engine_host_replace.go`의 `decide`, `engine_host.go`의 `switchDeadline`). 상한 전에는 모든 조건이, 상한 뒤에는 모든 attempt의 안전 조건이 참일 때만 교체한다.
-- **진행 중인 gate·병합은 끊지 않는다.** 대기 중에는 새 attempt·Maestro·Goal review·보조 worker 시작을 보류하되, 이미 capture·gate·review·merge에 든 attempt는 끝까지 간다. 구현을 마친 attempt는 구현 run을 연 채 `held`로 멈추고 다음 엔진이 그 대화를 잇는다. 이 동작이 `switch-keep-stages` Goal의 결과이며 안전 판정은 `canSwitchAttempt`·`readWorkersActive`·`switchAttempts`에 있다.
-- 상한을 넘기는 순간의 forced 판정이 사라지지 않도록 `switchDeadline`은 후보별로 forced 판정 시작 여부를 mutex 아래 기록한다 ([[review-lessons]]의 L13872.0).
+- 실행 바이너리 revision을 가진 등록 소스 프로젝트가 있을 때만 자동 재빌드가 켜진다 (`core/engine/rebuild.go`). 빌드는 **교체 시점 병합**이 있을 때만 한다. 교체 시점 병합은 비교 arm이 아닌 done Task의 `merged_commit` 가운데 (a) 그 Task의 Goal이 done이거나 (b) Task의 `switch_on_merge`가 참이며, 판정 head의 조상이고 마지막 빌드 시도 revision의 조상이 아니면서 그 revision과의 `BuildChanged`(`core`·`cmd/theora`·`go.mod`·`go.sum`·`contracts.go`·`AGENTS.md`·`roles` tree 차이, docs만 바뀌면 거짓)가 참인 것이다 (`unbuiltSwitch`, `switchCommit`). 그래서 Task 병합마다가 아니라 Goal이 끝날 때 또는 표시한 Task가 병합될 때 한 번 빌드·교체한다. 빌드는 판정 head 전체이므로 그 사이 들어온 다른 Goal의 중간 병합도 함께 반영된다. 판정은 store(`tasks.merged_commit`·`compare`·Goal 상태·`switch_on_merge`)와 Git, 마지막 시도 revision(재시작 뒤에는 자기 revision)만으로 다시 만들 수 있어 따로 저장하는 상태가 없다. 진행 중 Goal의 중간 병합은 빌드도 교체 차단도 일으키지 않는다. `merged_commit`에는 통합하지 않은 비교 후보도 적히므로 비교 제외와 head 조상 판정을 함께 쓴다. 병합 없는 Goal review pass도 head는 그대로지만 완료 저장 뒤 `Wake`해(`core/engine/goal_review.go`) 같은 판정을 다시 한다.
+- 빌드는 소스 프로젝트의 detached `.theora/worktrees/build`에서 `go build -ldflags "-X ...engine.BuildRevision=<head>"`로 `<bin>.build`를 만들고 `<bin>.new`로 게시한다. 실패한 head도 마지막 시도로 세어 같은 head를 다시 빌드하지 않고, 이때는 앞선 성공 바이너리로 교체한다.
+- **교체는 안전 경계에서만, 시간 상한은 없다.** 호스트(`cmd/theora/engine_host_replace.go`의 `hostReplace.decide`)가 등록 프로젝트 전체의 `LockSwitch`를 잡은 채 각 엔진의 `CanSwitch`를 불러, 모두 참일 때만 `CancelSwitch`로 교체를 확정한다. 이전의 3분 상한·`forced` 판정·run.state rebuild의 `deadline`은 모두 사라졌다. 조건은 하나다: 모든 attempt가 안전하고(열린 implement 또는 `held`), 이어 가지 못하는 background 일이 없으며, 빌드 중이 아니고, 처리 안 한 교체 시점 병합이 없을 때다 (`canSwitchJobs`, `canSwitchAttempt`, `readWorkersActive`). 상한을 없앨 수 있는 이유는 대기 중 새로 생기는 병합이 대기 전에 merge mutex를 얻은 merge뿐이고 새 Goal done도 이미 돌던 Goal review의 완료뿐이라 추가 빌드가 유한하며, 이어 가지 못하는 일은 새로 시작하지 않아 줄어들기만 하기 때문이다.
+- **대기 중에도 끊겨도 이어 가는 일은 시작한다.** 설계 근거는 [[task-lifecycle]]의 "교체 대기 중의 배정"에 있다. 열린 implement와 설계 턴은 교체를 막지 않으며 교체는 이를 implement처럼 끊고 새 엔진이 기존 재시작 경로(`restartDesignChat` 등)로 잇는다. Maestro·Goal review·retro·착륙 확인·심판·위키·사서 run과 card sync는 새로 시작하지 않고 이미 시작한 것은 끝나기를 기다린다. 구현을 마친 attempt는 capture를 열지 않고 구현 run을 연 채 `held`로 멈춘다. 이미 capture·gate·review·merge에 든 attempt는 이어 가다 merge에서 `held`가 되거나 실패해 fix round implement로 간다. 이 `held` 동작은 `switch-keep-stages`, 새 구현 시작과 상한 제거는 `goal-done-switch`의 결과다.
+- **빌드는 교체 자체의 일이라 대기 중에도 한다.** 대기 중 처리 안 한 교체 시점 병합이 더 생기면 새 head를 빌드하고 대기를 유지하며, 외부 후보 offer(`offer`)로 선 대기도 같다. 빌드 성공은 들고 있는 바이너리를 바꾸고 실패는 마지막 성공 바이너리를 유지한다.
+- **`switch_on_merge` 선행의 후속은 새 바이너리에서만 시작한다.** `switchDependencies`(`core/engine/rebuild.go`)가 `dependencyReady`(`core/engine/scheduler.go`) 안에서 `switch_on_merge`인 done 선행의 `merged_commit`이 실행 바이너리 revision의 조상인지 `IsAncestor`로 보고, 아니면 그 후속(같은 Goal·교차 Goal 모두)을 ready에서 뺀다. 빌드 중·빌드 실패·교체 대기·재시작 모두 같은 판정이다. 이 조회의 Git 오류는 엔진 종료가 아니라 기존 `retryReady`/`retryLater`/`buildWarning` 규칙(WARN + 선행별 키 `build-dependency:<goal>/<task>`로 1분 뒤 재조회)으로 처리하고 미확인 선행의 후속만 보류한다 ([[review-lessons]]의 L15559.0). 재빌드가 꺼진 프로젝트에서는 이 보류가 없다.
+- 콘솔의 빌드 완료 알림은 시간을 약속하지 않는다: `빌드 완료. 안전한 시점에 재시작됩니다.` (`cmd/theora/console/console.js.d/18-toast.js`의 `restartToasts` 메시지, [[console-ui]]).
+
+`switch_on_merge`는 Task 정의의 선택 bool(생략은 false)이며 설계자가 `checks`처럼 적는다. 후속이 그 Task가 바꾼 엔진 동작이나 기본 계약(`AGENTS.md`·`roles`도 빌드 폴더에서 읽음)으로 돌아야 할 때만 참으로 둔다 (`roles/designer/skills/draft.md`). 저장 경로는 [[storage-sqlite]]를 본다. 이 위키는 착륙 뒤 24시간 `run.log` 관찰(`switch decided` 수, `prepare`·`implement` 시작 확인)을 확인하지 못했다.
 
 ## 공유 설정 판본
 

@@ -57,7 +57,7 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 
 ## 엔진 교체 ([[engine-process]])
 
-- **L13872.0 — 만료 사건은 판정이 시작됐는지로 기록한다.** `cmd/theora/engine_host.go`의 `switchDeadline`이 deadline 경과를 "이미 forced 판정을 했다"로 간주해, 일반 판정 도중 상한을 넘으면 최초 forced 판정이 사라졌다. pending 후보별로 forced 판정 시작 여부를 mutex 아래 기록하고 deadline과 그 기록을 함께 읽어, 미처리 상한만 즉시 판정한다. 상한 뒤 unsafe·오류, 소스 Ready, 외부 후보가 같은 경계를 쓴다.
+- **L15559.0 — 새로 만든 조회도 기존 판정의 오류 경계 안에 둔다.** `switch_on_merge` 후속의 바이너리 포함 판정(`core/engine/rebuild.go`의 `switchDependencies`)이 `IsAncestor`의 일시적 Git 오류를 치명적 admission 조회처럼 반환해 Tick이 엔진 종료로 이어졌다. 재빌드 판정의 오류는 WARN 후 1분 예약 재시도라는 계약(DESIGN §15.3·§15.4)이 이미 있었고 그 소유 지점에 `retryReady`/`retryLater`/`buildWarning`을 적용했다. 재시도 키는 선행별(`build-dependency:<goal>/<task>`)이라 같은 원인의 같은 Goal·교차 Goal 후속만 보류하고 독립 구현·진행 중 빌드는 유지한다. 기한 전 wake는 조회도 경고도 반복하지 않고, 오류가 풀려도 바이너리에 포함되지 않았으면 후속은 계속 기다린다. 자료는 `TestRebuild`의 두 행이 원래 반환으로 되돌리면 실제 Tick 오류로 실패하고 수정 뒤 통과했다고 적는다. 이 위키는 그 테스트를 실행하지 않았다.
 
 ## 판정 서비스 ([[judge-service]])
 

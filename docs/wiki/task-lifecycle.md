@@ -1,5 +1,5 @@
 ---
-description: Goal과 Task의 상태 전이, attempt 안의 prepare부터 merge까지의 단계, 실패 분류, 재진입 규칙, 우선순위를 빈자리 배정에만 쓰는 스케줄러를 설명한다
+description: Goal과 Task의 상태 전이, attempt 안의 prepare부터 merge까지의 단계, 실패 분류, 재진입 규칙, 우선순위를 빈자리 배정에만 쓰는 스케줄러와 교체 대기 중 배정을 설명한다
 ---
 
 # Task 수명주기와 attempt 절차
@@ -55,6 +55,16 @@ Goal 우선순위나 더 높은 순위 후보의 등장은 실행 중인 Task를
 4. `startCandidates`(`compare.go`)가 그룹 단위로 시작한다. 비교 쌍은 `executionGroup`의 선택 generation 재검사를 거쳐 한꺼번에 시작하고, 공유 슬롯 `Take`/`Give`는 기존 소유자가 맡는다.
 
 결과로 높은 순위 후보가 점유의 touches에 막혀도 아직 없는 자리를 예약하지 않아 실행 가능한 독립 후보가 빈자리를 쓴다. 병렬 수를 낮추면 도는 Task는 계속하고 점유가 자연 종료로 새 한도 아래로 줄 때까지 새 시작만 기다린다. gate 실패 뒤 fix implement도 우선 후보 때문에 끊기지 않는다. 선점 계산(`PriorityAdmission` 등)과 `control.groups`·`generation`, `job.started`, 선점 pause hook은 코드에서 사라졌다(`core/graph/priority.go`에는 `ChainLengths`와 `PriorityGroups`만 있다).
+
+### 교체 대기 중의 배정
+
+바이너리 교체 대기(`pendingSwitch()`)에서도 `schedule`은 끊겨도 새 엔진이 이어 가는 일만 시작한다. 판단 기준은 "교체로 끊기면 이어 가지 못하는가"이고, 이유는 대기 때문에 빈 슬롯이 놀아 처리량이 깎이는 것을 막으면서 교체가 영원히 미뤄지지 않게 하려는 것이다 (`docs/design/goal-done-switch.md`, 규칙 정본은 DESIGN §15.4 "교체 대기"). 교체 차단 조건과 상한 없는 결정은 [[engine-process]]에 있다.
+
+- `schedule`은 대기 중 card sync(`startCardSync`)를 시작하지 않고 설계 턴(`startDesigner`)만 시작한 뒤 `admit`을 부른다. `admit`의 `startAncillary`는 설계 턴 다음 retro·check·grade·wiki·maestro를 대기 중이면 시작하지 않는다.
+- `switchCandidates`(`core/engine/restart.go`)가 대기 중 후보에서 `goal-review` Task와, 재진입 진입 단계가 implement가 아닌 attempt(`implementEntry`가 거짓)를 뺀다. 이어 가는 `startTask`·`startReady`도 같은 조건을 다시 본다. 새 attempt는 빈 슬롯에서 prepare를 거쳐 implement까지 진행한다.
+- 설계 턴은 교체를 막는 활성 job에 세지 않는다(`readWorkersActive`는 `backgroundSlots`만 본다). 끊긴 턴은 새 엔진이 같은 대화로 잇는다.
+- 대기 전에 시작한 attempt는 지금 규칙대로 capture→gate→review를 이어 가다 merge에서 `held`가 되거나 fix round implement로 간다. 단계 사이에 새 held 지점을 만들지 않았다 (설계의 "하지 않는 것").
+- 의존 쪽 규칙: `switch_on_merge` 선행의 후속은 실행 중 바이너리가 그 병합을 포함하기 전에는 `dependencyReady`에서 ready가 아니다 (`switchDependencies`, [[engine-process]]).
 
 남아 있는 중단은 다른 이유의 것이다. 사용자 정지는 선택 해제 → 취소 → 합류·정리 → paused를 거치고(`core/engine/task_stop.go`), 시작하면 같은 attempt를 잇는다(`execution.go`의 `startPaused`). provider 오류, gate·검토 실패, 예산·attempt 한도, 엔진 종료와 안전한 바이너리 교체도 그대로다. `openStage`(`attempt.go`)의 implement 진입 `Wake`는 교체 안전 판정을 위해 남았고 `stageMu`도 사용자 정지·교체와 함께 쓴다. 사람 답 대기 해제 뒤 우선권은 이 Goal의 범위 밖이다. 이 위키는 새 테스트(`TestTaskAdmission` 등)를 실행하지 않았다.
 

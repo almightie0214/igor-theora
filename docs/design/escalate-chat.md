@@ -161,3 +161,6 @@ brief — 이유: 알림과 답할 장소가 같아야 한다. 결과: 한 대�
 7. **`question-count` — 실제 사람 넘김 수를 집계한다** (약 100줄). 읽기: 이 설계 §0·§5–§6, DESIGN §3·§12.8. 부족한 것: 1-8. 완료 조건: 기존 RetroMetrics에 기간 경계·세 범주·여러 수용 seq·거부/재처리/범주 없는 이전 기록 제외·대화 삭제 뒤 값 유지·Runs 정렬을 넣고 읽기 계산이 저장 자료/기존 대기 지표를 바꾸지 않음을 확인한다. 허용 경로: core/store/retro_metrics.go, core/store/retro_questions, core/store/contract_retro_metrics_test.go, docs/core/design/12-roles.md, docs/core/TESTS.md. touches: core/store/retro_metrics.go, core/store/retro_questions.go, docs/core/design/12-roles.md. deps: post-question. checks: []. §12.8 지표 표를 같은 Task에서 고친다. 중복 최상위 계약·자동 임계치·지표 저장 표는 만들지 않는다.
 
 brief — 이유: 대기 시간만으로 호출 빈도를 알 수 없다. 결과: 수용된 사람 넘김만 범주별로 센다. 방법: 기존 회고 snapshot의 정본 사건을 읽는다.
+
+
+실제 실행 판본 경계: `chat-context`, `answer-question`의 Task 카드에 switch_on_merge=true를 둔다. 후속 Task의 원래 R/C 실행 포함 확인 및 관측 원문 제출 의무를 유지하고 소스 HEAD·선행 done만으로 대신하지 않는다. 결과·완료 조건·검사·권한·선행 순서는 유지한다.
