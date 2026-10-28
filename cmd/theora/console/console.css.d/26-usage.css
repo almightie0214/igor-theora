@@ -1,0 +1,37 @@
+.usage-analysis{min-width:0}
+.usage-analysis h3{font-size:var(--fs-lg);line-height:22px;font-weight:600;margin:0 0 var(--sp-2)}
+.usage-analysis>section+section,.usage-analysis>.usage-jev{border-top:1px solid var(--line);margin-top:var(--sp-6);padding-top:var(--sp-6)}
+.usage-conditions p{margin:0 0 var(--sp-1);overflow-wrap:anywhere}
+.usage-conditions small,.usage-summary>small,.usage-quotas>small{color:var(--muted)}
+.usage-summary dl{display:flex;gap:var(--sp-6);margin:0;overflow-x:auto;align-items:start}
+.usage-summary dl>div{flex:1 0 160px}
+.usage-summary dt{font-size:var(--fs-sm);color:var(--text-sub)}
+.usage-summary dd{margin:var(--sp-1) 0;font-weight:600;font-variant-numeric:tabular-nums}
+.usage-summary [data-usage-metric=input] summary{font-size:var(--fs-num);line-height:28px}
+.usage-reuse{display:flex;gap:var(--sp-2);align-items:baseline;margin-block:var(--sp-2);font-size:var(--fs-sm)}
+.usage-read summary{cursor:pointer;white-space:nowrap;font-variant-numeric:tabular-nums}
+.usage-read p{font-size:var(--fs-sm);line-height:18px;font-weight:400;white-space:normal;overflow-wrap:anywhere;margin:var(--sp-2) 0;color:var(--text-sub)}
+.usage-read summary small{font-weight:400;color:var(--text-sub)}
+.usage-analysis-table :is(th,td):not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
+.usage-analysis-table .read-expand{display:inline-block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+.usage-analysis-table .read-expand[aria-expanded=true]{white-space:normal;overflow-wrap:anywhere;overflow:visible}
+.usage-quota-row{display:grid;grid-template-columns:120px minmax(160px,1fr) auto;gap:var(--sp-3);align-items:center;border-bottom:1px solid var(--line);padding-block:var(--sp-2)}
+.usage-quota-row>strong{font-weight:500;white-space:nowrap}
+.usage-quota-row>.error-text{grid-column:1/-1;margin:0;overflow-wrap:anywhere}
+.usage-quota-row>.usage-read[open]{grid-column:1/-1}
+.usage-errors{margin-block:var(--sp-3)}
+.usage-errors>p{display:flex;align-items:center;gap:var(--sp-2)}
+.usage-errors svg{color:var(--p-callout-error-icon)}
+.usage-errors ul{padding-left:var(--sp-6);overflow-wrap:anywhere}
+@media (width < 689px){
+ .usage-summary dl{gap:var(--sp-4)}
+ .usage-quota-row{display:flex;flex-wrap:nowrap;overflow-x:auto;align-items:start}
+ .usage-quota-row>strong,.usage-quota-row>.usage-read{flex:none}
+ .usage-quota-row>.quota-use{flex:1 0 200px}
+ .usage-quota-row>.error-text{flex:0 0 240px;white-space:normal}
+ .usage-quota-row>.usage-read[open]{flex:0 0 280px}
+}
+@media (hover:none),(pointer:coarse){
+ .usage-read summary{min-height:44px;display:flex;align-items:center;gap:var(--sp-1)}
+ .usage-analysis-table .read-expand{padding-block:var(--sp-3)}
+}
