@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 type TaskInput struct {
@@ -13,10 +15,20 @@ type TaskInput struct {
 }
 
 func (s *Store) PendingTaskInputs(ctx context.Context, runID int64) ([]TaskInput, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT i.id,i.kind,i.body FROM task_inputs i
+	return s.taskInputRows(ctx, `SELECT i.id,i.kind,CASE WHEN origin.parent_run IS NOT NULL AND child.stage='advisor'
+ THEN printf('lane run %d / decision D%d / advisor run %d\n%s',origin.id,i.source_decision,child.id,i.body) ELSE i.body END FROM task_inputs i
+ LEFT JOIN runs child ON child.id=i.source_run LEFT JOIN runs origin ON origin.id=child.parent_run
  JOIN runs r ON r.goal_id=i.goal_id AND r.task_id=i.task_id
  JOIN run_control c ON c.id=1 AND c.task_inputs_active=1
  WHERE r.id=? AND r.stage='implement' AND i.delivered_run IS NULL ORDER BY i.id`, runID)
+}
+
+func (s *Store) TaskInputHistory(ctx context.Context, ref graph.TaskRef) ([]TaskInput, error) {
+	return s.taskInputRows(ctx, `SELECT id,kind,body FROM task_inputs WHERE goal_id=? AND task_id=? ORDER BY id`, ref.GoalID, ref.ID)
+}
+
+func (s *Store) taskInputRows(ctx context.Context, query string, args ...any) ([]TaskInput, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query task inputs: %w", err)
 	}

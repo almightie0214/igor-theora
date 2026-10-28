@@ -54,7 +54,7 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 	}
 	if role == "implementer" {
 		tools = append(tools, assetSchemas()...)
-		tools = append(tools, decisionSchema(), toolSchema("wait_answer", "대기 중인 답을 기다린다. 입력이 도착하면 다음 요청에서 읽고, 사람 답 기한이 지나면 자리를 내준다.", "", map[string]any{}))
+		tools = append(tools, toolSchema("ask_reviewer", "검토자에게 비동기 질문을 보내고 요청 ID를 즉시 받는다. 다른 작업을 계속하며 답은 Task 입력으로 받는다.", "question", map[string]any{"question": field("string"), "context": field("string")}), decisionSchema(), toolSchema("wait_answer", "대기 중인 답을 기다린다. 입력이 도착하면 다음 요청에서 읽고, 사람 답 기한이 지나면 자리를 내준다.", "", map[string]any{}))
 		lanes := array(object("paths brief", map[string]any{"paths": array(field("string")), "brief": field("string")}))
 		lanes["minItems"], lanes["maxItems"] = 1, 4
 		tools = append(tools, toolSchema("delegate", "Start independent lanes and continue working outside their paths. Results arrive at submit or ask_user before termination.", "lanes", map[string]any{"lanes": lanes}))

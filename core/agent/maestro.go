@@ -76,12 +76,26 @@ func specTools(s Spec) []codex.ToolSpec {
 	}
 	visible := tools[:0]
 	for _, tool := range tools {
-		if slices.Contains(s.Without, tool.Name) || tool.Name == "delegate" && s.Delegate == nil || tool.Name == "record_decision" && s.RecordDecision == nil || tool.Name == "ask_user" && s.Lane {
+		if slices.Contains(s.Without, tool.Name) || s.unavailableTool(tool.Name) {
 			continue
 		}
 		visible = append(visible, tool)
 	}
 	return visible
+}
+
+func (s Spec) unavailableTool(name string) bool {
+	switch name {
+	case "ask_reviewer":
+		return s.AskReviewer == nil || s.Lane
+	case "delegate":
+		return s.Delegate == nil
+	case "record_decision":
+		return s.RecordDecision == nil
+	case "ask_user":
+		return s.Lane
+	}
+	return false
 }
 
 func (l *loop) hasTool(name string) bool {
@@ -94,6 +108,9 @@ func (l *loop) hasTool(name string) bool {
 }
 
 func (l *loop) acceptTerminal(ctx context.Context, call codex.Item) (bool, string, error) {
+	if l.spec.Role == "implementer" && call.Name == "ask_reviewer" {
+		return l.askReviewer(ctx, call)
+	}
 	if l.spec.Role == "implementer" && call.Name == "record_decision" {
 		return l.recordDecision(ctx, call)
 	}

@@ -37,7 +37,16 @@ func (e *Engine) runAdvised(ctx context.Context, a *attemptState, spec agent.Spe
 		return agent.Result{}, err
 	}
 	if active {
+		q.bindProducers(&spec)
 		e.bindAnswerWait(&spec, a, q)
+		spec.SubmitAnswer = func(ctx context.Context) (bool, string, error) {
+			human, err := e.deps.Store.HasHumanQuestion(ctx, a.runID)
+			if err != nil || !human {
+				return false, "", err
+			}
+			expired, err := e.waitHumanAnswer(ctx, a)
+			return expired, "답 또는 지시가 도착했다. 다음 요청의 Task 입력을 읽고 계속하라.", err
+		}
 		wait, err := e.deps.Store.TaskAnswerWait(ctx, ref(a.task))
 		if err != nil {
 			return agent.Result{}, err
@@ -73,7 +82,6 @@ func (e *Engine) runAdvised(ctx context.Context, a *attemptState, spec agent.Spe
 	return result, err
 }
 
-// The producer is bound but not exposed as an implementer tool until its input contract is ready.
 func (e *Engine) bindAdvisors(spec *agent.Spec, a *attemptState) *advisorQueue {
 	q := &advisorQueue{engine: e, owner: *a}
 	spec.RequestAdvice = q.request
@@ -116,6 +124,10 @@ func (q *advisorQueue) request(ctx context.Context, request agent.AdviceRequest)
 	}
 	settings, err := e.modelSettings(ctx, "review")
 	if err != nil {
+		recordErr := e.finishAdvisor(ctx, run.ID, request.ID, agent.Result{}, err)
+		return 0, errors.Join(err, recordErr)
+	}
+	if err := e.reviewDecisions(ctx, &q.owner); err != nil {
 		recordErr := e.finishAdvisor(ctx, run.ID, request.ID, agent.Result{}, err)
 		return 0, errors.Join(err, recordErr)
 	}

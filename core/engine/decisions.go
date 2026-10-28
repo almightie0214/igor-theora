@@ -151,14 +151,18 @@ func (e *Engine) reviewDecisions(ctx context.Context, a *attemptState) error {
 		return err
 	}
 	a.packet.Decisions, a.packet.DecisionAttempt = "", a.task.Attempt
-	if len(items) == 0 {
-		return nil
+	if len(items) > 0 {
+		if err := e.withDecisionLock(ctx, ref(a.task), func() error {
+			var err error
+			a.packet.Decisions, err = e.publishDecisions(ctx, ref(a.task))
+			return err
+		}); err != nil {
+			return err
+		}
 	}
-	return e.withDecisionLock(ctx, ref(a.task), func() error {
-		var err error
-		a.packet.Decisions, err = e.publishDecisions(ctx, ref(a.task))
-		return err
-	})
+	history, err := e.advisorHistory(ctx, a)
+	a.packet.Decisions += history
+	return err
 }
 
 func (e *Engine) resetDecisions(ctx context.Context) error {

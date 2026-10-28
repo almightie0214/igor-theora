@@ -19,14 +19,15 @@ import (
 )
 
 type laneState struct {
-	index  int
-	runID  int64
-	paths  []string
-	note   json.RawMessage
-	done   chan struct{}
-	joined bool // Parent loop owns admission and path locks until join.
-	mu     sync.Mutex
-	result laneResult
+	index    int
+	runID    int64
+	paths    []string
+	note     json.RawMessage
+	done     chan struct{}
+	joined   bool // Parent loop owns admission and path locks until join.
+	mu       sync.Mutex
+	result   laneResult
+	advisors *advisorQueue
 }
 
 type laneResult struct {
@@ -160,6 +161,9 @@ func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState,
 		return e.deps.Store.AppendEvent(writeCtx, lane.runID, kind, string(payload), e.deps.Clock.Now())
 	}
 	spec.ReadOutput = func(callID string) (string, error) { return e.deps.Store.RunToolOutput(ctx, lane.runID, callID) }
+	owner := *a
+	owner.runID, owner.lanes = lane.runID, nil
+	lane.advisors = e.bindAdvisors(&spec, &owner)
 	return spec
 }
 
@@ -167,7 +171,19 @@ func (e *Engine) runLane(ctx context.Context, lane *laneState, spec agent.Spec) 
 	var result agent.Result
 	err := e.deps.Store.AppendEvent(ctx, lane.runID, "note", string(lane.note), e.deps.Clock.Now())
 	if err == nil {
+		var active bool
+		active, err = e.deps.Store.TaskInputsActive(ctx)
+		if active && err == nil {
+			lane.advisors.bindProducers(&spec)
+		}
+	}
+	if err == nil {
 		result, err = agent.Run(ctx, spec)
+	} else {
+		spec.Close()
+	}
+	if recordErr := lane.advisors.recordError(); recordErr != nil {
+		err = &agent.RunError{Failure: string(graph.InternalError), Cause: errors.Join(recordErr, err)}
 	}
 	e.finishLane(ctx, lane, result, err)
 }
@@ -191,6 +207,9 @@ func (e *Engine) finishLane(parent context.Context, lane *laneState, result agen
 	}
 	if err == nil {
 		err = e.deps.Store.FinishRun(ctx, lane.runID, status, kind, string(data), store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}, e.deps.Clock.Now())
+	}
+	if lane.advisors != nil {
+		err = errors.Join(err, lane.advisors.recordError())
 	}
 	lane.mu.Lock()
 	lane.result = laneResult{failure: kind, recordErr: err}
@@ -266,7 +285,7 @@ func (e *Engine) resetLanes(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	return e.resetAdvisorSources(ctx)
 }
 
 func (e *Engine) laneRestart(ctx context.Context, a *attemptState) error {

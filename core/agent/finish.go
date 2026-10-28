@@ -39,11 +39,7 @@ func (l *loop) finishSubmit(ctx context.Context, call codex.Item) (bool, string,
 		l.pauseCalls = true
 		return false, notice, nil
 	}
-	if out, err := l.taskSubmit(ctx); out != "" || err != nil {
-		return false, out, err
-	}
-	l.result.Kind, l.result.Submit = "submit", &value
-	return true, "submitted", nil
+	return l.submitAfterAnswer(ctx, value)
 }
 
 func (l *loop) terminal(ctx context.Context, call codex.Item) (bool, string, error) {

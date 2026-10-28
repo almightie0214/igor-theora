@@ -182,8 +182,10 @@ type Spec struct {
 	RecordDecision                                    func(context.Context, string, Decision) (string, error)
 	AdviceRequest                                     *AdviceRequest
 	RequestAdvice                                     func(context.Context, AdviceRequest) (int64, error)
+	AskReviewer                                       func(context.Context, string, Question) (int64, error)
 	Join                                              func(context.Context) (string, error)
 	WaitAnswer                                        func(context.Context) (expired bool, notice string, err error)
+	SubmitAnswer                                      func(context.Context) (expired bool, notice string, err error)
 	TaskInputs                                        func(context.Context) ([]TaskInput, error)
 	TaskRequest                                       func(context.Context, json.RawMessage, []int64) error
 	// Lanes must finish before their temporary files are removed.
