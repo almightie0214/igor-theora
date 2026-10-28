@@ -1,6 +1,6 @@
 // Not a layout check.
 import assert from 'node:assert/strict';
-import {document,run,flush,move,rows,goals,V,executionControls,dispatch,push,storage,back,boot,mediaChange} from './console_dom_fixture.mjs';
+import {document,run,flush,move,rows,goals,V,executionControls,dispatch,push,storage,back,boot,mediaChange,projects} from './console_dom_fixture.mjs';
 const $=s=>document.querySelector(s), all=s=>document.querySelectorAll(s);
 const base={...rows[0],project:'A',project_name:'Alpha',goal:'g',goal_seq:7,goal_title:'Column Goal',execution_control:{generation:1000,available:true}};
 rows.splice(0,rows.length,...['running','ready','pending','blocked','done','paused'].map((status,i)=>({...base,id:status,seq:530+i,title:'Task '+status,status:status==='running'?'ready':status,stage:status==='running'?'goal_review':'',round:2,deps:status==='pending'?['ready']:[],blocked_reason:status==='blocked'?'needs_input: choose branch\nsecond line':'',execution:{selected:status==='running',active:status==='running',stopping:false}})));
@@ -737,14 +737,14 @@ assert.equal(goalDetail.querySelector('[data-action="bulk-execution"]').textCont
  $('#group-pending [data-group]').click();assert.equal($('#group-pending').dataset.collapsed,'true');
  $('#group-pending [data-group-action]').click();await flush();
  $('#confirm-dialog').querySelector('[data-action="confirm-ok"]').click();await flush();
- assert.deepEqual(posts().map(p=>[p.source,p.body.project,p.body.scope,p.body.action,p.body.target]),
-  [['A','A','task','start','g/p1'],['A','A','task','start','g/p2'],['A','A','task','start','h/p3'],['B','B','task','start','g/p1']],'the pending head sent another scope or target list');
+ assert.deepEqual(posts().map(p=>[p.source,p.body.project,p.body.scope,p.body.action,p.body.targets]),
+  [['A','A','tasks','start',['g/p1','g/p2','h/p3']],['B','B','tasks','start',['g/p1']]],'the pending head sent another scope or target list');
  assert.equal($('#group-pending').dataset.collapsed,'true','sending changed the fold');
  assert.equal($('#board-result').hidden,false);assert.match($('#board-result').textContent,/시작 4개 중 접수 4/);
  clearPosts();$('#group-running [data-group-action]').click();await flush();
  assert.match($('#confirm-dialog').textContent,/일시정지할 Task 2개/);assert.match($('#confirm-dialog').textContent,/엔진/);
  $('#confirm-dialog').querySelector('[data-action="confirm-ok"]').click();await flush();
- assert.deepEqual(posts().map(p=>[p.source,p.body.scope,p.body.action,p.body.target]),[['A','task','stop','g/r1'],['B','task','stop','g/r1']]);
+ assert.deepEqual(posts().map(p=>[p.source,p.body.scope,p.body.action,p.body.targets]),[['A','tasks','stop',['g/r1']],['B','tasks','stop',['g/r1']]]);
  setRows([task('A','g','chosen',1,'ready',{execution:{selected:true,active:false}}),task('A','g','off',2,'pending')]);
  setGoals([goalRow('A','g',7,2)]);
  await move('/tasks?project=A&view=status');clearPosts();
@@ -752,7 +752,7 @@ assert.equal(goalDetail.querySelector('[data-action="bulk-execution"]').textCont
  $('#group-pending [data-group-action]').click();await flush();
  assert.match($('#confirm-dialog').textContent,/시작할 Task 1개/);
  $('#confirm-dialog [data-action="confirm-ok"]').click();await flush();
- assert.deepEqual(posts().map(p=>[p.body.action,p.body.target]),[['start','g/off']]);
+ assert.deepEqual(posts().map(p=>[p.body.action,p.body.targets]),[['start',['g/off']]]);
  assert.equal($('#group-pending [data-group-action]').textContent,'정지','accepted start intent did not toggle the head before SSE');
  setRows([task('A','g','selected-ready',1,'ready',{execution:{selected:true}}),task('A','g','selected-running',2,'running',{execution:{selected:true,active:false}})]);
  await move('/tasks?project=A&view=status');clearPosts();
@@ -762,21 +762,21 @@ assert.equal(goalDetail.querySelector('[data-action="bulk-execution"]').textCont
  assert.match($('#confirm-dialog').textContent,/시작한 적 없는 Task는 대기로 돌아가고, 이미 시작했던 Task는 일시정지됩니다/);
  assert.match($('#confirm-dialog').textContent,/엔진과 자동시작은 끄지 않습니다/);
  $('#confirm-dialog [data-action="confirm-ok"]').click();await flush();
- assert.deepEqual(posts().map(p=>[p.body.scope,p.body.action,p.body.target]),[['task','stop','g/selected-ready'],['task','stop','g/selected-running']]);
+ assert.deepEqual(posts().map(p=>[p.body.scope,p.body.action,p.body.targets]),[['tasks','stop',['g/selected-ready','g/selected-running']]]);
  assert.equal($('#group-pending [data-group-action]').textContent,'시작','accepted stop intent did not toggle the head before SSE');
  setRows([task('A','g','run',1,'running',{execution:{selected:false,active:true,stopping:false}}),task('A','g','held',2,'paused')]);
  await move('/tasks?project=A&view=status');clearPosts();
  $('#group-running [data-group-action]').click();await flush();
  assert.match($('#confirm-dialog').textContent,/일시정지할 Task 1개/);
  $('#confirm-dialog [data-action="confirm-ok"]').click();await flush();
- assert.deepEqual(posts().map(p=>[p.body.action,p.body.target]),[['stop','g/run']],'a mixed running head must stop only the active row even without selection');
+ assert.deepEqual(posts().map(p=>[p.body.action,p.body.targets]),[['stop',['g/run']]],'a mixed running head must stop only the active row even without selection');
  clearPosts();$('#group-running [data-running-chip="paused"]').click();
  assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),['A/g/held']);
  const idle=$('#group-running [data-group-action]');assert.ok(idle);assert.ok(!idle.hasAttribute('disabled'),'all paused rows could not be started');
  assert.equal(idle.textContent,'시작');assert.deepEqual(posts(),[]);
  idle.click();await flush();assert.match($('#confirm-dialog').textContent,/시작할 Task 1개/);
  $('#confirm-dialog [data-action="confirm-ok"]').click();await flush();
- assert.deepEqual(posts().map(p=>[p.body.scope,p.body.action,p.body.target]),[['task','start','g/held']]);
+ assert.deepEqual(posts().map(p=>[p.body.scope,p.body.action,p.body.targets]),[['tasks','start',['g/held']]]);
  $('#group-running [data-running-chip="paused"]').click();
  assert.equal($('#group-running [data-group-action]').textContent,'정지');
  const kept=$('#group-running [data-group-action]');kept.focus();
@@ -825,7 +825,7 @@ assert.equal(goalDetail.querySelector('[data-action="bulk-execution"]').textCont
  assert.match($('#confirm-dialog').textContent,/시작할 Task 1개/);
  assert.doesNotMatch($('#confirm-dialog').textContent,/theora-/);
  $('#confirm-dialog').querySelector('[data-action="confirm-ok"]').click();await flush();
- assert.deepEqual(posts().map(p=>p.body.target),['g/k1'],'a reserved Goal target was sent');
+ assert.deepEqual(posts().map(p=>p.body.targets),[['g/k1']],'a reserved Goal target was sent');
  clearPosts();
  setRows([{...task('A','g','c1',1,'ready'),execution_control:{available:false}}]);
  setGoals([goalRow('A','g',7,1)]);
@@ -842,10 +842,13 @@ assert.equal(goalDetail.querySelector('[data-action="bulk-execution"]').textCont
  $('#confirm-dialog').querySelector('[data-action="confirm-ok"]').click();await flush();
  assert.deepEqual(posts(),[],'a changed frozen target was sent');
  assert.match($('#board-result').textContent,/보내지 않았습니다/);assert.match($('#board-result').textContent,/T-2/);
- setRows([task('A','g','l1',1,'ready'),task('A','g','l2',2,'ready'),task('A','g','l3',3,'ready')]);
- setGoals([goalRow('A','g',7,3)]);
- await move('/tasks?project=A&view=status');clearPosts();
- setReply(n=>n===1?new Promise(resolve=>{releaseGroup=resolve}):{ok:false,status:409,json:async()=>({project:'A',accepted:false,error:'generation changed'})});
+ setRows([task('A','g','l1',1,'ready'),task('B','g','l2',2,'ready'),task('B','g','l3',3,'ready'),task('C','g','l4',4,'ready')]);
+ setGoals([goalRow('A','g',7,1),goalRow('B','g',7,2),goalRow('C','g',7,1)]);
+ projects.push({id:'C',name:'Third',prefix:'TH',path:'/isolated/C',current:false});
+ run('state.projects.push({id:"C",name:"Third"});sourceViews.set("C",{project:"C",execution:{available:true,generation:5},tasks:[],goals:[]});');
+ executionControls.C={available:true,generation:5};
+ await move('/tasks?view=status');clearPosts();
+ setReply(n=>n===1?new Promise(resolve=>{releaseGroup=resolve}):{ok:false,status:409,json:async()=>({project:'B',accepted:false,error:'generation changed'})});
  $('#group-pending [data-group-action]').click();await flush();
  $('#confirm-dialog').querySelector('[data-action="confirm-ok"]').click();await flush();
  assert.equal(posts().length,1,'more than one target was sent before the first reply');
@@ -855,20 +858,21 @@ assert.equal(goalDetail.querySelector('[data-action="bulk-execution"]').textCont
  const relocked=$('#group-pending [data-group-action]');
  assert.ok(relocked.hasAttribute('disabled') && relocked.getAttribute('aria-busy')==='true','a repaint released the group lock');
  assert.match(relocked.getAttribute('aria-label'),/요청 중/);
- assert.ok($('#board tr[data-task="A/g/l2"] [data-action="task-execution"]').hasAttribute('disabled'),'an unreached target accepted an individual click');
- $('#board tr[data-task="A/g/l2"] [data-action="task-execution"]').click();$('#group-pending [data-group-action]').click();
+ assert.ok($('#board tr[data-task="B/g/l2"] [data-action="task-execution"]').hasAttribute('disabled'),'an unreached target accepted an individual click');
+ $('#board tr[data-task="B/g/l2"] [data-action="task-execution"]').click();$('#group-pending [data-group-action]').click();
  await flush();assert.equal(posts().length,1,'a reserved target was sent twice');assert.equal($('#confirm-dialog'),null);
  releaseGroup({ok:true,status:200,json:async()=>({project:'A',generation:6,accepted:true,control:{available:true,generation:6}})});
  await flush();
- assert.deepEqual(posts().map(p=>p.body.target),['g/l1','g/l2'],'the group did not stop at its first failure');
- assert.match($('#board-result').textContent,/시작 3개 중 접수 1 · 거부 1 · 미전송 1/);
+ assert.deepEqual(posts().map(p=>p.body.targets),[['g/l1'],['g/l2','g/l3']],'the group did not stop at its first failure');
+ assert.match($('#board-result').textContent,/시작 4개 중 접수 1 · 거부 2 · 미전송 1/);
  assert.match($('#board-result').textContent,/generation changed/);
- await move('/tasks?project=A&view=goals');await move('/tasks?project=A&view=status');
- assert.match($('#board-result').textContent,/거부 1/,'the group result did not survive a view round trip');
+ await move('/tasks?view=goals');await move('/tasks?view=status');
+ assert.match($('#board-result').textContent,/거부 2/,'the group result did not survive a view round trip');
  setReply(null);clearPosts();
- const released=$('#board tr[data-task="A/g/l3"] [data-action="task-execution"]');
+ const released=$('#board tr[data-task="C/g/l4"] [data-action="task-execution"]');
  assert.ok(!released.hasAttribute('disabled'),'the unsent target kept its reservation');
- released.click();await flush();assert.deepEqual(posts().map(p=>p.body.target),['g/l3']);
+ released.click();await flush();assert.deepEqual(posts().map(p=>p.body.target),['g/l4']);
+ run('state.projects=state.projects.filter(p=>p.id!=="C");sourceViews.delete("C");');projects.pop();delete executionControls.C;
  for(const [status,action,lifecycle] of [['pending','stop','ready'],['running','start','paused']]) {
   const verb=action==='stop'?'정지':'시작',key=`#group-${status} [data-group-action]`,ids=[`${status}-1`,`${status}-2`];
   setRows(ids.map((id,i)=>task('A','g',id,i+1,lifecycle,{execution:{selected:action==='stop',active:false}})));
@@ -887,7 +891,7 @@ assert.equal(goalDetail.querySelector('[data-action="bulk-execution"]').textCont
    assert.ok($(`#board tr[data-task="A/g/${ids[1]}"] [data-action="task-execution"]`).hasAttribute('disabled'));
   }
   releaseGroup({ok:true,status:200,json:async()=>({project:'A',generation:10000,accepted:true,control:{available:true,generation:10000}})});await flush();
-  assert.deepEqual(posts().map(p=>[p.body.scope,p.body.action,p.body.target]),ids.map(id=>['task',action,'g/'+id]));
+  assert.deepEqual(posts().map(p=>[p.body.scope,p.body.action,p.body.targets]),[['tasks',action,ids.map(id=>'g/'+id)]]);
   assert.equal($(key).getAttribute('aria-busy'),null);
   assert.equal($(key).textContent,action==='stop'?'시작':'정지','completed bulk intent did not toggle the head before SSE');
   setReply(null);
@@ -900,12 +904,41 @@ assert.equal(goalDetail.querySelector('[data-action="bulk-execution"]').textCont
  $('#group-pending [data-group-action]').click();await flush();
  assert.match($('#confirm-dialog').textContent,/시작할 Task 1개/);
  $('#confirm-dialog').querySelector('[data-action="confirm-ok"]').click();await flush();
- assert.deepEqual(posts().map(p=>[p.source,p.body.target]),[['A','h/f2']],'the Goal filter sent another column value');
+ assert.deepEqual(posts().map(p=>[p.source,p.body.targets]),[['A',['h/f2']]],'the Goal filter sent another column value');
  clearPosts();
+ run('state.tableOrders.board.filters.goal.clear();const groupPaintExecution=paintExecution;let groupPaints=0;paintExecution=()=>{groupPaints++;groupPaintExecution();};');
+ for(const action of ['stop','start'])for(const count of [1,10,54]) {
+  const generation=20000+count,ids=Array.from({length:count},(_,i)=>`batch-${action}-${i+1}`);
+  executionControls.A={generation,available:true,auto_start:true};
+  setRows(ids.map((id,i)=>task('A','g',id,i+1,'ready',{execution:{selected:action==='stop',active:false,generation}})));
+  setGoals([goalRow('A','g',7,count)]);
+  run('execution=undefined;');await move('/tasks?project=A&view=status');clearPosts();
+  if($('#group-pending').dataset.collapsed==='true')$('#group-pending [data-group]').click();
+  setReply(()=>new Promise(resolve=>{releaseGroup=resolve}));
+  const head=()=>$('#group-pending [data-group-action]');head().focus();head().click();await flush();
+  run('groupPaints=0;');$('#confirm-dialog [data-action="confirm-ok"]').click();await flush();
+  assert.equal(posts().length,1);assert.deepEqual(posts()[0].body,{project:'A',scope:'tasks',action,targets:ids.map(id=>'g/'+id),expected_generation:generation});
+  assert.ok(head().disabled);assert.equal(head().textContent,action==='stop'?'정지':'시작');
+  for(const row of all('#board tr[data-task]'))assert.ok(row.querySelector('[data-action="task-execution"]').disabled);
+  releaseGroup({ok:true,status:200,json:async()=>({project:'A',generation:generation+1,accepted:true,control:{available:true,generation:generation+1}})});await flush();
+  assert.equal(posts().length,1,'Task count increased HTTP round trips');
+  assert.ok(run('groupPaints')<=4,'Task count increased execution paints: '+run('groupPaints'));
+  assert.match($('#board-result').textContent,new RegExp(`${count}개 중 접수 ${count}`));
+  assert.equal(document.activeElement===$('#group-pending [data-group]'),true,'the reply lost the fallback fold focus');
+  for(const row of all('#board tr[data-task]'))assert.ok(row.querySelector('[data-action="task-execution"]').disabled,'reply released a row before SSE');
+  executionControls.A.generation=generation+1;
+  for(const row of rows){row.execution.selected=action==='start';row.execution.generation=generation+1;}
+  rows.at(-1).execution.generation=generation;await push();
+  const last=()=>$('#board tr[data-task="A/g/'+ids.at(-1)+'"] [data-action="task-execution"]');
+  assert.ok(last().disabled,'another row/control generation released a stale row');
+  rows.at(-1).execution.generation=generation+1;await push();assert.equal(last().disabled,false);
+  setReply(null);
+ }
+ run('paintExecution=groupPaintExecution;');
  globalThis.fetch=groupFetch;
  rows.splice(0,rows.length,...originalRows);goals.splice(0,goals.length,...originalGoals);executionControls.A=originalControls.A;executionControls.B=originalControls.B;
  await move('/tasks?view=status');
- console.log('PASS status heads: filtered/folded target list, real click/keyboard confirm, cancel/Escape and frozen list, per-project task-scope start/stop, chip exclusion, reserved/compare Goal exclusion, mixed-source unreadable rows named, unsupported and vanished targets, pre-send lock, partial result across views');
+ console.log('PASS status heads: filtered/folded target list, real click/keyboard confirm, cancel/Escape and frozen list, per-project task-list start/stop with 1/10/54 Tasks and at most four execution paints, chip exclusion, reserved/compare Goal exclusion, mixed-source unreadable rows named, unsupported and vanished targets, pre-send lock, partial result across views');
 }
 await move('/projects');await flush();for(const cell of all('.project-table .bulk-execution'))bulkIcons(cell);
 await move('/done?project=A&view=tasks');await flush();headers('.done-table',['Goal','ID','제목','시도','Commit','완료']);
