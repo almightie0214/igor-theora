@@ -1,0 +1,371 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"io/fs"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+const analysisPath = "/api/usage?mode=analysis&from=2026-01-01T00:00:00Z&to=2026-01-04T00:00:00Z"
+const analysisAt = "2026-01-02T03:04:05Z"
+
+type analysisMetric struct {
+	Recorded, Confirmed int64
+	ConfirmedN          int64 `json:"confirmed_n"`
+	MissingN            int64 `json:"missing_n"`
+	UnknownN            int64 `json:"unknown_n"`
+}
+
+type analysisTotal struct {
+	Key        *string
+	Tokens     map[string]analysisMetric
+	Hit, Reuse *float64
+	Coverage   struct {
+		Total  int64
+		HitN   int64 `json:"hit_n"`
+		ReuseN int64 `json:"reuse_n"`
+	}
+}
+
+type analysisPage struct {
+	Available, Partial bool
+	HomeAvailable      bool       `json:"home_available"`
+	HistoryAvailable   bool       `json:"history_available"`
+	CollectedSince     *time.Time `json:"collected_since"`
+	Total              *analysisTotal
+	Coverage           json.RawMessage
+	Rows, Series       []analysisTotal
+	Filters            map[string][]*string
+	Facets             map[string][]struct {
+		Value *string
+		Count int64
+	}
+	Sources []struct {
+		ID, Error string
+		Upper     *int64
+		AsOf      time.Time `json:"as_of"`
+	}
+	Quotas       []store.Quota
+	Observations []store.QuotaObservation
+	Errors       []struct{ Source, Error string }
+}
+
+func TestUsageAnalysis(t *testing.T) {
+	t.Run("sources_filters_coverage_read_only", checkAnalysisSources)
+	t.Run("zero_and_missing", checkAnalysisAvailability)
+	t.Run("read_failures", checkAnalysisFailures)
+	t.Run("home_history_states", checkAnalysisHome)
+	t.Run("append_snapshot", func(t *testing.T) { checkAnalysisOverlap(t, false) })
+	t.Run("cancel_during_read", func(t *testing.T) { checkAnalysisOverlap(t, true) })
+}
+
+func analysisFixture(t *testing.T) (string, string, string, *store.Store, *store.Store) {
+	home := projectHome(t)
+	a, sa := projectStore(t)
+	b, sb := projectStore(t)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: a, Prefix: "A"}, {Path: b, Prefix: "B"}})
+	for _, s := range []*store.Store{sa, sb} {
+		seedTask(t, s)
+	}
+	analysisEvent(t, sa, "codex-auth", 100, 50, true)
+	analysisEvent(t, sa, "codex-auth-2", 300, 30, false)
+	analysisEvent(t, sb, "codex-auth", 1000, 800, true)
+	return home, a, b, sa, sb
+}
+
+func analysisEvent(t *testing.T, s *store.Store, account string, input, cached int, known bool) {
+	run := seedRun(t, s, "implement", 1)
+	usage := consoleRow{"Input": input, "CachedInput": cached, "Output": 10}
+	cache := consoleRow{"PrevInput": input}
+	if known {
+		usage["Known"] = consoleRow{"Input": true, "CachedInput": true, "Output": true}
+		cache["PrevInputKnown"] = true
+	}
+	payload, err := json.Marshal(consoleRow{"Provider": "codex", "Model": "model", "Account": account, "Status": "completed", "Usage": usage, "Cache": cache, "Items": []string{"private-prompt-value"}, "Error": "private-error-token"})
+	compareEqual(t, err, nil)
+	at, err := time.Parse(time.RFC3339, analysisAt)
+	compareEqual(t, err, nil)
+	compareEqual(t, s.AppendEvent(contractContext(t), run, "model_response", string(payload), at), nil)
+}
+
+func analysisRead(t *testing.T, s *store.Store, project, path string) analysisPage {
+	out := consoleGetRequest(uiHandler(s, project, "127.0.0.1:1234", "127.0.0.1:1"), path)
+	if out.Code != 200 {
+		t.Fatalf("%s: %d %s", path, out.Code, out.Body)
+	}
+	for _, secret := range []string{"private-prompt-value", "private-error-token", "private-auth-value", "Items", "AccessToken"} {
+		if strings.Contains(out.Body.String(), secret) {
+			t.Fatalf("analysis exposed %s", secret)
+		}
+	}
+	var page analysisPage
+	compareEqual(t, json.Unmarshal(out.Body.Bytes(), &page), nil)
+	return page
+}
+
+func checkAnalysisSources(t *testing.T) {
+	home, a, b, sa, sb := analysisFixture(t)
+	writeTestFile(t, filepath.Join(home, ".theora", "config", "codex-auth.json"), `{"AccessToken":"private-auth-value"}`)
+	path := filepath.Join(home, ".theora", "data", "core.sqlite3")
+	hs, err := store.Open(path)
+	compareEqual(t, err, nil)
+	defer hs.Close()
+	at, _ := time.Parse(time.RFC3339, analysisAt)
+	compareEqual(t, sa.AddJudgeUsage(contractContext(t), store.JudgeUsage{At: at, Purpose: "curator", Model: "jev", Requests: 7, InputTokens: 70}), nil)
+	compareEqual(t, sb.AddJudgeUsage(contractContext(t), store.JudgeUsage{At: at, Purpose: "curator", Model: "jev", Requests: 99, InputTokens: 990}), nil)
+	for _, account := range []string{"codex-auth", "codex-auth-2"} {
+		compareEqual(t, hs.SaveQuota(contractContext(t), account, store.Quota{Windows: []store.QuotaWindow{{Label: "5h", UsedPercent: 25, ResetsAt: at.Add(time.Hour)}}}, at), nil)
+	}
+	before := []any{analysisFiles(t, home), analysisFiles(t, a), analysisFiles(t, b)}
+	page := analysisRead(t, sa, a, analysisPath+"&by=task")
+	compareEqual(t, []any{page.Available, page.Partial, page.HomeAvailable, page.HistoryAvailable, len(page.Sources), len(page.Rows), len(page.Series), len(page.Quotas), len(page.Observations)}, []any{true, false, true, true, 2, 2, 1, 2, 2})
+	compareEqual(t, page.CollectedSince.Equal(at), true)
+	compareEqual(t, page.Total.Tokens["input"], analysisMetric{Recorded: 1400, Confirmed: 1100, ConfirmedN: 2, UnknownN: 1})
+	compareEqual(t, []int64{page.Total.Coverage.Total, page.Total.Coverage.HitN, page.Total.Coverage.ReuseN}, []int64{3, 2, 2})
+	if math.Abs(*page.Total.Hit-850.0/1100) > 1e-12 || math.Abs(*page.Total.Reuse-.65) > 1e-12 {
+		t.Fatal("ratios did not merge sums/counts", page.Total)
+	}
+	for _, source := range page.Sources {
+		if source.Upper == nil || *source.Upper == 0 || source.AsOf.IsZero() || source.Error != "" {
+			t.Fatal("missing source snapshot", source)
+		}
+	}
+	checkAnalysisFilters(t, sa, a, page.Sources[0].ID)
+	future := analysisRead(t, sa, a, "/api/usage?mode=analysis&from=2027-01-01T00:00:00Z&to=2027-01-02T00:00:00Z&account=gone")
+	compareEqual(t, future.Quotas, page.Quotas)
+	compareEqual(t, []any{len(future.Observations), future.CollectedSince.Equal(at), future.Total.Coverage.Total}, []any{0, true, int64(0)})
+	compareEqual(t, []any{analysisFiles(t, home), analysisFiles(t, a), analysisFiles(t, b)}, before)
+	for _, query := range []string{"mode=", "mode=other", "mode=analysis&by=other", "mode=analysis&mode=analysis", "mode=analysis;by=task", "mode=analysis&unknown=x"} {
+		out := consoleGetRequest(uiHandler(sa, a, "127.0.0.1:1234", "127.0.0.1:1"), "/api/usage?"+query)
+		compareEqual(t, out.Code, 400)
+	}
+	for _, by := range []string{"goal", "stage", "model"} {
+		var scalar map[string]any
+		compareEqual(t, json.Unmarshal([]byte(consoleGet(t, sa, a, "/api/usage?by="+by)), &scalar), nil)
+		if scalar["rows"] == nil || scalar["total"] == nil || scalar["sources"] != nil {
+			t.Fatal("scalar path changed", scalar)
+		}
+		judge := scalar["judge"].(map[string]any)
+		compareEqual(t, judge["all"].(map[string]any)["requests"], float64(7))
+	}
+}
+
+func checkAnalysisFilters(t *testing.T, s *store.Store, project, id string) {
+	for _, tc := range []struct {
+		query       string
+		count, rows int64
+	}{
+		{"&task=" + id + "/g/t", 2, 1},
+		{"&account=codex-auth&account=codex-auth-2", 3, 2},
+		{"&project=" + id + "&account=codex-auth-2", 1, 1},
+		{"&account=gone", 0, 0},
+		{"&project=" + strings.Repeat("f", 64), 0, 0},
+	} {
+		page := analysisRead(t, s, project, analysisPath+"&by=task"+tc.query)
+		compareEqual(t, []any{tc.query, page.Available, page.Total.Coverage.Total, int64(len(page.Rows))}, []any{tc.query, true, tc.count, tc.rows})
+		if tc.count == 0 && (page.Total.Hit != nil || page.Total.Reuse != nil || len(page.Filters) == 0) {
+			t.Fatal("empty selection lost", page)
+		}
+	}
+	page := analysisRead(t, s, project, analysisPath+"&project="+id)
+	compareEqual(t, len(page.Facets["project"]), 2)
+	page = analysisRead(t, s, project, analysisPath+"&account=codex-auth-2")
+	compareEqual(t, []any{page.Total.Hit, page.Total.Reuse, page.Total.Tokens["input"].Recorded, page.Total.Tokens["input"].UnknownN}, []any{(*float64)(nil), (*float64)(nil), int64(300), int64(1)})
+}
+
+// WAL bytes carry persistent commits; only the reader coordination SHM is excluded.
+func analysisFiles(t *testing.T, root string) map[string][32]byte {
+	files := map[string][32]byte{}
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() || strings.HasSuffix(path, "-shm") {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		files[path] = sha256.Sum256(data)
+		return nil
+	})
+	compareEqual(t, err, nil)
+	return files
+}
+
+func checkAnalysisAvailability(t *testing.T) {
+	_, a, _, sa, _ := analysisFixture(t)
+	analysisEvent(t, sa, "availability", 100, 0, true)
+	run := seedRun(t, sa, "implement", 1)
+	at, _ := time.Parse(time.RFC3339, analysisAt)
+	payload := `{"Provider":"codex","Account":"availability","Usage":{"Input":100,"Output":10,"Known":{"Input":true,"Output":true}},"Cache":{"PrevInput":100,"PrevInputKnown":true}}`
+	compareEqual(t, sa.AppendEvent(contractContext(t), run, "model_response", payload, at), nil)
+	page := analysisRead(t, sa, a, analysisPath+"&account=availability")
+	compareEqual(t, []int64{page.Total.Coverage.Total, page.Total.Coverage.HitN, page.Total.Coverage.ReuseN}, []int64{2, 1, 1})
+	compareEqual(t, page.Total.Tokens["cached"], analysisMetric{ConfirmedN: 1, MissingN: 1})
+	if page.Total.Hit == nil || *page.Total.Hit != 0 || page.Total.Reuse == nil || *page.Total.Reuse != 0 {
+		t.Fatal("explicit zero and missing cached value were conflated", page.Total)
+	}
+}
+
+func checkAnalysisFailures(t *testing.T) {
+	home, a, b, sa, _ := analysisFixture(t)
+	broken := filepath.Join(t.TempDir(), "missing-project")
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: a}, {Path: b}, {Path: broken}})
+	page := analysisRead(t, sa, a, analysisPath)
+	compareEqual(t, []any{page.Partial, page.Available, page.Total.Coverage.Total, len(page.Errors)}, []any{true, true, int64(3), 1})
+	// A schema the read-only boundary cannot accept stays unchanged and excluded.
+	db, err := sql.Open("sqlite", filepath.Join(b, ".theora", "data", "core.sqlite3"))
+	compareEqual(t, err, nil)
+	_, err = db.Exec("ALTER TABLE events RENAME COLUMN payload TO old_payload")
+	compareEqual(t, err, nil)
+	defer db.Close()
+	before := analysisFiles(t, b)
+	page = analysisRead(t, sa, a, analysisPath)
+	compareEqual(t, []any{page.Partial, page.Total.Coverage.Total, len(page.Errors)}, []any{true, int64(2), 2})
+	compareEqual(t, analysisFiles(t, b), before)
+	id := page.Sources[1].ID
+	for _, query := range []string{"&project=" + id, "&goal=" + id + "/g", "&task=" + id + "/g/t"} {
+		page = analysisRead(t, sa, a, analysisPath+query)
+		compareEqual(t, []any{page.Available, page.Total, string(page.Coverage)}, []any{false, (*analysisTotal)(nil), "null"})
+	}
+	missing := t.TempDir()
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: broken}})
+	page = analysisRead(t, sa, missing, analysisPath)
+	compareEqual(t, []any{page.Available, page.Total, len(page.Errors)}, []any{false, (*analysisTotal)(nil), 2})
+	writeTestFile(t, filepath.Join(home, ".theora", "projects.json"), "invalid registry with private-auth-value")
+	page = analysisRead(t, sa, a, analysisPath)
+	compareEqual(t, []any{page.Partial, page.Total.Coverage.Total, len(page.Errors)}, []any{true, int64(2), 1})
+	page = analysisRead(t, sa, a, analysisPath+"&project="+id)
+	compareEqual(t, []any{page.Available, page.Total}, []any{false, (*analysisTotal)(nil)})
+}
+
+func checkAnalysisHome(t *testing.T) {
+	for _, state := range []string{"absent", "old", "broken", "query_error"} {
+		t.Run(state, func(t *testing.T) {
+			home, a, _, sa, _ := analysisFixture(t)
+			path := filepath.Join(home, ".theora", "data", "core.sqlite3")
+			if state != "absent" {
+				hs, err := store.Open(path)
+				compareEqual(t, err, nil)
+				compareEqual(t, hs.Close(), nil)
+				if state == "broken" {
+					writeTestFile(t, path, "not a database")
+				} else {
+					db, err := sql.Open("sqlite", path)
+					compareEqual(t, err, nil)
+					table := "quota_observations"
+					if state == "query_error" {
+						table = "quotas"
+					}
+					_, err = db.Exec("DROP TABLE " + table)
+					compareEqual(t, err, nil)
+					compareEqual(t, db.Close(), nil)
+				}
+			}
+			before := analysisFiles(t, home)
+			page := analysisRead(t, sa, a, analysisPath)
+			bad := state == "broken" || state == "query_error"
+			compareEqual(t, []any{page.HomeAvailable, page.HistoryAvailable, page.Partial, page.Total.Coverage.Total}, []any{!bad, false, bad, int64(3)})
+			if bad && (len(page.Errors) != 1 || page.Errors[0].Source != "home") {
+				t.Fatal(page.Errors)
+			}
+			// Read-only SQLite may create empty WAL sidecars for an existing WAL DB.
+			after := analysisFiles(t, home)
+			for path := range after {
+				if strings.HasSuffix(path, "-wal") && before[path] == ([32]byte{}) {
+					delete(after, path)
+				}
+			}
+			compareEqual(t, after, before)
+		})
+	}
+}
+
+func checkAnalysisOverlap(t *testing.T, cancelRead bool) {
+	_, a, _, sa, _ := analysisFixture(t)
+	ctx, cancel := context.WithCancel(contractContext(t))
+	defer cancel()
+	path := filepath.Join(a, ".theora", "data", "core.sqlite3")
+	writer, err := store.Open(path)
+	compareEqual(t, err, nil)
+	defer writer.Close()
+	run := seedRun(t, writer, "implement", 1)
+	db, err := sql.Open("sqlite", path)
+	compareEqual(t, err, nil)
+	defer db.Close()
+	armed, entered, release := historyReadBarrier(t, ctx, db, path)
+	armed <- struct{}{}
+	handler := uiHandler(sa, a, "127.0.0.1:1234", "127.0.0.1:1")
+	result := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		out := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodGet, "http://localhost:1234"+analysisPath, nil).WithContext(ctx)
+		handler.ServeHTTP(out, r)
+		result <- out
+	}()
+	joined := false
+	defer func() {
+		cancel()
+		if !joined {
+			<-result
+		}
+	}()
+	select {
+	case <-entered:
+	case out := <-result:
+		joined = true
+		t.Fatalf("analysis did not reach read barrier: %d %s", out.Code, out.Body)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if cancelRead {
+		cancel()
+	} else {
+		at, _ := time.Parse(time.RFC3339, analysisAt)
+		payload := `{"Provider":"codex","Account":"new-account","Model":"new-model","Usage":{"Input":500,"CachedInput":250,"Output":10,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":500,"PrevInputKnown":true}}`
+		compareEqual(t, writer.AppendEvent(ctx, run, "model_response", payload, at), nil)
+		close(release)
+	}
+	out := <-result
+	joined = true
+	if cancelRead {
+		if out.Code == 200 || !strings.Contains(out.Body.String(), context.Canceled.Error()) {
+			t.Fatal("analysis did not propagate cancellation", out.Code, out.Body)
+		}
+		return
+	}
+	compareEqual(t, out.Code, 200)
+	var page analysisPage
+	compareEqual(t, json.Unmarshal(out.Body.Bytes(), &page), nil)
+	compareEqual(t, page.Total.Coverage.Total, int64(3))
+	var rows, series, accounts int64
+	for _, row := range page.Rows {
+		rows += row.Coverage.Total
+	}
+	for _, row := range page.Series {
+		series += row.Coverage.Total
+	}
+	for _, row := range page.Facets["account"] {
+		accounts += row.Count
+	}
+	compareEqual(t, []int64{rows, series, accounts}, []int64{3, 3, 3})
+	after := analysisRead(t, sa, a, analysisPath)
+	compareEqual(t, after.Total.Coverage.Total, int64(4))
+	if *after.Sources[0].Upper <= *page.Sources[0].Upper {
+		t.Fatal("event bound did not advance", page.Sources, after.Sources)
+	}
+}
