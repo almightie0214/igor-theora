@@ -17,6 +17,7 @@ func TestAssistantDecisions(t *testing.T) {
 		{"AssistantAskDecisions", checkAssistantAskDecisions},
 		{"AssistantAskExpired", checkAssistantAskExpired},
 		{"AssistantAskConcurrent", checkAssistantAskConcurrent},
+		{"AssistantAskWriteFailure", checkAssistantAskWriteFailure},
 		{"AcceptAssistantTelegramConcurrent", checkAcceptAssistantTelegramConcurrent},
 	} {
 		t.Run(scenario.name, scenario.check)
@@ -50,6 +51,33 @@ func checkAssistantAskDecisions(t *testing.T) {
 				t.Fatal(asks, err)
 			}
 		})
+	}
+}
+
+func checkAssistantAskWriteFailure(t *testing.T) {
+	s := newStore(t)
+	_, _, run := newAssistantAsk(t, s, true)
+	ctx := context.Background()
+	_, err := s.db.Exec(`CREATE TRIGGER reject_decision BEFORE INSERT ON events WHEN json_type(NEW.payload,'$.assistant_decision')='object' BEGIN SELECT RAISE(ABORT,'decision refused'); END`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DecideAssistantAsk(ctx, run, 1, "allow", "human", designAt()); err == nil {
+		t.Fatal("decision write accepted")
+	}
+	state, err := s.AssistantAskState(ctx, run, 1)
+	if err != nil || state != "open" {
+		t.Fatal(state, err)
+	}
+	decision, err := s.AssistantDecision(ctx, run, 1)
+	if err != nil || decision != "" {
+		t.Fatal(decision, err)
+	}
+	if _, err := s.db.Exec(`DROP TRIGGER reject_decision`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DecideAssistantAsk(ctx, run, 1, "allow", "human", designAt()); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -227,20 +227,25 @@ func caseTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
 	}
 }
 
-func newRunRequest(t *testing.T, s *store.Store, ref graph.TaskRef, argv []string, reason string) store.RunRequest {
+func newRunRequest(t *testing.T, s *store.Store, ref graph.TaskRef, argv []string, reason string) (int64, string) {
 	id := seedRun(t, s, "maestro", 1)
 	ctx := context.Background()
-	if err := s.RequestRun(ctx, ref, id, argv, reason, "maestro"); err != nil {
+	payload, err := json.Marshal(map[string]any{"run_request": map[string]any{"argv": argv, "reason": reason, "by": "maestro", "maestro_run": id}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.Runs(ctx, ref, nil)
+	if err != nil || len(runs) < 2 {
+		t.Fatal(runs, err)
+	}
+	blocking := runs[len(runs)-2].ID
+	if err := s.AppendEvent(ctx, blocking, "note", string(payload), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.FinishRun(ctx, id, "succeeded", "", `{"action":"escalate","to":"human","reason":"approve command"}`, store.Usage{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	requests, err := s.RunRequests(ctx, ref)
-	if err != nil || len(requests) == 0 {
-		t.Fatal(requests, err)
-	}
-	return requests[len(requests)-1]
+	return blocking, string(payload)
 }
 
 func projectStore(t *testing.T) (string, *store.Store) {
