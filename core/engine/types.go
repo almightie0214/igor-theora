@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -12,11 +11,9 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // Uses the same source selection as agent runs.
@@ -49,73 +46,6 @@ type Clock interface {
 	Now() time.Time
 	WithTimeout(context.Context, time.Duration) (context.Context, context.CancelFunc)
 	Wait(context.Context, time.Duration) error
-}
-
-type Git interface {
-	Bind(context.Context, string) (Git, error)
-	AbortMerge(context.Context, string) error
-	BranchExists(context.Context, string) (bool, error)
-	Carry(context.Context, string, string, string, int) (string, error)
-	CommitParents(context.Context, string) ([]string, error)
-	ConflictFiles(context.Context, string) ([]string, error)
-	Confirmed(context.Context, string, string) bool
-	DeleteTaskBranch(context.Context, string) error
-	Dirty(context.Context, string) (bool, error)
-	DropStagedFile(context.Context, string, string) error
-	FastForwardTask(context.Context, string, string, string) error
-	Local(context.Context, string, ...string) (string, error)
-	MergeHead(context.Context, string, string) ([]string, error)
-	MoveWorktree(context.Context, string, string) error
-	PendingMerge(context.Context, string) bool
-	Registration(context.Context, string) (string, string, error)
-	RegisteredBranch(context.Context, string) (string, bool, error)
-	RemoveOwner(string) error
-	RemoveRegistered(context.Context, string) error
-	RenameBranch(context.Context, string, string) error
-	StageFiles(context.Context, string) ([]string, error)
-	TaskState(context.Context, string, string) (gitops.TaskState, error)
-	TaskCommitTree(context.Context, string) (string, error)
-	TaskMoveState(context.Context, string, string) (gitops.TaskState, error)
-	StagedData(context.Context, string, string) ([]byte, error)
-	UpstreamLog(context.Context, string, string) ([]string, error)
-	WorktreeHead(context.Context, string) (string, error)
-	WriteOwner(string, string) error
-	Head(context.Context) (string, error)
-	IntegrationHead(context.Context) (string, error)
-	BranchHead(context.Context, string) (string, bool, error)
-	CommitExists(context.Context, string) (bool, error)
-	CompareRef(context.Context, string, string, string) (string, error)
-	BuildChanged(context.Context, string, string) (bool, error)
-	IsAncestor(context.Context, string, string) (bool, error)
-	Upstream(context.Context, string) (string, bool, error)
-	PushCommit(context.Context, string, string, string) error
-	Fetch(context.Context, string, string) (gitops.CommandResult, error)
-	RemoteHead(context.Context, string, string) (string, error)
-	PrepareGoalDesign(context.Context, string) (string, error)
-	CommitGoalDesign(context.Context, string, string, string) (string, error)
-	CommitBudget(context.Context, string, []byte, string) (string, error)
-	RevertCommit(context.Context, string, string, string) (string, error)
-	BaseCheckCommit(context.Context, string, string, []string) (string, error)
-	LatestDesignHash(context.Context, string, string) (string, error)
-	WikiAt(context.Context, string) (map[string]gitops.WikiFile, error)
-	WikiWorktree(context.Context, string) (map[string]gitops.WikiFile, error)
-	WikiHistory(context.Context, string) (map[string]bool, string, error)
-	CommitWiki(context.Context, string, string, int64, []string) (string, error)
-	ReleaseWiki(context.Context, int64) error
-	CherryPickWiki(context.Context, string, string) (string, error)
-	AddWorktree(context.Context, string, string, string) error
-	CheckoutDetached(context.Context, string, string) error
-	RemoveWorktree(context.Context, string, string) error
-	PrepareIntegration(context.Context) (string, error)
-	Capture(context.Context, string, gitops.Message) (string, error)
-	SubmitTree(context.Context, string, string) (string, []string, error)
-	Salvage(context.Context, string, string, string) (int, error)
-	Merge(context.Context, string, string, string) (string, error)
-	AdvanceBranch(context.Context, string, string, string) (gitops.CommandResult, error)
-	BaseTreeFiles(context.Context, string) ([]string, error)
-	FileAt(context.Context, string, string) ([]byte, error)
-	ChangedFiles(context.Context, string, string) ([]string, error)
-	DiffStat(context.Context, string, string) ([]byte, error)
 }
 
 // Records contain every invocation, not only the issue number.
@@ -153,22 +83,6 @@ func DuplicateValues(groups []Duplicate) map[string]float64 {
 	return values
 }
 
-type Role struct {
-	Fallback                             []codex.Target
-	Provider, Model, Effort, ServiceTier string
-	ContextTokens                        int
-}
-type Roles struct{ Implementer, Reviewer, Maestro, Curator, Retro, Checker, Librarian Role }
-
-type Limits struct {
-	SharedPaths                                 []string
-	MaxParallelTasks, MaxAttempts, MaxFixRounds int
-	MaxTotalTokens, NoProgressWindow            int
-	CompactionPercent                           int
-	MaxRunDuration, RunTimeout, HumanWait       time.Duration
-	ProviderBackoffInitial, ProviderBackoffMax  time.Duration
-}
-
 // Available includes this project's occupied slots; Take reserves a whole group.
 type Slots interface {
 	Available() int
@@ -185,56 +99,6 @@ type Switch interface {
 
 type ForwardedChat struct {
 	Chat, Turn int64
-}
-
-type Deps struct {
-	Slots            Slots
-	Switch           Switch
-	ProjectKey       string
-	SharedLessonsDir string
-	HostState        func(HostState) error
-	// RegisterGoal syncs only the issue copy after the draft's Goal transaction.
-	RegisterGoal      func(context.Context, []byte) (warning string, err error)
-	ForwardChat       func(ctx context.Context, chat, turn int64, target, text string) (ForwardedChat, error)
-	MeasureLines      func(string) (LineBudget, error)
-	ReadLineBudget    func([]byte) (LineBudget, error)
-	MeasureDuplicates func(string) ([]Duplicate, error)
-	TheoraRules       bool
-	Store             *store.Store
-	Git               Git
-	Gate              Gate
-	Hosting           Hosting
-	Judge             Judge
-	Provider          agent.Provider
-	ChatKeepMinutes   func() int
-	Clock             Clock
-	Limits            Limits
-	Roles             Roles
-	Retro             config.Retro
-	RunIdleTimeout    time.Duration
-	// Version zero means no successfully loaded settings yet.
-	Reload                                                 func(context.Context) (Settings, uint64, error)
-	ProjectPath, Branch, RoleContractsDir, HarnessContract string
-	Logger                                                 *slog.Logger
-	// ColdDone identifies the parent whose cold start this child completed.
-	ColdDone int
-	// BinaryPath is the entry path fixed by the parent at process startup.
-	BinaryPath string
-	// Nil means BinaryRevision and gate.RunCommand.
-	Revision        func() string
-	BuildCommand    func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
-	ApprovedCommand func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
-	Screenshot      func(context.Context, string, string, int, int) error
-	// Tests replace process launch; production uses gate.Start.
-	startCheckProcess func(context.Context, string, []string, map[string]string, io.Writer) (checkProcess, error)
-	startMCPCommand   func(context.Context, []string, []string) (io.WriteCloser, io.ReadCloser, func() error, error)
-	// AfterTick observes completed ticks; it does not participate in scheduling.
-	AfterTick    func()
-	StateChanged func()
-	// AfterWake observes Wake calls; it does not participate in scheduling.
-	AfterWake func()
-	// Tests replace the MCP connection; production reads mcp.json. Unexported so production cannot open a fake session.
-	openMCP func(context.Context) (*agent.MCPSession, error)
 }
 
 type taskKey struct{ goal, task string }
@@ -420,30 +284,4 @@ func validateDeps(deps Deps) error {
 		return fmt.Errorf("store, git, provider, clock, project path and branch are required")
 	}
 	return validateSettings(Settings{Roles: deps.Roles, Limits: deps.Limits, RunIdleTimeout: deps.RunIdleTimeout, Retro: deps.Retro})
-}
-
-func validateLimits(l Limits) error {
-	if l.CompactionPercent < 50 || l.CompactionPercent > 95 {
-		return fmt.Errorf("engine CompactionPercent must be from 50 to 95")
-	}
-	settings := []struct {
-		name  string
-		value int64
-	}{
-		{"MaxParallelTasks", int64(l.MaxParallelTasks)}, {"MaxAttempts", int64(l.MaxAttempts)},
-		{"MaxFixRounds", int64(l.MaxFixRounds)}, {"MaxTotalTokens", int64(l.MaxTotalTokens)},
-		{"NoProgressWindow", int64(l.NoProgressWindow)},
-		{"MaxRunDuration", int64(l.MaxRunDuration)}, {"RunTimeout", int64(l.RunTimeout)},
-		{"HumanWait", int64(l.HumanWait)},
-		{"ProviderBackoffInitial", int64(l.ProviderBackoffInitial)}, {"ProviderBackoffMax", int64(l.ProviderBackoffMax)},
-	}
-	for _, setting := range settings {
-		if setting.value <= 0 {
-			return fmt.Errorf("engine limit %s must be positive", setting.name)
-		}
-	}
-	if l.ProviderBackoffMax < l.ProviderBackoffInitial {
-		return fmt.Errorf("engine ProviderBackoffMax must be at least ProviderBackoffInitial")
-	}
-	return nil
 }
