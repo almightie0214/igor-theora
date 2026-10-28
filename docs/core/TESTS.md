@@ -80,6 +80,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/engine
 
+- TaskInputDelivery — 활성 Task 입력은 첫/다음 구현 본 요청에 순서대로 한 번 추가되고 submit 직전 입력은 한 턴 더 전달하며, 요청 저장 전후 중단·재Open에도 중복/유실 없이 복원하고 저장 실패에는 송신하지 않으며 paused·gate·review·merge 입력은 다음 attempt까지 남긴다. — DESIGN §5.3·§7.2·§7.7
+
 - AssetAccess — 엔진은 같은 attempt의 이어가는 구현자에게 자기 후보를 연결하고 다른 Task·lane과 분리하며 공용 도구 홈을 역할에 전달한다. — DESIGN §7.3·§13.1
 - DecisionRecord — 실제 작성 run의 판단을 Task 파일과 검토 원문에 게시하고 중단 뒤 완결한다 — DESIGN §7.7·§5.6
 - CandidateAssets — 엔진이 후보 저장 소유를 프로젝트·Task·attempt·부모 또는 lane run에 연결해 다른 소유자의 후보와 분리한다. — DESIGN §7.3·§13.1
@@ -223,6 +225,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 
 - AssetRequests — 완료된 Task의 게시 요청 중 미처리 후보가 남은 요청과 후보별 결과만 선택한다. — DESIGN §5.4
 - DecisionRecord — 작성 run과 호출 ID로 결정 사건을 멱등 기록하고 다른 내용은 거부한다 — DESIGN §5.4
+- TaskInputDelivery — 준비 비트가 0이면 기존 tell 의미를 유지하고 1이면 첫 run 전에도 저장하며, Task별 순서·다음 attempt의 전달과 본 요청/소비 표시의 원자 commit·rollback을 보장한다. — DESIGN §5.3
 - TaskInputStorage — run 전 Task 입력 저장과 원천 unique를 지원하고, 구 연결·재Open writer의 operator_message 원문과 입력 큐를 잠금 아래 백필·trigger로 원자 연결하며 실패는 함께 rollback하고, 확인된 과거 조율자 처리·구현 전달만 보충하여 미소비 입력을 남긴다. — DESIGN §5.1·§5.3
 
 - WriterWait — 쓰기 Store의 쓰기 transaction은 다른 프로세스가 쓰는 동안 기다렸다 그 commit 뒤 상태로 진행하고, 읽기 전용 조회는 다른 쓰기 중에도 기다리지 않는다. — DESIGN §5

@@ -1,0 +1,76 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"time"
+)
+
+type TaskInput struct {
+	ID         int64
+	Kind, Body string
+}
+
+func (s *Store) PendingTaskInputs(ctx context.Context, runID int64) ([]TaskInput, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT i.id,i.kind,i.body FROM task_inputs i
+ JOIN runs r ON r.goal_id=i.goal_id AND r.task_id=i.task_id
+ JOIN run_control c ON c.id=1 AND c.task_inputs_active=1
+ WHERE r.id=? AND r.stage='implement' AND i.delivered_run IS NULL ORDER BY i.id`, runID)
+	if err != nil {
+		return nil, fmt.Errorf("query task inputs: %w", err)
+	}
+	defer rows.Close()
+	var inputs []TaskInput
+	for rows.Next() {
+		var input TaskInput
+		if err := rows.Scan(&input.ID, &input.Kind, &input.Body); err != nil {
+			return nil, fmt.Errorf("read task input: %w", err)
+		}
+		inputs = append(inputs, input)
+	}
+	return inputs, rows.Err()
+}
+
+func (s *Store) AppendTaskRequest(ctx context.Context, runID int64, payload string, ids []int64, at time.Time) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin task request: %w", err)
+	}
+	defer rollback(tx, &err)
+	var goal, task string
+	if err := tx.QueryRowContext(ctx, `SELECT r.goal_id,r.task_id FROM runs r
+ JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id
+ WHERE r.id=? AND r.stage='implement' AND r.status='running' AND r.attempt=t.attempt`, runID).Scan(&goal, &task); err != nil {
+		return fmt.Errorf("read current implementation: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'model_request',?)`, runID, timestamp(at), payload); err != nil {
+		return fmt.Errorf("append task request: %w", err)
+	}
+	for _, id := range ids {
+		result, failure := tx.ExecContext(ctx, `UPDATE task_inputs SET delivered_run=?
+ WHERE id=? AND goal_id=? AND task_id=? AND delivered_run IS NULL
+ AND EXISTS(SELECT 1 FROM run_control WHERE id=1 AND task_inputs_active=1)`, runID, id, goal, task)
+		if err := affected(result, failure, "mark task input delivered"); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit task request: %w", err)
+	}
+	return nil
+}
+
+func tellBeforeRun(ctx context.Context, tx *sql.Tx, goal, task, text string, at time.Time) error {
+	var active bool
+	if err := tx.QueryRowContext(ctx, `SELECT task_inputs_active FROM run_control WHERE id=1`).Scan(&active); err != nil {
+		return fmt.Errorf("read task input activation: %w", err)
+	}
+	if !active {
+		return ErrTellNotStarted
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at) VALUES(?,?,'tell',?,?)`, goal, task, text, timestamp(at)); err != nil {
+		return fmt.Errorf("append first task input: %w", err)
+	}
+	return nil
+}

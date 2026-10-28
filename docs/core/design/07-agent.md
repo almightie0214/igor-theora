@@ -11,7 +11,7 @@
 ### 7.2 루프
 
 1. `RequestFrame(&spec)` 하나가 관련성 선택을 마친 계약·tool·skill 사본을 반영한 최종 Instructions·Tools를 만들고 준비된 Spec에 고정한다(§12.1). 이 Tools가 모델에 보이는 목록이자 실제 호출의 허용 목록이다. 역할별 tool과 look·skill·MCP를 모두 조립한 뒤 `Spec.Without`의 이름을 빼므로 추가 도구도 제외를 우회하지 않는다. 같은 Spec의 이어받기 판정·창 검사·실제 agent loop는 이 사본을 공유하며 계약 파일을 다시 읽거나 도구를 다시 조립하지 않는다. 따라서 판정 뒤 파일이 바뀌어도 비교한 지시·도구와 skill 본문이 실제 실행에서 달라지지 않는다. 요청 대상·창·대화·현재 턴은 고정 사본이 아니라 현재 Spec에서 조립한다. 새 대화이면 packet과 Spec.Images를 첫 user message에만 둔다. 이어 가는 대화이면 기존 Items 뒤에 현재 round 메시지와 RoundImages를 붙인다. 마지막 본 응답의 provider·model·input은 Result.Last에 남긴다.
-2. 남은 토큰·시간을 검사하고 필요하면 compaction한다. 준비된 instructions와 전체 Items로 provider를 호출한다. provider의 서버 측 대화 저장에 의존하지 않는 stateless 요청이다.
+2. 남은 토큰·시간을 검사하고 필요하면 compaction한다. 활성 Task 입력은 구현자 부모의 첫/다음 본 요청 직전에 id 순으로 각각 `# Task input <id> (<kind>)` user message로 추가한다. 요청 참조와 전달 표시는 store의 한 transaction으로 저장하며 실패에는 송신하지 않는다. 입력 도착으로 진행 중 provider나 도구를 취소하지 않고 refresh·compaction delta·lane·다른 역할은 큐를 소비하지 않는다. 저장 뒤 중단은 기존 요청의 대화 복원으로 같은 메시지를 사용한다(§5.3). 준비 비트가 0이면 새 입력을 추가하지 않는다. 준비된 instructions와 전체 Items로 provider를 호출한다. provider의 서버 측 대화 저장에 의존하지 않는 stateless 요청이다.
 3. 요청·응답·사용량을 events에 기록하고 응답 Items를 대화에 붙인다. Sink 저장 오류는 `internal_error`로 run을 끝낸다. 기록되지 않은 성공을 전제로 다음 동작을 하지 않기 위해서다. 모든 본 응답은 판정 여부와 무관하게 model_response의 `Cache.Add`에 정수 비용 합 `input`(Input)·`cached`(CachedInput)·`write`(CacheWrite5m+CacheWrite1h)를 남긴다. Refresh 응답은 같은 기록 함수로 `ka_reads`(1)·`ka_input`·`ka_cached`·`ka_write`를 남기며, checkpoint 응답은 이 비용 합에서 제외한다. 행 키는 실제 응답의 `<provider>/<model>`이다.
    직전 본 응답이 있고 그 Input이 4,096 이상이며 두 응답의 CacheTTL이 같을 때 캐시 연속성을 판정해 `Cache`에 `Result`·`GapSeconds`·`TTL`·`PrevInput`을 더한다. PrevInput은 직전 본 응답의 Input이다. engine이 넘긴 직전 run의 상태도 같은 기준이며, 성공한 Refresh 뒤 첫 본 응답도 직전 본 요청과 판정한다. 넘길 상태가 없는 첫 응답, 직전 Input이 4,096 미만인 응답, TTL이 달라진 응답과 Refresh는 Result가 없다. 판정한 응답만 follows를 센다. 간격은 직전 본 요청 시작부터 이번 본 요청 시작까지다. 이번 CachedInput이 직전 Input의 절반 미만이면 끊김이며 Add에 `reinput`(Input−CachedInput)을 남긴다. 이유는 이 순서로 처음 맞는 하나다: `compaction` 또는 `prefix`(Instructions·Tools가 다르거나 Items가 직전 요청 Items를 앞에서부터 덜 유지하며, 그 사이 checkpoint가 대화를 다시 썼으면 compaction), `target`(provider·model·account 중 하나라도 다름), `gap_60`(60분 이상), `gap_5_60`(5분 이상), `unknown`. 끊김이 아니면 5분 이상 60분 미만은 `hit_5_60`, 60분 이상은 `hit_60`, 그 밖은 빈 Result다. 빈 Result도 판정이므로 follows에 포함한다.
    성공한 Refresh는 해당 요청의 앞부분(Instructions·Tools·Items)과 실제 송신 target(provider·model·account)·요청 시작 시각을 보관한다. 다음 본 응답의 `CacheTTL`이 `5m`이고 같은 target이며 Instructions·Tools가 같고 Items가 그 Refresh의 Items로 시작하며, 직전 본 요청 시작부터 5분 이상 지났고 마지막 성공 Refresh 시작부터 이번 본 요청 시작까지 5분 미만이며 CachedInput이 양수이면 Add에 `ka_kept_tokens`로 CachedInput을 남긴다. 계정 변경이나 압축은 같은 캐시 항목을 잇지 않으므로 이 조건에 들지 않는다. 이 합은 끊김 판정과 독립이며, 캐시 유지가 없었다면 5분 만료로 다시 들어갔을 앞부분을 뜻한다. TTL이 없는 provider의 자연 적중이나 이미 만료된 Refresh 뒤의 적중을 KA 기여로 세지 않기 위한 조건이다.
@@ -119,6 +119,8 @@ Task·Goal·설계 리뷰는 같은 `submit_review` 스키마와 검증을 쓴�
 
 `Spec.Lane`인 implementer는 `delegate`·`ask_user` 없이 `submit`으로 끝낸다. summary는 첫 줄 72자와 전체 2,000자 상한을 모두 지키며 tests_run을 제출한다. dispositions는 빈 배열이어야 하고 adjacent는 무시한다. summary 상한은 여러 lane의 합류 안내를 일반 tool 출력 상한 안에 담기 위한 것이다. 엔진은 lane에 Delegate·Join·Close·제출 검사 콜백을 연결하지 않는다.
 
+활성 Task 입력이 있는 구현자의 submit은 lane 합류 뒤 미전달 입력을 다시 조회한다. 남아 있으면 비종료 안내를 반환하고 응답의 나머지 호출을 버리며 다음 본 요청에서 전달한다. 이 조회 뒤 수용한 submit 이후의 입력은 다음 구현까지 남긴다. 입력 조회 실패는 internal_error이며, 입력을 받은 것으로 꾸미거나 제출을 수용하지 않는다.
+
 submit은 합류 뒤 decode → 구조·명령 권한 검증 → CheckSubmit → implementer `Spec.SubmitNotice(ctx, submit)` 순서다. hook은 submit을 처리하는 loop context를 받고, 엔진의 submitNotice는 제출 tree와 예산 불변을 확인한 뒤 checkCause를 실행한다. 원인 판정 안내이면 제출 결과를 확정하지 않고 tool_result로 안내한 뒤 남은 호출을 버린다. 일반 hook 오류는 제출 거절이지만 context 오류는 loop 오류로 전파해 부모 취소·시간 한도 분류를 유지한다. 안내 저장 실패도 성공으로 처리하지 않는다. 제출 tree 기록은 §3.5, 원인 판정·그 안내의 중복 억제는 §4.3-2를 따른다.
 
 #### 대화 도구
@@ -180,7 +182,7 @@ instructions는 run 시작의 사본으로 고정한다. 조립 순서는 하네
 3. `# Repository`: base_commit·통합 브랜치·gate 명령. Task `checks`가 있으면 gate 명령 다음 `Task checks:`에 argv 목록을 싣는다. reviewer에는 2a check가 있으면 이어 `Adjacent base checks:`에 파일별 argv를 싣는다. gate 없음은 검사 통과가 아니라 검사 정의 부재로 표시하고 `Task checks:`와 `Adjacent base checks:`에도 `(gate 없음: 실행하지 않음)`을 붙인다.
 4. 해당할 때 `# Relevant files`: 새 implement 대화 round 1의 경로·선언 머리만 준다(§12.9).
 5. `# Previous attempt`: failure·이전 summary·salvage·마지막 gate 또는 findings. 이어받은 worktree의 새 대화는 patch 대신 `Inherited worktree: yes (HEAD <12자>, base <12자>)`를 쓴다. findings는 reference only이며 현재 RoundMessage에 Findings가 없으면 dispositions는 빈 배열이라고 명시한다.
-6. 해당할 때 `# Operator answer`: 질문과 답.
+6. 해당할 때 `# Operator answer`: 질문과 답. 활성 Task 입력은 packet을 다시 쓰지 않고 첫/다음 본 요청의 뒤에 원천 id·kind와 본문을 별도 user message로 붙인다(§7.2).
 7. `# Finish`: 역할에 맞는 종료 tool.
 
 Theora 저장소 Task의 구현·검토 packet에는 `# Engine revision`을 더해 현재 프로세스의 `BinaryRevision()`과 직접 선행의 `merged_commit`별 조상 판정 결과를 전달한다. 두 commit 객체와 40자 실행 revision이 확인되고 `Git.IsAncestor`가 참일 때만 `included`, 거짓이면 `not_included`, 값·객체 부재나 조회 실패는 `unknown`이다. 외부 프로젝트에는 이 비교를 하지 않는다. 이어가는 run은 현재 관측을 RoundMessage에도 넣어 이전 packet의 관측과 구별하며 lane packet에도 전달한다 (§15.4).
