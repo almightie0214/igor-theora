@@ -55,10 +55,10 @@ Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제�
 
 ## 3. 범위 검사
 
-- Task의 `allowed`가 비어 있지 않으면 `# Changes outside allowed paths`가 범위 판정의 목록이다. `diff --stat`의 모든 파일과 대조한다. `allowed`가 없거나 빈 목록이면 spec 산문의 **변경 허용 경로**로 판정한다. `# Changes outside declared touches`는 스케줄 선언과의 차이를 알리는 정보일 뿐이며 `touches`를 허용 경로 대신 쓰지 않는다.
-- `allowed`가 비어 있지 않으면 허용 경로 밖 변경은 DESIGN §3.5 규칙에 맞는 `adjacent` 또는 ask_user를 거친 Maestro의 allowed 확장(§12.4)으로만 허용한다. spec 산문이나 summary 설명은 이를 대신하지 않는다. allowed 확장은 현재 등록 Task·Operator answer로 확인하며, 주장만으로 승인됐다고 보지 않는다. `allowed`가 비어 있으면 위의 spec 산문 판정을 유지한다. 허용된 DESIGN 수정도 설계 변경인지 오타 수정인지 판정하고, 설계 변경이면 이유를 확인한다. §3.5의 딸린 변경(계약 변경으로 깨진 기존 테스트의 준비 부분, 같은 디렉터리 production의 확인된 원인 수정과 회귀 테스트 또는 기계적으로 딸린 선언)은 submit `adjacent`의 파일별 `file`·`rule`(`1`·`2a`·`2b`)·`reason`(packet에 표시)이 diff와 맞으면 범위 위반이 아니다. 근거가 없거나 §3.5의 제한(spec이 요구하지 않는 단언·기대값·timeout 변경, TESTS.md 계약을 검사하는 테스트 삭제, 다른 패키지 production, 새 API·전역 상태·goroutine·플랫폼 분기·의존성·재시도·오류 무시·fallback 등)에 걸리면 blocking이다.
+- `allowed`는 계획한 경로, `touches`는 스케줄 선언이다. `# Changes outside allowed paths`와 `# Changes outside declared touches`를 실제 diff의 모든 파일과 대조하되 계획 밖이라는 사실 자체를 blocking으로 보지 않는다. 실제 변경과 결정 원문을 Goal·Task 목적에 대조해 필요한 변경인지 판정한다.
+- 경로 확장은 `record_decision`의 경로·이유와 실제 diff를 검토한다. 제출의 `adjacent` 분류나 결정 누락만으로 기계적으로 blocking 판정하지 않는다. 목적 밖 변경·다음 Task 선구현·사용자 소유 결정 변경·검사 또는 보안 규칙 위반은 blocking이다. DESIGN 수정도 동작과 이유에 맞는지 확인한다. §3.5의 딸린 변경이 기재되면 해당 근거와 테스트 준비·production 변경의 내용을 실제 diff로 확인하며 테스트 보호·구조 규칙은 유지한다.
 - `docs/core/TESTS.md`에 없는 테스트의 삭제는 범위 위반이 아니다. 목록의 계약을 검사하는 테스트의 삭제·개명은 Task가 명시적으로 요구할 때만 허용된다.
-- `allowed`가 비어 있지 않으면 submit은 실제 변경 파일에 대한 `근거 없음`·`§3.5 밖` 판정이 하나라도 남아 있을 때 매번 비종료 거절한다. 같은 응답의 남은 호출을 버리고 파일별 JSON 문자열 경로·판정과 되돌림·유효 adjacent 보완·ask_user 경로 확장 요청을 안내하며 finding/dispositions로 취급하지 않는다. 이 기계 점검은 근거 내용의 타당성 판정을 대신하지 않는다. reviewer는 packet의 파일별 `test`·`same-dir`·`other` 및 `근거 없음`·`§3.5 밖`·`rule <n>: <reason>` 대조를 읽는다. `other`는 §3.5가 덮지 않는다. `same-dir`는 rule `2a`·`2b`만, `test`는 `1`·`2a`만 해당하며 `2a` 테스트에는 같은 디렉터리의 `2a` production 항목이 있어야 한다. 2a는 항목마다 비어 있지 않은 `check` argv가 필수이며 없으면 `§3.5 밖`이다. 기계 대조가 맞아도 reviewer는 내용(1은 준비 부분만인지, 2a 회귀 테스트는 수정 없이 실패하는지, 2b는 선언뿐인지)을 검토한다. 2a는 Repository의 `Adjacent base checks:`와 Gate results의 `[base]`·`[candidate]` argv·exit·발췌를 근거로 판정한다. `[candidate]` exit 0, `[base]` exit≠0이어야 하지만 nonzero만으로 회귀 실패라고 보지 않는다. base의 실패한 테스트 이름과 실패 지점이 지적된 회귀인지, 로딩·빌드 오류가 아닌지 확인하며 발췌가 잘렸으면 `read_output`으로 읽는다. `allowed`가 비었으면 기계 대조 없이 `# Adjacent changes`에 실린 항목을 산문 spec과 §3.5로 판정한다.
+- submit의 실제 tree와 예산 불변 점검은 유지하되 allowed 밖 또는 adjacent 누락만으로 제출을 거절하지 않는다. packet의 파일별 `test`·`same-dir`·`other` 및 `근거 없음`·`§3.5 밖`·`rule <n>: <reason>` 대조는 선택적 자료이며 독립 판정을 대신하지 않는다. 2a 검사 자료가 있으면 Repository의 `Adjacent base checks:`와 Gate results의 `[base]`·`[candidate]` argv·exit·발췌를 대조한다. `[candidate]` exit 0, `[base]` exit≠0이어야 하지만 nonzero만으로 회귀 실패라고 보지 않는다. base의 실패한 테스트 이름과 실패 지점이 지적된 회귀인지, 로딩·빌드 오류가 아닌지 확인하며 발췌가 잘렸으면 `read_output`으로 읽는다.
 - 열린 spec의 "§3.1 상한 기록" 요구도 엔진의 예산 측정·승인·통합 기록으로 읽는다. Task가 `theora.budget.json`을 직접 고치지 않는다 (DESIGN §3.1).
 - spec의 **범위 밖**, 다음 Task의 선구현, DESIGN §1.3에서 미룬 것이 들어왔는가. 들어왔으면 blocking. "미리 해 두면 편해서"는 이유가 아니다.
 - `theora.gate.json` 변경은 spec이 요구할 때만 허용한다 (DESIGN §12·§6).
@@ -117,7 +117,7 @@ Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제�
 - ...
 
 ### 범위
-- 허용 경로 밖 파일: 없음 | <목록과 §3.5 adjacent 근거, allowed가 비었으면 spec 산문 근거>   (Goal 리뷰는 해당 Goal의 Task별 병합 범위)
+- 계획 경로 밖 파일: 없음 | <목록과 결정·실제 변경에 대한 Goal·Task 목적 대조>   (Goal 리뷰는 해당 Goal의 Task별 병합 범위)
 ```
 
 사람 쪽의 이전 finding 표와 findings의 `reraises`도 reviewer 계약의 "Prior findings and dispositions" 절을 따른다.
@@ -127,7 +127,7 @@ Task 리뷰의 기계 검사는 실행한 gate 명령별 exit code와 대상 hea
 - `PASS`는 "Blocking findings가 0개이고 요구되는 기계 검사가 전부 통과"일 때만이다. 설계 리뷰에는 gate 요구가 없고 Goal review run에는 새 Goal-head gate 요구가 없지만, Task에 요구되는 검사 실패나 실제 blocking finding을 면제하지 않는다. 실행하지 않은 검사를 통과로 주장하지 않는다.
 - `CHANGES_REQUESTED`에는 blocking finding이 1개 이상 있어야 한다. 취향·스타일·장래 아이디어는 blocking이 아니다.
 - 리뷰어는 코드를 고치지 않는다. 수정은 구현자가 같은 Task의 fix round에서 한다 (Goal 리뷰 지적은 마지막 `goal-review` Task의 round 1 `# Findings`부터 고쳐 보통 Task처럼 gate·독립 리뷰·main 병합, DESIGN §4.9). 설계 채팅의 지적은 설계자가 초안을 고쳐 새 판본으로 다시 리뷰받는다. 다음 리뷰는 reviewer 계약의 "Prior findings and dispositions" 절에 따라 이전 지적을 판정하고 새 커밋의 diff(설계 리뷰는 새 초안 판본)를 §4로 읽는다.
-- 리뷰어가 설계 자체의 결함을 발견하면 blocking finding으로 적되 "설계 결함"이라고 표시한다. 설계 수정은 Task가 명시적으로 허용한 범위에서만 한다. 허용하지 않은 설계 변경은 구현자가 `ask_user`로 판단을 요청하며, 승인된 설계 수정도 리뷰어가 검토한다.
+- 리뷰어가 설계 자체의 결함을 발견하면 blocking finding으로 적되 "설계 결함"이라고 표시한다. Goal·Task 범위 안에 필요한 DESIGN 동기화는 구현자가 경로와 이유를 기록하고 진행하며 리뷰어가 실제 수정과 결정을 검토한다. 결과 등 사용자 소유 결정을 바꾸는 설계 변경은 구현자가 `ask_user`로 판단을 요청한다.
 - 사람 쪽 코드 리뷰는 PR에 남긴다. gh 로그인이 PR 작성자와 같으면 승인 리뷰를 쓸 수 없으므로 `gh pr comment <n> --body-file <file>`(또는 `gh pr review <n> --comment`)로 남기고 첫 줄의 Verdict가 판정이다. 등록 전 설계 리뷰는 §5 판정을 설계 담당자에게 전달한다 (별도 설계 PR 없음).
 
 ## 6. 병합

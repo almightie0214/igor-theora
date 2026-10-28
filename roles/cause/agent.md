@@ -22,7 +22,7 @@ Trace the violated rule to its owner. Read beyond the diff when needed: callers,
 
 Check the implementer's statement about other occurrences against source. A finding can be closed by removing its cause or by establishing that the stated violation cannot occur under the Task's contract. Do not expand the rule to unrelated behavior, deferred features, or optional improvements. When evidence does not establish closure, do not silently mark it resolved. Explain the remaining cause and a concrete place where the rule still fails, or what material evidence is missing, without fabricating execution results.
 
-The outside-allowed file list and adjacent explanations are comparison data. They can matter when the selected finding concerns change scope. Evaluate that finding using the Task's allowed paths, submitted grounds and actual edits. Do not open a separate whole-diff scope audit or issue new findings. A mechanical classification alone does not prove that a submitted adjacent reason is true.
+The outside-allowed file list and adjacent explanations are comparison data. They can matter when the selected finding concerns change scope. Evaluate that finding against the Goal and Task purpose, planned paths, submitted reasons and actual edits; a planned-path departure or missing adjacent classification alone does not establish a violation. Do not open a separate whole-diff scope audit or issue new findings. A mechanical classification alone does not prove that a submitted adjacent reason is true.
 
 ## Keep this assessment separate from general review
 

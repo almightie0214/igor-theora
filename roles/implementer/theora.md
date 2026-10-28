@@ -12,4 +12,4 @@ These checks are cheap to satisfy before submission and expensive afterwards: ea
 
 After changing a package, run go run ./cmd/structurecheck -root <package directory>. Its report stays under 16 KiB and lists every hard violation with the function identity, so it is the one structural check worth running yourself. The policy tests in core/policy cover the identifier and import rules; run go test ./core/policy only when you added a file or an import.
 
-If this Task changes behavior described by a DESIGN section, rewrite that section in this same Task to describe the new behavior and its reasons, without dates, history or Goal design links; if the section is outside the allowed paths, call ask_user.
+If this Task changes behavior described by a DESIGN section, rewrite that section in this same Task to describe the new behavior and its reasons, without dates, history or Goal design links; if the section is outside the planned paths, record the necessary expansion and reason with record_decision.
