@@ -50,8 +50,17 @@ func checkRollupRates(t *testing.T) {
 	upper := appendRollup(t, s, run, at.AddDate(0, 0, 1), "b", 100, 0, 1)
 	appendRollup(t, s, run, at.AddDate(0, 0, 2), "a", 100, 20, 10)
 	appendRollup(t, s, run, at.AddDate(0, 0, 2), "a", 100, 0, 10)
-	q := UsageRollupQuery{Source: "p", By: "provider", Through: &upper}
+	var visited []int64
+	q := UsageRollupQuery{Source: "p", By: "provider", Through: &upper, Visit: func(sample UsageSample, one UsageAggregate) {
+		visited = append(visited, sample.Usage.Input)
+		if one.Cache.Total != 1 || one.Tokens["input"].Confirmed != sample.Usage.Input {
+			t.Errorf("sample aggregate: %+v sample %+v", one, sample)
+		}
+	}}
 	got := readRollup(t, s, q)
+	if !reflect.DeepEqual(visited, []int64{10000, 20, 100}) {
+		t.Fatalf("callback event upper: %v", visited)
+	}
 	want := CacheRateTotals{HitInput: 10120, HitCached: 1008, HitCount: 3, ReuseSum: 1.8, ReuseCount: 3, Total: 3}
 	assertRollupCache(t, got.Total.Cache, want)
 	if got.Upper != upper || math.Abs(got.Total.Cache.ReuseSum/3-.6) > 1e-15 || float64(got.Total.Cache.HitCached)/float64(got.Total.Cache.HitInput) == .6 {
@@ -71,7 +80,11 @@ func checkRollupRates(t *testing.T) {
 		t.Fatalf("groups/buckets: %+v", got)
 	}
 	q.Filters = map[string][]*string{"provider": {new("b")}}
+	visited = nil
 	selected := readRollup(t, s, q)
+	if !reflect.DeepEqual(visited, []int64{20, 100}) {
+		t.Fatalf("callback filters: %v", visited)
+	}
 	if math.Abs(selected.Total.Cache.ReuseSum/float64(selected.Total.Cache.ReuseCount)-.4) > 1e-15 {
 		t.Fatalf("filtered previous input was replaced: %+v", selected.Total.Cache)
 	}
@@ -140,7 +153,21 @@ func checkRollupCoverage(t *testing.T) {
 	} {
 		appendSample(t, s, run, "model_response", payload, at)
 	}
-	got := readRollup(t, s, UsageRollupQuery{Source: "p", By: "model"})
+	var visited []UsageMeasure
+	got := readRollup(t, s, UsageRollupQuery{Source: "p", By: "model", Visit: func(_ UsageSample, one UsageAggregate) {
+		visited = append(visited, one.Tokens["input_output"])
+	}})
+	wantVisited := []UsageMeasure{
+		{Recorded: 110, Confirmed: 110, ConfirmedN: 1},
+		{Recorded: 100, Confirmed: 100, ConfirmedN: 1},
+		{Recorded: 1000010, UnknownN: 1},
+		{Recorded: 2000020, Confirmed: 2000020, ConfirmedN: 1},
+		{Recorded: 110, Confirmed: 110, ConfirmedN: 1},
+		{Recorded: 22, Confirmed: 22, ConfirmedN: 1},
+	}
+	if !reflect.DeepEqual(visited, wantVisited) {
+		t.Errorf("callback paired coverage: %+v want %+v", visited, wantVisited)
+	}
 	assertRollupCache(t, got.Total.Cache, CacheRateTotals{HitInput: 320, HitCached: 100, HitCount: 4, ReuseSum: .5, ReuseCount: 2, Total: 6})
 	for key, want := range map[string]UsageMeasure{
 		"input":        {Recorded: 3000320, Confirmed: 2000320, ConfirmedN: 5, UnknownN: 1},
@@ -183,7 +210,13 @@ func checkRollupInvalid(t *testing.T) {
 			at := time.Date(2026, 10, 8, 1, 0, 0, 0, time.UTC)
 			run := sampleRun(t, s, 0, "implement", at)
 			appendSample(t, s, run, "model_response", `{"Usage":`+row.usage+`,"Cache":`+row.cache+`}`, at)
-			got := readRollup(t, s, UsageRollupQuery{})
+			var visited []UsageAggregate
+			got := readRollup(t, s, UsageRollupQuery{Visit: func(_ UsageSample, one UsageAggregate) {
+				visited = append(visited, one)
+			}})
+			if len(visited) != 1 || !reflect.DeepEqual(visited[0], got.Total) {
+				t.Fatalf("callback invalid/missing/zero: %+v total %+v", visited, got.Total)
+			}
 			m := got.Total.Tokens[row.metric]
 			counts := map[string]int64{"": m.ConfirmedN, "missing": m.MissingN, "unknown": m.UnknownN, "invalid": m.InvalidN}
 			if counts[row.reason] != 1 || m.Confirmed != row.confirmed || got.Total.Cache.HitCount != row.hit || got.Total.Cache.ReuseCount != row.reuse {

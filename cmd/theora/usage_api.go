@@ -45,6 +45,10 @@ func consoleUsageAnalysis(r *http.Request, project string, now time.Time) (conso
 		result["registry_error"] = "project registry could not be read"
 		usageReadError(result, "registry", "project registry could not be read")
 	}
+	quotas, history, homeErr := usageHomeQuota(ctx, nil, nil)
+	usageQuotaHomeView(result, quotas, history, homeErr, q)
+	relations := usageQuotaRelations(history.Observations, q, now)
+	quotaPartial := projects.Error != ""
 	combined := store.UsageRollup{}
 	sources := []consoleRow{}
 	selected, read := 0, 0
@@ -59,13 +63,19 @@ func consoleUsageAnalysis(r *http.Request, project string, now time.Time) (conso
 		row := consoleRow{"id": source.ID, "name": source.Name, "prefix": source.Prefix, "current": source.Current, "as_of": time.Now().UTC(), "upper": nil, "error": ""}
 		query := q.UsageRollupQuery
 		query.Source = source.ID
+		local := usageQuotaRelations(history.Observations, q, now)
+		query.Visit = func(sample store.UsageSample, aggregate store.UsageAggregate) {
+			usageQuotaVisit(local, sample, aggregate)
+		}
 		rollup, failure := usageSourceRollup(ctx, projects, query)
 		if failure != nil {
 			row["error"] = "project usage could not be read"
 			usageReadError(result, source.ID, "project usage could not be read")
+			quotaPartial = quotaPartial || included
 		} else {
 			row["upper"] = rollup.Upper
 			mergeUsageRollup(&combined, rollup)
+			usageQuotaMerge(relations, local)
 			if included {
 				read++
 			}
@@ -81,14 +91,24 @@ func consoleUsageAnalysis(r *http.Request, project string, now time.Time) (conso
 	if !available {
 		result["total"], result["coverage"] = nil, nil
 	}
-	quotas, history, err := usageHomeQuota(ctx, q.From, q.To)
+	usageQuotaFinish(relations, quotaPartial)
+	result["relations"] = relations
+	return result, ctx.Err()
+}
+
+func usageQuotaHomeView(result consoleRow, quotas []store.Quota, history store.QuotaHistory, err error, q usageQuery) {
 	result["home_available"] = err == nil
-	result["quotas"], result["observations"] = quotas, history.Observations
+	observations := []store.QuotaObservation{}
+	for _, o := range history.Observations {
+		if !o.At.Before(*q.From) && o.At.Before(*q.To) {
+			observations = append(observations, o)
+		}
+	}
+	result["quotas"], result["observations"] = quotas, observations
 	result["history_available"], result["collected_since"] = history.HistoryAvailable, history.CollectedSince
 	if err != nil {
 		usageReadError(result, "home", "account quota data could not be read")
 	}
-	return result, ctx.Err()
 }
 
 func usageProjectSelected(filters map[string][]*string, id string) bool {

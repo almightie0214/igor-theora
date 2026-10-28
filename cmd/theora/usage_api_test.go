@@ -57,6 +57,7 @@ type analysisPage struct {
 		Upper     *int64
 		AsOf      time.Time `json:"as_of"`
 	}
+	Relations    []usageQuotaRelation
 	Quotas       []store.Quota
 	Observations []store.QuotaObservation
 	Errors       []struct{ Source, Error string }
@@ -368,4 +369,42 @@ func checkAnalysisOverlap(t *testing.T, cancelRead bool) {
 	if *after.Sources[0].Upper <= *page.Sources[0].Upper {
 		t.Fatal("event bound did not advance", page.Sources, after.Sources)
 	}
+}
+
+func checkQuotaHTTP(t *testing.T) {
+	home, a, b, sa, _ := analysisFixture(t)
+	hs, err := store.Open(filepath.Join(home, ".theora", "data", "core.sqlite3"))
+	compareEqual(t, err, nil)
+	defer hs.Close()
+	at, _ := time.Parse(time.RFC3339, analysisAt)
+	for n, used := range []float64{20, 30} {
+		observed := at.Add(-time.Minute)
+		if n == 1 {
+			observed = at.Add(time.Minute)
+		}
+		compareEqual(t, hs.SaveQuota(contractContext(t), "codex-auth", store.Quota{Windows: []store.QuotaWindow{{Label: "5h", UsedPercent: used, ResetsAt: at.Add(3 * time.Hour)}}}, observed), nil)
+	}
+	path := analysisPath + "&window_account=codex-auth&window_label=5h"
+	page := analysisRead(t, sa, a, path)
+	compareEqual(t, len(page.Relations), 1)
+	r := page.Relations[0]
+	compareEqual(t, []any{r.Delta, r.Tokens, r.Count, r.Ratio, r.Intervals[0].Reason}, []any{10.0, int64(1120), 1, new(10.0 / 1120), ""})
+	id := page.Sources[0].ID
+	narrow := analysisRead(t, sa, a, path+"&task="+id+"/g/t&model=model&account=codex-auth")
+	r = narrow.Relations[0]
+	compareEqual(t, []any{r.Delta, r.Tokens, r.Ratio, *r.Intervals[0].Delta}, []any{10.0, int64(110), new(10.0 / 110), 10.0})
+	// The first observation is context, not a prorated period delta.
+	overlap := strings.Replace(path, "from=2026-01-01T00:00:00Z", "from="+analysisAt, 1)
+	r = analysisRead(t, sa, a, overlap).Relations[0]
+	compareEqual(t, []any{r.Intervals[0].Reason, r.Intervals[0].Delta, r.Ratio}, []any{"partial_period", (*float64)(nil), (*float64)(nil)})
+	analysisEvent(t, sa, "codex-auth", 50, 10, false)
+	r = analysisRead(t, sa, a, path).Relations[0]
+	compareEqual(t, []any{r.Intervals[0].Reason, *r.Intervals[0].Delta, r.Ratio}, []any{"tokens_unconfirmed", 10.0, (*float64)(nil)})
+	compareEqual(t, r.Intervals[0].Coverage["total"], float64(3))
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: a}, {Path: b}, {Path: filepath.Join(t.TempDir(), "missing")}})
+	r = analysisRead(t, sa, a, path).Relations[0]
+	compareEqual(t, []any{r.Intervals[0].Reason, *r.Intervals[0].Delta, r.Ratio}, []any{"partial_sources", 10.0, (*float64)(nil)})
+	// An unrelated failed source must not spoil a fully selected source scope.
+	empty := analysisRead(t, sa, a, path+"&project="+id+"&account=gone")
+	compareEqual(t, []any{empty.Partial, empty.Relations[0].Intervals[0].Reason, *empty.Relations[0].Intervals[0].Delta}, []any{true, "zero_tokens", 10.0})
 }
