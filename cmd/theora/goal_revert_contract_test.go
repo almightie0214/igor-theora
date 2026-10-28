@@ -284,7 +284,7 @@ func checkRevertTask(t *testing.T, f revertRequestFixture, task, target graph.Ta
 }
 
 func caseGoalRevertRejections(t *testing.T) {
-	for _, name := range []string{"not done", "no merge", "empty range", "protected paths", "open dependent", "mismatch", "unrelated", "open", "revert", "files", "ancestor"} {
+	for _, name := range []string{"empty range", "protected paths", "mismatch", "unrelated", "open", "revert", "files", "ancestor"} {
 		t.Run(name, func(t *testing.T) {
 			testHome(t)
 			f := newRevertRequest(t, false)

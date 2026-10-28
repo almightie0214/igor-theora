@@ -10,6 +10,13 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
+type Decision struct {
+	Situation string   `json:"situation"`
+	Choice    string   `json:"choice"`
+	Reason    string   `json:"reason"`
+	Paths     []string `json:"paths,omitempty"`
+}
+
 func decisionSchema() codex.ToolSpec {
 	return toolSchema("record_decision", "Record an implementation decision without ending the run.", "situation choice reason", map[string]any{
 		"situation": field("string"), "choice": field("string"), "reason": field("string"), "paths": array(field("string")),

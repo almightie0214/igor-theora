@@ -1,22 +1,19 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func caseSaveLimitsKeepsOtherKeys(t *testing.T) {
 	testHome(t)
-	dir, _, c, h := limitsConsole(t)
+	dir, _, c, h := cacheConsole(t)
 	path := settingsFileIn("theora.json")
 	original := `{"roles": {"implementer": {"provider":"codex","model":"custom","effort":"high"}}, "limits": {"max_attempts": 7}, "tools": {"run_idle_timeout": "45m"}}`
 	if settings, err := consoleSettings(dir); err != nil || settings["tools"].(config.Tools).RunIdleTimeout != config.Duration(30*time.Minute) || settings["limits"].(consoleRow)["human_wait"] != config.Duration(20*time.Minute) {
@@ -39,7 +36,7 @@ func caseSaveLimitsKeepsOtherKeys(t *testing.T) {
 	checkLimitsSaved(t, dir, path, original, wakes)
 	data := readFileString(t, path)
 	t.Run("invalid input leaves file", func(t *testing.T) { limitsSaveRejections(t, h, path, data, &wakes) })
-	t.Run("duration error language", func(t *testing.T) { limitsErrorLanguage(t, h) })
+	t.Run("duration error language", func(t *testing.T) { limitsErrorLanguage(t, h, path, data, &wakes) })
 	t.Run("write failure leaves file", func(t *testing.T) { limitsSaveFailure(t, h, path, &wakes) })
 }
 
@@ -66,7 +63,7 @@ func checkLimitsSaved(t *testing.T, dir, path, original string, wakes int) {
 	}
 }
 
-func limitsErrorLanguage(t *testing.T, h http.Handler) {
+func limitsErrorLanguage(t *testing.T, h http.Handler, path, original string, wakes *int) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatal(err)
@@ -78,28 +75,36 @@ func limitsErrorLanguage(t *testing.T, h http.Handler) {
 		{"zh-Hans", "命令无输出时限必须是大于 0 的时长。例如：30m", "回答等待时限必须大于0。例如：20m"},
 		{"zh-Hant", "命令無輸出時限必須是大於 0 的時間長度。例如：30m", "回答等待時限必須大於0。例如：20m"},
 	} {
-		if err := lang.Save(home, tc.code); err != nil {
-			t.Fatal(err)
-		}
-		for _, field := range []string{"", `,"run_idle_timeout":null`, `,"run_idle_timeout":"bad"`, `,"run_idle_timeout":"0s"`} {
-			out := consolePost(h, "/settings/limits", `{"human_wait":"20m","max_parallel_tasks":4,"compaction_percent":80`+field+`}`)
-			var body map[string]any
-			if err := json.Unmarshal(out.Body.Bytes(), &body); err != nil || out.Code != 400 || body["error"] != tc.text {
-				t.Fatal(tc.code, field, out.Code, out.Body, err)
+		t.Run(tc.code, func(t *testing.T) {
+			if err := lang.Save(home, tc.code); err != nil {
+				t.Fatal(err)
 			}
-		}
-		for _, field := range []string{"", `,"human_wait":null`, `,"human_wait":"bad"`, `,"human_wait":"0s"`} {
-			out := consolePost(h, "/settings/limits", `{"max_parallel_tasks":4,"compaction_percent":80,"run_idle_timeout":"30m"`+field+`}`)
-			var body map[string]any
-			if err := json.Unmarshal(out.Body.Bytes(), &body); err != nil || out.Code != 400 || body["error"] != tc.humanText {
-				t.Fatal(tc.code, field, out.Code, out.Body, err)
+			for _, field := range []string{"", `,"run_idle_timeout":null`, `,"run_idle_timeout":"bad"`, `,"run_idle_timeout":"0s"`} {
+				out := consolePost(h, "/settings/limits", `{"human_wait":"20m","max_parallel_tasks":4,"compaction_percent":80`+field+`}`)
+				var body map[string]any
+				if err := json.Unmarshal(out.Body.Bytes(), &body); err != nil || out.Code != 400 || body["error"] != tc.text {
+					t.Fatal(tc.code, field, out.Code, out.Body, err)
+				}
+				if after := readFileString(t, path); after != original || *wakes != 1 {
+					t.Fatal("invalid idle timeout changed file or woke engine", field, after, *wakes)
+				}
 			}
-		}
+			for _, field := range []string{"", `,"human_wait":null`, `,"human_wait":"bad"`, `,"human_wait":"0s"`} {
+				out := consolePost(h, "/settings/limits", `{"max_parallel_tasks":4,"compaction_percent":80,"run_idle_timeout":"30m"`+field+`}`)
+				var body map[string]any
+				if err := json.Unmarshal(out.Body.Bytes(), &body); err != nil || out.Code != 400 || body["error"] != tc.humanText {
+					t.Fatal(tc.code, field, out.Code, out.Body, err)
+				}
+				if after := readFileString(t, path); after != original || *wakes != 1 {
+					t.Fatal("invalid human wait changed file or woke engine", field, after, *wakes)
+				}
+			}
+		})
 	}
 }
 
 func limitsSaveRejections(t *testing.T, h http.Handler, path, original string, wakes *int) {
-	for _, field := range []string{"", `,"human_wait":null`, `,"human_wait":""`, `,"human_wait":"0s"`, `,"human_wait":"-1s"`, `,"human_wait":"bad"`, `,"human_wait":20`, `,"human_wait":"999999999999999999999h"`} {
+	for _, field := range []string{`,"human_wait":""`, `,"human_wait":"-1s"`, `,"human_wait":20`, `,"human_wait":"999999999999999999999h"`} {
 		body := `{"max_parallel_tasks":4,"compaction_percent":80,"run_idle_timeout":"30m"` + field + `}`
 		if r := consolePost(h, "/settings/limits", body); r.Code != 400 {
 			t.Fatal(body, r.Code, r.Body)
@@ -112,10 +117,9 @@ func limitsSaveRejections(t *testing.T, h http.Handler, path, original string, w
 		`{"human_wait":"20m","max_parallel_tasks":4,"compaction_percent":49,"run_idle_timeout":"30m"}`, `{"human_wait":"20m","max_parallel_tasks":4,"compaction_percent":96,"run_idle_timeout":"30m"}`,
 		`{"human_wait":"20m","max_parallel_tasks":4,"compaction_percent":80.5,"run_idle_timeout":"30m"}`, `{"human_wait":"20m","max_parallel_tasks":4,"compaction_percent":null,"run_idle_timeout":"30m"}`,
 		`{"human_wait":"20m","max_parallel_tasks":4,"run_idle_timeout":"30m"}`, `{"human_wait":"20m","max_parallel_tasks":0,"compaction_percent":80,"run_idle_timeout":"30m"}`,
-		`{"human_wait":"20m","max_parallel_tasks":4,"compaction_percent":80}`, `{"human_wait":"20m","max_parallel_tasks":4,"compaction_percent":80,"run_idle_timeout":null}`,
 		`{"human_wait":"20m","max_parallel_tasks":4,"compaction_percent":80,"run_idle_timeout":"1h","run_idle_timeout":null}`,
 		`{"human_wait":"20m","max_parallel_tasks":4,"compaction_percent":80,"run_idle_timeout":"0"}`, `{"human_wait":"20m","max_parallel_tasks":4,"compaction_percent":80,"run_idle_timeout":"-1s"}`,
-		`{"human_wait":"20m","max_parallel_tasks":4,"compaction_percent":80,"run_idle_timeout":"bad"}`, `{"human_wait":"20m","max_parallel_tasks":4,"compaction_percent":80,"run_idle_timeout":42}`,
+		`{"human_wait":"20m","max_parallel_tasks":4,"compaction_percent":80,"run_idle_timeout":42}`,
 	} {
 		if r := consolePost(h, "/settings/limits", body); r.Code != 400 {
 			t.Fatal(body, r.Code, r.Body)
@@ -147,26 +151,4 @@ func limitsSaveFailure(t *testing.T, h http.Handler, path string, wakes *int) {
 	if *wakes != 1 {
 		t.Fatal("failed save woke engine", *wakes)
 	}
-}
-
-func limitsConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Handler) {
-	dir := t.TempDir()
-	configProject(t, dir)
-	path := settingsFileIn("theora.json")
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		t.Fatal(err)
-	}
-	s, err := store.Open(filepath.Join(dir, "test.sqlite3"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := s.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	signals := newConsoleSignals(context.Background())
-	c := newConsoleControl(context.Background(), dir, "127.0.0.1:1234", signals)
-	c.wakeEngine = func(string, string) { t.Error("unexpected wake") }
-	return dir, s, c, uiHandlerControl(s, dir, "127.0.0.1:1234", "127.0.0.1:1234", signals, c)
 }

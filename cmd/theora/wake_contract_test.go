@@ -10,8 +10,7 @@ import (
 
 func caseProjectWakeIsolation(t *testing.T) {
 	testHome(t)
-	a, _ := executionTestProject(t)
-	b, _ := executionTestProject(t)
+	a, b := t.TempDir(), t.TempDir()
 	signals := newConsoleSignals(t.Context())
 	for _, project := range []string{a, b} {
 		own, remove, err := signals.subscribeChanges(project, []string{"tasks"})
