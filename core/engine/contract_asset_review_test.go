@@ -12,6 +12,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
@@ -59,6 +60,11 @@ func TestAssetReview(t *testing.T) {
 	checkAssetOnlyReview(t)
 	checkAssetChangedReview(t)
 	checkAssetRestart(t)
+	checkAssetPriorChanged(t)
+	checkAssetMergedPass(t)
+	for _, stage := range []string{"candidate", "merged"} {
+		t.Run("line_"+stage, func(t *testing.T) { checkAssetLineRestart(t, stage) })
+	}
 	other := *a
 	other.task.Attempt = 2
 	if m, r, d, err := f.e.freezeAssets(f.ctx, &other); err != nil || m != "" || r != "" || d != "" {
@@ -206,6 +212,194 @@ func checkAssetRestart(t *testing.T) {
 	})
 	if err := f.e.roundStages(f.ctx, a); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func checkAssetPriorChanged(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	_, a := seedTaskImplementRun(t, f, "t1")
+	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 0 || n == 2 {
+			return response(toolCall("save_skill", map[string]any{"role": "implementer", "name": "draft", "description": "test", "body": fmt.Sprintf("prior-version-%d", n)})), nil
+		}
+		return writeSubmit("t1.txt", "candidate\n"), nil
+	})
+	if err := f.e.implement(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	f.provider.set("t1/reviewer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return response(codex.Item{Kind: "message", Role: "assistant", Text: "old review context"}), nil
+		}
+		cancel()
+		return codex.Response{}, ctx.Err()
+	})
+	a.entry = "capture"
+	err := f.e.roundStages(ctx, a)
+	if err == nil {
+		t.Fatal("review did not interrupt")
+	}
+	if err := f.e.closeStage(f.ctx, a, err, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	a, err = f.e.restartAttempt(f.ctx, f.task("t1"))
+	if err != nil || a == nil || a.reviewPrior == nil {
+		t.Fatalf("review continuation missing: %v", err)
+	}
+	prior, candidate, old := a.reviewPrior, a.candidate, a.assetDigest
+	a.gitExpected = &taskGitState{Path: a.worktree, Branch: a.branch, Head: candidate}
+	if err := f.e.stage(f.ctx, a, "implement", func() error { return f.e.implement(f.ctx, a) }); err != nil {
+		t.Fatal(err)
+	}
+	err = f.e.stage(f.ctx, a, "capture", func() error { return f.e.captureForRound(f.ctx, a) })
+	if err != nil || a.assetDigest == old || a.candidate != candidate {
+		t.Fatalf("changed manifest fixture: %v", err)
+	}
+	a.reviewPrior, a.entry = prior, "review"
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		for _, item := range req.Items {
+			if strings.Contains(item.Text, "old review context") {
+				t.Error("changed manifest reused interrupted review")
+			}
+		}
+		if !strings.Contains(requestText(req), a.assetManifest) {
+			t.Error("new manifest missing from review request")
+		}
+		return passReview(), nil
+	})
+	if err := f.e.roundStages(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkAssetMergedPass(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{1: {Argv: []string{"fixture", "fail"}, ExitCode: 1}}}
+	f.e.deps.Gate = g
+	f.e.deps.Limits.MaxFixRounds = 2
+	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		switch n {
+		case 0, 2:
+			return response(toolCall("save_skill", map[string]any{"role": "implementer", "name": "draft", "description": "test", "body": fmt.Sprintf("merged-version-%d", n)})), nil
+		case 1:
+			return writeSubmit("t1.txt", "candidate\n"), nil
+		default:
+			return submitMergedFix(), nil
+		}
+	})
+	var firstAsset string
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 2 {
+			if !strings.Contains(req.Items[len(req.Items)-1].Output, "merged-version-2") {
+				return codex.Response{}, fmt.Errorf("new candidate was not read")
+			}
+			return passReview(), nil
+		}
+		_, section, ok := strings.Cut(requestText(req), "# Asset manifest\n\n")
+		var assets []reviewAsset
+		if !ok || json.NewDecoder(strings.NewReader(section)).Decode(&assets) != nil || len(assets) != n+1 {
+			return codex.Response{}, fmt.Errorf("unexpected manifest: %s", requestText(req))
+		}
+		if n == 0 {
+			firstAsset = assets[0].Digest
+			return passReview(), nil
+		}
+		for _, asset := range assets {
+			if asset.Digest != firstAsset {
+				return response(toolCall("read_file", map[string]any{"path": asset.Files[0].Path})), nil
+			}
+		}
+		return codex.Response{}, fmt.Errorf("new candidate missing")
+	})
+	_, a := seedTaskImplementRun(t, f, "t1")
+	if err := f.e.implement(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	a.entry = "capture"
+	if err := f.e.roundStages(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	original, manifest := a.candidate, a.assetDigest
+	a.mergedGateDue = true
+	err := f.e.stage(f.ctx, a, "merge", func() error { return f.e.merge(f.ctx, a) })
+	if failure(err) != graph.MergedGateFailed || a.mergedTree == nil {
+		t.Fatalf("expected merged gate failure: %v %+v", err, a.mergedTree)
+	}
+	if err := f.e.closeStage(f.ctx, a, err, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.e.continueMergedRound(a)
+	if a.base != a.mergedTree.PreviousBase || a.mergedTree.PreviousCandidate != original {
+		t.Fatal("fixture did not retain candidate gate inputs")
+	}
+	if err := f.e.roundStages(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if a.assetDigest == manifest || f.provider.count("t1/reviewer") != 3 {
+		t.Fatalf("changed asset reused PASS: digest=%s reviewers=%d", a.assetDigest, f.provider.count("t1/reviewer"))
+	}
+}
+
+func checkAssetLineRestart(t *testing.T, stage string) {
+	f, _ := newLineFixture(t, oneTask())
+	measure := f.e.deps.MeasureLines
+	if stage == "merged" {
+		f.e.deps.MeasureLines = func(root string) (LineBudget, error) {
+			value, err := measure(root)
+			value.SQLiteTables = 5
+			if filepath.Base(root) == "integration" {
+				value.SQLiteTables = 6
+			}
+			return value, err
+		}
+	}
+	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return response(toolCall("save_skill", map[string]any{"role": "implementer", "name": "draft", "description": "test", "body": "line grant bytes"})), nil
+		}
+		return writeSubmit("t1.txt", "candidate\n"), nil
+	})
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if stage == "merged" && n == 0 {
+			f.moveMain(f.commit(map[string]string{"external.txt": "moved\n"}))
+		}
+		if n%2 == 0 {
+			_, section, ok := strings.Cut(requestText(req), "# Asset manifest\n\n")
+			var assets []reviewAsset
+			if !ok || json.NewDecoder(strings.NewReader(section)).Decode(&assets) != nil || len(assets) != 1 {
+				return codex.Response{}, fmt.Errorf("manifest missing from review: %s", requestText(req))
+			}
+			return response(toolCall("read_file", map[string]any{"path": assets[0].Files[0].Path})), nil
+		}
+		if !strings.Contains(req.Items[len(req.Items)-1].Output, "line grant bytes") {
+			return codex.Response{}, fmt.Errorf("snapshot unavailable: %+v", req.Items)
+		}
+		return passReview(), nil
+	})
+	waitLineBlocked(t, f)
+	f.waitJobs()
+	captures := runsAt(f.runs("t1"), "capture")
+	var before attemptState
+	if err := loadAssetCapture(&before, captures); err != nil || before.assetDigest == "" {
+		t.Fatalf("capture asset missing: %+v %v", captures, err)
+	}
+	approveLines(t, f, "t1", "human")
+	a, err := f.e.grantedLinesEntry(f.ctx, f.task("t1"))
+	if err != nil || a == nil || a.assetDigest != before.assetDigest || a.assetManifest != before.assetManifest || a.assetRoot != before.assetRoot {
+		t.Fatalf("%s grant lost snapshot: before=%+v after=%+v err=%v", stage, before, a, err)
+	}
+	f.done()
+	if stage == "candidate" && f.provider.count("t1/reviewer") != 2 {
+		t.Fatal("resumed candidate was not independently read")
 	}
 }
 

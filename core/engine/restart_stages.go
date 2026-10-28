@@ -10,6 +10,9 @@ import (
 )
 
 func (e *Engine) selectRestartEntry(ctx context.Context, a *attemptState, runs []store.Run, found bool) error {
+	if err := loadAssetCapture(a, runs); err != nil {
+		return err
+	}
 	if source, err := e.unansweredImplement(ctx, runs); err != nil || source != nil {
 		if err != nil {
 			return err
@@ -71,11 +74,6 @@ func (e *Engine) selectLaterEntry(ctx context.Context, a *attemptState, runs []s
 	}
 	if a.submit == nil {
 		return fmt.Errorf("restart implement submission missing")
-	}
-	if a.entry != "capture" {
-		if err := loadAssetCapture(a, runs); err != nil {
-			return err
-		}
 	}
 	if a.entry == "review" {
 		e.readReviewContinuation(ctx, a, runs)
