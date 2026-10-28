@@ -60,7 +60,7 @@ func consoleInboxOccurrence(ctx context.Context, s *store.Store, n consoleRow) (
 	return last, nil
 }
 
-// Questions and blocked reasons become human work only after coordination ends.
+// Blocked reasons become human work only after coordination ends.
 func consoleInboxHandover(ctx context.Context, s *store.Store, d *consoleData) error {
 	shown := d.Inbox[:0]
 	for _, n := range d.Inbox {
@@ -196,6 +196,17 @@ func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, tas
 	if err := consoleMaestroInbox(ctx, s, d, notices, closed); err != nil {
 		return err
 	}
+	for _, task := range d.Tasks {
+		questions, _ := task["human_questions"].([]consoleRow)
+		for _, question := range questions {
+			d.Inbox = append(d.Inbox, consoleRow{
+				"kind": "human_question", "goal": task["goal"], "task": task["id"],
+				"seq": task["seq"], "title": task["title"], "question_seq": question["seq"],
+				"text": question["summary"], "instruction": question["instruction"], "reason": question["reason"],
+				"run": question["run"], "at": question["at"], "key": fmt.Sprintf("human-question:%v", question["seq"]),
+			})
+		}
+	}
 	if err := consoleHandoverInbox(ctx, s, d, tasks, closed); err != nil {
 		return err
 	}
@@ -212,6 +223,24 @@ func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, tas
 			"kind": "design_ready", "id": id, "chat": draft.ChatID, "goal": draft.ID, "revision": draft.Revision,
 			"title": draft.ChatTitle, "text": fmt.Sprintf(lang.Text(lang.Current(), "대화 %s에서 등록 준비가 된 설계가 있습니다."), draft.ChatTitle),
 			"key": fmt.Sprintf("design-ready:%s:r%d", id, draft.Revision),
+		})
+	}
+	return nil
+}
+
+func consoleTaskQuestions(ctx context.Context, s *store.Store, row consoleRow, task graph.Task) error {
+	row["human_questions"] = []consoleRow{}
+	if row["task_inputs_active"] != true {
+		return nil
+	}
+	questions, err := s.HumanQuestions(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID})
+	if err != nil {
+		return err
+	}
+	for _, question := range questions {
+		row["human_questions"] = append(row["human_questions"].([]consoleRow), consoleRow{
+			"seq": question.Seq, "run": question.RunID, "summary": question.Summary,
+			"instruction": question.Instruction, "reason": question.Reason, "at": question.At,
 		})
 	}
 	return nil

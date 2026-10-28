@@ -6,13 +6,19 @@ import (
 	"fmt"
 )
 
-const taskInputAdd = `CREATE TRIGGER task_inputs_add AFTER INSERT ON events
+func taskInputAddSQL() string {
+	return `CREATE TRIGGER task_inputs_add AFTER INSERT ON events
  WHEN NEW.kind='note' AND CASE WHEN json_valid(NEW.payload)
  THEN json_type(NEW.payload,'$.operator_message') END='object' BEGIN
- INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_event,source_run)
- SELECT goal_id,task_id,'tell',COALESCE(json_extract(NEW.payload,'$.operator_message.text'),''),NEW.at,NEW.seq,NEW.run_id
- FROM runs WHERE id=NEW.run_id;
+ INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_event,source_run,source_question)
+ SELECT goal_id,task_id,CASE WHEN question IS NULL THEN 'tell' ELSE 'human_answer' END,
+ COALESCE(json_extract(NEW.payload,'$.operator_message.text'),''),NEW.at,NEW.seq,NEW.run_id,question
+ FROM (SELECT r.goal_id,r.task_id,(` + humanQuestionsSQL() + `SELECT MIN(q.seq) FROM human_questions q
+ WHERE q.goal_id=r.goal_id AND q.task_id=r.task_id
+ AND EXISTS(SELECT 1 FROM run_control WHERE id=1 AND task_inputs_active=1)) AS question
+ FROM runs r WHERE r.id=NEW.run_id);
  END`
+}
 
 // Schema, source uniqueness, the trigger and the fill share Open's immediate
 // transaction, including writes from connections opened before installation.
@@ -26,11 +32,19 @@ func ensureTaskInputs(ctx context.Context, tx *sql.Tx) error {
 			return fmt.Errorf("add task input activation: %w", err)
 		}
 	}
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='task_inputs_add')`).Scan(&found); err != nil {
+	var installed string
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(sql),'') FROM sqlite_master WHERE type='trigger' AND name='task_inputs_add'`).Scan(&installed); err != nil {
 		return err
 	}
-	if !found {
-		for _, query := range []string{taskInputAdd, `INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_event,source_run)
+	if installed != taskInputAddSQL() {
+		for _, query := range []string{`DROP TRIGGER IF EXISTS task_inputs_add`, taskInputAddSQL()} {
+			if _, err := tx.ExecContext(ctx, query); err != nil {
+				return fmt.Errorf("install task input trigger: %w", err)
+			}
+		}
+	}
+	if installed == "" {
+		for _, query := range []string{`INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_event,source_run)
  SELECT r.goal_id,r.task_id,'tell',COALESCE(json_extract(e.payload,'$.operator_message.text'),''),e.at,e.seq,e.run_id
  FROM events e JOIN runs r ON r.id=e.run_id
  WHERE e.kind='note' AND CASE WHEN json_valid(e.payload) THEN json_type(e.payload,'$.operator_message') END='object'

@@ -14,6 +14,109 @@ import (
 	"time"
 )
 
+func caseConsoleHumanQuestions(t *testing.T) {
+	testHome(t)
+	for _, phase := range []string{"running", "answer_wait", "user_stop"} {
+		t.Run(phase, func(t *testing.T) {
+			dir, s := projectStore(t)
+			ref := seedTask(t, s)
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+			question := consoleHumanQuestion(t, s, ref)
+			if rows := consoleInboxOf(t, s, dir); len(rows) != 0 {
+				t.Fatal("inactive question exposed", rows)
+			}
+			compareSQL(t, compareDB(t, dir), `UPDATE run_control SET task_inputs_active=1 WHERE id=1; UPDATE tasks SET execution_selected=1 WHERE goal_id='g' AND id='t'`)
+			if phase != "running" {
+				kind := graph.AnswerWaitExpired
+				if phase == "user_stop" {
+					kind = graph.UserStopped
+				}
+				transitionTask(t, s, ref, graph.Event{Kind: kind})
+			}
+			rows := consoleInboxOf(t, s, dir)
+			if len(rows) != 1 || rows[0]["kind"] != "human_question" || rows[0]["question_seq"] != float64(question) || rows[0]["reason"] != "human only" {
+				t.Fatal(rows)
+			}
+			consoleHumanQuestionAnswer(t, s, dir, ref, rows[0]["key"].(string))
+		})
+	}
+	t.Run("sources", consoleHumanQuestionSources)
+	runConsoleBrowser(t, consoleModuleDir(t, "console_human_question_test.mjs", "console_dom_fixture.mjs"), "console_human_question_test.mjs")
+}
+
+func consoleHumanQuestionAnswer(t *testing.T, s *store.Store, dir string, ref graph.TaskRef, key string) {
+	before, err := s.Task(t.Context(), ref)
+	designOK(t, err)
+	h := designFresh(dir, s)
+	dismissConsoleKeys(t, h, key)
+	after, err := s.Task(t.Context(), ref)
+	designOK(t, err)
+	open, err := s.HumanQuestions(t.Context(), ref)
+	if err != nil || len(open) != 1 || after.Status != before.Status || after.PauseReason != before.PauseReason {
+		t.Fatal("dismiss changed question or state", open, after, err)
+	}
+	if rows := consoleInboxOf(t, s, dir); len(rows) != 0 {
+		t.Fatal("dismissed question visible", rows)
+	}
+	out := projectRequest(h, "POST", "/task/tell", "application/x-www-form-urlencoded", "task=g%2Ft&text=use+this")
+	designStatus(t, out, 200, "")
+	open, err = s.HumanQuestions(t.Context(), ref)
+	if err != nil || len(open) != 0 {
+		t.Fatal("tell did not answer dismissed question", open, err)
+	}
+	after, err = s.Task(t.Context(), ref)
+	if err != nil || after.Status != before.Status || after.PauseReason != before.PauseReason {
+		t.Fatal("tell changed lifecycle", after, err)
+	}
+}
+
+func consoleHumanQuestion(t *testing.T, s *store.Store, ref graph.TaskRef) int64 {
+	ctx, at := t.Context(), time.Now()
+	parent, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+	designOK(t, err)
+	body := `{"advisor_question":"Which choice?"}`
+	designOK(t, s.AppendEvent(ctx, parent, "note", body, at))
+	events, err := s.Events(ctx, parent)
+	designOK(t, err)
+	source := events[len(events)-1].Seq
+	child, err := s.StartAdvisor(ctx, parent, source, "question", body, at)
+	designOK(t, err)
+	result := fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"choose path","instruction":"select this","reason":"human only"}`, source)
+	designOK(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, store.Usage{}, at))
+	events, err = s.Events(ctx, child.ID)
+	designOK(t, err)
+	return events[len(events)-1].Seq
+}
+
+func consoleHumanQuestionSources(t *testing.T) {
+	a, sa := executionTestProject(t)
+	b, sb := executionTestProject(t)
+	home := filepath.Join(a, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Name: "Beta"}})
+	for i, s := range []*store.Store{sa, sb} {
+		ref := seedTask(t, s)
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+		consoleHumanQuestion(t, s, ref)
+		compareSQL(t, compareDB(t, []string{a, b}[i]), `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
+	}
+	rowsA, rowsB := consoleInboxOf(t, sa, a), consoleInboxOf(t, sb, b)
+	if len(rowsA) != 1 || len(rowsB) != 1 || rowsA[0]["key"] != rowsB[0]["key"] {
+		t.Fatal("expected colliding question keys", rowsA, rowsB)
+	}
+	sources := consoleProjectSources(a).Sources
+	h := designFresh(a, sa)
+	out := projectRequest(h, "POST", "/task/tell?project="+sources[1].ID, "application/x-www-form-urlencoded", "task=g%2Ft&text=Beta+answer")
+	designStatus(t, out, 200, "")
+	for i, s := range []*store.Store{sa, sb} {
+		questions, err := s.HumanQuestions(t.Context(), graph.TaskRef{GoalID: "g", ID: "t"})
+		if err != nil || len(questions) != 1-i {
+			t.Fatal("answer crossed source", i, questions, err)
+		}
+	}
+}
+
 func caseInboxHistoricalHandover(t *testing.T) {
 	testHome(t)
 	for _, result := range []string{"answer", "notice", "error"} {
