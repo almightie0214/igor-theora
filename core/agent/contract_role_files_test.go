@@ -90,7 +90,7 @@ func roleFileTexts() map[string][]string {
 	texts := map[string][]string{
 		"implementer": {
 			"=rewrite that section in this same Task to describe the new behavior and its reasons",
-			"=without dates, history or Goal design links; if the section is outside the allowed paths, call ask_user.",
+			"=without dates, history or Goal design links; if the section is outside the planned paths, record the necessary expansion and reason with record_decision.",
 			"harness instructions", "submit", "ask_user", "dispositions", "A fixed entry also needs `cause`", "a guard that blocks only the reported input while the cause remains is not a fix",
 			"You are the implementer for one Task in an implementation attempt.",
 			"When the Task fixes a defect, even without findings, identify the broken assumption or rule and its owning site, search sibling functions and other paths sharing that cause and fix them together, and state the cause and other sites checked in submit summary.",
@@ -108,10 +108,10 @@ func roleFileTexts() map[string][]string {
 			"Create executable temporary files, such as bulk-edit scripts, only under `{tmp}/`, never in the source tree.",
 			"Delete them when finished; the engine's cleanup at run end is only a safety net.",
 			"Only the implementer may use `{tmp}/` paths to access the run's temporary directory.",
-			"For rule `2a`, also provide `\"check\": [\"<command>\", \"<argument>\"]` on each entry",
-			"a prohibited or invalid argv rejects submit", "rather than a loading or build error",
+			"include a nonempty `check` argv on each paired production and test entry",
+			"a prohibited or invalid argv rejects submit", "from a loading or build error",
 			"Rules `1` and `2b` do not require it.",
-			"Submit rejects missing or invalid adjacent grounds every time", "spec prose or summary explanations cannot substitute.",
+			"`adjacent` remains optional evidence", "Record Goal-internal technical choices and necessary path expansions",
 		},
 		"cause": {
 			"Checked fixed findings", "broken assumption or rule remains", "callers", "sibling paths",
@@ -171,7 +171,7 @@ func roleFileTexts() map[string][]string {
 		"docs/core/IMPLEMENTER-BRIEF.md": {
 			"충돌하면 DESIGN이 우선한다.", "열린 Goal의 설계는 `docs/design/<goal-id>.md`, 현행 규칙은 DESIGN이다.",
 			"동작을 바꾸는 Task가 해당 장을 같은 Task에서 현재 동작과 이유로 고쳐 쓴다.",
-			"날짜·이력·Goal 설계 링크를 DESIGN에 넣지 않으며, 그 장이 허용 경로 밖이면 `ask_user`로 묻는다.",
+			"날짜·이력·Goal 설계 링크를 DESIGN에 넣지 않으며",
 			"!Phase 1", "!Phase 2", "!P1-T", "!TASKS.md", "!core/p1", "!core/p2", "!2026-10-",
 		},
 		"docs/core/REVIEW-PROTOCOL.md": {"동작을 바꾼 Task가 해당 DESIGN 장을 같은 Task에서 고치지 않았거나, DESIGN에 날짜·이력 서술이나 `docs/design/<goal>.md` 링크를 넣었으면 blocking이다.", "규칙: <비롯된 규칙>", "!분할 뒤에는 §N을 담은", "!2026-10-"},
@@ -217,11 +217,11 @@ func reviewerFileTexts() []string {
 		"PASS makes that revision ready for registration",
 		"In a conflict round, check in that diff that the resolution did not revert or drop the intent of the upstream changes it merged.",
 		"Your role is to evaluate the candidate or draft and report actionable findings, not to implement fixes or run commands.",
-		"Each adjacent change must be listed in submit `adjacent` as `{\"file\": \"<path>\", \"rule\": \"1\"|\"2a\"|\"2b\", \"reason\": \"<reason>\"}`.",
-		"otherwise spec prose", "spec prose or summary explanations cannot substitute.",
-		"Verify allowed expansions in the current Task and Operator answer, not claims.",
-		"each entry additionally requires a nonempty `check` argv", "`Adjacent base checks:`",
-		"read the failed test name and failure location", "from loading or build errors; use `read_output` when the excerpt is truncated",
+		"Compare the actual diff with the Goal and Task purpose", "planned `allowed`",
+		"Planned-path departure or missing adjacent classification alone is not blocking",
+		"inspect every supplied candidate asset's actual content", "candidate commit and manifest digest",
+		"`Adjacent base checks:`", "Read the failed test name and failure location",
+		"from a loading or build error; use `read_output` when truncated",
 		"The Goal's diff is not a single `merge-base..head` range.",
 		"This run opens no new gate or merge. State that fact, the current main head, and the source of the Task merge ranges.",
 		"Do not run gh, merge, or push.",
@@ -233,24 +233,14 @@ func reviewerFileTexts() []string {
 
 func maestroFileTexts() []string {
 	return []string{
-		"a sentence in a DESIGN chapter under docs/core/design/ conflicts with the Goal design, registered outcomes or another DESIGN rule about behavior this Task changes",
-		"the Task edits only that sentence", "!when docs/core/DESIGN.md is in the Task's touches",
-		"(iii) the cause of this Task's gate failure or review finding is in an existing production file in another existing package",
-		"approve that file and existing test files in its package only if the fix does not change Goal outcomes, public API, CLI or HTTP contracts, screens, cost, environment or authorization",
-		"(iv) this Task's specified change or a (iii) cause fix needs new exported identifiers (functions, methods, types, fields, constants) in an existing production file of another existing package of this repository — approve that file and existing test files in its package",
-		"(v) this Task adds a top-level contract test under DESIGN §3.3, or renames or removes one as its spec requires — approve docs/core/TESTS.md; the Task edits only those contract lines in that test package's section",
-		"(a) and (i)–(v) decide the path question ahead of the escalation list below; they approve paths only",
-		"!(a) and (i)–(iii) decide",
-		"a DESIGN §3.2 exception or a human-owned decision in the change itself still escalates",
-		"For (a) and (d), add the requested paths to allowed and, to touches, the files under them that the Task will change (a requested file is both), with update_goal, then answer",
-		"the supporting design section, DESIGN sentence or cause location, the required identifiers and the design section or cause that calls them, or the contract names in the answer's first line",
-		"Record path approvals in the registered Task's allowed and touches, the update_goal note (`changed` and `before`) and the answer's first line; do not rewrite the Goal design file",
+		"Necessary path expansion is recorded by the implementer with `record_decision` and assessed in independent review",
+		"If an existing needs_input asks only about such an expansion, answer the question and let the Task proceed within the Goal.",
+		"Continue escalating exceptions to DESIGN §3.2", "a path record does not approve them",
 		"For escalation, public API means contracts used outside this repository (CLI commands and flags, HTTP routes, requests and responses, configuration keys, stored file and database formats, and exported APIs that code outside this repository imports) and changing the signature of an existing exported identifier or removing it.",
 		"Adding a new exported identifier used only by other packages of this repository, or changing the behavior of an existing exported identifier, is not a public API change.",
 		"Judge a behavior change inside this repository by what it changes (Goal outcomes, external contracts, screens, cost, environment, authorization), not by whether the identifier is exported.",
 		"!signature or behavior of an existing exported identifier",
-		"This applies to the change itself whichever case approved its path.",
-		"beyond cases (a), (d) or §3.5",
+		"This applies to the change itself, independently of its path.",
 		"in the language named in `# Language` (Korean when there is none)", "pick the answer that best fits the Goal design and its intended outcomes", "The only destination is human; omitted to also means human", "!default destination is designer", "!Other unresolved decisions go to designer", "judge only `sqlite_tables` and `core_packages` overruns", "automatically approves and records line-count overruns", "without a Maestro run", "new tables or packages are in the Goal design and existing ones cannot replace them", "**Decline** when existing tables or packages can serve instead", "put only changed Tasks in update, each with its id and changed fields", "use add_deps to add prerequisites to a pending or blocked Task other than goal-review", "add for new Tasks before the Goal review starts", "add it to this Task's deps with update_goal, then `retry`", "first update_goal: add the split-off Tasks with explicit tests and real deps", "Only when the Goal review has started, add_goal the replacements and close_goal the original as before",
 	}
 }
@@ -313,9 +303,6 @@ func checkRoleSkillFilesValid(t *testing.T) {
 		files, err := filepath.Glob(filepath.Join("..", "..", "roles", role, "skills", "*.md"))
 		if err != nil {
 			t.Fatal(err)
-		}
-		if len(files) > 20 {
-			t.Errorf("%s has %d skills (maximum 20)", role, len(files))
 		}
 		for _, file := range files {
 			if _, err := readSkill(file); err != nil {

@@ -58,7 +58,7 @@
    if(!menu.matches(':popover-open')||side.matches(':popover-open'))return;
    side.hidden=false;side.showPopover({source:name});name.setAttribute('aria-expanded','true');
    $('design-model-search').value='';modelIndex=0;paintModelList(true);
-   V.placeSurface(side,menu);$('design-model-search').focus({preventScroll:true});
+   $('design-model-search').focus({preventScroll:true});
   }else{
    if(side.matches(':popover-open'))side.hidePopover();
    side.hidden=true;name.setAttribute('aria-expanded','false');
@@ -86,7 +86,7 @@
   }
   if(pc){
    side.setAttribute('popover','manual');side.setAttribute('data-place','right');
-   menu.setAttribute('data-reserve','296');side.hidden=true;
+   menu.setAttribute('data-reserve','');side.hidden=true;
    if(opened)V.placeSurface(menu,$('design-model'));
    if(opened&&inList){side.hidden=false;side.showPopover({source:$('design-model-name')});$('design-model-name').setAttribute('aria-expanded','true');V.placeSurface(side,menu);search.focus({preventScroll:true});}
   }else{
@@ -244,8 +244,8 @@
   };
   modelIndex=Math.max(0,Math.min(modelIndex,options.length-1));
   const menu=$('design-model-menu'),side=$('design-model-side');
+  if(menu.matches(':popover-open')&&!menu.matches('[data-docked]'))V.placeSurface(menu,$('design-model'));
   if(modelSideMode&&side.matches(':popover-open'))V.placeSurface(side,menu);
-  else if(!modelSideMode&&menu.matches(':popover-open')&&!menu.matches('[data-docked]'))V.placeSurface(menu,$('design-model'));
   if(!reveal)list.scrollTop=scroll;
   markModelOption(reveal);
  }

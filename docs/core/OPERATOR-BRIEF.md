@@ -64,7 +64,7 @@ Maestro가 한다. 사람은 `theora status`의 `MAESTRO` 절과 UI `/run`을 �
 
 ## 4. 상태별 행동
 
-Maestro가 질문 답변·retry·Goal 갱신·후속 Goal 등록과 닫기를 한다. engine은 재빌드하고 감독 부모는 자식의 실패·교체를 처리한다. Maestro는 범위 안 경로 확장을 직접 승인하고, 설계 판단도 Goal 설계와 결과에 가장 맞는 답을 스스로 고르며 다른 역할과 상담하지 않는다 (DESIGN §12.4). 사람에게 오는 것은 결과 변경·화면·비용·환경·권한처럼 사람이 소유한 결정의 `escalate`(목적지는 human 하나)와 Maestro 한도 도달뿐이다. 사람은 `MAESTRO` 절의 사람 넘김·`limit reached`와 `/run`을 보고 `theora task tell <goal>/<task> "<지시>"`로 말한다. 브라우저 로그인·설정 변경·사용자 checkout 정리는 사람이 한다. `status` 엔진 줄에 "부모 … 코드 바뀜 → run 재시작 필요"가 보이면 사람이 `run` 부모를 재시작한다.
+Maestro가 질문 답변·retry·Goal 갱신·후속 Goal 등록과 닫기를 한다. engine은 재빌드하고 감독 부모는 자식의 실패·교체를 처리한다. 구현자는 Goal 안에 필요한 경로 확장을 `record_decision`으로 기록하고 계속하며 최종 독립 검토가 실제 변경을 판정한다. Maestro는 설계 판단을 Goal 설계와 결과에 가장 맞게 스스로 고르며 다른 역할과 상담하지 않는다 (DESIGN §12.4). 사람에게 오는 것은 결과 변경·화면·비용·환경·권한처럼 사람이 소유한 결정의 `escalate`(목적지는 human 하나)와 Maestro 한도 도달뿐이다. 사람은 `MAESTRO` 절의 사람 넘김·`limit reached`와 `/run`을 보고 `theora task tell <goal>/<task> "<지시>"`로 말한다. 브라우저 로그인·설정 변경·사용자 checkout 정리는 사람이 한다. `status` 엔진 줄에 "부모 … 코드 바뀜 → run 재시작 필요"가 보이면 사람이 `run` 부모를 재시작한다.
 
 구현 명령은 Task 명령 승인 없이 실행된다. 비서의 PC 승인 요청은 별도의 대화 정책에 따라 결정한다 ([DESIGN §12.6](design/12-roles.md#126-designer)).
 

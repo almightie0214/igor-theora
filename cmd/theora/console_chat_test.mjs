@@ -602,6 +602,20 @@ test('shell viewport listeners keep an open chat model search and failed scope f
   }
   F.run('window.innerWidth=1024');F.mediaChange('(width < 689px)',false);await F.flush();
   const side=$('design-model-side');assert.equal(side.matches(':popover-open'),true);assert.equal(search.value,'sol');assert.equal(search.getAttribute('aria-activedescendant'),active);assert.equal(F.document.activeElement,search);composerKept();
+  const modelList=$('design-model-list'),measureMenu=menu.getBoundingClientRect,measureSide=side.getBoundingClientRect;
+  // A limit change can clamp scrolling during measurement, before the final placement restores it.
+  menu.getBoundingClientRect=function(){const box=measureMenu.call(this);this.scrollTop=0;return box;};
+  side.getBoundingClientRect=function(){const box=measureSide.call(this);modelList.scrollTop=0;return box;};
+  menu.scrollTop=21;modelList.scrollTop=57;
+  for(const event of ['resize','scroll']){
+   if(event==='resize')F.run('window.innerHeight=500');
+   Object.assign(F.viewport,event==='resize'?{height:360}:{offsetTop:90});F.viewportEvent(event);await F.flush();
+   assert.equal($('design-model-menu'),menu);assert.equal(menu.matches(':popover-open'),true);assert.equal(side.matches(':popover-open'),true);
+   assert.equal($('design-model-search'),search);assert.equal(search.value,'sol');assert.equal(search.selectionStart,1);assert.equal(search.selectionEnd,3);
+   assert.equal(search.getAttribute('aria-activedescendant'),active);assert.equal(F.document.activeElement,search);composerKept();
+   assert.equal(menu.scrollTop,21);assert.equal(modelList.scrollTop,57);assert.equal(F.writes.length,before);assert.equal(F.requests.length,reads);
+  }
+  F.run('window.innerHeight=844');menu.getBoundingClientRect=measureMenu;side.getBoundingClientRect=measureSide;
   F.run('window.innerWidth=390');F.mediaChange('(width < 689px)',true);await F.flush();
   assert.equal(menu.matches(':popover-open'),true);assert.equal(search.value,'sol');assert.equal(search.selectionStart,1);assert.equal(search.selectionEnd,3);assert.equal(search.getAttribute('aria-activedescendant'),active);assert.equal(F.document.activeElement,search);composerKept();
   assert.equal(F.writes.length,before);assert.equal(F.requests.length,reads);
