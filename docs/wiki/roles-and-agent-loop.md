@@ -12,7 +12,7 @@ description: 설정 역할과 계약 파일의 출처·조립, 모델 루프와 
 
 | 역할 | 하는 일 |
 | --- | --- |
-| implementer | Task worktree에서 구현하고 `submit`한다. `delegate`로 lane을 띄울 수 있다. |
+| implementer | Task worktree에서 구현하고 `submit`한다. `delegate`로 lane을 띄울 수 있다. 비종료 `record_decision`으로 Goal 안의 판단·경로 확장을 기록하고(`ask_user`는 사용자 소유 결정만), `save_skill`·`save_tool`로 개발 보조물 후보를 저장한다 ([[implementation-decisions]], [[agent-assets]]). |
 | reviewer | 읽기 전용으로 diff를 보고 `submit_review`한다. 다음 리뷰는 이전 지적의 해결 여부부터 본다. |
 | cause | submit 때 직전 지적 중 `fixed`로 보고된 것의 원인이 실제로 해결됐는지 `submit_cause`로 판정한다. |
 | maestro | 막힌 Task의 원인을 보고 질문 답·예산 승인·재시도·Goal 종료·답글·사람 넘김(`escalate`) 중 하나로 끝낸다. 파일 도구는 읽기뿐이고 `run`과 Task 명령 승인 요청은 없다. |
@@ -23,7 +23,7 @@ description: 설정 역할과 계약 파일의 출처·조립, 모델 루프와 
 
 ## 계약 조립
 
-역할 일·판단 기준·제출 형식은 `roles/<role>/agent.md`, 저장소 전용 규칙은 `theora.md`, 도구 설명은 `roles/tools.md`와 `roles/<role>/tools.md`, 상황별 절차는 `skills/*.md`다. 프로젝트의 `.theora/AGENTS.md`와 `.theora/roles/<role>/`가 있으면 Theora 것을 **디렉터리 전체**로 대체하고, 대상 저장소 루트의 `AGENTS.md`는 지시로 읽지 않는다. 존재하는데 읽을 수 없는 프로젝트 계약은 다른 출처로 물러나지 않고 run을 시작하지 않는다. agent.md는 4,000 rune 미만이면 시작 오류이고 64 KiB 상한이다 (`core/agent/skills.go`의 계약 읽기가 `role contract unreadable` 오류를 내며, 길이 하한·상한의 정본은 §12.1이다. 상한 검사 위치는 확인하지 않았다). 비교 arm의 `contracts`는 digest로 복사해 역할 폴더 선택에만 적용한다 ([[compare-ab]]). tool은 엔진 소유라 프로젝트·arm 계약이 권한을 바꿀 수 없다. 설계자의 저장소 규칙 `roles/designer/theora.md`는 일반 Task의 예산 파일 수정·상한 증액 나열을 금지하되, 사용자가 예산 체계 폐지를 명시적으로 요청한 Goal에는 삭제와 소비·강제 경로 제거를 함께 설계하는 좁은 예외를 둔다 ([[gate-and-quality-rules]]).
+역할 일·판단 기준·제출 형식은 `roles/<role>/agent.md`, 저장소 전용 규칙은 `theora.md`, 도구 설명은 `roles/tools.md`와 `roles/<role>/tools.md`, 상황별 절차는 `skills/*.md`다. run마다 계약 스킬·홈 공용 스킬(`~/.theora/skills/<role>/`)·작성자 후보를 계약 우선으로 합치고 작업 관련성 p≥0.7만 고른 목록을 `RequestFrame`에 고정한다(20개 상한 없음, 판정 실패 시 전체, [[agent-assets]]). 프로젝트의 `.theora/AGENTS.md`와 `.theora/roles/<role>/`가 있으면 Theora 것을 **디렉터리 전체**로 대체하고, 대상 저장소 루트의 `AGENTS.md`는 지시로 읽지 않는다. 존재하는데 읽을 수 없는 프로젝트 계약은 다른 출처로 물러나지 않고 run을 시작하지 않는다. agent.md는 4,000 rune 미만이면 시작 오류이고 64 KiB 상한이다 (`core/agent/skills.go`의 계약 읽기가 `role contract unreadable` 오류를 내며, 길이 하한·상한의 정본은 §12.1이다. 상한 검사 위치는 확인하지 않았다). 비교 arm의 `contracts`는 digest로 복사해 역할 폴더 선택에만 적용한다 ([[compare-ab]]). tool은 엔진 소유라 프로젝트·arm 계약이 권한을 바꿀 수 없다. 설계자의 저장소 규칙 `roles/designer/theora.md`는 일반 Task의 예산 파일 수정·상한 증액 나열을 금지하되, 사용자가 예산 체계 폐지를 명시적으로 요청한 Goal에는 삭제와 소비·강제 경로 제거를 함께 설계하는 좁은 예외를 둔다 ([[gate-and-quality-rules]]).
 
 implementer·reviewer·cause·maestro·designer 계약에는 `docs/wiki/index.md`가 있으면 판단 전에 `read_file`로 읽고 관련 링크를 따라가며, 코드와 다르면 코드가 맞고 위키는 고치지 않는다는 문단이 있다 ([[project-wiki]]).
 
@@ -45,7 +45,7 @@ implementer·reviewer·cause·maestro·designer 계약에는 `docs/wiki/index.md
 
 ## tool 경계
 
-저장소 파일 tool은 worktree 상대 경로만 받고 `.git`·`.theora`·링크를 통한 탈출을 거부한다(`core/agent/paths.go`). checker는 `{tmp}`만 쓰고, librarian은 `docs/wiki/`(단 `human/` 제외)만 쓰며 `run`이 없다. `run` 명령은 worktree cwd에서 argv를 실행한다. 구현자 계열은 허용 목록·사람 승인 없이 `TaskCommandPolicy`의 고정 거부(`gh`·`theora`, 위험한 Git 하위 명령)만 지나고 `tools.run_idle_timeout`(기본 30분) 무출력 한도를 받으며, checker만 착륙 확인 정의의 `run_allow` 접두와 총시간 제한을 쓴다 ([[implementer-commands]], [[task-git-state]]). 서버 글·MCP 결과의 비밀은 가리되 엔진이 발급한 증거 이름은 원문으로 유지한다 ([[mcp-and-landing-check]], [[review-lessons]]).
+저장소 파일 tool은 worktree 상대 경로만 받고 `.git`·`.theora`·링크를 통한 탈출을 거부한다(`core/agent/paths.go`). checker는 `{tmp}`만 쓰고, librarian은 `docs/wiki/`(단 `human/` 제외)만 쓰며 `run`이 없다. `run` 명령은 worktree cwd에서 argv를 실행한다. 구현자 계열은 허용 목록·사람 승인 없이 `TaskCommandPolicy`의 고정 거부(`gh`·`theora`, 위험한 Git 하위 명령)만 지나고 `tools.run_idle_timeout`(기본 30분) 무출력 한도를 받으며, checker만 착륙 확인 정의의 `run_allow` 접두와 총시간 제한을 쓴다 ([[implementer-commands]], [[task-git-state]]). `{assets}`·`{tools}`는 제한된 읽기 별칭이다. 구현자는 자기 후보를, 검토자는 packet이 알려 준 고정 snapshot을 읽고, 실행은 `run` argv의 정확한 `{tools}/<name>/…` 인자로만 구현자·checker에게 열린다 ([[agent-assets]]). 서버 글·MCP 결과의 비밀은 가리되 엔진이 발급한 증거 이름은 원문으로 유지한다 ([[mcp-and-landing-check]], [[review-lessons]]).
 
 ## 캐시 유지
 
