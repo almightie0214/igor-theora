@@ -65,13 +65,13 @@ func maestroSchemas() []codex.ToolSpec {
 
 func specTools(s Spec) []codex.ToolSpec {
 	tools := toolSpecs(s.Role, s.AcceptsChoices)
-	if s.Look != nil {
+	if s.Look != nil && s.Role != "advisor" {
 		tools = append(tools, lookSchema())
 	}
-	if len(s.Skills) > 0 {
+	if len(s.Skills) > 0 && s.Role != "advisor" {
 		tools = append(tools, skillSchema(s.Skills))
 	}
-	if s.MCP != nil {
+	if s.MCP != nil && s.Role != "advisor" {
 		tools = append(tools, s.MCP.Tools()...)
 	}
 	visible := tools[:0]

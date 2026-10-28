@@ -250,6 +250,9 @@ func (r *attemptRow) addRun(run Run, until time.Time) error {
 
 func (r *attemptRow) addChild(run Run) error {
 	usage := &r.Implement
+	if run.Stage == "advisor" {
+		usage = &r.Review
+	}
 	if run.Stage == "implement" {
 		r.Lanes++
 	} else if run.Stage == "review" {

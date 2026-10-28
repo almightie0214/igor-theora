@@ -502,7 +502,7 @@ func checkRunsRebuildKeepsRows(t *testing.T) {
 	for _, cached := range []string{"native", "appended", "absent"} {
 		t.Run(cached, func(t *testing.T) { checkRunsRebuild(t, cached, "") })
 	}
-	for _, stage := range []string{"check", "wiki"} {
+	for _, stage := range []string{"check", "wiki", "advisor"} {
 		t.Run("only "+stage+" absent", func(t *testing.T) { checkRunsRebuild(t, "native", stage) })
 	}
 }

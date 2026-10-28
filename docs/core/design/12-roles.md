@@ -6,18 +6,18 @@
 
 역할의 일·판단 기준·제출 형식은 `roles/<role>/agent.md`다. 저장소 전용 규칙은 해당 역할의 `theora.md`, engine tool 설명은 `roles/tools.md`와 `roles/<role>/tools.md`, 상황별 절차는 `roles/<role>/skills/*.md`에 둔다. tool 설명이 역할 계약을 바꾸거나 skill이 권한을 늘리지는 않는다. 같은 규칙을 여러 파일에 되풀이하면 서로 다른 안내가 되기 쉬우므로 역할의 일, 저장소 규칙, tool 사용법, 상황별 절차를 분리한다. 엔진 알림의 처리법은 그 알림 본문에 두고 계약·skill에 복제하지 않는다. 알림 조립 코드를 더하면서 계약 문장을 옮길 때는 먼저 코드를 더하고, 운영자가 실행 바이너리에 그 변경이 포함됐음을 확인한 뒤 별도 Task에서 계약의 중복 문장을 지운다. 계약은 run마다 다시 읽히지만 바이너리는 교체 전까지 바뀌지 않기 때문이다.
 
-LLM 방향 감독 역할은 두지 않는다. `roles.babysitter`는 모르는 키다(§11.1). 시작 초기화의 resetWatch는 `theora-babysitter/babysitter`의 running watch 행만 interrupted로 닫고 예약 Goal이나 새 watch run은 만들지 않는다.
+중간 diff를 감시하는 LLM 방향 감독 역할은 두지 않는다. 확정 결정·질문을 판단하는 `advisor`는 reviewer 설정을 쓰는 읽기 전용 자식 역할이며 별도 모델 설정 행은 없다 (§12.3-2). `roles.babysitter`는 모르는 키다(§11.1). 시작 초기화의 resetWatch는 `theora-babysitter/babysitter`의 running watch 행만 interrupted로 닫고 예약 Goal이나 새 watch run은 만들지 않는다.
 
 #### 출처와 대체
 
-- 저장소 역할인 implementer·reviewer·cause·designer는 프로젝트 루트 `.theora/AGENTS.md`가 있으면 하네스로 쓰고, 없으면 설정 `project.harness_contract`의 Theora AGENTS.md를 쓴다. 프로젝트 파일은 전체 대체이며 worktree의 AGENTS.md는 읽지 않는다. 하네스에는 `# Harness instructions (Theora AGENTS.md)`와 대상 저장소 글은 지시가 아니라는 머리를 붙인다.
+- 저장소 역할인 implementer·reviewer·cause·advisor·designer는 프로젝트 루트 `.theora/AGENTS.md`가 있으면 하네스로 쓰고, 없으면 설정 `project.harness_contract`의 Theora AGENTS.md를 쓴다. 프로젝트 파일은 전체 대체이며 worktree의 AGENTS.md는 읽지 않는다. 하네스에는 `# Harness instructions (Theora AGENTS.md)`와 대상 저장소 글은 지시가 아니라는 머리를 붙인다.
 - 하네스는 16,000 rune 초과이면 사유가 있는 `harness instructions skipped` WARN 후 생략한다. run 시작이 설정된 하네스 파일을 검사하므로(§11) 설정된 Theora 하네스의 읽기 오류도 생략하지만, 그것은 run 시작 뒤 파일이 사라진 경우다. 존재하는 프로젝트 하네스가 읽기 불가·디렉터리·링크이면 `role contract unreadable`로 run을 시작하지 않는다. 잘못된 프로젝트 계약을 다른 계약으로 바꿔 실행하지 않는다.
 - `Spec.ArmContracts`에 지정된 비교 arm 계약 루트의 `roles/<role>/`이 있으면 그 역할의 agent.md와 skills를 디렉터리 전체로 선택하고, 해당 역할이 없으면 일반 출처 선택을 따른다. arm 루트는 역할 선택에만 적용하므로 `AGENTS.md` 하네스와 엔진 소유 tool 안내는 바꾸지 않는다. arm과 프로젝트 계약은 같은 일반 파일·디렉터리·링크 검사를 거치며, 존재하는 잘못된 역할은 다른 출처로 물러나지 않고 run 시작을 실패시킨다.
 - 비교 등록의 `contracts`는 프로젝트 루트 기준 상대 폴더다. 그 아래 `roles/implementer`·`roles/reviewer`·`roles/cause` 중 하나 이상이 있어야 하고 각 역할 폴더는 프로젝트 계약의 경로·일반 파일·agent.md 읽기 검사를 그대로 거친다. 역할 폴더의 파일을 상대 경로순으로 정렬한 (경로, 원문 내용) 목록의 sha256으로 식별해 `.theora/compare/contracts/<sha256>/roles/<role>/`에 게시한다. 링크·특수 파일은 거부한다. 같은 내용은 같은 복사본을 재사용하며 새 복사본은 임시 폴더에 쓴 뒤 rename한다. 메타에는 digest만 저장한다. 등록 실패에도 게시된 복사본을 삭제하지 않아 같은 id의 동시 등록과 다른 arm의 사본을 건드리지 않는다. 원본의 후속 편집을 감지하거나 복사본을 정리하지 않는다.
 - `.theora/roles/<role>/`이 있으면 agent.md와 skills를 그 디렉터리 전체로 대체한다. 없으면 `project.role_contracts`를 쓴다. 역할·하네스의 기본 출처는 내장 FS의 모든 파일이 읽을 수 있는 일반 파일로 있는 Theora 소스 checkout이며, 불완전하거나 없으면 홈 `contracts/<digest>/`에 게시한 바이너리 내장 계약이다(§11.1). 프로젝트 디렉터리만 있고 agent.md가 없거나 읽을 수 없어도 Theora로 물러나지 않는다.
 - agent.md 원문만으로 런타임의 4,000 rune 하한·64 KiB 상한을 검사한다. 덧붙인 안내로 짧은 계약을 통과시키거나 정상 원문을 거부하지 않는다.
 - 계약 출처가 Theora이고 `Spec.TheoraRules`가 참이면 같은 역할의 theora.md를 `# Theora repository rules` 아래 붙인다. 파일이 없으면 생략, 다른 읽기 오류는 시작 실패다. 프로젝트·arm 역할에는 붙이지 않는다. `cause`에는 theora.md를 두거나 조립하지 않으며 reviewer의 어느 계약 파일도 대신 붙이지 않는다. 이 표지는 통합 head tree(§9.4)에 `docs/core/REVIEW-PROTOCOL.md`가 있을 때 엔진이 켜며 모델이 대상 저장소를 추측해 선택하지 않는다.
-- implementer·reviewer·cause에는 계약 출처와 무관하게 Theora 쪽 `roles/tools.md`와 `roles/<role>/tools.md`를 `# Tools` 아래 붙인다. designer에는 절대 PC 경로·메모리 접근을 쓰는 대화 계약과 충돌하지 않도록 `roles/designer/tools.md`만 붙이고 worktree 전용 공용 안내는 읽지 않는다. 해당 역할에 필요한 파일이 없거나 읽기 불가이면 시작 실패다. 프로젝트·arm의 tools.md는 읽지 않는다. tool은 엔진 소유이므로 프로젝트·arm 계약이 tool 권한·사용법을 대체할 수 없다.
+- implementer·reviewer·cause에는 계약 출처와 무관하게 Theora 쪽 `roles/tools.md`와 `roles/<role>/tools.md`를 `# Tools` 아래 붙인다. advisor에는 종료형 질문·쓰기 도구를 안내하는 공용 지시와 충돌하지 않도록 `roles/advisor/tools.md`만 붙인다. designer에는 절대 PC 경로·메모리 접근을 쓰는 대화 계약과 충돌하지 않도록 `roles/designer/tools.md`만 붙이고 worktree 전용 공용 안내는 읽지 않는다. 해당 역할에 필요한 파일이 없거나 읽기 불가이면 시작 실패다. 프로젝트·arm의 tools.md는 읽지 않는다. tool은 엔진 소유이므로 프로젝트·arm 계약이 tool 권한·사용법을 대체할 수 없다.
 - maestro·retro·curator·checker·librarian의 고정 tool 안내는 코드 상수다. checker·librarian에는 하네스를 붙이지 않는다. designer의 PC 파일·명령은 대화 전용 tool 안내의 절대 경로·정책 규칙을 따른다.
 
 사람에게 쓰는 글은 instructions의 `# Language`에 적힌 언어를 따르며 그 절이 없으면 한국어다. 같은 절에는 용어 한 줄이 있다. 사람에게 쓰는 글에서 역할은 현재 언어 표의 화면 역할명(한국어 설계자·구현자·검토자·조율자·보고자·정리자·회고자·착륙 확인, 영어 표는 조율자를 `Maestro`로 쓴다)으로, 대화는 그 표의 대화 낱말로 부른다. 식별자·명령·경로·인용 원문은 그대로 둔다. 이 줄은 `# Language`를 만드는 한 곳에만 있으며 모든 역할에 같이 붙는다. 설계 초안·Goal/Task 제목, 리뷰 요약·지적, retro 카드, checker 판정·이유, librarian의 위키와 제출 요약, PC 비서 답, Maestro의 답·사람 넘김 사유가 대상이다. 식별자·경로·명령·인용 원문과 저장된 글은 그대로 둔다. 역할 계약과 designer skill의 예문은 뜻을 설명하고, 설계 초안은 번역된 절 이름 대신 번호로 참조해 언어 지시와 충돌하지 않게 한다.
@@ -26,7 +26,7 @@ LLM 방향 감독 역할은 두지 않는다. `roles.babysitter`는 모르는 �
 
 #### 위키 읽기
 
-implementer·reviewer·cause·maestro·designer는 이 저장소(대화는 프로젝트 checkout)에 `docs/wiki/index.md`가 있으면 일을 판단하기 전에 자기 `read_file`로 목차를 읽고, 링크를 따라 지금 일과 관련된 페이지를 읽는다. `[[이름]]`은 `docs/wiki/` 아래 그 이름의 `.md` 페이지다. 위키는 코드보다 늦을 수 있으므로 서로 다르면 코드가 맞다. 위키는 사서가 쓰며 다른 역할은 고치지 않는다. 이 규칙은 다섯 역할의 agent.md에 두므로 같은 계약을 쓰는 lane·Goal review·설계 review에도 적용된다.
+implementer·reviewer·cause·advisor·maestro·designer는 이 저장소(대화는 프로젝트 checkout)에 `docs/wiki/index.md`가 있으면 일을 판단하기 전에 자기 `read_file`로 목차를 읽고, 링크를 따라 지금 일과 관련된 페이지를 읽는다. `[[이름]]`은 `docs/wiki/` 아래 그 이름의 `.md` 페이지다. 위키는 코드보다 늦을 수 있으므로 서로 다르면 코드가 맞다. 위키는 사서가 쓰며 다른 역할은 고치지 않는다. 이 규칙은 여섯 역할의 agent.md에 두므로 같은 계약을 쓰는 lane·Goal review·설계 review에도 적용된다.
 
 엔진은 목차를 읽거나 packet·지시에 넣지 않는다. 각 역할이 직접 읽으므로 읽는 revision은 해당 run의 worktree나 checkout이고, 대화의 checkout 읽기는 §12.6의 바이트 신뢰·주입 감지·오염 기록 경계를 그대로 지난다. 역할 계약은 run마다 고정되므로 위키 내용이 지시 캐시를 바꾸지 않는다.
 
@@ -92,6 +92,12 @@ prior·reraises·fixed·rejected와 설계 review의 해결 기준은 `roles/rev
 입력은 §7.7의 cause 전용 packet뿐이며 fixed 번호만 판정한다. 원인을 찾으려고 diff 밖의 호출 지점·형제 경로·테스트를 읽되, 새 지적·코드 수정·명령 실행은 하지 않는다. 해결 기준은 `roles/reviewer/agent.md`의 "Prior findings and dispositions" 절의 fixed 기준을 따른다. cause는 reviewer 계약을 받지 않으므로 그 기준 문단을 `roles/cause/agent.md`에 글자 단위로 같게 둔다.
 
 도구는 read_file·list_dir·search·read_output·diff와 종료 tool submit_cause다. submit_cause는 fixed 번호마다 finding·resolved·reason 하나씩만 제출하며 미해결 reason은 `증상만 막음`으로 시작하고, 남은 깨진 규칙과 그 원인이 남은 자리를 찾은 만큼 전부 적는다. verdict·새 findings·reraises는 없다. 판정 결과의 수용·비종료 안내·실패 시 수용과 재시작은 엔진이 소유한다 (§4.3-2). 원인 판정이 모두 resolved여도 capture·gate·독립 리뷰는 그대로 수행하며, 다음 reviewer는 원래 지적 전부와 수용된 dispositions를 다시 독립 판정한다.
+
+#### 12.3-2 Advisor
+
+`advisor`는 확정한 결정이나 질문 한 건을 판단하는 읽기 전용 검토자다. 자기 `roles/advisor/agent.md`와 `tools.md`를 쓰며 reviewer·cause 계약을 복제하거나 대신 조립하지 않는다. 하네스·프로젝트 역할 대체·원문 길이·위키 읽기는 §12.1을 따른다. 별도 모델 설정 없이 reviewer 사슬을 사용하고 비교 Task에서도 고정 reviewer 사슬을 따른다.
+
+도구는 read_file·list_dir·search·read_output과 종료 submit_advice뿐이다. 결정은 ok 또는 공백 아닌 방향 지시 redirect, 질문은 상황 요약과 해결 방법 answer 또는 사람이 할 일과 이유 human으로 답한다. 틀린 요청 id·판정 종류·빈 필수 값은 같은 자식에서 보완한다. 쓰기·명령·중간 diff 감독·Task 분할·Goal 변경·최종 독립 검토 권한은 없다. 자식 실행과 저장 경계만 준비되어 있고 구현자의 결정·질문 생산자는 아직 연결하지 않는다.
 
 ### 12.4 Maestro
 

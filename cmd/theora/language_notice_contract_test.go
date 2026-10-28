@@ -53,6 +53,9 @@ func checkNoticeRoleNames(t *testing.T) {
 		if got := consoleRoleName(tc.code, "implement"); got != tc.implementer {
 			t.Fatalf("%s implement: %q, want %q", tc.code, got, tc.implementer)
 		}
+		if got := consoleRoleName(tc.code, "advisor"); got != lang.Text(tc.code, "검토자") {
+			t.Fatalf("%s advisor: %q", tc.code, got)
+		}
 		if got := consoleRoleName(tc.code, "merge"); got != tc.merger {
 			t.Fatalf("%s merge: %q, want %q", tc.code, got, tc.merger)
 		}

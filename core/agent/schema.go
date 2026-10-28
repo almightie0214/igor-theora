@@ -18,6 +18,9 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 		toolSchema("list_dir", "List one directory level.", "path", map[string]any{"path": field("string")}),
 		toolSchema("search", "Search Go regexp in files, respecting .gitignore; max defaults to 200.", "pattern", map[string]any{"pattern": field("string"), "path": field("string"), "glob": field("string"), "max": field("integer")}),
 	}
+	if role == "advisor" {
+		return append(tools, adviceSchema())
+	}
 	if role == "retro" {
 		return append([]codex.ToolSpec{tools[0], tools[2], tools[3]}, retroSchema())
 	}
@@ -111,11 +114,11 @@ func toolAvailable(role, name string) bool {
 	switch name {
 	case "read_file", "list_dir", "search":
 		switch role {
-		case "implementer", "reviewer", "cause", "maestro", "designer", "retro", "checker", "librarian":
+		case "implementer", "reviewer", "cause", "advisor", "maestro", "designer", "retro", "checker", "librarian":
 			return true
 		}
 	case "read_output":
-		return writerRole(role) || role == "reviewer" || role == "cause"
+		return writerRole(role) || role == "reviewer" || role == "cause" || role == "advisor"
 	case "write_file", "edit_file", "delete_file":
 		return writerRole(role) || role == "checker" || role == "librarian"
 	case "run":
