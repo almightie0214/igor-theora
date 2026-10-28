@@ -350,7 +350,7 @@ deps의 Task id는 같은 Goal, `<goal>/<task>`는 다른 Goal을 가리킨다. 
 
 같은 Goal·다른 Goal 모두 직접 선행 Task가 done이어야 준비된다. 재빌드가 켜진 소스 프로젝트에서는 `switch_on_merge` 선행의 `merged_commit`을 실행 바이너리 revision이 포함해야 dependency ready다. 빌드 중·실패·교체 대기·재시작 모두 같은 git 조상 판정을 쓰며 빌드 성공만으로 후속을 시작하지 않는다. 소스가 아닌 프로젝트에는 이 추가 조건이 없다 (§15.4). 없는 선행은 done으로 간주하지 않는다. 다른 독립 Task나 선행 Goal의 나머지 Task는 막지 않는다. closed 선행도 의존을 풀지 않으며 retry 뒤 done이 될 때까지 기다린다. `Ready`는 순수 계산으로 pending·ready 중 의존 완료를 고르고 seq → 의존 수 → Task id → Goal id 순으로 정렬한다. `DependenciesDone`이 pending→ready를 표현한다. 일반 admission에는 §4.10 요청 순서를 적용한다.
 
-`goal update`는 기존 deps를 지울 수 없다. 기존 pending·blocked Task(goal-review 제외)에만 선행 추가를 허용한다. 자동 Goal review edge와 새 Task의 edge도 포함해 최종 edge를 쓴 같은 transaction에서 선행 방향을 거슬러 Goal 경계를 넘는 사이클을 검사하며 오류면 모두 rollback한다. 선행 추가가 실행 선택 snapshot을 넓히지는 않는다. 저장소의 `Edges(goal)`는 양쪽 Goal 관련 edge를 돌려주므로 엔진이 전체 그래프를 합칠 때 `edge.GoalID == goal.ID`인 것만 취해 중복하지 않는다. 저장·CLI 표시는 §5·§10을 참고한다.
+`goal update`는 `drop_deps`로 pending·blocked Task(goal-review 제외)의 기존 선행을 지우고 `add_deps`로 더한다. 삭제는 사이클을 만들 수 없으므로 최종 edge의 그래프 검증만 다시 지난다. 지운 선행의 계약이 아직 main에 없으면 그 Task의 구현·독립 리뷰가 잡는다. 자동 Goal review edge와 새 Task의 edge도 포함해 최종 edge를 쓴 같은 transaction에서 선행 방향을 거슬러 Goal 경계를 넘는 사이클을 검사하며 오류면 모두 rollback한다. 선행 변경은 실행 선택 snapshot·우선순위·running Task를 바꾸지 않는다. 사용자 쓰기 뒤 엔진 wake(§4.2)와 다음 Tick의 `Ready`가 새 그래프를 반영한다. 저장소의 `Edges(goal)`는 양쪽 Goal 관련 edge를 돌려주므로 엔진이 전체 그래프를 합칠 때 `edge.GoalID == goal.ID`인 것만 취해 중복하지 않는다. 저장·CLI 표시는 §5·§10을 참고한다.
 
 #### Goal 최종 검토
 

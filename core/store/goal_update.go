@@ -55,6 +55,10 @@ func updateGoalTx(ctx context.Context, tx *sql.Tx, data []byte, by string, autoS
 	if err = rejectCompletedGoal(ctx, tx, patch.ID); err != nil {
 		return 0, err
 	}
+	depsBefore, err := dropGoalEdges(ctx, tx, patch)
+	if err != nil {
+		return 0, err
+	}
 	goal, tasks, edges, paths, err := mergeGoalPatch(ctx, tx, old, patch)
 	defer func() { err = goalPatchError(err, paths) }()
 	if err != nil {
@@ -70,6 +74,7 @@ func updateGoalTx(ctx context.Context, tx *sql.Tx, data []byte, by string, autoS
 	if err != nil {
 		return 0, err
 	}
+	update.depsBefore = depsBefore
 	for i, task := range update.tasks {
 		if _, ok := paths[fmt.Sprintf("$.tasks[%d]", i)]; !ok {
 			paths[fmt.Sprintf("$.tasks[%d]", i)] = "$.tasks." + task.ID
@@ -181,7 +186,7 @@ func patchTaskDefinition(group string, j int, entry map[string]json.RawMessage, 
 		if key == "brief" {
 			given[id] = value
 		}
-		if key != "add_deps" {
+		if key != "add_deps" && key != "drop_deps" {
 			defs[index][key] = value
 		}
 	}
@@ -302,31 +307,15 @@ func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, upda
 		}
 		taskChanges[task.ID] = map[string]any{"title": task.Title, "spec": task.Spec, "brief": task.Brief, "allowed": task.Allowed, "touches": task.Touches, "checks": task.Checks, "switch_on_merge": task.SwitchOnMerge}
 	}
-	count += goalDependencyChanges(edges, update.added, taskChanges)
+	depsAfter, err := readGoalDeps(ctx, tx, goal.ID)
+	if err != nil {
+		return 0, err
+	}
+	count += goalDependencyChanges(update.depsBefore, depsAfter, update.added, taskChanges)
 	if err := recordGoalUpdate(ctx, tx, old, goal.ID, update, card, taskChanges, by, now); err != nil {
 		return 0, err
 	}
 	return count, nil
-}
-
-func goalDependencyChanges(edges []graph.Edge, added []graph.Task, changes map[string]map[string]any) int {
-	count := 0
-	for _, edge := range edges {
-		if slices.ContainsFunc(added, func(task graph.Task) bool { return task.ID == edge.To }) {
-			continue
-		}
-		if changes[edge.To] == nil {
-			changes[edge.To] = make(map[string]any)
-			count++
-		}
-		deps, _ := changes[edge.To]["deps"].([]string)
-		dep := edge.From
-		if edge.SourceGoal() != edge.GoalID {
-			dep = edge.SourceGoal() + "/" + dep
-		}
-		changes[edge.To]["deps"] = append(deps, dep)
-	}
-	return count
 }
 
 func recordGoalUpdate(ctx context.Context, tx *sql.Tx, old graph.Goal, goal string, update goalTaskUpdate, card map[string]string, taskChanges map[string]map[string]any, by string, now time.Time) error {
@@ -342,7 +331,11 @@ func recordGoalUpdate(ctx context.Context, tx *sql.Tx, old graph.Goal, goal stri
 		}
 		if value, ok := taskChanges[task.ID]; ok {
 			fields["task"] = value
-			if taskBefore := taskBeforeFields(update.stored[task.ID], value); len(taskBefore) > 0 {
+			taskBefore := taskBeforeFields(update.stored[task.ID], value)
+			if _, ok := value["deps"]; ok {
+				taskBefore["deps"] = append([]string{}, update.depsBefore[task.ID]...)
+			}
+			if len(taskBefore) > 0 {
 				before["task"] = taskBefore
 			}
 		}
@@ -367,7 +360,6 @@ func goalBeforeFields(old graph.Goal, card map[string]string) map[string]string 
 	return before
 }
 
-// Added dependencies have no previous value and stay out.
 func taskBeforeFields(old graph.Task, changes map[string]any) map[string]any {
 	before := make(map[string]any)
 	for field, prev := range map[string]string{"title": old.Title, "spec": old.Spec, "brief": old.Brief} {
@@ -411,6 +403,7 @@ type goalTaskUpdate struct {
 	tasks, changed, added []graph.Task
 	stored                map[string]graph.Task
 	reviewEdges           []graph.Edge
+	depsBefore            map[string][]string
 }
 
 func goalUpdateTasks(ctx context.Context, tx *sql.Tx, goal string, tasks []graph.Task) (goalTaskUpdate, error) {
@@ -598,7 +591,7 @@ func checkPrerequisiteTarget(task graph.Task, added, automatic bool) error {
 		return nil
 	}
 	if task.ID == "goal-review" || (task.Status != graph.Pending && task.Status != graph.Blocked) {
-		return &graph.SpecError{Rule: "deps_changed", Path: task.ID + ".deps", Detail: fmt.Sprintf("cannot add dependencies to %s (%s)", task.ID, task.Status)}
+		return &graph.SpecError{Rule: "deps_changed", Path: task.ID + ".deps", Detail: fmt.Sprintf("cannot change dependencies of %s (%s)", task.ID, task.Status)}
 	}
 	return nil
 }

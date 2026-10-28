@@ -34,7 +34,7 @@ func writeDesignGoal(ctx context.Context, tx *sql.Tx, body []byte) error {
 	return err
 }
 
-// A card is a full definition, but omitted Tasks and dependencies are not deletions.
+// Omitted Tasks and empty dependency lists keep stored values.
 func designGoalUpdate(ctx context.Context, tx *sql.Tx, body []byte, goal string, tasks []graph.Task) ([]byte, error) {
 	stored, err := readGoalUpdateTasks(ctx, tx, goal)
 	if err != nil {
@@ -63,27 +63,38 @@ func designGoalUpdate(ctx context.Context, tx *sql.Tx, body []byte, goal string,
 			add = append(add, def)
 			continue
 		}
-		var requested []string
-		if raw, ok := def["deps"]; ok {
-			if err := json.Unmarshal(raw, &requested); err != nil {
-				return nil, err
-			}
-		}
-		added := []string{}
-		for _, dep := range requested {
-			if !slices.Contains(deps[task.ID], dep) {
-				added = append(added, dep)
-			}
-		}
-		delete(def, "deps")
-		def["add_deps"], err = json.Marshal(added)
-		if err != nil {
+		if err := designTaskDeps(def, deps[task.ID]); err != nil {
 			return nil, err
 		}
 		update = append(update, def)
 	}
 	patch["add"], patch["update"] = append([]map[string]json.RawMessage{}, add...), append([]map[string]json.RawMessage{}, update...)
 	return json.Marshal(patch)
+}
+
+func designTaskDeps(def map[string]json.RawMessage, stored []string) error {
+	var requested []string
+	if raw, ok := def["deps"]; ok {
+		if err := json.Unmarshal(raw, &requested); err != nil {
+			return err
+		}
+	}
+	added, dropped := []string{}, []string{}
+	for _, dep := range requested {
+		if !slices.Contains(stored, dep) {
+			added = append(added, dep)
+		}
+	}
+	for _, dep := range stored {
+		if len(requested) > 0 && !slices.Contains(requested, dep) {
+			dropped = append(dropped, dep)
+		}
+	}
+	delete(def, "deps")
+	// String slices always marshal; use the same representation for both patch fields.
+	def["add_deps"], _ = json.Marshal(added)
+	def["drop_deps"], _ = json.Marshal(dropped)
+	return nil
 }
 
 func startDesignTasks(ctx context.Context, tx *sql.Tx, goal string, before map[string]graph.Task) (bool, error) {

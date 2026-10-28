@@ -63,7 +63,9 @@ func checkClaudeBrokenStreamRetries(t *testing.T) {
 	var waits []time.Duration
 	opts.Wait = func(_ context.Context, delay time.Duration) error { waits = append(waits, delay); return nil }
 	got, err := codex.NewClient(auth, opts).Complete(context.Background(), codex.Request{Provider: "claude", Model: "configured-model", Items: []codex.Item{{Kind: "message", Role: "user", Text: "Hello"}}})
-	if err != nil || got.Status != "completed" || len(got.Items) != 1 || got.Items[0].Text != "Hello world" || got.Usage != (codex.Usage{Input: 60, Output: 7, CachedInput: 20}) || !reflect.DeepEqual(got.Served, []string{"served-model"}) {
+	thirty := 30
+	wantUsage := codex.Usage{Input: 60, Output: 7, CachedInput: 20, Known: &codex.UsageKnown{Input: true, CachedInput: true, Output: true}, CacheWriteTotal: &thirty}
+	if err != nil || got.Status != "completed" || len(got.Items) != 1 || got.Items[0].Text != "Hello world" || !reflect.DeepEqual(got.Usage, wantUsage) || !reflect.DeepEqual(got.Served, []string{"served-model"}) {
 		t.Fatalf("response %+v error %v", got, err)
 	}
 	if len(bodies) != 2 || !bytes.Equal(bodies[0], bodies[1]) || !reflect.DeepEqual(waits, []time.Duration{2 * time.Second}) {
@@ -91,7 +93,8 @@ func checkClaudeStreamModels(t *testing.T) {
 				"usage":   map[string]int{"output_tokens": 4},
 			}) + messageFrame("message_stop", map[string]any{})
 			got, err := Options(nil).Decode(strings.NewReader(stream), nil)
-			if err != nil || got.Status != "completed" || got.Usage != (codex.Usage{Input: 9, Output: 4}) || !reflect.DeepEqual(got.Served, tc.want) {
+			wantUsage := codex.Usage{Input: 9, Output: 4, Known: &codex.UsageKnown{Output: true}}
+			if err != nil || got.Status != "completed" || !reflect.DeepEqual(got.Usage, wantUsage) || !reflect.DeepEqual(got.Served, tc.want) {
 				t.Fatalf("response %+v error %v, want models %v", got, err, tc.want)
 			}
 		})
@@ -262,7 +265,8 @@ func newStreamClient(t *testing.T, handler http.HandlerFunc) *codex.Client {
 }
 
 func publicResponse() codex.Response {
-	return codex.Response{Status: "completed", Usage: codex.Usage{Input: 5, CachedInput: 2, Output: 4}, Items: []codex.Item{
+	three := 3
+	return codex.Response{Status: "completed", Usage: codex.Usage{Input: 5, CachedInput: 2, Output: 4, Known: &codex.UsageKnown{Input: true, CachedInput: true, Output: true}, CacheWriteTotal: &three}, Items: []codex.Item{
 		{Kind: "function_call", CallID: "call", Name: "reply", Arguments: `{"text":"\uD83D\uDE00"}`},
 		{Kind: "message", Role: "assistant", Text: "안녕 🌍"},
 	}}

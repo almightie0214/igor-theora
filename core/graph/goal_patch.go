@@ -73,6 +73,7 @@ func parsePatchTasks(goal string, fields map[string]json.RawMessage, key string,
 	depKey := "deps"
 	if key == "update" {
 		allowed[len(allowed)-1], depKey = "add_deps", "add_deps"
+		allowed = append(allowed, "drop_deps")
 	}
 	for i, entry := range entries {
 		path := fmt.Sprintf("$.%s[%d]", key, i)
@@ -96,6 +97,11 @@ func parsePatchTasks(goal string, fields map[string]json.RawMessage, key string,
 		if err = validatePatchDeps(goal, item, depKey, path); err != nil {
 			return nil, err
 		}
+		if key == "update" {
+			if err = validatePatchDrops(goal, item, path); err != nil {
+				return nil, err
+			}
+		}
 		out = append(out, item)
 	}
 	return out, nil
@@ -105,6 +111,7 @@ func parsePatchTask(goal string, fields map[string]json.RawMessage, path string)
 	// The touches/allowed relationship needs stored values for omitted fields.
 	full := maps.Clone(fields)
 	delete(full, "add_deps")
+	delete(full, "drop_deps")
 	delete(full, "allowed")
 	for _, key := range []string{"title", "spec", "touches"} {
 		if _, ok := full[key]; !ok {
@@ -127,6 +134,27 @@ func parsePatchTask(goal string, fields map[string]json.RawMessage, path string)
 	}
 	task, _, err := parseTask(goal, data, path)
 	return task, err
+}
+
+func validatePatchDrops(goal string, fields map[string]json.RawMessage, path string) error {
+	if err := validatePatchDeps(goal, fields, "drop_deps", path); err != nil {
+		return err
+	}
+	var added, dropped []string
+	if err := decodeField(fields, "add_deps", path, &added); err != nil {
+		return err
+	}
+	if err := decodeField(fields, "drop_deps", path, &dropped); err != nil {
+		return err
+	}
+	for i, dep := range dropped {
+		for _, add := range added {
+			if dep == add {
+				return &SpecError{"deps_format", fmt.Sprintf("%s.drop_deps[%d]", path, i), "dependency also appears in add_deps"}
+			}
+		}
+	}
+	return nil
 }
 
 func validatePatchDeps(goal string, fields map[string]json.RawMessage, key, path string) error {
