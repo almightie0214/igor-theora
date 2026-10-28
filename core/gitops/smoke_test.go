@@ -180,24 +180,6 @@ func TestLocalBranchAdvance(t *testing.T) {
 	}
 }
 
-func checkAdvanceBranchCreatesFastForwardsAndRefusesRewind(t *testing.T) {
-	t.Parallel()
-	r, dir, base := repository(t)
-	ctx := context.Background()
-	path := taskTree(t, r, dir, base)
-	put(t, path, "file", "next\n")
-	next := capture(t, r, path, 1)
-	if _, err := r.AdvanceBranch(ctx, "main", next, base); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.AdvanceBranch(ctx, "main", base, next); err == nil {
-		t.Fatal("accepted rewind")
-	}
-	if got := gitTest(t, dir, "rev-parse", "HEAD"); got != next {
-		t.Fatal(got)
-	}
-}
-
 func checkIntegrationHeadWithoutUpstream(t *testing.T) {
 	t.Parallel()
 	r, dir, base := repository(t)
@@ -528,6 +510,15 @@ func checkGitMergeHeadReportsConflicts(t *testing.T) {
 		}
 		if r.PendingMerge(ctx, path) {
 			t.Fatal("refusal created merge")
+		}
+		if actual, err := r.WorktreeHead(ctx, path); err != nil || actual != base {
+			t.Fatal("refusal changed task head", actual, err)
+		}
+		if dirty, err := r.Dirty(ctx, path); err != nil || !dirty {
+			t.Fatal("refusal discarded dirty state", dirty, err)
+		}
+		if data, err := os.ReadFile(filepath.Join(path, "file")); err != nil || string(data) != "dirty\n" {
+			t.Fatal("refusal changed dirty file", string(data), err)
 		}
 		put(t, path, "file", "base\n")
 		files, err := r.MergeHead(ctx, path, head)

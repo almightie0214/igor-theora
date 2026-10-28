@@ -13,6 +13,27 @@ import (
 	"testing"
 )
 
+func checkAdvanceBranchCreatesFastForwardsAndRefusesRewind(t *testing.T) {
+	t.Parallel()
+	r, dir, base := repository(t)
+	ctx := context.Background()
+	path := taskTree(t, r, dir, base)
+	put(t, path, "file", "next\n")
+	next := capture(t, r, path, 1)
+	if _, err := r.AdvanceBranch(ctx, "main", next, base); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.AdvanceBranch(ctx, "main", next, base); err == nil {
+		t.Fatal("accepted stale expected head")
+	}
+	if _, err := r.AdvanceBranch(ctx, "main", base, next); err == nil {
+		t.Fatal("accepted rewind")
+	}
+	if got := gitTest(t, dir, "rev-parse", "HEAD"); got != next {
+		t.Fatal(got)
+	}
+}
+
 func checkBuildHistory(t *testing.T) {
 	for _, format := range []string{"sha1", "sha256"} {
 		t.Run(format, func(t *testing.T) {
