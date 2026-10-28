@@ -27,7 +27,7 @@ func (e *Engine) designStopped(ctx context.Context, chat, turn int64) (bool, err
 	return false, nil
 }
 
-// Tick owns the job; only its provider context is cancelled by a turn stop.
+// The chat owner retains the job until completion; a turn stop cancels only its request.
 func (e *Engine) stopDesigner(ctx context.Context) error {
 	var errs error
 	for _, j := range e.designers {
@@ -47,8 +47,9 @@ func (e *Engine) collectDesigners(ctx context.Context) error {
 		err := collectBackground(&slot)
 		errs = errors.Join(errs, err)
 		if slot == nil {
+			e.keepChatWait(chat, job)
 			delete(e.designers, chat)
-			if err == nil && !e.stopping {
+			if err == nil && !e.chatStopping {
 				errs = errors.Join(errs, e.startChatCache(ctx, job))
 			}
 		}

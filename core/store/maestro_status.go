@@ -22,22 +22,24 @@ func (s *Store) MaestroNotices(ctx context.Context, goalID string) ([]MaestroNot
 	return s.maestroNotices(ctx, goalID, false)
 }
 
-func (s *Store) maestroNotices(ctx context.Context, goalID string, human bool) ([]MaestroNotice, error) {
-	rows, err := s.db.QueryContext(ctx, `WITH notices AS (
+const maestroNoticesSQL = `WITH notices AS MATERIALIZED (
 		SELECT t.goal_id,t.id,CASE WHEN h.status='succeeded' THEN COALESCE(h.result,'') ELSE '' END AS result,
-		COALESCE((SELECT MAX(e.seq) FROM events e JOIN runs n ON n.id=e.run_id
+		COALESCE((SELECT MAX(e.seq) FROM runs n CROSS JOIN events e ON e.run_id=n.id
 		 WHERE n.goal_id=t.goal_id AND n.task_id=t.id AND e.kind='note'
 		 AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.maestro') END='limit reached'),0) AS limit_seq,
 		COALESCE((SELECT MAX(seq) FROM events WHERE run_id=h.id),0) AS last_seq,
 		COALESCE(h.id,0) AS run_id,COALESCE(h.finished_at,h.started_at,'') AS run_at,
-		CASE WHEN ? THEN `+noTaskCommandSQL+` ELSE 1 END AS no_command
+		CASE WHEN ? AND h.status='succeeded' AND COALESCE(h.result,'')<>'' THEN ` + noTaskCommandSQL + ` ELSE 1 END AS no_command
 		FROM tasks t LEFT JOIN runs h ON h.id=(SELECT MAX(r.id) FROM runs r
 		 WHERE goal_id=t.goal_id AND task_id=t.id AND stage='maestro' AND NOT EXISTS(SELECT 1 FROM events c WHERE c.run_id=r.id AND c.kind='note'
  AND CASE WHEN json_valid(c.payload) THEN json_extract(c.payload,'$.maestro_trigger.kind') END='consult'))
 		WHERE (?='' OR t.goal_id=?))
 		SELECT goal_id,id,result,limit_seq,last_seq,run_id,no_command,
 		CASE WHEN limit_seq>last_seq THEN COALESCE((SELECT at FROM events WHERE seq=limit_seq),'') ELSE run_at END
-		FROM notices ORDER BY goal_id,id`, human, goalID, goalID)
+		FROM notices ORDER BY goal_id,id`
+
+func (s *Store) maestroNotices(ctx context.Context, goalID string, human bool) ([]MaestroNotice, error) {
+	rows, err := s.db.QueryContext(ctx, maestroNoticesSQL, human, goalID, goalID)
 	if err != nil {
 		return nil, fmt.Errorf("query maestro notices: %w", err)
 	}
@@ -120,7 +122,7 @@ func (s *Store) MaestroHandedOver(ctx context.Context, blocking Run) (bool, erro
  SELECT r.* FROM runs r WHERE goal_id=? AND task_id=? AND stage='maestro' AND id>? AND NOT EXISTS(SELECT 1 FROM events c WHERE c.run_id=r.id AND c.kind='note'
  AND CASE WHEN json_valid(c.payload) THEN json_extract(c.payload,'$.maestro_trigger.kind') END='consult'))
  SELECT EXISTS(SELECT 1 FROM later h WHERE `+maestroHumanEscalate+`)
- OR EXISTS(SELECT 1 FROM events e JOIN runs r ON r.id=e.run_id
+ OR EXISTS(SELECT 1 FROM runs r CROSS JOIN events e ON e.run_id=r.id
  WHERE r.goal_id=? AND r.task_id=? AND r.id>=? AND e.kind='note'
  AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.maestro') END='limit reached')`,
 		blocking.GoalID, blocking.TaskID, blocking.ID, blocking.GoalID, blocking.TaskID, blocking.ID).Scan(&handed)
