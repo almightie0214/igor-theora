@@ -20,6 +20,8 @@ func TestGoalUpdate(t *testing.T) {
 	}{
 		{"GoalUpdateChangesSpecs", checkGoalUpdateChangesSpecs},
 		{"GoalUpdateAddsPrerequisiteToOpenTask", checkGoalUpdateAddsPrerequisiteToOpenTask},
+		{"GoalUpdateDropsPrerequisite", checkGoalUpdateDropsPrerequisite},
+		{"GoalUpdateDropFailures", checkGoalUpdateDropFailures},
 		{"GoalUpdateAddsTask", checkGoalUpdateAddsTask},
 		{"GoalUpdateAddsGoalReview", checkGoalUpdateAddsGoalReview},
 		{"TaskBriefAndAllowedUpdates", checkTaskBriefAndAllowedUpdates},
@@ -171,7 +173,7 @@ func checkGoalUpdateAddsPrerequisiteToOpenTask(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(before, after) {
 				t.Fatalf("update changed lifecycle/reason: before=%+v after=%+v err=%v", before, after, err)
 			}
-			checkPrerequisiteAction(t, s, run, "p")
+			checkPrerequisiteAction(t, s, run, []string{"a"}, []string{"a", "p"})
 			t.Run("unchanged", func(t *testing.T) {
 				snapshot := goalUpdateSnapshot(t, s)
 				if count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"b","add_deps":["p"]}]}`), "human"); err != nil || count != 0 || snapshot != goalUpdateSnapshot(t, s) {
@@ -493,6 +495,10 @@ func checkGoalPatchRefusals(t *testing.T) {
 		{"empty touches", `{"update":[{"id":"a","touches":[]}]}`, "touches_required", "$.update[0].touches"},
 		{"scope containment", `{"update":[{"id":"a","allowed":["docs/"]}]}`, "touches_outside_allowed", "$.update[0].touches[0]"},
 		{"deps format", `{"update":[{"id":"b","add_deps":["g/a"]}]}`, "deps_format", "$.update[0].add_deps[0]"},
+		{"drop format", `{"update":[{"id":"b","drop_deps":["g/a"]}]}`, "deps_format", "$.update[0].drop_deps[0]"},
+		{"drop type", `{"update":[{"id":"b","drop_deps":"a"}]}`, "json_type", "$.update[0].drop_deps"},
+		{"drop null", `{"update":[{"id":"b","drop_deps":null}]}`, "json_type", "$.update[0].drop_deps"},
+		{"add drop overlap", `{"update":[{"id":"b","add_deps":["a"],"drop_deps":["a"]}]}`, "deps_format", "$.update[0].drop_deps[0]"},
 		{"deps state", `{"add":[{"id":"c","title":"c","spec":"s","touches":["core/"]}],"update":[{"id":"a","add_deps":["c"]}]}`, "deps_changed", "$.update[0].add_deps"},
 		{"review deps", `{"update":[{"id":"goal-review","add_deps":["other/t"]}]}`, "deps_changed", "$.update[0].add_deps"},
 		{"missing cross", `{"update":[{"id":"b","add_deps":["other/t"]}]}`, "missing_dependency", "$.update[0].add_deps[0]"},
@@ -657,7 +663,7 @@ func checkPrerequisiteReady(t *testing.T, s *Store, ref graph.TaskRef, want bool
 	}
 }
 
-func checkPrerequisiteAction(t *testing.T, s *Store, run int64, dep string) {
+func checkPrerequisiteAction(t *testing.T, s *Store, run int64, before, after []string) {
 	events, err := s.Events(context.Background(), run)
 	if err != nil || len(events) != 1 || events[0].Kind != "note" {
 		t.Fatalf("prerequisite action: %+v %v", events, err)
@@ -666,14 +672,14 @@ func checkPrerequisiteAction(t *testing.T, s *Store, run int64, dep string) {
 		Action struct {
 			By, Action string
 			Changed    struct{ Task struct{ Deps []string } }
-			Before     map[string]any
+			Before     struct{ Task struct{ Deps []string } }
 		} `json:"operator_action"`
 	}
-	if err := json.Unmarshal([]byte(events[0].Payload), &note); err != nil || note.Action.Action != "update_goal" || note.Action.By != "human" || !reflect.DeepEqual(note.Action.Changed.Task.Deps, []string{dep}) {
+	if err := json.Unmarshal([]byte(events[0].Payload), &note); err != nil || note.Action.Action != "update_goal" || note.Action.By != "human" || note.Action.Changed.Task.Deps == nil || !samePrefixes(note.Action.Changed.Task.Deps, after) {
 		t.Fatalf("changed.task.deps: %s %v", events[0].Payload, err)
 	}
-	if note.Action.Before == nil || len(note.Action.Before) != 0 {
-		t.Fatalf("prerequisite-only before must be an empty object: %s", events[0].Payload)
+	if note.Action.Before.Task.Deps == nil || !samePrefixes(note.Action.Before.Task.Deps, before) {
+		t.Fatalf("before.task.deps: %s; want %v", events[0].Payload, before)
 	}
 }
 

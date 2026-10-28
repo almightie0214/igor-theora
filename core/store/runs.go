@@ -219,10 +219,10 @@ func (s *Store) runs(ctx context.Context, where string, args ...any) ([]Run, err
 
 // SQLite materializes the CTE, so callers name only the columns they read.
 func attributedRunsSQL(columns string) string {
-	return `WITH RECURSIVE run_owners(id,goal_id,task_id) AS (
-	SELECT r.id,r.goal_id,r.task_id FROM runs r LEFT JOIN runs p ON p.id=r.parent_run WHERE p.id IS NULL
+	return `WITH RECURSIVE run_owners(id,goal_id,task_id,owner_id) AS (
+	SELECT r.id,r.goal_id,r.task_id,r.id FROM runs r LEFT JOIN runs p ON p.id=r.parent_run WHERE p.id IS NULL
 	UNION ALL
-	SELECT r.id,p.goal_id,p.task_id FROM runs r JOIN run_owners p ON p.id=r.parent_run
+	SELECT r.id,p.goal_id,p.task_id,p.owner_id FROM runs r JOIN run_owners p ON p.id=r.parent_run
 ), attributed_runs AS (
 	SELECT p.goal_id,p.task_id, ` + columns + `
 	FROM runs r JOIN run_owners p ON p.id=r.id

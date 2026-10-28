@@ -63,12 +63,18 @@ func caseDesignDraftWidth(t *testing.T) {
 		name, result string
 	}{
 		{"single", "saved revision 1: sample tasks 1 edges 0\nwidth: tasks 1 chain 1 start 1 review-deps 0"},
+		{"registered", "saved revision 1: sample tasks 1 edges 0\nwidth: tasks 1 chain 1 start 1 review-deps 0\nwarning: Goal sample is already registered; registering this draft updates it (omitted Tasks and deps stay; a nonempty deps list replaces that Task's deps)"},
 		{"chain", "saved revision 1: sample tasks 3 edges 2\nwarning: width: tasks 3 chain 3 start 1 review-deps 0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newDesignFixture(t, nil)
 			turn := queueDesign(t, f, 0, "save sample")
 			goal := draftGoal("sample")
+			if tc.name == "registered" {
+				g, tasks, edges, err := graph.ParseGoalSpec([]byte(briefJSON(goal)))
+				designOK(t, err)
+				designOK(t, f.db.AddGoal(f.ctx, g, tasks, edges))
+			}
 			if tc.name == "chain" {
 				tasks := goal["tasks"].([]any)
 				for _, link := range []struct{ id, dep string }{{"second", "build"}, {"third", "second"}} {
