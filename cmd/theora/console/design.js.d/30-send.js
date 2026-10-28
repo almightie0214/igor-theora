@@ -54,14 +54,15 @@
    const result=await post('/design/stop',target);
    if(result.status===200&&active())stopTarget=target;
    else if(active()){fileError=result.error;paintFiles();}
-   if(result.status===200&&active()&&stream?.chat===chat&&stream.turn===turn.id){stream.done=true;stream.source?.close();stream.items.clear();stream.node.querySelector('.design-stream-items').replaceChildren();streamStatus(stream,t('생성 정지 · 저장 상태 확인 중'));}
+   if(result.status===200&&active()&&stream?.chat===chat&&stream.turn===turn.id){stream.done=true;stream.source?.close();stream.items.clear();stream.node.querySelector('.design-stream-items').replaceChildren();placeStream(stream);streamStatus(stream,t('생성 정지 · 저장 상태 확인 중'));}
    if(active()&&currentChat())await reload();
   }catch(error){fail(error);}
   finally{if(active()){stopping=false;paintSend();}}
  }
  function paintLocal() {
   const node=document.querySelector('.design-local-messages');if(!node)return;
-  const focus=document.activeElement?.closest?.('[data-local]')?.dataset.local;
+  const active=document.activeElement,focus=active?.closest?.('[data-local]')?.dataset.local;
+  const action=active?.closest?.('[data-copy-body]')?'[data-copy-body]':active?.closest?.('[data-local-photo]')?`[data-local-photo="${active.closest('[data-local-photo]').dataset.localPhoto}"]`:active?.closest?.('[data-local-action]')?'[data-local-action]':'[tabindex]';
   changeReading(()=>{
    put(node,localRequests().map(localBubble).join(''));
    for(const row of node.querySelectorAll('[data-local]')) {
@@ -75,7 +76,10 @@
     const r=requests.get(button.dataset.localAction);button.disabled=sending||!!data?.chat.pending_choice;
     button.onclick=()=>r.state==='rejected'?restoreRequest(r,true).catch(fail):transmit(r);
    }
-   if(focus&&bodyShown())(node.querySelector('[data-local="'+focus+'"]')?.querySelector('button,[tabindex]')||editor?.input)?.focus({preventScroll:true});
+   if(focus&&bodyShown()) {
+    const row=node.querySelector('[data-local="'+focus+'"]');
+    (row?.querySelector(action)||row?.querySelector('[data-local-action],[tabindex]')||row?.querySelector('[data-copy-body]')||editor?.input)?.focus({preventScroll:true});
+   }
   });
  }
  async function restoreRequest(r,explicit=false) {

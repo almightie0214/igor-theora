@@ -62,6 +62,15 @@ func caseHostShutdown(t *testing.T) {
 				}
 			}()
 			hostCall(t, model.calls)
+			var released sync.Once
+			release := func() {}
+			// Ready가 host를 깨워도 미결정 입력의 종료 신호보다 교체가 앞서지 않게 한다.
+			if tc.pending && !tc.decided {
+				worker := h.projects[strings.ToLower(entry.Path)].engine
+				worker.LockSwitch()
+				release = func() { released.Do(worker.UnlockSwitch) }
+			}
+			defer release()
 			writeTestFile(t, h.binary+".new", "pending image")
 			if tc.pending {
 				h.replace.project(strings.ToLower(entry.Path)).Ready("next")
@@ -76,6 +85,7 @@ func caseHostShutdown(t *testing.T) {
 			case <-contractContext(t).Done():
 				t.Fatal("host worker was not cancelled")
 			}
+			release()
 			if tc.decided && !tc.keepCandidate {
 				hostSendShutdown(t, tc.signal, cancel)
 			}

@@ -171,7 +171,7 @@
  }
  function renderQueue() {
   const root=document.querySelector('.design-layout');if(!root)return;
-  changeReading(()=>{const focusFold=focusFoldKey();put(root.querySelector('.design-messages'),thread(data,engineState,settings?.assistant,chatSource).messages);applyFolds(root,focusFold);mountProgress(root,engineState,progressValid);paintQueue(root);mountChoice(root);mountStream(root);});
+  changeReading(()=>{const focusFold=focusFoldKey();put(root.querySelector('.design-messages'),thread(data,engineState,settings?.assistant,chatSource).messages);mountProgress(root,engineState,progressValid);paintQueue(root);mountChoice(root);mountStream(root);applyFolds(root,focusFold);});
  }
  async function editQueue(turn) {
   const e=editor,change=e.change,oldFiles=files;
