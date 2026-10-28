@@ -301,7 +301,7 @@ func checkStoreDesignChatSnapshot(t *testing.T) {
 	nextRun := fieldRun(t, writer, "design", "", true)
 	claimed, err := writer.ClaimDesignQueue(ctx, d.ChatID, queued.ID, queued.EditVersion, nextRun, at)
 	designError(t, err, nil)
-	designError(t, writer.CompactDesignChat(ctx, d.ChatID, "checkpoint", nil, true, at), nil)
+	designError(t, writer.CompactDesignChat(ctx, d.ChatID, "checkpoint", nil, true, 0, at), nil)
 	wantChat, _ := readDesignChat(t, writer, d.ChatID)
 	wantTurns, err := writer.DesignDeliveries(ctx, d.ChatID)
 	designError(t, err, nil)
