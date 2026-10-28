@@ -39,6 +39,9 @@ func caseGoalAddIsAllOrNothing(t *testing.T) {
 	if code != 1 || err != nil || len(tasks) != 3 || tasks[0].ID != "goal-review" || tasks[1].Status != graph.ReadyStatus || tasks[2].Status != graph.Pending || strings.Contains(stderr, "width:") {
 		t.Fatalf("duplicate/atomic graph: %d %v %v; %s", code, tasks, err, stderr)
 	}
+	t.Run("console registration", func(t *testing.T) {
+		checkConsoleGoalAdd(t, readFileString(t, path), tasks)
+	})
 	t.Run("independent tasks", func(t *testing.T) {
 		writeTestFile(t, path, `{"id":"wide","title":"goal","spec":"spec","tasks":[{"id":"t1","title":"first","spec":"spec","touches":["t1.txt"]},{"id":"t2","title":"second","spec":"spec","touches":["t2.txt"]}]}`)
 		code, _, stderr := invoke(t, dir, "goal", "add", path)
@@ -151,73 +154,59 @@ func caseGoalUpdateCommand(t *testing.T) {
 	})
 }
 
-func caseTaskAnswerOnlyForNeedsInput(t *testing.T) {
-	testHome(t)
-	for _, failure := range []graph.Failure{graph.NeedsInput, graph.GateFailed} {
-		t.Run(string(failure), func(t *testing.T) {
-			dir, s := projectStore(t)
-			ref := seedTask(t, s)
-			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-			id := seedRun(t, s, "implement", 1)
-			if err := s.FinishRun(context.Background(), id, "failed", failure, `{}`, store.Usage{}, time.Now()); err != nil {
-				t.Fatal(err)
-			}
-			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: failure, Question: "Choose?", MaxAttempts: 1})
-			code, _, stderr := invoke(t, dir, "task", "answer", "g/t", "Option A")
-			task, err := s.Task(context.Background(), ref)
-			if err != nil {
-				t.Fatal(err)
-			}
-			events, err := s.Events(context.Background(), id)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if failure != graph.NeedsInput {
-				if code != 1 || task.Status != graph.Blocked || len(events) != 0 {
-					t.Fatalf("invalid answer accepted: %d %s %+v %v", code, stderr, task, events)
-				}
-				return
-			}
-			if code != 0 || task.Status != graph.ReadyStatus || task.Attempt != 1 || len(events) != 1 {
-				t.Fatalf("answer: %d %s %+v %v", code, stderr, task, events)
-			}
-			var payload map[string]map[string]string
-			if err := json.Unmarshal([]byte(events[0].Payload), &payload); err != nil || payload["operator_answer"]["Question"] != "Choose?" || payload["operator_answer"]["Answer"] != "Option A" {
-				t.Fatalf("operator answer schema: %s %v", events[0].Payload, err)
-			}
-		})
-	}
-}
-
 func caseTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
 	testHome(t)
-	for _, command := range []string{"answer", "retry"} {
-		t.Run(command, func(t *testing.T) {
+	for _, tc := range []struct {
+		command string
+		failure graph.Failure
+		attempt int
+	}{
+		{"answer", graph.NeedsInput, 1},
+		{"answer", graph.GateFailed, 1},
+		{"retry", graph.NeedsInput, 0},
+	} {
+		t.Run(tc.command+"/"+string(tc.failure), func(t *testing.T) {
 			dir, s := projectStore(t)
 			ref := seedTask(t, s)
 			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 			id := seedRun(t, s, "implement", 1)
-			if err := s.FinishRun(context.Background(), id, "failed", graph.NeedsInput, `{}`, store.Usage{}, time.Now()); err != nil {
+			if err := s.FinishRun(context.Background(), id, "failed", tc.failure, `{}`, store.Usage{}, time.Now()); err != nil {
 				t.Fatal(err)
 			}
-			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Choose?", MaxAttempts: 1})
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: tc.failure, Question: "Choose?", MaxAttempts: 1})
 			path := filepath.Join(dir, ".theora", "data", "task.lock")
 			writeTestFile(t, path, "unused\n")
-			args := []string{"task", command, "g/t"}
-			if command == "answer" {
+			args := []string{"task", tc.command, "g/t"}
+			if tc.command == "answer" {
 				args = append(args, "Option A")
 			}
 			code, _, stderr := invoke(t, dir, args...)
+			if tc.failure != graph.NeedsInput {
+				task, err := s.Task(context.Background(), ref)
+				events, eventErr := s.Events(context.Background(), id)
+				if err != nil || eventErr != nil || code != 1 || task.Status != graph.Blocked || len(events) != 0 {
+					t.Fatalf("invalid answer accepted: %d %s %+v %v; %v %v", code, stderr, task, events, err, eventErr)
+				}
+				return
+			}
 			t.Run("successful transition", func(t *testing.T) {
 				task, err := s.Task(context.Background(), ref)
-				if code != 0 || stderr != "" || err != nil || task.Status != graph.ReadyStatus {
+				if code != 0 || stderr != "" || err != nil || task.Status != graph.ReadyStatus || task.Attempt != tc.attempt {
 					t.Fatalf("task command: %d %s %+v %v", code, stderr, task, err)
 				}
 			})
-			events, err := s.Events(context.Background(), id)
-			if err != nil || len(events) != 1 || !strings.Contains(events[0].Payload, `"by":"human"`) {
-				t.Fatalf("operator note: %+v %v", events, err)
-			}
+			t.Run("operator note", func(t *testing.T) {
+				events, err := s.Events(context.Background(), id)
+				if err != nil || len(events) != 1 || !strings.Contains(events[0].Payload, `"by":"human"`) {
+					t.Fatalf("operator note: %+v %v", events, err)
+				}
+				if tc.command == "answer" {
+					var payload map[string]map[string]string
+					if err := json.Unmarshal([]byte(events[0].Payload), &payload); err != nil || payload["operator_answer"]["Question"] != "Choose?" || payload["operator_answer"]["Answer"] != "Option A" {
+						t.Fatalf("operator answer schema: %s %v", events[0].Payload, err)
+					}
+				}
+			})
 			data, err := os.ReadFile(path)
 			if err != nil || string(data) != "unused\n" {
 				t.Fatalf("unused file changed: %q %v", data, err)
@@ -226,7 +215,7 @@ func caseTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
 			if code != 1 || !strings.Contains(stderr, "task transition not allowed") {
 				t.Fatalf("second command: %d %s", code, stderr)
 			}
-			events, err = s.Events(context.Background(), id)
+			events, err := s.Events(context.Background(), id)
 			if err != nil || len(events) != 1 {
 				t.Fatalf("refusal left a note: %+v %v", events, err)
 			}

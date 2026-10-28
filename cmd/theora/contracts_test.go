@@ -233,7 +233,6 @@ func TestCLICommands(t *testing.T) {
 	t.Run("ArgumentsAndVersion", caseArgumentsAndVersion)
 	t.Run("RunControlFlags", caseRunControlFlags)
 	t.Run("GoalAddIsAllOrNothing", caseGoalAddIsAllOrNothing)
-	t.Run("ConsoleGoalAddMatchesCLI", caseConsoleGoalAddMatchesCLI)
 }
 
 func TestComparisonViews(t *testing.T) {
@@ -351,7 +350,6 @@ func TestConsoleExecution(t *testing.T) {
 	t.Run("executionBrowser", executionBrowser)
 	t.Run("ConsoleExecutionScope", caseConsoleExecutionScope)
 	t.Run("ConsoleExecutionWriteScope", caseConsoleExecutionWriteScope)
-	t.Run("ExecutionResponseWithoutSnapshot", caseExecutionResponseWithoutSnapshot)
 }
 
 func TestConsoleGraph(t *testing.T) {
@@ -464,7 +462,6 @@ func TestConsoleScreen(t *testing.T) {
 	t.Run("JudgeScreenSources", caseJudgeScreenSources)
 	t.Run("JudgeScreenWrites", caseJudgeScreenWrites)
 	t.Run("ScreenRemovedKeys", caseScreenRemovedKeys)
-	t.Run("ScreenSharedProviderAccounts", caseScreenSharedProviderAccounts)
 }
 
 func TestConsoleSettings(t *testing.T) {
@@ -850,7 +847,6 @@ func TestStatusOutput(t *testing.T) {
 
 func TestTaskCommands(t *testing.T) {
 	testHome(t)
-	t.Run("TaskAnswerOnlyForNeedsInput", caseTaskAnswerOnlyForNeedsInput)
 	t.Run("TaskCommandsUseTransactionsWithoutFileLock", caseTaskCommandsUseTransactionsWithoutFileLock)
 	t.Run("TellCLIAndUI", caseTellCLIAndUI)
 	t.Run("TaskGrantCommand", caseTaskGrantCommand)

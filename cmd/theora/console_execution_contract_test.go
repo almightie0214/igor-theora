@@ -58,8 +58,9 @@ func caseConsoleExecutionScope(t *testing.T) {
 	checkConsoleExecutionRejections(t, h, a, b, id, log)
 	currentID := consoleProjectSources(a).Sources[0].ID
 	out := projectRequest(h, "POST", "/execution", "application/json", executionBody(currentID, "task", "start", "g/a", 0))
-	if out.Code != 200 {
-		t.Fatal(out.Code, out.Body)
+	var response consoleRow
+	if err := json.Unmarshal(out.Body.Bytes(), &response); err != nil || out.Code != 200 || response["accepted"] != true || response["snapshot"] != nil || response["generation"] == nil || response["control"] == nil {
+		t.Fatal(out.Code, out.Body, err)
 	}
 	selectedConsoleExecution(t, sa, "g/a")
 	selectedConsoleExecution(t, sb, "other/a")

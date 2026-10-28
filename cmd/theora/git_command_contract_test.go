@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"path/filepath"
 	"strings"
@@ -14,12 +15,19 @@ import (
 func issueGitCases(t *testing.T) {
 	testHome(t)
 	dir, _ := projectStore(t)
-	for _, mode := range []string{"local", "hosting", "auth-off", "read-error", "not-github"} {
+	for _, mode := range []string{"local", "hosting", "auth-off", "read-error", "upstream-error", "gh-absent", "not-github"} {
 		t.Run(mode, func(t *testing.T) {
 			service := issueService(dir, nil)
 			host := &issueHost{}
 			service.host = host
 			service.checkGh = func(context.Context, string) error {
+				if mode == "gh-absent" {
+					_, err := gitops.Executable("theora-absent-gh-fixture")
+					if err == nil {
+						t.Error("missing command fixture unexpectedly exists")
+					}
+					return err
+				}
 				if mode == "auth-off" {
 					return errors.New("not logged in")
 				}
@@ -33,13 +41,16 @@ func issueGitCases(t *testing.T) {
 					return nil, errors.New("Git open failed")
 				}
 				repo := readStub{exists: mode != "local"}
+				if mode == "upstream-error" {
+					repo.err = errors.New("injected upstream read error")
+				}
 				if mode == "not-github" {
 					repo.githubErr = errors.New("local upstream")
 				}
 				return repo, nil
 			}
 			got, err := service.hosting(contractContext(t))
-			if (err != nil) != (mode == "read-error") || (got == host) != (mode == "hosting") {
+			if (err != nil) != (mode == "read-error" || mode == "upstream-error") || (got == host) != (mode == "hosting") {
 				t.Fatal(got, err)
 			}
 			if mode == "not-github" {
