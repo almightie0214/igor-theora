@@ -13,6 +13,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
+type Question struct {
+	Question string `json:"question"`
+	Context  string `json:"context,omitempty"`
+}
+
 func (l *loop) finishSubmit(ctx context.Context, call codex.Item) (bool, string, error) {
 	var value Submit
 	err := decodeArguments(call.Arguments, &value)
