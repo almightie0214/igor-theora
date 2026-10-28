@@ -480,7 +480,12 @@ func (a designActions) SaveDraft(design string, raw json.RawMessage) (string, er
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("saved revision %d: %s tasks %d edges %d%s", revision, goal.ID, len(tasks), len(edges), warnings), nil
+	width := graph.GraphWidth(goal.ID, tasks, edges)
+	line := width.String()
+	if width.Warn() {
+		line = "warning: " + line
+	}
+	return fmt.Sprintf("saved revision %d: %s tasks %d edges %d\n%s%s", revision, goal.ID, len(tasks), len(edges), line, warnings), nil
 }
 
 func (e *Engine) designWarnings(ctx context.Context, chat int64, goal graph.Goal, edges []graph.Edge) (string, error) {

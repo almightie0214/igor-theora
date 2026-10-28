@@ -98,6 +98,12 @@ func addGoalFromGit(ctx context.Context, s *store.Store, path, project string, i
 			injected = addresses[0]
 		}
 		connectProjectWake(project, injected)
+		width := graph.GraphWidth(goal.ID, tasks, edges)
+		prefix := ""
+		if width.Warn() {
+			prefix = "WARN "
+		}
+		fmt.Fprintf(stderr, "%sGoal %s %s\n", prefix, goal.ID, width.String())
 	}
 	return resultCode(err), err
 }

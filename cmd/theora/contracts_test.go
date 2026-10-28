@@ -232,6 +232,8 @@ func TestCLICommands(t *testing.T) {
 	testHome(t)
 	t.Run("ArgumentsAndVersion", caseArgumentsAndVersion)
 	t.Run("RunControlFlags", caseRunControlFlags)
+	t.Run("GoalAddIsAllOrNothing", caseGoalAddIsAllOrNothing)
+	t.Run("ConsoleGoalAddMatchesCLI", caseConsoleGoalAddMatchesCLI)
 }
 
 func TestComparisonViews(t *testing.T) {
@@ -604,11 +606,9 @@ func TestGoalCommands(t *testing.T) {
 	t.Run("GoalShowPrintsCard", caseGoalShowPrintsCard)
 	t.Run("GoalShowReadOnly", caseGoalShowReadOnly)
 	t.Run("hosting", issueGitCases)
-	t.Run("GoalAddIsAllOrNothing", caseGoalAddIsAllOrNothing)
 	t.Run("GoalUpdateCommand", caseGoalUpdateCommand)
 	t.Run("GoalCloseMarksRemainingTasks", caseGoalCloseMarksRemainingTasks)
 	t.Run("GoalAddIssueFailureKeepsGoal", caseGoalAddIssueFailureKeepsGoal)
-	t.Run("ConsoleGoalAddMatchesCLI", caseConsoleGoalAddMatchesCLI)
 	t.Run("GoalRevertButton", caseGoalRevertButton)
 	t.Run("GoalRevertRequests", caseGoalRevertRequests)
 }
