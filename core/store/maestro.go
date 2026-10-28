@@ -35,14 +35,17 @@ func (s *Store) Tell(ctx context.Context, ref graph.TaskRef, text, by string) (e
 	var runID int64
 	err = tx.QueryRowContext(ctx, "SELECT id FROM runs WHERE goal_id=? AND task_id=? ORDER BY id DESC LIMIT 1", ref.GoalID, ref.ID).Scan(&runID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return ErrTellNotStarted
-	}
-	if err != nil {
-		return fmt.Errorf("read tell run: %w", err)
-	}
-	message := map[string]any{"operator_message": map[string]string{"by": by, "text": text}}
-	if err := appendNote(ctx, tx, runID, message, time.Now()); err != nil {
-		return err
+		if err := tellBeforeRun(ctx, tx, ref.GoalID, ref.ID, text, time.Now()); err != nil {
+			return err
+		}
+	} else {
+		if err != nil {
+			return fmt.Errorf("read tell run: %w", err)
+		}
+		message := map[string]any{"operator_message": map[string]string{"by": by, "text": text}}
+		if err := appendNote(ctx, tx, runID, message, time.Now()); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit tell: %w", err)

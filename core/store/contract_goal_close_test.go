@@ -171,7 +171,7 @@ func goalUpdateSnapshotForClose(t *testing.T, s *Store) []graph.Task {
 func checkClosedTasks(t *testing.T, before, after []graph.Task) {
 	for i, task := range before {
 		if task.Status != graph.Done {
-			task.Status, task.BlockedReason = graph.Blocked, "closed: replaced"
+			task.Status, task.BlockedReason, task.PauseReason = graph.Blocked, "closed: replaced", ""
 		}
 		if !reflect.DeepEqual(task, after[i]) {
 			t.Fatalf("task changed unexpectedly: %+v want %+v", after[i], task)

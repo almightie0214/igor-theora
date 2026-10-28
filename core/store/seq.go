@@ -170,7 +170,11 @@ func (s *Store) GoalBySeq(ctx context.Context, seq int) (graph.Goal, error) {
 }
 
 func (s *Store) TaskBySeq(ctx context.Context, seq int) (graph.Task, error) {
-	return scanTask(s.db.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE seq=?", seq))
+	columns, err := s.taskReadColumns()
+	if err != nil {
+		return graph.Task{}, err
+	}
+	return scanTask(s.db.QueryRowContext(ctx, "SELECT "+columns+" FROM tasks WHERE seq=?", seq))
 }
 
 func scanGoal(row interface{ Scan(...any) error }) (graph.Goal, error) {

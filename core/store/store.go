@@ -17,8 +17,9 @@ import (
 var schema string
 
 type Store struct {
-	db      *sql.DB
-	changes *changes
+	db                *sql.DB
+	changes           *changes
+	pauseReasonAbsent bool
 }
 
 var (
@@ -48,7 +49,7 @@ func Open(path string) (*Store, error) {
 		addCachedColumn,
 		func(db *sql.DB) error { return addRunModelColumn(db, fillRunModelColumn) },
 		rebuildRuns, rebuildEdges, rebuildJudgeUsage,
-		ensureDisplayColumns, addTaskAllowedColumn, addTaskMetadataColumns, addGoalStoppedColumn, ensureExecutionSchema,
+		ensureDisplayColumns, addTaskAllowedColumn, addTaskMetadataColumns, addGoalStoppedColumn, ensureExecutionSchema, ensurePauseReason,
 		addAssistantKind, addDesignTask, addRetroTask, addLanesTask, fillNullSeq, ensureModelUsage,
 		addRunCacheColumn, ensureCacheTrigger,
 	} {

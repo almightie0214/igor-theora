@@ -776,6 +776,24 @@ func TestSettingsReload(t *testing.T) {
 			}
 		}
 	})
+	t.Run("HumanWait", func(t *testing.T) {
+		r, _ := settingsFile(t)
+		for _, tc := range []struct {
+			data string
+			want time.Duration
+			bad  bool
+		}{
+			{`{}`, 20 * time.Minute, false},
+			{`{"limits":{"human_wait":"45m"}}`, 45 * time.Minute, false},
+			{`{"limits":{"human_wait":"0s"}}`, 45 * time.Minute, true},
+		} {
+			putSettings(t, r, tc.data)
+			s, _, err := r.reload(context.Background())
+			if (err != nil) != tc.bad || s.Limits.HumanWait != tc.want || r.current.Limits.HumanWait != tc.want {
+				t.Fatalf("human wait=%v current=%v error=%v", s.Limits.HumanWait, r.current.Limits.HumanWait, err)
+			}
+		}
+	})
 	t.Run("SettingsReloadFileVersions", caseSettingsReloadFileVersions)
 	t.Run("JudgeSnapshot", caseSettingsReloadJudge)
 	t.Run("SettingsReloadInvalidJSON", caseSettingsReloadInvalidJSON)

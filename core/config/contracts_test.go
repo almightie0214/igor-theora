@@ -21,6 +21,7 @@ func TestConfigParsing(t *testing.T) {
 		{"ProjectPathLocation", checkProjectPathLocation},
 		{"ConfigMissingKeysAndInvalidValues", checkConfigMissingKeysAndInvalidValues},
 		{"RunIdleTimeout", checkConfigRunIdleTimeout},
+		{"HumanWait", checkConfigHumanWait},
 		{"RemovedProjectKey", checkRemovedProjectKey},
 		{"RemovedRoleKey", checkRemovedRoleKey},
 		{"ParseGate", checkParseGate},
@@ -277,7 +278,7 @@ func TestConfigWrites(t *testing.T) {
 		{"SaveLimitsInvalidLeavesFile", func(t *testing.T) {
 			path, unchanged := assistantFile(t)
 			for _, limits := range [][2]int{{0, 80}, {17, 80}, {3, 49}, {3, 96}} {
-				if err := SaveLimits(path, limits[0], limits[1], "30m"); err == nil {
+				if err := SaveLimits(path, limits[0], limits[1], "30m", "20m"); err == nil {
 					t.Fatalf("accepted invalid limits %v", limits)
 				}
 				if got := assistantData(t, path); string(got) != string(unchanged) {
@@ -285,11 +286,17 @@ func TestConfigWrites(t *testing.T) {
 				}
 			}
 			for _, idle := range []string{"", "0", "0s", "-1s", "invalid", "999999999999999999999h"} {
-				if err := SaveLimits(path, 3, 80, idle); err == nil {
+				if err := SaveLimits(path, 3, 80, idle, "20m"); err == nil {
 					t.Fatalf("accepted invalid idle duration %q", idle)
 				}
 				if got := assistantData(t, path); string(got) != string(unchanged) {
 					t.Fatalf("invalid idle duration %q changed file: %s", idle, got)
+				}
+				if err := SaveLimits(path, 3, 80, "30m", idle); err == nil {
+					t.Fatalf("accepted invalid human wait duration %q", idle)
+				}
+				if got := assistantData(t, path); string(got) != string(unchanged) {
+					t.Fatalf("invalid human wait duration %q changed file: %s", idle, got)
 				}
 			}
 		}},
@@ -602,7 +609,7 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := Default(root, roles)
-		if err != nil || !reflect.DeepEqual(got, want) || got.Limits.CompactionPercent != 50 {
+		if err != nil || !reflect.DeepEqual(got, want) || got.Limits.CompactionPercent != 50 || got.Limits.HumanWait != Duration(20*time.Minute) {
 			t.Fatalf("defaults for %s = %#v, %v", data, got, err)
 		}
 	}
@@ -708,7 +715,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "theora.json")
 	original := []byte(`{
  "roles": { "implementer": {"provider":"codex","model":"custom","effort":"high"} },
- "limits": { "max_parallel_tasks":2, "compaction_percent": 50, "max_attempts": 7, "max_run_duration": "37s" },
+ "limits": { "max_parallel_tasks":2, "compaction_percent": 50, "max_attempts": 7, "max_run_duration": "37s", "human_wait": "11m" },
  "tools": { "run_idle_timeout": "19m" },
  "models": { "shown": ["codex:custom"] }
 }`)
@@ -719,7 +726,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	if err := os.Link(path, old); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveLimits(path, 16, 95, "1h30m"); err != nil {
+	if err := SaveLimits(path, 16, 95, "1h30m", "35m"); err != nil {
 		t.Fatal(err)
 	}
 	data := assistantData(t, path)
@@ -730,14 +737,14 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 		t.Fatalf("non-atomic replacement: %s %v", prior, err)
 	}
 	cfg, err := Parse(path, assistantData(t, path))
-	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{16, 95} || time.Duration(cfg.Tools.RunIdleTimeout) != 90*time.Minute {
+	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{16, 95} || [2]Duration{cfg.Tools.RunIdleTimeout, cfg.Limits.HumanWait} != [2]Duration{Duration(90 * time.Minute), Duration(35 * time.Minute)} {
 		t.Fatal(cfg, err)
 	}
-	if err := SaveLimits(path, 1, 50, "1ns"); err != nil {
+	if err := SaveLimits(path, 1, 50, "1ns", "1ns"); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err = Parse(path, assistantData(t, path))
-	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{1, 50} || time.Duration(cfg.Tools.RunIdleTimeout) != time.Nanosecond {
+	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{1, 50} || [2]Duration{cfg.Tools.RunIdleTimeout, cfg.Limits.HumanWait} != [2]Duration{Duration(time.Nanosecond), Duration(time.Nanosecond)} {
 		t.Fatal(cfg, err)
 	}
 	entries, err := os.ReadDir(filepath.Dir(path))
@@ -770,7 +777,7 @@ func checkLimitsRaw(t *testing.T, original, data []byte) {
 	if err := json.Unmarshal(after["limits"], &b); err != nil {
 		t.Fatal(err)
 	}
-	if len(before) != len(after) || len(a) != len(b) || string(b["max_parallel_tasks"]) != "16" || string(b["compaction_percent"]) != "95" {
+	if len(before) != len(after) || len(a) != len(b) || [3]string{string(b["max_parallel_tasks"]), string(b["compaction_percent"]), string(b["human_wait"])} != [3]string{"16", "95", `"35m"`} {
 		t.Fatal(after)
 	}
 	for _, key := range []string{"max_attempts", "max_run_duration"} {

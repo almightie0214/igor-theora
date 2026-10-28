@@ -52,13 +52,17 @@ func openReadOnly(path string, schema []string) (*Store, error) {
 	if err := checkReadSchema(db, schema); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
-	return &Store{db: db}, nil
+	found, err := columnExists(db, "tasks", "pause_reason")
+	if err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	return &Store{db: db, pauseReasonAbsent: !found}, nil
 }
 
 // Extra columns and newer CHECK values are harmless; missing read columns are not.
 var readSchema = []string{
 	"SELECT " + goalColumns + ",created_at FROM goals LIMIT 0",
-	"SELECT " + taskColumns + ",created_at,updated_at FROM tasks LIMIT 0",
+	"SELECT " + taskBaseColumns + ",created_at,updated_at FROM tasks LIMIT 0",
 	"SELECT goal_id,from_goal,from_task,to_task FROM task_edges LIMIT 0",
 	"SELECT " + runColumns + " FROM runs LIMIT 0",
 	"SELECT seq,run_id,at,kind,payload FROM events LIMIT 0",

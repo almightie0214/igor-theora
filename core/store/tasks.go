@@ -149,6 +149,9 @@ func checkNewTask(task graph.Task) error {
 	if task.Attempt != 0 {
 		return fmt.Errorf("new task attempt must be zero, got %d", task.Attempt)
 	}
+	if task.PauseReason != "" {
+		return fmt.Errorf("new task must not have a pause reason")
+	}
 	if task.BlockedReason != "" {
 		return fmt.Errorf("new task must not have a blocked reason")
 	}
@@ -180,12 +183,13 @@ func encodeTaskChecks(task graph.Task) (string, error) {
 }
 
 const goalColumns = "id,title,spec,summary,defect_of,seq,design,issue,design_published,stopped,priority"
-const taskColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,brief,allowed,compare,reverts,checks"
+const taskBaseColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,brief,allowed,compare,reverts,checks"
+const taskColumns = taskBaseColumns + ",CASE WHEN status='paused' THEN COALESCE(NULLIF(pause_reason,''),'user_stop') ELSE '' END"
 
 func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
 	var task graph.Task
 	var touches, allowed string
-	if err := row.Scan(&task.GoalID, &task.ID, &task.Title, &task.Spec, &task.Status, &task.Attempt, &task.BlockedReason, &task.MergedCommit, &touches, &task.Seq, &task.Brief, &allowed, &task.Compare, &task.Reverts, &task.ChecksRaw); err != nil {
+	if err := row.Scan(&task.GoalID, &task.ID, &task.Title, &task.Spec, &task.Status, &task.Attempt, &task.BlockedReason, &task.MergedCommit, &touches, &task.Seq, &task.Brief, &allowed, &task.Compare, &task.Reverts, &task.ChecksRaw, &task.PauseReason); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return task, fmt.Errorf("read task: %w", ErrTaskNotFound)
 		}
@@ -210,7 +214,11 @@ func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
 }
 
 func (s *Store) Task(ctx context.Context, ref graph.TaskRef) (graph.Task, error) {
-	return scanTask(s.db.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", ref.GoalID, ref.ID))
+	columns, err := s.taskReadColumns()
+	if err != nil {
+		return graph.Task{}, err
+	}
+	return scanTask(s.db.QueryRowContext(ctx, "SELECT "+columns+" FROM tasks WHERE goal_id=? AND id=?", ref.GoalID, ref.ID))
 }
 
 func (s *Store) Tasks(ctx context.Context, goalID string) ([]graph.Task, error) {
@@ -222,7 +230,11 @@ func (s *Store) RunningTasks(ctx context.Context) ([]graph.Task, error) {
 }
 
 func (s *Store) tasks(ctx context.Context, where string, arg any) ([]graph.Task, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE "+where+" ORDER BY goal_id,id", arg)
+	columns, err := s.taskReadColumns()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT "+columns+" FROM tasks WHERE "+where+" ORDER BY goal_id,id", arg)
 	if err != nil {
 		return nil, fmt.Errorf("query tasks: %w", err)
 	}
@@ -261,7 +273,7 @@ func applyTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 	if err := checkTransition(ctx, tx, task, tr); err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE tasks SET status=?,attempt=?,blocked_reason=NULLIF(?,''),merged_commit=NULLIF(?,''),updated_at=? WHERE goal_id=? AND id=?`, tr.To, tr.Attempt, tr.Reason, tr.MergedCommit, timestamp(now), task.GoalID, task.ID)
+	result, err := tx.ExecContext(ctx, `UPDATE tasks SET status=?,attempt=?,pause_reason=?,blocked_reason=NULLIF(?,''),merged_commit=NULLIF(?,''),updated_at=? WHERE goal_id=? AND id=?`, tr.To, tr.Attempt, tr.PauseReason, tr.Reason, tr.MergedCommit, timestamp(now), task.GoalID, task.ID)
 	if err := affected(result, err, "apply transition"); err != nil {
 		return err
 	}
@@ -288,6 +300,9 @@ func (s *Store) DependenciesDone(ctx context.Context, ref graph.TaskRef) (bool, 
 }
 
 func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition) error {
+	if err := checkPauseSelection(ctx, tx, task, tr); err != nil {
+		return err
+	}
 	var missing bool
 	if task.Status == graph.Pending || task.Status == graph.Blocked || task.Status == graph.Paused {
 		var err error
@@ -300,7 +315,8 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 		{Kind: graph.DependenciesDone, AllDependenciesDone: !missing},
 		{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: tr.MergedCommit},
 		{Kind: graph.ReviewPassed, Commit: tr.MergedCommit},
-		{Kind: graph.Reset}, {Kind: graph.Retry, AllDependenciesDone: !missing}, {Kind: graph.Answer},
+		{Kind: graph.Reset}, {Kind: graph.Retry, AllDependenciesDone: !missing}, {Kind: graph.Answer, AllDependenciesDone: !missing},
+		{Kind: graph.AnswerWaitExpired},
 		{Kind: graph.Close, Reason: strings.TrimPrefix(tr.Reason, "closed: ")},
 	}
 	execution, err := executionEvents(ctx, tx, task, tr, !missing)

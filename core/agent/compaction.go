@@ -161,8 +161,12 @@ func protectCompactionGroups(groups []causalGroup, items []codex.Item) {
 			latestInstructions[heading] = index
 		}
 	}
-	if latestResponse >= 0 {
-		groups[latestResponse].protected = true
+	// User messages after the latest response have not been read by a main turn.
+	// Their order survives request restoration without a separate delivery marker.
+	for index := range groups {
+		if index >= latestResponse {
+			groups[index].protected = true
+		}
 	}
 	for _, index := range latestInstructions {
 		groups[index].protected = true
