@@ -10,9 +10,9 @@ Theora는 신뢰하는 저장소에만 쓴다. 파일 도구의 루트 경계와
 
 Theora는 사용자의 작업 tree를 임의 수정하지 않는다. 예외는 checkout된 main의 ff-only 전진([§4.3-6-5](04-execution.md))과 project add가 대상 파일의 index를 맞추는 동작·대상 파일 commit의 원격 게시([§10](10-cli.md))이다. git stderr 원문은 오류에 싣지 않고 고정 문구와 대조한 원인 이름(config_unreadable·permission_denied·worktree_incomplete·lock_held·object_missing·not_repository·unknown, 네트워크는 auth_failed·repository_not_found·network_unreachable)만 붙인다. clone 주소도 오류에 싣지 않는다. git 실행 경계의 정본은 [§9](09-git.md)이다.
 
-**사람의 명령 승인.** 로컬 콘솔·CLI에서 사람이 argv JSON 원문을 보고 결정한 명령만 받는다. engine은 attempt worktree에서 셸 없이 그 argv를 그대로 실행하며 run_allow는 적용하지 않는다. 이 경로에서는 사람이 허용 목록이다. argv는 로그·note에 그대로 남으므로 토큰을 넣지 않으며 사람이 이를 보고 거부해야 한다. implementer의 직접 명령 정책을 바꾸는 승인이 아니다. 승인·실행 동작은 §4·§7을 따른다.
+**비서의 PC 승인.** 대화의 PC 행동은 Task 구현 명령과 별도의 정책·사람 결정 경계를 따른다 (§12.6). 착륙 확인의 명령 허용 목록도 별도로 유지한다 (§12.10).
 
-**외부 도구.** 자동 엔진의 호스팅 CLI는 `gh`(auth status, issue create·edit·comment·close)다. upstream과 `GitHubRepo` 주소 판정을 먼저 통과한 뒤 gh 탐색·인증이 성공해야 연결되며, issue 사본은 gh 기본 저장소에 쓴다(§9.5). 조회·push 주소가 다른 원격이나 로컬 origin 등 `not_github`는 gh를 확인하지 않는다. Git과 gh는 `gitops.Executable`로 탐색하며, 실행 파일이 없으면 `RefreshPath`가 레지스트리 시스템·사용자 Path에서 기존 PATH에 없는 폴더만 뒤에 더한 뒤 다시 찾는다. 실행 중 설치된 도구를 찾되 기존 명령 우선순위는 바꾸지 않는다. `gh_missing`·`gh_login`인 참가 프로젝트에만 설치·`gh auth login` 안내와 다시 확인을 제공하며, `no_upstream`·`not_github`는 안내하거나 갱신마다 재판정하지 않는다. Theora가 설치하거나 로그인을 대신하지 않는다. force push는 허용하지 않는다. 모델 CLI는 로그인에 사용하지 않는다. MCP를 설정하면 아래의 사용자 지정 command/https 연결도 있다. Task의 허용 명령과 사람의 승인 명령은 위의 별도 실행 경계다.
+**외부 도구.** 자동 엔진의 호스팅 CLI는 `gh`(auth status, issue create·edit·comment·close)다. upstream과 `GitHubRepo` 주소 판정을 먼저 통과한 뒤 gh 탐색·인증이 성공해야 연결되며, issue 사본은 gh 기본 저장소에 쓴다(§9.5). 조회·push 주소가 다른 원격이나 로컬 origin 등 `not_github`는 gh를 확인하지 않는다. Git과 gh는 `gitops.Executable`로 탐색하며, 실행 파일이 없으면 `RefreshPath`가 레지스트리 시스템·사용자 Path에서 기존 PATH에 없는 폴더만 뒤에 더한 뒤 다시 찾는다. 실행 중 설치된 도구를 찾되 기존 명령 우선순위는 바꾸지 않는다. `gh_missing`·`gh_login`인 참가 프로젝트에만 설치·`gh auth login` 안내와 다시 확인을 제공하며, `no_upstream`·`not_github`는 안내하거나 갱신마다 재판정하지 않는다. Theora가 설치하거나 로그인을 대신하지 않는다. force push는 허용하지 않는다. 모델 CLI는 로그인에 사용하지 않는다. MCP를 설정하면 아래의 사용자 지정 command/https 연결도 있다. Task 직접 명령과 비서의 PC 행동은 위의 별도 실행 경계다.
 
 근거 구현: [도구 경계](../../../core/agent/tools.go), [파일 루트](../../../core/agent/paths.go), [git 오류 분류](../../../core/gitops/git_class.go), [호스팅 CLI](../../../core/gitops/hosting.go).
 
@@ -33,7 +33,7 @@ provider 오류 본문은 구조화 비밀 필드(access/refresh/id token·api_k
 
 로그인 callback은 127.0.0.1에만 바인드하고 로그인 동안만 산다. UI도 127.0.0.1에만 바인드한다. 세션·쿠키·별도 로그인 토큰으로 원격 접근을 허용하는 서버가 아니다.
 
-UI의 쓰기는 [§18](18-console.md)의 등록된 POST 경로만 받는다. Host는 실행 포트의 `127.0.0.1:<port>`·`localhost:<port>` 또는 `.ts.net`으로 끝나는 포트 없는 이름이며, POST의 Origin이 있으면 Host와 무관하게 로컬 두 Host의 http origin을 허용하고, `.ts.net` Host에는 추가로 그 `https://<Host>`를 허용한다. `.ts.net` 이름은 Tailscale이 관리하는 DNS라 rebinding으로 loopback에 닿게 할 수 없다(§18.2). serve가 공개 인터넷 요청에만 붙이는 `Tailscale-Funnel-Request` 헤더가 있는 요청은 Host와 무관하게 403이다. 다른 origin·null·복수 Origin은 403이며 Origin이 없는 요청은 허용한다(Host 검사는 별개다). 콘솔 JSON 쓰기는 object·엄격한 필드 검사·기본 64KiB 상한을 쓴다(`/design/send`·`/design/queue/edit`·`/design/choice/answer`·`/inbox/dismiss`는 16MiB). `/settings/assistant/avatar`는 JSON 대신 이미지 원문을 받으며 상한은 1MiB다. `/settings/*`, `/design/*`, `/mcp/add`, `/mcp/delete`, `/task/approve_run`, `/compare/add`, `/run/goal`, `/retro/run`, `/execution`, `/execution/priority`, `/project/prefix`, `/project/folder`는 Sec-Fetch-Site가 있으면 same-origin/none만 받는다. 모든 POST가 이 추가 헤더 검사를 하는 것은 아니다. 쓰기 형식·경로별 계약은 §18·[§20](20-design-chat.md)·§19를 따른다. 한 프로젝트의 DB·엔진을 바꾸는 쓰기(§18.11의 대상 경로)는 `?project=<출처 id>`가 가리키는 등록 프로젝트에만 쓴다. 출처를 받지 않는 쓰기에 다른 출처를 지정하거나 모르는·반복 출처를 보내면 400이고, 지정이 없거나 현재 출처면 콘솔을 시작한 프로젝트다.
+UI의 쓰기는 [§18](18-console.md)의 등록된 POST 경로만 받는다. Host는 실행 포트의 `127.0.0.1:<port>`·`localhost:<port>` 또는 `.ts.net`으로 끝나는 포트 없는 이름이며, POST의 Origin이 있으면 Host와 무관하게 로컬 두 Host의 http origin을 허용하고, `.ts.net` Host에는 추가로 그 `https://<Host>`를 허용한다. `.ts.net` 이름은 Tailscale이 관리하는 DNS라 rebinding으로 loopback에 닿게 할 수 없다(§18.2). serve가 공개 인터넷 요청에만 붙이는 `Tailscale-Funnel-Request` 헤더가 있는 요청은 Host와 무관하게 403이다. 다른 origin·null·복수 Origin은 403이며 Origin이 없는 요청은 허용한다(Host 검사는 별개다). 콘솔 JSON 쓰기는 object·엄격한 필드 검사·기본 64KiB 상한을 쓴다(`/design/send`·`/design/queue/edit`·`/design/choice/answer`·`/inbox/dismiss`는 16MiB). `/settings/assistant/avatar`는 JSON 대신 이미지 원문을 받으며 상한은 1MiB다. `/settings/*`, `/design/*`, `/mcp/add`, `/mcp/delete`, `/compare/add`, `/run/goal`, `/retro/run`, `/execution`, `/execution/priority`, `/project/prefix`, `/project/folder`는 Sec-Fetch-Site가 있으면 same-origin/none만 받는다. 모든 POST가 이 추가 헤더 검사를 하는 것은 아니다. 쓰기 형식·경로별 계약은 §18·[§20](20-design-chat.md)·§19를 따른다. 한 프로젝트의 DB·엔진을 바꾸는 쓰기(§18.11의 대상 경로)는 `?project=<출처 id>`가 가리키는 등록 프로젝트에만 쓴다. 출처를 받지 않는 쓰기에 다른 출처를 지정하거나 모르는·반복 출처를 보내면 400이고, 지정이 없거나 현재 출처면 콘솔을 시작한 프로젝트다.
 
 민감 GET `/api/settings`, `/api/settings/models`, `/api/settings/cache`, `/api/design`와 그 하위 경로 전체, `/api/assistant/avatar`, `/api/mcp`, `/api/project/inspect`, `/api/project/folders`, `/api/push`, `/api/notices`도 Sec-Fetch-Site가 있으면 same-origin/none만 허용한다. 다른 값은 403이다. 응답의 기본값은 Cache-Control: no-store, CSP `default-src 'self'`다. 아바타 응답은 Cache-Control: no-cache로 덮고, `/visual`은 대화에서 만든 시각화의 격리를 위해 CSP를 `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:`로 덮는다. 콘솔 정적 자산은 외부 script·폰트·스타일에 의존하지 않는다. 브라우저에 외부 자격을 싣지 않고, 네트워크 조회는 서버가 한다.
 
@@ -45,7 +45,7 @@ Push 경로의 외부 앱 origin은 공통 Host·Funnel 검사를 통과한 포�
 
 ### 13.4 네트워크로 나가는 것
 
-아래는 기본 내장 연결 대상이다. 앱 수준의 고정 host 방화벽을 뜻하지는 않는다. Task의 허용 명령·사람의 승인 argv, 설정한 git remote·judge.url·MCP 서버에는 별도 목적지가 있을 수 있다. HTTP provider 클라이언트는 환경 proxy를 사용한다.
+아래는 기본 내장 연결 대상이다. 앱 수준의 고정 host 방화벽을 뜻하지는 않는다. Task 명령·비서 PC 행동, 설정한 git remote·judge.url·MCP 서버에는 별도 목적지가 있을 수 있다. HTTP provider 클라이언트는 환경 proxy를 사용한다.
 
 | 용도 | 대상과 조건 |
 | --- | --- |

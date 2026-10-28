@@ -1,6 +1,6 @@
 Object.assign(state,{inboxHidden:new Set(),setupRoles:undefined,setupHosting:[],setupFromStartup:false});
 const inboxTitle=n=>{
- const text=String(n.title||''),prefix={run_request:'🔧 ',decision:'🧭 ',engine_stopped:'🛑 '}[n.kind];
+ const text=String(n.title||''),prefix={decision:'🧭 ',engine_stopped:'🛑 '}[n.kind];
  const title=text?V.chatTitle({title:prefix&&text.startsWith(prefix)?text.slice(prefix.length):text}):'';
  if(n.kind==='maestro'&&title==='Maestro')return V.roleName('maestro');
  return n.kind==='decision'?title.replace(/^(Maestro|Designer|Implementer|Reviewer|Briefer|Curator|Retro)( 결정| 판단)/i,(_,name,suffix)=>suffix===' 결정'?t('{0} 결정',V.roleName(name.toLowerCase())):t('{0} 판단',V.roleName(name.toLowerCase()))):title;
@@ -40,7 +40,6 @@ function paintInbox() {
   const message=String(n.text||''),body=V.esc(n.kind==='landing_check'?message:message.split('\n').slice(0,2).join('\n'));
   const line=`<div class="inbox-line">${project}<span class="inbox-kind">${n.kind==='handover'?V.esc(t('{0} 분석',n.assistant_name)):n.kind==='decision'?V.esc(inboxTitle(n)):kinds[n.kind]||V.esc(n.kind)}</span><strong data-user class="inbox-title">${title}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>`;
   const text=line+(body?`<span data-user class="inbox-body">${body}</span>`:'');
-  if (n.kind==='run_request') return `<div class="inbox-item"><div class="inbox-line">${project}<span class="inbox-kind">${t("명령 승인")}</span><strong data-user class="inbox-title">${V.esc(inboxTitle(n))}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>${V.sourceBox(n.argv,true,'argv')}${n.text?V.sourceBox(n.text,true,'text'):''}<div class="dialog-actions">${[false,true].map(approve=>V.actionButton(approve?t("승인"):t("거부"),'approve-command',`class="${approve?'btn-accent':''}" data-goal="${V.esc(n.goal)}" data-task-id="${V.esc(n.task)}" data-seq="${n.seq}" data-approve="${approve}" ${source}`)).join('')}</div></div>`;
   if (n.kind==='design_ready') return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}" ${source}>${text}</button>`+V.actionButton(t("등록"),'design-register',`data-chat="${n.chat}" data-goal="${V.esc(n.goal)}" data-revision="${n.revision}" ${source}`);
   if (n.kind==='handover') return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}" ${source}>${text}</button>`;
   if (n.kind==='retro') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}" ${source}>${text}</button>`;
@@ -74,7 +73,6 @@ posted('hosting-check',{send:()=>post('/engine/wake',{}),refresh:false});
 onAction('design-open', async button=>{showInbox(false);await navigate('/design/'+button.dataset.chat+'?source='+encodeURIComponent(button.dataset.source));});
 onAction('inbox-dismiss', button=>dismissInbox([button],button));
 onAction('inbox-dismiss-all', button=>dismissInbox([...$('inbox').querySelectorAll('[data-action="inbox-dismiss"]')],button));
-posted('approve-command',{send:button=>post('/task/approve_run',{goal:button.dataset.goal,task:button.dataset.taskId,seq:Number(button.dataset.seq),approve:button.dataset.approve==='true'},button.dataset.source||'')});
 posted('design-register',{send:async button=>{
  const result=await post('/design/register',{chat:Number(button.dataset.chat),goal:button.dataset.goal,revision:Number(button.dataset.revision)},button.dataset.source);
  if(result.status!==200)throw new Error(result.error);

@@ -211,7 +211,7 @@ await move('/tasks');clear();
 }
 for(const [kind,title,want] of [
  ['decision','🧭 Maestro 결정','조율자 결정'],['maestro','Maestro','조율자'],['decision','사용자 제목','사용자 제목'],
- ['run_request','🔧 명령 승인 T-4 | ❓ 사용자 제목','명령 승인 T-4 | ❓ 사용자 제목'],['engine_stopped','🛑 엔진이 멈췄다','엔진이 멈췄다'],
+ ['engine_stopped','🛑 엔진이 멈췄다','엔진이 멈췄다'],
  ['needs_input','❓ 사용자 제목','❓ 사용자 제목'],['blocked','🔧 사용자 제목','🔧 사용자 제목'],['retro','📐 사용자 제안','📐 사용자 제안']]){
  run('screenRows({project:currentProject(),inbox:'+JSON.stringify([{kind,title,text:'내용',key:'k'}])+'})');
  assert.equal($('inbox').querySelector('.inbox-title').textContent,want);

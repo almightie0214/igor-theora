@@ -16,7 +16,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
-	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -36,20 +35,13 @@ func TestLanguageNotice(t *testing.T) {
 }
 
 func checkNoticeDelivery(t *testing.T) {
-	_, s := projectStore(t)
-	ref := seedTask(t, s)
-	consoleNeedsInput(t, s, ref, "Which?", 1)
-	newRunRequest(t, s, ref, []string{"echo", "사용자 인자"}, "사용자 사유")
 	data := consoleData{Engine: consoleRow{"state": "stopped", "stopped_at": "now", "stop_reason": "exit", "last_exit": 1, "restarts": 2}}
 	consoleSystemInbox(&data)
-	designOK(t, consoleRunRequestInbox(t.Context(), s, &data, []graph.Task{{GoalID: "g", ID: "t", Seq: 5, Title: "사용자 제목"}}, nil))
-	if len(data.Inbox) != 2 || data.Inbox[1]["title"] != "🔧 Command approval T-5 | 사용자 제목" || data.Inbox[1]["text"] != "사용자 사유" || !strings.Contains(fmt.Sprint(data.Inbox[1]["argv"]), "사용자 인자") {
-		t.Fatal("inbox lost translated labels or user content", data.Inbox)
+	if len(data.Inbox) != 1 || data.Inbox[0]["kind"] != "engine_stopped" {
+		t.Fatal("missing engine notice", data.Inbox)
 	}
 	for _, row := range data.Inbox {
-		text := fmt.Sprint(row["title"], row["text"])
-		text = strings.NewReplacer("사용자 제목", "USER", "사용자 사유", "USER").Replace(text)
-		logNoKorean(t, text)
+		logNoKorean(t, fmt.Sprint(row["title"], row["text"]))
 	}
 }
 

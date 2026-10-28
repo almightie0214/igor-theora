@@ -17,7 +17,7 @@ Task의 질문·막힘을 사람에게 보일지는 `engine.TaskHandedOver` 한 
 
 콘솔은 모든 등록 프로젝트의 `inbox`를 합쳐 보드 필터와 무관하게 보인다. 출처별 SSE base와 rows에는 시작 프로젝트뿐 아니라 외부 프로젝트의 inbox도 실으며, 행의 `project`·`project_name`으로 출처와 이름을 보인다. 같은 Goal·Task·대화 id나 사건 key가 프로젝트마다 반복될 수 있으므로 브라우저의 항목·포커스·임시 숨김 키는 `(project,key)`다. 처리·등록·대화 이동은 행의 출처로 가고, Task 상태 조회도 그 출처의 행만 사용한다.
 
-snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro 넘김·한도(`maestro`), 명령 승인(`run_request`), 자가개선(`retro`), 등록 준비 설계(`design_ready`), 비서 분석(`handover`), 엔진 정지(`engine_stopped`), 인증 중단(`auth_paused`), 전송 실패(`push_failed`), 착륙 확인(`landing_check`)과 반복 재기동 실패(`restart_failing`)·정상화(`restart_steady`) 행이 들어간다. 행은 종류에 따라 `kind`, `id`, `goal`, `task`, `seq`, `task_title`, `title`, `text`, `at`, `url`, `run`, `limit_seq`, `key`를 가진다. 대화로 이동하는 행은 `chat`을 가진다. 명령 승인 행의 `seq`는 승인 요청 사건 번호이며 `argv`도 담는다.
+snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro 넘김·한도(`maestro`), 자가개선(`retro`), 등록 준비 설계(`design_ready`), 비서 분석(`handover`), 엔진 정지(`engine_stopped`), 인증 중단(`auth_paused`), 전송 실패(`push_failed`), 착륙 확인(`landing_check`)과 반복 재기동 실패(`restart_failing`)·정상화(`restart_steady`) 행이 들어간다. 행은 종류에 따라 `kind`, `id`, `goal`, `task`, `seq`, `task_title`, `title`, `text`, `at`, `url`, `run`, `limit_seq`, `key`를 가진다. 대화로 이동하는 행은 `chat`을 가진다.
 
 종은 받은편지함을 열고 닫으며 개수는 보이는 행 수다. 개수 글자는 계속 갱신하되 0이면 숫자 배지를 숨기고, 양수이면 다시 보인다. 받은편지함과 종 밖을 누르면 닫히고 그 클릭의 원래 동작은 그대로 일어난다. Esc로 닫으면 포커스는 종으로 돌아간다. 열린 열 필터·메뉴·대화상자가 Esc를 먼저 소비하며, 받은편지함이 닫혀 있을 때 Esc는 포커스를 옮기지 않는다. 안쪽을 눌러도 닫히지 않지만 자가개선 카드의 상담 시작 창 열기와 등록 준비 설계의 대화 이동은 아래 규칙대로 닫는다. 종의 `aria-expanded`는 모든 여닫기 경로에서 열림 상태를 따른다. 여닫기는 한 함수에서 `hidden`과 `aria-expanded`를 함께 바꾸어 화면과 보조기기의 상태가 어긋나지 않게 한다.
 
@@ -26,7 +26,6 @@ snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro 넘�
 | 행 | 동작 |
 | --- | --- |
 | Task 질문·막힘·Maestro 넘김 | Task 상세로 이동한다. 예산 부족 막힘에는 예산 승인 동작도 붙는다. |
-| 명령 승인 | argv·사유와 승인·거부를 보인다. 승인 상태나 결과가 이미 있는 요청은 넣지 않는다. 미결 요청은 모든 Task를 한 번에 읽어 Task별로 나눈다. 승인은 실행 권한이므로 단순 감추기와 별개다. |
 | 인증 중단 | 계정 설정으로 이동한다. |
 | 반복 재기동 실패·정상화 | `restart-failing:<시작 시각>` 키로 실패 횟수·종료 코드·stderr 첫 줄을 보인다. 정상화되면 실패 행이 빠지고 `restart-steady:<시각>` 키의 정상화 행을 보이며 Task 실행 상태는 바꾸지 않는다. |
 | 자가개선 | 카드 전체가 받은편지함을 닫고 모델·추론 선택 창을 여는 버튼이다. `설계 시작`으로 확정해야 상담을 전송한다. |
@@ -49,7 +48,7 @@ snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro 넘�
 
 ### 19.3 감추기의 사건 키와 저장
 
-키가 이미 있는 행은 그대로 쓴다. 대표적으로 엔진 정지는 `engine-stopped:<stopped_at>`, 명령 승인은 `request:<goal>/<task>:<seq>`, 착륙 확인은 `landing-check:<goal>:<run>`이다. 착륙 확인의 수정 Goal 등록 여부나 표시 언어가 바뀌어도 같은 run은 같은 키를 유지한다. 나머지는 `kind·id·goal·task·run·text·발생값`을 NUL로 이어 sha256 앞 8바이트를 16자리 hex로 만든다.
+키가 이미 있는 행은 그대로 쓴다. 대표적으로 엔진 정지는 `engine-stopped:<stopped_at>`, 착륙 확인은 `landing-check:<goal>:<run>`이다. 착륙 확인의 수정 Goal 등록 여부나 표시 언어가 바뀌어도 같은 run은 같은 키를 유지한다. 나머지는 `kind·id·goal·task·run·text·발생값`을 NUL로 이어 sha256 앞 8바이트를 16자리 hex로 만든다.
 
 발생값은 `blocked`·`needs_input`이면 Maestro가 아닌 stage의 마지막 run id(없으면 0), 나머지는 `at`이다. Task 수정 시각은 제목·spec 편집에도 움직이고 같은 초의 재발생도 구분하지 못하므로 질문·막힘의 사건 기준으로 쓰지 않는다. Maestro run은 막힘을 다루는 관측이므로 성공·실패 모두 제외한다. 새 시도가 run을 하나도 열지 못하고 같은 사유로 다시 막히면 같은 사건으로 취급하지만 Task는 보드에 남는다.
 
@@ -70,7 +69,7 @@ snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro 넘�
 
 ### 19.5 사람의 처리
 
-질문과 명령 승인 등 사람의 결정은 콘솔 받은편지함 또는 CLI에서 처리한다. 알림을 읽거나 감추는 것은 결정이 아니다.
+Task 질문 등 사람의 결정은 콘솔 받은편지함 또는 CLI에서 처리한다. 비서의 PC 승인은 대화에서 처리한다. 알림을 읽거나 감추는 것은 결정이 아니다.
 
 ### 19.6 엔진 정지 카드
 

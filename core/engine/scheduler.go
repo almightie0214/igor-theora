@@ -72,10 +72,7 @@ func (e *Engine) schedule(ctx context.Context) error {
 		// Design turns are user-facing; the switch waits for them via readWorkersActive.
 		return e.startDesigner(ctx)
 	}
-	if err := e.admit(ctx); err != nil {
-		return err
-	}
-	return e.startApprovedRun(ctx)
+	return e.admit(ctx)
 }
 
 func (e *Engine) admit(ctx context.Context) error {

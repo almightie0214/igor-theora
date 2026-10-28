@@ -97,7 +97,7 @@ func newConsoleControlAt(ctx context.Context, home, wake string, signals *consol
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/push/subscribe", "/settings/push/unsubscribe", "/settings/push/test", "/settings/language", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/execution/priority", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/forward", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/hold", "/design/queue/now", "/design/choice/answer", "/design/choice/close", "/run/goal", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/judge/settings", "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/project/folder", "/goal/add", "/quota/refresh", "/engine/start", "/engine/wake", "/engine/stop", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/settings/push/subscribe", "/settings/push/unsubscribe", "/settings/push/test", "/settings/language", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/execution", "/execution/priority", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/forward", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/hold", "/design/queue/now", "/design/choice/answer", "/design/choice/close", "/run/goal", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/judge/settings", "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/project/folder", "/goal/add", "/quota/refresh", "/engine/start", "/engine/wake", "/engine/stop", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -140,7 +140,7 @@ func decodeConsole(data []byte, value any) error {
 
 func consoleWriteFetch(path string) bool {
 	switch path {
-	case "/mcp/add", "/mcp/delete", "/task/approve_run", "/compare/add", "/run/goal", "/retro/run", "/project/prefix", "/project/folder":
+	case "/mcp/add", "/mcp/delete", "/compare/add", "/run/goal", "/retro/run", "/project/prefix", "/project/folder":
 		return true
 	}
 	return strings.HasPrefix(path, "/settings/") || strings.HasPrefix(path, "/design/")
@@ -197,8 +197,6 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, t
 	switch path {
 	case "/settings/language":
 		return c.language(data, target)
-	case "/task/approve_run":
-		return c.approveRun(ctx, data, target)
 	case "/inbox/dismiss":
 		return c.inboxDismiss(data, target)
 	case "/retro/run":

@@ -534,8 +534,6 @@ func checkMaestroInvalidArgumentsAndToolBoundary(t *testing.T) {
 		{"escalate", `{"reason":"bad","to":42}`}, {"escalate", `{"reason":"bad","to":""}`}, {"retry", `{"text":"bad"}`},
 		{"add_goal", `{"goal":[]}`}, {"add_goal", `{"goal":null}`}, {"update_goal", `{"goal":"bad"}`},
 		{"retry", `null`}, {"retry", `[]`}, {"retry", `{} {}`},
-		{"request_run", `{"argv":[42],"reason":"check"}`}, {"request_run", `{"argv":["go"],"reason":"check","extra":true}`},
-		{"request_run", `null`}, {"request_run", `{"argv":["go"],"reason":null}`},
 		{"run", `{"argv":["go","version"]}`}, {"write_file", `{"path":"bad","content":"bad"}`},
 		{"edit_file", `{}`}, {"delete_file", `{}`}, {"read_output", `{"call_id":"old"}`}, {"diff", `{}`},
 		{"submit", `{"summary":"bad","tests_run":[]}`}, {"ask_user", `{"question":"bad"}`},
@@ -692,14 +690,6 @@ func (a *recordedActions) CloseGoal(reason string) error { return a.record("clos
 func (a *recordedActions) AddGoal(data []byte) error { return a.record("add_goal", string(data)) }
 
 func (a *recordedActions) UpdateGoal(data []byte) error { return a.record("update_goal", string(data)) }
-
-func (a *recordedActions) RequestRun(argv []string, reason string) error {
-	data, err := json.Marshal(argv)
-	if err != nil {
-		return err
-	}
-	return a.record("request_run", string(data)+"\n"+reason)
-}
 
 type recordedActions struct {
 	calls  []string

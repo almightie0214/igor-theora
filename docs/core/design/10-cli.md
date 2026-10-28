@@ -61,7 +61,6 @@ COM vtable 호출은 호스트의 `com` 하나가 소유하며 `//go:uintptresca
 | `theora task answer <goal>/<task> <text>` | needs_input blocked → ready, attempt 유지. 다음 packet에 답 전달 (§4·§7) |
 | `theora task tell <goal>/<task> <text>` | 최신 run에 사람의 operator_message note. 상태 전이·진행 중 attempt 중단 없음 (§12) |
 | `theora task grant <goal>/<task> <reason>` | line·예산 blocked Task에 사람의 승인 기록. 코드 규모 및 implement 예산 규칙은 §3 |
-| `theora task approve <goal>/<task> --seq <n> [--deny]` | 표시한 명령 요청 note seq 하나를 승인/거부 (§10.4) |
 | `theora usage [goal]` | Goal별 또는 지정 Goal의 Task별 토큰 집계. run 없는 예약 Goal은 제외 (§5) |
 | `theora retro metrics [--since 7d\|36h] [--json]` | store 운영 지표와 현재 작업 트리의 중복 코드 지표. 이름순 이름·값·근거 run 표 또는 JSON (§12) |
 | `theora retro attempts [--since 7d\|36h] [--json]` | 실행 단위 attempt 장부 (§10.7) |
@@ -181,8 +180,6 @@ issue는 사본이므로 등록을 막는 전제 조건이 아니다. hosting of
 CLI의 close·update 완료 문구와 콘솔의 close 완료 문구는 현재 언어로 표시하고, 기본 `ko`에서는 기존 영문 출력을 유지한다. Task 동작에서 반환한 오류는 CLI와 콘솔이 공유하는 명령 경계에서 원문 메시지 id로 번역하고 `Unwrap`으로 원인 오류를 유지한다. run 없는 Task의 tell 거부(`store.ErrTellNotStarted`)는 CLI exit 1·콘솔 HTTP 409이며, 빈 tell·answer 입력(`store.ErrTellEmpty`·`store.ErrAnswerEmpty`)은 CLI exit 2·콘솔 HTTP 400으로 언어와 관계없이 유지한다.
 
 `goal close`는 running Task가 있으면 거부한다. 나머지 미완료 Task(pending·ready·blocked·paused)를 attempt 유지한 blocked, reason `closed: <reason>`으로 바꾸고 done은 둔다. 닫힌 Task는 `task retry`로 다시 열 수 있다. `task tell`은 빈 text와 run 없는 Task를 거부하며 running을 포함한 모든 상태에서 최신 run에 지시를 기록한다. answer·retry·tell·grant·close·update는 각각 `store.Answer`·`Retry`·`Tell`·`GrantBudget`·`CloseGoal`·`UpdateGoal`을 `by="human"`으로 부른다. 의존 조회·전이·note 기록은 store 트랜잭션 안에서 처리한다 (§5·§12).
-
-`task approve`는 `store.ApproveRun(ref, seq, !deny, "human")`을 부르고 성공 후 wake한다. seq를 생략하면 결정 없는 요청의 seq·argv JSON 배열 원문·사유만 출력하고 결정 없이 exit 1이다. 사람이 본 요청 하나만 승인하게 하려는 경계다. `--deny`는 거부이며 이미 결정됨·만료 등 store 오류는 exit 1이다. 승인 자체는 명령 실행 완료가 아니며 유효성 재검사와 실행은 §12가 정한다 (`cmd/theora/tasks.go`의 `taskApproveCommand`).
 
 일반 Goal의 `goal start/stop`은 §10.1의 실행 요청 출력을 쓴다. 비교 Goal은 §10.1의 프로젝트 접두로 `<접두>-<seq> <goal> started|stopped`이며 같은 상태에도 exit 0, `ErrGoalUnknown`·`ErrGoalFinished`는 exit 2다 (`cmd/theora/goal_stop.go`).
 

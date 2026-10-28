@@ -196,9 +196,6 @@ func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, tas
 	if err := consoleMaestroInbox(ctx, s, d, notices, closed); err != nil {
 		return err
 	}
-	if err := consoleRunRequestInbox(ctx, s, d, tasks, closed); err != nil {
-		return err
-	}
 	if err := consoleHandoverInbox(ctx, s, d, tasks, closed); err != nil {
 		return err
 	}
@@ -264,63 +261,4 @@ func consoleHandoverInbox(ctx context.Context, s *store.Store, d *consoleData, t
 		})
 	}
 	return nil
-}
-
-func runRequestsByTask(ctx context.Context, s *store.Store) (map[string][]store.RunRequest, error) {
-	requests, err := s.UndecidedRunRequests(ctx)
-	if err != nil {
-		return nil, err
-	}
-	byTask := map[string][]store.RunRequest{}
-	for _, request := range requests {
-		key := request.Task.GoalID + "/" + request.Task.ID
-		byTask[key] = append(byTask[key], request)
-	}
-	return byTask, nil
-}
-
-func consoleRunRequestInbox(ctx context.Context, s *store.Store, d *consoleData, tasks []graph.Task, closed map[string]bool) error {
-	byTask, err := runRequestsByTask(ctx, s)
-	if err != nil {
-		return err
-	}
-	for _, task := range tasks {
-		if closed[task.GoalID] {
-			continue
-		}
-		for _, request := range byTask[task.GoalID+"/"+task.ID] {
-			argv, _ := json.Marshal(request.Argv)
-			d.Inbox = append(d.Inbox, consoleRow{"kind": "run_request", "goal": task.GoalID, "task": task.ID,
-				"seq": request.Seq, "key": fmt.Sprintf("request:%s/%s:%d", task.GoalID, task.ID, request.Seq),
-				"title": fmt.Sprintf(lang.Text(lang.Current(), "🔧 명령 승인 T-%d | %s"), task.Seq, task.Title), "argv": string(argv), "text": request.Reason})
-		}
-	}
-	return nil
-}
-
-func (c *consoleControl) approveRun(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
-	s := target.Store
-	var input struct {
-		Goal    string `json:"goal"`
-		Task    string `json:"task"`
-		Seq     int64  `json:"seq"`
-		Approve *bool  `json:"approve"`
-	}
-	if err := decodeConsole(data, &input); err != nil {
-		return nil, 400, err
-	}
-	if input.Goal == "" || input.Task == "" || input.Seq <= 0 || input.Approve == nil {
-		return nil, 400, errors.New("goal, task, positive seq and approve required")
-	}
-	err := s.ApproveRun(ctx, graph.TaskRef{GoalID: input.Goal, ID: input.Task}, input.Seq, *input.Approve, "human")
-	switch {
-	case errors.Is(err, store.ErrRunRequestDecided):
-		return nil, 409, err
-	case errors.Is(err, store.ErrRunRequestExpired):
-		return nil, 410, err
-	case err != nil:
-		return nil, 500, err
-	}
-	c.wakeEngine(target.Path, target.Wake)
-	return consoleRow{"seq": input.Seq, "approve": *input.Approve}, 200, nil
 }

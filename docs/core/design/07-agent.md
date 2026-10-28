@@ -100,7 +100,6 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 | `answer`·`retry`·`grant_budget`·`close_goal` | maestro | 각각 `text` 또는 `reason`이며 `retry.reason`은 생략할 수 있다. 엔진 action 성공 뒤 종료한다. |
 | `reply`·`escalate` | maestro | `text` 또는 `reason`, escalate의 `to?`. 판단만 기록하고 종료한다. 목적지는 human 하나이며 생략도 human, 다른 값은 tool 오류다. |
 | `add_goal`·`update_goal` | maestro | `goal` 인자로 `add_goal`은 Goal 객체, `update_goal`은 Goal patch를 받는다. 검증·저장 결과를 돌려주며 비종료다. |
-| `request_run` | maestro | `argv`, `reason`. 비종료. 요청 형식·사람 승인·실행은 §12.4. |
 | `task`·`log`·`usage`·`tell` | briefer | `ref`, log의 `limit?`(기본 30·최대 100), usage의 `goal?`, tell의 `text`. 조회 또는 원문 지시 전달이며 비종료다. |
 | `reply` | briefer | `text`. 브리핑 답으로 종료한다. 호출 없는 글 응답도 같은 `reply`다(§7.2). |
 | `save_draft`·`update_card` | designer 대화 | 각각 `design`+`goal`, 또는 `id`+`status?`·`reason?`·`body?`. 검증 결과를 반환하는 비종료 tool이다. |
@@ -213,6 +212,6 @@ fix round는 새 packet이 아니라 같은 대화 뒤의 `# Round <n>` user mes
 
 원인 판정의 비종료 안내는 첫 줄이 `cause check notice: round <n>`이고 미해결 번호별 판정 reason을 담는다. 마지막에는 원인을 고친 뒤 같은 번호로 dispositions를 다시 써서 submit하고, 판정에 동의하지 않으면 근거와 함께 rejected로 바꿀 수 있다고 안내한다. 새 finding·새 round가 아니며 같은 round의 다음 submit은 판정 없이 받는다. 전달 근거는 이 attempt의 implement events에 저장된 submit tool_result의 첫 줄뿐이고 summary·notes·tool_call은 근거가 아니다. 안내 저장 전 중단은 succeeded 자식 결과를 재사용하며, 이 안내나 재제출 수용이 다음 독립 리뷰의 prior 판정을 대신하지 않는다 (§4.3-2).
 
-질문 답은 `# Operator answer`, 승인 명령 결과는 `# Approved run`과 argv·exit·출력으로 전한다. 권한 있는 엔진 사건과 단순 모델 주장을 구별하되, 실제 실행 성공 여부는 기록된 결과로 확인한다(§12.4).
+질문 답은 `# Operator answer`로 전한다. 권한 있는 엔진 사건과 단순 모델 주장을 구별한다(§12.4).
 
 호출 없음·반복·`incomplete` 알림은 첫 줄 `# Engine notice` 뒤에, 사람이 쓴 말이 아니며 요청·승인을 담지 않는다는 문장을 먼저 적는다. 머리줄 없는 user message는 사람의 말로 읽혀, 설계 대화가 `submit`을 등록 요청으로 해석하기 때문이다. 이 머리줄은 compaction 보호 대상이 아니다.

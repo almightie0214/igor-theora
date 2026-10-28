@@ -340,12 +340,10 @@ func caseConsoleExecutionWriteScope(t *testing.T) {
 	}
 	consoleTransition(t, sb, graph.TaskRef{GoalID: "w", ID: "t"}, graph.Event{Kind: graph.AttemptStarted})
 	consoleTransition(t, sb, graph.TaskRef{GoalID: "w", ID: "t"}, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
-	request := consoleRunRequest(t, sb, graph.TaskRef{GoalID: "g", ID: "a"}, "approve")
 	beforeA, beforeB := projectDBImage(t, a), projectDBImage(t, b)
 	for _, tc := range []struct {
 		path, media, body string
 	}{{"/task/retry", "application/x-www-form-urlencoded", "task=w/t"},
-		{"/task/approve_run", "application/json", fmt.Sprintf(`{"goal":"g","task":"a","seq":%d,"approve":true}`, request.Seq)},
 		{"/goal/add", "application/json", `{"id":"added","title":"Added","spec":"s","tasks":[{"id":"one","title":"One","spec":"s","touches":["x.txt"]}]}`},
 		{"/goal/close", "application/x-www-form-urlencoded", "goal=other&reason=withdrawn"},
 	} {
@@ -428,35 +426,6 @@ func checkConsolePendingWake(t *testing.T, h http.Handler, a, b, id, body string
 
 func consoleProjectPost(h http.Handler, path, body string) *httptest.ResponseRecorder {
 	return projectRequest(h, "POST", path, "application/json", body)
-}
-
-// /task/approve_run is valid only for a blocked task.
-func consoleRunRequest(t *testing.T, s *store.Store, ref graph.TaskRef, reason string) store.RunRequest {
-	ctx, at := context.Background(), time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	blocked, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.FinishRun(ctx, blocked, "failed", "gate_failed", `{}`, store.Usage{}, at); err != nil {
-		t.Fatal(err)
-	}
-	consoleTransition(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	consoleTransition(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
-	id, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "maestro", StartedAt: at})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.RequestRun(ctx, ref, id, []string{"go", "version"}, reason, "maestro"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.FinishRun(ctx, id, "succeeded", "", `{"action":"escalate","to":"human","reason":"approve command"}`, store.Usage{}, at); err != nil {
-		t.Fatal(err)
-	}
-	requests, err := s.RunRequests(ctx, ref)
-	if err != nil || len(requests) == 0 {
-		t.Fatal(requests, err)
-	}
-	return requests[len(requests)-1]
 }
 
 func consoleTransition(t *testing.T, s *store.Store, ref graph.TaskRef, ev graph.Event) {

@@ -113,17 +113,7 @@ Maestro가 사람에게 넘길지 판단할 때 공개 API·공개 계약은 저
 
 승인할 경로는 `update_goal`로 allowed에, 그 아래에서 Task가 바꿀 파일은 touches에 더한 뒤 answer하며 첫 줄에 더한 경로와 근거(설계 절·DESIGN 문장·원인 위치, 필요한 식별자와 그것을 부르는 설계 절·원인 위치, 또는 계약 이름)를 쓴다. 재개 시 Task를 다시 읽어 확장된 allowed를 제출 범위 점검에도 적용하므로, 구현자의 승인 주장이나 summary 설명으로 경로 확장을 대신하지 않는다. 기록은 §3.5-5를 따르며 Goal 설계 파일의 경로 목록은 등록 때의 계획으로 둔다. Goal 범위 안의 반복 승인을 판단자에게 맡겨 사람 넘김을 사람이 소유한 결정으로 좁히기 위해서다. 새 내부 exported 선언과 계약 목록 줄은 Goal이 정한 변경에 기계적으로 따라오며 사람이 소유한 결정이 아니다. 기존 식별자의 시그니처 변경·삭제는 Task 밖 호출자를 함께 고치게 해 변경을 승인한 경로 밖으로 넓히므로 사람에게 남긴다. 동작 변경은 같은 패키지 작업과 원인 수정에서 늘 일어나므로 exported 여부가 아니라 바꾸는 것으로 판단한다.
 
-#### 사람이 승인한 명령
-
-implementer는 승인 명령을 직접 요청할 수 없으며 ask_user로 needs_input을 만들어 Maestro에게 필요한 실행을 알린다.
-
-`request_run{argv,reason}`은 한 Maestro run에 하나, argv 1–32개의 비어 있지 않은 문자열·합계 4 KiB 이하, reason 필수다. blocking run이 없거나 결정 없는 요청이 있으면 거부한다. 요청은 blocking run에 `run_request{argv,reason,by,maestro_run}` note로 남기고 식별자는 events.seq다. retry 때 재사용되는 attempt 번호로 승인을 연결하지 않는다. 이후 반드시 명시적 `escalate{to: human}`으로 끝내며 생략·designer는 tool 오류다.
-
-이 경로는 worktree 자산 취득·implementer가 실행할 수 없는 검사 한 번·새는 프로세스 종료에 쓴다. main·설정·자격 변경, worktree 밖 삭제, 네트워크 전송, 비밀이 든 argv를 요청하지 않는다. 사람이 argv JSON 원문과 사유를 보고 seq를 승인/거부한다(§10·§19). 자동 승인 목록은 없다.
-
-승인은 현재 blocking run·blocked Task·열린 Goal인지 확인하고 `run_approval{request,approve,by}`를 한 번 기록한다. 엔진은 슬롯 밖 job 하나로 승인 요청을 실행 직전에 다시 검증한다. 만료는 `run_result.error=expired`, worktree 부재는 `worktree missing`이며 명령을 실행하지 않는다. cwd는 blocking run의 worktree, 임시 환경 TMP·TEMP·TMPDIR는 전용 디렉터리, timeout은 내부 총시간 기본 15분이다. shell이나 run_allow를 거치지 않고 사람이 본 argv 그대로 실행한다. 캡처 상한과 결과 64 KiB·UTF-8·exit 보존은 §7.4를 따른다.
-
-`run_result{request,exit,output,error,duration_ms}`와 최신 run의 `operator_message{by: engine}`를 한 transaction으로 남기며 본문은 `# Approved run`·argv·exit·출력이다. 거부도 by: human 메시지 `명령 승인 거부: <argv JSON>`를 남겨 Maestro를 다시 깨운다. 결과 전 재시작은 유효성을 다시 확인해 같은 명령을 재실행할 수 있으므로 정확히 한 번의 외부 효과를 보장하지 않는다. 결과가 기록돼야 해당 human escalate가 소진된다. 실행 로그는 `approved run <goal>/<task> exit=<n> duration=<d>`다.
+구현 명령은 구현자가 §7.3의 직접 명령 정책에 따라 승인 없이 실행한다. Maestro는 Task 명령 실행을 요청하지 않으며 저장된 승인 기록으로 실행을 시작하지 않는다. 비서의 PC 승인 수명은 §12.6을 따른다.
 
 ### 12.5 Briefer
 
@@ -159,7 +149,7 @@ Goal 카드의 선택 `defect_of`는 착륙한 Task가 약속한 동작이 main�
 
 결정 카드 답의 사용자 요청은 저장된 답 구조의 질문 순서로 답한 질문의 제목·설명, 고른 option id의 label·설명(직접 입력이면 `직접 입력`), 사용자가 덧붙이거나 직접 쓴 글과 답 턴 글을 담는다. 머리에 `설계자가 쓴 질문과 사용자가 고른 선택지다. 사용자는 이것을 읽고 골랐다.`를 명시한다. 사람이 읽고 고른 행동 설명은 그 사람의 허락이므로 카드를 쓴 run의 오염 여부와 무관하게 넣는다. 사용자가 선택한 허락과 외부 자료 노출 여부는 별개의 경계이므로 오염 판정을 이 경계로 쓸 수 없다. 고르지 않은 선택지·추천 표시·설계자 reply 본문·이전 입력은 넣지 않는다. 답 구조가 없는 답 턴은 고른 것을 복원할 수 없으므로 답 턴 글만 쓴다. 일반 입력과 넘김 분석의 판정 요청은 턴 글만 쓴다.
 
-비서 승인 요청은 run이 활성이고 턴이 미답이며 해당 요청의 종료 note가 없을 때 유효하다. 시간 만료나 남은 시간 표시는 두지 않으며 기다리는 동안에도 턴의 `max_run_duration`(기본 2시간)은 흐른다. 사람의 승인·항상·거부(`assistant_decision`, by `human`)와 엔진의 닫음(`assistant_decision`, decision `closed`, by `engine`)은 `DecideAssistantAsk`의 같은 writer transaction에서 기존 종료 기록을 확인하고 없을 때만 기록한다. 먼저 확정된 결과 하나만 남으며 닫음 뒤 사람 결정은 `ErrAssistantAskExpired`, 사람 결정 뒤 호출은 `ErrAssistantAskDecided`다. 엔진은 대상 변경이나 ctx 취소로 대기를 끝낼 때 닫음을 저장하거나 먼저 확정된 사람 결정을 확인한다. 저장 실패는 1초 뒤 재시도하며 기록 없이 대기를 끝내지 않는다. ctx 종료로 기록하지 못한 채 run이 끝나면 run 비활성이 요청을 닫는다. 사람 승인이 먼저여도 실행 직전 대상 변경 검사는 유지하므로 바뀐 대상은 실행하지 않고 `대상이 바뀌었거나 요청이 중단되었다 — 다시 요청한다`로 거절한다. store 대기 목록·읽기 전용 상태 판정과 콘솔은 같은 종료 기록과 run·턴 수명을 따르므로 엔진이 대기를 끝낸 요청을 다시 승인할 수 없다. Task 명령 승인도 요청한 Task가 그 막힘에 있는 동안 유효하며 별도 시간 만료는 두지 않는다.
+비서 승인 요청은 run이 활성이고 턴이 미답이며 해당 요청의 종료 note가 없을 때 유효하다. 시간 만료나 남은 시간 표시는 두지 않으며 기다리는 동안에도 턴의 `max_run_duration`(기본 2시간)은 흐른다. 사람의 승인·항상·거부(`assistant_decision`, by `human`)와 엔진의 닫음(`assistant_decision`, decision `closed`, by `engine`)은 `DecideAssistantAsk`의 같은 writer transaction에서 기존 종료 기록을 확인하고 없을 때만 기록한다. 먼저 확정된 결과 하나만 남으며 닫음 뒤 사람 결정은 `ErrAssistantAskExpired`, 사람 결정 뒤 호출은 `ErrAssistantAskDecided`다. 엔진은 대상 변경이나 ctx 취소로 대기를 끝낼 때 닫음을 저장하거나 먼저 확정된 사람 결정을 확인한다. 저장 실패는 1초 뒤 재시도하며 기록 없이 대기를 끝내지 않는다. ctx 종료로 기록하지 못한 채 run이 끝나면 run 비활성이 요청을 닫는다. 사람 승인이 먼저여도 실행 직전 대상 변경 검사는 유지하므로 바뀐 대상은 실행하지 않고 `대상이 바뀌었거나 요청이 중단되었다 — 다시 요청한다`로 거절한다. store 대기 목록·읽기 전용 상태 판정과 콘솔은 같은 종료 기록과 run·턴 수명을 따르므로 엔진이 대기를 끝낸 요청을 다시 승인할 수 없다.
 
 거부를 경로 별칭·다른 명령으로 우회하지 않는다. 파일 tool의 되돌리기는 해당 턴 이후 파일이나 디렉터리 링크가 달라지면 건너뛰며 명령 프로세스의 모든 효과를 되돌린다고 약속하지 않는다.
 

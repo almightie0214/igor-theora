@@ -39,7 +39,7 @@ export const actionButton = (text, action, attrs='',kind='') => {
  const all=`data-action="${esc(action)}" ${attrs}`;
  const icon=action==='provider-disconnect'?(kind==='api_key'?'trash':'x'):action==='judge-delete'?'trash':action==='role-add'?'plus':action==='accounts-refresh'||action==='models-refresh'?'refresh':'';
  if(icon)return `<button type="button" class="icon-btn" aria-label="${esc(text)}" data-tip="${esc(text)}" ${all.replace(/class="[^"]*"/g,'')}>${icons[icon]}</button>`;
- return attrs.includes('role="menuitem"')||['account-cancel','approve-command','goal-close','judge-delete','provider-disconnect','telegram-unbind','provider-key','judge-key','telegram-token'].includes(action)?`<button ${all}>${esc(text)}</button>`:smallButton(text,all);
+ return attrs.includes('role="menuitem"')||['account-cancel','goal-close','judge-delete','provider-disconnect','telegram-unbind','provider-key','judge-key','telegram-token'].includes(action)?`<button ${all}>${esc(text)}</button>`:smallButton(text,all);
 };
 export const relative = (value,now=Date.now()) => {
  const seconds = Math.floor((now-Date.parse(value))/1000);

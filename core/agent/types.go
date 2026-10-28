@@ -22,7 +22,6 @@ type Actions interface {
 	CloseGoal(reason string) error
 	AddGoal(data []byte) error
 	UpdateGoal(data []byte) error
-	RequestRun(argv []string, reason string) error
 }
 
 type Provider interface {

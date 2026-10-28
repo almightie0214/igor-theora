@@ -2,160 +2,86 @@ package engine
 
 import (
 	"context"
-	"errors"
-	"os"
+	"fmt"
 	"path/filepath"
 	"reflect"
-	"strconv"
-	"strings"
+	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func TestApprovedRun(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"success", "nonzero", "executor error", "deny", "stale approval", "expired", "missing worktree", "restart before result"} {
-		t.Run(mode, func(t *testing.T) { checkApproved(t, mode) })
+	for _, approved := range []bool{false, true} {
+		t.Run(map[bool]string{false: "undecided", true: "approved"}[approved], func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			runID := seedOldRequest(t, f, approved)
+			before, err := f.db.Events(f.ctx, runID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			f.db, err = store.Open(filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var calls atomic.Int32
+			f.deps.Store = f.db
+			f.deps.ApprovedCommand = func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
+				calls.Add(1)
+				return gate.CommandResult{}, nil
+			}
+			f.e = New(f.deps)
+			f.tick()
+			f.waitJobs()
+			f.tick()
+			after, err := f.db.Events(f.ctx, runID)
+			if err != nil || !reflect.DeepEqual(before, after) || calls.Load() != 0 {
+				t.Fatalf("old request produced an effect: calls=%d events before=%+v after=%+v err=%v", calls.Load(), before, after, err)
+			}
+			ref, seq, found, err := f.db.TelegramRunRequest(f.ctx, 12, 34)
+			if err != nil || !found || ref.GoalID != "g1" || ref.ID != "t1" || seq == 0 {
+				t.Fatalf("old delivery changed: ref=%+v seq=%d found=%v err=%v", ref, seq, found, err)
+			}
+		})
 	}
 }
 
-type approvedCommand struct {
-	f         *fixture
-	request   store.RunRequest
-	command   gate.CommandResult
-	err       error
-	stopFirst bool
-	calls     int
-	temp      string
-}
-
-func (c *approvedCommand) run(ctx context.Context, dir string, argv []string, opts gate.Options) (gate.CommandResult, error) {
-	c.calls++
-	f, r := c.f, c.request
-	if dir != r.Worktree || !reflect.DeepEqual(argv, r.Argv) || opts.Timeout != f.deps.Limits.RunTimeout || opts.OutputLimit != 1<<20 {
-		f.t.Errorf("command arguments: dir=%s argv=%v options=%+v", dir, argv, opts)
+func seedOldRequest(t *testing.T, f *fixture, approved bool) int64 {
+	inboxBlockNeeds(f, "t1", "Which?")
+	runID, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "implement", Attempt: 1, Round: 1, Worktree: f.dir, StartedAt: f.clock.Now()})
+	if err != nil {
+		t.Fatal(err)
 	}
-	c.temp = filepath.Join(f.dir, ".theora", "tmp", "run-"+strconv.FormatInt(r.RunID, 10)+"-approved")
-	if !reflect.DeepEqual(opts.Env, map[string]string{"TMP": c.temp, "TEMP": c.temp, "TMPDIR": c.temp}) {
-		f.t.Errorf("environment=%v", opts.Env)
+	if err := f.db.FinishRun(f.ctx, runID, "failed", graph.NeedsInput, `{}`, store.Usage{}, f.clock.Now()); err != nil {
+		t.Fatal(err)
 	}
-	if info, err := os.Stat(c.temp); err != nil || !info.IsDir() {
-		f.t.Errorf("command temporary directory: %v", err)
+	appendRestartEvent(t, f, runID, "note", map[string]any{"run_request": map[string]any{"argv": []string{"old-command"}, "reason": "old request", "by": "maestro"}}, f.clock.Now())
+	events, err := f.db.Events(f.ctx, runID)
+	if err != nil || len(events) == 0 {
+		t.Fatal(events, err)
 	}
-	if c.stopFirst && c.calls == 1 {
-		f.cancel()
-		return gate.CommandResult{}, ctx.Err()
+	seq := events[len(events)-1].Seq
+	if err := f.db.SaveTelegramMessage(f.ctx, store.TelegramMessage{Key: fmt.Sprintf("request:g1/t1:%d", seq), ChatID: 12, MessageID: 34, Task: graph.TaskRef{GoalID: "g1", ID: "t1"}, SentAt: f.clock.Now()}); err != nil {
+		t.Fatal(err)
 	}
-	return c.command, c.err
-}
-
-func checkApproved(t *testing.T, mode string) {
-	t.Parallel()
-	f := approvedFixture(t)
-	r := requestApproved(t, f, []string{"approved-tool", "literal argument", "{affected}"})
-	c := &approvedCommand{f: f, request: r, stopFirst: mode == "restart before result", command: gate.CommandResult{Stdout: []byte("command stdout\n"), Stderr: []byte("command stderr\n"), Duration: 1234 * time.Millisecond}}
-	if mode == "nonzero" {
-		c.command.ExitCode = 7
+	if approved {
+		appendRestartEvent(t, f, runID, "note", map[string]any{"run_approval": map[string]any{"request": seq, "approve": true, "by": "human"}}, f.clock.Now())
 	}
-	if mode == "executor error" {
-		c.err = errors.New("executor failed")
+	requests, err := f.db.PendingRunRequests(f.ctx)
+	if err != nil || len(requests) != map[bool]int{false: 0, true: 1}[approved] {
+		t.Fatalf("pending requests: %+v %v", requests, err)
 	}
-	f.e.deps.ApprovedCommand = c.run
-	f.deps.ApprovedCommand = c.run
-	if mode == "stale approval" {
-		checkApprovedStale(t, c)
-		return
-	}
-	decideApproved(t, f, r, mode != "deny")
-	if mode == "deny" {
-		checkApprovedDenied(t, c)
-		return
-	}
-	if mode == "expired" {
-		if err := f.db.Retry(f.ctx, r.Task, "human"); err != nil {
-			t.Fatal(err)
+	if approved {
+		if err := f.db.RunRequestValid(f.ctx, seq); err != nil {
+			t.Fatalf("fixture request is not executable: %v", err)
 		}
-		f.e.startAfter = f.clock.Now().Add(time.Hour)
 	}
-	if mode == "missing worktree" {
-		if err := os.RemoveAll(r.Worktree); err != nil {
-			t.Fatal(err)
-		}
-	}
-	f.tick()
-	awaitApproved(t, f)
-	if c.stopFirst {
-		checkApprovedRestart(t, f)
-		f.tick()
-		awaitApproved(t, f)
-	}
-	checkApprovedResult(t, c, mode)
-}
-
-func checkApprovedStale(t *testing.T, c *approvedCommand) {
-	f, r := c.f, c.request
-	if err := f.db.ApproveRun(f.ctx, r.Task, r.Seq-1, true, "human"); err == nil {
-		t.Fatal("stale request approved")
-	}
-	f.tick()
-	requests, err := f.db.RunRequests(f.ctx, r.Task)
-	if err != nil || len(requests) != 1 || requests[0].Approval != nil || requests[0].Result != nil || c.calls != 0 {
-		t.Fatal(requests, err, c.calls)
-	}
-}
-
-func checkApprovedDenied(t *testing.T, c *approvedCommand) {
-	f := c.f
-	f.tick()
-	requests, err := f.db.RunRequests(f.ctx, c.request.Task)
-	if err != nil || len(requests) != 1 || requests[0].Approval == nil || *requests[0].Approval || requests[0].Result != nil || c.calls != 0 {
-		t.Fatal(requests, err, c.calls)
-	}
-	messages, err := f.db.OperatorMessages(f.ctx, c.request.Task)
-	if err != nil || len(messages) == 0 || !strings.Contains(messages[len(messages)-1].Payload, "명령 승인 거부") {
-		t.Fatal(messages, err)
-	}
-}
-
-func checkApprovedResult(t *testing.T, c *approvedCommand, mode string) {
-	result := approvedResult(t, c.f, c.request)
-	if mode == "expired" || mode == "missing worktree" {
-		want := "expired"
-		if mode == "missing worktree" {
-			want = "worktree missing"
-		}
-		if c.calls != 0 || result.Exit != -1 || result.Error != want {
-			t.Fatal(c.calls, result)
-		}
-		return
-	}
-	expectedCalls := 1
-	if c.stopFirst {
-		expectedCalls = 2
-	}
-	wantError := ""
-	if c.err != nil {
-		wantError = c.err.Error()
-	}
-	output := "command stdout\ncommand stderr\n[exit " + strconv.Itoa(c.command.ExitCode) + "]"
-	if c.calls != expectedCalls || result.Exit != c.command.ExitCode || result.DurationMS != 1234 || result.Output != output || result.Error != wantError {
-		t.Fatalf("calls=%d result=%+v", c.calls, result)
-	}
-	if _, err := os.Stat(c.temp); !os.IsNotExist(err) {
-		t.Fatal("command temporary directory remains", err)
-	}
-}
-
-func checkApprovedRestart(t *testing.T, f *fixture) {
-	requests, err := f.db.RunRequests(context.Background(), ref(f.task("t1")))
-	if err != nil || len(requests) != 1 || requests[0].Result != nil {
-		t.Fatal("canceled execution recorded a result", requests, err)
-	}
-	f.waitJobs()
-	f.ctx, f.cancel = context.WithCancel(f.waitCtx)
-	t.Cleanup(f.cancel)
-	f.e = New(f.deps)
+	return runID
 }

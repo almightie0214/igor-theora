@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 	"os"
@@ -183,42 +182,6 @@ func caseTaskAnswerOnlyForNeedsInput(t *testing.T) {
 	}
 }
 
-func caseTaskApproveCommand(t *testing.T) {
-	testHome(t)
-	for _, deny := range []bool{false, true} {
-		t.Run(fmt.Sprint(deny), func(t *testing.T) {
-			dir, s := projectStore(t)
-			ref, _ := telegramAsked(t, s)
-			request := newRunRequest(t, s, ref, []string{"go", "env", "GOOS"}, "check host")
-			for _, seq := range []string{"0", "-1", "bad"} {
-				if code, _, _ := invoke(t, dir, "task", "approve", "g/t", "--seq", seq); code != 2 {
-					t.Fatal("invalid seq accepted", seq, code)
-				}
-			}
-			code, out, stderr := invoke(t, dir, "task", "approve", "g/t")
-			if code != 1 || stderr != "" || out != fmt.Sprintf("seq: %d\nargv: [\"go\",\"env\",\"GOOS\"]\ncheck host\n", request.Seq) {
-				t.Fatal(code, out, stderr)
-			}
-			requests, err := s.RunRequests(context.Background(), ref)
-			if err != nil || requests[0].Approval != nil {
-				t.Fatal(requests, err)
-			}
-			args := []string{"task", "approve", "g/t", "--seq", fmt.Sprint(request.Seq)}
-			if deny {
-				args = append(args, "--deny")
-			}
-			if code, _, stderr := invoke(t, dir, args...); code != 0 {
-				t.Fatal(code, stderr)
-			}
-			requests, err = s.RunRequests(context.Background(), ref)
-			if err != nil || requests[0].Approval == nil || *requests[0].Approval == deny {
-				t.Fatal(requests, err)
-			}
-			checkTaskApproveSeq(t, s, dir, ref, args)
-		})
-	}
-}
-
 func caseTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
 	testHome(t)
 	for _, command := range []string{"answer", "retry"} {
@@ -261,17 +224,6 @@ func caseTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
 				t.Fatalf("refusal left a note: %+v %v", events, err)
 			}
 		})
-	}
-}
-
-func checkTaskApproveSeq(t *testing.T, s *store.Store, dir string, ref graph.TaskRef, args []string) {
-	next := newRunRequest(t, s, ref, []string{"go", "version"}, "new request")
-	if code, _, _ := invoke(t, dir, args...); code != 1 {
-		t.Fatal("old seq applied twice", code)
-	}
-	requests, err := s.RunRequests(context.Background(), ref)
-	if err != nil || requests[1].Seq != next.Seq || requests[1].Approval != nil {
-		t.Fatal(requests, err)
 	}
 }
 

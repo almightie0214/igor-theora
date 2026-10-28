@@ -194,34 +194,19 @@ func caseConsoleInboxDropsResolvedMaestro(t *testing.T) {
 	t.Run("human then designer", consoleInboxDesignerAfterHuman)
 }
 
-func caseInboxShowsRunRequest(t *testing.T) {
+func caseInboxHistoricalCommand(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
 	ref, _ := telegramAsked(t, s)
-	request := newRunRequest(t, s, ref, []string{"curl", "a  b", "a\nb", "<asset>"}, "download asset\n"+strings.Repeat("a long reason that wraps across lines  ", 30)+"\nthird line\nfourth line: check before approval")
-	inbox := consoleInboxOf(t, s, dir)
-	found := 0
-	for _, row := range inbox {
-		if row["kind"] != "run_request" {
-			continue
-		}
-		found++
-		argv, _ := json.Marshal(request.Argv)
-		if row["argv"] != string(argv) || row["text"] != request.Reason || row["seq"] != float64(request.Seq) || row["title"] != "🔧 명령 승인 T-5 | task" {
-			t.Fatal(row)
-		}
-	}
-	if found != 1 {
-		t.Fatal(inbox)
-	}
-
-	if err := s.ApproveRun(context.Background(), ref, request.Seq, true, "human"); err != nil {
-		t.Fatal(err)
-	}
+	request := newRunRequest(t, s, ref, []string{"go", "version"}, "check host")
 	for _, row := range consoleInboxOf(t, s, dir) {
 		if row["kind"] == "run_request" {
-			t.Fatal("decided request remains", row)
+			t.Fatal("historical command shown for approval", row)
 		}
+	}
+	requests, err := s.RunRequests(t.Context(), ref)
+	if err != nil || len(requests) != 1 || requests[0].Seq != request.Seq || requests[0].Approval != nil {
+		t.Fatal("historical request changed", requests, err)
 	}
 }
 

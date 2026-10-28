@@ -66,7 +66,7 @@ Maestro가 한다. 사람은 `theora status`의 `MAESTRO` 절과 UI `/run`을 �
 
 Maestro가 질문 답변·retry·Goal 갱신·후속 Goal 등록과 닫기를 한다. engine은 재빌드하고 감독 부모는 자식의 실패·교체를 처리한다. Maestro는 범위 안 경로 확장을 직접 승인하고, 설계 판단도 Goal 설계와 결과에 가장 맞는 답을 스스로 고르며 다른 역할과 상담하지 않는다 (DESIGN §12.4). 사람에게 오는 것은 결과 변경·화면·비용·환경·권한처럼 사람이 소유한 결정의 `escalate`(목적지는 human 하나)와 Maestro 한도 도달뿐이다. 사람은 `MAESTRO` 절의 사람 넘김·`limit reached`와 `/run`을 보고 `theora task tell <goal>/<task> "<지시>"`로 말한다. 브라우저 로그인·설정 변경·사용자 checkout 정리는 사람이 한다. `status` 엔진 줄에 "부모 … 코드 바뀜 → run 재시작 필요"가 보이면 사람이 `run` 부모를 재시작한다.
 
-🔧 명령 승인 카드가 오면 argv JSON 배열 원문(인자 경계·개행)과 사유를 보고 받은편지함의 승인·거부 또는 `theora task approve <goal>/<task> --seq <n> [--deny]`로 결정한다. CLI에 --seq를 빼면 seq·argv·사유를 보여 주고 결정 없이 exit 1이다. 요청 하나에 결정 하나이며 결정됨·만료 안내가 오면 새 요청을 확인한다. 사람은 명령을 직접 치지 않는다: 승인하면 엔진이 blocking run의 attempt worktree에서 그 argv를 셸·run_allow 없이 실행해 출력·거부를 Maestro에게 돌려준다. 토큰 값·main·설정·자격 변경·worktree 밖 삭제·네트워크 전송 명령은 거부한다. 결과 기록 전 엔진이 재시작되면 다시 실행될 수 있다 ([DESIGN §12.4](design/12-roles.md#124-maestro)).
+구현 명령은 Task 명령 승인 없이 실행된다. 비서의 PC 승인 요청은 별도의 대화 정책에 따라 결정한다 ([DESIGN §12.6](design/12-roles.md#126-designer)).
 
 ## 5. 후속 Goal
 
