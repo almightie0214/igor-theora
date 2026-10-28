@@ -41,7 +41,7 @@ func caseConsoleHumanQuestions(t *testing.T) {
 		})
 	}
 	t.Run("sources", consoleHumanQuestionSources)
-	runConsoleBrowser(t, consoleModuleDir(t, "console_human_question_test.mjs", "console_dom_fixture.mjs"), "console_human_question_test.mjs")
+	runConsoleBrowser(t, consoleReadRoot, "console_human_question_test.mjs")
 }
 
 func consoleHumanQuestionAnswer(t *testing.T, s *store.Store, dir string, ref graph.TaskRef, key string) {
@@ -284,7 +284,7 @@ func consoleLandingRun(t *testing.T, s *store.Store, request int64, result strin
 
 func caseConsoleRetroStart(t *testing.T) {
 	testHome(t)
-	runConsoleBrowser(t, consoleModuleDir(t, "console_retro_start_test.mjs", "console_dom_fixture.mjs"), "console_retro_start_test.mjs")
+	runConsoleBrowser(t, consoleReadRoot, "console_retro_start_test.mjs")
 }
 
 func caseConsoleInboxDropsResolvedMaestro(t *testing.T) {

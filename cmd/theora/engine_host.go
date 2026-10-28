@@ -59,6 +59,8 @@ type engineHost struct {
 	failed           map[string]string
 	order            []string
 	wake, notice     chan struct{}
+	wakeMu           sync.Mutex
+	wakeProjects     map[*engine.Engine]struct{}
 	judgeReads       chan chan judgeReading
 	slots            hostSlots
 	replace          hostReplace
@@ -99,7 +101,7 @@ func newEngineHost(logger *slog.Logger) (*engineHost, error) {
 		return nil, err
 	}
 	h := &engineHost{home: home, logger: logger, quota: s, clock: clock{}, revision: engine.BinaryRevision, coldDone: coldDone,
-		projects: make(map[string]*hostProject), failed: make(map[string]string), states: make(map[string]hostProjectState), wake: make(chan struct{}, 1), notice: make(chan struct{}, 1)}
+		projects: make(map[string]*hostProject), failed: make(map[string]string), states: make(map[string]hostProjectState), wake: make(chan struct{}, 1), notice: make(chan struct{}, 1), wakeProjects: make(map[*engine.Engine]struct{})}
 	h.provider = newFileProviderState(filepath.Dir(home), filepath.Join(home, "data", "accounts.state"), logger, h.clock.Now)
 	h.provider.useStore(context.Background(), s)
 	h.slots.wake = h.Wake
@@ -113,6 +115,16 @@ func (h *engineHost) Wake() {
 	select {
 	case h.wake <- struct{}{}:
 	default:
+	}
+	// The host loop can be waiting for a project's admission lock during a switch check.
+	h.wakeMu.Lock()
+	projects := make([]*engine.Engine, 0, len(h.wakeProjects))
+	for e := range h.wakeProjects {
+		projects = append(projects, e)
+	}
+	h.wakeMu.Unlock()
+	for _, e := range projects {
+		e.Wake()
 	}
 }
 func (h *engineHost) signal() {
@@ -223,6 +235,9 @@ func (h *engineHost) startProjects(ctx context.Context, wakeExisting bool) {
 		}
 		if !p.started {
 			p.started = true
+			h.wakeMu.Lock()
+			h.wakeProjects[p.engine] = struct{}{}
+			h.wakeMu.Unlock()
 			go func() { p.runDone <- p.engine.Run(ctx); h.signal() }()
 		} else if wakeExisting {
 			p.engine.Wake()
@@ -475,6 +490,9 @@ func (h *engineHost) leave(key string, p *hostProject) {
 	if p.left != nil {
 		return
 	}
+	h.wakeMu.Lock()
+	delete(h.wakeProjects, p.engine)
+	h.wakeMu.Unlock()
 	if _, failed := h.failed[key]; !failed {
 		h.record(key, p.entry, "leaving", lang.Text(lang.Current(), "내보내는 중"))
 	}
