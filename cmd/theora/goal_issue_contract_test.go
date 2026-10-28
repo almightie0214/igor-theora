@@ -50,7 +50,7 @@ func caseGoalAddIssueFailureKeepsGoal(t *testing.T) {
 	dir, s, service, h, clock := issueSetup(t)
 	h.failures = 5
 	code, _, stderr := issueExecute(dir, service, "goal", "add", "goal.json")
-	if code != 0 || h.calls != 5 || len(clock.waits) != 4 || strings.Count(stderr, "\n") != 1 {
+	if code != 0 || h.calls != 5 || len(clock.waits) != 4 || strings.Count(stderr, "\n") != 2 {
 		t.Fatal(code, stderr, h.calls, clock.waits)
 	}
 	if !strings.Contains(stderr, "issue not created (exit 7); issue 없이 진행한다. 나중에 `theora goal issue g`로 만든다") || strings.Contains(stderr, "secret") {
