@@ -113,7 +113,7 @@ func checkConsoleChatDefaults(t *testing.T, s *store.Store, c *consoleControl, h
 
 func checkConsoleChatCheckpoint(t *testing.T, s *store.Store, c *consoleControl, h http.Handler, chat int64) {
 	ctx, at := context.Background(), time.Now()
-	_, turns, err := s.DesignChat(ctx, chat)
+	snapshot, turns, err := s.DesignChat(ctx, chat)
 	designOK(t, err)
 	turn := turns[0].ID
 	_, err = s.PutDesignDraft(ctx, chat, "one", []byte(`{"id":"one","title":"첫 초안","design":"body one","tasks":[]}`), at)
@@ -137,7 +137,7 @@ func checkConsoleChatCheckpoint(t *testing.T, s *store.Store, c *consoleControl,
 		t.Fatal(turns)
 	}
 	// Model summary publication is covered by ChatCheckpoint in core/engine, not here.
-	designOK(t, s.CompactDesignChat(ctx, chat, `{"decisions":["keep"]}`, []int64{turn}, true, at))
+	designOK(t, s.CompactDesignChat(ctx, chat, `{"decisions":["keep"]}`, []int64{turn}, true, snapshot.ContextVersion, at))
 	c.now = func() time.Time { return at.Add(time.Second) }
 	chatPost(t, h, "/design/reset", consoleRow{"chat": chat}, 200)
 	state, turns, err := s.DesignChat(ctx, chat)

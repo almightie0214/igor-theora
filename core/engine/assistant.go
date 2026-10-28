@@ -199,7 +199,7 @@ func (e *Engine) assistantHandover(ctx context.Context, a *agent.Assistant, chat
 }
 
 func (e *Engine) assistantContinuedTaint(ctx context.Context, run int64, a *agent.Assistant, prior *designContinuation) error {
-	a.Tainted = prior.tainted || prior.exposed
+	a.Tainted = a.Tainted || prior.tainted || prior.exposed
 	if a.Tainted {
 		return e.writeNote(ctx, run, map[string]any{"assistant_taint": "continued"})
 	}
@@ -217,7 +217,10 @@ func assistantContextTurns(turns []store.DesignTurn, id int64) []store.DesignTur
 	return blocks
 }
 
-func assistantTurnBlock(turn store.DesignTurn, name string) string {
+func assistantTurnBlock(turn store.DesignTurn, name string, chat store.DesignChat) string {
+	if turn.Kind == "task_question" {
+		return taskQuestionBlock(turn, chat)
+	}
 	block := fmt.Sprintf("\n사용자: %s\n", turn.Text)
 	for _, file := range turn.Attachments {
 		block += "첨부: " + file.Name + "\n"
@@ -231,7 +234,7 @@ func assistantTurnBlock(turn store.DesignTurn, name string) string {
 	return block
 }
 
-func assistantConversation(turns []store.DesignTurn, id int64, name string) string {
+func assistantConversation(turns []store.DesignTurn, id int64, name string, chat store.DesignChat) string {
 	kept := assistantContextTurns(turns, id)
 	prefix := ""
 	var blocks, missed []string
@@ -244,7 +247,7 @@ func assistantConversation(turns []store.DesignTurn, id int64, name string) stri
 			missed = append(missed, line)
 			continue
 		}
-		blocks = append(blocks, assistantTurnBlock(turn, name))
+		blocks = append(blocks, assistantTurnBlock(turn, name, chat))
 	}
 	if len(missed) > 0 {
 		prefix += "## 답하지 못한 메시지\n" + strings.Join(missed, "")

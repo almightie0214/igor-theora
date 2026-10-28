@@ -60,7 +60,7 @@ func (e *Engine) memoryState(ctx context.Context, turn store.DesignTurn, turns [
 	}
 	prior := ""
 	for _, row := range assistantContextTurns(turns, turn.ID) {
-		if row.ID < turn.ID && row.Answer != "" {
+		if row.ID < turn.ID && row.Answer != "" && row.Kind != "task_question" {
 			prior = row.Answer
 		}
 	}

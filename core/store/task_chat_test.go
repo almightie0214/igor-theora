@@ -21,6 +21,8 @@ func TestTaskQuestionStorage(t *testing.T) {
 	t.Run("old database and read only", checkTaskQuestionOpen)
 	t.Run("schema failure rolls back additions", checkTaskQuestionSchemaFailure)
 	t.Run("reserved user requests", checkTaskQuestionRequests)
+	t.Run("reset keeps only current unanswered context", checkTaskQuestionReset)
+	t.Run("context version migration", checkTaskQuestionContextOpen)
 }
 
 func checkTaskQuestionIdentity(t *testing.T) {
@@ -196,6 +198,7 @@ func taskQuestionOldDB(t *testing.T) string {
 		`DROP INDEX task_chat_question`,
 		`ALTER TABLE design_chats DROP COLUMN task_goal_id`,
 		`ALTER TABLE design_chats DROP COLUMN task_id`,
+		`ALTER TABLE design_chats DROP COLUMN context_version`,
 		`ALTER TABLE design_turns DROP COLUMN task_question_seq`,
 		`INSERT INTO design_chats(title,created_at,updated_at) VALUES('existing','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`,
 	} {
@@ -296,5 +299,106 @@ func checkTaskQuestionRequests(t *testing.T) {
 	c, turns := readDesignChat(t, s, chat)
 	if c.UnreadAnswers != 1 || len(turns) != 1 || turns[0].Answer != taskQuestionBody {
 		t.Fatal("forgery changed stored question", c, turns)
+	}
+}
+
+func checkTaskQuestionReset(t *testing.T) {
+	for _, state := range []string{"unanswered", "answered", "retired", "inactive", "different task", "different kind"} {
+		t.Run(state, func(t *testing.T) {
+			s := newStore(t)
+			ref, _, question := humanQuestionTask(t, s)
+			humanQuestionActive(t, s)
+			ctx, at := context.Background(), designAt()
+			chat, turn, err := s.PutTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
+			designError(t, err, nil)
+			designError(t, s.CompactDesignChat(ctx, chat, "old checkpoint", []int64{turn}, true, 0, at), nil)
+			setTaskQuestionResetState(t, s, ref, chat, turn, state)
+			for version := int64(2); version <= 3; version++ {
+				designError(t, s.ResetDesignChat(ctx, chat, at), nil)
+				c, turns := readDesignChat(t, s, chat)
+				if c.ContextVersion != version || c.Checkpoint != "" || c.CheckpointTainted || len(turns) != 1 {
+					t.Fatalf("reset did not publish one context: %+v %+v", c, turns)
+				}
+				if turns[0].CompactedAt.IsZero() != (state == "unanswered") {
+					t.Fatalf("reset question eligibility %s: %+v", state, turns[0])
+				}
+				if err := s.CompactDesignChat(ctx, chat, "stale checkpoint", nil, true, version-1, at); err == nil {
+					t.Fatal("stale compaction replaced reset context")
+				}
+				after, got := readDesignChat(t, s, chat)
+				if !reflect.DeepEqual(c, after) || !reflect.DeepEqual(turns, got) {
+					t.Fatal("stale compaction changed stored context", after, got)
+				}
+			}
+			c, _ := readDesignChat(t, s, chat)
+			var ids []int64
+			if state == "unanswered" {
+				ids = []int64{turn}
+			}
+			designError(t, s.CompactDesignChat(ctx, chat, "new checkpoint", ids, true, c.ContextVersion, at), nil)
+			c, turns := readDesignChat(t, s, chat)
+			if c.ContextVersion != 4 || c.Checkpoint != "new checkpoint" || !c.CheckpointTainted || turns[0].CompactedAt.IsZero() {
+				t.Fatal("current compaction did not publish context", c, turns)
+			}
+		})
+	}
+}
+
+func setTaskQuestionResetState(t *testing.T, s *Store, ref graph.TaskRef, chat, turn int64, state string) {
+	var err error
+	switch state {
+	case "answered":
+		err = s.Tell(context.Background(), ref, "human answer", "human")
+	case "retired":
+		_, err = s.db.Exec(`UPDATE tasks SET attempt=2 WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID)
+	case "inactive":
+		_, err = s.db.Exec(`UPDATE run_control SET task_inputs_active=0`)
+	case "different task":
+		_, err = s.db.Exec(`UPDATE design_chats SET task_id='b' WHERE id=?`, chat)
+	case "different kind":
+		_, err = s.db.Exec(`UPDATE design_turns SET kind='' WHERE id=?`, turn)
+	}
+	designError(t, err, nil)
+}
+
+func checkTaskQuestionContextOpen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "version.sqlite3")
+	s, err := Open(path)
+	designError(t, err, nil)
+	_, err = s.db.Exec(`ALTER TABLE design_chats DROP COLUMN context_version`)
+	designError(t, err, nil)
+	designError(t, s.Close(), nil)
+	if reader, err := OpenReadOnly(path); !errors.Is(err, ErrReadSchemaUnsupported) {
+		if reader != nil {
+			reader.Close()
+		}
+		t.Fatalf("read-only accepted absent context version: %v", err)
+	}
+	s, err = Open(path)
+	designError(t, err, nil)
+	ctx, at := context.Background(), designAt()
+	chat, _, err := s.AddDesignTurn(ctx, 0, DesignTurnInput{Text: "user"}, at)
+	designError(t, err, nil)
+	c, _ := readDesignChat(t, s, chat)
+	if c.ContextVersion != 0 {
+		t.Fatal("migrated version is not initial", c)
+	}
+	designError(t, s.ResetDesignChat(ctx, chat, at), nil)
+	designError(t, s.Close(), nil)
+	for range 2 {
+		s, err = Open(path)
+		designError(t, err, nil)
+		c, _ = readDesignChat(t, s, chat)
+		if c.ContextVersion != 1 {
+			t.Fatal("reopen lost context version", c)
+		}
+		designError(t, s.Close(), nil)
+	}
+	s, err = OpenReadOnly(path)
+	designError(t, err, nil)
+	defer s.Close()
+	c, _ = readDesignChat(t, s, chat)
+	if c.ContextVersion != 1 {
+		t.Fatal("read-only lost context version", c)
 	}
 }
