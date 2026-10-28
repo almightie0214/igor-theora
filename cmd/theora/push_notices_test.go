@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -130,6 +133,50 @@ func checkPushNoticeJudge(t *testing.T, p *pushStore, a, b *store.Store, now tim
 		t.Fatal(d, err)
 	}
 	checkPushJudgeExcluded(t, judge, sources, now)
+	t.Run("language", func(t *testing.T) { checkPushJudgeLanguage(t, judge, sources, now) })
+}
+
+func checkPushJudgeLanguage(t *testing.T, judge *config.Judge, sources []pushJudgeSource, now time.Time) {
+	home := projectHome(t)
+	p := newPushStore(t.TempDir())
+	origin := "https://one.ts.net"
+	_, device := addPushDevice(t, p, origin, "judge")
+	var first pushNotice
+	for _, language := range lang.Languages() {
+		if err := lang.Save(home, language.Code); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := pushJudgeNotice(t.Context(), judge, sources, now)
+		title := lang.Text(language.Code, "Jev 사용량 알림")
+		body := lang.Text(language.Code, "월 상한의 90%%에 도달했습니다 (%s / %s)")
+		if language.Code != "ko" && (title == "Jev 사용량 알림" || body == "월 상한의 90%%에 도달했습니다 (%s / %s)") {
+			t.Fatal("missing judge translation", language.Code)
+		}
+		want := []pushNotice{{Key: "judge-90:2027-02", Title: title, Body: fmt.Sprintf(body, "$0.9000", "$1.0000"), URL: "/settings"}}
+		if err != nil || !reflect.DeepEqual(rows, want) {
+			t.Fatal(language.Code, rows, err)
+		}
+		if first.Key == "" {
+			first = rows[0]
+		}
+		if err := p.recordNotices(rows, false); err != nil {
+			t.Fatal(err)
+		}
+		stored, code, err := newPushStore(p.home).notices(origin, device, 0)
+		if err != nil || code != 200 {
+			t.Fatal(stored, code, err)
+		}
+		notices := stored["notices"].([]consoleRow)
+		wantStored := []consoleRow{{"seq": int64(1), "key": first.Key, "project": first.Project, "title": first.Title, "body": first.Body, "url": first.URL}}
+		if !reflect.DeepEqual(notices, wantStored) {
+			t.Fatal("language change rewrote journal", notices)
+		}
+		project, err := pushProjectNotices(t.Context(), sources[0].Store, consoleProjectSource{ID: "a"})
+		want = []pushNotice{{Key: "turn:1", Project: "a", Body: "답변", Title: "대화", URL: "/design/1?project=a"}}
+		if err != nil || !reflect.DeepEqual(project, want) {
+			t.Fatal("user text changed", project, err)
+		}
+	}
 }
 
 func checkPushJudgeExcluded(t *testing.T, judge *config.Judge, sources []pushJudgeSource, now time.Time) {

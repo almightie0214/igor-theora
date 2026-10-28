@@ -111,7 +111,7 @@ Hosting이 있을 때만 엔진 소유 background worker 하나가 사본을 동
 
 ### 19.10 기기별 구독과 journal
 
-콘솔 제어는 홈 `config/push.json`에 VAPID 개인 키와 구독 배열을, `data/push.json`에 단조 증가 seq·(project,event key) 중복 방지 집합·journal·기기별 발신 위치를 둔다. 구독 id는 정규화된 origin과 endpoint의 SHA-256이며 구독은 origin·endpoint·시작 번호를 가진다. payload 암호화 키는 저장하지 않는다. 디렉터리 0700, 파일 0600, 고유 임시 파일과 rename 및 UI 소유 잠금으로 교체하며 손상·읽기·저장 실패를 빈 상태로 덮지 않는다. 사건 key·seq·내용·target은 함께 저장한다.
+콘솔 제어는 홈 `config/push.json`에 VAPID 개인 키와 구독 배열을, `data/push.json`에 단조 증가 seq·(project,event key) 중복 방지 집합·journal·기기별 발신 위치를 둔다. 구독 id는 정규화된 origin과 endpoint의 SHA-256이며 구독은 origin·endpoint·시작 번호를 가진다. payload 암호화 키는 저장하지 않는다. 디렉터리 0700, 파일 0600, 고유 임시 파일과 rename 및 UI 소유 잠금으로 교체하며 손상·읽기·저장 실패를 빈 상태로 덮지 않는다. 사건 key·seq·내용·target은 함께 저장한다. 테스트 알림과 운영 사건의 플랫폼 제목·본문은 생성 시점의 `lang.Current()`·`lang.Text`로 만든다. 조회는 저장된 journal을 번역하거나 재작성하지 않으며 사용자·agent의 원문도 유지한다.
 
 journal 행은 `seq,key,project,title,body,url,target`이다. target이 비면 전체 구독, 값이 있으면 해당 id만 대상이다. target은 서버가 정하며 조회와 발신은 같은 판정(`target`이 비었거나 기기 id와 같음)을 쓴다. 구독 시작 번호와 요청한 `after` 뒤의 대상만 읽으며 다른 기기의 본문·URL을 노출하지 않는다. 읽기 시작에 고정한 journal 번호 J를 `through`로 반환하여 대상에서 제외된 행도 안전하게 건너뛴다. 조회는 journal·발신 위치·다른 기기·받은편지함 숨김·unread를 바꾸지 않는다.
 
@@ -125,7 +125,7 @@ journal 행은 `seq,key,project,title,body,url,target`이다. target이 비면 �
 
 구독 등록은 입력·endpoint 검증 뒤 알림 감시와 같은 잠금 아래 각 출처를 동기화하고 현재 journal 번호를 시작 번호로 저장한다. 조회·저장에 실패하면 등록하지 않는다. 유효하지 않은 입력은 baseline을 바꾸지 않는다. 감시에서 고정한 번호 J까지 기기의 시작 번호와 발신 위치 뒤에 대상 행이 없으면 push 없이 위치만 J로 전진하고, 대상이 있으면 빈 push의 수용 뒤에만 J를 저장한다. 다른 기기의 대상 행은 발신 계기가 아니며 실패한 기기는 전진하지 않는다. 수용 뒤 기록 실패나 중단은 재전송될 수 있다.
 
-공통 Host·Origin·Funnel 및 Sec-Fetch-Site 보호와 외부 origin은 §13.3·§18.2를 따른다. GET은 제어를 보유한 읽기 경계에 연결하고 응답은 no-store다. 공개 응답·로그·오류에 개인 키나 endpoint를 넣지 않는다.
+공통 Host·Origin·Funnel 및 Sec-Fetch-Site 보호와 외부 origin은 §13.3·§18.2를 따른다. GET은 제어를 보유한 읽기 경계에 연결하고 응답은 no-store다. 공개 응답·로그·오류에 개인 키나 endpoint를 넣지 않는다. push HTTP 응답 경계는 입력·조회·구독(등록 전 baseline의 출처 목록·출처 조회 포함)·전송·상태 파일 및 공통 요청 보호의 플랫폼 오류를 응답 시점의 PC 선택 언어로 표시하고 상태 코드는 유지한다 (§18.11).
 
 알림 설정은 자기 기기만 켜고 끄거나 테스트한다. 브라우저 지원·공개 키·worker를 미리 준비하되 권한은 받기 버튼의 직접 조작에서만 요청한다. 서버 등록 뒤 기기 id와 표시 위치를 같은 출처 IndexedDB에 저장하며 저장 실패는 성공이 아니고 서버 등록을 해제한다. 끄기는 이 기기만 대상임을 확인받고 서버 해제 뒤 브라우저 구독을 해제하며 각각의 실패를 구분한다. 다시 방문할 때 상태를 대조하되 동의 없이 새 구독을 만들지 않는다.
 

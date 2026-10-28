@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -63,7 +64,8 @@ func pushJudgeNotice(ctx context.Context, judge *config.Judge, sources []pushJud
 	if cost < .9*judge.MonthlyUSDCap {
 		return nil, nil
 	}
-	return []pushNotice{{Key: "judge-90:" + now.UTC().Format("2006-01"), Title: "Jev 사용량 알림", Body: fmt.Sprintf("월 상한의 90%%에 도달했습니다 (%s / %s)", judgeCostText(cost), judgeCostText(judge.MonthlyUSDCap)), URL: "/settings"}}, nil
+	language := lang.Current()
+	return []pushNotice{{Key: "judge-90:" + now.UTC().Format("2006-01"), Title: lang.Text(language, "Jev 사용량 알림"), Body: fmt.Sprintf(lang.Text(language, "월 상한의 90%%에 도달했습니다 (%s / %s)"), judgeCostText(cost), judgeCostText(judge.MonthlyUSDCap)), URL: "/settings"}}, nil
 }
 
 // recordNotices commits the keys and their journal entries together; baseline keys do not create entries.

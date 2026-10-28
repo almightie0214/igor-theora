@@ -101,6 +101,10 @@ func uiOriginAllowed(r *http.Request, local, named string, tailnet bool) bool {
 }
 
 func uiRequestError(w http.ResponseWriter, r *http.Request, message string, status int) {
+	if pushPath(r.URL.Path) {
+		consolePushJSON(w, nil, errors.New(message), status)
+		return
+	}
 	if consoleWritePath(r.URL.Path) {
 		consoleJSON(w, nil, errors.New(message), status)
 		return

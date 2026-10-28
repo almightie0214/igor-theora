@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -36,7 +37,7 @@ func (c *consoleControl) ownedRequest(w http.ResponseWriter, r *http.Request, s 
 		return false
 	}
 	if !pushRequestAllowed(r) {
-		consoleJSON(w, nil, errors.New("forbidden origin"), http.StatusForbidden)
+		consolePushJSON(w, nil, errors.New("forbidden origin"), http.StatusForbidden)
 	} else if r.Method == http.MethodGet {
 		c.pushRead(w, r)
 	} else {
@@ -60,20 +61,20 @@ func pushQuery(r *http.Request) (url.Values, error) {
 
 func (c *consoleControl) pushRead(w http.ResponseWriter, r *http.Request) {
 	if !consoleReadSite(r) {
-		consoleJSON(w, nil, errors.New("forbidden fetch site"), 403)
+		consolePushJSON(w, nil, errors.New("forbidden fetch site"), 403)
 		return
 	}
 	q, err := pushQuery(r)
 	if err != nil {
-		consoleJSON(w, nil, err, 400)
+		consolePushJSON(w, nil, err, 400)
 		return
 	}
 	origin := pushOrigin(r)
 	if origin == "" {
 		if r.URL.Path == "/api/push" {
-			consoleJSON(w, consoleRow{"supported": false, "active": false}, nil, 200)
+			consolePushJSON(w, consoleRow{"supported": false, "active": false}, nil, 200)
 		} else {
-			consoleJSON(w, nil, errors.New("push unavailable"), 409)
+			consolePushJSON(w, nil, errors.New("push unavailable"), 409)
 		}
 		return
 	}
@@ -81,18 +82,18 @@ func (c *consoleControl) pushRead(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/api/notices" {
 		text, ok := q["after"]
 		if !ok || len(text[0]) == 0 || strings.Trim(text[0], "0123456789") != "" {
-			consoleJSON(w, nil, errors.New("invalid notice position"), 400)
+			consolePushJSON(w, nil, errors.New("invalid notice position"), 400)
 			return
 		}
 		after, err = strconv.ParseInt(text[0], 10, 64)
 		if err != nil || q.Get("device") == "" {
-			consoleJSON(w, nil, errors.New("invalid notice query"), 400)
+			consolePushJSON(w, nil, errors.New("invalid notice query"), 400)
 			return
 		}
 	}
 	store, err := c.pushStore()
 	if err != nil {
-		consoleJSON(w, nil, err, 500)
+		consolePushJSON(w, nil, err, 500)
 		return
 	}
 	var value consoleRow
@@ -102,7 +103,7 @@ func (c *consoleControl) pushRead(w http.ResponseWriter, r *http.Request) {
 	} else {
 		value, code, err = store.notices(origin, q.Get("device"), after)
 	}
-	consoleJSON(w, value, err, code)
+	consolePushJSON(w, value, err, code)
 }
 
 // Each action has exactly one string field; duplicate and case variants are not equivalent.
@@ -131,11 +132,11 @@ func pushInput(data []byte, field string) (string, error) {
 
 func (c *consoleControl) pushWrite(w http.ResponseWriter, r *http.Request) {
 	if pushOrigin(r) == "" {
-		consoleJSON(w, nil, errors.New("push unavailable"), 409)
+		consolePushJSON(w, nil, errors.New("push unavailable"), 409)
 		return
 	}
 	if r.URL.RawQuery != "" {
-		consoleJSON(w, nil, errors.New("invalid push query"), 400)
+		consolePushJSON(w, nil, errors.New("invalid push query"), 400)
 		return
 	}
 	data, err := consoleBody(r, 64*1024)
@@ -148,12 +149,12 @@ func (c *consoleControl) pushWrite(w http.ResponseWriter, r *http.Request) {
 		input, err = pushInput(data, field)
 	}
 	if err != nil {
-		consoleJSON(w, nil, errors.New("invalid push input"), 400)
+		consolePushJSON(w, nil, errors.New("invalid push input"), 400)
 		return
 	}
 	store, err := c.pushStore()
 	if err != nil {
-		consoleJSON(w, nil, err, 500)
+		consolePushJSON(w, nil, err, 500)
 		return
 	}
 	var value consoleRow
@@ -170,6 +171,44 @@ func (c *consoleControl) pushWrite(w http.ResponseWriter, r *http.Request) {
 	case "/settings/push/test":
 		value, code, err = store.test(r.Context(), pushOrigin(r), input)
 		c.signals.committed(c.home, []string{"design_turns"})
+	}
+	consolePushJSON(w, value, err, code)
+}
+
+// journal과 내부 진단을 오역하지 않도록 알려진 플랫폼 오류만 번역한다.
+func consolePushJSON(w http.ResponseWriter, value any, err error, code int) {
+	if err != nil {
+		messages := map[string]string{
+			"push home unavailable":              "알림 홈을 사용할 수 없습니다",
+			"forbidden host":                     "허용되지 않은 호스트입니다",
+			"forbidden origin":                   "허용되지 않은 출처입니다",
+			"forbidden fetch site":               "허용되지 않은 요청 사이트입니다",
+			"GET only":                           "GET 요청만 허용됩니다",
+			"POST only":                          "POST 요청만 허용됩니다",
+			"invalid push query":                 "알림 조회 조건이 올바르지 않습니다",
+			"push unavailable":                   "이 주소에서는 푸시 알림을 사용할 수 없습니다",
+			"invalid notice position":            "알림 조회 위치가 올바르지 않습니다",
+			"invalid notice query":               "알림 조회 조건이 올바르지 않습니다",
+			"invalid push input":                 "알림 입력이 올바르지 않습니다",
+			"push device not found":              "이 기기의 알림 구독을 찾을 수 없습니다",
+			"push state read or write failed":    "알림 상태를 읽거나 저장하지 못했습니다",
+			"invalid push origin":                "알림 출처가 올바르지 않습니다",
+			"invalid push destination":           "알림 전송 주소가 올바르지 않습니다",
+			"push sequence exhausted":            "알림 번호를 더 만들 수 없습니다",
+			"push delivery failed":               "알림을 전송하지 못했습니다",
+			"push subscription expired":          "알림 구독이 만료되었습니다",
+			"push delivery canceled":             "알림 전송이 취소되었습니다",
+			"push state read failed":             "알림 상태를 읽지 못했습니다",
+			"invalid push state":                 "알림 상태가 올바르지 않습니다",
+			"push state write failed":            "알림 상태를 저장하지 못했습니다",
+			"push key creation failed":           "알림 키를 만들지 못했습니다",
+			"empty notice key":                   "알림 사건 키가 비어 있습니다",
+			"notice source registry unavailable": "알림 출처 목록을 읽지 못했습니다",
+			"notice source unavailable":          "알림 출처를 읽지 못했습니다",
+		}
+		if id, ok := messages[err.Error()]; ok {
+			err = errors.New(lang.Text(lang.Current(), id))
+		}
 	}
 	consoleJSON(w, value, err, code)
 }
