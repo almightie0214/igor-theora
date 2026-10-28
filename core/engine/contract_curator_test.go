@@ -283,11 +283,13 @@ func checkCuratorMergeBuild(t *testing.T) {
 	}
 	candidate := f.commit(map[string]string{"core/change.go": "new source\n"})
 	seedCurator(f, 20)
+	f.transition("t1", graph.Event{Kind: graph.Retry, AllDependenciesDone: true})
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	a := &attemptState{task: f.task("t1"), base: f.base, candidate: candidate}
-	a.task.Attempt = 1
 	if err := f.e.stage(f.ctx, a, "merge", func() error { return f.e.merge(f.ctx, a) }); err != nil || a.merged != candidate {
 		t.Fatalf("merge source change: merged=%s error=%v", a.merged, err)
 	}
+	f.transition("t1", graph.Event{Kind: graph.AttemptMerged, Commit: a.merged})
 	f.tick()
 	if f.e.building == nil || len(curateRuns(t, f)) != 0 || len(f.e.curateDue) != 1 {
 		t.Fatalf("merge tick opened curate before build: %+v; %s", curateRuns(t, f), f.log.String())
