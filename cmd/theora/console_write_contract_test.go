@@ -98,8 +98,10 @@ func caseConsoleGoalAddMatchesCLI(t *testing.T) {
 	if code, err := addGoal(context.Background(), cli, path, dir, testIssues(), io.Discard, "127.0.0.1:1"); code != 0 || err != nil {
 		t.Fatal(code, err)
 	}
-	if r := consolePost(h, "/goal/add", body); r.Code != 200 {
-		t.Fatal(r.Code, r.Body)
+	r := consolePost(h, "/goal/add", body)
+	var response map[string]any
+	if err := json.Unmarshal(r.Body.Bytes(), &response); err != nil || r.Code != 200 || response["warning"] != "" {
+		t.Fatal("console registration must not include CLI width", r.Code, r.Body, err)
 	}
 	got, _ := s.Tasks(context.Background(), "new-goal")
 	want, _ := cli.Tasks(context.Background(), "new-goal")
