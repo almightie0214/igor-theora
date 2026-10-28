@@ -17,6 +17,7 @@ func TestUsageRollups(t *testing.T) {
 	t.Run("invalid and missing values", checkRollupInvalid)
 	t.Run("filters and self excluding facets", checkRollupFilters)
 	t.Run("period and DST", checkRollupTime)
+	t.Run("shifted clock boundaries", checkRollupClockBoundaries)
 	t.Run("errors", checkRollupErrors)
 }
 
@@ -287,6 +288,44 @@ func checkRollupTime(t *testing.T) {
 			want := from.In(zone).AddDate(0, 0, -6)
 			if len(got.Series) != 1 || !got.Series[0].At.Equal(want) {
 				t.Fatalf("Monday bucket %+v want %s", got.Series, want)
+			}
+		})
+	}
+}
+
+func checkRollupClockBoundaries(t *testing.T) {
+	for _, row := range []struct {
+		zone, bucket, at, utc, local string
+	}{
+		{"Australia/Lord_Howe", "hour", "2026-10-04T02:45:00+11:00", "2026-10-03T15:30:00Z", "2026-10-04T02:30:00+11:00"},
+		{"Australia/Lord_Howe", "hour", "2026-04-05T01:45:00+10:30", "2026-04-04T15:00:00Z", "2026-04-05T01:30:00+10:30"},
+		{"America/Sao_Paulo", "day", "2018-11-04T12:00:00-02:00", "2018-11-04T03:00:00Z", "2018-11-04T01:00:00-02:00"},
+		{"America/Sao_Paulo", "week", "2018-11-04T12:00:00-02:00", "2018-10-29T03:00:00Z", "2018-10-29T00:00:00-03:00"},
+		{"America/Havana", "day", "2026-11-01T12:00:00-05:00", "2026-11-01T04:00:00Z", "2026-11-01T00:00:00-04:00"},
+	} {
+		t.Run(row.zone+"/"+row.bucket+"/"+row.at, func(t *testing.T) {
+			zone, err := time.LoadLocation(row.zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			at, err := time.Parse(time.RFC3339, row.at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := newStore(t)
+			addTasks(t, s)
+			run := sampleRun(t, s, 0, "implement", at)
+			appendRollup(t, s, run, at, "a", 100, 40, 80)
+			got := readRollup(t, s, UsageRollupQuery{Source: "p", Bucket: row.bucket, Zone: zone})
+			if len(got.Series) != 1 {
+				t.Fatalf("series %+v", got.Series)
+			}
+			start := got.Series[0].At
+			if start.Format(time.RFC3339) != row.utc || start.In(zone).Format(time.RFC3339) != row.local {
+				t.Errorf("start %s (%s), want %s (%s)", start.Format(time.RFC3339), start.In(zone).Format(time.RFC3339), row.utc, row.local)
+			}
+			if got.Series[0].Tokens["input"].Confirmed != 100 || got.Series[0].Cache.ReuseCount != 1 {
+				t.Fatalf("bucket metrics %+v", got.Series[0])
 			}
 		})
 	}

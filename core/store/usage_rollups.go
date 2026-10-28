@@ -199,16 +199,44 @@ func usageFilterMisses(values map[string]usageKey, filters map[string][]*string)
 
 func usageBucket(at time.Time, bucket string, zone *time.Location) time.Time {
 	local := at.In(zone)
-	y, m, d := local.Date()
 	if bucket == "hour" {
-		// Subtract within the actual offset so repeated DST hours stay distinct.
-		return at.Add(-time.Duration(local.Minute())*time.Minute - time.Duration(local.Second())*time.Second - time.Duration(local.Nanosecond())).UTC()
+		start := at.Add(-time.Duration(local.Minute())*time.Minute - time.Duration(local.Second())*time.Second - time.Duration(local.Nanosecond()))
+		// A clock shift can start a distinct hour segment between whole hours.
+		bound, _ := local.ZoneBounds()
+		if !bound.IsZero() && start.Before(bound) {
+			start = bound
+		}
+		return start.UTC()
 	}
-	start := time.Date(y, m, d, 0, 0, 0, 0, zone)
+	y, m, d := local.Date()
+	// UTC here represents a calendar coordinate, not an instant in the zone.
+	calendar := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 	if bucket == "week" {
-		start = start.AddDate(0, 0, -(int(start.Weekday())+6)%7)
+		calendar = calendar.AddDate(0, 0, -(int(calendar.Weekday())+6)%7)
 	}
-	return start.UTC()
+	return usageCalendarStart(local, calendar)
+}
+
+func usageCalendarStart(at, calendar time.Time) time.Time {
+	for {
+		_, offset := at.Zone()
+		bound, _ := at.ZoneBounds()
+		start := calendar.Add(-time.Duration(offset) * time.Second)
+		if bound.IsZero() {
+			return start.UTC()
+		}
+		if start.Before(bound) {
+			start = bound
+		}
+		// Walk real offset intervals to include earlier repeated midnights and
+		// stop at the first actual instant when a missing midnight is skipped.
+		previous := bound.Add(-time.Nanosecond)
+		_, previousOffset := previous.Zone()
+		if previous.UTC().Add(time.Duration(previousOffset) * time.Second).Before(calendar) {
+			return start.UTC()
+		}
+		at = previous
+	}
 }
 
 func newUsageAggregate() UsageAggregate {
