@@ -34,7 +34,7 @@ func newPacketDeps(t *testing.T, tasks []graph.Task) Deps {
 		t.Fatal(err)
 	}
 	roles := filepath.Join(dir, "roles")
-	for _, role := range []string{"implementer", "reviewer", "maestro", "briefer"} {
+	for _, role := range []string{"implementer", "reviewer", "maestro"} {
 		path := filepath.Join(roles, role, "agent.md")
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			t.Fatal(err)
