@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -31,6 +32,7 @@ func TestAssetPublication(t *testing.T) {
 		return passReview(), nil
 	})
 	f.done()
+	assertAssetResults(t, f, []string{"published"})
 	data, err := os.ReadFile(target)
 	if err != nil || string(data) != "---\ndescription: publication\n---\nreviewed bytes" {
 		t.Fatalf("published bytes: %q %v", data, err)
@@ -38,10 +40,12 @@ func TestAssetPublication(t *testing.T) {
 	if err := f.e.publishAssets(f.ctx); err != nil {
 		t.Fatal(err)
 	}
+	assertAssetResults(t, f, []string{"published"})
 	again, err := os.ReadFile(target)
 	if err != nil || string(again) != string(data) {
 		t.Fatalf("repeated publication: %q %v", again, err)
 	}
+	t.Run("before_done", checkAssetBeforeDone)
 	t.Run("pending_reset_and_tamper", checkAssetPendingReset)
 	t.Run("project_collision", checkAssetProjectCollision)
 	t.Run("compare", checkAssetComparePublication)
@@ -50,12 +54,108 @@ func TestAssetPublication(t *testing.T) {
 	t.Run("stopped", checkAssetStopped)
 }
 
+func assertAssetResults(t *testing.T, f *fixture, want []string) {
+	var statuses []string
+	var request *assetRequest
+	for _, run := range f.runs("t1") {
+		events, err := f.db.Events(f.ctx, run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range events {
+			var note struct {
+				Request *assetRequest `json:"asset_request"`
+				Result  *assetResult  `json:"asset_result"`
+			}
+			if event.Kind != "note" || json.Unmarshal([]byte(event.Payload), &note) != nil {
+				continue
+			}
+			if note.Request != nil {
+				request = note.Request
+			}
+			if note.Result != nil {
+				if request == nil || note.Result.Index != len(statuses) {
+					t.Fatalf("unexpected result: %+v request=%+v", note.Result, request)
+				}
+				statuses = append(statuses, note.Result.Status)
+			}
+		}
+	}
+	if !reflect.DeepEqual(statuses, want) {
+		t.Fatalf("asset results: %v, want %v", statuses, want)
+	}
+	if len(statuses) != 0 {
+		assertAssetReviewTarget(t, f, request)
+	}
+}
+
+func assertAssetReviewTarget(t *testing.T, f *fixture, request *assetRequest) {
+	a := &attemptState{task: f.task("t1")}
+	if err := loadAssetCapture(a, f.runs("t1")); err != nil {
+		t.Fatal(err)
+	}
+	if request == nil || request.Manifest != a.assetManifest || request.Digest != a.assetDigest || request.Root != a.assetRoot {
+		t.Fatalf("result request differs from capture: %+v", request)
+	}
+	passed, err := f.e.assetReviewPassed(f.ctx, a, request.Candidate)
+	if err != nil || !passed || request.Commit != a.task.MergedCommit {
+		t.Fatalf("result request lacks reviewed done target: %+v %v", request, err)
+	}
+}
+
+func assertPendingAssets(t *testing.T, f *fixture, want int) {
+	items, err := f.db.PendingAssetRequests(f.ctx)
+	if err != nil || len(items) != want {
+		t.Fatalf("pending assets: %+v, want %d: %v", items, want, err)
+	}
+}
+
 func publicationScript(body string) script {
 	return func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("save_skill", map[string]any{"role": "implementer", "name": "shared", "description": "publication", "body": body})), nil
 		}
 		return writeSubmit("t1.txt", "candidate"), nil
+	}
+}
+
+func checkAssetBeforeDone(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	f := newFixture(t, oneTask(), nil)
+	f.provider.set("t1/implementer", publicationScript("not yet done"))
+	task, a := seedTaskImplementRun(t, f, "t1")
+	if err := f.e.implement(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	a.entry = "capture"
+	if err := f.e.roundStages(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	review := runsAt(f.runs("t1"), "review")
+	if err := f.e.requestAssets(f.ctx, task, review[len(review)-1].ID, a.candidate); err != nil {
+		t.Fatal(err)
+	}
+	pendingAssetRequest(t, f)
+	clearSelection(t, f)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if f.task("t1").Status == graph.Done {
+		t.Fatal("reset completed fixture before check")
+	}
+	f.tick()
+	if f.task("t1").Status == graph.Done {
+		t.Fatal("fixture unexpectedly completed")
+	}
+	assertPendingAssets(t, f, 0)
+	assertAssetResults(t, f, nil)
+	target := filepath.Join(os.Getenv("HOME"), ".theora", "skills", "implementer", "shared.md")
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("published before durable done: %v", err)
 	}
 }
 
@@ -81,6 +181,7 @@ func checkAssetPendingReset(t *testing.T) {
 		t.Fatal(task)
 	}
 	req := pendingAssetRequest(t, f)
+	assertPendingAssets(t, f, 1)
 	if err := os.Remove(parent); err != nil {
 		t.Fatal(err)
 	}
@@ -144,6 +245,10 @@ func checkPendingSnapshot(t *testing.T, f *fixture, req assetRequest, parent str
 	if err := os.WriteFile(file, data, 0600); err != nil {
 		t.Fatal(err)
 	}
+	checkAssetRenameReset(t, f, req, parent, target, data)
+}
+
+func checkAssetRenameReset(t *testing.T, f *fixture, req assetRequest, parent, target string, data []byte) {
 	// Simulate rename succeeding before its result note was recorded.
 	if err := os.MkdirAll(parent, 0700); err != nil {
 		t.Fatal(err)
@@ -158,6 +263,24 @@ func checkPendingSnapshot(t *testing.T, f *fixture, req assetRequest, parent str
 	got, err := os.ReadFile(target)
 	if err != nil || string(got) != string(data) {
 		t.Fatalf("reset: %q %v", got, err)
+	}
+	assertAssetResults(t, f, []string{"published"})
+	assertPendingAssets(t, f, 0)
+	if err := os.RemoveAll(req.Root); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(filepath.Dir(filepath.Dir(parent)), "assets.lock")
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(lock, 0700); err != nil {
+		t.Fatal(err)
+	}
+	warnings := strings.Count(f.log.String(), "asset publication pending")
+	f.tick()
+	assertAssetResults(t, f, []string{"published"})
+	if strings.Count(f.log.String(), "asset publication pending") != warnings {
+		t.Fatal("consumed snapshot was read again", f.log.String())
 	}
 }
 
@@ -188,6 +311,11 @@ func checkAssetProjectCollision(t *testing.T) {
 	if err != nil || string(after) != string(before) {
 		t.Fatalf("collision overwrote: %q %v", after, err)
 	}
+	assertAssetResults(t, first, []string{"published"})
+	assertAssetResults(t, second, []string{"conflict"})
+	assertPendingAssets(t, second, 0)
+	second.tick()
+	assertAssetResults(t, second, []string{"conflict"})
 	if !strings.Contains(second.log.String(), "asset publication conflict") {
 		t.Fatal(second.log.String())
 	}
@@ -215,6 +343,8 @@ func checkAssetPartial(t *testing.T) {
 	if data, err := os.ReadFile(skill); err != nil || !strings.Contains(string(data), "skill bytes") {
 		t.Fatalf("first publication: %q %v", data, err)
 	}
+	assertAssetResults(t, f, []string{"published"})
+	assertPendingAssets(t, f, 1)
 	if err := os.Remove(filepath.Join(home, "tools")); err != nil {
 		t.Fatal(err)
 	}
@@ -223,6 +353,10 @@ func checkAssetPartial(t *testing.T) {
 	if err != nil || string(data) != "tool bytes" {
 		t.Fatalf("pending tool: %q %v", data, err)
 	}
+	assertAssetResults(t, f, []string{"published", "published"})
+	assertPendingAssets(t, f, 0)
+	f.tick()
+	assertAssetResults(t, f, []string{"published", "published"})
 }
 
 func checkAssetRejected(t *testing.T) {

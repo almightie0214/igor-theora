@@ -118,55 +118,34 @@ func (e *Engine) writeAssetRequest(ctx context.Context, runID int64, request ass
 
 // Only durable done Tasks authorize consumption; a prior request alone does not.
 func (e *Engine) publishAssets(ctx context.Context) error {
-	tasks, _, err := e.graph(ctx)
+	requests, err := e.deps.Store.PendingAssetRequests(ctx)
 	if err != nil {
 		return err
 	}
-	for _, task := range tasks {
-		if task.Status != graph.Done {
-			continue
+	for _, item := range requests {
+		var note struct {
+			Request assetRequest `json:"asset_request"`
 		}
-		if err := e.publishTaskAssets(ctx, task); err != nil {
+		if err := json.Unmarshal([]byte(item.Payload), &note); err != nil {
 			return err
 		}
-	}
-	return nil
-}
-
-func (e *Engine) publishTaskAssets(ctx context.Context, task graph.Task) error {
-	runs, err := e.deps.Store.Runs(ctx, ref(task), &task.Attempt)
-	if err != nil {
-		return err
-	}
-	for _, run := range runs {
-		events, err := e.deps.Store.Events(ctx, run.ID)
+		finished := make(map[int]bool)
+		for _, payload := range item.Results {
+			var value struct {
+				Result assetResult `json:"asset_result"`
+			}
+			if err := json.Unmarshal([]byte(payload), &value); err != nil {
+				return err
+			}
+			if value.Result.Status == "published" || value.Result.Status == "conflict" {
+				finished[value.Result.Index] = true
+			}
+		}
+		task, err := e.deps.Store.Task(ctx, item.Ref)
 		if err != nil {
 			return err
 		}
-		var request *assetRequest
-		finished := map[int]bool{}
-		for _, event := range events {
-			if event.Kind != "note" {
-				continue
-			}
-			var note struct {
-				Request *assetRequest `json:"asset_request"`
-				Result  *assetResult  `json:"asset_result"`
-			}
-			if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
-				return err
-			}
-			if note.Request != nil {
-				request = note.Request
-			}
-			if note.Result != nil {
-				finished[note.Result.Index] = true
-			}
-		}
-		if request == nil || request.Commit != task.MergedCommit {
-			continue
-		}
-		if err := e.publishAssetRequest(ctx, task, run.ID, *request, finished); err != nil {
+		if err := e.publishAssetRequest(ctx, task, item.RunID, note.Request, finished); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
