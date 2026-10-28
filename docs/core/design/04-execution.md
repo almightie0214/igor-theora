@@ -19,7 +19,7 @@
 | `running` | 양의 attempt가 진행 중이다. 세부 stage는 run에 있다. |
 | `done` | `merged_commit`이 있다. 보통 Task는 main에 게시된 결과, Goal review pass는 리뷰 완료 시점의 통합 head, 비교 Task는 main에 게시하지 않은 리뷰 통과 candidate다. |
 | `blocked` | `blocked_reason`이 있다. 답·승인·retry처럼 그 원인에 맞는 동작이 필요하다. |
-| `paused` | 실제 사용자 중단·정리를 확인하고 자료를 유지하며 대기한다. 단순 선택 해제와 다르다. |
+| `paused` | 실행의 종료·정리를 확인하고 자료를 유지하며 대기한다. `pause_reason`의 `user_stop`은 사용자 정지, `answer_wait`는 사람 답 대기다. 단순 선택 해제와 다르다. |
 
 다음 표와 달리 상태를 직접 바꾸지 않는다. 의존 완료와 게시 확인 같은 외부 조건은 호출자가 확인한다.
 
@@ -35,12 +35,15 @@
 | blocked | ready | 의존이 완료된 `Retry`(Task 범위 `restart`의 막힌 대상 포함), 또는 원인이 맞는 `Answer`·`BudgetGrant` |
 | blocked | pending | `Retry`(Task 범위 `restart`의 막힌 대상 포함)인데 done이 아닌 선행이 있음 |
 | pending·ready·blocked·paused | blocked | `Close`, reason `closed: <사유>`, attempt 유지 |
-| running | paused | `UserStopped`, 실제 종료·정리 확인, attempt 유지 |
+| running | paused | `UserStopped`, 실제 종료·정리 확인, attempt 유지, 이유 `user_stop` |
+| running | paused | `AnswerWaitExpired`, 사람 답 대기 반환의 종료·정리 확인, attempt 유지, 이유 `answer_wait` |
+| paused/answer_wait | paused/user_stop | `UserStopped`, 사용자 정지 의도가 사람 답보다 우선 |
+| paused/answer_wait | running | `Answer`, 선행 완료·실행 선택을 확인한 실제 재시작, 기존 양의 attempt 유지 |
 | ready | paused | attempt 0 `goal-review`가 실행 중인 별도 run을 소유하고 중단·정리 확인 |
 | paused | running | `ExecutionStarted`, 의존 완료, 기존 양의 attempt로 실제 재시작 |
 | paused | ready | attempt 0 `goal-review` 재시작, 별도 리뷰 경로 유지 |
 
-최초 `AttemptStarted`만 attempt 0을 1로 만든다. 소모 실패는 상한 미만이면 다음 attempt 번호로 올리고, 상한에서는 그 번호로 blocked가 된다. `Retry`는 0으로 돌리고 `Answer`·`BudgetGrant`·reset은 유지한다. `Answer`는 `needs_input: ` blocked에만, `BudgetGrant`는 `budget_exhausted: `·`line_budget: ` blocked에만 허용한다. 빈 질문·빈 merge commit·알 수 없는 failure는 거부한다. `Transition`은 상태뿐 아니라 결과 attempt·reason·merged commit을 함께 반환하므로 store에 별도 전이 계산을 두지 않는다.
+최초 `AttemptStarted`만 attempt 0을 1로 만든다. 소모 실패는 상한 미만이면 다음 attempt 번호로 올리고, 상한에서는 그 번호로 blocked가 된다. `Retry`는 0으로 돌리고 `Answer`·`BudgetGrant`·reset은 유지한다. `Answer`는 `needs_input: ` blocked 또는 선행이 완료된 양의 attempt의 paused/answer_wait에만, `BudgetGrant`는 `budget_exhausted: `·`line_budget: ` blocked에만 허용한다. 빈 질문·빈 merge commit·알 수 없는 failure는 거부한다. `Transition`은 상태뿐 아니라 결과 attempt·blocked reason·pause reason·merged commit과 출발 pause reason을 함께 반환하므로 store에 별도 전이 계산을 두지 않는다. paused가 아니면 pause reason은 빈 값이다. 이유가 없는 기존 paused는 user_stop으로 읽으며 답으로 풀지 않는다. store는 writer 잠금 아래 현재 이유로 전이를 재검증하므로 답 판정 뒤 user_stop으로 바뀐 Task에 옛 답 전이를 적용하지 못한다. 답 저장 자체는 dispatch가 아니며, 사람 대기 기한·요청 기록·슬롯 반환은 실행 주체가 소유한다.
 
 `Retry`·`Answer`·`Close`는 running Task에 적용하지 않는다. `CloseGoal`은 running Task가 있는 Goal을 거부하고, 나머지 done 아닌 Task를 닫으며 done은 그대로 둔다. 사용자 쓰기 뒤에는 엔진을 wake한다. `start`·`stop`은 실행 선택만 바꾸며 lifecycle을 바꾸지 않는다. Task 범위 `restart`만 같은 transaction의 대상 판정에서 closed가 아닌 blocked이면 기존 `Retry` 전이·기록과 실행 선택을 함께 저장한다. 막히지 않은 대상은 선택만 바꾸고 함께 선택하는 선행의 막힘은 풀지 않는다 (§4.10).
 
@@ -372,7 +375,7 @@ pass는 구현 attempt·worktree·merge 없이 현재 main head를 merged_commit
 - 일반 후보는 Goal 우선순위가 있는 것부터 작은 순위 순으로, 같은 순위나 순위가 없으면 process continued 먼저 → 뒤쪽 사슬 길이가 큰 것 → Goal 최초 요청 순서 → Task seq 순으로 고른다. process continued는 running이고 `continued`에 있지만 active job이 없는 Task이며, 이 여부는 판단마다 메모리에서 계산하고 저장하지 않는다. paused는 이 키에 들지 않으며 더 높은 순위의 새 후보는 process continued보다 먼저 고른다. 사슬 길이는 끝나지 않은 후행으로 이어지는 가장 긴 경로의 Task 수이며 자기 자신은 세지 않고 다른 Goal의 후행도 포함한다. 끝나지 않은 Task는 done도 아니고 `closed: ` 사유의 blocked도 아닌 Task다. 같은 순위와 이어 가기 여부 안에서 긴 사슬을 먼저 푸는 것은 전체 작업을 빨리 끝내기 위해서다. 소요 시간은 추정하지 않는다. 비교 후보는 일반 후보 뒤에 둔다.
 - 프로젝트별 Goal 우선순위 목록은 그 Goal의 끝나지 않은 Task와 끝나지 않은 전이 선행 전체에 순위를 준다. 공유 선행은 각 Goal 묶음에 모두 들며 실행 순위는 가장 높은 것을 받는다. 사용자가 고른 Goal을 먼저 끝내려면 다른 Goal의 선행도 먼저 풀어야 하기 때문이다. 순위는 실행 선택과 별개라 미선택 Task를 시작하지 않는다. 순서나 큐를 따로 저장하지 않고 자리 판단마다 현재 그래프·선택·목록에서 다시 계산하여 등록·추가·목록 변경을 반영한다. 선행이나 touches 대기 중인 앞 Goal 때문에 실행 가능한 독립적인 뒤 Goal까지 막지 않으며, 순위는 다음 빈자리의 시작 후보에만 적용한다 (§4.5).
 - `SetGoalPriority`는 선택 쓰기와 같은 writer transaction에서 expected generation을 확인한다. 알려진 일반 미완료 Goal만 중복 없이 받아 전체 순위를 비운 뒤 목록 순서를 저장하고 generation을 한 번 올린다. 실패는 전부 rollback한다. Goal이 done·closed가 되는 Task 전이는 같은 transaction에서 양의 순위를 지우고 generation을 한 번 올린다. 순위를 바꾸는 모든 쓰기가 generation을 올리므로 엔진이 판단 중 목록 변경을 알아챌 수 있고, 닫은 Goal을 다시 열어도 옛 순위는 돌아오지 않는다.
-- `start`·`stop`은 status·attempt·blocked reason·기록을 바꾸지 않는다. `restart`는 같은 transaction의 같은 snapshot에서 대상 하나가 closed가 아닌 blocked일 때만 기존 `Retry`를 적용한다. 의존이 완료됐으면 ready, 남았으면 pending으로 바꾸고 attempt는 0으로 돌리며 그 Task의 최근 run에 `operator_action{by:"human",action:"retry"}`를 남긴다(기록할 run이 없으면 note 없음). 막히지 않은 대상은 상태·attempt를 유지한 채 start와 같이 선택만 저장하고, 함께 선택하는 선행의 막힘은 풀지 않는다. closed 대상은 `ErrExecutionTargetEnded`로 거부한다. 막힘 해제와 시작 요청이 갈라지지 않게 하되 일반 일괄 시작이 막힘을 풀지는 않기 위한 구분이다. 어떤 선택 요청도 job을 만들지 않는다. `ExecutionCandidates`는 선택된 pending·ready·paused에 의존 완료 조건을 적용하는 순수 함수이며 blocked를 우회하지 않는다. paused는 실제 dispatch 때만 `ExecutionStarted`로 기존 attempt를 잇는다.
+- `start`·`stop`은 status·attempt·blocked reason·기록을 바꾸지 않는다. 단 answer_wait 상태에서 선택 해제를 저장하면 이유는 user_stop으로 바뀐다. 이미 열린 구 선택 writer나 냉기동 reset도 같은 저장 trigger를 지나며, 다시 선택해도 답이 사용자 정지를 풀지 못하도록 user_stop을 유지한다. answer_wait 진입·재시작은 같은 writer transaction에서 현재 선택을 재확인한다. `restart`는 같은 transaction의 같은 snapshot에서 대상 하나가 closed가 아닌 blocked일 때만 기존 `Retry`를 적용한다. 의존이 완료됐으면 ready, 남았으면 pending으로 바꾸고 attempt는 0으로 돌리며 그 Task의 최근 run에 `operator_action{by:"human",action:"retry"}`를 남긴다(기록할 run이 없으면 note 없음). 막히지 않은 대상은 상태·attempt를 유지한 채 start와 같이 선택만 저장하고, 함께 선택하는 선행의 막힘은 풀지 않는다. closed 대상은 `ErrExecutionTargetEnded`로 거부한다. 막힘 해제와 시작 요청이 갈라지지 않게 하되 일반 일괄 시작이 막힘을 풀지는 않기 위한 구분이다. 어떤 선택 요청도 job을 만들지 않는다. `ExecutionCandidates`는 선택된 pending·ready·paused에 의존 완료 조건을 적용하는 순수 함수이며 blocked를 우회하지 않는다. paused는 실제 dispatch 때만 `ExecutionStarted`로 기존 attempt를 잇는다.
 
 사용자 종료는 선택 해제를 먼저 저장한 뒤 해당 job만 취소한다. worker 종료·그 run 임시 자료 정리를 확인할 때까지 running의 슬롯·touches를 유지한다. worktree·브랜치·대화·attempt·출력·사용량은 남기고 paused를 기록한다. 종료 도중 start는 최신 선택·generation만 기록하며 기존 job이 끝나기 전에 새 job을 띄우지 않는다. 늦은 lifecycle·run 결과는 선택·generation을 쓰지 않는다. 확정 게시가 있으면 done이며 게시 여부가 불명확하면 새 게시 없는 확인 경로로 판정하기 전까지 running과 자료를 유지한다. 중단·정리·기록 실패를 paused 성공으로 숨기지 않는다. 같은 프로세스의 paused 재시작은 §4.7을 재사용하며 전체 reset·integration 재생성·전체 임시 자료 삭제를 하지 않는다.
 

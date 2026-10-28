@@ -19,6 +19,7 @@ type Goal struct {
 type Task struct {
 	GoalID, ID, Title, Spec     string
 	Status                      Status
+	PauseReason                 string
 	Attempt                     int
 	BlockedReason, MergedCommit string
 	Touches                     []string
@@ -62,6 +63,11 @@ const (
 	Done        Status = "done"
 	Blocked     Status = "blocked"
 	Paused      Status = "paused"
+)
+
+const (
+	UserStop   = "user_stop"
+	AnswerWait = "answer_wait"
 )
 
 type Failure string

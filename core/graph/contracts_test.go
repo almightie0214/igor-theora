@@ -33,9 +33,45 @@ func TestTaskTransitions(t *testing.T) {
 		{"NextCoversTransitionTable", checkNextCoversTransitionTable},
 		{"NextRejectsMissingConditions", checkNextRejectsMissingConditions},
 		{"ExecutionPausedTransition", checkExecutionPausedTransition},
+		{"PauseReasons", checkPauseReasons},
 		{"ReviewPassedForCompareTask", checkReviewPassedForCompareTask},
 	} {
 		t.Run(tc.name, tc.run)
+	}
+}
+
+func checkPauseReasons(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		task  Task
+		event Event
+		want  Transition
+	}{
+		{"wait expires", Task{Status: Running, Attempt: 2}, Event{Kind: AnswerWaitExpired}, Transition{From: Running, To: Paused, Attempt: 2, Failure: Interrupted, PauseReason: AnswerWait}},
+		{"wait requires attempt", Task{Status: Running}, Event{Kind: AnswerWaitExpired}, Transition{}},
+		{"wait requires running", Task{Status: ReadyStatus, Attempt: 2}, Event{Kind: AnswerWaitExpired}, Transition{}},
+		{"stop waiting", Task{Status: Paused, Attempt: 2, PauseReason: AnswerWait}, Event{Kind: UserStopped}, Transition{From: Paused, To: Paused, Attempt: 2, Failure: Interrupted, PauseReason: UserStop, FromPauseReason: AnswerWait}},
+		{"answer waiting", Task{Status: Paused, Attempt: 2, PauseReason: AnswerWait}, Event{Kind: Answer, AllDependenciesDone: true}, Transition{From: Paused, To: Running, Attempt: 2, FromPauseReason: AnswerWait}},
+		{"answer does not start stopped", Task{Status: Paused, Attempt: 2, PauseReason: UserStop}, Event{Kind: Answer, AllDependenciesDone: true}, Transition{}},
+		{"answer does not start unspecified pause", Task{Status: Paused, Attempt: 2}, Event{Kind: Answer, AllDependenciesDone: true}, Transition{}},
+		{"answer waits for dependencies", Task{Status: Paused, Attempt: 2, PauseReason: AnswerWait}, Event{Kind: Answer}, Transition{}},
+		{"answer requires attempt", Task{ID: "goal-review", Status: Paused, PauseReason: AnswerWait}, Event{Kind: Answer, AllDependenciesDone: true}, Transition{}},
+		{"start stopped", Task{Status: Paused, Attempt: 2, PauseReason: UserStop}, Event{Kind: ExecutionStarted, AllDependenciesDone: true}, Transition{From: Paused, To: Running, Attempt: 2, FromPauseReason: UserStop}},
+		{"start waiting", Task{Status: Paused, Attempt: 2, PauseReason: AnswerWait}, Event{Kind: ExecutionStarted, AllDependenciesDone: true}, Transition{From: Paused, To: Running, Attempt: 2, FromPauseReason: AnswerWait}},
+		{"start stopped review", Task{ID: "goal-review", Status: Paused, PauseReason: UserStop}, Event{Kind: ExecutionStarted, AllDependenciesDone: true}, Transition{From: Paused, To: ReadyStatus, FromPauseReason: UserStop}},
+		{"close waiting", Task{Status: Paused, Attempt: 2, PauseReason: AnswerWait}, Event{Kind: Close, Reason: "cancelled"}, Transition{From: Paused, To: Blocked, Attempt: 2, Reason: "closed: cancelled", FromPauseReason: AnswerWait}},
+		{"close stopped", Task{Status: Paused, Attempt: 2, PauseReason: UserStop}, Event{Kind: Close, Reason: "cancelled"}, Transition{From: Paused, To: Blocked, Attempt: 2, Reason: "closed: cancelled", FromPauseReason: UserStop}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := tc.task
+			got, err := Next(tc.task, tc.event)
+			if got != tc.want || (err != nil) != (tc.want == (Transition{})) {
+				t.Fatalf("got %+v, %v; want %+v", got, err, tc.want)
+			}
+			if !reflect.DeepEqual(before, tc.task) {
+				t.Fatal("Next mutated task")
+			}
+		})
 	}
 }
 

@@ -15,6 +15,7 @@ func TestTaskStateWriter(t *testing.T) {
 	}{
 		{"ApplyTransitionIsTheOnlyWriter", checkApplyTransitionIsTheOnlyWriter},
 		{"ForeignKeysEnforced", checkForeignKeysEnforced},
+		{"PauseReasonIsPartOfTransition", checkPauseStateWriter},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
