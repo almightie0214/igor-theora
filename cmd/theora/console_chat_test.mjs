@@ -947,6 +947,12 @@ test('new chat project selection keeps the composer and its model',async()=>{
   assert.match(document.getElementById('design-files').textContent,/draft\.txt/);assert.equal(await records.get(0).files[0].blob.text(),'실제 첨부');
   assert.equal(document.getElementById('design-model'),model);assert.equal(model.value,selected);assert.deepEqual(model.designModel,chosen);
   assert.match(document.getElementById('design-project').getAttribute('aria-label'),/둘째 프로젝트/);
+  document.getElementById('design-project').click();const openMenu=document.getElementById('design-project-menu');assert.equal(openMenu.open,true);
+  openMenu.querySelector('[data-value="beta"]').focus();options.projects=[...projects,{id:'gamma',name:'셋째 프로젝트'}];await draw();
+  assert.equal(openMenu.open,true);assert.equal(document.activeElement.dataset.value,'beta');assert.match(openMenu.querySelector('[data-value="gamma"]').textContent,/셋째 프로젝트/);
+  options.projects=[];await draw();assert.equal(openMenu.open,false);assert.equal(document.getElementById('design-project'),null);assert.equal(document.getElementById('design-project-line').hidden,true);
+  assert.equal(document.getElementById('design-text'),input);assert.equal(input.value,'프로젝트 전환 전 글');assert.equal(input.selectionStart,2);assert.equal(input.selectionEnd,8);assert.equal(model.value,selected);assert.equal(await records.get(0).files[0].blob.text(),'실제 첨부');
+  options.projects=projects;await draw();assert.match(document.getElementById('design-project').getAttribute('aria-label'),/둘째 프로젝트/);
   await document.getElementById('design-send').onclick();await controller.chatIdle();
   assert.equal(writes.at(-1).path,'/design/send');assert.equal(writes.at(-1).source,'beta');assert.equal(writes.at(-1).body.text,'프로젝트 전환 전 글');assert.equal(writes.at(-1).body.attachments[0].name,'draft.txt');assert.equal(writes.at(-1).body.model.model,'sol-mini');
  } finally {root.replaceChildren();records.clear();location.search='';}
@@ -961,21 +967,21 @@ test('request bubbles own sending, uncertainty, rejection and drafts across cont
  const setup=async(chat=7,source='alpha')=>{
   records.clear();root.replaceChildren();location.pathname=chat?'/design/'+chat:'/design';location.search='?source='+source;
   const room={chat:{id:chat,title:'요청별'},turns:[],drafts:[]},writes=[],errors=[];
-  let controller,reply,arrived,shownChat=chat,shownSource=source;
+  let controller,reply,arrived,shownChat=chat,shownSource=source,detailError=false,adopted=null;
   const projects=[{id:'alpha',name:'시작',current:true},{id:'beta',name:'다른 출처'}];
   const draw=async(id=shownChat,from=shownSource,idle=true)=>{shownChat=id;shownSource=from;location.pathname=id?'/design/'+id:'/design';location.search='?source='+from;await controller.draw(root,id,'stopped',()=>true,{source:from,projects});if(idle)await controller.chatIdle();};
-  const create=()=>{controller=D.create(async path=>path==='/api/design'?{chats:[room.chat],projects}:path==='/api/settings'?config:structuredClone({...room,chat:{...room.chat,id:shownChat}}),async(path,payload,from)=>{
+  const create=()=>{controller=D.create(async path=>{if(detailError&&path.startsWith('/api/design/'))throw Error('상세 조회 실패');return path==='/api/design'?{chats:[room.chat],projects}:path==='/api/settings'?config:structuredClone({...room,chat:{...room.chat,id:shownChat}});},async(path,payload,from)=>{
    if(path!=='/design/send')return {status:200};
    writes.push({path,payload:structuredClone(payload),source:from});arrived.resolve();const result=await reply.promise;
     if(result.status===200)room.turns.push(result.input||{id:result.turn,text:payload.text,request_id:payload.request_id,delivery:'queued'});
     return result;
-  },async(path,first)=>{if(first?.current())first.adopt();const url=new URL(path,'http://fixture');await draw(Number(url.pathname.split('/').at(-1))||0,url.searchParams.get('source')||'');},error=>errors.push(error.message),()=>draw(),()=>{});};
+  },async(path,first)=>{if(first?.current()){first.adopt();adopted={picker:document.getElementById('design-project'),line:document.getElementById('design-project-line').hidden};}const url=new URL(path,'http://fixture');await draw(Number(url.pathname.split('/').at(-1))||0,url.searchParams.get('source')||'');},error=>errors.push(error.message),()=>draw(),()=>{});};
   const start=()=>{reply=deferred();arrived=deferred();const done=button().onclick();return {done,arrived:arrived.promise,finish:reply.resolve};};
   const attach=async(name='note.txt',mime='text/plain')=>{document.getElementById('design-file-input').onchange({target:{files:[new File(['첨부 bytes'],name,{type:mime})],value:''}});await controller.chatIdle();};
-  create();await draw();return {room,writes,errors,draw,attach,start,idle:()=>controller.chatIdle(),fresh:async(idle=true)=>{if(idle)await controller.chatIdle();root.replaceChildren();create();await draw(shownChat,shownSource,idle);},retry:async(id,status)=>{reply=deferred();arrived=deferred();const done=action(id).onclick();await arrived.promise;reply.resolve(status);await done;await controller.chatIdle();}};
+  create();await draw();return {room,writes,errors,draw,attach,start,adopted:()=>adopted,failDetail:()=>{detailError=true;},idle:()=>controller.chatIdle(),fresh:async(idle=true)=>{if(idle)await controller.chatIdle();root.replaceChildren();create();await draw(shownChat,shownSource,idle);},retry:async(id,status)=>{reply=deferred();arrived=deferred();const done=action(id).onclick();await arrived.promise;reply.resolve(status);await done;await controller.chatIdle();}};
  };
  await t.test('handoff shows a spinner and retains identical later text and Blob after 200',async()=>{
-  const s=await setup();type('같은 글');await s.attach();const pending=s.start();await pending.arrived;
+  const s=await setup();assert.equal(document.getElementById('design-project'),null);assert.equal(document.getElementById('design-project-line').hidden,true);type('같은 글');await s.attach();const pending=s.start();await pending.arrived;
   const id=s.writes[0].payload.request_id;
   assert.equal(input().value,'');assert.equal(document.getElementById('design-files').children.length,0);
   assert.equal(local(id).querySelector('[role=img]').getAttribute('aria-label'),'보내는 중');
@@ -993,9 +999,33 @@ test('request bubbles own sending, uncertainty, rejection and drafts across cont
  });
  await t.test('active new chat adopts the request source and migrates its new draft and rejected records',async()=>{
   const s=await setup(0);type('A');let pending=s.start();await pending.arrived;type('B');pending.finish({status:400,error:'A 거절'});await pending.done;
-  const a=s.writes[0].payload.request_id;await s.draw(0,'beta');pending=s.start();await pending.arrived;await s.draw(0,'alpha');type('새 작성값');await s.attach();pending.finish({status:200,chat:9,turn:90});await pending.done;await s.idle();
-  assert.equal(location.pathname,'/design/9');assert.equal(location.search,'?source=beta');assert.equal(input().value,'새 작성값');assert.equal(records.has(0),false);assert.equal(records.get('beta:9').text,'새 작성값');assert.ok(records.has('send:beta:9:'+a));
+  const a=s.writes[0].payload.request_id;await s.draw(0,'beta');pending=s.start();await pending.arrived;await s.draw(0,'alpha');type('새 작성값');await s.attach();
+  const composer=input(),model=document.getElementById('design-model'),selected=model.value;composer.selectionStart=1;composer.selectionEnd=4;composer.selectionDirection='backward';
+  document.getElementById('design-project').click();const menu=document.getElementById('design-project-menu');assert.equal(menu.open,true);
+  pending.finish({status:200,chat:9,turn:90});await pending.done;await s.idle();
+  assert.deepEqual(s.adopted(),{picker:null,line:true});assert.equal(menu.open,false);
+  assert.equal(location.pathname,'/design/9');assert.equal(location.search,'?source=beta');assert.equal(input(),composer);assert.equal(input().value,'새 작성값');assert.equal(input().selectionStart,1);assert.equal(input().selectionEnd,4);assert.equal(input().selectionDirection,'backward');assert.equal(document.getElementById('design-model'),model);assert.equal(model.value,selected);
+  assert.equal(document.getElementById('design-project'),null);assert.equal(document.getElementById('design-project-line').hidden,true);assert.equal(records.has(0),false);assert.equal(records.get('beta:9').text,'새 작성값');assert.equal(await records.get('beta:9').files[0].blob.text(),'첨부 bytes');assert.ok(records.has('send:beta:9:'+a));
+  await s.draw(9,'beta');assert.equal(input(),composer);assert.equal(document.getElementById('design-project'),null);assert.equal(document.getElementById('design-project-line').hidden,true);
   await s.fresh();assert.equal(local(a).dataset.state,'rejected');assert.equal(records.get('send:beta:9:'+a).source,'alpha');assert.equal(records.get('send:beta:9:'+a).chat,0);
+ });
+ await t.test('first acceptance clears the project picker before a failed detail read',async()=>{
+  const s=await setup(0);type('보낼 글');const pending=s.start();await pending.arrived;type('후속 글');await s.attach();
+  const composer=input(),model=document.getElementById('design-model'),selected=model.value;composer.selectionStart=1;composer.selectionEnd=3;composer.selectionDirection='backward';
+  document.getElementById('design-project').click();const menu=document.getElementById('design-project-menu');assert.equal(menu.open,true);s.failDetail();
+  pending.finish({status:200,chat:9,turn:90});await pending.done;await s.idle();
+  assert.deepEqual(s.adopted(),{picker:null,line:true});assert.equal(menu.open,false);assert.equal(document.getElementById('design-project'),null);assert.equal(document.getElementById('design-project-line').hidden,true);
+  assert.equal(input(),composer);assert.equal(input().value,'후속 글');assert.equal(input().selectionStart,1);assert.equal(input().selectionEnd,3);assert.equal(input().selectionDirection,'backward');assert.equal(document.getElementById('design-model'),model);assert.equal(model.value,selected);
+  assert.equal(records.has(0),false);assert.equal(records.get(9).text,'후속 글');assert.equal(await records.get(9).files[0].blob.text(),'첨부 bytes');assert.deepEqual(s.errors,['상세 조회 실패']);
+ });
+ await t.test('late acceptance leaves the current new-chat project picker and draft intact',async()=>{
+  const s=await setup(0);type('먼저 보낸 글');const pending=s.start();await pending.arrived;
+  await s.draw(8);await s.draw(0,'beta');type('다른 출처 작성값');await s.attach('beta.txt');
+  const composer=input(),picker=document.getElementById('design-project'),model=document.getElementById('design-model'),selected=model.value;composer.selectionStart=1;composer.selectionEnd=4;composer.selectionDirection='backward';picker.click();const menu=document.getElementById('design-project-menu');assert.equal(menu.open,true);
+  pending.finish({status:200,chat:9,turn:90});await pending.done;await s.idle();
+  assert.equal(s.adopted(),null);assert.equal(location.pathname,'/design');assert.equal(location.search,'?source=beta');assert.equal(document.getElementById('design-project'),picker);assert.equal(menu.open,true);
+  assert.equal(input(),composer);assert.equal(input().value,'다른 출처 작성값');assert.equal(input().selectionStart,1);assert.equal(input().selectionEnd,4);assert.equal(input().selectionDirection,'backward');assert.equal(document.getElementById('design-model'),model);assert.equal(model.value,selected);
+  assert.equal(records.get(0).text,'다른 출처 작성값');assert.equal(await records.get(0).files[0].blob.text(),'첨부 bytes');assert.equal(records.has(9),false);
  });
  for(const outcome of ['500','connection'])await t.test(outcome+' keeps the original request and blocks fresh sends across restart',async()=>{
   const s=await setup(outcome==='500'?0:7,'beta');type('원래 글');await s.attach();const pending=s.start();await pending.arrived;const sent=s.writes[0],id=sent.payload.request_id;

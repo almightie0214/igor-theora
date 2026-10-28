@@ -113,7 +113,7 @@
   if(r.chat)await reload().catch(error=>{if(!error.cancelled)throw error;});
   else await navigate(chatPath(result.chat,r.source),{chat:result.chat,current:active,adopt:()=>{
    if(photo?.chat===chatID){photo.chat=result.chat;photo.source=r.source;}
-   chatID=result.chat;
+   chatID=result.chat;bindProject(document,chatID,{});
   }});
  }
  async function transmit(r) {

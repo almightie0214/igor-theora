@@ -29,7 +29,10 @@
   }
   if(configError)fail(configError);
   const sameChat=chatID===id&&(chatSource===source||!id)&&!entering;
-  if(sameChat&&!id){if(chatSource!==source)closePhoto(false);chatSource=source;if(editor)editor.source=source;bindProject(root,id,options);}
+  if(sameChat){
+   if(!id){if(chatSource!==source)closePhoto(false);chatSource=source;if(editor)editor.source=source;}
+   bindProject(root,id,options);
+  }
   data=detail;
   for(const turn of data?.turns||[])turn.undo_result=undoResults.get(composeKey(turn.id,source));
   if(accepted?.chat===id&&detail?.turns.some(turn=>turn.id===accepted.turn))accepted=null;
@@ -72,17 +75,24 @@
   updateContents(root,list,id,engine,valid,position,sameChat);
  }
  function bindProject(root,id,options) {
-   if(id||!options.projects?.length)return;
-   const existing=$('design-project');
+   const line=$('design-project-line'),existing=$('design-project');
+   if(!line)return;
+   if(id||!options.projects?.length){
+    const picker=$('design-project-pick'),menu=$('design-project-menu');
+    const focused=picker?.contains(document.activeElement);
+    if(menu?.matches(':popover-open'))menu.hidePopover();
+    picker?.remove();line.hidden=true;
+    if(focused)editor?.input.focus({preventScroll:true});
+    return;
+   }
    if(existing){paintProject(existing,options.projects);return;}
    const button=document.createElement('button'),menu=document.createElement('div');
    button.id='design-project';button.type='button';
    button.setAttribute('aria-haspopup','listbox');button.setAttribute('aria-expanded','false');button.setAttribute('aria-controls','design-project-menu');button.setAttribute('popovertarget','design-project-menu');
    menu.id='design-project-menu';menu.className='model-menu';menu.hidden=true;
    menu.setAttribute('popover','auto');menu.setAttribute('role','listbox');menu.setAttribute('aria-label',t('프로젝트 선택'));
-   menu.innerHTML=[{id:'',name:t('프로젝트 선택')},...options.projects].map(p=>`<button type="button" class="menu-item" role="option" tabindex="-1" data-value="${V.esc(p.id)}" title="${V.esc(p.name)}"><span class="menu-check" aria-hidden="true"></span><span class="menu-label" data-user>${V.esc(p.name)}</span></button>`).join('');
    const picker=document.createElement('div');picker.id='design-project-pick';picker.className='model-pick';
-   picker.append(button,menu);const line=$('design-project-line');line.hidden=false;line.append(picker);
+   picker.append(button,menu);line.hidden=false;line.append(picker);
    paintProject(button,options.projects);
    let returnFocus=true;
    const focus=()=>{if($('design-project')===button&&location.pathname==='/design'&&bodyShown()&&button.checkVisibility())button.focus({preventScroll:true});};
@@ -132,10 +142,17 @@
    };
   }
   function paintProject(button,projects) {
+   const menu=$('design-project-menu'),items=[{id:'',name:t('프로젝트 선택')},...projects];
+   const content=items.map(p=>`<button type="button" class="menu-item" role="option" tabindex="-1" data-value="${V.esc(p.id)}" title="${V.esc(p.name)}"><span class="menu-check" aria-hidden="true"></span><span class="menu-label" data-user>${V.esc(p.name)}</span></button>`).join('');
+   if(menu.projectContent!==content){
+    const active=menu.contains(document.activeElement)?document.activeElement.dataset.value:null;
+    menu.innerHTML=content;menu.projectContent=content;
+    if(active!==null)([...menu.querySelectorAll('[role=option]')].find(option=>option.dataset.value===active)||button).focus({preventScroll:true});
+   }
    const name=projects.find(p=>p.id===chatSource)?.name||t('프로젝트 선택');
    button.value=chatSource;button.setAttribute('aria-label',t('프로젝트 선택 · ')+name);button.setAttribute('data-tip',t('프로젝트 선택 · ')+name);
    button.innerHTML=`<span class="design-project-icon" aria-hidden="true">${V.icons.folder}</span><span data-user>${V.esc(name)}</span>`;
-   for(const option of $('design-project-menu').querySelectorAll('[role=option]')){
+   for(const option of menu.querySelectorAll('[role=option]')){
     const picked=option.dataset.value===chatSource;option.setAttribute('aria-selected',String(picked));
     option.querySelector('.menu-check').innerHTML=picked?V.icons.check:'';
    }
