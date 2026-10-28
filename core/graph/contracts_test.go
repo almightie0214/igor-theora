@@ -87,6 +87,7 @@ func TestTaskReadiness(t *testing.T) {
 		{"IsolatedTasksSkipTouchBlocking", checkIsolatedTasksSkipTouchBlocking},
 		{"ReadyWaitsForOtherGoal", checkReadyWaitsForOtherGoal},
 		{"UnfinishedChainLengths", checkUnfinishedChainLengths},
+		{"GraphWidthCountsChainStartAndReviewDeps", checkGraphWidthCountsChainStartAndReviewDeps},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -325,6 +326,50 @@ func checkUnfinishedChainLengths(t *testing.T) {
 	want = map[string]int{"a/root": 1, "a/short": 0, "b/middle": 0, "c/last": 0, "a/tail": 0}
 	if got := ChainLengths(tasks, edges); !reflect.DeepEqual(got, want) {
 		t.Fatalf("closed boundary: %v, want %v", got, want)
+	}
+}
+
+func checkGraphWidthCountsChainStartAndReviewDeps(t *testing.T) {
+	for _, tc := range []struct {
+		name, ids string
+		edges     []Edge
+		want      Width
+		warn      bool
+	}{
+		{"empty", "", nil, Width{}, false},
+		{"single", "a", nil, Width{Tasks: 1, Chain: 1, Start: 1}, false},
+		{"independent", "a b c", nil, Width{Tasks: 3, Chain: 1, Start: 3}, false},
+		{"chain excludes review", "a b c goal-review", []Edge{
+			{GoalID: "g", From: "a", To: "b"},
+			{GoalID: "g", From: "b", To: "c"},
+			{GoalID: "g", From: "c", To: "goal-review"},
+		}, Width{Tasks: 3, Chain: 3, Start: 1}, true},
+		{"cross review", "a b c", []Edge{
+			{GoalID: "g", FromGoal: "other", From: "goal-review", To: "a"},
+		}, Width{Tasks: 3, Chain: 1, Start: 2, ReviewDeps: 1}, true},
+		{"external dep excludes chain", "a b c", []Edge{
+			{GoalID: "g", FromGoal: "other", From: "b", To: "a"},
+			{GoalID: "g", From: "a", To: "b"},
+		}, Width{Tasks: 3, Chain: 2, Start: 1}, false},
+		{"only review", "goal-review", nil, Width{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var tasks []Task
+			for _, id := range strings.Fields(tc.ids) {
+				tasks = append(tasks, Task{GoalID: "g", ID: id, Status: Pending})
+			}
+			if err := Validate(tasks, tc.edges); err != nil {
+				t.Fatal(err)
+			}
+			got := GraphWidth("g", tasks, tc.edges)
+			if got != tc.want || got.Warn() != tc.warn {
+				t.Fatalf("width = %+v, warn = %v; want %+v, %v", got, got.Warn(), tc.want, tc.warn)
+			}
+			text := fmt.Sprintf("width: tasks %d chain %d start %d review-deps %d", tc.want.Tasks, tc.want.Chain, tc.want.Start, tc.want.ReviewDeps)
+			if got.String() != text {
+				t.Fatalf("text = %q, want %q", got.String(), text)
+			}
+		})
 	}
 }
 

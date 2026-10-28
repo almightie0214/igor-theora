@@ -153,6 +153,8 @@ add 요약은 쓴 파일 `+`, 둔 파일 `· … (kept)`, `gate: 초안|없음`,
 
 Task 둘 이상이고 `goal-review`가 없으면 마지막 리뷰 Task와 다른 모든 Task에 대한 의존을 덧붙인다 (§4). 등록은 store 트랜잭션 하나라 id 중복·검증 실패 때 일부만 남지 않는다. 성공 후 대상 엔진을 깨운다 (`core/store/tasks.go`, `core/graph/goal_review.go`, `cmd/theora/tasks.go`).
 
+CLI `goal add`는 등록 성공 뒤 stderr에 `Goal <id> width: tasks <N> chain <L> start <W> review-deps <K>` 한 줄을 쓴다. N은 `goal-review`를 제외한 Task 수, L은 `goal-review`를 뺀 Goal 안 edge만으로 센 가장 긴 경로의 Task 수(일반 Task가 없으면 0), W는 교차 Goal 선행을 포함해 deps가 하나도 없는 일반 Task 수, K는 다른 Goal의 `goal-review`를 가리키는 edge 수다. N≥2이고 L=N이거나 K>0이면 `WARN ` 접두를 붙인다. 폭은 병렬성을 살펴볼 신호이며 등록을 거부하거나 선행을 바꾸는 판정이 아니다. 이 줄은 영문 고정 형식이며 등록 실패에는 쓰지 않는다. 공유 등록 경계가 아닌 CLI에서만 쓰므로 콘솔 `/goal/add` 응답의 `warning`과 `goal revert` 출력에는 폭 줄을 넣지 않는다.
+
 issue는 사본이므로 등록을 막는 전제 조건이 아니다. hosting off면 시도·대기·경고 없이 issue 0으로 등록한다. hosting on일 때 생성은 12초 간격 최대 5회이며 모두 실패하면 나중에 `theora goal issue <goal>`로 만들라는 경고 뒤 등록한다. issue 생성 후 DB 등록 실패면 만든 issue를 닫는다. `goal issue`는 이미 있으면 번호만 출력하고, 없으면 완료되지 않은 Goal만 생성 후 `SetGoalIssueIfMissing`으로 0일 때만 기록한다. 저장 실패나 다른 명령이 먼저 기록한 경우 방금 만든 issue를 닫으며 성공 후 wake한다 (`cmd/theora/goal_issue.go`). 사본 갱신과 알림은 [§19](19-notify.md)다.
 
 #### 착륙한 Goal 되돌리기

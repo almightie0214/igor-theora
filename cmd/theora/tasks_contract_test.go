@@ -25,20 +25,27 @@ func caseGoalAddIsAllOrNothing(t *testing.T) {
 		writeTestFile(t, path, `{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t1","title":"valid","spec":"spec","touches":["t1.txt"]},`+task+`]}`)
 		code, _, stderr := invoke(t, dir, "goal", "add", path)
 		goals, err := s.Goals(context.Background())
-		if code != 2 || len(goals) != 0 || err != nil {
+		if code != 2 || len(goals) != 0 || err != nil || strings.Contains(stderr, "width:") {
 			t.Fatalf("invalid goal: %d %s; goals=%v err=%v", code, stderr, goals, err)
 		}
 	}
 	writeTestFile(t, path, `{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t1","title":"valid","spec":"spec","touches":["t1.txt"]},{"id":"t2","title":"second","spec":"spec","touches":["t2.txt"],"deps":["t1"]}]}`)
 	code, _, stderr := invoke(t, t.TempDir(), "--project", dir, "goal", "add", path)
-	if code != 0 {
+	if code != 0 || !strings.Contains(stderr, "WARN Goal g width: tasks 2 chain 2 start 1 review-deps 0\n") {
 		t.Fatalf("valid goal: %d %s", code, stderr)
 	}
-	code, _, _ = invoke(t, dir, "goal", "add", path)
+	code, _, stderr = invoke(t, dir, "goal", "add", path)
 	tasks, err := s.Tasks(context.Background(), "g")
-	if code != 1 || err != nil || len(tasks) != 3 || tasks[0].ID != "goal-review" || tasks[1].Status != graph.ReadyStatus || tasks[2].Status != graph.Pending {
-		t.Fatalf("duplicate/atomic graph: %d %v %v", code, tasks, err)
+	if code != 1 || err != nil || len(tasks) != 3 || tasks[0].ID != "goal-review" || tasks[1].Status != graph.ReadyStatus || tasks[2].Status != graph.Pending || strings.Contains(stderr, "width:") {
+		t.Fatalf("duplicate/atomic graph: %d %v %v; %s", code, tasks, err, stderr)
 	}
+	t.Run("independent tasks", func(t *testing.T) {
+		writeTestFile(t, path, `{"id":"wide","title":"goal","spec":"spec","tasks":[{"id":"t1","title":"first","spec":"spec","touches":["t1.txt"]},{"id":"t2","title":"second","spec":"spec","touches":["t2.txt"]}]}`)
+		code, _, stderr := invoke(t, dir, "goal", "add", path)
+		if code != 0 || !strings.Contains(stderr, "Goal wide width: tasks 2 chain 1 start 2 review-deps 0\n") || strings.Contains(stderr, "WARN Goal wide width:") {
+			t.Fatalf("independent goal: %d %s", code, stderr)
+		}
+	})
 }
 
 func caseGoalCloseMarksRemainingTasks(t *testing.T) {

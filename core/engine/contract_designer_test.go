@@ -14,6 +14,7 @@ func TestDesignInputSnapshot(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 
+	t.Run("SaveDraftWidth", caseDesignDraftWidth)
 	for _, mode := range []string{"absent", "invalid", "empty fields", "selected", "rejected", "incomplete"} {
 		t.Run(mode, func(t *testing.T) {
 
@@ -52,6 +53,53 @@ func TestDesignInputSnapshot(t *testing.T) {
 				if turn.Error == "" || turn.Answer != "" || f.provider.requestCount() != 0 {
 					t.Fatal("missing or invalid snapshot reached provider", turn)
 				}
+			}
+		})
+	}
+}
+
+func caseDesignDraftWidth(t *testing.T) {
+	for _, tc := range []struct {
+		name, result string
+	}{
+		{"single", "saved revision 1: sample tasks 1 edges 0\nwidth: tasks 1 chain 1 start 1 review-deps 0"},
+		{"chain", "saved revision 1: sample tasks 3 edges 2\nwarning: width: tasks 3 chain 3 start 1 review-deps 0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newDesignFixture(t, nil)
+			turn := queueDesign(t, f, 0, "save sample")
+			goal := draftGoal("sample")
+			if tc.name == "chain" {
+				tasks := goal["tasks"].([]any)
+				for _, link := range []struct{ id, dep string }{{"second", "build"}, {"third", "second"}} {
+					tasks = append(tasks, map[string]any{"id": link.id, "title": link.id, "spec": "consume prerequisite", "deps": []string{link.dep}, "touches": []string{link.id + ".go"}})
+				}
+				goal["tasks"] = tasks
+			}
+			f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+				if n == 0 {
+					return response(toolCall("save_draft", map[string]any{"design": "sample design", "goal": goal})), nil
+				}
+				var outputs []string
+				for _, item := range req.Items {
+					if item.Kind == "function_call_output" {
+						outputs = append(outputs, item.Output)
+					}
+				}
+				if output := strings.Join(outputs, "\n"); output != tc.result {
+					t.Errorf("save_draft output = %q, want %q", output, tc.result)
+				}
+				return response(toolCall("reply", map[string]any{"text": "saved"})), nil
+			})
+			designOK(t, f.e.startDesigner(f.ctx))
+			finishDesigner(t, f)
+			if row := readDesignTurn(t, f, turn); row.Answer != "saved" || row.Error != "" {
+				t.Fatal(row)
+			}
+			drafts, err := f.db.DesignDrafts(f.ctx, turn.ChatID)
+			designOK(t, err)
+			if len(drafts) != 1 || drafts[0].Revision != 1 {
+				t.Fatal(drafts)
 			}
 		})
 	}
