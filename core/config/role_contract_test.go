@@ -60,15 +60,14 @@ func TestRoleConfiguration(t *testing.T) {
 				t.Fatal(r)
 			}
 		}},
-		{"array does not inherit", `"maestro":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"},"curator":[{"provider":"xai","model":"one","effort":"high"},{"provider":"codex","model":"two","effort":"low"}]`, func(t *testing.T, r Roles) {
+		{"single item array does not inherit", `"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"},"curator":[{"provider":"xai","model":"one","effort":"high"}]`, func(t *testing.T, r Roles) {
 			entries := r.Curator.Entries()
-			if len(entries) != 2 || entries[0].ServiceTier != "" || entries[1].Model != "two" {
+			if len(entries) != 1 || entries[0].ServiceTier != "" {
 				t.Fatal(entries)
 			}
 		}},
-		{"optional enabled", `"maestro":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"},"curator":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}`, func(t *testing.T, r Roles) {
-			want := r.Maestro
-			want.Effort = "low"
+		{"optional without reviewer", `"maestro":{"provider":"codex","model":"other","effort":"max","service_tier":"priority"},"curator":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}`, func(t *testing.T, r Roles) {
+			want := Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "low"}
 			if !reflect.DeepEqual(r.Curator, want) {
 				t.Fatal(r)
 			}
@@ -137,9 +136,11 @@ func checkRequiredRoleFields(t *testing.T, path string) {
 		{"implementer", `{"provider":"codex","model":"m"}`, "effort"},
 		{"maestro", `{"effort":"high"}`, "provider"},
 		{"curator", `{"provider":"codex","model":"m"}`, "effort"},
+		{"retro", `{"provider":"codex","effort":"low"}`, "model"},
+		{"checker", `{"model":"m","effort":"low"}`, "provider"},
 		{"librarian", `{"provider":"codex","model":"m"}`, "effort"},
 	} {
-		raw := `{"roles":{"implementer":{"provider":"codex","model":"m","effort":"high"},"` + tc.role + `":` + tc.entry + `}}`
+		raw := `{"roles":{"implementer":{"provider":"codex","model":"m","effort":"high"},"reviewer":{"provider":"codex","model":"parent","effort":"max","service_tier":"priority"},"` + tc.role + `":` + tc.entry + `}}`
 		if _, err := Parse(path, []byte(raw)); err == nil || !strings.Contains(err.Error(), tc.field) {
 			t.Fatalf("accepted missing %s in %s: %v", tc.field, tc.role, err)
 		}
@@ -165,11 +166,14 @@ func checkRoleConfigurationErrors(t *testing.T, path string) {
 
 func checkOptionalRoleConfiguration(t *testing.T) {
 	for name, read := range map[string]func(Roles) Role{
+		"curator":   func(r Roles) Role { return r.Curator },
+		"retro":     func(r Roles) Role { return r.Retro },
 		"checker":   func(r Roles) Role { return r.Checker },
 		"librarian": func(r Roles) Role { return r.Librarian },
 	} {
+		parents := `"reviewer":[{"provider":"codex","model":"parent","effort":"max","service_tier":"priority"},{"provider":"xai","model":"fallback","effort":"high"}],"maestro":{"provider":"codex","model":"other","effort":"high","service_tier":"default"}`
 		t.Run(name+" omitted", func(t *testing.T) {
-			cfg, err := Parse("theora.json", []byte(`{}`))
+			cfg, err := Parse("theora.json", []byte(`{"roles":{`+parents+`}}`))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -179,50 +183,90 @@ func checkOptionalRoleConfiguration(t *testing.T) {
 				t.Fatal(string(data), cfg.Roles, err)
 			}
 		})
-		t.Run(name+" chooses model", func(t *testing.T) {
-			cfg, err := Parse("theora.json", []byte(`{"roles":{"maestro":`+listJSON+`,"`+name+`":{"provider":"xai","model":"grok-4.7","effort":"low"}}}`))
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := cfg.Roles.Maestro.Entries()[0]
-			want.Effort = "low"
-			if !reflect.DeepEqual(read(cfg.Roles), want) {
-				t.Fatal(read(cfg.Roles), want)
-			}
-		})
-		t.Run(name+" save and disable", func(t *testing.T) { checkOptionalRoleSave(t, name) })
+		for _, tc := range []struct{ label, entry, tier string }{
+			{"inherited tier", `{"provider":"codex","model":"chosen","effort":"low"}`, "priority"},
+			{"empty tier", `{"provider":"codex","model":"chosen","effort":"low","service_tier":""}`, ""},
+			{"default tier", `{"provider":"codex","model":"chosen","effort":"low","service_tier":"default"}`, "default"},
+			{"explicit tier", `{"provider":"codex","model":"chosen","effort":"low","service_tier":"flex"}`, "flex"},
+			{"array", `[{"provider":"codex","model":"chosen","effort":"low"},{"provider":"xai","model":"second","effort":"high"}]`, ""},
+		} {
+			t.Run(name+" "+tc.label, func(t *testing.T) {
+				cfg, err := Parse("theora.json", []byte(`{"roles":{`+parents+`,"`+name+`":`+tc.entry+`}}`))
+				want := Role{Provider: "codex", Model: "chosen", Effort: "low", ServiceTier: tc.tier}
+				if tc.label == "array" {
+					want.Fallback = []Role{{Provider: "xai", Model: "second", Effort: "high"}}
+				}
+				if err != nil || !reflect.DeepEqual(read(cfg.Roles), want) {
+					t.Fatal(read(cfg.Roles), want, err)
+				}
+			})
+		}
 	}
 }
 
 func checkOptionalRoleSave(t *testing.T, name string) {
-	path, _, _ := rolesFile(t, `{"roles":{"maestro":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"},"retro":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}}`)
-	want := Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "low"}
-	if _, err := SaveRole(path, name, nil, want.Entries()); err != nil {
-		t.Fatal(err)
+	for _, tc := range []struct {
+		label, reviewerTier, maestroTier, tier string
+		array                                  bool
+	}{
+		{"turn off inherited tier", "priority", "default", "", false},
+		{"ignore maestro tier", "default", "priority", "", false},
+		{"explicit tier", "priority", "default", "flex", false},
+		{"array", "priority", "default", "", true},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			path := configHome(t)
+			own := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
+			writeSettingsFile(t, own, `{"project":{"branch":"main"}}`)
+			raw := `{"roles":{"reviewer":{"provider":"codex","model":"parent","effort":"max","service_tier":"` + tc.reviewerTier + `"},"maestro":{"provider":"codex","model":"other","effort":"high","service_tier":"` + tc.maestroTier + `"}},"limits":{"max_attempts":7}}`
+			writeSettingsFile(t, path, raw)
+			want := Role{Provider: "codex", Model: "chosen", Effort: "low", ServiceTier: tc.tier}
+			if tc.array {
+				want.Fallback = []Role{{Provider: "xai", Model: "second", Effort: "high"}}
+			}
+			revision, err := SaveRole(path, name, nil, want.Entries())
+			if err != nil {
+				t.Fatal(err)
+			}
+			data := readSettingsFile(t, path)
+			cfg, err := Load(own)
+			role := map[string]Role{"curator": cfg.Roles.Curator, "retro": cfg.Roles.Retro, "checker": cfg.Roles.Checker, "librarian": cfg.Roles.Librarian}[name]
+			if err != nil || !rolesEqual(role, want) || revision != rolesRevision(data) {
+				t.Fatal(role, want, revision, err)
+			}
+			if !tc.array && tc.tier == "" && tc.reviewerTier == "priority" && role.ServiceTier != "default" {
+				t.Fatal("off tier not explicit", role)
+			}
+			prior := rawFields(t, rawFields(t, []byte(raw))["roles"])
+			saved := rawFields(t, rawFields(t, data)["roles"])
+			if string(prior["reviewer"]) != string(saved["reviewer"]) || string(prior["maestro"]) != string(saved["maestro"]) || cfg.Limits.MaxAttempts != 7 {
+				t.Fatal("other settings changed", string(data))
+			}
+			checkOptionalRoleEdits(t, path, own, name, role)
+		})
 	}
-	cfg, err := Parse(path, assistantData(t, path))
-	role := map[string]Role{"checker": cfg.Roles.Checker, "librarian": cfg.Roles.Librarian}[name]
-	if err != nil || !reflect.DeepEqual(role, Role{Provider: want.Provider, Model: want.Model, Effort: want.Effort, ServiceTier: "default"}) {
-		t.Fatal(role, err)
+}
+
+func checkOptionalRoleEdits(t *testing.T, path, own, name string, role Role) {
+	before := readSettingsFile(t, path)
+	if _, err := SaveRole(path, name, nil, role.Entries()); err != ErrConfigChanged {
+		t.Fatal("stale role accepted", err)
 	}
-	data, err := json.Marshal(cfg.Roles)
-	var fields map[string]json.RawMessage
-	if err != nil || json.Unmarshal(data, &fields) != nil || fields[name] == nil {
-		t.Fatal(string(data), err)
+	if string(readSettingsFile(t, path)) != string(before) {
+		t.Fatal("stale save changed file")
+	}
+	if _, err := SaveRole(path, name, role.Entries(), []Role{{Provider: "codex", Model: "invalid"}}); err == nil {
+		t.Fatal("invalid role accepted")
+	}
+	if string(readSettingsFile(t, path)) != string(before) {
+		t.Fatal("invalid save changed file")
 	}
 	if _, err := SaveRole(path, name, role.Entries(), nil); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = Parse(path, assistantData(t, path))
-	role = map[string]Role{"checker": cfg.Roles.Checker, "librarian": cfg.Roles.Librarian}[name]
-	if err != nil || !rolesEqual(role, Role{}) || cfg.Roles.Retro.Provider == "" {
-		t.Fatal(cfg.Roles, err)
-	}
-	var saved struct {
-		Roles map[string]json.RawMessage
-	}
-	data = assistantData(t, path)
-	if err := json.Unmarshal(data, &saved); err != nil || saved.Roles[name] != nil {
-		t.Fatal(string(data), err)
+	cfg, err := Load(own)
+	data, encodeErr := json.Marshal(cfg.Roles)
+	if err != nil || encodeErr != nil || rawFields(t, data)[name] != nil || rawFields(t, rawFields(t, readSettingsFile(t, path))["roles"])[name] != nil {
+		t.Fatal("disabled role retained", string(data), err, encodeErr)
 	}
 }
