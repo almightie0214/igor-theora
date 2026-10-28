@@ -41,7 +41,7 @@ description: core/store의 SQLite 구성, 표 그룹, 단일 writer 규칙, 읽�
 
 ## 읽기 전용과 변경 신호
 
-`OpenReadOnly`(`core/store/read.go`)는 존재하는 일반 DB만 `mode=ro`로 열고 필요한 열이 없으면 `ErrReadSchemaUnsupported`로 해당 출처를 오류 출처로 제외한다. 프로세스 시작 때 한 번 `store.SetCommitNotifier`를 설정하면 쓰기 Store가 commit 뒤 `{project, tables}`를 알린다 (`core/store/changes.go`). 알림은 사실 값이 아닌 **재조회 신호**이며 거짓 알림을 허용한다. 콘솔은 이를 변경 허브로 받아 SSE로 화면을 갱신한다 ([[console-ui]], [[engine-process]]).
+`OpenReadOnly`(`core/store/read.go`)는 존재하는 일반 DB만 `mode=ro`로 열고 필요한 열이 없으면 `ErrReadSchemaUnsupported`로 해당 출처를 오류 출처로 제외한다. 프로세스 시작 때 한 번 `store.SetCommitNotifier`를 설정하면 쓰기 Store가 commit 뒤 `{project, tables}`를 알린다 (`core/store/changes.go`). 콘솔 Task 읽기 `ConsoleTasks`(`core/store/console.go`)는 상태와 `updated_at`을 한 SELECT 행에서 읽어 완료 전이가 겹쳐도 상태·시각이 같은 판본이게 한다. generation이나 priority는 이 일관성의 근거가 아니며 run·event까지 묶는 전역 snapshot도 아니다 ([[console-done-history]]). 알림은 사실 값이 아닌 **재조회 신호**이며 거짓 알림을 허용한다. 콘솔은 이를 변경 허브로 받아 SSE로 화면을 갱신한다 ([[console-ui]], [[engine-process]]).
 
 ## DB 밖 파일
 

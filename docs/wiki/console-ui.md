@@ -18,7 +18,7 @@ HTTP 라우터는 `cmd/theora/console_api.go`, 요청 검증은 `ui.go`·`consol
 
 ## 출처별 읽기
 
-서버는 시작 프로젝트와 프로젝트 registry를 합쳐 중복을 제거한다. 출처 ID는 정규화한 경로의 해시다. 출처별 조회는 `OpenReadOnly`로 DB를 만들거나 schema를 적용하지 않으며, 읽을 수 없는 출처는 오류로 남기고 나머지를 `partial`로 제공한다 ([[storage-sqlite]]). 쓰기는 요청한 출처 프로젝트로 가고 엔진 제어는 홈 엔진 하나를 대상으로 한다. 조회 범위와 쓰기 대상을 구별해야 동명 Goal·Task를 잘못 조작하지 않는다.
+서버는 시작 프로젝트와 프로젝트 registry를 합쳐 중복을 제거한다. 출처 ID는 정규화한 경로의 해시다. 출처별 조회는 `OpenReadOnly`로 DB를 만들거나 schema를 적용하지 않으며, 읽을 수 없는 출처는 오류로 남기고 나머지를 `partial`로 제공한다 ([[storage-sqlite]]). Task 목록은 `ConsoleTasks`가 lifecycle 상태와 저장 `updated_at`을 같은 SELECT 행에서 읽어 `console_snapshot.go`의 `consoleTasks`에 넘기고, 그 쌍에서 Goal 진행·완료 시각을 만든다 ([[console-done-history]]). 쓰기는 요청한 출처 프로젝트로 가고 엔진 제어는 홈 엔진 하나를 대상으로 한다. 조회 범위와 쓰기 대상을 구별해야 동명 Goal·Task를 잘못 조작하지 않는다.
 
 ## 화면 번들
 
