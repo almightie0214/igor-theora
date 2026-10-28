@@ -18,7 +18,7 @@
   "cache": {"chat_minutes": 10},
   "limits": {"shared_paths": ["docs/"],
              "max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2, "compaction_percent": 50,
-             "max_total_tokens": 1000000, "max_run_duration": "2h",
+             "max_total_tokens": 1000000, "max_run_duration": "2h", "human_wait": "20m",
              "no_progress_window": 4,
              "provider_backoff_initial": "1m", "provider_backoff_max": "30m"},
   "tools": {"run_idle_timeout": "30m"}
@@ -39,6 +39,8 @@ Task 병합·설계 발행·위키 게시는 완전한 upstream에 non-force pus
 
 `project.harness_contract`는 비어 있거나 절대 경로다. 생략하면 `DefaultHarness()`가 위 출처의 `AGENTS.md`를 가리키며 대상 프로젝트의 AGENTS.md로 대체하지 않는다. 명시한 빈 값도 유지한다. 내장 계약은 파일 경로와 내용의 SHA-256 앞 12자를 digest로 삼아 홈 `contracts/<digest>/`에 한 번 푼다. 완전한 폴더가 있으면 다시 쓰지 않는다. 없으면 같은 부모의 고유 임시 폴더에 전부 쓴 뒤 rename으로 게시한다. 동시 게시에서 다른 프로세스가 먼저 완전한 폴더를 게시했으면 그것을 쓰고 자기 임시 폴더를 지운다. 게시 실패는 오류이며 기본 하네스는 빈 값이다. 판본별 폴더는 실행 중인 파일을 덮어쓰지 않고 옛 폴더도 지우지 않아 판본마다 수백 KB가 쌓일 수 있다. 자동 재빌드의 완전한 소스 checkout은 `.theora/worktrees/build`다. 그 내용은 마지막 맞추기를 시도한 head여서 실행 바이너리와 판본이 다르거나 섞일 수 있지만 파일이 빠지면 내장 계약을 쓴다(§15.4). 프로젝트 `.theora/AGENTS.md`가 설정 경로보다, `.theora/roles/<role>/`가 해당 역할의 role_contracts보다 우선한다. run 시작에 harness 경로도 프로젝트 파일도 없거나, 프로젝트 파일이 없어 선택된 설정 harness 파일이 일반 파일이 아니거나 읽을 수 없으면 설정 오류이며 홈 엔진은 그 프로젝트를 맡지 못한다. 매 agent run에 복사 없이 읽고 읽기 불가·디렉터리·링크인 프로젝트 계약은 오류이지 기본 계약으로 물러날 이유가 아니다. 탐색·길이·WARN의 정본은 [§7.7](07-agent.md)이다.
 
+`limits.human_wait`의 기본값은 20분이며 생략과 명시한 양수 duration을 구분한다. 0·음수·잘못된 duration·숫자·null·duration 표현 범위 초과는 설정 오류다. 사람 답 대기만을 위한 준비 설정으로, 검토자 실행이나 일반 명령의 한도로 쓰지 않는다.
+
 gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-gate.md)). 대화 모델은 방과 입력 snapshot이 소유하며 설정 역할로 두지 않는다.
 
 근거 구현: [로드·기본값·검증](../../../core/config/config.go), [역할 검증·창](../../../core/config/context.go), [프로젝트 등록](../../../cmd/theora/project.go).
@@ -57,7 +59,9 @@ gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-ga
 
 ### 11.3 limits·tools·캐시·표시·회고
 
-limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no_progress_window는 양수, max_run_duration·provider_backoff_initial/max와 tools.run_idle_timeout도 양수 duration이다. backoff_max는 initial 이상이어야 한다. `limits.compaction_percent`는 압축 시작 비율이며 50–95 정수만 받고 기본은 50이다. 다음 run부터 적용하고 열린 run은 시작 값을 유지한다. `limits.max_parallel_tasks` 로드는 양수면 통과하지만 콘솔 `SaveLimits(path, maxParallel, compactionPercent, idle)`는 병렬 수 1–16과 압축 비율 50–95 정수, 양수 무출력 duration을 받아 `limits` 두 키와 `tools.run_idle_timeout`을 함께 바꾼다. 같은 설정 쓰기 잠금 안에서 게시할 판본 검증 후 임시 파일·rename으로 쓰며 다른 아는 필드를 보존한다.
+limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no_progress_window는 양수, max_run_duration·human_wait·provider_backoff_initial/max와 tools.run_idle_timeout도 양수 duration이다. backoff_max는 initial 이상이어야 한다. `limits.compaction_percent`는 압축 시작 비율이며 50–95 정수만 받고 기본은 50이다. 다음 run부터 적용하고 열린 run은 시작 값을 유지한다. `limits.max_parallel_tasks` 로드는 양수면 통과하지만 콘솔 `SaveLimits(path, maxParallel, compactionPercent, idle, humanWait)`는 병렬 수 1–16과 압축 비율 50–95 정수, 양수 무출력 duration과 사람 답 대기 duration을 받아 `limits` 세 키와 `tools.run_idle_timeout`을 함께 바꾼다. 같은 설정 쓰기 잠금 안에서 게시할 판본 검증 후 임시 파일·rename으로 쓰며 다른 아는 필드를 보존한다.
+
+`limits.human_wait`는 화면에서 **답변 대기 제한 시간**으로 표시하며 기본은 20m이다. 사람 답에만 적용하고 새 대기를 시작할 때 값을 고정하므로 설정 변경으로 이미 시작한 대기의 기한을 늘리지 않는다. 양수 duration의 표현 범위 외 상한이나 0=무한 의미는 없다. 현재는 검증·저장·실행 설정 전달을 제공하며 사람 답 대기의 실행 소비는 하지 않는다.
 
 `cache.chat_minutes`는 정상 답 뒤 대화방 캐시 유지 시간으로 1–60 정수 분만 받고 생략하면 10이다. 0·61·소수·문자열·null은 로드 오류다. provider별 값이 아니며 도구 대기·round 사이 유지 시간에는 쓰지 않는다. TTL이 있는 마지막 응답만 유지 대상으로 삼고, 시작·끝은 §20.3을 따른다.
 
@@ -203,7 +207,7 @@ sandbox 폴더의 Low 라벨은 등록된 모든 프로젝트의 sandbox 대화 
 
 프로젝트 추가에서 기존 `project.branch`를 바꿀 때는 저장된 프로젝트 객체의 다른 아는 필드 원문 값과 생략 여부를 유지한다. 로더가 채운 `role_contracts`·`harness_contract` 기본값을 직렬화하지 않아 브랜치 선택이 계약 판본을 고정하지 않으며, 명시한 계약 경로는 유지한다. 이 부분 저장도 모르는 키는 버리고 중복·비정규 표기의 최상위 키는 원본 파일을 바꾸지 않고 거부한다.
 
-SaveRole·SaveShownModels·SaveJudge·SaveRetro·SaveLimits·SaveChatMinutes·비서 설정 저장은 같은 프로세스 mutex와 같은 디렉터리 0600 임시 파일·rename을 쓴다. SaveLimits는 두 객체의 세 값을 하나의 잠금과 게시로 바꾸어 일부 설정만 저장되는 일을 막는다. 공통 파일 읽기 경계는 대상 파일이 없으면 빈 객체(`{}`)를 원본으로 삼고 그 바이트의 SHA-256을 revision으로 쓴다. 다른 읽기 오류는 그대로 반환한다. 첫 저장은 디렉터리를 만들고 임시 파일·rename으로 게시한다. MCP·판정기 등 별도 JSON 설정의 공통 writer도 홈 설정 디렉터리가 없으면 만든 뒤 게시한다. 임시 경로를 `Load`하여 다른 파일을 검증하지 않고, 게시할 바이트 자체를 해석·검증하므로 검증 실패는 파일을 만들거나 바꾸지 않는다. SaveShownModels·SaveRetro는 원본 바이트 SHA-256 revision 비교와 지정 최상위 키의 RawMessage 치환을 하며 다른 아는 키 원문을 보존한다. SaveRole은 잠금 아래 현재 해석된 대상 역할 목록을 before와 비교하고 roles 객체의 역할 키 하나만 교체하여 다른 아는 역할 키와 다른 아는 최상위 키 원문을 보존한다. 해당 비교 불일치는 ErrConfigChanged(콘솔 409)다. 검증 실패는 파일을 바꾸지 않는다. 외부 편집과의 프로세스 간 잠금은 아니다. 모든 부분 저장은 모르는 키를 남기지 않고 다른 아는 키의 값 원문을 보존하며, 최상위는 키 정렬·두 칸 들여쓰기로 다시 쓴다. SaveRole·SaveJudge·SaveLimits·SaveChatMinutes는 대상 객체에서 교체·삭제하는 키의 모든 대소문자 변형을 로더와 같은 기준으로 제거하고, 다른 아는 멤버의 값 원문과 순서를 보존한다. 중복 멤버를 재정렬하면 저장하지 않은 설정의 해석값이 바뀔 수 있기 때문이다. 대소문자를 무시하고 같은 최상위 키가 두 번 이상 나오거나 아는 최상위 키가 정확한 소문자 표기가 아니면, 그 키 이름을 담은 오류를 반환하고 파일 바이트를 그대로 둔다. 저장기는 최상위 객체에서 로더의 중복 병합 규칙(§11.1)을 재현하지 않아 관계없는 값을 바꾸거나 잃지 않는다.
+SaveRole·SaveShownModels·SaveJudge·SaveRetro·SaveLimits·SaveChatMinutes·비서 설정 저장은 같은 프로세스 mutex와 같은 디렉터리 0600 임시 파일·rename을 쓴다. SaveLimits는 두 객체의 네 값을 하나의 잠금과 게시로 바꾸어 일부 설정만 저장되는 일을 막는다. 공통 파일 읽기 경계는 대상 파일이 없으면 빈 객체(`{}`)를 원본으로 삼고 그 바이트의 SHA-256을 revision으로 쓴다. 다른 읽기 오류는 그대로 반환한다. 첫 저장은 디렉터리를 만들고 임시 파일·rename으로 게시한다. MCP·판정기 등 별도 JSON 설정의 공통 writer도 홈 설정 디렉터리가 없으면 만든 뒤 게시한다. 임시 경로를 `Load`하여 다른 파일을 검증하지 않고, 게시할 바이트 자체를 해석·검증하므로 검증 실패는 파일을 만들거나 바꾸지 않는다. SaveShownModels·SaveRetro는 원본 바이트 SHA-256 revision 비교와 지정 최상위 키의 RawMessage 치환을 하며 다른 아는 키 원문을 보존한다. SaveRole은 잠금 아래 현재 해석된 대상 역할 목록을 before와 비교하고 roles 객체의 역할 키 하나만 교체하여 다른 아는 역할 키와 다른 아는 최상위 키 원문을 보존한다. 해당 비교 불일치는 ErrConfigChanged(콘솔 409)다. 검증 실패는 파일을 바꾸지 않는다. 외부 편집과의 프로세스 간 잠금은 아니다. 모든 부분 저장은 모르는 키를 남기지 않고 다른 아는 키의 값 원문을 보존하며, 최상위는 키 정렬·두 칸 들여쓰기로 다시 쓴다. SaveRole·SaveJudge·SaveLimits·SaveChatMinutes는 대상 객체에서 교체·삭제하는 키의 모든 대소문자 변형을 로더와 같은 기준으로 제거하고, 다른 아는 멤버의 값 원문과 순서를 보존한다. 중복 멤버를 재정렬하면 저장하지 않은 설정의 해석값이 바뀔 수 있기 때문이다. 대소문자를 무시하고 같은 최상위 키가 두 번 이상 나오거나 아는 최상위 키가 정확한 소문자 표기가 아니면, 그 키 이름을 담은 오류를 반환하고 파일 바이트를 그대로 둔다. 저장기는 최상위 객체에서 로더의 중복 병합 규칙(§11.1)을 재현하지 않아 관계없는 값을 바꾸거나 잃지 않는다.
 
 `SaveJudge(path, judge, revision)`는 같은 잠금 안에서 원본 바이트 revision을 비교하고 `judge.provider`·`model`·`url`만 부분 교체한다. 성공 결과에는 새 revision과, 저장 전 원본과 게시 판본을 로더의 기본값까지 해석한 provider·model·url이 실제로 다른지 담는다. 파일 형식만 다시 쓰거나 원래 생략된 기본값을 명시하는 일은 방식 변경이 아니다. 원본을 해석할 수 없더라도 유효한 새 판본을 게시할 수 있으면 변경으로 알린다. 빈 url은 모든 대소문자 변형의 키를 지우며 기존 단가·월 상한과 다른 아는 설정의 값 원문·멤버 순서 및 생략 여부는 유지한다. 입력·게시할 설정 검증이나 쓰기에 실패하면 변경 결과도 false이며, revision 불일치는 ErrConfigChanged(콘솔 409)다. 사용 안 함은 별도 `judge.json` 토글만 바꾸므로 저장된 방식은 남는다.
 

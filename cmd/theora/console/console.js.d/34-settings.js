@@ -4,7 +4,7 @@ function applySettingsDrafts(data) {
  for(const [kind,payload] of state.saveDrafts){
   if(kind==='models')data.models_shown=payload.shown;
   if(kind==='retro')Object.assign(data.retro,payload.retro);
-  if(kind==='limits'){data.limits={max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent};data.tools={...data.tools,run_idle_timeout:payload.run_idle_timeout};}
+  if(kind==='limits'){data.limits={...data.limits,max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent,human_wait:payload.human_wait};data.tools={...data.tools,run_idle_timeout:payload.run_idle_timeout};}
   if(kind==='cache')data.cache={chat_minutes:payload.chat_minutes};
   if(kind==='judge')data.judge={...data.judge,enabled:payload.enabled};
   if(kind==='judge-settings')Object.assign(data.judge,payload);
