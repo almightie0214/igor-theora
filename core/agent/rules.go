@@ -49,7 +49,7 @@ func (r *ruleState) after(spec Spec, root *os.Root, path, name string, before ma
 	if !r.allowed && spec.AllowedPath != nil && !spec.AllowedPath(rel) {
 		r.allowed = true
 		r.notes = append(r.notes, ruleNotice{Rule: "allowed", Detail: rel})
-		r.texts = append(r.texts, fmt.Sprintf("%s은 이 Task의 변경 허용 경로 밖이다 (허용: %s). DESIGN §3.5의 딸린 변경이면 submit의 adjacent에 file·rule(1·2a·2b)·reason을 적어라. 아니면 되돌려라. 허용 경로 안에서 풀 수 없으면 그 이유를 submit.summary에 남기고 범위를 넓히지 마라.", rel, strings.Join(spec.Allowed, ", ")))
+		r.texts = append(r.texts, fmt.Sprintf("%s은 이 Task의 계획 경로 밖이다 (allowed: %s). Goal과 Task의 목적에 필요한 경로 확장은 record_decision에 경로와 이유를 기록하고 진행한다. 실제 변경과 결정은 독립 검토의 대상이다.", rel, strings.Join(spec.Allowed, ", ")))
 	}
 	if before == nil || r.deleted {
 		return

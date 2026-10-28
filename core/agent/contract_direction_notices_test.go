@@ -142,7 +142,7 @@ func checkRuleNoticesOnlyForImplementer(t *testing.T) {
 			runRule(t, s)
 			texts := ruleDirections(p.requests[1])
 			if role == "implementer" {
-				if len(events.notes) != 2 || len(texts) != 1 || !strings.Contains(texts[0], "허용 경로 밖") || !strings.Contains(texts[0], "TestA") {
+				if len(events.notes) != 2 || len(texts) != 1 || !strings.Contains(texts[0], "계획 경로 밖") || !strings.Contains(texts[0], "TestA") {
 					t.Fatalf("notices=%+v texts=%v", events.notes, texts)
 				}
 			} else if len(events.notes) != 0 || len(texts) != 0 {
@@ -283,8 +283,16 @@ func checkRuleAllowed(t *testing.T, p *queuedProvider, events *ruleEvents, first
 	}
 	if want {
 		last := p.requests[1].Items[len(p.requests[1].Items)-1]
-		if last.Role != "user" || last.Text != texts[0] || !strings.Contains(last.Text, detail) || !strings.Contains(last.Text, "allowed/, exact.txt") {
+		if last.Role != "user" || last.Text != texts[0] {
 			t.Fatalf("last message=%+v", last)
+		}
+		for _, check := range []struct {
+			text string
+			want bool
+		}{{detail, true}, {"allowed/, exact.txt", true}, {"record_decision", true}, {"되돌려라", false}, {"범위를 넓히지 마라", false}} {
+			if strings.Contains(last.Text, check.text) != check.want {
+				t.Fatalf("text %q want=%t in %+v", check.text, check.want, last)
+			}
 		}
 	}
 	wantCount := 0

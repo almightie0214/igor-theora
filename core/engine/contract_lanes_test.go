@@ -80,7 +80,6 @@ func checkLaneValidation(t *testing.T) {
 		{"temp", []agent.Lane{{Paths: []string{"{tmp}/x"}, Brief: "brief"}}},
 		{"reserved", []agent.Lane{{Paths: []string{".git/x"}, Brief: "brief"}}},
 		{"absolute", []agent.Lane{{Paths: []string{"/x"}, Brief: "brief"}}},
-		{"outside", []agent.Lane{{Paths: []string{"else.txt"}, Brief: "brief"}}},
 		{"overlap", []agent.Lane{{Paths: []string{"left.txt"}, Brief: "brief"}, {Paths: []string{"left.txt/child"}, Brief: "brief"}}},
 		{"name prefix overlap", []agent.Lane{{Paths: []string{"left.txt"}, Brief: "brief"}, {Paths: []string{"left.txt.d/child"}, Brief: "brief"}}},
 	}
@@ -119,7 +118,7 @@ func checkLaneTerminals(t *testing.T) {
 	for _, terminal := range []string{"submit", "ask_user"} {
 		t.Run(terminal, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t, oneTask(), nil)
+			f := newFixture(t, []graph.Task{{ID: "t1", Allowed: []string{"t1.txt"}}}, nil)
 			a := laneAttempt(t, f)
 			for _, path := range []string{"left.txt", "right.txt"} {
 				if err := os.WriteFile(filepath.Join(a.worktree, path), []byte("old\n"), 0600); err != nil {
@@ -215,9 +214,18 @@ func laneEdits(t *testing.T, ctx context.Context, req codex.Request, index, step
 		case <-ctx.Done():
 			return codex.Response{}
 		}
-		return response(toolCall("ask_user", map[string]any{"question": "not allowed"}), toolCall("write_file", map[string]any{"path": "t1.txt", "content": "not owned"}))
+		other := []string{"right.txt", "left.txt"}[index-1]
+		return response(toolCall("ask_user", map[string]any{"question": "not allowed"}), toolCall("write_file", map[string]any{"path": "t1.txt", "content": "not owned"}), toolCall("write_file", map[string]any{"path": other, "content": "intrusion"}))
 	case 1:
-		requireText(t, req.Items[len(req.Items)-1].Output, "tool_denied:")
+		denials := 0
+		for _, item := range req.Items {
+			if item.Name == "write_file" && strings.Contains(item.Output, "tool_denied:") {
+				denials++
+			}
+		}
+		if denials != 2 {
+			t.Errorf("lane writes outside its paths: got %d denials", denials)
+		}
 		read := toolCall("read_file", map[string]any{"path": path})
 		read.CallID = "C"
 		return response(toolCall("edit_file", map[string]any{"path": path, "old": "old", "new": fmt.Sprintf("lane %d", index)}), read)
@@ -247,13 +255,13 @@ func assertOpenLanes(t *testing.T, f *fixture, a *attemptState) {
 	if len(rows) != 2 {
 		t.Fatal(rows)
 	}
-	for _, run := range rows {
+	for i, run := range rows {
 		assertLaneIdentity(t, run, a)
 		events, err := f.db.Events(f.ctx, run.ID)
 		if err != nil || len(events) == 0 || events[0].Kind != "note" {
 			t.Fatal(events, err)
 		}
-		requireText(t, events[0].Payload, `"parent":`, `"index":`, `"paths":`, `"goal":"g1"`, `"task":"t1"`)
+		requireText(t, events[0].Payload, `"parent":`, `"index":`, `"paths":`, `"goal":"g1"`, `"task":"t1"`, laneInputs()[i].Paths[0])
 	}
 	runs, err := f.db.OpenRuns(f.ctx, ref(a.task))
 	if err != nil || len(runs) != 1 || runs[0].ID != a.runID {
@@ -616,7 +624,7 @@ func assertLaneClosing(t *testing.T, f *fixture, a *attemptState, parent int64) 
 }
 
 func checkLanePublished(t *testing.T) {
-	f := newFixture(t, oneTask(), nil)
+	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}}}, nil)
 	step := 0
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if index := laneRequestIndex(req); index > 0 {
