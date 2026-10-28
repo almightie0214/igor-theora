@@ -240,7 +240,8 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - GoalUpdate — 갱신은 바꿀 부분만 담은 patch를 저장값과 합쳐 허용된 Task 추가·선행 추가·본문·범위만 원자 적용하고 완료된 작업·기존 의존·누락 Task·필드·brief·checks 원문의 저장값을 잃지 않고 checks의 설정·빈 배열 삭제를 적용하며 잘못된 patch는 그 입력 위치의 오류로 거부한다. Task 하나인 Goal에 Task를 더해 처음 생기는 goal-review의 제목은 작성 시점 언어의 `Goal 최종 검토`다. — DESIGN §10.4
 - GoalClose — 닫기는 done을 유지하고 미완료만 사유와 함께 닫으며 running이 있거나 기록 실패면 전체를 바꾸지 않는다. — DESIGN §4.2·§10
 - TaskActions — retry·answer·tell·grant는 의존·현재 질문·권한을 다시 검사해 전이와 행위자 note를 한 transaction에 기록한다. — DESIGN §4.2·§5.3·§12.4
-- TaskStateWriter — Task 상태·attempt·merged commit은 유효한 전이 결과만 쓰고 FOREIGN KEY·trigger가 잘못된 직접 쓰기를 거부한다. — DESIGN §5
+- TaskStateWriter — Task 상태·attempt·pause reason·merged commit은 출발 이유까지 일치하는 유효한 전이 결과만 함께 쓰고 FOREIGN KEY·trigger가 잘못된 직접 쓰기를 거부한다. — DESIGN §5
+- TaskPauseReason — 기존 paused와 이유 열 없는 읽기 전용 DB는 user_stop으로 읽고 동시 Open과 실패 rollback에서 이유·trigger를 원자 준비하며, 구 선택 writer의 stop·냉기동 reset과 늦은 답의 경합은 user_stop·선택 해제를 보존한다. — DESIGN §4.2·§4.10·§5.1·§5.3
 - RunEvents — run의 식별·결과·실패·사용량과 append-only events는 자기 Task에 귀속되며 실패한 쓰기는 부분 결과를 남기지 않는다. 첫 착륙 확인과 위키의 예약 행·run도 원자적으로 생성해 재사용하며 위키 요청은 done Goal만 돌려주고 두 실패를 센다. — DESIGN §5·§12.10·§12.11
 - RequestReferences — 대화 요청 압축·치환은 검증된 run만 원자 변경하고 실패 run과 다른 run의 events를 바꾸지 않는다. — DESIGN §5.4·§10.6
 - TaskLogs — 필터·증분·원문 조회는 해당 Task의 run·event만 일관된 snapshot으로 읽고 event 없는 run 머리와 중첩 gate 관계를 잃지 않는다. — DESIGN §5.4·§18.6

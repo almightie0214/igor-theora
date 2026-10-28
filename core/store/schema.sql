@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   command_generation INTEGER NOT NULL DEFAULT 0 CHECK (command_generation >= 0),
   status TEXT NOT NULL CHECK (status IN ('pending','ready','running','done','blocked','paused')),
   attempt INTEGER NOT NULL DEFAULT 0,
+  pause_reason TEXT NOT NULL DEFAULT '' CHECK (pause_reason IN ('','user_stop','answer_wait')),
   blocked_reason TEXT, merged_commit TEXT,
   seq INTEGER,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,

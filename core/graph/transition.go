@@ -9,18 +9,19 @@ import (
 type EventKind string
 
 const (
-	DependenciesDone EventKind = "dependencies_done"
-	AttemptStarted   EventKind = "attempt_started"
-	AttemptFailed    EventKind = "attempt_failed"
-	AttemptMerged    EventKind = "attempt_merged"
-	ReviewPassed     EventKind = "review_passed"
-	Reset            EventKind = "reset"
-	Retry            EventKind = "retry"
-	Answer           EventKind = "answer"
-	BudgetGrant      EventKind = "budget_grant"
-	Close            EventKind = "close"
-	UserStopped      EventKind = "user_stopped"
-	ExecutionStarted EventKind = "execution_started"
+	DependenciesDone  EventKind = "dependencies_done"
+	AttemptStarted    EventKind = "attempt_started"
+	AttemptFailed     EventKind = "attempt_failed"
+	AttemptMerged     EventKind = "attempt_merged"
+	ReviewPassed      EventKind = "review_passed"
+	Reset             EventKind = "reset"
+	Retry             EventKind = "retry"
+	Answer            EventKind = "answer"
+	BudgetGrant       EventKind = "budget_grant"
+	Close             EventKind = "close"
+	UserStopped       EventKind = "user_stopped"
+	ExecutionStarted  EventKind = "execution_started"
+	AnswerWaitExpired EventKind = "answer_wait_expired"
 )
 
 type Event struct {
@@ -35,11 +36,12 @@ type Event struct {
 }
 
 type Transition struct {
-	From, To     Status
-	Reason       string
-	Failure      Failure
-	Attempt      int
-	MergedCommit string
+	From, To                     Status
+	Reason                       string
+	Failure                      Failure
+	Attempt                      int
+	MergedCommit                 string
+	PauseReason, FromPauseReason string
 }
 
 var ErrTransitionNotAllowed = errors.New("task transition not allowed")
@@ -51,10 +53,14 @@ func (e *EventError) Error() string { return "invalid task event: " + e.Rule }
 // Callers confirm scheduler slots and merge refs; this package has no external effects.
 func Next(task Task, ev Event) (Transition, error) {
 	switch ev.Kind {
-	case UserStopped, ExecutionStarted:
+	case UserStopped, ExecutionStarted, AnswerWaitExpired:
 		return executionTransition(task, ev)
 	case Close:
 		return closeTask(task, ev)
+	case Answer:
+		if task.Status == Paused {
+			return executionTransition(task, ev)
+		}
 	}
 	if ev.Kind == ReviewPassed {
 		if err := validateReviewPass(task, ev); err != nil {
@@ -68,7 +74,11 @@ func Next(task Task, ev Event) (Transition, error) {
 	if err := validateEvent(task, ev); err != nil {
 		return Transition{}, err
 	}
-	tr := Transition{From: task.Status, To: to, Attempt: task.Attempt}
+	return taskEventTransition(task, to, ev)
+}
+
+func taskEventTransition(task Task, to Status, ev Event) (Transition, error) {
+	tr := Transition{From: task.Status, To: to, Attempt: task.Attempt, FromPauseReason: task.PauseReason}
 	switch ev.Kind {
 	case AttemptStarted:
 		if tr.Attempt == 0 {
@@ -91,17 +101,19 @@ func Next(task Task, ev Event) (Transition, error) {
 
 // Selection alone is not dispatch, so it must not change lifecycle state.
 func executionTransition(task Task, ev Event) (Transition, error) {
-	tr := Transition{From: task.Status, Attempt: task.Attempt}
+	tr := Transition{From: task.Status, Attempt: task.Attempt, FromPauseReason: task.PauseReason}
 	if task.Attempt < 0 {
 		return Transition{}, &EventError{"negative_attempt"}
 	}
 	background := task.ID == "goal-review" && task.Compare == "" && task.Attempt == 0
 	switch ev.Kind {
-	case UserStopped:
-		if (task.Status == Running && task.Attempt > 0) || (background && task.Status == ReadyStatus && ev.GoalReviewRunning) {
-			tr.To, tr.Failure = Paused, Interrupted
-			return tr, nil
+	case UserStopped, AnswerWaitExpired:
+		return pauseTask(task, ev)
+	case Answer:
+		if task.PauseReason != AnswerWait || task.Attempt == 0 {
+			break
 		}
+		fallthrough
 	case ExecutionStarted:
 		if task.Status == Paused && ev.AllDependenciesDone {
 			if background {
@@ -117,13 +129,28 @@ func executionTransition(task Task, ev Event) (Transition, error) {
 	return Transition{}, fmt.Errorf("%w: %s (%s)", ErrTransitionNotAllowed, task.Status, ev.Kind)
 }
 
+func pauseTask(task Task, ev Event) (Transition, error) {
+	running := task.Status == Running && task.Attempt > 0
+	background := task.ID == "goal-review" && task.Compare == "" && task.Attempt == 0 && task.Status == ReadyStatus && ev.GoalReviewRunning
+	waiting := task.Status == Paused && task.PauseReason == AnswerWait
+	reason := AnswerWait
+	allowed := running
+	if ev.Kind == UserStopped {
+		reason, allowed = UserStop, running || background || waiting
+	}
+	if !allowed {
+		return Transition{}, fmt.Errorf("%w: %s (%s)", ErrTransitionNotAllowed, task.Status, ev.Kind)
+	}
+	return Transition{From: task.Status, To: Paused, Attempt: task.Attempt, Failure: Interrupted, PauseReason: reason, FromPauseReason: task.PauseReason}, nil
+}
+
 func closeTask(task Task, ev Event) (Transition, error) {
 	switch task.Status {
 	case Pending, ReadyStatus, Blocked, Paused:
 		if err := validateEvent(task, ev); err != nil {
 			return Transition{}, err
 		}
-		return Transition{From: task.Status, To: Blocked, Attempt: task.Attempt, Reason: "closed: " + ev.Reason}, nil
+		return Transition{From: task.Status, To: Blocked, Attempt: task.Attempt, Reason: "closed: " + ev.Reason, FromPauseReason: task.PauseReason}, nil
 	default:
 		return Transition{}, fmt.Errorf("%w: %s -> %s (%s)", ErrTransitionNotAllowed, task.Status, Blocked, ev.Kind)
 	}

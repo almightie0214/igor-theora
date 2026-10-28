@@ -78,8 +78,8 @@ func checkExecutionPausedTransition(t *testing.T) {
 		event Event
 		want  Transition
 	}{
-		{"stop attempt", Task{ID: "t", Status: Running, Attempt: 3}, Event{Kind: UserStopped}, Transition{From: Running, To: Paused, Attempt: 3, Failure: Interrupted}},
-		{"stop background review", Task{ID: "goal-review", Status: ReadyStatus}, Event{Kind: UserStopped, GoalReviewRunning: true}, Transition{From: ReadyStatus, To: Paused, Failure: Interrupted}},
+		{"stop attempt", Task{ID: "t", Status: Running, Attempt: 3}, Event{Kind: UserStopped}, Transition{From: Running, To: Paused, Attempt: 3, Failure: Interrupted, PauseReason: UserStop}},
+		{"stop background review", Task{ID: "goal-review", Status: ReadyStatus}, Event{Kind: UserStopped, GoalReviewRunning: true}, Transition{From: ReadyStatus, To: Paused, Failure: Interrupted, PauseReason: UserStop}},
 		{"restart attempt", Task{ID: "t", Status: Paused, Attempt: 3}, Event{Kind: ExecutionStarted, AllDependenciesDone: true}, Transition{From: Paused, To: Running, Attempt: 3}},
 		{"restart background review", Task{ID: "goal-review", Status: Paused}, Event{Kind: ExecutionStarted, AllDependenciesDone: true}, Transition{From: Paused, To: ReadyStatus}},
 		{"restart review fix", Task{ID: "goal-review", Status: Paused, Attempt: 2}, Event{Kind: ExecutionStarted, AllDependenciesDone: true}, Transition{From: Paused, To: Running, Attempt: 2}},
