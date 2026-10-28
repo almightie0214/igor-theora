@@ -23,7 +23,7 @@ func TestCycleNotice(t *testing.T) {
 	t.Run("history and languages", checkCycleNoticeHistory)
 	t.Run("project isolation and dismiss", checkCycleNoticeSources)
 	t.Run("journal retry and delivery", checkCycleNoticeWatch)
-	runConsoleBrowser(t, consoleModuleDir(t, "console_cycle_notice_test.mjs", "console_dom_fixture.mjs"), "console_cycle_notice_test.mjs")
+	runConsoleBrowser(t, consoleReadRoot, "console_cycle_notice_test.mjs")
 }
 
 func writeCycleFixture(t *testing.T, project string, s *store.Store, attempt int) store.ModelTurn {

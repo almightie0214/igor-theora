@@ -27,7 +27,7 @@ func TestPortalLogin(t *testing.T) {
 	t.Run("Claude key", caseClaudePortalLogin)
 	t.Run("Claude key organization unavailable", caseClaudePortalOrgCancel)
 	t.Run("account actions", func(t *testing.T) {
-		runConsoleBrowser(t, consoleModuleDir(t, "hive_login_test.mjs", "console_account_setup.mjs", "console_dom_fixture.mjs"), "hive_login_test.mjs")
+		runConsoleBrowser(t, consoleReadRoot, "hive_login_test.mjs")
 	})
 }
 
