@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -19,19 +20,27 @@ type mergedCheck struct {
 	failures map[int]gate.CommandResult
 	trees    []string
 	commits  []string
-	after    func(int)
+	before   func(int) error
 }
 
-func (g *mergedCheck) Run(_ context.Context, tree string, commands [][]string, _ gate.Options) (gate.Report, error) {
+func (g *mergedCheck) Run(ctx context.Context, tree string, commands [][]string, _ gate.Options) (gate.Report, error) {
 	if filepath.Base(tree) != "integration" {
 		return gate.Report{Passed: true, Commands: []gate.CommandResult{{Argv: commands[0]}}}, nil
 	}
 	g.trees = append(g.trees, tree)
-	g.commits = append(g.commits, g.f.treeHead(tree))
+	// head 확인이 실패해도 호출자의 진입 통지를 잃지 않는다.
 	n := len(g.trees)
-	if g.after != nil {
-		g.after(n)
+	if g.before != nil {
+		if err := g.before(n); err != nil {
+			return gate.Report{}, err
+		}
 	}
+	head, err := g.f.git.WorktreeHead(ctx, tree)
+	if err != nil {
+		g.f.t.Error(err)
+		return gate.Report{}, err
+	}
+	g.commits = append(g.commits, head)
 	if command, ok := g.failures[n]; ok {
 		return gate.Report{Commands: []gate.CommandResult{command}}, nil
 	}
@@ -47,10 +56,11 @@ func caseMergedGateRerunRecordsTree(t *testing.T) {
 
 	command := goPackageFailure(strings.Repeat("log\n", 20000)+"--- FAIL: TestOther\nFAIL\nFAIL\texample.org/project/other\t0.123s\n", "FAIL\texample.org/project/second\t1.200s\n")
 	f, g := newMergedCheck(t, command, "changed/file.go")
-	g.after = func(n int) {
+	g.before = func(n int) error {
 		if n == 2 {
-			assertRetryNotePresent(t, f)
+			return assertRetryNotePresent(t, f)
 		}
+		return nil
 	}
 	f.done()
 	merges := runsAt(f.runs("t1"), "merge")
@@ -92,11 +102,19 @@ func assertNoMergedRerun(t *testing.T, f *fixture, g *mergedCheck) {
 	}
 }
 
-func assertRetryNotePresent(t *testing.T, f *fixture) {
-	merges := runsAt(f.runs("t1"), "merge")
-	if len(merges) != 1 || len(mergedNotes(t, f, merges[0])) != 1 {
-		t.Error("retry began before merge note was stored")
+func assertRetryNotePresent(t *testing.T, f *fixture) error {
+	runs, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: "t1"}, nil)
+	if err != nil {
+		t.Error(err)
+		return err
 	}
+	merges := runsAt(runs, "merge")
+	if len(merges) != 1 || len(mergedNotes(t, f, merges[0])) != 1 {
+		err := fmt.Errorf("retry began before merge note was stored")
+		t.Error(err)
+		return err
+	}
+	return nil
 }
 
 func assertMergedGateRows(t *testing.T, gates []store.Run, merge store.Run, tree string) {
@@ -147,7 +165,8 @@ func mergedNotes(t *testing.T, f *fixture, merge store.Run) []struct {
 } {
 	events, err := f.db.Events(f.ctx, merge.ID)
 	if err != nil {
-		t.Fatal(err)
+		t.Error(err)
+		return nil
 	}
 	var notes []struct {
 		GateRun  int64    `json:"gate_run"`

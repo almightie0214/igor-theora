@@ -83,10 +83,18 @@ func assistantNewChatRow(t *testing.T, row topicCase) {
 			outputs <- lastTopicOutput(req)
 		}
 		if n == 1 && !failed {
-			opened = topicChat(t, f, turn.ChatID).ID
+			chat, err := findTopicChat(f, turn.ChatID)
+			if err != nil {
+				t.Error(err)
+				return codex.Response{}, err
+			}
+			opened = chat.ID
 		}
 		if n == 2 && row.deleted {
-			designOK(t, f.db.DeleteDesignChat(f.ctx, opened))
+			if err := f.db.DeleteDesignChat(f.ctx, opened); err != nil {
+				t.Error(err)
+				return codex.Response{}, err
+			}
 		}
 		if n == 0 || (n == 1 && !failed) || (n == 2 && row.deleted) {
 			return response(toolCall("new_chat", map[string]any{"text": row.text, "attachments": row.names})), nil
@@ -142,15 +150,22 @@ func lastTopicOutput(req codex.Request) string {
 }
 
 func topicChat(t *testing.T, f *fixture, source int64) store.DesignChat {
-	chats, err := f.db.DesignChats(f.ctx)
+	chat, err := findTopicChat(f, source)
 	designOK(t, err)
+	return chat
+}
+
+func findTopicChat(f *fixture, source int64) (store.DesignChat, error) {
+	chats, err := f.db.DesignChats(f.ctx)
+	if err != nil {
+		return store.DesignChat{}, err
+	}
 	for _, chat := range chats {
 		if chat.ID != source {
-			return chat
+			return chat, nil
 		}
 	}
-	t.Fatal("new chat missing")
-	return store.DesignChat{}
+	return store.DesignChat{}, fmt.Errorf("new chat missing")
 }
 
 func checkTopicCount(t *testing.T, f *fixture, want int) {

@@ -65,7 +65,12 @@ func caseMergePushAckLost(t *testing.T) {
 				return f.git.Fetch(ctx, remote, branch)
 			}
 			g.remove = func(ctx context.Context, path, branch string) error {
-				if f.task("t1").Status != graph.Done {
+				task, err := f.db.Task(ctx, graph.TaskRef{GoalID: f.goalID, ID: "t1"})
+				if err != nil {
+					t.Error(err)
+					return err
+				}
+				if task.Status != graph.Done {
 					t.Error("cleanup preceded done")
 				}
 				return f.git.RemoveWorktree(ctx, path, branch)
@@ -100,8 +105,7 @@ func caseMergeResultWriteFailure(t *testing.T) {
 			return err
 		}
 		next = commit
-		execGoal(t, f, `CREATE TRIGGER deny_merge_result BEFORE UPDATE ON runs WHEN OLD.stage='merge' BEGIN SELECT RAISE(FAIL,'result denied'); END`)
-		return nil
+		return execGoal(t, f, `CREATE TRIGGER deny_merge_result BEFORE UPDATE ON runs WHEN OLD.stage='merge' BEGIN SELECT RAISE(FAIL,'result denied'); END`)
 	}}
 	f.tick()
 	f.waitJobs()
@@ -112,7 +116,9 @@ func caseMergeResultWriteFailure(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal("worktree removed", err)
 	}
-	execGoal(t, f, "DROP TRIGGER deny_merge_result")
+	if err := execGoal(t, f, "DROP TRIGGER deny_merge_result"); err != nil {
+		t.Fatal(err)
+	}
 	f.e = New(f.deps)
 	f.done()
 	assertPublishedRange(t, f, f.base, next)

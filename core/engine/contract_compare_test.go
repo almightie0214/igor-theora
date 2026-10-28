@@ -80,16 +80,11 @@ func caseCompareGrade(t *testing.T) {
 			installCompareRoles(t, f, false)
 			entered, release := make(chan struct{}), make(chan struct{})
 			f.provider.set("t1/grader", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
-				run := runsAt(f.runs("t1"), "grade")[0]
-				task := f.task("t1")
-				if req.Provider != "claude" || f.treeHead(run.Worktree) != task.MergedCommit || run.BaseCommit != f.base || run.CandidateCommit != task.MergedCommit {
-					t.Error("grade lost fixed model or candidate", req, run, task)
-				}
-				requireText(t, requestText(req), "Diff: "+f.base+".."+task.MergedCommit, "base_commit: "+f.base)
-				if strings.Contains(requestText(req), "# Prior findings") || strings.Contains(req.Instructions, "Arm reviewer contract") {
-					t.Error("grade inherited arm review history or contract")
-				}
+				err := checkGradeRequest(t, f, req)
 				close(entered)
+				if err != nil {
+					return codex.Response{}, err
+				}
 				select {
 				case <-release:
 				case <-ctx.Done():
@@ -128,6 +123,35 @@ func caseCompareGrade(t *testing.T) {
 			}
 		})
 	}
+}
+
+func checkGradeRequest(t *testing.T, f *fixture, req codex.Request) error {
+	rows, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: "t1"}, nil)
+	runs := runsAt(rows, "grade")
+	if err != nil || len(runs) == 0 {
+		err := fmt.Errorf("grade run missing: %v", err)
+		t.Error(err)
+		return err
+	}
+	run := runs[0]
+	task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: "t1"})
+	if err != nil {
+		t.Error(err)
+		return err
+	}
+	head, err := f.git.WorktreeHead(f.ctx, run.Worktree)
+	if err != nil {
+		t.Error(err)
+		return err
+	}
+	if req.Provider != "claude" || head != task.MergedCommit || run.BaseCommit != f.base || run.CandidateCommit != task.MergedCommit {
+		t.Error("grade lost fixed model or candidate", req, run, task)
+	}
+	requireText(t, requestText(req), "Diff: "+f.base+".."+task.MergedCommit, "base_commit: "+f.base)
+	if strings.Contains(requestText(req), "# Prior findings") || strings.Contains(req.Instructions, "Arm reviewer contract") {
+		t.Error("grade inherited arm review history or contract")
+	}
+	return nil
 }
 
 func checkGradeResult(t *testing.T, f *fixture, verdict string) {

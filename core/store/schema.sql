@@ -83,7 +83,8 @@ CREATE TABLE IF NOT EXISTS judge_usage (
   purpose TEXT NOT NULL CHECK (purpose IN ('relevant_files','curator','lessons','assistant_detect','assistant_review','memory')),
   goal_id TEXT NOT NULL, task_id TEXT NOT NULL, run_id INTEGER, model TEXT NOT NULL,
   requests INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
-  error TEXT NOT NULL DEFAULT '');
+  error TEXT NOT NULL DEFAULT '',
+  spend_key TEXT, spend_at TEXT, estimated_usd REAL);
 CREATE TABLE IF NOT EXISTS run_control (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   auto_start INTEGER NOT NULL DEFAULT 0 CHECK (auto_start IN (0,1)),

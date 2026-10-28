@@ -103,6 +103,7 @@ func consoleMenuStart(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	calls := 0
+	address, _ := quotaListener(t)
 	wait := make(chan struct{})
 	defer close(wait)
 	c.binary = "fixture.exe"
@@ -115,13 +116,16 @@ func consoleMenuStart(t *testing.T, mode string) {
 			return 0, nil, errors.New("injected launch failure")
 		}
 
-		if code, err := writeChildControl(context.Background(), a, arguments{}); code != 0 || err != nil {
-			t.Error(code, err)
+		for _, project := range []string{a, dir} {
+			if code, err := writeChildControl(context.Background(), project, arguments{}); code != 0 || err != nil {
+				t.Error(code, err)
+				return 0, nil, errors.Join(errors.New("cold start failed"), err)
+			}
 		}
-		if code, err := writeChildControl(context.Background(), dir, arguments{}); code != 0 || err != nil {
-			t.Error(code, err)
+		if err := readyConsoleExecutionAt(dir, address); err != nil {
+			t.Error(err)
+			return 0, nil, err
 		}
-		readyConsoleExecution(t, dir)
 		return os.Getpid(), func() error { <-wait; return nil }, nil
 	}
 	if mode == "alive" {

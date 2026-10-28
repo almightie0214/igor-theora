@@ -123,6 +123,7 @@ func TestRestart(t *testing.T) {
 		{"BriefHistory", caseBriefHistory},
 		{"TickShutdownErrors", caseRestartTickErrors},
 		{"WorkerShutdownErrors", caseRestartWorkerErrors},
+		{"ScriptExit", caseRestartScriptExit},
 		{"WaitShutdownError", checkRestartWaitError},
 		{"RestartInvalidMaterialResets", caseRestartInvalidMaterialResets},
 		{"LookSavedBeforeRequest", caseRestartLookSaved},

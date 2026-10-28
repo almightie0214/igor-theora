@@ -96,13 +96,13 @@ type compactLockWriter struct {
 func (w compactLockWriter) Write(data []byte) (int, error) {
 	release, acquired, err := codex.TryLockFile(w.path)
 	if err != nil {
-		w.t.Fatal(err)
+		w.t.Error(err)
+		return 0, err
 	}
 	if acquired {
-		w.t.Error("compact released engine.lock before finishing")
-		if err := release(); err != nil {
-			w.t.Error(err)
-		}
+		err := errors.Join(errors.New("compact released engine.lock before finishing"), release())
+		w.t.Error(err)
+		return 0, err
 	}
 	return len(data), nil
 }

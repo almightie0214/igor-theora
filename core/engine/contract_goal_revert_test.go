@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"reflect"
 	"testing"
@@ -71,15 +72,28 @@ func checkRevertCapture(t *testing.T, conflict bool) {
 	f.moveMain(main)
 	seen := make(chan string, 1)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		prepares := runsAt(f.runs("t1"), "prepare")
-		path := prepares[0].Worktree
+		path, head, err := revertWorktree(t, f)
+		if n == 0 {
+			defer func() { seen <- head }()
+		}
+		if err != nil {
+			return codex.Response{}, err
+		}
 		if n == 0 {
 			requireText(t, req.Items[0].Text, "base_commit: "+to)
-			head := f.treeHead(path)
-			if !reflect.DeepEqual(f.parents(head), []string{to}) || f.fileAt(head, "base.txt") != "base\n" {
+			parents, err := f.git.CommitParents(f.ctx, head)
+			if err != nil {
+				t.Error(err)
+				return codex.Response{}, err
+			}
+			data, err := f.git.FileAt(f.ctx, head, "base.txt")
+			if err != nil {
+				t.Error(err)
+				return codex.Response{}, err
+			}
+			if !reflect.DeepEqual(parents, []string{to}) || string(data) != "base\n" {
 				t.Error("prepare did not start at the inverse tree with parent N")
 			}
-			seen <- head
 			return submitMergedFix(), nil
 		}
 		requireText(t, requestText(req), "# Merge conflict", "base.txt")
@@ -93,6 +107,22 @@ func checkRevertCapture(t *testing.T, conflict bool) {
 	checkRevertSync(t, f, r, to, main)
 	checkRevertLanding(t, f, conflict, main)
 	checkRevertSource(t, f, to)
+}
+
+func revertWorktree(t *testing.T, f *fixture) (string, string, error) {
+	rows, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: "t1"}, nil)
+	prepares := runsAt(rows, "prepare")
+	if err != nil || len(prepares) == 0 {
+		err := fmt.Errorf("prepare run missing: %v", err)
+		t.Error(err)
+		return "", "", err
+	}
+	path := prepares[len(prepares)-1].Worktree
+	head, err := f.git.WorktreeHead(f.ctx, path)
+	if err != nil {
+		t.Error(err)
+	}
+	return path, head, err
 }
 
 func checkRevertSync(t *testing.T, f *fixture, r, to, main string) {
@@ -159,8 +189,11 @@ func checkRevertAdoption(t *testing.T, point string) {
 	}
 	seen := make(chan string, 1)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		prepares := runsAt(f.runs("t1"), "prepare")
-		seen <- f.treeHead(prepares[len(prepares)-1].Worktree)
+		_, head, err := revertWorktree(t, f)
+		seen <- head
+		if err != nil {
+			return codex.Response{}, err
+		}
 		return submitMergedFix(), nil
 	})
 	f.done()

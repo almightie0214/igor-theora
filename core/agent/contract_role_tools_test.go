@@ -765,19 +765,25 @@ func checkLookImageLifetime(t *testing.T) {
 }
 
 func assertLookMessage(t *testing.T, items []codex.Item, id string, image codex.Image) {
+	if err := lookMessage(items, id, image); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func lookMessage(items []codex.Item, id string, image codex.Image) error {
 	for index, item := range items {
 		if item.Kind == "function_call_output" && item.CallID == id {
 			if item.Output != "look-1.png" || index+1 >= len(items) {
-				t.Fatalf("look result: %+v", item)
+				return fmt.Errorf("look result: %+v", item)
 			}
 			message := items[index+1]
 			if message.Kind != "message" || message.Role != "user" || !reflect.DeepEqual(message.Images, []codex.Image{image}) {
-				t.Fatalf("look result not followed by exact image: %+v", message)
+				return fmt.Errorf("look result not followed by exact image: %+v", message)
 			}
-			return
+			return nil
 		}
 	}
-	t.Fatalf("look output %s absent", id)
+	return fmt.Errorf("look output %s absent", id)
 }
 
 func checkLookIncomplete(t *testing.T) {

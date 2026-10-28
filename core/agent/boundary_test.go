@@ -73,14 +73,21 @@ func checkAssetAccessLinks(t *testing.T, outside string) {
 }
 
 func toolDirectoryLink(t *testing.T, target, link string) {
+	if err := directoryLink(target, link); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func directoryLink(target, link string) error {
 	if err := os.Symlink(target, link); err == nil {
-		return
+		return nil
 	}
 	// Windows without symlink privilege still supports directory junctions.
 	output, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput()
 	if err != nil {
-		t.Fatalf("create directory link: %s %v", output, err)
+		return fmt.Errorf("create directory link: %s %w", output, err)
 	}
+	return nil
 }
 
 func checkCandidateLinks(t *testing.T) {
@@ -173,7 +180,10 @@ func checkCandidateLinkedVersion(t *testing.T) {
 	}
 	p.before = func() {
 		if len(p.requests) == 2 {
-			toolDirectoryLink(t, outside, filepath.Join(s.AssetRoot, "tools", "test-tool", digest, "linked"))
+			if err := directoryLink(outside, filepath.Join(s.AssetRoot, "tools", "test-tool", digest, "linked")); err != nil {
+				t.Error(err)
+				p.err = err
+			}
 		}
 	}
 	if _, err := Run(t.Context(), s); err != nil {

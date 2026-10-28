@@ -23,7 +23,11 @@ func caseSettingsReloadJudge(t *testing.T) {
 	var models []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		var body struct{ Model string }
-		designOK(t, json.NewDecoder(req.Body).Decode(&body))
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			t.Error(err)
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		models = append(models, body.Model)
 		fmt.Fprint(w, `{"answers":{"q":{"noul":0.6}},"usage":{"input_tokens":2}}`)
 	}))

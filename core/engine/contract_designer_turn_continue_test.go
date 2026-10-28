@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -99,7 +100,10 @@ func checkDesignInheritedReads(t *testing.T, mode string) {
 		requests <- req
 		if n == 0 {
 			if mode == "back" {
-				f.write("read.txt", "B\n")
+				if err := os.WriteFile(path, []byte("B\n"), 0600); err != nil {
+					t.Error(err)
+					return codex.Response{}, err
+				}
 			}
 			r := response(toolCall("read_file", map[string]any{"path": path}))
 			r.Provider, r.Model = req.Provider, req.Model
@@ -479,7 +483,10 @@ func checkDesignContractSnapshot(t *testing.T) {
 	f.e.deps.Judge = &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
 		selections++
 		if selections == 2 {
-			f.write(".theora/roles/designer/agent.md", strings.Repeat("Use the newly selected role contract. ", 160))
+			if err := os.WriteFile(filepath.Join(f.dir, ".theora", "roles", "designer", "agent.md"), []byte(strings.Repeat("Use the newly selected role contract. ", 160)), 0600); err != nil {
+				t.Error(err)
+				return nil, err
+			}
 			changed = true
 		}
 		return map[string]float64{"topic.md": .9}, nil
@@ -532,10 +539,15 @@ func checkDesignPacketReset(t *testing.T) {
 			f.e.deps.Judge = &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
 				if !changed {
 					changed = true
+					var err error
 					if mode == "reset" {
-						designOK(t, f.db.ResetDesignChat(f.ctx, first.ChatID, f.clock.Now()))
+						err = f.db.ResetDesignChat(f.ctx, first.ChatID, f.clock.Now())
 					} else {
-						designOK(t, f.db.CompactDesignChat(f.ctx, first.ChatID, `{"notes":["new checkpoint"]}`, nil, false, f.clock.Now()))
+						err = f.db.CompactDesignChat(f.ctx, first.ChatID, `{"notes":["new checkpoint"]}`, nil, false, f.clock.Now())
+					}
+					if err != nil {
+						t.Error(err)
+						return nil, err
 					}
 				}
 				return map[string]float64{"topic.md": .9}, nil

@@ -348,6 +348,7 @@ func caseCheckRunEvidence(t *testing.T) {
 		}
 		return os.WriteFile(path, pixels.Bytes(), 0600)
 	}
+	merged := f.task("t1").MergedCommit
 	f.provider.set("check/checker", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			select {
@@ -361,7 +362,7 @@ func caseCheckRunEvidence(t *testing.T) {
 			case <-ctx.Done():
 				return codex.Response{}, ctx.Err()
 			}
-			requireText(t, req.Items[0].Text, "착륙 뒤 앱의 Task 표", f.task("t1").MergedCommit, "run_allow", process.server.URL)
+			requireText(t, req.Items[0].Text, "착륙 뒤 앱의 Task 표", merged, "run_allow", process.server.URL)
 			return response(toolCall("look", agent.LookRequest{URL: process.server.URL})), nil
 		}
 		if n == 1 {
@@ -391,6 +392,10 @@ func caseCheckRunEvidence(t *testing.T) {
 	}
 	close(release)
 	run := finishCheck(t, f)
+	assertCheckEvidence(t, f, run, process)
+}
+
+func assertCheckEvidence(t *testing.T, f *fixture, run store.Run, process *checkServer) {
 	if run.Status != "succeeded" || run.Usage.Input == 0 {
 		t.Fatalf("check result: %+v", run)
 	}

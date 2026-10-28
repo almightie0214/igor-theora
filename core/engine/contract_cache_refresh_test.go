@@ -791,6 +791,7 @@ func checkCacheJoin(t *testing.T, boundary string) {
 	reviewEntered, reviewRelease := make(chan struct{}), make(chan struct{})
 	checked, stopped := make(chan string, 4), make(chan struct{})
 	check := func(stage string) {
+		defer func() { checked <- stage }()
 		select {
 		case <-call.returned:
 		default:
@@ -801,11 +802,15 @@ func checkCacheJoin(t *testing.T, boundary string) {
 		default:
 			t.Errorf("%s entered before Refresh worker stopped", stage)
 		}
-		run := runsAt(f.runs("t1"), "implement")[0]
-		if run.Usage != (store.Usage{Input: 16, CachedInput: 9, Output: 4}) {
-			t.Errorf("%s entered before Refresh worker committed usage: %+v", stage, run.Usage)
+		runs, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: "t1"}, nil)
+		if err != nil {
+			t.Error(err)
+			return
 		}
-		checked <- stage
+		rows := runsAt(runs, "implement")
+		if len(rows) == 0 || rows[0].Usage != (store.Usage{Input: 16, CachedInput: 9, Output: 4}) {
+			t.Errorf("%s entered before Refresh worker committed usage: %+v", stage, rows)
+		}
 	}
 	f.deps.Logger = slog.New(cacheBoundaryLog{f.deps.Logger.Handler(), stopped, func(string) {}})
 	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {

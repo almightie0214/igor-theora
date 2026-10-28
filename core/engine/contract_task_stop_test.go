@@ -140,7 +140,13 @@ func caseTaskStopLatestStart(t *testing.T) {
 			close(entered)
 			<-ctx.Done()
 			close(canceled)
-			awaitSignal(t, f.waitCtx, release)
+			select {
+			case <-release:
+			case <-f.waitCtx.Done():
+				err := f.waitCtx.Err()
+				t.Errorf("signal did not arrive before test deadline: %v", err)
+				return codex.Response{}, err
+			}
 			return writeSubmit("t1.txt", "late answer"), nil
 		}
 		if !strings.Contains(req.Items[len(req.Items)-1].Text, "Restart") {
@@ -194,7 +200,11 @@ func caseTaskStopBeforePrepare(t *testing.T) {
 				select {
 				case <-first:
 					close(entered)
-					awaitSignal(t, f.waitCtx, release)
+					select {
+					case <-release:
+					case <-f.waitCtx.Done():
+						t.Errorf("signal did not arrive before test deadline: %v", f.waitCtx.Err())
+					}
 				default:
 				}
 			}

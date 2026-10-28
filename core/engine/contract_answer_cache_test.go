@@ -199,7 +199,7 @@ func checkMergedCacheWait(t *testing.T) {
 	waits, sent := make(chan context.Context, 32), make(chan codex.Request, 32)
 	f.e.deps.Clock = cacheClock{f.clock, waits}
 	entered, release := make(chan struct{}), make(chan struct{})
-	g.after = func(n int) {
+	g.before = func(n int) error {
 		if n == 1 {
 			close(entered)
 			select {
@@ -207,6 +207,7 @@ func checkMergedCacheWait(t *testing.T) {
 			case <-f.ctx.Done():
 			}
 		}
+		return nil
 	}
 	var worker context.Context
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -218,7 +219,9 @@ func checkMergedCacheWait(t *testing.T) {
 			if worker == nil || worker.Err() == nil {
 				t.Error("merged fix did not join Task worker")
 			}
-			checkMergedRequest(t, f, req, true)
+			if err := checkMergedRequest(t, f, req, true); err != nil {
+				return codex.Response{}, err
+			}
 			r = submitMergedFix()
 		}
 		return answerCacheResponse(req, r, "5m"), nil

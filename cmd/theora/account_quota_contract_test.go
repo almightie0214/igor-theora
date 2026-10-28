@@ -28,8 +28,8 @@ func caseQuotaPerAccount(t *testing.T) {
 		project, s := projectStore(t)
 		signals := &childSignals{project: project, ctx: context.Background(), store: s, wake: "invalid-test-address"}
 		signals.query = func(context.Context, string) (codex.Quota, error) {
-			t.Fatal("queried without any auth files")
-			return codex.Quota{}, nil
+			t.Error("queried without any auth files")
+			return codex.Quota{}, fmt.Errorf("queried without any auth files")
 		}
 		signals.refresh()
 		rows, err := s.Quotas(context.Background())
@@ -50,7 +50,8 @@ func caseQuotaSkipsAccountDeletedDuringRefresh(t *testing.T) {
 	signals.query = func(ctx context.Context, key string) (codex.Quota, error) {
 		calls = append(calls, key)
 		if err := os.Remove(second); err != nil {
-			t.Fatal(err)
+			t.Error(err)
+			return codex.Quota{}, err
 		}
 		return codex.Quota{Plan: "test"}, nil
 	}
@@ -200,7 +201,8 @@ func quotaSignals(t *testing.T, p *fileProvider) *childSignals {
 	s.query = func(ctx context.Context, key string) (codex.Quota, error) {
 		deadline, ok := ctx.Deadline()
 		if !ok || time.Until(deadline) > 15*time.Second || time.Until(deadline) < 14*time.Second {
-			t.Fatal("query did not receive its own 15 second deadline", deadline)
+			t.Error("query did not receive its own 15 second deadline", deadline)
+			return codex.Quota{}, fmt.Errorf("query deadline invalid: %v", deadline)
 		}
 		return p.quota(ctx, key)
 	}
@@ -328,7 +330,7 @@ type portalPoll struct {
 	peak   int
 	closed int
 	// Runs after the round's pre-check read and before the request, so a test can replace the session file in that window.
-	preQuery func()
+	preQuery func() error
 }
 
 func newPortalPoll(t *testing.T) *portalPoll {
@@ -348,7 +350,10 @@ func newPortalPoll(t *testing.T) *portalPoll {
 		pre := f.preQuery
 		f.mu.Unlock()
 		if pre != nil {
-			pre()
+			if err := pre(); err != nil {
+				t.Error(err)
+				return codex.Quota{}, err
+			}
 		}
 		if key == "coral" {
 			return codex.Quota{Credits: "$1.00", CreditState: "usable"}, nil
@@ -742,10 +747,12 @@ func checkPortalNewSession(t *testing.T) {
 func checkPortalRejectedMarker(t *testing.T) {
 	f := newPortalPoll(t)
 	f.addAccount("hive")
-	f.addSession("hive", "a")
+	session := f.addSession("hive", "a")
+	body, err := json.Marshal(codex.Portal{Org: "77", Cookies: []codex.PortalCookie{{Name: "hive-portal-production", Value: "b", Path: "/"}}})
+	designOK(t, err)
 	f.set(func(g *portalPoll) {
 		g.status["b"] = http.StatusUnauthorized
-		g.preQuery = func() { f.addSession("hive", "b") }
+		g.preQuery = func() error { return os.WriteFile(session, body, 0600) }
 	})
 	f.signals.start()
 	f.fire()

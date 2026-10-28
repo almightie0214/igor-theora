@@ -15,6 +15,7 @@ type JudgeUsage struct {
 	Error                               string
 	RunID                               int64
 	Requests, InputTokens, OutputTokens int64
+	Spend                               *JudgeSpend
 }
 
 type JudgeTotal struct {
@@ -40,9 +41,18 @@ func (t *JudgeTotal) add(model string, count int64, u JudgeTotal) {
 }
 
 func (s *Store) AddJudgeUsage(ctx context.Context, u JudgeUsage) error {
+	if err := checkJudgeSpend(u.Spend); err != nil {
+		return err
+	}
 	run := sql.NullInt64{Int64: u.RunID, Valid: u.RunID != 0}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO judge_usage(at,purpose,goal_id,task_id,run_id,model,requests,input_tokens,output_tokens,error)
- VALUES(?,?,?,?,?,?,?,?,?,?)`, timestamp(u.At), u.Purpose, u.GoalID, u.TaskID, run, u.Model, u.Requests, u.InputTokens, u.OutputTokens, u.Error)
+	columns, values := judgeUsageColumns, "?,?,?,?,?,?,?,?,?,?"
+	args := []any{timestamp(u.At), u.Purpose, u.GoalID, u.TaskID, run, u.Model, u.Requests, u.InputTokens, u.OutputTokens, u.Error}
+	if u.Spend != nil {
+		columns += ",spend_key,spend_at,estimated_usd"
+		values += ",?,?,?"
+		args = append(args, u.Spend.Key, timestamp(u.Spend.At), u.Spend.EstimatedUSD)
+	}
+	_, err := s.db.ExecContext(ctx, "INSERT INTO judge_usage("+columns+") VALUES("+values+")", args...)
 	if err != nil {
 		return fmt.Errorf("add judge usage: %w", err)
 	}

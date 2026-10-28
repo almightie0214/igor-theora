@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,7 +59,14 @@ func checkAttemptBaseFetch(t *testing.T, kind string) {
 	}
 	entered := make(chan struct{})
 	f.provider.set("t1/"+model, func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
-		runs := runsAt(f.runs("t1"), "implement")
+		rows, err := f.db.Runs(ctx, graph.TaskRef{GoalID: f.goalID, ID: "t1"}, nil)
+		runs := runsAt(rows, "implement")
+		if err != nil || len(runs) == 0 {
+			err := fmt.Errorf("implement run missing: %v", err)
+			t.Error(err)
+			close(entered)
+			return codex.Response{}, err
+		}
 		run := runs[len(runs)-1]
 		if run.BaseCommit != want || !strings.Contains(requestText(req), "base_commit: "+want) {
 			t.Error("attempt did not consume the selected base", run, requestText(req))
