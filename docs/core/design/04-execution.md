@@ -47,7 +47,7 @@
 
 `Retry`·`Answer`·`Close`는 running Task에 적용하지 않는다. `CloseGoal`은 running Task가 있는 Goal을 거부하고, 나머지 done 아닌 Task를 닫으며 done은 그대로 둔다. 사용자 쓰기 뒤에는 엔진을 wake한다. `start`·`stop`은 실행 선택만 바꾸며 lifecycle을 바꾸지 않는다. Task 범위 `restart`만 같은 transaction의 대상 판정에서 closed가 아닌 blocked이면 기존 `Retry` 전이·기록과 실행 선택을 함께 저장한다. 막히지 않은 대상은 선택만 바꾸고 함께 선택하는 선행의 막힘은 풀지 않는다 (§4.10).
 
-활성 Task 입력에서 조율자는 `needs_input`·일반 지시·구현 중 질문이 아닌, closed가 아닌 현재 blocked의 답만 재판단한다. 입력 id와 현재 막힘 run·사유를 묶고 action 직전 같은 writer transaction에서 다시 확인한다. Retry는 새 시도, BudgetGrant는 같은 attempt를 유지하며 tell 자체를 승인으로 해석하지 않는다. 처리한 답은 다음 구현에도 별도로 전달한다. 선택 해제·닫힘·새 막힘은 답으로 되돌리지 않으며, 실행 선택은 켜지 않는다. action 전 중단은 같은 입력으로 다시 판단하고 action 후 종료 저장 전 중단은 저장한 결과로 완료한다. 비활성 준비 상태의 질문·tell 경로는 유지한다.
+활성 Task 입력에서 조율자는 `needs_input`·일반 지시·구현 중 질문이 아닌, closed가 아닌 현재 blocked의 답만 재판단한다. 입력 id와 현재 막힘 run·사유를 묶고 action 직전 같은 writer transaction에서 다시 확인한다. Retry는 새 시도, BudgetGrant는 같은 attempt를 유지하며 tell 자체를 승인으로 해석하지 않는다. 처리한 답은 다음 구현에도 별도로 전달한다. 선택 해제·닫힘·새 막힘은 답으로 되돌리지 않으며, 실행 선택은 켜지 않는다. action 전 중단은 같은 입력으로 다시 판단하고 action 후 종료 저장 전 중단은 저장한 결과로 완료한다. 엔진 초기화는 작업 재진입·admission 전에 §5.3의 writer transaction으로 Task 입력을 활성화한다. Open만으로는 의미를 바꾸지 않으며 비활성 준비 소비자의 질문·tell 경로와 기존 종료형 질문 이력은 유지한다.
 
 Goal 상태는 저장하지 않고 Task에서 계산한다: 모두 done이면 `done`, done 아닌 Task가 모두 `closed: ` blocked면 `closed`, 그 밖에 blocked가 하나라도 있으면 `blocked`, 나머지는 `open`이다.
 
