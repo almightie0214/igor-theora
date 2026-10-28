@@ -344,7 +344,7 @@ gate·review·병합 tree 실패가 여는 보통 round는 `max_fix_rounds`에 �
 
 deps의 Task id는 같은 Goal, `<goal>/<task>`는 다른 Goal을 가리킨다. 자기 Goal을 긴 형식으로 쓰거나 slug·조각 수가 맞지 않으면 `deps_format`이다. edge는 `Edge{GoalID,FromGoal,From,To}`로, GoalID·To가 후행이고 FromGoal·From이 선행이다. 빈 FromGoal은 GoalID와 같다. 같은 Goal에서는 누락·자기 의존·중복·사이클을 검증하고 교차 edge는 store에서 등록된 비예약 선행 Task인지 검증한다. 없는 선행은 오타와 구별할 수 없으므로 부분 등록 없이 `missing_dependency`로 거부한다.
 
-같은 Goal·다른 Goal 모두 직접 선행 Task가 done이어야 준비된다. 없는 선행은 done으로 간주하지 않는다. 다른 독립 Task나 선행 Goal의 나머지 Task는 막지 않는다. closed 선행도 의존을 풀지 않으며 retry 뒤 done이 될 때까지 기다린다. `Ready`는 순수 계산으로 pending·ready 중 의존 완료를 고르고 seq → 의존 수 → Task id → Goal id 순으로 정렬한다. `DependenciesDone`이 pending→ready를 표현한다. 일반 admission에는 §4.10 요청 순서를 적용한다.
+같은 Goal·다른 Goal 모두 직접 선행 Task가 done이어야 준비된다. 재빌드가 켜진 소스 프로젝트에서는 `switch_on_merge` 선행의 `merged_commit`을 실행 바이너리 revision이 포함해야 dependency ready다. 빌드 중·실패·교체 대기·재시작 모두 같은 git 조상 판정을 쓰며 빌드 성공만으로 후속을 시작하지 않는다. 소스가 아닌 프로젝트에는 이 추가 조건이 없다 (§15.4). 없는 선행은 done으로 간주하지 않는다. 다른 독립 Task나 선행 Goal의 나머지 Task는 막지 않는다. closed 선행도 의존을 풀지 않으며 retry 뒤 done이 될 때까지 기다린다. `Ready`는 순수 계산으로 pending·ready 중 의존 완료를 고르고 seq → 의존 수 → Task id → Goal id 순으로 정렬한다. `DependenciesDone`이 pending→ready를 표현한다. 일반 admission에는 §4.10 요청 순서를 적용한다.
 
 `goal update`는 기존 deps를 지울 수 없다. 기존 pending·blocked Task(goal-review 제외)에만 선행 추가를 허용한다. 자동 Goal review edge와 새 Task의 edge도 포함해 최종 edge를 쓴 같은 transaction에서 선행 방향을 거슬러 Goal 경계를 넘는 사이클을 검사하며 오류면 모두 rollback한다. 선행 추가가 실행 선택 snapshot을 넓히지는 않는다. 저장소의 `Edges(goal)`는 양쪽 Goal 관련 edge를 돌려주므로 엔진이 전체 그래프를 합칠 때 `edge.GoalID == goal.ID`인 것만 취해 중복하지 않는다. 저장·CLI 표시는 §5·§10을 참고한다.
 

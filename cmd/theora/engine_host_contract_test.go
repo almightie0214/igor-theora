@@ -555,6 +555,9 @@ func (g hostBuildGit) BranchHead(context.Context, string) (string, bool, error) 
 	return *g.head, true, nil
 }
 func (g hostBuildGit) BuildChanged(context.Context, string, string) (bool, error) { return true, nil }
+func (g hostBuildGit) IsAncestor(_ context.Context, from, to string) (bool, error) {
+	return from == to || to != strings.Repeat("a", 40), nil
+}
 
 type hostBuildCalls struct {
 	mu        sync.Mutex
@@ -581,8 +584,12 @@ func newHostBuildFixture(t *testing.T) (*engineHost, *hostBuildCalls) {
 	build := h.build
 	h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
 		deps, close, err := build(ctx, cfg, logger)
+		if err != nil {
+			return deps, close, err
+		}
 		name := filepath.Base(cfg.Project.Path)
 		head := strings.Repeat("b", 40)
+		hostBuildGoal(t, ctx, deps.Store, head)
 		deps.Git = hostBuildGit{hostGit: hostGit{chatWriteGit: chatWriteGit{dir: cfg.Project.Path}}, head: &head}
 		deps.AfterTick = func() { calls.ticks <- name }
 		deps.AfterWake = func() { calls.mu.Lock(); calls.wakes[name]++; calls.mu.Unlock() }
@@ -607,6 +614,21 @@ func newHostBuildFixture(t *testing.T) (*engineHost, *hostBuildCalls) {
 		return deps, close, err
 	}
 	return h, calls
+}
+
+func hostBuildGoal(t *testing.T, ctx context.Context, s *store.Store, head string) {
+	if _, err := s.Goal(ctx, "built"); err == nil {
+		return
+	}
+	task := graph.Task{GoalID: "built", ID: "one", Title: "built", Spec: "built", Touches: []string{"core/"}, Status: graph.ReadyStatus}
+	designOK(t, s.AddGoal(ctx, graph.Goal{ID: "built", Title: "built", Spec: "built"}, []graph.Task{task}, nil))
+	for _, event := range []graph.Event{{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: head}} {
+		tr, err := graph.Next(task, event)
+		designOK(t, err)
+		designOK(t, s.ApplyTransition(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, tr, time.Time{}))
+		task, err = s.Task(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID})
+		designOK(t, err)
+	}
 }
 
 func hostBuildSignal(t *testing.T, ch <-chan string) string {

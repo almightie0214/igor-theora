@@ -112,6 +112,7 @@ func (e *Engine) completeGoalReview(ctx context.Context, r graph.TaskRef) error 
 	if err := e.deps.Store.CompleteReviewedTask(ctx, r.GoalID, r.ID, head, e.deps.Clock.Now()); err != nil {
 		return err
 	}
+	e.Wake()
 	e.mergedIssue(ctx, task, graph.Event{Kind: graph.ReviewPassed, Commit: head})
 	return nil
 }

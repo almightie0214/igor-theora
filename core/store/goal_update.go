@@ -192,7 +192,7 @@ func patchTaskDefinition(group string, j int, entry map[string]json.RawMessage, 
 }
 
 func goalTaskDefinition(task graph.Task, deps []string) map[string]any {
-	def := map[string]any{"id": task.ID, "title": task.Title, "spec": task.Spec, "touches": append([]string{}, task.Touches...), "allowed": append([]string{}, task.Allowed...), "deps": append([]string{}, deps...)}
+	def := map[string]any{"id": task.ID, "title": task.Title, "spec": task.Spec, "touches": append([]string{}, task.Touches...), "allowed": append([]string{}, task.Allowed...), "deps": append([]string{}, deps...), "switch_on_merge": task.SwitchOnMerge}
 	if task.Brief != "" {
 		def["brief"] = json.RawMessage(task.Brief)
 	}
@@ -297,10 +297,10 @@ func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, upda
 		if err != nil {
 			return 0, err
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE tasks SET title=?,spec=?,brief=?,allowed=?,touches=?,checks=?,updated_at=? WHERE goal_id=? AND id=?", task.Title, task.Spec, task.Brief, string(allowed), string(touches), checks, timestamp(now), goal.ID, task.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE tasks SET title=?,spec=?,brief=?,allowed=?,touches=?,checks=?,switch_on_merge=?,updated_at=? WHERE goal_id=? AND id=?", task.Title, task.Spec, task.Brief, string(allowed), string(touches), checks, task.SwitchOnMerge, timestamp(now), goal.ID, task.ID); err != nil {
 			return 0, fmt.Errorf("update task %s: %w", task.ID, err)
 		}
-		taskChanges[task.ID] = map[string]any{"title": task.Title, "spec": task.Spec, "brief": task.Brief, "allowed": task.Allowed, "touches": task.Touches, "checks": task.Checks}
+		taskChanges[task.ID] = map[string]any{"title": task.Title, "spec": task.Spec, "brief": task.Brief, "allowed": task.Allowed, "touches": task.Touches, "checks": task.Checks, "switch_on_merge": task.SwitchOnMerge}
 	}
 	count += goalDependencyChanges(edges, update.added, taskChanges)
 	if err := recordGoalUpdate(ctx, tx, old, goal.ID, update, card, taskChanges, by, now); err != nil {
@@ -383,6 +383,9 @@ func taskBeforeFields(old graph.Task, changes map[string]any) map[string]any {
 	}
 	if value, ok := changes["checks"].([][]string); ok && !sameChecks(value, old.Checks) {
 		before["checks"] = old.Checks
+	}
+	if value, ok := changes["switch_on_merge"].(bool); ok && value != old.SwitchOnMerge {
+		before["switch_on_merge"] = old.SwitchOnMerge
 	}
 	return before
 }
@@ -501,7 +504,7 @@ func changedGoalTasks(tasks []graph.Task, stored map[string]graph.Task) (changed
 			added = append(added, task)
 			continue
 		}
-		if old.Title == task.Title && old.Spec == task.Spec && old.Brief == task.Brief && samePrefixes(old.Allowed, task.Allowed) && samePrefixes(old.Touches, task.Touches) && sameChecks(old.Checks, task.Checks) {
+		if old.Title == task.Title && old.Spec == task.Spec && old.Brief == task.Brief && samePrefixes(old.Allowed, task.Allowed) && samePrefixes(old.Touches, task.Touches) && sameChecks(old.Checks, task.Checks) && old.SwitchOnMerge == task.SwitchOnMerge {
 			continue
 		}
 		if old.Status == graph.Done {

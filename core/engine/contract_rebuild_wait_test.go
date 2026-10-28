@@ -261,6 +261,7 @@ func caseRebuildWaitDesigner(t *testing.T) {
 func checkRebuildNextBuild(t *testing.T, outcome string) {
 	tasks := twoReviewTasks()
 	tasks[1].Touches = []string{"core/second.go"}
+	tasks[1].SwitchOnMerge = true
 	f := newFixture(t, tasks, nil)
 	secondStarted, finishSecond := make(chan struct{}), make(chan struct{})
 	f.provider.set("t2/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {

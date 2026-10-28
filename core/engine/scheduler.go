@@ -210,6 +210,13 @@ func (e *Engine) dependencyReady(ctx context.Context) ([]graph.TaskRef, error) {
 	if err != nil {
 		return nil, err
 	}
+	blocked, err := e.switchDependencies(ctx, tasks, edges)
+	if err != nil {
+		return nil, err
+	}
+	for key := range blocked {
+		delete(e.ctl.live, key)
+	}
 	goals, err := e.deps.Store.Goals(ctx)
 	if err != nil {
 		return nil, err
@@ -220,7 +227,7 @@ func (e *Engine) dependencyReady(ctx context.Context) ([]graph.TaskRef, error) {
 	}
 	var ready []graph.TaskRef
 	for _, r := range e.executionReady(tasks, edges) {
-		if waiting[r.GoalID] {
+		if waiting[r.GoalID] || blocked[taskKey{r.GoalID, r.ID}] {
 			continue
 		}
 		ready = append(ready, r)

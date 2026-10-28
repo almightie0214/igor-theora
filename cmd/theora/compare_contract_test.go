@@ -304,7 +304,7 @@ func caseCompareContractRejections(t *testing.T) {
 }
 
 func caseCompareTaskFields(t *testing.T) {
-	copied := strings.Fields("Spec Touches Allowed AllowedSet Brief BriefSet Checks ChecksRaw Reverts")
+	copied := strings.Fields("Spec Touches Allowed AllowedSet Brief BriefSet Checks ChecksRaw Reverts SwitchOnMerge")
 	assigned := strings.Fields("GoalID ID Title Status PauseReason Attempt BlockedReason MergedCommit Seq Compare")
 	typ := reflect.TypeOf(graph.Task{})
 	for i := range typ.NumField() {
@@ -313,7 +313,7 @@ func caseCompareTaskFields(t *testing.T) {
 			t.Fatalf("Task.%s must be classified exactly once as copied or newly assigned", name)
 		}
 	}
-	original := graph.Task{GoalID: "source", ID: "one", Title: "title", Spec: "spec", Touches: []string{"core/"}, Allowed: []string{"core/"}, AllowedSet: true, Brief: `{ "why":"why", "what":"what", "how":"how" }`, BriefSet: true, Checks: [][]string{{"go", "test"}}, ChecksRaw: `[ ["go", "test"] ]`, Reverts: "source/older", Seq: 99, Status: graph.Done, PauseReason: graph.AnswerWait, Attempt: 3, BlockedReason: "old", MergedCommit: strings.Repeat("9", 40), Compare: "old"}
+	original := graph.Task{GoalID: "source", ID: "one", Title: "title", Spec: "spec", Touches: []string{"core/"}, Allowed: []string{"core/"}, AllowedSet: true, Brief: `{ "why":"why", "what":"what", "how":"how" }`, BriefSet: true, Checks: [][]string{{"go", "test"}}, ChecksRaw: `[ ["go", "test"] ]`, Reverts: "source/older", SwitchOnMerge: true, Seq: 99, Status: graph.Done, PauseReason: graph.AnswerWait, Attempt: 3, BlockedReason: "old", MergedCommit: strings.Repeat("9", 40), Compare: "old"}
 	_, tasks, edges, err := compareCard(comparePlan{ID: "fields", Tasks: []string{"source/one"}}, []byte("plan"), []graph.Task{original}, []string{strings.Repeat("1", 40)}, map[string]compareTaskMeta{"a": {}, "b": {}})
 	designOK(t, err)
 	if len(tasks) != 2 || len(edges) != 0 {

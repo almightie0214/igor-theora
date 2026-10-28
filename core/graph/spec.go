@@ -302,7 +302,7 @@ func parseTasks(goal string, entries []json.RawMessage) ([]Task, []Edge, map[str
 }
 
 func parseTask(goal string, data []byte, path string) (Task, []string, error) {
-	fields, err := objectFields(data, path, []string{"id", "title", "spec", "deps", "touches", "brief", "allowed", "checks"})
+	fields, err := objectFields(data, path, []string{"id", "title", "spec", "deps", "touches", "brief", "allowed", "checks", "switch_on_merge"})
 	if err != nil {
 		return Task{}, nil, err
 	}
@@ -345,6 +345,9 @@ func parseTask(goal string, data []byte, path string) (Task, []string, error) {
 		return Task{}, nil, err
 	}
 	if err := applyTaskChecks(fields, path, &task); err != nil {
+		return Task{}, nil, err
+	}
+	if err := decodeField(fields, "switch_on_merge", path, &task.SwitchOnMerge); err != nil {
 		return Task{}, nil, err
 	}
 	return task, deps, nil
