@@ -162,7 +162,7 @@ async function installSettings(){run(`
      if(parent&&JSON.stringify(body.entries)!==JSON.stringify(settingsServer.roles[parent]))delete settingsServer.roles_inherited[body.role];
      delete settingsObjects[body.role];settingsServer.roles[body.role]=body.entries;
      for(const name of ['maestro','curator','retro','checker','librarian']){
-      if(settingsObjects[name])settingsServer.roles[name]=[{...settingsServer.roles[name==='maestro'?'implementer':'maestro'][0],...settingsObjects[name]}];
+      if(settingsObjects[name])settingsServer.roles[name]=[{service_tier:settingsServer.roles[name==='maestro'?'implementer':'reviewer'][0]?.service_tier||'',...settingsObjects[name]}];
       else if(settingsServer.roles_inherited[name])settingsServer.roles[name]=settingsServer.roles[settingsServer.roles_inherited[name]];
      }
     }

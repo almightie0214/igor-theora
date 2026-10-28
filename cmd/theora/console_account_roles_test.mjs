@@ -566,12 +566,12 @@ for(const mode of ['tier','menu','slider']){
  if(mode==='tier')assert.equal(sent()[1].body.entries[0].service_tier,'priority');
  if(mode==='slider')assert.equal(sent()[1].body.entries[0].effort,'low');
 }
-for(const [parent,child,partial] of [['implementer','maestro',false],['implementer','maestro',true],['maestro','curator',true],['maestro','retro',true],['maestro','checker',true],['maestro','librarian',true]])for(const inFlight of [false,true]){
+for(const [parent,child,partial] of [['implementer','maestro',false],['implementer','maestro',true],['reviewer','curator',true],['reviewer','retro',true],['reviewer','checker',true],['reviewer','librarian',true]])for(const inFlight of [false,true]){
  run(`settingsServer.roles_inherited={maestro:'implementer'};for(const name of Object.keys(settingsObjects))delete settingsObjects[name];
   for(const name of ['implementer','reviewer','maestro','curator','retro','checker','librarian'])settingsServer.roles[name]=[target('codex','sol')];settingsReads.length=0;`);
- if(partial)run(`delete settingsServer.roles_inherited.${child};settingsObjects.${child}={};`);
+ if(partial)run(`delete settingsServer.roles_inherited.${child};settingsObjects.${child}={provider:'codex',model:'sol',effort:'high'};`);
  await run('refresh(true)');clearSent();run('settingsReads.length=0;settingsHold='+inFlight);
- const parentRange=entries(parent)[0].querySelector('[name="effort"]');parentRange.value=0;parentRange.oninput();parentRange.onchange();
+ entries(parent)[0].querySelector('.fast-toggle').click();
  if(inFlight)await advance();
  const childRange=entries(child)[0].querySelector('[name="effort"]');childRange.value=4;childRange.oninput();childRange.onchange();
  if(inFlight){await advance();run('settingsHold=false;settingsRelease()');await flush();}
@@ -579,15 +579,18 @@ for(const [parent,child,partial] of [['implementer','maestro',false],['implement
  assert.equal(run(`settingsServer.roles.${child}[0].effort`),'max');assert.equal(entries(child)[0].querySelector('[name="effort"]').dataset.current,'max');assert.equal(run('state.saveDrafts.size'),0);assert.equal(run('settingsReads.length'),0);
 }
 console.log('PASS role save overlap: untouched field focus/text, open model menu and active slider survive; full/partial inherited child drafts follow accepted parent baselines before dispatch and in flight');
-run(`settingsServer.roles_inherited={};settingsObjects.maestro={};settingsObjects.curator={effort:'high'};settingsObjects.retro={};settingsObjects.checker={};settingsObjects.librarian={};
- settingsServer.roles.implementer=[target('codex','sol')];for(const name of ['maestro','curator','retro','checker','librarian'])settingsServer.roles[name]=[target('codex','sol')];`);
+run(`settingsServer.roles_inherited={};for(const name of ['maestro','curator','retro','checker','librarian'])settingsObjects[name]={provider:'codex',model:'sol',effort:'high'};
+ settingsServer.roles.implementer=[target('codex','sol')];for(const name of ['reviewer','maestro','curator','retro','checker','librarian'])settingsServer.roles[name]=[target('codex','sol')];`);
 await run('refresh(true)');clearSent();run('settingsHold=true');
 const parentEffort=first().querySelector('[name="effort"]');parentEffort.dataset.current='low';parentEffort.onchange();await advance();
 const draftSlider=entries('reviewer')[0].querySelector('[name="effort"]');draftSlider.dataset.current='max';draftSlider.onchange();
 run('settingsHold=false;settingsRelease()');await flush();assert.equal(sent().length,1);assert.equal(entries('reviewer')[0].querySelector('[name="effort"]').dataset.current,'max');
-for(const name of ['maestro','retro','checker','librarian'])assert.equal(run(`state.settings.roles.${name}[0].effort`),'low');
-assert.equal(run('state.settings.roles.curator[0].effort'),'high','its own partial object keeps its own field');
+for(const name of ['maestro','curator','retro','checker','librarian'])assert.equal(run(`state.settings.roles.${name}[0].effort`),'high','an explicit object keeps its required effort');
 await advance();assert.equal(sent().length,2);assert.equal(sent()[1].body.role,'reviewer');assert.equal(run('state.saveDrafts.size'),0);
+for(const name of ['curator','retro','checker','librarian']){
+ assert.equal(run(`state.settings.roles.${name}[0].effort`),'high','saving reviewer did not preserve the optional role effort');
+ assert.equal(role(name).querySelector('.role-inherited').textContent,'','optional tier inheritance must not claim a whole-role parent');
+}
 const curatorBefore=run('JSON.stringify(settingsServer.roles.curator)');
 const curatorSlider=entries('curator')[0].querySelector('[name="effort"]');curatorSlider.dataset.current='medium';curatorSlider.onchange();await save();
 assert.deepEqual(JSON.parse(curatorBefore)[0].provider,'codex');assert.equal(sent().at(-1).body.before[0].effort,'high');assert.equal(run('state.saveDrafts.size'),0);

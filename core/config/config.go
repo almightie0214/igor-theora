@@ -494,16 +494,16 @@ func inheritRoles(roles *Roles, raw json.RawMessage) error {
 			return err
 		}
 	}
-	if err := optionalRole(&roles.Curator, "curator", fields, roles.Maestro); err != nil {
+	if err := optionalRole(&roles.Curator, "curator", fields, roles.Reviewer); err != nil {
 		return err
 	}
-	if err := optionalRole(&roles.Retro, "retro", fields, roles.Maestro); err != nil {
+	if err := optionalRole(&roles.Retro, "retro", fields, roles.Reviewer); err != nil {
 		return err
 	}
-	if err := optionalRole(&roles.Checker, "checker", fields, roles.Maestro); err != nil {
+	if err := optionalRole(&roles.Checker, "checker", fields, roles.Reviewer); err != nil {
 		return err
 	}
-	if err := optionalRole(&roles.Librarian, "librarian", fields, roles.Maestro); err != nil {
+	if err := optionalRole(&roles.Librarian, "librarian", fields, roles.Reviewer); err != nil {
 		return err
 	}
 	return nil
