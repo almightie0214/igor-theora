@@ -1,0 +1,63 @@
+---
+description: 구현자 run의 run 도구가 허용 목록·사람 승인 없이 일반 argv를 실행하는 구조, 고정 거부 정책, 무출력 한도, 제거된 Task 명령 승인 경로와 남은 비서 승인을 설명한다
+---
+
+# 구현 명령 자유 실행
+
+구현자·위임 lane·비교 구현 run의 `run` 도구는 `tools.run_allow` 대조나 Task 명령 승인 없이 argv를 실행한다. 대신 엔진은 Git 상태를 직접 바꾸는 호출만 예방하고, 출력이 오래 없는 명령을 끝낸다. 설계는 `docs/design/free-commands.md`(Goal `free-commands`), 정본은 `docs/core/design/06-gate.md`·`07-agent.md`·`11-config.md`·`13-security.md`다. 이 경계가 만든 Git 상태 검증은 [[task-git-state]]에 따로 있다.
+
+## 무엇을 하고 무엇을 하지 않는가
+
+- **하는 것**: 일반 argv 실행, 직접 위험한 `gh`·`theora`·Git 하위 명령의 사전 거부와 대안 안내, 무출력 시간 종료, 구현 명령 전용 환경 축소, 자기 Task의 Git 상태 검증.
+- **하지 않기로 한 것**: sandbox, 스크립트·별칭 내부 호출 추적, 원격 쓰기 차단 보장, 공유 ref 변화의 행위자 추정과 자동 원복. 정상 스크립트의 named remote SSH·로컬 bare push를 놓칠 수 있음을 설계가 수용했다. 보호는 사고 예방이지 악의적 우회 방어가 아니다 ([[project-overview]]의 신뢰 경계).
+- **그대로 둔 것**: 설계 대화의 PC 명령 승인(비서), 착륙 확인의 별도 명령 허용 목록 `run_allow`([[mcp-and-landing-check]]), 토큰·역할 전체 실행 시간 한도, attempt 상한.
+
+## run 도구 경로
+
+`core/agent/task_command.go`의 `runTool`이 역할로 갈린다.
+
+| 역할 | 정책 | 수명 |
+| --- | --- | --- |
+| checker | `argvAllowed(argv, spec.RunAllow)` 접두 대조, 불일치는 `tool_denied` | 총시간 `Limits.RunTimeout`(없으면 15분) |
+| 그 밖의 run 사용 역할(구현자 계열) | `TaskCommandPolicy` | `IdleTimeout = spec.RunIdleTimeout`(0이면 30분), 총시간 없음, `Clock`·`TaskEnv` 지정 |
+
+`{tmp}`는 인자 검증 뒤 `expandTempArgs`가 확장하고, 확장된 argv를 정책에 보낸 뒤 기존 `runCommandTool`·`commandExecutor`로 실행한다.
+
+### 고정 거부 정책 (`TaskCommandPolicy`)
+
+- 실행 파일 이름은 경로 마지막 요소를 소문자로 보고 `.exe`를 뗀 값이다. `gh`와 `theora`는 전체 거부다.
+- `git`은 `taskGitCommand`·`taskGitOption`이 `-c`·`-C`·`--git-dir`·`--work-tree`·`--namespace`·`--config-env`(분리·붙임 값) 같은 전역 옵션을 건너뛴 첫 하위 명령으로 판정한다. 모르는 전역 옵션이나 빠진 값은 수정 가능한 인자 오류다. `--` 뒤도 다시 판정한다.
+- 거부 하위 명령: commit, push, checkout, switch, reset, rebase, merge, cherry-pick, am, update-ref, symbolic-ref, branch, tag, worktree, stash, fetch, pull, bisect, revert. 모델이 이 목록을 넓힐 수 없다.
+- 거부는 `tool_error:` 결과로 돌아가고 `denied`가 false다. 그래서 누적 권한 거부 종료(`tool_denied`)로 세지 않는다. 같은 호출을 되풀이하는 기존 무진전 감시는 그대로 적용된다.
+- 같은 함수가 submit의 2a 인접 검사 `check` argv(`core/agent/finish.go`)와 실제 실행 준비 `gateBaseCommands`(`core/engine/run_temp.go`)에도 쓰인다. 실행 도구만 자유롭게 하면 제출이 계속 막히기 때문이다. 저장소의 `theora.gate.json` 정의는 사용자가 정한 검증 계약이라 이 고정 거부를 전역 gate 정책으로 넓히지 않는다.
+
+`roles/implementer/tools.md`가 이 정책을 모델에게 알리고, `contract_task_command_test.go`의 `TestTaskCommandPolicy`가 형식·옵션·거부 목록을 검사한다.
+
+## 실행기: 무출력 종료와 좁힌 환경
+
+`core/gate`에 추가된 부분이다.
+
+- `Options.IdleTimeout`과 `Clock`: `command_idle.go`의 `startIdle`·`idleWatch`가 마지막 활동 시각을 들고 타이머가 만료될 때마다 최신 활동을 다시 확인한다. stdout·stderr에 길이가 0보다 큰 데이터가 오면 `cappedOutput`이 캡처 상한 적용 전에 `activity`를 부르므로 상한 뒤 출력도 활동이다. 시작 시점부터 센다. 종료는 기존 process group 종료를 쓰고 `watch.close()`가 타이머를 합류한다. 총시간 0과 양수 `IdleTimeout` 조합에는 총시간 기본값이 붙지 않는다 (`checkedOptions`). 출력이 이어지는 긴 명령을 고정 15분 때문에 끝내지 않기 위해서다. Clock 인터페이스는 소비자(gate)가 필요한 최소(`Now`, `WithTimeout`)만 갖는다.
+- `TaskEnv`(`task_env.go`의 `taskEnvironment`): 닫힌 환경 허용 목록(`gate.Environment`)을 넓히지 않고 구현 명령에만 `GIT_TERMINAL_PROMPT=0`, `GIT_CONFIG_COUNT/KEY_0/VALUE_0`로 빈 `credential.helper`, run 임시 폴더 안의 빈 `GH_CONFIG_DIR`을 더한다. `GH_TOKEN` 같은 값은 상속하지 않는다. 임시 폴더를 못 만들면 실행 전 오류다. SSH·사용자 홈 접근을 새로 막지 않으며 모든 HTTPS 인증 차단 보장이 아니다. 일반 gate 정의 명령·엔진 gitops·호스팅 CLI·비서 PC 명령에는 적용하지 않는다. 2a 명령은 `CommandOptions.TaskEnv`로 명령별로 선택한다.
+
+비서·착륙 확인의 내부 `RunTimeout`·기본 15분은 유지된다. 이 위키는 `go test`를 실행하지 않았고 테스트가 통과했다고 주장하지 않는다.
+
+## 설정: `tools.run_idle_timeout`
+
+- `core/config/config.go`: `Tools{RunIdleTimeout}`, 기본 30분(`Default`), 양수 duration만 받는다. 옛 `tools.run_allow`·`tools.run_timeout`은 모르는 키라 WARN 후 버려지고 통상 설정 저장 때 빠진다 ([[config-and-home]]). 운영 파일을 수동 수정할 필요가 없다.
+- 적용: `engine.Settings.RunIdleTimeout`(`core/engine/settings.go`)이 설정 판본과 함께 바뀌고 `core/engine/compare.go`가 run의 `agent.Spec.RunIdleTimeout`에 고정한다. 열린 run은 시작 값으로 끝나고 이후 새로 여는 run부터 새 값을 쓴다. 이어 가는 대화에 옛 명령 목록이 있어도 새 run의 정책과 시작 snapshot 값을 쓴다 ([[engine-process]]).
+- 화면: 콘솔 설정의 "명령 무출력 한도"는 기존 `/settings/limits` 요청·응답의 `run_idle_timeout`이다. `cmd/theora/console_write.go`가 병렬 수·압축 비율과 함께 한 설정 잠금·검증·임시 파일·rename으로 원자 저장한다. 누락·null·파싱 실패·0·음수는 400이고 파일과 wake를 바꾸지 않는다. 오류 문구는 선택 언어로 번역한다(번역 키는 `core/lang/<code>/settings.json`, 교훈은 [[review-lessons]]). 입력은 `views.js.d/36-compare.js`, 저장 payload는 `console.js.d/56-settings-save.js`, 초안·응답 반영은 `34-settings.js`가 담당한다 ([[console-ui]]).
+
+## Task 명령 승인 경로의 제거
+
+예전에는 구현자가 허용 목록 밖 명령을 요청하면 사람이 승인하는 흐름과 엔진의 승인 실행 슬롯이 있었다. 지금 코드에서 `request_run` 도구, `task approve` CLI, `/task/approve_run`, 콘솔 승인 카드, Telegram Task 승인 분기, scheduler의 승인 명령 기동, Task 승인 실행 함수·슬롯, 전용 writer·조회 타입이 없다. 제거 순서는 먼저 진입면과 기동을 함께 닫고 나서 실행 코드, 마지막으로 저장 코드를 지웠다. 중간 판본도 옛 승인 명령을 실행하지 않게 하려는 순서다.
+
+- **남은 것**: 비서(설계 대화)의 PC 승인. `Deps.ApprovedCommand`(`core/engine/types.go`, 기본 `gate.RunCommand`)는 `core/engine/designer.go`가 비서 `Assistant.Command`에 주입하므로 이름과 달리 비서 경로다. 비서 승인 transaction은 비서 writer(`core/store/assistant_asks.go`)가 직접 소유한다 ([[design-chat]]).
+- **이력**: 옛 DB의 `run_request` note와 Telegram 전송 기록은 지우거나 다시 쓰지 않는다. 재기동 후에도 실행되지 않고 현재 승인 대기나 사람 넘김으로 되살아나지도 않는다. 읽기 전용 판정은 `core/store/maestro_status.go`의 `noTaskCommandSQL`이다. `HumanMaestroNotices`가 쓰는 사람용 알림 조회, `MaestroHandedOver`·`MaestroHandover`가 같은 식을 공유해, 과거 명령 요청에 연결된 조율자 escalate는 사람 대기로 노출되지 않는다. 일반 이력과 독립적인 한도 알림은 유지한다. `TestTaskCommandHistory`(`core/store/contract_task_command_history_test.go`)가 이 DB 열기 사례를 다룬다.
+- 이전 Telegram Task 승인 메시지에 답하면 폐지 안내로 끝낸다는 것이 설계의 결정이다. 이 위키는 그 안내 문구의 코드 위치를 확인하지 못했다.
+
+## 확인하지 못한 것
+
+설계상 착륙 뒤 격리 uicheck serve와 브라우저로 설정 변경·재조회·오류 입력·PC 승인 유지를 확인하고, 운영 세션이 1440×900·1024×768·390×844 라이트·다크 캡처를 `.theora/evidence/free-commands/`에 남기게 되어 있다. 이 위키는 그 결과를 확인하지 못했다.
+
+관련: [[roles-and-agent-loop]], [[gate-and-quality-rules]], [[recent-goals]].

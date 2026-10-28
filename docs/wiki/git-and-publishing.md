@@ -15,7 +15,7 @@ description: core/gitops의 Git 실행 보호, 소유 worktree, upstream push �
 
 ## 소유 worktree와 후보
 
-Task branch는 `theora/<goal>/<task>/a<n>`, 경로는 `<project>/.theora/worktrees/<goal>--<task>--a<n>`이다. 생성 전에 `<path>.owner`를 배타 생성해 소유를 기록하고, 삭제는 소유 기록·Git 등록이 일치할 때만 한다. `worktree remove --force`와 `branch -D`는 Theora 소유 대상에만 쓰며 사용자 변경을 force push·`reset --hard`·`clean`으로 지우지 않는다. 엔진 전용 worktree는 `build`, `integration`, `wiki`, `grade`다.
+Task branch는 `theora/<goal>/<task>/a<n>`, 경로는 `<project>/.theora/worktrees/<goal>--<task>--a<n>`이다. 생성 전에 `<path>.owner`를 배타 생성해 소유를 기록하고, 삭제는 소유 기록·Git 등록이 일치할 때만 한다. `worktree remove --force`와 `branch -D`는 Theora 소유 대상에만 쓰며 사용자 변경을 force push·`reset --hard`·`clean`으로 지우지 않는다. 엔진 전용 worktree는 `build`, `integration`, `wiki`, `grade`다. 구현 명령이 이 worktree의 HEAD·브랜치·진행 중 작업을 몰래 바꾸는지는 소유 검사 `ownedTree`와 `TaskState`가 읽고 엔진이 대조한다 ([[task-git-state]]). 구현자의 직접 `git commit`·`push` 등은 run 도구가 미리 거부하고 commit·병합·게시는 엔진만 한다 ([[implementer-commands]]).
 
 ## 통합 ref와 게시
 

@@ -15,7 +15,7 @@ description: 설정 역할과 계약 파일의 출처·조립, 모델 루프와 
 | implementer | Task worktree에서 구현하고 `submit`한다. `delegate`로 lane을 띄울 수 있다. |
 | reviewer | 읽기 전용으로 diff를 보고 `submit_review`한다. 다음 리뷰는 이전 지적의 해결 여부부터 본다. |
 | cause | submit 때 직전 지적 중 `fixed`로 보고된 것의 원인이 실제로 해결됐는지 `submit_cause`로 판정한다. |
-| maestro | 막힌 Task의 원인을 보고 재시도·승인·질문 전달 같은 행동을 고른다. |
+| maestro | 막힌 Task의 원인을 보고 질문 답·예산 승인·재시도·Goal 종료·답글·사람 넘김(`escalate`) 중 하나로 끝낸다. 파일 도구는 읽기뿐이고 `run`과 Task 명령 승인 요청은 없다. |
 | briefer | 로그 요약 등 짧은 보고. |
 | curator·retro | 교훈 digest 정리, 운영 회고 카드. |
 | checker | 착륙 뒤 확인 ([[mcp-and-landing-check]]). |
@@ -45,7 +45,7 @@ implementer·reviewer·cause·maestro·designer 계약에는 `docs/wiki/index.md
 
 ## tool 경계
 
-저장소 파일 tool은 worktree 상대 경로만 받고 `.git`·`.theora`·링크를 통한 탈출을 거부한다(`core/agent/paths.go`). checker는 `{tmp}`만 쓰고, librarian은 `docs/wiki/`(단 `human/` 제외)만 쓰며 `run`이 없다. `run` 명령은 `tools.run_allow` allowlist argv만 worktree cwd에서 실행한다. 서버 글·MCP 결과의 비밀은 가리되 엔진이 발급한 증거 이름은 원문으로 유지한다 ([[mcp-and-landing-check]], [[review-lessons]]).
+저장소 파일 tool은 worktree 상대 경로만 받고 `.git`·`.theora`·링크를 통한 탈출을 거부한다(`core/agent/paths.go`). checker는 `{tmp}`만 쓰고, librarian은 `docs/wiki/`(단 `human/` 제외)만 쓰며 `run`이 없다. `run` 명령은 worktree cwd에서 argv를 실행한다. 구현자 계열은 허용 목록·사람 승인 없이 `TaskCommandPolicy`의 고정 거부(`gh`·`theora`, 위험한 Git 하위 명령)만 지나고 `tools.run_idle_timeout`(기본 30분) 무출력 한도를 받으며, checker만 착륙 확인 정의의 `run_allow` 접두와 총시간 제한을 쓴다 ([[implementer-commands]], [[task-git-state]]). 서버 글·MCP 결과의 비밀은 가리되 엔진이 발급한 증거 이름은 원문으로 유지한다 ([[mcp-and-landing-check]], [[review-lessons]]).
 
 ## 캐시 유지
 

@@ -26,6 +26,17 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 - **L14300.0 / L14318.0 / L14373.0 — 회귀 테스트는 실제로 실행되고 요구를 단언해야 한다.** 링크 fixture가 부모 디렉터리와 바깥 저장소를 잘못 가정해 전 플랫폼에서 skip되거나 실패했고(`core/gitops/smoke_fixture_test.go`, `cmd/theora/project_clone_contract_test.go`), path 대상의 목록 단언이 add와 같은 절대값(빈 목록)이라 Linux에서 틀렸다. 링크 생성 실패는 probe 링크까지 실패할 때만 skip하고, 목록은 호출 전후 동일 비교로 단언하며, 링크 없는 `file` 행을 더해 권한 없는 플랫폼에서도 거부 경계가 실행된다. 잘못된 객체 ID 테스트는 PATH를 비워도 `Repo`에 저장된 실행 파일 경로가 남는다는 사실을 놓쳐 `commitID` 제거를 검출하지 못했으므로, 실행 파일을 없는 경로로 지정하고 사전 거부와 실행 오류를 구분한다. 자료에 따르면 Linux 실행은 그 환경에서 확인되지 않았다.
 - **L14349.0 — 최종 전환 뒤 중간 계약 문장이 DESIGN에 남지 않게 한다.** §11·§13의 독립 설명이 엔진 ref 게시·landing 보존·이전 hosting 조건을 계속 적고 있었다. 해당 정본 문장을 직접 고쳐 단일 upstream 게시, 모르는 `project.landing` 키 제거, `GitHubRepo` 선판정과 `not_github`를 적었다.
 
+## 구현 명령·Task Git 상태 ([[implementer-commands]], [[task-git-state]])
+
+`free-commands`의 `task-git-state`·`command-setting`·`drop-task-approval`·`drop-command-records`·`goal-review` 검토에서 나온 교훈이다. 검증 실행 결과는 교훈 자료의 서술이며 이 위키가 다시 실행하지 않았다.
+
+- **L14893.0 — 같은 abort 앞뒤 상태를 새 전이로 취급하지 않는다.** `core/engine/capture_sync.go`의 `sourceAbortState`는 각 note에 최종 디스크 상태를 적용한 뒤에도 뒤따르는 같은 abort의 전 상태를 새 capture 전이로 읽어, 중단을 반복하면 정상 tree를 이상 상태로 판정했다. 상태 해석 소유 지점에서 직전 검증된 동일 의도와 그 결과 상태를 함께 비교하게 고쳤고, `validateCaptureEntry`와 prepare의 `sourceTransitions`가 같은 경계를 쓴다. 동일 반복 뒤의 다른 HEAD·`MERGE_HEAD`는 거부하고 현장을 보존한다.
+- **L14911.0 — 효과 없는 prepare 중단이 앞선 abort 탐색을 끊지 않는다.** `cleanCaptureAbort`가 최신 run의 stage 연속성만 근거로 삼아 빈 prepare가 한 번 중단되면 유효한 capture abort 탐색을 멈췄고 정상 source 이어받기가 막혔다. 기록 선택 위치(`findCaptureAbort`)가 prepare의 실제 tree 이동 note가 있는지(`prepareTreeRecorded`)를 대조하고, 없으면 앞선 abort 의도를 계속 찾는다. `cleanAdoptSource`를 공유하는 제자리·번호 변경 경로가 모두 해당한다.
+- **L15187.0 — 진행 중 작업 신호 하나가 그 작업 전체를 대표하지 않는다.** `core/gitops/task_state.go`의 `readTaskState`가 `CHERRY_PICK_HEAD`만 보고 `--no-commit` 다중 cherry-pick의 sequencer 상태를 놓쳐 capture를 허용했다. `sequencer`의 존재와 내용을 같은 해시 방식으로 목록에 더했고 `TaskState`·`TaskMoveState`와 엔진의 제출·재진입·이동 경계가 함께 고쳐진다. 불일치 시 capture·push 없이 현장을 보존하는 것이 계약이다.
+- **L15022.0 — 사람에게 가는 입력 오류도 선택 언어로 번역한다.** `cmd/theora/console_write.go`의 limits 검증이 `run_idle_timeout` 오류를 영어 원문으로 돌려줬다. 누락/null과 파싱 실패·비양수의 두 반환 경로를 합쳐 `lang.Current()` 번역을 적용하고 `core/lang/<code>/settings.json`에 네 언어를 더했다. 설정 writer의 내부 오류와 일반 JSON decode 오류는 별도 경계라 바꾸지 않았다.
+- **L15086.0 — 기능을 폐지하면 일반 설명 문장도 같이 고친다.** `docs/core/design/07-agent.md` §7.3의 일반 run 설명이 폐지된 사람 승인 경계를 남겼다. 도구 표와 전용 설명만 동기화한 것이 원인이었고, 남은 승인 대상이 비서임을 명시했다. 아직 존재하는 슬롯(§15.4)은 후속 Task 범위로 유지했다.
+- **L15144.0 / L15155.0 — 과거 요청 제외는 한 조건식을 모든 조회가 공유하고, 행마다 전체 note를 다시 훑지 않는다.** `core/store/maestro_status.go`의 `HumanMaestroNotices`가 Task 전체의 넘김 bool과 선택된 run의 현재성만 보고 과거 명령 요청의 연결을 놓쳤다. 공통 조건 `noTaskCommandSQL`이 `MaestroHandedOver`·`MaestroHandover`와 사람용 알림 조회에 같이 쓰인다. 처음 구현은 run id를 JSON에서 비교해 알림 행마다 전체 note를 탐색했으므로(DESIGN §5 상관 조회 금지), Goal·Task 범위의 runs와 run별 note 인덱스 결합으로 후보를 먼저 거르게 바꿨고 일반 알림에서는 이 판정을 생략한다. 자료는 `EXPLAIN`이 `SCAN`에서 인덱스 검색으로 바뀌었다고 적는다.
+
 ## 실행 선택 ([[exec-control-selection]])
 
 - **L14537.0 — 주석은 잠금의 실제 소유 범위를 추적해 쓴다.** 냉기동 reset은 자식 호스트가 `execution-control.lock` 아래에서 하고, 콘솔 쪽 호출자는 비교 Goal 제어(`goalStop`)뿐이다. 계약 관련 주석을 바꾸면서 이 소유와 호출 범위를 따라가지 않아 `cmd/theora/console_lifecycle.go`는 reset 소유자를, `child_start.go`는 잠금 범위를 틀리게 적고 있었다. 지금 `startExecutionEngine`의 주석은 자식이 reset 잠금을 필요로 하므로 UI가 대기 중 그 잠금을 쥐면 안 된다고 하고, `lockExecutionControl`의 주석은 냉기동 reset과 콘솔 비교 Goal 제어를 직렬화한다고 쓴다. 호출자는 `engine_host.go`의 `resetColdStart`와 `goal_stop.go`다 ([[engine-process]]).
