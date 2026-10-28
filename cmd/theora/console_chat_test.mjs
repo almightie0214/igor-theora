@@ -310,7 +310,7 @@ test('bubbles keep time, metadata, work and decision input through updates',asyn
  const writes=[];let controller;
  const render=()=>controller.draw(root,7,'running',()=>true);
  controller=D.create(async path=>path==='/api/design'?{chats:[room.chat]}:path==='/api/settings'?config:path.startsWith('/api/log/')?[]:structuredClone(room),async(path,body)=>{writes.push({path,body});return {status:200};},async()=>{},error=>assert.fail(error.message),render,()=>{});
- const answer=id=>root.querySelector(`[data-message="${id}:answer"]`),meta=()=>answer(70).querySelector('.design-bubble-meta'),button=()=>meta().querySelector('button');
+ const answer=id=>root.querySelector(`[data-message="${id}:answer"]`),meta=()=>answer(70).querySelector('.design-bubble-meta'),button=()=>meta().querySelector('.design-fold');
  const width=async value=>{window.innerWidth=value;for(const [query,entry] of queries){const next=value<(query.includes('689')?689:1000);if(entry.matches!==next){entry.matches=next;entry.change?.();}}await flush();};
  // The DOM double dispatches listeners; the unprevented native button default activates Enter and Space.
  const activate=key=>{const event={type:'keydown',key,bubbles:true,preventDefault(){this.defaultPrevented=true;}};button().dispatchEvent(event);if(!event.defaultPrevented)button().click();};
@@ -1142,7 +1142,7 @@ test('bubble copy reads owned bodies at click time and keeps independent actions
   const room={chat:{id:7,title:'본문 복사'},turns,drafts:[]},writes=[],values=[],notes=[],errors=[];
   let controller,sendReply,sendArrival,reloadGate;
   const draw=async(id=7,source='alpha')=>{location.pathname=id?'/design/'+id:'/design';location.search='?source='+source;room.chat.id=id;await controller.draw(root,id,'running',()=>true,{source});await controller.chatIdle();};
-  controller=D.create(async path=>path==='/api/design'?{chats:[room.chat]}:path==='/api/settings'?config:path.startsWith('/api/log/')?[]:structuredClone(room),async(path,body)=>{
+  controller=D.create(async path=>path==='/api/design'?{chats:[room.chat],projects:[{id:'alpha',name:'현재 프로젝트'},{id:'beta',name:'전달 대상'}]}:path==='/api/settings'?config:path.startsWith('/api/log/')?[]:structuredClone(room),async(path,body)=>{
    writes.push({path,body});if(path==='/design/send'){sendArrival.resolve();return sendReply.promise;}
    if(['/design/queue/now','/design/queue/hold'].includes(path)){const turn=room.turns.find(turn=>turn.id===body.turn);turn.delivery=path.endsWith('/now')?'steer':'queued';return {status:200,turn:turn.id,input:structuredClone(turn)};}
    return {status:200};
@@ -1156,7 +1156,7 @@ test('bubble copy reads owned bodies at click time and keeps independent actions
   await t.test('stored raw input, Markdown, review, displayed error and interruption exclude metadata and attachments',async()=>{
    const raw='  **원문** & <태그>\n\n```go\nx := 1\n```\n  ';
    const rows=[
-    {id:70,text:raw,answer:raw,delivery:'done',answered_model:'excluded-model',output:11,answered_at:'2026-10-17T00:00:00Z',attachments:[{id:1,name:'excluded.txt',mime:'text/plain',size:4}]},
+    {id:70,text:raw,answer:raw,delivery:'done',forwardable:true,answered_model:'excluded-model',output:11,answered_at:'2026-10-17T00:00:00Z',attachments:[{id:1,name:'excluded.txt',mime:'text/plain',size:4}]},
     {id:71,text:'설계 리뷰 r1 (run 1)',kind:'review',answer:'설계 리뷰 r1: PASS.\n\n**검토 원문**',delivery:'done'},
     {id:72,text:'오류 요청',answer:'숨은 답',error:'표시 오류\n원인',delivery:'done'},
     {id:73,text:'끼어든 글',answer:'  중단 안내\n ',delivery:'steered'},
@@ -1165,9 +1165,28 @@ test('bubble copy reads owned bodies at click time and keeps independent actions
    ];
    const s=await setup(rows),thread=document.getElementById('design-thread');input().value='작성값';input().selectionStart=1;input().selectionEnd=3;input().selectionDirection='backward';
    thread.scrollTop=60;thread.fire('scroll');const top=thread.scrollTop;
-   for(const [kind,id,expected] of [['user',70,raw],['answer',70,raw],['answer',71,rows[1].answer],['answer',72,rows[2].error],['answer',73,rows[3].answer],['user',75,rows[5].text]]){
+   for(const [kind,id,expected] of [['user',70,raw],['answer',71,rows[1].answer],['answer',72,rows[2].error],['answer',73,rows[3].answer],['user',75,rows[5].text]]){
     const button=copy(kind,id);assert.ok(button,kind+'/'+id);assert.equal(button.getAttribute('aria-label'),'복사');assert.equal(button.dataset.tip,'복사');
     button.querySelector('svg').click();await flush();assert.equal(s.values.at(-1),expected);assert.deepEqual(s.notes.at(-1),{text:'복사됨',kind:'info'});
+   }
+   const answer=copy('answer',70),meta=root.querySelector('[data-fold="turn:70"]'),clock=meta.querySelector('.design-fold');
+   assert.ok(answer);assert.equal(answer.getAttribute('aria-label'),'복사');assert.equal(answer.dataset.tip,'복사');
+   const forward=root.querySelector('[data-forward-turn="70"]'),menu=document.getElementById(forward.getAttribute('aria-controls'));
+   for(const expanded of [false,true]){
+    const before=s.values.length;
+    if(expanded)clock.click();
+    assert.equal(clock.getAttribute('aria-expanded'),String(expanded));assert.equal(s.values.length,before,'the clock copied instead of toggling metadata');
+    forward.click();assert.equal(menu.open,true);assert.equal(clock.getAttribute('aria-expanded'),String(expanded));
+    document.activeElement.dispatchEvent({type:'keydown',key:'Escape',bubbles:true,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}});
+    assert.equal(menu.open,false);assert.equal(document.activeElement,forward);assert.equal(s.values.length,before,'forwarding menu copied the answer');
+    for(const key of [null,'Enter',' ']){
+     answer.focus();const count=s.values.length;
+     if(key===null){answer.querySelector('svg').click();await flush();}else await pressCopyKey(key);
+     assert.equal(s.values.length,count+1);assert.equal(s.values.at(-1),raw);assert.deepEqual(s.notes.at(-1),{text:'복사됨',kind:'info'});
+     assert.equal(clock.getAttribute('aria-expanded'),String(expanded),'copy toggled metadata');assert.equal(menu.open,false,'copy opened forwarding');assert.deepEqual(s.writes,[]);
+    }
+    forward.click();assert.equal(menu.open,true);forward.click();assert.equal(menu.open,false);
+    assert.equal(clock.getAttribute('aria-expanded'),String(expanded));assert.equal(s.values.length,before+3,'forwarding menu copied after a copy action');
    }
    assert.equal(copy('user',74),undefined);assert.equal(copy('user',71),undefined);
    assert.equal(input().value,'작성값');assert.equal(input().selectionStart,1);assert.equal(input().selectionEnd,3);assert.equal(input().selectionDirection,'backward');assert.equal(thread.scrollTop,top);assert.deepEqual(s.writes,[]);assert.deepEqual(s.errors,[]);
