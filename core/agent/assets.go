@@ -123,7 +123,7 @@ func parseAssetInput(call codex.Item) (assetInput, map[string]json.RawMessage, e
 }
 
 func skillAsset(spec Spec, input assetInput) (map[string][]byte, string, assetInput, error) {
-	if !slices.Contains([]string{"implementer", "reviewer", "cause", "maestro", "briefer", "curator", "designer", "retro", "checker", "librarian"}, input.Role) {
+	if !slices.Contains([]string{"implementer", "reviewer", "cause", "maestro", "curator", "designer", "retro", "checker", "librarian"}, input.Role) {
 		return nil, "", input, errors.New("unknown role")
 	}
 	if n := utf8.RuneCountInString(input.Body); !utf8.ValidString(input.Body) || n < 1 || n > 16000 || strings.ContainsRune(input.Body, 0) {

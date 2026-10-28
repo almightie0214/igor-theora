@@ -49,7 +49,7 @@ Windows에서 네이티브로 돈다. Linux/macOS에서는 아래 바이너리 �
    ```
    끝나면 보이는 것: 대상의 `.theora/config/theora.json`과 `.gitignore`만 담은 첫 commit. 표지가 있으면 `go.mod` → `Cargo.toml` → `package.json`(test script 필요) → `pyproject.toml` 순서로 첫 해당 표지의 `theora.gate.json` 초안도 생성·commit한다. 초안을 확인하고 필요하면 수정해 **통합 브랜치에 다시 커밋한다** (엔진은 커밋된 gate를 읽는다). 표지가 없으면 gate는 없음이며, 검사가 필요할 때 직접 추가·commit한다. 형식 예는 [이 저장소의 theora.gate.json](theora.gate.json)이다. 사용자 index의 다른 staged 파일과 작업 변경은 commit하지 않고 그대로 둔다. 대상 두 파일에 이미 stage·수정이 있으면 commit하거나 되돌린 뒤 다시 실행한다. 목록은 홈의 `.theora/projects.json`에 이름·경로로 기록되며 `theora project list`로 이름·경로·설정의 브랜치·설정 존재 여부를 본다. 등록 끝에 프로젝트 DB를 열어 만들며, DB를 만들지 못하면 목록은 바뀌지 않는다. 홈 기록이 실패해도 WARN과 함께 추가는 성공한다. `project remove <이름>`은 목록에서만 빼고 디렉터리는 그대로 둔다. `project rename <이름> <새 이름>`은 목록 이름만 바꾼다. `project path <이름> <경로>`는 새 디렉터리에 같은 추가 절차를 먼저 밟은 뒤 경로만 바꾼다. 엔진·콘솔이 실행 중인 프로젝트는 remove·path가 exit 2로 거절되고 rename은 된다.
    **프로젝트별 계약(선택).** 계약은 복사하지 않는다. 대상의 `.theora/AGENTS.md`를 두면 설정의 Theora 하네스 파일 대신 쓰고, `.theora/roles/<role>/agent.md`와 `skills/*.md`를 두면 그 역할 디렉터리 전체를 대신 쓴다 (없는 역할은 Theora 것). 대상 저장소 루트의 AGENTS.md는 지시로 읽지 않는다. 계약은 매 agent run 시작에 다시 읽으며 시작 INFO `contracts`에 하네스·역할별 `theora|project` 출처가 남는다. 있는 프로젝트 계약이 읽기 불가·디렉터리·링크이거나 역할 디렉터리에 agent.md가 없으면 오류다. 역할 계약은 4,000자 이상·64 KiB 이하, 하네스는 16,000자 초과 시 WARN 뒤 생략하며 Theora 파일로 물러나지 않는다. `.theora/`는 로컬 운영 설정이라 commit하지 않는다.
-3. **로그인.** `codex` 대신 `claude` 또는 `xai`를 선택할 수 있다. codex·claude는 출력된 URL을 브라우저로 열어 승인한다 (codex callback은 `127.0.0.1:1455`, claude는 임의 포트). xai는 출력된 URL을 열고 출력된 코드를 입력한다. `project add`의 기본 역할은 모두 codex다. **Claude/xAI만 쓴다면 다음 실행 전에** 대상의 `.theora/config/theora.json`을 열어 `roles`의 `implementer`·`reviewer`·`maestro`·`briefer` 네 역할 각각의 `provider`를 로그인한 provider로, `model`을 그 provider의 모델로 바꾸고 저장한다 (Claude 예: `claude` / `claude-opus-4-6`, xAI 예: `xai` / `grok-4.7`). 다른 설정은 그대로 둔다.
+3. **로그인.** `codex` 대신 `claude` 또는 `xai`를 선택할 수 있다. codex·claude는 출력된 URL을 브라우저로 열어 승인한다 (codex callback은 `127.0.0.1:1455`, claude는 임의 포트). xai는 출력된 URL을 열고 출력된 코드를 입력한다. 역할 기본값은 비어 있으므로 콘솔의 `설정 → Role·모델` 또는 홈 `~/.theora/config/theora.json`에서 필수 역할인 구현자(`implementer`)·검토자(`reviewer`)·조율자(`maestro`)의 provider·model·effort를 설정한다. 조율자 키를 생략하면 구현자의 모델 목록을 상속하고 검토자는 별도로 설정한다. 선택 역할은 정리자·회고자·착륙 확인·사서이며, 역할 표는 모두 일곱 역할을 편집한다. 남아 있는 `roles.briefer`는 모르는 키로 버리므로 직접 지우지 않아도 된다. 다른 설정과 기존 로그·사용량·이력은 유지한다.
    ```powershell
    .theora/bin/theora.exe login --provider codex --project "<프로젝트 절대 경로>"
    ```
@@ -105,7 +105,7 @@ Task가 질문으로 멈추면 콘솔 받은편지함 또는 `task answer <goal>
 
 ## 설정과 문서
 
-설정은 `.theora/config/theora.json` 하나다 (역할별 provider·model, limits, tools). 콘솔 설정 페이지가 같은 파일을 고친다. 기기별 push는 콘솔 알림 설정에서 켠다.
+일반 설정은 홈 `~/.theora/config/theora.json`에 둔다 (역할별 provider·model·effort, limits, tools). 콘솔 설정 페이지도 이 파일을 고치며 프로젝트의 `.theora/config/theora.json`은 `project` 블록만 담는다. 기기별 push는 콘솔 알림 설정에서 켠다.
 
 `theora gate [--all] --project "<프로젝트 절대 경로>"`는 현재 tree의 gate 파일을 설정 파일 없이도 실행하고 명령별 argv·exit code·stdout·stderr를 출력한다. 순서대로 실행해 첫 실패에서 멈추며, 모두 통과하면 exit 0, 명령 실패는 1, 파일이 없으면 `검사 없음` 안내와 exit 0, 형식이 틀리면 2다. gate에 affected가 정의돼 있으면 기본은 영향받는 패키지만 테스트하고 `--all`은 전체를 테스트한다. 엔진은 시작 시 통합 브랜치 head의 gate를 검증하고 후보 tree는 base commit의, 병합 tree는 새 head의 gate로 검사한다. 이 저장소의 gate는 Go build·vet·영향받는 패키지 test와 structurecheck(구조·gofmt)·uicheck를 실행한다.
 

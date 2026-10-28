@@ -50,13 +50,13 @@ func TestRoleConfiguration(t *testing.T) {
 			if len(entries) != 3 || entries[0].Provider != "xai" || entries[1].Provider != "codex" || entries[2].Provider != "claude" {
 				t.Fatal(entries)
 			}
-			if !reflect.DeepEqual(r.Maestro, r.Implementer) || !reflect.DeepEqual(r.Briefer, r.Maestro) || !rolesEqual(r.Curator, Role{}) || !rolesEqual(r.Reviewer, Role{}) {
+			if !reflect.DeepEqual(r.Maestro, r.Implementer) || !rolesEqual(r.Curator, Role{}) || !rolesEqual(r.Reviewer, Role{}) {
 				t.Fatal(r)
 			}
 		}},
 		{"object replaces first parent", `"implementer":` + listJSON + `,"maestro":{"provider":"xai","model":"grok-4.7","effort":"low"}`, func(t *testing.T, r Roles) {
 			want := Role{Provider: "xai", Model: "grok-4.7", Effort: "low"}
-			if !reflect.DeepEqual(r.Maestro, want) || !reflect.DeepEqual(r.Briefer, want) {
+			if !reflect.DeepEqual(r.Maestro, want) {
 				t.Fatal(r)
 			}
 		}},
@@ -74,7 +74,7 @@ func TestRoleConfiguration(t *testing.T) {
 			}
 		}},
 		{"explicit tier stops inheritance", `"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"},"maestro":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"default"}`, func(t *testing.T, r Roles) {
-			if r.Maestro.ServiceTier != "default" || r.Briefer.ServiceTier != "default" {
+			if r.Maestro.ServiceTier != "default" {
 				t.Fatal(r)
 			}
 		}},
@@ -136,7 +136,6 @@ func checkRequiredRoleFields(t *testing.T, path string) {
 		{"implementer", `{"provider":"codex","effort":"high"}`, "model"},
 		{"implementer", `{"provider":"codex","model":"m"}`, "effort"},
 		{"maestro", `{"effort":"high"}`, "provider"},
-		{"briefer", `{"model":"m","effort":"high"}`, "provider"},
 		{"curator", `{"provider":"codex","model":"m"}`, "effort"},
 		{"librarian", `{"provider":"codex","model":"m"}`, "effort"},
 	} {

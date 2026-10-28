@@ -52,7 +52,6 @@ func validateRoles(roles Roles) error {
 		{"implementer", roles.Implementer},
 		{"reviewer", roles.Reviewer},
 		{"maestro", roles.Maestro},
-		{"briefer", roles.Briefer},
 		{"curator", roles.Curator},
 		{"retro", roles.Retro},
 		{"checker", roles.Checker},

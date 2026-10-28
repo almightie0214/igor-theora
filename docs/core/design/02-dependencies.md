@@ -4,7 +4,7 @@
 
 | 경로 | 책임 |
 | --- | --- |
-| `cmd/theora/` | CLI·감독 부모·운영 콘솔(쓰기 포함)의 조립. 인증과 프로젝트 명령을 연결한다 (§10·§15·§18). |
+| `cmd/theora/` | CLI·감독 부모·운영 콘솔(쓰기·로그 사건 요약 포함)의 조립. 인증과 프로젝트 명령을 연결한다 (§10·§15·§18). |
 | `cmd/affected/` | gate의 affected 패키지 선택기. 표준 라이브러리만 쓴다 (§6). |
 | `cmd/gatetest/` | 선택된 Go 테스트 묶음 실행·진행 출력 (§6). |
 | `cmd/structurecheck/`·`internal/structurecheck/` | Go 구조 검사 CLI와 구현. 제품 패키지가 import하지 않고 gate가 명령으로 실행한다. |
@@ -19,12 +19,11 @@
 | `core/claude/` | Claude Messages 인코딩·디코딩 hook과 preset. codex.Client 위에서 동작한다 (§8). |
 | `core/agent/` | tool·프롬프트·모델 루프·예산·무진전 감시·설계 채팅 턴의 MCP 클라이언트 세션 (§7). |
 | `core/engine/` | 스케줄러·attempt·단계 전이·통합 직렬화·재기동 초기화 (§4). |
-| `core/briefer/` | 로그 요약과 저장된 브리핑 자료를 다룬다 (§12). |
 | `core/policy/` | 저장소 기계 규칙 테스트와 검사·콘솔이 함께 쓰는 예산 읽기·측정 (§3.4). |
-| `roles/<role>/` | 설정 역할 여덟(librarian 포함)과 designer·cause의 `agent.md`·Theora 전용 `theora.md`·`tools.md`·`skills/*.md`. 역할마다 필요한 파일을 두고 공용 tool 설명은 `roles/tools.md`다 (§12). |
+| `roles/<role>/` | 설정 역할 일곱(librarian 포함)과 designer·cause의 `agent.md`·Theora 전용 `theora.md`·`tools.md`·`skills/*.md`. 역할마다 필요한 파일을 두고 공용 tool 설명은 `roles/tools.md`다 (§12). |
 | `theora.gate.json` | 이 저장소 merge gate. 통합 조건은 gate exit 0이다 (§6). |
 
-core 패키지는 12개다. 새 패키지는 설계가 경계를 정한 뒤 §3.1의 `core_packages` 승인으로 늘린다. 패키지를 나눈다는 이유만으로 역방향 import나 새 상태 소유자를 만들지 않는다. 교훈 digest는 curator가 프로젝트 `.theora/lessons/digest.md`와 홈 공용 `~/.theora/lessons/digest.md`에 각각 작성하고, reviewer 자료는 각 디렉터리의 `reviewer/digest.md`에 분리하며 저장소 루트 파일이 아니다 (§12). gate 출력 요약은 `core/gate.Summary`에 모아 여러 소비자가 같은 실패 발췌 경계를 쓴다. 실패 명령의 발췌는 최대 16 KiB이며 stdout·stderr 캡처는 각각 최대 1 MiB다 (§6).
+core 패키지는 11개다. 새 패키지는 설계가 경계를 정한 뒤 §3.1의 `core_packages` 승인으로 늘린다. 패키지를 나눈다는 이유만으로 역방향 import나 새 상태 소유자를 만들지 않는다. 교훈 digest는 curator가 프로젝트 `.theora/lessons/digest.md`와 홈 공용 `~/.theora/lessons/digest.md`에 각각 작성하고, reviewer 자료는 각 디렉터리의 `reviewer/digest.md`에 분리하며 저장소 루트 파일이 아니다 (§12). gate 출력 요약은 `core/gate.Summary`에 모아 여러 소비자가 같은 실패 발췌 경계를 쓴다. 실패 명령의 발췌는 최대 16 KiB이며 stdout·stderr 캡처는 각각 최대 1 MiB다 (§6).
 
 ### 2.2 import와 외부 의존
 
@@ -35,9 +34,8 @@ Go 직접 의존은 `modernc.org/sqlite`·`golang.org/x/sys`·`github.com/modelc
 허용 방향은 다음과 같으며 역방향은 금지다. 모든 core 패키지와 `cmd/theora`는 아래 기존 방향에 더해 `lang`을 import할 수 있고, `lang`은 다른 core 패키지를 import하지 않는다. `graph`는 `lang`을 쓰더라도 파일을 읽지 않는 표 조회만 사용하여 순수성을 지킨다. `agent → gitops`는 실행 파일 경로 탐색과 실행 중 설치한 도구의 PATH 갱신만, `agent → gate`는 tool의 프로세스 실행, `claude → codex`는 프로토콜 타입·오류·Options·Frames 연결에 쓴다.
 
 ```text
-cmd/theora → engine, config, store, graph, gitops, gate, codex, claude, briefer, policy
+cmd/theora → engine, config, store, graph, gitops, gate, codex, claude, policy
 engine     → graph, store, gitops, gate, codex, agent, config
-briefer    → codex, gate, graph, store
 agent      → codex, gate, gitops
 claude     → codex
 store      → graph

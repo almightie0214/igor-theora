@@ -28,7 +28,6 @@ func consoleRoleLists(roles config.Roles) map[string][]config.Role {
 		"implementer": consoleWatchEntries(roles.Implementer),
 		"reviewer":    consoleWatchEntries(roles.Reviewer),
 		"maestro":     consoleWatchEntries(roles.Maestro),
-		"briefer":     consoleWatchEntries(roles.Briefer),
 		"curator":     consoleWatchEntries(roles.Curator),
 		"retro":       consoleWatchEntries(roles.Retro),
 		"checker":     consoleWatchEntries(roles.Checker),
@@ -45,7 +44,7 @@ func consoleWatchEntries(role config.Role) []config.Role {
 
 func consoleRoleEntries(lists map[string][]config.Role) []config.Role {
 	var entries []config.Role
-	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "curator", "retro", "checker", "librarian"} {
+	for _, name := range []string{"implementer", "reviewer", "maestro", "curator", "retro", "checker", "librarian"} {
 		entries = append(entries, lists[name]...)
 	}
 	return entries
@@ -57,7 +56,7 @@ func consoleRolesInherited(data []byte) map[string]string {
 	}
 	_ = json.Unmarshal(data, &fields)
 	inherited := map[string]string{}
-	for name, parent := range map[string]string{"maestro": "implementer", "briefer": "maestro"} {
+	for name, parent := range map[string]string{"maestro": "implementer"} {
 		if _, ok := fields.Roles[name]; !ok {
 			inherited[name] = parent
 		}
