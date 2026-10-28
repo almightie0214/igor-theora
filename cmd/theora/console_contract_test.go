@@ -80,6 +80,7 @@ func caseConsoleLogSummaries(t *testing.T) {
 		t.Fatal(rows)
 	}
 	checkConsoleStreamNotes(t, s, dir, id)
+	t.Run("cache rates", checkEventSummaryUsage)
 }
 
 func caseConsoleServedSummary(t *testing.T) {
@@ -109,7 +110,7 @@ func caseConsoleServedProjection(t *testing.T) {
 	seedTask(t, s)
 	id := seedRun(t, s, "implement", 1)
 	ctx := contractContext(t)
-	payload := `{"Provider":"codex","Model":"A","Account":"account","Served":["A","B"],"ModelHeaders":{"OpenAI-Model":["C"]},"Usage":{"Input":100,"CachedInput":25,"Output":7},"Cache":{"PrevInput":50},"Items":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"answer"}]}]}`
+	payload := `{"Provider":"codex","Model":"A","Account":"account","Served":["A","B"],"ModelHeaders":{"OpenAI-Model":["C"]},"Usage":{"Input":100,"CachedInput":25,"Output":7,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":50,"PrevInputKnown":true},"Items":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"answer"}]}]}`
 	designOK(t, s.AppendEvent(ctx, id, "model_response", payload, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
 	events, err := s.ScreenEvents(ctx, 0)
 	designOK(t, err)
@@ -129,7 +130,7 @@ func caseConsoleServedProjection(t *testing.T) {
 	if len(logs) != 1 || len(logs[0].Events) != 1 || !reflect.DeepEqual(actual, logs[0].Events[0]) {
 		t.Fatalf("push=%v api=%v", actual, logs)
 	}
-	if !reflect.DeepEqual(actual["served"], []any{"B", "C"}) || actual["requested_model"] != "A" || actual["usage"] != "100 (재사용 50%) · 출력 7" || actual["text"] != "answer" {
+	if !reflect.DeepEqual(actual["served"], []any{"B", "C"}) || actual["requested_model"] != "A" || actual["usage"] != "입력 100 · 히트 25.0% · 재사용 50% · 출력 7" || actual["text"] != "answer" {
 		t.Fatal(actual)
 	}
 }

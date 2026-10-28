@@ -1,15 +1,12 @@
 export function usageSummary(totals) {
- const cols=[['uncached',t('uncached 입력')],['input',t('전체 입력 (캐시 포함)')],['cache',t('캐시 적중')],['output',t('출력')],['responses' in totals?'responses':'runs','responses' in totals?t('응답 수'):t('run 수')]];
- return cols.map(([key,label])=>key==='cache'?t('캐시 적중 {0}',cacheHit(totals)[1]):`${key==='runs'?'run':key==='responses'?t('응답'):label} ${totals[key].toLocaleString()}`).join(' · ');
+ const cols=[['uncached',t('uncached 입력')],['input',t('전체 입력 (캐시 포함)')],['cache',t('캐시 히트')],['output',t('출력')],['responses' in totals?'responses':'runs','responses' in totals?t('응답 수'):t('run 수')]];
+ return cols.map(([key,label])=>key==='cache'?t('캐시 히트 {0}','—')+` (${t('수치별 제공 여부 미확인')})`:`${key==='runs'?'run':key==='responses'?t('응답'):label} ${totals[key].toLocaleString()}`).join(' · ');
 }
-const cacheHit = totals => {
- const input=Number(totals.input)||0, uncached=Number(totals.uncached)||0;
- return input>0?[(input-uncached)/input,((input-uncached)/input*100).toFixed(1)+'%']:['','—'];
-};
+const cacheUnavailable = () => `<span tabindex="0" title="${esc(t('수치별 제공 여부 미확인'))}" data-tip="${esc(t('수치별 제공 여부 미확인'))}">—</span>`;
 export function usage(data,goals=[],by='goal') {
  const model='responses' in data.total;
  const jev=by==='goal' && 'jev' in data.total;
- const cols=[[by,by==='goal'?'Goal':by==='stage'?t('역할'):t('모델')],['uncached',t('uncached 입력')],['input',t('전체 입력 (캐시 포함)')],['cache',t('캐시 적중')],['output',t('출력')],[model?'responses':'runs',model?t('응답 수'):t('run 수')],...(model?[]:[['failed',t('실패')]]),...(jev?[['jev',t('Jev (추정)')]]:[])];
+ const cols=[[by,by==='goal'?'Goal':by==='stage'?t('역할'):t('모델')],['uncached',t('uncached 입력')],['input',t('전체 입력 (캐시 포함)')],['cache',t('캐시 히트')],['output',t('출력')],[model?'responses':'runs',model?t('응답 수'):t('run 수')],...(model?[]:[['failed',t('실패')]]),...(jev?[['jev',t('Jev (추정)')]]:[])];
  const def={name:'usage',label:t('사용량'),class:'usage-table',dom:true,memory:'page',cols:cols.map(([key])=>key),room:by,saved:cols.slice(1).map(([key])=>key),sorts:Object.fromEntries(cols.map(([key])=>[key,'asc'])),
   columns:Object.fromEntries(cols.map(([key,label])=>[key,{label,min:key===by?160:64,width:key===by?160:64}]))};
  const max=Math.max(1,...data.rows.map(r=>r.uncached));
@@ -20,7 +17,7 @@ export function usage(data,goals=[],by='goal') {
   return goalLabel({...goal,project:goal.project||project},true);
  };
  const rows=data.rows.map(r=>`<tr><td data-col="${by}">${clipped(label(r),'',by!=='stage')}</td>${cols.slice(1).map(([key])=>{
-  if(key==='cache'){const [value,text]=cacheHit(r);return numericCell(key,value,text);}
+  if(key==='cache')return numericCell(key,'',cacheUnavailable());
   const value=r[key], text=['uncached','input','output'].includes(key)?value.toLocaleString():esc(value);
   return numericCell(key,key==='jev'?String(value).replace(/^\$/,''):value,text+(key==='uncached'?`<progress value="${value}" max="${max}"></progress>`:''));
  }).join('')}</tr>`).join('');
