@@ -85,6 +85,60 @@ func caseConsoleLogEventDetail(t *testing.T) {
 	testConsoleDiffLimit(t)
 	checkConsoleLogModels(t, s, handler)
 	checkConsoleBatchLog(t, s, id, handler)
+	checkLogUsageDOM(t)
+}
+
+func checkLogUsageDOM(t *testing.T) {
+	dir := consoleModuleDir(t, "console_dom_fixture.mjs")
+	writeTestFile(t, dir+"/log_usage_test.mjs", `
+import assert from 'node:assert/strict';
+process.argv[2]='rows';
+const {run,flush,$,document,requests,apiOverrides}=await import('./console_dom_fixture.mjs');
+Object.getPrototypeOf(document.body).after=function(node){this.parentElement.insertBefore(node,this.nextElementSibling);};
+const at='2026-10-17T00:00:00Z';
+const title='입력 26,000 · 캐시 읽기 8,676 · 직전 입력 8,700 · 출력 30 · 히트 = 캐시 읽기 / 전체 입력 · 재사용 = 캐시 읽기 / 직전 입력';
+const usage='입력 26k · 히트 33.4% · 재사용 100% · 출력 30';
+const response=(seq,extra={})=>({seq,at,kind:'model_response',model:'m',message:'answer',calls:0,usage,usage_title:title,...extra});
+const entry=events=>({run:501,header:'run 501 g/t/a1/implement-r1',open:true,events});
+apiOverrides.set('/api/log/g/t',[entry([response(1)])]);
+for(const [seq,text,format] of [[1,'**answer**','markdown'],[3,'tool body… 20자 더 (원문 보기)','text'],[6,'refresh body','markdown'],[5,'new result','text']])apiOverrides.set('/api/log/g/t?project=A&event='+seq,{seq,text,format});
+await flush();await run('openTask("A/g/t")');await flush();
+const key=(line,key)=>{line.focus();assert.equal(document.activeElement,line);line.dispatchEvent({type:'keydown',key,bubbles:true,preventDefault(){this.defaultPrevented=true;}});};
+const check=(line,expected)=>{
+ const detail=line.querySelector('.event-detail'),note=detail.querySelector('.event-usage-detail');
+ assert.equal(line.getAttribute('aria-expanded'),'true');assert.equal(detail.hidden,false);
+ assert.equal(note.textContent,expected);assert.ok(note.checkVisibility());
+ assert.equal(note.hasAttribute('data-user'),false);assert.equal(note.querySelector('.markdown'),null);
+ assert.ok(!detail.firstChild.contains(note),'platform explanation must stay outside the response body');
+ assert.equal(detail.querySelectorAll('.event-usage-detail').length,1);return detail;
+};
+const first=$('log-run-501').querySelector('.event');
+key(first,'Enter');await flush();const firstDetail=check(first,title);
+assert.equal(firstDetail.firstChild.querySelector('.markdown').textContent,'answer');
+assert.ok(!firstDetail.firstChild.textContent.includes(title),'usage was mixed into answer Markdown');
+key(first,' ');assert.equal(firstDetail.hidden,true);const before=requests.length;
+first.click();await flush();check(first,title);assert.equal(requests.length,before,'reopen discarded the body cache');
+const frame=events=>run('events.handlers.log({data:'+JSON.stringify(JSON.stringify({project:'A',goal:'g',task:'t',runs:[entry(events)]}))+'})');
+await frame([response(2,{message:'',calls:1})]);await flush();
+assert.equal($('log-run-501').querySelectorAll('.event').length,1,'tool usage must wait for its call');
+await frame([{seq:3,at,kind:'tool_call',label:'read_file',text:'file.go',call:'c',more:true}]);await flush();
+const tool=$('log-run-501').querySelector('[data-kind="tool_call"]');
+tool.querySelector('.event-usage').click();await flush();const toolDetail=check(tool,title);
+assert.equal(toolDetail.firstChild.textContent,'tool body');assert.ok(toolDetail.querySelector('.source-cut'));
+await frame([{seq:5,at,kind:'tool_result',call:'c',label:'read_file',result:'done',tone:'ok',more:true}]);await flush();
+check(tool,title);assert.equal(toolDetail.firstChild.textContent,'new result');assert.equal(toolDetail.querySelector('.source-cut'),null);
+assert.equal(toolDetail.firstChild.dataset.seq,'5','usage displaced the cached body slot');
+key(tool,' ');key(tool,'Enter');await flush();check(tool,title);
+const reason='입력 100 · 캐시 읽기 100 · 히트 = 캐시 읽기 / 전체 입력 · 재사용 — · 재사용: 비교 대상 아님';
+await frame([response(6,{refresh:true,usage:'입력 100 · 히트 100.0% · 재사용 —',usage_title:reason})]);await flush();
+const refresh=$('log-run-501').querySelectorAll('.event').at(-1);
+refresh.click();await flush();check(refresh,reason);assert.equal(refresh.querySelector('.event-detail').firstChild.textContent,'refresh body');
+await frame([response(6,{refresh:true})]);await flush();assert.equal($('log-run-501').querySelectorAll('.event').length,3);
+check(first,title);check(refresh,reason);
+console.log('PASS log usage: GET response Enter/Space/click, SSE pending tool usage and Refresh, exact plain explanation, body cache and truncation kept separate');
+console.log('Environment: '+process.version+' '+process.platform+'/'+process.arch+'; shipped console assets, isolated DOM/API; native touch and layout not tested');
+`)
+	runConsoleBrowser(t, dir, "log_usage_test.mjs")
 }
 
 func checkConsoleBatchLog(t *testing.T, s *store.Store, id int64, handler http.Handler) {

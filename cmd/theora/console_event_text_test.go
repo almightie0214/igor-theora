@@ -104,7 +104,7 @@ func checkEventSummaryUsage(t *testing.T) {
 	id := seedRun(t, s, "implement", 1)
 	chatID, err := s.StartRun(t.Context(), store.Run{GoalID: "theora-designer", TaskID: "designer", Stage: "design", StartedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
 	designOK(t, err)
-	for _, tc := range []struct{ payload, usage, title string }{
+	cases := []struct{ payload, usage, title string }{
 		{`{"Usage":{"Input":26000,"CachedInput":8676,"Output":30,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":8700,"PrevInputKnown":true}}`, "입력 26k · 히트 33.4% · 재사용 100% · 출력 30", "입력 26,000 · 캐시 읽기 8,676 · 직전 입력 8,700 · 출력 30"},
 		{`{"Usage":{"Input":26000,"Output":30,"Known":{"Input":true,"Output":true}},"Cache":{"PrevInput":8700,"PrevInputKnown":true}}`, "입력 26k · 히트 — · 재사용 — · 출력 30", "캐시 읽기 0 (미제공)"},
 		{`{"Usage":{"Input":26000,"CachedInput":0,"Output":30,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":8700,"PrevInputKnown":true}}`, "입력 26k · 히트 0.0% · 재사용 0% · 출력 30", "캐시 읽기 0 · 직전 입력 8,700"},
@@ -114,7 +114,9 @@ func checkEventSummaryUsage(t *testing.T) {
 		{`{"Refresh":true,"Usage":{"Input":100,"CachedInput":100,"Known":{"Input":true,"CachedInput":true}},"Cache":{"PrevInput":100,"PrevInputKnown":true}}`, "입력 100 · 히트 100.0% · 재사용 — · 출력 —", "재사용: 비교 대상 아님"},
 		{`{"Usage":{"Input":100,"CachedInput":"bad","Known":{"Input":true,"CachedInput":true}}}`, "—", "자료 이상"},
 		{`{"Usage":{"Input":100,"CachedInput":50,"Known":{"Input":true,"CachedInput":true}},"Cache":{"PrevInput":1.5,"PrevInputKnown":true}}`, "—", "자료 이상"},
-	} {
+		{`{"Usage":{"Input":0,"CachedInput":0,"Output":0,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":0,"PrevInputKnown":true}}`, "입력 0 · 히트 — · 재사용 — · 출력 0", "히트: 분모 0"},
+	}
+	for _, tc := range append(cases, consoleUsagePresenceCases()...) {
 		for _, run := range []int64{id, chatID} {
 			designOK(t, s.AppendEvent(t.Context(), run, "model_response", tc.payload, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
 		}
@@ -135,6 +137,18 @@ func checkEventSummaryUsage(t *testing.T) {
 		}
 	}
 	checkCacheRatePush(t, s, dir, id)
+}
+
+func consoleUsagePresenceCases() []struct{ payload, usage, title string } {
+	const payload = `{"Usage":{"Input":100,"CachedInput":0,"Output":0,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":50,"PrevInputKnown":true}}`
+	var cases []struct{ payload, usage, title string }
+	for _, field := range []struct{ name, value string }{{"Input", "100"}, {"CachedInput", "0"}, {"Output", "0"}, {"PrevInput", "50"}} {
+		for _, replacement := range []string{"", `"` + field.name + `":null,`} {
+			text := strings.Replace(payload, `"`+field.name+`":`+field.value+`,`, replacement, 1)
+			cases = append(cases, struct{ payload, usage, title string }{text, "—", "자료 이상"})
+		}
+	}
+	return cases
 }
 
 func checkCacheRatePush(t *testing.T, s *store.Store, dir string, id int64) {

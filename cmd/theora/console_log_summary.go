@@ -368,18 +368,25 @@ func consoleModelFields(row consoleRow, payload string) string {
 	var response codex.Response
 	decodeErr := json.Unmarshal([]byte(payload), &response)
 	var judged struct {
+		Usage struct{ Input, CachedInput, Output *int }
 		Cache struct {
-			PrevInput      int
+			PrevInput      *int
 			PrevInputKnown *bool
 		}
 	}
 	if err := json.Unmarshal([]byte(payload), &judged); err != nil {
 		decodeErr = err
 	}
+	previous := 0
+	if judged.Cache.PrevInput != nil {
+		previous = *judged.Cache.PrevInput
+	}
+	values := [4]*int{judged.Usage.Input, judged.Usage.CachedInput, judged.Usage.Output, judged.Cache.PrevInput}
 	row["model"] = consoleModelName(response)
-	row["usage"], row["usage_title"] = consoleUsageText(response, judged.Cache.PrevInput, judged.Cache.PrevInputKnown)
-	if decodeErr != nil {
+	if decodeErr != nil || !consoleUsageConsistent(response.Usage.Known, judged.Cache.PrevInputKnown, values) {
 		row["usage"], row["usage_title"] = "—", consoleRateReason("invalid")
+	} else {
+		row["usage"], row["usage_title"] = consoleUsageText(response, previous, judged.Cache.PrevInputKnown)
 	}
 	if served := consoleServed(response); len(served) > 0 {
 		row["served"], row["requested_model"] = served, response.Model
@@ -399,6 +406,20 @@ func consoleModelFields(row consoleRow, payload string) string {
 	}
 	row["calls"], row["message"] = calls, message
 	return message
+}
+
+func consoleUsageConsistent(known *codex.UsageKnown, previousKnown *bool, values [4]*int) bool {
+	flags := [4]bool{}
+	if known != nil {
+		flags = [4]bool{known.Input, known.CachedInput, known.Output, false}
+	}
+	flags[3] = previousKnown != nil && *previousKnown
+	for i, confirmed := range flags {
+		if confirmed && values[i] == nil {
+			return false
+		}
+	}
+	return true
 }
 
 func consoleUsageText(response codex.Response, previous int, previousKnown *bool) (string, string) {
