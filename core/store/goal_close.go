@@ -29,11 +29,26 @@ func (s *Store) CloseGoal(ctx context.Context, goal, reason, by string) (count i
 		return 0, fmt.Errorf("begin goal close: %w", err)
 	}
 	defer rollback(tx, &err)
+	count, err = closeGoal(ctx, tx, goal, reason, by)
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit goal close: %w", err)
+	}
+	return count, nil
+}
+
+func closeGoal(ctx context.Context, tx *sql.Tx, goal, reason, by string) (int, error) {
+	if strings.TrimSpace(reason) == "" {
+		return 0, &graph.EventError{Rule: "missing_close_reason"}
+	}
 	tasks, err := goalCloseTasks(ctx, tx, goal)
 	if err != nil {
 		return 0, err
 	}
 	now := time.Now()
+	count := 0
 	for _, task := range tasks {
 		if task.Status == graph.Done {
 			continue
@@ -49,9 +64,6 @@ func (s *Store) CloseGoal(ctx context.Context, goal, reason, by string) (count i
 			return 0, err
 		}
 		count++
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("commit goal close: %w", err)
 	}
 	return count, nil
 }
