@@ -276,6 +276,10 @@ Goal별의 ID(논리 키 `goal`)·제목·시도·완료 머리와 Task별의 Go
 
 응답 기록 기준 분석의 Store 집계는 §5.4의 `UsageRollups`가 소유한다. 기간은 [from,to)이며 project/provider/account/model/goal/task/stage/attempt/round/effort/tier/request_kind/status 조건은 같은 키 OR·다른 키 AND다. 출처 포함 Goal·Task 키로 동명 작업을 구별하고 집계 기준은 필터와 독립이다. total·rows·series·자기 필터 제외 facets는 출처별 같은 읽기 transaction과 event 상한을 사용하며 출처들 사이의 전역 원자 snapshot을 뜻하지 않는다. 사라진 선택은 0건 선택으로 남기고 미기록 값은 null로 구별한다. 시간 버킷은 지정 시간대의 hour/day/week 경계다. hour는 실제 offset 구간의 정시 또는 전환 순간에서 시작하여 정시가 아닌 DST 전환과 반복 시간도 분리한다. day/week는 해당 달력 날짜의 첫 유효 순간(반복 자정은 첫 자정)을 쓰며, 자정이 생략된 날도 주 시작은 달력상의 월요일에서 독립적으로 구한다. 날짜·월요일 경계를 UTC 24시간 간격으로 대체하지 않는다.
 
+분석 조회 조건은 `parseUsageQuery` 하나가 원시 query에서 검증한다. `mode=analysis`를 명시하며 기간은 RFC3339 `from/to` 쌍의 [from,to)를 UTC로 정규화한다. 둘 다 생략하면 주입된 현재 시각까지 지정 시간대의 달력상 최근 7일이고, 한쪽만 생략하거나 같거나 뒤집힌 범위는 거부한다. `zone`은 IANA 이름(기본 UTC, 프로세스 로컬 시간대인 `Local`은 거부), `bucket`은 hour/day/week(기본 day), `by`는 provider/account/model/stage/goal/task(기본 provider)다. 시간대 자료는 표준 `time/tzdata`를 포함하여 시스템 설치 여부에 의존하지 않는다. 브라우저가 보낸 명시적 기간을 날짜 프리셋이나 리셋 시각에서 다시 추정하지 않는다.
+
+project/provider/account/model/goal/task/stage/attempt/round/effort/tier/request_kind/status는 반복 선택을 받으며 같은 키 OR·다른 키 AND다. 키 부재는 전체, `null` 값은 미기록, 단독 `project=all`은 프로젝트 조건 없음이다. `all`과 다른 프로젝트 선택을 섞지 않는다. 프로젝트는 resolver가 생성하는 소문자 64자리 hex 출처 ID이며 경로·표시 이름은 받지 않는다. Goal·Task는 각각 출처/Goal·출처/Goal/Task이고 작업 ID는 등록 slug 문법을 따른다. 구조가 유효한 선택은 현재 목록에서 사라졌어도 버리거나 전체로 바꾸지 않는다. attempt/round는 양의 십진 정수이고 앞의 0은 정규화한다. provider는 지원 provider 식별자, stage는 저장된 run 단계, request_kind는 response/refresh/tried, status는 completed/incomplete/failed, effort는 none/minimal/low/medium/high/xhigh/max다. account/model/tier는 열린 기록 식별자이므로 현재 계정·모델·catalog 목록으로 제한하지 않는다. 관측 창은 `window_account`와 `window_label`을 함께 단일 값으로 선택하고 label은 표시 번역이나 trim 없이 원문을 유지한다. 창 선택은 토큰 필터와 별개다.
+
 분석 지표의 기록 토큰 합과 확인 토큰 합·수치별 확인/미제공/미확인/자료 이상 횟수는 구별한다. 히트는 같은 유효 Input·CachedInput 쌍의 합 비율과 hit_n/hit_m, 평균 재사용은 각 본 응답의 상한 적용 후 반올림 전 비율 합/계산 가능 횟수 및 N/M이다. 미제공/미확인 cached 요청의 Input만 히트 분모에 더하지 않으며 유효 캐시 읽기 0은 포함한다. 그룹·시간 버킷 병합도 비율 평균이 아니라 합·횟수 병합이다. 저장된 직전 입력만 사용하고 필터에서 이전 요청을 재탐색하지 않는다. Refresh·Tried는 전체 M과 기록 토큰에 포함하되 재사용 N에는 넣지 않는다. 입력 구성·소모 분석용 Input+Output은 각각 필요한 확인 쌍의 범위에서만 정확한 값이며 쓰기를 비캐시 위에 중복 적층하지 않는다. 계산 가능 수가 0이면 정상 0%로 해석하지 않는다. 이 집계는 선택된 Theora 기록의 관측이며 계정 전체 한도나 작업별 인과 비용을 뜻하지 않는다.
 
 네 표는 §18.4의 공통 틀로 colgroup·모든 머리의 세 상태 정렬·이웃 경계 손잡이를 제공한다. 기본은 응답 순서이고 Jev는 오늘→이번 달→전체다. 정렬한 패널에 Goal이 추가되어 다시 그려져도 정렬과 `aria-sort`가 남으며 세 번째 누름은 새 응답 순서로 돌아간다. 진행은 완료 비율, 사용량·개수·추정 비용은 서식 없는 `data-sort-value`로 비교하여 천 단위 구분과 진행 막대가 숫자 순서를 바꾸지 않는다. 프로젝트·패널 Goal·Jev의 고정 열 폭은 각각 `theora.table.projects`·`theora.table.project-goals`·`theora.table.jev-usage`에 저장한다. 사용량은 첫 열·실패·Jev 등 열 구성별로 폭을 페이지 메모리에만 두어 보기 전환으로 다른 구성의 폭을 덮지 않는다. 남는 폭은 프로젝트의 경로, 패널의 Goal, 사용량의 첫 열, Jev의 기간이 받는다. colgroup만 폭을 소유하며 §18.4의 머리 폭을 지키는 맞춤을 따르고, 사용자 폭은 영역이 좁아져도 줄이지 않아 넘치면 표 영역 안에서 가로 스크롤한다. 칸 내용·링크·버튼의 대상은 정렬과 관계없이 유지하며 열 필터는 두지 않는다.
@@ -393,6 +397,8 @@ quota 창 라벨은 provider 관측과 DB 병합의 키이므로 `1주`, `1주 �
 API가 사람에게 돌려주는 오류·안내 문구는 응답을 만들 때 홈의 현재 언어(`lang.Current()`, §11.6)로 만들며, 아래 표의 한국어 오류 문구(예: `폴더가 없습니다`)는 `ko`일 때의 예시다. 상태 코드·판정값·사용자와 agent가 쓴 글·이미 저장된 글은 언어와 관계없이 그대로 유지한다.
 
 다음 표의 project는 등록된 출처 ID다. query 중복·미지 인자를 허용하는 것으로 해석하지 않는다. 출처별 보드·완료 query는 `project,q`, 완료에만 `page,view,sort,dir`를 받으며 page는 양수, view는 `goals|tasks`, sort는 `goal|task|attempt|completed`, dir은 `asc|desc`다.
+
+응답 기록 분석의 query 계약은 `mode,from,to,zone,bucket,by,window_account,window_label`과 §18.8의 반복 필터만 허용한다. 반복 필터 외 인자의 중복, 미지 키, 명시적 빈 값·공백뿐인 필터, 잘못된 percent encoding·세미콜론 구분자·UTF-8·제어 문자, 유효하지 않은 시각·시간대·정수·enum·출처 키는 `consoleInputError`(400)다. 유효한 앞부분만 파싱한 부분 query를 사용하거나 잘못된 값을 기본값/전체 조건으로 바꾸지 않는다. 기존 scalar 사용량 경로의 `by=goal|stage|model` 계약은 별개로 유지한다.
 
 #### 화면·읽기
 
