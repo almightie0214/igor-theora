@@ -22,7 +22,9 @@ function goalBoard() {
  paintBoardHead();
  if(html!==state.goalBoardHTML) {
   const focus=boardFocus(body,'[data-task],[data-goal-group],[data-project-group]');
+  const expanded=new Set([...body.querySelectorAll('[data-goal-read][aria-expanded=true]')].map(el=>el.dataset.goalRead));
   body.innerHTML=html;state.goalBoardHTML=html;
+  for(const el of body.querySelectorAll('[data-goal-read][aria-expanded]'))if(expanded.has(el.dataset.goalRead))el.setAttribute('aria-expanded','true');
   focusBoard(body,focus,'[data-task],[data-goal-group],[data-project-group]');
  }
  markSelected();
@@ -33,6 +35,7 @@ function matchingGoals(goals,rows,matches) {
 function goalSections(d,goals,all,matches,key='@finished') {
  const finished=goals.filter(g=>['done','closed'].includes(g.status)), expanded=state.goalFolds.get(key)===false;
  const open=goals.filter(g=>!['done','closed'].includes(g.status));let html='';
+ if(boardOrder().sort==='id'){open.sort(compareGoals);finished.sort(compareGoals);}
  for(let g of [...open,null,...(expanded?finished:[])]) {
   if(!g){if(finished.length)html+=V.finishedGoals(finished.length,!expanded,key);continue;}
   const priority=priorityCurrent(g.project).findIndex(item=>item.id===g.id)+1;

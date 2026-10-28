@@ -1,10 +1,10 @@
 ---
-description: Task 보드·상세의 실행 버튼과 다시 시작(restart) 동작, 동작 열 폭, 본문 여백, 상세 머리 줄, 우선순위 패널과 상세의 자리, 순서 이동 손잡이 드래그를 현재 코드 기준으로 설명한다
+description: Task 보드·상세의 실행 버튼과 다시 시작(restart) 동작, Goal별 보드의 네 칸 머리와 ID 묶음 정렬, 동작 열 폭, 본문 여백, 상세 머리 줄, 우선순위 패널과 상세의 자리, 드래그 손잡이를 설명한다
 ---
 
 # 콘솔 보드와 Task 상세
 
-설계 근거는 `docs/design/console-trim.md`(`start-unblocks`, `board-trim`), `detail-head-line.md`, `priority-handle-drag.md`, `priority-over-detail.md`이고 현행 규칙은 DESIGN §18.4~§18.7·§18.11, `docs/core/ui-design-standard.md`다. 콘솔 전체 구조는 [[console-ui]]를 본다.
+설계 근거는 `docs/design/console-trim.md`(`start-unblocks`, `board-trim`), `detail-head-line.md`, `priority-handle-drag.md`, `priority-over-detail.md`, `goal-id-order.md`이고 현행 규칙은 DESIGN §18.4~§18.7·§18.11, `docs/core/ui-design-standard.md`다. 콘솔 전체 구조는 [[console-ui]]를 본다.
 
 ## 막힌 Task의 "다시 시작" (restart)
 
@@ -16,6 +16,31 @@ description: Task 보드·상세의 실행 버튼과 다시 시작(restart) 동�
 - 일반 `start`(Task·Goal·프로젝트 범위, 묶음 일괄 시작, CLI)는 막힘을 풀지 않는다. 사람이 막힌 것을 보고 누른 버튼만 질문·작업을 버린다 ([[task-lifecycle]]).
 - 콘솔 행·상세는 blocked Task에 선택 여부와 관계없이 `restart`(아이콘 play, 이름 `다시 시작`, 설명 "막힘을 풀고 이 Task를 처음부터 다시 시작합니다. 남은 질문·작업은 버립니다.")를 보낸다 (`views.js.d/16-board.js`의 `taskExecution`). 콘솔의 별도 재시도 버튼과 `50-detail.js`의 재시도 전송은 지워졌다. 서버 `/task/retry`, CLI `task retry`, Maestro의 `retry`는 그대로 남아 다른 경로가 쓴다.
 - 요청 중 의도 판정 `groupOn`(`console.js.d/04-execution.js`)은 대기 중인 동작이 `stop`이 아니면(`start`·`restart`) 켜짐으로 센다. Goal·프로젝트 전체 토글과 상태별 묶음 머리가 이 판정을 공유하므로, 응답을 기다리는 사이 SSE가 행을 다른 묶음으로 옮겨도 묶음 동작이 뒤집히지 않는다. 묶음·전체 전송이 보내는 동작은 계속 `start`/`stop`이다.
+
+## Goal별 보드: 네 칸 머리와 ID 묶음 정렬
+
+**왜.** Goal 머리가 전 열을 덮는 한 칸이라 ID 열에 Goal 번호가 놓이지 않았고, ID 머리의 방향이 Task 비교(`seq`)에만 적용되어 Goal 순서를 바꿀 수 없었다. 정렬 대상이 Goal 묶음인지 Task인지 구별하지 않은 것이 원인이다 (`goal-id-order` Goal).
+
+**열 구성.** `table.js`의 `tables.goals`는 `id / task(제목) / status / actions` 네 열이다. `views.js.d/16-board.js`의 `goalGroup`이 Goal 머리를 같은 네 칸으로 그리고 자식 행 `goalTaskRow`도 같은 열을 쓴다.
+- `id` 칸: 접기/펴기 버튼(`data-goal-group`, `aria-expanded`, chevron, 출처 접두 Goal 번호). 접근 이름·툴팁은 프로젝트 이름과 Goal 전체 이름이라 긴 프로젝트 이름이 번호 열을 차지하지 않는다.
+- `task` 칸: Goal 이름(`data-goal-read`, Task 없는 Goal은 같은 자리에서 펼쳐 읽는 `read-expand`), 대기 칩(`goalWaitChips`)·`우선 n` 칩·진행 수.
+- `status` 칸: Goal 상태 배지. `actions` 칸: 우선순위 넣기/빼기와 Goal 전체 실행(`bulkExecution`). 예약 Goal(`theora-*`)과 끝난 Goal에는 동작이 없는 기존 조건 그대로다.
+- 프로젝트 띠·`끝난 Goal` 띠·로딩/오류 행은 전 열 `colspan`(`V.columnCount('goals')`)을 유지한다. 칸 안 배치는 `console.css.d/32-bulk.css`의 `.goal-group-*`와 `12-tables.css`의 `tr.group .goal-group-actions`가 맡는다. 폭 저장 키는 새로 만들지 않고 기존 `theora.table.board`를 쓴다.
+
+**정렬 세 상태.** `state.tableOrders.goals`(`console.js.d/28-board.js`의 `resetTables`)와 `table.js`의 `nextOrder`를 재사용한다. 새 저장 키·URL 값은 없고 새로고침·프로젝트 선택 변경에서 초기화된다.
+
+| 상태 | Goal 묶음 | Goal 안 Task |
+| --- | --- | --- |
+| 기본 `sort:''` | 응답 순서 | 번호 오름차순 |
+| ID 오름차순 | Goal 번호 오름차순 | 번호 오름차순 |
+| ID 내림차순 | Goal 번호 내림차순 | 번호 오름차순 |
+
+- ID 머리를 누르면 기본 → 오름차순 → 내림차순 → 기본으로 돈다. `tables.goals`에는 `defaultSort`가 없어 기본 상태는 방향 chevron 없이 `aria-sort='none'`이다(`table.js`의 `sortMark`). 기본 정렬 표시를 가진 쪽은 `defaultSort:'goal'`인 상태별 보드(`board`)다.
+- `compareGoals`(`28-board.js`)는 출처 접두(`goalPrefix`, 현재 프로젝트 목록 기준) → 숫자 `seq` → `V.goalKey`(출처/Goal 키) 순으로 비교하고 선택 방향을 이 비교 전체에만 적용한다. 표시 문자열을 통째로 비교하지 않아 2와 10이 숫자로 정렬된다. `compareTasks`는 `sort==='id'`일 때 방향을 적용하지 않고 `seq` 오름차순을 지킨다. 제목·상태 머리는 각 Goal 안 Task만 정렬하고 Goal 묶음은 움직이지 않는다.
+- 묶음 정렬은 `goalSections`(`30-goal-board.js`)가 소유한다. `boardOrder().sort==='id'`일 때 열린 Goal 목록과 끝난 Goal 목록을 각각 정렬하며 둘 사이의 `끝난 Goal` 띠는 제자리다. 정렬 대상은 `filter`로 만든 사본이라 응답·snapshot 배열을 제자리 정렬하지 않으므로 기본으로 돌아가면 받은 순서가 남는다. 프로젝트로 묶기가 켜져 있으면 `goalBoard`가 프로젝트마다 `goalSections`를 불러 출처 순서의 프로젝트 띠를 유지한 채 그 안에서만 정렬한다. 단일/전체 프로젝트, 검색·열 필터 결과, 끝난 Goal 지연 조회가 같은 함수를 지난다.
+- 정렬은 화면 순서만 바꾼다. 실행 우선순위·실행 선택·generation·서버 요청·DB는 건드리지 않고, 접힘 키(출처/Goal)·포커스(`boardFocus`/`focusBoard`)·열린 상세·검색은 SSE 갱신 뒤에도 유지되도록 했다.
+
+자동 단언은 `cmd/theora/console_board_columns_test.mjs`(Goal 응답 순서 10·2·7과 뒤섞인 Task 입력, ID 세 번 클릭, 네 칸 의미, 내림차순 중 SSE 추가, 기본 복귀 시 응답 순서)와 `console_route_project_groups_test.mjs`(프로젝트 묶기 안팎의 ID 머리)에 있다. 규칙 문장은 DESIGN §18.4·§18.5, `docs/core/uiux-principles.md` 원칙 11, `docs/core/ui-design-standard.md` §5.2, `docs/core/TESTS.md`의 ConsoleExecution·ConsoleNavigation에 있다. 이 위키는 그 테스트를 실행하지 않았고, 착륙 뒤 1440×900·1024×768·390×844 라이트·다크 화면 관찰은 운영 세션 몫이며 결과를 확인하지 못했다.
 
 ## 동작 열과 본문 여백
 

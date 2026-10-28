@@ -102,13 +102,14 @@ function goalWaitChips(waits,goals,project) {
  return (waits||[]).map(w=>{const g=goals.find(g=>g.project===project && g.id===w.goal)||{project,seq:w.seq};return `<span class="chip goal-wait" title="${esc(goalLabel(g,!!g.title))}">${esc(w.kind==='dep'?t('선행'):t('파일 대기'))} ${esc(goalLabel(g))}</span>`;}).join('');
 }
 export function goalGroup(g,folded,goals=[]) {
- const caption=[g.project_name,goalLabel(g,true)].filter(Boolean).join(' · ');
+ const caption=[g.project_name||projectSource()?.find(p=>p.id===g.project)?.name||g.project,goalLabel(g,true)].filter(Boolean).join(' · ');
  const chip=g.priority>0?`<span class="chip">${esc(t('우선 {0}',g.priority))}</span>`:'';
  const eligible=!['done','closed'].includes(g.status) && !g.id.startsWith('theora-');
  const control=g.execution_ui?.execution_control, priorityName=goalLabel(g,true)+' · '+(g.priority>0?t('우선순위에서 빼기'):t('우선순위에 넣기'));
  const rank=eligible && control?.available?`<button type="button" class="icon-btn execution-icon" data-priority-toggle="${esc(g.id)}" data-source="${esc(g.project)}" aria-pressed="${g.priority>0}" aria-label="${esc(priorityName)}" ${g.priority_busy||!control.available?'disabled':''}>${icons.rank}</button>`:'';
  const action=eligible?rank+bulkExecution(g.execution_ui,false,true):'';
- return `<tr class="group"><td colspan="${columnCount('goals')}"><div class="goal-group-actions"><button data-goal-group="${esc(goalKey(g))}" aria-expanded="${!folded}">${chevron(folded)}<strong data-user class="clip" data-tip="${esc(caption)}">${esc(caption)}</strong>${goalWaitChips(g.waits_for,goals,g.project)}${badge(g.status)}${chip}<span class="count">${progress(g.total,g.done)}</span></button>${action}</div></td></tr>`;
+ const title=`<strong data-user class="clip full-title${g.total?'':' read-expand'}" data-goal-read="${esc(goalKey(g))}" tabindex="0" title="${esc(g.title)}" data-tip="${esc(g.title)}"${g.total?'':' role="button" aria-expanded="false"'}>${esc(g.title)}</strong>`;
+ return `<tr class="group"><td data-col="id"><button data-goal-group="${esc(goalKey(g))}" aria-expanded="${!folded}" aria-label="${esc(caption)}" data-tip="${esc(caption)}" title="${esc(caption)}">${chevron(folded)}<span data-user class="mono clip">${esc(goalLabel(g))}</span></button></td><td data-col="task"><div class="goal-group-title">${title}<span class="goal-group-meta">${goalWaitChips(g.waits_for,goals,g.project)}${chip}<span class="count">${progress(g.total,g.done)}</span></span></div></td><td data-col="status">${badge(g.status)}</td><td data-col="actions"><div class="goal-group-actions">${action}</div></td></tr>`;
 }
 export function finishedGoals(count,folded,key='@finished') {
  return `<tr class="group"><td colspan="${columnCount('goals')}"><button data-goal-group="${esc(key)}" aria-expanded="${!folded}">${chevron(folded)} ${esc(t('끝난 Goal'))} <span class="count">${esc(t('{0}개',count))}</span></button></td></tr>`;

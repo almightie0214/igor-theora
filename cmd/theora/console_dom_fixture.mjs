@@ -214,7 +214,7 @@ async function fetch(path,options={}){
  if(url.pathname==='/api/project-done'&&doneRows){const data=donePage(url);if(slow?.sort===url.searchParams.get('sort')){const slot=slow;slow=null;await new Promise(resolve=>slot.release=resolve);}return response(data);}
  if(url.pathname==='/api/project-done')return response({projects,partial,registry_error:partial?'fixture registry offline':'',counts:counts(1,1),view:'tasks',groups:[],rows:rows.map(t=>({...t,status:'done'})),total:120,page:Number(url.searchParams.get('page')||1)});
  if(url.pathname.startsWith('/api/task/'))return response((doneRows||rows).find(t=>t.project===url.searchParams.get('project')&&url.pathname.endsWith('/'+t.goal+'/'+t.id)));
- if(url.pathname.startsWith('/api/goal/'))return response(goals.find(g=>g.project===url.searchParams.get('project')));
+ if(url.pathname.startsWith('/api/goal/'))return response(goals.find(g=>g.project===url.searchParams.get('project')&&g.id===decodeURIComponent(url.pathname.slice('/api/goal/'.length))));
  if(url.pathname.startsWith('/api/log/'))return response([]);
  if(url.pathname.startsWith('/log/'))return response('raw '+url.searchParams.get('project'));
  throw new Error('unexpected request '+url);
