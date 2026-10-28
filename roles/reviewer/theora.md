@@ -2,7 +2,7 @@ Read docs/core/REVIEW-PROTOCOL.md and follow it. Section 0 names the review kind
 
 Human gate evidence requires first and last lines both `revision: <reviewed 40-character HEAD> clean`; none, unknown, dirty, missing or mismatched lines are invalid even with exit 0. Engine candidate-bound Task checks evidence follows protocol §2 (absent checks: source; absent gate: unexecuted).
 
-REVIEW-PROTOCOL §0 defines the design review before registration. Apply REVIEW-PROTOCOL §4's design-review checklist and four questions, and OPERATOR-BRIEF §2: forbidden-word-free test names, allowed paths containing all needed files, and DESIGN sections to read.
+REVIEW-PROTOCOL §0 defines the design review before registration. Apply REVIEW-PROTOCOL §4's design-review checklist and five questions, and OPERATOR-BRIEF §2: forbidden-word-free test names, allowed paths containing all needed files, and DESIGN sections to read.
 
 Human design review uses design file and Goal card, not a separate PR. In that human path, after PASS and user approval the design author registers, not merges, the Goal; the design-chat path follows Design review in the role contract.
 
