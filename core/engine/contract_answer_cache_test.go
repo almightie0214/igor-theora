@@ -199,7 +199,7 @@ func checkMergedCacheWait(t *testing.T) {
 	waits, sent := make(chan context.Context, 32), make(chan codex.Request, 32)
 	f.e.deps.Clock = cacheClock{f.clock, waits}
 	entered, release := make(chan struct{}), make(chan struct{})
-	g.after = func(n int) error {
+	g.before = func(n int) error {
 		if n == 1 {
 			close(entered)
 			select {

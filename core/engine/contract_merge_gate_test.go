@@ -20,7 +20,7 @@ type mergedCheck struct {
 	failures map[int]gate.CommandResult
 	trees    []string
 	commits  []string
-	after    func(int) error
+	before   func(int) error
 }
 
 func (g *mergedCheck) Run(ctx context.Context, tree string, commands [][]string, _ gate.Options) (gate.Report, error) {
@@ -28,18 +28,19 @@ func (g *mergedCheck) Run(ctx context.Context, tree string, commands [][]string,
 		return gate.Report{Passed: true, Commands: []gate.CommandResult{{Argv: commands[0]}}}, nil
 	}
 	g.trees = append(g.trees, tree)
+	// head 확인이 실패해도 호출자의 진입 통지를 잃지 않는다.
+	n := len(g.trees)
+	if g.before != nil {
+		if err := g.before(n); err != nil {
+			return gate.Report{}, err
+		}
+	}
 	head, err := g.f.git.WorktreeHead(ctx, tree)
 	if err != nil {
 		g.f.t.Error(err)
 		return gate.Report{}, err
 	}
 	g.commits = append(g.commits, head)
-	n := len(g.trees)
-	if g.after != nil {
-		if err := g.after(n); err != nil {
-			return gate.Report{}, err
-		}
-	}
 	if command, ok := g.failures[n]; ok {
 		return gate.Report{Commands: []gate.CommandResult{command}}, nil
 	}
@@ -55,7 +56,7 @@ func caseMergedGateRerunRecordsTree(t *testing.T) {
 
 	command := goPackageFailure(strings.Repeat("log\n", 20000)+"--- FAIL: TestOther\nFAIL\nFAIL\texample.org/project/other\t0.123s\n", "FAIL\texample.org/project/second\t1.200s\n")
 	f, g := newMergedCheck(t, command, "changed/file.go")
-	g.after = func(n int) error {
+	g.before = func(n int) error {
 		if n == 2 {
 			return assertRetryNotePresent(t, f)
 		}
