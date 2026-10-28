@@ -164,3 +164,4 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 CREATE INDEX IF NOT EXISTS runs_task ON runs(goal_id, task_id);
 CREATE INDEX IF NOT EXISTS events_run_kind ON events(run_id, kind);
 CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
+CREATE INDEX IF NOT EXISTS events_kind_at_seq ON events(kind,at,seq);
