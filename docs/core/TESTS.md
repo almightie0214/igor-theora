@@ -14,6 +14,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/agent
 
+- AdvisorFlow — 검토자 질문은 부모 구현자를 종료하지 않고 요청 ID를 반환하며, 가용성·입력 검증과 저장 실패를 실제 루프에서 처리한다 — DESIGN §7.2·§7.3
+
 - UsageRecording — 본 응답·Refresh·compaction·전환 전 Tried와 오류 provider_tried note JSON은 Usage의 Known·CacheWriteTotal을 그대로 보존하고, 캐시 판정은 직전 Input의 제공 사실을 PrevInputKnown으로 남기며 CacheBasis 이어받기도 숫자나 비용 합으로 미확인을 승격하지 않는다. — DESIGN §7.2·§5.4·§8.5
 - WaitAnswer — 부모 구현자의 답 대기는 입력을 다음 본 요청에 전달하고 기한 만료만 정상 answer_wait로 반환하며 합류 보고를 다음 부모 요청의 도구 결과로 전달하고 도구 권한·인자·취소·오류 기록·캐시 유지·Close 경계를 지킨다. — DESIGN §7.2
 
@@ -85,6 +87,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - BundledContracts — 기본 역할·하네스는 내장 파일이 모두 읽히는 완전한 소스 checkout만 쓰고, 소스 없음·빈 트리·agent 누락·designer tool 누락·상대 소스 경로는 홈 `contracts/<digest 12자>/`에 바이트 그대로 게시한 내장 계약을 쓴다. 같은 판본의 재호출과 미리 게시된 완전한 폴더는 다시 쓰지 않으며, 부재를 함께 본 동시 게시도 완전한 같은 폴더를 반환하고 임시 폴더를 남기지 않는다. 홈 쓰기 실패는 오류와 빈 기본 하네스다. — DESIGN §11.1·§12.1
 
 ## core/engine
+
+- AdvisorFlow — 활성 결정의 D seq와 비동기 질문을 자식 검토에 연결하고 중단 뒤 보충하며, 구현 진행·지연 답·wait/submit·lane 합류와 redirect 응답·실패의 최종 독립 검토 입력을 유지하고 lane 검토자 종료 기록 실패는 부모 오류로 전달한다. 부모 질문·결정·lane 결정의 stop/start·provider 실패 재진입은 미확정 판정을 부모 수명에서 합류하고, 미선택 reset은 모델을 호출하지 않으며 지연 중 다른 Task가 진행한다. 비교의 연결 전/실행 중 중단도 고정 reviewer·fallback·arm 계약과 원천 신원을 유지한다. 준비 비트 0에서는 기존 생산자를 유지한다 — DESIGN §4.3-2·§7.2·§7.3·§7.7·§12.3
 
 - AdvisorRun — 준비된 읽기 전용 자식 판단은 요청별 결과를 저장하고 reviewer·비교 reviewer 사슬과 자식 id·사용량을 유지하며 부모와 병행하되 같은 부모의 요청은 순서대로 실행한다. 부모 취소는 합류·행 종료까지 기다리고 결과와 답 입력은 원자·멱등 저장하여 확정 뒤 중단·재Open에서도 재판정하지 않는다. 실패는 오류 입력으로 남긴다. 최초 연결에서도 저장 원천의 종류·결정 신원과 본문을 확인하고 거부된 원천에는 자식/note를 남기지 않는다. — DESIGN §4.3-2·§5.1·§7.3·§12.3-2
 
@@ -234,6 +238,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 
 ## core/store
 
+- AdvisorFlow — 질문 원천을 작성 run·call_id로 멱등 저장하며 소유 위반·내용 변경·쓰기 실패를 거부하고 활성 결정·질문 원문을 확정 순서로 연결한다. 현재 부모의 이전 루트·lane 원천과 자기 원천만 조회하고 다른 Task·진행 중 형제 lane·Retry/prepare 이전 실행을 배제한다. reset 연결은 성공/실패의 확정 결과만 멱등 보충하고 누락/중단 요청을 시작하지 않는다 — DESIGN §7.3·§7.7·§5.1
 - CacheRates — 제공 상태를 받는 히트와 재사용은 미확인·미제공·자료 이상·분모 0과 확인된 캐시 읽기 0을 구별하고, 집계는 같은 유효 표본의 토큰 히트 및 100% 상한 뒤 반올림 전 요청별 재사용의 동일 비중 평균과 각 계산 가능 횟수/전체 횟수를 유지한다. — DESIGN §8.5
 
 - AssetRequests — 완료된 Task의 게시 요청 중 미처리 후보가 남은 요청과 후보별 결과만 선택한다. — DESIGN §5.4

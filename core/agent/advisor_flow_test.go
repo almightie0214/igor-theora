@@ -1,0 +1,110 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestAdvisorFlow(t *testing.T) {
+	t.Run("question continues other work", checkAdvisorQuestionContinues)
+	t.Run("question availability", checkAdvisorQuestionAvailability)
+	t.Run("invalid question", checkAdvisorQuestionInvalid)
+	t.Run("request failure", checkAdvisorQuestionFailure)
+}
+
+func checkAdvisorQuestionContinues(t *testing.T) {
+	ask := call("ask_reviewer", `{"question":"어느 경계인가?","context":"기존 소유자가 둘이다."}`)
+	ask.CallID = "question-17"
+	s, p := testSpec(t, response(ask, call("write_file", `{"path":"independent","content":"계속 작업했다"}`)), response(roleEnd("implementer")))
+	invoked := 0
+	s.AskReviewer = func(ctx context.Context, id string, question Question) (int64, error) {
+		invoked++
+		if ctx.Err() != nil || id != ask.CallID || question.Question != "어느 경계인가?" || question.Context != "기존 소유자가 둘이다." {
+			return 0, errors.New("question identity or body changed")
+		}
+		return 73, nil
+	}
+	r, err := Run(t.Context(), s)
+	if err != nil || r.Kind != "submit" || invoked != 1 || len(p.requests) != 2 {
+		t.Fatalf("kind=%s invoked=%d requests=%d err=%v", r.Kind, invoked, len(p.requests), err)
+	}
+	found := false
+	for _, tool := range p.requests[0].Tools {
+		found = found || tool.Name == "ask_reviewer"
+	}
+	if !found || !strings.Contains(skillOutput(t, p.requests[1].Items, ask.CallID), "73") {
+		t.Fatal("question tool or accepted request ID missing")
+	}
+	data, err := os.ReadFile(filepath.Join(s.Worktree, "independent"))
+	if err != nil || string(data) != "계속 작업했다" {
+		t.Fatalf("question stopped other work: %q %v", data, err)
+	}
+	assertAnsweredCalls(t, r.Conversation.Items)
+}
+
+func checkAdvisorQuestionAvailability(t *testing.T) {
+	for _, mode := range []string{"absent callback", "lane", "without"} {
+		t.Run(mode, func(t *testing.T) {
+			s, p := testSpec(t, response(call("ask_reviewer", `{"question":"질문"}`)), response(roleEnd("implementer")))
+			s.AskReviewer = func(context.Context, string, Question) (int64, error) {
+				return 0, errors.New("hidden question tool invoked")
+			}
+			switch mode {
+			case "absent callback":
+				s.AskReviewer = nil
+			case "lane":
+				s.Lane = true
+			case "without":
+				s.Without = []string{"ask_reviewer"}
+			}
+			r, err := Run(t.Context(), s)
+			if err != nil || r.Kind != "submit" || len(p.requests) != 2 {
+				t.Fatalf("hidden question run: kind=%s requests=%d err=%v", r.Kind, len(p.requests), err)
+			}
+			for _, tool := range p.requests[0].Tools {
+				if tool.Name == "ask_reviewer" {
+					t.Fatal("unavailable question tool exposed")
+				}
+			}
+			if out := skillOutput(t, p.requests[1].Items, "ask_reviewer"); out != "unknown tool: ask_reviewer" {
+				t.Fatalf("hidden question executed: %s", out)
+			}
+		})
+	}
+}
+
+func checkAdvisorQuestionInvalid(t *testing.T) {
+	for _, raw := range []string{`{}`, `null`, `[]`, `{"question":" "}`, `{"question":null}`, `{"question":7}`, `{"question":"ok","extra":true}`, `{"question":"ok"} {}`, `{"question":"` + strings.Repeat("가", 2001) + `"}`} {
+		t.Run(raw, func(t *testing.T) {
+			s, p := testSpec(t, response(call("ask_reviewer", raw)), response(roleEnd("implementer")))
+			s.AskReviewer = func(context.Context, string, Question) (int64, error) {
+				return 0, errors.New("invalid question reached writer")
+			}
+			r, err := Run(t.Context(), s)
+			if err != nil || r.Kind != "submit" || len(p.requests) != 2 {
+				t.Fatalf("invalid question did not continue: kind=%s requests=%d err=%v", r.Kind, len(p.requests), err)
+			}
+			if out := skillOutput(t, p.requests[1].Items, "ask_reviewer"); !strings.HasPrefix(out, "tool_error:") {
+				t.Fatalf("invalid question accepted: %s", out)
+			}
+		})
+	}
+}
+
+func checkAdvisorQuestionFailure(t *testing.T) {
+	failure := errors.New("question request persistence failed")
+	s, p := testSpec(t, response(call("ask_reviewer", `{"question":"질문"}`), call("write_file", `{"path":"later","content":"bad"}`)))
+	s.AskReviewer = func(context.Context, string, Question) (int64, error) { return 0, failure }
+	r, err := Run(t.Context(), s)
+	assertFailure(t, err, "internal_error")
+	if !errors.Is(err, failure) || r.Kind != "" || len(p.requests) != 1 {
+		t.Fatalf("request failure hidden: kind=%s requests=%d err=%v", r.Kind, len(p.requests), err)
+	}
+	if _, err := os.Stat(filepath.Join(s.Worktree, "later")); !os.IsNotExist(err) {
+		t.Fatalf("work after failed request: %v", err)
+	}
+}

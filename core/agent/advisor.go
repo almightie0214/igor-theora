@@ -1,10 +1,12 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
@@ -20,6 +22,25 @@ type Advice struct {
 	Summary     string `json:"summary"`
 	Instruction string `json:"instruction"`
 	Reason      string `json:"reason"`
+}
+
+func (l *loop) askReviewer(ctx context.Context, call codex.Item) (bool, string, error) {
+	var value Question
+	err := decodeArguments(call.Arguments, &value)
+	if err == nil && (strings.TrimSpace(value.Question) == "" || utf8.RuneCountInString(value.Question) > 2000) {
+		err = errors.New("question must contain 1-2000 characters")
+	}
+	if err == nil && strings.TrimSpace(call.CallID) == "" {
+		err = errors.New("call ID is required")
+	}
+	if err != nil {
+		return false, "tool_error: " + err.Error(), nil
+	}
+	id, err := l.spec.AskReviewer(ctx, call.CallID, value)
+	if err != nil {
+		return false, "", err
+	}
+	return false, fmt.Sprintf("검토자 요청 %d를 접수했다. 다른 작업을 계속하라. 답은 Task 입력으로 전달된다.", id), nil
 }
 
 func adviceSchema() codex.ToolSpec {

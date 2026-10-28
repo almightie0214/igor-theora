@@ -22,9 +22,10 @@ type advisorJob struct {
 }
 
 type advisorQueue struct {
-	engine *Engine
-	owner  attemptState
-	jobs   []*advisorJob
+	engine   *Engine
+	owner    attemptState
+	jobs     []*advisorJob
+	attached bool
 }
 
 func (e *Engine) runAdvised(ctx context.Context, a *attemptState, spec agent.Spec) (agent.Result, error) {
@@ -37,7 +38,16 @@ func (e *Engine) runAdvised(ctx context.Context, a *attemptState, spec agent.Spe
 		return agent.Result{}, err
 	}
 	if active {
+		q.bindProducers(&spec)
 		e.bindAnswerWait(&spec, a, q)
+		spec.SubmitAnswer = func(ctx context.Context) (bool, string, error) {
+			human, err := e.deps.Store.HasHumanQuestion(ctx, a.runID)
+			if err != nil || !human {
+				return false, "", err
+			}
+			expired, err := e.waitHumanAnswer(ctx, a)
+			return expired, "답 또는 지시가 도착했다. 다음 요청의 Task 입력을 읽고 계속하라.", err
+		}
 		wait, err := e.deps.Store.TaskAnswerWait(ctx, ref(a.task))
 		if err != nil {
 			return agent.Result{}, err
@@ -73,7 +83,6 @@ func (e *Engine) runAdvised(ctx context.Context, a *attemptState, spec agent.Spe
 	return result, err
 }
 
-// The producer is bound but not exposed as an implementer tool until its input contract is ready.
 func (e *Engine) bindAdvisors(spec *agent.Spec, a *attemptState) *advisorQueue {
 	q := &advisorQueue{engine: e, owner: *a}
 	spec.RequestAdvice = q.request
@@ -100,8 +109,12 @@ func (e *Engine) bindAdvisors(spec *agent.Spec, a *attemptState) *advisorQueue {
 }
 
 func (q *advisorQueue) request(ctx context.Context, request agent.AdviceRequest) (int64, error) {
+	return q.requestFrom(ctx, q.owner.runID, request)
+}
+
+func (q *advisorQueue) requestFrom(ctx context.Context, parentID int64, request agent.AdviceRequest) (int64, error) {
 	e := q.engine
-	run, err := e.deps.Store.StartAdvisor(ctx, q.owner.runID, request.ID, request.Kind, request.Body, e.deps.Clock.Now())
+	run, err := e.deps.Store.StartAdvisor(ctx, parentID, request.ID, request.Kind, request.Body, e.deps.Clock.Now())
 	if err != nil {
 		return 0, err
 	}
@@ -119,13 +132,20 @@ func (q *advisorQueue) request(ctx context.Context, request agent.AdviceRequest)
 		recordErr := e.finishAdvisor(ctx, run.ID, request.ID, agent.Result{}, err)
 		return 0, errors.Join(err, recordErr)
 	}
+	owner := q.owner
+	owner.runID, owner.round, owner.task.Attempt = parentID, run.Round, run.Attempt
+	owner.base, owner.worktree = run.BaseCommit, run.Worktree
+	if err := e.reviewDecisions(ctx, &owner); err != nil {
+		recordErr := e.finishAdvisor(ctx, run.ID, request.ID, agent.Result{}, err)
+		return 0, errors.Join(err, recordErr)
+	}
 	child, cancel := context.WithCancel(ctx)
 	job := &advisorJob{id: run.ID, done: make(chan struct{}), cancel: cancel}
 	var previous <-chan struct{}
 	if len(q.jobs) > 0 {
 		previous = q.jobs[len(q.jobs)-1].done
 	}
-	spec := e.advisorSpec(child, &q.owner, run.ID, request, *settings)
+	spec := e.advisorSpec(child, &owner, run.ID, request, *settings)
 	q.jobs = append(q.jobs, job)
 	go q.run(child, job, spec, previous)
 	return run.ID, nil

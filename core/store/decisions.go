@@ -49,14 +49,15 @@ func (s *Store) RecordDecision(ctx context.Context, d Decision, at time.Time) (o
 		return out, err
 	}
 	var existing string
-	err = tx.QueryRowContext(ctx, `SELECT seq,payload FROM events WHERE run_id=? AND kind='note'
+	err = tx.QueryRowContext(ctx, `SELECT seq,json_remove(payload,'$.advisor_enabled') FROM events WHERE run_id=? AND kind='note'
  AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.decision.call_id') END=? ORDER BY seq LIMIT 1`, d.RunID, d.CallID).Scan(&d.Seq, &existing)
 	if err == nil {
 		if existing != string(data) {
 			return out, fmt.Errorf("decision call_id already has different content")
 		}
 	} else if errors.Is(err, sql.ErrNoRows) {
-		result, insertErr := tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',?)`, d.RunID, timestamp(at), string(data))
+		result, insertErr := tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',
+ CASE WHEN (SELECT task_inputs_active FROM run_control WHERE id=1)=1 THEN json_set(?,'$.advisor_enabled',json('true')) ELSE ? END)`, d.RunID, timestamp(at), string(data), string(data))
 		if insertErr != nil {
 			return out, fmt.Errorf("record decision: %w", insertErr)
 		}

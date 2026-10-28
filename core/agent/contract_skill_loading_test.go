@@ -48,6 +48,7 @@ func checkSkillsListedAndLoaded(t *testing.T) {
 	s.Delegate = func(context.Context, []Lane) (string, error) { return "", nil }
 	s.RecordDecision = func(context.Context, string, Decision) (string, error) { return "D1", nil }
 	s.WaitAnswer = func(context.Context) (bool, string, error) { return false, "", nil }
+	s.AskReviewer = func(context.Context, string, Question) (int64, error) { return 1, nil }
 	file := filepath.Join(s.RoleContracts, s.Role, "skills", "alpha.md")
 	body := "# Alpha\n원문 그대로.\n\n"
 	putSkillText(t, filepath.Join(s.RoleContracts, s.Role, "skills", "zulu.md"), skillFileText("Last situation", "Zulu body\n"))
@@ -118,6 +119,7 @@ func checkSkillFilesInvalidSkipped(t *testing.T) {
 	s.Delegate = func(context.Context, []Lane) (string, error) { return "", nil }
 	s.RecordDecision = func(context.Context, string, Decision) (string, error) { return "D1", nil }
 	s.WaitAnswer = func(context.Context) (bool, string, error) { return false, "", nil }
+	s.AskReviewer = func(context.Context, string, Question) (int64, error) { return 1, nil }
 	dir := filepath.Join(s.RoleContracts, s.Role, "skills")
 	for name, text := range invalid {
 		putSkillText(t, filepath.Join(dir, name+".md"), text)
@@ -169,6 +171,7 @@ func testSkillFileLimit(t *testing.T) {
 	s.Delegate = func(context.Context, []Lane) (string, error) { return "", nil }
 	s.RecordDecision = func(context.Context, string, Decision) (string, error) { return "D1", nil }
 	s.WaitAnswer = func(context.Context) (bool, string, error) { return false, "", nil }
+	s.AskReviewer = func(context.Context, string, Question) (int64, error) { return 1, nil }
 	var names []string
 	for i := 0; i < 21; i++ {
 		name := fmt.Sprintf("skill-%02d", i)
@@ -195,6 +198,7 @@ func checkMergedSelectedSkills(t *testing.T) {
 	s.Delegate = func(context.Context, []Lane) (string, error) { return "", nil }
 	s.RecordDecision = func(context.Context, string, Decision) (string, error) { return "D1", nil }
 	s.WaitAnswer = func(context.Context) (bool, string, error) { return false, "", nil }
+	s.AskReviewer = func(context.Context, string, Question) (int64, error) { return 1, nil }
 	contract := filepath.Join(s.RoleContracts, s.Role, "skills", "alpha.md")
 	putSkillText(t, contract, skillFileText("contract description", "contract body"))
 	putSkillText(t, filepath.Join(s.AssetHome, "skills", s.Role, "alpha.md"), skillFileText("home description", "home body"))
