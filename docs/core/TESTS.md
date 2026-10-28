@@ -14,6 +14,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/agent
 
+- UsageRecording — 본 응답·Refresh·compaction·전환 전 Tried와 오류 provider_tried note JSON은 Usage의 Known·CacheWriteTotal을 그대로 보존하고, 캐시 판정은 직전 Input의 제공 사실을 PrevInputKnown으로 남기며 CacheBasis 이어받기도 숫자나 비용 합으로 미확인을 승격하지 않는다. — DESIGN §7.2·§5.4·§8.5
 - WaitAnswer — 부모 구현자의 답 대기는 입력을 다음 본 요청에 전달하고 기한 만료만 정상 answer_wait로 반환하며 합류 보고를 다음 부모 요청의 도구 결과로 전달하고 도구 권한·인자·취소·오류 기록·캐시 유지·Close 경계를 지킨다. — DESIGN §7.2
 
 - AssetAccess — 자기 후보와 공용 도구만 별칭으로 읽고 기존 명령 정책과 역할 권한을 지켜 실행하며 쓰기·잘못된 경로·링크를 거부한다. — DESIGN §7.3·§13.1
@@ -51,6 +52,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/claude
 
+- UsageObservation — 실제 Messages 응답의 수치별 누락/null·명시적 0·aggregate만 제공·부분/완전 split·aggregate 불일치를 구별해 Known·CacheWriteTotal과 정규화 Input의 제공 근거를 보존하고, 뒤 SSE 사건의 생략은 관측을 유지하며 명시적 0은 갱신하고 잘못된 형식은 protocol 오류로 돌려준다. — DESIGN §8.5
 - MessagesProtocol — Messages 요청은 thinking.block_binding.prefix_mismatch_behavior를 drop_block으로 보내고 SSE 응답과 함께 tool·메시지·이미지·캐시 시간·쓰기 시간별 사용량을 보존하고 Refresh는 출력 상한만 바꾸며 다른 프로토콜 본문에는 영향을 주지 않고 Options.Reject의 가린 context 초과 오류와 잘못된 입력·provider 실패를 구별한다. — DESIGN §8.2
 - ClaudeAuthentication — OAuth와 API 키 양쪽은 anthropic-beta에 thinking-binding-controls-2026-08-01을 보내며 각자의 헤더·갱신·거부 규칙을 지키고 Claude Code 첫 system 문장은 OAuth에만 보내며 키 요청은 캐시 설정을 유지한 instructions만 보내거나 system을 생략하고 실행 중 바뀐 같은 종류의 계정 자격을 다음 요청부터 쓴다. — DESIGN §8.1·§8.2
 - ClaudeQuota — Claude Options의 헤더·Limit·Reject와 Quota 파서가 성공·거부 응답과 조회의 한도·크레딧을 읽고 모델 전용 창을 계정 전체 한도로 오인하지 않는다. — DESIGN §8.5
