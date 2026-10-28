@@ -203,6 +203,7 @@ func registerCardChat(t *testing.T, f *fixture, goal string, at time.Time) int64
 	f.clock.advance(at.Sub(original))
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
+	clearSelection(t, f)
 	f.clock.advance(original.Sub(at))
 	row := readDesignTurn(t, f, turn)
 	if !strings.Contains(row.Answer, "PASS") || !strings.Contains(row.Notice, "Goal "+goal+"를 등록했습니다") {

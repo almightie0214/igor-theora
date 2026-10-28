@@ -36,7 +36,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ChatCheckpointRequest — 대화 요약 요청은 run checkpoint와 같은 instructions·schema·자료 머리말 및 판별 경계를 쓰며 대화 model snapshot을 유지한다. — DESIGN §7.5
 - Checkpoint — 요약은 이전 checkpoint의 활성 항목과 제거 기록을 함께 받아 지정 스키마의 전체 목록·증분만 돌려주고 변경 파일·명령·예산 등 기계 필드는 실행 기록에서 만들어 모델이 덮어쓰지 못하며 delta는 OutputSchema 유무로 식별한다. — DESIGN §7.5
 - ContinuedBudget — 이어 간 대화의 첫 응답과 모델 전환은 이전 입력을 다시 과금하지 않으며 새 창의 입력 적합성은 직전 실측으로 판정한다. — DESIGN §7.5·§7.6
-- DirectionNotices — implementer의 성공한 범위 밖 쓰기·테스트 삭제에만 run당 규칙별 한 번 알리고 이를 finding이나 쓰기 거부로 취급하지 않는다. — DESIGN §7.8
+- DirectionNotices — implementer의 성공한 계획 경로 밖 쓰기·테스트 삭제에 run당 규칙별 한 번 알리고 범위 확장 결정을 안내하며 이를 finding이나 쓰기 거부로 취급하지 않는다. — DESIGN §7.8
 - RoleTools — RequestFrame에 고정한 노출 도구만 호출할 수 있고 Without은 파일 쓰기·delegate·ask_user·save_skill·save_tool·look·skill·MCP를 포함한 최종 목록에서 제외하며 고정 뒤 필드 변경으로 호출 권한을 늘릴 수 없다. arm 역할 계약은 프로젝트·Theora보다 우선하고 해당 역할이 없으면 일반 출처를 쓰며 skills도 선택 루트에서만 읽고 잘못된 arm 계약은 시작 실패, 잘못된 skill은 생략하며 하네스·엔진 tool 안내를 바꾸지 않는다. reviewer·Maestro·briefer·designer·curator·retro·checker·librarian은 각 역할에 허용된 tool과 종료 동작만 사용할 수 있고 checker는 worktree 읽기·임시 경로 쓰기·정의 접두 명령만 실행하며 형식이 유효한 submit_check로 끝내며 librarian은 worktree 읽기와 human/을 제외한 docs/wiki/ 쓰기만 허용하고 run 없이 submit_wiki로 끝낸다. Spec.Look이 있는 run만 path·url·evidence 중 하나로 이미지를 받아 tool 결과 뒤 user message로 한 번 전달한 뒤 이름으로 바꾸며 evidence로 같은 바이트를 다시 본다. — DESIGN §7.2·§7.3·§12
 - WikiSubmit — 위키 변경 검사는 변경 경로의 일반 Markdown·human/ 보호·description·이름 유일성·링크·삭제 참조·목차 존재와 크기를 지키며 그대로인 사람 파일의 불량 형식과 human/index.md는 구축·목차 갱신을 막지 않고, 정리 목록은 사서 페이지의 중복 이름(사람 페이지와 겹침 포함)과 끊긴 링크를 찾는다. — DESIGN §12.11
 - DesignerReply — 설계 답변은 유효한 결정 카드·초안 행동만 내고 리뷰 요청과 등록 요청을 구별하고 카드 답은 리뷰만 요청할 수 있으며 사용자 선택을 등록 권한으로 오해하지 않는다. — DESIGN §12·§20.5
@@ -97,7 +97,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 - LanguageTalk — 플랫폼 안내·승인 거부와 요청 닫음의 도구 결과·로그 실패 요약·MCP 생략 표시·자동 goal-review 제목은 작성 시점의 언어를 따르고 사용자·agent 글과 검토 머리·정지 표식은 원문이며 모든 언어에서 정지는 취소다. — DESIGN §4.1·§20.1·§20.7
 
-- Lanes — implementer의 병렬 lane은 겹치지 않는 쓰기 범위와 독립 run 기록을 가지며 합류·취소·정지·재기동이 종료와 결과를 보존한다. — DESIGN §4.3-2·§4.7·§4.10·§7.4·§7.6
+- Lanes — implementer의 병렬 lane은 부모 allowed 밖 경로도 배정받되 겹치지 않는 쓰기 범위와 독립 run 기록을 가지며 합류·취소·정지·재기동이 종료와 결과를 보존한다. — DESIGN §4.3-2·§4.7·§4.10·§7.4·§7.6
 
 - DesignInputSnapshot — 설계 입력은 유효한 모델 snapshot 없이 provider를 호출하지 않고 선택 모델과 인증 대기를 snapshot에 묶으며 설계 대화 계약은 유지한다. — DESIGN §8.6·§20.2
 - DesignQuota — 사용량 한도는 입력 종류와 무관하게 입력을 종료하고 다음 요청은 답하지 못한 입력을 보존하되 이전 도구 결과와 표시 오류를 잇지 않는다. — DESIGN §20.3·§20.4
@@ -124,7 +124,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GateFeedback — gate의 명령별 진행·요약·실패 발췌와 원문 참조를 기록하고 affected·통과 패키지 생략은 검증된 범위만 건너뛴다. — DESIGN §4.3·§6
 - AdjacentBaseCheck — 후보 gate는 2a 회귀 argv에 직접 명령 정책과 구현 환경을 적용하고 production만 base로 바꾼 소유 detached worktree와 변경하지 않은 후보에서 실행해 표지·exit·발췌·원문을 남기고, base exit 0·후보 실패·worktree 생성/삭제 실패를 gate 실패로 처리하며 재시작은 다른 등록을 건드리지 않고 남은 base worktree를 소유 검사로 지운다. — DESIGN §3.5·§6.1·§6.5·§6.6·§9.3
 - GateTaskChecks — 후보 gate는 정의 명령 뒤 Task checks를 같은 결과·원문 경로로 실행하고 첫 실패에서 멈추며, 정의 없음·병합 tree·통과 패키지 재사용 판단에서 제외하고 재진입·무변경 후보의 gate 재사용은 검사 입력 키가 같을 때만 허용하며 일치하는 run의 출력·원문 참조를 함께 리뷰에 전달한다. — DESIGN §4.7·§4.8·§6.1·§6.4·§7.7
-- SubmitScope — allowed가 비어 있지 않으면 실제 변경을 packet과 같은 adjacent 규칙(2a check 포함)으로 대조해 근거 없음·규칙 밖 파일이 남은 submit은 매번 비종료 거절하고, allowed 안·규칙 맞는 adjacent·allowed 없음은 막지 않는다. — DESIGN §3.5·§4.3
+- RuntimePacket — Theora Task의 실행 입력은 현재 프로세스 revision과 직접 선행 commit의 포함·미포함·미확인 관측을 전달하고 재진입에도 현재 관측을 쓴다. — DESIGN §7.7
+- SubmitScope — 실제 제출 tree를 기록하고 allowed 밖 변경이나 adjacent 누락만으로 제출을 막지 않으며 예산 불변과 조회 오류는 유지한다. — DESIGN §3.5·§4.3
 - CodeBudget — 후보·병합 tree의 실제 코드 예산을 게시 전에 검사하고 권한 있는 증액·구조 오류 수정만 허용하며 원본 예산 파일의 임의 변경을 거부한다. — DESIGN §3.1·§3.4
 - BudgetGrant — 예산 때문에 멈춘 작업은 유효한 증액으로 같은 작업을 잇고 재시도에서 지난 임시 증액을 새 권한으로 되살리지 않는다. — DESIGN §7.6·§3.6·§12.4
 - GoalDesignPublication — 등록 설계는 통합 head에 판본별로 직접 게시하고 실패는 해당 Goal만 보류하며 Task가 바꾼 설계를 과거 판본으로 덮지 않는다. Task admission·Goal review 시작은 같은 발행 표식이 있어도 fetch한 main의 최근 설계 hash가 다르거나 fetch가 실패하면 보류하고 다시 발행한 뒤 시작하며, 실제 Task 자리를 고른 Goal은 Tick당 한 번만 최신성을 확인하고 자리 대기만 하는 Tick은 fetch하지 않는다. — DESIGN §4.3·§4.9

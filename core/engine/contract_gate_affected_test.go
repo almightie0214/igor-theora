@@ -442,16 +442,15 @@ func checkAdjacentBase(t *testing.T, mode string) {
 		f.e.deps.Git = adjacentGit{Git: f.git, mode: mode}
 	}
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if (mode == "denied" || mode == "missing_check") && n > 0 {
+		if mode == "missing_check" {
+			return adjacentSubmit("pass"), nil
+		}
+		if mode == "denied" && n > 0 {
 			var outputs strings.Builder
 			for _, item := range req.Items {
 				outputs.WriteString(item.Output)
 			}
-			want := "git"
-			if mode == "missing_check" {
-				want = "§3.5 밖"
-			}
-			requireText(t, outputs.String(), want)
+			requireText(t, outputs.String(), "git")
 			return adjacentSubmit("pass"), nil
 		}
 		return adjacentSubmit(mode), nil

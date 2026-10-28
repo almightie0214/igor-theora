@@ -3,176 +3,118 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"github.com/almightie0214/igor-theora/core/agent"
-	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/store"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-func installScopeFlow(t *testing.T, f *fixture, mode string) {
-	if mode == "spec exception" {
+type scopeSnapshotGit struct {
+	Git
+	files chan []string
+}
+
+func (g scopeSnapshotGit) SubmitTree(ctx context.Context, path, base string) (string, []string, error) {
+	tree, files, err := g.Git.SubmitTree(ctx, path, base)
+	if err == nil {
+		g.files <- slices.Clone(files)
+	}
+	return tree, files, err
+}
+
+func checkScopeSubmission(t *testing.T, tc submitScopeCase) {
+	allowed := []string{"src/main.go"}
+	if tc.noAllowed {
+		allowed = nil
+	}
+	f := newFixture(t, []graph.Task{{ID: "t1", Allowed: allowed}}, nil)
+	if tc.name == "missing grounds and spec claim" {
 		scopeSQL(t, f, "UPDATE tasks SET spec=? WHERE goal_id='g1' AND id='t1'", "Implement t1. Explicit exception: src/setup_test.go fixture may also change.")
 	}
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
-			return allowedWrites([]string{"src/main.go", "src/setup_test.go"}, nil), nil
+	f.setGate([]string{"fixture", "content", tc.file, "changed\n"})
+	if len(tc.check) > 0 {
+		f.base = f.commit(map[string]string{tc.file: "old\n"})
+		f.moveMain(f.base)
+	}
+	snapshots := make(chan []string, 4)
+	f.e.deps.Git = scopeSnapshotGit{Git: f.git, files: snapshots}
+	var adjacent []agent.Adjacent
+	if tc.rule != "" {
+		adjacent = []agent.Adjacent{{File: tc.file, Rule: tc.rule, Reason: "file-specific grounds", Check: tc.check}}
+	}
+	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n != 0 {
+			t.Errorf("submit was not accepted on the first response: %d", n)
 		}
-		if n == 1 {
-			requireText(t, itemsText(req.Items), "Not submitted yet", "submit scope notice: ", "src/setup_test.go")
-			if f.provider.count("t1/reviewer") != 0 {
-				t.Error("review began before resubmission")
-			}
-			var calls []codex.Item
-			if mode == "revert" {
-				calls = append(calls, toolCall("delete_file", map[string]string{"path": "src/setup_test.go"}))
-			}
-			return response(append(calls, toolCall("submit", scopeFlowSubmit(mode)))...), nil
-		}
-		requireText(t, itemsText(req.Items), "# Findings", "Missing file grounds")
-		if mode != "missing" || n != 2 || f.task("t1").MergedCommit != "" || f.publishedHead() != f.base {
-			t.Error("review rejection ignored or scope notice repeated")
-		}
-		s := scopeFlowSubmit("grounds")
-		s.Dispositions = []agent.Disposition{{Finding: 1, Action: "fixed", Reason: "Added file-specific fixture grounds", Cause: "Fixture changes lacked grounds in submit; all changed files now have grounds"}}
-		return response(toolCall("write_file", map[string]string{"path": "src/main.go", "content": "fixed\n"}), toolCall("submit", s)), nil
+		return allowedWrites([]string{tc.file}, adjacent), nil
 	})
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		checkScopeReviewPacket(t, f, req, mode, n)
-		if mode == "missing" && n == 0 {
-			return response(toolCall("submit_review", agent.Review{Prior: []agent.PriorFinding{}, Verdict: "changes_requested", Summary: "Requires file grounds", Findings: []agent.Finding{
-				{Severity: "blocking", Rule: "DESIGN §3.5 requires file-specific grounds", File: "src/setup_test.go", Summary: "Missing file grounds", Reason: "No adjacent grounds or spec exception", Trigger: "Submit changes to src/setup_test.go without grounds"},
-			}})), nil
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		packet := req.Items[0].Text
+		base, candidate, ok := strings.Cut(packetValue(packet, "Diff: "), "..")
+		if !ok {
+			t.Fatal("review packet lacks actual candidate diff")
 		}
-		if n > 0 {
-			return passReview(1), nil
+		files, err := f.git.ChangedFiles(f.ctx, base, candidate)
+		if err != nil || !slices.Equal(files, []string{tc.file}) {
+			t.Fatalf("review candidate files = %v, want %s: %v", files, tc.file, err)
+		}
+		if tc.match != "" {
+			requireText(t, packet, "# Changes outside allowed paths", tc.file+" "+tc.match)
+		}
+		if tc.name == "missing grounds and spec claim" {
+			requireText(t, packet, "Explicit exception: src/setup_test.go fixture may also change.")
 		}
 		return passReview(), nil
 	})
-}
-
-func checkScopeReviewPacket(t *testing.T, f *fixture, req codex.Request, mode string, n int) {
-	packet := req.Items[0].Text
-	if mode == "revert" {
-		if strings.Contains(packet, "src/setup_test.go") || strings.Contains(packet, "# Changes outside allowed paths") {
-			t.Error("reverted change reached reviewer", packet)
-		}
-	} else if mode == "grounds" || n > 0 {
-		requireText(t, packet, "src/setup_test.go [test] — rule 1: Fixture required by the Task contract change")
-	} else {
-		requireText(t, packet, "src/setup_test.go [test] — 근거 없음")
-		if mode == "spec exception" {
-			requireText(t, packet, "Explicit exception: src/setup_test.go fixture may also change.", "src/setup_test.go: explicit Task spec fixture exception")
-		}
+	f.until(func() bool { status := f.task("t1").Status; return status == graph.Done || status == graph.Blocked })
+	if f.task("t1").Status != graph.Done {
+		t.Fatalf("scope flow blocked: %+v", f.runs("t1"))
 	}
-	base, candidate, ok := strings.Cut(packetValue(packet, "Diff: "), "..")
-	if !ok {
-		t.Fatal("review packet lacks actual candidate diff")
+	if f.provider.count("t1/implementer") != 1 || f.provider.count("t1/reviewer") != 1 {
+		t.Fatal("submission did not reach review")
 	}
-	checkScopeFiles(t, f, base, candidate, mode)
-}
-
-func checkScopeFiles(t *testing.T, f *fixture, base, candidate, mode string) {
-	files, err := f.git.ChangedFiles(f.ctx, base, candidate)
-	want := []string{"src/main.go", "src/setup_test.go"}
-	if mode == "revert" {
-		want = want[:1]
+	if len(snapshots) != 1 || !slices.Equal(awaitSignal(t, f.waitCtx, snapshots), []string{tc.file}) {
+		t.Fatal("submit snapshot did not contain actual change")
 	}
-	if err != nil || !slices.Equal(files, want) {
-		t.Fatalf("candidate files = %v, want %v: %v", files, want, err)
+	checkScopeRecords(t, f, tc.file, adjacent)
+	if len(tc.check) > 0 {
+		requireText(t, runsAt(f.runs("t1"), "gate")[0].Result, `"label":"[base]"`, `"label":"[candidate]"`)
 	}
 }
 
-func checkScopeFlow(t *testing.T, f *fixture, mode string) {
-	wantImplement, wantReview := 2, 1
-	if mode == "missing" {
-		wantImplement, wantReview = 3, 2
+func checkScopeRecords(t *testing.T, f *fixture, file string, adjacent []agent.Adjacent) {
+	gates := runsAt(f.runs("t1"), "gate")
+	if len(gates) != 1 || gates[0].Status != "succeeded" {
+		t.Fatalf("gate did not test the candidate: %+v", gates)
 	}
-	if f.provider.count("t1/implementer") != wantImplement || f.provider.count("t1/reviewer") != wantReview || scopeEventNotices(t, f) != 1 {
-		t.Fatal("notice/resubmission/review counts differ")
+	files, err := f.git.ChangedFiles(f.ctx, f.base, f.task("t1").MergedCommit)
+	if err != nil || !slices.Equal(files, []string{file}) {
+		t.Fatalf("merged files = %v, want %s: %v", files, file, err)
 	}
-	for _, run := range f.runs("t1") {
-		switch run.Stage {
-		case "implement":
-			checkScopeStoredSubmit(t, run.Result, mode, run.Round)
-		case "capture":
-			var value attemptRunResult
-			if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
-				t.Fatal(err)
-			}
-			checkScopeFiles(t, f, run.BaseCommit, value.CandidateCommit, mode)
-		case "review":
-			checkScopeStoredReview(t, run, mode)
-		}
+	implement := runsAt(f.runs("t1"), "implement")
+	var submit agent.Submit
+	if len(implement) != 1 || json.Unmarshal([]byte(implement[0].Result), &submit) != nil || !slices.EqualFunc(submit.Adjacent, adjacent, func(a, b agent.Adjacent) bool {
+		return a.File == b.File && a.Rule == b.Rule && a.Reason == b.Reason && slices.Equal(a.Check, b.Check)
+	}) {
+		t.Fatalf("stored submit lost grounds: %+v", implement)
 	}
-	checkScopeFiles(t, f, f.base, f.task("t1").MergedCommit, mode)
-}
-
-func checkScopeStoredReview(t *testing.T, run store.Run, mode string) {
-	var review agent.Review
-	if err := json.Unmarshal([]byte(run.Result), &review); err != nil {
+	events, err := f.db.Events(f.ctx, implement[0].ID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if mode == "missing" && run.Round == 1 {
-		want := agent.Review{Prior: []agent.PriorFinding{}, Verdict: "changes_requested", Summary: "Requires file grounds", Findings: []agent.Finding{
-			{Severity: "blocking", Rule: "DESIGN §3.5 requires file-specific grounds", File: "src/setup_test.go", Summary: "Missing file grounds", Reason: "No adjacent grounds or spec exception", Trigger: "Submit changes to src/setup_test.go without grounds"},
-		}}
-		if !reflect.DeepEqual(review, want) || run.Failure != graph.ReviewRejected || run.Status != "failed" {
-			t.Fatalf("missing grounds rejection was lost: %+v %+v", run, review)
+	found := false
+	for _, event := range events {
+		var note struct {
+			Files []string `json:"submit_files"`
 		}
-	} else if review.Verdict != "pass" || run.Status != "succeeded" {
-		t.Fatalf("review did not pass: %+v %+v", run, review)
-	}
-}
-
-func checkScopeStoredSubmit(t *testing.T, data, mode string, round int) {
-	var got agent.Submit
-	if err := json.Unmarshal([]byte(data), &got); err != nil {
-		t.Fatal(err)
-	}
-	want := scopeFlowSubmit(mode)
-	if mode == "missing" && round > 1 {
-		want = scopeFlowSubmit("grounds")
-		want.Dispositions = []agent.Disposition{{Finding: 1, Action: "fixed", Reason: "Added file-specific fixture grounds", Cause: "Fixture changes lacked grounds in submit; all changed files now have grounds"}}
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("stored submit = %+v, want %+v", got, want)
-	}
-}
-
-func scopeEventNotices(t *testing.T, f *fixture) int {
-	n := 0
-	for _, run := range f.runs("t1") {
-		events, err := f.db.Events(f.ctx, run.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, event := range events {
-			if event.Kind != agent.ToolResult {
-				continue
-			}
-			var item codex.Item
-			if err := json.Unmarshal([]byte(event.Payload), &item); err != nil {
-				t.Fatal(err)
-			}
-			if item.Name == "submit" && strings.HasPrefix(item.Output, "submit scope notice: ") {
-				n++
-			}
+		if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && slices.Equal(note.Files, []string{file}) {
+			found = true
 		}
 	}
-	return n
-}
-
-func scopeFlowSubmit(mode string) agent.Submit {
-	s := agent.Submit{Summary: "Check scope", TestsRun: []string{"fixture"}}
-	if mode == "grounds" {
-		s.Adjacent = []agent.Adjacent{{File: "src/setup_test.go", Rule: "1", Reason: "Fixture required by the Task contract change"}}
+	if !found {
+		t.Fatal("actual submit files were not recorded")
 	}
-	if mode == "spec exception" {
-		s.Summary = "src/setup_test.go: explicit Task spec fixture exception"
-	}
-	return s
 }

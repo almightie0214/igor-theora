@@ -28,9 +28,11 @@ func TestPacket(t *testing.T) {
 					"cmd/theora/console_x_test.mjs", "cmd/theora/y_test.js",
 					"cmd/theora/rows_dom.mjs", "cmd/theora/console/table.js", "core/a_test.go",
 				},
-				Adjacent: []Adjacent{{File: "cmd/theora/console_x_test.mjs", Rule: "1", Reason: "adapt DOM setup"}},
+				Adjacent:  []Adjacent{{File: "cmd/theora/console_x_test.mjs", Rule: "1", Reason: "adapt DOM setup"}},
+				Decisions: "D17: 필요한 범위 확장",
 			})
 			for _, want := range []string{
+				"allowed는 계획 범위다", "경로 밖이라는 사실만으로 blocking이 아니다", "D17: 필요한 범위 확장",
 				"- cmd/theora/console_x_test.mjs [test] — rule 1: adapt DOM setup\n",
 				"- cmd/theora/y_test.js [test] — 근거 없음\n",
 				"- cmd/theora/rows_dom.mjs [other] — 근거 없음\n",
@@ -40,6 +42,9 @@ func TestPacket(t *testing.T) {
 				if !strings.Contains(packet, want) {
 					t.Errorf("reviewer packet missing %q: %s", want, packet)
 				}
+			}
+			if strings.Contains(packet, "이 목록의 파일은 §3에 따라 blocking이다") {
+				t.Fatalf("planned scope treated as automatic blocking: %s", packet)
 			}
 			packet = BuildPacket(PacketInput{
 				Role: "reviewer", Allowed: []string{"cmd/theora/console_x_test.mjs", "cmd/theora/y_test.js"},

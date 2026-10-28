@@ -91,7 +91,7 @@ func BuildPacket(in PacketInput) string {
 		fmt.Fprintf(&b, "\n# Code size budget\n\n%s\n", in.CodeBudget)
 	}
 	if in.Role == "reviewer" {
-		writeAllowedReview(&b, in)
+		writeAllowedChanges(&b, in)
 		writeReviewContext(&b, in)
 		if in.Decisions != "" {
 			fmt.Fprintf(&b, "\n# Decisions\n\n현재 attempt: %d. 다른 attempt의 기록은 이력이다.\n\n%s", in.DecisionAttempt, in.Decisions)
@@ -162,15 +162,6 @@ func writeReviewDiff(b *strings.Builder, in PacketInput) {
 	}
 }
 
-func writeAllowedReview(b *strings.Builder, in PacketInput) {
-	if len(in.Allowed) == 0 || len(in.OutsideAllowed) == 0 {
-		writeAllowedChanges(b, in)
-		return
-	}
-	b.WriteString("\n# Changes outside allowed paths\n\n이 목록의 파일은 §3에 따라 blocking이다(DESIGN §3.5의 딸린 변경으로 submit `adjacent`에 적힌 근거가 실제 diff와 맞는 경우만 예외).\n\n")
-	writeAllowedEntries(b, in)
-}
-
 func writeAllowedChanges(b *strings.Builder, in PacketInput) {
 	if len(in.Allowed) == 0 {
 		if len(in.Adjacent) > 0 {
@@ -184,7 +175,7 @@ func writeAllowedChanges(b *strings.Builder, in PacketInput) {
 	if len(in.OutsideAllowed) == 0 {
 		return
 	}
-	b.WriteString("\n# Changes outside allowed paths\n\n")
+	b.WriteString("\n# Changes outside allowed paths\n\nallowed는 계획 범위다. 아래 분류와 adjacent는 검토 자료이며 경로 밖이라는 사실만으로 blocking이 아니다. 실제 diff와 결정을 Goal·Task 목적에 대조한다.\n\n")
 	writeAllowedEntries(b, in)
 }
 

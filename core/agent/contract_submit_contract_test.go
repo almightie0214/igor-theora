@@ -22,6 +22,7 @@ func TestSubmitContract(t *testing.T) {
 		{"CauseAndRule", checkCauseAndRule},
 		{"ReviewFieldSchema", checkReviewFieldSchema},
 		{"ValidateReviewRequiresPrior", checkValidateReviewRequiresPrior},
+		{"SubmitOutsidePlannedPaths", checkSubmitOutsidePlannedPaths},
 		{"SubmitAdjacentCheckOrder", checkSubmitAdjacentCheckOrder},
 		{"AdjacentCommandScope", checkAdjacentCommandScope},
 		{"SubmitAdjacentNoticeDropsTrailingCalls", checkSubmitAdjacentNoticeDropsTrailingCalls},
@@ -177,6 +178,26 @@ func checkValidateReviewRequiresPrior(t *testing.T) {
 				t.Fatalf("valid=%v error=%v", tt.valid, err)
 			}
 		})
+	}
+}
+
+func checkSubmitOutsidePlannedPaths(t *testing.T) {
+	t.Parallel()
+	s, p := testSpec(t,
+		response(call("write_file", `{"path":"outside.go","content":"package sample"}`)),
+		response(call("submit", `{"summary":"done","tests_run":[]}`)))
+	s.Allowed = []string{"planned/"}
+	s.AllowedPath = func(path string) bool { return strings.HasPrefix(path, "planned/") }
+	r, err := Run(context.Background(), s)
+	if err != nil || r.Submit == nil || len(r.Submit.Adjacent) != 0 {
+		t.Fatalf("submit without adjacent: result=%+v err=%v", r, err)
+	}
+	if notices := ruleDirections(p.requests[1]); len(notices) != 1 || !strings.Contains(notices[0], "record_decision") || strings.Contains(notices[0], "아니면 되돌려라") {
+		t.Fatalf("outside path notice: %v", notices)
+	}
+	data, err := os.ReadFile(filepath.Join(s.Worktree, "outside.go"))
+	if err != nil || string(data) != "package sample" {
+		t.Fatalf("outside write: %q %v", data, err)
 	}
 }
 

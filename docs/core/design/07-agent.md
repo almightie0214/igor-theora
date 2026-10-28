@@ -52,7 +52,7 @@ tool의 제공 여부와 호출 허용 여부는 RequestFrame의 고정 목록�
 
 implementer·checker의 `read_file`·`list_dir`·`write_file`·`edit_file`·`delete_file`에는 정확히 `{tmp}` 또는 `{tmp}/` 접두인 경로만 run 전용 TempDir로 푸는 예외가 있다. 같은 문법·링크·Root 경계를 적용한다. TempDir가 없거나 다른 역할이 쓰면 오류다. `{tmp}x`·`{TMP}/a`는 이 예외가 아니며 search에도 적용하지 않는다. checker의 파일 쓰기·치환·삭제는 `{tmp}`만 허용하고 worktree 쓰기는 `tool_denied`로 거부한다. 임시 쓰기는 작업 파일의 allowed·테스트 삭제 감시에서 제외한다. 실행용 임시 파일은 이곳에 만들고 다 쓰면 지운다. 엔진도 run 종료 때 정리하므로 후보에 실행 스크립트나 임시 데이터가 섞이지 않는다.
 
-worktree의 `write_file`·`edit_file`·`delete_file`은 실제 경로 검사 뒤 쓰기 전에 `Spec.Locked(rel)`로 lane 소유권을 검사한다. 잠긴 경로는 `tool_denied`로 거부하고 열 번 누적 제한에 센다. 부모는 합류 전 열린 lane의 paths 안, lane은 자기 paths 밖을 잠그므로 같은 worktree의 덮어쓰기를 막는다. 읽기와 `{tmp}` 쓰기는 잠그지 않고 기존 allowed 밖 쓰기의 규칙 알림도 그대로다. `CheckLanePaths`는 각 path에 임시 경로 거부와 worktree 경로 문법 검사를 적용한다.
+worktree의 `write_file`·`edit_file`·`delete_file`은 실제 경로 검사 뒤 쓰기 전에 `Spec.Locked(rel)`로 lane 소유권을 검사한다. 잠긴 경로는 `tool_denied`로 거부하고 열 번 누적 제한에 센다. 부모는 합류 전 열린 lane의 paths 안, lane은 자기 paths 밖을 잠그므로 같은 worktree의 덮어쓰기를 막는다. 읽기와 `{tmp}` 쓰기는 잠그지 않는다. `CheckLanePaths`는 각 path에 임시 경로 거부와 worktree 경로 문법 검사를 적용한다.
 
 implementer의 `run`은 argv 인자를 검증하고 `{tmp}`를 확장한 뒤 실행 파일과 Git 하위 명령을 검사한다. shell 문자열이 아니며 cwd는 worktree다. 실행 파일의 마지막 이름을 대소문자 무시하고 `.exe`를 빼서 비교해 직접 `gh`·`theora`와 Git의 `commit`, `push`, `checkout`, `switch`, `reset`, `rebase`, `merge`, `cherry-pick`, `am`, `update-ref`, `symbolic-ref`, `branch`, `tag`, `worktree`, `stash`, `fetch`, `pull`, `bisect`, `revert`를 거부한다. Git 전역 옵션의 값과 첫 하위 명령을 해석하며 모르는 옵션·빠진 값은 수정 가능한 인자 오류다. 고정 거부는 대안과 함께 비종료 결과로 주고 권한 거부에 세지 않되 같은 요청 반복의 무진전 검사는 유지한다. 스크립트·별칭의 내부 호출은 추적하지 않는다. 구현 명령에는 기본 30분의 `tools.run_idle_timeout`을 쓰고 출력이 이어지면 총시간 한도를 붙이지 않는다(§6.1). TMP·TEMP·TMPDIR는 run 전용 경로를 가리키며 기록된 tool_call에는 원래 argv가 남는다. checker는 별도 확인 run의 `Spec.RunAllow`와 내부 총시간을 쓴다. 비서·implementer의 명령 실행은 실행 파일 없음(`exec.ErrNotFound`)일 때만 `gitops.RefreshPath`로 설치된 도구의 Path를 다시 읽고 같은 argv·cwd·실행 옵션으로 한 번 다시 실행한다. 비서의 허용 명령과 Ask 승인 뒤 명령은 주입된 `Assistant.Command`가 있어도 같은 `commandExecutor` 경계를 거친다. 주입 함수가 없으면 기본 executor만 사용하여 재시도를 중첩하지 않는다. 비서의 권한 판정·승인은 명령 실행 전에 한 번만 한다. 갱신 오류는 최초 실행 오류와 함께 반환하고, 두 번째 실행 실패는 그 오류를 반환한다. 그 밖의 실패는 재실행하지 않으며 gate 자체의 실행 환경·run_allow는 바꾸지 않는다.
 
@@ -90,10 +90,10 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 
 | tool | 역할 | 인자와 종료 조건 |
 | --- | --- | --- |
-| `submit` | implementer | `summary`(필수, 첫 줄 72자 이하), `tests_run`(문자열 배열), `dispositions?`(fixed는 cause 필수), `notes?`, `adjacent?`. 구조·예산·허용 경로 점검과 해당할 때 원인 판정의 안내 처리를 거쳐야 성공 종료한다. |
+| `submit` | implementer | `summary`(필수, 첫 줄 72자 이하), `tests_run`(문자열 배열), `dispositions?`(fixed는 cause 필수), `notes?`, `adjacent?`. 구조·예산·제출 tree 점검과 해당할 때 원인 판정의 안내 처리를 거쳐야 성공 종료한다. |
 | `ask_user` | implementer | `question`(필수, 2,000자 이하), `context?`. 합류 안내가 없으면 `needs_input`으로 끝낸다. Lane에는 제공하지 않고 호출도 거부한다. |
 | `record_decision` | implementer·lane | `situation`, `choice`, `reason`은 공백이 아니어야 하며 `paths?`는 worktree 상대 경로다. 엔진은 작성 run과 호출 ID를 붙여 기록하고 파일 게시 후 D 번호를 돌려준다. 비종료이며 사용자 소유 결정의 승인을 대신하지 않는다. |
-| `delegate` | implementer | `lanes`(1–4개), 각 항목은 `paths`(1–16개, 각 200바이트 이하)와 `brief`(1–4,000자). 엔진이 허용 범위·lane 간 겹침·열린 lane 부재를 검사한다. 같은 worktree에서 맡기고 비종료로 돌아온다. `Spec.Delegate`가 nil이거나 Without에 있으면 제공하지 않고 호출도 unknown tool로 거절하여 거부 횟수에 센다. |
+| `delegate` | implementer | `lanes`(1–4개), 각 항목은 `paths`(1–16개, 각 200바이트 이하)와 `brief`(1–4,000자). 엔진이 경로 문법·lane 간 겹침·열린 lane 부재를 검사한다. 부모 Task의 allowed 밖 경로도 배정할 수 있다. 같은 worktree에서 맡기고 비종료로 돌아온다. `Spec.Delegate`가 nil이거나 Without에 있으면 제공하지 않고 호출도 unknown tool로 거절하여 거부 횟수에 센다. |
 | `save_skill`·`save_tool` | implementer·lane | 각각 `role`, `name`, `description`, `body` 또는 `name`, `description`, `files`를 검증해 작성자 소유 완성 후보로 저장하는 비종료 tool이다. `files` 항목은 `path`, `content`다. 저장 경계는 위 개발 보조물 후보 절을 따른다. Without은 최종 노출 목록에서 이 도구도 제외한다. |
 | `submit_review` | reviewer | `verdict`, `summary`, `findings`, `prior`. finding은 severity·file·line?·summary·reason·trigger?·fix?·rule?·reraises?를, prior는 finding·resolved·reason을 담으며 blocking은 rule과 공백 아닌 trigger 필수다. blocking이 있으면 changes_requested, 없으면 pass만 유효하다. |
 | `submit_cause` | cause | `prior` 배열만 받는다. 판정할 fixed 번호마다 finding·resolved·reason을 정확히 한 번씩 쓰며 verdict·새 findings는 없다. 검증을 통과하면 `Result.Cause`에 저장하고 종료한다. |
@@ -111,7 +111,7 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 | `submit_check` | checker | `items`(0–20개). 항목별 이름·pass/fail/manual·이유·증거 이름을 검증하고 `Result.Check`로 종료한다. 잘못된 형식은 tool_error 후 계속한다(§12.10). |
 | `submit_wiki` | librarian | `summary`. 필수 `Spec.CheckWiki` 콜백으로 변경 검사를 통과해야 종료한다. 거절은 사유를 tool_error로 돌려주고 같은 run에서 고쳐 다시 낸다(§12.11). |
 
-`submit.dispositions`는 현재 RoundMessage의 `# Findings` 번호마다 finding·action(fixed/rejected)·비어 있지 않은 reason 하나씩이다. `fixed`는 비어 있지 않은 `cause`(깨진 가정·규칙과 그 자리, 같은 원인의 다른 자리 처리)를 더하며 없으면 거절이다. 현재 findings가 없으면 빈 배열이며 이전 attempt의 findings는 의무를 만들지 않는다. `adjacent`는 최대 50개의 file·rule(1/2a/2b)·reason과 선택 check argv로 파일 중복을 거부한다. 2a의 비어 있지 않은 check는 submit 구조 검증 뒤 CheckSubmit 전에 `run`과 같은 직접 명령 정책을 거치며 고정 거부·잘못된 인자는 제출 거부다. check 없는 2a는 `§3.5 밖`으로 표시하며, 비어 있지 않은 allowed 밖의 실제 변경에 그 근거가 필요하면 제출 범위 점검에서 거절한다. 허용되는 딸린 변경의 내용은 §3.5에서 정한다.
+`submit.dispositions`는 현재 RoundMessage의 `# Findings` 번호마다 finding·action(fixed/rejected)·비어 있지 않은 reason 하나씩이다. `fixed`는 비어 있지 않은 `cause`(깨진 가정·규칙과 그 자리, 같은 원인의 다른 자리 처리)를 더하며 없으면 거절이다. 현재 findings가 없으면 빈 배열이며 이전 attempt의 findings는 의무를 만들지 않는다. `adjacent`는 최대 50개의 file·rule(1/2a/2b)·reason과 선택 check argv로 파일 중복을 거부한다. 2a의 비어 있지 않은 check는 submit 구조 검증 뒤 CheckSubmit 전에 `run`과 같은 직접 명령 정책을 거치며 고정 거부·잘못된 인자는 제출 거부다. check 없는 2a는 packet에 `§3.5 밖`으로 표시하며 그 자체로 제출을 거절하지 않는다. 허용되는 딸린 변경의 내용은 §3.5에서 정한다.
 
 Task·Goal·설계 리뷰는 같은 `submit_review` 스키마와 검증을 쓴다. 지적의 `reason`은 직접 확인한 사실(file:line·인용)·영향·어긴 요구의 근거, `trigger`는 허용된 입력·상황에서 결함이 드러나는 순서, 선택 `fix`는 닫히기 위한 변경 제안이다. implementer는 제안과 별개로 원인을 자기 말로 쓴다. 세 칸의 뜻은 스키마 description이 안내하고 blocking의 trigger 누락·공백은 같은 run에 제출 거부로 돌려준다. 새 칸이 없는 저장 결과는 빈 값으로 읽고, packet JSON은 있는 칸을 그대로 전달한다. issue 병합 댓글은 근거 아래에 값이 있는 Trigger·Fix 줄만 덧붙인다. 계약이 바이너리와 다른 판본이어도 모순되지 않도록 칸 정의·필수 여부는 스키마와 검증이 소유하며 계약은 칸 이름을 고정하지 않는다(§12.3).
 
@@ -121,7 +121,7 @@ Task·Goal·설계 리뷰는 같은 `submit_review` 스키마와 검증을 쓴�
 
 `Spec.Lane`인 implementer는 `delegate`·`ask_user` 없이 `submit`으로 끝낸다. summary는 첫 줄 72자와 전체 2,000자 상한을 모두 지키며 tests_run을 제출한다. dispositions는 빈 배열이어야 하고 adjacent는 무시한다. summary 상한은 여러 lane의 합류 안내를 일반 tool 출력 상한 안에 담기 위한 것이다. 엔진은 lane에 Delegate·Join·Close·제출 검사 콜백을 연결하지 않는다.
 
-submit은 합류 뒤 decode → 구조·명령 권한 검증 → CheckSubmit → implementer `Spec.SubmitNotice(ctx, submit)` 순서다. hook은 submit을 처리하는 loop context를 받고, 엔진의 submitNotice는 checkSubmitScope 안내가 없을 때만 checkCause를 실행해 먼저 나온 안내를 돌려준다. 범위 보완·원인 판정 안내이면 제출 결과를 확정하지 않고 tool_result로 안내한 뒤 남은 호출을 버린다. 일반 hook 오류는 제출 거절이지만 context 오류는 loop 오류로 전파해 부모 취소·시간 한도 분류를 유지한다. 안내 저장 실패도 성공으로 처리하지 않는다. 실제 범위 대조·매번 거절은 §3.5, 원인 판정·그 안내의 중복 억제는 §4.3-2를 따른다.
+submit은 합류 뒤 decode → 구조·명령 권한 검증 → CheckSubmit → implementer `Spec.SubmitNotice(ctx, submit)` 순서다. hook은 submit을 처리하는 loop context를 받고, 엔진의 submitNotice는 제출 tree와 예산 불변을 확인한 뒤 checkCause를 실행한다. 원인 판정 안내이면 제출 결과를 확정하지 않고 tool_result로 안내한 뒤 남은 호출을 버린다. 일반 hook 오류는 제출 거절이지만 context 오류는 loop 오류로 전파해 부모 취소·시간 한도 분류를 유지한다. 안내 저장 실패도 성공으로 처리하지 않는다. 제출 tree 기록은 §3.5, 원인 판정·그 안내의 중복 억제는 §4.3-2를 따른다.
 
 #### 대화 도구
 
@@ -185,6 +185,8 @@ instructions는 run 시작의 사본으로 고정한다. 조립 순서는 하네
 6. 해당할 때 `# Operator answer`: 질문과 답.
 7. `# Finish`: 역할에 맞는 종료 tool.
 
+Theora 저장소 Task의 구현·검토 packet에는 `# Engine revision`을 더해 현재 프로세스의 `BinaryRevision()`과 직접 선행의 `merged_commit`별 조상 판정 결과를 전달한다. 두 commit 객체와 40자 실행 revision이 확인되고 `Git.IsAncestor`가 참일 때만 `included`, 거짓이면 `not_included`, 값·객체 부재나 조회 실패는 `unknown`이다. 외부 프로젝트에는 이 비교를 하지 않는다. 이어가는 run은 현재 관측을 RoundMessage에도 넣어 이전 packet의 관측과 구별하며 lane packet에도 전달한다 (§15.4).
+
 reviewer packet에는 candidate, diff 통계, gate 요약, touches 밖 변경 목록, allowed 밖 변경과 adjacent 대조를 더한다(§3.5). 같은 Task의 구현 결정 원문과 작성 run·attempt·round를 파일과 동일하게 전달하여 이전 attempt 이력과 현재 후보의 결정을 구별한다. 합류한 lane을 포함한 후보의 고정 manifest는 이름·소유·파일·digest와 읽기 전용 `{assets}/<snapshot>/...` 경로를 제공한다. 리뷰어는 Git diff 밖의 실제 원문을 읽고 판정하며 원문을 읽지 못한 후보를 PASS로 취급하지 않는다. 비교 리뷰와 심판에도 해당 후보와 결정을, Goal 리뷰에는 각 관련 Task의 고정 자료를 전달한다. `Gate results:`는 Task `checks`와 2a의 `[base]`·`[candidate]` 결과도 gate 파일 명령과 같은 형식으로 싣고 원문을 `read_output`으로 참조한다. reviewer는 2a의 base 실패 원문에서 테스트 이름·실패 지점이 지적된 회귀인지, 로딩·빌드 오류가 아닌지 판정한다. 성공 gate를 재사용할 때도 현재 candidate·검사 입력에 일치하는 run의 요약과 `read_output` 참조를 함께 전달하며 다른 검사의 최신 출력으로 대신하지 않는다. 재진입에서는 선택한 검사 근거를 복원할 reviewer 대화의 첫 packet이 실제로 받은 `Gate results:`와 대조한다. 마지막 실행 gate를 대화의 근거로 추정하지 않으며, 다르면 예전 대화 대신 이 결과를 넣은 새 packet으로 시작한다. 리뷰어는 이 후보에 묶인 결과로 완료 조건 검사의 실행을 확인하며 `checks`가 없는 Task는 소스로 확인한다. implementer summary는 여러 줄 전체를 `# Implementer claims`로 넣고 사실이 아니라 검증할 주장이라고 명시한다. notes만으로 리뷰 근거를 전달하지 않는다. 후속 리뷰의 `# Prior findings`는 이전 findings·dispositions를 주고 해결 기준은 `roles/reviewer/agent.md`의 "Prior findings and dispositions" 절을 가리킨다(제출 구조는 §7.3). 코드 예산 측정이 적용되는 프로젝트의 implementer·reviewer에는 `# Code size budget` 규칙을 붙이며 수치·승인 계약은 §3에서 정한다. Goal review·설계 review·Maestro·briefer·curator·retro·설계 대화 packet은 각각 §12·§20의 별도 입력을 쓴다.
 
 구현 대화를 복원할 때 첫 user packet의 형식과 base를 검증하지만 그 원문을 reviewer의 현재 작업 권한으로 재사용하지 않는다. 새 reviewer packet은 현재 attempt packet에서 조립한다. 재진입 시 현재 등록 Task를 `a.task`로 받아 `taskPacket`이 spec·allowed를 채우고, run 기록에서 읽은 적용할 Operator answer를 함께 전달한다. 따라서 같은 base의 구현 문맥에 예전 범위가 있어도 현재 등록 정보와 답을 가리지 않으며, base가 다른 구현 packet도 reviewer 입력을 대체하지 않는다. 현재 candidate·diff·gate 결과·이전 findings·dispositions는 리뷰 단계에서 더한다. 구현자 summary의 승인 주장은 등록 Task나 Operator answer를 대신하지 않는다.
@@ -195,7 +197,7 @@ allowed가 비어 있지 않고 범위 밖 변경이 있으면 `# Changes outsid
 
 - 분류는 `_test.go`·`_test.mjs`·`_test.js` 파일이면 `test`, 그 밖에 allowed의 생산 파일과 같은 디렉터리이면 `same-dir`, 나머지는 `other`다. 분류 경로는 슬래시·소문자·clean으로 정규화하며 디렉터리 접두와 테스트 파일은 생산 파일로 세지 않는다.
 - 해당 파일의 adjacent 항목이 없으면 `근거 없음`, 항목이 있어도 분류와 rule이 맞지 않으면 `§3.5 밖`, 맞으면 `rule <n>: <reason>`을 표시한다. adjacent의 file은 변경 파일과 정확히 일치해야 한다.
-- `same-dir`는 2a·2b, `test`는 1 또는 같은 디렉터리의 check 있는 2a 생산 파일이 adjacent에 함께 있는 2a만 맞는 것으로 표시한다. 2a 항목 자체에도 비어 있지 않은 check가 없으면 `§3.5 밖`이다. `other`는 맞는 rule이 없다. submit 범위 점검도 이 기계 대조를 공유하며, 근거 내용의 타당성에 대한 독립 판정은 §3.5를 따른다.
+- `same-dir`는 2a·2b, `test`는 1 또는 같은 디렉터리의 check 있는 2a 생산 파일이 adjacent에 함께 있는 2a만 맞는 것으로 표시한다. 2a 항목 자체에도 비어 있지 않은 check가 없으면 `§3.5 밖`이다. `other`는 맞는 rule이 없다. 이 기계 대조는 제출을 거절하지 않으며, 근거 내용의 타당성에 대한 독립 판정은 §3.5를 따른다.
 - allowed가 비어 있으면 이 분류는 하지 않고 adjacent가 있을 때 `# Adjacent changes` 아래 file·rule·reason을 그대로 나열한다.
 
 캐시 키는 attempt 역할 run `<goal>/<task>/a<n>/<role>`(원인 판정은 role `cause`), lane `<goal>/<task>/a<n>/lane<i>`, Maestro `<goal>/<task>/maestro`, 브리핑 `briefing:<id>`, 설계 대화 `design-chat:<chat id>`다. 같은 일을 잇는 접두를 공유하되 서로 다른 작업의 instructions를 섞지 않는다.
@@ -206,9 +208,9 @@ fix round는 새 packet이 아니라 같은 대화 뒤의 `# Round <n>` user mes
 
 통합 head 이동의 `# Merged tree`·`# Attempt` 메시지는 이전 base와 새 head, 남은 변경·작업 확인을 전한다. 병합 tree 재검사 실패·merge 경합과 한도 예산 실패는 대화를 이어받지만, 그 밖의 실패는 새 대화이며 이전 실패는 참고 자료다. 충돌 round와 작업 인계 절차는 §4에서 정한다.
 
-`# Direction check`는 implementer의 성공한 파일 쓰기에만 적용한다. 실제 쓰기에 쓴 해석 경로로 allowed를 판정하며 touches를 허용 경로로 쓰지 않는다. allowed가 비어 있으면 허용 경로 검사를 하지 않지만 테스트 선언 삭제 검사는 별개로 적용한다. Go 테스트 선언은 parser로 *_test.go 쓰기 전후의 수신자 없는 Test·Benchmark·Fuzz 접두 함수 집합을 비교하며 파싱 실패면 판정하지 않는다. 이 판정은 경로 비교·parser뿐이고 별도 Git·프로세스·LLM을 쓰지 않는다. allowed·test_deleted를 각각 run당 한 번 note에 남기고 같은 반복의 알림을 한 user message로 모은다. implementer의 `read_file`이 머리를 돌려준 worktree 파일은 호출마다 `read_files` note(경계 검사가 푼 worktree 상대 해석 경로 목록)로 남기며 오류·거부·`not read`·`{tmp}` 읽기는 넣지 않고 모델에는 보내지 않는다. 거부·tool 오류는 검사하지 않고 읽기 실패는 WARN 후 그 규칙만 생략한다. 테스트 보호 대상과 딸린 변경 규칙은 §3.3·§3.5를 따른다.
+`# Direction check`는 implementer의 성공한 파일 쓰기에서 계획 경로 밖 변경과 테스트 선언 삭제를 검사한다. 실제 쓰기에 쓴 해석 경로로 allowed를 판정하며 touches를 경로 판정에 쓰지 않는다. allowed가 비어 있으면 경로 판정은 생략한다. 경로 밖 변경에는 필요한 확장과 이유를 record_decision으로 기록하고 계속하도록 안내한다. Go 테스트 선언은 parser로 *_test.go 쓰기 전후의 수신자 없는 Test·Benchmark·Fuzz 접두 함수 집합을 비교하며 파싱 실패면 판정하지 않는다. 이 판정은 경로 비교·parser만 쓰고 별도 Git·프로세스·LLM을 쓰지 않는다. allowed·test_deleted를 각각 run당 한 번 note에 남기고 같은 반복의 알림을 한 user message로 모은다. implementer의 `read_file`이 머리를 돌려준 worktree 파일은 호출마다 `read_files` note(경계 검사가 푼 worktree 상대 해석 경로 목록)로 남기며 오류·거부·`not read`·`{tmp}` 읽기는 넣지 않고 모델에는 보내지 않는다. 거부·tool 오류는 검사하지 않고 읽기 실패는 WARN 후 그 규칙만 생략한다. 테스트 보호 대상과 딸린 변경 규칙은 §3.3·§3.5를 따른다.
 
-알림 본문은 finding이 아니며 dispositions에 넣지 말 것, notes는 reviewer에게 가지 않을 것, 명세의 실제 모순이 아니면 멈추거나 ask_user로 돌리지 않고 계속할 것을 함께 말한다. 쓰기를 막는 승인 장치도 아니며 reviewer 판정을 대신하지 않는다. submit scope notice도 finding이 아니며 dispositions에 넣지 않는다. allowed가 비어 있지 않으면 범위 밖 실제 변경의 `근거 없음`·`§3.5 밖` 판정마다 JSON 문자열 경로를 쓰고, 남은 호출 폐기·미제출과 자신의 불필요한 변경 되돌림·유효한 adjacent 보완(2a check 포함)·ask_user를 통한 allowed 확장 요청을 안내한다. 이 판정이 남아 있으면 매번 거절하며 설명이나 이전 안내 자체는 승인이 아니다. allowed가 비어 있으면 이 범위 점검을 하지 않고 spec 산문 판정을 유지한다 (§3.5).
+알림 본문은 finding이 아니며 dispositions에 넣지 말 것, notes는 reviewer에게 가지 않을 것, 명세의 실제 모순이 아니면 멈추거나 ask_user로 돌리지 않고 계속할 것을 함께 말한다. 쓰기를 막는 승인 장치도 아니며 reviewer 판정을 대신하지 않는다.
 
 원인 판정의 비종료 안내는 첫 줄이 `cause check notice: round <n>`이고 미해결 번호별 판정 reason을 담는다. 마지막에는 원인을 고친 뒤 같은 번호로 dispositions를 다시 써서 submit하고, 판정에 동의하지 않으면 근거와 함께 rejected로 바꿀 수 있다고 안내한다. 새 finding·새 round가 아니며 같은 round의 다음 submit은 판정 없이 받는다. 전달 근거는 이 attempt의 implement events에 저장된 submit tool_result의 첫 줄뿐이고 summary·notes·tool_call은 근거가 아니다. 안내 저장 전 중단은 succeeded 자식 결과를 재사용하며, 이 안내나 재제출 수용이 다음 독립 리뷰의 prior 판정을 대신하지 않는다 (§4.3-2).
 
