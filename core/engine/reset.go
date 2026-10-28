@@ -36,7 +36,7 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 		return err
 	}
 	e.resetRunTemp(ctx)
-	if err := e.resetDecisions(ctx); err != nil {
+	if err := e.resetAssetState(ctx); err != nil {
 		return err
 	}
 	if err := e.resetSideRuns(ctx); err != nil {

@@ -266,6 +266,8 @@ CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
 
 구현 결정도 작성 run의 `note`로 저장한다. 같은 run과 call_id의 내용이 같으면 기존 event를 돌려주고 다르면 오류다. event seq가 결정 번호 D의 정본이며 lane의 기록은 lane run에 속한다. 별도 표나 번호 카운터 없이 부모 Task로 모은다.
 
+개발 보조물 게시 요청과 후보별 게시 결과도 완료 run의 append-only `note`로 남긴다. 요청은 성공 검토의 candidate·manifest를 가리키며 Task의 durable done 뒤에만 소비한다. 게시 성공과 이름 충돌은 후보별로 기록해 부분 성공을 보존하고 I/O 실패는 미소비로 남긴다. 파일 쓰기는 transaction 밖에서 하므로 결과 기록 전 중단은 대상의 내용 일치 검사로 완결한다.
+
 `model_request`는 대화 전체를 매번 중복 저장하지 않도록 참조 형식으로 기록한다.
 
 - `Keep`은 같은 run의 직전 요청 Items 앞부분을 그대로 쓰는 개수이고 첫 요청은 0이다.

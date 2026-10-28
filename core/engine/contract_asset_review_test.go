@@ -57,13 +57,18 @@ func TestAssetReview(t *testing.T) {
 	}
 	checkReviewAssetUpdate(t, f, a, digest)
 	checkReviewAssetTamper(t, f, a, root, assets[0])
-	checkAssetOnlyReview(t)
-	checkAssetChangedReview(t)
-	checkAssetRestart(t)
-	checkAssetPriorChanged(t)
-	checkAssetMergedPass(t)
-	for _, stage := range []string{"candidate", "merged"} {
-		t.Run("line_"+stage, func(t *testing.T) { checkAssetLineRestart(t, stage) })
+	for name, check := range map[string]func(*testing.T){
+		"only": checkAssetOnlyReview, "changed": checkAssetChangedReview,
+		"restart": checkAssetRestart, "prior": checkAssetPriorChanged, "merged": checkAssetMergedPass,
+		"line_candidate": func(t *testing.T) { checkAssetLineRestart(t, "candidate") },
+		"line_merged":    func(t *testing.T) { checkAssetLineRestart(t, "merged") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			check(t)
+		})
 	}
 	other := *a
 	other.task.Attempt = 2
