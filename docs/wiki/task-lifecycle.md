@@ -41,7 +41,7 @@ Task 상태는 `pending`(선행 미완료), `ready`, `running`, `done`(`merged_c
 
 ## 스케줄러
 
-엔진은 시작 때 한 번, 이후 wake를 받을 때만 tick한다(`core/engine/scheduler.go`, 주기 타이머 없음). `max_parallel_tasks`가 동시 attempt 수를 제한하고, `touches`(동시 실행 배제 선언)의 경로 포함 관계로 겹치는 Task는 함께 돌지 않는다. 보조 역할 worker(brief·retro·check·grade·wiki·maestro·curator 등)는 Task 슬롯 밖 background 칸에서 돈다 (`background_jobs.go`).
+엔진은 시작 때 한 번, 이후 wake를 받을 때만 tick한다(`core/engine/scheduler.go`, 주기 타이머 없음). `max_parallel_tasks`가 동시 attempt 수를 제한하고, `touches`(동시 실행 배제 선언)의 경로 포함 관계로 겹치는 Task는 함께 돌지 않는다. 보조 역할 worker(retro·check·grade·wiki·maestro·curator 등)는 Task 슬롯 밖 background 칸에서 돈다 (`background_jobs.go`). 보고자(brief) worker는 없고 열려 있던 brief run을 reset이 닫을 뿐이다 ([[roles-and-agent-loop]]).
 
 ### 우선순위는 빈자리 배정에만 쓴다
 

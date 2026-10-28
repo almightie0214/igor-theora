@@ -19,7 +19,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[exec-control-selection]] — 실행 제어가 저장된 실행 선택 하나인 이유와 구조, 지워진 계약·mode·긴급종료, DB 판본 호환 규칙, 비교 Goal 시작·종료
 - [[implementer-commands]] — 구현 명령의 허용 목록·승인 제거, 고정 거부 정책, 무출력 한도(`tools.run_idle_timeout`), 좁힌 환경, 제거된 Task 명령 승인과 남은 비서 승인
 - [[task-git-state]] — 구현 명령 뒤 Task worktree의 HEAD·브랜치·Git 작업 상태 검증, 기록 note, 재진입·이어받기와 이상 tree 보존
-- [[roles-and-agent-loop]] — 여덟 설정 역할과 designer·cause, 계약 조립, 모델 루프, 캐시 유지
+- [[roles-and-agent-loop]] — 일곱 설정 역할과 advisor·cause·designer, 없어진 보고자, 계약 조립, 모델 루프, 캐시 유지
 - [[implementation-decisions]] — 구현자의 비종료 `record_decision`과 결정 파일, 경로 승인 대신 범위 검토, 현재 실행 revision 관측
 - [[agent-assets]] — 구현자 도구·스킬 후보의 격리 저장·제한된 읽기·실행, 검토용 고정, done 뒤 홈 게시, 관련성 기반 스킬 선택
 - [[gate-and-quality-rules]] — gate 정의와 이 저장소의 검사, 코드 규모·구조 상한, 테스트 계약 규칙
@@ -27,7 +27,8 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 
 ## 저장과 외부 연결
 
-- [[storage-sqlite]] — 프로젝트 DB와 홈 DB, 표 그룹, 읽기 전용 연결과 변경 알림
+- [[storage-sqlite]] — 프로젝트 DB와 홈 DB, 표 그룹, `chat_marks` 단일 표식 표(전달 알림 출처 포함), 읽기 전용 연결과 변경 알림
+- [[push-notifications]] — Telegram을 대신한 기기별 PWA Web Push: 빈 신호 + journal, UI 단일 감시와 기기별 발신, 구독·만료·취소 경계, 서비스 worker, 언어, 확인하지 못한 것
 - [[git-and-publishing]] — Git 실행 보호, 소유 worktree, upstream push 한 길의 게시와 로컬 bare origin 보장, 설계·위키 commit, hosting 판정
 - [[providers-and-accounts]] — provider 종류, 계정 순서와 모델 사슬, 실패·대기, 응답 모델 기록
 - [[judge-service]] — Jev·로컬 서버·채팅 모델 판정과 기능별 제한
@@ -43,7 +44,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[console-chat-thread]] — 말풍선 본문과 답 열 폭·답 말풍선 오른쪽 여백·시각 줄 간격·답 속 표 줄바꿈, 답 위 작업 기록 줄, 시각 줄 보내기 아이콘, 대기 글 버튼·상태 아이콘, 요청별 보내기 기록, 두 줄 목록 행
 - [[console-chat-composer]] — PC 한 상자 입력부·중심 정렬·포커스 강조 예외, 프로젝트 선택기 수명, 선 아이콘 보내기/중지와 전송 자리 도넛 게이지, 입력창 위 공통 하단의 모델 설정과 오른쪽 목록, 모드 전환 포커스, 비PC 모델 버튼·휴대폰 패널, 스크롤 유지 규칙
 - [[console-photo-viewer]] — 보낸·작성 중·전송 기록 사진을 화면 안 dialog로 여는 뷰어, 사진 집합 소유권, 확대·핀치·전체화면, 닫기와 정리 경계
-- [[design-chat]] — 설계 대화, 초안·리뷰·등록, 대기열·끼어들기·중지, 목록 미리보기, 넘김 자동 지시, 비서 이름
+- [[design-chat]] — 설계 대화, 초안·리뷰·등록, 대기열·끼어들기·중지, 목록 미리보기, 넘김 대화와 자동 지시(새 넘김 대화 생성 경로 미확인), 비서 이름
 - [[screen-terms]] — 사람에게 보이는 글의 역할 이름(화면 역할명)·"대화" 용어 규칙, 활동어 "검토"(설계 검토·Goal 최종 검토), 적용 경계와 원문으로 남는 저장 글, agent `# Language` 용어 줄
 
 ## 지식 체계와 기록

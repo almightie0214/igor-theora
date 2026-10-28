@@ -50,7 +50,7 @@ description: 설계 대화 화면의 텔레그램식 말풍선 본문과 답 오
 
 ## 두 줄 대화 목록 행
 
-`chatGroup`의 링크는 두 줄이다. 첫 줄은 보조기기에서 숨긴 첫 글자 원(`span.design-chat-initial`, `data-tone` 0–5)·제목·`<time>`·상태 아이콘(`chatBadge`)·읽지 않은 수·Telegram 배지이고, 둘째 줄은 `small.design-chat-preview`다(`preview_mine`이면 `나: ` 접두). 그룹·더 보기·행 메뉴 `row-actions`는 이전 그대로다.
+`chatGroup`의 링크는 두 줄이다. 첫 줄은 보조기기에서 숨긴 첫 글자 원(`span.design-chat-initial`, `data-tone` 0–5)·제목·`<time>`·상태 아이콘(`chatBadge`: 응답 중 spinner·오류 triangle)·읽지 않은 수이고, 둘째 줄은 `small.design-chat-preview`다(`preview_mine`이면 `나: ` 접두). 그룹·더 보기·행 메뉴 `row-actions`는 이전 그대로다.
 
 - `data-tone`은 `chatTone(project, id)`의 고정 해시를 6으로 나눈 값이라 같은 대화는 늘 같은 색이다. 색은 테마 부분 `chat-initial`(`--p-chat-initial-bg`, 기본 `--accent`)의 색상을 `tone*60`도 돌린 값이다(`38-design.css`의 `.design-chat-initial`).
 - 시각 `chatTime(updated_at)`: 오늘 `HH:MM`, 올해 `MM-DD`, 그 밖 `YYYY-MM-DD`이고 전체 시각은 `title`·`data-tip`이다. 상대 시간을 쓰는 일반 원칙의 예외로 UI 기준 문서에 적혀 있다.
