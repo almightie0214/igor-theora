@@ -42,6 +42,27 @@ func (u *messageUsage) merge(next messageUsage) {
 	}
 }
 
+func (u messageUsage) normalized() codex.Usage {
+	total := u.Creation
+	if total == nil && u.CacheCreation.FiveMinutes != nil && u.CacheCreation.OneHour != nil {
+		value := *u.CacheCreation.FiveMinutes + *u.CacheCreation.OneHour
+		total = &value
+	}
+	return codex.Usage{
+		Input:       tokenCount(u.Input) + tokenCount(u.Read) + tokenCount(total),
+		CachedInput: tokenCount(u.Read), Output: tokenCount(u.Output),
+		CacheWrite5m:    tokenCount(u.CacheCreation.FiveMinutes),
+		CacheWrite1h:    tokenCount(u.CacheCreation.OneHour),
+		CacheWriteTotal: total,
+		Known: &codex.UsageKnown{
+			Input:       u.Input != nil && u.Read != nil && total != nil,
+			CachedInput: u.Read != nil, Output: u.Output != nil,
+			CacheWrite5m: u.CacheCreation.FiveMinutes != nil,
+			CacheWrite1h: u.CacheCreation.OneHour != nil,
+		},
+	}
+}
+
 func tokenCount(value *int) int {
 	if value == nil {
 		return 0
@@ -117,12 +138,7 @@ func decodeProgress(r io.Reader, observer codex.StreamObserver) (codex.Response,
 	err := codex.Frames(r, func(name, data string) (bool, error) {
 		return applyMessageEvent(&result, &usage, blocks, observer, name, data)
 	})
-	result.Usage = codex.Usage{
-		Input:       tokenCount(usage.Input) + tokenCount(usage.Read) + tokenCount(usage.Creation),
-		CachedInput: tokenCount(usage.Read), Output: tokenCount(usage.Output),
-		CacheWrite5m: tokenCount(usage.CacheCreation.FiveMinutes),
-		CacheWrite1h: tokenCount(usage.CacheCreation.OneHour),
-	}
+	result.Usage = usage.normalized()
 	return result, err
 }
 

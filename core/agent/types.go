@@ -352,11 +352,12 @@ type CacheBasis struct {
 }
 
 type cacheRecord struct {
-	Add        map[string]int `json:"Add"`
-	Result     string         `json:"Result"`
-	GapSeconds int            `json:"GapSeconds"`
-	TTL        string         `json:"TTL"`
-	PrevInput  int            `json:"PrevInput"`
+	Add            map[string]int `json:"Add"`
+	Result         string         `json:"Result"`
+	GapSeconds     int            `json:"GapSeconds"`
+	TTL            string         `json:"TTL"`
+	PrevInput      int            `json:"PrevInput"`
+	PrevInputKnown bool           `json:"PrevInputKnown"`
 }
 
 type responseRecord struct {
@@ -374,6 +375,7 @@ type cacheState struct {
 	target       codex.TargetAccount
 	ttl          string
 	input        int
+	inputKnown   bool
 	used         bool
 	compacted    bool
 	refresh      *cacheState
@@ -389,6 +391,7 @@ func (prev cacheState) judge(req codex.Request, sent time.Time, resp codex.Respo
 	}
 	gap := sent.Sub(prev.sent)
 	record.GapSeconds, record.TTL, record.PrevInput = int(gap/time.Second), resp.CacheTTL, prev.input
+	record.PrevInputKnown = prev.inputKnown
 	if resp.Usage.CachedInput*2 < prev.input {
 		record.Result = prev.breakReason(req, gap, resp.Target())
 	} else {
@@ -447,7 +450,8 @@ func hitResult(gap time.Duration) string {
 func cacheNext(req codex.Request, sent time.Time, resp codex.Response) cacheState {
 	return cacheState{used: true, instructions: req.Instructions, tools: toolsKey(req.Tools),
 		items: append([]codex.Item(nil), req.Items...), sent: sent, target: resp.Target(),
-		ttl: resp.CacheTTL, input: resp.Usage.Input}
+		ttl: resp.CacheTTL, input: resp.Usage.Input,
+		inputKnown: resp.Usage.Known != nil && resp.Usage.Known.Input}
 }
 
 func toolsKey(tools []codex.ToolSpec) []byte {

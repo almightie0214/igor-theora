@@ -10,7 +10,7 @@ import (
 )
 
 func assertMessageResponse(t *testing.T, got, want codex.Response) {
-	if got.Status != want.Status || got.Error != want.Error || got.Usage != want.Usage || len(got.Items) != len(want.Items) {
+	if got.Status != want.Status || got.Error != want.Error || !reflect.DeepEqual(got.Usage, want.Usage) || len(got.Items) != len(want.Items) {
 		t.Fatalf("response = %+v; want %+v", got, want)
 	}
 	for i := range want.Items {
