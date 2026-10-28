@@ -77,14 +77,14 @@ async function checkFirstSetup() {
  assert.equal(document.querySelector('#inbox [data-setup]'),null,'a fresh fallback observation must update setup');
  snapshot.engine=initialEngine;delete engines.B.setup_needed;
  snapshot.providers=providers.map(provider=>({...provider,connected:false}));
- snapshot.engine.setup_needed=['implementer','reviewer','maestro','briefer'];
+ snapshot.engine.setup_needed=['implementer','reviewer','maestro'];
  snapshot.inbox=[{key:'existing',kind:'push_failed',title:'existing notice'}];
  await move('/tasks');await push();if($('inbox').hidden)$('bell').click();
  const setup=()=>document.querySelector('#inbox [data-setup]');
  assert.equal(document.querySelector('#inbox .inbox-item'),setup(),'setup must be first');
  assert.match(setup().textContent,/처음 설정/);
  assert.deepEqual(setup().querySelectorAll('a').map(a=>a.getAttribute('href')),['/settings/accounts','/settings/roles']);
- assert.match(setup().textContent,/구현자 · 검토자 · 조율자 · 보고자/);
+ assert.match(setup().textContent,/구현자 · 검토자 · 조율자/);
  assert.equal($('inbox-count').textContent,'2');
  document.querySelector('[data-action="inbox-dismiss-all"]').click();await flush();
  assert.ok(setup(),'marking notices read hid the required setup');assert.equal($('inbox-count').textContent,'1');
@@ -99,7 +99,7 @@ async function checkFirstSetup() {
  assert.equal(location.pathname,'/settings/roles');
  await move('/tasks');apiOverrides.delete('/api/settings');apiOverrides.delete('/api/settings/models');
  snapshot.engine.setup_needed=['reviewer'];await push();
- assert.match(setup().textContent,/검토자/);assert.doesNotMatch(setup().textContent,/구현자|조율자|보고자/);
+ assert.match(setup().textContent,/검토자/);assert.doesNotMatch(setup().textContent,/구현자|조율자/);
  snapshot.engine.setup_needed=[];await push();
  assert.equal(setup(),null);assert.equal($('inbox-count').textContent,'1');
  snapshot.providers=[];await push();

@@ -328,7 +328,6 @@ func runRoles(ctx context.Context, roles config.Roles, models config.Models, ava
 	if err := ctx.Err(); err != nil {
 		return engine.Roles{}, err
 	}
-	roles.Briefer = config.Role{}
 	roles = availableRoles(roles, available)
 	catalog, err := runRoleCatalog(ctx, roles, models, live, logger)
 	if err != nil {

@@ -114,6 +114,71 @@ func checkFoldedUpdates(t *testing.T) {
 	}
 }
 
+func checkRemovedRoleKey(t *testing.T) {
+	shared := configHome(t)
+	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
+	writeSettingsFile(t, path, `{"project":{"branch":"main"}}`)
+	roles := `"implementer":` + listJSON + `,"maestro":{"provider":"codex","model":"chosen","effort":"high","service_tier":"priority"},"checker":{"provider":"codex","model":"chosen","effort":"low"}`
+	base, err := Parse(path, []byte(`{"roles":{`+roles+`},"limits":{"max_attempts":7}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{`{"provider":"codex","model":"old","effort":"high"}`, `null`} {
+		data := []byte(`{"roles":{` + roles + `,"briefer":` + value + `},"limits":{"max_attempts":7}}`)
+		want := base
+		want.Unknown = []string{"roles.briefer"}
+		got, err := Parse(path, data)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("Parse removed role %s: got=%+v error=%v", value, got, err)
+		}
+		writeSettingsFile(t, shared, string(data))
+		got, err = Load(path)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("Load removed role %s: got=%+v error=%v", value, got, err)
+		}
+	}
+}
+
+func checkRemovedRoleWrites(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		save func(string, Config) error
+	}{
+		{"role", func(path string, cfg Config) error {
+			_, err := SaveRole(path, "maestro", cfg.Roles.Maestro.Entries(), cfg.Roles.Maestro.Entries())
+			return err
+		}},
+		{"limits", func(path string, cfg Config) error {
+			return SaveLimits(path, cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent, "30m")
+		}},
+		{"full", func(path string, cfg Config) error { return Save(path, cfg) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "theora.json")
+			raw := `{"roles":{"implementer":` + listJSON + `,"curator":{"provider":"codex","model":"chosen","effort":"high"},"briefer":null},"limits":{"max_attempts":7}}`
+			writeSettingsFile(t, path, raw)
+			cfg, err := Parse(path, []byte(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.save(path, cfg); err != nil {
+				t.Fatal(err)
+			}
+			got, err := Parse(path, readSettingsFile(t, path))
+			cfg.Unknown = nil
+			if err != nil || !reflect.DeepEqual(got, cfg) {
+				t.Fatalf("saved settings changed: got=%+v want=%+v error=%v", got, cfg, err)
+			}
+			if tc.name == "role" {
+				roles := rawFields(t, rawFields(t, readSettingsFile(t, path))["roles"])
+				if roles["maestro"] != nil {
+					t.Fatal("unchanged inherited role was made explicit")
+				}
+			}
+		})
+	}
+}
+
 func configHome(t *testing.T) string {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

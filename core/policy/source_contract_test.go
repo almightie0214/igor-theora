@@ -80,8 +80,6 @@ func checkPolicyNoDirectClock(t *testing.T) {
 		{"injected", map[string]string{"core/engine/a.go": "package engine\nfunc f(clock interface { Now() int }) int { return clock.Now() }"}, ""},
 		{"text", map[string]string{"core/agent/a.go": "package agent\nconst Text = \"time.Now()\""}, ""},
 		{"now", map[string]string{"core/engine/a.go": "package engine\nimport \"time\"\nvar At = time.Now()"}, "direct time call"},
-		{"briefer_now", map[string]string{"core/briefer/a.go": "package briefer\nimport \"time\"\nvar At = time.Now()"}, "direct time call"},
-		{"briefer_sleep", map[string]string{"core/briefer/a.go": "package briefer\nimport \"time\"\nfunc f() { time.Sleep(1) }"}, "direct time call"},
 		{"sleep", map[string]string{"core/agent/a.go": "package agent\nimport \"time\"\nfunc f() { time.Sleep(1) }"}, "direct time call"},
 		{"alias", map[string]string{"core/engine/a.go": "package engine\nimport clock \"time\"\nvar At = (clock.Now)()"}, "direct time call"},
 		{"dot", map[string]string{"core/agent/a.go": "package agent\nimport . \"time\"\nfunc f() { Sleep(1) }"}, "direct time call"},
@@ -240,11 +238,10 @@ func allowedImport(module, from, target string) bool {
 
 func allowedCoreImport(from, to string) bool {
 	directions := map[string][]string{
-		"cmd/theora":   {"engine", "config", "store", "graph", "gitops", "gate", "codex", "claude", "briefer", "policy"},
+		"cmd/theora":   {"engine", "config", "store", "graph", "gitops", "gate", "codex", "claude", "policy"},
 		"cmd/affected": {},
 		"core/claude":  {"codex"},
-		"core/engine":  {"graph", "store", "gitops", "gate", "codex", "agent", "config", "briefer"},
-		"core/briefer": {"codex", "gate", "graph", "store"},
+		"core/engine":  {"graph", "store", "gitops", "gate", "codex", "agent", "config"},
 		"core/agent":   {"codex", "gate", "gitops"},
 		"core/store":   {"graph"},
 	}
@@ -404,7 +401,7 @@ func checkClock(root string) error {
 	values, origins := clockValues(fset, files)
 	for path, file := range files {
 		dir := filepath.ToSlash(filepath.Dir(path))
-		direct := dir == "core/engine" || dir == "core/agent" || dir == "core/briefer"
+		direct := dir == "core/engine" || dir == "core/agent"
 		clock, ctx := importName(file, "time"), importName(file, "context")
 		ast.Inspect(file, func(node ast.Node) bool {
 			call, ok := node.(*ast.CallExpr)

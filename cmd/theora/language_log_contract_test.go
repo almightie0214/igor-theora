@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/briefer"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -26,7 +25,6 @@ func TestLanguageLog(t *testing.T) {
 	}
 	t.Run("log response and detail", checkLanguageLogAPI)
 	t.Run("usage and account names", func(t *testing.T) { checkLanguageLogUsage(t, home) })
-	t.Run("briefer output", checkLanguageLogBriefer)
 	t.Run("key account names", checkLanguageLogAccount)
 	t.Run("quota storage and display", func(t *testing.T) { checkLanguageLogQuota(t, home) })
 	t.Run("parsed headers", checkLanguageLogHeaders)
@@ -67,6 +65,7 @@ func checkLanguageLogAPI(t *testing.T) {
 		{"note", `{"operator_action":{"action":"update_goal","by":"maestro","changed":{"task":{"title":"x"}},"before":{}}}`},
 		{"note", `{"line_grant":{"by":"maestro","over":{"sqlite_tables":1}}}`},
 		{"note", `{"maestro":"limit reached"}`},
+		{"tool_result", `{"Argv":["go","test"],"ExitCode":0}`},
 	}
 	for _, tc := range cases {
 		if err := s.AppendEvent(t.Context(), id, tc.kind, tc.payload, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
@@ -205,29 +204,6 @@ func checkLanguageLogHeaders(t *testing.T) {
 	}
 	progress := gateProgressLabel(store.Run{Stage: "gate", Status: "running", Progress: `{"Step":1,"Steps":2,"Command":"go test","At":"2026-01-01T00:00:00Z","Packages":2,"Done":1,"Failed":1,"Next":"pkg"}`}, at.Add(61*time.Second))
 	logNoKorean(t, progress)
-}
-
-func checkLanguageLogBriefer(t *testing.T) {
-	testHome(t)
-	for _, event := range []store.Event{
-		{Kind: "model_request", Payload: `{"Items":[{}]}`},
-		{Kind: "model_response", Payload: `{}`},
-		{Kind: "tool_result", Payload: `{"output":"hello"}`},
-		{Kind: "tool_result", Payload: `{"Argv":["go","test"],"ExitCode":0}`},
-	} {
-		label, text := briefer.EventSummary(event)
-		logNoKorean(t, label+text)
-	}
-	_, s := projectStore(t)
-	seedTask(t, s)
-	seedRun(t, s, "implement", 1)
-	actions := briefer.Actions{Ctx: t.Context(), Store: s, ID: 1, Wake: func() {}}
-	for _, want := range []string{"Delivered", "Already delivered"} {
-		got, err := actions.Tell("g/t", "human instruction")
-		if err != nil || got != want {
-			t.Fatal(got, err)
-		}
-	}
 }
 
 func checkLanguageLogAccount(t *testing.T) {

@@ -21,7 +21,7 @@ var ErrConfigChanged = errors.New("configuration changed; reload before saving")
 var rolesMu sync.Mutex
 
 func (roles Roles) MarshalJSON() ([]byte, error) {
-	values := map[string]Role{"implementer": roles.Implementer, "reviewer": roles.Reviewer, "maestro": roles.Maestro, "briefer": roles.Briefer,
+	values := map[string]Role{"implementer": roles.Implementer, "reviewer": roles.Reviewer, "maestro": roles.Maestro,
 		"curator": roles.Curator, "retro": roles.Retro, "checker": roles.Checker, "librarian": roles.Librarian}
 	for name, role := range values {
 		if rolesEqual(role, Role{}) {
@@ -47,7 +47,7 @@ func SaveRole(path, name string, before, entries []Role) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	current := map[string]Role{"implementer": cfg.Roles.Implementer, "reviewer": cfg.Roles.Reviewer, "maestro": cfg.Roles.Maestro, "briefer": cfg.Roles.Briefer, "curator": cfg.Roles.Curator, "retro": cfg.Roles.Retro, "checker": cfg.Roles.Checker, "librarian": cfg.Roles.Librarian}
+	current := map[string]Role{"implementer": cfg.Roles.Implementer, "reviewer": cfg.Roles.Reviewer, "maestro": cfg.Roles.Maestro, "curator": cfg.Roles.Curator, "retro": cfg.Roles.Retro, "checker": cfg.Roles.Checker, "librarian": cfg.Roles.Librarian}
 	role, ok := current[name]
 	if !ok {
 		return "", errors.New("unknown role: " + name)
@@ -71,7 +71,7 @@ func SaveRole(path, name string, before, entries []Role) (string, error) {
 	} else if name != "curator" && name != "retro" && name != "checker" && name != "librarian" {
 		return "", errors.New("role list must not be empty")
 	}
-	parent := current[map[string]string{"maestro": "implementer", "briefer": "maestro", "curator": "maestro", "retro": "maestro", "checker": "maestro", "librarian": "maestro"}[name]]
+	parent := current[map[string]string{"maestro": "implementer", "curator": "maestro", "retro": "maestro", "checker": "maestro", "librarian": "maestro"}[name]]
 	updated, err := encodeRoleChange(data, name, next, parent)
 	if err != nil {
 		return "", err
@@ -91,7 +91,7 @@ func encodeRoleChange(data []byte, name string, next, parent Role) ([]byte, erro
 		}
 	}
 	changes := map[string]json.RawMessage{name: nil}
-	if !rolesEqual(next, Role{}) && !(values[name] == nil && (name == "maestro" || name == "briefer") && rolesEqual(next, parent)) {
+	if !rolesEqual(next, Role{}) && !(values[name] == nil && name == "maestro" && rolesEqual(next, parent)) {
 		changes[name], err = json.Marshal(savedRole(next, parent))
 		if err != nil {
 			return nil, err

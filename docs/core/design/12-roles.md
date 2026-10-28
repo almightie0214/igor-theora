@@ -1,6 +1,6 @@
 ## 12. 역할 계약
 
-설정 역할은 implementer·reviewer·maestro·briefer·curator·retro·checker·librarian이다. `cause`는 별도 설정 없이 reviewer 설정으로 도는 submit 시점의 원인 판정 역할이다 (§12.3-1). designer는 설정 역할이 아니라 모든 대화가 쓰는 설계·PC 비서 계약이다. 대화 kind에 따른 별도 assistant 역할은 없다(§12.6). Jev·로컬 서버·채팅 모델 판정은 역할이 아니라 `judge` 설정의 판정 서비스다. 역할별 tool 경계는 §7.3, 작업 상태와 병합은 §4, 모델·계정 선택은 §8·§11에서 정한다. 역할 간 책임을 겹쳐 모델의 말만으로 실행·승인·검증을 대체하지 않는다.
+설정 역할은 implementer·reviewer·maestro·curator·retro·checker·librarian 일곱이다. implementer·reviewer·maestro는 필수 역할이고 curator·retro·checker·librarian은 선택 역할이다. `cause`는 별도 설정 없이 reviewer 설정으로 도는 submit 시점의 원인 판정 역할이다 (§12.3-1). designer는 설정 역할이 아니라 모든 대화가 쓰는 설계·PC 비서 계약이다. 대화 kind에 따른 별도 assistant 역할은 없다(§12.6). Jev·로컬 서버·채팅 모델 판정은 역할이 아니라 `judge` 설정의 판정 서비스다. 역할별 tool 경계는 §7.3, 작업 상태와 병합은 §4, 모델·계정 선택은 §8·§11에서 정한다. 역할 간 책임을 겹쳐 모델의 말만으로 실행·승인·검증을 대체하지 않는다.
 
 ### 12.1 계약 출처·조립·길이
 
@@ -115,9 +115,9 @@ Maestro가 사람에게 넘길지 판단할 때 공개 API·공개 계약은 저
 
 구현 명령은 구현자가 §7.3의 직접 명령 정책에 따라 승인 없이 실행한다. Maestro는 Task 명령 실행을 요청하지 않으며 저장된 승인 기록으로 실행을 시작하지 않는다. 비서의 PC 승인 수명은 §12.6을 따른다.
 
-### 12.5 Briefer
+### 12.5 저장된 보고자 이력
 
-엔진은 보고자 run을 열지 않는다. 열린 `brief` run은 reset에서 `interrupted` 이력으로 닫고 재실행하지 않는다. 설정과 기존 사용량·이력은 유지한다.
+보고자는 설정 역할이나 실행 계약으로 두지 않는다. `roles.briefer`는 모르는 설정 키로 버린다(§11.1). 엔진은 보고자 run을 열지 않으며 열린 `brief` run은 reset에서 `interrupted` 이력으로 닫고 재실행하지 않는다. 저장된 역할명 번역·일반 로그·기존 사용량·이력은 유지한다. 일반 로그 사건 요약은 콘솔이 소유한다(§18.6).
 
 ### 12.6 Designer
 

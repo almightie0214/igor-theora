@@ -346,7 +346,7 @@ func installHomeRoleSelection(t *testing.T, ctx context.Context, project string,
 		}
 	}
 	cfg, err := config.Load(projectConfigPath(project))
-	if err != nil || cfg.Roles.Implementer.Model != chosen.Model || cfg.Roles.Briefer.Model != chosen.Model {
+	if err != nil || cfg.Roles.Implementer.Model != chosen.Model || cfg.Roles.Maestro.Model != chosen.Model {
 		t.Fatal("first save did not load", cfg.Roles, err)
 	}
 	return chosen

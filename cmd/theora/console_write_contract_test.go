@@ -123,7 +123,7 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 	path := settingsFileIn("theora.json")
 	writeTestFile(t, path, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"maestro":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"curator":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"retro":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"checker":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}}`)
 	settings, err := consoleSettings(dir)
-	if err != nil || len(settings["roles"].(map[string][]config.Role)) != 8 {
+	if err != nil || len(settings["roles"].(map[string][]config.Role)) != 7 {
 		t.Fatal(settings, err)
 	}
 	roles := settings["roles"].(map[string][]config.Role)
@@ -136,7 +136,7 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 	}
 	var response consoleRolesSnapshot
 	cfg, err := config.Load(path)
-	if json.Unmarshal(out.Body.Bytes(), &response) != nil || err != nil || !reflect.DeepEqual(cfg.Roles.Implementer.Entries(), roles["implementer"]) || !reflect.DeepEqual(response.Roles, consoleRoleLists(cfg.Roles)) || response.Revision == "" || response.Inherited["briefer"] != "maestro" || cfg.Roles.Curator.ServiceTier != "priority" || cfg.Roles.Retro.ServiceTier != "priority" || cfg.Roles.Checker.ServiceTier != "priority" {
+	if json.Unmarshal(out.Body.Bytes(), &response) != nil || err != nil || !reflect.DeepEqual(cfg.Roles.Implementer.Entries(), roles["implementer"]) || !reflect.DeepEqual(response.Roles, consoleRoleLists(cfg.Roles)) || response.Revision == "" || len(response.Inherited) != 0 || cfg.Roles.Curator.ServiceTier != "priority" || cfg.Roles.Retro.ServiceTier != "priority" || cfg.Roles.Checker.ServiceTier != "priority" {
 		t.Fatalf("saved %+v response %+v: %v", cfg.Roles, response, err)
 	}
 	if r := consolePost(h, "/settings/roles", string(body)); r.Code != 409 {

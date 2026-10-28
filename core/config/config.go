@@ -73,7 +73,6 @@ type Roles struct {
 	Implementer Role `json:"implementer"`
 	Reviewer    Role `json:"reviewer"`
 	Maestro     Role `json:"maestro"`
-	Briefer     Role `json:"briefer"`
 	Curator     Role `json:"curator,omitempty"`
 	Retro       Role `json:"retro,omitempty"`
 	Checker     Role `json:"checker,omitempty"`
@@ -503,13 +502,6 @@ func inheritRoles(roles *Roles, raw json.RawMessage) error {
 	}
 	if err := optionalRole(&roles.Librarian, "librarian", fields, roles.Maestro); err != nil {
 		return err
-	}
-	roles.Briefer = roles.Maestro
-	roles.Briefer.Fallback = append([]Role(nil), roles.Maestro.Fallback...)
-	if data, ok := fields["briefer"]; ok {
-		if err := json.Unmarshal(data, &roles.Briefer); err != nil {
-			return err
-		}
 	}
 	return nil
 }

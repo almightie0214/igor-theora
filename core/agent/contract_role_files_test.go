@@ -146,7 +146,6 @@ func roleFileTexts() map[string][]string {
 		"roles/designer/skills/retro-card.md": {
 			"**<label>.** <text>",
 		},
-		"briefer": {"## How to brief", "explain-stuck", "usage-briefing", "1,500", "# Goal outcomes", "remaining work", "in the language named in `# Language` (Korean when there is none)", "!running → user action needed", "!(Maestro handling)", "조율자 역할이 처리 중 — 이름은 `# Language`의 화면 역할명"},
 		"checker": {
 			"post-landing checks", "corrective Goal", "prior failed items", "look", "submit_check", "Do not modify application source, tests, configuration",
 			"Use pass only when this run directly established the promised behavior.", "Use fail when the application in this run demonstrably contradicts the promised outcome.",
@@ -162,7 +161,6 @@ func roleFileTexts() map[string][]string {
 		"roles/designer/skills/sketch-review.md":   {"which DESIGN sections are rewritten in place by the very Task that changes their behavior?", "Does DESIGN avoid pointing to this Goal's design file?", "!which should only point to this Goal's design", "!2026-10-"},
 		"roles/implementer/theora.md":              {"!Phase 1", "!1,000 lines", "!100,000 characters", "!2026-10-"},
 		"roles/implementer/skills/gate-failure.md": {"!174 failed gates", "!2026-10-"},
-		"roles/briefer/skills/explain-stuck.md":    {"!Historical context only", "!gate failures 170", "!2026-10-", "!(Maestro handling)", "조율자 역할이 처리 중 — 이름은 `# Language`의 화면 역할명"},
 		"roles/maestro/agent.md":                   {"governs that Goal until it is done", "the Task's spec", "!TASKS", "!docs/core/TASKS.md", "!2026-10-"},
 		"docs/core/OPERATOR-BRIEF.md": {
 			"펼친 경로를 더해 touches가 50개를 넘을 때만 `core/lang/`을 적는다.", "충돌하면 DESIGN이 우선한다.", "Goal 설계 파일은 그 Goal 결정의 정본으로 done 뒤에도 남는다.",
@@ -301,7 +299,7 @@ func checkDesignerSkillPlacement(t *testing.T) {
 func checkRoleSkillFilesValid(t *testing.T) {
 	t.Parallel()
 	// Literal role directories let affected select this package for new skill files.
-	for _, role := range []string{"briefer", "maestro", "curator", "reviewer", "implementer", "designer"} {
+	for _, role := range []string{"maestro", "curator", "reviewer", "implementer", "designer"} {
 		files, err := filepath.Glob(filepath.Join("..", "..", "roles", role, "skills", "*.md"))
 		if err != nil {
 			t.Fatal(err)

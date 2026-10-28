@@ -11,7 +11,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/almightie0214/igor-theora/core/briefer"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -200,9 +199,17 @@ func consoleCommandPayload(payload string) (consoleCommand, bool) {
 		command.Gate = true
 		argvKey, exitKey = "Argv", "ExitCode"
 	}
+	var argv []*string
 	var exit *int
-	if json.Unmarshal(fields[argvKey], &command.Argv) != nil || command.Argv == nil || json.Unmarshal(fields[exitKey], &exit) != nil || exit == nil {
+	if json.Unmarshal(fields[argvKey], &argv) != nil || argv == nil || json.Unmarshal(fields[exitKey], &exit) != nil || exit == nil {
 		return command, false
+	}
+	command.Argv = make([]string, len(argv))
+	for i, arg := range argv {
+		if arg == nil {
+			return command, false
+		}
+		command.Argv[i] = *arg
 	}
 	command.Exit = *exit
 	if command.Gate {
@@ -485,34 +492,6 @@ func consoleGoalUpdateText(update consoleGoalUpdate) string {
 		return consoleRoleName(code, update.By) + ": " + strings.Join(parts, " · ")
 	}
 	return strings.Join(parts, " · ")
-}
-
-func consoleEventSummary(event store.Event) (string, string) {
-	if update, ok := consoleGoalUpdateEvent(event); ok {
-		return consoleGoalUpdateLabel, consoleGoalUpdateText(update)
-	}
-	var note struct {
-		Maestro string `json:"maestro"`
-		Grant   *struct {
-			By   string         `json:"by"`
-			Over map[string]int `json:"over"`
-		} `json:"line_grant"`
-	}
-	if event.Kind != "note" || json.Unmarshal([]byte(event.Payload), &note) != nil {
-		return briefer.EventSummary(event)
-	}
-	if note.Maestro == "limit reached" {
-		return consoleRoleName(lang.Current(), "maestro"), lang.Text(lang.Current(), "한도 도달")
-	}
-	if note.Grant == nil {
-		return briefer.EventSummary(event)
-	}
-	var parts []string
-	for key, value := range note.Grant.Over {
-		parts = append(parts, fmt.Sprintf("%s +%d", key, value))
-	}
-	sort.Strings(parts)
-	return lang.Text(lang.Current(), "줄 예산 승인"), consoleRoleName(lang.Current(), note.Grant.By) + ": " + strings.Join(parts, ", ")
 }
 
 func consoleEvent(event store.Event) consoleRow {
