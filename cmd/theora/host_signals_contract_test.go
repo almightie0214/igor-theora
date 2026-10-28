@@ -12,7 +12,6 @@ import (
 	"reflect"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -46,11 +45,6 @@ func caseHostShutdown(t *testing.T) {
 					return deps, func() error { return errors.Join(close(), errors.New("project close failed")) }, err
 				}
 			}
-			var elapsed atomic.Int64
-			at := h.clock.Now()
-			if tc.decided {
-				h.replace.now = func() time.Time { return at.Add(time.Duration(elapsed.Load())) }
-			}
 			ctx, cancel := context.WithCancel(contractContext(t))
 			port, _, err := openExecutionPort(ctx, "", []string{"127.0.0.1:0"})
 			designOK(t, err)
@@ -73,7 +67,6 @@ func caseHostShutdown(t *testing.T) {
 				h.replace.project(strings.ToLower(entry.Path)).Ready("next")
 			}
 			if tc.decided {
-				elapsed.Store(int64(3 * time.Minute))
 				h.Wake()
 			} else {
 				hostSendShutdown(t, tc.signal, cancel)
@@ -170,8 +163,8 @@ func checkHostShutdownLog(t *testing.T, rows []map[string]any, root, project, si
 		}
 	}
 	if decided {
-		last = hostLogIndex(t, rows, last, map[string]any{"msg": "switch check", "head": "next", "forced": true, "ready": true, "projects": []any{project}, "verdicts": []any{"safe"}, "error": nil})
-		last = hostLogIndex(t, rows, last, map[string]any{"msg": "switch decided", "head": "next", "forced": true, "projects": []any{project}})
+		last = hostLogIndex(t, rows, last, map[string]any{"msg": "switch check", "head": "next", "ready": true, "projects": []any{project}, "verdicts": []any{"safe"}, "error": nil})
+		last = hostLogIndex(t, rows, last, map[string]any{"msg": "switch decided", "head": "next", "projects": []any{project}})
 	}
 	if !kept {
 		action, path := "seen", ""

@@ -64,7 +64,7 @@ function restartToasts(engine) {
   notices.set(source,{...previous,error:engine.error});return;
  }
  if(previous?.error)closeToast(readKey);
- const r=engine.rebuild, messages={building:t('새 바이너리 빌드 중'),ready:t('빌드 완료. 3분 안에 재시작됩니다.')};
+ const r=engine.rebuild, messages={building:t('새 바이너리 빌드 중'),ready:t('빌드 완료. 안전한 시점에 재시작됩니다.')};
  const message=messages[r?.stage] || (r?.stage==='failed'?t('빌드 실패 · {0} · {1}',r.head.slice(0,8),r.error):'');
  const rebuild='rebuild:'+source, restart='engine-restart:'+source, lifecycle='engine-state:'+source;
  const old=$('toasts').querySelector(`[data-toast-key="${rebuild}"]`);

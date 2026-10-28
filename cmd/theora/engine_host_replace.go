@@ -13,7 +13,7 @@ import (
 
 type hostSwitchEngine interface {
 	LockSwitch()
-	CanSwitch(context.Context, bool) (bool, error)
+	CanSwitch(context.Context) (bool, error)
 	CancelSwitch()
 	UnlockSwitch()
 }
@@ -24,15 +24,14 @@ type hostSwitchProject struct {
 }
 
 type hostReplace struct {
-	logger        *slog.Logger
-	mu            sync.Mutex
-	now           func() time.Time
-	wake          func()
-	source        string
-	head          string
-	pending       bool
-	forcedChecked bool // A deadline-mode decision has started for this pending candidate.
-	since         time.Time
+	logger  *slog.Logger
+	mu      sync.Mutex
+	now     func() time.Time
+	wake    func()
+	source  string
+	head    string
+	pending bool
+	since   time.Time
 }
 
 type hostProjectSwitch struct {
@@ -102,7 +101,7 @@ func (r *hostReplace) offer(head string) {
 	r.head = head
 	if !r.pending {
 		r.since = r.now()
-		r.pending, r.forcedChecked = true, false
+		r.pending = true
 	}
 	if changed {
 		r.logPending()
@@ -149,27 +148,9 @@ func (p hostProjectSwitch) Pending() bool {
 	return r.pending
 }
 
-func (r *hostReplace) deadline() time.Time {
-	at, _ := r.deadlineState()
-	return at
-}
-
-func (r *hostReplace) deadlineState() (time.Time, bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if !r.pending {
-		return time.Time{}, false
-	}
-	return r.since.Add(3 * time.Minute), r.forcedChecked
-}
-
 func (r *hostReplace) decide(ctx context.Context, projects []hostSwitchProject) (ready bool, err error) {
 	r.mu.Lock()
 	pending := r.pending
-	forced := pending && !r.now().Before(r.since.Add(3*time.Minute))
-	if forced {
-		r.forcedChecked = true
-	}
 	r.mu.Unlock()
 	if !pending {
 		return false, nil
@@ -187,18 +168,16 @@ func (r *hostReplace) decide(ctx context.Context, projects []hostSwitchProject) 
 			projects[i].engine.UnlockSwitch()
 		}
 	}()
-	// Ready runs under the project locks; its head must come from the same snapshot.
-	r.mu.Lock()
-	head := r.head
-	r.mu.Unlock()
+	// CanSwitch may collect a successful build and publish a newer Ready head.
 	defer func() {
-		if !ready {
-			r.logCheck(head, forced, paths, verdicts, false, err)
-		}
+		r.mu.Lock()
+		head := r.head
+		r.mu.Unlock()
+		r.logCheck(head, paths, verdicts, ready, err)
 	}()
 	safe := true
 	for _, project := range projects {
-		ok, err := project.engine.CanSwitch(ctx, forced)
+		ok, err := project.engine.CanSwitch(ctx)
 		verdicts = append(verdicts, switchVerdict(ok, err))
 		if err != nil {
 			return false, err
@@ -211,7 +190,6 @@ func (r *hostReplace) decide(ctx context.Context, projects []hostSwitchProject) 
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	r.logCheck(head, forced, paths, verdicts, true, nil)
 	for _, project := range projects {
 		project.engine.CancelSwitch()
 	}
