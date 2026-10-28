@@ -219,7 +219,7 @@ func checkDesignLastPick(t *testing.T) {
 	}
 	checkDesignPick(t, designRead(t, h, "/api/settings")["design_model"], "second")
 	checkDesignPick(t, designRead(t, designFresh(dir, s), address)["chat"].(map[string]any)["model"], "second")
-	telegram, err := s.TelegramChat(ctx, "sandbox", nil, c.now())
+	telegram, err := s.AddDesignChat(ctx, "sandbox", nil, c.now())
 	designOK(t, err)
 	raw, code, err := c.designInputModel(ctx, nil, s, telegram)
 	if err != nil || code != 200 {

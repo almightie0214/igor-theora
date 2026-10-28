@@ -41,15 +41,15 @@ func checkCheckRunReservation(t *testing.T) {
 		t.Fatalf("check task must be created lazily: %v", err)
 	}
 	addSeqGoal(t, s, seqGoal("g", "a"))
-	goal, goalErr := s.GoalBySeq(ctx, 5)
-	task, taskErr := s.TaskBySeq(ctx, 5)
+	goal, goalErr := s.GoalBySeq(ctx, 4)
+	task, taskErr := s.TaskBySeq(ctx, 4)
 	if goalErr != nil || taskErr != nil || goal.ID != "g" || task.GoalID != "g" {
 		t.Fatalf("first human numbers changed: %+v %+v %v %v", goal, task, goalErr, taskErr)
 	}
 	checkCheckRunRepeated(t, s)
 	addSeqGoal(t, s, seqGoal("h", "b"))
-	goal, goalErr = s.GoalBySeq(ctx, 7)
-	task, taskErr = s.TaskBySeq(ctx, 7)
+	goal, goalErr = s.GoalBySeq(ctx, 6)
+	task, taskErr = s.TaskBySeq(ctx, 6)
 	if goalErr != nil || taskErr != nil || goal.ID != "h" || task.GoalID != "h" {
 		t.Fatalf("repeated reservation consumed numbers: %+v %+v %v %v", goal, task, goalErr, taskErr)
 	}
@@ -73,7 +73,7 @@ func checkCheckRunRepeated(t *testing.T, s *Store) {
 		previous = id
 	}
 	task, err := s.Task(ctx, ref)
-	if err != nil || task.Seq != 6 || task.Status != graph.Blocked || !strings.HasPrefix(task.BlockedReason, "closed:") {
+	if err != nil || task.Seq != 5 || task.Status != graph.Blocked || !strings.HasPrefix(task.BlockedReason, "closed:") {
 		t.Fatalf("reserved task: %+v %v", task, err)
 	}
 	goals, err := s.Goals(ctx)

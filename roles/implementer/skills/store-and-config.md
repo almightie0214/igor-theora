@@ -10,6 +10,7 @@ description: Use when the Task adds or changes a SQLite table, column, trigger, 
 3. Do not invent a general migration system. The documented open-time additions, rebuilds, and backfills are listed in DESIGN §5.1. Check that table and the corresponding implementation before changing one; it is not permission to add another exception. For other schema changes, §5 assigns DB-file deletion to the user, not to the implementer. Idempotent `CREATE INDEX IF NOT EXISTS` is normal schema application.
 4. Count `CREATE TABLE` in `schema.sql` for `sqlite_tables`, not the temporary-table rebuild constants. Follow the packet's `# Code size budget` instructions for the proposed schema.
 5. Test with a fresh temporary DB and, for a documented open-time exception, an appropriate old-schema fixture in a temporary directory. Check the durable rows and constraints after open, including the failure path relevant to the Task. Never open, modify, or delete the operational `.theora/data/core.sqlite3` for a test.
+6. `chat_marks`는 단일 TABLE이며 `Open`은 초기·전용 표만 있는 DB·VIEW·TABLE을 같은 immediate transaction에서 판정·이전한다. 전용 `telegram_messages`·`briefings`를 다시 만들지 않는다. 유효 다섯 표식과 실제 대상 `delivery` 출처·메타를 보존하고 전송 행·잘못된 key·출처 불명 턴을 출처로 승격하지 않는다. 이 변경의 owning contract는 `TestNoticeDataChange`다. 직전 지원 판본 검사는 고정한 준비 Open 설치 fixture의 새 연결·일반 쓰기·닫기·최종 재Open을 쓰며 실제 이전 바이너리 실행과 구분한다. 엔진·공유 UI·자동 복귀 대상의 준비 포함 관측은 DB의 중간 판본 선실행 이력과 다른 선행 조건이다 (§5.1–§5.2·§5.5·§15.2·§15.6).
 
 Run the relevant changed tests narrowly and the open contract:
 

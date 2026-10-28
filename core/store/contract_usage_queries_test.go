@@ -231,6 +231,7 @@ func checkUsageAdditionRejectsInvalid(t *testing.T) {
 
 func checkUsageHidesIdleBriefGoal(t *testing.T) {
 	s := newStore(t)
+	noticePastBrief(t, s)
 	ctx := context.Background()
 	wantUsageRows(t, s, "", nil)
 	wantUsageRows(t, s, BriefGoal, []UsageRow{{ID: BriefTask}})

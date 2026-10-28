@@ -417,8 +417,8 @@ const designChatColumns = `c.model,c.kind,c.id,c.title,c.draft,c.draft_revision,
  EXISTS(SELECT 1 FROM design_turns t WHERE t.chat_id=c.id AND t.answer IS NULL AND t.error='' AND t.delivery NOT IN ('cancelled','done','steered')),` + designChatRunning + `,
  COALESCE((SELECT error FROM design_turns t WHERE t.chat_id=c.id ORDER BY t.id DESC LIMIT 1),''),
  COALESCE((SELECT q.id FROM design_turns q WHERE q.chat_id=c.id AND ` + designChoicePending + ` LIMIT 1),0),c.mode,c.folders,c.checkpoint,c.checkpoint_tainted,
- CASE WHEN c.kind='telegram' THEN 0 ELSE (SELECT count(*) FROM design_turns t WHERE t.chat_id=c.id AND t.unread=1 AND t.error='') END,
- CASE WHEN c.kind='telegram' THEN 0 ELSE (SELECT count(*) FROM design_turns t WHERE t.chat_id=c.id AND t.unread=1 AND t.error<>'') END`
+ (SELECT count(*) FROM design_turns t WHERE t.chat_id=c.id AND t.unread=1 AND t.error=''),
+ (SELECT count(*) FROM design_turns t WHERE t.chat_id=c.id AND t.unread=1 AND t.error<>'')`
 
 const designChatPreviewColumns = `,
  COALESCE((SELECT substr(CASE WHEN COALESCE(t.answer,'')<>'' THEN t.answer WHEN t.error<>'' THEN t.error ELSE t.text END,1,1000) FROM design_turns t WHERE t.chat_id=c.id AND t.delivery<>'cancelled' ORDER BY t.id DESC LIMIT 1),''),

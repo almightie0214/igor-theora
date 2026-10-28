@@ -26,7 +26,7 @@ func checkWikiRunReservation(t *testing.T) {
 	addSeqGoal(t, s, seqGoal("g", "a"))
 	checkWikiRunRecords(t, s)
 	task, err := s.Task(ctx, ref)
-	if err != nil || task.Seq != 6 || task.Status != graph.Blocked || !strings.HasPrefix(task.BlockedReason, "closed:") {
+	if err != nil || task.Seq != 5 || task.Status != graph.Blocked || !strings.HasPrefix(task.BlockedReason, "closed:") {
 		t.Fatalf("wiki reservation: %+v %v", task, err)
 	}
 	goals, err := s.Goals(ctx)
@@ -34,7 +34,7 @@ func checkWikiRunReservation(t *testing.T) {
 		t.Fatalf("reserved goal visible: %+v %v", goals, err)
 	}
 	addSeqGoal(t, s, seqGoal("h", "b"))
-	goal, err := s.GoalBySeq(ctx, 7)
+	goal, err := s.GoalBySeq(ctx, 6)
 	if err != nil || goal.ID != "h" {
 		t.Fatalf("wiki reservation consumed extra numbers: %+v %v", goal, err)
 	}

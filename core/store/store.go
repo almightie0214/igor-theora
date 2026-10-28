@@ -70,9 +70,6 @@ func applyOpenSchema(db *sql.DB) (err error) {
 		return err
 	}
 	defer rollback(tx, &err)
-	if _, err = tx.ExecContext(ctx, schema); err != nil {
-		return err
-	}
 	if err = ensureNoticeSchema(ctx, tx); err != nil {
 		return err
 	}

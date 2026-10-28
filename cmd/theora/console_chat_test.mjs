@@ -60,7 +60,7 @@ api=D.create(async path=>path==='/api/design'?{chats:[detail.chat]}:path==='/api
 
 test('unified chat list, profile, draft selection and four menu actions',async()=>{
  await draw();await flush();
- assert.match(root.querySelector('.design-list').textContent,/Telegram/);
+ assert.match(root.querySelector('.design-list').textContent,/한 대화/);
  assert.match(root.querySelector('.design-heading').textContent,/나래/);
  const opener=document.getElementById('design-menu-button'),menu=document.getElementById('design-chat-menu');
  assert.equal(menu.getAttribute('role'),'menu');

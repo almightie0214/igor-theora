@@ -80,10 +80,6 @@ func checkStoreQuotaKeepsLastGoodOnError(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkQuotaRows(t, s, []Quota{{Provider: "claude", ObservedAt: at.Add(3 * time.Minute), Windows: []QuotaWindow{}}, empty})
-	var n int
-	if err := s.db.QueryRow("SELECT count(*) FROM pragma_table_info('telegram_messages')").Scan(&n); err != nil || n != 6 {
-		t.Fatal(n, err)
-	}
 }
 
 func checkQuotaRows(t *testing.T, s *Store, want []Quota) {

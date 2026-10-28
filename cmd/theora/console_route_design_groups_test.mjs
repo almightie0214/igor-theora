@@ -83,12 +83,11 @@ for(const [chat,initial,title,preview] of [[a[0],'<','<방 & 제목>','나: <scr
 assert.equal(row('A',a[6].id).querySelector('.design-chat-status').getAttribute('aria-label'),'답하는 중');
 assert.equal(row('A',a[8].id).querySelector('.unread-count').textContent,'2');
 assert.equal(row('A',a[9].id).querySelector('.design-chat-status').getAttribute('aria-label'),'오류');
-assert.equal(row('B',b[2].id).querySelector('.badge').textContent,'Telegram');
 const tone=link=>link.querySelector('.design-chat-initial').getAttribute('data-tone');
 const tones=links('A').map(tone),otherTone=tone(row('B',b[0].id));
 assert.notEqual(tones[0],otherTone,'the project must affect the tone for the same chat id');
 console.log('PASS project groups: server first-activity order, empty Gamma group, failed Delta only in alert, project-free rows, open/pending/unread exceptions but not a read last-turn error');
-console.log('PASS list rows: escaped titles and previews, mine and answer, blank title, unicode initial, local dates and full time, invalid time, accessible status/count and Telegram');
+console.log('PASS list rows: escaped titles and previews, mine and answer, blank title, unicode initial, local dates and full time, invalid time, accessible status/count');
 
 row('B',b[0].id).querySelector('time').focus();
 a[0].preview='다른 행의 새 글';

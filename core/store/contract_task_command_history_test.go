@@ -29,7 +29,7 @@ func checkTaskCommandHistory(t *testing.T, state string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref, blocking, maestro, key := seedTaskCommandHistory(t, s, state)
+	ref, blocking, maestro := seedTaskCommandHistory(t, s, state)
 	before, err := s.Events(ctx, blocking)
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +46,6 @@ func checkTaskCommandHistory(t *testing.T, state string) {
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatalf("events changed: %v %v", after, err)
 	}
-	checkHistoryTelegram(t, s, key)
 	block := Run{ID: blocking, GoalID: ref.GoalID, TaskID: ref.ID}
 	current, err := s.MaestroHandover(ctx, block)
 	if err != nil || current != 0 {
@@ -149,19 +148,7 @@ func checkHistoryNoticeRead(t *testing.T, s *Store, ref graph.TaskRef, blocking 
 	}
 }
 
-func checkHistoryTelegram(t *testing.T, s *Store, key string) {
-	ctx := context.Background()
-	known, err := s.TelegramMessageKnown(ctx, 42, 17)
-	if err != nil || !known {
-		t.Fatalf("message missing: %v %v", known, err)
-	}
-	known, err = s.HasTelegramMessage(ctx, key)
-	if err != nil || !known {
-		t.Fatalf("key missing: %v %v", known, err)
-	}
-}
-
-func seedTaskCommandHistory(t *testing.T, s *Store, state string) (graph.TaskRef, int64, int64, string) {
+func seedTaskCommandHistory(t *testing.T, s *Store, state string) (graph.TaskRef, int64, int64) {
 	ctx := context.Background()
 	ref, blocking := askedTask(t, s)
 	maestro := endedMaestro(t, s, ref, "succeeded", "", `{"action":"escalate","to":"human","reason":"approve"}`)
@@ -186,9 +173,5 @@ func seedTaskCommandHistory(t *testing.T, s *Store, state string) (graph.TaskRef
 			t.Fatal(err)
 		}
 	}
-	key := fmt.Sprintf("request:%s/%s:%d", ref.GoalID, ref.ID, seq)
-	if err := s.SaveTelegramMessage(ctx, TelegramMessage{Key: key, ChatID: 42, MessageID: 17, Task: ref, SentAt: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
-	return ref, blocking, maestro, key
+	return ref, blocking, maestro
 }
