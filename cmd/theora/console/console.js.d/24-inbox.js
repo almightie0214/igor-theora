@@ -30,7 +30,7 @@ function paintInbox() {
  for(const key of state.inboxHidden)if(!present.has(key))state.inboxHidden.delete(key);
  const shown=all.filter(n=>!state.inboxHidden.has(inboxKey(n.project,n.key)));
  const focus=$('inbox').contains(document.activeElement)?inboxButtonKey(document.activeElement?.closest('[data-action="inbox-dismiss"]')):null;
- const kinds={human_question:t("질문"),needs_input:t("질문"),blocked:V.statusName('blocked'),maestro:t('{0} 결정',V.roleName('maestro')),decision:t('{0} 결정',V.roleName('maestro')),retro:t("자가개선"),landing_check:t("착륙 확인"),design_ready:t("설계 등록"),engine_stopped:t("엔진 정지"),restart_failing:t('엔진 재시작 중'),restart_steady:t('엔진 실행 중'),release:'release',auth_paused:t("계정"),push_failed:t("전송 실패")};
+ const kinds={model_cycle:t('모델 첫 순환'),human_question:t("질문"),needs_input:t("질문"),blocked:V.statusName('blocked'),maestro:t('{0} 결정',V.roleName('maestro')),decision:t('{0} 결정',V.roleName('maestro')),retro:t("자가개선"),landing_check:t("착륙 확인"),design_ready:t("설계 등록"),engine_stopped:t("엔진 정지"),restart_failing:t('엔진 재시작 중'),restart_steady:t('엔진 실행 중'),release:'release',auth_paused:t("계정"),push_failed:t("전송 실패")};
  const setup=setupInbox(),count=shown.length+(setup?1:0);
  $('inbox-count').textContent=count;$('inbox-count').hidden=count===0;
  const items=shown.map(n=>{
@@ -39,10 +39,11 @@ function paintInbox() {
   const title=n.task&&!['handover','landing_check'].includes(n.kind)?V.esc(V.taskLabel(task||{...n,id:n.task,title:n.task_title||inboxTitle(n)})):V.esc(inboxTitle(n));
   const message=String(n.text||''),body=V.esc(n.kind==='human_question'?[message,n.instruction,n.reason].filter(Boolean).join('\n'):n.kind==='landing_check'?message:message.split('\n').slice(0,2).join('\n'));
   const line=`<div class="inbox-line">${project}<span class="inbox-kind">${n.kind==='handover'?V.esc(t('{0} 분석',n.assistant_name)):n.kind==='decision'?V.esc(inboxTitle(n)):kinds[n.kind]||V.esc(n.kind)}</span><strong data-user class="inbox-title">${title}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>`;
-  const text=line+(body?`<span data-user class="inbox-body">${body}</span>`:'');
+  const text=line+(body?`<span ${n.kind==='model_cycle'?'':'data-user'} class="inbox-body">${body}</span>`:'');
   if (n.kind==='design_ready') return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}" ${source}>${text}</button>`+V.actionButton(t("등록"),'design-register',`data-chat="${n.chat}" data-goal="${V.esc(n.goal)}" data-revision="${n.revision}" ${source}`);
   if (n.kind==='handover') return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}" ${source}>${text}</button>`;
   if (n.kind==='retro') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}" ${source}>${text}</button>`;
+  if (n.kind==='model_cycle') return `<button class="inbox-item" data-action="cycle-open" data-task="${V.esc(n.goal+'/'+n.task)}" data-run="${n.run}" ${source}>${text}</button>`;
   if (n.task) {
    const grant=task?.status==='blocked'&&['budget_exhausted: ','line_budget: '].some(prefix=>(task.blocked_reason||'').startsWith(prefix));
    return `<button class="inbox-item" data-task="${V.esc(n.goal+'/'+n.task)}" ${source}>${text}</button>`+(grant?V.actionButton(t("예산 승인"),'grant',`data-grant-ref="${V.esc(n.goal+'/'+n.task)}" ${source}`):'');
@@ -70,6 +71,12 @@ function dismissInbox(selected,button) {
  });
 }
 posted('hosting-check',{send:()=>post('/engine/wake',{}),refresh:false});
+onAction('cycle-open', async button=>{
+ showInbox(false);
+ const url=new URL(taskAddress(button.dataset.source+'/'+button.dataset.task),location.href);
+ url.searchParams.set('run',button.dataset.run);
+ await navigate(url.pathname+url.search);
+});
 onAction('design-open', async button=>{showInbox(false);await navigate('/design/'+button.dataset.chat+'?source='+encodeURIComponent(button.dataset.source));});
 onAction('inbox-dismiss', button=>dismissInbox([button],button));
 onAction('inbox-dismiss-all', button=>dismissInbox([...$('inbox').querySelectorAll('[data-action="inbox-dismiss"]')],button));

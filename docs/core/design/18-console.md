@@ -41,6 +41,8 @@ Push GET·POST와 VAPID의 앱 origin은 공통 Host·Funnel 검사 뒤 포트 �
 
 공용 `consoleTasks`는 `ConsoleTasks`가 같은 SELECT에서 읽은 lifecycle 상태와 `UpdatedAt`만 결합하며 독립 시각 조회를 하지 않는다. 같은 Task 집합에서 Goal의 전체 상태·개수와 이력 요약을 만들고, 프로젝트·시작 프로젝트 이력의 자식 행·Task별 보기·상세·보드에도 각 Task의 같은 상태/시각 쌍을 전한다. 표시용 run 상태 덧씌우기는 이 lifecycle 연결을 바꾸지 않는다. 다른 run·event·등록 목록까지 하나의 snapshot으로 묶지는 않으며 실행 제어의 기존 세대 검사는 별개다.
 
+받은편지함의 첫 모델 순환 안내는 저장된 `model_cycle` note만 읽어 `kind=model_cycle`, `key=model-cycle:<원천 events.seq>`로 전달한다. 출처·Task·발생 시각과 과거형 정보 안내를 보이고 해당 출처의 Task 작업 기록으로 이동하며, 답·승인·예산 동작을 붙이지 않는다. 완료 뒤에도 사건은 남고 숨김·재시작·언어·제목 변경은 같은 key를 유지한다. 이 조회가 모델을 회전하거나 첫 순환 사건을 생산하지 않는다 (§19.2–§19.3).
+
 브라우저의 Task 키는 프로젝트/Goal/Task, Goal·접힘·그래프 캐시 키는 프로젝트/Goal이다. 그래프는 출처별로 계산하고 프로젝트 사이 간선을 만들지 않는다. 목록의 `project`와 상세의 `source`는 별개이며 URL이 검색·보기·페이지·정렬·상세 출처의 기준이다.
 
 #### 변경 전달
