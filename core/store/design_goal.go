@@ -109,29 +109,21 @@ func startDesignTasks(ctx context.Context, tx *sql.Tx, goal string, before map[s
 	if err != nil {
 		return false, err
 	}
-	chosen := make(map[string]bool)
-	var refs []graph.TaskRef
+	var targets []string
 	for _, task := range tasks {
 		if task.GoalID != goal {
 			continue
 		}
-		if _, exists := before[task.ID]; exists {
-			continue
-		}
-		scope, err := graph.ExecutionScope(tasks, edges, "task", goal+"/"+task.ID, true)
-		if err != nil {
-			return false, err
-		}
-		for _, ref := range scope {
-			key := ref.GoalID + "/" + ref.ID
-			if !chosen[key] {
-				chosen[key] = true
-				refs = append(refs, ref)
-			}
+		if _, exists := before[task.ID]; !exists {
+			targets = append(targets, goal+"/"+task.ID)
 		}
 	}
-	if len(refs) == 0 {
+	if len(targets) == 0 {
 		return false, nil
+	}
+	refs, err := graph.ExecutionScope(tasks, edges, "tasks", targets, true)
+	if err != nil {
+		return false, err
 	}
 	if _, err := lockExecutionRequest(ctx, tx, generation); err != nil {
 		return false, err

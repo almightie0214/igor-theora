@@ -48,7 +48,17 @@ func consoleExecutionDecode(data []byte) (consoleExecutionInput, error) {
 	if err := consoleExecutionAction(input); err != nil {
 		return input, err
 	}
-	_, err := graph.ExecutionScope(nil, nil, input.Scope, *input.Target, false)
+	targets := []string{*input.Target}
+	switch input.Scope {
+	case "project":
+		if *input.Target == "" {
+			targets = nil
+		}
+	case "goal", "task":
+	default:
+		return input, errors.New("invalid execution scope")
+	}
+	_, err := graph.ExecutionScope(nil, nil, input.Scope, targets, false)
 	if errors.Is(err, graph.ErrExecutionTargetUnknown) {
 		err = nil // Existence is checked in the destination transaction.
 	}

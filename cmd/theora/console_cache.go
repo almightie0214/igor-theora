@@ -2,13 +2,32 @@ package main
 
 import (
 	"context"
+	"errors"
 	"math"
 	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func (c *consoleControl) cacheMinutes(data []byte, target consoleTarget) (consoleRow, int, error) {
+	var input struct {
+		ChatMinutes int `json:"chat_minutes"`
+	}
+	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	if input.ChatMinutes < 1 || input.ChatMinutes > 60 {
+		return nil, 400, errors.New("chat_minutes must be an integer from 1 to 60")
+	}
+	if err := config.SaveChatMinutes(settingsPath(), input.ChatMinutes); err != nil {
+		return nil, 500, err
+	}
+	c.wakeEngine(c.home, target.Wake)
+	return consoleRow{"chat_minutes": input.ChatMinutes}, 200, nil
+}
 
 // Since is the earliest model-statistics run, not the period start, so an empty window still differs from no records.
 func consoleCacheAPI(ctx context.Context, s *store.Store, raw string) (consoleRow, error) {
