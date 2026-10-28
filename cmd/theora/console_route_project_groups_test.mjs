@@ -124,13 +124,13 @@ try {
  assert.ok(!betaStart.hasAttribute('disabled'));assert.notEqual(betaStart.getAttribute('aria-busy'),'true');
  await push();assert.notEqual(one('[data-group-action="B|pending"]').getAttribute('aria-busy'),'true','SSE spread the Alpha lock to Beta');
  assert.ok(release,'the first Alpha request never reached the execution boundary');release();await flush();
- assert.deepEqual(posts.map(({source,body})=>[source,body.project,body.scope,body.action,body.target]),[
-  ['A','A','task','start','g/wait'],['A','A','task','start','g/later']
+ assert.deepEqual(posts.map(({source,body})=>[source,body.project,body.scope,body.action,body.targets]),[
+  ['A','A','tasks','start',['g/wait','g/later']]
  ]);
  assert.match($('board-result').textContent,/시작 2개 중 접수 2/);
  assert.notEqual(one('[data-group-action="B|pending"]').getAttribute('aria-busy'),'true');
 } finally {globalThis.fetch=originalFetch;}
-console.log('PASS project grouping: Alpha pending confirmation and serialized task-only writes exclude Beta; Beta remains available during Alpha requests');
+console.log('PASS project grouping: Alpha pending confirmation and one atomic task-list write exclude Beta; Beta remains available during Alpha requests');
 
 {
  const savedRows=structuredClone(rows),savedGoals=structuredClone(goals);
