@@ -335,9 +335,17 @@ func (e *Engine) switchDependencies(ctx context.Context, tasks []graph.Task, edg
 		if task.Status != graph.Done || !task.SwitchOnMerge {
 			continue
 		}
-		included, err := e.deps.Git.IsAncestor(ctx, task.MergedCommit, e.state.BinaryRevision)
-		if err != nil {
-			return nil, err
+		key := "build-dependency:" + task.GoalID + "/" + task.ID
+		included := false
+		if e.retryReady(key) {
+			var err error
+			included, err = e.deps.Git.IsAncestor(ctx, task.MergedCommit, e.state.BinaryRevision)
+			if err != nil {
+				e.retryLater(key)
+				if err := e.buildWarning(ctx, task.MergedCommit, err); err != nil {
+					return nil, err
+				}
+			}
 		}
 		if !included {
 			blocked[taskKey{edge.GoalID, edge.To}] = true
