@@ -176,7 +176,7 @@ type Slots interface {
 	Give(int)
 }
 
-// The host owns the wait deadline and the all-project switch decision.
+// The host owns the pending candidate and the all-project switch decision.
 type Switch interface {
 	BuildEnabled() bool
 	Ready(string)

@@ -36,6 +36,10 @@ func caseRebuildSkip(t *testing.T) {
 	} {
 		t.Run(input.name, func(t *testing.T) {
 			c, failed := rebuildSkipHistory(t, input.format, input.movement)
+			f := newFixture(t, oneTask(), nil)
+			head, err := c.git.RemoteHead(c.ctx, "fixture", "main")
+			c.must(err)
+			recordBuildGoal(f, head)
 			skip, baseline := input.skip, c.base
 			if skip == "head" {
 				skip, baseline = failed, failed
@@ -44,7 +48,7 @@ func caseRebuildSkip(t *testing.T) {
 			}
 			t.Setenv("THEORA_REBUILD_SKIP", skip)
 			log := &testLog{}
-			e := New(Deps{Git: c.git, Branch: "main", ProjectPath: c.dir, BinaryPath: filepath.Join(t.TempDir(), "theora"), Clock: newClock(),
+			e := New(Deps{Store: f.db, Git: c.git, Branch: "main", ProjectPath: c.dir, BinaryPath: filepath.Join(t.TempDir(), "theora"), Clock: newClock(),
 				Revision: func() string { return c.base }, Logger: slog.New(slog.NewJSONHandler(log, nil)),
 				BuildCommand: func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
 					return gate.CommandResult{}, errors.New("fixture build finished")
@@ -111,7 +115,9 @@ func rebuildSkipHistory(t *testing.T, format, movement string) (*gitContract, st
 }
 
 func commitBuildFile(f *fixture, path, body string) {
-	f.moveMain(f.commit(map[string]string{path: body}))
+	head := f.commit(map[string]string{path: body})
+	f.moveMain(head)
+	recordBuildGoal(f, head)
 }
 
 func awaitBuild(f *fixture, job *buildJob) {

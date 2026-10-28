@@ -45,6 +45,7 @@ func caseRebuildGitRetry(t *testing.T) {
 			}
 			next := f.commit(map[string]string{"docs/change.md": "documentation\n"})
 			f.moveMain(next)
+			recordBuildGoal(f, next)
 			g := &rebuildReadGit{Git: f.git, method: method, err: errors.New("git read failed")}
 			f.e.deps.Git = g
 			f.tick()

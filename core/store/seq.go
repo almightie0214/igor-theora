@@ -25,6 +25,7 @@ func ensureDisplayColumns(db *sql.DB) error {
 		{"runs", "progress", "TEXT"},
 		{"tasks", "brief", "TEXT NOT NULL DEFAULT ''"},
 		{"tasks", "checks", "TEXT NOT NULL DEFAULT '[]'"},
+		{"tasks", "switch_on_merge", "INTEGER NOT NULL DEFAULT 0 CHECK (switch_on_merge IN (0,1))"},
 		{"quotas", "credit_state", "TEXT NOT NULL DEFAULT ''"},
 		{"design_turns", "notice", "TEXT NOT NULL DEFAULT ''"},
 		{"design_turns", "kind", "TEXT NOT NULL DEFAULT ''"},

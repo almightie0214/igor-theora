@@ -64,6 +64,7 @@ func caseGoalShowPrintsCard(t *testing.T) {
 	}
 	t.Run("defect_of", func(t *testing.T) { caseGoalShowDefectOf(t, dir, s) })
 	t.Run("TaskChecks", func(t *testing.T) { caseGoalShowTaskChecks(t, dir, s) })
+	t.Run("SwitchOnMerge", func(t *testing.T) { caseGoalShowTaskSwitch(t, dir, s) })
 }
 
 func checkShownGoal(t *testing.T, s *store.Store, stored graph.Goal, output string) {
@@ -165,12 +166,15 @@ func caseGoalShowTaskChecks(t *testing.T, dir string, s *store.Store) {
 }
 
 func checkShownTask(t *testing.T, task, row graph.Task, wire map[string]json.RawMessage, wantDeps []string) {
-	if !reflect.DeepEqual([]any{task.ID, task.Title, task.Spec, task.Touches, task.Allowed, task.Checks}, []any{row.ID, row.Title, row.Spec, row.Touches, row.Allowed, row.Checks}) {
+	if !reflect.DeepEqual([]any{task.ID, task.Title, task.Spec, task.Touches, task.Allowed, task.Checks, task.SwitchOnMerge}, []any{row.ID, row.Title, row.Spec, row.Touches, row.Allowed, row.Checks, row.SwitchOnMerge}) {
 		t.Fatal("Task fields or seq order changed", task, row)
 	}
 	var deps []string
 	if err := json.Unmarshal(wire["deps"], &deps); err != nil || !reflect.DeepEqual(deps, wantDeps) {
 		t.Fatal("wrong dependencies", task.ID, deps, err)
+	}
+	if raw := wire["switch_on_merge"]; (raw != nil) != row.SwitchOnMerge || raw != nil && string(raw) != "true" {
+		t.Fatal("optional switch_on_merge changed", wire, row)
 	}
 	var gotBrief, wantBrief any
 	if row.Brief != "" {
@@ -183,6 +187,35 @@ func checkShownTask(t *testing.T, task, row graph.Task, wire map[string]json.Raw
 	}
 	if !reflect.DeepEqual(gotBrief, wantBrief) || (wire["brief"] != nil) != (row.Brief != "") || (wire["allowed"] != nil) != (len(row.Allowed) > 0) || (wire["checks"] != nil) != (len(row.Checks) > 0) {
 		t.Fatal("optional Task fields changed", wire, row)
+	}
+}
+
+func caseGoalShowTaskSwitch(t *testing.T, dir string, s *store.Store) {
+	for _, value := range []bool{true, false} {
+		patch, err := json.Marshal(map[string]any{"id": "g", "update": []any{map[string]any{"id": "z", "switch_on_merge": value}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.UpdateGoal(contractContext(t), patch, "human"); err != nil {
+			t.Fatal(err)
+		}
+		before := projectDBImage(t, dir)
+		code, out, stderr := invoke(t, dir, "goal", "show", "g")
+		if code != 0 || stderr != "" {
+			t.Fatal("show switch_on_merge", code, out, stderr)
+		}
+		goal, err := s.Goal(contractContext(t), "g")
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkShownGoal(t, s, goal, out)
+		_, tasks, _, err := graph.ParseGoalSpec([]byte(out))
+		if err != nil || tasks[0].ID != "z" || tasks[0].SwitchOnMerge != value {
+			t.Fatal("switch_on_merge did not round trip", tasks, err)
+		}
+		if after := projectDBImage(t, dir); before != after {
+			t.Fatal("goal show switch_on_merge changed database", before, after)
+		}
 	}
 }
 

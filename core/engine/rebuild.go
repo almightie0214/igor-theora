@@ -12,6 +12,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 // ErrRestartInto requests a binary switch after Run has stopped its workers.
@@ -262,14 +263,87 @@ func (e *Engine) checkBuildHead(ctx context.Context) (bool, error) {
 	if !ok {
 		return false, nil
 	}
-	if head == e.buildHead {
+	if head == e.buildTried {
 		return true, nil
 	}
 	older, diverged, err := e.rejectOlderHead(ctx, head)
 	if err != nil || older {
 		return false, err
 	}
+	changed, err := e.unbuiltSwitch(ctx, head)
+	if err != nil {
+		e.retryLater("build")
+		return false, e.buildWarning(ctx, head, err)
+	}
+	e.buildHead = head
+	if !changed {
+		return true, nil
+	}
 	return e.startBuild(ctx, head, diverged)
+}
+
+// Completion can change without moving head; only build attempts consume a switch point.
+func (e *Engine) unbuiltSwitch(ctx context.Context, head string) (bool, error) {
+	tasks, _, err := e.graph(ctx)
+	if err != nil {
+		return false, err
+	}
+	goals := make(map[string][]graph.Task)
+	for _, task := range tasks {
+		goals[task.GoalID] = append(goals[task.GoalID], task)
+	}
+	done := make(map[string]bool, len(goals))
+	for id, part := range goals {
+		done[id] = graph.GoalStatus(part) == "done"
+	}
+	for _, task := range tasks {
+		if task.Status != graph.Done || task.Compare != "" || task.MergedCommit == "" || (!done[task.GoalID] && !task.SwitchOnMerge) {
+			continue
+		}
+		changed, err := e.switchCommit(ctx, task.MergedCommit, head)
+		if err != nil || changed {
+			return changed, err
+		}
+	}
+	return false, nil
+}
+
+func (e *Engine) switchCommit(ctx context.Context, commit, head string) (bool, error) {
+	included, err := e.deps.Git.IsAncestor(ctx, commit, head)
+	if err != nil || !included {
+		return false, err
+	}
+	tried, err := e.deps.Git.IsAncestor(ctx, commit, e.buildTried)
+	if err != nil || tried {
+		return false, err
+	}
+	return e.deps.Git.BuildChanged(ctx, e.buildTried, commit)
+}
+
+// A dependency promises execution by the new binary, not merely a completed build.
+func (e *Engine) switchDependencies(ctx context.Context, tasks []graph.Task, edges []graph.Edge) (map[taskKey]bool, error) {
+	blocked := make(map[taskKey]bool)
+	if e.deps.Switch != nil && !e.deps.Switch.BuildEnabled() || e.buildChecked && !e.buildOn {
+		return blocked, nil
+	}
+	before := make(map[taskKey]graph.Task, len(tasks))
+	for _, task := range tasks {
+		before[taskKey{task.GoalID, task.ID}] = task
+	}
+	for _, edge := range edges {
+		task := before[taskKey{edge.SourceGoal(), edge.From}]
+		if task.Status != graph.Done || !task.SwitchOnMerge {
+			continue
+		}
+		included, err := e.deps.Git.IsAncestor(ctx, task.MergedCommit, e.state.BinaryRevision)
+		if err != nil {
+			return nil, err
+		}
+		if !included {
+			blocked[taskKey{edge.GoalID, edge.To}] = true
+		}
+	}
+	return blocked, nil
 }
 
 func (e *Engine) judgmentHead(ctx context.Context) (string, bool, error) {
@@ -303,16 +377,6 @@ func (e *Engine) rejectOlderHead(ctx context.Context, head string) (bool, bool, 
 }
 
 func (e *Engine) startBuild(ctx context.Context, head string, diverged bool) (bool, error) {
-	changed, err := e.deps.Git.BuildChanged(ctx, e.buildTried, head)
-	if err != nil {
-		// Keep operating, but an unknown diff cannot permit a switch.
-		e.retryLater("build")
-		return false, e.buildWarning(ctx, head, err)
-	}
-	e.buildHead = head
-	if !changed {
-		return true, nil
-	}
 	if diverged {
 		e.deps.Logger.Info("rebuild from diverged revision", "head", head, "revision", e.buildTried)
 	}

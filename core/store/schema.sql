@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   touches TEXT NOT NULL DEFAULT '[]',
   allowed TEXT NOT NULL DEFAULT '[]',
   checks TEXT NOT NULL DEFAULT '[]',
+  switch_on_merge INTEGER NOT NULL DEFAULT 0 CHECK (switch_on_merge IN (0,1)),
   compare TEXT NOT NULL DEFAULT '',
   reverts TEXT NOT NULL DEFAULT '',
   execution_selected INTEGER NOT NULL DEFAULT 0 CHECK (execution_selected IN (0,1)),

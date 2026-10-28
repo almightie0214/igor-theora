@@ -292,6 +292,7 @@ func compareCard(plan comparePlan, data []byte, originals []graph.Task, bases []
 		tasks[i].Spec, tasks[i].Touches, tasks[i].Allowed = original.Spec, original.Touches, original.Allowed
 		tasks[i].Brief, tasks[i].BriefSet, tasks[i].AllowedSet = original.Brief, original.BriefSet, original.AllowedSet
 		tasks[i].Checks, tasks[i].ChecksRaw, tasks[i].Reverts = original.Checks, original.ChecksRaw, original.Reverts
+		tasks[i].SwitchOnMerge = original.SwitchOnMerge
 	}
 	return goal, tasks, edges, nil
 }
