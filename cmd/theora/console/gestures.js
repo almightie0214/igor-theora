@@ -1,0 +1,39 @@
+export const actions=Object.freeze(['back','forward','top','bottom']);
+
+export function normalizeSequence(value) {
+ if(typeof value!=='string')throw new TypeError('invalid sequence');
+ const sequence=value.replace(/\s/g,'').replace(/[lrud]/g,c=>c.toUpperCase()).replace(/[←→↑↓]/g,c=>({'←':'L','→':'R','↑':'U','↓':'D'}[c]));
+ if(!/^[LRUD]+$/.test(sequence))throw new TypeError('invalid sequence');
+ return sequence.replace(/([LRUD])\1+/g,'$1');
+}
+
+export function validatePreferences(value) {
+ if(!value || typeof value!=='object' || Array.isArray(value) || typeof value.enabled!=='boolean')throw new TypeError('invalid enabled');
+ if(!Array.isArray(value.bindings))throw new TypeError('invalid bindings');
+ const seen=new Set();
+ const bindings=Array.from(value.bindings,binding=>{
+  if(!binding || typeof binding!=='object' || Array.isArray(binding))throw new TypeError('invalid binding');
+  const sequence=normalizeSequence(binding.sequence);
+  if(seen.has(sequence))throw new TypeError('duplicate sequence');
+  if(!actions.includes(binding.action))throw new TypeError('invalid action');
+  seen.add(sequence);
+  return {sequence,action:binding.action};
+ });
+ return {enabled:value.enabled,bindings};
+}
+
+export function createPreferences({appWindow,storage}) {
+ const key=appWindow?'theora.gestures.app':'theora.gestures.browser';
+ let current={enabled:true,bindings:actions.map((action,index)=>({sequence:'LRUD'[index],action}))},readError=null;
+ try {
+  const saved=storage().getItem(key);
+  if(saved!=null)current=validatePreferences(JSON.parse(saved));
+ }catch(error){readError=error;}
+ const read=()=>({enabled:current.enabled,bindings:current.bindings.map(binding=>({...binding}))});
+ return {
+  readError,
+  read,
+  apply(value){current=validatePreferences(value);return read();},
+  save(){storage().setItem(key,JSON.stringify(current));}
+ };
+}
