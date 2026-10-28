@@ -66,7 +66,7 @@ func (e *Engine) stopContinued(ctx context.Context) error {
 
 // Only after the worker has joined its stage work; never change selection or generation here, because a start during shutdown belongs to the next job.
 func (e *Engine) stoppedResult(parent context.Context, j *job, out *outcome) error {
-	if !j.userStop || out.err != nil || out.event.Failure != graph.Interrupted {
+	if !j.userStop || out.err != nil || (out.event.Failure != graph.Interrupted && out.event.Kind != graph.AnswerWaitExpired) {
 		return nil
 	}
 	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)

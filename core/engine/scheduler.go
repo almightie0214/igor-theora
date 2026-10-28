@@ -418,6 +418,9 @@ func (e *Engine) collect(ctx context.Context) error {
 }
 
 func (e *Engine) applyCompleted(ctx context.Context, task graph.Task, result outcome) error {
+	if result.event.Kind == graph.AnswerWaitExpired {
+		return e.applyAnswerWait(ctx, task)
+	}
 	if result.event.Kind == graph.AttemptMerged || result.event.Kind == graph.ReviewPassed {
 		stage := "merge"
 		if result.event.Kind == graph.ReviewPassed {

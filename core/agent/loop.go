@@ -166,6 +166,9 @@ func prepareSpec(s Spec) (Spec, error) {
 }
 
 func finishSpec(s Spec) Spec {
+	if s.WaitAnswer == nil || s.Lane {
+		s.Without = append(s.Without, "wait_answer")
+	}
 	s.Instructions += languageSection()
 	if (s.Role == "implementer" || s.Role == "reviewer") && s.Lessons != "" {
 		s.Instructions += "\n\n" + s.Lessons
@@ -541,6 +544,9 @@ func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, str
 }
 
 func (l *loop) implementerCall(ctx context.Context, call codex.Item) (bool, string, error) {
+	if call.Name == "wait_answer" {
+		return l.waitAnswer(ctx, call)
+	}
 	if call.Name == "delegate" {
 		if l.spec.Delegate == nil {
 			l.denials++

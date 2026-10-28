@@ -197,7 +197,7 @@ func (e *Engine) waitingRuns() []int64 {
 func (e *Engine) canSwitchAttempt(ctx context.Context, j *job) (bool, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if j.held {
+	if j.held || j.answerWaiting {
 		return true, nil
 	}
 	run := j.last

@@ -14,6 +14,7 @@ type control struct {
 	scope     map[taskKey]bool
 	live      map[taskKey]bool
 	continued map[taskKey]bool
+	answers   map[taskKey]int64
 }
 
 func (c control) allows(r graph.TaskRef) bool {

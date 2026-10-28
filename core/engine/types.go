@@ -243,15 +243,16 @@ type outcome struct {
 	err   error
 }
 type job struct {
-	task        graph.Task
-	cancel      context.CancelFunc
-	done        chan outcome
-	mu          sync.Mutex
-	last        attemptRun
-	runSettings *Settings // guarded by mu; fixed when the model stage opens
-	switching   bool      // guarded by mu and the engine's stageMu
-	held        bool      // guarded by mu and the engine's stageMu
-	userStop    bool      // set under stageMu and mu; scheduler reads under Engine.mu
+	task          graph.Task
+	cancel        context.CancelFunc
+	done          chan outcome
+	mu            sync.Mutex
+	last          attemptRun
+	runSettings   *Settings // guarded by mu; fixed when the model stage opens
+	switching     bool      // guarded by mu and the engine's stageMu
+	held          bool      // guarded by mu and the engine's stageMu
+	answerWaiting bool      // durable wait, guarded by mu and stageMu
+	userStop      bool      // set under stageMu and mu; scheduler reads under Engine.mu
 }
 
 // Kept after close, until the worker opens its next run.
@@ -292,6 +293,8 @@ type Engine struct {
 	designers               map[int64]*backgroundJob
 	chatCacheMu             sync.Mutex // joins from chat jobs must not take the tick mutex
 	chatCaches              map[int64]*chatCacheWorker
+	answerMu                sync.Mutex // input wake broadcasting, independent of scheduler consumption
+	answerChanged           chan struct{}
 	taskCacheMu             sync.Mutex // worker map and post-open implement joins
 	taskCaches              map[taskKey]*taskCacheWorker
 	retro                   *backgroundJob
@@ -384,7 +387,7 @@ func New(deps Deps) *Engine {
 	if deps.ApprovedCommand == nil {
 		deps.ApprovedCommand = gate.RunCommand
 	}
-	return &Engine{deps: deps, lockLessons: codex.LockFile, settingsChanged: make(chan struct{}), wake: make(chan struct{}, 1), curateDue: make(chan struct{}, 1), switchPending: make(chan struct{}), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
+	return &Engine{deps: deps, lockLessons: codex.LockFile, settingsChanged: make(chan struct{}), wake: make(chan struct{}, 1), answerChanged: make(chan struct{}), curateDue: make(chan struct{}, 1), switchPending: make(chan struct{}), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
 		state: runState{HostState: HostState{BinaryRevision: deps.Revision(), ColdDone: deps.ColdDone}}}
 }
 

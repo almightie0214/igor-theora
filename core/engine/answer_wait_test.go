@@ -1,0 +1,359 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+func TestHumanAnswerWait(t *testing.T) {
+	t.Parallel()
+	t.Run("expiry and answer dispatch", checkHumanExpiry)
+	t.Run("answer before deadline", checkHumanEarlyAnswer)
+	t.Run("reviewer has no human deadline", checkHumanReviewer)
+	t.Run("missing request is a tool error", checkHumanNoRequest)
+	t.Run("answer admission", checkHumanAdmission)
+}
+
+type answerClock struct {
+	*testClock
+	entered chan time.Duration
+}
+
+func (c answerClock) WithTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	child, cancel := c.testClock.WithTimeout(ctx, d)
+	if d > time.Minute && d <= 20*time.Minute {
+		c.entered <- d
+	}
+	return child, cancel
+}
+
+func humanWaitFixture(t *testing.T) (*fixture, <-chan time.Duration) {
+	f := newFixture(t, oneTask(), nil)
+	entered := make(chan time.Duration, 10)
+	f.e.deps.Clock = answerClock{f.clock, entered}
+	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			if err := seedHumanQuestion(f, req.RunID); err != nil {
+				return codex.Response{}, err
+			}
+			return response(toolCall("wait_answer", map[string]any{})), nil
+		}
+		requireText(t, requestText(req), "사람의 답", "human_answer")
+		return writeSubmit("t1.txt", "answered"), nil
+	})
+	return f, entered
+}
+
+// The question producer is prepared separately; use its durable advisor result boundary.
+func seedHumanQuestion(f *fixture, runID string) error {
+	id, err := strconv.ParseInt(runID, 10, 64)
+	if err != nil {
+		return err
+	}
+	body := `{"advisor_question":"사람만 정할 수 있는 결정"}`
+	if err := f.db.AppendEvent(f.ctx, id, "note", body, f.clock.Now()); err != nil {
+		return err
+	}
+	events, err := f.db.Events(f.ctx, id)
+	if err != nil {
+		return err
+	}
+	source := events[len(events)-1].Seq
+	child, err := f.db.StartAdvisor(f.ctx, id, source, "question", body, f.clock.Now())
+	if err != nil {
+		return err
+	}
+	result, _ := json.Marshal(map[string]any{"request_id": source, "verdict": "human", "summary": "사람 판단", "instruction": "결정을 알려주세요", "reason": "사람 권한"})
+	return f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", string(result), store.Usage{}, f.clock.Now())
+}
+
+func humanAnswer(t *testing.T, f *fixture, task string) {
+	wait, err := f.db.TaskAnswerWait(f.ctx, ref(f.task(task)))
+	if err != nil || wait.ID == 0 {
+		t.Fatal("missing wait", wait, err)
+	}
+	scopeSQL(t, f, fmt.Sprintf(`INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_question) VALUES('g1','%s','human_answer','사람의 답','%s',%d)`, task, f.clock.Now().Format(time.RFC3339Nano), wait.ID))
+	f.e.Wake()
+}
+
+func checkHumanExpiry(t *testing.T) {
+	f, entered := humanWaitFixture(t)
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	j := f.e.active[taskKey{"g1", "t1"}]
+	f.clock.advance(19 * time.Minute)
+	f.tick()
+	if f.task("t1").Status != graph.Running || f.e.active[taskKey{"g1", "t1"}] != j {
+		t.Fatal("released before deadline")
+	}
+	f.clock.advance(time.Minute)
+	awaitAttempt(f, j)
+	f.tick()
+	if task := f.task("t1"); task.Status != graph.Paused || task.PauseReason != graph.AnswerWait || task.Attempt != 1 {
+		t.Fatal("expiry consumed attempt or failed to pause", task)
+	}
+	if len(runsAt(f.runs("t1"), "capture")) != 0 || f.provider.count("t1/implementer") != 1 {
+		t.Fatal("expired wait submitted or reissued model request")
+	}
+	for i := 0; i < 3; i++ {
+		f.tick()
+	}
+	if f.e.active[taskKey{"g1", "t1"}] != nil {
+		t.Fatal("unanswered wait restarted")
+	}
+	humanAnswer(t, f, "t1")
+	f.done()
+	if f.task("t1").Attempt != 1 || len(runsAt(f.runs("t1"), "prepare")) != 1 || f.provider.count("t1/implementer") != 2 {
+		t.Fatal("answer did not continue exactly once", f.runs("t1"))
+	}
+}
+
+func checkHumanEarlyAnswer(t *testing.T) {
+	f, entered := humanWaitFixture(t)
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	humanAnswer(t, f, "t1")
+	f.done()
+	if len(runsAt(f.runs("t1"), "implement")) != 1 {
+		t.Fatal("answer before deadline released slot", f.runs("t1"))
+	}
+}
+
+func checkHumanReviewer(t *testing.T) {
+	for _, input := range []bool{false, true} {
+		t.Run(fmt.Sprint(input), func(t *testing.T) { checkHumanReviewerCase(t, input) })
+	}
+}
+
+func checkHumanReviewerCase(t *testing.T, input bool) {
+	f, a, spec, q := advisorFixture(t)
+	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
+	request := advisorSource(t, f, a, "question", "検討")
+	entered, release := make(chan struct{}), make(chan struct{})
+	f.provider.set("t1/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		close(entered)
+		select {
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		case <-release:
+			return advisorReply(request.ID, "answer"), nil
+		}
+	})
+	if _, err := q.request(f.ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	awaitSignal(t, f.waitCtx, entered)
+	if input {
+		if err := f.db.Tell(f.ctx, ref(a.task), "진행 중 지시", "human"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.e.bindAnswerWait(&spec, a, q)
+	done := make(chan error, 1)
+	go func() {
+		expired, err := spec.WaitAnswer(f.ctx)
+		if expired {
+			err = fmt.Errorf("reviewer wait used human deadline")
+		}
+		done <- err
+	}()
+	f.clock.advance(21 * time.Minute)
+	wait, err := f.db.TaskAnswerWait(f.ctx, ref(a.task))
+	if err != nil || wait.ID != 0 {
+		t.Fatal("reviewer started human deadline", wait, err)
+	}
+	if !input {
+		close(release)
+	}
+	if err := awaitSignal(t, f.waitCtx, done); err != nil {
+		t.Fatal(err)
+	}
+	if input {
+		close(release)
+	}
+}
+
+func checkHumanNoRequest(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return response(toolCall("wait_answer", map[string]any{})), nil
+		}
+		found := false
+		for _, item := range req.Items {
+			found = found || item.CallID == "wait_answer" && strings.Contains(item.Output, "tool_error: no outstanding answer request")
+		}
+		if !found {
+			t.Error("missing request was not returned as a tool error")
+		}
+		return writeSubmit("t1.txt", "no request"), nil
+	})
+	f.done()
+	if f.task("t1").Attempt != 1 || len(runsAt(f.runs("t1"), "implement")) != 1 {
+		t.Fatal("invalid wait failed the attempt")
+	}
+}
+
+func caseHumanWaitStop(t *testing.T) {
+	for _, timing := range []string{"before expiry", "after expiry before collection", "after pause"} {
+		t.Run(timing, func(t *testing.T) {
+			f, entered := humanWaitFixture(t)
+			f.tick()
+			awaitSignal(t, f.waitCtx, entered)
+			j := f.e.active[taskKey{"g1", "t1"}]
+			if timing != "before expiry" {
+				f.clock.advance(20 * time.Minute)
+				awaitAttempt(f, j)
+			}
+			if timing == "after pause" {
+				f.tick()
+			}
+			selectExecution(t, f, "task", "stop", "g1/t1")
+			humanAnswer(t, f, "t1")
+			f.until(func() bool { return f.task("t1").Status == graph.Paused })
+			if task := f.task("t1"); task.Status != graph.Paused || task.PauseReason != graph.UserStop || task.Attempt != 1 {
+				t.Fatal("answer undid user stop", task)
+			}
+			if f.provider.count("t1/implementer") != 1 {
+				t.Fatal("answer bypassed deselection")
+			}
+		})
+	}
+}
+
+func caseHumanWaitRestart(t *testing.T) {
+	for _, answered := range []bool{false, true} {
+		t.Run(fmt.Sprint(answered), func(t *testing.T) { checkHumanWaitRestart(t, answered) })
+	}
+}
+
+func checkHumanWaitRestart(t *testing.T, answered bool) {
+	f, entered := humanWaitFixture(t)
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	before, err := f.db.TaskAnswerWait(f.ctx, ref(f.task("t1")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.clock.advance(12 * time.Minute)
+	j := f.e.active[taskKey{"g1", "t1"}]
+	j.cancel()
+	awaitAttempt(f, j)
+	f.deps.Clock = answerClock{f.clock, make(chan time.Duration, 10)}
+	f.e = New(f.deps)
+	f.tick()
+	clock := f.e.deps.Clock.(answerClock)
+	if d := awaitSignal(t, f.waitCtx, clock.entered); d != 8*time.Minute {
+		t.Fatal("restart extended deadline", d)
+	}
+	j = f.e.active[taskKey{"g1", "t1"}]
+	if safe, err := f.e.canSwitchAttempt(f.ctx, j); err != nil || !safe {
+		t.Fatal("durable wait prevented safe switch", safe, err)
+	}
+	if !answered {
+		f.clock.advance(8 * time.Minute)
+		awaitAttempt(f, j)
+		f.tick()
+		after, err := f.db.TaskAnswerWait(f.ctx, ref(f.task("t1")))
+		if err != nil || before != after || f.task("t1").PauseReason != graph.AnswerWait || f.provider.count("t1/implementer") != 1 {
+			t.Fatal("restart lost wait or made a model request", before, after, err, f.task("t1"))
+		}
+	}
+	humanAnswer(t, f, "t1")
+	f.done()
+	if f.task("t1").Attempt != 1 || len(runsAt(f.runs("t1"), "prepare")) != 1 {
+		t.Fatal("restart discarded attempt")
+	}
+}
+
+func checkHumanAdmission(t *testing.T) {
+	for _, constraint := range []string{"priority", "slots", "touches", "dependency", "provider", "deselected", "closed"} {
+		t.Run(constraint, func(t *testing.T) { checkHumanAdmissionCase(t, constraint) })
+	}
+}
+
+func checkHumanAdmissionCase(t *testing.T, constraint string) {
+	f, entered := humanWaitFixture(t)
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	f.clock.advance(20 * time.Minute)
+	awaitAttempt(f, f.e.active[taskKey{"g1", "t1"}])
+	f.tick()
+	if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "g2", Title: "priority", Spec: "other"}, []graph.Task{{GoalID: "g2", ID: "other", Title: "other", Spec: "other", Status: graph.ReadyStatus, Touches: []string{"other.txt"}}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	scopeSQL(t, f, "UPDATE goals SET priority=1 WHERE id='g2'")
+	f.e.deps.Limits.MaxParallelTasks = 1
+	prepareHumanConstraint(t, f, constraint)
+	humanAnswer(t, f, "t1")
+	checkHumanDispatch(t, f, constraint)
+}
+
+func prepareHumanConstraint(t *testing.T, f *fixture, constraint string) {
+	if constraint == "deselected" {
+		selectExecution(t, f, "task", "stop", "g1/t1")
+	}
+	if constraint == "closed" {
+		f.transition("t1", graph.Event{Kind: graph.Close, Reason: "closed by operator"})
+	}
+	if constraint == "provider" {
+		f.e.startAfter = f.clock.Now().Add(time.Hour)
+	}
+	if constraint == "dependency" {
+		scopeSQL(t, f, "INSERT INTO task_edges(goal_id,from_goal,from_task,to_task) VALUES('g1','g2','other','t1')")
+	}
+	if constraint == "touches" || constraint == "slots" {
+		if constraint == "touches" {
+			f.e.deps.Limits.MaxParallelTasks = 2
+			scopeSQL(t, f, `UPDATE tasks SET touches='["t1.txt"]' WHERE goal_id='g2'`)
+		}
+		otherEntered := make(chan struct{})
+		f.provider.set("other/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+			close(otherEntered)
+			<-ctx.Done()
+			return codex.Response{}, ctx.Err()
+		})
+		f.tick()
+		awaitSignal(t, f.waitCtx, otherEntered)
+	}
+}
+
+func checkHumanDispatch(t *testing.T, f *fixture, constraint string) {
+	if constraint == "priority" {
+		// Hold the admitted request so repeated ticks cannot hide duplicate dispatch.
+		f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+			requireText(t, requestText(req), "사람의 답")
+			<-ctx.Done()
+			return codex.Response{}, ctx.Err()
+		})
+	}
+	f.tick()
+	if constraint == "priority" {
+		j := f.e.active[taskKey{"g1", "t1"}]
+		if j == nil || f.e.active[taskKey{"g2", "other"}] != nil {
+			t.Fatal("ordinary priority displaced answer")
+		}
+		for i := 0; i < 3; i++ {
+			f.tick()
+		}
+		if f.e.active[taskKey{"g1", "t1"}] != j {
+			t.Fatal("duplicate dispatch")
+		}
+	} else if f.e.active[taskKey{"g1", "t1"}] != nil {
+		t.Fatal("answer bypassed", constraint)
+	}
+	if constraint != "priority" && !strings.HasPrefix(constraint, "closed") && f.task("t1").Status != graph.Paused {
+		t.Fatal("blocked answer lost paused state", f.task("t1"))
+	}
+}

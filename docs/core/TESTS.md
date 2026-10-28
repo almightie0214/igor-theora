@@ -14,6 +14,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/agent
 
+- WaitAnswer — 부모 구현자의 답 대기는 입력을 다음 본 요청에 전달하고 기한 만료만 정상 answer_wait로 반환하며 도구 권한·인자·취소·오류 기록·캐시 유지·Close 경계를 지킨다. — DESIGN §7.2
+
 - AssetAccess — 자기 후보와 공용 도구만 별칭으로 읽고 기존 명령 정책과 역할 권한을 지켜 실행하며 쓰기·잘못된 경로·링크를 거부한다. — DESIGN §7.3·§13.1
 - DecisionRecord — 구현자와 lane은 유효한 판단을 기록하고 대화를 계속하며 잘못된 입력과 저장 실패를 처리한다 — DESIGN §7.3
 
@@ -112,10 +114,11 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - HeadSynchronization — 재진입·capture에서 움직인 head를 안전하게 맞추고 편집·pending merge를 잃지 않으며 병합하지 못한 head와 submit 절차를 알리고 동기화한 새 tree를 검사 없이 통과시키지 않는다. — DESIGN §4.3-3·§4.7·§4.8
 - AttemptInheritance — 실패한 작업·출력을 먼저 남기고 다음 attempt가 소유·HEAD·남은 변경을 확인해 이어받거나 안전하게 새 작업을 시작하며 새 대화와 이어지는 대화 모두에 병합하지 못한 head와 submit 절차를 알린다. — DESIGN §4.7
 - AttemptBaseFetch — 보통 Task는 새 worktree·이어받기 모두 upstream fetch 뒤의 head를 base로 쓰고 fetch 실패는 기존 ref로 진행하며 비교 base는 고정한다. — DESIGN §4.3-1·§4.7
-- Restart — 기존에 열린 brief run은 interrupted 이력으로 닫고 대기 요청을 다시 실행하지 않는다. Run 종료 때 취소와 겹친 DB 트랜잭션·interrupt 오류는 취소로 전달하되 취소 없는 오류와 실제 Tick 실패·마지막 수집 실패는 숨기지 않는다. 취소와 실제 원인이 섞인 오류는 취소만 분리해 Run과 Leave에서 실제 원인과 오류 문구를 보존한다. 실제 Tick 실패와 별도로 수집된 순수 worker 취소를 최종 합류에서 다시 혼합하지 않고 Leave는 정상 합류를 반환하며, 별도의 worker deadline은 실제 실패로 보존한다. 독립 기록 context로 실제 FinishRun이 timeout을 반환한 완료 job을 Tick이 이미 수거한 뒤 Run이 취소돼도 deadline과 취소 혼합 결과의 실제 실패가 남고, worker의 interrupt·rollback 결과도 수집자 취소로 바뀌지 않는다. 중단된 단계는 기록·worktree·호출 쌍을 검증해 재진입하고 이미 게시한 후보나 끝난 tool을 다시 적용하지 않으며, look 결과 저장 뒤의 미전달 이미지는 다음 요청에 유지하고 completed 본 응답 저장 뒤에는 이름만 남기며 Refresh 쌍은 대화·이월 토큰·시간·target에 영향을 주지 않는다. 열린 원인 판정 자식은 interrupted로 닫아 다시 판정하고 succeeded 결과는 안내 저장 전 재시작에도 재사용하며 lane 재진입 안내에는 implement 자식만 포함한다. — DESIGN §4.6·§4.7·§7.2·§15.2
+- Restart — 기존에 열린 brief run은 interrupted 이력으로 닫고 대기 요청을 다시 실행하지 않는다. Run 종료 때 취소와 겹친 DB 트랜잭션·interrupt 오류는 취소로 전달하되 취소 없는 오류와 실제 Tick 실패·마지막 수집 실패는 숨기지 않는다. 취소와 실제 원인이 섞인 오류는 취소만 분리해 Run과 Leave에서 실제 원인과 오류 문구를 보존한다. 실제 Tick 실패와 별도로 수집된 순수 worker 취소를 최종 합류에서 다시 혼합하지 않고 Leave는 정상 합류를 반환하며, 별도의 worker deadline은 실제 실패로 보존한다. 독립 기록 context로 실제 FinishRun이 timeout을 반환한 완료 job을 Tick이 이미 수거한 뒤 Run이 취소돼도 deadline과 취소 혼합 결과의 실제 실패가 남고, worker의 interrupt·rollback 결과도 수집자 취소로 바뀌지 않는다. 중단된 단계는 기록·worktree·호출 쌍을 검증해 재진입하고 이미 게시한 후보나 끝난 tool을 다시 적용하지 않으며, look 결과 저장 뒤의 미전달 이미지는 다음 요청에 유지하고 completed 본 응답 저장 뒤에는 이름만 남기며 Refresh 쌍은 대화·이월 토큰·시간·target에 영향을 주지 않는다. 열린 원인 판정 자식은 interrupted로 닫아 다시 판정하고 succeeded 결과는 안내 저장 전 재시작에도 재사용하며 lane 재진입 안내에는 implement 자식만 포함한다. 사람 답 대기는 질문·기한·attempt·round·worktree를 잇고 본 요청을 다시 보내거나 기한을 늘리지 않으며, 저장한 대기는 안전 교체를 막지 않는다. — DESIGN §4.6·§4.7·§7.2·§15.2·§15.4
 - ProviderContinuation — provider 장애는 attempt를 소모하지 않고 backoff·인증 해제 뒤 같은 round의 작업·대화·남은 예산을 잇는다. — DESIGN §4.4·§4.7
 - AnswerContinuation — implement 질문의 답만 작업·현재 지적·남은 예산과 함께 같은 attempt·round로 전달하고 복원할 수 없을 때만 prepare로 돌아가며 저장된 merge 질문의 답은 재진입 대상으로 삼지 않는다. TTL이 있는 마지막 implement의 캐시는 ask_user·Maestro의 사람 넘김 뒤에도 같은 Task worker가 비용 예산까지 유지하며 답·line 승인 뒤 새 implement run을 연 직후 합류하고 첫 이어진 응답에 유효한 ka_kept_tokens를 남긴다. 빈 TTL에는 시작하지 않고 Task 닫기·엔진 종료에는 합류하며 worker는 readWorkersActive에 들지 않는다. — DESIGN §4.7
-- TaskStop — 사용자 종료는 실제 종료·정리 뒤 자료와 attempt를 유지해 paused로 만들고 같은 attempt의 재시작과 최신 시작 의도를 지키며 조상 판정으로 확인한 이미 게시된 done을 되돌리지 않는다. 저장된 merge 의도의 추가 필드와 무관하게 조상 판정으로 done·미게시를 정하고 조회 오류는 running을 유지한다. — DESIGN §4.2·§4.5·§4.10
+- HumanAnswerWait — 사람 답만 남은 대기는 저장한 기한까지 점유하고 합류·정리 뒤 같은 attempt의 paused/answer_wait로 반환하며, 답 후보는 일반 우선순위보다 먼저 오되 선택·선행·touches·provider·슬롯을 우회하거나 중복 dispatch하지 않는다. 검토자만 기다릴 때는 사람 기한을 만들지 않고 도착한 입력은 검토자 완료 전에도 돌려주며 요청 없는 wait는 비종료 오류다. — DESIGN §4.2·§4.3-2·§4.5·§7.2·§15.3
+- TaskStop — 사용자 종료는 실제 종료·정리 뒤 자료와 attempt를 유지해 paused로 만들고 같은 attempt의 재시작과 최신 시작 의도를 지키며 조상 판정으로 확인한 이미 게시된 done을 되돌리지 않는다. 저장된 merge 의도의 추가 필드와 무관하게 조상 판정으로 done·미게시를 정하고 조회 오류는 running을 유지한다. 사람 답·기한·완료 수거와 경합한 stop은 user_stop으로 남고 답으로 선택을 켜거나 재시작하지 않는다. — DESIGN §4.2·§4.5·§4.10
 - ProviderAdmission — 미설정 필수 역할은 setup_needed로 새 실행만 막고 세 필수 역할이 채워진 판본에서 시작한다. 일시 장애는 backoff만 걸고 인증 거부만 해당 provider 자격 변경까지 새 요청을 멈추며 Refresh는 admission 상태를 바꾸지 않는다. — DESIGN §4.4·§8.6
 - GateDefinition — attempt base와 병합 head의 gate 정의를 각각 사용하고 없음은 gate 없이 review로 보내되 읽기·파싱 오류를 없음으로 숨기지 않는다. — DESIGN §4.3·§6
 - GateFeedback — gate의 명령별 진행·요약·실패 발췌와 원문 참조를 기록하고 affected·통과 패키지 생략은 검증된 범위만 건너뛴다. — DESIGN §4.3·§6
@@ -228,7 +231,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - AssetRequests — 완료된 Task의 게시 요청 중 미처리 후보가 남은 요청과 후보별 결과만 선택한다. — DESIGN §5.4
 - DecisionRecord — 작성 run과 호출 ID로 결정 사건을 멱등 기록하고 다른 내용은 거부한다 — DESIGN §5.4
 - TaskInputDelivery — 준비 비트가 0이면 기존 tell 의미를 유지하고 1이면 첫 run 전에도 저장하며, Task별 순서·다음 attempt의 전달과 본 요청/소비 표시의 원자 commit·rollback을 보장한다. — DESIGN §5.3
-- TaskInputStorage — run 전 Task 입력 저장과 원천 unique를 지원하고, 구 연결·재Open writer의 operator_message 원문과 입력 큐를 잠금 아래 백필·trigger로 원자 연결하며 실패는 함께 rollback하고, 확인된 과거 조율자 처리·구현 전달만 보충하여 미소비 입력을 남긴다. — DESIGN §5.1·§5.3
+- TaskInputStorage — run 전 Task 입력 저장과 원천 unique를 지원하고, 구 연결·재Open writer의 operator_message 원문과 입력 큐를 잠금 아래 백필·trigger로 원자 연결하며 실패는 함께 rollback하고, 확인된 과거 조율자 처리·구현 전달만 보충하여 미소비 입력을 남긴다. 사람 대기의 질문 사건·시작·기한은 같은 attempt의 반복 호출·중단에도 고정하고, 답이 먼저 저장되면 대기 없이 반환하며 실패 기록은 rollback한다. 본 요청 뒤에는 이전 대기를 진행 중으로 읽지 않고 답 후보 조회는 다른 질문·attempt·전달된 입력을 배제한다. — DESIGN §4.3-2·§5.1·§5.3
 
 - WriterWait — 쓰기 Store의 쓰기 transaction은 다른 프로세스가 쓰는 동안 기다렸다 그 commit 뒤 상태로 진행하고, 읽기 전용 조회는 다른 쓰기 중에도 기다리지 않는다. — DESIGN §5
 

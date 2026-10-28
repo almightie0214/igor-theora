@@ -136,6 +136,9 @@ func (e *Engine) runAttemptStages(ctx context.Context, a *attemptState, prepare 
 
 func (e *Engine) runAttempt(ctx context.Context, a *attemptState, prepare bool) outcome {
 	err := e.runAttemptStages(ctx, a, prepare)
+	if errors.Is(err, errAnswerWait) && ctx.Err() == nil {
+		return e.finishAnswerWait(ctx, a)
+	}
 	if err == nil && a.compare != nil {
 		return outcome{event: graph.Event{Kind: graph.ReviewPassed, Commit: a.candidate}}
 	}

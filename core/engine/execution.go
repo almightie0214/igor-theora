@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"sort"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -29,6 +30,10 @@ func (e *Engine) readExecution(ctx context.Context) error {
 	p.priority, _ = graph.PriorityGroups(tasks, edges, positions)
 	p.chains = graph.ChainLengths(tasks, edges)
 	p.continued = make(map[taskKey]bool)
+	p.answers = make(map[taskKey]int64)
+	if err := e.readAnswerCandidates(ctx, tasks, p.answers); err != nil {
+		return err
+	}
 	var selected []graph.TaskRef
 	for i, task := range tasks {
 		r := ref(task)
@@ -81,12 +86,21 @@ func (c control) orderExecution(candidates []graph.TaskRef) []graph.TaskRef {
 		}
 		return c.seq[a] < c.seq[b]
 	})
-	return append(project, comparisons...)
+	ordered := append(project, comparisons...)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		a := c.answers[taskKey{ordered[i].GoalID, ordered[i].ID}]
+		b := c.answers[taskKey{ordered[j].GoalID, ordered[j].ID}]
+		return a != 0 && (b == 0 || a < b)
+	})
+	return ordered
 }
 
 func (e *Engine) executionReady(tasks []graph.Task, edges []graph.Edge) []graph.TaskRef {
 	var selected []graph.TaskRef
 	for _, task := range tasks {
+		if task.Status == graph.Paused && task.PauseReason == graph.AnswerWait && e.ctl.answers[taskKey{task.GoalID, task.ID}] == 0 {
+			continue
+		}
 		// Keep every ready comparison peer visible; filtering here would make a partially selected pair look complete.
 		if task.Compare != "" || e.ctl.scope[taskKey{task.GoalID, task.ID}] {
 			selected = append(selected, ref(task))
@@ -129,7 +143,18 @@ func (e *Engine) startPaused(ctx context.Context, task graph.Task) error {
 	if e.pendingSwitch() && !implementEntry(prior) {
 		return nil
 	}
-	if err := e.transition(ctx, task, graph.Event{Kind: graph.ExecutionStarted, AllDependenciesDone: true}); err != nil {
+	kind := graph.ExecutionStarted
+	if task.PauseReason == graph.AnswerWait {
+		input, err := e.deps.Store.AnswerWaitInput(ctx, ref(task))
+		if err != nil || input == 0 {
+			return err
+		}
+		kind = graph.Answer
+	}
+	if err := e.transition(ctx, task, graph.Event{Kind: kind, AllDependenciesDone: true}); err != nil {
+		if errors.Is(err, graph.ErrTransitionNotAllowed) {
+			return nil
+		}
 		return err
 	}
 	task, err = e.deps.Store.Task(ctx, ref(task))

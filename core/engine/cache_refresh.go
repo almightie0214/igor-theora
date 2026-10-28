@@ -265,7 +265,7 @@ func (e *Engine) syncTaskCache(ctx context.Context, task graph.Task) error {
 }
 
 func taskCacheAllowed(task graph.Task) bool {
-	if task.Attempt == 0 || task.Status == graph.Done || task.Status == graph.Paused {
+	if task.Attempt == 0 || task.Status == graph.Done || (task.Status == graph.Paused && task.PauseReason != graph.AnswerWait) {
 		return false
 	}
 	return task.Status != graph.Blocked || strings.HasPrefix(task.BlockedReason, "needs_input: ") || strings.HasPrefix(task.BlockedReason, "line_budget: ") || strings.HasPrefix(task.BlockedReason, "budget_exhausted: ")

@@ -25,6 +25,7 @@ func TestTaskInputStorage(t *testing.T) {
 		{"backfill writer contention", checkTaskInputContention},
 		{"trigger rollback", checkTaskInputTriggerFailure},
 		{"backfill rollback", checkTaskInputFillFailure},
+		{"human wait storage", checkTaskInputWait},
 		{"consumed and pending Items history", func(t *testing.T) { checkTaskInputHistory(t, "items") }},
 		{"consumed and pending Append history", func(t *testing.T) { checkTaskInputHistory(t, "delta") }},
 	} {

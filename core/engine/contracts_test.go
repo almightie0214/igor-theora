@@ -131,6 +131,7 @@ func TestRestart(t *testing.T) {
 		{"RefreshBudgetBoundaries", caseRefreshBudgetBoundaries},
 		{"CauseCheck", caseCauseRestart},
 		{"CauseStoredResult", caseCauseStoredResult},
+		{"HumanWaitDeadline", caseHumanWaitRestart},
 	})
 }
 
@@ -162,6 +163,7 @@ func TestTaskStop(t *testing.T) {
 		{"TaskStopBeforePrepare", caseTaskStopBeforePrepare},
 		{"TaskStopLatestStart", caseTaskStopLatestStart},
 		{"TaskStopPublishedMerge", caseTaskStopPublishedMerge},
+		{"HumanWaitStop", caseHumanWaitStop},
 	})
 }
 

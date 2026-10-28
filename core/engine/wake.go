@@ -13,6 +13,7 @@ func (e *Engine) tickDone() {
 
 // Concurrent signals coalesce.
 func (e *Engine) Wake() {
+	e.notifyAnswers()
 	select {
 	case e.wake <- struct{}{}:
 	default:

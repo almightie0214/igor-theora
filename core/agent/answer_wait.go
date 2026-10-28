@@ -1,0 +1,33 @@
+package agent
+
+import (
+	"context"
+	"errors"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+)
+
+var ErrAnswerRequestAbsent = errors.New("no outstanding answer request")
+
+func (l *loop) waitAnswer(ctx context.Context, call codex.Item) (bool, string, error) {
+	if l.spec.Lane || l.spec.WaitAnswer == nil {
+		l.denials++
+		return false, "tool_denied: wait_answer is unavailable", nil
+	}
+	if err := decodeArguments(call.Arguments, &struct{}{}); err != nil {
+		return false, "tool_error: " + err.Error(), nil
+	}
+	expired, err := l.spec.WaitAnswer(ctx)
+	if errors.Is(err, ErrAnswerRequestAbsent) {
+		return false, "tool_error: " + err.Error(), nil
+	}
+	if err != nil {
+		return false, "", &RunError{Failure: "internal_error", Cause: err}
+	}
+	if expired {
+		l.result.Kind = "answer_wait"
+		return true, "사람 답 기한이 지나 자리를 내준다.", nil
+	}
+	l.pauseCalls = true
+	return false, "답 또는 지시가 도착했다. 다음 요청의 Task 입력을 읽고 계속하라.", nil
+}

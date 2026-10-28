@@ -32,7 +32,40 @@ func (e *Engine) runAdvised(ctx context.Context, a *attemptState, spec agent.Spe
 		return agent.Run(ctx, spec)
 	}
 	q := e.bindAdvisors(&spec, a)
+	active, err := e.deps.Store.TaskInputsActive(ctx)
+	if err != nil {
+		return agent.Result{}, err
+	}
+	if active {
+		e.bindAnswerWait(&spec, a, q)
+		wait, err := e.deps.Store.TaskAnswerWait(ctx, ref(a.task))
+		if err != nil {
+			return agent.Result{}, err
+		}
+		human, err := e.deps.Store.HasHumanQuestion(ctx, a.runID)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		if wait.ID != 0 && human {
+			expired, err := e.continueAnswerWait(ctx, a, spec)
+			if expired || err != nil {
+				spec.Close()
+				if expired {
+					err = errAnswerWait
+				}
+				return agent.Result{}, err
+			}
+			spec.PriorCache, err = e.priorCache(ctx, a)
+			if err != nil {
+				spec.Close()
+				return agent.Result{}, err
+			}
+		}
+	}
 	result, err := agent.Run(ctx, spec)
+	if result.Kind == "answer_wait" && err == nil {
+		err = errAnswerWait
+	}
 	if recordErr := q.recordError(); recordErr != nil {
 		err = &agent.RunError{Failure: string(graph.InternalError), Cause: errors.Join(recordErr, err)}
 	}
