@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func addAssistantKind(db *sql.DB) error {
@@ -22,92 +21,6 @@ func addAssistantKind(db *sql.DB) error {
 		return fmt.Errorf("add design chat kind: %w", err)
 	}
 	return nil
-}
-
-func (s *Store) TelegramChat(ctx context.Context, mode string, folders []string, at time.Time) (id int64, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT id FROM design_chats WHERE kind='telegram' ORDER BY id LIMIT 1`).Scan(&id)
-	if !errors.Is(err, sql.ErrNoRows) {
-		return id, err
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer rollback(tx, &err)
-	id, err = telegramChat(ctx, tx, mode, folders, at)
-	if err != nil {
-		return 0, err
-	}
-	return id, tx.Commit()
-}
-
-func telegramChat(ctx context.Context, tx *sql.Tx, mode string, folders []string, at time.Time) (id int64, err error) {
-	err = tx.QueryRowContext(ctx, `SELECT id FROM design_chats WHERE kind='telegram' ORDER BY id LIMIT 1`).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		if err = checkDesignChatScope(mode, folders); err != nil {
-			return 0, err
-		}
-		stored, encodeErr := designScopeFolders(folders)
-		if encodeErr != nil {
-			return 0, encodeErr
-		}
-		var res sql.Result
-		res, err = tx.ExecContext(ctx, `INSERT INTO design_chats(kind,title,mode,folders,created_at,updated_at) VALUES('telegram','Telegram',?,?,?,?)`, mode, stored, timestamp(at), timestamp(at))
-		if err == nil {
-			id, err = res.LastInsertId()
-		}
-	}
-	return id, err
-}
-
-// A retried message does not unpause the queue or change chat state.
-func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64, text, model, mode string, folders []string, at time.Time, target ...int64) (turnID int64, err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer rollback(tx, &err)
-	var id int64
-	if len(target) > 0 {
-		id = target[0]
-		_, err = designChatForWrite(ctx, tx, id)
-	} else {
-		id, err = telegramChat(ctx, tx, mode, folders, at)
-	}
-	if err != nil {
-		return 0, err
-	}
-	request := fmt.Sprintf("tg:%d:%d", chat, message)
-	err = tx.QueryRowContext(ctx, `SELECT id FROM design_turns WHERE request_id=? AND chat_id=?`, request, id).Scan(&turnID)
-	if errors.Is(err, sql.ErrNoRows) {
-		input := DesignTurnInput{Text: text, Model: model, Mode: "queue", RequestID: request}
-		if text == "/compact" {
-			input.Text = lang.Text(lang.Current(), "압축")
-		}
-		if err = checkDesignTurnInput(input); err != nil {
-			return 0, err
-		}
-		var hash string
-		hash, err = designRequestHash(id, input)
-		if err != nil {
-			return 0, err
-		}
-		turnID, err = insertDesignTurn(ctx, tx, id, input, hash, at)
-		if err == nil && text == "/compact" {
-			_, err = tx.ExecContext(ctx, `UPDATE design_turns SET kind='compact' WHERE id=?`, turnID)
-		}
-		if err == nil {
-			_, err = tx.ExecContext(ctx, `UPDATE design_chats SET queue_paused=0 WHERE id=?`, id)
-		}
-	}
-	if err != nil {
-		return 0, err
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO telegram_messages(key,chat_id,message_id,goal_id,task_id,sent_at) VALUES(?,?,?,'','',?) ON CONFLICT(key) DO NOTHING`, fmt.Sprintf("assistant-in:%d", turnID), chat, message, timestamp(at))
-	if err != nil {
-		return 0, err
-	}
-	return turnID, tx.Commit()
 }
 
 var ErrForwardDeleted = errors.New("forwarded chat was deleted")
@@ -242,11 +155,6 @@ func (s *Store) HandoverTurn(ctx context.Context, key string) (DesignTurn, error
 		return DesignTurn{}, sql.ErrNoRows
 	}
 	return turns[0], nil
-}
-
-// chat이 0이면 연결 상태와 무관한 seed를 위해 모든 Telegram 입력의 완료 턴을 읽는다.
-func (s *Store) AssistantTelegramTurns(ctx context.Context, chat int64) ([]DesignTurn, error) {
-	return designTurns(ctx, s.db, `(t.answer IS NOT NULL OR t.error<>'') AND EXISTS(SELECT 1 FROM telegram_messages m WHERE m.key='assistant-in:'||t.id AND (?=0 OR m.chat_id=?)) ORDER BY t.id`, chat, chat)
 }
 
 func (s *Store) AssistantBlockedEvents(ctx context.Context) ([]Event, error) {

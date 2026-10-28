@@ -183,9 +183,6 @@ func checkTaskInputTriggerFailure(t *testing.T) {
 	if err := s.Tell(context.Background(), ref, "fail", "human"); err == nil || !strings.Contains(err.Error(), "input failure") {
 		t.Fatal(err)
 	}
-	if added, err := s.TellOnce(context.Background(), ref, "fail", "human", "briefing:1"); err == nil || added {
-		t.Fatal(added, err)
-	}
 	if before != goalUpdateSnapshot(t, s) {
 		t.Fatal("failed link left an event or changed task")
 	}

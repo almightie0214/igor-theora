@@ -22,7 +22,7 @@ var (
 const designChoicePending = `q.decision IS NOT NULL AND q.choice_closed_at IS NULL AND NOT EXISTS(SELECT 1 FROM design_turns b WHERE b.kind='answer' AND b.source_turn_id=q.id)`
 
 func (s *Store) DesignChoiceChats(ctx context.Context) ([]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT c.id FROM design_chats c WHERE c.kind<>'telegram' AND EXISTS(SELECT 1 FROM design_turns q WHERE q.chat_id=c.id AND `+designChoicePending+`) ORDER BY c.id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT c.id FROM design_chats c WHERE EXISTS(SELECT 1 FROM design_turns q WHERE q.chat_id=c.id AND `+designChoicePending+`) ORDER BY c.id`)
 	if err != nil {
 		return nil, err
 	}

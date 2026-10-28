@@ -27,6 +27,7 @@ func TestGoalCardDefectOf(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s := newStore(t)
+			noticePastBrief(t, s)
 			addGoalText(t, s, seqGoal("source", "a"))
 			addGoalText(t, s, seqGoal("fix", "a"))
 			if _, err := s.db.Exec("UPDATE tasks SET status=?,blocked_reason=? WHERE goal_id IN ('source',?)", row.status, row.reason, BriefGoal); err != nil {

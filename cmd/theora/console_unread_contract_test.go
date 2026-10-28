@@ -37,12 +37,11 @@ func unreadChat(t *testing.T, s *store.Store) (chat int64, turns []int64) {
 	return chat, []int64{first, second, waiting}
 }
 
-func unreadTelegram(t *testing.T, s *store.Store) int64 {
+func unreadStoredChat(t *testing.T, s *store.Store, project string) int64 {
 	ctx, at := context.Background(), time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)
-	chat, err := s.TelegramChat(ctx, "sandbox", nil, at)
+	chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "질문"}, at)
 	designOK(t, err)
-	turn, err := s.AcceptAssistantTelegram(ctx, 42, 1, "질문", "", "sandbox", nil, at)
-	designOK(t, err)
+	projectionSQL(t, project, fmt.Sprintf(`UPDATE design_chats SET kind='telegram' WHERE id=%d`, chat))
 	designAnswered(t, s, turn, false)
 	return chat
 }
@@ -60,14 +59,14 @@ func consoleUnreadList(t *testing.T, h http.Handler, id int64) (answers, errors 
 
 func caseConsoleDesignUnreadCounts(t *testing.T) {
 	testHome(t)
-	_, s, _, h := writeConsole(t)
+	project, s, _, h := writeConsole(t)
 	chat, turns := unreadChat(t, s)
-	telegram := unreadTelegram(t, s)
+	stored := unreadStoredChat(t, s, project)
 	if answers, errors := consoleUnreadList(t, h, chat); answers != 1 || errors != 1 {
 		t.Fatalf("list counts = %d/%d, want 1/1", answers, errors)
 	}
-	if answers, errors := consoleUnreadList(t, h, telegram); answers != 0 || errors != 0 {
-		t.Fatalf("telegram counts = %d/%d, want 0/0", answers, errors)
+	if answers, errors := consoleUnreadList(t, h, stored); answers != 1 || errors != 0 {
+		t.Fatalf("stored channel counts = %d/%d, want 1/0", answers, errors)
 	}
 	rows := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))["turns"].([]any)
 	if len(rows) != len(turns) {
@@ -92,8 +91,6 @@ func caseConsoleDesignUnreadSources(t *testing.T) {
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Name: "Beta"}})
 	chatA, _ := unreadChat(t, sa)
 	chatB, turnsB := unreadChat(t, sb)
-	unreadTelegram(t, sa)
-	unreadTelegram(t, sb)
 	wantA := map[string]any{fmt.Sprint(chatA): float64(2)}
 	wantB := map[string]any{fmt.Sprint(chatB): float64(2)}
 	sources := consoleProjectSources(a).Sources

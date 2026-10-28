@@ -27,10 +27,10 @@ func handoverChatRecord(t *testing.T, dir, key string, turn int64) {
 	db, err := sql.Open("sqlite", filepath.Join(dir, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
 	defer db.Close()
-	var count, chat, message int64
-	designOK(t, db.QueryRowContext(ctx, `SELECT count(*),chat_id,message_id FROM telegram_messages WHERE key=?`, key).Scan(&count, &chat, &message))
-	if count != 1 || chat != 0 || message != 0 {
-		t.Fatal(count, chat, message)
+	var count int64
+	designOK(t, db.QueryRowContext(ctx, `SELECT count(*) FROM chat_marks WHERE key=?`, key).Scan(&count))
+	if count != 1 {
+		t.Fatal(count)
 	}
 	var request string
 	designOK(t, db.QueryRowContext(ctx, `SELECT request_id FROM design_turns WHERE id=?`, turn).Scan(&request))

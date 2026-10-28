@@ -60,8 +60,8 @@ function chatBadge(c,open) {
  const label=c.pending?t('답하는 중'):c.error?t('오류'):'';
  const total=(c.unread_answers||0)+(c.unread_errors||0);
  const status=name?`<span class="design-chat-status ${name}" role="img" aria-label="${label}" title="${label}">${V.icons[name]}</span>`:'';
- const unread=!open&&c.kind!=='telegram'&&total>0?`<span class="unread-count" role="img" aria-label="${t('읽지 않은 답 {0}개',total)}">${total}</span>`:'';
- return (c.kind==='telegram'?'<span class="badge">Telegram</span>':'')+status+unread;
+ const unread=!open&&total>0?`<span class="unread-count" role="img" aria-label="${t('읽지 않은 답 {0}개',total)}">${total}</span>`:'';
+ return status+unread;
 }
 const chatDeleteNote=t('작업 중에는 삭제할 수 없습니다. 먼저 중지하세요.');
 function chatActions(chat) {

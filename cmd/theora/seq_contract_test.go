@@ -15,7 +15,7 @@ func caseSeqArgumentPrefersSlug(t *testing.T) {
 	projectHome(t)
 	dir, s := projectStore(t)
 
-	for i := 1; i <= 3; i++ {
+	for i := 1; i <= 4; i++ {
 		addSeqGoal(t, s, fmt.Sprintf(`{"id":"f%d","title":"f","spec":"s","tasks":[{"id":"t","title":"t","spec":"s","touches":["t.txt"]}]}`, i))
 	}
 	addSeqGoal(t, s, `{"id":"num","title":"number","spec":"s","tasks":[{"id":"t","title":"t","spec":"s","touches":["t.txt"]}]}`)
@@ -51,10 +51,10 @@ func caseSeqArguments(t *testing.T) {
 	addSeqGoal(t, s, `{"id":"g","title":"goal","spec":"s","tasks":[{"id":"t","title":"task","spec":"s","touches":["t.txt"]},{"id":"u","title":"second","spec":"s","touches":["u.txt"]}]}`)
 	seedRun(t, s, "implement", 1)
 	for _, pair := range [][2][]string{
-		{{"status", "G-1"}, {"status", "theora-briefer"}},
-		{{"status", "g-5"}, {"status", "g"}},
-		{{"usage", "G-5"}, {"usage", "g"}},
-		{{"log", "t-5"}, {"log", "g/t"}},
+		{{"status", "G-1"}, {"status", "theora-designer"}},
+		{{"status", "g-4"}, {"status", "g"}},
+		{{"usage", "G-4"}, {"usage", "g"}},
+		{{"log", "t-4"}, {"log", "g/t"}},
 	} {
 		lc, lo, le := invoke(t, dir, pair[0]...)
 		rc, ro, re := invoke(t, dir, pair[1]...)
@@ -104,7 +104,7 @@ func seqTaskAction(t *testing.T, action string) {
 		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "which?", MaxAttempts: 1})
 		label := "g/u"
 		if numbered {
-			label = "t-6"
+			label = "t-5"
 		}
 		args := []string{"task", action, label}
 		if action != "retry" {

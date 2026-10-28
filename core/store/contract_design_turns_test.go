@@ -132,7 +132,7 @@ func checkHandoverChatOwner(t *testing.T) {
 	}
 	t.Run("write failures", func(t *testing.T) {
 		for _, trigger := range []string{
-			`CREATE TRIGGER reject_owner BEFORE INSERT ON telegram_messages WHEN NEW.key LIKE 'handover-chat:%' BEGIN SELECT RAISE(ABORT,'owner write failed'); END`,
+			`CREATE TRIGGER reject_owner BEFORE INSERT ON chat_marks WHEN NEW.key LIKE 'handover-chat:%' BEGIN SELECT RAISE(ABORT,'owner write failed'); END`,
 			`CREATE TRIGGER reject_owner BEFORE INSERT ON design_attachments BEGIN SELECT RAISE(ABORT,'attachment write failed'); END`,
 		} {
 			_, err := s.db.ExecContext(ctx, trigger)
@@ -142,7 +142,7 @@ func checkHandoverChatOwner(t *testing.T) {
 			}
 			queueCounts(t, s, 0, 0, 0)
 			var count int
-			designError(t, s.db.QueryRowContext(ctx, `SELECT count(*) FROM telegram_messages`).Scan(&count), nil)
+			designError(t, s.db.QueryRowContext(ctx, `SELECT count(*) FROM chat_marks`).Scan(&count), nil)
 			if count != 0 {
 				t.Fatal("failed creation left handover records", count)
 			}
@@ -154,7 +154,7 @@ func checkHandoverChatOwner(t *testing.T) {
 		}
 		queueCounts(t, s, 0, 0, 0)
 		var count int
-		designError(t, s.db.QueryRowContext(ctx, `SELECT count(*) FROM telegram_messages`).Scan(&count), nil)
+		designError(t, s.db.QueryRowContext(ctx, `SELECT count(*) FROM chat_marks`).Scan(&count), nil)
 		if count != 0 {
 			t.Fatal("invalid scope left handover records", count)
 		}
@@ -165,12 +165,11 @@ func checkHandoverChatOwner(t *testing.T) {
 		t.Fatal("current handover did not open a chat")
 	}
 	owner := fmt.Sprintf("handover-chat:%d", chat)
-	var chatID, messageID int64
 	var goal, task, sent string
-	err = s.db.QueryRowContext(ctx, `SELECT chat_id,message_id,goal_id,task_id,sent_at FROM telegram_messages WHERE key=?`, owner).Scan(&chatID, &messageID, &goal, &task, &sent)
+	err = s.db.QueryRowContext(ctx, `SELECT goal_id,task_id,at FROM chat_marks WHERE key=?`, owner).Scan(&goal, &task, &sent)
 	designError(t, err, nil)
-	if chatID != 0 || messageID != 0 || goal != ref.GoalID || task != ref.ID || sent != timestamp(at) {
-		t.Fatal("incorrect handover owner", chatID, messageID, goal, task, sent)
+	if goal != ref.GoalID || task != ref.ID || sent != timestamp(at) {
+		t.Fatal("incorrect handover owner", goal, task, sent)
 	}
 	deliveries, err := s.DesignDeliveries(ctx, chat)
 	designError(t, err, nil)
@@ -181,19 +180,19 @@ func checkHandoverChatOwner(t *testing.T) {
 		t.Fatal("handover creation was not deduplicated", again, err)
 	}
 	var count int
-	designError(t, s.db.QueryRowContext(ctx, `SELECT count(*) FROM telegram_messages WHERE key LIKE 'handover-chat:%'`).Scan(&count), nil)
+	designError(t, s.db.QueryRowContext(ctx, `SELECT count(*) FROM chat_marks WHERE key LIKE 'handover-chat:%'`).Scan(&count), nil)
 	if count != 1 {
 		t.Fatal("handover owner count", count)
 	}
 	t.Run("deleted owner", func(t *testing.T) {
 		designError(t, s.DeleteDesignChat(ctx, chat), nil)
 		newChat, _ := newDesignChat(t, s, "ordinary", at)
-		found, err := s.HasTelegramMessage(ctx, fmt.Sprintf("handover-chat:%d", newChat))
+		found, err := s.HasChatMark(ctx, fmt.Sprintf("handover-chat:%d", newChat))
 		designError(t, err, nil)
 		if newChat == chat || found {
 			t.Fatal("new chat inherited deleted handover owner", chat, newChat, found)
 		}
-		found, err = s.HasTelegramMessage(ctx, owner)
+		found, err = s.HasChatMark(ctx, owner)
 		designError(t, err, nil)
 		if !found {
 			t.Fatal("deleted handover lost its owner record")

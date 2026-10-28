@@ -55,7 +55,7 @@ func caseInboxHistoricalHandover(t *testing.T) {
 			if len(rows) != 1 {
 				t.Fatal(rows)
 			}
-			for field, want := range (consoleRow{"chat": float64(chat), "key": key, "goal": "g", "task": "t", "title": "T-5 | task", "text": text, "assistant_name": "Theora"}) {
+			for field, want := range (consoleRow{"chat": float64(chat), "key": key, "goal": "g", "task": "t", "title": "T-4 | task", "text": text, "assistant_name": "Theora"}) {
 				if rows[0][field] != want {
 					t.Fatal(field, rows[0][field], want)
 				}

@@ -103,7 +103,7 @@ func checkHandoverReadFailure(t *testing.T, f *fixture, turn store.DesignTurn, i
 		reopenDesignQueue(t, f)
 	}
 	before := f.provider.count("/designer")
-	executionSQL(t, f, `DROP VIEW chat_marks`)
+	executionSQL(t, f, `DROP TABLE chat_marks`)
 	handoverScript(f)
 	f.tick()
 	finishDesigner(t, f)
@@ -198,12 +198,11 @@ func checkHandoverRecord(t *testing.T, f *fixture, key string, want int, goal, t
 	designOK(t, err)
 	defer db.Close()
 	var count int
-	var chat, message int64
 	var gotGoal, gotTask string
-	err = db.QueryRowContext(f.ctx, `SELECT count(*),COALESCE(max(chat_id),0),COALESCE(max(message_id),0),COALESCE(max(goal_id),''),COALESCE(max(task_id),'') FROM telegram_messages WHERE key=?`, key).Scan(&count, &chat, &message, &gotGoal, &gotTask)
+	err = db.QueryRowContext(f.ctx, `SELECT count(*),COALESCE(max(goal_id),''),COALESCE(max(task_id),'') FROM chat_marks WHERE key=?`, key).Scan(&count, &gotGoal, &gotTask)
 	designOK(t, err)
-	if count != want || chat != 0 || message != 0 || gotGoal != goal || gotTask != task {
-		t.Fatal("unexpected handover record", key, count, chat, message, gotGoal, gotTask)
+	if count != want || gotGoal != goal || gotTask != task {
+		t.Fatal("unexpected handover record", key, count, gotGoal, gotTask)
 	}
 }
 

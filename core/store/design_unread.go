@@ -3,7 +3,7 @@ package store
 import "context"
 
 func (s *Store) DesignUnreadByChat(ctx context.Context) (map[int64]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT t.chat_id, count(*) FROM design_turns t JOIN design_chats c ON c.id=t.chat_id WHERE t.unread=1 AND c.kind<>'telegram' GROUP BY t.chat_id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT t.chat_id, count(*) FROM design_turns t WHERE t.unread=1 GROUP BY t.chat_id`)
 	if err != nil {
 		return nil, err
 	}

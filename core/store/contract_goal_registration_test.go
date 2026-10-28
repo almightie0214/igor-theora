@@ -19,6 +19,7 @@ func TestGoalRegistration(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"GraphSurvivesReopen", checkGraphSurvivesReopen},
+		{"FreshReservedGoals", checkFreshReservedGoals},
 		{"AddGoalIsAtomic", checkAddGoalIsAtomic},
 		{"AddGoalRejectsUnregisteredDependency", checkAddGoalRejectsUnregisteredDependency},
 		{"GoalSeqAssignedInOrder", checkGoalSeqAssignedInOrder},
@@ -28,6 +29,31 @@ func TestGoalRegistration(t *testing.T) {
 		{"CheckFixRollback", checkCheckFixRollback},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkFreshReservedGoals(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fresh.sqlite3")
+	for range 2 {
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := context.Background()
+		goals, err := s.Goals(ctx)
+		if err != nil || len(goals) != 0 {
+			t.Fatal(goals, err)
+		}
+		usage, err := s.Usage(ctx, "")
+		if err != nil || len(usage) != 0 {
+			t.Fatal(usage, err)
+		}
+		if err := s.AddGoal(ctx, graph.Goal{ID: DesignGoal}, nil, nil); err == nil {
+			t.Fatal("reserved Goal accepted")
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -231,7 +257,7 @@ func checkGraphSurvivesReopen(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	task, err := s.Task(ctx, ref)
-	want := graph.Task{GoalID: "g", ID: "a", Title: "first", Spec: "a spec", Status: graph.ReadyStatus, Touches: []string{"core/graph/"}, ChecksRaw: "[]", Seq: 5}
+	want := graph.Task{GoalID: "g", ID: "a", Title: "first", Spec: "a spec", Status: graph.ReadyStatus, Touches: []string{"core/graph/"}, ChecksRaw: "[]", Seq: 4}
 	if err != nil || !reflect.DeepEqual(task, want) {
 		t.Fatalf("task = %+v, %v", task, err)
 	}
@@ -244,7 +270,7 @@ func checkGraphSurvivesReopen(t *testing.T) {
 		t.Fatalf("edges: %+v %v", edges, err)
 	}
 	goals, err := s.Goals(ctx)
-	if err != nil || !reflect.DeepEqual(goals, []graph.Goal{{ID: "g", Title: "goal", Spec: "spec", Seq: 5}}) {
+	if err != nil || !reflect.DeepEqual(goals, []graph.Goal{{ID: "g", Title: "goal", Spec: "spec", Seq: 4}}) {
 		t.Fatalf("goals: %+v %v", goals, err)
 	}
 }
@@ -319,7 +345,7 @@ func checkGoalSeqAssignedInOrder(t *testing.T) {
 	addSeqGoal(t, s, seqGoal("g", "c", "a", "b"))
 	addSeqGoal(t, s, seqGoal("h", "e", "d"))
 	before := seqState(t, s)
-	want := "1:theora-briefer,2:theora-designer,3:theora-retro,4:theora-lanes,5:g,6:h\n1:theora-briefer/briefer,2:theora-designer/designer,3:theora-retro/retro,4:theora-lanes/lanes,5:g/c,6:g/a,7:g/b,8:g/goal-review,9:h/e,10:h/d,11:h/goal-review"
+	want := "1:theora-designer,2:theora-retro,3:theora-lanes,4:g,5:h\n1:theora-designer/designer,2:theora-retro/retro,3:theora-lanes/lanes,4:g/c,5:g/a,6:g/b,7:g/goal-review,8:h/e,9:h/d,10:h/goal-review"
 	if before != want {
 		t.Fatalf("%s; want %s", before, want)
 	}
@@ -350,8 +376,8 @@ func checkGoalSeqAssignedInOrder(t *testing.T) {
 		t.Fatal(after)
 	}
 	addSeqGoal(t, s, seqGoal("i", "t"))
-	goal, err := s.GoalBySeq(ctx, 7)
-	task, taskErr := s.TaskBySeq(ctx, 12)
+	goal, err := s.GoalBySeq(ctx, 6)
+	task, taskErr := s.TaskBySeq(ctx, 11)
 	if err != nil || taskErr != nil || goal.ID != "i" || task.GoalID != "i" {
 		t.Fatal(goal, task, err, taskErr)
 	}
@@ -443,7 +469,7 @@ func assertReservedSeq(t *testing.T, s *Store) {
 	ctx := context.Background()
 	goal, err := s.GoalBySeq(ctx, 1)
 	task, taskErr := s.TaskBySeq(ctx, 1)
-	if err != nil || taskErr != nil || goal.ID != BriefGoal || task.GoalID != BriefGoal || task.ID != BriefTask {
+	if err != nil || taskErr != nil || goal.ID != DesignGoal || task.GoalID != DesignGoal || task.ID != DesignTask {
 		t.Fatal(goal, task, err, taskErr)
 	}
 }
