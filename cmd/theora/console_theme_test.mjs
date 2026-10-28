@@ -105,6 +105,14 @@ for(const gesture of ['click','Enter',' ']) {
  emit(menu,'keydown',{key:'Home'});assert.equal(document.activeElement,menu.querySelector('[data-role]'));
  closeSurfaces();
 }
+node('chat-action').click();
+assert.equal($('theme-part-menu').querySelector('[data-part-title]').textContent,'보내기 (Ctrl+Enter)');
+assert.deepEqual($('theme-part-menu').querySelectorAll('[data-role]').map(n=>n.dataset.role),['--p-chat-action-icon']);
+$('theme-part-menu').querySelector('[data-role="--p-chat-action-icon"]').click();
+assert.equal($('theme-palette').querySelector('[data-origin]').textContent,"공통 색 '강조 글자'을 따름");
+$('theme-palette').querySelector('[data-mode="direct"]').click();change($('theme-color-input'),'#123456','input');
+assert.equal(inline('p-chat-action-icon'),'#123456');assert.equal(inline('accent-text'),'');
+$('theme-palette').querySelector('[data-mode="auto"]').click();assert.equal(inline('p-chat-action-icon'),'');closeSurfaces();
 node('chat-initial').click();
 assert.equal($('theme-part-menu').querySelector('[data-part-title]').textContent,'대화 첫 글자');
 assert.deepEqual($('theme-part-menu').querySelectorAll('[data-role]').map(n=>n.dataset.role),['--p-chat-initial-bg']);
