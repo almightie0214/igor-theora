@@ -28,6 +28,7 @@ func TestRunEvents(t *testing.T) {
 		{"CheckQueue", checkCheckQueue},
 		{"CheckNotes", checkCheckNotes},
 		{"CheckOrder", checkCheckOrder},
+		{"CheckCandidateReads", checkCheckCandidateReads},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -258,6 +259,90 @@ func checkCheckOrder(t *testing.T) {
 	got, err := s.PendingChecks(ctx)
 	if err != nil || len(got) != 2 || got[0].GoalID != "z" || got[1].GoalID != "a" || got[0].Seq >= got[1].Seq {
 		t.Fatalf("request order must use event seq: %+v %v", got, err)
+	}
+}
+
+func checkCheckCandidateReads(t *testing.T) {
+	s := newStore(t)
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
+	id := actionRun(t, s, ref, "merge", "")
+	if _, err := s.db.Exec(`UPDATE tasks SET status='done' WHERE goal_id='g'`); err != nil {
+		t.Fatal(err)
+	}
+	appendNoticeInputs(t, s, id, at, `{}`, `{"landing_check_request":null}`, `{"landing_check_request":42}`, `{"landing_check_request":[]}`, `{"landing_check_request":{}}`, ` { "landing_check_\u0072equest" : "g" } `)
+	if err := s.RequestCheck(ctx, id, "g", at); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := s.PendingChecks(ctx)
+	if err != nil || len(pending) != 1 || pending[0].GoalID != "g" {
+		t.Fatalf("escaped request and invalid types: %+v %v", pending, err)
+	}
+	request := pending[0]
+	checkID := actionRun(t, s, ref, "check", graph.InternalError)
+	for range 2 {
+		if err := s.AppendEvent(ctx, checkID, "note", fmt.Sprintf(` { "landing_\u0063heck":"g", "request":%d } `, request.Seq), at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, size := range []int{0, 512} {
+		if _, err := s.db.Exec(`WITH RECURSIVE n(x) AS (SELECT 1 WHERE ?>0 UNION ALL SELECT x+1 FROM n WHERE x<?)
+		 INSERT INTO events(run_id,at,kind,payload) SELECT ?,?,'note',json_object('text',hex(zeroblob(2048))) FROM n`, size, size, checkID, timestamp(at)); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.PendingChecks(ctx)
+		if err != nil || !reflect.DeepEqual(got, []CheckRequest{request}) {
+			t.Fatalf("duplicate failure notes or unrelated history changed pending: %+v %v", got, err)
+		}
+	}
+	checkNoticePlan(t, s, pendingChecksSQL, "events_check_requests", "events_check_results")
+	if _, err := s.db.Exec(`DROP INDEX events_check_requests; DROP INDEX events_check_results`); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.PendingChecks(ctx); err != nil || !reflect.DeepEqual(got, []CheckRequest{request}) {
+		t.Fatalf("schema without optional indexes changed result: %+v %v", got, err)
+	}
+}
+
+func appendNoticeInputs(t *testing.T, s *Store, run int64, at time.Time, payloads ...string) {
+	// Invalid historical bytes are constructed outside INSERT-time usage aggregation.
+	if _, err := s.db.Exec(`INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note','{}'); UPDATE events SET payload='bad' WHERE seq=last_insert_rowid()`, run, timestamp(at)); err != nil {
+		t.Fatal(err)
+	}
+	for _, payload := range payloads {
+		if err := s.AppendEvent(context.Background(), run, "note", payload, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func checkNoticePlan(t *testing.T, s *Store, query string, indexes ...string) {
+	if _, err := s.db.Exec(`ANALYZE`); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.db.Query("EXPLAIN QUERY PLAN " + query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan strings.Builder
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintln(&plan, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	t.Log(plan.String())
+	for _, index := range indexes {
+		if !strings.Contains(plan.String(), index) {
+			t.Errorf("candidate index %s missing from plan", index)
+		}
 	}
 }
 

@@ -15,6 +15,7 @@ func TestMaestroNotices(t *testing.T) {
 		{"MaestroNoticesIncludeAnsweredQuestion", checkMaestroNoticesIncludeAnsweredQuestion},
 		{"MaestroNoticeSourceIDs", checkMaestroNoticeSourceIDs},
 		{"MaestroTriggerRejectsConsult", checkMaestroTriggerRejectsConsult},
+		{"NoticeCandidates", checkMaestroNoticeCandidates},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
