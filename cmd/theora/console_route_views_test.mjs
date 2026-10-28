@@ -16,7 +16,11 @@ async function checkViews() {
    for(const key of expected){
     const name=projects.find(p=>p.id===key.split('/')[0]).name, row=document.querySelector('#content tr[data-task="'+key+'"], #board-graph [data-task="'+key+'"]');
     if(view==='status')assert.equal(row.querySelector('[data-col="goal"] .mono').dataset.tip,name,`${view} scope=${scope} row ${key} project name`);
-    else assert.equal($('content').textContent.includes(name),true,`${view} names the project in its heading`);
+    else if(view==='goals') {
+     const heading=document.querySelector(`[data-goal-group="${key.split('/').slice(0,2).join('/')}"]`);
+     assert.ok(heading.getAttribute('aria-label').includes(name),'Goal ID access name identifies its project');
+     assert.ok(heading.dataset.tip.includes(name),'Goal ID tooltip identifies its project');
+    } else assert.equal($('content').textContent.includes(name),true,`${view} names the project in its heading`);
    }
   }
  }

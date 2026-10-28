@@ -12,14 +12,18 @@ const columnValue=(t,column)=>column==='goal'?V.goalKey(t):V.taskStatus(t);
 const columnLabel=(t,column,value)=>column==='goal'?V.goalLabel({project:t.project,id:t.goal,seq:t.goal_seq,title:t.goal_title},true):V.statusName(value);
 const hasColumnFilter=()=>Object.values(boardOrder().filters).some(values=>values.size);
 const columnMatches=(t,except='')=>Object.entries(boardOrder().filters).every(([column,values])=>column===except || !values.size || values.has(columnValue(t,column)));
+const goalPrefix=g=>state.projects.find(p=>p.id===g.project)?.prefix||'G';
+function compareGoals(a,b) {
+ const n=goalPrefix(a).localeCompare(goalPrefix(b),'en') || (a.seq||0)-(b.seq||0) || V.goalKey(a).localeCompare(V.goalKey(b),'en');
+ return boardOrder().dir==='desc'?-n:n;
+}
 function compareTasks(a,b) {
  const {sort,dir}=boardOrder();
- const prefix=t=>state.projects.find(p=>p.id===t.project)?.prefix||'G';
  let n=a.seq-b.seq;
- if(boardScreen()==='board' && (!sort || sort==='goal'))n=prefix(a).localeCompare(prefix(b),'en') || (a.goal_seq||0)-(b.goal_seq||0);
+ if(boardScreen()==='board' && (!sort || sort==='goal'))n=goalPrefix(a).localeCompare(goalPrefix(b),'en') || (a.goal_seq||0)-(b.goal_seq||0);
  else if(sort==='task' && boardScreen()==='goals')n=(a.title||'').localeCompare(b.title||'',langCode);
  else if(sort==='status')n=V.taskStatuses.indexOf(V.taskStatus(a))-V.taskStatuses.indexOf(V.taskStatus(b));
- return (sort && dir==='desc'?-n:n)||a.seq-b.seq;
+ return (sort && sort!=='id' && dir==='desc'?-n:n)||a.seq-b.seq;
 }
 function paintBoardHead() {
  const table=document.querySelector('[data-table="'+boardScreen()+'"]');if(!table)return;
@@ -230,12 +234,14 @@ function boardFocus(root,selectors) {
  const focused=document.activeElement;
  if(root.contains(focused) && focused?.dataset.executionKey)return {command:focused.dataset.executionKey};
  if(root.contains(focused) && focused?.dataset.priorityToggle)return {priority:focused.dataset.priorityToggle,source:focused.dataset.source};
+ if(root.contains(focused) && focused?.dataset.goalRead)return {read:focused.dataset.goalRead};
  if(!root.contains(focused) || !focused.matches(selectors))return null;
  return {task:focused.dataset.task,group:focused.dataset.goalGroup,project:focused.dataset.projectGroup,goal:focused.closest('[data-graph-goal]')?.dataset.graphGoal};
 }
 function focusBoard(root,focus,selectors) {
  if(!focus)return;
  if(focus.command){focusExecution(root,focus.command);return;}
+ if(focus.read){[...root.querySelectorAll('[data-goal-read]')].find(el=>el.dataset.goalRead===focus.read)?.focus({preventScroll:true});return;}
  if(focus.priority) {
   const button=[...root.querySelectorAll('[data-priority-toggle]')].find(el=>el.dataset.priorityToggle===focus.priority && el.dataset.source===focus.source);
   (button?.disabled?button.closest('tr')?.querySelector('[data-goal-group]'):button)?.focus({preventScroll:true});return;
