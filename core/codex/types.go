@@ -81,7 +81,16 @@ type ToolSpec struct {
 	Parameters        json.RawMessage
 }
 
-type Usage struct{ Input, Output, CachedInput, CacheWrite5m, CacheWrite1h int }
+type Usage struct {
+	Input, Output, CachedInput, CacheWrite5m, CacheWrite1h int
+	Known                                                  *UsageKnown `json:"Known,omitempty"`
+	CacheWriteTotal                                        *int        `json:"CacheWriteTotal,omitempty"`
+}
+
+// Nil Known means the producer did not collect field availability; false means it did not observe that field.
+type UsageKnown struct {
+	Input, CachedInput, Output, CacheWrite5m, CacheWrite1h bool
+}
 
 type Response struct {
 	Provider, Model, Account string
