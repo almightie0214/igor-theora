@@ -36,6 +36,7 @@ description: core/store의 SQLite 구성, 표 그룹, 단일 writer 규칙, 읽�
 - Goal 우선순위는 `goals.priority`에 저장되고 순위를 바꾸는 모든 쓰기가 generation을 올린다. 그래야 엔진이 판단 도중 바뀐 순위를 알아챈다.
 - 설계 초안 정본은 `design_drafts`이고 등록 판정은 같은 Goal writer transaction에서 초안의 id·revision을 비교한다 ([[design-chat]]).
 - 위키 note(`wiki_request`, `wiki_goals`, `wiki_commit`, `wiki_dropped`)는 runs/events의 note로 남는다 ([[project-wiki]]).
+- 옛 Task 명령 승인(`run_request` note와 Telegram 전송 기록)을 쓰는 writer·조회·타입은 없고 표·행도 지우지 않았다. 그 기록은 이력으로만 열리며 읽기 전용 판정(`core/store/maestro_status.go`의 `noTaskCommandSQL`)이 연결된 과거 조율자 넘김을 현재 사람 대기에서 뺀다. 비서 승인 transaction은 `assistant_asks.go`가 직접 시작한다 ([[implementer-commands]]). 구현 run의 기대 Git 상태는 run note(`task_git_state`·`task_git_submit`·`task_git_capture`·`task_git_changed`)에 있고 새 표가 없다 ([[task-git-state]]).
 
 ## 읽기 전용과 변경 신호
 

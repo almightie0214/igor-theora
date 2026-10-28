@@ -15,6 +15,7 @@ description: gate 정의와 실행 방식, 이 저장소의 검사 구성, 코�
 - `{affected}` 자리는 `affected` argv의 stdout(변경 경로를 stdin으로 준 결과)로 펼쳐진다. 자리 없이 키만 쓰거나 그 반대는 오류다.
 - 실행은 `core/gate`가 프로세스 tree 단위로 시작·종료한다(Unix 프로세스 그룹, Windows Job object). `gate.Start`·`StartPipe`·`StartDesktop`은 플랫폼 분기가 허용된 몇 안 되는 자리다 (`process_unix.go`, `process_windows.go`).
 - 출력은 실패 명령 발췌 16 KiB, stdout·stderr 캡처 각 1 MiB 상한이며 `core/gate.Summary`가 요약 경계를 모은다.
+- 단일 명령 실행(`gate.RunCommand`)은 총시간 외에 선택적 `Options.IdleTimeout`(무출력 한도)과 구현 명령 전용 환경 `TaskEnv`를 가진다. 둘 다 구현 run의 `run` 도구와 submit 2a 검사 명령만 선택하고, gate 정의 명령의 전체 deadline·환경은 바뀌지 않는다 ([[implementer-commands]]).
 - 사람이 `theora gate [--all]`로 같은 파일을 실행할 수 있다. 파일이 없으면 "검사 없음" 안내와 exit 0이다.
 
 ## 이 저장소의 gate (`theora.gate.json`)

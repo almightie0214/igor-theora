@@ -2,12 +2,10 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -69,6 +67,9 @@ func TestTaskGitState(t *testing.T) {
 	}
 	t.Run("head_sync_prior_abort_inherit", checkHeadSyncPriorAbortInherit)
 	t.Run("interrupted", checkTaskGitInterrupted)
+	for _, interrupted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("sequencer_interrupted_%t", interrupted), func(t *testing.T) { checkTaskSequencer(t, interrupted) })
+	}
 	t.Run("next_attempt", checkTaskGitNextAttempt)
 	for _, owner := range []bool{true, false} {
 		t.Run(fmt.Sprintf("missing_tree_owner_%t", owner), func(t *testing.T) { checkTaskMissingTree(t, owner) })
@@ -737,18 +738,6 @@ func checkTaskGitConflict(t *testing.T) {
 	if f.task("t1").Status != graph.Done || f.fileAt(f.remoteHead(), "base.txt") != "resolved\n" {
 		t.Fatalf("conflict did not finish: %+v %s", f.task("t1"), f.log.String())
 	}
-}
-
-type taskStateFailureGit struct {
-	Git
-	fail atomic.Bool
-}
-
-func (g *taskStateFailureGit) TaskState(ctx context.Context, path, branch string) (gitops.TaskState, error) {
-	if g.fail.Load() {
-		return gitops.TaskState{}, errors.New("task state read failed")
-	}
-	return g.Git.TaskState(ctx, path, branch)
 }
 
 func checkTaskGitReadFailure(t *testing.T, after bool) {

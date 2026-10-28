@@ -148,6 +148,7 @@ func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState,
 	spec.Provider = provider
 	spec.Logger = e.deps.Logger.With("task", a.task.GoalID+"/"+a.task.ID, "run", lane.runID, "stage", a.stage)
 	spec.RunID = strconv.FormatInt(lane.runID, 10)
+	e.bindSkillSelection(&spec, a, lane.runID)
 	e.bindAssets(ctx, &spec, a, lane.runID)
 	e.bindDecision(&spec, a, lane.runID, true)
 	spec.CacheKey = fmt.Sprintf("%s/%s/a%d/lane%d", a.task.GoalID, a.task.ID, a.task.Attempt, lane.index)

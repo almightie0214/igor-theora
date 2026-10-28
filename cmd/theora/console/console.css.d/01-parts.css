@@ -179,6 +179,7 @@
  --p-ctx-warn-fill:var(--warn);
  --p-ctx-crit-fill:var(--blocked);
  --p-model-trigger-bg:var(--bg-hover);
+ --p-chat-model-on-bg:var(--accent-soft);
  --p-trigger-open-bg:var(--bg-active);
  --p-code-bg:var(--bg-sub);
  --p-input-focus-line:var(--accent);

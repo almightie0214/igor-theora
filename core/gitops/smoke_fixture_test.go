@@ -11,6 +11,93 @@ import (
 	"testing"
 )
 
+func checkTaskStateSequence(t *testing.T) {
+	t.Parallel()
+	r, dir, base := repository(t)
+	path := taskTree(t, r, dir, base)
+	put(t, path, "file", "task edit\n")
+	head := capture(t, r, path, 1)
+	put(t, dir, "first", "first\n")
+	gitTest(t, dir, "add", "first")
+	gitTest(t, dir, "commit", "-qm", "first")
+	first := gitTest(t, dir, "rev-parse", "HEAD")
+	put(t, dir, "file", "upstream edit\n")
+	gitTest(t, dir, "commit", "-qam", "conflict")
+	second := gitTest(t, dir, "rev-parse", "HEAD")
+	put(t, dir, "third", "third\n")
+	gitTest(t, dir, "add", "third")
+	gitTest(t, dir, "commit", "-qm", "third")
+	third := gitTest(t, dir, "rev-parse", "HEAD")
+	checkTaskStateValue(t, r, path, TaskState{Head: head})
+	runSequenceConflict(t, path, first, second, third)
+	if data, err := os.ReadFile(filepath.Join(path, "first")); err != nil || string(data) != "first\n" {
+		t.Fatal("first commit was not applied", string(data), err)
+	}
+	if unmerged := gitTest(t, path, "ls-files", "--unmerged", "--", "file"); unmerged == "" {
+		t.Fatal("second commit did not conflict")
+	}
+	marker := gitTest(t, path, "rev-parse", "--path-format=absolute", "--git-path", "CHERRY_PICK_HEAD")
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("unexpected CHERRY_PICK_HEAD", err)
+	}
+	put(t, path, "file", "resolved without staging\n")
+	checkSequenceState(t, r, path, head)
+}
+
+func checkSequenceState(t *testing.T, r *Repo, path, head string) {
+	indexPath := gitTest(t, path, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	index, err := os.ReadFile(indexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	state, err := r.TaskState(ctx, path, "theora/g/t/a1")
+	if err != nil || state.Head != head || len(state.Operations) != 1 || !strings.HasPrefix(state.Operations[0], "sequencer=") {
+		t.Fatal("unfinished sequence missed", state, err)
+	}
+	moved, err := r.TaskMoveState(ctx, path, "theora/g/t/a1")
+	if err != nil || !reflect.DeepEqual(state, moved) {
+		t.Fatal("move state differs", moved, err)
+	}
+	todo := gitTest(t, path, "rev-parse", "--path-format=absolute", "--git-path", "sequencer/todo")
+	put(t, filepath.Dir(todo), filepath.Base(todo), "changed\n")
+	changed, err := r.TaskState(ctx, path, "theora/g/t/a1")
+	if err != nil || reflect.DeepEqual(state, changed) {
+		t.Fatal("sequence content change missed", changed, err)
+	}
+	after, err := os.ReadFile(indexPath)
+	if err != nil || !bytes.Equal(index, after) || gitTest(t, path, "rev-parse", "HEAD") != head {
+		t.Fatal("state read changed index or HEAD", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(path, "file")); err != nil || string(data) != "resolved without staging\n" {
+		t.Fatal("state read changed worktree", string(data), err)
+	}
+}
+
+func checkTaskStateValue(t *testing.T, r *Repo, path string, want TaskState) {
+	got, err := r.TaskState(context.Background(), path, "theora/g/t/a1")
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatal("task state", got, want, err)
+	}
+}
+
+func checkWithBranchErrors(t *testing.T, r *Repo, dir string) {
+	ctx := context.Background()
+	for _, branch := range []string{"missing", "bad..name"} {
+		got, err := r.WithBranch(ctx, branch)
+		if err == nil || got != nil {
+			t.Fatalf("WithBranch(%q) = %v, %v; want error", branch, got, err)
+		}
+		_, openErr := Open(ctx, dir, branch)
+		if openErr == nil || openErr.Error() != err.Error() {
+			t.Fatalf("WithBranch(%q) error %q differs from Open error %v", branch, err, openErr)
+		}
+	}
+	if r.branch != "main" {
+		t.Fatalf("original branch changed to %q", r.branch)
+	}
+}
+
 func checkRevertCommit(t *testing.T, mode string) {
 	t.Parallel()
 	r, dir, from, to := revertRange(t, mode)
