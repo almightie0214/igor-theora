@@ -253,7 +253,7 @@ func caseCuratorWaitsForRebuild(t *testing.T) {
 			case "building":
 				f.e.building = &buildJob{done: make(chan buildOutcome, 1)}
 			case "switching":
-				f.e.switching = &buildReady{since: f.clock.Now()}
+				f.e.switching = &buildReady{}
 			default:
 				host.pending = true
 			}

@@ -21,7 +21,7 @@ run(`
 const data=run('restartData');
 const advance=async ms=>{run(`restartNow+=${ms}`);for(const [id,t] of [...run('restartTimers')])if(t.at<=run('restartNow')){run('restartTimers').delete(id);t.fn();}await flush();};
 const refresh=()=>run('screenRows({project:currentProject(),engine:structuredCloneRestart().engine});refreshOnce()');
-for(const [stage,message] of [['building','새 바이너리 빌드 중'],['ready','빌드 완료. 3분 안에 재시작됩니다.']]){
+for(const [stage,message] of [['building','새 바이너리 빌드 중'],['ready','빌드 완료. 안전한 시점에 재시작됩니다.']]){
  data.engine.rebuild={stage,head:'1234567890'};await refresh();assert.equal(keyed('rebuild').dataset.message,'엔진 · '+message);assert.equal(keyed('rebuild').getAttribute('role'),'status');
  await advance(5000);assert.ok(keyed('rebuild'),'status must stay past four seconds');
 }

@@ -24,11 +24,10 @@ type restartState struct {
 	Reason string    `json:"reason"`
 }
 type rebuildState struct {
-	Stage    string     `json:"stage"`
-	Head     string     `json:"head"`
-	At       time.Time  `json:"at"`
-	Deadline *time.Time `json:"deadline,omitempty"`
-	Error    string     `json:"error,omitempty"`
+	Stage string    `json:"stage"`
+	Head  string    `json:"head"`
+	At    time.Time `json:"at"`
+	Error string    `json:"error,omitempty"`
 }
 
 // HostState is the process observation; the host combines project observations.
@@ -187,8 +186,6 @@ func (e *Engine) stateRebuild(stage, head string, err error) {
 	next := &rebuildState{Stage: stage, Head: head, At: e.deps.Clock.Now().UTC()}
 	if stage != "building" && e.switching != nil {
 		next.Stage, next.Head = "ready", e.switching.head
-		deadline := e.switching.since.Add(rebuildWaitCap).UTC()
-		next.Deadline = &deadline
 	} else if err != nil {
 		text := []rune(strings.Join(strings.Fields(err.Error()), " "))
 		if len(text) > 200 {
