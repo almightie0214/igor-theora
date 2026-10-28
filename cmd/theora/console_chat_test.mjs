@@ -1129,6 +1129,110 @@ test('request bubbles own sending, uncertainty, rejection and drafts across cont
  root.replaceChildren();records.clear();location.search='';
 });
 
+test('bubble copy reads owned bodies at click time and keeps independent actions',async t=>{
+ const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
+ const copy=(kind,id)=>root.querySelectorAll('[data-copy-body]').find(b=>b.dataset.copyBody===kind&&b.dataset.copyId===String(id));
+ const input=()=>document.getElementById('design-text');
+ const setup=async(turns=[])=>{
+  records.clear();root.replaceChildren();location.pathname='/design/7';location.search='?source=alpha';
+  const room={chat:{id:7,title:'본문 복사'},turns,drafts:[]},writes=[],values=[],notes=[],errors=[];
+  let controller,sendReply,sendArrival;
+  const draw=async(id=7,source='alpha')=>{location.pathname=id?'/design/'+id:'/design';location.search='?source='+source;room.chat.id=id;await controller.draw(root,id,'running',()=>true,{source});await controller.chatIdle();};
+  controller=D.create(async path=>path==='/api/design'?{chats:[room.chat]}:path==='/api/settings'?config:path.startsWith('/api/log/')?[]:structuredClone(room),async(path,body)=>{
+   writes.push({path,body});if(path==='/design/send'){sendArrival.resolve();return sendReply.promise;}return {status:200};
+  },async()=>{},error=>errors.push(error.message),()=>draw(room.chat.id,new URLSearchParams(location.search).get('source')),()=>{},(text,kind)=>notes.push({text,kind}));
+  const setClipboard=fn=>{Object.defineProperty(globalThis,'navigator',{configurable:true,value:{clipboard:fn?{writeText:text=>{values.push(text);return fn(text);}}:undefined}});};
+  setClipboard(()=>Promise.resolve());await draw();
+  return {room,writes,values,notes,errors,draw,setClipboard,idle:()=>controller.chatIdle(),start:(button=document.getElementById('design-send'))=>{sendReply=deferred();sendArrival=deferred();const done=button.onclick();return {done,arrived:sendArrival.promise,finish:sendReply.resolve};}};
+ };
+ const priorMedia=window.matchMedia;
+ try {
+  await t.test('stored raw input, Markdown, review, displayed error and interruption exclude metadata and attachments',async()=>{
+   const raw='  **원문** & <태그>\n\n```go\nx := 1\n```\n  ';
+   const rows=[
+    {id:70,text:raw,answer:raw,delivery:'done',answered_model:'excluded-model',output:11,answered_at:'2026-10-17T00:00:00Z',attachments:[{id:1,name:'excluded.txt',mime:'text/plain',size:4}]},
+    {id:71,text:'설계 리뷰 r1 (run 1)',kind:'review',answer:'설계 리뷰 r1: PASS.\n\n**검토 원문**',delivery:'done'},
+    {id:72,text:'오류 요청',answer:'숨은 답',error:'표시 오류\n원인',delivery:'done'},
+    {id:73,text:'끼어든 글',answer:'  중단 안내\n ',delivery:'steered'},
+    {id:74,text:'',delivery:'done',attachments:[{id:2,name:'only.txt',mime:'text/plain',size:1}]},
+    {id:75,text:' \n\t ',delivery:'done'}
+   ];
+   const s=await setup(rows),thread=document.getElementById('design-thread');input().value='작성값';input().selectionStart=1;input().selectionEnd=3;input().selectionDirection='backward';
+   thread.scrollTop=60;thread.fire('scroll');const top=thread.scrollTop;
+   for(const [kind,id,expected] of [['user',70,raw],['answer',70,raw],['answer',71,rows[1].answer],['answer',72,rows[2].error],['answer',73,rows[3].answer],['user',75,rows[5].text]]){
+    const button=copy(kind,id);assert.ok(button,kind+'/'+id);assert.equal(button.getAttribute('aria-label'),'복사');assert.equal(button.dataset.tip,'복사');
+    button.querySelector('svg').click();await flush();assert.equal(s.values.at(-1),expected);assert.deepEqual(s.notes.at(-1),{text:'복사됨',kind:'info'});
+   }
+   assert.equal(copy('user',74),undefined);assert.equal(copy('user',71),undefined);
+   assert.equal(input().value,'작성값');assert.equal(input().selectionStart,1);assert.equal(input().selectionEnd,3);assert.equal(input().selectionDirection,'backward');assert.equal(thread.scrollTop,top);assert.deepEqual(s.writes,[]);assert.deepEqual(s.errors,[]);
+   const old=copy('answer',70);s.room.turns[0].answer='새 **원문**\n  ';await s.draw();const count=s.values.length;old.click();assert.equal(s.values.length,count);
+   copy('answer',70).click();await flush();assert.equal(s.values.length,count+1);assert.equal(s.values.at(-1),'새 **원문**\n  ');
+   for(const key of ['Enter',' ']){const button=copy('user',70),event={type:'keydown',key,bubbles:true,preventDefault(){this.defaultPrevented=true;}};button.focus();button.dispatchEvent(event);if(!event.defaultPrevented)button.click();await flush();assert.equal(s.values.at(-1),raw);}
+  });
+  await t.test('copy inside a touch queue bubble does not expand or send the queue',async()=>{
+   window.matchMedia=query=>({matches:query==='(hover: none), (pointer: coarse)'});
+   const s=await setup([{id:70,text:'진행',delivery:'running',run_id:700},{id:71,text:'  대기\n글 ',delivery:'queued',edit_version:1}]);
+   const bubble=()=>root.querySelector('[data-queue-bubble="71"]');assert.equal(bubble().getAttribute('aria-expanded'),'false');
+   copy('user',71).querySelector('svg').click();await flush();assert.equal(s.values.at(-1),'  대기\n글 ');assert.equal(bubble().getAttribute('aria-expanded'),'false');assert.deepEqual(s.writes,[]);
+   s.room.turns[1].text='수정된 대기 원문';await s.draw();copy('user',71).click();await flush();assert.equal(s.values.at(-1),'수정된 대기 원문');assert.equal(bubble().getAttribute('aria-expanded'),'false');assert.deepEqual(s.writes,[]);
+   window.matchMedia=priorMedia;
+  });
+  await t.test('local sending, uncertain and rejected bodies keep copy and status-action focus through replacement',async()=>{
+   const s=await setup();input().value='  로컬 **원문**\n ';input().dispatchEvent({type:'input'});
+   document.getElementById('design-file-input').onchange({target:{files:[new File(['bytes'],'local.txt',{type:'text/plain'})],value:''}});await s.idle();
+   const pending=s.start();await pending.arrived;const id=s.writes.at(-1).body.request_id;
+   input().value='남길 작성값';input().dispatchEvent({type:'input'});await s.idle();const draft=structuredClone(records.get('alpha:7'));
+   copy('local',id).focus();copy('local',id).click();await flush();assert.equal(s.values.at(-1),'  로컬 **원문**\n ');assert.equal(s.writes.length,1);
+   const old=copy('local',id);pending.finish({status:503,error:'미확인'});await pending.done;await s.idle();assert.notEqual(copy('local',id),old);assert.equal(document.activeElement,copy('local',id));
+   copy('local',id).click();await flush();assert.equal(s.values.at(-1),'  로컬 **원문**\n ');assert.equal(s.writes.length,1);
+   const action=()=>root.querySelector('[data-local-action="'+id+'"]');action().focus();
+   const retry=s.start(action());await retry.arrived;
+   assert.equal(document.activeElement.getAttribute('aria-label'),'보내는 중');
+   retry.finish({status:400,error:'거절'});await retry.done;await s.idle();
+   assert.equal(s.writes.length,2);assert.equal(document.activeElement,action());
+   assert.equal(document.activeElement.dataset.localAction,id,'copy must not replace the retry focus');
+   copy('local',id).click();await flush();assert.equal(s.values.at(-1),'  로컬 **원문**\n ');assert.equal(s.writes.length,2);assert.equal(root.querySelector('[data-local="'+id+'"]').dataset.state,'rejected');
+   assert.equal(input().value,'남길 작성값');assert.deepEqual(records.get('alpha:7'),draft);
+  });
+  await t.test('candidate order, append, reset and terminal keep click-time raw text',async()=>{
+   const s=await setup([{id:70,text:'질문',delivery:'running',run_id:700}]),source=EventSource.all.at(-1);
+   let seq=0;const push=events=>{for(const e of events)e.seq=++seq;source.emit('update',seq,{events});};
+   const e=(kind,item,op,text,extra={})=>({request:1,attempt:1,kind,item,op,text,...extra});
+   assert.equal(copy('stream',70),undefined);
+   push([e('commentary',0,'begin','제외할 진행 설명')]);assert.equal(copy('stream',70),undefined);
+   push([e('reply',0,'begin',''),e('reply',1,'begin','')]);assert.equal(copy('stream',70),undefined,'empty items must not manufacture a body from joining separators');
+   push([e('reply',0,'begin','  **첫 후보**\n '),e('reply',1,'begin','둘째\t ',{truncated:true})]);
+   const held=deferred();s.setClipboard(()=>held.promise);copy('stream',70).click();
+   assert.deepEqual(s.values,['  **첫 후보**\n \n\n둘째\t ']);assert.deepEqual(s.notes,[]);
+   push([e('reply',0,'append','추가')]);held.resolve();await flush();assert.equal(s.values[0],'  **첫 후보**\n \n\n둘째\t ');assert.equal(s.notes.length,1);
+   s.setClipboard(()=>Promise.resolve());copy('stream',70).click();await flush();assert.equal(s.values.at(-1),'  **첫 후보**\n 추가\n\n둘째\t ');
+   push([e('reply',0,'reset')]);copy('stream',70).click();await flush();assert.equal(s.values.at(-1),'둘째\t ');
+   const stale=copy('stream',70);push([e('reply',1,'reset')]);assert.equal(copy('stream',70),undefined);const count=s.values.length;stale.click();assert.equal(s.values.length,count);
+   source.emit('snapshot',++seq,{items:[e('reply',2,'end','새 후보\n ')]});const ending=deferred();s.setClipboard(()=>ending.promise);copy('stream',70).click();assert.equal(s.values.at(-1),'새 후보\n ');
+   s.room.turns[0].answer='저장 **확정**\n ';s.room.turns[0].delivery='done';source.emit('terminal',++seq,{chat:{id:7},turns:[{id:70}]});await flush();
+   assert.equal(copy('stream',70),undefined);ending.resolve();await flush();s.setClipboard(()=>Promise.resolve());copy('answer',70).click();await flush();assert.equal(s.values.at(-1),'저장 **확정**\n ');assert.deepEqual(s.errors,[]);assert.deepEqual(s.writes,[]);
+  });
+  await t.test('new-chat source changes invalidate completion even when the same composer returns to its source',async()=>{
+   const s=await setup();await s.draw(0);input().value='새 대화 로컬 글';input().dispatchEvent({type:'input'});const pending=s.start();await pending.arrived;
+   const id=s.writes.at(-1).body.request_id,held=deferred(),composer=input();s.setClipboard(()=>held.promise);copy('local',id).click();assert.deepEqual(s.values,['새 대화 로컬 글']);
+   await s.draw(0,'beta');await s.draw(0,'alpha');assert.equal(input(),composer);held.resolve();await flush();assert.deepEqual(s.notes,[]);assert.deepEqual(s.errors,[]);
+   pending.finish({status:503,error:'미확인'});await pending.done;
+  });
+  for(const mode of ['missing','reject','throw'])await t.test('clipboard '+mode+' reports failure without success',async()=>{
+   const s=await setup([{id:70,text:'글',answer:'답',delivery:'done'}]);
+   s.setClipboard(mode==='missing'?null:()=>{if(mode==='throw')throw Error('blocked synchronously');return Promise.reject(Error('permission denied'));});
+   copy('answer',70).click();await flush();assert.deepEqual(s.notes,[]);assert.equal(s.errors.length,1);assert.match(s.errors[0],/^본문을 복사하지 못했습니다 · /);assert.match(s.errors[0],mode==='missing'?/navigator\.clipboard\.writeText/:mode==='reject'?/permission denied/:/blocked synchronously/);
+  });
+  for(const outcome of ['resolve','reject'])await t.test('late '+outcome+' belongs only to the original source and thread',async()=>{
+   const s=await setup([{id:70,text:'alpha 글',answer:'alpha 답',delivery:'done'}]),held=deferred();s.setClipboard(()=>held.promise);
+   const old=copy('answer',70);old.click();assert.deepEqual(s.values,['alpha 답']);
+   s.room.turns[0].answer='beta 답';await s.draw(7,'beta');old.click();assert.deepEqual(s.values,['alpha 답']);
+   s.room.turns[0].answer='alpha 새 답';await s.draw();held[outcome](outcome==='reject'?Error('late denial'):undefined);await flush();assert.deepEqual(s.notes,[]);assert.deepEqual(s.errors,[]);
+   s.setClipboard(()=>Promise.resolve());copy('answer',70).click();await flush();assert.equal(s.values.at(-1),'alpha 새 답');assert.equal(s.notes.length,1);
+  });
+ } finally {window.matchMedia=priorMedia;root.replaceChildren();records.clear();location.pathname='/design/7';location.search='';}
+});
+
 test('settings tab exposes shared conversation profile and new-chat scope',()=>{
  const section=document.createElement('div');section.innerHTML=V.settings({...config,accounts:[],telegram:{},retro:{}},'chat');
  assert.equal(section.querySelector('a[href="/settings/chat"]').textContent,'대화');

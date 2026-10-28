@@ -99,6 +99,7 @@ function reviewText(text) {
   .replace(/^설계 (?:리뷰|검토) (r\d+): PASS\./,(_,revision)=>t('설계 검토 {0}: PASS.',revision))
   .replace(/^설계 (?:리뷰|검토) (r\d+) \(run (\d+)\)/,(_,revision,run)=>t('설계 검토 {0} (run {1})',revision,run));
 }
+const bodyCopyButton=(kind,id,text)=>text?`<button type="button" class="icon-btn design-body-copy" data-copy-body="${kind}" data-copy-id="${V.esc(id)}" aria-label="${t('복사')}" data-tip="${t('복사')}">${V.icons.copy}</button>`:'';
 function turnRequest(turn,clock,source) {
  if(turn.kind==='answer')return '';
  if(turn.kind==='review'||turn.kind==='revise') {
@@ -109,7 +110,7 @@ function turnRequest(turn,clock,source) {
  }
  const waiting=['queued','steer'].includes(turn.delivery);
  const actions=waiting?`<div id="design-actions-${turn.id}" class="design-queue-actions" data-queue="${turn.id}">${['toggle','edit','cancel'].map((action,i)=>`<button class="small-label" data-queue-action="${action}" data-turn="${turn.id}">${[turn.delivery==='steer'?t('끼어들기 취소'):t('끼어들기'),t('수정'),t('취소')][i]}</button>`).join('')}</div>`:'';
- return `<div class="design-user" data-message="${turn.id}:user"><div class="design-bubble mine"${waiting?` data-queue-bubble="${turn.id}"`:''}><div class="design-user-row"><p id="design-message-${turn.id}" data-user class="design-message">${V.esc(V.retroCardText(turn.text))}</p></div><div class="design-files">${attachments(turn.attachments,source)}</div><div class="design-bubble-meta design-queue">${clock}<span data-delivery="${turn.id}"></span></div></div>${actions}</div>`;
+ return `<div class="design-user" data-message="${turn.id}:user"><div class="design-bubble mine"${waiting?` data-queue-bubble="${turn.id}"`:''}>${bodyCopyButton('user',turn.id,turn.text)}<div class="design-user-row"><p id="design-message-${turn.id}" data-user class="design-message">${V.esc(V.retroCardText(turn.text))}</p></div><div class="design-files">${attachments(turn.attachments,source)}</div><div class="design-bubble-meta design-queue">${clock}<span data-delivery="${turn.id}"></span></div></div>${actions}</div>`;
 }
 const choiceAnswerLines=(text,titles)=>{
  const parts=[];let current=[];
@@ -159,7 +160,7 @@ function answerBubble(turn,clock,source) {
  const label=t('다른 프로젝트로 보내기');
  const forward=turn.answer&&turn.forwardable===true?`<button type="button" class="icon-btn design-forward" data-forward-turn="${turn.id}" aria-haspopup="menu" aria-expanded="false" aria-controls="design-forward-${turn.id}" aria-label="${label}" data-tip="${label}">${V.icons.forward}</button><div id="design-forward-${turn.id}" class="row-menu" popover="auto" role="menu" aria-label="${label}"></div>`:'';
  // 메타 접힘이 popover까지 숨기지 않도록 모든 동작 요소를 keep 줄 안에 둔다.
- return `<div class="design-bubble theirs">${body}<div class="design-bubble-meta" ${foldAttrs('turn:'+turn.id,t('모델·토큰'))}><span data-fold-content hidden>${detail}</span><div data-fold-keep>${forward}<button type="button" class="design-fold" aria-expanded="false" aria-label="${t('모델·토큰')}${clock?' · '+localTime(turn.answered_at).clock:''}">${clock||t('모델·토큰')}</button></div></div></div>`;
+ return `<div class="design-bubble theirs">${bodyCopyButton('answer',turn.id,turn.error?t(turn.error):turn.answer)}${body}<div class="design-bubble-meta" ${foldAttrs('turn:'+turn.id,t('모델·토큰'))}><span data-fold-content hidden>${detail}</span><div data-fold-keep>${forward}<button type="button" class="design-fold" aria-expanded="false" aria-label="${t('모델·토큰')}${clock?' · '+localTime(turn.answered_at).clock:''}">${clock||t('모델·토큰')}</button></div></div></div>`;
 }
 function thread(data,engine,profile,source) {
  const c=data?.chat,usage=`${t('누적 사용량')} · ${tokens(c)}`,heading=chatHeading(data,profile,source);
@@ -180,7 +181,7 @@ function localBubble(r) {
  const id=V.esc(r.payload.request_id),busy=r.state==='sending';
  const label=busy?t('보내는 중'):r.state==='uncertain'?t('전송 결과 미확인 · 눌러서 다시 확인'):t('보내지 못함 · 눌러서 입력칸으로 되돌리기');
  const icon=busy?`<span class="design-delivery-icon spinner" role="img" tabindex="0" aria-label="${label}" title="${label}" data-tip="${label}">${V.icons.spinner}</span>`:`<button class="icon-btn design-local-action" data-local-action="${id}" aria-label="${label}" aria-description="${V.esc(r.reason||'')}" title="${V.esc(label+(r.reason?' · '+r.reason:''))}" data-tip="${V.esc(label+(r.reason?' · '+r.reason:''))}">${V.icons[r.state==='rejected'?'alert':'triangle']}</button>`;
- return `<div class="design-user" data-local="${id}" data-state="${r.state}"><div class="design-bubble mine"><p data-user class="design-message">${V.esc(r.payload.text)}</p><div class="design-files">${r.files.map((f,i)=>`<span class="design-file">${localFileLabel(f,i,'data-local-photo')}</span>`).join('')}</div><div class="design-bubble-meta">${timeMark(r.at)}${icon}</div></div></div>`;
+ return `<div class="design-user" data-local="${id}" data-state="${r.state}"><div class="design-bubble mine">${bodyCopyButton('local',r.payload.request_id,r.payload.text)}<p data-user class="design-message">${V.esc(r.payload.text)}</p><div class="design-files">${r.files.map((f,i)=>`<span class="design-file">${localFileLabel(f,i,'data-local-photo')}</span>`).join('')}</div><div class="design-bubble-meta">${timeMark(r.at)}${icon}</div></div></div>`;
 }
 function inputPanel() {
  return `${composer()}<p id="design-error" class="error-text" role="alert"></p>`;

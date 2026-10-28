@@ -29,6 +29,7 @@
   }
   if(configError)fail(configError);
   const sameChat=chatID===id&&(chatSource===source||!id)&&!entering;
+  if(!sameChat||chatSource!==source)bodyCopyScope++;
   if(sameChat){
    if(!id){if(chatSource!==source)closePhoto(false);chatSource=source;if(editor)editor.source=source;}
    bindProject(root,id,options);
@@ -58,6 +59,7 @@
     const next=document.createElement('div');next.innerHTML=panes;
     for(const selector of ['.design-conversation','.design-draft'])root.querySelector(selector)?.replaceWith(next.querySelector(selector));
    }
+   bindBodyCopy($('design-thread'));
    root.querySelector('.design-conversation').onkeydown=stopKey;
    bindProject(root,id,options);bindEditor();if(editor)editor.composeLoad=Promise.all([loadCompose(editor,composeKey(id)),loadRequests(editor,composeKey(id))]);
    updateContents(root,list,id,engine,valid,position,sameChat);
