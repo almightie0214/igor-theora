@@ -35,23 +35,47 @@ func quotaJSON(q Quota) ([]byte, error) {
 }
 
 // An empty credit state keeps the stored one: a source without the field says nothing about credits.
-func (s *Store) SaveQuota(ctx context.Context, provider string, q Quota, at time.Time) error {
+func (s *Store) SaveQuota(ctx context.Context, provider string, q Quota, at time.Time) (err error) {
 	windows, err := quotaJSON(q)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO quotas(provider,observed_at,plan,credits,windows,credit_state) VALUES(?,?,?,?,?,?)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx, &err)
+	_, err = tx.ExecContext(ctx, `INSERT INTO quotas(provider,observed_at,plan,credits,windows,credit_state) VALUES(?,?,?,?,?,?)
  ON CONFLICT(provider) DO UPDATE SET observed_at=excluded.observed_at,plan=excluded.plan,
  credits=excluded.credits,windows=excluded.windows,error='',error_at=NULL,
  credit_state=CASE WHEN excluded.credit_state='' THEN quotas.credit_state ELSE excluded.credit_state END`,
 		provider, timestamp(at), q.Plan, q.Credits, string(windows), q.CreditState)
-	return err
+	if err != nil {
+		return err
+	}
+	// Only the incoming fields are direct observations, including an empty replacement.
+	q.Error = ""
+	if err = appendQuotaObservation(ctx, tx, provider, "replace", q, at); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
-func (s *Store) SaveQuotaError(ctx context.Context, provider, msg string, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO quotas(provider,error,error_at) VALUES(?,?,?)
+func (s *Store) SaveQuotaError(ctx context.Context, provider, msg string, at time.Time) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx, &err)
+	_, err = tx.ExecContext(ctx, `INSERT INTO quotas(provider,error,error_at) VALUES(?,?,?)
  ON CONFLICT(provider) DO UPDATE SET error=excluded.error,error_at=excluded.error_at`, provider, msg, timestamp(at))
-	return err
+	if err != nil {
+		return err
+	}
+	if err = appendQuotaObservation(ctx, tx, provider, "error", Quota{Error: msg}, at); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func mergeWindows(current, incoming []QuotaWindow) ([]QuotaWindow, bool) {
@@ -78,12 +102,33 @@ func mergeWindows(current, incoming []QuotaWindow) ([]QuotaWindow, bool) {
 	return current, changed
 }
 
+func mergeQuotaFields(old *Quota, q Quota) (changed bool) {
+	old.Windows, changed = mergeWindows(old.Windows, q.Windows)
+	for _, field := range []struct {
+		to   *string
+		from string
+	}{{&old.Plan, q.Plan}, {&old.Credits, q.Credits}, {&old.CreditState, q.CreditState}} {
+		if field.from != "" && field.from != *field.to {
+			*field.to = field.from
+			changed = true
+		}
+	}
+	return changed
+}
+
 func (s *Store) MergeQuota(ctx context.Context, provider string, q Quota, at time.Time) (changed bool, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer rollback(tx, &err)
+	if len(q.Windows) == 0 && q.Plan == "" && q.Credits == "" && q.CreditState == "" {
+		return false, nil
+	}
+	q.Error = ""
+	if err = appendQuotaObservation(ctx, tx, provider, "merge", q, at); err != nil {
+		return false, err
+	}
 	var old Quota
 	var windows string
 	err = tx.QueryRowContext(ctx, "SELECT plan,credits,windows,credit_state FROM quotas WHERE provider=?", provider).Scan(&old.Plan, &old.Credits, &windows, &old.CreditState)
@@ -95,18 +140,9 @@ func (s *Store) MergeQuota(ctx context.Context, provider string, q Quota, at tim
 			return false, err
 		}
 	}
-	old.Windows, changed = mergeWindows(old.Windows, q.Windows)
-	for _, field := range []struct {
-		to   *string
-		from string
-	}{{&old.Plan, q.Plan}, {&old.Credits, q.Credits}, {&old.CreditState, q.CreditState}} {
-		if field.from != "" && field.from != *field.to {
-			*field.to = field.from
-			changed = true
-		}
-	}
+	changed = mergeQuotaFields(&old, q)
 	if !changed {
-		return false, nil
+		return false, tx.Commit()
 	}
 	data, err := quotaJSON(old)
 	if err != nil {
