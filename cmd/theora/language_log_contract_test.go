@@ -49,7 +49,7 @@ func checkLanguageLogAPI(t *testing.T) {
 	id := seedRun(t, s, "implement", 1)
 	cases := []struct{ kind, payload string }{
 		{"model_request", `{"Model":"m","Keep":1,"Append":[{"response":0,"index":1}]}`},
-		{"model_response", `{"Provider":"codex","Model":"m","Usage":{"Input":10,"CachedInput":5,"Output":2},"Cache":{"PrevInput":10}}`},
+		{"model_response", `{"Provider":"codex","Model":"m","Usage":{"Input":10,"CachedInput":5,"Output":2,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":10,"PrevInputKnown":true}}`},
 		{"model_response", `{"Usage":{"Input":1,"Output":2}}`},
 		{"model_request", `{"Refresh":true}`},
 		{"model_response", `{"Refresh":true}`},
@@ -92,6 +92,9 @@ func checkLanguageLogAPI(t *testing.T) {
 		}
 		logNoKorean(t, string(data))
 		logNoKorean(t, consoleGet(t, s, dir, fmt.Sprintf("/api/log/g/t?event=%.0f", event["seq"])))
+	}
+	if rows[0].Events[1]["usage"] != "Input 10 · hit 50.0% · reuse 50% · output 2" || rows[0].Events[2]["usage"] != "Input — · hit — · reuse — · output —" || !strings.Contains(fmt.Sprint(rows[0].Events[2]["usage_title"]), "Provision unknown") {
+		t.Fatal("cache display translation", rows)
 	}
 	logScreenRoleLog(t, home, s, dir, rows[0].Events)
 	user := "사람과 agent의 글"

@@ -365,35 +365,29 @@ func consoleServed(response codex.Response) []string {
 }
 
 func consoleModelFields(row consoleRow, payload string) string {
-	code := lang.Current()
 	var response codex.Response
-	_ = json.Unmarshal([]byte(payload), &response)
-	// A response the loop did not judge has no cache record, so the reuse share is omitted rather than replaced by this input's cache share (§18.6).
+	decodeErr := json.Unmarshal([]byte(payload), &response)
 	var judged struct {
-		Cache *struct {
-			PrevInput int `json:"PrevInput"`
-		} `json:"Cache"`
+		Usage struct{ Input, CachedInput, Output *int }
+		Cache struct {
+			PrevInput      *int
+			PrevInputKnown *bool
+		}
 	}
-	_ = json.Unmarshal([]byte(payload), &judged)
-	prevInput := 0
-	if judged.Cache != nil {
-		prevInput = judged.Cache.PrevInput
+	if err := json.Unmarshal([]byte(payload), &judged); err != nil {
+		decodeErr = err
 	}
-	input := consoleNumber(response.Usage.Input)
-	if response.Usage.Input >= 10000 {
-		input = strconv.Itoa(int(math.Round(float64(response.Usage.Input)/1000))) + "k"
+	previous := 0
+	if judged.Cache.PrevInput != nil {
+		previous = *judged.Cache.PrevInput
 	}
-	// Reuse is the previous input read from cache, not this input's cache share: a small following tool result would otherwise look like a broken cache.
-	usage, title := fmt.Sprintf(lang.Text(code, "%s · 출력 %s"), input, consoleNumber(response.Usage.Output)),
-		fmt.Sprintf(lang.Text(code, "입력 %s · 캐시 읽기 %s · 출력 %s"), consoleNumber(response.Usage.Input), consoleNumber(response.Usage.CachedInput), consoleNumber(response.Usage.Output))
-	if prevInput > 0 {
-		reused := int(math.Round(float64(response.Usage.CachedInput) * 100 / float64(prevInput)))
-		usage = fmt.Sprintf(lang.Text(code, "%s (재사용 %d%%) · 출력 %s"), input, min(100, reused), consoleNumber(response.Usage.Output))
-		title = fmt.Sprintf(lang.Text(code, "입력 %s · 캐시 읽기 %s · 직전 입력 %s · 출력 %s"), consoleNumber(response.Usage.Input),
-			consoleNumber(response.Usage.CachedInput), consoleNumber(prevInput), consoleNumber(response.Usage.Output))
-	}
+	values := [4]*int{judged.Usage.Input, judged.Usage.CachedInput, judged.Usage.Output, judged.Cache.PrevInput}
 	row["model"] = consoleModelName(response)
-	row["usage"], row["usage_title"] = usage, title
+	if decodeErr != nil || !consoleUsageConsistent(response.Usage.Known, judged.Cache.PrevInputKnown, values) {
+		row["usage"], row["usage_title"] = "—", consoleRateReason("invalid")
+	} else {
+		row["usage"], row["usage_title"] = consoleUsageText(response, previous, judged.Cache.PrevInputKnown)
+	}
 	if served := consoleServed(response); len(served) > 0 {
 		row["served"], row["requested_model"] = served, response.Model
 	}
@@ -412,6 +406,83 @@ func consoleModelFields(row consoleRow, payload string) string {
 	}
 	row["calls"], row["message"] = calls, message
 	return message
+}
+
+func consoleUsageConsistent(known *codex.UsageKnown, previousKnown *bool, values [4]*int) bool {
+	flags := [4]bool{}
+	if known != nil {
+		flags = [4]bool{known.Input, known.CachedInput, known.Output, false}
+	}
+	flags[3] = previousKnown != nil && *previousKnown
+	for i, confirmed := range flags {
+		if confirmed && values[i] == nil {
+			return false
+		}
+	}
+	return true
+}
+
+func consoleUsageText(response codex.Response, previous int, previousKnown *bool) (string, string) {
+	code, u := lang.Current(), response.Usage
+	input, cached, output := store.UsageRateValue{Value: u.Input}, store.UsageRateValue{Value: u.CachedInput}, store.UsageRateValue{Value: u.Output}
+	if u.Known != nil {
+		input.Known, cached.Known, output.Known = &u.Known.Input, &u.Known.CachedInput, &u.Known.Output
+	}
+	prev := store.UsageRateValue{Value: previous, Known: previousKnown}
+	hit, reuse := store.CacheHit(input, cached), store.CacheReuse(cached, prev)
+	if hit.Reason == "invalid" {
+		reuse = hit
+	}
+	if response.Refresh {
+		reuse = store.CacheRate{Reason: "excluded"}
+	}
+	inputText := consoleUsageValue(input, false)
+	if input.Known != nil && *input.Known && input.Value >= 10000 {
+		inputText = strconv.Itoa(int(math.Round(float64(input.Value)/1000))) + "k"
+	}
+	usage := fmt.Sprintf(lang.Text(code, "입력 %s · 히트 %s · 재사용 %s · 출력 %s"), inputText,
+		consoleRateText(hit, 1), consoleRateText(reuse, 0), consoleUsageValue(output, false))
+	title := fmt.Sprintf(lang.Text(code, "입력 %s · 캐시 읽기 %s · 직전 입력 %s · 출력 %s"), consoleUsageValue(input, true),
+		consoleUsageValue(cached, true), consoleUsageValue(prev, true), consoleUsageValue(output, true))
+	title += " · " + fmt.Sprintf(lang.Text(code, "히트 %s (캐시 읽기 / 전체 입력) · 재사용 %s (캐시 읽기 / 직전 입력, 최대 100%%)"),
+		consoleRateText(hit, 1), consoleRateText(reuse, 0))
+	for _, entry := range []struct{ label, reason string }{{"히트", hit.Reason}, {"재사용", reuse.Reason}} {
+		if entry.reason != "" {
+			title += " · " + lang.Text(code, entry.label) + ": " + consoleRateReason(entry.reason)
+		}
+	}
+	return usage, title
+}
+
+func consoleUsageValue(value store.UsageRateValue, recorded bool) string {
+	reason := ""
+	switch {
+	case value.Value < 0:
+		reason = "invalid"
+	case value.Known == nil:
+		reason = "unknown"
+	case !*value.Known:
+		reason = "missing"
+	}
+	if reason == "" {
+		return consoleNumber(value.Value)
+	}
+	if recorded {
+		return consoleNumber(value.Value) + " (" + consoleRateReason(reason) + ")"
+	}
+	return "—"
+}
+
+func consoleRateReason(reason string) string {
+	key := map[string]string{"unknown": "제공 여부 미확인", "missing": "미제공", "invalid": "자료 이상", "zero": "분모 0", "excluded": "비교 대상 아님"}[reason]
+	return lang.Text(lang.Current(), key)
+}
+
+func consoleRateText(rate store.CacheRate, digits int) string {
+	if rate.Reason != "" {
+		return "—"
+	}
+	return strconv.FormatFloat(rate.Ratio*100, 'f', digits, 64) + "%"
 }
 
 func consoleCallFields(row consoleRow, payload string) {

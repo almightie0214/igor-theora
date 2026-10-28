@@ -132,6 +132,17 @@ assert.match(document.body.textContent,/pass \(2\)/);
 assert.match(document.body.textContent,/123/);
 assert.match(document.body.textContent,/–/);
 for(const name of ['compare-arms','compare-summary','compare-cost','compare-paired','compare-pairs']) assert.ok(target.querySelector('[data-table="'+name+'"]'));
+for(const rate of [null,0,0.5]) {
+ const view=document.createElement('div');view.innerHTML=V.compareReport({...data,summary:[{...data.summary[0],cache_rate:rate,implement_uncached:12345}]});
+ const cost=view.querySelector('[data-table="compare-cost"]');
+ const cell=cost.querySelector('tbody [data-col="cache_rate"]');
+ assert.equal(cost.querySelector('th[data-col="cache_rate"] .column-label').textContent,'캐시 히트');
+ assert.equal(cell.textContent,'—');assert.equal(cell.getAttribute('data-sort-value'),'');
+ assert.equal(cell.querySelector('[data-tip]').dataset.tip,'수치별 제공 여부 미확인');
+ assert.equal(cell.querySelector('[data-tip]').getAttribute('tabindex'),'0');
+ const tokens=cost.querySelector('tbody [data-col="implement_uncached"]');
+ assert.equal(tokens.textContent,'12345');assert.equal(tokens.getAttribute('data-sort-value'),'12345');
+}
 const paired=target.querySelector('[data-table="compare-paired"] tbody tr');
 assert.ok(paired,'paired result row is present');
 const fields=['arm','n','better','equal','worse','rounds_delta','wall_delta','tokens_delta','token_ratio'];

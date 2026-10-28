@@ -96,6 +96,7 @@ function flushModel(section,key) {
 }
 function addEventUsage(line,pending) {
  const usage=document.createElement('span');usage.className='event-usage';usage.textContent=pending.usage;usage.title=pending.usage_title||'';
+ line.logData.usageTitle=pending.usage_title||'';
  line.querySelector('.event-end').append(usage);
 }
 function appendModelEvent(section,e,open,key) {
@@ -211,8 +212,11 @@ async function showEventBody(line) {
  const event=data.call?(data.result&&(resultTool||data.result.tone==='error')?data.result:data.call):data.response||data.result;
  const seq=event.seq;
  let part=detail.firstChild;
- if(part?.dataset.seq===String(seq)&&!part.dataset.failed)return;
- if(!part){part=document.createElement('div');detail.append(part);}
+ if(!part){
+  part=document.createElement('div');detail.append(part);
+  if(data.usageTitle){const note=document.createElement('p');note.className='event-usage-detail';note.textContent=data.usageTitle;detail.append(note);}
+ }
+ if(part.dataset.seq===String(seq)&&!part.dataset.failed)return;
  part.dataset.seq=String(seq);delete part.dataset.failed;
  if(data.bodies.has(seq)){paintEventBody(part,data.bodies.get(seq));return;}
  part.textContent=t('불러오는 중…');markCut(part,0);

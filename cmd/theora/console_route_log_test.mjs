@@ -34,7 +34,10 @@ async function checkLog() {
  const body=line.querySelector('[data-seq="3"]'),before=requests.length;
  batch=[section(11,[event(4,'tool_result',{call:'c',tone:'error',result:'exit 1',more:true})],{gates:[section(12)]})];await run('loadLog()');await flush();
  assert.equal(parent.querySelector('.event'),line);assert.equal(line.querySelector('.kind-chip').className,'kind-chip kind-error');assert.equal(line.querySelector('.event-result').dataset.tone,'error');
- assert.equal(line.querySelector('[data-seq="4"]'),body);assert.equal(requests.slice(before).filter(p=>p.includes('&event=')).length,1);assert.equal(line.querySelector('.event-detail').children.length,1);assert.equal(line.querySelector('.event-detail').textContent,'result body');
+ assert.equal(line.querySelector('[data-seq="4"]'),body);assert.equal(requests.slice(before).filter(p=>p.includes('&event=')).length,1);
+ const detail=line.querySelector('.event-detail'),usageNote=detail.querySelector('.event-usage-detail');
+ assert.equal(detail.children.length,2);assert.equal(detail.firstChild,body);assert.equal(body.textContent,'result body');
+ assert.equal(usageNote.textContent,'ten');assert.equal(detail.querySelectorAll('.event-usage-detail').length,1);
  line.onkeydown({target:line,key:' ',preventDefault(){}});assert.equal(line.getAttribute('aria-expanded'),'false');line.onclick({target:line});await flush();assert.equal(line.getAttribute('aria-expanded'),'true');
  assert.equal(requests.slice(before).filter(p=>p.includes('&event=')).length,1,'reopened seq bodies must be reused');
  batch=[section(11,[event(5,'note'),event(6,'note',{design_stream:true}),event(7,'tool_call',{label:'read_file',more:true}),event(8,'tool_result',{result:'ok',tone:'ok'})],{gates:[section(12)]})];
@@ -45,7 +48,8 @@ async function checkLog() {
  assert.deepEqual(requests.slice(readStart).filter(p=>p.includes('&event=')).map(p=>new URL(p,location).searchParams.get('event')),['8']);
  const shown=readLine.querySelector('pre');await move('/task/g/t?source=A&q=log');await flush();
  assert.equal(readLine.querySelector('pre'),shown,'same chosen body is not redrawn after address changes');
- assert.equal(line.querySelector('.event-detail').textContent,'result body');
+ assert.equal(line.querySelector('.event-detail').firstChild,body);assert.equal(body.textContent,'result body');
+ assert.equal(line.querySelector('.event-usage-detail'),usageNote);assert.equal(usageNote.textContent,'ten');
  assert.deepEqual(requests.slice(readStart).filter(p=>p.includes('&event=')).map(p=>new URL(p,location).searchParams.get('event')),['8']);
  batch=[section(13,[event(9,'note')]),section(11,[event(10,'model_request',{model:'m',effort:'high'}),event(11,'model_response',{model:'new-model',calls:1,usage:'pending'}),event(12,'tool_call',{label:'run',text:'call',more:true})],{model:'provider/new-model',open:false,gates:[section(12,[event(13,'note',{more:true})],{open:false})]})];
  await run('loadLog()');assert.equal($('detail-log').children[0],parent);assert.equal(parent.classList.contains('run-open'),false);assert.equal(parent.querySelector('.event-waiting'),null);

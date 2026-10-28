@@ -16,7 +16,6 @@ func TestEventSummary(t *testing.T) {
 	testHome(t)
 	t.Run("commands", checkEventSummaryCommands)
 	t.Run("command inputs", checkEventSummaryInputs)
-	t.Run("usage", checkEventSummaryUsage)
 	t.Run("notes", checkEventSummaryNotes)
 }
 
@@ -100,16 +99,72 @@ func checkEventSummaryInputs(t *testing.T) {
 }
 
 func checkEventSummaryUsage(t *testing.T) {
-	for _, tc := range []struct{ payload, usage, title string }{
-		{`{"Usage":{"Input":26000,"CachedInput":8676,"Output":30},"Cache":{"PrevInput":8700}}`, "26k (재사용 100%) · 출력 30", "입력 26,000 · 캐시 읽기 8,676 · 직전 입력 8,700 · 출력 30"},
-		{`{"Usage":{"Input":26000,"CachedInput":1000,"Output":30},"Cache":{"PrevInput":8700}}`, "26k (재사용 11%) · 출력 30", "입력 26,000 · 캐시 읽기 1,000 · 직전 입력 8,700 · 출력 30"},
-		{`{"Usage":{"Input":26000,"CachedInput":9000,"Output":30},"Cache":{"PrevInput":8700}}`, "26k (재사용 100%) · 출력 30", "입력 26,000 · 캐시 읽기 9,000 · 직전 입력 8,700 · 출력 30"},
-		{`{"Usage":{"Input":26000,"CachedInput":8676,"Output":30},"Cache":{}}`, "26k · 출력 30", "입력 26,000 · 캐시 읽기 8,676 · 출력 30"},
-		{`{"Usage":{"Input":26000,"CachedInput":8676,"Output":30}}`, "26k · 출력 30", "입력 26,000 · 캐시 읽기 8,676 · 출력 30"},
-	} {
+	dir, s := projectStore(t)
+	seedTask(t, s)
+	id := seedRun(t, s, "implement", 1)
+	chatID, err := s.StartRun(t.Context(), store.Run{GoalID: "theora-designer", TaskID: "designer", Stage: "design", StartedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
+	designOK(t, err)
+	cases := []struct{ payload, usage, title string }{
+		{`{"Usage":{"Input":26000,"CachedInput":8676,"Output":30,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":8700,"PrevInputKnown":true}}`, "입력 26k · 히트 33.4% · 재사용 100% · 출력 30", "입력 26,000 · 캐시 읽기 8,676 · 직전 입력 8,700 · 출력 30"},
+		{`{"Usage":{"Input":26000,"Output":30,"Known":{"Input":true,"Output":true}},"Cache":{"PrevInput":8700,"PrevInputKnown":true}}`, "입력 26k · 히트 — · 재사용 — · 출력 30", "캐시 읽기 0 (미제공)"},
+		{`{"Usage":{"Input":26000,"CachedInput":0,"Output":30,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":8700,"PrevInputKnown":true}}`, "입력 26k · 히트 0.0% · 재사용 0% · 출력 30", "캐시 읽기 0 · 직전 입력 8,700"},
+		{`{"Usage":{"Input":26000,"CachedInput":0,"Output":30},"Cache":{"PrevInput":8700}}`, "입력 — · 히트 — · 재사용 — · 출력 —", "캐시 읽기 0 (제공 여부 미확인)"},
+		{`{"Usage":{"Input":26000,"CachedInput":8676,"Output":30,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":8700}}`, "입력 26k · 히트 33.4% · 재사용 — · 출력 30", "직전 입력 8,700 (제공 여부 미확인)"},
+		{`{"Usage":{"Input":100,"CachedInput":101,"Known":{"Input":true,"CachedInput":true}},"Cache":{"PrevInput":100,"PrevInputKnown":true}}`, "입력 100 · 히트 — · 재사용 — · 출력 —", "히트: 자료 이상"},
+		{`{"Refresh":true,"Usage":{"Input":100,"CachedInput":100,"Known":{"Input":true,"CachedInput":true}},"Cache":{"PrevInput":100,"PrevInputKnown":true}}`, "입력 100 · 히트 100.0% · 재사용 — · 출력 —", "재사용: 비교 대상 아님"},
+		{`{"Usage":{"Input":100,"CachedInput":"bad","Known":{"Input":true,"CachedInput":true}}}`, "—", "자료 이상"},
+		{`{"Usage":{"Input":100,"CachedInput":50,"Known":{"Input":true,"CachedInput":true}},"Cache":{"PrevInput":1.5,"PrevInputKnown":true}}`, "—", "자료 이상"},
+		{`{"Usage":{"Input":0,"CachedInput":0,"Output":0,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":0,"PrevInputKnown":true}}`, "입력 0 · 히트 — · 재사용 — · 출력 0", "히트: 분모 0"},
+	}
+	for _, tc := range append(cases, consoleUsagePresenceCases()...) {
+		for _, run := range []int64{id, chatID} {
+			designOK(t, s.AppendEvent(t.Context(), run, "model_response", tc.payload, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
+		}
 		row := consoleEvent(store.Event{Kind: "model_response", Payload: tc.payload})
-		if row["usage"] != tc.usage || row["usage_title"] != tc.title {
+		if row["usage"] != tc.usage || !strings.Contains(fmt.Sprint(row["usage_title"]), tc.title) {
 			t.Fatal(tc.payload, row)
+		}
+		if tc.usage != "—" && (!strings.Contains(fmt.Sprint(row["usage_title"]), "캐시 읽기 / 전체 입력") || !strings.Contains(fmt.Sprint(row["usage_title"]), "캐시 읽기 / 직전 입력")) {
+			t.Fatal("rate denominators missing", row)
+		}
+		for _, path := range []string{"/api/log/g/t", fmt.Sprintf("/api/log/theora-designer/designer?run=%d", chatID)} {
+			var rows []struct{ Events []consoleRow }
+			designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, path)), &rows))
+			last := rows[0].Events[len(rows[0].Events)-1]
+			if last["usage"] != row["usage"] || last["usage_title"] != row["usage_title"] {
+				t.Fatal("shared log differs", path, last, row)
+			}
+		}
+	}
+	checkCacheRatePush(t, s, dir, id)
+}
+
+func consoleUsagePresenceCases() []struct{ payload, usage, title string } {
+	const payload = `{"Usage":{"Input":100,"CachedInput":0,"Output":0,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":50,"PrevInputKnown":true}}`
+	var cases []struct{ payload, usage, title string }
+	for _, field := range []struct{ name, value string }{{"Input", "100"}, {"CachedInput", "0"}, {"Output", "0"}, {"PrevInput", "50"}} {
+		for _, replacement := range []string{"", `"` + field.name + `":null,`} {
+			text := strings.Replace(payload, `"`+field.name+`":`+field.value+`,`, replacement, 1)
+			cases = append(cases, struct{ payload, usage, title string }{text, "—", "자료 이상"})
+		}
+	}
+	return cases
+}
+
+func checkCacheRatePush(t *testing.T, s *store.Store, dir string, id int64) {
+	events, err := s.ScreenEvents(t.Context(), 0)
+	designOK(t, err)
+	runs, err := s.ScreenRuns(t.Context(), []int64{id})
+	designOK(t, err)
+	messages := screenLogs("p", screenView{}, screenView{runs: runs, events: events})
+	raw, err := json.Marshal(messages[0].data.(consoleRow)["runs"])
+	designOK(t, err)
+	var push, api []struct{ Events []consoleRow }
+	designOK(t, json.Unmarshal(raw, &push))
+	designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/g/t")), &api))
+	for i, event := range api[0].Events {
+		if push[0].Events[i]["usage"] != event["usage"] || push[0].Events[i]["usage_title"] != event["usage_title"] {
+			t.Fatal("SSE cache rates differ", push, api)
 		}
 	}
 }

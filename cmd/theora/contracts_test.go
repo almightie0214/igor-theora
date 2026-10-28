@@ -390,7 +390,7 @@ func caseConsoleRefreshProjection(t *testing.T) {
 	ctx := contractContext(t)
 	for _, tc := range []struct{ kind, payload string }{
 		{"model_request", `{"Refresh":true,"Model":"m","Keep":3,"Append":[]}`},
-		{"model_response", `{"Refresh":true,"Provider":"claude","Model":"m","Account":"claude","Usage":{"Input":100,"CachedInput":99,"Output":1},"Items":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"discarded"}]}]}`},
+		{"model_response", `{"Refresh":true,"Provider":"claude","Model":"m","Account":"claude","Usage":{"Input":100,"CachedInput":99,"Output":1,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Items":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"discarded"}]}]}`},
 	} {
 		designOK(t, s.AppendEvent(ctx, id, tc.kind, tc.payload, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
 	}
@@ -418,7 +418,7 @@ func caseConsoleRefreshProjection(t *testing.T) {
 			t.Fatal("log API lost Refresh", event)
 		}
 	}
-	if got := runs[0].Events[1]; !reflect.DeepEqual([]any{got["text"], got["usage"], got["usage_title"]}, []any{"", "100 · 출력 1", "입력 100 · 캐시 읽기 99 · 출력 1"}) {
+	if got := runs[0].Events[1]; !reflect.DeepEqual([]any{got["text"], got["usage"], got["usage_title"]}, []any{"", "입력 100 · 히트 99.0% · 재사용 — · 출력 1", "입력 100 · 캐시 읽기 99 · 직전 입력 0 (제공 여부 미확인) · 출력 1 · 히트 99.0% (캐시 읽기 / 전체 입력) · 재사용 — (캐시 읽기 / 직전 입력, 최대 100%) · 재사용: 비교 대상 아님"}) {
 		t.Fatal("refresh response should show only usage", got)
 	}
 }
