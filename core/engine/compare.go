@@ -66,6 +66,9 @@ func ref(task graph.Task) graph.TaskRef {
 func (e *Engine) attemptRole(a *attemptState, s Settings, role string) (Role, string, []string) {
 	model := agentModel(s, role)
 	if a.compare == nil {
+		if role == "implementer" && a.modelTurn != nil {
+			model = *a.modelTurn
+		}
 		return model, "", nil
 	}
 	var without []string
