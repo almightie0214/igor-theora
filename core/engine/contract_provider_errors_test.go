@@ -48,8 +48,8 @@ func TestProviderAdmission(t *testing.T) {
 		run  func(*testing.T)
 	}{
 		{"empty roles at startup", caseAdmissionEmptyRoles},
-		{"briefer unavailable at startup", func(t *testing.T) { caseAdmissionBriefer(t, false) }},
-		{"briefer unavailable after reload", func(t *testing.T) { caseAdmissionBriefer(t, true) }},
+		{"maestro unavailable at startup", func(t *testing.T) { caseAdmissionMaestro(t, false) }},
+		{"maestro unavailable after reload", func(t *testing.T) { caseAdmissionMaestro(t, true) }},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -62,7 +62,7 @@ func caseAdmissionEmptyRoles(t *testing.T) {
 	f.deps.Roles = Roles{}
 	f.e = New(f.deps)
 	f.tick()
-	assertSetupAdmission(t, f, []string{"implementer", "reviewer", "maestro", "briefer"})
+	assertSetupAdmission(t, f, []string{"implementer", "reviewer", "maestro"})
 	useSettings(f, ready)
 	f.done()
 	if len(readState(t, f).SetupNeeded) != 0 {
@@ -70,12 +70,12 @@ func caseAdmissionEmptyRoles(t *testing.T) {
 	}
 }
 
-func caseAdmissionBriefer(t *testing.T, reload bool) {
+func caseAdmissionMaestro(t *testing.T, reload bool) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	ready := f.e.settings()
 	missing := ready
-	missing.Roles.Briefer = Role{}
+	missing.Roles.Maestro = Role{}
 	if reload {
 		useSettings(f, missing)
 	} else {
@@ -83,7 +83,7 @@ func caseAdmissionBriefer(t *testing.T, reload bool) {
 		f.e = New(f.deps)
 	}
 	f.tick()
-	assertSetupAdmission(t, f, []string{"briefer"})
+	assertSetupAdmission(t, f, []string{"maestro"})
 	useSettings(f, ready)
 	f.done()
 	if len(readState(t, f).SetupNeeded) != 0 {

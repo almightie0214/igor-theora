@@ -34,7 +34,7 @@ func newPacketDeps(t *testing.T, tasks []graph.Task) Deps {
 		t.Fatal(err)
 	}
 	roles := filepath.Join(dir, "roles")
-	for _, role := range []string{"implementer", "reviewer", "maestro", "briefer"} {
+	for _, role := range []string{"implementer", "reviewer", "maestro"} {
 		path := filepath.Join(roles, role, "agent.md")
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			t.Fatal(err)
@@ -52,6 +52,6 @@ func newPacketDeps(t *testing.T, tasks []graph.Task) Deps {
 	model := func(name string) Role { return Role{Provider: "codex", Model: name, ContextTokens: 166667} }
 	return Deps{Store: db, Clock: newClock(), Provider: &testProvider{scripts: map[string]script{}, counts: map[string]int{}},
 		ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Limits: fixtureLimits(),
-		Roles:  Roles{Implementer: model("implementer"), Reviewer: model("reviewer"), Maestro: model("maestro"), Briefer: model("briefer")},
+		Roles:  Roles{Implementer: model("implementer"), Reviewer: model("reviewer"), Maestro: model("maestro")},
 		Logger: slog.New(slog.NewJSONHandler(&testLog{}, nil))}
 }

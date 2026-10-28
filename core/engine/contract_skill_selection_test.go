@@ -278,23 +278,23 @@ func checkSkillNoTask(t *testing.T) {
 			t.Fatalf("%s: taskless selection enabled", role)
 		}
 	}
-	f.write(filepath.Join(".theora", "roles", "briefer", "agent.md"), strings.Repeat("Follow the task contract. ", 180))
-	f.write(filepath.Join(".theora", "roles", "briefer", "skills", "aa.md"), "---\ndescription: contract\n---\nbody")
+	f.write(filepath.Join(".theora", "roles", "maestro", "agent.md"), strings.Repeat("Follow the task contract. ", 180))
+	f.write(filepath.Join(".theora", "roles", "maestro", "skills", "aa.md"), "---\ndescription: contract\n---\nbody")
 	home := t.TempDir()
-	dir := filepath.Join(home, "skills", "briefer")
+	dir := filepath.Join(home, "skills", "maestro")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "bb.md"), []byte("---\ndescription: home\n---\nhome body"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	spec := f.e.roleSpec(f.ctx, a, "briefer", f.e.settings())
+	spec := f.e.roleSpec(f.ctx, a, "maestro", f.e.settings())
 	spec.AssetHome, spec.Sink = home, nil
 	f.provider.set("/maestro", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if !strings.Contains(req.Instructions, "aa: contract") || !strings.Contains(req.Instructions, "bb: home") {
 			t.Fatalf("taskless skills: %s", req.Instructions)
 		}
-		return response(codex.Item{Kind: "message", Role: "assistant", Text: "done"}), nil
+		return response(toolCall("reply", map[string]any{"text": "done"})), nil
 	})
 	if _, err := agent.Run(f.ctx, spec); err != nil {
 		t.Fatal(err)

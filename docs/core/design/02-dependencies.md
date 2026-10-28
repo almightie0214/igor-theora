@@ -19,7 +19,7 @@
 | `core/claude/` | Claude Messages 인코딩·디코딩 hook과 preset. codex.Client 위에서 동작한다 (§8). |
 | `core/agent/` | tool·프롬프트·모델 루프·예산·무진전 감시·설계 채팅 턴의 MCP 클라이언트 세션 (§7). |
 | `core/engine/` | 스케줄러·attempt·단계 전이·통합 직렬화·재기동 초기화 (§4). |
-| `core/briefer/` | briefer packet·읽기 tool·로그 요약. engine에는 run 수명과 `briefPacket` 어댑터를 둔다 (§12). |
+| `core/briefer/` | 로그 요약과 저장된 브리핑 자료를 다룬다 (§12). |
 | `core/policy/` | 저장소 기계 규칙 테스트와 검사·콘솔이 함께 쓰는 예산 읽기·측정 (§3.4). |
 | `roles/<role>/` | 설정 역할 여덟(librarian 포함)과 designer·cause의 `agent.md`·Theora 전용 `theora.md`·`tools.md`·`skills/*.md`. 역할마다 필요한 파일을 두고 공용 tool 설명은 `roles/tools.md`다 (§12). |
 | `theora.gate.json` | 이 저장소 merge gate. 통합 조건은 gate exit 0이다 (§6). |
@@ -36,7 +36,7 @@ Go 직접 의존은 `modernc.org/sqlite`·`golang.org/x/sys`·`github.com/modelc
 
 ```text
 cmd/theora → engine, config, store, graph, gitops, gate, codex, claude, briefer, policy
-engine     → graph, store, gitops, gate, codex, agent, config, briefer
+engine     → graph, store, gitops, gate, codex, agent, config
 briefer    → codex, gate, graph, store
 agent      → codex, gate, gitops
 claude     → codex

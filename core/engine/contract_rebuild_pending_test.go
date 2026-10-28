@@ -274,7 +274,7 @@ func caseRebuildCapWithWorkers(t *testing.T) {
 	readCtx, cancelRead := context.WithCancel(f.ctx)
 	reading := &backgroundJob{cancel: cancelRead, done: make(chan error, 1)}
 	go func() { <-readCtx.Done(); reading.done <- nil }()
-	f.e.building, f.e.brief = building, reading
+	f.e.building, f.e.check = building, reading
 	f.e.LockSwitch()
 	ordinary, ordinaryErr := f.e.CanSwitch(f.ctx, false)
 	forced, forcedErr := f.e.CanSwitch(f.ctx, true)

@@ -266,7 +266,7 @@ func caseSettingsBackgroundSnapshot(t *testing.T) {
 		close(entered)
 		select {
 		case <-release:
-			selected <- f.e.agentSpec(ctx, &attemptState{stage: "brief"}, "briefer")
+			selected <- f.e.agentSpec(ctx, &attemptState{stage: "maestro"}, "maestro")
 			return nil
 		case <-ctx.Done():
 			return ctx.Err()
@@ -280,7 +280,7 @@ func caseSettingsBackgroundSnapshot(t *testing.T) {
 	}()
 	awaitSignal(t, f.waitCtx, entered)
 	next := f.e.settings()
-	next.Roles.Briefer = Role{}
+	next.Roles.Maestro = Role{}
 	useSettings(f, next)
 	f.e.reloadSettings(f.ctx)
 	close(release)
@@ -371,7 +371,7 @@ func caseSettingsReloadRejected(t *testing.T) {
 	_ = f.e.Tick(ctx)
 
 	good := original
-	good.Roles.Briefer = Role{}
+	good.Roles.Maestro = Role{}
 	f.e.deps.Reload = func(context.Context) (Settings, uint64, error) {
 		if !f.e.mu.TryLock() {
 			t.Error("reload held scheduler lock")
@@ -381,7 +381,7 @@ func caseSettingsReloadRejected(t *testing.T) {
 		return good, 1, nil
 	}
 	f.tick()
-	if f.e.settings().Roles.Briefer.Model != "" || !reflect.DeepEqual(readState(t, f).SetupNeeded, []string{"briefer"}) {
+	if f.e.settings().Roles.Maestro.Model != "" || !reflect.DeepEqual(readState(t, f).SetupNeeded, []string{"maestro"}) {
 		t.Fatal(f.e.settings())
 	}
 }
@@ -414,7 +414,7 @@ func caseSettingsUnsetOpenRun(t *testing.T) {
 	missing.Roles = Roles{}
 	useSettings(f, missing)
 	f.tick()
-	if ctx.Err() != nil || len(f.e.active) != 1 || len(f.runs("t2")) != 0 || len(readState(t, f).SetupNeeded) != 4 {
+	if ctx.Err() != nil || len(f.e.active) != 1 || len(f.runs("t2")) != 0 || len(readState(t, f).SetupNeeded) != 3 {
 		t.Fatal("unset roles changed open run or admitted next task")
 	}
 	close(release)

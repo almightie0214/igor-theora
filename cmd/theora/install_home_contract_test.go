@@ -211,7 +211,7 @@ func installHomeEngine(t *testing.T) {
 	designOK(t, err)
 	var unregistered []string
 	designOK(t, json.Unmarshal(initial["setup_needed"], &unregistered))
-	if strings.Join(unregistered, ",") != "implementer,reviewer,maestro,briefer" {
+	if strings.Join(unregistered, ",") != "implementer,reviewer,maestro" {
 		t.Fatal("home without projects lost setup guidance", unregistered)
 	}
 	entry := hostEntry(t, "first-engine")
@@ -238,7 +238,7 @@ func installHomeEngine(t *testing.T) {
 	designOK(t, err)
 	var needed []string
 	designOK(t, json.Unmarshal(state["setup_needed"], &needed))
-	if strings.Join(needed, ",") != "implementer,reviewer,maestro,briefer" {
+	if strings.Join(needed, ",") != "implementer,reviewer,maestro" {
 		t.Fatal("missing setup observation", needed)
 	}
 	snapshot, err := consoleSnapshot(ctx, p.deps.Store, entry.Path)
@@ -292,7 +292,7 @@ func installHomeUnavailable(t *testing.T) {
 		name, needed string
 		configure    bool
 	}{
-		{"unset roles", "implementer,reviewer,maestro,briefer", false},
+		{"unset roles", "implementer,reviewer,maestro", false},
 		{"configured roles", "", true},
 	} {
 		t.Run(step.name, func(t *testing.T) {

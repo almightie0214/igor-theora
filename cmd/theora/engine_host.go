@@ -442,7 +442,7 @@ func (h *engineHost) writeStateLocked() error {
 	for _, entry := range []struct {
 		name string
 		role engine.Role
-	}{{"implementer", roles.Implementer}, {"reviewer", roles.Reviewer}, {"maestro", roles.Maestro}, {"briefer", roles.Briefer}} {
+	}{{"implementer", roles.Implementer}, {"reviewer", roles.Reviewer}, {"maestro", roles.Maestro}} {
 		if entry.role.Model == "" {
 			state.SetupNeeded = append(state.SetupNeeded, entry.name)
 		}

@@ -81,9 +81,6 @@ func (e *Engine) pauseAuth(task string, run int64, stage string, cause error, mo
 	if stage == "maestro" {
 		provider = roles.Maestro.Provider
 	}
-	if stage == "brief" {
-		provider = roles.Briefer.Provider
-	}
 	if stage == "curate" {
 		provider = roles.Curator.Provider
 	}
@@ -142,8 +139,6 @@ func (e *Engine) authRole() Role {
 		return roles.Reviewer
 	case "maestro":
 		return roles.Maestro
-	case "brief":
-		return roles.Briefer
 	case "retro":
 		return roles.Retro
 	case "check":

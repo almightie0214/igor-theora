@@ -200,12 +200,12 @@ run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejec
 1. 호스트가 전달한 공유 설정과 판본 읽기. 같은 판본은 엔진별로 재적용하지 않는다.
 2. `e.mu` 아래 최초 reset, designer 중단·Task 중단 처리, 완료 수집. 엔진이 정지 중이면 새 worker를 시작하지 않고 여기서 끝낸다.
 3. 회고 카드 동기화 시작, 실행 제어 읽기 뒤 Task 캐시 유지 worker를 저장 상태로 맞추고(§4.3-2), 로컬 main 전진, 설계 발행, 위키 게시, 재빌드·교체 판정, curator 확인을 한다. 같은 Tick에서 시작한 빌드도 curate 시작을 미루며 빌드·교체 대기 중에는 curate 알림만 남긴다. 교체가 결정되면 curator를 확인하지 않고 재시작 reset의 알림으로 남은 쌍을 다시 본다. 교체 대기 중이면 designer만 시작하고 admission을 하지 않는다.
-4. ready 계산, Goal review 처리·시작. `canStart`가 참이면 brief → designer → retro → check → grade → wiki → Maestro를 확인하고 빈 슬롯만큼 attempt를 시작한다.
+4. ready 계산, Goal review 처리·시작. `canStart`가 참이면 designer → retro → check → grade → wiki → Maestro를 확인하고 빈 슬롯만큼 attempt를 시작한다.
 5. 정상 Tick 종료 시 다음 회고 시각을 예약한다. 저장된 Task 명령 승인 기록은 실행을 시작하지 않는다.
 
-백그라운드 슬롯은 brief·cardSync·retro·check·grade·wiki·maestro·goalReview·curator와 설계 대화별 designer다. 고정 칸은 `backgroundSlots` 한 목록에서 완료 수거·종료 취소와 합류·교체 대기 조회에 공급하며, curator를 교체에서 기다리지 않는 정책은 별도로 유지한다. Task 슬롯을 쓰지 않으며 역할별 시작 정책은 §12·§20을 따른다. brief는 한 번에 하나, 가장 오래된 미완료 요청부터이며 예약 Goal `theora-briefer`의 stage `brief`, attempt 0을 쓴다. Maestro는 한 번에 하나, stage `maestro`, 대상 Task의 현재 attempt와 그 Task의 n번째 Maestro round를 쓴다.
+백그라운드 슬롯은 cardSync·retro·check·grade·wiki·maestro·goalReview·curator와 설계 대화별 designer다. 고정 칸은 `backgroundSlots` 한 목록에서 완료 수거·종료 취소와 합류·교체 대기 조회에 공급하며, curator를 교체에서 기다리지 않는 정책은 별도로 유지한다. Task 슬롯을 쓰지 않으며 역할별 시작 정책은 §12·§20을 따른다. Maestro는 한 번에 하나, stage `maestro`, 대상 Task의 현재 attempt와 그 Task의 n번째 Maestro round를 쓴다.
 
-Tick이 `e.mu` 아래 슬롯 생성·수집을 소유한다. `startBackground`는 메타·슬롯을 공개한 뒤 worker를 시작하고 worker는 완료 값을 보내고 wake할 뿐이다. 완료 수집은 attempt → brief → cardSync → retro → check → grade → wiki → maestro → goalReview → curator → 대화별 designer 순이며 첫 오류에서 멈춘다. 완료 값은 한 번 소비한다. poll이 있는 Goal review는 Task 마무리 확인 실패 시 결과를 되돌려 소유권을 유지한다. `waitBackground`는 받은 완료 값을 채널에 돌려놓아 마지막 수집에 남긴다. 대기 상한 30초 초과 오류는 `read job shutdown exceeded 30s`다.
+Tick이 `e.mu` 아래 슬롯 생성·수집을 소유한다. `startBackground`는 메타·슬롯을 공개한 뒤 worker를 시작하고 worker는 완료 값을 보내고 wake할 뿐이다. 완료 수집은 attempt → cardSync → retro → check → grade → wiki → maestro → goalReview → curator → 대화별 designer 순이며 첫 오류에서 멈춘다. 완료 값은 한 번 소비한다. poll이 있는 Goal review는 Task 마무리 확인 실패 시 결과를 되돌려 소유권을 유지한다. `waitBackground`는 받은 완료 값을 채널에 돌려놓아 마지막 수집에 남긴다. 대기 상한 30초 초과 오류는 `read job shutdown exceeded 30s`다.
 
 Task 명령은 구현자가 직접 실행하며 별도의 승인 요청이나 승인된 명령의 기동은 없다. 비서의 PC 승인과 착륙 확인의 명령 경계는 별도로 유지한다 (§12·§13).
 
@@ -217,7 +217,7 @@ Task 명령은 구현자가 직접 실행하며 별도의 승인 요청이나 �
 
 시작 시 단 한 번 실행 기록과 worktree로 이어 갈 수 있는지 판정한다. upstream은 참가 시 완전성을 확인하고 캐시하며 재참가 때 다시 읽는다. 원격 설정이 없을 때의 로컬 bare origin 초기화와 부모 냉기동 경계는 §9·§15를 참고한다.
 
-reset은 슬롯 밖 열린 run을 정리하고 running Task의 열린 run 전부를 먼저 `interrupted`로 닫는다. merge 안의 gate run도 포함한다. 그 뒤 §4.7로 복원 가능한 Task는 running을 유지하고 기존 worktree·브랜치로 `continued`에 둔다. 복원 실패는 task·attempt·사유를 WARN으로 남겨 그 Task만 ready로 reset하며 attempt를 늘리지 않는다. worktree·브랜치는 지우지 않고 다음 prepare에 맡긴다. integration worktree는 다시 만든다. 냉기동으로 paused가 된 비교의 열린 run도 interrupted로 닫아 provenance를 유지하고 비교 전용 시작을 기다린다.
+reset은 슬롯 밖 열린 run을 정리하고 running Task의 열린 run 전부를 먼저 `interrupted`로 닫는다. 열린 `brief` run도 이력으로 `interrupted`로 닫고 다시 실행하지 않는다. merge 안의 gate run도 포함한다. 그 뒤 §4.7로 복원 가능한 Task는 running을 유지하고 기존 worktree·브랜치로 `continued`에 둔다. 복원 실패는 task·attempt·사유를 WARN으로 남겨 그 Task만 ready로 reset하며 attempt를 늘리지 않는다. worktree·브랜치는 지우지 않고 다음 prepare에 맡긴다. integration worktree는 다시 만든다. 냉기동으로 paused가 된 비교의 열린 run도 interrupted로 닫아 provenance를 유지하고 비교 전용 시작을 기다린다.
 
 reset과 이후 tick은 완료된 Task의 미소비 개발 보조물 게시 요청을 처리한다. done 전 요청은 소비하지 않고, 게시 뒤 결과 기록 전 중단은 같은 내용 확인으로 완결한다. 파일 효과는 DB transaction 밖에서 수행하며 실패가 done을 되돌리거나 병합을 다시 실행하지 않는다.
 

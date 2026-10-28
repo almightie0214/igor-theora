@@ -294,7 +294,7 @@ func sharedToolsFailure(t *testing.T, role, source, relative, mode string) {
 }
 
 func sharedToolsOtherRoles(t *testing.T) {
-	for _, role := range []string{"maestro", "briefer", "retro", "curator"} {
+	for _, role := range []string{"maestro", "retro", "curator"} {
 		t.Run(role, func(t *testing.T) {
 			end := roleEnd(role)
 			if role == "retro" {

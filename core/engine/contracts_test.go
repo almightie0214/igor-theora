@@ -120,6 +120,7 @@ func TestRestart(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"RestartContinuesImplement", caseRestartContinuesImplement},
+		{"BriefHistory", caseBriefHistory},
 		{"TickShutdownErrors", caseRestartTickErrors},
 		{"WorkerShutdownErrors", caseRestartWorkerErrors},
 		{"WaitShutdownError", checkRestartWaitError},
@@ -257,15 +258,6 @@ func TestMaestro(t *testing.T) {
 		{"MaestroHandsToHuman", caseMaestroHandsToHuman},
 		{"MaestroHistoryOnly", caseMaestroHistoryOnly},
 		{"MaestroTouchesCandidates", caseMaestroTouchesCandidates},
-	})
-}
-
-func TestBriefRun(t *testing.T) {
-	t.Parallel()
-	checkInputs(t, []contractInput{
-		{"BriefRunAlongsideMaestroAndTask", caseBriefRunAlongsideMaestroAndTask},
-		{"BriefRunReplyAnswers", caseBriefRunReplyAnswers},
-		{"BriefRunFailureWritesError", caseBriefRunFailureWritesError},
 	})
 }
 

@@ -20,7 +20,6 @@ func TestRoleTools(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"MaestroInvalidArgumentsAndToolBoundary", checkMaestroInvalidArgumentsAndToolBoundary},
-		{"BrieferToolsAndTerminal", checkBrieferToolsAndTerminal},
 		{"SubmitDigestEndsRun", checkSubmitDigestEndsRun},
 		{"RetroCardsValidation", checkRetroCardsValidation},
 		{"LibrarianFiles", checkLibrarianFiles},
@@ -410,7 +409,7 @@ func checkExcludedTools(t *testing.T) {
 }
 
 func checkCandidateToolRoles(t *testing.T) {
-	for _, role := range []string{"reviewer", "cause", "maestro", "briefer", "curator", "designer", "retro", "checker", "librarian"} {
+	for _, role := range []string{"reviewer", "cause", "maestro", "curator", "designer", "retro", "checker", "librarian"} {
 		for _, tool := range specTools(Spec{Role: role}) {
 			if tool.Name == "save_skill" || tool.Name == "save_tool" {
 				t.Fatalf("%s advertises %s", role, tool.Name)
@@ -554,27 +553,6 @@ func checkMaestroInvalidArgumentsAndToolBoundary(t *testing.T) {
 	}
 }
 
-func checkBrieferToolsAndTerminal(t *testing.T) {
-	t.Parallel()
-	s, p := testSpec(t, response(call("task", `{"ref":"g/t"}`), call("log", `{"ref":"g/t"}`), call("usage", `{}`), call("tell", `{"ref":"g/t","text":"unchanged"}`), call("reply", `{"text":"sent"}`), call("tell", `{"ref":"g/u","text":"ignored"}`)))
-	b := &briefRecorder{}
-	s.Role, s.Brief, s.Worktree = "briefer", b, ""
-	result, err := Run(context.Background(), s)
-	if err != nil || result.Kind != "reply" || result.Maestro.Text != "sent" {
-		t.Fatal(result, err)
-	}
-	if !reflect.DeepEqual(b.calls, []string{"task g/t", "log g/t 30", "usage ", "tell g/t unchanged"}) {
-		t.Fatal(b.calls)
-	}
-	names := []string{}
-	for _, tool := range p.requests[0].Tools {
-		names = append(names, tool.Name)
-	}
-	if !reflect.DeepEqual(names, []string{"task", "log", "usage", "tell", "reply"}) {
-		t.Fatal(names)
-	}
-}
-
 func checkSubmitDigestEndsRun(t *testing.T) {
 	t.Parallel()
 	s, p := testSpec(t, response(call("submit_digest", `{"content":"<!-- theora-lessons through=20 -->\n# Lessons\nNew digest\n"}`), call("write_file", `{"path":"bad","content":"bad"}`)))
@@ -651,28 +629,6 @@ func checkReviewerHasNoWriteOrRunTools(t *testing.T) {
 	}
 }
 
-func (b *briefRecorder) Task(ref string) (string, error) {
-	b.calls = append(b.calls, "task "+ref)
-	return "task", nil
-}
-
-func (b *briefRecorder) Log(ref string, n int) (string, error) {
-	b.calls = append(b.calls, fmt.Sprintf("log %s %d", ref, n))
-	return "log", nil
-}
-
-func (b *briefRecorder) Usage(goal string) (string, error) {
-	b.calls = append(b.calls, "usage "+goal)
-	return "usage", nil
-}
-
-func (b *briefRecorder) Tell(ref, text string) (string, error) {
-	b.calls = append(b.calls, "tell "+ref+" "+text)
-	return "delivered", nil
-}
-
-type briefRecorder struct{ calls []string }
-
 func (a *recordedActions) record(name, value string) error {
 	a.calls = append(a.calls, name)
 	a.values = append(a.values, value)
@@ -700,7 +656,7 @@ type recordedActions struct {
 func cardJSON(cards Cards) string { data, _ := json.Marshal(cards); return string(data) }
 
 func checkLookInputBoundary(t *testing.T) {
-	for _, role := range []string{"implementer", "reviewer", "cause", "maestro", "briefer", "curator", "designer", "retro", "checker"} {
+	for _, role := range []string{"implementer", "reviewer", "cause", "maestro", "curator", "designer", "retro", "checker"} {
 		for _, enabled := range []bool{false, true} {
 			s := Spec{Role: role}
 			if enabled {
@@ -756,7 +712,6 @@ func checkLookImageLifetime(t *testing.T) {
 		{"reviewer", "submit_review", `{"verdict":"pass","summary":"done","findings":[],"prior":[]}`},
 		{"designer", "reply", `{"text":"done"}`},
 		{"curator", "submit_digest", `{"content":"done"}`},
-		{"briefer", "reply", `{"text":"done"}`},
 	} {
 		t.Run(tc.role, func(t *testing.T) {
 			first := call("look", `{"path":"screen.png"}`)

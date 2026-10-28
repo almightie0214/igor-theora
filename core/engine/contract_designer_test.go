@@ -58,7 +58,7 @@ func TestDesignInputSnapshot(t *testing.T) {
 }
 
 func newDesignFixture(t *testing.T, tasks []graph.Task) *fixture {
-	f := newBriefFixture(t, tasks)
+	f := newFixture(t, tasks, nil)
 	f.write(".theora/config/theora.json", `{}`)
 	f.writeSettings(`{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high"}}}`)
 	f.write(".theora/roles/designer/agent.md", strings.Repeat("Discuss designs and save drafts before replying. ", 100))

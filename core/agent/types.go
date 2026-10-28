@@ -128,7 +128,6 @@ type Spec struct {
 	DiffBases                                         []string
 	DiffRanges                                        []DiffRange
 	Actions                                           Actions
-	Brief                                             BriefActions
 	AcceptsChoices                                    bool
 	Design                                            DesignActions
 	Assistant                                         *Assistant

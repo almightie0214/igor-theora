@@ -18,9 +18,9 @@ LLM 방향 감독 역할은 두지 않는다. `roles.babysitter`는 모르는 �
 - agent.md 원문만으로 런타임의 4,000 rune 하한·64 KiB 상한을 검사한다. 덧붙인 안내로 짧은 계약을 통과시키거나 정상 원문을 거부하지 않는다.
 - 계약 출처가 Theora이고 `Spec.TheoraRules`가 참이면 같은 역할의 theora.md를 `# Theora repository rules` 아래 붙인다. 파일이 없으면 생략, 다른 읽기 오류는 시작 실패다. 프로젝트·arm 역할에는 붙이지 않는다. `cause`에는 theora.md를 두거나 조립하지 않으며 reviewer의 어느 계약 파일도 대신 붙이지 않는다. 이 표지는 통합 head tree(§9.4)에 `docs/core/REVIEW-PROTOCOL.md`가 있을 때 엔진이 켜며 모델이 대상 저장소를 추측해 선택하지 않는다.
 - implementer·reviewer·cause에는 계약 출처와 무관하게 Theora 쪽 `roles/tools.md`와 `roles/<role>/tools.md`를 `# Tools` 아래 붙인다. designer에는 절대 PC 경로·메모리 접근을 쓰는 대화 계약과 충돌하지 않도록 `roles/designer/tools.md`만 붙이고 worktree 전용 공용 안내는 읽지 않는다. 해당 역할에 필요한 파일이 없거나 읽기 불가이면 시작 실패다. 프로젝트·arm의 tools.md는 읽지 않는다. tool은 엔진 소유이므로 프로젝트·arm 계약이 tool 권한·사용법을 대체할 수 없다.
-- maestro·briefer·retro·curator·checker·librarian의 고정 tool 안내는 코드 상수다. checker·librarian에는 하네스를 붙이지 않는다. designer의 PC 파일·명령은 대화 전용 tool 안내의 절대 경로·정책 규칙을 따른다.
+- maestro·retro·curator·checker·librarian의 고정 tool 안내는 코드 상수다. checker·librarian에는 하네스를 붙이지 않는다. designer의 PC 파일·명령은 대화 전용 tool 안내의 절대 경로·정책 규칙을 따른다.
 
-사람에게 쓰는 글은 instructions의 `# Language`에 적힌 언어를 따르며 그 절이 없으면 한국어다. 같은 절에는 용어 한 줄이 있다. 사람에게 쓰는 글에서 역할은 현재 언어 표의 화면 역할명(한국어 설계자·구현자·검토자·조율자·보고자·정리자·회고자·착륙 확인, 영어 표는 조율자를 `Maestro`로 쓴다)으로, 대화는 그 표의 대화 낱말로 부른다. 식별자·명령·경로·인용 원문은 그대로 둔다. 이 줄은 `# Language`를 만드는 한 곳에만 있으며 모든 역할에 같이 붙는다. 설계 초안·Goal/Task 제목, 리뷰 요약·지적, retro 카드, checker 판정·이유, librarian의 위키와 제출 요약, briefer·PC 비서 답, Maestro의 답·사람 넘김 사유가 대상이다. 식별자·경로·명령·인용 원문과 저장된 글은 그대로 둔다. 역할 계약과 designer skill의 예문은 뜻을 설명하고, 설계 초안은 번역된 절 이름 대신 번호로 참조해 언어 지시와 충돌하지 않게 한다.
+사람에게 쓰는 글은 instructions의 `# Language`에 적힌 언어를 따르며 그 절이 없으면 한국어다. 같은 절에는 용어 한 줄이 있다. 사람에게 쓰는 글에서 역할은 현재 언어 표의 화면 역할명(한국어 설계자·구현자·검토자·조율자·보고자·정리자·회고자·착륙 확인, 영어 표는 조율자를 `Maestro`로 쓴다)으로, 대화는 그 표의 대화 낱말로 부른다. 식별자·명령·경로·인용 원문은 그대로 둔다. 이 줄은 `# Language`를 만드는 한 곳에만 있으며 모든 역할에 같이 붙는다. 설계 초안·Goal/Task 제목, 리뷰 요약·지적, retro 카드, checker 판정·이유, librarian의 위키와 제출 요약, PC 비서 답, Maestro의 답·사람 넘김 사유가 대상이다. 식별자·경로·명령·인용 원문과 저장된 글은 그대로 둔다. 역할 계약과 designer skill의 예문은 뜻을 설명하고, 설계 초안은 번역된 절 이름 대신 번호로 참조해 언어 지시와 충돌하지 않게 한다.
 
 최종 순서는 §7.7과 같다. 모두 run 시작 때 읽은 사본으로 고정하며 역할 계약과 하네스 출처는 `contracts` INFO에 남긴다. 저장소 역할 계약 검사는 agent.md의 4,000 rune 최소만 두고 agent.md나 agent.md+theora.md 합계의 길이 상한은 두지 않는다. 매 턴 필요 없는 절차는 skill로 분리하여 필요한 상황에서 읽게 한다. 런타임은 agent.md 원문에 4,000 rune 이상·64 KiB 이하 검사를 그대로 적용한다.
 
@@ -101,7 +101,7 @@ Maestro는 막힌 Task와 operator tell을 분류하는 슬롯 밖 단일 판단
 
 자동 대상은 closed가 아닌 blocked Task다. 진행 중인 Maestro가 없고 엔진이 새 run을 시작할 수 있을 때 하나를 연다. 현재 막힘 뒤의 판단을 중복 시작하지 않고, tell이 있으면 그 사건 뒤의 답하지 않은 메시지를 판단한다. 시작 note maestro_trigger에는 automatic·message와 message_seq를 기록한다. 부모는 프로세스 감독만 하므로 Maestro를 호출하지 않으며 `RecordMaestroTrigger`는 parent를 거부한다. 저장된 parent trigger run은 이력으로만 읽고 Task 대기 지표에서 제외한다. 실행 중 들어온 tell은 그 run 이후의 새 판단으로 남아 packet snapshot 뒤에 유실되지 않는다. 자동 판단은 Task당 10회, 한 tell에 따른 일반 실패는 3회까지다. provider_unavailable·provider_rejected·interrupted는 tell 실패 횟수에 넣지 않는다. 한도에 닿으면 `maestro: limit reached` note를 남긴다. 새 tell은 새 사건이므로 자동 한도와 구별한다.
 
-TaskHandedOver는 현재 blocked 원인 뒤의 소진되지 않은 human escalate와 limit note 등을 기록에서 판정한다. needs_input 자체를 바로 사람 질문으로 보이지 않는다. 과거 Task 명령 요청에 연결된 escalate는 요청의 결정·완료 여부와 무관하게 이력으로만 판정해 새 질문으로 다시 보이지 않는다. 받은편지함·브리핑이 막힘 넘김의 같은 bool 판정을 쓰며, 두 면의 Maestro 알림 원천은 `HumanMaestroNotices`다. 이 원천은 사람 대상(to human 또는 생략)이 아닌 escalate와 과거 Task 명령 요청에 연결된 escalate의 Action·Text·To만 비우고 같은 알림의 한도와 run 식별자는 독립적으로 남긴다. 이전 human escalate 때문에 넘김 판정이 참이어도 최신 designer escalate 본문이 사람에게 나가지 않게 하기 위해서다.
+TaskHandedOver는 현재 blocked 원인 뒤의 소진되지 않은 human escalate와 limit note 등을 기록에서 판정한다. needs_input 자체를 바로 사람 질문으로 보이지 않는다. 과거 Task 명령 요청에 연결된 escalate는 요청의 결정·완료 여부와 무관하게 이력으로만 판정해 새 질문으로 다시 보이지 않는다. 받은편지함은 막힘 넘김 판정과 `HumanMaestroNotices`를 사용한다. 이 원천은 사람 대상(to human 또는 생략)이 아닌 escalate와 과거 Task 명령 요청에 연결된 escalate의 Action·Text·To만 비우고 같은 알림의 한도와 run 식별자는 독립적으로 남긴다. 이전 human escalate 때문에 넘김 판정이 참이어도 최신 designer escalate 본문이 사람에게 나가지 않게 하기 위해서다.
 
 #### 스스로 판단하고 사람에게 넘기기
 
@@ -119,13 +119,7 @@ Maestro가 사람에게 넘길지 판단할 때 공개 API·공개 계약은 저
 
 ### 12.5 Briefer
 
-briefer는 요청이 올 때 store 사실을 설명한다. 엔진이 새 run을 시작할 수 있고 진행 중인 brief가 없으면 가장 오래된 미완료 요청 하나를 슬롯 밖에서 시작한다. 예약 `theora-briefer/briefer`, stage brief, attempt 0이며 worktree는 없다. provider 장애·거부·중단은 요청을 남기고 그 밖 실패는 error로 기록한다. 사용량은 brief로 따로 집계한다. 요청·답을 저장하는 `briefings` 표도 §3.1의 SQLite 테이블 수 상한에 포함한다.
-
-입력은 `# Briefing`(원문·Now UTC), `# Goal outcomes`(진행 Goal id·제목·summary), `# Snapshot`(열린 Task·Inbox), Engine: running과 run.state JSON·quotas JSON, `# Conversation`(같은 채팅의 최근 24시간·10개, 질문/답 각 1,000자), `# Finish`다. 과거 답보다 현재 store가 우선이며 quota에도 관측 시각이 있다.
-
-답은 질문의 언어가 아니라 `# Language`의 언어로 쓰며 첫 문장은 질문의 직접 답이다. 약 1,500자를 목표로 한다. Goal마다 `<goal-id> (<title>)` 아래 summary와 남은 것을 보인다. Task 순서는 사용자 행동 필요 → 막힘/대기(조율자 역할이 처리 중 — 이름은 `# Language`의 화면 역할명) → 진행 중 → 시작 전, done은 개수만이다. 사람 넘김 판정이 된 Inbox 항목만 사용자 행동 필요이며 answer는 이미 내린 결정이다. stage·attempt·round·시간은 막힘 설명이나 질문에 필요할 때만 쓴다.
-
-task·log·usage는 조회만 한다. tell은 사용자가 명시한 원문 지시를 요청당 최대 세 Task에 전달하고 같은 요청·Task에는 한 번만 기록한다. 시작 전 Task·예약 내부 Task에는 전달하지 않는다. 전달 성공은 실행 성공이 아니다. lifecycle·파일·명령 권한은 없으며 최종 답은 reply로 끝낸다. 막힘 설명은 explain-stuck, 비용·토큰·quota는 usage-briefing skill을 읽되 그 안내가 권한을 늘리지는 않는다.
+엔진은 보고자 run을 열지 않는다. 열린 `brief` run은 reset에서 `interrupted` 이력으로 닫고 재실행하지 않는다. 설정과 기존 사용량·이력은 유지한다.
 
 ### 12.6 Designer
 

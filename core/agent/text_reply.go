@@ -7,7 +7,7 @@ import (
 )
 
 func (l *loop) textReply(items []codex.Item) bool {
-	if l.spec.Role != "designer" && l.spec.Role != "briefer" {
+	if l.spec.Role != "designer" {
 		return false
 	}
 	var texts []string

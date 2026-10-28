@@ -23,7 +23,7 @@ import (
 func ContractSources(projectPath, roles, harness string) (map[string]string, error) {
 	s := agent.Spec{ProjectContracts: filepath.Join(projectPath, ".theora"), RoleContracts: roles, HarnessContract: harness}
 	sources := make(map[string]string)
-	for _, name := range []string{"harness", "implementer", "reviewer", "cause", "maestro", "briefer", "designer", "curator", "retro", "checker", "librarian"} {
+	for _, name := range []string{"harness", "implementer", "reviewer", "cause", "maestro", "designer", "curator", "retro", "checker", "librarian"} {
 		relative := filepath.Join("roles", name)
 		if name == "harness" {
 			relative = "AGENTS.md"
@@ -158,7 +158,7 @@ type Role struct {
 	Provider, Model, Effort, ServiceTier string
 	ContextTokens                        int
 }
-type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Curator, Retro, Checker, Librarian Role }
+type Roles struct{ Implementer, Reviewer, Maestro, Curator, Retro, Checker, Librarian Role }
 
 type Limits struct {
 	SharedPaths                                 []string
@@ -289,7 +289,6 @@ type Engine struct {
 	stopResult              error              // guarded by stopMu
 	stageMu                 sync.Mutex         // serializes attempt run transitions and switch commitment
 	maestro                 *backgroundJob
-	brief                   *backgroundJob
 	designers               map[int64]*backgroundJob
 	chatCacheMu             sync.Mutex // joins from chat jobs must not take the tick mutex
 	chatCaches              map[int64]*chatCacheWorker
@@ -347,7 +346,7 @@ type Engine struct {
 
 // The slot inventory is shared by collection, shutdown and safe binary switching.
 func (e *Engine) backgroundSlots() []**backgroundJob {
-	return []**backgroundJob{&e.brief, &e.cardSync, &e.retro, &e.check, &e.grade, &e.wiki, &e.maestro, &e.goalReview, &e.curator}
+	return []**backgroundJob{&e.cardSync, &e.retro, &e.check, &e.grade, &e.wiki, &e.maestro, &e.goalReview, &e.curator}
 }
 
 func (e *Engine) backgroundWorkers() []*backgroundJob {
