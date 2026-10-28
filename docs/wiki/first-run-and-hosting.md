@@ -13,7 +13,7 @@ description: 처음 사용자가 Git·계정 없이 시작해 역할을 채우�
 
 ## 역할 기본값이 비어 있다
 
-`config.Default`는 `roles`를 채우지 않는다 (`core/config/config.go`). 홈 설정에 roles가 없으면 필수 네 역할(implementer·reviewer·maestro·briefer)이 모두 미설정이고 특정 provider를 요구하지 않는다. 역할 항목에서 provider·model·effort를 생략하면 설정 오류이며 빠진 필드 이름을 말한다. 상속은 Maestro←Implementer, Briefer←Maestro뿐이고 reviewer는 상속하지 않는다 ([[config-and-home]]).
+`config.Default`는 `roles`를 채우지 않는다 (`core/config/config.go`). 홈 설정에 roles가 없으면 필수 세 역할(implementer·reviewer·maestro)이 모두 미설정이고 특정 provider를 요구하지 않는다. 역할 항목에서 provider·model·effort를 생략하면 설정 오류이며 빠진 필드 이름을 말한다. 필수 역할의 상속은 Maestro←Implementer뿐이고 reviewer는 상속하지 않는다 ([[config-and-home]]).
 
 - 연결된 계정이 하나도 없는 provider의 항목은 엔진 실행 판에서 빠지고(`fileProvider`가 연결 여부를 답함), 남은 항목이 없으면 오류가 아니라 **미설정**이다. 이름은 같아도 "계정 없음"과 "창 모름"은 다른 상태다.
 - 엔진은 미설정 역할이 있어도 시작하고 admission만 새 실행을 열지 않는다. 빠진 역할 이름 목록을 홈 `run.state`의 `setup_needed`에 바뀔 때만 기록하며 열린 run은 건드리지 않는다. 로그인·로그아웃만으로도 설정 판본이 바뀌어 다음 admission에서 다시 푼다 ([[engine-process]]의 공유 설정 판본).

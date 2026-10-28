@@ -8,7 +8,7 @@ Task를 돌릴지 말지는 DB에 저장된 **실행 선택** 하나로만 정�
 
 ## 왜 하나로 줄였나
 
-예전에는 프로젝트 DB의 "실행 계약 번호"(0/1)에 따라 옛 `mode`·`target` 계획(`run --until`, `stop --now`, drain, `runtime/halt` 긴급종료)과 저장된 실행 선택이 갈라졌다. 등록된 프로젝트가 모두 계약 1인데도 두 번째 제어 경로가 CLI·Telegram·호스트·엔진·콘솔 JS에 남아 매 판정이 두 갈래였다. 그래서 계약 번호와 활성화·백업, 옛 mode 계획, 긴급종료를 쓰는 쪽과 소비하는 쪽을 함께 지웠다 (설계 §0·§1).
+예전에는 프로젝트 DB의 "실행 계약 번호"(0/1)에 따라 옛 `mode`·`target` 계획(`run --until`, `stop --now`, drain, `runtime/halt` 긴급종료)과 저장된 실행 선택이 갈라졌다. 등록된 프로젝트가 모두 계약 1인데도 두 번째 제어 경로가 CLI·호스트·엔진·콘솔 JS(당시에는 Telegram도)에 남아 매 판정이 두 갈래였다. 그래서 계약 번호와 활성화·백업, 옛 mode 계획, 긴급종료를 쓰는 쪽과 소비하는 쪽을 함께 지웠다 (설계 §0·§1).
 
 ## 지금 있는 것
 
@@ -17,8 +17,8 @@ Task를 돌릴지 말지는 DB에 저장된 **실행 선택** 하나로만 정�
 - **쓰기 Open의 행 보장**: `ensureExecutionSchema`(`core/store/execution_schema.go`)가 한 `BEGIN IMMEDIATE` 안에서 실행 열을 더하고, `run_control`에 `mode`·`target`·`execution_contract` 열이 있으면 지우고, `INSERT INTO run_control(id) VALUES(1) ON CONFLICT(id) DO NOTHING`으로 행을 보장한다. 호스트가 맡기 전 DB도 선택 열 기본값이 0이라 사람이 시작할 때까지 새 attempt가 없다.
 - **읽기**: `ExecutionControl`은 `Supported`·`AutoStart`·`Generation`이다. 실행 열 다섯 개가 모두 있으면 지원, 하나도 없으면 미지원, 일부만 있으면 `ErrExecutionSchemaUnsupported`다 (`core/store/execution_schema.go`, 읽기 전용 쪽은 `core/store/read.go`의 `ReadExecutionControl`).
 - **엔진**: `readControl`(`core/engine/run_control.go`)은 `readExecution`(`core/engine/execution.go`) 하나를 부른다. `control`에는 선택 집합(`scope`)·`live`·`order`·`priority`·`chains`·`continued`가 남고 `allows`는 `live`만 본다. mode 계획과 `graph.UpTo`는 없다. 사서·정리자·회고자·착륙 확인·심판 같은 보조 worker는 mode 조건 없이 자기 시작 조건만 본다.
-- **사람의 명령**: CLI `start`·`stop [goal[/task]]`, 일반 Goal의 `goal start|stop`, Telegram `/run`·`/stop`은 모두 `executionCommand`(`cmd/theora/run_control.go`) → `/execution` 경계를 지난다. `--until`·`--now`·Telegram `/halt`는 없다. `controlTarget`(`run_control.go`)은 대상 문자열 검사로 남았다.
-- **status 첫 줄**: `theora status`와 Telegram `/status`는 DB와 무관하게 `실행 선택: generation=… auto_start=… · running … paused … waiting … stopping … unselected …`로 시작한다 (`cmd/theora/console_execution_view.go`의 `statusExecution`). 실행 자료가 없는 행은 세지 않는다.
+- **사람의 명령**: CLI `start`·`stop [goal[/task]]`, 일반 Goal의 `goal start|stop`은 `executionCommand`(`cmd/theora/run_control.go`) → `/execution` 경계를 지난다(이 Goal 때는 Telegram `/run`·`/stop`도 같은 길이었으나 이후 Telegram 채널이 통째로 사라졌다, [[push-notifications]]). `--until`·`--now`는 없다. `controlTarget`(`run_control.go`)은 대상 문자열 검사로 남았다.
+- **status 첫 줄**: `theora status`는 DB와 무관하게 `실행 선택: generation=… auto_start=… · running … paused … waiting … stopping … unselected …`로 시작한다 (`cmd/theora/console_execution_view.go`의 `statusExecution`). 실행 자료가 없는 행은 세지 않는다. 같은 첫 줄을 쓰던 Telegram `/status`는 이제 없다.
 - **콘솔 row**: 실행 제어 row는 `supported`·`available`·`auto_start`·`generation`이고 `available`은 `supported`와 같다 (`consoleExecutionControl`). Go의 `consoleGoal`(`cmd/theora/console_api.go`)과 JS(`console.js.d/04-execution.js`, `30-goal-board.js`, `execution.js`, `views.js.d/16-board.js`, `24-projects.js`)는 `available`로만 판정하고 `contract` 필드는 없다. 화면 모양과 문구(`실행 제어 불가` 등)는 그대로다 ([[console-board-and-detail]]).
 - **부모 확인**: 자식의 `checkChildExecution`(`cmd/theora/child_start.go`)이 부모 protocol 3과 부모 생존만 본다. 콘솔 실행 요청의 부모 확인도 protocol만 본다(`cmd/theora/console_execution.go`). 공유 UI의 계약 검사(`checkParentUIExecution`), 실행 파일 내부 `__execution-contract`, `parent.state.execution_contract`는 없다. `Theora-Execution-Control: 1` 응답 헤더는 앱 실행기가 UI를 알아보는 데 쓰이므로 남아 있다.
 
@@ -44,7 +44,7 @@ Task를 돌릴지 말지는 DB에 저장된 **실행 선택** 하나로만 정�
 
 ## 하지 않은 것
 
-자리 양보 제거(`no-preempt`)와 `paused` 의미 변경, `goals.stopped` 열 삭제, Telegram 전체 제거, 남은 `.theora/backups/execution-0-*.sqlite3`·`runtime/halt` 파일 정리, OPERATOR-BRIEF 전체 재작성은 이 Goal 밖이다. 옛 백업과 halt 파일은 사용자 자료라 지우지 않는다. 계약 관련 문장만 `docs/core/OPERATOR-BRIEF.md`에서 현재 동작으로 고쳤다.
+자리 양보 제거(`no-preempt`)와 `paused` 의미 변경, `goals.stopped` 열 삭제, 남은 `.theora/backups/execution-0-*.sqlite3`·`runtime/halt` 파일 정리, OPERATOR-BRIEF 전체 재작성은 이 Goal 밖이다(Telegram 전체 제거는 뒤의 `telegram-to-push` Goal이 했다). 옛 백업과 halt 파일은 사용자 자료라 지우지 않는다. 계약 관련 문장만 `docs/core/OPERATOR-BRIEF.md`에서 현재 동작으로 고쳤다.
 
 ## 확인하지 못한 것
 

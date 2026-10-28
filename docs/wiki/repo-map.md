@@ -14,7 +14,7 @@ description: 저장소의 폴더와 core 패키지가 맡는 책임, 허용된 i
 | `cmd/affected/`, `cmd/gatetest/` | gate가 쓰는 영향 패키지 선택기와 Go 테스트 묶음 실행기. 표준 라이브러리만 쓴다 ([[gate-and-quality-rules]]). |
 | `cmd/structurecheck/`, `internal/structurecheck/` | Go 구조 검사 CLI와 구현. 제품 패키지는 import하지 않고 gate가 명령으로 실행한다. |
 | `contracts.go` | 루트 `theora` 패키지. `AGENTS.md`와 `roles/`를 embed한 `Contracts`. `core/config`만 import한다. |
-| `roles/<role>/` | 역할 계약(`agent.md`, `theora.md`, `tools.md`, `skills/*.md`). 역할은 briefer·checker·cause·curator·designer·implementer·librarian·maestro·retro·reviewer이고 공용 도구 안내는 `roles/tools.md` ([[roles-and-agent-loop]]). |
+| `roles/<role>/` | 역할 계약(`agent.md`, `theora.md`, `tools.md`, `skills/*.md`). 역할은 advisor·checker·cause·curator·designer·implementer·librarian·maestro·retro·reviewer이고 공용 도구 안내는 `roles/tools.md` ([[roles-and-agent-loop]]). |
 | `docs/core/`, `docs/design/` | 설계 정본(DESIGN 장 분할, TESTS, UI 표준)과 Goal별 발행 설계. |
 | `benchmarks/swebench/` | SWE-bench 문제를 Theora로 풀고 공식 평가기로 채점하는 Python 준비 도구. README에 따르면 실제 Docker+Theora+provider 실행은 아직 검증되지 않았다. 엔진 코드는 바꾸지 않는다. |
 | `theora.gate.json`, `theora.budget.json`, `theora.check.json` | 이 저장소의 merge gate, 코드 규모 상한, 착륙 확인 정의. |
@@ -33,17 +33,15 @@ description: 저장소의 폴더와 core 패키지가 맡는 책임, 허용된 i
 | `core/gate` | 프로젝트 명령 실행, 출력 캡처, 프로세스 tree 종료. 프로젝트 언어를 모른다. | [[gate-and-quality-rules]] |
 | `core/config` | 설정 로드·검증·기본값·부분 저장, 내장 계약 게시. | [[config-and-home]] |
 | `core/lang` | 홈 언어 파일과 Go·콘솔 공용 번역 표(`ko`, `en`, `ja`, `zh-Hans`, `zh-Hant`). leaf 패키지. | [[config-and-home]] |
-| `core/briefer` | briefer packet·읽기 tool·로그 요약. | [[roles-and-agent-loop]] |
 | `core/policy` | 저장소 기계 규칙 테스트와 예산 읽기·측정. | [[gate-and-quality-rules]] |
 
-core 패키지는 12개이며 새 패키지는 설계가 경계를 정한 뒤 `theora.budget.json`의 `core_packages` 승인으로 늘린다.
+core 패키지는 현재 11개이고(`theora.budget.json`의 `core_packages` 상한은 12) 새 패키지는 설계가 경계를 정한 뒤 `theora.budget.json`의 `core_packages` 승인으로 늘린다.
 
 ## import 방향
 
 ```text
-cmd/theora → engine, config, store, graph, gitops, gate, codex, claude, briefer, policy
-engine     → graph, store, gitops, gate, codex, agent, config, briefer
-briefer    → codex, gate, graph, store
+cmd/theora → engine, config, store, graph, gitops, gate, codex, claude, policy
+engine     → graph, store, gitops, gate, codex, agent, config
 agent      → codex, gate, gitops
 claude     → codex
 store      → graph
