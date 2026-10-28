@@ -10,6 +10,8 @@ DESIGN §3.3의 세 층(순수 로직 표 테스트, 가짜 Git·실행기·prov
 
 이 목록의 패키지별 계약 이름과 최상위 `Test<계약 이름>`은 1:1로 대응하며 `TestContractList`가 실제 저장소와 fixture에서 이를 검사한다. 같은 계약의 성공·거부·취소·재기동·경계 입력은 한 테스트의 표에 둔다. 여러 패키지에 비슷한 이름이 있어도 생산자 저장 계약, 소비자 동작 계약, 명령의 외부 응답은 서로 다른 경계다. 같은 입력·관찰 결과·실패 경계의 시나리오 본문은 한 소유 진입점에서만 실행하며, 서버 입력이 필요한 고유 사례는 일반 본문을 import·재실행하지 않는 작은 독립 스크립트로 둔다.
 
+콘솔의 정적 시나리오는 서버 사용 여부와 무관하게 `consoleReadRoot`의 불변 파일을 읽는다. 서버·프로젝트·DB·HOME과 DOM·API·storage의 격리는 자산 디렉터리 복사가 아니라 기존 fixture와 개별 Node 프로세스가 맡는다. `consoleModuleDir`의 독립 사본은 언어별 모듈·HTML 교체, worker·restart 모듈 쓰기, 동적 스크립트 작성과 사본 격리 검증에만 사용한다. 정적 대화·비서·MCP·받은편지함·포털 및 독립 기능 시나리오도 같은 읽기 경계를 사용한다.
+
 DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문서다. 현행 규칙과 그 이유는 해당 장 본문을 따른다. Task의 직접 통합·전체 리뷰는 §4.3·§4.9, 절차 규칙 알림은 §7.8이 정한다. AGENTS.md의 하네스 우선·Task 범위·엔진 소유 병합·Goal review·step cap 없음·검증 원문 보고는 각각 아래 RoleInstructions, SubmitScope, TaskMerge, GoalReview, RunLimits, RoleFiles에 대응한다.
 
 ## core/agent

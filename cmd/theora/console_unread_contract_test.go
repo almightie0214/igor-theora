@@ -20,7 +20,7 @@ func TestConsoleDesignUnread(t *testing.T) {
 	t.Run("ReadBoundaries", caseConsoleDesignUnreadBoundaries)
 	t.Run("SourceSnapshots", caseConsoleDesignUnreadSources)
 	t.Run("ReadDOM", func(t *testing.T) {
-		runConsoleBrowser(t, consoleModuleDir(t, "console_unread_test.mjs", "console_dom_fixture.mjs"), "console_unread_test.mjs")
+		runConsoleBrowser(t, consoleReadRoot, "console_unread_test.mjs")
 	})
 }
 

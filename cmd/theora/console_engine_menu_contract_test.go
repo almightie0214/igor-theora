@@ -14,8 +14,7 @@ import (
 
 func caseConsoleEngineMenuJS(t *testing.T) {
 	testHome(t)
-	dir := consoleModuleDir(t, "console_engine_menu_test.mjs", "console_dom_fixture.mjs")
-	runConsoleBrowser(t, dir, "console_engine_menu_test.mjs")
+	runConsoleBrowser(t, consoleReadRoot, "console_engine_menu_test.mjs")
 }
 
 func caseConsoleEngineMenuRestart(t *testing.T) {

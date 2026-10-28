@@ -299,7 +299,7 @@ func TestConsoleChat(t *testing.T) {
 		}
 	})
 	t.Run("ChatDOM", func(t *testing.T) {
-		runConsoleBrowser(t, consoleModuleDir(t, "console_chat_test.mjs", "rows_dom.mjs", "console_dom_fixture.mjs"), "console_chat_test.mjs")
+		runConsoleBrowser(t, consoleReadRoot, "console_chat_test.mjs")
 	})
 	t.Run("ConsoleAssistantDecide", caseConsoleAssistantDecide)
 	t.Run("ConsoleAssistantUndo", caseConsoleAssistantUndo)
