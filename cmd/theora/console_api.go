@@ -94,7 +94,7 @@ func consoleResourcePath(path string) bool {
 
 func consolePage(path string) bool {
 	switch path {
-	case "/compare", "/design", "/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/mcp", "/settings/chat", "/settings/roles", "/settings/notify", "/settings/execution", "/settings/theme":
+	case "/compare", "/design", "/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/mcp", "/settings/chat", "/settings/roles", "/settings/notify", "/settings/execution", "/settings/theme", "/settings/gestures":
 		return true
 	}
 	_, design := designAddress(path, "/design/")

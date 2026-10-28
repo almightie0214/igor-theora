@@ -37,6 +37,7 @@ async function usageScreen(serial) {
   $('content').innerHTML=V.usage(data,state.snapshot.goals,by)+V.judgeUsage(data.judge);paintPagePanel();
 }
 async function settingsScreen(serial,redraw) {
+ if(route==='/settings/gestures'){paintSettings({});return;}
   if(route==='/settings/theme'){if(redraw||!document.querySelector('#theme-editor'))paintSettings(state.settings||{});return;}
  if (state.settings && !state.settingsDirty && !state.loginPending && route==='/settings/notify' && !redraw) {
   const data=await get('/api/settings');

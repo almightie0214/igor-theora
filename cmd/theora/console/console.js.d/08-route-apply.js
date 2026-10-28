@@ -4,7 +4,7 @@ onScreen('compare',{title:t('비교'),list:true,match:path=>path==='/compare'||/
 onScreen('design',{title:t('대화'),match:path=>path==='/design'||/^\/design\/\d+$/.test(path),paths:['/design',/^\/design\/[1-9]\d*$/],
  draw:serial=>{const path=route,id=Number(route.split('/')[2]||0),source=state.source||(id?currentProject():state.project);const engine=sourceViews.get(source)?.engine||state.snapshot.engine;return design.draw($('content'),id,engine.state,()=>screen==='design'&&route===path&&serial===state.serial,{source,projects:state.projects});}});
 onScreen('settings',{title:t('설정'),match:path=>path.startsWith('/settings'),
- paths:['/settings','/settings/accounts','/settings/roles','/settings/execution','/settings/mcp','/settings/chat','/settings/notify','/settings/theme'],
+ paths:['/settings','/settings/accounts','/settings/roles','/settings/execution','/settings/mcp','/settings/chat','/settings/notify','/settings/theme','/settings/gestures'],
  enter:(previous,query)=>{if(previous!=='settings')state.settingsDirty=true;
   const tab=route.split('/')[2]||'accounts';if(tab!==state.settingsTab){state.settingsTab=tab;state.settingsNav=false;}},
  draw:(serial,redraw)=>settingsScreen(serial,redraw)});
@@ -23,6 +23,7 @@ onScreen('projects',{title:t('프로젝트'),list:true,match:path=>path==='/proj
 onScreen('usage',{title:t('사용량'),match:path=>path==='/usage'||path==='/usage-view',pageTools:true,summary:true,
  paths:['/usage','/usage-view'],draw:serial=>usageScreen(serial)});
 function applyRoute(firstSend=null) {
+ $('gesture-dialog')?.close();
  clearAreaError();
  const continued=firstSend && route==='/design' && location.pathname==='/design/'+firstSend.chat && firstSend.current();
  if(continued)firstSend.adopt();
