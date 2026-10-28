@@ -390,8 +390,10 @@ test('model popover keeps its search and delegates pointer and keyboard selectio
  const context=menu.querySelector('.design-menu-context');
  assert.equal(context.querySelector('.context-value').textContent,'75.0k / 100.0k');assert.equal(context.querySelector('.context-percent').textContent,'75%');assert.equal(context.querySelector('.context-note').textContent,'마지막 완료 요청 · 턴 1 · codex/gpt-6.1-sol');
  assert.equal(menu.invoker,button);name.click();assert.ok(open(menu));assert.ok(open(side));assert.equal(side.invoker,name);assert.equal(document.activeElement,search);assert.equal(calls.length,before);
- search.value='not-a-model';search.oninput();assert.equal(list.querySelectorAll('[role=option]').length,0);assert.match(list.textContent,/일치하는 모델 없음/);key(search,'Enter');assert.equal(calls.length,before);
- search.value='sol';search.oninput();assert.equal(list.querySelectorAll('[role=option]').length,2);key(search,'End');assert.equal(document.getElementById(search.getAttribute('aria-activedescendant')).dataset.value,'codex:sol-mini');
+ const countShown=n=>{assert.equal(document.getElementById('design-model-count').textContent,`${n}개`);assert.equal(list.querySelectorAll('[role=option]').length,n);};
+ countShown(14);assert.equal(search.getAttribute('placeholder'),'모델 검색');
+ search.value='not-a-model';search.oninput();countShown(0);assert.match(list.textContent,/일치하는 모델 없음/);key(search,'Enter');assert.equal(calls.length,before);
+ search.value='sol';search.oninput();countShown(2);key(search,'End');assert.equal(document.getElementById(search.getAttribute('aria-activedescendant')).dataset.value,'codex:sol-mini');
  key(search,'Home');assert.equal(document.getElementById(search.getAttribute('aria-activedescendant')).dataset.value,'codex:gpt-6.1-sol');key(search,'ArrowDown');assert.equal(document.getElementById(search.getAttribute('aria-activedescendant')).dataset.value,'codex:sol-mini');key(search,'ArrowUp');assert.equal(document.getElementById(search.getAttribute('aria-activedescendant')).dataset.value,'codex:gpt-6.1-sol');
  assert.deepEqual(key(search,'Escape'),{prevented:true,stopped:true});assert.ok(open(menu));assert.equal(open(side),false);assert.equal(document.activeElement,name);
  key(search,'Enter');list.querySelector('.menu-label').click();await flush();assert.equal(calls.length,before,'closed list accepted selection');
@@ -400,10 +402,11 @@ test('model popover keeps its search and delegates pointer and keyboard selectio
  button.click();name.click();search.value='gpt-6.1-sol';search.oninput();list.querySelector('.menu-label').click();await flush();
  assert.equal(calls.length,before+2);assert.equal(calls.at(-1).body.model.model,'gpt-6.1-sol');assert.equal(open(menu),false);assert.equal(open(side),false);assert.equal(document.activeElement,button);
  button.click();name.click();search.value='extra';search.oninput();key(search,'End');const active=search.getAttribute('aria-activedescendant');list.scrollTop=42;press(range);
- let finish;reply=new Promise(resolve=>finish=resolve);range.value='2';range.dispatchEvent({type:'input'});await flush();
+ let finish;reply=new Promise(resolve=>finish=resolve);const effortBefore=calls.length;range.value='2';range.dispatchEvent({type:'input'});await flush();
+ assert.equal(calls.length,effortBefore+1);assert.equal(calls.at(-1).body.model.effort,'high');countShown(12);
  const keep=(focused=range)=>{assert.ok(open(menu));assert.ok(open(side));assert.equal(search.value,'extra');assert.equal(search.getAttribute('aria-activedescendant'),active);assert.equal(list.scrollTop,42);assert.equal(document.activeElement,focused);};
  keep();detail.chat.model={...calls.at(-1).body.model};reply={status:200,model:detail.chat.model};finish(reply);await flush();keep();
- detail.turns[0].answer+=' 갱신';await draw();await flush();keep();
+ config.models.codex.push({id:'extra-z'});detail.turns[0].answer+=' 갱신';await draw();await flush();keep();countShown(13);
  const fast=document.getElementById('design-fast'),fastBefore=calls.length;press(fast);await flush();keep(fast);
  assert.equal(calls.length,fastBefore+1);assert.equal(calls.at(-1).body.model.service_tier,'priority');
  assert.equal(input.value,'작성 중');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,3);

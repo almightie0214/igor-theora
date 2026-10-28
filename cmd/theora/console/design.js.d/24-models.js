@@ -71,6 +71,7 @@
   if(menu===modelModeMenu&&pc===modelSideMode&&side.hasAttribute('popover')===pc&&(!opened||menu.matches('[data-docked]')===!!modelTouch()))return;
   modelModeMenu=menu;
   const search=$('design-model-search');
+  if(pc)search.setAttribute('placeholder',t('모델 검색'));else search.removeAttribute('placeholder');
   const focus=document.activeElement,inList=side.contains(focus);
   const inName=focus===$('design-model-name'),inContext=focus===$('design-context-read');
   if(modelSideMode&&side.matches(':popover-open'))side.hidePopover();
@@ -225,6 +226,7 @@
  function paintModelList(reveal=false) {
   const query=$('design-model-search').value.toLowerCase(),list=$('design-model-list'),scroll=list.scrollTop;
   const options=modelOptions.filter(o=>o.label.toLowerCase().includes(query));
+  $('design-model-count').textContent=t('{0}개',options.length);
   const groups=V.providerIDs().map(provider=>{
    const rows=options.map((option,index)=>[option,index]).filter(([option])=>option.value.startsWith(provider+':'));
    if(!rows.length)return '';
@@ -279,7 +281,6 @@
   const index=levels.indexOf(m.effort),fast=fastTier(c);
   select.value=m.effort||'';select.disabled=!selected;
   range.max=String(Math.max(0,levels.length-1));range.value=String(Math.max(0,index));
-  $('design-model-menu').style.setProperty('--fast-at',String(levels.length>1?1/(2*(levels.length-1)):0));
   range.disabled=!levels.length;
   V.effortTrack(range);
   range.setAttribute('aria-valuetext',[m.effort||t('선택 없음'),V.effortNote(c,m.effort)].filter(Boolean).join(' · '));

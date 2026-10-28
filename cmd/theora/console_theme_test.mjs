@@ -126,6 +126,13 @@ for(const [id,label,source] of [['chat-message','내 말풍선','선택 바탕']
  $('theme-palette').querySelector('[data-mode="auto"]').click();assert.equal(inline('p-'+id+'-bg'),'');
  closeSurfaces();
 }
+node('chat-model-on').click();
+assert.equal($('theme-part-menu').querySelector('[data-part-title]').textContent,'모델 · 선택됨');
+assert.deepEqual($('theme-part-menu').querySelectorAll('[data-role]').map(n=>n.dataset.role),['--p-chat-model-on-bg']);
+$('theme-part-menu').querySelector('[data-role]').click();
+assert.equal($('theme-palette').querySelector('[data-origin]').textContent,"공통 색 '선택 바탕'을 따름");
+$('theme-palette').querySelector('[data-mode="direct"]').click();change($('theme-color-input'),'#345678','input');
+assert.equal(inline('p-chat-model-on-bg'),'#345678');assert.equal(inline('p-chat-on-bg'),'');closeSurfaces();
 openToken('p-badge-blocked-bg');
 assert.equal($('theme-palette').querySelector('[data-origin]').textContent,"공통 색 '막힘 바탕'을 따름");
 assert.equal($('theme-palette').querySelector('[data-shared]').hidden,false);
@@ -184,7 +191,8 @@ let cards=$('theme-menu').querySelectorAll('.theme-card');
 assert.deepEqual(cards.slice(0,28).map(c=>c.dataset.theme),V.themes.map(t=>t.id));assert.equal(cards[28].dataset.custom,custom.id);assert.equal(cards[28].dataset.theme,'light');assert.equal(cards[28].dataset.scheme,'dark');assert.equal(cards[28].getAttribute('style'),null);assert.equal(cards[28].style.getPropertyValue('--accent'),'#123456');assert.equal(cards.at(-1).hasAttribute('data-maker'),true);
 
 assert.equal(custom.vars['--p-badge-blocked-bg'],'#123456');assert.equal(custom.vars['--blocked-bg'],undefined);
-assert.deepEqual(Object.keys(custom.vars).sort(),['--accent','--mix-hover','--mix-active','--mix-soft','--mix-status-bg','--mix-status-ink','--mix-status-text','--p-badge-blocked-bg'].sort(),'a part edit wrote other color tokens');
+assert.equal(custom.vars['--p-chat-model-on-bg'],'#345678');
+assert.deepEqual(Object.keys(custom.vars).sort(),['--accent','--mix-hover','--mix-active','--mix-soft','--mix-status-bg','--mix-status-ink','--mix-status-text','--p-badge-blocked-bg','--p-chat-model-on-bg'].sort(),'a part edit wrote other color tokens');
 choose('accent','#abcdef');await move('/settings/theme');assert.equal(inline('accent'),'#123456');
 choose('accent','#abcdef');
 const editingMenu=$('theme-menu');editingMenu.showPopover();emit(q('[data-theme="dark"]'),'pointerover');assert.equal(inline('accent'),'');
@@ -196,6 +204,7 @@ await move('/settings/accounts');assert.equal(inline('accent'),'#123456');apiOve
 boot('http://fixture.invalid/settings/theme');await flush();assert.equal(document.documentElement.dataset.theme,'light');assert.equal(document.documentElement.dataset.scheme,'dark');assert.equal(inline('accent'),'#123456');assert.equal(q('[data-ratio="--mix-hover"]').value,'0');
 
 assert.equal(inline('p-badge-blocked-bg'),'#123456','saved part was lost on revisit');
+assert.equal(inline('p-chat-model-on-bg'),'#345678','saved model selection color was lost on revisit');
 $('theme-name').value='Renamed';choose('accent','#654321');q('[data-theme-save]').click();await flush();
 assert.equal(JSON.parse(run("localStorage.getItem('customThemes')")).length,1);assert.equal(JSON.parse(run("localStorage.getItem('customThemes')"))[0].id,custom.id);assert.equal($('theme-name').value,'Renamed');
 await move('/tasks');
