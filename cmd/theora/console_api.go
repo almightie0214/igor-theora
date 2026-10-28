@@ -6,7 +6,6 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"html/template"
 	"io/fs"
 	"net/http"
@@ -14,11 +13,9 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -381,218 +378,6 @@ func consoleErrorCode(err error) int {
 type consoleInputError struct{ error }
 
 func consoleInvalid(text string) error { return &consoleInputError{errors.New(text)} }
-
-func consoleGoal(ctx context.Context, s *store.Store, id string) (consoleRow, error) {
-	goal, err := s.Goal(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	tasks, err := s.Tasks(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	view, err := consoleExecutionSnapshot(ctx, s, "")
-	if err != nil {
-		return nil, err
-	}
-	rows := []consoleRow{}
-	if view["execution"].(consoleRow)["available"] == true {
-		for _, task := range view["tasks"].([]consoleRow) {
-			if task["goal"] == id {
-				task["execution_control"] = view["execution"]
-				rows = append(rows, task)
-			}
-		}
-	} else {
-		for _, task := range tasks {
-			rows = append(rows, consoleRow{"id": task.ID, "title": task.Title, "status": task.Status, "seq": task.Seq})
-		}
-	}
-	return consoleRow{"id": goal.ID, "title": goal.Title, "summary": goal.Summary, "spec": goal.Spec, "design": goal.Design, "issue": goal.Issue, "seq": goal.Seq, "status": graph.GoalStatus(tasks), "execution": view["execution"], "tasks": rows}, nil
-}
-
-// Match a Task start's unfinished walk so a search-hidden ancestor still completes the detail.
-func consoleExecutionBefore(task consoleRow, tasks []consoleRow) []consoleRow {
-	byKey := map[string]consoleRow{}
-	for _, row := range tasks {
-		byKey[row["goal"].(string)+"/"+row["id"].(string)] = row
-	}
-	seen := map[string]bool{}
-	visit := []consoleRow{task}
-	for i := 0; i < len(visit); i++ {
-		row := visit[i]
-		for _, id := range row["before"].([]string) {
-			if !strings.Contains(id, "/") {
-				id = row["goal"].(string) + "/" + id
-			}
-			next := byKey[id]
-			if seen[id] || next == nil || next["status"] == graph.Done || next["closed"] == true {
-				continue
-			}
-			seen[id] = true
-			visit = append(visit, next)
-		}
-	}
-	rows := []consoleRow{}
-	for _, row := range visit[1:] {
-		rows = append(rows, consoleRow{"goal": row["goal"], "id": row["id"], "seq": row["seq"], "title": row["title"], "status": row["status"]})
-	}
-	return rows
-}
-
-func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, error) {
-	ref, err := taskReference(name)
-	if err != nil {
-		return nil, consoleInvalid(err.Error())
-	}
-	stored, err := s.Task(ctx, ref)
-	if err != nil {
-		return nil, err
-	}
-	view, err := consoleExecutionSnapshot(ctx, s, "")
-	if err != nil {
-		return nil, err
-	}
-	tasks := view["tasks"].([]consoleRow)
-	runs, err := s.Runs(ctx, ref, nil)
-	if err != nil {
-		return nil, err
-	}
-	rows := []consoleRow{}
-	for _, run := range runs {
-		rows = append(rows, consoleRow{"id": run.ID, "attempt": run.Attempt, "round": run.Round, "stage": run.Stage, "status": run.Status, "failure": run.Failure, "started_at": run.StartedAt, "finished_at": run.FinishedAt, "uncached": run.Usage.Input - run.Usage.CachedInput, "input": run.Usage.Input, "cached": run.Usage.CachedInput, "output": run.Usage.Output})
-	}
-	for _, task := range tasks {
-		if task["goal"] == ref.GoalID && task["id"] == ref.ID {
-			task["brief"] = nil
-			if stored.Brief != "" {
-				task["brief"] = json.RawMessage(stored.Brief)
-			}
-			task["runs"] = rows
-			task["execution_control"] = view["execution"]
-			if task["execution"] != nil {
-				task["execution_before"] = consoleExecutionBefore(task, tasks)
-			}
-			related, err := consoleRelated(ctx, s, ref)
-			if err != nil {
-				return nil, err
-			}
-			task["related"] = related
-			return task, nil
-		}
-	}
-	return nil, store.ErrTaskNotFound
-}
-
-func consoleDone(ctx context.Context, s *store.Store, query url.Values) (consoleRow, error) {
-	page := 1
-	if text := query.Get("page"); text != "" {
-		n, err := strconv.Atoi(text)
-		if err != nil || n < 1 {
-			return nil, consoleInvalid("page must be a positive integer")
-		}
-		page = n
-	}
-	_, tasks, _, err := consoleTasks(ctx, s)
-	if err != nil {
-		return nil, err
-	}
-	rows := []consoleRow{}
-	q := strings.ToLower(query.Get("q"))
-	for _, t := range tasks {
-		text := fmt.Sprint(t["goal"], " ", t["id"], " ", t["title"], " ", t["spec"])
-		if t["status"] == graph.Done && strings.Contains(strings.ToLower(text), q) {
-			rows = append(rows, t)
-		}
-	}
-	sort.SliceStable(rows, func(i, j int) bool { return rows[i]["updated_at"].(string) > rows[j]["updated_at"].(string) })
-	total := len(rows)
-	start := total
-	if page <= total/50+1 {
-		start = min((page-1)*50, total)
-	}
-	return consoleRow{"rows": rows[start:min(start+50, total)], "total": total, "page": page}, nil
-}
-
-func consoleUsage(ctx context.Context, s *store.Store, project, by string) (consoleRow, error) {
-	result, err := consoleUsageRows(ctx, s, by)
-	if err != nil {
-		return nil, err
-	}
-	judge := projectJudge(project)
-	view, err := judgeView(ctx, s, judge, project, time.Now())
-	result["judge"] = view
-	if err != nil || view == nil || by != "" && by != "goal" {
-		return result, err
-	}
-	jev, err := s.JudgeUsageBy(ctx, "")
-	if err != nil {
-		return nil, err
-	}
-	var all store.JudgeTotal
-	for _, row := range result["rows"].([]consoleRow) {
-		total := jev[row["id"].(string)]
-		row["jev"] = judgeUsageCost(judge, total)
-		all.TypeSafeInputTokens += total.TypeSafeInputTokens
-		all.TypeSafeRows += total.TypeSafeRows
-	}
-	result["total"].(consoleRow)["jev"] = judgeUsageCost(judge, all)
-	return result, nil
-}
-
-func consoleUsageRows(ctx context.Context, s *store.Store, by string) (consoleRow, error) {
-	if by == "model" {
-		return consoleModelUsage(ctx, s)
-	}
-	var rows []store.UsageRow
-	var err error
-	switch by {
-	case "", "goal":
-		rows, err = s.Usage(ctx, "")
-	case "stage":
-		rows, err = s.StageUsage(ctx)
-	default:
-		return nil, consoleInvalid("by must be goal, stage or model")
-	}
-	if err != nil {
-		return nil, err
-	}
-	if by == "" || by == "goal" {
-		goals, _, _, err := consoleTasks(ctx, s)
-		if err != nil {
-			return nil, err
-		}
-		rank := map[string]int{}
-		for i, goal := range goals {
-			rank[goal["id"].(string)] = i + 1
-		}
-		sort.Slice(rows, func(i, j int) bool {
-			a, b := rank[rows[i].ID], rank[rows[j].ID]
-			if a == 0 || b == 0 {
-				if a != b {
-					return b == 0
-				}
-				return rows[i].ID < rows[j].ID
-			}
-			return a < b
-		})
-	}
-	result := []consoleRow{}
-	var total store.UsageRow
-	for _, row := range rows {
-		result = append(result, consoleUsageRow(row))
-		total.Runs += row.Runs
-		total.Failed += row.Failed
-		total.Input += row.Input
-		total.Cached += row.Cached
-		total.Output += row.Output
-	}
-	return consoleRow{"rows": result, "total": consoleUsageRow(total)}, nil
-}
-
-func consoleUsageRow(row store.UsageRow) consoleRow {
-	return consoleRow{"id": row.ID, "runs": row.Runs, "failed": row.Failed, "uncached": row.Input - row.Cached, "input": row.Input, "cached": row.Cached, "output": row.Output}
-}
 
 // A test replaces this so the inspect read can be shown not to fetch or write.
 var consoleProjectInspect = inspectProjectGit
