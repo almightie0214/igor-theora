@@ -306,8 +306,11 @@ func checkOpenIndexStats(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			defer s.Close()
 			var count int
-			if err := s.db.QueryRow("SELECT count(*) FROM sqlite_stat1 WHERE tbl IN ('runs','events')").Scan(&count); err != nil || count != 0 {
+			// SQLite can record zero-row statistics for empty partial indexes.
+			if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_stat1 s WHERE tbl IN ('runs','events')
+			 AND NOT (CAST(stat AS INTEGER)=0 AND EXISTS(SELECT 1 FROM pragma_index_list(s.tbl) i WHERE i.name=s.idx AND i.partial=1))`).Scan(&count); err != nil || count != 0 {
 				t.Fatalf("empty tables stats = %d, %v; want 0", count, err)
 			}
 			ref := addTasks(t, s)
