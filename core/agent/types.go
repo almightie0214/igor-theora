@@ -123,6 +123,7 @@ type Spec struct {
 	executor                                          executor
 	refreshPath                                       func() error
 	assetOps                                          *assetOps
+	fixedSkills                                       []skillSnapshot
 	Role, Worktree, BaseCommit, CandidateCommit       string
 	DiffBases                                         []string
 	DiffRanges                                        []DiffRange
@@ -146,6 +147,9 @@ type Spec struct {
 	TheoraRules                                       bool
 	Lessons                                           string
 	Skills                                            []Skill
+	SelectSkills                                      func(context.Context, []Skill) ([]string, error)
+	SkillVersions                                     func(context.Context) (map[string]string, error)
+	SkillContext                                      context.Context
 	Images                                            []codex.Image
 	RoundImages                                       []codex.Image
 	Fallback                                          []codex.Target

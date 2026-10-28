@@ -22,6 +22,8 @@ func TestSkillLoading(t *testing.T) {
 		{"SkillsListedAndLoaded", checkSkillsListedAndLoaded},
 		{"SkillFilesInvalidSkipped", checkSkillFilesInvalidSkipped},
 		{"SkillArgumentsRejected", checkSkillArgumentsRejected},
+		{"MergedSelectedSkills", checkMergedSelectedSkills},
+		{"SelectionCancellation", checkSkillSelectionCancellation},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -137,7 +139,7 @@ func checkSkillFilesInvalidSkipped(t *testing.T) {
 			t.Fatalf("warning=%s", line)
 		}
 	}
-	t.Run("first twenty only", testSkillFileLimit)
+	t.Run("all skill files", testSkillFileLimit)
 }
 
 func checkSkillArgumentsRejected(t *testing.T) {
@@ -164,21 +166,79 @@ func testSkillFileLimit(t *testing.T) {
 	for i := 0; i < 21; i++ {
 		name := fmt.Sprintf("skill-%02d", i)
 		putSkillText(t, filepath.Join(s.RoleContracts, s.Role, "skills", name+".md"), skillFileText("text", "body"))
-		if i < 20 {
-			names = append(names, name)
-		}
+		names = append(names, name)
 	}
-	var log bytes.Buffer
-	s.Logger = slog.New(slog.NewJSONHandler(&log, nil))
 	if _, err := Run(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
 	assertSkillSchema(t, p.requests[0].Tools, names)
-	if got := skillOutput(t, p.requests[1].Items, "skill"); !strings.HasPrefix(got, `tool_error: unknown skill "skill-20"; available:`) {
+	if got := skillOutput(t, p.requests[1].Items, "skill"); got != "body" {
 		t.Fatal(got)
 	}
-	if !strings.Contains(log.String(), "skill-20.md") || strings.Count(log.String(), "role skill skipped") != 1 {
-		t.Fatalf("warnings=%s", log.String())
+	if !strings.Contains(p.requests[0].Instructions, "- skill-20: text") {
+		t.Fatal("21st skill missing from instructions")
+	}
+}
+
+func checkMergedSelectedSkills(t *testing.T) {
+	alpha, candidate := call("skill", `{"name":"alpha"}`), call("skill", `{"name":"candidate"}`)
+	alpha.CallID, candidate.CallID = "alpha", "candidate"
+	s, p := skillRunSpec(t, "implementer", response(alpha, candidate), response(roleEnd("implementer")))
+	s.AssetHome, s.AssetRoot = t.TempDir(), t.TempDir()
+	s.Delegate = func(context.Context, []Lane) (string, error) { return "", nil }
+	s.RecordDecision = func(context.Context, string, Decision) (string, error) { return "D1", nil }
+	contract := filepath.Join(s.RoleContracts, s.Role, "skills", "alpha.md")
+	putSkillText(t, contract, skillFileText("contract description", "contract body"))
+	putSkillText(t, filepath.Join(s.AssetHome, "skills", s.Role, "alpha.md"), skillFileText("home description", "home body"))
+	putSkillText(t, filepath.Join(s.AssetHome, "skills", s.Role, "home.md"), skillFileText("home only", "home"))
+	data := []byte(skillFileText("candidate description", "candidate body"))
+	digest := assetDigest(map[string][]byte{"candidate.md": data})
+	putSkillText(t, filepath.Join(s.AssetRoot, "skills", s.Role, "candidate", digest, "candidate.md"), string(data))
+	old := []byte(skillFileText("old candidate", "old body"))
+	oldDigest := assetDigest(map[string][]byte{"candidate.md": old})
+	putSkillText(t, filepath.Join(s.AssetRoot, "skills", s.Role, "candidate", oldDigest, "candidate.md"), string(old))
+	s.SkillVersions = func(context.Context) (map[string]string, error) { return map[string]string{"candidate": digest}, nil }
+	s.SelectSkills = func(ctx context.Context, skills []Skill) ([]string, error) {
+		if len(skills) != 3 || skills[0].Name != "alpha" || skills[0].Description != "contract description" || skills[1].Name != "candidate" || skills[2].Name != "home" {
+			t.Fatalf("merged candidates: %+v", skills)
+		}
+		return []string{"candidate", "alpha"}, nil
+	}
+	if _, err := RequestFrame(&s); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.fixedSkills) != 2 || s.fixedSkills[0].Source != "theora" || s.fixedSkills[1].Source != "candidate" || s.fixedSkills[1].Digest != digest {
+		t.Fatalf("fixed provenance: %+v", s.fixedSkills)
+	}
+	p.before = func() {
+		if len(p.requests) == 1 {
+			putSkillText(t, contract, skillFileText("changed", "changed body"))
+		}
+	}
+	if _, err := Run(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	assertSkillSchema(t, p.requests[0].Tools, []string{"alpha", "candidate"})
+	if strings.Contains(p.requests[0].Instructions, "home only") || skillOutput(t, p.requests[1].Items, "alpha") != "contract body" {
+		t.Fatal("selected snapshot did not retain contract body")
+	}
+	if got := skillOutput(t, p.requests[1].Items, "candidate"); got != "candidate body" {
+		t.Fatalf("recorded candidate body: %q", got)
+	}
+}
+
+func checkSkillSelectionCancellation(t *testing.T) {
+	s, p := skillRunSpec(t, "implementer", response(roleEnd("implementer")))
+	putSkillText(t, filepath.Join(s.RoleContracts, s.Role, "skills", "alpha.md"), skillFileText("select", "body"))
+	ctx, cancel := context.WithCancel(t.Context())
+	s.SelectSkills = func(ctx context.Context, _ []Skill) ([]string, error) {
+		cancel()
+		return nil, ctx.Err()
+	}
+	_, err := Run(ctx, s)
+	assertFailure(t, err, "interrupted")
+	if len(p.requests) != 0 {
+		t.Fatal("cancelled selection sent a model request")
 	}
 }
 

@@ -69,9 +69,9 @@ func runLoop(ctx context.Context, spec Spec, statuses []MCPServerStatus) (Result
 			return Result{}, &RunError{Failure: "internal_error", Cause: err}
 		}
 	}
-	spec, frame, err := requestFrame(spec)
+	spec, frame, err := runFrame(ctx, spec)
 	if err != nil {
-		return Result{}, &RunError{Failure: "internal_error", Cause: err}
+		return Result{}, err
 	}
 	l := loop{spec: spec, frame: frame, started: spec.Clock.Now(), lastTarget: spec.PriorTarget, cache: spec.PriorCache.state()}
 	for _, event := range spec.Recorded {
