@@ -61,7 +61,9 @@ func checkCompactionUsesMeasuredInput(t *testing.T) {
 	s.Prior.CharsPerToken = 0
 	s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
 		if req.NeedsWindow != 0 {
-			t.Fatalf("unmeasured request required window %d", req.NeedsWindow)
+			err := fmt.Errorf("unmeasured request required window %d", req.NeedsWindow)
+			t.Error(err)
+			return codex.Response{}, err
 		}
 		r := response(call("submit", `{"summary":"done","tests_run":[]}`))
 		r.Usage.Input = requestChars(req) / 4
@@ -175,31 +177,41 @@ func checkCompactionMeasuresWholeRequest(t *testing.T) {
 		var r codex.Response
 		if len(requests) == 1 {
 			if !strings.Contains(req.Instructions, roleText) {
-				t.Fatal("first request did not carry the role file instructions")
+				err := errors.New("first request did not carry the role file instructions")
+				t.Error(err)
+				return codex.Response{}, err
 			}
 			r = response(call("read_file", `{"path":"large"}`))
 		} else {
 			output := 0
 			for _, item := range req.Items {
 				if checkpointMessage(item) {
-					t.Fatal("checkpoint message on a request below the start line")
+					err := errors.New("checkpoint message on a request below the start line")
+					t.Error(err)
+					return codex.Response{}, err
 				}
 				if item.Kind == "function_call_output" {
 					output += len(item.Output)
 				}
 			}
 			if output < 20000 {
-				t.Fatalf("tool result has %d chars", output)
+				err := fmt.Errorf("tool result has %d chars", output)
+				t.Error(err)
+				return codex.Response{}, err
 			}
 			prev := requests[len(requests)-2]
 			ratio := float64(requestChars(prev)) / float64(requestChars(prev)/4)
 			fixed := float64(requestChars(req) - inputChars(req.Items))
 			want := int(math.Floor(float64(inputChars(req.Items))/(ratio*0.5)+fixed/ratio)) + 1
 			if req.NeedsWindow != want {
-				t.Fatalf("needs window %d, want %d", req.NeedsWindow, want)
+				err := fmt.Errorf("needs window %d, want %d", req.NeedsWindow, want)
+				t.Error(err)
+				return codex.Response{}, err
 			}
 			if itemsOnly := int(math.Floor(float64(inputChars(req.Items))/(ratio*0.5))) + 1; req.NeedsWindow <= itemsOnly {
-				t.Fatalf("needs window %d counts no fixed prompt (items only %d)", req.NeedsWindow, itemsOnly)
+				err := fmt.Errorf("needs window %d counts no fixed prompt (items only %d)", req.NeedsWindow, itemsOnly)
+				t.Error(err)
+				return codex.Response{}, err
 			}
 			r = response(call("submit", `{"summary":"done","tests_run":[]}`))
 		}
@@ -298,12 +310,16 @@ func checkRefusalCompacts(t *testing.T, percent int) {
 		normal++
 		if normal == 1 {
 			if req.NeedsWindow <= 300000 {
-				t.Fatalf("fixture does not need a larger window: %d", req.NeedsWindow)
+				err := fmt.Errorf("fixture does not need a larger window: %d", req.NeedsWindow)
+				t.Error(err)
+				return codex.Response{}, err
 			}
 			return narrowWindow(300000)
 		}
 		if normal != 2 || req.NeedsWindow > 300000 || !checkpointMessage(req.Items[1]) {
-			t.Fatalf("resent request needs %d", req.NeedsWindow)
+			err := fmt.Errorf("resent request needs %d", req.NeedsWindow)
+			t.Error(err)
+			return codex.Response{}, err
 		}
 		return response(call("submit", `{"summary":"done","tests_run":[]}`)), nil
 	})
@@ -414,17 +430,22 @@ func checkRefusalThenLargeTarget(t *testing.T) {
 		}
 		// Checking the target's window distinguishes it from the compaction start line.
 		if _, err := refuseWindow(req, 500000); err != nil {
-			t.Fatalf("large target refused request %d: %d needed", normal, req.NeedsWindow)
+			t.Errorf("large target refused request %d: %d needed", normal, req.NeedsWindow)
+			return codex.Response{}, err
 		}
 		if normal == 2 {
 			if req.NeedsWindow > 300000 {
-				t.Fatalf("compacted request still needs %d", req.NeedsWindow)
+				err := fmt.Errorf("compacted request still needs %d", req.NeedsWindow)
+				t.Error(err)
+				return codex.Response{}, err
 			}
 			// Growth past the refused window exposes compaction using a stale target.
 			return response(codex.Item{Kind: "message", Role: "assistant", Text: strings.Repeat("a", 400000)}, call("read_file", `{"path":"file.go"}`)), nil
 		}
 		if req.NeedsWindow <= 300000 {
-			t.Fatalf("grown request needs %d, so the small target would take it", req.NeedsWindow)
+			err := fmt.Errorf("grown request needs %d, so the small target would take it", req.NeedsWindow)
+			t.Error(err)
+			return codex.Response{}, err
 		}
 		return response(call("submit", `{"summary":"done","tests_run":[]}`)), nil
 	})
@@ -684,12 +705,6 @@ func assertCompactionOrder(t *testing.T, events []EventRecord, secondRequest boo
 	}
 }
 
-type measuredProvider func(codex.Request) codex.Response
-
-func (p measuredProvider) Complete(_ context.Context, req codex.Request) (codex.Response, error) {
-	return p(req), nil
-}
-
 type windowProvider func(codex.Request) (codex.Response, error)
 
 func (p windowProvider) Complete(_ context.Context, req codex.Request) (codex.Response, error) {
@@ -757,11 +772,15 @@ func checkLookCompaction(t *testing.T) {
 			deltas++
 			for _, item := range req.Items {
 				if len(item.Images) > 0 {
-					t.Fatal("checkpoint received image bytes")
+					err := errors.New("checkpoint received image bytes")
+					t.Error(err)
+					return codex.Response{}, err
 				}
 			}
 			if deltas == 2 && !strings.Contains(req.Items[0].Text, "look-1.png을 보였다") {
-				t.Fatal("delivered image was not summarized as a name reminder")
+				err := errors.New("delivered image was not summarized as a name reminder")
+				t.Error(err)
+				return codex.Response{}, err
 			}
 			return deltaResponse(`{"notes":["compacted"]}`), nil
 		}
@@ -772,15 +791,22 @@ func checkLookCompaction(t *testing.T) {
 		case 2, 5:
 			return narrowWindow(300000)
 		case 3:
-			assertLookMessage(t, req.Items, "look", image)
+			if err := lookMessage(req.Items, "look", image); err != nil {
+				t.Error(err)
+				return codex.Response{}, err
+			}
 			if !checkpointMessage(req.Items[1]) {
-				t.Fatal("image request was not compacted")
+				err := errors.New("image request was not compacted")
+				t.Error(err)
+				return codex.Response{}, err
 			}
 			return response(codex.Item{Kind: "message", Role: "assistant", Text: strings.Repeat("a", 400000)}, call("list_dir", `{"path":"."}`)), nil
 		case 4:
 			for _, item := range req.Items {
 				if len(item.Images) > 0 {
-					t.Fatal("successful response did not retire image")
+					err := errors.New("successful response did not retire image")
+					t.Error(err)
+					return codex.Response{}, err
 				}
 			}
 			return response(call("read_file", `{"path":"missing"}`)), nil

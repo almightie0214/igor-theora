@@ -648,13 +648,23 @@ func assertCrossRolePublished(t *testing.T, own, other, ownDir, otherDir string)
 }
 
 func crossRoleCurator(t *testing.T, dir, own string, entered chan<- struct{}, release <-chan struct{}) script {
+	other := "implementer"
+	if own == "implementer" {
+		other = "reviewer"
+	}
 	return func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		notice := entered
+		if n != 0 {
+			notice = nil
+		}
+		defer func() {
+			if notice != nil {
+				close(notice)
+			}
+		}()
 		role, key := own, "project:a"
 		if n == 1 {
-			role, key = "implementer", "project:b"
-			if own == "implementer" {
-				role = "reviewer"
-			}
+			role, key = other, "project:b"
 		}
 		if n > 1 {
 			return codex.Response{}, fmt.Errorf("extra cross-role request %d", n)
@@ -665,15 +675,29 @@ func crossRoleCurator(t *testing.T, dir, own string, entered chan<- struct{}, re
 		}
 		packet := req.Items[0].Text
 		if packetValue(packet, "Material: ") != "shared-"+role || packetValue(packet, "Target: ") != "g1/t1" || packetValue(packet, "New through: ") != "20 (last input log line)." {
-			t.Errorf("wrong cross-role run target or material: %s", packet)
+			err := fmt.Errorf("wrong cross-role run target or material: %s", packet)
+			t.Error(err)
+			return codex.Response{}, err
 		}
 		current, pairs, ok := strings.Cut(packet, "# New pairs (log order)\n\n")
-		requireText(t, current, digestText("0", role+" baseline"))
-		if !ok || strings.TrimSpace(pairs) != strings.TrimSpace(sharedPairFile(t, path, "pairs.md")) {
-			t.Error("cross-role packet mixed or omitted input pairs")
+		if !strings.Contains(current, digestText("0", role+" baseline")) {
+			err := fmt.Errorf("cross-role packet omitted current digest: %s", current)
+			t.Error(err)
+			return codex.Response{}, err
+		}
+		data, err := os.ReadFile(filepath.Join(path, "pairs.md"))
+		if err != nil {
+			t.Error(err)
+			return codex.Response{}, err
+		}
+		if !ok || strings.TrimSpace(pairs) != strings.TrimSpace(string(data)) {
+			err := fmt.Errorf("cross-role packet mixed or omitted input pairs")
+			t.Error(err)
+			return codex.Response{}, err
 		}
 		if n == 0 {
-			close(entered)
+			close(notice)
+			notice = nil
 			select {
 			case <-release:
 			case <-ctx.Done():

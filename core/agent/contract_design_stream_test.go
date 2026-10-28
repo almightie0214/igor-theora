@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"strings"
 	"testing"
@@ -51,7 +52,9 @@ func checkDesignStream(t *testing.T) {
 			}
 		}
 		if streamText(notes) != "미리" || records[len(records)-1].Kind != Note {
-			t.Fatalf("preview not visible before terminal: %+v", records)
+			err := fmt.Errorf("preview not visible before terminal: %+v", records)
+			t.Error(err)
+			return codex.Response{}, err
 		}
 		if err := req.Observer(replyFragment(` 보기"}`)); err != nil {
 			return codex.Response{}, err
@@ -90,7 +93,9 @@ func checkDesignStreamInvalidReply(t *testing.T) {
 				n++
 				if n == 2 {
 					if streamText(notes) != "" {
-						t.Fatal("invalid preview retained", notes)
+						err := fmt.Errorf("invalid preview retained: %+v", notes)
+						t.Error(err)
+						return codex.Response{}, err
 					}
 					return response(call("reply", `{"text":"valid"}`)), nil
 				}
@@ -104,7 +109,9 @@ func checkDesignStreamInvalidReply(t *testing.T) {
 					return codex.Response{}, err
 				}
 				if streamText(notes) != "summarypreview" {
-					t.Fatal(notes)
+					err := fmt.Errorf("unexpected preview: %+v", notes)
+					t.Error(err)
+					return codex.Response{}, err
 				}
 				if err := req.Observer(replyFragment(strings.TrimPrefix(raw, `{"text":"preview`))); err != nil {
 					return codex.Response{}, err
@@ -168,7 +175,9 @@ func checkSummaryAcrossRequests(t *testing.T) {
 	s.Provider = designStreamProvider(func(_ context.Context, req codex.Request) (codex.Response, error) {
 		requests++
 		if requests == 2 && streamText(notes) != "first\n\nparagraph" {
-			t.Fatal("next request cleared summary", notes)
+			err := fmt.Errorf("next request cleared summary: %+v", notes)
+			t.Error(err)
+			return codex.Response{}, err
 		}
 		for _, e := range []codex.StreamEvent{
 			{Op: "begin"},

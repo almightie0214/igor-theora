@@ -143,10 +143,19 @@ func checkLaneTerminals(t *testing.T) {
 					return response(toolCall("delegate", map[string]any{"lanes": laneInputs()})), nil
 				case 1:
 					for range 2 {
-						awaitSignal(t, f.waitCtx, started)
+						select {
+						case <-started:
+						case <-ctx.Done():
+							t.Error(ctx.Err())
+							close(release)
+							return codex.Response{}, ctx.Err()
+						}
 					}
-					assertOpenLanes(t, f, a)
+					err := assertOpenLanes(t, f, a)
 					close(release)
+					if err != nil {
+						return codex.Response{}, err
+					}
 					return response(toolCall("edit_file", map[string]any{"path": "left.txt", "old": "old", "new": "parent"}), toolCall("write_file", map[string]any{"path": "t1.txt", "content": "parent work"}), laneTerminal(terminal), toolCall("write_file", map[string]any{"path": "discarded.txt", "content": "must not run"})), nil
 				case 2:
 					requireText(t, laneRequestText(req), "tool_denied:", "## lane 1 run", "## lane 2 run", "submitted", "left summary", "right summary")
@@ -250,38 +259,63 @@ func laneEdits(t *testing.T, ctx context.Context, req codex.Request, index, step
 	}
 }
 
-func assertOpenLanes(t *testing.T, f *fixture, a *attemptState) {
-	rows := laneRows(t, f, a.runID)
-	if len(rows) != 2 {
-		t.Fatal(rows)
+func assertOpenLanes(t *testing.T, f *fixture, a *attemptState) error {
+	rows, err := f.db.LaneRuns(f.waitCtx, a.runID)
+	if err != nil || len(rows) != 2 {
+		err := fmt.Errorf("lane runs: %+v %v", rows, err)
+		t.Error(err)
+		return err
 	}
 	for i, run := range rows {
-		assertLaneIdentity(t, run, a)
+		if err := assertLaneIdentity(t, run, a); err != nil {
+			return err
+		}
 		events, err := f.db.Events(f.ctx, run.ID)
 		if err != nil || len(events) == 0 || events[0].Kind != "note" {
-			t.Fatal(events, err)
+			err := fmt.Errorf("lane events: %+v %v", events, err)
+			t.Error(err)
+			return err
 		}
 		requireText(t, events[0].Payload, `"parent":`, `"index":`, `"paths":`, `"goal":"g1"`, `"task":"t1"`, laneInputs()[i].Paths[0])
 	}
+	return assertParentRuns(t, f, a)
+}
+
+func assertParentRuns(t *testing.T, f *fixture, a *attemptState) error {
 	runs, err := f.db.OpenRuns(f.ctx, ref(a.task))
 	if err != nil || len(runs) != 1 || runs[0].ID != a.runID {
-		t.Fatal(runs, err)
+		err := fmt.Errorf("open runs: %+v %v", runs, err)
+		t.Error(err)
+		return err
 	}
-	for _, run := range f.runs("t1") {
+	runs, err = f.db.Runs(f.ctx, ref(a.task), nil)
+	if err != nil {
+		t.Error(err)
+		return err
+	}
+	for _, run := range runs {
 		if run.ParentRun != 0 {
-			t.Fatal("lane in parent runs", run)
+			err := fmt.Errorf("lane in parent runs: %+v", run)
+			t.Error(err)
+			return err
 		}
 	}
 	latest, err := f.db.LatestTaskRuns(f.ctx)
 	if err != nil || len(latest) != 1 || latest[0].ID != a.runID {
-		t.Fatal("lane in execution list", latest, err)
+		err := fmt.Errorf("lane in execution list: %+v %v", latest, err)
+		t.Error(err)
+		return err
 	}
+	return nil
 }
 
-func assertLaneIdentity(t *testing.T, run store.Run, a *attemptState) {
+func assertLaneIdentity(t *testing.T, run store.Run, a *attemptState) error {
 	if run.ParentRun != a.runID || run.GoalID != store.LanesGoal || run.TaskID != store.LanesTask || run.Stage != "implement" || run.Status != "running" || run.Attempt != a.task.Attempt || run.Round != a.round || run.Worktree != a.worktree || run.BaseCommit != a.base {
-		t.Fatal(run)
+		err := fmt.Errorf("lane identity: %+v", run)
+		t.Error(err)
+		return err
 	}
+	return nil
 }
 
 func assertLaneRequest(t *testing.T, f *fixture, run store.Run) {

@@ -27,16 +27,27 @@ func (g *affectedGate) Run(ctx context.Context, dir string, args [][]string, opt
 	g.calls++
 	t, f := g.f.t, g.f
 	if !reflect.DeepEqual(opts.Affected, []string{"select"}) || !reflect.DeepEqual(opts.ChangedFiles, []string{"t1.txt"}) || !reflect.DeepEqual(args, [][]string{{"check", "{affected}"}}) {
-		t.Errorf("gate input args=%v options=%+v", args, opts)
+		err := fmt.Errorf("gate input args=%v options=%+v", args, opts)
+		t.Error(err)
+		return gate.Report{}, err
 	}
 	if opts.Observe == nil {
-		t.Fatal("no progress observer")
+		err := fmt.Errorf("no progress observer")
+		t.Error(err)
+		return gate.Report{}, err
 	}
 	for i, command := range g.report.Commands {
 		opts.Observe(gate.Progress{Step: i + 1, Steps: len(g.report.Commands), Argv: command.Argv})
-		rows := runsAt(f.runs("t1"), "gate")
+		runs, err := f.db.Runs(ctx, graph.TaskRef{GoalID: f.goalID, ID: "t1"}, nil)
+		if err != nil {
+			t.Error(err)
+			return gate.Report{}, err
+		}
+		rows := runsAt(runs, "gate")
 		if len(rows) != 1 || rows[0].Progress == "" {
-			t.Error("gate progress was not published", rows)
+			err := fmt.Errorf("gate progress was not published: %+v", rows)
+			t.Error(err)
+			return gate.Report{}, err
 		}
 		opts.Observe(gate.Progress{Step: i + 1, Steps: len(g.report.Commands), Argv: command.Argv, Result: &command})
 	}
@@ -377,14 +388,20 @@ func (g *adjacentGate) Run(ctx context.Context, dir string, commands [][]string,
 	}
 	t := g.f.t
 	if len(commands) != 7 || len(opts.CommandOptions) != 6 {
-		t.Fatalf("check pair order: %v %+v", commands, opts.CommandOptions)
+		err := fmt.Errorf("check pair order: %v %+v", commands, opts.CommandOptions)
+		t.Error(err)
+		return gate.Report{}, err
 	}
-	checkAdjacentOptions(t, opts)
+	if err := checkAdjacentOptions(t, opts); err != nil {
+		return gate.Report{}, err
+	}
 	base := opts.CommandOptions[0].Dir
 	for _, path := range []string{"pkg/cause.go", "pkg/other.go"} {
 		data, err := os.ReadFile(filepath.Join(base, path))
 		if err != nil || string(data) == "fixed\n" {
-			t.Fatalf("base %s=%q: %v", path, data, err)
+			err := fmt.Errorf("base %s=%q: %v", path, data, err)
+			t.Error(err)
+			return gate.Report{}, err
 		}
 	}
 	for _, tree := range []string{base, dir} {
@@ -395,7 +412,9 @@ func (g *adjacentGate) Run(ctx context.Context, dir string, commands [][]string,
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "pkg/other.go"))
 	if err != nil || string(data) != "fixed\n" {
-		t.Fatalf("candidate changed during base check: %q %v", data, err)
+		err := fmt.Errorf("candidate changed during base check: %q %v", data, err)
+		t.Error(err)
+		return gate.Report{}, err
 	}
 	if g.mode == "execution_error" {
 		return gate.Report{}, context.Canceled
@@ -403,15 +422,20 @@ func (g *adjacentGate) Run(ctx context.Context, dir string, commands [][]string,
 	return (scriptGate{}).Run(ctx, dir, commands, opts)
 }
 
-func checkAdjacentOptions(t *testing.T, opts gate.Options) {
+func checkAdjacentOptions(t *testing.T, opts gate.Options) error {
 	for _, option := range opts.CommandOptions {
 		if !option.LiteralArgs || !option.TaskEnv {
-			t.Fatal("check argv must be literal and use task environment", option)
+			err := fmt.Errorf("check argv must be literal and use task environment: %+v", option)
+			t.Error(err)
+			return err
 		}
 	}
 	if opts.TaskEnv {
-		t.Fatal("task environment leaked to gate commands")
+		err := fmt.Errorf("task environment leaked to gate commands")
+		t.Error(err)
+		return err
 	}
+	return nil
 }
 
 func checkAdjacentBase(t *testing.T, mode string) {

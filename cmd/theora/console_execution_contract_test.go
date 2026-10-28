@@ -491,12 +491,18 @@ func executionBody(id, scope, action, target string, generation int64) string {
 }
 
 func readyConsoleExecution(t *testing.T, project string) <-chan struct{} {
+	address, accepted := quotaListener(t)
+	designOK(t, readyConsoleExecutionAt(project, address))
+	return accepted
+}
+
+func readyConsoleExecutionAt(project, address string) error {
 	root, err := engineRoot()
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	if err := writeParentState(parentState{PID: os.Getpid(), Protocol: 3}); err != nil {
-		t.Fatal(err)
+		return err
 	}
 	projects := []hostProjectState{}
 	for _, source := range consoleProjectSources(project).Sources {
@@ -504,16 +510,20 @@ func readyConsoleExecution(t *testing.T, project string) <-chan struct{} {
 	}
 	data, err := json.Marshal(map[string]any{"writer_pid": os.Getpid(), "projects": projects})
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
-	writeTestFile(t, filepath.Join(root, ".theora", "data", "run.state"), string(data))
-	address, accepted := quotaListener(t)
+	if err := os.WriteFile(filepath.Join(root, ".theora", "data", "run.state"), data, 0600); err != nil {
+		return err
+	}
 	data, err = json.Marshal(executionEndpoint{PID: os.Getpid(), Address: address})
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
-	writeTestFile(t, runtimePath(root, "execution.json"), string(data))
-	return accepted
+	path := runtimePath(root, "execution.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0600)
 }
 
 func seedConsoleExecution(t *testing.T, project string, s *store.Store) {

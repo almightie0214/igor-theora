@@ -317,8 +317,9 @@ func (p *cancellationProvider) Complete(ctx context.Context, _ codex.Request) (c
 	case <-ctx.Done():
 		return codex.Response{}, ctx.Err()
 	default:
-		p.t.Fatal("in-flight provider context remains active after cancellation")
-		return codex.Response{}, nil
+		err := errors.New("in-flight provider context remains active after cancellation")
+		p.t.Error(err)
+		return codex.Response{}, err
 	}
 }
 

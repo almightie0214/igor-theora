@@ -505,7 +505,9 @@ func newUIShutdown(t *testing.T, configure func(*uiShutdownTest)) *uiShutdownTes
 				t.Error("launched before UI work ended")
 			}
 		}
-		f.cleaned(t)
+		if !f.cleaned(t) {
+			return 0, nil, errors.New("UI cleanup incomplete")
+		}
 		return 1, func() error { return nil }, f.startError
 	}
 	configure(f)
@@ -535,7 +537,8 @@ func newUIShutdown(t *testing.T, configure func(*uiShutdownTest)) *uiShutdownTes
 func (f *uiShutdownTest) request(t *testing.T, method, path, body string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(contractContext(t), method, "http://"+f.address+path, strings.NewReader(body))
 	if err != nil {
-		t.Fatal(err)
+		t.Error(err)
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	return f.client.Do(req)
@@ -613,19 +616,25 @@ func (f *uiShutdownTest) finish(t *testing.T, want error, started bool) {
 	f.cleaned(t)
 }
 
-func (f *uiShutdownTest) cleaned(t *testing.T) {
-	assertFileAbsent(t, runtimePath(f.c.home, "ui.pid"))
+func (f *uiShutdownTest) cleaned(t *testing.T) bool {
+	clean := true
+	if _, err := os.Stat(runtimePath(f.c.home, "ui.pid")); !errors.Is(err, os.ErrNotExist) {
+		t.Error("UI pid still published", err)
+		clean = false
+	}
 	path, err := changeAddressPath()
 	if err != nil {
 		t.Error(err)
-		return
+		return false
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Error("change hub still published", err)
+		clean = false
 	}
 	listener, err := net.Listen("tcp", f.address)
 	if err != nil {
 		t.Error("UI listener still held", err)
+		clean = false
 	} else {
 		listener.Close()
 	}
@@ -633,7 +642,9 @@ func (f *uiShutdownTest) cleaned(t *testing.T) {
 	defer f.c.signals.mu.Unlock()
 	if len(f.c.signals.notices) != 0 {
 		t.Error("project watches still subscribed")
+		clean = false
 	}
+	return clean
 }
 
 type uiTestAlarm struct {

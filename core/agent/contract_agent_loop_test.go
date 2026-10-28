@@ -310,30 +310,6 @@ func checkCacheRecord(t *testing.T) {
 	t.Run("checkpoint between responses", func(t *testing.T) { checkCacheAcrossCompaction(t, loopContext(t)) })
 }
 
-type cacheCase struct {
-	primeTTL, secondTTL         string
-	primeModel, secondModel     string
-	primeAccount, secondAccount string
-	primeInput, cached          int
-}
-
-func cacheProvider(t *testing.T, p *queuedProvider, tc cacheCase) Provider {
-	calls := 0
-	return measuredProvider(func(req codex.Request) codex.Response {
-		calls++
-		r, err := p.Complete(t.Context(), req)
-		loopEqual(t, err, nil)
-		if calls == 1 {
-			r.Provider, r.Model, r.Account, r.CacheTTL = "claude", tc.primeModel, tc.primeAccount, tc.primeTTL
-			r.Usage = codex.Usage{Input: tc.primeInput, CachedInput: tc.primeInput - 5, CacheWrite5m: 2, CacheWrite1h: 3}
-			return r
-		}
-		r.Provider, r.Model, r.Account, r.CacheTTL = "claude", tc.secondModel, tc.secondAccount, tc.secondTTL
-		r.Usage = codex.Usage{Input: tc.primeInput, CachedInput: tc.cached}
-		return r
-	})
-}
-
 // A large checkpoint input with the same cache time exposes an accidental checkpoint basis.
 func checkCacheAcrossCompaction(t *testing.T, ctx context.Context) {
 	s, _ := compactionSpec(t, 500000, 700000)

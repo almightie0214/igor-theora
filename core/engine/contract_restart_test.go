@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -122,6 +123,28 @@ func checkRestartTickResult(t *testing.T, f *fixture, err error, tc restartTickC
 	}
 	if !f.e.stopped {
 		t.Fatal("Run returned before joining workers")
+	}
+}
+
+func caseRestartScriptExit(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, twoReviewTasks(), nil)
+	f.provider.set("goal-review/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		runtime.Goexit()
+		return codex.Response{}, nil
+	})
+	f.until(func() bool { return f.e.goalReview != nil })
+	f.waitJobs()
+	runs := runsAt(f.runs("goal-review"), "goal_review")
+	if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Failure != graph.InternalError {
+		t.Fatalf("script exit did not finish Goal review: %+v", runs)
+	}
+	var result map[string]any
+	if err := json.Unmarshal([]byte(runs[0].Result), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result["error"] != "internal_error: script ended without result" {
+		t.Fatalf("script exit error: %s", runs[0].Result)
 	}
 }
 

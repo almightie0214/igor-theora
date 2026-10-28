@@ -100,7 +100,15 @@ func (p *testProvider) Complete(ctx context.Context, req codex.Request) (result 
 	f := p.scripts[key]
 	p.mu.Unlock()
 	if f != nil {
-		return f(ctx, req, n)
+		done := make(chan error)
+		// 스크립트의 Goexit가 worker의 완료 통지를 없애지 않게 격리한다.
+		go func() {
+			scriptErr := fmt.Errorf("script ended without result")
+			defer func() { done <- scriptErr }()
+			result, scriptErr = f(ctx, req, n)
+		}()
+		err = <-done
+		return result, err
 	}
 
 	defer func() { result.Provider, result.Model = "codex", req.Model }()

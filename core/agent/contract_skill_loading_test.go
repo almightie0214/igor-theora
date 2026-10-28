@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"log/slog"
+	"os"
 
 	"path/filepath"
 	"reflect"
@@ -52,7 +53,10 @@ func checkSkillsListedAndLoaded(t *testing.T) {
 	putSkillText(t, file, skillFileText("First situation", body))
 	p.before = func() {
 		if len(p.requests) == 1 {
-			putSkillText(t, file, skillFileText("Changed situation", "New body\n"))
+			if err := os.WriteFile(file, []byte(skillFileText("Changed situation", "New body\n")), 0600); err != nil {
+				t.Error(err)
+				p.err = err
+			}
 		}
 	}
 	r, err := Run(context.Background(), s)
@@ -212,7 +216,10 @@ func checkMergedSelectedSkills(t *testing.T) {
 	}
 	p.before = func() {
 		if len(p.requests) == 1 {
-			putSkillText(t, contract, skillFileText("changed", "changed body"))
+			if err := os.WriteFile(contract, []byte(skillFileText("changed", "changed body")), 0600); err != nil {
+				t.Error(err)
+				p.err = err
+			}
 		}
 	}
 	if _, err := Run(t.Context(), s); err != nil {

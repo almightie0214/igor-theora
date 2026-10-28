@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -21,7 +22,9 @@ func caseMergedGateFailureContinuesAttempt(t *testing.T) {
 		if n == 0 {
 			return writeSubmit("changed/file.go", "candidate\n"), nil
 		}
-		checkMergedRequest(t, f, req, true)
+		if err := checkMergedRequest(t, f, req, true); err != nil {
+			return codex.Response{}, err
+		}
 		return submitMergedFix(), nil
 	})
 	f.done()
@@ -46,7 +49,10 @@ func mergedFixFixture(t *testing.T, f *fixture, g *mergedCheck) (*fixture, *merg
 			f.commit(nil)
 			f.moveMain("HEAD")
 		} else {
-			merge, next := mergedFixRecord(t, f)
+			merge, next, err := mergedFixRecord(t, f)
+			if err != nil {
+				return codex.Response{}, err
+			}
 			requireText(t, req.Items[0].Text, "base_commit: "+next.Base, "Diff: "+next.Base+".."+next.Candidate)
 			if packetValue(req.Items[0].Text, "base_commit: ") == merge.BaseCommit {
 				t.Error("review used old packet base")
@@ -57,26 +63,58 @@ func mergedFixFixture(t *testing.T, f *fixture, g *mergedCheck) (*fixture, *merg
 	return f, g
 }
 
-func mergedFixRecord(t *testing.T, f *fixture) (store.Run, *mergedNext) {
-	merges := runsAt(f.runs("t1"), "merge")
-	if len(merges) == 0 {
-		t.Fatal("missing merge")
+func mergedFixRecord(t *testing.T, f *fixture) (store.Run, *mergedNext, error) {
+	runs, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: "t1"}, nil)
+	merges := runsAt(runs, "merge")
+	if err != nil || len(merges) == 0 {
+		err := fmt.Errorf("missing merge: %v", err)
+		t.Error(err)
+		return store.Run{}, nil, err
 	}
 	next := mergeContinue(merges[0])
 	if next == nil {
-		t.Fatalf("merge missing continue: %+v", merges[0])
+		err := fmt.Errorf("merge missing continue: %+v", merges[0])
+		t.Error(err)
+		return store.Run{}, nil, err
 	}
-	return merges[0], next
+	return merges[0], next, nil
 }
 
-func checkMergedRequest(t *testing.T, f *fixture, req codex.Request, fresh bool) {
-	merge, next := mergedFixRecord(t, f)
-	if task := f.task("t1"); task.Attempt != 1 || task.Status != graph.Running {
+func checkMergedRequest(t *testing.T, f *fixture, req codex.Request, fresh bool) error {
+	merge, next, err := mergedFixRecord(t, f)
+	if err != nil {
+		return err
+	}
+	task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: "t1"})
+	if err != nil {
+		t.Error(err)
+		return err
+	}
+	if task.Attempt != 1 || task.Status != graph.Running {
 		t.Errorf("task changed: %+v", task)
 	}
-	if f.treeHead(merge.Worktree) != next.Candidate {
+	head, err := f.git.WorktreeHead(f.ctx, merge.Worktree)
+	if err != nil {
+		t.Error(err)
+		return err
+	}
+	if head != next.Candidate {
 		t.Error("implement did not move to merged tree")
 	}
+	checkMergedPacket(t, req, fresh, merge, next)
+	head, ok, err := f.git.BranchHead(f.ctx, "main")
+	if err != nil || !ok {
+		err = fmt.Errorf("main branch missing: exists=%t err=%v", ok, err)
+		t.Error(err)
+		return err
+	}
+	if head != next.Base {
+		t.Error("unchecked merged tree advanced main")
+	}
+	return nil
+}
+
+func checkMergedPacket(t *testing.T, req codex.Request, fresh bool, merge store.Run, next *mergedNext) {
 	text := req.Items[len(req.Items)-1].Text
 	if fresh {
 		requireText(t, text, "# Round 2", "# Merged tree", merge.BaseCommit[:12], next.Base[:12], next.Candidate[:12], "base_commit`은 `"+next.Base, "# Gate output", "TestChanged")
@@ -96,13 +134,13 @@ func checkMergedRequest(t *testing.T, f *fixture, req codex.Request, fresh bool)
 	if !retainedCall {
 		t.Error("fix round discarded the implementer conversation")
 	}
-	if f.branchHead("main") != next.Base {
-		t.Error("unchecked merged tree advanced main")
-	}
 }
 
 func assertMergedFixDone(t *testing.T, f *fixture, g *mergedCheck) {
-	merge, next := mergedFixRecord(t, f)
+	merge, next, err := mergedFixRecord(t, f)
+	if err != nil {
+		t.Fatal(err)
+	}
 	runs := f.runs("t1")
 	if merge.Failure != graph.MergedGateFailed || len(g.trees) != 1 || f.task("t1").Attempt != 1 || f.task("t1").MergedCommit != next.Candidate {
 		t.Fatalf("wrong completion: %+v %+v", f.task("t1"), runs)
