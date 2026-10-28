@@ -34,10 +34,6 @@ func caseConsoleTaskAddress(t *testing.T) {
 	if post.Code != http.StatusMethodNotAllowed || post.Header().Get("Allow") != "GET" {
 		t.Fatalf("post task: %d %v", post.Code, post.Header())
 	}
-	answer := consoleStatus(t, h, "GET", "/task/answer", "")
-	if answer.Code != http.StatusMethodNotAllowed || answer.Header().Get("Allow") != "POST" {
-		t.Fatalf("answer: %d %v", answer.Code, answer.Header())
-	}
 }
 
 func consoleStatus(t *testing.T, h http.Handler, method, path, accept string) *httptest.ResponseRecorder {

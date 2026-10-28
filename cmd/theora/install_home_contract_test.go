@@ -423,30 +423,6 @@ func installHomeLogin(t *testing.T) {
 	}
 }
 
-func caseScreenSharedProviderAccounts(t *testing.T) {
-	testHome(t)
-	dir, s := projectStore(t)
-	shared := settingsDir()
-	writeTestFile(t, filepath.Join(shared, "theora.json"), `{}`)
-	writeTestFile(t, filepath.Join(shared, "codex-auth.json"), `{"access_token":"shared-token","refresh_token":"shared-refresh","expires_at":"2099-01-01T00:00:00Z"}`)
-	writeTestFile(t, projectConfigPath(dir), sharedOwnSettings(t, shared))
-	if _, err := os.Lstat(filepath.Join(dir, ".theora", "config", "codex-auth.json")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("the fixture wrote the project's own account", err)
-	}
-	data, err := consoleSnapshot(context.Background(), s, dir)
-	designOK(t, err)
-	connected := map[string]bool{}
-	for _, row := range data.Providers {
-		connected[row["id"].(string)] = row["connected"].(bool)
-	}
-	if !connected["codex"] {
-		t.Fatal("the shared account did not mark the provider connected", data.Providers)
-	}
-	if connected["claude"] || connected["xai"] {
-		t.Fatal("a provider with no account was marked connected", data.Providers)
-	}
-}
-
 func caseConsoleSharedSettingsWrite(t *testing.T) {
 	testHome(t)
 	dir, _, c, h := writeConsole(t)

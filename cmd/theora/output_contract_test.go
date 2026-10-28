@@ -113,9 +113,9 @@ func caseStatusHidesFinishedGoals(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, all := range []bool{false, true} {
-		checkStatusGoalView(t, s, dir, all)
+		checkStatusGoalView(t, dir, all)
 	}
-	checkStatusFinishedSelection(t, s, dir)
+	checkStatusFinishedSelection(t, dir)
 	checkStatusAllDone(t, s)
 }
 
@@ -168,22 +168,18 @@ func caseUsageOutput(t *testing.T) {
 		{"tasks", []string{"g"}, []string{"ID RUNS FAILED INPUT CACHED OUTPUT", "goal-review 0 0 0 0 0", "t 1 0 10 6 3", "z 2 1 20 8 4", "TOTAL 3 1 30 14 7"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var out bytes.Buffer
-			if err := usageOutput(ctx, s, tc.args, &out, ""); err != nil {
-				t.Fatal(err)
+			code, text, stderr := invoke(t, t.TempDir(), append([]string{"usage", "--project", dir}, tc.args...)...)
+			if code != 0 || stderr != "" {
+				t.Fatalf("usage command: %d %q %s", code, text, stderr)
 			}
-			lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
-			if len(lines) != len(tc.want) || strings.Contains(out.String(), "\t") {
-				t.Fatalf("invalid table: %q", out.String())
+			lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+			if len(lines) != len(tc.want) || strings.Contains(text, "\t") {
+				t.Fatalf("invalid table: %q", text)
 			}
 			for i, want := range tc.want {
 				if got := strings.Join(strings.Fields(lines[i]), " "); got != want {
 					t.Errorf("row %d: %q; want %q", i, got, want)
 				}
-			}
-			code, text, stderr := invoke(t, t.TempDir(), append([]string{"usage", "--project", dir}, tc.args...)...)
-			if code != 0 || text != out.String() || stderr != "" {
-				t.Fatalf("usage command: %d %q %s", code, text, stderr)
 			}
 		})
 	}
@@ -261,14 +257,9 @@ func checkStatusHandover(t *testing.T, s *store.Store, want bool, reason string)
 	}
 }
 
-func checkStatusFinishedSelection(t *testing.T, s *store.Store, dir string) {
-	ctx := context.Background()
-	var out bytes.Buffer
-	if err := statusOutput(ctx, s, []string{"finished"}, &out); err != nil || !strings.Contains(out.String(), "finished/t") || strings.Contains(out.String(), "숨긴 Goal:") {
-		t.Fatalf("selected done Goal: %s %v", &out, err)
-	}
+func checkStatusFinishedSelection(t *testing.T, dir string) {
 	code, text, stderr := invoke(t, dir, "status", "finished")
-	if code != 0 || stderr != "" || !strings.Contains(text, "finished/t") {
+	if code != 0 || stderr != "" || !strings.Contains(text, "finished/t") || strings.Contains(text, "숨긴 Goal:") {
 		t.Fatal(code, text, stderr)
 	}
 }
@@ -289,18 +280,14 @@ func checkStatusGoalRows(t *testing.T, text, id string, visible bool) {
 	}
 }
 
-func checkStatusGoalView(t *testing.T, s *store.Store, dir string, all bool) {
-	var out bytes.Buffer
-	if err := statusOutputAll(context.Background(), s, nil, all, &out, dir); err != nil {
-		t.Fatal(err)
-	}
+func checkStatusGoalView(t *testing.T, dir string, all bool) {
 	args := []string{"status"}
 	if all {
 		args = append(args, "--all")
 	}
 	code, text, stderr := invoke(t, dir, args...)
-	if code != 0 || stderr != "" || text != out.String() {
-		t.Fatalf("CLI all=%v: %d %q %s vs %q", all, code, text, stderr, out.String())
+	if code != 0 || stderr != "" {
+		t.Fatalf("CLI all=%v: %d %q %s", all, code, text, stderr)
 	}
 	for _, id := range []string{"finished", "closed", "active"} {
 		checkStatusGoalRows(t, text, id, all || id == "active")

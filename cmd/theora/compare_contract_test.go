@@ -25,9 +25,9 @@ import (
 
 func caseCompareAddRegistersInterleavedPairs(t *testing.T) {
 	testHome(t)
+	_, s, cfg := compareFixture(t)
 	for _, tc := range []struct{ id, a, b string }{{"test", "a", "b"}, {strings.Repeat("x", 24), strings.Repeat("a", 12), strings.Repeat("b", 12)}} {
 		t.Run(tc.id, func(t *testing.T) {
-			_, s, cfg := compareFixture(t)
 			data := comparePlanJSON(tc.id, tc.a, tc.b)
 			var out bytes.Buffer
 			code, err := compareRegister(context.Background(), s, data, cfg, &out)
