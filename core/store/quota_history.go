@@ -68,11 +68,11 @@ func (s *Store) QuotaHistory(ctx context.Context, account string, from, to time.
 	args := []any{account, account}
 	if !from.IsZero() {
 		query += " AND at>=?"
-		args = append(args, timestamp(from))
+		args = append(args, quotaHistoryBound(from))
 	}
 	if !to.IsZero() {
 		query += " AND at<?"
-		args = append(args, timestamp(to))
+		args = append(args, quotaHistoryBound(to))
 	}
 	rows, err := tx.QueryContext(ctx, query+" ORDER BY at,seq", args...)
 	if err != nil {
@@ -83,6 +83,15 @@ func (s *Store) QuotaHistory(ctx context.Context, account string, from, to time.
 		return result, err
 	}
 	return result, tx.Commit()
+}
+
+// Stored instants are whole seconds, so both >= and < bounds use the next
+// whole second when fractional: this preserves comparison with the original bound.
+func quotaHistoryBound(at time.Time) string {
+	if part := at.Nanosecond(); part != 0 {
+		at = at.Add(time.Second - time.Duration(part))
+	}
+	return timestamp(at)
 }
 
 func scanQuotaObservations(rows *sql.Rows) ([]QuotaObservation, error) {

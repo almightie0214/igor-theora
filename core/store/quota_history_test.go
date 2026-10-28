@@ -161,14 +161,7 @@ func quotaHistoryQueries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := mustQuotaHistory(t, s, "a", at, at.Add(2*time.Minute))
-	if len(got.Observations) != 1 || got.Observations[0].Seq != 1 || got.CollectedSince == nil || !got.CollectedSince.Equal(at) {
-		t.Fatalf("account/range=%+v", got)
-	}
-	got = mustQuotaHistory(t, s, "a", at.Add(3*time.Minute), time.Time{})
-	if len(got.Observations) != 0 || got.CollectedSince == nil || !got.CollectedSince.Equal(at) {
-		t.Fatalf("collection start must be independent of range: %+v", got)
-	}
+	quotaHistoryRanges(t, s, at)
 	if _, err := s.QuotaHistory(ctx, "", at.Add(time.Minute), at); err == nil {
 		t.Fatal("inverted range accepted")
 	}
@@ -187,6 +180,30 @@ func quotaHistoryQueries(t *testing.T) {
 	}
 	if _, err := s.QuotaHistory(ctx, "", time.Time{}, time.Time{}); err == nil {
 		t.Fatal("read failure hidden")
+	}
+}
+
+func quotaHistoryRanges(t *testing.T, s *Store, at time.Time) {
+	for _, row := range []struct {
+		name     string
+		from, to time.Time
+		seqs     []int64
+	}{
+		{"account_and_range", at, at.Add(2 * time.Minute), []int64{1}},
+		{"empty_range", at.Add(3 * time.Minute), time.Time{}, []int64{}},
+		{"fractional_lower", at.Add(500 * time.Millisecond), at.Add(2 * time.Minute), []int64{}},
+		{"fractional_upper", at.Add(-time.Minute), at.Add(500 * time.Millisecond), []int64{1}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			got := mustQuotaHistory(t, s, "a", row.from, row.to)
+			seqs := []int64{}
+			for _, q := range got.Observations {
+				seqs = append(seqs, q.Seq)
+			}
+			if !reflect.DeepEqual(seqs, row.seqs) || got.CollectedSince == nil || !got.CollectedSince.Equal(at) {
+				t.Fatalf("seqs=%v want=%v; history=%+v", seqs, row.seqs, got)
+			}
+		})
 	}
 }
 
