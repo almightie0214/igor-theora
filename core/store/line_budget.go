@@ -43,8 +43,5 @@ func grantLines(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Trans
 	if err := appendNote(ctx, tx, runID, map[string]any{"line_grant": map[string]any{"by": by, "reason": reason, "over": value.Stop.Over}}, now); err != nil {
 		return err
 	}
-	if err := applyTransition(ctx, tx, task, tr, now); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return applyTransition(ctx, tx, task, tr, now)
 }

@@ -22,6 +22,7 @@ type maestroCandidate struct {
 	round, counted int
 	message        store.Event
 	waitingAt      time.Time
+	input          *store.BlockedInput
 }
 
 func automaticMaestro(task graph.Task, runs []store.Run) *maestroCandidate {
@@ -139,14 +140,24 @@ func (e *Engine) startMaestro(ctx context.Context) error {
 	if c.message.Seq != 0 {
 		kind = "message"
 	}
-	err = e.deps.Store.RecordMaestroTrigger(ctx, a.runID, kind, c.message.Seq, e.deps.Clock.Now())
+	if c.input != nil {
+		err = e.deps.Store.BindBlockedInput(ctx, a.runID, c.input.ID, c.input.BlockingRun, c.input.Reason, e.deps.Clock.Now())
+	} else {
+		err = e.deps.Store.RecordMaestroTrigger(ctx, a.runID, kind, c.message.Seq, e.deps.Clock.Now())
+	}
 	var packet string
 	if err == nil {
 		packet, err = e.maestroPacket(ctx, c.task, c.runs, c.message.Seq)
+		if c.input != nil {
+			packet += blockedInputPacket(*c.input)
+		}
 	}
 	if err != nil {
 		writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
+		if errors.Is(err, store.ErrBlockedInputChanged) || errors.Is(err, store.ErrBlockedInputClaimed) {
+			return e.closeStage(writeCtx, a, &agent.RunError{Failure: string(graph.Interrupted), Cause: err}, "")
+		}
 		cause := err
 		if ctx.Err() != nil {
 			cause = &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
@@ -155,7 +166,11 @@ func (e *Engine) startMaestro(ctx context.Context) error {
 	}
 	e.deps.Logger.Info("stage started", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "maestro")
 	e.startBackground(ctx, &e.maestro, &backgroundJob{runID: a.runID}, func(workCtx context.Context) error {
-		return e.runMaestroMode(workCtx, a, packet)
+		var inputID int64
+		if c.input != nil {
+			inputID = c.input.ID
+		}
+		return e.runMaestroMode(workCtx, a, packet, inputID)
 	})
 	return nil
 }
@@ -183,7 +198,7 @@ func (e *Engine) maestroLimit(ctx context.Context, run store.Run, afterSeq int64
 	return e.deps.Store.AppendEvent(ctx, run.ID, "note", `{"maestro":"limit reached"}`, e.deps.Clock.Now())
 }
 
-func (e *Engine) runMaestroMode(ctx context.Context, a *attemptState, packet string) error {
+func (e *Engine) runMaestroMode(ctx context.Context, a *attemptState, packet string, inputID int64) error {
 	err := e.removeTaskTree(ctx, a.worktree, "")
 	if err == nil {
 		err = e.deps.Git.AddWorktree(ctx, a.worktree, "", a.base)
@@ -191,7 +206,10 @@ func (e *Engine) runMaestroMode(ctx context.Context, a *attemptState, packet str
 	if err == nil {
 		spec := e.agentSpec(ctx, a, "maestro")
 		spec.Packet, spec.CacheKey = packet, fmt.Sprintf("%s/%s/maestro", a.task.GoalID, a.task.ID)
-		spec.Actions = maestroActions{ctx, e, ref(a.task)}
+		spec.Actions = maestroActions{ctx: ctx, engine: e, task: ref(a.task), runID: a.runID, inputID: inputID}
+		if inputID != 0 {
+			spec.Without = append(spec.Without, "answer")
+		}
 		var result agent.Result
 		result, err = agent.Run(ctx, spec)
 		a.result = result.Maestro
@@ -202,6 +220,9 @@ func (e *Engine) runMaestroMode(ctx context.Context, a *attemptState, packet str
 	}
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
+	if inputID != 0 {
+		err = e.finishBlockedInput(writeCtx, a, inputID, err)
+	}
 	if err != nil && failure(err) == graph.ProviderRejected {
 		e.providerMu.Lock()
 		e.pauseAuth(a.task.GoalID+"/"+a.task.ID, a.runID, "maestro", err)
@@ -227,7 +248,15 @@ func (e *Engine) resetMaestro(ctx context.Context) error {
 		}
 		for _, run := range runs {
 			if run.Status == "running" {
-				if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, run.Usage, e.deps.Clock.Now()); err != nil {
+				status, cause := "interrupted", graph.Interrupted
+				result, err := e.blockedInputResult(ctx, run)
+				if err != nil {
+					return err
+				}
+				if result != nil {
+					status, cause = "succeeded", ""
+				}
+				if err := e.deps.Store.FinishRun(ctx, run.ID, status, cause, run.Result, run.Usage, e.deps.Clock.Now()); err != nil {
 					return err
 				}
 			}
