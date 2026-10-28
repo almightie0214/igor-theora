@@ -1,5 +1,5 @@
 ---
-description: gate 정의와 실행 방식, 이 저장소의 검사 구성, 코드 규모 예산·구조 상한, 테스트 계약 규칙을 설명한다
+description: gate 정의와 실행 방식, 이 저장소의 검사 구성, 코드 규모 예산·구조 상한, 테스트 계약 규칙과 테스트 대역의 FailNow 금지를 설명한다
 ---
 
 # Gate와 품질 규칙
@@ -34,6 +34,17 @@ description: gate 정의와 실행 방식, 이 저장소의 검사 구성, 코�
 ## 테스트 계약
 
 `TESTS.md`가 패키지별 `계약 이름 — 한 문장 — DESIGN §n`을 적고 최상위 `Test<계약 이름>` 하나가 검사한다 (`TestContractList`가 대응을 확인). 입력 변형은 한 테스트의 표 한 줄이다. 세 층은 (1) 순수 로직 표 테스트, (2) 가짜 Git·실행기·provider로 tick을 직접 부르는 엔진·명령 계약(`core/engine/fake_git_test.go`), (3) `os/exec`를 허용하는 다섯 파일의 스모크다(`core/gitops/smoke_test.go`, `core/engine/fake_git_contract_test.go`, `core/gate/process_test.go`, `core/agent/boundary_test.go`, `cmd/theora/console_browser_test.go`). 동기화는 채널 신호와 join만 쓰고 `time.Sleep`·폴링·벽시계 창을 두지 않는다. UI 모양(색·px·배치·폭)은 자동 단언하지 않고 리뷰와 착륙 뒤 검수가 본다 ([[console-board-and-detail]]).
+
+### 대역 안의 확인 실패 (`worker-exit-report`)
+
+규칙은 `docs/core/design/03-budgets.md` §3.3 세 층 항목에 있고 설계는 `docs/design/worker-exit-report.md`다.
+
+- **규칙.** `FailNow` 계열(`Fatal`·`Fatalf`·`FailNow`·`Skip`·`Skipf`·`SkipNow`)은 테스트 goroutine에서만 부른다. production에 넘기는 대역(interface 구현·callback·hook·transport·provider 스크립트)은 직접이든 같은 패키지 함수를 거치든 이를 부르지 않는다. 확인 실패는 `t.Errorf`로 기록하고 그 호출의 오류(오류 반환이 없으면 그 경계의 실패 값)를 돌려주며, 테스트가 기다리는 신호는 실패에도 보낸다.
+- **이유.** 다른 goroutine의 `FailNow`는 그 goroutine만 `runtime.Goexit`로 끝낸다. 그 goroutine이 보내야 할 완료·신호를 기다리는 테스트는 패키지 timeout(이 저장소 gate는 45분)까지 멈추고 `Fatalf` 메시지도 출력되지 않는다. 설계가 관찰한 사례는 Goal review worker 안의 reviewer 스크립트가 `t.Fatalf`로 끊겨 `fixture.waitJobs`가 멈춘 병합 tree gate다. production 코드에는 `Goexit`를 부르는 곳이 없어 끊김은 대역에서만 생긴다.
+- **공용 진입점.** `core/engine/fixture_test.go`의 `testProvider.Complete`는 스크립트 `f(ctx, req, n)`를 잠금 밖 새 goroutine에서 실행하고 반환을 기다린다. 첫머리 `defer`가 결과를 보내므로 스크립트가 반환 없이 끝나면 고정 오류 `script ended without result`가 provider 오류가 되어 run이 `internal_error`로 끝나고 job이 완료를 알린다. 그래서 신호를 보내지 않는 스크립트는 `Fatal`을 불러도 worker를 끊지 않는다. 신호를 보내는 스크립트와 진입점을 거치지 않는 대역(gate 대역, `core/agent`의 provider 대역, `cmd/theora`의 로그 writer 등)은 위 규칙으로 직접 바꾼다.
+- **계약 줄.** `core/engine/contract_restart_test.go`의 `caseRestartScriptExit`(`TestRestart` 표의 한 줄)가 reviewer 스크립트의 `runtime.Goexit()`가 Goal review run을 `failed`/`internal_error`와 위 고정 오류로 끝내고 `waitJobs`가 반환하는 것을 확인한다 (`docs/core/TESTS.md`의 Restart 줄). 설계는 이 줄이 진입점 없이는 `waitJobs`에서 deadline까지 멈춘다고 적는다. 나머지 대역 변환은 별도 테스트 없이 그 대역을 쓰는 기존 테스트가 통과하는 것으로 본다.
+- **하지 않은 것.** production goroutine을 `Goexit`에 견디게 하지 않고, `fixture.until`·`fixture.waitJobs`·`awaitSignal`·Cleanup은 바꾸지 않으며, 규칙을 `core/policy` 기계 검사로 만들지 않는다(대역이 어느 goroutine에서 도는지는 production 호출자를 따라가야 정해진다). 처음 실패한 `TestAssetReview/goal_fix/false`의 manifest 누락 원인도 이 Goal 밖이다.
+- **확인하지 못한 것.** 이 위키는 테스트를 실행하지 않았다. 착륙 뒤 1주일 gate 기록에서 45분 timeout이 없는지 보는 일은 운영 세션 몫이며 결과를 확인하지 못했다. 변경 파일 목록의 개별 대역을 전수 대조하지 않았고 `core/engine` 스크립트 중 어느 것이 바뀌었는지는 위키가 보증하지 않는다.
 
 ## 리뷰와의 관계
 
