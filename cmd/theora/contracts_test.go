@@ -312,6 +312,7 @@ func TestConsoleData(t *testing.T) {
 	t.Run("Git links", consoleGitCases)
 	t.Run("ConsoleSnapshotHidesClosedAndDone", caseConsoleSnapshotHidesClosedAndDone)
 	t.Run("ConsoleProjectData", caseConsoleProjectData)
+	t.Run("ConsoleReadSources", caseConsoleReadSources)
 	t.Run("ConsoleTaskDepsAndStage", caseConsoleTaskDepsAndStage)
 	t.Run("SnapshotCrossGoalDeps", caseSnapshotCrossGoalDeps)
 }
