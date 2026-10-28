@@ -12,6 +12,7 @@ description: 설계 대화(designer)의 저장 모델, 초안·결정 카드·�
 | --- | --- |
 | 저장(대화·턴·초안·첨부·질문 카드) | `core/store/design_*.go`, `assistant*.go`, `schema.sql` ([[storage-sqlite]]) |
 | 설계자 실행·packet·이어받기·정지·새 대화 | `core/engine/designer*.go`, `assistant*.go`, `chat_checkpoint.go` |
+| 채팅 루프·대화별 실패 대기 ([[chat-standby]]) | `core/engine/chat_dispatch.go`, `chat_wait.go` |
 | 독립 리뷰와 등록 | `core/engine/design_review*.go`, `core/store/design_reviews.go`, `design_goal.go` |
 | 에이전트 쪽 대화 턴·스트림·선택 카드 | `core/agent/designer.go`, `assistant*.go`, `design_choice.go`, `design_stream.go`, `reply_prefix.go` |
 | HTTP·화면 | `cmd/theora/console_design*.go`, `console_chat*.go`, `console/design.js.d/` ([[console-chat-composer]]) |
@@ -33,7 +34,7 @@ description: 설계 대화(designer)의 저장 모델, 초안·결정 카드·�
 
 ## 정지와 끼어들기
 
-정지는 언어와 무관하게 같은 취소 경로(`DesignTurnStopped` 표식)를 따른다. 실행 중인 대화 삭제는 거부된다(`ErrDesignChatRunning`). 엔진 교체 대기 중에도 설계 턴은 시작한다. 사람이 기다리는 대화이기 때문이다 ([[engine-process]]).
+정지는 언어와 무관하게 같은 취소 경로(`DesignTurnStopped` 표식)를 따른다. 실행 중인 대화 삭제는 거부된다(`ErrDesignChatRunning`). 엔진 교체 대기 중에도 설계 턴은 시작한다. 사람이 기다리는 대화이기 때문이다 ([[engine-process]]). 설계 턴의 시작·정지·완료 수거는 태스크 관리 Tick과 분리된 채팅 루프가 `chatMu` 아래서 하므로 관리 작업이 진행 중이어도 새 채팅의 첫 provider 요청이 시작된다. 이 구조와 실패한 턴의 재시도 대기는 [[chat-standby]]에 있다.
 
 `chat-bubbles` Goal 이후의 대기열 규칙은 이렇다 (화면은 [[console-chat-thread]]).
 
