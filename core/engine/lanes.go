@@ -58,7 +58,7 @@ func checkLanes(a *attemptState, lanes []agent.Lane) error {
 	}
 	var paths []string
 	for _, lane := range lanes {
-		if err := checkLaneInput(a.task.Allowed, lane); err != nil {
+		if err := checkLaneInput(lane); err != nil {
 			return err
 		}
 		if len(paths) > 0 && graph.PrefixesOverlap(paths, lane.Paths) {
@@ -69,7 +69,7 @@ func checkLanes(a *attemptState, lanes []agent.Lane) error {
 	return nil
 }
 
-func checkLaneInput(allowed []string, lane agent.Lane) error {
+func checkLaneInput(lane agent.Lane) error {
 	if len(lane.Paths) < 1 || len(lane.Paths) > 16 {
 		return errors.New("lane requires 1-16 paths")
 	}
@@ -82,9 +82,6 @@ func checkLaneInput(allowed []string, lane agent.Lane) error {
 	for _, path := range lane.Paths {
 		if len(path) > 200 {
 			return errors.New("lane path exceeds 200 bytes")
-		}
-		if len(allowed) > 0 && !graph.CoversPath(allowed, path) {
-			return fmt.Errorf("lane path %q is outside allowed", path)
 		}
 	}
 	return nil
@@ -130,7 +127,7 @@ func (e *Engine) delegate(ctx context.Context, a *attemptState, lanes []agent.La
 func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState, lanes []agent.Lane, s Settings) agent.Spec {
 	spec := e.agentSpecWith(ctx, a, "implementer", s)
 	packet := a.packet
-	others := []string{fmt.Sprintf("부모: Task allowed %v 중 모든 lane paths 제외 (allowed가 비었으면 전체 worktree)", a.task.Allowed)}
+	others := []string{"부모: 모든 lane paths 제외"}
 	for i, other := range lanes {
 		if i+1 != lane.index {
 			others = append(others, fmt.Sprintf("lane %d: %s", i+1, strings.Join(other.Paths, ", ")))
@@ -141,6 +138,7 @@ func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState,
 	fillAllowed(&spec, lane.paths)
 	spec.Locked = func(rel string) bool { return !graph.CoversPath(lane.paths, rel) }
 	spec.Prior, spec.RoundMessage, spec.PriorTarget, spec.PriorFindings = nil, "", codex.TargetAccount{}, 0
+	e.addRuntimePacket(ctx, a, "implementer", &spec)
 	spec.Images, spec.RoundImages, spec.Continued = nil, nil, false
 	spec.CheckSubmit, spec.SubmitNotice, spec.Delegate, spec.Join, spec.Close = nil, nil, nil, nil, nil
 	spec.Lane = true

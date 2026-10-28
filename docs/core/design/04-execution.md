@@ -80,9 +80,9 @@ implementer는 `delegate`로 같은 worktree의 독립 paths를 lane 1~4개에 �
 
 구현 반환 뒤, 부모 submit에서 lane 합류 뒤 `SubmitTree` 이전, capture의 add 이전에 기록한 기대 상태와 실제 상태를 대조한다. lane은 부모와 worktree를 공유하므로 합류 뒤 검사가 최종 제출 경계다. 불일치나 조회 실패는 정상으로 취급하지 않으며 기대값·실제값·경로·원인을 run에 남겨 기존 `internal_error` attempt 실패로 처리한다. 한 번 이상으로 판정한 구현 run은 실제 상태가 다시 일치하거나 조회가 성공해도 재제출·capture할 수 없다. 이때 `task_git_changed` note로 이상 tree를 표시하고 파일·실제 index·HEAD·공유 ref를 자동 원복하지 않는다 (§4.7·§9.3).
 
-submit은 lane 합류와 구조·예산 검증, 허용 경로 확인을 거친 뒤 원인 판정을 한다. 현재 round 메시지에 리뷰 또는 Goal review findings가 있고 dispositions에 `fixed`가 하나 이상이며, 이 attempt의 implement events에 첫 줄이 `cause check notice: round <n>`인 submit tool_result가 아직 없을 때만 판정한다. lane submit·`rejected`뿐인 submit·gate-only·충돌 round는 판정하지 않는다. 판정은 round를 소비하지 않으므로 마지막 보통 round에도 실행한다.
+submit은 lane 합류와 구조·예산 검증, 실제 제출 tree 확인을 거친 뒤 원인 판정을 한다. allowed 밖 변경이나 adjacent 누락만으로 제출을 막지 않는다. 현재 round 메시지에 리뷰 또는 Goal review findings가 있고 dispositions에 `fixed`가 하나 이상이며, 이 attempt의 implement events에 첫 줄이 `cause check notice: round <n>`인 submit tool_result가 아직 없을 때만 판정한다. lane submit·`rejected`뿐인 submit·gate-only·충돌 round는 판정하지 않는다. 판정은 round를 소비하지 않으므로 마지막 보통 round에도 실행한다.
 
-원인 판정은 `theora-lanes/lanes`의 stage `review` 자식 run으로 부모 implement의 `parent_run`·attempt·round·worktree를 기록하고 동기 실행한다. 모델·fallback은 같은 attempt의 reviewer 선택을 쓰며(비교이면 메타의 reviewer), 한도·읽기 도구 권한은 실행 설정을 쓰되 역할은 `cause`이며 일반 reviewer 계약은 붙이지 않는다 (§12.3-1). 허용 경로 확인의 `SubmitTree`를 candidate로, 직전 candidate(없으면 attempt base)를 base로 삼고 추가 DiffBases는 두지 않는다. implementer는 submit 호출 안에서 기다리고 lane은 이미 합류했으므로 판정 중 worktree를 쓰는 주체가 없다. run id·events·ReadOutput·TempDir·logger는 자식의 것이며 캐시 키는 `<goal>/<task>/a<n>/cause`다. provider 관측은 자식 run의 review stage로 남겨 reviewer 인증 정지·backoff가 적용되게 한다. 판정 spec은 Prior·RoundMessage·Continued·submit/lane hook을 비우며 attempt의 packet·priorTarget·reviewPrior를 바꾸지 않는다.
+원인 판정은 `theora-lanes/lanes`의 stage `review` 자식 run으로 부모 implement의 `parent_run`·attempt·round·worktree를 기록하고 동기 실행한다. 모델·fallback은 같은 attempt의 reviewer 선택을 쓰며(비교이면 메타의 reviewer), 한도·읽기 도구 권한은 실행 설정을 쓰되 역할은 `cause`이며 일반 reviewer 계약은 붙이지 않는다 (§12.3-1). 제출 확인의 `SubmitTree`를 candidate로, 직전 candidate(없으면 attempt base)를 base로 삼고 추가 DiffBases는 두지 않는다. implementer는 submit 호출 안에서 기다리고 lane은 이미 합류했으므로 판정 중 worktree를 쓰는 주체가 없다. run id·events·ReadOutput·TempDir·logger는 자식의 것이며 캐시 키는 `<goal>/<task>/a<n>/cause`다. provider 관측은 자식 run의 review stage로 남겨 reviewer 인증 정지·backoff가 적용되게 한다. 판정 spec은 Prior·RoundMessage·Continued·submit/lane hook을 비우며 attempt의 packet·priorTarget·reviewPrior를 바꾸지 않는다.
 
 `submit_cause.prior`가 모두 resolved면 submit을 받는다. 미해결이 있으면 `cause check notice: round <n>`과 번호별 reason, 원인을 고쳐 같은 번호로 재제출하거나 근거와 함께 rejected로 바꾸라는 비종료 안내를 돌려준다 (§7.8). 안내 뒤 같은 round의 submit은 판정을 다시 열지 않는다. 안내가 아직 없으면 이 attempt·round의 implement run들을 부모로 둔 succeeded review 자식을 먼저 찾고 그 저장 결과로 수용 또는 안내하므로, 판정 저장과 안내 저장 사이의 중단도 미해결 판정을 없애지 않는다. 다음 독립 리뷰에는 원래 findings 전부와 최종 수용된 dispositions를 그대로 준다.
 
@@ -162,7 +162,7 @@ Goal의 마지막 미완료 Task라면 성공 merge 결과 저장 뒤 done 전�
 
 #### 4.3-7 done과 attempt 실패
 
-게시 결과 저장 뒤 `merged_commit`과 done 전이를 기록하고 의존 Task의 준비 여부를 다시 계산한다. 그 뒤 Task worktree·브랜치·attempt 출력을 정리한다. 정리 실패여도 done과 적용된 commit은 유지하며 오류를 반환해 엔진 실행을 끝낸다. 같은 candidate를 다시 병합해 정리를 숨기지 않는다. done 또는 attempt 실패가 저장되면 다음 tick이 Task 캐시 유지 worker를 cancel·join한다(§4.3-2).
+게시 결과 저장 뒤 검토에 통과한 candidate와 고정 manifest가 있는 경우 완료 run에 개발 보조물 게시 요청을 기록한다. 비교 Task도 성공한 review와 같은 candidate·manifest를 요청 대상으로 삼는다. 요청 저장 뒤 `merged_commit`과 done 전이를 기록하고 의존 Task의 준비 여부를 다시 계산한다. 공용 게시의 소비는 durable done 뒤에만 허용한다. 그 뒤 Task worktree·브랜치·attempt 출력을 정리한다. 정리 실패여도 done과 적용된 commit은 유지하며 오류를 반환해 엔진 실행을 끝낸다. 같은 candidate를 다시 병합해 정리를 숨기지 않는다. done 또는 attempt 실패가 저장되면 다음 tick이 Task 캐시 유지 worker를 cancel·join한다(§4.3-2).
 
 소모 실패는 정상 상태의 tree에 한해 salvage 전에 충돌의 기대 상태와 abort 의도를 기록하고 진행 중 merge를 abort한 뒤 §4.8의 `after_abort`를 기록한다. 결과 저장 전 중단돼도 같은 의도에 맞는 abort 전·후 상태만 복원한다. base 대비 diff(untracked 포함)를 `<project>/.theora/salvage/<goal>--<task>--a<attempt>.patch`에 쓰고 run을 닫는다. `task_git_changed`로 표시한 이상 tree에는 abort·salvage·carry commit을 하지 않고 현장 파일과 index·ref를 남긴다. worktree·브랜치·소유 표식·attempt 출력은 남기며 다음 prepare가 이어받기를 판정한다. 정상 tree의 삭제는 done 뒤, 이어받지 않기로 판정한 prepare, 사람이 정리할 때뿐이다. 이상 tree는 자동 삭제하지 않으며 Goal close도 worktree를 지우지 않는다.
 
@@ -218,6 +218,8 @@ Task 명령은 구현자가 직접 실행하며 별도의 승인 요청이나 �
 시작 시 단 한 번 실행 기록과 worktree로 이어 갈 수 있는지 판정한다. upstream은 참가 시 완전성을 확인하고 캐시하며 재참가 때 다시 읽는다. 원격 설정이 없을 때의 로컬 bare origin 초기화와 부모 냉기동 경계는 §9·§15를 참고한다.
 
 reset은 슬롯 밖 열린 run을 정리하고 running Task의 열린 run 전부를 먼저 `interrupted`로 닫는다. merge 안의 gate run도 포함한다. 그 뒤 §4.7로 복원 가능한 Task는 running을 유지하고 기존 worktree·브랜치로 `continued`에 둔다. 복원 실패는 task·attempt·사유를 WARN으로 남겨 그 Task만 ready로 reset하며 attempt를 늘리지 않는다. worktree·브랜치는 지우지 않고 다음 prepare에 맡긴다. integration worktree는 다시 만든다. 냉기동으로 paused가 된 비교의 열린 run도 interrupted로 닫아 provenance를 유지하고 비교 전용 시작을 기다린다.
+
+reset과 이후 tick은 완료된 Task의 미소비 개발 보조물 게시 요청을 처리한다. done 전 요청은 소비하지 않고, 게시 뒤 결과 기록 전 중단은 같은 내용 확인으로 완결한다. 파일 효과는 DB transaction 밖에서 수행하며 실패가 done을 되돌리거나 병합을 다시 실행하지 않는다.
 
 프로세스 교체는 작업의 실행 의도를 유지하는 재기동이고 사용자 종료의 paused 처리와 다르다 (§4.10). 복원된 Task도 실행 제어·의존·슬롯·touches를 통과해야 실제로 시작한다. reset 때 한도를 넘겨 일괄 재시작하지 않는다.
 

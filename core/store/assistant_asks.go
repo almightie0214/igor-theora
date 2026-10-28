@@ -119,7 +119,7 @@ func (s *Store) DecideAssistantAsk(ctx context.Context, runID, seq int64, decisi
 	default:
 		return ask, ErrInvalidBy
 	}
-	tx, err := s.beginRunRequest(ctx)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return ask, err
 	}

@@ -410,6 +410,10 @@ func publishReviewAssets(target string, files map[string][]byte) error {
 	return nil
 }
 
+type assetContentMismatch struct{}
+
+func (assetContentMismatch) Error() string { return "snapshot content differs" }
+
 func matchReviewAssets(dir string, files map[string][]byte) error {
 	if err := reviewAssetPath(dir); err != nil {
 		return err
@@ -440,7 +444,7 @@ func matchReviewAssets(dir string, files map[string][]byte) error {
 		return err
 	}
 	if len(found) != len(files) || agent.AssetDigest(found) != agent.AssetDigest(files) {
-		return errors.New("snapshot content differs")
+		return assetContentMismatch{}
 	}
 	return nil
 }

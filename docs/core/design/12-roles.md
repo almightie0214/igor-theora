@@ -32,7 +32,7 @@ implementer·reviewer·cause·maestro·designer는 이 저장소(대화는 프�
 
 #### Skill
 
-implementer와 lane이 작성한 skill은 기존 Skill 형식으로 엔진이 정한 작성자 소유 후보에 저장한다(§7.3). 작성자는 자기 후보와 공용 도구를 제한된 별칭으로 읽고 기존 run 권한 안에서 도구를 실행한다. 저장은 역할 계약이나 실행 권한을 바꾸지 않으며 홈 skill을 게시하지 않는다.
+implementer와 lane이 작성한 skill은 기존 Skill 형식으로 엔진이 정한 작성자 소유 후보에 저장한다(§7.3). 작성자는 자기 후보와 공용 도구를 제한된 별칭으로 읽고 기존 run 권한 안에서 도구를 실행한다. 저장은 역할 계약이나 실행 권한을 바꾸지 않는다. 독립 검토가 고정한 후보만 Task의 durable done 뒤 홈에 공용 게시하며 검토 전과 실패·정지 중에는 격리한다(§4.3-7).
 
 ContractPath가 선택한 역할 디렉터리와 루트를 함께 사용하여 skills/*.md를 이름순으로 앞 20개까지 읽는다. arm·프로젝트 출처의 경로·링크 검사도 그 선택 루트를 사용하며 다른 출처의 skill을 섞지 않는다. 첫 줄 `---`, `description: <1–200자>`, 닫는 `---` 뒤 본문이다. 파일명에서 .md를 뺀 이름은 `^[a-z][a-z0-9-]{1,39}$`, 본문은 1–16,000 rune다. 틀린 형식·이름·길이·21번째 이후 파일은 파일별 `role skill skipped` WARN 후 생략하며 run은 계속된다. 디렉터리 부재 때 다른 출처의 skill과 섞지 않는다.
 
@@ -99,7 +99,7 @@ Maestro는 막힌 Task와 operator tell을 분류하는 슬롯 밖 단일 판단
 
 자동 대상은 closed가 아닌 blocked Task다. 진행 중인 Maestro가 없고 엔진이 새 run을 시작할 수 있을 때 하나를 연다. 현재 막힘 뒤의 판단을 중복 시작하지 않고, tell이 있으면 그 사건 뒤의 답하지 않은 메시지를 판단한다. 시작 note maestro_trigger에는 automatic·message와 message_seq를 기록한다. 부모는 프로세스 감독만 하므로 Maestro를 호출하지 않으며 `RecordMaestroTrigger`는 parent를 거부한다. 저장된 parent trigger run은 이력으로만 읽고 Task 대기 지표에서 제외한다. 실행 중 들어온 tell은 그 run 이후의 새 판단으로 남아 packet snapshot 뒤에 유실되지 않는다. 자동 판단은 Task당 10회, 한 tell에 따른 일반 실패는 3회까지다. provider_unavailable·provider_rejected·interrupted는 tell 실패 횟수에 넣지 않는다. 한도에 닿으면 `maestro: limit reached` note를 남긴다. 새 tell은 새 사건이므로 자동 한도와 구별한다.
 
-TaskHandedOver는 현재 blocked 원인 뒤의 소진되지 않은 human escalate와 limit note 등을 기록에서 판정한다. needs_input 자체를 바로 사람 질문으로 보이지 않는다. 명령 결과나 거부로 소진된 escalate도 새 질문으로 다시 보이지 않는다. 받은편지함·브리핑이 막힘 넘김의 같은 bool 판정을 쓰며, 두 면의 Maestro 알림 원천은 `HumanMaestroNotices`다. 이 원천은 사람 대상(to human 또는 생략)이 아닌 escalate의 Action·Text·To만 비우고 같은 알림의 한도는 독립적으로 남긴다. 이전 human escalate 때문에 넘김 판정이 참이어도 최신 designer escalate 본문이 사람에게 나가지 않게 하기 위해서다.
+TaskHandedOver는 현재 blocked 원인 뒤의 소진되지 않은 human escalate와 limit note 등을 기록에서 판정한다. needs_input 자체를 바로 사람 질문으로 보이지 않는다. 과거 Task 명령 요청에 연결된 escalate는 요청의 결정·완료 여부와 무관하게 이력으로만 판정해 새 질문으로 다시 보이지 않는다. 받은편지함·브리핑이 막힘 넘김의 같은 bool 판정을 쓰며, 두 면의 Maestro 알림 원천은 `HumanMaestroNotices`다. 이 원천은 사람 대상(to human 또는 생략)이 아닌 escalate와 과거 Task 명령 요청에 연결된 escalate의 Action·Text·To만 비우고 같은 알림의 한도와 run 식별자는 독립적으로 남긴다. 이전 human escalate 때문에 넘김 판정이 참이어도 최신 designer escalate 본문이 사람에게 나가지 않게 하기 위해서다.
 
 #### 스스로 판단하고 사람에게 넘기기
 
@@ -149,7 +149,7 @@ Goal 카드의 선택 `defect_of`는 착륙한 Task가 약속한 동작이 main�
 
 결정 카드 답의 사용자 요청은 저장된 답 구조의 질문 순서로 답한 질문의 제목·설명, 고른 option id의 label·설명(직접 입력이면 `직접 입력`), 사용자가 덧붙이거나 직접 쓴 글과 답 턴 글을 담는다. 머리에 `설계자가 쓴 질문과 사용자가 고른 선택지다. 사용자는 이것을 읽고 골랐다.`를 명시한다. 사람이 읽고 고른 행동 설명은 그 사람의 허락이므로 카드를 쓴 run의 오염 여부와 무관하게 넣는다. 사용자가 선택한 허락과 외부 자료 노출 여부는 별개의 경계이므로 오염 판정을 이 경계로 쓸 수 없다. 고르지 않은 선택지·추천 표시·설계자 reply 본문·이전 입력은 넣지 않는다. 답 구조가 없는 답 턴은 고른 것을 복원할 수 없으므로 답 턴 글만 쓴다. 일반 입력과 넘김 분석의 판정 요청은 턴 글만 쓴다.
 
-비서 승인 요청은 run이 활성이고 턴이 미답이며 해당 요청의 종료 note가 없을 때 유효하다. 시간 만료나 남은 시간 표시는 두지 않으며 기다리는 동안에도 턴의 `max_run_duration`(기본 2시간)은 흐른다. 사람의 승인·항상·거부(`assistant_decision`, by `human`)와 엔진의 닫음(`assistant_decision`, decision `closed`, by `engine`)은 `DecideAssistantAsk`의 같은 writer transaction에서 기존 종료 기록을 확인하고 없을 때만 기록한다. 먼저 확정된 결과 하나만 남으며 닫음 뒤 사람 결정은 `ErrAssistantAskExpired`, 사람 결정 뒤 호출은 `ErrAssistantAskDecided`다. 엔진은 대상 변경이나 ctx 취소로 대기를 끝낼 때 닫음을 저장하거나 먼저 확정된 사람 결정을 확인한다. 저장 실패는 1초 뒤 재시도하며 기록 없이 대기를 끝내지 않는다. ctx 종료로 기록하지 못한 채 run이 끝나면 run 비활성이 요청을 닫는다. 사람 승인이 먼저여도 실행 직전 대상 변경 검사는 유지하므로 바뀐 대상은 실행하지 않고 `대상이 바뀌었거나 요청이 중단되었다 — 다시 요청한다`로 거절한다. store 대기 목록·읽기 전용 상태 판정과 콘솔은 같은 종료 기록과 run·턴 수명을 따르므로 엔진이 대기를 끝낸 요청을 다시 승인할 수 없다.
+비서 승인 요청은 run이 활성이고 턴이 미답이며 해당 요청의 종료 note가 없을 때 유효하다. 시간 만료나 남은 시간 표시는 두지 않으며 기다리는 동안에도 턴의 `max_run_duration`(기본 2시간)은 흐른다. 사람의 승인·항상·거부(`assistant_decision`, by `human`)와 엔진의 닫음(`assistant_decision`, decision `closed`, by `engine`)은 비서 writer `DecideAssistantAsk`가 직접 연 writer transaction에서 유효성과 기존 종료 기록을 확인하고 없을 때만 기록한다. 먼저 확정된 결과 하나만 남으며 닫음 뒤 사람 결정은 `ErrAssistantAskExpired`, 사람 결정 뒤 호출은 `ErrAssistantAskDecided`다. 엔진은 대상 변경이나 ctx 취소로 대기를 끝낼 때 닫음을 저장하거나 먼저 확정된 사람 결정을 확인한다. 저장 실패는 1초 뒤 재시도하며 기록 없이 대기를 끝내지 않는다. ctx 종료로 기록하지 못한 채 run이 끝나면 run 비활성이 요청을 닫는다. 사람 승인이 먼저여도 실행 직전 대상 변경 검사는 유지하므로 바뀐 대상은 실행하지 않고 `대상이 바뀌었거나 요청이 중단되었다 — 다시 요청한다`로 거절한다. store 대기 목록·읽기 전용 상태 판정과 콘솔은 같은 종료 기록과 run·턴 수명을 따르므로 엔진이 대기를 끝낸 요청을 다시 승인할 수 없다.
 
 거부를 경로 별칭·다른 명령으로 우회하지 않는다. 파일 tool의 되돌리기는 해당 턴 이후 파일이나 디렉터리 링크가 달라지면 건너뛰며 명령 프로세스의 모든 효과를 되돌린다고 약속하지 않는다.
 
