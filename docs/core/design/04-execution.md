@@ -203,15 +203,15 @@ run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejec
 4. ready 계산, Goal review 처리·시작. `canStart`가 참이면 brief → designer → retro → check → grade → wiki → Maestro를 확인하고 빈 슬롯만큼 attempt를 시작한다.
 5. 정상 Tick 종료 시 다음 회고 시각을 예약한다. 저장된 Task 명령 승인 기록은 실행을 시작하지 않는다.
 
-백그라운드 슬롯은 brief·cardSync·retro·check·grade·wiki·maestro·approved·goalReview·curator와 설계 대화별 designer다. 고정 칸은 `backgroundSlots` 한 목록에서 완료 수거·종료 취소와 합류·교체 대기 조회에 공급하며, curator를 교체에서 기다리지 않는 정책은 별도로 유지한다. Task 슬롯을 쓰지 않으며 역할별 시작 정책은 §12·§20을 따른다. brief는 한 번에 하나, 가장 오래된 미완료 요청부터이며 예약 Goal `theora-briefer`의 stage `brief`, attempt 0을 쓴다. Maestro는 한 번에 하나, stage `maestro`, 대상 Task의 현재 attempt와 그 Task의 n번째 Maestro round를 쓴다.
+백그라운드 슬롯은 brief·cardSync·retro·check·grade·wiki·maestro·goalReview·curator와 설계 대화별 designer다. 고정 칸은 `backgroundSlots` 한 목록에서 완료 수거·종료 취소와 합류·교체 대기 조회에 공급하며, curator를 교체에서 기다리지 않는 정책은 별도로 유지한다. Task 슬롯을 쓰지 않으며 역할별 시작 정책은 §12·§20을 따른다. brief는 한 번에 하나, 가장 오래된 미완료 요청부터이며 예약 Goal `theora-briefer`의 stage `brief`, attempt 0을 쓴다. Maestro는 한 번에 하나, stage `maestro`, 대상 Task의 현재 attempt와 그 Task의 n번째 Maestro round를 쓴다.
 
-Tick이 `e.mu` 아래 슬롯 생성·수집을 소유한다. `startBackground`는 메타·슬롯을 공개한 뒤 worker를 시작하고 worker는 완료 값을 보내고 wake할 뿐이다. 완료 수집은 attempt → brief → cardSync → retro → check → grade → wiki → maestro → approved → goalReview → curator → 대화별 designer 순이며 첫 오류에서 멈춘다. 완료 값은 한 번 소비한다. poll이 있는 Goal review는 Task 마무리 확인 실패 시 결과를 되돌려 소유권을 유지한다. `waitBackground`는 받은 완료 값을 채널에 돌려놓아 마지막 수집에 남긴다. 대기 상한 30초 초과 오류는 `read job shutdown exceeded 30s`다.
+Tick이 `e.mu` 아래 슬롯 생성·수집을 소유한다. `startBackground`는 메타·슬롯을 공개한 뒤 worker를 시작하고 worker는 완료 값을 보내고 wake할 뿐이다. 완료 수집은 attempt → brief → cardSync → retro → check → grade → wiki → maestro → goalReview → curator → 대화별 designer 순이며 첫 오류에서 멈춘다. 완료 값은 한 번 소비한다. poll이 있는 Goal review는 Task 마무리 확인 실패 시 결과를 되돌려 소유권을 유지한다. `waitBackground`는 받은 완료 값을 채널에 돌려놓아 마지막 수집에 남긴다. 대기 상한 30초 초과 오류는 `read job shutdown exceeded 30s`다.
 
 Task 명령은 구현자가 직접 실행하며 별도의 승인 요청이나 승인된 명령의 기동은 없다. 비서의 PC 승인과 착륙 확인의 명령 경계는 별도로 유지한다 (§12·§13).
 
 `touch_waits`는 admission 뒤 실제 점유와 시작한 후보를 active로, 시작하지 않은 후보를 waiting으로 나누어 `graph.TouchWaits`로 계산한다. shared·비교 배제도 위 규칙과 같다. run.state에는 바뀔 때만 쓰고 admission이 없던 Tick은 `{}`다. 엔진은 이 표시용 값을 판정 입력으로 읽지 않는다. issue 대기는 scheduler에 없다.
 
-구현 위치: `core/engine/scheduler.go`, `background_jobs.go`, `execution.go`, `approved_run.go`, `run_state.go`, `core/graph/ready.go`.
+구현 위치: `core/engine/scheduler.go`, `background_jobs.go`, `execution.go`, `run_state.go`, `core/graph/ready.go`.
 
 ### 4.6 재기동 reset
 
