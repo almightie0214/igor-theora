@@ -322,7 +322,7 @@ func checkReadOnlyControlColumns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertControlColumns(t, s, "id,auto_start,command_generation")
+	assertControlColumns(t, s, "id,auto_start,command_generation,task_inputs_active")
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}

@@ -223,6 +223,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 
 - AssetRequests — 완료된 Task의 게시 요청 중 미처리 후보가 남은 요청과 후보별 결과만 선택한다. — DESIGN §5.4
 - DecisionRecord — 작성 run과 호출 ID로 결정 사건을 멱등 기록하고 다른 내용은 거부한다 — DESIGN §5.4
+- TaskInputStorage — run 전 Task 입력 저장과 원천 unique를 지원하고, 구 연결·재Open writer의 operator_message 원문과 입력 큐를 잠금 아래 백필·trigger로 원자 연결하며 실패는 함께 rollback하고, 확인된 과거 조율자 처리·구현 전달만 보충하여 미소비 입력을 남긴다. — DESIGN §5.1·§5.3
 
 - WriterWait — 쓰기 Store의 쓰기 transaction은 다른 프로세스가 쓰는 동안 기다렸다 그 commit 뒤 상태로 진행하고, 읽기 전용 조회는 다른 쓰기 중에도 기다리지 않는다. — DESIGN §5
 

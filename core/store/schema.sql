@@ -53,6 +53,19 @@ CREATE TABLE IF NOT EXISTS events (
   at TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('model_request','model_response','tool_call','tool_result','note')),
   payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS task_inputs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('tell','advisor_answer','redirect','human_answer')),
+  body TEXT NOT NULL, created_at TEXT NOT NULL,
+  source_event INTEGER UNIQUE REFERENCES events(seq),
+  source_decision INTEGER REFERENCES events(seq),
+  source_question INTEGER REFERENCES events(seq),
+  source_run INTEGER REFERENCES runs(id),
+  delivered_run INTEGER REFERENCES runs(id),
+  maestro_run INTEGER REFERENCES runs(id),
+  FOREIGN KEY (goal_id, task_id) REFERENCES tasks(goal_id, id));
+CREATE INDEX IF NOT EXISTS task_inputs_task ON task_inputs(goal_id, task_id, id);
 CREATE TABLE IF NOT EXISTS model_usage (
   id TEXT PRIMARY KEY, responses INTEGER NOT NULL, input INTEGER NOT NULL,
   cached INTEGER NOT NULL, output INTEGER NOT NULL);
@@ -99,7 +112,8 @@ CREATE TABLE IF NOT EXISTS judge_usage (
 CREATE TABLE IF NOT EXISTS run_control (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   auto_start INTEGER NOT NULL DEFAULT 0 CHECK (auto_start IN (0,1)),
-  command_generation INTEGER NOT NULL DEFAULT 0 CHECK (command_generation >= 0));
+  command_generation INTEGER NOT NULL DEFAULT 0 CHECK (command_generation >= 0),
+  task_inputs_active INTEGER NOT NULL DEFAULT 0 CHECK (task_inputs_active IN (0,1)));
 CREATE TABLE IF NOT EXISTS design_chats (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   model TEXT NOT NULL DEFAULT '',
