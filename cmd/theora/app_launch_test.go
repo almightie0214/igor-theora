@@ -72,6 +72,7 @@ func TestAppLaunch(t *testing.T) {
 	}
 	t.Run("fixed UI binary header", checkAppBinaryHeader)
 	t.Run("inherited consoles", checkAppInheritedConsole)
+	t.Run("UI command", checkAppConsoleCommand)
 }
 
 type appGitCase struct {
@@ -244,7 +245,9 @@ func newAppLaunchFixture(t *testing.T, tc appLaunchCase) *appLaunchFixture {
 		if project != f.project || binary != f.binary {
 			t.Fatalf("UI target: %s %s", binary, project)
 		}
-		checkAppConsole(t, binary, args, project, log, hidden)
+		if len(hidden) != 1 || !hidden[0] || !reflect.DeepEqual(args, []string{"ui"}) || log != "ui.log" {
+			t.Fatalf("UI launch: %q %s %v", args, log, hidden)
+		}
 		return 10, func() error { t.Error("launcher must not wait for UI exit"); return nil }, nil
 	}
 	f.setWindow(t, tc, &opts)
@@ -381,11 +384,11 @@ func checkAppNotices(t *testing.T, tc appLaunchCase, notices []string, stderr st
 	}
 }
 
-func checkAppConsole(t *testing.T, binary string, args []string, project, log string, hidden []bool) {
-	if len(hidden) != 1 || !hidden[0] || !reflect.DeepEqual(args, []string{"ui"}) || log != "ui.log" {
-		t.Fatalf("UI launch: %q %s %v", args, log, hidden)
-	}
-	cmd, file, err := prepareConsoleCommand(binary, args, project, log, hidden...)
+func checkAppConsoleCommand(t *testing.T) {
+	testHome(t)
+	project := t.TempDir()
+	binary, args, log := filepath.Join(project, "theora.exe"), []string{"ui"}, "ui.log"
+	cmd, file, err := prepareConsoleCommand(binary, args, project, log, true)
 	if err != nil {
 		t.Fatal(err)
 	}
