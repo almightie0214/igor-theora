@@ -4,7 +4,7 @@ import {document,run,flush,dispatch,move,V,mediaChange,eventStream} from './cons
 
 await openAccounts();
 await installSettings();
-run('settingsServer.tools={run_idle_timeout:"30m"}');
+run('settingsServer.tools={run_idle_timeout:"30m"};settingsServer.limits.human_wait="20m"');
 {
  await run('refresh(true)');await flush();
  const notify=async()=>{await eventStream.handlers.tables({data:JSON.stringify({project:run('currentProject()'),tables:['login']})});await flush();};
@@ -114,10 +114,10 @@ console.log('PASS settings behavior: account states/escape, chip matrix, lazy mo
  toggle().click();toggle().click();
  assert.deepEqual(sent(),[],'opening the menu sent an unsent edit');
  await save();
- assert.deepEqual(sent().map(entry=>[entry.path,entry.body]),[['/settings/limits',{max_parallel_tasks:5,compaction_percent:50,run_idle_timeout:'30m'}]]);
+ assert.deepEqual(sent().map(entry=>[entry.path,entry.body]),[['/settings/limits',{max_parallel_tasks:5,compaction_percent:50,run_idle_timeout:'30m',human_wait:'20m'}]]);
  assert.equal(toggle().getAttribute('aria-expanded'),'false');
  assert.equal($('max-parallel-tasks').value,'5','the accepted change left the field');
- run('settingsServer.limits={max_parallel_tasks:5,compaction_percent:50}');
+ run('settingsServer.limits={max_parallel_tasks:5,compaction_percent:50,human_wait:"20m"}');
  await move('/settings/roles');await flush();
  $('models-card').querySelector('[data-action="models-fold"]').click();
  const search=()=>$('models-card').querySelector('[data-models-search]');

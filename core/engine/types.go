@@ -165,7 +165,7 @@ type Limits struct {
 	MaxParallelTasks, MaxAttempts, MaxFixRounds int
 	MaxTotalTokens, NoProgressWindow            int
 	CompactionPercent                           int
-	MaxRunDuration, RunTimeout                  time.Duration
+	MaxRunDuration, RunTimeout, HumanWait       time.Duration
 	ProviderBackoffInitial, ProviderBackoffMax  time.Duration
 }
 
@@ -419,6 +419,7 @@ func validateLimits(l Limits) error {
 		{"MaxFixRounds", int64(l.MaxFixRounds)}, {"MaxTotalTokens", int64(l.MaxTotalTokens)},
 		{"NoProgressWindow", int64(l.NoProgressWindow)},
 		{"MaxRunDuration", int64(l.MaxRunDuration)}, {"RunTimeout", int64(l.RunTimeout)},
+		{"HumanWait", int64(l.HumanWait)},
 		{"ProviderBackoffInitial", int64(l.ProviderBackoffInitial)}, {"ProviderBackoffMax", int64(l.ProviderBackoffMax)},
 	}
 	for _, setting := range settings {
