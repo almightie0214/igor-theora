@@ -312,6 +312,8 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 
 ## cmd/theora
 
+- ConsoleGesturePreferences — 제스처 선호는 기본 ON·네 방향과 명시적 빈 목록을 구분하고, 방향 정규화 뒤 중복·무효 자료형·알 수 없는 동작을 무변경으로 거부하며, 같은 셸 인스턴스와 환경별 저장 키로 OFF·매핑을 유지하고 깨진 읽기·저장 실패를 메모리 적용과 영속 상태의 차이로 드러낸다. — DESIGN §18.4
+
 - EventSummary — 콘솔 로그 요약은 명령 exit·실패·note를 한정된 텍스트로 보여 주고 명령 원문 출력은 요약에 쏟지 않으며 같은 seq의 본문 조회로 연결한다. 잘못된 명령 payload는 명령으로 승격하지 않고 원문을 남긴다. — DESIGN §18.6
 
 - RoleConfiguration — 앞 계정의 읽기·형식 오류가 뒤의 정상 연결 계정을 가리지 않고 연결 확인은 요청 거부·소진을 바꾸지 않으며, 계정 없는 provider 항목을 제외한 뒤 선택 checker·librarian의 꺼짐과 provider별 창·fallback 모델 사슬을 엔진 설정으로 옮기고 모두 제외되면 미설정으로 두되 비교 등록의 계정 없는 arm은 줄이지 않고 검증하며 프로젝트별 checker 계약 출처를 contracts 로그로 알린다. — DESIGN §11.2·§12.1·§12.10
