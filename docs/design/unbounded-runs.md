@@ -74,7 +74,7 @@ advisor의 blocked-reply·drop-question, decide-and-record의 scope-by-decision�
 
 ## 4. PC 전체 Jev 지출
 
-병렬 준비: jev-audit는 독립 루트이며 nullable 감사 열만 준비한다. jev-ledger는 jev-audit와 drop-size-check를 직접 선행으로 둔다. drop-size-check의 switch_on_merge=true 및 실제 엔진 포함 판정 뒤에만 새 표를 추가한다. 그 뒤 jev-spending → limit-settings → jev-warning은 기존 순서다. 예산 제거와 비용 가지가 모두 끝난 뒤 Goal 전체를 리뷰한다. drop-grants도 switch_on_merge=true로 표시하여 파일 삭제가 요구하는 실제 지원 판본 포함을 보장한다. 월 상한 적용은 예산 파일 전체 제거보다 먼저 배포될 수 있으며 기존 $5/명시 0·사용자 비용 확인·실패 정책을 유지한다.
+병렬 준비: jev-audit는 독립 루트이며 nullable 감사 열만 준비한다. jev-ledger는 jev-audit와 drop-size-check를 직접 선행으로 둔다. drop-size-check의 switch_on_merge=true 및 실제 엔진 포함 판정 뒤에만 새 표를 추가한다. jev-spending 뒤 limit-settings와 jev-warning을 각각 직접 이어 병행한다. 두 Task는 같은 비용 계약을 소비하며 warning은 설정 화면/API를 기다리지 않는다. 예산 제거와 비용 가지가 모두 끝난 뒤 Goal 전체를 리뷰한다. drop-grants도 switch_on_merge=true로 표시하여 파일 삭제가 요구하는 실제 지원 판본 포함을 보장한다. 월 상한 적용은 예산 파일 전체 제거보다 먼저 배포될 수 있으며 기존 $5/명시 0·사용자 비용 확인·실패 정책을 유지한다.
 
 ### 4.1 기록 식별과 구 writer 공존
 
@@ -106,6 +106,8 @@ liveJudge snapshot의 실제 전송 경계가 PC admission과 기록을 소유�
 
 ### 5.2 기존 경고 생산자의 교체와 사건 인계
 
+jev-warning은 jev-spending의 월 원장/경고 사건·cap 계약을 직접 기다리고, 기존 telegram-to-push의 journal/키 인계 전체 완료 경계를 유지한다. limit-settings의 화면/API는 이 소비자의 입력이 아니므로 둘은 같은 비용 계약 뒤 병행할 수 있다. UI 종료·합류·마지막 사건 인계와 중복 방지는 아래 의무대로 보존한다.
+
 양수 상한의 90% 이상에서 월 warning을 한 번 기록한다. import·상한을 낮춘 뒤 다음 관찰도 포함하고 반올림 전 금액으로 비교한다. 90% 미만·상한 0·로컬/채팅에는 새 사건을 만들지 않는다. 월 중 상한 변경은 같은 월 사건을 재발행하지 않고 다음 UTC 월만 새 키다.
 
 jev-warning은 **telegram-to-push/goal-review 뒤**에 기존 push_notices.go의 프로젝트 합산 비용 판정 생산자를 홈 warning 소비자로 **교체**하고 notice_watch.go를 그 소비자에 연결한다. 새 비용 생산자를 옆에 추가하지 않는다. 일반 대화 알림·발신 worker·기기 만료/재시도는 그대로 재사용한다. push_notices.go·notice_watch.go·push_state.go와 그 계약 테스트를 이 Task allowed에 명시한다.
@@ -122,8 +124,13 @@ max_attempts 폐지·새 관점 전환은 선행 fresh-attempt 소유이며 이�
 
 운영 DB·홈 설정·자격·바이너리를 개발 명령으로 편집하지 않는다. 역사 events/run/commit은 지우지 않고 과거 blocked를 자동 시작하지 않는다. 외부 청구 대사·응답 없는 전송의 정확한 비용·비등록 자료 수집·원본 DB 복사 동일성·더 오래된 판본으로의 임의 수동 다운그레이드는 제외한다. 선행 G-456 카드 조회 차단·실제 키 미확인은 §1-10과 §5.2의 구현/검토 확인으로 구별하며 다른 도구로 우회 조회하지 않는다.
 
+이번 선행 조정은 사용자 요청에 따라 소비 계약만 남기는 운영 카드 수정이다. 진행 중/완료 Task와 조건부 후보의 범위·권한·완료 검사·checks는 바꾸지 않는다. 변경된 Task는 아래 직접 선행·소비 계약을 따른다.
+
 ## 7. Task
 
+width: tasks 11 chain 6 start 1 review-deps 4
+
+위 width는 등록 카드와 core/graph/width.go의 정의에 따른 로컬 정적 대조이며 save_draft 실행 결과를 주장하지 않는다.
 
 1. **`open-run` — run의 토큰·누적시간 종료를 없앤다** (~230줄) — 읽기: 설계 §0·2·3.1, DESIGN §3·4.9·7.2·7.5·7.6·12.6·12.7·20.3 및 fresh-attempt의 attempt-return·drop-attempt-limit 등록 사양. 부족한 것: 1-1·1-11. 공용 loop·checkpoint·preflight·lane/원인 판정의 활성 종료를 제거하고 비서 승인 대기·압축·정리자 지시도 같은 수명으로 맞춘다. 선행의 실패 판단·새 attempt/모델/대화 정책은 유지한다. 완료 조건 테스트: TestRunLimits·TestAgentLoop·TestCompaction·TestDesignConversation에서 종전 토큰/시간을 넘는 진행·부모 취소/합류·무진전·실제 context 초과·checkpoint 사용량을 검사한다. 검토자는 카드의 세 최종 검토 deps와 §3.1의 방향을 대조하며 새 스케줄러 정책은 만들지 않는다. 허용 경로: core/agent/loop.go, core/agent/compaction_run.go, core/agent/contract_, core/engine/stages.go, core/engine/chat_checkpoint.go, core/engine/contract_, roles/implementer/agent.md, roles/reviewer/agent.md, roles/cause/agent.md, roles/curator/agent.md, docs/core/design/07-agent.md, docs/core/design/12-roles.md, docs/core/design/20-design-chat.md, docs/core/OPERATOR-BRIEF.md, docs/core/TESTS.md. touches: core/agent/loop.go, core/agent/compaction_run.go, core/engine/stages.go, core/engine/chat_checkpoint.go, roles/implementer/agent.md, roles/reviewer/agent.md, roles/cause/agent.md, roles/curator/agent.md, docs/core/design/07-agent.md, docs/core/design/12-roles.md, docs/core/design/20-design-chat.md, docs/core/OPERATOR-BRIEF.md. deps: advisor/goal-review, decide-and-record/goal-review, fresh-attempt/goal-review.
 brief — 이유: 예산 보존을約束한登録작업과 폐지를 병행하면 안 된다. 결과: 세 Goal의 최종 검토 뒤에만 한도를 없앤다. 방법: open-run의 실제 deps로 순서를 정하고 공용 부모 context를 쓴다.
@@ -181,7 +188,9 @@ brief — 이유: 남는 한도가 파일 편집에 숨어 있다. 결과: 화�
 
 규칙: unbounded-runs 설계 §5.1·6·7과 위 DESIGN 절·두 UI 기준을 읽고 같은 Task에서 동기화한다. 새 설정 탭·임의 최대치를 만들지 않는다. 전체 검사는 gate가 한다. DOM은 동작만 검사하고 모양은 착륙 뒤 REVIEW-PROTOCOL §8로 확인한다.
 
-11. **`jev-warning` — 기존 월 경고를 중앙 사건으로 잇는다** (~280줄) — 읽기: 설계 §5.2, DESIGN §3·12.9·18.6·18.9·19.2·19.9·19.10, UI 디자인 표준·UI/UX 원칙. 부족한 것: 1-10. 기존 프로젝트 합산 생산자를 교체하고 옛 월 key/project를 PC warning 키에 영속 별칭 연결한다. 선행의 실제 키 원문/fixture도 제출한다. 완료 조건 테스트: 새 TestJevNotice와 기존 알림/푸시 계약에서 기존 월 경고가 있는/없는 journal·키 집합만 남음·등록 해제 출처·구 UI 종료 전 마지막 사건·전환 중단/재open·별칭/새 행 저장 실패·동시 프로젝트·단가/상한 변경·다음 월·기기 위치를 검사한다. 허용 경로: cmd/theora/judge_notice.go, cmd/theora/judge_notice_test.go, cmd/theora/push_notices.go, cmd/theora/push_notices_test.go, cmd/theora/notice_watch.go, cmd/theora/notice_watch_test.go, cmd/theora/push_state.go, cmd/theora/push_devices.go, cmd/theora/ui_lifecycle.go, cmd/theora/console_events.go, cmd/theora/console_inbox.go, cmd/theora/console_write.go, cmd/theora/console_inbox_contract_test.go, cmd/theora/console_push_test.go, cmd/theora/push_devices_test.go, core/lang/, docs/core/design/12-roles.md, docs/core/design/19-notify.md, docs/core/design/18-console.md, docs/core/TESTS.md. touches: cmd/theora/judge_notice.go, cmd/theora/push_notices.go, cmd/theora/notice_watch.go, cmd/theora/push_state.go, cmd/theora/ui_lifecycle.go, cmd/theora/console_events.go, cmd/theora/console_inbox.go, core/lang/en/notice.json, core/lang/ja/notice.json, core/lang/zh-Hans/notice.json, core/lang/zh-Hant/notice.json, docs/core/design/12-roles.md, docs/core/design/19-notify.md, docs/core/design/18-console.md. 언어 영역은 notice다. deps: limit-settings, telegram-to-push/goal-review.
+11. **`jev-warning` — 기존 월 경고를 중앙 사건으로 잇는다** (~280줄) — 읽기: 설계 §5.2, DESIGN §3·12.9·18.6·18.9·19.2·19.9·19.10, UI 디자인 표준·UI/UX 원칙. 부족한 것: 1-10. 기존 프로젝트 합산 생산자를 교체하고 옛 월 key/project를 PC warning 키에 영속 별칭 연결한다. 선행의 실제 키 원문/fixture도 제출한다. 완료 조건 테스트: 새 TestJevNotice와 기존 알림/푸시 계약에서 기존 월 경고가 있는/없는 journal·키 집합만 남음·등록 해제 출처·구 UI 종료 전 마지막 사건·전환 중단/재open·별칭/새 행 저장 실패·동시 프로젝트·단가/상한 변경·다음 월·기기 위치를 검사한다. 허용 경로: cmd/theora/judge_notice.go, cmd/theora/judge_notice_test.go, cmd/theora/push_notices.go, cmd/theora/push_notices_test.go, cmd/theora/notice_watch.go, cmd/theora/notice_watch_test.go, cmd/theora/push_state.go, cmd/theora/push_devices.go, cmd/theora/ui_lifecycle.go, cmd/theora/console_events.go, cmd/theora/console_inbox.go, cmd/theora/console_write.go, cmd/theora/console_inbox_contract_test.go, cmd/theora/console_push_test.go, cmd/theora/push_devices_test.go, core/lang/, docs/core/design/12-roles.md, docs/core/design/19-notify.md, docs/core/design/18-console.md, docs/core/TESTS.md. touches: cmd/theora/judge_notice.go, cmd/theora/push_notices.go, cmd/theora/notice_watch.go, cmd/theora/push_state.go, cmd/theora/ui_lifecycle.go, cmd/theora/console_events.go, cmd/theora/console_inbox.go, core/lang/en/notice.json, core/lang/ja/notice.json, core/lang/zh-Hans/notice.json, core/lang/zh-Hant/notice.json, docs/core/design/12-roles.md, docs/core/design/19-notify.md, docs/core/design/18-console.md. 언어 영역은 notice다. deps: telegram-to-push/goal-review, jev-spending.
 brief — 이유: 두 비용 생산자와 서로 다른 사건 키는 중복 경고를 만든다. 결과: 같은 월 경고는 전환 전후 한 사건으로 남는다. 방법: 기존 UI journal writer·감시를 중앙 사건 소비자로 바꾸고 옛 키를 잇는다.
 
 규칙: unbounded-runs 설계 §5.2·6·7과 위 DESIGN 절·두 UI 기준을 읽고 같은 Task에서 동기화한다. 선행 제목/제공 사양을 착륙 증거로 쓰지 않고 실제 비용 키 생성 규칙을 재사용한다. 일반 알림·발신 worker를 복제하지 않는다. 전체 검사는 gate가 한다. 영속 별칭/기기 위치를 검사하고 전송 수용과 실제 수신을 구별한다.
+
+선행 소비 계약: jev-spending의 PC 비용 snapshot·월 원장/경고 사건·cap 의미와 telegram-to-push의 완료된 journal/키 인계 계약을 소비한다. 설정 화면/API는 소비하지 않는다. 기존 사건·seq·기기 위치 인계와 UI 종료/합류 의무는 유지한다.
