@@ -76,6 +76,13 @@ CREATE TABLE IF NOT EXISTS quotas (
   plan TEXT NOT NULL DEFAULT '', credits TEXT NOT NULL DEFAULT '',
   windows TEXT NOT NULL DEFAULT '[]', error TEXT NOT NULL DEFAULT '', error_at TEXT,
   credit_state TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS quota_observations (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, account_key TEXT NOT NULL, at TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('merge','replace','error')),
+  windows TEXT NOT NULL DEFAULT '[]', plan TEXT NOT NULL DEFAULT '',
+  credits TEXT NOT NULL DEFAULT '', credit_state TEXT NOT NULL DEFAULT '',
+  error TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS quota_observations_account_at ON quota_observations(account_key,at,seq);
 CREATE TABLE IF NOT EXISTS chat_marks (
   key TEXT PRIMARY KEY, goal_id TEXT, task_id TEXT, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS judge_usage (

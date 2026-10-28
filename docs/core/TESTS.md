@@ -251,6 +251,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - RequestReferences — 대화 요청 압축·치환은 검증된 run만 원자 변경하고 실패 run과 다른 run의 events를 바꾸지 않는다. — DESIGN §5.4·§10.6
 - TaskLogs — 필터·증분·원문 조회는 해당 Task의 run·event만 일관된 snapshot으로 읽고 event 없는 run 머리와 중첩 gate 관계를 잃지 않는다. — DESIGN §5.4·§18.6
 - UsageQueries — Goal·Task·stage·모델·attempt 집계는 캐시·tried와 종료 run의 Refresh 사용량 가산을 구별해 실제 사용량을 합산하고 advisor→lane→부모 구현 사슬에서도 원래 Task의 입력 소유와 Review 비용·Goal/Task 사용량이 일치하며 자식 수는 부모 run 수를 늘리지 않고 사용 기록 없는 예약 Goal을 숨기며, 응답 비용 Add와 판정한 Result는 run에 실제 provider/model별로 누적되고 Result 없는 비용은 follows를 세지 않는다. CacheStats는 input 키가 있는 모델 통계 행만 기간 안 run에서 합산하며 집계 시작도 같은 정의로 기간과 무관하게 구한다. Open은 다른 본문의 캐시 트리거를 원자적으로 교체하고 기존 합은 유지하며 백필 없이 새 응답부터 더한다. — DESIGN §5.4·§8.5·§10.7
+- QuotaHistory — 한도 writer는 최신 값과 실제 incoming 관측·교체·실패 이력을 원자 저장하고, 동일값·동일 시각 순서와 재Open 지속성·부분 병합·창 소멸·마지막 정상 값·빈 헤더를 구별하며, 과거 값의 백필 없이 수집 시작·구간·계정 조건을 조회하고 표 없는 읽기 전용은 미지원으로, 읽기 실패는 오류로 반환한다. — DESIGN §5.1·§5.5·§8.5
 - QuotaStorage — 관측 갱신은 조회 snapshot과 헤더 병합 규칙을 지키며 조회 실패가 마지막 성공 관측을 지우지 않는다. — DESIGN §5.5·§8.5
 - JevAudit — 선택적 중앙 호출 감사는 구 writer의 열린 연결·재Open 쓰기와 열 없는 DB의 읽기 전용 조사를 유지하며 부분·잘못된 값을 거부하고, 동시 Open·실패 rollback·purpose 재구성에서도 원자적 열 보충과 기존 행·id·다음 id를 보존한다. — DESIGN §5.1·§5.2·§5.5·§12.9
 - JudgeUsage — 판정의 요청·토큰·오류를 purpose별로 기록하고 UTC 오늘·월·전체·Goal별 집계를 제공하며, 옛 CHECK의 DB는 open에서 `memory` purpose를 받도록 재구성된다. 출처 붙은 새 행과 출처 없는 옛 행을 함께 읽어 전체·Goal별 TypeSafe 합계를 다른 방식과 구별한다. — DESIGN §5.1·§5.5·§12.9
