@@ -508,10 +508,14 @@ func (e *Engine) unchangedGoalFix(ctx context.Context, a *attemptState) (bool, e
 
 func (e *Engine) goalFixReview(ctx context.Context, a *attemptState) error {
 	a.packet.UnchangedFix = false
+	a.goalAssetText, a.reviewAssetRoot = "", ""
 	value, err := e.taskGoalReview(ctx, a.task)
 	if err != nil || value == nil {
 		return err
 	}
 	a.packet.UnchangedFix = value.Needs == "fix" && a.candidate == a.base
+	if value.Needs == "fix" {
+		return e.goalFixAssets(ctx, a)
+	}
 	return nil
 }
