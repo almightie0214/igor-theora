@@ -57,6 +57,7 @@ function refLabel(dep, t) {
 }
 export function taskHint(task,tasks=[]) {
  if(task.status==='done')return '';
+ if(task.status==='paused'&&task.pause_reason==='answer_wait')return t('답 대기');
  const refs=ids=>ids.map(id=>refLabel(tasks.find(dep=>dep.project===task.project && dep.goal+'/'+dep.id===(id.includes('/')?id:task.goal+'/'+id)),task)||id).join(', ');
  const blocked=(task.blocked_reason||'').replace(/^needs_input: /,'').split('\n')[0];
  if(task.execution) {
@@ -82,6 +83,12 @@ export function detailFacts(task) {
   const hash=task.merged_commit||'', status=taskStatus(task);
   const done=task.status==='done'?`<p class="detail-done muted"><span class="mono" title="${esc(hash)}">Commit ${esc(hash.slice(0,12)||'—')}</span><span> ${esc(t('완료'))} ${timeTag(task.updated_at)}</span></p>`:'';
   return `<div class="detail-title-line"><h2><span data-user class="detail-title" data-detail-read role="button" tabindex="0" aria-expanded="false">${esc(task.title||taskLabel(task))}</span></h2><span data-user class="mono muted">${esc(taskLabel(task,false))}</span></div><div class="detail-meta"><div data-user class="detail-context"><span class="detail-path" title="${esc(contextTitle)}">${context}</span></div><div class="detail-state"><span class="status-tag ${esc(status)}">${esc(statusName(status))}</span><span>${processText(task.attempt,task.round)}</span></div>${done}</div>`;
+}
+export function taskQuestions(task) {
+  if(!task.task_inputs_active)return '';
+  const questions=task.human_questions||[],first=questions[0];
+  const target=first?t('답할 질문 #{0}',first.seq):task.status==='blocked'?t('막힘에 대한 지시'):t('일반 지시');
+  return `<p class="muted">${esc(target)}</p>`+(!first&&task.status==='blocked'?`<p data-user>${esc(task.blocked_reason)}</p>`:'')+questions.map(q=>`<div data-question="${esc(q.seq)}"><strong>${esc(t('질문'))} #${esc(q.seq)}</strong><p data-user>${esc(q.summary)}</p><p data-user>${esc(q.instruction)}</p><p data-user>${esc(q.reason)}</p></div>`).join('');
 }
 export function detailActions(task) {
   return taskExecution(task,true);

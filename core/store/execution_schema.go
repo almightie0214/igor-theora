@@ -246,36 +246,25 @@ func expandTaskStatus(ctx context.Context, conn *sql.Conn) error {
 		}
 	}
 	definition = strings.Replace(definition, match[0], "status IN ("+match[1]+",'paused')", 1)
-	rows, err := conn.QueryContext(ctx, "SELECT sql FROM sqlite_master WHERE tbl_name='tasks' AND type IN ('index','trigger') AND sql IS NOT NULL ORDER BY name")
+	drops, objects, err := tableObjectsSQL(ctx, conn, "tasks")
 	if err != nil {
-		return err
-	}
-	var objects []string
-	for rows.Next() {
-		var statement string
-		if err := rows.Scan(&statement); err != nil {
-			return errors.Join(err, rows.Close())
-		}
-		objects = append(objects, statement)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err
 	}
 	var columns string
 	if err := conn.QueryRowContext(ctx, `SELECT group_concat('"'||replace(name,'"','""')||'"',',') FROM pragma_table_info('tasks')`).Scan(&columns); err != nil {
 		return err
 	}
-	statements := []string{
-		"CREATE TABLE tasks_next " + definition[strings.Index(definition, "("):],
-		"INSERT INTO tasks_next(rowid," + columns + ") SELECT rowid," + columns + " FROM tasks",
+	statements := append(drops,
+		"CREATE TABLE tasks_next "+definition[strings.Index(definition, "("):],
+		"INSERT INTO tasks_next(rowid,"+columns+") SELECT rowid,"+columns+" FROM tasks",
 		"DROP TABLE tasks", "ALTER TABLE tasks_next RENAME TO tasks",
-	}
+	)
 	for _, statement := range append(statements, objects...) {
 		if _, err := conn.ExecContext(ctx, statement); err != nil {
 			return err
 		}
 	}
-	rows, err = conn.QueryContext(ctx, "PRAGMA foreign_key_check")
+	rows, err := conn.QueryContext(ctx, "PRAGMA foreign_key_check")
 	if err != nil {
 		return err
 	}

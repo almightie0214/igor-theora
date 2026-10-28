@@ -1,4 +1,8 @@
 {
+  "답할 질문 #{0}": "Answering question #{0}",
+  "막힘에 대한 지시": "Instruction for the blocked Task",
+  "일반 지시": "General instruction",
+  "답 대기": "Waiting for an answer",
   "이 Goal의 착륙한 변경을 되돌리는 Goal을 등록하고 시작할까요?": "Register and start a Goal to revert this Goal’s landed changes?",
   "되돌림 Goal {0} 시작을 요청했습니다.": "Start requested for revert Goal {0}.",
   "일시정지": "Pause",

@@ -18,14 +18,9 @@ type AnswerWait struct {
 }
 
 func humanQuestionQuery() string {
-	return attributedRunsSQL("r.id,r.attempt,r.stage") + `SELECT q.seq FROM events q
- JOIN attributed_runs child ON child.id=q.run_id AND child.stage='advisor'
- JOIN attributed_runs owner ON owner.goal_id=child.goal_id AND owner.task_id=child.task_id AND owner.attempt=child.attempt
- JOIN tasks t ON t.goal_id=owner.goal_id AND t.id=owner.task_id AND t.attempt=owner.attempt
- WHERE owner.id=? AND owner.stage='implement' AND q.kind='note'
- AND CASE WHEN json_valid(q.payload) THEN json_type(q.payload,'$.human_question') END='object'
- AND NOT EXISTS(SELECT 1 FROM task_inputs i WHERE i.goal_id=t.goal_id AND i.task_id=t.id
- AND i.kind='human_answer' AND i.source_question=q.seq) ORDER BY q.seq LIMIT 1`
+	return humanQuestionsSQL() + `SELECT q.seq FROM human_questions q
+ JOIN attributed_runs owner ON owner.goal_id=q.goal_id AND owner.task_id=q.task_id AND owner.attempt=q.attempt
+ WHERE owner.id=? AND owner.stage='implement' ORDER BY q.seq LIMIT 1`
 }
 
 func (s *Store) HasHumanQuestion(ctx context.Context, runID int64) (bool, error) {

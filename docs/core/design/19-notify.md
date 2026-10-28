@@ -4,9 +4,9 @@
 
 ### 19.1 사람에게 넘긴 일
 
-Task의 질문·막힘을 사람에게 보일지는 `engine.TaskHandedOver` 한 곳에서 판정한다. 대상은 `blocked`이면서 `closed: ` 사유가 아닌 Task이며, 현재 막힘의 run에 대한 `MaestroHandedOver` 결과를 사용한다. 소진되지 않은 사람 대상 escalate와 Maestro 한도 도달이 사람의 일이 된다. 저장된 상담 기록은 이력일 뿐 현재 알림이나 사람 넘김으로 세지 않는다. 콘솔 받은편지함은 막힘 넘김 판정을 쓰고, Maestro 알림은 `store.HumanMaestroNotices`에서 읽는다. 이 원천은 사람 대상(to human 또는 생략)이 아닌 escalate의 Action·Text·To만 비우며 Limit·LimitSeq·RunID는 그대로 둔다. Maestro가 처리하는 중인 막힘을 사람의 일처럼 중복해서 내놓거나, 이전 human escalate가 남은 막힘에서 최신 designer escalate 본문을 사람에게 보내지 않기 위해서다.
+활성 Task 입력의 미답 `human_question`은 조율자 넘김과 무관하게 running·paused에서도 사람에게 보인다. 현재 attempt에 귀속된 질문 seq 순이며 답 입력이 연결되면 빠진다. 기존 blocked 질문·막힘을 사람에게 보일지는 `engine.TaskHandedOver` 한 곳에서 판정한다. 대상은 `blocked`이면서 `closed: ` 사유가 아닌 Task이며, 현재 막힘의 run에 대한 `MaestroHandedOver` 결과를 사용한다. 소진되지 않은 사람 대상 escalate와 Maestro 한도 도달이 사람의 일이 된다. 저장된 상담 기록은 이력일 뿐 현재 알림이나 사람 넘김으로 세지 않는다. 콘솔 받은편지함은 막힘 넘김 판정을 쓰고, Maestro 알림은 `store.HumanMaestroNotices`에서 읽는다. 이 원천은 사람 대상(to human 또는 생략)이 아닌 escalate의 Action·Text·To만 비우며 Limit·LimitSeq·RunID는 그대로 둔다. Maestro가 처리하는 중인 막힘을 사람의 일처럼 중복해서 내놓거나, 이전 human escalate가 남은 막힘에서 최신 designer escalate 본문을 사람에게 보내지 않기 위해서다.
 
-- ❓는 답이 필요한 질문이다. `needs_input: ` 사유에서 질문을 가져온다.
+- 답이 필요한 질문은 advisor 결과의 `human_question` note에서 요약·해야 할 일·사람에게 묻는 이유를 가져온다. 기존 blocked 질문은 `needs_input: ` 사유에서 읽는다.
 - Maestro가 `answer`·`retry`로 스스로 푼 막힘은 사람의 일이 아니므로 받은편지함에 넣지 않는다. 결정 내용은 Task 상세의 Maestro run에서 보고 이의는 UI의 지시(`tell`)로 한다.
 - 🧭 넘김 통지는 사람 대상 `escalate`·한도 도달이다. 콘솔은 현재 넘김 판정이 참일 때만 표시하며, 닫힌 Goal의 Task 알림은 제외한다.
 - 등록 준비 설계는 Task 넘김과 별개로 사람이 등록을 선택할 일이다. `DesignReady`가 판정한 현재 PASS 판본만 콘솔에 보인다.
@@ -17,7 +17,7 @@ Task의 질문·막힘을 사람에게 보일지는 `engine.TaskHandedOver` 한 
 
 콘솔은 모든 등록 프로젝트의 `inbox`를 합쳐 보드 필터와 무관하게 보인다. 출처별 SSE base와 rows에는 시작 프로젝트뿐 아니라 외부 프로젝트의 inbox도 실으며, 행의 `project`·`project_name`으로 출처와 이름을 보인다. 같은 Goal·Task·대화 id나 사건 key가 프로젝트마다 반복될 수 있으므로 브라우저의 항목·포커스·임시 숨김 키는 `(project,key)`다. 처리·등록·대화 이동은 행의 출처로 가고, Task 상태 조회도 그 출처의 행만 사용한다.
 
-snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro 넘김·한도(`maestro`), 자가개선(`retro`), 등록 준비 설계(`design_ready`), 비서 분석(`handover`), 엔진 정지(`engine_stopped`), 인증 중단(`auth_paused`), 전송 실패(`push_failed`), 착륙 확인(`landing_check`)과 반복 재기동 실패(`restart_failing`)·정상화(`restart_steady`) 행이 들어간다. 저장된 Task 명령 승인 기록은 승인 행이 아니며 연결된 과거 넘김도 현재 사람 대기로 표시하지 않는다. 다른 사람 넘김이나 한도 때문에 Task가 대기 중이어도 사람용 Maestro 알림에서 그 요청의 본문은 비우고 독립적인 한도는 유지한다. 행은 종류에 따라 `kind`, `id`, `goal`, `task`, `seq`, `task_title`, `title`, `text`, `at`, `url`, `run`, `limit_seq`, `key`를 가진다. 대화로 이동하는 행은 `chat`을 가진다.
+snapshot의 `inbox`에는 사람 질문(`human_question`)과 기존 질문(`needs_input`), 막힘(`blocked`), Maestro 넘김·한도(`maestro`), 자가개선(`retro`), 등록 준비 설계(`design_ready`), 비서 분석(`handover`), 엔진 정지(`engine_stopped`), 인증 중단(`auth_paused`), 전송 실패(`push_failed`), 착륙 확인(`landing_check`)과 반복 재기동 실패(`restart_failing`)·정상화(`restart_steady`) 행이 들어간다. 저장된 Task 명령 승인 기록은 승인 행이 아니며 연결된 과거 넘김도 현재 사람 대기로 표시하지 않는다. 다른 사람 넘김이나 한도 때문에 Task가 대기 중이어도 사람용 Maestro 알림에서 그 요청의 본문은 비우고 독립적인 한도는 유지한다. 행은 종류에 따라 `kind`, `id`, `goal`, `task`, `seq`, `task_title`, `title`, `text`, `at`, `url`, `run`, `limit_seq`, `key`를 가진다. 대화로 이동하는 행은 `chat`을 가진다.
 
 종은 받은편지함을 열고 닫으며 개수는 보이는 행 수다. 개수 글자는 계속 갱신하되 0이면 숫자 배지를 숨기고, 양수이면 다시 보인다. 받은편지함과 종 밖을 누르면 닫히고 그 클릭의 원래 동작은 그대로 일어난다. Esc로 닫으면 포커스는 종으로 돌아간다. 열린 열 필터·메뉴·대화상자가 Esc를 먼저 소비하며, 받은편지함이 닫혀 있을 때 Esc는 포커스를 옮기지 않는다. 안쪽을 눌러도 닫히지 않지만 자가개선 카드의 상담 시작 창 열기와 등록 준비 설계의 대화 이동은 아래 규칙대로 닫는다. 종의 `aria-expanded`는 모든 여닫기 경로에서 열림 상태를 따른다. 여닫기는 한 함수에서 `hidden`과 `aria-expanded`를 함께 바꾸어 화면과 보조기기의 상태가 어긋나지 않게 한다.
 
@@ -25,7 +25,7 @@ snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro 넘�
 
 | 행 | 동작 |
 | --- | --- |
-| Task 질문·막힘·Maestro 넘김 | Task 상세로 이동한다. 예산 부족 막힘에는 예산 승인 동작도 붙는다. |
+| Task 질문·막힘·Maestro 넘김 | 해당 출처의 Task 상세로 이동한다. 사람 질문은 본문·해야 할 일·이유를 자르지 않고 보이며, 상세의 기존 작성란으로 tell 답을 보낸다. 질문이 여럿이면 가장 작은 seq가 연결 대상이다. 별도 입력란이나 전용 대화를 만들지 않는다. 예산 부족 막힘에는 예산 승인 동작도 붙는다. |
 | 인증 중단 | 계정 설정으로 이동한다. |
 | 반복 재기동 실패·정상화 | `restart-failing:<시작 시각>` 키로 실패 횟수·종료 코드·stderr 첫 줄을 보인다. 정상화되면 실패 행이 빠지고 `restart-steady:<시각>` 키의 정상화 행을 보이며 Task 실행 상태는 바꾸지 않는다. |
 | 자가개선 | 카드 전체가 받은편지함을 닫고 모델·추론 선택 창을 여는 버튼이다. `설계 시작`으로 확정해야 상담을 전송한다. |
@@ -47,6 +47,8 @@ snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro 넘�
 `설계 시작`은 현재 snapshot에서 같은 출처·종류 retro·id의 카드를 다시 찾는다. 없으면 `카드가 더 이상 열려 있지 않습니다.`를 보이고 보내지 않는다. 있으면 카드의 출처로 `POST /design/send`를 보내 chat 0을 열고, 성공하면 창을 닫고 같은 출처의 `/design/<chat>`으로 이동한다. 본문은 `retro 카드 <id>를 상담하자`이고 `<id>.md` 첨부(`text/plain`, 카드 원문)에 선택한 `model:{provider,model,effort}`를 더한다. 초기 모델을 그대로 둔 경우 비어 있지 않은 초기 `service_tier`도 보내지만 모델을 바꾸면 싣지 않으며 `context_tokens`는 보내지 않는다. Fast 선택은 대화 안에서 한다. 전송 중에는 선택과 두 버튼을 비활성으로 하고 Esc도 막아 중복 전송을 방지한다. 실패하면 창·선택·주소를 유지하고 응답 오류(없으면 `설계 상담을 열지 못했습니다.`)를 보이며 다시 시작할 수 있게 한다. 구조 검토는 착륙 카드가 아니라 retro 카드로 다룬다(§12.8).
 
 ### 19.3 감추기의 사건 키와 저장
+
+사람 질문 행은 `question_seq`와 `instruction`·`reason`, 원천 `run`·시각을 가지며 `human-question:<질문 seq>`를 사건 key로 쓴다. 숨김은 미답 여부나 Task 상태를 바꾸지 않고 상세에는 질문이 남는다. 같은 seq도 출처별로 구별하므로 다른 프로젝트의 동명 Task에 답하거나 숨기지 않는다.
 
 키가 이미 있는 행은 그대로 쓴다. 대표적으로 엔진 정지는 `engine-stopped:<stopped_at>`, 착륙 확인은 `landing-check:<goal>:<run>`이다. 착륙 확인의 수정 Goal 등록 여부나 표시 언어가 바뀌어도 같은 run은 같은 키를 유지한다. 나머지는 `kind·id·goal·task·run·text·발생값`을 NUL로 이어 sha256 앞 8바이트를 16자리 hex로 만든다.
 
