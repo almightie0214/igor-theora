@@ -45,31 +45,35 @@ func (e *Engine) checkGoalReviews(ctx context.Context, ready []graph.TaskRef) ([
 			out = append(out, r)
 			continue
 		}
-		run, err := e.deps.Store.LastRun(ctx, r, "goal_review")
-		if err != nil && !errors.Is(err, store.ErrRunNotFound) {
-			return nil, err
-		}
-		if e.goalReview != nil && e.goalReview.runID == run.ID {
-			continue // Do not dispatch a fix or restart before this worker joins.
-		}
-		if err == nil && run.Status == "succeeded" && run.Result != "" {
-			fix, err := e.applyGoalReview(ctx, r, run)
-			if err != nil {
-				return nil, err
-			}
-			if fix {
-				out = append(out, r)
-			}
+		if e.pendingSwitch() {
 			continue
 		}
-		if err == nil && run.Status == "running" {
-			continue
-		}
-		if err := e.startGoalReview(ctx, r); err != nil {
+		fix, err := e.checkGoalReview(ctx, r)
+		if err != nil {
 			return nil, err
+		}
+		if fix {
+			out = append(out, r)
 		}
 	}
 	return out, nil
+}
+
+func (e *Engine) checkGoalReview(ctx context.Context, r graph.TaskRef) (bool, error) {
+	run, err := e.deps.Store.LastRun(ctx, r, "goal_review")
+	if err != nil && !errors.Is(err, store.ErrRunNotFound) {
+		return false, err
+	}
+	if e.goalReview != nil && e.goalReview.runID == run.ID {
+		return false, nil // Do not dispatch a fix or restart before this worker joins.
+	}
+	if err == nil && run.Status == "succeeded" && run.Result != "" {
+		return e.applyGoalReview(ctx, r, run)
+	}
+	if err == nil && run.Status == "running" {
+		return false, nil
+	}
+	return false, e.startGoalReview(ctx, r)
 }
 
 func (e *Engine) applyGoalReview(ctx context.Context, r graph.TaskRef, run store.Run) (bool, error) {
@@ -113,7 +117,7 @@ func (e *Engine) completeGoalReview(ctx context.Context, r graph.TaskRef) error 
 }
 
 func (e *Engine) startGoalReview(ctx context.Context, r graph.TaskRef) error {
-	if e.goalReview != nil || !e.canStart() || !e.ctl.allows(r) {
+	if e.pendingSwitch() || e.goalReview != nil || !e.canStart() || !e.ctl.allows(r) {
 		return nil
 	}
 	goal, err := e.deps.Store.Goal(ctx, r.GoalID)

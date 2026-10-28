@@ -52,9 +52,6 @@ func (e *Engine) Tick(ctx context.Context) (err error) {
 
 // Called under mu after startup, stop requests and completed work have been collected.
 func (e *Engine) schedule(ctx context.Context) error {
-	if err := e.startCardSync(ctx); err != nil {
-		return err
-	}
 	if err := e.readControl(ctx); err != nil {
 		return err
 	}
@@ -71,9 +68,12 @@ func (e *Engine) schedule(ctx context.Context) error {
 	if err := e.checkCurator(ctx); err != nil {
 		return err
 	}
-	if e.switching != nil || (e.deps.Switch != nil && e.deps.Switch.Pending()) {
-		// Design turns are user-facing; the switch waits for them via readWorkersActive.
-		return e.startDesigner(ctx)
+	if e.pendingSwitch() {
+		if err := e.startDesigner(ctx); err != nil {
+			return err
+		}
+	} else if err := e.startCardSync(ctx); err != nil {
+		return err
 	}
 	return e.admit(ctx)
 }
@@ -112,6 +112,10 @@ func (e *Engine) admit(ctx context.Context) error {
 		return err
 	}
 	candidates, occupied = e.controlCandidates(ready, running)
+	candidates, err = e.switchCandidates(ctx, candidates)
+	if err != nil {
+		return err
+	}
 	limits = e.settings().Limits
 	limit := limits.MaxParallelTasks
 	if e.deps.Slots != nil {
@@ -131,6 +135,9 @@ func (e *Engine) startAncillary(ctx context.Context) error {
 		return err
 	}
 	for _, start := range []func(context.Context) error{e.startRetro, e.startCheck, e.startGrade, e.startWiki, e.startMaestro} {
+		if e.pendingSwitch() {
+			return nil
+		}
 		if err := start(ctx); err != nil {
 			return err
 		}
@@ -299,12 +306,18 @@ func (e *Engine) startEligible(ctx context.Context, r graph.TaskRef, selection b
 }
 
 func (e *Engine) startTask(ctx context.Context, task graph.Task) error {
+	if e.pendingSwitch() && task.ID == "goal-review" {
+		return nil
+	}
 	if task.Status == graph.Paused {
 		return e.startPaused(ctx, task)
 	}
 	key := taskKey{task.GoalID, task.ID}
 	if task.Status == graph.Running {
 		a := e.continued[key]
+		if e.pendingSwitch() && !implementEntry(a) {
+			return nil
+		}
 		delete(e.continued, key)
 		a.task = task
 		e.launch(ctx, task, a)
@@ -315,27 +328,12 @@ func (e *Engine) startTask(ctx context.Context, task graph.Task) error {
 
 func (e *Engine) startReady(ctx context.Context, task graph.Task) error {
 	r := ref(task)
-	prior, err := e.pendingMerge(ctx, task)
+	prior, err := e.readyEntry(ctx, task)
 	if err != nil {
 		return err
 	}
-	if prior == nil {
-		prior, err = e.grantedLinesEntry(ctx, task)
-		if err != nil {
-			return err
-		}
-	}
-	if prior == nil {
-		prior, err = e.answeredImplement(ctx, task)
-		if err != nil {
-			return err
-		}
-	}
-	if prior == nil {
-		prior, err = e.providerEntry(ctx, task)
-		if err != nil {
-			return err
-		}
+	if e.pendingSwitch() && !implementEntry(prior) {
+		return nil
 	}
 	if err := e.transition(ctx, task, graph.Event{Kind: graph.AttemptStarted}); err != nil {
 		return err

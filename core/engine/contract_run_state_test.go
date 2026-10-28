@@ -116,9 +116,7 @@ func caseRebuildHostSource(t *testing.T) {
 				s.pending = true
 				f.e.startAfter = time.Time{}
 				f.tick()
-				if len(f.e.active) != 0 {
-					t.Fatal("non-source admitted while host switch pending")
-				}
+				checkPendingImplementation(t, f)
 				return
 			}
 			awaitBuild(f, f.e.building)
@@ -127,14 +125,22 @@ func caseRebuildHostSource(t *testing.T) {
 				t.Fatalf("host did not receive ready head: %+v", s)
 			}
 			f.e.startAfter = time.Time{}
-			f.clock.advance(rebuildWaitCap)
+			f.clock.advance(4 * time.Minute)
 			f.tick()
-			if len(s.heads) != 1 || f.e.switching != nil || len(f.e.active) != 0 {
-				t.Fatal("project owns host switch deadline")
+			checkPendingImplementation(t, f)
+			if len(s.heads) != 1 || f.e.switching != nil {
+				t.Fatal("source did not leave the host in charge while implementing")
 			}
 		})
 	}
 	t.Run("ended engines", caseRebuildHostClosed)
+}
+
+func checkPendingImplementation(t *testing.T, f *fixture) {
+	awaitHeld(f, "t1", "implement")
+	if len(runsAt(f.runs("t1"), "prepare")) != 1 || len(runsAt(f.runs("t1"), "capture")) != 0 {
+		t.Fatal("did not prepare and hold implementation", f.runs("t1"))
+	}
 }
 
 func caseRebuildHostClosed(t *testing.T) {
@@ -164,7 +170,7 @@ func caseRebuildHostClosed(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.e.LockSwitch()
-			safe, err := f.e.CanSwitch(f.ctx, false)
+			safe, err := f.e.CanSwitch(f.ctx)
 			job := f.e.building
 			f.e.UnlockSwitch()
 			if job != nil {
@@ -200,7 +206,7 @@ func caseRebuildHostSafety(t *testing.T) {
 	awaitSignal(t, f.waitCtx, g.entered)
 	s.pending = true
 	f.e.LockSwitch()
-	safe, err := f.e.CanSwitch(f.ctx, false)
+	safe, err := f.e.CanSwitch(f.ctx)
 	f.e.UnlockSwitch()
 	if err != nil || safe || requestCtx.Err() != nil {
 		t.Fatalf("unsafe switch cancelled work: safe=%t error=%v request=%v", safe, err, requestCtx.Err())
@@ -216,7 +222,7 @@ func caseRebuildHostSafety(t *testing.T) {
 		return j.held && j.last.stage == "merge"
 	})
 	f.e.LockSwitch()
-	safe, err = f.e.CanSwitch(f.ctx, false)
+	safe, err = f.e.CanSwitch(f.ctx)
 	if err == nil && safe {
 		f.e.CancelSwitch()
 	}

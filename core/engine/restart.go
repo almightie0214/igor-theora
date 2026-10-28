@@ -13,6 +13,52 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func implementEntry(a *attemptState) bool {
+	return a == nil || a.entry == "" || a.entry == "implement"
+}
+
+func (e *Engine) readyEntry(ctx context.Context, task graph.Task) (*attemptState, error) {
+	for _, entry := range []func(context.Context, graph.Task) (*attemptState, error){e.pendingMerge, e.grantedLinesEntry, e.answeredImplement, e.providerEntry} {
+		prior, err := entry(ctx, task)
+		if err != nil || prior != nil {
+			return prior, err
+		}
+	}
+	return nil, nil
+}
+
+// Filter before allocating slots so a deferred gate cannot displace a fresh implementation.
+func (e *Engine) switchCandidates(ctx context.Context, candidates []graph.TaskRef) ([]graph.TaskRef, error) {
+	if !e.pendingSwitch() {
+		return candidates, nil
+	}
+	var out []graph.TaskRef
+	for _, r := range candidates {
+		if r.ID == "goal-review" {
+			continue
+		}
+		task, err := e.deps.Store.Task(ctx, r)
+		if err != nil {
+			return nil, err
+		}
+		prior := e.continued[taskKey{r.GoalID, r.ID}]
+		if prior == nil {
+			if task.Status == graph.Paused {
+				prior, err = e.restartAttempt(ctx, task)
+			} else {
+				prior, err = e.readyEntry(ctx, task)
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+		if implementEntry(prior) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
 func stageContinuation(data []byte, id int64) ([]byte, error) {
 	var value map[string]json.RawMessage
 	if err := json.Unmarshal(data, &value); err != nil {

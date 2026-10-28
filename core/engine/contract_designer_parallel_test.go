@@ -22,7 +22,7 @@ func caseDesignerStopOnlyThatChat(t *testing.T) {
 func checkParallelDesigners(t *testing.T, stop bool) {
 	f, turns, releases, cancelled := newParallelDesigns(t)
 	runs, err := f.db.Runs(f.ctx, designRef(), nil)
-	if err != nil || len(runs) != 2 || len(f.e.designers) != 2 || !f.e.readWorkersActive() {
+	if err != nil || len(runs) != 2 || len(f.e.designers) != 2 || f.e.readWorkersActive() {
 		t.Fatal(runs, err)
 	}
 	for i, turn := range turns {
