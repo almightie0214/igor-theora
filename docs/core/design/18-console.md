@@ -39,6 +39,8 @@ Push GET·POST와 VAPID의 앱 origin은 공통 Host·Funnel 검사 뒤 포트 �
 
 출처별 조회는 읽기 전용 연결을 사용하여 DB를 만들거나 스키마를 적용하지 않는다. 수용 검사는 §5.2의 대화 목록·턴 조회와 같은 SQL 상수로 필요한 열을 확인하며, `choice_closed_at` 등 조회 열이 없는 출처는 조회 불가로 제외한다. 읽을 수 없는 출처는 오류로 남기고 나머지를 제공하며 `partial`·`registry_error`로 일부 결과임을 알린다. 시작 프로젝트는 registry 읽기가 실패해도 목록에 남는다. 상세·로그의 `project` query는 한 번만 받고, 분리한 뒤 나머지를 리소스의 엄격한 parser로 넘긴다. 출처가 없는 상세 링크는 시작 프로젝트를 뜻한다.
 
+`/api/usage?mode=analysis`는 같은 출처 resolver와 읽기 전용 경계로 출처를 직렬 조회한다. 출처마다 `UsageRollups`를 한 번 호출하여 total·rows·series·facets를 같은 읽기 transaction과 event 상한에서 얻고, 응답에는 출처 ID·이름·접두·시작 프로젝트 여부와 조회 시각·상한·오류를 남긴다. 출처별 시각이 다를 수 있으므로 전체 프로젝트의 원자 snapshot이라고 해석하지 않는다. 프로젝트 필터를 적용하더라도 자기 필터를 제외한 project facets를 계산할 수 있도록 모든 출처를 조회한다. 등록 목록·홈·개별 출처의 읽기 오류는 부분 결과와 별도 오류로 전달하며 내부 경로가 든 원문 오류를 분석 응답에 싣지 않는다. project·출처 포함 Goal·Task 조건에 관련된 출처를 모두 읽지 못한 경우는 `available=false`와 null 합계·coverage로 나타내어 정상 조회의 0건과 구별한다. 등록 목록 읽기가 실패해 선택 출처의 존재를 확인하지 못한 경우도 사라진 선택의 0건으로 단정하지 않는다.
+
 공용 `consoleTasks`는 `ConsoleTasks`가 같은 SELECT에서 읽은 lifecycle 상태와 `UpdatedAt`만 결합하며 독립 시각 조회를 하지 않는다. 같은 Task 집합에서 Goal의 전체 상태·개수와 이력 요약을 만들고, 프로젝트·시작 프로젝트 이력의 자식 행·Task별 보기·상세·보드에도 각 Task의 같은 상태/시각 쌍을 전한다. 표시용 run 상태 덧씌우기는 이 lifecycle 연결을 바꾸지 않는다. 다른 run·event·등록 목록까지 하나의 snapshot으로 묶지는 않으며 실행 제어의 기존 세대 검사는 별개다.
 
 받은편지함의 첫 모델 순환 안내는 저장된 `model_cycle` note만 읽어 `kind=model_cycle`, `key=model-cycle:<원천 events.seq>`로 전달한다. 출처·Task·발생 시각과 과거형 정보 안내를 보이고 해당 출처의 Task 작업 기록으로 이동하며, 답·승인·예산 동작을 붙이지 않는다. 완료 뒤에도 사건은 남고 숨김·재시작·언어·제목 변경은 같은 key를 유지한다. 이 조회가 모델을 회전하거나 첫 순환 사건을 생산하지 않는다 (§19.2–§19.3).
@@ -280,6 +282,10 @@ Goal별의 ID(논리 키 `goal`)·제목·시도·완료 머리와 Task별의 Go
 
 project/provider/account/model/goal/task/stage/attempt/round/effort/tier/request_kind/status는 반복 선택을 받으며 같은 키 OR·다른 키 AND다. 키 부재는 전체, `null` 값은 미기록, 단독 `project=all`은 프로젝트 조건 없음이다. `all`과 다른 프로젝트 선택을 섞지 않는다. 프로젝트는 resolver가 생성하는 소문자 64자리 hex 출처 ID이며 경로·표시 이름은 받지 않는다. Goal·Task는 각각 출처/Goal·출처/Goal/Task이고 작업 ID는 등록 slug 문법을 따른다. 구조가 유효한 선택은 현재 목록에서 사라졌어도 버리거나 전체로 바꾸지 않는다. attempt/round는 양의 십진 정수이고 앞의 0은 정규화한다. provider는 지원 provider 식별자, stage는 저장된 run 단계, request_kind는 response/refresh/tried, status는 completed/incomplete/failed, effort는 none/minimal/low/medium/high/xhigh/max다. account/model/tier는 열린 기록 식별자이므로 현재 계정·모델·catalog 목록으로 제한하지 않는다. 관측 창은 `window_account`와 `window_label`을 함께 단일 값으로 선택하고 label은 표시 번역이나 trim 없이 원문을 유지한다. 창 선택은 토큰 필터와 별개다.
 
+분석 API는 검증한 조건과 출처별 집계를 합쳐 total·rows·series·facets·coverage를 제공한다. 같은 그룹·버킷·facet 키는 합과 횟수만 병합한 뒤 비율을 계산하며, 비율끼리 평균 내지 않는다. 조건에 맞는 기록이 없거나 선택한 프로젝트가 등록 목록에서 사라졌으면 해당 선택을 유지한 정상 0건이다. 출처 읽기 실패로 관측하지 못한 자료와는 다르다.
+
+현재 계정 한도와 관측 이력은 홈 DB를 한 번 열어 각각 한 번 읽으며 프로젝트 수만큼 중복 합산하지 않는다. 현재 한도는 선택 기간의 토큰과 별개인 계정 전체의 최신 관측이며, 프로젝트·작업·모델 토큰 조건으로 축소하거나 작업별 인과 비용으로 해석하지 않는다. 관측 이력은 지정 기간과 원문 계정/창 선택을 위한 자료와 `collected_since`·`history_available`을 전달한다. 홈 DB 부재와 이력 표 없는 읽기 전용 DB는 미수집/미지원으로, 홈 읽기 실패는 오류로 구별하며 GET에서 DB·schema를 만들거나 과거 이력을 채우지 않는다. 한도·이력 읽기는 provider 요청·로그인·설정 쓰기를 하지 않는다. 기존 scalar API·텍스트 사용량은 유지한다. Jev 자료는 기존 scalar `/api/usage?by=...`에서 시작 프로젝트의 UTC 오늘·이번 달·전체 범위와 외부 콘솔 링크를 계속 제공하며 분석 응답에는 합치지 않는다. 따라서 분석의 기간·계정·모델 조건이 Jev에도 적용된 것처럼 해석하지 않는다.
+
 분석 지표의 기록 토큰 합과 확인 토큰 합·수치별 확인/미제공/미확인/자료 이상 횟수는 구별한다. 히트는 같은 유효 Input·CachedInput 쌍의 합 비율과 hit_n/hit_m, 평균 재사용은 각 본 응답의 상한 적용 후 반올림 전 비율 합/계산 가능 횟수 및 N/M이다. 미제공/미확인 cached 요청의 Input만 히트 분모에 더하지 않으며 유효 캐시 읽기 0은 포함한다. 그룹·시간 버킷 병합도 비율 평균이 아니라 합·횟수 병합이다. 저장된 직전 입력만 사용하고 필터에서 이전 요청을 재탐색하지 않는다. Refresh·Tried는 전체 M과 기록 토큰에 포함하되 재사용 N에는 넣지 않는다. 입력 구성·소모 분석용 Input+Output은 각각 필요한 확인 쌍의 범위에서만 정확한 값이며 쓰기를 비캐시 위에 중복 적층하지 않는다. 계산 가능 수가 0이면 정상 0%로 해석하지 않는다. 이 집계는 선택된 Theora 기록의 관측이며 계정 전체 한도나 작업별 인과 비용을 뜻하지 않는다.
 
 네 표는 §18.4의 공통 틀로 colgroup·모든 머리의 세 상태 정렬·이웃 경계 손잡이를 제공한다. 기본은 응답 순서이고 Jev는 오늘→이번 달→전체다. 정렬한 패널에 Goal이 추가되어 다시 그려져도 정렬과 `aria-sort`가 남으며 세 번째 누름은 새 응답 순서로 돌아간다. 진행은 완료 비율, 사용량·개수·추정 비용은 서식 없는 `data-sort-value`로 비교하여 천 단위 구분과 진행 막대가 숫자 순서를 바꾸지 않는다. 프로젝트·패널 Goal·Jev의 고정 열 폭은 각각 `theora.table.projects`·`theora.table.project-goals`·`theora.table.jev-usage`에 저장한다. 사용량은 첫 열·실패·Jev 등 열 구성별로 폭을 페이지 메모리에만 두어 보기 전환으로 다른 구성의 폭을 덮지 않는다. 남는 폭은 프로젝트의 경로, 패널의 Goal, 사용량의 첫 열, Jev의 기간이 받는다. colgroup만 폭을 소유하며 §18.4의 머리 폭을 지키는 맞춤을 따르고, 사용자 폭은 영역이 좁아져도 줄이지 않아 넘치면 표 영역 안에서 가로 스크롤한다. 칸 내용·링크·버튼의 대상은 정렬과 관계없이 유지하며 열 필터는 두지 않는다.
@@ -398,7 +404,7 @@ API가 사람에게 돌려주는 오류·안내 문구는 응답을 만들 때 �
 
 다음 표의 project는 등록된 출처 ID다. query 중복·미지 인자를 허용하는 것으로 해석하지 않는다. 출처별 보드·완료 query는 `project,q`, 완료에만 `page,view,sort,dir`를 받으며 page는 양수, view는 `goals|tasks`, sort는 `goal|task|attempt|completed`, dir은 `asc|desc`다.
 
-응답 기록 분석의 query 계약은 `mode,from,to,zone,bucket,by,window_account,window_label`과 §18.8의 반복 필터만 허용한다. 반복 필터 외 인자의 중복, 미지 키, 명시적 빈 값·공백뿐인 필터, 잘못된 percent encoding·세미콜론 구분자·UTF-8·제어 문자, 유효하지 않은 시각·시간대·정수·enum·출처 키는 `consoleInputError`(400)다. 유효한 앞부분만 파싱한 부분 query를 사용하거나 잘못된 값을 기본값/전체 조건으로 바꾸지 않는다. 기존 scalar 사용량 경로의 `by=goal|stage|model` 계약은 별개로 유지한다.
+응답 기록 분석의 query 계약은 `mode,from,to,zone,bucket,by,window_account,window_label`과 §18.8의 반복 필터만 허용한다. 반복 필터 외 인자의 중복, 미지 키, 명시적 빈 값·공백뿐인 필터, 잘못된 percent encoding·세미콜론 구분자·UTF-8·제어 문자, 유효하지 않은 시각·시간대·정수·enum·출처 키는 `consoleInputError`(400)다. 유효한 앞부분만 파싱한 부분 query를 사용하거나 잘못된 값을 기본값/전체 조건으로 바꾸지 않는다. `/api/usage`에 mode 키가 있으면 이 엄격한 분석 parser로 검증하므로 빈 값·잘못된 mode도 scalar로 우회하지 않는다. mode가 없는 기존 scalar 사용량 경로의 `by=goal|stage|model` 계약은 별개로 유지한다.
 
 #### 화면·읽기
 
@@ -432,7 +438,8 @@ API가 사람에게 돌려주는 오류·안내 문구는 응답을 만들 때 �
 | `/api/settings/models`, `/api/mcp` | 후보와 provider별 상태, 비밀을 가린 MCP 서버 목록. |
 | `/api/push[?device=<id>]`, `/api/notices?device=<id>&after=<seq>` | 해당 origin의 자기 구독 상태·공개 키 또는 해당 기기 대상 journal과 조회 끝 번호. 입력·응답·격리는 §19.10. |
 | `/api/settings/cache` | 인자 없이 최근 7일의 모델 통계 행별 `provider,model,counts,effect`와 `days:7,since`. 효과는 §18.9의 Claude만의 입력 토큰 환산 %이며 다른 provider나 계산할 수 없는 행은 null이다. query 인자는 store 조회 전에 400이다. 집계 시작은 기간 밖도 포함한 가장 이른 모델 통계 run의 시작이며 모델 통계가 없을 때만 null이다. |
-| `/api/usage?by=goal\|stage\|model` | 해당 사용량 rows·total과 Jev 자료. |
+| `/api/usage?by=goal\|stage\|model` | mode가 없는 기존 scalar 사용량 rows·total과 별도 Jev 자료. |
+| `/api/usage?mode=analysis` | 검증·정규화한 filters, total·rows·series·자기 필터 제외 facets, 지표별 coverage, 홈 quotas·observations·collected_since·이력 지원/홈 가용성, sources·partial·errors·조회 시각을 반환한다. sources는 출처별 시각·event 상한과 오류를 제공한다. 관련 출처 전체 읽기 실패의 합계·coverage는 null이며 정상 0건과 구별한다. 토큰의 기록값/확인값·상태별 횟수와 히트 분자/분모·계산 가능 횟수, 재사용 비율 합/횟수를 유지하고 계산 가능 수가 0인 비율은 null이다. Items·프롬프트·자격을 질의하거나 응답에 싣지 않으며 GET은 저장 자료만 읽는다(§18.3·§18.8). |
 | `/api/compare`, `/api/compare/report/<id>`, `/api/compare/candidates` | 비교 목록·보고서·후보. 후보는 q·page로 검색하며 50개씩 제공한다. |
 | `/status[/<goal>]`, `/log/<goal>/<task>`, `/usage[/<by>]` | CLI와 같은 텍스트 출력. log는 project 출처를 지원한다. `/usage`는 HTML Accept일 때 사용량 화면이다. |
 | `/api/design`, `/api/design/*` | 모든 종류의 대화 목록·턴·stream·첨부. 상세는 chat의 mode·folders·checkpoint 유무, drafts(id·title·revision·goal_id·body), turns의 asks·blocked·undo를 포함한다. 목록 행·상세 chat·stream terminal chat에는 §20.1의 작업 중 판정 `running` bool을 싣는다. 목록은 대화별 `unread_answers`·`unread_errors`, 턴은 `unread`와 닫힌 카드의 `choice_closed_at`을 싣는다. `/api/assistant`는 404다. 나머지 필드·검증은 §20. |

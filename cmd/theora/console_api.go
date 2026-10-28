@@ -327,7 +327,7 @@ func consoleListedAPI(r *http.Request, s *store.Store, project string) (any, err
 	case "/api/settings/models":
 		value, err = (&consoleControl{home: project, models: consoleModels}).settingsModels(r.Context())
 	case "/api/usage":
-		value, err = consoleUsage(r.Context(), s, project, r.URL.Query().Get("by"))
+		value, err = consoleUsageAPI(r, s, project, time.Now())
 	case "/api/done":
 		value, err = consoleDone(r.Context(), s, r.URL.Query())
 	default:
