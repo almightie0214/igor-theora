@@ -3,31 +3,34 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"strings"
 )
 
-// Expand the purpose CHECK without losing usage or the next generated id.
+// Audit additions and purpose expansion share a writer lock and rollback boundary.
 func rebuildJudgeUsage(db *sql.DB) (err error) {
 	ctx := context.Background()
-	conn, err := db.Conn(ctx)
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("connect for judge usage rebuild: %w", err)
+		return fmt.Errorf("lock judge usage schema: %w", err)
 	}
-	defer func() { err = errors.Join(err, conn.Close()) }()
-	present, err := judgeUsageHasMemory(ctx, conn)
-	if err != nil || present {
+	defer rollback(tx, &err)
+	if err := addJudgeSpendColumns(ctx, tx); err != nil {
+		return fmt.Errorf("add judge spend columns: %w", err)
+	}
+	present, err := judgeUsageHasMemory(ctx, tx)
+	if err != nil {
 		return err
 	}
-	if err := rebuildJudgeUsageTable(ctx, conn); err != nil {
-		present, readErr := judgeUsageHasMemory(ctx, conn)
-		if readErr == nil && present {
-			return nil
+	if !present {
+		if err := rebuildJudgeUsageTable(ctx, tx); err != nil {
+			return fmt.Errorf("rebuild judge usage: %w", err)
 		}
-		return errors.Join(fmt.Errorf("rebuild judge usage: %w", err), readErr)
 	}
-	return nil
+	if err := installJudgeSpendChecks(ctx, tx); err != nil {
+		return fmt.Errorf("install judge spend checks: %w", err)
+	}
+	return tx.Commit()
 }
 
 func judgeUsageHasMemory(ctx context.Context, q rowReader) (bool, error) {
@@ -36,28 +39,19 @@ func judgeUsageHasMemory(ctx context.Context, q rowReader) (bool, error) {
 	return strings.Contains(definition, "'memory'"), err
 }
 
-func rebuildJudgeUsageTable(ctx context.Context, conn *sql.Conn) (err error) {
-	tx, err := conn.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer rollback(tx, &err)
+func rebuildJudgeUsageTable(ctx context.Context, tx *sql.Tx) error {
 	_, definition, _ := strings.Cut(schema, "CREATE TABLE IF NOT EXISTS judge_usage (")
 	definition, _, _ = strings.Cut(definition, ";")
-	// The first write serializes concurrent openers before checking again.
 	if _, err := tx.ExecContext(ctx, "CREATE TABLE judge_usage_next ("+definition); err != nil {
-		return err
-	}
-	present, err := judgeUsageHasMemory(ctx, tx)
-	if err != nil || present {
 		return err
 	}
 	var sequence int64
 	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(seq),0) FROM sqlite_sequence WHERE name='judge_usage'").Scan(&sequence); err != nil {
 		return err
 	}
+	columns := "id," + judgeUsageColumns + ",spend_key,spend_at,estimated_usd"
 	for _, statement := range []string{
-		"INSERT INTO judge_usage_next SELECT * FROM judge_usage",
+		"INSERT INTO judge_usage_next (" + columns + ") SELECT " + columns + " FROM judge_usage",
 		"DROP TABLE judge_usage",
 		"ALTER TABLE judge_usage_next RENAME TO judge_usage",
 	} {
@@ -65,8 +59,6 @@ func rebuildJudgeUsageTable(ctx context.Context, conn *sql.Conn) (err error) {
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE sqlite_sequence SET seq=MAX(seq,?) WHERE name='judge_usage'", sequence); err != nil {
-		return err
-	}
-	return tx.Commit()
+	_, err := tx.ExecContext(ctx, "UPDATE sqlite_sequence SET seq=MAX(seq,?) WHERE name='judge_usage'", sequence)
+	return err
 }
