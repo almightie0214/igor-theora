@@ -22,6 +22,7 @@ type attemptState struct {
 	compare                                   *compareMeta
 	goalMerges                                []goalReviewMerge
 	checkInput                                *checkFixInput
+	modelTurn                                 *Role
 	designModel                               *Role
 	designPrior                               *designContinuation
 	compareErr                                error
@@ -220,7 +221,7 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 			return err
 		}
 	}
-	settings, err := e.modelSettings(ctx, stage)
+	settings, err := e.modelTurnSettings(ctx, a, stage)
 	if err != nil {
 		return err
 	}
@@ -250,6 +251,9 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 		}
 	}
 	e.deps.Logger.Info("stage started", "task", a.task.GoalID+"/"+a.task.ID, "run", id, "stage", stage)
+	if err := e.recordModelStart(ctx, a, settings); err != nil {
+		return err
+	}
 	if stage == "implement" && a.headNote != nil {
 		note := a.headNote
 		a.headNote = nil
