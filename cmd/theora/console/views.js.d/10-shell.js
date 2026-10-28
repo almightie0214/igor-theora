@@ -14,19 +14,34 @@ export function placeSurface(surface,opener,before=null) {
  const right=number('--view-left')+(number('--view-width')||win.innerWidth||root.clientWidth)-number('--safe-right')-8;
  const edge=number('--view-top')+(number('--view-height')||win.innerHeight||root.clientHeight)-number('--safe-bottom')-8;
  const bottom=before?.checkVisibility()?Math.min(edge,before.getBoundingClientRect().top-8):edge;
- surface.style.setProperty('--surface-room',Math.max(0,bottom-top)+'px');
- const r=opener.getBoundingClientRect(),box=surface.getBoundingClientRect();
+ const menu=surface.dataset.place==='right'?opener:surface;
+ const entry=menu.hasAttribute('data-reserve')?menu.closest('.design-input'):null;
+ const row=entry?.querySelector('.design-compose-row');
  surface.style.right='auto';surface.style.bottom='auto';
- if(surface.dataset.place==='right'){
-  surface.style.left=Math.max(left,Math.min(r.right+8,right-box.width))+'px';
-  surface.style.top=Math.max(top,Math.min(r.top,bottom-box.height))+'px';
+ if(row){
+  // Both surfaces derive their bounds from the same entry, not each other's last placement.
+  const scale=Math.min(1,Math.max(0,right-left-12)/(374+360)),setting=374*scale,models=360*scale;
+  const end=Math.min(bottom,row.getBoundingClientRect().top-8);
+  surface.style.setProperty('--model-surface-width',(surface===menu?setting:models)+'px');
+  surface.style.setProperty('--surface-room',Math.max(0,end-top)+'px');
+  const anchor=entry.querySelector('#design-model').getBoundingClientRect(),box=surface.getBoundingClientRect();
+  const start=Math.max(left,Math.min(anchor.right-setting,right-setting-12-models));
+  surface.style.left=(surface===menu?start:start+setting+12)+'px';
+  surface.style.top=(end-box.height)+'px';
  }else{
-  const below=Math.max(0,bottom-Math.max(top,r.bottom+4)),above=Math.max(0,Math.min(bottom,r.top-4)-top);
-  const down=surface.dataset.place==='above'?!(box.height<=above||above>below):box.height<=below||below>=above;
-  surface.style.setProperty('--surface-room',Math.max(0,down?below:above)+'px');
-  const reserve=Math.max(0,parseFloat(surface.dataset.reserve)||0);
-  surface.style.left=Math.max(left,Math.min(r.right-box.width,right-box.width-reserve))+'px';
-  surface.style.top=Math.max(top,Math.min(down?r.bottom+4:r.top-4-Math.min(box.height,above),bottom-Math.min(box.height,down?below:above)))+'px';
+  surface.style.setProperty('--surface-room',Math.max(0,bottom-top)+'px');
+  const r=opener.getBoundingClientRect(),box=surface.getBoundingClientRect();
+  if(surface.dataset.place==='right'){
+   surface.style.left=Math.max(left,Math.min(r.right+8,right-box.width))+'px';
+   surface.style.top=Math.max(top,Math.min(r.top,bottom-box.height))+'px';
+  }else{
+   const below=Math.max(0,bottom-Math.max(top,r.bottom+4)),above=Math.max(0,Math.min(bottom,r.top-4)-top);
+   const down=surface.dataset.place==='above'?!(box.height<=above||above>below):box.height<=below||below>=above;
+   surface.style.setProperty('--surface-room',Math.max(0,down?below:above)+'px');
+   const reserve=Math.max(0,parseFloat(surface.dataset.reserve)||0);
+   surface.style.left=Math.max(left,Math.min(r.right-box.width,right-box.width-reserve))+'px';
+   surface.style.top=Math.max(top,Math.min(down?r.bottom+4:r.top-4-Math.min(box.height,above),bottom-Math.min(box.height,down?below:above)))+'px';
+  }
  }
  // Measuring with more room may clamp the scroll offset; restore only after the final limits and position are in place.
  surface.scrollTop=scrollTop;surface.scrollLeft=scrollLeft;if(list)list.scrollTop=listTop;
