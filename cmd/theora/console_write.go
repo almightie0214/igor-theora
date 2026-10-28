@@ -158,7 +158,7 @@ func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, target co
 	if consoleWriteFetch(r.URL.Path) {
 		site := r.Header.Get("Sec-Fetch-Site")
 		if site != "" && site != "same-origin" && site != "none" {
-			consoleJSON(w, nil, errors.New("forbidden fetch site"), 403)
+			uiRequestError(w, r, "forbidden fetch site", http.StatusForbidden)
 			return
 		}
 	}

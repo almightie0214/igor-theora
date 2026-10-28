@@ -3,11 +3,15 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func pushAPIRequest(h http.Handler, method, path, host, body string, headers map[string]string) *httptest.ResponseRecorder {
@@ -80,35 +84,137 @@ func TestConsolePushAPI(t *testing.T) {
 		t.Fatalf("unsubscribe: %d %s", w.Code, w.Body.String())
 	}
 	checkPushAPIErrors(t, h, host, sub.Device)
+	checkPushAPIFailures(t, c, h, host)
+	checkPushAPIBaseline(t, c, h, host)
 }
 
 func checkPushAPIErrors(t *testing.T, h http.Handler, host, device string) {
-	for _, tc := range []struct {
-		method, path, host, body string
-		headers                  map[string]string
-		want                     int
-	}{
-		{"GET", "/api/push", "localhost:1234", "", nil, 200},
-		{"GET", "/api/notices?device=x&after=0", "localhost:1234", "", nil, 409},
-		{"POST", "/settings/push/subscribe", "localhost:1234", `{"endpoint":"x"}`, nil, 409},
-		{"POST", "/settings/push/subscribe", "evil.test", `{}`, nil, 403},
-		{"GET", "/api/push", host, "", map[string]string{"Origin": "http://localhost:1234"}, 403},
-		{"POST", "/settings/push/test", host, `{"device":"x"}`, map[string]string{"Origin": "https://evil.test"}, 403},
-		{"GET", "/api/push", host, "", map[string]string{"Sec-Fetch-Site": "cross-site"}, 403},
-		{"POST", "/settings/push/test", host, `{"device":"x"}`, map[string]string{"Sec-Fetch-Site": "cross-site"}, 403},
-		{"GET", "/api/push", host, "", map[string]string{"Tailscale-Funnel-Request": "1"}, 403},
-		{"POST", "/settings/push/subscribe", host, `{"endpoint":"a","endpoint":"b"}`, nil, 400},
-		{"POST", "/settings/push/test", host, `{"device":null}`, nil, 400},
-		{"POST", "/settings/push/test", host, `{"device":"x","target":"x"}`, nil, 400},
-		{"POST", "/settings/push/test?project=x", host, `{"device":"x"}`, nil, 400},
-		{"GET", "/api/notices?device=" + device + "&after=-1", host, "", nil, 400},
-		{"GET", "/api/notices?device=" + device + "&after=1&after=2", host, "", nil, 400},
-		{"GET", "/api/notices?device=" + device + "&after=0;bad", host, "", nil, 400},
-		{"GET", "/api/notices?device=" + device + "&after=0&other=1", host, "", nil, 400},
-	} {
-		w := pushAPIRequest(h, tc.method, tc.path, tc.host, tc.body, tc.headers)
-		if w.Code != tc.want {
-			t.Errorf("%s %s host %s: got %d want %d: %s", tc.method, tc.path, tc.host, w.Code, tc.want, w.Body.String())
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, language := range lang.Languages() {
+		if err := lang.Save(home, language.Code); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			method, path, host, body string
+			headers                  map[string]string
+			want                     int
+			id                       string
+		}{
+			{"GET", "/api/push", "localhost:1234", "", nil, 200, ""},
+			{"GET", "/api/notices?device=x&after=0", "localhost:1234", "", nil, 409, "이 주소에서는 푸시 알림을 사용할 수 없습니다"},
+			{"POST", "/settings/push/subscribe", "localhost:1234", `{"endpoint":"x"}`, nil, 409, "이 주소에서는 푸시 알림을 사용할 수 없습니다"},
+			{"POST", "/settings/push/subscribe", "evil.test", `{}`, nil, 403, "허용되지 않은 호스트입니다"},
+			{"GET", "/api/push", host, "", map[string]string{"Origin": "http://localhost:1234"}, 403, "허용되지 않은 출처입니다"},
+			{"POST", "/settings/push/test", host, `{"device":"x"}`, map[string]string{"Origin": "https://evil.test"}, 403, "허용되지 않은 출처입니다"},
+			{"GET", "/api/push", host, "", map[string]string{"Sec-Fetch-Site": "cross-site"}, 403, "허용되지 않은 요청 사이트입니다"},
+			{"POST", "/settings/push/test", host, `{"device":"x"}`, map[string]string{"Sec-Fetch-Site": "cross-site"}, 403, "허용되지 않은 요청 사이트입니다"},
+			{"GET", "/api/push", host, "", map[string]string{"Tailscale-Funnel-Request": "1"}, 403, "허용되지 않은 호스트입니다"},
+			{"POST", "/settings/push/subscribe", host, `{"endpoint":"a","endpoint":"b"}`, nil, 400, "알림 입력이 올바르지 않습니다"},
+			{"POST", "/settings/push/test", host, `{"device":null}`, nil, 400, "알림 입력이 올바르지 않습니다"},
+			{"POST", "/settings/push/test", host, `{"device":"x","target":"x"}`, nil, 400, "알림 입력이 올바르지 않습니다"},
+			{"POST", "/settings/push/test?project=x", host, `{"device":"x"}`, nil, 400, "알림 조회 조건이 올바르지 않습니다"},
+			{"GET", "/api/notices?device=" + device + "&after=-1", host, "", nil, 400, "알림 조회 위치가 올바르지 않습니다"},
+			{"GET", "/api/notices?device=" + device + "&after=1&after=2", host, "", nil, 400, "알림 조회 조건이 올바르지 않습니다"},
+			{"GET", "/api/notices?device=" + device + "&after=0;bad", host, "", nil, 400, "알림 조회 조건이 올바르지 않습니다"},
+			{"GET", "/api/notices?device=" + device + "&after=0&other=1", host, "", nil, 400, "알림 조회 조건이 올바르지 않습니다"},
+			{"GET", "/settings/push/test", host, "", nil, 405, "POST 요청만 허용됩니다"},
+			{"POST", "/api/push", host, `{}`, nil, 405, "GET 요청만 허용됩니다"},
+			{"POST", "/settings/push/test", host, `{"device":"x"}`, map[string]string{"Content-Type": "text/plain"}, 400, "알림 입력이 올바르지 않습니다"},
+			{"POST", "/settings/push/subscribe", host, `{"endpoint":"https://evil.test/secret"}`, nil, 400, "알림 전송 주소가 올바르지 않습니다"},
+			{"GET", "/api/notices?device=x&after=0", host, "", nil, 404, "이 기기의 알림 구독을 찾을 수 없습니다"},
+			{"POST", "/settings/push/test", host, `{"device":"x"}`, nil, 404, "이 기기의 알림 구독을 찾을 수 없습니다"},
+			{"GET", "/api/notices?after=0", host, "", nil, 400, "알림 조회 조건이 올바르지 않습니다"},
+		} {
+			w := pushAPIRequest(h, tc.method, tc.path, tc.host, tc.body, tc.headers)
+			if w.Code != tc.want {
+				t.Fatalf("%s %s host %s: got %d want %d: %s", tc.method, tc.path, tc.host, w.Code, tc.want, w.Body.String())
+			}
+			if tc.id != "" {
+				checkPushAPIMessage(t, w, language.Code, tc.id)
+			}
+		}
+	}
+}
+
+func checkPushAPIMessage(t *testing.T, w *httptest.ResponseRecorder, language, id string) {
+	want := lang.Text(language, id)
+	if language != "ko" && want == id {
+		t.Fatal("missing push error translation", language, id)
+	}
+	var body consoleRow
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body["error"] != want {
+		t.Fatalf("%s: %d %s want %q: %v", language, w.Code, w.Body, want, err)
+	}
+}
+
+func checkPushAPIFailures(t *testing.T, c *consoleControl, h http.Handler, host string) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := "https://" + strings.ToLower(host)
+	for _, language := range lang.Languages() {
+		if err := lang.Save(home, language.Code); err != nil {
+			t.Fatal(err)
+		}
+		c.push = newPushStore(t.TempDir())
+		_, device := addPushDevice(t, c.push, origin, "failure")
+		c.push.transport = pushTestTransport(func(*http.Request) (*http.Response, error) {
+			return nil, errors.New("secret transport error")
+		})
+		w := pushAPIRequest(h, "POST", "/settings/push/test", host, `{"device":"`+device+`"}`, nil)
+		if w.Code != 502 {
+			t.Fatal(w.Code, w.Body)
+		}
+		checkPushAPIMessage(t, w, language.Code, "알림을 전송하지 못했습니다")
+		c.push.transport = pushTestTransport(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 410, Body: io.NopCloser(strings.NewReader("secret service response"))}, nil
+		})
+		w = pushAPIRequest(h, "POST", "/settings/push/test", host, `{"device":"`+device+`"}`, nil)
+		if w.Code != 410 {
+			t.Fatal(w.Code, w.Body)
+		}
+		checkPushAPIMessage(t, w, language.Code, "알림 구독이 만료되었습니다")
+		writeTestFile(t, c.push.home+"/data/push.json", "broken")
+		w = pushAPIRequest(h, "GET", "/api/push", host, "", nil)
+		if w.Code != 500 {
+			t.Fatal(w.Code, w.Body)
+		}
+		checkPushAPIMessage(t, w, language.Code, "알림 상태가 올바르지 않습니다")
+	}
+}
+
+func checkPushAPIBaseline(t *testing.T, c *consoleControl, h http.Handler, host string) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := projectRegistryFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, language := range lang.Languages() {
+		if err := lang.Save(home, language.Code); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct{ registry, id string }{
+			{"broken", "알림 출처 목록을 읽지 못했습니다"},
+			{string(mustJSON(t, []projectEntry{{Name: "missing-db", Path: t.TempDir()}})), "알림 출처를 읽지 못했습니다"},
+		} {
+			writeTestFile(t, path, tc.registry)
+			c.push = newPushStore(t.TempDir())
+			w := pushAPIRequest(h, "POST", "/settings/push/subscribe", host, `{"endpoint":"https://fcm.googleapis.com/baseline"}`, nil)
+			if w.Code != 500 {
+				t.Fatal(w.Code, w.Body)
+			}
+			checkPushAPIMessage(t, w, language.Code, tc.id)
+			config, _, err := c.push.config()
+			if err != nil || len(config.Devices) != 0 {
+				t.Fatal("baseline failure registered a device", config.Devices, err)
+			}
 		}
 	}
 }

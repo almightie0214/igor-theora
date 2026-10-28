@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func pushFind(c pushConfig, id string) (int, bool) {
@@ -170,7 +172,7 @@ func (p *pushStore) test(ctx context.Context, origin, device string) (consoleRow
 		return pushError(errors.New("push sequence exhausted"))
 	}
 	d.Seq++
-	n := pushNotice{Seq: d.Seq, Key: fmt.Sprintf("test:%d", d.Seq), Title: "Theora", Body: "테스트 알림입니다", URL: "/design", Target: device}
+	n := pushNotice{Seq: d.Seq, Key: fmt.Sprintf("test:%d", d.Seq), Title: "Theora", Body: lang.Text(lang.Current(), "테스트 알림입니다"), URL: "/design", Target: device}
 	d.Journal = append(d.Journal, n)
 	d.Keys[n.Key] = true
 	if err = p.saveData(d); err != nil {

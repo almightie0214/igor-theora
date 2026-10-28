@@ -7,8 +7,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func TestPushDevices(t *testing.T) {
@@ -43,8 +46,49 @@ func TestPushDevices(t *testing.T) {
 	}
 	checkPushDeviceReopen(t, home, origin, aid, bid)
 	checkPushDeviceFailures(t, home, origin)
+	t.Run("language", checkPushDeviceLanguage)
 	t.Run("unsubscribe joins", func(t *testing.T) { checkPushDeviceJoin(t, origin) })
 	t.Run("expired send cannot remove a new subscription", func(t *testing.T) { checkPushExpiredOverlap(t, origin) })
+}
+
+func checkPushDeviceLanguage(t *testing.T) {
+	home := projectHome(t)
+	p := newPushStore(t.TempDir())
+	p.transport = pushTestTransport(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 201, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})
+	origin := "https://one.ts.net"
+	_, device := addPushDevice(t, p, origin, "language")
+	addPushGeneral(t, p)
+	var previous []consoleRow
+	for _, language := range lang.Languages() {
+		if err := lang.Save(home, language.Code); err != nil {
+			t.Fatal(err)
+		}
+		if _, code, err := p.test(t.Context(), origin, device); err != nil || code != 200 {
+			t.Fatal(code, err)
+		}
+		result, code, err := newPushStore(p.home).notices(origin, device, 0)
+		if err != nil || code != 200 {
+			t.Fatal(code, err)
+		}
+		rows := result["notices"].([]consoleRow)
+		last := rows[len(rows)-1]
+		want := lang.Text(language.Code, "테스트 알림입니다")
+		if language.Code != "ko" && want == "테스트 알림입니다" {
+			t.Fatal("missing test translation", language.Code)
+		}
+		if last["title"] != "Theora" || last["body"] != want || last["url"] != "/design" {
+			t.Fatal(language.Code, last)
+		}
+		if len(previous) > 0 && !reflect.DeepEqual(previous, rows[:len(previous)]) {
+			t.Fatal("language change rewrote journal", rows)
+		}
+		if rows[0]["body"] != "shared" {
+			t.Fatal("user text changed", rows[0])
+		}
+		previous = rows
+	}
 }
 
 func noPushBaseline() error { return nil }
