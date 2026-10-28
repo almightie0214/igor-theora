@@ -18,6 +18,11 @@ func TestExecutionCommands(t *testing.T) {
 	}{
 		{"ExecutionSelection", checkExecutionSelection},
 		{"ExecutionSelectionErrors", checkExecutionSelectionErrors},
+		{"Batch", checkExecutionBatch},
+		{"BatchErrors", checkExecutionBatchErrors},
+		{"BatchRollback", checkExecutionBatchRollback},
+		{"Batch54", checkExecutionBatchSize},
+		{"BatchRace", checkExecutionBatchRace},
 		{"ExecutionParentReset", checkExecutionParentReset},
 		{"ExecutionParentResetRollback", checkExecutionParentResetRollback},
 		{"CompareSelection", checkCompareSelection},
@@ -45,8 +50,8 @@ func checkExecutionSelectionErrors(t *testing.T) {
 	ctx := context.Background()
 	addExecutionGoal(t, s, "g", "a")
 	for _, request := range []ExecutionRequest{
-		{"project", "auto", "", 0}, {"project", "start", "", -1},
-		{"project", "start", "g", 0}, {"task", "start", "g/nope", 0},
+		{Scope: "project", Action: "auto"}, {Scope: "project", Action: "start", ExpectedGeneration: -1},
+		{Scope: "project", Action: "start", Target: "g"}, {Scope: "task", Action: "start", Target: "g/nope"},
 	} {
 		if _, err := s.SelectExecution(ctx, request); err == nil {
 			t.Fatalf("accepted %+v", request)
@@ -56,7 +61,7 @@ func checkExecutionSelectionErrors(t *testing.T) {
 	if _, err := s.db.Exec(`CREATE TRIGGER reject_selection BEFORE UPDATE OF command_generation ON run_control BEGIN SELECT RAISE(ABORT,'selection rejected'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SelectExecution(ctx, ExecutionRequest{"project", "start", "", 0}); err == nil {
+	if _, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "project", Action: "start"}); err == nil {
 		t.Fatal("expected trigger failure")
 	}
 	checkExecutionSelected(t, s, "g", "a", false, 0)
@@ -91,7 +96,7 @@ func checkExecutionTaskRestart(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			request := ExecutionRequest{row.scope, row.action, row.target, 0}
+			request := ExecutionRequest{Scope: row.scope, Action: row.action, Target: row.target}
 			before := executionCommandSnapshot(t, s)
 			if err := s.CheckExecution(ctx, request); err != nil || before != executionCommandSnapshot(t, s) {
 				t.Fatalf("check changed state or rejected request: %v", err)
@@ -144,12 +149,12 @@ func checkExecutionTaskRestartErrors(t *testing.T) {
 		setup   string
 		wantErr error
 	}{
-		{"GoalScope", ExecutionRequest{"goal", "restart", "g", 0}, "", nil},
-		{"ProjectScope", ExecutionRequest{"project", "restart", "", 0}, "", nil},
-		{"Stale", ExecutionRequest{"task", "restart", "g/a", 0}, "UPDATE run_control SET command_generation=1", ErrExecutionGeneration},
-		{"GenerationWrite", ExecutionRequest{"task", "restart", "g/a", 0}, `CREATE TRIGGER reject_restart BEFORE UPDATE OF command_generation ON run_control BEGIN SELECT RAISE(ABORT,'generation rejected'); END`, nil},
-		{"NoteWrite", ExecutionRequest{"task", "restart", "g/a", 0}, `CREATE TRIGGER reject_restart BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'note rejected'); END`, nil},
-		{"Closed", ExecutionRequest{"task", "restart", "g/b", 0}, "UPDATE tasks SET blocked_reason='closed: withdrawn' WHERE goal_id='g' AND id='b'", ErrExecutionTargetEnded},
+		{"GoalScope", ExecutionRequest{Scope: "goal", Action: "restart", Target: "g"}, "", nil},
+		{"ProjectScope", ExecutionRequest{Scope: "project", Action: "restart"}, "", nil},
+		{"Stale", ExecutionRequest{Scope: "task", Action: "restart", Target: "g/a"}, "UPDATE run_control SET command_generation=1", ErrExecutionGeneration},
+		{"GenerationWrite", ExecutionRequest{Scope: "task", Action: "restart", Target: "g/a"}, `CREATE TRIGGER reject_restart BEFORE UPDATE OF command_generation ON run_control BEGIN SELECT RAISE(ABORT,'generation rejected'); END`, nil},
+		{"NoteWrite", ExecutionRequest{Scope: "task", Action: "restart", Target: "g/a"}, `CREATE TRIGGER reject_restart BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'note rejected'); END`, nil},
+		{"Closed", ExecutionRequest{Scope: "task", Action: "restart", Target: "g/b"}, "UPDATE tasks SET blocked_reason='closed: withdrawn' WHERE goal_id='g' AND id='b'", ErrExecutionTargetEnded},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s, _ := executionBlockedTasks(t)
@@ -514,7 +519,7 @@ func testExecutionRestart(t *testing.T) {
 		checkExecutionSelected(t, s, ref.GoalID, ref.ID, true, 20)
 	}
 	for _, target := range []string{"compare/arm", DesignGoal + "/" + DesignTask} {
-		if _, err := s.SelectExecution(ctx, ExecutionRequest{"task", "stop", target, generation}); !errors.Is(err, graph.ErrExecutionTargetUnknown) {
+		if _, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "task", Action: "stop", Target: target, ExpectedGeneration: generation}); !errors.Is(err, graph.ErrExecutionTargetUnknown) {
 			t.Fatalf("explicit excluded target %s: %v", target, err)
 		}
 	}
@@ -571,7 +576,7 @@ func testExecutionSnapshot(t *testing.T) {
 		t.Fatalf("registration assigned request order: %+v", state)
 	}
 	// Retransmission must not recompute a larger snapshot with new work.
-	got, err := s.SelectExecution(ctx, ExecutionRequest{"project", "start", "", 0})
+	got, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "project", Action: "start"})
 	if !errors.Is(err, ErrExecutionGeneration) || got != generation {
 		t.Fatalf("stale snapshot request: %d %v", got, err)
 	}

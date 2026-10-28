@@ -7,29 +7,25 @@ import (
 )
 
 var ErrExecutionTargetUnknown = errors.New("execution target is not an eligible project task or goal")
+var ErrExecutionTargetEnded = errors.New("execution target has no unfinished project tasks")
 
 func controlTaskEnded(task Task) bool {
 	return task.Status == Done || (task.Status == Blocked && strings.HasPrefix(task.BlockedReason, "closed: "))
 }
 
 // The store excludes comparisons and reserved roles before calling this.
-func ExecutionScope(tasks []Task, edges []Edge, scope, target string, start bool) ([]TaskRef, error) {
-	if err := checkExecutionTarget(scope, target); err != nil {
+func ExecutionScope(tasks []Task, edges []Edge, scope string, targets []string, start bool) ([]TaskRef, error) {
+	wanted, err := checkExecutionTargets(scope, targets)
+	if err != nil {
+		return nil, err
+	}
+	visit, err := executionRoots(tasks, scope, wanted)
+	if err != nil {
 		return nil, err
 	}
 	byKey := make(map[taskKey]Task, len(tasks))
-	var visit []taskKey
-	found := scope == "project"
 	for _, task := range tasks {
-		key := taskKey{task.GoalID, task.ID}
-		byKey[key] = task
-		if scope == "project" || target == task.GoalID || target == task.GoalID+"/"+task.ID {
-			found = true
-			visit = append(visit, key)
-		}
-	}
-	if !found {
-		return nil, ErrExecutionTargetUnknown
+		byKey[taskKey{task.GoalID, task.ID}] = task
 	}
 	before := make(map[taskKey][]taskKey)
 	if start {
@@ -57,23 +53,61 @@ func ExecutionScope(tasks []Task, edges []Edge, scope, target string, start bool
 	return result, nil
 }
 
-func checkExecutionTarget(scope, target string) error {
-	goal, id, hasTask := strings.Cut(target, "/")
+func executionRoots(tasks []Task, scope string, wanted map[string]bool) ([]taskKey, error) {
+	found := make(map[string]bool, len(wanted))
+	var roots []taskKey
+	for _, task := range tasks {
+		target := task.GoalID + "/" + task.ID
+		if scope == "goal" {
+			target = task.GoalID
+		}
+		if scope != "project" && !wanted[target] {
+			continue
+		}
+		if scope == "tasks" && controlTaskEnded(task) {
+			return nil, fmt.Errorf("%s: %w", target, ErrExecutionTargetEnded)
+		}
+		found[target] = true
+		roots = append(roots, taskKey{task.GoalID, task.ID})
+	}
+	if scope != "project" && len(found) != len(wanted) {
+		return nil, ErrExecutionTargetUnknown
+	}
+	return roots, nil
+}
+
+func checkExecutionTargets(scope string, targets []string) (map[string]bool, error) {
 	switch scope {
 	case "project":
-		if target == "" {
-			return nil
+		if len(targets) == 0 {
+			return nil, nil
 		}
-	case "goal":
-		if validID(goal) && !hasTask {
-			return nil
+	case "goal", "task":
+		if len(targets) == 1 {
+			return executionTargetSet(scope, targets)
 		}
-	case "task":
-		if validID(goal) && hasTask && validID(id) {
-			return nil
+	case "tasks":
+		if len(targets) > 0 {
+			return executionTargetSet(scope, targets)
 		}
 	}
-	return fmt.Errorf("invalid execution scope %q and target %q", scope, target)
+	return nil, fmt.Errorf("invalid execution scope %q and targets %q", scope, targets)
+}
+
+func executionTargetSet(scope string, targets []string) (map[string]bool, error) {
+	wanted := make(map[string]bool, len(targets))
+	for _, target := range targets {
+		goal, id, hasTask := strings.Cut(target, "/")
+		valid := validID(goal) && !hasTask
+		if scope != "goal" {
+			valid = validID(goal) && hasTask && validID(id)
+		}
+		if !valid || wanted[target] {
+			return nil, fmt.Errorf("invalid or duplicate execution target %q in scope %q", target, scope)
+		}
+		wanted[target] = true
+	}
+	return wanted, nil
 }
 
 // Admission owns Goal request ordering, slots and touches.
