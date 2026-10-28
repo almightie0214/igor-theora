@@ -13,6 +13,9 @@ import (
 
 func TestTaskCommandHistory(t *testing.T) {
 	t.Run("handover", checkCurrentHandover)
+	for _, source := range []string{"human", "limit"} {
+		t.Run("notice "+source, func(t *testing.T) { checkHistoryNotice(t, source) })
+	}
 	for _, state := range []string{"undecided", "approved", "completed", "denied"} {
 		t.Run(state, func(t *testing.T) { checkTaskCommandHistory(t, state) })
 	}
@@ -56,6 +59,70 @@ func checkTaskCommandHistory(t *testing.T, state string) {
 	after, err = s.Events(ctx, blocking)
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatalf("history changed after lookup: %v %v", after, err)
+	}
+}
+
+func checkHistoryNotice(t *testing.T, source string) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "notice.sqlite3")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, blocking := askedTask(t, s)
+	if source == "human" {
+		endedMaestro(t, s, ref, "succeeded", "", `{"action":"escalate","to":"human","reason":"ordinary question"}`)
+	}
+	maestro := endedMaestro(t, s, ref, "succeeded", "", `{"action":"escalate","to":"human","reason":"historical command"}`)
+	payload := fmt.Sprintf(`{"run_request":{"argv":["do-not-execute"],"maestro_run":%d}}`, maestro)
+	if err := s.AppendEvent(ctx, blocking, "note", payload, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var limitSeq int64
+	if source == "limit" {
+		if err := s.AppendEvent(ctx, blocking, "note", `{"maestro":"limit reached"}`, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		events, err := s.Events(ctx, blocking)
+		if err != nil {
+			t.Fatal(err)
+		}
+		limitSeq = events[len(events)-1].Seq
+	}
+	before, err := s.Events(ctx, blocking)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	checkHistoryNoticeRead(t, s, ref, blocking, source, limitSeq, before)
+}
+
+func checkHistoryNoticeRead(t *testing.T, s *Store, ref graph.TaskRef, blocking int64, source string, limitSeq int64, before []Event) {
+	ctx := context.Background()
+	checkHandedOver(t, s, Run{ID: blocking, GoalID: ref.GoalID, TaskID: ref.ID}, true)
+	notices, err := s.MaestroNotices(ctx, ref.GoalID)
+	if err != nil || len(notices) != 1 || notices[0].Text != "historical command" {
+		t.Fatalf("history notice=%+v err=%v", notices, err)
+	}
+	human, err := s.HumanMaestroNotices(ctx, ref.GoalID)
+	if err != nil || len(human) != 1 {
+		t.Fatalf("human notices=%+v err=%v", human, err)
+	}
+	want := notices[0]
+	want.Action, want.Text, want.To = "", "", ""
+	if !reflect.DeepEqual(human[0], want) || human[0].Limit != (source == "limit") || human[0].LimitSeq != limitSeq {
+		t.Fatalf("human notice=%+v want=%+v limitSeq=%d", human[0], want, limitSeq)
+	}
+	after, err := s.Events(ctx, blocking)
+	if err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatalf("history changed: %+v %v", after, err)
 	}
 }
 
