@@ -22,9 +22,10 @@ type advisorJob struct {
 }
 
 type advisorQueue struct {
-	engine *Engine
-	owner  attemptState
-	jobs   []*advisorJob
+	engine   *Engine
+	owner    attemptState
+	jobs     []*advisorJob
+	attached bool
 }
 
 func (e *Engine) runAdvised(ctx context.Context, a *attemptState, spec agent.Spec) (agent.Result, error) {
@@ -108,8 +109,12 @@ func (e *Engine) bindAdvisors(spec *agent.Spec, a *attemptState) *advisorQueue {
 }
 
 func (q *advisorQueue) request(ctx context.Context, request agent.AdviceRequest) (int64, error) {
+	return q.requestFrom(ctx, q.owner.runID, request)
+}
+
+func (q *advisorQueue) requestFrom(ctx context.Context, parentID int64, request agent.AdviceRequest) (int64, error) {
 	e := q.engine
-	run, err := e.deps.Store.StartAdvisor(ctx, q.owner.runID, request.ID, request.Kind, request.Body, e.deps.Clock.Now())
+	run, err := e.deps.Store.StartAdvisor(ctx, parentID, request.ID, request.Kind, request.Body, e.deps.Clock.Now())
 	if err != nil {
 		return 0, err
 	}
@@ -127,7 +132,10 @@ func (q *advisorQueue) request(ctx context.Context, request agent.AdviceRequest)
 		recordErr := e.finishAdvisor(ctx, run.ID, request.ID, agent.Result{}, err)
 		return 0, errors.Join(err, recordErr)
 	}
-	if err := e.reviewDecisions(ctx, &q.owner); err != nil {
+	owner := q.owner
+	owner.runID, owner.round, owner.task.Attempt = parentID, run.Round, run.Attempt
+	owner.base, owner.worktree = run.BaseCommit, run.Worktree
+	if err := e.reviewDecisions(ctx, &owner); err != nil {
 		recordErr := e.finishAdvisor(ctx, run.ID, request.ID, agent.Result{}, err)
 		return 0, errors.Join(err, recordErr)
 	}
@@ -137,7 +145,7 @@ func (q *advisorQueue) request(ctx context.Context, request agent.AdviceRequest)
 	if len(q.jobs) > 0 {
 		previous = q.jobs[len(q.jobs)-1].done
 	}
-	spec := e.advisorSpec(child, &q.owner, run.ID, request, *settings)
+	spec := e.advisorSpec(child, &owner, run.ID, request, *settings)
 	q.jobs = append(q.jobs, job)
 	go q.run(child, job, spec, previous)
 	return run.ID, nil

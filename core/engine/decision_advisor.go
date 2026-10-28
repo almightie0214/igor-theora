@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
-	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -31,6 +30,15 @@ func (q *advisorQueue) bindProducers(spec *agent.Spec) {
 		}
 	}
 	if !spec.Lane {
+		inputs := spec.TaskInputs
+		spec.TaskInputs = func(ctx context.Context) ([]agent.TaskInput, error) {
+			if !q.attached {
+				if err := q.attachSources(ctx); err != nil {
+					return nil, err
+				}
+			}
+			return inputs(ctx)
+		}
 		spec.AskReviewer = func(ctx context.Context, callID string, question agent.Question) (int64, error) {
 			event, err := q.engine.deps.Store.RecordAdvisorQuestion(ctx, q.owner.runID, callID, question.Question, question.Context, q.engine.deps.Clock.Now())
 			if err != nil {
@@ -76,34 +84,16 @@ func (q *advisorQueue) requestSource(ctx context.Context, seq int64) (int64, err
 	return 0, fmt.Errorf("advisor source D%d missing from run %d", seq, q.owner.runID)
 }
 
-func (e *Engine) resetAdvisorSources(ctx context.Context) error {
-	sources, err := e.deps.Store.AdvisorSources(ctx)
+func (q *advisorQueue) attachSources(ctx context.Context) error {
+	sources, err := q.engine.deps.Store.AdvisorSources(ctx, q.owner.runID)
 	if err != nil {
 		return err
 	}
 	for _, source := range sources {
-		owner, err := e.deps.Store.AdvisorOwner(ctx, source.RunID)
-		if err != nil {
-			return err
-		}
-		task, err := e.deps.Store.Task(ctx, graph.TaskRef{GoalID: owner.GoalID, ID: owner.TaskID})
-		if err != nil {
-			return err
-		}
-		task.Attempt = owner.Attempt
-		a := &attemptState{task: task, runID: source.RunID, round: owner.Round, stage: "implement", base: owner.BaseCommit, worktree: owner.Worktree}
-		if err := e.taskPacket(ctx, a); err != nil {
-			return err
-		}
-		q := &advisorQueue{engine: e, owner: *a}
-		_, err = q.request(ctx, sourceAdvice(source))
-		if err == nil {
-			_, err = q.join(ctx)
-		}
-		q.close()
-		if err != nil {
+		if _, err := q.requestFrom(ctx, source.RunID, sourceAdvice(source)); err != nil {
 			return err
 		}
 	}
+	q.attached = true
 	return nil
 }

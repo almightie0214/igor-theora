@@ -23,6 +23,8 @@ func TestAdvisorFlow(t *testing.T) {
 	t.Run("source committed before request", checkAdvisorSourceGap)
 	t.Run("submit waits for human", checkAdvisorHumanSubmit)
 	t.Run("lane decision joins before parent", checkAdvisorLaneFlow)
+	t.Run("parent execution lifetime", checkAdvisorLifetime)
+	t.Run("comparison continuation", checkAdvisorCompareContinuation)
 }
 
 func flowFixture(t *testing.T) *fixture {
@@ -202,20 +204,27 @@ func checkAdvisorSourceGap(t *testing.T) {
 	}
 	scopeSQL(t, f, "DROP TRIGGER stop_advisor")
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		return advisorReply(flowRequestID(req), "redirect"), nil
+		if id := flowRequestID(req); id != 0 {
+			return advisorReply(id, "redirect"), nil
+		}
+		return passReview(), nil
 	})
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
 	}
+	if children := laneRows(t, f, a.runID); len(children) != 0 || f.provider.count("t1/reviewer") != 0 {
+		t.Fatal("reset executed a parentless request", children)
+	}
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return writeSubmit("t1.txt", "재진입 뒤 판단 합류"), nil
+	})
+	f.done()
 	children := laneRows(t, f, a.runID)
 	if len(children) != 1 || children[0].Status != "succeeded" {
-		t.Fatal("reset did not complete missing request", children)
+		t.Fatal("parent did not complete missing request", children)
 	}
-	if err := f.e.resetAdvisorSources(f.ctx); err != nil {
-		t.Fatal(err)
-	}
-	inputs, err := f.db.PendingTaskInputs(f.ctx, a.runID)
-	if err != nil || len(inputs) != 1 || f.provider.count("t1/reviewer") != 1 {
+	inputs, err := f.db.TaskInputHistory(f.ctx, ref(a.task))
+	if err != nil || len(inputs) != 1 || f.provider.count("t1/reviewer") != 2 {
 		t.Fatal("source/result duplicated", inputs, err)
 	}
 }
