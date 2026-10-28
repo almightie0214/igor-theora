@@ -89,7 +89,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 직전 정상 답의 원문 대화를 이어받는 턴은 `AssistantExposedRuns`에서 직전 run이 오염됐거나 대화의 `checkpoint_tainted`가 참이면 오염된 채 시작하고 `assistant_taint: "continued"` note를 남긴다. 원문 도구 결과를 이어받으면 외부 자료도 문맥에 남기 때문이다. 메모리 쓰기 승인과 허용 행동 재판정은 §12.6대로 유지한다.
 
-`AssistantExposedRuns`는 요청한 run 중 note에 `assistant_blocked` 객체·`assistant_taint` 문자열·`assistant_exposed` 객체가 하나라도 있는 run을 돌려준다. 감지 없이 외부 자료를 읽은 실행도 영속 기록으로 구별하기 위한 조회다. 새 packet의 시작 오염은 `AssistantTaintedRuns`가 읽는 `assistant_blocked`·`assistant_taint`와 대화의 `checkpoint_tainted`로만 판정한다. 새 packet에는 도구 결과가 들어가지 않으므로 `assistant_exposed`만으로 시작 오염을 늘리지 않는다.
+`AssistantExposedRuns`는 요청한 run 중 note에 `assistant_blocked` 객체·`assistant_taint` 문자열·`assistant_exposed` 객체가 하나라도 있는 run을 돌려준다. 감지 없이 외부 자료를 읽은 실행도 영속 기록으로 구별하기 위한 조회다. 새 packet의 시작 오염은 `AssistantTaintedRuns`가 읽는 `assistant_blocked`·`assistant_taint`, 대화의 `checkpoint_tainted`, 실제 담는 `kind=task_question` 자료로 판정한다. 질문 자료는 run이 없어도 `assistant_taint: "task_question"` note와 함께 오염을 켠다. 이어받기는 새로 담거나 기존 문맥에 남는 질문의 오염을 유지하고, 중단 재진입은 실제 사슬 turns의 질문도 직접 확인한다. 분류를 request 접두·제목·역할 안내에 맡기지 않으며 Task 대화 연결은 옛 넘김 tell 허용 근거가 아니다. 새 packet에는 도구 결과가 들어가지 않으므로 `assistant_exposed`만으로 시작 오염을 늘리지 않는다.
 
 실패해도 시작 때 연결한 run id와 이미 저장한 초안을 남긴다. `FailDesignTurn`으로 실패를 확정할 때도 대기열을 멈춘다. provider 장애나 실패 때문에 받아 둔 대기 입력까지 연속 실패시키지 않도록 하기 위해서다.
 
@@ -123,7 +123,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 **새 packet.** 순서는 `# Chat` → `# Checkpoint`(있으면) → `# Conversation` → `# Draft` → `# Goals` → `# Memory` → `# Turn`이다. 대화 checkpoint는 §20.11의 다섯 필드를 `## decisions`·`## open_findings`·`## blockers`·`## remaining_work`·`## notes` 목록으로 그린다. 입력 비용도 새 run의 한도에 포함한다.
 
 - Chat은 `<id> — <제목>` 한 줄이며 등록 전 문구를 붙이지 않는다. 현재 시각은 Turn에만 넣는다.
-- Conversation은 `compacted_at`이 비어 있는 id 순 완료 턴의 사용자 글·첨부 이름·답과 결정 카드의 질문·답이다. 답 머리는 현재 턴 준비에서 정한 `<표시 이름>: `이며 새 packet·이어받기의 그 사이 대화·압축 입력과 압축 길이 계산이 모두 같은 이름을 쓴다. notice와 오류 문구는 표시용이므로 넣지 않는다. 답 없는 실패 입력은 `## 답하지 못한 메시지`에 글과 첨부를 다시 보내지 않았다는 개수 안내만 넣는다. 본문 예산은 39,900 rune이며 넘으면 §20.11의 자동 압축을 먼저 한다. 압축 실패에도 오래된 글을 말없이 버리지 않는다.
+- Conversation은 `compacted_at`이 비어 있는 id 순 완료 턴의 사용자 글·첨부 이름·답과 결정 카드의 질문·답이다. `kind=task_question`의 answer는 예외로 원천 Task·정본 질문 seq를 명시한 다른 agent 자료 블록에만 넣는다. 본문과 충돌하지 않는 구분자로 원문을 감싸고 사용자 요청이나 설계자의 과거 답이 아님을 표시한다. 이 분류는 새 packet·이어받기의 그 사이 대화·압축 입력에 공통 적용하며, 행동 판정의 현재 사용자 요청이나 메모리 선택의 직전 설계자 답으로 사용하지 않는다. 답 머리는 현재 턴 준비에서 정한 `<표시 이름>: `이며 새 packet·이어받기의 그 사이 대화·압축 입력과 압축 길이 계산이 모두 같은 이름을 쓴다. notice와 오류 문구는 표시용이므로 넣지 않는다. 답 없는 실패 입력은 `## 답하지 못한 메시지`에 글과 첨부를 다시 보내지 않았다는 개수 안내만 넣는다. 본문 예산은 39,900 rune이며 넘으면 §20.11의 자동 압축을 먼저 한다. 압축 실패에도 오래된 글을 말없이 버리지 않는다.
 - Draft는 goal_id가 없는 초안을 id 순으로 `## <id> revision <n>` 아래 본문으로 넣고 없으면 `아직 없음`이다. Goals는 seq 최신 최대 40개와 Task 상태다.
 - Memory는 전역 `.theora/assistant/memory/MEMORY.md` 색인과 고른 판정 방식이 이번 요청에 필요하다고 고른 주제 본문이다. 색인은 항상 넣고 p≥0.7인 본문을 확률 내림차순으로 합계 12,000 rune까지 넣는다. 판정 비활성·실패·주제 없음에는 색인 8,000 rune만 넣으며 선택·fallback·note의 정본은 §12.9다.
 - Turn은 표시 이름(기본 `Theora`, §11.5)·현재 시각·대화 모드·지정 폴더·메모리 폴더·프로젝트 경로, `## Base: <HEAD 12자>, 미커밋 변경 <n>건`, `## Message`, 첨부, `## Finish`다. HEAD는 checkout에서 읽고 변경 건수는 git status --porcelain의 줄 수다. 조회 실패는 `확인 실패 (<이유>)`로 표시하고 턴을 막지 않는다. Finish는 바뀐 초안을 save_draft로 먼저 저장하고 reply 한 번으로 끝내도록 안내한다.
@@ -356,11 +356,11 @@ PC 입력부는 가용 폭 안에서 가운데 정렬하며 첨부 미리보기�
 
 `RequestDesignCompact`는 방 모델을 snapshot한 kind `compact` 입력을 수용하고 대기열을 연다. 이 턴은 대화 job 자리에서 stage `design`으로 실행하며 압축되지 않은 완료 턴 전부를 접는다. 도구를 실행하지 않고 `압축했습니다 (<n>턴)`으로 답한다. 대상이 없으면 0턴이다. 재시작으로 끊긴 compact는 다시 실행할 수 있다.
 
-요약 요청은 §7.5의 `ChatCheckpointRequest`로 이전 checkpoint의 다섯 필드와 대상 턴 블록만 보낸다. 응답은 `MergeChatCheckpoint`로 병합한다. decisions·notes는 합집합, 나머지는 활성 전체 목록으로 교체하며 null은 이전 값을 유지한다. 저장은 checkpoint와 대상 id 각각의 `compacted_at`을 한 writer transaction에서 함께 바꾼다. 대상 run의 `AssistantTaintedRuns`가 하나라도 참이면 `checkpoint_tainted=1`이며 이후 깨끗한 압축도 이를 지우지 않는다. 요약 전송·응답·사용량은 해당 run의 events·usage에 남기고 성공 응답의 출력·요약 경과 시간은 같은 턴의 잔여 한도에서 뺀다. 일반 턴 시작의 요약 요청·응답도 loop 호출 직전에 읽는 같은 run의 요청 기록에 포함한다(§7.4). 따라서 본 요청의 응답 참조가 요약 응답까지 센 순서와 일치하며, 압축한 일반 턴이 끊겨도 §20.3대로 기록된 대화와 도구 결과를 이어 간다. 전환 전 실패한 Tried 사용량은 §7.6대로 사용량에만 합치고 실행 토큰 예산에서는 빼지 않는다.
+요약 요청은 §7.5의 `ChatCheckpointRequest`로 이전 checkpoint의 다섯 필드와 대상 턴 블록만 보낸다. 응답은 `MergeChatCheckpoint`로 병합한다. decisions·notes는 합집합, 나머지는 활성 전체 목록으로 교체하며 null은 이전 값을 유지한다. 저장은 checkpoint와 대상 id 각각의 `compacted_at`을 한 writer transaction에서 함께 바꾼다. 대상에 `kind=task_question` 자료가 있거나 대상 run의 `AssistantTaintedRuns`가 하나라도 참이면 `checkpoint_tainted=1`이며 이후 깨끗한 압축도 이를 지우지 않는다. 질문 표시의 run이 없다는 이유로 오염을 잃지 않으며 요약 입력도 원천 Task·질문 seq가 있는 자료 블록을 쓴다. 요약 전송·응답·사용량은 해당 run의 events·usage에 남기고 성공 응답의 출력·요약 경과 시간은 같은 턴의 잔여 한도에서 뺀다. 일반 턴 시작의 요약 요청·응답도 loop 호출 직전에 읽는 같은 run의 요청 기록에 포함한다(§7.4). 따라서 본 요청의 응답 참조가 요약 응답까지 센 순서와 일치하며, 압축한 일반 턴이 끊겨도 §20.3대로 기록된 대화와 도구 결과를 이어 간다. 전환 전 실패한 Tried 사용량은 §7.6대로 사용량에만 합치고 실행 토큰 예산에서는 빼지 않는다.
 
 성공은 `compaction` note에 `{chat, removed_turns, chars_before, chars_after, tainted}`를 남긴다. 문자 수는 checkpoint와 남은 본문의 rune 수다. provider 오류·JSON 불일치·입력 감소 실패는 `compaction_failed` note를 남기고 원 checkpoint·표식을 유지한다. 자동 압축은 턴마다 한 번만 시도하고 일반 답은 전체 문맥으로 진행한다. 수동 실패의 답은 `압축하지 못했습니다.`다. 취소나 턴 한도 소진은 계속 실행할 권한이 아니므로 정상 수명·예산 실패 처리를 따른다.
 
-`ResetDesignChat`은 압축되지 않은 완료 턴 전부에 `compacted_at`을 찍고 `checkpoint=''`, `checkpoint_tainted=0`으로 만든다. 미완료 입력·기존 턴의 내용·첨부·초안은 그대로다. 이미 표식이 찍힌 대상은 압축 저장 transaction이 거부하므로 초기화 전에 시작한 늦은 요약이 checkpoint를 되살리지 못한다.
+`ResetDesignChat`은 압축되지 않은 완료 턴 전부에 `compacted_at`을 찍고 `checkpoint=''`, `checkpoint_tainted=0`으로 만든다. 미완료 입력·기존 턴의 내용·첨부·초안은 그대로다. 이미 표식이 찍힌 대상은 압축 저장 transaction이 거부하므로 초기화 전에 시작한 늦은 요약이 checkpoint를 되살리지 못한다. checkpoint가 비어 있는 Task 대화에서 현재 정본 미답과 연결된 질문 표시는 저장 표식을 지우지 않은 채 새 packet의 자료로 원문을 다시 싣고 시작 오염을 켠다. 답했거나 현재 실행에서 폐기된 질문은 초기화 표식을 넘어 재주입하지 않는다. checkpoint가 있는 압축 문맥에서는 접힌 질문을 원문으로 중복 주입하지 않고 checkpoint 오염을 계승한다.
 
 압축·초기화는 이어받기 사슬을 끊는다. 다음 턴은 직전 run이 실제로 실은 turns의 표식과 checkpoint hash를 함께 검사한다(§20.4). 실행 중이던 턴 자신은 초기화 때 미완료여서 표식이 없더라도, 그 사슬이 실은 앞 턴의 표식이나 checkpoint 불일치가 남으므로 완료 뒤 옛 원문을 다시 이어 보내지 않는다. 이어받는 턴에서는 대화 checkpoint를 바꾸는 자동 압축을 하지 않으며, run 안 창 압축은 §7.5대로 별도로 한다.
 

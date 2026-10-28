@@ -284,6 +284,11 @@ func (e *Engine) restartDesignChat(ctx context.Context, a *attemptState, turn st
 		return false, err
 	}
 	prior.tainted = prior.tainted || chat.CheckpointTainted
+	for _, row := range turns {
+		if row.Kind == "task_question" && slices.Contains(prior.chain.Turns, row.ID) {
+			prior.tainted = true
+		}
+	}
 	return true, e.assistantContinuedTaint(ctx, a.runID, spec.Assistant, prior)
 }
 
