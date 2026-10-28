@@ -77,11 +77,12 @@ type UsageSample struct {
 	PrevInputKnown *bool       `json:"prev_input_known"`
 }
 
-// Zero time bounds are unbounded. A nil through pins the current event maximum;
-// a non-nil through (including zero) limits that snapshot. The callback must not
-// use this Store's single connection while the read transaction is open.
-func (s *Store) UsageSamples(ctx context.Context, from, to time.Time, through *int64, visit func(UsageSample) error) (upper int64, err error) {
-	if !from.IsZero() && !to.IsZero() && !from.Before(to) {
+// Nil time bounds are unbounded; a non-nil bound includes the zero instant.
+// A nil through pins the current event maximum; a non-nil through (including zero)
+// limits that snapshot. The callback must not use this Store's single connection
+// while the read transaction is open.
+func (s *Store) UsageSamples(ctx context.Context, from, to *time.Time, through *int64, visit func(UsageSample) error) (upper int64, err error) {
+	if from != nil && to != nil && !from.Before(*to) {
 		return 0, fmt.Errorf("usage samples: from must be before to")
 	}
 	if through != nil && *through < 0 {
@@ -102,13 +103,13 @@ func (s *Store) UsageSamples(ctx context.Context, from, to time.Time, through *i
 		upper = min(upper, *through)
 	}
 	where, args := "seq<=?", []any{upper}
-	if !from.IsZero() {
+	if from != nil {
 		where += " AND at>=?"
-		args = append(args, quotaHistoryBound(from))
+		args = append(args, quotaHistoryBound(*from))
 	}
-	if !to.IsZero() {
+	if to != nil {
 		where += " AND at<?"
-		args = append(args, quotaHistoryBound(to))
+		args = append(args, quotaHistoryBound(*to))
 	}
 	rows, err := tx.QueryContext(ctx, usageSamplesSQL(where), args...)
 	if err != nil {

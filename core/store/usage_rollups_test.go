@@ -267,7 +267,7 @@ func checkRollupTime(t *testing.T) {
 				appendRollup(t, s, run, at, "a", 1, 0, 1)
 			}
 			appendRollup(t, s, run, to, "a", 1, 0, 1)
-			q := UsageRollupQuery{Source: "p", From: from, To: to, Bucket: "hour", Zone: zone}
+			q := UsageRollupQuery{Source: "p", From: &from, To: &to, Bucket: "hour", Zone: zone}
 			got := readRollup(t, s, q)
 			if got.Total.Cache.Total != 3 || len(got.Series) != 3 {
 				t.Fatalf("half open/DST hours %+v", got)
@@ -335,7 +335,7 @@ func checkRollupErrors(t *testing.T) {
 	s := newStore(t)
 	at := time.Date(2026, 10, 8, 1, 0, 0, 0, time.UTC)
 	negative := int64(-1)
-	for _, q := range []UsageRollupQuery{{Filters: map[string][]*string{"bogus": {}}}, {By: "bogus"}, {Bucket: "bogus"}, {From: at, To: at}, {Through: &negative}} {
+	for _, q := range []UsageRollupQuery{{Filters: map[string][]*string{"bogus": {}}}, {By: "bogus"}, {Bucket: "bogus"}, {From: &at, To: &at}, {Through: &negative}} {
 		if _, err := s.UsageRollups(context.Background(), q); err == nil {
 			t.Errorf("accepted %+v", q)
 		}
