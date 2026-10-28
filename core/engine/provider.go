@@ -15,11 +15,12 @@ import (
 
 // Updates admission immediately, even while another task is still executing; a successful response resets outage backoff.
 type observedProvider struct {
-	engine *Engine
-	task   string
-	run    int64
-	stage  string
-	model  *Role
+	engine   *Engine
+	task     string
+	run      int64
+	stage    string
+	model    *Role
+	chatWait *chatWait
 }
 
 func (p observedProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
@@ -30,6 +31,7 @@ func (p observedProvider) Complete(ctx context.Context, req codex.Request) (code
 	p.engine.providerMu.Lock()
 	defer p.engine.providerMu.Unlock()
 	e := p.engine
+	e.observeChatWait(ctx, p.chatWait, req, resp, err, p.model)
 	if err == nil && resp.Status == "completed" {
 		e.backoff = 0
 		e.startAfter = time.Time{}
@@ -119,8 +121,11 @@ func (e *Engine) stopForAuth(task string, run int64, stage, provider string, cau
 }
 
 func (e *Engine) authTime() time.Time {
-	role := e.authRole()
-	latest := e.providerAuthTime(e.authProvider)
+	return e.roleAuthTime(e.authProvider, e.authRole())
+}
+
+func (e *Engine) roleAuthTime(provider string, role Role) time.Time {
+	latest := e.providerAuthTime(provider)
 	for _, target := range role.Fallback {
 		if stamp := e.providerAuthTime(target.Provider); stamp.After(latest) {
 			latest = stamp

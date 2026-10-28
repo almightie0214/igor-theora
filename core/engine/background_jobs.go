@@ -24,7 +24,8 @@ type backgroundJob struct {
 	done           chan error
 	mu             sync.Mutex
 	runID          int64
-	chatID, turnID int64 // populated only by the designer job
+	chatID, turnID int64     // populated only by the designer job
+	chatWait       *chatWait // handed to the owner by done
 	poll           func() error
 	userStop       bool // protected by mu; distinct from parent cancellation
 }

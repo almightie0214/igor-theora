@@ -37,6 +37,11 @@ func (e *Engine) tickChats(ctx context.Context, direct bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	defer func() {
+		if e.afterChat != nil {
+			e.afterChat()
+		}
+	}()
 	if err := e.stopDesigner(ctx); err != nil {
 		return err
 	}

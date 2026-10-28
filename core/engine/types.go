@@ -296,7 +296,8 @@ type Engine struct {
 	chatRunning             bool // guarded by chatMu
 	chatStopping            bool // guarded by chatMu
 	designers               map[int64]*backgroundJob
-	chatCacheMu             sync.Mutex // joins from chat jobs must not take the tick mutex
+	chatWaits               map[int64]*chatWait // completed provider waits, guarded by chatMu
+	chatCacheMu             sync.Mutex          // joins from chat jobs must not take the tick mutex
 	chatCaches              map[int64]*chatCacheWorker
 	answerMu                sync.Mutex // input wake broadcasting, independent of scheduler consumption
 	answerChanged           chan struct{}
@@ -352,6 +353,8 @@ type Engine struct {
 	afterAnswerJoin func()
 	// Test hook after a model stage observes missing setup, before waiting for settings.
 	afterSetupWait func()
+	// Test hook at the end of a chat pass, under chatMu.
+	afterChat func()
 }
 
 // The slot inventory is shared by collection, shutdown and safe binary switching.

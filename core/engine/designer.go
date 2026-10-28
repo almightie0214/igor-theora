@@ -27,12 +27,19 @@ func (e *Engine) startDesigner(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	pending := make(map[int64]bool, len(turns))
 	for _, turn := range turns {
-		if e.designers[turn.ChatID] != nil {
+		pending[turn.ID] = true
+		if e.designers[turn.ChatID] != nil || !e.chatReady(turn) {
 			continue
 		}
 		if err := e.startDesignTurn(ctx, turn); err != nil {
 			return err
+		}
+	}
+	for chat, wait := range e.chatWaits {
+		if !pending[wait.turn] {
+			delete(e.chatWaits, chat)
 		}
 	}
 	return nil
@@ -73,7 +80,7 @@ func (e *Engine) startDesignTurn(ctx context.Context, turn store.DesignTurn) err
 		return err
 	}
 	var slot *backgroundJob
-	e.startBackground(ctx, &slot, &backgroundJob{runID: a.runID, chatID: turn.ChatID, turnID: turn.ID}, func(workCtx context.Context) error {
+	e.startBackground(ctx, &slot, &backgroundJob{runID: a.runID, chatID: turn.ChatID, turnID: turn.ID, chatWait: a.designWait}, func(workCtx context.Context) error {
 		return e.runDesigner(workCtx, a, turn)
 	})
 	if e.designers == nil {
@@ -106,7 +113,10 @@ func (e *Engine) openDesignTurn(ctx context.Context, turn store.DesignTurn) (*at
 	if err != nil {
 		return nil, err
 	}
-	a := &attemptState{task: task, stage: stage, round: round, base: base}
+	a := &attemptState{task: task, stage: stage, round: round, base: base, designWait: &chatWait{turn: turn.ID}}
+	if prior := e.chatWaits[turn.ChatID]; prior != nil && prior.turn == turn.ID {
+		a.designWait.backoff = prior.backoff
+	}
 	a.runID, err = e.deps.Store.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: stage, Round: round, BaseCommit: base, StartedAt: e.deps.Clock.Now()})
 	if err != nil {
 		return nil, err
@@ -144,6 +154,9 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 	if err != nil && failure(err) == graph.ProviderRejected {
 		e.providerMu.Lock()
 		e.pauseAuth(store.DesignGoal+"/"+store.DesignTask, a.runID, a.stage, err, a.designModel)
+		if a.designModel != nil {
+			e.rejectChatWait(a.designWait, a.designModel.Provider, a.designModel)
+		}
 		e.providerMu.Unlock()
 	}
 	return errors.Join(turnErr, stopErr, e.closeStage(finalCtx, a, err, ""))

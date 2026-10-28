@@ -54,6 +54,11 @@ func TestChatStandby(t *testing.T) {
 	for _, mode := range []string{"reply", "stop", "no task slots", "missing task roles", "other provider backoff", "other provider auth", "shutdown", "dispatch error"} {
 		t.Run(mode, func(t *testing.T) { checkChatStandby(t, mode) })
 	}
+	for _, cause := range []string{"unavailable", "exhausted", "rejected", "incomplete"} {
+		for _, kind := range []string{"input", "answer"} {
+			t.Run(cause+" "+kind, func(t *testing.T) { checkChatFailureWait(t, cause, kind) })
+		}
+	}
 }
 
 func standbyEngine(t *testing.T, mode string) (*fixture, *standbyGit) {

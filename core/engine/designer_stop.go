@@ -47,6 +47,7 @@ func (e *Engine) collectDesigners(ctx context.Context) error {
 		err := collectBackground(&slot)
 		errs = errors.Join(errs, err)
 		if slot == nil {
+			e.keepChatWait(chat, job)
 			delete(e.designers, chat)
 			if err == nil && !e.chatStopping {
 				errs = errors.Join(errs, e.startChatCache(ctx, job))
