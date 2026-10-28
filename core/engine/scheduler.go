@@ -44,6 +44,9 @@ func (e *Engine) Tick(ctx context.Context) (err error) {
 	if err := e.collectCompleted(ctx); err != nil {
 		return err
 	}
+	if err := e.publishAssets(ctx); err != nil {
+		return err
+	}
 	return e.schedule(ctx)
 }
 
@@ -423,6 +426,9 @@ func (e *Engine) applyCompleted(ctx context.Context, task graph.Task, result out
 			return err
 		}
 		if err := e.requestCheck(ctx, task, run.ID, result.event.Commit); err != nil {
+			return err
+		}
+		if err := e.requestAssets(ctx, task, run.ID, result.event.Commit); err != nil {
 			return err
 		}
 	}
