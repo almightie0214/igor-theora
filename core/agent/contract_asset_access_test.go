@@ -164,11 +164,12 @@ func checkAssetDenials(t *testing.T, s Spec, digest string) {
 	}
 	other := s
 	other.Role = "reviewer"
+	other.AssetRoot = filepath.Join(t.TempDir(), "snapshot")
 	out, denied := invokeTool(t, other, "read_file", map[string]any{"path": "{tools}/shared/main.txt"})
 	if denied || !strings.Contains(out, "shared") {
 		t.Fatalf("reviewer public read: %q", out)
 	}
-	out, denied = invokeTool(t, other, "read_file", map[string]any{"path": "{assets}/tools/check/" + digest + "/script.txt"})
+	out, denied = invokeTool(t, other, "read_file", map[string]any{"path": "{assets}/../owner/tools/check/" + digest + "/script.txt"})
 	if !denied {
 		t.Fatalf("reviewer author access: %q", out)
 	}

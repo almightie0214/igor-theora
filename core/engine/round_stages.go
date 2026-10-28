@@ -41,6 +41,12 @@ func (e *Engine) roundStages(ctx context.Context, a *attemptState) error {
 					return err
 				}
 				if skip {
+					skip, err = e.assetReviewPassed(ctx, a, a.mergedTree.PreviousCandidate)
+					if err != nil {
+						return err
+					}
+				}
+				if skip {
 					a.result.(map[string]any)["skipped"] = "gate_review_unchanged_after_merged_gate"
 				}
 			}
@@ -74,6 +80,11 @@ func (e *Engine) roundStages(ctx context.Context, a *attemptState) error {
 
 // Mark the final capture base, including main synchronization, before the capture row closes so review can continue after a process restart.
 func (e *Engine) captureForRound(ctx context.Context, a *attemptState) error {
+	manifest, root, digest, err := e.freezeAssets(ctx, a)
+	if err != nil {
+		return err
+	}
+	a.assetManifest, a.assetRoot, a.assetDigest = manifest, root, digest
 	if err := e.capture(ctx, a); err != nil {
 		return err
 	}
@@ -91,6 +102,12 @@ func (e *Engine) captureForRound(ctx context.Context, a *attemptState) error {
 }
 
 func (e *Engine) reviewEntry(ctx context.Context, a *attemptState) (string, error) {
+	if prior := a.reviewPrior; prior != nil {
+		text := prior.conversation.Items[0].Text
+		if a.assetManifest == "" && strings.Contains(text, "\n# Asset manifest\n") || a.assetManifest != "" && !strings.Contains(text, "\n# Asset manifest\n\n"+a.assetManifest+"\n") {
+			a.reviewPrior = nil
+		}
+	}
 	if a.packet.GateAbsent {
 		return "review", nil
 	}

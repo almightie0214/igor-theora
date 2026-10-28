@@ -69,7 +69,7 @@ reviewer는 읽기 전용 독립 판정자다. 판정 summary와 각 지적의 �
 | 심판 | done 비교 Task의 보존 ref로 확인한 base..merged_commit. 비교 메타의 고정 grader 사슬과 실행 설정의 reviewer 계약을 쓰며 arm 계약·도구 제외·이전 지적·dispositions·원인 판정은 받지 않는다. 판정은 arm 결과를 바꾸지 않는 별도 grade 측정이다(§4). |
 | 설계 | `# Design review`의 해당 revision `# Design`·`# Goal card`·사용자 메시지·열린 Task 정보·이전 findings. diff나 gate가 없는 등록 전 설계 판정이다. |
 
-Task에서는 통계만 읽지 않고 실제 diff를 읽는다. allowed는 권한, touches는 스케줄 선언이다. allowed가 비어 있지 않으면 범위 밖 변경은 §3.5 규칙에 맞는 adjacent 또는 ask_user를 거친 Maestro의 allowed 확장(§12.4)으로만 허용하며 spec 산문이나 summary 설명은 이를 대신하지 않는다. allowed가 비어 있으면 spec 산문으로 범위를 판단한다. adjacent 근거 내용의 타당성은 실제 diff로 확인한다. 테스트 setup만 허용된 경우 assertion·기대값·timeout 변경을 setup이라고 인정하지 않는다. gate candidate와 head를 맞추며 검사 정의 부재를 통과로 취급하지 않는다.
+Task에서는 통계만 읽지 않고 실제 diff와 packet에 제공된 고정 후보 manifest의 원문을 읽는다. 후보는 Git diff 밖에 있으므로 읽지 못한 후보를 PASS로 취급하지 않는다. 결정 원문과 작성 실행 계열을 확인하며 Goal 리뷰와 심판도 제공된 관련 고정 후보와 결정을 본다. 리뷰 대상은 candidate commit과 manifest digest의 쌍이다. allowed는 권한, touches는 스케줄 선언이다. allowed가 비어 있지 않으면 범위 밖 변경은 §3.5 규칙에 맞는 adjacent 또는 ask_user를 거친 Maestro의 allowed 확장(§12.4)으로만 허용하며 spec 산문이나 summary 설명은 이를 대신하지 않는다. allowed가 비어 있으면 spec 산문으로 범위를 판단한다. adjacent 근거 내용의 타당성은 실제 diff로 확인한다. 테스트 setup만 허용된 경우 assertion·기대값·timeout 변경을 setup이라고 인정하지 않는다. gate candidate와 head를 맞추며 검사 정의 부재를 통과로 취급하지 않는다.
 
 Goal review는 설계에 0절(결과)이 있으면 그 결과와 확인 방법이 main에서 성립하는지 먼저 보고 미충족이면 blocking이다. 그 절이 없으면 목적·설계와 대조하되 선언하지 않은 결과를 조건으로 만들지 않는다. 별도 설계 reviewer 역할을 만들지 않고 설계 review도 reviewer의 설정·모델·계약을 쓴다.
 

@@ -26,6 +26,7 @@ type attemptState struct {
 	designPrior                               *designContinuation
 	compareErr                                error
 	worktree, branch, base, candidate, merged string
+	assetManifest, assetRoot, assetDigest     string
 	round                                     int
 	packet                                    agent.PacketInput
 	conversation                              *agent.Conversation
@@ -305,6 +306,10 @@ func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, p
 		return nil
 	}
 	data, err := stageResult(a, patch, cause)
+	if err != nil {
+		return err
+	}
+	data, err = assetStageResult(data, a)
 	if err != nil {
 		return err
 	}

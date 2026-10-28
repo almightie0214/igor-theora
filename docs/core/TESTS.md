@@ -90,6 +90,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - AssetAccess — 엔진은 같은 attempt의 이어가는 구현자에게 자기 후보를 연결하고 다른 Task·lane과 분리하며 공용 도구 홈을 역할에 전달한다. — DESIGN §7.3·§13.1
 - DecisionRecord — 실제 작성 run의 판단을 Task 파일과 검토 원문에 게시하고 중단 뒤 완결한다 — DESIGN §7.7·§5.6
 - CandidateAssets — 엔진이 후보 저장 소유를 프로젝트·Task·attempt·부모 또는 lane run에 연결해 다른 소유자의 후보와 분리한다. — DESIGN §7.3·§13.1
+- AssetReview — 독립 검토는 같은 candidate와 고정된 후보 manifest·원문 및 구현 결정을 대상으로 한다. — DESIGN §4.3-3·§4.3-5·§4.7·§7.7
 - ReviewCurrentTask — 복원 문맥을 쓰는 리뷰에도 현재 등록 Task·허용 경로·Operator answer와 현재 리뷰 증거를 전달한다. — DESIGN §7.7·§7.8
 
 - RoleLanguage — implement·review·설계 리뷰·Goal 리뷰·designer·Maestro·briefer·retro·checker의 실제 provider 요청은 run 시작 시 선택된 언어를 # Language로 받고 이어가는 run도 바뀐 언어를 다시 읽는다. — DESIGN §7.7·§12

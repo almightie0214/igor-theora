@@ -13,7 +13,7 @@ type PacketInput struct {
 	GoalDesign                                             string
 	BaseCommit, Branch, CandidateCommit                    string
 	DiffStat, GateSummary, ImplementerSummary              string
-	Decisions                                              string
+	Decisions, AssetManifest                               string
 	DecisionAttempt                                        int
 	Dependencies                                           []PacketDependency
 	GateCommands                                           [][]string
@@ -95,6 +95,9 @@ func BuildPacket(in PacketInput) string {
 		writeReviewContext(&b, in)
 		if in.Decisions != "" {
 			fmt.Fprintf(&b, "\n# Decisions\n\n현재 attempt: %d. 다른 attempt의 기록은 이력이다.\n\n%s", in.DecisionAttempt, in.Decisions)
+		}
+		if in.AssetManifest != "" {
+			fmt.Fprintf(&b, "\n# Asset manifest\n\n%s\n", in.AssetManifest)
 		}
 		b.WriteString("\n# Finish\n\n검토가 끝나면 `submit_review`를 호출한다.\n")
 	} else {

@@ -102,7 +102,7 @@ capture·gate·review, 병합 잠금·병합 tree gate와 그 실패 뒤 수정 
 
 #### 4.3-3 capture
 
-엔진이 기대 Git 상태를 확인한 뒤 worktree의 변경을 `.gitignore`를 존중해 add·commit하고 `candidate_commit`을 기록한다. round 1 무변경은 `empty_candidate`다. 다만 엔진 기록으로 정당화된 worktree HEAD가 base와 다르면 그 HEAD를 candidate로 채택할 수 있고, Goal review 지적을 전부 거절하는 무변경 수정은 §4.9의 예외를 따른다. round ≥ 2 무변경은 직전 candidate와 `unchanged: true`를 기록한다 (§4.8).
+엔진이 기대 Git 상태를 확인한 뒤 worktree의 변경을 `.gitignore`를 존중해 add·commit하고 `candidate_commit`을 기록한다. submit의 lane 합류 뒤 현재 attempt의 부모와 합류한 lane 후보를 이름·소유자·파일·digest의 manifest와 읽기 전용 snapshot으로 고정하고 candidate와 manifest digest를 함께 기록한다. round 1에서 Git 변경과 별도 채택할 HEAD가 없어도 후보가 있으면 base를 candidate로 삼아 gate·review한다. 후보도 없는 round 1 무변경은 `empty_candidate`다. 다만 엔진 기록으로 정당화된 worktree HEAD가 base와 다르면 그 HEAD를 candidate로 채택할 수 있고, Goal review 지적을 전부 거절하는 무변경 수정은 §4.9의 예외를 따른다. round ≥ 2 무변경은 직전 candidate와 `unchanged: true`를 기록한다 (§4.8).
 
 commit 전 cached diff의 삭제되지 않은 모든 파일에서 충돌 표식의 세 줄 짝을 검사한다. `MERGE_HEAD`가 있으면 status가 비어 있어도 부모 둘인 commit을 만든다. 표식이 남으면 commit하지 않고 충돌 round를 연다 (§4.8).
 
@@ -120,9 +120,11 @@ commit 직후 main head가 base와 다르면 먼저 `capture_sync{from,to,candid
 
 reviewer는 읽기 전용 tool로 `base_commit..candidate_commit`을 보고 `submit_review`로 끝낸다. `changes_requested`면 같은 implementer 대화에 findings를 붙여 fix round로 간다. implementer는 각 finding을 고치거나 근거와 함께 거절하고 `submit.dispositions`에 모든 번호를 정확히 한 번씩 보고한다. 다음 review는 새 대화로 이전 findings·dispositions를 받아 해결 여부부터 본다. 보통 round 상한이면 `review_rejected`다. pass면 merge로 간다. 비교 Task는 merge run 없이 candidate를 `refs/theora-compare/<goal>/<task>`에 먼저 기록한 뒤 `ReviewPassed`로 done 처리한다. ref 쓰기 실패는 완료를 막으며, 완료 뒤 Task worktree·브랜치가 정리되어도 ref는 지우지 않는다. 같은 Task의 새 attempt는 ref를 새 통과 candidate로 덮어쓴다. 심판 사슬은 arm의 리뷰 통과와 완료 판정에는 쓰지 않는다.
 
+독립 리뷰는 Git diff뿐 아니라 고정 manifest의 후보 원문과 해당 Task의 결정 원문을 받는다. 후보 원문을 읽을 수 없으면 PASS 근거가 되지 않는다. PASS와 리뷰 대화의 재사용은 candidate commit과 manifest digest가 모두 일치할 때만 허용한다. 같은 commit에서 후보가 바뀌어도 새 독립 리뷰가 필요하다. gate 정의와 검사 입력의 판정은 별개로 유지한다.
+
 메타에 grader가 있는 done 비교 Task는 별도 측정 run `grade`로 판정한다. 현재 attempt에 성공한 grade가 없고 interrupted가 아닌 실패가 2개 미만이면 대기한다. provider 시작 조건에서 한 번에 하나를 Task 슬롯 밖 background job으로 실행한다. 보존 ref가 Task의 merged_commit과 일치할 때만 `.theora/worktrees/grade`에 그 candidate를 detached로 펼치며, ref가 없거나 다르면 실패로 기록하고 다시 대기하지 않는다. 다른 실행 실패는 최대 두 번 시도하고 interrupted는 실패 횟수에 넣지 않는다.
 
-심판은 메타 grader 모델·fallback과 실행 설정의 reviewer 계약을 쓴다. arm 계약·without 없이 round 1 리뷰와 같은 Task·base..candidate·검사 근거·구현 주장을 주되 이전 findings·dispositions·원인 판정은 주지 않는다. `submit_review` 결과의 pass와 changes_requested 모두 성공한 측정이며 결과에 Git numstat의 추가+삭제 줄 합 `lines`를 기록한다(이진 파일은 줄 수 없음). grade의 실패·취소·재시작은 arm의 상태·attempt·결과·비용·시간을 바꾸지 않는다. 심판 비용은 일반 usage·model_usage에는 들고 arm 장부에는 별도 Grade로 기록하며 Jev judge_usage·retro 지표·현재 Task stage·issue 알림에서는 제외한다. 인증 거부는 착륙 확인과 같은 일시정지를 하되 실제 grader 모델 사슬을 따른다.
+심판은 메타 grader 모델·fallback과 실행 설정의 reviewer 계약을 쓴다. arm 계약·without 없이 round 1 리뷰와 같은 Task·base..candidate·검사 근거·구현 주장과 해당 후보의 고정 manifest·snapshot 및 결정 원문을 주되 이전 findings·dispositions·원인 판정은 주지 않는다. `submit_review` 결과의 pass와 changes_requested 모두 성공한 측정이며 결과에 Git numstat의 추가+삭제 줄 합 `lines`를 기록한다(이진 파일은 줄 수 없음). grade의 실패·취소·재시작은 arm의 상태·attempt·결과·비용·시간을 바꾸지 않는다. 심판 비용은 일반 usage·model_usage에는 들고 arm 장부에는 별도 Grade로 기록하며 Jev judge_usage·retro 지표·현재 Task stage·issue 알림에서는 제외한다. 인증 거부는 착륙 확인과 같은 일시정지를 하되 실제 grader 모델 사슬을 따른다.
 
 구현 위치: `core/engine/stages.go`, `round_stages.go`, `attempt.go`·`compare.go`. agent의 종료·dispositions 계약은 §7을 참고한다.
 
@@ -225,7 +227,7 @@ reset은 슬롯 밖 열린 run을 정리하고 running Task의 열린 run 전부
 
 #### 같은 attempt의 복원
 
-별도 attempt checkpoint를 저장하지 않는다. 현재 attempt의 runs·events·worktree를 읽고 Maestro run은 attempt stage 순서에서 제외한다. done 비교 Task의 grade는 attempt 재진입 대상이 아니다. reset은 열린 grade를 interrupted로 닫고 전용 worktree를 정리하며, 성공 기록이 없으면 별도 대기열에서 다시 시작한다. base·candidate·round·submit·gate 출력·findings·dispositions·질문·답을 복원한다. `continue`, `synced`, `head_sync`도 적용하며 `after_abort`의 base·candidate는 같은 run의 continue보다 우선한다. merge의 continuation은 그 안의 gate 기록을 검사한 뒤 적용한다.
+별도 attempt checkpoint를 저장하지 않는다. 현재 attempt의 runs·events·worktree를 읽고 Maestro run은 attempt stage 순서에서 제외한다. done 비교 Task의 grade는 attempt 재진입 대상이 아니다. reset은 열린 grade를 interrupted로 닫고 전용 worktree를 정리하며, 성공 기록이 없으면 별도 대기열에서 다시 시작한다. base·candidate·고정 manifest·round·submit·gate 출력·findings·dispositions·질문·답을 복원한다. `continue`, `synced`, `head_sync`도 적용하며 `after_abort`의 base·candidate는 같은 run의 continue보다 우선한다. merge의 continuation은 그 안의 gate 기록을 검사한 뒤 적용한다.
 
 같은 attempt·round의 구현 재진입은 저장된 `task_git_state` 기대값을 이어 쓰고 구현 시작 전에 실제 상태를 검사한다. 명령 실행 뒤 검사 전에 중단됐더라도 바뀐 디스크 HEAD를 새 기준으로 삼지 않는다. 기록을 읽지 못하거나 검증에 실패하면 정상 상태로 진행하지 않는다. 실패 run의 `after_abort`는 같은 run의 기대 note보다 뒤에 적용한다. 엔진의 head 동기화는 병합 전 기대 HEAD·대상 head·깨끗한 시작 상태를 기록한다. 중단 뒤 부모와 깨끗한 작업 상태가 맞는 commit은 인정하고, 기록된 대상의 중간 충돌이면 abort해 원래 동기화 절차를 완결한다. 동기화 결과 note의 base가 이미 적용된 상태에서도 그 이전 기대값과 병합 의도를 함께 검증한다. 새 implement 행만 저장된 경우에는 모델 요청 전의 중단과 기록된 의도·부모·행 메타데이터가 일치할 때만 결과를 이어간다. 복원한 병합은 그 run의 결과와 기대 HEAD를 기록한 뒤 진행하므로 후속 편집·반복 중단이나 다음 head 병합에서도 같은 전이를 다시 적용하지 않는다. capture도 수락한 submit tree와 기대 상태를 미리 기록하며 중단 뒤 부모·tree와 깨끗한 작업 상태가 일치할 때만 commit을 채택한다.
 
@@ -250,7 +252,7 @@ Refresh 요청·응답 쌍은 기록에만 남고 대화 snapshot·응답 Items�
 | implement, 본 요청 없음, round ≥ 2 | round를 일으킨 gate·review를 같은 candidate로 다시 한다. 병합 tree·충돌 continuation이면 그 round의 implement를 다시 연다. 답·승인 chain은 위 예외를 따른다. |
 | capture | `capture_sync` 의도가 있으면 §4.8의 새 capture run으로 완결한다. 그 밖에는 엔진의 capture 기록으로 정당화된 commit인지 확인하고 직전 candidate(없으면 base)와 비교해 commit됐으면 채택하고, 아니면 기대 상태를 검증한 뒤 capture한다. 구현자가 남긴 commit은 엔진 동기화로 채택하지 않는다. 충돌 round는 새 head가 HEAD의 조상이고 MERGE_HEAD가 없고 dirty가 아닐 때만 commit됨으로 본다. |
 | gate | 같은 candidate로 gate를 다시 실행한다. 실패하면 복원한 implementer 대화의 fix round다. |
-| review | 현재 candidate·검사 입력에 맞는 성공 후보 gate를 먼저 고르고 없으면 같은 round의 gate부터 다시 실행한다. 선택한 gate 결과가 복원할 리뷰 대화의 첫 packet에 실린 결과와 같을 때만 판정 없이 끝난 연속 review 중 model_response가 있는 가장 최근 대화를 잇는다. 그 밖에는 현재 검사 결과를 넣은 새 review다. gate 정의가 없으면 gate 없이 대화를 잇는다. |
+| review | 현재 candidate·검사 입력에 맞는 성공 후보 gate를 먼저 고르고 없으면 같은 round의 gate부터 다시 실행한다. 선택한 gate 결과와 candidate·manifest digest가 복원할 리뷰 대화의 첫 packet에 실린 대상과 같을 때만 판정 없이 끝난 연속 review 중 model_response가 있는 가장 최근 대화를 잇는다. 그 밖에는 현재 검사 결과와 고정 자료를 넣은 새 review다. gate 정의가 없으면 gate 없이 같은 대상의 대화를 잇는다. |
 | merge·capture의 충돌 continue | base=새 head, candidate 비움, previous candidate를 기억하고 round+1 implement를 연다. |
 | merge의 병합 tree continue | base·candidate를 continue에서 복원하고 round+1 implement를 연다. |
 | merge (중첩 gate 포함), continue 없음 | 기록 commit의 조상 판정으로 게시를 확인해 기록된 결과로 마친다. 미게시이면 §4.3-6을 처음부터 실행하며, 판정 오류는 게시 불명확으로 running과 자료를 유지한다. |
@@ -301,7 +303,7 @@ gate·review·병합 tree 실패가 여는 보통 round는 `max_fix_rounds`에 �
 
 재실행 전 `merged_gate_rerun{gate_run,packages}` note를 남긴다. 재실행도 실패하거나 대상이 아니면, 보통 round 상한 미만에서는 merge를 `merged_gate_failed`와 `continue{base:H,candidate:M,gate_run}`으로 닫고 같은 attempt·대화의 round+1 implement로 간다. Task는 running 그대로다. 첫 요청 전에 worktree를 M으로 ff-only 이동하며 이미 M 위에 있으면 유지한다. 판정 불가능한 HEAD는 internal_error다. Budget commit이 있으면 그것을 뺀 코드 병합 commit M을 넘긴다. 상한이면 attempt를 소모한다.
 
-그 round에서 변경이 있거나 충돌 commit을 채택했다면 capture sync → 후보 gate → review → merge다. 무변경으로 M을 유지하고 충돌 commit을 채택하지 않았으며 원래 후보 C와 현재 `checks_key`에 맞는 성공 후보 gate 기록이 남아 있으면 후보 gate·review를 생략하고 merge로 간다. capture result에 `skipped: "gate_review_unchanged_after_merged_gate"`를 기록한다. `mergedGateDue`를 유지하므로 H가 그대로여도 merge는 병합 tree gate를 다시 실행한다. 통과 기록이 없으면 후보 gate·review를 생략하지 않는다. 이 무변경 M의 capture sync는 통과 기록과 무관하게 merge에 맡긴다. continue 없이 중단된 merge는 이 지름길이 아니라 §4.3-6부터 다시 판정한다.
+그 round에서 변경이 있거나 충돌 commit을 채택했다면 capture sync → 후보 gate → review → merge다. 무변경으로 M을 유지하고 충돌 commit을 채택하지 않았으며 원래 후보 C와 현재 `checks_key`에 맞는 성공 후보 gate 기록과 현재 manifest digest에 일치하는 리뷰 PASS가 남아 있으면 후보 gate·review를 생략하고 merge로 간다. capture result에 `skipped: "gate_review_unchanged_after_merged_gate"`를 기록한다. `mergedGateDue`를 유지하므로 H가 그대로여도 merge는 병합 tree gate를 다시 실행한다. 통과 기록이 없으면 후보 gate·review를 생략하지 않는다. 이 무변경 M의 capture sync는 통과 기록과 무관하게 merge에 맡긴다. continue 없이 중단된 merge는 이 지름길이 아니라 §4.3-6부터 다시 판정한다.
 
 #### 충돌 round와 capture sync 완결
 
@@ -341,7 +343,7 @@ deps의 Task id는 같은 Goal, `<goal>/<task>`는 다른 Goal을 가리킨다. 
 
 그 Task의 의존과 설계 발행이 완료되면 시작 직전에 `designOnMain`으로 fetch한 main의 실제 설계 hash를 확인하고, 슬롯 밖에서 한 번에 하나, reviewer 사슬로 stage `goal_review`, attempt 0·round 0 run을 연다. 발행 표식이 같아도 main이 다르거나 fetch가 실패하면 그 Tick에는 시작하지 않는다. 성공한 리뷰 판정이 없는 실패·중단 run은 다음 실행 기회에 다시 열고 그동안 보통 attempt admission은 하지 않는다. `internal_error`의 `result.error`는 진단 기록이므로 재실행을 막지 않으며, 실행 중인 run과 성공 결과가 있는 run만 중복 시작을 막는다. `StartGoalReviewRun`의 transaction은 design hash가 인자 및 design_published와 같은지 확인해 고정한 설계를 반환한다. Goal review run이 하나라도 있으면 design 변경은 `design_fixed`로 거부한다. 이 리뷰 단계는 touches를 점유하지 않는다.
 
-리뷰는 Goal의 목적·설계와 Task 사이의 빠짐·어긋남을 본다. 공유 `engine.MergeRange`는 최신 성공 merge result의 `expected_old`=H·`new`=N이 `Task.MergedCommit`과 일치하는 범위를 반환한다. 성공 merge run이 없으면 범위 없음, 범위가 잘못됐거나 일치하지 않으면 오류다. 무수정 PASS Goal review와 실제 게시 Task를 구별하기 위한 규칙이며, Goal review는 `goal-review`가 아닌 done Task에 범위가 없으면 오류로 다룬다. Task별 H..N 범위와 현재 main을 함께 보고, 중간에 섞인 다른 Goal 변경을 이 Goal의 연속 diff로 취급하지 않는다. 상세 packet·역할 기준은 §7·§12를 참고한다.
+리뷰는 Goal의 목적·설계와 Task 사이의 빠짐·어긋남을 본다. 공유 `engine.MergeRange`는 최신 성공 merge result의 `expected_old`=H·`new`=N이 `Task.MergedCommit`과 일치하는 범위를 반환한다. 성공 merge run이 없으면 범위 없음, 범위가 잘못됐거나 일치하지 않으면 오류다. 무수정 PASS Goal review와 실제 게시 Task를 구별하기 위한 규칙이며, Goal review는 `goal-review`가 아닌 done Task에 범위가 없으면 오류로 다룬다. Task별 H..N 범위와 현재 main을 함께 보고, 중간에 섞인 다른 Goal 변경을 이 Goal의 연속 diff로 취급하지 않는다. 해당 Task들의 고정 후보 manifest·snapshot과 결정 원문도 함께 전달해 Git 밖의 검토 대상과 판단을 볼 수 있게 한다. 상세 packet·역할 기준은 §7·§12를 참고한다.
 
 Goal review 결과를 저장할 때 verdict와 무관하게 `missed` 목록을 계산한다. 계산 중 Git·Store 조회 오류도 리뷰 실행 오류와 같은 실패 분류·run 종료·snapshot 정리 경계를 거치며, 판정이나 fix를 게시하지 않고 다음 실행 기회에 다시 리뷰한다. 각 blocking finding의 `file`을 바꾼 이 Goal의 Task별 H..N 범위 가운데 N이 다른 후보 N의 자손인 마지막 병합 Task를 고른다. packet을 만들 때 구한 범위·변경 파일을 실행 상태에 보관해 쓰며, run id·시작 순서로 병합 순서를 추정하지 않는다. 항목은 `{finding,task,review_run}`으로, finding은 원래 findings의 1부터 시작하는 번호, task는 같은 Goal의 Task id다. review_run은 그 Task의 `MergedCommit`을 만든 성공 merge run과 같은 attempt·실행 경계에서 병합 전에 마지막으로 통과한 독립 `review` succeeded run id이며, 없으면 0이다. Goal 밖 파일과 minor finding은 넣지 않고 blocking이 없으면 빈 목록 `[]`이다. 지적 자체·verdict·fix 흐름은 그대로 두며, 저장된 과거 결과에는 소급해서 채우지 않는다. 발견 시점에 통과 리뷰를 가리켜 사양 변경이나 나중의 넓어진 수정 범위를 결함으로 추정하지 않기 위한 포인터다.
 

@@ -10,6 +10,12 @@ import (
 	"strings"
 )
 
+// AssetDigest identifies the exact files of a candidate or review snapshot.
+func AssetDigest(files map[string][]byte) string { return assetDigest(files) }
+
+// AssetNameValid applies the candidate name contract at the review boundary.
+func AssetNameValid(name string) bool { return skillNameValid(name) }
+
 func assetAlias(name string) bool {
 	return name == "{assets}" || strings.HasPrefix(name, "{assets}/") || name == "{tools}" || strings.HasPrefix(name, "{tools}/")
 }
@@ -34,10 +40,10 @@ func assetRelative(name, prefix string) (string, error) {
 	return rel, nil
 }
 
-// Only the injected author root and the published tool directory are accessible.
+// The engine injects the author root or a fixed review snapshot, never a shared asset parent.
 func assetPath(spec Spec, name string) (string, string, error) {
 	if strings.HasPrefix(name, "{assets}") {
-		if spec.Role != "implementer" {
+		if spec.Role != "implementer" && spec.Role != "reviewer" {
 			return "", "", pathDenial("candidate access is unavailable for this role")
 		}
 		rel, err := assetRelative(name, "{assets}")
