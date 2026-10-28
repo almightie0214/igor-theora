@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -15,6 +16,7 @@ func TestFirstModelCycle(t *testing.T) {
 	t.Run("first_duplicate_conflict_and_second", checkFirstCycleHistory)
 	t.Run("rollback", checkFirstCycleRollback)
 	t.Run("reopen_and_attempt_reset", checkFirstCycleReopen)
+	t.Run("notice_candidate_reads", checkCycleNoticeReads)
 	for _, tc := range []struct {
 		name string
 		sql  string
@@ -54,6 +56,35 @@ func TestFirstModelCycle(t *testing.T) {
 			}
 		})
 	}
+}
+
+func checkCycleNoticeReads(t *testing.T) {
+	s, ref, plan, at := cycleFixture(t)
+	ctx := context.Background()
+	if err := s.RecordModelTurn(ctx, ref, plan, at); err != nil {
+		t.Fatal(err)
+	}
+	appendNoticeInputs(t, s, plan.SourceRun, at, `{}`, `{"model_cycle":null}`, `{"model_cycle":42}`, `{"model_cycle":[]}`, `{"model_cycle":"{}"}`, ` { "model_\u0063ycle" : {} } `)
+	cycles, err := s.ModelCycles(ctx)
+	if err != nil || len(cycles) != 2 {
+		t.Fatalf("escaped cycle and invalid types: %+v %v", cycles, err)
+	}
+	for _, size := range []int{0, 512} {
+		if _, err := s.db.Exec(`WITH RECURSIVE n(x) AS (SELECT 1 WHERE ?>0 UNION ALL SELECT x+1 FROM n WHERE x<?)
+		 INSERT INTO events(run_id,at,kind,payload) SELECT ?,?,'note',json_object('text',hex(zeroblob(2048))) FROM n`, size, size, plan.SourceRun, timestamp(at)); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.ModelCycleNotices(ctx)
+		if err != nil || len(got) != len(cycles) {
+			t.Fatalf("notice count: %+v %v", got, err)
+		}
+		for i, notice := range got {
+			if notice.Key != fmt.Sprintf("model-cycle:%d", cycles[i].Seq) || notice.SourceRun != plan.SourceRun || !notice.At.Equal(at) || notice.GoalID != ref.GoalID || notice.TaskID != ref.ID {
+				t.Fatalf("notice changed source identity: %+v", notice)
+			}
+		}
+	}
+	checkNoticePlan(t, s, modelCycleNoticesSQL, "events_model_cycles")
 }
 
 func cycleFixture(t *testing.T) (*Store, graph.TaskRef, ModelTurn, time.Time) {

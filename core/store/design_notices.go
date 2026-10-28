@@ -18,12 +18,14 @@ type ModelCycleNotice struct {
 	At        time.Time
 }
 
-// The event sequence, not mutable Task metadata, identifies the first cycle.
-func (s *Store) ModelCycleNotices(ctx context.Context) ([]ModelCycleNotice, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT e.seq,r.goal_id,r.task_id,t.seq,t.title,e.run_id,e.at
+const modelCycleNoticesSQL = `SELECT e.seq,r.goal_id,r.task_id,t.seq,t.title,e.run_id,e.at
  FROM events e JOIN runs r ON r.id=e.run_id JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id
  WHERE e.kind='note' AND CASE WHEN json_valid(e.payload) THEN json_type(e.payload,'$.model_cycle')='object' ELSE 0 END
- ORDER BY e.seq`)
+ ORDER BY e.seq`
+
+// The event sequence, not mutable Task metadata, identifies the first cycle.
+func (s *Store) ModelCycleNotices(ctx context.Context) ([]ModelCycleNotice, error) {
+	rows, err := s.db.QueryContext(ctx, modelCycleNoticesSQL)
 	if err != nil {
 		return nil, fmt.Errorf("query model cycle notices: %w", err)
 	}
