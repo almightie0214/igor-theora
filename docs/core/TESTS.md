@@ -91,6 +91,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - DecisionRecord — 실제 작성 run의 판단을 Task 파일과 검토 원문에 게시하고 중단 뒤 완결한다 — DESIGN §7.7·§5.6
 - CandidateAssets — 엔진이 후보 저장 소유를 프로젝트·Task·attempt·부모 또는 lane run에 연결해 다른 소유자의 후보와 분리한다. — DESIGN §7.3·§13.1
 - AssetReview — 독립 검토는 같은 candidate와 고정된 후보 manifest·원문 및 구현 결정을 대상으로 한다. — DESIGN §4.3-3·§4.3-5·§4.7·§7.7
+- AssetPublication — 독립 검토한 후보만 durable done 뒤 공용 게시하며 중단·충돌·부분 실패와 변조에도 검토한 내용을 보존한다. — DESIGN §4.3-7·§4.6·§13.1
 - ReviewCurrentTask — 복원 문맥을 쓰는 리뷰에도 현재 등록 Task·허용 경로·Operator answer와 현재 리뷰 증거를 전달한다. — DESIGN §7.7·§7.8
 
 - RoleLanguage — implement·review·설계 리뷰·Goal 리뷰·designer·Maestro·briefer·retro·checker의 실제 provider 요청은 run 시작 시 선택된 언어를 # Language로 받고 이어가는 run도 바뀐 언어를 다시 읽는다. — DESIGN §7.7·§12
@@ -227,6 +228,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 
 ## core/store
 
+- AssetRequests — 완료된 Task의 게시 요청 중 미처리 후보가 남은 요청과 후보별 결과만 선택한다. — DESIGN §5.4
 - DecisionRecord — 작성 run과 호출 ID로 결정 사건을 멱등 기록하고 다른 내용은 거부한다 — DESIGN §5.4
 
 - WriterWait — 쓰기 Store의 쓰기 transaction은 다른 프로세스가 쓰는 동안 기다렸다 그 commit 뒤 상태로 진행하고, 읽기 전용 조회는 다른 쓰기 중에도 기다리지 않는다. — DESIGN §5
