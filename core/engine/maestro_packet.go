@@ -49,9 +49,16 @@ func (e *Engine) maestroInput(ctx context.Context, task graph.Task, runs []store
 			in.Usage = fmt.Sprintf("task runs failed input cached output\n%s/%s %d %d %d %d %d", task.GoalID, row.ID, row.Runs, row.Failed, row.Input, row.Cached, row.Output)
 		}
 	}
-	messages, err := e.deps.Store.OperatorMessages(ctx, ref(task))
+	active, err := e.deps.Store.TaskInputsActive(ctx)
 	if err != nil {
 		return in, err
+	}
+	var messages []store.Event
+	if !active {
+		messages, err = e.deps.Store.OperatorMessages(ctx, ref(task))
+		if err != nil {
+			return in, err
+		}
 	}
 	var b strings.Builder
 	for _, message := range messages {
