@@ -60,6 +60,10 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 
 - **L15559.0 — 새로 만든 조회도 기존 판정의 오류 경계 안에 둔다.** `switch_on_merge` 후속의 바이너리 포함 판정(`core/engine/rebuild.go`의 `switchDependencies`)이 `IsAncestor`의 일시적 Git 오류를 치명적 admission 조회처럼 반환해 Tick이 엔진 종료로 이어졌다. 재빌드 판정의 오류는 WARN 후 1분 예약 재시도라는 계약(DESIGN §15.3·§15.4)이 이미 있었고 그 소유 지점에 `retryReady`/`retryLater`/`buildWarning`을 적용했다. 재시도 키는 선행별(`build-dependency:<goal>/<task>`)이라 같은 원인의 같은 Goal·교차 Goal 후속만 보류하고 독립 구현·진행 중 빌드는 유지한다. 기한 전 wake는 조회도 경고도 반복하지 않고, 오류가 풀려도 바이너리에 포함되지 않았으면 후속은 계속 기다린다. 자료는 `TestRebuild`의 두 행이 원래 반환으로 되돌리면 실제 Tick 오류로 실패하고 수정 뒤 통과했다고 적는다. 이 위키는 그 테스트를 실행하지 않았다.
 
+## 설계 검토 입력 ([[deps-graph-width]], [[design-chat]])
+
+- **L15716.0 — 설계자에게 보인 수치를 검토자도 쓸 수 있다는 가정은 packet이 검증한다.** 설계 계약은 검토자가 설계자의 주장 대신 `save_draft` 결과의 width 수치를 쓰게 했지만, 독립 검토 packet을 만드는 `core/engine/design_review.go`의 `designReviewPacket`이 저장 카드의 edges를 버리고 설계 Markdown과 답만 넘겨 검토자에게는 그 줄이 없었다. 원인 자리에서 고정된 `chat.Draft`의 tasks·edges를 `GraphWidth`에 넘겨 Goal id·초안 revision에 묶인 `# Graph width` 절을 추가했다. review/register 출처와 수정 뒤 재검토가 이 함수를 공유하므로 함께 해결됐고 PASS 재사용은 새 검토자 요청이 없어 바꾸지 않았다. DESIGN §12.3·§20.6, REVIEW-PROTOCOL, 검토자 계약의 근거 표현도 "엔진 계산 줄" 쪽으로 맞췄다. 자료에 따르면 `TestDesignRegistration`의 register 사례와 review→수정→재검토 사례가 실제 provider 요청에서 그 절을 확인하며, 수정 전에는 절이 비어 실패했다. 설계 Markdown에 일부러 다른 수치를 적어도 엔진 절이 이긴다. 이 위키가 테스트를 다시 실행하지는 않았다.
+
 ## 판정 서비스 ([[judge-service]])
 
 - **L12915.0 — 실패한 요청의 자격은 보낸 쪽이 알려 준다.** `cmd/theora/account_switch.go`의 `judgeComplete`가 송신 전에 읽은 자격 파일을 "실제 실패한 요청의 자격"으로 가정했지만, `Client.Complete` 내부의 갱신과 동시 `Reload`가 그 가정을 깨뜨린다. `core/codex/client.go`가 실제 송신한 키/토큰의 해시를 API 키 직접 401과 OAuth 최종 401에 붙여(`types.go`의 JSON 제외 `AuthRevision`) 전달한다. 모델 전송이 없는 토큰 교환 401은 빈 식별자다. 원문 자격과 해시는 오류·로그·DB에 내지 않는다.
