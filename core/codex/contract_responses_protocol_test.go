@@ -129,9 +129,9 @@ func checkDecodeStreamFixtures(t *testing.T) {
 		usage        Usage
 		count        int
 	}{
-		{"text", "completed", Usage{Input: 21, Output: 2, CachedInput: 8}, 1},
-		{"function", "completed", Usage{Input: 31, Output: 7, CachedInput: 16}, 2},
-		{"failed", "failed", Usage{}, 0},
+		{"text", "completed", Usage{Input: 21, Output: 2, CachedInput: 8, Known: &UsageKnown{Input: true, Output: true, CachedInput: true}}, 1},
+		{"function", "completed", Usage{Input: 31, Output: 7, CachedInput: 16, Known: &UsageKnown{Input: true, Output: true, CachedInput: true}}, 2},
+		{"failed", "failed", Usage{Known: &UsageKnown{}}, 0},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			data, err := os.ReadFile("testdata/" + tc.file + ".sse")
@@ -139,7 +139,7 @@ func checkDecodeStreamFixtures(t *testing.T) {
 				t.Fatal(err)
 			}
 			response, err := DecodeStream(strings.NewReader(string(data)))
-			if err != nil || response.Status != tc.status || response.Usage != tc.usage || len(response.Items) != tc.count {
+			if err != nil || response.Status != tc.status || !reflect.DeepEqual(response.Usage, tc.usage) || len(response.Items) != tc.count {
 				t.Fatalf("response = %+v, error = %v", response, err)
 			}
 			switch tc.file {
@@ -428,7 +428,7 @@ func checkXAIOptionsMatchDesign(t *testing.T) {
 			{Kind: "function_call_output", CallID: "c", Output: "contents"}},
 		Tools: []ToolSpec{{Name: "read", Description: "read file", Parameters: json.RawMessage(`{"type":"object"}`)}},
 	})
-	if err != nil || resp.Status != "completed" || resp.Usage != (Usage{Input: 31, Output: 7, CachedInput: 16}) || len(resp.Items) != 2 {
+	if err != nil || resp.Status != "completed" || !reflect.DeepEqual(resp.Usage, Usage{Input: 31, Output: 7, CachedInput: 16, Known: &UsageKnown{Input: true, Output: true, CachedInput: true}}) || len(resp.Items) != 2 {
 		t.Fatalf("%+v %v", resp, err)
 	}
 	assertFunctionItems(t, resp.Items)

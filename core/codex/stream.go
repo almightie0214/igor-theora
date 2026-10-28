@@ -59,7 +59,7 @@ func applyEvent(result *Response, name, data string) (bool, error) {
 	}
 	name = eventName(name, data)
 	switch name {
-	case "response.output_item.done", "response.completed", "response.failed", "response.incomplete":
+	case "response.created", "response.queued", "response.in_progress", "response.output_item.done", "response.completed", "response.failed", "response.incomplete":
 	default:
 		return false, nil
 	}
@@ -68,16 +68,21 @@ func applyEvent(result *Response, name, data string) (bool, error) {
 		Response struct {
 			Error struct{ Code, Message string } `json:"error"`
 			Usage struct {
-				Input   int `json:"input_tokens"`
-				Output  int `json:"output_tokens"`
+				Input   *int `json:"input_tokens"`
+				Output  *int `json:"output_tokens"`
 				Details struct {
-					Cached int `json:"cached_tokens"`
+					Cached *int `json:"cached_tokens"`
 				} `json:"input_tokens_details"`
 			} `json:"usage"`
 		} `json:"response"`
 	}
 	if json.Unmarshal([]byte(data), &event) != nil {
 		return false, fmt.Errorf("invalid stream event JSON: %w", ErrProviderUnavailable)
+	}
+	usage := event.Response.Usage
+	result.Usage.observe(usage.Input, usage.Output, usage.Details.Cached)
+	if name == "response.created" || name == "response.queued" || name == "response.in_progress" {
+		return false, nil
 	}
 	if name == "response.output_item.done" {
 		var item Item
@@ -90,6 +95,5 @@ func applyEvent(result *Response, name, data string) (bool, error) {
 	result.Status = strings.TrimPrefix(name, "response.")
 	result.Error = event.Response.Error.Message
 	result.ErrorCode = event.Response.Error.Code
-	result.Usage = Usage{Input: event.Response.Usage.Input, Output: event.Response.Usage.Output, CachedInput: event.Response.Usage.Details.Cached}
 	return true, nil
 }
