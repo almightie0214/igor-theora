@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 
@@ -9,6 +10,9 @@ import (
 )
 
 func (e *Engine) selectRestartEntry(ctx context.Context, a *attemptState, runs []store.Run, found bool) error {
+	if err := loadAssetCapture(a, runs); err != nil {
+		return err
+	}
 	if source, err := e.unansweredImplement(ctx, runs); err != nil || source != nil {
 		if err != nil {
 			return err
@@ -145,6 +149,48 @@ func (e *Engine) capturedOnRestart(ctx context.Context, a *attemptState, repo Gi
 		return false, err
 	}
 	return included && !repo.PendingMerge(ctx, a.worktree) && !dirty, nil
+}
+
+func loadAssetCapture(a *attemptState, runs []store.Run) error {
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.Stage != "capture" || run.Status != "succeeded" {
+			continue
+		}
+		var value struct {
+			Manifest string `json:"asset_manifest"`
+			Root     string `json:"asset_root"`
+			Digest   string `json:"asset_digest"`
+		}
+		if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
+			return err
+		}
+		a.assetManifest, a.assetRoot, a.assetDigest = value.Manifest, value.Root, value.Digest
+		return nil
+	}
+	return nil
+}
+
+func (e *Engine) assetReviewPassed(ctx context.Context, a *attemptState, candidate string) (bool, error) {
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
+	if err != nil {
+		return false, err
+	}
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.Stage != "review" || run.Status != "succeeded" || run.CandidateCommit != candidate {
+			continue
+		}
+		var value struct {
+			Verdict string `json:"verdict"`
+			Digest  string `json:"asset_digest"`
+		}
+		if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
+			return false, err
+		}
+		return value.Verdict == "pass" && value.Digest == a.assetDigest, nil
+	}
+	return false, nil
 }
 
 func integrationGate(run store.Run) bool {

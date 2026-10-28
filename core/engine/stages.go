@@ -106,6 +106,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 	writer := role == "implementer" || role == "curator"
 	l := s.Limits
 	if role == "reviewer" {
+		spec.AssetRoot = a.assetRoot
 		spec.Lessons = e.reviewerLessons(ctx, a)
 		spec.DiffBases = a.diffBases
 		a.reviewPrior.apply(&spec)
@@ -276,6 +277,15 @@ func (e *Engine) captureCandidate(ctx context.Context, a *attemptState) (err err
 		return adoptErr
 	}
 	if errors.Is(err, gitops.ErrNothingToCommit) {
+		if a.round == 1 && a.candidate == "" && a.assetDigest != "" {
+			commit, headErr := e.treeHead(ctx, a.worktree)
+			if headErr != nil {
+				return headErr
+			}
+			a.candidate = commit
+			a.result = map[string]any{"candidate_commit": commit, "unchanged": true}
+			return nil
+		}
 		return e.unchangedCapture(ctx, a, err)
 	}
 	if err != nil {
@@ -554,6 +564,9 @@ func (e *Engine) reviewNotes(ctx context.Context, a *attemptState) error {
 }
 
 func (e *Engine) reviewPacket(ctx context.Context, a *attemptState) error {
+	if _, err := e.reviewAssetSnapshot(a); err != nil {
+		return err
+	}
 	stat, err := e.deps.Git.DiffStat(ctx, a.base, a.candidate)
 	if err != nil {
 		return err
@@ -565,6 +578,7 @@ func (e *Engine) reviewPacket(ctx context.Context, a *attemptState) error {
 	if err := e.reviewDecisions(ctx, a); err != nil {
 		return err
 	}
+	a.packet.AssetManifest = a.assetManifest
 	a.packet.CandidateCommit, a.packet.DiffStat = a.candidate, string(stat)
 	a.packet.GateSummary, a.packet.ImplementerSummary = a.gateOutput, a.submit.Summary
 	a.packet.PriorFindings, a.packet.Dispositions = a.findings, a.submit.Dispositions
@@ -596,6 +610,9 @@ func (e *Engine) review(ctx context.Context, a *attemptState) error {
 	}
 	if result.Review == nil {
 		return &agent.RunError{Failure: string(graph.NoSubmit)}
+	}
+	if _, err := e.reviewAssetSnapshot(a); err != nil {
+		return err
 	}
 	a.findings = result.Review.Findings
 	if result.Review.Verdict == "changes_requested" {

@@ -14,6 +14,8 @@
 
 리뷰 요청자는 종류, Goal id, head(설계 리뷰는 설계안 판본)를 준다. Task 리뷰는 Task id·base·candidate, Goal 리뷰는 Task별 병합 범위와 현재 main head도 준다. PR이 있는 사람 쪽 요청에는 PR 번호도 적는다. 빠진 것이 있으면 리뷰를 시작하지 않고 요청한다. Task reviewer run의 입력은 packet이다: `# Goal`·`# Task`, `# Repository`(base·candidate commit, diff 통계, gate 결과), `# Implementer claims`, `# Prior findings`(있으면). 설계 채팅 reviewer run은 `# Design review`·`# Design`·`# Goal card`·`# Open tasks`·`# User messages`·`# Designer reply`와 이전 지적이 있으면 `# Prior findings`를 받는다. `# User messages`와 초안 §0 결과를 대조해 사용자 요청·결정에서 벗어나면 blocking으로 본다. `# Designer reply`는 지적 처리 주장이지 근거가 아니다. Goal review run은 `# Goal review`·`# Goal`·`# Task merges`·`# Files now`를 받는다. Task별 범위는 성공한 merge run의 `expected_old`·`new`(40자 SHA)다.
 
+Task reviewer packet은 결정 원문과, 후보가 있으면 고정 manifest의 이름·소유·파일·digest 및 읽기 전용 `{assets}/<snapshot>/...` 경로를 제공한다. Git diff 밖의 후보 원문을 직접 읽고 검토하며 읽을 수 없는 후보를 PASS로 취급하지 않는다. Goal 리뷰와 비교 심판도 관련 Task의 고정 후보와 결정을 함께 본다. PASS와 리뷰 대화는 같은 candidate commit과 manifest digest에만 적용한다.
+
 Goal review run의 `diff` tool은 허가된 `from`·`to` 쌍으로 Task별 병합 diff를 읽는다. `to`가 없으면 기존 base..candidate 규칙이며, Task별 범위를 하나의 연속 Goal diff로 합치지 않는다. 충돌 해소는 별도 sync Task가 아니라 해당 Task의 `# Merge conflict` round이며, Task 리뷰가 main head..candidate diff와 충돌 파일을 검토한다 (DESIGN §4.8).
 
 ## 1. 준비
@@ -132,7 +134,7 @@ Task 리뷰의 기계 검사는 실행한 gate 명령별 exit code와 대상 hea
 
 병합은 OPERATOR-BRIEF 6절의 **엔진 Task→main 병합**이다 (사용자 상시 위임, OPERATOR-BRIEF 6-8). 엔진은 후보 gate와 독립 Task 리뷰 PASS 뒤 fetch한 main에 병합하고 필요한 병합 tree gate를 통과시킨다 (DESIGN §4.3-6). `merge_validated {head:H,commit:N}`을 기록한 뒤 N을 main으로 non-force push하고, 성공한 merge run의 H..N 결과를 저장한 뒤에만 Task를 done으로 만든다. Goal 브랜치·착륙 worker·sync/fix Task는 없다. main 게시의 예외는 이 Task 병합과 등록·갱신된 설계의 `Design <goal-id>` commit이다. 사람이 `gh pr merge`하거나 직접 push하여 gate·리뷰를 우회하지 않는다.
 
-리뷰 뒤 candidate가 바뀌면 기존 PASS를 새 candidate의 증거로 쓰지 않는다. main이 움직이면 엔진은 새 head에서 병합 tree gate를 실행한다 (Task 리뷰는 다시 하지 않는다, §4.3-6). push 직전 main이 전진해 non-ff로 거부되면 같은 merge run에서 fetch부터 다시 한다. 충돌·병합 tree gate 실패는 해당 Task의 round로 돌아간다. Goal의 다른 Task가 모두 done이면 마지막 `goal-review`의 슬롯 밖 Goal review run이 Task별 병합 범위와 현재 main을 검토한다. pass면 그 Task를 attempt·merge 없이 바로 done으로 만들고, 지적이면 같은 Task가 round 1 `# Findings`부터 수정·gate·독립 리뷰·main 병합한다. Task가 하나인 Goal은 그 Task의 독립 리뷰가 Goal 리뷰다.
+리뷰 뒤 candidate 또는 후보 manifest가 바뀌면 기존 PASS를 새 대상의 증거로 쓰지 않는다. main이 움직이면 엔진은 새 head에서 병합 tree gate를 실행한다 (Task 리뷰는 다시 하지 않는다, §4.3-6). push 직전 main이 전진해 non-ff로 거부되면 같은 merge run에서 fetch부터 다시 한다. 충돌·병합 tree gate 실패는 해당 Task의 round로 돌아간다. Goal의 다른 Task가 모두 done이면 마지막 `goal-review`의 슬롯 밖 Goal review run이 Task별 병합 범위와 현재 main을 검토한다. pass면 그 Task를 attempt·merge 없이 바로 done으로 만들고, 지적이면 같은 Task가 round 1 `# Findings`부터 수정·gate·독립 리뷰·main 병합한다. Task가 하나인 Goal은 그 Task의 독립 리뷰가 Goal 리뷰다.
 
 사람 쪽 **설계 리뷰의 PASS 뒤 등록은 설계 담당자**가 한다. 사용자 승인을 받아 Goal 카드(`design` 포함)로 등록한다. 엔진은 다음 tick에 설계를 main에 발행한 뒤 Task를 시작한다 (DESIGN §4.3-1, 별도 설계 PR 없음). 설계 채팅의 `# Design review` packet을 받은 reviewer run의 PASS는 그 자체로 등록 권한이 아니다. `review` 요청은 PASS 답과 등록 준비 안내를 보이고 사람의 등록 요청을 기다린다. 사용자가 명시적으로 등록을 요청한 `register` 출처만 리뷰 PASS 뒤 엔진이 그 판본을 등록한다 ([DESIGN §20.6](design/20-design-chat.md#206-독립-리뷰와-등록)). 지적이 있으면 설계자가 고친 새 판본으로 다시 리뷰하며, PASS와 등록 성공은 구별한다. 사람 쪽 등록 절차는 그대로다. 설계 리뷰 PASS는 구현 변경의 main 병합 승인이나 구현 완료가 아니다.
 

@@ -193,6 +193,11 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 		}
 	}
 	if err == nil {
+		var assets string
+		assets, a.assetRoot, err = e.goalReviewAssets(ctx, a)
+		packet += assets
+	}
+	if err == nil {
 		err = e.removeTaskTree(ctx, a.worktree, "")
 	}
 	if err == nil {

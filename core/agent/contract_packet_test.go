@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -13,6 +14,7 @@ func TestPacket(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"PacketLayout", checkPacketLayout},
+		{"AssetManifest", checkPacketAssets},
 		{"TaskChecks", checkPacketTaskChecks},
 		{"AdjacentChecks", checkPacketAdjacentChecks},
 		{"AdjacentCheckScope", checkPacketAdjacentCheckScope},
@@ -101,6 +103,51 @@ func checkPacketLayout(t *testing.T) {
 		if !strings.Contains(round, want) {
 			t.Errorf("round message missing %q: %s", want, round)
 		}
+	}
+}
+
+func checkPacketAssets(t *testing.T) {
+	t.Parallel()
+	manifest := "owner 42\n{assets}/snap/42/tool.txt sha256:abc\n"
+	packet := BuildPacket(PacketInput{Role: "reviewer", AssetManifest: manifest})
+	if !strings.Contains(packet, "# Asset manifest\n\n"+manifest) {
+		t.Fatalf("review packet missing manifest: %s", packet)
+	}
+	for _, role := range []string{"implementer", "cause"} {
+		if strings.Contains(BuildPacket(PacketInput{Role: role, AssetManifest: manifest}), manifest) {
+			t.Fatalf("%s received review manifest", role)
+		}
+	}
+	if strings.Contains(BuildPacket(PacketInput{Role: "reviewer"}), "# Asset manifest") {
+		t.Fatal("empty manifest has a heading")
+	}
+	s := Spec{Role: "reviewer", Worktree: t.TempDir(), AssetRoot: t.TempDir()}
+	putSkillText(t, filepath.Join(s.AssetRoot, "snap", "42", "tool.txt"), "fixed bytes\n")
+	for _, tc := range []struct{ tool, path, want string }{
+		{"list_dir", "{assets}/snap/42", "tool.txt"},
+		{"read_file", "{assets}/snap/42/tool.txt", "1: fixed bytes"},
+	} {
+		out, denied := invokeTool(t, s, tc.tool, map[string]any{"path": tc.path})
+		if denied || !strings.Contains(out, tc.want) {
+			t.Fatalf("%s %s: %q", tc.tool, tc.path, out)
+		}
+	}
+	for _, path := range []string{"{assets}/../secret", "{assets}/tools/name/.asset-staging/file"} {
+		out, denied := invokeTool(t, s, "read_file", map[string]any{"path": path})
+		if !denied {
+			t.Fatalf("reviewer escape %s: %q", path, out)
+		}
+	}
+	for _, name := range []string{"write_file", "edit_file", "delete_file", "run"} {
+		out, _ := invokeTool(t, s, name, map[string]any{"path": "{assets}/snap/42/tool.txt", "content": "changed", "argv": []string{"node", "{assets}/snap/42/tool.txt"}})
+		if !strings.HasPrefix(out, "unknown tool:") {
+			t.Fatalf("reviewer %s: %q", name, out)
+		}
+	}
+	s.AssetRoot = ""
+	out, _ := invokeTool(t, s, "read_file", map[string]any{"path": "{assets}/snap/42/tool.txt"})
+	if !strings.Contains(out, "asset root is unavailable") {
+		t.Fatalf("unbound review root: %q", out)
 	}
 }
 
