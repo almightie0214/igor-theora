@@ -269,7 +269,7 @@ CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
 
 ### 5.4 실행 증거와 집계
 
-`events`가 실행의 증거다. append-only이며 UPDATE·DELETE하지 않는다. 예외는 `events compact`의 기존 요청 payload 변환뿐이다(§10). 응답 원문 JSON과 tool 호출·결과를 저장하며 tool 출력의 상한·전체 출력 파일 수명은 §7 참고.
+`events`가 실행의 증거다. append-only이며 UPDATE·DELETE하지 않는다. 예외는 `events compact`의 기존 요청 payload 변환뿐이다(§10). 응답 원문 JSON과 tool 호출·결과를 저장하며 tool 출력의 상한·전체 출력 파일 수명은 §7 참고. 본 응답·Refresh·compaction 응답 및 전환 전 Tried·오류 note.provider_tried의 Usage는 선택 `Known`·`CacheWriteTotal`을 원문에 보존한다. 캐시 판정의 `PrevInputKnown`도 직전 본 응답 Input의 제공 근거로 남긴다. 표식 없는 과거 수치나 `Cache.Add`·runs·model_usage의 합은 제공 확인 근거가 아니며 표식을 소급 생성하거나 과거 events를 다시 쓰지 않는다. agent는 JSON을 만들고 Store는 이를 저장하며 provider 타입을 import하지 않는다.
 
 구현 결정도 작성 run의 `note`로 저장한다. 같은 run과 call_id의 내용이 같으면 기존 event를 돌려주고 다르면 오류다. event seq가 결정 번호 D의 정본이며 lane의 기록은 lane run에 속한다. 별도 표나 번호 카운터 없이 부모 Task로 모은다.
 
