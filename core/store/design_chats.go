@@ -22,7 +22,7 @@ var (
 
 type DesignChat struct {
 	Model                                                 string
-	ID, Revision, GoalSeq                                 int64
+	ID, Revision, GoalSeq, ContextVersion                 int64
 	Title, DraftID, DraftTitle, GoalID, Error, Kind, Mode string
 	Checkpoint, Preview                                   string
 	PreviewMine                                           bool
@@ -418,7 +418,7 @@ const designChatColumns = `c.model,c.kind,c.id,c.title,c.draft,c.draft_revision,
  COALESCE(json_extract(NULLIF(c.draft,''),'$.id'),''),COALESCE(json_extract(NULLIF(c.draft,''),'$.title'),''),
  EXISTS(SELECT 1 FROM design_turns t WHERE t.chat_id=c.id AND t.answer IS NULL AND t.error='' AND t.delivery NOT IN ('cancelled','done','steered')),` + designChatRunning + `,
  COALESCE((SELECT error FROM design_turns t WHERE t.chat_id=c.id ORDER BY t.id DESC LIMIT 1),''),
- COALESCE((SELECT q.id FROM design_turns q WHERE q.chat_id=c.id AND ` + designChoicePending + ` LIMIT 1),0),c.mode,c.folders,c.checkpoint,c.checkpoint_tainted,
+ COALESCE((SELECT q.id FROM design_turns q WHERE q.chat_id=c.id AND ` + designChoicePending + ` LIMIT 1),0),c.mode,c.folders,c.checkpoint,c.checkpoint_tainted,c.context_version,
  (SELECT count(*) FROM design_turns t WHERE t.chat_id=c.id AND t.unread=1 AND t.error=''),
  (SELECT count(*) FROM design_turns t WHERE t.chat_id=c.id AND t.unread=1 AND t.error<>''),c.task_goal_id,c.task_id`
 
@@ -429,7 +429,7 @@ const designChatPreviewColumns = `,
 func scanDesignChat(row interface{ Scan(...any) error }, preview bool) (DesignChat, error) {
 	var c DesignChat
 	var draft, created, updated, registered, folders string
-	fields := []any{&c.Model, &c.Kind, &c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Running, &c.Error, &c.PendingChoiceID, &c.Mode, &folders, &c.Checkpoint, &c.CheckpointTainted, &c.UnreadAnswers, &c.UnreadErrors, &c.TaskGoalID, &c.TaskID}
+	fields := []any{&c.Model, &c.Kind, &c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Running, &c.Error, &c.PendingChoiceID, &c.Mode, &folders, &c.Checkpoint, &c.CheckpointTainted, &c.ContextVersion, &c.UnreadAnswers, &c.UnreadErrors, &c.TaskGoalID, &c.TaskID}
 	if preview {
 		fields = append(fields, &c.Preview, &c.PreviewMine)
 	}
