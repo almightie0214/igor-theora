@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -51,6 +52,7 @@ func TestAssetPublication(t *testing.T) {
 	t.Run("compare", checkAssetComparePublication)
 	t.Run("partial", checkAssetPartial)
 	t.Run("rejected", checkAssetRejected)
+	t.Run("revised", checkAssetRevised)
 	t.Run("stopped", checkAssetStopped)
 }
 
@@ -371,6 +373,77 @@ func checkAssetRejected(t *testing.T) {
 	target := filepath.Join(os.Getenv("HOME"), ".theora", "skills", "implementer", "shared.md")
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
 		t.Fatalf("rejected asset exposed: %v", err)
+	}
+}
+
+func checkAssetRevised(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	f := newFixture(t, oneTask(), nil)
+	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 0 || n == 2 {
+			body := "rejected bytes"
+			if n == 2 {
+				body = "final bytes"
+			}
+			return response(toolCall("save_skill", map[string]any{"role": "implementer", "name": "revised", "description": "revision", "body": body}), toolCall("save_tool", map[string]any{"name": "revised", "description": "revision", "files": []map[string]string{{"path": "source.txt", "content": body}}})), nil
+		}
+		args := map[string]any{"summary": "revised assets", "tests_run": []string{}}
+		if n > 1 {
+			args["dispositions"] = []map[string]any{{"finding": 1, "action": "rejected", "reason": "revised assets for independent review"}}
+		}
+		return response(toolCall("submit", args)), nil
+	})
+	var snapshots [2]*attemptState
+	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n > 1 {
+			return codex.Response{}, fmt.Errorf("unexpected review %d", n)
+		}
+		a := &attemptState{task: f.task("t1")}
+		if err := loadAssetCapture(a, f.runs("t1")); err != nil {
+			return codex.Response{}, err
+		}
+		var assets []reviewAsset
+		if err := json.Unmarshal([]byte(a.assetManifest), &assets); err != nil || len(assets) != 2 {
+			return codex.Response{}, fmt.Errorf("current manifest: %s %v", a.assetManifest, err)
+		}
+		snapshots[n] = a
+		if n == 0 {
+			return rejectReview(), nil
+		}
+		if a.assetDigest == snapshots[0].assetDigest {
+			return codex.Response{}, fmt.Errorf("revised assets reused old manifest")
+		}
+		return passReview(1), nil
+	})
+	f.until(func() bool { task := f.task("t1"); return task.Status == graph.Done || task.Status == graph.Blocked })
+	if f.task("t1").Status != graph.Done || snapshots[0] == nil || snapshots[1] == nil {
+		t.Fatalf("revision not completed: %+v %s", f.task("t1"), f.log.String())
+	}
+	assertAssetResults(t, f, []string{"published", "published"})
+	for path, want := range map[string]string{
+		filepath.Join(home, ".theora", "skills", "implementer", "revised.md"): "---\ndescription: revision\n---\nfinal bytes",
+		filepath.Join(home, ".theora", "tools", "revised", "source.txt"):      "final bytes",
+	} {
+		if data, err := os.ReadFile(path); err != nil || string(data) != want {
+			t.Fatalf("published revision: %q want %q err=%v", data, want, err)
+		}
+	}
+	for index, a := range snapshots {
+		files, err := f.e.reviewAssetSnapshot(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "rejected bytes"
+		if index == 1 {
+			want = "final bytes"
+		}
+		for name, data := range files {
+			if !strings.HasSuffix(name, "/tool.json") && !strings.HasSuffix(string(data), want) {
+				t.Fatalf("snapshot %d changed: %s %q", index, name, data)
+			}
+		}
 	}
 }
 

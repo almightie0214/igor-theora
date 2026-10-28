@@ -27,6 +27,7 @@ type attemptState struct {
 	compareErr                                error
 	worktree, branch, base, candidate, merged string
 	assetManifest, assetRoot, assetDigest     string
+	goalAssetText, reviewAssetRoot            string
 	round                                     int
 	packet                                    agent.PacketInput
 	conversation                              *agent.Conversation

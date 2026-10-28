@@ -178,8 +178,9 @@ func (e *Engine) reviewAssetNotes(ctx context.Context, run store.Run, owner int6
 			return nil, errors.New("invalid candidate note")
 		}
 		found := false
-		for _, existing := range assets {
-			if existing.Owner == asset.Owner && existing.Kind == asset.Kind && existing.Role == asset.Role && existing.Name == asset.Name && existing.Digest == asset.Digest {
+		for i, existing := range assets {
+			if existing.Owner == asset.Owner && existing.Kind == asset.Kind && existing.Role == asset.Role && existing.Name == asset.Name {
+				assets[i] = asset
 				found = true
 				break
 			}
@@ -248,46 +249,19 @@ func readReviewAssetFiles(root *os.Root, assets []reviewAsset) (map[string][]byt
 }
 
 func (e *Engine) goalReviewAssets(ctx context.Context, a *attemptState) (string, string, error) {
-	files := make(map[string][]byte)
-	var text strings.Builder
-	for _, merge := range a.goalMerges {
-		task := merge.Task
-		runs, err := e.deps.Store.Runs(ctx, ref(task), &task.Attempt)
-		if err != nil {
-			return "", "", err
-		}
-		item := &attemptState{task: task}
-		if err := loadAssetCapture(item, runs); err != nil {
-			return "", "", err
-		}
-		if err := e.reviewDecisions(ctx, item); err != nil {
-			return "", "", err
-		}
-		if item.packet.Decisions != "" {
-			fmt.Fprintf(&text, "\n# Decisions: %s\n\n%s\n", task.ID, item.packet.Decisions)
-		}
-		captured, err := e.reviewAssetSnapshot(item)
-		if err != nil {
-			return "", "", err
-		}
-		if len(captured) == 0 {
-			continue
-		}
-		for name, data := range captured {
-			files[path.Join(task.ID, name)] = data
-		}
-		manifest := strings.ReplaceAll(item.assetManifest, "{assets}/snapshot/", "{assets}/"+task.ID+"/snapshot/")
-		fmt.Fprintf(&text, "\n# Asset manifest: %s\n\n%s\n", task.ID, manifest)
+	text, files, err := e.goalReviewAssetFiles(ctx, a)
+	if err != nil {
+		return "", "", err
 	}
 	if len(files) == 0 {
-		return text.String(), "", nil
+		return text, "", nil
 	}
-	sum := sha256.Sum256([]byte(text.String()))
+	sum := sha256.Sum256([]byte(text))
 	root := filepath.Join(e.deps.ProjectPath, ".theora", "agent-assets", a.task.GoalID, "goal-review", "snapshots", fmt.Sprintf("%x", sum))
 	if err := publishReviewAssets(root, files); err != nil {
 		return "", "", err
 	}
-	return text.String(), root, nil
+	return text, root, nil
 }
 
 func reviewAssetValid(a reviewAsset) bool {

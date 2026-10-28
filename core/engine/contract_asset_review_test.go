@@ -30,10 +30,11 @@ func TestAssetReview(t *testing.T) {
 		step := steps[index]
 		steps[index]++
 		mu.Unlock()
-		if step == 0 {
-			return response(toolCall("save_tool", map[string]any{"name": "check", "description": "check", "files": []map[string]string{{"path": "source.txt", "content": fmt.Sprintf("source-%d", index)}}}), toolCall("record_decision", map[string]any{"situation": fmt.Sprintf("decision-%d", index), "choice": "choice", "reason": "reason"})), nil
+		if step < 2 {
+			body := fmt.Sprintf("source-%d-version-%d", index, step)
+			return response(toolCall("save_tool", map[string]any{"name": "check", "description": "check", "files": []map[string]string{{"path": "source.txt", "content": body}}}), toolCall("save_skill", map[string]any{"role": "implementer", "name": "draft", "description": "test", "body": body}), toolCall("record_decision", map[string]any{"situation": fmt.Sprintf("decision-%d", index), "choice": "choice", "reason": "reason"})), nil
 		}
-		if index == 0 && step == 1 {
+		if index == 0 && step == 2 {
 			return response(toolCall("delegate", map[string]any{"lanes": laneInputs()})), nil
 		}
 		return response(toolCall("submit", map[string]any{"summary": "complete", "tests_run": []string{}})), nil
@@ -46,7 +47,7 @@ func TestAssetReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	var assets []reviewAsset
-	if err := json.Unmarshal([]byte(manifest), &assets); err != nil || len(assets) != 3 {
+	if err := json.Unmarshal([]byte(manifest), &assets); err != nil || len(assets) != 6 {
 		t.Fatal(manifest, err)
 	}
 	checkReviewAssetFiles(t, root, assets)
@@ -59,7 +60,8 @@ func TestAssetReview(t *testing.T) {
 	checkReviewAssetTamper(t, f, a, root, assets[0])
 	for name, check := range map[string]func(*testing.T){
 		"only": checkAssetOnlyReview, "changed": checkAssetChangedReview,
-		"restart": checkAssetRestart, "prior": checkAssetPriorChanged, "merged": checkAssetMergedPass,
+		"goal_fix": checkGoalFixAssets,
+		"restart":  checkAssetRestart, "prior": checkAssetPriorChanged, "merged": checkAssetMergedPass,
 		"line_candidate": func(t *testing.T) { checkAssetLineRestart(t, "candidate") },
 		"line_merged":    func(t *testing.T) { checkAssetLineRestart(t, "merged") },
 	} {
@@ -160,7 +162,7 @@ func checkAssetChangedReview(t *testing.T) {
 			first = assets[0].Digest
 			return rejectReview(), nil
 		}
-		if len(assets) != 2 || assets[0].Digest == assets[1].Digest || first == "" {
+		if len(assets) != 1 || assets[0].Digest == first || first == "" {
 			return codex.Response{}, fmt.Errorf("changed candidates not reviewed: %+v", assets)
 		}
 		return passReview(1), nil
@@ -308,7 +310,7 @@ func checkAssetMergedPass(t *testing.T) {
 		}
 		_, section, ok := strings.Cut(requestText(req), "# Asset manifest\n\n")
 		var assets []reviewAsset
-		if !ok || json.NewDecoder(strings.NewReader(section)).Decode(&assets) != nil || len(assets) != n+1 {
+		if !ok || json.NewDecoder(strings.NewReader(section)).Decode(&assets) != nil || len(assets) != 1 {
 			return codex.Response{}, fmt.Errorf("unexpected manifest: %s", requestText(req))
 		}
 		if n == 0 {
@@ -410,7 +412,7 @@ func checkAssetLineRestart(t *testing.T, stage string) {
 
 func checkReviewAssetFiles(t *testing.T, root string, assets []reviewAsset) {
 	for i, asset := range assets {
-		if asset.Kind != "tool" || asset.Name != "check" || len(asset.Files) != 2 {
+		if (asset.Kind == "tool" && (asset.Name != "check" || len(asset.Files) != 2)) || (asset.Kind == "skill" && (asset.Name != "draft" || len(asset.Files) != 1)) {
 			t.Fatal(asset)
 		}
 		for _, file := range asset.Files {
@@ -418,7 +420,7 @@ func checkReviewAssetFiles(t *testing.T, root string, assets []reviewAsset) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if strings.HasSuffix(file.Path, "/source.txt") && !strings.Contains(string(data), "source-") {
+			if !strings.HasSuffix(file.Path, "/tool.json") && (!strings.Contains(string(data), "source-") || !strings.Contains(string(data), "version-1")) {
 				t.Fatalf("asset %d: %s", i, data)
 			}
 		}
@@ -444,7 +446,7 @@ func checkReviewAssetUpdate(t *testing.T, f *fixture, a *attemptState, previous 
 }
 
 func checkReviewAssetTamper(t *testing.T, f *fixture, a *attemptState, root string, first reviewAsset) {
-	file := filepath.Join(f.dir, ".theora", "agent-assets", "g1", "t1", "a1", first.Owner, "tools", first.Name, first.Digest, "source.txt")
+	file := filepath.Join(f.dir, ".theora", "agent-assets", "g1", "t1", "a1", first.Owner, "skills", first.Role, first.Name, first.Digest, first.Name+".md")
 	if err := os.WriteFile(file, []byte("tampered"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -452,7 +454,7 @@ func checkReviewAssetTamper(t *testing.T, f *fixture, a *attemptState, root stri
 		t.Fatal("tampered candidate was accepted")
 	}
 	for _, entry := range first.Files {
-		if strings.HasSuffix(entry.Path, "/source.txt") {
+		if strings.HasSuffix(entry.Path, "/"+first.Name+".md") {
 			data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(entry.Path, "{assets}/"))))
 			if err != nil || string(data) == "tampered" {
 				t.Fatal(string(data), err)
