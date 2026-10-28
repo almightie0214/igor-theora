@@ -59,6 +59,9 @@ func checkRunStage(run Run) error {
 	if run.Stage == "goal_review" {
 		return fmt.Errorf("Goal review requires StartGoalReviewRun to pin design")
 	}
+	if run.Stage == "advisor" {
+		return fmt.Errorf("advisor requires StartAdvisor to pin source")
+	}
 	if run.Attempt < 0 || (run.Attempt == 0 && !map[string]bool{"maestro": true, "brief": true, "watch": true, "curate": true, "design": true, "retro": true, "design_review": true, "check": true, "wiki": true}[run.Stage]) || run.Round < 0 {
 		return fmt.Errorf("start run requires positive attempt (maestro, brief, watch, curate, design, retro, design_review, check and wiki may use zero) and nonnegative round")
 	}
@@ -216,9 +219,13 @@ func (s *Store) runs(ctx context.Context, where string, args ...any) ([]Run, err
 
 // SQLite materializes the CTE, so callers name only the columns they read.
 func attributedRunsSQL(columns string) string {
-	return `WITH attributed_runs AS (
-	SELECT COALESCE(p.goal_id,r.goal_id) AS goal_id, COALESCE(p.task_id,r.task_id) AS task_id, ` + columns + `
-	FROM runs r LEFT JOIN runs p ON p.id=r.parent_run
+	return `WITH RECURSIVE run_owners(id,goal_id,task_id) AS (
+	SELECT r.id,r.goal_id,r.task_id FROM runs r LEFT JOIN runs p ON p.id=r.parent_run WHERE p.id IS NULL
+	UNION ALL
+	SELECT r.id,p.goal_id,p.task_id FROM runs r JOIN run_owners p ON p.id=r.parent_run
+), attributed_runs AS (
+	SELECT p.goal_id,p.task_id, ` + columns + `
+	FROM runs r JOIN run_owners p ON p.id=r.id
 ) `
 }
 

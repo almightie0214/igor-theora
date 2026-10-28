@@ -180,6 +180,8 @@ type Spec struct {
 	SubmitNotice                                      func(context.Context, Submit) (string, error)
 	Delegate                                          func(context.Context, []Lane) (string, error)
 	RecordDecision                                    func(context.Context, string, Decision) (string, error)
+	AdviceRequest                                     *AdviceRequest
+	RequestAdvice                                     func(context.Context, AdviceRequest) (int64, error)
 	Join                                              func(context.Context) (string, error)
 	TaskInputs                                        func(context.Context) ([]TaskInput, error)
 	TaskRequest                                       func(context.Context, json.RawMessage, []int64) error
@@ -232,6 +234,7 @@ type Result struct {
 	Kind           string
 	Submit         *Submit
 	Review         *Review
+	Advice         *Advice
 	Cause          *Cause
 	Question       *Question
 	Maestro        *MaestroResult

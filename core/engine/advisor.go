@@ -1,0 +1,181 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+type advisorJob struct {
+	id     int64
+	done   chan struct{}
+	cancel context.CancelFunc
+	joined bool
+	err    error
+}
+
+type advisorQueue struct {
+	engine *Engine
+	owner  attemptState
+	jobs   []*advisorJob
+}
+
+func (e *Engine) runAdvised(ctx context.Context, a *attemptState, spec agent.Spec) (agent.Result, error) {
+	if spec.Role != "implementer" {
+		return agent.Run(ctx, spec)
+	}
+	q := e.bindAdvisors(&spec, a)
+	result, err := agent.Run(ctx, spec)
+	if recordErr := q.recordError(); recordErr != nil {
+		err = &agent.RunError{Failure: string(graph.InternalError), Cause: errors.Join(recordErr, err)}
+	}
+	return result, err
+}
+
+// The producer is bound but not exposed as an implementer tool until its input contract is ready.
+func (e *Engine) bindAdvisors(spec *agent.Spec, a *attemptState) *advisorQueue {
+	q := &advisorQueue{engine: e, owner: *a}
+	spec.RequestAdvice = q.request
+	join, closeRun := spec.Join, spec.Close
+	spec.Join = func(ctx context.Context) (string, error) {
+		var notice string
+		var err error
+		if join != nil {
+			notice, err = join(ctx)
+		}
+		if err != nil {
+			return "", err
+		}
+		advice, err := q.join(ctx)
+		return notice + advice, err
+	}
+	spec.Close = func() {
+		q.close()
+		if closeRun != nil {
+			closeRun()
+		}
+	}
+	return q
+}
+
+func (q *advisorQueue) request(ctx context.Context, request agent.AdviceRequest) (int64, error) {
+	e := q.engine
+	run, err := e.deps.Store.StartAdvisor(ctx, q.owner.runID, request.ID, request.Kind, request.Body, e.deps.Clock.Now())
+	if err != nil {
+		return 0, err
+	}
+	for _, job := range q.jobs {
+		if job.id == run.ID {
+			return run.ID, nil
+		}
+	}
+	if run.Status != "running" {
+		err := e.deps.Store.FinishAdvisor(ctx, run.ID, run.Status, run.Failure, run.Result, run.Usage, run.FinishedAt)
+		return run.ID, err
+	}
+	settings, err := e.modelSettings(ctx, "review")
+	if err != nil {
+		recordErr := e.finishAdvisor(ctx, run.ID, request.ID, agent.Result{}, err)
+		return 0, errors.Join(err, recordErr)
+	}
+	child, cancel := context.WithCancel(ctx)
+	job := &advisorJob{id: run.ID, done: make(chan struct{}), cancel: cancel}
+	var previous <-chan struct{}
+	if len(q.jobs) > 0 {
+		previous = q.jobs[len(q.jobs)-1].done
+	}
+	spec := e.advisorSpec(child, &q.owner, run.ID, request, *settings)
+	q.jobs = append(q.jobs, job)
+	go q.run(child, job, spec, previous)
+	return run.ID, nil
+}
+
+func (q *advisorQueue) run(ctx context.Context, job *advisorJob, spec agent.Spec, previous <-chan struct{}) {
+	defer close(job.done)
+	defer job.cancel()
+	if previous != nil {
+		select {
+		case <-previous:
+		case <-ctx.Done():
+		}
+	}
+	var result agent.Result
+	err := ctx.Err()
+	if err == nil {
+		result, err = agent.Run(ctx, spec)
+	}
+	job.err = q.engine.finishAdvisor(ctx, job.id, spec.AdviceRequest.ID, result, err)
+	q.engine.Wake()
+}
+
+func (e *Engine) finishAdvisor(parent context.Context, id, requestID int64, result agent.Result, cause error) error {
+	if result.Advice == nil && parent.Err() != nil {
+		cause = &agent.RunError{Failure: string(graph.Interrupted), Cause: parent.Err()}
+	}
+	if cause == nil && result.Advice == nil {
+		cause = &agent.RunError{Failure: string(graph.NoSubmit)}
+	}
+	status, kind := "succeeded", graph.Failure("")
+	if cause != nil {
+		status, kind = "failed", failure(cause)
+		if kind == graph.Interrupted {
+			status = "interrupted"
+		}
+	}
+	data, err := json.Marshal(result.Advice)
+	if cause != nil {
+		data, err = json.Marshal(map[string]any{"request_id": requestID})
+		if err == nil {
+			data, err = withErrorField(data, cause)
+		}
+	}
+	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
+	defer cancel()
+	if err == nil {
+		err = e.deps.Store.FinishAdvisor(ctx, id, status, kind, string(data), store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}, e.deps.Clock.Now())
+	}
+	return err
+}
+
+func (q *advisorQueue) join(ctx context.Context) (string, error) {
+	var notice strings.Builder
+	for _, job := range q.jobs {
+		select {
+		case <-job.done:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+		if job.err != nil {
+			return "", job.err
+		}
+		if !job.joined {
+			fmt.Fprintf(&notice, "검토자 자식 run %d 판단이 저장되었다. Task 입력의 답·지시를 확인한다.\n", job.id)
+			job.joined = true
+		}
+	}
+	return notice.String(), ctx.Err()
+}
+
+func (q *advisorQueue) close() {
+	for _, job := range q.jobs {
+		job.cancel()
+	}
+	for _, job := range q.jobs {
+		<-job.done
+	}
+}
+
+func (q *advisorQueue) recordError() error {
+	var err error
+	for _, job := range q.jobs {
+		err = errors.Join(err, job.err)
+	}
+	return err
+}

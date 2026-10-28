@@ -1,0 +1,31 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+)
+
+func (e *Engine) advisorSpec(ctx context.Context, a *attemptState, id int64, request agent.AdviceRequest, s Settings) agent.Spec {
+	child := *a
+	child.runID, child.stage = id, "advisor"
+	spec := e.roleSpec(ctx, &child, "advisor", s)
+	spec.AdviceRequest = &request
+	spec.Packet = advisorPacket(a, request)
+	spec.CheckSubmit, spec.OutputDir = nil, ""
+	spec.ReadOutput = func(callID string) (string, error) { return e.deps.Store.RunToolOutput(ctx, id, callID) }
+	return spec
+}
+
+func advisorPacket(a *attemptState, request agent.AdviceRequest) string {
+	p := a.packet
+	text := fmt.Sprintf("# Goal\n\n%s\n\n%s\n\nDesign: %s\n\n# Task\n\nID: %s\nTitle: %s\n\n%s\n\n# Repository\n\nbase_commit: %s\n\n# Advisor request\n\nRequest ID: %d\nKind: %s\nParent run: %d\n\n%s\n", p.GoalTitle, p.GoalSpec, p.GoalDesign, a.task.ID, a.task.Title, a.task.Spec, a.base, request.ID, request.Kind, a.runID, request.Body)
+	if p.Decisions != "" {
+		text += "\n# Decisions\n\n" + p.Decisions + "\n"
+	}
+	if p.Operator != nil {
+		text += fmt.Sprintf("\n# Related answer\n\n%s\n\n%s\n", p.Operator.Question, p.Operator.Answer)
+	}
+	return text + "\n# Scope\n\nGoal 설계와 Task가 가리키는 DESIGN 절을 직접 읽고 판단한다. 중간 diff 감독이나 최종 독립 검토가 아니다. 쓰기·명령·Task 분할·Goal 변경 권한은 없다.\n\n# Finish\n\nsubmit_advice로 이 요청에만 답한다.\n"
+}

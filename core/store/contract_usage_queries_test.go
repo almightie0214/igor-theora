@@ -40,6 +40,7 @@ func TestUsageQueries(t *testing.T) {
 		{"StoreModelUsage", checkStoreModelUsage},
 		{"UsageHidesIdleBriefGoal", checkUsageHidesIdleBriefGoal},
 		{"UsageAttributesLaneTokens", checkUsageAttributesLaneTokens},
+		{"UsageAttributesAdvisorTokens", checkUsageAttributesAdvisorTokens},
 		{"StoreCacheStats", checkStoreCacheStats},
 		{"UsageAfterFinish", checkUsageAfterFinish},
 		{"UsageAdditionRejectsInvalid", checkUsageAdditionRejectsInvalid},

@@ -72,7 +72,7 @@ func (e *Engine) attemptRole(a *attemptState, s Settings, role string) (Role, st
 	switch role {
 	case "implementer":
 		model, without = a.compare.Role, append([]string(nil), a.compare.Without...)
-	case "reviewer", "cause":
+	case "reviewer", "cause", "advisor":
 		model = a.compare.Reviewer
 	default:
 		return model, "", nil

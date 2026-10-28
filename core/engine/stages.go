@@ -154,7 +154,7 @@ func fillAllowed(spec *agent.Spec, paths []string) {
 
 func agentModel(s Settings, role string) Role {
 	model := s.Roles.Implementer
-	if selected, ok := (map[string]Role{"cause": s.Roles.Reviewer, "reviewer": s.Roles.Reviewer, "maestro": s.Roles.Maestro, "curator": s.Roles.Curator, "retro": s.Roles.Retro, "checker": s.Roles.Checker, "librarian": s.Roles.Librarian})[role]; ok {
+	if selected, ok := (map[string]Role{"advisor": s.Roles.Reviewer, "cause": s.Roles.Reviewer, "reviewer": s.Roles.Reviewer, "maestro": s.Roles.Maestro, "curator": s.Roles.Curator, "retro": s.Roles.Retro, "checker": s.Roles.Checker, "librarian": s.Roles.Librarian})[role]; ok {
 		model = selected
 	}
 	if role == "curator" && model.Provider == "" {
@@ -177,7 +177,7 @@ func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent
 		}
 		spec.PriorCache = basis
 	}
-	result, err := agent.Run(ctx, spec)
+	result, err := e.runAdvised(ctx, a, spec)
 	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
 	return result, err
 }

@@ -37,6 +37,7 @@ func TestRoleFiles(t *testing.T) {
 		{"RoleSkillFilesValid", checkRoleSkillFilesValid},
 		{"DesignerSkillPlacement", checkDesignerSkillPlacement},
 		{"CauseInstructions", checkCauseInstructions},
+		{"AdvisorInstructions", checkAdvisorInstructions},
 		{"ReviewerCodeBudgetInstructions", func(t *testing.T) {
 			base := toolAsset(t, "reviewer/agent.md")
 			roleContractContent(t, "reviewer", base)
@@ -120,6 +121,7 @@ func roleFileTexts() map[string][]string {
 			"explain the remaining broken rule and all sites found where that cause remains.",
 			"the same as the fixed criterion in the reviewer contract's \"Prior findings and dispositions\" section",
 		},
+		"advisor":                           {"submit_advice", "request_id", "decision", "question", "redirect", "human", "instruction", "reason"},
 		"reviewer":                          reviewerFileTexts(),
 		"maestro":                           maestroFileTexts(),
 		"designer":                          designerFileTexts(),
@@ -176,7 +178,7 @@ func roleFileTexts() map[string][]string {
 		},
 		"docs/core/REVIEW-PROTOCOL.md": {"동작을 바꾼 Task가 해당 DESIGN 장을 같은 Task에서 고치지 않았거나, DESIGN에 날짜·이력 서술이나 `docs/design/<goal>.md` 링크를 넣었으면 blocking이다.", "규칙: <비롯된 규칙>", "!분할 뒤에는 §N을 담은", "!2026-10-"},
 	}
-	for _, role := range []string{"implementer", "reviewer", "cause", "maestro", "designer"} {
+	for _, role := range []string{"implementer", "reviewer", "cause", "advisor", "maestro", "designer"} {
 		file := "roles/" + role + "/agent.md"
 		texts[file] = append(texts[file], "If `docs/wiki/index.md` exists in this repository (the project checkout for conversations), read it with `read_file` before judging the work, then follow its links to read pages relevant to the current task. `[[name]]` means the `.md` page with that name under `docs/wiki/`. The wiki may lag behind the code; when they disagree, the code is authoritative. The librarian writes the wiki; do not edit it in other roles.")
 	}
@@ -348,7 +350,7 @@ func roleContractContent(t *testing.T, role, base string) string {
 		return base
 	}
 	rules := ""
-	if role != "cause" {
+	if role != "cause" && role != "advisor" {
 		rules = toolAsset(t, role+"/theora.md")
 	}
 	for _, word := range roleFileTexts()[role] {
@@ -356,7 +358,7 @@ func roleContractContent(t *testing.T, role, base string) string {
 			t.Errorf("%s rule must appear once in theora.md and never in agent.md: %q", role, word[1:])
 		}
 	}
-	if role == "designer" {
+	if role == "designer" || role == "advisor" {
 		return base + rules + toolAsset(t, role+"/tools.md")
 	}
 	return base + rules + toolAsset(t, "tools.md") + toolAsset(t, role+"/tools.md")

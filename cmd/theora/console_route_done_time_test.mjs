@@ -8,10 +8,11 @@ function checkDoneTime() {
   const at=new Date(now+offset).toISOString();assert.equal(V.relative(at,now),want);assert.equal(V.doneTime(at,new Date(now)),want);
  }
  for(const [value,want]of Object.entries({pending:'대기',ready:'대기',running:'실행 중',blocked:'막힘',done:'완료',paused:'일시정지',closed:'닫힘'})){assert.equal(V.statusName(value),want);assert.ok(V.badge(value).includes('>'+want+'</span>'));}
- for(const [value,want]of Object.entries({implement:'구현',review:'검토',merge:'병합',goal_review:'Goal 최종 검토',gate:'Gate',design_review:'설계 검토',prepare:'준비',capture:'후보 기록'}))assert.equal(V.stageName(value),want);
+ for(const [value,want]of Object.entries({implement:'구현',review:'검토',advisor:'검토',merge:'병합',goal_review:'Goal 최종 검토',gate:'Gate',design_review:'설계 검토',prepare:'준비',capture:'후보 기록'}))assert.equal(V.stageName(value),want);
  assert.equal(V.stamp('2025-12-31T18:30:00-05:00'),'2026-01-01 08:30 KST');
  assert.equal(V.stamp('2025-12-31T16:00:00Z'),'2026-01-01 01:00 KST');
  assert.equal(V.runHeading('run 3 g/t/a2/implement-r4 [running] · go test ./active'),'run 3 g/t · 구현 · 시도 2 · 검토 4회차 [실행 중] · go test ./active');
+ assert.equal(V.runRole('advisor'),'검토자');assert.equal(V.roleName('advisor'),'검토자');
  assert.equal(V.runHeading('병합 tree gate · run 9 [succeeded]'),'병합 tree gate · run 9 [완료]');
  for(const [value,want]of Object.entries({unselected:'미선택',waiting:'실행 대기',paused:'일시정지',active:'실행 중',stopping:'일시정지 중'}))assert.equal(V.executionName(value),want);
  for(const at of ['',null,undefined,'invalid','0001-01-01T00:00:00Z']){assert.equal(V.doneTime(at),'—');assert.equal(V.timeTag(at),'—');assert.equal(V.resetText(at),'—');}
