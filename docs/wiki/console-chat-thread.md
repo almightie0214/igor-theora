@@ -1,5 +1,5 @@
 ---
-description: 설계 대화 화면의 텔레그램식 말풍선 본문과 답 오른쪽 여백·시각 줄 간격, 답 위 작업 기록 줄, 시각 줄 보내기 아이콘, 대기 글 버튼과 상태 아이콘, 요청별 보내기 기록, 두 줄 대화 목록 행의 현재 구조
+description: 설계 대화 화면의 텔레그램식 말풍선 본문과 답 오른쪽 여백·시각 줄 간격, 우상단 본문 복사 버튼, 답 위 작업 기록 줄, 시각 줄 보내기 아이콘, 대기 글 버튼과 상태 아이콘, 요청별 보내기 기록, 두 줄 대화 목록 행의 현재 구조
 ---
 
 # 대화 본문: 말풍선·작업 기록 줄·대기 글·보내기 기록·목록 행
@@ -23,6 +23,18 @@ description: 설계 대화 화면의 텔레그램식 말풍선 본문과 답 오
 - `cancelled` 턴은 `thread`가 걸러서 그리지 않고 날짜 구분선에서도 빠진다.
 - 색은 테마 부분 `chat-message`(이름은 `내 말풍선`, id 유지)와 `chat-answer`(기본 `--bg-sub`)다(`console.css.d/01-parts.css`의 `--p-chat-answer-bg`, `theme.js` 부분 표·샘플).
 - **첨부 사진**: 보낸 PNG·JPEG 첨부는 `attachments`(`00-templates.js`)가 링크가 아닌 `button.design-file[data-photo-id]`로 그려 화면 안 뷰어를 연다. 텍스트 첨부만 새 탭 `<a>`로 남는다. 뷰어는 [[console-photo-viewer]]를 본다.
+
+## 본문 복사 버튼
+
+`bubble-copy` Goal(`docs/design/bubble-copy.md`)이 본문이 있는 말풍선 우상단에 `복사` 아이콘 버튼 하나를 더했다. 정본은 `docs/core/design/20-design-chat.md` §20.8–§20.9, 모양은 `docs/core/ui-design-standard.md` §5.18이다. 새 서버 API·저장 상태는 없고 브라우저의 `navigator.clipboard.writeText`만 쓴다. 실제 화면·붙여넣기 관찰은 설계상 착륙 뒤 운영자 몫이며 이 위키는 확인하지 못했다.
+
+- **무엇을 복사하나**: 표시된 글이 아니라 원문 소유자의 문자열이다(`design.js.d/17-copy.js`의 `bodyCopyText`). 일반·대기(queued·steer) 내 글은 `turn.text`, 저장·검토·중단 답은 `turn.answer`, 오류가 표시되는 답은 숨은 답이 아니라 `t(turn.error)`, 로컬(sending·uncertain·rejected) 글은 `requests`의 `r.payload.text`다. 실시간 답 후보는 누른 시점 `stream.items`의 `reply` 항목만 빈 줄로 이은 값(`streamCopyText`)이며 진행 설명·상태 라벨은 넣지 않는다. 시각·모델·토큰·전달 상태·첨부는 들어가지 않는다. 이유는 렌더된 DOM을 읽으면 메타와 표시 변환(`V.retroCardText`, Markdown 렌더)이 섞이기 때문이다.
+- **버튼이 없는 경우**: `00-templates.js`의 `bodyCopyButton(kind,id,text)`는 `text`가 빈 값이면 버튼을 만들지 않아 첨부만 있는 글에는 없다. 후보는 `22-stream.js`의 `placeStream`이 복사할 `reply` 본문이 있고 `s.done`이 아닐 때만 버튼을 앞에 붙이고 그 밖에는 지운다. 시스템 줄·승인/결정 카드·작업 기록·초안 패널은 대상이 아니다. 초안 JSON 복사(`#design-copy`, `16-contents.js`)는 별개로 그대로다.
+- **한 위임 경로**: 버튼은 `data-copy-body`(종류 `user|answer|local|stream`)와 `data-copy-id`(turn id 또는 request_id)만 가지고 본문을 속성에 싣지 않는다. `14-draw.js`가 새 대화 본문을 만들 때 `#design-thread`에 `bindBodyCopy` listener 하나만 달며 재그리기마다 다시 달지 않는다. 클릭하면 `bodyCopyText`가 현재 controller의 `data`·`requests`·`stream`과 식별자·소속 노드가 맞을 때만 문자열을 돌려주고, 대화가 바뀌었거나 대상이 사라졌으면 `null`이라 아무것도 복사하지 않는다. 대화·출처가 바뀔 때 `14-draw.js`가 `bodyCopyScope`를 올려, 완료 전에 대화가 바뀐 Promise가 새 대화에 안내를 붙이지 못하게 한다.
+- **결과 알림**: `writeText`가 resolve된 뒤에만 `toast(t('복사됨'),'info')`를 보인다. API 부재와 거부·동기 예외는 같은 `catch`에서 `fail(new Error(t('본문을 복사하지 못했습니다')+' · '+원인))`로 보이고 재시도나 다른 복사 방식은 없다. 새 실패 키는 `core/lang/{en,ja,zh-Hans,zh-Hant}/chat.json`에 있고 `복사`·`복사됨`은 기존 키(`base.json`·`theme.json`)를 쓴다. 복사는 POST·작성값 저장·대기 상태 변경·강제 스크롤을 하지 않고 `preventDefault`/`stopPropagation`으로 대기 펼침·전송 재확인·되돌리기·사진 보기·메타 펼침·보내기를 발동시키지 않는다.
+- **자리와 크기**: 버튼은 메타 접힘 상자 바깥(말풍선 직속 첫 자식)이라 메타 상태와 무관하게 남는다. `38-design.css`에서 `.design-bubble:has(>.design-body-copy)`가 `position:relative`와 오른쪽 padding·최소 높이를 확보하고 버튼은 우상단에 absolute로 둔다. 정밀 포인터는 24×24, `(hover:none),(pointer:coarse)`는 44×44이며 padding을 키운다. 기존 내 글 85% 폭·답 오른쪽 여백·`.markdown`·전역 버튼 규칙은 바꾸지 않았다.
+- **재그리기 중 포커스**: 메시지·대기열·로컬 말풍선은 DOM을 새로 만들므로 복사 버튼 포커스가 이어져야 한다. `14-draw.js`의 `focusFoldKey`는 복사 버튼을 `copy:<종류>:<id>` 키로 따로 분류하고 `applyFolds`가 같은 종류·id 버튼에 `preventScroll`로 포커스를 돌려준다. 이 복원은 stream 노드가 다시 붙은 뒤여야 후보 버튼도 찾으므로 `16-contents.js`의 `updateContents`와 `26-files.js`의 `renderQueue`는 `mountStream` 다음에 `applyFolds`를 부른다([[review-lessons]]의 L15549.0). 로컬 말풍선은 `30-send.js`의 `paintLocal`이 현재 포커스가 복사 버튼인지, 사진 버튼인지, `data-local-action`(재확인·되돌리기)인지 구별해 같은 동작에 돌려주므로 복사 버튼이 첫 버튼이 되어도 재확인 포커스를 빼앗지 않는다.
+- **검사**: `cmd/theora/console_chat_test.mjs`의 `bubble copy reads owned bodies at click time and keeps independent actions`(`TestConsoleChat/ChatDOM`)가 가짜 clipboard에 전달된 값을 원문과 대조하고 API 부재·reject·throw, 후보 append/reset/terminal, 대화 전환 중 Promise 완료, 대기 글 포커스를 검사한다. 계약 문장은 `docs/core/TESTS.md`의 `ConsoleChat` 항목에 있다. 이 위키는 그 검사를 실행해 보지 않았다.
 
 ## 대기 글: 버튼 줄과 상태 아이콘
 
