@@ -41,37 +41,14 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 	db := s.db
-	if err := retryLocked(func() (err error) {
-		ctx := context.Background()
-		tx, err := db.BeginTx(ctx, nil)
-		if err != nil {
-			return err
-		}
-		defer rollback(tx, &err)
-		var oldView bool
-		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='view' AND name='chat_marks' AND instr(sql,?)=0)`, "kind IN ('newchat','delivery')").Scan(&oldView); err != nil {
-			return err
-		}
-		if oldView {
-			if _, err = tx.ExecContext(ctx, `DROP TRIGGER IF EXISTS chat_marks_insert; DROP VIEW chat_marks`); err != nil {
-				return err
-			}
-		}
-		if _, err = tx.ExecContext(ctx, schema); err != nil {
-			return err
-		}
-		if err = ensureTaskInputs(ctx, tx); err != nil {
-			return err
-		}
-		return tx.Commit()
-	}); err != nil {
+	if err := retryLocked(func() error { return applyOpenSchema(db) }); err != nil {
 		return nil, errors.Join(fmt.Errorf("apply schema: %w", err), s.Close())
 	}
 	for _, change := range []func(*sql.DB) error{
 		addCachedColumn,
 		func(db *sql.DB) error { return addRunModelColumn(db, fillRunModelColumn) },
 		rebuildRuns, rebuildEdges, rebuildJudgeUsage,
-		ensureDisplayColumns, addTaskAllowedColumn, addTaskMetadataColumns, addGoalStoppedColumn, ensureExecutionSchema, addBriefTask,
+		ensureDisplayColumns, addTaskAllowedColumn, addTaskMetadataColumns, addGoalStoppedColumn, ensureExecutionSchema,
 		addAssistantKind, addDesignTask, addRetroTask, addLanesTask, fillNullSeq, ensureModelUsage,
 		addRunCacheColumn, ensureCacheTrigger,
 	} {
@@ -83,6 +60,25 @@ func Open(path string) (*Store, error) {
 		return nil, errors.Join(fmt.Errorf("analyze database: %w", err), s.Close())
 	}
 	return s, nil
+}
+
+func applyOpenSchema(db *sql.DB) (err error) {
+	ctx := context.Background()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx, &err)
+	if _, err = tx.ExecContext(ctx, schema); err != nil {
+		return err
+	}
+	if err = ensureNoticeSchema(ctx, tx); err != nil {
+		return err
+	}
+	if err = ensureTaskInputs(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func writerDSN(path string) string {

@@ -27,7 +27,7 @@ func checkChatMarkRecords(t *testing.T) {
 	defer old.Close()
 	_, err = old.Exec(`CREATE TABLE telegram_messages (key TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL, goal_id TEXT, task_id TEXT, sent_at TEXT NOT NULL)`)
 	designError(t, err, nil)
-	view := schema[strings.Index(schema, "CREATE VIEW IF NOT EXISTS chat_marks"):strings.Index(schema, "CREATE TABLE IF NOT EXISTS briefings")]
+	view := noticeSchema[strings.Index(noticeSchema, "CREATE VIEW IF NOT EXISTS chat_marks"):strings.Index(noticeSchema, "CREATE TABLE IF NOT EXISTS briefings")]
 	view = strings.Replace(view, "kind IN ('newchat','delivery')", "kind='newchat'", 1)
 	_, err = old.Exec(view)
 	designError(t, err, nil)

@@ -22,12 +22,7 @@ type Briefing struct {
 	CreatedAt, AnsweredAt, SentAt time.Time
 }
 
-func addBriefTask(db *sql.DB) (err error) {
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer rollback(tx, &err)
+func addBriefTask(tx *sql.Tx) (err error) {
 	at := timestamp(time.Now())
 	if _, err = tx.Exec(`INSERT INTO goals(id,title,spec,created_at) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING`, BriefGoal, "Telegram briefings", "Reserved for brief runs", at); err != nil {
 		return err
@@ -35,7 +30,7 @@ func addBriefTask(db *sql.DB) (err error) {
 	if _, err = tx.Exec(`INSERT INTO tasks(goal_id,id,title,spec,status,blocked_reason,created_at,updated_at) VALUES(?,?,?,?,'blocked','closed: reserved for brief runs',?,?) ON CONFLICT(goal_id,id) DO NOTHING`, BriefGoal, BriefTask, "Telegram briefings", "Reserved for brief runs", at, at); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 // Deduplicate before the cap so a retry of an admitted message is not refused as full.
