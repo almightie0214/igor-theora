@@ -61,7 +61,6 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 #design-thread,.design-draft-body{flex:1;min-height:0;overflow:auto}
 .design-messages,.design-local-messages{padding:24px var(--chat-pad);font-size:var(--fs-read);line-height:23px}
 .design-local-messages:empty{display:none}
-.design-local-messages .design-bubble-meta{display:flex;align-items:center;justify-content:flex-end;gap:var(--sp-1)}
 .design-local-action.icon-btn{color:var(--p-danger-text-text)}
 .design-input{display:flex;flex-direction:column;flex:none;max-height:max(115px,60cqh);overflow-y:auto;overscroll-behavior:contain;padding:0 var(--chat-pad) calc(17px + var(--panel-space,0px))}
 #design-thread{overflow-anchor:none;scroll-behavior:auto}
@@ -75,9 +74,8 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-user{display:flex;flex-direction:column;align-items:flex-end;margin-bottom:31px}
 .design-user>.design-bubble{width:85%}
 .design-bubble{min-width:0;max-width:100%;padding:8px 12px;border-radius:var(--r-lg);overflow-wrap:anywhere}
-.design-bubble:has(>.design-body-copy){position:relative;padding-right:44px;min-height:40px}
-.design-bubble>.design-body-copy.icon-btn{position:absolute;top:8px;right:12px;width:24px;height:24px;min-width:24px;min-height:24px;padding:0}
-@media (hover:none),(pointer:coarse){.design-bubble:has(>.design-body-copy){padding-right:64px;min-height:60px}.design-bubble>.design-body-copy.icon-btn{width:44px;height:44px;min-width:44px;min-height:44px}}
+.design-bubble .design-body-copy.icon-btn{width:24px;min-width:24px;min-height:24px;padding:0}
+@media (hover:none),(pointer:coarse){.design-bubble .design-body-copy.icon-btn{width:44px;min-width:44px;min-height:44px}}
 .design-bubble.mine{background:var(--p-chat-message-bg)}
 .design-bubble.theirs{margin-right:24px;background:var(--p-chat-answer-bg)}
 /* Only the terminal block chain can collapse into the metadata boundary. */
@@ -91,7 +89,9 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-bubble .design-bubble-meta{color:var(--text-sub)}
 .design-bubble-meta[data-fold]{display:flex;flex-direction:column;align-items:flex-end;min-width:0;color:var(--text-sub);font-size:var(--fs-xs);line-height:16px}
 .design-bubble-meta[data-fold] [data-fold-content]{order:-1;max-width:100%}
-.design-bubble-meta[data-fold] [data-fold-keep]{display:flex;align-items:center;gap:var(--sp-1);min-width:0;max-width:100%}
+.design-bubble-meta:not([data-fold]),.design-bubble-meta[data-fold] [data-fold-keep]{display:flex;align-items:center;justify-content:safe flex-end;flex-wrap:nowrap;gap:var(--sp-1);min-width:0;max-width:100%;overflow-x:auto;white-space:nowrap}
+.design-bubble-meta:not([data-fold])>*,.design-bubble-meta [data-fold-keep]>*{flex:none}
+.design-bubble-meta:not([data-fold])>button:focus-visible,.design-bubble-meta [data-fold-keep]>button:focus-visible{outline-offset:-2px}
 .design-bubble-meta .design-forward.icon-btn{width:24px;min-width:24px;min-height:24px}
 @media (hover:none),(pointer:coarse){.design-bubble-meta .design-forward.icon-btn{width:44px;min-width:44px;min-height:44px}}
 .design-bubble-meta .design-fold{font-size:var(--fs-xs);font-weight:400}

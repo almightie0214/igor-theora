@@ -12,8 +12,8 @@
   const reply=[...s.items.values()].some(item=>item.kind==='reply');
   s.node.classList.toggle('design-bubble',reply);s.node.classList.toggle('theirs',reply);
   const copy=s.node.querySelector('[data-copy-body]');
-  if(!streamCopyText(s)||s.done)copy?.remove();
-  else if(!copy){const box=document.createElement('div');box.innerHTML=bodyCopyButton('stream',s.turn,true);s.node.prepend(box.firstChild);}
+  if(!streamCopyText(s)||s.done)copy?.parentElement.remove();
+  else if(!copy){const box=document.createElement('div');box.className='design-bubble-meta';box.innerHTML=bodyCopyButton('stream',s.turn,true);s.node.append(box);}
   const line=column.querySelector(`[data-progress="${s.turn}"]`);
   if(line&&line.nextElementSibling!==s.node)line.parentElement.insertBefore(s.node,line.nextElementSibling);
  }
