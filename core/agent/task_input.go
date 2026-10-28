@@ -8,6 +8,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
+type TaskInput struct {
+	ID         int64
+	Kind, Body string
+}
+
 func (l *loop) mainRequest(ctx context.Context) (codex.Request, error) {
 	inputs, err := l.taskInputs(ctx)
 	if err != nil {

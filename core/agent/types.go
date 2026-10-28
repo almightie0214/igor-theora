@@ -33,45 +33,6 @@ type Clock interface {
 	WithTimeout(context.Context, time.Duration) (context.Context, context.CancelFunc)
 }
 
-type Limits struct {
-	MaxTotalTokens, NoProgressWindow int
-	MaxRunDuration, RunTimeout       time.Duration
-	CompactionPercent                int
-}
-
-// The engine passes remaining budgets on continuation; zero must not grant a fresh budget.
-func limitsWithDefaults(l Limits, continued bool) Limits {
-	if l.MaxTotalTokens == 0 && !continued {
-		l.MaxTotalTokens = 1000000
-	}
-	if l.MaxRunDuration == 0 && !continued {
-		l.MaxRunDuration = 2 * time.Hour
-	}
-	if l.CompactionPercent == 0 {
-		l.CompactionPercent = 50
-	}
-	if l.NoProgressWindow == 0 {
-		l.NoProgressWindow = 4
-	}
-	if l.RunTimeout == 0 {
-		l.RunTimeout = 15 * time.Minute
-	}
-	return l
-}
-
-func validateLimits(l Limits, continued bool) error {
-	if l.CompactionPercent < 50 || l.CompactionPercent > 95 {
-		return errors.New("compaction percent must be between 50 and 95")
-	}
-	if (l.MaxTotalTokens < 1 && !continued) || l.NoProgressWindow < 1 {
-		return errors.New("token and progress limits must be positive")
-	}
-	if (l.MaxRunDuration < 0 && !continued) || l.RunTimeout < 0 {
-		return errors.New("run durations must be positive")
-	}
-	return nil
-}
-
 type Sink func(kind string, payload json.RawMessage) error
 
 const (
@@ -201,18 +162,6 @@ type Spec struct {
 	Recorded []EventRecord
 }
 
-type TaskInput struct {
-	ID         int64
-	Kind, Body string
-}
-
-type Decision struct {
-	Situation string   `json:"situation"`
-	Choice    string   `json:"choice"`
-	Reason    string   `json:"reason"`
-	Paths     []string `json:"paths,omitempty"`
-}
-
 type Lane struct {
 	Paths []string `json:"paths"`
 	Brief string   `json:"brief"`
@@ -270,47 +219,6 @@ type Adjacent struct {
 	Rule   string   `json:"rule"`
 	Reason string   `json:"reason"`
 	Check  []string `json:"check,omitempty"`
-}
-
-type Disposition struct {
-	Finding int    `json:"finding"`
-	Action  string `json:"action"`
-	Reason  string `json:"reason"`
-	Cause   string `json:"cause,omitempty"`
-}
-
-type PriorFinding struct {
-	Finding  int    `json:"finding"`
-	Resolved bool   `json:"resolved"`
-	Reason   string `json:"reason"`
-}
-
-type Finding struct {
-	Reraises int    `json:"reraises,omitempty"`
-	Rule     string `json:"rule,omitempty"`
-	Severity string `json:"severity"`
-	File     string `json:"file"`
-	Line     int    `json:"line,omitempty"`
-	Summary  string `json:"summary"`
-	Reason   string `json:"reason"`
-	Trigger  string `json:"trigger,omitempty"`
-	Fix      string `json:"fix,omitempty"`
-}
-
-type Cause struct {
-	Prior []PriorFinding `json:"prior"`
-}
-
-type Review struct {
-	Prior    []PriorFinding `json:"prior"`
-	Verdict  string         `json:"verdict"`
-	Findings []Finding      `json:"findings"`
-	Summary  string         `json:"summary"`
-}
-
-type Question struct {
-	Question string `json:"question"`
-	Context  string `json:"context,omitempty"`
 }
 
 type RunError struct {
