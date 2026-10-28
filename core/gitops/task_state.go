@@ -64,7 +64,7 @@ func (r *Repo) readTaskState(ctx context.Context, path string) (TaskState, error
 	if err != nil {
 		return TaskState{}, err
 	}
-	for _, name := range []string{"MERGE_HEAD", "BISECT_LOG", "BISECT_START", "CHERRY_PICK_HEAD", "rebase-apply", "rebase-merge"} {
+	for _, name := range []string{"MERGE_HEAD", "BISECT_LOG", "BISECT_START", "CHERRY_PICK_HEAD", "rebase-apply", "rebase-merge", "sequencer"} {
 		out, err := r.run(ctx, path, nil, nil, "rev-parse", "--path-format=absolute", "--git-path", name)
 		if err != nil {
 			return TaskState{}, err

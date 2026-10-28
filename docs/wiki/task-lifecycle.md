@@ -19,8 +19,8 @@ Task 상태는 `pending`(선행 미완료), `ready`, `running`, `done`(`merged_c
 각 단계 진입은 새 run을 연다. 같은 `(goal, task, attempt, round, stage)`에 여러 run이 있을 수 있어 식별자는 정수 `runs.id`다.
 
 1. **prepare** — base는 `attemptHead`가 고르는 통합 head(upstream의 remote-tracking head)다. 등록 설계가 통합 head에 발행(`Design <goal>` commit)된 뒤에만 admission을 진행한다. 이전 attempt의 worktree는 확인 후 이어받는다 (`inherit.go`, `inherit_move.go`).
-2. **implement** — implementer 루프. 성공하려면 `submit`이 필요하다. `delegate`로 같은 worktree의 독립 경로를 lane 1~4개에 맡길 수 있다(`lanes.go`). submit 때 직전 리뷰 지적에 `fixed`가 있으면 원인 판정(`cause_check.go`)이 한 번 돈다.
-3. **capture** — 엔진이 worktree 변경을 add·commit해 candidate로 기록한다. main head가 움직였으면 `capture_sync`로 병합한다. 충돌은 충돌 round로 보낸다 (`capture_sync.go`, `conflict*.go`).
+2. **implement** — implementer 루프. 성공하려면 `submit`이 필요하다. 구현 명령은 허용 목록·승인 없이 돌고 직접 위험한 Git 호출만 거부되며 출력이 없는 시간이 `tools.run_idle_timeout`을 넘으면 끝난다 ([[implementer-commands]]). 시작 전 엔진이 Task worktree의 기대 HEAD·브랜치·Git 작업 상태를 `task_git_state` note로 기록하고 반환·submit·capture 전에 대조한다 ([[task-git-state]]). `delegate`로 같은 worktree의 독립 경로를 lane 1~4개에 맡길 수 있다(`lanes.go`). submit 때 직전 리뷰 지적에 `fixed`가 있으면 원인 판정(`cause_check.go`)이 한 번 돈다.
+3. **capture** — 엔진이 worktree 변경을 add·commit해 candidate로 기록한다. 기대 Git 상태와 다르면 capture하지 않고 `internal_error`로 실패한다. main head가 움직였으면 `capture_sync`로 병합한다. 충돌은 충돌 round로 보낸다 (`capture_sync.go`, `conflict*.go`).
 4. **gate** — base의 `theora.gate.json`으로 후보 tree를 검사한다. 파일이 없을 때만 gate 없이 리뷰로 가며 결과에 `gate: "absent"`를 남긴다 ([[gate-and-quality-rules]]).
 5. **review** — reviewer가 읽기 전용 도구로 `base..candidate`를 보고 `submit_review`한다. 지적은 같은 implementer 대화의 fix round로 이어지며 implementer는 지적마다 고치거나 근거와 함께 거절한다.
 6. **merge** — 엔진 전역 merge mutex 아래에서 head를 읽고 병합한다. head가 base와 같지 않으면 integration worktree에서 병합 tree gate를 다시 돌린다. 게시 전 `merge_validated{head,commit}` note를 쓰고, 게시 뒤 결과를 저장한 다음에만 Task를 done으로 전이한다. 경합이면 최대 4회 시도한다 ([[git-and-publishing]]).
@@ -33,7 +33,7 @@ Task 상태는 `pending`(선행 미완료), `ready`, `running`, `done`(`merged_c
 
 - attempt를 **소모하지 않는** 것: `interrupted`, provider 장애, 질문(`needs_input`), `conflict_unresolved`, implement 토큰·시간 한도 대기. 이유는 provider 장애와 질문을 Task 결함으로 세지 않기 위해서다.
 - `provider_unavailable`은 새 run admission을 `provider_backoff` 동안 멈추고, `provider_rejected`는 로그인 수정 확인 전까지 멈춘다. 둘 다 메모리 상태이며 엔진 재시작 때 초기화된다 ([[providers-and-accounts]]).
-- 소모 실패는 worktree·브랜치를 지우지 않고 patch를 `.theora/salvage/`에 남긴다. 다음 prepare가 이어받기를 판정한다.
+- 소모 실패는 worktree·브랜치를 지우지 않고 patch를 `.theora/salvage/`에 남긴다. 다음 prepare가 이어받기를 판정한다. 단 `task_git_changed`로 표시된 이상 tree는 이어받기·salvage·자동 삭제 대상이 아니고 현장을 그대로 둔다 ([[task-git-state]]).
 
 ## 재기동과 재진입
 

@@ -121,6 +121,7 @@ func TestOwnedWorktree(t *testing.T) {
 	t.Run("CheckDetached", checkCheckDetached)
 	t.Run("GateBaseDetached", checkGateBaseDetached)
 	t.Run("TaskStateOperations", checkTaskStateOperations)
+	t.Run("TaskStateSequence", checkTaskStateSequence)
 }
 
 func TestCandidateCapture(t *testing.T) {
@@ -621,23 +622,6 @@ func checkWithBranch(t *testing.T) {
 	checkWithBranchErrors(t, r, dir)
 }
 
-func checkWithBranchErrors(t *testing.T, r *Repo, dir string) {
-	ctx := context.Background()
-	for _, branch := range []string{"missing", "bad..name"} {
-		got, err := r.WithBranch(ctx, branch)
-		if err == nil || got != nil {
-			t.Fatalf("WithBranch(%q) = %v, %v; want error", branch, got, err)
-		}
-		_, openErr := Open(ctx, dir, branch)
-		if openErr == nil || openErr.Error() != err.Error() {
-			t.Fatalf("WithBranch(%q) error %q differs from Open error %v", branch, err, openErr)
-		}
-	}
-	if r.branch != "main" {
-		t.Fatalf("original branch changed to %q", r.branch)
-	}
-}
-
 func checkInspectProjectWithoutCommit(t *testing.T) {
 	cache, err := os.UserCacheDir()
 	if err != nil {
@@ -801,10 +785,14 @@ func checkTaskStateOperations(t *testing.T) {
 	}
 }
 
-func checkTaskStateValue(t *testing.T, r *Repo, path string, want TaskState) {
-	got, err := r.TaskState(context.Background(), path, "theora/g/t/a1")
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatal("task state", got, want, err)
+func runSequenceConflict(t *testing.T, path, first, second, third string) {
+	name, err := gitExecutable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(name, "-C", path, "-c", "user.name=Test", "-c", "user.email=test@local", "cherry-pick", "--no-commit", first, second, third)
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("cherry-pick unexpectedly succeeded: %s", out)
 	}
 }
 

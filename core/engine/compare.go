@@ -121,6 +121,9 @@ func (e *Engine) roleSpec(ctx context.Context, a *attemptState, role string, s S
 			defer cancel()
 			return e.deps.Store.AppendEvent(writeCtx, a.runID, kind, string(payload), e.deps.Clock.Now())
 		}}
+	if (role == "implementer" || role == "reviewer" || role == "cause") && a.task.GoalID != "" && a.task.ID != "" && a.stage != "design_review" {
+		e.bindSkillSelection(&spec, a, a.runID)
+	}
 	spec.AssetHome, _ = config.HomeDir()
 	if path, _ := e.taskTree(a.task, a.task.Attempt); a.worktree != path {
 		spec.OutputDir = ""
