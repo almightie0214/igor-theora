@@ -64,31 +64,6 @@ func ensureTaskInputs(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-// ActivateTaskInputs keeps the last position fill and activation under the same
-// writer lock so input from an older writer cannot fall between them.
-func (s *Store) ActivateTaskInputs(ctx context.Context) (err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin task input activation: %w", err)
-	}
-	defer rollback(tx, &err)
-	var active bool
-	if err := tx.QueryRowContext(ctx, `SELECT task_inputs_active FROM run_control WHERE id=1`).Scan(&active); err != nil {
-		return fmt.Errorf("read task input activation: %w", err)
-	}
-	if active {
-		return nil
-	}
-	if err := fillTaskInputPositions(ctx, tx); err != nil {
-		return err
-	}
-	result, err := tx.ExecContext(ctx, `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
-	if err := affected(result, err, "activate task inputs"); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
 // First requests contain literal items in either format. Later reference-only
 // deltas cannot establish a new delivery; refresh and compaction are not turns.
 const taskInputRequests = `WITH requests AS (

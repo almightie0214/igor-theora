@@ -94,7 +94,7 @@ func checkBlockedInputOrdinary(t *testing.T) {
 					f.transition("t1", graph.Event{Kind: graph.AttemptMerged, Commit: f.base})
 				}
 			case "needs_input":
-				blockForMaestro(f, "t1", graph.NeedsInput)
+				blockForMaestro(f, "t1")
 			case "closed":
 				f.transition("t1", graph.Event{Kind: graph.Close, Reason: "Finished"})
 			}

@@ -30,6 +30,19 @@ type restartTickCase struct {
 	cancel              bool
 }
 
+func checkRestartTaskInputsPrepared(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	if active, err := f.db.TaskInputsActive(f.ctx); err != nil || active {
+		t.Fatal("Task inputs are not prepared before initialization", active, err)
+	}
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if active, err := f.db.TaskInputsActive(f.ctx); err != nil || active {
+		t.Fatal("engine initialization activated unverified Task inputs", active, err)
+	}
+}
+
 func caseRestartTickErrors(t *testing.T) {
 	t.Parallel()
 	failure, cleanup := errors.New("tick failure"), errors.New("final collection failed")

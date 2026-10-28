@@ -88,8 +88,6 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/engine
 
-- InputCutover — Open만 한 준비 기간에는 기존 tell·소비 의미를 유지하고 엔진 초기화가 입력을 활성화하며, 실패 시 admission을 막고 준비 소비자·열린 구 writer·새/구 재Open 연결에서도 입력 전달을 유지한다 — DESIGN §5.3·§15.2·§15.4·§15.6
-
 - AdvisorFlow — 활성 결정의 D seq와 비동기 질문을 자식 검토에 연결하고 중단 뒤 보충하며, 구현 진행·지연 답·wait/submit·lane 합류와 redirect 응답·실패의 최종 독립 검토 입력을 유지하고 lane 검토자 종료 기록 실패는 부모 오류로 전달한다. 부모 질문·결정·lane 결정의 stop/start·provider 실패 재진입은 미확정 판정을 부모 수명에서 합류하고, 미선택 reset은 모델을 호출하지 않으며 지연 중 다른 Task가 진행한다. 비교의 연결 전/실행 중 중단도 고정 reviewer·fallback·arm 계약과 원천 신원을 유지한다. 준비 비트 0에서는 기존 생산자를 유지한다 — DESIGN §4.3-2·§7.2·§7.3·§7.7·§12.3
 
 - AdvisorRun — 준비된 읽기 전용 자식 판단은 요청별 결과를 저장하고 reviewer·비교 reviewer 사슬과 자식 id·사용량을 유지하며 부모와 병행하되 같은 부모의 요청은 순서대로 실행한다. 부모 취소는 합류·행 종료까지 기다리고 결과와 답 입력은 원자·멱등 저장하여 확정 뒤 중단·재Open에서도 재판정하지 않는다. 실패는 오류 입력으로 남긴다. 최초 연결에서도 저장 원천의 종류·결정 신원과 본문을 확인하고 거부된 원천에는 자식/note를 남기지 않는다. — DESIGN §4.3-2·§5.1·§7.3·§12.3-2
@@ -124,7 +122,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - HeadSynchronization — 재진입·capture에서 움직인 head를 안전하게 맞추고 편집·pending merge를 잃지 않으며 병합하지 못한 head와 submit 절차를 알리고 동기화한 새 tree를 검사 없이 통과시키지 않는다. — DESIGN §4.3-3·§4.7·§4.8
 - AttemptInheritance — 실패한 작업·출력을 먼저 남기고 다음 attempt가 소유·HEAD·남은 변경을 확인해 이어받거나 안전하게 새 작업을 시작하며 새 대화와 이어지는 대화 모두에 병합하지 못한 head와 submit 절차를 알린다. — DESIGN §4.7
 - AttemptBaseFetch — 보통 Task는 새 worktree·이어받기 모두 upstream fetch 뒤의 head를 base로 쓰고 fetch 실패는 기존 ref로 진행하며 비교 base는 고정한다. — DESIGN §4.3-1·§4.7
-- Restart — provider 스크립트가 반환 없이 끝나도 Goal review run은 고정 오류를 기록해 internal_error로 실패하고 job join은 반환한다. 기존에 열린 brief run은 interrupted 이력으로 닫고 대기 요청을 다시 실행하지 않는다. Run 종료 때 취소와 겹친 DB 트랜잭션·interrupt 오류는 취소로 전달하되 취소 없는 오류와 실제 Tick 실패·마지막 수집 실패는 숨기지 않는다. 취소와 실제 원인이 섞인 오류는 취소만 분리해 Run과 Leave에서 실제 원인과 오류 문구를 보존한다. 실제 Tick 실패와 별도로 수집된 순수 worker 취소를 최종 합류에서 다시 혼합하지 않고 Leave는 정상 합류를 반환하며, 별도의 worker deadline은 실제 실패로 보존한다. 독립 기록 context로 실제 FinishRun이 timeout을 반환한 완료 job을 Tick이 이미 수거한 뒤 Run이 취소돼도 deadline과 취소 혼합 결과의 실제 실패가 남고, worker의 interrupt·rollback 결과도 수집자 취소로 바뀌지 않는다. 중단된 단계는 기록·worktree·호출 쌍을 검증해 재진입하고 이미 게시한 후보나 끝난 tool을 다시 적용하지 않으며, look 결과 저장 뒤의 미전달 이미지는 다음 요청에 유지하고 completed 본 응답 저장 뒤에는 이름만 남기며 Refresh 쌍은 대화·이월 토큰·시간·target에 영향을 주지 않는다. 열린 원인 판정 자식은 interrupted로 닫아 다시 판정하고 succeeded 결과는 안내 저장 전 재시작에도 재사용하며 lane 재진입 안내에는 implement 자식만 포함한다. 사람 답 대기는 질문·기한·attempt·round·worktree를 잇고 본 요청을 다시 보내거나 기한을 늘리지 않으며, 저장한 대기는 안전 교체를 막지 않는다. — DESIGN §3.3·§4.6·§4.7·§7.2·§15.2·§15.4
+- Restart — provider 스크립트가 반환 없이 끝나도 Goal review run은 고정 오류를 기록해 internal_error로 실패하고 job join은 반환한다. 기존에 열린 brief run은 interrupted 이력으로 닫고 대기 요청을 다시 실행하지 않는다. Run 종료 때 취소와 겹친 DB 트랜잭션·interrupt 오류는 취소로 전달하되 취소 없는 오류와 실제 Tick 실패·마지막 수집 실패는 숨기지 않는다. 취소와 실제 원인이 섞인 오류는 취소만 분리해 Run과 Leave에서 실제 원인과 오류 문구를 보존한다. 실제 Tick 실패와 별도로 수집된 순수 worker 취소를 최종 합류에서 다시 혼합하지 않고 Leave는 정상 합류를 반환하며, 별도의 worker deadline은 실제 실패로 보존한다. 독립 기록 context로 실제 FinishRun이 timeout을 반환한 완료 job을 Tick이 이미 수거한 뒤 Run이 취소돼도 deadline과 취소 혼합 결과의 실제 실패가 남고, worker의 interrupt·rollback 결과도 수집자 취소로 바뀌지 않는다. 중단된 단계는 기록·worktree·호출 쌍을 검증해 재진입하고 이미 게시한 후보나 끝난 tool을 다시 적용하지 않으며, look 결과 저장 뒤의 미전달 이미지는 다음 요청에 유지하고 completed 본 응답 저장 뒤에는 이름만 남기며 Refresh 쌍은 대화·이월 토큰·시간·target에 영향을 주지 않는다. 열린 원인 판정 자식은 interrupted로 닫아 다시 판정하고 succeeded 결과는 안내 저장 전 재시작에도 재사용하며 lane 재진입 안내에는 implement 자식만 포함한다. 사람 답 대기는 질문·기한·attempt·round·worktree를 잇고 본 요청을 다시 보내거나 기한을 늘리지 않으며, 저장한 대기는 안전 교체를 막지 않는다. 준비 상태의 Task 입력은 엔진 초기화 뒤에도 비활성을 유지한다. — DESIGN §3.3·§4.6·§4.7·§7.2·§15.2·§15.4
 - ProviderContinuation — provider 장애는 attempt를 소모하지 않고 backoff·인증 해제 뒤 같은 round의 작업·대화·남은 예산을 잇는다. — DESIGN §4.4·§4.7
 - AnswerContinuation — implement 질문의 답만 작업·현재 지적·남은 예산과 함께 같은 attempt·round로 전달하고 복원할 수 없을 때만 prepare로 돌아가며 저장된 merge 질문의 답은 재진입 대상으로 삼지 않는다. TTL이 있는 마지막 implement의 캐시는 ask_user·Maestro의 사람 넘김 뒤에도 같은 Task worker가 비용 예산까지 유지하며 답·line 승인 뒤 새 implement run을 연 직후 합류하고 첫 이어진 응답에 유효한 ka_kept_tokens를 남긴다. 빈 TTL에는 시작하지 않고 Task 닫기·엔진 종료에는 합류하며 worker는 readWorkersActive에 들지 않는다. — DESIGN §4.7
 - HumanAnswerWait — 사람 답만 남은 대기는 저장한 기한까지 점유하고 합류·정리 뒤 같은 attempt의 paused/answer_wait로 반환하며, 답 후보는 일반 우선순위보다 먼저 오되 선택·선행·touches·provider·슬롯을 우회하거나 중복 dispatch하지 않는다. 검토자만 기다릴 때는 사람 기한을 만들지 않고 도착한 입력은 검토자 완료 전에도 돌려주며 요청 없는 wait는 비종료 오류다. 합류 시작 뒤의 입력도 검토자 종료 전에 전달하고 그 자식을 취소하지 않으며, wait에서 소비한 실제 lane 성공·실패 보고는 다음 부모 요청에 한 번 남긴다. 반복 재시작의 사람 대기도 실행 한도로 끝나고 답 뒤 남은 시간만 쓰며, lane 종료 기록 실패와 만료가 겹치면 internal_error를 유지한다. — DESIGN §4.2·§4.3-2·§4.5·§7.2·§7.6·§15.3
@@ -239,8 +237,6 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - LessonsFormat — 교훈 digest 형식 검사는 fixture의 유형별 When·Don't·Fix와 합친 id의 유일성을 검사하고 잘못된 입력을 거부하며 저장소의 운영 digest는 검사하지 않는다. — DESIGN §12.7
 
 ## core/store
-
-- InputCutover — 활성화는 writer 잠금 아래 과거 처리 위치와 활성 비트를 함께 확정하고 각 phase 실패를 rollback하며, 구 event 쓰기의 경합·반복 활성화·재Open에서도 미소비와 소진 위치를 구별해 유지한다 — DESIGN §5.1·§5.3
 
 - AdvisorFlow — 질문 원천을 작성 run·call_id로 멱등 저장하며 소유 위반·내용 변경·쓰기 실패를 거부하고 활성 결정·질문 원문을 확정 순서로 연결한다. 현재 부모의 이전 루트·lane 원천과 자기 원천만 조회하고 다른 Task·진행 중 형제 lane·Retry/prepare 이전 실행을 배제한다. reset 연결은 성공/실패의 확정 결과만 멱등 보충하고 누락/중단 요청을 시작하지 않는다 — DESIGN §7.3·§7.7·§5.1
 - CacheRates — 제공 상태를 받는 히트와 재사용은 미확인·미제공·자료 이상·분모 0과 확인된 캐시 읽기 0을 구별하고, 집계는 같은 유효 표본의 토큰 히트 및 100% 상한 뒤 반올림 전 요청별 재사용의 동일 비중 평균과 각 계산 가능 횟수/전체 횟수를 유지한다. — DESIGN §8.5

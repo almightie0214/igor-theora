@@ -65,7 +65,7 @@ Ctrl+C·부모 context 취소는 교체 결정 전에는 호스트 `Run`의 `ctx
 
 `switch check`는 판정에 든 프로젝트 경로와 그 프로젝트의 판정을 함께 기록한다. 기록용 head는 모든 참여 프로젝트의 `LockSwitch`를 얻고 `CanSwitch`가 완료 빌드까지 수집한 뒤 읽어, 잠금 대기나 판정 중 수집된 후보도 실제 판정 snapshot과 같은 head로 남긴다. 판정·결정 기록은 프로젝트 잠금을 놓기 전에 쓴다. 대기 시간과 무관하게 각 프로젝트의 같은 안전 조건을 판정하며 `verdicts`는 판정한 프로젝트별 결과다. 판정 오류로 중간에 멈추면 거기까지의 verdicts와 오류를 남긴다. 참여 프로젝트가 비어도 빈 projects·verdicts와 ready true를 기록하고 `switch decided`를 이어 남긴다. 부모 `action`은 `parentExit`가 종료를 고르면 stop, 빠른 실패 복귀면 rollback, code 2면 config다. code 3에서 후보를 설치하면 replace, 후보가 없거나 설치를 거부해 같은 바이너리를 다시 띄우면 restart이며, 그 밖은 retry다. 기록은 판정 입력이 아니며 이를 위한 상태 파일·DB 표·재시도·goroutine은 두지 않는다.
 
-Task 입력은 엔진 초기화가 재진입·보조 run 정리·admission 전에 store writer로 활성화한다. 과거 처리 위치 보충과 `task_inputs_active=1` 저장은 한 immediate transaction이며 실패면 초기화를 완료하지 않고 작업을 시작하지 않는다. Open 자체는 활성화하지 않는다. 저장된 1을 읽는 직전 지원 준비 판본도 같은 입력·질문·paused 소비 경계를 사용하므로 빠른 실패 복귀 뒤에도 전달이 끊기지 않는다 (§5.1·§5.3).
+Task 입력은 준비 상태이며 Open과 엔진 초기화는 `task_inputs_active`를 바꾸지 않는다. 검증되지 않은 입력 소비를 재시작만으로 켜지 않으며 준비 비트 0의 기존 질문·tell 경로를 유지한다 (§5.1·§5.3).
 
 ### 15.3 사건과 wake
 
@@ -93,8 +93,6 @@ Task 입력은 엔진 초기화가 재진입·보조 run 정리·admission 전�
 교체 시점 판정은 빌드 시작·재시작 뒤 첫 판정·자체 교체·호스트 CanSwitch가 같은 함수로 계산하며 별도 완료 표식을 저장하지 않는다. 병합 없는 Goal review PASS의 commit도 완료 순간 통합 head이므로, 그때 이미 들어온 다른 Goal의 중간 빌드 변경을 포함하여 빌드한다. 반대로 docs만 바꾼 Goal 완료 뒤 들어온 다른 Goal의 중간 병합은 앞선 완료를 새 교체 시점으로 만들지 않는다. 진행 중·blocked Goal의 중간 병합과 운영자의 직접 commit은 다음 교체 시점의 전체 head 빌드에 포함된다. 재시작 뒤에는 자기 revision(또는 위 skip)이 기준이므로 같은 규칙으로 미처리 완료를 찾는다.
 
 `switch_on_merge`는 후속이 그 Task의 새 엔진 동작이나 기본 계약으로 실행돼야 할 때만 쓰는 선택 bool(기본 false)이다. 재빌드가 켜진 소스 프로젝트의 후속은 실행 바이너리 revision에 그 선행의 `merged_commit`이 포함될 때까지 dependency ready가 아니다. 빌드 중·빌드 실패·교체 대기·재시작 모두 같은 포함 판정을 쓰며, 실패한 빌드를 포함하는 다음 성공 바이너리로 교체돼야 시작한다 (§4·§10). 이 포함 조회의 Git 오류는 엔진 종료가 아니라 기존 재빌드 WARN·1분 예약 재시도 정책으로 처리한다. 실패한 선행별로 재시도를 예약하고 기한 전에는 같은 조회·경고를 반복하지 않으며, 미확인 선행의 같은 Goal·교차 Goal 후속만 보류한다. 진행 중 빌드와 독립 작업은 유지하며 오류가 해소돼도 실행 바이너리에 포함되지 않았으면 후속은 계속 기다린다.
-
-Task 입력처럼 소비 의미가 바뀌는 일회 전환은 준비 소비자 제공 → 실제 실행 revision에 준비 코드 포함 확인 → 다음 엔진 초기화의 원자 활성화 → 실제 실행의 활성화 코드 포함 확인 → 역할 계약 전환 순서다. 확인은 실행 중 `BinaryRevision`과 직접 선행 `merged_commit`의 included 관측이며 소스 HEAD·선행 done·옆 바이너리로 대신하지 않는다. 준비 판본이 직전 설치·복귀 대상이 된 뒤에만 활성 판본으로 넘겨야 한다. 활성 비트와 기존 event 형식은 복귀 소비자가 읽도록 유지하며 더 오래된 바이너리로 임의 수동 다운그레이드는 지원하지 않는다.
 
 빌드 job 하나가 tick mutex 밖에서 다음 절차를 수행한다. 빌드 중에도 기존 완료 수집·병합·Maestro action·admission은 계속되며, 교체 대기도 서 있으면 아래 대기 시작 규칙을 적용한다.
 1. 소스 프로젝트의 detached `.theora/worktrees/build`를 판정 head에 맞춘다. 폴더가 있으면 소유권·detached 등록을 확인해 그 자리에서 `checkout --force --detach <head>` 뒤 `clean -ffdx`를 실행한다(§9.3). 실패하면 폴더를 지우거나 다시 만들지 않고 빌드 실패로 끝낸다. 폴더가 없을 때만 남은 등록·`.owner`를 정리하고 새로 만든다. 부모가 넘긴 고정 `<bin>.build`를 산출 경로로 정한다.
@@ -145,8 +143,6 @@ Task 입력처럼 소비 의미가 바뀌는 일회 전환은 준비 소비자 �
 자동 교체를 결정한 호스트는 결정 시각과 `last_restart.reason`의 `rebuild: <head>`를 홈 run.state에 기록한다. 프로젝트 Leave의 마지막 관찰 snapshot은 이 호스트 기록을 덮지 않는다. 호스트가 없는 개별 엔진은 자기 교체 경계에서 같은 기록을 쓴다. 부모 감독 종료 직전에는 parent.state의 stopped_at을 RFC3339Nano UTC, stop_reason을 user(취소·stop)·port(포트 점유)·exit(나머지)로 쓴다. 새 감독 시작은 종료 관찰을 비우고, 반환 때 parent.state의 pid가 자기 pid인 경우만 0으로 바꾼다. 자식이 부모 protocol 부족으로 남긴 parent_restart_required는 콘솔에서 엔진 꺼짐과 함께 `엔진을 다시 켜야 합니다`로 표시한다. 이 값의 알림 사용은 [§19](19-notify.md)다.
 
 **UI는 엔진과 별개 프로세스다.** 공유 `127.0.0.1:7470`의 HTTP와 단일 알림 감시·기기별 push 발신은 엔진 교체·정지 중에도 남는다. 부모는 기동 때 살아 있는 UI가 없으면 UI 하나를 띄우고 Wait만 하며 감독 재시작은 하지 않는다. 실패는 WARN 뒤 엔진을 계속한다. UI가 먼저 끝나도 엔진은 계속 돈다. 공유 UI 역시 새 연결로 Store를 열고 쓰므로, `chat_marks` TABLE을 판정해 전용 표·VIEW·trigger·보고자 예약 행의 재설치를 건너뛰는 준비 Open을 포함해야 한다 (§5.1·§5.2·§5.5). 엔진 자식·공유 UI·빠른 실패 복귀 대상 모두 이 저장 계약을 지원해야 하며, 엔진 자동 교체만으로 살아 있는 UI까지 준비됐다고 보지 않는다. 최종 Open은 §5.1의 네 출발 상태를 같은 immediate transaction에서 단일 TABLE로 이전한다. UI 재시작 뒤 일반 대화·표식 쓰기와 닫기·재Open에서도 기존 key·대상 출처·메타와 최종 객체 상태를 보존하며, 일반 대화의 본문·초안·실행·사용량·번호와 받은편지함은 유지한다. UI의 시작 프로젝트는 명령의 프로젝트 문맥을 유지하며 홈 엔진 runtime 경로로 바꾸지 않는다. UI의 Store·대화와 `runtime/ui.pid`는 그 시작 프로젝트에 속하고, pid는 종료 때 자기 pid인 경우만 지운다 (`parent_ui.go`, `ui_lifecycle.go`).
-
-Task 입력 활성화는 공유 UI 교체를 요구하지 않는다. 구 UI·CLI가 이미 열린 연결 또는 재Open한 연결에서 성공한 `operator_message` INSERT도 DB의 같은 trigger로 입력 큐에 연결된다. 새 UI·CLI 역시 시작한 Task에는 이 event 형식을 유지하고 첫 run 전 입력만 활성 writer가 직접 큐에 저장한다. 엔진 교체와 UI 수명이 달라도 성공 응답 뒤 입력이 유실되지 않게 하기 위한 경계다 (§5.3).
 
 UI는 시작 때 symlink를 해소해 정한 절대 실행 경로를 고정한다. Host 검사를 통과한 `/run` 응답은 `Theora-Execution-Control: 1`과 함께 그 경로를 `Theora-Binary` 헤더로 보낸다. 앱 실행기는 이 경로로 다른 바이너리의 공유 UI를 구별해 잘못된 엔진 기동·UI 교체를 막는다. 헤더가 없는 지원 UI는 재사용한다(§10.1).
 
