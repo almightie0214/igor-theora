@@ -19,7 +19,7 @@ type AnswerWait struct {
 
 func humanQuestionQuery() string {
 	return humanQuestionsSQL() + `SELECT q.seq FROM human_questions q
- JOIN attributed_runs owner ON owner.goal_id=q.goal_id AND owner.task_id=q.task_id AND owner.attempt=q.attempt
+ JOIN execution_runs owner ON owner.goal_id=q.goal_id AND owner.task_id=q.task_id AND owner.attempt=q.attempt
  WHERE owner.id=? AND owner.stage='implement' ORDER BY q.seq LIMIT 1`
 }
 
@@ -42,7 +42,8 @@ func (s *Store) BeginAnswerWait(ctx context.Context, runID int64, at time.Time, 
 	}
 	defer rollback(tx, &err)
 	var current bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runs r JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id
+	if err = tx.QueryRowContext(ctx, humanExecutionSQL()+`SELECT EXISTS(SELECT 1 FROM runs r JOIN execution_runs current ON current.id=r.id
+ JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id
  WHERE r.id=? AND r.stage='implement' AND r.status='running' AND t.status='running' AND r.attempt=t.attempt)`, runID).Scan(&current); err != nil {
 		return out, err
 	}
@@ -62,7 +63,7 @@ func (s *Store) BeginAnswerWait(ctx context.Context, runID int64, at time.Time, 
 		return out, fmt.Errorf("find unanswered human question: %w", err)
 	}
 	var payload string
-	err = tx.QueryRowContext(ctx, `SELECT e.payload FROM events e JOIN runs r ON r.id=e.run_id JOIN runs owner ON owner.id=?
+	err = tx.QueryRowContext(ctx, humanExecutionSQL()+`SELECT e.payload FROM events e JOIN execution_runs r ON r.id=e.run_id JOIN execution_runs owner ON owner.id=?
  WHERE r.goal_id=owner.goal_id AND r.task_id=owner.task_id AND r.attempt=owner.attempt AND r.stage='implement'
  AND e.kind='note' AND CASE WHEN json_valid(e.payload) THEN e.payload->>'$.answer_wait.id' END=? ORDER BY e.seq LIMIT 1`, runID, out.ID).Scan(&payload)
 	if err == nil {
@@ -84,11 +85,10 @@ func (s *Store) BeginAnswerWait(ctx context.Context, runID int64, at time.Time, 
 	return out, tx.Commit()
 }
 
-const taskAnswerWaitSQL = `SELECT e.payload FROM events e JOIN runs r ON r.id=e.run_id
- JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id AND t.attempt=r.attempt
- WHERE t.goal_id=? AND t.id=? AND r.stage='implement' AND e.kind='note'
+var taskAnswerWaitSQL = humanExecutionSQL() + `SELECT e.payload FROM events e JOIN execution_runs r ON r.id=e.run_id
+ WHERE r.goal_id=? AND r.task_id=? AND r.stage='implement' AND e.kind='note'
  AND CASE WHEN json_valid(e.payload) THEN json_type(e.payload,'$.answer_wait') END='object'
- AND NOT EXISTS(SELECT 1 FROM events next JOIN runs n ON n.id=next.run_id
+ AND NOT EXISTS(SELECT 1 FROM events next JOIN execution_runs n ON n.id=next.run_id
  WHERE n.goal_id=r.goal_id AND n.task_id=r.task_id AND n.attempt=r.attempt AND n.stage='implement'
  AND next.seq>e.seq AND next.kind='model_request' AND json_valid(next.payload)
  AND COALESCE(next.payload->>'$.Refresh',0)=0 AND next.payload->'$.OutputSchema' IS NULL)

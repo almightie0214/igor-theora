@@ -19,6 +19,8 @@ func TestHumanQuestionInput(t *testing.T) {
 		t.Run(state, func(t *testing.T) { checkHumanQuestionState(t, state) })
 	}
 	t.Run("input failure leaves question open", checkHumanQuestionFailure)
+	t.Run("execution boundary", checkHumanQuestionExecution)
+	t.Run("execution continuity", checkHumanQuestionExecutionContinuity)
 }
 
 func humanQuestionTask(t *testing.T, s *Store) (graph.TaskRef, int64, int64) {

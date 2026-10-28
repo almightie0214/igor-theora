@@ -4,7 +4,7 @@
 
 ### 19.1 사람에게 넘긴 일
 
-활성 Task 입력의 미답 `human_question`은 조율자 넘김과 무관하게 running·paused에서도 사람에게 보인다. 현재 attempt에 귀속된 질문 seq 순이며 답 입력이 연결되면 빠진다. 기존 blocked 질문·막힘을 사람에게 보일지는 `engine.TaskHandedOver` 한 곳에서 판정한다. 대상은 `blocked`이면서 `closed: ` 사유가 아닌 Task이며, 현재 막힘의 run에 대한 `MaestroHandedOver` 결과를 사용한다. 소진되지 않은 사람 대상 escalate와 Maestro 한도 도달이 사람의 일이 된다. 저장된 상담 기록은 이력일 뿐 현재 알림이나 사람 넘김으로 세지 않는다. 콘솔 받은편지함은 막힘 넘김 판정을 쓰고, Maestro 알림은 `store.HumanMaestroNotices`에서 읽는다. 이 원천은 사람 대상(to human 또는 생략)이 아닌 escalate의 Action·Text·To만 비우며 Limit·LimitSeq·RunID는 그대로 둔다. Maestro가 처리하는 중인 막힘을 사람의 일처럼 중복해서 내놓거나, 이전 human escalate가 남은 막힘에서 최신 designer escalate 본문을 사람에게 보내지 않기 위해서다.
+활성 Task 입력의 미답 `human_question`은 조율자 넘김과 무관하게 running·paused에서도 사람에게 보인다. 현재 실행에 귀속된 질문 seq 순이며 답 입력이 연결되면 빠진다. attempt 번호는 Retry 뒤 재사용되므로 저장된 retry·prepare 경계로 옛 실행을 제외한다(§5.3·§5.4). 사용자 일시정지·재기동·같은 실행의 round 변경은 질문을 버리지 않는다. 기존 blocked 질문·막힘을 사람에게 보일지는 `engine.TaskHandedOver` 한 곳에서 판정한다. 대상은 `blocked`이면서 `closed: ` 사유가 아닌 Task이며, 현재 막힘의 run에 대한 `MaestroHandedOver` 결과를 사용한다. 소진되지 않은 사람 대상 escalate와 Maestro 한도 도달이 사람의 일이 된다. 저장된 상담 기록은 이력일 뿐 현재 알림이나 사람 넘김으로 세지 않는다. 콘솔 받은편지함은 막힘 넘김 판정을 쓰고, Maestro 알림은 `store.HumanMaestroNotices`에서 읽는다. 이 원천은 사람 대상(to human 또는 생략)이 아닌 escalate의 Action·Text·To만 비우며 Limit·LimitSeq·RunID는 그대로 둔다. Maestro가 처리하는 중인 막힘을 사람의 일처럼 중복해서 내놓거나, 이전 human escalate가 남은 막힘에서 최신 designer escalate 본문을 사람에게 보내지 않기 위해서다.
 
 - 답이 필요한 질문은 advisor 결과의 `human_question` note에서 요약·해야 할 일·사람에게 묻는 이유를 가져온다. 기존 blocked 질문은 `needs_input: ` 사유에서 읽는다.
 - Maestro가 `answer`·`retry`로 스스로 푼 막힘은 사람의 일이 아니므로 받은편지함에 넣지 않는다. 결정 내용은 Task 상세의 Maestro run에서 보고 이의는 UI의 지시(`tell`)로 한다.

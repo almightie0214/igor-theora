@@ -233,8 +233,8 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - AssetRequests — 완료된 Task의 게시 요청 중 미처리 후보가 남은 요청과 후보별 결과만 선택한다. — DESIGN §5.4
 - DecisionRecord — 작성 run과 호출 ID로 결정 사건을 멱등 기록하고 다른 내용은 거부한다 — DESIGN §5.4
 - TaskInputDelivery — 준비 비트가 0이면 기존 tell 의미를 유지하고 1이면 첫 run 전에도 저장하며, Task별 순서·다음 attempt의 전달과 본 요청/소비 표시의 원자 commit·rollback을 보장한다. — DESIGN §5.3
-- HumanQuestionInput — 활성 tell은 현재 attempt의 가장 작은 미답 사람 질문 seq에 원자 연결되고 질문 해소·입력 저장은 함께 성공하거나 실패하며, 질문이 없으면 blocked/일반 tell을 유지하고 user_stop·선택을 바꾸지 않는다. 구 연결·재Open writer도 같은 판정을 쓴다. — DESIGN §5.3·§19.1–§19.3
-- TaskInputStorage — run 전 Task 입력 저장과 원천 unique를 지원하고, 구 연결·재Open writer의 operator_message 원문과 입력 큐를 잠금 아래 백필·trigger로 원자 연결하며 실패는 함께 rollback하고, 확인된 과거 조율자 처리·구현 전달만 보충하여 미소비 입력을 남긴다. 사람 대기의 질문 사건·시작·기한은 같은 attempt의 반복 호출·중단에도 고정하고, 답이 먼저 저장되면 대기 없이 반환하며 실패 기록은 rollback한다. 본 요청 뒤에는 이전 대기를 진행 중으로 읽지 않고 답 후보 조회는 다른 질문·attempt·전달된 입력을 배제한다. — DESIGN §4.3-2·§5.1·§5.3
+- HumanQuestionInput — 활성 tell은 현재 실행의 가장 작은 미답 사람 질문 seq에 원자 연결되고 질문 해소·입력 저장은 함께 성공하거나 실패하며, 질문이 없으면 blocked/일반 tell을 유지하고 user_stop·선택을 바꾸지 않는다. 구 연결·재Open writer도 같은 판정을 쓴다. 실제 Retry→AttemptStarted의 번호 재사용과 prepare 새 실행에서는 옛 질문·기한을 제외하고 질문이 없으면 일반 tell, 새 질문이 있으면 그 질문에만 연결한다. user_stop·재Open·같은 실행의 round 변경에서는 질문·기한을 유지한다. — DESIGN §5.3·§5.4·§19.1–§19.3
+- TaskInputStorage — run 전 Task 입력 저장과 원천 unique를 지원하고, 구 연결·재Open writer의 operator_message 원문과 입력 큐를 잠금 아래 백필·trigger로 원자 연결하며 실패는 함께 rollback하고, 확인된 과거 조율자 처리·구현 전달만 보충하여 미소비 입력을 남긴다. 사람 대기의 질문 사건·시작·기한은 같은 실행의 반복 호출·중단에도 고정하고, 답이 먼저 저장되면 대기 없이 반환하며 실패 기록은 rollback한다. 본 요청 뒤에는 이전 대기를 진행 중으로 읽지 않고 답 후보 조회는 다른 질문·실행·전달된 입력을 배제한다. — DESIGN §4.3-2·§5.1·§5.3
 
 - WriterWait — 쓰기 Store의 쓰기 transaction은 다른 프로세스가 쓰는 동안 기다렸다 그 commit 뒤 상태로 진행하고, 읽기 전용 조회는 다른 쓰기 중에도 기다리지 않는다. — DESIGN §5
 
