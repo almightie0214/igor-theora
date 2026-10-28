@@ -105,7 +105,7 @@ func (e *Engine) compactChat(ctx context.Context, a *attemptState, turn store.De
 		return e.failChatCompaction(ctx, a.runID, turn.ChatID, spec, err)
 	}
 	isTainted := chat.CheckpointTainted || len(tainted) > 0 || taskQuestionsInContext(kept[:n])
-	if err := e.deps.Store.CompactDesignChat(ctx, turn.ChatID, string(data), ids, isTainted, e.deps.Clock.Now()); err != nil {
+	if err := e.deps.Store.CompactDesignChat(ctx, turn.ChatID, string(data), ids, isTainted, chat.ContextVersion, e.deps.Clock.Now()); err != nil {
 		return e.failChatCompaction(ctx, a.runID, turn.ChatID, spec, err)
 	}
 	return n, e.writeNote(ctx, a.runID, map[string]any{"compaction": map[string]any{"chat": turn.ChatID, "removed_turns": n, "chars_before": charsBefore, "chars_after": after, "tainted": isTainted}})

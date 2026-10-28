@@ -18,10 +18,11 @@ import (
 const designRestartMessage = "# Restart\n엔진이 재시작돼 이 요청을 이어서 처리한다. 마지막 기록 뒤의 도구 호출은 실행되지 않았거나 실행됐지만 결과가 기록되지 않았을 수 있다. 파일 쓰기·명령·초안 저장은 현재 상태를 먼저 확인한 뒤 다시 할지 정하라. 같은 사용자 요청을 끝내고 reply로 답하라."
 
 type designChain struct {
-	Start      int64   `json:"start"`
-	Prior      int64   `json:"prior,omitempty"`
-	Turns      []int64 `json:"turns"`
-	Checkpoint string  `json:"checkpoint"`
+	Start          int64   `json:"start"`
+	Prior          int64   `json:"prior,omitempty"`
+	Turns          []int64 `json:"turns"`
+	Checkpoint     string  `json:"checkpoint"`
+	ContextVersion int64   `json:"context_version,omitempty"`
 }
 
 func chatTurnAnswered(turn store.DesignTurn) bool {
@@ -57,7 +58,7 @@ func designChainFromEvents(events []store.Event) (*designChain, error) {
 }
 
 func designChainValid(chat store.DesignChat, turns []store.DesignDelivery, chain *designChain) bool {
-	if chain == nil || chain.Start == 0 || designCheckpointHash(chat.Checkpoint) != chain.Checkpoint {
+	if chain == nil || chain.Start == 0 || chain.ContextVersion != chat.ContextVersion || designCheckpointHash(chat.Checkpoint) != chain.Checkpoint {
 		return false
 	}
 	for _, id := range chain.Turns {

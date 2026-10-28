@@ -52,7 +52,7 @@ func (e *Engine) designMessage(ctx context.Context, runID int64, turn store.Desi
 		return "", nil, err
 	}
 	var out strings.Builder
-	history, err := e.taskChatContext(ctx, runID, spec.Assistant, chat, designTurns(turns), turn.ID)
+	history, err := e.taskChatContext(ctx, runID, spec.Assistant, designTurns(turns), turn.ID)
 	if err != nil {
 		return "", nil, err
 	}
@@ -118,6 +118,7 @@ func writeDesignContext(out *strings.Builder, chat store.DesignChat, history []s
 			return err
 		}
 		chain.Checkpoint = designCheckpointHash(chat.Checkpoint)
+		chain.ContextVersion = chat.ContextVersion
 		out.WriteString("\n# Conversation\n")
 		out.WriteString(assistantConversation(history, current, name, chat))
 	}
