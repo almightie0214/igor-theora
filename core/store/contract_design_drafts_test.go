@@ -25,6 +25,43 @@ func TestDesignDrafts(t *testing.T) {
 	t.Run("RegisterOnce", checkDesignDraftRegisterOnce)
 	t.Run("RegisteredRevision", checkDesignDraftRegisteredRevision)
 	t.Run("CrossChatUpdate", checkDesignDraftCrossChatUpdate)
+	t.Run("DependencyLists", checkDesignDraftDependencyLists)
+}
+
+func checkDesignDraftDependencyLists(t *testing.T) {
+	for _, row := range []struct {
+		name, field string
+		want        []string
+	}{
+		{"omitted", "", []string{"a", "b"}},
+		{"empty", `,"deps":[]`, []string{"a", "b"}},
+		{"nonempty", `,"deps":["b","other/t"]`, []string{"b", "other/t"}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			s := newStore(t)
+			ctx, at := context.Background(), designAt()
+			addGoalText(t, s, `{"id":"other","title":"Other","spec":"s","tasks":[{"id":"t","title":"T","spec":"s","touches":["core/"]}]}`)
+			base := strings.Replace(readyCard, `"touches":["sample.go"]`, `"deps":["a","b"],"touches":["sample.go"]`, 1)
+			base = strings.TrimSuffix(base, "]}") + `,{"id":"a","title":"A","spec":"s","touches":["core/"]},{"id":"b","title":"B","spec":"s","touches":["core/"]}]}`
+			addGoalText(t, s, base)
+			chat := readyDraft(t, s)
+			card := strings.Replace(readyCard, `"title":"Work"`, `"title":"Work"`+row.field, 1)
+			card = strings.TrimSuffix(card, "]}") + `,{"id":"b","title":"B","spec":"s","touches":["core/"]}]}`
+			revision, err := s.PutDesignDraft(ctx, chat, "ready", []byte(card), at)
+			designError(t, err, nil)
+			draftPass(t, s, chat, revision, "pass", "done", "")
+			_, err = s.RegisterReadyDesign(ctx, chat, "ready", revision, at)
+			designError(t, err, nil)
+			tx, err := s.db.BeginTx(ctx, nil)
+			designError(t, err, nil)
+			deps, err := readGoalDeps(ctx, tx, "ready")
+			designError(t, err, nil)
+			designError(t, tx.Rollback(), nil)
+			if !samePrefixes(deps["work"], row.want) || !reflect.DeepEqual(deps["goal-review"], []string{"a", "b", "work"}) {
+				t.Fatalf("registered deps: %v; want work=%v and omitted review intact", deps, row.want)
+			}
+		})
+	}
 }
 
 func checkDesignDraftRevisions(t *testing.T, s *Store, chat int64) {
