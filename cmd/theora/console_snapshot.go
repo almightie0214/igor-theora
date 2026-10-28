@@ -328,6 +328,10 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 	for _, run := range runs {
 		active[run.GoalID+"/"+run.TaskID] = run
 	}
+	inputsActive, err := s.TaskInputsActive(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	all, err := s.ConsoleTasks(ctx, control.Supported)
 	if err != nil {
 		return nil, nil, nil, err
@@ -368,6 +372,10 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 			}
 			key := t.GoalID + "/" + t.ID
 			row := consoleTaskRow(t, before[key], after[key], doneTasks)
+			row["task_inputs_active"] = inputsActive
+			if err := consoleTaskQuestions(ctx, s, row, t); err != nil {
+				return nil, nil, nil, err
+			}
 			row["goal_title"], row["goal_seq"], row["closed"] = g.Title, g.Seq, status == "closed"
 			row["goal_stopped"] = g.Stopped
 			row["updated_at"] = details[key].UpdatedAt
@@ -427,7 +435,7 @@ func consoleTaskRow(t graph.Task, beforeEdges, afterEdges []graph.Edge, done map
 		}
 		after = append(after, to)
 	}
-	return consoleRow{"goal": t.GoalID, "id": t.ID, "seq": t.Seq, "title": t.Title, "spec": t.Spec, "status": t.Status, "attempt": t.Attempt, "blocked_reason": t.BlockedReason, "touches": t.Touches, "deps": deps, "before": before, "after": after, "merged_commit": t.MergedCommit, "stage": "", "round": 0}
+	return consoleRow{"goal": t.GoalID, "id": t.ID, "seq": t.Seq, "title": t.Title, "spec": t.Spec, "status": t.Status, "attempt": t.Attempt, "blocked_reason": t.BlockedReason, "pause_reason": t.PauseReason, "touches": t.Touches, "deps": deps, "before": before, "after": after, "merged_commit": t.MergedCommit, "stage": "", "round": 0}
 }
 
 func consoleTaskNotice(t consoleRow) consoleRow {

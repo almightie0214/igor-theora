@@ -104,7 +104,7 @@ func rebuildRunsTable(ctx context.Context, conn *sql.Conn) (err error) {
 	if err != nil {
 		return err
 	}
-	drops, objects, err := runsObjectsSQL(ctx, tx)
+	drops, objects, err := tableObjectsSQL(ctx, tx, "runs")
 	if err != nil {
 		return err
 	}
@@ -148,10 +148,12 @@ func runsSourceColumns(ctx context.Context, tx *sql.Tx) (string, error) {
 
 // SQLite validates every trigger and view on rename, including references from other tables.
 // Keep their original SQL instead of guessing dependencies from SQL text.
-func runsObjectsSQL(ctx context.Context, tx *sql.Tx) (drops, objects []string, err error) {
-	rows, err := tx.QueryContext(ctx, `SELECT type,name,sql FROM sqlite_master
-	 WHERE sql IS NOT NULL AND ((type='index' AND tbl_name='runs') OR type IN ('trigger','view'))
-	 ORDER BY CASE type WHEN 'view' THEN 0 WHEN 'trigger' THEN 1 ELSE 2 END,rowid`)
+func tableObjectsSQL(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, table string) (drops, objects []string, err error) {
+	rows, err := q.QueryContext(ctx, `SELECT type,name,sql FROM sqlite_master
+	 WHERE sql IS NOT NULL AND ((type='index' AND tbl_name=?) OR type IN ('trigger','view'))
+	 ORDER BY CASE type WHEN 'view' THEN 0 WHEN 'trigger' THEN 1 ELSE 2 END,rowid`, table)
 	if err != nil {
 		return nil, nil, err
 	}
