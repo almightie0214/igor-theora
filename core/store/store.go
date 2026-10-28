@@ -57,8 +57,9 @@ func Open(path string) (*Store, error) {
 			return nil, errors.Join(err, s.Close())
 		}
 	}
-	if err := retryLocked(func() error { _, err := db.Exec("ANALYZE"); return err }); err != nil {
-		return nil, errors.Join(fmt.Errorf("analyze database: %w", err), s.Close())
+	// Include unqueried tables (0x10000) and bound (0x10) any needed analysis (0x02).
+	if err := retryLocked(func() error { _, err := db.Exec("PRAGMA optimize=0x10012"); return err }); err != nil {
+		return nil, errors.Join(fmt.Errorf("optimize database: %w", err), s.Close())
 	}
 	return s, nil
 }

@@ -1,0 +1,83 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+// Match a Task start's unfinished walk so a search-hidden ancestor still completes the detail.
+func consoleExecutionBefore(task consoleRow, tasks []consoleRow) []consoleRow {
+	byKey := map[string]consoleRow{}
+	for _, row := range tasks {
+		byKey[row["goal"].(string)+"/"+row["id"].(string)] = row
+	}
+	seen := map[string]bool{}
+	visit := []consoleRow{task}
+	for i := 0; i < len(visit); i++ {
+		row := visit[i]
+		for _, id := range row["before"].([]string) {
+			if !strings.Contains(id, "/") {
+				id = row["goal"].(string) + "/" + id
+			}
+			next := byKey[id]
+			if seen[id] || next == nil || next["status"] == graph.Done || next["closed"] == true {
+				continue
+			}
+			seen[id] = true
+			visit = append(visit, next)
+		}
+	}
+	rows := []consoleRow{}
+	for _, row := range visit[1:] {
+		rows = append(rows, consoleRow{"goal": row["goal"], "id": row["id"], "seq": row["seq"], "title": row["title"], "status": row["status"]})
+	}
+	return rows
+}
+
+func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, error) {
+	ref, err := taskReference(name)
+	if err != nil {
+		return nil, consoleInvalid(err.Error())
+	}
+	stored, err := s.Task(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	view, err := consoleExecutionSnapshot(ctx, s, "")
+	if err != nil {
+		return nil, err
+	}
+	tasks := view["tasks"].([]consoleRow)
+	runs, err := s.Runs(ctx, ref, nil)
+	if err != nil {
+		return nil, err
+	}
+	rows := []consoleRow{}
+	for _, run := range runs {
+		rows = append(rows, consoleRow{"id": run.ID, "attempt": run.Attempt, "round": run.Round, "stage": run.Stage, "status": run.Status, "failure": run.Failure, "started_at": run.StartedAt, "finished_at": run.FinishedAt, "uncached": run.Usage.Input - run.Usage.CachedInput, "input": run.Usage.Input, "cached": run.Usage.CachedInput, "output": run.Usage.Output})
+	}
+	for _, task := range tasks {
+		if task["goal"] == ref.GoalID && task["id"] == ref.ID {
+			task["brief"] = nil
+			if stored.Brief != "" {
+				task["brief"] = json.RawMessage(stored.Brief)
+			}
+			task["runs"] = rows
+			task["execution_control"] = view["execution"]
+			if task["execution"] != nil {
+				task["execution_before"] = consoleExecutionBefore(task, tasks)
+			}
+			related, err := consoleRelated(ctx, s, ref)
+			if err != nil {
+				return nil, err
+			}
+			task["related"] = related
+			return task, nil
+		}
+	}
+	return nil, store.ErrTaskNotFound
+}
