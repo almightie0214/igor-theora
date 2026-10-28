@@ -21,6 +21,9 @@ func fillDesignFields(ctx context.Context, db *sql.DB) (err error) {
 	if err = addDesignChatModel(ctx, tx); err != nil {
 		return err
 	}
+	if err = ensureTaskChatSchema(ctx, tx); err != nil {
+		return err
+	}
 	if err = fillDesignSources(ctx, tx); err != nil {
 		return err
 	}

@@ -90,6 +90,9 @@ func (s *Store) DeleteDesignChat(ctx context.Context, id int64) (err error) {
 	if err != nil {
 		return err
 	}
+	if err = checkTaskChatDelete(ctx, tx, id); err != nil {
+		return err
+	}
 	if chat.Running {
 		return ErrDesignChatRunning
 	}
