@@ -80,7 +80,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/engine
 
-- TaskInputDelivery — 활성 Task 입력은 첫/다음 구현 본 요청에 순서대로 한 번 추가되고 submit 직전 입력은 한 턴 더 전달하며, 요청 저장 전후 중단·재Open에도 중복/유실 없이 복원하고 저장 실패에는 송신하지 않으며 paused·gate·review·merge 입력은 다음 attempt까지 남긴다. — DESIGN §5.3·§7.2·§7.7
+- TaskInputDelivery — 활성 Task 입력은 첫/다음 구현 본 요청에 순서대로 한 번 추가되고 submit 직전 입력은 한 턴 더 전달하며, 요청 저장 전후 중단·재Open에도 중복/유실 없이 복원하고 저장 실패에는 송신하지 않으며 paused·gate·review·merge 입력은 다음 attempt까지 남긴다. 창 거절 뒤 미읽은 입력을 delta로 소비하지 않고 본 요청에 유지하며, 압축 중단·복원과 요청 없는 연속 중단 run 뒤에도 앞선 입력 대화를 유지한다. — DESIGN §5.3·§7.2·§7.5·§7.7
 
 - AssetAccess — 엔진은 같은 attempt의 이어가는 구현자에게 자기 후보를 연결하고 다른 Task·lane과 분리하며 공용 도구 홈을 역할에 전달한다. — DESIGN §7.3·§13.1
 - DecisionRecord — 실제 작성 run의 판단을 Task 파일과 검토 원문에 게시하고 중단 뒤 완결한다 — DESIGN §7.7·§5.6

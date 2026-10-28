@@ -53,11 +53,11 @@ func (e *Engine) readAttemptRuns(ctx context.Context, a *attemptState, runs []st
 		if integrationGate(run) {
 			gates = append(gates, run)
 		}
-		var err error
-		found, err = e.readAttemptRun(ctx, a, run)
+		hasRequest, err := e.readAttemptRun(ctx, a, run)
 		if err != nil {
 			return false, err
 		}
+		found = implementEntryRequest(runs[max(0, i-1)], run, found, hasRequest)
 		if found && i+1 < len(runs) && runs[i+1].Round < run.Round {
 			return false, fmt.Errorf("run %d bypassed implement with model request", runs[i+1].ID)
 		}
@@ -68,6 +68,11 @@ func (e *Engine) readAttemptRuns(ctx context.Context, a *attemptState, runs []st
 		}
 	}
 	return found, nil
+}
+
+func implementEntryRequest(previous, current store.Run, previousFound, currentFound bool) bool {
+	// Empty restart runs share a conversation only inside the same implement round.
+	return currentFound || previousFound && current.Stage == "implement" && previous.Stage == "implement" && current.Round == previous.Round
 }
 
 func (e *Engine) initialReviewFindings(ctx context.Context, a *attemptState) error {

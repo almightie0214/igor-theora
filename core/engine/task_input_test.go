@@ -17,6 +17,8 @@ import (
 
 func TestTaskInputDelivery(t *testing.T) {
 	t.Run("running and submit", checkTaskInputRunning)
+	t.Run("window refusal", checkTaskInputWindow)
+	t.Run("consecutive restarts", checkTaskInputRestart)
 	for _, boundary := range []string{"before save", "after save", "after send", "save failure"} {
 		t.Run(boundary, func(t *testing.T) { checkTaskInputStop(t, boundary) })
 	}
