@@ -115,6 +115,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		}
 	} else if writer {
 		if role == "implementer" {
+			e.bindTaskInputs(&spec, a.runID)
 			e.bindAssets(ctx, &spec, a, 0)
 			e.bindDecision(&spec, a, a.runID, false)
 			e.bindLanes(&spec, a, s)

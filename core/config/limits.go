@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func SaveLimits(path string, maxParallel, compactionPercent int, idle string) error {
+func SaveLimits(path string, maxParallel, compactionPercent int, idle, humanWait string) error {
 	if maxParallel < 1 || maxParallel > 16 {
 		return fmt.Errorf("max_parallel_tasks must be an integer from 1 to 16")
 	}
@@ -17,6 +17,14 @@ func SaveLimits(path string, maxParallel, compactionPercent int, idle string) er
 	if err != nil || duration <= 0 {
 		return fmt.Errorf("tools.run_idle_timeout must be a positive duration")
 	}
+	duration, err = time.ParseDuration(humanWait)
+	if err != nil || duration <= 0 {
+		return fmt.Errorf("limits.human_wait must be a positive duration")
+	}
+	wait, err := json.Marshal(humanWait)
+	if err != nil {
+		return err
+	}
 	raw, err := json.Marshal(idle)
 	if err != nil {
 		return err
@@ -25,6 +33,7 @@ func SaveLimits(path string, maxParallel, compactionPercent int, idle string) er
 		"limits": {
 			"max_parallel_tasks": json.RawMessage(fmt.Sprint(maxParallel)),
 			"compaction_percent": json.RawMessage(fmt.Sprint(compactionPercent)),
+			"human_wait":         wait,
 		},
 		"tools": {"run_idle_timeout": raw},
 	})

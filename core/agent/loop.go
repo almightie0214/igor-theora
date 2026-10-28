@@ -221,16 +221,8 @@ func (l *loop) request(ctx, parent context.Context) (codex.Response, error) {
 }
 
 func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
-	req := l.frame
-	req.Items = l.result.Conversation.Items
-	req.NeedsWindow = l.requestWindow(req)
-	l.lastRequest = req
-	l.lastRequest.Items = append([]codex.Item(nil), req.Items...)
-	data, err := l.requestPayload(req)
+	req, err := l.mainRequest(ctx)
 	if err != nil {
-		return codex.Response{}, err
-	}
-	if err := l.emit(ModelRequest, data); err != nil {
 		return codex.Response{}, err
 	}
 	if err := l.designObserver(&req); err != nil {

@@ -87,6 +87,7 @@ type Limits struct {
 	MaxFixRounds           int      `json:"max_fix_rounds"`
 	MaxTotalTokens         int      `json:"max_total_tokens"`
 	MaxRunDuration         Duration `json:"max_run_duration"`
+	HumanWait              Duration `json:"human_wait"`
 	NoProgressWindow       int      `json:"no_progress_window"`
 	ProviderBackoffInitial Duration `json:"provider_backoff_initial"`
 	ProviderBackoffMax     Duration `json:"provider_backoff_max"`
@@ -126,6 +127,7 @@ func Default(projectPath, roleContracts string) Config {
 			MaxParallelTasks: 2, CompactionPercent: 50, MaxAttempts: 3, MaxFixRounds: 2,
 			MaxTotalTokens: 1000000, MaxRunDuration: Duration(2 * time.Hour), NoProgressWindow: 4,
 			ProviderBackoffInitial: Duration(time.Minute), ProviderBackoffMax: Duration(30 * time.Minute),
+			HumanWait: Duration(20 * time.Minute),
 		},
 		Tools: Tools{RunIdleTimeout: Duration(30 * time.Minute)},
 	}
@@ -413,6 +415,7 @@ func (c Config) validate() error {
 		value Duration
 	}{
 		{"limits.max_run_duration", c.Limits.MaxRunDuration},
+		{"limits.human_wait", c.Limits.HumanWait},
 		{"limits.provider_backoff_initial", c.Limits.ProviderBackoffInitial},
 		{"limits.provider_backoff_max", c.Limits.ProviderBackoffMax},
 		{"tools.run_idle_timeout", c.Tools.RunIdleTimeout},

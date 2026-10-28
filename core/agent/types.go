@@ -181,6 +181,8 @@ type Spec struct {
 	Delegate                                          func(context.Context, []Lane) (string, error)
 	RecordDecision                                    func(context.Context, string, Decision) (string, error)
 	Join                                              func(context.Context) (string, error)
+	TaskInputs                                        func(context.Context) ([]TaskInput, error)
+	TaskRequest                                       func(context.Context, json.RawMessage, []int64) error
 	// Lanes must finish before their temporary files are removed.
 	Close       func()
 	Locked      func(rel string) bool
@@ -193,6 +195,11 @@ type Spec struct {
 	ChatBoundary func(context.Context) (bool, error)
 	// Events already stored in this run before the loop starts.
 	Recorded []EventRecord
+}
+
+type TaskInput struct {
+	ID         int64
+	Kind, Body string
 }
 
 type Decision struct {
