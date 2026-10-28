@@ -126,25 +126,7 @@ func roleFileTexts() map[string][]string {
 		"maestro":                           maestroFileTexts(),
 		"designer":                          designerFileTexts(),
 		"roles/designer/skills/handover.md": {"조율자 역할이 처리 중 — 이름은 `# Language`의 화면 역할명", "!(Maestro에 전달됨)"},
-		"roles/designer/skills/draft.md": {
-			"DESIGN §6.7 table", "change what into what", "Section 0 (outcome)", "Section 1 (gaps)",
-			"Gaps:", "summary", "Section N (Tasks)", "Rules:", "Allowed paths:", "validateAllowed",
-			"Ask again if the target or intent is unclear",
-			"Only this request authorizes registration after independent review PASS",
-			"fix blocking findings",
-			"save_draft and propose the instruction's action with the new revision",
-			"each finding number's fix or reason for not fixing it",
-			"changes section 0 (outcome) or requires user choices (screens, wording, names or cost)",
-			"ask the person without a proposal",
-			"If you disagree with a finding, ask the person with evidence",
-			"Do not resave an identical draft to evade that rule",
-			"For registration requests, use the saved draft to reply immediately without rereading files or revising the draft: state the target id, title and revision.",
-			"A completion condition must be observable, and the named test must distinguish the required behavior from its absence.",
-			"its result reaches the reviewer bound to the candidate revision",
-			"Completion-condition tests follow DESIGN §3.3’s necessary-test criteria; do not prohibit a new contract for a new external promise.",
-			"Keep the Markdown and card synchronized.",
-			"If save_draft returns tool_error, correct the draft and try again; do not say it was saved.",
-		},
+		"roles/designer/skills/draft.md":    designerDraftTexts(),
 		"roles/designer/skills/retro-card.md": {
 			"**<label>.** <text>",
 		},
@@ -159,8 +141,13 @@ func roleFileTexts() map[string][]string {
 			"current Task's required actions and current findings", "not the full Don't and Fix", "Shared filenames or terms alone are not evidence", "another Task, history, quotations, or an allowed-path list",
 			"contrast a positive action with a confusing mere mention", "trace effects along that path", "Explicitly required regression tests count as current work", "Do not include or exclude a lesson solely because the edit is documentation, code, or tests", "do not add an examples field or any new required digest field",
 		},
-		"roles/designer/theora.md":                 designerRulesTexts(),
-		"roles/designer/skills/sketch-review.md":   {"which DESIGN sections are rewritten in place by the very Task that changes their behavior?", "Does DESIGN avoid pointing to this Goal's design file?", "!which should only point to this Goal's design", "!2026-10-"},
+		"roles/designer/theora.md": designerRulesTexts(),
+		"roles/designer/skills/sketch-review.md": {
+			"which DESIGN sections are rewritten in place by the very Task that changes their behavior?", "Does DESIGN avoid pointing to this Goal's design file?", "!which should only point to this Goal's design", "!2026-10-",
+			"Which deps can be removed?", "Each dep must name the contract it consumes in the Task paragraph", "delete any that only encode file overlap or narrative order",
+			"unless the paragraph states why the whole Goal must finish first", "a dep that names one stays", "Missing contract or whole-Goal reason is blocking",
+			"save_draft result's `width:` line", "width numbers are signals, not findings by themselves",
+		},
 		"roles/implementer/theora.md":              {"!Phase 1", "!1,000 lines", "!100,000 characters", "!2026-10-"},
 		"roles/implementer/skills/gate-failure.md": {"!174 failed gates", "!2026-10-"},
 		"roles/maestro/agent.md":                   {"governs that Goal until it is done", "the Task's spec", "!TASKS", "!docs/core/TASKS.md", "!2026-10-"},
@@ -176,13 +163,40 @@ func roleFileTexts() map[string][]string {
 			"날짜·이력·Goal 설계 링크를 DESIGN에 넣지 않으며",
 			"!Phase 1", "!Phase 2", "!P1-T", "!TASKS.md", "!core/p1", "!core/p2", "!2026-10-",
 		},
-		"docs/core/REVIEW-PROTOCOL.md": {"동작을 바꾼 Task가 해당 DESIGN 장을 같은 Task에서 고치지 않았거나, DESIGN에 날짜·이력 서술이나 `docs/design/<goal>.md` 링크를 넣었으면 blocking이다.", "규칙: <비롯된 규칙>", "!분할 뒤에는 §N을 담은", "!2026-10-"},
+		"docs/core/REVIEW-PROTOCOL.md": {"동작을 바꾼 Task가 해당 DESIGN 장을 같은 Task에서 고치지 않았거나, DESIGN에 날짜·이력 서술이나 `docs/design/<goal>.md` 링크를 넣었으면 blocking이다.", "규칙: <비롯된 규칙>", "§4의 다섯 질문", "다음 다섯을 반드시 묻는다", "지울 수 있는 선행이 있는가", "계약도 이유도 없는 선행(파일 겹침·서술 순서만을 이유로 한 선행 포함)은 blocking이다.", "소비하는 계약(교차 `goal-review`면 Goal 전체 완료 이유)이 적힌 선행은 남긴다.", "신호이며 그 자체로 blocking이 아니다", "`save_draft` 결과의 `width:` 줄", "!§4의 네 질문", "!다음 넷을", "!분할 뒤에는 §N을 담은", "!2026-10-"},
 	}
 	for _, role := range []string{"implementer", "reviewer", "cause", "advisor", "maestro", "designer"} {
 		file := "roles/" + role + "/agent.md"
 		texts[file] = append(texts[file], "If `docs/wiki/index.md` exists in this repository (the project checkout for conversations), read it with `read_file` before judging the work, then follow its links to read pages relevant to the current task. `[[name]]` means the `.md` page with that name under `docs/wiki/`. The wiki may lag behind the code; when they disagree, the code is authoritative. The librarian writes the wiki; do not edit it in other roles.")
 	}
 	return texts
+}
+
+func designerDraftTexts() []string {
+	return []string{
+		"DESIGN §6.7 table", "change what into what", "Section 0 (outcome)", "Section 1 (gaps)",
+		"Gaps:", "summary", "Section N (Tasks)", "Rules:", "Allowed paths:", "validateAllowed",
+		"Ask again if the target or intent is unclear",
+		"Only this request authorizes registration after independent review PASS",
+		"fix blocking findings",
+		"save_draft and propose the instruction's action with the new revision",
+		"each finding number's fix or reason for not fixing it",
+		"changes section 0 (outcome) or requires user choices (screens, wording, names or cost)",
+		"ask the person without a proposal",
+		"If you disagree with a finding, ask the person with evidence",
+		"Do not resave an identical draft to evade that rule",
+		"For registration requests, use the saved draft to reply immediately without rereading files or revising the draft: state the target id, title and revision.",
+		"A completion condition must be observable, and the named test must distinguish the required behavior from its absence.",
+		"its result reaches the reviewer bound to the candidate revision",
+		"Completion-condition tests follow DESIGN §3.3’s necessary-test criteria; do not prohibit a new contract for a new external promise.",
+		"Keep the Markdown and card synchronized.",
+		"width: tasks <N> chain <L> start <W> review-deps <K>", "If it differs from the same line in the save_draft result, correct the draft.",
+		"Add a dep only when this Task calls, imports or reads a contract", "name that contract in the Task paragraph after the dep",
+		"Overlapping files are not a reason: touches exclusion and the conflict round handle them.",
+		"never at that Goal's `goal-review`, unless this Goal needs the whole Goal finished", "state that whole-Goal reason in the Task paragraph",
+		"a dep whose contract (or whole-Goal reason) is named stays", "A dep with neither named is blocking.",
+		"If save_draft returns tool_error, correct the draft and try again; do not say it was saved.",
+	}
 }
 
 func designerRulesTexts() []string {
@@ -209,9 +223,12 @@ func reviewerFileTexts() []string {
 		"Include all found paths in the finding now, not next round. Use one new finding per cause.",
 		"For unresolved priors, follow \"Prior findings and dispositions\": one `reraises` finding per number, with all paths; no separate new finding for that cause. If two priors share a cause, reraise each and name the shared cause in both.",
 		"## Design review", "`# Design review` packet", "REVIEW-PROTOCOL §0", "There is no diff or gate",
-		"`# Design` and `# Goal card`", "REVIEW-PROTOCOL §4's design-review checklist and four questions",
+		"`# Design` and `# Goal card`", "REVIEW-PROTOCOL §4's design-review checklist and five questions", "!four questions", "!For question 4, use",
 		"OPERATOR-BRIEF §2", "forbidden-word-free test names", "allowed paths containing all needed files", "DESIGN sections to read",
-		"For question 4, use `# Open tasks`' current store information, including overlapping Tasks' full specs",
+		"For conflicts with other Goals (question 4), use `# Open tasks`' current store information, including overlapping Tasks' full specs",
+		"For question 5, read each Task paragraph's deps and the contract it names.",
+		"A dep with no consumed contract named (or, for a cross-goal dep on `goal-review`, no stated reason why that whole Goal must finish first) is a blocking finding.",
+		"A dep naming that contract or whole-Goal reason stays.", "they are not findings by themselves", "Use that save_draft result's `width:` line, not the designer's prose, for the numbers.",
 		"Published design files may be older than the registered cards and are not evidence for this question",
 		"Compare `# User messages` with the draft's section 0 (outcome)",
 		"a design that departs from the user's requests or decisions is blocking",

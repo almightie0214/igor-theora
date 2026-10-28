@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | Task 리뷰 | 작업 브랜치(엔진은 candidate commit), 범위 `base_commit..candidate_commit`, 병합 대상 main | Goal 카드의 Goal spec과 해당 Task spec·`allowed`(읽을 DESIGN 절, 완료 조건 테스트, 변경 허용 경로). 충돌 해소도 같은 Task의 round다 (DESIGN §4.8) |
 | Goal 리뷰 (`goal-review` Task) | Goal의 Task별 main 병합 범위 `<expected_old>..<new>`와 현재 main | `# Goal`의 title·spec·design, `# Task merges`의 Task spec·성공한 merge run 범위, `# Files now`의 현재 파일. Goal 목적·설계 대비 누락과 Task 간 어긋남을 본다. Task 하나의 세부 리뷰를 반복하지 않고 사이에 들어온 다른 Goal 변경은 문맥으로만 읽는다 ([DESIGN §4.9](design/04-execution.md#49-goal-사이-의존과-goal-review)) |
-| 설계 리뷰 | 등록 전 설계안 (별도 설계 PR 없음, diff·gate 없음) | 사람 쪽은 Goal별 설계 초안 `.theora/drafts/<goal-id>.md`와 Goal 카드. 설계 채팅은 reviewer run의 `# Design review` packet에 담긴 `# Design`·`# Goal card` 판본. 고치는 DESIGN 절·인용 결정·사용자 결정과 §4의 네 질문으로 판정 ([DESIGN §20.6](design/20-design-chat.md#206-독립-리뷰와-등록)) |
+| 설계 리뷰 | 등록 전 설계안 (별도 설계 PR 없음, diff·gate 없음) | 사람 쪽은 Goal별 설계 초안 `.theora/drafts/<goal-id>.md`와 Goal 카드. 설계 채팅은 reviewer run의 `# Design review` packet에 담긴 `# Design`·`# Goal card` 판본. 고치는 DESIGN 절·인용 결정·사용자 결정과 §4의 다섯 질문으로 판정 ([DESIGN §20.6](design/20-design-chat.md#206-독립-리뷰와-등록)) |
 
 리뷰 요청자는 종류, Goal id, head(설계 리뷰는 설계안 판본)를 준다. Task 리뷰는 Task id·base·candidate, Goal 리뷰는 Task별 병합 범위와 현재 main head도 준다. PR이 있는 사람 쪽 요청에는 PR 번호도 적는다. 빠진 것이 있으면 리뷰를 시작하지 않고 요청한다. Task reviewer run의 입력은 packet이다: `# Goal`·`# Task`, `# Repository`(base·candidate commit, diff 통계, gate 결과), `# Implementer claims`, `# Prior findings`(있으면). 설계 채팅 reviewer run은 `# Design review`·`# Design`·`# Goal card`·`# Open tasks`·`# User messages`·`# Designer reply`와 이전 지적이 있으면 `# Prior findings`를 받는다. `# User messages`와 초안 §0 결과를 대조해 사용자 요청·결정에서 벗어나면 blocking으로 본다. `# Designer reply`는 지적 처리 주장이지 근거가 아니다. Goal review run은 `# Goal review`·`# Goal`·`# Task merges`·`# Files now`를 받는다. Task별 범위는 성공한 merge run의 `expected_old`·`new`(40자 SHA)다.
 
@@ -84,11 +84,12 @@ Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제�
 - **예산.** 파일·함수가 권장 상한을 넘으면 PR 설명에 사유가 있는가. 예산 증가의 측정·승인 기록이 있는가 (DESIGN §3.1). "분할만 하고 책임은 그대로"인 기계적 쪼개기는 사람이 잡는다.
 - **단순화 위반.** DESIGN §1.2에서 "없음"으로 적은 것(별도 정산 상태, conflict 자동 복구, 전역 reservation, Room·Plugin)과 §1.3에서 미룬 것이 다른 이름으로 들어와 있는가. interface·추상화·설정 키가 설계에 없는데 추가됐는가.
 - **주석.** 바뀐 줄의 주석이 DESIGN §3.2를 어기면(코드와 다름, 코드 재서술, 이력·Goal·Task·날짜, 풀리지 않거나 Goal 설계를 가리키는 절 참조) blocking이다. 재현 조건 대신 그 주석과 어긋나는 코드 또는 참조 대상을 적는다. 이 항목은 주석 내용만 판정한다.
-- **설계 리뷰.** 새 문장이 코드·다른 절과 모순되지 않는가. 바뀌는 문장의 목록이 실제로 바뀐 곳과 같은가. 숫자(상한, 길이, 시간)가 측정이나 결정에 근거하는가. 다음 넷을 반드시 묻는다:
+- **설계 리뷰.** 새 문장이 코드·다른 절과 모순되지 않는가. 바뀌는 문장의 목록이 실제로 바뀐 곳과 같은가. 숫자(상한, 길이, 시간)가 측정이나 결정에 근거하는가. 다음 다섯을 반드시 묻는다:
   1. 엔진 밖 행위자(사람의 push, GitHub, 다른 세션)와의 경합에서 보장이 서버·저장소 수준에서 성립하는가.
   2. 엔진이 자기 자신을 바꾸는 경우 중간 상태의 엔진이 실행되지 않는가. 재빌드 시점과 활성화 확인이 정해져 있는가.
   3. 지금 운영 상태(진행 중 run, 과거 Goal, 옛 설정·파일)에서 새 규칙으로 넘어가는 절차가 있는가.
   4. 진행 중이거나 등록된 다른 Goal의 spec·허용 경로·touches와 충돌하지 않는가. 설계 채팅 reviewer run은 `# Open tasks`의 현재 store 정보(겹치는 Task의 spec 원문 포함)로 판단한다. 발행된 설계 파일은 없거나 등록본보다 낡을 수 있어 이 질문의 근거로 삼지 않는다.
+  5. 지울 수 있는 선행이 있는가. deps마다 후행이 소비하는 선행의 계약이 Task 단락에 적혀 있는가. 교차 Goal 선행이 `goal-review`면 그 Goal 전체 완료가 필요한 이유가 적혀 있는가. 계약도 이유도 없는 선행(파일 겹침·서술 순서만을 이유로 한 선행 포함)은 blocking이다. 소비하는 계약(교차 `goal-review`면 Goal 전체 완료 이유)이 적힌 선행은 남긴다. Task 수와 같은 사슬 길이와 `width:` 줄의 `review-deps`는 어느 dep을 다시 볼지 가리키는 신호이며 그 자체로 blocking이 아니다. 폭 수치는 설계자 주장이 아니라 `save_draft` 결과의 `width:` 줄로 본다.
 
 ## 5. Verdict
 
