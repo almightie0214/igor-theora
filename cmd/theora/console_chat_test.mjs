@@ -1133,17 +1133,23 @@ test('bubble copy reads owned bodies at click time and keeps independent actions
  const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
  const copy=(kind,id)=>root.querySelectorAll('[data-copy-body]').find(b=>b.dataset.copyBody===kind&&b.dataset.copyId===String(id));
  const input=()=>document.getElementById('design-text');
+ const pressCopyKey=async key=>{
+  const target=document.activeElement,event={type:'keydown',key,bubbles:true,preventDefault(){this.defaultPrevented=true;}};
+  target.dispatchEvent(event);if(!event.defaultPrevented)target.click();await flush();
+ };
  const setup=async(turns=[])=>{
   records.clear();root.replaceChildren();location.pathname='/design/7';location.search='?source=alpha';
   const room={chat:{id:7,title:'본문 복사'},turns,drafts:[]},writes=[],values=[],notes=[],errors=[];
-  let controller,sendReply,sendArrival;
+  let controller,sendReply,sendArrival,reloadGate;
   const draw=async(id=7,source='alpha')=>{location.pathname=id?'/design/'+id:'/design';location.search='?source='+source;room.chat.id=id;await controller.draw(root,id,'running',()=>true,{source});await controller.chatIdle();};
   controller=D.create(async path=>path==='/api/design'?{chats:[room.chat]}:path==='/api/settings'?config:path.startsWith('/api/log/')?[]:structuredClone(room),async(path,body)=>{
-   writes.push({path,body});if(path==='/design/send'){sendArrival.resolve();return sendReply.promise;}return {status:200};
-  },async()=>{},error=>errors.push(error.message),()=>draw(room.chat.id,new URLSearchParams(location.search).get('source')),()=>{},(text,kind)=>notes.push({text,kind}));
+   writes.push({path,body});if(path==='/design/send'){sendArrival.resolve();return sendReply.promise;}
+   if(['/design/queue/now','/design/queue/hold'].includes(path)){const turn=room.turns.find(turn=>turn.id===body.turn);turn.delivery=path.endsWith('/now')?'steer':'queued';return {status:200,turn:turn.id,input:structuredClone(turn)};}
+   return {status:200};
+  },async()=>{},error=>errors.push(error.message),async()=>{if(reloadGate){const gate=reloadGate;reloadGate=null;gate.arrived.resolve();await gate.release.promise;}return draw(room.chat.id,new URLSearchParams(location.search).get('source'));},()=>{},(text,kind)=>notes.push({text,kind}));
   const setClipboard=fn=>{Object.defineProperty(globalThis,'navigator',{configurable:true,value:{clipboard:fn?{writeText:text=>{values.push(text);return fn(text);}}:undefined}});};
   setClipboard(()=>Promise.resolve());await draw();
-  return {room,writes,values,notes,errors,draw,setClipboard,idle:()=>controller.chatIdle(),start:(button=document.getElementById('design-send'))=>{sendReply=deferred();sendArrival=deferred();const done=button.onclick();return {done,arrived:sendArrival.promise,finish:sendReply.resolve};}};
+  return {room,writes,values,notes,errors,draw,setClipboard,holdReload:()=>{reloadGate={arrived:deferred(),release:deferred()};return reloadGate;},idle:()=>controller.chatIdle(),start:(button=document.getElementById('design-send'))=>{sendReply=deferred();sendArrival=deferred();const done=button.onclick();return {done,arrived:sendArrival.promise,finish:sendReply.resolve};}};
  };
  const priorMedia=window.matchMedia;
  try {
@@ -1167,14 +1173,29 @@ test('bubble copy reads owned bodies at click time and keeps independent actions
    assert.equal(input().value,'작성값');assert.equal(input().selectionStart,1);assert.equal(input().selectionEnd,3);assert.equal(input().selectionDirection,'backward');assert.equal(thread.scrollTop,top);assert.deepEqual(s.writes,[]);assert.deepEqual(s.errors,[]);
    const old=copy('answer',70);s.room.turns[0].answer='새 **원문**\n  ';await s.draw();const count=s.values.length;old.click();assert.equal(s.values.length,count);
    copy('answer',70).click();await flush();assert.equal(s.values.length,count+1);assert.equal(s.values.at(-1),'새 **원문**\n  ');
-   for(const key of ['Enter',' ']){const button=copy('user',70),event={type:'keydown',key,bubbles:true,preventDefault(){this.defaultPrevented=true;}};button.focus();button.dispatchEvent(event);if(!event.defaultPrevented)button.click();await flush();assert.equal(s.values.at(-1),raw);}
+   for(const [kind,key] of [['user','Enter'],['answer',' ']]){
+    const button=copy(kind,70);button.focus();s.room.turns[0].answer+=' 갱신';await s.draw();
+    assert.notEqual(copy(kind,70),button);assert.ok(document.activeElement===copy(kind,70),kind+' copy focus was lost on replacement');
+    const before=s.values.length;await pressCopyKey(key);assert.equal(s.values.length,before+1);assert.equal(s.values.at(-1),kind==='user'?raw:s.room.turns[0].answer);
+   }
   });
   await t.test('copy inside a touch queue bubble does not expand or send the queue',async()=>{
    window.matchMedia=query=>({matches:query==='(hover: none), (pointer: coarse)'});
    const s=await setup([{id:70,text:'진행',delivery:'running',run_id:700},{id:71,text:'  대기\n글 ',delivery:'queued',edit_version:1}]);
    const bubble=()=>root.querySelector('[data-queue-bubble="71"]');assert.equal(bubble().getAttribute('aria-expanded'),'false');
    copy('user',71).querySelector('svg').click();await flush();assert.equal(s.values.at(-1),'  대기\n글 ');assert.equal(bubble().getAttribute('aria-expanded'),'false');assert.deepEqual(s.writes,[]);
-   s.room.turns[1].text='수정된 대기 원문';await s.draw();copy('user',71).click();await flush();assert.equal(s.values.at(-1),'수정된 대기 원문');assert.equal(bubble().getAttribute('aria-expanded'),'false');assert.deepEqual(s.writes,[]);
+   copy('user',71).focus();await s.draw();assert.ok(document.activeElement===copy('user',71),'unchanged HTML must keep copy focus, not focus its parent');
+   s.room.turns[1].text='수정된 대기 원문';const old=copy('user',71);await s.draw();assert.notEqual(copy('user',71),old);assert.ok(document.activeElement===copy('user',71),'changed queue HTML lost copy focus');
+   const before=s.values.length;await pressCopyKey('Enter');assert.equal(s.values.length,before+1);assert.equal(s.values.at(-1),'수정된 대기 원문');assert.equal(bubble().getAttribute('aria-expanded'),'false');assert.deepEqual(s.writes,[]);
+   EventSource.all.at(-1).emit('update',1,{events:[{seq:1,request:1,attempt:1,kind:'reply',item:0,op:'begin',text:'별도 후보 원문'}]});
+   for(const [kind,id,expected,path] of [['user',71,'수정된 대기 원문','/design/queue/now'],['stream',70,'별도 후보 원문','/design/queue/hold']]){
+    copy(kind,id).focus();const writes=s.writes.length,held=s.holdReload(),changing=root.querySelector('[data-queue-action="toggle"]').onclick();await held.arrived.promise;
+    try {
+     assert.ok(document.activeElement===copy(kind,id),kind+' queue-result repaint lost copy focus before detail reload');
+     const before=s.values.length;await pressCopyKey(' ');assert.equal(s.values.length,before+1);assert.equal(s.values.at(-1),expected);assert.equal(bubble().getAttribute('aria-expanded'),'false');
+    } finally {held.release.resolve();await changing;}
+    assert.ok(document.activeElement===copy(kind,id));assert.equal(s.writes.length,writes+1);assert.equal(s.writes.at(-1).path,path);
+   }
    window.matchMedia=priorMedia;
   });
   await t.test('local sending, uncertain and rejected bodies keep copy and status-action focus through replacement',async()=>{
@@ -1202,7 +1223,9 @@ test('bubble copy reads owned bodies at click time and keeps independent actions
    push([e('commentary',0,'begin','제외할 진행 설명')]);assert.equal(copy('stream',70),undefined);
    push([e('reply',0,'begin',''),e('reply',1,'begin','')]);assert.equal(copy('stream',70),undefined,'empty items must not manufacture a body from joining separators');
    push([e('reply',0,'begin','  **첫 후보**\n '),e('reply',1,'begin','둘째\t ',{truncated:true})]);
-   const held=deferred();s.setClipboard(()=>held.promise);copy('stream',70).click();
+   const candidate=copy('stream',70);candidate.focus();s.room.turns[0].text+=' 갱신';await s.draw();
+   assert.ok(document.activeElement===copy('stream',70),'reattached candidate lost copy focus');assert.ok(candidate.isConnected);
+   const held=deferred();s.setClipboard(()=>held.promise);await pressCopyKey('Enter');
    assert.deepEqual(s.values,['  **첫 후보**\n \n\n둘째\t ']);assert.deepEqual(s.notes,[]);
    push([e('reply',0,'append','추가')]);held.resolve();await flush();assert.equal(s.values[0],'  **첫 후보**\n \n\n둘째\t ');assert.equal(s.notes.length,1);
    s.setClipboard(()=>Promise.resolve());copy('stream',70).click();await flush();assert.equal(s.values.at(-1),'  **첫 후보**\n 추가\n\n둘째\t ');

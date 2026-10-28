@@ -11,7 +11,6 @@
   const drafts=(data?.drafts||[]).filter(d=>!d.goal_id||d.ready),current=drafts.find(d=>d.id===selectedDraft)||drafts[0];
   selectedDraft=current?.id||'';
   put(draftNode,draftPanel(drafts,tab,current,chatSource));draftNode.querySelector('.design-draft-body').scrollTop=draftTop;
-  applyFolds(root,focusFold);
   if(listNode){listNode.scrollTop=listTop;listNode.scrollLeft=listLeft;}
   if(stopTarget&&stopTarget.chat===data?.chat.id&&!data.turns.some(turn=>turn.id===stopTarget.turn&&!turn.answer&&!turn.error))stopTarget=null;
   paintSend();
@@ -21,6 +20,7 @@
   paintContext();
   if(sameChat){reading=position;applyReading();}else watchReading(root,position);
   mountStream(root);
+  applyFolds(root,focusFold);
   paintPanels();
   applyReading();
   for(const button of root.querySelectorAll('[data-draft-tab]'))button.onclick=()=>{tab=button.dataset.draftTab;reload();};

@@ -216,6 +216,11 @@
   }
   for(const key of [...folds])if(key.startsWith('turn:')&&!root.querySelector(`[data-fold="${key}"]`))folds.delete(key);
   if(focusFold){
+   const copy=focusFold.match(/^copy:([^:]+):(.*)$/);
+   if(copy){
+    [...root.querySelectorAll('[data-copy-body]')].find(button=>button.dataset.copyBody===copy[1]&&button.dataset.copyId===copy[2])?.focus({preventScroll:true});
+    return;
+   }
    const queue=focusFold.match(/^queue:(\d+):(.*)$/);
    if(queue)paintQueue(root);
    const again=queue?root.querySelector(queue[2]?`[data-queue="${queue[1]}"] [data-queue-action="${queue[2]}"]`:`[data-queue-bubble="${queue[1]}"]`):root.querySelector(`[data-fold="${focusFold}"]`)?.designFold;
@@ -224,7 +229,8 @@
  }
  // Read focus before DOM replacement destroys the trigger.
  function focusFoldKey() {
-  const active=document.activeElement;
+  const active=document.activeElement,copy=active?.closest?.('[data-copy-body]');
+  if(copy)return `copy:${copy.dataset.copyBody}:${copy.dataset.copyId}`;
   const action=active?.closest?.('[data-queue-action]'),bubble=active?.closest?.('[data-queue-bubble]');
   if(action||bubble)return `queue:${action?.dataset.turn||bubble.dataset.queueBubble}:${action?.dataset.queueAction||''}`;
   return active?.closest?.('.design-fold')?foldOf(active)?.dataset.fold||null:null;
