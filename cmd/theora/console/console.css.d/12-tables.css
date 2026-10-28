@@ -23,7 +23,7 @@
 .execution-icon svg[data-icon=spinner]{animation:log-spin 1s linear infinite}
 .task-table .task-execution .error-text{position:relative}
 .clip{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.full-title:is(:hover,:focus),.goal-group-actions button:is(:hover,:focus-visible) .clip{white-space:nowrap}
+.full-title:is(:hover,:focus){white-space:nowrap}
 .full-title:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
 .subtext{font-size:12px;color:var(--muted)}
 tr.group button{border:0;background:transparent;padding:0;justify-content:flex-start;width:100%;font-weight:600;height:auto;min-height:28px}

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {boot,flush,move,$,document,rows,goals,projects,row,storage,setExecutionControls,push} from './console_dom_fixture.mjs';
+import {boot,flush,move,$,document,rows,goals,projects,row,storage,setExecutionControls,push,run,requests} from './console_dom_fixture.mjs';
 
 const one=selector=>document.querySelector(selector), all=selector=>document.querySelectorAll(selector);
 const band=id=>one(`[data-project-group="${id}"]`), toggle=()=>one('[data-board-project-groups]');
@@ -131,3 +131,67 @@ try {
  assert.notEqual(one('[data-group-action="B|pending"]').getAttribute('aria-busy'),'true');
 } finally {globalThis.fetch=originalFetch;}
 console.log('PASS project grouping: Alpha pending confirmation and serialized task-only writes exclude Beta; Beta remains available during Alpha requests');
+
+{
+ const savedRows=structuredClone(rows),savedGoals=structuredClone(goals);
+ goals.splice(0,goals.length,...projects.flatMap(p=>[
+  {id:'g10',seq:10,status:'open'},{id:'g2',seq:2,status:'open'},
+  {id:'end10',seq:10,status:'done'},{id:'end2',seq:2,status:'closed'}
+ ].map(g=>({...g,project:p.id,project_name:p.name,title:p.name+' '+g.id,total:2,done:g.status==='open'?0:2}))));
+ rows.splice(0,rows.length,...goals.flatMap(g=>[10,2].map(seq=>({...task(projects.find(p=>p.id===g.project),'child-'+seq,seq,g.status==='open'?'ready':'done',g.id),goal_seq:g.seq,goal_title:g.title}))));
+ for(const g of goals)g.tasks=rows.filter(t=>t.project===g.project&&t.goal===g.id);
+ storage.set('boardProjectGroups','on');storage.delete('boardProjectFolds');
+ boot('http://fixture.invalid/tasks?view=goals');await flush();
+ const order=()=>all('#goal-board [data-goal-group]').map(b=>b.dataset.goalGroup);
+ const head=key=>one(`[data-goal-group="${key}"]`);
+ const idHead=()=>one('#goal-board [data-sort="id"]');
+ for(const p of projects)assert.deepEqual(sectionGoals(p.id),[p.id+'/g10',p.id+'/g2','@finished/'+p.id]);
+ for(const p of projects)head('@finished/'+p.id).click();await flush();
+ idHead().click();await flush();
+ assert.deepEqual(all('[data-project-group]').map(b=>b.dataset.projectGroup),['A','B']);
+ for(const p of projects)assert.deepEqual(sectionGoals(p.id),[p.id+'/g2',p.id+'/g10','@finished/'+p.id,p.id+'/end2',p.id+'/end10']);
+ head('A/g2').focus();head('A/g2').click();await flush();
+ head('A/end10').click();head('B/end2').click();await flush();
+ assert.equal(head('B/g2').getAttribute('aria-expanded'),'true');assert.equal(head('B/end10').getAttribute('aria-expanded'),'false');
+ assert.ok(sectionTasks('A').includes('A/end10/child-2'));assert.ok(sectionTasks('B').includes('B/end2/child-2'));
+ idHead().click();await flush();
+ for(const p of projects) {
+  assert.deepEqual(sectionGoals(p.id),[p.id+'/g10',p.id+'/g2','@finished/'+p.id,p.id+'/end10',p.id+'/end2']);
+  for(const g of ['g10',p.id==='A'?'end10':'end2'])assert.deepEqual(sectionTasks(p.id).filter(key=>key.startsWith(p.id+'/'+g+'/')).map(key=>key.split('/').at(-1)),['child-2','child-10']);
+ }
+ assert.equal(head('A/g2').getAttribute('aria-expanded'),'false');assert.equal(head('B/g2').getAttribute('aria-expanded'),'true');
+ assert.deepEqual(all('[data-project-group]').map(b=>b.dataset.projectGroup),['A','B'],'descending Goal sort moved project bands');
+ band('A').focus();band('A').click();await flush();assert.deepEqual(sectionGoals('A'),[]);assert.equal(document.activeElement,band('A'));
+ band('A').click();await flush();assert.equal(head('A/g2').getAttribute('aria-expanded'),'false');
+ toggle().click();await flush();
+ assert.deepEqual(order(),['B/g10','B/g2','A/g10','A/g2','@finished']);
+ head('@finished').click();await flush();
+ assert.deepEqual(order(),['B/g10','B/g2','A/g10','A/g2','@finished','B/end10','B/end2','A/end10','A/end2']);
+ assert.equal(head('A/g2').getAttribute('aria-expanded'),'false');assert.equal(head('B/g2').getAttribute('aria-expanded'),'true');
+ idHead().click();await flush();
+ assert.deepEqual(order(),['A/g10','A/g2','B/g10','B/g2','@finished','A/end10','A/end2','B/end10','B/end2']);
+ idHead().click();await flush();
+ assert.deepEqual(order(),['A/g2','A/g10','B/g2','B/g10','@finished','A/end2','A/end10','B/end2','B/end10']);
+ const executionFetch=globalThis.fetch,goalPosts=[];
+ globalThis.fetch=async(path,options)=>{const body=JSON.parse(options.body);goalPosts.push({path,body});return {ok:true,status:200,json:async()=>({project:'B',accepted:true,generation:body.expected_generation+1,control:{available:true,generation:body.expected_generation+1}})};};
+ const beta=head('B/g2').closest('tr');
+ beta.querySelector('[data-action="bulk-execution"]').click();await flush();
+ one('#confirm-dialog [data-action="confirm-ok"]')?.click();await flush();
+ assert.equal(goalPosts.length,1);assert.equal(goalPosts[0].path,'/execution?project=B');
+ assert.equal(goalPosts[0].body.project,'B');assert.equal(goalPosts[0].body.scope,'goal');assert.equal(goalPosts[0].body.target,'g2');assert.equal(goalPosts[0].body.action,'start');
+ globalThis.fetch=executionFetch;idHead().click();await flush();
+ // Snapshot-only boards load ended children on expansion instead of using browse rows.
+ run(`state.snapshot={...boardData()};state.browse=null;state.goalTasks.clear();
+  const endedFetch=fetch;fetch=async(path,options)=>{if(new URL(path,location).pathname==='/api/goal/end10')throw new Error('ended read failed');return endedFetch(path,options);};`);
+ head('A/end10').click();await flush();head('A/end10').click();
+ assert.match(head('A/end10').closest('tr').nextElementSibling.textContent,/불러오는 중/);await flush();
+ const failed=head('A/end10').closest('tr').nextElementSibling;
+ assert.match(failed.textContent,/불러오지 못함/);assert.equal(failed.querySelector('td').getAttribute('colspan'),'4');
+ head('A/end2').click();await flush();
+ assert.deepEqual(all('#goal-board tr[data-task]').filter(tr=>tr.dataset.task.startsWith('A/end2/')).map(tr=>tr.dataset.task),['A/end2/child-2','A/end2/child-10']);
+ assert.ok(requests.includes('/api/goal/end2?project=A'),'ended expansion did not read the requested source/Goal');
+ assert.match(head('A/end10').closest('tr').nextElementSibling.textContent,/불러오지 못함/,'another Goal read removed the failed Goal row');
+ assert.ok(all('#goal-board tr[data-task]').every(tr=>!tr.dataset.task.startsWith('A/end10/')));
+ run('fetch=endedFetch;');rows.splice(0,rows.length,...savedRows);goals.splice(0,goals.length,...savedGoals);
+ console.log('PASS Goal ID boundaries: project bands fixed, per-project and flat prefix/numeric direction, ended bands and folds source-local, children ascending, response restoration, sorted Beta Goal execution source, ended read failure isolated from another Goal');
+}
