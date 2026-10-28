@@ -278,6 +278,7 @@ type Engine struct {
 	lockLessons             func(context.Context, string) (func() error, error)
 	runCtx                  context.Context // guarded by providerMu
 	mu, mergeMu, providerMu sync.Mutex
+	reloadMu                sync.Mutex // serializes settings reads from the two loops
 	settingsMu              sync.Mutex // guards settings after New
 	settingsVersion         uint64
 	settingsChanged         chan struct{}
@@ -290,6 +291,10 @@ type Engine struct {
 	stopResult              error              // guarded by stopMu
 	stageMu                 sync.Mutex         // serializes attempt run transitions and switch commitment
 	maestro                 *backgroundJob
+	chatMu                  sync.Mutex // designers and chat admission; never takes mu
+	chatWake                chan struct{}
+	chatRunning             bool // guarded by chatMu
+	chatStopping            bool // guarded by chatMu
 	designers               map[int64]*backgroundJob
 	chatCacheMu             sync.Mutex // joins from chat jobs must not take the tick mutex
 	chatCaches              map[int64]*chatCacheWorker
@@ -361,6 +366,8 @@ func (e *Engine) backgroundWorkers() []*backgroundJob {
 			workers = append(workers, *slot)
 		}
 	}
+	e.chatMu.Lock()
+	defer e.chatMu.Unlock()
 	for _, worker := range e.designers {
 		workers = append(workers, worker)
 	}
@@ -389,7 +396,7 @@ func New(deps Deps) *Engine {
 	if deps.ApprovedCommand == nil {
 		deps.ApprovedCommand = gate.RunCommand
 	}
-	return &Engine{deps: deps, lockLessons: codex.LockFile, settingsChanged: make(chan struct{}), wake: make(chan struct{}, 1), answerChanged: make(chan struct{}), curateDue: make(chan struct{}, 1), switchPending: make(chan struct{}), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
+	return &Engine{deps: deps, lockLessons: codex.LockFile, settingsChanged: make(chan struct{}), wake: make(chan struct{}, 1), chatWake: make(chan struct{}, 1), answerChanged: make(chan struct{}), curateDue: make(chan struct{}, 1), switchPending: make(chan struct{}), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
 		state: runState{HostState: HostState{BinaryRevision: deps.Revision(), ColdDone: deps.ColdDone}}}
 }
 

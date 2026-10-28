@@ -18,7 +18,7 @@ func workerError(err error) error {
 	return &workerFault{err}
 }
 
-// Tick owns slot creation and collection under e.mu; workers only send completion.
+// The admitting loop owns slot creation and collection; workers only send completion.
 type backgroundJob struct {
 	cancel         context.CancelFunc
 	done           chan error
@@ -29,7 +29,7 @@ type backgroundJob struct {
 	userStop       bool // protected by mu; distinct from parent cancellation
 }
 
-// The caller owns admission and persistence under e.mu; workers never clear slots.
+// The caller serializes admission and persistence; workers never clear slots.
 func (e *Engine) startBackground(ctx context.Context, slot **backgroundJob, j *backgroundJob, work func(context.Context) error) {
 	workCtx, cancel := context.WithCancel(context.WithValue(ctx, modelSettingsKey{}, e.settings()))
 	j.cancel, j.done = cancel, make(chan error, 1)

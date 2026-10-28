@@ -34,7 +34,7 @@ Task별 대화는 `design_chats.task_goal_id`·`task_id`로 연결하고 등록�
 
 `request_id`는 불확실한 전송 결과를 같은 입력으로 확인하기 위한 키다. queue·steer·질문 답에는 필수이고 send에는 선택이다. 최초 수용 때 한 번 만든 `request_hash`는 chat, 정규화한 mode, 원문 text, 요청 model의 존재 여부·JSON 값, 입력별 `accepts_choices`, 순서 있는 첨부의 이름·MIME·bytes 해시를 담는다. 서버가 해석한 기본 model snapshot은 포함하지 않는다. 질문 답은 source와 질문 순서의 answers까지 포함한다. 같은 키·같은 최초 의도는 현재 행을 반환하고 다른 의도는 409다. queue edit 뒤에도 최초 hash를 바꾸지 않아 재전송이 수정 내용을 덮지 않는다. 이 조회는 등록·질문 상태와 새 모델 조회보다 먼저 한다. 다른 프로젝트로 보내기의 안정된 출처 키·재요청 판정은 §20.12를 따른다.
 
-실행 후보는 대화마다 다음 우선순위로 하나 고른다: 열린 run 연결 턴 → 결정 답 → steer → ready → queued FIFO → 자동 review/revise. 같은 순위는 id 순이다. `ClaimDesignQueue`는 writer 잠금 안에서 후보·version·run의 stage와 소유권을 다시 검사한다. 답을 이미 저장했어도 열린 run이 정리를 끝내기 전까지는 그 대화의 실행 자리를 차지한다.
+실행 후보는 대화마다 다음 우선순위로 하나 고른다: 열린 run 연결 턴 → 결정 답 → steer → ready → queued FIFO → 자동 review/revise. 같은 순위는 id 순이다. `ClaimDesignQueue`는 writer 잠금 안에서 후보·version·run의 stage와 소유권을 다시 검사한다. 답을 이미 저장했어도 열린 run이 정리를 끝내기 전까지는 그 대화의 실행 자리를 차지한다. 입력 수용·정지·완료 뒤의 wake는 관리와 채팅 처리에 각각 전달하며, 중복 wake는 저장된 순서·CAS와 대화별 job 소유권을 대신하지 않는다 (§15.3).
 
 claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기록한다. review는 이 마지막 설계 턴을 갱신하지 않는다. review/revise·질문 답의 `source_turn_id`는 무엇에 대한 후속 입력인지 가리킨다. 이 연결은 실행·후속 입력의 출처를 남긴다. 일반 대화의 새 packet은 완료 턴을 id 순으로 읽고 이전 provider 대화를 복원하지 않는다. 새 일반 입력·질문 답을 claim하면 미완료 자동 review/revise를 steered로 끝내고 나중에 되살리지 않는다.
 
@@ -54,7 +54,9 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 ### 20.3 설계자 실행과 수명
 
-설계자는 예약 Task `theora-designer/designer`의 슬롯 밖 background 작업이다. 대화마다 `e.designers[chat]` job 하나이며 대화 간 동시 상한은 따로 없다. 한 대화는 한 번에 하나만 실행하고 다른 대화는 기다리지 않는다. 일반·revise·질문 답·compact는 stage `design`, review는 `design_review`다. attempt는 0, round는 그 stage의 run 수+1이다.
+설계자는 예약 Task `theora-designer/designer`의 슬롯 밖 background 작업이다. `Engine.Run`은 reset 뒤 별도 wake를 소비하는 채팅 처리 루프 하나를 시작한다. `chatMu`가 `e.designers`의 생성·정지·완료 수거·조회와 종료 snapshot을 소유하며 관리 Tick의 `e.mu`와 독립적이다. 따라서 이미 진행 중인 Task 캐시 관리·문서 발행·로컬 main 전진·Task ready 계산과 시작을 풀지 않아도 새 채팅의 실제 provider 요청을 시작하고 해당 대화의 정지·완료를 처리할 수 있다. Run 없이 직접 Tick을 쓰면 같은 채팅 처리를 동기 실행한다. 관리 대기 때문에 고정 답이나 표시만 먼저 내는 별도 응답 경로는 없다.
+
+대화마다 `e.designers[chat]` job 하나이며 대화 간 동시 상한은 따로 없다. 한 대화는 한 번에 하나만 실행하고 다른 대화는 기다리지 않는다. Task 슬롯이 0이거나 필수 Task 역할이 미설정이어도 입력 모델 snapshot이 있는 일반 채팅은 시작하며, Task admission의 전역 backoff·인증 대기를 dispatch에 적용하지 않는다. 채팅 자체의 인증·사용량·권한과 실패 처리는 실제 요청 경계에서 유지한다 (§8.6). 필수 문맥·MCP 준비·사용자가 요청한 도구 실행이나 모델 응답 시간의 상한은 보장하지 않는다. 일반·revise·질문 답·compact는 stage `design`, review는 `design_review`다. attempt는 0, round는 그 stage의 run 수+1이다.
 
 대화 kind와 무관하게 모든 일반 턴은 Role=designer, Design과 Assistant 정책을 함께 채운 한 실행 경로를 쓴다. 다른 agent의 글을 싣는 입력 접두를 한 함수로 판정하여 request_id가 `handover:`·`forward:`·`carried:`로 시작하면 처음부터 오염된 채 시작하고 각각 `assistant_taint: handover`·`assistant_taint: forward`·`assistant_taint: carried` note를 남긴다. 그 답이 문맥에 남는 동안 다음 턴도 기존 history 오염 규칙으로 이어받는다. 엔진은 같은 대화의 `chat_marks`에 있는 `handover-chat:<design chat id>` 소유 기록과 `handover:<goal>/<task>:<run>` 입력이 함께 있을 때만 그 넘김 키를 문맥 유지 여부와 무관하게 모든 턴·끊긴 턴을 잇는 run의 Assistant에 싣는다. 소유 기록이 없는 기존 넘김 입력 대화는 자동 허용을 받지 않고 기존 규칙·오염 재판정·행동 판정을 따른다. 소유 기록이 있는 대화에서 해당 프로젝트·넘김 Task의 정확한 tell만 deny 규칙 외 판정·승인 없이 허용하고 exit 0에서 `handover-told:<turn id>`를 `chat_marks` TABLE에 한 번 기록한다. 뒤 턴 수정 전송은 별도 턴 키라 첫 턴 전송과 섞이지 않는다(§12.6). 다른 프로젝트에서 보낸 대화는 일반 grill을 따른다. worktree를 만들거나 정리하지 않는다. PC 파일 도구는 절대 경로와 승인·되돌림 정책을 쓰고 run 기본 cwd는 프로젝트 checkout이며 {tmp} 전개가 없다. 설계 턴은 끊겨도 새 엔진이 이어 갈 수 있으므로 교체 대기 중에도 시작하며 활성 설계 job은 교체를 막지 않는다. 다른 작업이 안전해지면 연속된 설계 턴의 완료를 기다리지 않고 교체하고, 끊긴 일반 턴은 기존 `restartDesignChat` 경로로 같은 대화를 잇는다. 외부 행동이 없는 review·compact는 다시 실행한다. 교체 대기에는 시간 상한이 없다(§15.4).
 
@@ -64,13 +66,13 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 정상 답 판정은 `chatTurnAnswered(turn)` 하나가 store의 영속 값으로 한다. 일반·`answer`·`revise` kind이며 run 연결이 있고 답이 비어 있지 않으며 오류가 없어야 한다. 답 없는 steered 안내·실패·정지·한도 종료와 review·compact·등록 실행은 이 판정에 들지 않는다.
 
-**답 뒤 캐시 유지.** `collectDesigners`가 완료 job을 수거할 때 store에서 턴을 다시 읽어 `chatTurnAnswered`이고 run events의 마지막 본 응답에 `CacheTTL`이 있으면 대화별 캐시 유지 worker를 시작한다. 엔진 stopping 중에는 시작하지 않으며 같은 대화에 worker가 있으면 먼저 cancel·join한다. TTL이 있는 캐시만 그 시간에 만료되고 TTL은 provider 송신 한 곳이 정하므로 provider별 설정을 다시 판단하지 않는다. 다음 턴에서 같은 대화를 이을 때 접두 전체를 다시 쓰지 않도록 마지막 본 요청을 §8.2의 Refresh로 다시 읽는다. Instructions·Items·Tools·CacheKey·RunID는 그 요청 그대로, Provider·Model·Effort·ServiceTier·CacheTTL은 마지막 본 응답 값이며 Fallback은 비운다. Refresh 응답의 Items는 버리고 요청·응답과 `ka_*` 비용은 그 run events에, 사용량은 종료한 run에 `AddRunUsage`로 더한다.
+**답 뒤 캐시 유지.** `collectDesigners`가 완료 job을 수거할 때 store에서 턴을 다시 읽어 `chatTurnAnswered`이고 run events의 마지막 본 응답에 `CacheTTL`이 있으면 대화별 캐시 유지 worker를 시작한다. `chatMu` 아래 `chatStopping`인 동안에는 시작하지 않으며 같은 대화에 worker가 있으면 먼저 cancel·join한다. TTL이 있는 캐시만 그 시간에 만료되고 TTL은 provider 송신 한 곳이 정하므로 provider별 설정을 다시 판단하지 않는다. 다음 턴에서 같은 대화를 이을 때 접두 전체를 다시 쓰지 않도록 마지막 본 요청을 §8.2의 Refresh로 다시 읽는다. Instructions·Items·Tools·CacheKey·RunID는 그 요청 그대로, Provider·Model·Effort·ServiceTier·CacheTTL은 마지막 본 응답 값이며 Fallback은 비운다. Refresh 응답의 Items는 버리고 요청·응답과 `ka_*` 비용은 그 run events에, 사용량은 종료한 run에 `AddRunUsage`로 더한다.
 
 읽기 시각은 마지막 본 요청 또는 직전 성공 Refresh 시작 + 4분 30초다. 수거 시 이미 지났으면 바로 읽으므로 첫 읽기는 수거보다 이르지 않다. 끝은 run 종료 시각 + worker 시작 때 `ChatKeepMinutes()`로 읽은 현재 `cache.chat_minutes`분(기본 10, 1–60)과 §7.2 비용 예산 중 먼저 닿는 쪽이다. 시간 끝은 진행 중 호출도 취소한다. 설정을 바꿔도 열린 worker의 끝 시각은 바뀌지 않는다. 비용 누계는 마지막 본 요청 뒤 events의 Refresh 요청·응답 쌍에서 읽으며 응답이 없거나 사용량이 없으면 최대 비용으로 센다. 예산 안에 다음 적중 비용까지 남았을 때만 보내므로 모두 적중하는 Claude Haiku는 설정이 60분이어도 11번에서 멈춘다. 오류·failed·`ErrRefreshSkipped`는 WARN 뒤 worker만 끝내며 턴 결과를 바꾸지 않고, 같은 원본의 실패·결과 없는 전송 뒤에는 예산이 남아도 다시 시작하지 않는다.
 
 같은 대화의 다음 턴 job은 `designChatContext`에서 직전 턴을 정하기 전에 worker를 cancel·join한다. 다른 대화의 worker는 남는다. 공유 worker map의 잠금 밖에서 합류를 기다려 한 대화의 Refresh 정리가 다른 대화의 실행·완료 수거·dispatch를 막지 않게 한다. 합류가 끝날 때까지 map에 소유권을 남기므로 엔진 종료도 합류 중인 worker를 빠뜨리지 않는다. 이어받는 spec은 그 뒤 직전 run의 events를 읽어 마지막 본 요청·응답·시각, 이후 마지막 성공 Refresh 요청·target·시작 시각, 압축 여부를 `PriorCache`로 넘긴다. 따라서 다음 턴 첫 응답도 §7.2의 연속성·KA 기여 조건(TTL `5m`, 마지막 성공 Refresh 시작 뒤 5분 미만 포함)으로 판정하며, 새 packet 턴에는 이 basis가 없다.
 
-엔진 stop은 처음에 대화방 worker들을 취소하고 마지막 완료 수거 뒤 Store를 놓기 전에 합류한다. 이 worker는 `e.designers`와 `readWorkersActive`에 포함하지 않아 dispatch나 교체 대기를 막지 않는다(§15).
+엔진 stop은 채팅 처리 루프를 취소·합류하고 `chatMu` 아래 새 시작을 막은 뒤 대화 job·캐시 worker를 취소·합류하며 마지막 완료 수거를 Store 종료 전에 마친다. 채팅 루프와 job 오류도 기존 Run·Leave의 실제 실패 보존 경계로 전달한다. 교체 확정도 같은 잠금 아래 `chatStopping`을 설정해 새 턴 시작과 직렬화한다. 이미 진행 중인 designer는 교체를 막지 않고 끊긴 턴을 새 엔진이 잇는다. 캐시 worker는 `e.designers`와 `readWorkersActive`에 포함하지 않아 dispatch나 교체 대기를 막지 않는다(§15).
 
 답·실패·정지는 `DesignTurnMeta{AnsweredModel, ContextUsed, ContextWindow}`를 해당 턴 결과와 같이 기록한다. 성공 답을 내기 전에 run result를 저장하며 최종 출력은 stop·steer를 다시 검사하는 writer 경계를 거친다.
 
@@ -93,7 +95,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 실패해도 시작 때 연결한 run id와 이미 저장한 초안을 남긴다. `FailDesignTurn`으로 실패를 확정할 때도 대기열을 멈춘다. provider 장애나 실패 때문에 받아 둔 대기 입력까지 연속 실패시키지 않도록 하기 위해서다.
 
-시작 시 `resetDesigner`는 미완료 PASS의 출처 행동을 확인한다. `review`는 등록 없이 PASS 답과 등록 준비 안내로 끝내고, `register`만 등록 run을 확인한다. 그 뒤 열린 design/design_review run을 interrupted로 끝낸다. run 연결 일반 턴은 이어 가고 review·compact는 재실행한다. run 연결 전 ready·queued 입력은 계속 처리한다. 대기열·run 연결 상태를 store에서 다시 읽어 dispatch하므로 메모리 job의 존재를 영속 실행 근거로 삼지 않는다. 턴이 완료되고 run을 닫은 job이 수거 전에 남아 있어도 대화를 지울 수 있다. 정지 검사 `designStopped`는 없는 대화(`sql.ErrNoRows`)나 사라진 턴을 `(false, nil)`로 건너뛰고 같은 tick의 완료 수거가 job을 제거한다. 다른 읽기 오류는 전파한다. dispatch 읽기 뒤 claim 전에 대화가 지워져 `linkDesigner`의 claim이 `sql.ErrNoRows`이면 후보 변경과 같이 새 run을 interrupted로 닫고 `(false, nil)`로 끝낸다. 다른 대화 job의 provider context는 취소하지 않는다.
+시작 시 `resetDesigner`는 미완료 PASS의 출처 행동을 확인한다. `review`는 등록 없이 PASS 답과 등록 준비 안내로 끝내고, `register`만 등록 run을 확인한다. 그 뒤 열린 design/design_review run을 interrupted로 끝낸다. run 연결 일반 턴은 이어 가고 review·compact는 재실행한다. run 연결 전 ready·queued 입력은 계속 처리한다. 대기열·run 연결 상태를 store에서 다시 읽어 dispatch하므로 메모리 job의 존재를 영속 실행 근거로 삼지 않는다. 턴이 완료되고 run을 닫은 job이 수거 전에 남아 있어도 대화를 지울 수 있다. 정지 검사 `designStopped`는 없는 대화(`sql.ErrNoRows`)나 사라진 턴을 `(false, nil)`로 건너뛰고 채팅 처리의 완료 수거가 job을 제거한다. 다른 읽기 오류는 전파한다. dispatch 읽기 뒤 claim 전에 대화가 지워져 `linkDesigner`의 claim이 `sql.ErrNoRows`이면 후보 변경과 같이 새 run을 interrupted로 닫고 `(false, nil)`로 끝낸다. 다른 대화 job의 provider context는 취소하지 않는다.
 
 ### 20.4 packet과 대화 문맥
 

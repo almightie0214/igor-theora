@@ -211,7 +211,7 @@ CreditState는 필드가 실제 있으면 갱신하고 없으면 남긴다. Clau
 
 ### 8.6 provider 실패와 인증 대기
 
-fileProvider가 전환할 대상을 다 살핀 뒤 engine의 observedProvider가 결과를 본다. completed는 backoff를 지우고 unavailable은 전역 admission backoff를 늘린다. 거부 또는 context_length_exceeded가 아닌 failed 응답은 전역 인증 대기다. context 초과는 agent의 budget_exhausted이지 인증 대기가 아니며 모델 미지원·크레딧·사용량은 unavailable 계열로 구분한다. 인증 대기는 새 attempt를 열어 같은 거부를 반복하지 않기 위한 것이다. 실패 뒤 같은 작업의 재진입·타이머·wake 규칙은 [§4.4](04-execution.md), 프로세스는 [§15](15-engine.md)을 따른다.
+fileProvider가 전환할 대상을 다 살핀 뒤 engine의 observedProvider가 결과를 본다. completed는 backoff를 지우고 unavailable은 전역 Task admission backoff를 늘린다. 거부 또는 context_length_exceeded가 아닌 failed 응답은 Task admission의 전역 인증 대기다. context 초과는 agent의 budget_exhausted이지 인증 대기가 아니며 모델 미지원·크레딧·사용량은 unavailable 계열로 구분한다. 인증 대기는 새 attempt를 열어 같은 거부를 반복하지 않기 위한 것이다. 이 admission 대기와 필수 Task 역할 미설정은 채팅 dispatch의 전제가 아니다. 채팅은 수용된 입력의 모델 snapshot과 실제 provider 요청 경계에서 인증·사용량·권한을 검사하며 다른 작업의 provider backoff 때문에 ready 입력을 보류하지 않는다. 채팅 자체의 실패는 대화 대기열 정지·미완료 입력 보존 규칙을 따른다(§20.3). 실패 뒤 같은 작업의 재진입·타이머·wake 규칙은 [§4.4](04-execution.md), 프로세스는 [§15](15-engine.md)을 따른다.
 
 Refresh는 결과를 그대로 반환하며 backoff·startAfter·인증 대기를 만들거나 지우지 않는다. 채팅 모델 판정도 observedProvider 밖에서 실행하여 같은 admission 상태를 바꾸지 않는다. 보조 캐시 읽기·판정의 실패가 본 작업의 admission 상태를 바꾸면 안 되기 때문이다.
 

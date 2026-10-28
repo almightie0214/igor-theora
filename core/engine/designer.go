@@ -23,9 +23,6 @@ const designBudgetLine = "이번 답이 limits의 토큰·시간 한도를 넘�
 func designRef() graph.TaskRef { return graph.TaskRef{GoalID: store.DesignGoal, ID: store.DesignTask} }
 
 func (e *Engine) startDesigner(ctx context.Context) error {
-	if !e.canStart() {
-		return nil
-	}
 	turns, err := e.deps.Store.PendingDesignTurns(ctx)
 	if err != nil {
 		return err

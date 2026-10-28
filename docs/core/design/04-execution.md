@@ -206,17 +206,17 @@ run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejec
 
 우선순위는 빈자리의 후보 순서만 정한다. 높은 순위 후보가 점유의 touches에 막혀도 빈자리나 touches를 예약하지 않으므로 실행 가능한 독립 후보는 시작할 수 있다. 순위 변경·새 후보·병렬 수 감소는 진행 중인 implement와 gate·review·merge 또는 fix round를 취소하지 않는다. `Startable`의 목록은 슬롯으로 먼저 자르지 않고 빈자리 수와 함께 `startCandidates`에 넘겨 비교 그룹의 취득을 한 곳에서 처리한다.
 
-엔진은 시작 시 한 번, 이후에는 wake를 받아 Tick한다. 주기 tick 타이머는 없다. wake 전달·자기 시각 예약·프로세스 종료·재빌드와 교체의 소유권은 §15를 참고한다. Tick의 순서는 다음과 같다 (`core/engine/scheduler.go`).
+엔진은 reset 뒤 관리 Tick과 채팅 처리 루프를 독립적으로 실행한다. 각 경로는 처음 한 번 처리한 뒤 자기 wake를 기다리며 주기 tick 타이머는 없다. 채팅의 입력·정지·완료 수거는 태스크 캐시·문서 게시·로컬 main 전진·Task ready 계산이나 시작이 끝나기를 기다리지 않는다. wake 전달·자기 시각 예약·프로세스 종료·재빌드와 교체의 소유권은 §15, 채팅 소유권은 §20.3을 참고한다. 관리 Tick의 순서는 다음과 같다 (`core/engine/scheduler.go`).
 
 1. 호스트가 전달한 공유 설정과 판본 읽기. 같은 판본은 엔진별로 재적용하지 않는다.
-2. `e.mu` 아래 최초 reset, designer 중단·Task 중단 처리, 완료 수집. 엔진이 정지 중이면 새 worker를 시작하지 않고 여기서 끝낸다.
-3. 실행 제어를 읽고 Task 캐시 유지 worker를 저장 상태로 맞춘 뒤(§4.3-2), 로컬 main 전진, 설계 발행, 위키 게시, 재빌드·교체 판정, curator 확인을 한다. 같은 Tick에서 시작한 빌드도 curate 시작을 미루며 빌드·교체 대기 중에는 curate 알림만 남긴다. 교체가 결정되면 curator를 확인하지 않고 재시작 reset의 알림으로 남은 쌍을 다시 본다. 교체 대기 중이 아닐 때만 회고 카드 동기화를 시작하며, 대기 중에도 designer와 Task admission은 진행한다.
-4. ready 계산, Goal review 처리·시작. `canStart`가 참이면 designer → retro → check → grade → wiki → Maestro를 확인하고 빈 슬롯만큼 attempt를 시작한다. 교체 대기 중에는 Goal review(`goal-review` Task 배정 포함)와 보조 run을 새로 시작하지 않고 designer와 새 attempt의 prepare→implement, 실제 진입 단계가 implement인 재진입 attempt만 시작한다(§15.4).
+2. `e.mu` 아래 최초 reset, Task 중단 처리와 Task·관리 job 완료 수집. 엔진이 정지 중이면 새 worker를 시작하지 않고 여기서 끝낸다.
+3. 실행 제어를 읽고 Task 캐시 유지 worker를 저장 상태로 맞춘 뒤(§4.3-2), 로컬 main 전진, 설계 발행, 위키 게시, 재빌드·교체 판정, curator 확인을 한다. 같은 Tick에서 시작한 빌드도 curate 시작을 미루며 빌드·교체 대기 중에는 curate 알림만 남긴다. 교체가 결정되면 curator를 확인하지 않고 재시작 reset의 알림으로 남은 쌍을 다시 본다. 교체 대기 중이 아닐 때만 회고 카드 동기화를 시작하며, 대기 중에도 Task admission은 진행한다.
+4. ready 계산, Goal review 처리·시작. `canStart`가 참이면 retro → check → grade → wiki → Maestro를 확인하고 빈 슬롯만큼 attempt를 시작한다. 교체 대기 중에는 Goal review(`goal-review` Task 배정 포함)와 보조 run을 새로 시작하지 않고 새 attempt의 prepare→implement, 실제 진입 단계가 implement인 재진입 attempt만 시작한다(§15.4).
 5. 정상 Tick 종료 시 다음 회고 시각을 예약한다. 저장된 Task 명령 승인 기록은 실행을 시작하지 않는다.
 
-백그라운드 슬롯은 cardSync·retro·check·grade·wiki·maestro·goalReview·curator와 설계 대화별 designer다. 고정 칸은 `backgroundSlots` 한 목록에서 완료 수거·종료 취소와 합류·교체 대기 조회에 공급하며, 설계 턴·curator를 교체에서 기다리지 않는 정책은 별도로 유지한다. Task 슬롯을 쓰지 않으며 역할별 시작 정책은 §12·§20을 따른다. Maestro는 한 번에 하나, stage `maestro`, 대상 Task의 현재 attempt와 그 Task의 n번째 Maestro round를 쓴다.
+관리 백그라운드 슬롯은 cardSync·retro·check·grade·wiki·maestro·goalReview·curator다. 고정 칸은 `backgroundSlots` 한 목록에서 완료 수거·종료 취소와 합류·교체 대기 조회에 공급한다. 설계 대화별 designer는 `chatMu` 아래 별도로 소유하며 종료 시 관리 job과 함께 취소·합류한다. 설계 턴·curator를 교체에서 기다리지 않는 정책은 별도로 유지한다. Task 슬롯을 쓰지 않으며 역할별 시작 정책은 §12·§20을 따른다. Maestro는 한 번에 하나, stage `maestro`, 대상 Task의 현재 attempt와 그 Task의 n번째 Maestro round를 쓴다.
 
-Tick이 `e.mu` 아래 슬롯 생성·수집을 소유한다. `startBackground`는 메타·슬롯을 공개한 뒤 worker를 시작하고 worker는 완료 값을 보내고 wake할 뿐이다. 완료 수집은 attempt → cardSync → retro → check → grade → wiki → maestro → goalReview → curator → 대화별 designer 순이며 첫 오류에서 멈춘다. 완료 값은 한 번 소비한다. poll이 있는 Goal review는 Task 마무리 확인 실패 시 결과를 되돌려 소유권을 유지한다. `waitBackground`는 받은 완료 값을 채널에 돌려놓아 마지막 수집에 남긴다. 대기 상한 30초 초과 오류는 `read job shutdown exceeded 30s`다.
+Tick이 `e.mu` 아래 Task·관리 슬롯 생성·수집을 소유하고 채팅 처리는 `chatMu` 아래 designer 생성·수집을 소유한다. Run 없이 직접 Tick을 호출하면 같은 채팅 처리를 동기 실행한다. `startBackground`는 메타·슬롯을 공개한 뒤 worker를 시작하고 worker는 완료 값을 보내고 wake할 뿐이다. 관리 완료 수집은 attempt → cardSync → retro → check → grade → wiki → maestro → goalReview → curator 순이며 첫 오류에서 멈춘다. designer 완료 수거는 관리 수거와 독립적이며, 그 오류도 Run 종료·마지막 기록의 오류 전달 경계에 연결한다. 완료 값은 한 번 소비한다. poll이 있는 Goal review는 Task 마무리 확인 실패 시 결과를 되돌려 소유권을 유지한다. `waitBackground`는 받은 완료 값을 채널에 돌려놓아 마지막 수집에 남긴다. 대기 상한 30초 초과 오류는 `read job shutdown exceeded 30s`다.
 
 Task 명령은 구현자가 직접 실행하며 별도의 승인 요청이나 승인된 명령의 기동은 없다. 비서의 PC 승인과 착륙 확인의 명령 경계는 별도로 유지한다 (§12·§13).
 
