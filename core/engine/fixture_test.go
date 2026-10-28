@@ -272,6 +272,19 @@ func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue
 	return f
 }
 
+func approvedFixture(t *testing.T) *fixture {
+	f := newFixture(t, oneTask(), nil)
+	t.Cleanup(func() {
+		if err := f.e.stop(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return response(toolCall("ask_user", map[string]any{"question": "Run a host command?"})), nil
+	})
+	return f
+}
+
 func fixtureLimits() Limits {
 	return Limits{MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2, CompactionPercent: 50,
 		MaxTotalTokens: 4000000, NoProgressWindow: 4,

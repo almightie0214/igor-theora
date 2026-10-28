@@ -289,7 +289,6 @@ type Engine struct {
 	stopResult              error              // guarded by stopMu
 	stageMu                 sync.Mutex         // serializes attempt run transitions and switch commitment
 	maestro                 *backgroundJob
-	approved                *backgroundJob
 	brief                   *backgroundJob
 	designers               map[int64]*backgroundJob
 	chatCacheMu             sync.Mutex // joins from chat jobs must not take the tick mutex
@@ -348,7 +347,7 @@ type Engine struct {
 
 // The slot inventory is shared by collection, shutdown and safe binary switching.
 func (e *Engine) backgroundSlots() []**backgroundJob {
-	return []**backgroundJob{&e.brief, &e.cardSync, &e.retro, &e.check, &e.grade, &e.wiki, &e.maestro, &e.approved, &e.goalReview, &e.curator}
+	return []**backgroundJob{&e.brief, &e.cardSync, &e.retro, &e.check, &e.grade, &e.wiki, &e.maestro, &e.goalReview, &e.curator}
 }
 
 func (e *Engine) backgroundWorkers() []*backgroundJob {
