@@ -42,27 +42,6 @@ func (s *Store) TelegramMessageKnown(ctx context.Context, chat, message int64) (
 	return found == 1, err
 }
 
-func (s *Store) TelegramRunRequest(ctx context.Context, chat, message int64) (graph.TaskRef, int64, bool, error) {
-	var ref graph.TaskRef
-	var key string
-	err := s.db.QueryRowContext(ctx, `SELECT goal_id,task_id,key FROM telegram_messages WHERE chat_id=? AND message_id=? AND message_id<>0 AND key LIKE 'request:%'`, chat, message).Scan(&ref.GoalID, &ref.ID, &key)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ref, 0, false, nil
-	}
-	if err != nil {
-		return ref, 0, false, err
-	}
-	prefix := "request:" + ref.GoalID + "/" + ref.ID + ":"
-	if !strings.HasPrefix(key, prefix) {
-		return ref, 0, false, nil
-	}
-	seq, err := strconv.ParseInt(strings.TrimPrefix(key, prefix), 10, 64)
-	if err != nil || seq <= 0 {
-		return ref, 0, false, nil
-	}
-	return ref, seq, true, nil
-}
-
 func (s *Store) TelegramAssistantAsk(ctx context.Context, chat, message int64) (run, seq int64, found bool, err error) {
 	var key string
 	err = s.db.QueryRowContext(ctx, `SELECT key FROM telegram_messages WHERE chat_id=? AND message_id=? AND message_id<>0 AND key LIKE 'assistant-ask:%'`, chat, message).Scan(&key)

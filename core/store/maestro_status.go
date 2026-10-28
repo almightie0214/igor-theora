@@ -82,11 +82,9 @@ func (s *Store) HumanMaestroNotices(ctx context.Context, goalID string) ([]Maest
 const maestroHumanEscalate = `h.status='succeeded'
  AND CASE WHEN json_valid(h.result) THEN json_extract(h.result,'$.action') END='escalate'
  AND CASE WHEN json_valid(h.result) THEN COALESCE(json_extract(h.result,'$.to'),'human') END='human'
- AND NOT EXISTS(SELECT 1 FROM events q JOIN events e ON e.run_id=q.run_id
- WHERE q.kind='note' AND e.kind='note' AND json_valid(q.payload) AND json_valid(e.payload)
- AND json_extract(q.payload,'$.run_request.maestro_run')=h.id
- AND (json_extract(e.payload,'$.run_result.request')=q.seq OR
- (json_extract(e.payload,'$.run_approval.request')=q.seq AND json_extract(e.payload,'$.run_approval.approve')=0)))`
+ AND NOT EXISTS(SELECT 1 FROM events q WHERE q.kind='note' AND json_valid(q.payload)
+ AND json_type(q.payload,'$.run_request')='object'
+ AND json_extract(q.payload,'$.run_request.maestro_run')=h.id)`
 
 const maestroHandoverSQL = `WITH latest AS (
  SELECT r.* FROM runs r WHERE goal_id=? AND task_id=? AND stage='maestro' AND id>?

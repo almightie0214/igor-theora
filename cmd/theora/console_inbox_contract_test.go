@@ -198,15 +198,15 @@ func caseInboxHistoricalCommand(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
 	ref, _ := telegramAsked(t, s)
-	request := newRunRequest(t, s, ref, []string{"go", "version"}, "check host")
+	blocking, payload := newRunRequest(t, s, ref, []string{"go", "version"}, "check host")
 	for _, row := range consoleInboxOf(t, s, dir) {
 		if row["kind"] == "run_request" {
 			t.Fatal("historical command shown for approval", row)
 		}
 	}
-	requests, err := s.RunRequests(t.Context(), ref)
-	if err != nil || len(requests) != 1 || requests[0].Seq != request.Seq || requests[0].Approval != nil {
-		t.Fatal("historical request changed", requests, err)
+	events, err := s.Events(t.Context(), blocking)
+	if err != nil || len(events) != 1 || events[0].Payload != payload {
+		t.Fatal("historical request changed", events, err)
 	}
 }
 
