@@ -71,7 +71,7 @@ func SaveRole(path, name string, before, entries []Role) (string, error) {
 	} else if name != "curator" && name != "retro" && name != "checker" && name != "librarian" {
 		return "", errors.New("role list must not be empty")
 	}
-	parent := current[map[string]string{"maestro": "implementer", "curator": "maestro", "retro": "maestro", "checker": "maestro", "librarian": "maestro"}[name]]
+	parent := current[map[string]string{"maestro": "implementer", "curator": "reviewer", "retro": "reviewer", "checker": "reviewer", "librarian": "reviewer"}[name]]
 	updated, err := encodeRoleChange(data, name, next, parent)
 	if err != nil {
 		return "", err
