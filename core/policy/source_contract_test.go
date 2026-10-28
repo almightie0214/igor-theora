@@ -298,6 +298,38 @@ func checkGitExecutions(root string) error {
 	return nil
 }
 
+func checkEngineGit(file *ast.File, module string) error {
+	git := importName(file, module+"/core/gitops")
+	engine := importName(file, module+"/core/engine")
+	references := make(map[ast.Expr]bool)
+	for _, id := range file.Unresolved {
+		references[id] = true
+	}
+	var err error
+	ast.Inspect(file, func(node ast.Node) bool {
+		expression, ok := node.(ast.Expr)
+		if !ok {
+			return true
+		}
+		id, local := expression.(*ast.Ident)
+		if local && !references[id] {
+			return true
+		}
+		if local && id.Name == "RepoGit" && file.Name.Name == "engine" {
+			err = fmt.Errorf("real Git adapter in engine test: RepoGit")
+		}
+		if packageMember(expression, engine) == "RepoGit" {
+			err = fmt.Errorf("real Git adapter in engine test: RepoGit")
+		}
+		switch packageMember(expression, git) {
+		case "Repo", "Open", "InspectProject", "CloneBoundary":
+			err = fmt.Errorf("real Git repository in engine test")
+		}
+		return err == nil
+	})
+	return err
+}
+
 func checkPlatformTests(root string) error {
 	files, err := sourceFiles(root)
 	if err != nil {
