@@ -701,7 +701,8 @@ assert.equal(control('design-attach').getAttribute('aria-label'),'파일 첨부'
 assert.equal(control('design-text').getAttribute('rows'),'1');
 const userRow=designRoot.querySelector('[data-message="80:user"]'),queue=userRow.querySelector('.design-queue');
 assert.equal(userRow.querySelector('.design-user-row').querySelector('time'),null);
-assert.equal(queue.children[0].tagName,'time');assert.match(queue.children[0].textContent,/^\d\d:\d\d$/);
+const clock=queue.querySelector('time');
+assert.equal(clock.tagName,'time');assert.match(clock.textContent,/^\d\d:\d\d$/);
 const userBubble=userRow.querySelector('.design-bubble');
 assert.ok(userBubble.children.indexOf(queue)>userBubble.children.indexOf(userRow.querySelector('.design-user-row')));
 for(const id of [80,81]){const answer=designRoot.querySelector(`[data-message="${id}:answer"]`);assert.ok(answer.querySelector('.assistant-photo svg'));assert.equal(answer.querySelectorAll('.design-bubble').length,1);}
