@@ -169,7 +169,7 @@ const goals=projects.map(p=>({project:p.id,project_name:p.name,id:'g',seq:1,titl
 const snapshot={project:{name:'Alpha',branch:'main',path:'/isolated/A'},engine:{state:'stopped',revision:'x',ui_revision:'x',ui_page:'page-a',ui_style:'style-a',restarts:0,last_exit:0},control:{mode:'stopped',scope:[],target:''},design_choices:[],counts:counts(1),tasks:[{...rows[0],project:undefined}],graph_tasks:[],goals:[{...goals[0],project:undefined}],inbox:[]};
 const engines={B:{...snapshot.engine}};
 const apiOverrides=new Map(),sourceInboxes=new Map();
-let requests=[],writes=[],slow=null,partial=false,doneRows=null,executionControls={};
+let requests=[],writes=[],slow=null,partial=false,doneRows=null,doneGoals=[],executionControls={};
 const designDraws=[];
 function donePage(url) {
  const q=url.searchParams.get('q')?.toLowerCase()||'',project=url.searchParams.get('project'),view=url.searchParams.get('view')||'goals',sort=url.searchParams.get('sort')||'completed',dir=url.searchParams.get('dir')||(['goal','task'].includes(sort)?'asc':'desc');
@@ -179,15 +179,15 @@ function donePage(url) {
   if(sort==='goal')n=grouped?a.goal_seq-b.goal_seq:view==='tasks'?a.goal_seq-b.goal_seq||a.project.localeCompare(b.project)||a.seq-b.seq:a.seq-b.seq;
   if(sort==='task')n=(grouped?a.goal_title:a.title).toLowerCase().localeCompare((grouped?b.goal_title:b.title).toLowerCase());
   if(sort==='attempt')n=(grouped?a.attempts:a.attempt)-(grouped?b.attempts:b.attempt);
-  if(sort==='completed')n=Date.parse(grouped?a.completed_at:a.updated_at)-Date.parse(grouped?b.completed_at:b.updated_at);
+  if(sort==='completed')n=Date.parse(grouped?a.activity_at:a.updated_at)-Date.parse(grouped?b.activity_at:b.updated_at);
   return (dir==='asc'?n:-n)||stable(a,b);
  };
  const searched=doneRows.filter(t=>(!project||t.project===project)&&[t.project_name,t.goal,t.goal_title,t.id,t.title,t.spec].join(' ').toLowerCase().includes(q));
  const goal_options=[];
  for(const t of searched){const value=V.goalKey(t);let option=goal_options.find(o=>o.value===value);if(!option){option={value,label:t.project_name+' · '+V.goalLabel({seq:t.goal_seq,id:t.goal,title:t.goal_title},true),count:0};goal_options.push(option);}option.count++;}
- const selected=url.searchParams.getAll('goal'),matched=searched.filter(t=>!selected.length||selected.includes(V.goalKey(t))).sort(compare);
+ const selected=url.searchParams.getAll('goal'),matched=searched.filter(t=>!selected.length||selected.includes(V.goalKey(t))).sort(view==='goals'?(a,b)=>Date.parse(b.updated_at)-Date.parse(a.updated_at)||stable(a,b):compare);
  const groups=[];
- if(view==='goals')for(const t of matched){let g=groups.find(g=>g.project===t.project&&g.goal===t.goal);if(!g){g={project:t.project,project_name:t.project_name,goal:t.goal,goal_seq:t.goal_seq,goal_title:t.goal_title,closed:t.closed,count:0,attempts:0,completed_at:t.updated_at,rows:[]};groups.push(g);}g.rows.push(t);g.count++;g.attempts+=t.attempt;if(Date.parse(t.updated_at)>Date.parse(g.completed_at))g.completed_at=t.updated_at;}
+ if(view==='goals')for(const t of matched){let g=groups.find(g=>g.project===t.project&&g.goal===t.goal);if(!g){const summary=doneGoals.find(g=>g.project===t.project&&g.goal===t.goal);assert.ok(summary,'history fixture needs a whole Goal summary: '+V.goalKey(t));g={project:t.project,project_name:t.project_name,goal:t.goal,goal_seq:t.goal_seq,goal_title:t.goal_title,closed:t.closed,...summary,count:0,attempts:0,rows:[]};groups.push(g);}g.rows.push(t);g.count++;g.attempts+=t.attempt;}
  groups.sort((a,b)=>compare(a,b,true));
  const page=Number(url.searchParams.get('page')||1),items=view==='goals'?groups:matched;
  return {projects,counts:counts(),view,rows:view==='tasks'?items.slice((page-1)*50,page*50):[],groups:view==='goals'?items.slice((page-1)*50,page*50):[],total:items.length,page,goal_options};
@@ -220,6 +220,7 @@ async function fetch(path,options={}){
  throw new Error('unexpected request '+url);
 }
 const storage=new Map();
+globalThis.localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
 let context, eventStream;
 const timers=new Map();let timerID=0;
 function baseFor(id){const p=projects.find(p=>p.id===id);return {project:id,current:p.current,snapshot:{...snapshot,project:{...snapshot.project,...p,id},engine:p.current?snapshot.engine:(engines[id]??={...snapshot.engine}),inbox:p.current?snapshot.inbox:sourceInboxes.get(id)||[],tasks:rows.filter(t=>t.project===id),goal_tasks:rows.filter(t=>t.project===id),graph_tasks:[],goals:goals.filter(g=>g.project===id),execution:executionControls[id],counts:{...counts(rows.filter(t=>t.project===id&&t.status==='ready'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&t.status==='blocked').length,rows.filter(t=>t.project===id&&t.status==='pending'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&(t.execution?.active||t.status==='running')).length),done:id==='A'?1:0}}};}
@@ -251,7 +252,7 @@ function boot(path,initialHTML=html,hidden=false,designModule=null,webview=null)
  // Each boot reads the media defaults afresh, so a test can set the phone width before it runs.
  queries.clear();
  location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
- context=vm.createContext({AbortController,queueMicrotask,getComputedStyle,Event:class{constructor(type,init={}){this.type=type;this.bubbles=!!init.bubbles;this.cancelable=!!init.cancelable;this.defaultPrevented=false;}preventDefault(){if(this.cancelable)this.defaultPrevented=true;}stopPropagation(){this.stopped=true;}},MutationObserver,ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}unobserve(node){delete node.resize;}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),consoleText,t:id=>id,langCode:'ko',V,T,E,D:designModule||{create:()=>({chatIdle:async()=>false,draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{windowControlsOverlay,clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{chrome:webview?{webview}:undefined,addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:mediaQuery,visualViewport},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
+ context=vm.createContext({AbortController,queueMicrotask,getComputedStyle,Event:class{constructor(type,init={}){this.type=type;this.bubbles=!!init.bubbles;this.cancelable=!!init.cancelable;this.defaultPrevented=false;}preventDefault(){if(this.cancelable)this.defaultPrevented=true;}stopPropagation(){this.stopped=true;}},MutationObserver,ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}unobserve(node){delete node.resize;}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),consoleText,t:id=>id,langCode:'ko',V,T,E,D:designModule||{create:()=>({chatIdle:async()=>false,draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{windowControlsOverlay,clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:globalThis.localStorage,window:{chrome:webview?{webview}:undefined,addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:mediaQuery,visualViewport},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
  document.documentElement=new Element('html');
  context.Th=vm.runInContext('(function(){'+themeCode+';return {apply,customThemes,themeRules,settingsTheme,bind,parts};})()',context);
  vm.runInContext(code,context);
@@ -290,7 +291,7 @@ function check(project,ready,blocked){
 // No scenario runs on import: only the first boot, so an importer starts from a drawn board.
 await flush();
 const visibleKeys=()=>document.querySelectorAll('#content [data-task]').map(n=>n.dataset.task);
-function setDoneRows(value){doneRows=value;}
+function setDoneRows(value,summaries=doneGoals){doneRows=value;doneGoals=summaries;}
 function getDoneRows(){return doneRows;}
 function setSlow(value){slow=value;}
 function setPartial(value){partial=value;}

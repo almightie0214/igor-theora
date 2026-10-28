@@ -320,10 +320,6 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	times, err := s.TaskTimes(ctx)
-	if err != nil {
-		return nil, nil, nil, err
-	}
 	runs, err := s.LatestTaskRuns(ctx)
 	if err != nil {
 		return nil, nil, nil, err
@@ -353,11 +349,11 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 	doneTasks := map[string]bool{}
 	var stored []graph.Task
 	byGoal := map[string][]graph.Task{}
-	states := map[string]store.TaskExecution{}
+	details := map[string]store.ConsoleTask{}
 	for _, task := range all {
 		stored = append(stored, task.Task)
 		byGoal[task.GoalID] = append(byGoal[task.GoalID], task.Task)
-		states[task.GoalID+"/"+task.ID] = task.Execution
+		details[task.GoalID+"/"+task.ID] = task
 		doneTasks[task.GoalID+"/"+task.ID] = task.Status == graph.Done
 	}
 	gs, ts := []consoleRow{}, []consoleRow{}
@@ -374,10 +370,10 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 			row := consoleTaskRow(t, before[key], after[key], doneTasks)
 			row["goal_title"], row["goal_seq"], row["closed"] = g.Title, g.Seq, status == "closed"
 			row["goal_stopped"] = g.Stopped
-			row["updated_at"] = times[g.ID+"/"+t.ID]
+			row["updated_at"] = details[key].UpdatedAt
 			run, ok := active[g.ID+"/"+t.ID]
 			consoleRunStage(row, t, run, ok)
-			consoleExecutionRow(control, row, t, states[g.ID+"/"+t.ID], run, ok)
+			consoleExecutionRow(control, row, t, details[key].Execution, run, ok)
 			ts = append(ts, row)
 		}
 		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "priority": g.Priority, "summary": g.Summary, "status": status, "closed": status == "closed", "stopped": g.Stopped, "done": done, "total": len(tasks), "issue": g.Issue, "issue_wait": goalIssueWait(g), "issue_close_failed": issueFailure})

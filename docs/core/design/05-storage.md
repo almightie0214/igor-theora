@@ -251,6 +251,8 @@ CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
 
 `OpenReadOnly(path)`는 존재하는 일반 DB 파일만 `mode=ro`로 열며 연결마다 `query_only=ON; foreign_keys=ON; busy_timeout=5000`을 적용한다. 연결은 하나이고 DB 생성·schema 적용·보충·데이터 변경·커밋 훅은 없다. WAL 조회용 `-wal`·`-shm` 보조 파일은 허용한다. 다른 연결의 새 commit을 읽어야 하므로 `immutable=1`은 쓰지 않는다. Goal·Task·의존·run·event 조회에 필요한 열을 검사하며 대화 목록의 `designChatColumns`와 턴 읽기의 `designTurnColumns`를 실제 조회와 같은 JOIN에 두고 `LIMIT 0`으로 준비한다. 대기 판정의 상관 하위 질의가 읽는 `choice_closed_at`·`decision`·`source_turn_id`도 함께 확인하므로 미보충 출처가 읽기 가능으로 통과한 뒤 대화 조회에서 실패하지 않는다. 조회와 검사에 같은 SQL 상수를 써 필요한 열이 따로 어긋나지 않게 한다. `tasks.pause_reason`만 없는 DB는 schema를 바꾸지 않고 paused를 user_stop, 나머지를 빈 이유로 읽는다. 단건·목록·표시 번호·콘솔 조회가 같은 열 선택과 scanner를 쓴다. 그 밖의 필요한 열이 없으면 `ErrReadSchemaUnsupported`와 함께 닫아 등록 프로젝트의 오류 출처로 제외하고, 추가 열은 허용한다. 읽기 연결에서는 열을 보충하지 않으며, 쓰기 `Open`으로 필요한 열을 보충한 DB는 다시 읽을 수 있다. 등록 프로젝트 출처·조회 불가의 화면 처리와 운영용 Store 경계는 §18 참고.
 
+`ConsoleTasks`는 전체 Task의 lifecycle 상태와 저장 `updated_at`을 같은 SELECT statement의 같은 행에서 읽고 `ConsoleTask.UpdatedAt`으로 전달한다. 실행 열 지원·미지원 모두 같은 시각 열을 읽으며 별도 시각 질의와 결합하지 않는다. 완료 전이가 다른 연결에서 커밋되어도 상태·시각은 커밋 전 또는 후의 한 statement snapshot을 따른다. 콘솔의 Goal 상태·완료 수·전체 수와 이력 시각, 각 Task 시각은 이 집합에서 유도한다. 실행 제어 generation이나 priority 변화는 이 일관성의 근거가 아니며, run·event 등 다른 조회까지 전역 snapshot으로 묶는 보장은 아니다. SQL·취소·scan 오류는 그대로 반환하고 다른 조회로 값을 보충하지 않는다.
+
 `DesignChatSnapshot`은 대화의 대기 카드 판정과 `DesignDelivery` 턴 목록을 한 읽기 transaction에서 반환한다. 상세 응답의 입력 잠금과 카드 표시가 서로 다른 답 수용·닫힘 판본을 따르지 않게 하는 경계다.
 
 설계 전달 상태 조회 `DesignDeliveries`도 저장된 전달 상태·출처를 순서대로 읽기만 하며, 쓰기 연결에서 호출해도 출처를 보충하거나 행을 바꾸지 않는다. 출처 보충은 쓰기 `Open`의 초기화와 pending·후속 턴 writer의 검증 transaction이 맡으므로 상세 조회가 쓰기 권한을 요구하지 않는다. 빈 대화와 없는 대화는 빈 결과이며, 취소된 context와 읽기 SQL 오류는 호출자에게 반환한다.

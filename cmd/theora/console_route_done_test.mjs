@@ -5,6 +5,10 @@ async function checkDoneViews() {
  setDoneRows(projects.flatMap(p=>[
   ...Array.from({length:60},(_,i)=>({...row(p),id:'t'+String(i).padStart(2,'0'),seq:i+1,goal:i<55?'g':'z',goal_seq:i<55?2:10,status:'done',title:p.name+' finished '+i,spec:'needle keep',attempt:i%4,merged_commit:'0123456789abcdef',updated_at:new Date(2026,0,1,0,i+(p.id==='B'?100:0)).toISOString()})),
   ...Array.from({length:53},(_,i)=>({...row(p),goal:'extra'+i,goal_seq:20+i,id:'x',seq:100+i,status:'done',title:'extra '+i,spec:'needle',updated_at:'2025-01-01T00:00:00Z'}))
+ ]),projects.flatMap(p=>[
+  {project:p.id,goal:'g',goal_status:'open',goal_done:55,goal_total:56,completed_at:'',activity_at:new Date(2026,0,1,0,54+(p.id==='B'?100:0)).toISOString()},
+  {project:p.id,goal:'z',goal_status:'done',goal_done:5,goal_total:5,completed_at:new Date(2026,0,1,0,59+(p.id==='B'?100:0)).toISOString(),activity_at:new Date(2026,0,1,0,59+(p.id==='B'?100:0)).toISOString()},
+  ...Array.from({length:53},(_,i)=>({project:p.id,goal:'extra'+i,goal_status:'done',goal_done:1,goal_total:1,completed_at:'2025-01-01T00:00:00Z',activity_at:'2025-01-01T00:00:00Z'}))
  ]));
  const keys=()=>document.querySelectorAll('.done-table tr[data-task]').map(t=>t.dataset.task);
  const groups=()=>document.querySelectorAll('[data-done-goal]');
@@ -19,7 +23,14 @@ async function checkDoneViews() {
  goal('B/z').click();goal('B/g').click();assert.equal(keys().length,60);assert.equal($('detail').hidden,true);
  const body=goal('B/z').parent;
  for(const key of ['B/z','B/g']){const n=body.children.indexOf(goal(key));assert.equal(body.children[n+1].dataset.task.split('/').slice(0,2).join('/'),key);}
- assert.ok(document.querySelector('.done-table tr[data-task] td[data-col="goal"]').textContent==='');
+ assert.deepEqual(document.querySelectorAll('.done-table th').map(h=>h.querySelector('.column-label').textContent),['ID','제목','시도','Commit','완료']);
+ assert.equal(goal('B/g').querySelector('[data-col="goal"]').textContent,'BE-2');
+ assert.equal(goal('B/g').querySelector('[data-col="goal"] [title]').getAttribute('title'),'Beta');
+ assert.equal(document.querySelector('[data-column-filter="goal"]').getAttribute('aria-label'),'ID 필터');
+ assert.equal(goal('B/g').querySelector('[data-col="task"]').textContent,'Beta Goal');
+ assert.equal(goal('B/g').querySelector('[data-col="completed"]').textContent,'55/56');
+ assert.equal(document.querySelector('.done-table tr[data-task] td[data-col="goal"]').textContent,'T-60');
+ assert.equal(document.querySelector('.done-table tr[data-task] td[data-col="task"]').textContent,'Beta finished 59');
  goal('B/z').click();assert.equal(keys().length,55);assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');
  const title=()=>goal('B/z').querySelector('.full-title');
  assert.equal(title().getAttribute('tabindex'),'0');assert.ok(title().getAttribute('title'));
@@ -47,7 +58,7 @@ async function checkDoneViews() {
  sort('goal').focus();sort('goal').click();await flush();assert.equal(location.searchParams.get('sort'),null);assert.equal(location.searchParams.get('dir'),null);assert.match(requests.at(-1),/sort=goal&dir=asc/);
  assert.equal(sort('goal').closest('th').getAttribute('aria-sort'),'ascending');assert.equal(document.activeElement,sort('goal'));
  assert.deepEqual(groups().slice(0,4).map(g=>g.dataset.doneGoal),['A/g','B/g','A/z','B/z']);
- assert.deepEqual(keys().slice(0,3),['B/g/t00','B/g/t01','B/g/t02']);
+ assert.deepEqual(keys().slice(0,3),['B/g/t54','B/g/t53','B/g/t52']);
  sort('goal').click();await flush();assert.equal(run('state.tableOrders.done.dir'),'desc');assert.equal(location.searchParams.get('dir'),null);assert.equal(sort('goal').closest('th').getAttribute('aria-sort'),'descending');assert.equal(document.activeElement,sort('goal'));
  sort('attempt').click();await flush();assert.equal(run('state.tableOrders.done.dir'),'desc');assert.equal(location.searchParams.get('dir'),null);
  sort('task').click();await flush();assert.equal(run('state.tableOrders.done.dir'),'asc');assert.equal(location.searchParams.get('dir'),null);
@@ -55,6 +66,10 @@ async function checkDoneViews() {
  const before=location.href;const handle=document.querySelector('[data-size="goal"]');handle.getBoundingClientRect=()=>({width:240});
  keypress('ArrowRight',handle);dispatch('keyup',{target:handle,key:'ArrowRight'});assert.equal(location.href,before);
  document.querySelector('[data-done-view="tasks"]').click();await flush();assert.equal(groups().length,0);assert.equal(keys().length,50);assert.equal(keys()[0],'B/z/t59');
+ assert.deepEqual(document.querySelectorAll('.done-table th').map(h=>h.querySelector('.column-label').textContent),['Goal','ID','제목','시도','Commit','완료']);
+ assert.equal(document.querySelector('.done-table tr[data-task] td[data-col="id"]').textContent,'T-60');
+ assert.equal(document.querySelector('.done-table tr[data-task] td[data-col="goal"]').textContent,'BE-10Beta Goal');
+ assert.ok(storage.has('theora.table.done-goals'));assert.equal(storage.has('theora.table.done'),false);
  assert.equal(location.searchParams.get('view'),'tasks');assert.equal(location.searchParams.get('page'),'1');assert.equal(location.searchParams.get('sort'),null);assert.equal(run('state.tableOrders.done.sort'),'completed');
  sort('goal').click();await flush();assert.equal(keys()[0],'A/g/t00');
  document.querySelector('[data-done-view="goals"]').click();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {run,Element,rows,V} from './console_dom_fixture.mjs';
+import {run,Element,rows,V,move,document,$,setDoneRows,tick,flush,dispatch} from './console_dom_fixture.mjs';
 
 function checkDoneTime() {
  const now=Date.parse('2026-01-01T00:00:00Z');
@@ -35,3 +35,41 @@ function checkDoneTime() {
  console.log('PASS done-time: Korean relative durations; KST offset and year boundary; generated run heading; focusable time markup; invalid/empty/zero dates → —; empty Commit → —; attempt 0 retained, absent → —; done detail full commit title and completion');
 }
 checkDoneTime();
+await checkGoalCompletion();
+
+async function checkGoalCompletion() {
+ const first='2026-01-01T01:00:00Z',last='2026-01-02T02:00:00Z';
+ const task={...rows[0],status:'done',updated_at:first,title:'Kept implementation'};
+ const summary={project:'A',goal:'g',goal_status:'open',goal_done:1,goal_total:2,completed_at:'',activity_at:first};
+ const done=[task];setDoneRows(done,[summary]);
+ await move('/done?project=A');
+ const goal=()=>document.querySelector('[data-done-goal="A/g"]');
+ const complete=()=>goal().querySelector('[data-col="completed"]');
+ assert.equal(complete().textContent,'1/2');assert.equal(complete().querySelector('time'),null);
+ assert.equal(complete().hasAttribute('title'),false);
+ assert.equal(complete().querySelector('[aria-label]').getAttribute('aria-label'),'전체 2 / 완료 1');
+ goal().click();
+ const child=()=>document.querySelector('[data-task="A/g/t"]');
+ assert.equal(child().querySelector('time').getAttribute('datetime'),new Date(first).toISOString());
+ child().click();await flush();assert.equal(run('state.selected'),'A/g/t');
+ const selected=run('state.selected');
+ done.push({...task,id:'goal-review',seq:2,title:'Final review',updated_at:last});
+ Object.assign(summary,{goal_status:'done',goal_done:2,completed_at:last,activity_at:last});
+ await tick();
+ assert.equal(run('state.selected'),selected);assert.equal($('detail').hidden,false);
+ assert.equal(goal().getAttribute('aria-expanded'),'true');
+ assert.equal(complete().querySelector('time').getAttribute('datetime'),new Date(last).toISOString());
+ assert.equal(complete().querySelector('time').getAttribute('data-tip'),V.stamp(last));
+ assert.equal(child().querySelector('time').getAttribute('datetime'),new Date(first).toISOString());
+ assert.equal(document.querySelector('[data-task="A/g/goal-review"] time').getAttribute('datetime'),new Date(last).toISOString());
+ $('close-detail').onclick();await flush();assert.equal(document.activeElement,child());
+ goal().focus();dispatch('keydown',{target:goal(),key:' ',preventDefault(){}});
+ assert.equal(goal().getAttribute('aria-expanded'),'false');assert.equal(document.activeElement,goal());
+ Object.assign(summary,{goal_status:'closed',goal_done:1,closed:true});
+ await tick();assert.equal(complete().textContent,'1/2');assert.equal(complete().querySelector('time'),null);
+ assert.ok(goal().querySelector('[data-col="task"]').textContent.includes('닫힘'));
+ Object.assign(summary,{goal_status:'done',goal_done:2,completed_at:''});
+ await tick();assert.equal(complete().textContent,'—');assert.equal(complete().querySelector('time'),null);
+ setDoneRows(null);
+ console.log('PASS Goal completion: whole-Goal progress → final-review time on refresh, individual child times, expanded/detail/focus continuity, closed progress and missing time');
+}

@@ -30,6 +30,7 @@ type consoleProjectData struct {
 	GoalTasks     []consoleRow           `json:"goal_tasks"`
 	GraphSources  []consoleRow           `json:"graph_sources"`
 	Done          []consoleRow           `json:"-"`
+	History       map[string]consoleRow  `json:"-"`
 }
 
 func consoleProjectAPI(r *http.Request, project string) (any, error, int) {
@@ -157,7 +158,40 @@ func consoleProjectGoals(goals []consoleRow) (map[string]bool, map[string]bool) 
 	return open, closed
 }
 
+// Completion belongs to the full lifecycle snapshot, not the visible history rows.
+func consoleProjectHistory(d *consoleProjectData, source string, goals, all []consoleRow) {
+	if d.History == nil {
+		d.History = map[string]consoleRow{}
+	}
+	valid := map[string]bool{}
+	for _, g := range goals {
+		key := source + "/" + g["id"].(string)
+		d.History[key] = consoleRow{"goal_status": g["status"], "goal_done": g["done"], "goal_total": g["total"], "completed_at": "", "activity_at": ""}
+		valid[key] = true
+	}
+	for _, task := range all {
+		if task["status"] != graph.Done {
+			continue
+		}
+		key := source + "/" + task["goal"].(string)
+		g := d.History[key]
+		at := consoleDoneTime(task["updated_at"])
+		if at.IsZero() {
+			valid[key] = false
+		} else if at.After(consoleDoneTime(g["activity_at"])) {
+			g["activity_at"] = task["updated_at"]
+		}
+	}
+	for key, complete := range valid {
+		g := d.History[key]
+		if complete && g["goal_status"] == "done" && g["goal_total"].(int) > 0 {
+			g["completed_at"] = g["activity_at"]
+		}
+	}
+}
+
 func consoleProjectBoard(d *consoleProjectData, source consoleProjectSource, goals, all []consoleRow, search string) {
+	consoleProjectHistory(d, source.ID, goals, all)
 	matched, tasks := map[string]bool{}, []consoleRow{}
 	q := strings.ToLower(search)
 	for _, t := range all {
@@ -203,12 +237,16 @@ func consoleProjectDonePage(d consoleProjectData, query url.Values) consoleRow {
 		}
 	}
 	rows, options := consoleProjectDoneFilter(d.Done, query["goal"], d.Projects)
+	rowOrder, rowDir := order, dir
+	if view == "goals" {
+		rowOrder, rowDir = "completed", "desc"
+	}
 	sort.Slice(rows, func(i, j int) bool {
-		return consoleProjectDoneLess(rows[i], rows[j], order, dir, false, view == "tasks")
+		return consoleProjectDoneLess(rows[i], rows[j], rowOrder, rowDir, false, view == "tasks")
 	})
 	items := rows
 	if view == "goals" {
-		items = consoleProjectDoneGroups(rows)
+		items = consoleProjectDoneGroups(rows, d.History)
 		sort.Slice(items, func(i, j int) bool { return consoleProjectDoneLess(items[i], items[j], order, dir, true, false) })
 	}
 	page := 1
@@ -256,21 +294,21 @@ func consoleProjectDoneFilter(all []consoleRow, selected []string, projects []co
 	return rows, options
 }
 
-func consoleProjectDoneGroups(rows []consoleRow) []consoleRow {
+func consoleProjectDoneGroups(rows []consoleRow, history map[string]consoleRow) []consoleRow {
 	groups, byGoal := []consoleRow{}, map[string]consoleRow{}
 	for _, row := range rows {
 		key := row["project"].(string) + "/" + row["goal"].(string)
 		g := byGoal[key]
 		if g == nil {
-			g = consoleRow{"project": row["project"], "project_name": row["project_name"], "goal": row["goal"], "goal_seq": row["goal_seq"], "goal_title": row["goal_title"], "closed": row["closed"], "count": 0, "attempts": 0, "completed_at": row["updated_at"], "rows": []consoleRow{}}
+			g = consoleRow{"project": row["project"], "project_name": row["project_name"], "goal": row["goal"], "goal_seq": row["goal_seq"], "goal_title": row["goal_title"], "closed": row["closed"], "count": 0, "attempts": 0, "rows": []consoleRow{}}
+			for field, value := range history[key] {
+				g[field] = value
+			}
 			byGoal[key] = g
 			groups = append(groups, g)
 		}
 		g["count"] = g["count"].(int) + 1
 		g["attempts"] = g["attempts"].(int) + row["attempt"].(int)
-		if consoleDoneTime(row["updated_at"]).After(consoleDoneTime(g["completed_at"])) {
-			g["completed_at"] = row["updated_at"]
-		}
 		g["rows"] = append(g["rows"].([]consoleRow), row)
 	}
 	return groups
@@ -311,7 +349,7 @@ func consoleDoneCompare(a, b consoleRow, order string, grouped, flat bool) int {
 	case "completed":
 		key := "updated_at"
 		if grouped {
-			key = "completed_at"
+			key = "activity_at"
 		}
 		result = consoleDoneTime(a[key]).Compare(consoleDoneTime(b[key]))
 	}

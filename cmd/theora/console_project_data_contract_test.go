@@ -45,6 +45,8 @@ func caseConsoleProjectData(t *testing.T) {
 	checkProjectDataFailures(t, home, a, b, sa)
 	t.Run("GoalPrefix", checkProjectDonePrefix)
 	t.Run("IssueCloseNumber", checkProjectIssueNumber)
+	t.Run("HistoryCompletionRead", checkHistoryCompletionRead)
+	t.Run("HistoryCompletionSummary", checkHistoryCompletionSummary)
 }
 
 func checkProjectDonePrefix(t *testing.T) {

@@ -9,24 +9,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-func (s *Store) TaskTimes(ctx context.Context) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT goal_id,id,updated_at FROM tasks WHERE goal_id NOT IN "+reservedGoals+" ORDER BY goal_id,id")
-	if err != nil {
-		return nil, fmt.Errorf("query task times: %w", err)
-	}
-	defer rows.Close()
-	times := make(map[string]string)
-	for rows.Next() {
-		var ref graph.TaskRef
-		var at string
-		if err := rows.Scan(&ref.GoalID, &ref.ID, &at); err != nil {
-			return nil, err
-		}
-		times[ref.GoalID+"/"+ref.ID] = at
-	}
-	return times, rows.Err()
-}
-
 // Ancillary runs must not replace a Task's current stage.
 func (s *Store) LatestTaskRuns(ctx context.Context) ([]Run, error) {
 	return s.runs(ctx, `id IN (SELECT MAX(id) FROM runs WHERE status='running'
@@ -36,6 +18,7 @@ func (s *Store) LatestTaskRuns(ctx context.Context) ([]Run, error) {
 type ConsoleTask struct {
 	graph.Task
 	Execution TaskExecution
+	UpdatedAt string
 }
 
 // execution must match the caller's control snapshot; false also reads databases without those columns.
@@ -51,7 +34,7 @@ func (s *Store) ConsoleTasks(ctx context.Context, execution bool) ([]ConsoleTask
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT "+taskColumns+columns+" FROM tasks WHERE goal_id NOT IN "+reservedGoals+" ORDER BY goal_id,id")
+	rows, err := s.db.QueryContext(ctx, "SELECT "+taskColumns+",updated_at"+columns+" FROM tasks WHERE goal_id NOT IN "+reservedGoals+" ORDER BY goal_id,id")
 	if err != nil {
 		return nil, fmt.Errorf("query console tasks: %w", err)
 	}
@@ -59,7 +42,7 @@ func (s *Store) ConsoleTasks(ctx context.Context, execution bool) ([]ConsoleTask
 	var tasks []ConsoleTask
 	for rows.Next() {
 		var task ConsoleTask
-		task.Task, err = scanTask(consoleTaskScan{rows, &task.Execution})
+		task.Task, err = scanTask(consoleTaskScan{rows, &task.Execution, &task.UpdatedAt})
 		if err != nil {
 			return nil, err
 		}
@@ -71,10 +54,11 @@ func (s *Store) ConsoleTasks(ctx context.Context, execution bool) ([]ConsoleTask
 type consoleTaskScan struct {
 	rows  *sql.Rows
 	state *TaskExecution
+	at    *string
 }
 
 func (r consoleTaskScan) Scan(dest ...any) error {
-	return r.rows.Scan(append(dest, &r.state.Selected, &r.state.Generation, &r.state.FirstRequestOrder, &r.state.GoalReviewRunID)...)
+	return r.rows.Scan(append(dest, r.at, &r.state.Selected, &r.state.Generation, &r.state.FirstRequestOrder, &r.state.GoalReviewRunID)...)
 }
 
 func (s *Store) ConsoleEdges(ctx context.Context) ([]graph.Edge, error) {
