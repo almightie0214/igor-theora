@@ -46,7 +46,7 @@ const parts=[
  ['input','입력칸','bg line'],['input-focus','포커스된 입력칸','line'],['input-error','입력 오류 테두리','line'],
  ...['codex','claude','coral','hive','xai'].map(p=>['provider-'+p,t('{0} 제공자 아이콘',p),'icon']),
  ['diff-add','추가 변경량','text'],['diff-del','삭제 변경량','text'],['diff-line','변경량 행 바탕','bg'],
- ['popover','팝오버 메뉴','bg text line'],['menu-hover','메뉴 항목 hover','bg'],['menu-head','메뉴 묶음 머리','bg'],['menu-on','고른 메뉴 항목','text icon'],
+ ['popover','팝오버 메뉴','bg text line'],['menu-hover','메뉴 항목 hover','bg'],['menu-head','메뉴 묶음 머리','bg'],['menu-on','고른 메뉴 항목','text icon'],['chat-model-on',t('모델')+' · '+t('선택됨'),'bg'],
  ['dialog','대화상자','bg text'],['backdrop','대화상자 뒤 가림','bg'],['toast','토스트','bg text'],
  ['toast-error','오류 토스트 아이콘','icon'],['toast-warn','경고 토스트 아이콘','icon'],['toast-done','완료 토스트 아이콘','icon'],['toast-info','정보 토스트 아이콘','icon'],
  ['tooltip','툴팁','bg text'],['graph-edge','그래프 연결선','line'],['graph-highlight','고른 그래프 연결선','line'],
@@ -218,7 +218,7 @@ function sampleGauges() {
  return {quota,body:`<div class="row">${context}</div><div class="row">${samplePart('effort',`<label class="effort-control"><input type="range" min="0" max="3" value="2" step="1" aria-label="${t('추론 강도 슬라이더')}"><output>high</output></label>`)}${samplePart('range',`<input type="range" min="0" max="100" value="40" aria-label="${t('비율')}">`)}</div><div class="theme-sample-meters">${usage}</div>`};
 }
 function sampleSurfaces() {
- const menu=samplePart('popover',`<div class="theme-sample-popover">${sampleItem('menu-head','menu-head','div')}${sampleItem('menu-hover','menu-item theme-menu-hover','button')}${samplePart('menu-on',`<button class="menu-item" aria-selected="true"><span class="menu-check">${V.icons.check}</span><span class="menu-label">${t('선택됨')}</span></button>`)}</div>`);
+ const menu=samplePart('popover',`<div class="theme-sample-popover">${sampleItem('menu-head','menu-head','div')}${sampleItem('menu-hover','menu-item theme-menu-hover','button')}${samplePart('menu-on',`<button class="menu-item" aria-selected="true"><span class="menu-check">${V.icons.check}</span><span class="menu-label">${t('선택됨')}</span></button>`)}${samplePart('chat-model-on',`<button class="menu-item design-model-option" aria-selected="true"><span class="menu-label">${t('모델')}</span><span class="menu-check">${V.icons.check}</span></button>`)}</div>`);
  const dialog=samplePart('backdrop',`<div class="theme-sample-backdrop">${samplePart('dialog',`<div class="theme-sample-dialog"><h2>${t('대화상자')}</h2><p class="dialog-note">${t('변경 사항 확인')}</p><div class="dialog-actions"><button type="button">${t('닫기')}</button></div></div>`)}</div>`);
  const toasts=['error','warn','done','info'].map(kind=>`<div class="toast toast-${kind}">${samplePart('toast-'+kind,`<span class="toast-icon">${V.icons[kind==='done'?'check':kind==='error'?'x':'alert']}</span>`)}<span class="toast-copy"><strong class="toast-title">${V.esc(parts.find(p=>p.id==='toast-'+kind).name)}</strong></span><button type="button" class="icon-btn toast-close" aria-label="${t('닫기')}">${V.icons.x}</button></div>`).join('');
  return `<div class="theme-sample-surfaces">${menu}${dialog}${samplePart('toast',`<div class="theme-sample-toasts">${toasts}</div>`)}${sampleItem('tooltip','theme-sample-tooltip')}</div>`;

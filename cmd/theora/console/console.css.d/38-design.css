@@ -213,6 +213,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 #design-model-menu:popover-open{display:flex;flex-direction:column}
 #design-model-list{flex:none}
 #design-model-count{display:none}
+#design-model-side[popover] .menu-item[aria-selected=true],.theme-sample .design-model-option[aria-selected=true]{background:var(--p-chat-model-on-bg);color:var(--text);font-weight:400}
 .design-model-heading{display:none}
 #design-model-menu[hidden]{display:none}
 .design-input:has(#design-model-menu[data-docked]){--panel-space:min(var(--panel-height),max(0px,calc(100cqh - 115px)));max-height:calc(100cqh - 52px);padding-bottom:var(--panel-space)}
@@ -296,7 +297,6 @@ body[data-screen=design] #content-wrap{overflow:hidden}
  #design-model-side #design-model-list{flex:1 1 auto;min-height:0;overflow-y:auto;scroll-padding-top:var(--menu-head-height)}
  #design-model-side .menu-head{top:0;background:var(--p-popover-bg)}
  #design-model-side .menu-check{order:1}
- #design-model-side .menu-item[aria-selected=true]{background:var(--p-chat-model-on-bg);color:var(--text);font-weight:400}
  #design-model-side .menu-item[aria-selected=true].active{background:color-mix(in srgb,var(--p-chat-model-on-bg),var(--p-menu-hover-bg))}
  #design-model-menu :is(button,input):focus-visible{outline:none;box-shadow:none}
  #design-model-menu #design-model-search:focus{border-color:var(--p-input-line);box-shadow:none}
