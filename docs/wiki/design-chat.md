@@ -15,7 +15,7 @@ description: 설계 대화(designer)의 저장 모델, 초안·결정 카드·�
 | 독립 리뷰와 등록 | `core/engine/design_review*.go`, `core/store/design_reviews.go`, `design_goal.go` |
 | 에이전트 쪽 대화 턴·스트림·선택 카드 | `core/agent/designer.go`, `assistant*.go`, `design_choice.go`, `design_stream.go`, `reply_prefix.go` |
 | HTTP·화면 | `cmd/theora/console_design*.go`, `console_chat*.go`, `console/design.js.d/` ([[console-chat-composer]]) |
-| Telegram 대화·넘김 | `cmd/theora/telegram_assistant.go`, `handover_chat.go` |
+| 넘김 대화 저장·받은편지함 행 | `core/store/assistant.go`(`AddHandoverChat`), `cmd/theora/console_inbox.go`(`consoleHandoverInbox`), `core/engine/assistant.go`(`assistantHandover`) |
 
 ## 저장 모델 (왜)
 
@@ -47,14 +47,16 @@ description: 설계 대화(designer)의 저장 모델, 초안·결정 카드·�
 
 ## 넘김 대화와 자동 지시 (handover-autosend)
 
-Maestro가 사람에게 넘긴 Task마다 UI 감시가 전용 생성 함수 `AddHandoverChat`(`core/store/assistant.go`)로 넘김 대화를 연다. 첫 입력은 엔진 고정 글이며 근거 자료(`handover.md`)는 첨부로만 싣는다. 첫 입력의 첫 줄 `T-<n> 넘김 분석`은 대화 제목이자 화면의 제목 변환 키라 언어와 무관하게 한국어 원문으로 저장하고, 둘째 줄과 첨부 머리의 역할 이름은 화면 역할명 `조율자`다 ([[screen-terms]]). `handover:`·`forward:` request id는 전용 함수만 만들 수 있고 일반 입력 경로는 거부한다.
+넘김 대화는 전용 생성 함수 `AddHandoverChat`(`core/store/assistant.go`)만 만든다. 첫 입력은 엔진 고정 글이며 근거 자료(`handover.md`)는 첨부로만 싣는다. 첫 입력의 첫 줄 `T-<n> 넘김 분석`은 대화 제목이자 화면의 제목 변환 키라 언어와 무관하게 한국어 원문으로 저장하고, 그 뒤 줄과 첨부 머리의 역할 이름은 화면 역할명 `조율자`다 ([[screen-terms]]). `handover:`·`forward:` request id는 전용 함수만 만들 수 있고 일반 입력 경로는 거부한다 (`core/store/design_chats.go`의 `checkDesignUserRequest`).
 
-설계의 결과(`docs/design/handover-autosend.md`)는 이렇다. 비서가 원인을 찾아 `theora task tell <goal>/<task> "<지시>"`로 Maestro에게 바로 지시를 보내고, 사람에게는 "이런 일이 있었고 이렇게 처리했다"는 짧은 보고를 Telegram으로 알린다. 넘김 대화가 열릴 때는 알림을 보내지 않고 비서가 처리하지 못했을 때만 사람을 부른다. 보내기 허용은 argv 모양(정확히 5개 인자), 대상 Task, 대화의 프로젝트 cwd가 모두 맞을 때만 판정 없이 허용된다. 받아들인 위험은 다른 agent가 쓴 근거 글의 영향을 받은 지시가 사람 확인 없이 갈 수 있다는 점이며 남는 방어는 Maestro 계약, 리뷰·gate, 사람의 사후 수정이다. 코드 존재는 `core/engine/maestro_tell.go`의 `TaskHandoverWaiting`과 `cmd/theora/telegram_assistant.go`의 `telegramHandoverResult`로 확인했고 알림 문구·Markdown 서식의 세부는 확인하지 않았다.
+**현재 상태 주의.** 예전에는 UI의 Telegram 감시가 이 함수를 부르고 Telegram으로 알렸다. Telegram 경로가 사라진 뒤 운영 코드에서 `AddHandoverChat`을 부르는 곳은 찾지 못했다(정의와 테스트 호출뿐). 그래서 새 넘김 대화를 여는 경로가 있는지는 이 위키가 확정하지 못했다. 이미 있는 넘김 대화는 그대로 동작한다. 엔진은 `chat_marks`의 `handover-chat:<chat>` 소유 기록과 `handover:<goal>/<task>:<run>` 입력이 함께 있는 대화에서만 정확한 `theora task tell`을 허용하고(`core/engine/assistant.go`의 `assistantHandover`) 성공하면 `handover-told:<turn>`을 기록한다. 현재 넘김이 있는 Task의 첫 턴이 끝난 답은 받은편지함의 `handover` 행으로 보인다 (`cmd/theora/console_inbox.go`의 `consoleHandoverInbox`; 넘김이 풀리거나 대화를 지우면 행이 빠진다).
+
+설계 `docs/design/handover-autosend.md`의 결정은 이렇다. 비서가 원인을 찾아 `theora task tell <goal>/<task> "<지시>"`로 Maestro에게 바로 지시를 보낸다. 보내기 허용은 argv 모양(정확히 5개 인자), 대상 Task, 대화의 프로젝트 cwd가 모두 맞을 때만 판정 없이 허용된다. 받아들인 위험은 다른 agent가 쓴 근거 글의 영향을 받은 지시가 사람 확인 없이 갈 수 있다는 점이며 남는 방어는 Maestro 계약, 리뷰·gate, 사람의 사후 수정이다. 설계가 정한 "짧은 처리 보고를 Telegram으로 알린다"는 부분은 Telegram 제거로 현재 코드에 없다. 허용 쪽 코드는 `core/engine/maestro_tell.go`의 `TaskHandoverWaiting`과 위 `assistantHandover`에서 확인했다.
 
 ## 비서 이름 (assistant-name)
 
-설정 `assistant.name`(1–20 rune, 빈칸 허용, `core/config/assistant.go`)이 있으면 화면·Telegram·모델 입력의 대화 상대 이름이 그 값이고 없으면 `Theora`다. 엔진 packet의 `# Turn`에 `네 이름: <name>`을 넣고 이전 턴 답 앞 접두도 같은 이름을 쓴다. `core/engine/contract_assistant_test.go`가 이름 없음→`Theora`, 이름 있음→그 이름을 검사한다. 대화 상대 이름만 다룬다. "채팅/대화", "구현자/Maestro" 같은 용어 통일은 별도 Goal이며 [[screen-terms]]에 있다.
+설정 `assistant.name`(1–20 rune, 빈칸 허용, `core/config/assistant.go`)이 있으면 화면·모델 입력의 대화 상대 이름이 그 값이고 없으면 `Theora`다. 받은편지함 비서 분석 행도 현재 설정의 이름을 `assistant_name`으로 싣는다 (`consoleHandoverInbox`). 엔진 packet의 `# Turn`에 `네 이름: <name>`을 넣고 이전 턴 답 앞 접두도 같은 이름을 쓴다. `core/engine/contract_assistant_test.go`가 이름 없음→`Theora`, 이름 있음→그 이름을 검사한다. 대화 상대 이름만 다룬다. "채팅/대화", "구현자/Maestro" 같은 용어 통일은 별도 Goal이며 [[screen-terms]]에 있다.
 
 ## 다른 프로젝트로 보내기
 
-대화는 §20.12의 명시한 대상에만 다른 프로젝트로 전달할 수 있고, 전달 대화는 `AddForwardChat`이 만든다. 삭제된 대화의 자동 재생성을 막으려고 `telegram_messages`에 전달 키를 남긴다 (`core/store/assistant.go`).
+대화는 §20.12의 명시한 대상에만 다른 프로젝트로 전달할 수 있고, 전달 대화는 `AddForwardChat`이 만든다. 삭제된 대화의 자동 재생성을 막으려고 `chat_marks`에 전달 키를 남기고(`keep`일 때), 실제 새 대상 턴에는 같은 transaction에서 `delivery:<chat>:<turn>` 알림 출처 표식도 쓴다 (`core/store/assistant.go`의 `addInputChat`, [[storage-sqlite]], [[push-notifications]]).

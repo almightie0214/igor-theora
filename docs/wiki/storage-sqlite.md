@@ -24,11 +24,13 @@ description: core/store의 SQLite 구성, 표 그룹, 단일 writer 규칙, 읽�
 | --- | --- |
 | 작업 그래프 | `goals`, `tasks`, `task_edges` |
 | 실행 증거 | `runs`, `events`, `model_usage` |
-| 계정·알림 | `quotas`, `telegram_messages`, `briefings`, `judge_usage` |
+| 계정·판정 | `quotas`, `judge_usage` |
+| 대화 표식 | `chat_marks` |
+| Task 입력 | `task_inputs` |
 | 실행 제어 | `run_control` |
 | 설계 대화 | `design_chats`, `design_drafts`, `design_turns`, `design_attachments` |
 
-표 개수 상한은 `theora.budget.json`의 `sqlite_tables`다. 새 표는 설계가 정하고 상한 승인을 거친다 ([[gate-and-quality-rules]]). 예약 Goal(`theora-briefer`, `theora-lanes/lanes`, `theora-wiki/wiki` 등)은 보조 역할 run을 담는 행이며 일반 Goal 목록에서 제외된다.
+표 개수 상한은 `theora.budget.json`의 `sqlite_tables`(16)이고 현재 `schema.sql`의 표는 15개다. 새 표는 설계가 정하고 상한 승인을 거친다 ([[gate-and-quality-rules]]). 예약 Goal(`theora-lanes/lanes`, `theora-wiki/wiki` 등)은 보조 역할 run을 담는 행이며 일반 Goal 목록에서 제외된다. `theora-briefer` 예약 행은 새로 만들지 않지만 이미 있는 행과 그 이력은 `Open`이 지우지 않는다 (`core/store/briefings.go`의 `BriefGoal` 상수, [[roles-and-agent-loop]]). `task_inputs`는 tell·advisor 답·사람 답을 Task 입력 순서 하나로 모으는 표다(`schema.sql`; 이 흐름은 이 페이지가 자세히 다루지 않는다).
 
 ## 쓰기 소유
 
@@ -37,7 +39,8 @@ description: core/store의 SQLite 구성, 표 그룹, 단일 writer 규칙, 읽�
 - 설계 초안 정본은 `design_drafts`이고 등록 판정은 같은 Goal writer transaction에서 초안의 id·revision을 비교한다 ([[design-chat]]).
 - 위키 note(`wiki_request`, `wiki_goals`, `wiki_commit`, `wiki_dropped`)는 runs/events의 note로 남는다 ([[project-wiki]]).
 - 구현 결정(`{"decision":…}`), 후보 저장(`asset_candidate`), 게시 요청·결과(`asset_request`·`asset_result`), 스킬 선택(`skills`)도 새 표 없이 runs/events의 note다. `core/store/decisions.go`가 `(run, call_id)` 멱등 기록과 Task별 조회를, `asset_requests.go`의 `PendingAssetRequests`가 done Task의 미소비 게시 요청과 그 결과 note만 고르는 조회를 맡는다 ([[implementation-decisions]], [[agent-assets]]).
-- 옛 Task 명령 승인(`run_request` note와 Telegram 전송 기록)을 쓰는 writer·조회·타입은 없고 표·행도 지우지 않았다. 그 기록은 이력으로만 열리며 읽기 전용 판정(`core/store/maestro_status.go`의 `noTaskCommandSQL`)이 연결된 과거 조율자 넘김을 현재 사람 대기에서 뺀다. 비서 승인 transaction은 `assistant_asks.go`가 직접 시작한다 ([[implementer-commands]]). 구현 run의 기대 Git 상태는 run note(`task_git_state`·`task_git_submit`·`task_git_capture`·`task_git_changed`)에 있고 새 표가 없다 ([[task-git-state]]).
+- `chat_marks(key,goal_id,task_id,at)` TABLE 하나가 대화 생성·삭제 중복 방지·넘김 소유·지시와 전달 첫 입력의 알림 출처를 담는다. 유효 key는 `newchat`·`forward`·`handover`·`handover-chat`·`handover-told`·`delivery:<대상 chat>:<대상 turn>`이고 최종 BEFORE INSERT trigger `chat_marks_validate`가 key 모양을 검사한다 (`core/store/notice_data.go`의 `chatMarkSelect`). `Open`은 한 immediate transaction에서 옛 `chat_marks` VIEW·`telegram_messages`·`briefings` 표를 이 TABLE로 옮기고 지운다(chat_id·message_id가 모두 0인 유효 표식만 보존, `ensureNoticeSchema`). 표식은 대화를 지운 뒤에도 남아 삭제 중복 방지의 의미를 유지한다. 출처를 기록하지 않은 과거 턴에는 `delivery`를 소급해 쓰지 않는다. 이 표식을 읽는 알림 쪽은 [[push-notifications]]에 있다.
+- 옛 Task 명령 승인(`run_request` note와 과거 Telegram 전송 기록)을 쓰는 writer·조회·타입은 없다. 승인 note는 지우지 않았고 `telegram_messages` 표는 위 이전에서 사라졌다. 그 기록은 이력으로만 열리며 읽기 전용 판정(`core/store/maestro_status.go`의 `noTaskCommandSQL`)이 연결된 과거 조율자 넘김을 현재 사람 대기에서 뺀다. 비서 승인 transaction은 `assistant_asks.go`가 직접 시작한다 ([[implementer-commands]]). 구현 run의 기대 Git 상태는 run note(`task_git_state`·`task_git_submit`·`task_git_capture`·`task_git_changed`)에 있고 새 표가 없다 ([[task-git-state]]).
 
 ## 읽기 전용과 변경 신호
 

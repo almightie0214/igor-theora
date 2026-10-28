@@ -80,13 +80,13 @@ func switchVerdict(safe bool, err error) string {
 	return "unsafe"
 }
 
-func (r *hostReplace) logCheck(head string, forced bool, projects, verdicts []string, ready bool, err error) {
+func (r *hostReplace) logCheck(head string, projects, verdicts []string, ready bool, err error) {
 	if r.logger == nil {
 		return
 	}
-	r.logger.Info("switch check", "head", head, "forced", forced, "projects", projects, "verdicts", verdicts, "ready", ready, "error", err)
+	r.logger.Info("switch check", "head", head, "projects", projects, "verdicts", verdicts, "ready", ready, "error", err)
 	if ready {
-		r.logger.Info("switch decided", "head", head, "forced", forced, "projects", projects)
+		r.logger.Info("switch decided", "head", head, "projects", projects)
 	}
 }
 

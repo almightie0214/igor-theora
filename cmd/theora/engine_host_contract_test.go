@@ -633,7 +633,7 @@ func hostPendingCandidate(t *testing.T) {
 	for !h.replace.project("").Pending() {
 		hostBuildSignal(t, calls.ticks)
 	}
-	deadline := h.replace.deadline()
+	since := h.replace.since
 	old := h.projects[strings.ToLower(b.Path)]
 	designOK(t, config.SaveProject(projectConfigPath(a.Path), config.Default(a.Path, config.DefaultRoles(a.Path)).Project))
 	hostRegistry(t, a)
@@ -657,8 +657,8 @@ func hostPendingCandidate(t *testing.T) {
 	if data := readFileString(t, h.binary+".new"); data != "b" {
 		t.Fatal("source handoff erased the accepted candidate", data)
 	}
-	if !h.replace.deadline().Equal(deadline) {
-		t.Fatal("source departure changed the switch deadline")
+	if !h.replace.since.Equal(since) {
+		t.Fatal("source departure changed the switch start time")
 	}
 }
 
@@ -749,15 +749,9 @@ func hostPendingAdmission(t *testing.T) {
 		designOK(t, p.engine.Tick(ctx))
 		task, err := p.deps.Store.Task(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
 		designOK(t, err)
-		if task.Attempt != 0 || task.Status == graph.Running {
-			t.Fatal("pending switch admitted an attempt", task)
+		if task.Attempt != 1 || task.Status != graph.Running {
+			t.Fatal("pending switch did not admit an attempt", task)
 		}
-	}
-	h.replace.mu.Lock()
-	h.replace.pending = false
-	h.replace.mu.Unlock()
-	for _, key := range h.order {
-		designOK(t, h.projects[key].engine.Tick(ctx))
 	}
 	hostCall(t, model.calls)
 	hostCall(t, model.calls)

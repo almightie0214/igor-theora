@@ -10,7 +10,7 @@ description: 홈 ~/.theora 디렉터리와 프로젝트 .theora 디렉터리의 
 
 | 위치 | 담는 것 |
 | --- | --- |
-| 홈 `~/.theora/` (`config.HomeDir()`) | 일반 설정 `config/theora.json`, 자격 `config/<provider>-auth*.json`, `telegram.json`, `typesafe-auth.json`, `mcp.json`, 실행 중 즉시 적용하는 `accounts.json`·`credits.json`·`judge.json`, 등록 프로젝트 `projects.json`, UI 주소 `ui-changes.addr`, 언어 `language.json`, 상태 `data/`(parent.state, run.state, accounts.state, 홈 `core.sqlite3`), 계약 사본 `contracts/<digest>/`, 로그 `runtime/` |
+| 홈 `~/.theora/` (`config.HomeDir()`) | 일반 설정 `config/theora.json`, 자격 `config/<provider>-auth*.json`, `typesafe-auth.json`, `mcp.json`, 실행 중 즉시 적용하는 `accounts.json`·`credits.json`·`judge.json`, 기기 알림 구독과 VAPID 키 `config/push.json`, 등록 프로젝트 `projects.json`, UI 주소 `ui-changes.addr`, 언어 `language.json`, 상태 `data/`(parent.state, run.state, accounts.state, 알림 journal·발신 위치 `push.json`, 홈 `core.sqlite3`), 계약 사본 `contracts/<digest>/`, 로그 `runtime/` |
 | 프로젝트 `<project>/.theora/` | `config/theora.json`(**`project` 블록만**), `data/core.sqlite3`, `worktrees/`, `salvage/`, `outputs/`, `lessons/`, `retro/`, `compare/`, 선택 계약 `AGENTS.md`·`roles/` |
 
 프로젝트 `.theora/`는 로컬 운영 자료라 commit하지 않는다. 환경변수로 동작을 바꾸지 않으며 예외는 `THEORA_REBUILD_SKIP`과 `THEORA_BUDGET_FILE`뿐이다 ([[engine-process]], [[gate-and-quality-rules]]).
@@ -23,7 +23,7 @@ description: 홈 ~/.theora 디렉터리와 프로젝트 .theora 디렉터리의 
 
 ## 역할 설정
 
-`roles.implementer|reviewer|maestro|briefer`는 필수이고 `curator|retro|checker|librarian`은 선택(키 생략 시 꺼짐)이다. 값은 object 하나(길이 1) 또는 모델 사슬 배열이며 각 항목의 provider·model·effort는 직접 적어야 하고 기본값이나 부모에서 채우지 않는다. 홈 설정에 roles가 없으면 필수 네 역할은 모두 미설정이며 특정 provider를 요구하지 않는다. 상속은 설정 로드의 `inheritRoles` 하나가 소유하며 **Maestro ← Implementer, Briefer ← Maestro**다. reviewer는 상속하지 않고 생략하면 미설정이다. 모델 창(`context_tokens`)은 역할 항목에 적지 않고 `models.capabilities`의 저장 능력 → provider 카탈로그 → 코드 표 순으로 run 시작·설정 다시 읽기 때 해석한다. 연결된 계정이 없는 provider 항목은 실행 사슬에서 빠진다. 설정 변경 적용 시점은 키마다 다르다. 열린 run은 시작 snapshot으로 끝나고 다음 run부터 새 값을 쓴다 (`core/config/roles.go`, `context.go`, 정본 §11.2, [[roles-and-agent-loop]], [[providers-and-accounts]]).
+`roles.implementer|reviewer|maestro`는 필수이고 `curator|retro|checker|librarian`은 선택(키 생략 시 꺼짐)이다 (`core/config/config.go`의 `Roles`). 값은 object 하나(길이 1) 또는 모델 사슬 배열이며 각 항목의 provider·model·effort는 직접 적어야 하고 기본값이나 부모에서 채우지 않는다. 홈 설정에 roles가 없으면 필수 세 역할은 모두 미설정이며 특정 provider를 요구하지 않는다. 상속은 설정 로드의 `inheritRoles` 하나가 소유하며 **Maestro ← Implementer**다(선택 역할은 키가 있을 때만 켜지며 `optionalRole`이 그때 Maestro 값을 바탕으로 읽는다). reviewer는 상속하지 않고 생략하면 미설정이다. 남아 있는 `roles.briefer`는 다른 모르는 키와 같이 경로를 모아 버리고 역할 검증·상속·저장에 쓰지 않는다(보고자는 설정 역할이 아니다, [[roles-and-agent-loop]]). 옛 `telegram.json`은 읽는 코드가 없다. 모델 창(`context_tokens`)은 역할 항목에 적지 않고 `models.capabilities`의 저장 능력 → provider 카탈로그 → 코드 표 순으로 run 시작·설정 다시 읽기 때 해석한다. 연결된 계정이 없는 provider 항목은 실행 사슬에서 빠진다. 설정 변경 적용 시점은 키마다 다르다. 열린 run은 시작 snapshot으로 끝나고 다음 run부터 새 값을 쓴다 (`core/config/roles.go`, `context.go`, 정본 §11.2, [[roles-and-agent-loop]], [[providers-and-accounts]]).
 
 ## 계약 출처
 

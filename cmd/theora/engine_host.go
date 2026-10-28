@@ -462,7 +462,7 @@ func (h *engineHost) writeStateLocked() error {
 	}
 	h.replace.mu.Lock()
 	if h.replace.pending {
-		fields["rebuild"], err = json.Marshal(map[string]any{"stage": "ready", "head": h.replace.head, "at": h.replace.since, "deadline": h.replace.since.Add(3 * time.Minute)})
+		fields["rebuild"], err = json.Marshal(map[string]any{"stage": "ready", "head": h.replace.head, "at": h.replace.since})
 	}
 	h.replace.mu.Unlock()
 	if err != nil {
@@ -549,61 +549,38 @@ func (h *engineHost) restart() error {
 	return &engine.ErrRestartInto{}
 }
 
-// An expired deadline still needs its first decision if another check crossed it.
-func (h *engineHost) switchDeadline(timer *time.Timer) (<-chan time.Time, bool) {
-	at, checked := h.replace.deadlineState()
-	if at.IsZero() {
-		return nil, false
-	}
-	if delay := at.Sub(h.clock.Now()); delay > 0 {
-		timer.Reset(delay)
-		return timer.C, false
-	}
-	return nil, !checked
-}
-
 func (h *engineHost) Run(ctx context.Context) (err error) {
 	defer func() { err = h.shutdown(err) }()
 	if err := h.refresh(ctx); err != nil {
 		return err
 	}
 	h.startupGoal(ctx)
-	timer := time.NewTimer(time.Hour)
-	defer timer.Stop()
 	for {
-		deadline, due := h.switchDeadline(timer)
 		if err := ctx.Err(); err != nil {
 			h.checkShutdownSignal()
 			return err
 		}
-		if !due {
-			select {
-			case <-ctx.Done():
-				h.checkShutdownSignal()
-				return ctx.Err()
-			case <-h.wake:
-				if err := h.handleWake(ctx); err != nil {
-					h.logger.Warn("refresh engine projects", "error", err)
-				}
-			case reply := <-h.judgeReads:
-				h.answerJudge(ctx, reply)
-			case <-h.notice:
-				h.collect()
-				if err := h.update(ctx, false); err != nil {
-					h.logger.Warn("refresh engine projects", "error", err)
-				}
-			case <-deadline:
+		select {
+		case <-ctx.Done():
+			h.checkShutdownSignal()
+			return ctx.Err()
+		case <-h.wake:
+			if err := h.handleWake(ctx); err != nil {
+				h.logger.Warn("refresh engine projects", "error", err)
 			}
-			timer.Stop()
+		case reply := <-h.judgeReads:
+			h.answerJudge(ctx, reply)
+		case <-h.notice:
+			h.collect()
+			if err := h.update(ctx, false); err != nil {
+				h.logger.Warn("refresh engine projects", "error", err)
+			}
 		}
 		ready, err := h.replace.decide(ctx, h.switchProjects())
 		if err != nil {
 			h.logger.Warn("engine switch check", "error", err)
 		}
 		if ready {
-			if !h.clock.Now().Before(h.replace.deadline()) {
-				h.logger.Warn("rebuild wait cap reached; switching")
-			}
 			return h.restart()
 		}
 	}

@@ -30,6 +30,9 @@ func (g waitingGate) Run(ctx context.Context, path string, commands [][]string, 
 func awaitHeld(f *fixture, id, stage string) {
 	for {
 		j := f.e.active[taskKey{"g1", id}]
+		if j == nil {
+			f.t.Fatalf("attempt %s did not start before waiting for %s", id, stage)
+		}
 		j.mu.Lock()
 		held := j.held && j.last.stage == stage
 		j.mu.Unlock()
@@ -50,24 +53,39 @@ func awaitAttempt(f *fixture, j *job) {
 	}
 }
 
-func caseRebuildPendingCap(t *testing.T) {
+func caseRebuildPendingWait(t *testing.T) {
 	t.Parallel()
-	f, finish := newWaitingBuild(t, nil)
+	f := newFixture(t, oneTask(), nil)
+	entered, finish := make(chan struct{}), make(chan struct{})
+	f.deps.Git = cacheGit{f.git, func(ctx context.Context) {
+		close(entered)
+		select {
+		case <-finish:
+		case <-ctx.Done():
+		}
+	}}
+	enableBuild(f)
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	commitBuildFile(f, "core/change.go", "new binary\n")
+	f.tick()
+	awaitBuild(f, f.e.building)
+	f.tick()
 	f.clock.advance(3*time.Minute - time.Nanosecond)
 	f.tick()
 	f.clock.advance(time.Nanosecond)
 	f.tick()
-	if gateRun := runsAt(f.runs("t1"), "gate")[0]; gateRun.Status != "running" {
-		t.Fatal(gateRun)
+	if capture := runsAt(f.runs("t1"), "capture"); len(capture) != 1 || capture[0].Status != "running" || len(runsAt(f.runs("t1"), "gate")) != 0 {
+		t.Fatal("preexisting capture was interrupted", f.runs("t1"))
 	}
 	close(finish)
 	awaitHeld(f, "t1", "merge")
 	switchBuild(t, f)
-	gateRun := runsAt(f.runs("t1"), "gate")[0]
-	if gateRun.Status != "succeeded" {
-		t.Fatal(gateRun)
+	for _, stage := range []string{"capture", "gate", "review"} {
+		if runs := runsAt(f.runs("t1"), stage); len(runs) != 1 || runs[0].Status != "succeeded" {
+			t.Fatal("preexisting capture did not continue through gate and review", stage, runs)
+		}
 	}
-	requireText(t, f.log.String(), `"level":"WARN"`, "rebuild wait cap reached")
 }
 
 type waitingGate struct {
@@ -117,40 +135,12 @@ func switchBuild(t *testing.T, f *fixture) *ErrRestartInto {
 
 func caseRebuildPendingCandidate(t *testing.T) {
 	t.Parallel()
-	f, finishGate := newWaitingBuild(t, nil)
-	headA := f.e.switching.head
-	f.clock.advance(rebuildWaitCap)
-	f.tick()
-	entered, finish := make(chan struct{}), make(chan struct{})
-	f.e.deps.BuildCommand = func(ctx context.Context, _ string, argv []string, _ gate.Options) (gate.CommandResult, error) {
-		if err := os.WriteFile(argv[3], []byte("partial B"), 0700); err != nil {
-			return gate.CommandResult{}, err
-		}
-		close(entered)
-		select {
-		case <-finish:
-		case <-ctx.Done():
-		}
-		return gate.CommandResult{ExitCode: 1}, nil
+	for _, outcome := range []string{"success", "failure"} {
+		t.Run(outcome, func(t *testing.T) {
+			t.Parallel()
+			checkRebuildNextBuild(t, outcome)
+		})
 	}
-	commitBuildFile(f, "core/change.go", "candidate B\n")
-	f.tick()
-	awaitSignal(t, f.waitCtx, entered)
-	if body, err := os.ReadFile(f.deps.BinaryPath + ".new"); err != nil || string(body) != headA {
-		t.Fatalf("building B changed A: %q %v", body, err)
-	}
-	close(finish)
-	awaitBuild(f, f.e.building)
-	f.tick()
-	if body, err := os.ReadFile(f.deps.BinaryPath + ".new"); err != nil || string(body) != headA || f.e.switching.head != headA {
-		t.Fatalf("failed B changed A: %q %v, switching %s", body, err, f.e.switching.head)
-	}
-	if _, err := os.Stat(f.deps.BinaryPath + ".build"); !os.IsNotExist(err) {
-		t.Fatalf("failed B left build output: %v", err)
-	}
-	close(finishGate)
-	awaitHeld(f, "t1", "merge")
-	switchBuild(t, f)
 }
 
 func enableBuild(f *fixture) {
@@ -168,8 +158,8 @@ func enableBuild(f *fixture) {
 
 func rebuildStageInputs() []contractInput {
 	return []contractInput{
-		{"RebuildCapKeepsStages", caseRebuildCapKeepsStages},
-		{"RebuildCapWithWorkers", caseRebuildCapWithWorkers},
+		{"RebuildWaitKeepsStages", caseRebuildWaitKeepsStages},
+		{"RebuildWaitWithWorkers", caseRebuildWaitWithWorkers},
 		{"RebuildHoldsFinishedImplement", caseRebuildHoldsFinishedImplement},
 		{"RebuildHoldsConflictCommit", caseRebuildHoldsConflictCommit},
 		{"RebuildMergeAfterLock", caseRebuildMergeAfterLock},
@@ -209,7 +199,7 @@ func (g *stageHoldGate) Run(ctx context.Context, path string, commands [][]strin
 	return scriptGate{}.Run(ctx, path, commands, opts)
 }
 
-func caseRebuildCapKeepsStages(t *testing.T) {
+func caseRebuildWaitKeepsStages(t *testing.T) {
 	t.Parallel()
 	tasks := []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}, {ID: "t3", Touches: []string{"t3.txt"}}}
 	f := newFixture(t, tasks, nil)
@@ -234,7 +224,7 @@ func caseRebuildCapKeepsStages(t *testing.T) {
 	f.tick()
 	awaitBuild(f, f.e.building)
 	f.tick()
-	f.clock.advance(rebuildWaitCap)
+	f.clock.advance(4 * time.Minute)
 	f.tick()
 	assertRunningStages(t, f)
 	close(g.candidateRelease)
@@ -263,30 +253,52 @@ func assertRunningStages(t *testing.T, f *fixture) {
 	}
 }
 
-func caseRebuildCapWithWorkers(t *testing.T) {
+func caseRebuildWaitWithWorkers(t *testing.T) {
 	t.Parallel()
 	f, finishGate := newWaitingBuild(t, nil)
 	close(finishGate)
 	awaitHeld(f, "t1", "merge")
 	buildCtx, cancelBuild := context.WithCancel(f.ctx)
-	building := &buildJob{cancel: cancelBuild, done: make(chan buildOutcome, 1)}
-	go func() { <-buildCtx.Done(); building.done <- buildOutcome{err: buildCtx.Err()} }()
+	building := &buildJob{head: f.e.switching.head, cancel: cancelBuild, done: make(chan buildOutcome, 1)}
 	readCtx, cancelRead := context.WithCancel(f.ctx)
 	reading := &backgroundJob{cancel: cancelRead, done: make(chan error, 1)}
-	go func() { <-readCtx.Done(); reading.done <- nil }()
+	finishBuild, finishRead := make(chan struct{}), make(chan struct{})
+	go func() {
+		select {
+		case <-finishBuild:
+		case <-buildCtx.Done():
+		}
+		building.done <- buildOutcome{}
+	}()
+	go func() {
+		select {
+		case <-finishRead:
+		case <-readCtx.Done():
+		}
+		reading.done <- nil
+	}()
 	f.e.building, f.e.check = building, reading
+	f.clock.advance(4 * time.Minute)
+	f.tick()
 	f.e.LockSwitch()
-	ordinary, ordinaryErr := f.e.CanSwitch(f.ctx, false)
-	forced, forcedErr := f.e.CanSwitch(f.ctx, true)
+	safe, err := f.e.CanSwitch(f.ctx)
 	f.e.UnlockSwitch()
-	if ordinaryErr != nil || forcedErr != nil || ordinary || !forced {
-		t.Fatalf("worker verdicts: normal=%t/%v forced=%t/%v", ordinary, ordinaryErr, forced, forcedErr)
+	if err != nil || safe || buildCtx.Err() != nil || readCtx.Err() != nil {
+		t.Fatalf("unfinished workers must keep waiting: safe=%t err=%v build=%v read=%v", safe, err, buildCtx.Err(), readCtx.Err())
 	}
-	f.clock.advance(rebuildWaitCap)
+	close(finishBuild)
+	awaitBuild(f, building)
+	f.e.LockSwitch()
+	safe, err = f.e.CanSwitch(f.ctx)
+	f.e.UnlockSwitch()
+	if err != nil || safe {
+		t.Fatalf("reader must still block after build completes: %t %v", safe, err)
+	}
+	close(finishRead)
+	if err := waitBackground(f.waitCtx, reading); err != nil {
+		t.Fatal(err)
+	}
 	switchBuild(t, f)
-	if buildCtx.Err() == nil || readCtx.Err() == nil {
-		t.Fatal("forced switch did not stop remaining build and reader")
-	}
 }
 
 func caseRebuildHoldsFinishedImplement(t *testing.T) {
@@ -374,7 +386,7 @@ func checkConflictHeld(t *testing.T, f *fixture) {
 		}
 	}
 	f.e.LockSwitch()
-	safe, err := f.e.CanSwitch(f.ctx, false)
+	safe, err := f.e.CanSwitch(f.ctx)
 	if safe && err == nil {
 		f.e.CancelSwitch()
 	}
