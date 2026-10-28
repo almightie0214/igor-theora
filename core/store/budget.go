@@ -28,6 +28,17 @@ func (s *Store) GrantBudget(ctx context.Context, ref graph.TaskRef, reason, by s
 	if err != nil {
 		return err
 	}
+	if err := grantBudget(ctx, tx, task, reason, by); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func grantBudget(ctx context.Context, tx *sql.Tx, task graph.Task, reason, by string) error {
+	if strings.TrimSpace(reason) == "" {
+		return errors.New("budget grant reason must not be empty")
+	}
+	ref := graph.TaskRef{GoalID: task.GoalID, ID: task.ID}
 	tr, err := graph.Next(task, graph.Event{Kind: graph.BudgetGrant})
 	if err != nil {
 		return err
@@ -47,8 +58,5 @@ func (s *Store) GrantBudget(ctx context.Context, ref graph.TaskRef, reason, by s
 	if err := appendNote(ctx, tx, runID, map[string]any{"budget_grant": map[string]string{"by": by, "reason": reason}}, now); err != nil {
 		return err
 	}
-	if err := applyTransition(ctx, tx, task, tr, now); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return applyTransition(ctx, tx, task, tr, now)
 }

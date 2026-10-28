@@ -21,10 +21,25 @@ func TaskHandoverWaiting(ctx context.Context, s *store.Store, task graph.Task, r
 	if err != nil {
 		return false, err
 	}
+	active, err := s.TaskInputsActive(ctx)
+	if err != nil {
+		return false, err
+	}
+	if active {
+		input, err := s.BlockedTaskInput(ctx, ref(task), MaestroBlockingRun(runs).ID)
+		return input == nil, err
+	}
 	return messageMaestro(task, runs, messages) == nil, nil
 }
 
 func (e *Engine) maestroTarget(ctx context.Context, task graph.Task, runs []store.Run) (*maestroCandidate, error) {
+	active, err := e.deps.Store.TaskInputsActive(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if active {
+		return e.blockedInputTarget(ctx, task, runs)
+	}
 	messages, err := e.deps.Store.OperatorMessages(ctx, ref(task))
 	if err != nil {
 		return nil, err
@@ -38,9 +53,15 @@ func (e *Engine) maestroTarget(ctx context.Context, task graph.Task, runs []stor
 			return nil, err
 		}
 	}
-	if c = automaticMaestro(task, runs); c == nil {
+	return e.automaticMaestroTarget(ctx, task, runs)
+}
+
+func (e *Engine) automaticMaestroTarget(ctx context.Context, task graph.Task, runs []store.Run) (*maestroCandidate, error) {
+	c := automaticMaestro(task, runs)
+	if c == nil {
 		return nil, nil
 	}
+	var err error
 	if c.counted, err = e.deps.Store.CountAutomaticMaestroRuns(ctx, ref(task)); err != nil {
 		return nil, err
 	}
@@ -93,7 +114,7 @@ func messageMaestro(task graph.Task, runs []store.Run, messages []store.Event) *
 		if run.Status == "succeeded" {
 			return nil
 		}
-		if run.Failure != "" && run.Failure != graph.ProviderUnavailable && run.Failure != graph.ProviderRejected && run.Failure != graph.Interrupted {
+		if maestroFailureCounted(run) {
 			c.counted++
 		}
 	}

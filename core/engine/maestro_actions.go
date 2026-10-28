@@ -10,9 +10,10 @@ import (
 )
 
 type maestroActions struct {
-	ctx    context.Context
-	engine *Engine
-	task   graph.TaskRef
+	ctx            context.Context
+	engine         *Engine
+	task           graph.TaskRef
+	runID, inputID int64
 }
 
 var _ agent.Actions = maestroActions{}
@@ -36,10 +37,16 @@ func (a maestroActions) Answer(text string) error {
 }
 
 func (a maestroActions) GrantBudget(reason string) error {
+	if a.inputID != 0 {
+		return a.blockedAction("grant_budget", reason, nil)
+	}
 	return a.apply(func() error { return a.engine.deps.Store.GrantBudget(a.ctx, a.task, reason, "maestro") })
 }
 
 func (a maestroActions) Retry(reason string) error {
+	if a.inputID != 0 {
+		return a.blockedAction("retry", reason, nil)
+	}
 	return a.apply(func() error {
 		count, err := a.engine.deps.Store.CountMaestroRetries(a.ctx, a.task)
 		if err != nil {
@@ -53,6 +60,9 @@ func (a maestroActions) Retry(reason string) error {
 }
 
 func (a maestroActions) CloseGoal(reason string) error {
+	if a.inputID != 0 {
+		return a.blockedAction("close_goal", reason, nil)
+	}
 	return a.apply(func() error {
 		_, err := a.engine.deps.Store.CloseGoal(a.ctx, a.task.GoalID, reason, "maestro")
 		return err
@@ -63,6 +73,9 @@ func (a maestroActions) AddGoal(data []byte) error {
 	goal, tasks, edges, err := graph.ParseGoalSpec(data)
 	if err != nil {
 		return a.goalSpecError(data, err)
+	}
+	if a.inputID != 0 {
+		return a.blockedAction("add_goal", "", data)
 	}
 	return a.apply(func() error { return a.engine.deps.Store.AddGoal(a.ctx, goal, tasks, edges) })
 }
@@ -90,6 +103,9 @@ func (a maestroActions) UpdateGoal(data []byte) error {
 	}
 	if patch.ID != a.task.GoalID {
 		return fmt.Errorf("update_goal must target this Task's Goal %q", a.task.GoalID)
+	}
+	if a.inputID != 0 {
+		return a.blockedAction("update_goal", "", data)
 	}
 	return a.apply(func() error {
 		_, err := a.engine.deps.Store.UpdateGoal(a.ctx, data, "maestro")
