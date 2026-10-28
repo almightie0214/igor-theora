@@ -5,7 +5,45 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"time"
 )
+
+type ModelCycleNotice struct {
+	Key       string
+	GoalID    string
+	TaskID    string
+	TaskSeq   int
+	TaskTitle string
+	SourceRun int64
+	At        time.Time
+}
+
+// The event sequence, not mutable Task metadata, identifies the first cycle.
+func (s *Store) ModelCycleNotices(ctx context.Context) ([]ModelCycleNotice, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT e.seq,r.goal_id,r.task_id,t.seq,t.title,e.run_id,e.at
+ FROM events e JOIN runs r ON r.id=e.run_id JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id
+ WHERE e.kind='note' AND CASE WHEN json_valid(e.payload) THEN json_type(e.payload,'$.model_cycle')='object' ELSE 0 END
+ ORDER BY e.seq`)
+	if err != nil {
+		return nil, fmt.Errorf("query model cycle notices: %w", err)
+	}
+	defer rows.Close()
+	var notices []ModelCycleNotice
+	for rows.Next() {
+		var n ModelCycleNotice
+		var seq int64
+		var at string
+		if err := rows.Scan(&seq, &n.GoalID, &n.TaskID, &n.TaskSeq, &n.TaskTitle, &n.SourceRun, &at); err != nil {
+			return nil, fmt.Errorf("read model cycle notice: %w", err)
+		}
+		if n.At, err = time.Parse(time.RFC3339, at); err != nil {
+			return nil, fmt.Errorf("read model cycle notice time: %w", err)
+		}
+		n.Key = fmt.Sprintf("model-cycle:%d", seq)
+		notices = append(notices, n)
+	}
+	return notices, rows.Err()
+}
 
 type DesignNotice struct {
 	Key    string
