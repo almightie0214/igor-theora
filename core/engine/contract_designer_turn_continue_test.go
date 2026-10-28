@@ -91,7 +91,7 @@ func checkDesignInheritedReads(t *testing.T, mode string) {
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, old.ID, run, "older answer", store.DesignTurnMeta{}, f.clock.Now()))
 	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", store.Usage{}, f.clock.Now()))
 	checkpoint := `{"notes":["kept checkpoint"]}`
-	designOK(t, f.db.CompactDesignChat(f.ctx, old.ChatID, checkpoint, nil, false, f.clock.Now()))
+	designOK(t, f.db.CompactDesignChat(f.ctx, old.ChatID, checkpoint, nil, false, 0, f.clock.Now()))
 	first := queueDesign(t, f, old.ChatID, "read once")
 	path := filepath.Join(f.dir, "read.txt")
 	f.write("read.txt", "A\n")
@@ -265,7 +265,7 @@ func applyDesignBoundary(t *testing.T, f *fixture, first store.DesignTurn, mode 
 	case "reset":
 		designOK(t, f.db.ResetDesignChat(f.ctx, first.ChatID, f.clock.Now()))
 	case "checkpoint":
-		designOK(t, f.db.CompactDesignChat(f.ctx, first.ChatID, `{"notes":["changed"]}`, nil, false, f.clock.Now()))
+		designOK(t, f.db.CompactDesignChat(f.ctx, first.ChatID, `{"notes":["changed"]}`, nil, false, 0, f.clock.Now()))
 	}
 }
 
@@ -416,7 +416,7 @@ func checkDesignReviewCarry(t *testing.T, verdict string) {
 		t.Fatal(chain)
 	}
 	// A marker on an intervening review is enough to invalidate the entire carried chain.
-	designOK(t, f.db.CompactDesignChat(f.ctx, first.ChatID, "", []int64{review.ID}, false, f.clock.Now()))
+	designOK(t, f.db.CompactDesignChat(f.ctx, first.ChatID, "", []int64{review.ID}, false, 0, f.clock.Now()))
 	third := queueDesign(t, f, first.ChatID, "after review folded")
 	f.tick()
 	finishDesigner(t, f)
@@ -532,7 +532,7 @@ func checkDesignPacketReset(t *testing.T) {
 			f := newDesignFixture(t, nil)
 			first := queueDesign(t, f, 0, "first")
 			checkpoint := `{"notes":["original checkpoint"]}`
-			designOK(t, f.db.CompactDesignChat(f.ctx, first.ChatID, checkpoint, nil, false, f.clock.Now()))
+			designOK(t, f.db.CompactDesignChat(f.ctx, first.ChatID, checkpoint, nil, false, 0, f.clock.Now()))
 			f.write(".theora/assistant/memory/MEMORY.md", "- [Topic](topic.md) — topic\n")
 			f.write(".theora/assistant/memory/topic.md", "topic")
 			changed := false
@@ -543,7 +543,7 @@ func checkDesignPacketReset(t *testing.T) {
 					if mode == "reset" {
 						err = f.db.ResetDesignChat(f.ctx, first.ChatID, f.clock.Now())
 					} else {
-						err = f.db.CompactDesignChat(f.ctx, first.ChatID, `{"notes":["new checkpoint"]}`, nil, false, f.clock.Now())
+						err = f.db.CompactDesignChat(f.ctx, first.ChatID, `{"notes":["new checkpoint"]}`, nil, false, 1, f.clock.Now())
 					}
 					if err != nil {
 						t.Error(err)

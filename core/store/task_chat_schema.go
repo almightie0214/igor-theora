@@ -15,6 +15,7 @@ func ensureTaskChatSchema(ctx context.Context, tx *sql.Tx) error {
 	for _, column := range []struct{ table, name, definition string }{
 		{"design_chats", "task_goal_id", "TEXT NOT NULL DEFAULT ''"},
 		{"design_chats", "task_id", "TEXT NOT NULL DEFAULT ''"},
+		{"design_chats", "context_version", "INTEGER NOT NULL DEFAULT 0"},
 		{"design_turns", "task_question_seq", "INTEGER REFERENCES events(seq)"},
 	} {
 		var found bool

@@ -52,7 +52,10 @@ func (e *Engine) designMessage(ctx context.Context, runID int64, turn store.Desi
 		return "", nil, err
 	}
 	var out strings.Builder
-	history := assistantContextTurns(designTurns(turns), turn.ID)
+	history, err := e.taskChatContext(ctx, runID, spec.Assistant, designTurns(turns), turn.ID)
+	if err != nil {
+		return "", nil, err
+	}
 	files = designHistoryFiles(files, history, turn.ID)
 	heading := "#"
 	if continuing {
@@ -107,7 +110,7 @@ func writeDesignContext(out *strings.Builder, chat store.DesignChat, history []s
 		history = designUncarried(history, chain.Turns)
 		if len(history) > 0 {
 			out.WriteString("\n## 그 사이 대화\n")
-			out.WriteString(assistantConversation(history, current, name))
+			out.WriteString(assistantConversation(history, current, name, chat))
 		}
 	} else {
 		fmt.Fprintf(out, "# Chat\n%d — %s\n", chat.ID, chat.Title)
@@ -115,8 +118,9 @@ func writeDesignContext(out *strings.Builder, chat store.DesignChat, history []s
 			return err
 		}
 		chain.Checkpoint = designCheckpointHash(chat.Checkpoint)
+		chain.ContextVersion = chat.ContextVersion
 		out.WriteString("\n# Conversation\n")
-		out.WriteString(assistantConversation(history, current, name))
+		out.WriteString(assistantConversation(history, current, name, chat))
 	}
 	for _, row := range history {
 		chain.Turns = append(chain.Turns, row.ID)
