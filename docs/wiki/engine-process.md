@@ -12,6 +12,7 @@ description: 감독 부모와 엔진 자식, 홈 단일 엔진 호스트, wake, 
 - **자식**이 호스트 하나를 만들어 등록 프로젝트마다 `engine.Engine`을 들인다 (`cmd/theora/engine_host.go`, `engine_host_slots.go`). Store·Git·gate·worktree·병합은 프로젝트 엔진이, provider·계정 상태·설정 판본·동시 Task 한도·바이너리 교체는 호스트가 소유한다.
 - **UI**(`theora ui`, 기본 `127.0.0.1:7470`)는 엔진과 별개 프로세스라 엔진이 꺼져도 조회·설정이 된다 ([[console-ui]]). 기기 푸시 알림의 사건 감시와 발신도 이 UI 프로세스가 소유해 엔진이 꺼져도 계속된다 (`cmd/theora/ui_lifecycle.go`의 `serveConsoleControl`이 `watchNotices`를 띄우고 UI 종료 때 합류한다, [[push-notifications]]).
 - 소유권은 OS 파일 잠금이 정한다. 부모는 `parent.lock`, 자식은 `engine.lock`을 `codex.TryLockFile`로 기다리지 않고 얻는다. pid나 파일 존재로 배타 소유를 판정하지 않는다.
+- 엔진 초기화(`Engine.Reset` → `resetTasks`, `core/engine/reset.go`)는 실행 중이던 Task를 재진입시키거나 `graph.Reset`으로 되돌리고 통합 브랜치를 준비할 뿐 `run_control.task_inputs_active`를 켜지 않는다. 재시작·재빌드로 검증되지 않은 Task 입력이 저절로 활성화되지 않게 한 경계이며 `TestRestart`의 `TaskInputsStayPrepared`가 지킨다 ([[storage-sqlite]]의 "Task 입력 준비 비트", `docs/core/design/15-engine.md` §15.2).
 - 냉기동은 사람이 켠 부모가 표시를 넘긴 첫 자식에서만 실행 선택·자동시작을 비우고 generation을 올린다. 호스트의 `resetColdStart`가 프로젝트마다 `.theora/data/execution-control.lock`을 잡고 `writeChildControl` → `Store.ResetExecution` 한 번을 하며, `--start`이면 이어서 프로젝트 전체 시작을 선택한다(`writeExecutionColdStart`). 자동 교체와 실패 재시도는 선택을 그대로 둔다. DB가 어떤 판본이든 같은 길이며 실행 계약 번호 판정·활성화·백업·공유 UI 확인은 없다 (`cmd/theora/child_start.go`, `engine_host.go`). 자세한 이유는 [[exec-control-selection]].
 
 ## 자식 종료 코드
