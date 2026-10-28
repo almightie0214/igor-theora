@@ -761,6 +761,11 @@ func testDesignSendFiles(t *testing.T) {
 
 func testDesignSendModels(t *testing.T) {
 	testHome(t)
+	_, s, c, h := writeConsole(t)
+	c.models = func(context.Context, string, string) (consoleModelList, error) {
+		t.Error("send queried provider")
+		return consoleModelList{}, nil
+	}
 	entry := func(window int) string {
 		return fmt.Sprintf(`{"provider":"codex","model":"chosen","effort":"high","context_tokens":%d}`, window)
 	}
@@ -777,12 +782,9 @@ func testDesignSendModels(t *testing.T) {
 		{"invalid effort", `{}`, "chosen", "invalid", 345678, 0, 400},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, s, c, h := writeConsole(t)
 			writeTestFile(t, settingsFileIn("theora.json"), fmt.Sprintf(`{"roles":%s,"models":{"shown":["codex:chosen","codex:gpt-6.1-sol"],"capabilities":{"codex:chosen":{"context_tokens":%d,"reasoning_efforts":["low","medium","high","xhigh"]}}}}`, tc.roles, tc.catalog))
-			c.models = func(context.Context, string, string) (consoleModelList, error) {
-				t.Error("send queried provider")
-				return consoleModelList{}, nil
-			}
+			before, err := s.DesignChats(t.Context())
+			designOK(t, err)
 			body, err := json.Marshal(map[string]any{"text": "model test", "model": map[string]string{"provider": "codex", "model": tc.model, "effort": tc.effort}})
 			designOK(t, err)
 			r := consolePost(h, "/design/send", string(body))
@@ -792,8 +794,8 @@ func testDesignSendModels(t *testing.T) {
 					designStatus(t, r, 400, "이 모델의 컨텍스트 창을 모릅니다. 설정에서 컨텍스트 창을 적으세요")
 				}
 				chats, err := s.DesignChats(context.Background())
-				if err != nil || len(chats) != 0 {
-					t.Fatal(chats, err)
+				if err != nil || !reflect.DeepEqual(chats, before) {
+					t.Fatal("rejected model changed chats", chats, before, err)
 				}
 				return
 			}
@@ -813,7 +815,6 @@ func testDesignSendModels(t *testing.T) {
 			}
 		})
 	}
-	_, _, _, h := writeConsole(t)
 	writeTestFile(t, settingsFileIn("theora.json"), `{"models":{"shown":["codex:gpt-6.1-sol","xai:grok-4.7","claude:claude-opus-5"],"capabilities":{"xai:grok-4.7":{"reasoning_efforts":["low","high"]},"claude:claude-opus-5":{"reasoning_efforts":["low","high"]}}}}`)
 	for _, model := range []string{`{"provider":"codex","model":"gpt-6.1-sol","effort":"high","context_tokens":1}`, `{"provider":"xai","model":"grok-4.7","effort":"medium"}`, `{"provider":"claude","model":"claude-opus-5","effort":"xhigh"}`, `{"provider":"bad","model":"m","effort":"high"}`} {
 		designStatus(t, consolePost(h, "/design/send", `{"text":"no","model":`+model+`}`), 400, "")
