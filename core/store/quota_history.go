@@ -36,10 +36,10 @@ func appendQuotaObservation(ctx context.Context, tx *sql.Tx, account, kind strin
 	return err
 }
 
-// Zero time bounds are unbounded; an empty account selects all accounts.
-func (s *Store) QuotaHistory(ctx context.Context, account string, from, to time.Time) (result QuotaHistory, err error) {
+// Nil time bounds are unbounded; an empty account selects all accounts.
+func (s *Store) QuotaHistory(ctx context.Context, account string, from, to *time.Time) (result QuotaHistory, err error) {
 	result.Observations = []QuotaObservation{}
-	if !from.IsZero() && !to.IsZero() && !from.Before(to) {
+	if from != nil && to != nil && !from.Before(*to) {
 		return result, fmt.Errorf("quota history: from must be before to")
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -66,13 +66,13 @@ func (s *Store) QuotaHistory(ctx context.Context, account string, from, to time.
 	}
 	query := `SELECT seq,account_key,at,kind,windows,plan,credits,credit_state,error FROM quota_observations WHERE (?='' OR account_key=?)`
 	args := []any{account, account}
-	if !from.IsZero() {
+	if from != nil {
 		query += " AND at>=?"
-		args = append(args, quotaHistoryBound(from))
+		args = append(args, quotaHistoryBound(*from))
 	}
-	if !to.IsZero() {
+	if to != nil {
 		query += " AND at<?"
-		args = append(args, quotaHistoryBound(to))
+		args = append(args, quotaHistoryBound(*to))
 	}
 	rows, err := tx.QueryContext(ctx, query+" ORDER BY at,seq", args...)
 	if err != nil {

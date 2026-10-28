@@ -12,7 +12,7 @@ import (
 // An absent filter selects all; an empty list selects none; nil selects unrecorded.
 type UsageRollupQuery struct {
 	Source     string
-	From, To   time.Time
+	From, To   *time.Time
 	Through    *int64
 	Filters    map[string][]*string
 	By, Bucket string
