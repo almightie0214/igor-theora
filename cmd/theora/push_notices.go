@@ -24,7 +24,11 @@ func pushProjectNotices(ctx context.Context, s *store.Store, source consoleProje
 		link := fmt.Sprintf("/design/%d?project=%s", row.ChatID, url.QueryEscape(source.ID))
 		notices = append(notices, pushNotice{Key: row.Key, Project: source.ID, Title: designListPreview(row.Title), Body: designListPreview(row.Text), URL: link})
 	}
-	return notices, nil
+	cycles, err := pushCycleNotices(ctx, s, source)
+	if err != nil {
+		return nil, err
+	}
+	return append(notices, cycles...), nil
 }
 
 func pushSystemNotices(row consoleRow) []pushNotice {
