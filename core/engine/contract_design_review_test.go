@@ -168,8 +168,9 @@ func checkDesignReviewRequest(t *testing.T, req codex.Request) {
 }
 
 func checkReviewPacket(t *testing.T, packet string) {
+	checkReviewWidth(t, packet, 1, "width: tasks 1 chain 1 start 1 review-deps 0")
 	last := -1
-	for _, heading := range []string{"# Design review\n", "# Design\n", "# Goal card\n", "# Open tasks\n", "# User messages\n", "# Designer reply\n"} {
+	for _, heading := range []string{"# Design review\n", "# Graph width\n", "# Design\n", "# Goal card\n", "# Open tasks\n", "# User messages\n", "# Designer reply\n"} {
 		at := strings.Index(packet, heading)
 		if at <= last {
 			t.Fatalf("heading %q missing or out of order: %s", heading, packet)
@@ -199,6 +200,15 @@ func checkReviewPacket(t *testing.T, packet string) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(card), &fields); err != nil || fields["design"] != nil || string(fields["id"]) != `"draft"` {
 		t.Fatal(card, err)
+	}
+}
+
+func checkReviewWidth(t *testing.T, packet string, revision int64, line string) {
+	_, section, _ := strings.Cut(packet, "# Graph width\n")
+	section, _, _ = strings.Cut(section, "\n# Design\n")
+	want := fmt.Sprintf("Goal draft, 초안 r%d (엔진 계산)\n%s\n", revision, line)
+	if section != want {
+		t.Errorf("graph width section = %q, want %q", section, want)
 	}
 }
 
@@ -332,9 +342,11 @@ func caseDesignReviewStopsAtPass(t *testing.T) {
 	}
 	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
+			checkReviewWidth(t, req.Items[0].Text, 1, "width: tasks 1 chain 1 start 1 review-deps 0")
 			return designReviewResponse(), nil
 		}
-		requireText(t, req.Items[0].Text, "초안 r2", "# Prior findings", "revised design")
+		checkReviewWidth(t, req.Items[0].Text, 2, "warning: width: tasks 3 chain 3 start 1 review-deps 0")
+		requireText(t, req.Items[0].Text, "초안 r2", "# Prior findings", "revised design\nwidth: tasks 3 chain 1 start 3 review-deps 0")
 		return response(toolCall("submit_review", agent.Review{Verdict: "pass", Summary: "Verified diff", Findings: []agent.Finding{}, Prior: []agent.PriorFinding{
 			{Finding: 1, Resolved: true, Reason: "결과 수정"},
 			{Finding: 2, Resolved: true, Reason: "설명 추가"},
@@ -352,7 +364,11 @@ func caseDesignReviewStopsAtPass(t *testing.T) {
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		requireText(t, req.Items[0].Text, "반영한 판본은 draft_action review으로 다시 제안한다.")
 		if n == 0 {
-			return response(toolCall("save_draft", map[string]any{"design": "revised design", "goal": draftGoal("draft")})), nil
+			card := draftGoal("draft")
+			card["tasks"] = append(card["tasks"].([]any),
+				map[string]any{"id": "second", "title": "선행을 쓴다", "spec": "build 계약을 쓴다", "deps": []string{"build"}, "touches": []string{"second.go"}},
+				map[string]any{"id": "third", "title": "후속을 쓴다", "spec": "second 계약을 쓴다", "deps": []string{"second"}, "touches": []string{"third.go"}})
+			return response(toolCall("save_draft", map[string]any{"design": "revised design\nwidth: tasks 3 chain 1 start 3 review-deps 0", "goal": card})), nil
 		}
 		return response(toolCall("reply", map[string]any{"text": "지적 1, 2를 고쳤습니다.", "draft_action": &agent.DraftAction{Action: "review", Goal: "draft", Revision: 2}})), nil
 	})

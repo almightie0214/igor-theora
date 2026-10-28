@@ -212,7 +212,7 @@ func (e *Engine) designReviewRounds(ctx context.Context, turns []store.DesignTur
 }
 
 func (e *Engine) designReviewPacket(ctx context.Context, a *attemptState, chat store.DesignChat, turns []store.DesignTurn, deliveries []store.DesignDelivery, request store.DesignTurn, prior []agent.Finding) (string, error) {
-	goal, tasks, _, err := graph.ParseGoalSpec(chat.Draft)
+	goal, tasks, edges, err := graph.ParseGoalSpec(chat.Draft)
 	if err != nil {
 		return "", err
 	}
@@ -225,8 +225,13 @@ func (e *Engine) designReviewPacket(ctx context.Context, a *attemptState, chat s
 	if err != nil {
 		return "", err
 	}
+	width := graph.GraphWidth(goal.ID, tasks, edges)
+	widthLine := width.String()
+	if width.Warn() {
+		widthLine = "warning: " + widthLine
+	}
 	var out strings.Builder
-	fmt.Fprintf(&out, "# Design review\nREVIEW-PROTOCOL 0절의 설계 리뷰다. diff는 없다. 아래 판본만 판정한다.\nchat %d, Goal %s, 초안 r%d, main %.12s\n지금: %s\n\n# Design\n%s\n\n# Goal card\n%s\n\n# Open tasks\n", chat.ID, chat.DraftID, chat.Revision, a.base, e.deps.Clock.Now().Format(time.RFC3339), goal.Design, data)
+	fmt.Fprintf(&out, "# Design review\nREVIEW-PROTOCOL 0절의 설계 리뷰다. diff는 없다. 아래 판본만 판정한다.\nchat %d, Goal %s, 초안 r%d, main %.12s\n지금: %s\n\n# Graph width\nGoal %s, 초안 r%d (엔진 계산)\n%s\n\n# Design\n%s\n\n# Goal card\n%s\n\n# Open tasks\n", chat.ID, chat.DraftID, chat.Revision, a.base, e.deps.Clock.Now().Format(time.RFC3339), goal.ID, chat.Revision, widthLine, goal.Design, data)
 	var paths []string
 	for _, task := range tasks {
 		paths = append(paths, task.Touches...)
