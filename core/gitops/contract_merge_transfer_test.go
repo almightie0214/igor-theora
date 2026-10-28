@@ -92,6 +92,22 @@ func checkMixedCaptureResult(t *testing.T, r *Repo, path, base, candidate, head 
 	if names, err := r.ChangedFiles(ctx, base, merged); err != nil || !reflect.DeepEqual(names, []string{"added.txt", "file", "shared.txt"}) {
 		t.Fatal("mixed capture files", names, err)
 	}
+	for name, want := range map[string]string{"file": "resolved\n", "shared.txt": "changed\n", "added.txt": "added\n"} {
+		if data, err := r.FileAt(ctx, merged, name); err != nil || string(data) != want {
+			t.Fatal("mixed capture blob", name, string(data), err)
+		}
+	}
+}
+
+func checkMergedTree(t *testing.T, r *Repo, path, commit string) {
+	for name, want := range map[string]string{"file": "base\n", "candidate": "candidate\n", "main-file": "main\n"} {
+		if data, err := r.FileAt(context.Background(), commit, name); err != nil || string(data) != want {
+			t.Fatal("merged blob", name, string(data), err)
+		}
+		if data, err := os.ReadFile(filepath.Join(path, name)); err != nil || string(data) != want {
+			t.Fatal("merged checkout", name, string(data), err)
+		}
+	}
 }
 
 func checkCleanHeadResult(t *testing.T, r *Repo, path, base, head string) {

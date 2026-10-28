@@ -159,6 +159,7 @@ func TestTreeReads(t *testing.T) {
 		run  func(*testing.T)
 	}{
 		{"FileAt", checkFileAt},
+		{"BaseTreeFiles", checkBaseTreeFiles},
 		{"BaseCheckCommit", checkBaseCheckCommit},
 		{"IsAncestorDistinguishesReachabilityAndErrors", checkIsAncestorDistinguishesReachabilityAndErrors},
 		{"UpstreamLogGraphAndLimit", checkUpstreamLogGraphAndLimit},
@@ -397,6 +398,8 @@ func checkSalvageIncludesUntrackedAndLeavesIndexUntouched(t *testing.T) {
 	t.Parallel()
 	r, dir, base := repository(t)
 	path := taskTree(t, r, dir, base)
+	patch := filepath.Join(dir, ".theora", "salvage", "task.patch")
+	head := checkSalvageCommitted(t, r, path, base, patch)
 	put(t, path, "file", "staged\n")
 	gitTest(t, path, "add", "file")
 	index := gitTest(t, path, "rev-parse", "--path-format=absolute", "--git-path", "index")
@@ -409,7 +412,6 @@ func checkSalvageIncludesUntrackedAndLeavesIndexUntouched(t *testing.T) {
 	large := strings.Repeat("large untracked line\n", 32*1024)
 	put(t, path, "large", large)
 	put(t, path, "ignored", "omit\n")
-	patch := filepath.Join(dir, ".theora", "salvage", "task.patch")
 	n, err := r.Salvage(context.Background(), path, base, patch)
 	if err != nil {
 		t.Fatal(err)
@@ -424,6 +426,9 @@ func checkSalvageIncludesUntrackedAndLeavesIndexUntouched(t *testing.T) {
 	after, err := os.ReadFile(index)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatalf("index changed: %v", err)
+	}
+	if gitTest(t, path, "rev-parse", "HEAD") != head || gitTest(t, path, "status", "--porcelain") == "" {
+		t.Fatal("salvage changed task head or discarded edits")
 	}
 	gitTest(t, dir, "apply", "--check", patch)
 	gitTest(t, dir, "apply", patch)
@@ -461,6 +466,7 @@ func checkMergeFastForwardAndNoFF(t *testing.T) {
 	if got := gitTest(t, dir, "rev-parse", "HEAD"); got != head {
 		t.Fatal("merge advanced main")
 	}
+	checkMergedTree(t, r, integration, merged)
 }
 
 func checkGitMergeHeadReportsConflicts(t *testing.T) {
@@ -757,6 +763,7 @@ func checkTaskStateOperations(t *testing.T) {
 	path := taskTree(t, r, dir, base)
 	ctx := context.Background()
 	checkTaskStateValue(t, r, path, TaskState{Head: base})
+	checkTaskStateRejected(t, r, path)
 	put(t, path, "staged.txt", "staged\n")
 	gitTest(t, path, "add", "staged.txt")
 	index := gitTest(t, path, "diff", "--cached")

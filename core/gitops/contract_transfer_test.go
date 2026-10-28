@@ -103,6 +103,12 @@ func checkDesignHistory(t *testing.T, r *Repo, path, base, first string) {
 	if _, err := os.Stat(filepath.Join(path, "stale.txt")); !os.IsNotExist(err) {
 		t.Fatal("stale file retained", err)
 	}
+	if gitTest(t, path, "rev-parse", "HEAD") != first {
+		t.Fatal("design preparation head changed")
+	}
+	if data, err := os.ReadFile(filepath.Join(path, "docs/design/g.md")); err != nil || string(data) != "Design A\nSecond line\n" {
+		t.Fatal("design preparation bytes", string(data), err)
+	}
 	second, err := r.CommitGoalDesign(ctx, path, "g", "Design B\n")
 	if err != nil {
 		t.Fatal(err)
@@ -195,6 +201,9 @@ func checkFastForwardTask(t *testing.T) {
 	}
 	if head, err := bound.Head(ctx); err != nil || head != target {
 		t.Fatal("task ref not advanced", head, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(path, "file")); err != nil || string(data) != "forward\n" {
+		t.Fatal("task fast-forward checkout", string(data), err)
 	}
 	put(t, path, "file", "dirty target\n")
 	if err := bound.FastForwardTask(ctx, path, target, base); err != nil {
@@ -327,6 +336,15 @@ func checkBoundCapture(t *testing.T, copied *Repo, dir, base, other string) {
 	if head, err := copied.Head(ctx); err != nil || head != other {
 		t.Fatal("capture moved handle branch", head, err)
 	}
+	put(t, path, "new.txt", "dirty task\n")
+	for _, repo := range []*Repo{copied, task} {
+		if head, err := repo.WorktreeHead(ctx, path); err != nil || head != commit {
+			t.Fatal("bound worktree head", head, err)
+		}
+		if dirty, err := repo.Dirty(ctx, path); err != nil || !dirty {
+			t.Fatal("bound worktree dirty state", dirty, err)
+		}
+	}
 }
 
 func moveOwnedTree(t *testing.T, r *Repo, dir, path, base string) string {
@@ -348,4 +366,101 @@ func moveOwnedTree(t *testing.T, r *Repo, dir, path, base string) string {
 		t.Fatal(err)
 	}
 	return moved
+}
+
+func checkSalvageCommitted(t *testing.T, r *Repo, path, base, patch string) string {
+	ctx := context.Background()
+	put(t, path, "committed.txt", "committed change\n")
+	head := capture(t, r, path, 1)
+	n, err := r.Salvage(ctx, path, base, patch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(patch)
+	if err != nil || n != len(data) || !bytes.Contains(data, []byte("+committed change")) {
+		t.Fatal("committed change missing from salvage", n, string(data), err)
+	}
+	n, err = r.Salvage(ctx, path, head, patch)
+	if err != nil || n != 0 {
+		t.Fatal("empty salvage result", n, err)
+	}
+	data, err = os.ReadFile(patch)
+	if err != nil || len(data) != 0 {
+		t.Fatal("empty salvage retained previous patch", string(data), err)
+	}
+	if gitTest(t, path, "rev-parse", "HEAD") != head || gitTest(t, path, "status", "--porcelain") != "" {
+		t.Fatal("salvage changed committed checkout")
+	}
+	return head
+}
+
+func checkBaseTreeFiles(t *testing.T) {
+	r, dir, base := repository(t)
+	ctx := context.Background()
+	path := taskTree(t, r, dir, base)
+	put(t, path, "nested/candidate", "candidate\n")
+	candidate := capture(t, r, path, 1)
+	put(t, dir, "main-file", "main\n")
+	gitTest(t, dir, "add", "main-file")
+	gitTest(t, dir, "commit", "-qm", "main side")
+	head := gitTest(t, dir, "rev-parse", "HEAD")
+	integration, err := r.PrepareIntegration(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged, err := r.Merge(ctx, integration, head, candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		head string
+		want []string
+	}{
+		{base, []string{".gitignore", "file"}},
+		{merged, []string{".gitignore", "file", "main-file", "nested/candidate"}},
+	} {
+		files, err := r.BaseTreeFiles(ctx, row.head)
+		if err != nil || !reflect.DeepEqual(files, row.want) {
+			t.Fatal("base tree files", files, row.want, err)
+		}
+	}
+}
+
+func checkTaskStateRejected(t *testing.T, r *Repo, path string) {
+	ctx := context.Background()
+	const branch = "theora/g/t/a1"
+	t.Run("owner-only-mismatch", func(t *testing.T) {
+		put(t, filepath.Dir(path), filepath.Base(path)+".owner", "theora/other/task/a1")
+		defer put(t, filepath.Dir(path), filepath.Base(path)+".owner", branch)
+		if _, err := r.TaskMoveState(ctx, path, branch); err != nil {
+			t.Fatal("fixture registration mismatch", err)
+		}
+		if _, err := r.TaskState(ctx, path, branch); err == nil {
+			t.Fatal("wrong owner accepted")
+		}
+	})
+	t.Run("canceled", func(t *testing.T) {
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		if _, err := r.TaskState(canceled, path, branch); !errors.Is(err, context.Canceled) {
+			t.Fatal("task state cancellation", err)
+		}
+	})
+	t.Run("missing-path", func(t *testing.T) {
+		if _, err := r.TaskState(ctx, filepath.Join(filepath.Dir(path), "absent"), branch); err == nil {
+			t.Fatal("missing task path accepted")
+		}
+	})
+	t.Run("non-task-branch", func(t *testing.T) {
+		gitTest(t, path, "branch", "-m", branch, "human")
+		defer gitTest(t, path, "branch", "-m", "human", branch)
+		put(t, filepath.Dir(path), filepath.Base(path)+".owner", "human")
+		defer put(t, filepath.Dir(path), filepath.Base(path)+".owner", branch)
+		if err := r.ownedTree(ctx, path, "human"); err != nil {
+			t.Fatal("fixture ownership mismatch", err)
+		}
+		if _, err := r.TaskState(ctx, path, "human"); err == nil {
+			t.Fatal("non-task branch accepted")
+		}
+	})
 }
