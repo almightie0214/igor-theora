@@ -265,22 +265,26 @@ func checkExecutionScope(t *testing.T) {
 	}
 	edges := []Edge{{GoalID: "b", FromGoal: "a", From: "root", To: "middle"}, {GoalID: "b", From: "middle", To: "last"}}
 	for _, test := range []struct {
-		scope, target string
-		start         bool
-		want          []TaskRef
+		scope   string
+		targets []string
+		start   bool
+		want    []TaskRef
 	}{
-		{"task", "b/last", true, []TaskRef{{GoalID: "a", ID: "root", Touches: []string{"a"}}, {GoalID: "b", ID: "middle"}, {GoalID: "b", ID: "last"}}},
-		{"task", "b/last", false, []TaskRef{{GoalID: "b", ID: "last"}}},
-		{"goal", "b", false, []TaskRef{{GoalID: "b", ID: "middle"}, {GoalID: "b", ID: "last"}}},
-		{"goal", "b", true, []TaskRef{{GoalID: "a", ID: "root", Touches: []string{"a"}}, {GoalID: "b", ID: "middle"}, {GoalID: "b", ID: "last"}}},
-		{"task", "b/finished", true, nil},
+		{"task", []string{"b/last"}, true, []TaskRef{{GoalID: "a", ID: "root", Touches: []string{"a"}}, {GoalID: "b", ID: "middle"}, {GoalID: "b", ID: "last"}}},
+		{"task", []string{"b/last"}, false, []TaskRef{{GoalID: "b", ID: "last"}}},
+		{"goal", []string{"b"}, false, []TaskRef{{GoalID: "b", ID: "middle"}, {GoalID: "b", ID: "last"}}},
+		{"goal", []string{"b"}, true, []TaskRef{{GoalID: "a", ID: "root", Touches: []string{"a"}}, {GoalID: "b", ID: "middle"}, {GoalID: "b", ID: "last"}}},
+		{"task", []string{"b/finished"}, true, nil},
+		{"tasks", []string{"b/last", "b/middle"}, true, []TaskRef{{GoalID: "a", ID: "root", Touches: []string{"a"}}, {GoalID: "b", ID: "middle"}, {GoalID: "b", ID: "last"}}},
+		{"tasks", []string{"b/last", "a/root"}, false, []TaskRef{{GoalID: "a", ID: "root", Touches: []string{"a"}}, {GoalID: "b", ID: "last"}}},
+		{"tasks", []string{"b/middle"}, false, []TaskRef{{GoalID: "b", ID: "middle"}}},
 	} {
-		got, err := ExecutionScope(tasks, edges, test.scope, test.target, test.start)
+		got, err := ExecutionScope(tasks, edges, test.scope, test.targets, test.start)
 		if err != nil || !reflect.DeepEqual(got, test.want) {
 			t.Fatalf("%+v: got %+v, %v", test, got, err)
 		}
 	}
-	got, err := ExecutionScope(tasks, edges, "project", "", true)
+	got, err := ExecutionScope(tasks, edges, "project", nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +295,7 @@ func checkExecutionScope(t *testing.T) {
 
 	tasks[1].Status = Done
 	edges = append(edges, Edge{GoalID: "a", FromGoal: "b", From: "last", To: "root"})
-	got, err = ExecutionScope(tasks, edges, "task", "b/last", true)
+	got, err = ExecutionScope(tasks, edges, "task", []string{"b/last"}, true)
 	if err != nil || len(got) != 1 || got[0].ID != "last" {
 		t.Fatalf("completed boundary: %+v, %v", got, err)
 	}
@@ -409,15 +413,48 @@ func checkGoalPriorityGroups(t *testing.T) {
 }
 
 func checkExecutionScopeInvalid(t *testing.T) {
-	for _, test := range []struct{ scope, target string }{
-		{"", ""}, {"project", "g"}, {"goal", "g/a"}, {"goal", ""}, {"task", "g"}, {"task", "g/a/b"}, {"task", "g/"},
+	for _, test := range []struct {
+		scope   string
+		targets []string
+	}{
+		{"", nil}, {"project", []string{"g"}}, {"goal", []string{"g/a"}}, {"goal", []string{""}},
+		{"task", []string{"g"}}, {"task", []string{"g/a/b"}}, {"task", []string{"g/"}},
+		{"goal", nil}, {"task", nil}, {"goal", []string{"g", "h"}}, {"task", []string{"g/a", "g/b"}},
+		{"tasks", nil}, {"tasks", []string{""}}, {"tasks", []string{"g"}},
+		{"tasks", []string{"g/a/b"}}, {"tasks", []string{"G/a"}}, {"tasks", []string{"g/a", "g/a"}},
 	} {
-		if _, err := ExecutionScope(nil, nil, test.scope, test.target, true); err == nil {
+		tasks := []Task{
+			{GoalID: "g", ID: "a", Status: ReadyStatus},
+			{GoalID: "g", ID: "b", Status: ReadyStatus},
+			{GoalID: "G", ID: "a", Status: ReadyStatus},
+			{GoalID: "g", ID: "a/b", Status: ReadyStatus},
+		}
+		if _, err := ExecutionScope(tasks, nil, test.scope, test.targets, true); err == nil {
 			t.Fatalf("accepted %+v", test)
 		}
 	}
-	if _, err := ExecutionScope(nil, nil, "goal", "missing", true); !errors.Is(err, ErrExecutionTargetUnknown) {
+	if _, err := ExecutionScope(nil, nil, "goal", []string{"missing"}, true); !errors.Is(err, ErrExecutionTargetUnknown) {
 		t.Fatalf("missing target: %v", err)
+	}
+	tasks := []Task{
+		{GoalID: "g", ID: "ready", Status: ReadyStatus},
+		{GoalID: "g", ID: "done", Status: Done},
+		{GoalID: "g", ID: "closed", Status: Blocked, BlockedReason: "closed: withdrawn"},
+	}
+	for _, test := range []struct {
+		target string
+		want   error
+	}{
+		{"g/missing", ErrExecutionTargetUnknown},
+		{"g/done", ErrExecutionTargetEnded},
+		{"g/closed", ErrExecutionTargetEnded},
+	} {
+		for _, start := range []bool{false, true} {
+			got, err := ExecutionScope(tasks, nil, "tasks", []string{"g/ready", test.target}, start)
+			if !errors.Is(err, test.want) || len(got) != 0 {
+				t.Fatalf("%s start=%v: got %+v, %v", test.target, start, got, err)
+			}
+		}
 	}
 }
 
@@ -431,7 +468,7 @@ func checkExecutionCandidates(t *testing.T) {
 		{GoalID: "g", ID: "done", Status: Done, Seq: 6},
 		{GoalID: "g", ID: "unselected", Status: Paused, Seq: 7},
 	}
-	selected, err := ExecutionScope(tasks[:6], nil, "project", "", true)
+	selected, err := ExecutionScope(tasks[:6], nil, "project", nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
