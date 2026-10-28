@@ -52,6 +52,6 @@ func newPacketDeps(t *testing.T, tasks []graph.Task) Deps {
 	model := func(name string) Role { return Role{Provider: "codex", Model: name, ContextTokens: 166667} }
 	return Deps{Store: db, Clock: newClock(), Provider: &testProvider{scripts: map[string]script{}, counts: map[string]int{}},
 		ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Limits: fixtureLimits(),
-		Roles:  Roles{Implementer: model("implementer"), Reviewer: model("reviewer"), Maestro: model("maestro"), Briefer: model("briefer")},
+		Roles:  Roles{Implementer: model("implementer"), Reviewer: model("reviewer"), Maestro: model("maestro")},
 		Logger: slog.New(slog.NewJSONHandler(&testLog{}, nil))}
 }

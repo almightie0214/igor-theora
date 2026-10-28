@@ -126,9 +126,9 @@ func (l *loop) run(parent context.Context) (Result, error) {
 
 func prepareSpec(s Spec) (Spec, error) {
 	switch s.Role {
-	case "implementer", "reviewer", "cause", "maestro", "briefer", "curator", "designer", "retro", "checker", "librarian":
+	case "implementer", "reviewer", "cause", "maestro", "curator", "designer", "retro", "checker", "librarian":
 	default:
-		return s, errors.New("role must be implementer, reviewer, cause, maestro, briefer, curator, designer, retro, checker, or librarian")
+		return s, errors.New("role must be implementer, reviewer, cause, maestro, curator, designer, retro, checker, or librarian")
 	}
 	if s.Provider == nil || s.Clock == nil {
 		return s, errors.New("provider and clock are required")
@@ -184,8 +184,6 @@ func toolGuidance(role string) string {
 	switch role {
 	case "maestro":
 		return maestroToolInstructions
-	case "briefer":
-		return briefToolInstructions
 	case "retro":
 		return retroToolInstructions
 	case "checker":
@@ -387,7 +385,7 @@ func (l *loop) finishTools() string {
 	}
 	names := map[string]string{
 		"implementer": "`submit` 또는 `ask_user`", "reviewer": "`submit_review`", "cause": "`submit_cause`", "curator": "`submit_digest`",
-		"retro": "`submit_cards`", "checker": "`submit_check`", "librarian": "`submit_wiki`", "designer": "`reply`", "briefer": "`reply`",
+		"retro": "`submit_cards`", "checker": "`submit_check`", "librarian": "`submit_wiki`", "designer": "`reply`",
 		"maestro": "`answer`·`retry`·`grant_budget`·`close_goal`·`reply`·`escalate` 중 하나"}
 	if name := names[l.spec.Role]; name != "" {
 		return name
@@ -526,8 +524,6 @@ func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, str
 	switch l.spec.Role {
 	case "maestro":
 		return l.maestroCall(call)
-	case "briefer":
-		return l.briefCall(call)
 	case "retro":
 		return l.retroCall(call)
 	case "checker":

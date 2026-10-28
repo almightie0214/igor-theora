@@ -131,7 +131,7 @@ func checkRuleTestDeleted(t *testing.T) {
 
 func checkRuleNoticesOnlyForImplementer(t *testing.T) {
 	t.Parallel()
-	for _, role := range []string{"implementer", "reviewer", "maestro", "briefer", "designer"} {
+	for _, role := range []string{"implementer", "reviewer", "maestro", "designer"} {
 		t.Run(role, func(t *testing.T) {
 			t.Parallel()
 			write := ruleCall("delete_file", map[string]any{"path": "a_test.go"})
@@ -188,7 +188,7 @@ func ruleEnd(role string) codex.Item {
 	switch role {
 	case "reviewer":
 		return call("submit_review", `{"verdict":"pass","findings":[],"summary":"ok","prior":[]}`)
-	case "maestro", "briefer", "designer":
+	case "maestro", "designer":
 		return call("reply", `{"text":"ok"}`)
 	default:
 		return call("submit", `{"summary":"done","tests_run":[]}`)

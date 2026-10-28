@@ -127,9 +127,6 @@ func (e *Engine) admit(ctx context.Context) error {
 
 // Admits the non-Task roles before the Task occupancy snapshot.
 func (e *Engine) startAncillary(ctx context.Context) error {
-	if err := e.startBrief(ctx); err != nil {
-		return err
-	}
 	if err := e.startDesigner(ctx); err != nil {
 		return err
 	}

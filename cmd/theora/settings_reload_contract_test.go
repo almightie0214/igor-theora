@@ -224,7 +224,7 @@ func settingsFile(t *testing.T) (*settingsReader, *bytes.Buffer) {
 func settingsAccountChanges(t *testing.T) {
 	testHome(t)
 	r, _ := settingsFile(t)
-	putSettings(t, r, `{"roles":{"implementer":{"provider":"claude","model":"claude-opus-5-5","effort":"high"},"reviewer":{"provider":"claude","model":"claude-opus-5-5","effort":"high"},"briefer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}}`)
+	putSettings(t, r, `{"roles":{"implementer":{"provider":"claude","model":"claude-opus-5-5","effort":"high"},"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"briefer":{"provider":"codex","model":"unknown-window","effort":"high"}}}`)
 	original := readFileString(t, r.path)
 	client := settingsClients(t)
 	connected := map[string]bool{}
@@ -236,19 +236,19 @@ func settingsAccountChanges(t *testing.T) {
 	}
 	var version uint64
 	for _, step := range []struct {
-		name           string
-		claude, codex  bool
-		missingBriefer bool
+		name          string
+		claude, codex bool
+		reviewer      bool
 	}{
-		{"no accounts", false, false, true},
-		{"claude login", true, false, true},
-		{"briefer provider login", true, true, false},
-		{"briefer provider logout", true, false, true},
+		{"no accounts", false, false, false},
+		{"claude login", true, false, false},
+		{"reviewer provider login", true, true, true},
+		{"reviewer provider logout", true, false, false},
 	} {
 		t.Run(step.name, func(t *testing.T) {
 			connected["claude"], connected["codex"] = step.claude, step.codex
 			s, next, err := r.reload(context.Background())
-			if err != nil || next <= version || (s.Roles.Maestro.Model != "") != step.claude || (s.Roles.Briefer.Model == "") != step.missingBriefer {
+			if err != nil || next <= version || (s.Roles.Maestro.Model != "") != step.claude || (s.Roles.Reviewer.Model != "") != step.reviewer {
 				t.Fatal("account change did not update roles", s.Roles, next, version, err)
 			}
 			version = next

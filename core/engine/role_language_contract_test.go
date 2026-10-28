@@ -25,7 +25,6 @@ func TestRoleLanguage(t *testing.T) {
 		{"task_and_goal_reviews", caseLanguageTasks},
 		{"designer_and_design_review", caseLanguageDesign},
 		{"maestro", caseLanguageMaestro},
-		{"briefer", caseLanguageBrief},
 		{"retro", caseLanguageRetro},
 		{"checker", caseLanguageChecker},
 	} {
@@ -102,20 +101,6 @@ func caseLanguageMaestro(t *testing.T) {
 	f.done()
 	if runs := runsAt(f.runs("t1"), "maestro"); len(runs) != 1 || runs[0].Status != "succeeded" {
 		t.Fatal(runs)
-	}
-}
-
-func caseLanguageBrief(t *testing.T) {
-	f := newBriefFixture(t, nil)
-	queueBrief(t, f)
-	f.provider.set("/briefer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		checkLanguageRequest(t, req, "日本語")
-		return response(toolCall("reply", map[string]any{"text": "ブリーフィング"})), nil
-	})
-	designOK(t, f.e.startBrief(f.ctx))
-	finishBrief(t, f)
-	if f.provider.count("/briefer") != 1 {
-		t.Fatal("briefer did not reach provider")
 	}
 }
 

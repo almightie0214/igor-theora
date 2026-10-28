@@ -107,7 +107,6 @@ func checkEmptyResponseNotices(t *testing.T) {
 		{name: "reviewer", role: "reviewer", want: "`submit_review`", not: "`submit`"},
 		{name: "curator", role: "curator", want: "`submit_digest`", not: "`submit`"},
 		{name: "retro", role: "retro", want: "`submit_cards`", not: "`submit`"},
-		{name: "briefer", role: "briefer", want: "`reply`", not: "`submit`"},
 		{name: "maestro", role: "maestro", want: "`reply`", not: "`submit`"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -133,15 +132,10 @@ func checkTextResponses(t *testing.T) {
 		want       string
 	}{
 		{name: "designer", role: "designer", items: []codex.Item{{Kind: "message", Role: "assistant", Text: "답입니다"}}, want: "답입니다"},
-		{name: "briefer", role: "briefer", items: []codex.Item{{Kind: "message", Role: "assistant", Text: "답입니다"}}, want: "답입니다"},
 		{name: "designer_multiple", role: "designer", items: []codex.Item{
 			{Kind: "message", Role: "assistant", Text: "첫째"},
 			{Kind: "reasoning", Text: "생각"},
 			{Kind: "message", Role: "user", Text: "사용자 글"},
-			{Kind: "message", Role: "assistant", Text: "둘째"},
-		}, want: "첫째\n\n둘째"},
-		{name: "briefer_multiple", role: "briefer", items: []codex.Item{
-			{Kind: "message", Role: "assistant", Text: "첫째"},
 			{Kind: "message", Role: "assistant", Text: "둘째"},
 		}, want: "첫째\n\n둘째"},
 		{name: "implementer", role: "implementer", items: []codex.Item{{Kind: "message", Role: "assistant", Text: "답입니다"}}},
