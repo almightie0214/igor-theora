@@ -63,8 +63,9 @@ const taskInputRequests = `WITH requests AS (
  AND c.value->>'$.type'='input_text'
  ) `
 
-// Only saved evidence consumes an old input. A newer run or an older success
-// alone says nothing about which message its packet actually contained.
+// A packet reads all operator notes in one snapshot. Identical lines therefore
+// cover only that many earliest events, not every note preceding request storage.
+// An answer names no tell source, so ambiguous same-body inputs stay undelivered.
 func fillTaskInputPositions(ctx context.Context, tx *sql.Tx) error {
 	for _, query := range []string{
 		`UPDATE task_inputs AS i SET maestro_run=(
@@ -85,7 +86,11 @@ func fillTaskInputPositions(ctx context.Context, tx *sql.Tx) error {
  ) UPDATE task_inputs AS i SET maestro_run=(
  SELECT MIN(p.id) FROM snapshots p JOIN events e ON e.seq=i.source_event
  WHERE p.goal_id=i.goal_id AND p.task_id=i.task_id AND p.seq>i.source_event
- AND instr(char(10)||p.messages||char(10),e.at||' '||e.payload||char(10))>0)
+ AND (SELECT COUNT(*) FROM events prior JOIN runs owner ON owner.id=prior.run_id
+ WHERE owner.goal_id=i.goal_id AND owner.task_id=i.task_id AND prior.kind='note'
+ AND prior.at=e.at AND prior.payload=e.payload AND prior.seq<=i.source_event)
+ <=(length(p.messages)-length(replace(p.messages,e.at||' '||e.payload||char(10),'')))
+ /length(e.at||' '||e.payload||char(10)))
  WHERE source_event IS NOT NULL AND maestro_run IS NULL`,
 		taskInputRequests + `UPDATE task_inputs AS i SET delivered_run=(
  SELECT MIN(p.id) FROM requests p JOIN events link ON link.run_id=p.id
@@ -95,6 +100,8 @@ func fillTaskInputPositions(ctx context.Context, tx *sql.Tx) error {
  AND link.seq<p.seq AND link.kind='note' AND CASE WHEN json_valid(link.payload) THEN link.payload->>'$.continued_from' END=i.source_run
  AND answer.kind='note' AND answer.seq>i.source_event
  AND CASE WHEN json_valid(answer.payload) THEN answer.payload->>'$.operator_answer.Answer' END=i.body
+ AND (SELECT COUNT(*) FROM task_inputs same WHERE same.source_run=i.source_run
+ AND same.kind='tell' AND same.body=i.body AND same.source_event<answer.seq)=1
  AND instr(p.text,char(10)||'답: '||i.body||char(10)||'worktree는 그대로다.')>0)
  WHERE source_event IS NOT NULL AND delivered_run IS NULL`,
 	} {

@@ -25,7 +25,8 @@ func TestTaskInputStorage(t *testing.T) {
 		{"backfill writer contention", checkTaskInputContention},
 		{"trigger rollback", checkTaskInputTriggerFailure},
 		{"backfill rollback", checkTaskInputFillFailure},
-		{"consumed and pending history", checkTaskInputHistory},
+		{"consumed and pending Items history", func(t *testing.T) { checkTaskInputHistory(t, "items") }},
+		{"consumed and pending Append history", func(t *testing.T) { checkTaskInputHistory(t, "delta") }},
 	} {
 		t.Run(row.name, row.check)
 	}
@@ -229,7 +230,7 @@ func checkTaskInputFillFailure(t *testing.T) {
 	inputCount(t, opened.db, `SELECT COUNT(*) FROM task_inputs`, 2)
 }
 
-func checkTaskInputHistory(t *testing.T) {
+func checkTaskInputHistory(t *testing.T, variant string) {
 	s, path, run := taskInputOldStore(t)
 	ref := graph.TaskRef{GoalID: "g", ID: "a"}
 	first := inputEvent(t, s.db, run, "consumed")
@@ -238,6 +239,7 @@ func checkTaskInputHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := inputEvent(t, s.db, maestro, "in snapshot")
+	secondTwin := inputEvent(t, s.db, maestro, "in snapshot")
 	messages, err := s.OperatorMessages(context.Background(), ref)
 	if err != nil {
 		t.Fatal(err)
@@ -247,9 +249,10 @@ func checkTaskInputHistory(t *testing.T) {
 		packet += e.At.Format(time.RFC3339) + " " + e.Payload + "\n"
 	}
 	packet += "\n# Maestro so far\n\n"
-	inputRequest(t, s, maestro, packet, "items")
 	late := inputEvent(t, s.db, maestro, "after snapshot")
 	duplicate := inputEvent(t, s.db, maestro, "in snapshot")
+	inputRequest(t, s, maestro, packet, variant)
+	afterRequest := inputEvent(t, s.db, maestro, "in snapshot")
 	inputRequest(t, s, maestro, packet, "delta")
 	failed := actionRun(t, s, ref, "maestro", graph.Interrupted)
 	if err := s.RecordMaestroTrigger(context.Background(), failed, "message", late, time.Now()); err != nil {
@@ -264,10 +267,10 @@ func checkTaskInputHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer opened.Close()
-	for _, row := range []struct{ seq, processed int64 }{{first, maestro}, {second, maestro}, {late, 0}, {duplicate, 0}} {
+	for _, row := range []struct{ seq, processed int64 }{{first, maestro}, {second, maestro}, {secondTwin, maestro}, {late, 0}, {duplicate, 0}, {afterRequest, 0}} {
 		inputCount(t, opened.db, fmt.Sprintf(`SELECT COALESCE(maestro_run,0) FROM task_inputs WHERE source_event=%d`, row.seq), row.processed)
 	}
-	inputCount(t, opened.db, `SELECT COUNT(*) FROM task_inputs WHERE delivered_run IS NULL`, 4)
+	inputCount(t, opened.db, `SELECT COUNT(*) FROM task_inputs WHERE delivered_run IS NULL`, 6)
 	if before != taskInputHistoryText(t, s.db) {
 		t.Fatal("fill changed source records")
 	}
@@ -331,6 +334,16 @@ func checkTaskInputContinuation(t *testing.T, s, opened *Store, path string, sou
 		t.Fatal(err)
 	}
 	inputRequest(t, s, continued, text, "delta")
+	ambiguousA := inputEvent(t, s.db, source, "ambiguous")
+	ambiguousB := inputEvent(t, s.db, source, "ambiguous")
+	if err := s.AppendEvent(context.Background(), source, "note", `{"operator_answer":{"Answer":"ambiguous","by":"maestro"}}`, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	next := actionRun(t, s, ref, "implement", "")
+	if err := s.AppendEvent(context.Background(), next, "note", fmt.Sprintf(`{"continued_from":%d}`, source), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	inputRequest(t, s, next, strings.Replace(text, "답: answer", "답: ambiguous", 1), "delta")
 	if err := opened.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -341,6 +354,9 @@ func checkTaskInputContinuation(t *testing.T, s, opened *Store, path string, sou
 	defer opened.Close()
 	inputCount(t, opened.db, fmt.Sprintf(`SELECT delivered_run FROM task_inputs WHERE source_event=%d`, seq), continued)
 	inputCount(t, opened.db, fmt.Sprintf(`SELECT COALESCE(delivered_run,0) FROM task_inputs WHERE source_event=%d`, duplicate), 0)
+	for _, id := range []int64{ambiguousA, ambiguousB} {
+		inputCount(t, opened.db, fmt.Sprintf(`SELECT COALESCE(delivered_run,0) FROM task_inputs WHERE source_event=%d`, id), 0)
+	}
 	before, err := s.OperatorMessages(context.Background(), ref)
 	if err != nil {
 		t.Fatal(err)
