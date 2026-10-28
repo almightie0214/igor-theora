@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/url"
 	"reflect"
 	"strings"
@@ -55,11 +56,12 @@ func TestUsageFilters(t *testing.T) {
 	t.Run("rejections", func(t *testing.T) {
 		checkUsageQueryErrors(t, now, a)
 	})
+	t.Run("explicit zero instant bounds", checkUsageStoredRange)
 }
 
 func checkUsageDefaults(t *testing.T, now time.Time) {
 	want := usageQuery{UsageRollupQuery: store.UsageRollupQuery{
-		From: now.AddDate(0, 0, -7), To: now, Zone: time.UTC, By: "provider", Bucket: "day", Filters: map[string][]*string{},
+		From: new(now.AddDate(0, 0, -7)), To: new(now), Zone: time.UTC, By: "provider", Bucket: "day", Filters: map[string][]*string{},
 	}}
 	for _, raw := range []string{"mode=analysis", "mode=analysis&project=all"} {
 		got, err := parseUsageQuery(raw, now)
@@ -68,7 +70,7 @@ func checkUsageDefaults(t *testing.T, now time.Time) {
 		}
 	}
 	got, err := parseUsageQuery("mode=analysis&zone=America%2FNew_York&bucket=week&by=task", now)
-	if err != nil || got.To.Sub(got.From) != 167*time.Hour || got.Bucket != "week" || got.By != "task" {
+	if err != nil || got.To.Sub(*got.From) != 167*time.Hour || got.Bucket != "week" || got.By != "task" {
 		t.Fatalf("DST default = %+v, %v", got, err)
 	}
 	values := url.Values{"mode": {"analysis"}}
@@ -133,6 +135,51 @@ func checkUsageQueryErrors(t *testing.T, now time.Time, source string) {
 	}
 	rejectUsageQuery(t, "", now)
 	rejectUsageQuery(t, "mode=scalar", now)
+}
+
+func checkUsageStoredRange(t *testing.T) {
+	_, s := projectStore(t)
+	seedTask(t, s)
+	run := seedRun(t, s, "implement", 1)
+	ctx := context.Background()
+	now := time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)
+	for _, sample := range []struct {
+		at      time.Time
+		payload string
+	}{
+		{time.Time{}.Add(-time.Second), `{"Usage":{"Input":1}}`},
+		{time.Time{}, `{"Usage":{"Input":2}}`},
+		{now, `{"Usage":{"Input":4}}`},
+	} {
+		if err := s.AppendEvent(ctx, run, "model_response", sample.payload, sample.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, row := range []struct {
+		name, from, to string
+		want           int64
+	}{
+		{"zero upper", "0000-12-31T23:59:59Z", "0001-01-01T00:00:00Z", 1},
+		{"zero lower", "0001-01-01T00:00:00Z", "2026-03-10T00:00:01Z", 6},
+		{"offset zero upper", "0001-01-01T08:59:59+09:00", "0001-01-01T09:00:00+09:00", 1},
+		{"offset zero lower", "0001-01-01T09:00:00+09:00", "2026-03-10T09:00:01+09:00", 6},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			q, err := parseUsageQuery(url.Values{"mode": {"analysis"}, "from": {row.from}, "to": {row.to}}.Encode(), now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			q.Source = strings.Repeat("a", 64)
+			got, err := s.UsageRollups(ctx, q.UsageRollupQuery)
+			if err != nil || got.Total.Tokens["input"].Recorded != row.want {
+				t.Fatalf("range %s / %s: input %+v, err %v; want %d", row.from, row.to, got.Total.Tokens["input"], err, row.want)
+			}
+		})
+	}
+	all, err := s.UsageRollups(ctx, store.UsageRollupQuery{})
+	if err != nil || all.Total.Tokens["input"].Recorded != 7 {
+		t.Fatalf("unbounded query changed: %+v, %v", all.Total, err)
+	}
 }
 
 func rejectUsageQuery(t *testing.T, raw string, now time.Time) {

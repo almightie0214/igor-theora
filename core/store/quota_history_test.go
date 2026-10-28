@@ -51,7 +51,7 @@ func quotaHistoryIncoming(t *testing.T) {
 	designError(t, err, nil)
 	defer s.Close()
 	checkQuotaRows(t, s, []Quota{latest})
-	got := mustQuotaHistory(t, s, "", time.Time{}, time.Time{})
+	got := mustQuotaHistory(t, s, "", nil, nil)
 	want := []QuotaObservation{
 		{Seq: 1, AccountKey: "codex-2", At: at, Kind: "replace", Plan: "pro", Credits: "5", CreditState: "usable", Windows: q.Windows},
 		{Seq: 2, AccountKey: "codex-2", At: at.Add(time.Minute), Kind: "merge", Windows: []QuotaWindow{{Label: "5h", UsedPercent: 2}}},
@@ -80,7 +80,7 @@ func quotaHistoryAtomic(t *testing.T) {
 				if err := s.SaveQuota(ctx, "a", q, at); err != nil {
 					t.Fatal(err)
 				}
-				before := mustQuotaHistory(t, s, "", time.Time{}, time.Time{})
+				before := mustQuotaHistory(t, s, "", nil, nil)
 				if _, err := s.db.Exec(`CREATE TRIGGER fail_quota BEFORE INSERT ON ` + target + ` BEGIN SELECT RAISE(ABORT,'injected quota failure'); END`); err != nil {
 					t.Fatal(err)
 				}
@@ -104,7 +104,7 @@ func quotaHistoryAtomic(t *testing.T) {
 				}
 				q.Provider, q.ObservedAt = "a", at
 				checkQuotaRows(t, s, []Quota{q})
-				after := mustQuotaHistory(t, s, "", time.Time{}, time.Time{})
+				after := mustQuotaHistory(t, s, "", nil, nil)
 				if !reflect.DeepEqual(before, after) {
 					t.Fatalf("failed write changed history: before=%+v after=%+v", before, after)
 				}
@@ -125,7 +125,7 @@ func quotaHistoryInstallation(t *testing.T) {
 	designError(t, s.Close(), nil)
 	s, err = OpenReadOnly(path)
 	designError(t, err, nil)
-	got := mustQuotaHistory(t, s, "", time.Time{}, time.Time{})
+	got := mustQuotaHistory(t, s, "", nil, nil)
 	if got.HistoryAvailable || got.CollectedSince != nil || len(got.Observations) != 0 {
 		t.Fatalf("missing history=%+v", got)
 	}
@@ -137,7 +137,7 @@ func quotaHistoryInstallation(t *testing.T) {
 	s, err = Open(path)
 	designError(t, err, nil)
 	defer s.Close()
-	got = mustQuotaHistory(t, s, "", time.Time{}, time.Time{})
+	got = mustQuotaHistory(t, s, "", nil, nil)
 	if !got.HistoryAvailable || got.CollectedSince != nil || len(got.Observations) != 0 {
 		t.Fatalf("installed history must not backfill: %+v", got)
 	}
@@ -146,7 +146,7 @@ func quotaHistoryInstallation(t *testing.T) {
 	if changed, err := s.MergeQuota(context.Background(), "old", Quota{Plan: "old-plan"}, at.AddDate(0, 1, 0)); err != nil || changed {
 		t.Fatal(changed, err)
 	}
-	got = mustQuotaHistory(t, s, "old", time.Time{}, time.Time{})
+	got = mustQuotaHistory(t, s, "old", nil, nil)
 	if got.CollectedSince == nil || !got.CollectedSince.Equal(at.AddDate(0, 1, 0)) || len(got.Observations) != 1 {
 		t.Fatalf("first actual observation=%+v", got)
 	}
@@ -155,30 +155,30 @@ func quotaHistoryInstallation(t *testing.T) {
 func quotaHistoryQueries(t *testing.T) {
 	s := quotaStore(t)
 	ctx := context.Background()
-	at := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
+	at := time.Time{}.Add(-time.Minute)
 	for i, account := range []string{"a", "b", "a"} {
 		if err := s.SaveQuotaError(ctx, account, "offline", at.Add(time.Duration(i)*time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	quotaHistoryRanges(t, s, at)
-	if _, err := s.QuotaHistory(ctx, "", at.Add(time.Minute), at); err == nil {
+	if _, err := s.QuotaHistory(ctx, "", new(at.Add(time.Minute)), &at); err == nil {
 		t.Fatal("inverted range accepted")
 	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := s.QuotaHistory(cancelled, "", time.Time{}, time.Time{}); err == nil {
+	if _, err := s.QuotaHistory(cancelled, "", nil, nil); err == nil {
 		t.Fatal("cancelled read succeeded")
 	}
 	_, err := s.db.Exec(`UPDATE quota_observations SET windows='invalid' WHERE seq=1`)
 	designError(t, err, nil)
-	if _, err := s.QuotaHistory(ctx, "a", time.Time{}, time.Time{}); err == nil {
+	if _, err := s.QuotaHistory(ctx, "a", nil, nil); err == nil {
 		t.Fatal("malformed history hidden")
 	}
 	if _, err := s.db.Exec(`ALTER TABLE quota_observations RENAME COLUMN windows TO broken`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.QuotaHistory(ctx, "", time.Time{}, time.Time{}); err == nil {
+	if _, err := s.QuotaHistory(ctx, "", nil, nil); err == nil {
 		t.Fatal("read failure hidden")
 	}
 }
@@ -186,13 +186,17 @@ func quotaHistoryQueries(t *testing.T) {
 func quotaHistoryRanges(t *testing.T, s *Store, at time.Time) {
 	for _, row := range []struct {
 		name     string
-		from, to time.Time
+		from, to *time.Time
 		seqs     []int64
 	}{
-		{"account_and_range", at, at.Add(2 * time.Minute), []int64{1}},
-		{"empty_range", at.Add(3 * time.Minute), time.Time{}, []int64{}},
-		{"fractional_lower", at.Add(500 * time.Millisecond), at.Add(2 * time.Minute), []int64{}},
-		{"fractional_upper", at.Add(-time.Minute), at.Add(500 * time.Millisecond), []int64{1}},
+		{"account_and_range", &at, new(at.Add(2 * time.Minute)), []int64{1}},
+		{"empty_range", new(at.Add(3 * time.Minute)), nil, []int64{}},
+		{"fractional_lower", new(at.Add(500 * time.Millisecond)), new(at.Add(2 * time.Minute)), []int64{}},
+		{"fractional_upper", new(at.Add(-time.Minute)), new(at.Add(500 * time.Millisecond)), []int64{1}},
+		{"unbounded", nil, nil, []int64{1, 3}},
+		{"zero_time_lower", new(time.Time{}), nil, []int64{3}},
+		{"zero_time_upper", nil, new(time.Time{}), []int64{1}},
+		{"offset_zero_time_upper", nil, new(time.Time{}.In(time.FixedZone("offset", 9*3600))), []int64{1}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			got := mustQuotaHistory(t, s, "a", row.from, row.to)
@@ -207,7 +211,7 @@ func quotaHistoryRanges(t *testing.T, s *Store, at time.Time) {
 	}
 }
 
-func mustQuotaHistory(t *testing.T, s *Store, account string, from, to time.Time) QuotaHistory {
+func mustQuotaHistory(t *testing.T, s *Store, account string, from, to *time.Time) QuotaHistory {
 	got, err := s.QuotaHistory(context.Background(), account, from, to)
 	if err != nil {
 		t.Fatal(err)

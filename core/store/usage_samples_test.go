@@ -42,7 +42,7 @@ func appendSample(t *testing.T, s *Store, id int64, kind, payload string, at tim
 	return seq
 }
 
-func collectSamples(t *testing.T, s *Store, from, to time.Time, through *int64) ([]UsageSample, int64) {
+func collectSamples(t *testing.T, s *Store, from, to *time.Time, through *int64) ([]UsageSample, int64) {
 	got := []UsageSample{}
 	upper, err := s.UsageSamples(context.Background(), from, to, through, func(sample UsageSample) error {
 		got = append(got, sample)
@@ -74,7 +74,7 @@ func checkSampleProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, _ := collectSamples(t, s, time.Time{}, time.Time{}, nil)
+	got, _ := collectSamples(t, s, nil, nil, nil)
 	if len(got) != 5 {
 		t.Fatalf("samples: %+v", got)
 	}
@@ -124,7 +124,7 @@ func checkSampleAvailability(t *testing.T) {
 	for _, tc := range cases {
 		appendSample(t, s, id, "model_response", tc.payload, at)
 	}
-	got, _ := collectSamples(t, s, time.Time{}, time.Time{}, nil)
+	got, _ := collectSamples(t, s, nil, nil, nil)
 	for i, tc := range cases {
 		if got[i].Usage.Input != 100 || got[i].Usage.CachedInput != 0 || !reflect.DeepEqual(got[i].Usage.Known, tc.known) || !reflect.DeepEqual(got[i].Usage.CacheWriteTotal, tc.write) || !reflect.DeepEqual(got[i].PrevInputKnown, tc.prevKnown) || *got[i].PrevInput != 80 {
 			t.Errorf("availability %d: %+v", i, got[i])
@@ -138,7 +138,7 @@ func checkSampleAvailability(t *testing.T) {
 func checkSampleBounds(t *testing.T) {
 	s := newStore(t)
 	addTasks(t, s)
-	at := time.Date(2026, 10, 8, 1, 0, 0, 0, time.UTC)
+	at := time.Time{}.Add(-time.Second)
 	id := sampleRun(t, s, 0, "implement", at)
 	seqs := []int64{}
 	for _, sec := range []int{0, 1, 1, 2} {
@@ -148,17 +148,21 @@ func checkSampleBounds(t *testing.T) {
 	zone := time.FixedZone("offset", 9*3600)
 	for _, tc := range []struct {
 		name     string
-		from, to time.Time
+		from, to *time.Time
 		through  *int64
 		want     []int64
 	}{
-		{"half open", at.Add(time.Second), at.Add(2 * time.Second), nil, seqs[1:3]},
-		{"upper seq", at.Add(time.Second), at.Add(2 * time.Second), &seqs[1], seqs[1:2]},
-		{"fraction lower", at.Add(1500 * time.Millisecond), time.Time{}, nil, seqs[3:]},
-		{"fraction upper", time.Time{}, at.Add(1500 * time.Millisecond), nil, seqs[:3]},
-		{"zone", at.In(zone), at.Add(time.Second).In(zone), nil, seqs[:1]},
-		{"zero upper", time.Time{}, time.Time{}, &zero, []int64{}},
-		{"empty period", at.Add(3 * time.Second), time.Time{}, nil, []int64{}},
+		{"half open", new(at.Add(time.Second)), new(at.Add(2 * time.Second)), nil, seqs[1:3]},
+		{"upper seq", new(at.Add(time.Second)), new(at.Add(2 * time.Second)), &seqs[1], seqs[1:2]},
+		{"fraction lower", new(at.Add(1500 * time.Millisecond)), nil, nil, seqs[3:]},
+		{"fraction upper", nil, new(at.Add(1500 * time.Millisecond)), nil, seqs[:3]},
+		{"zone", new(at.In(zone)), new(at.Add(time.Second).In(zone)), nil, seqs[:1]},
+		{"zero upper", nil, nil, &zero, []int64{}},
+		{"empty period", new(at.Add(3 * time.Second)), nil, nil, []int64{}},
+		{"unbounded", nil, nil, nil, seqs},
+		{"zero time lower", new(time.Time{}), nil, nil, seqs[1:]},
+		{"zero time upper", nil, new(time.Time{}), nil, seqs[:1]},
+		{"offset zero time upper", nil, new(time.Time{}.In(zone)), nil, seqs[:1]},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, upper := collectSamples(t, s, tc.from, tc.to, tc.through)
@@ -205,18 +209,18 @@ func checkSampleSnapshot(t *testing.T) {
 	}
 	defer reader.Close()
 	var seen int
-	upper, err := reader.UsageSamples(context.Background(), time.Time{}, time.Time{}, nil, func(sample UsageSample) error {
+	upper, err := reader.UsageSamples(context.Background(), nil, nil, nil, func(sample UsageSample) error {
 		seen++
 		return writer.AppendEvent(context.Background(), id, "model_response", `{"Usage":{"Input":2}}`, at)
 	})
 	if err != nil || seen != 1 || upper != first {
 		t.Fatalf("snapshot %d %d %v", seen, upper, err)
 	}
-	got, _ := collectSamples(t, reader, time.Time{}, time.Time{}, &upper)
+	got, _ := collectSamples(t, reader, nil, nil, &upper)
 	if len(got) != 1 {
 		t.Fatalf("pinned: %+v", got)
 	}
-	got, next := collectSamples(t, reader, time.Time{}, time.Time{}, nil)
+	got, next := collectSamples(t, reader, nil, nil, nil)
 	if len(got) != 2 || next <= upper || got[0].Usage.Input != 1 || got[1].Usage.Input != 2 {
 		t.Fatalf("next: %+v %d", got, next)
 	}
@@ -240,39 +244,40 @@ func checkSampleErrors(t *testing.T) {
 	visit := func(UsageSample) error { return nil }
 	negative := int64(-1)
 	for _, tc := range []struct {
-		from, to time.Time
+		from, to *time.Time
 		through  *int64
 	}{
-		{at, at, nil}, {at.Add(time.Second), at, nil}, {time.Time{}, time.Time{}, &negative},
+		{&at, &at, nil}, {new(at.Add(time.Second)), &at, nil}, {nil, nil, &negative},
+		{new(time.Time{}), new(time.Time{}), nil}, {&at, new(time.Time{}), nil},
 	} {
 		if _, err := s.UsageSamples(ctx, tc.from, tc.to, tc.through, visit); err == nil {
 			t.Error("accepted invalid bounds")
 		}
 	}
-	if _, err := s.UsageSamples(ctx, time.Time{}, time.Time{}, nil, nil); err == nil {
+	if _, err := s.UsageSamples(ctx, nil, nil, nil, nil); err == nil {
 		t.Error("accepted nil visitor")
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := s.UsageSamples(canceled, time.Time{}, time.Time{}, nil, visit); !errors.Is(err, context.Canceled) {
+	if _, err := s.UsageSamples(canceled, nil, nil, nil, visit); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancel: %v", err)
 	}
 	stop := errors.New("stop")
-	if _, err := s.UsageSamples(ctx, time.Time{}, time.Time{}, nil, func(UsageSample) error { return stop }); !errors.Is(err, stop) {
+	if _, err := s.UsageSamples(ctx, nil, nil, nil, func(UsageSample) error { return stop }); !errors.Is(err, stop) {
 		t.Fatalf("visitor error: %v", err)
 	}
-	got, _ := collectSamples(t, s, time.Time{}, time.Time{}, nil)
+	got, _ := collectSamples(t, s, nil, nil, nil)
 	if len(got) != 1 {
 		t.Fatalf("read after rollback: %+v", got)
 	}
 	appendSample(t, s, id, "model_response", `{"Usage":{"Input":"invalid"}}`, at)
-	if _, err := s.UsageSamples(ctx, time.Time{}, time.Time{}, nil, visit); err == nil {
+	if _, err := s.UsageSamples(ctx, nil, nil, nil, visit); err == nil {
 		t.Error("invalid numeric record became zero")
 	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.UsageSamples(ctx, time.Time{}, time.Time{}, nil, visit); err == nil {
+	if _, err := s.UsageSamples(ctx, nil, nil, nil, visit); err == nil {
 		t.Error("SQL error became empty samples")
 	}
 }

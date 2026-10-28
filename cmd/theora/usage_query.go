@@ -94,21 +94,21 @@ func (q *usageQuery) parseUsageRange(values url.Values, now time.Time) error {
 		return consoleInvalid("usage from and to must be specified together")
 	}
 	if !hasFrom {
-		q.To = now.UTC()
-		q.From = now.In(q.Zone).AddDate(0, 0, -7).UTC()
+		q.To = new(now.UTC())
+		q.From = new(now.In(q.Zone).AddDate(0, 0, -7).UTC())
 		return nil
 	}
 	for _, bound := range []struct {
 		text string
-		at   *time.Time
+		at   **time.Time
 	}{{from[0], &q.From}, {to[0], &q.To}} {
 		at, err := time.Parse(time.RFC3339Nano, bound.text)
 		if err != nil || !usageRFC3339(bound.text) {
 			return consoleInvalid("invalid usage RFC3339 bound")
 		}
-		*bound.at = at.UTC()
+		*bound.at = new(at.UTC())
 	}
-	if !q.From.Before(q.To) {
+	if !q.From.Before(*q.To) {
 		return consoleInvalid("usage from must be before to")
 	}
 	return nil
