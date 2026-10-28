@@ -442,9 +442,6 @@ func checkAdjacentBase(t *testing.T, mode string) {
 		f.e.deps.Git = adjacentGit{Git: f.git, mode: mode}
 	}
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if mode == "missing_check" {
-			return adjacentSubmit("pass"), nil
-		}
 		if mode == "denied" && n > 0 {
 			var outputs strings.Builder
 			for _, item := range req.Items {
@@ -457,7 +454,12 @@ func checkAdjacentBase(t *testing.T, mode string) {
 	})
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		text := requestText(req)
-		if mode != "absent" {
+		if mode == "missing_check" {
+			requireText(t, text, "pkg/cause.go [same-dir] — §3.5 밖")
+			if strings.Contains(text, "Adjacent base checks:") || strings.Contains(text, "[base]") || strings.Contains(text, "[candidate]") || len(f.calls("BaseCheckCommit")) != 0 {
+				t.Fatal("missing check ran a regression pair", text)
+			}
+		} else if mode != "absent" {
 			requireText(t, text, "Adjacent base checks:", "[base]", "[candidate]", "exit 1", "gate expected corrected content")
 		}
 		if mode == "build_exit" {
