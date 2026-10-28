@@ -14,13 +14,14 @@ import (
 // A compare-and-write command, not a registration or an attempt; a stale generation is refreshed by the caller, never retried against a newer snapshot.
 type ExecutionRequest struct {
 	Scope, Action, Target string
+	Targets               []string
 	ExpectedGeneration    int64
 }
 
 var (
 	ErrExecutionGeneration   = errors.New("execution command generation changed")
 	ErrExecutionSequenceFull = errors.New("execution sequence is exhausted")
-	ErrExecutionTargetEnded  = errors.New("execution target has no unfinished project tasks")
+	ErrExecutionTargetEnded  = graph.ErrExecutionTargetEnded
 )
 
 // Selection does not dispatch or cancel jobs.
@@ -73,8 +74,12 @@ func executionSelectionTx(ctx context.Context, tx *sql.Tx, request ExecutionRequ
 	if err != nil {
 		return generation, err
 	}
+	targets, err := request.targets()
+	if err != nil {
+		return generation, err
+	}
 	start := request.Action != "stop"
-	refs, err := graph.ExecutionScope(tasks, edges, request.Scope, request.Target, start)
+	refs, err := graph.ExecutionScope(tasks, edges, request.Scope, targets, start)
 	if err != nil {
 		return generation, err
 	}
@@ -97,6 +102,22 @@ func executionSelectionTx(ctx context.Context, tx *sql.Tx, request ExecutionRequ
 		return generation, err
 	}
 	return generation, nil
+}
+
+func (request ExecutionRequest) targets() ([]string, error) {
+	if request.Scope == "tasks" {
+		if request.Target != "" {
+			return nil, fmt.Errorf("task list scope does not accept a scalar target")
+		}
+		return request.Targets, nil
+	}
+	if request.Targets != nil {
+		return nil, fmt.Errorf("scalar scope does not accept a target list")
+	}
+	if request.Scope == "project" && request.Target == "" {
+		return nil, nil
+	}
+	return []string{request.Target}, nil
 }
 
 func writeExecutionSelection(ctx context.Context, tx *sql.Tx, request ExecutionRequest, refs []graph.TaskRef, generation int64) error {

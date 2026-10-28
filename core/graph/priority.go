@@ -44,7 +44,7 @@ func PriorityGroups(tasks []Task, edges []Edge, positions map[string]int) (map[s
 		if rank <= 0 {
 			continue
 		}
-		group, err := ExecutionScope(tasks, edges, "goal", goal, true)
+		group, err := ExecutionScope(tasks, edges, "goal", []string{goal}, true)
 		groups[goal] = group
 		if err != nil {
 			continue
