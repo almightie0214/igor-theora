@@ -321,7 +321,7 @@ func checkPushWatchRegistration(t *testing.T) {
 	w.control.noticeMu = lock
 	addPushGeneral(t, p)
 	pushWatchAnswer(t, w.ctx, w.home, "old")
-	h := http.HandlerFunc(w.control.pushWrite)
+	h := uiHandlerControl(w.home, w.project, "127.0.0.1:1234", "", w.control.signals, w.control)
 	before := pushWatchData(t, p)
 	bad := pushAPIRequest(h, "POST", "/settings/push/subscribe", "one.ts.net", `{"endpoint":"https://invalid.example/x"}`, nil)
 	if bad.Code != 400 || !reflect.DeepEqual(before, pushWatchData(t, p)) {
