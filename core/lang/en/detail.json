@@ -40,7 +40,7 @@
   "알림 닫기": "Close notification",
   "{0} · 엔진 상태 확인 실패 · {1}": "{0} · Could not check engine state · {1}",
   "새 바이너리 빌드 중": "Building new binary",
-  "빌드 완료. 안전한 시점에 재시작됩니다.": "Build complete. Restarting when safe.",
+  "엔진 재시작 대기 중": "Engine waiting to restart",
   "빌드 실패 · {0} · {1}": "Build failed · {0} · {1}",
   "엔진 재시작 중": "Engine restarting",
   "엔진 오류 · exit {0}": "Engine error · exit {0}",
