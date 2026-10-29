@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -22,6 +24,12 @@ func TestTaskQuestionPost(t *testing.T) {
 	t.Run("settings failure leaves canonical question for reset", checkTaskQuestionPending)
 	t.Run("prior unanswered original", checkPriorTaskQuestion)
 	t.Run("cancel during initial settings", checkTaskQuestionCancel)
+	for _, change := range []string{"answer", "retry", "close"} {
+		t.Run("reset after concurrent "+change, func(t *testing.T) { checkTaskQuestionResetChange(t, change) })
+	}
+	for _, overflow := range []bool{false, true} {
+		t.Run(fmt.Sprintf("submission language overflow=%t", overflow), func(t *testing.T) { checkTaskQuestionLanguage(t, home, overflow) })
+	}
 }
 
 func newTaskPost(t *testing.T) (*fixture, int64, *attemptState, agent.Spec) {
@@ -166,5 +174,120 @@ func checkPriorTaskQuestion(t *testing.T) {
 	designOK(t, err)
 	if len(questions) != 1 || len(turns) != 1 || turns[0].TaskQuestionSeq != questions[0].Seq || turns[0].Answer != priorTaskQuestion(value) || !turns[0].CreatedAt.Equal(questions[0].At) {
 		t.Fatal("old question changed identity, time or original text", questions, turns)
+	}
+}
+
+func checkTaskQuestionResetChange(t *testing.T, change string) {
+	f, chat, a, _ := newTaskPost(t)
+	request := advisorSource(t, f, a, "question", "pending display")
+	child, err := f.db.StartAdvisor(f.ctx, a.runID, request.ID, request.Kind, request.Body, f.clock.Now())
+	designOK(t, err)
+	body := fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"pending","instruction":"choose","reason":"human"}`, request.ID)
+	designOK(t, f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", body, store.Usage{}, f.clock.Now()))
+	executionSQL(t, f, `UPDATE tasks SET status='paused',pause_reason='user_stop',execution_selected=0 WHERE goal_id='g1' AND id='t1'`)
+	if change == "retry" {
+		executionSQL(t, f, `UPDATE tasks SET status='blocked',pause_reason='',blocked_reason='internal_error' WHERE goal_id='g1' AND id='t1'`)
+	}
+	writer, err := store.Open(filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	designOK(t, err)
+	defer writer.Close()
+	entered, release := make(chan struct{}), make(chan struct{})
+	f.e.deps.TaskChatDefaults = func(ctx context.Context) (string, string, error) {
+		close(entered)
+		select {
+		case <-release:
+			return "", "sandbox", nil
+		case <-ctx.Done():
+			return "", "", ctx.Err()
+		}
+	}
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- f.e.Reset(ctx) }()
+	awaitSignal(t, f.waitCtx, entered)
+	switch change {
+	case "answer":
+		err = writer.Tell(f.ctx, ref(a.task), "human answer during reset", "human")
+	case "retry":
+		err = writer.Retry(f.ctx, ref(a.task), "human")
+	case "close":
+		_, err = writer.CloseGoal(f.ctx, "g1", "no longer needed", "human")
+	}
+	close(release)
+	resetErr := awaitSignal(t, f.waitCtx, done)
+	designOK(t, err)
+	designOK(t, resetErr)
+	_, turns, err := f.db.DesignChat(f.ctx, chat)
+	designOK(t, err)
+	if !f.e.reset || len(turns) != 0 || f.provider.count("t1/reviewer") != 0 {
+		t.Fatal("reset failed or republished a resolved question", f.e.reset, turns)
+	}
+	if change == "answer" {
+		questions, err := f.db.HumanQuestions(f.ctx, ref(a.task))
+		designOK(t, err)
+		if len(questions) != 0 || f.task("t1").PauseReason != "user_stop" {
+			t.Fatal("reset lost the answer or changed the stop policy", questions, f.task("t1"))
+		}
+	}
+}
+
+func checkTaskQuestionLanguage(t *testing.T, home string, overflow bool) {
+	designOK(t, lang.Save(home, "ko"))
+	t.Cleanup(func() { designOK(t, lang.Save(home, "ko")) })
+	f, chat, a, spec := newTaskPost(t)
+	request := advisorSource(t, f, a, "question", "language choice")
+	entered, release := make(chan struct{}), make(chan struct{})
+	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			close(entered)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return codex.Response{}, ctx.Err()
+			}
+		} else if !strings.Contains(briefJSON(req.Items), "at most 120") {
+			return codex.Response{}, errors.New("translated overflow did not return a tool error")
+		}
+		recommendation := "short"
+		if overflow && n == 0 {
+			recommendation = strings.Repeat("界", 110)
+		}
+		return response(toolCall("submit_advice", map[string]any{
+			"request_id": request.ID, "verdict": "human", "category": "outcome",
+			"need": "need", "reason": "reason", "recommendation": recommendation,
+		})), nil
+	})
+	f.e.deps.TaskChatDefaults = func(context.Context) (string, string, error) {
+		return "", "sandbox", lang.Save(home, "ja")
+	}
+	_, err := spec.RequestAdvice(f.ctx, request)
+	designOK(t, err)
+	awaitSignal(t, f.waitCtx, entered)
+	designOK(t, lang.Save(home, "en"))
+	close(release)
+	_, err = spec.Join(f.ctx)
+	designOK(t, err)
+	_, turns, err := f.db.DesignChat(f.ctx, chat)
+	designOK(t, err)
+	want := fmt.Sprintf("T-%d · Need: need\nReason: reason\nRecommendation: short", a.task.Seq)
+	if len(turns) != 1 || turns[0].Answer != want {
+		t.Fatal("posting did not use the validated submission-time language", turns, want)
+	}
+	calls := 1
+	if overflow {
+		calls = 2
+	}
+	if f.provider.count("t1/reviewer") != calls {
+		t.Fatal("translated overflow did not continue the same child")
+	}
+	designOK(t, lang.Save(home, "ko"))
+	f.e.deps.TaskChatDefaults = func(context.Context) (string, string, error) { return "", "sandbox", nil }
+	executionSQL(t, f, `UPDATE tasks SET status='paused',pause_reason='user_stop',execution_selected=0 WHERE goal_id='g1' AND id='t1'`)
+	designOK(t, f.e.Reset(f.ctx))
+	_, after, err := f.db.DesignChat(f.ctx, chat)
+	designOK(t, err)
+	if len(after) != 1 || after[0].TaskQuestionSeq != turns[0].TaskQuestionSeq || after[0].Answer != want {
+		t.Fatal("reset translated an already stored question", after)
 	}
 }

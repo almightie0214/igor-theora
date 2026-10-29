@@ -178,7 +178,7 @@ func (e *Engine) finishAdvisor(parent context.Context, id int64, request agent.A
 		cause = &agent.RunError{Failure: string(graph.NoSubmit)}
 	}
 	if cause == nil && result.Advice.Verdict == "human" {
-		data, err := taskAdviceData(request, *result.Advice)
+		data, err := json.Marshal(result.Advice)
 		if err != nil {
 			return 0, 0, err
 		}

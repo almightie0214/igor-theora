@@ -5,14 +5,13 @@ import (
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/agent"
-	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func (e *Engine) advisorSpec(ctx context.Context, a *attemptState, id int64, request agent.AdviceRequest, s Settings) agent.Spec {
 	child := *a
 	child.runID, child.stage = id, "advisor"
 	spec := e.roleSpec(ctx, &child, "advisor", s)
-	request.TaskNumber, request.Language = int64(a.task.Seq), lang.Current()
+	request.TaskNumber = int64(a.task.Seq)
 	spec.AdviceRequest = &request
 	spec.Packet = advisorPacket(a, request)
 	spec.CheckSubmit, spec.OutputDir = nil, ""

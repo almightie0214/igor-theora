@@ -16,7 +16,6 @@ type AdviceRequest struct {
 	ID         int64
 	Kind, Body string
 	TaskNumber int64
-	Language   string
 }
 
 type Advice struct {
@@ -28,6 +27,7 @@ type Advice struct {
 	Category       string `json:"category"`
 	Need           string `json:"need"`
 	Recommendation string `json:"recommendation"`
+	Display        string `json:"display,omitempty"`
 }
 
 func (l *loop) askReviewer(ctx context.Context, call codex.Item) (bool, string, error) {
@@ -75,7 +75,7 @@ func (l *loop) advisorCall(call codex.Item) (bool, string, error) {
 	var value Advice
 	err := decodeAdvice(call.Arguments, &value)
 	if err == nil {
-		err = validateAdvice(l.spec.AdviceRequest, value)
+		err = validateAdvice(l.spec.AdviceRequest, &value)
 	}
 	if err != nil {
 		return false, "tool_error: submit_advice rejected: " + err.Error(), nil
@@ -105,7 +105,7 @@ func decodeAdvice(raw string, value *Advice) error {
 	return decodeArguments(raw, value)
 }
 
-func validateAdvice(request *AdviceRequest, value Advice) error {
+func validateAdvice(request *AdviceRequest, value *Advice) error {
 	if err := validateAdviceRequest(request); err != nil {
 		return err
 	}
@@ -122,7 +122,8 @@ func validateAdvice(request *AdviceRequest, value Advice) error {
 		return errors.New("question requires answer or human")
 	}
 	if value.Verdict == "human" {
-		_, err := TaskQuestionBody(request.Language, request.TaskNumber, value)
+		body, err := TaskQuestionBody(lang.Current(), request.TaskNumber, *value)
+		value.Display = body
 		return err
 	}
 	if strings.TrimSpace(value.Summary) == "" || strings.TrimSpace(value.Instruction) == "" {

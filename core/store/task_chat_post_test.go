@@ -20,6 +20,8 @@ func TestTaskQuestionPost(t *testing.T) {
 	t.Run("finalized result missing display", checkTaskPostMissing)
 	t.Run("interrupted source in active execution", checkTaskPostPredecessor)
 	t.Run("old unanswered question keeps original", checkTaskPostOriginal)
+	t.Run("completion skips inactive unshown questions", checkTaskPostCompleteInactive)
+	t.Run("completion retains display conflicts and database failures", checkTaskPostCompleteErrors)
 	for _, state := range []string{"answered", "retry", "done"} {
 		t.Run("confirmed missing display "+state, func(t *testing.T) { checkTaskPostInactive(t, state) })
 	}
@@ -245,6 +247,82 @@ func checkTaskPostPredecessor(t *testing.T) {
 	designError(t, err, nil)
 	if run.ParentRun != parent {
 		t.Fatal("continued judgment changed source identity", run)
+	}
+}
+
+func checkTaskPostCompleteInactive(t *testing.T) {
+	for _, state := range []string{"answered", "retry", "done", "closed"} {
+		t.Run(state, func(t *testing.T) {
+			s := newStore(t)
+			ref, _, question := humanQuestionTask(t, s)
+			humanQuestionActive(t, s)
+			ctx := context.Background()
+			switch state {
+			case "answered":
+				designError(t, s.Tell(ctx, ref, "human answer", "human"), nil)
+			case "retry":
+				humanQuestionBeginExecution(t, s, ref, state, designAt())
+			case "done", "closed":
+				status, reason := "done", ""
+				if state == "closed" {
+					status, reason = "blocked", "closed: user"
+				}
+				_, err := s.db.Exec(`UPDATE tasks SET status=?,blocked_reason=? WHERE goal_id=? AND id=?`, status, reason, ref.GoalID, ref.ID)
+				designError(t, err, nil)
+			}
+			chat, turn, err := s.CompleteTaskQuestion(ctx, ref, question, "initial", "sandbox", taskQuestionBody, designAt())
+			designError(t, err, nil)
+			if chat != 0 || turn != 0 {
+				t.Fatal("해소/폐기된 질문의 누락 표시를 생성", chat, turn)
+			}
+			inputCount(t, s.db, `SELECT count(*) FROM design_chats`, 0)
+			inputCount(t, s.db, `SELECT count(*) FROM design_turns`, 0)
+			if _, _, err := s.PutTaskQuestion(ctx, ref, question, "initial", "sandbox", taskQuestionBody, designAt()); err == nil {
+				t.Fatal("엄격한 저장 경계가 해소/폐기된 질문을 수용")
+			}
+		})
+	}
+}
+
+func checkTaskPostCompleteErrors(t *testing.T) {
+	s := newStore(t)
+	ref, _, question := humanQuestionTask(t, s)
+	humanQuestionActive(t, s)
+	ctx, at := context.Background(), designAt()
+	_, err := s.db.Exec(`CREATE TRIGGER reject_post BEFORE UPDATE OF answer ON design_turns WHEN NEW.kind='task_question' BEGIN SELECT RAISE(ABORT,'completion failed'); END`)
+	designError(t, err, nil)
+	if _, _, err := s.CompleteTaskQuestion(ctx, ref, question, "initial", "sandbox", taskQuestionBody, at); err == nil || !strings.Contains(err.Error(), "completion failed") {
+		t.Fatal("누락 표시의 실제 저장 오류를 숨김", err)
+	}
+	inputCount(t, s.db, `SELECT count(*) FROM design_chats`, 0)
+	inputCount(t, s.db, `SELECT count(*) FROM design_turns`, 0)
+	_, err = s.db.Exec(`DROP TRIGGER reject_post`)
+	designError(t, err, nil)
+	chat, turn, err := s.CompleteTaskQuestion(ctx, ref, question, "initial", "sandbox", taskQuestionBody, at)
+	designError(t, err, nil)
+	designError(t, s.Tell(ctx, ref, "human answer", "human"), nil)
+	before, oldTurns := readDesignChat(t, s, chat)
+	id, seq, err := s.CompleteTaskQuestion(ctx, ref, question, "replacement", "unrestricted", taskQuestionBody, at.Add(time.Hour))
+	designError(t, err, nil)
+	if id != chat || seq != turn {
+		t.Fatal("기존 표시의 신원을 유지하지 않음", id, seq)
+	}
+	for _, source := range []struct {
+		ref  graph.TaskRef
+		body string
+	}{{ref, taskQuestionBody + "changed"}, {graph.TaskRef{GoalID: ref.GoalID, ID: "b"}, taskQuestionBody}} {
+		if _, _, err := s.CompleteTaskQuestion(ctx, source.ref, question, "initial", "sandbox", source.body, at); err == nil {
+			t.Fatal("기존 표시의 본문/소유 충돌을 숨김", source)
+		}
+	}
+	after, turns := readDesignChat(t, s, chat)
+	if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(oldTurns, turns) {
+		t.Fatal("기존 표시를 보충 호출이 변경", after, turns)
+	}
+	_, err = s.db.Exec(`DROP TABLE design_turns`)
+	designError(t, err, nil)
+	if _, _, err := s.CompleteTaskQuestion(ctx, ref, question, "initial", "sandbox", taskQuestionBody, at); err == nil {
+		t.Fatal("현재성/표시 조회 SQL 오류를 정상 무쓰기로 수용")
 	}
 }
 

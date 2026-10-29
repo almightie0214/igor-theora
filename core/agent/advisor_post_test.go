@@ -8,9 +8,16 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func TestTaskQuestionPost(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if err := lang.Save(home, "en"); err != nil {
+		t.Fatal(err)
+	}
 	for _, category := range []string{"login", "account", "outcome"} {
 		t.Run(category, func(t *testing.T) {
 			value := Advice{RequestID: 7, Verdict: "human", Category: category, Need: "need", Reason: "reason", Recommendation: "recommendation"}
@@ -19,7 +26,8 @@ func TestTaskQuestionPost(t *testing.T) {
 				t.Fatal(err)
 			}
 			s, _ := advisorSpec(t, "question", response(call("submit_advice", string(raw))))
-			s.AdviceRequest.TaskNumber, s.AdviceRequest.Language = 123, "en"
+			s.AdviceRequest.TaskNumber = 123
+			value.Display = "T-123 · Need: need\nReason: reason\nRecommendation: recommendation"
 			result, err := Run(t.Context(), s)
 			if err != nil || result.Advice == nil || *result.Advice != value {
 				t.Fatalf("human submission: %+v %v", result.Advice, err)
@@ -34,6 +42,7 @@ func checkQuestionPostRejection(t *testing.T) {
 	valid := `{"request_id":7,"verdict":"human","category":"login","need":"need","reason":"reason","recommendation":"recommendation"}`
 	var bad []string
 	bad = append(bad, strings.Replace(valid, `"login"`, `"technical"`, 1))
+	bad = append(bad, strings.TrimSuffix(valid, "}")+`,"display":"forged"}`)
 	for _, name := range []string{"need", "reason", "recommendation"} {
 		for _, text := range []string{"", " \t", "a\rb", "a\nb", "a\x00b", strings.Repeat("界", 121)} {
 			encoded, _ := json.Marshal(text)
@@ -47,7 +56,7 @@ func checkQuestionPostRejection(t *testing.T) {
 	}
 	replies = append(replies, response(call("submit_advice", valid)))
 	s, p := advisorSpec(t, "question", replies...)
-	s.AdviceRequest.TaskNumber, s.AdviceRequest.Language = 123, "en"
+	s.AdviceRequest.TaskNumber = 123
 	result, err := Run(t.Context(), s)
 	if err != nil || result.Advice == nil || len(p.requests) != len(replies) {
 		t.Fatalf("invalid submissions did not continue child: result=%+v requests=%d want=%d err=%v", result.Advice, len(p.requests), len(replies), err)
@@ -85,19 +94,50 @@ func checkQuestionPostDisplay(t *testing.T) {
 }
 
 func checkQuestionPostLimit(t *testing.T, language string, index, prefix int) {
-	for _, size := range []int{120, 121} {
-		value := Advice{Category: "outcome", Need: "a", Reason: "b", Recommendation: "c"}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	initial := "ko"
+	if language == initial {
+		initial = "en"
+	}
+	if err := lang.Save(home, initial); err != nil {
+		t.Fatal(err)
+	}
+	var replies []codex.Response
+	var want string
+	for _, size := range []int{121, 120} {
+		value := Advice{RequestID: 7, Verdict: "human", Category: "outcome", Need: "a", Reason: "b", Recommendation: "c"}
 		fields := []*string{&value.Need, &value.Reason, &value.Recommendation}
 		*fields[index] = strings.Repeat("界", size-prefix)
-		body, err := TaskQuestionBody(language, 123, value)
-		if size == 121 {
-			if err == nil {
-				t.Errorf("%s line %d accepted 121 runes", language, index)
+		raw, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		replies = append(replies, response(call("submit_advice", string(raw))))
+		if size == 120 {
+			want, err = TaskQuestionBody(language, 123, value)
+			if err != nil {
+				t.Fatal(err)
 			}
-			continue
 		}
-		if err != nil || utf8.RuneCountInString(strings.Split(body, "\n")[index]) != 120 {
-			t.Errorf("%s line %d rejected 120 runes: %q %v", language, index, body, err)
+	}
+	s, p := advisorSpec(t, "question", replies...)
+	s.AdviceRequest.TaskNumber = 123
+	p.before = func() {
+		if err := lang.Save(home, language); err != nil {
+			t.Error(err)
+			p.err = err
 		}
+	}
+	result, err := Run(t.Context(), s)
+	if err != nil || result.Advice == nil || len(p.requests) != 2 {
+		t.Fatalf("%s line %d did not correct 121 to 120 in child: %+v requests=%d err=%v", language, index, result.Advice, len(p.requests), err)
+	}
+	if out := skillOutput(t, p.requests[1].Items, "submit_advice"); !strings.HasPrefix(out, "tool_error: submit_advice rejected:") {
+		t.Errorf("%s line %d accepted 121 runes: %s", language, index, out)
+	}
+	if result.Advice.Display != want || utf8.RuneCountInString(strings.Split(result.Advice.Display, "\n")[index]) != 120 {
+		t.Errorf("display=%q want current language %s body %q", result.Advice.Display, language, want)
 	}
 }

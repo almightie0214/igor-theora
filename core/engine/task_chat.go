@@ -13,19 +13,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-type taskAdvice struct {
-	agent.Advice
-	Display string `json:"display,omitempty"`
-}
-
-func taskAdviceData(request agent.AdviceRequest, value agent.Advice) ([]byte, error) {
-	body, err := agent.TaskQuestionBody(request.Language, request.TaskNumber, value)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(taskAdvice{Advice: value, Display: body})
-}
-
 func (e *Engine) taskChatDefaults(ctx context.Context) (string, string, error) {
 	if e.deps.TaskChatDefaults == nil {
 		return "", "sandbox", nil
@@ -34,7 +21,7 @@ func (e *Engine) taskChatDefaults(ctx context.Context) (string, string, error) {
 }
 
 func (e *Engine) storeTaskAdvice(ctx context.Context, id int64, status string, fail graph.Failure, result string, usage store.Usage, at time.Time) (int64, int64, error) {
-	var value taskAdvice
+	var value agent.Advice
 	if err := json.Unmarshal([]byte(result), &value); err != nil {
 		return 0, 0, err
 	}
@@ -47,7 +34,7 @@ func (e *Engine) storeTaskAdvice(ctx context.Context, id int64, status string, f
 		return 0, 0, errors.Join(err, e.deps.Store.FinishAdvisor(ctx, id, status, fail, result, usage, at))
 	}
 	if value.Display == "" {
-		value.Display = priorTaskQuestion(value.Advice)
+		value.Display = priorTaskQuestion(value)
 	}
 	return e.deps.Store.FinishTaskAdvisor(ctx, id, status, fail, result, usage, at, model, mode, value.Display)
 }
@@ -87,7 +74,7 @@ func (e *Engine) displayTaskQuestion(ctx context.Context, task graph.Task, quest
 	if err != nil {
 		return err
 	}
-	_, _, err = e.deps.Store.PutTaskQuestion(ctx, ref(task), question.Seq, model, mode, body, question.At)
+	_, _, err = e.deps.Store.CompleteTaskQuestion(ctx, ref(task), question.Seq, model, mode, body, question.At)
 	if err != nil {
 		return fmt.Errorf("display task question %d: %w", question.Seq, err)
 	}

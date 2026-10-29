@@ -81,15 +81,11 @@ func taskAdvisorDisplay(ctx context.Context, tx *sql.Tx, run Run, model, mode, d
 	if err := tx.QueryRowContext(ctx, `SELECT seq FROM events WHERE run_id=? AND kind='note' AND json_type(payload,'$.human_question')='object' ORDER BY seq LIMIT 1`, run.ID).Scan(&question); err != nil {
 		return 0, 0, err
 	}
-	var current, shown bool
-	if err := tx.QueryRowContext(ctx, humanQuestionsSQL(humanTaskSQL)+`SELECT EXISTS(`+taskQuestionSourceSQL+`),EXISTS(SELECT 1 FROM design_turns WHERE task_question_seq=?3)`, ref.GoalID, ref.ID, question).Scan(&current, &shown); err != nil {
+	chat, _, err := completeTaskQuestion(ctx, tx, ref, question, model, mode, display, at)
+	if chat == 0 || err != nil {
 		return 0, 0, err
 	}
-	if !current && !shown {
-		return 0, 0, nil
-	}
-	chat, _, err := putTaskQuestion(ctx, tx, ref, question, model, mode, display, at)
-	return question, chat, err
+	return question, chat, nil
 }
 
 func (value advisorValue) checkTaskQuestion() error {
@@ -121,6 +117,32 @@ func (s *Store) PutTaskQuestion(ctx context.Context, ref graph.TaskRef, question
 		return 0, 0, err
 	}
 	return chat, turn, tx.Commit()
+}
+
+// CompleteTaskQuestion omits an unshown question that is no longer current.
+// Its writer lock keeps a concurrent answer or new execution from reviving the question.
+func (s *Store) CompleteTaskQuestion(ctx context.Context, ref graph.TaskRef, question int64, model, mode, body string, at time.Time) (chat, turn int64, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer rollback(tx, &err)
+	chat, turn, err = completeTaskQuestion(ctx, tx, ref, question, model, mode, body, at)
+	if err != nil {
+		return 0, 0, err
+	}
+	return chat, turn, tx.Commit()
+}
+
+func completeTaskQuestion(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, question int64, model, mode, body string, at time.Time) (int64, int64, error) {
+	var current, shown bool
+	if err := tx.QueryRowContext(ctx, humanQuestionsSQL(humanTaskSQL)+`SELECT EXISTS(`+taskQuestionSourceSQL+`),EXISTS(SELECT 1 FROM design_turns WHERE task_question_seq=?3)`, ref.GoalID, ref.ID, question).Scan(&current, &shown); err != nil {
+		return 0, 0, err
+	}
+	if !current && !shown {
+		return 0, 0, nil
+	}
+	return putTaskQuestion(ctx, tx, ref, question, model, mode, body, at)
 }
 
 func putTaskQuestion(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, question int64, model, mode, body string, at time.Time) (chat, turn int64, err error) {
