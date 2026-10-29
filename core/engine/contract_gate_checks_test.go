@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -345,7 +347,18 @@ func checkCombinedSelector(t *testing.T, selection string) {
 	}
 }
 
-func checkInheritedGoFlags(t *testing.T) {
+func isolateGoDefaults(t *testing.T) {
+	home := t.TempDir()
+	for _, name := range []string{"HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(name, home)
+	}
+	t.Setenv("GOFLAGS", "")
+}
+
+func checkInheritedGoFlags(t *testing.T) { checkGoFlagChecks(t, false) }
+func checkSavedGoFlags(t *testing.T)     { checkGoFlagChecks(t, true) }
+
+func checkGoFlagChecks(t *testing.T, saved bool) {
 	for _, tc := range []struct {
 		name, flags, timeout string
 		check                []string
@@ -356,7 +369,7 @@ func checkInheritedGoFlags(t *testing.T) {
 		{"timeout_gate", "-timeout=1m", "", []string{"go", "test", "./extra", "-count=1", "-timeout=10m"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("GOFLAGS", tc.flags)
+			settings := writeGoDefaults(t, tc.flags, saved)
 			f, a, g := combinedChecksFixture(t, "pass")
 			if tc.timeout != "45m" {
 				argv := []string{"go", "test", "{affected}", "-count=1"}
@@ -375,7 +388,7 @@ func checkInheritedGoFlags(t *testing.T) {
 			if len(g.commands[0]) != 2 || !reflect.DeepEqual(g.commands[0][1], tc.check) {
 				t.Fatal("inherited defaults were inferred from argv", g.commands)
 			}
-			requireText(t, strings.Join(gate.Environment(g.options[0].Env), "\n"), "GOFLAGS="+tc.flags)
+			checkGoDefaults(t, settings, tc.flags, g.options[0].Env)
 			var result struct {
 				Combined []any `json:"combined_checks"`
 			}
@@ -383,5 +396,36 @@ func checkInheritedGoFlags(t *testing.T) {
 				t.Fatal("inherited defaults promoted", result, err)
 			}
 		})
+	}
+}
+
+func writeGoDefaults(t *testing.T, flags string, saved bool) string {
+	if !saved {
+		t.Setenv("GOFLAGS", flags)
+		return ""
+	}
+	isolateGoDefaults(t)
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := filepath.Join(dir, "go", "env")
+	if err := os.MkdirAll(filepath.Dir(settings), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings, []byte("GOFLAGS="+flags+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return settings
+}
+
+func checkGoDefaults(t *testing.T, settings, flags string, env map[string]string) {
+	if settings == "" {
+		requireText(t, strings.Join(gate.Environment(env), "\n"), "GOFLAGS="+flags)
+		return
+	}
+	data, err := os.ReadFile(settings)
+	if err != nil || string(data) != "GOFLAGS="+flags+"\n" || os.Getenv("GOFLAGS") != "" {
+		t.Fatal("saved defaults or environment changed", string(data), err)
 	}
 }

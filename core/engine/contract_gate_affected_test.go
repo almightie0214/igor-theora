@@ -147,7 +147,10 @@ func checkGateRecord(t *testing.T, f *fixture, run store.Run, want gate.Report) 
 }
 
 func TestGateTaskChecks(t *testing.T) {
+	isolateGoDefaults(t)
 	t.Run("inherited_go_flags", checkInheritedGoFlags)
+	t.Run("saved_go_flags", checkSavedGoFlags)
+	t.Run("module_mappings", caseGoModuleChecks)
 	for _, mode := range []string{"pass", "check_failure", "gate_failure", "absent", "merged"} {
 		t.Run(mode, func(t *testing.T) { checkTaskChecks(t, mode) })
 	}

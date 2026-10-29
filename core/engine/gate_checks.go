@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -99,7 +101,7 @@ func goCheckPackage(pkg string, affected bool) bool {
 	return gatePath(name) && path.Ext(name) != ".go" && !strings.Contains(name, "...") && !strings.ContainsAny(name, "@{}")
 }
 
-func combinedGateChecks(commands, checks [][]string, opts *gate.Options, prefix int, selected []string, module string) ([][]string, []gateCheckRecord) {
+func combinedGateChecks(commands, checks [][]string, opts *gate.Options, prefix int, selected []string, module, root string) ([][]string, []gateCheckRecord) {
 	index := 0
 	for i, argv := range commands {
 		if len(argv) >= 2 && argv[0] == "go" && argv[1] == "test" {
@@ -110,7 +112,7 @@ func combinedGateChecks(commands, checks [][]string, opts *gate.Options, prefix 
 	if !ok || full.focused || !full.uncached {
 		return checks, nil
 	}
-	packages, known := selectedGoPackages(append(append([]string(nil), selected...), full.packages...), module)
+	packages, known := selectedGoPackages(append(append([]string(nil), selected...), full.packages...), module, root)
 	if !known {
 		return checks, nil
 	}
@@ -119,6 +121,10 @@ func combinedGateChecks(commands, checks [][]string, opts *gate.Options, prefix 
 	for _, argv := range checks {
 		check, ok := parseGoCheck(argv, false)
 		if !ok || check.timeout != full.timeout {
+			separate = append(separate, argv)
+			continue
+		}
+		if _, known := selectedGoPackages(check.packages, module, root); !known {
 			separate = append(separate, argv)
 			continue
 		}
@@ -194,21 +200,19 @@ func (e *Engine) planGateChecks(ctx context.Context, a *attemptState, commands [
 	if len(a.task.Checks) == 0 || !gateSkipDefinition(commands) {
 		return a.task.Checks, nil, ""
 	}
-	for _, entry := range gate.Environment(opts.Env) {
-		if value, found := strings.CutPrefix(entry, "GOFLAGS="); found && strings.TrimSpace(value) != "" {
-			return a.task.Checks, nil, ""
-		}
+	if !goDefaultsKnown(*opts) || !singleGoModule(a.worktree) {
+		return a.task.Checks, nil, ""
 	}
 	data, err := e.deps.Git.FileAt(ctx, a.candidate, "go.mod")
 	module := gateModule(data)
 	if err != nil || module == "" {
 		return a.task.Checks, nil, ""
 	}
-	checks, combined := combinedGateChecks(commands, a.task.Checks, opts, prefix, selected, module)
+	checks, combined := combinedGateChecks(commands, a.task.Checks, opts, prefix, selected, module, a.worktree)
 	return checks, combined, module
 }
 
-func selectedGoPackages(selected []string, module string) ([]string, bool) {
+func selectedGoPackages(selected []string, module, root string) ([]string, bool) {
 	var packages []string
 	for _, pkg := range selected {
 		if pkg == "{affected}" {
@@ -220,15 +224,34 @@ func selectedGoPackages(selected []string, module string) ([]string, bool) {
 			pkg = "./" + strings.TrimPrefix(pkg, module+"/")
 		}
 		if base, pattern := strings.CutSuffix(pkg, "/..."); pattern {
-			if !goCheckPackage(base, false) {
+			if !goCheckPackage(base, false) || !rootGoPackage(root, base) {
 				return nil, false
 			}
 			continue
 		}
-		if !goCheckPackage(pkg, false) {
+		if !goCheckPackage(pkg, false) || !rootGoPackage(root, pkg) {
 			return nil, false
 		}
 		packages = append(packages, pkg)
 	}
 	return packages, true
+}
+
+// 저장 기본값은 환경과 독립이므로 설정 파일의 부재가 확인될 때만 합친다.
+func goDefaultsKnown(opts gate.Options) bool {
+	for _, entry := range gate.Environment(opts.Env) {
+		name, value, _ := strings.Cut(entry, "=")
+		if name == "GOFLAGS" && strings.TrimSpace(value) != "" {
+			return false
+		}
+		if (name == "HOME" || name == "APPDATA" || name == "XDG_CONFIG_HOME") && value != os.Getenv(name) {
+			return false
+		}
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil || !filepath.IsAbs(dir) {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(dir, "go", "env"))
+	return os.IsNotExist(err)
 }
