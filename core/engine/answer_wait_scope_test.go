@@ -1,0 +1,109 @@
+package engine
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+func seedHumanHistory(t *testing.T, f *fixture) {
+	other := graph.TaskRef{GoalID: "unrelated", ID: "history"}
+	if err := f.db.AddGoal(f.ctx, graph.Goal{ID: other.GoalID, Title: "Other history", Spec: "Independent Task"}, []graph.Task{{GoalID: other.GoalID, ID: other.ID, Title: "history", Spec: "history", Status: graph.Pending, Touches: []string{"history.txt"}}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	scopeSQL(t, f, "UPDATE tasks SET status='paused',pause_reason='user_stop',attempt=1,execution_selected=0 WHERE goal_id=?", other.GoalID)
+	for range 12 {
+		var parent int64
+		for _, stage := range []string{"implement", "implement", "review"} {
+			goal, task := other.GoalID, other.ID
+			if parent != 0 {
+				goal, task = store.LanesGoal, store.LanesTask
+			}
+			id, err := f.db.StartRun(f.ctx, store.Run{GoalID: goal, TaskID: task, ParentRun: parent, Attempt: 1, Round: 1, Stage: stage, StartedAt: f.clock.Now()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, payload := range []string{`{"operator_action":{"action":"retry"}}`, `{"advisor_question":"unrelated question"}`} {
+				if err := f.db.AppendEvent(f.ctx, id, "note", payload, f.clock.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			payload := fmt.Sprintf(`{"Items":[{"Kind":"message","Role":"user","Text":%q}]}`, strings.Repeat("unrelated request ", 4096))
+			if err := f.db.AppendEvent(f.ctx, id, "model_request", payload, f.clock.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.db.FinishRun(f.ctx, id, "succeeded", "", "{}", store.Usage{}, f.clock.Now()); err != nil {
+				t.Fatal(err)
+			}
+			parent = id
+		}
+	}
+	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: other.GoalID, TaskID: other.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: f.clock.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := seedHumanQuestion(f, fmt.Sprint(id)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.FinishRun(f.ctx, id, "interrupted", graph.Interrupted, "{}", store.Usage{}, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkHumanAnswerRequestFailure(t *testing.T) {
+	f, entered := humanWaitFixture(t)
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	job := f.e.active[taskKey{"g1", "t1"}]
+	run := runsAt(f.runs("t1"), "implement")[0]
+	scopeSQL(t, f, `CREATE TRIGGER reject_answer_request BEFORE UPDATE OF delivered_run ON task_inputs BEGIN SELECT RAISE(ABORT,'answer delivery failed'); END`)
+	humanAnswer(t, f, "t1")
+	awaitAttempt(f, job)
+	if f.provider.count("t1/implementer") != 1 {
+		t.Fatal("answer was sent without its durable request")
+	}
+	inputs, err := f.db.PendingTaskInputs(f.ctx, run.ID)
+	if err != nil || len(inputs) != 1 || inputs[0].Body != "사람의 답" {
+		t.Fatal("failed request consumed the answer", inputs, err)
+	}
+	events, err := f.db.Events(f.ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := 0
+	for _, event := range events {
+		if event.Kind == "model_request" {
+			requests++
+		}
+	}
+	if requests != 1 {
+		t.Fatal("failed answer delivery left a partial model request", requests)
+	}
+	if rows := runsAt(f.runs("t1"), "implement"); rows[0].Status != "failed" || rows[0].Failure != graph.InternalError || !strings.Contains(rows[0].Result, "answer delivery failed") {
+		t.Fatal("answer request storage error was lost", rows)
+	}
+}
+
+func checkHumanUnrelatedWrite(t *testing.T, f *fixture) {
+	questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "unrelated", ID: "history"})
+	if err != nil || len(questions) != 1 {
+		t.Fatal("unrelated question is not current", questions, err)
+	}
+	writer, err := store.Open(filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	const payload = `{"unrelated_progress":"stored while target waits"}`
+	if err := writer.AppendEvent(f.ctx, questions[0].RunID, "note", payload, f.clock.Now()); err != nil {
+		t.Fatal("answer wait blocked independent event storage", err)
+	}
+	events, err := f.db.Events(f.ctx, questions[0].RunID)
+	if err != nil || len(events) == 0 || events[len(events)-1].Payload != payload {
+		t.Fatal("independent event did not commit", events, err)
+	}
+}

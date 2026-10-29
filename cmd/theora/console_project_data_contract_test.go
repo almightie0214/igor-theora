@@ -47,6 +47,75 @@ func caseConsoleProjectData(t *testing.T) {
 	t.Run("IssueCloseNumber", checkProjectIssueNumber)
 	t.Run("HistoryCompletionRead", checkHistoryCompletionRead)
 	t.Run("HistoryCompletionSummary", checkHistoryCompletionSummary)
+	t.Run("ActiveHumanQuestions", checkProjectHumanQuestions)
+}
+
+func checkProjectHumanQuestions(t *testing.T) {
+	testHome(t)
+	home := projectHome(t)
+	a, sa := projectStore(t)
+	b, sb := projectStore(t)
+	questions := consoleHumanScope(t, sa, a)
+	foreign := consoleHumanScope(t, sb, b)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Name: "Beta"}})
+	designOK(t, sa.Tell(t.Context(), graph.TaskRef{GoalID: "g", ID: "t"}, "first answer", "human"))
+	sources := consoleProjectSources(a).Sources
+	for growth := range 2 {
+		if growth > 0 {
+			consoleHumanNoise(t, sa)
+		}
+		var snapshot consoleData
+		decodeProjectJSON(t, consoleGet(t, sa, a, "/api/snapshot"), &snapshot)
+		compareEqual(t, snapshot.Project["id"], sources[0].ID)
+		checkProjectHumanRows(t, snapshot.Tasks, "", []int64{questions[1]})
+		var board consoleProjectData
+		decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-board"), &board)
+		compareEqual(t, board.Partial, false)
+		checkProjectHumanRows(t, board.Tasks, sources[0].ID, []int64{questions[1]})
+		checkProjectHumanRows(t, board.Tasks, sources[1].ID, foreign[:2])
+		var projects consoleProjectData
+		decodeProjectJSON(t, consoleGet(t, sa, a, "/api/projects"), &projects)
+		compareEqual(t, projects.Partial, false)
+		compareEqual(t, len(projects.Projects), 2)
+		for i, project := range projects.Projects {
+			compareEqual(t, []any{project.ID, project.Error, project.Counts}, []any{sources[i].ID, "", board.Projects[i].Counts})
+		}
+		var usage struct{ Rows []consoleRow }
+		decodeProjectJSON(t, consoleGet(t, sa, a, "/api/usage"), &usage)
+		for _, row := range usage.Rows {
+			want := float64(2)
+			if row["id"] == "noise" {
+				want = float64(13 + growth*12)
+			}
+			compareEqual(t, row["runs"], want)
+		}
+		compareEqual(t, len(usage.Rows), 2)
+	}
+}
+
+func checkProjectHumanRows(t *testing.T, rows []consoleRow, source string, want []int64) {
+	found, empty := false, false
+	for _, row := range rows {
+		if source != "" && row["project"] != source {
+			continue
+		}
+		questions := row["human_questions"].([]any)
+		if row["goal"] == "g" && row["id"] == "t" {
+			found = true
+			compareEqual(t, row["task_inputs_active"], true)
+			compareEqual(t, len(questions), len(want))
+			for i, seq := range want {
+				question := questions[i].(map[string]any)
+				compareEqual(t, []any{question["seq"], question["summary"], question["instruction"], question["reason"]}, []any{float64(seq), "choose path", "select this", "human only"})
+			}
+		}
+		if row["goal"] == "noise" && row["id"] == "empty" {
+			empty = true
+			compareEqual(t, len(questions), 0)
+			compareEqual(t, row["status"], "ready")
+		}
+	}
+	compareEqual(t, []bool{found, empty}, []bool{true, true})
 }
 
 func checkProjectDonePrefix(t *testing.T) {
