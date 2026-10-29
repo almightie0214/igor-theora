@@ -81,17 +81,20 @@ console.log('PASS '+code+' execution refusal is an alert and unlocks; acceptance
 
 // The application's registered stream listener creates the platform lifecycle notifications.
 function engine(update) {return run('events.handlers.rows({data:JSON.stringify({project:"A",engine:'+JSON.stringify(update)+'})})');}
-const live={state:'running',pid:80,revision:'x',ui_revision:'x',last_exit:0};
+const live={...run('state.snapshot.engine'),state:'running',pid:80,revision:'x',ui_revision:'x',last_exit:0};
 await engine(live);await flush();clearToasts();
 await engine({...live,rebuild:{stage:'failed',head:'abcdef1234567890',error:'compiler stopped'}});await flush();
 let toast=document.querySelector('[data-toast-key="rebuild:engine"]');assert.equal(toast.getAttribute('role'),'alert');translated(toast);
 await engine({...live,rebuild:{stage:'ready',head:'abcdef1234567890'}});await flush();
-toast=document.querySelector('[data-toast-key="rebuild:engine"]');assert.equal(toast.getAttribute('role'),'status');translated(toast);
+assert.equal(document.querySelector('[data-toast-key="rebuild:engine"]'),null);
+const waiting=code==='en'?'Engine waiting to restart':'엔진 재시작 대기 중';
+assert.equal($('engine').querySelector('.eng-label').textContent,waiting);
+assert.equal($('engine').getAttribute('aria-label'),L.t('엔진 상태 · {0}',waiting));translated($('engine'));
 await engine({...live,pid:81,last_exit:3});await flush();
 toast=document.querySelector('[data-toast-key="engine-state:engine"]');assert.equal(toast.getAttribute('role'),'status');translated(toast);
 await engine({...live,state:'stopped',pid:81,last_exit:1});await flush();
 toast=document.querySelector('[data-toast-key="engine-state:engine"]');assert.equal(toast.getAttribute('role'),'alert');translated(toast);
-console.log('PASS '+code+' stream-driven build failure/ready/replacement/engine-error toasts retain alert/status classification');
+console.log('PASS '+code+' stream-driven ready state is translated without a rebuild toast; failure/replacement/engine-error toasts retain alert/status classification');
 
 clearToasts();apiOverrides.set('/api/log/g/t',[]);await move('/tasks?project=A');
 const bulk=document.querySelector('#project-operations [data-execution-action="start"]');assert.ok(bulk);bulk.click();await flush();

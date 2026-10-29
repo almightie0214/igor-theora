@@ -20,20 +20,31 @@ run(`
 `);
 const data=run('restartData');
 const advance=async ms=>{run(`restartNow+=${ms}`);for(const [id,t] of [...run('restartTimers')])if(t.at<=run('restartNow')){run('restartTimers').delete(id);t.fn();}await flush();};
-const refresh=()=>run('screenRows({project:currentProject(),engine:structuredCloneRestart().engine});refreshOnce()');
-for(const [stage,message] of [['building','새 바이너리 빌드 중'],['ready','빌드 완료. 안전한 시점에 재시작됩니다.']]){
- data.engine.rebuild={stage,head:'1234567890'};await refresh();assert.equal(keyed('rebuild').dataset.message,'엔진 · '+message);assert.equal(keyed('rebuild').getAttribute('role'),'status');
- await advance(5000);assert.ok(keyed('rebuild'),'status must stay past four seconds');
+const refresh=()=>run('events.handlers.rows({data:JSON.stringify({project:currentProject(),engine:structuredCloneRestart().engine})});refreshOnce()');
+data.engine.state='running';data.engine.pid=70;data.engine.rebuild={stage:'building',head:'1234567890'};await refresh();
+assert.equal(keyed('rebuild').dataset.message,'엔진 · 새 바이너리 빌드 중');assert.equal(keyed('rebuild').getAttribute('role'),'status');
+await advance(5000);assert.ok(keyed('rebuild'),'building stays until the next observation');
+run(`toast('unrelated failure','error','unrelated')`);
+for(const head of ['1234567890','1234567890','next-candidate']){
+ data.engine.rebuild={stage:'ready',head};await refresh();
+ assert.equal(keyed('rebuild'),undefined);assert.equal($('engine').querySelector('.eng-label').textContent,'엔진 재시작 대기 중');
+ assert.equal($('toasts').children.length,1);assert.equal(keyed('unrelated').getAttribute('role'),'alert');
 }
+keyed('unrelated').querySelector('.toast-close').onclick();
 data.engine.rebuild=null;await refresh();assert.equal(keyed('rebuild'),undefined);
 data.engine.rebuild={stage:'failed',head:'1234567890',error:'compile failed'};await refresh();
 assert.equal(keyed('rebuild').dataset.message,'엔진 · 빌드 실패 · 12345678 · compile failed');assert.equal(keyed('rebuild').getAttribute('role'),'alert');
 await advance(5000);keyed('rebuild').querySelector('.toast-close').onclick();await refresh();assert.equal(keyed('rebuild'),undefined,'dismissed failure must stay closed for same state');
 data.engine.rebuild={...data.engine.rebuild,error:'another compile failure'};await refresh();assert.ok(keyed('rebuild'));
+data.engine.rebuild={stage:'ready',head:'success'};await refresh();assert.equal(keyed('rebuild'),undefined,'ready closes the previous build alert');
+data.engine.rebuild={stage:'failed',head:'retry',error:'retry failed'};await refresh();
 data.engine.rebuild=null;await refresh();await advance(5000);assert.ok(keyed('rebuild'),'failure stays until replaced or dismissed');
-data.engine.rebuild={stage:'building',head:'new'};await refresh();assert.equal(keyed('rebuild').getAttribute('role'),'status');
+data.engine.rebuild={stage:'ready',head:'new'};await refresh();assert.equal(keyed('rebuild'),undefined,'a successful candidate replaces even a retained build error');
+data.engine.rebuild={stage:'building',head:'newer'};await refresh();assert.equal(keyed('rebuild').getAttribute('role'),'status');
 data.engine.rebuild=null;data.engine.state='running';data.engine.restarting=true;await refresh();assert.equal(keyed('engine-restart').dataset.message,'엔진 · 엔진 재시작 중');
-await advance(5000);assert.ok(keyed('engine-restart'));data.engine.restarting=false;await refresh();assert.equal(keyed('engine-restart'),undefined);
+await advance(5000);assert.ok(keyed('engine-restart'));data.engine.restarting=false;data.engine.pid=71;data.engine.last_exit=3;await refresh();assert.equal(keyed('engine-restart'),undefined);
+assert.equal(keyed('engine-state:engine').dataset.message,'엔진 · 엔진 교체 완료');
+await advance(4999);assert.ok(keyed('engine-state:engine'));await advance(1);assert.equal(keyed('engine-state:engine'),undefined);
 data.engine.restarting=true;data.engine.state='stopped';await refresh();assert.equal(keyed('engine-restart'),undefined);
 run(`toast('ordinary','info','ordinary')`);await advance(4999);assert.ok(keyed('ordinary'));await advance(1);assert.equal(keyed('ordinary'),undefined);
 run(`events.handlers.ui()`);assert.equal(keyed('ui').dataset.message,'UI 재시작 중');
@@ -50,7 +61,7 @@ assert.equal(run('restartReloads'),0);assert.equal(keyed('ui'),undefined,'new ba
 run('events.handlers.ui()');await run(`screenBase({sources:[{project:currentProject(),snapshot:structuredCloneRestart()}]})`);
 assert.equal(keyed('ui'),undefined,'identical reconnect base also closes restart notice');assert.equal(run('restartReloads'),0);
 data.engine.ui_page='new-page';run(`restartFault='/api/quotas'`);await refresh();await refresh();assert.equal(run('restartReloads'),1);
-console.log('PASS rebuild/error retention, restart status and persistent notices; revision-only and identical reconnect bases close ui notice without reload; page reloads once despite focus/dialog/write; quota/render errors remain errors');
+console.log('PASS building/failed to ready closes rebuild toasts; repeated/changed ready keeps the label without notices; other error/restart/UI/ordinary lifetimes remain; revision-only and identical reconnect bases close ui notice without reload; page reloads once despite focus/dialog/write; quota/render errors remain errors');
 
 const {root,document:doc,Element}=await import('./restart_dom.mjs');
 const wideWindow={innerWidth:1024,innerHeight:768,matchMedia:()=>({matches:false}),addEventListener(){}};
