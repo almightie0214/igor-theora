@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -410,6 +411,8 @@ func checkRoutePreparedForm(t *testing.T) {
 	testHome(t)
 	project, s, c, _ := writeConsole(t)
 	ref := seedTask(t, s)
+	before, err := s.Task(contractContext(t), ref)
+	designOK(t, err)
 	target := consoleTarget{Path: project, Store: s, Home: project}
 	wakes := 0
 	c.wakeEngine = func(string, string) { wakes++ }
@@ -417,7 +420,7 @@ func checkRoutePreparedForm(t *testing.T) {
 		out := runDeclaredWrite(t, c, target, "/goal/close", "application/x-www-form-urlencoded", body)
 		task, err := s.Task(contractContext(t), ref)
 		designOK(t, err)
-		if out.Code != 400 || task.Status != graph.Pending || wakes != 0 {
+		if out.Code != 400 || !reflect.DeepEqual(task, before) || wakes != 0 {
 			t.Fatal(out.Code, out.Body, task, wakes)
 		}
 	}
