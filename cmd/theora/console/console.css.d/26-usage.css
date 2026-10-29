@@ -33,6 +33,7 @@
  .usage-quota-row>.usage-read[open]{flex:0 0 280px}
 }
 @media (hover:none),(pointer:coarse){
- .usage-read summary{min-height:44px;display:flex;align-items:center;gap:var(--sp-1)}
+ .usage-read summary{min-width:44px;min-height:44px;display:flex;align-items:center;gap:var(--sp-1)}
+ .usage-analysis-table summary{justify-content:flex-end}
  .usage-analysis-table .read-expand{padding-block:var(--sp-3)}
 }
