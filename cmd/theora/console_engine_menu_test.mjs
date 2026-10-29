@@ -1,8 +1,10 @@
 // Shipped console's single engine actions with an isolated HTTP boundary.
 import assert from 'node:assert/strict';
-import {document,run,flush,move,V,projects,snapshot} from './console_dom_fixture.mjs';
+import {document,boot,run,flush,move,V,projects,snapshot} from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id);
-await move('/tasks?project=A&view=status');
+snapshot.engine={...snapshot.engine,state:'running',rebuild:{stage:'ready',head:'initial'},projects:[{path:projects[0].path,status:'running'}]};
+boot('http://fixture.invalid/tasks?project=A&view=status');await flush();
+assert.equal($('engine').querySelector('.eng-label').textContent,'엔진 재시작 대기 중');
 run(`
  const menuData=JSON.parse(JSON.stringify(state.snapshot)), menuFetch=fetch;
  const menuPosts=[];let menuRelease=null,menuHold=false,menuReloads=0,menuFinish=true;
@@ -22,27 +24,54 @@ run(`
  location.reload=()=>menuReloads++;
 `);
 const data=run('menuData');
-const refresh=()=>run('screenRows({project:currentProject(),engine:menuData.engine,execution:menuData.execution});refreshOnce()');
+const refresh=()=>run('events.handlers.rows({data:JSON.stringify({project:currentProject(),engine:menuData.engine,execution:menuData.execution})});refreshOnce()');
 const show=()=>{$('engine').onclick();assert.ok($('engine-menu').matches(':popover-open'));};
 const item=action=>$('engine-menu').querySelector('[data-action="'+action+'"]');
 const labels=()=>$('engine-menu').querySelectorAll('[role="menuitem"]').map(n=>n.textContent);
-for(const [state,restarting,required,label] of [['running',false,false,'엔진 실행 중'],['running',true,false,'엔진 재시작 중'],['stopped',false,false,'엔진 꺼짐'],['stopped',false,true,'엔진 꺼짐 · 엔진을 다시 켜야 합니다']]){
- data.engine.state=state;data.engine.restarting=restarting;data.engine.parent_restart_required=required;await refresh();
- assert.ok($('engine').textContent.includes(label));show();
- assert.equal($('engine-menu').querySelectorAll('[data-action="'+(state==='stopped'?'engine-start':'engine-stop')+'"]').length,1);
+await move('/projects');document.querySelector('[data-project="A"]').click();await flush();
+const ready={stage:'ready',head:'candidate'};
+for(const [update,label] of [
+ [{rebuild:null},'엔진 실행 중'],[{rebuild:ready},'엔진 재시작 대기 중'],
+ [{rebuild:ready,restarting:true},'엔진 재시작 중'],[{rebuild:null},'엔진 실행 중'],
+ [{rebuild:{stage:'building'}},'엔진 실행 중'],[{rebuild:{stage:'failed',head:'abc',error:'compile'}},'엔진 실행 중'],
+ [{rebuild:ready,state:undefined,error:'unreadable'},'상태 확인 불가'],
+ [{rebuild:ready,state:'stopped',restarting:true},'엔진 꺼짐'],
+ [{rebuild:ready,state:'stopped',parent_restart_required:true},'엔진 꺼짐 · 엔진을 다시 켜야 합니다']
+]){
+ Object.assign(data.engine,{state:'running',restarting:false,parent_restart_required:false,error:''},update);await refresh();
+ assert.equal($('engine').querySelector('.eng-label').textContent,label);
+ assert.equal($('engine').getAttribute('aria-label'),'엔진 상태 · '+label);
+ assert.equal(document.querySelector('[data-project="A"]').closest('tr').querySelector('[data-col="engine"] small').textContent,label);
+ assert.equal($('page-detail-heading').querySelector('.badge').textContent,label);
+ show();
+ for(const action of ['engine-start','engine-stop'])assert.equal(!!item(action),!data.engine.error && action===(data.engine.state==='stopped'?'engine-start':'engine-stop'));
  $('engine-menu').hidePopover();
 }
-data.engine.restarting=false;data.engine.parent_restart_required=false;
+Object.assign(data.engine,{state:'running',restarting:false,parent_restart_required:false,error:'',rebuild:ready});
+snapshot.engine=data.engine;
+for(let i=0;i<2;i++){
+ await run('events.handlers.base({data:JSON.stringify({sources:[{project:"A",current:true,snapshot:menuData}]})})');await flush();
+ assert.equal($('engine').querySelector('.eng-label').textContent,'엔진 재시작 대기 중');
+ assert.equal($('page-detail-heading').querySelector('.badge').textContent,'엔진 재시작 대기 중');
+}
+for(const [status,label] of [['unavailable','맡지 못함'],['leaving','내보내는 중']]){
+ data.engine.projects=[{path:projects[0].path,status,reason:'member reason'}];await refresh();
+ const cell=document.querySelector('[data-project="A"]').closest('tr').querySelector('[data-col="engine"]');
+ assert.equal(cell.querySelector('small').textContent,label);assert.ok(cell.textContent.includes('member reason'));
+}
+await move('/tasks?project=A&view=status');
 data.engine.projects=[{name:'Broken <repo>',status:'unavailable',reason:'invalid config <value>'},{name:'Departing',status:'leaving',reason:'worker pending'}];
 await refresh();show();
 for(const text of ['Broken <repo>','맡지 못함','invalid config <value>','Departing','내보내는 중','worker pending'])assert.ok($('engine-menu').textContent.includes(text));
 assert.equal($('engine-menu').querySelectorAll('repo,value').length,0);
 $('engine-menu').hidePopover();
+data.engine.state='stopped';await refresh();
 for(const [action,path,waiting] of [['engine-start','/engine/start','켜는 중…'],['engine-stop','/engine/stop','끄는 중…'],['ui-restart','/ui/restart',null]]){
+ if(action==='engine-stop'){Object.assign(data.engine,{state:'running',rebuild:ready});await refresh();}
  show();const button=item(action);assert.ok(button);run('menuHold=true');button.click();await flush();
  assert.equal($('engine-menu').matches(':popover-open'),false);
  assert.deepEqual(Array.from(run('menuPosts.at(-1)')),[path,null]);assert.equal(button.disabled,true);
- if(waiting){show();assert.ok(labels().includes(waiting));$('engine-menu').hidePopover();}
+ if(waiting){assert.equal($('engine').querySelector('.eng-label').textContent,waiting);show();assert.ok(labels().includes(waiting));$('engine-menu').hidePopover();}
  run('menuRelease();menuHold=false');await flush();assert.equal(button.disabled,false);
  if(waiting)assert.equal(run('state.enginePending'),null);
 }
@@ -62,7 +91,7 @@ const remove=document.querySelector('[data-action="project-remove"][data-name="A
 assert.ok($('project-confirm').open);assert.ok($('project-confirm').textContent.includes('실행 중 Task 2개'));
 $('project-confirm').querySelector('[data-action="project-remove-cancel"]').click();await flush();
 projects[0].counts.running=0;await move('/tasks?project=A&view=status');await refresh();
-console.log('PASS single engine: global start/stop, status/restart notice, named unavailable/leaving reasons, removal running count, global SSE errors, UI restart');
+console.log('PASS single engine: ready first/reconnect base, running/waiting/restarting transitions and precedence across header/project table/detail, waiting stop, named unavailable/leaving reasons, removal running count, global SSE errors, UI restart');
 
 const settings={accounts:[],models:{},roles:Object.fromEntries(['implementer','reviewer','maestro','curator','retro','checker','librarian'].map(k=>[k,[]])),telegram:{}};
 const root=document.createElement('div');
