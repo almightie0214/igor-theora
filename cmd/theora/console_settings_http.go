@@ -15,6 +15,7 @@ func consoleSettingsRoutes() []consoleRoute {
 	return []consoleRoute{
 		{path: "/settings", method: http.MethodGet, shell: true},
 		{path: "/settings/theme", method: http.MethodGet, shell: true},
+		{path: "/settings/gestures", method: http.MethodGet, shell: true},
 		{path: "/api/settings", method: http.MethodGet, fetchSite: true, owned: true, serve: read},
 		{path: "/api/settings/models", method: http.MethodGet, fetchSite: true, owned: true, serve: read},
 	}

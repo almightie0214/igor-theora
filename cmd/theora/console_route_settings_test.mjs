@@ -24,7 +24,7 @@ async function checkSettingsMenu() {
  const marks=()=>document.querySelectorAll('[data-settings-nav]');
  assert.equal(marks().length,1,'the settings screen must offer one menu disclosure');
  assert.equal(toggle().getAttribute('aria-expanded'),'false');
- assert.deepEqual(links().querySelectorAll('a').map(a=>a.getAttribute('href')),['/settings/accounts','/settings/roles','/settings/execution','/settings/mcp','/settings/chat','/settings/notify','/settings/theme']);
+ assert.deepEqual(links().querySelectorAll('a').map(a=>a.getAttribute('href')),['/settings/accounts','/settings/roles','/settings/execution','/settings/mcp','/settings/chat','/settings/notify','/settings/theme','/settings/gestures']);
  assert.equal(toggle().textContent,V.esc('실행 설정'));
  const writesBefore=writes.length;
  const form=$('cache-section'),node=$('chat-minutes');

@@ -1,0 +1,11 @@
+const gestureActionNames={back:t('뒤로'),forward:t('앞으로'),top:t('맨 위'),bottom:t('맨 아래')};
+export const gestureArrows=sequence=>sequence.replace(/[LRUD]/g,c=>({L:'←',R:'→',U:'↑',D:'↓'}[c]));
+export function gestureRows(bindings) {
+ return bindings.map(({sequence,action})=>`<div class="row"><span class="settings-read read-expand" role="button" tabindex="0" aria-expanded="false"><code>${esc(gestureArrows(sequence))}</code> · ${esc(gestureActionNames[action])}</span><button type="button" class="icon-btn" data-action="gesture-edit" data-sequence="${esc(sequence)}" aria-label="${esc(t('매핑 편집')+' '+gestureArrows(sequence))}">${icons.pencil}</button><button type="button" class="icon-btn danger" data-action="gesture-delete" data-sequence="${esc(sequence)}" aria-label="${esc(t('삭제')+' '+gestureArrows(sequence))}">${icons.trash}</button></div>`).join('');
+}
+export function gestureSettings(value) {
+ return `<section class="settings-section" id="gesture-settings"><div class="row"><h2>${t('마우스 제스처')}</h2><button type="button" class="icon-btn" data-action="gesture-toggle" aria-label="${t('마우스 제스처')}" aria-pressed="${value.enabled}">${icons.power}</button><small class="save-status" data-save="gestures" role="status"></small></div><p>${t('이 환경에만 적용됩니다. 앱과 브라우저는 따로 기억합니다.')}</p><p>${t('입력칸·선택한 글·링크·이미지는 기본 메뉴를 사용합니다. 브라우저 제스처와 충돌하면 끄세요.')}</p><p id="gesture-read-error" role="alert"></p><p class="model-error" role="alert"></p><div class="row"><h3>${t('조합')} · ${t('동작')}</h3><button type="button" class="icon-btn" data-action="gesture-add" aria-label="${t('매핑 추가')}">${icons.plus}</button></div><div id="gesture-bindings">${gestureRows(value.bindings)}</div></section>`;
+}
+export function gestureForm(binding,actions) {
+ return `<form id="gesture-form"><label for="gesture-sequence">${t('조합')}</label><input id="gesture-sequence" value="${esc(binding?.sequence||'')}" placeholder="${t('방향 조합 (예: DR 또는 ↓→)')}" aria-describedby="gesture-error"><p class="model-error" id="gesture-error" role="alert"></p><label for="gesture-action">${t('동작')}</label><select id="gesture-action" aria-describedby="gesture-error">${actions.map(id=>`<option value="${esc(id)}"${id===binding?.action?' selected':''}>${esc(gestureActionNames[id])}</option>`).join('')}</select></form>`;
+}
