@@ -213,16 +213,20 @@ func caseUICheckGateDefinition(t *testing.T) {
 	}
 	var definition struct {
 		Commands [][]string `json:"commands"`
+		Timeout  string     `json:"timeout"`
 	}
 	if err := json.Unmarshal(data, &definition); err != nil {
 		t.Fatal(err)
 	}
-	if len(definition.Commands) == 0 {
-		t.Fatal("gate has no commands")
+	want := [][]string{
+		{"go", "build", "./..."},
+		{"go", "vet", "./..."},
+		{"go", "run", "./cmd/structurecheck", "-root", "."},
+		{"go", "test", "{affected}", "-count=1", "-timeout=45m"},
+		{"go", "run", "./cmd/theora", "uicheck"},
 	}
-	last := definition.Commands[len(definition.Commands)-1]
-	if want := []string{"go", "run", "./cmd/theora", "uicheck"}; !reflect.DeepEqual(last, want) {
-		t.Fatalf("last gate command: %v; want %v", last, want)
+	if !reflect.DeepEqual(definition.Commands, want) || definition.Timeout != "60m" {
+		t.Fatalf("gate definition: %+v; want commands %v, timeout 60m", definition, want)
 	}
 }
 

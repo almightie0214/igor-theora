@@ -67,7 +67,7 @@ Go 직접 의존은 §2.2의 허용 목록(네 모듈)의 부분집합이다. �
 
 테스트 양은 상한으로 제한하지 않는다. 계약 목록 대응(§3.4)이 새 테스트를 diff에 드러내고 리뷰가 이 기준으로 판단한다. `core/policy/tests_test.go`는 위 `os/exec` 허용 목록을 고정한다. 허용 목록은 삭제하거나 같은 패키지의 기존 항목을 위 최종 파일로 교체만 하며, 네 파일 밖으로 늘리는 diff는 blocking이다.
 
-이 저장소의 전체 Go 테스트는 캐시 없이 `-count=1`, 패키지마다 45분 안에 끝나야 한다. gate는 `go run ./cmd/gatetest -timeout=45m {affected}`로 선택된 나머지 패키지 묶음 뒤 `cmd/theora` 묶음을 순차 검사한다. affected 선택·build·vet·두 테스트 묶음·structurecheck·uicheck는 총 60분을 공유하며 묶음마다 45분을 보장하지 않는다 (§6). `t.Skip`은 OS가 symlink를 만들 수 없는 경우에만 허용한다. 필요한 일반 fixture·도구가 없는 것을 skip으로 숨기지 않는다.
+이 저장소의 전체 Go 테스트는 캐시 없이 `-count=1`, 패키지마다 45분 안에 끝나야 한다. gate는 build → vet → structurecheck → 직접 `go test {affected} -count=1 -timeout=45m` → uicheck 순서다. 구조 실패를 긴 테스트 전에 확인하고, 직접 Go 검사 한 개로 §6의 통과 패키지 재사용을 적용한다. affected 선택을 포함한 모든 검사는 총 60분을 공유하므로 각 패키지에 45분을 보장하지 않는다 (§6). `t.Skip`은 OS가 symlink를 만들 수 없는 경우에만 허용한다. 필요한 일반 fixture·도구가 없는 것을 skip으로 숨기지 않는다.
 
 ### 3.4 `core/policy`가 기계적으로 검사하는 것
 

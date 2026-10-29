@@ -176,6 +176,7 @@ func TestGateDefinition(t *testing.T) {
 		{"GateAddedByTaskAppliesNext", caseGateAddedByTaskAppliesNext},
 		{"GateEmptyCommandsStillRejected", caseGateEmptyCommandsStillRejected},
 		{"GateAbsenceReadErrors", caseGateAbsenceReadErrors},
+		{"RepositoryGateDefinition", caseRepositoryGateDefinition},
 	})
 }
 
@@ -184,6 +185,8 @@ func TestGateFeedback(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"ReadOutputGateResult", caseReadOutputGateResult},
 		{"GateSkipPlan", caseGateSkipPlan},
+		{"RepositoryGateRounds", caseRepositoryGateRounds},
+		{"RepositoryGateBoundaries", caseRepositoryGateBoundaries},
 		{"AffectedAndProgress", caseAffectedAndProgress},
 	})
 }

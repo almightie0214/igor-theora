@@ -3,8 +3,8 @@
   "commands": [
     ["go", "build", "./..."],
     ["go", "vet", "./..."],
-    ["go", "run", "./cmd/gatetest", "-timeout=45m", "{affected}"],
     ["go", "run", "./cmd/structurecheck", "-root", "."],
+    ["go", "test", "{affected}", "-count=1", "-timeout=45m"],
     ["go", "run", "./cmd/theora", "uicheck"]
   ],
   "timeout": "60m"
