@@ -66,7 +66,13 @@ test('sent photos keep their conversation, sequence, reading place and input',as
  const thread=document.getElementById('design-thread'),input=document.getElementById('design-text');
  thread.scrollTop=45;thread.fire('scroll');const place=thread.scrollTop;
  input.value='작성 중';input.selectionStart=1;input.selectionEnd=3;
- assert.equal(root.querySelector('[data-message="1:user"]').querySelector('a').getAttribute('href'),'/api/design/attachment/9?project=A');
+ const file=root.querySelector('[data-message="1:user"]').querySelector('a'),reads=calls.length;
+ assert.equal(file.getAttribute('href'),'/api/design/attachment/9?project=A');file.click();
+ assert.equal(!!dialog(),false);assert.equal(calls.length,reads,'파일 링크는 사진 읽기를 시작하지 않는다');
+ held.set('/api/design/attachment/12?project=A',new Uint8Array([12]).buffer);
+ activate(button(12),' ');await flush();assert.equal(name(),'second.png');
+ assert.deepEqual([...dialog().querySelector('canvas').drawn.bytes],[12]);assert.equal(calls.at(-1).path,'/api/design/attachment/12?project=A');
+ dialog().querySelector('.photo-close').click();held.delete('/api/design/attachment/12?project=A');
  assert.equal(root.querySelectorAll('button[data-photo-id="13"]').length,1,'답한 카드의 사진은 한 번만 표시');
  const opener=button(11);opener.focus();opener.click();await flush();
  assert.ok(dialog()?.open);assert.equal(name(),'first.png');assert.match(count(),/1\s*\/\s*4/);
@@ -281,8 +287,10 @@ test('local request photos remain readable while sending and uncertain',async()=
  const send=document.getElementById('design-send').onclick();await arrived.promise;await flush();
  const id=s.posted[0].body.request_id,row=()=>root.querySelector(`[data-local="${id}"]`),view=()=>row()?.querySelector('[data-local-photo="2"]');
  assert.equal(row().dataset.state,'sending');const record=structuredClone(composeRecords.get('send:7:'+id)),saves=composeWrites.length;
- await assertPhoto(view(),'two.jpg','two bytes',2,2);closeView();assert.equal(composeWrites.length,saves);assert.deepEqual(composeRecords.get('send:7:'+id),record);assert.equal(s.posted.length,1);
+ await assertPhoto(row().querySelector('[data-local-photo="1"]'),'one.png','one bytes',1,2);closeView();
+ await assertPhoto(view(),'two.jpg','two bytes',2,2);closeView();assert.equal(document.activeElement,view());assert.equal(composeWrites.length,saves);assert.deepEqual(composeRecords.get('send:7:'+id),record);assert.equal(s.posted.length,1);
  pending.resolve({status:500,error:'미확인'});await send;await s.c.chatIdle();await flush();assert.equal(row().dataset.state,'uncertain');assert.equal(document.getElementById('design-send').disabled,true);
+ assert.equal(document.activeElement,view(),'상태 갱신 뒤에도 같은 사진 동작에 포커스를 잇는다');
  const after=composeWrites.length;await assertPhoto(view(),'two.jpg','two bytes',2,2);closeView();assert.equal(composeWrites.length,after);assert.equal(s.posted.length,1);
 });
 

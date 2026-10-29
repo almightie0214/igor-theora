@@ -4,7 +4,7 @@
 
 ## 0. 결과
 
-사용자의 처음 요청은 입력 활성화 뒤 UI와 엔진이 멈춘 원인을 수리하는 Goal 초안이다. UI·엔진·입력 trigger에 같은 원인 수정을 적용하고 human input 재활성화 전에 검증한다. 추가 승인 요청은 근본 원인의 재발 방지 교훈과 기계적 회귀 검사를 남기는 것이다. 최신 사용자 요청은 이 수리 Goal을 지금 등록하고, 기존 우선순위와 실제 의존관계로 전체 시작해 독립 작업을 병렬 처리하는 것이다. 구조 정리 Goal 전체 완료를 인위적 선행으로 추가하지 않는다. 등록되는 범위는 수리·검증이며 재활성화 코드는 사본 검증 뒤 별도 Goal로 등록한다. 순위를 맞추기 위해 실행 중인 작업을 중단하거나 독립 작업을 앞 Goal 전체 완료까지 세우지 않는다.
+사용자의 처음 요청은 입력 활성화 뒤 UI와 엔진이 멈춘 원인을 수리하는 Goal 초안이다. UI·엔진·입력 trigger에 같은 원인 수정을 적용하고 human input 재활성화 전에 검증한다. 추가 승인 요청은 근본 원인의 재발 방지 교훈과 기계적 회귀 검사를 남기는 것이다. 최신 사용자 요청은 이 수리 Goal을 지금 등록하고, 기존 우선순위와 실제 의존관계로 전체 시작해 독립 작업을 병렬 처리하는 것이다. 구조 정리 Goal 전체 완료를 인위적 선행으로 추가하지 않는다. 등록되는 범위는 수리·검증이며 재활성화는 별도 Goal `human-input-activation`으로 지금 등록하고 이 수리 Goal 전체 리뷰를 선행으로 둔다. 실제 사본 검증은 그 후속 Task의 활성화 코드 변경 전 완료 조건이다. 순위를 맞추기 위해 실행 중인 작업을 중단하거나 독립 작업을 앞 Goal 전체 완료까지 세우지 않는다.
 
 `defect_of`는 `advisor/input-cutover`다. 이 Task가 준비된 입력을 활성화했으나 실제 이력이 있는 DB에서 사람 질문 조회가 완료되지 않아 활성 입력의 UI·실행 계약을 사용할 수 없었다. 활성화 자체를 폐지하거나 질문·전달 의미를 변경하는 Goal이 아니다.
 
@@ -14,7 +14,7 @@
 2. `HumanQuestions`, `HasHumanQuestion`, `BeginAnswerWait`, `TaskAnswerWait`, `AnswerWaitInput`, `AdvisorSources`, advisor 결과 입력 연결, Task 질문 표시·대화 reset, `operator_message` trigger가 같은 소유권·현재 실행 판정을 유지한다.
 3. 최초 미답 질문 seq, Retry 뒤 attempt 번호 재사용, 새 prepare, 지연 자식 완료, lane·형제 제외, 같은 실행의 round·stop/start·재Open, 저장 실패의 전부 rollback이 기존과 같다. 질문 없는 tell·blocked tell·입력 비활성 상태도 유지한다.
 4. 후보 gate와 독립 리뷰가 통과하고 운영자의 DB 사본 검증까지 완료되기 전에는 운영 입력을 다시 켜거나 활성화 코드를 가진 최신 바이너리로 운영을 전환하지 않는다. 실제 사본 검증은 구현자에게 접근 불가능한 파일을 필수 checks로 넘기지 않고 운영자가 맡는다 (§4).
-5. 이 Goal의 코드 완료는 scoped 조회와 활성 fixture 회귀·gate·독립 리뷰·main 착륙으로 판정한다. 실제 사본의 네 API·입력 저장/전달·답 대기·재시작과 이벤트 기록 관찰은 별도 재활성화 등록 전 운영자가 확인한다. 그 관찰을 실행하지 않고 운영 성능이나 재활성화가 완료됐다고 쓰지 않는다. API 정상만으로 엔진 쓰기 경로 완료를 대신하지 않는다.
+5. 이 Goal의 코드 완료는 scoped 조회와 활성 fixture 회귀·gate·독립 리뷰·main 착륙으로 판정한다. 실제 사본의 네 API·입력 저장/전달·답 대기·재시작과 이벤트 기록 관찰은 후속 재활성화 Task가 코드 복원 전에 확인하고, 운영자가 착륙 뒤 실제 실행 판본과 입력 상태를 확인한다. 그 관찰을 실행하지 않고 운영 성능이나 재활성화가 완료됐다고 쓰지 않는다. API 정상만으로 엔진 쓰기 경로 완료를 대신하지 않는다.
 
 검증 소유: 구현자는 기존 임시 DB·scripted provider 기반 회귀 검사를 보강하고, 엔진은 후보 gate·독립 리뷰·병합을 맡는다. 운영자는 운영 DB를 직접 테스트하지 않고 일관된 사본에서 활성 경로의 결과·질의 범위·수행 시간을 확인한다. 설계 작성 단계의 측정과 실행 이후 검증을 구분해 기록하며, 실행하지 않은 검사나 성능 개선을 성공으로 쓰지 않는다.
 
@@ -76,9 +76,9 @@ UI의 Store 호출은 같은 수리를 받는다. 대상별 조회를 고친 후
 2. `boundary-checks`는 첫 Task가 착륙한 Task 범위 판정을 소비해 기존 fixture의 활성 UI·엔진·writer 경계를 검증하고 교훈을 남긴다. 운영 DB 사본 제공이나 별도의 운영자 선택을 이 Task의 필수 checks로 요구하지 않는다. 전체 시작으로 선택돼도 앞 Task의 진짜 계약이 착륙하기 전 실행되지 않게 deps를 유지한다.
 3. 이 Goal에는 `enable-input`을 등록하지 않는다. 따라서 이 Goal과 프로젝트 전체 시작이 완료돼도 자동 활성화 연결을 복원하지 않는다. native gate·독립 리뷰·Goal 전체 리뷰의 통과와 운영자가 수행하는 실제 DB 사본 검증은 서로 다른 증거다.
 4. 운영자는 검증된 실제 source/candidate로 일관된 운영 DB 사본에서 비트 1을 켜고 대상별 질문 결과·전체 snapshot·질문 있는 tell INSERT·답 대기·대화 reset·advisor 답 연결·별도 연결의 event 기록을 검증한다. 운영 자격·DB를 테스트에 쓰지 않는다. 원래 재현과 같은 호출·입력, 무관 이력 증가 전후 plan·수행 시간과 네 API의 기존 15초 요청 경계 내 JSON 응답을 candidate revision과 함께 남긴다. 비활성 경로의 빠른 응답으로 이를 대신하지 않는다.
-5. 사본 검증을 완료한 뒤에만 별도 재활성화 Goal을 등록한다. 그 전까지 `.theora/drafts/human-input-activation.deferred.json`은 운영 계획용 초안이며 엔진 Goal이 아니다. 재활성화는 이 Goal의 검증된 공통 조회·회귀 계약과 사본 검증을 소비하고 기존 원자 전환·실패 rollback·초기화 admission 경계를 복원해야 한다. SQL·trigger·소비 경로·schema가 사본 검증 뒤 바뀌었으면 최종 후보로 다시 검증한다.
+5. 사용자 요청에 따라 별도 재활성화 Goal `human-input-activation`을 지금 등록하고 `human-query-scope/goal-review`를 선행으로 둔다. 전체 수리·회귀·교훈의 통합 검토가 끝나기 전에는 후속이 시작되지 않는다. 후속 Task는 실제 사본 검증을 먼저 마치고 원문을 제시한 뒤에만 기존 원자 전환·실패 rollback·초기화 admission 경계를 복원해야 한다. SQL·trigger·소비 경로·schema가 사본 검증 뒤 바뀌었으면 최종 후보로 다시 검증한다.
 
-실행하지 않은 검사·성능 개선·재활성화를 완료로 쓰지 않는다. 원문과 후보 revision을 `.theora/evidence/human-query-scope/`에 남긴다. 구현자는 source의 fixture 검사를, 운영자는 실제 사본 검증과 후속 등록 경계를 소유한다. main 직접 commit/push/merge는 하지 않는다.
+실행하지 않은 검사·성능 개선·재활성화를 완료로 쓰지 않는다. 원문과 후보 revision을 `.theora/evidence/human-query-scope/`에 남긴다. 구현자는 source의 fixture 검사를, 후속 재활성화 Task는 제공된 원본의 임시 사본 검증과 코드 복원 전 경계를 소유하고 운영자는 실제 전환 상태를 확인한다. main 직접 commit/push/merge는 하지 않는다.
 
 ## 5. 제외
 
@@ -102,7 +102,7 @@ brief — 이유: Task를 이미 아는 읽기와 writer가 전역 run/event를 
 
 ### 2. `boundary-checks` — 활성 사람 입력의 통합 경계를 검증한다
 
-규모: production 추가 없음 예상. 읽기: 이 설계 §0·§2–§5, DESIGN §3·§4.3-2·§4.5–§4.7·§15.1–§15.4·§18.5–§18.8·§19.1–§19.3·§20.11. 부족한 것: 1-2·1-3·1-5·1-6. `task-scope`가 착륙한 Store의 Task 범위 현재 실행 판정을 소비해 §3.2의 기존 UI/엔진 계약을 보강한다. 이 Task는 전체 시작으로 선택할 수 있으며 실제 선행의 scoped Store 계약을 기다린다. 사본 검증은 후속 재활성화 등록 전 운영자가 별도로 수행한다. 구현자 checks는 저장소 fixture만 쓰며 운영 DB·숨은 사본 경로를 요구하지 않는다. 후보 gate·독립 리뷰와 자동 goal-review 뒤 별도 사본 검증·재활성화 등록을 OPERATOR-BRIEF의 사용 확인에 연결한다. source/runtime의 포함 관계와 재활성화 전 검증 순서를 DESIGN §15에 현행 계약으로 반영하고 사건 날짜·측정 이력은 넣지 않는다. 사용자 추가 요청에 따라 수리로 검증된 근본 원인과 재발 방지 교훈을 docs/solutions/performance/task-scoped-human-input.md에 남긴다. OFF 경로의 작은 fixture 통과를 활성화 준비로 오인한 이유, 늦은 Task 필터와 전역 재귀/상관 JSON의 비용 증폭, UI·writer·trigger의 같은 원인, DB 비트와 자동 재빌드까지 포함하는 rollback 경계, 이 문제를 다시 잡는 각 기존 테스트의 소유 위치를 기록한다. 미검증 성능 수치나 단순한 주의 문구로 끝내지 않고 활성 경로·무관 이력 증가·원자 저장 회귀가 기존 검사에서 실패하도록 연결한다. 새 역할·운영 설정·readiness 비트·검증 래퍼는 만들지 않는다. 전체 검사는 gate가 한다.
+규모: production 추가 없음 예상. 읽기: 이 설계 §0·§2–§5, DESIGN §3·§4.3-2·§4.5–§4.7·§15.1–§15.4·§18.5–§18.8·§19.1–§19.3·§20.11. 부족한 것: 1-2·1-3·1-5·1-6. `task-scope`가 착륙한 Store의 Task 범위 현재 실행 판정을 소비해 §3.2의 기존 UI/엔진 계약을 보강한다. 이 Task는 전체 시작으로 선택할 수 있으며 실제 선행의 scoped Store 계약을 기다린다. 사본 검증은 후속 human-input-activation Task의 코드 복원 전 완료 조건으로 수행한다. 구현자 checks는 저장소 fixture만 쓰며 운영 DB·숨은 사본 경로를 요구하지 않는다. 후보 gate·독립 리뷰와 자동 goal-review 뒤 후속 재활성화 Task의 사본 검증·코드 복원 전 조건을 OPERATOR-BRIEF의 사용 확인에 연결한다. source/runtime의 포함 관계와 재활성화 전 검증 순서를 DESIGN §15에 현행 계약으로 반영하고 사건 날짜·측정 이력은 넣지 않는다. 사용자 추가 요청에 따라 수리로 검증된 근본 원인과 재발 방지 교훈을 docs/solutions/performance/task-scoped-human-input.md에 남긴다. OFF 경로의 작은 fixture 통과를 활성화 준비로 오인한 이유, 늦은 Task 필터와 전역 재귀/상관 JSON의 비용 증폭, UI·writer·trigger의 같은 원인, DB 비트와 자동 재빌드까지 포함하는 rollback 경계, 이 문제를 다시 잡는 각 기존 테스트의 소유 위치를 기록한다. 미검증 성능 수치나 단순한 주의 문구로 끝내지 않고 활성 경로·무관 이력 증가·원자 저장 회귀가 기존 검사에서 실패하도록 연결한다. 새 역할·운영 설정·readiness 비트·검증 래퍼는 만들지 않는다. 전체 검사는 gate가 한다.
 
 checks: `[["go","test","./core/engine","-run","^(TestHumanAnswerWait|TestAdvisorRun|TestAdvisorFlow|TestTaskChatContext|TestTaskStop|TestRestart)$","-count=1"],["go","test","./cmd/theora","-run","^(TestConsoleInbox|TestConsoleData|TestConsoleScreen)$","-count=1"]]`.
 
