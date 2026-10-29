@@ -112,6 +112,7 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 | `reply`·`escalate` | maestro | `text` 또는 `reason`, escalate의 `to?`. 판단만 기록하고 종료한다. 목적지는 human 하나이며 생략도 human, 다른 값은 tool 오류다. |
 | `add_goal`·`update_goal` | maestro | `goal` 인자로 `add_goal`은 Goal 객체, `update_goal`은 Goal patch를 받는다. 검증·저장 결과를 돌려주며 비종료다. |
 | `save_draft`·`update_card` | designer 대화 | 각각 `design`+`goal`, 또는 `id`+`status?`·`reason?`·`body?`. 검증 결과를 반환하는 비종료 tool이다. |
+| `answer_task` | 유효한 Task 연결 대화의 designer | `question`은 정본 human_question seq인 양의 정수, `text`는 공백 아닌 UTF-8 답 원문이다. 실제 사람 일반 입력·결정 답 턴과 설계 run에 고정한 콜백이 있을 때만 제공하는 비종료 tool이다. 일반 대화·외부 전달·자동 턴에는 제공하지 않는다. 저장 소유자가 현재 질문·턴·Task 수명을 재검사하고 원천과 기존 입력 큐를 원자 저장한다. 성공은 입력 id와 접수 안내이며 구현 반영·Task 성공이 아니다. 일반 PC 행동의 오염·판정·승인에는 예외를 주지 않는다. |
 | `new_chat` | designer 대화 | 필수 `text`(공백 아닌 문자열), 선택 `attachments`(문자열 배열). 같은 프로젝트에 주제 글과 이름으로 고른 첨부를 담아 대화를 여는 비종료 tool이다. 승인·행동 판정 없이 실행하며 결과는 현재 언어의 고정 문구와 숫자 대화 id뿐이다(§20.5). |
 | `forward_chat` | designer 대화 | `project`·`text`, 선택 `reason`. 사용자의 요청에 따라 다른 실행 중인 등록 프로젝트에 대화를 여는 비종료 tool이며 send 규칙·행동 판정·승인을 거친다. 결과는 현재 언어의 고정 문구와 숫자 대화 id뿐이다(§20.12). |
 | `reply` | designer 대화 | `text`, capability가 있을 때의 `decision?`, `draft_action?`(`review`·`register`). 초안 행동 제안이지 등록·삭제 실행이 아니다. review PASS는 등록하지 않고, register만 사람의 명시적 등록 요청을 나타낸다. 결정 카드 답 턴은 review만 허용한다. 호출 없는 글 응답도 같은 `reply`다(§7.2). 상세 검증은 §20. |

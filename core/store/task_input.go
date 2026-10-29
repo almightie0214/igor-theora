@@ -9,8 +9,9 @@ import (
 func taskInputAddSQL() string {
 	return `CREATE TRIGGER task_inputs_add AFTER INSERT ON events
  WHEN NEW.kind='note' AND CASE WHEN json_valid(NEW.payload)
- THEN json_type(NEW.payload,'$.operator_message') END='object' BEGIN
+ THEN json_type(NEW.payload,'$.operator_message')='object' OR json_type(NEW.payload,'$.task_chat_answer')='object' END BEGIN
  ` + taskInputInsertSQL() + `;
+ ` + taskChatAnswerInputSQL() + `;
  END`
 }
 
@@ -21,12 +22,16 @@ func taskInputInsertSQL() string {
  FROM (SELECT r.goal_id,r.task_id,CASE WHEN EXISTS(
  SELECT 1 FROM run_control WHERE id=1 AND task_inputs_active=1) THEN
  (` + humanQuestionsSQL(`SELECT r.goal_id,r.task_id`) + `SELECT MIN(q.seq) FROM human_questions q) END AS question
- FROM (` + runTaskSQL("NEW.run_id") + `) r)`
+ FROM (` + runTaskSQL("NEW.run_id") + `) r)
+ WHERE CASE WHEN json_valid(NEW.payload) THEN json_type(NEW.payload,'$.operator_message') END='object'`
 }
 
 // Schema, source uniqueness, the trigger and the fill share Open's immediate
 // transaction, including writes from connections opened before installation.
 func ensureTaskInputs(ctx context.Context, tx *sql.Tx) error {
+	if err := ensureTaskChatSchema(ctx, tx); err != nil {
+		return err
+	}
 	var found bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_table_info('run_control') WHERE name='task_inputs_active')`).Scan(&found); err != nil {
 		return err

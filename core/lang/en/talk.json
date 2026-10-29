@@ -1,4 +1,7 @@
 {
+  "이 대화에서는 Task 답을 접수할 수 없습니다": "Task answers cannot be accepted in this conversation",
+  "양의 정본 질문 seq와 공백 아닌 UTF-8 답을 입력하세요": "Enter a positive canonical question seq and a nonblank UTF-8 answer",
+  "Task 답을 입력 %d로 접수했습니다. 실제 구현 반영이나 Task 성공을 뜻하지 않습니다.": "Accepted the Task answer as input %d. This does not mean it has been applied to the implementation or that the Task has succeeded.",
   "대화 %d를 열었습니다": "Opened conversation %d",
   "첨부를 찾지 못했습니다": "Could not find the attachment",
   "대화 %d에서 연 주제": "Topic opened from conversation %d",

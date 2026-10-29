@@ -93,8 +93,12 @@ func humanAnswer(t *testing.T, f *fixture, task string) {
 	if err != nil || len(questions) != 1 || questions[0].Seq != wait.ID {
 		t.Fatal("wait does not name the target Task question", wait, questions, err)
 	}
-	if err := f.db.Tell(f.ctx, ref(f.task(task)), "사람의 답", "human"); err != nil {
-		t.Fatal(err)
+	if strings.HasPrefix(f.task(task).BlockedReason, "closed: ") {
+		if err := f.db.Tell(f.ctx, ref(f.task(task)), "사람의 답", "human"); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		answerTaskInChat(t, f, task, "사람의 답")
 	}
 	inputs, err := f.db.TaskInputHistory(f.ctx, ref(f.task(task)))
 	if err != nil || len(inputs) != 1 || inputs[0].Kind != "human_answer" {
@@ -241,6 +245,10 @@ func caseHumanWaitStop(t *testing.T) {
 				f.tick()
 			}
 			selectExecution(t, f, "task", "stop", "g1/t1")
+			if timing == "before expiry" {
+				f.tick()
+				awaitAttempt(f, j)
+			}
 			humanAnswer(t, f, "t1")
 			f.until(func() bool { return f.task("t1").Status == graph.Paused })
 			if task := f.task("t1"); task.Status != graph.Paused || task.PauseReason != graph.UserStop || task.Attempt != 1 {
@@ -326,6 +334,10 @@ func checkHumanAdmissionCase(t *testing.T, constraint string) {
 	f.e.deps.Limits.MaxParallelTasks = 1
 	prepareHumanConstraint(t, f, constraint)
 	humanAnswer(t, f, "t1")
+	if constraint == "provider" {
+		// A successful chat response clears outage backoff; admission needs a current outage.
+		prepareHumanConstraint(t, f, constraint)
+	}
 	checkHumanDispatch(t, f, constraint)
 }
 

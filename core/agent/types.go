@@ -90,6 +90,7 @@ type Spec struct {
 	Actions                                           Actions
 	AcceptsChoices                                    bool
 	Design                                            DesignActions
+	AnswerTask                                        func(context.Context, int64, string) (int64, error)
 	Assistant                                         *Assistant
 	MCP                                               *MCPSession
 	MCPScope                                          MCPScope
