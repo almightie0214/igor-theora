@@ -86,7 +86,24 @@ const extraProvider={id:'orca',name:'Orca',login:false,key:true,connected:true};
 V.setProviderSource(()=>[...providerRows,extraProvider]);
 box.innerHTML=V.accountDialog();
 assert.equal(box.querySelector('[data-action="provider-connect"][data-provider="orca"]'),null);
-assert.equal(box.querySelector('[data-action="provider-key-open"][data-provider="orca"]').textContent,'Orca API 키');
+assert.equal(box.querySelector('[data-action="provider-key-open"][data-provider="orca"]').textContent,'API');
+assert.equal(box.querySelector('[data-action="provider-key-open"][data-provider="orca"]').getAttribute('aria-label'),'Orca API 키');
+for(const [login,key] of [[true,true],[true,false],[false,true]]){
+ const renamed={...extraProvider,name:'Ocean & <Blue>',login,key};
+ V.setProviderSource(()=>[renamed,...providerRows]);
+ document.querySelector('[data-action="account-add"]').click();const dialog=$('account-dialog');
+ const choice=dialog.querySelector('#account-choices'),connect=choice.querySelector('[data-action="provider-connect"][data-provider="orca"]'),api=choice.querySelector('[data-action="provider-key-open"][data-provider="orca"]');
+ assert.equal(choice.querySelector('strong').textContent,renamed.name);
+ assert.equal(!!connect,login);assert.equal(!!api,key);
+ if(connect)assert.equal(connect.getAttribute('aria-label'),renamed.name+' 로그인');
+ if(api){
+  assert.equal(api.getAttribute('aria-label'),renamed.name+' API 키');api.click();
+  assert.equal($('account-title').textContent,renamed.name+' API 키');assert.equal($('key-workspace').hidden,true);
+  assert.equal($('claude-key-form').dataset.provider,'orca');assert.equal(document.activeElement,$('claude-key-input'));
+ }
+ dialog.close();await flush();
+}
+V.setProviderSource(()=>[...providerRows,extraProvider]);
 box.innerHTML=V.accountGroups({accounts:[{provider:'orca',key:'orca',rank:1,name:'API key',kind:'api_key',connected:true}],credits:{}});
 assert.equal(box.querySelector('tbody[data-provider="orca"] strong').textContent,'Orca');
 assert.ok(box.querySelector('tr[data-account="orca"]'));

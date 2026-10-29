@@ -217,3 +217,6 @@ brief — 이유: 새 흐름 옆의 종료형 질문을 닫아야 한다. 결과
 
 
 실제 실행 판본 경계: `advisor-flow`, `input-cutover`의 Task 카드에 switch_on_merge=true를 둔다. 후속 Task의 원래 R/C 실행 포함 확인 및 관측 원문 제출 의무를 유지하고 소스 HEAD·선행 done만으로 대신하지 않는다. 결과·완료 조건·검사·권한·선행 순서는 유지한다.
+
+## 공통 gate 수리 선행
+사용자의 막힌 Task 확인·대응 요청에 따라 -trimpath의 도구체인 루트 누락은 별도 policy-toolchain/policy-root Task에서 고친다. 이 선행이 done된 통합 head에서 기존 후보 변경을 보존해 재시도한다. 원래 제품 범위·단언·gate·독립 리뷰는 유지한다. advisor/question-guidance, usage-analysis/quota-analysis, usage-analysis/usage-surface는 이 선행을 소비한다.

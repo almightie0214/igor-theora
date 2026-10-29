@@ -110,13 +110,130 @@ assert.notEqual(table(),gestureTable);assert.notEqual(table().querySelector('[da
 assert.equal(T.readWidths('accounts').account,210,'the gesture was not saved');
 assert.equal(run('state.settingsDirty'),false);
 assert.deepEqual(JSON.parse(run(`localStorage.getItem('theora.table.accounts')`)),{account:210,detail:colWidth('detail'),accountActions:colWidth('accountActions')},'commit remembers every saved column');
+const accountModal=Object.getPrototypeOf(document.createElement('dialog')).showModal;
+Object.getPrototypeOf(document.createElement('dialog')).showModal=function(){accountModal.call(this);this.setAttribute('open','');};
+function accountEvent(target,type,extra={}) {
+ const event={type,bubbles:true,target,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;},...extra};
+ target.dispatchEvent(event);return event;
+}
+function openKey(provider='claude') {
+ document.querySelector('[data-action="account-add"]').click();
+ const dialog=$('account-dialog');dialog.querySelector(`[data-action="provider-key-open"][data-provider="${provider}"]`).click();
+ return dialog;
+}
+async function accountKeySteps() {
+ clear();const dialog=openKey(),input=$('claude-key-input'),workspace=$('claude-workspace-input');
+ input.value='step-draft';workspace.value='wrkspc_draft';input.setSelectionRange(2,7,'backward');
+ const eye=dialog.querySelector('[data-action="account-key-visibility"]');
+ for(const [type,pressed,label] of [['text','true','API 키 숨기기'],['password','false','API 키 보기']]){
+  eye.click();assert.equal($('claude-key-input'),input);assert.equal(input.value,'step-draft');
+  assert.equal(input.getAttribute('type'),type);assert.equal(eye.getAttribute('aria-pressed'),pressed);
+  assert.equal(eye.getAttribute('aria-label'),label);assert.equal(eye.dataset.tip,label);
+  assert.deepEqual([input.selectionStart,input.selectionEnd,input.selectionDirection],[2,7,'backward']);assert.equal(document.activeElement,input);
+ }
+ dialog.querySelector('[data-action="account-key-back"]').click();
+ assert.equal($('account-choices').hidden,false);assert.equal($('claude-key-form').hidden,true);
+ assert.equal(document.activeElement,dialog.querySelector('[data-action="provider-key-open"][data-provider="claude"]'));
+ assert.equal(input.value,'');assert.equal(workspace.value,'');assert.equal($('account-title').textContent,'계정 추가');
+ dialog.querySelector('[data-action="provider-key-open"][data-provider="coral"]').click();
+ assert.equal($('account-title').textContent,'Coral API 키');assert.equal($('key-workspace').hidden,true);
+ assert.equal(input.getAttribute('type'),'password');assert.equal(input.value,'');assert.equal(workspace.value,'');assert.deepEqual(posts(),[]);
+ dialog.close();await flush();
+ await accountKeyFailures();await accountKeyPending();
+ console.log('PASS account API steps: back/reset/focus, reveal/selection, Enter/IME/single POST, field errors/retry and originating dialog');
+}
+async function accountKeyFailures() {
+ run(`const keyFetch=fetch;let keyFault='';fetch=async(path,options={})=>{
+  if(new URL(path,location).pathname==='/provider/key' && keyFault){
+   accountPosts.push({path:'/provider/key',body:JSON.parse(options.body)});
+   if(keyFault==='network')throw new Error('network unavailable');
+   return {ok:false,status:400,text:async()=>JSON.stringify({error:keyFault})};
+  }return keyFetch(path,options);
+ };`);
+ const toasts=$('toasts').textContent;
+ const faults=[['워크스페이스 ID 형식 오류: Console의 Workspaces에서 wrkspc_로 시작하는 ID를 복사하세요','workspace'],['워크스페이스 ID가 필요하거나 올바르지 않습니다. 조직 범위 키에는 Console의 Workspaces에서 확인한 ID를 입력하세요 (HTTP 400)','workspace'],['워크스페이스를 찾을 수 없거나 키의 계정에 접근 권한이 없습니다. ID와 권한을 확인하세요 (HTTP 404)','workspace'],['키가 거부됐습니다. 키의 활성 상태와 계정·워크스페이스 권한을 확인하세요 (HTTP 403)','key'],['network','key']];
+ for(const [fault,field] of faults){
+  const dialog=openKey(),input=$('claude-key-input'),workspace=$('claude-workspace-input');
+  input.value='retry-key';workspace.value='wrkspc_keep';clear();run('keyFault='+JSON.stringify(fault));
+  const submit=dialog.querySelector('[data-action="provider-key"]');submit.click();await flush();
+  assert.equal(posts().length,1);assert.equal(dialog.open,true);assert.equal(input.value,'retry-key');assert.equal(workspace.value,'wrkspc_keep');
+  const invalid=field==='key'?input:workspace,other=field==='key'?workspace:input;
+  assert.equal(invalid.getAttribute('aria-invalid'),'true');assert.equal(other.hasAttribute('aria-invalid'),false);
+  const message=$('account-'+field+'-error');assert.equal(invalid.getAttribute('aria-describedby'),message.id);assert.ok(message.textContent);
+  assert.equal($('toasts').textContent,toasts,'key errors must not also make a toast');assert.equal(submit.disabled,false);assert.equal(input.disabled,false);
+  if(fault==='network'){
+   dialog.querySelector('[data-action="account-key-back"]').click();
+   assert.equal(input.value,'');assert.equal(workspace.value,'');assert.equal($('account-key-error').textContent,'');assert.equal(input.hasAttribute('aria-invalid'),false);
+   dialog.querySelector('[data-action="provider-key-open"][data-provider="claude"]').click();
+   input.value='retry-key';workspace.value='wrkspc_keep';
+  }
+  run("keyFault=''");accountEvent(workspace,'keydown',{key:'Enter'});await flush();
+  assert.deepEqual(posts(),[0,1].map(()=>({path:'/provider/key',body:{provider:'claude',key:'retry-key',workspace_id:'wrkspc_keep'}})));
+  assert.equal(dialog.isConnected,false);assert.equal(input.value,'');assert.equal(workspace.value,'');
+ }
+ run('fetch=keyFetch');
+}
+async function accountKeyPending() {
+ run(`const heldKeyFetch=fetch;let keyRelease,keyOutcome='ok';fetch=async(path,options={})=>{
+  if(new URL(path,location).pathname==='/provider/key'){
+   accountPosts.push({path:'/provider/key',body:JSON.parse(options.body)});
+   await new Promise(resolve=>keyRelease=resolve);
+   if(['failure','closed'].includes(keyOutcome))return {ok:false,status:400,text:async()=>JSON.stringify({error:'late key failure'})};
+   return {ok:true,status:200,text:async()=>'{}'};
+  }
+  if(new URL(path,location).pathname==='/api/settings' && keyOutcome==='read')throw new Error('settings read unavailable');
+  return heldKeyFetch(path,options);
+ };`);
+ for(const outcome of ['ok','failure','closed','read']){
+  clear();run('keyOutcome='+JSON.stringify(outcome));const dialog=openKey(),input=$('claude-key-input');input.value='held-key';
+  const save=dialog.querySelector('[data-action="provider-key"]'),back=dialog.querySelector('[data-action="account-key-back"]');
+  accountEvent(input,'compositionstart');accountEvent(input,'keydown',{key:'Enter'});accountEvent($('account-form'),'submit');save.click();
+  accountEvent(input,'compositionend');
+  for(const extra of [{isComposing:true},{keyCode:229},{repeat:true}])accountEvent(input,'keydown',{key:'Enter',...extra});
+  assert.deepEqual(posts(),[]);
+  if(outcome==='ok')accountEvent(input,'keydown',{key:'Enter'});else save.click();
+  accountEvent($('account-form'),'submit');accountEvent(input,'keydown',{key:'Enter'});save.click();await flush();
+  assert.deepEqual(posts(),[{path:'/provider/key',body:{provider:'claude',key:'held-key',workspace_id:''}}]);
+  assert.equal(run('typeof keyRelease'),'function');assert.equal(input.disabled,true);assert.equal(back.disabled,true);
+  back.click();dialog.querySelector('[data-action="provider-key-open"][data-provider="coral"]').click();
+  assert.equal($('account-title').textContent,'Claude API 키');assert.equal($('claude-key-form').dataset.provider,'claude');
+  if(outcome==='read'){
+   run('keyRelease()');await flush();assert.equal(dialog.isConnected,false);assert.equal(input.value,'');
+   assert.match($('toasts').textContent,/settings read unavailable/);assert.equal($('account-dialog'),null);assert.equal(posts().length,1);
+  }else{
+   if(outcome==='closed'){
+    run('const keyCloseTimer=setTimeout,keyCloseJobs=[];setTimeout=(fn,ms)=>ms===0?keyCloseJobs.push(fn):keyCloseTimer(fn,ms)');
+    assert.equal(accountEvent(dialog,'keydown',{key:'Escape'}).defaultPrevented,true);
+    assert.equal(run('keyCloseJobs.length'),1);run('setTimeout=keyCloseTimer;keyCloseJobs.shift()()');
+   }else dialog.querySelector('[data-action="account-cancel"]').click();
+   await flush();assert.equal(dialog.isConnected,false);
+   assert.equal(input.value,'');assert.equal(dialog.querySelector('#claude-workspace-input').value,'');
+   if(outcome==='closed'){
+    const before=$('toasts').textContent,focus=document.activeElement;run('keyRelease()');await flush();
+    assert.equal($('account-dialog'),null);assert.equal($('toasts').textContent,before);assert.equal(document.activeElement,focus);continue;
+   }
+   const next=openKey('coral'),nextInput=$('claude-key-input');nextInput.value='new-dialog-key';nextInput.setSelectionRange(1,4);nextInput.focus();
+   const before=$('toasts').textContent;run('keyRelease()');await flush();
+   assert.equal($('account-dialog'),next);assert.equal(next.open,true);assert.equal(nextInput.value,'new-dialog-key');
+   assert.equal(nextInput.getAttribute('type'),'password');assert.equal(nextInput.hasAttribute('aria-invalid'),false);assert.equal($('account-key-error').textContent,'');
+   assert.equal(document.activeElement,nextInput);assert.deepEqual([nextInput.selectionStart,nextInput.selectionEnd],[1,4]);assert.equal($('toasts').textContent,before);
+   next.close();await flush();
+  }
+ }
+ run('fetch=heldKeyFetch');
+}
 const add=document.querySelector('[data-action="account-add"]');assert.equal(table().contains(add),false);
 add.click();assert.equal($('account-dialog').open,true);
-assert.deepEqual($('account-choices').querySelectorAll('button').map(n=>n.textContent),['Codex 로그인','Claude 로그인','Claude API 키','xAI 로그인','Coral API 키']);
+assert.deepEqual($('account-choices').querySelectorAll('button').map(n=>n.textContent),['구독','구독','API','구독','API']);
+assert.deepEqual($('account-choices').querySelectorAll('button').map(n=>n.getAttribute('aria-label')),['Codex 로그인','Claude 로그인','Claude API 키','xAI 로그인','Coral API 키']);
 clear();$('account-dialog').querySelector('[data-provider="claude"]').click();await flush();
 assert.deepEqual(posts(),[{path:'/provider/connect',body:{provider:'claude'}}]);assert.ok(!$('account-dialog'));
 document.querySelector('[data-action="account-add"]').click();$('account-dialog').querySelector('[data-action="provider-key-open"]').click();
 assert.equal($('key-workspace').hidden,false);assert.equal($('account-choices').hidden,true);assert.equal($('claude-key-form').hidden,false);assert.equal(document.activeElement,$('claude-key-input'));
+assert.equal($('account-title').textContent,'Claude API 키');
+assert.equal($('account-dialog').getAttribute('aria-labelledby'),'account-title');
+assert.equal($('account-dialog').querySelector('label[for="claude-key-input"]').textContent,'API 키');
+assert.equal($('account-dialog').querySelector('label[for="claude-workspace-input"]').textContent,'워크스페이스 ID (선택)');
 $('claude-key-input').value='test-key';$('claude-workspace-input').value=' wrkspc_test ';clear();$('account-dialog').querySelector('[data-action="provider-key"]').click();await flush();
 assert.deepEqual(posts(),[{path:'/provider/key',body:{provider:'claude',key:'test-key',workspace_id:'wrkspc_test'}}]);assert.ok(!$('account-dialog'));
 document.querySelector('[data-action="account-add"]').click();
@@ -132,7 +249,11 @@ $('claude-key-input').value='rejected-key';$('claude-workspace-input').value='wr
 run('accountPostError=true');clear();$('account-dialog').querySelector('[data-action="provider-key"]').click();await flush();
 assert.deepEqual(posts(),[{path:'/provider/key',body:{provider:'claude',key:'rejected-key',workspace_id:'wrkspc_keep'}}]);
 assert.equal($('account-dialog').open,true);assert.equal($('claude-key-input').value,'rejected-key');assert.equal($('claude-workspace-input').value,'wrkspc_keep');
+assert.equal($('claude-key-input').getAttribute('aria-invalid'),'true');
+assert.equal($('claude-key-input').getAttribute('aria-describedby'),'account-key-error');
+assert.match($('account-key-error').textContent,/test failure/);
 run('accountPostError=false');$('account-dialog').querySelector('[data-action="account-cancel"]').click();await flush();
+await accountKeySteps();
 clear();dispatch('keydown',{target:row('claude'),altKey:true,key:'ArrowUp'});await flush();assert.deepEqual(posts(),[]);
 dispatch('keydown',{target:row('claude'),altKey:true,key:'ArrowDown'});await flush();
 assert.deepEqual(posts(),[{path:'/provider/order',body:{provider:'claude',accounts:['claude-2','claude','claude-3']}}]);
