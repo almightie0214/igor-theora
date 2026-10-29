@@ -73,13 +73,20 @@ func (k usageKey) pointer() *string {
 	return new(k.value)
 }
 
+func usageOrdinal(value int) usageKey {
+	if value == 0 {
+		return usageKey{missing: true}
+	}
+	return usageKey{value: strconv.Itoa(value)}
+}
+
 func usageDimensions(s UsageSample, source string) map[string]usageKey {
 	return map[string]usageKey{
 		"project": {value: source}, "provider": usageValue(s.Provider),
 		"account": usageValue(s.Account), "model": usageValue(s.Model),
 		"goal": {value: source + "/" + s.Goal}, "task": {value: source + "/" + s.Goal + "/" + s.Task},
-		"stage": {value: s.Stage}, "attempt": {value: strconv.Itoa(s.Attempt)},
-		"round": {value: strconv.Itoa(s.Round)}, "effort": usageValue(s.Effort),
+		"stage": {value: s.Stage}, "attempt": usageOrdinal(s.Attempt),
+		"round": usageOrdinal(s.Round), "effort": usageValue(s.Effort),
 		"tier": usageValue(s.ServiceTier), "request_kind": {value: s.RequestKind}, "status": usageValue(s.Status),
 	}
 }
