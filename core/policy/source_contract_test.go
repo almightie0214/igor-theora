@@ -16,6 +16,34 @@ import (
 	"testing"
 )
 
+func policyToolchainRoot(current, path string) (string, error) {
+	root := current
+	if root == "" {
+		// go test prepends the selected toolchain's GOROOT/bin, not an arbitrary Go on PATH.
+		first := strings.Split(path, string(os.PathListSeparator))[0]
+		if !filepath.IsAbs(first) || !strings.EqualFold(filepath.Base(first), "bin") {
+			return "", fmt.Errorf("policy toolchain: first PATH entry is not an absolute GOROOT/bin: %q", first)
+		}
+		root = filepath.Dir(first)
+	}
+	if !filepath.IsAbs(root) {
+		return "", fmt.Errorf("policy toolchain: GOROOT is not absolute: %q", root)
+	}
+	root = filepath.Clean(root)
+	goFile, err := os.Stat(filepath.Join(root, "bin", "go"))
+	if os.IsNotExist(err) {
+		goFile, err = os.Stat(filepath.Join(root, "bin", "go.exe"))
+	}
+	if err != nil || !goFile.Mode().IsRegular() {
+		return "", fmt.Errorf("policy toolchain: no go executable in %q (stat: %v)", filepath.Join(root, "bin"), err)
+	}
+	source, err := os.Stat(filepath.Join(root, "src"))
+	if err != nil || !source.IsDir() {
+		return "", fmt.Errorf("policy toolchain: invalid src directory in %q (stat: %v)", root, err)
+	}
+	return root, nil
+}
+
 func checkPolicyTableCount(t *testing.T) {
 	t.Run("repository", func(t *testing.T) {
 		if err := checkRepositoryTables(filepath.Join("..", "..")); err != nil {
@@ -75,6 +103,12 @@ func checkPolicyForbiddenIdentifiers(t *testing.T) {
 }
 
 func checkPolicyNoDirectClock(t *testing.T) {
+	imports := importer.Default()
+	for _, name := range []string{"time", "context"} {
+		if _, err := imports.Import(name); err != nil {
+			t.Fatalf("policy toolchain: import %s: %v", name, err)
+		}
+	}
 	cases := []policyCase{
 		{"other_package", map[string]string{"core/codex/a.go": "package codex\nimport \"time\"\nvar At = time.Now()"}, ""},
 		{"injected", map[string]string{"core/engine/a.go": "package engine\nfunc f(clock interface { Now() int }) int { return clock.Now() }"}, ""},
@@ -121,7 +155,7 @@ func checkPolicyNoDirectClock(t *testing.T) {
 		policyCase{"time_alias", map[string]string{"core/codex/a_test.go": "package codex\nimport clock \"time\"\nfunc f() { (clock.After)(+clock.Hour) }"}, "constant test wallclock call"},
 		policyCase{"time_dot", map[string]string{"core/codex/a_test.go": "package codex\nimport . \"time\"\nfunc f() { Sleep(Nanosecond + Microsecond) }"}, "constant test wallclock call"},
 	)
-	runCases(t, checkClock, cases)
+	runCases(t, func(root string) error { return checkClock(root, imports) }, cases)
 }
 
 func checkPolicyModuleDependencies(t *testing.T) {
@@ -433,13 +467,13 @@ func packageDeclares(files map[string]*ast.File, path, name string) bool {
 	return false
 }
 
-func checkClock(root string) error {
+func checkClock(root string, imports types.Importer) error {
 	fset := token.NewFileSet()
 	files, err := parseSourceFiles(root, fset, "core", "cmd")
 	if err != nil {
 		return err
 	}
-	values, origins := clockValues(fset, files)
+	values, origins := clockValues(fset, files, imports)
 	for path, file := range files {
 		dir := filepath.ToSlash(filepath.Dir(path))
 		direct := dir == "core/engine" || dir == "core/agent"
@@ -513,7 +547,7 @@ func waitArgument(call *ast.CallExpr, clock, ctx string) ast.Expr {
 	return call.Args[index]
 }
 
-func clockValues(fset *token.FileSet, files map[string]*ast.File) (*types.Info, map[types.Object]ast.Expr) {
+func clockValues(fset *token.FileSet, files map[string]*ast.File, imports types.Importer) (*types.Info, map[types.Object]ast.Expr) {
 	groups := make(map[string][]*ast.File)
 	for path, file := range files {
 		key := filepath.Dir(path) + "/" + file.Name.Name
@@ -521,7 +555,7 @@ func clockValues(fset *token.FileSet, files map[string]*ast.File) (*types.Info, 
 	}
 	values := &types.Info{Types: make(map[ast.Expr]types.TypeAndValue), Defs: make(map[*ast.Ident]types.Object), Uses: make(map[*ast.Ident]types.Object)}
 	// Build errors belong to gate; source fixtures and excluded files can be incomplete.
-	config := types.Config{Importer: importer.Default(), Error: func(error) {}}
+	config := types.Config{Importer: imports, Error: func(error) {}}
 	for name, group := range groups {
 		_, _ = config.Check(name, fset, group, values)
 	}

@@ -46,6 +46,8 @@ Go 직접 의존은 §2.2의 허용 목록(네 모듈)의 부분집합이다. �
 
 엔진의 성공·충돌·거부·오류 전달과 상태 조율은 주입 Git으로만 검사하고, 실제 객체·checkout 변환·symlink·GC·프로세스 의미는 `core/gitops` 스모크 한 곳이 소유한다. 가짜와 실제 저장소에 같은 시나리오를 반복 실행하지 않는다. 콘솔 검사 방식은 §14를 따른다.
 
+`TestRepositoryPolicy`는 현재 build 컨텍스트의 도구체인 루트를 우선 검증한다. `-trimpath`로 루트가 없으면 `go test`가 PATH 첫 항목으로 보장하는 선택 도구체인의 `GOROOT/bin`에서만 루트를 얻고, 절대 경로·Go 실행 파일·소스 디렉터리가 없으면 원인을 명시해 실패한다. PATH 나머지를 탐색하거나 프로세스를 새로 실행해 루트를 구하지 않는다. 같은 루트를 `build.Default.GOROOT`와 테스트 환경 `GOROOT`에 직렬로 적용하고 정리 시 원래 값으로 돌려 두 소비자가 같은 도구체인을 쓰게 한다.
+
 - 패키지마다 테스트가 있고 외부 network 없이 돈다. provider 프로토콜은 `httptest.Server`와 고정 SSE fixture로 검사한다.
 - **계약 하나에 top-level 테스트 하나.** 계약은 한 문장으로 적을 수 있고 DESIGN 절 번호가 있는 외부 관찰 약속이다. 거부·충돌·사이클 같은 실패 입력도 계약이다. 오류 문구·필드 유무·내부 전이 순서·같은 경로의 다른 입력은 별도 계약이 아니라 한 테스트의 표 한 줄이다. 이름은 `Test<계약 이름>`이고 [TESTS.md](../TESTS.md)에 패키지별 `계약 이름 — 한 문장 — DESIGN §n`을 적는다. 목록에 없는 테스트는 보호 대상이 아니며 삭제는 범위 위반이 아니다. 목록의 계약을 검사하는 테스트의 삭제·개명은 Task가 명시적으로 요구할 때만 허용한다.
 - **세 층.** (1) 순수 로직(`core/config`·`core/graph`·line budget 산술)은 표 테스트한다. 저장소 정책(`core/policy`)은 임시 디렉터리 fixture와 저장소 읽기를, store 질의는 임시 DB를 써 실제 입력 경계를 검사한다. (2) 엔진·명령 계약(`core/engine`·`cmd/theora`·`core/agent`)은 소비자 정의 인터페이스의 가짜 Git·실행기와 scripted fake provider를 쓰고 fixture가 tick을 직접 부른다. 동기화는 시작·스트림 진입/해제·취소·종료 신호의 channel 수신과 background job join만 쓴다. `time.Sleep`·주기적 폴링·벽시계의 ‘일어나면 안 됨’ 창은 두지 않는다. 신호가 오지 않는 실패는 `t.Deadline()`으로 만든 context 하나로 끊는다 (`go test` 기본 timeout 10분, `-timeout=0`은 deadline 없음). (3) 실제 실행은 아래 네 파일의 스모크만 허용한다. mock 프레임워크·codegen은 쓰지 않는다. `FailNow` 계열(`Fatal`·`Fatalf`·`FailNow`·`Skip`·`Skipf`·`SkipNow`)은 테스트 goroutine에서만 부른다. production에 넘기는 대역(interface 구현·callback·hook·transport·provider 스크립트)은 직접이든 같은 패키지 함수 경유든 이 계열을 부르지 않는다. 확인 실패는 `t.Errorf`로 기록하고 오류(오류 반환이 없으면 그 경계의 실패 값)를 돌려주며, 테스트가 기다리는 신호는 실패에도 보낸다. 다른 goroutine의 `FailNow`는 그 goroutine만 끝내 완료·신호를 기다리는 테스트가 deadline까지 멈추고 메시지를 잃기 때문이다. 공용 진입점이 스크립트를 별도 goroutine에서 실행하고 첫머리 defer로 응답·오류를 보내며, 반환 없이 끝난 경우 고정 오류 `script ended without result`로 바꾸면 신호를 보내지 않는 스크립트에 한해 이 규칙을 대신한다. `core/engine`의 provider 스크립트는 모두 `testProvider.Complete`의 이 경계를 거친다.
@@ -71,7 +73,7 @@ Go 직접 의존은 §2.2의 허용 목록(네 모듈)의 부분집합이다. �
 
 ### 3.4 `core/policy`가 기계적으로 검사하는 것
 
-1. §2.2의 import 허용 목록과 방향(테스트 포함). `cmd/affected`는 표준 라이브러리만 쓴다.
+1. §2.2의 import 허용 목록과 방향(테스트 포함). `cmd/affected`는 표준 라이브러리만 쓴다. 표준 import 판정과 시간 상수의 타입 해석은 §3.3에서 준비한 같은 도구체인을 사용하며, 타입 해석 전에 `time`·`context` import 성공을 확인해 준비 실패를 미검출로 숨기지 않는다.
 2. `theora.budget.json`의 core 합계·패키지별·`cmd/theora` 줄 수와 core 패키지 수. `go/scanner`로 주석·공백을 제외하고 Go 토큰이 있는 물리 줄을 세며 여러 줄 문자열이 덮는 줄도 포함한다. production `.go`만 세고 `_test.go`는 제외하되 테스트만 있는 디렉터리도 패키지 수에 든다.
 3. `core/store/schema.sql`의 `CREATE TABLE` 수가 `sqlite_tables` 이하인지 검사한다.
 4. `core/**`의 `_windows_test.go`·`_linux_test.go`·`_darwin_test.go`와 테스트 `//go:build` 부재를 검사한다. 더 넓은 이식성 규칙은 §3.2대로 리뷰한다.

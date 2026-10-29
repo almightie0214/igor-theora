@@ -35,6 +35,15 @@ description: gate 정의와 실행 방식, 이 저장소의 검사 구성, 코�
 
 `TESTS.md`가 패키지별 `계약 이름 — 한 문장 — DESIGN §n`을 적고 최상위 `Test<계약 이름>` 하나가 검사한다 (`TestContractList`가 대응을 확인). 입력 변형은 한 테스트의 표 한 줄이다. 세 층은 (1) 순수 로직 표 테스트, (2) 가짜 Git·실행기·provider로 tick을 직접 부르는 엔진·명령 계약(`core/engine/fake_git_test.go`), (3) `os/exec`를 허용하는 네 파일의 스모크다(`core/gitops/smoke_test.go`, `core/gate/process_test.go`, `core/agent/boundary_test.go`, `cmd/theora/console_browser_test.go`). 실제 Git은 gitops 스모크만 검사하고 `core/engine` 테스트는 `RepoGit`·`CommandGate`·실제 gate 실행·`gitops.Open` 등을 정책 검사(`TestExecAllowedFiles`)가 거부한다. 같은 약속을 같은 경계·입력에서 반복하는 테스트는 한 소유 위치로 합치되 입력이 다른 표 사례는 남긴다 ([[gate-reuse-and-task-checks]]). 동기화는 채널 신호와 join만 쓰고 `time.Sleep`·폴링·벽시계 창을 두지 않는다. UI 모양(색·px·배치·폭)은 자동 단언하지 않고 리뷰와 착륙 뒤 검수가 본다 ([[console-board-and-detail]]).
 
+### 정책 검사의 도구체인 루트 (`policy-toolchain`)
+
+설계는 `docs/design/policy-toolchain.md`, 규칙은 `docs/core/design/03-budgets.md` §3.3·§3.4다. `-trimpath`로 만든 테스트 바이너리에는 기본 GOROOT가 없어서, `build.Default.Import`로 표준 import를 판정하는 검사와 `importer.Default`로 시간 상수 타입을 해석하는 검사가 둘 다 표준 패키지를 못 찾았다. 설계는 운영 세션에서 GOROOT 없는 `-trimpath` 실행이 실패하고 GOROOT를 지정하면 통과했다고 적는다(이 위키는 재현하지 않았다). 부모 환경만 바꾸는 것은 해결이 아니다. `core/gate`의 자식 환경은 GOROOT를 상속하지 않는다.
+
+- `core/policy/source_contract_test.go`의 `policyToolchainRoot(current, path)`가 루트를 정한다. 현재 `build.Default.GOROOT`가 있으면 그것을 쓰고, 비어 있으면 `go test`가 PATH 맨 앞에 넣는 선택 도구체인의 `GOROOT/bin`(첫 항목이 절대 경로이고 이름이 `bin`)에서 상위를 루트로 삼는다. 어느 쪽이든 절대 경로, `bin/go`(또는 `go.exe`) 일반 파일, `src` 디렉터리가 있어야 하며 아니면 원인을 적은 오류로 실패한다. PATH의 나머지를 뒤지거나 프로세스를 실행해 루트를 구하지 않는다.
+- `core/policy/contracts_test.go`의 `TestRepositoryPolicy`가 하위 테스트를 돌리기 전에 이 루트를 `t.Setenv("GOROOT", …)`와 `build.Default.GOROOT`에 적용하고 `t.Cleanup`으로 원래 `build.Default`를 복구한다. 그래서 두 소비자가 같은 도구체인을 본다. 준비 경계의 정상·실패 행(현재 루트 우선, PATH 첫 항목, 상대 경로, 잘못된 첫 항목, `src`·실행 파일 누락)은 `checkPolicyToolchainRoot`의 표가 맡는다.
+- `checkPolicyNoDirectClock`은 타입 해석 전에 `importer.Default()`로 `time`·`context`를 가져와 보고, 실패하면 `policy toolchain: import …`로 멈춘다. 준비 실패가 "미검출"로 숨지 않게 하려는 것이다.
+- 하지 않은 것: 단언 약화·건너뜀·`-trimpath` 해제, production 코드·설정·환경 allowlist 추가. `os/exec` 허용 파일 네 개는 그대로다 ([[gate-reuse-and-task-checks]], [[worktree-build-cache]]).
+
 ### 대역 안의 확인 실패 (`worker-exit-report`)
 
 규칙은 `docs/core/design/03-budgets.md` §3.3 세 층 항목에 있고 설계는 `docs/design/worker-exit-report.md`다.
