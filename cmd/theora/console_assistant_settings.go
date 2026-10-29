@@ -19,6 +19,16 @@ func consoleAssistantRoutes() []consoleRoute {
 	}
 }
 
+func consoleAssistantWriteRoutes() []consoleRoute {
+	body := consoleRouteBody{media: "application/json", limit: 64 * 1024}
+	return []consoleRoute{
+		consolePostRoute("/settings/assistant", true, false, body, (*consoleControl).assistantSettings),
+		consolePostRoute("/settings/assistant/rule", true, false, body, (*consoleControl).assistantSettings),
+		consolePostRoute("/settings/assistant/avatar", true, false, consoleRouteBody{media: "raw", limit: 1024 * 1024}, (*consoleControl).assistantSettings),
+		consolePostRoute("/settings/assistant/avatar/delete", true, false, body, (*consoleControl).assistantSettings),
+	}
+}
+
 func (c *consoleControl) assistantSettings(ctx context.Context, route string, data []byte, target consoleTarget) (consoleRow, int, error) {
 	s := target.Store
 	c.mu.Lock()

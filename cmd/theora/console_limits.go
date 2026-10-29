@@ -1,12 +1,19 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
+
+func consoleLimitsWriteRoutes() []consoleRoute {
+	return []consoleRoute{consolePostRoute("/settings/limits", true, false, consoleRouteBody{media: "application/json", limit: 64 * 1024}, func(c *consoleControl, _ context.Context, _ string, data []byte, target consoleTarget) (consoleRow, int, error) {
+		return c.limits(data, target)
+	})}
+}
 
 func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {

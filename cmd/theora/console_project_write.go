@@ -9,6 +9,27 @@ import (
 	"strings"
 )
 
+func consoleProjectWriteRoutes() []consoleRoute {
+	body := consoleRouteBody{media: "application/json", limit: 64 * 1024}
+	return []consoleRoute{
+		consolePostRoute("/project/add", false, false, body, func(c *consoleControl, ctx context.Context, _ string, data []byte, _ consoleTarget) (consoleRow, int, error) {
+			return c.addProject(ctx, data)
+		}),
+		consolePostRoute("/project/path", false, false, body, func(c *consoleControl, ctx context.Context, _ string, data []byte, _ consoleTarget) (consoleRow, int, error) {
+			return c.moveProject(ctx, data)
+		}),
+		consolePostRoute("/project/prefix", true, false, body, func(c *consoleControl, _ context.Context, _ string, data []byte, _ consoleTarget) (consoleRow, int, error) {
+			return c.prefixProject(data)
+		}),
+		consolePostRoute("/project/remove", false, false, body, func(c *consoleControl, ctx context.Context, _ string, data []byte, _ consoleTarget) (consoleRow, int, error) {
+			return c.removeProject(ctx, data)
+		}),
+		consolePostRoute("/project/rename", false, false, body, func(c *consoleControl, _ context.Context, _ string, data []byte, _ consoleTarget) (consoleRow, int, error) {
+			return c.renameProject(data)
+		}),
+	}
+}
+
 // A browser request has no cwd, so an empty or relative path is refused before any project function runs.
 func consoleProjectPathError(path string) error {
 	if strings.TrimSpace(path) == "" || !filepath.IsAbs(path) {

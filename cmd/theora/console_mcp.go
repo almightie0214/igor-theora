@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -21,6 +22,17 @@ func consoleMCPRoutes() []consoleRoute {
 			value, err := consoleMCP(project)
 			return consoleRouteResult(value, err)
 		}},
+	}
+}
+
+func consoleMCPWriteRoutes() []consoleRoute {
+	body := consoleRouteBody{media: "application/json", limit: 64 * 1024}
+	action := func(c *consoleControl, _ context.Context, path string, data []byte, _ consoleTarget) (consoleRow, int, error) {
+		return c.mcpSet(path, data)
+	}
+	return []consoleRoute{
+		consolePostRoute("/mcp/add", true, false, body, action),
+		consolePostRoute("/mcp/delete", true, false, body, action),
 	}
 }
 

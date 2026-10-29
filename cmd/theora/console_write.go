@@ -10,16 +10,13 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/gate"
-	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 // home is the console's startup project; settings and credentials belong to the user's Theora home.
@@ -101,8 +98,13 @@ func consoleWritePath(path string) bool {
 }
 
 func consoleBody(r *http.Request, limit int64) ([]byte, error) {
+	return (consoleRouteBody{media: "application/json", limit: limit}).read(r)
+}
+
+func (body consoleRouteBody) read(r *http.Request) ([]byte, error) {
+	limit := body.limit
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	avatar := r.URL.Path == "/settings/assistant/avatar"
+	avatar := body.media == "raw"
 	if !avatar && (err != nil || media != "application/json") {
 		return nil, errors.New("expected application/json")
 	}
@@ -170,12 +172,20 @@ func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, target co
 	case "/settings/assistant/avatar":
 		limit = 1024 * 1024
 	}
-	data, err := consoleBody(r, limit)
+	body := consoleRouteBody{media: "application/json", limit: limit}
+	if r.URL.Path == "/settings/assistant/avatar" {
+		body.media = "raw"
+	}
+	c.jsonWrite(w, r, target, body, (*consoleControl).action)
+}
+
+func (c *consoleControl) jsonWrite(w http.ResponseWriter, r *http.Request, target consoleTarget, body consoleRouteBody, action consoleRouteAction) {
+	data, err := body.read(r)
 	if err != nil {
 		consoleJSON(w, nil, err, 400)
 		return
 	}
-	value, code, err := c.action(r.Context(), r.URL.Path, data, target)
+	value, code, err := action(c, r.Context(), r.URL.Path, data, target)
 	consoleJSON(w, value, err, code)
 	if err != nil {
 		return
@@ -216,52 +226,6 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, t
 		return c.judgeSet(path, data)
 	}
 	return c.processAction(ctx, path, data, target)
-}
-
-func (c *consoleControl) processAction(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
-	if err := decodeConsole(data, &struct{}{}); err != nil {
-		return nil, 400, err
-	}
-	if path == "/engine/wake" {
-		registry, err := projectRegistryRead()
-		if err != nil {
-			return nil, 500, err
-		}
-		for _, project := range registry.Projects {
-			connectProjectWake(project.Path, "")
-		}
-		return consoleRow{}, 200, nil
-	}
-	return c.lifecycle(ctx, path, target)
-}
-
-func (c *consoleControl) language(data []byte, target consoleTarget) (consoleRow, int, error) {
-	var input struct {
-		Language string `json:"language"`
-	}
-	if err := decodeConsole(data, &input); err != nil {
-		return nil, 400, err
-	}
-	valid := false
-	for _, language := range lang.Languages() {
-		valid = valid || input.Language == language.Code
-	}
-	if !valid {
-		return nil, 400, errors.New("invalid language")
-	}
-	home, err := config.HomeDir()
-	if err != nil {
-		return nil, 500, err
-	}
-	if err := lang.Save(filepath.Dir(home), input.Language); err != nil {
-		return nil, 500, err
-	}
-	root, err := engineRoot()
-	if err != nil {
-		return nil, 500, err
-	}
-	c.wakeEngine(root, "")
-	return consoleRow{"language": input.Language}, 200, nil
 }
 
 func (c *consoleControl) configuration(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {

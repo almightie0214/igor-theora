@@ -20,6 +20,12 @@ func consoleCacheRoutes() []consoleRoute {
 	}}}
 }
 
+func consoleCacheWriteRoutes() []consoleRoute {
+	return []consoleRoute{consolePostRoute("/settings/cache", true, false, consoleRouteBody{media: "application/json", limit: 64 * 1024}, func(c *consoleControl, _ context.Context, _ string, data []byte, target consoleTarget) (consoleRow, int, error) {
+		return c.cacheMinutes(data, target)
+	})}
+}
+
 func (c *consoleControl) cacheMinutes(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
 		ChatMinutes int `json:"chat_minutes"`

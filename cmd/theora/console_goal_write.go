@@ -10,6 +10,13 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func consoleGoalAddWriteRoutes() []consoleRoute {
+	return []consoleRoute{consolePostRoute("/goal/add", false, true, consoleRouteBody{media: "application/json", limit: 64 * 1024},
+		func(c *consoleControl, ctx context.Context, _ string, data []byte, target consoleTarget) (consoleRow, int, error) {
+			return c.goal(ctx, data, target)
+		})}
+}
+
 func registerGoalCard(ctx context.Context, project string, issues *goalIssues, s *store.Store, data []byte) (string, error) {
 	goal, tasks, edges, err := graph.ParseGoalSpec(data)
 	if err != nil {

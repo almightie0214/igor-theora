@@ -33,6 +33,19 @@ func consoleDesignRoutes() []consoleRoute {
 	}
 }
 
+func consoleDesignWriteRoutes() []consoleRoute {
+	action := (*consoleControl).designAction
+	var routes []consoleRoute
+	for _, path := range []string{"/design/choice/answer", "/design/choice/close", "/design/compact", "/design/decide", "/design/delete", "/design/forward", "/design/model", "/design/read", "/design/register", "/design/reset", "/design/scope", "/design/send", "/design/stop", "/design/undo"} {
+		body := consoleRouteBody{media: "application/json", limit: 64 * 1024}
+		if path == "/design/send" || path == "/design/choice/answer" {
+			body.limit = 16 * 1024 * 1024
+		}
+		routes = append(routes, consolePostRoute(path, true, true, body, action))
+	}
+	return routes
+}
+
 func designAddress(path, prefix string) (int64, bool) {
 	if !strings.HasPrefix(path, prefix) {
 		return 0, false
