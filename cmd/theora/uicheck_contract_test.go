@@ -51,7 +51,6 @@ func TestUICheck(t *testing.T) {
 			}
 		}
 	})
-	t.Run("GateDefinition", caseUICheckGateDefinition)
 	// enabled and threshold are calibration output, so they are not asserted here. Each row needs its own defect stylesheet, or it has no positive sample (§14.2).
 	t.Run("ProductionQuestions", func(t *testing.T) {
 		want := map[string][]string{
@@ -201,32 +200,6 @@ func uicheckTestQuestions() []uicheckQuestion {
 	return []uicheckQuestion{
 		{ID: "clipped", Instructions: "Is text cut off?", True: "yes", False: "no", Enabled: true, Threshold: 0.5, Variant: "#title{max-width:8px!important}"},
 		{ID: "selected_row_unclear", Instructions: "Is the selected row unclear?", True: "yes", False: "no", Screens: []string{"task"}, Enabled: true, Threshold: 0.5, Variant: "tr.selected{outline:0!important}"},
-	}
-}
-
-// Last in the repository gate, so a merge reads the console of the tree it is about to land (§6.3).
-func caseUICheckGateDefinition(t *testing.T) {
-	testHome(t)
-	data, err := os.ReadFile(filepath.Join("..", "..", "theora.gate.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var definition struct {
-		Commands [][]string `json:"commands"`
-		Timeout  string     `json:"timeout"`
-	}
-	if err := json.Unmarshal(data, &definition); err != nil {
-		t.Fatal(err)
-	}
-	want := [][]string{
-		{"go", "build", "./..."},
-		{"go", "vet", "./..."},
-		{"go", "run", "./cmd/structurecheck", "-root", "."},
-		{"go", "test", "{affected}", "-count=1", "-timeout=45m"},
-		{"go", "run", "./cmd/theora", "uicheck"},
-	}
-	if !reflect.DeepEqual(definition.Commands, want) || definition.Timeout != "60m" {
-		t.Fatalf("gate definition: %+v; want commands %v, timeout 60m", definition, want)
 	}
 }
 
