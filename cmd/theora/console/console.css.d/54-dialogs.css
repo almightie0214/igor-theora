@@ -10,6 +10,8 @@ dialog h2{margin:0;font-size:15px;font-weight:600}
 #account-dialog[open]{width:min(440px,calc(var(--surface-width) - 32px));max-height:calc(var(--surface-height) - 32px)}
 .account-heading,.account-provider,.account-key-row{display:flex;align-items:center;gap:8px;min-width:0}
 .account-heading{flex:none}
+.account-heading>button{flex:none}
+.account-heading>h2{flex:1;min-width:0}
 .account-provider strong{flex:1;min-width:0;overflow-wrap:anywhere}
 .account-provider button,.account-provider .dot,.account-key-row button{flex:none}
 #account-dialog label{display:block;margin:12px 0 4px}
