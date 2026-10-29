@@ -66,35 +66,7 @@ func runNativeGate(ctx context.Context, project string, commands [][]string, opt
 			return gate.Report{}, err
 		}
 	}
-	lookupOptions := gate.Options{Timeout: opts.Timeout, IdleTimeout: opts.IdleTimeout, Clock: opts.Clock, OutputLimit: opts.OutputLimit}
-	opts.GoRoot = func(ctx context.Context, dir string, argv, env []string) (string, error) {
-		return config.GoBuildRoot(dir, argv, env, func(dir string, argv, env []string) (string, error) {
-			return nativeGoRootLookup(ctx, dir, argv, env, lookupOptions, run)
-		})
-	}
 	return run(ctx, project, prepared, opts)
-}
-
-func nativeGoRootLookup(ctx context.Context, dir string, argv, env []string, opts gate.Options, run func(context.Context, string, [][]string, gate.Options) (gate.Report, error)) (string, error) {
-	opts.Env = make(map[string]string)
-	for _, entry := range env {
-		key, value, ok := strings.Cut(entry, "=")
-		if ok {
-			opts.Env[key] = value
-		}
-	}
-	report, err := run(ctx, dir, [][]string{argv}, opts)
-	if err != nil {
-		return "", fmt.Errorf("query Go GOROOT: %w", err)
-	}
-	if !report.Passed || len(report.Commands) != 1 {
-		return "", fmt.Errorf("query Go GOROOT: incomplete command result")
-	}
-	result := report.Commands[0]
-	if result.ExitCode != 0 || result.StdoutTruncated || result.StderrTruncated || result.Skipped != "" {
-		return "", fmt.Errorf("query Go GOROOT: exit %d, stdout truncated=%t, stderr truncated=%t: %s", result.ExitCode, result.StdoutTruncated, result.StderrTruncated, result.Stderr)
-	}
-	return string(result.Stdout), nil
 }
 
 func gateCommandOutput(ctx context.Context, project string, out io.Writer, report gate.Report, runErr error) (int, error) {

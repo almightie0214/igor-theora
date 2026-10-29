@@ -907,7 +907,7 @@ func checkTaskEnvironment(t *testing.T) {
 	for _, mode := range []string{"normal", "task", "per-command", "bad-temp"} {
 		t.Run(mode, func(t *testing.T) {
 			root := t.TempDir()
-			opts := Options{Env: map[string]string{"TMPDIR": root}, GoRoot: func(context.Context, string, []string, []string) (string, error) { return root, nil }}
+			opts := Options{Env: map[string]string{"TMPDIR": root}}
 			if mode == "task" || mode == "bad-temp" {
 				opts.TaskEnv = true
 			}

@@ -18,7 +18,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 - TaskQuestionPost — submit_advice의 새 human 결과는 세 범주와 UTF-8 한 줄 필수 본문·현재 언어 라벨 및 Task 번호를 포함한 줄당 120 rune을 검증하고 거부는 같은 자식에서 보완한다. — DESIGN §7.3
 
-- GoBuildPaths — 하위 명령 직후 -C로 임시 Theora source 두 checkout으로 이동한 준비된 실제 빌드는 같은 소스의 컴파일 캐시 산출물을 공유하고 소스 변경은 구별하며, 공백 경로를 포함한 각 바이너리는 자기 checkout의 roles/·AGENTS.md를 선택하고 불완전한 계약은 기존 내장 계약을 사용한다. trimpath 자식에도 선택한 GOROOT를 전달하여 실제 표준 import와 시간 단위 상수의 타입 해석을 유지한다. — DESIGN §3.3·§11.1
+- GoBuildPaths — 하위 명령 직후 -C로 임시 Theora source 두 checkout으로 이동한 준비된 실제 빌드는 같은 소스의 컴파일 캐시 산출물을 공유하고 소스 변경은 구별하며, 공백 경로를 포함한 각 바이너리는 자기 checkout의 roles/·AGENTS.md를 선택하고 불완전한 계약은 기존 내장 계약을 사용한다. — DESIGN §3.3·§11.1
 
 - AdvisorFlow — 검토자 질문은 부모 구현자를 종료하지 않고 요청 ID를 반환하며, 가용성·입력 검증과 저장 실패를 실제 루프에서 처리한다 — DESIGN §7.2·§7.3
 
@@ -39,7 +39,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - PathBoundary — 저장소 파일 tool은 링크를 푼 실제 경로까지 작업 경계를 지켜 `.git`·`.theora`·외부 경로에 닿지 않는다. — DESIGN §7.3
 - FileTools — 읽기·쓰기·치환(한 호출의 여러 치환은 순서대로 적용하고 첫 실패에서 멈춘다)·목록·검색·diff는 허용 경로의 텍스트만 처리하고 잘못된 인자·바이너리·읽기 실패를 숨기지 않는다. — DESIGN §7.3
 - TaskCommandPolicy — 구현자의 일반 argv는 실행하고 직접 위험 Git·gh·theora 호출과 잘못된 전역 옵션은 비종료로 거절하며 같은 호출 반복은 무진전으로 멈춘다. — DESIGN §7.3·§13.1
-- RunTool — Theora 직접 Go run은 실제 cwd의 공통 빌드 준비를 거쳐 실제 argv를 실행기로 넘기고 다른 프로젝트는 그대로 두며 준비 오류는 실행하지 않는다. 같은 실행기에서 명령별 executable·-C cwd·effective 환경으로 GOROOT를 조회하고 오류·취소·nonzero·잘린 결과는 본 명령을 실행하지 않는다. run은 역할별 명령 정책과 제한된 환경·시간·출력으로 실행하며 실행 실패와 exit 결과를 구별해 모델에 돌려준다. 실행 파일 없음일 때만 설치 경로로 PATH를 갱신한 뒤 한 번 다시 실행하며 다른 오류·실패 exit는 재실행하지 않는다. 비서에 Assistant.Command가 주입되어도 허용·Ask 승인 후 명령 모두 같은 argv·cwd·옵션으로 갱신·한 번 재실행하고, 계속 없음·갱신 실패의 오류를 보존하며 기본 executor에는 재시도를 중첩하지 않는다. — DESIGN §7.3
+- RunTool — Theora 직접 Go run은 실제 cwd의 공통 빌드 준비를 거쳐 실제 argv를 실행기로 넘기고 다른 프로젝트는 그대로 두며 준비 오류는 실행하지 않는다. run은 역할별 명령 정책과 제한된 환경·시간·출력으로 실행하며 실행 실패와 exit 결과를 구별해 모델에 돌려준다. 실행 파일 없음일 때만 설치 경로로 PATH를 갱신한 뒤 한 번 다시 실행하며 다른 오류·실패 exit는 재실행하지 않는다. 비서에 Assistant.Command가 주입되어도 허용·Ask 승인 후 명령 모두 같은 argv·cwd·옵션으로 갱신·한 번 재실행하고, 계속 없음·갱신 실패의 오류를 보존하며 기본 executor에는 재시도를 중첩하지 않는다. — DESIGN §7.3
 - RunTemporaryPaths — run별 임시 경로는 tool 경로와 argv에서 같은 격리 디렉터리를 가리키고 다른 작업 자료와 섞이지 않는다. — DESIGN §7.3
 - OutputReferences — 잘린 tool·gate 원문은 소유 run·Task 경계 안에서 줄 offset으로 다시 읽을 수 있고 UTF-8 경계와 생략량을 보존한다. — DESIGN §7.3·§7.4·§6.5
 - RequestHistory — 요청 참조 압축은 loop 밖에서 먼저 기록된 요청·응답을 포함한 run 기록 전체로 참조를 매기며 대화 원문과 tool 호출·결과 대응을 바꾸지 않고 유효하지 않은 기록·참조를 거부한다. — DESIGN §7.4
@@ -84,7 +84,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/config
 
-- GoBuildArgs — 실제 Theora module의 직접 컴파일 명령만 trimpath와 실제 소스 루트 링크를 조합하고 list는 환경·저장 GOFLAGS 및 명시 argv의 export·compiled 유효값으로 컴파일 여부를 판정하며, 하위 명령 앞·직후의 -C·공백·기존 링크/실행 인자를 보존하고 반복 준비는 중복 없이, 충돌이나 불확정 디렉터리는 명시 오류로 반환하고 선언 argv·환경·저장 설정은 바꾸지 않는다. 같은 대상 판정으로 선택한 Go 실행 파일·실제 -C cwd·자식 환경을 조회 callback에 전달하며 비대상은 조회하지 않고 GOROOT 조회 실패·취소·빈/무효 출력은 준비 오류로 보존한다. — DESIGN §11.1
+- GoBuildArgs — 실제 Theora module의 직접 컴파일 명령만 trimpath와 실제 소스 루트 링크를 조합하고 list는 환경·저장 GOFLAGS 및 명시 argv의 export·compiled 유효값으로 컴파일 여부를 판정하며, 하위 명령 앞·직후의 -C·공백·기존 링크/실행 인자를 보존하고 반복 준비는 중복 없이, 충돌이나 불확정 디렉터리는 명시 오류로 반환하고 선언 argv·환경·저장 설정은 바꾸지 않는다. — DESIGN §11.1
 
 - ShownModelCapabilities — 보일 모델의 이름과 능력을 원자 저장하고 미확인·빈 능력을 구별하며 목록 밖 능력·잘못된 형식·revision 충돌을 처리한다. — DESIGN §11.3·§11.6
 - ConfigParsing — 파일과 같은 바이트의 파싱은 동일한 기본값(cache.chat_minutes 10·압축 비율 50·run_idle_timeout 30m·human_wait 20m 포함)을 적용하고 무출력 한도와 사람 답 대기 제한 시간은 양수 duration만 받으며 옛 명령 설정 키는 모르는 키로 버리고, cache.chat_minutes는 1–60 정수만 받아 0·61·소수·문자열·null을 거부하며 압축 비율은 50–95 정수만 받으며 허용되지 않은 값을 일관되게 거부하며 모르는 키는 경로를 모아 버리고 프로젝트 경로는 언제나 프로젝트 설정 파일의 위치에서 구한다. 남은 `project.landing`과 `roles.briefer`도 모르는 키 경로로 모아 버리고 나머지 설정과 상속 의미를 유지한다. Load는 홈 `~/.theora/config/theora.json`의 `project` 밖 키와 프로젝트 파일의 `project`를 합치고 홈 파일이 없으면 기본값으로 읽는다. 프로젝트 파일의 다른 키와 `project.settings`는 버린 키로 보고하며 홈 `project`는 어떤 대소문자 표기로도 결과에 들어가지 않고 프로젝트 `PROJECT`도 유효하다. 중복 객체는 멤버 순서대로 필드별로 합쳐 읽어 홈 `limits`의 서로 다른 한도와 프로젝트 `project`의 앞선 branch를 잃지 않는다. 존재하는 홈 파일의 읽기 오류·빈·null·객체 아닌 형식은 기본값으로 숨기지 않는다. judge는 typesafe와 등록된 채팅 provider를 받되 채팅은 model 명시가 필수이고 url은 거부한다. SaveJudge는 provider·model·url의 모든 대소문자 변형을 교체·삭제하고 단가·상한 및 다른 아는 멤버의 값 원문과 순서를 보존하며 기본값·중복을 포함한 실제 전후 방식 차이만 성공 결과에 표시한다. 잘못된 입력·revision 충돌·저장 실패에는 변경을 표시하지 않는다. — DESIGN §11.1·§11.4·§11.6
@@ -143,7 +143,6 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GateDefinition — attempt base와 병합 head의 gate 정의를 각각 사용하고 없음은 gate 없이 review로 보내되 읽기·파싱 오류를 없음으로 숨기지 않는다. 저장소 gate의 명령·순서·45m/60m timeout과 직접 Go 검사 한 개의 재사용 조건은 이 계약이 소유하며 래퍼 치환은 재사용 대상으로 수용하지 않는다. — DESIGN §4.3·§6
 - GateFeedback — Theora 실제 빌드 argv도 이전 round 통과 패키지를 재사용하되 실행 root·정의 또는 상속/저장 Go 설정이 달라져 빌드 의미를 확정하지 못하면 재사용하지 않는다. gate의 명령별 진행·요약·실패 발췌와 원문 참조를 기록하고 affected·통과 패키지 생략은 검증된 범위만 건너뛰며, 새 Task check가 요구한 패키지는 이전 무관한 통과 이력으로 생략하지 않는다. — DESIGN §4.3·§6
 - AdjacentBaseCheck — 후보 gate는 2a 회귀 argv에 직접 명령 정책과 구현 환경을 적용하고 production만 base로 바꾼 소유 detached worktree와 변경하지 않은 후보에서 실행해 표지·exit·발췌·원문을 남기고, base exit 0·후보 실패·worktree 생성/삭제 실패를 gate 실패로 처리하며 재시작은 다른 등록을 건드리지 않고 남은 base worktree를 소유 검사로 지운다. — DESIGN §3.5·§6.1·§6.5·§6.6·§9.3
-- GateGoPaths — selector·Plan 뒤 최종 파일 명령·checks·2a base/candidate·병합 gate·재빌드는 명령별 executable·실제 cwd·effective 환경의 Go toolchain root를 조회하여 전달하고 조회 오류·취소·실패/누락/잘린 결과에는 본 실행을 시작하지 않는다. — DESIGN §6.1·§6.6·§11.1
 - GateTaskChecks — Theora 명령도 raw 계획 뒤 실제 argv를 준비하여 checks 포함 관계를 유지하고, selector·파일 명령·독립 checks·2a base/candidate는 각각 실제 Dir의 루트를 링크하며 준비 오류는 실행 전 실패한다. 후보 gate는 의미상 포함이 확정된 Go Task checks를 직접 전체 검사의 패키지 합집합으로 한 번 충족하고 원래 argv를 실제 명령·원문에 연결하며, 다른 옵션·불명 입력과 환경/기본 사용자 설정의 GOFLAGS는 원래 checks를 별도 실행하며, 선택된 import path·하위 패턴은 계획 때 판정한다. selector·gate 고정 패키지·check의 workspace·중첩 module·vendored 패키지 등 확정하지 못한 매핑은 원래 checks로 남겨 성공 gate를 실패로 바꾸지 않는다. 실패·잘림·불완전 출력을 충족으로 승격하지 않는다. 정의 없음·병합 tree·회귀 검사 쌍을 구별하고 재진입·무변경 후보의 gate 재사용은 검사 입력 키가 같을 때만 허용하며 일치하는 run의 출력·원문 참조를 함께 리뷰에 전달한다. — DESIGN §4.7·§4.8·§6.1·§6.4·§7.7
 - RuntimePacket — Theora Task의 실행 입력은 현재 프로세스 revision과 직접 선행 commit의 포함·미포함·미확인 관측을 전달하고 재진입에도 현재 관측을 쓴다. — DESIGN §7.7
 - SubmitScope — 실제 제출 tree를 기록하고 allowed 밖 변경이나 adjacent 누락만으로 제출을 막지 않으며 예산 불변과 조회 오류는 유지한다. — DESIGN §3.5·§4.3
@@ -198,7 +197,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GateCommandIdle — 선택한 무출력 한도는 stdout·stderr와 캡처 상한 뒤 출력을 활동으로 세고 최신 활동과 만료 경합을 판정하며 무출력·취소·종료 뒤 감시 작업을 합류한다. — DESIGN §6.1
 - GateProcess — 무출력 만료와 전체 명령 목록의 deadline이나 취소는 자식 process tree를 끝내고 출력 핸들이 남아도 반환을 무기한 막지 않으며, desktop 실행은 창을 보이고 launcher가 먼저 끝나도 stop이 그 그룹(손자 포함)을 끝내고 launcher를 회수하며 두 번째 stop은 아무것도 하지 않는다. 배경 Start는 지정 cwd·허용 환경·출력을 적용하고 조기 종료를 Done으로 알리며 Stop은 손자까지 끝내고 exit 오류를 반환하지 않으며 재호출은 무동작이다. 파이프 배경 실행은 지정 전체 환경과 stdin·stdout을 연결하고 launcher 조기 종료 뒤에도 Stop으로 후손을 끝내며 재호출은 무동작이다. — DESIGN §6
 - GateOutput — 출력은 정해진 상한·생략량과 UTF-8 경계를 지키며 진행·명령 종료·실패 요약과 원문 읽기를 제공하고, 표지와 기대 exit를 표시하며 nonzero 기대 명령은 기대 충족 여부와 무관하게 발췌를 남긴다. — DESIGN §6·§4.3·§7.4
-- GateEnvironment — gate 자식은 표준 범주(Windows 시스템·프로필, POSIX 사용자·locale, XDG 기본 디렉터리)와 실행 공통·명시적 예외 변수만 상속하고 호출자 덮어쓰기를 중복 없이 적용하며 THEORA_BUDGET_FILE은 명시적으로 전달한 값만 쓴다. 선택된 구현 명령은 별도의 빈 GH 설정 디렉터리와 Git 자격 축소 환경을 사용하고 생성 실패 시 실행하지 않는다. 호출자가 고른 GOROOT는 기존 항목과 중복 없이 실제 normal/task/per-command 자식에 전달하고 조회 취소·오류는 실행 전 반환한다. — DESIGN §6.6
+- GateEnvironment — gate 자식은 표준 범주(Windows 시스템·프로필, POSIX 사용자·locale, XDG 기본 디렉터리)와 실행 공통·명시적 예외 변수만 상속하고 호출자 덮어쓰기를 중복 없이 적용하며 THEORA_BUDGET_FILE은 명시적으로 전달한 값만 쓴다. 선택된 구현 명령은 별도의 빈 GH 설정 디렉터리와 Git 자격 축소 환경을 사용하고 생성 실패 시 실행하지 않는다. — DESIGN §6.6
 
 GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으로 검사하지 않는다. 소스 리뷰는 `Start`·파이프 배경 실행·`StartDesktop`이 모두 소유자 수명 옵션을 켜고 Windows 실행기의 같은 `endWithOwner` 경로로 `KILL_ON_JOB_CLOSE`를 설정하는지 확인한다. Windows 엔진 강제 종료 뒤 serve 자손이 남지 않는지 확인하는 일은 착륙 뒤 운영자 관찰이며 리뷰 전 필수 검사가 아니다.
 
@@ -370,7 +369,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - UsageAnalysis — 분석 HTTP 조회는 두 임시 출처의 동명 작업·복수 계정과 조건·집계·coverage를 출처별 한 snapshot/상한으로 조립하고 동시 append에도 total·rows·series·facets의 일관성을 지키며, 부분/전체 출처 실패·홈 오류·옛 schema·사라진 선택/조건 0건·미확인과 실제 0을 구별하고 비밀·Items를 노출하거나 GET으로 DB·설정·자격을 변경하지 않으며 ctx 취소를 전파한다. — DESIGN §18.2·§18.3·§18.8·§18.11
 - UsageWire — 실제 로컬 Responses·Completions·Messages 수치가 Client·계정 전환·agent 본 응답/Refresh/실패 note·Store 재Open을 거쳐 표본·집계·분석 HTTP·로그까지 제공 표식과 직전 입력 근거를 보존하여 미제공/null·실제 0·양수·쓰기 전체/분해·표식 없는 과거 기록의 N/M·기록 토큰·—/0%를 구별한다. — DESIGN §5.4·§7.2·§8.5·§14.1·§18.6·§18.8
 - UsageOutput — 사용량·회고·attempt 명령은 지정 기간·필터의 캐시 제외 입력·전체 입력·출력과 판정 추정 비용을 구별해 보여 준다. attempt 표는 심판 verdict·blocking·변경 줄·별도 토큰과 lane·원인 집계를 표시하고 미측정 –와 측정한 0줄을 구별한다. — DESIGN §10.7·§8.5·§12.9
-- GateCommand — Theora 직접 Go selector와 파일 명령은 공통 빌드 준비 뒤 실제 argv로 실행·보고하고 다른 프로젝트는 바꾸지 않는다. selector와 Plan 뒤 최종 명령의 executable·-C cwd·effective 환경으로 GOROOT를 각각 조회하여 전달하고 실패·잘림·빈/무효 조회는 본 실행을 막는다. --all 또는 placeholder 부재로 실행하지 않는 selector는 준비 충돌로 실제 검사를 막지 않는다. gate 명령은 현재 tree 정의·affected·없음 규칙으로 실행하고 결과·revision·exit를 보고하며, run 시작 검사는 통합 head의 정의가 잘못되면 거부하고 없으면 INFO gate: none으로 허용한다. — DESIGN §6·§10
+- GateCommand — Theora 직접 Go selector와 파일 명령은 공통 빌드 준비 뒤 실제 argv로 실행·보고하고 다른 프로젝트는 바꾸지 않는다. --all 또는 placeholder 부재로 실행하지 않는 selector는 준비 충돌로 실제 검사를 막지 않는다. gate 명령은 현재 tree 정의·affected·없음 규칙으로 실행하고 결과·revision·exit를 보고하며, run 시작 검사는 통합 head의 정의가 잘못되면 거부하고 없으면 INFO gate: none으로 허용한다. — DESIGN §6·§10
 - UICheck — uicheck는 fixture 콘솔 화면을 정해진 수만큼 캡처해 모두 캡처한 뒤 각각 asset 하나와 질문 표로 판정을 요청하고, enabled 질문의 임계값 초과만 실패로 하며 판정 꺼짐·캡처 실패는 요청 없이, Jev 요청 오류는 요청 뒤에 SKIPPED로 통과시키되 SKIPPED도 요약과 `--out` 보고서를 남기고, calibrate는 캡처를 먼저 모두 끝낸 뒤 질문별 AUROC와 두 집합을 분리하는 임계값을 내되 양성·음성 표본은 그 질문 행의 적용 화면과 그 행의 변형에서만 만든다. 명령 초기화는 캡처 홈 격리 전에 판정 설정·자격 출처를 정해 원래 홈을 사용하되 채팅·로컬 방식은 일반 검사와 보정 모두 요청 없이 같은 이유로 SKIPPED 처리하고, 캡처 API에는 원래 설정·계정·등록 목록을 노출하지 않는다. `--serve <port>`는 같은 격리 fixture를 지정 loopback 포트에 판정 요청 없이 유지하고 취소 시 닫으며 다른 플래그·잘못된 포트를 exit 2로 거부하고, 저장소의 착륙 확인 정의는 허용 명령과 fixture serve 명령·URL 형식을 지킨다. — DESIGN §14.2·§10·§11.6
 - LoginAccounts — 등록 표·설정의 provider ID와 생성자 대응이 같고 추가한 키 provider도 auth 파일로 로드·요청하며, CLI는 Login인 항목만 받고 로그인·logout은 다음 계정 연결·지정 계정 해제와 엔진 알림을 한다. 실제 계정 변경만 홈 허브와 SSE를 거쳐 판정 카드·실행 가용성에 반영하며 실패나 중복 무변경은 통지하지 않는다. — DESIGN §8.1·§8.4·§18.3
 - AccountSelection — 요청은 역할 모델·계정 순서를 따르며 거부·모델 미지원·사용량·크레딧에 따라 같은 요청을 다음 유효 대상으로 보내고 창이 부족한 대상에는 보내지 않고, reasoning은 provider 출처·계정 전환 규칙대로 전달하며 Claude 요청·응답에만 고정 5m 캐시 시간을 붙이고 실제 송신 강도·tier를 응답에 남기며 Refresh는 마지막 계정·송신 값을 유지하고 quota 헤더 외 상태를 바꾸지 않는다. 판정 요청은 기존 상태로 계정을 고르고 quota 관측만 저장하며 400·401 뒤에도 같은 계정의 역할 요청을 막거나 계정 상태·cache key·전환 기록을 바꾸지 않는다. 판정 가용성 조회도 동일한 선택을 쓰면서 자격 갱신이나 계정 상태·전환 기록을 바꾸지 않고, 홈 연결의 잘못된 질의는 거부하며 기존 wake와 연결 종료·합류를 지킨다. — DESIGN §8.4·§8.5·§15.3

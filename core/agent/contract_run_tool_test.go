@@ -15,7 +15,6 @@ import (
 
 func TestRunTool(t *testing.T) {
 	t.Run("Go build preparation", checkRunGoBuild)
-	t.Run("Go build root", checkRunGoRoot)
 	t.Run("installed command", checkRunPath)
 	t.Run("assistant injected command", checkAssistantRunPath)
 	for _, tc := range []struct {
@@ -99,27 +98,8 @@ func checkRunGoBuild(t *testing.T) {
 			}
 			before := slices.Clone(argv)
 			s := Spec{Role: tc.role, Worktree: root, RunAllow: [][]string{argv}}
-			calls, lookups := 0, 0
-			wantRoot := root
-			if tc.module == "example.test/other" {
-				wantRoot = ""
-			}
-			s.executor = &scriptedExecutor{run: func(ctx context.Context, dir string, args []string, opts gate.Options) (gate.CommandResult, error) {
-				if slices.Equal(args, []string{"go", "env", "GOROOT"}) {
-					lookups++
-					if dir != root || opts.GoRoot != nil {
-						t.Errorf("root lookup: %s %+v", dir, opts)
-					}
-					return gate.CommandResult{Stdout: []byte(root + "\n")}, nil
-				}
-				if opts.GoRoot == nil {
-					t.Error("missing root preparation")
-					return gate.CommandResult{ExitCode: -1}, errors.New("missing root preparation")
-				}
-				gotRoot, err := opts.GoRoot(ctx, dir, args, gate.Environment(opts.Env))
-				if err != nil || gotRoot != wantRoot {
-					t.Errorf("root=%q error=%v", gotRoot, err)
-				}
+			calls := 0
+			s.executor = &scriptedExecutor{run: func(_ context.Context, dir string, args []string, _ gate.Options) (gate.CommandResult, error) {
 				calls++
 				if dir != root || !slices.Equal(args[len(args)-len(argv)+2:], argv[2:]) {
 					t.Errorf("command arguments changed: %s %q", dir, args)
@@ -143,13 +123,6 @@ func checkRunGoBuild(t *testing.T) {
 				}
 			} else if calls != 1 || !strings.Contains(out, "[exit 0]") {
 				t.Fatalf("build not executed: %d %q", calls, out)
-			}
-			wantLookups := 0
-			if !tc.conflict && tc.module != "example.test/other" {
-				wantLookups = 1
-			}
-			if lookups != wantLookups {
-				t.Fatalf("root lookups=%d; want %d", lookups, wantLookups)
 			}
 		})
 	}

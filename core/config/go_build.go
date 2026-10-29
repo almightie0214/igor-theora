@@ -15,19 +15,33 @@ const goRootSymbol = goModule + "/core/config.BuildSourceRoot"
 // GoBuildArgs separates compiler paths from the checkout used for contracts.
 // env is the complete environment that the command will receive.
 func GoBuildArgs(dir string, argv, env []string) ([]string, error) {
-	input, err := selectGoBuild(dir, argv, env)
-	if err != nil || input.root == "" {
+	command, start, work, err := goBuildCommand(dir, argv)
+	if err != nil || command == 0 {
 		return argv, err
 	}
-	flags, err := goLinkArgs(input.inherited, input.root, "build")
+	if argv[command] != "list" && !goCompiles(argv[command], nil) {
+		return argv, nil
+	}
+	root, err := goModuleRoot(work)
+	if err != nil || root == "" {
+		return argv, err
+	}
+	inherited, err := goInheritedArgs(env)
 	if err != nil {
 		return nil, err
 	}
-	args, err := goLinkArgs(argv[input.start:], input.root, argv[input.command])
+	if !goCompiles(argv[command], append(inherited, argv[start:]...)) {
+		return argv, nil
+	}
+	flags, err := goLinkArgs(inherited, root, "build")
 	if err != nil {
 		return nil, err
 	}
-	return args.compose(argv[:input.start], flags, input.root)
+	args, err := goLinkArgs(argv[start:], root, argv[command])
+	if err != nil {
+		return nil, err
+	}
+	return args.compose(argv[:start], flags, root)
 }
 
 func (args goLinks) compose(command []string, flags goLinks, root string) ([]string, error) {

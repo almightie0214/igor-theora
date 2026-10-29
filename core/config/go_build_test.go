@@ -33,7 +33,6 @@ func TestGoBuildArgs(t *testing.T) {
 	if err := os.WriteFile(settings, []byte("GOFLAGS=-race '-ldflags=-w'\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Run("selected toolchain root", func(t *testing.T) { checkGoBuildRoot(t, root, other, second) })
 	cases := goBuildRows(root, other, second, link, settings)
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {

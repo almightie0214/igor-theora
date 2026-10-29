@@ -15,7 +15,7 @@ merge 조건의 기계 검사는 대상 프로젝트 루트에 커밋된 `theora
 
 명령별 `CommandOptions.Dir`가 비어 있지 않으면 그 cwd를 쓰고, 비어 있으면 후보 cwd를 쓴다. affected 선택은 명령별 cwd와 무관하게 기존 후보 cwd에서 한다. 모든 명령은 같은 전체 deadline과 실행·기록·요약·원문 조회·진행 표시를 쓰며 첫 실패에서 멈춘다. 따라서 gate 파일 명령이 실패하면 뒤의 별도 `checks`는 실행하지 않는다. 합친 checks의 충족 여부는 해당 실제 Go 검사 결과로 판정하며 실패를 통과 근거로 쓰지 않는다. gate 정의가 없으면 검사 쌍과 `checks`도 실행하지 않으며 packet의 `Task checks:`에 `(gate 없음: 실행하지 않음)`을 붙인다. 병합 tree gate와 사람 쪽 `theora gate`는 gate 파일 명령만 실행한다. 후보 gate의 검사 입력 기록과 무변경 재사용 조건은 §4.8을 따른다.
 
-Theora 소스의 직접 Go 명령은 엔진과 CLI의 조립 경계에서 §11.1의 `config.GoBuildArgs`로 준비한다. 실제로 실행하는 affected 선택 명령·파일 명령·독립 Task checks와 2a base/candidate 모두 포함하며 명령별 `CommandOptions.Dir`를 루트 선택에 반영한다. 후보·integration·base·build checkout을 서로 대신 쓰지 않는다. 원래 gate/checks argv로 영향 선택·포함 관계를 먼저 계획하고 `Options.Plan`이 반환한 최종 명령에 빌드 옵션을 적용한다. core/gate는 Go 판정이나 argv 변환·toolchain 탐색을 소유하지 않는다. 호출자가 연결한 GoRoot callback은 실제 affected·파일·checks·2a·Plan 뒤 최종 명령마다 같은 실행 파일·실제 cwd·자식 환경으로 §11.1의 toolchain root를 조회한다. gate는 반환된 GOROOT만 기존 항목과 중복 없이 자식 환경에 반영한다. 서로 다른 명령이나 cwd에 첫 조회 결과를 일괄 적용하지 않는다. 준비 실패는 gate 실패이며 사용자 옵션을 지우거나 루트를 비워 실행하지 않는다. 명령 결과에는 준비한 실제 argv를 기록하고, 합친 checks의 원래 argv와 실제 명령·원문 참조는 구별한다. 통과 패키지 재사용도 실제 명령 출력에서 유지하되 다른 root나 빌드 의미의 검사를 합치지 않는다. GOFLAGS나 저장 Go 설정이 있는 경우의 보수적인 checks 판정은 그대로다.
+Theora 소스의 직접 Go 명령은 엔진과 CLI의 조립 경계에서 §11.1의 `config.GoBuildArgs`로 준비한다. 실제로 실행하는 affected 선택 명령·파일 명령·독립 Task checks와 2a base/candidate 모두 포함하며 명령별 `CommandOptions.Dir`를 루트 선택에 반영한다. 후보·integration·base·build checkout을 서로 대신 쓰지 않는다. 원래 gate/checks argv로 영향 선택·포함 관계를 먼저 계획하고 `Options.Plan`이 반환한 최종 명령에 빌드 옵션을 적용한다. core/gate는 Go 판정이나 argv 변환을 소유하지 않는다. 준비 실패는 gate 실패이며 사용자 옵션을 지우거나 루트를 비워 실행하지 않는다. 명령 결과에는 준비한 실제 argv를 기록하고, 합친 checks의 원래 argv와 실제 명령·원문 참조는 구별한다. 통과 패키지 재사용도 실제 명령 출력에서 유지하되 다른 root나 빌드 의미의 검사를 합치지 않는다. GOFLAGS나 저장 Go 설정이 있는 경우의 보수적인 checks 판정은 그대로다.
 
 파일은 JSON 객체 하나이며, `commands`는 비지 않은 argv 배열의 배열이다. 선택 키는 argv 하나인 `affected`와 양수 duration인 `timeout`(기본 `30m`)이다. 모르는 키·null·추가 JSON 객체·빈 argv는 오류다. 셸 문자열로 해석하지 않고 지정 tree를 cwd로 명령을 차례로 실행하며, 첫 실행 오류나 기대 exit 불충족에서 멈춘다(gate 파일 명령은 exit 0). timeout은 명령마다 새로 보장하는 시간이 아니라 affected 선택을 포함한 전체 명령 목록의 한 deadline이다. timeout·취소 때 자식 process tree 전체를 끝내고 출력 핸들 대기도 제한한다. 프로세스 경계는 Unix 프로세스 그룹과 Windows Job object 또는 process group/tree kill로 구현한다.
 
@@ -103,7 +103,7 @@ round 메시지·reviewer packet·다음 attempt packet·병합 tree round와 ru
 | 같은 기준의 POSIX 밖 사용자 이름·glibc locale 범주 | `USER LC_ADDRESS LC_IDENTIFICATION LC_MEASUREMENT LC_NAME LC_PAPER LC_TELEPHONE` |
 | freedesktop XDG Base Directory 명세의 기본 디렉터리 | `XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_RUNTIME_DIR XDG_CONFIG_DIRS XDG_DATA_DIRS` |
 | 실행 공통 | `PATH TEMP TMP TMPDIR` |
-| 명시적 예외: Theora 개발 Go toolchain | `GOPATH GOROOT GOCACHE GOMODCACHE GOFLAGS GOTOOLCHAIN GOPROXY` |
+| 명시적 예외: Theora 개발 Go toolchain | `GOPATH GOCACHE GOMODCACHE GOFLAGS GOTOOLCHAIN GOPROXY` |
 | 명시적 예외: 네트워크 접근 | `HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE` |
 | 호출자 전용: candidate gate 예산 | `THEORA_BUDGET_FILE` |
 
