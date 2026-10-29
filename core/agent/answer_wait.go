@@ -16,7 +16,7 @@ func (l *loop) submitAfterAnswer(ctx context.Context, value Submit) (bool, strin
 	if l.spec.SubmitAnswer != nil {
 		expired, notice, err := l.spec.SubmitAnswer(ctx)
 		if err != nil {
-			return false, notice, &RunError{Failure: "internal_error", Cause: err}
+			return false, notice, err
 		}
 		if expired {
 			l.result.Kind = "answer_wait"
@@ -44,7 +44,7 @@ func (l *loop) waitAnswer(ctx context.Context, call codex.Item) (bool, string, e
 		return false, "tool_error: " + err.Error(), nil
 	}
 	if err != nil {
-		return false, notice, &RunError{Failure: "internal_error", Cause: err}
+		return false, notice, err
 	}
 	if notice != "" {
 		notice = "\n\n" + notice

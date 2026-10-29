@@ -234,8 +234,24 @@ func caseHumanWaitStop(t *testing.T) {
 	for _, timing := range []string{"before expiry", "after expiry before collection", "after pause"} {
 		t.Run(timing, func(t *testing.T) {
 			f, entered := humanWaitFixture(t)
+			waiting, release := make(chan struct{}, 1), make(chan struct{})
+			if timing == "before expiry" {
+				f.e.afterAnswerJoin = func() {
+					select {
+					case waiting <- struct{}{}:
+					default:
+					}
+					select {
+					case <-release:
+					case <-f.ctx.Done():
+					}
+				}
+			}
 			f.tick()
 			awaitSignal(t, f.waitCtx, entered)
+			if timing == "before expiry" {
+				awaitSignal(t, f.waitCtx, waiting)
+			}
 			j := f.e.active[taskKey{"g1", "t1"}]
 			if timing != "before expiry" {
 				f.clock.advance(20 * time.Minute)
@@ -245,11 +261,12 @@ func caseHumanWaitStop(t *testing.T) {
 				f.tick()
 			}
 			selectExecution(t, f, "task", "stop", "g1/t1")
-			if timing == "before expiry" {
-				f.tick()
-				awaitAttempt(f, j)
-			}
 			humanAnswer(t, f, "t1")
+			if timing == "before expiry" {
+				close(release)
+				awaitAttempt(f, j)
+				assertStoppedTaskInput(t, f, runsAt(f.runs("t1"), "implement")[0].ID, "사람의 답", 1)
+			}
 			f.until(func() bool { return f.task("t1").Status == graph.Paused })
 			if task := f.task("t1"); task.Status != graph.Paused || task.PauseReason != graph.UserStop || task.Attempt != 1 {
 				t.Fatal("answer undid user stop", task)

@@ -62,6 +62,9 @@ func checkWaitAnswerResults(t *testing.T) {
 				return nil, nil
 			}
 			s.TaskRequest = func(_ context.Context, _ json.RawMessage, ids []int64) error {
+				if len(ids) == 0 {
+					return nil
+				}
 				if len(ids) != 1 || ids[0] != 7 {
 					t.Errorf("unexpected task input ids: %v", ids)
 					return errors.New("unexpected task input ids")

@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -107,8 +109,61 @@ func seedChatAnswer(t *testing.T, f *fixture, run int64, text string) int64 {
 	return answerTaskInChat(t, f, "t1", text)
 }
 
+func assertStoppedTaskInput(t *testing.T, f *fixture, run int64, text string, requests int) {
+	pending, err := f.db.PendingTaskInputs(f.ctx, run)
+	designOK(t, err)
+	if len(pending) != 1 || pending[0].Body != text {
+		t.Fatal("stop consumed the pending input", pending)
+	}
+	events, err := f.db.Events(f.ctx, run)
+	designOK(t, err)
+	count := 0
+	for _, event := range events {
+		if event.Kind == agent.ModelRequest {
+			count++
+		}
+	}
+	if count != requests {
+		t.Fatal("stop left a new model request", count, requests)
+	}
+}
+
+func checkChatAnswerRequestStop(t *testing.T, input bool) {
+	f := newFixture(t, oneTask(), nil)
+	designOK(t, f.db.ActivateTaskInputs(f.ctx))
+	_, a := seedTaskImplementRun(t, f, "t1")
+	if input {
+		seedChatAnswer(t, f, a.runID, "keep after stop")
+	}
+	spec := taskInputSpec(f, a)
+	record := spec.TaskRequest
+	control, err := f.db.ExecutionControl(f.ctx)
+	designOK(t, err)
+	spec.TaskRequest = func(ctx context.Context, payload json.RawMessage, ids []int64) error {
+		_, err := f.db.SelectExecution(ctx, store.ExecutionRequest{Scope: "task", Action: "stop", Target: "g1/t1", ExpectedGeneration: control.Generation})
+		if err != nil {
+			return err
+		}
+		return record(ctx, payload, ids)
+	}
+	_, err = agent.Run(f.ctx, spec)
+	var stopped *agent.RunError
+	if !errors.As(err, &stopped) || stopped.Failure != "interrupted" || !errors.Is(err, store.ErrTaskInputStopped) {
+		t.Fatal("durable stop did not interrupt the request", err)
+	}
+	if f.provider.count("t1/implementer") != 0 {
+		t.Fatal("deselected request reached the provider")
+	}
+	if input {
+		assertStoppedTaskInput(t, f, a.runID, "keep after stop", 0)
+	}
+}
+
 func checkChatAnswerDelivery(t *testing.T) {
 	t.Run("tool scope", checkChatAnswerScope)
+	for _, input := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stop at request/%t", input), func(t *testing.T) { checkChatAnswerRequestStop(t, input) })
+	}
 	for _, phase := range []string{"running", "gate", "restart"} {
 		t.Run(phase, func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)

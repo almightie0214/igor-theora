@@ -557,6 +557,7 @@ func checkSharedPickSnapshot(t *testing.T) {
 	f.write(".theora/shared-lessons/digest.md", "<!-- theora-lessons through=160 -->\n"+sharedPickIntro+"\n\n"+sharedPickBlock("fixed", 1, "project:b"))
 	note := prepareLessonsPick(t, f, a)
 	seedLessonsRestart(t, f, a, false)
+	executionSQL(t, f, `UPDATE tasks SET attempt=?,status='running',execution_selected=1 WHERE goal_id='g1' AND id='t1'`, a.task.Attempt)
 	f.write(".theora/shared-lessons/digest.md", "<!-- theora-lessons through=180 -->\n"+sharedPickIntro+"\n\n"+sharedPickBlock("changed", 1, "project:b"))
 	var delivered []string
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {

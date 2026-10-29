@@ -75,6 +75,7 @@ func caseTurnReentry(t *testing.T) {
 		resp.Provider, resp.Model = req.Provider, req.Model
 		return resp, nil
 	})
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	out = f.e.attempt(f.ctx, f.task("t1"), prior)
 	if out.err != nil || out.event.Kind != graph.AttemptMerged {
 		t.Fatalf("reentry = %+v; %s", out, f.log.String())

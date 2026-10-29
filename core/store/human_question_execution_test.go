@@ -35,6 +35,8 @@ func checkHumanQuestionNewExecution(t *testing.T, boundary string) {
 		t.Fatal(err)
 	}
 	next := humanQuestionBeginExecution(t, s, ref, boundary, at)
+	_, err = s.db.Exec(`UPDATE tasks SET execution_selected=1 WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID)
+	designError(t, err, nil)
 	result := fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"late","instruction":"choose","reason":"human decision"}`, source.Seq)
 	designError(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, Usage{}, at.Add(3*time.Minute)), nil)
 	checkHumanQuestionOldExecution(t, s, ref, old, next, at)

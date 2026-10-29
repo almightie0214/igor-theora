@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 	"os"
 	"path/filepath"
@@ -360,8 +361,9 @@ func checkRelevantSubmitNotes(t *testing.T) {
 }
 
 func prepareRelevant(t *testing.T, f *fixture, specs ...string) *attemptState {
+	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	task := f.task("t1")
-	task.Attempt = 1
 	a := f.e.newAttempt(task, nil)
 	if len(specs) > 0 {
 		a.task.Spec = specs[0]
