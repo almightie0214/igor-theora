@@ -20,6 +20,19 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func consoleDesignRoutes() []consoleRoute {
+	read := func(w http.ResponseWriter, r *http.Request, target consoleTarget, _ *consoleControl) {
+		consoleDesignRead(w, r, target.Store, target.Path)
+	}
+	return []consoleRoute{
+		{path: "/design", method: http.MethodGet, shell: true},
+		{match: func(path string) bool { _, ok := designAddress(path, "/design/"); return ok }, method: http.MethodGet, shell: true},
+		{path: "/api/design", method: http.MethodGet, fetchSite: true, serve: read},
+		{match: func(path string) bool { _, ok := designAddress(path, "/api/design/"); return ok }, method: http.MethodGet, fetchSite: true, serve: read},
+		{match: func(path string) bool { _, ok := designAddress(path, "/api/design/attachment/"); return ok }, method: http.MethodGet, fetchSite: true, serve: read},
+	}
+}
+
 func designAddress(path, prefix string) (int64, bool) {
 	if !strings.HasPrefix(path, prefix) {
 		return 0, false

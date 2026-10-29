@@ -4,12 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func consoleRolesRoutes() []consoleRoute {
+	return []consoleRoute{{path: "/settings/roles", method: http.MethodGet, shell: true}}
+}
 
 func (c *consoleControl) roles(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {

@@ -20,6 +20,25 @@ func TestConsoleRouteContract(t *testing.T) {
 	t.Run("dynamic addresses", checkRouteAddresses)
 	t.Run("usage representations", checkRouteUsage)
 	t.Run("generation retry", checkRouteRetry)
+	t.Run("sensitive reads", checkRouteSensitiveReads)
+	t.Run("live settings", checkRouteSettings)
+	t.Run("raw status and log", checkRouteRaw)
+	t.Run("push policy order", func(t *testing.T) {
+		testHome(t)
+		project, s := projectStore(t)
+		h := uiHandler(s, project, "127.0.0.1:1234", "")
+		for _, path := range []string{"/api/push", "/api/notices"} {
+			r := httptest.NewRequest("GET", "https://pc.tailnet.ts.net"+path, nil)
+			r.Header.Set("Origin", "http://localhost:1234")
+			r.Header.Set("Sec-Fetch-Site", "cross-site")
+			out := httptest.NewRecorder()
+			h.ServeHTTP(out, r)
+			var row map[string]any
+			if out.Code != 403 || json.Unmarshal(out.Body.Bytes(), &row) != nil || row["error"] != "허용되지 않은 출처입니다" {
+				t.Fatalf("%s: %d %s", path, out.Code, out.Body)
+			}
+		}
+	})
 }
 
 func routeHandler(t *testing.T, s *store.Store, project string, routes []consoleRoute) http.Handler {
@@ -176,6 +195,17 @@ func checkRouteAddresses(t *testing.T) {
 		{"GET", "/usage/", 404, ""},
 		{"GET", "/usage/goal/extra", 404, ""},
 		{"POST", "/api/goal/g/extra", 405, "GET"},
+		{"GET", "/api/design/0", 404, ""},
+		{"GET", "/api/design/1/extra", 404, ""},
+		{"GET", "/api/design/stream/1/extra", 404, ""},
+		{"GET", "/api/design/attachment/1/extra", 404, ""},
+		{"GET", "/design/1/extra", 404, ""},
+		{"GET", "/api/compare/report/g/extra", 404, ""},
+		{"GET", "/compare/report/g/extra", 404, ""},
+		{"GET", "/api/log/g/t/extra", 404, ""},
+		{"GET", "/log/g/t/extra", 404, ""},
+		{"GET", "/status/g/extra", 404, ""},
+		{"GET", "/api/settings/models/extra", 404, ""},
 	} {
 		r := httptest.NewRequest(tc.method, "http://localhost:1234"+tc.path, nil)
 		out := httptest.NewRecorder()
@@ -214,6 +244,77 @@ func checkRouteRetry(t *testing.T) {
 			if _, err := s.Task(contractContext(t), graph.TaskRef{GoalID: "g", ID: "t"}); err == nil {
 				t.Fatal("source Store remained open after attempt")
 			}
+		}
+	}
+}
+
+func checkRouteSensitiveReads(t *testing.T) {
+	testHome(t)
+	project, s := projectStore(t)
+	h := uiHandler(s, project, "127.0.0.1:1234", "")
+	for _, path := range []string{"/api/assistant/avatar", "/api/design", "/api/design/1", "/api/design/stream/1", "/api/mcp", "/api/settings/models", "/api/notices"} {
+		for _, site := range []string{"same-site", "cross-site"} {
+			r := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
+			r.Header.Set("Sec-Fetch-Site", site)
+			out := httptest.NewRecorder()
+			h.ServeHTTP(out, r)
+			var row map[string]any
+			if out.Code != 403 || json.Unmarshal(out.Body.Bytes(), &row) != nil || row["error"] == nil {
+				t.Fatalf("%s %s: %d %s", path, site, out.Code, out.Body)
+			}
+		}
+	}
+}
+
+func checkRouteSettings(t *testing.T) {
+	testHome(t)
+	_, _, c, h := writeConsole(t)
+	c.loginError = &consoleLoginError{Provider: "codex", Message: "current control login state", At: compareAt(1)}
+	out := consoleGetRequest(h, "/api/settings")
+	var row map[string]any
+	designOK(t, json.Unmarshal(out.Body.Bytes(), &row))
+	login, ok := row["login_error"].(map[string]any)
+	if out.Code != 200 || !ok || login["message"] != c.loginError.Message || login["provider"] != c.loginError.Provider {
+		t.Fatalf("settings bypassed live control: %d %s", out.Code, out.Body)
+	}
+}
+
+func checkRouteRaw(t *testing.T) {
+	home := projectHome(t)
+	a, sa := projectStore(t)
+	b, sb := projectStore(t)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
+	ctx := contractContext(t)
+	for i, s := range []*store.Store{sa, sb} {
+		seedTask(t, s)
+		run := seedRun(t, s, "implement", 1)
+		designOK(t, s.AppendEvent(ctx, run, "note", []string{`{"text":"local log"}`, `{"text":"foreign log"}`}[i], compareAt(2)))
+		designOK(t, s.FinishRun(ctx, run, "succeeded", "", "", store.Usage{}, compareAt(3)))
+	}
+	h := uiHandler(sa, a, "127.0.0.1:1234", "")
+	for _, selector := range []string{"", "g"} {
+		path, args := "/status", []string{}
+		if selector != "" {
+			path, args = path+"/"+selector, []string{selector}
+		}
+		var want bytes.Buffer
+		designOK(t, statusOutput(ctx, sa, args, &want, a))
+		out := consoleGetRequest(h, path)
+		if out.Code != 200 || out.Body.String() != want.String() || out.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
+			t.Fatalf("raw status %s: %d %s; want %s", path, out.Code, out.Body, &want)
+		}
+	}
+	for i, s := range []*store.Store{sa, sb} {
+		path := "/log/g/t"
+		if i == 1 {
+			path += "?project=" + consoleProjectSources(a).Sources[1].ID
+		}
+		var want bytes.Buffer
+		_, err := logOutput(ctx, s, arguments{values: []string{"g/t"}}, &want)
+		designOK(t, err)
+		out := consoleGetRequest(h, path)
+		if out.Code != 200 || out.Body.String() != want.String() || out.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
+			t.Fatalf("raw log %s: %d %s; want %s", path, out.Code, out.Body, &want)
 		}
 	}
 }

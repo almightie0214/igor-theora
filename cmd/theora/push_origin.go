@@ -17,7 +17,7 @@ func pushOrigin(r *http.Request) string {
 
 func pushPath(path string) bool {
 	switch path {
-	case "/api/push", "/api/notices", "/settings/push/subscribe", "/settings/push/unsubscribe", "/settings/push/test":
+	case "/settings/push/subscribe", "/settings/push/unsubscribe", "/settings/push/test":
 		return true
 	}
 	return false
