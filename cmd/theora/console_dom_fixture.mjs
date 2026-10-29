@@ -40,13 +40,15 @@ function childMutation(target,addedNodes=[],removedNodes=[]) {
 }
 const pointerOwners=new Map();
 class Element {
- constructor(tag='div'){this.tag=tag;this.style={setProperty(k,v){this[k]=v;},getPropertyValue(k){return this[k]||'';},removeProperty(k){delete this[k];}};this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.selectionStart=0;this.selectionEnd=0;this.scrollTop=0;this._scrollLeft=0;this.scrollHeight=0;this.clientHeight=100;this.clientWidth=1168;this._text='';this._html='';this.handlers={};}
+ constructor(tag='div'){this.tag=tag;this.style={setProperty(k,v){this[k]=v;},getPropertyValue(k){return this[k]||'';},removeProperty(k){delete this[k];}};this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.selectionStart=0;this.selectionEnd=0;this._scrollTop=0;this._scrollLeft=0;this.scrollHeight=0;this.clientHeight=100;this.clientWidth=1168;this._text='';this._html='';this.handlers={};}
  get id(){return this.attrs.id||'';} set id(x){this.attrs.id=x;}
  get disabled(){return this.hasAttribute('disabled');} set disabled(value){this.toggleAttribute('disabled',!!value);}
  get hidden(){return this.hasAttribute('hidden');} set hidden(value){this.toggleAttribute('hidden',!!value);}
  // Detached browser elements have no scrolling box, even if they were scrolled before removal.
  get scrollLeft(){return this.isConnected?this._scrollLeft:0;}
  set scrollLeft(value){if(this.isConnected)this._scrollLeft=Number(value);}
+ get scrollTop(){return this._scrollTop;}
+ set scrollTop(value){if(this._scrollTop===Number(value))return;this._scrollTop=Number(value);queueMicrotask(()=>{if(this.isConnected)this.dispatchEvent({type:'scroll'});});}
  get tagName(){return this.tag.toUpperCase();}
  get type(){return this.getAttribute('type')||'text';} set type(value){this.setAttribute('type',value);}
  get value(){return this._value??(this.tag==='select'?(this.options.find(o=>o.defaultSelected)||this.options[0])?.getAttribute('value')||'':'');} set value(value){this._value=String(value);}
@@ -80,7 +82,7 @@ class Element {
  getBoundingClientRect(){return this.bounds||{bottom:60};}
   setPointerCapture(id){pointerOwners.set(id,this);}
   hasPointerCapture(id){return pointerOwners.get(id)===this;}
-  releasePointerCapture(id){if(this.hasPointerCapture(id))pointerOwners.delete(id);}
+  releasePointerCapture(id){if(this.hasPointerCapture(id)){pointerOwners.delete(id);this.dispatchEvent({type:'lostpointercapture',pointerId:id,bubbles:true});}}
  get firstChild(){return this.children[0];}
   get firstElementChild(){return this.children.find(node=>node.nodeType===1)||null;}
   get parentElement(){return this.parent;}
@@ -88,7 +90,7 @@ class Element {
   get isConnected(){return this===body||!!this.parent?.isConnected;}
   get nextElementSibling(){return this.parent?.children[this.parent.children.indexOf(this)+1];}
  contains(el){return el===this||this.children.some(n=>n.contains(el));}
- dispatchEvent(event){event.target??=this;if(event.type==='toggle')dispatch('toggle',event);for(let node=this;node;node=event.bubbles?node.parentElement:null){node['on'+event.type]?.(event);for(const fn of node.handlers[event.type]||[])fn(event);if(event.stopped)break;}if(event.bubbles&&!event.stopped)dispatch(event.type,event);return !event.defaultPrevented;}
+ dispatchEvent(event){event.target??=this;captureEvent(event.type,event);if(event.stopped)return !event.defaultPrevented;if(event.type==='toggle')dispatch('toggle',event,true);for(let node=this;node;node=event.bubbles?node.parentElement:null){node['on'+event.type]?.(event);for(const fn of node.handlers[event.type]||[])fn(event);if(event.stopped)break;}if(event.bubbles&&!event.stopped)dispatch(event.type,event,true);return !event.defaultPrevented;}
  showModal(){this.modal=true;this.open=true;this.setAttribute('open','');for(const fn of this.handlers.toggle||[])fn({newState:'open'});}
  close(value=''){this.open=false;this.returnValue=value;this.removeAttribute('open');this.dispatchEvent({type:'close'});}
  matches(selector){if(selector===':popover-open')return !!this.popoverOpen;if(selector===':focus')return document.activeElement===this;return selector.split(',').some(s=>match(this,s.trim()));}
@@ -139,9 +141,11 @@ function parse(text,root){
  }
 }
 const head=new Element('head'),body=new Element('body');body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
-const handlers={},windowHandlers={},overlayHandlers={};
+const handlers={},captureHandlers={},windowHandlers={},overlayHandlers={};
+function captureEvent(type,event){for(const fn of captureHandlers[type]||[])fn(event);}
+function windowListener(type,fn){const before=windowHandlers[type];windowHandlers[type]=event=>Promise.all([before?.(event),fn(event)]);}
 const windowControlsOverlay={addEventListener:(type,fn)=>overlayHandlers[type]=fn};
-const getComputedStyle=node=>({paddingLeft:'12px',paddingRight:'12px',backgroundColor:'rgb(255, 255, 255)',...document.computedStyle?.(node),...node.computedStyle});
+const getComputedStyle=node=>({paddingLeft:'12px',paddingRight:'12px',backgroundColor:'rgb(255, 255, 255)',getPropertyValue(key){return this[key]||'';},...document.computedStyle?.(node),...node.computedStyle});
 // Media queries and the visible viewport are inputs a test can change between boots.
 const mediaDefaults=new Map(),queries=new Map(),viewport={width:390,height:844,offsetTop:0,offsetLeft:0,scale:1},viewportHandlers={};
 // A media query object keeps its identity so a test can flip it after boot and fire change.
@@ -155,13 +159,13 @@ function mediaChange(pattern,matches) {
 }
 const visualViewport={addEventListener:(type,fn)=>viewportHandlers[type]=fn,get width(){return viewport.width;},get height(){return viewport.height;},get offsetTop(){return viewport.offsetTop;},get offsetLeft(){return viewport.offsetLeft;},get scale(){return viewport.scale;}};
 function viewportEvent(type) {viewportHandlers[type]?.();}
-const document={body,documentElement:new Element('html'),activeElement:null,getElementById:id=>body.querySelector('#'+id),querySelector:s=>head.querySelector(s)||body.querySelector(s),querySelectorAll:s=>[...head.querySelectorAll(s),...body.querySelectorAll(s)],createElement:tag=>new Element(tag),createTextNode:text=>{const n=new Element('text');n.textContent=text;return n;},addEventListener:(type,fn)=>(handlers[type]??=[]).push(fn)};
-document.defaultView={MutationObserver,ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();}unobserve(node){delete node.resize;}},addEventListener(type,fn){const before=windowHandlers[type];windowHandlers[type]=event=>{before?.(event);fn(event);};},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),innerWidth:1200,innerHeight:900};
+const document={body,documentElement:new Element('html'),activeElement:null,getElementById:id=>body.querySelector('#'+id),querySelector:s=>head.querySelector(s)||body.querySelector(s),querySelectorAll:s=>[...head.querySelectorAll(s),...body.querySelectorAll(s)],createElement:tag=>new Element(tag),createTextNode:text=>{const n=new Element('text');n.textContent=text;return n;},addEventListener:(type,fn,options)=>((options===true||options?.capture?captureHandlers:handlers)[type]??=[]).push(fn)};
+document.defaultView={MutationObserver,ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();}unobserve(node){delete node.resize;}},addEventListener:windowListener,setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),innerWidth:1200,innerHeight:900};
 focusedDocument=document;
 const $=document.getElementById;
 let location=new URL('http://fixture.invalid/tasks');
 const entries=[location.href];let position=0;
-const history={pushState(_a,_b,path){entries.splice(++position);entries.push(new URL(path,location).href);location=new URL(entries[position]);context.location=location;},replaceState(_a,_b,path){entries[position]=new URL(path,location).href;location=new URL(entries[position]);context.location=location;}};
+const history={back:()=>back(-1),forward:()=>back(1),pushState(_a,_b,path){entries.splice(++position);entries.push(new URL(path,location).href);location=new URL(entries[position]);context.location=location;},replaceState(_a,_b,path){entries[position]=new URL(path,location).href;location=new URL(entries[position]);context.location=location;}};
 const counts=(ready=0,blocked=0,pending=0,running=0)=>({ready,blocked,pending,running,done:1});
 const projects=[{id:'A',name:'Alpha',prefix:'AL',path:'/isolated/A',current:true,counts:counts(1)},{id:'B',name:'Beta',prefix:'BE',path:'/isolated/B',current:false,counts:counts(0,1)}];
 const row=p=>({depth:0,project:p.id,project_name:p.name,goal:'g',id:'t',seq:1,goal_seq:1,goal_title:p.name+' Goal',title:p.name+' Task',status:p.current?'ready':'blocked',blocked_reason:p.current?'':'budget_exhausted: fixture',questions:['fixture question'],attempt:0,spec:'spec',before:[],after:[],touches:[],deps:[],links:[],runs:[],related:[],merged_commit:'',updated_at:'2026-10-15T12:00:00Z'});
@@ -249,11 +253,11 @@ function boot(path,initialHTML=html,hidden=false,designModule=null,webview=null)
  timers.clear();body.inert=false;for(const watch of mutationWatches)watch.disconnect();document.hidden=hidden;
  head.innerHTML=initialHTML.slice(initialHTML.indexOf('<head>')+6,initialHTML.indexOf('</head>'));
  body.innerHTML=initialHTML.slice(initialHTML.indexOf('<body>')+6,initialHTML.indexOf('</body>'));
- for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];for(const key of Object.keys(overlayHandlers))delete overlayHandlers[key];
+ pointerOwners.clear();for(const key of Object.keys(captureHandlers))delete captureHandlers[key];for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];for(const key of Object.keys(overlayHandlers))delete overlayHandlers[key];
  // Each boot reads the media defaults afresh, so a test can set the phone width before it runs.
  queries.clear();
  location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
- context=vm.createContext({AbortController,queueMicrotask,getComputedStyle,Event:class{constructor(type,init={}){this.type=type;this.bubbles=!!init.bubbles;this.cancelable=!!init.cancelable;this.defaultPrevented=false;}preventDefault(){if(this.cancelable)this.defaultPrevented=true;}stopPropagation(){this.stopped=true;}},MutationObserver,ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}unobserve(node){delete node.resize;}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),consoleText,t:id=>id,langCode:'ko',V,T,E,G,D:designModule||{create:()=>({chatIdle:async()=>false,draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{windowControlsOverlay,clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:globalThis.localStorage,window:{chrome:webview?{webview}:undefined,addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:mediaQuery,visualViewport},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
+ context=vm.createContext({AbortController,queueMicrotask,getComputedStyle,Event:class{constructor(type,init={}){this.type=type;this.bubbles=!!init.bubbles;this.cancelable=!!init.cancelable;this.defaultPrevented=false;}preventDefault(){if(this.cancelable)this.defaultPrevented=true;}stopPropagation(){this.stopped=true;}},MutationObserver,ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}unobserve(node){delete node.resize;}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),consoleText,t:id=>id,langCode:'ko',V,T,E,G,D:designModule||{create:()=>({chatIdle:async()=>false,draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{windowControlsOverlay,clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:globalThis.localStorage,window:{chrome:webview?{webview}:undefined,getSelection:()=>document.selection||'',addEventListener:windowListener,matchMedia:mediaQuery,visualViewport},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
  document.documentElement=new Element('html');
  context.Th=vm.runInContext('(function(){'+themeCode+';return {apply,customThemes,themeRules,settingsTheme,bind,parts};})()',context);
  vm.runInContext(code,context);
@@ -261,8 +265,11 @@ function boot(path,initialHTML=html,hidden=false,designModule=null,webview=null)
 boot(location.href);
 const run=text=>vm.runInContext(text,context);
 const flush=async(waitGraph=true)=>{for(let i=0;i<8;i++){await new Promise(resolve=>setImmediate(resolve));if(waitGraph)await Promise.allSettled([...graphWork]);}};
-function dispatch(type,event){
- event.preventDefault??=()=>{};for(const fn of handlers[type]||[])fn(event);
+function dispatch(type,event,captured=false){
+ event.preventDefault??=()=>{event.defaultPrevented=true;};event.stopPropagation??=()=>{event.stopped=true;};
+ if(!captured)captureEvent(type,event);
+ if(event.stopped)return;
+ for(const fn of handlers[type]||[])fn(event);
  if(type!=='click')return;
  const open=document.querySelectorAll('[popover]').filter(menu=>menu.popoverOpen&&menu.getAttribute('popover')!=='manual');
  for(const menu of open.reverse()){
@@ -272,7 +279,7 @@ function dispatch(type,event){
  }
 }
 async function move(path){await push();await run('navigate('+JSON.stringify(path)+')');await flush();}
-async function back(delta){position+=delta;location=new URL(entries[position]);context.location=location;await windowHandlers.popstate();}
+async function back(delta){if(position+delta<0||position+delta>=entries.length)return;position+=delta;location=new URL(entries[position]);context.location=location;await windowHandlers.popstate();}
 const boardRows=()=>document.querySelectorAll('#board tr[data-task]').map(row=>row.dataset.task);
 function filterBar(){
  assert.equal($('goal-filter'),null);
