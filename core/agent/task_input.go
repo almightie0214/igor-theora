@@ -43,13 +43,13 @@ func (l *loop) taskInputs(ctx context.Context) ([]TaskInput, error) {
 	}
 	inputs, err := l.spec.TaskInputs(ctx)
 	if err != nil {
-		return nil, &RunError{Failure: "internal_error", Cause: fmt.Errorf("read task inputs: %w", err)}
+		return nil, fmt.Errorf("read task inputs: %w", err)
 	}
 	return inputs, nil
 }
 
 func (l *loop) taskRequest(ctx context.Context, data json.RawMessage, inputs []TaskInput) error {
-	if len(inputs) == 0 {
+	if len(inputs) == 0 && (l.spec.TaskRequest == nil || l.spec.Role != "implementer" || l.spec.Lane || l.spec.Sink == nil) {
 		return l.emit(ModelRequest, data)
 	}
 	if l.spec.TaskRequest == nil {
@@ -64,7 +64,7 @@ func (l *loop) taskRequest(ctx context.Context, data json.RawMessage, inputs []T
 		err = l.requests.record(ModelRequest, data)
 	}
 	if err != nil {
-		return &RunError{Failure: "internal_error", Cause: fmt.Errorf("record task request: %w", err)}
+		return fmt.Errorf("record task request: %w", err)
 	}
 	return nil
 }

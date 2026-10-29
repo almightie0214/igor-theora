@@ -194,6 +194,7 @@ func taskQuestionOldDB(t *testing.T) string {
 	s, err := Open(path)
 	designError(t, err, nil)
 	for _, query := range []string{
+		`DROP TRIGGER task_inputs_add`,
 		`DROP TRIGGER task_chat_delete`,
 		`DROP INDEX task_chat_task`,
 		`DROP INDEX task_chat_question`,

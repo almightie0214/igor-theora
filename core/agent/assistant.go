@@ -80,6 +80,9 @@ func (l *loop) assistantCall(ctx context.Context, call codex.Item) (bool, string
 		return false, "", err
 	}
 	switch call.Name {
+	case "answer_task":
+		out, err := l.answerTask(ctx, call)
+		return false, out, err
 	case "new_chat":
 		out, err := l.newChat(call)
 		return false, out, err

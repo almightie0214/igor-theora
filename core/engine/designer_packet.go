@@ -324,6 +324,9 @@ func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.Des
 	if turn.Kind == "compact" {
 		return spec, nil
 	}
+	if err := e.bindTaskAnswer(ctx, &spec, turn, a.runID); err != nil {
+		return spec, err
+	}
 	spec.Detect = func(ctx context.Context, text string) (float64, error) { return e.detectAssistant(ctx, a.runID, text) }
 	if err := e.designChatContext(ctx, a, turn, &spec); err != nil {
 		return spec, err

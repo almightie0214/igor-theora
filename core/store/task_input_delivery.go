@@ -3,11 +3,14 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
+
+var ErrTaskInputStopped = errors.New("task input request stopped")
 
 type TaskInput struct {
 	ID         int64
@@ -51,10 +54,15 @@ func (s *Store) AppendTaskRequest(ctx context.Context, runID int64, payload stri
 	}
 	defer rollback(tx, &err)
 	var goal, task string
-	if err := tx.QueryRowContext(ctx, `SELECT r.goal_id,r.task_id FROM runs r
+	var admitted bool
+	if err := tx.QueryRowContext(ctx, `SELECT r.goal_id,r.task_id,
+ t.execution_selected=1 AND t.status='running' AND t.pause_reason<>'user_stop' FROM runs r
  JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id
- WHERE r.id=? AND r.stage='implement' AND r.status='running' AND r.attempt=t.attempt`, runID).Scan(&goal, &task); err != nil {
+ WHERE r.id=? AND r.stage='implement' AND r.status='running' AND r.attempt=t.attempt`, runID).Scan(&goal, &task, &admitted); err != nil {
 		return fmt.Errorf("read current implementation: %w", err)
+	}
+	if !admitted {
+		return ErrTaskInputStopped
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'model_request',?)`, runID, timestamp(at), payload); err != nil {
 		return fmt.Errorf("append task request: %w", err)

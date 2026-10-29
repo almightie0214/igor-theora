@@ -8,6 +8,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 var errAnswerWait = errors.New("human answer wait expired")
@@ -73,18 +74,21 @@ func (e *Engine) waitAnswerChildren(ctx context.Context, a *attemptState, q *adv
 		}
 	}
 	for _, done := range children {
-		ready, err := e.waitAnswerChild(ctx, a.runID, done)
+		ready, err := e.waitAnswerChild(ctx, a, done)
 		if err != nil || ready {
 			return ready, err
 		}
 	}
-	return e.waitAnswerChild(ctx, a.runID, nil)
+	return e.waitAnswerChild(ctx, a, nil)
 }
 
-func (e *Engine) waitAnswerChild(ctx context.Context, run int64, done <-chan struct{}) (bool, error) {
+func (e *Engine) waitAnswerChild(ctx context.Context, a *attemptState, done <-chan struct{}) (bool, error) {
 	for {
 		changed := e.answerSignal()
-		inputs, err := e.deps.Store.PendingTaskInputs(ctx, run)
+		if err := e.answerExecution(ctx, a); err != nil {
+			return false, err
+		}
+		inputs, err := e.deps.Store.PendingTaskInputs(ctx, a.runID)
 		if err != nil || len(inputs) > 0 {
 			return len(inputs) > 0, err
 		}
@@ -104,7 +108,21 @@ func (e *Engine) waitAnswerChild(ctx context.Context, run int64, done <-chan str
 	}
 }
 
+func (e *Engine) answerExecution(ctx context.Context, a *attemptState) error {
+	selected, err := e.executionSelected(ctx, ref(a.task))
+	if err != nil {
+		return err
+	}
+	if !selected {
+		return &agent.RunError{Failure: "interrupted", Cause: store.ErrTaskInputStopped}
+	}
+	return nil
+}
+
 func (e *Engine) waitHumanAnswer(ctx context.Context, a *attemptState) (bool, error) {
+	if err := e.answerExecution(ctx, a); err != nil {
+		return false, err
+	}
 	wait, err := e.deps.Store.BeginAnswerWait(ctx, a.runID, e.deps.Clock.Now(), e.attemptSettings(ctx, a).Limits.HumanWait)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, agent.ErrAnswerRequestAbsent
@@ -118,6 +136,9 @@ func (e *Engine) waitHumanAnswer(ctx context.Context, a *attemptState) (bool, er
 	defer cancel()
 	for {
 		changed := e.answerSignal()
+		if err := e.answerExecution(ctx, a); err != nil {
+			return false, err
+		}
 		inputs, err := e.deps.Store.PendingTaskInputs(ctx, a.runID)
 		if err != nil || ctx.Err() != nil {
 			return false, errors.Join(err, ctx.Err())
@@ -127,6 +148,9 @@ func (e *Engine) waitHumanAnswer(ctx context.Context, a *attemptState) (bool, er
 		}
 		if !e.deps.Clock.Now().Before(wait.Deadline) {
 			return true, nil
+		}
+		if e.afterAnswerJoin != nil {
+			e.afterAnswerJoin()
 		}
 		select {
 		case <-ctx.Done():

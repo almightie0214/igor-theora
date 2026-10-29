@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func checkHumanLaneReports(t *testing.T) {
@@ -84,6 +86,35 @@ func checkHumanLaneReport(t *testing.T, mode string) {
 }
 
 func checkHumanInputDuringJoin(t *testing.T) {
+	for _, stopped := range []bool{false, true} {
+		name := "selected"
+		if stopped {
+			name = "stopped"
+		}
+		t.Run(name, func(t *testing.T) { checkHumanJoinInput(t, stopped) })
+	}
+}
+
+func assertStoppedJoin(t *testing.T, f *fixture, run int64, done <-chan error, progressed <-chan struct{}) {
+	var err error
+	select {
+	case err = <-done:
+	case <-progressed:
+		t.Fatal("stopped child wait reached the next provider request")
+	case <-f.waitCtx.Done():
+		t.Fatal("stopped child wait did not return")
+	}
+	var runErr *agent.RunError
+	if !errors.As(err, &runErr) || runErr.Failure != "interrupted" || !errors.Is(err, store.ErrTaskInputStopped) {
+		t.Fatal("stopped parent continued after child wait", err)
+	}
+	assertStoppedTaskInput(t, f, run, "late tell after join began", 1)
+	if f.provider.count("t1/implementer") != 1 {
+		t.Fatal("stop during child wait sent another request")
+	}
+}
+
+func checkHumanJoinInput(t *testing.T, stopped bool) {
 	f, a, spec, q := advisorFixture(t)
 	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	request := advisorSource(t, f, a, "question", "slow reviewer")
@@ -123,10 +154,18 @@ func checkHumanInputDuringJoin(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { _, err := agent.Run(f.ctx, spec); done <- err }()
 	awaitSignal(t, f.waitCtx, waiting)
+	if stopped {
+		selectExecution(t, f, "task", "stop", "g1/t1")
+	}
 	if err := f.db.Tell(f.ctx, ref(a.task), "late tell after join began", "human"); err != nil {
 		t.Fatal(err)
 	}
 	f.e.Wake()
+	if stopped {
+		assertStoppedJoin(t, f, a.runID, done, progressed)
+		close(release)
+		return
+	}
 	awaitSignal(t, f.waitCtx, progressed)
 	select {
 	case <-q.jobs[0].done:

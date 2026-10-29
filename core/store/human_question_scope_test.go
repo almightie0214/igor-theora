@@ -96,7 +96,8 @@ func seedHumanQuestionNoise(t *testing.T, s *Store, ref graph.TaskRef, count int
 }
 
 func checkHumanQuestionPlans(t *testing.T, s *Store, ref graph.TaskRef, run, question, chat int64) {
-	trigger := strings.NewReplacer("NEW.run_id", "?1", "NEW.payload", "?2", "NEW.at", "?3", "NEW.seq", "?4").Replace(taskInputInsertSQL())
+	bindings := strings.NewReplacer("NEW.run_id", "?1", "NEW.payload", "?2", "NEW.at", "?3", "NEW.seq", "?4")
+	trigger := bindings.Replace(taskInputInsertSQL())
 	for _, row := range []struct {
 		name, query string
 		args        []any
@@ -110,6 +111,7 @@ func checkHumanQuestionPlans(t *testing.T, s *Store, ref graph.TaskRef, run, que
 		{"display writer", humanQuestionsSQL(humanTaskSQL) + taskQuestionSourceSQL, []any{ref.GoalID, ref.ID, question}},
 		{"reset writer", humanQuestionsSQL(humanTaskSQL) + taskQuestionResetSQL, []any{ref.GoalID, ref.ID, chat}},
 		{"trigger", trigger, []any{run, `{"operator_message":{"text":"answer"}}`, "2026-01-01T00:00:00Z", 999999}},
+		{"chat answer trigger", bindings.Replace(taskChatAnswerInputSQL()), []any{run, fmt.Sprintf(`{"task_chat_answer":{"chat":%d,"question":%d,"text":"answer"}}`, chat, question), "2026-01-01T00:00:00Z", 999999}},
 	} {
 		t.Run(row.name, func(t *testing.T) { checkHumanQuestionPlan(t, s.db, row.query, row.args...) })
 	}

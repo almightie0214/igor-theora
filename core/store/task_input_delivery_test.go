@@ -20,12 +20,16 @@ func TestTaskInputDelivery(t *testing.T) {
 		{"request and consumption rollback", checkInputRequestRollback},
 		{"inactive retains queued inputs", checkInputInactive},
 		{"reopen retains committed request and delivery", checkInputRequestReopen},
+		{"durable stop rejects request and retains inputs", checkInputRequestStopped},
 	} {
 		t.Run(row.name, row.check)
 	}
 }
 
 func startInputRun(t *testing.T, s *Store, ref graph.TaskRef) int64 {
+	if _, err := s.db.Exec(`UPDATE tasks SET execution_selected=1 WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID); err != nil {
+		t.Fatal(err)
+	}
 	task, err := s.Task(context.Background(), ref)
 	if err != nil {
 		t.Fatal(err)
@@ -165,6 +169,53 @@ func checkInputInactive(t *testing.T) {
 		t.Fatal("inactive input consumed")
 	}
 	inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE kind='model_request'`, 0)
+}
+
+func checkInputRequestStopped(t *testing.T) {
+	for _, row := range []struct {
+		name, change string
+	}{
+		{"deselected", `execution_selected=0`},
+		{"user stop", `status='paused',pause_reason='user_stop'`},
+		{"not running", `status='blocked'`},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			s := newStore(t)
+			ref := activeInputStore(t, s)
+			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+			run := startInputRun(t, s, ref)
+			ctx := context.Background()
+			if err := s.Tell(ctx, ref, "queued before stop", "human"); err != nil {
+				t.Fatal(err)
+			}
+			ids := inputIDs(t, s, run, []string{"queued before stop"})
+			before, err := s.Events(ctx, run)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.db.Exec(`UPDATE tasks SET ` + row.change + ` WHERE goal_id='g' AND id='a'`); err != nil {
+				t.Fatal(err)
+			}
+			for _, included := range [][]int64{ids, nil} {
+				if err := s.AppendTaskRequest(ctx, run, `{}`, included, time.Now()); !errors.Is(err, ErrTaskInputStopped) {
+					t.Fatalf("stopped request: %v", err)
+				}
+				after, err := s.Events(ctx, run)
+				if err != nil || !reflect.DeepEqual(before, after) {
+					t.Fatalf("stopped request changed events: %v %v", after, err)
+				}
+				inputIDs(t, s, run, []string{"queued before stop"})
+			}
+			if _, err := s.db.Exec(`UPDATE tasks SET status='running',execution_selected=1 WHERE goal_id='g' AND id='a'`); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.AppendTaskRequest(ctx, run, `{}`, nil, time.Now()); err != nil {
+				t.Fatalf("selected empty request: %v", err)
+			}
+			inputIDs(t, s, run, []string{"queued before stop"})
+			inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE kind='model_request'`, 1)
+		})
+	}
 }
 
 func checkInputRequestReopen(t *testing.T) {

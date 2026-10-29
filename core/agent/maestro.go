@@ -65,6 +65,9 @@ func maestroSchemas() []codex.ToolSpec {
 
 func specTools(s Spec) []codex.ToolSpec {
 	tools := toolSpecs(s.Role, s.AcceptsChoices)
+	if s.Role == "designer" && s.AnswerTask != nil {
+		tools = append(tools, taskAnswerSchema())
+	}
 	if s.Look != nil && s.Role != "advisor" {
 		tools = append(tools, lookSchema())
 	}
