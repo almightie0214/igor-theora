@@ -631,17 +631,25 @@ func checkWithBranch(t *testing.T) {
 }
 
 func checkInspectProjectWithoutCommit(t *testing.T) {
-	root, home := t.TempDir(), t.TempDir()
-	// Stop ancestor discovery without creating a project in the user's cache.
-	put(t, root, ".git", "gitdir: absent\n")
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	dir := filepath.Join(root, "project")
-	if err := os.Mkdir(dir, 0700); err != nil {
+	cache, err := os.UserCacheDir()
+	if err != nil {
 		t.Fatal(err)
 	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	// 저장소 부재만 checkout 밖에서 검사하고, 쓰는 저장소는 테스트 임시 경로에 둔다.
+	absent, err := os.MkdirTemp(cache, "theora-project-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Remove(absent); err != nil {
+			t.Error(err)
+		}
+	})
 	ctx := context.Background()
-	r, head, failures := InspectProject(ctx, dir)
+	r, head, failures := InspectProject(ctx, absent)
 	selected, err := gitExecutable()
 	if err != nil {
 		t.Fatal(err)
@@ -652,10 +660,11 @@ func checkInspectProjectWithoutCommit(t *testing.T) {
 	if head != "" {
 		t.Fatalf("absent repository reported branch %q", head)
 	}
-	if _, err := r.LocalIndex(ctx, "", "init", "-b", "main"); err != nil {
+	dir := t.TempDir()
+	if _, err := r.Local(ctx, dir, "init", "-b", "main"); err != nil {
 		t.Fatal(err)
 	}
-	if _, head, failures = InspectProject(ctx, dir); len(failures) != 0 || head != "main" {
+	if r, head, failures = InspectProject(ctx, dir); len(failures) != 0 || head != "main" {
 		t.Fatal(head, failures)
 	}
 	if _, err := Open(ctx, dir, "main"); err == nil {

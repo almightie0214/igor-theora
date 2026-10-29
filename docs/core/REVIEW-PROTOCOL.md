@@ -128,7 +128,7 @@ Task 리뷰의 기계 검사는 실행한 gate 명령별 exit code와 대상 hea
 - `PASS`는 "Blocking findings가 0개이고 요구되는 기계 검사가 전부 통과"일 때만이다. 설계 리뷰에는 gate 요구가 없고 Goal review run에는 새 Goal-head gate 요구가 없지만, Task에 요구되는 검사 실패나 실제 blocking finding을 면제하지 않는다. 실행하지 않은 검사를 통과로 주장하지 않는다.
 - `CHANGES_REQUESTED`에는 blocking finding이 1개 이상 있어야 한다. 취향·스타일·장래 아이디어는 blocking이 아니다.
 - 리뷰어는 코드를 고치지 않는다. 수정은 구현자가 같은 Task의 fix round에서 한다 (Goal 리뷰 지적은 마지막 `goal-review` Task의 round 1 `# Findings`부터 고쳐 보통 Task처럼 gate·독립 리뷰·main 병합, DESIGN §4.9). 설계 채팅의 지적은 설계자가 초안을 고쳐 새 판본으로 다시 리뷰받는다. 다음 리뷰는 reviewer 계약의 "Prior findings and dispositions" 절에 따라 이전 지적을 판정하고 새 커밋의 diff(설계 리뷰는 새 초안 판본)를 §4로 읽는다.
-- 리뷰어가 설계 자체의 결함을 발견하면 blocking finding으로 적되 "설계 결함"이라고 표시한다. Goal·Task 범위 안에 필요한 DESIGN 동기화는 구현자가 경로와 이유를 기록하고 진행하며 리뷰어가 실제 수정과 결정을 검토한다. 결과 등 사용자 소유 결정을 바꾸는 설계 변경은 구현자가 `ask_user`로 판단을 요청한다.
+- 리뷰어가 설계 자체의 결함을 발견하면 blocking finding으로 적되 "설계 결함"이라고 표시한다. Goal·Task 범위 안에 필요한 DESIGN 동기화는 구현자가 경로와 이유를 기록하고 진행하며 리뷰어가 실제 수정과 결정을 검토한다. 결과 등 사용자 소유 결정을 바꾸는 설계 변경은 구현자가 `ask_reviewer(question, context?)`로 판단을 요청하고 독립적인 작업을 계속한다. 답만 남으면 `wait_answer({})`로 기다리며 답 없이 해당 결정에 의존한 구현·제출을 하지 않는다. 검토자가 사람이 해야 할 일을 `human`으로 받은편지함에 올리면 사람은 Task 상세의 tell 또는 `theora task tell`로 답하고 구현자는 다음 본 요청의 Task 입력으로 읽는다. 필수 확인 불가·시점 모순도 같은 경로로 묻되 확인의 면제·사후 이동·자동 대체는 허용하지 않는다. redirect는 반영하거나 관련 `record_decision`에 거절 근거를 남기며 최종 독립 검토자는 원 지시·답·실패와 구현 응답을 함께 판정한다. 읽기 전용 검토자가 대신 구현하거나 질문 도구를 호출하지 않는다.
 - 사람 쪽 코드 리뷰는 PR에 남긴다. gh 로그인이 PR 작성자와 같으면 승인 리뷰를 쓸 수 없으므로 `gh pr comment <n> --body-file <file>`(또는 `gh pr review <n> --comment`)로 남기고 첫 줄의 Verdict가 판정이다. 등록 전 설계 리뷰는 §5 판정을 설계 담당자에게 전달한다 (별도 설계 PR 없음).
 
 ## 6. 병합

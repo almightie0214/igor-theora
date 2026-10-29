@@ -92,13 +92,13 @@ func roleFileTexts() map[string][]string {
 		"implementer": {
 			"=rewrite that section in this same Task to describe the new behavior and its reasons",
 			"=without dates, history or Goal design links; if the section is outside the planned paths, record the necessary expansion and reason with record_decision.",
-			"harness instructions", "submit", "ask_user", "dispositions", "A fixed entry also needs `cause`", "a guard that blocks only the reported input while the cause remains is not a fix",
+			"harness instructions", "submit", "ask_reviewer", "wait_answer", "dispositions", "A fixed entry also needs `cause`", "a guard that blocks only the reported input while the cause remains is not a fix",
 			"You are the implementer for one Task in an implementation attempt.",
 			"When the Task fixes a defect, even without findings, identify the broken assumption or rule and its owning site, search sibling functions and other paths sharing that cause and fix them together, and state the cause and other sites checked in submit summary.",
 			"Always write less code, whatever the code size budget shows: prefer the smallest complete change that satisfies the Task and follows the existing package boundaries, and when a simpler change or a deletion gives the same result, choose it.",
 			"Before adding a function, type or branch, search the repository for one that already does the job and reuse or extend it instead of writing a second one.",
 			"Add only what the Task specification needs: no unused branches, fields or functions.",
-			"Stay within the direction of the Goal design; if that direction looks wrong for the Task, call ask_user instead of departing from it.",
+			"Stay within the direction of the Goal design; if that direction looks wrong for the Task, call ask_reviewer instead of departing from it.",
 			"for work that the design defers or the Task excludes.",
 			"first find the same promise in the package’s TESTS.md and existing tests", "extend its table only with inputs yielding a different outcome",
 			"add a new contract with a TESTS.md line only for a new external promise", "in submit summary, give one line per added contract or table row stating its promise and why the test fails without the required behavior",
@@ -253,7 +253,7 @@ func reviewerFileTexts() []string {
 func maestroFileTexts() []string {
 	return []string{
 		"Necessary path expansion is recorded by the implementer with `record_decision` and assessed in independent review",
-		"If an existing needs_input asks only about such an expansion, answer the question and let the Task proceed within the Goal.",
+		"Do not turn a path expansion into a blocked approval request: the implementer records it and continues within the Goal.",
 		"Continue escalating exceptions to DESIGN §3.2", "a path record does not approve them",
 		"For escalation, public API means contracts used outside this repository (CLI commands and flags, HTTP routes, requests and responses, configuration keys, stored file and database formats, and exported APIs that code outside this repository imports) and changing the signature of an existing exported identifier or removing it.",
 		"Adding a new exported identifier used only by other packages of this repository, or changing the behavior of an existing exported identifier, is not a public API change.",

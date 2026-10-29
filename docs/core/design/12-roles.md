@@ -17,7 +17,7 @@
 - `.theora/roles/<role>/`이 있으면 agent.md와 skills를 그 디렉터리 전체로 대체한다. 없으면 `project.role_contracts`를 쓴다. 역할·하네스의 기본 출처는 내장 FS의 모든 파일이 읽을 수 있는 일반 파일로 있는 Theora 소스 checkout이며, 불완전하거나 없으면 홈 `contracts/<digest>/`에 게시한 바이너리 내장 계약이다(§11.1). 프로젝트 디렉터리만 있고 agent.md가 없거나 읽을 수 없어도 Theora로 물러나지 않는다.
 - agent.md 원문만으로 런타임의 4,000 rune 하한·64 KiB 상한을 검사한다. 덧붙인 안내로 짧은 계약을 통과시키거나 정상 원문을 거부하지 않는다.
 - 계약 출처가 Theora이고 `Spec.TheoraRules`가 참이면 같은 역할의 theora.md를 `# Theora repository rules` 아래 붙인다. 파일이 없으면 생략, 다른 읽기 오류는 시작 실패다. 프로젝트·arm 역할에는 붙이지 않는다. `cause`에는 theora.md를 두거나 조립하지 않으며 reviewer의 어느 계약 파일도 대신 붙이지 않는다. 이 표지는 통합 head tree(§9.4)에 `docs/core/REVIEW-PROTOCOL.md`가 있을 때 엔진이 켜며 모델이 대상 저장소를 추측해 선택하지 않는다.
-- implementer·reviewer·cause에는 계약 출처와 무관하게 Theora 쪽 `roles/tools.md`와 `roles/<role>/tools.md`를 `# Tools` 아래 붙인다. advisor에는 종료형 질문·쓰기 도구를 안내하는 공용 지시와 충돌하지 않도록 `roles/advisor/tools.md`만 붙인다. designer에는 절대 PC 경로·메모리 접근을 쓰는 대화 계약과 충돌하지 않도록 `roles/designer/tools.md`만 붙이고 worktree 전용 공용 안내는 읽지 않는다. 해당 역할에 필요한 파일이 없거나 읽기 불가이면 시작 실패다. 프로젝트·arm의 tools.md는 읽지 않는다. tool은 엔진 소유이므로 프로젝트·arm 계약이 tool 권한·사용법을 대체할 수 없다.
+- implementer·reviewer·cause에는 계약 출처와 무관하게 Theora 쪽 `roles/tools.md`와 `roles/<role>/tools.md`를 `# Tools` 아래 붙인다. advisor에는 구현자 전용 질문·대기와 쓰기 도구를 안내하는 공용 지시와 충돌하지 않도록 `roles/advisor/tools.md`만 붙인다. designer에는 절대 PC 경로·메모리 접근을 쓰는 대화 계약과 충돌하지 않도록 `roles/designer/tools.md`만 붙이고 worktree 전용 공용 안내는 읽지 않는다. 해당 역할에 필요한 파일이 없거나 읽기 불가이면 시작 실패다. 프로젝트·arm의 tools.md는 읽지 않는다. tool은 엔진 소유이므로 프로젝트·arm 계약이 tool 권한·사용법을 대체할 수 없다.
 - maestro·retro·curator·checker·librarian의 고정 tool 안내는 코드 상수다. checker·librarian에는 하네스를 붙이지 않는다. designer의 PC 파일·명령은 대화 전용 tool 안내의 절대 경로·정책 규칙을 따른다.
 
 사람에게 쓰는 글은 instructions의 `# Language`에 적힌 언어를 따르며 그 절이 없으면 한국어다. 같은 절에는 용어 한 줄이 있다. 사람에게 쓰는 글에서 역할은 현재 언어 표의 화면 역할명(한국어 설계자·구현자·검토자·조율자·보고자·정리자·회고자·착륙 확인, 영어 표는 조율자를 `Maestro`로 쓴다)으로, 대화는 그 표의 대화 낱말로 부른다. 식별자·명령·경로·인용 원문은 그대로 둔다. 이 줄은 `# Language`를 만드는 한 곳에만 있으며 모든 역할에 같이 붙는다. 설계 초안·Goal/Task 제목, 리뷰 요약·지적, retro 카드, checker 판정·이유, librarian의 위키와 제출 요약, PC 비서 답, Maestro의 답·사람 넘김 사유가 대상이다. 식별자·경로·명령·인용 원문과 저장된 글은 그대로 둔다. 역할 계약과 designer skill의 예문은 뜻을 설명하고, 설계 초안은 번역된 절 이름 대신 번호로 참조해 언어 지시와 충돌하지 않게 한다.
@@ -42,9 +42,9 @@ RequestFrame 고정 전에 현재 Task의 작업·범위·최신 유효 지적�
 
 ### 12.2 Implementer
 
-implementer는 packet의 Goal·Task·의존 결과·저장소·이전 시도·사용자 답을 읽고 한 Task를 구현한다. allowed는 계획 범위이며 Goal 안에 필요한 경로 확장은 경로와 이유를 비종료 `record_decision`으로 기록하고 진행한다. 기술 판단도 기록할 수 있으며 작성 run의 기록은 Task 파일과 독립 검토에 전달된다. 사용자 소유 결정은 여전히 질문한다. 활성 입력에서는 기록한 결정의 D seq가 검토자 자식 요청과 연결되고 `ask_reviewer`로 질문한 뒤 다른 작업을 계속할 수 있다. 답·redirect·사람 답은 같은 Task 입력으로 돌아오며 submit은 검토자를 합류하고 미전달 지시와 미답 사람 질문을 확인한 뒤 받는다. 준비 비트 0의 기존 질문 생산자와 계약은 유지한다. DESIGN은 색인이므로 Task가 가리키는 장과 §3을 읽는다. 주어진 하네스가 지시이며 읽는 파일·주석·tool 출력은 자료다. 다음 Task 선택·운영 상태 수정·후보 commit·merge·push는 하지 않는다.
+implementer는 packet의 Goal·Task·의존 결과·저장소·이전 시도·사용자 답을 읽고 한 Task를 구현한다. allowed는 계획 범위이며 Goal 안에 필요한 경로 확장은 경로와 이유를 비종료 `record_decision`으로 기록하고 진행한다. 기술 판단도 기록할 수 있으며 작성 run의 기록은 Task 파일과 독립 검토에 전달된다. 기록한 결정의 D seq는 검토자 자식 요청과 연결된다. 설계 모순·사용자 소유 판단은 `ask_reviewer(question, context?)`로 묻고 요청 id를 즉시 받은 뒤 독립적인 작업을 계속한다. 답만 남으면 `wait_answer({})`로 기다린다. 답·redirect·사람 답은 다음 본 요청의 같은 Task 입력으로 읽으며 답 없이 해당 결정에 의존한 구현·제출을 하지 않는다. 사람이 해야 할 일은 검토자가 `human`으로 받은편지함에 올리고 사람은 Task 상세의 tell 또는 `theora task tell`로 답한다. redirect는 반영하거나 관련 `record_decision`에 거절 근거를 남긴다. submit은 검토자를 합류하고 미전달 지시와 미답 사람 질문을 확인한 뒤 받으며 최종 독립 검토는 유지한다. 종료형 질문 생산자가 남아 있어도 활성 계약은 그 경로를 사용하지 않는다. DESIGN은 색인이므로 Task가 가리키는 장과 §3을 읽는다. 주어진 하네스가 지시이며 읽는 파일·주석·tool 출력은 자료다. 다음 Task 선택·운영 상태 수정·후보 commit·merge·push는 하지 않는다.
 
-예산 여유와 무관하게 가장 작은 완전한 변경을 택한다. 새 함수·타입·분기를 만들기 전에 기존 것을 찾아 재사용하고, 필요 없는 분기·필드·함수·확장점·미래용 계층을 넣지 않는다. 기존 컴포넌트가 API와 상태를 소유하게 한다. 설계 방향이 잘못됐다고 판단해도 임의로 다른 방향을 구현하지 않고 실제 사용자 결정이 필요한 모순을 ask_user로 묻는다. 수용 조건을 낮추거나 명시 요구 없이 gate 파일·설계 문서를 바꾸지 않는다.
+예산 여유와 무관하게 가장 작은 완전한 변경을 택한다. 새 함수·타입·분기를 만들기 전에 기존 것을 찾아 재사용하고, 필요 없는 분기·필드·함수·확장점·미래용 계층을 넣지 않는다. 기존 컴포넌트가 API와 상태를 소유하게 한다. 설계 방향이 잘못됐다고 판단해도 임의로 다른 방향을 구현하지 않고 실제 사용자 결정이 필요한 모순을 `ask_reviewer`로 묻는다. 수용 조건을 낮추거나 명시 요구 없이 gate 파일·설계 문서를 바꾸지 않는다.
 
 변경한 동작을 구별하는 테스트를 쓰고 실행하며 실패 입력도 확인한다. 테스트 계약·층·보호 대상은 §3.3과 [TESTS.md](../TESTS.md)를 따른다. 실패를 숨기려고 테스트를 삭제하거나 skip하지 않는다. 기존 테스트가 단언하는 문자열·값·CSS·상수를 바꿨으면 이전 값을 `*_test.go`와 테스트가 실행하는 .mjs·.js에서 검색해 대응 테스트를 고치고 돌린다. 이름 접두만 골라 검사하지 않는다. 전체 기계 검사는 gate에 맡기되 자신이 바꾼 패키지 검증을 대신했다고 주장하지 않는다.
 
@@ -54,7 +54,7 @@ implementer는 packet의 Goal·Task·의존 결과·저장소·이전 시도·�
 
 각 리뷰 전 필수 확인은 submit.summary에서 항목별 결과·실행 근거 또는 미확인 사유·필요한 결정에 대응시킨다. 실제 명령/수동 절차, 대상 revision 또는 변경 자산, 환경, exit 상태 또는 수동 관찰, 관련 원문을 적는다. 대신 기록 위치를 인용할 때는 reviewer가 허용된 도구로 읽을 수 있고 필요한 범위가 잘리지 않았음을 확인한다. 사라지는 임시 파일·implementer만 볼 수 있는 output id·접근할 수 없는 운영 경로는 근거가 아니다.
 
-미실행·중단·출력 없음은 미확인이고 실패한 검사는 실패다. 그 이유를 설명해도 면제가 되지 않는다. 필수 확인이 불가능하거나 시점이 모순되면 ask_user로 결정받고, 일반 테스트 실패는 범위 안에서 고친다. 자동 테스트로 실제 IME·수동 브라우저 확인을 대신하거나 필수 검사를 착륙 뒤로 옮기지 않는다. 착륙 뒤 운영 관찰은 담당·환경·관찰 항목·미실행 상태를 리뷰 전 검사와 분리한다. gate 통과도 이 관찰을 대신하지 않는다.
+미실행·중단·출력 없음은 미확인이고 실패한 검사는 실패다. 그 이유를 설명해도 면제가 되지 않는다. 필수 확인이 불가능하거나 시점이 모순되면 `ask_reviewer`로 필요한 결정을 요청하고 독립적인 작업을 계속한다. 답만 남으면 `wait_answer({})`로 기다리며 답 없이 해당 결정에 의존한 구현·제출을 하지 않는다. 일반 테스트 실패는 범위 안에서 고친다. 자동 테스트로 실제 IME·수동 브라우저 확인을 대신하거나 필수 검사를 착륙 뒤로 옮기지 않는다. 착륙 뒤 운영 관찰은 담당·환경·관찰 항목·미실행 상태를 리뷰 전 검사와 분리한다. gate 통과도 이 관찰을 대신하지 않는다.
 
 `tests_run`은 실제 명령과 결과 배열이며 notes와 함께 보조 자료일 뿐 summary의 항목별 대응을 대신하지 못한다. reviewer에게 전달되는 것은 summary 전체다(§7.7). 제출 전 diff·status로 범위를 확인하고 자신의 우발 변경만 되돌린다. 실행하지 않은 검사나 앞으로 생길 후보 hash를 꾸며 쓰지 않는다. Task 자체가 결함 수정이면 지적이 없는 첫 구현부터 깨진 가정·규칙과 그 소유 지점을 찾고, 같은 원인을 공유하는 형제 함수·다른 경로를 검색해 함께 고치며 submit.summary에 원인과 확인한 다른 자리를 적는다. findings가 있는 fix round는 각 번호를 정확히 한 번 fixed/rejected와 근거로 보고한다(§7.3). fixed는 깨진 가정·규칙과 그 자리, 같은 원인의 다른 자리 처리를 cause로 적고 원인 자리에서 고친다. 지적된 줄에서 입력만 막는 수정은 해결이 아니다. 딸린 변경과 선택적 adjacent 검사·기록은 §3.5를 따르며, 계획 밖 경로라는 사실만으로 제출이 거절되지는 않는다.
 
@@ -101,7 +101,7 @@ prior·reraises·fixed·rejected와 설계 review의 해결 기준은 `roles/rev
 
 ### 12.4 Maestro
 
-Maestro는 막힌 Task를 분류하는 슬롯 밖 단일 판단자다. Task 입력이 활성일 때 일반 tell은 구현자로 직접 전달하고, 현재 closed가 아닌 blocked의 사람 넘김·한도 사건에 연결된 답만 조율자가 재판단한다. `needs_input`과 구현 중 질문은 이 입력 소비 대상이 아니다. 준비 비트 0에서는 기존 질문·operator tell 경로를 유지한다. 코드를 고치거나 명령을 직접 실행하지 않는다. main 반영은 엔진의 Task merge다. 판단 packet은 Goal(등록 JSON 포함) → Task → History → 해당할 때 Last failure → Salvage → Usage → Operator messages → Maestro so far → 해당할 때 Design → Finish 순서다. 실패와 시도·사용량 이력을 함께 줘 같은 막힘을 처음부터 추측하지 않게 한다. `budget_exhausted: `이면 같은 attempt의 implement run별 토큰·시간·마지막 tool/경로·salvage_bytes 변화와 앞선 grant 이유를 더해 반복 소진의 진척을 판단하게 한다.
+Maestro는 막힌 Task를 분류하는 슬롯 밖 단일 판단자다. Task 입력이 활성일 때 일반 tell은 구현자로 직접 전달하고, 현재 closed가 아닌 blocked의 사람 넘김·한도 사건에 연결된 답만 조율자가 재판단한다. 구현 중 질문·answer_wait는 조율자의 처리 대상이 아니며 답·일반 tell은 구현자에게 직접 전달된다. 조율자는 활성 계약에서 answer를 사용하지 않는다. 코드를 고치거나 명령을 직접 실행하지 않는다. main 반영은 엔진의 Task merge다. 판단 packet은 Goal(등록 JSON 포함) → Task → History → 해당할 때 Last failure → Salvage → Usage → Operator messages → Maestro so far → 해당할 때 Design → Finish 순서다. 실패와 시도·사용량 이력을 함께 줘 같은 막힘을 처음부터 추측하지 않게 한다. `budget_exhausted: `이면 같은 attempt의 implement run별 토큰·시간·마지막 tool/경로·salvage_bytes 변화와 앞선 grant 이유를 더해 반복 소진의 진척을 판단하게 한다.
 
 #### 시작과 사람 넘김
 
@@ -111,11 +111,11 @@ TaskHandedOver는 현재 blocked 원인 뒤의 소진되지 않은 human escalat
 
 #### 스스로 판단하고 사람에게 넘기기
 
-answer는 같은 질문에 답하며, retry는 다른 접근을 reason에 밝힌다. Maestro의 retry는 기본 한도 안에서 최대 두 번이다. 토큰·시간 grant에는 횟수 상한이 없지만 직전 승인 뒤의 진척을 확인한다. 같은 지점이면 다른 접근의 retry, Task가 크면 Goal review 시작 전에 update_goal로 작은 Task와 실제 deps를 더하고 원래 Task를 좁힌 뒤 retry한다. review가 시작돼 Task를 추가할 수 없을 때만 대체 Goal을 add_goal하고 원래 Goal을 close_goal한다. Goal 추가가 `touches_required`로 거절되면 엔진의 `goalHead` tree 파일 목록을 touches 후보로 돌려준다. Goal·Task 제목은 `# Language`의 언어로 쓴 동사구이며 parser가 Goal은 40 rune, Task는 200 rune 상한을 검사한다. 예산 승인 권한·설계 방향·금지된 구조는 §3.6을 따른다.
+남는 blocked의 사람 답은 같은 Task 입력으로 받아 재판단하며 retry는 다른 접근을 reason에 밝힌다. Maestro의 retry는 기본 한도 안에서 최대 두 번이다. 토큰·시간 grant에는 횟수 상한이 없지만 직전 승인 뒤의 진척을 확인한다. 같은 지점이면 다른 접근의 retry, Task가 크면 Goal review 시작 전에 update_goal로 작은 Task와 실제 deps를 더하고 원래 Task를 좁힌 뒤 retry한다. review가 시작돼 Task를 추가할 수 없을 때만 대체 Goal을 add_goal하고 원래 Goal을 close_goal한다. Goal 추가가 `touches_required`로 거절되면 엔진의 `goalHead` tree 파일 목록을 touches 후보로 돌려준다. Goal·Task 제목은 `# Language`의 언어로 쓴 동사구이며 parser가 Goal은 40 rune, Task는 200 rune 상한을 검사한다. 예산 승인 권한·설계 방향·금지된 구조는 §3.6을 따른다.
 
 설계 판단은 Maestro가 Goal 설계·결과에 가장 맞는 답을 스스로 고른다. 다른 역할에 상담하지 않는다. 결과 변경·화면·비용·환경·권한처럼 사람이 소유한 결정만 escalate한다. escalate의 to는 human 하나이며 생략도 human이다. designer 등 다른 목적지는 tool 오류다. 저장된 결과에는 목적지를 남기며 목적지가 없는 저장 결과는 human으로 읽는다. 상담 run·consult 트리거·설계자 결정 알림을 만들지 않는다. 저장된 상담 run과 event는 이력 조회에만 남고 현재 알림·사람 넘김으로 읽지 않는다.
 
-Goal 안에 필요한 경로 확장은 implementer가 경로와 이유를 `record_decision`으로 남기고 진행하며 최종 독립 검토가 실제 diff와 결정을 판정한다. allowed는 계획 범위, touches는 스케줄 선언이다. Maestro의 사전 경로 승인을 요구하지 않으며 계획 밖이라는 사실만으로 범위 위반으로 보지 않는다. 이미 진행 중인 질문은 기존 답 경로로 마친다.
+Goal 안에 필요한 경로 확장은 implementer가 경로와 이유를 `record_decision`으로 남기고 진행하며 최종 독립 검토가 실제 diff와 결정을 판정한다. allowed는 계획 범위, touches는 스케줄 선언이다. Maestro의 사전 경로 승인을 요구하지 않으며 계획 밖이라는 사실만으로 범위 위반으로 보지 않는다. 구현 중 질문과 사람 답은 검토자·Task 입력 경로로 처리하며 조율자의 사전 경로 승인으로 되돌리지 않는다.
 
 Maestro가 사람에게 넘길지 판단할 때 공개 API·공개 계약은 저장소 밖에서 쓰는 계약(CLI 명령·플래그, HTTP 경로·요청·응답, 설정 키, 저장 파일·DB 형식, 저장소 밖 소비자가 import하는 라이브러리 API)과 기존 exported 식별자의 시그니처 변경·삭제이며, 같은 저장소의 다른 패키지만 쓸 새 exported 식별자 추가와 기존 exported 식별자의 동작 변경은 아니다. 저장소 안의 동작 변경은 식별자가 exported인지가 아니라 그 변경이 바꾸는 것(Goal 결과·저장소 밖 계약·화면·비용·환경·권한)으로 판단한다. 사용자 소유 결과·공개 계약·화면·비용·환경·권한을 바꾸는 판단과 §3.2 예외는 사람에게 넘긴다.
 
@@ -135,9 +135,9 @@ Maestro가 사람에게 넘길지 판단할 때 공개 API·공개 계약은 저
 
 Goal 카드의 선택 `defect_of`는 착륙한 Task가 약속한 동작이 main에서 성립하지 않을 때만 `<goal>/<task>`로 적고, 사양 변경이면 비운다. 대상은 등록된 비예약 Goal의 done Task여야 한다. 이 판정의 근거를 초안 §0 결과에 적어 설계 리뷰가 결과와 함께 판단하게 한다. `save_draft`도 같은 `ParseGoalSpec`을 사용하므로 초안 카드에서 바로 적을 수 있으며, 존재·done 검증은 등록·갱신 transaction에서 한다.
 
-각 확인을 리뷰 전 필수와 착륙 뒤 운영 관찰로 나누고 담당·환경·관찰 결과·보존 근거를 적는다. 도구로 할 수 없는 필수 수동 확인은 등록 전에 사용자와 시점·담당·환경·근거 전달을 결정한다. 미결정을 자동 테스트로 대체하거나 등록 뒤 implementer에게 임의 면제를 맡기지 않는다. 구현 중 필수 확인 불가·시점 모순은 ask_user, 일반 실패는 수정하도록 Task에 적는다. 구현자의 항목별 제출 기준은 §12.2를 따른다.
+각 확인을 리뷰 전 필수와 착륙 뒤 운영 관찰로 나누고 담당·환경·관찰 결과·보존 근거를 적는다. 도구로 할 수 없는 필수 수동 확인은 등록 전에 사용자와 시점·담당·환경·근거 전달을 결정한다. 미결정을 자동 테스트로 대체하거나 등록 뒤 implementer에게 임의 면제를 맡기지 않는다. 구현 중 필수 확인 불가·시점 모순은 `ask_reviewer`로 묻고 독립적인 작업을 계속하며 답만 남으면 `wait_answer({})`로 기다리도록 Task에 적는다. 답 없이 해당 결정에 의존한 구현·제출을 허용하지 않으며 일반 실패는 수정하도록 적는다. 구현자의 항목별 제출 기준은 §12.2를 따른다.
 
-리뷰 전 필수 검사 argv는 spec 산문이 아니라 Task 카드의 `checks` 필드에 적고 초안 Task 단락에도 같은 목록을 둔다. 구현자가 attempt worktree에서 자기 도구로 명령을 그대로 실행할 수 있어야 하며, designer가 등록 전 현재 main에서 그 명령을 그대로 한 번 실행해 exit 0을 확인한 것만 적는다. 원래 argv는 보존하며, 후보 gate는 같은 후보의 직접 Go 전체 검사로 포함 관계가 확정되는 checks만 패키지 합집합에 편입해 한 번 검사하고 나머지는 gate 파일 명령 뒤에 별도 실행한다. 후보 revision에 묶인 `Gate results:`가 원래 check와 실제 명령·충족 여부·원문 참조를 연결해 검토자에게 전달한다(§6·§7.7). gate가 이미 맡은 전체 기계 검사를 checks에 중복 등록하지 않으며, 고유 검증만 해당 소유 경계에 둔다. 의미가 다른 옵션이나 해석 불명 입력은 별도 실행하고, 회귀 입증용 `[base]`·`[candidate]` 쌍은 합치지 않는다. 구현자가 따로 돌린 출력은 revision 표식이 없어 이 근거를 대신하지 않는다. gate 파일이 없으면 `checks`도 실행하지 않으므로 필수 검사 경로로 쓸 수 없다. 어느 조건이든 못 맞추면 필수 검사가 아니므로 gate 정의를 바꾸는 Task나 착륙 뒤 운영 관찰로 돌리고, 구현자에게 ask_user로 해결하게 남겨 두지 않는다. 다른 runner가 띄워야 하는 fixture를 포함하는 glob·수동 브라우저·IME 확인은 실행 조건을 못 맞추는 사례다. 이미 등록된 Task의 산문을 소급해 `checks`로 옮기지 않으며 `checks`가 없는 Task의 테스트는 소스로 확인한다.
+리뷰 전 필수 검사 argv는 spec 산문이 아니라 Task 카드의 `checks` 필드에 적고 초안 Task 단락에도 같은 목록을 둔다. 구현자가 attempt worktree에서 자기 도구로 명령을 그대로 실행할 수 있어야 하며, designer가 등록 전 현재 main에서 그 명령을 그대로 한 번 실행해 exit 0을 확인한 것만 적는다. 원래 argv는 보존하며, 후보 gate는 같은 후보의 직접 Go 전체 검사로 포함 관계가 확정되는 checks만 패키지 합집합에 편입해 한 번 검사하고 나머지는 gate 파일 명령 뒤에 별도 실행한다. 후보 revision에 묶인 `Gate results:`가 원래 check와 실제 명령·충족 여부·원문 참조를 연결해 검토자에게 전달한다(§6·§7.7). gate가 이미 맡은 전체 기계 검사를 checks에 중복 등록하지 않으며, 고유 검증만 해당 소유 경계에 둔다. 의미가 다른 옵션이나 해석 불명 입력은 별도 실행하고, 회귀 입증용 `[base]`·`[candidate]` 쌍은 합치지 않는다. 구현자가 따로 돌린 출력은 revision 표식이 없어 이 근거를 대신하지 않는다. gate 파일이 없으면 `checks`도 실행하지 않으므로 필수 검사 경로로 쓸 수 없다. 어느 조건이든 못 맞추면 필수 검사가 아니므로 gate 정의를 바꾸는 Task나 착륙 뒤 운영 관찰로 돌리고, 구현자에게 ask_reviewer로 해결하게 남겨 두지 않는다. 다른 runner가 띄워야 하는 fixture를 포함하는 glob·수동 브라우저·IME 확인은 실행 조건을 못 맞추는 사례다. 이미 등록된 Task의 산문을 소급해 `checks`로 옮기지 않으며 `checks`가 없는 Task의 테스트는 소스로 확인한다.
 
 설정 assistant는 공유 이름·규칙·판정 기준을 공급한다. `# Language`의 언어로 구체적 요청을 처리하고 같은 run에서 PC 도구·초안 도구·`new_chat`·`forward_chat`과 그 시점의 전체 MCP snapshot을 쓴다. 턴 입력의 `# Turn`에 모델 자신의 이름임을 밝힌 `네 이름: <name>`을 넣어 §11.5의 표시 이름으로 대화하며 이름이 없으면 `Theora`를 쓴다. 대화 준비에서 한 번 정한 이름을 이전 턴 답 머리에도 똑같이 쓴다. 절대 경로 파일·명령·메모리 쓰기는 engine의 sandbox/unrestricted 정책과 승인·거부 경계를 따르며 저장소 역할의 {tmp}·worktree 상대 경로 안내를 적용하지 않는다(§13).
 
