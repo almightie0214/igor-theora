@@ -37,6 +37,16 @@ HTTP 경로는 중앙 표가 아니라 각 기능 파일의 `consoleRoute` 선�
 
 Store 커밋 → 프로세스 사이 변경 신호(`core/store/changes.go`, `cmd/theora/change_hub.go`) → UI 허브 → 출처별 SSE 행 push(`console_events.go`)이고 브라우저는 알림을 재조회 신호로만 쓴다. 엔진 접속 여부는 홈 `run.state`와 지속 연결 하나로 안다 ([[engine-process]]). 화면 단위 계약은 `console_snapshot.go`, `console_view_contract_test.go` 등 `console_*_contract_test.go`와 `console_*_test.mjs`가 검사한다 (동작만 검사하고 모양·px는 검사하지 않는다, [[gate-and-quality-rules]]).
 
+## JSON 읽기 오류의 출처 표시
+
+JSON을 읽다 실패하면 어느 요청·이벤트였는지 오류에 남는다. 원인을 못 찾던 "가만히 있어도 `JSON Parse error: Unterminated string`이 뜬다"는 재발을 추적하려는 진단 보존이며, 전송 결함을 고친 변경이 아니다. 실패한 휴대폰 응답 원문은 확보하지 못해 실제 원인은 위키도 확인하지 못했다 (`docs/design/json-read-origin.md`). 정본은 `docs/core/design/18-console.md` §18.2(GET)·§18.3(SSE)이다.
+
+- 공통 GET: `console.js.d/14-panels.js`의 `get(path, format='json')`이 `format==='json'`일 때만 `GET <pathname>`(호스트·query·fragment 제거)을 `jsonSource`로 잡고, `response.json()` 실패를 `jsonReadError`로 감싼다. HTTP 상태 오류(`!response.ok`)와 `format='text'` 읽기는 표식이 없다.
+- SSE: `70-screen.js`의 `bindScreen`이 `JSON.parse`와 `apply`를 따로 `try`한다. 파싱 실패만 `jsonReadError(error,'SSE /events '+name)`(`name`은 `base`·`rows`·`log`·`tables`)을 `fail`로 보내고 적용하지 않는다. 구독 query(`?project=`)는 출처에 넣지 않는다. 정상 JSON의 적용 오류(동기·비동기)는 표식 없이 `fail`로 가므로 깨진 JSON으로 오표시되지 않고, 적용 중 GET이 실패하면 그 GET의 출처를 유지한다.
+- 정리: `jsonReadError`는 오류 이름을 `SyntaxError`·`TypeError`·`AbortError`·`Error` 중 하나로 줄이고, 본문 없는 문자열 절단·EOF 진단 형식(`Unterminated string`, `Unexpected EOF`, `Unexpected end of JSON input`)만 정규식 완전 일치로 원문 유지한다. 그 밖의 파서 문구는 인용이 본문일 수 있으므로 `at position N …` 같은 숫자 위치만 남긴다. 정리를 읽기 경계에서 하므로 다른 영역이 `error.message`를 보여도 본문 인용은 전달되지 않는다.
+- 표시: `18-toast.js`의 `fail`이 `error.jsonSource`가 있으면 `JSON · <출처> · <유형·진단>`을 만들어 같은 문자열을 전역 토스트와 `leaveError`의 영역 오류에 함께 보낸다. 새 UI 영역·저장·외부 수집·재시도·추가 조회는 없다. 취소된 읽기(`error.cancelled`)는 표시하지 않고 `address` 소유권으로 이전 주소의 늦은 오류는 새 영역에 남기지 않는다.
+- 검사: `cmd/theora/console_toast_test.mjs`(GET의 pathname·본문 인용 제거·query/fragment/호스트 비노출·텍스트/적용 오류 구별·취소·늦은 오류 소유)와 `console_rows_test.mjs`의 SSE 시나리오(네 이벤트 이름·부분 적용 없음·재조회 없음·다음 정상 행 적용), 계약은 `docs/core/TESTS.md`의 ConsoleEngine·ConsoleScreen이다. 이 위키는 테스트를 다시 실행하지 않았고 gate 결과·착륙 뒤 재발 관찰도 확인하지 못했다.
+
 ## 엔진 상태 표시와 재시작 알림
 
 엔진 상태 문구는 공용 `engineLabel`(`cmd/theora/console/views.js.d/24-projects.js`) 한 함수가 정한다. 새 서버 상태·저장값·타이머는 없고 홈 엔진 관측의 `error`·`state`·`restarting`·`rebuild.stage`만 읽는다 (`rebuild`는 호스트가 대기 중 발행하고 `cmd/theora/console_snapshot.go`가 실행 중·재시작 중이 아닐 때 전달한다).
