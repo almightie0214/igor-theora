@@ -4,13 +4,13 @@ description: 운영 콘솔의 서버 경계, 출처별 읽기, 화면 번들 구
 
 # 콘솔 (운영 UI)
 
-정본은 `docs/core/design/18-console.md`(§18)이고 모양은 `docs/core/ui-design-standard.md`, 동작 원칙은 `docs/core/uiux-principles.md`가 정한다. 화면 개별 동작은 [[console-board-and-detail]], [[console-chat-thread]], [[console-chat-composer]], [[design-chat]]를 본다.
+정본은 `docs/core/design/18-console.md`(§18)이고 모양은 `docs/core/ui-design-standard.md`, 동작 원칙은 `docs/core/uiux-principles.md`가 정한다. 화면 개별 동작은 [[console-board-and-detail]], [[console-chat-thread]], [[console-chat-composer]], [[design-chat]], 우클릭 제스처와 그 설정은 [[console-mouse-gestures]]를 본다.
 
 ## 서버와 프로세스
 
 `theora ui`가 기본 `127.0.0.1:7470`에서 엔진과 **별개 프로세스**로 돈다. 엔진이 꺼져도 저장된 상태와 로그를 읽고 설정·계정을 관리할 수 있다. 부모가 기동 때 살아 있는 UI가 없으면 하나 띄운다 ([[engine-process]]). Windows에서는 트레이와 WebView2 자체 창(`cmd/theora/app_window*.go`)이 UI에 붙는 독립 창이며, UI가 없으면 연결 오류다.
 
-HTTP 라우터는 `cmd/theora/console_api.go`, 요청 검증은 `ui.go`·`console_write.go`·`console_project_detail.go`에 모여 있다. 보안 경계(`docs/core/design/13-security.md`, 18.2):
+HTTP 경로 표는 `cmd/theora/console_routes.go`의 `consoleRoutes()`가 도메인별 `console*Routes()` 묶음을 합치고(설정 shell·읽기 경로는 `console_settings_http.go`, 예: 클라이언트 선호 전용 shell `/settings/theme`·`/settings/gestures`), 요청 디스패치는 `console_api.go`의 `consoleServeRoute`·`route.read`, 요청 검증은 `ui.go`·`console_write.go`·`console_project_detail.go`에 모여 있다. 보안 경계(`docs/core/design/13-security.md`, 18.2):
 
 - Host는 실제 리슨 포트의 `127.0.0.1`/`localhost`, 또는 포트 없는 `.ts.net` 이름만 받는다. POST의 Origin이 있으면 단일 값이어야 하며 `Tailscale-Funnel-Request` 헤더가 있는 요청은 403이다. 폰은 `tailscale serve`의 HTTPS로 접속한다. 이 `.ts.net` HTTPS origin이 기기 푸시 알림의 앱 origin이기도 하다 (로컬 HTTP에서는 푸시 상태만 미지원으로 조회된다, [[push-notifications]]).
 - 응답은 `Cache-Control: no-store`, CSP는 `default-src 'self'`다. CDN 요청이 없다. service worker는 푸시 알림용 `/push-worker.js` 하나뿐이며 서버가 낼 때 일반 알림 문구를 PC 선택 언어로 바꿔 준다 (`cmd/theora/console_manifest.go`의 `consoleAppAsset`, [[push-notifications]]).
@@ -31,7 +31,7 @@ HTTP 라우터는 `cmd/theora/console_api.go`, 요청 검증은 `ui.go`·`consol
 | `design.js` | `design.js.d/` | 설계 대화 화면: 템플릿, 컴포저, 모델 메뉴(`24-models.js`), 선택 카드, 전송(`30-send.js`) |
 | `console.css` | `console.css.d/` | 토큰(`00-tokens.css`)부터 테마 편집(`58-theme-edit.css`)까지 조각 |
 
-그 밖의 정적 자산은 단일 파일이다: 표 골격 `table.js`(열 정의·폭 저장·정렬), `execution.js`, `graph.js`(ELK 배치), `theme.js`, `elk.bundled.js`, `index.html`, `visual.html`. 기능 하나를 고칠 때 그 기능 파일만 고치도록 조각으로 나눈 것이다 (`docs/code-structure-policy.md` §5). 화면 문구는 `/static/lang.js`가 요청마다 만드는 leaf 모듈의 `t(id)`를 쓰고 번역 표는 `core/lang`에 있다 ([[config-and-home]]).
+그 밖의 정적 자산은 단일 파일이다: 표 골격 `table.js`(열 정의·폭 저장·정렬), `execution.js`, 마우스 제스처 선호 leaf 모듈 `gestures.js`([[console-mouse-gestures]]), `graph.js`(ELK 배치), `theme.js`, `elk.bundled.js`, `index.html`, `visual.html`. 기능 하나를 고칠 때 그 기능 파일만 고치도록 조각으로 나눈 것이다 (`docs/code-structure-policy.md` §5). 화면 문구는 `/static/lang.js`가 요청마다 만드는 leaf 모듈의 `t(id)`를 쓰고 번역 표는 `core/lang`에 있다 ([[config-and-home]]).
 
 ## 갱신 경로
 

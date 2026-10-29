@@ -92,7 +92,7 @@ console.log('PASS settings behavior: account states/escape, chip matrix, lazy mo
  await move('/settings/execution');await run('refresh(true)');await flush();
  const toggle=()=>document.querySelector('[data-settings-nav]'),links=()=>document.querySelector('.settings-links');
  assert.equal(toggle().getAttribute('aria-expanded'),'false','the menu opened by itself');
- assert.equal(links().querySelectorAll('a').length,7,'the menu must keep all seven tabs');
+ assert.equal(links().querySelectorAll('a').length,V.settingsMenus.length,'the menu must keep all registered tabs');
  assert.equal(toggle().textContent,V.esc('실행 설정'),'the collapsed menu must name the current tab');
  assert.equal(links().querySelector('a.active').getAttribute('href'),'/settings/execution');
  assert.equal(links().querySelector('a.active').getAttribute('aria-current'),'page');

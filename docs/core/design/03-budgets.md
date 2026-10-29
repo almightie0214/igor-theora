@@ -56,7 +56,7 @@ Go 직접 의존은 §2.2의 허용 목록(네 모듈)의 부분집합이다. �
 | --- | --- |
 | `core/gitops/smoke_test.go` | 병합 commit·충돌 표식·worktree·ref CAS·push 거절·crash 뒤 디스크 상태, `WithBranch`·`InspectProject`·`BuildChanged`. 실제 git 스모크는 테스트 열 개 이하. |
 | `core/gate/process_test.go` | 실행기의 deadline·process tree 종료. |
-| `core/agent/boundary_test.go` | §7.3의 실제 디렉터리 링크와 command MCP 세션의 프로세스 수명 경계. 다른 agent 도구 실행은 가짜 실행기. |
+| `core/agent/boundary_test.go` | §7.3의 실제 디렉터리 링크와 command MCP 세션의 프로세스 수명, §11.1의 관리형 Go 빌드 준비·캐시 산출물 식별·실제 계약 출처 연결 경계. Go 빌드 연결은 `TestGoBuildPaths` 한 곳에서 임시 소스·홈으로 검사하고 시간·용량은 측정하지 않는다. 다른 agent 도구 실행은 가짜 실행기. |
 | `cmd/theora/console_browser_test.go` | Node 브라우저 runner를 띄우는 유일한 함수. 동작 검사 `.mjs`는 이 함수를 거친다. 일반 시나리오는 소유 계약에서 파일당 한 번 실행하며, 서버 입력이 필요한 고유 사례는 일반 본문을 재실행하지 않는 독립 스크립트로 검사한다. 화면·스타일·뷰포트 sweep `.mjs`는 두지 않고 UI 기준은 리뷰가 확인. |
 
 콘솔 시나리오는 준비 디렉터리의 prefix·`_test.mjs` 발견 목록과 명시한 추가 파일을 한 실행 목록으로 합치고, 경로를 정리한 같은 파일의 중복 등록은 실행 전에 거부한다. 발견·빈 목록·읽기 실패·중복 거부는 기존 탐색 시나리오 계약에서 검사한다. 불변 번들·언어 모듈·스크립트는 `TestMain`의 임시 자료 수명 안에서 한 번 펼쳐 읽기 전용으로 공유한다. 파일을 고치는 언어·worker 등 fixture는 독립 사본을 사용하고, DOM·API·localStorage·IndexedDB 상태는 시나리오별 Node 프로세스가 소유한다. 프로세스 HOME을 바꾸는 테스트의 직렬 실행과 임시 홈 격리는 유지한다. 같은 준비·같은 본문을 다른 소유 진입점에서 반복하는 것은 검증을 더하지 않으므로 두지 않는다.

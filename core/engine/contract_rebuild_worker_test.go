@@ -210,6 +210,41 @@ func caseRebuildPublication(t *testing.T) {
 		})
 	}
 	t.Run("worktree preparation", caseRebuildTreePreparation)
+	t.Run("source_root", checkRebuildSourceRoot)
+}
+
+func checkRebuildSourceRoot(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	head := f.commit(map[string]string{"go.mod": "module github.com/almightie0214/igor-theora\n"})
+	enableBuild(f)
+	var commands [][]string
+	f.e.deps.BuildCommand = func(_ context.Context, dir string, argv []string, _ gate.Options) (gate.CommandResult, error) {
+		commands = append(commands, argv)
+		if argv[0] == "go" {
+			wantDir := filepath.Join(f.dir, ".theora", "worktrees", "build")
+			if dir != wantDir {
+				t.Errorf("build directory=%q want=%q", dir, wantDir)
+			}
+			checkPreparedArgv(t, argv, wantDir)
+			requireText(t, strings.Join(argv, "\n"), "github.com/almightie0214/igor-theora/core/engine.BuildRevision="+head)
+			index := slices.Index(argv, "-o")
+			if index < 0 || index+1 >= len(argv) {
+				return gate.CommandResult{}, errors.New("missing build output")
+			}
+			return gate.CommandResult{}, os.WriteFile(argv[index+1], []byte(head), 0700)
+		}
+		return gate.CommandResult{Stdout: []byte(head)}, nil
+	}
+	if err := f.e.buildBinary(f.ctx, head); err != nil {
+		t.Fatal(err)
+	}
+	if len(commands) != 2 || !slices.Equal(commands[1], []string{f.deps.BinaryPath + ".build", "version"}) {
+		t.Fatal("binary version check changed", commands)
+	}
+	body, err := os.ReadFile(f.deps.BinaryPath + ".new")
+	if err != nil || string(body) != head {
+		t.Fatalf("prepared build not published: %q %v", body, err)
+	}
 }
 
 func checkRebuildPublication(f *fixture, head, outcome string) {
@@ -252,7 +287,7 @@ func setRebuildCommand(f *fixture, head, outcome string) {
 			if actual, err := f.git.WorktreeHead(ctx, path); err != nil || actual != head {
 				t.Errorf("build worktree head=%s error=%v", actual, err)
 			}
-			if err := os.WriteFile(argv[3], []byte(head), 0700); err != nil {
+			if err := os.WriteFile(binary+".build", []byte(head), 0700); err != nil {
 				return gate.CommandResult{}, err
 			}
 			if outcome == "build-error" {

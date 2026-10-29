@@ -196,11 +196,11 @@ func combinedChecksText(combined []gateCheckRecord, report gate.Report, runID in
 	return b.String()
 }
 
-func (e *Engine) planGateChecks(ctx context.Context, a *attemptState, commands [][]string, opts *gate.Options, prefix int, selected []string) ([][]string, []gateCheckRecord, string) {
+func (e *Engine) planGateChecks(ctx context.Context, a *attemptState, root string, commands [][]string, opts *gate.Options, prefix int, selected []string) ([][]string, []gateCheckRecord, string) {
 	if len(a.task.Checks) == 0 || !gateSkipDefinition(commands) {
 		return a.task.Checks, nil, ""
 	}
-	if !goDefaultsKnown(*opts) || !singleGoModule(a.worktree) {
+	if root != a.worktree || !goDefaultsKnown(*opts) || !singleGoModule(root) {
 		return a.task.Checks, nil, ""
 	}
 	data, err := e.deps.Git.FileAt(ctx, a.candidate, "go.mod")
@@ -208,7 +208,7 @@ func (e *Engine) planGateChecks(ctx context.Context, a *attemptState, commands [
 	if err != nil || module == "" {
 		return a.task.Checks, nil, ""
 	}
-	checks, combined := combinedGateChecks(commands, a.task.Checks, opts, prefix, selected, module, a.worktree)
+	checks, combined := combinedGateChecks(commands, a.task.Checks, opts, prefix, selected, module, root)
 	return checks, combined, module
 }
 

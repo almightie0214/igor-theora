@@ -29,7 +29,9 @@ cd I:\project\igor-theora
 git status --short                     # 세션이 만든 변경 외에는 비어 있어야 한다
 git branch --show-current              # main. theora.json의 project.branch와 같아야 한다
 git fetch -q origin; git status -sb | Select-Object -First 1
-go build -o .theora\runtime\theora.exe .\cmd\theora
+$sourceRoot = (Get-Location).Path
+$sourceLink = '-X "github.com/almightie0214/igor-theora/core/config.BuildSourceRoot=' + $sourceRoot + '"'
+go build -trimpath -ldflags $sourceLink -o .theora\runtime\theora.exe .\cmd\theora
 .\.theora\runtime\theora.exe gate      # exit 0이어야 시작한다
 ```
 
