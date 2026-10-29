@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -45,27 +46,31 @@ func uiHandlerSignals(s *store.Store, project, address, wakeAt string, signals *
 }
 
 func uiHandlerControl(s *store.Store, project, address, wakeAt string, signals *consoleSignals, control *consoleControl) http.Handler {
+	return uiHandlerRoutes(s, project, address, wakeAt, signals, control, consoleRoutes())
+}
+
+func uiHandlerRoutes(s *store.Store, project, address, wakeAt string, signals *consoleSignals, control *consoleControl, routes []consoleRoute) http.Handler {
+	catalogError := consoleCheckRoutes(routes)
 	_, port, _ := net.SplitHostPort(address)
 	local, named := "127.0.0.1:"+port, "localhost:"+port
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'")
-		tailnet := strings.HasSuffix(strings.ToLower(r.Host), ".ts.net")
-		if r.Header.Get("Tailscale-Funnel-Request") != "" || r.Host != local && r.Host != named && !tailnet {
-			uiRequestError(w, r, "forbidden host", http.StatusForbidden)
+		matched, routeError := consoleSelectRoutes(routes, r.URL.Path)
+		if !uiRequestSource(w, r, local, named, matched) {
 			return
 		}
-		if r.Method == http.MethodPost && !uiOriginAllowed(r, local, named, tailnet) {
-			uiRequestError(w, r, "forbidden origin", http.StatusForbidden)
+		if catalogError != nil || routeError != nil {
+			consoleRouteError(w, r, matched, "invalid route catalog", http.StatusInternalServerError)
 			return
 		}
-		method := uiMethod(r.URL.Path)
+		method := uiMethod(r.URL.Path, matched)
 		if !uiAllows(method, r.Method) {
 			w.Header().Set("Allow", method)
-			uiRequestError(w, r, method+" only", http.StatusMethodNotAllowed)
+			consoleRouteError(w, r, matched, method+" only", http.StatusMethodNotAllowed)
 			return
 		}
-		if !uiKnownPath(r.URL.Path) {
+		if !uiKnownPath(r.URL.Path, matched) {
 			http.NotFound(w, r)
 			return
 		}
@@ -73,6 +78,9 @@ func uiHandlerControl(s *store.Store, project, address, wakeAt string, signals *
 			w.Header().Set("Theora-Binary", control.binary)
 		}
 		if control.ownedRequest(w, r, s) {
+			return
+		}
+		if consoleServeRoute(w, r, matched, consoleTarget{Path: project, Store: s, Wake: wakeAt, Home: project}, control) {
 			return
 		}
 		if r.Method == http.MethodPost {
@@ -88,6 +96,19 @@ func uiHandlerControl(s *store.Store, project, address, wakeAt string, signals *
 		}
 		uiRead(w, r, s, project)
 	})
+}
+
+func uiRequestSource(w http.ResponseWriter, r *http.Request, local, named string, routes []consoleRoute) bool {
+	tailnet := strings.HasSuffix(strings.ToLower(r.Host), ".ts.net")
+	if r.Header.Get("Tailscale-Funnel-Request") != "" || r.Host != local && r.Host != named && !tailnet {
+		consoleRouteError(w, r, routes, "forbidden host", http.StatusForbidden)
+		return false
+	}
+	if r.Method == http.MethodPost && !uiOriginAllowed(r, local, named, tailnet) {
+		consoleRouteError(w, r, routes, "forbidden origin", http.StatusForbidden)
+		return false
+	}
+	return true
 }
 
 func uiOriginAllowed(r *http.Request, local, named string, tailnet bool) bool {
@@ -119,7 +140,39 @@ func uiAllows(allowed, method string) bool {
 	return false
 }
 
-func uiMethod(path string) string {
+func uiMethod(path string, routes []consoleRoute) string {
+	if len(routes) == 0 {
+		return uiUnroutedMethod(path)
+	}
+	methods := map[string]bool{}
+	for _, route := range routes {
+		methods[route.method] = true
+	}
+	// Unconverted methods on the same address still belong to their original owner.
+	if uiUnroutedPath(path) {
+		for _, method := range strings.Split(uiUnroutedMethod(path), ", ") {
+			methods[method] = true
+		}
+	}
+	var names []string
+	for method := range methods {
+		names = append(names, method)
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
+}
+
+func consoleRouteError(w http.ResponseWriter, r *http.Request, routes []consoleRoute, message string, status int) {
+	for _, route := range routes {
+		if route.errorReply != nil {
+			route.errorReply(w, r, message, status)
+			return
+		}
+	}
+	uiRequestError(w, r, message, status)
+}
+
+func uiUnroutedMethod(path string) string {
 	if path == "/settings/roles" {
 		return "GET, POST"
 	}
@@ -135,9 +188,6 @@ func uiMethod(path string) string {
 }
 
 func uiRead(w http.ResponseWriter, r *http.Request, s *store.Store, project string) {
-	if r.URL.Path == "/usage" {
-		w.Header().Set("Vary", "Accept")
-	}
 	if consoleRead(w, r, s, project) {
 		return
 	}
@@ -150,7 +200,7 @@ func uiRead(w http.ResponseWriter, r *http.Request, s *store.Store, project stri
 		// Advertise the server's old-control protection, not the project's DB phase.
 		w.Header().Set("Theora-Execution-Control", "1")
 		output.WriteString(uiRunState())
-	case (len(parts) == 1 || len(parts) == 2 && parts[1] != "") && (parts[0] == "status" || parts[0] == "usage"):
+	case (len(parts) == 1 || len(parts) == 2 && parts[1] != "") && parts[0] == "status":
 		err = uiTableOutput(r.Context(), s, parts, &output, project)
 	case len(parts) == 3 && parts[0] == "log":
 		var text string
@@ -246,8 +296,5 @@ func uiWriteFields(command string) []string {
 }
 
 func uiTableOutput(ctx context.Context, s *store.Store, parts []string, out *bytes.Buffer, project string) error {
-	if parts[0] == "usage" {
-		return usageOutput(ctx, s, parts[1:], out, project)
-	}
 	return statusOutput(ctx, s, parts[1:], out, project)
 }

@@ -30,7 +30,10 @@ func consoleDetailRequest(r *http.Request) (*http.Request, string, bool, error) 
 }
 
 func consoleDetailPath(path string) bool {
-	return strings.HasPrefix(path, "/api/task/") || strings.HasPrefix(path, "/api/goal/") || strings.HasPrefix(path, "/api/log/")
+	if route, ok := consoleRouteFor(path); ok {
+		return route.detail
+	}
+	return strings.HasPrefix(path, "/api/log/")
 }
 
 // An explicit source uses an owned read-only connection, never a new console or engine connection.
@@ -42,7 +45,7 @@ func consoleDetailStore(project, id string) (*store.Store, error) {
 	return sources.open(id)
 }
 
-func consoleProjectDetailAPI(r *http.Request, s *store.Store, project string) (value any, err error, code int) {
+func consoleDetailAPI(r *http.Request, s *store.Store, project string, api consoleRouteAPI) (value any, err error, code int) {
 	r, id, explicit, err := consoleDetailRequest(r)
 	if err != nil {
 		return nil, err, consoleErrorCode(err)
@@ -60,7 +63,7 @@ func consoleProjectDetailAPI(r *http.Request, s *store.Store, project string) (v
 			code = consoleErrorCode(err)
 		}()
 	}
-	value, err, code = consoleResourceAPI(r, s)
+	value, err, code = api(r, s, project)
 	if err == nil && !strings.HasPrefix(r.URL.Path, "/api/log/") {
 		source, failure := consoleProjectSources(project).resolve(id)
 		if failure != nil {
