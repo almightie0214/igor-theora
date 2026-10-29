@@ -551,7 +551,8 @@ test('two separate Escape presses stop only an answering conversation',async t=>
 
 test('shell viewport listeners keep an open chat model search and failed scope form',async()=>{
  const F=await import('./console_dom_fixture.mjs'),previousDocument=globalThis.document;
- globalThis.document=F.document;
+ globalThis.document=F.document;records.clear();
+ Object.assign(F.context,{TextEncoder,TextDecoder,Blob,File,btoa,indexedDB,IDBKeyRange});
  const p=F.Element.prototype,dispatch=p.dispatchEvent;
  p.toggleAttribute=function(name,on){on??=!this.hasAttribute(name);on?this.setAttribute(name,''):this.removeAttribute(name);};
  p.removeEventListener=function(type,fn){this.handlers[type]=(this.handlers[type]||[]).filter(f=>f!==fn);};
@@ -590,9 +591,11 @@ test('shell viewport listeners keep an open chat model search and failed scope f
   search.value='sol';search.selectionStart=1;search.selectionEnd=3;search.oninput();key('End');
   const active=search.getAttribute('aria-activedescendant');
   assert.equal($(active).dataset.value,'codex:sol-mini');assert.equal(F.document.activeElement,search);
-  input.value='작성 중';input.selectionStart=1;input.selectionEnd=2;
+  const raw='  작성 중\n ';
+  input.value=raw;input.dispatchEvent({type:'input'});input.selectionStart=1;input.selectionEnd=4;input.selectionDirection='backward';
+  const fileInput=$('design-file-input');fileInput.onchange({target:{files:[new File(['viewport bytes'],'viewport.txt',{type:'text/plain'})],value:''}});await F.run('design.chatIdle()');
   const before=F.writes.length,reads=F.requests.length;
-  const composerKept=()=>{assert.equal($('design-text'),input);assert.equal(input.value,'작성 중');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,2);};
+  const composerKept=()=>{assert.equal($('design-text'),input);assert.equal($('design-file-input'),fileInput);assert.equal(input.value,raw);assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,4);assert.equal(input.selectionDirection,'backward');assert.match($('design-files').textContent,/viewport\.txt/);};
   for(const event of ['resize','scroll']){
    Object.assign(F.viewport,event==='resize'?{height:420}:{offsetTop:60});F.viewportEvent(event);await F.flush();
    assert.equal(F.run('location.pathname'),'/design/7');assert.equal($('design-model-menu'),menu);assert.equal(menu.matches(':popover-open'),true);above();
@@ -791,7 +794,7 @@ test('shell viewport listeners keep an open chat model search and failed scope f
   assert.equal(F.run('state.projectTab'),'goals');assert.equal(F.run('state.projectOpen'),true);
   assert.equal(F.run('state.projectDetail'),'A');
   assert.ok($('project-goal-g'),'the menu Goal did not open the project Goal list');
- } finally {p.dispatchEvent=dispatch;globalThis.document=previousDocument;}
+ } finally {p.dispatchEvent=dispatch;globalThis.document=previousDocument;records.clear();}
 });
 
 test('answer forwarding uses raw-answer eligibility and the open conversation source',async()=>{
@@ -905,6 +908,14 @@ test('queue bubbles toggle delivery, edit, cancel and keep accessible actions th
    assert.equal(input().value,'닫아도 남길 글');assert.equal(document.getElementById('design-files').querySelectorAll('.design-file').length,1);
    input().value='';document.getElementById('design-files').querySelector('[data-remove-file]').click();
    await action('edit').onclick();input().value=delivery+' 수정';input().dispatchEvent({type:'input'});
+   if(delivery==='queued'){
+    const composer=input(),fileInput=document.getElementById('design-file-input'),before=writes.length;
+    composer.selectionStart=1;composer.selectionEnd=4;composer.selectionDirection='backward';composer.focus();
+    await render();await controller.chatIdle();
+    assert.equal(input(),composer);assert.equal(document.getElementById('design-file-input'),fileInput);assert.equal(document.activeElement,composer);
+    assert.equal(composer.value,delivery+' 수정');assert.equal(composer.selectionStart,1);assert.equal(composer.selectionEnd,4);assert.equal(composer.selectionDirection,'backward');
+    assert.match(document.getElementById('design-files').textContent,/note\.txt/);assert.equal(writes.length,before);
+   }
    const version=room.turns[1].edit_version;await document.getElementById('design-send').onclick();
    assert.equal(writes.at(-1).path,'/design/queue/edit');assert.equal(writes.at(-1).body.edit_version,version);assert.equal(writes.at(-1).body.text,delivery+' 수정');
    assert.equal(room.turns[1].delivery,delivery);assert.equal(input().value,'');
@@ -997,13 +1008,39 @@ test('request bubbles own sending, uncertainty, rejection and drafts across cont
   const attach=async(name='note.txt',mime='text/plain')=>{document.getElementById('design-file-input').onchange({target:{files:[new File(['첨부 bytes'],name,{type:mime})],value:''}});await controller.chatIdle();};
   create();await draw();return {room,writes,errors,draw,attach,start,adopted:()=>adopted,failDetail:()=>{detailError=true;},idle:()=>controller.chatIdle(),fresh:async(idle=true)=>{if(idle)await controller.chatIdle();root.replaceChildren();create();await draw(shownChat,shownSource,idle);},retry:async(id,status)=>{reply=deferred();arrived=deferred();const done=action(id).onclick();await arrived.promise;reply.resolve(status);await done;await controller.chatIdle();}};
  };
+ await t.test('raw edits, clearing and composition keep one editor and never submit on their own',async()=>{
+  const s=await setup(),composer=input(),fileInput=document.getElementById('design-file-input');
+  const controls=['design-model','design-attach','design-edit-cancel','design-action','design-context-read','design-send','design-stop'].map(id=>[id,document.getElementById(id)]);
+  const kept=()=>{assert.equal(input(),composer);assert.equal(document.getElementById('design-file-input'),fileInput);for(const [id,node] of controls)assert.equal(document.getElementById(id),node);assert.ok(composer.isConnected);};
+  type(' \n');await button().onclick();assert.deepEqual(s.writes,[]);assert.equal(composer.value,' \n');assert.equal(button().hidden,true);
+  type('');await s.attach();assert.equal(composer.value,'');
+  for(const value of [' \n', '  본문\n다음 줄  ', '']){
+   type(value);composer.selectionStart=0;composer.selectionEnd=value.length;composer.selectionDirection='backward';composer.focus();
+   await s.draw();await s.idle();kept();assert.equal(composer.value,value);assert.equal(document.activeElement,composer);
+   assert.equal(composer.selectionStart,0);assert.equal(composer.selectionEnd,value.length);assert.equal(composer.selectionDirection,'backward');
+   assert.equal(records.get(7).text,value);assert.equal(await records.get(7).files[0].blob.text(),'첨부 bytes');assert.deepEqual(s.writes,[]);
+  }
+  composer.dispatchEvent({type:'compositionstart'});type('  조합 중\n ');composer.selectionStart=2;composer.selectionEnd=4;composer.selectionDirection='backward';
+  const chain=[];for(let node=composer;node&&node!==root;node=node.parentElement)chain.push(node);
+  const remove=proto.remove;proto.remove=function(){assert.equal(this.contains(composer),false,'composition disconnected the editor');return remove.call(this);};
+  try {await s.draw();await s.idle();kept();}finally{proto.remove=remove;}
+  for(const node of chain)assert.ok(node.isConnected);assert.equal(composer.value,'  조합 중\n ');assert.equal(composer.selectionStart,2);assert.equal(composer.selectionEnd,4);
+  composer.onkeydown({key:'Enter',ctrlKey:true,isComposing:true,preventDefault(){}});await button().onclick();assert.deepEqual(s.writes,[]);
+  composer.dispatchEvent({type:'compositionend'});await s.idle();kept();assert.equal(composer.selectionDirection,'backward');assert.deepEqual(s.writes,[]);
+  await s.fresh();assert.equal(input().value,'  조합 중\n ');assert.equal(await records.get(7).files[0].blob.text(),'첨부 bytes');assert.deepEqual(s.writes,[]);
+  const restored=input(),pending=s.start();await pending.arrived;
+  assert.equal(input(),restored);assert.equal(s.writes[0].payload.text,'  조합 중\n ');assert.equal(s.writes[0].payload.attachments[0].name,'note.txt');assert.equal(Buffer.from(s.writes[0].payload.attachments[0].data,'base64').toString(),'첨부 bytes');assert.equal(input().value,'');
+  pending.finish({status:400,error:'원문 거절'});await pending.done;await s.idle();
+  assert.equal(input(),restored);assert.equal(input().value,'  조합 중\n ');assert.equal(await records.get(7).files[0].blob.text(),'첨부 bytes');assert.equal(s.writes.length,1);
+ });
  await t.test('handoff shows a spinner and retains identical later text and Blob after 200',async()=>{
-  const s=await setup();assert.equal(document.getElementById('design-project'),null);assert.equal(document.getElementById('design-project-line').hidden,true);type('같은 글');await s.attach();const pending=s.start();await pending.arrived;
+  const s=await setup(),composer=input();assert.equal(document.getElementById('design-project'),null);assert.equal(document.getElementById('design-project-line').hidden,true);type('같은 글');await s.attach();const pending=s.start();await pending.arrived;
   const id=s.writes[0].payload.request_id;
   assert.equal(input().value,'');assert.equal(document.getElementById('design-files').children.length,0);
   assert.equal(local(id).querySelector('[role=img]').getAttribute('aria-label'),'보내는 중');
   assert.equal(records.get('send:7:'+id).state,'sending');assert.equal(records.get('send:7:'+id).files[0].blob instanceof Blob,true);
-  type('같은 글');await s.attach();pending.finish({status:200,chat:7,turn:70,input:{id:70,request_id:id,text:'같은 글',delivery:'queued'}});await pending.done;await s.idle();
+  type('같은 글');composer.selectionStart=1;composer.selectionEnd=3;composer.selectionDirection='backward';await s.attach();pending.finish({status:200,chat:7,turn:70,input:{id:70,request_id:id,text:'같은 글',delivery:'queued'}});await pending.done;await s.idle();
+  assert.equal(input(),composer);assert.equal(composer.selectionStart,1);assert.equal(composer.selectionEnd,3);assert.equal(composer.selectionDirection,'backward');assert.equal(s.writes.length,1);
   assert.equal(stored().length,0);assert.equal(local(id),null);assert.equal(input().value,'같은 글');assert.equal(records.get(7).text,'같은 글');assert.equal(records.get(7).files.length,1);
   assert.equal(await records.get(7).files[0].blob.text(),'첨부 bytes');
  });

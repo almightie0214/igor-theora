@@ -1,5 +1,6 @@
  function resizeText() {changeReading(()=>{
   const input=$('design-text');if(!input)return;
+  input.closest('.design-compose-row').toggleAttribute('data-writing',input.value!=='');
   paintSend();input.style.height='auto';input.style.height=input.scrollHeight+'px';
  });}
  function currentModel() {
