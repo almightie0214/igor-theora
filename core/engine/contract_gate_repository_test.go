@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -29,9 +30,26 @@ func caseRepositoryGateDefinition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	want := [][]string{
+		{"go", "build", "./..."},
+		{"go", "vet", "./..."},
+		{"go", "run", "./cmd/structurecheck", "-root", "."},
+		{"go", "test", "{affected}", "-count=1", "-timeout=45m"},
+		{"go", "run", "./cmd/theora", "uicheck"},
+	}
+	if !reflect.DeepEqual(definition.Commands, want) || definition.Timeout != config.Duration(time.Hour) {
+		t.Fatalf("gate definition: %+v; want commands %v, timeout 60m", definition, want)
+	}
 	if !gateSkipDefinition(definition.Commands) {
 		t.Fatal("repository gate cannot reuse passed Go packages", definition.Commands)
 	}
+	t.Run("wrapped_test", func(t *testing.T) {
+		commands := append([][]string(nil), definition.Commands...)
+		commands[3] = []string{"go", "run", "./cmd/gatetest", "-timeout=45m", "{affected}"}
+		if gateSkipDefinition(commands) {
+			t.Fatal("wrapped test accepted for passed-package reuse", commands)
+		}
+	})
 }
 
 // Selection is scripted at the Gate interface; cmd/affected owns import graph expansion.

@@ -132,7 +132,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - HumanAnswerWait — 무관 Task의 root·자식·retry·큰 요청 이력과 더 작은 질문 seq가 있어도 실제 tell/trigger는 대상 대기를 해소하고 다음 본 요청에 답 블록을 한 번 전달하며, 대기 중 별도 writer의 event commit도 완료한다. 답 뒤 본 요청의 소비 표식 저장 실패는 요청·소비를 rollback하고 모델을 보내지 않은 채 internal_error로 남긴다. 사람 답만 남은 대기는 저장한 기한까지 점유하고 합류·정리 뒤 같은 attempt의 paused/answer_wait로 반환하며, 답 후보는 일반 우선순위보다 먼저 오되 선택·선행·touches·provider·슬롯을 우회하거나 중복 dispatch하지 않는다. 검토자만 기다릴 때는 사람 기한을 만들지 않고 도착한 입력은 검토자 완료 전에도 돌려주며 요청 없는 wait는 비종료 오류다. 합류 시작 뒤의 입력도 검토자 종료 전에 전달하고 그 자식을 취소하지 않으며, wait에서 소비한 실제 lane 성공·실패 보고는 다음 부모 요청에 한 번 남긴다. 반복 재시작의 사람 대기도 실행 한도로 끝나고 답 뒤 남은 시간만 쓰며, lane 종료 기록 실패와 만료가 겹치면 internal_error를 유지한다. — DESIGN §4.2·§4.3-2·§4.5·§7.2·§7.6·§15.3
 - TaskStop — 사용자 종료는 실제 종료·정리 뒤 자료와 attempt를 유지해 paused로 만들고 같은 attempt의 재시작과 최신 시작 의도를 지키며 조상 판정으로 확인한 이미 게시된 done을 되돌리지 않는다. 저장된 merge 의도의 추가 필드와 무관하게 조상 판정으로 done·미게시를 정하고 조회 오류는 running을 유지한다. 사람 답·기한·완료 수거와 경합한 stop은 user_stop으로 남고 답으로 선택을 켜거나 재시작하지 않는다. — DESIGN §4.2·§4.5·§4.10
 - ProviderAdmission — 미설정 필수 역할은 setup_needed로 새 실행만 막고 세 필수 역할이 채워진 판본에서 시작한다. 일시 장애는 backoff만 걸고 인증 거부만 해당 provider 자격 변경까지 새 요청을 멈추며 Refresh는 admission 상태를 바꾸지 않는다. — DESIGN §4.4·§8.6
-- GateDefinition — attempt base와 병합 head의 gate 정의를 각각 사용하고 없음은 gate 없이 review로 보내되 읽기·파싱 오류를 없음으로 숨기지 않는다. — DESIGN §4.3·§6
+- GateDefinition — attempt base와 병합 head의 gate 정의를 각각 사용하고 없음은 gate 없이 review로 보내되 읽기·파싱 오류를 없음으로 숨기지 않는다. 저장소 gate의 명령·순서·45m/60m timeout과 직접 Go 검사 한 개의 재사용 조건은 이 계약이 소유하며 래퍼 치환은 재사용 대상으로 수용하지 않는다. — DESIGN §4.3·§6
 - GateFeedback — gate의 명령별 진행·요약·실패 발췌와 원문 참조를 기록하고 affected·통과 패키지 생략은 검증된 범위만 건너뛰며, 새 Task check가 요구한 패키지는 이전 무관한 통과 이력으로 생략하지 않는다. — DESIGN §4.3·§6
 - AdjacentBaseCheck — 후보 gate는 2a 회귀 argv에 직접 명령 정책과 구현 환경을 적용하고 production만 base로 바꾼 소유 detached worktree와 변경하지 않은 후보에서 실행해 표지·exit·발췌·원문을 남기고, base exit 0·후보 실패·worktree 생성/삭제 실패를 gate 실패로 처리하며 재시작은 다른 등록을 건드리지 않고 남은 base worktree를 소유 검사로 지운다. — DESIGN §3.5·§6.1·§6.5·§6.6·§9.3
 - GateTaskChecks — 후보 gate는 의미상 포함이 확정된 Go Task checks를 직접 전체 검사의 패키지 합집합으로 한 번 충족하고 원래 argv를 실제 명령·원문에 연결하며, 다른 옵션·불명 입력과 환경/기본 사용자 설정의 GOFLAGS는 원래 checks를 별도 실행하며, 선택된 import path·하위 패턴은 계획 때 판정한다. selector·gate 고정 패키지·check의 workspace·중첩 module·vendored 패키지 등 확정하지 못한 매핑은 원래 checks로 남겨 성공 gate를 실패로 바꾸지 않는다. 실패·잘림·불완전 출력을 충족으로 승격하지 않는다. 정의 없음·병합 tree·회귀 검사 쌍을 구별하고 재진입·무변경 후보의 gate 재사용은 검사 입력 키가 같을 때만 허용하며 일치하는 run의 출력·원문 참조를 함께 리뷰에 전달한다. — DESIGN §4.7·§4.8·§6.1·§6.4·§7.7
@@ -306,10 +306,6 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 
 - AffectedPackages — 변경 파일·문서 언급·역 import에서 영향 패키지를 결정적으로 고르고 전역 영향 파일·Go 변경의 policy 포함·조회 실패를 올바르게 처리한다. — DESIGN §6
 
-## cmd/gatetest
-
-- GateTestExecution — 패키지 테스트를 정해진 그룹·인자로 실행하고 목록 조회·자식 실패에서 멈추며 자식의 취소 오류도 실패로 보고한다. 프로세스 트리 종료는 gate 실행기가 맡는다. — DESIGN §3.3·§6
-
 ## cmd/structurecheck
 
 - StructureReport — 구조 검사는 같은 입력에 결정적 진단·실제 소스 위치와 종료 코드를 내고 잘못된 옵션을 거부하며 운영 오류를 hard finding보다 우선한다. — DESIGN §3.4
@@ -455,7 +451,6 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 | core/policy | Exec, Harness, Lessons, MCP, Measure, Policy, Read, Test | 검사 구현의 개별 항목·오류 경계이므로 ContractList·ExecAllowedFiles·RepositoryPolicy·BudgetMeasurement·ContractSeparation·LessonsFormat로 통합한다. |
 | core/store | Accept, Add, Apply, Approve, Assistant, Attempt, Brief, Budget, Canceled, Compact, Compare, Console, Consult, Cross, Design, Edge, Events, Execution, Failure, Finish, Foreign, Goal, Grant, Graph, Handed, Issue, Judge, Latest, Line, Maestro, Missing, Open, Pending, Read, Record, Replace, Request, Retro, Run, Runs, Schema, Screen, Seq, Set, Stage, Start, Status, Store, Task, Telegram, Tell, Tool, Unpublished, Usage, Watch | 테이블·메서드·이전 schema·SQL 실패마다 별도 테스트를 두지 않고 위 저장 경계 계약에 성공·rollback·동시 writer·취소·재open을 표 입력으로 둔다. |
 | cmd/affected | Affected | 영향 계산의 파일·문서·역 import·실패 입력이므로 AffectedPackages로 통합한다. |
-| cmd/gatetest | Gate | 실행 그룹·인자·실패·취소의 변형이므로 GateTestExecution으로 통합한다. |
 | cmd/structurecheck | Built, Files, Report | 빌드한 바이너리마다 같은 검사를 반복하지 않고 StructureReport를 run 직접 호출로 검사하며 files 옵션도 같은 명령의 입력으로 둔다. |
 | cmd/theora | Account, Accounts, All, Blocked, Briefer, Claude, Codex, Credit, Credits, Fable, File, Login, Logout, Monthly, No, Poll, Quota, Reasoning, Role, Roles, Scoped, Stream, Transient, Tried, Window, Zero | 계정·provider·모델·크레딧·catalog의 입력 변형이므로 AccountSelection·LoginAccounts·AccountProfiles·QuotaRefresh·ConsoleModels로 통합한다. |
 | cmd/theora | Arguments, Brief, Compare, Detail, Dirty, Events, Gate, Goal, Inbox, Judge, Line, Log, Other, Output, Project, Projects, Register, Retro, Retry, Save, Seq, Settings, Snapshot, Status, Task, Tell, Usage | 명령·API·표시의 세부 입력이므로 CLICommands·GoalCommands·TaskCommands·ProjectAdd·NumberArguments·StatusOutput·LogOutput·UsageOutput·GateCommand·ComparisonViews·RetroControls와 해당 Console 계약으로 통합한다. |
@@ -475,7 +470,6 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 | core/engine | Fixture, Process, Real, Until, Wait, Parallel | fixture 구성·템플릿·대기·병렬도·실제 git 소비자 수를 보존하지 않으며 새 신호 기반 fixture로 교체한다. |
 | core/engine | Fake, Git, EngineUsesGitInterface, EngineBindsInjectedGit, EngineTestsParallel | 가짜/실제 이중 실행 계약은 두지 않고 엔진 조율은 TaskAttempt·TaskMerge·ConflictRound·Restart·Rebuild·WikiRun·WikiPublish 등 실제 엔진 계약이, 실제 Git 의미는 core/gitops의 소유 스모크가 검사한다. 가짜 내부 fault·복사·배선 모양은 독립 계약이 아니다. |
 | core/gitops | Check | ref cache 포인터·내부 map 유무는 외부 약속이 아니며 Repository·GitSafety의 결과만 보호한다. |
-| cmd/gatetest | Child, Fixture | 테스트 실행기용 자식 진입점이며 GateTestExecution의 외부 약속을 늘리지 않는다. |
 | cmd/theora | Test, ConsoleCSS, ConsoleVisual, ConsoleGraphRouteAsset | 임시 환경 상속·CSS 한 줄 문법·화면 높이·자산 문자열 고정은 별도 외부 동작 계약이 아니며 동작은 ConsoleNavigation·ConsoleTables·ConsoleGraph에서 검사한다. |
 | core/codex, core/claude | Live | 실제 provider·운영 자격을 요구하는 선택 smoke는 이 Goal의 격리 gate 계약이 아니며 동일 프로토콜은 httptest fixture로 검사한다. |
 
