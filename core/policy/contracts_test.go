@@ -3,6 +3,7 @@ package policy
 import (
 	"encoding/json"
 	"fmt"
+	"go/build"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -147,6 +148,16 @@ func checkEngineGitCases(t *testing.T) {
 }
 
 func TestRepositoryPolicy(t *testing.T) {
+	t.Run("ToolchainRoot", checkPolicyToolchainRoot)
+	root, err := policyToolchainRoot(build.Default.GOROOT, os.Getenv("PATH"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// importer.Default also reads build.Default; keep both consumers on this toolchain.
+	previous := build.Default
+	t.Setenv("GOROOT", root)
+	build.Default.GOROOT = root
+	t.Cleanup(func() { build.Default = previous })
 	for _, tc := range []struct {
 		name string
 		run  func(*testing.T)
@@ -160,6 +171,38 @@ func TestRepositoryPolicy(t *testing.T) {
 		{"PolicyLineBudget", checkPolicyLineBudget},
 	} {
 		t.Run(tc.name, tc.run)
+	}
+}
+
+func checkPolicyToolchainRoot(t *testing.T) {
+	root := t.TempDir()
+	writeFixture(t, root, "bin/go", "selected toolchain")
+	writeFixture(t, root, "src/time/time.go", "package time")
+	bad := t.TempDir()
+	writeFixture(t, bad, "bin/go", "incomplete toolchain")
+	bin := filepath.Join(root, "bin")
+	for _, tc := range []struct {
+		name, current, path, want string
+	}{
+		{"current", root, filepath.Join(bad, "bin"), ""},
+		{"selected", "", bin, ""},
+		{"no path", "", "", "first PATH entry"},
+		{"relative path", "", "bin", "first PATH entry"},
+		{"relative root", "toolchain", bin, "GOROOT is not absolute"},
+		{"wrong first", "", root + string(os.PathListSeparator) + bin, "first PATH entry"},
+		{"missing source", bad, bin, "src"},
+		{"missing executable", "", filepath.Join(root, "src", "bin") + string(os.PathListSeparator) + bin, "go executable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := policyToolchainRoot(tc.current, tc.path)
+			if tc.want != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("got %q, %v; want %q", got, err, tc.want)
+				}
+			} else if err != nil || got != root {
+				t.Fatalf("got %q, %v; want %q", got, err, root)
+			}
+		})
 	}
 }
 
