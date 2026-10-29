@@ -16,6 +16,7 @@ import (
 )
 
 func caseScreenBaseFirst(t *testing.T) {
+	t.Run("ActiveHumanQuestions", checkScreenHumanQuestions)
 	testHome(t)
 	project, s := projectStore(t)
 	ref := seedTask(t, s)
@@ -45,6 +46,70 @@ func caseScreenBaseFirst(t *testing.T) {
 	task := base.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)["tasks"].([]any)[0].(map[string]any)
 	if task["status"] != "running" {
 		t.Fatal(task)
+	}
+}
+
+func checkScreenHumanQuestions(t *testing.T) {
+	testHome(t)
+	home := projectHome(t)
+	a, sa := projectStore(t)
+	b, sb := projectStore(t)
+	qa, qb := consoleHumanScope(t, sa, a), consoleHumanScope(t, sb, b)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Name: "Beta"}})
+	sources := consoleProjectSources(a).Sources
+	signals := screenSignals(t.Context(), a)
+	query := "?project=" + sources[0].ID + "," + sources[1].ID
+	events := openScreen(t, signals, a, query)
+	base := nextScreen(t, events)
+	compareEqual(t, base.event, "base")
+	compareEqual(t, len(base.data["sources"].([]any)), 2)
+	for i, raw := range base.data["sources"].([]any) {
+		row := raw.(map[string]any)
+		compareEqual(t, row["project"], sources[i].ID)
+		checkScreenHumanInbox(t, row["snapshot"].(map[string]any), sources[i], [][3]int64{qa, qb}[i][:])
+	}
+	out := projectRequest(designFresh(a, sa), "POST", "/task/tell?project="+sources[1].ID, "application/x-www-form-urlencoded", "task=g%2Ft&text=first+answer")
+	designStatus(t, out, 200, "")
+	signals.change(b, []string{"events", "task_inputs"})
+	changed := screenFind(t, screenBatch(t, events), "rows").data
+	compareEqual(t, changed["project"], sources[1].ID)
+	checkScreenHumanInbox(t, changed, sources[1], []int64{qb[1], qb[2]})
+	tasks := changed["tasks"].([]any)
+	compareEqual(t, len(tasks), 1)
+	task := tasks[0].(map[string]any)
+	compareEqual(t, []any{task["goal"], task["id"]}, []any{"g", "t"})
+	questions := task["human_questions"].([]any)
+	compareEqual(t, len(questions), 1)
+	compareEqual(t, questions[0].(map[string]any)["seq"], float64(qb[1]))
+	again := nextScreen(t, openScreen(t, signals, a, query))
+	compareEqual(t, len(again.data["sources"].([]any)), 2)
+	for i, raw := range again.data["sources"].([]any) {
+		row := raw.(map[string]any)
+		want := qa[:]
+		if i == 1 {
+			want = []int64{qb[1], qb[2]}
+		}
+		checkScreenHumanInbox(t, row["snapshot"].(map[string]any), sources[i], want)
+	}
+}
+
+func checkScreenHumanInbox(t *testing.T, data map[string]any, source consoleProjectSource, want []int64) {
+	inbox := data["inbox"].([]any)
+	compareEqual(t, len(inbox), len(want))
+	seen := map[int64]bool{}
+	for _, raw := range inbox {
+		row := raw.(map[string]any)
+		compareEqual(t, []any{row["kind"], row["project"], row["project_name"]}, []any{"human_question", source.ID, source.Name})
+		seq := int64(row["question_seq"].(float64))
+		goal, task := "g", "t"
+		if seq == want[len(want)-1] {
+			goal, task = "noise", "early"
+		}
+		compareEqual(t, []any{row["goal"], row["task"], row["text"], row["instruction"], row["reason"]}, []any{goal, task, "choose path", "select this", "human only"})
+		seen[seq] = true
+	}
+	for _, seq := range want {
+		compareEqual(t, seen[seq], true)
 	}
 }
 

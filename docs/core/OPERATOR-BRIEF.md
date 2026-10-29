@@ -85,6 +85,18 @@ Maestro가 한다. 사람은 `MAESTRO` 절과 `/run`을 보고 `task tell`로 �
 7. **새 컨텍스트의 reviewer**가 [REVIEW-PROTOCOL](REVIEW-PROTOCOL.md)대로 리뷰한다. 리뷰 독립성은 계정이 아니라 컨텍스트다. 마지막 `goal-review`는 슬롯 밖 Goal review run이 먼저 돈다. pass면 attempt·worktree·merge 없이 바로 done이고, 지적이면 그 Task의 round 1 `# Findings`부터 수정·gate·독립 리뷰·main 병합한다. 충돌·gate 실패·리뷰 지적은 해당 Task의 round가 풀며 다른 Task·Goal은 계속 진행한다. 한도 도달은 사람이 확인한다.
 8. 사용자의 병합 **상시 위임**은 유지한다. 설계 발행·Task의 main 병합·Goal review는 엔진 몫이다. 사람이 직접 main에 push하거나 PR을 먼저 병합하여 gate·리뷰를 우회하지 않는다. 엔진이 막히면 상태와 원인을 8절에 적는다.
 
+### 사람 입력 수리의 사용 확인과 재활성화 전 검증
+
+`human-query-scope`의 코드 완료와 운영 재활성화는 별개다. 이 Goal은 자동 활성화 연결을 복원하지 않으며, 전체 시작이나 다른 Goal 완료도 사본 검증을 대신하지 않는다 ([DESIGN §15.2·§15.4](design/15-engine.md)).
+
+1. 엔진이 수리·활성 fixture 후보의 gate와 독립 리뷰를 통과시켜 main에 착륙시키고, 자동 `human-query-scope/goal-review`까지 done인지 확인한다. 구현자는 저장소 임시 DB·scripted provider·HTTP 검사만 수행한다. 운영 DB나 숨은 사본 경로를 구현자 필수 검사로 요구하지 않는다.
+2. 이 전체 리뷰를 선행으로 소비하는 별도 `human-input-activation` Task는 **자동 활성화 코드 복원 전에** 검증된 실제 source/candidate revision을 고정하고 제공된 원본의 일관된 임시 사본에서 비트 1을 검증한다. 운영 DB·자격으로 테스트하거나 원본을 수정하지 않는다. SQL·trigger·소비 경로·schema가 바뀌면 최종 후보로 다시 검증한다.
+3. 사본에서 원래 재현과 같은 호출·입력으로 대상별 질문의 신원·최소 seq·출처, 질문 없는 tell과 blocked tell, 질문 있는 tell INSERT의 원자 연결, 다음 실제 본 요청의 한 번 전달, 답 대기·대화 reset·검토자 답 연결·별도 연결 event 기록 완료·재시작을 확인한다. 무관 root·자식·retry note·큰 요청 이력 증가 전후의 결과·production 질의 계획·수행 시간과 네 API(projects/snapshot/project-board/usage)의 기존 **15초 요청 경계 내 JSON 응답**을 남긴다. API 정상만으로 엔진 쓰기·전달 완료를 대신하지 않는다.
+4. 후보 revision·사본 생성 방식·비트 상태·명령/입력·응답 원문·계획·수행 시간·event/입력/전달 전후를 `.theora/evidence/human-query-scope/`에 남긴 뒤 후속 Task가 기존 원자 전환·실패 rollback·초기화 admission 경계를 복원한다. 새 역할·운영 설정·readiness 비트·검증 래퍼를 만들지 않는다. 미실행·실패는 완료로 쓰지 않으며 비활성 API의 빠른 응답은 활성 성능 근거가 아니다.
+5. **착륙 뒤 운영 관찰(미실행, 운영자 담당):** 실제 엔진·별도 UI·설치 후보·빠른 실패 복귀 바이너리 revision과 수리/활성화 commit 포함 관계, 운영 DB 입력 비트, 네 API·입력 저장/전달·답 대기·재시작 및 event 기록을 확인한다. source에 수리가 있어도 실행 바이너리에 포함되지 않을 수 있다. 자동 빌드는 head 전체를 담으므로 DB 비트만 내린 상태에서 자동 활성화 소스를 남겨 놓는 것은 rollback이 아니다. 코드 롤백과 DB 상태·runtime/후보 판본을 함께 확인하며 운영 자료를 삭제하지 않는다. 이 관찰은 후보 gate·fixture·사본 검증과 별개이고 그 성공으로 대체하지 않는다.
+
+근본 원인과 각 회귀 검사의 소유 위치는 [Task 범위 사람 입력 조회](../solutions/performance/task-scoped-human-input.md)에 있다.
+
 ## 7. 하지 않는 것
 
 토큰 값 읽기·출력, 브라우저 로그인 대행, 사용자 데이터·stash·worktree·DB·salvage 삭제, `main` 직접 push(엔진의 Task 병합·설계 commit non-force push만 예외), force push, `events` 수정, 같은 원인으로 `retry` 3회, 5절 밖의 코드 수정, 1절의 네 값 밖의 설정 변경.
