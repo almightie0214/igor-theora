@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -28,8 +29,9 @@ func TestTaskQuestionPost(t *testing.T) {
 			s, _ := advisorSpec(t, "question", response(call("submit_advice", string(raw))))
 			s.AdviceRequest.TaskNumber = 123
 			value.Display = "T-123 · Need: need\nReason: reason\nRecommendation: recommendation"
+			value.CallID = call("submit_advice", string(raw)).CallID
 			result, err := Run(t.Context(), s)
-			if err != nil || result.Advice == nil || *result.Advice != value {
+			if err != nil || result.Advice == nil || !reflect.DeepEqual(*result.Advice, value) {
 				t.Fatalf("human submission: %+v %v", result.Advice, err)
 			}
 		})

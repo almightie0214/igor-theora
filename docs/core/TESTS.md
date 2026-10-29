@@ -49,7 +49,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - Checkpoint — 요약은 이전 checkpoint의 활성 항목과 제거 기록을 함께 받아 지정 스키마의 전체 목록·증분만 돌려주고 변경 파일·명령·예산 등 기계 필드는 실행 기록에서 만들어 모델이 덮어쓰지 못하며 delta는 OutputSchema 유무로 식별한다. — DESIGN §7.5
 - ContinuedBudget — 이어 간 대화의 첫 응답과 모델 전환은 이전 입력을 다시 과금하지 않으며 새 창의 입력 적합성은 직전 실측으로 판정한다. — DESIGN §7.5·§7.6
 - DirectionNotices — implementer의 성공한 계획 경로 밖 쓰기·테스트 삭제에 run당 규칙별 한 번 알리고 범위 확장 결정을 안내하며 이를 finding이나 쓰기 거부로 취급하지 않는다. — DESIGN §7.8
-- RoleTools — RequestFrame에 고정한 노출 도구만 호출할 수 있고 Without은 파일 쓰기·delegate·ask_user·save_skill·save_tool·look·skill·MCP를 포함한 최종 목록에서 제외하며 고정 뒤 필드 변경으로 호출 권한을 늘릴 수 없다. arm 역할 계약은 프로젝트·Theora보다 우선하고 해당 역할이 없으면 일반 출처를 쓰며 계약 skills는 선택 루트에서 읽고 공용 및 작성자 후보와 합치며 잘못된 arm 계약은 시작 실패, 잘못된 skill은 생략하며 하네스·엔진 tool 안내를 바꾸지 않는다. advisor는 read_file·list_dir·search·read_output·submit_advice만 사용하며 잘못된 요청 id·판정 종류·빈 필수 값은 같은 자식에서 보완한다. reviewer·Maestro·designer·curator·retro·checker·librarian은 각 역할에 허용된 tool과 종료 동작만 사용할 수 있고 checker는 worktree 읽기·임시 경로 쓰기·정의 접두 명령만 실행하며 형식이 유효한 submit_check로 끝내며 librarian은 worktree 읽기와 human/을 제외한 docs/wiki/ 쓰기만 허용하고 run 없이 submit_wiki로 끝낸다. advisor를 제외한 Spec.Look이 있는 run만 path·url·evidence 중 하나로 이미지를 받아 tool 결과 뒤 user message로 한 번 전달한 뒤 이름으로 바꾸며 evidence로 같은 바이트를 다시 본다. — DESIGN §7.2·§7.3·§12
+- RoleTools — RequestFrame에 고정한 노출 도구만 호출할 수 있고 Without은 파일 쓰기·delegate·ask_user·save_skill·save_tool·look·skill·MCP를 포함한 최종 목록에서 제외하며 고정 뒤 필드 변경으로 호출 권한을 늘릴 수 없다. arm 역할 계약은 프로젝트·Theora보다 우선하고 해당 역할이 없으면 일반 출처를 쓰며 계약 skills는 선택 루트에서 읽고 공용 및 작성자 후보와 합치며 잘못된 arm 계약은 시작 실패, 잘못된 skill은 생략하며 하네스·엔진 tool 안내를 바꾸지 않는다. advisor는 read_file·list_dir·search·read_output·submit_advice만 사용하며 잘못된 요청 id·판정 종류·빈 필수 값은 같은 자식에서 보완한다. failure 요청은 continue/split/기존 human만 받고 실제 제출 call_id를 고정하며 위조 call_id/display·잘못된 분할 형식과 통합 의무 누락은 같은 자식에서 보완한다. reviewer·Maestro·designer·curator·retro·checker·librarian은 각 역할에 허용된 tool과 종료 동작만 사용할 수 있고 checker는 worktree 읽기·임시 경로 쓰기·정의 접두 명령만 실행하며 형식이 유효한 submit_check로 끝내며 librarian은 worktree 읽기와 human/을 제외한 docs/wiki/ 쓰기만 허용하고 run 없이 submit_wiki로 끝낸다. advisor를 제외한 Spec.Look이 있는 run만 path·url·evidence 중 하나로 이미지를 받아 tool 결과 뒤 user message로 한 번 전달한 뒤 이름으로 바꾸며 evidence로 같은 바이트를 다시 본다. — DESIGN §7.2·§7.3·§12
 - WikiSubmit — 위키 변경 검사는 변경 경로의 일반 Markdown·human/ 보호·description·이름 유일성·링크·삭제 참조·목차 존재와 크기를 지키며 그대로인 사람 파일의 불량 형식과 human/index.md는 구축·목차 갱신을 막지 않고, 정리 목록은 사서 페이지의 중복 이름(사람 페이지와 겹침 포함)과 끊긴 링크를 찾는다. — DESIGN §12.11
 - DesignerReply — 설계 답변은 유효한 결정 카드·초안 행동만 내고 리뷰 요청과 등록 요청을 구별하고 카드 답은 리뷰만 요청할 수 있으며 사용자 선택을 등록 권한으로 오해하지 않는다. — DESIGN §12·§20.5
 - DesignStream — 설계 응답 preview는 유효한 답변 텍스트와 생각 요약만 제한 크기로 전달하고 실패한 HTTP 시도의 조각을 다음 시도에 남기지 않는다. — DESIGN §7.2·§20.8·§8.2
@@ -96,6 +96,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - BundledContracts — 기본 역할·하네스는 링크 주입된 절대 루트(공백 포함)를 우선하며 빈 주입값은 컴파일 파일 경로 탐색을 유지하고, 내장 파일이 모두 읽히는 완전한 소스 checkout만 같은 출처로 쓴다. 주입 루트 삭제·빈 트리·agent 누락·designer tool 누락·완전한 트리를 가리키는 상대 주입값은 홈 `contracts/<digest 12자>/`에 바이트 그대로 게시한 내장 계약을 쓴다. 같은 판본의 재호출과 미리 게시된 완전한 폴더는 다시 쓰지 않으며, 부재를 함께 본 동시 게시도 완전한 같은 폴더를 반환하고 임시 폴더를 남기지 않는다. 홈 쓰기 실패는 오류와 빈 기본 하네스다. — DESIGN §11.1·§12.1
 
 ## core/engine
+
+- AttemptAdvice — 종료 소모 실패의 실제 source(특히 capture)를 읽기 전용 검토자 자식과 실제 제출 call_id의 한 결정에 연결하고 Markdown 완결·재처리·취소 합류·검토 사용량을 유지하며 비소모·유효 continuation은 요청하지 않는다. 준비 API는 Task 전이·모델 회전·분할을 활성화하지 않는다 — DESIGN §4.4·§5.3–5.4·§7.3·§7.7
 
 - StoredQuestionReader — implement·merge 저장 질문 marker의 열린/기답은 준비 판본에서도 같은 attempt·round·worktree의 구현 요청에 한 번 전달하고 한도 승인·retry 판독을 유지한다. merge 답 소비의 round 2 첫 요청 저장 전·후 반복 중단도 같은 실행과 단일 답 전달로 복원한다. — DESIGN §4.7·§5.3
 
@@ -251,6 +253,8 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - LessonsFormat — 교훈 digest 형식 검사는 fixture의 유형별 When·Don't·Fix와 합친 id의 유일성을 검사하고 잘못된 입력을 거부하며 저장소의 운영 digest는 검사하지 않는다. — DESIGN §12.7
 
 ## core/store
+
+- AttemptAdvice — 종료 소모 실패 원천과 선택을 실제 자식/호출의 결정으로 원자 기록하고 재처리·거부·human 게시·검토 사용량을 보존한다. 새 human 확정은 자식 시작 뒤 정의·세대·선택·attempt 변경을 정본-only/표시 writer 모두에서 거부하되 확정 이력은 다음 attempt 뒤에도 같은 D seq로 재연결한다 — DESIGN §4.4·§5.3–5.4
 
 - StoredQuestionReader — 후속 저장 질문 표현의 목록·답 연결·구 writer·재Open은 기존 상태·선택을 보존하며 같은 원자 입력 경계를 쓴다. — DESIGN §5.3
 

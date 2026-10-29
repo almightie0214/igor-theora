@@ -117,7 +117,7 @@ capture·gate·review, 병합 잠금·병합 tree gate와 그 실패 뒤 수정 
 
 commit 전 cached diff의 삭제되지 않은 모든 파일에서 충돌 표식의 세 줄 짝을 검사한다. `MERGE_HEAD`가 있으면 status가 비어 있어도 부모 둘인 commit을 만든다. 표식이 남으면 commit하지 않고 충돌 round를 연다 (§4.8).
 
-commit 직후 main head가 base와 다르면 먼저 `capture_sync{from,to,candidate}` note를 쓰고 그 head를 Task worktree에 병합한다. 깨끗하면 result의 `synced{base,candidate}`로 base·candidate를 바꾸어 최종 tree를 gate·review한다. 충돌이면 표식을 남기고 capture를 `merge_conflict`와 `continue.kind: conflict`로 닫아 round+1 implement로 간다. 비교 attempt는 head가 고정이므로 sync하지 않는다. 무변경 병합 tree round는 §4.8처럼 sync를 merge에 맡긴다.
+commit 직후 main head가 base와 다르면 먼저 `capture_sync{from,to,candidate}` note를 쓰고 그 head를 Task worktree에 병합한다. 깨끗하면 result의 `synced{base,candidate}`로 base·candidate를 바꾸어 최종 tree를 gate·review한다. 충돌이면 표식을 남기고 capture를 `merge_conflict`와 `continue.kind: conflict`로 닫아 round+1 implement로 간다. 비교 attempt는 head가 고정이므로 sync하지 않는다. 무변경 병합 tree round는 §4.8처럼 sync를 merge에 맡긴다. 실패 판단의 source는 실제 종료한 capture run이다. `empty_candidate`·`internal_error`·충돌 round 상한의 `merge_conflict`를 성공한 직전 implement로 대체하지 않는다.
 
 구현 위치: `core/engine/stages.go`의 `captureCandidate`, `capture_sync.go`, `conflict_markers.go`, `core/gitops/changes.go`.
 
@@ -185,7 +185,8 @@ Goal의 마지막 미완료 Task라면 성공 merge 결과 저장 뒤 done 전�
 
 run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `conflict_unresolved`, `merged_gate_failed`, `merge_raced`, `budget_exhausted`, `line_budget`, `compaction_failed`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `needs_input`, `interrupted`, `internal_error`다 (`core/graph/model.go`). `internal_error` result에는 원인 `error`를 2,000자까지 남기고 Task stage 실패를 WARN `stage failed`로 기록한다.
 
-- `interrupted`·provider 장애·질문·`conflict_unresolved`는 attempt를 소모하지 않는다. continuation이 있는 충돌·병합 tree 실패도 Task 전이 없이 같은 attempt의 round를 연다. 나머지는 소모하되 아래 예산 대기는 예외다.
+- `interrupted`·provider 장애·질문·`conflict_unresolved`는 attempt를 소모하지 않는다. graph의 공통 `ConsumesAttempt`가 소모 분류를 소유하며 구현 한도 대기와 코드 예산 대기는 제외한다. 유효한 continuation의 충돌·병합 tree 실패와 남은 보통 fix round도 Task 전이 없이 같은 attempt를 잇는다. continuation 키의 존재만으로 소모 실패를 숨기지 않으며 원문 결과의 구조·연결 gate를 기존 재진입 검증으로 확인한다.
+- 실패 판단은 준비 API로만 제공하며 소모 실패의 자동 생산·정책 전환은 활성화하지 않는다. 현재 Task 실행의 종료한 주 실행 source와 공통 소모 분류·유효 continuation 판정을 함께 확인하고 `failure` 요청을 events에 멱등 기록한다. 주 실행 자격에 stage 허용 목록을 쓰지 않으며 다른 Task/attempt·보조 자식·성공/미종료 source와 게시 불명확 상태는 거부하거나 기존 비소모 경로로 둔다. 기존 attempt job 문맥이 읽기 전용 검토자 자식의 취소·합류를 소유하고 실패 기록용 30초 문맥으로 모델을 기다리지 않는다. continue/split/기존 human 선택은 실제 제출 자식과 call_id의 결정으로 확정하며 Markdown 완결 뒤에만 성공을 반환한다. 여기서 Task 전이·분할·모델 회전은 적용하지 않는다. 일반 결정·질문의 부모 검증은 유지한다.
 - `provider_unavailable`: ready로 돌아가고 새 run admission은 `provider_backoff` 동안 멈춘다. 연속 발생마다 2배, 최대값과 초기값은 §11이며 성공한 completed 응답은 초기화한다. 진행 중인 다른 attempt는 계속한다.
 - `provider_rejected`: 로그인·자격 수정 안내 뒤 auth 파일 변경을 확인할 때까지 새 run admission을 멈춘다. `ErrProviderRejected`와 `context_length_exceeded`가 아닌 failed 응답이 auth pause 대상이다. 과부하·서버 장애·모델 미지원은 unavailable 쪽이며 인증 pause로 바꾸지 않는다. provider별 분류·계정·모델 사슬은 §8을 참고한다.
 - provider 실패 run의 `fail`도 worktree·브랜치·출력을 지우지 않고 salvage를 남긴다. 실패 run은 이력에 남는다. backoff·auth pause는 메모리 상태라 엔진 재시작 시 초기화한다. `canStart`가 풀린 뒤 §4.7로 같은 attempt·round를 잇는다.

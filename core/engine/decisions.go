@@ -97,7 +97,7 @@ func decisionRegular(path string) error {
 func renderDecisions(items []store.Decision) string {
 	var b strings.Builder
 	for _, d := range items {
-		author := "parent"
+		author := "author"
 		if d.Lane {
 			author = "lane"
 		}

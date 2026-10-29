@@ -142,6 +142,11 @@ func checkNextCoversTransitionTable(t *testing.T) {
 		{"start", Task{Status: ReadyStatus}, Event{Kind: AttemptStarted}, Transition{From: ReadyStatus, To: Running, Attempt: 1}},
 		{"merge", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptMerged, Commit: "abc"}, Transition{From: Running, To: Done, Attempt: 1, MergedCommit: "abc"}},
 		{"failure", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: GateFailed, MaxAttempts: 3}, Transition{From: Running, To: ReadyStatus, Attempt: 2, Failure: GateFailed}},
+		{"empty candidate", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: EmptyCandidate, MaxAttempts: 3}, Transition{From: Running, To: ReadyStatus, Attempt: 2, Failure: EmptyCandidate}},
+		{"internal failure", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: InternalError, MaxAttempts: 3}, Transition{From: Running, To: ReadyStatus, Attempt: 2, Failure: InternalError}},
+		{"conflict exhausted", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: MergeConflict, MaxAttempts: 3}, Transition{From: Running, To: Blocked, Attempt: 3, Failure: MergeConflict, Reason: "merge_conflict"}},
+		{"budget wait", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: BudgetExhausted, LimitReached: true, MaxAttempts: 3}, Transition{From: Running, To: Blocked, Attempt: 1, Failure: BudgetExhausted, Reason: "budget_exhausted: "}},
+		{"context budget", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: BudgetExhausted, MaxAttempts: 3}, Transition{From: Running, To: ReadyStatus, Attempt: 2, Failure: BudgetExhausted}},
 		{"exhausted", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: GateFailed, MaxAttempts: 3}, Transition{From: Running, To: Blocked, Attempt: 3, Failure: GateFailed, Reason: "gate_failed"}},
 		{"reset", Task{Status: Running, Attempt: 2}, Event{Kind: Reset}, Transition{From: Running, To: ReadyStatus, Attempt: 2, Failure: Interrupted}},
 		{"question", Task{Status: Running, Attempt: 2}, Event{Kind: AttemptFailed, Failure: NeedsInput, Question: "which?", MaxAttempts: 3}, Transition{From: Running, To: Blocked, Attempt: 2, Failure: NeedsInput, Reason: "needs_input: which?"}},
@@ -158,6 +163,12 @@ func checkNextCoversTransitionTable(t *testing.T) {
 			}
 			if !reflect.DeepEqual(before, tc.task) {
 				t.Fatal("Next mutated task")
+			}
+			if tc.event.Kind == AttemptFailed {
+				want := got.Attempt > before.Attempt || got.Reason == string(tc.event.Failure)
+				if ConsumesAttempt(tc.event.Failure, tc.event.LimitReached) != want {
+					t.Fatal("shared consumption differs from transition", tc.event)
+				}
 			}
 		})
 	}
