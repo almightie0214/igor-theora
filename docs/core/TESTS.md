@@ -97,6 +97,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/engine
 
+- StoredQuestionReader — 저장 질문 marker의 답은 준비 판본에서도 같은 attempt·round·worktree로 한 번 전달하고 한도 승인·retry 판독을 유지한다. — DESIGN §4.7·§5.3
+
 - TaskQuestionPost — UI 없이 검토자의 검증된 사람 질문을 Task 대화에 게시하고 정상 사용자 입력을 보호된 provider 요청·PC 판정에 전달하며 설정 실패·재시작에는 정본 질문과 기존 미답의 신원·시각·원문을 유지한다. 초기 설정을 읽는 중 취소도 게시 없이 자식을 종료한다. 보충 조회 뒤 별도 writer의 답·Retry·닫힘은 재게시나 초기화 실패 없이 완결하고, 요청 뒤 언어 변경은 제출 때 적용하되 검증 뒤·저장 뒤 언어 변경은 고정 본문을 바꾸지 않는다. — DESIGN §5.3·§7.3·§20.1–§20.2
 
 - ChatStandby — 초기화 뒤 관리 순회가 진행 중이어도 저장된 새 채팅 입력의 실제 provider 요청·완료·정지가 독립 wake로 진행하고 중복 wake는 같은 턴을 중복 실행하지 않으며, Task 슬롯 없음·필수 Task 역할 미설정·타 provider 대기에도 입력 모델로 시작하고 엔진 취소는 채팅 루프·job을 합류한 뒤 반환하며 채팅 dispatch 실패는 취소로 숨기지 않는다. 일반 입력과 결정 답은 unavailable·계정 소진·rejected·반복 불완전 응답 뒤 미완료 입력을 보존하고 완료·중복 wake나 다른 대화의 성공으로 재실행하지 않으며, 자기 backoff 만료 또는 해당 모델의 자격 변경 뒤 같은 턴을 이어 간다. — DESIGN §4.5·§8.6·§15.2·§15.3·§20.3
@@ -249,6 +251,8 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - LessonsFormat — 교훈 digest 형식 검사는 fixture의 유형별 When·Don't·Fix와 합친 id의 유일성을 검사하고 잘못된 입력을 거부하며 저장소의 운영 digest는 검사하지 않는다. — DESIGN §12.7
 
 ## core/store
+
+- StoredQuestionReader — 후속 저장 질문 표현의 목록·답 연결·구 writer·재Open은 기존 상태·선택을 보존하며 같은 원자 입력 경계를 쓴다. — DESIGN §5.3
 
 - TaskQuestionPost — 사람 결과·정본 질문·Task 대화 표시는 원자 저장되고 재처리·누락 연결은 멱등이며 취소·낡은 실행·다른 결과는 새 게시를 만들지 않는다. 같은 실행의 중단 원천은 활성 루트 구현에서 신원을 유지해 확정하고, 이미 답한/폐기된/종료된 질문의 누락 표시는 다시 만들지 않으며 보충 writer는 정상 생략과 본문 충돌·실제 DB 오류를 구별한다. — DESIGN §5.3·§20.1
 

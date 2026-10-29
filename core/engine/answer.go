@@ -156,6 +156,7 @@ func (e *Engine) hasOperatorAnswer(ctx context.Context, runID int64) (bool, erro
 	if err != nil {
 		return false, err
 	}
+	stored := storedQuestionEvents(events)
 	for _, event := range events {
 		if event.Kind != "note" {
 			continue
@@ -164,11 +165,26 @@ func (e *Engine) hasOperatorAnswer(ctx context.Context, runID int64) (bool, erro
 			Operator *agent.OperatorAnswer    `json:"operator_answer"`
 			Grant    *struct{ Reason string } `json:"budget_grant"`
 		}
-		if json.Unmarshal([]byte(event.Payload), &note) == nil && (note.Grant != nil || note.Operator != nil && strings.TrimSpace(note.Operator.Answer) != "") {
+		if json.Unmarshal([]byte(event.Payload), &note) == nil && (note.Grant != nil || !stored && note.Operator != nil && strings.TrimSpace(note.Operator.Answer) != "") {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+// A stored question marker means the reply belongs to the Task input queue,
+// not the former operator-answer continuation. Budget and retry notes keep
+// their independent meaning even on the same run.
+func storedQuestionEvents(events []store.Event) bool {
+	for _, event := range events {
+		var note struct {
+			Stored bool `json:"stored_question"`
+		}
+		if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Stored {
+			return true
+		}
+	}
+	return false
 }
 
 func applyOperator(a *attemptState, sourceID int64) {

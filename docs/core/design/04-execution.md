@@ -240,6 +240,8 @@ reset과 이후 tick은 완료된 Task의 미소비 개발 보조물 게시 요�
 
 ### 4.7 이어 가기·재진입·worktree 이어받기
 
+저장 질문 marker가 있는 needs_input run의 답은 공통 Task 입력으로 읽는다. paused/answer_wait의 미소비 연결 답은 기존 선행·선택·슬롯·touches 판정과 paused 재시작을 통과하여 attempt·round·worktree를 잇는다. 원문 operator_answer를 packet이나 질문 전용 feedback에 다시 넣지 않되 marker 없는 종료형 질문과 한도 승인·retry는 기존 의미를 유지한다. 초기화가 기존 질문을 marker나 paused로 바꾸지는 않는다 (§5.3).
+
 #### 같은 attempt의 복원
 
 별도 attempt checkpoint를 저장하지 않는다. 현재 attempt의 runs·events·worktree를 읽고 Maestro run은 attempt stage 순서에서 제외한다. done 비교 Task의 grade는 attempt 재진입 대상이 아니다. reset은 열린 grade를 interrupted로 닫고 전용 worktree를 정리하며, 성공 기록이 없으면 별도 대기열에서 다시 시작한다. base·candidate·고정 manifest·round·submit·gate 출력·findings·dispositions·질문·답을 복원한다. `continue`, `synced`, `head_sync`도 적용하며 `after_abort`의 base·candidate는 같은 run의 continue보다 우선한다. merge의 continuation은 그 안의 gate 기록을 검사한 뒤 적용한다.
