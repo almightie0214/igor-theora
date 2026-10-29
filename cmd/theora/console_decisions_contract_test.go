@@ -1,0 +1,478 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+type decisionReadIDs struct {
+	current, other, broken string
+}
+
+func TestConsoleDecisionRead(t *testing.T) {
+	home := projectHome(t)
+	a, sa := projectStore(t)
+	b, sb := projectStore(t)
+	bad := decisionReadSchemaProject(t)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}, {Path: bad}})
+	left := decisionReadSeed(t, sa, a, "alpha boundary")
+	right := decisionReadSeed(t, sb, b, "beta boundary")
+	if left.Seq != right.Seq {
+		t.Fatalf("same setup produced different decision numbers: %d %d", left.Seq, right.Seq)
+	}
+	ids := decisionReadSources(t, a)
+	ln, hit := decisionReadEngine(t)
+	defer ln.Close()
+	h := uiHandler(sa, a, "127.0.0.1:1234", ln.Addr().String())
+	seq := strconv.FormatInt(left.Seq, 10)
+	beforeA, beforeB := decisionSourceText(t, a), decisionSourceText(t, b)
+	beforeBad := decisionSchemaNames(t, bad)
+	decisionReadUnchanged(t, h, sa, a, ids.current, seq)
+	decisionReadUnchanged(t, h, sb, b, ids.other, seq)
+	decisionReadIdentity(t, h, ids, seq)
+	decisionReadRejects(t, h, ids, seq)
+	decisionReadEngineQuiet(t, hit)
+	if decisionSourceText(t, a) != beforeA || decisionSourceText(t, b) != beforeB {
+		t.Fatal("decision read changed source rows or task state")
+	}
+	decisionReadOtherEvent(t, h, sa, a, ids.current)
+	decisionReadBroken(t, h, sa, a, ids.current)
+	decisionReadSchema(t, h, ids.broken, beforeBad, bad)
+	decisionReadEngineQuiet(t, hit)
+}
+
+func decisionReadSeed(t *testing.T, s *store.Store, project, situation string) store.Decision {
+	ref := seedTask(t, s)
+	run := seedRun(t, s, "implement", 1)
+	at := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	d, err := s.RecordDecision(context.Background(), store.Decision{
+		RunID: run, Goal: ref.GoalID, Task: ref.ID, Attempt: 1, Round: 1, CallID: "call",
+		Situation: situation, Choice: "picked", Reason: "because https://evil.example/design/9",
+		Paths: []string{"cmd/theora/console_decisions.go"},
+	}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	designOK(t, s.ActivateTaskInputs(t.Context()))
+	question := consoleHumanQuestion(t, s, ref)
+	chat, turn, err := s.PutTaskQuestion(t.Context(), ref, question, "", "sandbox", "kept question", at)
+	designOK(t, err)
+	open, err := s.HumanQuestions(t.Context(), ref)
+	designOK(t, err)
+	if len(open) != 1 || open[0].Seq != question || open[0].Display != "kept question" {
+		t.Fatal("fixture must have a current unanswered human question", open)
+	}
+	room, turns, err := s.DesignChat(t.Context(), chat)
+	designOK(t, err)
+	if room.TaskGoalID != ref.GoalID || room.TaskID != ref.ID || len(turns) != 1 {
+		t.Fatal("fixture must have a task-linked room and question turn", room, turns)
+	}
+	if turns[0].ID != turn || turns[0].TaskQuestionSeq != question || !turns[0].Unread || turns[0].Answer != "kept question" {
+		t.Fatal("fixture must have an unread question display", turns)
+	}
+	decisionReadInput(t, project)
+	return d
+}
+
+func decisionReadUnchanged(t *testing.T, h http.Handler, s *store.Store, project, id, seq string) {
+	ref := graph.TaskRef{GoalID: "g", ID: "t"}
+	for _, path := range []string{"/api/decisions", "/api/decision/" + seq} {
+		before := decisionSourceText(t, project)
+		questions, err := s.HumanQuestions(t.Context(), ref)
+		designOK(t, err)
+		if len(questions) != 1 {
+			t.Fatal("missing unanswered question before GET", path, questions)
+		}
+		decisionReadOK(t, h, path+"?project="+url.QueryEscape(id))
+		after, err := s.HumanQuestions(t.Context(), ref)
+		designOK(t, err)
+		compareEqual(t, after, questions)
+		if decisionSourceText(t, project) != before {
+			t.Fatal("GET changed source, answer links, task or unread turn", path)
+		}
+	}
+}
+
+func decisionReadInput(t *testing.T, project string) {
+	db, err := sql.Open("sqlite", filepath.Join(project, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at) VALUES('g','t','tell','keep-me','2026-03-01T00:00:00Z')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func decisionReadSchemaProject(t *testing.T) string {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".theora", "data", "core.sqlite3")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE goals(id TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func decisionReadSources(t *testing.T, project string) decisionReadIDs {
+	var ids decisionReadIDs
+	for _, source := range consoleProjectSources(project).Sources {
+		switch {
+		case source.Current:
+			ids.current = source.ID
+		case strings.Contains(source.Error, store.ErrReadSchemaUnsupported.Error()):
+			ids.broken = source.ID
+		case source.Error == "":
+			ids.other = source.ID
+		default:
+			t.Fatal(source.Error)
+		}
+	}
+	if ids.current == "" || ids.other == "" || ids.broken == "" || ids.current == ids.other {
+		t.Fatalf("%+v", ids)
+	}
+	return ids
+}
+
+func decisionReadEngine(t *testing.T) (net.Listener, <-chan struct{}) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hit := make(chan struct{}, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err == nil {
+			conn.Close()
+			hit <- struct{}{}
+		}
+	}()
+	return ln, hit
+}
+
+func decisionReadEngineQuiet(t *testing.T, hit <-chan struct{}) {
+	select {
+	case <-hit:
+		t.Fatal("decision read contacted the engine")
+	default:
+	}
+}
+
+func decisionReadIdentity(t *testing.T, h http.Handler, ids decisionReadIDs, seq string) {
+	startup := decisionReadOK(t, h, "/api/decisions")
+	other := decisionReadOK(t, h, "/api/decisions?project="+url.QueryEscape(ids.other))
+	if startup["project"] != ids.current || other["project"] != ids.other || startup["page"] != float64(1) || startup["total"] != float64(1) {
+		t.Fatal(startup["project"], other["project"], startup["page"], startup["total"])
+	}
+	if decisionReadRow(t, other)["situation"] != "beta boundary" || strings.Contains(string(mustJSON(t, startup)), "beta boundary") || strings.Contains(string(mustJSON(t, other)), "alpha boundary") {
+		t.Fatal("decision list crossed project sources", startup, other)
+	}
+	left := decisionReadRow(t, startup)
+	detail := decisionReadOK(t, h, "/api/decision/"+seq+"?project="+url.QueryEscape(ids.current))
+	decisionReadSame(t, left, detail, ids.current, "alpha boundary")
+	rightDetail := decisionReadOK(t, h, "/api/decision/"+seq+"?project="+url.QueryEscape(ids.other))
+	if rightDetail["situation"] != "beta boundary" || rightDetail["project"] != ids.other {
+		t.Fatal(rightDetail)
+	}
+	decisionReadFilters(t, h, ids)
+	task := decisionReadOK(t, h, "/api/task/g/t")
+	if _, ok := task["decisions"]; ok {
+		t.Fatal("task detail embedded decisions", task)
+	}
+	if _, ok := task["advice"]; ok {
+		t.Fatal("task detail embedded advice", task)
+	}
+}
+
+func decisionReadSame(t *testing.T, row, detail map[string]any, project, situation string) {
+	for _, key := range []string{"seq", "goal", "task", "goal_title", "task_title", "situation", "choice", "verdict", "at"} {
+		if row[key] != detail[key] {
+			t.Fatalf("%s list %v detail %v", key, row[key], detail[key])
+		}
+	}
+	if detail["project"] != project || row["situation"] != situation || row["goal"] != "g" || row["task"] != "t" {
+		t.Fatal(detail, row)
+	}
+	decisionReadShape(t, row, detail)
+}
+
+func decisionReadShape(t *testing.T, row, detail map[string]any) {
+	if _, ok := row["seq"].(string); !ok {
+		t.Fatal("seq is not a decimal string", row["seq"])
+	}
+	for _, key := range []string{"reason", "advice", "paths", "run_id", "response_status"} {
+		if _, ok := row[key]; ok {
+			t.Fatal("list included detail", key, row)
+		}
+	}
+	if detail["response_status"] != "unrecorded" || detail["question_status"] != "unlinked" || detail["attempt"] != float64(1) {
+		t.Fatal(detail)
+	}
+	reason, _ := detail["reason"].(string)
+	if _, ok := detail["run_id"].(string); !ok || !strings.Contains(reason, "https://evil.example/design/9") || strings.Contains(string(mustJSON(t, detail)), "/design/9?source=") || detail["href"] != nil {
+		t.Fatal("model URL became an internal link", detail)
+	}
+}
+
+func decisionReadFilters(t *testing.T, h http.Handler, ids decisionReadIDs) {
+	matched := decisionReadOK(t, h, "/api/decisions?"+url.Values{"goal": {"g"}, "task": {"t"}, "verdict": {"unrecorded"}, "q": {"alpha boundary"}}.Encode())
+	if matched["total"] != float64(1) || matched["page"] != float64(1) || !decisionReadOptions(t, matched, "g") {
+		t.Fatal(matched)
+	}
+	for _, path := range []string{
+		"/api/decisions?q=beta",
+		"/api/decisions?" + url.Values{"q": {"%"}}.Encode(),
+		"/api/decisions?goal=absent",
+		"/api/decisions?page=2",
+		"/api/decisions?project=" + url.QueryEscape(ids.other) + "&verdict=ok",
+	} {
+		page := decisionReadOK(t, h, path)
+		rows, _ := page["rows"].([]any)
+		if page["project"] == "" || len(rows) != 0 || strings.Contains(string(mustJSON(t, page)), "alpha boundary") {
+			t.Fatal(path, page)
+		}
+	}
+	beyond := decisionReadOK(t, h, "/api/decisions?page=2")
+	if beyond["total"] != float64(1) || beyond["page"] != float64(2) {
+		t.Fatal(beyond)
+	}
+}
+
+func decisionReadOptions(t *testing.T, page map[string]any, goal string) bool {
+	options, ok := page["goal_options"].([]any)
+	return ok && len(options) == 1 && options[0] == goal
+}
+
+func decisionReadRejects(t *testing.T, h http.Handler, ids decisionReadIDs, seq string) {
+	for _, path := range []string{
+		"/api/decisions?project=unknown",
+		"/api/decisions?project=" + ids.other + "&project=" + ids.other,
+		"/api/decisions?sort=seq",
+		"/api/decisions?task=t",
+		"/api/decisions?goal=Goal",
+		"/api/decisions?verdict=human",
+		"/api/decisions?page=0",
+		"/api/decisions?page=01",
+		"/api/decisions?page=%ZZ",
+		"/api/decisions?page=1;q=a",
+		"/api/decisions?project=" + url.QueryEscape(filepath.Join(t.TempDir(), "core.sqlite3")),
+		"/api/decisions?project=startup",
+		"/api/decision/" + seq + "?q=extra",
+		"/api/decision/" + seq + "?project=" + ids.other + "&project=" + ids.other,
+		"/api/decision/" + seq + "?project=%ZZ",
+	} {
+		out := decisionRequest(h, http.MethodGet, path, "localhost:1234", nil)
+		if out.Code != 400 || strings.Contains(out.Body.String(), `"rows"`) {
+			t.Fatalf("%s: %d %s", path, out.Code, out.Body)
+		}
+	}
+	decisionReadBoundary(t, h, seq)
+	missing := decisionRequest(h, http.MethodGet, "/api/decision/999999", "localhost:1234", nil)
+	if missing.Code != 404 || strings.Contains(missing.Body.String(), "alpha") {
+		t.Fatal(missing.Code, missing.Body)
+	}
+	padded := decisionRequest(h, http.MethodGet, "/api/decision/0"+seq, "localhost:1234", nil)
+	if padded.Code != 404 || strings.Contains(padded.Body.String(), "alpha boundary") {
+		t.Fatal("noncanonical seq returned a decision", padded.Code, padded.Body)
+	}
+}
+
+func decisionReadBoundary(t *testing.T, h http.Handler, seq string) {
+	host := decisionRequest(h, http.MethodGet, "/api/decisions", "evil.example", nil)
+	funnel := decisionRequest(h, http.MethodGet, "/api/decisions", "localhost:1234", map[string]string{"Tailscale-Funnel-Request": "1"})
+	site := decisionRequest(h, http.MethodGet, "/api/decision/"+seq, "localhost:1234", map[string]string{"Sec-Fetch-Site": "cross-site"})
+	if host.Code != 403 || funnel.Code != 403 || site.Code != 403 {
+		t.Fatal(host.Code, funnel.Code, site.Code, host.Body, funnel.Body, site.Body)
+	}
+	if strings.Contains(host.Body.String()+funnel.Body.String()+site.Body.String(), "alpha boundary") {
+		t.Fatal("rejected request returned decision text")
+	}
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
+		for _, path := range []string{"/api/decisions", "/api/decision/" + seq} {
+			out := decisionRequest(h, method, path, "localhost:1234", nil)
+			if out.Code != http.StatusMethodNotAllowed || out.Header().Get("Allow") != http.MethodGet {
+				t.Fatalf("%s %s: %d %s", method, path, out.Code, out.Header().Get("Allow"))
+			}
+		}
+	}
+}
+
+func decisionReadOtherEvent(t *testing.T, h http.Handler, s *store.Store, project, id string) {
+	run := seedRun(t, s, "implement", 2)
+	if err := s.AppendEvent(context.Background(), run, "note", `{"ordinary":"not-a-decision"}`, time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	seq := decisionReadMaxSeq(t, project)
+	before := decisionSourceText(t, project)
+	out := decisionRequest(h, http.MethodGet, "/api/decision/"+strconv.FormatInt(seq, 10)+"?project="+url.QueryEscape(id), "localhost:1234", nil)
+	if out.Code != 404 || strings.Contains(out.Body.String(), "not-a-decision") || strings.Contains(out.Body.String(), `"situation"`) {
+		t.Fatal(out.Code, out.Body)
+	}
+	if decisionSourceText(t, project) != before {
+		t.Fatal("missing decision read changed source rows")
+	}
+}
+
+func decisionReadBroken(t *testing.T, h http.Handler, s *store.Store, project, id string) {
+	run := seedRun(t, s, "implement", 3)
+	if err := s.AppendEvent(context.Background(), run, "note", `{"decision":[]}`, time.Date(2026, 3, 3, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	before := decisionSourceText(t, project)
+	out := decisionRequest(h, http.MethodGet, "/api/decisions?project="+url.QueryEscape(id), "localhost:1234", nil)
+	if out.Code == 200 || strings.Contains(out.Body.String(), `"rows"`) {
+		t.Fatal("broken decision became an empty or successful list", out.Code, out.Body)
+	}
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodGet, "http://localhost:1234/api/decisions?project="+url.QueryEscape(id), nil).WithContext(cancelled)
+	stopped := httptest.NewRecorder()
+	h.ServeHTTP(stopped, req)
+	if stopped.Code == 200 || strings.Contains(stopped.Body.String(), `"rows"`) {
+		t.Fatal("cancelled read returned a list", stopped.Code, stopped.Body)
+	}
+	if decisionSourceText(t, project) != before {
+		t.Fatal("failed decision read changed source rows")
+	}
+}
+
+func decisionReadSchema(t *testing.T, h http.Handler, id, before, project string) {
+	out := decisionRequest(h, http.MethodGet, "/api/decisions?project="+url.QueryEscape(id), "localhost:1234", nil)
+	if out.Code == 200 || strings.Contains(out.Body.String(), `"rows"`) || !strings.Contains(out.Body.String(), store.ErrReadSchemaUnsupported.Error()) {
+		t.Fatal(out.Code, out.Body)
+	}
+	if decisionSchemaNames(t, project) != before {
+		t.Fatal("unsupported schema was migrated", decisionSchemaNames(t, project))
+	}
+}
+
+func decisionReadOK(t *testing.T, h http.Handler, path string) map[string]any {
+	out := decisionRequest(h, http.MethodGet, path, "localhost:1234", nil)
+	if out.Code != 200 || out.Header().Get("Cache-Control") != "no-store" || !strings.Contains(out.Header().Get("Content-Type"), "application/json") {
+		t.Fatalf("%s: %d %q %s", path, out.Code, out.Header().Get("Content-Type"), out.Body)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(out.Body.Bytes(), &body); err != nil {
+		t.Fatal(path, err, out.Body)
+	}
+	return body
+}
+
+func decisionReadRow(t *testing.T, page map[string]any) map[string]any {
+	rows, ok := page["rows"].([]any)
+	if !ok || len(rows) != 1 {
+		t.Fatal(page)
+	}
+	row, ok := rows[0].(map[string]any)
+	if !ok {
+		t.Fatal(rows[0])
+	}
+	return row
+}
+
+func decisionRequest(h http.Handler, method, path, host string, header map[string]string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, "http://"+host+path, nil)
+	req.Host = host
+	for key, value := range header {
+		req.Header.Set(key, value)
+	}
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, req)
+	return out
+}
+
+func decisionSourceText(t *testing.T, project string) string {
+	return decisionSQL(t, project, []string{
+		`SELECT * FROM events ORDER BY seq`,
+		`SELECT * FROM tasks ORDER BY goal_id,id`,
+		`SELECT * FROM task_inputs ORDER BY id`,
+		`SELECT * FROM design_chats ORDER BY id`,
+		`SELECT * FROM design_turns ORDER BY id`,
+		`SELECT * FROM runs ORDER BY id`,
+	})
+}
+
+func decisionSchemaNames(t *testing.T, project string) string {
+	return decisionSQL(t, project, []string{`SELECT type,name,COALESCE(sql,'') FROM sqlite_master ORDER BY type,name`})
+}
+
+func decisionSQL(t *testing.T, project string, queries []string) string {
+	db, err := sql.Open("sqlite", filepath.Join(project, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var b strings.Builder
+	for _, query := range queries {
+		rows, err := db.Query(query)
+		if err != nil {
+			t.Fatal(query, err)
+		}
+		b.WriteString(decisionSQLRows(t, rows))
+		rows.Close()
+	}
+	return b.String()
+}
+
+func decisionSQLRows(t *testing.T, rows *sql.Rows) string {
+	columns, err := rows.Columns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	for rows.Next() {
+		values, pointers := make([]any, len(columns)), make([]any, len(columns))
+		for i := range values {
+			pointers[i] = &values[i]
+		}
+		if err := rows.Scan(pointers...); err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := json.Marshal(values)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Write(encoded)
+		b.WriteByte('\n')
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+func decisionReadMaxSeq(t *testing.T, project string) int64 {
+	db, err := sql.Open("sqlite", filepath.Join(project, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var seq int64
+	if err := db.QueryRow(`SELECT MAX(seq) FROM events`).Scan(&seq); err != nil {
+		t.Fatal(err)
+	}
+	return seq
+}

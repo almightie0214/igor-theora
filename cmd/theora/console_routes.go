@@ -35,7 +35,7 @@ type consoleRoute struct {
 
 func consoleRoutes() []consoleRoute {
 	return consoleJoinRoutes(
-		consoleTaskRoutes(), consoleGoalRoutes(), consoleDoneRoutes(), consoleUsageRoutes(), consoleUsageAPIRoutes(), consoleSnapshotRoutes(),
+		consoleTaskRoutes(), consoleGoalRoutes(), consoleDoneRoutes(), consoleUsageRoutes(), consoleUsageAPIRoutes(), consoleSnapshotRoutes(), consoleDecisionRoutes(),
 		consoleAssetRoutes(), consoleAssistantRoutes(), consoleCacheRoutes(), consoleCompareRoutes(), consoleDesignRoutes(), consoleDesignStreamRoutes(),
 		consoleEventsRoutes(), consoleExecutionRoutes(), consoleStatusRoutes(), consoleLogRoutes(), consoleManifestRoutes(), consoleMCPRoutes(), consoleProjectRoutes(),
 		consoleProjectsRoutes(), consoleProviderRoutes(), consolePushRoutes(), consoleRolesRoutes(), consoleQuotaRoutes(), consoleSettingsRoutes(), projectFoldersRoutes(),

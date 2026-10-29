@@ -26,6 +26,7 @@ func caseConsoleHumanQuestions(t *testing.T) {
 				t.Fatal("inactive question exposed", rows)
 			}
 			compareSQL(t, compareDB(t, dir), `UPDATE run_control SET task_inputs_active=1 WHERE id=1; UPDATE tasks SET execution_selected=1 WHERE goal_id='g' AND id='t'`)
+			consoleQuestionLink(t, s, ref, question)
 			if phase != "running" {
 				kind := graph.AnswerWaitExpired
 				if phase == "user_stop" {
@@ -34,13 +35,15 @@ func caseConsoleHumanQuestions(t *testing.T) {
 				transitionTask(t, s, ref, graph.Event{Kind: kind})
 			}
 			rows := consoleInboxOf(t, s, dir)
-			if len(rows) != 1 || rows[0]["kind"] != "human_question" || rows[0]["question_seq"] != float64(question) || rows[0]["reason"] != "human only" {
+			if len(rows) != 1 || rows[0]["kind"] != "human_question" || rows[0]["question_seq"] != float64(question) || rows[0]["chat"] == nil || rows[0]["title"] != "답 필요: T-4" || rows[0]["text"] != nil {
 				t.Fatal(rows)
 			}
 			consoleHumanQuestionAnswer(t, s, dir, ref, rows[0]["key"].(string))
 		})
 	}
 	t.Run("sources", consoleHumanQuestionSources)
+	t.Run("question lifetime", consoleQuestionLifetime)
+	t.Run("unlinked question", consoleQuestionUnlinked)
 	runConsoleBrowser(t, consoleReadRoot, "console_human_question_test.mjs")
 }
 
@@ -100,7 +103,7 @@ func consoleHumanQuestionSources(t *testing.T) {
 		questions[i] = consoleHumanScope(t, s, []string{a, b}[i])
 	}
 	rowsA, rowsB := consoleInboxOf(t, sa, a), consoleInboxOf(t, sb, b)
-	if len(rowsA) != 3 || len(rowsB) != 3 || rowsA[0]["key"] != rowsB[0]["key"] {
+	if len(rowsA) != 2 || len(rowsB) != 2 || rowsA[0]["key"] != rowsB[0]["key"] {
 		t.Fatal("expected colliding question keys", rowsA, rowsB)
 	}
 	sources := consoleProjectSources(a).Sources
@@ -133,6 +136,9 @@ func consoleHumanScope(t *testing.T, s *store.Store, dir string) [3]int64 {
 	first := consoleHumanQuestion(t, s, ref)
 	second := consoleHumanQuestion(t, s, ref)
 	compareSQL(t, compareDB(t, dir), `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
+	consoleQuestionLink(t, s, other, early)
+	consoleQuestionLink(t, s, ref, first)
+	consoleQuestionLink(t, s, ref, second)
 	consoleHumanNoise(t, s)
 	return [3]int64{first, second, early}
 }

@@ -203,16 +203,8 @@ func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, tas
 	if err := consoleMaestroInbox(ctx, s, d, notices, closed); err != nil {
 		return err
 	}
-	for _, task := range d.Tasks {
-		questions, _ := task["human_questions"].([]consoleRow)
-		for _, question := range questions {
-			d.Inbox = append(d.Inbox, consoleRow{
-				"kind": "human_question", "goal": task["goal"], "task": task["id"],
-				"seq": task["seq"], "title": task["title"], "question_seq": question["seq"],
-				"text": question["summary"], "instruction": question["instruction"], "reason": question["reason"],
-				"run": question["run"], "at": question["at"], "key": fmt.Sprintf("human-question:%v", question["seq"]),
-			})
-		}
+	if err := consoleQuestionInbox(ctx, s, d, closed); err != nil {
+		return err
 	}
 	if err := consoleHandoverInbox(ctx, s, d, tasks, closed); err != nil {
 		return err

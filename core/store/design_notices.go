@@ -47,11 +47,31 @@ func (s *Store) ModelCycleNotices(ctx context.Context) ([]ModelCycleNotice, erro
 	return notices, rows.Err()
 }
 
+// Task chat identity is enough for inbox links; draft bodies are not.
+func (s *Store) TaskChatIDs(ctx context.Context) (map[[2]string]int64, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id,task_goal_id,task_id FROM design_chats WHERE task_goal_id<>'' AND task_id<>''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	links := map[[2]string]int64{}
+	for rows.Next() {
+		var id int64
+		var goal, task string
+		if err := rows.Scan(&id, &goal, &task); err != nil {
+			return nil, err
+		}
+		links[[2]string{goal, task}] = id
+	}
+	return links, rows.Err()
+}
+
 type DesignNotice struct {
-	Key    string
-	ChatID int64
-	Title  string
-	Text   string
+	Key      string
+	ChatID   int64
+	Title    string
+	Text     string
+	Baseline bool
 }
 
 // A snapshot prevents an approval from being paired with a different turn state.
@@ -75,7 +95,9 @@ func (s *Store) DesignNotices(ctx context.Context) (notices []DesignNotice, err 
 const designNoticeDeliverySQL = `EXISTS(SELECT 1 FROM chat_marks m WHERE m.key='delivery:'||t.chat_id||':'||t.id)`
 
 func designNoticeTurns(ctx context.Context, tx *sql.Tx) ([]DesignNotice, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT t.id,t.chat_id,c.title,t.text,COALESCE(t.answer,''),t.notice,t.error,t.delivery,`+designNoticeDeliverySQL+`
+	rows, err := tx.QueryContext(ctx, `SELECT t.id,t.chat_id,c.title,t.text,COALESCE(t.answer,''),t.notice,t.error,t.delivery,`+designNoticeDeliverySQL+`,
+ t.kind='task_question' AND NOT EXISTS(SELECT 1 FROM events e WHERE e.seq=t.task_question_seq AND e.kind='note'
+ AND CASE WHEN json_valid(e.payload) THEN e.payload->>'$.human_question.category' IN ('login','account','outcome') ELSE 0 END)
  FROM design_turns t JOIN design_chats c ON c.id=t.chat_id
  WHERE (t.delivery NOT IN ('steered','cancelled') AND t.error<>? AND
  (COALESCE(t.answer,'')<>'' OR t.notice<>'' OR t.error<>'')) OR `+designNoticeDeliverySQL+` ORDER BY t.id`, DesignTurnStopped)
@@ -90,7 +112,7 @@ func designNoticeTurns(ctx context.Context, tx *sql.Tx) ([]DesignNotice, error) 
 		var input, status string
 		var delivered bool
 		var turn DesignTurn
-		if err := rows.Scan(&id, &n.ChatID, &n.Title, &input, &turn.Answer, &turn.Notice, &turn.Error, &status, &delivered); err != nil {
+		if err := rows.Scan(&id, &n.ChatID, &n.Title, &input, &turn.Answer, &turn.Notice, &turn.Error, &status, &delivered, &n.Baseline); err != nil {
 			return nil, err
 		}
 		if delivered {
