@@ -309,7 +309,19 @@ test('bubbles keep time, metadata, work and decision input through updates',asyn
  ]};
  const writes=[];let controller;
  const render=()=>controller.draw(root,7,'running',()=>true);
- controller=D.create(async path=>path==='/api/design'?{chats:[room.chat]}:path==='/api/settings'?config:path.startsWith('/api/log/')?[]:structuredClone(room),async(path,body)=>{writes.push({path,body});return {status:200};},async()=>{},error=>assert.fail(error.message),render,()=>{});
+ controller=D.create(async path=>path==='/api/design'?{chats:[room.chat]}:path==='/api/settings'?config:path.startsWith('/api/log/')?[]:structuredClone(room),async(path,body)=>{
+  writes.push({path,body:structuredClone(body)});
+  if(path==='/design/decide')room.turns[0].asks[0].status=body.decision;
+  if(path==='/design/choice/answer'){
+   room.chat.pending_choice=0;
+   room.turns.push({id:74,kind:'answer',source_turn_id:body.source_turn_id,text:'질문: '+body.answers[0].text,created_at:'2026-10-17T00:05:00Z',delivery:'ready'});
+  }
+  if(path==='/design/choice/close'){
+   room.chat.pending_choice=0;
+   room.turns.find(turn=>turn.id===body.source_turn_id).choice_closed_at='2026-10-17T00:06:00Z';
+  }
+  return {status:200};
+ },async()=>{},error=>assert.fail(error.message),render,()=>{});
  const answer=id=>root.querySelector(`[data-message="${id}:answer"]`),meta=()=>answer(70).querySelector('.design-bubble-meta'),button=()=>meta().querySelector('.design-fold');
  const width=async value=>{window.innerWidth=value;for(const [query,entry] of queries){const next=value<(query.includes('689')?689:1000);if(entry.matches!==next){entry.matches=next;entry.change?.();}}await flush();};
  // The DOM double dispatches listeners; the unprevented native button default activates Enter and Space.
@@ -368,6 +380,27 @@ test('bubbles keep time, metadata, work and decision input through updates',asyn
   assert.ok(answer(70).querySelector('[data-choice]')===card,'redraw replaced the open decision card');assert.ok(card.querySelector('[data-choice-note]')===note,'redraw replaced its input');
   for(const node of chain)assert.ok(node.isConnected);assert.equal(document.activeElement,note);assert.equal(note.value,'조합 중인 답');assert.equal(note.selectionStart,2);assert.equal(note.selectionEnd,5);assert.equal(note.designComposing,true);
   note.oncompositionend();assert.match(answer(70).querySelector('.design-bubble').textContent,/새 본문/);assert.deepEqual(writes,[]);
+  answer(70).querySelector('[data-assistant-decision="allow"]').click();await flush();
+  assert.deepEqual(writes,[{path:'/design/decide',body:{run:700,seq:1,decision:'allow'}}]);
+  assert.equal(answer(70).querySelector('.assistant-ask'),null);assert.match(answer(70).querySelector('[data-ask-result]').textContent,/이번 승인/);
+  assert.equal(answer(70).querySelector('[data-choice]'),card);assert.equal(card.querySelector('[data-choice-note]'),note);assert.equal(note.value,'조합 중인 답');
+  card.querySelector('[data-choice-advance]').click();await flush();
+  assert.equal(writes.length,2);assert.equal(writes[1].path,'/design/choice/answer');
+  assert.equal(writes[1].body.chat,7);assert.equal(writes[1].body.source_turn_id,70);assert.ok(writes[1].body.request_id);
+  assert.deepEqual(writes[1].body.answers,[{text:'조합 중인 답'}]);
+  const completed=answer(70).querySelector('[data-choice]');
+  assert.equal(completed.querySelector('[data-choice-note]'),null);assert.equal(completed.querySelector('.design-choice-answer').textContent,'✓ 질문: 조합 중인 답');
+  assert.equal(completed.querySelector('[data-delivery="74"] [role=img]').getAttribute('aria-label'),'반영 중');
+  room.turns.push({id:75,text:'닫을 질문',answer:'다음 선택',delivery:'done',decision:{questions:[{title:'다음 질문',options:[]}]}});room.chat.pending_choice=75;
+  await render();await flush();
+  const closing=answer(75).querySelector('[data-choice]');closing.querySelector('[data-choice-option]').onchange();
+  const closingNote=closing.querySelector('[data-choice-note]');closingNote.value='닫을 글';closingNote.oninput();room.turns.find(turn=>turn.id===74).delivery='done';
+  await render();await flush();assert.equal(answer(75).querySelector('[data-choice-note]'),closingNote);
+  closing.querySelector('[data-choice-close]').click();await flush();
+  assert.deepEqual(writes[2],{path:'/design/choice/close',body:{chat:7,source_turn_id:75}});assert.equal(writes.length,3);
+  const closed=answer(75).querySelector('[data-choice]');
+  assert.equal(closed.querySelector('[data-choice-note]'),null);assert.equal(closed.querySelector('.design-choice-reply').textContent,'닫음');
+  assert.equal(document.getElementById('design-text').disabled,false);assert.equal(document.activeElement,document.getElementById('design-text'));
  } finally {window.matchMedia=previousMedia;window.innerWidth=1024;root.replaceChildren();}
 });
 

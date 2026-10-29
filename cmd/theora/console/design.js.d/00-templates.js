@@ -41,7 +41,9 @@ function bubbleFiles(items,render) {
  const body=items.map((a,i)=>{
   photos=isPhoto(a)?photos+1:0;
   const cell=!isPhoto(a)?'file':photos%2&&!isPhoto(items[i+1]||{})?'wide':'photo';
-  return render(a,i,`data-media="${cell}"`);
+  const item=render(a,i,`data-media="${cell}"`);
+  if(!isPhoto(a))return item;
+  return (photos%2?'<div class="design-bubble-media">':'')+item+(photos%2===0||cell==='wide'?'</div>':'');
  }).join('');
  return `<div class="design-files design-bubble-files">${body}</div>`;
 }
