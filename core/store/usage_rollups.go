@@ -17,6 +17,7 @@ type UsageRollupQuery struct {
 	Filters    map[string][]*string
 	By, Bucket string
 	Zone       *time.Location
+	Visit      func(UsageSample, UsageAggregate)
 }
 
 type UsageMeasure struct {
@@ -110,6 +111,11 @@ func (s *Store) UsageRollups(ctx context.Context, q UsageRollupQuery) (UsageRoll
 			return nil
 		}
 		result.Total.add(sample)
+		if q.Visit != nil {
+			one := newUsageAggregate()
+			one.add(sample)
+			q.Visit(sample, one)
+		}
 		key := values[q.By]
 		group, ok := groups[key]
 		if !ok {
