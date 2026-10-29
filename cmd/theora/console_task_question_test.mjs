@@ -15,7 +15,7 @@ const D=await import('data:text/javascript;base64,'+Buffer.from(code).toString('
 const model={provider:'codex',model:'fixture',effort:'high',context_tokens:200000};
 const reason='Task가 완료되거나 닫힌 뒤 삭제할 수 있습니다.';
 const text='T-1 · 필요: <account> 선택\n이유: 사람 판단\n추천: `계정`을 골라 답하기';
-const question={id:1,kind:'task_question',text:'',answer:text,delivery:'done',run_id:0,created_at:'2026-01-02T03:04:05Z',answered_at:'2026-01-02T03:04:05Z'};
+const question={id:1,task_question_seq:42,task_answer_input:0,task_answer_status:'답 미접수',kind:'task_question',text:'',answer:text,delivery:'done',run_id:0,created_at:'2026-01-02T03:04:05Z',answered_at:'2026-01-02T03:04:05Z'};
 const detail=project=>({chat:{id:1,title:'T-1',project,model,mode:'sandbox',folders:[],delete_reason:reason},turns:[{...question,answer:project==='B'?text:'다른 출처 질문'}],drafts:[]});
 const a=detail('A'),b=detail('B');
 F.snapshot.providers=[{id:'codex',name:'Codex',connected:true}];
@@ -35,6 +35,7 @@ assert.equal(message.querySelector('.design-user'),null,'a generated question mu
 assert.equal(message.querySelector('.design-message').textContent,text);
 assert.equal(message.querySelector('.design-message').textContent.split('\n').length,3);
 assert.equal(message.querySelector('account'),null);assert.equal(message.querySelector('.design-message code'),null,'question text is not assistant Markdown');
+assert.equal(message.querySelector('[data-task-answer-status]').textContent,'답 미접수');
 assert.match(message.textContent,/Task 질문/);assert.ok(!message.textContent.includes('다른 출처 질문'));
 $('design-menu-button').click();
 let menu=$('design-chat-menu'),remove=menu.querySelector('[data-chat-action="delete"]');
@@ -49,11 +50,17 @@ F.eventStream.handlers.tables({data:JSON.stringify({project:'B',tables:['design_
 assert.ok(document.querySelector('[data-thread-turn="2"]'));
 assert.equal($('design-text'),input);assert.equal(input.value,'쓰던 답');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,3);assert.equal(document.activeElement,input);
 assert.equal(writes.some(w=>w.url.pathname==='/task/tell'||w.url.pathname==='/design/send'),false,'opening and SSE must not answer');
+const accepted='Task 답을 입력 7로 접수했습니다. 실제 구현 반영이나 Task 성공을 뜻하지 않습니다.';
+b.turns[0].task_answer_input=7;b.turns[0].task_answer_status=accepted;
+F.eventStream.handlers.tables({data:JSON.stringify({project:'B',tables:['task_inputs']})});await flush();
+assert.equal(document.querySelector('[data-thread-turn="1"] [data-task-answer-status]').textContent,accepted);
+assert.equal(document.querySelector('[data-thread-turn="2"] [data-task-answer-status]').textContent,'답 미접수');
+assert.equal($('design-text'),input);assert.equal(input.value,'쓰던 답');assert.equal(document.activeElement,input);
 delete b.chat.delete_reason;
 F.eventStream.handlers.tables({data:JSON.stringify({project:'B',tables:['tasks']})});await flush();
 $('design-menu-button').click();
 assert.equal($('design-chat-menu').querySelector('[data-chat-action="delete"]').getAttribute('aria-disabled'),null);
 assert.equal($('design-chat-menu').querySelector('[data-chat-delete-note]').hidden,true);
 assert.equal($('design-text'),input);assert.equal(input.value,'쓰던 답');
-console.log('PASS Task question: exact source conversation, three literal lines, no empty user bubble, both deletion-menu reasons, SSE draft/selection/focus');
+console.log('PASS Task question: exact source conversation, three literal lines, no empty user bubble, both deletion-menu reasons, per-question answer acceptance via task_inputs SSE, draft/selection/focus');
 console.log('Environment: '+process.version+' '+process.platform+'/'+process.arch+'; shipped console.js/design.js with isolated DOM/API/IndexedDB');

@@ -26,6 +26,9 @@ func TestTaskChatContext(t *testing.T) {
 	for _, mode := range []string{"fresh", "continue", "manual", "automatic", "restart", "reset", "restart reset"} {
 		t.Run(mode, func(t *testing.T) { checkTaskChatContext(t, mode) })
 	}
+	for _, mode := range []string{"fresh", "continue", "restart", "compacted", "reset"} {
+		t.Run("tell answer status "+mode, func(t *testing.T) { checkTaskContextAnswerStatus(t, mode) })
+	}
 	t.Run("memory selection", checkTaskContextMemory)
 	for _, mode := range []string{"continue", "restart", "reset again"} {
 		t.Run("reset chain "+mode, func(t *testing.T) { checkTaskContextResetChain(t, mode) })
@@ -35,6 +38,62 @@ func TestTaskChatContext(t *testing.T) {
 	}
 	for _, state := range []string{"answered", "discarded"} {
 		t.Run("reset "+state, func(t *testing.T) { checkTaskContextResetAbsent(t, state) })
+	}
+}
+
+func checkTaskContextAnswerStatus(t *testing.T, mode string) {
+	f, chat, parent := newTaskContext(t)
+	first := addTaskContextQuestion(t, f, chat, parent)
+	second := addTaskContextQuestion(t, f, chat, parent)
+	if mode == "compacted" {
+		foldTaskContext(t, f, chat, first, "manual")
+	}
+	requests := make(chan codex.Request, 2)
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requests <- req
+		return designAnswer(req, "status read"), nil
+	})
+	if mode == "continue" {
+		queueDesign(t, f, chat, "before tell")
+		f.tick()
+		finishDesigner(t, f)
+		awaitSignal(t, f.waitCtx, requests)
+	}
+	var turn store.DesignTurn
+	if mode == "restart" {
+		turn = queueDesign(t, f, chat, "current status?")
+		interruptTaskContext(t, f, turn, first)
+	}
+	designOK(t, f.db.Tell(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, "confirmed first only", "human"))
+	_, rows, err := f.db.DesignChatSnapshot(f.ctx, chat)
+	designOK(t, err)
+	if rows[0].TaskAnswerInput == 0 || rows[1].TaskAnswerInput != 0 {
+		t.Fatal("tell acceptance was not projected per question", rows)
+	}
+	input := rows[0].TaskAnswerInput
+	if mode == "reset" {
+		designOK(t, f.db.ResetDesignChat(f.ctx, chat, f.clock.Now()))
+	}
+	if mode != "restart" {
+		turn = queueDesign(t, f, chat, "current status?")
+	}
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requests <- req
+		return designAnswer(req, "status read"), nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	req := awaitSignal(t, f.waitCtx, requests)
+	live := req.Items[len(req.Items)-1].Text
+	requireText(t, live, fmt.Sprintf("질문 seq %d: 답 접수됨 · Task input %d", first, input), fmt.Sprintf("질문 seq %d: 답 미접수", second), "실제 구현 반영이나 Task 성공을 뜻하지 않는다")
+	if mode == "continue" && !strings.HasPrefix(live, "# Turn\n") {
+		t.Fatal("status update abandoned continuation", live)
+	}
+	if mode == "restart" && !strings.HasPrefix(live, "# Restart\n") {
+		t.Fatal("status update abandoned interrupted continuation", live)
+	}
+	if readDesignTurn(t, f, turn).Answer != "status read" {
+		t.Fatal("normal status query failed", f.log.String())
 	}
 }
 
@@ -72,7 +131,7 @@ func addTaskContextQuestion(t *testing.T, f *fixture, chat, parent int64) int64 
 	if id != chat {
 		t.Fatal("question did not reuse task room", id, chat)
 	}
-	executionSQL(t, f, `UPDATE design_turns SET request_id='plain-display-key' WHERE id=?`, turn)
+	executionSQL(t, f, `UPDATE design_turns SET request_id=? WHERE id=?`, fmt.Sprintf("plain-display-key:%d", turn), turn)
 	row := readDesignTurn(t, f, store.DesignTurn{ID: turn, ChatID: chat})
 	if row.RunID != 0 || row.Kind != "task_question" || row.TaskQuestionSeq != seq {
 		t.Fatal("question fixture must be a runless material turn", row)

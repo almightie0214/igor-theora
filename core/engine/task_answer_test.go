@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,24 +15,21 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func answerTaskInChat(t *testing.T, f *fixture, task, text string) int64 {
-	questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "g1", ID: task})
-	designOK(t, err)
-	if len(questions) != 1 {
-		t.Fatal("expected one current human question", questions)
-	}
+func answerTaskInChat(t *testing.T, f *fixture, task, text string, target ...int64) int64 {
+	selected := currentTaskAnswerQuestion(t, f, task, target)
 	f.write(".theora/config/theora.json", `{}`)
-	question := questions[0].Seq
-	display := questions[0].Display
+	question := selected.Seq
+	display := selected.Display
 	if display == "" {
-		display = priorTaskQuestion(agent.Advice{Summary: questions[0].Summary, Reason: questions[0].Reason, Instruction: questions[0].Instruction})
+		display = priorTaskQuestion(agent.Advice{Summary: selected.Summary, Reason: selected.Reason, Instruction: selected.Instruction})
 	}
 	chat, _, err := f.db.PutTaskQuestion(f.ctx, graph.TaskRef{GoalID: "g1", ID: task}, question, taskContextModel, "sandbox", display, f.clock.Now())
 	designOK(t, err)
 	f.write(".theora/roles/designer/agent.md", strings.Repeat("Discuss designs and save drafts before replying. ", 100))
 	turn := queueDesign(t, f, chat, text)
+	firstRequest := f.provider.count("/designer")
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
+		if n == firstRequest {
 			found := false
 			for _, tool := range req.Tools {
 				found = found || tool.Name == "answer_task"
@@ -57,17 +55,34 @@ func answerTaskInChat(t *testing.T, f *fixture, task, text string) int64 {
 	inputs, err := f.db.TaskInputHistory(f.ctx, graph.TaskRef{GoalID: "g1", ID: task})
 	designOK(t, err)
 	for _, input := range inputs {
-		if input.Kind == "human_answer" && input.Body == text {
+		if input.Kind == "human_answer" && strings.HasPrefix(input.Body, fmt.Sprintf("Human question %d (run ", question)) && strings.HasSuffix(input.Body, "Human answer:\n"+text) {
 			questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "g1", ID: task})
 			designOK(t, err)
-			if len(questions) != 0 {
-				t.Fatal("accepted chat answer did not resolve the question", questions)
+			for _, current := range questions {
+				if current.Seq == question {
+					t.Fatal("accepted chat answer did not resolve the question", questions)
+				}
 			}
 			return input.ID
 		}
 	}
-	t.Fatal("chat answer did not enter the canonical queue", inputs)
+	t.Fatalf("chat answer %q did not enter the canonical queue: %+v", text, inputs)
 	return 0
+}
+
+func currentTaskAnswerQuestion(t *testing.T, f *fixture, task string, target []int64) store.HumanQuestion {
+	questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "g1", ID: task})
+	designOK(t, err)
+	if len(target) == 0 && len(questions) == 1 {
+		return questions[0]
+	}
+	for _, question := range questions {
+		if len(target) > 0 && question.Seq == target[0] {
+			return question
+		}
+	}
+	t.Fatal("expected an explicit current human question", target, questions)
+	return store.HumanQuestion{}
 }
 
 func checkChatAnswerScope(t *testing.T) {
@@ -112,7 +127,7 @@ func seedChatAnswer(t *testing.T, f *fixture, run int64, text string) int64 {
 func assertStoppedTaskInput(t *testing.T, f *fixture, run int64, text string, requests int) {
 	pending, err := f.db.PendingTaskInputs(f.ctx, run)
 	designOK(t, err)
-	if len(pending) != 1 || pending[0].Body != text {
+	if len(pending) != 1 || (pending[0].Body != text && !(pending[0].Kind == "human_answer" && strings.HasSuffix(pending[0].Body, "Human answer:\n"+text))) {
 		t.Fatal("stop consumed the pending input", pending)
 	}
 	events, err := f.db.Events(f.ctx, run)
@@ -161,6 +176,7 @@ func checkChatAnswerRequestStop(t *testing.T, input bool) {
 
 func checkChatAnswerDelivery(t *testing.T) {
 	t.Run("tool scope", checkChatAnswerScope)
+	t.Run("explicit question sources across restart", checkChatAnswerSources)
 	for _, input := range []bool{false, true} {
 		t.Run(fmt.Sprintf("stop at request/%t", input), func(t *testing.T) { checkChatAnswerRequestStop(t, input) })
 	}
@@ -214,4 +230,117 @@ func checkChatAnswerDelivery(t *testing.T) {
 			}
 		})
 	}
+}
+
+func checkChatAnswerSources(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	designOK(t, f.db.ActivateTaskInputs(f.ctx))
+	_, a := seedTaskImplementRun(t, f, "t1")
+	first := chatAnswerQuestion(t, f, a.runID, "Select an account")
+	second := chatAnswerQuestion(t, f, a.runID, "Choose the result")
+	secondID := answerTaskInChat(t, f, "t1", "승인합니다", second.Seq)
+	firstID := answerTaskInChat(t, f, "t1", "승인합니다", first.Seq)
+	sources := chatAnswerEvents(t, f)
+	questions := []store.HumanQuestion{second, first}
+	ids := []int64{secondID, firstID}
+	answers := []string{"승인합니다", "승인합니다"}
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if err := checkAnswerRequestSources(req, questions, ids, answers, sources); err != nil {
+			t.Error(err)
+			return codex.Response{}, err
+		}
+		return response(toolCall("submit", map[string]any{"summary": "accepted", "tests_run": []string{}})), nil
+	})
+	designOK(t, f.db.Close())
+	var err error
+	f.db, err = store.Open(filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	designOK(t, err)
+	f.e.deps.Store = f.db
+	// Restart before the first request must retain question/answer attribution.
+	_, err = agent.Run(f.ctx, taskInputSpec(f, a))
+	designOK(t, err)
+	history, err := f.e.advisorHistory(f.ctx, a)
+	designOK(t, err)
+	for n, q := range questions {
+		start := strings.Index(history, fmt.Sprintf("Task input %d (human_answer):", ids[n]))
+		if start < 0 {
+			t.Fatal("advisor history lost accepted answer", ids[n], history)
+		}
+		block, _, _ := strings.Cut(history[start:], "\n\nTask input ")
+		for _, want := range []string{fmt.Sprintf("Human question %d (run %d):", q.Seq, q.RunID), q.Summary, q.Reason, q.Instruction, sources[q.Seq].Payload, answers[n]} {
+			if !strings.Contains(block, want) {
+				t.Errorf("advisor input %d lost %q: %s", ids[n], want, block)
+			}
+		}
+	}
+	pending, err := f.db.PendingTaskInputs(f.ctx, a.runID)
+	designOK(t, err)
+	if len(pending) != 0 {
+		t.Fatal("delivered answers remained pending", pending)
+	}
+}
+
+func chatAnswerQuestion(t *testing.T, f *fixture, parent int64, need string) store.HumanQuestion {
+	body, err := json.Marshal(map[string]string{"advisor_question": need})
+	designOK(t, err)
+	designOK(t, f.db.AppendEvent(f.ctx, parent, "note", string(body), f.clock.Now()))
+	events, err := f.db.Events(f.ctx, parent)
+	designOK(t, err)
+	source := events[len(events)-1].Seq
+	child, err := f.db.StartAdvisor(f.ctx, parent, source, "question", string(body), f.clock.Now())
+	designOK(t, err)
+	result, err := json.Marshal(map[string]any{"request_id": source, "verdict": "human", "summary": need, "instruction": "Tell: " + need, "reason": "Human decides: " + need})
+	designOK(t, err)
+	designOK(t, f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", string(result), store.Usage{}, f.clock.Now()))
+	questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"})
+	designOK(t, err)
+	return questions[len(questions)-1]
+}
+
+func chatAnswerEvents(t *testing.T, f *fixture) map[int64]store.Event {
+	runs, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: store.DesignGoal, ID: store.DesignTask}, nil)
+	designOK(t, err)
+	out := make(map[int64]store.Event)
+	for _, run := range runs {
+		events, err := f.db.Events(f.ctx, run.ID)
+		designOK(t, err)
+		for _, event := range events {
+			var note struct {
+				Answer struct {
+					Question int64 `json:"question"`
+				} `json:"task_chat_answer"`
+			}
+			if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Answer.Question > 0 {
+				out[note.Answer.Question] = event
+			}
+		}
+	}
+	return out
+}
+
+func checkAnswerRequestSources(req codex.Request, questions []store.HumanQuestion, ids []int64, answers []string, sources map[int64]store.Event) error {
+	var inputs []string
+	for _, item := range req.Items {
+		if strings.HasPrefix(item.Text, "# Task input ") {
+			inputs = append(inputs, item.Text)
+		}
+	}
+	if len(inputs) != len(questions) {
+		return fmt.Errorf("provider got %d inputs, want %d", len(inputs), len(questions))
+	}
+	for n, q := range questions {
+		source := sources[q.Seq]
+		if source.Seq == 0 {
+			return fmt.Errorf("missing canonical answer source for question %d", q.Seq)
+		}
+		for _, want := range []string{fmt.Sprintf("# Task input %d (human_answer)", ids[n]), fmt.Sprintf("Human question %d (run %d):", q.Seq, q.RunID), q.Summary, q.Reason, q.Instruction, fmt.Sprintf("Answer source event %d (run %d):", source.Seq, source.RunID), source.Payload, "Human answer:\n" + answers[n]} {
+			if !strings.Contains(inputs[n], want) {
+				return fmt.Errorf("provider input %d lost %q: %s", ids[n], want, inputs[n])
+			}
+		}
+		if strings.Contains(inputs[n], fmt.Sprintf("Human question %d (run ", questions[1-n].Seq)) {
+			return fmt.Errorf("provider input %d attributed to another question: %s", ids[n], inputs[n])
+		}
+	}
+	return nil
 }

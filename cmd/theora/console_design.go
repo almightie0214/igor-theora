@@ -359,6 +359,13 @@ func designTurnRow(t store.DesignTurn, stopping bool) (consoleRow, error) {
 		attachments = append(attachments, consoleRow{"id": a.ID, "name": a.Name, "mime": a.Mime, "size": a.Size})
 	}
 	row := consoleRow{"id": t.ID, "kind": t.Kind, "text": t.Text, "created_at": t.CreatedAt, "answer": t.DisplayAnswer(), "answered_at": t.AnsweredAt, "error": t.Error, "run_id": t.RunID, "stopping": stopping, "unread": t.Unread, "uncached": t.Uncached, "cached": t.Cached, "output": t.Output, "model": model, "answered_model": t.AnsweredModel, "context_used": t.ContextUsed, "context_window": t.ContextWindow, "attachments": attachments}
+	if t.Kind == "task_question" {
+		row["task_question_seq"], row["task_answer_input"] = t.TaskQuestionSeq, t.TaskAnswerInput
+		row["task_answer_status"] = lang.Text(lang.Current(), "답 미접수")
+		if t.TaskAnswerInput != 0 {
+			row["task_answer_status"] = fmt.Sprintf(lang.Text(lang.Current(), "Task 답을 입력 %d로 접수했습니다. 실제 구현 반영이나 Task 성공을 뜻하지 않습니다."), t.TaskAnswerInput)
+		}
+	}
 	row["accepts_choices"] = t.AcceptsChoices
 	row["forwardable"] = t.Answer != ""
 	if len(t.Decision) != 0 {

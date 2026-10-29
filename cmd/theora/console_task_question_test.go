@@ -72,6 +72,43 @@ func consoleQuestionUnlinked(t *testing.T) {
 	}
 }
 
+func consoleQuestionAnswerStatus(t *testing.T) {
+	dir, s := projectStore(t)
+	ref := seedTask(t, s)
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	compareSQL(t, compareDB(t, dir), `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
+	first := consoleHumanQuestion(t, s, ref)
+	chat := consoleQuestionLink(t, s, ref, first)
+	second := consoleHumanQuestion(t, s, ref)
+	consoleQuestionLink(t, s, ref, second)
+	for _, answered := range []bool{false, true} {
+		if answered {
+			designStatus(t, projectRequest(designFresh(dir, s), "POST", "/task/tell", "application/x-www-form-urlencoded", "task=g%2Ft&text=confirmed"), 200, "")
+		}
+		r := httptest.NewRequest("GET", fmt.Sprintf("/api/design/%d", chat), nil)
+		value, err, code := consoleDesignDetail(r, s)
+		if err != nil || code != 200 {
+			t.Fatal(value, code, err)
+		}
+		rows := value.(consoleRow)["turns"].([]consoleRow)
+		if len(rows) != 2 || rows[0]["task_question_seq"] != first || rows[1]["task_question_seq"] != second {
+			t.Fatal("question identity changed", rows)
+		}
+		if (rows[0]["task_answer_input"].(int64) > 0) != answered || rows[1]["task_answer_input"] != int64(0) {
+			t.Fatal("tell did not project per-question acceptance", rows)
+		}
+		if answered {
+			want := fmt.Sprintf("Task 답을 입력 %d로 접수했습니다. 실제 구현 반영이나 Task 성공을 뜻하지 않습니다.", rows[0]["task_answer_input"])
+			if rows[0]["task_answer_status"] != want {
+				t.Fatal("acceptance was not distinguished from application", rows[0])
+			}
+		}
+		if rows[1]["task_answer_status"] != "답 미접수" {
+			t.Fatal("unanswered question marked accepted", rows[1])
+		}
+	}
+}
+
 func consoleQuestionDelete(t *testing.T) {
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)

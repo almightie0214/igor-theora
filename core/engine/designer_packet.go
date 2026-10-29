@@ -65,6 +65,7 @@ func (e *Engine) designMessage(ctx context.Context, runID int64, turn store.Desi
 	if err := writeDesignContext(&out, chat, history, turn.ID, chain, continuing, name); err != nil {
 		return "", nil, err
 	}
+	out.WriteString(taskQuestionAnswers(designTurns(turns)))
 	out.WriteString("\n" + heading + " Draft\n")
 	out.WriteString(designDrafts(drafts))
 	out.WriteString("\n" + heading + " Goals\n")

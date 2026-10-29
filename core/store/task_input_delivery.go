@@ -17,17 +17,32 @@ type TaskInput struct {
 	Kind, Body string
 }
 
+// Question and answer sources are event identities, including answers written by
+// design runs outside the Task's run tree. Both consumers must retain that link.
+const taskInputProjection = `SELECT i.id,i.kind,CASE WHEN i.kind='human_answer' AND i.source_question IS NOT NULL
+ THEN printf('Human question %d (run %d):
+%s
+
+Answer source event %d (run %d):
+%s
+
+Human answer:
+%s',
+ i.source_question,q.run_id,q.payload,i.source_event,answer.run_id,answer.payload,i.body)
+ WHEN origin.parent_run IS NOT NULL AND child.stage='advisor'
+ THEN printf('lane run %d / decision D%d / advisor run %d\n%s',origin.id,i.source_decision,child.id,i.body) ELSE i.body END
+ FROM task_inputs i LEFT JOIN events q ON q.seq=i.source_question
+ LEFT JOIN events answer ON answer.seq=i.source_event
+ LEFT JOIN runs child ON child.id=i.source_run LEFT JOIN runs origin ON origin.id=child.parent_run `
+
 func (s *Store) PendingTaskInputs(ctx context.Context, runID int64) ([]TaskInput, error) {
-	return s.taskInputRows(ctx, `SELECT i.id,i.kind,CASE WHEN origin.parent_run IS NOT NULL AND child.stage='advisor'
- THEN printf('lane run %d / decision D%d / advisor run %d\n%s',origin.id,i.source_decision,child.id,i.body) ELSE i.body END FROM task_inputs i
- LEFT JOIN runs child ON child.id=i.source_run LEFT JOIN runs origin ON origin.id=child.parent_run
- JOIN runs r ON r.goal_id=i.goal_id AND r.task_id=i.task_id
+	return s.taskInputRows(ctx, taskInputProjection+`JOIN runs r ON r.goal_id=i.goal_id AND r.task_id=i.task_id
  JOIN run_control c ON c.id=1 AND c.task_inputs_active=1
  WHERE r.id=? AND r.stage='implement' AND i.delivered_run IS NULL ORDER BY i.id`, runID)
 }
 
 func (s *Store) TaskInputHistory(ctx context.Context, ref graph.TaskRef) ([]TaskInput, error) {
-	return s.taskInputRows(ctx, `SELECT id,kind,body FROM task_inputs WHERE goal_id=? AND task_id=? ORDER BY id`, ref.GoalID, ref.ID)
+	return s.taskInputRows(ctx, taskInputProjection+`WHERE i.goal_id=? AND i.task_id=? ORDER BY i.id`, ref.GoalID, ref.ID)
 }
 
 func (s *Store) taskInputRows(ctx context.Context, query string, args ...any) ([]TaskInput, error) {

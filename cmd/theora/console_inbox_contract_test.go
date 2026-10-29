@@ -44,7 +44,48 @@ func caseConsoleHumanQuestions(t *testing.T) {
 	t.Run("sources", consoleHumanQuestionSources)
 	t.Run("question lifetime", consoleQuestionLifetime)
 	t.Run("unlinked question", consoleQuestionUnlinked)
+	t.Run("existing room missing question", consoleQuestionMissingDisplay)
 	runConsoleBrowser(t, consoleReadRoot, "console_human_question_test.mjs")
+}
+
+func consoleQuestionMissingDisplay(t *testing.T) {
+	dir, s := projectStore(t)
+	ref := seedTask(t, s)
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	compareSQL(t, compareDB(t, dir), `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
+	chat := consoleQuestionLink(t, s, ref, consoleHumanQuestion(t, s, ref))
+	question := consoleHumanQuestion(t, s, ref)
+	key := fmt.Sprintf("human-question:%d", question)
+	rows := consoleInboxOf(t, s, dir)
+	if len(rows) != 1 {
+		t.Fatal(rows)
+	}
+	for field, want := range (consoleRow{
+		"key": key, "question_seq": float64(question), "title": "task", "chat": nil,
+		"text": "choose path", "instruction": "select this", "reason": "human only",
+	}) {
+		if rows[0][field] != want {
+			t.Fatal("existing room hid an unshown question", field, rows)
+		}
+	}
+	if rows[0]["run"] == nil {
+		t.Fatal("missing question source run", rows)
+	}
+	if got := consoleQuestionLink(t, s, ref, question); got != chat {
+		t.Fatal("question completion changed rooms", got, chat)
+	}
+	rows = consoleInboxOf(t, s, dir)
+	if len(rows) != 1 {
+		t.Fatal(rows)
+	}
+	for field, want := range (consoleRow{
+		"key": key, "question_seq": float64(question), "title": "답 필요: T-4", "chat": float64(chat),
+		"text": nil, "instruction": nil, "reason": nil, "run": nil,
+	}) {
+		if rows[0][field] != want {
+			t.Fatal("completed question did not replace detail with its link", field, rows)
+		}
+	}
 }
 
 func consoleHumanQuestionAnswer(t *testing.T, s *store.Store, dir string, ref graph.TaskRef, key string) {

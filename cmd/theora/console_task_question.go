@@ -11,10 +11,6 @@ import (
 )
 
 func consoleQuestionInbox(ctx context.Context, s *store.Store, d *consoleData, closed map[string]bool) error {
-	links, err := s.TaskChatIDs(ctx)
-	if err != nil {
-		return err
-	}
 	for _, task := range d.Tasks {
 		ref := graph.TaskRef{GoalID: task["goal"].(string), ID: task["id"].(string)}
 		questions, _ := task["human_questions"].([]consoleRow)
@@ -23,12 +19,16 @@ func consoleQuestionInbox(ctx context.Context, s *store.Store, d *consoleData, c
 		}
 		// The newest seq makes a new question visible even while an older one is hidden.
 		question := questions[len(questions)-1]
+		chat, err := s.TaskQuestionChatID(ctx, ref.GoalID, ref.ID, question["seq"].(int64))
+		if err != nil {
+			return err
+		}
 		row := consoleRow{
 			"kind": "human_question", "goal": ref.GoalID, "task": ref.ID,
 			"seq": task["seq"], "question_seq": question["seq"], "at": question["at"],
 			"key": fmt.Sprintf("human-question:%v", question["seq"]),
 		}
-		if chat := links[[2]string{ref.GoalID, ref.ID}]; chat != 0 {
+		if chat != 0 {
 			row["chat"] = chat
 			row["title"] = fmt.Sprintf(lang.Text(lang.Current(), "답 필요: T-%v"), task["seq"])
 		} else {

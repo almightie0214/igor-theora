@@ -189,7 +189,7 @@ function thread(data,engine,profile,source) {
  };
  const turns=(data?.turns||[]).filter(turn=>turn.delivery!=='cancelled').map(turn=>{
   const user=time(turn.created_at),answer=time(turn.answered_at);
-  if(turn.kind==='task_question')return `<article data-thread-turn="${turn.id}">${user.divider}<div class="design-answer" data-message="${turn.id}:answer"><div class="design-answer-column"><div class="design-bubble theirs"><small>${t('Task 질문')}</small><p data-user class="design-message">${V.esc(turn.answer||'')}</p><div class="design-bubble-meta">${bodyCopyButton('answer',turn.id,turn.answer)}${answer.clock}</div></div></div></div></article>`;
+  if(turn.kind==='task_question')return `<article data-thread-turn="${turn.id}">${user.divider}<div class="design-answer" data-message="${turn.id}:answer"><div class="design-answer-column"><div class="design-bubble theirs"><small>${t('Task 질문')}</small><p data-user class="design-message">${V.esc(turn.answer||'')}</p><small data-task-answer-status>${V.esc(turn.task_answer_status||'')}</small><div class="design-bubble-meta">${bodyCopyButton('answer',turn.id,turn.answer)}${answer.clock}</div></div></div></div></article>`;
   const work=turn.run_id||(!turn.answer&&!turn.error&&!['queued','steer','cancelled'].includes(turn.delivery))?`<div class="design-work" data-progress="${turn.id}"></div>`:'';
   return `<article data-thread-turn="${turn.id}">${user.divider}${turnRequest(turn,user.clock,source)}${answer.divider}<div class="design-answer" data-message="${turn.id}:answer">${V.assistantPhoto(profile)}<div class="design-answer-column">${work}${answerBubble(turn,answer.clock,source)}${V.assistantTurn(turn)}${decisionCard(turn,data.turns,c?.pending_choice===turn.id,source)}</div></div></article>`;
  }).join('');

@@ -67,7 +67,7 @@ func checkHumanAnswerRequestFailure(t *testing.T) {
 		t.Fatal("answer was sent without its durable request")
 	}
 	inputs, err := f.db.PendingTaskInputs(f.ctx, run.ID)
-	if err != nil || len(inputs) != 1 || inputs[0].Body != "사람의 답" {
+	if err != nil || len(inputs) != 1 || !strings.HasSuffix(inputs[0].Body, "Human answer:\n사람의 답") {
 		t.Fatal("failed request consumed the answer", inputs, err)
 	}
 	events, err := f.db.Events(f.ctx, run.ID)

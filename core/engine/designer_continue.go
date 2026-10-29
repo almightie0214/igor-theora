@@ -280,7 +280,7 @@ func (e *Engine) restartDesignChat(ctx context.Context, a *attemptState, turn st
 	}
 	spec.Prior, spec.PriorTarget, spec.Continued = prior.conversation, prior.target, true
 	spec.PriorCache = prior.cache
-	spec.RoundMessage = designRestartMessage + "\n\n## Base: " + e.designBase(ctx) + designReadNotice(ctx, *spec)
+	spec.RoundMessage = designRestartMessage + "\n\n## Base: " + e.designBase(ctx) + designReadNotice(ctx, *spec) + taskQuestionAnswers(designTurns(turns))
 	if err := e.writeNote(ctx, a.runID, map[string]any{"chat_chain": prior.chain}); err != nil {
 		return false, err
 	}
