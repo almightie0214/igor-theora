@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -179,8 +180,11 @@ func checkStoredQuestionSavedAnswer(t *testing.T) {
 	at := time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC)
 	next := humanQuestionRun(t, s, ref, "implement", 1, at)
 	inputs, err := opened.PendingTaskInputs(ctx, next)
-	if err != nil || len(inputs) != 1 || inputs[0].Body != "already saved" {
+	if err != nil || len(inputs) != 1 || !strings.HasSuffix(inputs[0].Body, "\nHuman answer:\nalready saved") {
 		t.Fatal("prepared implementation cannot read saved answer", inputs, err)
+	}
+	if !strings.Contains(inputs[0].Body, fmt.Sprintf("Human question %d (run %d):\n%s", question, run, storedQuestionPayload)) || !strings.Contains(inputs[0].Body, "Answer source event ") {
+		t.Fatal("saved answer source missing", inputs)
 	}
 	if err := opened.AppendTaskRequest(ctx, next, `{"Items":[]}`, []int64{inputs[0].ID}, at); err != nil {
 		t.Fatal(err)

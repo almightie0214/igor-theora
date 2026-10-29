@@ -132,13 +132,13 @@ func checkStoredReaderRequest(t *testing.T, req codex.Request) {
 	for _, item := range req.Items {
 		if strings.HasPrefix(item.Text, "# Task input ") {
 			_, body, _ := strings.Cut(item.Text, "\n\n")
-			bodies = append(bodies, body)
+			bodies = append(bodies, storedReaderAnswer(t, body))
 		}
 	}
 	if strings.Join(bodies, "|") != "큐 답 원문" {
 		t.Errorf("Task 입력: %q", bodies)
 	}
-	if strings.Count(requestText(req), "큐 답 원문") != 1 {
+	if strings.Count(requestText(req), "\nHuman answer:\n큐 답 원문") != 1 {
 		t.Error("답이 packet과 큐에서 중복 전달됨")
 	}
 
@@ -199,7 +199,7 @@ func saveStoredReaderRequest(t *testing.T, f *fixture, prior *attemptState) {
 		t.Fatal(err)
 	}
 	if len(inputs) > 0 {
-		req := codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: spec.Packet}, {Kind: "message", Role: "user", Text: fmt.Sprintf("# Task input %d (human_answer)\n\n큐 답 원문", inputs[0].ID)}}}
+		req := codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: spec.Packet}, {Kind: "message", Role: "user", Text: fmt.Sprintf("# Task input %d (human_answer)\n\n%s", inputs[0].ID, inputs[0].Body)}}}
 		data, err := json.Marshal(req)
 		if err != nil {
 			t.Fatal(err)
@@ -222,4 +222,12 @@ func checkStoredMergeDone(t *testing.T, f *fixture, a *attemptState) {
 	if delivered == 0 {
 		t.Fatal("답 미전달")
 	}
+}
+
+func storedReaderAnswer(t *testing.T, body string) string {
+	source, answer, ok := strings.Cut(body, "\nHuman answer:\n")
+	if !ok || !strings.HasPrefix(source, "Human question ") || !strings.Contains(source, `"stored_question":true`) || !strings.Contains(source, `"summary":"保存済み質問"`) || !strings.Contains(source, "Answer source event ") {
+		t.Errorf("저장 질문/답 출처 누락: %s", body)
+	}
+	return answer
 }

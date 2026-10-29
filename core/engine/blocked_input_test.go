@@ -133,6 +133,9 @@ func checkBlockedInputRun(t *testing.T, mode string) {
 				if item.Role != "user" {
 					t.Error("input is not a user message")
 				}
+				if strings.Contains(item.Text, "(human_answer)") {
+					body = storedReaderAnswer(t, body)
+				}
 				got = append(got, body)
 			}
 		}
