@@ -3,6 +3,7 @@ package engine
 import (
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 func singleGoModule(root string) bool {
@@ -36,10 +37,11 @@ func rootGoPackage(root, pkg string) bool {
 	if err != nil {
 		return false
 	}
-	for dir := filepath.Join(root, filepath.FromSlash(pkg)); dir != root; dir = filepath.Dir(dir) {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); !os.IsNotExist(err) {
-			return false
-		}
+	dir := filepath.Join(root, filepath.FromSlash(pkg))
+	if !rootModulePath(root, dir) {
+		return false
+	}
+	for ; dir != root; dir = filepath.Dir(dir) {
 		physical, err := filepath.EvalSymlinks(dir)
 		if os.IsNotExist(err) {
 			continue
@@ -51,9 +53,10 @@ func rootGoPackage(root, pkg string) bool {
 	return true
 }
 
+// vendor 아래는 go.mod가 없어도 import identity가 달라 루트 상대 결과 키를 쓸 수 없다.
 func rootModulePath(root, dir string) bool {
 	for dir != root {
-		if filepath.Dir(dir) == dir {
+		if filepath.Dir(dir) == dir || strings.EqualFold(filepath.Base(dir), "vendor") {
 			return false
 		}
 		if _, err := os.Stat(filepath.Join(dir, "go.mod")); !os.IsNotExist(err) {

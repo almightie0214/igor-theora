@@ -72,7 +72,7 @@ build·vet·structurecheck는 전체를, 테스트만 영향 패키지를 검사
 
 `GOFLAGS`가 비어 있지 않으면 상속 옵션과 명시 옵션의 우선순위 때문에 argv만으로 전체 검사·count·timeout의 유효값을 확정하지 않는다. 환경변수가 비어 있어도 Go는 기본 사용자 설정 파일의 저장값을 읽으므로, 자식과 같은 기본 사용자 설정 위치의 `go/env` 파일이 없음을 확인한 경우만 합친다. 설정 위치가 불명확하거나 파일이 존재하거나 조회가 실패하면 내용을 임의로 해석하거나 운영 환경을 바꾸지 않고 원래 checks를 별도 실행한다. 선택 결과는 실행 전에 로컬 패키지와 현재 module의 import path를 같은 패키지로 정규화하고 `./pkg/...` 및 현재 module의 하위 패턴도 패키지 선택으로 받아들인다. 지원 범위 밖의 import·파일 인자·옵션 등은 합침을 포기하고 원래 checks를 유지한다. 성공한 실제 명령을 제한된 Task check 문법으로 다시 해석해 실패로 바꾸지 않으며, 충족 판정은 계획 때 확인한 요구 패키지와 실제 결과 원문을 대조한다.
 
-합침은 루트 module 하나로 import identity를 확정할 수 있는 범위에 한정한다. 실행 디렉터리와 그 조상에서 `go.work`가 없음을 확인하고, selector와 check 양쪽의 로컬 패키지 경로에 중첩 `go.mod`가 없는지 확인한다. workspace가 있거나 중첩 module을 지나거나 이 부재를 확인할 수 없으면 해당 checks를 실행 전에 원래 argv로 남긴다. 별도 module의 출력을 루트 module로 추정하지 않으며 workspace 지원을 위해 검증 범위를 넓히지 않는다.
+합침은 루트 module 하나로 import identity를 확정할 수 있는 범위에 한정한다. 실행 디렉터리와 그 조상에서 `go.work`가 없음을 확인하고, selector·gate 고정 패키지·check의 논리/실제 경로가 중첩 `go.mod`나 `vendor` 소유 경계를 지나지 않는지 확인한다. vendored 패키지는 중첩 `go.mod`가 없어도 의존 module의 canonical import path로 출력되므로 루트 상대 결과 키로 판정하지 않는다. workspace가 있거나 module/소유 경계를 지나거나 이 부재를 확인할 수 없으면 해당 checks를 실행 전에 원래 argv로 남긴다. 별도 module의 출력을 루트 module로 추정하지 않으며 workspace 지원을 위해 검증 범위를 넓히지 않는다.
 
 원래 checks argv는 바꾸지 않는다. gate result는 합친 check마다 원래 argv, 이를 충족하는 실제 명령의 `output_event`, `fulfilled`를 같은 run·candidate에 연결한다. 실제 명령의 성공과 완전한 패키지 결과가 있을 때만 충족이며 실패·시작 오류·잘린/불완전 출력은 충족 근거가 아니다. 원래 argv를 따로 실행한 것처럼 exit 결과를 만들지 않는다. checks 변경은 원래 argv로 만든 `checks_key` 대조를 계속 거치며, 합친 checks의 근거도 현재 candidate·검사 입력에 맞는 성공 gate에서만 고른다(§4.8). 새 표·영구 캐시나 래퍼를 두지 않는다.
 
