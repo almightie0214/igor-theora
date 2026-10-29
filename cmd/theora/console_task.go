@@ -9,6 +9,15 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func taskAddress(path string) bool {
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	if len(parts) != 3 || parts[0] != "task" {
+		return false
+	}
+	_, err := taskReference(parts[1] + "/" + parts[2])
+	return err == nil
+}
+
 // Match a Task start's unfinished walk so a search-hidden ancestor still completes the detail.
 func consoleExecutionBefore(task consoleRow, tasks []consoleRow) []consoleRow {
 	byKey := map[string]consoleRow{}

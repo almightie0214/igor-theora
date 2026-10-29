@@ -15,6 +15,14 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func uiRunState() string {
+	endpoint, err := readExecutionEndpoint()
+	if err != nil {
+		return "stopped"
+	}
+	return fmt.Sprintf("running %d", endpoint.PID)
+}
+
 type consoleExecutionInput struct {
 	Project  string   `json:"project"`
 	Scope    string   `json:"scope"`
