@@ -28,6 +28,21 @@ func consoleExecutionRoutes() []consoleRoute {
 	}
 }
 
+func consoleExecutionWriteRoutes() []consoleRoute {
+	return []consoleRoute{
+		{path: "/execution", method: http.MethodPost, fetchSite: true, owned: true, errorReply: consoleJSONError,
+			body: consoleRouteBody{media: "execution", limit: 64 * 1024},
+			serve: func(w http.ResponseWriter, r *http.Request, _ consoleTarget, c *consoleControl) {
+				c.executionWrite(w, r)
+			}},
+		{path: "/execution/priority", method: http.MethodPost, fetchSite: true, owned: true, errorReply: consoleJSONError,
+			body: consoleRouteBody{media: "execution", limit: 64 * 1024},
+			serve: func(w http.ResponseWriter, r *http.Request, _ consoleTarget, c *consoleControl) {
+				c.priorityWrite(w, r)
+			}},
+	}
+}
+
 func uiRunState() string {
 	endpoint, err := readExecutionEndpoint()
 	if err != nil {

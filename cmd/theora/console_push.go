@@ -32,6 +32,27 @@ func consolePushRoutes() []consoleRoute {
 	}
 }
 
+func consolePushWriteRoutes() []consoleRoute {
+	serve := func(w http.ResponseWriter, r *http.Request, _ consoleTarget, c *consoleControl) {
+		if !pushRequestAllowed(r) {
+			consolePushJSON(w, nil, errors.New("forbidden origin"), http.StatusForbidden)
+		} else if !(consoleRoute{fetchSite: true}).allowsSite(r) {
+			consolePushJSON(w, nil, errors.New("forbidden fetch site"), http.StatusForbidden)
+		} else {
+			c.pushWrite(w, r)
+		}
+	}
+	reply := func(w http.ResponseWriter, _ *http.Request, message string, code int) {
+		consolePushJSON(w, nil, errors.New(message), code)
+	}
+	body := consoleRouteBody{media: "push", limit: 64 * 1024}
+	return []consoleRoute{
+		{path: "/settings/push/subscribe", method: http.MethodPost, fetchSite: true, owned: true, body: body, errorReply: reply, serve: serve},
+		{path: "/settings/push/unsubscribe", method: http.MethodPost, fetchSite: true, owned: true, body: body, errorReply: reply, serve: serve},
+		{path: "/settings/push/test", method: http.MethodPost, fetchSite: true, owned: true, body: body, errorReply: reply, serve: serve},
+	}
+}
+
 func (c *consoleControl) pushStore() (*pushStore, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -10,6 +10,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
+func consoleModelMeasureWriteRoutes() []consoleRoute {
+	return []consoleRoute{consolePostRoute("/settings/models/measure", true, false, consoleRouteBody{media: "application/json", limit: 64 * 1024}, func(c *consoleControl, ctx context.Context, _ string, data []byte, _ consoleTarget) (consoleRow, int, error) {
+		return c.measureModel(ctx, data)
+	})}
+}
+
 func (c *consoleControl) measureModel(ctx context.Context, data []byte) (consoleRow, int, error) {
 	language := lang.Current()
 	var input struct {

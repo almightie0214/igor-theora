@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -47,4 +50,28 @@ func consoleGoal(ctx context.Context, s *store.Store, id string) (consoleRow, er
 		}
 	}
 	return consoleRow{"id": goal.ID, "title": goal.Title, "summary": goal.Summary, "spec": goal.Spec, "design": goal.Design, "issue": goal.Issue, "seq": goal.Seq, "status": graph.GoalStatus(tasks), "execution": view["execution"], "tasks": rows}, nil
+}
+
+func consoleGoalWriteRoutes() []consoleRoute {
+	serve := func(w http.ResponseWriter, r *http.Request, target consoleTarget, c *consoleControl) {
+		c.formWrite(w, r, target, c.goalForm)
+	}
+	return []consoleRoute{
+		{path: "/goal/close", method: http.MethodPost, target: true, body: consoleRouteBody{media: "application/x-www-form-urlencoded", fields: []string{"goal", "reason"}}, serve: serve},
+		{path: "/goal/revert", method: http.MethodPost, target: true, body: consoleRouteBody{media: "application/x-www-form-urlencoded", fields: []string{"goal"}}, serve: serve},
+	}
+}
+
+func (c *consoleControl) goalForm(ctx context.Context, target consoleTarget, a arguments) (int, string, error) {
+	if a.command == "goal revert" {
+		var output bytes.Buffer
+		code, err := c.goalRevert(ctx, target, a.values[0], &output, openRevertRepository)
+		return code, output.String(), err
+	}
+	count, err := target.Store.CloseGoal(ctx, a.values[0], a.values[1], "human")
+	code := resultCode(err)
+	if err == nil {
+		c.wakeEngine(target.Path, target.Wake)
+	}
+	return code, fmt.Sprintf(lang.Text(lang.Current(), "closed %d tasks"), count), err
 }
