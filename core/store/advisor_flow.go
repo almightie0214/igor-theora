@@ -64,17 +64,22 @@ func (s *Store) RecordAdvisorQuestion(ctx context.Context, runID int64, callID, 
 	return out, tx.Commit()
 }
 
-func (s *Store) AdvisorSources(ctx context.Context, runID int64) ([]Event, error) {
-	rows, err := s.db.QueryContext(ctx, humanExecutionSQL()+`SELECT e.seq,e.run_id,e.at,e.kind,e.payload
+func advisorSourcesSQL() string {
+	return humanExecutionSQL(runTaskSQL("?1")) + `SELECT e.seq,e.run_id,e.at,e.kind,e.payload
  FROM execution_runs current JOIN execution_runs source
  ON source.goal_id=current.goal_id AND source.task_id=current.task_id
- JOIN run_owners owner ON owner.id=source.id JOIN events e ON e.run_id=source.id
- WHERE current.id=? AND current.stage='implement' AND source.stage='implement'
+ JOIN run_owners owner ON owner.id=source.id
+ CROSS JOIN events e ON e.run_id=source.id
+ WHERE current.id=?1 AND current.stage='implement' AND source.stage='implement'
  AND (source.id=current.id OR (current.parent_run IS NULL AND owner.owner_id<current.id))
  AND e.kind='note' AND EXISTS(SELECT 1 FROM run_control WHERE id=1 AND task_inputs_active=1)
  AND CASE WHEN json_valid(e.payload) THEN
  (json_type(e.payload,'$.decision')='object' AND e.payload->>'$.advisor_enabled'=1) OR json_type(e.payload,'$.advisor_question')='text' ELSE 0 END
- ORDER BY e.seq`, runID)
+ ORDER BY e.seq`
+}
+
+func (s *Store) AdvisorSources(ctx context.Context, runID int64) ([]Event, error) {
+	rows, err := s.db.QueryContext(ctx, advisorSourcesSQL(), runID)
 	if err != nil {
 		return nil, fmt.Errorf("query advisor sources: %w", err)
 	}

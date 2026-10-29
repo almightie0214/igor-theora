@@ -53,6 +53,10 @@ func (s *Store) CompactDesignChat(ctx context.Context, chat int64, checkpoint st
 	return tx.Commit()
 }
 
+const taskQuestionResetSQL = `UPDATE design_turns AS t SET compacted_at=NULL WHERE t.chat_id=?3 AND t.kind='task_question'
+ AND EXISTS(SELECT 1 FROM human_questions q WHERE q.seq=t.task_question_seq)
+ AND EXISTS(SELECT 1 FROM run_control WHERE id=1 AND task_inputs_active=1)`
+
 // Pending task questions remain context; the version also invalidates summaries that started before reset.
 func (s *Store) ResetDesignChat(ctx context.Context, chat int64, at time.Time) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -60,17 +64,17 @@ func (s *Store) ResetDesignChat(ctx context.Context, chat int64, at time.Time) (
 		return err
 	}
 	defer rollback(tx, &err)
-	if _, err = designChatForWrite(ctx, tx, chat); err != nil {
+	c, err := designChatForWrite(ctx, tx, chat)
+	if err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE design_turns SET compacted_at=? WHERE chat_id=? AND compacted_at IS NULL AND (COALESCE(answer,'')<>'' OR notice<>'' OR error<>'')`, timestamp(at), chat); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, humanQuestionsSQL()+`UPDATE design_turns AS t SET compacted_at=NULL WHERE t.chat_id=? AND t.kind='task_question'
- AND EXISTS(SELECT 1 FROM design_chats c JOIN human_questions q ON q.goal_id=c.task_goal_id AND q.task_id=c.task_id
- WHERE c.id=t.chat_id AND q.seq=t.task_question_seq)
- AND EXISTS(SELECT 1 FROM run_control WHERE id=1 AND task_inputs_active=1)`, chat); err != nil {
-		return err
+	if c.TaskGoalID != "" && c.TaskID != "" {
+		if _, err = tx.ExecContext(ctx, humanQuestionsSQL(humanTaskSQL)+taskQuestionResetSQL, c.TaskGoalID, c.TaskID, chat); err != nil {
+			return err
+		}
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET checkpoint='',checkpoint_tainted=0,context_version=context_version+1,updated_at=? WHERE id=?`, timestamp(at), chat); err != nil {
 		return err

@@ -17,15 +17,17 @@ type HumanQuestion struct {
 	At          time.Time
 }
 
+const humanTaskSQL = `SELECT ?1 AS goal_id,?2 AS task_id`
+
 // Attempt numbers repeat after retry; only root execution boundaries retire
 // questions. Descendants stay tied to their root even if they finish later.
-func humanExecutionSQL() string {
-	return attributedRunsSQL("r.id,r.parent_run,r.attempt,r.stage,r.status") + `, execution_runs AS (
+func humanExecutionSQL(task string) string {
+	return scopedRunsSQL("r.id,r.parent_run,r.attempt,r.stage,r.status", task) + `, execution_runs AS (
  SELECT a.* FROM attributed_runs a JOIN tasks t
  ON t.goal_id=a.goal_id AND t.id=a.task_id AND t.attempt=a.attempt
  WHERE a.parent_run IS NULL
- AND a.id>COALESCE((SELECT MAX(r.id) FROM runs r JOIN events e ON e.run_id=r.id
- WHERE r.goal_id=a.goal_id AND r.task_id=a.task_id AND e.kind='note'
+ AND a.id>COALESCE((SELECT MAX(r.id) FROM runs r CROSS JOIN events e ON e.run_id=r.id AND e.kind='note'
+ WHERE r.goal_id=a.goal_id AND r.task_id=a.task_id
  AND CASE WHEN json_valid(e.payload) THEN e.payload->>'$.operator_action.action' END='retry'),0)
  AND NOT EXISTS(SELECT 1 FROM runs p WHERE p.goal_id=a.goal_id AND p.task_id=a.task_id
  AND p.attempt=a.attempt AND p.stage='prepare' AND p.id>a.id
@@ -38,11 +40,11 @@ func humanExecutionSQL() string {
  ) `
 }
 
-func humanQuestionsSQL() string {
-	return humanExecutionSQL() + `, human_questions AS (
+func humanQuestionsSQL(task string) string {
+	return humanExecutionSQL(task) + `, human_questions AS (
  SELECT q.seq,q.run_id,q.payload,q.at,child.goal_id,child.task_id,child.attempt
- FROM events q JOIN execution_runs child ON child.id=q.run_id AND child.stage='advisor'
- WHERE q.kind='note'
+ FROM execution_runs child CROSS JOIN events q ON q.run_id=child.id AND q.kind='note'
+ WHERE child.stage='advisor'
  AND CASE WHEN json_valid(q.payload) THEN json_type(q.payload,'$.human_question') END='object'
  AND NOT EXISTS(SELECT 1 FROM task_inputs i WHERE i.goal_id=child.goal_id AND i.task_id=child.task_id
  AND i.kind='human_answer' AND i.source_question=q.seq)
@@ -57,10 +59,7 @@ func (s *Store) HumanQuestions(ctx context.Context, ref graph.TaskRef) ([]HumanQ
 	if err != nil || !active {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, humanQuestionsSQL()+`SELECT seq,run_id,
- COALESCE(payload->>'$.human_question.summary',''),COALESCE(payload->>'$.human_question.instruction',''),
- COALESCE(payload->>'$.human_question.reason',''),at
- FROM human_questions WHERE goal_id=? AND task_id=? ORDER BY seq`, ref.GoalID, ref.ID)
+	rows, err := s.db.QueryContext(ctx, humanQuestionsListSQL, ref.GoalID, ref.ID)
 	if err != nil {
 		return nil, fmt.Errorf("query human questions: %w", err)
 	}
@@ -80,3 +79,8 @@ func (s *Store) HumanQuestions(ctx context.Context, ref graph.TaskRef) ([]HumanQ
 	}
 	return out, rows.Err()
 }
+
+var humanQuestionsListSQL = humanQuestionsSQL(humanTaskSQL) + `SELECT seq,run_id,
+ COALESCE(payload->>'$.human_question.summary',''),COALESCE(payload->>'$.human_question.instruction',''),
+ COALESCE(payload->>'$.human_question.reason',''),at
+ FROM human_questions ORDER BY seq`
