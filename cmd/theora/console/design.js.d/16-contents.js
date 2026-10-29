@@ -122,7 +122,9 @@
  }
  function paintDelete(menu,chat) {
   const button=menu.querySelector('[data-chat-action="delete"]');
-  if(chat?.running){button.setAttribute('aria-disabled','true');button.setAttribute('title',chatDeleteNote);button.setAttribute('data-tip',chatDeleteNote);button.setAttribute('aria-description',chatDeleteNote);}
+  const note=chatDeleteReason(chat),description=menu.querySelector('[data-chat-delete-note]');
+  description.textContent=note;description.hidden=!note;
+  if(note){button.setAttribute('aria-disabled','true');button.setAttribute('title',note);button.setAttribute('data-tip',note);button.setAttribute('aria-description',note);}
   else for(const attr of ['aria-disabled','title','data-tip','aria-description','aria-label'])button.removeAttribute(attr);
  }
  function bindChatMenu(keepFocus=false) {
@@ -150,7 +152,7 @@
   return end=>{keepFocus=false;last=end;paintDelete(menu,target()?.chat);menu.showPopover();};
  }
  function chatAction(chat,source,action,returnFocus) {
-  if(action==='delete'&&chat.running){toast(chatDeleteNote,'info');return;}
+  if(action==='delete'&&chatDeleteReason(chat)){toast(chatDeleteReason(chat),'info');return;}
   if(action==='compact'){changeChat(chat,source,action,{}).catch(fail);return;}
   const dialog=document.createElement('dialog');chatDialog=dialog;
   const scope=action==='scope';

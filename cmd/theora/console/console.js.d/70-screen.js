@@ -1,5 +1,5 @@
 Object.assign(state,{reloading:false});
-const panelTables={task:['tasks','runs','events'],goal:['goals','tasks'],quotas:['quotas','login'],design:['design_chats','design_turns','design_attachments','design_drafts','runs'],done:['tasks','goals','runs'],usage:['runs','model_usage','judge_usage'],inbox:['inbox.hidden'],compare:['goals','tasks','runs','task_edges','events']};
+const panelTables={task:['tasks','runs','events'],goal:['goals','tasks'],quotas:['quotas','login'],design:['design_chats','design_turns','design_attachments','design_drafts','runs','tasks'],done:['tasks','goals','runs'],usage:['runs','model_usage','judge_usage'],inbox:['inbox.hidden'],compare:['goals','tasks','runs','task_edges','events']};
 const panelReads=new Map();
 function readPanels(message,base=false) {
  const project=message?.project||currentProject(),owner=addressKey,key=owner+'|'+project;

@@ -28,13 +28,14 @@ type pushConfig struct {
 	Devices []pushDevice `json:"devices"`
 }
 type pushNotice struct {
-	Seq     int64  `json:"seq"`
-	Key     string `json:"key"`
-	Project string `json:"project"`
-	Title   string `json:"title"`
-	Body    string `json:"body"`
-	URL     string `json:"url"`
-	Target  string `json:"target,omitempty"`
+	Baseline bool   `json:"-"`
+	Seq      int64  `json:"seq"`
+	Key      string `json:"key"`
+	Project  string `json:"project"`
+	Title    string `json:"title"`
+	Body     string `json:"body"`
+	URL      string `json:"url"`
+	Target   string `json:"target,omitempty"`
 }
 type pushData struct {
 	Seq       int64            `json:"seq"`
