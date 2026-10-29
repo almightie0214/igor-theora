@@ -41,10 +41,10 @@
      if(total>10*1048576||text>256*1024)throw Error(t('첨부 합계는 10 MiB, text 합계는 256 KiB까지입니다'));
      draft.files=next;
      if(visible()){files=next;editor.change++;paintFiles();await saveCompose();}
-     else if(!editing){const value=composeValue(draft.text,next);await composeTask(db=>composeIO(db,'readwrite',draft.key,value)).catch(()=>{});}
+     else if(!editing)await storeCompose(draft);
     }catch(error){if(visible()){fileError=error.message;paintFiles();}}
    }
-  }).finally(()=>{if(--draft.jobs===0&&pendingFiles.get(draft.key)===draft)pendingFiles.delete(draft.key);});
+  }).finally(()=>{--draft.jobs;releaseCompose(draft);});
  }
  function queueChoiceFiles(state,i,incoming) {
   if(state!==choiceState||state.busy||state.retry||!state.answers[i])return;

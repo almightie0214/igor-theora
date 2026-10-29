@@ -75,6 +75,7 @@ async function leaveSettings() {
  return !state.dragging;
 }
 async function navigate(path,firstSend=null) {
+ cancelPullRefresh();
  const move=++state.navigation;
  if(!await leaveSettings() || move!==state.navigation)return;
  if(firstSend && (route!=='/design' || !Number.isSafeInteger(firstSend.chat) || firstSend.chat<=0 || new URL(path,location.href).pathname!=='/design/'+firstSend.chat || !firstSend.current()))return;
