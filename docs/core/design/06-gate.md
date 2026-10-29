@@ -15,6 +15,8 @@ merge 조건의 기계 검사는 대상 프로젝트 루트에 커밋된 `theora
 
 명령별 `CommandOptions.Dir`가 비어 있지 않으면 그 cwd를 쓰고, 비어 있으면 후보 cwd를 쓴다. affected 선택은 명령별 cwd와 무관하게 기존 후보 cwd에서 한다. 모든 명령은 같은 전체 deadline과 실행·기록·요약·원문 조회·진행 표시를 쓰며 첫 실패에서 멈춘다. 따라서 gate 파일 명령이 실패하면 뒤의 별도 `checks`는 실행하지 않는다. 합친 checks의 충족 여부는 해당 실제 Go 검사 결과로 판정하며 실패를 통과 근거로 쓰지 않는다. gate 정의가 없으면 검사 쌍과 `checks`도 실행하지 않으며 packet의 `Task checks:`에 `(gate 없음: 실행하지 않음)`을 붙인다. 병합 tree gate와 사람 쪽 `theora gate`는 gate 파일 명령만 실행한다. 후보 gate의 검사 입력 기록과 무변경 재사용 조건은 §4.8을 따른다.
 
+Theora 소스의 직접 Go 명령은 엔진과 CLI의 조립 경계에서 §11.1의 `config.GoBuildArgs`로 준비한다. 실제로 실행하는 affected 선택 명령·파일 명령·독립 Task checks와 2a base/candidate 모두 포함하며 명령별 `CommandOptions.Dir`를 루트 선택에 반영한다. 후보·integration·base·build checkout을 서로 대신 쓰지 않는다. 원래 gate/checks argv로 영향 선택·포함 관계를 먼저 계획하고 `Options.Plan`이 반환한 최종 명령에 빌드 옵션을 적용한다. core/gate는 Go 판정이나 argv 변환을 소유하지 않는다. 준비 실패는 gate 실패이며 사용자 옵션을 지우거나 루트를 비워 실행하지 않는다. 명령 결과에는 준비한 실제 argv를 기록하고, 합친 checks의 원래 argv와 실제 명령·원문 참조는 구별한다. 통과 패키지 재사용도 실제 명령 출력에서 유지하되 다른 root나 빌드 의미의 검사를 합치지 않는다. GOFLAGS나 저장 Go 설정이 있는 경우의 보수적인 checks 판정은 그대로다.
+
 파일은 JSON 객체 하나이며, `commands`는 비지 않은 argv 배열의 배열이다. 선택 키는 argv 하나인 `affected`와 양수 duration인 `timeout`(기본 `30m`)이다. 모르는 키·null·추가 JSON 객체·빈 argv는 오류다. 셸 문자열로 해석하지 않고 지정 tree를 cwd로 명령을 차례로 실행하며, 첫 실행 오류나 기대 exit 불충족에서 멈춘다(gate 파일 명령은 exit 0). timeout은 명령마다 새로 보장하는 시간이 아니라 affected 선택을 포함한 전체 명령 목록의 한 deadline이다. timeout·취소 때 자식 process tree 전체를 끝내고 출력 핸들 대기도 제한한다. 프로세스 경계는 Unix 프로세스 그룹과 Windows Job object 또는 process group/tree kill로 구현한다.
 
 `RunCommand`는 선택된 양수 `IdleTimeout`으로 무출력 시간을 제한할 수 있다. stdout·stderr의 비어 있지 않은 수신은 캡처 상한 뒤에도 활동 시각을 갱신하며 시작 시각부터 센다. 만료 경합에서는 최신 활동을 다시 확인하고, 만료·취소는 process tree를 끝낸 뒤 출력 drain과 타이머를 합류한다. 양수 무출력 한도와 총시간 0의 조합에는 총시간 기본값을 붙이지 않는다. 그 밖의 단일 명령과 gate 전체 deadline의 기본값은 유지한다. 시계는 호출자가 주입할 수 있다.
@@ -60,7 +62,7 @@ build·vet·structurecheck는 전체를, 테스트만 영향 패키지를 검사
 
 ### 6.4 후보의 통과 패키지 재사용
 
-엔진은 직전 후보 gate의 run id·base·candidate·report를 성공·실패 모두 프로세스 메모리에만 기억한다. 같은 base이고 직전 후보 이후 변경이 모두 `.go`이며, 정의에 직접 `go test`와 `{affected}` 검사 명령이 각각 하나이고 같은 명령일 때만 선택 범위를 줄인다. 복수 검사에서는 앞 명령의 실패로 뒤 검사가 실행되지 않을 수 있어 한 출력으로 전체 통과를 판단할 수 없기 때문이다.
+엔진은 직전 후보 gate의 run id·base·candidate·report와 실행 root·raw 정의·기본 Go 설정 부재 여부를 성공·실패 모두 프로세스 메모리에만 기억한다. root·정의가 같고 이전과 현재 모두 GOFLAGS와 저장 Go 설정의 부재를 확인해야 빌드 의미를 같은 것으로 보아 재사용한다. 같은 base이고 직전 후보 이후 변경이 모두 `.go`이며, 정의에 직접 `go test`와 `{affected}` 검사 명령이 각각 하나이고 같은 명령일 때만 선택 범위를 줄인다. 복수 검사에서는 앞 명령의 실패로 뒤 검사가 실행되지 않을 수 있어 한 출력으로 전체 통과를 판단할 수 없기 때문이다.
 
 명령 수와 마지막 완전한 `go test` 결과는 gate 파일 명령 구간에서만 고르며 앞의 `[base]`·`[candidate]` 검사 쌍과 뒤의 Task `checks`는 이 재사용 판정에서 제외한다. 선택 범위가 줄어도 검사 쌍과 별도 실행 checks는 이 패키지 기억으로 생략하지 않는다. 합친 checks가 요구한 패키지는 이전 round의 통과와 무관하게 현재 선택에 더한다. 직전 테스트가 skipped·출력 잘림·build/setup 실패·panic·timeout 없이 끝났을 때만 직전 후보..새 후보 diff로 선택한다. `ok\s+<import path>\s+[0-9.]+s` 줄이 있는 패키지만 통과로 인정하고, 직전 affected 중 통과하지 않았거나 결과가 없는 패키지는 선택에 더해 정렬·중복 제거한다. base 변경·비-Go 변경·불완전 출력이면 attempt 전체 diff를 쓴다. build·vet 등 자리 없는 검사는 매번 실행한다.
 

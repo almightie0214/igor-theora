@@ -56,6 +56,7 @@ func caseRepositoryGateDefinition(t *testing.T) {
 type repositoryPackagesGate struct {
 	calls     int
 	truncated bool
+	module    string
 	selected  [][]string
 }
 
@@ -119,7 +120,11 @@ func (g *repositoryPackagesGate) testPackages(command *gate.CommandResult, packa
 		if g.calls == 1 && pkg == "./failed" {
 			status, command.ExitCode = "FAIL", 1
 		}
-		command.Stdout = append(command.Stdout, []byte(fmt.Sprintf("%s\texample.org/project/%s\t0.01s\n", status, strings.TrimPrefix(pkg, "./")))...)
+		module := g.module
+		if module == "" {
+			module = "example.org/project"
+		}
+		command.Stdout = append(command.Stdout, []byte(fmt.Sprintf("%s\t%s/%s\t0.01s\n", status, module, strings.TrimPrefix(pkg, "./")))...)
 	}
 	command.StdoutTruncated = g.calls == 1 && g.truncated
 }
@@ -133,6 +138,9 @@ func repositoryGateFixture(t *testing.T, g *repositoryPackagesGate) *fixture {
 }
 
 func caseRepositoryGateRounds(t *testing.T) {
+	for _, mode := range []string{"same", "root", "flags", "saved"} {
+		t.Run("prepared_"+mode, func(t *testing.T) { checkPreparedGateReuse(t, mode) })
+	}
 	g := &repositoryPackagesGate{}
 	f := repositoryGateFixture(t, g)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -182,6 +190,41 @@ func caseRepositoryGateRounds(t *testing.T) {
 	if strings.Contains(raw, "example.org/project/quiet") {
 		t.Fatal("omitted package reached Go command", raw)
 	}
+}
+
+func checkPreparedGateReuse(t *testing.T, mode string) {
+	g := &repositoryPackagesGate{module: "github.com/almightie0214/igor-theora"}
+	f := repositoryGateFixture(t, g)
+	f.base = f.commit(map[string]string{"go.mod": "module " + g.module + "\n"})
+	a := f.e.newAttempt(f.task("t1"), nil)
+	a.worktree, a.base = f.dir, f.base
+	a.candidate = f.commit(map[string]string{"quiet/a.go": "first\n", "changed/a.go": "first\n"})
+	if _, _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	a.candidate = f.commit(map[string]string{"changed/a.go": "fixed\n"})
+	if mode == "flags" || mode == "saved" {
+		writeGoDefaults(t, "-tags=changed", mode == "saved")
+	}
+	root := f.dir
+	if mode == "root" {
+		root = t.TempDir() + "/other"
+		if err := f.git.AddWorktree(f.ctx, root, "", a.candidate); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, skipped, _, err := f.e.runGate(f.ctx, a, root, a.base, nil, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"./changed", "./failed", "./missing", "./reverse"}
+	if mode != "same" {
+		want = []string{"./changed", "./failed", "./missing", "./quiet", "./reverse"}
+	}
+	if !reflect.DeepEqual(g.selected[1], want) || (skipped != nil) != (mode == "same") {
+		t.Fatalf("prepared package reuse: selected=%v skipped=%+v", g.selected, skipped)
+	}
+	checkPreparedArgv(t, report.Commands[4].Argv, root)
 }
 
 func caseRepositoryGateBoundaries(t *testing.T) {

@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"net"
 	"os"
@@ -15,8 +18,157 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+func TestGoBuildPaths(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("GOCACHE", filepath.Join(home, "go-cache"))
+	t.Setenv("GOENV", "off")
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "")
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Clean(filepath.Join(cwd, "..", ".."))
+	roots := []string{filepath.Join(t.TempDir(), "first"), filepath.Join(t.TempDir(), "second with spaces")}
+	var exports []string
+	for _, root := range roots {
+		goBuildSource(t, source, root)
+		goBuildProcess(t, root, []string{"go", "build", "-o", "app.exe", "./cmd/probe"})
+		exports = append(exports, strings.TrimSpace(goBuildProcess(t, root, []string{"go", "list", "-export", "-f", "{{.Export}}", "./core/config"})))
+	}
+	if exports[0] == "" || exports[0] != exports[1] {
+		t.Fatalf("same source used different package artifacts: %q", exports)
+	}
+	goBuildChangedArchive(t, roots[1], exports[1])
+	for i, root := range roots {
+		marker := fmt.Sprintf("checkout %d", i)
+		putSkillText(t, filepath.Join(root, "roles", "implementer", "agent.md"), marker)
+		putSkillText(t, filepath.Join(root, "AGENTS.md"), marker)
+		got := goBuildContracts(t, root)
+		if got["roles"] != filepath.Join(root, "roles") || got["harness"] != filepath.Join(root, "AGENTS.md") || got["role_text"] != marker || got["harness_text"] != marker {
+			t.Fatalf("binary lost its source contracts: %v", got)
+		}
+	}
+	goBuildBundled(t, source, roots[1], home)
+}
+
+func goBuildBundled(t *testing.T, source, root, home string) {
+	if err := os.Remove(filepath.Join(root, "AGENTS.md")); err != nil {
+		t.Fatal(err)
+	}
+	got := goBuildContracts(t, root)
+	for key, file := range map[string]string{"harness_text": "AGENTS.md", "role_text": "roles/implementer/agent.md"} {
+		original, err := os.ReadFile(filepath.Join(source, filepath.FromSlash(file)))
+		if err != nil || got[key] != string(original) {
+			t.Fatalf("bundled %s: %v", key, err)
+		}
+	}
+	if !strings.HasPrefix(got["roles"], filepath.Join(home, ".theora", "contracts")+string(filepath.Separator)) || filepath.Dir(got["harness"]) != filepath.Dir(got["roles"]) {
+		t.Fatalf("missing contracts did not use one bundled root: %v", got)
+	}
+}
+
+func goBuildChangedArchive(t *testing.T, root, previous string) {
+	path := filepath.Join(root, "core", "config", "contracts.go")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	putSkillText(t, path, string(data)+"\nfunc BuildMarker() string { return \"changed\" }\n")
+	changed := strings.TrimSpace(goBuildProcess(t, root, []string{"go", "list", "-export", "-f", "{{.Export}}", "./core/config"}))
+	if changed == "" || changed == previous {
+		t.Fatalf("changed source reused old artifact: %q", changed)
+	}
+}
+
+func goBuildSource(t *testing.T, source, root string) {
+	for _, name := range []string{"contracts.go", "core/config/contracts.go", "AGENTS.md", "roles"} {
+		err := filepath.WalkDir(filepath.Join(source, filepath.FromSlash(name)), func(path string, entry os.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			rel, err := filepath.Rel(source, path)
+			if err != nil {
+				return err
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			target := filepath.Join(root, rel)
+			if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+				return err
+			}
+			return os.WriteFile(target, data, 0600)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(source, "core", "config", "config.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := token.NewFileSet()
+	file, err := parser.ParseFile(set, "config.go", data, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, decl := range file.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == "HomeDir" {
+			text := string(data[set.Position(fn.Pos()).Offset:set.Position(fn.End()).Offset])
+			putSkillText(t, filepath.Join(root, "core", "config", "home.go"), "package config\nimport (\"os\";\"fmt\";\"path/filepath\")\n"+text)
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("candidate HomeDir source is missing")
+	}
+	putSkillText(t, filepath.Join(root, "go.mod"), "module github.com/almightie0214/igor-theora\n\ngo 1.25\n")
+	putSkillText(t, filepath.Join(root, "cmd", "probe", "main.go"), `package main
+import ("encoding/json"; "os"; "path/filepath"; "github.com/almightie0214/igor-theora/core/config")
+func main() {
+ roles, harness := config.DefaultRoles(""), config.DefaultHarness()
+ role, err := os.ReadFile(filepath.Join(roles, "implementer", "agent.md")); if err != nil { panic(err) }
+ text, err := os.ReadFile(harness); if err != nil { panic(err) }
+ if err := json.NewEncoder(os.Stdout).Encode(map[string]string{"roles":roles,"harness":harness,"role_text":string(role),"harness_text":string(text)}); err != nil { panic(err) }
+}
+`)
+}
+
+func goBuildProcess(t *testing.T, dir string, argv []string) string {
+	env := gate.Environment(nil)
+	args, err := config.GoBuildArgs(dir, argv, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), args[0], args[1:]...)
+	cmd.Dir, cmd.Env = dir, env
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%q: %v\n%s", args, err, out)
+	}
+	return string(out)
+}
+
+func goBuildContracts(t *testing.T, root string) map[string]string {
+	out := goBuildProcess(t, root, []string{filepath.Join(root, "app.exe")})
+	var got map[string]string
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("binary output %q: %v", out, err)
+	}
+	return got
+}
 
 func TestPathBoundary(t *testing.T) {
 	t.Parallel()

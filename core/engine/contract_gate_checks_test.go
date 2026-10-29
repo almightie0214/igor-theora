@@ -19,6 +19,7 @@ import (
 
 type combinedChecksGate struct {
 	mode     string
+	module   string
 	commands [][][]string
 	options  []gate.Options
 	selected []string
@@ -43,6 +44,9 @@ func (g *combinedChecksGate) Run(_ context.Context, _ string, commands [][]strin
 			}
 		}
 		command.Stdout = combinedChecksOutput(packages, g.mode)
+		if g.module != "" {
+			command.Stdout = []byte(strings.ReplaceAll(string(command.Stdout), "example.org/project", g.module))
+		}
 		if option.ExpectFailure || g.mode == "failure" || reflect.DeepEqual(command.Argv, g.failArgv) {
 			command.ExitCode = 1
 		}
@@ -138,6 +142,9 @@ func combinedChecksFixture(t *testing.T, mode string) (*fixture, *attemptState, 
 }
 
 func caseCombinedTaskChecks(t *testing.T) {
+	for _, mode := range []string{"candidate", "merged", "pair", "separate", "conflict", "other_root"} {
+		t.Run("prepared_"+mode, func(t *testing.T) { checkPreparedTaskChecks(t, mode) })
+	}
 	for _, selection := range []string{"example.org/project/gate", "./gate/...", "example.net/dep", "./gate/main_test.go", "-run=TestFast"} {
 		t.Run("selector_"+selection, func(t *testing.T) { checkCombinedSelector(t, selection) })
 	}
@@ -344,6 +351,87 @@ func checkCombinedSelector(t *testing.T, selection string) {
 	}
 	if len(g.commands[0]) != want {
 		t.Fatal("selection changed execution count", g.commands)
+	}
+}
+
+func preparedTaskFixture(t *testing.T, mode string) (*fixture, *attemptState, *combinedChecksGate, string) {
+	f, a, g := combinedChecksFixture(t, "pass")
+	g.module = "github.com/almightie0214/igor-theora"
+	definition := `{"affected":["go","run","./cmd/affected"],"commands":[["go","test","{affected}","-count=1","-timeout=45m"]]}`
+	a.base = f.commit(map[string]string{"go.mod": "module " + g.module + "\n", "theora.gate.json": definition})
+	a.candidate = f.commit(map[string]string{"pkg/cause.go": "fixed again\n"})
+	other := ""
+	if mode == "other_root" {
+		other = filepath.Join(f.dir, ".theora", "worktrees", "other")
+		if err := f.git.AddWorktree(f.ctx, other, "", a.candidate); err != nil {
+			t.Fatal(err)
+		}
+		a.task.Checks[1] = append([]string{"go", "-C", other}, a.task.Checks[1][1:]...)
+	}
+	if mode == "separate" {
+		a.task.Checks[1] = append(a.task.Checks[1], "-tags=custom")
+	}
+	if mode == "conflict" {
+		a.task.Checks[1] = append(a.task.Checks[1], "-trimpath=false")
+	}
+	if mode == "pair" {
+		a.submit.Adjacent = []agent.Adjacent{{File: "pkg/cause.go", Rule: "2a", Check: a.task.Checks[0]}}
+	}
+	return f, a, g, other
+}
+
+func checkPreparedTaskChecks(t *testing.T, mode string) {
+	t.Parallel()
+	f, a, g, other := preparedTaskFixture(t, mode)
+	before, _ := json.Marshal(a.task.Checks)
+	err := recordedRepositoryGate(f, a, mode == "merged")
+	if mode == "conflict" {
+		if failure(err) != graph.GateFailed || len(g.commands) != 0 {
+			t.Fatalf("conflicting check reached executor: %v %v", err, g.commands)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, _ := json.Marshal(a.task.Checks)
+	if string(before) != string(after) {
+		t.Fatal("declared checks were rewritten", string(after))
+	}
+	checkPreparedArgv(t, g.options[0].Affected, f.dir)
+	want := map[string]int{"candidate": 1, "merged": 1, "pair": 3, "separate": 2, "other_root": 2}[mode]
+	if len(g.commands[0]) != want {
+		t.Fatalf("raw plan lost check inclusion: %v", g.commands)
+	}
+	for i, argv := range g.commands[0] {
+		root := f.dir
+		if mode == "pair" && i == 0 {
+			root = g.options[0].CommandOptions[0].Dir
+		}
+		if mode == "other_root" && i == 1 {
+			root = other
+		}
+		checkPreparedArgv(t, argv, root)
+	}
+	requireText(t, a.gateOutput, "-trimpath", "BuildSourceRoot=")
+	if mode == "candidate" || mode == "pair" {
+		requireText(t, a.gateOutput, "fulfilled=true", "Task check", `actual ["go","test","-trimpath"`)
+	}
+}
+
+func checkPreparedArgv(t *testing.T, argv []string, root string) {
+	physical, err := filepath.EvalSymlinks(root)
+	if err != nil && !os.IsNotExist(err) {
+		t.Error(err)
+		return
+	}
+	if physical == "" {
+		physical = root
+	}
+	text := strings.Join(argv, "\n")
+	requireText(t, text, "-trimpath", "github.com/almightie0214/igor-theora/core/config.BuildSourceRoot="+physical)
+	if strings.Count(text, "BuildSourceRoot=") != 1 {
+		t.Error("source root injection repeated", argv)
 	}
 }
 
