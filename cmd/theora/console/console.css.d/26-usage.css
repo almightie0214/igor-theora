@@ -47,6 +47,16 @@
 @media (hover:none),(pointer:coarse){
  .usage-chart-reads summary,.usage-chart-reads button,.usage-excluded button,.usage-chart-tools button{min-height:44px;min-width:44px}
 }
+.usage-controls-row{display:flex;align-items:start;gap:var(--sp-2);max-width:100%;overflow-x:auto;margin-block:var(--sp-2)}
+.usage-controls-row>*{flex:none;white-space:nowrap}
+.usage-controls-row .usage-controls-row{margin-block:0}
+.usage-controls-row summary{cursor:pointer;min-height:28px}
+.usage-controls-row label{display:inline-flex;align-items:center;gap:var(--sp-1)}
+.usage-controls-row input:not([type=checkbox]){width:25ch}
+.usage-controls-row details details{margin-block:var(--sp-2)}
+@media (hover:none),(pointer:coarse){
+ .usage-controls-row :is(button,input:not([type=checkbox]),select,summary),.usage-controls-row label{min-height:44px;min-width:44px}
+}
 .usage-errors{margin-block:var(--sp-3)}
 .usage-errors>p{display:flex;align-items:center;gap:var(--sp-2)}
 .usage-errors svg{color:var(--p-callout-error-icon)}

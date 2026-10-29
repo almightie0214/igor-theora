@@ -10,8 +10,14 @@ assert.equal(decode(panel.querySelector('tr[id]').id),'project-goal-'+hostile);
 assert.equal(panel.querySelector('tr[id]').getAttribute('onclick'),null);assert.equal(panel.querySelector('img'),null);
 run(`
  const toolbarFetch=fetch;
+ function toolbarAnalysis(q,name='sample') {
+  const measure={recorded:20,confirmed:20,confirmed_n:1,missing_n:0,unknown_n:0,invalid_n:0};
+  const aggregate={tokens:Object.fromEntries(['input','uncached','cached','output','write','write_5m','write_1h','input_output'].map(k=>[k,measure])),hit:.5,reuse:.2,hit_input:20,hit_cached:10,reuse_sum:.2,coverage:{total:1,hit_n:1,hit_m:1,reuse_n:1,reuse_m:1}};
+  return {available:true,home_available:true,history_available:true,as_of:'2026-01-01T00:00:00Z',from:q.get('from'),to:q.get('to'),zone:q.get('zone'),bucket:q.get('bucket'),by:q.get('by'),filters:{},facets:{},total:aggregate,rows:[{...aggregate,key:name}],series:[],relations:[],quotas:[]};
+ }
  fetch=async(path,options)=>{
   const url=new URL(path,location), reply=data=>({ok:true,status:200,json:async()=>data});
+  if(url.pathname==='/api/usage'&&url.searchParams.get('mode')==='analysis')return reply(toolbarAnalysis(url.searchParams));
   if(url.pathname==='/api/usage')return reply({rows:[{id:url.searchParams.get('by')==='model'?'codex/sol':'sample',uncached:10,input:20,output:30,runs:2,failed:0,responses:4,jev:'$1'}],total:{uncached:10,input:20,output:30,...(url.searchParams.get('by')==='model'?{responses:4}:{runs:2}),jev:'$1'},judge:{name:'Jev',status:'정상',url:'https://typesafe.invalid',today:{requests:1,input:2,output:3,cost:'$1'},month:{requests:2,input:4,output:6,cost:'$2'},all:{requests:3,input:6,output:9,cost:'$3'}}});
   if(url.pathname==='/api/compare')return reply({compares:[{id:'sample',arms:[{name:'a',provider:'codex',model:'m'}],pairs:2,tasks:{done:1,total:4},summary:[{arm:'a',passed:1,n:2,grade_passed:1}]}]});
   if(url.pathname==='/api/compare/report/sample')return reply({id:'sample',goal:'g',grader:{provider:'claude',model:'judge'},arms:[{name:'a',provider:'codex',model:'m',implementer:{provider:'codex',model:'m'},reviewer:{provider:'claude',model:'review'},without:['delegate'],contracts:'123456789'}],summary:[{arm:'a',n:2,passed:1,grade_passed:1,grade_blocking:3,r1_passed:1,rounds_mean:1.5,questions:2,outcomes:{gate_failed:1},findings:7,cause_unresolved:1,cause_total:2,implement_uncached:12000,implement_output:3000,review_uncached:1000,review_output:200,other_uncached:50,other_output:10,cache_rate:0.5,implement_mean_min:1,review_mean_min:2,gate_mean_min:0.5,wall_mean_min:4.5,lanes:2,lines_median:30,grade_uncached:40,grade_output:4}],paired:[],pairs:[{pair:1,source:'g/t',source_title:'<img src=x onerror=bad> \"',source_seq:{goal:7,task:71},arms:{a:{task:'p1-a',finished:true,outcome:'passed',grade:'pass',grade_blocking:3,attempt:1,rounds:2,tokens:16260,wall_min:4.5}}}],tasks:{done:1,total:2},pairs_total:1});
@@ -70,12 +76,12 @@ await checkProjectCreate();
 await checkProjectManage();
 await move('/usage');toolbar();
 assert.equal($('page-tools').parent,$('toolbar-left'));
-assert.deepEqual($('page-tools').querySelectorAll('[data-usage]').map(n=>n.textContent),['Goal별','역할별','모델별']);
-assert.equal($('page-summary').parent,$('toolbar-right'));assert.match($('page-summary').textContent,/uncached 입력 10.*출력 30.*run 2/);
+assert.deepEqual($('page-tools').querySelectorAll('[data-usage-query="by"] option').map(n=>n.textContent),['프로바이더','계정','모델','역할','Goal','Task']);
+assert.equal($('page-summary').parent,$('toolbar-right'));assert.equal($('page-summary').hidden,true);assert.match($('content').textContent,/응답 기록 기준/);
 for(const id of ['project-filter','search'])assert.equal($(id).hidden,true);
-$('page-tools').querySelector('[data-usage="model"]').click();await flush();
-assert.ok($('content').querySelectorAll('th').some(n=>n.textContent==='응답 수'));assert.match($('page-summary').textContent,/응답 4/);
-await move('/usage-view');toolbar();assert.ok($('page-tools').querySelector('[data-usage="model"]'));
+$('page-tools').querySelector('[data-usage-query="by"]').value='model';dispatch('change',{target:$('page-tools').querySelector('[data-usage-query="by"]')});await flush();
+assert.equal($('content').querySelector('th').textContent,'모델');assert.ok($('content').querySelectorAll('th').some(n=>n.textContent==='기록 요청/시도'));
+await move('/usage-view');toolbar();assert.ok($('page-tools').querySelector('[data-usage-query="by"]'));
 await move('/compare');toolbar();assert.equal($('page-create').parent,$('toolbar-left'));
 assert.ok($('page-create').querySelector('[data-action="compare-new"]'));assert.equal($('content').querySelector('[data-action="compare-new"]'),null);
 const compareOpener=$('page-create').querySelector('[data-action="compare-new"]');
@@ -84,26 +90,25 @@ assert.equal($('page-create').querySelector('[data-action="compare-new"]')===com
 assert.equal($('page-create').contains(compareOpener),true);
 for(const path of ['/compare/report/sample','/design','/settings/accounts']){await move(path);await flush();toolbar(false);}
 await move('/tasks?project=A');toolbar();assert.equal($('project-operations').hidden,false);
-run("state.usage='goal'");
 {
- await move('/usage');
+ await move('/usage?by=goal');
  run(`
   const usageRaceFetch=fetch;
-  let releaseGoalUsage,releaseStageUsage;
+  let releaseGoalUsage,releaseStageUsage;const releasedUsage=new Set();
   fetch=async(path,options)=>{
    const url=new URL(path,location);
-   if(url.pathname!=='/api/usage')return usageRaceFetch(path,options);
+   if(url.pathname!=='/api/usage'||url.searchParams.get('mode')!=='analysis')return usageRaceFetch(path,options);
    const by=url.searchParams.get('by');
-   await new Promise(resolve=>{if(by==='goal')releaseGoalUsage=resolve;else releaseStageUsage=resolve;});
-   return {ok:true,status:200,json:async()=>({rows:[{id:by==='goal'?'goal-only':'implement',uncached:1,input:2,output:3,runs:1,failed:0}],total:{uncached:1,input:2,output:3,runs:1}})};
+   if(!releasedUsage.has(by))await new Promise(resolve=>{const release=()=>{releasedUsage.add(by);resolve();};if(by==='goal')releaseGoalUsage=release;else releaseStageUsage=release;});
+   return {ok:true,status:200,json:async()=>toolbarAnalysis(url.searchParams,by==='goal'?'goal-only':'implement')};
   };
  `);
- const content=$('content'),paint=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(content),'innerHTML'),painted=[];
+ const content=$('usage-results'),paint=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(content),'innerHTML'),painted=[];
  Object.defineProperty(content,'innerHTML',{configurable:true,get(){return paint.get.call(this);},set(text){paint.set.call(this,text);painted.push({heading:this.querySelector('th')?.textContent,text:this.textContent});}});
  const reading=run('refresh()');
  await flush();
  assert.equal(run('typeof releaseGoalUsage'),'function','Goal usage request was not held');
- $('page-tools').querySelector('[data-usage="stage"]').click();
+ const grouping=$('page-tools').querySelector('[data-usage-query="by"]');grouping.value='stage';dispatch('change',{target:grouping});
  await flush();
  run('releaseGoalUsage()');
  await flush();
@@ -313,9 +318,10 @@ async function checkProjectManage() {
 }
 async function checkShellRoutes() {
  for(const [path,screen] of [['/','tasks'],['/usage-view','usage']]){await move(path);assert.equal(document.body.dataset.screen,screen);assert.ok($('content').children.length);}
- for(const [by,last] of [['goal','run 수'],['stage','run 수'],['model','응답 수']]) {
-  await move('/usage');$('page-tools').querySelector('[data-usage="'+by+'"]').click();await flush();
-  assert.deepEqual($('content').querySelectorAll('.usage-table th').slice(1,6).map(n=>n.textContent),['uncached 입력','전체 입력 (캐시 포함)','캐시 히트','출력',last]);
+ for(const [by,label] of [['goal','Goal'],['stage','역할'],['model','모델']]) {
+  await move('/usage?by='+by);await flush();
+  assert.equal($('content').querySelector('.usage-analysis-table th').textContent,label);
+  assert.deepEqual($('content').querySelectorAll('.usage-analysis-table th').slice(1,5).map(n=>n.textContent),['전체 입력','비캐시 입력','캐시 읽기','출력']);
  }
  await move('/tasks?view=graph');assert.equal($('search').hidden,false);
  const summary=$('quota-menu').querySelector('summary'),collapse=$('collapse'),summaryParent=summary.parent,collapseParent=collapse.parent;
@@ -374,8 +380,8 @@ for(const [action,label] of [['goal-start','시작 중…'],['goal-stop','일시
  run('state.goalPending='+JSON.stringify({goal:'g',action})+';paintCompare()');
  const b=$('content').querySelector('[data-action="'+action+'"]');assert.ok(b.hasAttribute('disabled'));assert.equal(b.getAttribute('aria-busy'),'true');assert.match(b.textContent,new RegExp(label));
 }
-run('state.goalPending=null;state.usage="goal"');await move('/usage');
-assert.ok($('content').querySelectorAll('th').some(n=>n.textContent==='Jev (추정)'));
+run('state.goalPending=null');await move('/usage');
+assert.equal($('judge-usage').querySelector('h3').textContent,'Jev');
 for(const text of ['오늘 (UTC)','이번 달 (UTC)','전체','비용 (추정)'])assert.ok($('judge-usage').textContent.includes(text));
 console.log('PASS comparison list/report headers, summary/cell formats, escaped source, row navigation/pending; Jev usage table');
 

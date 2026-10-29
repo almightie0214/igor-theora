@@ -11,6 +11,7 @@ const usagePercent = value => Number.isFinite(value)?`${(value*100).toFixed(1)}%
 const usageExactTime = at => dateAt(at)?`<time datetime="${esc(at)}">${esc(at)}</time>`:'—';
 function usageChoice(data,key,value) {
  if(value===null)return t('미기록');
+ const name=data.names?.get(JSON.stringify([key,value]));if(name)return name;
  if(key==='project')return data.sources?.find(s=>s.id===value)?.name||value;
  if(key==='provider')return providerName(value);
  if(key==='stage')return stageName(value);
@@ -54,7 +55,7 @@ function usageSummaryAnalysis(total) {
 function usageDetailTable(data) {
  const labels={[data.by]:usageDimensions[data.by]||data.by,...usageTokenNames,hit:t('캐시 히트'),reuse:t('평균 재사용'),requests:t('기록 요청/시도')};
  const cols=Object.keys(labels);
- const def={name:'usage-analysis',label:t('상세 사용량'),class:'usage-analysis-table',dom:true,memory:'page',cols,room:data.by,saved:cols.slice(1),sorts:Object.fromEntries(cols.map(key=>[key,'asc'])),
+ const def={name:'usage-analysis',orderScope:'page',label:t('상세 사용량'),class:'usage-analysis-table',dom:true,memory:'page',cols,room:data.by,saved:cols.slice(1),sorts:Object.fromEntries(cols.map(key=>[key,'asc'])),
   columns:Object.fromEntries(cols.map(key=>[key,{label:labels[key],min:key===data.by?160:64,width:key===data.by?160:64}]))};
  const rows=data.rows.map(row=>{
   const count=row.coverage.total;
@@ -64,7 +65,7 @@ function usageDetailTable(data) {
    return numericCell(key,value==='—'?'':m.recorded,usageRead(value,esc(usageMeasureText(m,count))));
   }).join('');
   const rates=['hit','reuse'].map(key=>{const rate=usageRate(row,key);return numericCell(key,rate.value??'',rate.html);}).join('');
-  return `<tr><td data-col="${esc(data.by)}" data-sort-value="${esc(name)}"><span data-user class="read-expand" role="button" tabindex="0" aria-expanded="false">${esc(name)}</span></td>${cells}${rates}${numericCell('requests',count,usageNumber(count))}</tr>`;
+  return `<tr data-usage-row="${esc(JSON.stringify([data.by,row.key]))}"><td data-col="${esc(data.by)}" data-sort-value="${esc(name)}"><span data-user class="read-expand" role="button" tabindex="0" aria-expanded="false">${esc(name)}</span></td>${cells}${rates}${numericCell('requests',count,usageNumber(count))}</tr>`;
  }).join('');
  return tableFrame(def,'',rows,{arrow:icons.down});
 }

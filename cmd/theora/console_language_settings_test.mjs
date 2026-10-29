@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {V,run,boot,move,flush,document,Element,apiOverrides,projects,rows,goals,$,snapshot,writes} from './console_dom_fixture.mjs';
+import {V,run,boot,move,flush,document,Element,apiOverrides,projects,rows,goals,$,snapshot,writes,context} from './console_dom_fixture.mjs';
 Object.defineProperties(Element.prototype,{
  previousElementSibling:{get(){return this.parentElement?.children[this.parentElement.children.indexOf(this)-1]||null;}},
  validity:{get(){const n=Number(this.value),min=Number(this.getAttribute('min')??-Infinity),max=Number(this.getAttribute('max')??Infinity);return {valid:(!this.hasAttribute('required')||this.value!=='')&&Number.isFinite(n)&&n>=min&&n<=max&&Number.isInteger(n)};}}
@@ -138,9 +138,17 @@ for(const kind of ['add','rename','prefix','move']){
  $('project-dialog').close();await flush();
 }
 run('accountDialog()');translated($('account-dialog'));$('account-dialog').close();await flush();
-await move('/usage');translated($('content'));translated($('page-summary'));
+const languageUsageFetch=context.fetch;
+context.fetch=async(path,options)=>{
+ const q=new URL(path,'http://fixture.invalid').searchParams;
+ if(new URL(path,'http://fixture.invalid').pathname!=='/api/usage'||q.get('mode')!=='analysis')return languageUsageFetch(path,options);
+ const measure={recorded:1,confirmed:1,confirmed_n:1,missing_n:0,unknown_n:0,invalid_n:0};
+ const aggregate={tokens:Object.fromEntries(['input','uncached','cached','output','write','write_5m','write_1h','input_output'].map(k=>[k,measure])),hit:1,reuse:1,hit_input:1,hit_cached:1,reuse_sum:1,coverage:{total:1,hit_n:1,hit_m:1,reuse_n:1,reuse_m:1}};
+ return {ok:true,status:200,json:async()=>({available:true,home_available:true,history_available:true,as_of:'2026-01-01T00:00:00Z',from:q.get('from'),to:q.get('to'),zone:q.get('zone'),by:q.get('by'),bucket:q.get('bucket'),filters:{},facets:{},rows:[{...aggregate,key:q.get('by')==='stage'?'implement':'model'}],total:aggregate,quotas:[],series:[],relations:[]})};
+};
+await move('/usage');translated($('content'));translated($('page-tools'));
 for(const by of ['stage','model']){
- document.querySelector('[data-usage="'+by+'"]').click();await flush();translated($('content'));translated($('page-summary'));
+ const select=document.querySelector('[data-usage-query="by"]');select.value=by;select.dispatchEvent({type:'change',bubbles:true});await flush();translated($('content'));translated($('page-tools'));
 }
 await move('/compare/report/comparison');translated($('content'));
 await move('/compare');await run('compareDialog()');await flush();translated($('compare-dialog'));
