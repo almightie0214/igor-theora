@@ -16,14 +16,24 @@ const goRootSymbol = goModule + "/core/config.BuildSourceRoot"
 // env is the complete environment that the command will receive.
 func GoBuildArgs(dir string, argv, env []string) ([]string, error) {
 	command, start, work, err := goBuildCommand(dir, argv)
-	if err != nil || command == 0 || !goCompiles(argv[command], argv[start:]) {
+	if err != nil || command == 0 {
 		return argv, err
+	}
+	if argv[command] != "list" && !goCompiles(argv[command], nil) {
+		return argv, nil
 	}
 	root, err := goModuleRoot(work)
 	if err != nil || root == "" {
 		return argv, err
 	}
-	flags, err := goInheritedLinks(env, root)
+	inherited, err := goInheritedArgs(env)
+	if err != nil {
+		return nil, err
+	}
+	if !goCompiles(argv[command], append(inherited, argv[start:]...)) {
+		return argv, nil
+	}
+	flags, err := goLinkArgs(inherited, root, "build")
 	if err != nil {
 		return nil, err
 	}
@@ -63,16 +73,16 @@ func (args goLinks) compose(command []string, flags goLinks, root string) ([]str
 	return out, nil
 }
 
-func goInheritedLinks(env []string, root string) (goLinks, error) {
+func goInheritedArgs(env []string) ([]string, error) {
 	defaults, err := goBuildDefaults(env)
 	if err != nil {
-		return goLinks{}, err
+		return nil, err
 	}
 	inherited, err := goWords(defaults)
 	if err != nil {
-		return goLinks{}, fmt.Errorf("parse GOFLAGS: %w", err)
+		return nil, fmt.Errorf("parse GOFLAGS: %w", err)
 	}
-	return goLinkArgs(inherited, root, "build")
+	return inherited, nil
 }
 
 func goBuildCommand(dir string, argv []string) (int, int, string, error) {
