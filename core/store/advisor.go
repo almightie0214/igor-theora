@@ -126,21 +126,37 @@ func (s *Store) FinishAdvisor(ctx context.Context, id int64, status string, fail
 	if err != nil {
 		return err
 	}
+	if err = finishAdvisor(ctx, tx, run, status, fail, result, usage, at); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func finishAdvisor(ctx context.Context, tx *sql.Tx, run Run, status string, fail graph.Failure, result string, usage Usage, at time.Time) error {
 	if run.Stage != "advisor" || run.ParentRun == 0 {
 		return fmt.Errorf("finish advisor requires an advisor child")
 	}
 	if run.Status == "running" {
-		if err = finishRun(ctx, tx, id, status, fail, result, usage, at); err != nil {
+		var value advisorValue
+		if status == "succeeded" {
+			if err := json.Unmarshal([]byte(result), &value); err != nil {
+				return err
+			}
+		}
+		if value.Verdict == "human" && value.Category != "" {
+			if err := taskQuestionExecution(ctx, tx, run.ParentRun); err != nil {
+				return err
+			}
+		}
+		if err := finishRun(ctx, tx, run.ID, status, fail, result, usage, at); err != nil {
 			return err
 		}
 		run.Status, run.Result, run.FinishedAt = status, result, at
 	}
 	if run.Status != "interrupted" {
-		if err = linkAdvisorResult(ctx, tx, run); err != nil {
-			return err
-		}
+		return linkAdvisorResult(ctx, tx, run)
 	}
-	return tx.Commit()
+	return nil
 }
 
 func linkAdvisorResult(ctx context.Context, tx *sql.Tx, run Run) error {
@@ -204,12 +220,15 @@ func nullAdvisorSource(use bool, id int64) any {
 }
 
 type advisorValue struct {
-	RequestID   int64  `json:"request_id"`
-	Verdict     string `json:"verdict"`
-	Summary     string `json:"summary"`
-	Instruction string `json:"instruction"`
-	Reason      string `json:"reason"`
-	Error       string `json:"error"`
+	RequestID      int64  `json:"request_id"`
+	Verdict        string `json:"verdict"`
+	Summary        string `json:"summary"`
+	Instruction    string `json:"instruction"`
+	Reason         string `json:"reason"`
+	Category       string `json:"category"`
+	Need           string `json:"need"`
+	Recommendation string `json:"recommendation"`
+	Error          string `json:"error"`
 }
 
 func (value advisorValue) check(request int64, kind, status string) error {
@@ -230,6 +249,9 @@ func (value advisorValue) check(request int64, kind, status string) error {
 		valid = strings.TrimSpace(value.Instruction) != ""
 	case "question/answer", "question/human":
 		valid = strings.TrimSpace(value.Summary) != "" && strings.TrimSpace(value.Instruction) != ""
+		if value.Verdict == "human" && value.Category != "" {
+			return value.checkTaskQuestion()
+		}
 	}
 	if value.Verdict == "human" && strings.TrimSpace(value.Reason) == "" {
 		valid = false

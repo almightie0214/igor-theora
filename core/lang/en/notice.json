@@ -1,4 +1,7 @@
 {
+  "T-%d · 필요: %s": "T-%d · Need: %s",
+  "이유: %s": "Reason: %s",
+  "추천: %s": "Recommendation: %s",
   "모델 첫 순환": "First model cycle",
   "구현 모델을 처음으로 한 바퀴 돌았습니다. 새 대화로 작업을 이어 갔습니다.": "The implementation model chain completed its first cycle. Work continued in a new conversation.",
   "알림 출처 목록을 읽지 못했습니다": "Could not read the notification source registry",

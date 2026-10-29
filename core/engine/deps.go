@@ -31,6 +31,7 @@ type Deps struct {
 	Hosting           Hosting
 	Judge             Judge
 	Provider          agent.Provider
+	TaskChatDefaults  func(context.Context) (model, mode string, err error)
 	ChatKeepMinutes   func() int
 	Clock             Clock
 	Limits            Limits

@@ -9,12 +9,13 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func advisorSpec(t *testing.T, kind string, replies ...codex.Response) (Spec, *queuedProvider) {
 	s, p := skillRunSpec(t, "advisor", replies...)
 	putSkillText(t, filepath.Join(s.RoleContracts, "advisor", "tools.md"), "Advisor tool marker")
-	s.AdviceRequest = &AdviceRequest{ID: 7, Kind: kind, Body: "current request"}
+	s.AdviceRequest = &AdviceRequest{ID: 7, Kind: kind, Body: "current request", TaskNumber: 12}
 	return s, p
 }
 
@@ -68,11 +69,17 @@ func checkAdvisorTools(t *testing.T) {
 }
 
 func checkAdvisorSubmission(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if err := lang.Save(home, "ko"); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct{ kind, raw string }{
 		{"decision", `{"request_id":7,"verdict":"ok"}`},
 		{"decision", `{"request_id":7,"verdict":"redirect","instruction":"use existing owner"}`},
 		{"question", `{"request_id":7,"verdict":"answer","summary":"existing rule applies","instruction":"use existing owner"}`},
-		{"question", `{"request_id":7,"verdict":"human","summary":"credentials absent","instruction":"log in","reason":"requires human credentials"}`},
+		{"question", `{"request_id":7,"verdict":"human","category":"login","need":"credentials absent","recommendation":"log in","reason":"requires human credentials"}`},
 	} {
 		t.Run(tc.kind+tc.raw, func(t *testing.T) {
 			s, _ := advisorSpec(t, tc.kind, response(call("submit_advice", tc.raw)))
@@ -80,6 +87,9 @@ func checkAdvisorSubmission(t *testing.T) {
 			var want Advice
 			if err := decodeArguments(tc.raw, &want); err != nil {
 				t.Fatal(err)
+			}
+			if want.Verdict == "human" {
+				want.Display = "T-12 · 필요: credentials absent\n이유: requires human credentials\n추천: log in"
 			}
 			if err != nil || result.Kind != "submit_advice" || !reflect.DeepEqual(result.Advice, &want) {
 				t.Fatalf("advice=%+v err=%v want=%+v", result.Advice, err, want)
