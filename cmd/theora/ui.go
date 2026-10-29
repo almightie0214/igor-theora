@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -175,27 +173,21 @@ func uiUnroutedMethod(path string) string {
 }
 
 func (c *consoleControl) uiWrite(w http.ResponseWriter, r *http.Request, target consoleTarget) {
+	if strings.HasPrefix(r.URL.Path, "/goal/") {
+		c.formWrite(w, r, target, c.goalForm)
+	} else {
+		c.formWrite(w, r, target, c.taskForm)
+	}
+}
+
+func (c *consoleControl) formWrite(w http.ResponseWriter, r *http.Request, target consoleTarget, action func(context.Context, consoleTarget, arguments) (int, string, error)) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	a, err := uiWriteArguments(r)
 	a.wakeAt = target.Wake
 	a.project = target.Path
 	code, body := 2, "ok"
 	if err == nil {
-		if a.command == "goal revert" {
-			var output bytes.Buffer
-			code, err = c.goalRevert(r.Context(), target, a.values[0], &output, openRevertRepository)
-			body = output.String()
-		} else if a.command == "goal close" {
-			var count int
-			count, err = target.Store.CloseGoal(r.Context(), a.values[0], a.values[1], "human")
-			code = resultCode(err)
-			if err == nil {
-				c.wakeEngine(target.Path, target.Wake)
-			}
-			body = fmt.Sprintf(lang.Text(lang.Current(), "closed %d tasks"), count)
-		} else {
-			code, err = taskCommand(r.Context(), target.Store, a)
-		}
+		code, body, err = action(r.Context(), target, a)
 	}
 	if err != nil {
 		status := http.StatusInternalServerError
@@ -223,6 +215,9 @@ func uiWriteArguments(r *http.Request) (arguments, error) {
 		return a, err
 	}
 	fields := uiWriteFields(a.command)
+	if len(fields) == 0 {
+		return a, errors.New("unknown form command")
+	}
 	for key, values := range r.PostForm {
 		if len(values) != 1 || key != fields[0] && (len(fields) != 2 || key != fields[1]) {
 			return a, fmt.Errorf("invalid form parameter %q", key)
@@ -238,16 +233,11 @@ func uiWriteArguments(r *http.Request) (arguments, error) {
 }
 
 func uiWriteFields(command string) []string {
-	switch command {
-	case "task answer", "task tell":
-		return []string{"task", "text"}
-	case "task grant":
-		return []string{"task", "reason"}
-	case "goal close":
-		return []string{"goal", "reason"}
-	case "goal revert":
-		return []string{"goal"}
-	default:
-		return []string{"task"}
+	path := "/" + strings.ReplaceAll(command, " ", "/")
+	for _, route := range consoleWriteRoutes() {
+		if route.path == path && route.body.media == "application/x-www-form-urlencoded" {
+			return route.body.fields
+		}
 	}
+	return nil
 }

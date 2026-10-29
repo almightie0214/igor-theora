@@ -21,6 +21,15 @@ func consoleProviderRoutes() []consoleRoute {
 	return []consoleRoute{{path: "/settings/accounts", method: http.MethodGet, shell: true}}
 }
 
+func consoleProviderWriteRoutes() []consoleRoute {
+	action := (*consoleControl).provider
+	var routes []consoleRoute
+	for _, path := range []string{"/provider/connect", "/provider/disconnect", "/provider/key", "/provider/order", "/provider/portal"} {
+		routes = append(routes, consolePostRoute(path, false, false, consoleRouteBody{media: "application/json", limit: 64 * 1024}, action))
+	}
+	return routes
+}
+
 type consoleLoginError struct {
 	Provider string    `json:"provider"`
 	Message  string    `json:"message"`

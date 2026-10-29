@@ -1,0 +1,135 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/gate"
+)
+
+// A command failure still returns the report the caller records; a load or selection error does not.
+func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit string, compared []string, candidateGate bool, observe func(gate.Progress)) (report gate.Report, skipped *gateSkipRecord, combined []gateCheckRecord, err error) {
+	definition, err := e.loadGate(ctx, commit)
+	if err != nil {
+		return gate.Report{}, nil, nil, err
+	}
+	var opts gate.Options
+	opts, skipped, err = e.gateOptions(ctx, a, definition, compared, candidateGate)
+	if err != nil {
+		return gate.Report{}, nil, nil, err
+	}
+	opts.Observe = observe
+	opts.Env = make(map[string]string)
+	if a.budgetFile != "" {
+		opts.Env["THEORA_BUDGET_FILE"] = a.budgetFile
+	}
+	if dir := e.runTemp(a.runID, "gate"); dir != "" {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return gate.Report{}, nil, nil, fmt.Errorf("create gate run temp: %w", err)
+		}
+		defer e.removeRunTemp(dir)
+		for _, key := range []string{"TMP", "TEMP", "TMPDIR"} {
+			opts.Env[key] = dir
+		}
+	}
+	var commands [][]string
+	if candidateGate {
+		var basePath string
+		commands, basePath, err = e.gateBaseCommands(ctx, a, &opts)
+		if basePath != "" {
+			defer func() {
+				err = errors.Join(err, e.removeGateBase(ctx, basePath))
+				if err != nil {
+					report.Passed = false
+				}
+			}()
+		}
+		if err != nil {
+			return gate.Report{}, nil, nil, err
+		}
+	}
+	prefix := len(commands)
+	commands = append(commands, definition.Commands...)
+	module := ""
+	if candidateGate {
+		fileCommands := append([][]string(nil), commands...)
+		commands = append(commands, a.task.Checks...)
+		opts.Plan = func(selected []string) ([][]string, []string) {
+			extra := gate.Options{Env: opts.Env}
+			var checks [][]string
+			checks, combined, module = e.planGateChecks(ctx, a, definition.Commands, &extra, prefix, selected)
+			return append(append([][]string(nil), fileCommands...), checks...), extra.Packages
+		}
+	}
+	report, err = e.deps.Gate.Run(ctx, path, commands, opts)
+	if checkErr := finishCombinedChecks(report, combined, module, err); checkErr != nil {
+		err = errors.Join(err, checkErr)
+		report.Passed = false
+	}
+	if candidateGate && a.candidate != a.base {
+		fileReport := report
+		count := len(definition.Commands)
+		if definition.UsesAffected() {
+			prefix++
+		}
+		start := min(prefix, len(report.Commands))
+		fileReport.Commands = report.Commands[start:min(start+count, len(report.Commands))]
+		a.priorGate = &priorGate{runID: a.runID, base: a.base, candidate: a.candidate, report: fileReport}
+	}
+	return report, gateSkipped(skipped, report), combined, err
+}
+
+func (e *Engine) gateOptions(ctx context.Context, a *attemptState, definition config.Gate, compared []string, candidateGate bool) (gate.Options, *gateSkipRecord, error) {
+	opts := gate.Options{Timeout: time.Duration(definition.Timeout), Affected: definition.Affected}
+	if !definition.UsesAffected() {
+		return opts, nil, nil
+	}
+	base, target := a.base, a.candidate
+	if len(compared) == 2 {
+		base, target = compared[0], compared[1]
+	}
+	if candidateGate && a.candidate != a.base && a.priorGate != nil && a.priorGate.base == a.base && gateSkipDefinition(definition.Commands) {
+		files, err := e.deps.Git.ChangedFiles(ctx, a.priorGate.candidate, a.candidate)
+		if err != nil {
+			return opts, nil, err
+		}
+		if _, eligible := gateSkipInput(*a.priorGate, a.base, files); !eligible {
+			files, err = e.deps.Git.ChangedFiles(ctx, base, target)
+			opts.ChangedFiles = files
+			return opts, nil, err
+		}
+		data, err := e.deps.Git.FileAt(ctx, a.candidate, "go.mod")
+		if err != nil {
+			return opts, nil, err
+		}
+		if incremental, packages := gateSkipPlan(*a.priorGate, a.base, gateModule(data), files); incremental {
+			opts.ChangedFiles, opts.Packages = files, packages
+			record := &gateSkipRecord{GateRun: a.priorGate.runID, Diff: a.priorGate.candidate + ".." + a.candidate}
+			command, _ := lastCompleteGoTest(a.priorGate.report)
+			passed := passedGatePackages(command, gateModule(data))
+			for _, pkg := range a.priorGate.report.Affected {
+				if passed[pkg] {
+					record.Packages = append(record.Packages, pkg)
+				}
+			}
+			return opts, record, nil
+		}
+	}
+	files, err := e.deps.Git.ChangedFiles(ctx, base, target)
+	opts.ChangedFiles = files
+	return opts, nil, err
+}
+
+func gateAffectedRecord(packages []string) any {
+	if packages == nil {
+		return nil
+	}
+	if len(packages) > 200 {
+		return len(packages)
+	}
+	return packages
+}

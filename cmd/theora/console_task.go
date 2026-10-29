@@ -107,3 +107,20 @@ func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, 
 	}
 	return nil, store.ErrTaskNotFound
 }
+
+func consoleTaskWriteRoutes() []consoleRoute {
+	serve := func(w http.ResponseWriter, r *http.Request, target consoleTarget, c *consoleControl) {
+		c.formWrite(w, r, target, c.taskForm)
+	}
+	return []consoleRoute{
+		{path: "/task/answer", method: http.MethodPost, target: true, body: consoleRouteBody{media: "application/x-www-form-urlencoded", fields: []string{"task", "text"}}, serve: serve},
+		{path: "/task/tell", method: http.MethodPost, target: true, body: consoleRouteBody{media: "application/x-www-form-urlencoded", fields: []string{"task", "text"}}, serve: serve},
+		{path: "/task/retry", method: http.MethodPost, target: true, body: consoleRouteBody{media: "application/x-www-form-urlencoded", fields: []string{"task"}}, serve: serve},
+		{path: "/task/grant", method: http.MethodPost, target: true, body: consoleRouteBody{media: "application/x-www-form-urlencoded", fields: []string{"task", "reason"}}, serve: serve},
+	}
+}
+
+func (c *consoleControl) taskForm(ctx context.Context, target consoleTarget, a arguments) (int, string, error) {
+	code, err := taskCommand(ctx, target.Store, a)
+	return code, "ok", err
+}

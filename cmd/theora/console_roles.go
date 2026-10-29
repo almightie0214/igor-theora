@@ -16,6 +16,12 @@ func consoleRolesRoutes() []consoleRoute {
 	return []consoleRoute{{path: "/settings/roles", method: http.MethodGet, shell: true}}
 }
 
+func consoleRolesWriteRoutes() []consoleRoute {
+	return []consoleRoute{consolePostRoute("/settings/roles", true, false, consoleRouteBody{media: "application/json", limit: 64 * 1024}, func(c *consoleControl, ctx context.Context, _ string, data []byte, target consoleTarget) (consoleRow, int, error) {
+		return c.roles(ctx, data, target)
+	})}
+}
+
 func (c *consoleControl) roles(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
 		Role    string        `json:"role"`

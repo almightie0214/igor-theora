@@ -88,6 +88,7 @@ func checkAdvisorProducerBit(t *testing.T) {
 func checkAdvisorQuestionFlow(t *testing.T) {
 	f := flowFixture(t)
 	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
+	seedHumanHistory(t, f)
 	if err := f.db.Tell(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, "첫 실행 전 방향 지시 원문", "human"); err != nil {
 		t.Fatal(err)
 	}
@@ -122,6 +123,9 @@ func checkAdvisorQuestionFlow(t *testing.T) {
 			return response(toolCall("wait_answer", map[string]any{})), nil
 		default:
 			requireText(t, requestText(req), "advisor_answer", "소유 writer에서 처리한다")
+			if strings.Count(requestText(req), "# Task input ") != 2 {
+				t.Error("initial direction and advisor answer must each occur once")
+			}
 			return response(laneTerminal("submit")), nil
 		}
 	})
@@ -138,6 +142,7 @@ func checkAdvisorQuestionFlow(t *testing.T) {
 func checkAdvisorRedirectFlow(t *testing.T) {
 	f := flowFixture(t)
 	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
+	seedHumanHistory(t, f)
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if id := flowRequestID(req); id != 0 {
 			verdict := "redirect"
@@ -155,6 +160,9 @@ func checkAdvisorRedirectFlow(t *testing.T) {
 		}
 		if !strings.Contains(requestText(req), "지시를 거절하는 근거") && strings.Contains(requestText(req), "# Task input") {
 			requireText(t, requestText(req), "redirect", "소유 writer에서 처리한다")
+			if strings.Count(requestText(req), "# Task input ") != 1 {
+				t.Error("redirect was duplicated or mixed with unrelated inputs")
+			}
 			return response(flowDecision("지시를 거절하는 근거")), nil
 		}
 		return writeSubmit("t1.txt", "원래 방향 유지"), nil

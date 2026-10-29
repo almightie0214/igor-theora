@@ -95,14 +95,12 @@ func consoleHumanQuestionSources(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Name: "Beta"}})
+	var questions [2][3]int64
 	for i, s := range []*store.Store{sa, sb} {
-		ref := seedTask(t, s)
-		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-		consoleHumanQuestion(t, s, ref)
-		compareSQL(t, compareDB(t, []string{a, b}[i]), `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
+		questions[i] = consoleHumanScope(t, s, []string{a, b}[i])
 	}
 	rowsA, rowsB := consoleInboxOf(t, sa, a), consoleInboxOf(t, sb, b)
-	if len(rowsA) != 1 || len(rowsB) != 1 || rowsA[0]["key"] != rowsB[0]["key"] {
+	if len(rowsA) != 3 || len(rowsB) != 3 || rowsA[0]["key"] != rowsB[0]["key"] {
 		t.Fatal("expected colliding question keys", rowsA, rowsB)
 	}
 	sources := consoleProjectSources(a).Sources
@@ -110,10 +108,46 @@ func consoleHumanQuestionSources(t *testing.T) {
 	out := projectRequest(h, "POST", "/task/tell?project="+sources[1].ID, "application/x-www-form-urlencoded", "task=g%2Ft&text=Beta+answer")
 	designStatus(t, out, 200, "")
 	for i, s := range []*store.Store{sa, sb} {
-		questions, err := s.HumanQuestions(t.Context(), graph.TaskRef{GoalID: "g", ID: "t"})
-		if err != nil || len(questions) != 1-i {
-			t.Fatal("answer crossed source", i, questions, err)
+		open, err := s.HumanQuestions(t.Context(), graph.TaskRef{GoalID: "g", ID: "t"})
+		if err != nil || len(open) != 2-i || open[0].Seq != questions[i][i] {
+			t.Fatal("answer crossed source or skipped smallest target seq", i, open, err)
 		}
+		other, err := s.HumanQuestions(t.Context(), graph.TaskRef{GoalID: "noise", ID: "early"})
+		if err != nil || len(other) != 1 || other[0].Seq != questions[i][2] {
+			t.Fatal("answer consumed another Task's smaller seq", other, err)
+		}
+	}
+}
+
+func consoleHumanScope(t *testing.T, s *store.Store, dir string) [3]int64 {
+	ref := seedTask(t, s)
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	tasks := []graph.Task{}
+	for _, id := range []string{"early", "history", "empty"} {
+		tasks = append(tasks, graph.Task{GoalID: "noise", ID: id, Status: graph.ReadyStatus})
+	}
+	designOK(t, s.AddGoal(t.Context(), graph.Goal{ID: "noise", Title: "unrelated"}, tasks, nil))
+	other := graph.TaskRef{GoalID: "noise", ID: "early"}
+	transitionTask(t, s, other, graph.Event{Kind: graph.AttemptStarted})
+	early := consoleHumanQuestion(t, s, other)
+	first := consoleHumanQuestion(t, s, ref)
+	second := consoleHumanQuestion(t, s, ref)
+	compareSQL(t, compareDB(t, dir), `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
+	consoleHumanNoise(t, s)
+	return [3]int64{first, second, early}
+}
+
+func consoleHumanNoise(t *testing.T, s *store.Store) {
+	ctx, at := t.Context(), time.Now()
+	for range 12 {
+		root, err := s.StartRun(ctx, store.Run{GoalID: "noise", TaskID: "history", Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+		designOK(t, err)
+		designOK(t, s.AppendEvent(ctx, root, "note", `{"operator_action":{"action":"retry"}}`, at))
+		child, err := s.StartRun(ctx, store.Run{GoalID: store.LanesGoal, TaskID: store.LanesTask, ParentRun: root, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+		designOK(t, err)
+		payload, err := json.Marshal(consoleRow{"Instructions": strings.Repeat("unrelated ", 1024), "Items": []any{}})
+		designOK(t, err)
+		designOK(t, s.AppendEvent(ctx, child, "model_request", string(payload), at))
 	}
 }
 

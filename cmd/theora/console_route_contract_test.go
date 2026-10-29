@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -16,6 +19,10 @@ import (
 
 func TestConsoleRouteContract(t *testing.T) {
 	t.Run("feature declarations", checkRouteDeclarations)
+	t.Run("write declaration policies", checkRouteWritePolicies)
+	t.Run("prepared form", checkRoutePreparedForm)
+	t.Run("prepared large JSON", checkRoutePreparedJSON)
+	t.Run("prepared binary and special bodies", checkRouteWriteBodies)
 	t.Run("catalog conflicts", checkRouteConflicts)
 	t.Run("dynamic addresses", checkRouteAddresses)
 	t.Run("usage representations", checkRouteUsage)
@@ -365,5 +372,139 @@ func checkRouteUsage(t *testing.T) {
 	designOK(t, err)
 	if out.Code != 200 || !strings.HasPrefix(task.BlockedReason, "closed: ") {
 		t.Fatal("unconverted form write changed", out.Code, out.Body, task)
+	}
+}
+
+func checkRouteWritePolicies(t *testing.T) {
+	routes := consoleWriteRoutes()
+	designOK(t, consoleCheckRoutes(consoleJoinRoutes(consoleRoutes(), routes)))
+	if len(routes) != 69 {
+		t.Fatalf("POST declarations: %d", len(routes))
+	}
+	for _, route := range routes {
+		wantFetch := consoleWriteFetch(route.path) || route.path == "/execution" || route.path == "/execution/priority"
+		if route.method != http.MethodPost || route.fetchSite != wantFetch || route.target != consoleTargetPath(route.path) || route.noProject != (route.path == "/engine/start" || route.path == "/engine/stop") {
+			t.Fatalf("policy mismatch: %+v", route)
+		}
+	}
+}
+
+func declaredWrite(t *testing.T, path string) consoleRoute {
+	routes, err := consoleSelectRoutes(consoleWriteRoutes(), path)
+	designOK(t, err)
+	if len(routes) != 1 {
+		t.Fatalf("write %s has %d owners", path, len(routes))
+	}
+	return routes[0]
+}
+
+func runDeclaredWrite(t *testing.T, c *consoleControl, target consoleTarget, path, media, body string) *httptest.ResponseRecorder {
+	route := declaredWrite(t, path)
+	r := httptest.NewRequest("POST", "http://localhost:1234"+path, strings.NewReader(body))
+	r.Header.Set("Content-Type", media)
+	out := httptest.NewRecorder()
+	route.read(out, r, target, c)
+	return out
+}
+
+func checkRoutePreparedForm(t *testing.T) {
+	testHome(t)
+	project, s, c, _ := writeConsole(t)
+	ref := seedTask(t, s)
+	before, err := s.Task(contractContext(t), ref)
+	designOK(t, err)
+	target := consoleTarget{Path: project, Store: s, Home: project}
+	wakes := 0
+	c.wakeEngine = func(string, string) { wakes++ }
+	for _, body := range []string{"goal=g&reason=closed&reason=again", "goal=g&reason=closed&extra=x"} {
+		out := runDeclaredWrite(t, c, target, "/goal/close", "application/x-www-form-urlencoded", body)
+		task, err := s.Task(contractContext(t), ref)
+		designOK(t, err)
+		if out.Code != 400 || !reflect.DeepEqual(task, before) || wakes != 0 {
+			t.Fatal(out.Code, out.Body, task, wakes)
+		}
+	}
+	out := runDeclaredWrite(t, c, target, "/goal/close", "application/x-www-form-urlencoded", "goal=g&reason=closed")
+	task, err := s.Task(contractContext(t), ref)
+	designOK(t, err)
+	if out.Code != 200 || !strings.HasPrefix(task.BlockedReason, "closed: ") || wakes != 1 || !strings.HasPrefix(out.Header().Get("Content-Type"), "text/plain") {
+		t.Fatal(out.Code, out.Body, task, wakes)
+	}
+}
+
+func checkRoutePreparedJSON(t *testing.T) {
+	testHome(t)
+	project, s, c, h := writeConsole(t)
+	target := consoleTarget{Path: project, Store: s, Home: project}
+	wakes := 0
+	c.wakeEngine = func(string, string) { wakes++ }
+	// Padding crosses the ordinary JSON ceiling without exceeding the text domain.
+	body := strings.Repeat(" ", 64*1024) + `{"chat":0,"text":"declared send"}`
+	out := runDeclaredWrite(t, c, target, "/design/send", "application/json", body)
+	var ids struct{ Chat, Turn int64 }
+	designOK(t, json.Unmarshal(out.Body.Bytes(), &ids))
+	_, turns, err := s.DesignChat(contractContext(t), ids.Chat)
+	designOK(t, err)
+	if out.Code != 200 || ids.Turn == 0 || len(turns) != 1 || turns[0].Text != "declared send" || wakes != 1 {
+		t.Fatal(out.Code, out.Body, turns, wakes)
+	}
+	out = runDeclaredWrite(t, c, target, "/design/send", "application/json", strings.Repeat(" ", 16*1024*1024)+`{}`)
+	if out.Code != 400 || !strings.Contains(out.Body.String(), "exceeds") || wakes != 1 {
+		t.Fatal(out.Code, out.Body, wakes)
+	}
+	// The serving entry still uses the original POST flow, with the same extracted executor.
+	out = consolePost(h, "/design/send", fmt.Sprintf(`{"chat":%d,"text":"second","mode":"queue","request_id":"original-entry"}`, ids.Chat))
+	_, turns, err = s.DesignChat(contractContext(t), ids.Chat)
+	designOK(t, err)
+	if out.Code != 200 || len(turns) != 2 || turns[1].Text != "second" || wakes != 2 {
+		t.Fatal(out.Code, out.Body, turns, wakes)
+	}
+}
+
+func checkRouteWriteBodies(t *testing.T) {
+	testHome(t)
+	project, s, c, _ := writeConsole(t)
+	target := consoleTarget{Path: project, Store: s, Home: project}
+	wakes := 0
+	c.wakeEngine = func(string, string) { wakes++ }
+	c.labelLow = func(string) error { return nil }
+	c.unlabelLow = func(string) error { return nil }
+	png := designImage(t)
+	data := append(png, make([]byte, 1024*1024-len(png))...)
+	out := runDeclaredWrite(t, c, target, "/settings/assistant/avatar", "image/png", string(data))
+	file := filepath.Join(project, ".theora", "data", "assistant-avatar")
+	saved, err := os.ReadFile(file)
+	designOK(t, err)
+	if out.Code != 200 || !bytes.Equal(data, saved) {
+		t.Fatal(out.Code, out.Body, len(saved))
+	}
+	out = runDeclaredWrite(t, c, target, "/settings/assistant/avatar", "image/png", string(data)+"x")
+	after, err := os.ReadFile(file)
+	designOK(t, err)
+	if out.Code != 400 || !bytes.Equal(after, saved) {
+		t.Fatal("oversize avatar changed file", out.Code)
+	}
+	out = runDeclaredWrite(t, c, target, "/settings/language", "application/json", strings.Repeat(" ", 64*1024)+`{"language":"en"}`)
+	if out.Code != 400 || wakes != 0 {
+		t.Fatal(out.Code, out.Body, wakes)
+	}
+	before, err := s.ExecutionControl(contractContext(t))
+	designOK(t, err)
+	out = runDeclaredWrite(t, c, target, "/execution", "application/json", `{"project":"p","scope":"project","action":"start","target":"","expected_generation":0,"expected_generation":0}`)
+	afterControl, err := s.ExecutionControl(contractContext(t))
+	designOK(t, err)
+	if out.Code != 400 || !strings.Contains(out.Body.String(), "duplicate execution field") || before != afterControl {
+		t.Fatal(out.Code, out.Body, before, afterControl)
+	}
+	route := declaredWrite(t, "/settings/push/subscribe")
+	r := httptest.NewRequest("POST", "https://pc.tailnet.ts.net/settings/push/subscribe", strings.NewReader(`{"endpoint":"https://fcm.googleapis.com/push"}`))
+	r.Header.Set("Origin", "http://localhost:1234")
+	r.Header.Set("Sec-Fetch-Site", "cross-site")
+	out = httptest.NewRecorder()
+	route.read(out, r, target, c)
+	var row map[string]any
+	designOK(t, json.Unmarshal(out.Body.Bytes(), &row))
+	if out.Code != 403 || row["error"] != "허용되지 않은 출처입니다" || c.push != nil {
+		t.Fatal(out.Code, row, c.push)
 	}
 }

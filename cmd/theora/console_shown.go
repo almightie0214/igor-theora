@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strings"
@@ -8,6 +9,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 )
+
+func consoleShownWriteRoutes() []consoleRoute {
+	return []consoleRoute{consolePostRoute("/settings/models", true, false, consoleRouteBody{media: "application/json", limit: 64 * 1024}, func(c *consoleControl, _ context.Context, _ string, data []byte, _ consoleTarget) (consoleRow, int, error) {
+		return c.shownModels(data)
+	})}
+}
 
 func (c *consoleControl) shownModels(data []byte) (consoleRow, int, error) {
 	var input struct {

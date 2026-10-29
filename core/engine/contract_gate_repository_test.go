@@ -57,6 +57,18 @@ func (g *repositoryPackagesGate) Run(_ context.Context, _ string, commands [][]s
 		report.Affected = append(report.Affected, pkg)
 	}
 	sort.Strings(report.Affected)
+	if opts.Plan != nil {
+		var extra []string
+		commands, extra = opts.Plan(report.Affected)
+		for _, pkg := range extra {
+			packages[pkg] = true
+		}
+		report.Affected = nil
+		for pkg := range packages {
+			report.Affected = append(report.Affected, pkg)
+		}
+		sort.Strings(report.Affected)
+	}
 	g.selected = append(g.selected, report.Affected)
 	report.Commands = append(report.Commands, gate.CommandResult{Argv: opts.Affected})
 	for _, argv := range commands {
@@ -155,7 +167,7 @@ func caseRepositoryGateRounds(t *testing.T) {
 }
 
 func caseRepositoryGateBoundaries(t *testing.T) {
-	for _, mode := range []string{"base", "non_go", "truncated", "merged", "new_attempt", "restart"} {
+	for _, mode := range []string{"base", "non_go", "truncated", "merged", "new_attempt", "restart", "new_check"} {
 		t.Run(mode, func(t *testing.T) {
 			g := &repositoryPackagesGate{truncated: mode == "truncated"}
 			f := repositoryGateFixture(t, g)
@@ -187,6 +199,9 @@ func caseRepositoryGateBoundaries(t *testing.T) {
 				}
 				next.worktree, next.base, next.candidate, next.round = a.worktree, a.base, a.candidate, 2
 				a = next
+			}
+			if mode == "new_check" {
+				a.task.Checks = [][]string{{"go", "test", "./quiet", "-run=TestRequired", "-count=1", "-timeout=45m"}}
 			}
 			if err := recordedRepositoryGate(f, a, mode == "merged"); err != nil {
 				t.Fatal(err)

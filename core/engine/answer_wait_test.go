@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ func TestHumanAnswerWait(t *testing.T) {
 	t.Parallel()
 	t.Run("expiry and answer dispatch", checkHumanExpiry)
 	t.Run("answer before deadline", checkHumanEarlyAnswer)
+	t.Run("answer request storage fails", checkHumanAnswerRequestFailure)
 	t.Run("reviewer has no human deadline", checkHumanReviewer)
 	t.Run("missing request is a tool error", checkHumanNoRequest)
 	t.Run("answer admission", checkHumanAdmission)
@@ -44,6 +46,7 @@ func humanWaitFixture(t *testing.T) (*fixture, <-chan time.Duration) {
 	entered := make(chan time.Duration, 10)
 	f.e.deps.Clock = answerClock{f.clock, entered}
 	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
+	seedHumanHistory(t, f)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			if err := seedHumanQuestion(f, req.RunID); err != nil {
@@ -52,6 +55,7 @@ func humanWaitFixture(t *testing.T) (*fixture, <-chan time.Duration) {
 			return response(toolCall("wait_answer", map[string]any{})), nil
 		}
 		requireText(t, requestText(req), "사람의 답", "human_answer")
+		assertTaskInputBodies(t, req, "사람의 답")
 		return writeSubmit("t1.txt", "answered"), nil
 	})
 	return f, entered
@@ -85,7 +89,20 @@ func humanAnswer(t *testing.T, f *fixture, task string) {
 	if err != nil || wait.ID == 0 {
 		t.Fatal("missing wait", wait, err)
 	}
-	scopeSQL(t, f, fmt.Sprintf(`INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_question) VALUES('g1','%s','human_answer','사람의 답','%s',%d)`, task, f.clock.Now().Format(time.RFC3339Nano), wait.ID))
+	questions, err := f.db.HumanQuestions(f.ctx, ref(f.task(task)))
+	if err != nil || len(questions) != 1 || questions[0].Seq != wait.ID {
+		t.Fatal("wait does not name the target Task question", wait, questions, err)
+	}
+	if err := f.db.Tell(f.ctx, ref(f.task(task)), "사람의 답", "human"); err != nil {
+		t.Fatal(err)
+	}
+	inputs, err := f.db.TaskInputHistory(f.ctx, ref(f.task(task)))
+	if err != nil || len(inputs) != 1 || inputs[0].Kind != "human_answer" {
+		t.Fatal("answer was not linked to the waiting Task question", inputs, wait, err)
+	}
+	if questions, err := f.db.HumanQuestions(f.ctx, ref(f.task(task))); err != nil || len(questions) != 0 {
+		t.Fatal("answered question remains visible", questions, err)
+	}
 	f.e.Wake()
 }
 
@@ -93,6 +110,7 @@ func checkHumanExpiry(t *testing.T) {
 	f, entered := humanWaitFixture(t)
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
+	checkHumanUnrelatedWrite(t, f)
 	j := f.e.active[taskKey{"g1", "t1"}]
 	f.clock.advance(19 * time.Minute)
 	f.tick()
@@ -253,6 +271,14 @@ func checkHumanWaitRestart(t *testing.T, answered bool) {
 	j := f.e.active[taskKey{"g1", "t1"}]
 	j.cancel()
 	awaitAttempt(f, j)
+	if err := f.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.db, err = store.Open(filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.deps.Store = f.db
 	f.deps.Clock = answerClock{f.clock, make(chan time.Duration, 10)}
 	f.e = New(f.deps)
 	f.tick()

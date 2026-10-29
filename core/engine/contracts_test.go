@@ -180,17 +180,6 @@ func TestGateDefinition(t *testing.T) {
 	})
 }
 
-func TestGateFeedback(t *testing.T) {
-	t.Parallel()
-	checkInputs(t, []contractInput{
-		{"ReadOutputGateResult", caseReadOutputGateResult},
-		{"GateSkipPlan", caseGateSkipPlan},
-		{"RepositoryGateRounds", caseRepositoryGateRounds},
-		{"RepositoryGateBoundaries", caseRepositoryGateBoundaries},
-		{"AffectedAndProgress", caseAffectedAndProgress},
-	})
-}
-
 func TestCodeBudget(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
