@@ -10,6 +10,13 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func consoleGoalStopWriteRoutes() []consoleRoute {
+	return []consoleRoute{consolePostRoute("/run/goal", true, true, consoleRouteBody{media: "application/json", limit: 64 * 1024},
+		func(c *consoleControl, ctx context.Context, _ string, data []byte, target consoleTarget) (consoleRow, int, error) {
+			return c.goalStop(ctx, data, target)
+		})}
+}
+
 func goalStopCommand(ctx context.Context, s *store.Store, a arguments, out io.Writer) (int, error) {
 	numbers := goalNumbers(a.project)
 	id, err := resolveGoalArg(ctx, s, numbers, a.values[0])

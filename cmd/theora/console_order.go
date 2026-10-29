@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -9,6 +10,12 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/lang"
 )
+
+func consoleOrderWriteRoutes() []consoleRoute {
+	return []consoleRoute{consolePostRoute("/provider/credits", false, false, consoleRouteBody{media: "application/json", limit: 64 * 1024}, func(c *consoleControl, _ context.Context, _ string, data []byte, target consoleTarget) (consoleRow, int, error) {
+		return c.credits(data, target)
+	})}
+}
 
 // A missing or invalid credits.json is absence, so every account is false (§8.5).
 func consoleCredits(dir string, accounts []consoleRow) map[string]bool {

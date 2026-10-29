@@ -12,6 +12,21 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func consoleDesignQueueWriteRoutes() []consoleRoute {
+	action := func(c *consoleControl, ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
+		return c.designQueue(ctx, path, data, target.Store, target)
+	}
+	var routes []consoleRoute
+	for _, path := range []string{"/design/queue/cancel", "/design/queue/edit", "/design/queue/hold", "/design/queue/now"} {
+		body := consoleRouteBody{media: "application/json", limit: 64 * 1024}
+		if path == "/design/queue/edit" {
+			body.limit = 16 * 1024 * 1024
+		}
+		routes = append(routes, consolePostRoute(path, true, true, body, action))
+	}
+	return routes
+}
+
 type designInput struct {
 	Chat           int64           `json:"chat"`
 	Text           string          `json:"text"`
