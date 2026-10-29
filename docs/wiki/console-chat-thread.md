@@ -71,7 +71,7 @@ description: 설계 대화의 말풍선 구조. 내용 기반 최대 85% 폭, �
   - 4xx: 입력칸이 비어 있으면 `restoreRequest`가 글·첨부를 입력칸에 되돌리고 이유를 오류 줄에 보인다. 아니면 `rejected`로 남아 `alert` 아이콘의 `보내지 못함` 말풍선이 된다. 보내기는 막지 않고, 여러 개가 함께 남을 수 있으며 각각 입력칸이 비었을 때만 따로 되돌린다.
 - **미확인과 거절은 다른 아이콘**: `localBubble`이 rejected에는 `alert`, uncertain에는 `triangle`을 쓴다(L14151.2).
 
-리뷰에서 확인된 소유 경계(상세는 [[review-lessons]]): 잠금은 editor 교체로 초기화되는 bool이 아니라 `requests` Map의 `sending`·`uncertain`이 가진다. 첨부 디코딩이 끝나기 전에 후행 저장이 예약만 되면 거절 복원이 작성값을 놓치므로 `26-files.js`의 `queueFiles`가 저장을 기다리고 `saveCompose`가 Promise를 돌려준다.
+리뷰에서 확인된 소유 경계(상세는 [[review-lessons]]): 잠금은 editor 교체로 초기화되는 bool이 아니라 `requests` Map의 `sending`·`uncertain`이 가진다. 첨부 디코딩이 끝나기 전에 후행 저장이 예약만 되면 거절 복원이 작성값을 놓치므로 `26-files.js`의 `queueFiles`가 저장을 기다리고 `saveCompose`가 Promise를 돌려준다. 작성값 저장이 실패해도 `pendingFiles` 항목은 성공까지 남고(`storeCompose`·`releaseCompose`), `chatIdle()`이 이를 작성 중으로 알려 언어 변경·당김 새로고침이 확인 없이 재로딩하지 않게 한다([[console-pull-refresh]]).
 
 ## 두 줄 대화 목록 행
 

@@ -106,7 +106,7 @@
    try {
     await composeIO(db,'readwrite',draft.key,composeValue(draft.text,draft.files));
     await composeIO(db,'readwrite',sendKey(r),null);requests.delete(r.payload.request_id);return true;
-   }finally{if(!draft.jobs&&pendingFiles.get(draft.key)===draft)pendingFiles.delete(draft.key);}
+   }finally{releaseCompose(draft);}
   });
  }
  async function showAccepted(result,r,e) {

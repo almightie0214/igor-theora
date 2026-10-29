@@ -96,26 +96,49 @@ function languageDirty() {
   return field.value!==field.defaultValue;
  });
 }
-function askLanguage() {
- return new Promise(resolve=>{
-  const dialog=document.createElement('dialog');dialog.id='language-confirm';
-  dialog.innerHTML=V.dialogShell({title:t('언어 변경'),note:t('언어를 바꾸면 작성 중인 내용이 사라질 수 있습니다. 계속할까요?'),cancel:t('취소'),confirm:t('변경')});
-  dialog.querySelector('[data-action="dialog-cancel"]').onclick=()=>dialog.close();
+function askPageLeave(options) {
+ return new Promise((resolve,reject)=>{
+  const dialog=document.createElement('dialog');dialog.id=options.id;
+  const cancel=()=>dialog.close();
+  dialog.innerHTML=V.dialogShell({title:options.title,note:options.note,cancel:t('취소'),confirm:options.confirm});
+  dialog.querySelector('[data-action="dialog-cancel"]').onclick=cancel;
   dialog.querySelector('[data-action="dialog-confirm"]').onclick=()=>dialog.close('yes');
-  dialog.onclose=()=>{const accepted=dialog.returnValue==='yes';dialog.remove();resolve(accepted);};
-  document.body.append(dialog);dialog.showModal();
+  dialog.onclose=()=>{options.signal?.removeEventListener('abort',cancel);const accepted=dialog.returnValue==='yes';dialog.remove();resolve(accepted);};
+  document.body.append(dialog);
+  try {dialog.showModal();options.signal?.addEventListener('abort',cancel,{once:true});}
+  catch(error){dialog.remove();reject(error);}
  });
 }
-async function switchLanguage(code) {
- if(code===langCode || state.languageBusy)return;
- state.languageBusy=true;const wasInert=document.body.inert;document.body.inert=true;
+async function leavePage(options) {
+ if(state.languageBusy || options.signal?.aborted)return;
+ state.languageBusy=true;
+ const wasInert=document.body.inert,focus=options.focus||document.activeElement;
+ const selection=typeof focus?.setSelectionRange==='function' && typeof focus.selectionStart==='number'?[focus.selectionStart,focus.selectionEnd,focus.selectionDirection]:null;
+ document.body.inert=true;
+ let abort;
+ const cancelled=new Promise(resolve=>{abort=()=>resolve(false);options.signal?.addEventListener('abort',abort,{once:true});});
+ const current=()=>!options.signal?.aborted && (!options.current || options.current());
+ const wait=promise=>Promise.race([promise,cancelled]);
  try {
-  if(!await leaveSettings())return;
-  const chatDirty=await design.chatIdle();
-  if((languageDirty() || chatDirty) && !await askLanguage())return;
+  if(!await wait(leaveSettings()) || !current())return;
+  const chatDirty=await wait(design.chatIdle());
+  if(!current())return;
+  if((languageDirty() || chatDirty) && !await wait(askPageLeave(options)))return;
+  if(current())await options.commit();
+ }catch(error){if(current())fail(error);}
+ finally{
+  options.signal?.removeEventListener('abort',abort);
+  state.languageBusy=false;document.body.inert=wasInert;
+  if(!wasInert && focus?.isConnected && (!options.current || options.current())){
+   focus.focus({preventScroll:true});if(selection)focus.setSelectionRange(...selection);
+  }
+ }
+}
+async function switchLanguage(code) {
+ if(code===langCode)return;
+ await leavePage({id:'language-confirm',title:t('언어 변경'),note:t('언어를 바꾸면 작성 중인 내용이 사라질 수 있습니다. 계속할까요?'),confirm:t('변경'),focus:$('language'),commit:async()=>{
   const result=await post('/settings/language',{language:code});
   if(result.status!==200)throw new Error(result.error||t('언어를 저장하지 못했습니다.'));
   location.reload();
- }catch(error){fail(error);}
- finally{state.languageBusy=false;document.body.inert=wasInert;if(!wasInert)$('language').focus({preventScroll:true});}
+ }});
 }

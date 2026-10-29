@@ -50,6 +50,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[console-chat-composer]] — PC 한 상자 입력부의 한 줄/본문+조작 줄 두 상태(`data-writing`)·작성 프레임·포커스 강조 예외, 프로젝트 선택기 수명, 선 아이콘 보내기/중지와 전송 자리 도넛 게이지, 입력창 위 공통 하단의 280/288 모델 설정과 오른쪽 목록(공급자 머리 띠), 모드 전환 포커스, 비PC 모델 버튼·휴대폰 패널, 스크롤 유지 규칙
 - [[console-account-add]] — 계정 추가 dialog의 공급자별 구독/API 한 줄 선택과 API 키 단계(뒤로·보기·단일 제출·IME·필드 오류·출발 dialog 귀속)
 - [[console-mouse-gestures]] — PC 우클릭 제스처(뒤로·앞으로·맨 위·맨 아래), 앱·브라우저별 선호 인스턴스 `gestures.js`, capture 단계 입력 제어기와 예외 영역, `/settings/gestures`의 로컬 자동 저장·실패 처리
+- [[console-pull-refresh]] — 휴대폰 본문 맨 위 당김→현재 URL `location.reload()` 한 번, Touch Events 입력 제어기(88px·취소 조건), 언어 변경과 공유하는 `leavePage` 이탈 보호, 대화 미저장 작성값 소유(`storeCompose`·`releaseCompose`·`chatIdle`), 표시
 - [[console-photo-viewer]] — 보낸·작성 중·전송 기록 사진을 화면 안 dialog로 여는 뷰어, 사진 집합 소유권, 확대·핀치·전체화면, 닫기와 정리 경계
 - [[deps-graph-width]] — deps 그래프의 `width:` 줄(초안 저장·설계 검토 packet·`goal add`), 불필요한 선행을 가리는 계약 기준과 다섯째 검토 질문, `goal update`의 `drop_deps`와 같은 id 초안 등록의 deps 규칙
 - [[design-chat]] — 설계 대화, 초안·리뷰·등록, 대기열·끼어들기·중지, 목록 미리보기, 넘김 대화와 자동 지시(새 넘김 대화 생성 경로 미확인), 비서 이름

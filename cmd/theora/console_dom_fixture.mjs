@@ -38,11 +38,19 @@ function childMutation(target,addedNodes=[],removedNodes=[]) {
   watch.records.push({type:'childList',target,addedNodes,removedNodes});
  }
 }
+function attributeMutation(target,name) {
+ for(const watch of mutationWatches) {
+  if(!watch.targets.some(item=>item.options.attributes && (!item.options.attributeFilter || item.options.attributeFilter.includes(name)) && (item.target===target || item.options.subtree && item.target.contains(target))))continue;
+  if(!watch.records.length)queueMicrotask(()=>{const records=watch.takeRecords();if(records.length)watch.callback(records,watch);});
+  watch.records.push({type:'attributes',target,attributeName:name,addedNodes:[],removedNodes:[]});
+ }
+}
 const pointerOwners=new Map();
 class Element {
  constructor(tag='div'){this.tag=tag;this.style={setProperty(k,v){this[k]=v;},getPropertyValue(k){return this[k]||'';},removeProperty(k){delete this[k];}};this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.selectionStart=0;this.selectionEnd=0;this._scrollTop=0;this._scrollLeft=0;this.scrollHeight=0;this.clientHeight=100;this.clientWidth=1168;this._text='';this._html='';this.handlers={};}
  get id(){return this.attrs.id||'';} set id(x){this.attrs.id=x;}
  get disabled(){return this.hasAttribute('disabled');} set disabled(value){this.toggleAttribute('disabled',!!value);}
+ get inert(){return this.hasAttribute('inert');} set inert(value){this.toggleAttribute('inert',!!value);}
  get hidden(){return this.hasAttribute('hidden');} set hidden(value){this.toggleAttribute('hidden',!!value);}
  // Detached browser elements have no scrolling box, even if they were scrolled before removal.
  get scrollLeft(){return this.isConnected?this._scrollLeft:0;}
@@ -61,9 +69,9 @@ class Element {
  get nodeType(){return this.tag==='text'?3:1;}
  get className(){return this.attrs.class||'';} set className(x){this.attrs.class=x;}
  get classList(){return {contains:c=>this.className.split(' ').includes(c),add:c=>this.classList.toggle(c,true),remove:c=>this.classList.toggle(c,false),toggle:(c,on)=>{const set=new Set(this.className.split(' ').filter(Boolean));on??=!set.has(c);on?set.add(c):set.delete(c);this.className=[...set].join(' ');return on;}};}
- setAttribute(k,v){this.attrs[k]=String(v);if(k.startsWith('data-'))this.dataset[attrName(k.slice(5))]=String(v);if(k==='value')this.value=v;}
+ setAttribute(k,v){const changed=this.getAttribute(k)!==String(v);this.attrs[k]=String(v);if(k.startsWith('data-'))this.dataset[attrName(k.slice(5))]=String(v);if(k==='value')this.value=v;if(changed)attributeMutation(this,k);}
  getAttribute(k){return k.startsWith('data-')?this.dataset[attrName(k.slice(5))]??null:this.attrs[k]??null;} hasAttribute(k){return this.getAttribute(k)!==null;}
- removeAttribute(k){delete this.attrs[k];if(k.startsWith('data-'))delete this.dataset[attrName(k.slice(5))];}
+ removeAttribute(k){const changed=this.hasAttribute(k);delete this.attrs[k];if(k.startsWith('data-'))delete this.dataset[attrName(k.slice(5))];if(changed)attributeMutation(this,k);}
  getAttributeNames(){return [...new Set([...Object.keys(this.attrs).filter(k=>!k.startsWith('data-')), ...Object.keys(this.dataset).map(k=>'data-'+k.replace(/[A-Z]/g,c=>'-'+c.toLowerCase()))])];}
  cloneNode(deep=false){const n=new Element(this.tag);for(const [k,v] of Object.entries(this.attrs))n.setAttribute(k,v);n._text=this._text;if(deep)n.append(...this.children.map(c=>c.cloneNode(true)));return n;}
  append(...nodes){for(const n of nodes){n.remove();n.parent=this;this.children.push(n);childMutation(this,[n]);}}
@@ -112,7 +120,7 @@ class Element {
  querySelector(selector){return this.querySelectorAll(selector)[0]||null;}
  addEventListener(type,fn){(this.handlers[type]??=[]).push(fn);}
  removeEventListener(type,fn){this.handlers[type]=(this.handlers[type]||[]).filter(f=>f!==fn);}
- checkVisibility(){for(let node=this;node;node=node.parentElement){if(node.hidden||node.hasAttribute('popover')&&!node.popoverOpen||node.tag==='dialog'&&!node.open)return false;}return this.isConnected;}
+ checkVisibility(){if(getComputedStyle(this).display==='contents')return false;for(let node=this;node;node=node.parentElement){if(node.hidden||getComputedStyle(node).display==='none'||node.hasAttribute('popover')&&!node.popoverOpen||node.tag==='dialog'&&!node.open)return false;}return this.isConnected;}
  focus(options){if(this.disabled||this.hasAttribute('disabled')||!this.checkVisibility())return;for(let node=this;node;node=node.parentElement)if(node.inert&&!this.closest('dialog')?.modal||node.tag==='fieldset'&&node.hasAttribute('disabled')&&['button','input','select','textarea'].includes(this.tag))return;document.activeElement=this;this.focusOptions=options;} scrollIntoView(options){this.scrollOptions=options;}
  click(){if(this.disabled||this.hasAttribute('disabled'))return;for(let node=this.parentElement;node;node=node.parentElement)if(node.inert&&!this.closest('dialog')?.modal||node.tag==='fieldset'&&node.hasAttribute('disabled')&&['button','input','select','textarea'].includes(this.tag))return;const event={target:this,button:0,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};for(let n=this;n;n=n.parentElement){n.onclick?.(event);for(const fn of n.handlers.click||[])fn(event);if(event.stopped)return;}dispatch('click',event);if(!event.defaultPrevented){const invoker=this.closest('[popovertarget]');if(invoker)document.getElementById(invoker.getAttribute('popovertarget'))?.togglePopover({source:invoker});}}
  get innerText(){return this.textContent;}
@@ -123,6 +131,7 @@ function popoverWithin(menu,node){
  return false;
 }
 function match(node,s){
+ if(s.includes(':popover-open')&&!node.popoverOpen)return false;
  if(s.includes(':modal')&&(!node.open||!node.modal))return false;
  const parts=s.match(/(?:\[[^\]]*\]|[^\s\[])+/g)||[];if(parts.length>1){const last=parts.pop();return match(node,last)&&!!node.parent?.closest(parts.join(' '));}
  const tag=s.match(/^[a-z][a-z0-9-]*/i);if(tag&&node.tag!==tag[0].toLowerCase())return false;
@@ -143,6 +152,12 @@ function parse(text,root){
 const head=new Element('head'),body=new Element('body');body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
 const handlers={},captureHandlers={},windowHandlers={},overlayHandlers={};
 function captureEvent(type,event){for(const fn of captureHandlers[type]||[])fn(event);}
+function documentListener(type,fn,options) {
+ const list=options===true||options?.capture?captureHandlers:handlers;
+ const passive=options?.passive??['touchstart','touchmove'].includes(type);
+ const call=event=>{const before=event.inPassive;event.inPassive=passive;try{fn(event);}finally{event.inPassive=before;}};
+ call.listener=fn;(list[type]??=[]).push(call);
+}
 function windowListener(type,fn){const before=windowHandlers[type];windowHandlers[type]=event=>Promise.all([before?.(event),fn(event)]);}
 const windowControlsOverlay={addEventListener:(type,fn)=>overlayHandlers[type]=fn};
 const getComputedStyle=node=>({paddingLeft:'12px',paddingRight:'12px',backgroundColor:'rgb(255, 255, 255)',getPropertyValue(key){return this[key]||'';},...document.computedStyle?.(node),...node.computedStyle});
@@ -157,9 +172,9 @@ function mediaQuery(pattern) {
 function mediaChange(pattern,matches) {
  const query=mediaQuery(pattern);query.matches=matches;for(const fn of query.listeners)fn();
 }
-const visualViewport={addEventListener:(type,fn)=>viewportHandlers[type]=fn,get width(){return viewport.width;},get height(){return viewport.height;},get offsetTop(){return viewport.offsetTop;},get offsetLeft(){return viewport.offsetLeft;},get scale(){return viewport.scale;}};
-function viewportEvent(type) {viewportHandlers[type]?.();}
-const document={body,documentElement:new Element('html'),activeElement:null,getElementById:id=>body.querySelector('#'+id),querySelector:s=>head.querySelector(s)||body.querySelector(s),querySelectorAll:s=>[...head.querySelectorAll(s),...body.querySelectorAll(s)],createElement:tag=>new Element(tag),createTextNode:text=>{const n=new Element('text');n.textContent=text;return n;},addEventListener:(type,fn,options)=>((options===true||options?.capture?captureHandlers:handlers)[type]??=[]).push(fn),removeEventListener(type,fn,options){const list=options===true||options?.capture?captureHandlers:handlers;list[type]=(list[type]||[]).filter(listener=>listener!==fn);}};
+const visualViewport={addEventListener:(type,fn)=>{(viewportHandlers[type]??=[]).push(fn);},get width(){return viewport.width;},get height(){return viewport.height;},get offsetTop(){return viewport.offsetTop;},get offsetLeft(){return viewport.offsetLeft;},get scale(){return viewport.scale;}};
+function viewportEvent(type) {for(const fn of viewportHandlers[type]||[])fn();}
+const document={body,documentElement:new Element('html'),activeElement:null,getElementById:id=>body.querySelector('#'+id),querySelector:s=>head.querySelector(s)||body.querySelector(s),querySelectorAll:s=>[...head.querySelectorAll(s),...body.querySelectorAll(s)],createElement:tag=>new Element(tag),createTextNode:text=>{const n=new Element('text');n.textContent=text;return n;},addEventListener:documentListener,removeEventListener(type,fn,options){const list=options===true||options?.capture?captureHandlers:handlers;list[type]=(list[type]||[]).filter(listener=>(listener.listener||listener)!==fn);}};
 document.defaultView={MutationObserver,ResizeObserver:class{constructor(fn){this.fn=fn;this.nodes=new Set();}observe(node){this.nodes.add(node);node.resize=()=>this.fn();}unobserve(node){this.nodes.delete(node);delete node.resize;}disconnect(){for(const node of this.nodes)this.unobserve(node);}},addEventListener:windowListener,setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),innerWidth:1200,innerHeight:900};
 focusedDocument=document;
 const $=document.getElementById;
@@ -255,9 +270,10 @@ function boot(path,initialHTML=html,hidden=false,designModule=null,webview=null)
  body.innerHTML=initialHTML.slice(initialHTML.indexOf('<body>')+6,initialHTML.indexOf('</body>'));
  pointerOwners.clear();for(const key of Object.keys(captureHandlers))delete captureHandlers[key];for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];for(const key of Object.keys(overlayHandlers))delete overlayHandlers[key];
  // Each boot reads the media defaults afresh, so a test can set the phone width before it runs.
- queries.clear();
+ queries.clear();for(const type of Object.keys(viewportHandlers))delete viewportHandlers[type];
+ document.activeElement=body;document.selection='';
  location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
- context=vm.createContext({AbortController,queueMicrotask,getComputedStyle,Event:class{constructor(type,init={}){this.type=type;this.bubbles=!!init.bubbles;this.cancelable=!!init.cancelable;this.defaultPrevented=false;}preventDefault(){if(this.cancelable)this.defaultPrevented=true;}stopPropagation(){this.stopped=true;}},MutationObserver,ResizeObserver:class{constructor(fn){this.fn=fn;this.nodes=new Set();}observe(node){this.nodes.add(node);node.resize=()=>this.fn();node.resize();}unobserve(node){this.nodes.delete(node);delete node.resize;}disconnect(){for(const node of this.nodes)this.unobserve(node);}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),consoleText,t:id=>id,langCode:'ko',V,T,E,G,D:designModule||{create:()=>({chatIdle:async()=>false,draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{windowControlsOverlay,clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:globalThis.localStorage,window:{chrome:webview?{webview}:undefined,getSelection:()=>document.selection||'',addEventListener:windowListener,matchMedia:mediaQuery,visualViewport},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
+ context=vm.createContext({AbortController,queueMicrotask,getComputedStyle,Event:class{constructor(type,init={}){this.type=type;this.bubbles=!!init.bubbles;this.cancelable=!!init.cancelable;this.defaultPrevented=false;}preventDefault(){if(this.cancelable&&!this.inPassive)this.defaultPrevented=true;}stopPropagation(){this.stopped=true;}},MutationObserver,ResizeObserver:class{constructor(fn){this.fn=fn;this.nodes=new Set();}observe(node){this.nodes.add(node);node.resize=()=>this.fn();node.resize();}unobserve(node){this.nodes.delete(node);delete node.resize;}disconnect(){for(const node of this.nodes)this.unobserve(node);}},setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),consoleText,t:id=>id,langCode:'ko',V,T,E,G,D:designModule||{create:()=>({chatIdle:async()=>false,draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{windowControlsOverlay,clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:globalThis.localStorage,window:{chrome:webview?{webview}:undefined,getSelection:()=>document.selection||'',addEventListener:windowListener,matchMedia:mediaQuery,visualViewport},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
  document.documentElement=new Element('html');
  context.Th=vm.runInContext('(function(){'+themeCode+';return {apply,customThemes,themeRules,settingsTheme,bind,parts};})()',context);
  vm.runInContext(code,context);
