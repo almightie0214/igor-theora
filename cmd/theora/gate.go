@@ -45,8 +45,28 @@ func gateCommand(ctx context.Context, project string, out io.Writer, all ...bool
 			return gateCommandOutput(ctx, project, out, gate.Report{}, err)
 		}
 	}
-	report, runErr := gate.Run(ctx, project, definition.Commands, opts)
+	report, runErr := runNativeGate(ctx, project, definition.Commands, opts, gate.Run)
 	return gateCommandOutput(ctx, project, out, report, runErr)
+}
+
+func runNativeGate(ctx context.Context, project string, commands [][]string, opts gate.Options, run func(context.Context, string, [][]string, gate.Options) (gate.Report, error)) (gate.Report, error) {
+	env := gate.Environment(opts.Env)
+	if !opts.All && (config.Gate{Commands: commands}).UsesAffected() {
+		affected, err := config.GoBuildArgs(project, opts.Affected, env)
+		if err != nil {
+			return gate.Report{}, err
+		}
+		opts.Affected = affected
+	}
+	prepared := make([][]string, len(commands))
+	for i, argv := range commands {
+		var err error
+		prepared[i], err = config.GoBuildArgs(project, argv, env)
+		if err != nil {
+			return gate.Report{}, err
+		}
+	}
+	return run(ctx, project, prepared, opts)
 }
 
 func gateCommandOutput(ctx context.Context, project string, out io.Writer, report gate.Report, runErr error) (int, error) {

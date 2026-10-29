@@ -100,7 +100,7 @@ Open은 Task 입력 비트 `task_inputs_active`가 없으면 기본 0으로 준�
 
 빌드 job 하나가 tick mutex 밖에서 다음 절차를 수행한다. 빌드 중에도 기존 완료 수집·병합·Maestro action·admission은 계속되며, 교체 대기도 서 있으면 아래 대기 시작 규칙을 적용한다.
 1. 소스 프로젝트의 detached `.theora/worktrees/build`를 판정 head에 맞춘다. 폴더가 있으면 소유권·detached 등록을 확인해 그 자리에서 `checkout --force --detach <head>` 뒤 `clean -ffdx`를 실행한다(§9.3). 실패하면 폴더를 지우거나 다시 만들지 않고 빌드 실패로 끝낸다. 폴더가 없을 때만 남은 등록·`.owner`를 정리하고 새로 만든다. 부모가 넘긴 고정 `<bin>.build`를 산출 경로로 정한다.
-2. 프로젝트 실행기(§6의 환경·프로세스 경계)로 `go build -ldflags "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=<head>" -o <bin>.build ./cmd/theora`와 `<bin>.build version`을 실행한다. 두 명령은 10분 context를 공유하며 exit 0과 version의 빌드 head를 확인한다.
+2. 기존 build checkout과 자식 환경을 `config.GoBuildArgs`(§11.1)에 넘겨 `go build -ldflags "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=<head>" -o <bin>.build ./cmd/theora`를 준비하고 프로젝트 실행기(§6의 환경·프로세스 경계)로 실행한다. 준비는 `BuildRevision`·출력 경로를 유지하면서 `-trimpath`와 build checkout의 `BuildSourceRoot` 링크값을 더하며 준비 오류는 빌드 실패다. 이어서 `<bin>.build version`을 실행한다. 두 명령은 10분 context를 공유하며 exit 0과 version의 빌드 head를 확인한다.
 3. `<bin>.lock` 아래 `.build`를 `.new`로 이름 바꿔 게시한다. 실패는 `.build`만 지우고 마지막 성공 후보 `.new`를 유지한다. 성공·실패와 관계없이 빌드 폴더는 남겨 재빌드 바이너리의 소스 checkout으로 쓴다.
 4. 성공을 수집하면 head를 메모리에 두고 교체 대기에 든다. 호스트는 최초 대기 시각도 유지한다. 호스트가 소유한 대기는 §15.2의 INFO `switch pending`으로 기록하며, 호스트 없는 엔진은 INFO `rebuild ready; waiting`(head, 기다리는 run id 목록)을 남긴다. 실패는 WARN이며 계속 운영한다.
 
