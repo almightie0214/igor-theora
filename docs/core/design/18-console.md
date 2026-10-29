@@ -8,18 +8,22 @@
 - 실행 전이·선행 범위는 §4, 저장은 §5, 계정·provider는 §8, 설정 파일은 §11, 프로세스 시작·교체는 §15가 정한다. 알림 내용·숨김·push는 §19, 설계 대화·첨부·등록은 §20을 따른다. 콘솔 검사 원칙은 §14에 있다.
 - 화면은 번들 HTML·CSS·vanilla JavaScript로 구성한다. 표 골격·경계·정렬·폭 기억은 `table.js`가 소유하고, 행·그룹은 화면 코드가 소유한다. 정렬은 데이터로 하는 표와 그려진 행으로 하는 표를 §18.4로 가른다. ELK도 로컬 자산으로 제공한다. 화면을 그리기 위해 CDN에 접속하지 않는다.
 
-구현의 경계는 [HTTP 라우터](../../../cmd/theora/console_api.go), [화면 제어](../../../cmd/theora/console/console.js.d/), [표현 함수](../../../cmd/theora/console/views.js.d/), [설계 대화](../../../cmd/theora/console/design.js.d/), [스타일](../../../cmd/theora/console/console.css.d/)에 있다. 묶음 디렉터리의 조각은 이름순으로 이어 붙여 한 원문으로 보낸다(§18.2).
+구현의 경계는 [경로 계약과 기능 합성](../../../cmd/theora/console_routes.go), [조회 경계](../../../cmd/theora/console_api.go), [화면 제어](../../../cmd/theora/console/console.js.d/), [표현 함수](../../../cmd/theora/console/views.js.d/), [설계 대화](../../../cmd/theora/console/design.js.d/), [스타일](../../../cmd/theora/console/console.css.d/)에 있다. 묶음 디렉터리의 조각은 이름순으로 이어 붙여 한 원문으로 보낸다(§18.2).
 
 ### 18.2 서버와 요청 경계
 
 `theora ui`는 기본 `127.0.0.1:7470`에서 별도 UI 프로세스로 동작한다. 엔진과 별개이므로 엔진이 꺼져도 저장된 상태·로그를 읽고 설정과 계정을 관리할 수 있다. 프로세스 수명과 공유 포트 처리는 §15를 따른다. 공용 Task 조회의 상태·시각 일관성은 §5.2의 `ConsoleTasks` statement snapshot이 소유하며, 출처별 소비 범위는 §18.3을 따른다.
 
 - Host는 실제 리슨 포트의 `127.0.0.1:<port>` 또는 `localhost:<port>`, 또는 `.ts.net`으로 끝나는 포트 없는 이름을 받는다. 같은 tailnet의 `tailscale serve`가 브라우저가 보낸 Host를 그대로 넘기므로 폰은 `https://<pc>.<tailnet>.ts.net`으로 접속한다(serve의 HTTPS 443만 받고 `--http=<port>`·`--https=<port>`는 받지 않는다). POST의 Origin이 있으면 단일 값이어야 하며, 허용된 Host에서는 `http://127.0.0.1:<port>`와 `http://localhost:<port>`를 모두 허용하고 `.ts.net` Host에는 추가로 그 `https://<Host>`를 허용한다. 다른 Origin·null·복수 Origin은 403이다. `.ts.net` 이름은 Tailscale이 관리하는 DNS라 rebinding 페이지가 그 이름을 loopback으로 풀리게 할 수 없고, 그래서 이것이 원격 접근의 근거다. `Tailscale-Funnel-Request` 헤더가 있는 요청은 serve가 공개 인터넷 요청에만 붙이며 들어오는 같은 이름 헤더는 지우므로 Host와 무관하게 localhost 예외보다 먼저 403이다. Origin이 없는 요청은 허용한다(Host 검사는 별개다, §13.3). 운영자는 PC에서 `tailscale serve --bg 7470`을 실행하고 폰에서 `https://<pc>.<tailnet>.ts.net/`을 연다.
-- 응답은 기본 `Cache-Control: no-store`이며 `/api/assistant/avatar`의 사진 원문은 `no-cache`다. 기본 CSP는 `default-src 'self'`다. 허용 경로와 메서드를 명시하고 모르는 경로는 404, 다른 메서드는 `Allow`와 405를 준다. 화면 경로는 GET이며 `/settings/roles`는 GET과 POST를 함께 받는다.
+- 응답은 기본 `Cache-Control: no-store`이며 `/api/assistant/avatar`의 사진 원문은 `no-cache`다. 기본 CSP는 `default-src 'self'`다. Host·Funnel → POST Origin → 메서드·Allow → 알려진 경로 → 제어를 보유한 요청의 우선 처리 → 출처 Store → 본문·실행기 순서로 검사한다. 모르는 경로도 이 순서를 따르므로 GET은 404, POST는 `Allow: GET`과 405다. 화면 경로는 GET이며 `/settings/roles`는 GET과 POST를 함께 받아 `Allow: GET, POST`를 유지한다.
 - API의 JSON 오류는 줄바꿈을 제거한 `{error}`다. `/execution`은 접수 여부를 잃지 않도록 오류에도 명령 응답 필드를 유지한다.
 - form POST는 `/task/answer`, `/task/retry`, `/task/tell`, `/task/grant`, `/goal/close`, `/goal/revert`다. 활성 Task 입력에서는 질문 답도 기존 `/task/tell`의 `task,text`로 저장하고 별도 받은편지함 답변 endpoint를 만들지 않는다. `application/x-www-form-urlencoded` 본문만 해석하고 query와 합치지 않는다. 중복·미지 필드, 필수 값 누락을 거부한다. 허용 필드는 answer·tell의 `task,text`, retry의 `task`, grant의 `task,reason`, close의 `goal,reason`, revert의 `goal`이다.
 - 나머지 쓰기는 `/settings/assistant/avatar`의 이미지 원문 업로드(1 MiB 이하)를 제외하고 JSON 객체다. JSON 본문은 기본 64 KiB, `/design/send`·`/design/queue/edit`·`/design/choice/answer`·`/inbox/dismiss`는 16 MiB까지 받는다. 미지 필드·후행 JSON을 거부한다. 실행 명령은 중복 필드와 null도 거부한다.
 - `Sec-Fetch-Site`가 있으면 빈 값·`same-origin`·`none`만 허용하는 경로가 있다. GET은 `/api/assistant/avatar`, `/api/design/*`, `/api/mcp`, `/api/settings`, `/api/settings/models`, `/api/settings/cache`, `/api/project/inspect`, `/api/project/folders`, `/api/push`, `/api/notices`다. 대화 상세·stream·첨부도 모두 보호한다. POST는 `/project/prefix`, `/project/folder`, `/execution`, `/execution/priority`, `/mcp/add`, `/mcp/delete`, `/compare/add`, `/run/goal`, `/retro/run`, `/settings/*`, `/design/*`다. 모든 POST에 이 검사가 있다고 간주하지 않는다.
+
+경로 계약은 요청 동안 읽기 전용인 비공개 값이며, `console_routes.go`가 기능 선언을 고정 합성하고 중복을 검사한다. 주소 문법·메서드·오류 형식·추가 Fetch-Site 검사·명시 출처 허용·본문 방식과 상한·form 필드·실행기 차이를 같은 계약으로 표현한다. `init`나 전역 가변 등록·plugin·외부 router는 쓰지 않는다. 정확 주소는 주소·메서드 쌍의 중복을 거부하고, 동적 주소는 기존 parser로 판정하여 같은 메서드의 서로 다른 선언이 함께 매칭되면 실행 전에 거부한다. 같은 주소의 서로 다른 메서드는 합성할 수 있으며 선언 순서로 중복 소유의 우선순위를 정하지 않는다. 알려진 prefix의 임의 하위 주소를 허용하거나 새 정규화·redirect를 만들지 않는다.
+
+기능 선언을 사용하는 핵심 GET은 다음 12종이다. Task의 `/`, `/tasks`, `/task/<goal>/<task>`, `/api/task/<goal>/<task>`는 `console_task.go`, Goal의 `/api/goal/<goal>`은 `console_goal.go`, 완료의 `/done`, `/api/done`은 `console_done.go`, 사용량의 `/usage`, `/usage-view`, `/usage/<selector>`는 `console_usage.go`, `/api/usage`는 `usage_api.go`, `/api/snapshot`은 `console_snapshot.go`가 소유한다. 이 주소들의 존재·메서드·정책·실행기는 기능 선언에서만 결정한다. 그 밖의 GET과 POST는 기존 경로·정책·dispatch 목록을 사용하며 같은 요청을 두 경로에서 실행하지 않는다. raw status·log·run도 기존 실행 경계를 쓴다. `/usage`의 shell/text 선택과 raw 사용량 본문은 `console_usage.go`가 소유하며, HTML Accept이면 shell, 그 밖에는 CLI와 같은 텍스트를 반환하고 두 표현 모두 `Vary: Accept`를 보낸다.
 
 Push GET·POST와 VAPID의 앱 origin은 공통 Host·Funnel 검사 뒤 포트 없는 `.ts.net` Host의 정규화된 HTTPS origin으로 정한다. backend TLS·scheme과 전달 헤더는 근거가 아니며 Origin이 있으면 이 origin과 같아야 한다. 로컬 HTTP에서는 push 상태만 미지원으로 조회하고 나머지 push 경로는 409다(§13.3·§19.10).
 
@@ -29,7 +33,7 @@ Push GET·POST와 VAPID의 앱 origin은 공통 Host·Funnel 검사 뒤 포트 �
 
 콘솔은 같은 Host·GET 경계에서 `/manifest.webmanifest`, `appIcon`의 크기마다 `/icon-<크기>.png`를 제공한다. manifest의 `name`·`short_name`은 `Theora`, `id`·`start_url`·`scope`는 `/`다. `id`를 명시해 시작 경로가 바뀌어도 앱 식별을 유지한다. manifest는 폰 홈 화면 앱을 위해 `display: standalone`을 유지하고 `display_override`는 두지 않는다. PC의 자체 창은 WebView2 호스트가 제공하므로 브라우저의 맨 위 줄 모드를 요청하지 않는다. manifest의 `background_color`·`theme_color`는 설치 첫 화면용 기본 테마 바탕색 `#ffffff`로 고정한다. `icons`는 180을 뺀 모든 내장 크기의 PNG이고 `purpose`는 `any`다. 브라우저가 작업 표시줄·바로가기 아이콘을 만들 때 큰 그림을 줄이지 않고 그 크기로 그린 그림을 고르게 하려는 것이다. 아이콘은 공통 `appIcon(size)`가 돌려주는 내장 PNG이며(§10.1) 그 밖의 크기나 앞에 0을 붙인 경로는 404다. 사이드바 머리는 펼치면 `docs/brand/logo/lockup-light.svg`를 그대로 넣은(HTML 안 SVG라 `xmlns`만 뺀) 높이 40px의 i/theora 가로 로고 하나를 머리의 가로 가운데에 두며, `theora` 글자만 CSS가 t의 파랑에서 테마 `--text`까지 OKLab으로 다시 칠해 모든 테마에서 글자 끝이 본문색이 된다. 접으면 가로 로고 대신 28px `/icon-32.png`(고밀도 화면은 `/icon-64.png`) 아이콘을 보인다. 화면 shell의 head는 manifest·브라우저 탭용 16·32·48·64 크기 icon·180 크기의 apple-touch-icon link와 theme-color meta를 담는다. `theme.js`의 `apply` 한 곳에서 테마 적용 뒤 머리줄(`#filters`)의 계산된 바탕색을 meta의 `content`로 쓰므로 저장 테마·미리보기·복원·편집에 함께 반응한다. 이 동기화는 설치된 앱뿐 아니라 일반 탭·설치 전 앱 창·폰에도 적용하여 창 버튼·브라우저 제목 표시줄·상태 표시줄의 테마 색을 맞춘다. 기존 `default-src 'self'` CSP로 같은 출처 자산을 허용한다. `/push-worker.js`는 `/` 범위의 push·알림 클릭만 처리하며 fetch 가로채기나 오프라인 캐시는 두지 않는다(§19.10). PC의 WebView2 자체 창과 Tailscale HTTPS 폰의 홈 화면 앱은 PC UI에 붙는 독립 창이며, UI가 없으면 연결 오류다.
 
-요청 검증은 [ui.go](../../../cmd/theora/ui.go), [쓰기 디스패치](../../../cmd/theora/console_write.go), [출처별 상세·쓰기 경계](../../../cmd/theora/console_project_detail.go)에 모여 있다.
+공통 transport 검증은 [ui.go](../../../cmd/theora/ui.go)가 소유하며, 핵심 조회의 경로 정책은 [기능 선언의 합성](../../../cmd/theora/console_routes.go)을 소비한다. 나머지 경계는 [조회 디스패치](../../../cmd/theora/console_api.go), [쓰기 디스패치](../../../cmd/theora/console_write.go), [출처별 상세·쓰기 경계](../../../cmd/theora/console_project_detail.go)에 모여 있다.
 
 ### 18.3 출처와 화면 갱신
 
@@ -38,6 +42,8 @@ Push GET·POST와 VAPID의 앱 origin은 공통 Host·Funnel 검사 뒤 포트 �
 서버는 시작 프로젝트와 프로젝트 registry를 합쳐 경로 중복을 제거한다. 출처 ID는 정규화한 경로의 해시이고 이름·목록 순번이 아니다. 클라이언트의 ID를 서버에서 해석하며 클라이언트가 보낸 파일 경로를 열지 않는다. DB가 프로젝트 밖으로 향하는 경우도 거부한다.
 
 출처별 조회는 읽기 전용 연결을 사용하여 DB를 만들거나 스키마를 적용하지 않는다. 수용 검사는 §5.2의 대화 목록·턴 조회와 같은 SQL 상수로 필요한 열을 확인하며, `choice_closed_at` 등 조회 열이 없는 출처는 조회 불가로 제외한다. 읽을 수 없는 출처는 오류로 남기고 나머지를 제공하며 `partial`·`registry_error`로 일부 결과임을 알린다. 시작 프로젝트는 registry 읽기가 실패해도 목록에 남는다. 상세·로그의 `project` query는 한 번만 받고, 분리한 뒤 나머지를 리소스의 엄격한 parser로 넘긴다. 출처가 없는 상세 링크는 시작 프로젝트를 뜻한다.
+
+Task·Goal 상세의 명시 출처 허용은 해당 기능 선언이 정하고 공통 조회 경계가 실행한다. 명시 출처 Store는 요청 동안 읽기 전용으로 열어 응답 조회 후 닫으며, 출처를 지정하지 않으면 시작 프로젝트의 Store를 쓴다. 기능 실행기로 연결하더라도 실행 세대 불일치(`ErrExecutionGeneration`)의 API 읽기는 최대 세 번 시도하는 경계를 유지한다. 다른 오류는 재시도하지 않는다.
 
 `/api/usage?mode=analysis`는 같은 출처 resolver와 읽기 전용 경계로 출처를 직렬 조회한다. 출처마다 `UsageRollups`를 한 번 호출하여 total·rows·series·facets를 같은 읽기 transaction과 event 상한에서 얻고, 응답에는 출처 ID·이름·접두·시작 프로젝트 여부와 조회 시각·상한·오류를 남긴다. 출처별 시각이 다를 수 있으므로 전체 프로젝트의 원자 snapshot이라고 해석하지 않는다. 프로젝트 필터를 적용하더라도 자기 필터를 제외한 project facets를 계산할 수 있도록 모든 출처를 조회한다. 등록 목록·홈·개별 출처의 읽기 오류는 부분 결과와 별도 오류로 전달하며 내부 경로가 든 원문 오류를 분석 응답에 싣지 않는다. project·출처 포함 Goal·Task 조건에 관련된 출처를 모두 읽지 못한 경우는 `available=false`와 null 합계·coverage로 나타내어 정상 조회의 0건과 구별한다. 등록 목록 읽기가 실패해 선택 출처의 존재를 확인하지 못한 경우도 사라진 선택의 0건으로 단정하지 않는다.
 

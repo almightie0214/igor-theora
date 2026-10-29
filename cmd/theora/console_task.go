@@ -3,11 +3,28 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func consoleTaskRoutes() []consoleRoute {
+	return []consoleRoute{
+		{path: "/", method: http.MethodGet, shell: true},
+		{path: "/tasks", method: http.MethodGet, shell: true},
+		{match: taskAddress, method: http.MethodGet, shell: true},
+		{match: consoleTaskAPIAddress, method: http.MethodGet, detail: true, api: func(r *http.Request, s *store.Store, _ string) (any, error, int) {
+			return consoleRouteResult(consoleTask(r.Context(), s, strings.TrimPrefix(r.URL.Path, "/api/task/")))
+		}},
+	}
+}
+
+func consoleTaskAPIAddress(path string) bool {
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	return len(parts) == 4 && parts[0] == "api" && parts[1] == "task"
+}
 
 func taskAddress(path string) bool {
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")

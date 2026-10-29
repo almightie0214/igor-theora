@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -68,6 +69,12 @@ type consoleData struct {
 	Judge     consoleRow `json:"judge"`
 	dismissed []string
 	allTasks  []consoleRow // Full rows for SSE, before board filtering.
+}
+
+func consoleSnapshotRoutes() []consoleRoute {
+	return []consoleRoute{{path: "/api/snapshot", method: http.MethodGet, api: func(r *http.Request, s *store.Store, project string) (any, error, int) {
+		return consoleRouteResult(consoleSnapshot(r.Context(), s, project))
+	}}}
 }
 
 func consoleSnapshot(ctx context.Context, s *store.Store, project string) (consoleData, error) {
