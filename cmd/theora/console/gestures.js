@@ -29,11 +29,13 @@ export function createPreferences({appWindow,storage}) {
   const saved=storage().getItem(key);
   if(saved!=null)current=validatePreferences(JSON.parse(saved));
  }catch(error){readError=error;}
+ const listeners=new Set();
  const read=()=>({enabled:current.enabled,bindings:current.bindings.map(binding=>({...binding}))});
  return {
   readError,
   read,
-  apply(value){current=validatePreferences(value);return read();},
+  subscribe(listener){listeners.add(listener);},
+  apply(value){current=validatePreferences(value);for(const listener of listeners)listener();return read();},
   save(){storage().setItem(key,JSON.stringify(current));}
  };
 }
