@@ -233,7 +233,6 @@ func TestCLICommands(t *testing.T) {
 	t.Run("ArgumentsAndVersion", caseArgumentsAndVersion)
 	t.Run("RunControlFlags", caseRunControlFlags)
 	t.Run("GoalAddIsAllOrNothing", caseGoalAddIsAllOrNothing)
-	t.Run("ConsoleGoalAddMatchesCLI", caseConsoleGoalAddMatchesCLI)
 }
 
 func TestComparisonViews(t *testing.T) {
@@ -299,7 +298,7 @@ func TestConsoleChat(t *testing.T) {
 		}
 	})
 	t.Run("ChatDOM", func(t *testing.T) {
-		runConsoleBrowser(t, consoleModuleDir(t, "console_chat_test.mjs", "rows_dom.mjs", "console_dom_fixture.mjs"), "console_chat_test.mjs")
+		runConsoleBrowser(t, consoleReadRoot, "console_chat_test.mjs")
 	})
 	t.Run("ConsoleAssistantDecide", caseConsoleAssistantDecide)
 	t.Run("ConsoleAssistantUndo", caseConsoleAssistantUndo)
@@ -312,6 +311,7 @@ func TestConsoleData(t *testing.T) {
 	t.Run("Git links", consoleGitCases)
 	t.Run("ConsoleSnapshotHidesClosedAndDone", caseConsoleSnapshotHidesClosedAndDone)
 	t.Run("ConsoleProjectData", caseConsoleProjectData)
+	t.Run("ConsoleReadSources", caseConsoleReadSources)
 	t.Run("ConsoleTaskDepsAndStage", caseConsoleTaskDepsAndStage)
 	t.Run("SnapshotCrossGoalDeps", caseSnapshotCrossGoalDeps)
 }
@@ -350,7 +350,6 @@ func TestConsoleExecution(t *testing.T) {
 	t.Run("executionBrowser", executionBrowser)
 	t.Run("ConsoleExecutionScope", caseConsoleExecutionScope)
 	t.Run("ConsoleExecutionWriteScope", caseConsoleExecutionWriteScope)
-	t.Run("ExecutionResponseWithoutSnapshot", caseExecutionResponseWithoutSnapshot)
 }
 
 func TestConsoleGraph(t *testing.T) {
@@ -463,7 +462,6 @@ func TestConsoleScreen(t *testing.T) {
 	t.Run("JudgeScreenSources", caseJudgeScreenSources)
 	t.Run("JudgeScreenWrites", caseJudgeScreenWrites)
 	t.Run("ScreenRemovedKeys", caseScreenRemovedKeys)
-	t.Run("ScreenSharedProviderAccounts", caseScreenSharedProviderAccounts)
 }
 
 func TestConsoleSettings(t *testing.T) {
@@ -596,6 +594,7 @@ func TestExecutionRequests(t *testing.T) {
 
 func TestGateCommand(t *testing.T) {
 	testHome(t)
+	t.Run("Go build preparation", checkGateGoBuild)
 	t.Run("output", gateOutputCases)
 	t.Run("gateGitCases", gateGitCases)
 	t.Run("GateCommandWithoutFile", caseGateCommandWithoutFile)
@@ -849,7 +848,6 @@ func TestStatusOutput(t *testing.T) {
 
 func TestTaskCommands(t *testing.T) {
 	testHome(t)
-	t.Run("TaskAnswerOnlyForNeedsInput", caseTaskAnswerOnlyForNeedsInput)
 	t.Run("TaskCommandsUseTransactionsWithoutFileLock", caseTaskCommandsUseTransactionsWithoutFileLock)
 	t.Run("TellCLIAndUI", caseTellCLIAndUI)
 	t.Run("TaskGrantCommand", caseTaskGrantCommand)

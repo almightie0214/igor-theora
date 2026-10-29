@@ -24,6 +24,7 @@ type attemptState struct {
 	checkInput                                *checkFixInput
 	modelTurn                                 *Role
 	designModel                               *Role
+	designWait                                *chatWait
 	designPrior                               *designContinuation
 	compareErr                                error
 	worktree, branch, base, candidate, merged string

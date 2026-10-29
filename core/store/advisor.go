@@ -94,9 +94,11 @@ func checkAdvisorSource(ctx context.Context, tx *sql.Tx, parentID int64, kind, p
 	}
 }
 
+const advisorPriorSQL = "SELECT " + runColumns + ` FROM runs WHERE parent_run=? AND stage='advisor' AND EXISTS (
+ SELECT 1 FROM events WHERE run_id=runs.id AND kind='note' AND json_valid(payload) AND payload->>'$.advisor_request.id'=?) ORDER BY id DESC LIMIT 1`
+
 func priorAdvisor(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, kind, body string) (Run, error) {
-	out, err := scanRun(tx.QueryRowContext(ctx, "SELECT "+runColumns+` FROM runs WHERE parent_run=? AND stage='advisor' AND id IN (
-	 SELECT run_id FROM events WHERE kind='note' AND json_valid(payload) AND payload->>'$.advisor_request.id'=?) ORDER BY id DESC LIMIT 1`, parentID, sourceID))
+	out, err := scanRun(tx.QueryRowContext(ctx, advisorPriorSQL, parentID, sourceID))
 	if err == nil {
 		var oldKind, oldBody string
 		if err = tx.QueryRowContext(ctx, `SELECT payload->>'$.advisor_request.kind',payload->>'$.advisor_request.body' FROM events WHERE run_id=? AND kind='note' AND payload->>'$.advisor_request.id'=?`, out.ID, sourceID).Scan(&oldKind, &oldBody); err != nil {
@@ -184,9 +186,14 @@ func linkAdvisorResult(ctx context.Context, tx *sql.Tx, run Run) error {
 	if run.Status == "succeeded" && value.Verdict == "redirect" {
 		inputKind = "redirect"
 	}
-	_, err = tx.ExecContext(ctx, attributedRunsSQL("r.id")+`INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_event,source_decision,source_question,source_run)
-	 SELECT goal_id,task_id,?,?,?,?,?,?,? FROM attributed_runs WHERE id=? ON CONFLICT(source_event) DO NOTHING`, inputKind, run.Result, timestamp(run.FinishedAt), seq, nullAdvisorSource(kind == "decision", request), nullAdvisorSource(kind == "question", request), run.ID, run.ParentRun)
+	_, err = tx.ExecContext(ctx, advisorInputSQL(), run.ParentRun, inputKind, run.Result, timestamp(run.FinishedAt), seq, nullAdvisorSource(kind == "decision", request), nullAdvisorSource(kind == "question", request), run.ID)
 	return err
+}
+
+func advisorInputSQL() string {
+	return `INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_event,source_decision,source_question,source_run)
+ SELECT goal_id,task_id,?2,?3,?4,?5,?6,?7,?8 FROM (` + runTaskSQL("?1") + `) WHERE 1
+ ON CONFLICT(source_event) DO NOTHING`
 }
 
 func nullAdvisorSource(use bool, id int64) any {

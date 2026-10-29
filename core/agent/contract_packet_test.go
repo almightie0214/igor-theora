@@ -252,8 +252,15 @@ func checkPacketTaskChecks(t *testing.T) {
 			}
 			want := "Gate commands:\n" + gateLine + "\n" + checksLine +
 				"- [\"go\",\"test\",\"./core/engine\",\"-run\",\"TestGateTaskChecks\",\"-count=1\"]\n"
+			note := "Task checks는 요구 argv다. 같은 후보의 포함 가능한 Go 검사는 gate의 실제 명령으로 충족될 수 있다. 실행·충족 여부는 Gate results의 실제 명령과 read_output 원문 근거에 대조하며, 원래 argv가 별도로 실행됐다고 간주하지 않는다.\n"
+			if !scenario.absent {
+				want += note
+			}
 			if !strings.Contains(packet, want) {
 				t.Errorf("packet missing repository checks %q:\n%s", want, packet)
+			}
+			if scenario.absent && strings.Contains(packet, note) {
+				t.Errorf("absent gate offers task check satisfaction:\n%s", packet)
 			}
 		})
 	}

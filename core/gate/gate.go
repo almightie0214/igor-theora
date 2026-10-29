@@ -29,7 +29,8 @@ type Options struct {
 	Env            map[string]string
 	Affected       []string
 	ChangedFiles   []string
-	Packages       []string // Always added after affected selection; ignored by All.
+	Packages       []string                              // Always added after affected selection; ignored by All.
+	Plan           func([]string) ([][]string, []string) // After selection, replaces commands and adds packages; additions ignored by All.
 	All            bool
 	LowIntegrity   bool // Windows Low token; other platforms reject execution.
 	Stdin          string
@@ -206,6 +207,14 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Re
 	if err := selectAffected(ctx, dir, commands, opts, &report, steps); err != nil {
 		return report, err
 	}
+	if opts.Plan != nil {
+		var packages []string
+		commands, packages = opts.Plan(report.Affected)
+		if !opts.All {
+			report.Affected = addPackages(report.Affected, packages)
+		}
+		steps = len(commands) + len(report.Commands)
+	}
 	for i, argv := range commands {
 		var command CommandOptions
 		if i < len(opts.CommandOptions) {
@@ -274,18 +283,24 @@ func selectAffected(ctx context.Context, dir string, commands [][]string, opts O
 			report.Affected = append(report.Affected, line)
 		}
 	}
-	if len(opts.Packages) > 0 {
-		seen := make(map[string]bool)
-		for _, pkg := range append(report.Affected, opts.Packages...) {
-			seen[pkg] = true
-		}
-		report.Affected = report.Affected[:0]
-		for pkg := range seen {
-			report.Affected = append(report.Affected, pkg)
-		}
-		sort.Strings(report.Affected)
-	}
+	report.Affected = addPackages(report.Affected, opts.Packages)
 	return nil
+}
+
+func addPackages(selected, additional []string) []string {
+	if len(additional) == 0 {
+		return selected
+	}
+	seen := make(map[string]bool)
+	for _, pkg := range append(selected, additional...) {
+		seen[pkg] = true
+	}
+	selected = selected[:0]
+	for pkg := range seen {
+		selected = append(selected, pkg)
+	}
+	sort.Strings(selected)
+	return selected
 }
 
 func commandArgs(argv, packages []string, opts Options, i int) ([]string, bool) {

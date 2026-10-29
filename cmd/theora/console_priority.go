@@ -66,12 +66,11 @@ func consolePriorityDecode(data []byte) (consolePriorityInput, error) {
 }
 
 func (c *consoleControl) priorityWrite(w http.ResponseWriter, r *http.Request) {
-	site := r.Header.Get("Sec-Fetch-Site")
-	if site != "" && site != "same-origin" && site != "none" {
+	if !consoleReadSite(r) {
 		consoleJSON(w, nil, errors.New("forbidden fetch site"), 403)
 		return
 	}
-	data, err := consoleBody(r, 64*1024)
+	data, err := consoleBody(r)
 	if err != nil {
 		consoleJSON(w, nil, err, 400)
 		return

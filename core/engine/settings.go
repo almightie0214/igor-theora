@@ -116,6 +116,8 @@ func equalLimits(a, b Limits) bool {
 }
 
 func (e *Engine) reloadSettings(ctx context.Context) {
+	e.reloadMu.Lock()
+	defer e.reloadMu.Unlock()
 	if ctx.Err() != nil || e.deps.Reload == nil {
 		return
 	}

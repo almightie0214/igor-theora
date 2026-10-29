@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
-	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
@@ -35,39 +33,37 @@ func caseRebuildSkip(t *testing.T) {
 		{"unknown", "sha1", "same", strings.Repeat("f", 40), true},
 	} {
 		t.Run(input.name, func(t *testing.T) {
-			c, failed := rebuildSkipHistory(t, input.format, input.movement)
-			f := newFixture(t, oneTask(), nil)
-			head, err := c.git.RemoteHead(c.ctx, "fixture", "main")
-			c.must(err)
+			f, failed := rebuildSkipHistory(t, input.format, input.movement)
+			head := f.remoteHead()
 			recordBuildGoal(f, head)
-			skip, baseline := input.skip, c.base
+			skip, baseline := input.skip, f.base
 			if skip == "head" {
 				skip, baseline = failed, failed
 			} else if skip == "short" {
 				skip = failed[:12]
 			}
 			t.Setenv("THEORA_REBUILD_SKIP", skip)
-			log := &testLog{}
-			e := New(Deps{Store: f.db, Git: c.git, Branch: "main", ProjectPath: c.dir, BinaryPath: filepath.Join(t.TempDir(), "theora"), Clock: newClock(),
-				Revision: func() string { return c.base }, Logger: slog.New(slog.NewJSONHandler(log, nil)),
-				BuildCommand: func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
-					return gate.CommandResult{}, errors.New("fixture build finished")
-				}})
-			c.must(e.initRebuild(c.ctx))
-			if !e.buildOn || e.buildTried != baseline || e.state.BinaryRevision != c.base {
+			enableBuild(f)
+			f.deps.BuildCommand = func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
+				return gate.CommandResult{}, errors.New("fixture build finished")
+			}
+			f.e = New(f.deps)
+			e, log := f.e, f.log
+			designOK(t, e.initRebuild(f.ctx))
+			if !e.buildOn || e.buildTried != baseline || e.state.BinaryRevision != f.base {
 				t.Fatalf("initial revision: enabled=%t tried=%s binary=%s", e.buildOn, e.buildTried, e.state.BinaryRevision)
 			}
-			if baseline == c.base && !strings.Contains(log.String(), `"level":"WARN"`) {
+			if baseline == f.base && !strings.Contains(log.String(), `"level":"WARN"`) {
 				t.Fatal("invalid skip did not warn", log.String())
 			}
-			c.must(e.checkRebuild(c.ctx))
+			designOK(t, e.checkRebuild(f.ctx))
 			if (e.building != nil) != input.build {
 				t.Fatalf("build started=%t want=%t; logs=%s", e.building != nil, input.build, log.String())
 			}
 			if e.building != nil {
-				out := awaitSignal(t, c.ctx, e.building.done)
+				out := awaitSignal(t, f.ctx, e.building.done)
 				e.building.done <- out
-				c.must(e.collectBuild(c.ctx))
+				designOK(t, e.collectBuild(f.ctx))
 				if out.err == nil || !strings.Contains(out.err.Error(), "fixture build finished") {
 					t.Fatalf("build did not reach command: %v", out.err)
 				}
@@ -76,42 +72,31 @@ func caseRebuildSkip(t *testing.T) {
 	}
 }
 
-func rebuildSkipHistory(t *testing.T, format, movement string) (*gitContract, string) {
-	c := &gitContract{t: t, ctx: testContext(t), dir: t.TempDir()}
-	c.command("init", "-b", "main", "--object-format="+format)
-	c.command("config", "user.name", "Fixture")
-	c.command("config", "user.email", "fixture@local")
-	c.write(c.dir, "core/change.go", "base\n")
-	c.command("add", ".")
-	c.command("commit", "-qm", "Initial fixture")
-	c.base = c.command("rev-parse", "HEAD")
-	c.write(c.dir, "core/change.go", "failed\n")
-	c.command("add", ".")
-	c.command("commit", "-qm", "Failed binary source")
-	failed := c.command("rev-parse", "HEAD")
+func rebuildSkipHistory(t *testing.T, format, movement string) (*fixture, string) {
+	f := newFixture(t, oneTask(), nil)
+	f.base = f.commit(map[string]string{"core/change.go": "base\n"})
+	failed := f.commit(map[string]string{"core/change.go": "failed\n"})
+	if format == "sha256" {
+		g := f.git.(*fakeGit)
+		g.state.mu.Lock()
+		id := strings.Repeat("a", 64)
+		g.state.commits[id] = g.state.commits[failed]
+		g.state.mu.Unlock()
+		f.resetHead(id)
+		failed = id
+	}
 	if strings.HasPrefix(movement, "diverged") || movement == "older" {
-		c.command("checkout", "--detach", c.base)
+		f.resetHead(f.base)
 	}
 	if movement != "same" && movement != "older" {
 		body := "failed\n"
 		if strings.HasSuffix(movement, "build") {
 			body = "next\n"
 		}
-		c.write(c.dir, "core/change.go", body)
-		c.write(c.dir, "docs/change.md", "documentation\n")
-		c.command("add", ".")
-		c.command("commit", "-qm", "Judgment head")
+		f.commit(map[string]string{"core/change.go": body, "docs/change.md": "documentation\n"})
 	}
-	repo, err := gitops.Open(c.ctx, c.dir, "main")
-	c.must(err)
-	c.git = RepoGit{Repo: repo}
-	remote := t.TempDir()
-	c.command("init", "--bare", "--object-format="+format, remote)
-	c.command("remote", "add", "fixture", remote)
-	c.command("push", "fixture", "HEAD:refs/heads/main")
-	c.command("config", "branch.main.remote", "fixture")
-	c.command("config", "branch.main.merge", "refs/heads/main")
-	return c, failed
+	f.moveMain(f.head())
+	return f, failed
 }
 
 func commitBuildFile(f *fixture, path, body string) {
@@ -225,6 +210,41 @@ func caseRebuildPublication(t *testing.T) {
 		})
 	}
 	t.Run("worktree preparation", caseRebuildTreePreparation)
+	t.Run("source_root", checkRebuildSourceRoot)
+}
+
+func checkRebuildSourceRoot(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	head := f.commit(map[string]string{"go.mod": "module github.com/almightie0214/igor-theora\n"})
+	enableBuild(f)
+	var commands [][]string
+	f.e.deps.BuildCommand = func(_ context.Context, dir string, argv []string, _ gate.Options) (gate.CommandResult, error) {
+		commands = append(commands, argv)
+		if argv[0] == "go" {
+			wantDir := filepath.Join(f.dir, ".theora", "worktrees", "build")
+			if dir != wantDir {
+				t.Errorf("build directory=%q want=%q", dir, wantDir)
+			}
+			checkPreparedArgv(t, argv, wantDir)
+			requireText(t, strings.Join(argv, "\n"), "github.com/almightie0214/igor-theora/core/engine.BuildRevision="+head)
+			index := slices.Index(argv, "-o")
+			if index < 0 || index+1 >= len(argv) {
+				return gate.CommandResult{}, errors.New("missing build output")
+			}
+			return gate.CommandResult{}, os.WriteFile(argv[index+1], []byte(head), 0700)
+		}
+		return gate.CommandResult{Stdout: []byte(head)}, nil
+	}
+	if err := f.e.buildBinary(f.ctx, head); err != nil {
+		t.Fatal(err)
+	}
+	if len(commands) != 2 || !slices.Equal(commands[1], []string{f.deps.BinaryPath + ".build", "version"}) {
+		t.Fatal("binary version check changed", commands)
+	}
+	body, err := os.ReadFile(f.deps.BinaryPath + ".new")
+	if err != nil || string(body) != head {
+		t.Fatalf("prepared build not published: %q %v", body, err)
+	}
 }
 
 func checkRebuildPublication(f *fixture, head, outcome string) {
@@ -267,7 +287,7 @@ func setRebuildCommand(f *fixture, head, outcome string) {
 			if actual, err := f.git.WorktreeHead(ctx, path); err != nil || actual != head {
 				t.Errorf("build worktree head=%s error=%v", actual, err)
 			}
-			if err := os.WriteFile(argv[3], []byte(head), 0700); err != nil {
+			if err := os.WriteFile(binary+".build", []byte(head), 0700); err != nil {
 				return gate.CommandResult{}, err
 			}
 			if outcome == "build-error" {

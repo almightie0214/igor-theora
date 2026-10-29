@@ -52,6 +52,9 @@ func (c *Client) Catalog(ctx context.Context) (map[string]int, error) {
 }
 
 func (c *Client) CatalogModels(ctx context.Context) (map[string]CatalogModel, error) {
+	if c.opts.CatalogURL == "" && c.opts.ModelsURL != "" {
+		return c.ListedModels(ctx)
+	}
 	endpoint := c.opts.CatalogURL
 	if endpoint == "" {
 		endpoint = defaultCatalogURL

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 	"io"
 	"net"
@@ -88,30 +89,21 @@ func checkForeignProjectWrites(t *testing.T, h http.Handler, foreign, name strin
 	}
 }
 
-func caseConsoleGoalAddMatchesCLI(t *testing.T) {
-	testHome(t)
+func checkConsoleGoalAdd(t *testing.T, body string, want []graph.Task) {
 	_, s, _, h := writeConsole(t)
-	dir, cli := projectStore(t)
-	body := `{"id":"new-goal","title":"Goal","spec":"spec","tasks":[{"id":"first","title":"First","spec":"work","touches":["core/"]},{"id":"second","title":"Second","spec":"work","touches":["cmd/"],"deps":["first"]}]}`
-	path := filepath.Join(dir, "goal.json")
-	writeTestFile(t, path, body)
-	if code, err := addGoal(context.Background(), cli, path, dir, testIssues(), io.Discard, "127.0.0.1:1"); code != 0 || err != nil {
-		t.Fatal(code, err)
-	}
 	r := consolePost(h, "/goal/add", body)
 	var response map[string]any
 	if err := json.Unmarshal(r.Body.Bytes(), &response); err != nil || r.Code != 200 || response["warning"] != "" {
 		t.Fatal("console registration must not include CLI width", r.Code, r.Body, err)
 	}
-	got, _ := s.Tasks(context.Background(), "new-goal")
-	want, _ := cli.Tasks(context.Background(), "new-goal")
-	if !reflect.DeepEqual(got, want) {
-		t.Fatal(got, want)
+	got, err := s.Tasks(context.Background(), "g")
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatal(got, want, err)
 	}
 	if r := consolePost(h, "/goal/add", body); r.Code != 409 {
 		t.Fatal(r.Code, r.Body)
 	}
-	for _, bad := range []string{strings.Replace(body, `"new-goal"`, `"Bad"`, 1), strings.Replace(body, `["first"]`, `["missing"]`, 1), strings.Replace(body, `"title":"Goal"`, `"title":"Goal","unknown":true`, 1)} {
+	for _, bad := range []string{strings.Replace(body, `"id":"g"`, `"id":"Bad"`, 1), strings.Replace(body, `["t1"]`, `["missing"]`, 1), strings.Replace(body, `"title":"goal"`, `"title":"goal","unknown":true`, 1)} {
 		if r := consolePost(h, "/goal/add", bad); r.Code != 400 {
 			t.Fatal(r.Code, r.Body)
 		}

@@ -47,7 +47,7 @@ description: 구현 명령이 자기 Task worktree의 HEAD·브랜치·진행 �
 
 ## 의존과 주의
 
-- 상태 해석은 engine 소유, 읽기만 gitops 소유다. `Git` 인터페이스(`core/engine/types.go`)에 `TaskState`·`TaskMoveState`·`TaskCommitTree` 등이 더해졌고 테스트용 가짜(`fake_git_test.go`)가 이를 구현한다.
+- 상태 해석은 engine 소유, 읽기만 gitops 소유다. `Git` 인터페이스(`core/engine/git_contract.go`)에 `TaskState`·`TaskMoveState`·`TaskCommitTree` 등이 더해졌고 테스트용 가짜(`fake_git_test.go`)가 이를 구현한다.
 - 같은 상태 규칙을 공유하는 곳이 많다(prepare 이동, head 동기화 `head_sync.go`, capture 동기화, 이어받기). 새 Git 상태 신호나 note를 도입하면 `prepareTreeRecorded`의 목록과 `taskGitNotes`의 선택 규칙도 함께 본다.
 - 이 위키는 테스트(`TestTaskGitState`, `TestOwnedWorktree`, `TestAttemptInheritance` 등)를 직접 실행하지 않았다. 교훈 자료의 수정 후 검사 결과는 [[review-lessons]]에 자료의 서술로만 적는다.
 

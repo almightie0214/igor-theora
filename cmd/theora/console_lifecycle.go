@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,34 @@ import (
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
+
+func consoleLifecycleWriteRoutes() []consoleRoute {
+	body := consoleRouteBody{media: "application/json", limit: 64 * 1024}
+	routes := []consoleRoute{
+		consolePostRoute("/engine/start", false, false, body, (*consoleControl).processAction),
+		consolePostRoute("/engine/stop", false, false, body, (*consoleControl).processAction),
+		consolePostRoute("/engine/wake", false, false, body, (*consoleControl).processAction),
+		consolePostRoute("/quota/refresh", false, false, body, (*consoleControl).processAction),
+		consolePostRoute("/ui/restart", false, false, body, (*consoleControl).processAction),
+		consolePostRoute("/ui/stop", false, false, body, (*consoleControl).processAction),
+	}
+	routes[0].noProject, routes[1].noProject = true, true
+	for i := 4; i < len(routes); i++ {
+		routes[i].serve = func(w http.ResponseWriter, r *http.Request, target consoleTarget, c *consoleControl) {
+			value := c.jsonWrite(w, r, target, body, (*consoleControl).processAction)
+			if value == nil {
+				return
+			}
+			_ = http.NewResponseController(w).Flush()
+			next, _ := value["next"].(string)
+			select {
+			case c.exit <- next:
+			default:
+			}
+		}
+	}
+	return routes
+}
 
 func (c *consoleControl) lifecycle(ctx context.Context, path string, target consoleTarget) (consoleRow, int, error) {
 	language := lang.Current()
@@ -127,4 +156,21 @@ func prepareConsoleCommand(binary string, args []string, project, logName string
 		gate.HiddenConsole(cmd)
 	}
 	return cmd, file, nil
+}
+
+func (c *consoleControl) processAction(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
+	if err := decodeConsole(data, &struct{}{}); err != nil {
+		return nil, 400, err
+	}
+	if path == "/engine/wake" {
+		registry, err := projectRegistryRead()
+		if err != nil {
+			return nil, 500, err
+		}
+		for _, project := range registry.Projects {
+			connectProjectWake(project.Path, "")
+		}
+		return consoleRow{}, 200, nil
+	}
+	return c.lifecycle(ctx, path, target)
 }

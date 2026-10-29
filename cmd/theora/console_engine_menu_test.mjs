@@ -68,7 +68,7 @@ const settings={accounts:[],models:{},roles:Object.fromEntries(['implementer','r
 const root=document.createElement('div');
 for(const tab of ['accounts','roles','execution','notify']){
  root.innerHTML=V.settings(settings,tab);assert.equal(root.querySelector('.settings-exit'),null);assert.doesNotMatch(root.textContent,/엔진 끄기|UI 종료/);
- assert.deepEqual(root.querySelectorAll('.settings-nav a').map(n=>[n.getAttribute('href'),n.textContent]),[['/settings/accounts','Provider 계정'],['/settings/roles','Role·모델'],['/settings/execution','실행 설정'],['/settings/mcp','MCP'],['/settings/chat','대화'],['/settings/notify','알림'],['/settings/theme','테마']]);
+ assert.deepEqual(root.querySelectorAll('.settings-nav a').map(n=>[n.getAttribute('href'),n.textContent]),[['/settings/accounts','Provider 계정'],['/settings/roles','Role·모델'],['/settings/execution','실행 설정'],['/settings/mcp','MCP'],['/settings/chat','대화'],['/settings/notify','알림'],['/settings/theme','테마'],['/settings/gestures','마우스 제스처']]);
  assert.equal(root.querySelector('.settings-nav .active').getAttribute('href'),'/settings/'+tab);
 }
 settings.roles_inherited={maestro:'implementer'};

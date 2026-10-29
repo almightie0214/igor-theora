@@ -41,7 +41,7 @@ func caseConsoleHumanQuestions(t *testing.T) {
 		})
 	}
 	t.Run("sources", consoleHumanQuestionSources)
-	runConsoleBrowser(t, consoleModuleDir(t, "console_human_question_test.mjs", "console_dom_fixture.mjs"), "console_human_question_test.mjs")
+	runConsoleBrowser(t, consoleReadRoot, "console_human_question_test.mjs")
 }
 
 func consoleHumanQuestionAnswer(t *testing.T, s *store.Store, dir string, ref graph.TaskRef, key string) {
@@ -95,14 +95,12 @@ func consoleHumanQuestionSources(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Name: "Beta"}})
+	var questions [2][3]int64
 	for i, s := range []*store.Store{sa, sb} {
-		ref := seedTask(t, s)
-		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-		consoleHumanQuestion(t, s, ref)
-		compareSQL(t, compareDB(t, []string{a, b}[i]), `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
+		questions[i] = consoleHumanScope(t, s, []string{a, b}[i])
 	}
 	rowsA, rowsB := consoleInboxOf(t, sa, a), consoleInboxOf(t, sb, b)
-	if len(rowsA) != 1 || len(rowsB) != 1 || rowsA[0]["key"] != rowsB[0]["key"] {
+	if len(rowsA) != 3 || len(rowsB) != 3 || rowsA[0]["key"] != rowsB[0]["key"] {
 		t.Fatal("expected colliding question keys", rowsA, rowsB)
 	}
 	sources := consoleProjectSources(a).Sources
@@ -110,10 +108,46 @@ func consoleHumanQuestionSources(t *testing.T) {
 	out := projectRequest(h, "POST", "/task/tell?project="+sources[1].ID, "application/x-www-form-urlencoded", "task=g%2Ft&text=Beta+answer")
 	designStatus(t, out, 200, "")
 	for i, s := range []*store.Store{sa, sb} {
-		questions, err := s.HumanQuestions(t.Context(), graph.TaskRef{GoalID: "g", ID: "t"})
-		if err != nil || len(questions) != 1-i {
-			t.Fatal("answer crossed source", i, questions, err)
+		open, err := s.HumanQuestions(t.Context(), graph.TaskRef{GoalID: "g", ID: "t"})
+		if err != nil || len(open) != 2-i || open[0].Seq != questions[i][i] {
+			t.Fatal("answer crossed source or skipped smallest target seq", i, open, err)
 		}
+		other, err := s.HumanQuestions(t.Context(), graph.TaskRef{GoalID: "noise", ID: "early"})
+		if err != nil || len(other) != 1 || other[0].Seq != questions[i][2] {
+			t.Fatal("answer consumed another Task's smaller seq", other, err)
+		}
+	}
+}
+
+func consoleHumanScope(t *testing.T, s *store.Store, dir string) [3]int64 {
+	ref := seedTask(t, s)
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	tasks := []graph.Task{}
+	for _, id := range []string{"early", "history", "empty"} {
+		tasks = append(tasks, graph.Task{GoalID: "noise", ID: id, Status: graph.ReadyStatus})
+	}
+	designOK(t, s.AddGoal(t.Context(), graph.Goal{ID: "noise", Title: "unrelated"}, tasks, nil))
+	other := graph.TaskRef{GoalID: "noise", ID: "early"}
+	transitionTask(t, s, other, graph.Event{Kind: graph.AttemptStarted})
+	early := consoleHumanQuestion(t, s, other)
+	first := consoleHumanQuestion(t, s, ref)
+	second := consoleHumanQuestion(t, s, ref)
+	compareSQL(t, compareDB(t, dir), `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
+	consoleHumanNoise(t, s)
+	return [3]int64{first, second, early}
+}
+
+func consoleHumanNoise(t *testing.T, s *store.Store) {
+	ctx, at := t.Context(), time.Now()
+	for range 12 {
+		root, err := s.StartRun(ctx, store.Run{GoalID: "noise", TaskID: "history", Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+		designOK(t, err)
+		designOK(t, s.AppendEvent(ctx, root, "note", `{"operator_action":{"action":"retry"}}`, at))
+		child, err := s.StartRun(ctx, store.Run{GoalID: store.LanesGoal, TaskID: store.LanesTask, ParentRun: root, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+		designOK(t, err)
+		payload, err := json.Marshal(consoleRow{"Instructions": strings.Repeat("unrelated ", 1024), "Items": []any{}})
+		designOK(t, err)
+		designOK(t, s.AppendEvent(ctx, child, "model_request", string(payload), at))
 	}
 }
 
@@ -284,13 +318,12 @@ func consoleLandingRun(t *testing.T, s *store.Store, request int64, result strin
 
 func caseConsoleRetroStart(t *testing.T) {
 	testHome(t)
-	runConsoleBrowser(t, consoleModuleDir(t, "console_retro_start_test.mjs", "console_dom_fixture.mjs"), "console_retro_start_test.mjs")
+	runConsoleBrowser(t, consoleReadRoot, "console_retro_start_test.mjs")
 }
 
 func caseConsoleInboxDropsResolvedMaestro(t *testing.T) {
 	testHome(t)
 	t.Run("escalate", consoleInboxEscalateResolves)
-	t.Run("limit", consoleInboxLimitReached)
 	t.Run("screen names", consoleInboxScreenNames)
 	t.Run("answer", consoleInboxAnswerNoRow)
 	t.Run("done", consoleInboxDoneDropsBoth)
@@ -537,16 +570,16 @@ func consoleInboxScreenNames(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	dir, s := projectStore(t)
+	ref := seedTask(t, s)
+	id := consoleNeedsInput(t, s, ref, "Which?", 1)
+	designOK(t, s.AppendEvent(t.Context(), id, "note", `{"maestro":"limit reached"}`, time.Now()))
 	for _, tc := range []struct{ code, title, limit string }{
 		{"ko", "조율자", "한도 도달"},
 		{"en", "Maestro", "Limit reached"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			designOK(t, lang.Save(home, tc.code))
-			dir, s := projectStore(t)
-			ref := seedTask(t, s)
-			id := consoleNeedsInput(t, s, ref, "Which?", 1)
-			designOK(t, s.AppendEvent(t.Context(), id, "note", `{"maestro":"limit reached"}`, time.Now()))
 			inbox := consoleInboxOf(t, s, dir)
 			if len(inbox) != 2 || inbox[1]["title"] != tc.title || inbox[1]["text"] != tc.limit {
 				t.Fatal(inbox)
@@ -567,20 +600,6 @@ func consoleInboxScreenNames(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func consoleInboxLimitReached(t *testing.T) {
-	testHome(t)
-	dir, s := projectStore(t)
-	ref := seedTask(t, s)
-	id := consoleNeedsInput(t, s, ref, "Which?", 1)
-	if err := s.AppendEvent(context.Background(), id, "note", `{"maestro":"limit reached"}`, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	inbox := consoleInboxOf(t, s, dir)
-	if len(inbox) != 2 || inbox[1]["text"] != lang.Text(lang.Current(), "한도 도달") {
-		t.Fatalf("limit inbox: %+v", inbox)
 	}
 }
 

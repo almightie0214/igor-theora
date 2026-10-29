@@ -37,17 +37,3 @@ func (g *fakeGitBound) CommitBudget(ctx context.Context, path string, data []byt
 	g.state.setHead(path, id)
 	return id, nil
 }
-
-func contractCommitBudget(c *gitContract) []any {
-	path, err := c.git.PrepareGoalDesign(c.ctx, c.base)
-	c.must(err)
-	data := []byte("{\"core_lines\":110}\n")
-	id, err := c.git.CommitBudget(c.ctx, path, data, "Budget g/t\n\nBudget-Grant: core_lines 100→110")
-	c.must(err)
-	files, err := c.git.ChangedFiles(c.ctx, c.base, id)
-	c.must(err)
-	body, err := c.git.FileAt(c.ctx, id, "theora.budget.json")
-	c.must(err)
-	_, bad := c.git.CommitBudget(c.ctx, c.tree("wrong", c.base), data, "Budget g/t")
-	return []any{len(c.parents(id)) == 1, c.parents(id)[0] == c.base, len(files) == 1 && files[0] == "theora.budget.json", string(body) == string(data), c.treeHead(path) == id, bad != nil}
-}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ func TestAdvisorFlow(t *testing.T) {
 		t.Run(boundary, func(t *testing.T) { checkAdvisorSourceExecution(t, boundary) })
 	}
 	t.Run("only finalized results link on reset", checkAdvisorFinalizedInputs)
+	t.Run("nested input ownership and rollback", checkAdvisorNestedInput)
 }
 
 func checkAdvisorQuestionIdentity(t *testing.T) {
@@ -150,10 +152,14 @@ func checkAdvisorSourceOwners(t *testing.T) {
 	first := advisorSourceDecision(t, s, prior, at)
 	priorLane := advisorSourceLane(t, s, prior, at)
 	second := advisorSourceDecision(t, s, priorLane, at)
+	priorNested := advisorSourceLane(t, s, priorLane, at)
+	priorNestedSource := advisorNestedQuestion(t, s, priorNested, at)
 	current := humanQuestionRun(t, s, ref, "implement", 2, at)
 	third := advisorSourceDecision(t, s, current, at)
 	lane := advisorSourceLane(t, s, current, at)
 	fourth := advisorSourceDecision(t, s, lane, at)
+	nested := advisorSourceLane(t, s, lane, at)
+	nestedSource := advisorNestedQuestion(t, s, nested, at)
 	sibling := advisorSourceLane(t, s, current, at)
 	fifth := advisorSourceDecision(t, s, sibling, at)
 	otherRef := graph.TaskRef{GoalID: ref.GoalID, ID: "b"}
@@ -162,16 +168,20 @@ func checkAdvisorSourceOwners(t *testing.T) {
 	}
 	other := humanQuestionRun(t, s, otherRef, "implement", 1, at)
 	sixth := advisorSourceDecision(t, s, other, at)
-	for _, row := range []struct {
-		run  int64
-		want []Event
-	}{{current, []Event{first, second, third}}, {lane, []Event{fourth}}, {sibling, []Event{fifth}}, {other, []Event{sixth}}, {999999, nil}} {
-		for i := 0; i < 2; i++ {
+	for i := 0; i < 2; i++ {
+		if i == 1 {
+			seedHumanQuestionNoise(t, s, graph.TaskRef{GoalID: ref.GoalID, ID: "goal-review"}, 24)
+		}
+		for _, row := range []struct {
+			run  int64
+			want []Event
+		}{{current, []Event{first, second, priorNestedSource, third}}, {lane, []Event{fourth}}, {nested, []Event{nestedSource}}, {sibling, []Event{fifth}}, {other, []Event{sixth}}, {999999, nil}} {
 			got, err := s.AdvisorSources(ctx, row.run)
 			if err != nil || !reflect.DeepEqual(got, row.want) {
 				t.Fatalf("실행 %d의 원천: %+v, 기대 %+v: %v", row.run, got, row.want, err)
 			}
 		}
+		checkHumanQuestionPlan(t, s.db, advisorSourcesSQL(), current)
 	}
 }
 
@@ -277,6 +287,83 @@ func checkAdvisorFinalizedInputs(t *testing.T) {
 		inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs WHERE kind='advisor_answer'`, 2)
 		inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs WHERE body->>'$.instruction'='지시'`, 1)
 		inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs WHERE body->>'$.error'='provider unavailable'`, 1)
+	}
+}
+
+func advisorNestedQuestion(t *testing.T, s *Store, run int64, at time.Time) Event {
+	ctx := context.Background()
+	if err := s.AppendEvent(ctx, run, "note", `{"advisor_question":"중첩 실행 질문"}`, at); err != nil {
+		t.Fatal(err)
+	}
+	events, err := s.Events(ctx, run)
+	if err != nil || len(events) == 0 {
+		t.Fatal(events, err)
+	}
+	return events[len(events)-1]
+}
+
+func checkAdvisorNestedInput(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "advisor.sqlite3")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ref := addTasks(t, s)
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	humanQuestionActive(t, s)
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	root := humanQuestionRun(t, s, ref, "implement", 1, at)
+	lane := advisorSourceLane(t, s, root, at)
+	nested := advisorSourceLane(t, s, lane, at)
+	source := advisorNestedQuestion(t, s, nested, at)
+	child, err := s.StartAdvisor(ctx, nested, source.Seq, "question", source.Payload, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedHumanQuestionNoise(t, s, graph.TaskRef{GoalID: ref.GoalID, ID: "goal-review"}, 24)
+	again, err := s.StartAdvisor(ctx, nested, source.Seq, "question", source.Payload, at)
+	if err != nil || again.ID != child.ID {
+		t.Fatal("무관 이력 뒤 요청 중복", again, err)
+	}
+	plan := humanQuestionPlan(t, s.db, advisorPriorSQL, nested, source.Seq)
+	if !strings.Contains(plan, "runs_parent (parent_run=?)") || !strings.Contains(plan, "events_run_kind (run_id=? AND kind=?)") {
+		t.Fatal("요청 재사용은 부모 자식과 그 note부터 읽어야 한다", plan)
+	}
+	result := fmt.Sprintf(`{"request_id":%d,"verdict":"answer","summary":"결정","instruction":"루트 작업으로 전달"}`, source.Seq)
+	checkHumanQuestionPlan(t, s.db, advisorInputSQL(), nested, "advisor_answer", result, timestamp(at), 999999, nil, source.Seq, child.ID)
+	other, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	checkAdvisorInputRollback(t, s, other, child.ID, result, at)
+	for i := 0; i < 2; i++ {
+		if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, Usage{Input: 7}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inputCount(t, other.db, `SELECT COUNT(*) FROM task_inputs`, 1)
+	var goal, task string
+	var run, decision int64
+	if err := other.db.QueryRow(`SELECT goal_id,task_id,source_run,source_question FROM task_inputs`).Scan(&goal, &task, &run, &decision); err != nil || goal != ref.GoalID || task != ref.ID || run != child.ID || decision != source.Seq {
+		t.Fatalf("중첩 자식 입력 귀속: %s/%s run=%d decision=%d: %v", goal, task, run, decision, err)
+	}
+}
+
+func checkAdvisorInputRollback(t *testing.T, s, other *Store, run int64, result string, at time.Time) {
+	if _, err := s.db.Exec(`CREATE TRIGGER reject_advisor_input BEFORE INSERT ON task_inputs BEGIN SELECT RAISE(ABORT,'input failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishAdvisor(context.Background(), run, "succeeded", "", result, Usage{Input: 7}, at); err == nil {
+		t.Fatal("입력 저장 실패를 성공으로 처리")
+	}
+	inputCount(t, other.db, `SELECT COUNT(*) FROM task_inputs`, 0)
+	inputCount(t, other.db, fmt.Sprintf(`SELECT COUNT(*) FROM events WHERE run_id=%d AND json_type(payload,'$.advisor_result')='object'`, run), 0)
+	inputCount(t, other.db, fmt.Sprintf(`SELECT COUNT(*) FROM runs WHERE id=%d AND status='running' AND finished_at IS NULL AND result IS NULL AND input_tokens=0`, run), 1)
+	if _, err := s.db.Exec(`DROP TRIGGER reject_advisor_input`); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -24,6 +24,7 @@ func TestProviderRetry(t *testing.T) {
 		{"OptionsReject", checkOptionsReject},
 		{"RetryPolicy", checkRetryPolicy},
 		{"CoralRejections", checkCoralRejections},
+		{"CodexKeyRejections", checkCodexKeyRejections},
 		{"BrokenStreamRetries", checkBrokenStreamRetries},
 		{"TerminalFailedStreamIsNotRetried", checkTerminalFailedStreamIsNotRetried},
 		{"OverloadedFailedStreamRetries", checkOverloadedFailedStreamRetries},
@@ -210,6 +211,53 @@ func checkCoralRejections(t *testing.T) {
 			}
 			if calls != wantCalls || waits != 0 {
 				t.Fatalf("calls=%d waits=%d", calls, waits)
+			}
+		})
+	}
+}
+
+func checkCodexKeyRejections(t *testing.T) {
+	for _, tc := range []struct {
+		name, body       string
+		status           int
+		key, unsupported bool
+	}{
+		{"key model missing", `{"error":{"code":"model_not_found"}}`, 404, true, true},
+		{"key other 404", `{"error":{"code":"not_found"}}`, 404, true, false},
+		{"OAuth model missing", `{"error":{"code":"model_not_found"}}`, 404, false, false},
+		{"code outside error", `{"error":{"message":"model_not_found"},"code":"model_not_found"}`, 404, true, false},
+		{"key invalid JSON", `{"error":{"code":"model_not_found"}`, 404, true, false},
+		{"key other status", `{"error":{"code":"model_not_found"}}`, 403, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			auth := testAuth()
+			secret := auth.AccessToken
+			if tc.key {
+				auth = codexKeyAuth()
+				secret = auth.APIKey
+			}
+			calls, waits := 0, 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				w.WriteHeader(tc.status)
+				fmt.Fprint(w, strings.Replace(tc.body, `"error":{`, `"error":{"detail":"`+secret+`",`, 1))
+			}))
+			defer server.Close()
+			opts := CodexOptions(auth)
+			opts.URL = server.URL
+			opts.Wait = func(context.Context, time.Duration) error { waits++; return nil }
+			_, err := NewClient(auth, opts).Complete(context.Background(), Request{Model: "m"})
+			var unsupported *ErrModelUnsupported
+			var rejected *ErrProviderRejected
+			if tc.unsupported {
+				if !errors.As(err, &unsupported) || unsupported.Status != 404 || !errors.Is(err, ErrProviderUnavailable) || errors.As(err, &rejected) {
+					t.Fatalf("expected model unsupported, got %v", err)
+				}
+			} else if !errors.As(err, &rejected) || rejected.Status != tc.status || errors.As(err, &unsupported) {
+				t.Fatalf("expected rejection, got %v", err)
+			}
+			if calls != 1 || waits != 0 || strings.Contains(err.Error(), secret) {
+				t.Fatalf("calls=%d waits=%d or credential leaked", calls, waits)
 			}
 		})
 	}

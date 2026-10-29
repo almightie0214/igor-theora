@@ -92,6 +92,26 @@ func limitSecrets(known []string, auth *Auth) []string {
 	return secrets
 }
 
+func codexKeyLimit(_ http.Header, body []byte) error {
+	var payload struct {
+		Error struct {
+			Code string `json:"code"`
+			Type string `json:"type"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(body, &payload) != nil {
+		return nil
+	}
+	if payload.Error.Type == "insufficient_quota" {
+		return &ErrCreditExhausted{Status: http.StatusTooManyRequests}
+	}
+	switch payload.Error.Code {
+	case "credit_balance_exhausted", "organization_spend_limit_exceeded", "project_spend_limit_exceeded", "organization_usage_limit_exceeded":
+		return &ErrCreditExhausted{Status: http.StatusTooManyRequests}
+	}
+	return nil
+}
+
 // usage_limit_reached is a usage stop whose windows come from the headers; usage_not_included is a rejection.
 func codexAccountLimit(_ http.Header, body []byte) error {
 	var payload struct {

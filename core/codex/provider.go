@@ -8,7 +8,7 @@ type Provider struct {
 }
 
 var Providers = []Provider{
-	{ID: "codex", Name: "Codex", Login: true},
+	{ID: "codex", Name: "Codex", Login: true, Key: true},
 	{ID: "claude", Name: "Claude", Login: true, Key: true, KeyHeader: "x-api-key"},
 	{ID: "xai", Name: "xAI", Login: true},
 	{ID: "coral", Name: "Coral", Key: true, KeyOnly: true},

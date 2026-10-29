@@ -26,6 +26,7 @@ func fixtureFiles() map[string][]byte {
 	return map[string][]byte{
 		".gitignore":       []byte(".theora/\n"),
 		"base.txt":         []byte("base\n"),
+		"go.mod":           []byte("module example.org/project\n"),
 		"theora.gate.json": []byte(gateFile(gateArgs("pass"))),
 	}
 }

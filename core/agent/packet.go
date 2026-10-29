@@ -121,6 +121,9 @@ func writePacketGate(b *strings.Builder, in PacketInput) PacketInput {
 		}
 		b.WriteByte('\n')
 		writeCommands(b, in.TaskChecks)
+		if !in.GateAbsent {
+			b.WriteString("Task checks는 요구 argv다. 같은 후보의 포함 가능한 Go 검사는 gate의 실제 명령으로 충족될 수 있다. 실행·충족 여부는 Gate results의 실제 명령과 read_output 원문 근거에 대조하며, 원래 argv가 별도로 실행됐다고 간주하지 않는다.\n")
+		}
 	}
 	if in.Role == "reviewer" {
 		writeAdjacentChecks(b, in)

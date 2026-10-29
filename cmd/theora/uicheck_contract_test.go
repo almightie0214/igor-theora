@@ -32,8 +32,6 @@ func TestUICheck(t *testing.T) {
 	t.Run("CaptureFailure", caseUICheckCaptureFailure)
 	t.Run("LateCaptureFailure", caseUICheckLateCaptureFailure)
 	t.Run("JudgeError", caseUICheckJudgeError)
-	t.Run("OutDirectory", caseUICheckOut)
-	t.Run("FailEvidence", caseUICheckEvidence)
 	t.Run("Calibrate", caseUICheckCalibrate)
 	t.Run("CalibratePlans", caseUICheckCalibratePlans)
 	t.Run("HomeSource", caseUICheckHomeSource)
@@ -53,7 +51,6 @@ func TestUICheck(t *testing.T) {
 			}
 		}
 	})
-	t.Run("GateDefinition", caseUICheckGateDefinition)
 	// enabled and threshold are calibration output, so they are not asserted here. Each row needs its own defect stylesheet, or it has no positive sample (§14.2).
 	t.Run("ProductionQuestions", func(t *testing.T) {
 		want := map[string][]string{
@@ -206,31 +203,9 @@ func uicheckTestQuestions() []uicheckQuestion {
 	}
 }
 
-// Last in the repository gate, so a merge reads the console of the tree it is about to land (§6.3).
-func caseUICheckGateDefinition(t *testing.T) {
-	testHome(t)
-	data, err := os.ReadFile(filepath.Join("..", "..", "theora.gate.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var definition struct {
-		Commands [][]string `json:"commands"`
-	}
-	if err := json.Unmarshal(data, &definition); err != nil {
-		t.Fatal(err)
-	}
-	if len(definition.Commands) == 0 {
-		t.Fatal("gate has no commands")
-	}
-	last := definition.Commands[len(definition.Commands)-1]
-	if want := []string{"go", "run", "./cmd/theora", "uicheck"}; !reflect.DeepEqual(last, want) {
-		t.Fatalf("last gate command: %v; want %v", last, want)
-	}
-}
-
 func caseUICheckScreens(t *testing.T) {
 	testHome(t)
-	h := newUICheckHarness(t, "")
+	h := newUICheckHarness(t, t.TempDir())
 	code, err := h.check.run(context.Background())
 	if code != 0 || err != nil {
 		t.Fatalf("run: %d %v %q", code, err, h.out)
@@ -259,6 +234,7 @@ func caseUICheckScreens(t *testing.T) {
 	if !strings.Contains(h.out.String(), "uicheck: 4 screens, 2 questions,") {
 		t.Fatalf("header: %q", h.out)
 	}
+	checkUICheckOut(t, h)
 }
 
 func caseUICheckVerdict(t *testing.T) {
@@ -290,6 +266,7 @@ func caseUICheckVerdict(t *testing.T) {
 			if c.disabled && !strings.Contains(h.out.String(), " 0.90\n") {
 				t.Fatalf("%s: disabled answer not reported without a mark: %q", c.name, h.out)
 			}
+			checkUICheckEvidence(t, h, c.code)
 		})
 	}
 }
@@ -438,13 +415,8 @@ func uicheckPNGCount(t *testing.T, dir string) int {
 	return count
 }
 
-func caseUICheckOut(t *testing.T) {
-	testHome(t)
-	out := t.TempDir()
-	h := newUICheckHarness(t, out)
-	if code, err := h.check.run(context.Background()); code != 0 || err != nil {
-		t.Fatalf("run: %d %v %q", code, err, h.out)
-	}
+func checkUICheckOut(t *testing.T, h *uicheckHarness) {
+	out := h.check.out
 	if uicheckPNGCount(t, out) != 4 {
 		t.Fatalf("captures: %d", uicheckPNGCount(t, out))
 	}
@@ -467,36 +439,22 @@ func uicheckEvidenceDirs(t *testing.T, evidence string) []string {
 	return dirs
 }
 
-func caseUICheckEvidence(t *testing.T) {
-	testHome(t)
-	for _, c := range []struct {
-		name  string
-		score float64
-		kept  int
-	}{{"fail", 0.9, 1}, {"pass", 0.2, 0}} {
-		t.Run(c.name, func(t *testing.T) {
-			h := newUICheckHarness(t, "")
-			h.score = func(bool) float64 { return c.score }
-			if code, err := h.check.run(context.Background()); err != nil {
-				t.Fatal(code, err)
-			}
-			dirs := uicheckEvidenceDirs(t, h.check.evidence)
-			if len(dirs) != c.kept {
-				t.Fatalf("evidence dirs: %v", dirs)
-			}
-			if c.kept == 0 {
-				return
-			}
-			if uicheckPNGCount(t, dirs[0]) != 4 {
-				t.Fatalf("kept captures: %v", dirs[0])
-			}
-			if _, err := os.Stat(filepath.Join(dirs[0], "uicheck.txt")); err != nil {
-				t.Fatal(err)
-			}
-			if !strings.Contains(h.out.String(), "uicheck: captures "+dirs[0]) {
-				t.Fatalf("kept path not reported: %q", h.out)
-			}
-		})
+func checkUICheckEvidence(t *testing.T, h *uicheckHarness, kept int) {
+	dirs := uicheckEvidenceDirs(t, h.check.evidence)
+	if len(dirs) != kept {
+		t.Fatalf("evidence dirs: %v", dirs)
+	}
+	if kept == 0 {
+		return
+	}
+	if uicheckPNGCount(t, dirs[0]) != 4 {
+		t.Fatalf("kept captures: %v", dirs[0])
+	}
+	if _, err := os.Stat(filepath.Join(dirs[0], "uicheck.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.out.String(), "uicheck: captures "+dirs[0]) {
+		t.Fatalf("kept path not reported: %q", h.out)
 	}
 }
 

@@ -20,6 +20,32 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func consoleDesignRoutes() []consoleRoute {
+	read := func(w http.ResponseWriter, r *http.Request, target consoleTarget, _ *consoleControl) {
+		consoleDesignRead(w, r, target.Store, target.Path)
+	}
+	return []consoleRoute{
+		{path: "/design", method: http.MethodGet, shell: true},
+		{match: func(path string) bool { _, ok := designAddress(path, "/design/"); return ok }, method: http.MethodGet, shell: true},
+		{path: "/api/design", method: http.MethodGet, fetchSite: true, serve: read},
+		{match: func(path string) bool { _, ok := designAddress(path, "/api/design/"); return ok }, method: http.MethodGet, fetchSite: true, serve: read},
+		{match: func(path string) bool { _, ok := designAddress(path, "/api/design/attachment/"); return ok }, method: http.MethodGet, fetchSite: true, serve: read},
+	}
+}
+
+func consoleDesignWriteRoutes() []consoleRoute {
+	action := (*consoleControl).designAction
+	var routes []consoleRoute
+	for _, path := range []string{"/design/choice/answer", "/design/choice/close", "/design/compact", "/design/decide", "/design/delete", "/design/forward", "/design/model", "/design/read", "/design/register", "/design/reset", "/design/scope", "/design/send", "/design/stop", "/design/undo"} {
+		body := consoleRouteBody{media: "application/json", limit: 64 * 1024}
+		if path == "/design/send" || path == "/design/choice/answer" {
+			body.limit = 16 * 1024 * 1024
+		}
+		routes = append(routes, consolePostRoute(path, true, true, body, action))
+	}
+	return routes
+}
+
 func designAddress(path, prefix string) (int64, bool) {
 	if !strings.HasPrefix(path, prefix) {
 		return 0, false

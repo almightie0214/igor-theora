@@ -14,6 +14,17 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func consoleDesignStreamRoutes() []consoleRoute {
+	return []consoleRoute{{
+		match:  func(path string) bool { _, ok := designAddress(path, "/api/design/stream/"); return ok },
+		method: http.MethodGet, fetchSite: true,
+		serve: func(w http.ResponseWriter, r *http.Request, target consoleTarget, _ *consoleControl) {
+			r = r.WithContext(context.WithValue(r.Context(), designStreamSource{}, designStreamSource{signals: target.signals}))
+			consoleDesignRead(w, r, target.Store, target.Path)
+		},
+	}}
+}
+
 type designStreamAddress struct {
 	chat, turn, run, after int64
 	cursor                 bool

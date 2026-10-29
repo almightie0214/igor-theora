@@ -3,11 +3,62 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func consoleRolesRoutes() []consoleRoute {
+	return []consoleRoute{{path: "/settings/roles", method: http.MethodGet, shell: true}}
+}
+
+func consoleRolesWriteRoutes() []consoleRoute {
+	return []consoleRoute{consolePostRoute("/settings/roles", true, false, consoleRouteBody{media: "application/json", limit: 64 * 1024}, func(c *consoleControl, ctx context.Context, _ string, data []byte, target consoleTarget) (consoleRow, int, error) {
+		return c.roles(ctx, data, target)
+	})}
+}
+
+func (c *consoleControl) roles(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
+	var input struct {
+		Role    string        `json:"role"`
+		Before  []config.Role `json:"before"`
+		Entries []config.Role `json:"entries"`
+	}
+	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	if input.Before == nil || input.Entries == nil {
+		return nil, 400, errors.New("before and entries must be arrays")
+	}
+	if err := c.roleWindows(ctx, input.Role, input.Entries); err != nil {
+		return nil, 400, err
+	}
+	_, err := config.SaveRole(settingsPath(), input.Role, input.Before, input.Entries)
+	code := 200
+	if err != nil {
+		code = 400
+	}
+	if errors.Is(err, config.ErrConfigChanged) {
+		code = 409
+	}
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		code = 500
+	}
+	if code != 200 {
+		return nil, code, err
+	}
+	c.wakeEngine(c.home, target.Wake)
+	settings, err := consoleSettings(c.home)
+	if err != nil {
+		return nil, 500, err
+	}
+	return consoleRow{"revision": settings["revision"], "roles": settings["roles"], "roles_inherited": settings["roles_inherited"]}, code, nil
+}
 
 func consoleRoleName(code, value string) string {
 	name := map[string]string{

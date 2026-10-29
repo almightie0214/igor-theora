@@ -82,6 +82,9 @@ func addTaskContextQuestion(t *testing.T, f *fixture, chat, parent int64) int64 
 
 func checkTaskChatContext(t *testing.T, mode string) {
 	f, chat, parent := newTaskContext(t)
+	if strings.Contains(mode, "reset") {
+		seedHumanHistory(t, f)
+	}
 	var first store.DesignTurn
 	if mode == "continue" {
 		first = queueDesign(t, f, chat, "earlier normal user request")

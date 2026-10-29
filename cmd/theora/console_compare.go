@@ -22,6 +22,26 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func consoleCompareRoutes() []consoleRoute {
+	api := func(r *http.Request, s *store.Store, _ string) (any, error, int) {
+		return consoleCompareAPI(r, s, time.Now())
+	}
+	return []consoleRoute{
+		{path: "/compare", method: http.MethodGet, shell: true},
+		{match: func(path string) bool { return compareReportPath(path, "/compare/report/") }, method: http.MethodGet, shell: true},
+		{path: "/api/compare", method: http.MethodGet, api: api},
+		{path: "/api/compare/candidates", method: http.MethodGet, api: api},
+		{match: func(path string) bool { return compareReportPath(path, "/api/compare/report/") }, method: http.MethodGet, api: api},
+	}
+}
+
+func consoleCompareWriteRoutes() []consoleRoute {
+	return []consoleRoute{consolePostRoute("/compare/add", true, true, consoleRouteBody{media: "application/json", limit: 64 * 1024},
+		func(c *consoleControl, ctx context.Context, _ string, data []byte, target consoleTarget) (consoleRow, int, error) {
+			return c.compareAdd(ctx, data, target)
+		})}
+}
+
 func compareReportPath(path, prefix string) bool {
 	return strings.HasPrefix(path, prefix) && regexp.MustCompile(`^[a-z0-9-]{1,24}$`).MatchString(strings.TrimPrefix(path, prefix))
 }
@@ -103,13 +123,6 @@ func compareCandidatePage(ctx context.Context, s *store.Store, rows []consoleRow
 		result = append(result, consoleRow{"goal": row["goal"], "goal_seq": row["goal_seq"], "id": row["id"], "seq": row["seq"], "title": row["title"], "touches": len(row["touches"].([]string)), "merged_at": at})
 	}
 	return result, nil
-}
-
-func (c *consoleControl) addConsoleGoal(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
-	if path == "/compare/add" {
-		return c.compareAdd(ctx, data, target)
-	}
-	return c.goal(ctx, data, target)
 }
 
 func (c *consoleControl) compareAdd(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {

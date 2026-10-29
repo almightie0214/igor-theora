@@ -100,7 +100,7 @@ run('state.snapshot.providers='+JSON.stringify([provider]));
 await run('refresh(true)');await flush();translated($('content'));
 run('quotas()');translated($('quota-card'));
 assert.equal($('quota-menu').querySelector('.chip').textContent,quota.windows[0].label_text);
-for(const tab of ['roles','execution','notify','chat','mcp','theme']){
+for(const tab of ['roles','execution','notify','chat','mcp','theme','gestures']){
  const link=document.querySelector('.settings-nav a[href="/settings/'+tab+'"]');assert.ok(link);
  link.click();await flush();translated($('content'));
  assert.equal(document.querySelector('.settings-body').dataset.settingsTab,tab);
@@ -116,6 +116,13 @@ for(const tab of ['roles','execution','notify','chat','mcp','theme']){
  if(tab==='chat')assert.ok($('assistant-settings'));
  if(tab==='mcp')assert.ok($('mcp-name'),'MCP must finish loading its real body');
  if(tab==='theme')assert.ok($('theme-editor'),'theme must render its editor, not just navigation');
+ if(tab==='gestures'){
+  document.querySelector('[data-action="gesture-add"]').click();await flush();translated($('gesture-dialog'));
+  assert.equal($('gesture-dialog').getAttribute('aria-label'),english?'Add mapping':'매핑 추가');
+  $('gesture-sequence').value='RX';document.querySelector('[data-action="gesture-confirm"]').click();await flush();translated($('gesture-dialog'));
+  assert.equal($('gesture-error').textContent,english?'Check the direction sequence and choose an available action.':'방향 조합과 제공 동작을 확인하세요.');
+  document.querySelector('[data-action="gesture-cancel"]').click();await flush();
+ }
 }
 await move('/projects');translated($('content'));
 for(const kind of ['add','rename','prefix','move']){
@@ -160,5 +167,5 @@ await rejectCompare(english?'Select Tasks.':'Task를 선택하세요.');
 for(const arm of arms)assert.equal(arm.querySelector('[data-compare-role=implementer]').dataset.model,'codex:m');
 $('compare-dialog').close();await flush();
 assert.deepEqual(untranslated,[],'platform text must use the selected language');
-console.log('PASS '+code+' all seven settings tab bodies/navigation, projects/folder/dialogs, usage, model/role/account/cache states, compare reports/dialogs; quota label_text and raw Normal/data-user decisions');
+console.log('PASS '+code+' all settings tab bodies/navigation including gesture dialog validation, projects/folder/dialogs, usage, model/role/account/cache states, compare reports/dialogs; quota label_text and raw Normal/data-user decisions');
 console.log('Environment: '+process.version+' '+process.platform+'/'+process.arch+'; shipped console assets with isolated DOM/API, no native layout or operational state');

@@ -141,8 +141,7 @@ func checkDesignReviewerStart(t *testing.T) {
 				h.ServeHTTP(w, r)
 			}))
 			defer server.Close()
-			browser := consoleModuleDir(t, "console_route_design_source_test.mjs", "console_dom_fixture.mjs", "rows_dom.mjs")
-			runConsoleBrowser(t, browser, "console_route_design_source_test.mjs", server.URL, saved)
+			runConsoleBrowser(t, consoleReadRoot, "console_design_start_test.mjs", server.URL, saved)
 			chats, err := s.DesignChats(contractContext(t))
 			designOK(t, err)
 			if len(chats) != 1 {

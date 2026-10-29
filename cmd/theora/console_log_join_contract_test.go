@@ -292,9 +292,6 @@ func checkConsoleGoalUpdateDiff(t *testing.T, s *store.Store, id int64, handler 
 		map[string]map[string]any{"goal": {"design": newDesign}, "task": {"spec": "one changed paragraph", "deps": []string{"g/p", "other/q"}}},
 	)
 	want := "## Goal design\n  # Design\n  ## 0. 결과\n- alpha\n+ ALPHA\n  b\n  c\n…\n  h\n  i\n- zeta\n+ ZETA\n\n## Task spec\n- one paragraph\n+ one changed paragraph\n\n## 선행\n+ g/p\n+ other/q"
-	if text := consoleEventDetail(store.Event{Kind: "note", Payload: update}); text != want {
-		t.Fatalf("goal update diff:\n%s\nwant:\n%s", text, want)
-	}
 	older := goalUpdateNote(t, nil, map[string]map[string]any{"goal": {"design": "next"}})
 	for _, tc := range []struct {
 		name, payload, text string

@@ -61,6 +61,13 @@ function rememberSettingsForm(tab) {
 function paintSettings(data,force=false) {
  const requested=route?.split('/')[2]||'accounts';
  const tab=V.settingsMenus.some(([key])=>key===requested)?requested:'accounts';
+ if(tab==='gestures'){
+  if(!$('gesture-settings')){
+   $('content').innerHTML=V.settings({gestures:gesturePreferences.read()},tab);
+   if(gesturePreferences.readError)$('gesture-read-error').textContent=t('제스처 설정을 읽지 못해 기본값을 사용합니다.');
+  }
+  paintSettingsNav();paintSaveMarks();return;
+ }
  if(tab==='theme'&&$('theme-editor'))return;
  // A full redraw replaces the table the panel sits over, so the panel goes with it: nothing to return to.
  closeModelPanel(false);

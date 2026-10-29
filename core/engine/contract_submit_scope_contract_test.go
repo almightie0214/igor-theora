@@ -1,37 +1,6 @@
 package engine
 
-import (
-	"context"
-	"errors"
-	"slices"
-	"strings"
-	"testing"
-)
-
-func contractSubmitTree(c *gitContract) []any {
-	path := c.tree("task", c.base)
-	c.write(path, "base.txt", "changed\n")
-	c.write(path, "new.txt", "new\n")
-	tree, files, err := c.git.SubmitTree(c.ctx, path, c.base)
-	c.must(err)
-	c.checkID(tree)
-	again, names, err := c.git.SubmitTree(c.ctx, path, c.base)
-	c.must(err)
-	mainSame, taskSame := c.head(c.git) == c.base, c.treeHead(path) == c.base
-	ctx, cancel := context.WithCancel(c.ctx)
-	cancel()
-	_, _, err = c.git.SubmitTree(ctx, path, c.base)
-	cancelled := errors.Is(err, context.Canceled)
-	after, afterFiles, err := c.git.SubmitTree(c.ctx, path, c.base)
-	c.must(err)
-	afterSame := after == tree && slices.Equal(files, afterFiles) && c.treeHead(path) == c.base && c.head(c.git) == c.base
-	c.write(path, "new.txt", "different\n")
-	changed, _, err := c.git.SubmitTree(c.ctx, path, c.base)
-	c.must(err)
-	id := c.capture(path)
-	return []any{tree == again, slices.Equal(files, names), strings.Join(files, ","), mainSame, taskSame,
-		cancelled, afterSame, changed != tree, c.changes(c.base, id), c.treeHead(path) == id}
-}
+import "testing"
 
 type submitScopeCase struct {
 	name, file, rule, match string

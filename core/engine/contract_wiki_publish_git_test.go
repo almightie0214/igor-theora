@@ -5,8 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -119,38 +117,4 @@ func wikiPublishPage() string {
 
 func wikiPublishEdit(body, who string, line int) string {
 	return strings.Replace(body, fmt.Sprintf("Knowledge line %02d.", line), who+" changed this line.", 1)
-}
-
-func contractWikiPick(c *gitContract, mode string) []any {
-	seedTree := c.tree("seed", c.base)
-	original := wikiPublishPage()
-	c.write(seedTree, "docs/wiki/index.md", wikiIndex)
-	c.write(seedTree, "docs/wiki/topic.md", original)
-	base := c.capture(seedTree)
-	wiki := filepath.Join(c.dir, ".theora", "worktrees", "wiki")
-	c.must(c.git.AddWorktree(c.ctx, wiki, "", base))
-	c.write(wiki, "docs/wiki/topic.md", wikiPublishEdit(original, "Librarian", 0))
-	commit, err := c.git.CommitWiki(c.ctx, wiki, base, 1, []string{"g1"})
-	c.must(err)
-	mainTree := c.tree("human", base)
-	target, humanLine := "docs/wiki/topic.md", 15
-	if strings.HasPrefix(mode, "rename") {
-		target = "docs/wiki/human/topic.md"
-		c.must(os.Remove(filepath.Join(mainTree, "docs/wiki/topic.md")))
-	}
-	if strings.HasSuffix(mode, "conflict") {
-		humanLine = 0
-	}
-	c.write(mainTree, target, wikiPublishEdit(original, "Human", humanLine))
-	head := c.capture(mainTree)
-	next, pickErr := c.git.CherryPickWiki(c.ctx, head, commit)
-	var conflict *gitops.ErrMergeConflict
-	if errors.As(pickErr, &conflict) {
-		integration := filepath.Join(c.dir, ".theora", "worktrees", "integration")
-		return []any{"conflict", strings.Join(conflict.Files, ","), c.at(head, target), c.treeHead(integration) == head, !c.dirty(integration), c.head(c.git) == c.base}
-	}
-	c.must(pickErr)
-	goals, last, err := c.git.WikiHistory(c.ctx, next)
-	c.must(err)
-	return []any{"clean", target, c.at(next, target), slices.Equal(c.parents(next), []string{head}), goals["g1"] && last == base, c.head(c.git) == c.base}
 }
