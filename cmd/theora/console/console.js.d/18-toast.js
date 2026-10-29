@@ -45,7 +45,11 @@ function toast(message,kind='error',key='',content=null,stay=false) {
  node.addEventListener('focusin',()=>{node.toastFocus=true;pauseToast(node);});
  node.addEventListener('focusout',event=>{if(!node.contains(event.relatedTarget)){node.toastFocus=false;resumeToast(node);}});
 }
-function fail(error,key='') { if(error.cancelled)return;toast(error.message,'error',key);leaveError(error.message,key,error.address??addressKey); }
+function fail(error,key='') {
+ if(error.cancelled)return;
+ const message=error.jsonSource?'JSON · '+error.jsonSource+' · '+error.message:error.message;
+ toast(message,'error',key);leaveError(message,key,error.address??addressKey);
+}
 function leaveError(message,key='',origin=addressKey) {
  if(origin!==addressKey)return;
  if(['refresh','partial','quota','login'].includes(key))return;

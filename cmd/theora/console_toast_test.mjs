@@ -120,6 +120,51 @@ faults.set('/api/quotas',()=>bad('quota unavailable'));await run('refreshOnce()'
 faults.delete('/api/quotas');await run('refreshOnce()');assert.equal(stack().length,0);
 console.log('PASS refresh snapshot/quota failure → success closes only refresh; stale failed round is silent');
 
+{
+ const path='https://private-host.invalid/api/quotas?query-secret=1#fragment-secret',body='{"private":"body-secret';
+ let original;try{JSON.parse(body);}catch(error){original=error.message;}
+ const broken=()=>({ok:true,status:200,json:async()=>JSON.parse(body),text:async()=>body});
+ faults.set('/api/quotas',broken);run('clearAreaError()');
+ await run('events.handlers.tables({data:JSON.stringify({project:currentProject(),tables:["quotas"]})})');
+ assert.ok(messages().at(-1).includes(original));assert.match(messages().at(-1),/GET \/api\/quotas/);
+ assert.doesNotMatch(messages().at(-1),/SSE \/events/,'a valid tables event must retain the failed GET origin');
+ assert.ok($('area-error').textContent.includes(messages().at(-1)));
+ clear();run('clearAreaError()');
+ faults.set('/api/quotas',()=>({ok:true,status:200,json:async()=>{throw new SyntaxError('Unexpected token p, "private-parser-body" at position 2 (line 1 column 3)');}}));
+ await run('events.handlers.tables({data:JSON.stringify({project:currentProject(),tables:["quotas"]})})');
+ const quoted=messages().at(-1);
+ assert.match(quoted,/GET \/api\/quotas.*SyntaxError.*at position 2 \(line 1 column 3\)/);
+ assert.doesNotMatch(quoted,/private-parser-body|Unexpected token p/);
+ assert.ok($('area-error').textContent.includes(quoted));
+ assert.doesNotMatch(run('state.quotaReadError'),/private-parser-body/,'raw parser quotes must not reach other error renderers');
+ faults.delete('/api/quotas');clear();run('clearAreaError()');
+ faults.set(path,broken);
+ const before=calls.length;await run('get('+JSON.stringify(path)+').catch(fail)');
+ assert.equal(calls.length,before+1,'a JSON read failure must not retry');
+ const message=messages().at(-1);
+ assert.ok(message.includes(original));assert.match(message,/JSON.*GET \/api\/quotas/);
+ assert.ok($('area-error').textContent.includes(message),'the area and toast must carry the same origin');
+ assert.doesNotMatch(message,/private-host|query-secret|fragment-secret|body-secret/);
+ clear();run('clearAreaError()');
+ assert.equal(await run('get('+JSON.stringify(path)+',"text")'),body);assert.equal(stack().length,0);
+ faults.set(path,()=>response({valid:true}));
+ await run('get('+JSON.stringify(path)+').then(()=>{throw new Error("GET apply failed");}).catch(fail)');
+ assert.deepEqual(messages(),['GET apply failed']);clear();run('clearAreaError()');
+ const started=deferred(),bodyWait=deferred();
+ faults.set(path,()=>({ok:true,status:200,json:()=>{started.resolve();return bodyWait.promise;}}));
+ const cancelled=run('get('+JSON.stringify(path)+').catch(fail)');await started.promise;
+ await move('/projects');await cancelled;
+ bodyWait.resolve(broken().json());await flush();
+ assert.equal(stack().length,0);assert.equal($('area-error'),null);
+ faults.set(path,broken);
+ const late=await run('get('+JSON.stringify(path)+').catch(error=>error)');
+ await move('/tasks?view=status');run('fail')(late);
+ assert.ok(messages().at(-1).includes(original),'an already failed read still has its global toast');
+ assert.match(messages().at(-1),/GET \/api\/quotas/);assert.equal($('area-error'),null,'old address failure must not mark the new area');
+ faults.delete(path);clear();run('clearAreaError()');
+ console.log('PASS JSON GET: safe original diagnostic/pathname in toast/area, parser body quotes removed with type/position retained, no query/fragment/host/body or retry; text/apply are not parsing errors; cancelled body and late old-address error keep ownership');
+}
+
 const boardPath='/api/projects';
 const board=JSON.parse(run('JSON.stringify(state.browse)'));
 board.partial=true;board.registry_error='registry offline';
