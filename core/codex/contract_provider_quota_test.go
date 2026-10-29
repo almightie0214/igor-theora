@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -25,6 +26,7 @@ func TestProviderQuota(t *testing.T) {
 		{"XAIQuotaDecodesBilling", checkXAIQuotaDecodesBilling},
 		{"CoralBalance", checkCoralBalance},
 		{"CoralCreditLimit", checkCoralCreditLimit},
+		{"CodexKeyCreditLimit", checkCodexKeyCreditLimit},
 		{"HiveCreditLimit", checkHiveCreditLimit},
 		{"HivePortalBalance", checkHivePortalBalance},
 		{"HivePortalCookieUpdates", checkHivePortalCookieUpdates},
@@ -149,6 +151,69 @@ func checkCoralCreditLimit(t *testing.T) {
 				var exhausted *ErrCreditExhausted
 				if !errors.As(err, &exhausted) || exhausted.Status != 429 || calls != 1 || len(waits) != 0 {
 					t.Fatalf("calls=%d waits=%v err=%v", calls, waits, err)
+				}
+			} else if err != nil || calls != 2 || !reflect.DeepEqual(waits, []time.Duration{2 * time.Second}) {
+				t.Fatalf("calls=%d waits=%v err=%v", calls, waits, err)
+			}
+		})
+	}
+}
+
+func checkCodexKeyCreditLimit(t *testing.T) {
+	auth := codexKeyAuth()
+	opts := CodexOptions(auth)
+	if opts.QuotaURL != "" {
+		t.Fatal("key preset has a quota endpoint")
+	}
+	if _, err := NewClient(auth, opts).Quota(context.Background()); !errors.Is(err, ErrQuotaUnsupported) {
+		t.Fatalf("key quota: %v", err)
+	}
+	for _, tc := range []struct {
+		name, body string
+		exhausted  bool
+	}{
+		{"balance", `{"error":{"code":"credit_balance_exhausted"}}`, true},
+		{"organization spend", `{"error":{"code":"organization_spend_limit_exceeded"}}`, true},
+		{"project spend", `{"error":{"code":"project_spend_limit_exceeded"}}`, true},
+		{"organization usage", `{"error":{"code":"organization_usage_limit_exceeded"}}`, true},
+		{"quota type", `{"error":{"type":"insufficient_quota"}}`, true},
+		{"rate limit", `{"error":{"code":"rate_limit_exceeded"}}`, false},
+		{"code outside error", `{"error":{"message":"credit_balance_exhausted"},"code":"credit_balance_exhausted"}`, false},
+		{"invalid JSON", `{"error":{"type":"insufficient_quota"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			auth := codexKeyAuth()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				for name, values := range codexHeaders() {
+					w.Header()[name] = values
+				}
+				if calls == 1 {
+					w.Header().Set("Retry-After", "2")
+					w.WriteHeader(429)
+					fmt.Fprint(w, strings.Replace(tc.body, `"error":{`, `"error":{"message":"`+auth.APIKey+`",`, 1))
+					return
+				}
+				fmt.Fprint(w, "event: response.completed\ndata: {\"response\":{}}\n\n")
+			}))
+			defer server.Close()
+			opts := CodexOptions(auth)
+			opts.URL = server.URL
+			var waits []time.Duration
+			opts.Wait = func(_ context.Context, delay time.Duration) error { waits = append(waits, delay); return nil }
+			client := NewClient(auth, opts)
+			result, err := client.Complete(context.Background(), Request{Model: "m"})
+			if result.Quota != nil {
+				t.Fatal("key request interpreted Codex quota headers")
+			}
+			if tc.exhausted {
+				var exhausted *ErrCreditExhausted
+				if !errors.As(err, &exhausted) || exhausted.Status != 429 || calls != 1 || len(waits) != 0 {
+					t.Fatalf("calls=%d waits=%v err=%v", calls, waits, err)
+				}
+				if strings.Contains(err.Error(), auth.APIKey) || !strings.Contains(exhausted.Body, "[redacted]") {
+					t.Fatal("credit error did not redact the API key")
 				}
 			} else if err != nil || calls != 2 || !reflect.DeepEqual(waits, []time.Duration{2 * time.Second}) {
 				t.Fatalf("calls=%d waits=%v err=%v", calls, waits, err)
