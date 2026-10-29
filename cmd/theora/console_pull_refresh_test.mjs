@@ -185,4 +185,48 @@ await move('/tasks');trackReload();await pull($('content'));assert.equal(reloads
 store.setHoldWrites(false);store.held.splice(0).forEach(finish=>finish());await flush();assert.ok($('pull-refresh-confirm'));$('pull-refresh-confirm').querySelector('[data-action="dialog-confirm"]').click();await flush();assert.equal(reloads,1);
 await conversation();assert.equal($('design-text').value,'저장한 새로고침 초안');assert.match($('design-files').textContent,/draft.txt/);assert.equal(await store.records.get(1).files[0].blob.text(),'saved attachment bytes');
 console.log('PASS actual attachment decode and IndexedDB draft waits; new shell restores text and Blob bytes');
+// The shipped answer markup includes an ancestor without its own CSS box.
+store.records.clear();apiOverrides.set('/api/design/1?project=A',{chat:{id:1,model},turns:[{id:1,text:'질문',answer:'답 본문의 일반 글',delivery:'done',created_at:'2026-01-01T00:00:00Z',answered_at:'2026-01-01T00:00:01Z'}],drafts:[]});
+await conversation();const column=document.querySelector('.design-answer-column');assert.ok(column);column.computedStyle={display:'contents'};
+const answer=column.querySelector('.design-bubble p');assert.ok(answer);start(answer);assert.equal(motion(answer).defaultPrevented,true);release(answer);await flush();
+if($('pull-refresh-confirm')){$('pull-refresh-confirm').querySelector('[data-action="dialog-confirm"]').click();await flush();}assert.equal(reloads,1,'a visible answer remains a pull target beneath a boxless ancestor');
+for(const [name,hide,show] of [
+ ['display none',()=>{column.computedStyle.display='none';},()=>{column.computedStyle.display='contents';}],
+ ['hidden',()=>{column.hidden=true;},()=>{column.hidden=false;}],
+ ['inert',()=>{column.inert=true;},()=>{column.inert=false;}]
+]){
+ const before=reloads;start(answer);motion(answer);hide();await flush();release(answer);await flush();assert.equal(reloads,before,name+' still cancels a boxless path');
+ show();await flush();await pull(answer);if($('pull-refresh-confirm')){$('pull-refresh-confirm').querySelector('[data-action="dialog-confirm"]').click();await flush();}assert.equal(reloads,before+1,name+' does not disable the next input');
+}
+console.log('PASS shipped answer beneath display:contents is eligible; none/hidden/inert still cancel and next input works');
+
+// Fail the actual IndexedDB transaction after the originating editor has left.
+apiOverrides.set('/api/design/1?project=A',{chat:{id:1,model},turns:[],drafts:[]});
+apiOverrides.set('/api/design/2?project=A',{chat:{id:2,model},turns:[],drafts:[]});
+for(const failure of ['attachment','text']){
+ store.records.clear();store.setFailWrites(true);await conversation();
+ if(failure==='attachment'){
+  $('design-file-input').dispatchEvent({type:'change',target:{files:[new WaitingFile(['unsaved bytes'],'unsaved.txt',{type:'text/plain'})],value:''}});await flush();
+  await move('/tasks');trackReload();assert.equal(run('languageDirty()'),false);await pull($('content'));assert.equal(reloads,0);assert.equal($('pull-refresh-confirm'),null);
+  finishFile();await flush();
+ }else{
+  store.setHoldWrites(true);$('design-text').value='다른 작성창 뒤에도 남길 글';$('design-text').dispatchEvent({type:'input'});await flush();assert.equal(store.held.length,1);
+  const pendingMove=move('/design/2?source=A');await flush();
+  store.setHoldWrites(false);store.held.splice(0).forEach(finish=>finish());await pendingMove;trackReload();
+  assert.equal($('design-text').value,'','the replacement editor must be clean');await move('/tasks');trackReload();assert.equal(run('languageDirty()'),false);await pull($('content'));await flush();
+ }
+ assert.equal(reloads,0,failure+' storage failure must not silently reload');assert.ok($('pull-refresh-confirm'),failure+' must retain risk after DOM replacement');assert.equal(store.records.size,0);
+ $('pull-refresh-confirm').querySelector('[data-action="dialog-cancel"]').click();await flush();assert.equal(document.body.inert,false);assert.equal(reloads,0);
+ await move('/design/1?source=A');trackReload();
+ if(failure==='attachment'){
+  assert.match($('design-files').textContent,/unsaved.txt/);
+  // An explicit edit persists the retained bytes through the same writer.
+  store.setFailWrites(false);$('design-text').value='첨부를 남김';$('design-text').dispatchEvent({type:'input'});await flush();
+  assert.equal(await store.records.get(1).files[0].blob.text(),'unsaved bytes');
+ }else{
+  assert.equal($('design-text').value,'다른 작성창 뒤에도 남길 글');
+  store.setFailWrites(false);$('design-text').value+='!';$('design-text').dispatchEvent({type:'input'});await flush();assert.equal(store.records.get(1).text,'다른 작성창 뒤에도 남길 글!');
+ }
+}
+console.log('PASS actual invisible attachment and replaced-editor IndexedDB failures require risk confirmation; cancel retains text/bytes and later save works');
 console.log('Environment: '+process.version+' '+process.platform+'/'+process.arch+'; shipped console/design modules with isolated DOM/API/IndexedDB; native touch/layout not exercised');

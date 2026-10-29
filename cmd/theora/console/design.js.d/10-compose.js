@@ -40,12 +40,22 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
   });
  }
  const composeValue=(text,items)=>({text,files:items.map(f=>({name:f.name,mime:f.mime,blob:new Blob([f.bytes],{type:f.mime})}))});
+ function storeCompose(draft) {
+  const value=composeValue(draft.text,draft.files);draft.value=value;draft.unsaved=true;
+  return composeTask(db=>composeIO(db,'readwrite',draft.key,value)).then(()=>{
+   if(draft.value!==value)return;
+   draft.unsaved=false;
+   if(!draft.jobs&&pendingFiles.get(draft.key)===draft)pendingFiles.delete(draft.key);
+  }).catch(()=>{});
+ }
  function saveCompose() {
   if(choiceState?.typing&&choiceState.chat===chatID)return;
   if(!currentEditor(editor)||editor.editing)return;
-  const key=editor.composeKey??composeKey(),value=composeValue(editor.input.value,files);
-  const pending=pendingFiles.get(key);if(pending){pending.text=editor.input.value;pending.files=files;}
-  return composeTask(db=>composeIO(db,'readwrite',key,value)).catch(()=>{});
+  const key=editor.composeKey??composeKey();
+  let draft=pendingFiles.get(key);
+  if(!draft){draft={key,jobs:0};pendingFiles.set(key,draft);}
+  draft.text=editor.input.value;draft.files=files;
+  return storeCompose(draft);
  }
  async function chatIdle() {
   await editor?.composeLoad;
@@ -55,7 +65,7 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
    const drafts=composeQueue;await drafts;
    if(attachments===adding && choices===choiceState?.adding && drafts===composeQueue)break;
   }
-  return !!editor?.input.value || !!files.length;
+  return !!editor?.input.value || !!files.length || [...pendingFiles.values()].some(draft=>draft.unsaved);
  }
  async function loadCompose(e,key) {
   if(choiceState?.typing&&choiceState.chat===chatID)return;

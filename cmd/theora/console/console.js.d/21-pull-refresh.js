@@ -32,7 +32,7 @@ function pullPath(target) {
  return [];
 }
 function pullPathValid(g) {
- return g.path.length>0 && g.path.every((node,i)=>node.isConnected && !node.inert && !node.hidden && node.checkVisibility() && node.scrollTop<=0 && (i===g.path.length-1 || node.parentElement===g.path[i+1]));
+ return g.path.length>0 && g.path[0].checkVisibility() && g.path.every((node,i)=>node.isConnected && !node.inert && !node.hidden && getComputedStyle(node).display!=='none' && node.scrollTop<=0 && (i===g.path.length-1 || node.parentElement===g.path[i+1]));
 }
 function pullCandidateValid(g) {
  return pullEnvironment() && g.address===location.href && g.navigation===state.navigation && !pullSurfaceOpen() && !pullEditable(document.activeElement) && pullPathValid(g);

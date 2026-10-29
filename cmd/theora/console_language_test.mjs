@@ -91,7 +91,7 @@ for(const edit of ['remove','add']){
 console.log('PASS language switch: unsaved folder addition/removal asks and cancel keeps the actual settings form');
 
 // Real composer operations remain owned by the module after navigation removes its DOM.
-const {D,records,held,setHoldWrites}=await composeStore();
+const {D,records,held,setHoldWrites,setFailWrites}=await composeStore();
 const model={provider:'codex',model:'test',effort:'high'};
 F.snapshot.providers=[{id:'codex',name:'Codex',connected:true}];
 apiOverrides.set('/api/settings',{roles:{reviewer:[model]},models:{codex:[]}});
@@ -120,4 +120,9 @@ setHoldWrites(false);held.splice(0).forEach(finish=>finish());await flush();
 assert.ok($('language-confirm'));$('language-confirm').querySelector('[data-action="dialog-confirm"]').click();await flush();assert.equal(reloads,savedReloads+1);
 await start();assert.equal($('design-text').value,'draft after leaving');
 console.log('PASS language menu choices/current/keyboard/folding, idle reload, dirty cancel/confirm/error, in-flight attachment and navigated composer draft persistence');
+records.clear();setFailWrites(true);await start();$('design-text').value='저장 실패해도 남길 언어 변경 초안';$('design-text').dispatchEvent({type:'input'});await flush();
+apiOverrides.set('/api/design/2?project=A',{chat:{id:2,model},turns:[],drafts:[]});await move('/design/2?source=A');assert.equal($('design-text').value,'');await move('/tasks');trackReload();assert.equal(run('languageDirty()'),false);
+const failedReloads=reloads,failedWrites=languageWrites().length;await pick();assert.ok($('language-confirm'));assert.equal(reloads,failedReloads);assert.equal(languageWrites().length,failedWrites);
+$('language-confirm').querySelector('[data-action="dialog-cancel"]').click();await flush();assert.equal(document.body.inert,false);await move('/design/1?source=A');assert.equal($('design-text').value,'저장 실패해도 남길 언어 변경 초안');assert.equal(records.size,0);
+console.log('PASS language exit after an actual failed draft transaction and empty replacement editor still asks, cancel retains original text');
 console.log('Environment: '+process.version+' '+process.platform+'/'+process.arch+'; shipped console.js/design.js with isolated DOM/API/IndexedDB; browser layout not exercised');
