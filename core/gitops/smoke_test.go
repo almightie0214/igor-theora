@@ -631,22 +631,15 @@ func checkWithBranch(t *testing.T) {
 }
 
 func checkInspectProjectWithoutCommit(t *testing.T) {
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	home := t.TempDir()
+	root, home := t.TempDir(), t.TempDir()
+	// Stop ancestor discovery without creating a project in the user's cache.
+	put(t, root, ".git", "gitdir: absent\n")
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	dir, err := os.MkdirTemp(cache, "theora-project-")
-	if err != nil {
+	dir := filepath.Join(root, "project")
+	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(dir); err != nil {
-			t.Error(err)
-		}
-	})
 	ctx := context.Background()
 	r, head, failures := InspectProject(ctx, dir)
 	selected, err := gitExecutable()
