@@ -155,7 +155,7 @@ func caseRepositoryGateRounds(t *testing.T) {
 }
 
 func caseRepositoryGateBoundaries(t *testing.T) {
-	for _, mode := range []string{"base", "non_go", "truncated", "merged", "new_attempt", "restart"} {
+	for _, mode := range []string{"base", "non_go", "truncated", "merged", "new_attempt", "restart", "new_check"} {
 		t.Run(mode, func(t *testing.T) {
 			g := &repositoryPackagesGate{truncated: mode == "truncated"}
 			f := repositoryGateFixture(t, g)
@@ -187,6 +187,9 @@ func caseRepositoryGateBoundaries(t *testing.T) {
 				}
 				next.worktree, next.base, next.candidate, next.round = a.worktree, a.base, a.candidate, 2
 				a = next
+			}
+			if mode == "new_check" {
+				a.task.Checks = [][]string{{"go", "test", "./quiet", "-run=TestRequired", "-count=1", "-timeout=45m"}}
 			}
 			if err := recordedRepositoryGate(f, a, mode == "merged"); err != nil {
 				t.Fatal(err)

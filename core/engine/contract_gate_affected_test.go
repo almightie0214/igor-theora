@@ -155,6 +155,7 @@ func TestGateTaskChecks(t *testing.T) {
 		t.Run("unchanged_"+mode, func(t *testing.T) { checkUnchangedChecks(t, mode) })
 	}
 	t.Run("packages", checkTaskCheckPackages)
+	t.Run("combined", caseCombinedTaskChecks)
 	for _, mode := range []string{"review_pass", "review_fail", "requestless_fix"} {
 		t.Run("restart_"+mode, func(t *testing.T) { checkTaskChecksRestart(t, mode) })
 	}
