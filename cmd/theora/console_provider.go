@@ -168,7 +168,8 @@ func (c *consoleControl) checkProviderKey(ctx context.Context, provider, key, wo
 	}
 	var rejected *codex.ErrProviderRejected
 	if errors.As(err, &rejected) {
-		return claudeKeyRejection(rejected.Status, rejected.Body)
+		p, _ := codex.ProviderByID(provider)
+		return providerKeyRejection(p.Name, rejected.Status, rejected.Body)
 	}
 	return 502, errors.New(lang.Text(language, "API 키 연결 실패"))
 }

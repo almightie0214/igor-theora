@@ -1,11 +1,13 @@
 package codex
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 
 	"fmt"
+	"io"
 
 	"net/http"
 	"net/http/httptest"
@@ -94,6 +96,62 @@ func checkBrokenLogs(t *testing.T, text string, count int) {
 		if count == 5 && !strings.Contains(entry.Cause, "[redacted]") {
 			t.Fatalf("cause %q", entry.Cause)
 		}
+	}
+}
+
+func codexKeyAuth() *Auth {
+	return &Auth{Provider: "codex", APIKey: "openai-test-secret-key-1234"}
+}
+
+func checkCodexCredentialRequests(t *testing.T) {
+	var bodies [][]byte
+	for _, key := range []bool{false, true} {
+		t.Run(fmt.Sprint("key=", key), func(t *testing.T) {
+			auth := testAuth()
+			endpoint, path, bearer := "https://chatgpt.com/backend-api/codex/responses", "/backend-api/codex/responses", auth.AccessToken
+			if key {
+				auth = codexKeyAuth()
+				endpoint, path, bearer = "https://api.openai.com/v1/responses", "/v1/responses", auth.APIKey
+			}
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if r.Method != "POST" || r.URL.Path != path || r.Header.Get("Authorization") != "Bearer "+bearer {
+					t.Error("incorrect Codex request target or authentication")
+				}
+				for name, value := range map[string]string{"ChatGPT-Account-ID": "acct", "OpenAI-Beta": "responses=experimental", "Originator": "codex_cli_rs", "session_id": "cache"} {
+					if key {
+						if len(r.Header.Values(name)) != 0 {
+							t.Errorf("unexpected key header %s", name)
+						}
+					} else if r.Header.Get(name) != value {
+						t.Errorf("OAuth header changed: %s", name)
+					}
+				}
+				if (r.UserAgent() == "codex_cli_rs") == key || r.Header.Get("x-api-key") != "" || r.Header.Get("OpenAI-Organization") != "" || r.Header.Get("OpenAI-Project") != "" {
+					t.Error("incorrect credential-specific headers")
+				}
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Error(err)
+				}
+				bodies = append(bodies, body)
+				w.Write([]byte("event: response.completed\ndata: {\"response\":{}}\n\n"))
+			}))
+			defer server.Close()
+			opts := CodexOptions(auth)
+			if opts.URL != endpoint {
+				t.Fatal("incorrect Codex endpoint", opts.URL)
+			}
+			opts.URL = server.URL + path
+			result, err := NewClient(auth, opts).Complete(context.Background(), Request{Model: "m", Instructions: "instructions", CacheKey: "cache", Effort: "high", ServiceTier: "priority", Items: []Item{{Kind: "message", Role: "user", Text: "hi"}}})
+			if err != nil || result.Status != "completed" || calls != 1 {
+				t.Fatalf("calls=%d result=%+v err=%v", calls, result, err)
+			}
+		})
+	}
+	if len(bodies) != 2 || !bytes.Equal(bodies[0], bodies[1]) {
+		t.Fatal("key and OAuth request bodies differ")
 	}
 }
 

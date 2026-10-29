@@ -240,7 +240,7 @@ func caseProviderKeys(t *testing.T) {
 					t.Fatal(r.Code, r.Body)
 				}
 			}
-			if !p.Key {
+			if !p.Key && p.ID != "codex" {
 				if r := consolePost(h, "/provider/key", fmt.Sprintf(`{"provider":%q,"key":"test-key-123456789012345"}`, p.ID)); r.Code != 400 {
 					t.Fatal(r.Code, r.Body)
 				}
@@ -260,6 +260,8 @@ func checkRegisteredKey(t *testing.T, project string, c *consoleControl, h http.
 	modelsPath := "/models?limit=100"
 	if p.ID == "hive" {
 		modelsPath = "/api/v3/models"
+	} else if p.ID == "codex" {
+		modelsPath = "/v1/models"
 	}
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -320,16 +322,21 @@ func checkKeyAccountRows(t *testing.T, h http.Handler, provider string, tracked 
 
 func caseProviderKeyRejections(t *testing.T) {
 	testHome(t)
-	for _, tc := range []struct {
-		name           string
+	cases := []struct {
+		name, provider string
 		status, want   int
 		message, shown string
 	}{
-		{"created is not access", 201, 502, "ignored", "HTTP 201"},
-		{"empty success is not access", 204, 502, "", "HTTP 204"},
-		{"workspace required", 400, 400, "anthropic-workspace-id is required", "워크스페이스 ID가 필요"},
-		{"workspace missing", 404, 400, "Workspace missing", "워크스페이스를 찾을 수 없"},
-	} {
+		{"created is not access", "claude", 201, 502, "ignored", "HTTP 201"},
+		{"empty success is not access", "claude", 204, 502, "", "HTTP 204"},
+		{"workspace required", "claude", 400, 400, "anthropic-workspace-id is required", "워크스페이스 ID가 필요"},
+		{"workspace missing", "claude", 404, 400, "Workspace missing", "워크스페이스를 찾을 수 없"},
+		{"Codex server failure", "codex", 500, 502, "upstream failed", "Codex 키 확인 실패 (HTTP 500)"},
+		{"Claude server failure", "claude", 500, 502, "upstream failed", "Claude 키 확인 실패 (HTTP 500)"},
+		{"Coral server failure", "coral", 500, 502, "upstream failed", "Coral 키 확인 실패 (HTTP 500)"},
+		{"Hive server failure", "hive", 500, 502, "upstream failed", "Hive 키 확인 실패 (HTTP 500)"},
+	}
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, c, h := writeConsole(t)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -342,11 +349,11 @@ func caseProviderKeyRejections(t *testing.T) {
 				opts.ModelsURL = srv.URL
 				return opts
 			}
-			r := consolePost(h, "/provider/key", `{"provider":"claude","key":"test-key-123456789012345"}`)
+			r := consolePost(h, "/provider/key", fmt.Sprintf(`{"provider":%q,"key":"test-key-123456789012345"}`, tc.provider))
 			if r.Code != tc.want || !strings.Contains(r.Body.String(), tc.shown) || strings.Contains(r.Body.String(), "test-key-123456789012345") {
 				t.Fatal(r.Code, r.Body)
 			}
-			assertFileAbsent(t, authPath("claude"))
+			assertFileAbsent(t, authPath(tc.provider))
 		})
 	}
 }
