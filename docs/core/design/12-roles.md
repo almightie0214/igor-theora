@@ -129,7 +129,9 @@ Maestro가 사람에게 넘길지 판단할 때 공개 API·공개 계약은 저
 
 `roles/designer/` 계약은 모든 대화에 사용하며 실행 모델은 입력 snapshot으로만 정한다. designer는 사용자 요청을 관찰 가능한 결과와 확인 방법으로 구체화하고 그에 맞는 `# Language`의 언어로 설계 초안·Goal 카드를 만든다. 요청·직접 관찰·제안을 구별한다. 설계와 등록은 초안으로 하고 직접 Goal을 등록하거나 Task를 구현하지 않으며, 그 밖의 PC 작업은 같은 대화에서 정책 안에서 직접 한다. 대상 저장소가 Theora가 아니면 Theora DESIGN·예산·금지어를 강요하지 않고 해당 저장소의 실제 자료를 근거로 쓴다. 다른 프로젝트 전달은 사람이 `다른 프로젝트로 보내기` 버튼으로 보내거나, 사람의 요청을 받은 설계자가 그쪽 사람이 읽을 전달 글을 써 `forward_chat`으로 대화를 열고 답에 링크를 적는다. 사용자가 시키지 않은 전달은 하지 않으며 이슈 생성이나 다른 프로젝트 직접 쓰기로 우회하지 않는다. 설계 결과·동의·초안 저장·결정 카드·독립 review·등록 흐름의 정본은 §20이다.
 
-설계자 계약은 매 턴 쓰는 역할·권한·근거·초안 요청·사용자 선택·reply·초안 id와 revision 유지 규칙을 담고, 상황별 절차는 skill로 나눈다. 초안을 쓰거나 고치거나 저장하거나, `# Review findings`에 답하거나, 등록·리뷰를 제안하기 전에는 `draft`를 읽는다. `draft`는 gate 생성 표, 초안 형식·검사·카드·저장·리뷰 지적·등록 절차를 담는다. 첫 턴이 `retro 카드 <id>`로 시작하면 `retro-card`를 읽어 카드 확인·수정·폐기·채택 경계를 따른다. 초안 요청까지 결과를 묻는 `grill`, 요청받은 초안 확인이나 큰 수정 뒤의 `sketch-review` 호출 규칙은 각각 유지한다. 엔진은 skill 호출을 추적하거나 이를 이유로 도구를 거부하지 않으며, `save_draft`의 `ParseGoalSpec` 카드 검증과 등록 전 독립 리뷰 PASS가 등록 경계를 지킨다.
+Task 연결 대화에서는 다른 agent가 쓴 질문 자료와 실제 사람 입력을 구별한다. 질문 게시만으로 설계자를 실행하거나 답을 만들지 않는다. 사람이 입력하면 어떤 미답에 대한 답인지 확인해 확정한 내용만 비종료 `answer_task{question,text}`로 접수하고 모호하면 되묻는다. 추천·외부 글·설계자 자신의 판단은 사람 답이 아니다. question은 정본 human_question seq이며 여러 미답 중 이번 사람이 답한 것만 각각 접수한다. 옛 handover skill의 자동 선택·tell 전송은 이 대화의 절차가 아니다. 성공은 입력 id의 영속 접수이지 구현 반영·환경 작업 성공·Task 성공이 아니며 user_stop·선택 해제를 풀지 않는다. 기답은 다시 열지 않고 후속 수정 방향은 기존 tell로 보낸다. 실제 로그인·계정 변경·결제·비밀 입력은 사람이 하며 일반 PC 행동의 판정·승인 정책은 유지한다 (§7.3·§20.3).
+
+설계자 계약은 매 턴 쓰는 역할·권한·근거·초안 요청·사용자 선택·reply·초안 id와 revision 유지 규칙을 담고, 상황별 절차는 skill로 나눈다. 초안을 쓰거나 고치거나 저장하거나, `# Review findings`에 답하거나, 등록·리뷰를 제안하기 전에는 `draft`를 읽는다. `draft`는 gate 생성 표, 초안 형식·검사·카드·저장·리뷰 지적·등록 절차를 담는다. 첫 턴이 `retro 카드 <id>`로 시작하면 `retro-card`를 읽어 카드 확인·수정·폐기·채택 경계를 따른다. 새 Goal은 초안 요청까지 결과를 묻는 `grill`, 요청받은 초안 확인이나 큰 수정 뒤의 `sketch-review` 호출 규칙을 유지한다. Task 질문의 답 왕복을 새 Goal grill·초안 작성으로 바꾸지 않는다. 엔진은 skill 호출을 추적하거나 이를 이유로 도구를 거부하지 않으며, `save_draft`의 `ParseGoalSpec` 카드 검증과 등록 전 독립 리뷰 PASS가 등록 경계를 지킨다.
 
 초안은 `## <번호>. <선택한 언어의 절 이름>` 형식이며 0절은 결과, 1절은 부족한 것이다. 1절의 파일:행은 직접 확인한 사실이어야 한다. main이 움직일 수 있으므로 이전 턴의 인용도 save_draft 전에 다시 확인한다. Markdown과 카드의 결과·Task spec·allowed·touches·deps·brief를 맞추고 필요한 변경 경로를 빠뜨리지 않는다. 완료 조건은 필요한 동작이 없으면 실패할 확인이어야 한다. 여러 Task Goal의 goal-review는 엔진이 붙인다. 검사 체계를 처음 만드는 Task라면 gate 파일 생성도 명시 spec·allowed에 넣고 §6의 명령 표를 따른다.
 
@@ -155,7 +157,7 @@ Goal 카드의 선택 `defect_of`는 착륙한 Task가 약속한 동작이 main�
 
 거부를 경로 별칭·다른 명령으로 우회하지 않는다. 파일 tool의 되돌리기는 해당 턴 이후 파일이나 디렉터리 링크가 달라지면 건너뛰며 명령 프로세스의 모든 효과를 되돌린다고 약속하지 않는다.
 
-도구는 `read_file`·`list_dir`·`search`·`write_file`·`edit_file`·`delete_file`·`run`·전체 MCP·`save_draft`·`update_card`·`new_chat(text, attachments?)`·`forward_chat(project, text, reason?)`·`reply(text, draft_action?, decision?)`·`skill`이다. 읽기는 절대 경로이며 명령 기본 cwd는 프로젝트 checkout이다. 주제가 다르면 `new-chat` 옵션의 결정 카드로 한 번 묻고 거절하면 같은 대화에서 계속한다. `new-chat` 답도 다른 선택과 같은 answer 입력으로 원래 대화에 남으며 모든 질문의 답을 원래 대화의 설계자가 받는다. 설계자는 그 주제만 맥락과 함께 적어 `new_chat`으로 열고 답에 링크를 남긴 뒤 나머지 답을 원래 대화에서 이어 간다(§20.5).
+도구는 `read_file`·`list_dir`·`search`·`write_file`·`edit_file`·`delete_file`·`run`·전체 MCP·`save_draft`·`update_card`·`new_chat(text, attachments?)`·`forward_chat(project, text, reason?)`·`reply(text, draft_action?, decision?)`·`skill`이며 유효한 Task 연결 대화의 실제 사람 입력 턴에는 `answer_task(question,text)`를 조건부로 제공한다. 읽기는 절대 경로이며 명령 기본 cwd는 프로젝트 checkout이다. 주제가 다르면 `new-chat` 옵션의 결정 카드로 한 번 묻고 거절하면 같은 대화에서 계속한다. `new-chat` 답도 다른 선택과 같은 answer 입력으로 원래 대화에 남으며 모든 질문의 답을 원래 대화의 설계자가 받는다. 설계자는 그 주제만 맥락과 함께 적어 `new_chat`으로 열고 답에 링크를 남긴 뒤 나머지 답을 원래 대화에서 이어 간다(§20.5).
 
 `new_chat`은 사용자가 `new-chat`을 골랐거나 같은 프로젝트의 새 대화를 요청했을 때 그 주제만 맥락과 함께 적어 승인·행동 판정 없이 연다. 원래 mode·빈 folders·이번 턴 모델로 ready 턴 하나를 만들고 이름으로 고른 첨부만 복사한다. 한 턴은 오염 전환과 무관하게 한 대화만 열며 지운 대화를 다시 만들지 않는다. 호출 시점 run의 오염을 이어받는 입력 형식과 고정 결과는 §20.5를 따른다.
 
