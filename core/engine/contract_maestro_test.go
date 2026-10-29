@@ -22,6 +22,7 @@ func caseMaestroAnswersQuestion(t *testing.T) {
 	})
 	f.deps.Roles.Maestro.Effort, f.deps.Roles.Maestro.ServiceTier = "high", "priority"
 	f.e = New(f.deps)
+	prepareTaskInputs(t, f)
 	f.provider.set("t1/maestro", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requireText(t, req.Items[0].Text, "# Goal", "Registered Goal JSON:", "# Task", "status: blocked", "attempt: 1", "blocked_reason: needs_input", "# History", "# Last failure", "Which format?", "Choose text or JSON", "# Usage", "# Operator messages", "# Maestro so far", "# Finish")
 		if req.CacheKey != "g1/t1/maestro" || req.Effort != "high" || req.ServiceTier != "priority" {
@@ -59,6 +60,7 @@ func caseMaestroAnswersQuestion(t *testing.T) {
 func caseMaestroUpdatesGoalPatch(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, twoReviewTasks(), []graph.Edge{{From: "t1", To: "t2"}})
+	prepareTaskInputs(t, f)
 	other := graph.Goal{ID: "g2", Title: "Other", Spec: "Other goal"}
 	if err := f.db.AddGoal(f.ctx, other,
 		[]graph.Task{{GoalID: "g2", ID: "other", Title: "Other", Spec: "Other work", Touches: []string{"other.txt"}, Status: graph.Pending}},
@@ -167,6 +169,7 @@ func caseMaestroHandsToHuman(t *testing.T) {
 	for _, to := range []string{"", "human"} {
 		t.Run("to="+to, func(t *testing.T) {
 			f := approvedFixture(t)
+			prepareTaskInputs(t, f)
 			f.provider.set("t1/maestro", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 				if n == 0 {
 					for _, tool := range req.Tools {
@@ -228,6 +231,7 @@ func caseMaestroHistoryOnly(t *testing.T) {
 	}
 	wantHanded(t, f, "t1", false)
 	f.e = New(f.deps)
+	prepareTaskInputs(t, f)
 	if err := f.e.startMaestro(f.ctx); err != nil {
 		t.Fatal(err)
 	}

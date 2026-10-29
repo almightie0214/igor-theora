@@ -119,7 +119,8 @@ func TestAttemptInheritance(t *testing.T) {
 func TestRestart(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
-		{"TaskInputsStayPrepared", checkRestartTaskInputsPrepared},
+		{"TaskInputsActivate", checkInputCutoverConsumers},
+		{"TaskInputsActivationFailure", checkInputCutoverResetFailure},
 		{"RestartContinuesImplement", caseRestartContinuesImplement},
 		{"BriefHistory", caseBriefHistory},
 		{"TickShutdownErrors", caseRestartTickErrors},
