@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -92,6 +93,8 @@ func attemptSplitSnapshot(t *testing.T, f *fixture, source int64) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// GoalCard returns a set assembled from a map; snapshot identity is not iteration order.
+	slices.SortFunc(tasks, func(a, b graph.Task) int { return a.Seq - b.Seq })
 	data, err := json.Marshal([]any{goal, tasks, edges, events})
 	if err != nil {
 		t.Fatal(err)
