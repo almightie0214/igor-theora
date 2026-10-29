@@ -20,6 +20,44 @@ await delta('B',[{...rows[1],title:'Pushed Beta'}]);await flush();
 assert.equal(requests.length,before);assert.match($('content').textContent,/Pushed Beta/);
 console.log('PASS base/rows: no board GET, one row and counts, untouched DOM and external source isolation');
 
+{
+ const body='{"private":"sse-body-secret';
+ let original;try{run('JSON.parse('+JSON.stringify(body)+')');}catch(error){original=error.message;}
+ const clearErrors=()=>run('for(const node of [...$("toasts").children])removeToast(node);clearAreaError();');
+ const snapshot=run('JSON.stringify([...sourceViews])'),before=requests.length;
+ for(const name of ['base','rows','log','tables']) {
+  clearErrors();
+  const stream=name==='tables'?'projectStreams.get("B")':'events';
+  await run(stream+'.handlers.'+name+'({data:'+JSON.stringify(body)+'})');await flush();
+  const notices=$('toasts').children;assert.equal(notices.length,1);
+  const message=notices[0].dataset.message;
+  assert.ok(message.includes(original));assert.ok(message.includes('SSE /events '+name));
+  assert.ok($('area-error').textContent.includes(message));
+  assert.doesNotMatch(message,/sse-body-secret|project=|fixture.invalid/);
+  assert.equal(run('JSON.stringify([...sourceViews])'),snapshot,'a bad frame must not apply partial data');
+ }
+ clearErrors();
+ run(`{const parse=JSON.parse;
+  JSON.parse=text=>{try{return parse(text);}catch(error){error.message='JSON Parse error: Unexpected identifier "sse-quoted-body"';throw error;}};
+  try{events.handlers.rows({data:'sse-quoted-body'});}finally{JSON.parse=parse;}
+ }`);await flush();
+ const quoted=$('toasts').children[0].dataset.message;
+ assert.match(quoted,/SSE \/events rows.*SyntaxError/);assert.doesNotMatch(quoted,/sse-quoted-body|Unexpected identifier/);
+ assert.ok($('area-error').textContent.includes(quoted));
+ assert.equal(requests.length,before,'a bad frame must not trigger a GET or retry');
+ for(const [name,data] of [['rows',{project:'A',tasks:{}}],['base',{sources:null}]]) {
+  clearErrors();await frame(name,data);await flush();
+  assert.equal($('toasts').children.length,1);
+  const message=$('toasts').children[0].dataset.message;
+  assert.ok(message.length>0);assert.doesNotMatch(message,/JSON ·|SSE \/events/,'valid JSON apply failures are not JSON read failures');
+  assert.ok($('area-error').textContent.includes(message));
+ }
+ clearErrors();
+ await delta('A',[{...rows[0],title:'After bad frame'}]);await flush();
+ assert.match($('content').textContent,/After bad frame/);assert.equal($('toasts').children.length,0);
+ console.log('PASS SSE JSON: safe original diagnostic and /events base/rows/log/tables in toast/area, parser body quotes and external query/body omitted with error type retained, no apply/read/retry; sync and async apply failures remain unlabelled, next valid frame applies');
+}
+
 await run('openTask("A/g/t")');await flush();
 const log={project:'A',goal:'g',task:'t',runs:[{run:12,header:'run 12 g/t/a1/implement-r1 [running]',open:true,events:[{seq:7,at:'2026-10-17T00:00:00Z',kind:'note',label:'note',text:'push log line'}]}],after:99};
 let n=requests.length;await frame('log',log);await flush();

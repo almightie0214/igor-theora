@@ -113,15 +113,25 @@ $('log-copy').onclick=async()=>{
 };
 try {state.detailTab=localStorage.getItem('detailTab')||'log';}catch{}
 detailTab(state.detailTab);
+function jsonReadError(error,source) {
+ const text=String(error.message),name=['SyntaxError','TypeError','AbortError'].includes(error.name)?error.name:'Error';
+ // Parser messages may quote private input; only complete known diagnostics are safe verbatim.
+ const safe=/^(?:JSON Parse error: |JSON\.parse: )?(?:Unterminated string(?: in JSON)?|Unexpected EOF|Unexpected end of JSON input)(?: at position \d+(?: \(line \d+ column \d+\))?| at line \d+ column \d+ of the JSON data)?$/i.test(text);
+ const position=text.match(/(?:at position \d+(?: \(line \d+ column \d+\))?|at line \d+ column \d+ of the JSON data)$/);
+ const detail=safe?text:position?.[0]||'';
+ return Object.assign(error,{message:name+(detail?' · '+detail:''),jsonSource:source});
+}
 function get(path,format='json') {
  const id=++readID, controller=new AbortController(), origin=addressKey;
+ const jsonSource=format==='json'?'GET '+new URL(path,location.href).pathname:'';
  const cancelled=()=>Object.assign(new Error(t('읽기 취소')),{cancelled:true,address:origin});
  // Finish locally even if a transport delivers its body after abort.
  const stopped=new Promise((_,reject)=>controller.signal.addEventListener('abort',()=>reject(cancelled()),{once:true}));
  const result=(async()=>{
   const response=await fetch(path,{cache:'no-store',signal:controller.signal});
   if(!response.ok)throw new Error(`${response.status}: ${await response.text()}`);
-  return response[format]();
+  try{return await response[format]();}
+  catch(error){throw jsonSource?jsonReadError(error,jsonSource):error;}
  })();
  const promise=Promise.race([result,stopped]).catch(error=>{throw controller.signal.aborted?cancelled():Object.assign(error,{address:origin});}).finally(()=>liveReads.delete(id));
  liveReads.set(id,{address:origin,controller,promise});return promise;
