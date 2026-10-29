@@ -19,7 +19,7 @@ function mouseScrollBox(target) {
 }
 function mouseNativeTarget(target) {
  if(String(window.getSelection()||''))return true;
- if(target.closest('input,textarea,select,[contenteditable],a[href],img,image'))return true;
+ if(target.closest('input,textarea,select,[contenteditable],a[href],img,image,[role="img"]'))return true;
  // App titlebar regions belong to the host, including their noninteractive descendants.
  for(let node=target;node;node=node.parentElement) {
   const region=getComputedStyle(node).getPropertyValue('app-region')||getComputedStyle(node).getPropertyValue('-webkit-app-region');
@@ -61,12 +61,12 @@ document.addEventListener('pointerdown',event=>{
  g.watch.observe(document.body,{childList:true,subtree:true});
  mouseGesture=g;mouseTail={id:g.id,menu:true,aux:true};
  g.target.setPointerCapture(g.id);
-});
+},true);
 document.addEventListener('pointermove',event=>{
  const g=mouseGesture;if(!g || event.pointerId!==g.id)return;
  if(event.buttons!==2 || !mouseCandidateValid(g)){resetMouseInput();return;}
  sampleMouse(g,event);event.preventDefault();
-});
+},true);
 document.addEventListener('pointerup',event=>{
  const g=mouseGesture;if(!g || event.pointerId!==g.id)return;
  if(event.button!==2 || event.buttons!==0 || !mouseCandidateValid(g)){resetMouseInput();return;}
@@ -74,20 +74,20 @@ document.addEventListener('pointerup',event=>{
  const action=gesturePreferences.read().bindings.find(binding=>binding.sequence===g.sequence)?.action;
  clearMouseCandidate();
  if(action)void runMouseAction(action,g,mouseEpoch).catch(fail);
-});
+},true);
 function mouseTailEvent(event) {
  return mouseTail && event.button===2 && (!event.pointerType || event.pointerType==='mouse') && (event.pointerId===undefined || event.pointerId===mouseTail.id);
 }
 document.addEventListener('contextmenu',event=>{
  if(!mouseTailEvent(event) || !mouseTail.menu)return;
  event.preventDefault();mouseTail.menu=false;
-});
+},true);
 document.addEventListener('auxclick',event=>{
  if(!mouseTailEvent(event) || !mouseTail.aux)return;
  event.preventDefault();event.stopPropagation();mouseTail.aux=false;
 },true);
-document.addEventListener('pointercancel',event=>{if(mouseGesture?.id===event.pointerId)resetMouseInput();});
-document.addEventListener('lostpointercapture',event=>{if(mouseGesture?.id===event.pointerId)resetMouseInput();});
+document.addEventListener('pointercancel',event=>{if(mouseGesture?.id===event.pointerId)resetMouseInput();},true);
+document.addEventListener('lostpointercapture',event=>{if(mouseGesture?.id===event.pointerId)resetMouseInput();},true);
 document.addEventListener('keydown',event=>{
  if(['Escape','ContextMenu','F10'].includes(event.key))resetMouseInput();
 },true);

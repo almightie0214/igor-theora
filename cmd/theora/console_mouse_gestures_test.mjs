@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {File} from 'node:buffer';
 import * as F from './console_dom_fixture.mjs';
 const {boot,run,flush,move,$,document,Element,dispatch,windowHandlers,apiOverrides}=F;
 let pointer=10;
@@ -129,6 +130,22 @@ start($('content'));finish($('content'),80,100);await flush();run('gesturePrefer
 run('flushSettings=mouseFlush;gesturePreferences.apply({...gesturePreferences.read(),enabled:true})');
 console.log('PASS delayed history flush is invalidated by preference changes');
 
+await move('/settings/theme');
+const sample=document.querySelector('.theme-sample'),sampleBody=sample.querySelector('[data-part="body"]'),sampleScroll=sample.closest('.theme-sample-scroll');
+assert.ok(sampleBody,'the real theme editor must render its sample body');sampleScroll.computedStyle={overflowY:'auto'};sampleScroll.scrollHeight=1000;sampleScroll.scrollTop=250;await flush();
+start(sampleBody);finish(sampleBody,100,100);assert.equal(menu(sampleBody).defaultPrevented,true,'a real sample body must suppress the simple right menu despite its pointerdown stopPropagation');
+await gesture(sampleBody,'U');assert.equal(sampleScroll.scrollTop,0,'the real sample must start right gestures through its component event boundary');
+for(const node of [sample.querySelector('input'),sample.querySelector('a[href]')]) {
+ assert.ok(node);sampleScroll.scrollTop=250;await flush();const address=F.location.href;
+ start(node);event('pointermove',node,{clientY:80});finish(node,100,80);assert.notEqual(menu(node).defaultPrevented,true,'native sample exceptions must retain their menu');await flush();
+ assert.equal(sampleScroll.scrollTop,250);assert.equal(F.location.href,address);
+}
+run('gesturePreferences.apply({...gesturePreferences.read(),enabled:false})');
+start(sampleBody);finish(sampleBody,100,80);assert.notEqual(menu(sampleBody).defaultPrevented,true);await flush();assert.equal(sampleScroll.scrollTop,250,'OFF must not run a gesture in the sample');
+run('gesturePreferences.apply({...gesturePreferences.read(),enabled:true})');
+start(sampleBody,{button:0,buttons:1});finish(sampleBody,100,80);await flush();assert.equal(sampleScroll.scrollTop,250,'the existing sample left input must not become a navigation gesture');
+console.log('PASS real theme sample: general right menu/scroll cross stopped propagation; input/link exceptions, OFF and left input retain their behavior');
+
 await move('/task/g/t?source=A');const log=$('detail-log');assert.ok(log);log.computedStyle={overflowY:'auto'};log.scrollHeight=1000;log.clientHeight=100;log.scrollTop=900;await flush();
 await gesture(log,'U');assert.equal(log.scrollTop,0);
 await F.eventStream.handlers.log({data:JSON.stringify({project:'A',goal:'g',task:'t',runs:[{run:91,header:'implementer',events:[{seq:1,kind:'note',at:'2026-01-01T00:00:00Z',text:'new log line',label:'note'}]}]})});await flush();
@@ -150,6 +167,31 @@ detail.turns.push({id:2,text:'new question',answer:'new answer',delivery:'done'}
 await F.eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['design_turns']})});await flush();
 assert.match($('design-thread').textContent,/new question/);assert.equal($('design-thread').scrollTop,0,'actual conversation update must retain top instead of the old bottom-follow state');
 console.log('PASS real conversation scroll ownership retains top through a design_turns refresh');
+const photoBytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aF9sAAAAASUVORK5CYII=','base64');
+const canvasContext=Element.prototype.getContext;
+Element.prototype.getContext=function(){return {drawImage:image=>{this.drawn=Array.from(image.bytes);}};};
+Object.assign(F.context,{Blob,File,TextEncoder,TextDecoder,btoa,createImageBitmap:async blob=>({width:20,height:10,bytes:new Uint8Array(await blob.arrayBuffer()),close(){}})});
+// Keep reachable entries on both sides so either history direction would expose an erroneous gesture.
+await move('/tasks');await F.back(-1);await flush();
+const fileInput=$('design-file-input');fileInput.files=[new File([photoBytes],'attached.png',{type:'image/png'})];fileInput.dispatchEvent({type:'change',bubbles:true});await flush();
+const currentPreview=$('design-files').querySelector('canvas');assert.ok(currentPreview,'the actual file input must produce its image preview');assert.deepEqual(currentPreview.drawn,Array.from(photoBytes));
+async function nativePhoto(node) {
+ const scroll=node.closest('.photo-image,.design-input');scroll.computedStyle={overflowY:'auto'};scroll.scrollHeight=1000;scroll.scrollTop=250;await flush();
+ const address=F.location.href;
+ for(const [x,y] of [[80,100],[120,100],[100,80],[100,120]]) {
+  start(node);
+  assert.notEqual(menu(node).defaultPrevented,true,'photo menu before release must remain native');
+  event('pointermove',node,{clientX:x,clientY:y});finish(node,x,y);assert.notEqual(menu(node).defaultPrevented,true,'photo menu after release must remain native');await flush();
+  assert.equal(F.location.href,address,'photo right drag must not move history');assert.equal(scroll.scrollTop,250,'photo right drag must not scroll its surrounding area');
+ }
+}
+await nativePhoto(currentPreview);
+currentPreview.closest('[data-draft-photo]').click();await flush();
+const viewer=document.querySelector('.design-photo-viewer'),viewerCanvas=viewer?.querySelector('canvas');assert.ok(viewer?.open);assert.equal(viewerCanvas.hidden,false);assert.deepEqual(viewerCanvas.drawn,Array.from(photoBytes));
+await nativePhoto(viewerCanvas);
+viewer.querySelector('.photo-close').click();await flush();assert.equal(document.querySelector('.design-photo-viewer'),null);
+if(canvasContext)Element.prototype.getContext=canvasContext;else delete Element.prototype.getContext;
+console.log('PASS actual attachment preview and photo viewer: decoded photo canvases keep native menus and never run history/scroll gestures');
 boot('http://fixture.invalid/tasks',undefined,false,null,{addEventListener(){},postMessage(){}});await flush();
 const appBox=box();appBox.scrollTop=250;await flush();await gesture(appBox,'U');assert.equal(appBox.scrollTop,0,'the app shell also owns right mouse gestures');
 console.log('PASS app shell uses the same event controller with its own preference instance');
