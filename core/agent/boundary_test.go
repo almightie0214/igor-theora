@@ -42,7 +42,7 @@ func TestGoBuildPaths(t *testing.T) {
 	var exports []string
 	for _, root := range roots {
 		goBuildSource(t, source, root)
-		goBuildProcess(t, root, []string{"go", "build", "-o", "app.exe", "./cmd/probe"})
+		goBuildProcess(t, source, []string{"go", "build", "-C", root, "-o", "app.exe", "./cmd/probe"})
 		exports = append(exports, strings.TrimSpace(goBuildProcess(t, root, []string{"go", "list", "-export", "-f", "{{.Export}}", "./core/config"})))
 	}
 	if exports[0] == "" || exports[0] != exports[1] {

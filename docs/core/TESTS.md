@@ -16,7 +16,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/agent
 
-- GoBuildPaths — 임시 Theora source 두 checkout의 준비된 실제 빌드는 같은 소스의 컴파일 캐시 산출물을 공유하고 소스 변경은 구별하며, 공백 경로를 포함한 각 바이너리는 자기 checkout의 roles/·AGENTS.md를 선택하고 불완전한 계약은 기존 내장 계약을 사용한다. — DESIGN §3.3·§11.1
+- GoBuildPaths — 하위 명령 직후 -C로 임시 Theora source 두 checkout으로 이동한 준비된 실제 빌드는 같은 소스의 컴파일 캐시 산출물을 공유하고 소스 변경은 구별하며, 공백 경로를 포함한 각 바이너리는 자기 checkout의 roles/·AGENTS.md를 선택하고 불완전한 계약은 기존 내장 계약을 사용한다. — DESIGN §3.3·§11.1
 
 - AdvisorFlow — 검토자 질문은 부모 구현자를 종료하지 않고 요청 ID를 반환하며, 가용성·입력 검증과 저장 실패를 실제 루프에서 처리한다 — DESIGN §7.2·§7.3
 
@@ -82,7 +82,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/config
 
-- GoBuildArgs — 실제 Theora module의 직접 컴파일 명령만 trimpath와 실제 소스 루트 링크를 조합하고 -C·공백·기존 링크/실행 인자를 보존하며 반복 준비는 중복 없이, 충돌이나 불확정 디렉터리는 명시 오류로 반환하고 선언 argv·환경·저장 설정은 바꾸지 않는다. — DESIGN §11.1
+- GoBuildArgs — 실제 Theora module의 직접 컴파일 명령만 trimpath와 실제 소스 루트 링크를 조합하고 하위 명령 앞·직후의 -C·공백·기존 링크/실행 인자를 보존하며 반복 준비는 중복 없이, 충돌이나 불확정 디렉터리는 명시 오류로 반환하고 선언 argv·환경·저장 설정은 바꾸지 않는다. — DESIGN §11.1
 
 - ShownModelCapabilities — 보일 모델의 이름과 능력을 원자 저장하고 미확인·빈 능력을 구별하며 목록 밖 능력·잘못된 형식·revision 충돌을 처리한다. — DESIGN §11.3·§11.6
 - ConfigParsing — 파일과 같은 바이트의 파싱은 동일한 기본값(cache.chat_minutes 10·압축 비율 50·run_idle_timeout 30m·human_wait 20m 포함)을 적용하고 무출력 한도와 사람 답 대기 제한 시간은 양수 duration만 받으며 옛 명령 설정 키는 모르는 키로 버리고, cache.chat_minutes는 1–60 정수만 받아 0·61·소수·문자열·null을 거부하며 압축 비율은 50–95 정수만 받으며 허용되지 않은 값을 일관되게 거부하며 모르는 키는 경로를 모아 버리고 프로젝트 경로는 언제나 프로젝트 설정 파일의 위치에서 구한다. 남은 `project.landing`과 `roles.briefer`도 모르는 키 경로로 모아 버리고 나머지 설정과 상속 의미를 유지한다. Load는 홈 `~/.theora/config/theora.json`의 `project` 밖 키와 프로젝트 파일의 `project`를 합치고 홈 파일이 없으면 기본값으로 읽는다. 프로젝트 파일의 다른 키와 `project.settings`는 버린 키로 보고하며 홈 `project`는 어떤 대소문자 표기로도 결과에 들어가지 않고 프로젝트 `PROJECT`도 유효하다. 중복 객체는 멤버 순서대로 필드별로 합쳐 읽어 홈 `limits`의 서로 다른 한도와 프로젝트 `project`의 앞선 branch를 잃지 않는다. 존재하는 홈 파일의 읽기 오류·빈·null·객체 아닌 형식은 기본값으로 숨기지 않는다. judge는 typesafe와 등록된 채팅 provider를 받되 채팅은 model 명시가 필수이고 url은 거부한다. SaveJudge는 provider·model·url의 모든 대소문자 변형을 교체·삭제하고 단가·상한 및 다른 아는 멤버의 값 원문과 순서를 보존하며 기본값·중복을 포함한 실제 전후 방식 차이만 성공 결과에 표시한다. 잘못된 입력·revision 충돌·저장 실패에는 변경을 표시하지 않는다. — DESIGN §11.1·§11.4·§11.6

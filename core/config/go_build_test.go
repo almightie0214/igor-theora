@@ -12,12 +12,13 @@ func TestGoBuildArgs(t *testing.T) {
 	base := t.TempDir()
 	root := filepath.Join(base, "source tree")
 	other := filepath.Join(root, "other")
-	for _, dir := range []string{root, other, filepath.Join(root, "core", "config")} {
+	second := filepath.Join(root, "second source tree")
+	for _, dir := range []string{root, other, second, filepath.Join(root, "core", "config")} {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for dir, module := range map[string]string{root: "github.com/almightie0214/igor-theora", other: "example.org/other"} {
+	for dir, module := range map[string]string{root: "github.com/almightie0214/igor-theora", second: "github.com/almightie0214/igor-theora", other: "example.org/other"} {
 		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module "+module+"\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -26,12 +27,13 @@ func TestGoBuildArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	second = filepath.Join(root, "second source tree")
 	link := `-X "github.com/almightie0214/igor-theora/core/config.BuildSourceRoot=` + root + `"`
 	settings := filepath.Join(base, "go-env")
 	if err := os.WriteFile(settings, []byte("GOFLAGS=-race '-ldflags=-w'\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cases := goBuildRows(root, other, link, settings)
+	cases := goBuildRows(root, other, second, link, settings)
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			raw := append([]string(nil), test.argv...)
@@ -98,7 +100,8 @@ type goBuildRow struct {
 	fail bool
 }
 
-func goBuildRows(root, other, link, settings string) []goBuildRow {
+func goBuildRows(root, other, second, link, settings string) []goBuildRow {
+	secondLink := `-X "github.com/almightie0214/igor-theora/core/config.BuildSourceRoot=` + second + `"`
 	rows := []goBuildRow{
 		{name: "non-Go", dir: root, argv: []string{"node", "build"}},
 		{name: "other module", dir: other, argv: []string{"go", "build", "./..."}},
@@ -111,6 +114,13 @@ func goBuildRows(root, other, link, settings string) []goBuildRow {
 		{name: "C split", dir: other, argv: []string{"go", "-C", root, "build", "-o", "binary path", "./cmd/theora"}, want: []string{"go", "-C", root, "build", "-trimpath", "-ldflags=" + link, "-o", "binary path", "./cmd/theora"}},
 		{name: "C equal relative", dir: filepath.Dir(root), argv: []string{"go", "-C=" + filepath.Base(root), "vet", "./..."}, want: []string{"go", "-C=" + filepath.Base(root), "vet", "-trimpath", "-ldflags=" + link, "./..."}},
 		{name: "C foreign root", dir: root, argv: []string{"go", "-C", other, "build", "./..."}},
+		{name: "command C split checkout", dir: second, argv: []string{"go", "build", "-C", root, "-o", "binary path", "./cmd/theora"}, want: []string{"go", "build", "-C", root, "-trimpath", "-ldflags=" + link, "-o", "binary path", "./cmd/theora"}},
+		{name: "command C equal relative checkout", dir: root, argv: []string{"go", "test", "-C=second source tree", "-run=Chosen", "-count=1", "./..."}, want: []string{"go", "test", "-C=second source tree", "-trimpath", "-ldflags=" + secondLink, "-run=Chosen", "-count=1", "./..."}},
+		{name: "command C into source", dir: other, argv: []string{"go", "run", "-C", root, "./cmd/theora", "-trimpath=false"}, want: []string{"go", "run", "-C", root, "-trimpath", "-ldflags=" + link, "./cmd/theora", "-trimpath=false"}},
+		{name: "command C into other module", dir: root, argv: []string{"go", "vet", "-C=" + other, "./..."}},
+		{name: "command C list output", dir: other, argv: []string{"go", "list", "-C", root, "-export", "./..."}, want: []string{"go", "list", "-C", root, "-trimpath", "-ldflags=" + link, "-export", "./..."}},
+		{name: "command C missing directory", dir: root, argv: []string{"go", "build", "-C"}, fail: true},
+		{name: "command C empty directory", dir: root, argv: []string{"go", "build", "-C="}, fail: true},
 		{name: "revision and split ldflags", dir: root, argv: []string{"go", "build", "-ldflags", "-s -w -X main.BuildRevision=abc", "./cmd/theora"}, want: []string{"go", "build", "-trimpath", "-ldflags", "-s -w -X main.BuildRevision=abc " + link, "./cmd/theora"}},
 		{name: "empty external linker value", dir: root, argv: []string{"go", "build", `-ldflags=-extldflags ''`, "./..."}, want: []string{"go", "build", "-trimpath", `-ldflags=-extldflags "" ` + link, "./..."}},
 		{name: "patterned ldflags", dir: root, argv: []string{"go", "build", "-ldflags=all=-s", "./..."}, want: []string{"go", "build", "-trimpath", "-ldflags=" + link, "-ldflags=all=-s " + link, "./..."}},

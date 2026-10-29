@@ -15,8 +15,8 @@ const goRootSymbol = goModule + "/core/config.BuildSourceRoot"
 // GoBuildArgs separates compiler paths from the checkout used for contracts.
 // env is the complete environment that the command will receive.
 func GoBuildArgs(dir string, argv, env []string) ([]string, error) {
-	command, work, err := goBuildCommand(dir, argv)
-	if err != nil || command == 0 || !goCompiles(argv[command:]) {
+	command, start, work, err := goBuildCommand(dir, argv)
+	if err != nil || command == 0 || !goCompiles(argv[command], argv[start:]) {
 		return argv, err
 	}
 	root, err := goModuleRoot(work)
@@ -27,11 +27,11 @@ func GoBuildArgs(dir string, argv, env []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	args, err := goLinkArgs(argv[command+1:], root, argv[command])
+	args, err := goLinkArgs(argv[start:], root, argv[command])
 	if err != nil {
 		return nil, err
 	}
-	return args.compose(argv[:command+1], flags, root)
+	return args.compose(argv[:start], flags, root)
 }
 
 func (args goLinks) compose(command []string, flags goLinks, root string) ([]string, error) {
@@ -75,25 +75,45 @@ func goInheritedLinks(env []string, root string) (goLinks, error) {
 	return goLinkArgs(inherited, root, "build")
 }
 
-func goBuildCommand(dir string, argv []string) (int, string, error) {
+func goBuildCommand(dir string, argv []string) (int, int, string, error) {
 	if len(argv) < 2 || (filepath.Base(argv[0]) != "go" && filepath.Base(argv[0]) != "go.exe") {
-		return 0, dir, nil
+		return 0, 0, dir, nil
 	}
-	command := 1
-	if argv[1] == "-C" {
-		if len(argv) < 4 {
-			return 0, dir, fmt.Errorf("Go -C requires a directory and command")
-		}
-		dir = goInDir(dir, argv[2])
-		command = 3
-	} else if strings.HasPrefix(argv[1], "-C=") {
-		dir = goInDir(dir, strings.TrimPrefix(argv[1], "-C="))
-		command = 2
+	work, skip, err := goBuildDir(dir, argv[1:])
+	if err != nil {
+		return 0, 0, dir, err
 	}
+	command := 1 + skip
 	if command >= len(argv) {
-		return 0, dir, nil
+		return 0, 0, dir, fmt.Errorf("Go -C requires a command")
 	}
-	return command, dir, nil
+	start := command + 1
+	if skip == 0 {
+		work, skip, err = goBuildDir(work, argv[start:])
+		start += skip
+	}
+	return command, start, work, err
+}
+
+func goBuildDir(dir string, argv []string) (string, int, error) {
+	if len(argv) == 0 {
+		return dir, 0, nil
+	}
+	name, value, equal := strings.Cut(argv[0], "=")
+	if name != "-C" {
+		return dir, 0, nil
+	}
+	size := 1
+	if !equal {
+		if len(argv) < 2 {
+			return dir, 0, fmt.Errorf("Go -C requires a directory")
+		}
+		value, size = argv[1], 2
+	}
+	if value == "" {
+		return dir, 0, fmt.Errorf("Go -C requires a nonempty directory")
+	}
+	return goInDir(dir, value), size, nil
 }
 
 func goInDir(dir, next string) string {
@@ -103,13 +123,13 @@ func goInDir(dir, next string) string {
 	return filepath.Join(dir, next)
 }
 
-func goCompiles(argv []string) bool {
-	switch argv[0] {
+func goCompiles(command string, argv []string) bool {
+	switch command {
 	case "build", "test", "run", "vet":
 		return true
 	case "list":
 		compile := map[string]bool{}
-		for i := 1; i < len(argv); i++ {
+		for i := 0; i < len(argv); i++ {
 			name, value, equal := strings.Cut(argv[i], "=")
 			name = goFlagName(name)
 			if name == "-export" || name == "-compiled" {
