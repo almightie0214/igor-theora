@@ -12,6 +12,7 @@ const (
 	DependenciesDone  EventKind = "dependencies_done"
 	AttemptStarted    EventKind = "attempt_started"
 	AttemptFailed     EventKind = "attempt_failed"
+	AttemptSplit      EventKind = "attempt_split"
 	AttemptMerged     EventKind = "attempt_merged"
 	ReviewPassed      EventKind = "review_passed"
 	Reset             EventKind = "reset"
@@ -164,6 +165,8 @@ func eventStates(task Task, kind EventKind) (Status, Status) {
 		return ReadyStatus, Running
 	case AttemptFailed, Reset:
 		return Running, ReadyStatus
+	case AttemptSplit:
+		return Running, Pending
 	case ReviewPassed:
 		if task.Compare != "" {
 			return Running, Done
@@ -192,12 +195,19 @@ func validateReviewPass(task Task, ev Event) error {
 	return nil
 }
 
-func validateEvent(task Task, ev Event) error {
+func validateTaskAttempt(task Task) error {
 	if task.Attempt < 0 {
 		return &EventError{"negative_attempt"}
 	}
 	if task.Status == Running && task.Attempt == 0 {
 		return &EventError{"running_without_attempt"}
+	}
+	return nil
+}
+
+func validateEvent(task Task, ev Event) error {
+	if err := validateTaskAttempt(task); err != nil {
+		return err
 	}
 	switch ev.Kind {
 	case Close:
@@ -213,6 +223,10 @@ func validateEvent(task Task, ev Event) error {
 	case AttemptMerged:
 		if strings.TrimSpace(ev.Commit) == "" {
 			return &EventError{"missing_merged_commit"}
+		}
+	case AttemptSplit:
+		if task.Compare != "" {
+			return &EventError{"compare_split"}
 		}
 	case AttemptFailed:
 		if ev.MaxAttempts < 1 {

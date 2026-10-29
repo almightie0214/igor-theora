@@ -181,6 +181,8 @@ issue는 사본이므로 등록을 막는 전제 조건이 아니다. hosting of
 
 같은 트랜잭션에서 최종 edge를 쓴 뒤 모든 새 edge(자동 edge 포함)의 선행 쪽으로 저장된 deps를 교차 Goal까지 거꾸로 따라 의존하는 Task에 닿으면 `cycle`로 전체를 롤백한다. `missing_dependency` 등 다른 검증 실패도 DB를 바꾸지 않는다. 새 Task는 파일 순서대로 T 번호를 받고 `Updated <n> items`에 추가 수가 포함된다. touches 변경은 다음 tick의 병렬 판정부터 적용하지만 running Task를 멈추지 않는다. 진행 중 attempt packet은 시작 때의 값이며 다음 packet 생성부터 등록본을 읽는다. 구현 근거는 `core/store/goal_update.go`, `goal_land.go`, `goal_review.go`다.
 
+실패 판단의 분할 소비는 공개 `goal update`의 제한을 완화하는 명령이 아니다. 저장된 유효 split 선택의 전용 writer만 원 Task의 결과·완료 checks·기존 선행을 보존하면서 통합 의무와 작은 선행을 더하고, 자동 goal-review·교차 사이클·자식 선택·pending 전이·적용 기록을 한 transaction에 저장한다. 비교·done 변경·최종 검토 시작 뒤 추가와 현재성 경합은 모두 거부한다. 저장 선택 소비는 준비되지만 소모 실패의 자동 분할은 비활성이다 (§4.2·§5.3).
+
 CLI의 close·update 완료 문구와 콘솔의 close 완료 문구는 현재 언어로 표시하고, 기본 `ko`에서는 기존 영문 출력을 유지한다. Task 동작에서 반환한 오류는 CLI와 콘솔이 공유하는 명령 경계에서 원문 메시지 id로 번역하고 `Unwrap`으로 원인 오류를 유지한다. 준비 비트가 0일 때 run 없는 Task의 tell 거부(`store.ErrTellNotStarted`)는 CLI exit 1·콘솔 HTTP 409이며, 빈 tell·answer 입력(`store.ErrTellEmpty`·`store.ErrAnswerEmpty`)은 CLI exit 2·콘솔 HTTP 400으로 언어와 관계없이 유지한다.
 
 `goal close`는 running Task가 있으면 거부한다. 나머지 미완료 Task(pending·ready·blocked·paused)를 attempt 유지한 blocked, reason `closed: <reason>`으로 바꾸고 done은 둔다. 닫힌 Task는 `task retry`로 다시 열 수 있다. `task tell`은 빈 text를 거부하며 running을 포함한 모든 상태에서 최신 run에 지시를 기록한다. `task_inputs_active=0`일 때 run 없는 Task는 거부하고, 1이면 첫 run 전에도 Task 입력 큐에 저장한다. 활성 입력은 다음 구현 본 요청에 id 순으로 한 번 추가하며 paused·gate·review·merge 중에는 다음 구현까지 보관한다. done·closed나 실행 선택을 tell로 다시 열지 않고 수정 round를 강제하지 않는다. 조율자의 기존 blocked tell 경로는 유지한다. answer·retry·tell·grant·close·update는 각각 `store.Answer`·`Retry`·`Tell`·`GrantBudget`·`CloseGoal`·`UpdateGoal`을 `by="human"`으로 부른다. 의존 조회·전이·note 기록은 store 트랜잭션 안에서 처리한다 (§5·§12).

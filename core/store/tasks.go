@@ -273,6 +273,11 @@ func applyTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 	if err := checkTransition(ctx, tx, task, tr); err != nil {
 		return err
 	}
+	return writeTaskTransition(ctx, tx, task, tr, now)
+}
+
+// Source-bound events are validated by their transaction owner before this write.
+func writeTaskTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition, now time.Time) error {
 	result, err := tx.ExecContext(ctx, `UPDATE tasks SET status=?,attempt=?,pause_reason=?,blocked_reason=NULLIF(?,''),merged_commit=NULLIF(?,''),updated_at=? WHERE goal_id=? AND id=?`, tr.To, tr.Attempt, tr.PauseReason, tr.Reason, tr.MergedCommit, timestamp(now), task.GoalID, task.ID)
 	if err := affected(result, err, "apply transition"); err != nil {
 		return err

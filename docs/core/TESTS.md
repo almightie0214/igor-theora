@@ -97,6 +97,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/engine
 
+- AttemptSplit — 저장된 실패 분할 결정의 Markdown 게시가 실패하면 그래프를 바꾸지 않고 같은 결정을 완결한 뒤에만 원자 분할 writer를 호출한다. — DESIGN §4.2·§5.3
+
 - AttemptAdvice — 종료 소모 실패의 실제 source(특히 capture)를 읽기 전용 검토자 자식과 실제 제출 call_id의 한 결정에 연결하고 Markdown 완결·재처리·취소 합류·검토 사용량을 유지하며 비소모·유효 continuation은 요청하지 않는다. gate/review 종료 당시 round 판정은 설정 변경 뒤 요청 저장 틈·미확정·확정/파일 실패 재처리에서도 유지하고, 긴 gate 원문의 실제 read_output 왕복과 다른 실행/자식 출력 거부를 검사한다. 새 human 게시의 선택/세대 경합과 DB 확정 전 파일 오류 뒤 열린 자식 없이 사용량을 기록하며 확정 뒤 파일 실패의 D는 보존한다. 준비 API는 Task 전이·모델 회전·분할을 활성화하지 않는다 — DESIGN §4.4·§5.3–5.4·§7.3·§7.7
 
 - StoredQuestionReader — implement·merge 저장 질문 marker의 열린/기답은 준비 판본에서도 같은 attempt·round·worktree의 구현 요청에 한 번 전달하고 한도 승인·retry 판독을 유지한다. merge 답 소비의 round 2 첫 요청 저장 전·후 반복 중단도 같은 실행과 단일 답 전달로 복원한다. — DESIGN §4.7·§5.3
@@ -231,7 +233,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - GoalDefectOf — Goal 카드와 patch의 defect_of는 빈 문자열 또는 goal/task slug만 받고 타입·형식·모르는 키 오류를 입력 위치로 돌려준다. — DESIGN §10.3·§10.4
 - TaskChecks — Task checks는 최대 8개의 비어 있지 않은 문자열 argv를 받고 문자열 바이트 합계 4 KiB 초과·잘못된 형식·{affected}를 거부하며 등록·patch에서 순서와 JSON 원문을 유지한다. — DESIGN §10.3·§10.4
 - GoalSpec — Goal·Task·brief·allowed·touches·deps는 지정 형식과 크기·포함 조건으로 파싱되고 switch_on_merge는 bool만 받으며 생략은 false이고 잘못된 그래프·참조·사이클을 거부한다. — DESIGN §10.3·§4.9
-- TaskTransitions — 허용된 이벤트와 조건만 Task 상태·attempt·실패·commit을 바꾸고 retry·answer·paused·비교 완료의 의미를 구별한다. — DESIGN §4.2·§4.4
+- TaskTransitions — 허용된 이벤트와 조건만 Task 상태·attempt·실패·commit을 바꾸고 retry·answer·paused·비교 완료와 일반 실행의 분할 pending 전이·attempt 유지 및 비교 분할 거부를 구별한다. — DESIGN §4.2·§4.4
 - TaskReadiness — ready 후보는 직접 선행 완료 뒤 결정적 순서로 반환하고 미완료 후행 사슬 길이를 계산하며 touches의 양방향 경로 포함·순위·점유·병렬 수로 시작·보류·멈춤을 함께 고르되 루트는 전체를 포함하고 shared_paths가 포함하는 선언만 제외하며, 파일 이름 접두가 다른 경로를 잠그지 않고 권한용 이름 접두·슬롯 밖 역할 경계를 지키고, 등록 전 폭은 goal-review를 뺀 Task 수·Goal 내부 사슬·선행 없는 Task 수·교차 goal-review edge 수와 경고를 계산한다. — DESIGN §4.2·§4.5·§4.9·§4.10·§10.3·§20.5
 - GoalStatus — Goal 상태는 Task들의 done·closed·blocked 상태에서 계산하며 따로 저장된 상태를 요구하지 않는다. — DESIGN §4.2
 - ExecutionSelection — 실행 scope는 필요한 미완료 선행만 포함하고 Task 목록 start는 root 전체의 선행 합집합을 중복 없이 반환하며 목록 stop은 root만 반환한다. 빈 목록·중복·잘못된 id·미등록·종료 root는 전체를 거부하고 결과 순서는 등록 snapshot을 따른다. 선택된 pending·ready·paused 중 의존을 만족하는 후보만 반환하며 우선 Goal 묶음은 공유 전이 선행을 포함해 가장 높은 순위를 전파한다. — DESIGN §4.2·§4.10
@@ -253,6 +255,8 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - LessonsFormat — 교훈 digest 형식 검사는 fixture의 유형별 When·Don't·Fix와 합친 id의 유일성을 검사하고 잘못된 입력을 거부하며 저장소의 운영 digest는 검사하지 않는다. — DESIGN §12.7
 
 ## core/store
+
+- AttemptSplit — 유효한 종료 실패의 저장 결정만 원 결과·완료 검사와 기존 선행을 보존해 작은 선행 및 자동 Goal review·pending 원 Task·한 번 적용 note와 자식 선택으로 원자 분할하고, 재Open·중복·정의/세대/stop·id/사이클·done·최종 검토·비교 거부에 다른 선택·순서를 유지한다. — DESIGN §4.2·§4.9–4.10·§5.3·§10.4
 
 - AttemptAdvice — 종료 소모 실패 원천과 선택을 실제 자식/호출의 결정으로 원자 기록하고 재처리·거부·human 게시·검토 사용량을 보존한다. 새 human 확정은 자식 시작 뒤 정의·세대·선택·attempt 변경을 정본-only/표시 writer 모두에서 거부하되 확정 이력은 다음 attempt 뒤에도 같은 D seq로 재연결한다 — DESIGN §4.4·§5.3–5.4
 

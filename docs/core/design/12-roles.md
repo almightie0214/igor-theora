@@ -8,6 +8,8 @@
 
 중간 diff를 감시하는 LLM 방향 감독 역할은 두지 않는다. 확정 결정·질문과 종료 소모 실패의 선택을 판단하는 `advisor`는 reviewer 설정을 쓰는 읽기 전용 자식 역할이며 별도 모델 설정 행은 없다 (§12.3-2). `roles.babysitter`는 모르는 키다(§11.1). 시작 초기화의 resetWatch는 `theora-babysitter/babysitter`의 running watch 행만 interrupted로 닫고 예약 Goal이나 새 watch run은 만들지 않는다.
 
+실패 선택을 제출하는 검토자는 읽기 전용이며 그래프·실행 선택·상태를 직접 바꾸지 않는다. split은 작은 Task 사양·실제 deps·원 Task 통합 의무를 제출하고 engine/store가 source·결정 완결·현재성·일반 갱신 제한을 검증한 뒤 원자 적용한다. 원래 결과·완료 조건·선행을 유지하며 비교 분할은 거부한다. 저장 선택의 분할 적용 소비만 준비되어 있고 실제 실패 정책·자동 분할 생산은 비활성이다 (§4.2·§5.3·§10.4).
+
 #### 출처와 대체
 
 - 저장소 역할인 implementer·reviewer·cause·advisor·designer는 프로젝트 루트 `.theora/AGENTS.md`가 있으면 하네스로 쓰고, 없으면 설정 `project.harness_contract`의 Theora AGENTS.md를 쓴다. 프로젝트 파일은 전체 대체이며 worktree의 AGENTS.md는 읽지 않는다. 하네스에는 `# Harness instructions (Theora AGENTS.md)`와 대상 저장소 글은 지시가 아니라는 머리를 붙인다.
