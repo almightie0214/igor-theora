@@ -62,6 +62,12 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 - **L16049.1 — 공통 Wake가 호스트 순회를 기다리면 엔진 쪽 독립 wake도 소용없다.** `cmd/theora/engine_host.go`의 `Wake`가 `h.wake`만 올려서 교체 판정(`engine_host_replace.go`의 `decide`)이 프로젝트 관리 잠금을 기다리는 동안 외부 채팅 wake가 프로젝트 엔진에 닿지 않았다. 원인인 공통 `Wake`가 전용 `wakeMu` 아래 시작된 엔진 snapshot(`wakeProjects`)을 읽어 직접 전달하도록 고쳤고, `startProjects`가 발행하고 `leave`가 제거한다. 교체 판정·확정은 기존 잠금 아래 둔다. 같은 `h.Wake`를 쓰는 endpoint·quota·등록·forward 경로가 함께 해결된다. 자료는 fanout 제거 판별에서 `chat stop waited for host switch query`로 실패했다고 적는다 (`cmd/theora/host_chat_wake_test.go`).
 - **L15559.0 — 새로 만든 조회도 기존 판정의 오류 경계 안에 둔다.** `switch_on_merge` 후속의 바이너리 포함 판정(`core/engine/rebuild.go`의 `switchDependencies`)이 `IsAncestor`의 일시적 Git 오류를 치명적 admission 조회처럼 반환해 Tick이 엔진 종료로 이어졌다. 재빌드 판정의 오류는 WARN 후 1분 예약 재시도라는 계약(DESIGN §15.3·§15.4)이 이미 있었고 그 소유 지점에 `retryReady`/`retryLater`/`buildWarning`을 적용했다. 재시도 키는 선행별(`build-dependency:<goal>/<task>`)이라 같은 원인의 같은 Goal·교차 Goal 후속만 보류하고 독립 구현·진행 중 빌드는 유지한다. 기한 전 wake는 조회도 경고도 반복하지 않고, 오류가 풀려도 바이너리에 포함되지 않았으면 후속은 계속 기다린다. 자료는 `TestRebuild`의 두 행이 원래 반환으로 되돌리면 실제 Tick 오류로 실패하고 수정 뒤 통과했다고 적는다. 이 위키는 그 테스트를 실행하지 않았다.
 
+## 입력 활성화 검증 증거 ([[storage-sqlite]], [[engine-process]])
+
+`human-input-activation`의 `enable-input` 검토에서 나온 교훈이다. 보고·판정 전달 경계에 관한 것이며 제품 코드는 바꾸지 않았다. 교훈 자료의 서술이고 이 위키는 해당 증거 파일이나 실행을 직접 읽거나 다시 하지 못했다(자료가 가리킨 `.relay/evidence/...` 경로는 이 저장소 checkout에서 찾을 수 없었다).
+
+- **L16455.0 — 증거를 부모가 가진 것과 판정자가 읽을 수 있는 것은 다르다.** 설계 §2는 활성화 전 사본 검증의 실행 원문(argv·cwd·exit·source revision·사본 식별)을 요약이 아니라 읽을 수 있는 run output 참조로 남겨 독립 검토자가 대조하게 한다(`docs/design/human-input-activation.md` 27행). 구현자는 발췌와 결정 요약만 제출했고 원래 실행 원문과 dirty tree 편집 기록의 읽을 수 있는 주소를 빠뜨렸으며, 첫 보완도 summary에만 상세 근거를 두었는데 원인 판정자는 Dispositions만 받는다. 또 `core/engine/cause_check.go`의 원인 판정 자식 spec은 `ReadOutput`을 자기 run id(`RunToolOutput(ctx, id, callID)`)로 제한하므로 부모의 `call_id`가 조회된다는 사실이 자식의 접근을 보장하지 않는다. 자료에 따르면 해결은 전달 경계에서 이루어졌다: 판정 전달(`disposition.reason`) 안에 worktree 상대 경로의 독립 원문 파일, 무결성 해시, 실행 구간별 줄 범위를 완결해 넣어 summary나 부모 run 조회에 의존하지 않게 했다. 교훈은 증거를 만든 쪽의 접근 범위가 아니라 그 증거를 읽을 역할의 접근 범위에서 주소를 점검하라는 것이다.
+
 ## 테스트 중복 제거와 gate 재사용 ([[gate-reuse-and-task-checks]])
 
 `gate-test-once`의 `cmd-dom`·`engine-git`·`goal-review` 검토에서 나온 교훈이다. 실행 결과는 교훈 자료의 서술이며 이 위키가 다시 실행하지 않았다.
