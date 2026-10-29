@@ -101,11 +101,11 @@ func checkTaskCheckPackages(t *testing.T) {
 	f.e.deps.Gate = g
 	a := &attemptState{task: f.task("t1"), worktree: f.dir, base: f.base, candidate: first}
 	a.task.Checks = [][]string{{"go", "test", "./check"}}
-	if _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
+	if _, _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	a.candidate = f.commit(map[string]string{"b.go": "next\n"})
-	if _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
+	if _, _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(g.opts.ChangedFiles, []string{"b.go"}) || !reflect.DeepEqual(g.opts.Packages, []string{"./missing"}) {

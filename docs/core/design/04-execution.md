@@ -123,7 +123,7 @@ commit 직후 main head가 base와 다르면 먼저 `capture_sync{from,to,candid
 
 #### 4.3-4 gate
 
-§6의 gate를 Task worktree에서 실행한다. 정의는 attempt base에서 읽고 gate 파일 명령을 모두 통과한 뒤 Task `checks`를 순서대로 실행한다. 파일이 없을 때만 `checks`도 실행하지 않고 gate run 없이 review로 가며 capture result에 `gate: "absent"`를 남긴다. 다른 읽기 오류는 오류이며, 정의가 있으면 파싱 실패·빈 commands도 gate run 실패다. 수정 round의 검사 선택과 출력 요약·발췌·원문 참조 규칙은 §6을 따른다.
+§6의 gate를 Task worktree에서 실행한다. 정의는 attempt base에서 읽고, 같은 후보의 직접 Go 전체 검사로 충족됨이 확정되는 Task `checks`는 gate의 패키지 합집합으로 한 번 검사한다. 나머지 checks는 gate 파일 명령을 모두 통과한 뒤 원래 argv 순서로 별도 실행한다. 파일이 없을 때만 `checks`도 실행하지 않고 gate run 없이 review로 가며 capture result에 `gate: "absent"`를 남긴다. 다른 읽기 오류는 오류이며, 정의가 있으면 파싱 실패·빈 commands도 gate run 실패다. 수정 round의 검사 선택과 출력 요약·발췌·원문 참조 규칙은 §6을 따른다.
 
 실패하고 보통 round 수가 `max_fix_rounds`보다 작으면 같은 worktree·같은 implementer 대화에 gate 출력을 붙여 fix round로 간다. 상한이면 `gate_failed`로 attempt를 실패시킨다. `max_fix_rounds`는 최초 구현을 포함한 보통 round 수다. 충돌 round의 별도 한도는 §4.8을 따른다.
 
@@ -308,7 +308,7 @@ run 순서 검사는 `captureWithoutGate`로 `gate: "absent"`가 저장된 captu
 
 #### fix·무변경·병합 tree round
 
-gate·review·병합 tree 실패가 여는 보통 round는 `max_fix_rounds`에 센다. 무변경 fix도 한 round를 쓴다. gate가 연 round에서 변경 없이 submit하면 같은 candidate로 gate를 다시 한다. review가 연 round는 candidate와 검사 입력이 이 attempt의 성공 후보 gate 기록과 같을 때만 gate를 건너뛰고 dispositions를 담아 review로 간다. 검사 입력은 Task `checks` argv 목록, 정렬한 2a의 (production 파일, `check` argv) 목록, attempt base commit이며, 이 셋의 JSON SHA-256을 후보 gate result의 `checks_key`로 남겨 대조한다. key가 없거나 다르면 같은 candidate라도 gate를 다시 연다. 성공 gate를 재사용할 때는 일치하는 가장 최근 run의 출력과 원문 참조를 함께 선택한다. 리뷰 재진입과 첫 요청 전 중단된 review-fix implement의 재진입에도 같은 대조를 적용한다. 새 gate가 필요하거나 선택한 출력이 복원할 리뷰 대화의 첫 packet에 실린 출력과 다르면 예전 reviewer 대화를 잇지 않고 현재 근거로 새 리뷰를 시작한다. 재실행 gate는 review 뒤, 또는 요청 없는 fix implement에서 원래 review round로 돌아온 자리에 기록되며 반복 재시작에서도 같은 순서로 복원한다. head sync가 candidate·base를 바꾸거나 검사 argv·되돌릴 production 파일이 바뀌면 이 지름길은 쓸 수 없다.
+gate·review·병합 tree 실패가 여는 보통 round는 `max_fix_rounds`에 센다. 무변경 fix도 한 round를 쓴다. gate가 연 round에서 변경 없이 submit하면 같은 candidate로 gate를 다시 한다. review가 연 round는 candidate와 검사 입력이 이 attempt의 성공 후보 gate 기록과 같을 때만 gate를 건너뛰고 dispositions를 담아 review로 간다. 검사 입력은 Task `checks` argv 목록, 정렬한 2a의 (production 파일, `check` argv) 목록, attempt base commit이며, 이 셋의 JSON SHA-256을 후보 gate result의 `checks_key`로 남겨 대조한다. key가 없거나 다르면 같은 candidate라도 gate를 다시 연다. 같은 후보의 직접 Go 검사로 합친 checks도 원래 argv를 이 key에 포함하며, 새 checks가 요구한 패키지는 이전 round의 무관한 통과만으로 생략하지 않는다(§6.4). 합친 checks는 원래 argv의 별도 exit가 아니라 같은 run의 실제 명령·완전한 결과와 연결된 충족 기록으로 판정한다. 성공 gate를 재사용할 때는 일치하는 가장 최근 run의 출력과 원문 참조를 함께 선택한다. 리뷰 재진입과 첫 요청 전 중단된 review-fix implement의 재진입에도 같은 대조를 적용한다. 새 gate가 필요하거나 선택한 출력이 복원할 리뷰 대화의 첫 packet에 실린 출력과 다르면 예전 reviewer 대화를 잇지 않고 현재 근거로 새 리뷰를 시작한다. 재실행 gate는 review 뒤, 또는 요청 없는 fix implement에서 원래 review round로 돌아온 자리에 기록되며 반복 재시작에서도 같은 순서로 복원한다. head sync가 candidate·base를 바꾸거나 검사 argv·되돌릴 production 파일이 바뀌면 이 지름길은 쓸 수 없다.
 
 병합 tree gate 실패는 아래 세 조건을 모두 만족할 때 같은 merge run·동일 tree에서 한 번만 새 gate run으로 재실행한다. main 경합으로 merge를 반복해도 재실행 허용량은 하나다.
 
