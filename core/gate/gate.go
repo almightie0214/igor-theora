@@ -20,7 +20,9 @@ const maxOutput = 1 << 20
 type Options struct {
 	Timeout     time.Duration
 	IdleTimeout time.Duration
-	Clock       interface {
+	// GoRoot is supplied by managed Go callers; gate does not discover toolchains.
+	GoRoot func(context.Context, string, []string, []string) (string, error)
+	Clock  interface {
 		Now() time.Time
 		WithTimeout(context.Context, time.Duration) (context.Context, context.CancelFunc)
 	}
@@ -359,6 +361,10 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 			}
 		}()
 	}
+	env, err = commandGoRoot(ctx, dir, argv, env, opts.GoRoot)
+	if err != nil {
+		return result, err
+	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env = dir, env
 	if opts.Stdin != "" {
@@ -562,7 +568,7 @@ func Environment(overrides map[string]string) []string {
 			"HOME LOGNAME SHELL TZ LANG LANGUAGE NLSPATH LC_ALL LC_COLLATE LC_CTYPE LC_MESSAGES LC_MONETARY LC_NUMERIC LC_TIME USER LC_ADDRESS LC_IDENTIFICATION LC_MEASUREMENT LC_NAME LC_PAPER LC_TELEPHONE " +
 			"XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_RUNTIME_DIR XDG_CONFIG_DIRS XDG_DATA_DIRS " +
 			"PATH TEMP TMP TMPDIR " +
-			"GOPATH GOCACHE GOMODCACHE GOFLAGS GOTOOLCHAIN GOPROXY HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE THEORA_BUDGET_FILE")
+			"GOPATH GOROOT GOCACHE GOMODCACHE GOFLAGS GOTOOLCHAIN GOPROXY HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE THEORA_BUDGET_FILE")
 	env := make([]string, 0, len(allowed))
 	for _, name := range allowed {
 		value, ok := overrides[name]

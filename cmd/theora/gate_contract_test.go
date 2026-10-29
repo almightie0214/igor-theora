@@ -7,6 +7,8 @@ import (
 )
 
 func caseGateCommandWithoutFile(t *testing.T) {
+	t.Run("native GOROOT", checkNativeGoRoot)
+	t.Run("native GOROOT failures", checkNativeGoRootFailures)
 	testHome(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)

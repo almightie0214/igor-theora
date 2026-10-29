@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -43,6 +42,7 @@ func TestGoBuildPaths(t *testing.T) {
 	for _, root := range roots {
 		goBuildSource(t, source, root)
 		goBuildProcess(t, source, []string{"go", "build", "-C", root, "-o", "app.exe", "./cmd/probe"})
+		goBuildStandard(t, root)
 		exports = append(exports, strings.TrimSpace(goBuildProcess(t, root, []string{"go", "list", "-export", "-f", "{{.Export}}", "./core/config"})))
 	}
 	if exports[0] == "" || exports[0] != exports[1] {
@@ -136,29 +136,55 @@ func goBuildSource(t *testing.T, source, root string) {
 	}
 	putSkillText(t, filepath.Join(root, "go.mod"), "module github.com/almightie0214/igor-theora\n\ngo 1.25\n")
 	putSkillText(t, filepath.Join(root, "cmd", "probe", "main.go"), `package main
-import ("encoding/json"; "os"; "path/filepath"; "github.com/almightie0214/igor-theora/core/config")
+import ("encoding/json"; "os"; "path/filepath"; "go/ast"; "go/build"; "go/importer"; "go/parser"; "go/token"; "go/types"; "github.com/almightie0214/igor-theora/core/config")
 func main() {
+ if len(os.Args) > 1 { standard(); return }
  roles, harness := config.DefaultRoles(""), config.DefaultHarness()
  role, err := os.ReadFile(filepath.Join(roles, "implementer", "agent.md")); if err != nil { panic(err) }
  text, err := os.ReadFile(harness); if err != nil { panic(err) }
  if err := json.NewEncoder(os.Stdout).Encode(map[string]string{"roles":roles,"harness":harness,"role_text":string(role),"harness_text":string(text)}); err != nil { panic(err) }
 }
+func standard() {
+ result := map[string]string{}
+ if _, err := build.Default.Import("fmt", "", build.FindOnly); err != nil { result["build_error"] = err.Error() }
+ set := token.NewFileSet()
+ file, err := parser.ParseFile(set, "limit.go", `+"`package probe; import \"time\"; const limit = 2*time.Second`"+`, 0)
+ if err != nil { panic(err) }
+ conf := types.Config{Importer: importer.Default()}
+ pkg, err := conf.Check("probe", set, []*ast.File{file}, nil)
+ if err != nil { result["types_error"] = err.Error() } else { result["constant"] = pkg.Scope().Lookup("limit").(*types.Const).Val().ExactString() }
+ if err := json.NewEncoder(os.Stdout).Encode(result); err != nil { panic(err) }
+}
 `)
 }
 
 func goBuildProcess(t *testing.T, dir string, argv []string) string {
-	env := gate.Environment(nil)
-	args, err := config.GoBuildArgs(dir, argv, env)
-	if err != nil {
-		t.Fatal(err)
+	s := Spec{Role: "checker", Worktree: dir, RunAllow: [][]string{argv}}
+	out, denied := runTool(t.Context(), s, argv, "go-build")
+	text, ok := strings.CutSuffix(out, "\n[exit 0]")
+	if denied || !ok {
+		t.Fatalf("%q: denied=%t\n%s", argv, denied, out)
 	}
-	cmd := exec.CommandContext(t.Context(), args[0], args[1:]...)
-	cmd.Dir, cmd.Env = dir, env
+	return text
+}
+
+func goBuildStandard(t *testing.T, root string) {
+	cmd := exec.CommandContext(t.Context(), filepath.Join(root, "app.exe"), "standard")
+	cmd.Dir = root
+	cmd.Env = append(gate.Environment(nil), "GOROOT=")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("%q: %v\n%s", args, err, out)
+		t.Fatalf("standard package probe: %v\n%s", err, out)
 	}
-	return string(out)
+	var absent map[string]string
+	if err := json.Unmarshal(out, &absent); err != nil || absent["build_error"] == "" || absent["types_error"] == "" {
+		t.Fatalf("trimpath child unexpectedly found standard packages without GOROOT: %s; %v", out, err)
+	}
+	out = []byte(goBuildProcess(t, root, []string{"go", "run", "./cmd/probe", "standard"}))
+	var present map[string]string
+	if err := json.Unmarshal(out, &present); err != nil || present["build_error"] != "" || present["types_error"] != "" || present["constant"] != "2000000000" {
+		t.Fatalf("Go run child lost standard packages: %s; %v", out, err)
+	}
 }
 
 func goBuildContracts(t *testing.T, root string) map[string]string {

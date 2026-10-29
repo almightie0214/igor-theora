@@ -23,6 +23,7 @@ func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit stri
 		return gate.Report{}, nil, nil, err
 	}
 	opts.Observe = observe
+	opts.GoRoot = e.gateGoRoot
 	opts.Env = make(map[string]string)
 	if a.budgetFile != "" {
 		opts.Env["THEORA_BUDGET_FILE"] = a.budgetFile

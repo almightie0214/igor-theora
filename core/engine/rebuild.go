@@ -491,6 +491,9 @@ func (e *Engine) buildCommands(ctx context.Context, path, head string) error {
 	buildCtx, cancel := e.deps.Clock.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	opts := gate.Options{Timeout: 10 * time.Minute}
+	opts.GoRoot = func(ctx context.Context, dir string, argv, env []string) (string, error) {
+		return goBuildRoot(ctx, dir, argv, env, e.deps.BuildCommand)
+	}
 	argv := []string{"go", "build", "-o", binary, "-ldflags", "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=" + head, "./cmd/theora"}
 	argv, err := config.GoBuildArgs(path, argv, gate.Environment(opts.Env))
 	if err != nil {

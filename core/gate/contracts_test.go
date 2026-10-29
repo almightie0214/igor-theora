@@ -210,6 +210,9 @@ func checkTaskValues(t *testing.T, data []byte, root, mode string) {
 			t.Errorf("%s inherited", key)
 		}
 	}
+	if values["GOROOT"] != root {
+		t.Errorf("selected Go root did not reach child: %q", values["GOROOT"])
+	}
 	if mode == "normal" {
 		if _, ok := values["GIT_CONFIG_COUNT"]; ok {
 			t.Fatal("unexpected task environment")
@@ -232,6 +235,7 @@ func checkTaskValues(t *testing.T, data []byte, root, mode string) {
 
 func TestGateEnvironment(t *testing.T) {
 	t.Run("task command", checkTaskEnvironment)
+	t.Run("selected Go root", checkCommandGoRoot)
 	for _, tc := range []struct {
 		name, names string
 		allowed     bool
@@ -241,9 +245,9 @@ func TestGateEnvironment(t *testing.T) {
 		{"locale", "LANG LANGUAGE NLSPATH LC_CTYPE LC_MESSAGES LC_PAPER", true, nil},
 		{"xdg", "XDG_CONFIG_HOME XDG_CACHE_HOME", true, nil},
 		{"excluded", "SECRET THEORA_LIVE TERM SSH_AUTH_SOCK DOTNET_ROOT LC_PROJECT_TOKEN THEORA_BUDGET_FILE", false, map[string]string{"SECRET": "also-secret", "LC_PROJECT_TOKEN": "also-secret"}},
-		{"overrides", "TMP TEMP TMPDIR THEORA_BUDGET_FILE GOFLAGS LOCALAPPDATA", true, map[string]string{
+		{"overrides", "TMP TEMP TMPDIR THEORA_BUDGET_FILE GOFLAGS GOROOT LOCALAPPDATA", true, map[string]string{
 			"TMP": "run-temp", "TEMP": "run-temp", "TMPDIR": "run-temp",
-			"THEORA_BUDGET_FILE": "candidate-budget", "GOFLAGS": "-mod=readonly", "LOCALAPPDATA": "cache-root",
+			"THEORA_BUDGET_FILE": "candidate-budget", "GOFLAGS": "-mod=readonly", "GOROOT": "selected-go-root", "LOCALAPPDATA": "cache-root",
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
