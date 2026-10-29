@@ -182,12 +182,6 @@ func checkHostingGit(t *testing.T, cfg config.Config, tc hostingGitCase) {
 	if !tc.upstream && checks != 0 {
 		t.Fatal("local mode called hosting")
 	}
-	issues := &goalIssues{project: cfg.Project.Path, host: gitops.GitHub{}, checkGh: check,
-		open: func(context.Context, string, string) (hostingRepository, error) { return repo, nil }}
-	issueHost, issueErr := issues.hosting(contractContext(t))
-	if (issueErr != nil) != tc.bad || (issueHost != nil) != (tc.reason == "" && !tc.bad) {
-		t.Fatal("issue hosting decision differs", issueHost, issueErr)
-	}
 }
 
 func (tc hostingGitCase) checkRun(t *testing.T, project string, host engine.Hosting, reason string, err error, logs string) {

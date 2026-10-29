@@ -29,7 +29,7 @@ func TestWikiPublish(t *testing.T) {
 		{"published-before-record", wikiPublishRestart},
 		{"backoff", wikiPublishBackoff},
 		{"merge-lock", wikiPublishLock},
-		{"git-gc", wikiPublishGC},
+		{"pending-reset", wikiPublishPendingReset},
 	} {
 		t.Run(row.name, row.run)
 	}

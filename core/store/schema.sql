@@ -169,3 +169,16 @@ CREATE INDEX IF NOT EXISTS runs_task ON runs(goal_id, task_id);
 CREATE INDEX IF NOT EXISTS events_run_kind ON events(run_id, kind);
 CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
 CREATE INDEX IF NOT EXISTS events_kind_at_seq ON events(kind,at,seq);
+CREATE INDEX IF NOT EXISTS events_maestro_limit ON events(kind,run_id,seq)
+  WHERE kind='note' AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.maestro') END='limit reached';
+CREATE INDEX IF NOT EXISTS events_maestro_consult ON events(kind,run_id)
+  WHERE kind='note' AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.maestro_trigger.kind') END='consult';
+CREATE INDEX IF NOT EXISTS events_command_maestro ON events(kind,run_id,json_extract(payload,'$.run_request.maestro_run'))
+  WHERE kind='note' AND json_valid(payload) AND json_type(payload,'$.run_request')='object';
+CREATE INDEX IF NOT EXISTS events_model_cycles ON events(kind,seq)
+  WHERE kind='note' AND CASE WHEN json_valid(payload) THEN json_type(payload,'$.model_cycle')='object' ELSE 0 END;
+CREATE INDEX IF NOT EXISTS events_check_requests ON events(kind,seq,run_id,json_extract(payload,'$.landing_check_request'))
+  WHERE kind='note' AND CASE WHEN json_valid(payload) THEN json_type(payload,'$.landing_check_request')='text' ELSE 0 END;
+CREATE INDEX IF NOT EXISTS events_check_results ON events(kind,json_extract(payload,'$.landing_check'),json_extract(payload,'$.request'),run_id)
+  WHERE kind='note' AND CASE WHEN json_valid(payload) THEN
+  json_extract(payload,'$.request') IS NOT NULL AND json_extract(payload,'$.landing_check') IS NOT NULL ELSE 0 END;

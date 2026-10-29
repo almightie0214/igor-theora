@@ -156,7 +156,7 @@ function groupFocus(key) {
 function groupLatest(ref) {
  const view=sourceViews.get(ref.project), rows=view?.goal_tasks||view?.tasks||[];
  const row=rows.find(t=>(t.goal||'')===ref.goal && t.id===ref.id);
- return row && !V.taskEnded(row)?executionTask({...row,project:ref.project,execution_control:view.execution}):null;
+ return row && !groupExcluded(row)?executionTask({...row,project:ref.project,execution_control:view.execution}):null;
 }
 function groupOutcomeText(action,outcome) {
  const parts=[t('{0} {1}개 중 접수 {2}',groupVerb(action),outcome.total,outcome.accepted)];

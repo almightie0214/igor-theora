@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -13,6 +14,34 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func uiLogArguments(r *http.Request) (arguments, error) {
+	a := arguments{values: []string{strings.TrimPrefix(r.URL.Path, "/log/")}}
+	if _, err := taskReference(a.values[0]); err != nil {
+		return a, err
+	}
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return a, err
+	}
+	for key, values := range query {
+		if (key != "attempt" && key != "run") || len(values) != 1 {
+			return a, fmt.Errorf("invalid log parameter %q", key)
+		}
+		if key == "attempt" {
+			a.attempt, err = strconv.Atoi(values[0])
+			if err != nil || a.attempt < 1 {
+				return a, errors.New("attempt must be a positive integer")
+			}
+		} else {
+			a.run, err = strconv.ParseInt(values[0], 10, 64)
+			if err != nil || a.run < 1 {
+				return a, errors.New("run must be a positive integer")
+			}
+		}
+	}
+	return a, nil
+}
 
 func consoleLogArguments(r *http.Request) (arguments, int64, error) {
 	query, err := url.ParseQuery(r.URL.RawQuery)

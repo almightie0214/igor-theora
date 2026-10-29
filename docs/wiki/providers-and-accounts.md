@@ -35,6 +35,7 @@ description: 지원 provider와 인증 파일, 계정 순서·모델 사슬 선�
 - 거부(`ErrProviderRejected`)나 `context_length_exceeded`가 아닌 failed 응답은 전역 인증 대기다. 같은 거부를 반복하는 attempt를 열지 않기 위해서다. 로그인·로그아웃은 설정 판본 변경으로 다음 admission에 반영된다 ([[engine-process]]).
 - context 초과는 agent의 `budget_exhausted`이지 인증 대기가 아니다.
 - Refresh와 채팅 모델 판정은 `observedProvider` 밖에서 실행되어 본 작업의 backoff·인증 대기 상태를 바꾸지 않는다 ([[judge-service]]).
+- 위 전역 backoff·인증 대기는 Task admission(`canStart`)의 정책이다. 설계 대화(채팅) 시작은 이를 보지 않고 입력의 모델 snapshot으로 시작하며, 채팅 자신의 실패는 대화별 `chatWait`(unavailable은 그 대화의 지수 backoff, rejected·반복 불완전 응답은 요청 모델의 자격 변경)로 같은 턴의 재시도를 미룬다 ([[chat-standby]]).
 
 ## 응답한 모델 기록 (served-model)
 

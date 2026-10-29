@@ -356,6 +356,56 @@ func caseConsoleSnapshotHidesClosedAndDone(t *testing.T) {
 	}
 }
 
+func caseConsoleReadSources(t *testing.T) {
+	home := projectHome(t)
+	a, sa := projectStore(t)
+	b, sb := projectStore(t)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
+	for _, s := range []*store.Store{sa, sb} {
+		ref := seedTask(t, s)
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+		if s == sa {
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "merged"})
+		}
+	}
+	h := uiHandler(sa, a, "127.0.0.1:1234", "127.0.0.1:1")
+	sources := consoleProjectSources(a).Sources
+	if len(sources) != 2 {
+		t.Fatal("expected two readable sources", sources)
+	}
+	for i, source := range sources {
+		for _, path := range []string{"/api/goal/g", "/api/task/g/t"} {
+			out := consoleGetRequest(h, path+"?project="+source.ID)
+			var row map[string]any
+			compareEqual(t, out.Code, 200)
+			compareEqual(t, json.Unmarshal(out.Body.Bytes(), &row), nil)
+			compareEqual(t, row["project"], source.ID)
+			status := []string{"done", "running"}[i]
+			if path == "/api/goal/g" {
+				if row["status"] != []string{"done", "open"}[i] {
+					t.Fatal("Goal status", row)
+				}
+				tasks := row["tasks"].([]any)
+				if len(tasks) != 1 {
+					t.Fatal("source Task rows", tasks)
+				}
+				row = tasks[0].(map[string]any)
+			}
+			compareEqual(t, []any{row["id"], row["status"], row["project"]}, []any{"t", status, source.ID})
+		}
+	}
+	for _, path := range []string{
+		"/api/task/g/t?project=unknown",
+		"/api/task/g/t?project=" + sources[1].ID + "&project=" + sources[1].ID,
+		"/api/goal/g?project=" + sources[1].ID + "&q=extra", "/api/task/g/t?project=%ZZ",
+		"/api/done?page=0", "/api/usage?by=invalid", "/api/usage?by=%ZZ",
+	} {
+		if out := consoleGetRequest(h, path); out.Code != 400 {
+			t.Fatal(path, out.Code, out.Body)
+		}
+	}
+}
+
 func consoleGet(t *testing.T, s *store.Store, dir, path string) string {
 	req := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 	out := httptest.NewRecorder()

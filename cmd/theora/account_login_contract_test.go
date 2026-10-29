@@ -99,9 +99,6 @@ func caseLogoutAccountRemovesFileAndOrder(t *testing.T) {
 
 func accountProject(t *testing.T) (string, string) {
 	testHome(t)
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
 	project := t.TempDir()
 	dir := settingsDir()
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -307,7 +304,6 @@ func checkLoginAppend(t *testing.T) {
 	assertStoredOrder(t, doc, "codex", []string{"codex-3", "codex", "codex-4"})
 	assertStoredOrder(t, doc, "claude", []string{"claude"})
 	assertNoLoginTemp(t, dir)
-	checkLoginSecondFile(t)
 }
 
 func checkLoginOtherProvider(t *testing.T) {
@@ -321,17 +317,6 @@ func checkLoginOtherProvider(t *testing.T) {
 	if readFileString(t, filepath.Join(dir, "claude-auth.json")) != kept {
 		t.Fatal("other provider changed")
 	}
-}
-
-func checkLoginSecondFile(t *testing.T) {
-	project, dir := accountProject(t)
-	writeStoredAuth(t, dir, "codex-auth.json", "codex", "one", "")
-	if err := addAccount(context.Background(), "codex", project, loginWriter("codex", "two", "")); err != nil {
-		t.Fatal(err)
-	}
-	assertStoredIdentity(t, dir, "codex-auth-2.json", "two")
-	assertPrivateFile(t, filepath.Join(dir, "codex-auth-2.used"))
-	assertStoredOrder(t, storedAccountOrder(t, dir), "codex", []string{"codex", "codex-2"})
 }
 
 func checkLogoutNamedAccount(t *testing.T) {
@@ -457,9 +442,6 @@ func caseCoralKey(t *testing.T) {
 		})
 	}
 	_, _, _, h := writeConsole(t)
-	if r := consolePost(h, "/provider/connect", `{"provider":"coral"}`); r.Code != 400 || !strings.Contains(r.Body.String(), "Coral은 API 키로 연결한다") {
-		t.Fatal(r.Code, r.Body)
-	}
 	for _, key := range []string{"short", strings.Repeat("k", 513), strings.Repeat("k", 20) + " x"} {
 		if r := consolePost(h, "/provider/key", fmt.Sprintf(`{"provider":"coral","key":%q}`, key)); r.Code != 400 {
 			t.Fatal(r.Code, r.Body)

@@ -116,7 +116,7 @@ func (s *Store) RecordMaestroTrigger(ctx context.Context, runID int64, kind stri
 func (s *Store) MaestroLimitSeq(ctx context.Context, ref graph.TaskRef) (int64, error) {
 	var seq int64
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(e.seq),0)
-		FROM events e JOIN runs r ON r.id=e.run_id
+		FROM runs r CROSS JOIN events e ON e.run_id=r.id
 		WHERE r.goal_id=? AND r.task_id=? AND e.kind='note'
 		AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.maestro') END='limit reached'`, ref.GoalID, ref.ID).Scan(&seq)
 	if err != nil {

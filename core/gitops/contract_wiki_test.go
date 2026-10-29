@@ -17,6 +17,7 @@ func TestWikiCommit(t *testing.T) {
 	}{
 		{"commit-and-empty", checkWikiCommit},
 		{"existing-ignore", checkWikiIgnore},
+		{"checkout-line-endings", checkWikiCheckoutBytes},
 		{"excluded-files", checkWikiExcludedFiles},
 		{"excluded-ignore", checkWikiExcludedIgnore},
 		{"committed-symlink-kind", checkWikiTreeKind},
@@ -26,6 +27,7 @@ func TestWikiCommit(t *testing.T) {
 		{"symlink-kinds", checkWikiLinks},
 		{"moved-head", checkWikiMovedHead},
 		{"conflict", checkWikiConflict},
+		{"renamed-page", checkWikiRenamedPage},
 		{"reachable-history", checkWikiHistory},
 		{"invalid-input", checkWikiInput},
 	} {

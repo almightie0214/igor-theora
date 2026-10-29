@@ -120,6 +120,7 @@ func (e *Engine) canSwitchAttempts(ctx context.Context) (bool, error) {
 // CancelSwitch requires LockSwitch; Leave joins workers after every project is marked.
 func (e *Engine) CancelSwitch() {
 	e.stopping = true
+	e.closeChats()
 	for _, j := range e.active {
 		j.mu.Lock()
 		j.switching = true
