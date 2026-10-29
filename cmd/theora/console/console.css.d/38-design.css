@@ -83,7 +83,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-bubble-files>.design-file{min-width:0;max-width:100%;padding:0;border:0;background:transparent;white-space:normal}
 .design-bubble-files>[data-media=file],.design-bubble-files>[data-media=wide]{grid-column:1/-1}
 .design-bubble-files>.design-file>button{display:flex;flex-direction:column;width:100%;min-width:0;max-width:100%;padding:0;border:0;background:transparent;font:inherit;white-space:normal}
-.design-bubble-files :is(img,canvas){display:block;width:auto;height:auto;max-width:100%;max-height:96px;object-fit:contain}
+.design-bubble-files .design-file :is(img,canvas){display:block;width:auto;height:auto;max-width:100%;max-height:96px;object-fit:contain}
 .design-bubble-files :is(button,a):hover{background:var(--p-button-hover-bg)}
 @container (width < 94px){.design-bubble.mine .design-bubble-files{grid-template-columns:minmax(0,1fr)}}
 @media (hover:none),(pointer:coarse){.design-bubble-files :is(button,a){min-height:44px}}
