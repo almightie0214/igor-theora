@@ -29,7 +29,7 @@ implementer·reviewer는 run 시작마다 읽은 MCP 서버 목록에서 이 wor
 
 implementer의 `delegate`는 엔진의 `Spec.Delegate(ctx, lanes)`를 호출하고 바로 결과를 돌려주는 비종료 tool이다. 검사 거절 문자열은 run을 끝내지 않지만 콜백 오류는 `internal_error`다. `submit`·`ask_user`는 종료 처리 전에 `Spec.Join(ctx)`를 호출하며, 빈 안내일 때만 원래 종료 검증으로 간다. 합류 오류는 부모 context 취소면 `interrupted`, run 시간 한도면 `budget_exhausted`·`Budget: limit`, 그 밖은 `internal_error`다. `Run`은 모든 반환 경로에서 `Spec.Close`를 한 번 호출하고 그 뒤 TempDir를 삭제한다. 루프 context는 먼저 취소되므로 엔진이 lane 종료를 기다린 뒤 파일을 지울 수 있다. Task agent와 lane의 event Sink는 취소와 무관한 30초 기록 문맥을 써서 합류 취소 결과를 저장할 때 원래 interrupted/한도 분류가 단순한 문맥 취소 기록 오류로 바뀌지 않게 한다. 실제 저장 실패는 internal_error다.
 
-부모 구현자의 준비된 `wait_answer`는 엔진의 `Spec.WaitAnswer`를 기존 tool 호출·기록·캐시 유지 경계 안에서 호출한다. callback이 없거나 lane이면 고정 도구 목록에서 제외한다. 인자는 빈 객체만 받으며 남은 질문·검토자 요청도 도착한 입력도 없으면 비종료 tool 오류다. 입력이 이미 있거나 자식 합류 대기 중 도착하면 검토자를 취소하지 않고 바로 돌려준다. 아직 합류하지 않은 자식과 경로 잠금은 부모가 계속 소유한다. 자식이 먼저 완료되면 Join이 소비한 성공·실패 보고를 wait 도구 결과에 담아 다음 부모 요청에 전달한다. 보고가 있으면 비종료로 먼저 확인하게 하며 보고 전달과 단순 종료 대기를 구별한다. wait와 submit·ask_user 모두 합류 오류와 함께 받은 보고도 tool_result에 보존하고 오류 분류는 유지한다. 입력 도착·보고 안내 뒤에는 남은 호출을 버리고 다음 본 요청의 Task 입력과 보고를 읽는다. 사람 기한 만료만 `Result.Kind = "answer_wait"`의 정상 반환으로 끝내고 submit·needs_input으로 바꾸지 않는다. 취소·실행 한도와 기록 실패는 다른 도구와 같은 분류를 유지하고 모든 반환에서 Close·임시 파일 정리를 마친다. 활성 입력의 `ask_reviewer`는 작성 run·call_id의 질문 원천 seq를 즉시 돌려주는 비종료 도구이며 같은 응답의 다른 도구도 계속 실행한다. 답은 다음 본 요청의 Task 입력으로 전달한다.
+부모 구현자의 `wait_answer`는 엔진의 `Spec.WaitAnswer`를 기존 tool 호출·기록·캐시 유지 경계 안에서 호출한다. callback이 없거나 lane이면 고정 도구 목록에서 제외한다. 인자는 빈 객체만 받으며 남은 질문·검토자 요청도 도착한 입력도 없으면 비종료 tool 오류다. 입력이 이미 있거나 자식 합류 대기 중 도착하면 검토자를 취소하지 않고 바로 돌려준다. 아직 합류하지 않은 자식과 경로 잠금은 부모가 계속 소유한다. 자식이 먼저 완료되면 Join이 소비한 성공·실패 보고를 wait 도구 결과에 담아 다음 부모 요청에 전달한다. 보고가 있으면 비종료로 먼저 확인하게 하며 보고 전달과 단순 종료 대기를 구별한다. wait와 submit·ask_user 모두 합류 오류와 함께 받은 보고도 tool_result에 보존하고 오류 분류는 유지한다. 입력 도착·보고 안내 뒤에는 남은 호출을 버리고 다음 본 요청의 Task 입력과 보고를 읽는다. 사람 기한 만료만 `Result.Kind = "answer_wait"`의 정상 반환으로 끝내고 submit·needs_input으로 바꾸지 않는다. 취소·실행 한도와 기록 실패는 다른 도구와 같은 분류를 유지하고 모든 반환에서 Close·임시 파일 정리를 마친다. 활성 입력의 `ask_reviewer`는 작성 run·call_id의 질문 원천 seq를 즉시 돌려주는 비종료 도구이며 같은 응답의 다른 도구도 계속 실행한다. 답은 다음 본 요청의 Task 입력으로 전달한다.
 
 implementer의 tool 호출 처리에는 캐시 유지 worker를 둔다. 마지막 본 응답의 `CacheTTL`이 비어 있지 않고 context가 살아 있을 때만 ToolCall 기록 뒤 시작해 tool 실행·`delegate`의 lane 대기·`submit`·`ask_user`의 Join 대기를 포함하며, 모든 정상·오류·취소 경로에서 finishCall 전에 cancel하고 join한다. 이 대기는 끝난 뒤 같은 대화를 잇기 때문에 tool 처리가 5분을 넘겨 다음 본 요청이 접두 전체를 다시 쓰지 않도록 마지막 요청 시작부터 `cacheRefreshInterval = 4분 30초`마다 접두를 읽는다. 성공하면 그 refresh 요청 시작부터 간격을 다시 잰다. 마지막 본 요청의 Instructions·Items·Tools·CacheKey·RunID를 그대로 쓰고 Provider·Model·Effort·ServiceTier·CacheTTL은 마지막 본 응답 값으로, Fallback은 nil, Refresh는 true로 보낸다(§8.2). 요청은 참조 압축으로 기록하고, 응답은 Items를 버리고 Refresh 표시와 사용량을 model_response에 남긴다. provider 오류·failed·ErrRefreshSkipped·진행 중 호출의 취소는 `cache_refresh_error` note 뒤 무시하고 그 호출 처리의 worker를 끝내며 즉시 다시 보내지 않는다. 요청 참조 직렬화·요청/응답/note 저장 실패는 무시하지 않고 cancel·join 결과로 호출자에게 전달해 `internal_error`로 run을 끝낸다. 기록되지 않은 요청·응답이나 오류를 전제로 다음 tool 결과·본 요청·종료를 진행하지 않기 위해서다. designer·assistant·maestro·reviewer·cause·curator와 compaction delta에는 이 worker를 두지 않는다. 구현자 tool 처리 중에는 worker만 Sink·요청 기록을 쓰며, lane은 자기 Sink를 쓴다. 시작 여부는 provider별 설정이 아니라 마지막 본 응답의 `CacheTTL`로 정한다. TTL이 있는 캐시만 그 시간에 만료되며, 모든 요청이 지나는 provider 송신 한 곳이 TTL을 정하므로 engine·agent에 provider 목록이나 별도 켜짐 함수를 두지 않는다(§8.2).
 
@@ -93,11 +93,13 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 
 #### 역할별 제출·상태 tool
 
+활성 계약의 부모 구현자는 설계 모순·사용자 소유 판단·필수 확인 불가/시점 모순을 `ask_reviewer(question, context?)`로 묻는다. 요청 id를 즉시 받은 뒤 독립적인 작업을 계속하고 답만 남으면 `wait_answer({})`로 기다린다. 답·redirect·사람 답은 다음 본 요청의 Task 입력으로 읽으며 답 없이 해당 결정에 의존한 구현·제출은 하지 않는다. 사람이 해야 할 일은 검토자가 `human`으로 받은편지함에 올리고 사람이 Task 상세의 tell 또는 `theora task tell`로 답한다. 필수 확인의 면제·사후 이동·자동 대체를 허용하지 않으며 redirect는 반영하거나 관련 `record_decision`에 거절 근거를 남긴다. 경로 확장 기록·최종 독립 검토는 유지한다. 사람 답만 남은 대기는 **답변 대기 제한 시간**(`limits.human_wait`, 기본 20분)을 적용하며 검토자 실행 대기에 이 기한을 쓰지 않는다. 종료형 `ask_user`와 조율자의 `answer` 구현·스키마가 남아 있어도 활성 계약은 그 경로를 사용하지 않는다. 아래 표는 잔존 경로와 활성 도구를 구분하며 실제 제공 여부는 고정 목록을 따른다.
+
 | tool | 역할 | 인자와 종료 조건 |
 | --- | --- | --- |
 | `submit` | implementer | `summary`(필수, 첫 줄 72자 이하), `tests_run`(문자열 배열), `dispositions?`(fixed는 cause 필수), `notes?`, `adjacent?`. 구조·예산·제출 tree 점검과 해당할 때 원인 판정의 안내 처리를 거쳐야 성공 종료한다. |
 | `wait_answer` | WaitAnswer callback을 가진 부모 implementer | 빈 객체. 검토자·lane 합류 뒤 입력을 기다리고, 사람 답만 남은 대기의 기한이 지나면 정상 답 대기 반환으로 자리를 내준다. 준비 입력 비트가 0이면 제공하지 않는다. |
-| `ask_user` | implementer | `question`(필수, 2,000자 이하), `context?`. 합류 안내가 없으면 `needs_input`으로 끝낸다. Lane에는 제공하지 않고 호출도 거부한다. |
+| `ask_user` | implementer의 잔존 종료형 경로 | `question`(필수, 2,000자 이하), `context?`. 스키마·처리가 남아 있으며 합류 안내가 없으면 `needs_input`으로 끝낸다. 활성 계약에서는 호출하지 않고 `ask_reviewer`·`wait_answer`를 쓴다. Lane에는 제공하지 않고 호출도 거부한다. |
 | `record_decision` | implementer·lane | `situation`, `choice`, `reason`은 공백이 아니어야 하며 `paths?`는 worktree 상대 경로다. 엔진은 작성 run과 호출 ID를 붙여 기록하고 파일 게시 후 D 번호를 돌려준다. 활성 입력에서는 같은 확정 seq로 검토자 요청을 연결하고 연결 실패를 성공으로 답하지 않는다. 비종료이며 사용자 소유 결정의 승인을 대신하지 않는다. |
 | `ask_reviewer` | 활성 입력의 부모 implementer | `question`(공백 아닌 2,000자 이하), `context?`. 질문을 기록하고 검토자 요청 id를 즉시 반환하며 다른 작업을 계속한다. lane·callback 없는 실행에는 제공하지 않는다. |
 | `delegate` | implementer | `lanes`(1–4개), 각 항목은 `paths`(1–16개, 각 200바이트 이하)와 `brief`(1–4,000자). 엔진이 경로 문법·lane 간 겹침·열린 lane 부재를 검사한다. 부모 Task의 allowed 밖 경로도 배정할 수 있다. 같은 worktree에서 맡기고 비종료로 돌아온다. `Spec.Delegate`가 nil이거나 Without에 있으면 제공하지 않고 호출도 unknown tool로 거절하여 거부 횟수에 센다. |
@@ -105,7 +107,8 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 | `submit_review` | reviewer | `verdict`, `summary`, `findings`, `prior`. finding은 severity·file·line?·summary·reason·trigger?·fix?·rule?·reraises?를, prior는 finding·resolved·reason을 담으며 blocking은 rule과 공백 아닌 trigger 필수다. blocking이 있으면 changes_requested, 없으면 pass만 유효하다. |
 | `submit_advice` | advisor | `request_id`, `verdict`(결정 ok/redirect, 질문 answer/human), `summary?`, `instruction?`, `reason?`. 요청 id와 종류·공백 아닌 필수 값을 검증하며 거부는 같은 자식에서 보완한다. redirect는 instruction, answer는 summary·instruction, human은 summary·instruction·reason이 필요하다. |
 | `submit_cause` | cause | `prior` 배열만 받는다. 판정할 fixed 번호마다 finding·resolved·reason을 정확히 한 번씩 쓰며 verdict·새 findings는 없다. 검증을 통과하면 `Result.Cause`에 저장하고 종료한다. |
-| `answer`·`retry`·`grant_budget`·`close_goal` | maestro | 각각 `text` 또는 `reason`이며 `retry.reason`은 생략할 수 있다. 엔진 action 성공 뒤 종료한다. |
+| `answer` | maestro의 잔존 질문 답 경로 | `text`. 스키마·action이 남아 있으나 활성 답 판단에는 제공하지 않으며 활성 계약은 사용하지 않는다. |
+| `retry`·`grant_budget`·`close_goal` | maestro | `reason`이며 `retry.reason`은 생략할 수 있다. 엔진 action 성공 뒤 종료한다. 남는 blocked의 사람 넘김/한도 답만 재판단하고 일반 구현 질문·answer_wait는 처리하지 않는다. 답·일반 tell은 구현자가 직접 받는다. |
 | `reply`·`escalate` | maestro | `text` 또는 `reason`, escalate의 `to?`. 판단만 기록하고 종료한다. 목적지는 human 하나이며 생략도 human, 다른 값은 tool 오류다. |
 | `add_goal`·`update_goal` | maestro | `goal` 인자로 `add_goal`은 Goal 객체, `update_goal`은 Goal patch를 받는다. 검증·저장 결과를 돌려주며 비종료다. |
 | `save_draft`·`update_card` | designer 대화 | 각각 `design`+`goal`, 또는 `id`+`status?`·`reason?`·`body?`. 검증 결과를 반환하는 비종료 tool이다. |
@@ -224,6 +227,6 @@ fix round는 새 packet이 아니라 같은 대화 뒤의 `# Round <n>` user mes
 
 원인 판정의 비종료 안내는 첫 줄이 `cause check notice: round <n>`이고 미해결 번호별 판정 reason을 담는다. 마지막에는 원인을 고친 뒤 같은 번호로 dispositions를 다시 써서 submit하고, 판정에 동의하지 않으면 근거와 함께 rejected로 바꿀 수 있다고 안내한다. 새 finding·새 round가 아니며 같은 round의 다음 submit은 판정 없이 받는다. 전달 근거는 이 attempt의 implement events에 저장된 submit tool_result의 첫 줄뿐이고 summary·notes·tool_call은 근거가 아니다. 안내 저장 전 중단은 succeeded 자식 결과를 재사용하며, 이 안내나 재제출 수용이 다음 독립 리뷰의 prior 판정을 대신하지 않는다 (§4.3-2).
 
-질문 답은 `# Operator answer`로 전한다. 권한 있는 엔진 사건과 단순 모델 주장을 구별한다(§12.4).
+활성 질문의 답·지시·사람 답은 `# Task input <id> (<kind>)`로 다음 본 요청에 전한다. 잔존 종료형 질문의 답은 `# Operator answer`로 전하며 활성 질문 경로와 구별한다. 권한 있는 엔진 사건과 단순 모델 주장을 구별한다(§12.4).
 
 호출 없음·반복·`incomplete` 알림은 첫 줄 `# Engine notice` 뒤에, 사람이 쓴 말이 아니며 요청·승인을 담지 않는다는 문장을 먼저 적는다. 머리줄 없는 user message는 사람의 말로 읽혀, 설계 대화가 `submit`을 등록 요청으로 해석하기 때문이다. 이 머리줄은 compaction 보호 대상이 아니다.
