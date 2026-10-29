@@ -40,12 +40,12 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-chat time:focus-visible{outline:2px solid var(--accent-ring);outline-offset:-2px}
 .design-chat-preview{display:block;min-height:16px;overflow:hidden;text-overflow:ellipsis;font-size:12px;line-height:16px;color:var(--muted)}
 .design-chat .badge{flex:none}
-.design-chat-status{display:inline-flex;flex:none;width:16px;height:16px}
+.design-chat-status{display:inline-flex;align-items:center;justify-content:center;flex:none;width:16px;height:16px;contain:paint}
 .design-chat-status.spinner{color:var(--p-state-icon-running-icon)}
 .design-chat-status.spinner svg{animation:log-spin 1s linear infinite}
 .design-chat-status.triangle{color:var(--p-state-icon-blocked-icon)}
 .design-conversation,.design-draft{display:flex;flex-direction:column}
-.design-conversation{container-type:size;--chat-pad:16px}
+.design-conversation{container-type:size;--chat-pad:16px;--compose-width:100%}
 .design-draft{border-left:1px solid var(--line);background:var(--p-draft-bg)}
 .design-draft-heading{display:flex;align-items:center;flex-wrap:wrap;gap:8px;flex:none;padding:12px 54px 12px 16px}
 .design-draft-heading h2{font-size:var(--fs-lg);line-height:22px;font-weight:600;margin:0}
@@ -64,6 +64,8 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-local-action.icon-btn{color:var(--p-danger-text-text)}
 .design-input{display:flex;flex-direction:column;flex:none;max-height:max(115px,60cqh);overflow-y:auto;overscroll-behavior:contain;padding:0 var(--chat-pad) calc(17px + var(--panel-space,0px))}
 #design-thread{overflow-anchor:none;scroll-behavior:auto}
+#design-thread,.design-input{scrollbar-gutter:stable}
+.design-answer-column>:is(.design-choice,.assistant-ask,.assistant-blocked),.design-input>:is(.design-files,.design-compose-row,#design-model-note,#design-error){width:min(100%,var(--compose-width));margin-inline:auto}
 .design-date{text-align:center;color:var(--muted);font-size:11px;margin:12px 0;border-bottom:1px solid var(--line)}
 #design-thread time{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
 #design-thread article{padding:0}
@@ -72,29 +74,30 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-findings{margin-top:6px}
 .design-findings .source-box{margin-top:6px}
 .design-user{display:flex;flex-direction:column;align-items:flex-end;margin-bottom:31px}
-.design-user>.design-bubble{width:85%}
-.design-bubble{min-width:0;max-width:100%;padding:8px 12px;border-radius:var(--r-lg);overflow-wrap:anywhere}
+.design-bubble{width:fit-content;min-width:0;max-width:85%;padding:8px 12px 4px;border-radius:var(--r-lg);overflow-wrap:anywhere}
 .design-bubble .design-body-copy.icon-btn{width:24px;min-width:24px;min-height:24px;padding:0}
 @media (hover:none),(pointer:coarse){.design-bubble .design-body-copy.icon-btn{width:44px;min-width:44px;min-height:44px}}
-.design-bubble.mine{container-type:inline-size;background:var(--p-chat-message-bg)}
-.design-bubble.mine>.design-bubble-meta{margin-top:4px;font-size:11px;line-height:16px}
-.design-bubble.mine .design-bubble-files{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));justify-content:normal;min-width:0;max-width:100%;margin:0;overflow:visible}
+.design-bubble.mine{background:var(--p-chat-message-bg)}
+.design-bubble.mine>.design-bubble-meta{font-size:11px;line-height:16px}
+.design-bubble.mine .design-bubble-files{display:flex;flex-direction:column;align-items:stretch;min-width:0;max-width:100%;margin:0;overflow:visible}
+.design-bubble-files>.design-bubble-media{display:flex;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%}
+.design-bubble-files>.design-bubble-media>.design-file{flex:1 1 44px}
 .design-bubble-files+.design-message{margin-top:6px}
-.design-bubble-files>.design-file{min-width:0;max-width:100%;padding:0;border:0;background:transparent;white-space:normal}
-.design-bubble-files>[data-media=file],.design-bubble-files>[data-media=wide]{grid-column:1/-1}
-.design-bubble-files>.design-file>button{display:flex;flex-direction:column;width:100%;min-width:0;max-width:100%;padding:0;border:0;background:transparent;font:inherit;white-space:normal}
+.design-bubble-files .design-file{min-width:0;max-width:100%;padding:0;border:0;background:transparent;white-space:normal}
+.design-bubble-files .design-file>button{display:flex;flex-direction:column;width:100%;min-width:0;max-width:100%;padding:0;border:0;background:transparent;font:inherit;white-space:normal}
 .design-bubble-files .design-file :is(img,canvas){display:block;width:auto;height:auto;max-width:100%;max-height:96px;object-fit:contain}
 .design-bubble-files :is(button,a):hover{background:var(--p-button-hover-bg)}
-@container (width < 94px){.design-bubble.mine .design-bubble-files{grid-template-columns:minmax(0,1fr)}}
-@media (hover:none),(pointer:coarse){.design-bubble-files :is(button,a){min-height:44px}}
-.design-bubble.theirs{margin-right:24px;background:var(--p-chat-answer-bg)}
+@media (hover:none),(pointer:coarse){.design-bubble-files .design-file:is(button,a),.design-bubble-files .design-file>button{min-width:44px;min-height:44px}}
+.design-bubble.theirs{background:var(--p-chat-answer-bg)}
 /* Only the terminal block chain can collapse into the metadata boundary. */
 .design-bubble.theirs>[data-user],.design-bubble.theirs>div[data-user]>:last-child,.design-bubble.theirs>div[data-user]>blockquote:last-child blockquote> :last-child:not(blockquote:not(:last-child) *),.design-bubble.theirs>div[data-user]>blockquote:last-child> :last-child,.design-bubble.theirs>div[data-user]>:last-child li:last-child>:is(ul,ol):last-child:not(:is(ul,ol,blockquote):not(:last-child) *){margin-bottom:0}
-.design-bubble.theirs>.design-bubble-meta{margin-top:4px}
 .design-message{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
-.design-answer{display:flex;align-items:flex-start;gap:8px;margin-bottom:28px}
-.design-answer-column{flex:1;min-width:0;max-width:100%}
-.design-answer:not(:has(.design-bubble))>.assistant-photo{visibility:hidden}
+.design-answer{display:grid;grid-template-columns:28px minmax(0,1fr);align-items:start;column-gap:8px;margin-bottom:28px}
+.design-answer>.assistant-photo{grid-area:1/1}
+.design-answer-column{display:contents}
+.design-answer-column>*{grid-column:2;min-width:0}
+.design-answer-column>:is(.design-choice,.assistant-ask,.assistant-blocked){grid-column:1/-1}
+.design-answer:not(:has(.design-bubble))>.assistant-photo{display:none}
 .design-answer h2{font-size:18px;line-height:1.5;letter-spacing:-.5px;font-weight:500;margin:2px 0 13px}
 .design-bubble .design-bubble-meta{color:var(--text-sub)}
 .design-bubble-meta[data-fold]{display:flex;flex-direction:column;align-items:flex-end;min-width:0;color:var(--text-sub);font-size:var(--fs-xs);line-height:16px}
@@ -160,7 +163,9 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-queue-actions[hidden]{display:none}
 .design-queue-actions button.small-label{border:0}
 .design-user[data-editing]>.design-bubble{outline:2px solid var(--accent-ring);outline-offset:2px}
-.design-delivery-icon{display:inline-flex;align-items:center;justify-content:center;line-height:0;color:var(--text-sub)}
+/* Rotated SVG boxes must not enlarge the metadata scrollable overflow. */
+.design-delivery-icon{display:inline-flex;flex:none;align-items:center;justify-content:center;width:16px;height:16px;contain:paint;line-height:0;color:var(--text-sub)}
+#design-stop{contain:paint}
 .design-delivery-icon>svg{display:block;flex:none}
 .design-delivery-icon.spinner svg,#design-stop[aria-busy=true] svg{animation:log-spin 1s linear infinite}
 .design-sr{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -264,7 +269,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 }
 @media (hover:hover) and (pointer:fine){.design-bubble.theirs .design-bubble-meta .design-fold{min-height:24px}}
 @media (width >= 689px) and (not (hover: none)) and (not (pointer: coarse)){
- .design-input{padding-inline:max(var(--chat-pad),calc((100% - 880px)/2))}
+ .design-conversation{--compose-width:880px}
  .design-compose-row{display:grid;grid-template-columns:minmax(0,auto) auto auto minmax(28px,1fr) minmax(0,auto) 36px;align-items:end;gap:0 4px;flex:none;min-width:0;position:relative;padding:8px;border:1px solid var(--p-input-line);border-radius:8px;background:var(--p-input-bg)}
  .design-compose-controls,.design-compose-controls>.design-compose{display:contents}
  #design-project-line{grid-area:1/1;order:0;align-self:end;align-items:center;min-height:36px;margin:0;min-width:0;max-width:180px}
@@ -373,7 +378,8 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .done-goal td[data-col=goal]>.chevron{position:absolute;left:6px;top:calc(50% - 8px)}
 :focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
 @media (width < 689px){
- .design-bubble.theirs{margin-right:8px}
+ .design-answer{grid-template-columns:minmax(0,1fr);column-gap:0}
+ .design-answer-column>*{grid-column:1}
  .design-answer>.assistant-photo{display:none}
  .assistant-actions,.design-draft-heading,.design-draft .panel-tabs,.design-queue,.design-choice-meta,.design-queue-actions,.design-reasoning{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap}
  .assistant-actions>*,.design-draft-heading>*,.design-draft .panel-tabs>*,.design-queue>*,.design-choice-meta>*,.design-queue-actions>*,.design-reasoning>*{flex-shrink:0}
