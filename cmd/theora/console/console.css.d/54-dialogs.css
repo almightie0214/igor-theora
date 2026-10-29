@@ -7,6 +7,19 @@ dialog h2{margin:0;font-size:15px;font-weight:600}
 .dialog-form{display:flex;flex-direction:column;min-height:0;flex:1 1 auto;margin:0}
 .dialog-body{min-height:0;flex:1 1 auto;overflow:auto;margin-top:12px}
 .dialog-actions{display:flex;justify-content:flex-end;gap:8px;flex:none;margin-top:16px}
+#account-dialog[open]{width:min(440px,calc(var(--surface-width) - 32px));max-height:calc(var(--surface-height) - 32px)}
+.account-heading,.account-provider,.account-key-row{display:flex;align-items:center;gap:8px;min-width:0}
+.account-heading{flex:none}
+.account-heading>button{flex:none}
+.account-heading>h2{flex:1;min-width:0}
+.account-provider strong{flex:1;min-width:0;overflow-wrap:anywhere}
+.account-provider button,.account-provider .dot,.account-key-row button{flex:none}
+#account-dialog label{display:block;margin:12px 0 4px}
+#account-dialog .account-key-row input,#claude-workspace-input{box-sizing:border-box;min-width:0;width:100%}
+.account-key-row input{flex:1}
+#claude-key-input::-ms-reveal{display:none}
+#account-dialog input[aria-invalid=true]{border-color:var(--p-danger-text-text)}
+#account-dialog .error-text{margin:4px 0;font-size:12px;overflow-wrap:anywhere}
 #project-dialog label{display:grid;gap:4px;margin-bottom:12px}
 #project-start{display:grid;gap:4px;margin:0 0 12px}
 #project-start[hidden],#project-clone-row[hidden]{display:none}

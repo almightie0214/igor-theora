@@ -33,6 +33,10 @@ description: 지원 provider와 인증 파일, 계정 순서·모델 사슬 선�
 - **보안 정본.** 외부 전송 대상 표(`docs/core/design/13-security.md` §13.4)의 Codex 행은 OAuth 목적지(chatgpt.com·auth.openai.com)와 키 계정 목적지(api.openai.com의 `/v1/responses`·`/v1/models`, Bearer API 키)를 구분해 적는다.
 - **하지 않은 것·확인하지 못한 것.** 크레딧 잔액 표시는 이 Goal 밖이며 후속 Goal이 실제 응답을 확인한 뒤 설계한다(후보 경로 `dashboard/billing/credit_grants`는 공식 문서에 없다). `OpenAI-Organization`·`OpenAI-Project` 헤더, 별도 `openai` provider, (계정, 모델) 단위 소진, SSE `response.failed`의 `insufficient_quota` 처리도 하지 않았다. OAuth Codex 본문(`include`·`store:false`·`prompt_cache_key`·`tool_choice`)을 공개 API가 그대로 받는지는 설계 시점에 실행해 보지 않았고, 착륙 뒤 실제 키로 키 계정을 맨 앞에 둔 대화 한 턴 확인은 운영자 몫이다. 이 위키는 그 결과를 확인하지 못했다.
 
+## 계정 추가 화면
+
+설정의 `계정 추가` dialog는 snapshot의 공급자 목록으로 공급자마다 `구독`·`API` 버튼 한 줄을 그리고, API는 같은 dialog의 키 단계(뒤로·보기 버튼·필드 오류)로 이어진다. 구독 로그인과 서버의 키 확인·저장 계약은 그대로다 ([[console-account-add]]).
+
 ## 계정 순서와 모델 사슬
 
 - 계정 순서는 홈 `accounts.json`의 provider별 key 배열이다. 역할 설정은 모델 **목록**이며 요청마다 첫 항목부터, 각 항목 안에서는 계정 순서로 쓸 수 있는 대상을 찾는다 (`fileProvider`, `cmd/theora/account_switch.go`). 앞 항목을 막던 조건이 풀리면 다음 요청은 다시 앞에서 시작한다.

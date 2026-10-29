@@ -187,3 +187,6 @@ brief — 이유: 알림과 답할 장소가 같아야 한다. 결과: 한 대�
 brief — 이유: 대기 시간만으로 호출 빈도를 알 수 없다. 결과: 수용된 사람 넘김만 범주별로 센다. 방법: 기존 회고 snapshot의 정본 사건을 읽는다.
 
 규칙: escalate-chat 설계 §0·§5–§7과 DESIGN §3·§12.8을 읽는다. 정본 수용 seq만 세고 대기 지표/운영 자료를 바꾸지 않는다. 전체 검사는 gate가 한다.
+
+## 공통 정책 검사 수리 선행
+사용자의 추가 막힘 대응 요청에 따라 post-question의 같은 GOROOT 관련 PolicyImports/PolicyNoDirectClock 실패는 policy-toolchain/policy-root를 선행으로 소비한다. 해당 수리가 done된 통합 head에서 이전 후보의 질문 게시 기능·회귀 수정을 보존해 재시도한다. post-question round 2에서 별도로 추가한 GoRoot callback·도구체인 조회·GOROOT 전달과 이를 위해 바꾼 config/gate/agent/engine/native gate/rebuild의 공통 실행 정책은 이 Goal의 필요한 해결 방식이 아니므로 그 추가분만 걷어낸다. 같은 파일의 원래 질문 게시 변경은 보존한다. 운영 환경·저장 Go 설정·gate 정의·정책 단언은 바꾸거나 약화하지 않는다. 수리 최신 main을 base로 필수 gate와 독립 리뷰를 다시 거친다.

@@ -184,3 +184,7 @@ brief — 이유: 필터와 갱신 없이는 정적 시안에 그친다. 결과:
 brief — 이유: 손으로 만든 조회 fixture는 생산 단계의 정보 소실을 놓친다. 결과: 실제 0과 미제공이 저장 후 로그/평균까지 다르게 해석됨을 확인한다. 방법: 실제 protocol decoder와 agent/Store를 한 임시 경계 검사로 연결한다.
 
 모든 일반 Task에 의존하는 마지막 goal-review는 등록 때 엔진이 자동 추가한다. 이 초안에는 직접 넣지 않는다.
+
+
+## 공통 gate 수리 선행
+사용자의 막힌 Task 확인·대응 요청에 따라 -trimpath의 도구체인 루트 누락은 별도 policy-toolchain/policy-root Task에서 고친다. 이 선행이 done된 통합 head에서 기존 후보 변경을 보존해 재시도한다. 원래 제품 범위·단언·gate·독립 리뷰는 유지한다. advisor/question-guidance, usage-analysis/quota-analysis, usage-analysis/usage-surface는 이 선행을 소비한다.
