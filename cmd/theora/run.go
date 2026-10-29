@@ -272,7 +272,10 @@ func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Lo
 		Limits: engineLimits(cfg), RunIdleTimeout: time.Duration(cfg.Tools.RunIdleTimeout),
 		Roles: roles, Retro: cfg.Retro,
 		ChatKeepMinutes: func() int { return cfg.Cache.ChatMinutes },
-		ProjectPath:     cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts, HarnessContract: cfg.Project.HarnessContract,
+		TaskChatDefaults: func(ctx context.Context) (string, string, error) {
+			return taskChatDefaults(cfg.Project.Path)
+		},
+		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts, HarnessContract: cfg.Project.HarnessContract,
 	}
 	attachGoalRegistration(&deps, &goalIssues{host: hosting, wait: clock{}.Wait})
 	return deps, hostingReason, nil

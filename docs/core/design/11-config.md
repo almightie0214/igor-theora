@@ -191,6 +191,8 @@ limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no
 
 선택 문자열 name은 앞뒤 공백을 자른 1–20 rune이며 제어 문자를 받지 않는다. 공백만인 입력은 거부하고 빈 문자열은 키를 빼고 저장한다. 표시 이름은 `config.AssistantDisplayName` 한 곳에서 name의 앞뒤 공백을 자른 값으로 정하고 비었거나 assistant 설정이 없으면 `Theora`다. 엔진 입력·콘솔은 이 이름을 쓰며 고유 이름은 번역하지 않는다. 이름 뒤에 받침에 따라 달라지는 조사는 붙이지 않고 주어는 `<이름>: <문장>`으로 쓴다. 사진은 설정이 아니라 `.theora/data/assistant-avatar` 상태 파일이다(§18.11).
 
+일반 새 대화는 mode·folders 기본값을 복사한다. 엔진이 만드는 Task 방의 초기값 callback은 일반 초기 모델 해석과 기본 mode만 반환하며 folders는 반환하거나 생성에 전달하지 않는다. 새 질문과 기존 미답의 방은 모두 저장 경계에서 folders=[]로 시작하므로 기본 folders 제거와 생성의 순서에 무관하게 라벨 합집합에 기여하지 않는다. 이후 명시 폴더 부여만 기존 UI 범위/라벨 잠금을 통과하며 새 프로세스 간 잠금이나 라벨 writer를 두지 않는다. 기존 방의 모델·mode·명시 folders는 후속 질문과 재시작이 덮지 않는다.
+
 mode는 sandbox 또는 unrestricted, folders는 쓰기 허용 절대 경로(대소문자 무시 중복 금지), detect_threshold는 0보다 크고 1 이하인 주입 감지와 행동 판정의 기준값이다. name·rules·detect_threshold는 다음 대화 턴부터 적용한다. 실행 정책의 mode·folders는 설정 기본값이 아니라 해당 대화의 저장된 범위를 쓰며 메모리 폴더를 허용 폴더에 더한다.
 
 rules의 kind는 run 또는 send(MCP 쓰기 도구 또는 `forward_chat`), target은 비어 있지 않은 argv 접두 또는 send 도구 이름 하나, action은 allow·ask·deny다. outside는 run에만 쓰며 sandbox 밖 실행 여부도 일치해야 한다. theora 기본 읽기 두 명령은 DB를 열어야 해 outside=true다. `theora task` 접두는 retry·answer·tell·grant·approve 등 Task를 바꾸는 명령을 묶어 outside=true·false 모두 ask다. sandbox·unrestricted 어느 범위에서든 사람이 실제 실행 argv를 승인 카드에서 보고 결정하며, 오염된 run에서도 ask는 행동 판정으로 바뀌지 않는다. 예외는 소유 기록과 넘김 입력이 함께 있는 대화의 해당 프로젝트·넘김 Task로 보내는 정확한 tell argv 다섯 인자다. 소유 기록이 없는 대화는 기존 규칙을 따른다. 이 실행은 deny 규칙이 아니면 ask·오염 재판정·행동 판정보다 앞서 허용한다(§12.6). 기본 규칙 값과 넘김 아닌 대화의 정책은 바꾸지 않는다. 맞는 규칙은 거부 > 묻기 > 허용 순, 없으면 행동 판정을 거친다. 파일 쓰기에는 항상 허용 규칙이 없다. 실행·주입 감지와 승인 경계는 §7·§12·§13을 따른다.
