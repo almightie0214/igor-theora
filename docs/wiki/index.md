@@ -23,7 +23,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[roles-and-agent-loop]] — 일곱 설정 역할과 advisor·cause·designer, 없어진 보고자, 계약 조립, 모델 루프, 캐시 유지
 - [[implementation-decisions]] — 구현자의 비종료 `record_decision`과 결정 파일, 경로 승인 대신 범위 검토, 현재 실행 revision 관측
 - [[agent-assets]] — 구현자 도구·스킬 후보의 격리 저장·제한된 읽기·실행, 검토용 고정, done 뒤 홈 게시, 관련성 기반 스킬 선택
-- [[gate-and-quality-rules]] — gate 정의와 이 저장소의 직접 `go test` 검사, 코드 규모·구조 상한, 테스트 계약 규칙, 테스트 대역의 `FailNow` 금지와 신호 규칙
+- [[gate-and-quality-rules]] — gate 정의와 이 저장소의 직접 `go test` 검사, 코드 규모·구조 상한, 테스트 계약 규칙, 정책 검사의 `-trimpath` 도구체인 루트 준비, 테스트 대역의 `FailNow` 금지와 신호 규칙
 - [[gate-reuse-and-task-checks]] — 이전 round 통과 패키지 재사용 조건, 같은 후보 Task checks를 한 번의 Go 검사로 충족하는 편입 규칙과 증거 연결, engine↔gitops 테스트 소유권, 재발 방지 검사
 - [[worktree-build-cache]] — worktree 경로가 달라도 Go 컴파일 캐시를 공유하는 `-trimpath`+링크 시점 `BuildSourceRoot`, `config.GoBuildArgs` 판정 규칙(`-C`·GOFLAGS·충돌 오류)과 agent·gate·CLI·재빌드 호출 경로
 - [[compare-ab]] — arm별 모델·리뷰어·도구·계약 비교와 심판

@@ -57,6 +57,10 @@ Go는 소스의 절대 경로가 다르면 같은 소스도 다른 컴파일 산
 - `TestGoBuildPaths`(`core/agent/boundary_test.go`): 임시 폴더 두 개(공백 경로 포함)에 같은 소스 fixture를 두고 준비된 명령으로 실제 빌드한다. 같은 소스의 `go list -export` 산출물이 같고, 소스를 바꾸면 구별되며, 각 바이너리가 자기 `roles/`·`AGENTS.md`를 읽고, 계약이 빠지면 내장 계약을 쓴다. 속도·용량은 재지 않는다. 실제 프로세스를 띄우는 테스트 파일 목록은 늘리지 않았다.
 - 경로별 연결은 기존 `RunTool`(`core/agent/contract_run_tool_test.go`), `GateChecks`·`GateCommand`(`core/engine/contract_gate_checks_test.go`, `cmd/theora/gate_build_test.go`), `Rebuild` 계약이 맡는다.
 
+## 정책 검사의 `-trimpath` 후속
+
+`-trimpath` 테스트 바이너리에는 기본 GOROOT가 없어 `core/policy`의 표준 import·시간 상수 검사가 영향을 받았다. 이를 `policyToolchainRoot`가 테스트 PATH 첫 `GOROOT/bin`에서 루트를 확인하도록 고쳤다. 자세한 내용은 [[gate-and-quality-rules]]의 "정책 검사의 도구체인 루트"에 있다.
+
 ## 확인하지 못한 것
 
 - 실제 운영에서 캐시 재사용으로 얻은 시간·용량 이득과 자동 재빌드 뒤 바이너리의 계약 경로 관찰은 하지 못했다. 설계가 인용한 진단 수치(캐시 크기·worktree 경로 수)는 약속이 아니라 당시 관측이다.
