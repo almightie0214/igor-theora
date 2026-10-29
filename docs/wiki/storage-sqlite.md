@@ -24,13 +24,13 @@ description: core/store의 SQLite 구성, 표 그룹, 단일 writer 규칙, 읽�
 | --- | --- |
 | 작업 그래프 | `goals`, `tasks`, `task_edges` |
 | 실행 증거 | `runs`, `events`, `model_usage` |
-| 계정·판정 | `quotas`, `judge_usage` |
+| 계정·판정 | `quotas`, `quota_observations`, `judge_usage` |
 | 대화 표식 | `chat_marks` |
 | Task 입력 | `task_inputs` |
 | 실행 제어 | `run_control` |
 | 설계 대화 | `design_chats`, `design_drafts`, `design_turns`, `design_attachments` |
 
-표 개수 상한은 `theora.budget.json`의 `sqlite_tables`(16)이고 현재 `schema.sql`의 표는 15개다. 새 표는 설계가 정하고 상한 승인을 거친다 ([[gate-and-quality-rules]]). 예약 Goal(`theora-lanes/lanes`, `theora-wiki/wiki` 등)은 보조 역할 run을 담는 행이며 일반 Goal 목록에서 제외된다. `theora-briefer` 예약 행은 새로 만들지 않지만 이미 있는 행과 그 이력은 `Open`이 지우지 않는다 (`core/store/briefings.go`의 `BriefGoal` 상수, [[roles-and-agent-loop]]). `task_inputs`는 tell·advisor 답·사람 답을 Task 입력 순서 하나로 모으는 표다(`schema.sql`; 이 흐름은 이 페이지가 자세히 다루지 않는다).
+표 개수 상한은 `theora.budget.json`의 `sqlite_tables`(16)이고 현재 `schema.sql`의 표는 16개다. 새 표는 설계가 정하고 상한 승인을 거친다 ([[gate-and-quality-rules]]). 예약 Goal(`theora-lanes/lanes`, `theora-wiki/wiki` 등)은 보조 역할 run을 담는 행이며 일반 Goal 목록에서 제외된다. `theora-briefer` 예약 행은 새로 만들지 않지만 이미 있는 행과 그 이력은 `Open`이 지우지 않는다 (`core/store/briefings.go`의 `BriefGoal` 상수, [[roles-and-agent-loop]]). `task_inputs`는 tell·advisor 답·사람 답을 Task 입력 순서 하나로 모으는 표다(`schema.sql`; 이 흐름은 이 페이지가 자세히 다루지 않는다).
 
 ## Task 입력 준비 비트
 
@@ -47,6 +47,7 @@ description: core/store의 SQLite 구성, 표 그룹, 단일 writer 규칙, 읽�
 - Task 상태 전이는 `core/graph.Next`를 적용하는 store 메서드 한 곳이 소유한다 (`core/store/actions.go`, `tasks.go`). 실행 선택(`start`/`stop`/`restart`)은 `execution.go`가 `run_control`의 generation 검사와 함께 쓴다. `run_control`은 `id`·`auto_start`·`command_generation`과 입력 준비 비트 `task_inputs_active` 네 열과 행 하나이며, 쓰기 `Open`의 `ensureExecutionSchema`가 행을 보장하고 옛 `mode`·`target`·`execution_contract` 열이 있으면 지운다 ([[task-lifecycle]], [[exec-control-selection]]).
 - Goal 우선순위는 `goals.priority`에 저장되고 순위를 바꾸는 모든 쓰기가 generation을 올린다. 그래야 엔진이 판단 도중 바뀐 순위를 알아챈다.
 - Task 정의의 `switch_on_merge`(`tasks.switch_on_merge INTEGER NOT NULL DEFAULT 0`, 0·1만 허용)는 `checks`와 같은 경로로 오간다. 파서 `graph.ParseGoalSpec`(`core/graph/spec.go`)와 patch `parsePatchTasks`(`goal_patch.go`)가 bool만 받고, `Task.SwitchOnMerge`(`model.go`)를 `insertTask`(`tasks.go`)·`UpdateGoal`(`goal_update.go`, 변경 기록 note에 `switch_on_merge` 포함)가 저장하며 `goal show` 카드(`cmd/theora/goal_show.go`)가 되돌려 준다. 열이 없는 옛 DB는 `ensureDisplayColumns`(`core/store/seq.go`)가 채운다. 비교 arm 복사(`cmd/theora/compare.go`)도 이 값을 원본 Task에서 유지한다. 엔진이 이 값을 쓰는 방식은 [[engine-process]]를 본다.
+- 계정 한도 최신값과 직접 관측 이력은 `quotas`·`quota_observations`에 기록된다. 응답 표본과 한도 이력의 조회·해석 경계는 [[usage-analysis]]에 있다.
 - 설계 초안 정본은 `design_drafts`이고 등록 판정은 같은 Goal writer transaction에서 초안의 id·revision을 비교한다 ([[design-chat]]).
 - 위키 note(`wiki_request`, `wiki_goals`, `wiki_commit`, `wiki_dropped`)는 runs/events의 note로 남는다 ([[project-wiki]]).
 - 구현 결정(`{"decision":…}`), 후보 저장(`asset_candidate`), 게시 요청·결과(`asset_request`·`asset_result`), 스킬 선택(`skills`)도 새 표 없이 runs/events의 note다. `core/store/decisions.go`가 `(run, call_id)` 멱등 기록과 Task별 조회를, `asset_requests.go`의 `PendingAssetRequests`가 done Task의 미소비 게시 요청과 그 결과 note만 고르는 조회를 맡는다 ([[implementation-decisions]], [[agent-assets]]).
