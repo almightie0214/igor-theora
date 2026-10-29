@@ -41,7 +41,7 @@ func caseConsoleHumanQuestions(t *testing.T) {
 		})
 	}
 	t.Run("sources", consoleHumanQuestionSources)
-	runConsoleBrowser(t, consoleModuleDir(t, "console_human_question_test.mjs", "console_dom_fixture.mjs"), "console_human_question_test.mjs")
+	runConsoleBrowser(t, consoleReadRoot, "console_human_question_test.mjs")
 }
 
 func consoleHumanQuestionAnswer(t *testing.T, s *store.Store, dir string, ref graph.TaskRef, key string) {
@@ -284,13 +284,12 @@ func consoleLandingRun(t *testing.T, s *store.Store, request int64, result strin
 
 func caseConsoleRetroStart(t *testing.T) {
 	testHome(t)
-	runConsoleBrowser(t, consoleModuleDir(t, "console_retro_start_test.mjs", "console_dom_fixture.mjs"), "console_retro_start_test.mjs")
+	runConsoleBrowser(t, consoleReadRoot, "console_retro_start_test.mjs")
 }
 
 func caseConsoleInboxDropsResolvedMaestro(t *testing.T) {
 	testHome(t)
 	t.Run("escalate", consoleInboxEscalateResolves)
-	t.Run("limit", consoleInboxLimitReached)
 	t.Run("screen names", consoleInboxScreenNames)
 	t.Run("answer", consoleInboxAnswerNoRow)
 	t.Run("done", consoleInboxDoneDropsBoth)
@@ -537,16 +536,16 @@ func consoleInboxScreenNames(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	dir, s := projectStore(t)
+	ref := seedTask(t, s)
+	id := consoleNeedsInput(t, s, ref, "Which?", 1)
+	designOK(t, s.AppendEvent(t.Context(), id, "note", `{"maestro":"limit reached"}`, time.Now()))
 	for _, tc := range []struct{ code, title, limit string }{
 		{"ko", "조율자", "한도 도달"},
 		{"en", "Maestro", "Limit reached"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			designOK(t, lang.Save(home, tc.code))
-			dir, s := projectStore(t)
-			ref := seedTask(t, s)
-			id := consoleNeedsInput(t, s, ref, "Which?", 1)
-			designOK(t, s.AppendEvent(t.Context(), id, "note", `{"maestro":"limit reached"}`, time.Now()))
 			inbox := consoleInboxOf(t, s, dir)
 			if len(inbox) != 2 || inbox[1]["title"] != tc.title || inbox[1]["text"] != tc.limit {
 				t.Fatal(inbox)
@@ -567,20 +566,6 @@ func consoleInboxScreenNames(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func consoleInboxLimitReached(t *testing.T) {
-	testHome(t)
-	dir, s := projectStore(t)
-	ref := seedTask(t, s)
-	id := consoleNeedsInput(t, s, ref, "Which?", 1)
-	if err := s.AppendEvent(context.Background(), id, "note", `{"maestro":"limit reached"}`, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	inbox := consoleInboxOf(t, s, dir)
-	if len(inbox) != 2 || inbox[1]["text"] != lang.Text(lang.Current(), "한도 도달") {
-		t.Fatalf("limit inbox: %+v", inbox)
 	}
 }
 

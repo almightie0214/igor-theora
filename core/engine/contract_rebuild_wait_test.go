@@ -49,7 +49,7 @@ func caseRebuildWaitDefersJobs(t *testing.T) {
 			switch kind {
 			case "maestro":
 				f := newFixture(t, oneTask(), nil)
-				blockForMaestro(f, "t1", graph.ReviewRejected)
+				blockForMaestro(f, "t1")
 				s := &testSwitch{pending: true}
 				f.e.deps.Switch = s
 				f.tick()
@@ -169,7 +169,7 @@ func checkRebuildWaitGate(t *testing.T, paused bool) {
 func caseRebuildWaitMaestro(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, twoReviewTasks(), nil)
-	blockForMaestro(f, "t2", graph.ReviewRejected)
+	blockForMaestro(f, "t2")
 	entered, finish := make(chan struct{}), make(chan struct{})
 	f.provider.set("t2/maestro", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		close(entered)

@@ -300,26 +300,6 @@ func checkUnchangedChecks(t *testing.T, mode string) {
 	}
 }
 
-func contractBaseCheck(c *gitContract) []any {
-	path := c.tree("task", c.base)
-	c.write(path, "base.txt", "corrected\n")
-	c.write(path, "new.go", "new production\n")
-	c.write(path, "cause_test.go", "regression\n")
-	candidate := c.capture(path)
-	id, err := c.git.BaseCheckCommit(c.ctx, candidate, c.base, []string{"base.txt", "new.go"})
-	c.must(err)
-	baseTree := filepath.Join(c.dir, ".theora", "tmp", "run-32-gate-base")
-	c.must(c.git.AddWorktree(c.ctx, baseTree, "", id))
-	before, regression := c.disk(baseTree, "base.txt"), c.disk(baseTree, "cause_test.go")
-	c.must(c.git.RemoveWorktree(c.ctx, baseTree, ""))
-	c.must(c.git.AddWorktree(c.ctx, baseTree, "", id))
-	c.must(c.git.RemoveWorktree(c.ctx, baseTree, ""))
-	_, statErr := os.Stat(baseTree + ".owner")
-	_, badCandidate := c.git.BaseCheckCommit(c.ctx, strings.Repeat("0", 40), c.base, []string{"base.txt"})
-	_, badBase := c.git.BaseCheckCommit(c.ctx, candidate, strings.Repeat("0", 40), []string{"base.txt"})
-	return []any{c.changes(candidate, id), before, regression, c.disk(path, "base.txt"), c.treeHead(path) == candidate, os.IsNotExist(statErr), badCandidate != nil, badBase != nil}
-}
-
 func TestAdjacentBaseCheck(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"pass", "base_pass", "candidate_fail", "build_exit", "missing_check", "absent", "merged", "add_error", "remove_error", "execution_error", "denied", "upper_new", "upper_existing"} {

@@ -11,7 +11,7 @@ import (
 
 func checkBlockedInputOldRead(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	blockForMaestro(f, "t1", graph.NeedsInput)
+	blockForMaestro(f, "t1")
 	run := inboxMaestro(f, "t1", `{"action":"escalate","to":"human","reason":"Choose"}`)
 	taskInputSQL(t, f, "DROP TRIGGER task_inputs_add; ALTER TABLE run_control DROP COLUMN task_inputs_active")
 	s, err := store.OpenReadOnly(filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))

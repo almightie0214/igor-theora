@@ -88,11 +88,10 @@ func contractTest(fn *ast.FuncDecl) bool {
 
 func execAllowedFiles() map[string]bool {
 	return map[string]bool{
-		"core/agent/boundary_test.go":           true,
-		"core/engine/fake_git_contract_test.go": true,
-		"core/gate/process_test.go":             true,
-		"core/gitops/smoke_test.go":             true,
-		"cmd/theora/console_browser_test.go":    true,
+		"core/agent/boundary_test.go":        true,
+		"core/gate/process_test.go":          true,
+		"core/gitops/smoke_test.go":          true,
+		"cmd/theora/console_browser_test.go": true,
 	}
 }
 
@@ -101,7 +100,16 @@ func checkExecFiles(root string, allowed map[string]bool) error {
 	if err != nil {
 		return err
 	}
+	module, _, err := moduleEntries(root)
+	if err != nil {
+		return err
+	}
 	for path, file := range files {
+		if strings.HasPrefix(path, "core/engine/") && strings.HasSuffix(path, "_test.go") {
+			if err := checkEngineGit(file, module); err != nil {
+				return fmt.Errorf("%s: %w", path, err)
+			}
+		}
 		if !strings.HasSuffix(path, "_test.go") || allowed[path] {
 			continue
 		}

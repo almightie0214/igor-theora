@@ -15,6 +15,10 @@ func (e *Engine) tickDone() {
 func (e *Engine) Wake() {
 	e.notifyAnswers()
 	select {
+	case e.chatWake <- struct{}{}:
+	default:
+	}
+	select {
 	case e.wake <- struct{}{}:
 	default:
 	}

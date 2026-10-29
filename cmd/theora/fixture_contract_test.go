@@ -20,6 +20,11 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
+	consoleReadRoot = filepath.Join(home, "console-modules")
+	if err := consolePrepareModules(consoleReadRoot); err != nil {
+		_ = os.RemoveAll(home)
+		panic(err)
+	}
 	code := m.Run()
 	if err := os.RemoveAll(home); err != nil {
 		println(err.Error())

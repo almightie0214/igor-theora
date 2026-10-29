@@ -35,7 +35,6 @@ func newAnswerCacheFixture(t *testing.T, ttl string) (*fixture, chan context.Con
 		return answerCacheResponse(req, r, ttl), nil
 	})
 	f.e = New(f.deps)
-	preparedInputConsumer(t, f)
 	clearSelection(t, f)
 	selectExecution(t, f, "task", "start", "g1/t1")
 	t.Cleanup(func() { f.e.cancelTaskCaches()() })

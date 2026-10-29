@@ -26,6 +26,8 @@ func TestStoreOpen(t *testing.T) {
 		{"OpenPragmas", checkOpenPragmas},
 		{"EventsKindIndex", checkOpenEventsKindIndex},
 		{"IndexStats", checkOpenIndexStats},
+		{"IndexStatsReuse", checkOpenIndexStatsReuse},
+		{"IndexStatsLimited", checkOpenIndexStatsLimited},
 		{"IndexStatsAtomic", checkOpenIndexStatsAtomic},
 		{"GoalDefectColumn", checkOpenDefectColumn},
 		{"TaskChecks", checkOpenTaskChecks},
@@ -306,8 +308,11 @@ func checkOpenIndexStats(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			defer s.Close()
 			var count int
-			if err := s.db.QueryRow("SELECT count(*) FROM sqlite_stat1 WHERE tbl IN ('runs','events')").Scan(&count); err != nil || count != 0 {
+			// SQLite can record zero-row statistics for empty partial indexes.
+			if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_stat1 s WHERE tbl IN ('runs','events')
+			 AND NOT (CAST(stat AS INTEGER)=0 AND EXISTS(SELECT 1 FROM pragma_index_list(s.tbl) i WHERE i.name=s.idx AND i.partial=1))`).Scan(&count); err != nil || count != 0 {
 				t.Fatalf("empty tables stats = %d, %v; want 0", count, err)
 			}
 			ref := addTasks(t, s)
@@ -338,6 +343,84 @@ func checkOpenIndexStats(t *testing.T) {
 			assertOpenIndexStats(t, s)
 		})
 	}
+}
+
+func checkOpenIndexStatsReuse(t *testing.T) {
+	s, path := newExecutionStore(t)
+	insertOpenStats(t, s, 100)
+	if _, err := s.db.Exec("ANALYZE quota_observations"); err != nil {
+		t.Fatal(err)
+	}
+	before := readOpenStats(t, s)
+	// Change selectivity without changing size: native optimize should reuse the stored statistics.
+	if _, err := s.db.Exec("UPDATE quota_observations SET account_key=CAST(seq AS TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if after := readOpenStats(t, s); after != before {
+		t.Fatalf("unchanged size statistics rewritten: %q -> %q", before, after)
+	}
+	if _, err := s.db.Exec("ANALYZE quota_observations"); err != nil {
+		t.Fatal(err)
+	}
+	if after := readOpenStats(t, s); after == before {
+		t.Fatal("fixture must distinguish reused statistics from full analysis", after)
+	}
+}
+
+func checkOpenIndexStatsLimited(t *testing.T) {
+	for _, priorStats := range []bool{false, true} {
+		t.Run(fmt.Sprintf("prior_stats=%t", priorStats), func(t *testing.T) {
+			s, path := newExecutionStore(t)
+			if priorStats {
+				insertOpenStats(t, s, 100)
+				if _, err := s.db.Exec("ANALYZE quota_observations"); err != nil {
+					t.Fatal(err)
+				}
+				readOpenStats(t, s)
+			}
+			insertOpenStats(t, s, 100000)
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			s, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			stat := readOpenStats(t, s)
+			var rows, equal int
+			if _, err := fmt.Sscan(stat, &rows, &equal); err != nil || rows <= 100 || equal <= 0 || equal >= rows {
+				t.Fatalf("expected refreshed, sampled statistics for one account: %q, %v", stat, err)
+			}
+			var limit int
+			if err := s.db.QueryRow("PRAGMA analysis_limit").Scan(&limit); err != nil || limit != 0 {
+				t.Fatalf("temporary analysis limit leaked: %d, %v", limit, err)
+			}
+		})
+	}
+}
+
+func insertOpenStats(t *testing.T, s *Store, count int) {
+	if _, err := s.db.Exec(`WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<?)
+	 INSERT INTO quota_observations(account_key,at,kind) SELECT 'same','2026-01-01T00:00:00Z','merge' FROM n`, count); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readOpenStats(t *testing.T, s *Store) string {
+	var stat string
+	if err := s.db.QueryRow("SELECT stat FROM sqlite_stat1 WHERE idx='quota_observations_account_at'").Scan(&stat); err != nil {
+		t.Fatal(err)
+	}
+	return stat
 }
 
 func assertOpenIndexStats(t *testing.T, s *Store) {
@@ -375,9 +458,7 @@ func checkOpenIndexStatsAtomic(t *testing.T) {
 		if err := tx.QueryRow("SELECT count(*) FROM sqlite_stat1 WHERE idx='goals_title_stats'").Scan(&count); err != nil || count != 1 {
 			t.Fatalf("transaction stats = %d, %v; want 1", count, err)
 		}
-		if err := reader.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name='goals_title_stats'").Scan(&count); err != nil || count != 0 {
-			t.Fatalf("uncommitted index = %d, %v; want 0", count, err)
-		}
+		assertOpenTitleStats(t, reader, 0)
 		want := 0
 		if commit {
 			err = tx.Commit()
@@ -388,13 +469,18 @@ func checkOpenIndexStatsAtomic(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, query := range []string{
-			"SELECT count(*) FROM sqlite_master WHERE name='goals_title_stats'",
-			"SELECT count(*) FROM sqlite_stat1 WHERE idx='goals_title_stats'",
-		} {
-			if err := reader.db.QueryRow(query).Scan(&count); err != nil || count != want {
-				t.Fatalf("commit=%t: %s = %d, %v; want %d", commit, query, count, err, want)
-			}
+		assertOpenTitleStats(t, reader, want)
+	}
+}
+
+func assertOpenTitleStats(t *testing.T, s *Store, want int) {
+	for _, query := range []string{
+		"SELECT count(*) FROM sqlite_master WHERE name='goals_title_stats'",
+		"SELECT count(*) FROM sqlite_stat1 WHERE idx='goals_title_stats'",
+	} {
+		var count int
+		if err := s.db.QueryRow(query).Scan(&count); err != nil || count != want {
+			t.Fatalf("%s = %d, %v; want %d", query, count, err, want)
 		}
 	}
 }

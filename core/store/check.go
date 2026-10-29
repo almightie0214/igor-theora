@@ -126,22 +126,27 @@ func (s *Store) IsCheckFix(ctx context.Context, goal string) (bool, error) {
 	return found, nil
 }
 
-func (s *Store) PendingChecks(ctx context.Context) ([]CheckRequest, error) {
-	rows, err := s.db.QueryContext(ctx, `WITH requests AS MATERIALIZED (
+const pendingChecksSQL = `WITH requests AS MATERIALIZED (
  SELECT seq,run_id,json_extract(payload,'$.landing_check_request') AS goal
- FROM events WHERE kind='note' AND json_valid(payload)
- AND json_type(payload,'$.landing_check_request')='text'
+ FROM events WHERE kind='note' AND CASE WHEN json_valid(payload)
+ THEN json_type(payload,'$.landing_check_request')='text' ELSE 0 END
+ AND EXISTS(SELECT 1 FROM tasks WHERE goal_id=json_extract(payload,'$.landing_check_request'))
+ AND NOT EXISTS(SELECT 1 FROM tasks WHERE goal_id=json_extract(payload,'$.landing_check_request') AND status<>'done')
  ), checks AS MATERIALIZED (
  SELECT json_extract(e.payload,'$.request') AS request,json_extract(e.payload,'$.landing_check') AS goal,
  COUNT(DISTINCT CASE WHEN r.status='succeeded' THEN r.id END) AS succeeded,
  COUNT(DISTINCT CASE WHEN r.status='failed' AND COALESCE(r.failure,'')<>'interrupted' THEN r.id END) AS failed
- FROM runs r JOIN events e ON e.run_id=r.id
- WHERE r.stage='check' AND e.kind='note' AND json_valid(e.payload)
+ FROM requests q CROSS JOIN events e ON json_extract(e.payload,'$.request')=q.seq
+ AND json_extract(e.payload,'$.landing_check')=q.goal
+ JOIN runs r ON r.id=e.run_id AND r.stage='check'
+ WHERE e.kind='note' AND CASE WHEN json_valid(e.payload) THEN
+ json_extract(e.payload,'$.request') IS NOT NULL AND json_extract(e.payload,'$.landing_check') IS NOT NULL ELSE 0 END
  GROUP BY request,goal
  ) SELECT q.seq,q.run_id,q.goal FROM requests q LEFT JOIN checks c ON c.request=q.seq AND c.goal=q.goal
- WHERE EXISTS(SELECT 1 FROM tasks WHERE goal_id=q.goal)
- AND NOT EXISTS(SELECT 1 FROM tasks WHERE goal_id=q.goal AND status<>'done')
- AND COALESCE(c.succeeded,0)=0 AND COALESCE(c.failed,0)<2 ORDER BY q.seq`)
+ WHERE COALESCE(c.succeeded,0)=0 AND COALESCE(c.failed,0)<2 ORDER BY q.seq`
+
+func (s *Store) PendingChecks(ctx context.Context) ([]CheckRequest, error) {
+	rows, err := s.db.QueryContext(ctx, pendingChecksSQL)
 	if err != nil {
 		return nil, fmt.Errorf("query pending landing checks: %w", err)
 	}

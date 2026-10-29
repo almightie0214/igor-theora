@@ -88,17 +88,15 @@ func caseLanguageDesign(t *testing.T) {
 
 func caseLanguageMaestro(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	f.deps.Limits.MaxAttempts = 1
-	f.e = New(f.deps)
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
-			return response(laneTerminal("submit")), nil
+			return response(toolCall("ask_user", map[string]any{"question": "Which format?"})), nil
 		}
 		return writeSubmit("t1.txt", "text\n"), nil
 	})
 	f.provider.set("t1/maestro", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		checkLanguageRequest(t, req, "日本語")
-		return response(toolCall("retry", map[string]any{"reason": "テキスト"})), nil
+		return response(toolCall("answer", map[string]any{"text": "テキスト"})), nil
 	})
 	f.done()
 	if runs := runsAt(f.runs("t1"), "maestro"); len(runs) != 1 || runs[0].Status != "succeeded" {
