@@ -40,12 +40,15 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
   });
  }
  const composeValue=(text,items)=>({text,files:items.map(f=>({name:f.name,mime:f.mime,blob:new Blob([f.bytes],{type:f.mime})}))});
+ function releaseCompose(draft) {
+  if(!draft.jobs&&!draft.unsaved&&pendingFiles.get(draft.key)===draft)pendingFiles.delete(draft.key);
+ }
  function storeCompose(draft) {
   const value=composeValue(draft.text,draft.files);draft.value=value;draft.unsaved=true;
   return composeTask(db=>composeIO(db,'readwrite',draft.key,value)).then(()=>{
    if(draft.value!==value)return;
    draft.unsaved=false;
-   if(!draft.jobs&&pendingFiles.get(draft.key)===draft)pendingFiles.delete(draft.key);
+   releaseCompose(draft);
   }).catch(()=>{});
  }
  function saveCompose() {

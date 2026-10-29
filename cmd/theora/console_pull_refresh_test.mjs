@@ -229,4 +229,34 @@ for(const failure of ['attachment','text']){
  }
 }
 console.log('PASS actual invisible attachment and replaced-editor IndexedDB failures require risk confirmation; cancel retains text/bytes and later save works');
+// A rejected send can restore A while the returned editor has already queued B.
+store.records.clear();store.setFailWrites(false);await conversation();
+const sentText='거절된 원문 A',editedText='복원 후 편집한 초안 B';
+const httpSend=run(`(()=>{
+ let arrived,finish;const entered=new Promise(resolve=>arrived=resolve),reply=new Promise(resolve=>finish=resolve),original=fetch;
+ fetch=(path,options)=>new URL(path,location).pathname==='/design/send'?(arrived(options),reply):original(path,options);
+ return {entered,reject:()=>finish({ok:false,status:400,text:async()=>JSON.stringify({error:'send rejected'})})};
+})()`);
+$('design-text').value=sentText;$('design-text').dispatchEvent({type:'input'});await flush();assert.equal(store.records.get(1).text,sentText);
+$('design-send').click();const sentOptions=await httpSend.entered;await flush();assert.equal(JSON.parse(sentOptions.body).text,sentText);
+const requestKey=[...store.records.keys()].find(key=>String(key).startsWith('send:1:'));
+assert.ok(requestKey,'the actual send must persist its request');assert.equal(store.records.get(requestKey).payload.text,sentText);assert.equal(store.records.has(1),false,'sending consumed the original draft');
+await move('/tasks');trackReload();
+const restoring=store.holdOperation(op=>op.kind==='put'&&op.key===1&&op.value.text===sentText);
+httpSend.reject();const restoredOperation=await restoring.entered;assert.equal(restoredOperation.value.text,sentText);assert.equal(store.records.has(1),false);
+await move('/design/1?source=A');trackReload();assert.equal($('design-text').value,sentText,'the live pending restore is visible before its write completes');
+const failingEdit=store.holdOperation(op=>op.kind==='put'&&op.key===1&&op.value.text===editedText);
+$('design-text').value=editedText;$('design-text').dispatchEvent({type:'input'});await flush();assert.equal(store.records.has(1),false);
+restoring.finish();const editedOperation=await failingEdit.entered;
+assert.equal(editedOperation.value.text,editedText);assert.equal(store.records.get(1).text,sentText,'A persisted successfully before the B write');
+assert.equal(store.records.has(requestKey),false,'request deletion succeeds independently of the following draft write');
+assert.ok(store.operations.some(op=>op.kind==='delete'&&op.key===requestKey&&op.completed));
+failingEdit.finish(new Error('only B cannot be stored'));await flush();assert.equal(store.records.get(1).text,sentText);
+await move('/design/2?source=A');assert.equal($('design-text').value,'','a replacement conversation must not provide the dirty signal');
+await move('/tasks');trackReload();assert.equal(run('languageDirty()'),false);await pull($('content'));
+assert.equal(reloads,0,'a failed B write must prevent silent reload after successful A restoration and request deletion');assert.ok($('pull-refresh-confirm')?.open);
+$('pull-refresh-confirm').querySelector('[data-action="dialog-cancel"]').click();await flush();assert.equal(document.body.inert,false);assert.equal(reloads,0);
+await move('/design/1?source=A');trackReload();assert.equal($('design-text').value,editedText,'cancel must restore B, not the older persisted A');
+$('design-text').value=editedText+'!';$('design-text').dispatchEvent({type:'input'});await flush();assert.equal(store.records.get(1).text,editedText+'!');assert.equal(store.records.has(requestKey),false);
+console.log('PASS rejected actual send: invisible A put and request delete succeed, later B put fails; clean-page pull asks and cancel retains B for successful editing');
 console.log('Environment: '+process.version+' '+process.platform+'/'+process.arch+'; shipped console/design modules with isolated DOM/API/IndexedDB; native touch/layout not exercised');

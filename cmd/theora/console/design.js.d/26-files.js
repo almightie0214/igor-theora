@@ -44,7 +44,7 @@
      else if(!editing)await storeCompose(draft);
     }catch(error){if(visible()){fileError=error.message;paintFiles();}}
    }
-  }).finally(()=>{if(--draft.jobs===0&&!draft.unsaved&&pendingFiles.get(draft.key)===draft)pendingFiles.delete(draft.key);});
+  }).finally(()=>{--draft.jobs;releaseCompose(draft);});
  }
  function queueChoiceFiles(state,i,incoming) {
   if(state!==choiceState||state.busy||state.retry||!state.answers[i])return;
