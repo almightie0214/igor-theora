@@ -125,13 +125,6 @@ func compareCandidatePage(ctx context.Context, s *store.Store, rows []consoleRow
 	return result, nil
 }
 
-func (c *consoleControl) addConsoleGoal(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
-	if path == "/compare/add" {
-		return c.compareAdd(ctx, data, target)
-	}
-	return c.goal(ctx, data, target)
-}
-
 func (c *consoleControl) compareAdd(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
 	language := lang.Current()
 	var plan comparePlan

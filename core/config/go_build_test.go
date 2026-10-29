@@ -88,6 +88,20 @@ func TestGoBuildArgs(t *testing.T) {
 		if _, err := GoBuildArgs(root, []string{"go", "test", "./..."}, os.Environ()); err == nil {
 			t.Fatal("default saved Go options were ignored")
 		}
+		if err := os.WriteFile(filepath.Join(dir, "go", "env"), []byte("GOFLAGS=-export\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		argv := []string{"go", "list", "-f", "{{.Export}}", "./core/config"}
+		want := []string{"go", "list", "-trimpath", "-ldflags=" + link, "-f", "{{.Export}}", "./core/config"}
+		for _, test := range []goBuildRow{
+			{name: "saved list enabled", argv: argv, want: want},
+			{name: "saved list disabled", argv: []string{"go", "list", "-export=false", "./core/config"}, want: []string{"go", "list", "-export=false", "./core/config"}},
+		} {
+			got, err := GoBuildArgs(root, test.argv, os.Environ())
+			if err != nil || !reflect.DeepEqual(got, test.want) {
+				t.Fatalf("%s: argv = %q, error = %v; want %q", test.name, got, err, test.want)
+			}
+		}
 	})
 }
 
@@ -110,6 +124,12 @@ func goBuildRows(root, other, second, link, settings string) []goBuildRow {
 		{name: "list without compilation", dir: root, argv: []string{"go", "list", "-deps", "./..."}},
 		{name: "list format is not flag", dir: root, argv: []string{"go", "list", "-f", "-export", "./..."}},
 		{name: "list disabled export", dir: root, argv: []string{"go", "list", "-export", "-export=false", "./..."}},
+		{name: "list inherited export", dir: root, argv: []string{"go", "list", "-f", "{{.Export}}", "./core/config"}, env: []string{"GOENV=off", "GOFLAGS=-export"}, want: []string{"go", "list", "-trimpath", "-ldflags=" + link, "-f", "{{.Export}}", "./core/config"}},
+		{name: "list inherited compiled", dir: root, argv: []string{"go", "list", "./..."}, env: []string{"GOENV=off", "GOFLAGS=-compiled=true"}, want: []string{"go", "list", "-trimpath", "-ldflags=" + link, "./..."}},
+		{name: "list disables inherited compilation", dir: root, argv: []string{"go", "list", "-export=false", "-compiled=false", "./..."}, env: []string{"GOENV=off", "GOFLAGS=-export -compiled -trimpath=false '-ldflags=-X github.com/almightie0214/igor-theora/core/config.BuildSourceRoot=wrong'"}},
+		{name: "list disables only export", dir: root, argv: []string{"go", "list", "-export=false", "./..."}, env: []string{"GOENV=off", "GOFLAGS=-export -compiled"}, want: []string{"go", "list", "-trimpath", "-ldflags=" + link, "-export=false", "./..."}},
+		{name: "list inherited compilation conflict", dir: root, argv: []string{"go", "list", "./..."}, env: []string{"GOENV=off", "GOFLAGS=-compiled -trimpath=false"}, fail: true},
+		{name: "list explicitly enables compilation", dir: root, argv: []string{"go", "list", "-export", "./..."}, env: []string{"GOENV=off", "GOFLAGS=-export=false"}, want: []string{"go", "list", "-trimpath", "-ldflags=" + link, "-export", "./..."}},
 		{name: "subdirectory root", dir: filepath.Join(root, "core", "config"), argv: []string{"go", "test", "-run", "-ldflags", "-count=1", "-timeout=45m", "-race", "-tags", "one,two", "./..."}, want: []string{"go", "test", "-trimpath", "-ldflags=" + link, "-run", "-ldflags", "-count=1", "-timeout=45m", "-race", "-tags", "one,two", "./..."}},
 		{name: "C split", dir: other, argv: []string{"go", "-C", root, "build", "-o", "binary path", "./cmd/theora"}, want: []string{"go", "-C", root, "build", "-trimpath", "-ldflags=" + link, "-o", "binary path", "./cmd/theora"}},
 		{name: "C equal relative", dir: filepath.Dir(root), argv: []string{"go", "-C=" + filepath.Base(root), "vet", "./..."}, want: []string{"go", "-C=" + filepath.Base(root), "vet", "-trimpath", "-ldflags=" + link, "./..."}},

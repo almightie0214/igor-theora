@@ -51,7 +51,7 @@ implementer·reviewer·cause·advisor·maestro·designer 계약에는 `docs/wiki
 
 ## 캐시 유지
 
-implementer가 긴 도구 대기나 gate·사람 대기에 들어가면 마지막 본 응답에 캐시 TTL이 있을 때 약 4분 30초마다 `Refresh` 요청을 보내 캐시가 만료되지 않게 한다. 비용은 `ka_*` 합으로 기록되고 캐시 유지 자체의 비용 예산을 넘기면 멈춘다. Refresh 쌍은 대화 복원·implement 예산·실행 시간에 넣지 않는다 (`core/agent/cache_refresh.go`, `core/engine/cache_refresh.go`). 캐시 끊김은 이유별(`compaction`·`prefix`·`target`·`gap_*`·`unknown`)로 `model_response`에 기록한다.
+implementer가 긴 도구 대기나 gate·사람 대기에 들어가면 마지막 본 응답에 캐시 TTL이 있을 때 약 4분 30초마다 `Refresh` 요청을 보내 캐시가 만료되지 않게 한다. 비용은 `ka_*` 합으로 기록되고 캐시 유지 자체의 비용 예산을 넘기면 멈춘다. Refresh 쌍은 대화 복원·implement 예산·실행 시간에 넣지 않는다 (`core/agent/cache_refresh.go`, `core/engine/cache_refresh.go`). 캐시 끊김은 이유별(`compaction`·`prefix`·`target`·`gap_*`·`unknown`)로 `model_response`에 기록하며 그 관측·판정은 `core/agent/cache_observation.go`가 소유해 본 요청과 refresh 응답이 같은 함수를 쓴다 ([[feature-owned-files]]).
 
 ## 위치 정리
 

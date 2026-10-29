@@ -10,7 +10,7 @@ description: 운영 콘솔의 서버 경계, 출처별 읽기, 화면 번들 구
 
 `theora ui`가 기본 `127.0.0.1:7470`에서 엔진과 **별개 프로세스**로 돈다. 엔진이 꺼져도 저장된 상태와 로그를 읽고 설정·계정을 관리할 수 있다. 부모가 기동 때 살아 있는 UI가 없으면 하나 띄운다 ([[engine-process]]). Windows에서는 트레이와 WebView2 자체 창(`cmd/theora/app_window*.go`)이 UI에 붙는 독립 창이며, UI가 없으면 연결 오류다.
 
-HTTP 경로 표는 `cmd/theora/console_routes.go`의 `consoleRoutes()`가 도메인별 `console*Routes()` 묶음을 합치고(설정 shell·읽기 경로는 `console_settings_http.go`, 예: 클라이언트 선호 전용 shell `/settings/theme`·`/settings/gestures`), 요청 디스패치는 `console_api.go`의 `consoleServeRoute`·`route.read`, 요청 검증은 `ui.go`·`console_write.go`·`console_project_detail.go`에 모여 있다. 보안 경계(`docs/core/design/13-security.md`, 18.2):
+HTTP 경로는 중앙 표가 아니라 각 기능 파일의 `consoleRoute` 선언이 정하고(주소·메서드·Fetch-Site·출처 허용·본문 상한·실행기), `cmd/theora/console_routes.go`의 `consoleRoutes()`가 도메인별 `console*Routes()` 묶음을 고정 합성·중복 검사한다(설정 shell·읽기 경로는 `console_settings_http.go`, 예: 클라이언트 선호 전용 shell `/settings/theme`·`/settings/gestures`). 요청 순서와 선언 실행은 `ui.go`의 `uiHandlerRoutes`, `console_api.go`의 `consoleServeRoute`·`route.read`, 출처 Store 열기는 `console_project_detail.go`가 맡는다. 자세한 구조는 [[console-route-contract]], 이 구조를 만든 Goal은 [[feature-owned-files]]다. 보안 경계(`docs/core/design/13-security.md`, 18.2):
 
 - Host는 실제 리슨 포트의 `127.0.0.1`/`localhost`, 또는 포트 없는 `.ts.net` 이름만 받는다. POST의 Origin이 있으면 단일 값이어야 하며 `Tailscale-Funnel-Request` 헤더가 있는 요청은 403이다. 폰은 `tailscale serve`의 HTTPS로 접속한다. 이 `.ts.net` HTTPS origin이 기기 푸시 알림의 앱 origin이기도 하다 (로컬 HTTP에서는 푸시 상태만 미지원으로 조회된다, [[push-notifications]]).
 - 응답은 `Cache-Control: no-store`, CSP는 `default-src 'self'`다. CDN 요청이 없다. service worker는 푸시 알림용 `/push-worker.js` 하나뿐이며 서버가 낼 때 일반 알림 문구를 PC 선택 언어로 바꿔 준다 (`cmd/theora/console_manifest.go`의 `consoleAppAsset`, [[push-notifications]]).
