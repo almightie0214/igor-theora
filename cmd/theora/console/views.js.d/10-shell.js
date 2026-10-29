@@ -20,7 +20,7 @@ export function placeSurface(surface,opener,before=null) {
  surface.style.right='auto';surface.style.bottom='auto';
  if(row){
   // Both surfaces derive their bounds from the same entry, not each other's last placement.
-  const scale=Math.min(1,Math.max(0,right-left-12)/(374+360)),setting=374*scale,models=360*scale;
+  const scale=Math.min(1,Math.max(0,right-left-12)/(280+288)),setting=280*scale,models=288*scale;
   const end=Math.min(bottom,row.getBoundingClientRect().top-8);
   surface.style.setProperty('--model-surface-width',(surface===menu?setting:models)+'px');
   surface.style.setProperty('--surface-room',Math.max(0,end-top)+'px');
