@@ -1,10 +1,10 @@
 ---
-description: 설계 대화 입력부의 현재 구성(PC 한 상자·중심 정렬·선 아이콘 전송 자리 도넛 게이지·입력창 위 공통 하단의 모델 설정과 오른쪽 목록, 비PC 모델 버튼 게이지·휴대폰 패널), 프로젝트 선택기 수명, 열기·포커스·스크롤 유지 규칙
+description: 설계 대화 입력부의 현재 구성(PC 한 상자의 한 줄/본문+조작 줄 두 상태·선 아이콘 전송 자리 도넛 게이지·입력창 위 공통 하단의 280/288 모델 설정과 오른쪽 목록, 비PC 모델 버튼 게이지·휴대폰 패널), 프로젝트 선택기 수명, 포커스·스크롤 유지 규칙
 ---
 
 # 대화 입력부와 모델 선택
 
-정본은 `docs/core/design/20-design-chat.md` §20.9(배치는 `docs/core/design/18-console.md` §18.4), 모양은 `docs/core/ui-design-standard.md` §5.7–§5.10이다. 코드는 `cmd/theora/console/design.js.d/`(`00-templates.js` 템플릿, `24-models.js` 모델 목록·저장·모드 전환, `12-panels.js` 컨텍스트 표시, `14-draw.js` 프로젝트 선택기, `30-send.js` 보내기/중지)와 `console.css.d/38-design.css`·`18-settings-menus.css`, 오른쪽 배치 함수 `views.js.d/10-shell.js`의 `placeSurface`다. 대화 자체의 흐름은 [[design-chat]], 말풍선·대기 글·목록 행은 [[console-chat-thread]]를 본다. PC 입력부의 구조는 `docs/design/compact-chat-input.md`, 중심 정렬·선 아이콘·모델 패널 외형·공통 하단은 `docs/design/chat-design-align.md`가 정한 목표와 착륙 뒤 확인 계획이다. 이 위키는 실제 브라우저 관찰을 하지 않았고 px·정렬·색은 코드 규칙만 읽었다.
+정본은 `docs/core/design/20-design-chat.md` §20.9(배치는 `docs/core/design/18-console.md` §18.4), 모양은 `docs/core/ui-design-standard.md` §5.7–§5.10이다. 코드는 `cmd/theora/console/design.js.d/`(`00-templates.js` 템플릿, `24-models.js` 모델 목록·저장·모드 전환, `12-panels.js` 컨텍스트 표시, `14-draw.js` 프로젝트 선택기, `30-send.js` 보내기/중지)와 `console.css.d/38-design.css`·`18-settings-menus.css`, 오른쪽 배치 함수 `views.js.d/10-shell.js`의 `placeSurface`다. 대화 자체의 흐름은 [[design-chat]], 말풍선·대기 글·목록 행은 [[console-chat-thread]]를 본다. PC 입력부의 구조는 `docs/design/compact-chat-input.md`, 중심 정렬·선 아이콘·모델 패널 외형·공통 하단은 `docs/design/chat-design-align.md`가 정한 목표와 착륙 뒤 확인 계획이다. `docs/design/chat-surface-density.md`(`model-panels`·`compose-footer`)가 모델 패널 폭·머리 띠와 PC 입력의 두 상태를 현재 모양으로 바꾸었고 결과 요약은 [[recent-goals]]에 있다. 이 위키는 실제 브라우저 관찰을 하지 않았고 px·정렬·색은 코드 규칙만 읽었다.
 
 ## 두 모드
 
@@ -12,23 +12,31 @@ description: 설계 대화 입력부의 현재 구성(PC 한 상자·중심 정�
 
 ## 입력 DOM과 PC 한 상자
 
-`00-templates.js`의 `composer()`가 DOM을 만든다. 순서는 첨부 미리보기 `#design-files`, 한 줄 `.design-compose-row`(첨부 `#design-attach` → `.design-compose`{수정 닫기 `#design-edit-cancel`, textarea `#design-text`, 모델 트리거 `#design-model`} → 동작 자리 `#design-action`)이고 그 아래 모델 설정 `#design-model-menu`와 오류·안내 줄이다. `#design-project-line`은 비어 있다가 새 대화에서만 `14-draw.js`의 `bindProject`가 프로젝트 선택기(`#design-project`)를 붙이며 기존 대화에는 없다. 프로젝트의 출처·기본 선택·첫 전송 검증은 이 Goal 전후로 같다.
+`00-templates.js`의 `composer()`가 DOM을 만든다. 순서는 첨부 미리보기 `#design-files`, 작성 상자 `.design-compose-row`이고 그 아래 모델 설정 `#design-model-menu`와 오류·안내 줄이다. 상자 안에는 프로젝트 줄 `#design-project-line`과 `.design-compose-controls`(첨부 `#design-attach` → `.design-compose`{수정 닫기 `#design-edit-cancel`, textarea `#design-text`, 모델 트리거 `#design-model`} → 동작 자리 `#design-action`)가 있다. `#design-project-line`은 비어 있다가 새 대화에서만 `14-draw.js`의 `bindProject`가 프로젝트 선택기(`#design-project`)를 붙이며 기존 대화에는 없다. 프로젝트의 출처·기본 선택·첫 전송 검증은 이 Goal 전후로 같다.
 
 ### 프로젝트 선택기의 수명
 
 `bindProject(root, id, options)`는 선택기를 만들기만 하지 않고 현재 대화 정체성에 맞춰 **생성·갱신·닫기·제거**를 모두 맡는다. `id`가 있거나 후보 프로젝트가 없으면 열린 `#design-project-menu`를 닫고 `#design-project-pick`을 지우고 줄을 `hidden`으로 하며, 포커스가 선택기 안에 있었으면 `editor.input`으로 옮긴다. id 0이고 기존 버튼이 있으면 `paintProject`로 표시만 갱신하고(출처만 바뀐 새 대화에서 작성값과 선택기 유지), 없으면 새로 만든다. 호출 자리는 셋이다: `draw`가 같은 입력 DOM을 유지하는 `sameChat` 경로, 새 DOM을 만든 직후, 그리고 `30-send.js`의 `showAccepted`가 새 대화 첫 전송 수용에서 `navigate`의 `adopt` 콜백으로 `chatID`를 채택하는 즉시(`bindProject(document, chatID, {})`)다. 채택 직후 지우므로 이어지는 상세 조회가 실패해도 기존 대화에 선택기가 남지 않는다. 처음에는 생성 때만 표시 수명을 관리해서, `chatID`를 먼저 바꾼 다음 draw가 `sameChat`으로 판단해 입력 DOM을 유지하면 선택기가 남을 수 있었다는 것이 설계의 진단이다(사용자 화면의 발생 경로는 재현하지 않았다고 설계가 적는다). 이 정리는 저장키·Blob·`request_id`·전송 상태를 바꾸지 않고, 작성값 이동은 기존 `acceptedCompose`(`10-compose.js`)가 소유한다.
 
-PC 블록은 `.design-input`을 grid로 바꾼다. 좌우 padding이 `max(var(--chat-pad), (100% - 880px)/2)`라 입력부가 최대 880px로 가운데 선다(답 열·말풍선 폭은 그대로). `.design-input::before`가 8px 모서리 입력 테두리 상자를 그리고(상자의 focus-within 강조 테두리는 없다) 프로젝트 줄(grid 1열)과 `.design-compose-row`(2열)가 그 안에 놓이므로 프로젝트 버튼→첨부→textarea→모델 트리거→동작 자리 순서가 한 상자다. 첨부 미리보기·모델 안내·오류는 같은 작성 폭을 grid 행으로 공유한다.
+### 작성 프레임과 한 줄/본문+조작 줄 두 상태
 
-### 중심 정렬과 포커스 강조 예외
+`38-design.css`의 PC 블록은 `.design-conversation{--compose-width:880px}`를 두고(그 밖의 폭은 `100%`) `.design-input`의 첨부 미리보기·`.design-compose-row`·모델 안내·오류가 `width:min(100%,var(--compose-width));margin-inline:auto`로 같은 작성 프레임을 쓴다. 승인·결정 카드도 같은 변수를 읽으므로 입력과 카드의 양 끝이 맞는다([[console-chat-thread]]의 "결정·승인 카드와 작성 프레임"). `#design-thread`와 `.design-input`은 둘 다 `scrollbar-gutter:stable`이라 본문 스크롤바 자리가 양쪽에 같게 예약된다.
 
-한 조작 줄의 중심은 36px 동작 자리의 중심 하나다. `.design-compose-row`는 `align-items:flex-end`에 `padding:8px`로 바닥을 맞추되, `#design-text`가 `min-height:36px`(줄 높이 20 + 위아래 padding 8 대칭)이고 28px 제어(`#design-attach`·`#design-edit-cancel`·`#design-model`)가 `margin-bottom:4px`, 프로젝트 줄이 `min-height:36px`·`margin:0 0 8px 8px`라서 같은 36px 줄 안에서 중심이 일치한다. 여러 줄이 되면 내용만 위로 늘고 버튼들은 마지막 줄 중심에 남는다. 아이콘별 top/translate 보정은 두지 않는다. 이 값들은 `38-design.css`의 PC 블록에서 읽은 규칙이며 렌더 결과는 확인하지 못했다.
+`.design-compose-row`는 8px 모서리 테두리·배경을 가진 grid 상자다. `.design-compose-controls`와 `.design-compose`가 PC에서 `display:contents`라 프로젝트 줄·첨부·수정 닫기·textarea·모델 트리거·동작 자리가 모두 이 grid의 직접 칸이 된다. 열은 `minmax(0,auto) auto auto minmax(28px,1fr) minmax(0,auto) 36px`이고 상자의 focus-within 강조 테두리는 없다.
+
+- **빈 값**: textarea의 raw value가 빈 문자열이면 모든 칸이 1행이다(`#design-text`는 `grid-area:1/4`). 한 줄의 중심은 36px 동작 자리 하나이며 `#design-text`는 `min-height:36px`, 28px 제어(`#design-attach`·`#design-edit-cancel`·`#design-model`)는 `margin-bottom:4px`로 맞춘다. 글 없이 첨부만 있어도 이 상태다.
+- **비어 있지 않은 값**: `24-models.js`의 `resizeText`가 `input.value!==''`일 때 `.design-compose-row`에 `data-writing` 속성을 켠다(공백·줄바꿈만 있어도 켜지고 포커스·전송 가능 여부와 무관하다). 그러면 `#design-text`가 `grid-area:1/1/2/-1`로 윗행 전폭을 쓰고 프로젝트 줄·첨부·수정 닫기·모델·동작 자리는 2행으로 내려가 왼쪽에 프로젝트·첨부·수정 닫기, 오른쪽에 모델·전송/중지가 놓인다. 버튼이 본문 폭을 예약하지 않게 하려는 구분이다.
+- **같은 DOM**: 전환은 속성 하나라 textarea·파일 입력·버튼의 DOM과 id가 그대로이며 글·선택 범위·IME·Blob·모델·저장키·`request_id`를 바꾸거나 POST·줄바꿈을 만들지 않는다. `resizeText`는 입력, composition 종료(`14-draw.js`), 작성값·거절 복원, 대기 수정, 전송 뒤 비움이 이미 부르는 함수라 새 호출 자리는 없다. `changeReading` 안에서 속성과 높이를 갱신하므로 읽던 위치 보존 경계 안이다.
+
+`.design-compose-row`는 모델 패널 배치의 기준이기도 하다. 본문이 전폭 윗행으로 늘어도 패널은 조작 줄이 아니라 상자 전체의 윗선 위에 놓인다("설정이 움직이지 않는 이유"). 이 값들은 `38-design.css`·`24-models.js`에서 읽은 규칙이며 렌더 결과는 확인하지 못했다.
+
+### 포커스 강조 예외
 
 PC 입력부는 사용자 결정에 따라 입력부 버튼·컨텍스트 읽기·모델 설정·오른쪽 목록(검색칸 포함)에 별도의 키보드 포커스 강조 outline/링을 두지 않는다(`38-design.css`의 `.design-input :is(#design-project,…,#design-context-read):focus-visible{outline:none}`, `#design-model-menu :is(button,input):focus-visible`, `#design-model-search:focus`). Tab·Enter·Esc·화살표, 접근 이름, 포커스 이동·복귀는 그대로이며 비PC와 다른 화면의 포커스 스타일은 바뀌지 않았다. UI 표준과 UI/UX 원칙 12는 이 좁은 예외를 명시한다.
 
 ### 좁은 칸에서는 프로젝트가 먼저 줄어든다 (L14544.0)
 
-처음 구현은 작성 열의 최소 폭을 0으로 두고 프로젝트 열을 `auto`로 두어, 긴 프로젝트 이름이 작성 공간을 소진했다. 현재 `.design-input`의 `--entry-min`(첨부·수정 제어·모델·동작 자리 등 고정 요소와 간격, textarea 최소 몫의 합)이 작성 열의 `minmax(min(100%, var(--entry-min)), 1fr)` 하한이 되고, 프로젝트 열은 `minmax(0, auto)`라서 폭이 모자라면 프로젝트(`#design-project`의 말줄임)와 모델 트리거가 먼저 줄어든다. 자료는 시각 배치를 실측하지 않았다고 적는다.
+처음 구현은 작성 열의 최소 폭을 0으로 두고 프로젝트 열을 `auto`로 두어, 긴 프로젝트 이름이 작성 공간을 소진했다는 것이 교훈이다. 이후 입력부가 두 상태 grid로 바뀌면서 그때의 `--entry-min` 변수는 코드에 없다. 지금은 작성 열이 `minmax(28px,1fr)`로 최소 28px를 보장하고 프로젝트 열은 `minmax(0,auto)`(프로젝트 줄 최대 180px, `#design-project`는 말줄임), 모델 트리거는 `min-width:0;max-width:180px`라서 폭이 모자라면 프로젝트와 모델 트리거가 먼저 줄어든다. 자료는 시각 배치를 실측하지 않았다고 적는다.
 
 ## 전송 자리 도넛 게이지
 
@@ -47,13 +55,13 @@ PC에서 `#design-model`을 누르면 `#design-model-menu`(native `popover=auto`
 
 ### PC 모델 표면의 외형
 
-기준 폭은 설정 374px·목록 360px, 간격 12px, 목록 최대 높이 348px이다(설계 목표값으로, 코드는 `10-shell.js`의 상수 374·360과 `38-design.css`의 `max-height:min(348px,…)`에 있다). 공용·비PC 메뉴의 외형(왼쪽 체크, `menu-head` 배경 띠)은 `18-settings-menus.css`에 그대로 두고 `38-design.css`의 PC 미디어 블록에서만 덮는다. 역할 slider와 언어 파일, 모델 후보 규칙은 건드리지 않았다.
+기준 폭은 설정 280px·목록 288px, 간격 12px, 목록 최대 높이 348px이다(`chat-surface-density`가 사용자가 맞춘 시안 값으로 정한 것이며 측정한 최적값이 아니다. 코드는 `10-shell.js` `placeSurface`의 상수 280·288과 `38-design.css`의 `max-height:min(348px,…)`에 있다). 공용·비PC 메뉴의 외형(왼쪽 체크, 24px `menu-head`, 28px `--menu-item-height`)은 `18-settings-menus.css`에 그대로 두고 `38-design.css`의 PC 미디어 블록에서만 덮는다. 역할 slider와 언어 파일, 모델 후보 규칙은 건드리지 않았다.
 
-- **헤더**: `.design-model-heading`이 강도 이름(첫 글자만 `::first-letter`로 대문자, 실제 effort id는 그대로)과 모델명을 한 세로 흐름의 두 줄로 두고, grid 첫 열 36px에 Fast 번개를 두 줄의 세로 중심으로 놓는다. 미지원 Fast는 `hidden`이라 `:has(#design-fast:not([hidden]))`일 때만 제목 열이 밀린다. 이전의 absolute top·단계 수에 따른 들여쓰기 결합은 없다.
+- **헤더**: `#design-model-menu`는 `36px minmax(0,1fr) 36px` 3열 grid다. `.design-model-heading`이 가운데 열(`grid-area:1/2`)에서 강도 이름(첫 글자만 `::first-letter`로 대문자, 실제 effort id는 그대로)과 모델명을 가운데 정렬한 두 줄로 두고, Fast 번개 `#design-fast`는 첫 열에서 두 줄의 세로 중심에 놓인다. 좌우 열 폭이 같아 Fast가 미지원으로 `hidden`이어도 이름의 중심이 변하지 않으며 아이콘별 translate 보정과 `:has()` 열 이동은 없다.
 - **추론 슬라이더**: `#design-reasoning`의 배경이 점 무늬(단계 점)와 연속 채움 트랙을 함께 그린다. 채움 길이는 `--at`, 단계 간격은 `--gaps`로 정해지며 `V.effortTrack`(range와 실제 지원 단계)이 이 변수를 쓴다. 손잡이는 바탕색 안쪽에 accent 테두리의 원이다. 단계 수를 하드코딩하지 않으며 `max="0"`이면 점 반복을 끈다.
 - **컨텍스트**: `.design-menu-context`가 위 구분선(`border-top`) 아래에서 라벨을 왼쪽, 값·비율을 오른쪽(`.context-value{margin-left:auto}`)에 둔다. 긴 설명 `.context-note`는 시각적으로 숨긴 채 접근 설명으로 남는다.
 - **검색줄**: PC에서만 `syncModelMode`가 `#design-model-search`에 `t('모델 검색')` placeholder를 달고(비PC는 제거), `paintModelList`가 현재 검색에 일치해 렌더하는 후보 수를 `#design-model-count`에 `t('{0}개', n)`로 쓴다. 0개도 표시한다. 개수는 검색칸 오른쪽에 겹쳐 놓이고 `pointer-events:none`이다. 검색줄은 `flex:none`이라 스크롤하지 않고 `#design-model-list`만 스크롤한다.
-- **목록 행**: 제공자 머리는 보조 글자색이고 배경은 팝오버 색으로 불투명하게 두어(스크롤 중 아래 행을 가리는 sticky 머리) 눈에 띄는 띠가 없다. 저장된 선택(`aria-selected=true`)은 `--p-chat-model-on-bg`(기본 `--accent-soft`) 틴트와 보통 굵기 모델명이고, `.menu-check`에 `order:1`을 주어 체크가 오른쪽에 온다. 활성 탐색(`.active`)은 선택 틴트에 hover 색을 섞어 선택과 구별한다.
+- **목록 행**: 제공자 머리 `.menu-head`는 `#design-model-side`에서 최소 높이 32px(`--menu-head-height`)의 sticky 띠이고 배경은 `--p-menu-head-bg`(`01-parts.css`에서 `--bg-sub`에 연결)로 옅은 중립색이며 보조 글자·600 굵기다. 불투명 배경이라 스크롤 중 아래 행을 가리고, `#design-model-list`의 `scroll-padding-top`이 같은 변수라 키보드 탐색 대상이 머리에 가리지 않는다. 머리 높이는 `min-height`라 글자 확대 때 늘어난다. 모델 행은 공용 `--menu-item-height` 28px를 그대로 쓴다. 저장된 선택(`aria-selected=true`)은 `--p-chat-model-on-bg`(기본 `--accent-soft`) 틴트와 보통 굵기 모델명이고, `.menu-check`에 `order:1`을 주어 체크가 오른쪽에 온다. 활성 탐색(`.active`)은 선택 틴트에 hover 색을 섞어 선택과 구별한다. 전에는 머리 배경을 팝오버 색으로 덮어 띠가 없었다.
 
 #### 개수가 검색칸 배경에 가려지던 문제 (L15215.0)
 
@@ -62,8 +70,8 @@ PC에서 `#design-model`을 누르면 `#design-model-menu`(native `popover=auto`
 ### 설정이 움직이지 않는 이유
 
 - 배치 소유는 `views.js.d/10-shell.js`의 `placeSurface`의 대화 PC 분기 하나다. `#design-model-menu`는 `data-reserve` 속성을 가진 설정이고 오른쪽 목록은 `data-place="right"`라서, 어느 쪽을 배치하든 `menu`(설정)를 구해 그 `closest('.design-input')`의 `.design-compose-row`를 **같은 입력 상자**로 삼는다. 목록 쪽 호출이 `placeSurface(side, menu)`처럼 opener로 설정을 넘기는 이유다. 다른 대화의 입력이나 표면 순회 순서에 기대지 않으므로 `console.js.d/20-viewport.js`의 `viewportFit`이 열린 `[popover]`를 `surfaceAnchor`로 재배치해도 같은 기준이 나온다.
-- **공통 하단**: `end = min(bottom, row.top − 8)`이다(`bottom`은 셸 가시 하단에서 안전 영역과 8을 뺀 `edge`이고, 모델 표면 호출은 `before`를 넘기지 않는다). 두 표면 모두 `--surface-room = end − 안전 영역 상단`으로 높이를 제한(CSS의 `max-height`가 읽는다)한 뒤 최종 `getBoundingClientRect().height`를 재어 `top = end − height`에 둔다. 그래서 검색 결과가 줄거나 0개가 되어도 목록은 자기 윗선만 바꾸고 하단은 설정과 같다. 짧은 화면에서는 각 표면이 내부에서 스크롤한다.
-- **좌우 예약**: `scale = min(1, (가시 폭 − 12)/(374+360))`로 두 폭을 같은 비율로 줄여 `--model-surface-width`에 쓴다. 설정의 왼쪽은 `#design-model` 트리거 오른쪽 변에서 설정 폭을 뺀 값이고 두 패널 합계가 가시 폭 안에 들도록 clamp하며, 목록은 설정 왼쪽 + 설정 폭 + 12다. 목록이 닫혀 있어도 설정이 처음부터 합계 폭을 기준으로 놓이므로 목록 열기·닫기·검색·저장 응답이 설정을 다시 배치하지 않는다.
+- **공통 하단**: `end = min(bottom, row.top − 8)`이다(`bottom`은 셸 가시 하단에서 안전 영역과 8을 뺀 `edge`이고, 모델 표면 호출은 `before`를 넘기지 않는다). `row`는 `.design-compose-row`, 곧 두 상태에서 모두 전폭 본문을 포함한 작성 상자 전체라서 글을 쓰면 상자가 커져도 패널이 본문을 가리지 않는다. 두 표면 모두 `--surface-room = end − 안전 영역 상단`으로 높이를 제한(CSS의 `max-height`가 읽는다)한 뒤 최종 `getBoundingClientRect().height`를 재어 `top = end − height`에 둔다. 그래서 검색 결과가 줄거나 0개가 되어도 목록은 자기 윗선만 바꾸고 하단은 설정과 같다. 짧은 화면에서는 각 표면이 내부에서 스크롤한다.
+- **좌우 예약**: `scale = min(1, (가시 폭 − 12)/(280+288))`로 두 폭을 같은 비율로 줄여 `--model-surface-width`에 쓴다. 설정의 왼쪽은 `#design-model` 트리거 오른쪽 변에서 설정 폭을 뺀 값이고 두 패널 합계가 가시 폭 안에 들도록 clamp하며, 목록은 설정 왼쪽 + 설정 폭 + 12다. 목록이 닫혀 있어도 설정이 처음부터 합계 폭을 기준으로 놓이므로 목록 열기·닫기·검색·저장 응답이 설정을 다시 배치하지 않는다.
 - 일반 위/아래 메뉴·dialog·터치 dock 분기는 `else` 쪽에 그대로 남는다. 비PC 단일 모델 표면도 같다. 측정 전후의 `scrollTop`과 오른쪽 목록의 `[role=listbox]` 스크롤은 `placeSurface`가 보관·복원한다. 새 범용 배치 체계나 타이머·ResizeObserver는 없다.
 - 이 기하는 코드에서 읽은 규칙이며 실제 입력 상자와의 간격·겹침은 설계상 착륙 뒤 캡처·요소 경계 측정으로 확인할 일이다. 테스트는 기하 수치를 단언하지 않는다.
 - 열기·닫기·모드 전환은 `24-models.js` 한 곳이 소유한다. `modelSide(open, returnFocus)`이 오른쪽 열림/닫힘(검색 초기화·`paintModelList(true)`·검색칸 포커스)을, `syncModelMode()`가 PC↔비PC 전환을, `modelMenu(open)`이 부모 설정을 맡는다. `menu.onbeforetoggle`가 부모가 닫힐 때 목록을 먼저 닫는다.
@@ -104,4 +112,4 @@ PC에서 `#design-model`을 누르면 `#design-model-menu`(native `popover=auto`
 
 ## 검사
 
-동작은 `cmd/theora/console_rows_test.mjs`(ConsoleScreen: 공통 자리의 측정/미측정/창 미확인/경고·위험 값과 같은 값 재그리기, 보내기·중지·정리 중·빈 입력·결정 잠금에도 읽기 값 유지, 강도·Fast payload), `cmd/theora/console_chat_test.mjs`(ConsoleChat: 새 대화 프로젝트 전환의 작성 text·첨부·모델·선택 범위 보존, 첫 전송 수용의 `adopt` 직후와 같은 DOM draw·후보 없음 뒤 프로젝트 선택기·빈 줄 제거 및 열린 선택창 닫기, 상세 조회 실패에도 선택기 없음, 이탈 뒤 늦은 수용은 현재 화면 불변, 모델 목록의 검색·빈 결과·후보 갱신에서 `#design-model-count`가 렌더된 옵션 수와 같고 placeholder가 `모델 검색`임, PC 설정 열기→오른쪽 목록→검색·키보드·위임 클릭 선택→한 번 저장, 목록 Esc·바깥 닫기·빠른 재열림, 강도·Fast 포인터 입력 중 목록 유지, 새 DOM의 최초 예약, 모드 전환 포커스)가 검사한다. 계약 문장은 `docs/core/TESTS.md`의 ConsoleScreen·ConsoleChat 항목이다. `cmd/theora/console_theme_test.mjs`는 대화 동작 아이콘 부분 토큰 `--p-chat-action-icon`을 테마 편집기가 `chat-action` 견본(`theme.js`, `arrowUp` 아이콘)에서 바꾸고 되돌리는지 본다. 폭·정렬·px·색은 자동 단언하지 않고([[gate-and-quality-rules]]) 설계상 착륙 뒤 캡처 확인의 몫이다(1440×900·1024×768·390×844 라이트·다크, 한 줄/여러 줄, 새/기존 대화, 보내기/정지/정리, 목록 열림·검색·빈 결과). 이 위키는 그 관찰 결과를 확인하지 못했다. 최근 Goal 목록은 [[recent-goals]]를 본다.
+동작은 `cmd/theora/console_rows_test.mjs`(ConsoleScreen: 공통 자리의 측정/미측정/창 미확인/경고·위험 값과 같은 값 재그리기, 보내기·중지·정리 중·빈 입력·결정 잠금에도 읽기 값 유지, 강도·Fast payload), `cmd/theora/console_chat_test.mjs`(ConsoleChat: 새 대화 프로젝트 전환의 작성 text·첨부·모델·선택 범위 보존, 첫 전송 수용의 `adopt` 직후와 같은 DOM draw·후보 없음 뒤 프로젝트 선택기·빈 줄 제거 및 열린 선택창 닫기, 상세 조회 실패에도 선택기 없음, 이탈 뒤 늦은 수용은 현재 화면 불변, 모델 목록의 검색·빈 결과·후보 갱신에서 `#design-model-count`가 렌더된 옵션 수와 같고 placeholder가 `모델 검색`임, PC 설정 열기→오른쪽 목록→검색·키보드·위임 클릭 선택→한 번 저장, 목록 Esc·바깥 닫기·빠른 재열림, 강도·Fast 포인터 입력 중 목록 유지, 새 DOM의 최초 예약, 모드 전환 포커스)가 검사한다. 계약 문장은 `docs/core/TESTS.md`의 ConsoleScreen·ConsoleChat 항목이다. `compose-footer` 설계는 입력·지움·작성값/거절 복원·대기 수정·전송 뒤 새 글·composition·폭 전환 동안 같은 입력·선택·원문·첨부가 남고 배치 전환이 요청·줄바꿈을 만들지 않는다는 점을 `TestConsoleChat/ChatDOM`이 검사하도록 정했으나, 이 위키는 그 검사의 본문까지 대조하지 않았고 기하·class 모양 단언은 두지 않기로 한 것만 확인했다. `cmd/theora/console_theme_test.mjs`는 대화 동작 아이콘 부분 토큰 `--p-chat-action-icon`을 테마 편집기가 `chat-action` 견본(`theme.js`, `arrowUp` 아이콘)에서 바꾸고 되돌리는지 본다. 폭·정렬·px·색은 자동 단언하지 않고([[gate-and-quality-rules]]) 설계상 착륙 뒤 캡처 확인의 몫이다(1440×900·1024×768·390×844 라이트·다크, 한 줄/여러 줄, 새/기존 대화, 보내기/정지/정리, 목록 열림·검색·빈 결과). 이 위키는 그 관찰 결과를 확인하지 못했다. 최근 Goal 목록은 [[recent-goals]]를 본다.
