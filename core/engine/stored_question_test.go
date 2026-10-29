@@ -22,7 +22,7 @@ func TestStoredQuestionReader(t *testing.T) {
 				t.Parallel()
 				f, a := storedReaderStage(t, stage, answered)
 				f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-					checkStoredReaderRequest(t, req)
+					checkStoredReaderRequest(t, f, req)
 					return writeSubmit("t1.txt", "답을 반영"), nil
 				})
 				other, err := store.Open(filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
@@ -127,21 +127,41 @@ func storedReaderSource(t *testing.T, stage string) (*fixture, *attemptState) {
 	return f, a
 }
 
-func checkStoredReaderRequest(t *testing.T, req codex.Request) {
-	var bodies []string
-	for _, item := range req.Items {
-		if strings.HasPrefix(item.Text, "# Task input ") {
-			_, body, _ := strings.Cut(item.Text, "\n\n")
-			bodies = append(bodies, storedReaderAnswer(t, body))
+func checkStoredReaderRequest(t *testing.T, f *fixture, req codex.Request) {
+	inputs, err := f.db.TaskInputHistory(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"})
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	var id int64
+	for _, input := range inputs {
+		if input.Kind == "human_answer" && strings.HasSuffix(input.Body, "\nHuman answer:\n큐 답 원문") {
+			id = input.ID
+			break
 		}
 	}
-	if strings.Join(bodies, "|") != "큐 답 원문" {
-		t.Errorf("Task 입력: %q", bodies)
+	if id == 0 {
+		t.Error("저장 답 입력 신원 없음")
+		return
 	}
-	if strings.Count(requestText(req), "\nHuman answer:\n큐 답 원문") != 1 {
-		t.Error("답이 packet과 큐에서 중복 전달됨")
+	prefix := fmt.Sprintf("# Task input %d (human_answer)\n\n", id)
+	count := 0
+	for _, item := range req.Items {
+		if item.Kind != "message" || item.Role != "user" {
+			continue
+		}
+		if strings.HasPrefix(item.Text, prefix) {
+			count++
+			if answer := storedReaderAnswer(t, strings.TrimPrefix(item.Text, prefix)); answer != "큐 답 원문" {
+				t.Errorf("Task 답: %q", answer)
+			}
+		} else if strings.Contains(item.Text, "큐 답 원문") {
+			t.Errorf("큐 밖 user packet/feedback의 저장 답 재주입: %s", item.Text)
+		}
 	}
-
+	if count != 1 {
+		t.Errorf("입력 %d user message 개수=%d", id, count)
+	}
 }
 
 func checkStoredReaderDelivery(t *testing.T, f *fixture, a *attemptState) {
@@ -184,7 +204,7 @@ func checkStoredMergeRestart(t *testing.T, saved bool) {
 		}
 	}
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		checkStoredReaderRequest(t, req)
+		checkStoredReaderRequest(t, f, req)
 		return writeSubmit("t1.txt", "after restart"), nil
 	})
 	f.done()

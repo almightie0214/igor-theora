@@ -13,7 +13,11 @@ import (
 
 func storedBlockedFixture(t *testing.T) (*fixture, int64) {
 	f, _ := storedReaderStage(t, "implement", true)
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		checkStoredReaderRequest(t, f, req)
 		result := response(toolCall("list_dir", map[string]string{"path": "."}))
 		result.Usage.Output = f.deps.Limits.MaxTotalTokens + 1
 		return result, nil

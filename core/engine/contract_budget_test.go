@@ -139,7 +139,7 @@ func checkStoredMergeGrant(t *testing.T, entry string) {
 		t.Fatal(err)
 	}
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		checkStoredReaderRequest(t, req)
+		checkStoredReaderRequest(t, f, req)
 		r := response(codex.Item{Kind: "message", Role: "assistant", Text: "saved merge answer conversation"})
 		r.Usage.Output = f.deps.Limits.MaxTotalTokens + 1
 		return r, nil
@@ -169,6 +169,7 @@ func checkStoredMergeGrant(t *testing.T, entry string) {
 		}
 	}
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		checkStoredReaderRequest(t, f, req)
 		text := itemsText(req.Items)
 		if !strings.Contains(text, "Operator: budget granted — "+reason) || !strings.Contains(text, "saved merge answer conversation") {
 			t.Errorf("lost grant direction/conversation: %s", text)

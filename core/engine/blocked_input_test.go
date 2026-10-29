@@ -126,6 +126,9 @@ func checkBlockedInputRun(t *testing.T, mode string) {
 		return response(toolCall("retry", map[string]any{"reason": "Different approach"})), nil
 	})
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if stored {
+			checkStoredReaderRequest(t, f, req)
+		}
 		var got []string
 		for _, item := range req.Items {
 			if strings.HasPrefix(item.Text, "# Task input ") {
