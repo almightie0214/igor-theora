@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
@@ -11,6 +12,15 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func consoleDoneRoutes() []consoleRoute {
+	return []consoleRoute{
+		{path: "/done", method: http.MethodGet, shell: true},
+		{path: "/api/done", method: http.MethodGet, api: func(r *http.Request, s *store.Store, _ string) (any, error, int) {
+			return consoleRouteResult(consoleDone(r.Context(), s, r.URL.Query()))
+		}},
+	}
+}
 
 func consoleDone(ctx context.Context, s *store.Store, query url.Values) (consoleRow, error) {
 	page := 1
