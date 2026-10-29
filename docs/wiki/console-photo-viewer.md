@@ -28,6 +28,7 @@ description: 설계 대화의 사진을 화면 안 dialog 뷰어로 여는 현�
 
 - **보낸 사진** (`openSentPhoto`): 열 때 `data.turns`에서 `delivery!=='cancelled'` 턴의 PNG·JPEG 첨부를 턴 순서 다음 첨부 순서로 모은다. 현재 DOM의 접힘과 무관하다. 읽기는 기존 `get('/api/design/attachment/<id>', 'arrayBuffer', source)`이므로 출처가 다른 같은 숫자 id와 섞이지 않는다. 시작 위치는 `button.dataset.photoId`로 찾는다. 열 때 목록을 고정해서 같은 대화의 새 답/SSE 갱신은 열린 사진과 순서를 바꾸지 않는다.
 - **로컬 사진** (`bindLocalPhoto(button, items, file, owner)`): `items`는 소유자의 첨부 목록이다. 일반 작성·대기 글 수정은 현재 `files`(소유자 `editor`), 결정 카드는 그 질문 답의 목록(소유자 `answer`), 전송 기록은 그 요청의 `r.files`(소유자 `r`)다. 클릭 때 `isPhoto`로 PNG·JPEG만 골라 `indexOf(file)`로 객체 정체성으로 시작 위치를 찾는다. 텍스트 첨부가 섞여도 인덱스가 틀어지지 않는 이유다. 항목은 열 때 `new Blob([a.bytes])`로 바이트를 고정하므로 원래 칩이 제거되거나 수용으로 말풍선이 교체되어도 열린 사진은 유지된다. 검증·축소가 끝난 바이트만 쓰고 축소 전 원본을 새로 보관하지 않는다.
+- **내 글 말풍선의 위치**: 보낸 사진 버튼과 로컬 전송 글의 `data-local-photo` 버튼은 말풍선 위쪽 첨부 격자(`bubbleFiles`) 안에 있다. 뷰어가 쓰는 소유 배열·객체·`data-photo-id`는 DOM 순서가 아니라 데이터에서 오므로 배치가 바뀌어도 사진 집합 규칙은 같다([[console-chat-thread]]의 "내 글 말풍선").
 - **보기 버튼과 제거 버튼은 따로다.** 보기 클릭은 `stopPropagation`하고, 제거는 뷰어를 열지 않는다. 잠긴 작성란(결정 카드 대기·전송 중)에서도 보기는 되고 제거·전송 잠금은 그대로다.
 - **포커스 복귀 대상이 사라지는 경우**: 로컬 보기 버튼은 다시 그려지면 노드가 바뀐다. `bindLocalPhoto`가 노드 대신 `find()`로 `photoFile`·`photoOwner`가 같은 현재 버튼을 찾는 가짜 trigger(`isConnected` getter, `focus`)를 넘긴다. 닫을 때 `focusChatTrigger`(`16-contents.js`)가 trigger → 대화 머리 메뉴 버튼 → 목록 버튼 순으로 보이는 첫 대상에 `preventScroll`로 포커스한다. textarea에는 강제 포커스하지 않아 모바일 키보드를 올리지 않는다.
 
