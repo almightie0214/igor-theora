@@ -25,9 +25,10 @@
 .usage-errors ul{padding-left:var(--sp-6);overflow-wrap:anywhere}
 @media (width < 689px){
  .usage-summary dl{gap:var(--sp-4)}
- .usage-quota-row{display:flex;flex-wrap:nowrap;overflow-x:auto;align-items:start}
+ .usage-quota-row{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;align-items:center;padding-block:0}
  .usage-quota-row>strong,.usage-quota-row>.usage-read{flex:none}
- .usage-quota-row>.quota-use{flex:1 0 200px}
+ .usage-quota-row>.quota-use{display:flex;flex:none;align-items:center;gap:var(--sp-2);white-space:nowrap}
+ .usage-quota-row .quota-bar{flex:none;width:300px;margin-block:0}
  .usage-quota-row>.error-text{flex:0 0 240px;white-space:normal}
  .usage-quota-row>.usage-read[open]{flex:0 0 280px}
 }
