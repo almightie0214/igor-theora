@@ -22,7 +22,7 @@ func pushProjectNotices(ctx context.Context, s *store.Store, source consoleProje
 	notices := make([]pushNotice, 0, len(rows))
 	for _, row := range rows {
 		link := fmt.Sprintf("/design/%d?project=%s", row.ChatID, url.QueryEscape(source.ID))
-		notices = append(notices, pushNotice{Key: row.Key, Project: source.ID, Title: designListPreview(row.Title), Body: designListPreview(row.Text), URL: link})
+		notices = append(notices, pushNotice{Key: row.Key, Project: source.ID, Title: designListPreview(row.Title), Body: designListPreview(row.Text), URL: link, Baseline: row.Baseline})
 	}
 	cycles, err := pushCycleNotices(ctx, s, source)
 	if err != nil {
@@ -91,7 +91,7 @@ func (p *pushStore) recordNotices(notices []pushNotice, baseline bool) error {
 		}
 		d.Keys[key] = true
 		changed = true
-		if !baseline || strings.HasPrefix(n.Key, "approval:") {
+		if !n.Baseline && (!baseline || strings.HasPrefix(n.Key, "approval:")) {
 			if d.Seq == int64(^uint64(0)>>1) {
 				return errors.New("push sequence exhausted")
 			}

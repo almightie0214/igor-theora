@@ -42,6 +42,12 @@ func TestConsolePush(t *testing.T) {
 	runConsoleBrowser(t, dir, "console_push_test.mjs")
 }
 
+func TestConsoleTaskQuestion(t *testing.T) {
+	testHome(t)
+	consoleQuestionDelete(t)
+	runConsoleBrowser(t, consoleReadRoot, "console_task_question_test.mjs")
+}
+
 func runConsoleBrowser(t *testing.T, dir, script string, args ...string) {
 	cmd := exec.CommandContext(contractContext(t), "node", append([]string{script}, args...)...)
 	cmd.Dir = dir
