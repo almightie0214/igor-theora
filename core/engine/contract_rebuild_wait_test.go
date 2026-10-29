@@ -49,7 +49,10 @@ func caseRebuildWaitDefersJobs(t *testing.T) {
 			switch kind {
 			case "maestro":
 				f := newFixture(t, oneTask(), nil)
-				blockForMaestro(f, "t1")
+				f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+				f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+				inboxFailRun(f, "t1", "review", graph.ReviewRejected)
+				f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected, MaxAttempts: 1})
 				s := &testSwitch{pending: true}
 				f.e.deps.Switch = s
 				f.tick()
@@ -169,7 +172,10 @@ func checkRebuildWaitGate(t *testing.T, paused bool) {
 func caseRebuildWaitMaestro(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, twoReviewTasks(), nil)
-	blockForMaestro(f, "t2")
+	f.transition("t2", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("t2", graph.Event{Kind: graph.AttemptStarted})
+	inboxFailRun(f, "t2", "review", graph.ReviewRejected)
+	f.transition("t2", graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected, MaxAttempts: 1})
 	entered, finish := make(chan struct{}), make(chan struct{})
 	f.provider.set("t2/maestro", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		close(entered)
