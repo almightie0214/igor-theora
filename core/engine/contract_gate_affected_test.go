@@ -147,7 +147,7 @@ func checkGateRecord(t *testing.T, f *fixture, run store.Run, want gate.Report) 
 }
 
 func TestGateTaskChecks(t *testing.T) {
-	t.Parallel()
+	t.Run("inherited_go_flags", checkInheritedGoFlags)
 	for _, mode := range []string{"pass", "check_failure", "gate_failure", "absent", "merged"} {
 		t.Run(mode, func(t *testing.T) { checkTaskChecks(t, mode) })
 	}

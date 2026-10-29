@@ -135,7 +135,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GateDefinition — attempt base와 병합 head의 gate 정의를 각각 사용하고 없음은 gate 없이 review로 보내되 읽기·파싱 오류를 없음으로 숨기지 않는다. — DESIGN §4.3·§6
 - GateFeedback — gate의 명령별 진행·요약·실패 발췌와 원문 참조를 기록하고 affected·통과 패키지 생략은 검증된 범위만 건너뛰며, 새 Task check가 요구한 패키지는 이전 무관한 통과 이력으로 생략하지 않는다. — DESIGN §4.3·§6
 - AdjacentBaseCheck — 후보 gate는 2a 회귀 argv에 직접 명령 정책과 구현 환경을 적용하고 production만 base로 바꾼 소유 detached worktree와 변경하지 않은 후보에서 실행해 표지·exit·발췌·원문을 남기고, base exit 0·후보 실패·worktree 생성/삭제 실패를 gate 실패로 처리하며 재시작은 다른 등록을 건드리지 않고 남은 base worktree를 소유 검사로 지운다. — DESIGN §3.5·§6.1·§6.5·§6.6·§9.3
-- GateTaskChecks — 후보 gate는 의미상 포함이 확정된 Go Task checks를 직접 전체 검사의 패키지 합집합으로 한 번 충족하고 원래 argv를 실제 명령·원문에 연결하며, 다른 옵션·불명 입력은 별도 실행하고 실패·잘림·불완전 출력을 충족으로 승격하지 않는다. 정의 없음·병합 tree·회귀 검사 쌍을 구별하고 재진입·무변경 후보의 gate 재사용은 검사 입력 키가 같을 때만 허용하며 일치하는 run의 출력·원문 참조를 함께 리뷰에 전달한다. — DESIGN §4.7·§4.8·§6.1·§6.4·§7.7
+- GateTaskChecks — 후보 gate는 의미상 포함이 확정된 Go Task checks를 직접 전체 검사의 패키지 합집합으로 한 번 충족하고 원래 argv를 실제 명령·원문에 연결하며, 다른 옵션·불명 입력과 상속 GOFLAGS는 원래 checks를 별도 실행하며, 선택된 import path·하위 패턴은 계획 때 판정하고 불명 선택은 성공 gate를 실패로 바꾸지 않는다. 실패·잘림·불완전 출력을 충족으로 승격하지 않는다. 정의 없음·병합 tree·회귀 검사 쌍을 구별하고 재진입·무변경 후보의 gate 재사용은 검사 입력 키가 같을 때만 허용하며 일치하는 run의 출력·원문 참조를 함께 리뷰에 전달한다. — DESIGN §4.7·§4.8·§6.1·§6.4·§7.7
 - RuntimePacket — Theora Task의 실행 입력은 현재 프로세스 revision과 직접 선행 commit의 포함·미포함·미확인 관측을 전달하고 재진입에도 현재 관측을 쓴다. — DESIGN §7.7
 - SubmitScope — 실제 제출 tree를 기록하고 allowed 밖 변경이나 adjacent 누락만으로 제출을 막지 않으며 예산 불변과 조회 오류는 유지한다. — DESIGN §3.5·§4.3
 - CodeBudget — 후보·병합 tree의 실제 코드 예산을 게시 전에 검사하고 권한 있는 증액·구조 오류 수정만 허용하며 원본 예산 파일의 임의 변경을 거부한다. — DESIGN §3.1·§3.4
@@ -185,7 +185,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 ## core/gate
 
 - GateCommands — 명령은 기본 또는 명령별 지정 디렉터리에서 순서대로 실행되어 첫 실패에서 멈추고, 2a 검사 argv는 리터럴로 유지하며 affected 선택은 기본 디렉터리에서 하고, 명령별 기대 exit≠0은 실제 nonzero 종료만 수용하고 시작 오류·취소·timeout은 수용하지 않으며 표지·기대값을 결과와 진행에 남긴다. — DESIGN §6
-- GateAffected — affected는 현재 정의의 placeholder만 결정된 패키지로 확장하며 빈 결과는 해당 명령을 생략하고 실패·잘림은 gate 실패다. — DESIGN §6
+- GateAffected — affected는 현재 정의의 placeholder만 결정된 패키지로 확장하며 빈 결과는 해당 명령을 생략하고 실패·잘림은 gate 실패다. 선택 성공 뒤 같은 Run과 deadline 안에서 명령 계획을 한 번 확정하고 추가 패키지를 정렬·중복 제거하며 선택 원문은 유지한다. — DESIGN §6
 - GateCommandIdle — 선택한 무출력 한도는 stdout·stderr와 캡처 상한 뒤 출력을 활동으로 세고 최신 활동과 만료 경합을 판정하며 무출력·취소·종료 뒤 감시 작업을 합류한다. — DESIGN §6.1
 - GateProcess — 무출력 만료와 전체 명령 목록의 deadline이나 취소는 자식 process tree를 끝내고 출력 핸들이 남아도 반환을 무기한 막지 않으며, desktop 실행은 창을 보이고 launcher가 먼저 끝나도 stop이 그 그룹(손자 포함)을 끝내고 launcher를 회수하며 두 번째 stop은 아무것도 하지 않는다. 배경 Start는 지정 cwd·허용 환경·출력을 적용하고 조기 종료를 Done으로 알리며 Stop은 손자까지 끝내고 exit 오류를 반환하지 않으며 재호출은 무동작이다. 파이프 배경 실행은 지정 전체 환경과 stdin·stdout을 연결하고 launcher 조기 종료 뒤에도 Stop으로 후손을 끝내며 재호출은 무동작이다. — DESIGN §6
 - GateOutput — 출력은 정해진 상한·생략량과 UTF-8 경계를 지키며 진행·명령 종료·실패 요약과 원문 읽기를 제공하고, 표지와 기대 exit를 표시하며 nonzero 기대 명령은 기대 충족 여부와 무관하게 발췌를 남긴다. — DESIGN §6·§4.3·§7.4

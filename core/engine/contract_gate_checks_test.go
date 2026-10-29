@@ -19,20 +19,12 @@ type combinedChecksGate struct {
 	mode     string
 	commands [][][]string
 	options  []gate.Options
+	selected []string
+	failArgv []string
 }
 
 func (g *combinedChecksGate) Run(_ context.Context, _ string, commands [][]string, opts gate.Options) (gate.Report, error) {
-	g.commands = append(g.commands, commands)
-	g.options = append(g.options, opts)
-	selected := map[string]bool{"./gate": true}
-	for _, pkg := range opts.Packages {
-		selected[pkg] = true
-	}
-	r := gate.Report{Passed: true, Commands: []gate.CommandResult{{Argv: opts.Affected, Stdout: []byte("./gate\n")}}}
-	for pkg := range selected {
-		r.Affected = append(r.Affected, pkg)
-	}
-	sort.Strings(r.Affected)
+	commands, opts, r := g.plan(commands, opts)
 	for i, argv := range commands {
 		var option gate.CommandOptions
 		if i < len(opts.CommandOptions) {
@@ -49,7 +41,7 @@ func (g *combinedChecksGate) Run(_ context.Context, _ string, commands [][]strin
 			}
 		}
 		command.Stdout = combinedChecksOutput(packages, g.mode)
-		if option.ExpectFailure || g.mode == "failure" {
+		if option.ExpectFailure || g.mode == "failure" || reflect.DeepEqual(command.Argv, g.failArgv) {
 			command.ExitCode = 1
 		}
 		command.StdoutTruncated = g.mode == "truncated"
@@ -66,6 +58,38 @@ func (g *combinedChecksGate) Run(_ context.Context, _ string, commands [][]strin
 	return r, nil
 }
 
+func (g *combinedChecksGate) plan(commands [][]string, opts gate.Options) ([][]string, gate.Options, gate.Report) {
+	selection := g.selected
+	if selection == nil {
+		selection = []string{"./gate"}
+	}
+	selected := map[string]bool{}
+	for _, pkg := range append(append([]string(nil), selection...), opts.Packages...) {
+		selected[pkg] = true
+	}
+	r := gate.Report{Passed: true, Commands: []gate.CommandResult{{Argv: opts.Affected, Stdout: []byte(strings.Join(selection, "\n") + "\n")}}}
+	for pkg := range selected {
+		r.Affected = append(r.Affected, pkg)
+	}
+	sort.Strings(r.Affected)
+	if opts.Plan != nil {
+		var extra []string
+		commands, extra = opts.Plan(r.Affected)
+		opts.Packages = append(opts.Packages, extra...)
+		for _, pkg := range extra {
+			selected[pkg] = true
+		}
+		r.Affected = nil
+		for pkg := range selected {
+			r.Affected = append(r.Affected, pkg)
+		}
+		sort.Strings(r.Affected)
+	}
+	g.commands = append(g.commands, commands)
+	g.options = append(g.options, opts)
+	return commands, opts, r
+}
+
 func combinedChecksOutput(packages []string, mode string) []byte {
 	if mode == "incomplete" {
 		return []byte("no package summaries\n")
@@ -76,13 +100,16 @@ func combinedChecksOutput(packages []string, mode string) []byte {
 		if pkg == "./..." {
 			pkg = "./gate"
 		}
+		pkg = strings.TrimSuffix(pkg, "/...")
 		if seen[pkg] || mode == "missing" && pkg == "./extra" || mode == "partial_all" && pkg == "./gate" {
 			continue
 		}
 		seen[pkg] = true
 		name := "example.org/project"
-		if pkg != "." {
+		if strings.HasPrefix(pkg, "./") {
 			name += "/" + strings.TrimPrefix(pkg, "./")
+		} else if pkg != "." {
+			name = pkg
 		}
 		if mode == "no_tests" {
 			fmt.Fprintf(&text, "? %s [no test files]\n", name)
@@ -109,6 +136,9 @@ func combinedChecksFixture(t *testing.T, mode string) (*fixture, *attemptState, 
 }
 
 func caseCombinedTaskChecks(t *testing.T) {
+	for _, selection := range []string{"example.org/project/gate", "./gate/...", "example.net/dep", "./gate/main_test.go", "-run=TestFast"} {
+		t.Run("selector_"+selection, func(t *testing.T) { checkCombinedSelector(t, selection) })
+	}
 	t.Run("review", checkCombinedReview)
 	t.Run("checks_key", checkCombinedCheckKey)
 	for _, mode := range []string{"cached", "focused"} {
@@ -284,5 +314,74 @@ func checkSeparateGateOptions(t *testing.T, mode string) {
 	}
 	if len(g.commands[0]) != 3 || !reflect.DeepEqual(g.commands[0][1:], a.task.Checks) || len(g.options[0].Packages) != 0 {
 		t.Fatal("weaker gate implied full uncached check", g.commands, g.options)
+	}
+}
+
+func checkCombinedSelector(t *testing.T, selection string) {
+	t.Parallel()
+	f, a, g := combinedChecksFixture(t, "pass")
+	g.selected = []string{selection}
+	combined := selection == "example.org/project/gate" || selection == "./gate/..."
+	if err := recordedRepositoryGate(f, a, false); err != nil {
+		t.Fatal("valid gate failed after selection", err)
+	}
+	want := 3
+	if combined {
+		want = 1
+		checkCombinedRecord(t, f, a, 2, false, false)
+	} else {
+		if !reflect.DeepEqual(g.commands[0][1:], a.task.Checks) {
+			t.Fatal("unknown selection lost literal checks", g.commands)
+		}
+		var result struct {
+			Combined []any `json:"combined_checks"`
+		}
+		if err := json.Unmarshal([]byte(runsAt(f.runs("t1"), "gate")[0].Result), &result); err != nil || len(result.Combined) != 0 {
+			t.Fatal("unknown selection promoted", result, err)
+		}
+	}
+	if len(g.commands[0]) != want {
+		t.Fatal("selection changed execution count", g.commands)
+	}
+}
+
+func checkInheritedGoFlags(t *testing.T) {
+	for _, tc := range []struct {
+		name, flags, timeout string
+		check                []string
+	}{
+		{"run", "-run=TestFast", "45m", []string{"go", "test", "./extra", "-run=TestRequired", "-count=1", "-timeout=45m"}},
+		{"count", "-count=2", "45m", []string{"go", "test", "./extra", "-timeout=45m"}},
+		{"timeout_check", "-timeout=1m", "10m", []string{"go", "test", "./extra", "-count=1"}},
+		{"timeout_gate", "-timeout=1m", "", []string{"go", "test", "./extra", "-count=1", "-timeout=10m"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GOFLAGS", tc.flags)
+			f, a, g := combinedChecksFixture(t, "pass")
+			if tc.timeout != "45m" {
+				argv := []string{"go", "test", "{affected}", "-count=1"}
+				if tc.timeout != "" {
+					argv = append(argv, "-timeout="+tc.timeout)
+				}
+				definition, _ := json.Marshal(map[string]any{"affected": []string{"select"}, "commands": [][]string{argv}})
+				a.base = f.commit(map[string]string{"theora.gate.json": string(definition)})
+			}
+			a.candidate = f.commit(map[string]string{"changed.go": "next\n"})
+			a.task.Checks = [][]string{tc.check}
+			g.failArgv = tc.check
+			if err := recordedRepositoryGate(f, a, false); failure(err) != graph.GateFailed {
+				t.Fatalf("inherited defaults hid failing literal check: %v", err)
+			}
+			if len(g.commands[0]) != 2 || !reflect.DeepEqual(g.commands[0][1], tc.check) {
+				t.Fatal("inherited defaults were inferred from argv", g.commands)
+			}
+			requireText(t, strings.Join(gate.Environment(g.options[0].Env), "\n"), "GOFLAGS="+tc.flags)
+			var result struct {
+				Combined []any `json:"combined_checks"`
+			}
+			if err := json.Unmarshal([]byte(runsAt(f.runs("t1"), "gate")[0].Result), &result); err != nil || len(result.Combined) != 0 {
+				t.Fatal("inherited defaults promoted", result, err)
+			}
+		})
 	}
 }

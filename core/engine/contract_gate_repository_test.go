@@ -57,6 +57,18 @@ func (g *repositoryPackagesGate) Run(_ context.Context, _ string, commands [][]s
 		report.Affected = append(report.Affected, pkg)
 	}
 	sort.Strings(report.Affected)
+	if opts.Plan != nil {
+		var extra []string
+		commands, extra = opts.Plan(report.Affected)
+		for _, pkg := range extra {
+			packages[pkg] = true
+		}
+		report.Affected = nil
+		for pkg := range packages {
+			report.Affected = append(report.Affected, pkg)
+		}
+		sort.Strings(report.Affected)
+	}
 	g.selected = append(g.selected, report.Affected)
 	report.Commands = append(report.Commands, gate.CommandResult{Argv: opts.Affected})
 	for _, argv := range commands {

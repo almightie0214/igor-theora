@@ -56,9 +56,14 @@ func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit stri
 	commands = append(commands, definition.Commands...)
 	module := ""
 	if candidateGate {
-		var checks [][]string
-		checks, combined, module = e.planGateChecks(ctx, a, definition.Commands, &opts, prefix)
-		commands = append(commands, checks...)
+		fileCommands := append([][]string(nil), commands...)
+		commands = append(commands, a.task.Checks...)
+		opts.Plan = func(selected []string) ([][]string, []string) {
+			extra := gate.Options{Env: opts.Env}
+			var checks [][]string
+			checks, combined, module = e.planGateChecks(ctx, a, definition.Commands, &extra, prefix, selected)
+			return append(append([][]string(nil), fileCommands...), checks...), extra.Packages
+		}
 	}
 	report, err = e.deps.Gate.Run(ctx, path, commands, opts)
 	if checkErr := finishCombinedChecks(report, combined, module, err); checkErr != nil {

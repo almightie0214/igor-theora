@@ -99,7 +99,7 @@ func goCheckPackage(pkg string, affected bool) bool {
 	return gatePath(name) && path.Ext(name) != ".go" && !strings.Contains(name, "...") && !strings.ContainsAny(name, "@{}")
 }
 
-func combinedGateChecks(commands, checks [][]string, opts *gate.Options, prefix int) ([][]string, []gateCheckRecord) {
+func combinedGateChecks(commands, checks [][]string, opts *gate.Options, prefix int, selected []string, module string) ([][]string, []gateCheckRecord) {
 	index := 0
 	for i, argv := range commands {
 		if len(argv) >= 2 && argv[0] == "go" && argv[1] == "test" {
@@ -108,6 +108,10 @@ func combinedGateChecks(commands, checks [][]string, opts *gate.Options, prefix 
 	}
 	full, ok := parseGoCheck(commands[index], true)
 	if !ok || full.focused || !full.uncached {
+		return checks, nil
+	}
+	packages, known := selectedGoPackages(append(append([]string(nil), selected...), full.packages...), module)
+	if !known {
 		return checks, nil
 	}
 	var separate [][]string
@@ -120,7 +124,7 @@ func combinedGateChecks(commands, checks [][]string, opts *gate.Options, prefix 
 		}
 		opts.Packages = append(opts.Packages, check.packages...)
 		// The selector is the first output event, before auxiliary command pairs.
-		combined = append(combined, gateCheckRecord{Argv: argv, OutputEvent: prefix + index + 2, packages: check.packages})
+		combined = append(combined, gateCheckRecord{Argv: argv, OutputEvent: prefix + index + 2, packages: append(check.packages, packages...)})
 	}
 	return separate, combined
 }
@@ -134,8 +138,7 @@ func finishCombinedChecks(report gate.Report, combined []gateCheckRecord, module
 		}
 		command := report.Commands[index]
 		_, complete := lastCompleteGoTest(gate.Report{Commands: []gate.CommandResult{command}})
-		actual, parsed := parseGoCheck(command.Argv, false)
-		if complete && parsed && command.ExitCode == 0 && goCheckOutput(command, append(actual.packages, entry.packages...), module) {
+		if complete && command.ExitCode == 0 && goCheckOutput(command, entry.packages, module) {
 			entry.Fulfilled = true
 		}
 	}
@@ -187,15 +190,45 @@ func combinedChecksText(combined []gateCheckRecord, report gate.Report, runID in
 	return b.String()
 }
 
-func (e *Engine) planGateChecks(ctx context.Context, a *attemptState, commands [][]string, opts *gate.Options, prefix int) ([][]string, []gateCheckRecord, string) {
+func (e *Engine) planGateChecks(ctx context.Context, a *attemptState, commands [][]string, opts *gate.Options, prefix int, selected []string) ([][]string, []gateCheckRecord, string) {
 	if len(a.task.Checks) == 0 || !gateSkipDefinition(commands) {
 		return a.task.Checks, nil, ""
+	}
+	for _, entry := range gate.Environment(opts.Env) {
+		if value, found := strings.CutPrefix(entry, "GOFLAGS="); found && strings.TrimSpace(value) != "" {
+			return a.task.Checks, nil, ""
+		}
 	}
 	data, err := e.deps.Git.FileAt(ctx, a.candidate, "go.mod")
 	module := gateModule(data)
 	if err != nil || module == "" {
 		return a.task.Checks, nil, ""
 	}
-	checks, combined := combinedGateChecks(commands, a.task.Checks, opts, prefix)
+	checks, combined := combinedGateChecks(commands, a.task.Checks, opts, prefix, selected, module)
 	return checks, combined, module
+}
+
+func selectedGoPackages(selected []string, module string) ([]string, bool) {
+	var packages []string
+	for _, pkg := range selected {
+		if pkg == "{affected}" {
+			continue
+		}
+		if pkg == module {
+			pkg = "."
+		} else if strings.HasPrefix(pkg, module+"/") {
+			pkg = "./" + strings.TrimPrefix(pkg, module+"/")
+		}
+		if base, pattern := strings.CutSuffix(pkg, "/..."); pattern {
+			if !goCheckPackage(base, false) {
+				return nil, false
+			}
+			continue
+		}
+		if !goCheckPackage(pkg, false) {
+			return nil, false
+		}
+		packages = append(packages, pkg)
+	}
+	return packages, true
 }
