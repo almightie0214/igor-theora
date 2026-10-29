@@ -14,6 +14,7 @@ type HumanQuestion struct {
 	Summary     string
 	Instruction string
 	Reason      string
+	Display     string
 	At          time.Time
 }
 
@@ -68,7 +69,7 @@ func (s *Store) HumanQuestions(ctx context.Context, ref graph.TaskRef) ([]HumanQ
 	for rows.Next() {
 		var question HumanQuestion
 		var at string
-		if err := rows.Scan(&question.Seq, &question.RunID, &question.Summary, &question.Instruction, &question.Reason, &at); err != nil {
+		if err := rows.Scan(&question.Seq, &question.RunID, &question.Summary, &question.Instruction, &question.Reason, &question.Display, &at); err != nil {
 			return nil, fmt.Errorf("read human question: %w", err)
 		}
 		question.At, err = time.Parse(time.RFC3339, at)
@@ -81,6 +82,6 @@ func (s *Store) HumanQuestions(ctx context.Context, ref graph.TaskRef) ([]HumanQ
 }
 
 var humanQuestionsListSQL = humanQuestionsSQL(humanTaskSQL) + `SELECT seq,run_id,
- COALESCE(payload->>'$.human_question.summary',''),COALESCE(payload->>'$.human_question.instruction',''),
- COALESCE(payload->>'$.human_question.reason',''),at
+ COALESCE(NULLIF(payload->>'$.human_question.need',''),payload->>'$.human_question.summary',''),COALESCE(NULLIF(payload->>'$.human_question.recommendation',''),payload->>'$.human_question.instruction',''),
+ COALESCE(payload->>'$.human_question.reason',''),COALESCE((SELECT d.answer FROM design_turns d WHERE d.task_question_seq=human_questions.seq),payload->>'$.human_question.display',''),at
  FROM human_questions ORDER BY seq`

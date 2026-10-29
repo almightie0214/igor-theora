@@ -62,7 +62,7 @@ func advisorSource(t *testing.T, f *fixture, a *attemptState, kind, body string)
 }
 
 func advisorReply(id int64, verdict string) codex.Response {
-	return response(toolCall("submit_advice", map[string]any{"request_id": id, "verdict": verdict, "summary": "상황 요약", "instruction": "소유 writer에서 처리한다", "reason": "사람의 권한이 필요하다"}))
+	return response(toolCall("submit_advice", map[string]any{"request_id": id, "verdict": verdict, "summary": "상황 요약", "instruction": "소유 writer에서 처리한다", "reason": "사람의 권한이 필요하다", "category": "login", "need": "로그인 갱신", "recommendation": "PC에서 인증한다"}))
 }
 
 func checkAdvisorOutcomes(t *testing.T) {
@@ -73,6 +73,9 @@ func checkAdvisorOutcomes(t *testing.T) {
 			kind := "decision"
 			if verdict == "answer" || verdict == "human" {
 				kind = "question"
+			}
+			if verdict == "human" {
+				scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 			}
 			request := advisorSource(t, f, a, kind, "원래 요청을 유지한다")
 			a.compare = &compareMeta{Reviewer: Role{Provider: "claude", Model: "fixed-reviewer", ContextTokens: 120000, Fallback: []codex.Target{{Provider: "codex", Model: "review-fallback", ContextTokens: 100000}}}}

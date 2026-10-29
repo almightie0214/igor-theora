@@ -14,11 +14,12 @@ import (
 )
 
 type advisorJob struct {
-	id     int64
-	done   chan struct{}
-	cancel context.CancelFunc
-	joined bool
-	err    error
+	id             int64
+	done           chan struct{}
+	cancel         context.CancelFunc
+	joined         bool
+	err            error
+	question, chat int64
 }
 
 type advisorQueue struct {
@@ -124,19 +125,19 @@ func (q *advisorQueue) requestFrom(ctx context.Context, parentID int64, request 
 		}
 	}
 	if run.Status != "running" {
-		err := e.deps.Store.FinishAdvisor(ctx, run.ID, run.Status, run.Failure, run.Result, run.Usage, run.FinishedAt)
+		_, _, err := e.storeTaskAdvice(ctx, run.ID, run.Status, run.Failure, run.Result, run.Usage, run.FinishedAt)
 		return run.ID, err
 	}
 	settings, err := e.modelSettings(ctx, "review")
 	if err != nil {
-		recordErr := e.finishAdvisor(ctx, run.ID, request.ID, agent.Result{}, err)
+		_, _, recordErr := e.finishAdvisor(ctx, run.ID, request, agent.Result{}, err)
 		return 0, errors.Join(err, recordErr)
 	}
 	owner := q.owner
 	owner.runID, owner.round, owner.task.Attempt = parentID, run.Round, run.Attempt
 	owner.base, owner.worktree = run.BaseCommit, run.Worktree
 	if err := e.reviewDecisions(ctx, &owner); err != nil {
-		recordErr := e.finishAdvisor(ctx, run.ID, request.ID, agent.Result{}, err)
+		_, _, recordErr := e.finishAdvisor(ctx, run.ID, request, agent.Result{}, err)
 		return 0, errors.Join(err, recordErr)
 	}
 	child, cancel := context.WithCancel(ctx)
@@ -165,17 +166,32 @@ func (q *advisorQueue) run(ctx context.Context, job *advisorJob, spec agent.Spec
 	if err == nil {
 		result, err = agent.Run(ctx, spec)
 	}
-	job.err = q.engine.finishAdvisor(ctx, job.id, spec.AdviceRequest.ID, result, err)
+	job.question, job.chat, job.err = q.engine.finishAdvisor(ctx, job.id, *spec.AdviceRequest, result, err)
 	q.engine.Wake()
 }
 
-func (e *Engine) finishAdvisor(parent context.Context, id, requestID int64, result agent.Result, cause error) error {
-	if result.Advice == nil && parent.Err() != nil {
+func (e *Engine) finishAdvisor(parent context.Context, id int64, request agent.AdviceRequest, result agent.Result, cause error) (int64, int64, error) {
+	if (result.Advice == nil || result.Advice.Verdict == "human") && parent.Err() != nil {
 		cause = &agent.RunError{Failure: string(graph.Interrupted), Cause: parent.Err()}
 	}
 	if cause == nil && result.Advice == nil {
 		cause = &agent.RunError{Failure: string(graph.NoSubmit)}
 	}
+	if cause == nil && result.Advice.Verdict == "human" {
+		data, err := taskAdviceData(request, *result.Advice)
+		if err != nil {
+			return 0, 0, err
+		}
+		question, chat, err := e.storeTaskAdvice(parent, id, "succeeded", "", string(data), store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}, e.deps.Clock.Now())
+		if parent.Err() == nil || err == nil {
+			return question, chat, err
+		}
+		cause = &agent.RunError{Failure: string(graph.Interrupted), Cause: parent.Err()}
+	}
+	return 0, 0, e.recordAdvisorEnd(parent, id, request.ID, result, cause)
+}
+
+func (e *Engine) recordAdvisorEnd(parent context.Context, id, requestID int64, result agent.Result, cause error) error {
 	status, kind := "succeeded", graph.Failure("")
 	if cause != nil {
 		status, kind = "failed", failure(cause)
@@ -192,10 +208,10 @@ func (e *Engine) finishAdvisor(parent context.Context, id, requestID int64, resu
 	}
 	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 	defer cancel()
-	if err == nil {
-		err = e.deps.Store.FinishAdvisor(ctx, id, status, kind, string(data), store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}, e.deps.Clock.Now())
+	if err != nil {
+		return err
 	}
-	return err
+	return e.deps.Store.FinishAdvisor(ctx, id, status, kind, string(data), store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}, e.deps.Clock.Now())
 }
 
 func (q *advisorQueue) join(ctx context.Context) (string, error) {
@@ -211,6 +227,9 @@ func (q *advisorQueue) join(ctx context.Context) (string, error) {
 		}
 		if !job.joined {
 			fmt.Fprintf(&notice, "검토자 자식 run %d 판단이 저장되었다. Task 입력의 답·지시를 확인한다.\n", job.id)
+			if job.question != 0 {
+				fmt.Fprintf(&notice, "사람 질문 seq %d · 대화 %d에 게시했다.\n", job.question, job.chat)
+			}
 			job.joined = true
 		}
 	}

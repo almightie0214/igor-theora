@@ -54,6 +54,9 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 	if _, err := e.deps.Git.PrepareIntegration(ctx); err != nil {
 		return err
 	}
+	if err := e.resetTaskQuestions(ctx); err != nil {
+		return err
+	}
 	e.reset = true
 	return nil
 }

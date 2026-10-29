@@ -9,19 +9,25 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type AdviceRequest struct {
 	ID         int64
 	Kind, Body string
+	TaskNumber int64
+	Language   string
 }
 
 type Advice struct {
-	RequestID   int64  `json:"request_id"`
-	Verdict     string `json:"verdict"`
-	Summary     string `json:"summary"`
-	Instruction string `json:"instruction"`
-	Reason      string `json:"reason"`
+	RequestID      int64  `json:"request_id"`
+	Verdict        string `json:"verdict"`
+	Summary        string `json:"summary"`
+	Instruction    string `json:"instruction"`
+	Reason         string `json:"reason"`
+	Category       string `json:"category"`
+	Need           string `json:"need"`
+	Recommendation string `json:"recommendation"`
 }
 
 func (l *loop) askReviewer(ctx context.Context, call codex.Item) (bool, string, error) {
@@ -44,9 +50,11 @@ func (l *loop) askReviewer(ctx context.Context, call codex.Item) (bool, string, 
 }
 
 func adviceSchema() codex.ToolSpec {
-	return toolSchema("submit_advice", "Finish this request's read-only judgment. Decisions use ok or redirect (instruction required); questions use answer (summary and instruction required) or human (summary, instruction and reason required). Invalid submissions continue this child run.", "request_id verdict", map[string]any{
+	return toolSchema("submit_advice", "Finish this request's read-only judgment. Decisions use ok or redirect (instruction required); questions use answer (summary and instruction required) or human (category login/account/outcome, need, reason and recommendation required; each completed translated display line including the Task number must be at most 120 Unicode characters, without CR, LF or NUL). Invalid submissions continue this child run.", "request_id verdict", map[string]any{
 		"request_id": field("integer"), "verdict": map[string]any{"type": "string", "enum": []string{"ok", "redirect", "answer", "human"}},
 		"summary": field("string"), "instruction": field("string"), "reason": field("string"),
+		"category": map[string]any{"type": "string", "enum": []string{"login", "account", "outcome"}},
+		"need":     field("string"), "recommendation": field("string"),
 	})
 }
 
@@ -77,13 +85,16 @@ func (l *loop) advisorCall(call codex.Item) (bool, string, error) {
 }
 
 func decodeAdvice(raw string, value *Advice) error {
+	if !utf8.ValidString(raw) {
+		return errors.New("arguments must be valid UTF-8")
+	}
 	var fields map[string]json.RawMessage
 	if err := decodeArguments(raw, &fields); err != nil {
 		return err
 	}
 	for name, field := range fields {
 		switch name {
-		case "request_id", "verdict", "summary", "instruction", "reason":
+		case "request_id", "verdict", "summary", "instruction", "reason", "category", "need", "recommendation":
 		default:
 			return fmt.Errorf("unknown argument %q", name)
 		}
@@ -110,11 +121,39 @@ func validateAdvice(request *AdviceRequest, value Advice) error {
 	if value.Verdict != "answer" && value.Verdict != "human" {
 		return errors.New("question requires answer or human")
 	}
+	if value.Verdict == "human" {
+		_, err := TaskQuestionBody(request.Language, request.TaskNumber, value)
+		return err
+	}
 	if strings.TrimSpace(value.Summary) == "" || strings.TrimSpace(value.Instruction) == "" {
 		return errors.New("question requires a nonempty summary and instruction")
 	}
-	if value.Verdict == "human" && strings.TrimSpace(value.Reason) == "" {
-		return errors.New("human requires a nonempty reason")
-	}
 	return nil
+}
+
+func TaskQuestionBody(language string, number int64, value Advice) (string, error) {
+	if number < 1 {
+		return "", errors.New("Task number must be positive")
+	}
+	switch value.Category {
+	case "login", "account", "outcome":
+	default:
+		return "", errors.New("human category must be login, account or outcome")
+	}
+	for _, text := range []string{value.Need, value.Reason, value.Recommendation} {
+		if !utf8.ValidString(text) || strings.TrimSpace(text) == "" || strings.ContainsAny(text, "\r\n\x00") {
+			return "", errors.New("human need, reason and recommendation must be nonblank UTF-8 lines without CR, LF or NUL")
+		}
+	}
+	lines := []string{
+		fmt.Sprintf(lang.Text(language, "T-%d · 필요: %s"), number, value.Need),
+		fmt.Sprintf(lang.Text(language, "이유: %s"), value.Reason),
+		fmt.Sprintf(lang.Text(language, "추천: %s"), value.Recommendation),
+	}
+	for _, line := range lines {
+		if utf8.RuneCountInString(line) > 120 {
+			return "", errors.New("each completed human question line must be at most 120 Unicode characters")
+		}
+	}
+	return strings.Join(lines, "\n"), nil
 }
