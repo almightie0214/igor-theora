@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -14,9 +15,10 @@ import (
 )
 
 func TestBundledContracts(t *testing.T) {
-	for _, mode := range []string{"missing", "empty", "agent", "designer-tools", "relative", "complete"} {
+	for _, mode := range []string{"missing", "empty", "agent", "designer-tools", "relative", "complete", "spaces"} {
 		t.Run(mode, func(t *testing.T) { checkBundledSource(t, mode) })
 	}
+	t.Run("development", checkBundledDevelopment)
 	t.Run("published", checkBundledPublished)
 	t.Run("concurrent", checkBundledConcurrent)
 	t.Run("unwritable", func(t *testing.T) {
@@ -39,12 +41,15 @@ func TestBundledContracts(t *testing.T) {
 func checkBundledSource(t *testing.T, mode string) {
 	configHome(t)
 	source := filepath.Join(t.TempDir(), "checkout")
+	if mode == "spaces" {
+		source = filepath.Join(t.TempDir(), "checkout with spaces")
+	}
 	switch mode {
 	case "empty":
 		if err := os.Mkdir(source, 0700); err != nil {
 			t.Fatal(err)
 		}
-	case "agent", "designer-tools", "complete":
+	case "agent", "designer-tools", "complete", "spaces", "missing":
 		writeBundledTree(t, source)
 		missing := map[string]string{"agent": "roles/implementer/agent.md", "designer-tools": "roles/designer/tools.md"}[mode]
 		if missing != "" {
@@ -52,32 +57,46 @@ func checkBundledSource(t *testing.T, mode string) {
 				t.Fatal(err)
 			}
 		}
+		if mode == "missing" {
+			if err := os.RemoveAll(source); err != nil {
+				t.Fatal(err)
+			}
+		}
 	case "relative":
-		source = "core/config/contracts.go"
+		writeBundledTree(t, source)
+		t.Chdir(filepath.Dir(source))
+		source = filepath.Base(source)
 	}
-	root, err := contractsRoot(checkoutOf(filepath.Join(source, "core", "config", "contracts.go")))
-	if err != nil {
-		t.Fatal(err)
-	}
+	previous := BuildSourceRoot
+	t.Cleanup(func() { BuildSourceRoot = previous })
+	BuildSourceRoot = source + string(filepath.Separator) + "."
 	want := bundledPath(t)
-	if mode == "complete" {
+	if mode == "complete" || mode == "spaces" {
 		want = source
 	}
-	if root != want {
-		t.Fatalf("root = %q; want %q", root, want)
+	if DefaultRoles(t.TempDir()) != filepath.Join(want, "roles") || DefaultHarness() != filepath.Join(want, "AGENTS.md") {
+		t.Fatalf("defaults did not use %q: roles=%q harness=%q", want, DefaultRoles(""), DefaultHarness())
 	}
-	for _, name := range []string{"roles", "AGENTS.md"} {
-		if got := defaultContract(source, name); got != filepath.Join(want, name) {
-			t.Fatalf("default %s = %q", name, got)
-		}
+	assertBundledTree(t, want)
+	checkBundledUnchanged(t, sourceCheckout(), want)
+}
+
+func checkBundledDevelopment(t *testing.T) {
+	configHome(t)
+	previous := BuildSourceRoot
+	t.Cleanup(func() { BuildSourceRoot = previous })
+	BuildSourceRoot = ""
+	_, source, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("compile-time filename unavailable")
 	}
-	assertBundledTree(t, root)
-	if mode == "complete" {
-		if DefaultRoles("") != filepath.Join(sourceCheckout(), "roles") || DefaultHarness() != filepath.Join(sourceCheckout(), "AGENTS.md") {
-			t.Fatal("complete compile-time checkout was not used")
-		}
+	want := checkoutOf(source)
+	if want == "" {
+		want = bundledPath(t)
 	}
-	checkBundledUnchanged(t, source, root)
+	if DefaultRoles("") != filepath.Join(want, "roles") || DefaultHarness() != filepath.Join(want, "AGENTS.md") {
+		t.Fatalf("development defaults did not use %q", want)
+	}
 }
 
 func bundledPath(t *testing.T) string {
