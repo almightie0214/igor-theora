@@ -27,13 +27,24 @@ const size=n=>n>=1048576?(n/1048576).toFixed(1)+' MiB':(n/1024).toFixed(1)+' KiB
 const foldAttrs=(key,label)=>`data-fold="${V.esc(key)}" data-fold-label="${V.esc(label)}"`;
 const projectPath=(path,source)=>source?path+(path.includes('?')?'&':'?')+'project='+encodeURIComponent(source):path;
 const chatPath=(id,source)=>'/design'+(id?'/'+id:'')+(source?'?source='+encodeURIComponent(source):'');
-function attachments(items,source) {
- return (items||[]).map(a=>{
-  const path=projectPath('/api/design/attachment/'+a.id,source),label=`<span data-user>${V.esc(a.name)} · ${size(a.size)}</span>`;
-  return a.mime==='image/png'||a.mime==='image/jpeg'?`<button type="button" class="design-file" data-photo-id="${V.esc(a.id)}" aria-label="${V.esc(t('사진 보기')+' · '+a.name)}"><img src="${path}" alt="" height="96">${label}</button>`:`<a class="design-file" href="${path}" target="_blank" rel="noopener">${label}</a>`;
- }).join('');
-}
 const isPhoto=a=>a.mime==='image/png'||a.mime==='image/jpeg';
+function attachment(a,source,media='') {
+ const path=projectPath('/api/design/attachment/'+a.id,source),label=`<span data-user>${V.esc(a.name)} · ${size(a.size)}</span>`;
+ return isPhoto(a)?`<button type="button" class="design-file" ${media} data-photo-id="${V.esc(a.id)}" aria-label="${V.esc(t('사진 보기')+' · '+a.name)}"><img src="${path}" alt="" height="96">${label}</button>`:`<a class="design-file" ${media} href="${path}" target="_blank" rel="noopener">${label}</a>`;
+}
+function attachments(items,source) {
+ return (items||[]).map(a=>attachment(a,source)).join('');
+}
+function bubbleFiles(items,render) {
+ if(!items?.length)return '';
+ let photos=0;
+ const body=items.map((a,i)=>{
+  photos=isPhoto(a)?photos+1:0;
+  const cell=!isPhoto(a)?'file':photos%2&&!isPhoto(items[i+1]||{})?'wide':'photo';
+  return render(a,i,`data-media="${cell}"`);
+ }).join('');
+ return `<div class="design-files design-bubble-files">${body}</div>`;
+}
 function localFileLabel(a,i,attr) {
  const label=`<span data-user>${V.esc(a.name)} · ${size(a.bytes.length)}</span>`;
  return isPhoto(a)?`<button type="button" ${attr}="${i}" aria-label="${V.esc(t('사진 보기')+' · '+a.name)}">${label}</button>`:label;
@@ -110,7 +121,9 @@ function turnRequest(turn,clock,source) {
  }
  const waiting=['queued','steer'].includes(turn.delivery);
  const actions=waiting?`<div id="design-actions-${turn.id}" class="design-queue-actions" data-queue="${turn.id}">${['toggle','edit','cancel'].map((action,i)=>`<button class="small-label" data-queue-action="${action}" data-turn="${turn.id}">${[turn.delivery==='steer'?t('끼어들기 취소'):t('끼어들기'),t('수정'),t('취소')][i]}</button>`).join('')}</div>`:'';
- return `<div class="design-user" data-message="${turn.id}:user"><div class="design-bubble mine"${waiting?` data-queue-bubble="${turn.id}"`:''}><div class="design-user-row"><p id="design-message-${turn.id}" data-user class="design-message">${V.esc(V.retroCardText(turn.text))}</p></div><div class="design-files">${attachments(turn.attachments,source)}</div><div class="design-bubble-meta design-queue">${bodyCopyButton('user',turn.id,turn.text)}${clock}<span data-delivery="${turn.id}"></span></div></div>${actions}</div>`;
+ const media=bubbleFiles(turn.attachments,(a,i,attr)=>attachment(a,source,attr));
+ const body=turn.text?`<p data-user class="design-message">${V.esc(V.retroCardText(turn.text))}</p>`:'';
+ return `<div class="design-user" data-message="${turn.id}:user"><div class="design-bubble mine"${waiting?` data-queue-bubble="${turn.id}"`:''}><div class="design-user-row" id="design-message-${turn.id}">${media}${body}</div><div class="design-bubble-meta design-queue">${bodyCopyButton('user',turn.id,turn.text)}${clock}<span data-delivery="${turn.id}"></span></div></div>${actions}</div>`;
 }
 const choiceAnswerLines=(text,titles)=>{
  const parts=[];let current=[];
@@ -181,7 +194,9 @@ function localBubble(r) {
  const id=V.esc(r.payload.request_id),busy=r.state==='sending';
  const label=busy?t('보내는 중'):r.state==='uncertain'?t('전송 결과 미확인 · 눌러서 다시 확인'):t('보내지 못함 · 눌러서 입력칸으로 되돌리기');
  const icon=busy?`<span class="design-delivery-icon spinner" role="img" tabindex="0" aria-label="${label}" title="${label}" data-tip="${label}">${V.icons.spinner}</span>`:`<button class="icon-btn design-local-action" data-local-action="${id}" aria-label="${label}" aria-description="${V.esc(r.reason||'')}" title="${V.esc(label+(r.reason?' · '+r.reason:''))}" data-tip="${V.esc(label+(r.reason?' · '+r.reason:''))}">${V.icons[r.state==='rejected'?'alert':'triangle']}</button>`;
- return `<div class="design-user" data-local="${id}" data-state="${r.state}"><div class="design-bubble mine"><p data-user class="design-message">${V.esc(r.payload.text)}</p><div class="design-files">${r.files.map((f,i)=>`<span class="design-file">${localFileLabel(f,i,'data-local-photo')}</span>`).join('')}</div><div class="design-bubble-meta">${bodyCopyButton('local',r.payload.request_id,r.payload.text)}${timeMark(r.at)}${icon}</div></div></div>`;
+ const media=bubbleFiles(r.files,(f,i,attr)=>`<span class="design-file" ${attr}>${localFileLabel(f,i,'data-local-photo')}</span>`);
+ const body=r.payload.text?`<p data-user class="design-message">${V.esc(r.payload.text)}</p>`:'';
+ return `<div class="design-user" data-local="${id}" data-state="${r.state}"><div class="design-bubble mine">${media}${body}<div class="design-bubble-meta">${bodyCopyButton('local',r.payload.request_id,r.payload.text)}${timeMark(r.at)}${icon}</div></div></div>`;
 }
 function inputPanel() {
  return `${composer()}<p id="design-error" class="error-text" role="alert"></p>`;
