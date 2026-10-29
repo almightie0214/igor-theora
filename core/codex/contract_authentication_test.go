@@ -46,6 +46,7 @@ func TestAuthentication(t *testing.T) {
 		{"CheckAccess", checkAccess},
 		{"KeyFiles", checkKeyFiles},
 		{"HiveRequest", checkHiveRequest},
+		{"CodexCredentialRequests", checkCodexCredentialRequests},
 		{"RefreshRewritesFileAtomically", checkRefreshRewritesFileAtomically},
 		{"RefreshSkipsSaveAfterLogout", checkRefreshSkipsSaveAfterLogout},
 		{"RefreshAdoptsNewerLogin", checkRefreshAdoptsNewerLogin},
@@ -121,6 +122,8 @@ func checkKeyFiles(t *testing.T) {
 		provider, name, fields string
 		invalid                bool
 	}{
+		{"codex", "key", `"api_key":"openai-test-secret-key-1234"`, false},
+		{"codex", "mixed", `"api_key":"openai-test-secret-key-1234","access_token":"access"`, true},
 		{"coral", "key", `"api_key":"cb-test-secret-key-1234"`, false},
 		{"coral", "missing", `"access_token":"access","refresh_token":"refresh","expires_at":"2030-01-01T00:00:00Z"`, true},
 		{"coral", "mixed", `"api_key":"cb-test-secret-key-1234","access_token":"access"`, true},
@@ -788,7 +791,6 @@ func checkRegistryKeyHeaders(t *testing.T) {
 func checkRegistryInvalidFiles(t *testing.T) {
 	for _, tc := range []struct{ name, provider, key string }{
 		{"unknown", "orca", ""},
-		{"codex key", "codex", "fixture-key"},
 		{"xai key", "xai", "fixture-key"},
 		{"key only oauth", "coral", ""},
 	} {

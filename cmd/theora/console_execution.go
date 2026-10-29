@@ -15,6 +15,34 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func consoleExecutionRoutes() []consoleRoute {
+	return []consoleRoute{
+		{path: "/settings/execution", method: http.MethodGet, shell: true},
+		{path: "/run", method: http.MethodGet, serve: func(w http.ResponseWriter, r *http.Request, _ consoleTarget, control *consoleControl) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Theora-Binary", control.binary)
+			// Advertise the server's old-control protection, not the project's DB phase.
+			w.Header().Set("Theora-Execution-Control", "1")
+			_, _ = w.Write([]byte(uiRunState()))
+		}},
+	}
+}
+
+func consoleExecutionWriteRoutes() []consoleRoute {
+	return []consoleRoute{
+		{path: "/execution", method: http.MethodPost, fetchSite: true, owned: true, errorReply: consoleJSONError,
+			body: consoleRouteBody{media: "execution", limit: 64 * 1024},
+			serve: func(w http.ResponseWriter, r *http.Request, _ consoleTarget, c *consoleControl) {
+				c.executionWrite(w, r)
+			}},
+		{path: "/execution/priority", method: http.MethodPost, fetchSite: true, owned: true, errorReply: consoleJSONError,
+			body: consoleRouteBody{media: "execution", limit: 64 * 1024},
+			serve: func(w http.ResponseWriter, r *http.Request, _ consoleTarget, c *consoleControl) {
+				c.priorityWrite(w, r)
+			}},
+	}
+}
+
 func uiRunState() string {
 	endpoint, err := readExecutionEndpoint()
 	if err != nil {
@@ -124,12 +152,11 @@ func consoleExecutionKeys(data []byte) error {
 }
 
 func (c *consoleControl) executionWrite(w http.ResponseWriter, r *http.Request) {
-	site := r.Header.Get("Sec-Fetch-Site")
-	if site != "" && site != "same-origin" && site != "none" {
+	if !consoleReadSite(r) {
 		consoleJSON(w, nil, errors.New("forbidden fetch site"), 403)
 		return
 	}
-	data, err := consoleBody(r, 64*1024)
+	data, err := consoleBody(r)
 	if err != nil {
 		consoleJSON(w, nil, err, 400)
 		return

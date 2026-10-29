@@ -15,6 +15,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func consoleUsageAPIRoutes() []consoleRoute {
+	return []consoleRoute{{path: "/api/usage", method: http.MethodGet, api: func(r *http.Request, s *store.Store, project string) (any, error, int) {
+		return consoleRouteResult(consoleUsageAPI(r, s, project, time.Now()))
+	}}}
+}
+
 func consoleUsageAPI(r *http.Request, s *store.Store, project string, now time.Time) (consoleRow, error) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {

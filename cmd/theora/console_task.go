@@ -3,11 +3,28 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func consoleTaskRoutes() []consoleRoute {
+	return []consoleRoute{
+		{path: "/", method: http.MethodGet, shell: true},
+		{path: "/tasks", method: http.MethodGet, shell: true},
+		{match: taskAddress, method: http.MethodGet, shell: true},
+		{match: consoleTaskAPIAddress, method: http.MethodGet, detail: true, api: func(r *http.Request, s *store.Store, _ string) (any, error, int) {
+			return consoleRouteResult(consoleTask(r.Context(), s, strings.TrimPrefix(r.URL.Path, "/api/task/")))
+		}},
+	}
+}
+
+func consoleTaskAPIAddress(path string) bool {
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	return len(parts) == 4 && parts[0] == "api" && parts[1] == "task"
+}
 
 func taskAddress(path string) bool {
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
@@ -89,4 +106,21 @@ func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, 
 		}
 	}
 	return nil, store.ErrTaskNotFound
+}
+
+func consoleTaskWriteRoutes() []consoleRoute {
+	serve := func(w http.ResponseWriter, r *http.Request, target consoleTarget, c *consoleControl) {
+		c.formWrite(w, r, target, c.taskForm)
+	}
+	return []consoleRoute{
+		{path: "/task/answer", method: http.MethodPost, target: true, body: consoleRouteBody{media: "application/x-www-form-urlencoded", fields: []string{"task", "text"}}, serve: serve},
+		{path: "/task/tell", method: http.MethodPost, target: true, body: consoleRouteBody{media: "application/x-www-form-urlencoded", fields: []string{"task", "text"}}, serve: serve},
+		{path: "/task/retry", method: http.MethodPost, target: true, body: consoleRouteBody{media: "application/x-www-form-urlencoded", fields: []string{"task"}}, serve: serve},
+		{path: "/task/grant", method: http.MethodPost, target: true, body: consoleRouteBody{media: "application/x-www-form-urlencoded", fields: []string{"task", "reason"}}, serve: serve},
+	}
+}
+
+func (c *consoleControl) taskForm(ctx context.Context, target consoleTarget, a arguments) (int, string, error) {
+	code, err := taskCommand(ctx, target.Store, a)
+	return code, "ok", err
 }

@@ -13,3 +13,14 @@ func summaryOutputID(t *testing.T, text string) string {
 	}
 	return id
 }
+
+func TestGateFeedback(t *testing.T) {
+	isolateGoDefaults(t)
+	checkInputs(t, []contractInput{
+		{"ReadOutputGateResult", caseReadOutputGateResult},
+		{"GateSkipPlan", caseGateSkipPlan},
+		{"RepositoryGateRounds", caseRepositoryGateRounds},
+		{"RepositoryGateBoundaries", caseRepositoryGateBoundaries},
+		{"AffectedAndProgress", caseAffectedAndProgress},
+	})
+}

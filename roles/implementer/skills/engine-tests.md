@@ -8,15 +8,15 @@ Read DESIGN §3.3 (`docs/core/design/03-budgets.md`) and §14.1 (`docs/core/desi
 ## Choose the fixture from the assertion
 
 - Use `newFixture(t, tasks, edges)` by default; `newIssueFixture` also injects the recording fake through `Deps.Git`, with a real temporary store, in-process `scriptGate`, scripted provider, and `testClock`. Keep lifecycle assertions on this boundary rather than replacing them with store-only assertions.
-- Git result semantics belong in `core/gitops` and the fake/real comparison `TestFakeGitContract` in `core/engine/fake_git_contract_test.go`. General engine tests use the fake even when asserting merge parents, conflict markers, worktree movement, or patch contents. There is no general real-Git engine fixture or fixture-count ceiling.
+- 엔진의 성공·충돌·거부·오류 전달과 상태 조율은 주입 Git으로만 검사한다. 실제 객체·checkout 변환·symlink·GC·프로세스 의미는 `core/gitops/smoke_test.go`의 기존 소유 계약이 한 번 검사한다. 엔진 테스트에 실제 Git 어댑터·저장소 생성·프로세스 실행을 넣거나 가짜/실제 이중 실행을 하지 않는다.
 - Use the accessors in `core/engine/fixture_git_test.go`: `f.commit(map[string]string{...})`, `f.head()`, `f.branchHead(branch)`, and `f.fileAt(commit, path)`. `f.calls(method)` inspects recorded calls. `f.moveMain(next)` moves and fetches the fixture's remote main; a local commit alone is not a remote advance.
 - `fakeGit.Local` is not a general Git interpreter. It accepts `checkout --detach <commit>`, `rev-parse --verify MERGE_HEAD`, and the budget-file diff used by capture. Read the actual implementation before relying on another operation; unsupported calls fail.
 
-## Keep the fake tied to real Git
+## 가짜는 엔진 소비 계약에 필요한 만큼만
 
 `core/engine/fake_git_test.go` shares one locked state across bound branch handles. Calls are recorded before checking cancellation. Branch-specific `Head` follows the bound branch, but `Capture`, `WorktreeHead`, and `Dirty` select by worktree path; a main handle capturing a task path must not move main. Use existing accessors instead of editing state maps without their lock.
 
-When adding a result kind to the fake, add the same scenario to `TestFakeGitContract`. It runs each scenario on fake Git and real `RepoGit`, compares both observations, and checks explicit expected results. Cover the error kind and observable state, not just a fabricated success response. Keep both variants; do not add a fake-only contract assertion.
+가짜에 결과 종류를 더하기 전에 현재 엔진 소비 계약에서 필요한 동작인지 확인한다. 새 엔진 동작은 그 소비 계약의 표에 다른 결과·실패 경계만 더해 실제 소비 경로의 오류 종류·관찰 상태·영속 결과를 검사한다. 가짜 자체를 위한 별도 대조 계약을 만들지 않는다. 실제 Git 의미는 `core/gitops`의 기존 스모크와 TESTS.md를 대조하고 빠진 고유 항목만 해당 소유 계약에 더한다. 이미 있는 검증이나 엔진 전체 시나리오를 복제하지 않는다.
 
 ## Script the operation that matters
 
@@ -35,4 +35,4 @@ Use `t.Parallel()` for independent tests and independent table subtests, each wi
 
 ## Verify only the work you changed
 
-Run the changed tests narrowly with `go test ./core/engine -run '<anchored-test-pattern>' -count=1`. If a Task changes the fake's semantics, also run `go test ./core/engine -run '^TestFakeGitContract$' -count=1`.
+변경한 소비 계약만 `go test ./core/engine -run '<anchored-test-pattern>' -count=1`로 집중 검사한다. 패턴의 실제 테스트 이름은 소스와 TESTS.md에서 확인한다. `core/gitops` 소유 계약도 바꿨다면 그 변경 테스트만 별도로 집중 검사하며, 가짜 변경을 이유로 실제 Git 스모크를 반복 실행하지 않는다. 전체 기계 검사는 엔진 gate에 맡긴다.

@@ -3,6 +3,7 @@ package engine
 import (
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -14,12 +15,19 @@ type priorGate struct {
 	runID           int64
 	base, candidate string
 	report          gate.Report
+	root            string
+	commands        [][]string
+	defaultsKnown   bool
 }
 
 type gateSkipRecord struct {
 	GateRun  int64    `json:"gate_run"`
 	Packages []string `json:"packages"`
 	Diff     string   `json:"diff"`
+}
+
+func (prior *priorGate) matches(root, base string, commands [][]string) bool {
+	return prior != nil && prior.defaultsKnown && goDefaultsKnown(gate.Options{}) && prior.root == root && prior.base == base && slices.EqualFunc(prior.commands, commands, slices.Equal[[]string])
 }
 
 func candidateGateCheck(tree string, merged bool, compared []string) bool {

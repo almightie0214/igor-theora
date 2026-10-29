@@ -13,6 +13,8 @@ import (
 
 var ErrTaskChatUnfinished = errors.New("task chat belongs to an unfinished task")
 
+const taskQuestionSourceSQL = `SELECT q.at,t.seq FROM human_questions q JOIN tasks t ON t.goal_id=q.goal_id AND t.id=q.task_id WHERE q.seq=?3 AND t.status<>'done' AND NOT (t.status='blocked' AND substr(COALESCE(t.blocked_reason,''),1,8)='closed: ')`
+
 // PutTaskQuestion prepares a display link; callers do not dispatch a designer for this turn.
 // The transaction form also lets the question owner commit its result and display together.
 func (s *Store) PutTaskQuestion(ctx context.Context, ref graph.TaskRef, question int64, model, mode, body string, at time.Time) (chat, turn int64, err error) {
@@ -46,7 +48,7 @@ func putTaskQuestion(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, questio
 	var accepted string
 	var seq int64
 	// The inbox reader owns current execution and unanswered-question semantics.
-	err = tx.QueryRowContext(ctx, humanQuestionsSQL()+`SELECT q.at,t.seq FROM human_questions q JOIN tasks t ON t.goal_id=q.goal_id AND t.id=q.task_id WHERE q.seq=? AND q.goal_id=? AND q.task_id=? AND t.status<>'done' AND NOT (t.status='blocked' AND substr(COALESCE(t.blocked_reason,''),1,8)='closed: ')`, question, ref.GoalID, ref.ID).Scan(&accepted, &seq)
+	err = tx.QueryRowContext(ctx, humanQuestionsSQL(humanTaskSQL)+taskQuestionSourceSQL, ref.GoalID, ref.ID, question).Scan(&accepted, &seq)
 	if err != nil {
 		return 0, 0, fmt.Errorf("read task question source: %w", err)
 	}

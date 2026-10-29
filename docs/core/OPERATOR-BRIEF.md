@@ -29,7 +29,9 @@ cd I:\project\igor-theora
 git status --short                     # 세션이 만든 변경 외에는 비어 있어야 한다
 git branch --show-current              # main. theora.json의 project.branch와 같아야 한다
 git fetch -q origin; git status -sb | Select-Object -First 1
-go build -o .theora\runtime\theora.exe .\cmd\theora
+$sourceRoot = (Get-Location).Path
+$sourceLink = '-X "github.com/almightie0214/igor-theora/core/config.BuildSourceRoot=' + $sourceRoot + '"'
+go build -trimpath -ldflags $sourceLink -o .theora\runtime\theora.exe .\cmd\theora
 .\.theora\runtime\theora.exe gate      # exit 0이어야 시작한다
 ```
 
@@ -55,7 +57,7 @@ go build -o .theora\runtime\theora.exe .\cmd\theora
 - **크기**: 한 Task는 production 약 300줄 이하다. 더 크면 처음부터 쪼갠다. `deps`는 진짜 순서만, `touches`는 파일 단위로 좁혀 병렬을 살린다.
 - **엔진 Goal의 중간 상태**: 엔진 동작을 바꾸는 Goal은 **Task마다 엔진이 동작하는 상태로 끝나야 한다**. main은 Task 병합마다 움직이지만 재빌드는 Goal done 또는 `switch_on_merge: true` Task 병합이 교체 시점일 때 한다. 후속이 새 엔진 동작이나 기본 계약을 써야 할 때만 Task에 이 표시를 넣으며, 후속은 그 병합을 포함한 바이너리로 교체될 때까지 기다린다. 빌드는 판정 head 전체이므로 다른 Goal의 중간 병합도 섞이고 빠른 실패 때 직전 바이너리로 복귀할 수 있어 중간 상태 가동 규칙은 유지한다. 병합 경로처럼 한 번에 바뀌어야 하는 변경은 한 Task에 둔다 ([DESIGN §15.4](design/15-engine.md#154-재빌드와-교체-시점)).
 - **touches**에는 그 Task가 확실히 바꾸는 파일·디렉터리만 넣는다. 상한 갱신(`theora.budget.json`)은 엔진 소유이므로 일반 Task의 수정 허용 경로·touches에 넣지 않는다. 사용자가 예산 체계 자체의 폐지를 명시적으로 요청한 Goal에서는 파일 삭제와 소비·강제 경로 제거를 함께 설계할 수 있다. 단순 초과·상한 증액·대체 예산 파일·경로 승인만으로는 예외가 아니며, 삭제 순서는 Task마다 엔진 가동과 기존 base 기준 gate 규칙을 지켜야 한다. 이 설계 예외로 현재 제출 불변 점검·gate·독립 검토를 우회하거나 삭제를 실행할 수는 없다 (DESIGN §3.1). 같은 파일을 동시에 고치게 되면 DESIGN §4.8의 충돌 round가 푼다. "DESIGN §3.1 상한 기록"을 허용 경로에 적지 않는다. 언어 표는 Task가 바꾸는 영역 파일을 `ko`를 뺀 언어 디렉터리마다 적는다(예: `core/lang/en/chat.json`·`core/lang/ja/chat.json`·`core/lang/zh-Hans/chat.json`·`core/lang/zh-Hant/chat.json`). 영역 파일은 고치거나 지우는 키가 지금 들어 있는 파일과, 새 키를 넣으려고 설계에서 고른 영역 하나다. 설계의 Task 단락에 그 영역을 적는다. 펼친 경로를 더해 touches가 50개를 넘을 때만 `core/lang/`을 적는다. allowed는 `core/lang/`으로 둔다.
-- spec에 "전체 검사는 gate가 한다"를 쓴다. 리뷰 전 필수 검사 argv는 spec 산문 대신 Task 카드의 `checks` 필드에 적고 설계 Task 단락에도 같은 목록을 둔다. 비어 있지 않은 문자열 argv 배열의 배열(최대 8개, 합계 4 KiB 이하)이며 `{affected}`는 쓸 수 없다. (1) 구현자가 attempt worktree에서 자기 도구로 명령을 그대로 실행할 수 있고(designer가 등록 전 현재 main에서 그대로 실행해 exit 0을 확인) (2) 후보 gate가 gate 파일 명령 뒤에 실행해 후보 revision에 묶인 `Gate results:`로 리뷰어에게 전달하는 것만 필수로 둔다. gate 파일이 없으면 `checks`도 실행하지 않는다. 구현자가 따로 돌린 출력은 revision 표식이 없어 이 근거를 대신하지 않는다. 못 맞추면 필수가 아니므로 gate 정의를 바꾸는 Task나 착륙 뒤 운영 관찰로 돌리고, 구현자에게 ask_user로 해결하게 남겨 두지 않는다. 실행 조건을 못 맞추는 사례: Go contract test가 띄우는 `.mjs` fixture를 포함하는 glob(`node --test cmd/theora/*.mjs`), 수동 브라우저·IME 확인. 이미 등록된 Task의 산문은 소급 이전하지 않고 `checks`가 없으면 소스로 테스트를 확인한다 (DESIGN §12.6).
+- spec에 "전체 검사는 gate가 한다"를 쓴다. 리뷰 전 필수 검사 argv는 spec 산문 대신 Task 카드의 `checks` 필드에 적고 설계 Task 단락에도 같은 목록을 둔다. 비어 있지 않은 문자열 argv 배열의 배열(최대 8개, 합계 4 KiB 이하)이며 `{affected}`는 쓸 수 없다. (1) 구현자가 attempt worktree에서 자기 도구로 명령을 그대로 실행할 수 있고(designer가 등록 전 현재 main에서 그대로 실행해 exit 0을 확인) (2) 후보 gate가 후보 revision에 묶인 `Gate results:`로 검토자에게 실제 근거를 전달하는 것만 필수로 둔다. 같은 후보의 직접 Go 전체 검사로 포함 관계가 확정되는 checks는 패키지 합집합에 편입해 한 번 검사하고 나머지는 gate 파일 명령 뒤 원래 argv로 별도 실행한다. 원래 check와 충족 여부·실제 명령·원문 참조를 연결하며 원래 argv가 별도 실행된 것으로 꾸미지 않는다. 의미가 다르거나 불명확한 검사는 합치지 않고 회귀 입증용 `[base]`·`[candidate]` 쌍도 유지한다. gate가 이미 맡은 전체 기계 검사를 checks에 중복 등록하지 않으며 고유 검증은 소유 경계에 둔다. gate 파일이 없으면 `checks`도 실행하지 않는다. 구현자가 따로 돌린 출력은 revision 표식이 없어 이 근거를 대신하지 않는다. 못 맞추면 필수가 아니므로 gate 정의를 바꾸는 Task나 착륙 뒤 운영 관찰로 돌리고, 구현자에게 ask_user로 해결하게 남겨 두지 않는다. 실행 조건을 못 맞추는 사례: Go contract test가 띄우는 `.mjs` fixture를 포함하는 glob(`node --test cmd/theora/*.mjs`), 수동 브라우저·IME 확인. 이미 등록된 Task의 산문은 소급 이전하지 않고 `checks`가 없으면 소스로 테스트를 확인한다 (DESIGN §12.6).
 - spec이 **읽을 DESIGN 절 번호**를 적는다 (예: "§18.2의 요청 경계와 §7.3의 tool 표"). 절을 가리켜 implementer가 필요한 장만 읽게 한다 (DESIGN §12).
 
 ## 3. 감시
@@ -84,6 +86,18 @@ Maestro가 한다. 사람은 `MAESTRO` 절과 `/run`을 보고 `task tell`로 �
 6. 콘솔 Goal 카드의 issue 링크·Task 진행과 `theora status`의 Task 상태를 확인한다. `goal-review`를 포함한 모든 Task의 done과 Goal `done`으로 완료를 확인한다. 마지막 Task 뒤 엔진이 issue를 닫으며, `issue_close_failed` 안내가 있으면 사람이 직접 닫는다.
 7. **새 컨텍스트의 reviewer**가 [REVIEW-PROTOCOL](REVIEW-PROTOCOL.md)대로 리뷰한다. 리뷰 독립성은 계정이 아니라 컨텍스트다. 마지막 `goal-review`는 슬롯 밖 Goal review run이 먼저 돈다. pass면 attempt·worktree·merge 없이 바로 done이고, 지적이면 그 Task의 round 1 `# Findings`부터 수정·gate·독립 리뷰·main 병합한다. 충돌·gate 실패·리뷰 지적은 해당 Task의 round가 풀며 다른 Task·Goal은 계속 진행한다. 한도 도달은 사람이 확인한다.
 8. 사용자의 병합 **상시 위임**은 유지한다. 설계 발행·Task의 main 병합·Goal review는 엔진 몫이다. 사람이 직접 main에 push하거나 PR을 먼저 병합하여 gate·리뷰를 우회하지 않는다. 엔진이 막히면 상태와 원인을 8절에 적는다.
+
+### 사람 입력 수리의 사용 확인과 재활성화 전 검증
+
+`human-query-scope`의 코드 완료와 운영 재활성화는 별개다. 이 Goal은 자동 활성화 연결을 복원하지 않으며, 전체 시작이나 다른 Goal 완료도 사본 검증을 대신하지 않는다 ([DESIGN §15.2·§15.4](design/15-engine.md)).
+
+1. 엔진이 수리·활성 fixture 후보의 gate와 독립 리뷰를 통과시켜 main에 착륙시키고, 자동 `human-query-scope/goal-review`까지 done인지 확인한다. 구현자는 저장소 임시 DB·scripted provider·HTTP 검사만 수행한다. 운영 DB나 숨은 사본 경로를 구현자 필수 검사로 요구하지 않는다.
+2. 이 전체 리뷰를 선행으로 소비하는 별도 `human-input-activation` Task는 **자동 활성화 코드 복원 전에** 검증된 실제 source/candidate revision을 고정하고 제공된 원본의 일관된 임시 사본에서 비트 1을 검증한다. 운영 DB·자격으로 테스트하거나 원본을 수정하지 않는다. SQL·trigger·소비 경로·schema가 바뀌면 최종 후보로 다시 검증한다.
+3. 사본에서 원래 재현과 같은 호출·입력으로 대상별 질문의 신원·최소 seq·출처, 질문 없는 tell과 blocked tell, 질문 있는 tell INSERT의 원자 연결, 다음 실제 본 요청의 한 번 전달, 답 대기·대화 reset·검토자 답 연결·별도 연결 event 기록 완료·재시작을 확인한다. 무관 root·자식·retry note·큰 요청 이력 증가 전후의 결과·production 질의 계획·수행 시간과 네 API(projects/snapshot/project-board/usage)의 기존 **15초 요청 경계 내 JSON 응답**을 남긴다. API 정상만으로 엔진 쓰기·전달 완료를 대신하지 않는다.
+4. 후보 revision·사본 생성 방식·비트 상태·명령/입력·응답 원문·계획·수행 시간·event/입력/전달 전후를 `.theora/evidence/human-query-scope/`에 남긴 뒤 후속 Task가 기존 원자 전환·실패 rollback·초기화 admission 경계를 복원한다. 새 역할·운영 설정·readiness 비트·검증 래퍼를 만들지 않는다. 미실행·실패는 완료로 쓰지 않으며 비활성 API의 빠른 응답은 활성 성능 근거가 아니다.
+5. **착륙 뒤 운영 관찰(미실행, 운영자 담당):** 실제 엔진·별도 UI·설치 후보·빠른 실패 복귀 바이너리 revision과 수리/활성화 commit 포함 관계, 운영 DB 입력 비트, 네 API·입력 저장/전달·답 대기·재시작 및 event 기록을 확인한다. source에 수리가 있어도 실행 바이너리에 포함되지 않을 수 있다. 자동 빌드는 head 전체를 담으므로 DB 비트만 내린 상태에서 자동 활성화 소스를 남겨 놓는 것은 rollback이 아니다. 코드 롤백과 DB 상태·runtime/후보 판본을 함께 확인하며 운영 자료를 삭제하지 않는다. 이 관찰은 후보 gate·fixture·사본 검증과 별개이고 그 성공으로 대체하지 않는다.
+
+근본 원인과 각 회귀 검사의 소유 위치는 [Task 범위 사람 입력 조회](../solutions/performance/task-scoped-human-input.md)에 있다.
 
 ## 7. 하지 않는 것
 

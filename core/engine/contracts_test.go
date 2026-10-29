@@ -119,7 +119,8 @@ func TestAttemptInheritance(t *testing.T) {
 func TestRestart(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
-		{"TaskInputsStayPrepared", checkRestartTaskInputsPrepared},
+		{"TaskInputsActivate", checkInputCutoverConsumers},
+		{"TaskInputsActivationFailure", checkInputCutoverResetFailure},
 		{"RestartContinuesImplement", caseRestartContinuesImplement},
 		{"BriefHistory", caseBriefHistory},
 		{"TickShutdownErrors", caseRestartTickErrors},
@@ -177,17 +178,6 @@ func TestGateDefinition(t *testing.T) {
 		{"GateEmptyCommandsStillRejected", caseGateEmptyCommandsStillRejected},
 		{"GateAbsenceReadErrors", caseGateAbsenceReadErrors},
 		{"RepositoryGateDefinition", caseRepositoryGateDefinition},
-	})
-}
-
-func TestGateFeedback(t *testing.T) {
-	t.Parallel()
-	checkInputs(t, []contractInput{
-		{"ReadOutputGateResult", caseReadOutputGateResult},
-		{"GateSkipPlan", caseGateSkipPlan},
-		{"RepositoryGateRounds", caseRepositoryGateRounds},
-		{"RepositoryGateBoundaries", caseRepositoryGateBoundaries},
-		{"AffectedAndProgress", caseAffectedAndProgress},
 	})
 }
 

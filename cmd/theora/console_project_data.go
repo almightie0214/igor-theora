@@ -17,6 +17,17 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func consoleProjectRoutes() []consoleRoute {
+	api := func(r *http.Request, _ *store.Store, project string) (any, error, int) {
+		return consoleProjectAPI(r, project)
+	}
+	return []consoleRoute{
+		{path: "/api/projects", method: http.MethodGet, api: api},
+		{path: "/api/project-board", method: http.MethodGet, api: api},
+		{path: "/api/project-done", method: http.MethodGet, api: api},
+	}
+}
+
 // These reads must not change control, migrate databases, or consult engine settings, quotas or inbox state.
 type consoleProjectData struct {
 	Projects      []consoleProjectSource `json:"projects"`

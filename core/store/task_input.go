@@ -10,14 +10,18 @@ func taskInputAddSQL() string {
 	return `CREATE TRIGGER task_inputs_add AFTER INSERT ON events
  WHEN NEW.kind='note' AND CASE WHEN json_valid(NEW.payload)
  THEN json_type(NEW.payload,'$.operator_message') END='object' BEGIN
- INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_event,source_run,source_question)
+ ` + taskInputInsertSQL() + `;
+ END`
+}
+
+func taskInputInsertSQL() string {
+	return `INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_event,source_run,source_question)
  SELECT goal_id,task_id,CASE WHEN question IS NULL THEN 'tell' ELSE 'human_answer' END,
  COALESCE(json_extract(NEW.payload,'$.operator_message.text'),''),NEW.at,NEW.seq,NEW.run_id,question
- FROM (SELECT r.goal_id,r.task_id,(` + humanQuestionsSQL() + `SELECT MIN(q.seq) FROM human_questions q
- WHERE q.goal_id=r.goal_id AND q.task_id=r.task_id
- AND EXISTS(SELECT 1 FROM run_control WHERE id=1 AND task_inputs_active=1)) AS question
- FROM runs r WHERE r.id=NEW.run_id);
- END`
+ FROM (SELECT r.goal_id,r.task_id,CASE WHEN EXISTS(
+ SELECT 1 FROM run_control WHERE id=1 AND task_inputs_active=1) THEN
+ (` + humanQuestionsSQL(`SELECT r.goal_id,r.task_id`) + `SELECT MIN(q.seq) FROM human_questions q) END AS question
+ FROM (` + runTaskSQL("NEW.run_id") + `) r)`
 }
 
 // Schema, source uniqueness, the trigger and the fill share Open's immediate
@@ -62,6 +66,31 @@ func ensureTaskInputs(ctx context.Context, tx *sql.Tx) error {
 		return fillTaskInputPositions(ctx, tx)
 	}
 	return nil
+}
+
+// The final position fill and activation share a writer lock so an older
+// writer cannot insert an input between the two operations.
+func (s *Store) ActivateTaskInputs(ctx context.Context) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin task input activation: %w", err)
+	}
+	defer rollback(tx, &err)
+	var active bool
+	if err := tx.QueryRowContext(ctx, `SELECT task_inputs_active FROM run_control WHERE id=1`).Scan(&active); err != nil {
+		return fmt.Errorf("read task input activation: %w", err)
+	}
+	if active {
+		return nil
+	}
+	if err := fillTaskInputPositions(ctx, tx); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
+	if err := affected(result, err, "activate task inputs"); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Keep every request of candidate Tasks: filtering by input seq would mistake

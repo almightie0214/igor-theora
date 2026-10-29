@@ -46,13 +46,13 @@ description: 구현자 run의 run 도구가 허용 목록·사람 승인 없이 
 
 - `core/config/config.go`: `Tools{RunIdleTimeout}`, 기본 30분(`Default`), 양수 duration만 받는다. 옛 `tools.run_allow`·`tools.run_timeout`은 모르는 키라 WARN 후 버려지고 통상 설정 저장 때 빠진다 ([[config-and-home]]). 운영 파일을 수동 수정할 필요가 없다.
 - 적용: `engine.Settings.RunIdleTimeout`(`core/engine/settings.go`)이 설정 판본과 함께 바뀌고 `core/engine/compare.go`가 run의 `agent.Spec.RunIdleTimeout`에 고정한다. 열린 run은 시작 값으로 끝나고 이후 새로 여는 run부터 새 값을 쓴다. 이어 가는 대화에 옛 명령 목록이 있어도 새 run의 정책과 시작 snapshot 값을 쓴다 ([[engine-process]]).
-- 화면: 콘솔 설정의 "명령 무출력 한도"는 기존 `/settings/limits` 요청·응답의 `run_idle_timeout`이다. `cmd/theora/console_write.go`가 병렬 수·압축 비율과 함께 한 설정 잠금·검증·임시 파일·rename으로 원자 저장한다. 누락·null·파싱 실패·0·음수는 400이고 파일과 wake를 바꾸지 않는다. 오류 문구는 선택 언어로 번역한다(번역 키는 `core/lang/<code>/settings.json`, 교훈은 [[review-lessons]]). 입력은 `views.js.d/36-compare.js`, 저장 payload는 `console.js.d/56-settings-save.js`, 초안·응답 반영은 `34-settings.js`가 담당한다 ([[console-ui]]).
+- 화면: 콘솔 설정의 "명령 무출력 한도"는 기존 `/settings/limits` 요청·응답의 `run_idle_timeout`이다. `cmd/theora/console_limits.go`가 병렬 수·압축 비율과 함께 한 설정 잠금·검증·임시 파일·rename으로 원자 저장한다. 누락·null·파싱 실패·0·음수는 400이고 파일과 wake를 바꾸지 않는다. 오류 문구는 선택 언어로 번역한다(번역 키는 `core/lang/<code>/settings.json`, 교훈은 [[review-lessons]]). 입력은 `views.js.d/36-compare.js`, 저장 payload는 `console.js.d/56-settings-save.js`, 초안·응답 반영은 `34-settings.js`가 담당한다 ([[console-ui]]).
 
 ## Task 명령 승인 경로의 제거
 
 예전에는 구현자가 허용 목록 밖 명령을 요청하면 사람이 승인하는 흐름과 엔진의 승인 실행 슬롯이 있었다. 지금 코드에서 `request_run` 도구, `task approve` CLI, `/task/approve_run`, 콘솔 승인 카드, scheduler의 승인 명령 기동, Task 승인 실행 함수·슬롯, 전용 writer·조회 타입이 없다(당시 있던 Telegram 승인 분기는 이후 Telegram 채널 제거로 함께 사라졌다). 제거 순서는 먼저 진입면과 기동을 함께 닫고 나서 실행 코드, 마지막으로 저장 코드를 지웠다. 중간 판본도 옛 승인 명령을 실행하지 않게 하려는 순서다.
 
-- **남은 것**: 비서(설계 대화)의 PC 승인. `Deps.ApprovedCommand`(`core/engine/types.go`, 기본 `gate.RunCommand`)는 `core/engine/designer.go`가 비서 `Assistant.Command`에 주입하므로 이름과 달리 비서 경로다. 비서 승인 transaction은 비서 writer(`core/store/assistant_asks.go`)가 직접 소유한다 ([[design-chat]]).
+- **남은 것**: 비서(설계 대화)의 PC 승인. `Deps.ApprovedCommand`(`core/engine/deps.go`, 기본 `gate.RunCommand`)는 `core/engine/designer.go`가 비서 `Assistant.Command`에 주입하므로 이름과 달리 비서 경로다. 비서 승인 transaction은 비서 writer(`core/store/assistant_asks.go`)가 직접 소유한다 ([[design-chat]]).
 - **이력**: 옛 DB의 `run_request` note는 지우거나 다시 쓰지 않는다(과거 Telegram 전송 기록 표는 이후 알림 표 정리에서 사라졌다, [[storage-sqlite]]). 재기동 후에도 실행되지 않고 현재 승인 대기나 사람 넘김으로 되살아나지도 않는다. 읽기 전용 판정은 `core/store/maestro_status.go`의 `noTaskCommandSQL`이다. `HumanMaestroNotices`가 쓰는 사람용 알림 조회, `MaestroHandedOver`·`MaestroHandover`가 같은 식을 공유해, 과거 명령 요청에 연결된 조율자 escalate는 사람 대기로 노출되지 않는다. 일반 이력과 독립적인 한도 알림은 유지한다. `TestTaskCommandHistory`(`core/store/contract_task_command_history_test.go`)가 이 DB 열기 사례를 다룬다.
 - 이전 Telegram Task 승인 메시지에 답하면 폐지 안내로 끝낸다는 당시 설계 결정은, Telegram 채널 자체가 사라져 현재 코드에서는 해당 없다.
 

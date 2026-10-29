@@ -35,13 +35,15 @@ provider 오류 본문은 구조화 비밀 필드(access/refresh/id token·api_k
 
 UI의 쓰기는 [§18](18-console.md)의 등록된 POST 경로만 받는다. Host는 실행 포트의 `127.0.0.1:<port>`·`localhost:<port>` 또는 `.ts.net`으로 끝나는 포트 없는 이름이며, POST의 Origin이 있으면 Host와 무관하게 로컬 두 Host의 http origin을 허용하고, `.ts.net` Host에는 추가로 그 `https://<Host>`를 허용한다. `.ts.net` 이름은 Tailscale이 관리하는 DNS라 rebinding으로 loopback에 닿게 할 수 없다(§18.2). serve가 공개 인터넷 요청에만 붙이는 `Tailscale-Funnel-Request` 헤더가 있는 요청은 Host와 무관하게 403이다. 다른 origin·null·복수 Origin은 403이며 Origin이 없는 요청은 허용한다(Host 검사는 별개다). 콘솔 JSON 쓰기는 object·엄격한 필드 검사·기본 64KiB 상한을 쓴다(`/design/send`·`/design/queue/edit`·`/design/choice/answer`·`/inbox/dismiss`는 16MiB). `/settings/assistant/avatar`는 JSON 대신 이미지 원문을 받으며 상한은 1MiB다. `/settings/*`, `/design/*`, `/mcp/add`, `/mcp/delete`, `/compare/add`, `/run/goal`, `/retro/run`, `/execution`, `/execution/priority`, `/project/prefix`, `/project/folder`는 Sec-Fetch-Site가 있으면 same-origin/none만 받는다. 모든 POST가 이 추가 헤더 검사를 하는 것은 아니다. 쓰기 형식·경로별 계약은 §18·[§20](20-design-chat.md)·§19를 따른다. 한 프로젝트의 DB·엔진을 바꾸는 쓰기(§18.11의 대상 경로)는 `?project=<출처 id>`가 가리키는 등록 프로젝트에만 쓴다. 출처를 받지 않는 쓰기에 다른 출처를 지정하거나 모르는·반복 출처를 보내면 400이고, 지정이 없거나 현재 출처면 콘솔을 시작한 프로젝트다.
 
-민감 GET `/api/settings`, `/api/settings/models`, `/api/settings/cache`, `/api/design`와 그 하위 경로 전체, `/api/assistant/avatar`, `/api/mcp`, `/api/project/inspect`, `/api/project/folders`, `/api/push`, `/api/notices`도 Sec-Fetch-Site가 있으면 same-origin/none만 허용한다. 다른 값은 403이다. 응답의 기본값은 Cache-Control: no-store, CSP `default-src 'self'`다. 아바타 응답은 Cache-Control: no-cache로 덮고, `/visual`은 대화에서 만든 시각화의 격리를 위해 CSP를 `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:`로 덮는다. 콘솔 정적 자산은 외부 script·폰트·스타일에 의존하지 않는다. 브라우저에 외부 자격을 싣지 않고, 네트워크 조회는 서버가 한다.
+공통 transport는 Host·Funnel → POST Origin → 메서드·Allow → 알려진 경로 순서를 소유한다. 그 뒤 제어를 보유한 요청을 먼저 처리하고 출처 Store와 본문·실행기로 들어간다. 기능 선언의 순수 조회를 앞서 하더라도 이 거부 순서를 바꾸지 않는다. GET·POST 모두 각 기능 파일의 비공개 경로 계약으로 주소 문법·메서드·오류 형식·Fetch-Site·명시 출처 허용·본문 정책·실행기를 함께 정하며, `console_routes.go`가 단일 catalog의 고정 합성과 중복 검사를 맡는다(§18.2). shell도 기능 선언을 소비하고 static은 기존 FS 존재 검사로 판정한다. 중앙 transport에 endpoint별 경로·메서드·출처·본문 목록을 두지 않으며 선택한 선언을 실제 요청에 전달하여 form 필드와 특수 본문도 같은 정책을 소비한다. 공통 decode와 거부 규칙은 유지하며 일반 JSON의 중복 키·null을 실행 명령의 엄격한 규칙으로 일괄 강화하지 않는다. 출처와 읽기 전용 Store의 공통 실행 경계는 그대로 소비하며 기능 선언이 공통 Host·Origin 검사나 Push의 추가 origin 검사를 대체하지 않는다.
+
+민감 GET `/api/settings`, `/api/settings/models`, `/api/settings/cache`, `/api/design`와 유효한 상세·stream·첨부 경로, `/api/assistant/avatar`, `/api/mcp`, `/api/project/inspect`, `/api/project/folders`, `/api/push`, `/api/notices`도 Sec-Fetch-Site가 있으면 same-origin/none만 허용한다. 다른 값은 403이다. 응답의 기본값은 Cache-Control: no-store, CSP `default-src 'self'`다. 아바타 응답은 Cache-Control: no-cache로 덮고, `/visual`은 대화에서 만든 시각화의 격리를 위해 CSP를 `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:`로 덮는다. 콘솔 정적 자산은 외부 script·폰트·스타일에 의존하지 않는다. 브라우저에 외부 자격을 싣지 않고, 네트워크 조회는 서버가 한다.
 
 Push 경로의 외부 앱 origin은 공통 Host·Funnel 검사를 통과한 포트 없는 `.ts.net` Host를 소문자로 정규화한 HTTPS origin이다. backend TLS·요청 URL scheme·전달 헤더·본문은 origin의 근거가 아니다. Origin이 있으면 이 HTTPS origin과 정확히 같아야 하므로 공통 POST 경계의 로컬 Origin 예외로 다른 origin의 구독에 접근할 수 없다. 로컬 HTTP에서는 push 상태만 미지원으로 조회하고 나머지 push 경로는 부작용 없이 409다. 기기 id는 접근 권한을 넓히지 않는다(§19.10).
 
 폴더 목록과 새 폴더 API는 콘솔에 닿는 로컬·같은 tailnet 사용자에게 PC 폴더 이름을 보여 주고 임의의 기존 폴더 바로 아래에 빈 폴더를 만들게 한다. 기존 프로젝트 추가·경로 상태 확인과 같은 OS 사용자 권한 범위이며 별도 파일 격리 경계가 아니다.
 
-근거 구현: [Host·Origin·CSP](../../../cmd/theora/ui.go), [GET 출처](../../../cmd/theora/console_api.go), [쓰기 검사](../../../cmd/theora/console_write.go), [출처별 쓰기](../../../cmd/theora/console_project_detail.go).
+근거 구현: [Host·Origin·CSP](../../../cmd/theora/ui.go), [경로 계약 합성](../../../cmd/theora/console_routes.go), [GET 출처](../../../cmd/theora/console_api.go), [쓰기 검사](../../../cmd/theora/console_write.go), [출처별 쓰기](../../../cmd/theora/console_project_detail.go).
 
 ### 13.4 네트워크로 나가는 것
 
@@ -49,7 +51,7 @@ Push 경로의 외부 앱 origin은 공통 Host·Funnel 검사를 통과한 포�
 
 | 용도 | 대상과 조건 |
 | --- | --- |
-| Codex | chatgpt.com의 Responses·모델 카탈로그·wham/usage, auth.openai.com OAuth |
+| Codex | OAuth 계정은 chatgpt.com의 Responses·모델 카탈로그·wham/usage, auth.openai.com OAuth. 키 계정은 api.openai.com의 Responses(`/v1/responses`)·모델 목록과 API 키 확인(`/v1/models`), Bearer API 키 |
 | Claude | api.anthropic.com의 Messages·모델 목록·API 키 확인·키 조직 조회(`/v1/models?limit=100`)·구독 usage·프로필(`/api/oauth/profile`), platform.claude.com token·브라우저 성공 페이지·포털 로그인(`/login`)·키 조직 잔액(`/api/organizations/{org}/prepaid/credits`, 포털 세션 쿠키), claude.com 브라우저 승인 |
 | xAI | api.x.ai Responses·모델 목록, auth.x.ai device/token, cli-chat-proxy.grok.com billing·프로필(`/v1/user?include=subscription`), accounts.x.ai 브라우저 승인 |
 | Coral | inference.coralbricks.ai Responses(`/v1/responses`)·모델 목록(`/v1/models`)·잔액(`/v1/quota`), Bearer API 키 |

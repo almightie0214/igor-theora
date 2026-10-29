@@ -10,8 +10,8 @@ description: 저장소의 폴더와 core 패키지가 맡는 책임, 허용된 i
 
 | 경로 | 책임 |
 | --- | --- |
-| `cmd/theora/` | 단일 바이너리. CLI, 감독 부모·엔진 자식, 운영 콘솔(HTTP·정적 화면)의 조립. 인증과 프로젝트 명령도 여기서 연결한다 ([[engine-process]], [[console-ui]]). |
-| `cmd/affected/`, `cmd/gatetest/` | gate가 쓰는 영향 패키지 선택기와 Go 테스트 묶음 실행기. 표준 라이브러리만 쓴다 ([[gate-and-quality-rules]]). |
+| `cmd/theora/` | 단일 바이너리. CLI, 감독 부모·엔진 자식, 운영 콘솔(HTTP·정적 화면)의 조립. 인증과 프로젝트 명령도 여기서 연결한다. 콘솔 HTTP 경로는 `console_*.go` 기능 파일의 선언을 `console_routes.go`가 합성한다 ([[engine-process]], [[console-ui]], [[console-route-contract]]). |
+| `cmd/affected/` | gate가 `{affected}` 자리에 쓰는 영향 패키지 선택기. 표준 라이브러리만 쓴다. 테스트는 gate가 직접 `go test`로 돌리며 예전 묶음 실행기 `cmd/gatetest`는 없다 ([[gate-and-quality-rules]], [[gate-reuse-and-task-checks]]). |
 | `cmd/structurecheck/`, `internal/structurecheck/` | Go 구조 검사 CLI와 구현. 제품 패키지는 import하지 않고 gate가 명령으로 실행한다. |
 | `contracts.go` | 루트 `theora` 패키지. `AGENTS.md`와 `roles/`를 embed한 `Contracts`. `core/config`만 import한다. |
 | `roles/<role>/` | 역할 계약(`agent.md`, `theora.md`, `tools.md`, `skills/*.md`). 역할은 advisor·checker·cause·curator·designer·implementer·librarian·maestro·retro·reviewer이고 공용 도구 안내는 `roles/tools.md` ([[roles-and-agent-loop]]). |

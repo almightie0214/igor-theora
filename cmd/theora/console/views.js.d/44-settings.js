@@ -1,10 +1,11 @@
-export const settingsMenus=[['accounts',t('Provider 계정')],['roles',t('Role·모델')],['execution',t('실행 설정')],['mcp','MCP'],['chat',t('대화')],['notify',t('알림')],['theme',t('테마')]];
+export const settingsMenus=[['accounts',t('Provider 계정')],['roles',t('Role·모델')],['execution',t('실행 설정')],['mcp','MCP'],['chat',t('대화')],['notify',t('알림')],['theme',t('테마')],['gestures',t('마우스 제스처')]];
 const settingsRead=content=>`<span class="settings-read read-expand" role="button" tabindex="0" aria-expanded="false">${content}</span>`;
 export function settings(data,tab) {
  const menus=settingsMenus;
  if(!menus.some(([key])=>key===tab))tab='accounts';
  let body='';
  if (tab==='accounts') body=accountGroups(data)+judgeKeyCard(data.judge);
+ if (tab==='gestures') body=gestureSettings(data.gestures);
  if (tab==='mcp') body=`<section class="settings-section" id="mcp-section"><h2>MCP</h2><p role="status">${t('서버를 읽는 중…')}</p></section>`;
  if (tab==='chat') body=assistantSettings(data.assistant);
  if (tab==='roles') body=shownModelsCard(data.models,data.models_shown||[],data.roles,data.windowEdits||{},data.effortEdits||{},data.savedModels||{},data.newModels||new Set(),data.modelsBusy||false,{search:data.modelsSearch,usedOnly:data.modelsUsedOnly,open:data.modelsOpen})+roleCards({roles:data.roles,models:data.models,inherited:data.roles_inherited,accounts:data.accounts,shown:data.models_shown,saved:data.savedModels,windowEdits:data.windowEdits,collapsed:data.roleFolds,edited:data.roleEdited});

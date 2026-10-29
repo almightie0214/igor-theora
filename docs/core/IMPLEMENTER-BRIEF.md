@@ -22,7 +22,7 @@
 5. **기존 코드는 참고만 한다.** `git show legacy-core:internal/studio/codex_sse.go` 처럼 읽는다. 복사 뒤 DESIGN 규칙(오류 구분, 금지 어휘, 예산)에 맞게 고친다. 통째로 가져오지 않는다.
 6. **오류는 원인별로.** DESIGN §3.2. 하나의 `ErrX`를 여러 원인에 쓰지 않는다.
 7. **금지 어휘**(DESIGN §3.2)를 식별자에 쓰지 않는다. `policy` 테스트가 잡지만 잡히기 전에 쓰지 않는다.
-8. **세 층·프로세스 경계.** 네트워크·실계정은 테스트에서 쓰지 않는다. 순수 로직은 fixture·저장소 없이 표 테스트한다. 엔진·명령·agent 계약은 소비자 정의 인터페이스의 가짜 Git·실행기와 scripted fake provider를 쓰고 fixture가 tick을 직접 부른다 (engine 밖에서도 가짜 Git을 쓴다). Codex는 `httptest`와 SSE fixture를 유지한다. 실제 git은 `core/gitops/smoke_test.go` 스모크와 `core/engine/fake_git_contract_test.go`의 가짜 대조에서만 쓴다. `os/exec` import는 이 둘과 `core/gate/process_test.go`·`core/agent/boundary_test.go`·`cmd/theora/console_browser_test.go`만 허용한다 (DESIGN §3.3의 기존 목록 축소·지정 파일 교체 과정). 이 다섯 파일 밖으로 허용 목록을 늘리지 않는다.
+8. **세 층·프로세스 경계.** 네트워크·실계정은 테스트에서 쓰지 않는다. 순수 로직은 fixture·저장소 없이 표 테스트한다. 엔진·명령·agent 계약은 소비자 정의 인터페이스의 가짜 Git·실행기와 scripted fake provider를 쓰고 fixture가 tick을 직접 부른다 (engine 밖에서도 가짜 Git을 쓴다). Codex는 `httptest`와 SSE fixture를 유지한다. 엔진의 성공·충돌·거부·오류 전달과 상태 조율은 주입 Git으로만 검사한다. 실제 Git의 객체·checkout 변환·symlink·GC·프로세스 의미는 `core/gitops/smoke_test.go`의 기존 소유 계약이 한 번 검사하며, 가짜/실제 이중 실행은 하지 않는다. 가짜에 결과 종류를 더할 때는 필요한 엔진 소비 계약에서만 관찰 결과·오류를 검사하고, 실제 Git 의미의 누락 여부는 gitops의 기존 스모크와 대조해 중복 검증을 추가하지 않는다. `os/exec` import는 `core/gitops/smoke_test.go`·`core/gate/process_test.go`·`core/agent/boundary_test.go`·`cmd/theora/console_browser_test.go` 네 파일만 허용한다 (DESIGN §3.3). 이 네 파일 밖으로 허용 목록을 늘리지 않는다.
 9. **Task 결과는 사실만.** submit summary에 무엇을 왜 바꿨는지 적는다. 후보 commit·병합·push는 엔진 몫이다.
 10. **모르면 묻는다.** 설계 모순과 사용자 판단은 `ask_user`로 묻는다. 추측으로 메우지 않는다.
 11. **콘솔 UI 기준.** `cmd/theora/console/`를 바꾸는 Task는 [UI 디자인 표준](ui-design-standard.md)(모양)과 [UI/UX 원칙](uiux-principles.md)(동작)을 읽고 따른다.
@@ -55,7 +55,7 @@
 - <발견했지만 이 Task가 아닌 것. 후속 Task 또는 Goal>
 ```
 
-"검증" 절은 실제 실행 원문이어야 한다. 실행하지 않은 검사를 통과로 적으면 리뷰에서 제출이 반려된다.
+"검증" 절은 실제 실행 원문이어야 한다. 실행하지 않은 검사를 통과로 적으면 리뷰에서 제출이 반려된다. Task `checks`의 원래 argv는 유지되지만 후보 gate가 같은 후보의 직접 Go 전체 검사로 포함 관계를 확정한 checks는 패키지 합집합으로 한 번 충족할 수 있다. 이때 `Gate results:`의 원래 check·충족 여부·실제 명령·`read_output` 참조를 대조하고 원래 argv를 별도로 실행했다고 보고하지 않는다. 다른 의미의 옵션·해석 불명 입력은 별도 실행하며 실패·시작 오류·잘림·불완전 출력은 충족으로 보고하지 않는다. `[base]`·`[candidate]` 회귀 검사 쌍은 합치지 않는다. 이 후보 gate 근거는 구현자가 바꾼 범위를 직접 집중 검사하는 의무를 대신하지 않으며, 전체 기계 검사는 엔진에 맡긴다.
 
 ## 4. 자주 하는 실수 (전부 반려 사유)
 

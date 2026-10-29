@@ -15,7 +15,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 ## 실행과 프로세스
 
 - [[task-lifecycle]] — 상태 전이, 단계, 재진입, 스케줄러와 빈자리 배정(선점 없음)
-- [[engine-process]] — 감독 부모/엔진 자식/UI, wake, Goal 완료 때의 재빌드와 상한 없는 안전 교체 대기, `switch_on_merge`, 설정 판본
+- [[engine-process]] — 감독 부모/엔진 자식/UI, 초기화의 입력 활성화와 실패 중단, wake, Goal 완료 때의 재빌드와 상한 없는 안전 교체 대기, `switch_on_merge`, 설정 판본
 - [[exec-control-selection]] — 실행 제어가 저장된 실행 선택 하나인 이유와 구조, 지워진 계약·mode·긴급종료, DB 판본 호환 규칙, 비교 Goal 시작·종료
 - [[task-batch-execution]] — 상태별 보드 헤더의 일괄 시작·정지가 프로젝트당 `scope:tasks` 한 요청·한 transaction인 구조, Open의 native optimize, 입력 위치 보충·알림 조회의 후보 먼저 고르기
 - [[implementer-commands]] — 구현 명령의 허용 목록·승인 제거, 고정 거부 정책, 무출력 한도(`tools.run_idle_timeout`), 좁힌 환경, 제거된 Task 명령 승인과 남은 비서 승인
@@ -23,15 +23,17 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[roles-and-agent-loop]] — 일곱 설정 역할과 advisor·cause·designer, 없어진 보고자, 계약 조립, 모델 루프, 캐시 유지
 - [[implementation-decisions]] — 구현자의 비종료 `record_decision`과 결정 파일, 경로 승인 대신 범위 검토, 현재 실행 revision 관측
 - [[agent-assets]] — 구현자 도구·스킬 후보의 격리 저장·제한된 읽기·실행, 검토용 고정, done 뒤 홈 게시, 관련성 기반 스킬 선택
-- [[gate-and-quality-rules]] — gate 정의와 이 저장소의 검사, 코드 규모·구조 상한, 테스트 계약 규칙, 테스트 대역의 `FailNow` 금지와 신호 규칙
+- [[gate-and-quality-rules]] — gate 정의와 이 저장소의 직접 `go test` 검사, 코드 규모·구조 상한, 테스트 계약 규칙, 테스트 대역의 `FailNow` 금지와 신호 규칙
+- [[gate-reuse-and-task-checks]] — 이전 round 통과 패키지 재사용 조건, 같은 후보 Task checks를 한 번의 Go 검사로 충족하는 편입 규칙과 증거 연결, engine↔gitops 테스트 소유권, 재발 방지 검사
 - [[compare-ab]] — arm별 모델·리뷰어·도구·계약 비교와 심판
 
 ## 저장과 외부 연결
 
-- [[storage-sqlite]] — 프로젝트 DB와 홈 DB, 표 그룹, `chat_marks` 단일 표식 표(전달 알림 출처 포함), Task 입력 준비 비트 `task_inputs_active`(재시작이 켜지 않음), 읽기 전용 연결과 변경 알림
+- [[storage-sqlite]] — 프로젝트 DB와 홈 DB, 표 그룹, `chat_marks` 단일 표식 표(전달 알림 출처 포함), Task 입력 비트 `task_inputs_active`(엔진 초기화의 `ActivateTaskInputs`가 원자적으로 켬), 읽기 전용 연결과 변경 알림
+- [[human-question-scope]] — 사람 질문·답 대기·입력 연결이 대상 Task의 실행 계보만 읽는 Store 구조(`scopedRunsSQL`·`runTaskSQL`), 소비자 표, plan 검증 소유, 뒤이은 입력 활성화와 확인하지 못한 것
 - [[push-notifications]] — Telegram을 대신한 기기별 PWA Web Push: 빈 신호 + journal, UI 단일 감시와 기기별 발신, 구독·만료·취소 경계, 서비스 worker, 언어, 확인하지 못한 것
 - [[git-and-publishing]] — Git 실행 보호, 소유 worktree, upstream push 한 길의 게시와 로컬 bare origin 보장, 설계·위키 commit, hosting 판정
-- [[providers-and-accounts]] — provider 종류, 계정 순서와 모델 사슬, 실패·대기, 응답 모델 기록
+- [[providers-and-accounts]] — provider 종류, OpenAI API 키 계정(`api.openai.com` 요청·크레딧 소진 전환), 계정 순서와 모델 사슬, 실패·대기, 응답 모델 기록
 - [[judge-service]] — Jev·로컬 서버·채팅 모델 판정과 기능별 제한
 - [[config-and-home]] — 홈과 프로젝트 `.theora`, 설정 병합과 기본값, 언어
 - [[first-run-and-hosting]] — 처음 사용자의 Git·계정·브랜치 안내와 gh 기본 경로, `not_github` 등 hosting 꺼진 이유
@@ -40,10 +42,12 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 ## 화면과 대화
 
 - [[console-ui]] — 서버 경계, 출처별 읽기, 번들 구조, 갱신 경로, 아이콘
+- [[console-route-contract]] — HTTP 경로가 기능 파일의 `consoleRoute` 선언 하나로 정해지는 구조, `consoleRoutes()` 합성·중복 검사, 요청 처리 순서, 새 endpoint를 더할 자리
 - [[console-board-and-detail]] — 다시 시작 동작, Goal별 보드의 네 칸 머리와 ID 묶음 정렬(세 상태), 동작 열·여백, 상세 머리, 우선순위 패널과 상세의 자리, 드래그 손잡이
 - [[console-done-history]] — 작업 이력의 Goal 완료 표시(미완료 완료 수/전체 수, 완료 뒤 시각), 상태·시각 한 SELECT 읽기, Goal별·Task별 열 구성
 - [[console-chat-thread]] — 말풍선 본문, 내 글의 첨부→본문→메타 한 말풍선 배치(사진 격자·파일 행), 하단 시각 왼쪽 본문 복사 버튼(원문 선택·실패 알림·재그리기 포커스), 답 열 폭·답 말풍선 오른쪽 여백·시각 줄 간격·답 속 표 줄바꿈, 답 위 작업 기록 줄, 시각 줄 보내기 아이콘, 대기 글 버튼·상태 아이콘, 요청별 보내기 기록, 두 줄 목록 행
 - [[console-chat-composer]] — PC 한 상자 입력부·중심 정렬·포커스 강조 예외, 프로젝트 선택기 수명, 선 아이콘 보내기/중지와 전송 자리 도넛 게이지, 입력창 위 공통 하단의 모델 설정과 오른쪽 목록, 모드 전환 포커스, 비PC 모델 버튼·휴대폰 패널, 스크롤 유지 규칙
+- [[console-mouse-gestures]] — PC 우클릭 제스처(뒤로·앞으로·맨 위·맨 아래), 앱·브라우저별 선호 인스턴스 `gestures.js`, capture 단계 입력 제어기와 예외 영역, `/settings/gestures`의 로컬 자동 저장·실패 처리
 - [[console-photo-viewer]] — 보낸·작성 중·전송 기록 사진을 화면 안 dialog로 여는 뷰어, 사진 집합 소유권, 확대·핀치·전체화면, 닫기와 정리 경계
 - [[deps-graph-width]] — deps 그래프의 `width:` 줄(초안 저장·설계 검토 packet·`goal add`), 불필요한 선행을 가리는 계약 기준과 다섯째 검토 질문, `goal update`의 `drop_deps`와 같은 id 초안 등록의 deps 규칙
 - [[design-chat]] — 설계 대화, 초안·리뷰·등록, 대기열·끼어들기·중지, 목록 미리보기, 넘김 대화와 자동 지시(새 넘김 대화 생성 경로 미확인), 비서 이름
@@ -53,6 +57,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 ## 지식 체계와 기록
 
 - [[project-wiki]] — 이 위키의 형식 규약, 사서 역할, 제출 검사, 게시, 사람 페이지 경계
+- [[feature-owned-files]] — 독립 기능의 수정이 기능 소유 파일에서 끝나도록 agent·engine 선언과 콘솔 행 구성·쓰기 실행기를 나눈 결과, 하지 않은 것, 대기 감소 확인 범위
 - [[review-lessons]] — 리뷰 지적에서 얻은 깨진 가정과 현재 지켜야 할 경계
 - [[recent-goals]] — 최근 Goal들의 결과와 확인한 코드 위치
 

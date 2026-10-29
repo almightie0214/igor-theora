@@ -99,6 +99,7 @@ func TestExecAllowedFiles(t *testing.T) {
 func checkEngineGitCases(t *testing.T) {
 	const git = "example.org/project/core/gitops"
 	const engine = "example.org/project/core/engine"
+	const gate = "example.org/project/core/gate"
 	for _, tc := range []struct {
 		name, file, source, want string
 	}{
@@ -113,7 +114,20 @@ func checkEngineGitCases(t *testing.T) {
 		{"repo_dot", "a_test.go", "package engine\nimport . `" + git + "`\nvar repo = CloneBoundary(dir)", "real Git repository"},
 		{"repo_type", "a_test.go", "package engine\nimport `" + git + "`\nvar head = (*gitops.Repo).Head", "real Git repository"},
 		{"platform_adapter", "a_windows_test.go", "//go:build windows\n\npackage engine\nvar g RepoGit", "real Git adapter"},
-		{"production_adapter", "a.go", "package engine\nvar g = RepoGit{}", ""},
+		{"gate_run", "a_test.go", "package engine\nimport `" + gate + "`\nvar report, err = gate.Run(ctx, dir, [][]string{{`git`, `init`}}, gate.Options{})", "real execution in engine test"},
+		{"gate_command", "a_test.go", "package engine\nimport (`testing`; `" + gate + "`)\nfunc f(t *testing.T) { gate.RunCommand(t.Context(), t.TempDir(), []string{`git`, `init`}, gate.Options{}) }", "real execution in engine test"},
+		{"gate_start", "a_test.go", "package engine\nimport `" + gate + "`\nvar start = gate.Start", "real execution in engine test"},
+		{"gate_pipe_alias", "a_test.go", "package engine\nimport command `" + gate + "`\nvar start = (command.StartPipe)", "real execution in engine test"},
+		{"gate_desktop_dot", "a_test.go", "package engine\nimport . `" + gate + "`\nvar start = StartDesktop", "real execution in engine test"},
+		{"command_adapter", "a_test.go", "package engine\nimport `" + gate + "`\nvar report, err = (CommandGate{}).Run(ctx, dir, [][]string{{`git`, `init`}}, gate.Options{})", "real execution adapter"},
+		{"command_type", "a_test.go", "package engine\ntype wrapper struct { CommandGate }", "real execution adapter"},
+		{"command_method", "a_test.go", "package engine\nvar run = CommandGate.Run", "real execution adapter"},
+		{"command_alias", "a_test.go", "package engine_test\nimport adapter `" + engine + "`\ntype local = adapter.CommandGate", "real execution adapter"},
+		{"command_dot", "a_test.go", "package engine_test\nimport . `" + engine + "`\nvar g = new(CommandGate)", "real execution adapter"},
+		{"production_adapter", "a.go", "package engine\nvar g = RepoGit{}; var run = CommandGate.Run", ""},
+		{"injected_gate_and_values", "a_test.go", "package engine\nimport `" + gate + "`\nfunc f(g interface { Run(gate.Options) gate.Report }) gate.Report { return g.Run(gate.Options{}) }\nvar result gate.CommandResult", ""},
+		{"shadow_gate", "a_test.go", "package engine\nimport `" + gate + "`\nfunc f(gate interface { Run() }) { gate.Run() }", ""},
+		{"shadow_command_adapter", "a_test.go", "package engine\ntype CommandGate struct{}\nvar g = CommandGate{}", ""},
 		{"fake_and_values", "a_test.go", "package engine\nimport `" + git + "`\nvar g = newFakeGit()\nvar msg gitops.Message\nvar text = `RepoGit{}; gitops.Open(ctx)`", ""},
 		{"shadow_adapter", "a_test.go", "package engine\ntype RepoGit struct{}\nvar g = RepoGit{}", ""},
 		{"shadow_import", "a_test.go", "package engine\nimport `" + git + "`\nfunc f(gitops interface { Open() }) { gitops.Open() }", ""},
@@ -644,6 +658,9 @@ func checkPolicyImports(t *testing.T) {
 		{"claude_agent", map[string]string{"core/claude/a.go": "package claude\nimport _ \"example.org/project/core/agent\""}, "forbidden import"},
 		{"agent_claude", map[string]string{"core/agent/a.go": "package agent\nimport _ \"example.org/project/core/claude\""}, "forbidden import"},
 		{"agent_gitops", map[string]string{"core/agent/a.go": "package agent\nimport _ \"example.org/project/core/gitops\""}, ""},
+		{"agent_config", map[string]string{"core/agent/a.go": "package agent\nimport \"example.org/project/core/config\"\nvar prepare = config.GoBuildArgs"}, ""},
+		{"config_agent", map[string]string{"core/config/a.go": "package config\nimport _ \"example.org/project/core/agent\""}, "forbidden import"},
+		{"gate_config", map[string]string{"core/gate/a.go": "package gate\nimport _ \"example.org/project/core/config\""}, "forbidden import"},
 		{"gitops_agent", map[string]string{"core/gitops/a.go": "package gitops\nimport _ \"example.org/project/core/agent\""}, "forbidden import"},
 		{"external_test", map[string]string{"core/graph/a_test.go": "package graph_test\nimport _ \"example.org/project/core/graph\""}, ""},
 		{"reverse", map[string]string{"core/graph/a.go": "package graph\nimport _ \"example.org/project/core/store\""}, "forbidden import"},

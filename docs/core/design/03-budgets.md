@@ -56,7 +56,7 @@ Go 직접 의존은 §2.2의 허용 목록(네 모듈)의 부분집합이다. �
 | --- | --- |
 | `core/gitops/smoke_test.go` | 병합 commit·충돌 표식·worktree·ref CAS·push 거절·crash 뒤 디스크 상태, `WithBranch`·`InspectProject`·`BuildChanged`. 실제 git 스모크는 테스트 열 개 이하. |
 | `core/gate/process_test.go` | 실행기의 deadline·process tree 종료. |
-| `core/agent/boundary_test.go` | §7.3의 실제 디렉터리 링크와 command MCP 세션의 프로세스 수명 경계. 다른 agent 도구 실행은 가짜 실행기. |
+| `core/agent/boundary_test.go` | §7.3의 실제 디렉터리 링크와 command MCP 세션의 프로세스 수명, §11.1의 관리형 Go 빌드 준비·캐시 산출물 식별·실제 계약 출처 연결 경계. Go 빌드 연결은 `TestGoBuildPaths` 한 곳에서 임시 소스·홈으로 검사하고 시간·용량은 측정하지 않는다. 다른 agent 도구 실행은 가짜 실행기. |
 | `cmd/theora/console_browser_test.go` | Node 브라우저 runner를 띄우는 유일한 함수. 동작 검사 `.mjs`는 이 함수를 거친다. 일반 시나리오는 소유 계약에서 파일당 한 번 실행하며, 서버 입력이 필요한 고유 사례는 일반 본문을 재실행하지 않는 독립 스크립트로 검사한다. 화면·스타일·뷰포트 sweep `.mjs`는 두지 않고 UI 기준은 리뷰가 확인. |
 
 콘솔 시나리오는 준비 디렉터리의 prefix·`_test.mjs` 발견 목록과 명시한 추가 파일을 한 실행 목록으로 합치고, 경로를 정리한 같은 파일의 중복 등록은 실행 전에 거부한다. 발견·빈 목록·읽기 실패·중복 거부는 기존 탐색 시나리오 계약에서 검사한다. 불변 번들·언어 모듈·스크립트는 `TestMain`의 임시 자료 수명 안에서 한 번 펼쳐 읽기 전용으로 공유한다. 파일을 고치는 언어·worker 등 fixture는 독립 사본을 사용하고, DOM·API·localStorage·IndexedDB 상태는 시나리오별 Node 프로세스가 소유한다. 프로세스 HOME을 바꾸는 테스트의 직렬 실행과 임시 홈 격리는 유지한다. 같은 준비·같은 본문을 다른 소유 진입점에서 반복하는 것은 검증을 더하지 않으므로 두지 않는다.
@@ -79,7 +79,7 @@ Go 직접 의존은 §2.2의 허용 목록(네 모듈)의 부분집합이다. �
 6. `core/engine`·`core/agent`의 `time.Now`·`time.Sleep` 직접 호출 부재를 검사한다. 또한 `core/**`·`cmd/**`의 `_test.go`에서 `time.Sleep`·`time.After`·`time.AfterFunc`·`time.NewTimer`·`time.NewTicker`·`time.Tick`·`context.WithTimeout`의 시간 인자가 `time.Nanosecond`부터 `time.Hour`까지의 단위 상수를 쓰는 상수식이면 거부한다. import 별칭·dot import를 해석하고 문자열은 호출로 보지 않는다. 변수·매개변수·`t.Deadline()`에서 온 값은 검사하지 않아 주입 Clock의 시간 전달과 실제 프로세스 경계의 지연 함수를 오탐하지 않는다.
 7. `go.mod` 직접 의존이 §2.2 허용 목록의 부분집합인지 검사한다.
 8. `core/**`·`cmd/**`의 각 디렉터리에서 최상위 `Test<X>(t *testing.T)` 이름(`TestMain` 제외)과 TESTS.md의 그 디렉터리 절(`## <dir>`, `## 계약이 아닌 것` 앞)의 `- <X> — …` 계약 이름이 같은 집합인지 `TestContractList`가 검사한다 (§3.3).
-9. 같은 범위 `_test.go`의 `os/exec` import가 §3.3 허용 목록 안에만 있는지 검사한다. `core/engine` 테스트는 실제 Git 어댑터·저장소 생성과 우회 실행 경로도 거부한다. 같은 범위 production은 `core/gitops` 밖에서 `exec.Command`·`CommandContext`에 `"git"`을 직접 넘기지 않으며 Git 경로 탐색은 `gitops.Executable`로 모은다 (§9.1).
+9. 같은 범위 `_test.go`의 `os/exec` import가 §3.3 허용 목록 안에만 있는지 검사한다. `core/engine` 테스트는 실제 Git 어댑터·저장소 생성뿐 아니라 실행 어댑터 `CommandGate`와 `gate.Run`·`RunCommand`·`Start`·`StartPipe`·`StartDesktop` 참조도 거부한다. 호출만이 아니라 별칭·메서드 참조를 통한 우회 실행도 막되, 주입 대역의 `Run`과 gate의 결과·옵션 타입은 허용한다. 같은 범위 production은 `core/gitops` 밖에서 `exec.Command`·`CommandContext`에 `"git"`을 직접 넘기지 않으며 Git 경로 탐색은 `gitops.Executable`로 모은다 (§9.1).
 10. `TestContractSeparation`은 공용 하네스 `AGENTS.md`에 Theora 전용 문자열 `DESIGN.md`·`legacy-core`·`core/p1`·`.theora/drafts`가 없고 `OPERATOR-BRIEF.md` 안내가 정확히 한 번 있는지 검사한다. 대상 저장소 공통 규칙과 Theora 개발 규칙을 분리하기 위해서다.
 
 별도 구조 gate인 `cmd/structurecheck`는 [코드 구조 정책](../../code-structure-policy.md)에 따라 파일·함수 상한과 `go/format` 결과를 검사한다. 포맷한 바이트가 원문과 다르면 hard finding이다. `gofmt -l` 자체는 위반에도 exit 0이므로 merge 판정 명령으로 대신 쓰지 않는다.

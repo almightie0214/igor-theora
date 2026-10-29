@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -29,15 +30,33 @@ func caseRepositoryGateDefinition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	want := [][]string{
+		{"go", "build", "./..."},
+		{"go", "vet", "./..."},
+		{"go", "run", "./cmd/structurecheck", "-root", "."},
+		{"go", "test", "{affected}", "-count=1", "-timeout=45m"},
+		{"go", "run", "./cmd/theora", "uicheck"},
+	}
+	if !reflect.DeepEqual(definition.Commands, want) || definition.Timeout != config.Duration(time.Hour) {
+		t.Fatalf("gate definition: %+v; want commands %v, timeout 60m", definition, want)
+	}
 	if !gateSkipDefinition(definition.Commands) {
 		t.Fatal("repository gate cannot reuse passed Go packages", definition.Commands)
 	}
+	t.Run("wrapped_test", func(t *testing.T) {
+		commands := append([][]string(nil), definition.Commands...)
+		commands[3] = []string{"go", "run", "./cmd/gatetest", "-timeout=45m", "{affected}"}
+		if gateSkipDefinition(commands) {
+			t.Fatal("wrapped test accepted for passed-package reuse", commands)
+		}
+	})
 }
 
 // Selection is scripted at the Gate interface; cmd/affected owns import graph expansion.
 type repositoryPackagesGate struct {
 	calls     int
 	truncated bool
+	module    string
 	selected  [][]string
 }
 
@@ -57,6 +76,18 @@ func (g *repositoryPackagesGate) Run(_ context.Context, _ string, commands [][]s
 		report.Affected = append(report.Affected, pkg)
 	}
 	sort.Strings(report.Affected)
+	if opts.Plan != nil {
+		var extra []string
+		commands, extra = opts.Plan(report.Affected)
+		for _, pkg := range extra {
+			packages[pkg] = true
+		}
+		report.Affected = nil
+		for pkg := range packages {
+			report.Affected = append(report.Affected, pkg)
+		}
+		sort.Strings(report.Affected)
+	}
 	g.selected = append(g.selected, report.Affected)
 	report.Commands = append(report.Commands, gate.CommandResult{Argv: opts.Affected})
 	for _, argv := range commands {
@@ -89,7 +120,11 @@ func (g *repositoryPackagesGate) testPackages(command *gate.CommandResult, packa
 		if g.calls == 1 && pkg == "./failed" {
 			status, command.ExitCode = "FAIL", 1
 		}
-		command.Stdout = append(command.Stdout, []byte(fmt.Sprintf("%s\texample.org/project/%s\t0.01s\n", status, strings.TrimPrefix(pkg, "./")))...)
+		module := g.module
+		if module == "" {
+			module = "example.org/project"
+		}
+		command.Stdout = append(command.Stdout, []byte(fmt.Sprintf("%s\t%s/%s\t0.01s\n", status, module, strings.TrimPrefix(pkg, "./")))...)
 	}
 	command.StdoutTruncated = g.calls == 1 && g.truncated
 }
@@ -103,6 +138,9 @@ func repositoryGateFixture(t *testing.T, g *repositoryPackagesGate) *fixture {
 }
 
 func caseRepositoryGateRounds(t *testing.T) {
+	for _, mode := range []string{"same", "root", "flags", "saved"} {
+		t.Run("prepared_"+mode, func(t *testing.T) { checkPreparedGateReuse(t, mode) })
+	}
 	g := &repositoryPackagesGate{}
 	f := repositoryGateFixture(t, g)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -154,8 +192,43 @@ func caseRepositoryGateRounds(t *testing.T) {
 	}
 }
 
+func checkPreparedGateReuse(t *testing.T, mode string) {
+	g := &repositoryPackagesGate{module: "github.com/almightie0214/igor-theora"}
+	f := repositoryGateFixture(t, g)
+	f.base = f.commit(map[string]string{"go.mod": "module " + g.module + "\n"})
+	a := f.e.newAttempt(f.task("t1"), nil)
+	a.worktree, a.base = f.dir, f.base
+	a.candidate = f.commit(map[string]string{"quiet/a.go": "first\n", "changed/a.go": "first\n"})
+	if _, _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	a.candidate = f.commit(map[string]string{"changed/a.go": "fixed\n"})
+	if mode == "flags" || mode == "saved" {
+		writeGoDefaults(t, "-tags=changed", mode == "saved")
+	}
+	root := f.dir
+	if mode == "root" {
+		root = t.TempDir() + "/other"
+		if err := f.git.AddWorktree(f.ctx, root, "", a.candidate); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, skipped, _, err := f.e.runGate(f.ctx, a, root, a.base, nil, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"./changed", "./failed", "./missing", "./reverse"}
+	if mode != "same" {
+		want = []string{"./changed", "./failed", "./missing", "./quiet", "./reverse"}
+	}
+	if !reflect.DeepEqual(g.selected[1], want) || (skipped != nil) != (mode == "same") {
+		t.Fatalf("prepared package reuse: selected=%v skipped=%+v", g.selected, skipped)
+	}
+	checkPreparedArgv(t, report.Commands[4].Argv, root)
+}
+
 func caseRepositoryGateBoundaries(t *testing.T) {
-	for _, mode := range []string{"base", "non_go", "truncated", "merged", "new_attempt", "restart"} {
+	for _, mode := range []string{"base", "non_go", "truncated", "merged", "new_attempt", "restart", "new_check"} {
 		t.Run(mode, func(t *testing.T) {
 			g := &repositoryPackagesGate{truncated: mode == "truncated"}
 			f := repositoryGateFixture(t, g)
@@ -187,6 +260,9 @@ func caseRepositoryGateBoundaries(t *testing.T) {
 				}
 				next.worktree, next.base, next.candidate, next.round = a.worktree, a.base, a.candidate, 2
 				a = next
+			}
+			if mode == "new_check" {
+				a.task.Checks = [][]string{{"go", "test", "./quiet", "-run=TestRequired", "-count=1", "-timeout=45m"}}
 			}
 			if err := recordedRepositoryGate(f, a, mode == "merged"); err != nil {
 				t.Fatal(err)

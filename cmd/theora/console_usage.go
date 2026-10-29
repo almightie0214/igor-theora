@@ -1,13 +1,46 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func consoleUsageRoutes() []consoleRoute {
+	return []consoleRoute{
+		{path: "/usage-view", method: http.MethodGet, shell: true},
+		{path: "/usage", method: http.MethodGet, shell: true, serve: consoleUsageRead},
+		{match: consoleUsageAddress, method: http.MethodGet, serve: consoleUsageRead},
+	}
+}
+
+func consoleUsageAddress(path string) bool {
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	return len(parts) == 2 && parts[0] == "usage" && parts[1] != ""
+}
+
+func consoleUsageRead(w http.ResponseWriter, r *http.Request, target consoleTarget, _ *consoleControl) {
+	if r.URL.Path == "/usage" {
+		w.Header().Set("Vary", "Accept")
+	}
+	if consoleUsagePage(r) {
+		consoleAsset(w, r, target.Path, "index.html", "text/html; charset=utf-8")
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	var output bytes.Buffer
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	if err := usageOutput(r.Context(), target.Store, parts[1:], &output, target.Path); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	_, _ = w.Write(output.Bytes())
+}
 
 func consoleUsagePage(r *http.Request) bool {
 	return r.URL.Path == "/usage" && consoleAcceptsHTML(r.Header.Get("Accept"))

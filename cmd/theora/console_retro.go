@@ -18,6 +18,18 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func consoleRetroWriteRoutes() []consoleRoute {
+	body := consoleRouteBody{media: "application/json", limit: 64 * 1024}
+	return []consoleRoute{
+		consolePostRoute("/retro/run", true, true, body, func(c *consoleControl, ctx context.Context, _ string, data []byte, target consoleTarget) (consoleRow, int, error) {
+			return c.retroRun(ctx, data, target)
+		}),
+		consolePostRoute("/settings/retro", true, false, body, func(c *consoleControl, _ context.Context, _ string, data []byte, target consoleTarget) (consoleRow, int, error) {
+			return c.retroSettings(data, target)
+		}),
+	}
+}
+
 func consoleRetroInbox(d *consoleData, project, repo string) error {
 	cards, err := engine.ReadRetroCards(project, func(name string, err error) { slog.Warn("ignore invalid retro card", "file", name, "error", err) })
 	if err != nil {

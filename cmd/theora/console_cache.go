@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"net/http"
 	"strings"
 	"time"
 
@@ -11,6 +12,19 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func consoleCacheRoutes() []consoleRoute {
+	return []consoleRoute{{path: "/api/settings/cache", method: http.MethodGet, fetchSite: true, api: func(r *http.Request, s *store.Store, _ string) (any, error, int) {
+		value, err := consoleCacheAPI(r.Context(), s, r.URL.RawQuery)
+		return consoleRouteResult(value, err)
+	}}}
+}
+
+func consoleCacheWriteRoutes() []consoleRoute {
+	return []consoleRoute{consolePostRoute("/settings/cache", true, false, consoleRouteBody{media: "application/json", limit: 64 * 1024}, func(c *consoleControl, _ context.Context, _ string, data []byte, target consoleTarget) (consoleRow, int, error) {
+		return c.cacheMinutes(data, target)
+	})}
+}
 
 func (c *consoleControl) cacheMinutes(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {

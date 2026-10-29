@@ -18,9 +18,9 @@ type AnswerWait struct {
 }
 
 func humanQuestionQuery() string {
-	return humanQuestionsSQL() + `SELECT q.seq FROM human_questions q
+	return humanQuestionsSQL(runTaskSQL("?1")) + `SELECT q.seq FROM human_questions q
  JOIN execution_runs owner ON owner.goal_id=q.goal_id AND owner.task_id=q.task_id AND owner.attempt=q.attempt
- WHERE owner.id=? AND owner.stage='implement' ORDER BY q.seq LIMIT 1`
+ WHERE owner.id=?1 AND owner.stage='implement' ORDER BY q.seq LIMIT 1`
 }
 
 func (s *Store) HasHumanQuestion(ctx context.Context, runID int64) (bool, error) {
@@ -42,9 +42,7 @@ func (s *Store) BeginAnswerWait(ctx context.Context, runID int64, at time.Time, 
 	}
 	defer rollback(tx, &err)
 	var current bool
-	if err = tx.QueryRowContext(ctx, humanExecutionSQL()+`SELECT EXISTS(SELECT 1 FROM runs r JOIN execution_runs current ON current.id=r.id
- JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id
- WHERE r.id=? AND r.stage='implement' AND r.status='running' AND t.status='running' AND r.attempt=t.attempt)`, runID).Scan(&current); err != nil {
+	if err = tx.QueryRowContext(ctx, answerWaitCurrentSQL, runID).Scan(&current); err != nil {
 		return out, err
 	}
 	if !current {
@@ -63,9 +61,7 @@ func (s *Store) BeginAnswerWait(ctx context.Context, runID int64, at time.Time, 
 		return out, fmt.Errorf("find unanswered human question: %w", err)
 	}
 	var payload string
-	err = tx.QueryRowContext(ctx, humanExecutionSQL()+`SELECT e.payload FROM events e JOIN execution_runs r ON r.id=e.run_id JOIN execution_runs owner ON owner.id=?
- WHERE r.goal_id=owner.goal_id AND r.task_id=owner.task_id AND r.attempt=owner.attempt AND r.stage='implement'
- AND e.kind='note' AND CASE WHEN json_valid(e.payload) THEN e.payload->>'$.answer_wait.id' END=? ORDER BY e.seq LIMIT 1`, runID, out.ID).Scan(&payload)
+	err = tx.QueryRowContext(ctx, answerWaitPriorSQL, runID, out.ID).Scan(&payload)
 	if err == nil {
 		out, err = decodeAnswerWait(payload)
 	} else if errors.Is(err, sql.ErrNoRows) {
@@ -85,12 +81,25 @@ func (s *Store) BeginAnswerWait(ctx context.Context, runID int64, at time.Time, 
 	return out, tx.Commit()
 }
 
-var taskAnswerWaitSQL = humanExecutionSQL() + `SELECT e.payload FROM events e JOIN execution_runs r ON r.id=e.run_id
- WHERE r.goal_id=? AND r.task_id=? AND r.stage='implement' AND e.kind='note'
+var answerWaitCurrentSQL = humanExecutionSQL(runTaskSQL("?1")) + `SELECT EXISTS(
+ SELECT 1 FROM runs r JOIN execution_runs current ON current.id=r.id
+ JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id
+ WHERE r.id=?1 AND r.stage='implement' AND r.status='running' AND t.status='running' AND r.attempt=t.attempt)`
+
+var answerWaitPriorSQL = humanExecutionSQL(runTaskSQL("?1")) + `SELECT e.payload
+ FROM execution_runs owner JOIN execution_runs r ON r.attempt=owner.attempt
+ CROSS JOIN events e ON e.run_id=r.id AND e.kind='note'
+ WHERE owner.id=?1 AND r.stage='implement'
+ AND CASE WHEN json_valid(e.payload) THEN e.payload->>'$.answer_wait.id' END=?2
+ ORDER BY e.seq LIMIT 1`
+
+var taskAnswerWaitSQL = humanExecutionSQL(humanTaskSQL) + `SELECT e.payload
+ FROM execution_runs r CROSS JOIN events e ON e.run_id=r.id AND e.kind='note'
+ WHERE r.stage='implement'
  AND CASE WHEN json_valid(e.payload) THEN json_type(e.payload,'$.answer_wait') END='object'
- AND NOT EXISTS(SELECT 1 FROM events next JOIN execution_runs n ON n.id=next.run_id
- WHERE n.goal_id=r.goal_id AND n.task_id=r.task_id AND n.attempt=r.attempt AND n.stage='implement'
- AND next.seq>e.seq AND next.kind='model_request' AND json_valid(next.payload)
+ AND NOT EXISTS(SELECT 1 FROM execution_runs n CROSS JOIN events next ON next.run_id=n.id AND next.kind='model_request'
+ WHERE n.attempt=r.attempt AND n.stage='implement'
+ AND next.seq>e.seq AND json_valid(next.payload)
  AND COALESCE(next.payload->>'$.Refresh',0)=0 AND next.payload->'$.OutputSchema' IS NULL)
  ORDER BY e.seq DESC LIMIT 1`
 
@@ -119,10 +128,12 @@ func (s *Store) TaskAnswerWait(ctx context.Context, ref graph.TaskRef) (AnswerWa
 	return decodeAnswerWait(payload)
 }
 
+var answerWaitInputSQL = `WITH waiting AS (` + taskAnswerWaitSQL + `) SELECT COALESCE(MIN(i.id),0)
+ FROM task_inputs i, waiting w WHERE i.goal_id=?1 AND i.task_id=?2 AND i.kind='human_answer'
+ AND i.delivered_run IS NULL AND i.source_question=w.payload->>'$.answer_wait.id'`
+
 func (s *Store) AnswerWaitInput(ctx context.Context, ref graph.TaskRef) (int64, error) {
 	var id int64
-	err := s.db.QueryRowContext(ctx, `WITH waiting AS (`+taskAnswerWaitSQL+`) SELECT COALESCE(MIN(i.id),0)
- FROM task_inputs i, waiting w WHERE i.goal_id=? AND i.task_id=? AND i.kind='human_answer'
- AND i.delivered_run IS NULL AND i.source_question=w.payload->>'$.answer_wait.id'`, ref.GoalID, ref.ID, ref.GoalID, ref.ID).Scan(&id)
+	err := s.db.QueryRowContext(ctx, answerWaitInputSQL, ref.GoalID, ref.ID).Scan(&id)
 	return id, err
 }

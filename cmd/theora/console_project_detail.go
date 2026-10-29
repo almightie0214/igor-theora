@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -29,10 +28,6 @@ func consoleDetailRequest(r *http.Request) (*http.Request, string, bool, error) 
 	return &copyRequest, id, explicit, nil
 }
 
-func consoleDetailPath(path string) bool {
-	return strings.HasPrefix(path, "/api/task/") || strings.HasPrefix(path, "/api/goal/") || strings.HasPrefix(path, "/api/log/")
-}
-
 // An explicit source uses an owned read-only connection, never a new console or engine connection.
 func consoleDetailStore(project, id string) (*store.Store, error) {
 	sources := consoleProjectSources(project)
@@ -42,12 +37,12 @@ func consoleDetailStore(project, id string) (*store.Store, error) {
 	return sources.open(id)
 }
 
-func consoleProjectDetailAPI(r *http.Request, s *store.Store, project string) (value any, err error, code int) {
+func consoleDetailAPI(r *http.Request, s *store.Store, project string, api consoleRouteAPI) (value any, err error, code int) {
 	r, id, explicit, err := consoleDetailRequest(r)
 	if err != nil {
 		return nil, err, consoleErrorCode(err)
 	}
-	if !strings.HasPrefix(r.URL.Path, "/api/log/") && r.URL.RawQuery != "" {
+	if r.URL.RawQuery != "" {
 		return nil, consoleInvalid("unexpected detail query parameter"), http.StatusBadRequest
 	}
 	if explicit {
@@ -60,8 +55,8 @@ func consoleProjectDetailAPI(r *http.Request, s *store.Store, project string) (v
 			code = consoleErrorCode(err)
 		}()
 	}
-	value, err, code = consoleResourceAPI(r, s)
-	if err == nil && !strings.HasPrefix(r.URL.Path, "/api/log/") {
+	value, err, code = api(r, s, project)
+	if err == nil {
 		source, failure := consoleProjectSources(project).resolve(id)
 		if failure != nil {
 			return nil, failure, consoleErrorCode(failure)
@@ -77,46 +72,13 @@ func consoleProjectDetailAPI(r *http.Request, s *store.Store, project string) (v
 	return value, err, code
 }
 
-func consoleProjectRawLog(r *http.Request, s *store.Store, project string) (text string, err error) {
-	r, id, explicit, err := consoleDetailRequest(r)
-	if err != nil {
-		return "", err
-	}
-	a, err := uiLogArguments(r)
-	if err != nil {
-		return "", err
-	}
-	if explicit {
-		s, err = consoleDetailStore(project, id)
-		if err != nil {
-			return "", err
-		}
-		defer func() { err = errors.Join(err, s.Close()) }()
-	}
-	var output strings.Builder
-	_, err = logOutput(r.Context(), s, a, &output)
-	return output.String(), err
-}
-
 type consoleTarget struct {
 	Path  string
 	Store *store.Store
 	Wake  string
 	// Home enumerates other registered projects a host-wide permission must consider.
-	Home string
-}
-
-// Only a write that changes one project's database or engine may name that project; shared settings stay on the console's project.
-func consoleTargetPath(path string) bool {
-	if strings.HasPrefix(path, "/design/") {
-		return true
-	}
-	switch path {
-	case "/task/answer", "/task/tell", "/task/retry", "/task/grant", "/goal/close", "/goal/revert", "/goal/add",
-		"/compare/add", "/retro/run", "/run/goal", "/inbox/dismiss":
-		return true
-	}
-	return false
+	Home    string
+	signals *consoleSignals
 }
 
 // Wake is left empty so it is resolved from the project, not injected.
@@ -133,39 +95,34 @@ func consoleTargetOpen(home string, source consoleProjectSource) (consoleTarget,
 }
 
 // The project query is not merged into the JSON body or PostForm, so their field checks stay unchanged.
-func consoleProjectWrite(w http.ResponseWriter, r *http.Request, s *store.Store, project, wake string, control *consoleControl) {
-	if r.URL.Path == "/execution" || r.URL.Path == "/execution/priority" {
-		control.write(w, r, consoleTarget{})
-		return
-	}
+func consoleProjectWrite(w http.ResponseWriter, r *http.Request, target consoleTarget, control *consoleControl, route consoleRoute) {
 	request, id, explicit, err := consoleDetailRequest(r)
 	if err != nil {
-		uiRequestError(w, r, err.Error(), http.StatusBadRequest)
+		consoleRouteError(w, r, []consoleRoute{route}, err.Error(), http.StatusBadRequest)
 		return
 	}
 	if request.URL.RawQuery != "" {
-		uiRequestError(w, r, "unexpected write query parameter", http.StatusBadRequest)
+		consoleRouteError(w, r, []consoleRoute{route}, "unexpected write query parameter", http.StatusBadRequest)
 		return
 	}
-	target := consoleTarget{Path: project, Store: s, Wake: wake, Home: project}
 	if explicit {
-		if request.URL.Path == "/engine/start" || request.URL.Path == "/engine/stop" {
-			uiRequestError(w, r, "engine commands do not accept a project", http.StatusBadRequest)
+		if route.noProject {
+			consoleRouteError(w, r, []consoleRoute{route}, "engine commands do not accept a project", http.StatusBadRequest)
 			return
 		}
-		source, err := consoleProjectSources(project).resolve(id)
+		source, err := consoleProjectSources(target.Home).resolve(id)
 		if err != nil {
-			uiRequestError(w, r, err.Error(), http.StatusBadRequest)
+			consoleRouteError(w, r, []consoleRoute{route}, err.Error(), http.StatusBadRequest)
 			return
 		}
 		if !source.Current {
-			if !consoleTargetPath(request.URL.Path) {
-				uiRequestError(w, r, fmt.Sprintf("project %s is not a write target", source.ID), http.StatusBadRequest)
+			if !route.target {
+				consoleRouteError(w, r, []consoleRoute{route}, fmt.Sprintf("project %s is not a write target", source.ID), http.StatusBadRequest)
 				return
 			}
-			target, err = consoleTargetOpen(project, source)
+			target, err = consoleTargetOpen(target.Home, source)
 			if err != nil {
-				uiRequestError(w, r, err.Error(), http.StatusBadRequest)
+				consoleRouteError(w, r, []consoleRoute{route}, err.Error(), http.StatusBadRequest)
 				return
 			}
 			defer func() { _ = target.Store.Close() }()
@@ -173,9 +130,5 @@ func consoleProjectWrite(w http.ResponseWriter, r *http.Request, s *store.Store,
 	}
 	// Keep form parsing on the original request so its parsed body is retained.
 	r.URL = request.URL
-	if consoleWritePath(r.URL.Path) {
-		control.write(w, r, target)
-	} else {
-		control.uiWrite(w, r, target)
-	}
+	route.read(w, r, target, control)
 }

@@ -12,8 +12,46 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
-	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func consolePushRoutes() []consoleRoute {
+	read := func(w http.ResponseWriter, r *http.Request, _ consoleTarget, c *consoleControl) {
+		if !pushRequestAllowed(r) {
+			consolePushJSON(w, nil, errors.New("forbidden origin"), http.StatusForbidden)
+			return
+		}
+		c.pushRead(w, r)
+	}
+	reply := func(w http.ResponseWriter, _ *http.Request, message string, code int) {
+		consolePushJSON(w, nil, errors.New(message), code)
+	}
+	return []consoleRoute{
+		{path: "/settings/notify", method: http.MethodGet, shell: true},
+		{path: "/api/push", method: http.MethodGet, fetchSite: true, owned: true, errorReply: reply, serve: read},
+		{path: "/api/notices", method: http.MethodGet, fetchSite: true, owned: true, errorReply: reply, serve: read},
+	}
+}
+
+func consolePushWriteRoutes() []consoleRoute {
+	serve := func(w http.ResponseWriter, r *http.Request, _ consoleTarget, c *consoleControl) {
+		if !pushRequestAllowed(r) {
+			consolePushJSON(w, nil, errors.New("forbidden origin"), http.StatusForbidden)
+		} else if !consoleReadSite(r) {
+			consolePushJSON(w, nil, errors.New("forbidden fetch site"), http.StatusForbidden)
+		} else {
+			c.pushWrite(w, r)
+		}
+	}
+	reply := func(w http.ResponseWriter, _ *http.Request, message string, code int) {
+		consolePushJSON(w, nil, errors.New(message), code)
+	}
+	body := consoleRouteBody{media: "push", limit: 64 * 1024}
+	return []consoleRoute{
+		{path: "/settings/push/subscribe", method: http.MethodPost, fetchSite: true, owned: true, body: body, errorReply: reply, serve: serve},
+		{path: "/settings/push/unsubscribe", method: http.MethodPost, fetchSite: true, owned: true, body: body, errorReply: reply, serve: serve},
+		{path: "/settings/push/test", method: http.MethodPost, fetchSite: true, owned: true, body: body, errorReply: reply, serve: serve},
+	}
+}
 
 func (c *consoleControl) pushStore() (*pushStore, error) {
 	c.mu.Lock()
@@ -26,24 +64,6 @@ func (c *consoleControl) pushStore() (*pushStore, error) {
 		c.push = newPushStore(home)
 	}
 	return c.push, nil
-}
-
-func (c *consoleControl) ownedRequest(w http.ResponseWriter, r *http.Request, s *store.Store) bool {
-	if r.Method == http.MethodGet && (r.URL.Path == "/api/settings" || r.URL.Path == "/api/settings/models") {
-		c.settings(w, r, s)
-		return true
-	}
-	if !pushPath(r.URL.Path) {
-		return false
-	}
-	if !pushRequestAllowed(r) {
-		consolePushJSON(w, nil, errors.New("forbidden origin"), http.StatusForbidden)
-	} else if r.Method == http.MethodGet {
-		c.pushRead(w, r)
-	} else {
-		c.write(w, r, consoleTarget{})
-	}
-	return true
 }
 
 func pushQuery(r *http.Request) (url.Values, error) {
@@ -139,7 +159,7 @@ func (c *consoleControl) pushWrite(w http.ResponseWriter, r *http.Request) {
 		consolePushJSON(w, nil, errors.New("invalid push query"), 400)
 		return
 	}
-	data, err := consoleBody(r, 64*1024)
+	data, err := consoleBody(r)
 	field := "device"
 	if r.URL.Path == "/settings/push/subscribe" {
 		field = "endpoint"

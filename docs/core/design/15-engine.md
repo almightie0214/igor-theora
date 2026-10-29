@@ -65,7 +65,9 @@ Ctrl+C·부모 context 취소는 교체 결정 전에는 호스트 `Run`의 `ctx
 
 `switch check`는 판정에 든 프로젝트 경로와 그 프로젝트의 판정을 함께 기록한다. 기록용 head는 모든 참여 프로젝트의 `LockSwitch`를 얻고 `CanSwitch`가 완료 빌드까지 수집한 뒤 읽어, 잠금 대기나 판정 중 수집된 후보도 실제 판정 snapshot과 같은 head로 남긴다. 판정·결정 기록은 프로젝트 잠금을 놓기 전에 쓴다. 대기 시간과 무관하게 각 프로젝트의 같은 안전 조건을 판정하며 `verdicts`는 판정한 프로젝트별 결과다. 판정 오류로 중간에 멈추면 거기까지의 verdicts와 오류를 남긴다. 참여 프로젝트가 비어도 빈 projects·verdicts와 ready true를 기록하고 `switch decided`를 이어 남긴다. 부모 `action`은 `parentExit`가 종료를 고르면 stop, 빠른 실패 복귀면 rollback, code 2면 config다. code 3에서 후보를 설치하면 replace, 후보가 없거나 설치를 거부해 같은 바이너리를 다시 띄우면 restart이며, 그 밖은 retry다. 기록은 판정 입력이 아니며 이를 위한 상태 파일·DB 표·재시도·goroutine은 두지 않는다.
 
-Task 입력은 준비 상태이며 Open과 엔진 초기화는 `task_inputs_active`를 바꾸지 않는다. 검증되지 않은 입력 소비를 재시작만으로 켜지 않으며 준비 비트 0의 기존 질문·tell 경로를 유지한다 (§5.1·§5.3).
+Open은 Task 입력 비트 `task_inputs_active`가 없으면 기본 0으로 준비하고 기존 값은 바꾸지 않는다. 검증된 활성화 코드를 실행하는 엔진 초기화는 의존성과 upstream을 확인한 뒤 `ActivateTaskInputs`를 호출하여 최종 과거 처리 위치 보충과 비트 1 저장을 같은 immediate writer transaction에서 마친다. 실패하면 reset 완료를 표시하지 않고 Task·채팅 admission 전에 오류로 중단한다. 구 writer의 입력은 이 잠금 전후로 직렬화되며 활성 상태의 재초기화·재Open은 처리 위치를 다시 해석하지 않는다 (§5.1·§5.3). 활성 경로의 질문·답 대기·검토자 원천·입력 연결·대화 reset은 Store의 Task별 현재 실행 판정을 공유한다. Task를 아는 조회는 루트 후보부터 제한하고 run을 아는 조회는 부모를 따라 루트 소유 Task를 찾는다. UI 표시만 생략하거나 writer 밖에서 질문을 선조회하여 같은 판정을 대신하지 않는다. event와 답 입력, 검토자 결과와 입력의 원자 저장을 유지해야 별도 연결·재Open에서도 질문 해소와 전달이 일치한다 (§5.3·§5.4).
+
+자동 입력 활성화 소스의 게시에는 조회 수리와 별도인 검증 경계를 둔다. 수리 후보의 활성 임시 DB·scripted provider·HTTP 회귀, gate·독립 리뷰·전체 통합 검토와 main 착륙을 먼저 마친다. 활성화 코드를 복원하기 전에 검증할 source/candidate revision을 고정하고, 일관된 실제 DB의 임시 사본에서 비트 1의 질문 조회·입력 저장/전달·답 대기·대화 reset·검토자 답 연결·별도 연결 event 기록·재시작을 검증한다. 네 API(projects/snapshot/project-board/usage)의 기존 15초 요청 경계 내 JSON 응답과 무관 이력 증가 전후의 결과·production 질의 계획·수행 시간을 함께 남긴다. OFF 경로의 응답이나 작은 fixture 통과로 이 검증을 대신하지 않는다. SQL·trigger·소비 경로·schema가 바뀌면 최종 후보로 사본 검증을 다시 한다. 이 경계는 새 설정이나 준비 비트를 만들지 않고 코드 복원 전의 검증 순서로 지킨다.
 
 ### 15.3 사건과 wake
 
@@ -92,11 +94,13 @@ Task 입력은 준비 상태이며 Open과 엔진 초기화는 `task_inputs_acti
 
 교체 시점 판정은 빌드 시작·재시작 뒤 첫 판정·자체 교체·호스트 CanSwitch가 같은 함수로 계산하며 별도 완료 표식을 저장하지 않는다. 병합 없는 Goal review PASS의 commit도 완료 순간 통합 head이므로, 그때 이미 들어온 다른 Goal의 중간 빌드 변경을 포함하여 빌드한다. 반대로 docs만 바꾼 Goal 완료 뒤 들어온 다른 Goal의 중간 병합은 앞선 완료를 새 교체 시점으로 만들지 않는다. 진행 중·blocked Goal의 중간 병합과 운영자의 직접 commit은 다음 교체 시점의 전체 head 빌드에 포함된다. 재시작 뒤에는 자기 revision(또는 위 skip)이 기준이므로 같은 규칙으로 미처리 완료를 찾는다.
 
+소스의 수리 commit 포함과 실제 runtime의 수리 포함은 다르다. 후보 검사는 그 source/candidate를 검증할 뿐 살아 있는 엔진·UI의 판본이나 DB 입력 비트를 바꾸지 않는다. 실행 판본의 포함 여부는 자기 binary revision과 수리 commit의 조상 관계로 확인하며, 다른 파일의 version이나 최신 main만으로 대신하지 않는다. 자동 재빌드는 판정 head 전체를 포함하므로 다른 Goal의 완료만으로도 중간 병합의 활성화 코드가 설치될 수 있다. 따라서 실제 사본 검증 전에는 자동 활성화 연결을 소스에 복원하지 않는다. 입력을 되돌릴 때도 DB 비트만 내리는 것으로 끝내지 않고 재시작에 다시 켜는 소스 연결·설치 후보·실행 엔진과 별도 UI·빠른 실패 복귀 판본을 함께 확인한다. 재활성화 착륙 뒤 실제 판본·입력 비트·API·writer·전달 관찰은 운영자가 별도로 확인하며 후보 gate 성공을 그 관찰로 세지 않는다.
+
 `switch_on_merge`는 후속이 그 Task의 새 엔진 동작이나 기본 계약으로 실행돼야 할 때만 쓰는 선택 bool(기본 false)이다. 재빌드가 켜진 소스 프로젝트의 후속은 실행 바이너리 revision에 그 선행의 `merged_commit`이 포함될 때까지 dependency ready가 아니다. 빌드 중·빌드 실패·교체 대기·재시작 모두 같은 포함 판정을 쓰며, 실패한 빌드를 포함하는 다음 성공 바이너리로 교체돼야 시작한다 (§4·§10). 이 포함 조회의 Git 오류는 엔진 종료가 아니라 기존 재빌드 WARN·1분 예약 재시도 정책으로 처리한다. 실패한 선행별로 재시도를 예약하고 기한 전에는 같은 조회·경고를 반복하지 않으며, 미확인 선행의 같은 Goal·교차 Goal 후속만 보류한다. 진행 중 빌드와 독립 작업은 유지하며 오류가 해소돼도 실행 바이너리에 포함되지 않았으면 후속은 계속 기다린다.
 
 빌드 job 하나가 tick mutex 밖에서 다음 절차를 수행한다. 빌드 중에도 기존 완료 수집·병합·Maestro action·admission은 계속되며, 교체 대기도 서 있으면 아래 대기 시작 규칙을 적용한다.
 1. 소스 프로젝트의 detached `.theora/worktrees/build`를 판정 head에 맞춘다. 폴더가 있으면 소유권·detached 등록을 확인해 그 자리에서 `checkout --force --detach <head>` 뒤 `clean -ffdx`를 실행한다(§9.3). 실패하면 폴더를 지우거나 다시 만들지 않고 빌드 실패로 끝낸다. 폴더가 없을 때만 남은 등록·`.owner`를 정리하고 새로 만든다. 부모가 넘긴 고정 `<bin>.build`를 산출 경로로 정한다.
-2. 프로젝트 실행기(§6의 환경·프로세스 경계)로 `go build -ldflags "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=<head>" -o <bin>.build ./cmd/theora`와 `<bin>.build version`을 실행한다. 두 명령은 10분 context를 공유하며 exit 0과 version의 빌드 head를 확인한다.
+2. 기존 build checkout과 자식 환경을 `config.GoBuildArgs`(§11.1)에 넘겨 `go build -ldflags "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=<head>" -o <bin>.build ./cmd/theora`를 준비하고 프로젝트 실행기(§6의 환경·프로세스 경계)로 실행한다. 준비는 `BuildRevision`·출력 경로를 유지하면서 `-trimpath`와 build checkout의 `BuildSourceRoot` 링크값을 더하며 준비 오류는 빌드 실패다. 이어서 `<bin>.build version`을 실행한다. 두 명령은 10분 context를 공유하며 exit 0과 version의 빌드 head를 확인한다.
 3. `<bin>.lock` 아래 `.build`를 `.new`로 이름 바꿔 게시한다. 실패는 `.build`만 지우고 마지막 성공 후보 `.new`를 유지한다. 성공·실패와 관계없이 빌드 폴더는 남겨 재빌드 바이너리의 소스 checkout으로 쓴다.
 4. 성공을 수집하면 head를 메모리에 두고 교체 대기에 든다. 호스트는 최초 대기 시각도 유지한다. 호스트가 소유한 대기는 §15.2의 INFO `switch pending`으로 기록하며, 호스트 없는 엔진은 INFO `rebuild ready; waiting`(head, 기다리는 run id 목록)을 남긴다. 실패는 WARN이며 계속 운영한다.
 

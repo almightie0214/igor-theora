@@ -219,14 +219,34 @@ func (s *Store) runs(ctx context.Context, where string, args ...any) ([]Run, err
 
 // SQLite materializes the CTE, so callers name only the columns they read.
 func attributedRunsSQL(columns string) string {
-	return `WITH RECURSIVE run_owners(id,goal_id,task_id,owner_id) AS (
-	SELECT r.id,r.goal_id,r.task_id,r.id FROM runs r LEFT JOIN runs p ON p.id=r.parent_run WHERE p.id IS NULL
-	UNION ALL
-	SELECT r.id,p.goal_id,p.task_id,p.owner_id FROM runs r JOIN run_owners p ON p.id=r.parent_run
-), attributed_runs AS (
-	SELECT p.goal_id,p.task_id, ` + columns + `
-	FROM runs r JOIN run_owners p ON p.id=r.id
-) `
+	return runAttributionSQL(`WITH RECURSIVE `, columns, `SELECT r.id,r.goal_id,r.task_id,r.id
+ FROM runs r LEFT JOIN runs p ON p.id=r.parent_run WHERE p.id IS NULL`)
+}
+
+func scopedRunsSQL(columns, task string) string {
+	return runAttributionSQL(`WITH RECURSIVE target_task AS MATERIALIZED (`+task+`), `, columns,
+		`SELECT r.id,r.goal_id,r.task_id,r.id FROM target_task t
+ CROSS JOIN runs r ON r.goal_id=t.goal_id AND r.task_id=t.task_id
+ LEFT JOIN runs p ON p.id=r.parent_run WHERE p.id IS NULL`)
+}
+
+func runAttributionSQL(prefix, columns, roots string) string {
+	return prefix + `run_owners(id,goal_id,task_id,owner_id) AS (` + roots + `
+ UNION ALL
+ SELECT r.id,p.goal_id,p.task_id,p.owner_id FROM run_owners p CROSS JOIN runs r ON r.parent_run=p.id
+ ), attributed_runs AS (
+ SELECT p.goal_id,p.task_id, ` + columns + `
+ FROM run_owners p CROSS JOIN runs r ON r.id=p.id
+ ) `
+}
+
+// Child goal/task columns identify their reserved storage, not the owning Task.
+func runTaskSQL(id string) string {
+	return `WITH RECURSIVE ancestors AS (
+ SELECT id,goal_id,task_id,parent_run FROM runs WHERE id=` + id + `
+ UNION ALL
+ SELECT r.id,r.goal_id,r.task_id,r.parent_run FROM ancestors a CROSS JOIN runs r ON r.id=a.parent_run
+ ) SELECT goal_id,task_id FROM ancestors a WHERE NOT EXISTS(SELECT 1 FROM runs p WHERE p.id=a.parent_run)`
 }
 
 // Omits run text such as result, which Usage would otherwise rescan per Goal or Task.

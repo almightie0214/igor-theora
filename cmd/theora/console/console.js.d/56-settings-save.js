@@ -3,6 +3,7 @@ function readRoles() {
  return Object.fromEntries(V.roleTableOrder.map(name=>[name,roleArray(name)]));
 }
 function settingsPayload(kind) {
+ if(kind==='gestures')return gesturePreferences.read();
  if(kind.startsWith('role:')){const role=kind.slice(5);return {role,before:state.saveDrafts.get(kind)?.before||state.settings.roles[role]||[],entries:roleArray(role).map(r=>({...r}))};}
  if(kind==='retro')return {retro:{every:state.settings.retro.every,at:state.settings.retro.at}};
  if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value),compaction_percent:Number($('compaction-percent').dataset.current),run_idle_timeout:$('run-idle-timeout').value,human_wait:$('human-wait').value};
@@ -75,6 +76,7 @@ async function sendSettings() {
  const kind=state.saveQueue.values().next().value;
  state.saveQueue.delete(kind);
  if(kind.startsWith('role:')&&!validRoles(kind.slice(5))){keepInvalidSettings(kind);saveMark(kind,'invalid');return;}
+ if(kind==='gestures'){saveGestureSettings();return;}
  const payload=state.saveDrafts.get(kind);
  if(['retro','models'].includes(kind)&&!payload.revision)payload.revision=state.settings.revision;
  if(kind.startsWith('role:'))state.saveMarks.set(kind,{...state.saveMarks.get(kind),sent:payload.entries.map(r=>({...r}))});
@@ -121,13 +123,14 @@ async function sendSettings() {
    if(kind.startsWith('credits:'))accountQuotas();
    if(kind==='retro')updateRetroStatus((await get('/api/settings')).retro);
   } else if(result.status===409) {
-   state.saveDrafts.clear();state.saveMarks.clear();state.roleArrays.clear();state.roleEdited.clear();
-   clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();
+   for(const map of [state.saveDrafts,state.saveMarks,state.saveQueue])for(const key of map.keys())if(key!=='gestures')map.delete(key);
+   state.roleArrays.clear();state.roleEdited.clear();
+   clearTimeout(state.saveTimer);state.saveTimer=null;
    finishDrag(true,true);
    state.settingsSerial++;
    const data=await get('/api/settings?profiles=1');
    finishDrag(true,true);
-   clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();
+   clearTimeout(state.saveTimer);state.saveTimer=null;for(const key of state.saveQueue)if(key!=='gestures')state.saveQueue.delete(key);
    data.savedModels=data.models;
    state.settings=data;
    if(state.models)data.models=state.models;

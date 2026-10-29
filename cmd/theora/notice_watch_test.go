@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -321,13 +322,18 @@ func checkPushWatchRegistration(t *testing.T) {
 	w.control.noticeMu = lock
 	addPushGeneral(t, p)
 	pushWatchAnswer(t, w.ctx, w.home, "old")
-	h := http.HandlerFunc(w.control.pushWrite)
+	h := uiHandlerControl(w.home, w.project, "127.0.0.1:1234", "", w.control.signals, w.control)
 	before := pushWatchData(t, p)
 	bad := pushAPIRequest(h, "POST", "/settings/push/subscribe", "one.ts.net", `{"endpoint":"https://invalid.example/x"}`, nil)
 	if bad.Code != 400 || !reflect.DeepEqual(before, pushWatchData(t, p)) {
 		t.Fatal("invalid endpoint changed baseline", bad.Code)
 	}
-	waitPushSignal(t, w.ctx, lock.entered)
+	checkPushAPIMessage(t, bad, lang.Current(), "알림 전송 주소가 올바르지 않습니다")
+	select {
+	case <-lock.entered:
+	default:
+		t.Fatalf("completed invalid endpoint request skipped notice lock: %d %s", bad.Code, bad.Body)
+	}
 	entered, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	p.write = func(path string, value any) error {
@@ -357,11 +363,22 @@ func checkPushWatchRegistration(t *testing.T) {
 		r := pushAPIRequest(h, "POST", "/settings/push/subscribe", "one.ts.net", `{"endpoint":"https://fcm.googleapis.com/a"}`, nil)
 		response <- r.Result()
 	}()
-	waitPushSignal(t, w.ctx, entered)
-	waitPushSignal(t, w.ctx, lock.entered)
+	await := func(signal <-chan struct{}) {
+		select {
+		case <-signal:
+		case result := <-response:
+			defer result.Body.Close()
+			body, err := io.ReadAll(result.Body)
+			t.Fatalf("registration completed before entry: %d %s (%v)", result.StatusCode, body, err)
+		case <-w.ctx.Done():
+			t.Fatal(w.ctx.Err())
+		}
+	}
+	await(entered)
+	await(lock.entered)
 	cancel, done := w.start()
 	defer func() { unblock(); w.stop(cancel, done) }()
-	waitPushSignal(t, w.ctx, lock.entered)
+	await(lock.entered)
 	pushWatchAnswer(t, w.ctx, w.home, "after scan")
 	unblock()
 	var result *http.Response

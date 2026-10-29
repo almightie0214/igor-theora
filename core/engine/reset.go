@@ -35,6 +35,9 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 	if _, err := e.mainRemote(ctx); err != nil {
 		return err
 	}
+	if err := e.deps.Store.ActivateTaskInputs(ctx); err != nil {
+		return err
+	}
 	e.resetRunTemp(ctx)
 	if err := e.resetAssetState(ctx); err != nil {
 		return err
@@ -45,6 +48,17 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 	if err := e.interruptPausedComparisons(ctx); err != nil {
 		return err
 	}
+	if err := e.resetRunningTasks(ctx); err != nil {
+		return err
+	}
+	if _, err := e.deps.Git.PrepareIntegration(ctx); err != nil {
+		return err
+	}
+	e.reset = true
+	return nil
+}
+
+func (e *Engine) resetRunningTasks(ctx context.Context) error {
 	tasks, err := e.deps.Store.RunningTasks(ctx)
 	if err != nil {
 		return err
@@ -68,10 +82,6 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 			return err
 		}
 	}
-	if _, err := e.deps.Git.PrepareIntegration(ctx); err != nil {
-		return err
-	}
-	e.reset = true
 	return nil
 }
 

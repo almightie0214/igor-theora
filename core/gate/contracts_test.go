@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -40,6 +41,49 @@ func TestGateOutput(t *testing.T) {
 	}
 	if len(observed) != 5 || observed[0].Next != "m/a" || observed[1].Next != "m/b" {
 		t.Fatalf("progress sequence=%+v", observed)
+	}
+}
+
+func checkExpectedReport(t *testing.T, report Report, observed []CommandResult, passed bool) {
+	count := 1
+	if passed {
+		count = 2
+	}
+	if report.Passed != passed || len(report.Commands) != count || len(observed) != count {
+		t.Fatalf("report=%+v observed=%+v", report, observed)
+	}
+	first := report.Commands[0]
+	if first.Label != "[base]" || !first.ExpectFailure || observed[0].Label != "[base]" || !observed[0].ExpectFailure {
+		t.Fatalf("lost metadata: %+v %+v", first, observed)
+	}
+	if passed && (report.Commands[1].Label != "" || report.Commands[1].ExpectFailure || first.ExitCode == 0) {
+		t.Fatalf("metadata shifted or exit changed: %+v", report)
+	}
+}
+
+func checkAffectedResult(t *testing.T, report Report, trace, selected string, all bool) {
+	last := report.Commands[len(report.Commands)-1]
+	if last.Label != "[candidate]" || (!all && report.Commands[0].Label != "") {
+		t.Fatalf("metadata shifted by selector: %+v", report)
+	}
+	if all {
+		if string(last.Stdout) != "before\n./...\nafter" {
+			t.Fatal(string(last.Stdout))
+		}
+		return
+	}
+	data, err := os.ReadFile(trace)
+	if err != nil || string(data) != "old.go\nnew.go\n" {
+		t.Fatalf("stdin=%q err=%v", data, err)
+	}
+	if selected == "" {
+		if last.Skipped != "no affected packages" {
+			t.Fatal(last)
+		}
+		return
+	}
+	if !reflect.DeepEqual(report.Affected, []string{"./one", "./two"}) || string(last.Stdout) != "before\n./one\n./two\nafter" {
+		t.Fatal(report)
 	}
 }
 

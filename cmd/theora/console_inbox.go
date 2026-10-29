@@ -22,6 +22,13 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func consoleInboxWriteRoutes() []consoleRoute {
+	return []consoleRoute{consolePostRoute("/inbox/dismiss", false, true, consoleRouteBody{media: "application/json", limit: 16 * 1024 * 1024},
+		func(c *consoleControl, _ context.Context, _ string, data []byte, target consoleTarget) (consoleRow, int, error) {
+			return c.inboxDismiss(data, target)
+		})}
+}
+
 var (
 	consoleInboxDismissing sync.Mutex // Serialize the key file read-modify-write.
 	consoleInboxFile       sync.Mutex // Windows reads must not overlap file replacement.
