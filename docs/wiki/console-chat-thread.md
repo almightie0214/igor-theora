@@ -1,5 +1,5 @@
 ---
-description: 설계 대화 화면의 텔레그램식 말풍선 본문과 답 오른쪽 여백·시각 줄 간격, 하단 시각 왼쪽 본문 복사 버튼, 답 위 작업 기록 줄, 시각 줄 보내기 아이콘, 대기 글 버튼과 상태 아이콘, 요청별 보내기 기록, 두 줄 대화 목록 행의 현재 구조
+description: 설계 대화의 말풍선 구조. 내 글의 첨부→본문→메타 배치, 답 여백·시각 줄, 본문 복사, 작업 기록 줄, 대기 글 상태, 보내기 기록, 두 줄 목록 행의 현재 구조
 ---
 
 # 대화 본문: 말풍선·작업 기록 줄·대기 글·보내기 기록·목록 행
@@ -22,7 +22,18 @@ description: 설계 대화 화면의 텔레그램식 말풍선 본문과 답 오
 - 시각은 말풍선 안 오른쪽 아래다. 내 글의 시각은 펼침 없는 `<time>`, 답의 시각은 keep 줄 오른쪽의 `button.design-fold`(`aria-expanded`)이며 누르면 모델·소요·토큰이 시각 위에 펼쳐진다. 펼침은 `14-draw.js`의 `applyFolds`가 `turn:<id>` 키로 관리하며, 이 키는 폭과 무관하게 적용되고 다른 fold 키는 좁은 화면에서만 버튼이 생긴다. 휴대폰에서는 펼친 상세 줄을 한 줄 가로 스크롤로 둔다(`38-design.css`의 휴대폰 규칙).
 - `cancelled` 턴은 `thread`가 걸러서 그리지 않고 날짜 구분선에서도 빠진다.
 - 색은 테마 부분 `chat-message`(이름은 `내 말풍선`, id 유지)와 `chat-answer`(기본 `--bg-sub`)다(`console.css.d/01-parts.css`의 `--p-chat-answer-bg`, `theme.js` 부분 표·샘플).
-- **첨부 사진**: 보낸 PNG·JPEG 첨부는 `attachments`(`00-templates.js`)가 링크가 아닌 `button.design-file[data-photo-id]`로 그려 화면 안 뷰어를 연다. 텍스트 첨부만 새 탭 `<a>`로 남는다. 뷰어는 [[console-photo-viewer]]를 본다.
+- **첨부 사진**: 보낸 PNG·JPEG 첨부는 `attachment`(`00-templates.js`)가 링크가 아닌 `button.design-file[data-photo-id]`로 그려 화면 안 뷰어를 연다. 텍스트 첨부만 새 탭 `<a>`로 남는다. 뷰어는 [[console-photo-viewer]]를 본다. 내 글 말풍선 안의 배치는 아래 "내 글 말풍선" 절이 설명한다.
+
+## 내 글 말풍선: 첨부 → 본문 → 메타
+
+`chat-media-layout` Goal(`docs/design/chat-media-layout.md`의 `media-caption`)이 일반·대기·로컬 내 글을 한 말풍선 안의 세 영역으로 정리했다. 정본은 `docs/core/design/20-design-chat.md` §20.9, 모양은 `docs/core/ui-design-standard.md` §5.18이다. 파일마다 말풍선·시각·상태를 따로 만들지 않는다. 업로드 형식·개수·크기, 저장·전송 의미, 뷰어, 작성창·결정 카드 입력·답한 카드의 첨부 모양은 바뀌지 않았다. 이 위키는 코드만 읽었고 간격·정렬·격자의 실제 화면은 확인하지 못했다. 설계상 착륙 뒤 운영 관찰(1440×900·1024×768·390×844 라이트·다크, `.theora/evidence/chat-media-layout/`) 몫이다.
+
+- **생성 순서**: `00-templates.js`의 `turnRequest`(저장·대기 글)는 `.design-bubble.mine > .design-user-row`(`bubbleFiles` 결과 → 본문 `p.design-message`) 다음에 `.design-bubble-meta.design-queue`를 둔다. `localBubble`(sending·uncertain·rejected)은 같은 `bubbleFiles` → 본문 → 메타 순서를 `.design-user-row` 래퍼 없이 말풍선 직속으로 둔다. 첨부가 없으면 `bubbleFiles`가 빈 문자열을 돌려주므로 빈 묶음이 생기지 않고, 본문이 비면 문단과 복사 버튼이 없다. 대기 글의 끼어들기·수정·취소 줄은 여전히 말풍선 밖이다.
+- **한 묶음, 두 렌더러**: `bubbleFiles(items, render)`가 첨부 배열을 정렬·재분할하지 않고 원래 순서로 `.design-files.design-bubble-files`를 만들고 각 항목에 `data-media`를 붙인다. 파일(사진이 아닌 항목)은 `file`, 연속한 사진은 두 열 격자의 `photo`, 연속 사진 행의 홀수 마지막 사진은 `wide`다. 저장 글은 `attachment(a, source, attr)`가, 로컬 글은 `<span class="design-file">` 안에 `localFileLabel`을 넣는 렌더러가 항목을 만든다. 저장 글의 사진 버튼·파일 링크, 로컬 글의 `data-local-photo` 인덱스와 `30-send.js` `paintLocal`의 파일별 `bindLocalPhoto` 바인딩(`.design-file` 항목 수·순서가 `r.files`와 일치해야 한다)은 그대로 쓴다. 결정 카드 답은 여전히 옛 `attachments`로 그린다([[console-photo-viewer]]).
+- **CSS 소유**: `38-design.css`의 `.design-bubble.mine .design-bubble-files`가 두 열 grid이고 `[data-media=file|wide]`는 전체 행(`grid-column:1/-1`)이다. 칩 배경·테두리·안쪽 여백은 `.design-bubble-files>.design-file`에서 지우며 말풍선이 묶음을 소유한다. 사진은 `width:auto;height:auto;max-width:100%;max-height:96px`로 비율을 유지한다. 말풍선(`.design-bubble.mine`)이 `container-type:inline-size`이고 `@container (width < 94px)`에서 한 열로 바뀐다. 그래서 작성창·결정 카드가 쓰는 공용 `.design-files`·`.design-file` 규칙은 바뀌지 않는다. 터치(`(hover:none),(pointer:coarse)`)에서 묶음 안 버튼·링크는 `min-height:44px`다. 94px·96px·두 열은 측정한 최적값이 아니라 설계가 고른 값이다.
+- **간격**: 본문 끝(또는 첨부만 있으면 첨부 끝)에서 메타까지는 `.design-bubble.mine>.design-bubble-meta{margin-top:4px}` 하나가 소유하고 첨부와 본문 사이는 `.design-bubble-files+.design-message{margin-top:6px}`다. 예전 빈 `.design-files`의 위쪽 여백은 더해지지 않는다. 메타 줄은 `align-items:center`이고 `.design-queue [data-delivery]`·`.design-bubble-meta time`은 inline-flex 가운데 정렬, `.design-delivery-icon`은 `line-height:0`·`svg{display:block}`라 안쪽 글자 baseline이 정렬에 끼지 않는다. 같은 `[data-delivery]` 슬롯 규칙은 답한 결정 카드 메타(`.design-choice-meta`)에도 적용된다. 체크 하나만 `transform`으로 옮기는 보정은 없다.
+- **공용 규칙과 겹칠 때의 특이도**: 말풍선 전용 미리보기 크기 규칙 `.design-bubble-files .design-file :is(img,canvas)`(0,2,1)가 뒤에 나오는 공용 `.design-file img`·`.design-file canvas`(0,1,1)와 같은 특이도였을 때 공용 `max-width:96px`가 셀 상대 `max-width:100%`를 덮어 좁은 격자에서 미리보기가 겹쳤다. 크기를 소유하는 선택자에 `.design-file` 경계를 넣어 이기게 했고 좁은 폭용 예외 분기는 추가하지 않았다. sending·uncertain·rejected 로컬 글의 canvas와 저장 글 `img`가 같은 규칙을 쓴다([[review-lessons]]의 L15969.0).
+- **검사**: `TestConsoleChat/ChatDOM`의 말풍선·대기 글·요청 말풍선·복사 항목과 `TestConsolePhotoViewer`가 혼합 첨부의 사진·파일 대상과 동작 독립성을 검사하는 것이 설계의 약속이다. 격자 행 수·px·CSS 문자열은 자동 단언하지 않는다. 이 위키는 테스트를 실행하지 않았고 본문까지 대조하지 않았다.
 
 ## 본문 복사 버튼
 
