@@ -17,6 +17,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[task-lifecycle]] — 상태 전이, 단계, 재진입, 스케줄러와 빈자리 배정(선점 없음)
 - [[engine-process]] — 감독 부모/엔진 자식/UI, wake, Goal 완료 때의 재빌드와 상한 없는 안전 교체 대기, `switch_on_merge`, 설정 판본
 - [[exec-control-selection]] — 실행 제어가 저장된 실행 선택 하나인 이유와 구조, 지워진 계약·mode·긴급종료, DB 판본 호환 규칙, 비교 Goal 시작·종료
+- [[task-batch-execution]] — 상태별 보드 헤더의 일괄 시작·정지가 프로젝트당 `scope:tasks` 한 요청·한 transaction인 구조, Open의 native optimize, 입력 위치 보충·알림 조회의 후보 먼저 고르기
 - [[implementer-commands]] — 구현 명령의 허용 목록·승인 제거, 고정 거부 정책, 무출력 한도(`tools.run_idle_timeout`), 좁힌 환경, 제거된 Task 명령 승인과 남은 비서 승인
 - [[task-git-state]] — 구현 명령 뒤 Task worktree의 HEAD·브랜치·Git 작업 상태 검증, 기록 note, 재진입·이어받기와 이상 tree 보존
 - [[roles-and-agent-loop]] — 일곱 설정 역할과 advisor·cause·designer, 없어진 보고자, 계약 조립, 모델 루프, 캐시 유지

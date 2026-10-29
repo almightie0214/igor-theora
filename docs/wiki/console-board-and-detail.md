@@ -11,11 +11,11 @@ description: Task 보드·상세의 실행 버튼과 다시 시작(restart) 동�
 **왜.** 막힌 Task를 다시 돌리려면 예전에는 `재시도`와 `시작`을 두 번 눌러야 했고 두 요청이 갈라질 수 있었다. 그렇다고 일반 `start`가 막힘을 풀면 일괄 시작이 확인창을 연 뒤 막힌 대상까지 풀어 버린다. 그래서 막힘을 푸는 동작을 `start`와 분리했다.
 
 **현재 동작.**
-- 실행 요청의 동작은 `start`·`stop`·`restart`다. `restart`는 `scope:task`에서만 받는다 (`core/store/execution.go` 40행 부근의 검증, `cmd/theora/console_execution.go` 63행 부근). 다른 범위의 `restart`는 콘솔에서 400, 저장소에서 거부다.
-- store는 같은 transaction에서 대상을 본다. closed가 아닌 blocked이면 기존 `Retry` 전이(attempt 0, 의존이 남으면 pending 아니면 ready, `operator_action` retry 기록)를 적용하고 이어서 실행 선택을 저장한다. 막혀 있지 않으면 `start`와 같다. 같이 선택되는 선행 Task의 막힘은 풀지 않는다. generation 불일치·쓰기 실패는 막힘도 선택도 바뀌지 않는다 (`core/store/execution.go`의 88행 분기, `actions.go`에서 `Retry`의 본문을 transaction을 받는 `retryTask`로 분리).
+- 실행 요청의 동작은 `start`·`stop`·`restart`다. `restart`는 `scope:task`에서만 받는다 (`core/store/execution.go`의 `executionSelection` 검증, `cmd/theora/console_execution.go`의 `consoleExecutionAction`). 다른 범위의 `restart`는 콘솔에서 400, 저장소에서 거부다.
+- store는 같은 transaction에서 대상을 본다. closed가 아닌 blocked이면 기존 `Retry` 전이(attempt 0, 의존이 남으면 pending 아니면 ready, `operator_action` retry 기록)를 적용하고 이어서 실행 선택을 저장한다. 막혀 있지 않으면 `start`와 같다. 같이 선택되는 선행 Task의 막힘은 풀지 않는다. generation 불일치·쓰기 실패는 막힘도 선택도 바뀌지 않는다 (`core/store/execution.go` `executionSelectionTx`의 restart 분기, `actions.go`에서 `Retry`의 본문을 transaction을 받는 `retryTask`로 분리).
 - 일반 `start`(Task·Goal·프로젝트 범위, 묶음 일괄 시작, CLI)는 막힘을 풀지 않는다. 사람이 막힌 것을 보고 누른 버튼만 질문·작업을 버린다 ([[task-lifecycle]]).
 - 콘솔 행·상세는 blocked Task에 선택 여부와 관계없이 `restart`(아이콘 play, 이름 `다시 시작`, 설명 "막힘을 풀고 이 Task를 처음부터 다시 시작합니다. 남은 질문·작업은 버립니다.")를 보낸다 (`views.js.d/16-board.js`의 `taskExecution`). 콘솔의 별도 재시도 버튼과 `50-detail.js`의 재시도 전송은 지워졌다. 서버 `/task/retry`, CLI `task retry`, Maestro의 `retry`는 그대로 남아 다른 경로가 쓴다.
-- 요청 중 의도 판정 `groupOn`(`console.js.d/04-execution.js`)은 대기 중인 동작이 `stop`이 아니면(`start`·`restart`) 켜짐으로 센다. Goal·프로젝트 전체 토글과 상태별 묶음 머리가 이 판정을 공유하므로, 응답을 기다리는 사이 SSE가 행을 다른 묶음으로 옮겨도 묶음 동작이 뒤집히지 않는다. 묶음·전체 전송이 보내는 동작은 계속 `start`/`stop`이다.
+- 요청 중 의도 판정 `groupOn`(`console.js.d/04-execution.js`)은 대기 중인 동작이 `stop`이 아니면(`start`·`restart`) 켜짐으로 센다. Goal·프로젝트 전체 토글과 상태별 묶음 머리가 이 판정을 공유하므로, 응답을 기다리는 사이 SSE가 행을 다른 묶음으로 옮겨도 묶음 동작이 뒤집히지 않는다. 묶음·전체 전송이 보내는 동작은 계속 `start`/`stop`이다. 상태별 묶음 머리는 확인창에서 고정한 Task 목록을 프로젝트당 `scope:tasks` 한 요청으로 보내고 화면 갱신도 프로젝트 수에 비례한다 ([[task-batch-execution]]).
 
 ## Goal별 보드: 네 칸 머리와 ID 묶음 정렬
 

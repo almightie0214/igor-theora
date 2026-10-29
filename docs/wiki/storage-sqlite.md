@@ -15,7 +15,7 @@ description: core/store의 SQLite 구성, 표 그룹, 단일 writer 규칙, 읽�
 
 - 연결마다 `journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`, 연결 수는 하나(`SetMaxOpenConns(1)`)다. 쓰기 연결은 `_txlock=immediate`라 transaction을 시작할 때 writer 잠금을 잡는다. 읽다가 쓰기로 넘어갈 때 다른 프로세스가 끼어들어 실패하는 일을 없애기 위해서다.
 - 쓰는 경로가 없는 읽기 함수는 `ReadOnly` transaction이라 다른 쓰기 중에도 기다리지 않는다. 쓰기 Store의 조회도 그 연결을 쥐므로 events를 행마다 다시 훑는 상관 조회는 두지 않는다.
-- 시각은 RFC3339 UTC 문자열이다. `Open`은 schema를 멱등 적용하고 마지막에 `ANALYZE`를 실행하며, schema_version이 바뀌면 같은 연결에서 통계를 갱신한다. 통계 없는 인덱스는 플래너가 선택도를 모른 채 계획을 뒤집을 수 있기 때문이다.
+- 시각은 RFC3339 UTC 문자열이다. `Open`은 schema를 멱등 적용하고 마지막에 `PRAGMA optimize=0x10012`(native optimize: 조회하지 않은 표도 후보로 보고, 필요한 분석만, 임시 analysis limit)를 실행한다. 예전의 무조건 전체 `ANALYZE`는 요청마다 Open하는 콘솔 쓰기의 비용이어서 바꿨다. schema_version이 바뀐 statement 뒤에는 같은 연결에서 곧바로 `ANALYZE`해 새 인덱스와 통계를 같은 commit으로 공개한다(`core/store/changes.go`). 통계 없는 인덱스는 플래너가 선택도를 모른 채 계획을 뒤집을 수 있기 때문이다. 자세한 이유와 함께 줄인 알림 조회·입력 위치 보충은 [[task-batch-execution]]에 있다.
 - `Open`의 저장 변경은 직전 설치 바이너리(빠른 실패 복귀 대상)가 같은 DB를 계속 열고 쓸 수 있어야 한다. 그래서 열 삭제·값 의미 변경은 그 자료를 쓰지 않는 판본이 먼저 설치된 다음 판본에서만 한다. 실행 계약 번호는 더 이상 없다 (§5.2, [[exec-control-selection]]).
 
 ## 표 그룹 (`schema.sql`)
@@ -36,7 +36,7 @@ description: core/store의 SQLite 구성, 표 그룹, 단일 writer 규칙, 읽�
 
 `run_control.task_inputs_active`(0/1 CHECK, 기본 0, `core/store/schema.sql`)는 Task 입력 경로의 새 동작을 켜는 일회 표식이다. 사용자 설정도 실행 계약 번호도 아니다. 0이면 Tell의 미시작 거부와 조율자 소비 같은 준비 이전 의미가 그대로고, 1이면 입력이 큐에 직접 저장되고 구현 본 요청에 id 순으로 전달된다 (`docs/core/design/05-storage.md` §5.1·§5.3). 소비자는 `Store.TaskInputsActive`(`core/store/task_input_blocked.go`, 열이 없으면 false)와 SQL의 `task_inputs_active=1` 조건이다.
 
-현재 코드에는 이 값을 쓰는 production 경로가 없다. 쓰기 `Open`의 `ensureTaskInputs`(`core/store/task_input.go`)는 열이 없으면 기본 0으로 더하고 `task_inputs_add` trigger·백필을 맞추지만 값을 바꾸지 않으며, 비활성 동안에는 `fillTaskInputPositions`로 전달 위치만 보충한다. `Engine.Reset`(`core/engine/reset.go`의 `resetTasks`)도 비트를 건드리지 않는다. 이전에는 초기화가 자동 활성화 API를 불러, 운영에서 내린 비트를 소스 재빌드·재시작이 다시 1로 만들었다. 검증되지 않은 입력을 재시작만으로 켜지 않게 그 API와 전용 테스트를 되돌렸다(`input-cutover-rollback`). 회귀는 `TestRestart`의 `TaskInputsStayPrepared`(`core/engine/contract_restart_test.go`의 `checkRestartTaskInputsPrepared`, 표는 `contracts_test.go`)가 Reset 전후 비트 0을 확인한다. 활성화 복원은 공통 조회 수리와 사본 검증 뒤의 별도 Goal 몫이고 이 위키는 그 일정을 확인하지 못했다. 엔진 쪽 경계는 [[engine-process]]에 있다.
+현재 코드에는 이 값을 쓰는 production 경로가 없다. 쓰기 `Open`의 `ensureTaskInputs`(`core/store/task_input.go`)는 열이 없으면 기본 0으로 더하고 `task_inputs_add` trigger·백필을 맞추지만 값을 바꾸지 않으며, 비활성 동안에는 `fillTaskInputPositions`로 전달 위치만 보충한다(위치가 빈 입력의 Task 후보를 먼저 고른 뒤 그 Task의 요청만 JSON으로 읽는다, [[task-batch-execution]]). `Engine.Reset`(`core/engine/reset.go`의 `resetTasks`)도 비트를 건드리지 않는다. 이전에는 초기화가 자동 활성화 API를 불러, 운영에서 내린 비트를 소스 재빌드·재시작이 다시 1로 만들었다. 검증되지 않은 입력을 재시작만으로 켜지 않게 그 API와 전용 테스트를 되돌렸다(`input-cutover-rollback`). 회귀는 `TestRestart`의 `TaskInputsStayPrepared`(`core/engine/contract_restart_test.go`의 `checkRestartTaskInputsPrepared`, 표는 `contracts_test.go`)가 Reset 전후 비트 0을 확인한다. 활성화 복원은 공통 조회 수리와 사본 검증 뒤의 별도 Goal 몫이고 이 위키는 그 일정을 확인하지 못했다. 엔진 쪽 경계는 [[engine-process]]에 있다.
 
 ## 쓰기 소유
 
