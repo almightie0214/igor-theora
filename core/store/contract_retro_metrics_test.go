@@ -231,6 +231,7 @@ func TestRetroMetrics(t *testing.T) {
 	}{
 		{"RetroTaskMetrics", checkRetroTaskMetrics},
 		{"RetroWaitEpisodes", checkRetroWaitEpisodes},
+		{"AcceptedHumanQuestions", checkRetroQuestions},
 		{"ParentTriggerRejected", checkParentTriggerRejected},
 		{"AttemptLedgerSplitsExecutions", checkAttemptLedgerSplitsExecutions},
 		{"AttemptLedgerCompareRows", checkAttemptLedgerCompareRows},
