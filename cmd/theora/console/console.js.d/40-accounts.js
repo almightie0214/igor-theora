@@ -27,12 +27,11 @@ onAction('key-cancel', button=>{$(button.dataset.input).value='';});
 onAction('accounts-refresh', async ()=>{refreshQuota();await refresh(true);});
 posted('provider-portal',{refresh:'settings', send:button=>post('/provider/portal',{provider:button.dataset.provider,key:button.dataset.account})});
 posted('provider-disconnect',{confirm:true, refresh:'settings', send:button=>post('/provider/disconnect',{provider:button.dataset.provider,account:button.dataset.account})});
-posted('provider-key',{accountDialog:true, refresh:'settings', send:async button=>{
- const input=$('claude-key-input'),key=input.value,workspace_id=$('claude-workspace-input').value.trim();
- const provider=$('claude-key-form').dataset.provider;
- const result=await post('/provider/key',{provider,key,...(provider==='claude'?{workspace_id}:{})});
- if(input.value===key)input.value='';
- return result;
+posted('provider-key',{accountDialog:true, fieldError:accountKeyErrors, refresh:'settings', send:button=>{
+ const dialog=button.closest('dialog'),key=dialog.querySelector('#claude-key-input').value;
+ const workspace_id=dialog.querySelector('#claude-workspace-input').value.trim();
+ const provider=dialog.querySelector('#claude-key-form').dataset.provider;
+ return post('/provider/key',{provider,key,...(provider==='claude'?{workspace_id}:{})});
 }});
 posted('provider-connect',{login:true, accountDialog:true, refresh:'settings', send:button=>post('/provider/connect',{provider:button.dataset.provider})});
 posted('judge-delete',{confirm:true, refresh:'settings'});

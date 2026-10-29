@@ -1,7 +1,17 @@
 function accountDialog(opener) {
  if($('account-dialog'))return;
  const dialog=document.createElement('dialog');dialog.id='account-dialog';dialog.innerHTML=V.accountDialog();
- dialog.setAttribute('aria-label',t('계정 추가'));dialog.returnFocus=opener||document.activeElement;dialog.onclose=()=>{const back=dialog.returnFocus;dialog.remove();queueMicrotask(()=>returnFocus(back));};
+ dialog.setAttribute('aria-labelledby','account-title');dialog.returnFocus=opener||document.activeElement;
+ dialog.onclose=()=>{accountKeyReset(dialog);const back=dialog.returnFocus;dialog.remove();queueMicrotask(()=>{if(!$('account-dialog'))returnFocus(back);});};
+ const form=dialog.querySelector('form'), submit=()=>{if(dialog.open && !dialog.querySelector('#claude-key-form').hidden)writeAction(dialog.querySelector('[data-action="provider-key"]'));};
+ form.addEventListener('submit',event=>{event.preventDefault();submit();});
+ form.addEventListener('compositionstart',()=>{dialog.composing=true;});
+ form.addEventListener('compositionend',()=>{dialog.composing=false;});
+ form.addEventListener('keydown',event=>{
+  if(event.key!=='Enter')return;
+  if(event.isComposing || dialog.composing || event.keyCode===229 || event.repeat){event.preventDefault();return;}
+  if(event.target.matches('input,[data-action="provider-key"]')){event.preventDefault();submit();}
+ });
  document.body.append(dialog);dialog.showModal();
 }
 function closeProjectMenus() {
@@ -215,10 +225,52 @@ posted('goal-submit',{goalDialog:true, send:()=>{
 onAction('account-add', button=>accountDialog(button));
 onAction('account-cancel', ()=>{$('account-dialog').close();});
 onAction('provider-key-open', button=>{
- $('claude-key-form').dataset.provider=button.dataset.provider;
- $('key-workspace').hidden=button.dataset.provider!=='claude';
- $('account-choices').hidden=true;$('claude-key-form').hidden=false;
- $('account-dialog').querySelector('[data-action="provider-key"]').hidden=false;
- $('claude-key-input').focus();
+ const dialog=button.closest('dialog');if(dialog.busy)return;
+ accountKeyReset(dialog);dialog.keyOpener=button;
+ const provider=button.dataset.provider;
+ dialog.querySelector('#claude-key-form').dataset.provider=provider;
+ dialog.querySelector('#key-workspace').hidden=provider!=='claude';
+ accountKeyStep(dialog,true,t('{0} API 키',V.providerName(provider)));
+ dialog.querySelector('#claude-key-input').focus();
 });
+onAction('account-key-back',button=>{
+ const dialog=button.closest('dialog');if(dialog.busy)return;
+ accountKeyReset(dialog);accountKeyStep(dialog,false,t('계정 추가'));dialog.keyOpener?.focus();
+});
+onAction('account-key-visibility',button=>{
+ const dialog=button.closest('dialog');if(dialog.busy)return;
+ const input=dialog.querySelector('#claude-key-input'),show=input.getAttribute('type')==='password';
+ const start=input.selectionStart,end=input.selectionEnd,direction=input.selectionDirection;
+ accountKeyVisible(dialog,show);input.focus({preventScroll:true});input.setSelectionRange(start,end,direction);
+});
+function accountKeyStep(dialog,key,title) {
+ dialog.querySelector('#account-title').textContent=title;
+ dialog.querySelector('#account-choices').hidden=key;dialog.querySelector('#claude-key-form').hidden=!key;
+ for(const action of ['provider-key','account-key-back'])dialog.querySelector(`[data-action="${action}"]`).hidden=!key;
+}
+function accountKeyVisible(dialog,show) {
+ dialog.querySelector('#claude-key-input').setAttribute('type',show?'text':'password');
+ const button=dialog.querySelector('[data-action="account-key-visibility"]'),label=show?t('API 키 숨기기'):t('API 키 보기');
+ button.innerHTML=show?V.icons.eyeOff:V.icons.eye;button.setAttribute('aria-pressed',String(show));
+ button.setAttribute('aria-label',label);button.dataset.tip=label;
+}
+function accountKeyReset(dialog) {
+ dialog.composing=false;
+ for(const id of ['claude-key-input','claude-workspace-input'])dialog.querySelector('#'+id).value='';
+ accountKeyVisible(dialog,false);accountKeyErrors(dialog);
+}
+function accountKeyErrors(dialog,error) {
+ const workspace=dialog.querySelector('#claude-key-form').dataset.provider==='claude' && [
+  t('워크스페이스 ID 형식 오류'),
+  t('워크스페이스 ID 형식 오류: Console의 Workspaces에서 wrkspc_로 시작하는 ID를 복사하세요'),
+  t('워크스페이스 ID가 필요하거나 올바르지 않습니다. 조직 범위 키에는 Console의 Workspaces에서 확인한 ID를 입력하세요 (HTTP 400)'),
+  t('워크스페이스를 찾을 수 없거나 키의 계정에 접근 권한이 없습니다. ID와 권한을 확인하세요 (HTTP 404)')
+ ].includes(error?.message);
+ for(const [id,field] of [['claude-key-input','key'],['claude-workspace-input','workspace']]){
+  const input=dialog.querySelector('#'+id),message=dialog.querySelector('#account-'+field+'-error');
+  const invalid=!!error && field===(workspace?'workspace':'key');message.textContent=invalid?error.message:'';
+  if(invalid){input.setAttribute('aria-invalid','true');input.setAttribute('aria-describedby',message.id);}
+  else {input.removeAttribute('aria-invalid');input.removeAttribute('aria-describedby');}
+ }
+}
 
