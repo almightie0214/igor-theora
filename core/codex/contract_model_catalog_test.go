@@ -20,6 +20,7 @@ func TestModelCatalog(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"CatalogCapabilities", checkCatalogCapabilities},
+		{"CodexCredentialCatalog", checkCodexCredentialCatalog},
 		{"ListedModelCapabilities", checkListedModelCapabilities},
 		{"CoralModelCapabilities", checkCoralModelCapabilities},
 		{"CatalogCapabilitiesFailure", checkCatalogCapabilitiesFailure},
@@ -80,6 +81,59 @@ func checkCatalogCapabilities(t *testing.T) {
 		if err != nil || string(data) != wantJSON {
 			t.Fatal(string(data), err)
 		}
+	}
+}
+
+func checkCodexCredentialCatalog(t *testing.T) {
+	for _, key := range []bool{false, true} {
+		t.Run(fmt.Sprint("key=", key), func(t *testing.T) {
+			auth, endpoint := testAuth(), "https://chatgpt.com/backend-api/codex/models?client_version=0.159.0"
+			body := `{"models":[{"slug":"oauth-model","max_context_window":123}]}`
+			want := map[string]CatalogModel{"oauth-model": {ContextTokens: 123}}
+			wantWindows := map[string]int{"oauth-model": 123}
+			if key {
+				auth, endpoint = codexKeyAuth(), "https://api.openai.com/v1/models"
+				body = `{"data":[{"id":"key-model"},{"id":"other-key-model"},{"id":""}]}`
+				want = map[string]CatalogModel{"key-model": {}, "other-key-model": {}}
+				wantWindows = map[string]int{}
+			}
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				bearer := auth.AccessToken
+				if key {
+					bearer = auth.APIKey
+				}
+				if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer "+bearer {
+					t.Error("incorrect catalog method or authentication")
+				}
+				if key && (r.Header.Get("ChatGPT-Account-ID") != "" || r.Header.Get("OpenAI-Beta") != "") {
+					t.Error("key catalog used OAuth headers")
+				}
+				fmt.Fprint(w, body)
+			}))
+			defer server.Close()
+			client := NewClient(auth, CodexOptions(auth))
+			transport := server.Client().Transport
+			client.http.Transport = quotaTransport(func(req *http.Request) (*http.Response, error) {
+				if req.URL.String() != endpoint {
+					return nil, fmt.Errorf("incorrect catalog target %s", req.URL)
+				}
+				local := req.Clone(req.Context())
+				target := *req.URL
+				target.Scheme, target.Host = "http", strings.TrimPrefix(server.URL, "http://")
+				local.URL = &target
+				return transport.RoundTrip(local)
+			})
+			models, err := client.CatalogModels(context.Background())
+			if err != nil || calls != 1 || !reflect.DeepEqual(models, want) {
+				t.Fatalf("models=%+v calls=%d err=%v", models, calls, err)
+			}
+			windows, err := client.Catalog(context.Background())
+			if err != nil || calls != 2 || !reflect.DeepEqual(windows, wantWindows) {
+				t.Fatalf("windows=%+v calls=%d err=%v", windows, calls, err)
+			}
+		})
 	}
 }
 
