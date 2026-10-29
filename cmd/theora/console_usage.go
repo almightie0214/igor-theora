@@ -2,11 +2,16 @@ package main
 
 import (
 	"context"
+	"net/http"
 	"sort"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func consoleUsagePage(r *http.Request) bool {
+	return r.URL.Path == "/usage" && consoleAcceptsHTML(r.Header.Get("Accept"))
+}
 
 func consoleUsage(ctx context.Context, s *store.Store, project, by string) (consoleRow, error) {
 	result, err := consoleUsageRows(ctx, s, by)

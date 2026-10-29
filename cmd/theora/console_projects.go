@@ -1,15 +1,57 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+// A test replaces this so the inspect read can be shown not to fetch or write.
+var consoleProjectInspect = inspectProjectGit
+
+// Validation only: a path add would refuse comes back as failures, not a created directory.
+func projectInspectAPI(r *http.Request) (any, error, int) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, consoleInvalid("invalid project query encoding"), 400
+	}
+	if len(query) != 1 || len(query["path"]) != 1 {
+		return nil, consoleInvalid("path query is required"), 400
+	}
+	path := query.Get("path")
+	if err := consoleProjectPathError(path); err != nil {
+		return projectInspectInvalid(err), nil, 200
+	}
+	head := ""
+	inspect := func(ctx context.Context, path string) (projectRepository, string, []error) {
+		repo, current, failures := consoleProjectInspect(ctx, path)
+		head = current
+		return repo, current, failures
+	}
+	repo, branch, plan, failures := projectSetup(r.Context(), filepath.Clean(path), inspect)
+	branches := []string{}
+	if repo != nil && projectHasGit(path) {
+		text, err := repo.LocalIndex(r.Context(), "", "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/")
+		if err != nil {
+			failures = append(failures, err)
+		} else {
+			branches = append(branches, strings.Fields(text)...)
+			sort.Strings(branches)
+		}
+	}
+	row := projectInspectRow(filepath.Clean(path), branch, plan, failures)
+	row["branches"], row["head"] = branches, head
+	return row, nil, 200
+}
 
 type consoleProjectSource struct {
 	ID      string         `json:"id"`

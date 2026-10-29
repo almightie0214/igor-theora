@@ -8,9 +8,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
-	"net/url"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -252,40 +250,4 @@ func uiTableOutput(ctx context.Context, s *store.Store, parts []string, out *byt
 		return usageOutput(ctx, s, parts[1:], out, project)
 	}
 	return statusOutput(ctx, s, parts[1:], out, project)
-}
-
-func uiLogArguments(r *http.Request) (arguments, error) {
-	a := arguments{values: []string{strings.TrimPrefix(r.URL.Path, "/log/")}}
-	if _, err := taskReference(a.values[0]); err != nil {
-		return a, err
-	}
-	query, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		return a, err
-	}
-	for key, values := range query {
-		if (key != "attempt" && key != "run") || len(values) != 1 {
-			return a, fmt.Errorf("invalid log parameter %q", key)
-		}
-		if key == "attempt" {
-			a.attempt, err = strconv.Atoi(values[0])
-			if err != nil || a.attempt < 1 {
-				return a, errors.New("attempt must be a positive integer")
-			}
-		} else {
-			a.run, err = strconv.ParseInt(values[0], 10, 64)
-			if err != nil || a.run < 1 {
-				return a, errors.New("run must be a positive integer")
-			}
-		}
-	}
-	return a, nil
-}
-
-func uiRunState() string {
-	endpoint, err := readExecutionEndpoint()
-	if err != nil {
-		return "stopped"
-	}
-	return fmt.Sprintf("running %d", endpoint.PID)
 }
