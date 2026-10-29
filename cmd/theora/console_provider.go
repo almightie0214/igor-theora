@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -15,6 +16,10 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
+
+func consoleProviderRoutes() []consoleRoute {
+	return []consoleRoute{{path: "/settings/accounts", method: http.MethodGet, shell: true}}
+}
 
 type consoleLoginError struct {
 	Provider string    `json:"provider"`

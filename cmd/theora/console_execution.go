@@ -15,6 +15,19 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func consoleExecutionRoutes() []consoleRoute {
+	return []consoleRoute{
+		{path: "/settings/execution", method: http.MethodGet, shell: true},
+		{path: "/run", method: http.MethodGet, serve: func(w http.ResponseWriter, r *http.Request, _ consoleTarget, control *consoleControl) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Theora-Binary", control.binary)
+			// Advertise the server's old-control protection, not the project's DB phase.
+			w.Header().Set("Theora-Execution-Control", "1")
+			_, _ = w.Write([]byte(uiRunState()))
+		}},
+	}
+}
+
 func uiRunState() string {
 	endpoint, err := readExecutionEndpoint()
 	if err != nil {

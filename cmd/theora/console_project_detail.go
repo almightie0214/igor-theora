@@ -29,13 +29,6 @@ func consoleDetailRequest(r *http.Request) (*http.Request, string, bool, error) 
 	return &copyRequest, id, explicit, nil
 }
 
-func consoleDetailPath(path string) bool {
-	if route, ok := consoleRouteFor(path); ok {
-		return route.detail
-	}
-	return strings.HasPrefix(path, "/api/log/")
-}
-
 // An explicit source uses an owned read-only connection, never a new console or engine connection.
 func consoleDetailStore(project, id string) (*store.Store, error) {
 	sources := consoleProjectSources(project)
@@ -50,7 +43,7 @@ func consoleDetailAPI(r *http.Request, s *store.Store, project string, api conso
 	if err != nil {
 		return nil, err, consoleErrorCode(err)
 	}
-	if !strings.HasPrefix(r.URL.Path, "/api/log/") && r.URL.RawQuery != "" {
+	if r.URL.RawQuery != "" {
 		return nil, consoleInvalid("unexpected detail query parameter"), http.StatusBadRequest
 	}
 	if explicit {
@@ -64,7 +57,7 @@ func consoleDetailAPI(r *http.Request, s *store.Store, project string, api conso
 		}()
 	}
 	value, err, code = api(r, s, project)
-	if err == nil && !strings.HasPrefix(r.URL.Path, "/api/log/") {
+	if err == nil {
 		source, failure := consoleProjectSources(project).resolve(id)
 		if failure != nil {
 			return nil, failure, consoleErrorCode(failure)
@@ -80,33 +73,13 @@ func consoleDetailAPI(r *http.Request, s *store.Store, project string, api conso
 	return value, err, code
 }
 
-func consoleProjectRawLog(r *http.Request, s *store.Store, project string) (text string, err error) {
-	r, id, explicit, err := consoleDetailRequest(r)
-	if err != nil {
-		return "", err
-	}
-	a, err := uiLogArguments(r)
-	if err != nil {
-		return "", err
-	}
-	if explicit {
-		s, err = consoleDetailStore(project, id)
-		if err != nil {
-			return "", err
-		}
-		defer func() { err = errors.Join(err, s.Close()) }()
-	}
-	var output strings.Builder
-	_, err = logOutput(r.Context(), s, a, &output)
-	return output.String(), err
-}
-
 type consoleTarget struct {
 	Path  string
 	Store *store.Store
 	Wake  string
 	// Home enumerates other registered projects a host-wide permission must consider.
-	Home string
+	Home    string
+	signals *consoleSignals
 }
 
 // Only a write that changes one project's database or engine may name that project; shared settings stay on the console's project.

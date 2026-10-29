@@ -74,27 +74,17 @@ func uiHandlerRoutes(s *store.Store, project, address, wakeAt string, signals *c
 			http.NotFound(w, r)
 			return
 		}
-		if r.URL.Path == "/run" {
-			w.Header().Set("Theora-Binary", control.binary)
-		}
-		if control.ownedRequest(w, r, s) {
+		if control.ownedRequest(w, r) {
 			return
 		}
-		if consoleServeRoute(w, r, matched, consoleTarget{Path: project, Store: s, Wake: wakeAt, Home: project}, control) {
+		if consoleServeRoute(w, r, matched, consoleTarget{Path: project, Store: s, Wake: wakeAt, Home: project, signals: signals}, control) {
 			return
 		}
 		if r.Method == http.MethodPost {
 			consoleProjectWrite(w, r, s, project, wakeAt, control)
 			return
 		}
-		if r.URL.Path == "/events" {
-			signals.projectStream(w, r, project)
-			return
-		}
-		if strings.HasPrefix(r.URL.Path, "/api/design/stream/") {
-			r = r.WithContext(context.WithValue(r.Context(), designStreamSource{}, designStreamSource{signals: signals}))
-		}
-		uiRead(w, r, s, project)
+		http.NotFound(w, r)
 	})
 }
 
@@ -173,9 +163,6 @@ func consoleRouteError(w http.ResponseWriter, r *http.Request, routes []consoleR
 }
 
 func uiUnroutedMethod(path string) string {
-	if path == "/settings/roles" {
-		return "GET, POST"
-	}
 	if consoleWritePath(path) {
 		return http.MethodPost
 	}
@@ -185,36 +172,6 @@ func uiUnroutedMethod(path string) string {
 	default:
 		return http.MethodGet
 	}
-}
-
-func uiRead(w http.ResponseWriter, r *http.Request, s *store.Store, project string) {
-	if consoleRead(w, r, s, project) {
-		return
-	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	var output bytes.Buffer
-	var err error
-	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
-	switch {
-	case r.URL.Path == "/run":
-		// Advertise the server's old-control protection, not the project's DB phase.
-		w.Header().Set("Theora-Execution-Control", "1")
-		output.WriteString(uiRunState())
-	case (len(parts) == 1 || len(parts) == 2 && parts[1] != "") && parts[0] == "status":
-		err = uiTableOutput(r.Context(), s, parts, &output, project)
-	case len(parts) == 3 && parts[0] == "log":
-		var text string
-		text, err = consoleProjectRawLog(r, s, project)
-		output.WriteString(text)
-	default:
-		http.NotFound(w, r)
-		return
-	}
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	_, _ = w.Write(output.Bytes())
 }
 
 func (c *consoleControl) uiWrite(w http.ResponseWriter, r *http.Request, target consoleTarget) {
@@ -293,8 +250,4 @@ func uiWriteFields(command string) []string {
 	default:
 		return []string{"task"}
 	}
-}
-
-func uiTableOutput(ctx context.Context, s *store.Store, parts []string, out *bytes.Buffer, project string) error {
-	return statusOutput(ctx, s, parts[1:], out, project)
 }

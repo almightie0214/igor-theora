@@ -15,6 +15,70 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func consoleLogRoutes() []consoleRoute {
+	return []consoleRoute{
+		{match: func(path string) bool { return consoleLogAddress(path, "/api/log/") }, method: http.MethodGet, api: consoleLogAPI},
+		{match: func(path string) bool { return consoleLogAddress(path, "/log/") }, method: http.MethodGet, serve: func(w http.ResponseWriter, r *http.Request, target consoleTarget, _ *consoleControl) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			text, err := consoleProjectRawLog(r, target.Store, target.Path)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			_, _ = w.Write([]byte(text))
+		}},
+	}
+}
+
+func consoleLogAddress(path, prefix string) bool {
+	name, ok := strings.CutPrefix(path, prefix)
+	return ok && len(strings.Split(name, "/")) == 2
+}
+
+func consoleLogAPI(r *http.Request, s *store.Store, project string) (value any, err error, code int) {
+	r, id, explicit, err := consoleDetailRequest(r)
+	if err != nil {
+		return nil, err, consoleErrorCode(err)
+	}
+	if explicit {
+		s, err = consoleDetailStore(project, id)
+		if err != nil {
+			return nil, err, consoleErrorCode(err)
+		}
+		defer func() {
+			err = errors.Join(err, s.Close())
+			code = consoleErrorCode(err)
+		}()
+	}
+	if _, detail := r.URL.Query()["event"]; detail {
+		value, err = consoleLogDetail(r, s)
+	} else {
+		value, err = consoleLog(r, s)
+	}
+	return value, err, consoleErrorCode(err)
+}
+
+func consoleProjectRawLog(r *http.Request, s *store.Store, project string) (text string, err error) {
+	r, id, explicit, err := consoleDetailRequest(r)
+	if err != nil {
+		return "", err
+	}
+	a, err := uiLogArguments(r)
+	if err != nil {
+		return "", err
+	}
+	if explicit {
+		s, err = consoleDetailStore(project, id)
+		if err != nil {
+			return "", err
+		}
+		defer func() { err = errors.Join(err, s.Close()) }()
+	}
+	var output strings.Builder
+	_, err = logOutput(r.Context(), s, a, &output)
+	return output.String(), err
+}
+
 func uiLogArguments(r *http.Request) (arguments, error) {
 	a := arguments{values: []string{strings.TrimPrefix(r.URL.Path, "/log/")}}
 	if _, err := taskReference(a.values[0]); err != nil {

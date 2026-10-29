@@ -44,8 +44,9 @@ func TestAppWindow(t *testing.T) {
 }
 
 func checkWindowCommands(t *testing.T) {
+	h := uiHandler(nil, "", "127.0.0.1:7470", "")
 	shell := httptest.NewRecorder()
-	consoleRead(shell, httptest.NewRequest("GET", "http://127.0.0.1:7470/", nil), nil, "")
+	h.ServeHTTP(shell, httptest.NewRequest("GET", "http://127.0.0.1:7470/", nil))
 	if shell.Code != 200 || shell.Body.Len() == 0 {
 		t.Fatalf("shell: %d %s", shell.Code, shell.Body)
 	}
@@ -86,7 +87,7 @@ func checkWindowCommands(t *testing.T) {
 			request := httptest.NewRequest("GET", tc.source, nil)
 			request.Header.Set("Accept", "text/html")
 			out := httptest.NewRecorder()
-			consoleRead(out, request, nil, "")
+			h.ServeHTTP(out, request)
 			servedShell := bytes.Equal(out.Body.Bytes(), shell.Body.Bytes())
 			if servedShell != consoleShellPath(u.Path) || servedShell != tc.allow {
 				t.Fatalf("document %q: served shell %t, boundary %t, want %t", u.Path, servedShell, consoleShellPath(u.Path), tc.allow)
