@@ -43,6 +43,7 @@ func caseConsoleHumanQuestions(t *testing.T) {
 	}
 	t.Run("sources", consoleHumanQuestionSources)
 	t.Run("question lifetime", consoleQuestionLifetime)
+	t.Run("unlinked question", consoleQuestionUnlinked)
 	runConsoleBrowser(t, consoleReadRoot, "console_human_question_test.mjs")
 }
 

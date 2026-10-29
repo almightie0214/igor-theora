@@ -47,6 +47,25 @@ func (s *Store) ModelCycleNotices(ctx context.Context) ([]ModelCycleNotice, erro
 	return notices, rows.Err()
 }
 
+// Task chat identity is enough for inbox links; draft bodies are not.
+func (s *Store) TaskChatIDs(ctx context.Context) (map[[2]string]int64, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id,task_goal_id,task_id FROM design_chats WHERE task_goal_id<>'' AND task_id<>''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	links := map[[2]string]int64{}
+	for rows.Next() {
+		var id int64
+		var goal, task string
+		if err := rows.Scan(&id, &goal, &task); err != nil {
+			return nil, err
+		}
+		links[[2]string{goal, task}] = id
+	}
+	return links, rows.Err()
+}
+
 type DesignNotice struct {
 	Key      string
 	ChatID   int64

@@ -53,6 +53,25 @@ func consoleQuestionLifetime(t *testing.T) {
 	}
 }
 
+func consoleQuestionUnlinked(t *testing.T) {
+	dir, s := projectStore(t)
+	ref := seedTask(t, s)
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	compareSQL(t, compareDB(t, dir), `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
+	question := consoleHumanQuestion(t, s, ref)
+	rows := consoleInboxOf(t, s, dir)
+	if len(rows) != 1 || rows[0]["chat"] != nil || rows[0]["text"] != "choose path" || rows[0]["instruction"] != "select this" || rows[0]["reason"] != "human only" || rows[0]["run"] == nil {
+		t.Fatal("missing display room hid the question", rows)
+	}
+	if consoleQuestionLink(t, s, ref, question) == 0 {
+		t.Fatal("link missing")
+	}
+	rows = consoleInboxOf(t, s, dir)
+	if len(rows) != 1 || rows[0]["chat"] == nil || rows[0]["text"] != nil || rows[0]["title"] != "답 필요: T-4" {
+		t.Fatal("linked question kept the detail row", rows)
+	}
+}
+
 func consoleQuestionDelete(t *testing.T) {
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
