@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,6 +24,20 @@ func consoleLifecycleWriteRoutes() []consoleRoute {
 		consolePostRoute("/ui/stop", false, false, body, (*consoleControl).processAction),
 	}
 	routes[0].noProject, routes[1].noProject = true, true
+	for i := 4; i < len(routes); i++ {
+		routes[i].serve = func(w http.ResponseWriter, r *http.Request, target consoleTarget, c *consoleControl) {
+			value := c.jsonWrite(w, r, target, body, (*consoleControl).processAction)
+			if value == nil {
+				return
+			}
+			_ = http.NewResponseController(w).Flush()
+			next, _ := value["next"].(string)
+			select {
+			case c.exit <- next:
+			default:
+			}
+		}
+	}
 	return routes
 }
 

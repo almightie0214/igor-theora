@@ -29,6 +29,9 @@ func TestTaskInputStorage(t *testing.T) {
 		{"consumed and pending Items history", func(t *testing.T) { checkTaskInputHistory(t, "items") }},
 		{"consumed and pending Append history", func(t *testing.T) { checkTaskInputHistory(t, "delta") }},
 		{"request candidates and first literal", checkTaskInputRequestCandidates},
+		{"activation writer serialization", checkTaskInputActivationWriter},
+		{"activation position rollback", func(t *testing.T) { checkTaskInputActivationFailure(t, "positions") }},
+		{"activation bit rollback", func(t *testing.T) { checkTaskInputActivationFailure(t, "activation") }},
 	} {
 		t.Run(row.name, row.check)
 	}

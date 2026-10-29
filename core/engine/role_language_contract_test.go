@@ -88,6 +88,7 @@ func caseLanguageDesign(t *testing.T) {
 
 func caseLanguageMaestro(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
+	prepareTaskInputs(t, f)
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("ask_user", map[string]any{"question": "Which format?"})), nil

@@ -15,7 +15,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 ## 실행과 프로세스
 
 - [[task-lifecycle]] — 상태 전이, 단계, 재진입, 스케줄러와 빈자리 배정(선점 없음)
-- [[engine-process]] — 감독 부모/엔진 자식/UI, wake, Goal 완료 때의 재빌드와 상한 없는 안전 교체 대기, `switch_on_merge`, 설정 판본
+- [[engine-process]] — 감독 부모/엔진 자식/UI, 초기화의 입력 활성화와 실패 중단, wake, Goal 완료 때의 재빌드와 상한 없는 안전 교체 대기, `switch_on_merge`, 설정 판본
 - [[exec-control-selection]] — 실행 제어가 저장된 실행 선택 하나인 이유와 구조, 지워진 계약·mode·긴급종료, DB 판본 호환 규칙, 비교 Goal 시작·종료
 - [[task-batch-execution]] — 상태별 보드 헤더의 일괄 시작·정지가 프로젝트당 `scope:tasks` 한 요청·한 transaction인 구조, Open의 native optimize, 입력 위치 보충·알림 조회의 후보 먼저 고르기
 - [[implementer-commands]] — 구현 명령의 허용 목록·승인 제거, 고정 거부 정책, 무출력 한도(`tools.run_idle_timeout`), 좁힌 환경, 제거된 Task 명령 승인과 남은 비서 승인
@@ -23,13 +23,14 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[roles-and-agent-loop]] — 일곱 설정 역할과 advisor·cause·designer, 없어진 보고자, 계약 조립, 모델 루프, 캐시 유지
 - [[implementation-decisions]] — 구현자의 비종료 `record_decision`과 결정 파일, 경로 승인 대신 범위 검토, 현재 실행 revision 관측
 - [[agent-assets]] — 구현자 도구·스킬 후보의 격리 저장·제한된 읽기·실행, 검토용 고정, done 뒤 홈 게시, 관련성 기반 스킬 선택
-- [[gate-and-quality-rules]] — gate 정의와 이 저장소의 검사, 코드 규모·구조 상한, 테스트 계약 규칙, 테스트 대역의 `FailNow` 금지와 신호 규칙
+- [[gate-and-quality-rules]] — gate 정의와 이 저장소의 직접 `go test` 검사, 코드 규모·구조 상한, 테스트 계약 규칙, 테스트 대역의 `FailNow` 금지와 신호 규칙
+- [[gate-reuse-and-task-checks]] — 이전 round 통과 패키지 재사용 조건, 같은 후보 Task checks를 한 번의 Go 검사로 충족하는 편입 규칙과 증거 연결, engine↔gitops 테스트 소유권, 재발 방지 검사
 - [[compare-ab]] — arm별 모델·리뷰어·도구·계약 비교와 심판
 
 ## 저장과 외부 연결
 
-- [[storage-sqlite]] — 프로젝트 DB와 홈 DB, 표 그룹, `chat_marks` 단일 표식 표(전달 알림 출처 포함), Task 입력 준비 비트 `task_inputs_active`(재시작이 켜지 않음), 읽기 전용 연결과 변경 알림
-- [[human-question-scope]] — 사람 질문·답 대기·입력 연결이 대상 Task의 실행 계보만 읽는 Store 구조(`scopedRunsSQL`·`runTaskSQL`), 소비자 표, plan 검증 소유, 재활성화 전 확인하지 못한 것
+- [[storage-sqlite]] — 프로젝트 DB와 홈 DB, 표 그룹, `chat_marks` 단일 표식 표(전달 알림 출처 포함), Task 입력 비트 `task_inputs_active`(엔진 초기화의 `ActivateTaskInputs`가 원자적으로 켬), 읽기 전용 연결과 변경 알림
+- [[human-question-scope]] — 사람 질문·답 대기·입력 연결이 대상 Task의 실행 계보만 읽는 Store 구조(`scopedRunsSQL`·`runTaskSQL`), 소비자 표, plan 검증 소유, 뒤이은 입력 활성화와 확인하지 못한 것
 - [[push-notifications]] — Telegram을 대신한 기기별 PWA Web Push: 빈 신호 + journal, UI 단일 감시와 기기별 발신, 구독·만료·취소 경계, 서비스 worker, 언어, 확인하지 못한 것
 - [[git-and-publishing]] — Git 실행 보호, 소유 worktree, upstream push 한 길의 게시와 로컬 bare origin 보장, 설계·위키 commit, hosting 판정
 - [[providers-and-accounts]] — provider 종류, OpenAI API 키 계정(`api.openai.com` 요청·크레딧 소진 전환), 계정 순서와 모델 사슬, 실패·대기, 응답 모델 기록

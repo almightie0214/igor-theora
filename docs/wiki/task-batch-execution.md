@@ -42,7 +42,7 @@ description: 상태별 보드 헤더의 일괄 시작·정지가 프로젝트당
 
 ## Open의 입력 위치 보충 후보 제한
 
-`task_inputs_active`가 꺼진 동안 매 Open이 부르는 `fillTaskInputPositions`(`core/store/task_input.go`)의 `taskInputRequests`는 이제 전달 위치가 비어 있는 입력이 있는 Task를 `input_tasks AS MATERIALIZED`로 먼저 고르고, `CROSS JOIN`으로 그 Task의 run·event를 따라간 뒤에야 `model_request` JSON을 읽는다. 무관한 Task의 큰 요청 payload를 읽지 않기 위함이다. 후보 Task의 요청은 입력 seq로 거르지 않고 전부 유지한다. 그렇지 않으면 이후의 delta 요청을 최초 literal 요청으로 오인한다(코드 주석). 구 writer가 늦게 남기는 근거를 계속 보충하고 모호한 입력은 미전달로 둔다. 비트를 켜거나 보충을 일회성으로 바꾸지 않았다 ([[storage-sqlite]]의 "Task 입력 준비 비트"). 후보 선택 plan은 `core/store/task_input_test.go`의 `EXPLAIN QUERY PLAN` 검사가 맡는다.
+`task_inputs_active`가 꺼진 동안 매 Open이 부르는 `fillTaskInputPositions`(`core/store/task_input.go`)의 `taskInputRequests`는 이제 전달 위치가 비어 있는 입력이 있는 Task를 `input_tasks AS MATERIALIZED`로 먼저 고르고, `CROSS JOIN`으로 그 Task의 run·event를 따라간 뒤에야 `model_request` JSON을 읽는다. 무관한 Task의 큰 요청 payload를 읽지 않기 위함이다. 후보 Task의 요청은 입력 seq로 거르지 않고 전부 유지한다. 그렇지 않으면 이후의 delta 요청을 최초 literal 요청으로 오인한다(코드 주석). 구 writer가 늦게 남기는 근거를 계속 보충하고 모호한 입력은 미전달로 둔다. Open은 비트를 켜지 않고 보충을 일회성으로 바꾸지도 않았다. 같은 `fillTaskInputPositions`는 엔진 초기화의 `ActivateTaskInputs`가 비트 저장 직전 최종 보충으로도 한 번 부른다 ([[storage-sqlite]]의 "Task 입력 준비 비트"). 후보 선택 plan은 `core/store/task_input_test.go`의 `EXPLAIN QUERY PLAN` 검사가 맡는다.
 
 ## 화면 알림 조회의 후보 먼저 고르기
 

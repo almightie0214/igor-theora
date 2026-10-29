@@ -214,6 +214,15 @@ func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
 	return newIssueFixture(t, tasks, edges, 9)
 }
 
+// Prepared-path contracts set their database state after the real startup;
+// active startup contracts use newFixture without this preparation.
+func prepareTaskInputs(t *testing.T, f *fixture) {
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	taskInputSQL(t, f, "UPDATE run_control SET task_inputs_active=0 WHERE id=1")
+}
+
 func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue int) *fixture {
 	dir := t.TempDir()
 	waitCtx := testContext(t)

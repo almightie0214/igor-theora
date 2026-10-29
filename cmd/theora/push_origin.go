@@ -15,14 +15,6 @@ func pushOrigin(r *http.Request) string {
 	return ""
 }
 
-func pushPath(path string) bool {
-	switch path {
-	case "/settings/push/subscribe", "/settings/push/unsubscribe", "/settings/push/test":
-		return true
-	}
-	return false
-}
-
 func pushRequestAllowed(r *http.Request) bool {
 	origins, present := r.Header["Origin"]
 	if !present {

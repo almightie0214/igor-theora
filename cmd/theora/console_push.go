@@ -36,7 +36,7 @@ func consolePushWriteRoutes() []consoleRoute {
 	serve := func(w http.ResponseWriter, r *http.Request, _ consoleTarget, c *consoleControl) {
 		if !pushRequestAllowed(r) {
 			consolePushJSON(w, nil, errors.New("forbidden origin"), http.StatusForbidden)
-		} else if !(consoleRoute{fetchSite: true}).allowsSite(r) {
+		} else if !consoleReadSite(r) {
 			consolePushJSON(w, nil, errors.New("forbidden fetch site"), http.StatusForbidden)
 		} else {
 			c.pushWrite(w, r)
@@ -64,18 +64,6 @@ func (c *consoleControl) pushStore() (*pushStore, error) {
 		c.push = newPushStore(home)
 	}
 	return c.push, nil
-}
-
-func (c *consoleControl) ownedRequest(w http.ResponseWriter, r *http.Request) bool {
-	if !pushPath(r.URL.Path) {
-		return false
-	}
-	if !pushRequestAllowed(r) {
-		consolePushJSON(w, nil, errors.New("forbidden origin"), http.StatusForbidden)
-	} else {
-		c.write(w, r, consoleTarget{})
-	}
-	return true
 }
 
 func pushQuery(r *http.Request) (url.Values, error) {
@@ -171,7 +159,7 @@ func (c *consoleControl) pushWrite(w http.ResponseWriter, r *http.Request) {
 		consolePushJSON(w, nil, errors.New("invalid push query"), 400)
 		return
 	}
-	data, err := consoleBody(r, 64*1024)
+	data, err := consoleBody(r)
 	field := "device"
 	if r.URL.Path == "/settings/push/subscribe" {
 		field = "endpoint"

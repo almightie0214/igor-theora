@@ -39,12 +39,6 @@ func consoleRoutes() []consoleRoute {
 		consoleAssetRoutes(), consoleAssistantRoutes(), consoleCacheRoutes(), consoleCompareRoutes(), consoleDesignRoutes(), consoleDesignStreamRoutes(),
 		consoleEventsRoutes(), consoleExecutionRoutes(), consoleStatusRoutes(), consoleLogRoutes(), consoleManifestRoutes(), consoleMCPRoutes(), consoleProjectRoutes(),
 		consoleProjectsRoutes(), consoleProviderRoutes(), consolePushRoutes(), consoleRolesRoutes(), consoleQuotaRoutes(), consoleSettingsRoutes(), projectFoldersRoutes(),
-	)
-}
-
-// Prepared writes are separate from the serving catalog until their entry switches together.
-func consoleWriteRoutes() []consoleRoute {
-	return consoleJoinRoutes(
 		consoleTaskWriteRoutes(), consoleGoalWriteRoutes(), consoleGoalAddWriteRoutes(),
 		consoleAssistantWriteRoutes(), consoleCacheWriteRoutes(), consoleCompareWriteRoutes(), consoleDesignWriteRoutes(), consoleDesignQueueWriteRoutes(),
 		consoleExecutionWriteRoutes(), consoleInboxWriteRoutes(), consoleJudgeWriteRoutes(), consoleLanguageWriteRoutes(), consoleLifecycleWriteRoutes(),
@@ -53,6 +47,8 @@ func consoleWriteRoutes() []consoleRoute {
 		consoleGoalStopWriteRoutes(), projectFoldersWriteRoutes(),
 	)
 }
+
+type consoleRouteKey struct{}
 
 type consoleRouteAction func(*consoleControl, context.Context, string, []byte, consoleTarget) (consoleRow, int, error)
 

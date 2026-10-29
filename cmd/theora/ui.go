@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -62,24 +63,17 @@ func uiHandlerRoutes(s *store.Store, project, address, wakeAt string, signals *c
 			consoleRouteError(w, r, matched, "invalid route catalog", http.StatusInternalServerError)
 			return
 		}
-		method := uiMethod(r.URL.Path, matched)
+		method := uiMethod(matched)
 		if !uiAllows(method, r.Method) {
 			w.Header().Set("Allow", method)
 			consoleRouteError(w, r, matched, method+" only", http.StatusMethodNotAllowed)
 			return
 		}
-		if !uiKnownPath(r.URL.Path, matched) {
+		if len(matched) == 0 {
 			http.NotFound(w, r)
 			return
 		}
-		if control.ownedRequest(w, r) {
-			return
-		}
 		if consoleServeRoute(w, r, matched, consoleTarget{Path: project, Store: s, Wake: wakeAt, Home: project, signals: signals}, control) {
-			return
-		}
-		if r.Method == http.MethodPost {
-			consoleProjectWrite(w, r, s, project, wakeAt, control)
 			return
 		}
 		http.NotFound(w, r)
@@ -108,15 +102,8 @@ func uiOriginAllowed(r *http.Request, local, named string, tailnet bool) bool {
 }
 
 func uiRequestError(w http.ResponseWriter, r *http.Request, message string, status int) {
-	if pushPath(r.URL.Path) {
-		consolePushJSON(w, nil, errors.New(message), status)
-		return
-	}
-	if consoleWritePath(r.URL.Path) {
-		consoleJSON(w, nil, errors.New(message), status)
-		return
-	}
-	http.Error(w, message, status)
+	routes, _ := consoleSelectRoutes(consoleRoutes(), r.URL.Path)
+	consoleRouteError(w, r, routes, message, status)
 }
 
 func uiAllows(allowed, method string) bool {
@@ -128,19 +115,13 @@ func uiAllows(allowed, method string) bool {
 	return false
 }
 
-func uiMethod(path string, routes []consoleRoute) string {
+func uiMethod(routes []consoleRoute) string {
 	if len(routes) == 0 {
-		return uiUnroutedMethod(path)
+		return http.MethodGet
 	}
 	methods := map[string]bool{}
 	for _, route := range routes {
 		methods[route.method] = true
-	}
-	// Unconverted methods on the same address still belong to their original owner.
-	if uiUnroutedPath(path) {
-		for _, method := range strings.Split(uiUnroutedMethod(path), ", ") {
-			methods[method] = true
-		}
 	}
 	var names []string
 	for method := range methods {
@@ -157,27 +138,7 @@ func consoleRouteError(w http.ResponseWriter, r *http.Request, routes []consoleR
 			return
 		}
 	}
-	uiRequestError(w, r, message, status)
-}
-
-func uiUnroutedMethod(path string) string {
-	if consoleWritePath(path) {
-		return http.MethodPost
-	}
-	switch path {
-	case "/task/answer", "/task/tell", "/task/retry", "/task/grant", "/goal/close", "/goal/revert":
-		return http.MethodPost
-	default:
-		return http.MethodGet
-	}
-}
-
-func (c *consoleControl) uiWrite(w http.ResponseWriter, r *http.Request, target consoleTarget) {
-	if strings.HasPrefix(r.URL.Path, "/goal/") {
-		c.formWrite(w, r, target, c.goalForm)
-	} else {
-		c.formWrite(w, r, target, c.taskForm)
-	}
+	http.Error(w, message, status)
 }
 
 func (c *consoleControl) formWrite(w http.ResponseWriter, r *http.Request, target consoleTarget, action func(context.Context, consoleTarget, arguments) (int, string, error)) {
@@ -214,12 +175,13 @@ func uiWriteArguments(r *http.Request) (arguments, error) {
 	if err := r.ParseForm(); err != nil {
 		return a, err
 	}
-	fields := uiWriteFields(a.command)
+	route, _ := r.Context().Value(consoleRouteKey{}).(consoleRoute)
+	fields := route.body.fields
 	if len(fields) == 0 {
 		return a, errors.New("unknown form command")
 	}
 	for key, values := range r.PostForm {
-		if len(values) != 1 || key != fields[0] && (len(fields) != 2 || key != fields[1]) {
+		if len(values) != 1 || !slices.Contains(fields, key) {
 			return a, fmt.Errorf("invalid form parameter %q", key)
 		}
 	}
@@ -230,14 +192,4 @@ func uiWriteArguments(r *http.Request) (arguments, error) {
 		return a, fmt.Errorf("%s and %s reason must not be blank", fields[0], strings.TrimPrefix(a.command, "goal "))
 	}
 	return a, nil
-}
-
-func uiWriteFields(command string) []string {
-	path := "/" + strings.ReplaceAll(command, " ", "/")
-	for _, route := range consoleWriteRoutes() {
-		if route.path == path && route.body.media == "application/x-www-form-urlencoded" {
-			return route.body.fields
-		}
-	}
-	return nil
 }
