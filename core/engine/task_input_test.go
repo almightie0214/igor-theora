@@ -23,6 +23,7 @@ func TestTaskInputDelivery(t *testing.T) {
 		t.Run(boundary, func(t *testing.T) { checkTaskInputStop(t, boundary) })
 	}
 	t.Run("waiting stages and next attempt", checkTaskInputStages)
+	t.Run("chat answer", checkChatAnswerDelivery)
 }
 
 func taskInputSQL(t *testing.T, f *fixture, query string) {

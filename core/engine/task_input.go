@@ -3,8 +3,10 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func (e *Engine) bindTaskInputs(spec *agent.Spec, runID int64) {
@@ -20,6 +22,10 @@ func (e *Engine) bindTaskInputs(spec *agent.Spec, runID int64) {
 		return out, nil
 	}
 	spec.TaskRequest = func(ctx context.Context, payload json.RawMessage, ids []int64) error {
-		return e.deps.Store.AppendTaskRequest(ctx, runID, string(payload), ids, e.deps.Clock.Now())
+		err := e.deps.Store.AppendTaskRequest(ctx, runID, string(payload), ids, e.deps.Clock.Now())
+		if errors.Is(err, store.ErrTaskInputStopped) {
+			return &agent.RunError{Failure: "interrupted", Cause: err}
+		}
+		return err
 	}
 }

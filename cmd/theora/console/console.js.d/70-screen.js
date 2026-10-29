@@ -146,7 +146,12 @@ function screenLog(message) {
  box.scrollTop=bottom?box.scrollHeight:top;noteLog(bottom,box.querySelectorAll('.event').length-before);focusTaskRun(box);
 }
 function bindScreen(stream) {
- for(const [name,apply] of Object.entries({base:screenBase,rows:screenRows,log:screenLog,tables:readPanels}))stream.addEventListener(name,event=>{try{return Promise.resolve(apply(JSON.parse(event.data))).catch(fail);}catch(error){fail(error);}});
+ for(const [name,apply] of Object.entries({base:screenBase,rows:screenRows,log:screenLog,tables:readPanels}))stream.addEventListener(name,event=>{
+  let message;
+  try{message=JSON.parse(event.data);}
+  catch(error){fail(jsonReadError(error,'SSE /events '+name));return;}
+  try{return Promise.resolve(apply(message)).catch(fail);}catch(error){fail(error);}
+ });
 }
 const projectStreams=new Map();
 function syncPolling() {

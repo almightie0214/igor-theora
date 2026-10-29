@@ -42,7 +42,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 
 ## 화면과 대화
 
-- [[console-ui]] — 서버 경계, 출처별 읽기, 번들 구조, 갱신 경로, 아이콘
+- [[console-ui]] — 서버 경계, 출처별 읽기, 번들 구조, 갱신 경로, JSON 읽기 오류의 요청·이벤트 출처 표시, 엔진 상태 표시(재시작 대기 라벨)와 재시작 토스트, 아이콘
 - [[console-route-contract]] — HTTP 경로가 기능 파일의 `consoleRoute` 선언 하나로 정해지는 구조, `consoleRoutes()` 합성·중복 검사, 요청 처리 순서, 새 endpoint를 더할 자리
 - [[console-board-and-detail]] — 다시 시작 동작, Goal별 보드의 네 칸 머리와 ID 묶음 정렬(세 상태), 동작 열·여백, 상세 머리, 우선순위 패널과 상세의 자리, 드래그 손잡이
 - [[console-done-history]] — 작업 이력의 Goal 완료 표시(미완료 완료 수/전체 수, 완료 뒤 시각), 상태·시각 한 SELECT 읽기, Goal별·Task별 열 구성

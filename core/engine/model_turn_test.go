@@ -223,6 +223,7 @@ func caseTurnCompare(t *testing.T) {
 	})
 	next := a.task
 	next.Attempt = 2
+	executionSQL(t, f, `UPDATE tasks SET attempt=?,status='running',execution_selected=1 WHERE goal_id='g1' AND id='t1'`, next.Attempt)
 	a = f.e.newAttempt(next, nil)
 	out := f.e.runAttempt(f.ctx, a, true)
 	if out.err != nil || out.event.Kind != graph.ReviewPassed {
