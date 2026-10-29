@@ -23,14 +23,21 @@ type consoleRoute struct {
 	match                            func(string) bool
 	method                           string
 	shell, detail, fetchSite, target bool
-	errorReply                       func(http.ResponseWriter, *http.Request, string, int)
-	body                             consoleRouteBody
-	api                              consoleRouteAPI
-	serve                            func(http.ResponseWriter, *http.Request, consoleTarget, *consoleControl)
+	// Owned executors keep their additional checks ordered before Fetch-Site.
+	owned      bool
+	errorReply func(http.ResponseWriter, *http.Request, string, int)
+	body       consoleRouteBody
+	api        consoleRouteAPI
+	serve      func(http.ResponseWriter, *http.Request, consoleTarget, *consoleControl)
 }
 
 func consoleRoutes() []consoleRoute {
-	return consoleJoinRoutes(consoleTaskRoutes(), consoleGoalRoutes(), consoleDoneRoutes(), consoleUsageRoutes(), consoleUsageAPIRoutes(), consoleSnapshotRoutes())
+	return consoleJoinRoutes(
+		consoleTaskRoutes(), consoleGoalRoutes(), consoleDoneRoutes(), consoleUsageRoutes(), consoleUsageAPIRoutes(), consoleSnapshotRoutes(),
+		consoleAssetRoutes(), consoleAssistantRoutes(), consoleCacheRoutes(), consoleCompareRoutes(), consoleDesignRoutes(), consoleDesignStreamRoutes(),
+		consoleEventsRoutes(), consoleExecutionRoutes(), consoleStatusRoutes(), consoleLogRoutes(), consoleManifestRoutes(), consoleMCPRoutes(), consoleProjectRoutes(),
+		consoleProjectsRoutes(), consoleProviderRoutes(), consolePushRoutes(), consoleRolesRoutes(), consoleQuotaRoutes(), consoleSettingsRoutes(), projectFoldersRoutes(),
+	)
 }
 
 func consoleJoinRoutes(groups ...[]consoleRoute) []consoleRoute {

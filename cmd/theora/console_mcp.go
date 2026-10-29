@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -10,7 +11,18 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func consoleMCPRoutes() []consoleRoute {
+	return []consoleRoute{
+		{path: "/settings/mcp", method: http.MethodGet, shell: true},
+		{path: "/api/mcp", method: http.MethodGet, fetchSite: true, api: func(_ *http.Request, _ *store.Store, project string) (any, error, int) {
+			value, err := consoleMCP(project)
+			return consoleRouteResult(value, err)
+		}},
+	}
+}
 
 // Invalid servers' secrets are masked even when validation rejects the file, so they never reach public names, commands or errors.
 func consoleMCPMask(project string, known map[string]config.MCPServer) func(string) string {

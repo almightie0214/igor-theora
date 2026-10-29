@@ -22,6 +22,19 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func consoleCompareRoutes() []consoleRoute {
+	api := func(r *http.Request, s *store.Store, _ string) (any, error, int) {
+		return consoleCompareAPI(r, s, time.Now())
+	}
+	return []consoleRoute{
+		{path: "/compare", method: http.MethodGet, shell: true},
+		{match: func(path string) bool { return compareReportPath(path, "/compare/report/") }, method: http.MethodGet, shell: true},
+		{path: "/api/compare", method: http.MethodGet, api: api},
+		{path: "/api/compare/candidates", method: http.MethodGet, api: api},
+		{match: func(path string) bool { return compareReportPath(path, "/api/compare/report/") }, method: http.MethodGet, api: api},
+	}
+}
+
 func compareReportPath(path, prefix string) bool {
 	return strings.HasPrefix(path, prefix) && regexp.MustCompile(`^[a-z0-9-]{1,24}$`).MatchString(strings.TrimPrefix(path, prefix))
 }

@@ -8,9 +8,20 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func consoleSettingsRoutes() []consoleRoute {
+	read := func(w http.ResponseWriter, r *http.Request, target consoleTarget, c *consoleControl) {
+		c.settings(w, r, target.Store)
+	}
+	return []consoleRoute{
+		{path: "/settings", method: http.MethodGet, shell: true},
+		{path: "/settings/theme", method: http.MethodGet, shell: true},
+		{path: "/api/settings", method: http.MethodGet, fetchSite: true, owned: true, serve: read},
+		{path: "/api/settings/models", method: http.MethodGet, fetchSite: true, owned: true, serve: read},
+	}
+}
+
 func (c *consoleControl) settings(w http.ResponseWriter, r *http.Request, s *store.Store) {
-	site := r.Header.Get("Sec-Fetch-Site")
-	if site != "" && site != "same-origin" && site != "none" {
+	if !consoleReadSite(r) {
 		consoleJSON(w, nil, errors.New("forbidden fetch site"), 403)
 		return
 	}

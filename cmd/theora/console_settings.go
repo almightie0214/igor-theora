@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -19,6 +20,13 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func consoleQuotaRoutes() []consoleRoute {
+	return []consoleRoute{{path: "/api/quotas", method: http.MethodGet, api: func(r *http.Request, _ *store.Store, project string) (any, error, int) {
+		value, err := consoleQuotas(r.Context(), project)
+		return consoleRouteResult(value, err)
+	}}}
+}
 
 type consoleQuotaWindow struct {
 	store.QuotaWindow

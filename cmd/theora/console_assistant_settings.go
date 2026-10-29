@@ -10,6 +10,15 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 )
 
+func consoleAssistantRoutes() []consoleRoute {
+	return []consoleRoute{
+		{path: "/settings/chat", method: http.MethodGet, shell: true},
+		{path: "/api/assistant/avatar", method: http.MethodGet, fetchSite: true, serve: func(w http.ResponseWriter, r *http.Request, target consoleTarget, _ *consoleControl) {
+			consoleAssistantAvatar(w, r, target.Path)
+		}},
+	}
+}
+
 func (c *consoleControl) assistantSettings(ctx context.Context, route string, data []byte, target consoleTarget) (consoleRow, int, error) {
 	s := target.Store
 	c.mu.Lock()

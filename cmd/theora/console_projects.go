@@ -15,6 +15,14 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func consoleProjectsRoutes() []consoleRoute {
+	return []consoleRoute{
+		{path: "/projects", method: http.MethodGet, shell: true},
+		{path: "/api/project/inspect", method: http.MethodGet, fetchSite: true,
+			api: func(r *http.Request, _ *store.Store, _ string) (any, error, int) { return projectInspectAPI(r) }},
+	}
+}
+
 // A test replaces this so the inspect read can be shown not to fetch or write.
 var consoleProjectInspect = inspectProjectGit
 

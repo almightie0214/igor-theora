@@ -13,7 +13,14 @@ import (
 	"unicode"
 
 	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func projectFoldersRoutes() []consoleRoute {
+	return []consoleRoute{{path: "/api/project/folders", method: http.MethodGet, fetchSite: true,
+		api: func(r *http.Request, _ *store.Store, _ string) (any, error, int) { return projectFoldersAPI(r) },
+	}}
+}
 
 func projectFoldersAPI(r *http.Request) (any, error, int) {
 	language := lang.Current()

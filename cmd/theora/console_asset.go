@@ -18,6 +18,28 @@ import (
 //go:embed console
 var consoleFiles embed.FS
 
+func consoleAssetRoutes() []consoleRoute {
+	return []consoleRoute{
+		{path: "/visual", method: http.MethodGet, serve: consoleAssetRead},
+		{match: func(path string) bool { return consoleStaticKnown(consoleFiles, path) }, method: http.MethodGet, serve: consoleAssetRead},
+	}
+}
+
+func consoleAssetRead(w http.ResponseWriter, r *http.Request, target consoleTarget, _ *consoleControl) {
+	if r.URL.Path == "/visual" {
+		w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:")
+		consoleAsset(w, r, target.Path, "visual.html", "text/html; charset=utf-8")
+		return
+	}
+	if r.URL.Path == "/static/lang.js" {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(consoleLanguageModule(lang.Current()))
+		return
+	}
+	consoleServeStatic(w, r, consoleFiles)
+}
+
 func consoleAcceptsHTML(header string) bool {
 	for _, part := range strings.Split(header, ",") {
 		media := strings.TrimSpace(part)
