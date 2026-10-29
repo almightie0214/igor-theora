@@ -1,67 +1,40 @@
 package engine
 
-import (
-	"context"
-	"fmt"
-	"testing"
+import "testing"
 
-	"github.com/almightie0214/igor-theora/core/codex"
-)
-
-func wikiPublishGC(t *testing.T) {
+func wikiPublishPendingReset(t *testing.T) {
 	t.Parallel()
-	wikiPublishGCRun(newGitContract(t, true, contractTemplate(t)))
-}
-
-func wikiPublishGCRun(c *gitContract) {
-	c.write(c.dir, "docs/wiki/index.md", wikiIndex)
-	c.command("add", ".")
-	c.command("commit", "-qm", "Wiki publication input")
-	c.base = c.head(c.git)
-	c.moveRemote("main", c.base)
-	e, provider, a := wikiCheckoutEngine(c)
-	provider.set("wiki/librarian", func(context.Context, codex.Request, int) (codex.Response, error) {
-		return wikiSubmitPage(wikiIndex + "Published knowledge.\n"), nil
-	})
-	c.must(e.runWiki(c.ctx, a, e.agentSpec(c.ctx, a, "librarian"), []string{"g1"}, ""))
-	run, err := e.deps.Store.LastRun(c.ctx, wikiRef(), "wiki")
-	c.must(err)
-	note, err := e.wikiNote(c.ctx, run.ID)
-	c.must(err)
-	if run.Status != "succeeded" || note.Commit == "" {
-		c.t.Fatalf("wiki run did not create publication: %+v %+v", run, note)
+	f, run := newWikiPublish(t)
+	count, runs := f.provider.requestCount(), wikiRuns(t, f)
+	note, err := f.e.wikiNote(f.ctx, run.ID)
+	designOK(t, err)
+	moved := f.commit(map[string]string{"outside.txt": "Main advanced\n"})
+	f.moveMain(moved)
+	f.e = New(f.deps)
+	designOK(t, f.e.resetWiki(f.ctx))
+	wikiPublishHeld(t, f, run.ID, true)
+	_, pending, err := f.e.wikiPublication(f.ctx)
+	designOK(t, err)
+	if pending == nil || pending.ID != run.ID {
+		t.Fatal("reset lost pending publication", pending)
 	}
-	c.write(c.dir, "outside.txt", "Main advanced\n")
-	c.command("add", "outside.txt")
-	c.command("commit", "-qm", "Main moved")
-	moved := c.head(c.git)
-	c.moveRemote("main", moved)
-	// Reset and GC must not depend on a worktree HEAD or an unexpired reflog.
-	e = New(e.deps)
-	c.must(e.resetWiki(c.ctx))
-	c.command("reflog", "expire", "--expire=now", "--all")
-	c.command("gc", "--prune=now")
-	exists, err := c.git.CommitExists(c.ctx, note.Commit)
-	c.must(err)
-	if !exists {
-		c.t.Fatal("pending original wiki commit was collected")
-	}
-	finished, err := e.publishWiki(c.ctx)
-	c.must(err)
+	finished, err := f.e.publishWiki(f.ctx)
+	designOK(t, err)
 	if !finished {
-		c.t.Fatal("direct wiki publication did not finish")
+		t.Fatal("pending publication did not finish")
 	}
-	head, pending, err := e.wikiPublication(c.ctx)
-	c.must(err)
-	goals, _, err := c.git.WikiHistory(c.ctx, head)
-	c.must(err)
-	if pending != nil || !goals["g1"] || c.at(head, "docs/wiki/index.md") != wikiIndex+"Published knowledge.\n" || provider.count("wiki/librarian") != 1 {
-		c.t.Fatal("GC publication did not complete with the same model result", pending, goals)
+	head := wikiPublishMain(t, f)
+	if f.fileAt(head, "docs/wiki/topic.md") != f.fileAt(note.Commit, "docs/wiki/topic.md") || f.fileAt(head, "outside.txt") != "Main advanced\n" {
+		t.Fatal("reset publication lost model result or moved main")
 	}
-	if parents := c.parents(head); len(parents) != 1 || parents[0] != moved || c.at(head, "outside.txt") != "Main advanced\n" {
-		c.t.Fatal("GC publication did not cherry-pick onto the new main", parents)
+	if parents := f.parents(head); len(parents) != 1 || parents[0] != moved {
+		t.Fatal("reset publication did not use new main", parents)
 	}
-	if refs := c.command("for-each-ref", "--format=%(refname)", fmt.Sprintf("refs/theora-wiki/%d", run.ID)); refs != "" {
-		c.t.Fatal("completed publication retained pending ref", refs)
+	_, pending, err = f.e.wikiPublication(f.ctx)
+	designOK(t, err)
+	if pending != nil {
+		t.Fatal("completed publication remains pending", pending)
 	}
+	wikiPublishHeld(t, f, run.ID, false)
+	wikiPublishUnchanged(t, f, count, runs)
 }

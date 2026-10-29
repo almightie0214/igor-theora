@@ -19,6 +19,7 @@ import (
 
 func caseConsoleExecutionScope(t *testing.T) {
 	t.Run("project-startup", caseConsoleExecutionProjectStartup)
+	t.Run("batch", caseConsoleExecutionBatch)
 	testHome(t)
 	log := consoleExecutionEvidence(t)
 	a, sa, b, sb, id, _, h := consoleExecutionFixture(t)
@@ -58,13 +59,127 @@ func caseConsoleExecutionScope(t *testing.T) {
 	checkConsoleExecutionRejections(t, h, a, b, id, log)
 	currentID := consoleProjectSources(a).Sources[0].ID
 	out := projectRequest(h, "POST", "/execution", "application/json", executionBody(currentID, "task", "start", "g/a", 0))
-	if out.Code != 200 {
-		t.Fatal(out.Code, out.Body)
+	var response consoleRow
+	if err := json.Unmarshal(out.Body.Bytes(), &response); err != nil || out.Code != 200 || response["accepted"] != true || response["snapshot"] != nil || response["generation"] == nil || response["control"] == nil {
+		t.Fatal(out.Code, out.Body, err)
 	}
 	selectedConsoleExecution(t, sa, "g/a")
 	selectedConsoleExecution(t, sb, "other/a")
 	checkConsoleRestart(t, h, a, b, id, sb, wake)
 	log("registered source isolation; strict invalid/terminal/foreign/comparison refusal; Host/Origin: verified")
+}
+
+func caseConsoleExecutionBatch(t *testing.T) {
+	testHome(t)
+	a, _, b, sb, id, _, h := consoleExecutionFixture(t)
+	wake := readyConsoleExecution(t, b)
+	if _, err := sb.SetExecutionAutoStart(context.Background(), true, 0); err != nil {
+		t.Fatal(err)
+	}
+	beforeA := projectDBImage(t, a)
+	for i, tc := range []struct {
+		action            string
+		targets, selected []string
+	}{
+		{"start", []string{"g/b"}, []string{"g/a", "g/b"}},
+		{"start", []string{"other/a"}, []string{"g/a", "g/b", "other/a"}},
+		{"stop", []string{"g/a", "g/b"}, []string{"other/a"}},
+	} {
+		checkConsoleBatchApply(t, h, sb, id, tc.action, int64(i+1), tc.targets, tc.selected)
+		awaitSignal(t, wake)
+		if projectDBImage(t, a) != beforeA {
+			t.Fatal("batch changed unrelated project")
+		}
+	}
+	checkConsoleBatchRejections(t, h, a, b, id)
+	checkConsoleBatchWake(t, h, sb, a, b, id)
+}
+
+func checkConsoleBatchApply(t *testing.T, h http.Handler, s *store.Store, id, action string, generation int64, targets, selected []string) {
+	out := consoleProjectPost(h, "/execution?project="+id, executionTasksBody(id, action, generation, targets...))
+	var value consoleRow
+	if err := json.Unmarshal(out.Body.Bytes(), &value); err != nil {
+		t.Fatal(err)
+	}
+	if out.Code != 200 || value["accepted"] != true || value["generation"] != float64(generation+1) || value["target"] != nil || value["snapshot"] != nil {
+		t.Fatal(out.Code, value)
+	}
+	list, _ := value["targets"].([]any)
+	if fmt.Sprint(list) != fmt.Sprint(targets) {
+		t.Fatal("batch intent missing from response", value)
+	}
+	selectedConsoleExecution(t, s, selected...)
+	control, err := s.ExecutionControl(context.Background())
+	if err != nil || control.Generation != generation+1 || !control.AutoStart {
+		t.Fatal(control, err, "batch changed auto selection")
+	}
+	for _, key := range targets {
+		goal, task, _ := strings.Cut(key, "/")
+		state, err := s.TaskExecution(context.Background(), graph.TaskRef{GoalID: goal, ID: task})
+		if err != nil || state.Generation != generation+1 {
+			t.Fatal(key, state, err)
+		}
+	}
+}
+
+func checkConsoleBatchWake(t *testing.T, h http.Handler, s *store.Store, a, b, id string) {
+	beforeA := projectDBImage(t, a)
+	port, err := openWakePort("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := port.listener.Addr().String()
+	if err := port.listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	designOK(t, readyConsoleExecutionAt(b, address))
+	out := consoleProjectPost(h, "/execution", executionTasksBody(id, "stop", 4, "other/a", "g/a"))
+	var value consoleRow
+	if err := json.Unmarshal(out.Body.Bytes(), &value); err != nil {
+		t.Fatal(err)
+	}
+	if out.Code != 500 || value["accepted"] != true || value["generation"] != float64(5) || value["error"] == nil || value["control"] == nil || value["snapshot"] != nil {
+		t.Fatal("wake failure lost accepted batch", out.Code, value)
+	}
+	selectedConsoleExecution(t, s)
+	if projectDBImage(t, a) != beforeA {
+		t.Fatal("wake failure changed other project")
+	}
+}
+
+func checkConsoleBatchRejections(t *testing.T, h http.Handler, a, b, id string) {
+	valid := executionTasksBody(id, "stop", 4, "other/a", "g/a")
+	for _, tc := range []struct {
+		target string
+		code   int
+	}{
+		{"missing/a", 400}, {"foreign/a", 400}, {"g/done", 409}, {"closed/a", 409},
+		{"theora-compare-test/arm", 400}, {"theora-design/chat", 400},
+		{"g", 400}, {"g/a/extra", 400}, {"", 400}, {"other/a", 400},
+	} {
+		body := executionTasksBody(id, "stop", 4, "other/a", tc.target)
+		assertExecutionRejected(t, h, a, b, "/execution", body, tc.code, t.Logf)
+	}
+	for _, body := range []string{
+		executionTasksBody(id, "restart", 4, "g/a"), executionTasksBody(id, "auto", 4, "g/a"),
+		executionTasksBody(id, "stop", 4), executionTasksBody(id, "stop", 4, []string{}...),
+		strings.Replace(valid, `"targets":["other/a","g/a"]`, `"targets":["other/a",null]`, 1),
+		strings.Replace(valid, `"targets":["other/a","g/a"]`, `"targets":"other/a"`, 1),
+		strings.TrimSuffix(valid, "}") + `,"target":""}`, strings.TrimSuffix(valid, "}") + `,"enabled":false}`,
+		strings.TrimSuffix(valid, "}") + `,"targets":["g/a"]}`, strings.TrimSuffix(valid, "}") + `,"TargetS":[]}`,
+		strings.Replace(valid, `"scope":"tasks"`, `"scope":"task"`, 1),
+		strings.Replace(valid, `"scope":"tasks"`, `"scope":"project"`, 1),
+		strings.Replace(valid, `"targets":["other/a","g/a"]`, `"target":"g/a","targets":[]`, 1),
+		strings.Replace(valid, `,"targets":["other/a","g/a"]`, ``, 1),
+		strings.TrimSuffix(executionBody(id, "task", "start", "g/a", 4), "}") + `,"targets":[]}`,
+		strings.Replace(valid, `"expected_generation":4`, `"expected_generation":null`, 1),
+		strings.Replace(valid, `"targets":["other/a","g/a"]`, `"targets":["`+strings.Repeat("x", 64*1024)+`"]`, 1),
+	} {
+		assertExecutionRejected(t, h, a, b, "/execution", body, 400, t.Logf)
+	}
+	assertExecutionRejected(t, h, a, b, "/execution", executionTasksBody(id, "stop", 3, "other/a", "g/a"), 409, t.Logf)
+	currentID := consoleProjectSources(a).Sources[0].ID
+	assertExecutionRejected(t, h, a, b, "/execution?project="+currentID, valid, 400, t.Logf)
 }
 
 func checkConsoleGoalExecution(t *testing.T, h http.Handler, id string) {
@@ -298,15 +413,15 @@ func caseConsoleExecutionProjectStartup(t *testing.T) {
 				readyConsoleExecution(t, b)
 			}
 			beforeA := projectDBImage(t, a)
-			out = consoleProjectPost(h, "/execution", executionBody(id, "task", "start", "g/a", 6))
+			out = consoleProjectPost(h, "/execution", executionTasksBody(id, "start", 6, "g/a", "g/b"))
 			if out.Code != 200 || !strings.Contains(out.Body.String(), `"accepted":true`) || !strings.Contains(out.Body.String(), `"generation":7`) {
 				t.Fatal("second project inherited first project's startup generation", out.Code, out.Body)
 			}
-			selectedConsoleExecution(t, sb, "g/a")
+			selectedConsoleExecution(t, sb, "g/a", "g/b")
 			if launches != 1 || projectDBImage(t, a) != beforeA {
 				t.Fatal("shared startup relaunched or changed first project", launches)
 			}
-			assertExecutionRejected(t, h, a, b, "/execution", executionBody(id, "task", "start", "g/a", 6), 409, t.Logf)
+			assertExecutionRejected(t, h, a, b, "/execution", executionTasksBody(id, "start", 6, "g/a", "g/b"), 409, t.Logf)
 			if mode != "ready" {
 				selectedConsoleExecution(t, sa)
 			}
@@ -483,6 +598,11 @@ func consoleExecutionFixture(t *testing.T) (string, *store.Store, string, *store
 		return 0, nil, errors.New("unexpected launch")
 	}
 	return a, sa, b, sb, id, c, uiHandlerControl(sa, a, "127.0.0.1:1234", "127.0.0.1:1", signals, c)
+}
+
+func executionTasksBody(id, action string, generation int64, targets ...string) string {
+	data, _ := json.Marshal(map[string]any{"project": id, "scope": "tasks", "action": action, "targets": targets, "expected_generation": generation})
+	return string(data)
 }
 
 func executionBody(id, scope, action, target string, generation int64) string {

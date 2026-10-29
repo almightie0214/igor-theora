@@ -17,6 +17,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[task-lifecycle]] — 상태 전이, 단계, 재진입, 스케줄러와 빈자리 배정(선점 없음)
 - [[engine-process]] — 감독 부모/엔진 자식/UI, wake, Goal 완료 때의 재빌드와 상한 없는 안전 교체 대기, `switch_on_merge`, 설정 판본
 - [[exec-control-selection]] — 실행 제어가 저장된 실행 선택 하나인 이유와 구조, 지워진 계약·mode·긴급종료, DB 판본 호환 규칙, 비교 Goal 시작·종료
+- [[task-batch-execution]] — 상태별 보드 헤더의 일괄 시작·정지가 프로젝트당 `scope:tasks` 한 요청·한 transaction인 구조, Open의 native optimize, 입력 위치 보충·알림 조회의 후보 먼저 고르기
 - [[implementer-commands]] — 구현 명령의 허용 목록·승인 제거, 고정 거부 정책, 무출력 한도(`tools.run_idle_timeout`), 좁힌 환경, 제거된 Task 명령 승인과 남은 비서 승인
 - [[task-git-state]] — 구현 명령 뒤 Task worktree의 HEAD·브랜치·Git 작업 상태 검증, 기록 note, 재진입·이어받기와 이상 tree 보존
 - [[roles-and-agent-loop]] — 일곱 설정 역할과 advisor·cause·designer, 없어진 보고자, 계약 조립, 모델 루프, 캐시 유지
@@ -27,7 +28,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 
 ## 저장과 외부 연결
 
-- [[storage-sqlite]] — 프로젝트 DB와 홈 DB, 표 그룹, `chat_marks` 단일 표식 표(전달 알림 출처 포함), 읽기 전용 연결과 변경 알림
+- [[storage-sqlite]] — 프로젝트 DB와 홈 DB, 표 그룹, `chat_marks` 단일 표식 표(전달 알림 출처 포함), Task 입력 준비 비트 `task_inputs_active`(재시작이 켜지 않음), 읽기 전용 연결과 변경 알림
 - [[push-notifications]] — Telegram을 대신한 기기별 PWA Web Push: 빈 신호 + journal, UI 단일 감시와 기기별 발신, 구독·만료·취소 경계, 서비스 worker, 언어, 확인하지 못한 것
 - [[git-and-publishing]] — Git 실행 보호, 소유 worktree, upstream push 한 길의 게시와 로컬 bare origin 보장, 설계·위키 commit, hosting 판정
 - [[providers-and-accounts]] — provider 종류, 계정 순서와 모델 사슬, 실패·대기, 응답 모델 기록
@@ -46,6 +47,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[console-photo-viewer]] — 보낸·작성 중·전송 기록 사진을 화면 안 dialog로 여는 뷰어, 사진 집합 소유권, 확대·핀치·전체화면, 닫기와 정리 경계
 - [[deps-graph-width]] — deps 그래프의 `width:` 줄(초안 저장·설계 검토 packet·`goal add`), 불필요한 선행을 가리는 계약 기준과 다섯째 검토 질문, `goal update`의 `drop_deps`와 같은 id 초안 등록의 deps 규칙
 - [[design-chat]] — 설계 대화, 초안·리뷰·등록, 대기열·끼어들기·중지, 목록 미리보기, 넘김 대화와 자동 지시(새 넘김 대화 생성 경로 미확인), 비서 이름
+- [[chat-standby]] — 채팅 시작·정지·수거를 관리 Tick과 분리한 채팅 루프(`chatMu`·`chatWake`), Task admission과의 분리, 대화별 실패 대기 `chatWait`, 호스트 Wake 직접 전달, 종료·교체 경계
 - [[screen-terms]] — 사람에게 보이는 글의 역할 이름(화면 역할명)·"대화" 용어 규칙, 활동어 "검토"(설계 검토·Goal 최종 검토), 적용 경계와 원문으로 남는 저장 글, agent `# Language` 용어 줄
 
 ## 지식 체계와 기록

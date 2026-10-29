@@ -15,13 +15,22 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func uiRunState() string {
+	endpoint, err := readExecutionEndpoint()
+	if err != nil {
+		return "stopped"
+	}
+	return fmt.Sprintf("running %d", endpoint.PID)
+}
+
 type consoleExecutionInput struct {
-	Project  string  `json:"project"`
-	Scope    string  `json:"scope"`
-	Action   string  `json:"action"`
-	Target   *string `json:"target"`
-	Expected *int64  `json:"expected_generation"`
-	Enabled  *bool   `json:"enabled,omitempty"`
+	Project  string   `json:"project"`
+	Scope    string   `json:"scope"`
+	Action   string   `json:"action"`
+	Target   *string  `json:"target"`
+	Targets  []string `json:"targets,omitempty"`
+	Expected *int64   `json:"expected_generation"`
+	Enabled  *bool    `json:"enabled,omitempty"`
 }
 
 type consoleExecutionSupportError struct{ text string }
@@ -42,13 +51,27 @@ func consoleExecutionDecode(data []byte) (consoleExecutionInput, error) {
 	if err := decodeConsole(data, &input); err != nil {
 		return input, err
 	}
-	if input.Project == "" || input.Target == nil || input.Expected == nil || *input.Expected < 0 {
-		return input, errors.New("project, target and nonnegative expected_generation are required")
+	if input.Project == "" || input.Expected == nil || *input.Expected < 0 {
+		return input, errors.New("project and nonnegative expected_generation are required")
+	}
+	targets := input.Targets
+	if input.Scope == "tasks" {
+		if input.Target != nil || input.Targets == nil {
+			return input, errors.New("tasks scope requires targets and forbids target")
+		}
+	} else {
+		if input.Target == nil || input.Targets != nil {
+			return input, errors.New("scalar scope requires target and forbids targets")
+		}
+		targets = []string{*input.Target}
+		if input.Scope == "project" && *input.Target == "" {
+			targets = nil
+		}
 	}
 	if err := consoleExecutionAction(input); err != nil {
 		return input, err
 	}
-	_, err := graph.ExecutionScope(nil, nil, input.Scope, *input.Target, false)
+	_, err := graph.ExecutionScope(nil, nil, input.Scope, targets, false)
 	if errors.Is(err, graph.ErrExecutionTargetUnknown) {
 		err = nil // Existence is checked in the destination transaction.
 	}
@@ -81,7 +104,7 @@ func consoleExecutionKeys(data []byte) error {
 		}
 		name := key.(string)
 		switch name {
-		case "project", "scope", "action", "target", "expected_generation", "enabled":
+		case "project", "scope", "action", "target", "targets", "expected_generation", "enabled":
 		default:
 			return fmt.Errorf("unknown execution field %q", name)
 		}
@@ -134,7 +157,14 @@ func (c *consoleControl) executionWrite(w http.ResponseWriter, r *http.Request) 
 }
 
 func (c *consoleControl) execute(ctx context.Context, input consoleExecutionInput) (value consoleRow, code int, err error) {
-	value = consoleRow{"project": input.Project, "scope": input.Scope, "action": input.Action, "target": *input.Target, "accepted": false}
+	value = consoleRow{"project": input.Project, "scope": input.Scope, "action": input.Action, "accepted": false}
+	request := store.ExecutionRequest{Scope: input.Scope, Action: input.Action, Targets: input.Targets, ExpectedGeneration: *input.Expected}
+	if input.Scope == "tasks" {
+		value["targets"] = input.Targets
+	} else {
+		request.Target = *input.Target
+		value["target"] = request.Target
+	}
 	c.mu.Lock() // Selection and startup are one serial flow, including external sources.
 	defer c.mu.Unlock()
 	source, err := consoleProjectSources(c.home).resolve(input.Project)
@@ -151,7 +181,6 @@ func (c *consoleControl) execute(ctx context.Context, input consoleExecutionInpu
 			code = consoleExecutionCode(err)
 		}
 	}()
-	request := store.ExecutionRequest{Scope: input.Scope, Action: input.Action, Target: *input.Target, ExpectedGeneration: *input.Expected}
 	check := request
 	if check.Action == "auto" {
 		check.Action = "stop"

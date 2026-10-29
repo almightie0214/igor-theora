@@ -70,7 +70,7 @@ func newExecutionStore(t *testing.T) (*Store, string) {
 }
 
 func executionCommand(t *testing.T, s *Store, generation int64, scope, action, target string) int64 {
-	got, err := s.SelectExecution(context.Background(), ExecutionRequest{scope, action, target, generation})
+	got, err := s.SelectExecution(context.Background(), ExecutionRequest{Scope: scope, Action: action, Target: target, ExpectedGeneration: generation})
 	if err != nil || got != generation+1 {
 		t.Fatalf("%s %s %s at %d: generation=%d, %v", scope, action, target, generation, got, err)
 	}

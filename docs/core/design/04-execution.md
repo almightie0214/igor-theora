@@ -206,17 +206,17 @@ run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejec
 
 우선순위는 빈자리의 후보 순서만 정한다. 높은 순위 후보가 점유의 touches에 막혀도 빈자리나 touches를 예약하지 않으므로 실행 가능한 독립 후보는 시작할 수 있다. 순위 변경·새 후보·병렬 수 감소는 진행 중인 implement와 gate·review·merge 또는 fix round를 취소하지 않는다. `Startable`의 목록은 슬롯으로 먼저 자르지 않고 빈자리 수와 함께 `startCandidates`에 넘겨 비교 그룹의 취득을 한 곳에서 처리한다.
 
-엔진은 시작 시 한 번, 이후에는 wake를 받아 Tick한다. 주기 tick 타이머는 없다. wake 전달·자기 시각 예약·프로세스 종료·재빌드와 교체의 소유권은 §15를 참고한다. Tick의 순서는 다음과 같다 (`core/engine/scheduler.go`).
+엔진은 reset 뒤 관리 Tick과 채팅 처리 루프를 독립적으로 실행한다. 각 경로는 처음 한 번 처리한 뒤 자기 wake를 기다리며 주기 tick 타이머는 없다. 채팅의 입력·정지·완료 수거는 태스크 캐시·문서 게시·로컬 main 전진·Task ready 계산이나 시작이 끝나기를 기다리지 않는다. wake 전달·자기 시각 예약·프로세스 종료·재빌드와 교체의 소유권은 §15, 채팅 소유권은 §20.3을 참고한다. 관리 Tick의 순서는 다음과 같다 (`core/engine/scheduler.go`).
 
 1. 호스트가 전달한 공유 설정과 판본 읽기. 같은 판본은 엔진별로 재적용하지 않는다.
-2. `e.mu` 아래 최초 reset, designer 중단·Task 중단 처리, 완료 수집. 엔진이 정지 중이면 새 worker를 시작하지 않고 여기서 끝낸다.
-3. 실행 제어를 읽고 Task 캐시 유지 worker를 저장 상태로 맞춘 뒤(§4.3-2), 로컬 main 전진, 설계 발행, 위키 게시, 재빌드·교체 판정, curator 확인을 한다. 같은 Tick에서 시작한 빌드도 curate 시작을 미루며 빌드·교체 대기 중에는 curate 알림만 남긴다. 교체가 결정되면 curator를 확인하지 않고 재시작 reset의 알림으로 남은 쌍을 다시 본다. 교체 대기 중이 아닐 때만 회고 카드 동기화를 시작하며, 대기 중에도 designer와 Task admission은 진행한다.
-4. ready 계산, Goal review 처리·시작. `canStart`가 참이면 designer → retro → check → grade → wiki → Maestro를 확인하고 빈 슬롯만큼 attempt를 시작한다. 교체 대기 중에는 Goal review(`goal-review` Task 배정 포함)와 보조 run을 새로 시작하지 않고 designer와 새 attempt의 prepare→implement, 실제 진입 단계가 implement인 재진입 attempt만 시작한다(§15.4).
+2. `e.mu` 아래 최초 reset, Task 중단 처리와 Task·관리 job 완료 수집. 엔진이 정지 중이면 새 worker를 시작하지 않고 여기서 끝낸다.
+3. 실행 제어를 읽고 Task 캐시 유지 worker를 저장 상태로 맞춘 뒤(§4.3-2), 로컬 main 전진, 설계 발행, 위키 게시, 재빌드·교체 판정, curator 확인을 한다. 같은 Tick에서 시작한 빌드도 curate 시작을 미루며 빌드·교체 대기 중에는 curate 알림만 남긴다. 교체가 결정되면 curator를 확인하지 않고 재시작 reset의 알림으로 남은 쌍을 다시 본다. 교체 대기 중이 아닐 때만 회고 카드 동기화를 시작하며, 대기 중에도 Task admission은 진행한다.
+4. ready 계산, Goal review 처리·시작. `canStart`가 참이면 retro → check → grade → wiki → Maestro를 확인하고 빈 슬롯만큼 attempt를 시작한다. 교체 대기 중에는 Goal review(`goal-review` Task 배정 포함)와 보조 run을 새로 시작하지 않고 새 attempt의 prepare→implement, 실제 진입 단계가 implement인 재진입 attempt만 시작한다(§15.4).
 5. 정상 Tick 종료 시 다음 회고 시각을 예약한다. 저장된 Task 명령 승인 기록은 실행을 시작하지 않는다.
 
-백그라운드 슬롯은 cardSync·retro·check·grade·wiki·maestro·goalReview·curator와 설계 대화별 designer다. 고정 칸은 `backgroundSlots` 한 목록에서 완료 수거·종료 취소와 합류·교체 대기 조회에 공급하며, 설계 턴·curator를 교체에서 기다리지 않는 정책은 별도로 유지한다. Task 슬롯을 쓰지 않으며 역할별 시작 정책은 §12·§20을 따른다. Maestro는 한 번에 하나, stage `maestro`, 대상 Task의 현재 attempt와 그 Task의 n번째 Maestro round를 쓴다.
+관리 백그라운드 슬롯은 cardSync·retro·check·grade·wiki·maestro·goalReview·curator다. 고정 칸은 `backgroundSlots` 한 목록에서 완료 수거·종료 취소와 합류·교체 대기 조회에 공급한다. 설계 대화별 designer는 `chatMu` 아래 별도로 소유하며 종료 시 관리 job과 함께 취소·합류한다. 설계 턴·curator를 교체에서 기다리지 않는 정책은 별도로 유지한다. Task 슬롯을 쓰지 않으며 역할별 시작 정책은 §12·§20을 따른다. Maestro는 한 번에 하나, stage `maestro`, 대상 Task의 현재 attempt와 그 Task의 n번째 Maestro round를 쓴다.
 
-Tick이 `e.mu` 아래 슬롯 생성·수집을 소유한다. `startBackground`는 메타·슬롯을 공개한 뒤 worker를 시작하고 worker는 완료 값을 보내고 wake할 뿐이다. 완료 수집은 attempt → cardSync → retro → check → grade → wiki → maestro → goalReview → curator → 대화별 designer 순이며 첫 오류에서 멈춘다. 완료 값은 한 번 소비한다. poll이 있는 Goal review는 Task 마무리 확인 실패 시 결과를 되돌려 소유권을 유지한다. `waitBackground`는 받은 완료 값을 채널에 돌려놓아 마지막 수집에 남긴다. 대기 상한 30초 초과 오류는 `read job shutdown exceeded 30s`다.
+Tick이 `e.mu` 아래 Task·관리 슬롯 생성·수집을 소유하고 채팅 처리는 `chatMu` 아래 designer 생성·수집을 소유한다. Run 없이 직접 Tick을 호출하면 같은 채팅 처리를 동기 실행한다. `startBackground`는 메타·슬롯을 공개한 뒤 worker를 시작하고 worker는 완료 값을 보내고 wake할 뿐이다. 관리 완료 수집은 attempt → cardSync → retro → check → grade → wiki → maestro → goalReview → curator 순이며 첫 오류에서 멈춘다. designer 완료 수거는 관리 수거와 독립적이며, 그 오류도 Run 종료·마지막 기록의 오류 전달 경계에 연결한다. 완료 값은 한 번 소비한다. poll이 있는 Goal review는 Task 마무리 확인 실패 시 결과를 되돌려 소유권을 유지한다. `waitBackground`는 받은 완료 값을 채널에 돌려놓아 마지막 수집에 남긴다. 대기 상한 30초 초과 오류는 `read job shutdown exceeded 30s`다.
 
 Task 명령은 구현자가 직접 실행하며 별도의 승인 요청이나 승인된 명령의 기동은 없다. 비서의 PC 승인과 착륙 확인의 명령 경계는 별도로 유지한다 (§12·§13).
 
@@ -374,9 +374,10 @@ pass는 구현 attempt·worktree·merge 없이 현재 main head를 merged_commit
 
 일반 Task의 실행 의도는 `Store.SelectExecution`과 같은 선택 쓰기 경계가 저장하고 엔진 admission이 읽는다. 조회·자동 자식 교체만으로 선택 집합을 넓히지 않으며 CLI 등록은 아래 자동시작 규칙을 따른다. 실행 전용 읽기는 일반 Goal·Task 조회와 분리해 지원 여부를 확인한다. 지원하지 않는 읽기 schema는 `ErrExecutionSchemaUnsupported`다. 쓰기 Open은 control 행 하나를 보장한다 (§5). 사람이 켠 냉기동의 선택 초기화와 자동 교체는 §15를 참고한다.
 
-요청은 scope(project/goal/task), action(start/stop/restart), target(프로젝트면 빈 값, 그 밖에 Goal 또는 goal/task), ExpectedGeneration이다. `restart`는 Task 범위만 받으며 Goal·프로젝트 범위는 변경 없이 거부한다. writer transaction을 시작할 때 권한을 얻은 뒤 generation·등록 snapshot을 읽고 범위·선행 closure·선택·Task generation·Goal 최초 요청 순서·프로젝트 종료의 auto OFF와 `restart` 대상의 필요한 `Retry`를 함께 commit한다. stale generation과 전이·기록·generation 쓰기를 포함한 모든 실패는 전부 rollback한다. `CheckExecution`은 같은 snapshot으로 검증만 하며 막힘·선택·기록을 바꾸지 않는다.
+Store 요청은 scope(project/goal/task/tasks), action(start/stop/restart), Target 또는 Targets, ExpectedGeneration이다. project의 Target은 빈 값이고 goal/task는 Goal 또는 goal/task 하나를 받으며 Targets를 받지 않는다. tasks는 비어 있지 않은 goal/task 목록인 Targets만 받고 scalar Target을 받지 않는다. `restart`는 task 범위만 받으며 Goal·프로젝트·목록 범위는 변경 없이 거부한다. 목록은 start/stop만 지원하며 auto는 별도 쓰기다. writer transaction을 시작할 때 권한을 얻은 뒤 generation·등록 snapshot을 읽고 범위·선행 closure·선택·Task generation·Goal 최초 요청 순서·프로젝트 종료의 auto OFF와 `restart` 대상의 필요한 `Retry`를 함께 commit한다. stale generation과 전이·기록·generation 쓰기를 포함한 모든 실패는 전부 rollback한다. `CheckExecution`은 같은 규칙으로 snapshot을 한 번 읽어 검증만 하며 막힘·선택·기록을 바꾸지 않는다.
 
 - start와 Task 범위 restart는 요청 시점 범위의 일반 미완료 Task와 필요한 미완료 선행을 추가한다. stop은 지정 범위만 해제한다. 함께 켰던 선행이나 다른 후행을 자동으로 끄거나 다시 켜지 않는다. 비교·예약 내부 역할은 명시 target·선행 closure에서도 제외하며 done·closed를 되돌리지 않는다.
+- tasks 목록은 전체를 먼저 검증한다. 빈 목록·중복·잘못된 id·미등록·done·closed·비교·예약 대상 하나라도 있으면 프로젝트의 선택·generation·최초 순서·자동시작·pause 이유를 모두 유지한 채 거부한다. 목록 start는 한 실행 snapshot에서 모든 root의 미완료 선행 합집합을 한 traversal로 계산하고 기존 선택 writer로 한 번 저장한다. 목록 stop은 확정 root만 해제하고 프로젝트 stop과 달리 auto를 끄지 않는다. 목록 길이만큼 snapshot이나 전체 closure를 반복하지 않으며, 목록 순서가 실행 순서나 Goal 최초 요청 순서를 새로 만들지 않는다. 각 Task를 따로 저장해 중간 선택이 공개되거나 generation이 충돌하는 일을 막기 위한 경계다.
 - 전체 시작 뒤 개별 종료는 유지한다. 다시 전체 start를 명시하면 그 시점의 개별 종료 대상도 포함하는 새 snapshot이다. 이후 CLI 등록·goal-review 선행 추가는 이미 선택한 snapshot을 넓히지 않는다. 대화 등록은 아래 규칙으로 새 Task와 필요한 선행을 별도로 시작한다.
 - 성공 요청은 generation을 한 번 올려 대상 Task에도 기록한다. stale·동일 generation 재전송·동시 패자는 `ErrExecutionGeneration`과 현재 generation을 받고 아무것도 바꾸지 않는다. 최신 generation으로 자동 재시도하지 않는다. generation·최초 순서가 int64 한계면 `ErrExecutionSequenceFull`로 변경 없이 거부한다.
 - 최초 start·restart로 선택된 Goal에만 최초 요청 순서를 한 번 부여한다. 동시에 새로 선택한 여러 Goal은 Goal seq 순이다. 중복 시작·종료·재시작이나 같은 Goal의 나중 Task는 기존 순서를 유지한다.

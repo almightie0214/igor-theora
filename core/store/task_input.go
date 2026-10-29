@@ -64,11 +64,15 @@ func ensureTaskInputs(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-// First requests contain literal items in either format. Later reference-only
-// deltas cannot establish a new delivery; refresh and compaction are not turns.
-const taskInputRequests = `WITH requests AS (
+// Keep every request of candidate Tasks: filtering by input seq would mistake
+// later deltas for first literal requests. CROSS JOIN keeps JSON behind run lookups.
+const taskInputRequests = `WITH input_tasks AS MATERIALIZED (
+ SELECT DISTINCT goal_id,task_id FROM task_inputs
+ WHERE source_event IS NOT NULL AND (maestro_run IS NULL OR delivered_run IS NULL)
+ ), requests AS (
  SELECT e.seq,r.id,r.goal_id,r.task_id,r.stage,r.status,c.value->>'$.text' AS text
- FROM events e JOIN runs r ON r.id=e.run_id,
+ FROM input_tasks i CROSS JOIN runs r ON r.goal_id=i.goal_id AND r.task_id=i.task_id
+ CROSS JOIN events e ON e.run_id=r.id,
  json_each(COALESCE(e.payload->'$.Items',e.payload->'$.Append','[]')) j,
  json_each(COALESCE(j.value->'$.item',j.value)->'$.content') c
  WHERE e.kind='model_request' AND json_valid(e.payload)

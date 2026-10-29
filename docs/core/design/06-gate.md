@@ -46,15 +46,13 @@ Windows 실행기는 창 표시와 소유자 수명 옵션을 독립적으로 �
 
 1. `go build ./...`
 2. `go vet ./...`
-3. `go run ./cmd/gatetest -timeout=45m {affected}`
-4. `go run ./cmd/structurecheck -root .`
+3. `go run ./cmd/structurecheck -root .`
+4. `go test {affected} -count=1 -timeout=45m`
 5. `go run ./cmd/theora uicheck` (§14.2의 Jev 캡처 판정, Jev·브라우저 불가 시 SKIPPED)
 
 build·vet·structurecheck는 전체를, 테스트만 영향 패키지를 검사한다. 기존 계약을 바꾸는 Task가 해당 테스트도 함께 고친다는 전제로 불필요한 실행을 줄인다. uicheck에는 `{affected}` 자리가 없으므로 변경 경로와 무관하게 매 gate가 돌린다: 콘솔 자산을 바꾸지 않은 Task도 후보 tree의 콘솔을 같은 화면으로 캡처해 판정하므로 선택 기준이 서지 않는다. 비용이 문제로 드러나면 실험 뒤 `affected`에 콘솔 경로 조건을 붙인다. 판정할 수 없는 환경에서는 SKIPPED exit 0이라 키·외부 서비스 상태가 병합을 막지 않는다(§14.2). import 밖 결합은 테스트의 경로 리터럴 매핑에 의존하므로 선택에서 놓친 실패는 그 패키지를 다음에 검사할 때 드러날 수 있다. 전체로 넓히려면 gate의 `{affected}`를 `./...`로 바꾼다.
 
-[cmd/gatetest](../../../cmd/gatetest/main.go)는 선택 패턴을 `go list`로 확장·중복 제거하고, cmd/theora 이외의 선택 패키지를 한 번의 `go test`로 검사한 뒤 성공한 경우에만 선택된 cmd/theora를 별도로 검사한다. 선택하지 않은 패키지는 더하지 않는다. 목록 조회 실패·빈 확장·어느 묶음의 실패도 실패다. 각 테스트 argv는 duration을 문자열로 변환한 `-count=1 -timeout=45m0s`이며 실제 argv·시작·종료·exit와 stdout/stderr를 gate 출력으로 보낸다. 전체 `60m`은 affected 선택·build·vet·두 테스트 묶음·structurecheck·uicheck가 공유하므로 묶음마다 45분을 보장하지 않는다. cmd/theora를 나머지 묶음 뒤로 분리해 동시에 무거운 테스트를 실행하는 범위를 줄인다.
-
-이 도구는 직접 `go test` 명령이 아니므로 아래의 통과 패키지 재사용과 §4의 무관한 Go 실패 자동 재검사는 적용되지 않는다. 실패는 일반 fix round에서 전체 affected를 다시 검사한다. 다른 프로젝트의 직접 `go test` gate는 그 조건대로 동작한다.
+구조 검사를 테스트 앞에 두어 구조 실패를 긴 테스트 뒤에 발견하지 않게 한다. 영향 패키지는 정확히 한 개의 직접 `go test` 명령으로 검사하며 `-count=1`과 패키지 timeout `45m`을 적용한다. affected 선택·build·vet·structurecheck·테스트·uicheck는 전체 `60m`을 공유하므로 각 패키지에 45분을 보장하지 않는다. 직접 검사 정의는 아래의 통과 패키지 재사용과 §4.8의 무관한 Go 실패 자동 재검사 조건을 충족한다. 선택·실패/취소 판정·출력 상한은 일반 gate 실행 경계를 그대로 쓴다.
 
 `gofmt -l`은 위반에도 exit 0이므로 실패 판정으로 쓰지 않는다. 이 저장소의 structurecheck는 `go/format` 결과와 원문이 다르면 hard finding으로 보고한다. root 바로 아래 `.theora`·`.relay`와 검사 root가 아닌 `.git` 항목 보유 디렉터리의 하위는 제외한다. 구조 상한·정책 검사의 정본은 §3이다.
 
@@ -74,7 +72,7 @@ round 메시지·reviewer packet·다음 attempt packet·병합 tree round와 ru
 
 - 명령마다 argv·exit code·stdout/stderr 바이트 수·`read_output "gate-<run>-<n>"` 한 줄을 넣는다. 선택 표지와 기대 exit가 있으면 결과·요약에도 남긴다. 2a 검사 쌍에는 `[base]`·`[candidate]` 표지를 붙인다. 기본 기대는 exit 0이며 exit≠0 기대는 실제 명령의 nonzero exit만 충족한다. 시작 오류·timeout·취소는 기대 충족이 아니다. skipped와 gate 명령 실행 전 오류도 남긴다. `[base]` nonzero는 실패의 종류를 기계 판정하지 않으므로 발췌의 실패 이름·지점이 지적된 회귀인지 로딩·빌드 오류인지는 리뷰어가 판단한다.
 - 실패 명령과 exit≠0을 기대한 명령에는 표시문 포함 최대 16 KiB의 발췌를 붙인다. 직접 `go test`이면 FAIL 블록과 이어진 들여쓴 단언, FAIL 줄, panic부터 두 번째 빈 줄 전까지, 패키지 머리·컴파일 오류·build failed 줄을 원래 순서로 고른다. 표시문 자리를 확보한 뒤 앞부터 줄 단위로 넣고 `[N more lines; read_output "gate-<run>-<n>"]`로 생략을 알린다.
-- 고른 실패 줄이 없거나 다른 명령이면 상한 안의 출력은 전부, 넘으면 UTF-8 경계의 꼬리와 `[first N bytes omitted; read_output "gate-<run>-<n>"]`를 넣는다. gatetest 도구 출력도 이 꼬리 규칙이다. 요약 전체를 64 KiB에서 다시 자르지 않는다. 원문은 캡처 상한이 적용된 events를 `read_output`으로 읽는다.
+- 고른 실패 줄이 없거나 다른 명령이면 상한 안의 출력은 전부, 넘으면 UTF-8 경계의 꼬리와 `[first N bytes omitted; read_output "gate-<run>-<n>"]`를 넣는다. 요약 전체를 64 KiB에서 다시 자르지 않는다. 원문은 캡처 상한이 적용된 events를 `read_output`으로 읽는다.
 
 도는 명령의 진행은 run의 `progress` JSON `{step,steps,command,at,packages,done,failed,next}`에 명령 시작과 새 패키지 결과마다 덮어쓴다. `command`는 argv 앞 세 토큰, `at`은 그 단계 시작 시각이다. `steps`는 affected 선택을 포함한다. 자리 있는 명령의 stdout에서 서로 다른 `ok`/`FAIL`/`?` 패키지 요약 줄만 세며, 출력 캡처 상한 뒤에도 센다(4 KiB 넘는 한 줄은 제외). `packages`는 affected 수이고 `...` 패턴이 있으면 0이다. `next`는 수를 알 때 아직 결과가 없는 첫 affected 인자다. 이는 인자 순서의 결과 줄을 이용한 표시이지 실행 순서나 통과 근거가 아니다. 진행 콜백은 출력 drain을 막지 않고 직렬 전달되며 진행 표시 쓰기 실패는 gate 판정을 바꾸지 않는다. Task log는 result 전체 출력 대신 `affected`만 읽는다. 콘솔 머리 라벨은 §18에서 정한다.
 

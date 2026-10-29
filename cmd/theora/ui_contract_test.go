@@ -19,6 +19,7 @@ func caseUIPostRejectsInvalidForms(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
 	seedTask(t, s)
+	handler := uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t))
 	for _, tc := range []struct{ media, body string }{
 		{"", "task=g/t"}, {"application/json", `{"task":"g/t"}`},
 		{"text/plain", "task=g/t"}, {"multipart/form-data", "task=g/t"},
@@ -30,7 +31,7 @@ func caseUIPostRejectsInvalidForms(t *testing.T) {
 		req := httptest.NewRequest("POST", "http://127.0.0.1:7470/task/retry?task=g/t", strings.NewReader(tc.body))
 		req.Header.Set("Content-Type", tc.media)
 		resp := httptest.NewRecorder()
-		uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t)).ServeHTTP(resp, req)
+		handler.ServeHTTP(resp, req)
 		if resp.Code != 400 || strings.Count(resp.Body.String(), "\n") != 1 {
 			t.Fatalf("invalid form: %d %q", resp.Code, resp.Body.String())
 		}
@@ -97,6 +98,7 @@ func caseUIRejectsForeignOrigin(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
 	seedTask(t, s)
+	handler := uiHandler(s, dir, "127.0.0.1:18321", testWakeAddress(t))
 	for _, origin := range []string{"absent", "http://127.0.0.1:18321", "http://localhost:18321", "http://evil.example:18321", "null", "", "https://localhost:18321", "http://localhost:7470", "http://localhost:18321/"} {
 		t.Run(origin, func(t *testing.T) {
 			req := httptest.NewRequest("POST", "http://localhost:18321/goal/close", strings.NewReader("goal=g&reason=local"))
@@ -105,7 +107,7 @@ func caseUIRejectsForeignOrigin(t *testing.T) {
 				req.Header.Set("Origin", origin)
 			}
 			resp := httptest.NewRecorder()
-			uiHandler(s, dir, "127.0.0.1:18321", testWakeAddress(t)).ServeHTTP(resp, req)
+			handler.ServeHTTP(resp, req)
 			code := 403
 			if origin == "absent" || origin == "http://127.0.0.1:18321" || origin == "http://localhost:18321" {
 				code = 200
@@ -115,7 +117,6 @@ func caseUIRejectsForeignOrigin(t *testing.T) {
 			}
 		})
 	}
-	handler := uiHandler(s, dir, "127.0.0.1:18321", testWakeAddress(t))
 	for _, tc := range []struct {
 		origin string
 		code   int
@@ -137,10 +138,11 @@ func caseUIRejectsForeignOrigin(t *testing.T) {
 func caseUIWriteNeedsPost(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
+	handler := uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t))
 	for _, path := range []string{"/task/answer", "/task/tell", "/task/retry", "/goal/close", "/goal/revert"} {
 		req := httptest.NewRequest("GET", "http://127.0.0.1:7470"+path, nil)
 		resp := httptest.NewRecorder()
-		uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t)).ServeHTTP(resp, req)
+		handler.ServeHTTP(resp, req)
 		if resp.Code != 405 || resp.Header().Get("Allow") != "POST" {
 			t.Fatalf("GET %s: %d %v", path, resp.Code, resp.Header())
 		}
@@ -148,7 +150,7 @@ func caseUIWriteNeedsPost(t *testing.T) {
 	for _, path := range []string{"/status", "/usage", "/nope"} {
 		req := httptest.NewRequest("POST", "http://127.0.0.1:7470"+path, nil)
 		resp := httptest.NewRecorder()
-		uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t)).ServeHTTP(resp, req)
+		handler.ServeHTTP(resp, req)
 		if resp.Code != 405 || resp.Header().Get("Allow") != "GET" {
 			t.Fatalf("POST %s: %d %v", path, resp.Code, resp.Header())
 		}
