@@ -57,12 +57,12 @@ func (c *consoleControl) trayAction(item int, enginePath string) error {
 	}
 	target := consoleTarget{Path: c.home}
 	if item == 1 || enginePath == "/engine/stop" {
-		if _, _, err := c.action(c.ctx, enginePath, []byte("{}"), target); err != nil {
+		if _, _, err := c.processAction(c.ctx, enginePath, []byte("{}"), target); err != nil {
 			return err
 		}
 	}
 	if item == 2 {
-		if _, _, err := c.action(c.ctx, "/ui/stop", []byte("{}"), target); err != nil {
+		if _, _, err := c.processAction(c.ctx, "/ui/stop", []byte("{}"), target); err != nil {
 			return err
 		}
 		select {

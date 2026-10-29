@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -9,35 +10,24 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func uiKnownPath(path string, routes []consoleRoute) bool {
-	return len(routes) != 0 || uiUnroutedPath(path)
-}
-
-func uiUnroutedPath(path string) bool {
-	if consoleWritePath(path) {
-		return true
-	}
-	switch path {
-	case "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close", "/goal/revert":
-		return true
-	}
-	return false
-}
-
 func consoleShellPath(path string) bool {
 	route, ok := consoleRouteFor(path)
 	return ok && route.shell
 }
 
 func consoleReadSite(r *http.Request) bool {
-	route, ok := consoleRouteFor(r.URL.Path)
-	return !ok || route.allowsSite(r)
+	route, ok := r.Context().Value(consoleRouteKey{}).(consoleRoute)
+	return ok && route.allowsSite(r)
 }
 
 func consoleServeRoute(w http.ResponseWriter, r *http.Request, routes []consoleRoute, target consoleTarget, control *consoleControl) bool {
 	for _, route := range routes {
 		if route.method == r.Method {
-			route.read(w, r, target, control)
+			if r.Method == http.MethodPost && !route.owned {
+				consoleProjectWrite(w, r, target, control, route)
+			} else {
+				route.read(w, r, target, control)
+			}
 			return true
 		}
 	}
@@ -45,6 +35,7 @@ func consoleServeRoute(w http.ResponseWriter, r *http.Request, routes []consoleR
 }
 
 func (route consoleRoute) read(w http.ResponseWriter, r *http.Request, target consoleTarget, control *consoleControl) {
+	*r = *r.WithContext(context.WithValue(r.Context(), consoleRouteKey{}, route))
 	if !route.allowsSite(r) && !route.owned {
 		consoleJSON(w, nil, errors.New("forbidden fetch site"), http.StatusForbidden)
 		return

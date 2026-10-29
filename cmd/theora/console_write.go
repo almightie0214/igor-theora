@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -89,16 +88,12 @@ func newConsoleControlAt(ctx context.Context, home, wake string, signals *consol
 	}}
 }
 
-func consoleWritePath(path string) bool {
-	switch path {
-	case "/settings/push/subscribe", "/settings/push/unsubscribe", "/settings/push/test", "/settings/language", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/execution", "/execution/priority", "/compare/add", "/settings/retro", "/settings/cache", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/forward", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/hold", "/design/queue/now", "/design/choice/answer", "/design/choice/close", "/run/goal", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/judge/settings", "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/project/folder", "/goal/add", "/quota/refresh", "/engine/start", "/engine/wake", "/engine/stop", "/ui/restart", "/ui/stop", "/inbox/dismiss":
-		return true
+func consoleBody(r *http.Request) ([]byte, error) {
+	route, ok := r.Context().Value(consoleRouteKey{}).(consoleRoute)
+	if !ok {
+		return nil, errors.New("missing route body contract")
 	}
-	return false
-}
-
-func consoleBody(r *http.Request, limit int64) ([]byte, error) {
-	return (consoleRouteBody{media: "application/json", limit: limit}).read(r)
+	return route.body.read(r)
 }
 
 func (body consoleRouteBody) read(r *http.Request) ([]byte, error) {
@@ -137,128 +132,16 @@ func decodeConsole(data []byte, value any) error {
 	return nil
 }
 
-func consoleWriteFetch(path string) bool {
-	switch path {
-	case "/mcp/add", "/mcp/delete", "/compare/add", "/run/goal", "/retro/run", "/project/prefix", "/project/folder":
-		return true
-	}
-	return strings.HasPrefix(path, "/settings/") || strings.HasPrefix(path, "/design/")
-}
-
-func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, target consoleTarget) {
-	if r.URL.Path == "/execution" {
-		c.executionWrite(w, r)
-		return
-	}
-	if r.URL.Path == "/execution/priority" {
-		c.priorityWrite(w, r)
-		return
-	}
-	if consoleWriteFetch(r.URL.Path) {
-		site := r.Header.Get("Sec-Fetch-Site")
-		if site != "" && site != "same-origin" && site != "none" {
-			uiRequestError(w, r, "forbidden fetch site", http.StatusForbidden)
-			return
-		}
-	}
-	if strings.HasPrefix(r.URL.Path, "/settings/push/") {
-		c.pushWrite(w, r)
-		return
-	}
-	limit := int64(64 * 1024)
-	switch r.URL.Path {
-	case "/design/send", "/design/queue/edit", "/design/choice/answer", "/inbox/dismiss":
-		limit = 16 * 1024 * 1024
-	case "/settings/assistant/avatar":
-		limit = 1024 * 1024
-	}
-	body := consoleRouteBody{media: "application/json", limit: limit}
-	if r.URL.Path == "/settings/assistant/avatar" {
-		body.media = "raw"
-	}
-	c.jsonWrite(w, r, target, body, (*consoleControl).action)
-}
-
-func (c *consoleControl) jsonWrite(w http.ResponseWriter, r *http.Request, target consoleTarget, body consoleRouteBody, action consoleRouteAction) {
+func (c *consoleControl) jsonWrite(w http.ResponseWriter, r *http.Request, target consoleTarget, body consoleRouteBody, action consoleRouteAction) consoleRow {
 	data, err := body.read(r)
 	if err != nil {
 		consoleJSON(w, nil, err, 400)
-		return
+		return nil
 	}
 	value, code, err := action(c, r.Context(), r.URL.Path, data, target)
 	consoleJSON(w, value, err, code)
 	if err != nil {
-		return
+		return nil
 	}
-	if r.URL.Path == "/ui/stop" || r.URL.Path == "/ui/restart" {
-		_ = http.NewResponseController(w).Flush()
-		next, _ := value["next"].(string)
-		select {
-		case c.exit <- next:
-		default:
-		}
-	}
-}
-
-func (c *consoleControl) action(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
-	switch path {
-	case "/settings/language":
-		return c.language(data, target)
-	case "/inbox/dismiss":
-		return c.inboxDismiss(data, target)
-	case "/retro/run":
-		return c.retroRun(ctx, data, target)
-	case "/run/goal":
-		return c.goalStop(ctx, data, target)
-	case "/project/add", "/project/remove", "/project/rename", "/project/prefix", "/project/path", "/project/folder", "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/models/measure", "/settings/limits", "/settings/cache", "/settings/retro", "/judge/settings":
-		return c.configuration(ctx, path, data, target)
-	case "/design/decide", "/design/undo", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/forward", "/design/register", "/design/stop", "/design/read", "/design/queue/edit", "/design/queue/cancel", "/design/queue/hold", "/design/queue/now", "/design/choice/answer", "/design/choice/close":
-		return c.designAction(ctx, path, data, target)
-	case "/goal/add", "/compare/add":
-		return c.addConsoleGoal(ctx, path, data, target)
-	case "/provider/connect", "/provider/portal", "/provider/disconnect", "/provider/order", "/provider/key":
-		return c.provider(ctx, path, data, target)
-	case "/provider/credits":
-		return c.credits(data, target)
-	case "/judge/key":
-		return c.judgeKey(ctx, data)
-	case "/judge/delete", "/judge/enabled":
-		return c.judgeSet(path, data)
-	}
-	return c.processAction(ctx, path, data, target)
-}
-
-func (c *consoleControl) configuration(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
-	switch path {
-	case "/project/add":
-		return c.addProject(ctx, data)
-	case "/project/remove":
-		return c.removeProject(ctx, data)
-	case "/project/rename":
-		return c.renameProject(data)
-	case "/project/prefix":
-		return c.prefixProject(data)
-	case "/project/path":
-		return c.moveProject(ctx, data)
-	case "/project/folder":
-		return projectFolderCreate(data)
-	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule":
-		return c.assistantSettings(ctx, path, data, target)
-	case "/mcp/add", "/mcp/delete":
-		return c.mcpSet(path, data)
-	case "/settings/roles":
-		return c.roles(ctx, data, target)
-	case "/settings/models":
-		return c.shownModels(data)
-	case "/settings/models/measure":
-		return c.measureModel(ctx, data)
-	case "/settings/cache":
-		return c.cacheMinutes(data, target)
-	case "/settings/retro":
-		return c.retroSettings(data, target)
-	case "/judge/settings":
-		return c.judgeSave(data, target)
-	default:
-		return c.limits(data, target)
-	}
+	return value
 }

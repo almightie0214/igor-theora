@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -363,47 +362,142 @@ func checkRouteUsage(t *testing.T) {
 			}
 		}
 	}
-	// These writes have not moved into the read catalog.
-	r := httptest.NewRequest("POST", "http://localhost:1234/goal/close", strings.NewReader("goal=g&reason=closed"))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	out := httptest.NewRecorder()
-	h.ServeHTTP(out, r)
-	task, err := s.Task(context.Background(), graph.TaskRef{GoalID: "g", ID: "t"})
-	designOK(t, err)
-	if out.Code != 200 || !strings.HasPrefix(task.BlockedReason, "closed: ") {
-		t.Fatal("unconverted form write changed", out.Code, out.Body, task)
-	}
 }
 
 func checkRouteWritePolicies(t *testing.T) {
-	routes := consoleWriteRoutes()
-	designOK(t, consoleCheckRoutes(consoleJoinRoutes(consoleRoutes(), routes)))
-	if len(routes) != 69 {
-		t.Fatalf("POST declarations: %d", len(routes))
+	home := projectHome(t)
+	a, sa := projectStore(t)
+	b, sb := projectStore(t)
+	seedTask(t, sb)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
+	foreign := consoleProjectSources(a).Sources[1].ID
+	writeTestFile(t, settingsPath(), `{"cache":{"chat_minutes":8}}`)
+	designOK(t, consoleInboxWrite(a, []string{"local"}))
+	designOK(t, consoleInboxWrite(b, []string{"prior"}))
+	signals := newConsoleSignals(contractContext(t))
+	c := newConsoleControl(contractContext(t), a, "", signals)
+	wakes, calls := 0, []int{0, 0}
+	c.wakeEngine = func(project, _ string) {
+		wakes++
+		if project != a {
+			t.Errorf("shared settings woke %s, want %s", project, a)
+		}
 	}
-	for _, route := range routes {
-		wantFetch := consoleWriteFetch(route.path) || route.path == "/execution" || route.path == "/execution/priority"
-		if route.method != http.MethodPost || route.fetchSite != wantFetch || route.target != consoleTargetPath(route.path) || route.noProject != (route.path == "/engine/start" || route.path == "/engine/stop") {
-			t.Fatalf("policy mismatch: %+v", route)
+	features := []consoleRoute{consoleCacheWriteRoutes()[0], consoleInboxWriteRoutes()[0]}
+	var opened *store.Store
+	for i := range features {
+		serve := features[i].serve
+		features[i].path = []string{"/contract/cache", "/contract/dismiss"}[i]
+		features[i].serve = func(w http.ResponseWriter, r *http.Request, target consoleTarget, c *consoleControl) {
+			calls[i]++
+			if i == 1 {
+				opened = target.Store
+			}
+			serve(w, r, target, c)
+		}
+	}
+	h := uiHandlerRoutes(sa, a, "127.0.0.1:1234", "", signals, c, consoleJoinRoutes(consoleRoutes(), features))
+	out := consolePost(h, features[0].path, `{"chat_minutes":7,"chat_minutes":12,"chat_minutes":null}`)
+	var saved struct {
+		Cache struct {
+			ChatMinutes int `json:"chat_minutes"`
+		}
+	}
+	designOK(t, json.Unmarshal([]byte(readFileString(t, settingsPath())), &saved))
+	if out.Code != 200 || out.Body.String() != "{\"chat_minutes\":12}\n" || wakes != 1 || calls[0] != 1 || saved.Cache.ChatMinutes != 12 {
+		t.Fatal("shared JSON declaration", out.Code, out.Body, wakes, calls, saved)
+	}
+	out = consolePost(h, features[1].path+"?project="+foreign, `{"keys":null,"keys":["foreign"]}`)
+	keys, err := consoleInboxRead(b)
+	designOK(t, err)
+	local, err := consoleInboxRead(a)
+	designOK(t, err)
+	if out.Code != 200 || !reflect.DeepEqual(keys, []string{"prior", "foreign"}) || !reflect.DeepEqual(local, []string{"local"}) || calls[1] != 1 {
+		t.Fatal("project JSON declaration", out.Code, out.Body, keys, local, calls)
+	}
+	if opened == nil || opened == sa || opened == sb {
+		t.Fatal("foreign source did not own its Store")
+	}
+	if _, err := opened.Task(contractContext(t), graph.TaskRef{GoalID: "g", ID: "t"}); err == nil {
+		t.Fatal("write source Store remained open after the HTTP response")
+	}
+	checkRouteWriteGuards(t, h, a, b, foreign, &wakes)
+	t.Run("unregistered writes", func(t *testing.T) {
+		product := uiHandler(sa, a, "127.0.0.1:1234", "")
+		for _, route := range features {
+			if out := consoleGetRequest(product, route.path); out.Code != 404 {
+				t.Fatal("test route entered the product catalog", out.Code)
+			}
+			if out := consolePost(product, route.path, `{}`); out.Code != 405 || out.Header().Get("Allow") != "GET" {
+				t.Fatal("unknown POST changed", out.Code, out.Header())
+			}
+		}
+	})
+}
+
+func checkRouteWriteGuards(t *testing.T, h http.Handler, a, b, foreign string, wakes *int) {
+	files := []string{settingsPath(), consoleInboxPath(a), consoleInboxPath(b)}
+	before := []string{readFileString(t, files[0]), readFileString(t, files[1]), readFileString(t, files[2])}
+	observers, _ := routeVersions(t, a, b)
+	var tasks [][]graph.Task
+	for _, observer := range observers {
+		rows, err := observer.Tasks(contractContext(t), "")
+		designOK(t, err)
+		tasks = append(tasks, rows)
+	}
+	for _, tc := range []struct {
+		path, method, host, header, value, body, message, allow string
+		code                                                    int
+	}{
+		{"/contract/cache", "POST", "foreign.test", "Origin", "https://foreign.test", `{"chat_minutes":20}`, "forbidden host", "", 403},
+		{"/contract/cache", "POST", "", "Tailscale-Funnel-Request", "1", `{"chat_minutes":20}`, "forbidden host", "", 403},
+		{"/contract/cache?project=unknown", "POST", "", "Origin", "https://foreign.test", `{"chat_minutes":20}`, "forbidden origin", "", 403},
+		{"/contract/cache?project=unknown", "PUT", "", "", "", `{"chat_minutes":20}`, "POST only", "POST", 405},
+		{"/contract/cache", "GET", "", "", "", `{"chat_minutes":20}`, "POST only", "POST", 405},
+		{"/contract/cache", "POST", "", "Sec-Fetch-Site", "cross-site", `{"chat_minutes":20}`, "forbidden fetch site", "", 403},
+		{"/contract/cache?project=" + foreign, "POST", "", "", "", `{"chat_minutes":20}`, "not a write target", "", 400},
+		{"/contract/dismiss?project=" + foreign + "&project=" + foreign, "POST", "", "", "", `{"keys":["changed"]}`, "project must occur once", "", 400},
+		{"/contract/dismiss?project=unknown", "POST", "", "", "", `{"keys":["changed"]}`, "", "", 400},
+		{"/contract/dismiss?project=%ZZ", "POST", "", "", "", `{"keys":["changed"]}`, "", "", 400},
+		{"/contract/dismiss?project=" + foreign + "&extra=1", "POST", "", "", "", `{"keys":["changed"]}`, "unexpected write query parameter", "", 400},
+		{"/contract/cache", "POST", "", "", "", strings.Repeat(" ", 64*1024) + `{"chat_minutes":20}`, "exceeds", "", 400},
+		{"/contract/cache", "POST", "", "", "", `{"chat_minutes":0}`, "chat_minutes", "", 400},
+		{"/contract/dismiss?project=" + foreign, "POST", "", "", "", `{"keys":[]}`, "keys required", "", 400},
+		{"/contract/dismiss?project=" + foreign, "POST", "", "", "", `{"keys":["changed"],"extra":1}`, "unknown field", "", 400},
+	} {
+		r := httptest.NewRequest(tc.method, "http://localhost:1234"+tc.path, strings.NewReader(tc.body))
+		r.Header.Set("Content-Type", "application/json")
+		if tc.host != "" {
+			r.Host = tc.host
+		}
+		if tc.header != "" {
+			r.Header.Set(tc.header, tc.value)
+		}
+		out := httptest.NewRecorder()
+		h.ServeHTTP(out, r)
+		if out.Code != tc.code || !strings.Contains(out.Body.String(), tc.message) || out.Header().Get("Allow") != tc.allow || !strings.HasPrefix(out.Header().Get("Content-Type"), "application/json") {
+			t.Fatalf("%+v: %d %s %v", tc, out.Code, out.Body, out.Header())
+		}
+		for i, path := range files {
+			if readFileString(t, path) != before[i] || *wakes != 1 {
+				t.Fatal("rejected POST changed saved state", tc.path, path, *wakes)
+			}
+		}
+		for i, observer := range observers {
+			rows, err := observer.Tasks(contractContext(t), "")
+			designOK(t, err)
+			if !reflect.DeepEqual(rows, tasks[i]) {
+				t.Fatal("rejected POST changed project tasks", tc.path, i, rows, tasks[i])
+			}
 		}
 	}
 }
 
-func declaredWrite(t *testing.T, path string) consoleRoute {
-	routes, err := consoleSelectRoutes(consoleWriteRoutes(), path)
-	designOK(t, err)
-	if len(routes) != 1 {
-		t.Fatalf("write %s has %d owners", path, len(routes))
-	}
-	return routes[0]
-}
-
 func runDeclaredWrite(t *testing.T, c *consoleControl, target consoleTarget, path, media, body string) *httptest.ResponseRecorder {
-	route := declaredWrite(t, path)
 	r := httptest.NewRequest("POST", "http://localhost:1234"+path, strings.NewReader(body))
 	r.Header.Set("Content-Type", media)
 	out := httptest.NewRecorder()
-	route.read(out, r, target, c)
+	uiHandlerRoutes(target.Store, target.Path, "127.0.0.1:1234", target.Wake, c.signals, c, consoleRoutes()).ServeHTTP(out, r)
 	return out
 }
 
@@ -449,10 +543,12 @@ func checkRoutePreparedJSON(t *testing.T) {
 		t.Fatal(out.Code, out.Body, turns, wakes)
 	}
 	out = runDeclaredWrite(t, c, target, "/design/send", "application/json", strings.Repeat(" ", 16*1024*1024)+`{}`)
-	if out.Code != 400 || !strings.Contains(out.Body.String(), "exceeds") || wakes != 1 {
-		t.Fatal(out.Code, out.Body, wakes)
+	_, after, err := s.DesignChat(contractContext(t), ids.Chat)
+	designOK(t, err)
+	if out.Code != 400 || !strings.Contains(out.Body.String(), "exceeds") || wakes != 1 || !reflect.DeepEqual(after, turns) {
+		t.Fatal(out.Code, out.Body, wakes, after)
 	}
-	// The serving entry still uses the original POST flow, with the same extracted executor.
+	// A queued follow-up must reach the same chat through the public POST entry.
 	out = consolePost(h, "/design/send", fmt.Sprintf(`{"chat":%d,"text":"second","mode":"queue","request_id":"original-entry"}`, ids.Chat))
 	_, turns, err = s.DesignChat(contractContext(t), ids.Chat)
 	designOK(t, err)
@@ -496,12 +592,11 @@ func checkRouteWriteBodies(t *testing.T) {
 	if out.Code != 400 || !strings.Contains(out.Body.String(), "duplicate execution field") || before != afterControl {
 		t.Fatal(out.Code, out.Body, before, afterControl)
 	}
-	route := declaredWrite(t, "/settings/push/subscribe")
 	r := httptest.NewRequest("POST", "https://pc.tailnet.ts.net/settings/push/subscribe", strings.NewReader(`{"endpoint":"https://fcm.googleapis.com/push"}`))
 	r.Header.Set("Origin", "http://localhost:1234")
 	r.Header.Set("Sec-Fetch-Site", "cross-site")
 	out = httptest.NewRecorder()
-	route.read(out, r, target, c)
+	uiHandlerRoutes(s, project, "127.0.0.1:1234", "", c.signals, c, consoleRoutes()).ServeHTTP(out, r)
 	var row map[string]any
 	designOK(t, json.Unmarshal(out.Body.Bytes(), &row))
 	if out.Code != 403 || row["error"] != "허용되지 않은 출처입니다" || c.push != nil {
