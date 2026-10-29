@@ -19,6 +19,34 @@
 .usage-quota-row>strong{font-weight:500;white-space:nowrap}
 .usage-quota-row>.error-text{grid-column:1/-1;margin:0;overflow-wrap:anywhere}
 .usage-quota-row>.usage-read[open]{grid-column:1/-1}
+.usage-chart-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:var(--sp-6)}
+.usage-chart-column{display:flex;flex-direction:column;gap:var(--sp-6);min-width:0}
+.usage-chart-scroll{overflow-x:auto}
+.usage-chart{display:block;width:100%;min-width:640px;font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
+.usage-chart-legend{display:flex;gap:var(--sp-3);overflow-x:auto;margin-block:var(--sp-2)}
+.usage-chart-legend>span{display:flex;align-items:center;gap:var(--sp-1);white-space:nowrap;color:var(--text-sub);font-size:var(--fs-sm)}
+.usage-chart-legend svg{width:16px;height:16px;flex:none}
+.usage-chart text{fill:var(--text-sub)}
+.usage-chart :is(path,rect,circle){vector-effect:non-scaling-stroke}
+.usage-axis,.usage-quota-line{fill:none;stroke:var(--p-graph-edge-line)}
+.usage-quota-line{stroke-width:2}
+.usage-uncached,.usage-output,.usage-reuse-point{fill:none;stroke:var(--p-graph-edge-line);stroke-width:2}
+.usage-cached,.usage-marker,.usage-hit{fill:var(--p-graph-node-text)}
+.usage-unknown{fill:none;stroke:var(--p-graph-edge-line);stroke-dasharray:3 2}
+.usage-output{stroke-dasharray:2 2}
+.usage-chart [data-usage-pick]{cursor:pointer}
+.usage-chart [aria-pressed=true] :is(rect,circle){stroke:var(--p-graph-selected-line);stroke-width:3;fill:var(--p-graph-selected-bg)}
+.usage-chart [data-usage-pick]:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
+.usage-chart-tools{display:flex;align-items:center;gap:var(--sp-1);overflow-x:auto}
+.usage-chart-reads summary{cursor:pointer;min-height:28px}
+.usage-chart-reads ul,.usage-excluded{list-style:none;margin:0;padding:0;max-height:240px;overflow:auto}
+.usage-chart-reads button,.usage-excluded button{width:100%;height:auto;min-height:28px;text-align:start;white-space:normal;overflow-wrap:anywhere}
+.usage-chart-reads [aria-pressed=true]{background:var(--p-graph-selected-bg);outline:1px solid var(--p-graph-selected-line);outline-offset:-1px}
+.usage-selection{margin-top:var(--sp-4);overflow-wrap:anywhere}
+.usage-selection p{margin-block:var(--sp-2)}
+@media (hover:none),(pointer:coarse){
+ .usage-chart-reads summary,.usage-chart-reads button,.usage-excluded button,.usage-chart-tools button{min-height:44px;min-width:44px}
+}
 .usage-errors{margin-block:var(--sp-3)}
 .usage-errors>p{display:flex;align-items:center;gap:var(--sp-2)}
 .usage-errors svg{color:var(--p-callout-error-icon)}

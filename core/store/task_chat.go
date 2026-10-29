@@ -3,15 +3,104 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 var ErrTaskChatUnfinished = errors.New("task chat belongs to an unfinished task")
+
+// FinishTaskAdvisor commits the canonical result and question display together.
+func (s *Store) FinishTaskAdvisor(ctx context.Context, id int64, status string, fail graph.Failure, result string, usage Usage, at time.Time, model, mode, display string) (question, chat int64, err error) {
+	if err = checkRunFinish(status, fail, usage); err != nil {
+		return 0, 0, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer rollback(tx, &err)
+	run, err := scanRun(tx.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE id=?", id))
+	if err != nil {
+		return 0, 0, err
+	}
+	value, err := taskQuestionResult(run, status, fail, result)
+	if err != nil {
+		return 0, 0, err
+	}
+	if err = finishAdvisor(ctx, tx, run, status, fail, result, usage, at); err != nil {
+		return 0, 0, err
+	}
+	if value.Verdict == "human" {
+		question, chat, err = taskAdvisorDisplay(ctx, tx, run, model, mode, display, at)
+		if err != nil {
+			return 0, 0, err
+		}
+	}
+	return question, chat, tx.Commit()
+}
+
+func taskQuestionResult(run Run, status string, fail graph.Failure, result string) (value advisorValue, err error) {
+	if run.Status != "running" && (run.Status != status || run.Failure != fail || run.Result != result) {
+		return value, errors.New("advisor result already finalized with different content")
+	}
+	if status == "succeeded" {
+		if err = json.Unmarshal([]byte(result), &value); err != nil {
+			return value, err
+		}
+	}
+	if run.Status == "running" && value.Verdict == "human" {
+		err = value.checkTaskQuestion()
+	}
+	return value, err
+}
+
+func taskQuestionExecution(ctx context.Context, tx *sql.Tx, parent int64) error {
+	var id int64
+	err := tx.QueryRowContext(ctx, humanExecutionSQL(runTaskSQL("?1"))+`SELECT e.id FROM execution_runs e JOIN tasks t
+	 ON t.goal_id=e.goal_id AND t.id=e.task_id WHERE e.id=?1 AND e.stage='implement' AND t.status='running'
+	 AND EXISTS(SELECT 1 FROM execution_runs active WHERE active.goal_id=e.goal_id AND active.task_id=e.task_id AND active.stage='implement' AND active.status='running' AND active.parent_run IS NULL)
+	 AND EXISTS(SELECT 1 FROM run_control WHERE id=1 AND task_inputs_active=1)`, parent).Scan(&id)
+	if err != nil {
+		return fmt.Errorf("task question requires its current active implement execution: %w", err)
+	}
+	return nil
+}
+
+func taskAdvisorDisplay(ctx context.Context, tx *sql.Tx, run Run, model, mode, display string, at time.Time) (int64, int64, error) {
+	var ref graph.TaskRef
+	if err := tx.QueryRowContext(ctx, runTaskSQL("?1"), run.ParentRun).Scan(&ref.GoalID, &ref.ID); err != nil {
+		return 0, 0, err
+	}
+	var question int64
+	if err := tx.QueryRowContext(ctx, `SELECT seq FROM events WHERE run_id=? AND kind='note' AND json_type(payload,'$.human_question')='object' ORDER BY seq LIMIT 1`, run.ID).Scan(&question); err != nil {
+		return 0, 0, err
+	}
+	chat, _, err := completeTaskQuestion(ctx, tx, ref, question, model, mode, display, at)
+	if chat == 0 || err != nil {
+		return 0, 0, err
+	}
+	return question, chat, nil
+}
+
+func (value advisorValue) checkTaskQuestion() error {
+	switch value.Category {
+	case "login", "account", "outcome":
+	default:
+		return errors.New("human question requires login, account or outcome category")
+	}
+	for _, text := range []string{value.Need, value.Reason, value.Recommendation} {
+		if !utf8.ValidString(text) || strings.TrimSpace(text) == "" || strings.ContainsAny(text, "\r\n\x00") {
+			return errors.New("human question fields must be nonempty UTF-8 single lines")
+		}
+	}
+	return nil
+}
 
 const taskQuestionSourceSQL = `SELECT q.at,t.seq FROM human_questions q JOIN tasks t ON t.goal_id=q.goal_id AND t.id=q.task_id WHERE q.seq=?3 AND t.status<>'done' AND NOT (t.status='blocked' AND substr(COALESCE(t.blocked_reason,''),1,8)='closed: ')`
 
@@ -28,6 +117,32 @@ func (s *Store) PutTaskQuestion(ctx context.Context, ref graph.TaskRef, question
 		return 0, 0, err
 	}
 	return chat, turn, tx.Commit()
+}
+
+// CompleteTaskQuestion omits an unshown question that is no longer current.
+// Its writer lock keeps a concurrent answer or new execution from reviving the question.
+func (s *Store) CompleteTaskQuestion(ctx context.Context, ref graph.TaskRef, question int64, model, mode, body string, at time.Time) (chat, turn int64, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer rollback(tx, &err)
+	chat, turn, err = completeTaskQuestion(ctx, tx, ref, question, model, mode, body, at)
+	if err != nil {
+		return 0, 0, err
+	}
+	return chat, turn, tx.Commit()
+}
+
+func completeTaskQuestion(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, question int64, model, mode, body string, at time.Time) (int64, int64, error) {
+	var current, shown bool
+	if err := tx.QueryRowContext(ctx, humanQuestionsSQL(humanTaskSQL)+`SELECT EXISTS(`+taskQuestionSourceSQL+`),EXISTS(SELECT 1 FROM design_turns WHERE task_question_seq=?3)`, ref.GoalID, ref.ID, question).Scan(&current, &shown); err != nil {
+		return 0, 0, err
+	}
+	if !current && !shown {
+		return 0, 0, nil
+	}
+	return putTaskQuestion(ctx, tx, ref, question, model, mode, body, at)
 }
 
 func putTaskQuestion(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, question int64, model, mode, body string, at time.Time) (chat, turn int64, err error) {

@@ -11,6 +11,7 @@ func (e *Engine) advisorSpec(ctx context.Context, a *attemptState, id int64, req
 	child := *a
 	child.runID, child.stage = id, "advisor"
 	spec := e.roleSpec(ctx, &child, "advisor", s)
+	request.TaskNumber = int64(a.task.Seq)
 	spec.AdviceRequest = &request
 	spec.Packet = advisorPacket(a, request)
 	spec.CheckSubmit, spec.OutputDir = nil, ""
