@@ -25,6 +25,18 @@ var consoleAppManifest = fmt.Sprintf(`{
   "icons": [%s]
 }`, consoleAppManifestIcons())
 
+func consoleManifestRoutes() []consoleRoute {
+	return []consoleRoute{
+		{path: "/manifest.webmanifest", method: http.MethodGet, serve: consoleManifestRead},
+		{path: "/push-worker.js", method: http.MethodGet, serve: consoleManifestRead},
+		{match: func(path string) bool { return consoleAppIconSize(path) != 0 }, method: http.MethodGet, serve: consoleManifestRead},
+	}
+}
+
+func consoleManifestRead(w http.ResponseWriter, r *http.Request, _ consoleTarget, _ *consoleControl) {
+	consoleAppAsset(w, r)
+}
+
 func consoleAppManifestIcons() string {
 	var icons []string
 	for _, size := range appIconSizes {

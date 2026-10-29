@@ -21,6 +21,7 @@ func TestHumanQuestionInput(t *testing.T) {
 	t.Run("input failure leaves question open", checkHumanQuestionFailure)
 	t.Run("execution boundary", checkHumanQuestionExecution)
 	t.Run("execution continuity", checkHumanQuestionExecutionContinuity)
+	t.Run("Task candidates before unrelated history", checkHumanQuestionScope)
 }
 
 func humanQuestionTask(t *testing.T, s *Store) (graph.TaskRef, int64, int64) {
@@ -132,7 +133,8 @@ func checkHumanQuestionWriters(t *testing.T) {
 	ref, run, first := humanQuestionTask(t, s)
 	second := taskWaitQuestion(t, s, run, time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC))
 	humanQuestionActive(t, s)
-	const previous = `DROP TRIGGER task_inputs_add;
+	const previous = `DROP INDEX runs_parent;
+ DROP TRIGGER task_inputs_add;
  CREATE TRIGGER task_inputs_add AFTER INSERT ON events
  WHEN NEW.kind='note' AND CASE WHEN json_valid(NEW.payload) THEN json_type(NEW.payload,'$.operator_message') END='object' BEGIN
  INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_event,source_run)
@@ -146,7 +148,11 @@ func checkHumanQuestionWriters(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer opened.Close()
-	inputEvent(t, writer, run, "open writer")
+	inputCount(t, opened.db, `SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='runs_parent'`, 1)
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	lane := advisorSourceLane(t, s, run, at)
+	nested := advisorSourceLane(t, s, lane, at)
+	inputEvent(t, writer, nested, "open writer")
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -156,8 +162,8 @@ func checkHumanQuestionWriters(t *testing.T) {
 	}
 	defer writer.Close()
 	inputEvent(t, writer, run, "reopened writer")
-	for _, seq := range []int64{first, second} {
-		inputCount(t, s.db, fmt.Sprintf(`SELECT COUNT(*) FROM task_inputs WHERE kind='human_answer' AND source_question=%d AND source_run=%d AND source_event IS NOT NULL`, seq, run), 1)
+	for _, row := range [][2]int64{{first, nested}, {second, run}} {
+		inputCount(t, s.db, fmt.Sprintf(`SELECT COUNT(*) FROM task_inputs WHERE goal_id='g' AND task_id='a' AND kind='human_answer' AND source_question=%d AND source_run=%d AND source_event IS NOT NULL`, row[0], row[1]), 1)
 	}
 	if questions, err := opened.HumanQuestions(context.Background(), ref); err != nil || len(questions) != 0 {
 		t.Fatal(questions, err)
@@ -198,9 +204,14 @@ func checkHumanQuestionState(t *testing.T, state string) {
 }
 
 func checkHumanQuestionFailure(t *testing.T) {
-	s := newStore(t)
+	s, path := newExecutionStore(t)
 	ref, _, seq := humanQuestionTask(t, s)
 	humanQuestionActive(t, s)
+	reader, err := OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
 	if _, err := s.db.Exec(`CREATE TRIGGER reject_answer BEFORE INSERT ON task_inputs WHEN NEW.kind='human_answer' BEGIN SELECT RAISE(ABORT,'answer failed'); END`); err != nil {
 		t.Fatal(err)
 	}
@@ -209,11 +220,11 @@ func checkHumanQuestionFailure(t *testing.T) {
 	if err := s.Tell(ctx, ref, "answer", "human"); err == nil {
 		t.Fatal("accepted failed input insert")
 	}
-	if goalUpdateSnapshot(t, s) != before {
+	if goalUpdateSnapshot(t, s) != before || goalUpdateSnapshot(t, reader) != before {
 		t.Fatal("input failure left source event or task mutation")
 	}
 	inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs`, 0)
-	if got, err := s.HumanQuestions(ctx, ref); err != nil || len(got) != 1 || got[0].Seq != seq {
+	if got, err := reader.HumanQuestions(ctx, ref); err != nil || len(got) != 1 || got[0].Seq != seq {
 		t.Fatal(got, err)
 	}
 	if _, err := s.db.Exec(`DROP TRIGGER reject_answer`); err != nil {

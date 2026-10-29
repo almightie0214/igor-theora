@@ -15,7 +15,7 @@ description: core/store의 SQLite 구성, 표 그룹, 단일 writer 규칙, 읽�
 
 - 연결마다 `journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`, 연결 수는 하나(`SetMaxOpenConns(1)`)다. 쓰기 연결은 `_txlock=immediate`라 transaction을 시작할 때 writer 잠금을 잡는다. 읽다가 쓰기로 넘어갈 때 다른 프로세스가 끼어들어 실패하는 일을 없애기 위해서다.
 - 쓰는 경로가 없는 읽기 함수는 `ReadOnly` transaction이라 다른 쓰기 중에도 기다리지 않는다. 쓰기 Store의 조회도 그 연결을 쥐므로 events를 행마다 다시 훑는 상관 조회는 두지 않는다.
-- 시각은 RFC3339 UTC 문자열이다. `Open`은 schema를 멱등 적용하고 마지막에 `ANALYZE`를 실행하며, schema_version이 바뀌면 같은 연결에서 통계를 갱신한다. 통계 없는 인덱스는 플래너가 선택도를 모른 채 계획을 뒤집을 수 있기 때문이다.
+- 시각은 RFC3339 UTC 문자열이다. `Open`은 schema를 멱등 적용하고 마지막에 `PRAGMA optimize=0x10012`(native optimize: 조회하지 않은 표도 후보로 보고, 필요한 분석만, 임시 analysis limit)를 실행한다. 예전의 무조건 전체 `ANALYZE`는 요청마다 Open하는 콘솔 쓰기의 비용이어서 바꿨다. schema_version이 바뀐 statement 뒤에는 같은 연결에서 곧바로 `ANALYZE`해 새 인덱스와 통계를 같은 commit으로 공개한다(`core/store/changes.go`). 통계 없는 인덱스는 플래너가 선택도를 모른 채 계획을 뒤집을 수 있기 때문이다. 자세한 이유와 함께 줄인 알림 조회·입력 위치 보충은 [[task-batch-execution]]에 있다.
 - `Open`의 저장 변경은 직전 설치 바이너리(빠른 실패 복귀 대상)가 같은 DB를 계속 열고 쓸 수 있어야 한다. 그래서 열 삭제·값 의미 변경은 그 자료를 쓰지 않는 판본이 먼저 설치된 다음 판본에서만 한다. 실행 계약 번호는 더 이상 없다 (§5.2, [[exec-control-selection]]).
 
 ## 표 그룹 (`schema.sql`)
@@ -32,9 +32,19 @@ description: core/store의 SQLite 구성, 표 그룹, 단일 writer 규칙, 읽�
 
 표 개수 상한은 `theora.budget.json`의 `sqlite_tables`(16)이고 현재 `schema.sql`의 표는 15개다. 새 표는 설계가 정하고 상한 승인을 거친다 ([[gate-and-quality-rules]]). 예약 Goal(`theora-lanes/lanes`, `theora-wiki/wiki` 등)은 보조 역할 run을 담는 행이며 일반 Goal 목록에서 제외된다. `theora-briefer` 예약 행은 새로 만들지 않지만 이미 있는 행과 그 이력은 `Open`이 지우지 않는다 (`core/store/briefings.go`의 `BriefGoal` 상수, [[roles-and-agent-loop]]). `task_inputs`는 tell·advisor 답·사람 답을 Task 입력 순서 하나로 모으는 표다(`schema.sql`; 이 흐름은 이 페이지가 자세히 다루지 않는다).
 
+## Task 입력 준비 비트
+
+`run_control.task_inputs_active`(0/1 CHECK, 기본 0, `core/store/schema.sql`)는 Task 입력 경로의 새 동작을 켜는 일회 표식이다. 사용자 설정도 실행 계약 번호도 아니다. 0이면 Tell의 미시작 거부와 조율자 소비 같은 준비 이전 의미가 그대로고, 1이면 입력이 큐에 직접 저장되고 구현 본 요청에 id 순으로 전달된다 (`docs/core/design/05-storage.md` §5.1·§5.3). 소비자는 `Store.TaskInputsActive`(`core/store/task_input_blocked.go`, 열이 없으면 false)와 SQL의 `task_inputs_active=1` 조건이다.
+
+비트를 쓰는 production 경로는 둘이다. 하나는 쓰기 `Open`의 `ensureTaskInputs`(`core/store/task_input.go`)이며 열이 없으면 기본 0으로 더하고 `task_inputs_add` trigger·백필을 맞추되 **기존 값은 바꾸지 않는다**. 비트가 0인 동안에는 매 Open이 `fillTaskInputPositions`로 전달 위치만 보충하고(위치가 빈 입력의 Task 후보를 먼저 고른 뒤 그 Task의 요청만 JSON으로 읽는다, [[task-batch-execution]]), 이미 1이면 위치를 다시 해석하지 않는다. 다른 하나는 `Store.ActivateTaskInputs`이며 엔진 초기화만 부른다 ([[engine-process]]).
+
+`ActivateTaskInputs`는 writer 잠금을 잡는 transaction 하나 안에서 비트를 **다시 읽고**, 이미 1이면 아무것도 하지 않고 끝낸다. 0이면 같은 transaction에서 최종 `fillTaskInputPositions`를 하고 이어 `UPDATE run_control SET task_inputs_active=1`을 해 함께 commit한다. 위치 보충과 비트 저장 사이에 구 writer가 입력을 끼워 넣을 수 없게 하려는 구조이며, 위치 보충·비트 저장·commit 어느 쪽이 실패해도 전체가 rollback되어 비트는 0으로 남는다. 비트가 켜진 뒤의 재호출·재Open은 활성 소비자가 아직 처리하지 않은 입력을 과거 성공으로 소진하지 않는다. 이 동작은 `core/store/task_input_activation_test.go`(`checkTaskInputActivationWriter`, `checkTaskInputActivationFailure`, 표는 `task_input_test.go`의 `TestTaskInputStorage` 사례 "activation writer serialization"·"activation position rollback"·"activation bit rollback")가 별도 연결의 writer 충돌(SQLite 코드 5)·rollback·재Open으로 검사한다.
+
+이전에 초기화가 활성화 API를 불렀다가 운영에서 내린 비트를 재빌드·재시작이 다시 1로 만든 일이 있어 `input-cutover-rollback`이 그 API를 되돌렸다. `human-input-activation`(`enable-input`)은 `human-query-scope` 수리가 통합된 뒤 같은 API와 호출을 현재 소유 파일에 필요한 만큼만 복원했다. 수리한 조회(`scopedRunsSQL`·`runTaskSQL`, `runs_parent` 인덱스, `task_inputs_add` trigger)는 되돌리지 않았고 그 구조와 검증 소유는 [[human-question-scope]]에 있다. 설계가 요구한 실제 데이터 사본 검증의 원문은 이 위키가 읽을 수 있는 저장소 파일에서 찾지 못해 결과를 확인하지 못했다. 같은 설계가 운영 비트를 수동으로 먼저 켜지 않고 착륙 뒤 운영자가 실제 실행 revision·비트·네 API·입력 저장/전달·event 기록을 확인하게 한 것도 이 위키가 확인하지 못한 몫이다.
+
 ## 쓰기 소유
 
-- Task 상태 전이는 `core/graph.Next`를 적용하는 store 메서드 한 곳이 소유한다 (`core/store/actions.go`, `tasks.go`). 실행 선택(`start`/`stop`/`restart`)은 `execution.go`가 `run_control`의 generation 검사와 함께 쓴다. `run_control`은 `id`·`auto_start`·`command_generation` 세 열과 행 하나이며, 쓰기 `Open`의 `ensureExecutionSchema`가 행을 보장하고 옛 `mode`·`target`·`execution_contract` 열이 있으면 지운다 ([[task-lifecycle]], [[exec-control-selection]]).
+- Task 상태 전이는 `core/graph.Next`를 적용하는 store 메서드 한 곳이 소유한다 (`core/store/actions.go`, `tasks.go`). 실행 선택(`start`/`stop`/`restart`)은 `execution.go`가 `run_control`의 generation 검사와 함께 쓴다. `run_control`은 `id`·`auto_start`·`command_generation`과 입력 준비 비트 `task_inputs_active` 네 열과 행 하나이며, 쓰기 `Open`의 `ensureExecutionSchema`가 행을 보장하고 옛 `mode`·`target`·`execution_contract` 열이 있으면 지운다 ([[task-lifecycle]], [[exec-control-selection]]).
 - Goal 우선순위는 `goals.priority`에 저장되고 순위를 바꾸는 모든 쓰기가 generation을 올린다. 그래야 엔진이 판단 도중 바뀐 순위를 알아챈다.
 - Task 정의의 `switch_on_merge`(`tasks.switch_on_merge INTEGER NOT NULL DEFAULT 0`, 0·1만 허용)는 `checks`와 같은 경로로 오간다. 파서 `graph.ParseGoalSpec`(`core/graph/spec.go`)와 patch `parsePatchTasks`(`goal_patch.go`)가 bool만 받고, `Task.SwitchOnMerge`(`model.go`)를 `insertTask`(`tasks.go`)·`UpdateGoal`(`goal_update.go`, 변경 기록 note에 `switch_on_merge` 포함)가 저장하며 `goal show` 카드(`cmd/theora/goal_show.go`)가 되돌려 준다. 열이 없는 옛 DB는 `ensureDisplayColumns`(`core/store/seq.go`)가 채운다. 비교 arm 복사(`cmd/theora/compare.go`)도 이 값을 원본 Task에서 유지한다. 엔진이 이 값을 쓰는 방식은 [[engine-process]]를 본다.
 - 설계 초안 정본은 `design_drafts`이고 등록 판정은 같은 Goal writer transaction에서 초안의 id·revision을 비교한다 ([[design-chat]]).

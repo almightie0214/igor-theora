@@ -14,6 +14,7 @@ import (
 )
 
 func TestBuildChanged(t *testing.T) {
+	t.Run("history-shapes", checkBuildHistory)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -111,6 +112,7 @@ func TestRepository(t *testing.T) {
 	t.Run("WithBranch", checkWithBranch)
 	t.Run("OpenRejectsBareLinkedAndWrongBranch", checkOpenRejectsBareLinkedAndWrongBranch)
 	t.Run("InspectProjectWithoutCommit", checkInspectProjectWithoutCommit)
+	t.Run("DesignPublication", checkDesignPublication)
 }
 
 func TestOwnedWorktree(t *testing.T) {
@@ -122,16 +124,22 @@ func TestOwnedWorktree(t *testing.T) {
 	t.Run("GateBaseDetached", checkGateBaseDetached)
 	t.Run("TaskStateOperations", checkTaskStateOperations)
 	t.Run("TaskStateSequence", checkTaskStateSequence)
+	t.Run("FastForwardTask", checkFastForwardTask)
+	t.Run("DetachedTreeShape", checkDetachedTreeShape)
 }
 
 func TestCandidateCapture(t *testing.T) {
 	t.Run("CaptureCommitsOnlyTrackedChanges", checkCaptureCommitsOnlyTrackedChanges)
 	t.Run("SalvageIncludesUntrackedAndLeavesIndexUntouched", checkSalvageIncludesUntrackedAndLeavesIndexUntouched)
+	t.Run("SubmitTreeObservation", checkSubmitTreeObservation)
+	t.Run("BudgetCommit", checkBudgetCommit)
 }
 
 func TestMergeHead(t *testing.T) {
 	t.Run("MergeFastForwardAndNoFF", checkMergeFastForwardAndNoFF)
 	t.Run("GitMergeHeadReportsConflicts", checkGitMergeHeadReportsConflicts)
+	t.Run("MergeSameOlderAndConflict", checkMergeBoundaries)
+	t.Run("MixedConflictCapture", checkMixedConflictCapture)
 }
 
 // 자식 테스트 실행기는 운영 system 설정 대신 fixture 파일만 Git에 넘긴다.
@@ -151,8 +159,10 @@ func TestTreeReads(t *testing.T) {
 		run  func(*testing.T)
 	}{
 		{"FileAt", checkFileAt},
+		{"BaseTreeFiles", checkBaseTreeFiles},
 		{"BaseCheckCommit", checkBaseCheckCommit},
 		{"IsAncestorDistinguishesReachabilityAndErrors", checkIsAncestorDistinguishesReachabilityAndErrors},
+		{"UpstreamLogGraphAndLimit", checkUpstreamLogGraphAndLimit},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -167,24 +177,6 @@ func TestLocalBranchAdvance(t *testing.T) {
 		{"AdvanceBranchSkipsUncheckedOutBranch", checkAdvanceBranchSkipsUncheckedOutBranch},
 	} {
 		t.Run(tc.name, tc.run)
-	}
-}
-
-func checkAdvanceBranchCreatesFastForwardsAndRefusesRewind(t *testing.T) {
-	t.Parallel()
-	r, dir, base := repository(t)
-	ctx := context.Background()
-	path := taskTree(t, r, dir, base)
-	put(t, path, "file", "next\n")
-	next := capture(t, r, path, 1)
-	if _, err := r.AdvanceBranch(ctx, "main", next, base); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.AdvanceBranch(ctx, "main", base, next); err == nil {
-		t.Fatal("accepted rewind")
-	}
-	if got := gitTest(t, dir, "rev-parse", "HEAD"); got != next {
-		t.Fatal(got)
 	}
 }
 
@@ -388,6 +380,8 @@ func checkSalvageIncludesUntrackedAndLeavesIndexUntouched(t *testing.T) {
 	t.Parallel()
 	r, dir, base := repository(t)
 	path := taskTree(t, r, dir, base)
+	patch := filepath.Join(dir, ".theora", "salvage", "task.patch")
+	head := checkSalvageCommitted(t, r, path, base, patch)
 	put(t, path, "file", "staged\n")
 	gitTest(t, path, "add", "file")
 	index := gitTest(t, path, "rev-parse", "--path-format=absolute", "--git-path", "index")
@@ -400,7 +394,6 @@ func checkSalvageIncludesUntrackedAndLeavesIndexUntouched(t *testing.T) {
 	large := strings.Repeat("large untracked line\n", 32*1024)
 	put(t, path, "large", large)
 	put(t, path, "ignored", "omit\n")
-	patch := filepath.Join(dir, ".theora", "salvage", "task.patch")
 	n, err := r.Salvage(context.Background(), path, base, patch)
 	if err != nil {
 		t.Fatal(err)
@@ -415,6 +408,9 @@ func checkSalvageIncludesUntrackedAndLeavesIndexUntouched(t *testing.T) {
 	after, err := os.ReadFile(index)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatalf("index changed: %v", err)
+	}
+	if gitTest(t, path, "rev-parse", "HEAD") != head || gitTest(t, path, "status", "--porcelain") == "" {
+		t.Fatal("salvage changed task head or discarded edits")
 	}
 	gitTest(t, dir, "apply", "--check", patch)
 	gitTest(t, dir, "apply", patch)
@@ -452,6 +448,7 @@ func checkMergeFastForwardAndNoFF(t *testing.T) {
 	if got := gitTest(t, dir, "rev-parse", "HEAD"); got != head {
 		t.Fatal("merge advanced main")
 	}
+	checkMergedTree(t, r, integration, merged)
 }
 
 func checkGitMergeHeadReportsConflicts(t *testing.T) {
@@ -514,11 +511,21 @@ func checkGitMergeHeadReportsConflicts(t *testing.T) {
 		if r.PendingMerge(ctx, path) {
 			t.Fatal("refusal created merge")
 		}
+		if actual, err := r.WorktreeHead(ctx, path); err != nil || actual != base {
+			t.Fatal("refusal changed task head", actual, err)
+		}
+		if dirty, err := r.Dirty(ctx, path); err != nil || !dirty {
+			t.Fatal("refusal discarded dirty state", dirty, err)
+		}
+		if data, err := os.ReadFile(filepath.Join(path, "file")); err != nil || string(data) != "dirty\n" {
+			t.Fatal("refusal changed dirty file", string(data), err)
+		}
 		put(t, path, "file", "base\n")
 		files, err := r.MergeHead(ctx, path, head)
 		if err != nil || files != nil || r.PendingMerge(ctx, path) {
 			t.Fatalf("clean: %v %v", files, err)
 		}
+		checkCleanHeadResult(t, r, path, base, head)
 		for _, input := range []struct{ path, commit string }{{path, "invalid"}, {dir, head}} {
 			if _, err := r.MergeHead(ctx, input.path, input.commit); err == nil {
 				t.Fatal("accepted invalid input")
@@ -619,6 +626,7 @@ func checkWithBranch(t *testing.T) {
 	if head, err := r.Head(ctx); err != nil || head != base || r.branch != "main" {
 		t.Fatalf("original head = %q (%s), %v; want %q on main", head, r.branch, err, base)
 	}
+	checkBoundCapture(t, copied, dir, base, other)
 	checkWithBranchErrors(t, r, dir)
 }
 
@@ -746,6 +754,7 @@ func checkTaskStateOperations(t *testing.T) {
 	path := taskTree(t, r, dir, base)
 	ctx := context.Background()
 	checkTaskStateValue(t, r, path, TaskState{Head: base})
+	checkTaskStateRejected(t, r, path)
 	put(t, path, "staged.txt", "staged\n")
 	gitTest(t, path, "add", "staged.txt")
 	index := gitTest(t, path, "diff", "--cached")
@@ -812,28 +821,21 @@ func checkWorktreeOwnershipAndRecreation(t *testing.T) {
 		t.Fatal("accepted unowned worktree")
 	}
 	put(t, path, "file", "unfinished\n")
-	moved := filepath.Join(dir, ".theora", "worktrees", "g--t--a2")
-	if err := r.MoveWorktree(context.Background(), path, moved); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.WriteOwner(moved, "theora/g/t/a1"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.RemoveOwner(path); err != nil {
-		t.Fatal(err)
-	}
-	path = moved
+	path = moveOwnedTree(t, r, dir, path, base)
 	reopened, err := Open(context.Background(), dir, "main")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := reopened.RemoveWorktree(context.Background(), path, "theora/g/t/a1"); err != nil {
+	if state, err := reopened.TaskState(context.Background(), path, "theora/g/t/a2"); err != nil || state.Head != base {
+		t.Fatal("moved task state", state, err)
+	}
+	if err := reopened.RemoveWorktree(context.Background(), path, "theora/g/t/a2"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
-	if got := gitTest(t, dir, "branch", "--list", "theora/g/t/a1"); got != "" {
+	if got := gitTest(t, dir, "branch", "--list", "theora/g/t/a*"); got != "" {
 		t.Fatal(got)
 	}
 	integration, err := r.PrepareIntegration(context.Background())

@@ -11,6 +11,9 @@ import (
 	"github.com/almightie0214/igor-theora"
 )
 
+// BuildSourceRoot is set with -X to keep contract lookup independent of compiler paths.
+var BuildSourceRoot string
+
 type contractFile struct {
 	name string
 	data []byte
@@ -35,6 +38,12 @@ func defaultContract(source, name string) string {
 }
 
 func sourceCheckout() string {
+	if BuildSourceRoot != "" {
+		if !filepath.IsAbs(BuildSourceRoot) {
+			return ""
+		}
+		return filepath.Clean(BuildSourceRoot)
+	}
 	_, source, _, ok := runtime.Caller(0)
 	if !ok {
 		return ""

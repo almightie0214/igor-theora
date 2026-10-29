@@ -80,7 +80,7 @@ func TestProjectAdd(t *testing.T) {
 	t.Run("remote-publish", caseProjectRemotePublish)
 	t.Run("remote-empty", caseProjectRemoteEmpty)
 	t.Run("remote-no-files", caseProjectRemoteNoFiles)
-	for _, mode := range []string{"create", "default-contracts", "registry-busy", "inspect-error", "dirty", "duplicate-name", "duplicate-path", "cas-error"} {
+	for _, mode := range []string{"create", "registry-busy", "inspect-error", "dirty", "duplicate-name", "duplicate-path", "cas-error"} {
 		t.Run(mode, func(t *testing.T) { caseProjectAddCLI(t, mode) })
 	}
 }
@@ -112,7 +112,7 @@ func caseProjectAddCLI(t *testing.T, mode string) {
 	}
 	var out bytes.Buffer
 	code, err := projectAddWithGit(contractContext(t), arguments{project: dir}, dir, &out, inspect, stubBoundary(stub))
-	want := map[string]int{"create": 0, "default-contracts": 0, "registry-busy": 0, "inspect-error": 2, "dirty": 2, "duplicate-name": 1, "duplicate-path": 1, "cas-error": 1}[mode]
+	want := map[string]int{"create": 0, "registry-busy": 0, "inspect-error": 2, "dirty": 2, "duplicate-name": 1, "duplicate-path": 1, "cas-error": 1}[mode]
 	if code != want || (err != nil) != (want != 0) {
 		t.Fatal(mode, code, err, out.String())
 	}
@@ -448,7 +448,7 @@ func checkCreatedProject(t *testing.T, dir, mode, out string, calls []projectCal
 	if err != nil || cfg.Project != config.Default(dir, config.DefaultRoles(dir)).Project {
 		t.Fatal(cfg, err)
 	}
-	if mode == "default-contracts" {
+	if mode == "create" {
 		var fields map[string]map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(readFileString(t, projectConfigPath(dir))), &fields); err != nil || !reflect.DeepEqual(fields, map[string]map[string]json.RawMessage{"project": {"branch": json.RawMessage(`"main"`)}}) {
 			t.Fatal("new project must store only its branch, without contract paths", fields, err)

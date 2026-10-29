@@ -114,35 +114,3 @@ func (g *fakeGitBound) ReleaseWiki(ctx context.Context, run int64) error {
 	delete(g.state.branches, fmt.Sprintf("refs/theora-wiki/%d", run))
 	return nil
 }
-
-func contractWikiRunGit(c *gitContract) []any {
-	before, err := c.git.WikiAt(c.ctx, c.base)
-	c.must(err)
-	path := filepath.Join(c.dir, ".theora", "worktrees", "wiki")
-	c.must(c.git.AddWorktree(c.ctx, path, "", c.base))
-	c.write(path, "docs/wiki/index.md", wikiIndex)
-	c.write(path, "base.txt", "not wiki\n")
-	work, err := c.git.WikiWorktree(c.ctx, path)
-	c.must(err)
-	id, err := c.git.CommitWiki(c.ctx, path, c.base, 1, []string{"g1", "g2"})
-	c.must(err)
-	at, err := c.git.WikiAt(c.ctx, id)
-	c.must(err)
-	unpublished, _, err := c.git.WikiHistory(c.ctx, c.base)
-	c.must(err)
-	goals, base, err := c.git.WikiHistory(c.ctx, id)
-	c.must(err)
-	empty, err := c.git.CommitWiki(c.ctx, path, c.base, 2, []string{"g3"})
-	c.must(err)
-	all, lastBase, err := c.git.WikiHistory(c.ctx, empty)
-	c.must(err)
-	c.must(c.git.ReleaseWiki(c.ctx, 1))
-	c.must(c.git.ReleaseWiki(c.ctx, 1))
-	if c.git.ReleaseWiki(c.ctx, 0) == nil {
-		c.t.Fatal("wiki ref release accepted an invalid run")
-	}
-	return []any{len(before), work["docs/wiki/index.md"].Kind, string(work["docs/wiki/index.md"].Data),
-		string(at["docs/wiki/index.md"].Data), string(at["docs/wiki/.gitignore"].Data),
-		c.at(id, "base.txt"), c.disk(path, "base.txt"), len(unpublished), goals["g1"] && goals["g2"], base == c.base,
-		empty != id, c.changes(id, empty), all["g1"] && all["g2"] && all["g3"], lastBase == c.base, c.head(c.git) == c.base}
-}

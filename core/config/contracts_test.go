@@ -576,27 +576,32 @@ func testAssistantSavedRules(t *testing.T, path string, original []byte) {
 }
 
 func checkConfigHarnessContractValues(t *testing.T) {
+	previous := BuildSourceRoot
+	t.Cleanup(func() { BuildSourceRoot = previous })
+	BuildSourceRoot = filepath.Join(t.TempDir(), "source")
+	writeBundledTree(t, BuildSourceRoot)
+	roles := filepath.Join(t.TempDir(), "custom-roles")
 	root := t.TempDir()
 	path := filepath.Join(root, ".theora", "config", "theora.json")
 	for _, value := range []string{DefaultHarness(), "", filepath.Join(t.TempDir(), "custom.md")} {
-		data, err := json.Marshal(map[string]any{"project": map[string]string{"harness_contract": value}})
+		data, err := json.Marshal(map[string]any{"project": map[string]string{"harness_contract": value, "role_contracts": roles}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		cfg, err := Parse(path, data)
-		if err != nil || cfg.Project.HarnessContract != value {
+		if err != nil || cfg.Project.HarnessContract != value || cfg.Project.RoleContracts != roles {
 			t.Fatalf("parse=%+v err=%v", cfg.Project, err)
 		}
 		if err := Save(path, cfg); err != nil {
 			t.Fatal(err)
 		}
 		got, err := Load(path)
-		if err != nil || got.Project.HarnessContract != value {
+		if err != nil || got.Project.HarnessContract != value || got.Project.RoleContracts != roles {
 			t.Fatalf("load=%+v err=%v", got.Project, err)
 		}
 	}
 	cfg, err := Parse(path, []byte(`{}`))
-	if err != nil || cfg.Project.HarnessContract != DefaultHarness() {
+	if err != nil || cfg.Project.HarnessContract != filepath.Join(BuildSourceRoot, "AGENTS.md") || cfg.Project.RoleContracts != filepath.Join(BuildSourceRoot, "roles") {
 		t.Fatalf("omitted harness=%+v err=%v", cfg.Project, err)
 	}
 }

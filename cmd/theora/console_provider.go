@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -15,6 +16,19 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
+
+func consoleProviderRoutes() []consoleRoute {
+	return []consoleRoute{{path: "/settings/accounts", method: http.MethodGet, shell: true}}
+}
+
+func consoleProviderWriteRoutes() []consoleRoute {
+	action := (*consoleControl).provider
+	var routes []consoleRoute
+	for _, path := range []string{"/provider/connect", "/provider/disconnect", "/provider/key", "/provider/order", "/provider/portal"} {
+		routes = append(routes, consolePostRoute(path, false, false, consoleRouteBody{media: "application/json", limit: 64 * 1024}, action))
+	}
+	return routes
+}
 
 type consoleLoginError struct {
 	Provider string    `json:"provider"`
@@ -163,7 +177,8 @@ func (c *consoleControl) checkProviderKey(ctx context.Context, provider, key, wo
 	}
 	var rejected *codex.ErrProviderRejected
 	if errors.As(err, &rejected) {
-		return claudeKeyRejection(rejected.Status, rejected.Body)
+		p, _ := codex.ProviderByID(provider)
+		return providerKeyRejection(p.Name, rejected.Status, rejected.Body)
 	}
 	return 502, errors.New(lang.Text(language, "API 키 연결 실패"))
 }

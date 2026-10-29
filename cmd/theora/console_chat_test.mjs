@@ -1156,7 +1156,7 @@ test('bubble copy reads owned bodies at click time and keeps independent actions
   await t.test('stored raw input, Markdown, review, displayed error and interruption exclude metadata and attachments',async()=>{
    const raw='  **원문** & <태그>\n\n```go\nx := 1\n```\n  ';
    const rows=[
-    {id:70,text:raw,answer:raw,delivery:'done',forwardable:true,answered_model:'excluded-model',output:11,answered_at:'2026-10-17T00:00:00Z',attachments:[{id:1,name:'excluded.txt',mime:'text/plain',size:4}]},
+    {id:70,text:raw,answer:raw,delivery:'done',forwardable:true,answered_model:'excluded-model',output:11,answered_at:'2026-10-17T00:00:00Z',attachments:[{id:8,name:'first.png',mime:'image/png',size:8},{id:1,name:'excluded.txt',mime:'text/plain',size:4},{id:9,name:'last.jpg',mime:'image/jpeg',size:9}]},
     {id:71,text:'설계 리뷰 r1 (run 1)',kind:'review',answer:'설계 리뷰 r1: PASS.\n\n**검토 원문**',delivery:'done'},
     {id:72,text:'오류 요청',answer:'숨은 답',error:'표시 오류\n원인',delivery:'done'},
     {id:73,text:'끼어든 글',answer:'  중단 안내\n ',delivery:'steered'},
@@ -1219,7 +1219,7 @@ test('bubble copy reads owned bodies at click time and keeps independent actions
   });
   await t.test('local sending, uncertain and rejected bodies keep copy and status-action focus through replacement',async()=>{
    const s=await setup();input().value='  로컬 **원문**\n ';input().dispatchEvent({type:'input'});
-   document.getElementById('design-file-input').onchange({target:{files:[new File(['bytes'],'local.txt',{type:'text/plain'})],value:''}});await s.idle();
+   document.getElementById('design-file-input').onchange({target:{files:[new File(['first bytes'],'first.png',{type:'image/png'}),new File(['bytes'],'local.txt',{type:'text/plain'}),new File(['last bytes'],'last.jpg',{type:'image/jpeg'})],value:''}});await s.idle();
    const pending=s.start();await pending.arrived;const id=s.writes.at(-1).body.request_id;
    input().value='남길 작성값';input().dispatchEvent({type:'input'});await s.idle();const draft=structuredClone(records.get('alpha:7'));
    copy('local',id).focus();copy('local',id).click();await flush();assert.equal(s.values.at(-1),'  로컬 **원문**\n ');assert.equal(s.writes.length,1);

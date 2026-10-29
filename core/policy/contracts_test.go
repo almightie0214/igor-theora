@@ -48,6 +48,7 @@ func TestContractList(t *testing.T) {
 }
 
 func TestExecAllowedFiles(t *testing.T) {
+	checkEngineGitCases(t)
 	t.Run("repository", func(t *testing.T) {
 		root := filepath.Join("..", "..")
 		if err := checkExecFiles(root, execAllowedFiles()); err != nil {
@@ -90,6 +91,56 @@ func TestExecAllowedFiles(t *testing.T) {
 			}
 			if (err != nil) != tc.want {
 				t.Fatalf("got %v; want error=%v", err, tc.want)
+			}
+		})
+	}
+}
+
+func checkEngineGitCases(t *testing.T) {
+	const git = "example.org/project/core/gitops"
+	const engine = "example.org/project/core/engine"
+	const gate = "example.org/project/core/gate"
+	for _, tc := range []struct {
+		name, file, source, want string
+	}{
+		{"engine_exec", "fake_git_contract_test.go", "package engine\nimport command `os/exec`", "os/exec outside"},
+		{"adapter_literal", "a_test.go", "package engine\nvar g = RepoGit{}", "real Git adapter"},
+		{"adapter_type", "a_test.go", "package engine\ntype wrapper struct { RepoGit }", "real Git adapter"},
+		{"adapter_method", "a_test.go", "package engine\nvar f = RepoGit.Head", "real Git adapter"},
+		{"adapter_alias", "a_test.go", "package engine_test\nimport adapter `" + engine + "`\ntype local = adapter.RepoGit", "real Git adapter"},
+		{"adapter_dot", "a_test.go", "package engine_test\nimport . `" + engine + "`\nvar g = new(RepoGit)", "real Git adapter"},
+		{"repo_open", "a_test.go", "package engine\nimport `" + git + "`\nvar open = gitops.Open", "real Git repository"},
+		{"repo_alias", "a_test.go", "package engine\nimport actual `" + git + "`\nvar repo, branch, notes = (actual.InspectProject)(ctx, dir)", "real Git repository"},
+		{"repo_dot", "a_test.go", "package engine\nimport . `" + git + "`\nvar repo = CloneBoundary(dir)", "real Git repository"},
+		{"repo_type", "a_test.go", "package engine\nimport `" + git + "`\nvar head = (*gitops.Repo).Head", "real Git repository"},
+		{"platform_adapter", "a_windows_test.go", "//go:build windows\n\npackage engine\nvar g RepoGit", "real Git adapter"},
+		{"gate_run", "a_test.go", "package engine\nimport `" + gate + "`\nvar report, err = gate.Run(ctx, dir, [][]string{{`git`, `init`}}, gate.Options{})", "real execution in engine test"},
+		{"gate_command", "a_test.go", "package engine\nimport (`testing`; `" + gate + "`)\nfunc f(t *testing.T) { gate.RunCommand(t.Context(), t.TempDir(), []string{`git`, `init`}, gate.Options{}) }", "real execution in engine test"},
+		{"gate_start", "a_test.go", "package engine\nimport `" + gate + "`\nvar start = gate.Start", "real execution in engine test"},
+		{"gate_pipe_alias", "a_test.go", "package engine\nimport command `" + gate + "`\nvar start = (command.StartPipe)", "real execution in engine test"},
+		{"gate_desktop_dot", "a_test.go", "package engine\nimport . `" + gate + "`\nvar start = StartDesktop", "real execution in engine test"},
+		{"command_adapter", "a_test.go", "package engine\nimport `" + gate + "`\nvar report, err = (CommandGate{}).Run(ctx, dir, [][]string{{`git`, `init`}}, gate.Options{})", "real execution adapter"},
+		{"command_type", "a_test.go", "package engine\ntype wrapper struct { CommandGate }", "real execution adapter"},
+		{"command_method", "a_test.go", "package engine\nvar run = CommandGate.Run", "real execution adapter"},
+		{"command_alias", "a_test.go", "package engine_test\nimport adapter `" + engine + "`\ntype local = adapter.CommandGate", "real execution adapter"},
+		{"command_dot", "a_test.go", "package engine_test\nimport . `" + engine + "`\nvar g = new(CommandGate)", "real execution adapter"},
+		{"production_adapter", "a.go", "package engine\nvar g = RepoGit{}; var run = CommandGate.Run", ""},
+		{"injected_gate_and_values", "a_test.go", "package engine\nimport `" + gate + "`\nfunc f(g interface { Run(gate.Options) gate.Report }) gate.Report { return g.Run(gate.Options{}) }\nvar result gate.CommandResult", ""},
+		{"shadow_gate", "a_test.go", "package engine\nimport `" + gate + "`\nfunc f(gate interface { Run() }) { gate.Run() }", ""},
+		{"shadow_command_adapter", "a_test.go", "package engine\ntype CommandGate struct{}\nvar g = CommandGate{}", ""},
+		{"fake_and_values", "a_test.go", "package engine\nimport `" + git + "`\nvar g = newFakeGit()\nvar msg gitops.Message\nvar text = `RepoGit{}; gitops.Open(ctx)`", ""},
+		{"shadow_adapter", "a_test.go", "package engine\ntype RepoGit struct{}\nvar g = RepoGit{}", ""},
+		{"shadow_import", "a_test.go", "package engine\nimport `" + git + "`\nfunc f(gitops interface { Open() }) { gitops.Open() }", ""},
+		{"selected_field", "a_test.go", "package engine\nimport . `" + git + "`\nvar x struct { Open int; RepoGit int }\nvar y = x.Open + x.RepoGit", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := fixtureRoot(t, map[string]string{"core/engine/" + tc.file: tc.source})
+			err := checkExecFiles(root, execAllowedFiles())
+			if tc.want == "" && err != nil {
+				t.Fatal(err)
+			}
+			if tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("got %v; want %q", err, tc.want)
 			}
 		})
 	}

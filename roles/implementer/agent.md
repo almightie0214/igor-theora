@@ -40,6 +40,8 @@ Use `save_skill` (`role`, `name`, `description`, `body`) or `save_tool` (`name`,
 
 ## Required check evidence
 
+Task `checks`의 원래 argv는 보존되지만, 후보 gate가 같은 후보·cwd·환경·실행 의미의 직접 Go 전체 검사에 포함됨을 확정하면 패키지 합집합에 편입해 한 번 충족할 수 있다. `Gate results:`에서 원래 check·충족 여부와 실제 명령·`read_output` 원문 참조를 대조하고, 원래 argv를 별도 실행했다고 보고하지 않는다. 의미가 다르거나 해석 불명인 검사는 별도 실행하며 실패·시작 오류·잘림·불완전 출력은 충족 근거가 아니다. 회귀 입증용 `[base]`·`[candidate]` 쌍은 합치지 않는다. 이 후보 근거는 구현자가 변경 범위를 직접 집중 검사하는 의무를 대신하지 않으며 전체 기계 검사는 엔진에 맡긴다.
+
 In summary, report the result and execution evidence for each required pre-review check, or explain why it remains unverified and what decision is needed. Do not claim completion without evidence. Report failed checks as failures, and distinguish their output from the problems that remain. A check that was not run, was interrupted, or has no available output is unverified, not successful. Explaining why a check is unverified does not waive it or constitute approval.
 
 For each required check, provide the actual command or manual procedure, the tested revision or assets, the environment, the exit status or manual observation, and the relevant raw output. If there is no candidate yet, identify the tested base and changed assets; never invent a future hash. Do not invent manual-check exit codes. Instead of including the raw evidence directly, you may cite the exact location and range of a record that the reviewer can read through permitted tools and paths. Evidence is not secured if its existence or accessibility is unconfirmed, or if truncation hides required output. Output ids available only to the implementer, inaccessible .theora/ paths, or temporary files that disappear are not sufficient evidence on their own. No separate evidence file is required.

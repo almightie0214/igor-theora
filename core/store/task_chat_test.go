@@ -22,6 +22,7 @@ func TestTaskQuestionStorage(t *testing.T) {
 	t.Run("schema failure rolls back additions", checkTaskQuestionSchemaFailure)
 	t.Run("reserved user requests", checkTaskQuestionRequests)
 	t.Run("reset keeps only current unanswered context", checkTaskQuestionReset)
+	t.Run("reset write failures roll back across connections", checkTaskQuestionResetFailure)
 	t.Run("context version migration", checkTaskQuestionContextOpen)
 }
 
@@ -341,6 +342,47 @@ func checkTaskQuestionReset(t *testing.T) {
 				t.Fatal("current compaction did not publish context", c, turns)
 			}
 		})
+	}
+}
+
+func checkTaskQuestionResetFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "reset.sqlite3")
+	a, err := Open(path)
+	designError(t, err, nil)
+	defer a.Close()
+	ref, run, question := humanQuestionTask(t, a)
+	humanQuestionActive(t, a)
+	ctx, at := context.Background(), designAt()
+	chat, turn, err := a.PutTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
+	designError(t, err, nil)
+	designError(t, a.CompactDesignChat(ctx, chat, "old checkpoint", []int64{turn}, true, 0, at), nil)
+	later := taskWaitQuestion(t, a, run, at)
+	_, _, err = a.PutTaskQuestion(ctx, ref, later, "", "sandbox", "later question", at)
+	designError(t, err, nil)
+	b, err := OpenReadOnly(path)
+	designError(t, err, nil)
+	defer b.Close()
+	before, oldTurns := readDesignChat(t, b, chat)
+	for _, query := range []string{
+		`CREATE TRIGGER reject_reset BEFORE UPDATE OF compacted_at ON design_turns WHEN NEW.compacted_at IS NULL BEGIN SELECT RAISE(ABORT,'question restoration failed'); END`,
+		`CREATE TRIGGER reject_reset BEFORE UPDATE OF checkpoint ON design_chats BEGIN SELECT RAISE(ABORT,'checkpoint reset failed'); END`,
+	} {
+		_, err = a.db.Exec(query)
+		designError(t, err, nil)
+		if err = a.ResetDesignChat(ctx, chat, at.Add(time.Hour)); err == nil {
+			t.Fatal("reset write failure accepted")
+		}
+		after, turns := readDesignChat(t, b, chat)
+		if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(oldTurns, turns) {
+			t.Fatal("failed reset published partial context", after, turns)
+		}
+		_, err = a.db.Exec(`DROP TRIGGER reject_reset`)
+		designError(t, err, nil)
+	}
+	designError(t, a.ResetDesignChat(ctx, chat, at.Add(time.Hour)), nil)
+	c, turns := readDesignChat(t, b, chat)
+	if c.Checkpoint != "" || c.CheckpointTainted || c.ContextVersion != before.ContextVersion+1 || len(turns) != 2 || !turns[0].CompactedAt.IsZero() || !turns[1].CompactedAt.IsZero() {
+		t.Fatal("reset did not publish the complete context", c, turns)
 	}
 }
 

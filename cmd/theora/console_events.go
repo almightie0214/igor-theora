@@ -12,6 +12,14 @@ import (
 	"time"
 )
 
+func consoleEventsRoutes() []consoleRoute {
+	return []consoleRoute{{path: "/events", method: http.MethodGet,
+		serve: func(w http.ResponseWriter, r *http.Request, target consoleTarget, _ *consoleControl) {
+			target.signals.projectStream(w, r, target.Path)
+		},
+	}}
+}
+
 type consoleSignals struct {
 	ctx       context.Context
 	mu        sync.Mutex

@@ -11,7 +11,7 @@ import (
 )
 
 // Recognize workspace errors without reflecting untrusted text or credentials.
-func claudeKeyRejection(status int, raw string) (int, error) {
+func providerKeyRejection(name string, status int, raw string) (int, error) {
 	language := lang.Current()
 	var body struct {
 		Error struct{ Message string } `json:"error"`
@@ -29,5 +29,5 @@ func claudeKeyRejection(status int, raw string) (int, error) {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return 400, fmt.Errorf(lang.Text(language, "키가 거부됐습니다. 키의 활성 상태와 계정·워크스페이스 권한을 확인하세요 (HTTP %d)"), status)
 	}
-	return 502, fmt.Errorf(lang.Text(language, "Claude 키 확인 실패 (HTTP %d)"), status)
+	return 502, fmt.Errorf(lang.Text(language, "%s 키 확인 실패 (HTTP %d)"), name, status)
 }

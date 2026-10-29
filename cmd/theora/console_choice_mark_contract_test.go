@@ -18,7 +18,7 @@ func TestConsoleDesignChoiceMark(t *testing.T) {
 	t.Run("SourceSnapshotsAndClose", caseConsoleChoiceMarkSources)
 	t.Run("UnreadableSource", caseConsoleChoiceMarkSourceError)
 	t.Run("NavigationDOM", func(t *testing.T) {
-		runConsoleBrowser(t, consoleModuleDir(t, "console_choice_mark_test.mjs", "console_dom_fixture.mjs"), "console_choice_mark_test.mjs")
+		runConsoleBrowser(t, consoleReadRoot, "console_choice_mark_test.mjs")
 	})
 }
 

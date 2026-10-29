@@ -67,6 +67,15 @@ func caseCompareAttemptPinsBaseAndModel(t *testing.T) {
 }
 
 func caseCompareGrade(t *testing.T) {
+	t.Run("changed-lines", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, oneTask(), nil)
+		before := f.commit(map[string]string{"answer.txt": "answer\n"})
+		after := f.commit(map[string]string{"answer.txt": "changed\n", "binary-name": "\x00data"})
+		if lines, err := f.e.gradeLines(f.ctx, before, after); err != nil || lines != 2 {
+			t.Fatal("grade lines must add insertions and deletions, excluding binary", lines, err)
+		}
+	})
 	for _, verdict := range []string{"pass", "changes_requested"} {
 		t.Run(verdict, func(t *testing.T) {
 			t.Parallel()
@@ -545,54 +554,6 @@ func (g *fakeGitBound) CompareRef(ctx context.Context, goal, task, commit string
 	}
 	g.state.branches[ref] = commit
 	return commit, nil
-}
-
-func contractCompareRef(c *gitContract) []any {
-	missing, err := c.git.CompareRef(c.ctx, "goal", "task", "")
-	c.must(err)
-	path := c.tree("task", c.base)
-	c.write(path, "answer.txt", "answer\n")
-	candidate := c.capture(path)
-	stat, err := c.git.Local(c.ctx, c.dir, "diff", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", c.base+".."+candidate, "--")
-	c.must(err)
-	if stat != "1\t0\tanswer.txt\x00" {
-		c.t.Fatalf("candidate numstat: %q", stat)
-	}
-	c.write(path, "answer.txt", "changed\n")
-	c.write(path, "binary-name", "\x00data")
-	next := c.capture(path)
-	e := &Engine{deps: Deps{Git: c.git, ProjectPath: c.dir}}
-	if lines, err := e.gradeLines(c.ctx, candidate, next); err != nil || lines != 2 {
-		c.t.Fatal("grade lines must add insertions and deletions, excluding binary", lines, err)
-	}
-	written, err := c.git.CompareRef(c.ctx, "goal", "task", candidate)
-	c.must(err)
-	bound, err := c.git.Bind(c.ctx, "theora/g/task/a1")
-	c.must(err)
-	c.must(c.git.RemoveWorktree(c.ctx, path, "theora/g/task/a1"))
-	kept, err := bound.CompareRef(c.ctx, "goal", "task", "")
-	c.must(err)
-	_, err = c.git.CompareRef(c.ctx, "goal", "task", c.base)
-	c.must(err)
-	updated, err := c.git.CompareRef(c.ctx, "goal", "task", "")
-	c.must(err)
-	integration, err := c.git.IntegrationHead(c.ctx)
-	c.must(err)
-	invalid := true
-	for _, names := range [][2]string{{"", "task"}, {"goal", "bad..task"}, {"goal.lock", "task"}, {"goal", "bad\nname"}} {
-		for _, commit := range []string{"", candidate} {
-			_, err := c.git.CompareRef(c.ctx, names[0], names[1], commit)
-			invalid = invalid && err != nil
-		}
-	}
-	badCommit := true
-	for _, commit := range []string{"HEAD", strings.Repeat("f", 40)} {
-		_, err := c.git.CompareRef(c.ctx, "goal", "task", commit)
-		badCommit = badCommit && err != nil
-	}
-	final, err := c.git.CompareRef(c.ctx, "goal", "task", "")
-	c.must(err)
-	return []any{missing == "", written == candidate, kept == candidate, updated == c.base, integration == c.base, invalid, badCommit, final == c.base}
 }
 
 func (g *fakeGitBound) localGradeStat(revisions string) (string, error) {

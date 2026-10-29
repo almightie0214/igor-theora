@@ -8,30 +8,20 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// The prepared engine has initialized but has no activation call of its own.
-func preparedInputConsumer(t *testing.T, f *fixture) {
-	if err := f.e.Reset(f.ctx); err != nil {
-		t.Fatal(err)
-	}
-	taskInputSQL(t, f, `UPDATE run_control SET task_inputs_active=0 WHERE id=1`)
-}
-
-func TestInputCutover(t *testing.T) {
-	t.Run("prepared consumer and reopened writers", checkInputCutoverConsumers)
-	t.Run("reset failure stops admission", checkInputCutoverResetFailure)
-}
-
 func checkInputCutoverConsumers(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	ref := graph.TaskRef{GoalID: "g1", ID: "t1"}
+	if active, err := f.db.TaskInputsActive(f.ctx); err != nil || active {
+		t.Fatal("Open activated inputs", active, err)
+	}
 	if err := f.db.Tell(f.ctx, ref, "not started", "human"); !errors.Is(err, store.ErrTellNotStarted) {
-		t.Fatal("Open activated inputs", err)
+		t.Fatal("prepared tell accepted before first run", err)
 	}
 	_, a := seedTaskImplementRun(t, f, "t1")
 	tellTaskInput(t, f, "prepared instruction")
@@ -53,6 +43,9 @@ func checkInputCutoverConsumers(t *testing.T) {
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
 	}
+	if active, err := f.db.TaskInputsActive(f.ctx); err != nil || !active {
+		t.Fatal("initialization did not activate", active, err)
+	}
 	writeCutoverInput(t, f, old, a.runID, "already open writer")
 	if err := old.Close(); err != nil {
 		t.Fatal(err)
@@ -63,35 +56,35 @@ func checkInputCutoverConsumers(t *testing.T) {
 	}
 	defer old.Close()
 	writeCutoverInput(t, f, old, a.runID, "reopened old writer")
-	consumeCutoverInputs(t, f, a, path)
+	consumeCutoverInputs(t, f, path)
 }
 
-func consumeCutoverInputs(t *testing.T, f *fixture, a *attemptState, path string) {
+func consumeCutoverInputs(t *testing.T, f *fixture, path string) {
 	if err := f.db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	opened, err := store.Open(path)
+	db, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.db = opened
-	f.deps.Store = f.db
-	// The prepared consumer reads the durable bit through its existing hooks; no Reset activates it here.
+	f.db, f.deps.Store = db, db
+	// A fresh engine must retain the active state without trying to switch it again.
+	taskInputSQL(t, f, `CREATE TRIGGER reject_cutover BEFORE UPDATE OF task_inputs_active ON run_control BEGIN SELECT RAISE(ABORT,'already active'); END`)
 	f.e = New(f.deps)
-	a.task = f.task("t1")
-	a.runID, err = f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "implement", Attempt: a.task.Attempt, Round: 1, StartedAt: f.clock.Now()})
-	if err != nil {
-		t.Fatal(err)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal("repeated initialization changed the active bit", err)
 	}
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		assertTaskInputBodies(t, req, "prepared instruction", "already open writer", "reopened old writer")
-		return response(laneTerminal("submit")), nil
+		return writeSubmit("t1.txt", "complete\n"), nil
 	})
-	if _, err := agent.Run(f.ctx, taskInputSpec(f, a)); err != nil {
-		t.Fatal(err)
+	f.done()
+	if f.provider.count("t1/implementer") == 0 {
+		t.Fatal("no actual input request")
 	}
-	if inputs, err := f.db.PendingTaskInputs(f.ctx, a.runID); err != nil || len(inputs) != 0 {
-		t.Fatal("prepared consumer did not persist delivery", inputs, err)
+	runs := runsAt(f.runs("t1"), "implement")
+	if inputs, err := f.db.PendingTaskInputs(f.ctx, runs[len(runs)-1].ID); err != nil || len(inputs) != 0 {
+		t.Fatal("consumer did not persist delivery", inputs, err)
 	}
 }
 
@@ -102,12 +95,16 @@ func writeCutoverInput(t *testing.T, f *fixture, db *sql.DB, run int64, body str
 }
 
 func checkInputCutoverResetFailure(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	taskInputSQL(t, f, `CREATE TRIGGER reject_cutover BEFORE UPDATE OF task_inputs_active ON run_control BEGIN SELECT RAISE(ABORT,'phase failure'); END`)
 	if err := f.e.Tick(f.ctx); err == nil || !strings.Contains(err.Error(), "phase failure") {
 		t.Fatal("activation failure did not stop tick", err)
 	}
-	if f.e.reset || len(f.runs("t1")) != 0 || f.provider.requestCount() != 0 {
+	if active, err := f.db.TaskInputsActive(f.ctx); err != nil || active {
+		t.Fatal("failed activation changed the active bit", active, err)
+	}
+	if f.e.reset || len(f.runs("t1")) != 0 || f.provider.requestCount() != 0 || f.task("t1").Attempt != 0 {
 		t.Fatal("failed activation admitted work")
 	}
 	taskInputSQL(t, f, `DROP TRIGGER reject_cutover`)

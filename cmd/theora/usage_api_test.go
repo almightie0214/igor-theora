@@ -230,9 +230,10 @@ func checkAnalysisFailures(t *testing.T) {
 	// A schema the read-only boundary cannot accept stays unchanged and excluded.
 	db, err := sql.Open("sqlite", filepath.Join(b, ".theora", "data", "core.sqlite3"))
 	compareEqual(t, err, nil)
-	_, err = db.Exec("ALTER TABLE events RENAME COLUMN payload TO old_payload")
-	compareEqual(t, err, nil)
 	defer db.Close()
+	// Keep the unsupported-column fixture independent of the input writer trigger.
+	_, err = db.Exec("DROP TRIGGER task_inputs_add; ALTER TABLE events RENAME COLUMN payload TO old_payload")
+	compareEqual(t, err, nil)
 	before := analysisFiles(t, b)
 	page = analysisRead(t, sa, a, analysisPath)
 	compareEqual(t, []any{page.Partial, page.Total.Coverage.Total, len(page.Errors)}, []any{true, int64(2), 2})
@@ -267,6 +268,7 @@ func checkAnalysisHome(t *testing.T) {
 				} else {
 					db, err := sql.Open("sqlite", path)
 					compareEqual(t, err, nil)
+					defer db.Close()
 					table := "quota_observations"
 					if state == "query_error" {
 						table = "quotas"

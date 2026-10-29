@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -13,6 +14,98 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func consoleLogRoutes() []consoleRoute {
+	return []consoleRoute{
+		{match: func(path string) bool { return consoleLogAddress(path, "/api/log/") }, method: http.MethodGet, api: consoleLogAPI},
+		{match: func(path string) bool { return consoleLogAddress(path, "/log/") }, method: http.MethodGet, serve: func(w http.ResponseWriter, r *http.Request, target consoleTarget, _ *consoleControl) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			text, err := consoleProjectRawLog(r, target.Store, target.Path)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			_, _ = w.Write([]byte(text))
+		}},
+	}
+}
+
+func consoleLogAddress(path, prefix string) bool {
+	name, ok := strings.CutPrefix(path, prefix)
+	return ok && len(strings.Split(name, "/")) == 2
+}
+
+func consoleLogAPI(r *http.Request, s *store.Store, project string) (value any, err error, code int) {
+	r, id, explicit, err := consoleDetailRequest(r)
+	if err != nil {
+		return nil, err, consoleErrorCode(err)
+	}
+	if explicit {
+		s, err = consoleDetailStore(project, id)
+		if err != nil {
+			return nil, err, consoleErrorCode(err)
+		}
+		defer func() {
+			err = errors.Join(err, s.Close())
+			code = consoleErrorCode(err)
+		}()
+	}
+	if _, detail := r.URL.Query()["event"]; detail {
+		value, err = consoleLogDetail(r, s)
+	} else {
+		value, err = consoleLog(r, s)
+	}
+	return value, err, consoleErrorCode(err)
+}
+
+func consoleProjectRawLog(r *http.Request, s *store.Store, project string) (text string, err error) {
+	r, id, explicit, err := consoleDetailRequest(r)
+	if err != nil {
+		return "", err
+	}
+	a, err := uiLogArguments(r)
+	if err != nil {
+		return "", err
+	}
+	if explicit {
+		s, err = consoleDetailStore(project, id)
+		if err != nil {
+			return "", err
+		}
+		defer func() { err = errors.Join(err, s.Close()) }()
+	}
+	var output strings.Builder
+	_, err = logOutput(r.Context(), s, a, &output)
+	return output.String(), err
+}
+
+func uiLogArguments(r *http.Request) (arguments, error) {
+	a := arguments{values: []string{strings.TrimPrefix(r.URL.Path, "/log/")}}
+	if _, err := taskReference(a.values[0]); err != nil {
+		return a, err
+	}
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return a, err
+	}
+	for key, values := range query {
+		if (key != "attempt" && key != "run") || len(values) != 1 {
+			return a, fmt.Errorf("invalid log parameter %q", key)
+		}
+		if key == "attempt" {
+			a.attempt, err = strconv.Atoi(values[0])
+			if err != nil || a.attempt < 1 {
+				return a, errors.New("attempt must be a positive integer")
+			}
+		} else {
+			a.run, err = strconv.ParseInt(values[0], 10, 64)
+			if err != nil || a.run < 1 {
+				return a, errors.New("run must be a positive integer")
+			}
+		}
+	}
+	return a, nil
+}
 
 func consoleLogArguments(r *http.Request) (arguments, int64, error) {
 	query, err := url.ParseQuery(r.URL.RawQuery)

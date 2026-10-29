@@ -92,7 +92,7 @@ func caseAccountProfileRefresh(t *testing.T) {
 	}
 	profileSettingsFields(t, dir, read("", 2), want)
 	read("?profiles=1", 2)
-	h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { consoleRead(w, r, s, dir) })
+	h = uiHandler(s, dir, "127.0.0.1:1234", "")
 	stamp(xaiPath, time.Now().Add(time.Minute))
 	for _, query := range []string{"", "?profiles=0", "?profiles=true"} {
 		read(query, 2)

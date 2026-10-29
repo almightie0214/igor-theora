@@ -251,6 +251,8 @@ func checkAdvisorCancel(t *testing.T) {
 
 func checkAdvisorStored(t *testing.T) {
 	f, a, spec, _ := advisorFixture(t)
+	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
+	seedHumanHistory(t, f)
 	request := advisorSource(t, f, a, "decision", "redirect once")
 	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return advisorReply(request.ID, "redirect"), nil
@@ -283,10 +285,25 @@ func checkAdvisorStored(t *testing.T) {
 	if err != nil || again != id || f.provider.count("t1/reviewer") != 1 || len(laneRows(t, f, a.runID)) != 1 {
 		t.Fatalf("stored decision was rejudged: %d %v", again, err)
 	}
-	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
+	checkAdvisorStoredInput(t, f, a)
+}
+
+func checkAdvisorStoredInput(t *testing.T, f *fixture, a *attemptState) {
 	inputs, err := f.db.PendingTaskInputs(f.ctx, a.runID)
 	if err != nil || len(inputs) != 1 || inputs[0].Kind != "redirect" || !strings.Contains(inputs[0].Body, "소유 writer") {
 		t.Fatal(inputs, err)
+	}
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		assertTaskInputBodies(t, req, inputs[0].Body)
+		requireText(t, requestText(req), "redirect")
+		return writeSubmit("t1.txt", "stored direction"), nil
+	})
+	if _, err := agent.Run(f.ctx, taskInputSpec(f, a)); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := f.db.PendingTaskInputs(f.ctx, a.runID)
+	if err != nil || len(pending) != 0 || f.provider.count("t1/implementer") != 1 {
+		t.Fatal("stored direction was not delivered once", pending, err)
 	}
 }
 

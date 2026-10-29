@@ -29,6 +29,7 @@ Go 직접 의존은 §2.2의 허용 목록(네 모듈)의 부분집합이다. �
 - **오류는 원인별로 구분한다.** 한 sentinel error를 서로 다른 원인 세 곳 이상에서 반환하지 않는다. 호출자가 분기할 원인은 각각 sentinel 또는 타입으로 구분하고, 나머지는 `fmt.Errorf("<무엇을 하다가>: %w", err)`로 맥락을 붙인다. `ErrConflict`·`ErrUnavailable`·`ErrInternal` 같은 범용 이름은 금지다. 원인을 잃으면 호출자가 적절한 실패 정책을 고를 수 없다.
 - **상태 전이는 한 곳에서 한다.** Task 상태 변경은 `core/graph`의 순수 전이 함수와 이를 적용하는 `core/store` 한 메서드가 소유한다. engine은 상태 문자열을 직접 쓰지 않는다. 결정·저장·외부 effect·표시를 구분하여 중복 writer를 막는다.
 - **동시성 원시는 `sync.Mutex`·`context`·채널이다.** 전역 가변 상태는 금지하고 goroutine 생성은 engine과 process 출력 drain에 둔다. 실행을 취소하고 끝까지 기다릴 주체를 분명히 하기 위해서다. UI 예외는 HTTP 서버·SSE·wake 접속 유지·변경 허브 수신 하나·단일 알림 감시와 기기별 push 발신·비동기 로그인(OAuth와 포털 로그인)·Windows 트레이 메시지 루프 하나·앱 시작 Git 대기 창 하나(소유자 `runAppLaunch`, 창 함수의 반환을 기다린 뒤 진행)·시작한 엔진의 `Wait`이며, 출처별 push 읽기는 같은 출처 안에서 직렬화한다 (§18). HTTP 핸들러와 응답 뒤에도 도는 OAuth·포털 로그인, 트레이 메뉴 동작은 `consoleControl`의 UI 작업 경계 하나가 소유한다. 접수는 `mu` 아래 `closing`과 UI ctx 취소를 확인한 뒤 `workWG.Add`하며, 종료 중에는 시작 전에 HTTP 요청은 503, 로그인 요청은 409 `UI가 종료 중입니다`로 거부하고 트레이 선택은 무시한다. UI 종료는 요청·감시 취소 → 같은 잠금 아래 경계 닫기(`closing`) → 트레이 종료 통지 → HTTP Shutdown(5초, 실패하면 WARN `ui shutdown forced` 뒤 Close) → 트레이 goroutine 합류 → `joinWork`로 모든 핸들러·로그인·트레이 동작 반환 대기 → 알림·감시·변경 허브 정리와 ui.pid 삭제 순서다. 작업 대기는 제한 시간을 두지 않아 쓰기·브라우저·포털 잠금을 새 UI와 겹치지 않게 하며, 서빙 함수가 정리 후 반환한 뒤 바깥에서 새 UI를 띄운다. 화면 읽기는 `/events` 핸들러 안에서 UI 작업 경계에 들며, UI ctx 취소가 그 ctx에서 파생한 출처 읽기 ctx로 전해져 다음 SQLite step 경계에서 데이터 조회가 끝나고 핸들러가 반환한 뒤 `joinWork`가 끝난다. 다른 접수 작업과 정리도 기다리므로 전체 UI 종료 시간의 상한을 보장하지 않는다. 시작한 엔진의 Wait는 엔진이 UI보다 오래 살 수 있어 이 경계 밖이다. 자식에는 wake port 수신 하나와 조회 작업자 하나(30초 포털 타이머 포함), 부모에는 자신이 띄운 UI의 `Wait` 하나를 허용한다 (§15). `core/agent/cache_refresh.go`의 implementer tool 처리 중 캐시 유지 worker는 호출이 끝나기 전에 취소·join하는 예외다 (§7.2).
+- **채팅 처리 루프.** `Engine.Run`은 reset을 마친 뒤 채팅 입력·정지·완료 수거를 맡는 루프 하나를 소유한다. 관리 Tick과 다른 버퍼 1 wake를 소비하고 `chatMu` 아래 대화별 job을 생성·중지·수거한다. 관리 작업이 `e.mu`를 점유해도 실제 채팅 요청을 시작할 수 있게 하기 위한 경계다. Run 종료는 이 루프를 취소·합류한 뒤 채팅 job·캐시 worker를 포함한 작업을 정리하고 Store를 반환한다 (§15·§20.3).
 - **Store 커밋 알림 예외.** 프로세스 시작 때 한 번 설정하는 `store.SetCommitNotifier`의 callback은 전역 상태 예외다. 알림이 설정된 쓰기 Store는 알림 goroutine 하나를 만들고 `Store.Close`가 남은 알림을 보내고 join한다. 읽기 전용 Store와 알림 없는 Store에는 훅·goroutine이 없다. SQLite 안에서 외부 알림을 보내지 않고 커밋 뒤에 전달하기 위한 경계다 (§5·§18).
 - **Nouls 배치 예외.** `core/codex.Judge.Nouls`는 40문항 배치를 goroutine·세마포어 채널·`sync.WaitGroup`으로 최대 네 요청까지 병렬 전송하고 호출 안에서 취소·join한다. 무제한 병렬 요청을 만들지 않는다.
 - **시간은 주입한다.** `core/engine`·`core/agent`는 `time.Now`·`time.Sleep`을 직접 호출하지 않는다. 실행 주체는 `Clock`을 받고 순수 packet은 시각 값만 받는다. 테스트는 가짜 시계를 써 실행 순서를 벽시계 속도에 묶지 않는다.
@@ -41,29 +42,32 @@ Go 직접 의존은 §2.2의 허용 목록(네 모듈)의 부분집합이다. �
 
 ### 3.3 테스트 규칙
 
-계약 검사는 빠른 가짜 경계와 좁은 실제 실행으로 나누어 같은 동작을 여러 층에서 중복 검사하지 않는다. 콘솔 검사 방식은 §14를 따른다.
+계약 검사는 빠른 가짜 경계와 좁은 실제 실행으로 나누어 같은 동작을 여러 층에서 중복 검사하지 않는다. 검증 항목은 공개 약속·입력/상태·관찰 결과·실패 경계로 구별하며 같은 항목은 소유 테스트 한 곳에서 실행한다. CLI·HTTP의 응답, 저장·재열기·경합, DOM 입력 동작처럼 경계가 다르면 각각 유지한다. 명령과 HTTP 결과를 비교할 때는 이미 실행한 명령의 결과를 사용하고, 요청 표의 프로젝트·handler 준비는 상태 격리가 필요하지 않을 때만 공유한다. HOME을 바꾸는 사례는 직렬·격리를 유지하며 영속 상태·재열기·동시 writer를 검사하는 독립 DB는 공유하지 않는다.
+
+엔진의 성공·충돌·거부·오류 전달과 상태 조율은 주입 Git으로만 검사하고, 실제 객체·checkout 변환·symlink·GC·프로세스 의미는 `core/gitops` 스모크 한 곳이 소유한다. 가짜와 실제 저장소에 같은 시나리오를 반복 실행하지 않는다. 콘솔 검사 방식은 §14를 따른다.
 
 - 패키지마다 테스트가 있고 외부 network 없이 돈다. provider 프로토콜은 `httptest.Server`와 고정 SSE fixture로 검사한다.
 - **계약 하나에 top-level 테스트 하나.** 계약은 한 문장으로 적을 수 있고 DESIGN 절 번호가 있는 외부 관찰 약속이다. 거부·충돌·사이클 같은 실패 입력도 계약이다. 오류 문구·필드 유무·내부 전이 순서·같은 경로의 다른 입력은 별도 계약이 아니라 한 테스트의 표 한 줄이다. 이름은 `Test<계약 이름>`이고 [TESTS.md](../TESTS.md)에 패키지별 `계약 이름 — 한 문장 — DESIGN §n`을 적는다. 목록에 없는 테스트는 보호 대상이 아니며 삭제는 범위 위반이 아니다. 목록의 계약을 검사하는 테스트의 삭제·개명은 Task가 명시적으로 요구할 때만 허용한다.
-- **세 층.** (1) 순수 로직(`core/config`·`core/graph`·line budget 산술)은 표 테스트한다. 저장소 정책(`core/policy`)은 임시 디렉터리 fixture와 저장소 읽기를, store 질의는 임시 DB를 써 실제 입력 경계를 검사한다. (2) 엔진·명령 계약(`core/engine`·`cmd/theora`·`core/agent`)은 소비자 정의 인터페이스의 가짜 Git·실행기와 scripted fake provider를 쓰고 fixture가 tick을 직접 부른다. 동기화는 시작·스트림 진입/해제·취소·종료 신호의 channel 수신과 background job join만 쓴다. `time.Sleep`·주기적 폴링·벽시계의 ‘일어나면 안 됨’ 창은 두지 않는다. 신호가 오지 않는 실패는 `t.Deadline()`으로 만든 context 하나로 끊는다 (`go test` 기본 timeout 10분, `-timeout=0`은 deadline 없음). (3) 실제 실행은 아래 다섯 파일의 스모크만 허용한다. mock 프레임워크·codegen은 쓰지 않는다. `FailNow` 계열(`Fatal`·`Fatalf`·`FailNow`·`Skip`·`Skipf`·`SkipNow`)은 테스트 goroutine에서만 부른다. production에 넘기는 대역(interface 구현·callback·hook·transport·provider 스크립트)은 직접이든 같은 패키지 함수 경유든 이 계열을 부르지 않는다. 확인 실패는 `t.Errorf`로 기록하고 오류(오류 반환이 없으면 그 경계의 실패 값)를 돌려주며, 테스트가 기다리는 신호는 실패에도 보낸다. 다른 goroutine의 `FailNow`는 그 goroutine만 끝내 완료·신호를 기다리는 테스트가 deadline까지 멈추고 메시지를 잃기 때문이다. 공용 진입점이 스크립트를 별도 goroutine에서 실행하고 첫머리 defer로 응답·오류를 보내며, 반환 없이 끝난 경우 고정 오류 `script ended without result`로 바꾸면 신호를 보내지 않는 스크립트에 한해 이 규칙을 대신한다. `core/engine`의 provider 스크립트는 모두 `testProvider.Complete`의 이 경계를 거친다.
+- **세 층.** (1) 순수 로직(`core/config`·`core/graph`·line budget 산술)은 표 테스트한다. 저장소 정책(`core/policy`)은 임시 디렉터리 fixture와 저장소 읽기를, store 질의는 임시 DB를 써 실제 입력 경계를 검사한다. (2) 엔진·명령 계약(`core/engine`·`cmd/theora`·`core/agent`)은 소비자 정의 인터페이스의 가짜 Git·실행기와 scripted fake provider를 쓰고 fixture가 tick을 직접 부른다. 동기화는 시작·스트림 진입/해제·취소·종료 신호의 channel 수신과 background job join만 쓴다. `time.Sleep`·주기적 폴링·벽시계의 ‘일어나면 안 됨’ 창은 두지 않는다. 신호가 오지 않는 실패는 `t.Deadline()`으로 만든 context 하나로 끊는다 (`go test` 기본 timeout 10분, `-timeout=0`은 deadline 없음). (3) 실제 실행은 아래 네 파일의 스모크만 허용한다. mock 프레임워크·codegen은 쓰지 않는다. `FailNow` 계열(`Fatal`·`Fatalf`·`FailNow`·`Skip`·`Skipf`·`SkipNow`)은 테스트 goroutine에서만 부른다. production에 넘기는 대역(interface 구현·callback·hook·transport·provider 스크립트)은 직접이든 같은 패키지 함수 경유든 이 계열을 부르지 않는다. 확인 실패는 `t.Errorf`로 기록하고 오류(오류 반환이 없으면 그 경계의 실패 값)를 돌려주며, 테스트가 기다리는 신호는 실패에도 보낸다. 다른 goroutine의 `FailNow`는 그 goroutine만 끝내 완료·신호를 기다리는 테스트가 deadline까지 멈추고 메시지를 잃기 때문이다. 공용 진입점이 스크립트를 별도 goroutine에서 실행하고 첫머리 defer로 응답·오류를 보내며, 반환 없이 끝난 경우 고정 오류 `script ended without result`로 바꾸면 신호를 보내지 않는 스크립트에 한해 이 규칙을 대신한다. `core/engine`의 provider 스크립트는 모두 `testProvider.Complete`의 이 경계를 거친다.
 
 `core/**`·`cmd/**`의 `_test.go`에서 `os/exec` import를 허용하는 파일과 목적은 다음뿐이다.
 
 | 파일 | 실제 실행 경계 |
 | --- | --- |
 | `core/gitops/smoke_test.go` | 병합 commit·충돌 표식·worktree·ref CAS·push 거절·crash 뒤 디스크 상태, `WithBranch`·`InspectProject`·`BuildChanged`. 실제 git 스모크는 테스트 열 개 이하. |
-| `core/engine/fake_git_contract_test.go` | 가짜 결과 종류(commit·parent·ff/no-ff/충돌·CAS 실패·push 거절·파일 없음·빈 후보·dirty)마다 같은 시나리오를 가짜와 실제 `gitops.Repo`에 돌려 결과 일치를 확인. 일반 fixture의 `Deps.Git`은 `fake_git_test.go`의 기록형 가짜만 사용. |
 | `core/gate/process_test.go` | 실행기의 deadline·process tree 종료. |
 | `core/agent/boundary_test.go` | §7.3의 실제 디렉터리 링크와 command MCP 세션의 프로세스 수명 경계. 다른 agent 도구 실행은 가짜 실행기. |
-| `cmd/theora/console_browser_test.go` | Node 브라우저 runner를 띄우는 유일한 함수. 동작 검사 `.mjs`는 이 함수를 거치며 파일당 runner 하나. 화면·스타일·뷰포트 sweep `.mjs`는 두지 않고 UI 기준은 리뷰가 확인. |
+| `cmd/theora/console_browser_test.go` | Node 브라우저 runner를 띄우는 유일한 함수. 동작 검사 `.mjs`는 이 함수를 거친다. 일반 시나리오는 소유 계약에서 파일당 한 번 실행하며, 서버 입력이 필요한 고유 사례는 일반 본문을 재실행하지 않는 독립 스크립트로 검사한다. 화면·스타일·뷰포트 sweep `.mjs`는 두지 않고 UI 기준은 리뷰가 확인. |
+
+콘솔 시나리오는 준비 디렉터리의 prefix·`_test.mjs` 발견 목록과 명시한 추가 파일을 한 실행 목록으로 합치고, 경로를 정리한 같은 파일의 중복 등록은 실행 전에 거부한다. 발견·빈 목록·읽기 실패·중복 거부는 기존 탐색 시나리오 계약에서 검사한다. 불변 번들·언어 모듈·스크립트는 `TestMain`의 임시 자료 수명 안에서 한 번 펼쳐 읽기 전용으로 공유한다. 파일을 고치는 언어·worker 등 fixture는 독립 사본을 사용하고, DOM·API·localStorage·IndexedDB 상태는 시나리오별 Node 프로세스가 소유한다. 프로세스 HOME을 바꾸는 테스트의 직렬 실행과 임시 홈 격리는 유지한다. 같은 준비·같은 본문을 다른 소유 진입점에서 반복하는 것은 검증을 더하지 않으므로 두지 않는다.
 
 **필요한 테스트.** 테스트·표 줄은 다음을 모두 만족할 때만 둔다. (1) 계약의 약속을 지킨다: DESIGN 절 번호가 있는 외부 관찰 약속 한 문장이며 실패 입력도 약속이다. (2) 그 약속이 깨지면 실패한다: 요구 동작을 빼거나 바꾼 구현에서 이 단언이 실패해야 한다. (3) 중복이 아니다: 같은 동작을 같은 층에서 이미 보는 테스트·표 줄이 없다. 새 입력은 다른 결과·경계·실패를 내는 경우에만 기존 계약의 표에 한 줄로 더하고, 같은 분기를 다른 값으로 반복하지 않는다. 새 계약은 새 외부 약속일 때만이며 기존 계약의 입력 변형이면 그 계약의 표에 넣는다.
 
-오류 문구·필드 유무·내부 전이 순서·같은 경로의 다른 입력은 지금처럼 별도 계약·별도 최상위 테스트가 아니라 해당 계약 표의 한 줄이며, 그 줄도 위 (2)(3)을 만족할 때만 둔다. 다음은 두지 않는다: 요구가 아니라 구현을 다시 적은 단언(외부에서 관찰되지 않는 내부 호출 횟수·순서·모양), 소스·자산 글자 단언(금지·보안 확인 제외), UI 모양(색·px·배치·폭·글꼴·뷰포트 매트릭스·스타일 sweep)과 측정 근거 없는 시간 제한, 지워진 흐름·기능의 부재 확인(운영 DB에 남은 옛 행 읽기는 제외), 테스트에서만 부르는 production 코드·export, 최상위 테스트 재호출과 같은 helper·같은 인자 반복, 다섯 파일 밖 실제 프로세스, sleep·polling 동기화.
+오류 문구·필드 유무·내부 전이 순서·같은 경로의 다른 입력은 지금처럼 별도 계약·별도 최상위 테스트가 아니라 해당 계약 표의 한 줄이며, 그 줄도 위 (2)(3)을 만족할 때만 둔다. 다음은 두지 않는다: 요구가 아니라 구현을 다시 적은 단언(외부에서 관찰되지 않는 내부 호출 횟수·순서·모양), 소스·자산 글자 단언(금지·보안 확인 제외), UI 모양(색·px·배치·폭·글꼴·뷰포트 매트릭스·스타일 sweep)과 측정 근거 없는 시간 제한, 지워진 흐름·기능의 부재 확인(운영 DB에 남은 옛 행 읽기는 제외), 테스트에서만 부르는 production 코드·export, 최상위 테스트 재호출과 같은 helper·같은 인자 반복, 네 파일 밖 실제 프로세스, sleep·polling 동기화.
 
-테스트 양은 상한으로 제한하지 않는다. 계약 목록 대응(§3.4)이 새 테스트를 diff에 드러내고 리뷰가 이 기준으로 판단한다. `core/policy/tests_test.go`는 위 `os/exec` 허용 목록을 고정한다. 허용 목록은 삭제하거나 같은 패키지의 기존 항목을 위 최종 파일로 교체만 하며, 다섯 파일 밖으로 늘리는 diff는 blocking이다.
+테스트 양은 상한으로 제한하지 않는다. 계약 목록 대응(§3.4)이 새 테스트를 diff에 드러내고 리뷰가 이 기준으로 판단한다. `core/policy/tests_test.go`는 위 `os/exec` 허용 목록을 고정한다. 허용 목록은 삭제하거나 같은 패키지의 기존 항목을 위 최종 파일로 교체만 하며, 네 파일 밖으로 늘리는 diff는 blocking이다.
 
-이 저장소의 전체 Go 테스트는 캐시 없이 `-count=1`, 패키지마다 45분 안에 끝나야 한다. gate는 `go run ./cmd/gatetest -timeout=45m {affected}`로 선택된 나머지 패키지 묶음 뒤 `cmd/theora` 묶음을 순차 검사한다. affected 선택·build·vet·두 테스트 묶음·structurecheck·uicheck는 총 60분을 공유하며 묶음마다 45분을 보장하지 않는다 (§6). `t.Skip`은 OS가 symlink를 만들 수 없는 경우에만 허용한다. 필요한 일반 fixture·도구가 없는 것을 skip으로 숨기지 않는다.
+이 저장소의 전체 Go 테스트는 캐시 없이 `-count=1`, 패키지마다 45분 안에 끝나야 한다. gate는 build → vet → structurecheck → 직접 `go test {affected} -count=1 -timeout=45m` → uicheck 순서다. 구조 실패를 긴 테스트 전에 확인하고, 직접 Go 검사 한 개로 §6의 통과 패키지 재사용을 적용한다. affected 선택을 포함한 모든 검사는 총 60분을 공유하므로 각 패키지에 45분을 보장하지 않는다 (§6). `t.Skip`은 OS가 symlink를 만들 수 없는 경우에만 허용한다. 필요한 일반 fixture·도구가 없는 것을 skip으로 숨기지 않는다.
 
 ### 3.4 `core/policy`가 기계적으로 검사하는 것
 
@@ -75,7 +79,7 @@ Go 직접 의존은 §2.2의 허용 목록(네 모듈)의 부분집합이다. �
 6. `core/engine`·`core/agent`의 `time.Now`·`time.Sleep` 직접 호출 부재를 검사한다. 또한 `core/**`·`cmd/**`의 `_test.go`에서 `time.Sleep`·`time.After`·`time.AfterFunc`·`time.NewTimer`·`time.NewTicker`·`time.Tick`·`context.WithTimeout`의 시간 인자가 `time.Nanosecond`부터 `time.Hour`까지의 단위 상수를 쓰는 상수식이면 거부한다. import 별칭·dot import를 해석하고 문자열은 호출로 보지 않는다. 변수·매개변수·`t.Deadline()`에서 온 값은 검사하지 않아 주입 Clock의 시간 전달과 실제 프로세스 경계의 지연 함수를 오탐하지 않는다.
 7. `go.mod` 직접 의존이 §2.2 허용 목록의 부분집합인지 검사한다.
 8. `core/**`·`cmd/**`의 각 디렉터리에서 최상위 `Test<X>(t *testing.T)` 이름(`TestMain` 제외)과 TESTS.md의 그 디렉터리 절(`## <dir>`, `## 계약이 아닌 것` 앞)의 `- <X> — …` 계약 이름이 같은 집합인지 `TestContractList`가 검사한다 (§3.3).
-9. 같은 범위 `_test.go`의 `os/exec` import가 §3.3 허용 목록 안에만 있는지 검사한다. 같은 범위 production은 `core/gitops` 밖에서 `exec.Command`·`CommandContext`에 `"git"`을 직접 넘기지 않으며 Git 경로 탐색은 `gitops.Executable`로 모은다 (§9.1).
+9. 같은 범위 `_test.go`의 `os/exec` import가 §3.3 허용 목록 안에만 있는지 검사한다. `core/engine` 테스트는 실제 Git 어댑터·저장소 생성뿐 아니라 실행 어댑터 `CommandGate`와 `gate.Run`·`RunCommand`·`Start`·`StartPipe`·`StartDesktop` 참조도 거부한다. 호출만이 아니라 별칭·메서드 참조를 통한 우회 실행도 막되, 주입 대역의 `Run`과 gate의 결과·옵션 타입은 허용한다. 같은 범위 production은 `core/gitops` 밖에서 `exec.Command`·`CommandContext`에 `"git"`을 직접 넘기지 않으며 Git 경로 탐색은 `gitops.Executable`로 모은다 (§9.1).
 10. `TestContractSeparation`은 공용 하네스 `AGENTS.md`에 Theora 전용 문자열 `DESIGN.md`·`legacy-core`·`core/p1`·`.theora/drafts`가 없고 `OPERATOR-BRIEF.md` 안내가 정확히 한 번 있는지 검사한다. 대상 저장소 공통 규칙과 Theora 개발 규칙을 분리하기 위해서다.
 
 별도 구조 gate인 `cmd/structurecheck`는 [코드 구조 정책](../../code-structure-policy.md)에 따라 파일·함수 상한과 `go/format` 결과를 검사한다. 포맷한 바이트가 원문과 다르면 hard finding이다. `gofmt -l` 자체는 위반에도 exit 0이므로 merge 판정 명령으로 대신 쓰지 않는다.

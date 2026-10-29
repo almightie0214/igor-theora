@@ -10,14 +10,18 @@ func taskInputAddSQL() string {
 	return `CREATE TRIGGER task_inputs_add AFTER INSERT ON events
  WHEN NEW.kind='note' AND CASE WHEN json_valid(NEW.payload)
  THEN json_type(NEW.payload,'$.operator_message') END='object' BEGIN
- INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_event,source_run,source_question)
+ ` + taskInputInsertSQL() + `;
+ END`
+}
+
+func taskInputInsertSQL() string {
+	return `INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_event,source_run,source_question)
  SELECT goal_id,task_id,CASE WHEN question IS NULL THEN 'tell' ELSE 'human_answer' END,
  COALESCE(json_extract(NEW.payload,'$.operator_message.text'),''),NEW.at,NEW.seq,NEW.run_id,question
- FROM (SELECT r.goal_id,r.task_id,(` + humanQuestionsSQL() + `SELECT MIN(q.seq) FROM human_questions q
- WHERE q.goal_id=r.goal_id AND q.task_id=r.task_id
- AND EXISTS(SELECT 1 FROM run_control WHERE id=1 AND task_inputs_active=1)) AS question
- FROM runs r WHERE r.id=NEW.run_id);
- END`
+ FROM (SELECT r.goal_id,r.task_id,CASE WHEN EXISTS(
+ SELECT 1 FROM run_control WHERE id=1 AND task_inputs_active=1) THEN
+ (` + humanQuestionsSQL(`SELECT r.goal_id,r.task_id`) + `SELECT MIN(q.seq) FROM human_questions q) END AS question
+ FROM (` + runTaskSQL("NEW.run_id") + `) r)`
 }
 
 // Schema, source uniqueness, the trigger and the fill share Open's immediate
@@ -64,8 +68,8 @@ func ensureTaskInputs(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-// ActivateTaskInputs keeps the last position fill and activation under the same
-// writer lock so input from an older writer cannot fall between them.
+// The final position fill and activation share a writer lock so an older
+// writer cannot insert an input between the two operations.
 func (s *Store) ActivateTaskInputs(ctx context.Context) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -89,11 +93,15 @@ func (s *Store) ActivateTaskInputs(ctx context.Context) (err error) {
 	return tx.Commit()
 }
 
-// First requests contain literal items in either format. Later reference-only
-// deltas cannot establish a new delivery; refresh and compaction are not turns.
-const taskInputRequests = `WITH requests AS (
+// Keep every request of candidate Tasks: filtering by input seq would mistake
+// later deltas for first literal requests. CROSS JOIN keeps JSON behind run lookups.
+const taskInputRequests = `WITH input_tasks AS MATERIALIZED (
+ SELECT DISTINCT goal_id,task_id FROM task_inputs
+ WHERE source_event IS NOT NULL AND (maestro_run IS NULL OR delivered_run IS NULL)
+ ), requests AS (
  SELECT e.seq,r.id,r.goal_id,r.task_id,r.stage,r.status,c.value->>'$.text' AS text
- FROM events e JOIN runs r ON r.id=e.run_id,
+ FROM input_tasks i CROSS JOIN runs r ON r.goal_id=i.goal_id AND r.task_id=i.task_id
+ CROSS JOIN events e ON e.run_id=r.id,
  json_each(COALESCE(e.payload->'$.Items',e.payload->'$.Append','[]')) j,
  json_each(COALESCE(j.value->'$.item',j.value)->'$.content') c
  WHERE e.kind='model_request' AND json_valid(e.payload)

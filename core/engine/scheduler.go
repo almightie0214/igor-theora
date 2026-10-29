@@ -35,7 +35,7 @@ func (e *Engine) Tick(ctx context.Context) (err error) {
 			return err
 		}
 	}
-	if err := e.stopDesigner(ctx); err != nil {
+	if err := e.tickChats(ctx, true); err != nil {
 		return err
 	}
 	if err := e.stopTasks(ctx); err != nil {
@@ -68,12 +68,10 @@ func (e *Engine) schedule(ctx context.Context) error {
 	if err := e.checkCurator(ctx); err != nil {
 		return err
 	}
-	if e.pendingSwitch() {
-		if err := e.startDesigner(ctx); err != nil {
+	if !e.pendingSwitch() {
+		if err := e.startCardSync(ctx); err != nil {
 			return err
 		}
-	} else if err := e.startCardSync(ctx); err != nil {
-		return err
 	}
 	return e.admit(ctx)
 }
@@ -131,9 +129,6 @@ func (e *Engine) admit(ctx context.Context) error {
 
 // Admits the non-Task roles before the Task occupancy snapshot.
 func (e *Engine) startAncillary(ctx context.Context) error {
-	if err := e.startDesigner(ctx); err != nil {
-		return err
-	}
 	for _, start := range []func(context.Context) error{e.startRetro, e.startCheck, e.startGrade, e.startWiki, e.startMaestro} {
 		if e.pendingSwitch() {
 			return nil
@@ -385,7 +380,7 @@ func (e *Engine) collectCompleted(ctx context.Context) error {
 			return err
 		}
 	}
-	return e.collectDesigners(ctx)
+	return nil
 }
 
 func (e *Engine) collect(ctx context.Context) error {
@@ -476,14 +471,7 @@ func (e *Engine) Run(ctx context.Context) error {
 	if err := e.Reset(ctx); err != nil {
 		return err
 	}
-	for {
-		if err := e.Tick(ctx); err != nil {
-			return e.endRun(ctx, err)
-		}
-		if err := e.waitTick(ctx); err != nil {
-			return e.endRun(ctx, err)
-		}
-	}
+	return e.endRun(ctx, e.runLoops(ctx, cancel))
 }
 
 func (e *Engine) endRun(ctx context.Context, err error) error {
@@ -557,6 +545,7 @@ func (e *Engine) Leave(ctx context.Context) error {
 	e.runMu.Unlock()
 	e.mu.Lock()
 	e.stopping = true
+	e.closeChats()
 	e.mu.Unlock()
 	if done != nil {
 		<-done
@@ -590,6 +579,7 @@ func (e *Engine) stop(parent context.Context) error {
 
 // Called with mu held; releases it before joining because Actions also take mu.
 func (e *Engine) stopWorkers(ctx context.Context) error {
+	e.closeChats()
 	joinCaches := e.cancelChatCaches()
 	joinTaskCaches := e.cancelTaskCaches()
 	reads := e.backgroundWorkers()
@@ -636,5 +626,5 @@ func (e *Engine) stopWorkers(ctx context.Context) error {
 	defer e.mu.Unlock()
 	defer e.stateTouchWaits(map[string][]string{})
 	// Collect directly: a stopped engine never admits or reloads project work.
-	return e.collectCompleted(ctx)
+	return errors.Join(e.collectCompleted(ctx), e.collectStoppedChats(ctx))
 }
