@@ -102,12 +102,12 @@ function usageReadErrors(data) {
  return `<aside class="usage-errors" role="alert"><p>${icons.alert}${t('일부 자료를 읽지 못했습니다.')}</p><ul>${errors}</ul></aside>`;
 }
 // The caller owns queries and lifecycle; rendering never fetches or refreshes quotas.
-export function usageAnalysis(data,judge=null) {
+export function usageAnalysis(data,judge=null,view={}) {
  const available=data.available && data.total;
  const count=available?data.total.coverage.total:0;
  const filtered=Object.keys(data.filters||{}).length>0;
  const content=!available?`<p class="error-text" role="alert">${t('사용량 자료를 읽지 못했습니다.')}</p>`:count?usageSummaryAnalysis(data.total):empty(filtered?t('조건에 맞는 기록이 없습니다.'):t('기록된 요청이 없습니다.'),filtered?'filter':'');
  const detail=available && count?`<section class="usage-detail"><h3>${t('상세 사용량')}</h3>${usageDetailTable(data)}</section>`:'';
  const jev=judge?`<section class="usage-jev"><p class="subtext">${t('선택 조건은 Jev에 적용되지 않습니다. 시작 프로젝트의 UTC 오늘·이번 달·전체입니다.')}</p>${judgeUsage(judge)}</section>`:'';
- return `<div class="usage-analysis"><p class="subtext">${t('응답 기록 기준')} · ${usageExactTime(data.as_of)}</p>${usageConditions(data)}${usageReadErrors(data)}${content}${usageQuotas(data)}${detail}${jev}</div>`;
+ return `<div class="usage-analysis"><p class="subtext">${t('응답 기록 기준')} · ${usageExactTime(data.as_of)}</p>${usageConditions(data)}${usageReadErrors(data)}${content}${usageQuotas(data)}${usageCharts(data,view)}${detail}${jev}</div>`;
 }
