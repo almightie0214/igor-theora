@@ -10,8 +10,14 @@ async function writeAction(button) {
  return commitWrite(button, def);
 }
 async function commitWrite(button, def) {
- if(state.writeBusy)return;
+ if(state.writeBusy || def.accountDialog && button.closest('dialog')?.composing)return;
  state.writeBusy=true;button.disabled=true;
+ const account=def.accountDialog?button.closest('dialog'):null;
+ const controls=account && def.fieldError?[...account.querySelectorAll('input,button')].filter(node=>node.dataset.action!=='account-cancel'):[];
+ if(account)account.busy=true;
+ controls.forEach(node=>node.disabled=true);
+ if(def.fieldError)def.fieldError(account);
+ let accepted=false;
  const engine=!!def.engine, goalAction=!!def.goalPending;
  if(goalAction){state.goalPending={goal:button.dataset.goal,action:button.dataset.action};if(screen==='compare')paintCompare();}
  // Open synchronously so OAuth isn't blocked as an unsolicited popup.
@@ -20,7 +26,7 @@ async function commitWrite(button, def) {
  try {
   if(def.login)state.loginPending=loginMark(state.settings,button.dataset.provider);
   if(engine){closeToast('engine');waitEngine(button.dataset.action,button);}
-  const result=await def.send(button);
+  const result=await def.send(button);accepted=true;
   def.note?.();
   if(result?.url && popup)popup.location=result.url;
   if((result?.url && !popup) || result?.code) {
@@ -29,7 +35,7 @@ async function commitWrite(button, def) {
    if(result.code)content.append(document.createTextNode(t(' 인증 코드: {0}',result.code)));
    toast(t('로그인'),'error','login',content);
   }
-  if(def.accountDialog)$('account-dialog')?.close();
+  if(account?.isConnected && account.open)account.close();
   if(def.goalDialog){$('goal-dialog').close();$('goal-json').value='';}
   if(engine && state.enginePending){state.enginePending.sent=true;}
   if(def.refresh!==false)await refresh(def.refresh==='settings');
@@ -38,9 +44,12 @@ async function commitWrite(button, def) {
   if(def.login){state.loginPending=null;closeToast('login');}
   if(popup)popup.close();
   if(def.goalDialog && $('goal-error'))$('goal-error').textContent=error.message;
-  fail(error);
+  if(def.fieldError && !accepted){if(account?.isConnected && account.open)def.fieldError(account,error);}
+  else fail(error);
  } finally {
   state.writeBusy=false;button.disabled=engine && !!state.enginePending;
+  if(account)account.busy=false;
+  controls.forEach(node=>node.disabled=false);
   if(goalAction){state.goalPending=null;if(screen==='compare')paintCompare();}
  }
 }

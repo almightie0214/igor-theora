@@ -12,6 +12,8 @@ description: 직접 go test gate가 이전 round 통과 패키지를 재사용�
 2. **같은 후보의 Task checks가 gate의 전체 Go 검사에 편입된다.** 의미상 포함이 확정되는 checks는 한 번의 실제 명령으로 충족하고, 원래 argv와 실제 명령·원문을 연결해 남긴다.
 3. **테스트는 검증 항목마다 한 곳이 소유한다.** engine 테스트는 실제 Git을 쓰지 않고 주입한 가짜 Git으로 조율·상태·오류 전달만 보며, 실제 Git 의미는 `core/gitops`가 단독 소유한다.
 
+gate와 checks의 Go 명령은 계획(포함 관계·영향 패키지)이 끝난 뒤 실행 직전에 `config.GoBuildArgs`로 `-trimpath`와 계약 루트 링크가 붙는다. 계획은 원래 argv로 하므로 아래 재사용·편입 규칙은 이 준비와 독립이다. 자세한 구조는 [[worktree-build-cache]]에 있다.
+
 ## 이전 round 통과 패키지 재사용 (`core/engine/gate_skip.go`)
 
 - `gateSkipDefinition(commands)`: 정의에 `go test` 명령이 정확히 하나이고 `{affected}`가 정확히 한 번, 그 자리가 그 `go test` 안에 있을 때만 참이다. 앞 명령이 실패하면 뒤 검사가 돌지 않아 한 출력으로 전체 통과를 판단할 수 없기 때문이다.

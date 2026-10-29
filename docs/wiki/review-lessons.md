@@ -62,6 +62,13 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 - **L16049.1 — 공통 Wake가 호스트 순회를 기다리면 엔진 쪽 독립 wake도 소용없다.** `cmd/theora/engine_host.go`의 `Wake`가 `h.wake`만 올려서 교체 판정(`engine_host_replace.go`의 `decide`)이 프로젝트 관리 잠금을 기다리는 동안 외부 채팅 wake가 프로젝트 엔진에 닿지 않았다. 원인인 공통 `Wake`가 전용 `wakeMu` 아래 시작된 엔진 snapshot(`wakeProjects`)을 읽어 직접 전달하도록 고쳤고, `startProjects`가 발행하고 `leave`가 제거한다. 교체 판정·확정은 기존 잠금 아래 둔다. 같은 `h.Wake`를 쓰는 endpoint·quota·등록·forward 경로가 함께 해결된다. 자료는 fanout 제거 판별에서 `chat stop waited for host switch query`로 실패했다고 적는다 (`cmd/theora/host_chat_wake_test.go`).
 - **L15559.0 — 새로 만든 조회도 기존 판정의 오류 경계 안에 둔다.** `switch_on_merge` 후속의 바이너리 포함 판정(`core/engine/rebuild.go`의 `switchDependencies`)이 `IsAncestor`의 일시적 Git 오류를 치명적 admission 조회처럼 반환해 Tick이 엔진 종료로 이어졌다. 재빌드 판정의 오류는 WARN 후 1분 예약 재시도라는 계약(DESIGN §15.3·§15.4)이 이미 있었고 그 소유 지점에 `retryReady`/`retryLater`/`buildWarning`을 적용했다. 재시도 키는 선행별(`build-dependency:<goal>/<task>`)이라 같은 원인의 같은 Goal·교차 Goal 후속만 보류하고 독립 구현·진행 중 빌드는 유지한다. 기한 전 wake는 조회도 경고도 반복하지 않고, 오류가 풀려도 바이너리에 포함되지 않았으면 후속은 계속 기다린다. 자료는 `TestRebuild`의 두 행이 원래 반환으로 되돌리면 실제 Tick 오류로 실패하고 수정 뒤 통과했다고 적는다. 이 위키는 그 테스트를 실행하지 않았다.
 
+## worktree 빌드 캐시 준비 ([[worktree-build-cache]])
+
+`worktree-build-cache`의 `shared-compile`·`goal-review` 검토에서 나온 교훈이다. 검증 실행 결과는 교훈 자료의 서술이며 이 위키가 다시 실행하지 않았다.
+
+- **L16507.0 — 옵션 위치를 한 가지로 가정하지 않는다.** `core/config/go_build.go`의 `goBuildCommand`가 `-C`는 하위 명령 앞에만 오고 새 빌드 플래그는 항상 명령 바로 뒤에 넣어도 된다고 가정해, 명령 직후의 유효한 `-C`를 놓치고 잘못된 루트를 주입하거나 명령을 깨뜨렸다. 앞·직후 양쪽의 이동 인자를 같은 `goBuildDir`로 해석하고 실제 cwd와 옵션 시작 위치(`start`)를 반환하게 했으며, `GoBuildArgs`의 조합 위치와 `goLinkArgs`·`goCompiles(list)` 범위가 같은 시작 위치를 쓴다. 이 공통 소유 지점을 agent·engine gate/checks/2a·CLI native gate·재빌드가 모두 부르므로 호출부별 파서는 두지 않았다. 자료에 따르면 수정 전 모두 실패하던 일곱 행을 `TestGoBuildArgs`에 더했고 `TestGoBuildPaths`가 실제 Go 실행으로 post-command `-C`를 확인한다.
+- **L16530.0 — 상속·저장된 옵션이 유효값을 바꾼다.** `GoBuildArgs`가 명시 argv만으로 컴파일 여부를 확정한 뒤에야 상속 옵션을 읽어, `GOFLAGS`로 `-export`·`-compiled`를 요청한 `go list`가 준비를 우회했다. 상속 옵션을 먼저 읽고 명시 argv가 덮어쓴 값으로 `goCompiles`를 판정하며, 명시 `false`로 끈 list는 원문을 돌려준다. 상속 옵션 읽기(`goInheritedArgs`)와 링크 검증은 분리됐다. `docs/core/design/11-config.md`와 `docs/core/TESTS.md`도 같은 유효 옵션 규칙으로 맞췄다.
+
 ## 독립 기능 파일 소유 전환 ([[feature-owned-files]], [[console-route-contract]])
 
 `feature-owned-files`의 `read-route-contract`·`write-routes`·`goal-review` 검토에서 나온 교훈이다. 검증 실행 결과와 증거 해시는 교훈 자료의 서술이며 이 위키가 다시 실행하거나 원본 증거 파일을 읽지 않았다.
