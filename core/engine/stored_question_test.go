@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -15,59 +16,48 @@ import (
 
 func TestStoredQuestionReader(t *testing.T) {
 	t.Parallel()
-	for _, answered := range []bool{false, true} {
-		t.Run(fmt.Sprint(answered), func(t *testing.T) {
-			t.Parallel()
-			f, a := storedReaderFixture(t, answered)
-			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-				var bodies []string
-				for _, item := range req.Items {
-					if strings.HasPrefix(item.Text, "# Task input ") {
-						_, body, _ := strings.Cut(item.Text, "\n\n")
-						bodies = append(bodies, body)
-					}
-				}
-				if strings.Join(bodies, "|") != "큐 답 원문" {
-					t.Errorf("Task 입력: %q", bodies)
-				}
-				if strings.Count(requestText(req), "큐 답 원문") != 1 {
-					t.Error("답이 packet과 큐에서 중복 전달됨")
-				}
-				return writeSubmit("t1.txt", "답을 반영"), nil
-			})
-			other, err := store.Open(filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer other.Close()
-			f.e = New(f.deps)
-			if err := f.e.Reset(f.ctx); err != nil {
-				t.Fatal(err)
-			}
-			task := f.task("t1")
-			if task.Status != graph.Paused || task.PauseReason != graph.AnswerWait {
-				t.Fatal(task)
-			}
-			if !answered {
-				if err := other.Tell(f.ctx, ref(task), "큐 답 원문", "human"); err != nil {
+	for _, stage := range []string{"implement", "merge"} {
+		for _, answered := range []bool{false, true} {
+			t.Run(stage+fmt.Sprint(answered), func(t *testing.T) {
+				t.Parallel()
+				f, a := storedReaderStage(t, stage, answered)
+				f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+					checkStoredReaderRequest(t, req)
+					return writeSubmit("t1.txt", "답을 반영"), nil
+				})
+				other, err := store.Open(filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+				if err != nil {
 					t.Fatal(err)
 				}
-			}
-			f.done()
-			runs := runsAt(f.runs("t1"), "implement")
-			if len(runs) != 2 || runs[1].Attempt != a.task.Attempt || runs[1].Round != a.round || runs[1].Worktree != a.worktree || len(runsAt(f.runs("t1"), "prepare")) != 1 {
-				t.Fatal("질문 재개 신원 변경", runs)
-			}
-		})
+				defer other.Close()
+				f.e = New(f.deps)
+				if err := f.e.Reset(f.ctx); err != nil {
+					t.Fatal(err)
+				}
+				task := f.task("t1")
+				if task.Status != graph.Paused || task.PauseReason != graph.AnswerWait {
+					t.Fatal(task)
+				}
+				if !answered {
+					if err := other.AppendEvent(f.ctx, a.runID, "note", `{"operator_message":{"text":"큐 답 원문","by":"human"}}`, f.clock.Now()); err != nil {
+						t.Fatal(err)
+					}
+				}
+				f.done()
+				checkStoredReaderDelivery(t, f, a)
+			})
+		}
 	}
 	t.Run("budget and retry", checkStoredReaderNotes)
+	for _, saved := range []bool{false, true} {
+		t.Run("merge restart "+fmt.Sprint(saved), func(t *testing.T) { checkStoredMergeRestart(t, saved) })
+	}
 }
 
 // The writer-owned representation is seeded explicitly; opening the database
 // and resetting the engine must not manufacture it.
-func storedReaderFixture(t *testing.T, answered bool) (*fixture, *attemptState) {
-	f := newFixture(t, oneTask(), nil)
-	_, a := seedRestartAttempt(t, f)
+func storedReaderStage(t *testing.T, stage string, answered bool) (*fixture, *attemptState) {
+	f, a := storedReaderSource(t, stage)
 	if err := f.e.openTaskGit(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +77,7 @@ func storedReaderFixture(t *testing.T, answered bool) (*fixture, *attemptState) 
 }
 
 func checkStoredReaderNotes(t *testing.T) {
-	f, a := storedReaderFixture(t, true)
+	f, a := storedReaderStage(t, "implement", true)
 	appendRestartEvent(t, f, a.runID, agent.Note, map[string]any{"budget_grant": map[string]string{"reason": "한도 승인"}}, f.clock.Now())
 	if err := f.e.operatorAnswer(f.ctx, a, a.runID); err != nil {
 		t.Fatal(err)
@@ -105,5 +95,131 @@ func checkStoredReaderNotes(t *testing.T) {
 	}
 	if a.packet.Operator == nil || !strings.Contains(a.packet.Operator.Answer, "다시 판단") {
 		t.Fatal(a.packet.Operator)
+	}
+}
+
+func storedReaderSource(t *testing.T, stage string) (*fixture, *attemptState) {
+	f := newFixture(t, oneTask(), nil)
+	if stage == "implement" {
+		_, a := seedRestartAttempt(t, f)
+		return f, a
+	}
+	a := seedMergeReady(t, f)
+	if stage == "merge restart" {
+		if err := f.e.openStage(f.ctx, a, "review"); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.db.FinishRun(f.ctx, a.runID, "failed", graph.ReviewRejected, `{"findings":[]}`, store.Usage{}, f.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+		a.round++
+		a.entry = "implement"
+		f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+			return writeSubmit("t1.txt", "second round"), nil
+		})
+		if err := f.e.roundStages(f.ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.e.openStage(f.ctx, a, "merge"); err != nil {
+		t.Fatal(err)
+	}
+	return f, a
+}
+
+func checkStoredReaderRequest(t *testing.T, req codex.Request) {
+	var bodies []string
+	for _, item := range req.Items {
+		if strings.HasPrefix(item.Text, "# Task input ") {
+			_, body, _ := strings.Cut(item.Text, "\n\n")
+			bodies = append(bodies, body)
+		}
+	}
+	if strings.Join(bodies, "|") != "큐 답 원문" {
+		t.Errorf("Task 입력: %q", bodies)
+	}
+	if strings.Count(requestText(req), "큐 답 원문") != 1 {
+		t.Error("답이 packet과 큐에서 중복 전달됨")
+	}
+
+}
+
+func checkStoredReaderDelivery(t *testing.T, f *fixture, a *attemptState) {
+	if err := checkImplementOrder(taskAttemptRuns(f.runs("t1"))); err != nil {
+		t.Fatal(err)
+	}
+	inputs, err := f.db.TaskInputHistory(f.ctx, ref(a.task))
+	if err != nil || len(inputs) != 1 {
+		t.Fatal(inputs, err)
+	}
+	runs := runsAt(f.runs("t1"), "implement")
+	_, delivered := blockedInputPositions(t, f)
+	if len(runs) != 2 || delivered != runs[1].ID || runs[1].Attempt != a.task.Attempt || runs[1].Round != a.round || runs[1].Worktree != a.worktree || len(runsAt(f.runs("t1"), "prepare")) != 1 {
+		t.Fatal("질문 재개 신원 변경", runs)
+	}
+}
+
+func checkStoredMergeRestart(t *testing.T, saved bool) {
+	f, a := storedReaderStage(t, "merge restart", true)
+	prior, err := f.e.restartAttempt(f.ctx, f.task("t1"))
+	if err != nil || prior == nil {
+		t.Fatal(prior, err)
+	}
+	f.transition("t1", graph.Event{Kind: graph.Answer, AllDependenciesDone: true})
+	for range 2 {
+		prior.task = f.task("t1")
+		if err := f.e.openStage(f.ctx, prior, "implement"); err != nil {
+			t.Fatal(err)
+		}
+		if saved {
+			saveStoredReaderRequest(t, f, prior)
+		}
+		f.e = New(f.deps)
+		if err := f.e.Reset(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		prior = f.e.continued[taskKey{"g1", "t1"}]
+		if prior == nil || prior.round != a.round || prior.entry != "implement" {
+			t.Fatal("빈 소비 재진입 복원 누락", prior, f.log.String())
+		}
+	}
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		checkStoredReaderRequest(t, req)
+		return writeSubmit("t1.txt", "after restart"), nil
+	})
+	f.done()
+	checkStoredMergeDone(t, f, a)
+}
+
+func saveStoredReaderRequest(t *testing.T, f *fixture, prior *attemptState) {
+	// Save through the real queue/request boundary before the simulated crash.
+	spec := f.e.agentSpec(f.ctx, prior, "implementer")
+	inputs, err := f.db.PendingTaskInputs(f.ctx, prior.runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inputs) > 0 {
+		req := codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: spec.Packet}, {Kind: "message", Role: "user", Text: fmt.Sprintf("# Task input %d (human_answer)\n\n큐 답 원문", inputs[0].ID)}}}
+		data, err := json.Marshal(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.db.AppendTaskRequest(f.ctx, prior.runID, string(data), []int64{inputs[0].ID}, f.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func checkStoredMergeDone(t *testing.T, f *fixture, a *attemptState) {
+	runs := runsAt(f.runs("t1"), "implement")
+	if len(runs) != 5 || runs[4].Round != a.round || runs[4].Worktree != a.worktree || len(runsAt(f.runs("t1"), "prepare")) != 1 {
+		t.Fatal(runs)
+	}
+	if err := checkImplementOrder(taskAttemptRuns(f.runs("t1"))); err != nil {
+		t.Fatal(err)
+	}
+	_, delivered := blockedInputPositions(t, f)
+	if delivered == 0 {
+		t.Fatal("답 미전달")
 	}
 }

@@ -15,7 +15,7 @@ import (
 
 func TestBlockedInput(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"review retry", "budget grant", "automatic limit"} {
+	for _, mode := range []string{"review retry", "budget grant", "automatic limit", "stored limit"} {
 		t.Run(mode, func(t *testing.T) { checkBlockedInputRun(t, mode) })
 	}
 	for _, boundary := range []string{"before action", "after action", "rollback", "cause changed", "closed", "deselected"} {
@@ -44,7 +44,7 @@ func blockedFixture(t *testing.T, budget bool) (*fixture, int64) {
 }
 
 func blockedHandover(t *testing.T, f *fixture, mode string) {
-	if mode == "automatic limit" {
+	if mode == "automatic limit" || mode == "stored limit" {
 		for range 10 {
 			id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "maestro", Attempt: 1, Round: 1, StartedAt: f.clock.Now()})
 			if err != nil {
@@ -78,8 +78,16 @@ func blockedHandover(t *testing.T, f *fixture, mode string) {
 }
 
 func checkBlockedInputRun(t *testing.T, mode string) {
-	f, blocking := blockedFixture(t, mode == "budget grant")
+	var f *fixture
+	var blocking int64
 	var bodies []string
+	stored := mode == "budget grant" || mode == "stored limit"
+	if stored {
+		f, blocking = storedBlockedFixture(t)
+		bodies = append(bodies, "큐 답 원문")
+	} else {
+		f, blocking = blockedFixture(t, false)
+	}
 	if mode == "review retry" {
 		tellTaskInput(t, f, "ordinary before handover")
 		bodies = append(bodies, "ordinary before handover")
@@ -91,7 +99,11 @@ func checkBlockedInputRun(t *testing.T, mode string) {
 		})
 	}
 	blockedHandover(t, f, mode)
-	tellTaskInput(t, f, "use the recorded direction")
+	if stored {
+		tellBlockedReader(t, f, "use the recorded direction")
+	} else {
+		tellTaskInput(t, f, "use the recorded direction")
+	}
 	bodies = append(bodies, "use the recorded direction")
 	if f.task("t1").Status != graph.Blocked {
 		t.Fatal("tell acted as grant")
@@ -102,7 +114,7 @@ func checkBlockedInputRun(t *testing.T, mode string) {
 		if strings.Contains(requestText(req), "ordinary before handover") {
 			t.Error("ordinary tell reached reply judgment")
 		}
-		if mode == "budget grant" {
+		if stored {
 			return response(toolCall("grant_budget", map[string]any{"reason": "Concrete remaining work"})), nil
 		}
 		if n == first {
@@ -114,16 +126,29 @@ func checkBlockedInputRun(t *testing.T, mode string) {
 		return response(toolCall("retry", map[string]any{"reason": "Different approach"})), nil
 	})
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		assertTaskInputBodies(t, req, bodies...)
+		var got []string
+		for _, item := range req.Items {
+			if strings.HasPrefix(item.Text, "# Task input ") {
+				_, body, _ := strings.Cut(item.Text, "\n\n")
+				if item.Role != "user" {
+					t.Error("input is not a user message")
+				}
+				got = append(got, body)
+			}
+		}
+		if strings.Join(got, "|") != strings.Join(bodies, "|") || strings.Count(requestText(req), "use the recorded direction") != 1 {
+			t.Errorf("구현 요청 입력=%q 기대=%q; 원문=%s", got, bodies, requestText(req))
+		}
 		return writeSubmit("t1.txt", "complete"), nil
 	})
+	checkBlockedReaderAction(t, f)
 	f.done()
 	f.waitJobs()
 	processed, delivered := blockedInputPositions(t, f)
-	if processed == 0 || delivered == 0 {
+	if processed == 0 || delivered == 0 || processed == delivered {
 		t.Fatalf("positions %d %d", processed, delivered)
 	}
-	if mode == "budget grant" && f.task("t1").Attempt != 1 {
+	if stored && f.task("t1").Attempt != 1 {
 		t.Fatal("grant changed attempt")
 	}
 	before := len(runsAt(f.runs("t1"), "maestro"))

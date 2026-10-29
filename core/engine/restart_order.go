@@ -234,6 +234,8 @@ func validImplementStep(prev, run store.Run) bool {
 		switch prev.Stage {
 		case "prepare":
 			return prev.Status == "succeeded"
+		case "merge":
+			return prev.Failure == graph.NeedsInput
 		case "implement":
 			// Startup selects by stage and events, not failure: a process can die after FinishRun and before capture or the task transition.
 			return prev.Status == "succeeded" || prev.Status == "interrupted" || prev.Status == "failed"
