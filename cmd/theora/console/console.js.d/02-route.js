@@ -37,7 +37,9 @@ function address(path,mode='push') {
  if(path!==undefined)history[mode==='push'?'pushState':'replaceState'](null,'',path);
  if(addressKey===location.href)return;
  captureListPlace(addressKey);
+ if(screen==='usage')captureUsagePlace(addressKey);
  cancelMouseGesture();
+ cancelPullRefresh();
  const previous=addressKey;addressKey=location.href;
  const cancelled=[...liveReads.values()].filter(read=>read.address===previous);
  retiredReads=cancelled.map(read=>{read.controller.abort();return read.promise;});

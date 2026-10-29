@@ -262,6 +262,8 @@ CREATE INDEX IF NOT EXISTS events_check_results ON events(kind,json_extract(payl
 
 `PendingChecks`는 문자열 요청 중 Task가 존재하고 모두 done인 Goal을 먼저 materialize한 뒤 그 Goal의 착륙 확인 결과 후보만 연결한다. request와 Goal의 원래 JSON 값별 집계·run의 distinct 성공/실패 수와 interrupted 제외는 유지하며 요청 seq 순으로 반환한다. `ModelCycleNotices`는 객체 model_cycle 후보를 원천 seq 순으로 읽고 저장된 사건만 반환한다. 이 읽기 경계는 engine·콘솔·push의 같은 Store API에 적용되며 사건을 생산하거나 완료·선택 상태를 쓰지 않는다. invalid JSON·누락·잘못된 타입은 각 조회의 기존 유효성·타입·값 비교 조건으로 판정하며 키 escape·공백을 포함한 유효 JSON은 같은 사건으로 해석한다.
 
+`DecisionList(ctx,query)`와 `DecisionDetail(ctx,seq)`는 결정 목록·상세에 같은 투영을 사용한다. 각각 읽기 전용 transaction 하나에서 결정, 작성 실행의 실제 소유 Task와 제목, 원천 요청의 검토 이력, 존재하는 Task 대화 연결을 읽는다. 목록의 rows·total·goal_options도 이 snapshot에서 계산하므로 별도 writer의 중간 commit을 섞지 않는다. 완료·닫힘·과거 attempt·lane을 제외하지 않으며 필터는 페이지를 자르기 전에 교집합으로 적용한다. 기본 순서는 event seq 내림차순, 페이지는 50행이고 끝 이후도 요청 page·정확한 total·빈 rows를 반환한다. 전체 기록을 자르는 상한은 없다. Goal 후보는 필터와 무관한 결정 소유 Goal id의 정렬 목록이다. 검색은 D번호·Goal/Task id/제목·상황·선택·근거·연결된 판정 instruction의 대소문자 무시 리터럴 부분 일치이며 SQL 와일드카드나 본문 실행으로 해석하지 않는다. 없는 결정은 `ErrDecisionNotFound`, 잘못된 페이지·판정 필터·Goal 없는 Task 필터와 인식 가능한 깨진 원천·SQL·취소는 오류다. 조회는 연결 보충·입력 전달·질문 해소·읽음·상태 쓰기를 하지 않으며 Markdown 파일을 읽지 않는다.
+
 `DesignChatSnapshot`은 대화의 대기 카드 판정과 `DesignDelivery` 턴 목록을 한 읽기 transaction에서 반환한다. 상세 응답의 입력 잠금과 카드 표시가 서로 다른 답 수용·닫힘 판본을 따르지 않게 하는 경계다.
 
 설계 전달 상태 조회 `DesignDeliveries`도 저장된 전달 상태·출처를 순서대로 읽기만 하며, 쓰기 연결에서 호출해도 출처를 보충하거나 행을 바꾸지 않는다. 출처 보충은 쓰기 `Open`의 초기화와 pending·후속 턴 writer의 검증 transaction이 맡으므로 상세 조회가 쓰기 권한을 요구하지 않는다. 빈 대화와 없는 대화는 빈 결과이며, 취소된 context와 읽기 SQL 오류는 호출자에게 반환한다.
@@ -313,6 +315,10 @@ CREATE INDEX IF NOT EXISTS events_check_results ON events(kind,json_extract(payl
 캐시 산식은 §8.5의 공유 산식을 사용한다. HitInput/HitCached는 같은 유효 쌍의 분모/분자만 더하고 HitCount/Total이 hit_n/hit_m이다. CachedInput이 미확인인 요청의 확인된 Input도 히트 분모에 넣지 않는다. ReuseSum은 각 요청의 100% 상한 적용 후 반올림 전 비율 합이며 ReuseCount/Total이 N/M이다. 평균은 ReuseSum/ReuseCount, 히트는 HitCached/HitInput을 마지막에 구하고 계산 가능 수나 분모가 0이면 비율은 없다. 그룹·버킷을 합칠 때 합과 횟수를 더하며 평균끼리 평균 내지 않는다. 재사용은 저장된 PrevInput/PrevInputKnown만 사용하고 필터 안에서 이전 요청을 다시 찾지 않으며 Refresh·Tried는 제외한다. HitReasons/ReuseReasons는 계산 가능(빈 사유), unknown/missing/invalid/zero와 재사용의 request_kind 제외를 구별한다.
 
 구현 결정도 작성 run의 `note`로 저장한다. 같은 run과 call_id의 내용이 같으면 기존 event를 돌려주고 다르면 오류다. event seq가 결정 번호 D의 정본이며 lane의 기록은 lane run에 속한다. 활성 입력에서 새 결정을 기록한 event envelope에 advisor_enabled를 함께 저장하여 요청 연결 전 중단을 식별하고 비활성 때의 결정을 소급 판단하지 않는다. 같은 호출을 다시 기록해도 최초 표식과 결정 번호는 유지한다. 질문은 부모 구현 run의 advisor_question·advisor_call_id·context note이며 같은 run·call_id는 같은 원문만 멱등 수용한다. 별도 표나 번호 카운터 없이 부모 Task로 모은다.
+
+콘솔 결정 투영은 기존 결정 reader와 소유 검증·run 소유 사슬을 재사용하고 D번호를 다시 매기지 않는다. seq·작성/부모 run·검토 run/요청 식별자는 JSON에서 십진 문자열이다. `advisor_request.id`와 부모 구현 run이 같은 원천 D를 가리키는 요청만 연결하며 본문·종류를 원천 event와 대조한다. 판정은 확정 `runs.result`와 기존 판정 검증을 사용하고 run id 순으로 중단·실패·재처리 이력을 남긴다. 최신 연결 요청으로 목록 상태를 정하며 waiting/running/ok/redirect/error/unrecorded를 구별한다. 요청 전 활성 표식이 있으면 waiting, 비활성 기록이면 unrecorded이고 interrupted/failed는 error이지 ok가 아니다. 확정 결과의 입력 연결 note가 아직 없어도 결과를 다시 판정하거나 조회 중 보충하지 않는다.
+
+구현 결정에는 이전 D/지시를 가리키는 명시 응답 참조가 없으므로 response_status는 unrecorded다. 후속 결정의 본문·같은 run·task_inputs.delivered_run이나 검토자의 redirect 입력을 구현자 응답으로 승격하지 않는다. 사람 질문은 별도 advisor_question 원천에 연결되며 D와의 참조가 없으므로 question_status는 unlinked다. 질문→표시 턴→명시 사람 답의 원천이 있어도 해당 D의 넘김으로 묶지 않는다. 실제 소유 Goal/Task가 일치하는 기존 design_chats.id만 별도 task_chat으로 제공하고, 방이 삭제됐으면 링크를 생략한다. 새 방이나 질문을 만들지 않으며 조회 오류를 연결 없음으로 숨기지 않는다. 작성 run 식별자는 미기록 응답에서도 유지한다.
 
 개발 보조물 게시 요청과 후보별 게시 결과도 완료 run의 append-only `note`로 남긴다. 요청은 성공 검토의 candidate·manifest를 가리키며 Task의 durable done 뒤에만 소비한다. 게시 성공과 이름 충돌은 후보별로 기록해 부분 성공을 보존하고 I/O 실패는 미소비로 남긴다. 조회는 done·현재 attempt·완료 commit이 일치하고 미처리 후보가 있는 요청을 먼저 골라 해당 요청·결과 note만 읽으며 이미 소비한 요청의 snapshot이나 홈 잠금에 접근하지 않는다. 파일 쓰기는 transaction 밖에서 하므로 결과 기록 전 중단은 대상의 내용 일치 검사로 완결한다.
 

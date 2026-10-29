@@ -16,7 +16,7 @@ export const tables = {
   columns:{project:{label:t('프로젝트'),min:96,width:96},path:{label:t('경로'),min:160,width:160},progress:{label:t('진행'),min:64,width:64},engine:{label:t('엔진'),min:128,width:160},running:{label:t('실행'),min:64,width:64},pending:{label:t('대기'),min:64,width:64},detail:{label:t('상세'),min:96,width:96}}},
  'project-goals':{name:'project-goals',key:'project-goals',label:t('프로젝트 Goal'),class:'goal-table',dom:true,cols:['goal','status','progress'],room:'goal',saved:['status','progress'],sorts:{goal:'asc',status:'asc',progress:'asc'},
   columns:{goal:{label:'Goal',min:160,width:160},status:{label:t('상태'),min:64,width:64},progress:{label:t('진행'),min:64,width:64}}},
- 'jev-usage':{name:'jev-usage',key:'jev-usage',label:t('Jev 사용량'),class:'usage-table',dom:true,cols:['period','requests','input','output','cost'],room:'period',saved:['requests','input','output','cost'],sorts:{period:'asc',requests:'asc',input:'asc',output:'asc',cost:'asc'},
+ 'jev-usage':{name:'jev-usage',key:'jev-usage',orderScope:'page',label:t('Jev 사용량'),class:'usage-table',dom:true,cols:['period','requests','input','output','cost'],room:'period',saved:['requests','input','output','cost'],sorts:{period:'asc',requests:'asc',input:'asc',output:'asc',cost:'asc'},
   columns:{period:{label:t('기간'),min:160,width:160},requests:{label:t('요청'),min:64,width:64},input:{label:t('입력'),min:64,width:64},output:{label:t('출력'),min:64,width:64},cost:{label:t('비용 (추정)'),min:64,width:64}}},
  overview:{name:'overview',key:'overview',label:t('Task 개요'),class:'task-brief',dom:true,cols:['item','content'],room:'content',saved:['item'],sorts:{item:'asc',content:'asc'},
   columns:{item:{label:t('항목'),min:96,width:96},content:{label:t('내용'),min:160,width:160}}},
@@ -133,8 +133,8 @@ export function nextOrder(order={},key,table) {
  return order.dir===first?{...order,sort:key,dir:first==='asc'?'desc':'asc'}:{...order,sort:'',dir:''};
 }
 const orderOf=def=>orders.get(tableKey(def))??{sort:'',dir:''};
-export function resetOrders(root=globalThis.document) {
- orders.clear();
+export function resetOrders(root=globalThis.document,scope='') {
+ for(const key of orders.keys())if(!scope||(defs.get(key)?.orderScope||'project')===scope)orders.delete(key);
  for(const table of root?.querySelectorAll('[data-table]')??[])applyOrder(table);
 }
 const tagOf=node=>String(node.tagName||node.tag||'').toLowerCase();

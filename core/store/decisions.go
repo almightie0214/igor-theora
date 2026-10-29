@@ -92,8 +92,11 @@ func decisionOwner(ctx context.Context, tx *sql.Tx, d Decision) error {
 const decisionsWhere = `e.kind='note' AND CASE WHEN json_valid(e.payload) THEN json_type(e.payload,'$.decision')='object' ELSE 0 END`
 
 func (s *Store) Decisions(ctx context.Context, ref graph.TaskRef) ([]Decision, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT e.seq,json_extract(e.payload,'$.decision') FROM events e WHERE `+decisionsWhere+`
- AND json_extract(e.payload,'$.decision.goal')=? AND json_extract(e.payload,'$.decision.task')=? ORDER BY e.seq`, ref.GoalID, ref.ID)
+	return decisionRows(ctx, s.db, ` AND json_extract(e.payload,'$.decision.goal')=? AND json_extract(e.payload,'$.decision.task')=?`, ref.GoalID, ref.ID)
+}
+
+func decisionRows(ctx context.Context, q designQuery, where string, args ...any) ([]Decision, error) {
+	rows, err := q.QueryContext(ctx, `SELECT e.seq,json_extract(e.payload,'$.decision') FROM events e WHERE `+decisionsWhere+where+` ORDER BY e.seq`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query decisions: %w", err)
 	}

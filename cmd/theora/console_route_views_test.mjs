@@ -43,9 +43,11 @@ async function checkViews() {
  for(const view of ['status','goals','graph']) {
   document.querySelector(`[data-board-view="${view}"]`).click();await flush();assert.deepEqual(visibleKeys().sort(),['A/g/t','B/g/t']);assert.equal(location.searchParams.has('goal'),false);
  }
- const usage={total:{uncached:10,input:20,output:30,runs:1},rows:[{id:'g',uncached:10,input:20,output:30,runs:1,failed:0}]};
+ const measure=n=>({recorded:n,confirmed:n,confirmed_n:1});
+ const aggregate={tokens:Object.fromEntries(['input','uncached','cached','output','write','write_5m','write_1h','input_output'].map(k=>[k,measure(20)])),hit:.5,reuse:.2,hit_input:20,hit_cached:10,reuse_sum:.2,coverage:{total:1,hit_n:1,hit_m:1,reuse_n:1,reuse_m:1}};
+ const usage={available:true,home_available:true,history_available:true,as_of:'2026-01-01T00:00:00Z',from:'2026-01-01T00:00:00Z',to:'2026-01-02T00:00:00Z',zone:'UTC',by:'goal',facets:{},filters:{},quotas:[],series:[],relations:[],total:aggregate,rows:[{...aggregate,tokens:{...aggregate.tokens},key:'A/g'}]};
  apiOverrides.set('/api/usage',usage);await move('/usage');
- const usageTable=()=>document.querySelector('[data-table="usage"]');
+ const usageTable=()=>document.querySelector('[data-table="usage-analysis"]');
  const widths=table=>table.querySelectorAll('col').map(col=>Number(col.getAttribute('width')));
  const original=usageTable(),handle=original.querySelector('.column-size'),initial=widths(original);
  const oldScroll=original.closest('.table-scroll');oldScroll.scrollLeft=120;
@@ -54,24 +56,24 @@ async function checkViews() {
  assert.equal(document.documentElement.hasPointerCapture(27),true);assert.equal(handle.hasPointerCapture(27),false);
  dispatch('pointermove',{target:document.documentElement,pointerId:27,clientX:110});
  const working=widths(original);assert.equal(working[0],initial[0]+10);
- usage.rows[0].output=40;
+ usage.rows[0].tokens.output=measure(40);
  await run('readPanels({project:currentProject(),tables:["model_usage"]})');await flush();
  const replacement=usageTable();
  assert.notEqual(replacement,original);assert.equal(handle.isConnected,false);
  assert.equal(oldScroll.isConnected,false);assert.equal(oldScroll.scrollLeft,0,'a removed scroll box cannot supply the previous scroll offset');
  assert.deepEqual(widths(replacement),working,'the observer must adopt working widths before the next pointer move');
  assert.equal(replacement.dataset.sizing,'true');assert.equal(replacement.closest('.table-scroll').scrollLeft,120);
- assert.equal(replacement.querySelector('td[data-col="output"]').textContent,'40');
+ assert.equal(replacement.querySelector('td[data-col="output"] summary').textContent,'40');
  dispatch('pointermove',{target:document.documentElement,pointerId:27,clientX:125});
  assert.equal(widths(replacement)[0],initial[0]+25,'a detached handle must not end the drag');
  const committed=widths(replacement);
  dispatch('pointerup',{target:document.documentElement,pointerId:27,clientX:125});await flush();
  assert.equal(document.documentElement.hasPointerCapture(27),false);assert.equal(replacement.hasAttribute('data-sizing'),false);
- usage.rows[0].output=50;
+ usage.rows[0].tokens.output=measure(50);
  await run('readPanels({project:currentProject(),tables:["model_usage"]})');await flush();
  assert.notEqual(usageTable(),replacement);assert.deepEqual(widths(usageTable()),committed,'the next live redraw must keep every committed column width');
  assert.equal(usageTable().closest('.table-scroll').scrollLeft,120);
- assert.equal(usageTable().querySelector('td[data-col="output"]').textContent,'50');
+ assert.equal(usageTable().querySelector('td[data-col="output"] summary').textContent,'50');
  apiOverrides.delete('/api/usage');await move('/tasks?view=status');
  console.log('PASS project views: same A/B Goal+Task IDs, project/Goal origin, filters, Goal/project search, counts, done rows and scope across view switches; /usage table replacement during pointer sizing retains working widths, scroll and root capture, subsequent move/up and committed redraw widths');
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {File} from 'node:buffer';
 import {readFile} from 'node:fs/promises';
 import * as F from './console_dom_fixture.mjs';
+import {composeStore} from './console_compose_fixture.mjs';
 const {boot,run,flush,move,$,document,apiOverrides,writes}=F;
 const moduleText=await readFile(new URL('./console/lang.js',import.meta.url),'utf8');
 const L=await import('data:text/javascript;base64,'+Buffer.from(moduleText).toString('base64'));
@@ -90,21 +91,7 @@ for(const edit of ['remove','add']){
 console.log('PASS language switch: unsaved folder addition/removal asks and cancel keeps the actual settings form');
 
 // Real composer operations remain owned by the module after navigation removes its DOM.
-globalThis.document=document;globalThis.designViews=F.V;globalThis.File=File;
-Object.defineProperty(globalThis,'location',{configurable:true,get:()=>F.location});
-globalThis.window={matchMedia:()=>({matches:false}),addEventListener(){}};globalThis.localStorage={getItem:()=>null,setItem(){}};
-globalThis.ResizeObserver=class{observe(){}disconnect(){}};globalThis.MutationObserver=class{observe(){}disconnect(){}};
-const records=new Map(),held=[];let holdWrites=false;
-const database={createObjectStore(){},transaction(_store,mode){
- const tx={objectStore(){return {get:key=>operation('get',key),put:(value,key)=>operation('put',key,value),delete:key=>operation('delete',key)};}};
- const operation=(kind,key,value)=>{
-  const request={},finish=()=>{if(kind==='get')request.result=records.get(key);if(kind==='put')records.set(key,value);if(kind==='delete')records.delete(key);tx.oncomplete?.();};
-  setImmediate(()=>{if(holdWrites&&mode==='readwrite')held.push(finish);else finish();});return request;
- };return tx;
-}};
-globalThis.indexedDB={open(){const req={result:database};setImmediate(()=>req.onsuccess?.());return req;}};
-const source=(await readFile(new URL('./console/design.js',import.meta.url),'utf8')).replace("import * as V from '/static/views.js';",'const V=globalThis.designViews;');
-const D=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+const {D,records,held,setHoldWrites,setFailWrites}=await composeStore();
 const model={provider:'codex',model:'test',effort:'high'};
 F.snapshot.providers=[{id:'codex',name:'Codex',connected:true}];
 apiOverrides.set('/api/settings',{roles:{reviewer:[model]},models:{codex:[]}});
@@ -126,11 +113,16 @@ await pick();assert.ok($('language-confirm'));
 $('language-confirm').querySelector('[data-action="dialog-cancel"]').click();await flush();
 assert.match($('design-files').textContent,/draft.txt/);assert.equal(languageWrites().length,beforeAttachmentCancel);
 $('design-files').querySelector('[data-remove-file]').click();await flush();
-$('design-text').value='draft after leaving';holdWrites=true;$('design-text').dispatchEvent({type:'input'});await flush();assert.equal(held.length,1);
+$('design-text').value='draft after leaving';setHoldWrites(true);$('design-text').dispatchEvent({type:'input'});await flush();assert.equal(held.length,1);
 await move('/tasks');trackReload();const savedReloads=reloads,savedWrites=languageWrites().length;
 await pick();assert.equal(document.body.inert,true);assert.equal(languageWrites().length,savedWrites);assert.equal($('language-confirm'),null);assert.equal(reloads,savedReloads);
-holdWrites=false;held.splice(0).forEach(finish=>finish());await flush();
+setHoldWrites(false);held.splice(0).forEach(finish=>finish());await flush();
 assert.ok($('language-confirm'));$('language-confirm').querySelector('[data-action="dialog-confirm"]').click();await flush();assert.equal(reloads,savedReloads+1);
 await start();assert.equal($('design-text').value,'draft after leaving');
 console.log('PASS language menu choices/current/keyboard/folding, idle reload, dirty cancel/confirm/error, in-flight attachment and navigated composer draft persistence');
+records.clear();setFailWrites(true);await start();$('design-text').value='저장 실패해도 남길 언어 변경 초안';$('design-text').dispatchEvent({type:'input'});await flush();
+apiOverrides.set('/api/design/2?project=A',{chat:{id:2,model},turns:[],drafts:[]});await move('/design/2?source=A');assert.equal($('design-text').value,'');await move('/tasks');trackReload();assert.equal(run('languageDirty()'),false);
+const failedReloads=reloads,failedWrites=languageWrites().length;await pick();assert.ok($('language-confirm'));assert.equal(reloads,failedReloads);assert.equal(languageWrites().length,failedWrites);
+$('language-confirm').querySelector('[data-action="dialog-cancel"]').click();await flush();assert.equal(document.body.inert,false);await move('/design/1?source=A');assert.equal($('design-text').value,'저장 실패해도 남길 언어 변경 초안');assert.equal(records.size,0);
+console.log('PASS language exit after an actual failed draft transaction and empty replacement editor still asks, cancel retains original text');
 console.log('Environment: '+process.version+' '+process.platform+'/'+process.arch+'; shipped console.js/design.js with isolated DOM/API/IndexedDB; browser layout not exercised');

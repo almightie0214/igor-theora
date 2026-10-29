@@ -1,7 +1,7 @@
 function resetTables() {
  state.runningChip='';
  state.tableOrders={board:{sort:'',dir:'',filters:{goal:new Map()}},goals:{sort:'',dir:'',filters:{status:new Map()}},done:{sort:'',dir:'',filters:{goal:new Map()}}};
- T.resetOrders(document);
+ T.resetOrders(document,'project');
 }
 resetTables();
 const boardScreen=()=>state.boardView==='goals'?'goals':'board';

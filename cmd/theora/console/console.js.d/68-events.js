@@ -20,7 +20,7 @@ document.addEventListener('click',event=>{
  const link=event.target.closest('a[href]');
  if(link && state.snapshot && !event.defaultPrevented && event.button===0 && !event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey && !link.hasAttribute('target') && !link.hasAttribute('download')) {
   const url=new URL(link.href,location.href);
-  if(url.origin===location.origin && (!url.search || taskRunLink(url) || ['/tasks','/done','/projects'].includes(url.pathname) || url.pathname.startsWith('/task/') || url.pathname.startsWith('/design')) && !url.hash && consolePath(url.pathname)) {
+  if(url.origin===location.origin && (!url.search || taskRunLink(url) || ['/tasks','/done','/projects','/usage','/usage-view'].includes(url.pathname) || url.pathname.startsWith('/task/') || url.pathname.startsWith('/design')) && !url.hash && consolePath(url.pathname)) {
    if(link.dataset.designGoal){link.closest('dialog')?.close();state.projectOpen=true;state.projectTab='goals';state.projectDetail=link.dataset.source||currentProject();}
    event.preventDefault();navigate(url.pathname+url.search).then(()=>{if(link.dataset.designGoal)document.getElementById('project-goal-'+link.dataset.designGoal)?.scrollIntoView({block:'center'});}).catch(fail);return;
   }
@@ -70,13 +70,13 @@ document.addEventListener('click',event=>{
  const goalGroup=event.target.closest('[data-goal-group]');if(goalGroup){toggleGoalGroup(goalGroup.dataset.goalGroup);return;}
  const chip=event.target.closest('[data-running-chip]');if(chip){state.runningChip=state.runningChip===chip.dataset.runningChip?'':chip.dataset.runningChip;board();return;}
  const group=event.target.closest('[data-group]');if(group){const key=group.dataset.group;if(state.boardStatusFolds.has(key))state.boardStatusFolds.delete(key);else state.boardStatusFolds.add(key);board();return;}
- const clear=event.target.closest('[data-clear-filter]');if(clear){event.preventDefault();$('search').value='';state.query='';state.runningChip='';for(const order of Object.values(state.tableOrders))for(const values of Object.values(order.filters))values.clear();state.page=1;navigate(listPath());return;}
+ const clear=event.target.closest('[data-clear-filter]');if(clear){event.preventDefault();if(screen==='usage'){usageClear();return;}$('search').value='';state.query='';state.runningChip='';for(const order of Object.values(state.tableOrders))for(const values of Object.values(order.filters))values.clear();state.page=1;navigate(listPath());return;}
  const action=event.target.closest('[data-action]');if(action){if(!action.disabled&&!action.hasAttribute('disabled'))writeAction(action);return;}
  const task=event.target.closest('[data-task]');if(task){if(task.matches('tr[data-task],.graph-node'))toggleTaskDetail(task);else openTask(task.dataset.source?task.dataset.source+'/'+task.dataset.task:task.dataset.task);return;}
  if(event.target.closest('[data-graph-goal]')){state.graphPick=null;paintGraphSelection();}
  const compare=event.target.closest('tr[data-compare]');if(compare){state.pageFocus={compare:compare.dataset.compare};navigate('/compare/report/'+compare.dataset.compare).catch(fail);return;}
  const quota=event.target.closest('[data-quota]');if(quota&&!event.target.closest('a')){state.quota=quota.dataset.quota;remember('quota',state.quota);quotas();return;}
- const tab=event.target.closest('[data-usage]');if(tab){state.usage=tab.dataset.usage;$('page-detail').classList.remove('expanded');refresh();}
+
 });
 document.addEventListener('keydown',event=>{
  if(event.defaultPrevented)return;

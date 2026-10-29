@@ -93,7 +93,7 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 
 #### 역할별 제출·상태 tool
 
-활성 계약의 부모 구현자는 설계 모순·사용자 소유 판단·필수 확인 불가/시점 모순을 `ask_reviewer(question, context?)`로 묻는다. 요청 id를 즉시 받은 뒤 독립적인 작업을 계속하고 답만 남으면 `wait_answer({})`로 기다린다. 답·redirect·사람 답은 다음 본 요청의 Task 입력으로 읽으며 답 없이 해당 결정에 의존한 구현·제출은 하지 않는다. 사람이 해야 할 일은 검토자가 `human`으로 받은편지함에 올리고 사람이 Task 상세의 tell 또는 `theora task tell`로 답한다. 필수 확인의 면제·사후 이동·자동 대체를 허용하지 않으며 redirect는 반영하거나 관련 `record_decision`에 거절 근거를 남긴다. 경로 확장 기록·최종 독립 검토는 유지한다. 사람 답만 남은 대기는 **답변 대기 제한 시간**(`limits.human_wait`, 기본 20분)을 적용하며 검토자 실행 대기에 이 기한을 쓰지 않는다. 종료형 `ask_user`와 조율자의 `answer` 구현·스키마가 남아 있어도 활성 계약은 그 경로를 사용하지 않는다. 아래 표는 잔존 경로와 활성 도구를 구분하며 실제 제공 여부는 고정 목록을 따른다.
+활성 계약의 부모 구현자는 설계 모순·사용자 소유 판단·필수 확인 불가/시점 모순을 `ask_reviewer(question, context?)`로 묻는다. 요청 id를 즉시 받은 뒤 독립적인 작업을 계속하고 답만 남으면 `wait_answer({})`로 기다린다. 답·redirect·사람 답은 다음 본 요청의 Task 입력으로 읽으며 답 없이 해당 결정에 의존한 구현·제출은 하지 않는다. 사람이 해야 할 일은 검토자가 `human`으로 정본 질문과 Task 대화에 게시한다. 사람 입력을 받은 설계자는 확정한 답만 `answer_task`로 접수하며 모호하면 되묻는다. 추천·외부 글·자기 판단은 사람 답이 아니고 이 왕복에 새 Goal grill이나 옛 handover 자동 tell을 적용하지 않는다. 기존 Task 상세의 tell과 `theora task tell` 답 통로도 유지하며 기답의 수정 방향은 tell로 보낸다. 필수 확인의 면제·사후 이동·자동 대체를 허용하지 않으며 redirect는 반영하거나 관련 `record_decision`에 거절 근거를 남긴다. 경로 확장 기록·최종 독립 검토는 유지한다. 사람 답만 남은 대기는 **답변 대기 제한 시간**(`limits.human_wait`, 기본 20분)을 적용하며 검토자 실행 대기에 이 기한을 쓰지 않는다. 종료형 `ask_user`와 조율자의 `answer` 구현·스키마가 남아 있어도 활성 계약은 그 경로를 사용하지 않는다. 아래 표는 잔존 경로와 활성 도구를 구분하며 실제 제공 여부는 고정 목록을 따른다.
 
 | tool | 역할 | 인자와 종료 조건 |
 | --- | --- | --- |
@@ -112,7 +112,7 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 | `reply`·`escalate` | maestro | `text` 또는 `reason`, escalate의 `to?`. 판단만 기록하고 종료한다. 목적지는 human 하나이며 생략도 human, 다른 값은 tool 오류다. |
 | `add_goal`·`update_goal` | maestro | `goal` 인자로 `add_goal`은 Goal 객체, `update_goal`은 Goal patch를 받는다. 검증·저장 결과를 돌려주며 비종료다. |
 | `save_draft`·`update_card` | designer 대화 | 각각 `design`+`goal`, 또는 `id`+`status?`·`reason?`·`body?`. 검증 결과를 반환하는 비종료 tool이다. |
-| `answer_task` | 유효한 Task 연결 대화의 designer | `question`은 정본 human_question seq인 양의 정수, `text`는 공백 아닌 UTF-8 답 원문이다. 실제 사람 일반 입력·결정 답 턴과 설계 run에 고정한 콜백이 있을 때만 제공하는 비종료 tool이다. 일반 대화·외부 전달·자동 턴에는 제공하지 않는다. 저장 소유자가 현재 질문·턴·Task 수명을 재검사하고 원천과 기존 입력 큐를 원자 저장한다. 성공은 입력 id와 접수 안내이며 구현 반영·Task 성공이 아니다. 일반 PC 행동의 오염·판정·승인에는 예외를 주지 않는다. |
+| `answer_task` | 유효한 Task 연결 대화의 designer | `question`은 정본 human_question seq인 양의 정수, `text`는 공백 아닌 UTF-8 답 원문이다. 실제 사람 일반 입력·결정 답 턴과 설계 run에 고정한 콜백이 있을 때만 제공하는 비종료 tool이다. 일반 대화·외부 전달·자동 턴에는 제공하지 않는다. 저장 소유자가 현재 질문·턴·Task 수명을 재검사하고 원천과 기존 입력 큐를 원자 저장한다. 사람이 확정한 이번 답에 해당하는 질문만 명시 seq로 각각 접수하고 모호한 답·질문 대상은 되묻는다. 성공은 입력 id와 접수 안내이며 구현 반영·Task 성공이 아니다. 추천·외부 글·설계자 판단을 사람 답으로 보내거나 일반 PC 행동의 오염·판정·승인에 예외를 주지 않는다. |
 | `new_chat` | designer 대화 | 필수 `text`(공백 아닌 문자열), 선택 `attachments`(문자열 배열). 같은 프로젝트에 주제 글과 이름으로 고른 첨부를 담아 대화를 여는 비종료 tool이다. 승인·행동 판정 없이 실행하며 결과는 현재 언어의 고정 문구와 숫자 대화 id뿐이다(§20.5). |
 | `forward_chat` | designer 대화 | `project`·`text`, 선택 `reason`. 사용자의 요청에 따라 다른 실행 중인 등록 프로젝트에 대화를 여는 비종료 tool이며 send 규칙·행동 판정·승인을 거친다. 결과는 현재 언어의 고정 문구와 숫자 대화 id뿐이다(§20.12). |
 | `reply` | designer 대화 | `text`, capability가 있을 때의 `decision?`, `draft_action?`(`review`·`register`). 초안 행동 제안이지 등록·삭제 실행이 아니다. review PASS는 등록하지 않고, register만 사람의 명시적 등록 요청을 나타낸다. 결정 카드 답 턴은 review만 허용한다. 호출 없는 글 응답도 같은 `reply`다(§7.2). 상세 검증은 §20. |
