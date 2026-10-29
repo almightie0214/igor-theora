@@ -29,6 +29,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 ## 저장과 외부 연결
 
 - [[storage-sqlite]] — 프로젝트 DB와 홈 DB, 표 그룹, `chat_marks` 단일 표식 표(전달 알림 출처 포함), Task 입력 준비 비트 `task_inputs_active`(재시작이 켜지 않음), 읽기 전용 연결과 변경 알림
+- [[human-question-scope]] — 사람 질문·답 대기·입력 연결이 대상 Task의 실행 계보만 읽는 Store 구조(`scopedRunsSQL`·`runTaskSQL`), 소비자 표, plan 검증 소유, 재활성화 전 확인하지 못한 것
 - [[push-notifications]] — Telegram을 대신한 기기별 PWA Web Push: 빈 신호 + journal, UI 단일 감시와 기기별 발신, 구독·만료·취소 경계, 서비스 worker, 언어, 확인하지 못한 것
 - [[git-and-publishing]] — Git 실행 보호, 소유 worktree, upstream push 한 길의 게시와 로컬 bare origin 보장, 설계·위키 commit, hosting 판정
 - [[providers-and-accounts]] — provider 종류, 계정 순서와 모델 사슬, 실패·대기, 응답 모델 기록

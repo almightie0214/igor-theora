@@ -35,6 +35,13 @@ func consoleCompareRoutes() []consoleRoute {
 	}
 }
 
+func consoleCompareWriteRoutes() []consoleRoute {
+	return []consoleRoute{consolePostRoute("/compare/add", true, true, consoleRouteBody{media: "application/json", limit: 64 * 1024},
+		func(c *consoleControl, ctx context.Context, _ string, data []byte, target consoleTarget) (consoleRow, int, error) {
+			return c.compareAdd(ctx, data, target)
+		})}
+}
+
 func compareReportPath(path, prefix string) bool {
 	return strings.HasPrefix(path, prefix) && regexp.MustCompile(`^[a-z0-9-]{1,24}$`).MatchString(strings.TrimPrefix(path, prefix))
 }

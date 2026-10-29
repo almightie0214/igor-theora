@@ -16,6 +16,23 @@ import (
 
 const judgeModelsURL = "https://api.typesafe.ai/v1/models"
 
+func consoleJudgeWriteRoutes() []consoleRoute {
+	body := consoleRouteBody{media: "application/json", limit: 64 * 1024}
+	set := func(c *consoleControl, _ context.Context, path string, data []byte, _ consoleTarget) (consoleRow, int, error) {
+		return c.judgeSet(path, data)
+	}
+	return []consoleRoute{
+		consolePostRoute("/judge/delete", false, false, body, set),
+		consolePostRoute("/judge/enabled", false, false, body, set),
+		consolePostRoute("/judge/key", false, false, body, func(c *consoleControl, ctx context.Context, _ string, data []byte, _ consoleTarget) (consoleRow, int, error) {
+			return c.judgeKey(ctx, data)
+		}),
+		consolePostRoute("/judge/settings", false, false, body, func(c *consoleControl, _ context.Context, _ string, data []byte, target consoleTarget) (consoleRow, int, error) {
+			return c.judgeSave(data, target)
+		}),
+	}
+}
+
 func (c *consoleControl) judgeSave(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
 		Mode     string `json:"mode"`
