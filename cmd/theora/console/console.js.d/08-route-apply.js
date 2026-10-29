@@ -31,16 +31,15 @@ function applyRoute(firstSend=null) {
  routeTask=route.startsWith('/task/')?route.slice('/task/'.length):'';
  state.runFocus=routeTask?new URLSearchParams(location.search).get('run')||'':'';
  if(!/^[1-9]\d*$/.test(state.runFocus))state.runFocus='';
- const query=new URLSearchParams(location.search);
+ const query=new URLSearchParams(location.search),picked=matchedScreen(route,query)||screenByName('tasks');
  closeColumnFilter();
- if(state.project!==(query.get('project')||''))resetTables();
- state.project=query.get('project')||'';state.source=query.get('source')||'';state.query=query.get('q')||'';state.browse=null;
+ if(picked.projectQuery!==false){if(state.project!==(query.get('project')||''))resetTables();state.project=query.get('project')||'';}
+ state.source=query.get('source')||'';state.query=query.get('q')||'';state.browse=null;
  state.page=Math.max(1,Number(query.get('page'))||1);
  if(route!=='/done' && query.get('from')!=='done' && ['status','goals','graph'].includes(query.get('view')))state.boardView=query.get('view');
  $('search').value=state.query;
  home=routeTask?(query.get('from')==='done'?'/done':'/tasks'):route;
- screen=matchedScreen(route, query)?.name||'tasks';
- const picked=screenByName(screen);
+ screen=picked.name;
  if(screen!=='tasks' || state.boardView!=='graph'){state.graphPick=null;state.graphCache.clear();}
  picked?.enter?.(previous, query);
  if(route!=='/settings/execution'){state.cacheLoaded=null;state.cacheReport=null;}

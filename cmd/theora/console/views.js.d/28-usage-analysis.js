@@ -55,7 +55,7 @@ function usageSummaryAnalysis(total) {
 function usageDetailTable(data) {
  const labels={[data.by]:usageDimensions[data.by]||data.by,...usageTokenNames,hit:t('캐시 히트'),reuse:t('평균 재사용'),requests:t('기록 요청/시도')};
  const cols=Object.keys(labels);
- const def={name:'usage-analysis',label:t('상세 사용량'),class:'usage-analysis-table',dom:true,memory:'page',cols,room:data.by,saved:cols.slice(1),sorts:Object.fromEntries(cols.map(key=>[key,'asc'])),
+ const def={name:'usage-analysis',orderScope:'page',label:t('상세 사용량'),class:'usage-analysis-table',dom:true,memory:'page',cols,room:data.by,saved:cols.slice(1),sorts:Object.fromEntries(cols.map(key=>[key,'asc'])),
   columns:Object.fromEntries(cols.map(key=>[key,{label:labels[key],min:key===data.by?160:64,width:key===data.by?160:64}]))};
  const rows=data.rows.map(row=>{
   const count=row.coverage.total;

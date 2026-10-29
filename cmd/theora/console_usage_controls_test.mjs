@@ -13,12 +13,12 @@ run(`
  function usageSum(rows){const n=rows.reduce((n,r)=>n+r.n,0);return {tokens:Object.fromEntries(['input','output','cached','uncached','write','write_5m','write_1h','input_output'].map(k=>[k,usageMeasure(n)])),hit:.5,reuse:.2,hit_input:n,hit_cached:n/2,reuse_sum:.2,coverage:{total:rows.length,hit_n:1,hit_m:rows.length,reuse_n:1,reuse_m:rows.length}};}
  function usageReply(q) {
   const keys=['project','provider','account','model','goal','task','stage','attempt','round','effort','tier','request_kind','status'];
-  const match=(r,skip)=>keys.every(k=>{const values=q.getAll(k);return k===skip||!values.length||values.includes('all')||values.includes(r[k]===null?'null':r[k]);});
+  const match=(r,skip)=>keys.every(k=>{const values=q.getAll(k);return k===skip||!values.length||k==='project'&&values.includes('all')||values.includes(r[k]===null?'null':r[k]);});
   const records=usageGone?[]:usageRecords,matched=records.filter(r=>match(r)),by=q.get('by');
   const facets=Object.fromEntries(keys.map(k=>[k,[...new Set(records.filter(r=>match(r,k)).map(r=>r[k]))].map(value=>({value,count:1}))]));
   const rows=[...new Set(matched.map(r=>r[by]))].map(key=>({...usageSum(matched.filter(r=>r[by]===key)),key}));
   return {available:true,home_available:true,history_available:true,as_of:'2026-01-02T00:00:00Z',collected_since:'2026-01-01T00:00:00Z',
-   from:q.get('from'),to:q.get('to'),zone:q.get('zone'),bucket:q.get('bucket'),by,filters:Object.fromEntries(keys.filter(k=>q.has(k)&&q.get(k)!=='all').map(k=>[k,q.getAll(k).map(v=>v==='null'?null:v)])),
+   from:q.get('from'),to:q.get('to'),zone:q.get('zone'),bucket:q.get('bucket'),by,filters:Object.fromEntries(keys.filter(k=>q.has(k)&&(k!=='project'||q.get(k)!=='all')).map(k=>[k,q.getAll(k).map(v=>v==='null'?null:v)])),
    total:usageSum(matched),rows,series:[{...usageSum(matched),at:usageSeriesAt}],facets,sources:[{id:'A',name:'Alpha'},{id:'B',name:'Beta'}],quotas:[{provider:'one',plan:'Pro',observed_at:'2026-01-01T00:00:00Z',windows:[{label:'5h',used_percent:40+usageRecords[0].n,resets_at:'2026-01-04T00:00:00Z'}]}],observations:[],
    relations:[{account_key:'one',label:' raw window ',cycle:{start:'2026-01-01T00:00:00Z',end:'2026-01-04T00:00:00Z',reason:''},intervals:[{from:'2026-01-01T00:00:00Z',to:'2026-01-01T01:00:00Z',from_seq:1,to_seq:2,from_used:10,to_used:12,from_reset:'2026-01-04T00:00:00Z',to_reset:'2026-01-04T00:00:00Z',seconds:3600,delta:2,reason:'',tokens:usageSum(matched).tokens,coverage:usageSum(matched).coverage,ratio:.1}],interval_n:1,interval_m:1,delta_sum:2,tokens_sum:20,ratio:.1}]};
  }
@@ -108,7 +108,10 @@ const metricRead=document.querySelector('[data-usage-metric="input"] details');m
 const input=$('usage-zone');input.value='draft zone';input.focus();input.selectionStart=2;input.selectionEnd=5;
 const wrap=$('content-wrap');wrap.scrollTop=322;
 const scroller=document.querySelector('.table-scroll');scroller.scrollLeft=77;
-await click(document.querySelector('.usage-analysis-table [data-sort="input"]'));
+await click(document.querySelector('.usage-analysis-table [data-sort="input"]'));await click(document.querySelector('.usage-analysis-table [data-sort="input"]'));
+await click(document.querySelector('#judge-usage [data-sort="input"]'));await click(document.querySelector('#judge-usage [data-sort="input"]'));
+const sortedKeys=()=>document.querySelectorAll('.usage-analysis-table [data-usage-row]').map(node=>JSON.parse(node.dataset.usageRow)[1]);assert.deepEqual(sortedKeys(),['m2','m1']);
+const checkUsageOrder=()=>{assert.equal(document.querySelector('.usage-analysis-table [data-sort="input"]').closest('th').getAttribute('aria-sort'),'descending');assert.deepEqual(sortedKeys(),['m2','m1']);assert.equal(document.querySelector('#judge-usage [data-sort="input"]').closest('th').getAttribute('aria-sort'),'descending');assert.equal(document.querySelector('#judge-usage tbody tr').querySelector('[data-col="period"]').textContent,'전체');};
 const sort=document.querySelector('.usage-analysis-table [data-sort="input"]').closest('th').getAttribute('aria-sort');input.focus();
 const rowRead=key=>document.querySelectorAll('[data-usage-row]').find(node=>JSON.parse(node.dataset.usageRow)[1]===key).querySelector('[data-col="input"] details');rowRead('m2').setAttribute('open','');
 for(const [project,tables] of [['B',['events']],['B',['runs','model_usage']],['A',['quota_observations']],['A',['quotas','login']],['B',['projects']]]) {
@@ -121,8 +124,18 @@ for(const [project,tables] of [['B',['events']],['B',['runs','model_usage']],['A
 before=reads();await eventStream.handlers.tables({data:JSON.stringify({project:'B',tables:['task_edges']})});await flush();assert.equal(reads(),before);
 document.hidden=true;await eventStream.handlers.tables({data:JSON.stringify({project:'B',tables:['events']})});await flush();assert.equal(reads(),before);
 document.hidden=false;dispatch('visibilitychange',{});await flush();assert.ok(reads()>before);
-const remembered=run('location.href');await move('/projects');await back(-1);await flush();assert.equal(run('location.href'),remembered);assert.equal(wrap.scrollTop,322);assert.equal(document.querySelector('.table-scroll').scrollLeft,77);assert.equal(document.querySelector('[data-usage-extra]').hasAttribute('open'),true);
-await change(document.querySelector('[data-usage-query="bucket"]'),'hour');await back(-1);await flush();assert.equal(query().get('bucket'),'day');assert.equal(document.querySelector('[data-usage-metric="input"] details').hasAttribute('open'),true);await back(1);await flush();assert.equal(query().get('bucket'),'hour');
+const remembered=run('location.href');await move('/projects');await back(-1);await flush();assert.equal(run('location.href'),remembered);assert.equal(wrap.scrollTop,322);assert.equal(document.querySelector('.table-scroll').scrollLeft,77);assert.equal(document.querySelector('[data-usage-extra]').hasAttribute('open'),true);checkUsageOrder();
+await move('/tasks?project=B');await back(-1);await flush();checkUsageOrder();assert.deepEqual(query().getAll('project'),['A','B'],'board project changes must not replace the independent analysis OR selection');
+await change(document.querySelector('[data-usage-query="bucket"]'),'hour');await back(-1);await flush();assert.equal(query().get('bucket'),'day');assert.equal(document.querySelector('[data-usage-metric="input"] details').hasAttribute('open'),true);await back(1);await flush();assert.equal(query().get('bucket'),'hour');checkUsageOrder();
+for(const [key,raw] of [['provider','claude'],['model','m2']]) {
+ const field=document.querySelector('[data-usage-field="'+key+'"]');field.setAttribute('open','');document.querySelector('[data-usage-extra]').setAttribute('open','');
+ for(const checked of [true,false]) {
+  const node=value(key,raw);node.focus();const space={target:node,key:' ',defaultPrevented:false,preventDefault(){this.defaultPrevented=true;}};dispatch('keydown',space);assert.equal(space.defaultPrevented,false,'native checkbox Space must stay available');
+  // Supply the browser's native checkbox default and change notification after Space.
+  node.checked=checked;dispatch('change',{target:node});await flush();assert.equal(document.activeElement===value(key,raw),true,'keyboard selection must keep the original value, not the first checkbox');
+  await signalTables('B',['events']);await flush();assert.equal(document.activeElement===value(key,raw),true,'SSE must keep the focused non-first value');
+ }
+}
 console.log('PASS lifecycle: relevant external/home/project SSE, hidden return, history, open/focus/selection/scroll/sort retention and untouched drafts');
 // Reverse success/failure and A→B→A must not authorize an old response, even if fetch ignores abort.
 run('usageHold=true');
@@ -141,6 +154,17 @@ const failedRead=eventStream.handlers.tables({data:JSON.stringify({project:'A',t
 run('usageHold=false;usageScalarError=true');await eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['events']})});await flush();assert.ok(document.querySelector('.usage-summary'));assert.match($('usage-error').textContent,/Jev offline/);run('usageScalarError=false');
 await eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['events']})});await flush();assert.equal($('usage-error').textContent,'');
 run('usageHold=true');const signal=()=>eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['events','model_usage']})});const signalRead=signal();await flush();signal();signal();run('usageSlots[9].ok()');await flush();assert.equal(run('usageSlots.length'),11,'a burst during one source read needs one follow-up, not one request per signal');run('usageSlots[10].ok();usageHold=false');await signalRead;await flush();
+run(`const originalUsageDimensions=usageRecords.map(row=>({...row}));Object.assign(usageRecords[0],{account:'all',model:'all',tier:'all'});`);
+const metricValue=()=>run('document.querySelector(\'[data-usage-metric="input"] dd\').textContent').match(/^\d+/)[0];
+const recordedQuery=query=>Number(run('usageReply(new URLSearchParams('+JSON.stringify(query)+')).total.tokens.input.recorded'));
+for(const [key,other] of [['model','m2'],['account','null'],['tier','standard']]) {
+ const q=new URLSearchParams({project:'all',from:'2026-01-01T00:00:00Z',to:'2026-01-05T00:00:00Z',zone:'UTC',by:'model',[key]:'all'});await move('/usage?'+q);
+ const alone=recordedQuery(q.toString());assert.equal(metricValue(),String(alone),'ordinary all is one recorded value, not a wildcard');
+ await choose(key,other);assert.deepEqual(query().getAll(key),['all',other]);assert.equal(metricValue(),String(recordedQuery(query().toString())),'another value must be added beside the ordinary all selection');
+ await choose(key,other,false);assert.deepEqual(query().getAll(key),['all']);assert.equal(metricValue(),String(alone));assert.equal(value(key,'all').checked,true);
+ await choose(key,'all',false);assert.equal(query().has(key),false);assert.equal(metricValue(),String(recordedQuery(query().toString())),'removing the last selection returns to the unfiltered scope, not to a different all-only scope');
+}
+run('usageRecords.splice(0,usageRecords.length,...originalUsageDimensions)');
 assert.equal(run('usageWrites.length'),0,'reading, narrowing, selection, history and invalidation must not POST quota refresh');
 console.log('PASS concurrency: new-condition loading, aborted departure, reverse late success/failure and fresh history return, no provider-refresh POST');
 console.log('Environment: '+process.version+' '+process.platform+'/'+process.arch+'; shipped console/view bundle; DOM events/requests only, no browser rendering claim');

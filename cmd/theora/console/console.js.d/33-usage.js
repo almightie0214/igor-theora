@@ -2,7 +2,7 @@ Object.assign(state,{usageQuery:null,usageData:null,usageOptions:null,usageJudge
 const usageFields={project:t('프로젝트'),provider:t('프로바이더'),account:t('계정'),model:t('모델'),goal:'Goal',task:'Task',stage:t('역할'),attempt:t('시도'),round:t('회차'),effort:t('추론 강도'),tier:t('서비스 티어'),request_kind:t('요청 종류'),status:t('상태')};
 const usagePlaces=new Map(),usageUI=['pick','hide','period','period_before'];
 onScreen('usage',{title:t('사용량'),match:path=>path==='/usage'||path==='/usage-view',pageTools:true,
- paths:['/usage','/usage-view'],enter:(_previous,query)=>usageEnter(query),draw:serial=>usageScreen(serial)});
+ paths:['/usage','/usage-view'],projectQuery:false,enter:(_previous,query)=>usageEnter(query),draw:serial=>usageScreen(serial)});
 function usageDateKey(at,zone) {
  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(at);
  return ['year','month','day'].map(key=>parts.find(p=>p.type===key).value).join('-');
@@ -89,7 +89,7 @@ function usageFacets(data) {
   const choices=new Map((data?.facets?.[key]||[]).map(c=>[c.value===null?'null':String(c.value),data.queryKey===usageAPIQuery()?c.count:'—']));
   const selected=q.getAll(key).filter(v=>key!=='project'||v!=='all');
   for(const value of selected)if(!choices.has(value))choices.set(value,0);
-  return `<details data-usage-field="${key}"><summary>${V.esc(usageFields[key])}</summary><div class="usage-controls-row">${[...choices].map(([value,count])=>`<label><input type="checkbox" data-usage-filter="${key}" value="${V.esc(value)}"${selected.includes(value)?' checked':''}><span data-user>${V.esc(usageChoiceLabel(key,value))}</span> (${count})</label>`).join('')}</div></details>`;
+  return `<details data-usage-field="${key}"><summary>${V.esc(usageFields[key])}</summary><div class="usage-controls-row">${[...choices].map(([value,count])=>`<label><input type="checkbox" data-usage-filter="${key}" data-usage-value="${V.esc(value)}" value="${V.esc(value)}"${selected.includes(value)?' checked':''}><span data-user>${V.esc(usageChoiceLabel(key,value))}</span> (${count})</label>`).join('')}</div></details>`;
  };
  const primary=['project','provider','account'].map(field).join('');
  const extra=Object.keys(usageFields).filter(k=>!['project','provider','account'].includes(k)).map(field).join('');
@@ -205,7 +205,7 @@ document.addEventListener('change',event=>{
  const node=event.target;
  if(node.id==='usage-preset'){$('content').querySelector('[data-usage-custom]').toggleAttribute('open',node.value==='custom');return;}
  if(node.dataset.usageQuery){usageSet(node.dataset.usageQuery,[node.value]);return;}
- if(node.dataset.usageFilter){const key=node.dataset.usageFilter,values=new Set(state.usageQuery.getAll(key).filter(v=>v!=='all'));node.checked?values.add(node.value):values.delete(node.value);usageSet(key,[...values]);return;}
+ if(node.dataset.usageFilter){const key=node.dataset.usageFilter,values=new Set(state.usageQuery.getAll(key).filter(v=>key!=='project'||v!=='all'));node.checked?values.add(node.value):values.delete(node.value);usageSet(key,[...values]);return;}
  if(node.hasAttribute('data-usage-window')){const q=new URLSearchParams(state.usageQuery);q.delete('window_account');q.delete('window_label');if(node.value){const [account,label]=JSON.parse(node.value);q.set('window_account',account);q.set('window_label',label);}usageMove(q);}
 });
 document.addEventListener('submit',event=>{
