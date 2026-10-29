@@ -562,6 +562,7 @@ func (e *Engine) operatorAnswer(ctx context.Context, a *attemptState, runID int6
 	if err != nil {
 		return err
 	}
+	stored := storedQuestionEvents(events)
 	for _, event := range events {
 		if event.Kind != "note" {
 			continue
@@ -573,7 +574,7 @@ func (e *Engine) operatorAnswer(ctx context.Context, a *attemptState, runID int6
 		if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
 			return err
 		}
-		if note.Operator != nil {
+		if note.Operator != nil && !stored {
 			a.packet.Operator = note.Operator
 		}
 		if note.Grant != nil {

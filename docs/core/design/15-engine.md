@@ -85,6 +85,8 @@ Open은 Task 입력 비트 `task_inputs_active`가 없으면 기본 0으로 준�
 
 ### 15.4 재빌드와 교체 시점
 
+저장 질문 표현을 바꾸는 교체는 소비 준비와 전환을 분리한다. 준비 판본은 기존 생산·저장 상태를 유지한 채 implement/merge의 저장 질문 marker·연결 답·구 writer tell·answer_wait와 남는 blocked 답을 소비한다. 준비 Task의 switch_on_merge 교체 뒤 전환 구현은 그 merged_commit이 실제 Engine revision에 포함되고 지원 직전 설치/자동 복귀 판본임을 원문으로 확인해야 한다. 통합 HEAD·선행 done·파일 바이너리의 존재만으로 대신하지 않으며 확인할 수 없으면 이관·제거를 하지 않는다. 원문 event와 실행 선택·기한·attempt·round·worktree는 복귀 뒤에도 유지한다.
+
 자동 재빌드는 실행 바이너리 revision을 가진 등록 소스 프로젝트가 있을 때만 켜며, 여러 개면 등록 순서의 첫 프로젝트다. 호스트가 `Deps.Switch`의 `BuildEnabled()`로 빌드 소스 하나를 고른다. 소스가 아닌 프로젝트는 빌드 판정·설치 파일 정리를 하지 않는다. nil이면 프로젝트 엔진이 자기 재빌드와 교체 결정을 소유한다. 기본 기준인 실행 바이너리 revision은 링크 시점 `core/engine.BuildRevision` 값이며, 사람이 직접 빌드해 그 값이 없으면 내장 VCS 표시를 쓴다. 프로세스가 실행 중인 경로의 파일이 바뀌어도 자기 revision은 변하지 않는다. 자기 revision이 없거나 프로젝트에 없으면 복귀 skip과 관계없이 INFO 후 꺼진다. `BinaryRevision`은 실행 파일이나 옆 파일을 읽지 않는다 (`core/engine/rebuild.go`의 `BinaryRevision`, `initRebuild`).
 
 판정 head는 Task base·병합과 같은 goalHead다. upstream의 remote-tracking `<remote>/<project.branch>`다 (§9). 재빌드 판정 자체는 fetch하지 않는다. 로컬 main에만 있고 upstream에 게시되지 않은 commit은 빌드 대상이 아니다. head 조회 실패·빈 head면 그 tick은 판정하지 않는다. head 이동 또는 Goal 완료 사건에서 마지막 빌드 시도 revision과 비교한다. 병합 없는 Goal review PASS도 완료 저장 뒤 wake하여 같은 head를 다시 판정한다. 초기 기준은 자식 revision이지만, 부모가 설치 거부·빠른 실패 복귀 launch에 준 `THEORA_REBUILD_SKIP`이 전체 commit id이고 `CommitExists`가 참이면 첫 판정 전에 그 실패 head를 기준으로 둔다. 표시용 바이너리 revision은 바꾸지 않는다. 값이 없거나 형식·존재 확인에 실패하면 WARN 후 자기 revision을 쓴다. 첫 판정 head가 이미 움직였어도 실패 head와의 diff로 판단해야 같은 실패의 반복을 막으면서 후속 제품 변경은 빌드할 수 있다.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -13,25 +14,17 @@ func (e *Engine) selectRestartEntry(ctx context.Context, a *attemptState, runs [
 	if err := loadAssetCapture(a, runs); err != nil {
 		return err
 	}
-	if source, err := e.unansweredImplement(ctx, runs); err != nil || source != nil {
-		if err != nil {
-			return err
-		}
-		if budgetLimit(*source) {
-			applyBudgetOperator(a, source.ID)
-		} else {
-			applyOperator(a, source.ID)
-		}
-		if last := runs[len(runs)-1]; last.Stage == "implement" {
-			a.continuedFrom = last.ID
-		}
-		return nil
+	if selected, err := e.answeredEntry(ctx, a, runs); selected || err != nil {
+		return err
 	}
 	last := runs[len(runs)-1]
 	if selectLineEntry(a, last) {
 		return nil
 	}
 	a.entry = last.Stage
+	if selected, err := e.storedMergeEntry(ctx, a, runs, found); selected || err != nil {
+		return err
+	}
 	if conflictStartsRound(a, last, found) {
 		e.continueConflictRound(a)
 		return nil
@@ -195,4 +188,52 @@ func (e *Engine) assetReviewPassed(ctx context.Context, a *attemptState, candida
 
 func integrationGate(run store.Run) bool {
 	return run.Stage == "gate" && filepath.Base(run.Worktree) == "integration"
+}
+
+func (e *Engine) storedMergeEntry(ctx context.Context, a *attemptState, runs []store.Run, found bool) (bool, error) {
+	last := runs[len(runs)-1]
+	source := len(runs) - 1
+	for source > 0 && runs[source].Stage == "implement" && runs[source].Round == last.Round {
+		source--
+	}
+	origin := runs[source]
+	if origin.Round != last.Round || origin.Stage != "merge" || origin.Failure != graph.NeedsInput {
+		return false, nil
+	}
+	events, err := e.deps.Store.Events(ctx, origin.ID)
+	if err != nil {
+		return false, err
+	}
+	if !storedQuestionEvents(events) {
+		return false, nil
+	}
+	a.entry = "implement"
+	if last.Stage == "implement" && found {
+		selectImplementEntry(a, last, found)
+	} else {
+		a.feedback = restartText(last.Failure, "implementer")
+		if last.Stage == "implement" {
+			a.continuedFrom = last.ID
+		}
+	}
+	return true, nil
+}
+
+func (e *Engine) answeredEntry(ctx context.Context, a *attemptState, runs []store.Run) (bool, error) {
+	if source, err := e.unansweredImplement(ctx, runs); err != nil || source != nil {
+		if err != nil {
+			return false, err
+		}
+		if budgetLimit(*source) {
+			applyBudgetOperator(a, source.ID)
+		} else {
+			applyOperator(a, source.ID)
+		}
+		if last := runs[len(runs)-1]; last.Stage == "implement" {
+			a.continuedFrom = last.ID
+		}
+		return true, nil
+	}
+
+	return false, nil
 }

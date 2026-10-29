@@ -97,6 +97,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/engine
 
+- StoredQuestionReader — implement·merge 저장 질문 marker의 열린/기답은 준비 판본에서도 같은 attempt·round·worktree의 구현 요청에 한 번 전달하고 한도 승인·retry 판독을 유지한다. merge 답 소비의 round 2 첫 요청 저장 전·후 반복 중단도 같은 실행과 단일 답 전달로 복원한다. — DESIGN §4.7·§5.3
+
 - TaskQuestionPost — UI 없이 검토자의 검증된 사람 질문을 Task 대화에 게시하고 정상 사용자 입력을 보호된 provider 요청·PC 판정에 전달하며 설정 실패·재시작에는 정본 질문과 기존 미답의 신원·시각·원문을 유지한다. 초기 설정을 읽는 중 취소도 게시 없이 자식을 종료한다. 보충 조회 뒤 별도 writer의 답·Retry·닫힘은 재게시나 초기화 실패 없이 완결하고, 요청 뒤 언어 변경은 제출 때 적용하되 검증 뒤·저장 뒤 언어 변경은 고정 본문을 바꾸지 않는다. — DESIGN §5.3·§7.3·§20.1–§20.2
 
 - ChatStandby — 초기화 뒤 관리 순회가 진행 중이어도 저장된 새 채팅 입력의 실제 provider 요청·완료·정지가 독립 wake로 진행하고 중복 wake는 같은 턴을 중복 실행하지 않으며, Task 슬롯 없음·필수 Task 역할 미설정·타 provider 대기에도 입력 모델로 시작하고 엔진 취소는 채팅 루프·job을 합류한 뒤 반환하며 채팅 dispatch 실패는 취소로 숨기지 않는다. 일반 입력과 결정 답은 unavailable·계정 소진·rejected·반복 불완전 응답 뒤 미완료 입력을 보존하고 완료·중복 wake나 다른 대화의 성공으로 재실행하지 않으며, 자기 backoff 만료 또는 해당 모델의 자격 변경 뒤 같은 턴을 이어 간다. — DESIGN §4.5·§8.6·§15.2·§15.3·§20.3
@@ -148,7 +150,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - RuntimePacket — Theora Task의 실행 입력은 현재 프로세스 revision과 직접 선행 commit의 포함·미포함·미확인 관측을 전달하고 재진입에도 현재 관측을 쓴다. — DESIGN §7.7
 - SubmitScope — 실제 제출 tree를 기록하고 allowed 밖 변경이나 adjacent 누락만으로 제출을 막지 않으며 예산 불변과 조회 오류는 유지한다. — DESIGN §3.5·§4.3
 - CodeBudget — 후보·병합 tree의 실제 코드 예산을 게시 전에 검사하고 권한 있는 증액·구조 오류 수정만 허용하며 원본 예산 파일의 임의 변경을 거부한다. — DESIGN §3.1·§3.4
-- BudgetGrant — 예산 때문에 멈춘 작업은 유효한 증액으로 같은 작업을 잇고 재시도에서 지난 임시 증액을 새 권한으로 되살리지 않는다. — DESIGN §7.6·§3.6·§12.4
+- BudgetGrant — 예산 때문에 멈춘 작업은 유효한 증액으로 같은 작업을 잇고 재시도에서 지난 임시 증액을 새 권한으로 되살리지 않는다. merge 저장 답을 실제 소비한 구현의 한도 승인도 ready·paused 재진입의 실제 요청에 승인 이유와 대화를 전달한다. — DESIGN §7.6·§3.6·§12.4
 - GoalDesignPublication — 등록 설계는 통합 head에 판본별로 직접 게시하고 실패는 해당 Goal만 보류하며 Task가 바꾼 설계를 과거 판본으로 덮지 않는다. Task admission·Goal review 시작은 같은 발행 표식이 있어도 fetch한 main의 최근 설계 hash가 다르거나 fetch가 실패하면 보류하고 다시 발행한 뒤 시작하며, 실제 Task 자리를 고른 Goal은 Tick당 한 번만 최신성을 확인하고 자리 대기만 하는 Tick은 fetch하지 않는다. — DESIGN §4.3·§4.9
 - GoalReviewMissed — Goal review 결과는 blocking finding마다 해당 파일을 마지막으로 병합한 이 Goal의 Task와 그 병합 attempt의 마지막 통과 독립 리뷰 run을 missed로 가리키며, Goal 밖 파일·minor는 제외하고 통과 리뷰가 없으면 0, blocking이 없으면 빈 목록을 저장하고, 계산 실패는 오류·사용량 기록과 snapshot 정리 뒤 fix 없이 후속 리뷰를 허용하되 실행 중·성공 판정의 중복 시작은 막는다. — DESIGN §4.9
 - GoalReview — 복수 Task Goal의 마지막 리뷰는 touches를 점유하지 않고 현재 결과 전체를 독립 판정해 pass면 바로 done으로, 지적이면 현재 allowed로 원자적으로 거른 지적 파일을 touches로 저장해 재기동 뒤에도 fix round의 잠금에 쓰며 비거나 상한을 넘으면 등록 합집합을 유지한다. — DESIGN §4.2·§4.3·§4.9
@@ -158,7 +160,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - LandingCheck — 착륙 확인 요청이 있는 done Goal을 정의의 앱으로 확인해 증거와 결과를 남기고, serve가 있으면 그 origin의 MCP를 열어 환경 비밀과 겹친 이미지 이름도 원문으로 재열람·제출 증거로 쓰며 닫고 serve가 없으면 연결하지 않는다. 실패를 한 번만 합집합 경로의 수정 Goal로 등록·시작하며 재시작에도 사용자 종료를 유지한다. 수정 역할은 연결된 결과와 바이트 요청을 거절하는 evidence 전용 look을 받고 수정 Goal의 재실패는 새 Goal을 만들지 않으며, 정의·설계가 없거나 역할이 꺼지면 요청하지 않고 두 번 실패하면 원인을 남기고 포기한다. — DESIGN §12.10
 - GoalIssueCopy — issue는 로컬 Goal의 사본일 뿐이며 생성·댓글·checklist·닫기 실패나 응답 유실이 검증된 Task 병합을 취소하지 않는다. 병합 댓글은 리뷰 지적의 근거와 값이 있는 Trigger·Fix 칸을 전달한다. — DESIGN §4.3·§10
 - LocalMain — upstream 통합 head를 사용자 main의 dirty·분기·다른 checkout을 덮지 않고 가능한 경우에만 ff-only로 따라가며, 조상 판정 git 오류는 정상적인 뒤처짐 판정과 다른 WARN(exit_code 포함)을 남긴 후 1분 뒤 재시도하며 기한 전 다른 wake에는 같은 조회·WARN을 반복하지 않는다. — DESIGN §4.3·§9·§15.3
-- BlockedInput — 활성 입력의 현재 blocked 답만 조율자가 재판단하며 상태 action·입력 처리 위치를 원자 저장하고 중단·원인 변경·선택 해제·닫힘·중복 wake에도 옛 action을 반복하거나 실행 선택을 켜지 않으며 처리한 답은 다음 구현에도 한 번 전달한다. — DESIGN §4.2·§5.3·§12.4
+- BlockedInput — 활성 입력의 현재 blocked 답만 조율자가 재판단하며 상태 action·입력 처리 위치를 원자 저장하고 중단·원인 변경·선택 해제·닫힘·중복 wake에도 옛 action을 반복하거나 실행 선택을 켜지 않으며 처리한 답은 다음 구현에도 한 번 전달한다. 저장 질문의 답을 소비한 뒤 생긴 한도 막힘도 준비 판본 재Open과 구 writer tell을 거쳐 사람 넘김·자동 한도 후 재판단하며 조율자 처리와 구현 전달 위치를 구별한다. — DESIGN §4.2·§5.3·§12.4
 - Maestro — 비활성 준비 상태의 blocked·tell 사건은 제한된 슬롯 밖 Maestro가 이력과 실패 근거로 스스로 판정하고 human만 목적지로 허용하며 상담을 시작하지 않고 같은 Goal의 patch를 포함한 유효한 action만 원자 적용해 성공 뒤 wake하며 다른 Goal patch 거부 뒤에도 run을 계속하며 touches_required 후보는 엔진 goalHead tree에서 읽는다. — DESIGN §12.4·§10.4
 - TaskHandedOver — 사람 넘김은 현재 blocked 원인 뒤의 human escalate·한도에만 성립하고 이미 해결된 사건을 새 질문으로 보이지 않는다. — DESIGN §12.4·§19.1
 - DesignConversation — 새 packet과 이어받기의 현재 이름·이전 답 머리는 설정한 표시 이름(없으면 Theora)으로 일치한다. 정상 답으로 끝난 대화방 턴은 응답에 캐시 TTL이 있으면 run 종료 뒤 설정 분과 비용 예산 중 먼저 닿는 쪽까지 마지막 본 요청을 다시 읽고 다음 턴 문맥 결정·엔진 종료 전에 합류하며 이어받은 다음 턴은 그 상태로 판정한다. Refresh 요청·ka_reads 응답과 사용량은 종료한 그 run에 기록하고 기본 10분·설정 20분의 끝과 늦은 수거 직후 읽기를 지키고 모두 적중하는 Haiku는 설정 60분이어도 비용 예산의 11번에서 멈추며 실패·정지·steered·compact·빈 TTL에는 시작하지 않는다. 한 대화의 Refresh 합류를 보류해도 다른 대화의 새 요청·답·완료 수거가 진행되며 worker는 교체 대기 활성 읽기 작업에는 들지 않으며 stopping 중 수거는 새 worker를 만들지 않는다. 정상 답으로 끝난 같은 provider·모델·최종 지시·도구의 직전 턴은 사슬이 실은 턴에 압축·초기화 표식이 없고 압축 시작점 아래일 때 도구 결과까지 이어받고, 이어받은 read_file·list_dir 결과 중 지금과 다른 경로를 알리며, 조건이 깨지면 새 packet으로 시작한다. 판정 뒤 메모리 선택 중 계약이 바뀌어도 비교한 사본을 그대로 전송하고 다음 run은 바뀐 계약을 읽는다. 사슬은 실제 실은 턴과 checkpoint를 기록하며 끊긴 run도 유효성을 확인해 다시 시작한다. 이어받은 외부 자료 노출·시작 오염은 continued note로 다음 턴에 전하고 메모리 승인·행동 재판정을 유지한다. 채팅별 설계 대화는 표시 전용 안내를 모델 문맥에서 빼고 결정 카드 답 턴의 이미지·text 첨부를 provider 요청에 실으며 모델·첨부·초안·대기 입력을 분리해 이어 가며 중단·재기동·늦은 답이 다른 채팅이나 최신 판본을 덮지 않는다. 정지한 턴의 run 종료 뒤 수거 전 삭제는 다음 tick을 막지 않고 해당 job만 수거하며, dispatch 뒤 claim 전 삭제는 새 run을 interrupted로 닫고 오류 없이 건너뛴다. — DESIGN §12·§20
@@ -249,6 +251,8 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - LessonsFormat — 교훈 digest 형식 검사는 fixture의 유형별 When·Don't·Fix와 합친 id의 유일성을 검사하고 잘못된 입력을 거부하며 저장소의 운영 digest는 검사하지 않는다. — DESIGN §12.7
 
 ## core/store
+
+- StoredQuestionReader — 후속 저장 질문 표현의 목록·답 연결·구 writer·재Open은 기존 상태·선택을 보존하며 같은 원자 입력 경계를 쓴다. — DESIGN §5.3
 
 - TaskQuestionPost — 사람 결과·정본 질문·Task 대화 표시는 원자 저장되고 재처리·누락 연결은 멱등이며 취소·낡은 실행·다른 결과는 새 게시를 만들지 않는다. 같은 실행의 중단 원천은 활성 루트 구현에서 신원을 유지해 확정하고, 이미 답한/폐기된/종료된 질문의 누락 표시는 다시 만들지 않으며 보충 writer는 정상 생략과 본문 충돌·실제 DB 오류를 구별한다. — DESIGN §5.3·§20.1
 
