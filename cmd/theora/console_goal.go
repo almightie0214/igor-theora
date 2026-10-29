@@ -2,10 +2,23 @@ package main
 
 import (
 	"context"
+	"net/http"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func consoleGoalRoutes() []consoleRoute {
+	return []consoleRoute{{match: consoleGoalAPIAddress, method: http.MethodGet, detail: true, api: func(r *http.Request, s *store.Store, _ string) (any, error, int) {
+		return consoleRouteResult(consoleGoal(r.Context(), s, strings.TrimPrefix(r.URL.Path, "/api/goal/")))
+	}}}
+}
+
+func consoleGoalAPIAddress(path string) bool {
+	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	return len(parts) == 3 && parts[0] == "api" && parts[1] == "goal" && parts[2] != ""
+}
 
 func consoleGoal(ctx context.Context, s *store.Store, id string) (consoleRow, error) {
 	goal, err := s.Goal(ctx, id)
