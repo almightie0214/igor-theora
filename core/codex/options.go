@@ -9,6 +9,22 @@ import (
 
 // Account credentials are read on every request so a refresh is visible to the next call.
 func CodexOptions(auth *Auth) Options {
+	if auth.IsAPIKey() {
+		return Options{
+			URL:       "https://api.openai.com/v1/responses",
+			ModelsURL: "https://api.openai.com/v1/models",
+			Encode:    requestBody,
+			Decode:    decodeProgress,
+			Headers:   func(string) map[string]string { return nil },
+			Limit:     codexKeyLimit,
+			Reject: func(status int, raw []byte, message string) error {
+				if status == http.StatusNotFound && responseErrorCode(raw) == "model_not_found" {
+					return &ErrModelUnsupported{Status: status, Body: message}
+				}
+				return nil
+			},
+		}
+	}
 	return Options{
 		URL:              "https://chatgpt.com/backend-api/codex/responses",
 		QuotaURL:         "https://chatgpt.com/backend-api/wham/usage",

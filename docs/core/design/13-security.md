@@ -51,7 +51,7 @@ Push 경로의 외부 앱 origin은 공통 Host·Funnel 검사를 통과한 포�
 
 | 용도 | 대상과 조건 |
 | --- | --- |
-| Codex | chatgpt.com의 Responses·모델 카탈로그·wham/usage, auth.openai.com OAuth |
+| Codex | OAuth 계정은 chatgpt.com의 Responses·모델 카탈로그·wham/usage, auth.openai.com OAuth. 키 계정은 api.openai.com의 Responses(`/v1/responses`)·모델 목록과 API 키 확인(`/v1/models`), Bearer API 키 |
 | Claude | api.anthropic.com의 Messages·모델 목록·API 키 확인·키 조직 조회(`/v1/models?limit=100`)·구독 usage·프로필(`/api/oauth/profile`), platform.claude.com token·브라우저 성공 페이지·포털 로그인(`/login`)·키 조직 잔액(`/api/organizations/{org}/prepaid/credits`, 포털 세션 쿠키), claude.com 브라우저 승인 |
 | xAI | api.x.ai Responses·모델 목록, auth.x.ai device/token, cli-chat-proxy.grok.com billing·프로필(`/v1/user?include=subscription`), accounts.x.ai 브라우저 승인 |
 | Coral | inference.coralbricks.ai Responses(`/v1/responses`)·모델 목록(`/v1/models`)·잔액(`/v1/quota`), Bearer API 키 |

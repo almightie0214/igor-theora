@@ -6,7 +6,6 @@
 | --- | --- |
 | `cmd/theora/` | CLI·감독 부모·운영 콘솔(쓰기·로그 사건 요약 포함)의 조립. 인증과 프로젝트 명령을 연결한다 (§10·§15·§18). |
 | `cmd/affected/` | gate의 affected 패키지 선택기. 표준 라이브러리만 쓴다 (§6). |
-| `cmd/gatetest/` | 선택된 Go 테스트 묶음 실행·진행 출력 (§6). |
 | `cmd/structurecheck/`·`internal/structurecheck/` | Go 구조 검사 CLI와 구현. 제품 패키지가 import하지 않고 gate가 명령으로 실행한다. |
 | `contracts.go` (루트 `theora` 패키지) | `AGENTS.md`·`roles/`를 담은 `Contracts embed.FS`. 소스 없는 배포의 계약 원본이며 `core/config`에서만 import한다 (§11·§12). |
 | `core/config/` | 설정 로드·검증·기본값·부분 저장과 내장 계약 게시 (§11). |
