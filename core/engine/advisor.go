@@ -186,7 +186,12 @@ func (q *advisorQueue) run(ctx context.Context, job *advisorJob, spec agent.Spec
 	q.engine.Wake()
 }
 
-func (e *Engine) finishAdvisor(parent context.Context, task graph.TaskRef, id int64, request agent.AdviceRequest, result agent.Result, cause error) (int64, int64, error) {
+func (e *Engine) finishAdvisor(parent context.Context, task graph.TaskRef, id int64, request agent.AdviceRequest, result agent.Result, cause error) (question, chat int64, err error) {
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, e.closeAdvisorError(parent, id, request.ID, result, err))
+		}
+	}()
 	if (result.Advice == nil || result.Advice.Verdict == "human") && parent.Err() != nil {
 		cause = &agent.RunError{Failure: string(graph.Interrupted), Cause: parent.Err()}
 	}

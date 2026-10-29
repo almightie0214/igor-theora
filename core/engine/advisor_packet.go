@@ -15,7 +15,7 @@ func (e *Engine) advisorSpec(ctx context.Context, a *attemptState, id int64, req
 	spec.AdviceRequest = &request
 	spec.Packet = advisorPacket(a, request)
 	spec.CheckSubmit, spec.OutputDir = nil, ""
-	spec.ReadOutput = func(callID string) (string, error) { return e.deps.Store.RunToolOutput(ctx, id, callID) }
+	spec.ReadOutput = func(callID string) (string, error) { return e.advisorOutput(ctx, a, id, request, callID) }
 	return spec
 }
 

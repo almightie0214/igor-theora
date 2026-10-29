@@ -121,7 +121,20 @@ func priorAdvisor(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, kin
 	return out, nil
 }
 
-func (s *Store) FinishAdvisor(ctx context.Context, id int64, status string, fail graph.Failure, result string, usage Usage, at time.Time) (err error) {
+func (s *Store) FinishAdvisor(ctx context.Context, id int64, status string, fail graph.Failure, result string, usage Usage, at time.Time) error {
+	return s.endAdvisor(ctx, id, status, fail, result, usage, at, false)
+}
+
+// FailAdvisor closes an abandoned execution without replacing a committed choice.
+func (s *Store) FailAdvisor(ctx context.Context, id int64, fail graph.Failure, result string, usage Usage, at time.Time) error {
+	status := "failed"
+	if fail == graph.Interrupted {
+		status = "interrupted"
+	}
+	return s.endAdvisor(ctx, id, status, fail, result, usage, at, true)
+}
+
+func (s *Store) endAdvisor(ctx context.Context, id int64, status string, fail graph.Failure, result string, usage Usage, at time.Time, onlyRunning bool) (err error) {
 	if err = checkRunFinish(status, fail, usage); err != nil {
 		return err
 	}
@@ -133,6 +146,9 @@ func (s *Store) FinishAdvisor(ctx context.Context, id int64, status string, fail
 	run, err := scanRun(tx.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE id=?", id))
 	if err != nil {
 		return err
+	}
+	if onlyRunning && run.Stage == "advisor" && run.Status != "running" {
+		return nil
 	}
 	if err = finishAdvisor(ctx, tx, run, status, fail, result, usage, at); err != nil {
 		return err

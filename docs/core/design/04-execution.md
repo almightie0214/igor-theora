@@ -125,7 +125,7 @@ commit 직후 main head가 base와 다르면 먼저 `capture_sync{from,to,candid
 
 §6의 gate를 Task worktree에서 실행한다. 정의는 attempt base에서 읽고, 같은 후보의 직접 Go 전체 검사로 충족됨이 확정되는 Task `checks`는 gate의 패키지 합집합으로 한 번 검사한다. 나머지 checks는 gate 파일 명령을 모두 통과한 뒤 원래 argv 순서로 별도 실행한다. 파일이 없을 때만 `checks`도 실행하지 않고 gate run 없이 review로 가며 capture result에 `gate: "absent"`를 남긴다. 다른 읽기 오류는 오류이며, 정의가 있으면 파싱 실패·빈 commands도 gate run 실패다. 수정 round의 검사 선택과 출력 요약·발췌·원문 참조 규칙은 §6을 따른다.
 
-실패하고 보통 round 수가 `max_fix_rounds`보다 작으면 같은 worktree·같은 implementer 대화에 gate 출력을 붙여 fix round로 간다. 상한이면 `gate_failed`로 attempt를 실패시킨다. `max_fix_rounds`는 최초 구현을 포함한 보통 round 수다. 충돌 round의 별도 한도는 §4.8을 따른다.
+실패하고 보통 round 수가 `max_fix_rounds`보다 작으면 같은 worktree·같은 implementer 대화에 gate 출력을 붙여 fix round로 간다. 상한이면 `gate_failed`로 attempt를 실패시킨다. gate/review 종료 결과의 `attempt_end`에는 이 판정에서 사용한 보통 round 수·max_fix_rounds·소모 여부를 고정한다. 실패 요청 저장 전 틈과 미확정/확정 요청 재처리에서도 현재 설정으로 이 결과를 다시 분류하지 않는다. 이미 기록한 요청은 원래 source 신원과 결정을 유지하며, 종료 판정 근거가 없거나 모순되면 새 구현/빈 성공으로 우회하지 않고 오류로 남긴다. `max_fix_rounds`는 최초 구현을 포함한 보통 round 수다. 충돌 round의 별도 한도는 §4.8을 따른다.
 
 #### 4.3-5 review
 

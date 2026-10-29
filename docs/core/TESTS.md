@@ -97,7 +97,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/engine
 
-- AttemptAdvice — 종료 소모 실패의 실제 source(특히 capture)를 읽기 전용 검토자 자식과 실제 제출 call_id의 한 결정에 연결하고 Markdown 완결·재처리·취소 합류·검토 사용량을 유지하며 비소모·유효 continuation은 요청하지 않는다. 준비 API는 Task 전이·모델 회전·분할을 활성화하지 않는다 — DESIGN §4.4·§5.3–5.4·§7.3·§7.7
+- AttemptAdvice — 종료 소모 실패의 실제 source(특히 capture)를 읽기 전용 검토자 자식과 실제 제출 call_id의 한 결정에 연결하고 Markdown 완결·재처리·취소 합류·검토 사용량을 유지하며 비소모·유효 continuation은 요청하지 않는다. gate/review 종료 당시 round 판정은 설정 변경 뒤 요청 저장 틈·미확정·확정/파일 실패 재처리에서도 유지하고, 긴 gate 원문의 실제 read_output 왕복과 다른 실행/자식 출력 거부를 검사한다. 새 human 게시의 선택/세대 경합과 DB 확정 전 파일 오류 뒤 열린 자식 없이 사용량을 기록하며 확정 뒤 파일 실패의 D는 보존한다. 준비 API는 Task 전이·모델 회전·분할을 활성화하지 않는다 — DESIGN §4.4·§5.3–5.4·§7.3·§7.7
 
 - StoredQuestionReader — implement·merge 저장 질문 marker의 열린/기답은 준비 판본에서도 같은 attempt·round·worktree의 구현 요청에 한 번 전달하고 한도 승인·retry 판독을 유지한다. merge 답 소비의 round 2 첫 요청 저장 전·후 반복 중단도 같은 실행과 단일 답 전달로 복원한다. — DESIGN §4.7·§5.3
 

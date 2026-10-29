@@ -72,6 +72,9 @@ func TestAttemptAdvice(t *testing.T) {
 	t.Run("source qualification", checkAttemptAdviceSources)
 	t.Run("cancel joins failed parent child", checkAttemptAdviceCancel)
 	t.Run("provider failure is not continue", checkAttemptAdviceProvider)
+	t.Run("terminal round settings", checkAttemptAdviceRounds)
+	t.Run("publication errors close child", checkAttemptAdviceEnd)
+	t.Run("failure output access", checkAttemptAdviceOutput)
 }
 
 func attemptAdviceFixture(t *testing.T, stage string, failure graph.Failure, result string) (*fixture, *attemptState, int64) {
@@ -168,7 +171,7 @@ func checkAttemptAdviceSources(t *testing.T) {
 		{"provider", "implement", "{}", graph.ProviderUnavailable},
 		{"limit", "implement", `{"budget":"limit"}`, graph.BudgetExhausted},
 		{"publication unknown", "merge", `{"publication_unknown":true}`, graph.MergeRaced},
-		{"fix round", "gate", "{}", graph.GateFailed},
+		{"fix round", "gate", `{"attempt_end":{"max_fix_rounds":2,"ordinary_rounds":1,"consuming":false}}`, graph.GateFailed},
 		{"conflict round", "capture", `{"continue":{"kind":"conflict","base":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","previous_base":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","previous_candidate":"cccccccccccccccccccccccccccccccccccccccc"}}`, graph.MergeConflict},
 	} {
 		t.Run(row.name, func(t *testing.T) {

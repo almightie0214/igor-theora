@@ -75,16 +75,15 @@ func (e *Engine) attemptAdviceSource(ctx context.Context, task graph.Task, sourc
 		if !graph.ConsumesAttempt(run.Failure, run.Stage == "implement" && result.Budget == "limit") || result.PublicationUnknown {
 			return run, false, nil
 		}
-		continued, err := e.attemptAdviceContinuation(run, runs[:i+1], runs[i+1:])
+		continued, err := e.attemptAdviceContinuation(ctx, run, runs[:i+1], runs[i+1:])
 		return run, !continued && err == nil, err
 	}
 	return store.Run{}, false, fmt.Errorf("attempt advice source does not belong to this Task execution")
 }
 
-func (e *Engine) attemptAdviceContinuation(run store.Run, before, after []store.Run) (bool, error) {
-	ordinary, _ := roundCounts(taskAttemptRuns(append([]store.Run(nil), before...)), run.Round)
-	if (run.Failure == graph.GateFailed || run.Failure == graph.ReviewRejected) && ordinary < e.settings().Limits.MaxFixRounds {
-		return true, nil
+func (e *Engine) attemptAdviceContinuation(ctx context.Context, run store.Run, before, after []store.Run) (bool, error) {
+	if run.Failure == graph.GateFailed || run.Failure == graph.ReviewRejected {
+		return e.attemptAdviceRound(ctx, run, before)
 	}
 	a := &attemptState{}
 	if conflictContinue(run) != nil {
