@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -40,6 +41,8 @@ func TestConsoleDecisionRead(t *testing.T) {
 	seq := strconv.FormatInt(left.Seq, 10)
 	beforeA, beforeB := decisionSourceText(t, a), decisionSourceText(t, b)
 	beforeBad := decisionSchemaNames(t, bad)
+	decisionReadUnchanged(t, h, sa, a, ids.current, seq)
+	decisionReadUnchanged(t, h, sb, b, ids.other, seq)
 	decisionReadIdentity(t, h, ids, seq)
 	decisionReadRejects(t, h, ids, seq)
 	decisionReadEngineQuiet(t, hit)
@@ -64,14 +67,45 @@ func decisionReadSeed(t *testing.T, s *store.Store, project, situation string) s
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AppendEvent(context.Background(), run, "note", `{"advisor_question":{"text":"kept question"}}`, at.Add(time.Second)); err != nil {
-		t.Fatal(err)
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	designOK(t, s.ActivateTaskInputs(t.Context()))
+	question := consoleHumanQuestion(t, s, ref)
+	chat, turn, err := s.PutTaskQuestion(t.Context(), ref, question, "", "sandbox", "kept question", at)
+	designOK(t, err)
+	open, err := s.HumanQuestions(t.Context(), ref)
+	designOK(t, err)
+	if len(open) != 1 || open[0].Seq != question || open[0].Display != "kept question" {
+		t.Fatal("fixture must have a current unanswered human question", open)
 	}
-	if _, err := s.AddDesignChat(context.Background(), "sandbox", nil, at); err != nil {
-		t.Fatal(err)
+	room, turns, err := s.DesignChat(t.Context(), chat)
+	designOK(t, err)
+	if room.TaskGoalID != ref.GoalID || room.TaskID != ref.ID || len(turns) != 1 {
+		t.Fatal("fixture must have a task-linked room and question turn", room, turns)
+	}
+	if turns[0].ID != turn || turns[0].TaskQuestionSeq != question || !turns[0].Unread || turns[0].Answer != "kept question" {
+		t.Fatal("fixture must have an unread question display", turns)
 	}
 	decisionReadInput(t, project)
 	return d
+}
+
+func decisionReadUnchanged(t *testing.T, h http.Handler, s *store.Store, project, id, seq string) {
+	ref := graph.TaskRef{GoalID: "g", ID: "t"}
+	for _, path := range []string{"/api/decisions", "/api/decision/" + seq} {
+		before := decisionSourceText(t, project)
+		questions, err := s.HumanQuestions(t.Context(), ref)
+		designOK(t, err)
+		if len(questions) != 1 {
+			t.Fatal("missing unanswered question before GET", path, questions)
+		}
+		decisionReadOK(t, h, path+"?project="+url.QueryEscape(id))
+		after, err := s.HumanQuestions(t.Context(), ref)
+		designOK(t, err)
+		compareEqual(t, after, questions)
+		if decisionSourceText(t, project) != before {
+			t.Fatal("GET changed source, answer links, task or unread turn", path)
+		}
+	}
 }
 
 func decisionReadInput(t *testing.T, project string) {
@@ -372,11 +406,12 @@ func decisionRequest(h http.Handler, method, path, host string, header map[strin
 
 func decisionSourceText(t *testing.T, project string) string {
 	return decisionSQL(t, project, []string{
-		`SELECT seq,kind,payload FROM events ORDER BY seq`,
-		`SELECT goal_id,id,status,COALESCE(blocked_reason,''),COALESCE(pause_reason,''),updated_at FROM tasks ORDER BY goal_id,id`,
-		`SELECT id,goal_id,task_id,kind,body,COALESCE(delivered_run,0),COALESCE(source_question,0) FROM task_inputs ORDER BY id`,
-		`SELECT id,task_goal_id,task_id,updated_at FROM design_chats ORDER BY id`,
-		`SELECT id,status,stage FROM runs ORDER BY id`,
+		`SELECT * FROM events ORDER BY seq`,
+		`SELECT * FROM tasks ORDER BY goal_id,id`,
+		`SELECT * FROM task_inputs ORDER BY id`,
+		`SELECT * FROM design_chats ORDER BY id`,
+		`SELECT * FROM design_turns ORDER BY id`,
+		`SELECT * FROM runs ORDER BY id`,
 	})
 }
 
