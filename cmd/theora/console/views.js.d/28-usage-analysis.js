@@ -11,6 +11,7 @@ const usagePercent = value => Number.isFinite(value)?`${(value*100).toFixed(1)}%
 const usageExactTime = at => dateAt(at)?`<time datetime="${esc(at)}">${esc(at)}</time>`:'—';
 function usageChoice(data,key,value) {
  if(value===null)return t('미기록');
+ const name=data.names?.get(JSON.stringify([key,value]));if(name)return name;
  if(key==='project')return data.sources?.find(s=>s.id===value)?.name||value;
  if(key==='provider')return providerName(value);
  if(key==='stage')return stageName(value);
@@ -64,7 +65,7 @@ function usageDetailTable(data) {
    return numericCell(key,value==='—'?'':m.recorded,usageRead(value,esc(usageMeasureText(m,count))));
   }).join('');
   const rates=['hit','reuse'].map(key=>{const rate=usageRate(row,key);return numericCell(key,rate.value??'',rate.html);}).join('');
-  return `<tr><td data-col="${esc(data.by)}" data-sort-value="${esc(name)}"><span data-user class="read-expand" role="button" tabindex="0" aria-expanded="false">${esc(name)}</span></td>${cells}${rates}${numericCell('requests',count,usageNumber(count))}</tr>`;
+  return `<tr data-usage-row="${esc(JSON.stringify([data.by,row.key]))}"><td data-col="${esc(data.by)}" data-sort-value="${esc(name)}"><span data-user class="read-expand" role="button" tabindex="0" aria-expanded="false">${esc(name)}</span></td>${cells}${rates}${numericCell('requests',count,usageNumber(count))}</tr>`;
  }).join('');
  return tableFrame(def,'',rows,{arrow:icons.down});
 }

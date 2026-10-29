@@ -20,8 +20,6 @@ onScreen('projects',{title:t('프로젝트'),list:true,match:path=>path==='/proj
  draw:async serial=>{if(!await readBoard(serial))return;const d=boardData();
   $('page-summary').textContent=t('프로젝트 {0} · Goal {1} · 실행 {2} · 대기 {3}',state.projects.length,d.goals.length,d.counts.running,d.counts.pending+d.counts.ready);
   paintProjects();paintPagePanel();}});
-onScreen('usage',{title:t('사용량'),match:path=>path==='/usage'||path==='/usage-view',pageTools:true,summary:true,
- paths:['/usage','/usage-view'],draw:serial=>usageScreen(serial)});
 function applyRoute(firstSend=null) {
  $('gesture-dialog')?.close();
  clearAreaError();
