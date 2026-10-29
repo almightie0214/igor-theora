@@ -22,7 +22,7 @@ func (e *Engine) selectRestartEntry(ctx context.Context, a *attemptState, runs [
 		return nil
 	}
 	a.entry = last.Stage
-	if selected, err := e.storedMergeEntry(ctx, a, runs); selected || err != nil {
+	if selected, err := e.storedMergeEntry(ctx, a, runs, found); selected || err != nil {
 		return err
 	}
 	if conflictStartsRound(a, last, found) {
@@ -190,7 +190,7 @@ func integrationGate(run store.Run) bool {
 	return run.Stage == "gate" && filepath.Base(run.Worktree) == "integration"
 }
 
-func (e *Engine) storedMergeEntry(ctx context.Context, a *attemptState, runs []store.Run) (bool, error) {
+func (e *Engine) storedMergeEntry(ctx context.Context, a *attemptState, runs []store.Run, found bool) (bool, error) {
 	last := runs[len(runs)-1]
 	source := len(runs) - 1
 	for source > 0 && runs[source].Stage == "implement" && runs[source].Round == last.Round {
@@ -207,9 +207,14 @@ func (e *Engine) storedMergeEntry(ctx context.Context, a *attemptState, runs []s
 	if !storedQuestionEvents(events) {
 		return false, nil
 	}
-	a.entry, a.feedback = "implement", restartText(last.Failure, "implementer")
-	if last.Stage == "implement" {
-		a.continuedFrom = last.ID
+	a.entry = "implement"
+	if last.Stage == "implement" && found {
+		selectImplementEntry(a, last, found)
+	} else {
+		a.feedback = restartText(last.Failure, "implementer")
+		if last.Stage == "implement" {
+			a.continuedFrom = last.ID
+		}
 	}
 	return true, nil
 }

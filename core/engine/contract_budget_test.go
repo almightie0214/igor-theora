@@ -14,6 +14,14 @@ import (
 
 func caseBudgetGrantContinuesAttempt(t *testing.T) {
 	t.Parallel()
+	t.Run("implement", checkImplementGrant)
+	for _, entry := range []string{"ready", "paused"} {
+		t.Run("merge "+entry, func(t *testing.T) { checkStoredMergeGrant(t, entry) })
+	}
+}
+
+func checkImplementGrant(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	_, a := seedRestartAttempt(t, f)
 	if err := os.WriteFile(filepath.Join(a.worktree, "t1.txt"), []byte("partial"), 0600); err != nil {
@@ -122,4 +130,54 @@ func grantBudget(t *testing.T, f *fixture, reason string) *attemptState {
 		t.Fatalf("continuation: %+v %v %s", next, err, f.log.String())
 	}
 	return next
+}
+
+func checkStoredMergeGrant(t *testing.T, entry string) {
+	t.Parallel()
+	f, a := storedReaderStage(t, "merge", true)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		checkStoredReaderRequest(t, req)
+		r := response(codex.Item{Kind: "message", Role: "assistant", Text: "saved merge answer conversation"})
+		r.Usage.Output = f.deps.Limits.MaxTotalTokens + 1
+		return r, nil
+	})
+	if err := f.e.startPaused(f.ctx, f.task("t1")); err != nil {
+		t.Fatal(err)
+	}
+	j := f.e.active[taskKey{"g1", "t1"}]
+	if j == nil {
+		t.Fatal("merge answer implementation missing")
+	}
+	awaitAttempt(f, j)
+	if err := f.e.collectCompleted(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if f.task("t1").Status != graph.Blocked {
+		t.Fatal(f.task("t1"))
+	}
+	const reason = "finish concrete merge follow-up"
+	next := grantBudget(t, f, reason)
+	if entry == "paused" {
+		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+		f.transition("t1", graph.Event{Kind: graph.UserStopped})
+		f.e = New(f.deps)
+		if err := f.e.Reset(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		text := itemsText(req.Items)
+		if !strings.Contains(text, "Operator: budget granted — "+reason) || !strings.Contains(text, "saved merge answer conversation") {
+			t.Errorf("lost grant direction/conversation: %s", text)
+		}
+		return writeSubmit("t1.txt", "grant complete"), nil
+	})
+	f.done()
+	runs := runsAt(f.runs("t1"), "implement")
+	if len(runs) != 3 || runs[2].Round != a.round || runs[2].Attempt != 1 || runs[2].Worktree != next.worktree || len(runsAt(f.runs("t1"), "prepare")) != 1 {
+		t.Fatal(runs)
+	}
 }

@@ -240,7 +240,7 @@ reset과 이후 tick은 완료된 Task의 미소비 개발 보조물 게시 요�
 
 ### 4.7 이어 가기·재진입·worktree 이어받기
 
-저장 질문 marker가 있는 needs_input run의 답은 공통 Task 입력으로 읽는다. paused/answer_wait의 미소비 연결 답은 기존 선행·선택·슬롯·touches 판정과 paused 재시작을 통과하여 attempt·round·worktree를 잇는다. 원문 operator_answer를 packet이나 질문 전용 feedback에 다시 넣지 않되 marker 없는 종료형 질문과 한도 승인·retry는 기존 의미를 유지한다. merge 원천의 marker 질문은 병합 직행 대신 같은 round의 구현 요청에서 연결 답을 먼저 소비하고 다시 capture·gate·독립 검토를 거친다. 소비 구현의 첫 요청 전 중단·반복 재시작도 같은 round의 merge marker 원천까지 연결하며, 요청 저장 뒤에는 원래 요청의 답을 복원해 다시 큐에 추가하지 않는다. marker 없는 기존 merge 질문 이력은 병합 재진입 정책을 유지한다. 초기화가 기존 질문을 marker나 paused로 바꾸지는 않는다 (§5.3).
+저장 질문 marker가 있는 needs_input run의 답은 공통 Task 입력으로 읽는다. paused/answer_wait의 미소비 연결 답은 기존 선행·선택·슬롯·touches 판정과 paused 재시작을 통과하여 attempt·round·worktree를 잇는다. 원문 operator_answer를 packet이나 질문 전용 feedback에 다시 넣지 않되 marker 없는 종료형 질문과 한도 승인·retry는 기존 의미를 유지한다. merge 원천의 marker 질문은 병합 직행 대신 같은 round의 구현 요청에서 연결 답을 먼저 소비하고 다시 capture·gate·독립 검토를 거친다. 소비 구현의 첫 요청 전 중단·반복 재시작도 같은 round의 merge marker 원천까지 연결하며, 요청 저장 뒤에는 원래 요청의 답을 복원해 다시 큐에 추가하지 않는다. merge 원천 연결은 소비 구현의 진입만 결정하며, 본 요청을 가진 마지막 구현의 답·한도 승인·대화 복원은 일반 구현 재진입과 같은 판정을 쓴다. 한도 승인 이유는 새 packet뿐 아니라 이어가는 실제 요청의 안내에도 전달한다. marker 없는 기존 merge 질문 이력은 병합 재진입 정책을 유지한다. 초기화가 기존 질문을 marker나 paused로 바꾸지는 않는다 (§5.3).
 
 #### 같은 attempt의 복원
 
