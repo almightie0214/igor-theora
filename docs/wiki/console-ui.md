@@ -37,6 +37,17 @@ HTTP 경로는 중앙 표가 아니라 각 기능 파일의 `consoleRoute` 선�
 
 Store 커밋 → 프로세스 사이 변경 신호(`core/store/changes.go`, `cmd/theora/change_hub.go`) → UI 허브 → 출처별 SSE 행 push(`console_events.go`)이고 브라우저는 알림을 재조회 신호로만 쓴다. 엔진 접속 여부는 홈 `run.state`와 지속 연결 하나로 안다 ([[engine-process]]). 화면 단위 계약은 `console_snapshot.go`, `console_view_contract_test.go` 등 `console_*_contract_test.go`와 `console_*_test.mjs`가 검사한다 (동작만 검사하고 모양·px는 검사하지 않는다, [[gate-and-quality-rules]]).
 
+## 엔진 상태 표시와 재시작 알림
+
+엔진 상태 문구는 공용 `engineLabel`(`cmd/theora/console/views.js.d/24-projects.js`) 한 함수가 정한다. 새 서버 상태·저장값·타이머는 없고 홈 엔진 관측의 `error`·`state`·`restarting`·`rebuild.stage`만 읽는다 (`rebuild`는 호스트가 대기 중 발행하고 `cmd/theora/console_snapshot.go`가 실행 중·재시작 중이 아닐 때 전달한다).
+
+- 우선순위: 관측 오류/미확인 → 꺼짐(`parent_restart_required`면 `엔진을 다시 켜야 합니다` 덧붙임) → 실제 재시작 중 `엔진 재시작 중` → 실행 중이면서 `rebuild.stage==='ready'`일 때 `엔진 재시작 대기 중` → `엔진 실행 중`. `building`·`failed`·rebuild 없음은 대기가 아니다.
+- 소비자: 헤더 `engineMenu`(`console.js.d/22-header.js`, 접근 이름 `엔진 상태 · …` 포함)와 프로젝트 표, 프로젝트 상세 머리의 배지(`projectPanel`)가 같은 라벨을 쓴다. 헤더의 켜기/끄기 요청 중 표시(`켜는 중…`·`끄는 중…`)는 호출부에서 라벨보다 우선한다. 프로젝트 표의 `맡지 못함`·`내보내는 중`과 사유는 라벨 대신 유지된다. 대기 중에도 엔진은 살아 있으므로 실행 점과 `엔진 끄기` 메뉴를 그대로 두며 라벨만 바뀐다.
+- 현재 관측만으로 그리므로 처음 접속·SSE 재접속도 같은 문구를 보이고 ready가 사라지면 즉시 사라진다.
+- 토스트(`console.js.d/18-toast.js`의 `restartToasts`): `ready`에서 빌드 완료 토스트를 만들지 않는다. 대신 `rebuild` 키 토스트를 닫아, building 안내뿐 아니라 failed의 오류 토스트도 성공 후보가 준비되면 대체된다. 같은 관측 반복·head 변경으로는 새 토스트가 없다. 빌드 중 안내, 빌드 실패의 수동 닫기 알림, 실제 재시작 중·교체 완료·엔진 오류 토스트의 수명은 그대로다.
+- 번역 `엔진 재시작 대기 중`은 `core/lang/<언어>/detail.json`(en·ja·zh-Hans·zh-Hant)에 있다. 규칙의 정본은 `docs/core/design/18-console.md` §18.4이고 DOM 검사는 `cmd/theora/console_engine_menu_test.mjs`(전환·우선순위·첫 base/재접속·프로젝트 표/상세), `console_restart_test.mjs`(토스트 수명), `console_language_detail_test.mjs`(번역)다.
+- 설계(`docs/design/engine-restart-wait.md`)가 남긴 착륙 뒤 운영 관찰(여러 뷰포트·테마의 헤더·프로젝트 화면 캡처, `.theora/evidence/engine-restart-wait/`)과 gate 결과는 이 위키가 확인하지 못했다. 테스트도 다시 실행하지 않았다.
+
 ## 테마·아이콘
 
 색·글꼴은 토큰(`console.css.d/00-tokens.css`, `01-parts.css`)과 테마 편집기(`theme.js`, `58-theme-edit.css`)가 소유한다. 모든 아이콘은 `views.js.d/04-icons.js`의 `icon(name, body, width='2.25')` 한 함수로 그린다. 창 버튼 `minimize`·`maximize`·`restore`·`close`와 패널 버튼 `panel`만 `stroke-width` `'1.5'`(16px에서 1px)이고 좌표를 5.25~18.75 범위의 절대 명령으로 두어 선 중심을 100% 배율의 픽셀 중앙에 놓는다. 창 닫기 버튼은 공유 `x`가 아닌 전용 `close`를 쓴다 (`index.html`의 `data-icon="close"`). 다른 `x`(상세·토스트·알림·첨부 닫기)와 나머지 아이콘은 2.25다. 선 굵기·좌표는 자동 테스트로 단언하지 않고 리뷰와 착륙 뒤 캡처로 본다 (`thin-window-icons` Goal, `docs/design/thin-window-icons.md`).
