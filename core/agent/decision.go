@@ -23,7 +23,7 @@ type Decision struct {
 func decisionSchema() codex.ToolSpec {
 	return toolSchema("record_decision", "Record an implementation decision without ending the run.", "situation choice reason", map[string]any{
 		"situation": field("string"), "choice": field("string"), "reason": field("string"), "paths": array(field("string")),
-		"source_decision": decisionReferenceSchema(), "source_input": decisionReferenceSchema(),
+		"source_decision": decisionReferenceSchema(), "source_input": decisionInputSchema(),
 	})
 }
 
@@ -39,6 +39,9 @@ func (l *loop) recordDecision(ctx context.Context, call codex.Item) (bool, strin
 		return false, "tool_error: decision recording is unavailable", nil
 	}
 	out, err := l.spec.RecordDecision(ctx, call.CallID, value)
+	if rejected, ok := err.(*InputError); ok {
+		return false, "tool_error: " + rejected.Error(), nil
+	}
 	if err != nil {
 		return false, "", err
 	}
@@ -80,7 +83,13 @@ func parseDecision(raw string) (Decision, error) {
 }
 
 func decisionReferenceSchema() map[string]any {
-	return map[string]any{"type": "string", "pattern": "^[1-9][0-9]*$", "maxLength": 19, "description": "Positive int64 decimal string without leading zeros."}
+	return map[string]any{"type": "string", "pattern": "^[1-9][0-9]*$", "maxLength": 19, "description": "Actual source decision event ID (D number without D), not an advisor request ID. Positive int64 decimal string without leading zeros; do not infer a decision from a numeric request ID."}
+}
+
+func decisionInputSchema() map[string]any {
+	schema := decisionReferenceSchema()
+	schema["description"] = "Task input ID produced and delivered for source_decision through a verified source chain, including a reviewer answer to a question explicitly linked to that D. Positive int64 decimal string without leading zeros. Requires source_decision; do not guess missing source links or treat a reviewer answer as human approval."
+	return schema
 }
 
 func validateDecisionReferences(fields map[string]json.RawMessage) error {

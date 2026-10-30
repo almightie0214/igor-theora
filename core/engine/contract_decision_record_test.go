@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,6 +21,130 @@ import (
 func TestDecisionRecord(t *testing.T) {
 	t.Run("authors and review", checkDecisionAuthors)
 	t.Run("interrupted publication", checkDecisionReset)
+	for _, phase := range []string{"decision", "question", "request"} {
+		t.Run("storage failure "+phase, func(t *testing.T) { checkDecisionStorageFailure(t, phase) })
+	}
+	t.Run("canceled callback", checkDecisionCanceled)
+}
+
+func checkDecisionStorageFailure(t *testing.T, phase string) {
+	f := flowFixture(t)
+	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
+	a := laneAttempt(t, f)
+	key := map[string]string{"decision": "decision", "question": "advisor_question", "request": "advisor_request"}[phase]
+	scopeSQL(t, f, `CREATE TRIGGER reject_decision_write BEFORE INSERT ON events
+ WHEN NEW.kind='note' AND json_type(NEW.payload,'$.`+key+`') IS NOT NULL
+ BEGIN SELECT RAISE(ABORT,'injected write failure'); END`)
+	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		if phase == "decision" {
+			return response(producerDecision("write", "", "")), nil
+		}
+		return response(toolCall("ask_reviewer", map[string]any{"question": "기술 선택"})), nil
+	})
+	err := f.e.implement(f.ctx, a)
+	assertDecisionFailure(t, err)
+	if f.provider.count("t1/implementer") != 1 {
+		t.Fatal("storage failure continued the model loop")
+	}
+	checkDecisionWriteState(t, f, a, phase)
+	if phase == "request" {
+		checkQuestionRequestRetry(t, f, a)
+	}
+}
+
+func assertDecisionFailure(t *testing.T, err error) {
+	var input *agent.InputError
+	var run *agent.RunError
+	if err == nil || errors.As(err, &input) || !errors.As(err, &run) || run.Failure != "internal_error" {
+		t.Fatalf("callback failure became input rejection: %v", err)
+	}
+}
+
+func checkDecisionWriteState(t *testing.T, f *fixture, a *attemptState, phase string) {
+	rows, readErr := f.db.Decisions(f.ctx, ref(a.task))
+	if readErr != nil || len(rows) != 0 {
+		t.Fatalf("write failure committed decision: %+v %v", rows, readErr)
+	}
+	children := laneRows(t, f, a.runID)
+	inputs, readErr := f.db.TaskInputHistory(f.ctx, ref(a.task))
+	if len(children) != 0 || readErr != nil || len(inputs) != 0 {
+		t.Fatalf("write failure leaked child/input: %+v %+v %v", children, inputs, readErr)
+	}
+	events, readErr := f.db.Events(f.ctx, a.runID)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	questions := 0
+	for _, event := range events {
+		if event.Kind == "note" && strings.Contains(event.Payload, `"advisor_question"`) {
+			questions++
+		}
+	}
+	want := 0
+	if phase == "request" {
+		want = 1 // The question was committed before the child request failed.
+	}
+	if questions != want {
+		t.Fatalf("question commit boundary: %d, want %d", questions, want)
+	}
+}
+
+func checkQuestionRequestRetry(t *testing.T, f *fixture, a *attemptState) {
+	scopeSQL(t, f, "DROP TRIGGER reject_decision_write")
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		return advisorReply(flowRequestID(req), "answer"), nil
+	})
+	spec := f.e.agentSpec(f.ctx, a, "implementer")
+	q := f.e.bindAdvisors(&spec, a)
+	defer q.close()
+	q.bindProducers(&spec)
+	var first int64
+	for n := 0; n < 2; n++ {
+		id, err := spec.AskReviewer(f.ctx, "ask_reviewer", agent.ReviewQuestion{Question: "기술 선택"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 {
+			first = id
+		}
+		if id != first {
+			t.Fatalf("question retry changed identity: %d != %d", id, first)
+		}
+		if _, err := q.join(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if children := laneRows(t, f, a.runID); len(children) != 1 || children[0].Status != "succeeded" {
+		t.Fatalf("question retry duplicated/lost child: %+v", children)
+	}
+	inputs, err := f.db.TaskInputHistory(f.ctx, ref(a.task))
+	if err != nil || len(inputs) != 1 || f.provider.count("t1/reviewer") != 1 {
+		t.Fatalf("question retry duplicated/lost result: %+v %v", inputs, err)
+	}
+}
+
+func checkDecisionCanceled(t *testing.T) {
+	f := flowFixture(t)
+	a := laneAttempt(t, f)
+	spec := f.e.agentSpec(f.ctx, a, "implementer")
+	q := f.e.bindAdvisors(&spec, a)
+	defer q.close()
+	q.bindProducers(&spec)
+	ctx, cancel := context.WithCancel(f.ctx)
+	cancel()
+	_, err := spec.RecordDecision(ctx, "cancel", agent.Decision{Situation: "s", Choice: "c", Reason: "r"})
+	var input *agent.InputError
+	if !errors.Is(err, context.Canceled) || errors.As(err, &input) {
+		t.Fatalf("cancellation became input rejection: %v", err)
+	}
+	_, err = spec.AskReviewer(ctx, "cancel-question", agent.ReviewQuestion{Question: "cancel"})
+	if !errors.Is(err, context.Canceled) || errors.As(err, &input) {
+		t.Fatalf("question cancellation became input rejection: %v", err)
+	}
+	rows, err := f.db.Decisions(f.ctx, ref(a.task))
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("cancellation wrote decision: %+v %v", rows, err)
+	}
 }
 
 func checkDecisionAuthors(t *testing.T) {

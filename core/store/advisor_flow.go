@@ -16,7 +16,7 @@ func (s *Store) RecordAdvisorQuestion(ctx context.Context, runID int64, callID, 
 
 func (s *Store) RecordDecisionQuestion(ctx context.Context, runID int64, callID, question, contextText string, sourceDecision int64, at time.Time) (out Event, err error) {
 	if strings.TrimSpace(callID) == "" || strings.TrimSpace(question) == "" {
-		return out, fmt.Errorf("advisor question requires call_id and question")
+		return out, &DecisionInputError{Reason: "advisor question requires call_id and question"}
 	}
 	data, err := json.Marshal(struct {
 		Question       string `json:"advisor_question"`
@@ -35,10 +35,10 @@ func (s *Store) RecordDecisionQuestion(ctx context.Context, runID int64, callID,
 	var stage string
 	var parent int64
 	if err = tx.QueryRowContext(ctx, `SELECT stage,COALESCE(parent_run,0) FROM runs WHERE id=?`, runID).Scan(&stage, &parent); err != nil {
-		return out, err
+		return out, decisionReadError(err, "advisor question run does not exist")
 	}
 	if stage != "implement" || parent != 0 {
-		return out, fmt.Errorf("advisor question requires a parent implement run")
+		return out, &DecisionInputError{Reason: "advisor question requires a parent implement run"}
 	}
 	if err = decisionSource(ctx, tx, sourceDecision, runID); err != nil {
 		return out, err
@@ -49,7 +49,7 @@ func (s *Store) RecordDecisionQuestion(ctx context.Context, runID int64, callID,
 		Scan(&out.Seq, &out.RunID, &storedAt, &out.Kind, &out.Payload)
 	if err == nil {
 		if out.Payload != string(data) {
-			return Event{}, fmt.Errorf("advisor question call_id already has different content")
+			return Event{}, &DecisionInputError{Reason: "advisor question call_id already has different content"}
 		}
 	} else if errors.Is(err, sql.ErrNoRows) {
 		storedAt = timestamp(at)

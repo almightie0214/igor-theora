@@ -300,7 +300,7 @@ func checkInputQuestionSources(t *testing.T) {
 }
 
 func checkInputDecisionSources(t *testing.T) {
-	for _, kind := range []string{"parent directive", "lane directive", "tell answer", "chat answer"} {
+	for _, kind := range []string{"parent directive", "lane directive", "tell answer", "chat answer", "reviewer answer"} {
 		t.Run(kind, func(t *testing.T) {
 			s := newStore(t)
 			ref := activeInputStore(t, s)
@@ -365,12 +365,15 @@ func inputDecisionMessage(t *testing.T, s *Store, ref graph.TaskRef, run int64, 
 		source, err = s.RecordDecisionQuestion(ctx, run, "linked-question", "Which?", "Context", d.Seq, at)
 		designError(t, err, nil)
 		requestKind, verdict = "question", "human"
+		if kind == "reviewer answer" {
+			verdict = "answer"
+		}
 	}
 	child, err := s.StartAdvisor(ctx, source.RunID, source.Seq, requestKind, source.Payload, at)
 	designError(t, err, nil)
 	result := fmt.Sprintf(`{"request_id":%d,"verdict":%q,"summary":"Choice","instruction":"Choose B","reason":"Human owns this"}`, source.Seq, verdict)
 	designError(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, Usage{}, at), nil)
-	if requestKind == "decision" {
+	if requestKind == "decision" || verdict == "answer" {
 		return result
 	}
 	var question int64

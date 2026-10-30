@@ -69,13 +69,18 @@ func checkDecisionHistoryLinks(t *testing.T) {
 	designError(t, err, nil)
 	designError(t, s.FinishAdvisor(ctx, r.ID, "interrupted", graph.Interrupted, "{}", Usage{}, at), nil)
 	decisionHistoryReview(t, s, lastQ, "answer")
+	var input int64
+	designError(t, s.db.QueryRow(`SELECT id FROM task_inputs WHERE source_question=?`, lastQ.Seq).Scan(&input), nil)
+	decisionSourceDeliver(t, s, next, input)
+	answerResponse := decisionSourceRecord(t, s, next, "question answer response", d.Seq, input)
 	reader, err := OpenReadOnly(path)
 	designError(t, err, nil)
 	defer reader.Close()
 	v := decisionViewDetail(t, reader, d)
-	if len(v.Responses) != 4 || v.Responses[0].Seq != fmt.Sprint(first.Seq) || v.Responses[1].Seq != fmt.Sprint(second.Seq) || v.Responses[3].Seq != fmt.Sprint(third.Seq) || v.ResponseStatus != "recorded" || v.QuestionStatus != "linked" {
+	if len(v.Responses) != 5 || v.Responses[0].Seq != fmt.Sprint(first.Seq) || v.Responses[1].Seq != fmt.Sprint(second.Seq) || v.Responses[3].Seq != fmt.Sprint(third.Seq) || v.ResponseStatus != "recorded" || v.QuestionStatus != "linked" {
 		t.Fatalf("direct response order/status: %+v", v)
 	}
+	checkDecisionHistoryAnswerResponse(t, reader, d, answerResponse, input, v.Responses[4])
 	if len(v.Questions) != 2 || v.Questions[1].Seq != fmt.Sprint(lastQ.Seq) || len(v.Questions[1].Advice) != 2 || v.Questions[1].Advice[0].Status != "error" || v.Questions[1].Advice[1].Status != "answer" {
 		t.Fatalf("historical question advice: %+v", v.Questions)
 	}
@@ -90,6 +95,16 @@ func checkDecisionHistoryLinks(t *testing.T) {
 	defer reopened.Close()
 	if got := decisionViewDetail(t, reopened, d); !reflect.DeepEqual(got, v) {
 		t.Fatal("reopen changed history", got, v)
+	}
+}
+
+func checkDecisionHistoryAnswerResponse(t *testing.T, s *Store, original, response Decision, input int64, outgoing DecisionResponse) {
+	if outgoing.Seq != fmt.Sprint(response.Seq) || outgoing.SourceInput != fmt.Sprint(input) {
+		t.Fatal("question answer response source missing", outgoing)
+	}
+	incoming := decisionViewDetail(t, s, response)
+	if incoming.SourceDecision != fmt.Sprint(original.Seq) || incoming.SourceInput != fmt.Sprint(input) {
+		t.Fatal("incoming question answer reference missing", incoming)
 	}
 }
 

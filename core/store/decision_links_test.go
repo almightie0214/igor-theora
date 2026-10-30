@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -18,6 +19,8 @@ func TestDecisionSources(t *testing.T) {
 	t.Run("same task parent lane and prior attempt", checkDecisionSourceScope)
 	t.Run("invalid references leave no events", checkDecisionSourceReject)
 	t.Run("insert failure rolls back both writers", checkDecisionSourceRollback)
+	t.Run("question answer chain rejects forged sources", checkDecisionSourceQuestionReject)
+	t.Run("SQL and cancellation remain storage errors", checkDecisionSourceFailures)
 }
 
 func decisionSourceRecord(t *testing.T, s *Store, run int64, call string, source, input int64) Decision {
@@ -93,8 +96,11 @@ func checkDecisionSourceDurable(t *testing.T) {
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	run := startInputRun(t, s, ref)
 	d := advisorSourceDecision(t, s, run, designAt())
-	input := decisionSourceInput(t, s, d, "decision", "redirect")
+	linked := decisionSourceQuestion(t, s, run, "source-question", d.Seq)
+	input := decisionSourceInput(t, s, linked, "question", "answer")
 	decisionSourceDeliver(t, s, run, input)
+	before, err := s.TaskInputHistory(ctx, ref)
+	designError(t, err, nil)
 	other, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -122,6 +128,16 @@ func checkDecisionSourceDurable(t *testing.T) {
 		t.Fatal("재열기 뒤 질문 멱등", q, question, err)
 	}
 	checkDecisionSourceJSON(t, s, ref, response, question)
+	after, err := s.TaskInputHistory(ctx, ref)
+	designError(t, err, nil)
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("재Open/멱등 처리 뒤 원 답 변경", after)
+	}
+	originalQuestion, err := s.TaskEvent(ctx, ref, linked.Seq)
+	designError(t, err, nil)
+	if originalQuestion != linked {
+		t.Fatal("원 질문 변경", originalQuestion)
+	}
 	checkDecisionSourceUnlinked(t, s, run, d)
 	checkDecisionSourceIdentity(t, s, response, question)
 	original, err := s.TaskEvent(ctx, ref, d.Seq)
@@ -219,7 +235,7 @@ func checkDecisionSourceIdentity(t *testing.T, s *Store, d Decision, q Event) {
 }
 
 func checkDecisionSourceInputs(t *testing.T) {
-	for _, outcome := range []string{"redirect", "error", "human"} {
+	for _, outcome := range []string{"redirect", "error", "human", "answer"} {
 		t.Run(outcome, func(t *testing.T) {
 			s := newStore(t)
 			ref := activeInputStore(t, s)
@@ -227,7 +243,7 @@ func checkDecisionSourceInputs(t *testing.T) {
 			run := startInputRun(t, s, ref)
 			d := advisorSourceDecision(t, s, run, designAt())
 			source, kind := d, "decision"
-			if outcome == "human" {
+			if outcome == "human" || outcome == "answer" {
 				source, kind = decisionSourceQuestion(t, s, run, "ask", d.Seq), "question"
 			}
 			input := decisionSourceInput(t, s, source, kind, outcome)
@@ -252,7 +268,10 @@ func checkDecisionSourceScope(t *testing.T) {
 	decisionSourceDeliver(t, s, parent, input)
 	decisionSourceRecord(t, s, parent, "from-lane", laneD.Seq, input)
 	decisionSourceRecord(t, s, lane, "from-parent", parentD.Seq, 0)
-	decisionSourceQuestion(t, s, parent, "lane-question", laneD.Seq)
+	question := decisionSourceQuestion(t, s, parent, "lane-question", laneD.Seq)
+	answer := decisionSourceInput(t, s, question, "question", "answer")
+	decisionSourceDeliver(t, s, parent, answer)
+	decisionSourceRecord(t, s, lane, "question-answer-from-parent", laneD.Seq, answer)
 	if err := s.FinishRun(context.Background(), parent, "failed", graph.GateFailed, "", Usage{}, designAt()); err != nil {
 		t.Fatal(err)
 	}
@@ -262,9 +281,9 @@ func checkDecisionSourceScope(t *testing.T) {
 		t.Fatal("이전 attempt fixture가 새 attempt를 만들지 않음", nextTask)
 	}
 	next := startInputRun(t, s, ref)
-	response := decisionSourceRecord(t, s, next, "prior-attempt", laneD.Seq, input)
+	response := decisionSourceRecord(t, s, next, "prior-attempt", laneD.Seq, answer)
 	decisionSourceQuestion(t, s, next, "prior-question", parentD.Seq)
-	if response.SourceDecision != laneD.Seq || response.SourceInput != input || response.Attempt != nextTask.Attempt {
+	if response.SourceDecision != laneD.Seq || response.SourceInput != answer || response.Attempt != nextTask.Attempt {
 		t.Fatal("이전 attempt 참조", response)
 	}
 }
@@ -289,11 +308,12 @@ func checkDecisionSourceReject(t *testing.T) {
 			t.Fatal(err)
 		}
 		candidate := Decision{RunID: run, Goal: ref.GoalID, Task: ref.ID, Attempt: 1, Round: 1, CallID: fmt.Sprint("bad-", source), Situation: "상황", Choice: "선택", Reason: "이유", SourceDecision: source}
-		if _, err := s.RecordDecision(ctx, candidate, designAt()); err == nil {
-			t.Fatal("잘못된 D 응답 참조 허용", source)
+		var refusal *DecisionInputError
+		if _, err := s.RecordDecision(ctx, candidate, designAt()); !errors.As(err, &refusal) {
+			t.Fatal("잘못된 D 응답 참조 거부 타입", source, err)
 		}
-		if _, err := s.RecordDecisionQuestion(ctx, run, candidate.CallID, "질문", "맥락", source, designAt()); err == nil {
-			t.Fatal("잘못된 D 질문 참조 허용", source)
+		if _, err := s.RecordDecisionQuestion(ctx, run, candidate.CallID, "질문", "맥락", source, designAt()); !errors.As(err, &refusal) {
+			t.Fatal("잘못된 D 질문 참조 거부 타입", source, err)
 		}
 		after, err := s.Events(ctx, run)
 		if err != nil || !reflect.DeepEqual(before, after) {
@@ -309,8 +329,7 @@ func checkDecisionSourceInputReject(t *testing.T, s *Store, ref graph.TaskRef, r
 	otherInput := decisionSourceInput(t, s, otherD, "decision", "redirect")
 	decisionSourceDeliver(t, s, otherD.RunID, otherInput)
 	plainAnswer := decisionSourceInput(t, s, plainQ, "question", "human")
-	linkedQ := decisionSourceQuestion(t, s, run, "reviewer-answer", d.Seq)
-	reviewerAnswer := decisionSourceInput(t, s, linkedQ, "question", "answer")
+	reviewerAnswer := decisionSourceInput(t, s, decisionSourceQuestion(t, s, run, "unlinked-reviewer", 0), "question", "answer")
 	second := decisionSourceRecord(t, s, run, "second", 0, 0)
 	secondEvent, err := s.TaskEvent(ctx, ref, second.Seq)
 	if err != nil {
@@ -335,7 +354,7 @@ func checkDecisionSourceInputReject(t *testing.T, s *Store, ref graph.TaskRef, r
 		{"undelivered input", d.Seq, undelivered},
 		{"other task input", d.Seq, otherInput},
 		{"unlinked human answer", d.Seq, plainAnswer},
-		{"question reviewer answer", d.Seq, reviewerAnswer},
+		{"unlinked question reviewer answer", d.Seq, reviewerAnswer},
 		{"different decision input", d.Seq, differentD},
 		{"ordinary tell", d.Seq, tell},
 	} {
@@ -345,8 +364,9 @@ func checkDecisionSourceInputReject(t *testing.T, s *Store, ref graph.TaskRef, r
 				t.Fatal(err)
 			}
 			candidate := Decision{RunID: run, Goal: ref.GoalID, Task: ref.ID, Attempt: 1, Round: 1, CallID: row.name, Situation: "상황", Choice: "선택", Reason: "이유", SourceDecision: row.source, SourceInput: row.input}
-			if _, err := s.RecordDecision(ctx, candidate, designAt()); err == nil {
-				t.Fatal("잘못된 입력 참조 허용", row)
+			var refusal *DecisionInputError
+			if _, err := s.RecordDecision(ctx, candidate, designAt()); !errors.As(err, &refusal) {
+				t.Fatal("잘못된 입력 참조 거부 타입", row, err)
 			}
 			after, err := s.Events(ctx, run)
 			if err != nil || !reflect.DeepEqual(before, after) {
@@ -371,11 +391,12 @@ func checkDecisionSourceRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	candidate := Decision{RunID: run, Goal: ref.GoalID, Task: ref.ID, Attempt: 1, Round: 1, CallID: "response", Situation: "상황", Choice: "선택", Reason: "이유", SourceDecision: d.Seq}
-	if _, err := s.RecordDecision(ctx, candidate, designAt()); err == nil {
-		t.Fatal("실패한 응답 저장을 성공 처리")
+	var refusal *DecisionInputError
+	if _, err := s.RecordDecision(ctx, candidate, designAt()); err == nil || errors.As(err, &refusal) {
+		t.Fatal("실패한 응답 저장을 입력 거부로 처리", err)
 	}
-	if _, err := s.RecordDecisionQuestion(ctx, run, "ask", "질문", "맥락", d.Seq, designAt()); err == nil {
-		t.Fatal("실패한 질문 저장을 성공 처리")
+	if _, err := s.RecordDecisionQuestion(ctx, run, "ask", "질문", "맥락", d.Seq, designAt()); err == nil || errors.As(err, &refusal) {
+		t.Fatal("실패한 질문 저장을 입력 거부로 처리", err)
 	}
 	after, err := s.Events(ctx, run)
 	if err != nil || !reflect.DeepEqual(before, after) {
@@ -390,5 +411,82 @@ func checkDecisionSourceRollback(t *testing.T) {
 	}
 	if _, err := s.RecordDecisionQuestion(ctx, run, "ask", "질문", "맥락", d.Seq, designAt()); err != nil {
 		t.Fatal("질문 실패 뒤 재처리", err)
+	}
+}
+
+func checkDecisionSourceQuestionReject(t *testing.T) {
+	for _, row := range []struct{ name, change string }{
+		{"request kind", `UPDATE events SET payload=json_set(payload,'$.advisor_request.kind','decision') WHERE payload->>'$.advisor_request.kind'='question'`},
+		{"request identity", `UPDATE events SET payload=json_set(payload,'$.advisor_request.id',1) WHERE payload->>'$.advisor_request.kind'='question'`},
+		{"request body", `UPDATE events SET payload=json_set(payload,'$.advisor_request.body','wrong') WHERE json_type(payload,'$.advisor_request')='object'`},
+		{"request parent", `UPDATE runs SET parent_run=(SELECT id FROM runs WHERE task_id='b' LIMIT 1) WHERE stage='advisor'`},
+		{"input question", `UPDATE task_inputs SET source_question=NULL`},
+		{"input source event", `UPDATE task_inputs SET source_event=(SELECT MIN(seq) FROM events)`},
+		{"result source run", `UPDATE events SET run_id=(SELECT id FROM runs WHERE task_id='b' LIMIT 1) WHERE json_type(payload,'$.advisor_result')='object'`},
+		{"input body", `UPDATE task_inputs SET body='wrong'`},
+		{"input kind", `UPDATE task_inputs SET kind='redirect'`},
+		{"different input D", `UPDATE task_inputs SET source_decision=(SELECT MAX(seq) FROM events)`},
+		{"failed child", `UPDATE runs SET status='failed',failure='provider_unavailable' WHERE stage='advisor'`},
+		{"unconfirmed child", `UPDATE runs SET status='running',finished_at=NULL WHERE stage='advisor'`},
+		{"undelivered answer", `UPDATE task_inputs SET delivered_run=NULL`},
+		{"delivery owner", `UPDATE task_inputs SET delivered_run=(SELECT id FROM runs WHERE task_id='b' LIMIT 1)`},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			s := newStore(t)
+			ref, run, d := decisionHistoryStart(t, s)
+			q := decisionSourceQuestion(t, s, run, "question", d.Seq)
+			input := decisionSourceInput(t, s, q, "question", "answer")
+			decisionSourceDeliver(t, s, run, input)
+			decisionViewRun(t, s, graph.TaskRef{GoalID: "g", ID: "b"}, 1, 0)
+			if _, err := s.db.Exec(row.change); err != nil {
+				t.Fatal(err)
+			}
+			before := decisionSourceState(t, s)
+			candidate := Decision{RunID: run, Goal: ref.GoalID, Task: ref.ID, Attempt: 1, Round: 1, CallID: "response", Situation: "상황", Choice: "선택", Reason: "이유", SourceDecision: d.Seq, SourceInput: input}
+			var refusal *DecisionInputError
+			if _, err := s.RecordDecision(context.Background(), candidate, designAt()); !errors.As(err, &refusal) {
+				t.Fatal("위조 질문 답 연결 의미 거부 누락", row.name, err)
+			}
+			if before != decisionSourceState(t, s) {
+				t.Fatal("거부 뒤 부분 쓰기", row.name)
+			}
+		})
+	}
+}
+
+func decisionSourceState(t *testing.T, s *Store) string {
+	var inputs string
+	err := s.db.QueryRow(`SELECT json_group_array(json_array(id,kind,body,source_event,source_decision,source_question,source_run,delivered_run)) FROM task_inputs`).Scan(&inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return goalUpdateSnapshot(t, s) + inputs
+}
+
+func checkDecisionSourceFailures(t *testing.T) {
+	for _, failure := range []string{"SQL", "cancellation"} {
+		t.Run(failure, func(t *testing.T) {
+			s := newStore(t)
+			ref, run, d := decisionHistoryStart(t, s)
+			input := decisionSourceInput(t, s, decisionSourceQuestion(t, s, run, "source", d.Seq), "question", "answer")
+			decisionSourceDeliver(t, s, run, input)
+			candidate := Decision{RunID: run, Goal: ref.GoalID, Task: ref.ID, Attempt: 1, Round: 1, CallID: "response", Situation: "상황", Choice: "선택", Reason: "이유", SourceDecision: d.Seq, SourceInput: input}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if failure == "SQL" {
+				if _, err := s.db.Exec(`DROP TABLE task_inputs; DROP TABLE events`); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				cancel()
+			}
+			var refusal *DecisionInputError
+			if _, err := s.RecordDecision(ctx, candidate, designAt()); err == nil || errors.As(err, &refusal) {
+				t.Fatal("실제 장애를 입력 거부로 처리", err)
+			}
+			if _, err := s.RecordDecisionQuestion(ctx, run, "ask", "질문", "맥락", d.Seq, designAt()); err == nil || errors.As(err, &refusal) {
+				t.Fatal("실제 질문 장애를 입력 거부로 처리", err)
+			}
+		})
 	}
 }

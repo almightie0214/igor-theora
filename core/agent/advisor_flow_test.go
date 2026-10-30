@@ -22,6 +22,7 @@ func TestAdvisorFlow(t *testing.T) {
 	t.Run("question availability", checkAdvisorQuestionAvailability)
 	t.Run("invalid question", checkAdvisorQuestionInvalid)
 	t.Run("request failure", checkAdvisorQuestionFailure)
+	t.Run("reference rejection", checkAdvisorQuestionRejection)
 }
 
 func checkAdvisorQuestionContinues(t *testing.T, key, source string) {
@@ -118,15 +119,76 @@ func checkAdvisorQuestionInvalid(t *testing.T) {
 }
 
 func checkAdvisorQuestionFailure(t *testing.T) {
-	failure := errors.New("question request persistence failed")
-	s, p := testSpec(t, response(call("ask_reviewer", `{"question":"질문"}`), call("write_file", `{"path":"later","content":"bad"}`)))
-	s.AskReviewer = func(context.Context, string, ReviewQuestion) (int64, error) { return 0, failure }
+	storage := errors.New("question request persistence failed")
+	input := &InputError{Reason: "source decision belongs to another task"}
+	for _, tc := range []struct {
+		name   string
+		err    error
+		cancel bool
+	}{
+		{"storage", storage, false},
+		{"joined storage", errors.Join(input, storage), false},
+		{"joined input", errors.Join(input), false},
+		{"cancellation", context.Canceled, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			s, p := testSpec(t, response(call("ask_reviewer", `{"question":"질문"}`), call("write_file", `{"path":"later","content":"bad"}`)))
+			s.AskReviewer = func(context.Context, string, ReviewQuestion) (int64, error) {
+				if tc.cancel {
+					cancel()
+				}
+				return 0, tc.err
+			}
+			r, err := Run(ctx, s)
+			want := "internal_error"
+			if tc.cancel {
+				want = "interrupted"
+			}
+			assertFailure(t, err, want)
+			if !errors.Is(err, tc.err) || r.Kind != "" || len(p.requests) != 1 {
+				t.Fatalf("request failure hidden: kind=%s requests=%d err=%v", r.Kind, len(p.requests), err)
+			}
+			if _, err := os.Stat(filepath.Join(s.Worktree, "later")); !os.IsNotExist(err) {
+				t.Fatalf("work after failed request: %v", err)
+			}
+		})
+	}
+}
+
+func checkAdvisorQuestionRejection(t *testing.T) {
+	bad := call("ask_reviewer", `{"question":"질문","source_decision":"1"}`)
+	bad.CallID = "bad-question-reference"
+	good := call("ask_reviewer", `{"question":"질문","source_decision":"3"}`)
+	good.CallID = "correct-question-reference"
+	s, p := testSpec(t, response(bad), response(good), response(roleEnd("implementer")))
+	s.RunID = "same-run"
+	invoked := 0
+	s.AskReviewer = func(_ context.Context, id string, question ReviewQuestion) (int64, error) {
+		invoked++
+		if invoked == 1 && id == bad.CallID && question.SourceDecision == "1" {
+			return 0, &InputError{Reason: "source decision belongs to another task"}
+		}
+		if invoked != 2 || id != good.CallID || question.SourceDecision != "3" {
+			return 0, errors.New("corrected question reference changed")
+		}
+		return 73, nil
+	}
 	r, err := Run(t.Context(), s)
-	assertFailure(t, err, "internal_error")
-	if !errors.Is(err, failure) || r.Kind != "" || len(p.requests) != 1 {
-		t.Fatalf("request failure hidden: kind=%s requests=%d err=%v", r.Kind, len(p.requests), err)
+	if err != nil || r.Kind != "submit" || invoked != 2 || len(p.requests) != 3 {
+		t.Fatalf("question correction failed: kind=%s calls=%d requests=%d err=%v", r.Kind, invoked, len(p.requests), err)
 	}
-	if _, err := os.Stat(filepath.Join(s.Worktree, "later")); !os.IsNotExist(err) {
-		t.Fatalf("work after failed request: %v", err)
+	if out := skillOutput(t, p.requests[1].Items, bad.CallID); out != "tool_error: source decision belongs to another task" {
+		t.Fatalf("reference rejection missing: %q", out)
 	}
+	if out := skillOutput(t, p.requests[2].Items, good.CallID); !strings.Contains(out, "73") {
+		t.Fatalf("corrected question result missing: %q", out)
+	}
+	for _, req := range p.requests {
+		if req.RunID != s.RunID {
+			t.Errorf("run changed: %q", req.RunID)
+		}
+	}
+	assertAnsweredCalls(t, r.Conversation.Items)
 }

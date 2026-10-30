@@ -35,6 +35,11 @@ type Clock interface {
 
 type Sink func(kind string, payload json.RawMessage) error
 
+// InputError is a rejected callback argument before any durable effect.
+type InputError struct{ Reason string }
+
+func (e *InputError) Error() string { return e.Reason }
+
 const (
 	ModelRequest  = "model_request"
 	ModelResponse = "model_response"

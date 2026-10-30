@@ -17,10 +17,13 @@ import (
 )
 
 func TestDecisionProducers(t *testing.T) {
-	for _, mode := range []string{"parent", "lane", "human"} {
+	for _, mode := range []string{"parent", "lane", "human", "answer"} {
 		t.Run(mode, func(t *testing.T) { checkDecisionProducer(t, mode) })
 	}
 	t.Run("interrupted linked publication", checkLinkedPublication)
+	for _, tool := range []string{"record_decision", "ask_reviewer"} {
+		t.Run("correct rejected "+tool, func(t *testing.T) { checkRejectedReference(t, tool) })
+	}
 }
 
 func producerDecision(choice, source, input string) codex.Item {
@@ -68,11 +71,14 @@ func checkDecisionProducer(t *testing.T, mode string) {
 			return passReview(), nil
 		}
 		verdict := "ok"
-		if strings.Contains(req.Items[0].Text, `"choice":"root"`) && mode != "human" {
+		if strings.Contains(req.Items[0].Text, `"choice":"root"`) && mode != "human" && mode != "answer" {
 			verdict = "redirect"
 		}
 		if strings.Contains(req.Items[0].Text, "Kind: question") {
 			verdict = "human"
+			if mode == "answer" {
+				verdict = "answer"
+			}
 		}
 		return advisorReply(flowRequestID(req), verdict), nil
 	})
@@ -91,8 +97,11 @@ func checkDecisionProducer(t *testing.T, mode string) {
 			return response(producerDecision("root", "", "")), nil
 		}
 		kind := "redirect"
-		if mode == "human" {
+		if mode == "human" || mode == "answer" {
 			kind = "human_answer"
+			if mode == "answer" {
+				kind = "advisor_answer"
+			}
 			root := strings.TrimPrefix(producerOutput(req, "root"), "D")
 			if producerOutput(req, "ask_reviewer") == "" {
 				return response(toolCall("ask_reviewer", map[string]any{"question": "이 D의 사용자 결과 선택", "context": "원래 결과 범위", "source_decision": root})), nil
@@ -220,6 +229,102 @@ func checkProducerQuestion(t *testing.T, f *fixture, a *attemptState, source int
 	}
 }
 
+func checkRejectedReference(t *testing.T, tool string) {
+	f := flowFixture(t)
+	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
+	a := laneAttempt(t, f)
+	run, attempt, round, worktree := a.runID, a.task.Attempt, a.round, a.worktree
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		verdict := "ok"
+		if strings.Contains(req.Items[0].Text, "Kind: question") {
+			verdict = "answer"
+		}
+		return advisorReply(flowRequestID(req), verdict), nil
+	})
+	var baseline []byte
+	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		switch n {
+		case 0:
+			return response(producerDecision("root", "", "")), nil
+		case 1:
+			var err error
+			baseline, err = os.ReadFile(filepath.Join(f.dir, ".theora", "decisions", "g1", "t1.md"))
+			if err != nil {
+				return codex.Response{}, err
+			}
+			return response(referencedCall(tool, "invalid", "9223372036854775807")), nil
+		case 2:
+			if !strings.HasPrefix(producerOutput(req, "invalid"), "tool_error:") {
+				return codex.Response{}, fmt.Errorf("missing correctable rejection: %+v", req.Items)
+			}
+			rows, err := f.db.Decisions(ctx, ref(a.task))
+			if err != nil || len(rows) != 1 {
+				return codex.Response{}, fmt.Errorf("rejection changed decisions: %+v %v", rows, err)
+			}
+			if err := rejectedQuestionState(ctx, f, a, baseline); err != nil {
+				return codex.Response{}, err
+			}
+			return response(referencedCall(tool, "valid", strings.TrimPrefix(producerOutput(req, "root"), "D"))), nil
+		default:
+			return writeSubmit("t1.txt", "same run corrected reference"), nil
+		}
+	})
+	if err := f.e.implement(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if a.runID != run || a.task.Attempt != attempt || a.round != round || a.worktree != worktree {
+		t.Fatalf("rejection replaced execution: %+v", a)
+	}
+	events, err := f.db.Events(f.ctx, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var valid, rejected bool
+	for _, event := range events {
+		if event.Kind == "tool_result" {
+			valid = valid || strings.Contains(event.Payload, `"call_id":"valid"`)
+			rejected = rejected || strings.Contains(event.Payload, "tool_error:")
+		}
+	}
+	if !valid || !rejected {
+		t.Fatalf("missing same-run results: %+v", events)
+	}
+}
+
+func referencedCall(tool, call, source string) codex.Item {
+	item := producerDecision(call, source, "")
+	if tool == "ask_reviewer" {
+		item = toolCall(tool, map[string]any{"question": "명시 D의 기술 선택", "source_decision": source})
+		item.CallID = call
+	}
+	return item
+}
+
+func rejectedQuestionState(ctx context.Context, f *fixture, a *attemptState, baseline []byte) error {
+	children, err := f.db.LaneRuns(ctx, a.runID)
+	if err != nil || len(children) != 1 {
+		return fmt.Errorf("rejection created advisor: %+v %v", children, err)
+	}
+	inputs, err := f.db.TaskInputHistory(ctx, ref(a.task))
+	if err != nil || len(inputs) != 0 {
+		return fmt.Errorf("rejection created input: %+v %v", inputs, err)
+	}
+	events, err := f.db.Events(ctx, a.runID)
+	if err != nil {
+		return err
+	}
+	for _, event := range events {
+		if event.Kind == "note" && strings.Contains(event.Payload, `"advisor_question"`) {
+			return fmt.Errorf("rejection stored question: %s", event.Payload)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(f.dir, ".theora", "decisions", "g1", "t1.md"))
+	if err != nil || string(data) != string(baseline) {
+		return fmt.Errorf("rejection changed publication: %s %v", data, err)
+	}
+	return nil
+}
+
 func checkLinkedPublication(t *testing.T) {
 	f := flowFixture(t)
 	a := laneAttempt(t, f)
@@ -236,8 +341,10 @@ func checkLinkedPublication(t *testing.T) {
 		}
 		return response(producerDecision("linked", strings.TrimPrefix(producerOutput(req, "root"), "D"), "")), nil
 	})
-	if err := f.e.implement(f.ctx, a); err == nil {
-		t.Fatal("publication failure returned success")
+	err := f.e.implement(f.ctx, a)
+	assertDecisionFailure(t, err)
+	if f.provider.count("t1/implementer") != 2 {
+		t.Fatalf("publication failure did not stop the callback: %v", err)
 	}
 	before, err := f.db.Decisions(f.ctx, ref(a.task))
 	if err != nil || len(before) != 2 || before[1].SourceDecision != before[0].Seq {

@@ -46,7 +46,7 @@ func (q *advisorQueue) bindProducers(spec *agent.Spec) {
 			}
 			event, err := q.engine.deps.Store.RecordDecisionQuestion(ctx, q.owner.runID, callID, question.Question, question.Context, source, q.engine.deps.Clock.Now())
 			if err != nil {
-				return 0, err
+				return 0, decisionInputError(err)
 			}
 			_, err = q.request(ctx, sourceAdvice(event))
 			return event.Seq, err

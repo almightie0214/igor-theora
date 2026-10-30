@@ -58,6 +58,9 @@ func (l *loop) askReviewer(ctx context.Context, call codex.Item) (bool, string, 
 		return false, "tool_error: " + err.Error(), nil
 	}
 	id, err := l.spec.AskReviewer(ctx, call.CallID, value)
+	if rejected, ok := err.(*InputError); ok {
+		return false, "tool_error: " + rejected.Error(), nil
+	}
 	if err != nil {
 		return false, "", err
 	}

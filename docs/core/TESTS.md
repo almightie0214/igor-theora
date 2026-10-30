@@ -21,13 +21,13 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 - GoBuildPaths — 하위 명령 직후 -C로 임시 Theora source 두 checkout으로 이동한 준비된 실제 빌드는 같은 소스의 컴파일 캐시 산출물을 공유하고 소스 변경은 구별하며, 공백 경로를 포함한 각 바이너리는 자기 checkout의 roles/·AGENTS.md를 선택하고 불완전한 계약은 기존 내장 계약을 사용한다. — DESIGN §3.3·§11.1
 
-- AdvisorFlow — 검토자 질문은 부모 구현자를 종료하지 않고 요청 ID를 반환하며, 선택 십진 문자열 D 참조의 스키마·콜백 보존과 생략, 잘못된 참조의 비종료 거부·가용성·입력 검증·저장 실패를 실제 루프에서 처리하며 Unicode 동등 필드 이름도 유효 참조를 보존하고 빈값/null/음수를 콜백 전에 거부한다 — DESIGN §7.2·§7.3
+- AdvisorFlow — 검토자 질문은 부모 구현자를 종료하지 않고 요청 ID를 반환하며, 선택 십진 문자열 D 참조의 스키마·콜백 보존과 생략, 잘못된 참조와 콜백 의미 거부의 비종료 보완·가용성·입력 검증·실제 저장/취소/결합 실패 전파를 실제 루프에서 처리하며 Unicode 동등 필드 이름도 유효 참조를 보존하고 빈값/null/음수를 콜백 전에 거부한다 — DESIGN §7.2·§7.3
 
 - UsageRecording — 본 응답·Refresh·compaction·전환 전 Tried와 오류 provider_tried note JSON은 Usage의 Known·CacheWriteTotal을 그대로 보존하고, 캐시 판정은 직전 Input의 제공 사실을 PrevInputKnown으로 남기며 CacheBasis 이어받기도 숫자나 비용 합으로 미확인을 승격하지 않는다. — DESIGN §7.2·§5.4·§8.5
 - WaitAnswer — 부모 구현자의 답 대기는 입력을 다음 본 요청에 전달하고 기한 만료만 정상 answer_wait로 반환하며 합류 보고를 다음 부모 요청의 도구 결과로 전달하고 도구 권한·인자·취소·오류 기록·캐시 유지·Close 경계를 지킨다. — DESIGN §7.2
 
 - AssetAccess — 자기 후보와 공용 도구만 별칭으로 읽고 기존 명령 정책과 역할 권한을 지켜 실행하며 쓰기·잘못된 경로·링크를 거부한다. — DESIGN §7.3·§13.1
-- DecisionRecord — 구현자와 lane은 유효한 판단과 선택 십진 문자열 D/입력 참조를 스키마·콜백에 보존하고 대화를 계속하며 참조 생략·잘못된 입력의 비종료 거부와 저장 실패를 처리한다. Unicode 동등 필드 이름도 유효 참조를 보존하고 빈값·음수를 콜백 전에 거부한다 — DESIGN §7.3
+- DecisionRecord — 구현자와 lane은 유효한 판단과 선택 십진 문자열 D/입력 참조를 스키마·콜백에 보존하고 대화를 계속하며 참조 생략·잘못된 입력의 비종료 거부와 저장 실패를 처리한다. 콜백의 의미 거부는 같은 대화에서 고치지만 실제 저장·취소·결합 오류는 실패로 전파한다. Unicode 동등 필드 이름도 유효 참조를 보존하고 빈값·음수를 콜백 전에 거부한다 — DESIGN §7.3
 
 - CandidateAssets — 구현자와 lane의 후보 저장은 skill·도구 묶음의 유효한 입력만 완성 파일과 digest로 남기고 잘못된 입력·충돌은 부분 후보를 게시하지 않는다. — DESIGN §7.3·§12.1·§13.1
 - RoleInstructions — 프로젝트의 명시적 하네스·역할 대체와 Theora 전용 규칙·엔진 tool 안내를 출처 경계대로 조립하고 designer에는 worktree 전용 공용 안내를 제외하고 cause에는 reviewer 계약 없이 자기 계약·하네스·공용 도구 안내만 붙이고 checker에는 하네스 없이 자기 계약과 코드 상수 tool 안내를 붙이며 읽을 수 없는 필수 계약으로 run을 시작하지 않는다. 기대 지시문의 `# Language`는 현재 언어 표의 화면 역할명(착륙 확인 포함)과 대화 낱말을 담은 용어 줄을 포함하며 Theora 설계자 요청은 현재 역할 계약과 draft·sketch-review의 전체안·관련 책임·공통 사용자 결정 지침을 실제 skill 호출 뒤 다음 provider 요청까지 그대로 전달한다. — DESIGN §7.7·§12
@@ -115,8 +115,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - TaskInputDelivery — 서로 다른 질문에 같은 답을 역순 접수해도 재Open 뒤 실제 구현 provider 요청과 검토 이력은 명시 질문 seq·정본 원문·답 원천 note를 각 답에 유지한다. Task 대화 답도 기존 입력 큐에서 본 요청·재시작에 한 번 전달되고 gate 중에는 보관되며 일반/외부 전달 대화에는 답 도구가 없다. 입력 조회 뒤 본 요청 저장 전에 stop을 저장해도 입력 유무와 무관하게 요청·소비·송신이 없고 interrupted로 반환한다. 활성 Task 입력은 첫/다음 구현 본 요청에 순서대로 한 번 추가되고 submit 직전 입력은 한 턴 더 전달하며, 요청 저장 전후 중단·재Open에도 중복/유실 없이 복원하고 저장 실패에는 송신하지 않으며 paused·gate·review·merge 입력은 다음 attempt까지 남긴다. 창 거절 뒤 미읽은 입력을 delta로 소비하지 않고 본 요청에 유지하며, 압축 중단·복원과 요청 없는 연속 중단 run 뒤에도 앞선 입력 대화를 유지한다. — DESIGN §5.3·§7.2·§7.5·§7.7
 
 - AssetAccess — 엔진은 같은 attempt의 이어가는 구현자에게 자기 후보를 연결하고 다른 Task·lane과 분리하며 공용 도구 홈을 역할에 전달한다. — DESIGN §7.3·§13.1
-- DecisionRecord — 실제 작성 run의 판단을 Task 파일과 검토 원문에 게시하고 중단 뒤 완결한다 — DESIGN §7.7·§5.6
-- DecisionProducers — 부모/lane의 명시 후속 판단·D 관련 질문·사람 답 응답은 실제 모델 요청에 전달된 원천 D/입력 신원을 기록하고 Markdown·독립 검토 자료에 유지하며, 연결 기록 뒤 게시 중단과 같은 호출 재처리는 같은 seq를 유지한다 — DESIGN §7.3·§7.7·§12.2
+- DecisionRecord — 실제 작성 run의 판단을 Task 파일과 검토 원문에 게시하고 중단 뒤 완결하며 결정/질문 SQL 쓰기·확정 뒤 자식 요청 저장 실패·취소를 비종료 입력 거부로 바꾸지 않는다 — DESIGN §7.7·§5.4
+- DecisionProducers — 부모/lane의 명시 후속 판단·D 관련 질문·사람 답 응답은 실제 모델 요청에 전달된 원천 D/입력 신원을 기록하고 Markdown·독립 검토 자료에 유지하며, 명시 D 질문의 검토자 answer도 후속 판단에 연결한다. 결정·질문의 의미 참조 거부 뒤 같은 run/attempt/round/worktree에서 tool_error를 읽고 올바른 호출·submit을 수행하며 부분 결정·질문·자식·입력·파일을 남기지 않는다. 연결 기록 뒤 게시 중단과 같은 호출 재처리는 같은 seq를 유지한다 — DESIGN §7.3·§7.7·§12.2
 - CandidateAssets — 엔진이 후보 저장 소유를 프로젝트·Task·attempt·부모 또는 lane run에 연결해 다른 소유자의 후보와 분리한다. — DESIGN §7.3·§13.1
 - AssetReview — 독립 검토는 같은 candidate와 고정된 후보 manifest·원문 및 구현 결정을 대상으로 한다. — DESIGN §4.3-3·§4.3-5·§4.7·§7.7
 - AssetPublication — 독립 검토한 후보만 durable done 뒤 공용 게시하며 중단·충돌·부분 실패와 변조에도 검토한 내용을 보존한다. — DESIGN §4.3-7·§4.6·§13.1
@@ -276,10 +276,10 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 - AssetRequests — 완료된 Task의 게시 요청 중 미처리 후보가 남은 요청과 후보별 결과만 선택한다. — DESIGN §5.4
 - FirstModelCycle — 모델 계획과 Task 최초 순환 원천은 같은 transaction에 한 번 기록되며 중복·실패·정지·비교에서 새 원천을 만들지 않고 재Open 뒤에도 유지한다. 알림 조회는 객체 순환 후보만 읽고 invalid·누락·잘못된 타입을 제외하되 escaped key와 원천 seq·run·시각을 유지하며 무관 note 증가에도 선택적 후보 인덱스를 쓴다. — DESIGN §5.2·§5.3
 - DecisionRecord — 작성 run과 호출 ID로 결정 사건을 멱등 기록하고 다른 내용은 거부한다 — DESIGN §5.4
-- DecisionSources — 결정 응답·질문은 같은 Task의 명시 D/전달 입력 참조를 원자·멱등 저장하고 잘못된 원천·참조 변경·쓰기 실패를 거부하며 parent/lane/이전 attempt·별도 연결·재Open에도 신원을 유지한다 — DESIGN §5.3·§5.4
+- DecisionSources — 결정 응답·질문은 같은 Task의 명시 D/전달 입력 참조를 원자·멱등 저장하고 잘못된 원천·참조 변경·쓰기 실패를 거부하며 parent/lane/이전 attempt·별도 연결·재Open에도 신원을 유지한다. 명시 D 질문의 성공 검토자 answer는 NULL 입력 D 열에서도 원천 사슬로 인정하고 무참조·위조·미전달·실패 자식은 계속 거부하며 의미 거부와 SQL/취소를 구별한다 — DESIGN §5.3·§5.4
 - DecisionView — 결정·실제 소유 Task/실행·원천 검토 이력·별도 Task 방을 단일 읽기 snapshot으로 투영하여 리터럴 검색/필터 교집합·50행 페이지·십진 식별자·별도 commit/재Open·원천 불변을 보장하고, 무참조 응답/질문을 추정하지 않으며 빈 이력 배열·선택 참조 생략과 깨진 원천 오류를 유지한다 — DESIGN §5.2·§5.4
-- DecisionHistory — 명시 D 참조의 직접 응답·질문·검토 실행과 source_question의 대화/상세 tell 답을 과거 attempt·lane까지 단일 읽기 snapshot으로 조회하여 seq 순서·십진 신원·응답 검색·삭제 방의 정본 보존·무쓰기와 깨진 참조/SQL 오류를 보장한다 — DESIGN §5.2·§5.4
-- TaskInputDelivery — 일반 부모/lane 판정 지시와 명시 연결 질문의 대화/상세 tell 사람 답은 미전달/이력 공통 투영에 D와 입력 id를 유지하며 원문·전달 표식·질문 해소 정책은 바꾸지 않는다. 대화 답과 상세 tell 답의 미전달/이력 공통 투영은 질문 seq·정본 원문·답 원천 event·답 원문을 함께 유지하고 event는 PK로 읽는다. 준비 비트가 0이면 기존 tell 의미를 유지하고 1이면 첫 run 전에도 저장하며, Task별 순서·다음 attempt의 전달과 본 요청/소비 표시의 원자 commit·rollback을 보장한다. 같은 writer 잠금에서 실행 선택 해제·user_stop·비실행 상태의 본 요청은 입력 포함 여부와 무관하게 event/소비 표시 없이 거부하고, 다시 허용된 빈 입력 요청은 대기 입력을 소진하지 않는다. — DESIGN §5.3
+- DecisionHistory — 명시 D 참조의 직접 응답(명시 연결 질문의 검토자 answer에 대한 후속 판단 포함)·질문·검토 실행과 source_question의 대화/상세 tell 답을 과거 attempt·lane까지 단일 읽기 snapshot으로 조회하여 seq 순서·십진 신원·응답 검색·삭제 방의 정본 보존·무쓰기와 깨진 참조/SQL 오류를 보장한다 — DESIGN §5.2·§5.4
+- TaskInputDelivery — 일반 부모/lane 판정 지시와 명시 연결 질문의 검토자 answer·대화/상세 tell 사람 답은 미전달/이력 공통 투영에 D와 입력 id를 유지하며 원문·전달 표식·질문 해소 정책은 바꾸지 않는다. 대화 답과 상세 tell 답의 미전달/이력 공통 투영은 질문 seq·정본 원문·답 원천 event·답 원문을 함께 유지하고 event는 PK로 읽는다. 준비 비트가 0이면 기존 tell 의미를 유지하고 1이면 첫 run 전에도 저장하며, Task별 순서·다음 attempt의 전달과 본 요청/소비 표시의 원자 commit·rollback을 보장한다. 같은 writer 잠금에서 실행 선택 해제·user_stop·비실행 상태의 본 요청은 입력 포함 여부와 무관하게 event/소비 표시 없이 거부하고, 다시 허용된 빈 입력 요청은 대기 입력을 소진하지 않는다. — DESIGN §5.3
 - HumanQuestionInput — 활성 tell은 현재 실행의 가장 작은 미답 사람 질문 seq에 원자 연결되고 질문 해소·입력 저장은 함께 성공하거나 실패하며, 질문이 없으면 blocked/일반 tell을 유지하고 user_stop·선택을 바꾸지 않는다. 구 연결·재Open writer도 같은 판정을 쓰며 중첩 자식이 작성한 event도 루트 Task에 연결한다. parent 인덱스가 없는 DB의 Open 보충도 확인한다. 작은 대상 Task에 대해 더 작은 seq의 다른 Task 질문과 무관 root·중첩 자식·retry note·큰 요청 이력이 늘어도 질문·대기·답 후보가 같고, 실제 목록/조회·wait writer·질문 표시/reset writer·trigger INSERT의 질의 계획은 재귀 전 Task 후보와 run별 사건 인덱스를 사용하며 전체 runs로 자동 자식 인덱스를 만들지 않는다. 실제 Retry→AttemptStarted의 번호 재사용과 prepare 새 실행에서는 옛 질문·기한을 제외하고 질문이 없으면 일반 tell, 새 질문이 있으면 그 질문에만 연결한다. user_stop·재Open·interrupted-only prepare·같은 실행의 round 변경에서는 질문·기한을 유지하고 폐기된 실행 자식의 늦은 완료는 옛 질문을 되살리지 않는다. — DESIGN §5.3·§5.4·§19.1–§19.3
 - TaskInputStorage — run 전 Task 입력 저장과 원천 unique를 지원하고, 구 연결·재Open writer의 operator_message 원문과 입력 큐를 잠금 아래 백필·trigger로 원자 연결하며 실패는 함께 rollback하고, 확인된 과거 조율자 처리·구현 전달만 보충하여 미소비 입력을 남긴다. 원천 event가 있고 위치가 필요한 Task만 먼저 골라 run별 인덱스로 요청 JSON을 읽으며, 무관 Task의 큰 이력이 늘어도 후보 범위는 늘지 않는다. 처리 또는 전달 한쪽만 빈 입력도 후보로 남고, 최초 literal 요청이 입력보다 앞서면 나중 delta로 대체하지 않으며 비활성 재Open은 이미 열린 writer의 늦은 근거를 계속 보충하고 활성화 값을 유지한다. 명시 활성화는 구 writer와 같은 writer 잠금 아래 최종 처리 위치 보충과 비트 1을 함께 저장하며 위치·비트 쓰기 실패는 다른 연결에서도 전부 rollback한다. 활성화 재호출·재Open은 활성 뒤의 미처리 입력을 과거 성공으로 소진하지 않는다. 사람 대기의 질문 사건·시작·기한은 같은 실행의 반복 호출·중단에도 고정하고, 답이 먼저 저장되면 대기 없이 반환하며 실패 기록은 rollback한다. 본 요청 뒤에는 이전 대기를 진행 중으로 읽지 않고 답 후보 조회는 다른 질문·실행·전달된 입력을 배제한다. — DESIGN §4.3-2·§5.1·§5.3
 

@@ -13,6 +13,7 @@ func TestDecisionRecord(t *testing.T) {
 	for _, lane := range []bool{false, true} {
 		t.Run(map[bool]string{false: "parent", true: "lane"}[lane], func(t *testing.T) {
 			checkDecisionTurn(t, lane)
+			t.Run("reference rejection", func(t *testing.T) { checkDecisionInputRejection(t, lane) })
 		})
 	}
 	t.Run("references", checkDecisionReferences)
@@ -94,13 +95,75 @@ func checkDecisionInputs(t *testing.T) {
 }
 
 func checkDecisionFailure(t *testing.T) {
-	failure := errors.New("storage failed")
-	s, p := testSpec(t, response(call("record_decision", `{"situation":"s","choice":"c","reason":"r"}`), call("submit", `{"summary":"done","tests_run":[]}`)))
-	s.RecordDecision = func(context.Context, string, Decision) (string, error) { return "", failure }
-	result, err := Run(t.Context(), s)
-	if !errors.Is(err, failure) || result.Kind != "" || len(p.requests) != 1 {
-		t.Fatalf("storage failure lost: result=%+v err=%v", result, err)
+	storage := errors.New("storage failed")
+	input := &InputError{Reason: "source input is not delivered"}
+	for _, tc := range []struct {
+		name   string
+		err    error
+		cancel bool
+	}{
+		{"storage", storage, false},
+		{"joined storage", errors.Join(input, storage), false},
+		{"joined input", errors.Join(input), false},
+		{"cancellation", context.Canceled, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			s, p := testSpec(t, response(call("record_decision", `{"situation":"s","choice":"c","reason":"r"}`), call("submit", `{"summary":"done","tests_run":[]}`)))
+			s.RecordDecision = func(context.Context, string, Decision) (string, error) {
+				if tc.cancel {
+					cancel()
+				}
+				return "", tc.err
+			}
+			result, err := Run(ctx, s)
+			if !errors.Is(err, tc.err) || result.Kind != "" || len(p.requests) != 1 {
+				t.Fatalf("callback failure lost: result=%+v err=%v", result, err)
+			}
+			want := "internal_error"
+			if tc.cancel {
+				want = "interrupted"
+			}
+			assertFailure(t, err, want)
+		})
 	}
+}
+
+func checkDecisionInputRejection(t *testing.T, lane bool) {
+	bad := call("record_decision", `{"situation":"s","choice":"c","reason":"r","source_decision":"1","source_input":"2"}`)
+	bad.CallID = "bad-reference"
+	good := call("record_decision", `{"situation":"s","choice":"c","reason":"r","source_decision":"1","source_input":"3"}`)
+	good.CallID = "correct-reference"
+	s, p := testSpec(t, response(bad), response(good), response(roleEnd("implementer")))
+	s.RunID, s.Lane = "same-run", lane
+	invoked := 0
+	s.RecordDecision = func(_ context.Context, id string, value Decision) (string, error) {
+		invoked++
+		if invoked == 1 && id == bad.CallID && value.SourceInput == "2" {
+			return "", &InputError{Reason: "source_input is not delivered for D1"}
+		}
+		if invoked != 2 || id != good.CallID || value.SourceDecision != "1" || value.SourceInput != "3" {
+			return "", errors.New("corrected reference changed")
+		}
+		return "D42", nil
+	}
+	result, err := Run(t.Context(), s)
+	if err != nil || result.Kind != "submit" || invoked != 2 || len(p.requests) != 3 {
+		t.Fatalf("reference correction failed: kind=%s calls=%d requests=%d err=%v", result.Kind, invoked, len(p.requests), err)
+	}
+	if out := skillOutput(t, p.requests[1].Items, bad.CallID); out != "tool_error: source_input is not delivered for D1" {
+		t.Fatalf("reference rejection missing: %q", out)
+	}
+	if out := skillOutput(t, p.requests[2].Items, good.CallID); out != "D42" {
+		t.Fatalf("corrected result missing: %q", out)
+	}
+	for _, req := range p.requests {
+		if req.RunID != s.RunID {
+			t.Errorf("run changed: %q", req.RunID)
+		}
+	}
+	assertAnsweredCalls(t, result.Conversation.Items)
 }
 
 func checkDecisionReferences(t *testing.T) {

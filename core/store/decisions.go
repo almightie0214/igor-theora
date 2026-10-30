@@ -43,7 +43,7 @@ func (s *Store) RecordDecision(ctx context.Context, d Decision, at time.Time) (o
 
 func recordDecision(ctx context.Context, tx *sql.Tx, d Decision, at time.Time) (out Decision, err error) {
 	if d.RunID <= 0 || d.CallID == "" {
-		return out, fmt.Errorf("decision requires run and call_id")
+		return out, &DecisionInputError{Reason: "decision requires run and call_id"}
 	}
 	d.Seq = 0
 	if len(d.Paths) == 0 {
@@ -66,7 +66,7 @@ func recordDecision(ctx context.Context, tx *sql.Tx, d Decision, at time.Time) (
  AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.decision.call_id') END=? ORDER BY seq LIMIT 1`, d.RunID, d.CallID).Scan(&d.Seq, &existing)
 	if err == nil {
 		if existing != string(data) {
-			return out, fmt.Errorf("decision call_id already has different content")
+			return out, &DecisionInputError{Reason: "decision call_id already has different content"}
 		}
 	} else if errors.Is(err, sql.ErrNoRows) {
 		result, insertErr := tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',
@@ -91,16 +91,16 @@ func decisionOwner(ctx context.Context, tx *sql.Tx, d Decision) error {
  r.attempt,r.round,COALESCE(r.parent_run,0),r.stage FROM runs r LEFT JOIN runs p ON p.id=r.parent_run WHERE r.id=?`, d.RunID).
 		Scan(&goal, &task, &attempt, &round, &parent, &stage)
 	if err != nil {
-		return fmt.Errorf("read decision run: %w", err)
+		return decisionReadError(err, "decision run does not exist")
 	}
 	if goal != d.Goal || task != d.Task || attempt != d.Attempt || round != d.Round {
-		return fmt.Errorf("decision ownership does not match run")
+		return &DecisionInputError{Reason: "decision ownership does not match run"}
 	}
 	if stage == "advisor" && !d.Lane {
 		return attemptDecisionOwner(ctx, tx, d)
 	}
 	if (parent != 0) != d.Lane || stage != "implement" {
-		return fmt.Errorf("decision ownership does not match run")
+		return &DecisionInputError{Reason: "decision ownership does not match run"}
 	}
 	return nil
 }

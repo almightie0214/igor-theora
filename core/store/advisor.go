@@ -90,19 +90,19 @@ func checkAdvisorSource(ctx context.Context, tx *sql.Tx, parentID int64, kind, p
 		Question *string   `json:"advisor_question"`
 	}
 	if err := json.Unmarshal([]byte(payload), &note); err != nil {
-		return fmt.Errorf("decode advisor source: %w", err)
+		return &DecisionInputError{Reason: fmt.Sprintf("decode advisor source: %v", err)}
 	}
 	switch {
 	case kind == "decision" && note.Decision != nil && note.Question == nil:
 		d := *note.Decision
 		if d.RunID != parentID || d.CallID == "" || strings.TrimSpace(d.Situation) == "" || strings.TrimSpace(d.Choice) == "" || strings.TrimSpace(d.Reason) == "" {
-			return fmt.Errorf("advisor decision requires its recorded identity and content")
+			return &DecisionInputError{Reason: "advisor decision requires its recorded identity and content"}
 		}
 		return decisionOwner(ctx, tx, d)
 	case kind == "question" && note.Question != nil && note.Decision == nil && strings.TrimSpace(*note.Question) != "":
 		return nil
 	default:
-		return fmt.Errorf("advisor kind must match a recorded decision or question")
+		return &DecisionInputError{Reason: "advisor kind must match a recorded decision or question"}
 	}
 }
 

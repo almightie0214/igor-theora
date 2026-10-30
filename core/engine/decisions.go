@@ -34,7 +34,7 @@ func (e *Engine) bindDecision(spec *agent.Spec, a *attemptState, runID int64, la
 			var err error
 			recorded, err = e.deps.Store.RecordDecision(ctx, d, e.deps.Clock.Now())
 			if err != nil {
-				return err
+				return decisionInputError(err)
 			}
 			_, err = e.publishDecisions(ctx, ref(task))
 			return err
@@ -52,9 +52,16 @@ func decisionReference(text string) (int64, error) {
 	}
 	id, err := strconv.ParseInt(text, 10, 64)
 	if err != nil || id < 1 || strconv.FormatInt(id, 10) != text {
-		return 0, fmt.Errorf("invalid decision reference %q", text)
+		return 0, &agent.InputError{Reason: fmt.Sprintf("invalid decision reference %q", text)}
 	}
 	return id, nil
+}
+
+func decisionInputError(err error) error {
+	if input, ok := err.(*store.DecisionInputError); ok {
+		return &agent.InputError{Reason: input.Reason}
+	}
+	return err
 }
 
 // The event and its complete projection share the same cross-process task lock.
@@ -71,7 +78,11 @@ func (e *Engine) withDecisionLock(ctx context.Context, ref graph.TaskRef, fn fun
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, release()) }()
+	defer func() {
+		if failure := release(); failure != nil {
+			err = errors.Join(err, failure)
+		}
+	}()
 	return fn()
 }
 
