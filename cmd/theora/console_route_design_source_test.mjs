@@ -56,7 +56,6 @@ function projectKey(node,key,extra={}) {
  if(!event.stopped)F.dispatch('keydown',event);
  return event;
 }
-const writingSurface=()=>$('design-pc-text').hidden?$('design-text'):$('design-pc-text');
 const chip=m=>{assert.equal($('design-model').textContent.split(' · ')[0],m.model);assert.equal($('design-effort').value,m.effort);assert.equal($('design-fast').getAttribute('aria-pressed'),String(m.service_tier==='priority'));};
 F.snapshot.providers=[{id:'codex',name:'Codex',connected:true}];
 apiOverrides.set('/api/settings',config(picks.S));
@@ -114,7 +113,7 @@ for(const [opening,closing] of [['Enter','Escape'],['ArrowDown','outside'],['Arr
  F.viewport.height-=24;F.viewport.width-=16;F.viewport.offsetTop+=4;
  F.viewportEvent('resize');F.viewportEvent('scroll');F.windowHandlers.resize();
  assert.equal(document.activeElement,active);assert.equal(projectMenu().matches(':popover-open'),true);
- if(closing==='outside')writingSurface().click();
+ if(closing==='outside')composeInput.click();
  else if(closing==='trigger')projectPointer($('design-project'),'mouse');
  else {
   const event=projectKey(document.activeElement,closing);
@@ -217,9 +216,9 @@ for(const destination of ['/design/1?source=B','/tasks']) {
  const trigger=$('design-project'),menu=projectMenu(),delayed=[];
  trigger.click();
  menu.hidePopover=function(){this.popoverOpen=false;delayed.push(()=>this.dispatchEvent({type:'toggle',newState:'closed'}));};
- writingSurface().click();assert.equal(delayed.length,1);
+ $('design-text').click();assert.equal(delayed.length,1);
  await move(destination);
- const next=destination==='/tasks'?$('page-create').querySelector('button'):writingSurface();next.focus();
+ const next=destination==='/tasks'?$('page-create').querySelector('button'):$('design-text');next.focus();
  for(const notice of delayed)notice();assert.equal(document.activeElement,next,'late close stole another screen focus');
  await move('/design?source=A');
 }

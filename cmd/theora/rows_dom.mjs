@@ -13,10 +13,6 @@ class Element {
   if(this.tagName==='textarea'){value=String(value);if(value!==this._value){this.selectionStart=this.selectionEnd=value.length;this.selectionDirection='none';}}
   this._value=value;
  }
- get nodeType(){return this.tagName==='#text'?3:1;}
- get nodeName(){return this.tagName.toUpperCase();}
- get childNodes(){return this.children;}
- get data(){return this._text||'';}set data(value){this._text=String(value);}
  get inert(){return this.attrs.inert!==undefined;}set inert(value){this.toggleAttribute('inert',value);}
  setSelectionRange(start,end,direction='none'){this.selectionStart=start;this.selectionEnd=end;this.selectionDirection=direction;}
  get nextElementSibling(){const siblings=this.parentElement?.children.filter(n=>n.tagName!=='#text')||[];return siblings[siblings.indexOf(this)+1]||null;}
@@ -46,7 +42,7 @@ class Element {
   }
  }
  get innerHTML(){return this._html;}
- set textContent(v){this.replaceChildren();this._text='';const text=String(v??'');if(this.nodeType===3)this._text=text;else if(text){const node=new Element('#text');node.data=text;this.append(node);}}
+ set textContent(v){this.replaceChildren();this._text=String(v??'');}
  get textContent(){return (this._text||'')+this.children.map(n=>n.textContent).join('');}
  matches(s){if(s.includes(','))return s.split(',').some(part=>this.matches(part.trim()));if(s===':popover-open')return !!this.open;if(s==='dialog:modal')return this.tagName==='dialog'&&!!this.open;const attr=s.match(/\[([\w-]+)(?:=["']?([^\]"']+)["']?)?\]/);if(attr&&(this.attrs[attr[1]]===undefined||(attr[2]!==undefined&&this.attrs[attr[1]]!==attr[2])))return false;
   const id=s.match(/#([\w-]+)/);if(id&&this.id!==id[1])return false;const cls=s.match(/\.([\w-]+)/);if(cls&&!this.className.split(' ').includes(cls[1]))return false;
@@ -58,9 +54,7 @@ class Element {
  addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);}removeEventListener(k,fn){this.listeners[k]=(this.listeners[k]||[]).filter(f=>f!==fn);}
  fire(k,e={}){for(const f of this.listeners[k]||[])f(e);}
  dispatchEvent(event){event.target??=this;event.currentTarget=this;this['on'+event.type]?.(event);this.fire(event.type,event);if(event.bubbles&&!event.stopped)this.parentElement?.dispatchEvent(event);return !event.defaultPrevented;}
- focus(options){if(this.disabled||!this.checkVisibility())return;
-  if(document.activeElement!==this)document.activeElement?.dispatchEvent({type:'focusout',relatedTarget:this});
-  document.activeElement=this;document.dispatchEvent({type:'selectionchange'});
+ focus(options){if(this.disabled||!this.checkVisibility())return;document.activeElement=this;
   // A browser scrolls a scrollable ancestor unless preventScroll is given, so a screen that keeps the design list's place must prevent or restore it.
   if(options?.preventScroll)return;
   const list=this.parent;if(!list?.className?.split(' ').includes('design-list'))return;
@@ -83,25 +77,7 @@ class Element {
 const root=new Element('main');
 globalThis.window??={innerWidth:1024,innerHeight:768};
 const documentListeners={};
-// Inline plain-text ranges use DOM order, not browser line geometry.
-function textRange(anchor,anchorOffset,focus,focusOffset){
- const nodes=[];let length=0;const starts=new Map();
- const visit=node=>{starts.set(node,length);if(node.nodeType===3){nodes.push({node,start:length});length+=node.data.length;}else for(const child of node.childNodes)visit(child);};visit(root);
- const offset=(node,index)=>starts.get(node)+(node.nodeType===3?index:node.childNodes.slice(0,index).reduce((sum,child)=>sum+child.textContent.length,0));
- const a=offset(anchor,anchorOffset),b=offset(focus,focusOffset);return {nodes,start:Math.min(a,b),end:Math.max(a,b)};
-}
-const selection={anchorNode:null,anchorOffset:0,focusNode:null,focusOffset:0,
- toString(){if(!this.anchorNode)return '';const range=textRange(this.anchorNode,this.anchorOffset,this.focusNode,this.focusOffset);return range.nodes.map(({node})=>node.data).join('').slice(range.start,range.end);},
- deleteFromDocument(){
-  const range=textRange(this.anchorNode,this.anchorOffset,this.focusNode,this.focusOffset);let point;
-  for(const {node,start} of range.nodes)if(start<=range.end&&start+node.data.length>=range.start){const from=Math.max(0,range.start-start),to=Math.min(node.data.length,range.end-start);point??=[node,from];node.data=node.data.slice(0,from)+node.data.slice(to);}
-  if(point)this.setBaseAndExtent(...point,...point);
- },
- setBaseAndExtent(anchorNode,anchorOffset,focusNode,focusOffset){
- for(const [node,offset] of [[anchorNode,anchorOffset],[focusNode,focusOffset]])assert.ok(offset>=0&&offset<=(node.nodeType===3?node.data.length:node.childNodes.length),'selection boundary outside DOM');
- Object.assign(this,{anchorNode,anchorOffset,focusNode,focusOffset});document.dispatchEvent({type:'selectionchange'});
-}};
-globalThis.document={getSelection:()=>selection,createTextNode:text=>{const node=new Element('#text');node.data=text;return node;},createElement:tag=>new Element(tag),getElementById:id=>root.querySelector('#'+id),querySelector:q=>root.querySelector(q),querySelectorAll:q=>root.querySelectorAll(q),activeElement:null,documentElement:new Element('html'),get defaultView(){return globalThis.window;},addEventListener(type,fn){(documentListeners[type]??=[]).push(fn);},removeEventListener(type,fn){documentListeners[type]=(documentListeners[type]||[]).filter(f=>f!==fn);},dispatchEvent(event){for(const fn of documentListeners[event.type]||[])fn(event);}};
+globalThis.document={createElement:tag=>new Element(tag),getElementById:id=>root.querySelector('#'+id),querySelector:q=>root.querySelector(q),querySelectorAll:q=>root.querySelectorAll(q),activeElement:null,documentElement:new Element('html'),get defaultView(){return globalThis.window;},addEventListener(type,fn){(documentListeners[type]??=[]).push(fn);},removeEventListener(type,fn){documentListeners[type]=(documentListeners[type]||[]).filter(f=>f!==fn);},dispatchEvent(event){for(const fn of documentListeners[event.type]||[])fn(event);}};
 globalThis.createImageBitmap=async blob=>{assert.ok(blob instanceof Blob);return {width:1,height:1,close(){}};};
 const storage=new Map();globalThis.location={pathname:'/design/7'};globalThis.localStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)};
 globalThis.ResizeObserver=class{static all=[];constructor(fn){this.fn=fn;this.nodes=[];this.active=true;ResizeObserver.all.push(this);}observe(node){this.nodes.push(node);}disconnect(){this.active=false;}check(node){if(this.active&&this.nodes.includes(node))this.fn();}};

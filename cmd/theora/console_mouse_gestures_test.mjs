@@ -323,11 +323,11 @@ for(const outcome of ['complete','navigate same URL','hidden','Esc']){
  finishIdle(false);await flush();assert.equal(reloads,outcome==='complete'?1:0,outcome);
 }
 for(const outcome of ['navigate same URL','hidden','Esc','preferences']){
- node=await mousePage();bindAction('reload');const draft=new Element('textarea');draft.value='확인 중 글';node.append(draft);draft.setSelectionRange(1,4,'backward');draft.focus();
+ node=await mousePage('http://fixture.invalid/design/1?source=A',realDesign);bindAction('reload');const draft=$('design-text');draft.value='확인 중 글';draft.dispatchEvent({type:'input'});draft.setSelectionRange(1,4,'backward');draft.focus();
  const address=F.location.href;
  await gesture(node,'LR');assert.ok($('mouse-refresh-confirm')?.open);
  const button=$('mouse-refresh-confirm').querySelector('[data-action="dialog-cancel"]');button.focus();assert.equal(document.activeElement===button,true,'confirmation owns focus before cancellation');
- if(outcome==='navigate same URL')await move('/tasks');
+ if(outcome==='navigate same URL')await move('/design/1?source=A');
  else if(outcome==='hidden'){document.hidden=true;dispatch('visibilitychange',{target:document});document.hidden=false;}
  else if(outcome==='Esc')dispatch('keydown',{target:button,key:'Escape'});
  else run('gesturePreferences.apply(gesturePreferences.read())');
