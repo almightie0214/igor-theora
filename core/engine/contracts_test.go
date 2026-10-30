@@ -558,8 +558,8 @@ func retroDuplicateFixture(t *testing.T, measure func(string) ([]Duplicate, erro
 func caseRetroLineMetrics(t *testing.T) {
 	card := agent.Card{Title: "engine 책임 나누기", Problem: "한 패키지가 너무 크다", Improvement: "책임을 나눈다", Effect: "engine 1,000줄을 옮긴다",
 		Evidence: []agent.Evidence{{Metric: "package_lines@core/engine", Value: 1200}, {Metric: "core_lines", Value: 1500}}, Proposal: "Task 초안과 테스트"}
-	f, packet, root := retroStructureFixture(t, func(string) (LineBudget, error) {
-		return LineBudget{CoreLines: 1500, CmdTheoraLines: 900, PackageLines: map[string]int{"core/engine": 1200, "core/store": 300}}, nil
+	f, packet, root := retroStructureFixture(t, func(string) (SourceLines, error) {
+		return SourceLines{CoreLines: 1500, CmdTheoraLines: 900, PackageLines: map[string]int{"core/engine": 1200, "core/store": 300}}, nil
 	}, []agent.Card{card})
 	run := retroRuns(t, f)[0]
 	if run.Status != "succeeded" || root != f.e.retroTree() {
@@ -582,8 +582,8 @@ func caseRetroLineMetrics(t *testing.T) {
 		}
 	}
 
-	broken, _, _ := retroStructureFixture(t, func(string) (LineBudget, error) {
-		return LineBudget{}, errors.New("measure failure")
+	broken, _, _ := retroStructureFixture(t, func(string) (SourceLines, error) {
+		return SourceLines{}, errors.New("measure failure")
 	}, []agent.Card{})
 	if brokenRun := retroRuns(t, broken)[0]; brokenRun.Status != "failed" || brokenRun.Failure != graph.InternalError {
 		t.Fatalf("measurement error run %+v", brokenRun)
@@ -591,12 +591,12 @@ func caseRetroLineMetrics(t *testing.T) {
 }
 
 // The line measurement is the injected function, not a repository walk.
-func retroStructureFixture(t *testing.T, measure func(string) (LineBudget, error), cards []agent.Card) (*fixture, string, string) {
+func retroStructureFixture(t *testing.T, measure func(string) (SourceLines, error), cards []agent.Card) (*fixture, string, string) {
 	f := newRetro(t)
 	f.e.deps.MeasureDuplicates = func(string) ([]Duplicate, error) { return nil, nil }
 	var packet, root string
 	if measure != nil {
-		f.e.deps.MeasureLines = func(path string) (LineBudget, error) {
+		f.e.deps.MeasureLines = func(path string) (SourceLines, error) {
 			root = path
 			return measure(path)
 		}

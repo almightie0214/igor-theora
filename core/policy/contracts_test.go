@@ -1,7 +1,6 @@
 package policy
 
 import (
-	"encoding/json"
 	"fmt"
 	"go/build"
 	"os"
@@ -204,28 +203,20 @@ func checkPolicyToolchainRoot(t *testing.T) {
 	}
 }
 
-func TestBudgetMeasurement(t *testing.T) {
+func TestSourceMeasurement(t *testing.T) {
 	t.Run("known counts", func(t *testing.T) {
 		root := fixtureRoot(t, map[string]string{
 			"core/a/a.go":      "package a\n// comment\nconst Text = `first\n\nlast`\n",
 			"core/b/a_test.go": sourceLines(100), "cmd/theora/a.go": sourceLines(2), "cmd/affected/a.go": sourceLines(100),
 			"core/store/schema.sql": "-- CREATE TABLE ignored\nCREATE TABLE a(s TEXT DEFAULT 'CREATE TABLE ignored'); create TEMP table b(id INT);",
 		})
-		got, err := MeasureBudget(root)
-		want := Measured{Budget: Budget{CoreLines: 4, CorePackageLines: 4, CmdTheoraLines: 2, CorePackages: 2, SQLiteTables: 2}, PackageLines: map[string]int{"core/a": 4, "core/b": 0}}
+		got, err := MeasureSource(root)
+		want := SourceLines{CoreLines: 4, CorePackageLines: 4, CmdTheoraLines: 2, CorePackages: 2, SQLiteTables: 2, PackageLines: map[string]int{"core/a": 4, "core/b": 0}}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("got=%+v err=%v want=%+v", got, err, want)
 		}
 	})
-	for _, tc := range []struct {
-		name string
-		run  func(*testing.T)
-	}{
-		{"ReadBudgetStrict", checkReadBudgetStrict},
-		{"MeasureBudgetErrors", checkMeasureBudgetErrors},
-	} {
-		t.Run(tc.name, tc.run)
-	}
+	t.Run("MeasureSourceErrors", checkMeasureSourceErrors)
 }
 
 func TestContractSeparation(t *testing.T) {
@@ -347,57 +338,7 @@ func checkModule(root string) error {
 	return nil
 }
 
-func checkReadBudgetStrict(t *testing.T) {
-	valid := `{"core_lines":22267,"core_package_lines":8150,"cmd_theora_lines":7773,"core_packages":12,"sqlite_tables":9}`
-	root := fixtureRoot(t, map[string]string{"theora.budget.json": valid})
-	got, err := ReadBudget(root)
-	if err != nil || got != (Budget{22267, 8150, 7773, 12, 9}) {
-		t.Fatalf("got %+v, %v", got, err)
-	}
-	for _, input := range []string{
-		strings.TrimSuffix(valid, "}") + `,"unknown":22267}`,
-		strings.Replace(valid, `"core_lines"`, `"CORE_LINES"`, 1),
-		strings.Replace(valid, `"core_lines":22267`, `"core_lines":22267,"core_lines":22267`, 1),
-		valid + `{}`, `null`, `[]`, `{`,
-		strings.TrimSuffix(valid, "}"),
-		strings.Replace(valid, "22267", "1.5", 1),
-		strings.Replace(valid, "22267", `"22267"`, 1),
-		strings.Replace(valid, "22267", "9999999999999999999999999999", 1),
-	} {
-		writeFixture(t, root, "theora.budget.json", input)
-		if _, err := ReadBudget(root); err == nil {
-			t.Fatalf("accepted %s", input)
-		}
-	}
-	for _, key := range []string{"core_lines", "core_package_lines", "cmd_theora_lines", "core_packages", "sqlite_tables"} {
-		for _, value := range []any{nil, 0, -1, "missing"} {
-			var fields map[string]any
-			if err := json.Unmarshal([]byte(valid), &fields); err != nil {
-				t.Fatal(err)
-			}
-			fields[key] = value
-			if value == "missing" {
-				delete(fields, key)
-			}
-			data, err := json.Marshal(fields)
-			if err != nil {
-				t.Fatal(err)
-			}
-			writeFixture(t, root, "theora.budget.json", string(data))
-			if _, err := ReadBudget(root); err == nil {
-				t.Fatalf("accepted %s", data)
-			}
-		}
-	}
-	if err := os.Remove(filepath.Join(root, "theora.budget.json")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ReadBudget(root); err == nil {
-		t.Fatal("accepted missing budget file")
-	}
-}
-
-func checkMeasureBudgetErrors(t *testing.T) {
+func checkMeasureSourceErrors(t *testing.T) {
 	for _, files := range []map[string]string{
 		{"core/a/a.go": "package"},
 		{"core/a/a_test.go": "package"},
@@ -405,12 +346,12 @@ func checkMeasureBudgetErrors(t *testing.T) {
 		{"cmd/theora/a_test.go": "package"},
 		{"core/store/schema.sql/child": "not a schema file"},
 	} {
-		if _, err := MeasureBudget(fixtureRoot(t, files)); err == nil {
+		if _, err := MeasureSource(fixtureRoot(t, files)); err == nil {
 			t.Fatalf("accepted invalid measurement inputs: %v", files)
 		}
 	}
-	got, err := MeasureBudget(t.TempDir())
-	if err != nil || got.Budget != (Budget{}) || len(got.PackageLines) != 0 {
+	got, err := MeasureSource(t.TempDir())
+	if err != nil || !reflect.DeepEqual(got, SourceLines{PackageLines: map[string]int{}}) {
 		t.Fatalf("empty root: %+v, %v", got, err)
 	}
 }
@@ -525,7 +466,6 @@ type policyCase struct {
 func fixtureRoot(t *testing.T, files map[string]string) string {
 	root := t.TempDir()
 	writeFixture(t, root, "go.mod", "module example.org/project\n\ngo 1.26\n")
-	writeFixture(t, root, "theora.budget.json", `{"core_lines":22267,"core_package_lines":8150,"cmd_theora_lines":7773,"core_packages":12,"sqlite_tables":9}`)
 	for path, content := range files {
 		writeFixture(t, root, path, content)
 	}

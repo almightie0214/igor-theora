@@ -202,11 +202,6 @@ func designerDraftTexts() []string {
 func designerRulesTexts() []string {
 	return []string{
 		"List `core/lang/` only when the expanded paths would push touches over 50.", "the file remains the record of that Goal's decisions, while current rules belong in DESIGN itself.",
-		"For ordinary Tasks, do not modify `theora.budget.json` or list cap increases in allowed or touches",
-		"Only when the user explicitly requests abolition of the budget system",
-		"plan deletion of `theora.budget.json` together with removal of its consumption and enforcement paths",
-		"An overrun, cap increase, replacement budget file or path approval alone does not qualify",
-		"does not bypass current submission checks, gate or independent review",
 		"!Phase 1", "!or point to the Goal design", "!2026-10-",
 	}
 }
@@ -273,7 +268,7 @@ func designerFileTexts() []string {
 		"=Do not make DESIGN point to a Goal design file:",
 		"=Do not add dates, observations, decision history or old behavior to DESIGN.",
 		"For a diagram or a small interactive view, put a ```svg or ```html block in reply text; the console renders it in a sandbox isolated from the console that cannot load external resources, so use inline styles and the console color variables (var(--text), var(--text-sub), var(--bg-sub), var(--line), var(--accent), var(--done), var(--warn), var(--blocked)) and no external resources. The console frames it, so do not paint a background on the outermost element.",
-		"harness instructions", "If a `# Theora repository rules` section follows, it applies; otherwise", "save_draft", "reply", "goal-review", "allowed", "touches", "in the language named in `# Language` (Korean when there is none)", "grill", "sketch-review", "keep asking until the person asks for the draft", "without a decision card", "초안 만들까요?", "초안 고칠까요?", "recover", "theora.budget.json",
+		"harness instructions", "If a `# Theora repository rules` section follows, it applies; otherwise", "save_draft", "reply", "goal-review", "allowed", "touches", "in the language named in `# Language` (Korean when there is none)", "grill", "sketch-review", "keep asking until the person asks for the draft", "without a decision card", "초안 만들까요?", "초안 고칠까요?", "recover",
 		"Never say the Goal was registered before a successful execution result.", "no read_output", "default directory is the project checkout",
 		"draft_action review requests independent review and stops at PASS", "Do not instruct the person to type a registration confirmation phrase", "Distinguish review request, review PASS and registration success",
 		"Call skill with sketch-review only when the person requests a draft check or you substantially revised the draft in this turn, never for a registration request.",

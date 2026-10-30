@@ -4,9 +4,7 @@
 
 저장소 줄 수·표 수·패키지 수의 규모 상한은 두지 않는다. prepare·후보 gate·병합 tree 검사는 규모를 측정해 실행을 막거나 새 `line_grant`를 생산하지 않는다. 코드 증가는 필요한 최소 구현과 소유권 규칙으로 검토하며, 구조 하드 상한과 gate·독립 검토는 유지한다.
 
-`theora.budget.json`과 parser·DTO는 남아 있지만 규모 강제·승인 증가분 게시에는 사용하지 않는다. 형식은 `core_lines`·`core_package_lines`·`cmd_theora_lines`·`core_packages`·`sqlite_tables` 다섯 키의 객체이며 모르는 키·중복 키·빠진 키·양의 정수가 아닌 값은 parser 오류다. 이 파일의 변경은 다른 후보 파일과 같은 제출·capture·리뷰 경계를 따르며 별도 파일 불변 조건을 두지 않는다. 파일이 남아 있어도 병합은 그 값을 읽거나 증가분을 더하지 않는다.
-
-회고의 줄 수 관측은 `core/**`·`cmd/theora/**`의 production `.go`만 센다. `go/scanner`로 주석·공백을 제외하고 Go 토큰이 있는 물리 줄과 여러 줄 문자열이 덮는 줄을 센다. `_test.go`와 콘솔 HTML·JS·CSS는 제외한다. 구조 측정·판정·예외는 [코드 구조 정책](../../code-structure-policy.md)을 따른다.
+회고의 줄 수 관측은 `core/policy.MeasureSource`가 측정하고 `SourceLines`로 전달한다. 예산 파일 없이 `core/**`·`cmd/theora/**`의 production `.go`만 센다. `go/scanner`로 주석·공백을 제외하고 Go 토큰이 있는 물리 줄과 여러 줄 문자열이 덮는 줄을 센다. `_test.go`와 콘솔 HTML·JS·CSS는 제외한다. 구조 측정·판정·예외는 [코드 구조 정책](../../code-structure-policy.md)을 따른다.
 
 규모가 증가한 후보도 후보 gate·독립 리뷰를 거쳐 일반 병합한다. head가 이동하면 병합 최종 tree를 그 head의 gate로 검사하며, 저장된 grant는 게시할 tree를 바꾸지 않는다. 후보 gate에 임시 상한 파일이나 환경변수를 전달하지 않으며, 구현자·검토자 packet에 규모 예산 절을 붙이지 않는다.
 

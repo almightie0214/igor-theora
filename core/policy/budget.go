@@ -1,13 +1,10 @@
 package policy
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"go/parser"
 	"go/scanner"
 	"go/token"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -15,77 +12,21 @@ import (
 	"strings"
 )
 
-type Budget struct {
-	CoreLines        int `json:"core_lines"`
-	CorePackageLines int `json:"core_package_lines"`
-	CmdTheoraLines   int `json:"cmd_theora_lines"`
-	CorePackages     int `json:"core_packages"`
-	SQLiteTables     int `json:"sqlite_tables"`
+type SourceLines struct {
+	CoreLines        int            `json:"core_lines"`
+	CorePackageLines int            `json:"core_package_lines"`
+	CmdTheoraLines   int            `json:"cmd_theora_lines"`
+	CorePackages     int            `json:"core_packages"`
+	SQLiteTables     int            `json:"sqlite_tables"`
+	PackageLines     map[string]int `json:"-"`
 }
 
-type Measured struct {
-	Budget
-	PackageLines map[string]int `json:"-"`
-}
-
-func ReadBudget(root string) (Budget, error) {
-	data, err := os.ReadFile(filepath.Join(root, "theora.budget.json"))
-	if err != nil {
-		return Budget{}, err
-	}
-	return ParseBudget(data)
-}
-
-func ParseBudget(data []byte) (Budget, error) {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	opening, err := decoder.Token()
-	if err != nil || opening != json.Delim('{') {
-		return Budget{}, fmt.Errorf("theora.budget.json: expected a JSON object")
-	}
-	var budget Budget
-	fields := map[string]*int{
-		"core_lines": &budget.CoreLines, "core_package_lines": &budget.CorePackageLines,
-		"cmd_theora_lines": &budget.CmdTheoraLines, "core_packages": &budget.CorePackages,
-		"sqlite_tables": &budget.SQLiteTables,
-	}
-	for decoder.More() {
-		key, err := decoder.Token()
-		if err != nil {
-			return Budget{}, fmt.Errorf("theora.budget.json: %w", err)
-		}
-		name, _ := key.(string)
-		target, exists := fields[name]
-		if !exists {
-			return Budget{}, fmt.Errorf("theora.budget.json: unknown or duplicate key %q", name)
-		}
-		var value int
-		if err := decoder.Decode(&value); err != nil {
-			return Budget{}, fmt.Errorf("theora.budget.json: %s: %w", name, err)
-		}
-		if value <= 0 {
-			return Budget{}, fmt.Errorf("theora.budget.json: %s must be a positive integer", name)
-		}
-		*target = value
-		delete(fields, name)
-	}
-	if _, err := decoder.Token(); err != nil {
-		return Budget{}, fmt.Errorf("theora.budget.json: %w", err)
-	}
-	if len(fields) != 0 {
-		return Budget{}, fmt.Errorf("theora.budget.json: missing required keys")
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return Budget{}, fmt.Errorf("theora.budget.json: expected one JSON object")
-	}
-	return budget, nil
-}
-
-func MeasureBudget(root string) (Measured, error) {
+func MeasureSource(root string) (SourceLines, error) {
 	counts, err := lineTotals(root)
 	if err != nil {
-		return Measured{}, err
+		return SourceLines{}, err
 	}
-	measured := Measured{PackageLines: make(map[string]int)}
+	measured := SourceLines{PackageLines: make(map[string]int)}
 	for dir, count := range counts {
 		if strings.HasPrefix(dir, "cmd/theora") {
 			measured.CmdTheoraLines += count
@@ -100,7 +41,7 @@ func MeasureBudget(root string) (Measured, error) {
 	}
 	measured.SQLiteTables, err = tableCount(root)
 	if err != nil {
-		return Measured{}, err
+		return SourceLines{}, err
 	}
 	return measured, nil
 }
@@ -167,7 +108,7 @@ func addSourceLines(root, path string, totals map[string]int) error {
 		return err
 	}
 	dir := filepath.ToSlash(filepath.Dir(relative))
-	// Test-only packages still consume a package slot, but not production lines.
+	// Include test-only packages in package counts, but not production lines.
 	totals[dir] += 0
 	if strings.HasSuffix(path, "_test.go") {
 		return nil
