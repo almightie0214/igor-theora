@@ -197,6 +197,7 @@ func checkAssetRestart(t *testing.T) {
 		cancel()
 		return codex.Response{}, ctx.Err()
 	})
+	f.e.deps.Limits.MaxTotalTokens = 1
 	a.entry = "capture"
 	err := f.e.roundStages(ctx, a)
 	if err == nil {

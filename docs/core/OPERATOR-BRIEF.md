@@ -35,7 +35,7 @@ go build -trimpath -ldflags $sourceLink -o .theora\runtime\theora.exe .\cmd\theo
 .\.theora\runtime\theora.exe gate      # exit 0이어야 시작한다
 ```
 
-- 프로젝트 `.theora/config/theora.json`은 `project` 블록만 두고 `project.branch` = Task 병합 대상 `main`으로 둔다. 일반 설정은 홈 `~/.theora/config/theora.json`: `limits.max_parallel_tasks` 3~4, `max_fix_rounds` 3, `max_total_tokens` 1,000,000(캐시 제외, §7.6). 홈 파일이 없으면 기본값을 쓰고 첫 설정 저장이 만든다. `project.settings`는 모르는 키이므로 쓰지 않는다. `gate` 키는 없다 (DESIGN §6). 세션은 이 네 값만 고친다.
+- 프로젝트 `.theora/config/theora.json`은 `project` 블록만 두고 `project.branch` = Task 병합 대상 `main`으로 둔다. 일반 설정은 홈 `~/.theora/config/theora.json`: `limits.max_parallel_tasks` 3~4, `max_fix_rounds` 3. run은 토큰·누적 실행 시간으로 종료하지 않으며 사용자 정지·부모 취소·실제 context 초과·무진전·캐시 유지 비용 제한은 유지한다(§7.6). `max_total_tokens`·`max_run_duration` 설정이 남아 있어도 실행 종료 권한은 없다. 홈 파일이 없으면 기본값을 쓰고 첫 설정 저장이 만든다. `project.settings`는 모르는 키이므로 쓰지 않는다. `gate` 키는 없다 (DESIGN §6). 세션은 이 세 값만 고친다.
 - 엔진은 git 자동 정리를 끈다. pack 수가 50을 넘거나 한 달에 한 번, 엔진을 멈춘 동안 `git gc`를 실행한다.
 - 엔진은 Task 병합·설계 commit·위키를 upstream에 non-force push하고 안전할 때만 사용자 main을 ff-only로 따라가게 한다 (DESIGN §9.4). 로컬 bare origin도 같은 게시 경로를 쓴다. 사용자가 정한 `branch.<b>.remote`·`merge`는 바꾸지 않으므로 upstream 불완전으로 참가하지 못하면 사람이 추적 설정을 맞춘다. `gh`는 push 대상의 GitHub 판정이 통과한 프로젝트의 issue 사본 연동에만 쓰며 대상은 gh 기본 저장소다. 로컬 origin 등 `not_github` 프로젝트는 gh 안내·재판정을 하지 않고 호스팅 없이 로컬 Goal을 정본으로 쓴다.
 - 홈은 사용자 홈 아래 `~/.theora` 하나이며 바이너리도 관례상 그곳에 둔다. 자격·계정 순서·크레딧·MCP·판정기·대화 모델 선택은 홈 `config/`, 계정 프로필 캐시는 홈 `data/account-profiles.json`이다. 등록 목록 `projects.json`·UI 주소 `ui-changes.addr`·언어 `language.json`도 홈에 둔다. 계정·대화 전환 상태는 홈 `~/.theora/data/accounts.state`, PC·계정 단위 사용량 관측은 홈 `~/.theora/data/core.sqlite3`의 `quotas` 표에 둔다. 홈 단일 엔진으로 전환할 때 운영자는 모든 프로젝트 엔진과 UI를 끈 뒤 기존 프로젝트의 `accounts.state`를 홈 `data/`로 옮기고, 홈 바이너리로 UI와 엔진을 켠다. 프로젝트 실행 DB·Goal·Task·run·events는 프로젝트에 남는다.
@@ -101,7 +101,7 @@ Maestro가 한다. 사람은 `MAESTRO` 절과 `/run`을 보고 `task tell`로 �
 
 ## 7. 하지 않는 것
 
-토큰 값 읽기·출력, 브라우저 로그인 대행, 사용자 데이터·stash·worktree·DB·salvage 삭제, `main` 직접 push(엔진의 Task 병합·설계 commit non-force push만 예외), force push, `events` 수정, 같은 원인으로 `retry` 3회, 5절 밖의 코드 수정, 1절의 네 값 밖의 설정 변경.
+토큰 값 읽기·출력, 브라우저 로그인 대행, 사용자 데이터·stash·worktree·DB·salvage 삭제, `main` 직접 push(엔진의 Task 병합·설계 commit non-force push만 예외), force push, `events` 수정, 같은 원인으로 `retry` 3회, 5절 밖의 코드 수정, 1절의 세 값 밖의 설정 변경.
 
 ## 8. 보고 (사용자가 돌아왔을 때)
 

@@ -195,10 +195,6 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 	if err := e.implementBudget(ctx, a); err != nil {
 		return err
 	}
-	l := e.agentSpec(ctx, a, implementRole(a.task.GoalID)).Limits
-	if l.MaxTotalTokens <= 0 || l.MaxRunDuration <= 0 {
-		return &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit"}
-	}
 	result, err := e.agent(ctx, a, implementRole(a.task.GoalID))
 	return e.finishImplement(ctx, a, result, err)
 }
@@ -446,10 +442,6 @@ func (e *Engine) reviewNotes(ctx context.Context, a *attemptState) error {
 	}
 	if err := e.continuationNote(ctx, a, a.reviewPrior.runID); err != nil {
 		return err
-	}
-	l := e.agentSpec(ctx, a, "reviewer").Limits
-	if l.MaxTotalTokens <= 0 || l.MaxRunDuration <= 0 {
-		return &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit"}
 	}
 	return nil
 }

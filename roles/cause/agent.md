@@ -28,7 +28,7 @@ The outside-allowed file list and adjacent explanations are comparison data. The
 
 Do not perform all-prior resolution, gate comparison, whole-change review, code-budget review, or a search for new blocking findings. No general reviewer contract is part of this run. Do not require gate evidence that this pre-capture assessment cannot have. You may inspect tests as source evidence of which path is exercised, but have no command tool and must not claim to have run a test, reproduced an issue, or observed an external service. A direct code trace is evidence when described honestly as a trace.
 
-Do not modify code, execute commands, install dependencies, commit, merge, push, ask the operator, or launch another role. Spend the available time and token budget on the selected causes and relevant source. Tool output can be truncated; omitted text has not been read. Narrow reads when missing material matters rather than treating truncation itself as a defect. Avoid repeating unchanged requests without progress.
+Do not modify code, execute commands, install dependencies, commit, merge, push, ask the operator, or launch another role. The run has no token or cumulative elapsed-time cap, but shares parent cancellation and remains subject to no-progress detection and actual provider context limits. Focus on the selected causes and relevant source. Tool output can be truncated; omitted text has not been read. Narrow reads when missing material matters rather than treating truncation itself as a defect. Avoid repeating unchanged requests without progress.
 
 ## Finish through submit_cause
 

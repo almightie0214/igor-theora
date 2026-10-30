@@ -27,14 +27,13 @@ func checkContinuedRunSkipsFirstInput(t *testing.T) {
 		continued bool
 		firstOut  int
 		second    *codex.Usage
-		budget    bool
 	}{
 		{name: "continued first input", continued: true, firstOut: 10},
-		{name: "ordinary first input", firstOut: 10, budget: true},
-		{name: "continued first output counts", continued: true, firstOut: 1001, budget: true},
-		{name: "second input counts", continued: true, firstOut: 10, second: &codex.Usage{Input: 1000, Output: 10}, budget: true},
+		{name: "ordinary first input", firstOut: 10},
+		{name: "continued large output", continued: true, firstOut: 1001},
+		{name: "second input counts", continued: true, firstOut: 10, second: &codex.Usage{Input: 1000, Output: 10}},
 		{name: "second cached input excluded", continued: true, firstOut: 10, second: &codex.Usage{Input: 900000, CachedInput: 899020, Output: 10}},
-		{name: "first output remains in total", continued: true, firstOut: 10, second: &codex.Usage{Input: 900000, CachedInput: 899019, Output: 10}, budget: true},
+		{name: "first output remains in total", continued: true, firstOut: 10, second: &codex.Usage{Input: 900000, CachedInput: 899019, Output: 10}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			first := response(call("submit", `{"summary":"done","tests_run":[]}`))
@@ -66,12 +65,7 @@ func checkContinuedRunSkipsFirstInput(t *testing.T) {
 				return nil
 			}
 			result, err := Run(context.Background(), s)
-			if tc.budget {
-				assertFailure(t, err, "budget_exhausted")
-				if result.Kind != "" {
-					t.Fatalf("over-budget terminal call executed: %s", result.Kind)
-				}
-			} else if err != nil || result.Kind != "submit" {
+			if err != nil || result.Kind != "submit" {
 				t.Fatalf("result=%+v error=%v", result, err)
 			}
 			if result.Usage != wantUsage || len(p.requests) != len(replies) || len(events) != len(replies) {
@@ -109,9 +103,7 @@ func checkModelSwitchSkipsFirstInputInBudget(t *testing.T) {
 			spec, _ := testSpec(t, first, second)
 			spec.Limits.MaxTotalTokens = 20
 			result, err := Run(context.Background(), spec)
-			if change == "none" || change == "old event" {
-				assertFailure(t, err, "budget_exhausted")
-			} else if err != nil || result.Kind != "submit" {
+			if err != nil || result.Kind != "submit" {
 				t.Fatal(result, err)
 			}
 			if result.Usage != (codex.Usage{Input: 1010, Output: 5, CachedInput: 20}) {

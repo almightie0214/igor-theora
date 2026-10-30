@@ -138,11 +138,14 @@ func checkStoredMergeGrant(t *testing.T, entry string) {
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	first := f.provider.count("t1/implementer")
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		checkStoredReaderRequest(t, f, req)
-		r := response(codex.Item{Kind: "message", Role: "assistant", Text: "saved merge answer conversation"})
-		r.Usage.Output = f.deps.Limits.MaxTotalTokens + 1
-		return r, nil
+		if n > first {
+			// Seed a historical limit failure; current output usage no longer ends a run.
+			return codex.Response{}, &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit"}
+		}
+		return response(codex.Item{Kind: "message", Role: "assistant", Text: "saved merge answer conversation"}), nil
 	})
 	if err := f.e.startPaused(f.ctx, f.task("t1")); err != nil {
 		t.Fatal(err)

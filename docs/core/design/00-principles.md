@@ -18,4 +18,4 @@ Task마다 worktree를 두고 엔진이 candidate capture·gate·독립 리뷰·
 
 수정 round는 같은 implementer 대화를 잇고, implementer는 finding을 근거와 함께 거절할 수 있다. 다음 reviewer는 이전 finding의 해결 여부부터 본다. 실패 attempt의 patch와 findings는 다음 attempt 입력으로 넘긴다. 새 시선과 작업 보존을 함께 얻되 실패한 후보를 통합하지 않기 위해서다 (§4·§7).
 
-`touches`는 동시 실행 배제 선언이지 수정 허용 경로가 아니다. 실제 변경과 `allowed`·딸린 변경 근거를 리뷰에 보이고, 범위의 최종 판단은 reviewer가 한다 (§3.5·§4). provider 장애는 Task 결함으로 세지 않고, 에이전트가 사용자 결정이 필요하면 질문하고 멈출 수 있다. 무제한 tool-step 횟수 대신 토큰·시간·무진전 한도로 실행을 제어한다 (§4·§7·§8).
+`touches`는 동시 실행 배제 선언이지 수정 허용 경로가 아니다. 실제 변경과 `allowed`·딸린 변경 근거를 리뷰에 보이고, 범위의 최종 판단은 reviewer가 한다 (§3.5·§4). provider 장애는 Task 결함으로 세지 않고, 에이전트가 사용자 결정이 필요하면 질문하고 멈출 수 있다. tool-step·누적 토큰·누적시간 상한 없이 부모 취소·무진전·실제 provider 실패로 실행 수명을 제어하며, 개별 I/O·gate·사람 답 기한과 캐시 유지 비용 제한은 유지한다 (§4·§7·§8).

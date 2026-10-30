@@ -43,7 +43,7 @@ func itemWindow(req codex.Request, window int, ratio float64) int {
 }
 
 // Fixed prompts consume window space that cannot be spent on conversation items.
-func (l *loop) compactToWindow(ctx, parent context.Context, req codex.Request, window int) error {
+func (l *loop) compactToWindow(ctx context.Context, req codex.Request, window int) error {
 	ratio := l.result.Conversation.CharsPerToken
 	items := l.result.Conversation.Items
 	base := itemWindow(req, window, ratio)
@@ -62,7 +62,7 @@ func (l *loop) compactToWindow(ctx, parent context.Context, req codex.Request, w
 	if err != nil {
 		return compactionError(err)
 	}
-	merged, chunks, staged, err := l.summarize(ctx, parent, items, groups, plan.Previous, window)
+	merged, chunks, staged, err := l.summarize(ctx, items, groups, plan.Previous, window)
 	if err != nil {
 		return errors.Join(err, l.emitStaged(staged))
 	}
@@ -114,7 +114,7 @@ func checkpointOf(previous *checkpoint) checkpoint {
 }
 
 // Causal groups cannot be split, so a repeated refusal must offer a smaller window.
-func (l *loop) summarize(ctx, parent context.Context, items []codex.Item, groups [][]int, prior *checkpoint, window int) (checkpoint, int, []stagedEvent, error) {
+func (l *loop) summarize(ctx context.Context, items []codex.Item, groups [][]int, prior *checkpoint, window int) (checkpoint, int, []stagedEvent, error) {
 	previous := checkpointOf(prior).checkpointDelta
 	var sent *checkpointDelta
 	if prior != nil {
@@ -130,7 +130,7 @@ func (l *loop) summarize(ctx, parent context.Context, items []codex.Item, groups
 				return checkpoint{}, chunks, staged, err
 			}
 		}
-		delta, narrow, err := l.summarizeChunk(ctx, parent, items, chunk, sent, &staged)
+		delta, narrow, err := l.summarizeChunk(ctx, items, chunk, sent, &staged)
 		if err != nil {
 			return checkpoint{}, chunks, staged, err
 		}
@@ -149,8 +149,8 @@ func (l *loop) summarize(ctx, parent context.Context, items []codex.Item, groups
 	return checkpoint{checkpointDelta: previous}, chunks, staged, nil
 }
 
-func (l *loop) summarizeChunk(ctx, parent context.Context, items []codex.Item, chunk [][]int, previous *checkpointDelta, staged *[]stagedEvent) (checkpointDelta, int, error) {
-	if err := l.budget(ctx, parent); err != nil {
+func (l *loop) summarizeChunk(ctx context.Context, items []codex.Item, chunk [][]int, previous *checkpointDelta, staged *[]stagedEvent) (checkpointDelta, int, error) {
+	if err := runCanceled(ctx); err != nil {
 		return checkpointDelta{}, 0, err
 	}
 	req := l.checkpointRequest(items, chunk, previous)
@@ -162,8 +162,6 @@ func (l *loop) summarizeChunk(ctx, parent context.Context, items []codex.Item, c
 	resp, requestErr := l.spec.Provider.Complete(ctx, req)
 	if requestErr == nil {
 		l.addUsage(resp.Usage)
-		l.budgetTokens += resp.Usage.Output
-		l.lastTarget = resp.Target()
 	}
 	if noteErr := l.countTried(resp, requestErr); noteErr != nil {
 		return checkpointDelta{}, 0, noteErr
