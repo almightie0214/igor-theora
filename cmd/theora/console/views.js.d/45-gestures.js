@@ -1,4 +1,4 @@
-const gestureActionNames={back:t('뒤로'),forward:t('앞으로'),top:t('맨 위'),bottom:t('맨 아래')};
+export const gestureActionNames={back:t('뒤로'),forward:t('앞으로'),top:t('맨 위'),bottom:t('맨 아래')};
 export const gestureArrows=sequence=>sequence.replace(/[LRUD]/g,c=>({L:'←',R:'→',U:'↑',D:'↓'}[c]));
 export function gestureRows(bindings) {
  return bindings.map(({sequence,action})=>`<div class="row"><span class="settings-read read-expand" role="button" tabindex="0" aria-expanded="false"><code>${esc(gestureArrows(sequence))}</code> · ${esc(gestureActionNames[action])}</span><button type="button" class="icon-btn" data-action="gesture-edit" data-sequence="${esc(sequence)}" aria-label="${esc(t('매핑 편집')+' '+gestureArrows(sequence))}">${icons.pencil}</button><button type="button" class="icon-btn danger" data-action="gesture-delete" data-sequence="${esc(sequence)}" aria-label="${esc(t('삭제')+' '+gestureArrows(sequence))}">${icons.trash}</button></div>`).join('');

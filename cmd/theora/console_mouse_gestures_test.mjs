@@ -3,7 +3,9 @@ import {readFile} from 'node:fs/promises';
 import {File} from 'node:buffer';
 import * as F from './console_dom_fixture.mjs';
 const {boot,run,flush,move,$,document,Element,dispatch,windowHandlers,apiOverrides}=F;
+run('t=consoleText');
 let pointer=10;
+const feedback=()=>document.querySelector('#mouse-feedback [role="status"]');
 function event(type,target,extra={}) {
  const e={type,target,bubbles:true,cancelable:true,pointerType:'mouse',pointerId:pointer,button:2,buttons:type==='pointerup'?0:2,clientX:100,clientY:100,...extra,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};
  target.dispatchEvent(e);return e;
@@ -20,6 +22,7 @@ async function gesture(target,sequence,menuBefore=false) {
  for(const direction of sequence) {x+=direction==='L'?-20:direction==='R'?20:0;y+=direction==='U'?-20:direction==='D'?20:0;event('pointermove',target,{clientX:x,clientY:y});}
  finish(target,x,y);
  if(!menuBefore)assert.equal(menu(target).defaultPrevented,true);
+ assert.equal(feedback(),null,'release must remove feedback immediately');
  await flush();
 }
 await gesture($('content'),'L');assert.equal(F.location.pathname,'/tasks','empty history is a no-op');
@@ -43,14 +46,47 @@ await gesture(target,'U');assert.equal(outer.scrollTop,0,'horizontal-only inner 
 outer.scrollTop=240;inner.computedStyle.overflowY='auto';inner.scrollHeight=1000;
 run(`gesturePreferences.apply({...gesturePreferences.read(),bindings:[...gesturePreferences.read().bindings,{sequence:'DR',action:'top'}]})`);
 await gesture(target,'DR');assert.equal(inner.scrollTop,0,'the entire extra combination must run instead of its bottom prefix');
-inner.scrollTop=250;await flush();await gesture(target,'UR');assert.equal(inner.scrollTop,250,'an unregistered combination cannot run its top prefix');
+inner.scrollTop=250;await flush();start(target);
+event('pointermove',target,{clientY:80});assert.equal(feedback().textContent,'↑ · 놓으면: 맨 위');
+event('pointermove',target,{clientX:120,clientY:80});assert.equal(feedback().textContent,'↑→ · 연결된 기능 없음');
+finish(target,120,80);assert.equal(feedback(),null);await flush();assert.equal(inner.scrollTop,250,'an unregistered combination cannot run its top prefix');
 const side=box();side.scrollTop=400;inner.scrollTop=250;await flush();start(target);finish(side,100,80);assert.equal(menu(side).defaultPrevented,true);await flush();
 assert.equal(inner.scrollTop,0,'release over another panel must still move the start box');assert.equal(side.scrollTop,400,'the panel under release must not move');
-const unscrollable=new Element();$('content').append(unscrollable);await gesture(unscrollable,'D');assert.equal(outer.scrollTop,240,'no scroll box must not fall back to another panel or document');
+const unscrollable=new Element();$('content').append(unscrollable);start(unscrollable);event('pointermove',unscrollable,{clientY:120});
+assert.equal(feedback().textContent,'↓ · 스크롤 대상 없음');finish(unscrollable,100,120);assert.equal(feedback(),null);await flush();assert.equal(outer.scrollTop,240,'no scroll box must not fall back to another panel or document');
 // The release coordinates are also a sample, and same directions collapse across many accepted points.
 inner.scrollTop=250;start(target);finish(target,100,80);await flush();assert.equal(inner.scrollTop,0);
 inner.scrollTop=250;await gesture(target,'UU');assert.equal(inner.scrollTop,0);
 console.log('PASS scroll: start box, nested and horizontal-only boxes, no fallback, release sample and exact whole combinations');
+
+// Both modes receive the same raw samples, including jitter, the threshold, a diagonal and a release-only turn.
+const samples=[[102,103,''],[106,100,'→'],[112,100,'→'],[132,120,'→'],[112,120,'→↓']];
+run(`gesturePreferences.apply({...gesturePreferences.read(),bindings:[...gesturePreferences.read().bindings,{sequence:'RDL',action:'top'}]})`);
+inner.scrollTop=250;start(target);
+for(const [clientX,clientY,arrows] of samples){
+ event('pointermove',target,{clientX,clientY});
+ assert.equal(feedback()?.textContent,arrows?arrows+' · '+(arrows==='→'?'놓으면: 앞으로':'연결된 기능 없음'):undefined);
+ if(arrows)assert.ok(document.querySelector('#mouse-feedback svg polyline'),'recognized motion shows the real stroke');
+}
+await flush();assert.equal(inner.scrollTop,250,'preview must not execute');
+const runtimePath=document.querySelector('#mouse-feedback polyline').getAttribute('points').split(' ').map(pair=>{const [x,y]=pair.split(',').map(Number);return {x,y};});
+finish(target,92,120);finish(target,100,120);await flush();assert.equal(inner.scrollTop,0,'release-only last direction executes once');
+const savedBefore=JSON.parse(run('JSON.stringify(gesturePreferences.read())'));
+run(`let recorded=[],progress=[],cancelled=0;
+const recordCallbacks={progress:value=>progress.push(value),complete:value=>recorded.push(value),cancel:()=>++cancelled};
+let closeRecording=openMouseRecording(document.getElementById('content'),recordCallbacks);
+gesturePreferences.apply({...gesturePreferences.read(),enabled:false});`);
+inner.scrollTop=250;start(target);
+for(const [clientX,clientY,arrows] of samples){event('pointermove',target,{clientX,clientY});assert.equal(feedback(),null,'recording uses callbacks, not the runtime overlay');assert.equal(run('progress.at(-1).sequence'),arrows.replaceAll('→','R').replaceAll('↓','D'));}
+run(`progress.at(-1).sequence='U';progress.at(-1).points[0].x=-999`);
+finish(target,92,120);finish(target,100,120);await flush();
+assert.equal(run('recorded.length'),1);assert.equal(run('recorded[0].sequence'),'RDL');assert.equal(inner.scrollTop,250,'OFF recording never executes the matched action');
+const recordingPath=JSON.parse(run('JSON.stringify(recorded[0].points)'));
+assert.deepEqual(recordingPath,[{x:100,y:100},...samples.map(([x,y])=>({x,y})),{x:92,y:120}],'recording carries the actual path, including unrecognized samples');
+assert.deepEqual(runtimePath,recordingPath.slice(0,-1),'runtime SVG carries the same actual sampled path, not a canonical direction shape');
+run('closeRecording();closeRecording();gesturePreferences.apply({...gesturePreferences.read(),enabled:true})');
+assert.deepEqual(JSON.parse(run('JSON.stringify(gesturePreferences.read())')),{...savedBefore,enabled:true},'recording never changes bindings');
+console.log('PASS identical runtime/recording samples: jitter/threshold/diagonal/merged directions/release, detached raw path, OFF recording without execution or preference changes');
 
 for(const [name,make] of [
  ['input',()=>new Element('input')],['textarea',()=>new Element('textarea')],['select',()=>new Element('select')],
@@ -85,6 +121,7 @@ console.log('PASS OFF, keyboard menus, touch, pen, left drag and button chords d
 for(const [name,points] of [['simple click',[]],['small motion',[[102,103]]],['equal diagonal',[[120,80]]]]) {
  inner.scrollTop=250;await flush();start(target);
  for(const [clientX,clientY] of points)event('pointermove',target,{clientX,clientY});
+ assert.equal(feedback(),null,name+' must not show an unrecognized stroke');
  const [x,y]=points.at(-1)||[100,100];finish(target,x,y);
  assert.equal(menu(target).defaultPrevented,true,name+' still suppresses the general mouse menu');await flush();assert.equal(inner.scrollTop,250,name+' must not navigate');
 }
@@ -116,12 +153,46 @@ for(const [name,cancel] of [
  ['removed scroll box',()=>inner.remove()],
  ['removed then reattached',()=>{inner.remove();outer.append(inner);}]
 ]) {
- inner.scrollTop=250;await flush();start(target);event('pointermove',target,{clientY:80});await cancel();await flush();
+ inner.scrollTop=250;await flush();start(target);event('pointermove',target,{clientY:80});assert.ok(feedback(),name+' starts with visible feedback');await cancel();await flush();
+ assert.equal(feedback(),null,name+' must clear feedback');
  finish(target,100,80);await flush();assert.equal(inner.scrollTop,250,name+' must cancel execution');assert.equal(target.hasPointerCapture(pointer),false,name+' must release capture');
  if(!outer.isConnected)$('content').append(outer);if(!inner.isConnected)outer.append(inner);if(!target.isConnected)inner.append(target);
  await gesture(target,'U');assert.equal(inner.scrollTop,0,name+' must not poison the next gesture');
 }
 console.log('PASS cancellation: Esc/cancel/capture/blur/hidden/chord/preferences/OFF/address/removal, capture cleanup and next valid gesture');
+
+const recordingArea=new Element();recordingArea.id='recording-area';inner.append(recordingArea);
+const recordingChild=new Element();recordingArea.append(recordingChild);
+run(`closeRecording=openMouseRecording(document.getElementById('recording-area'),recordCallbacks)`);
+inner.scrollTop=250;start(target);event('pointermove',target,{clientY:80});finish(target,100,80);await flush();
+assert.equal(inner.scrollTop,250,'recording mode also blocks ON runtime execution outside its target');assert.equal(feedback(),null);
+assert.notEqual(menu(target).defaultPrevented,true,'outside recording target retains native menu');
+const recordAddress=F.location.href;
+run('recorded=[]');start(recordingChild);event('pointermove',recordingChild,{clientX:80});finish(recordingChild,80,100);await flush();
+assert.equal(run('recorded[0].sequence'),'L');assert.equal(F.location.href,recordAddress,'ON recording must not invoke its matching history action');
+run('recorded=[];cancelled=0');start(recordingChild);finish(recordingChild,100,100);
+assert.equal(run('recorded.length'),0,'a click is not a completed sequence');assert.equal(run('cancelled'),1);
+const idleEscape={target:recordingChild,key:'Escape'};dispatch('keydown',idleEscape);assert.notEqual(idleEscape.defaultPrevented,true,'idle recording must leave dialog Escape alone');
+for(const [name,cancel] of [
+ ['Esc',()=>{const key={target:recordingChild,key:'Escape'};dispatch('keydown',key);assert.equal(key.defaultPrevented,true);assert.equal(key.stopped,true,'recording Escape belongs to the stroke, not its dialog');}],
+ ['blur',()=>windowHandlers.blur()],
+ ['capture loss',()=>recordingChild.releasePointerCapture(pointer)],
+ ['address',async()=>{await move('/projects');await move('/tasks');}],
+ ['target removal',()=>recordingArea.remove()],
+ ['dispose',()=>run('closeRecording();closeRecording()')]
+]){
+ if(!inner.isConnected)$('content').append(inner);if(!recordingArea.isConnected)inner.append(recordingArea);
+ run(`closeRecording();closeRecording=openMouseRecording(document.getElementById('recording-area'),recordCallbacks);recorded=[];progress=[];cancelled=0`);
+ inner.scrollTop=250;start(recordingChild);event('pointermove',recordingChild,{clientY:80});await cancel();await flush();
+ const count=run('progress.length+recorded.length+cancelled');finish(recordingChild,100,80);await flush();
+ assert.equal(run('recorded.length'),0,name+' must not complete recording');assert.equal(run('cancelled'),1,name+' reports cancellation once');
+ assert.equal(run('progress.length+recorded.length+cancelled'),count,name+' late release cannot notify');
+ assert.equal(recordingChild.hasPointerCapture(pointer),false);assert.equal(inner.scrollTop,250,name+' must not execute');
+ run('closeRecording()');if(!inner.isConnected)$('content').append(inner);
+ await gesture(target,'U');assert.equal(inner.scrollTop,0,name+' disposal leaves normal input usable');
+}
+recordingArea.remove();
+console.log('PASS recording exclusivity and cancellation: ON outside target is native; Esc/blur/capture/address/removal/dispose notify once, release capture and permit the next runtime input');
 
 // A delayed flush cannot apply an old gesture after OFF or another navigation.
 await move('/done');const pendingAddress=F.location.href;
