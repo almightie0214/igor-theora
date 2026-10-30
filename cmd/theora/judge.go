@@ -25,7 +25,7 @@ const judgeFallback = "jev-latest"
 
 func judgeSettings(j *config.Judge) *config.Judge {
 	if j == nil {
-		return &config.Judge{Provider: "typesafe", Model: "jev-preview"}
+		return &config.Judge{Provider: "typesafe", Model: "jev-preview", MonthlyUSDCap: config.DefaultJudgeMonthlyUSDCap}
 	}
 	copy := *j
 	if j.USDPerMillionInput != nil {
@@ -41,6 +41,8 @@ type liveJudge struct {
 	read     func() *config.Judge
 	provider *fileProvider
 	http     *http.Client
+	home     string
+	now      func() time.Time
 }
 
 func (j liveJudge) current() *config.Judge {
@@ -88,7 +90,9 @@ func (j liveJudge) client() (codex.Judge, *config.Judge, bool, string) {
 
 func (j liveJudge) Snapshot() (engine.Judge, *config.Judge) {
 	c, settings, ready, revision := j.client()
-	return judgeSnapshot{client: c, settings: settings, ready: ready, revision: revision}, settings
+	home, homeErr := j.spendHome()
+	return judgeSnapshot{client: c, settings: settings, ready: ready, revision: revision,
+		spending: &jevCall{home: home, now: j.now, homeErr: homeErr}}, settings
 }
 
 func (j liveJudge) Ready() bool      { _, _, ready, _ := j.client(); return ready }
@@ -148,6 +152,7 @@ type judgeSnapshot struct {
 	settings *config.Judge
 	ready    bool
 	revision string
+	spending *jevCall
 }
 
 func (j judgeSnapshot) Ready() bool      { return j.ready }
@@ -171,6 +176,11 @@ func (j judgeSnapshot) NoulsImages(ctx context.Context, state any, images map[st
 	if !j.ready || len(images) > 0 && !j.Supports("uicheck") {
 		return nil, codex.JudgeUsage{}, engine.ErrJudgeOff
 	}
+	if j.settings.IsJev() {
+		if err := j.spending.admit(ctx, j.settings); err != nil {
+			return nil, codex.JudgeUsage{}, err
+		}
+	}
 	c := j.client
 	answers, usage, err := c.NoulsImages(ctx, state, images, qs)
 	var status *codex.JudgeStatusError
@@ -185,6 +195,9 @@ func (j judgeSnapshot) NoulsImages(ctx context.Context, state any, images map[st
 	var keyed interface{ KeyRevision() string }
 	if err != nil && !errors.As(err, &keyed) {
 		err = keyedJudgeError{err: err, revision: j.revision}
+	}
+	if j.settings.IsJev() {
+		err = errors.Join(err, j.spending.record(ctx, j.settings, usage))
 	}
 	return answers, usage, err
 }

@@ -15,10 +15,11 @@ type Judge struct {
 	URL      string `json:"url,omitempty"`
 	// A pointer distinguishes the default price from an explicitly free server.
 	USDPerMillionInput *float64 `json:"usd_per_million_input,omitempty"`
-	MonthlyUSDCap      float64  `json:"monthly_usd_cap,omitempty"`
+	MonthlyUSDCap      float64  `json:"monthly_usd_cap"`
 }
 
 const DefaultJudgeUSDPerMillionInput = 0.042
+const DefaultJudgeMonthlyUSDCap = 5
 
 // Output is free; keep recorded usage priced even after the judge is disabled.
 func (j *Judge) Cost(inputTokens int64) float64 {
@@ -30,7 +31,11 @@ func (j *Judge) Cost(inputTokens int64) float64 {
 }
 
 func (j *Judge) Capped(monthInputTokens int64) bool {
-	return j != nil && j.IsJev() && j.MonthlyUSDCap > 0 && j.Cost(monthInputTokens) >= j.MonthlyUSDCap
+	capUSD := float64(DefaultJudgeMonthlyUSDCap)
+	if j != nil {
+		capUSD = j.MonthlyUSDCap
+	}
+	return j.IsJev() && capUSD > 0 && j.Cost(monthInputTokens) >= capUSD
 }
 
 func (j *Judge) IsJev() bool {

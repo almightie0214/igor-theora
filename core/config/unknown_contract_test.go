@@ -47,7 +47,7 @@ func checkConfigUnknownKeys(t *testing.T) {
 			c.Roles.Implementer, c.Roles.Maestro = role, role
 			c.Models = Models{Shown: []string{"codex:custom"}, Capabilities: map[string]ModelCapability{"codex:custom": {ContextTokens: 1234, ServiceTiers: []ModelServiceTier{{ID: "priority", Name: "Fast", Description: "extra"}}}}}
 			c.Assistant = &Assistant{Mode: "sandbox", DetectThreshold: 0.8}
-			c.Judge = &Judge{Provider: "typesafe", Model: "custom-judge"}
+			c.Judge = &Judge{Provider: "typesafe", Model: "custom-judge", MonthlyUSDCap: DefaultJudgeMonthlyUSDCap}
 		}},
 		{"unknown null payload", `{"ignored":{"known":null},"limits":{"max_attempts":7,"typo":null}}`, []string{"ignored", "limits.typo"}, func(c *Config) {
 			c.Limits.MaxAttempts = 7

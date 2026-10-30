@@ -19,6 +19,11 @@ var (
 	ErrJudgeOff = errors.New("judge_off")
 )
 
+// The transmission owner exposes cost data only after the call, including a failed central write.
+type judgeSpending interface {
+	JudgeSpend() *store.JudgeSpend
+}
+
 // No usage row when admit skips the call or the call returns ErrJudgeOff; every other result, including failure, records one.
 func (e *Engine) judgeCall(ctx context.Context, purpose, goal, task string, runID int64, call func(context.Context, Judge, *config.Judge) (codex.JudgeUsage, error)) error {
 	judge, settings := e.deps.Judge, (*config.Judge)(nil)
@@ -31,15 +36,19 @@ func (e *Engine) judgeCall(ctx context.Context, purpose, goal, task string, runI
 	}
 	usage, err := call(ctx, judge, settings)
 	if !errors.Is(err, ErrJudgeOff) {
-		e.judgeRecord(ctx, settings, purpose, goal, task, runID, key, usage, err)
+		var spend *store.JudgeSpend
+		if source, ok := judge.(judgeSpending); ok {
+			spend = source.JudgeSpend()
+		}
+		e.judgeRecord(ctx, settings, purpose, goal, task, runID, key, usage, spend, err)
 	}
 	return err
 }
 
 // Records the row even on failure; a 401 stops judging for the key the request reports, else the admitted key.
-func (e *Engine) judgeRecord(ctx context.Context, settings *config.Judge, purpose, goal, task string, runID int64, key string, usage codex.JudgeUsage, err error) {
+func (e *Engine) judgeRecord(ctx context.Context, settings *config.Judge, purpose, goal, task string, runID int64, key string, usage codex.JudgeUsage, spend *store.JudgeSpend, err error) {
 	row := store.JudgeUsage{At: e.deps.Clock.Now(), Purpose: purpose, GoalID: goal, TaskID: task, RunID: runID,
-		Requests: int64(usage.Requests), InputTokens: int64(usage.InputTokens), OutputTokens: int64(usage.OutputTokens)}
+		Requests: int64(usage.Requests), InputTokens: int64(usage.InputTokens), OutputTokens: int64(usage.OutputTokens), Spend: spend}
 	if settings != nil {
 		row.Model = settings.ModelID()
 	}
@@ -105,6 +114,10 @@ func (e *Engine) judgeAdmit(ctx context.Context, judge Judge, settings *config.J
 		e.stateMu.Unlock()
 	}
 	e.judgeMu.Unlock()
+	// PC spending is admitted at transmission, not from this project's audit totals.
+	if _, ok := judge.(judgeSpending); ok {
+		return key, nil
+	}
 	return key, e.judgeMonthlyCap(ctx, settings, task, runID)
 }
 
