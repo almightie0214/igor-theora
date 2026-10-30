@@ -50,7 +50,7 @@ func (s *Store) AddJudgeUsage(ctx context.Context, u JudgeUsage) error {
 	if u.Spend != nil {
 		columns += ",spend_key,spend_at,estimated_usd"
 		values += ",?,?,?"
-		args = append(args, u.Spend.Key, timestamp(u.Spend.At), u.Spend.EstimatedUSD)
+		args = append(args, u.Spend.Key, u.Spend.At.UTC().Format(time.RFC3339Nano), u.Spend.EstimatedUSD)
 	}
 	_, err := s.db.ExecContext(ctx, "INSERT INTO judge_usage("+columns+") VALUES("+values+")", args...)
 	if err != nil {

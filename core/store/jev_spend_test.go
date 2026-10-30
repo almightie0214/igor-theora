@@ -355,8 +355,21 @@ func spendCommitFailure(t *testing.T) {
 }
 
 func spendAuditIdentity(t *testing.T) {
+	for _, auditFirst := range []bool{false, true} {
+		t.Run(fmt.Sprintf("audit_first=%t", auditFirst), func(t *testing.T) {
+			spendAuditOrder(t, auditFirst)
+		})
+	}
+}
+
+func spendAuditOrder(t *testing.T, auditFirst bool) {
 	ctx := context.Background()
-	s := newStore(t)
+	home := filepath.Join(t.TempDir(), "home.sqlite3")
+	s, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
 	path := filepath.Join(t.TempDir(), "project.sqlite3")
 	project, err := Open(path)
 	if err != nil {
@@ -364,15 +377,24 @@ func spendAuditIdentity(t *testing.T) {
 	}
 	defer project.Close()
 	u := auditUsage()
+	u.Spend.At = u.Spend.At.Add(123456789 * time.Nanosecond)
 	linked := spendRow(u.Spend.Key, u.Spend.EstimatedUSD)
 	linked.At = u.Spend.At
-	if _, err := s.RecordJevSpend(ctx, []JevSpend{linked}, linked.At, 5); err != nil {
-		t.Fatal(err)
+	if !auditFirst {
+		if _, err := s.RecordJevSpend(ctx, []JevSpend{linked}, linked.At, 5); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, usage := range []JudgeUsage{u, {At: linked.At, Purpose: "memory", Model: "jev", InputTokens: 20}} {
 		if err := project.AddJudgeUsage(ctx, usage); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := project.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
 	}
 	audit, err := ReadJudgeAudit(ctx, path)
 	if err != nil || len(audit) != 2 {
@@ -380,19 +402,36 @@ func spendAuditIdentity(t *testing.T) {
 	}
 	imported := JevSpend{Key: fmt.Sprintf("%s:%d", path, audit[1].ID), Kind: "import", Source: path,
 		At: audit[1].At, InputTokens: audit[1].InputTokens, EstimatedUSD: 0.5}
-	linked.At, linked.EstimatedUSD = audit[0].Spend.At, audit[0].Spend.EstimatedUSD
+	fromAudit := linked
+	fromAudit.At, fromAudit.EstimatedUSD = audit[0].Spend.At, audit[0].Spend.EstimatedUSD
+	spendAuditTotals(t, home, linked, fromAudit, imported)
+}
+
+func spendAuditTotals(t *testing.T, home string, linked, fromAudit, imported JevSpend) {
+	ctx := context.Background()
 	for range 2 {
-		month, err := s.RecordJevSpend(ctx, []JevSpend{imported, linked}, linked.At, 5)
-		if err != nil || month.EstimatedUSD != 0.625 {
-			t.Fatalf("audit double counted or used audit at: %+v, %v", month, err)
+		s, err := Open(home)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	first, err := s.FindJevSpend(ctx, imported.Key)
-	if err != nil || first == nil || first.EstimatedUSD != 0.5 || first.Kind != "import" {
-		t.Fatalf("fixed import = %+v, %v", first, err)
-	}
-	imported.EstimatedUSD = 1
-	if _, err := s.RecordJevSpend(ctx, []JevSpend{imported}, linked.At, 5); err == nil {
-		t.Fatal("repriced imported row")
+		defer s.Close()
+		for _, rows := range [][]JevSpend{{imported, fromAudit}, {linked}} {
+			month, err := s.RecordJevSpend(ctx, rows, linked.At, 5)
+			if err != nil || month.EstimatedUSD != 0.625 {
+				t.Fatalf("audit double counted or used audit at: %+v, %v", month, err)
+			}
+		}
+		first, err := s.FindJevSpend(ctx, imported.Key)
+		if err != nil || first == nil || first.EstimatedUSD != 0.5 || first.Kind != "import" {
+			t.Fatalf("fixed import = %+v, %v", first, err)
+		}
+		bad := imported
+		bad.EstimatedUSD = 1
+		if _, err := s.RecordJevSpend(ctx, []JevSpend{bad}, linked.At, 5); err == nil {
+			t.Fatal("repriced imported row")
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
