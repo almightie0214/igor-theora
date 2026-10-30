@@ -12,7 +12,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -94,7 +93,7 @@ func (e *Engine) compactChat(ctx context.Context, a *attemptState, turn store.De
 		err = errors.New("compaction did not reduce input")
 	}
 	if err != nil {
-		return e.failChatCompaction(ctx, a.runID, turn.ChatID, spec, err)
+		return e.failChatCompaction(ctx, a.runID, turn.ChatID, err)
 	}
 	ids, runs := make([]int64, n), make([]int64, n)
 	for i, t := range kept[:n] {
@@ -102,18 +101,18 @@ func (e *Engine) compactChat(ctx context.Context, a *attemptState, turn store.De
 	}
 	tainted, err := e.deps.Store.AssistantTaintedRuns(ctx, runs)
 	if err != nil {
-		return e.failChatCompaction(ctx, a.runID, turn.ChatID, spec, err)
+		return e.failChatCompaction(ctx, a.runID, turn.ChatID, err)
 	}
 	isTainted := chat.CheckpointTainted || len(tainted) > 0 || taskQuestionsInContext(kept[:n])
 	if err := e.deps.Store.CompactDesignChat(ctx, turn.ChatID, string(data), ids, isTainted, chat.ContextVersion, e.deps.Clock.Now()); err != nil {
-		return e.failChatCompaction(ctx, a.runID, turn.ChatID, spec, err)
+		return e.failChatCompaction(ctx, a.runID, turn.ChatID, err)
 	}
 	return n, e.writeNote(ctx, a.runID, map[string]any{"compaction": map[string]any{"chat": turn.ChatID, "removed_turns": n, "chars_before": charsBefore, "chars_after": after, "tainted": isTainted}})
 }
 
-func (e *Engine) failChatCompaction(ctx context.Context, run, chat int64, spec *agent.Spec, cause error) (int, error) {
+func (e *Engine) failChatCompaction(ctx context.Context, run, chat int64, cause error) (int, error) {
 	noteErr := e.writeNote(ctx, run, map[string]any{"compaction_failed": map[string]any{"chat": chat, "error": cause.Error()}})
-	if spec.Limits.MaxTotalTokens <= 0 || spec.Limits.MaxRunDuration <= 0 || ctx.Err() != nil {
+	if ctx.Err() != nil {
 		return -1, errors.Join(cause, noteErr)
 	}
 	return -1, noteErr
@@ -127,15 +126,10 @@ func (e *Engine) chatCheckpointCall(ctx context.Context, a *attemptState, spec *
 	if err := spec.Sink(agent.ModelRequest, data); err != nil {
 		return codex.Response{}, err
 	}
-	started := e.deps.Clock.Now()
-	bounded, cancel := e.deps.Clock.WithTimeout(ctx, spec.Limits.MaxRunDuration)
-	defer cancel()
-	resp, err := spec.Provider.Complete(bounded, req)
-	spec.Limits.MaxRunDuration -= e.deps.Clock.Now().Sub(started)
+	resp, err := spec.Provider.Complete(ctx, req)
 	usage := codex.Usage{}
 	if err == nil {
 		usage = resp.Usage
-		spec.Limits.MaxTotalTokens -= resp.Usage.Output
 	}
 	for _, tried := range resp.Tried {
 		usage.Input += tried.Usage.Input
@@ -151,9 +145,6 @@ func (e *Engine) chatCheckpointCall(ctx context.Context, a *attemptState, spec *
 	data, err = json.Marshal(resp)
 	if err == nil {
 		err = spec.Sink(agent.ModelResponse, data)
-	}
-	if err == nil && (spec.Limits.MaxTotalTokens <= 0 || spec.Limits.MaxRunDuration <= 0) {
-		err = &agent.RunError{Failure: string(graph.BudgetExhausted), Cause: errors.New("chat checkpoint used turn allowance")}
 	}
 	return resp, err
 }

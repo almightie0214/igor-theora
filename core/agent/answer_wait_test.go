@@ -170,7 +170,8 @@ func checkWaitAnswerErrors(t *testing.T) {
 				case "parent":
 					cancel()
 				case "duration":
-					s.Clock.(*fixedClock).advance(time.Minute)
+					s.Clock.(*fixedClock).advance(3 * time.Hour)
+					return true, "", ctx.Err()
 				case "sink":
 					return true, "", nil
 				default:
@@ -188,7 +189,13 @@ func checkWaitAnswerErrors(t *testing.T) {
 				}
 			}
 			r, err := Run(parent, s)
-			want := map[string]string{"internal": "internal_error", "parent": "interrupted", "duration": "budget_exhausted", "sink": "internal_error"}[mode]
+			if mode == "duration" {
+				if err != nil || r.Kind != "answer_wait" {
+					t.Fatalf("long wait: result=%+v err=%v", r, err)
+				}
+				return
+			}
+			want := map[string]string{"internal": "internal_error", "parent": "interrupted", "sink": "internal_error"}[mode]
 			assertFailure(t, err, want)
 			loopEqual(t, len(p.requests), 1)
 			if mode == "internal" || mode == "sink" {

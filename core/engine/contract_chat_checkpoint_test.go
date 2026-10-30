@@ -350,28 +350,33 @@ func checkChatCheckpointTriedUsage(t *testing.T) {
 
 			f, chat := newAssistantFixture(t)
 			f.deps.Limits.MaxTotalTokens = 100
+			f.deps.Limits.MaxRunDuration = time.Minute
 			f.e = New(f.deps)
 			for i := 0; i < 2; i++ {
 				turn := queueDesign(t, f, chat, fmt.Sprintf("long input %d", i))
 				completeChatInput(t, f, turn, strings.Repeat("長", 21000), false)
 			}
-			turn := queueDesign(t, f, chat, "answer within the remaining allowance")
+			turn := queueDesign(t, f, chat, "answer after a long checkpoint")
 			tried := codex.Usage{Input: 13, CachedInput: 3, Output: 90}
-			mainOutput := 75
+			mainOutput := 125
 			if failed {
-				tried.Output, mainOutput = 110, 95
+				tried.Output = 110
 			}
-			f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("/designer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 				if agent.CheckpointRequest(req) {
+					f.clock.advance(3 * time.Hour)
+					if err := ctx.Err(); err != nil {
+						return codex.Response{}, err
+					}
 					r := chatDeltaResponse(chatDelta)
-					r.Usage.Output = 20
+					r.Usage.Output = 1000001
 					r.Tried = []codex.Tried{{Provider: "codex", Model: "prior", Account: "first", ErrorCode: "unavailable", Usage: tried}}
 					if failed {
 						return r, errors.New("summary unavailable after a charged attempt")
 					}
 					return r, nil
 				}
-				r := response(toolCall("reply", map[string]any{"text": "within allowance"}))
+				r := response(toolCall("reply", map[string]any{"text": "answered after checkpoint"}))
 				r.Usage.Output = mainOutput
 				return r, nil
 			})
@@ -384,10 +389,10 @@ func checkChatCheckpointTriedUsage(t *testing.T) {
 			if !failed {
 				want.Input += 5
 				want.CachedInput += 2
-				want.Output += 20
+				want.Output += 1000001
 			}
-			if row.Answer != "within allowance" || row.Error != "" || run.Status != "succeeded" || run.Usage != want {
-				t.Fatal("failed-attempt usage consumed execution allowance or was not recorded", row, run, want)
+			if row.Answer != "answered after checkpoint" || row.Error != "" || run.Status != "succeeded" || run.Usage != want {
+				t.Fatal("long checkpoint prevented progress or usage was not recorded", row, run, want)
 			}
 			c, _, err := f.db.DesignChat(f.ctx, chat)
 			designOK(t, err)

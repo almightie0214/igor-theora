@@ -239,6 +239,9 @@ func caseRestartContinuesImplement(t *testing.T) {
 	t.Parallel()
 	t.Run("raw round2 answer after request", checkRestartRawImplementAnswer)
 	f := newFixture(t, oneTask(), nil)
+	f.deps.Limits.MaxTotalTokens = 5
+	f.deps.Limits.MaxRunDuration = 30 * time.Second
+	f.e = New(f.deps)
 	blocked, continued := make(chan struct{}), make(chan codex.Request, 1)
 	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {

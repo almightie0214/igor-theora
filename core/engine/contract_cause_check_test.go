@@ -193,18 +193,25 @@ func (ctx causeDeadlineContext) Err() error {
 	return nil
 }
 
+// Derived contexts must observe this clock's deadline error, not its inner cancellation.
+func (ctx causeDeadlineContext) Value(any) any { return nil }
+
 func checkCauseParentLimit(t *testing.T, deadline bool) {
 	f := newCauseFixture(t)
+	base := f.ctx
+	var cancel context.CancelFunc
 	want := context.Canceled
 	if deadline {
-		f.deps.Clock = causeDeadlineClock{f.clock}
-		f.e = New(f.deps)
+		f.ctx, cancel = (causeDeadlineClock{f.clock}).WithTimeout(base, 4*time.Hour)
 		want = context.DeadlineExceeded
+	} else {
+		f.ctx, cancel = context.WithCancel(base)
 	}
-	entered := make(chan struct{})
+	defer cancel()
+	entered := make(chan context.Context, 1)
 	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if strings.Contains(req.Items[0].Text, "# Cause check") {
-			close(entered)
+			entered <- ctx
 			<-ctx.Done()
 			if !errors.Is(ctx.Err(), want) {
 				t.Errorf("injected expiry = %v; want %v", ctx.Err(), want)
@@ -221,15 +228,24 @@ func checkCauseParentLimit(t *testing.T, deadline bool) {
 		return response(causeSubmit("fixed")), nil
 	})
 	f.tick()
-	awaitSignal(t, f.waitCtx, entered)
-	f.clock.advance(f.deps.Limits.MaxRunDuration - time.Minute)
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+	child := awaitSignal(t, f.waitCtx, entered)
+	f.clock.advance(3 * time.Hour)
+	if err := child.Err(); err != nil {
+		t.Fatal("run duration interrupted cause check", err)
+	}
+	if deadline {
+		f.clock.advance(time.Hour)
+	} else {
+		cancel()
+	}
+	f.waitJobs()
+	f.ctx = base
 	children := causeChildren(t, f)
 	if len(children) != 1 || children[0].Status != "interrupted" || children[0].Failure != graph.Interrupted {
-		t.Fatal("parent limit did not interrupt child", children)
+		t.Fatal("parent context did not interrupt child", children)
 	}
 	parents := runsAt(f.runs("t1"), "implement")
-	if len(parents) != 2 || parents[1].Failure != graph.BudgetExhausted || len(runsAt(f.runs("t1"), "capture")) != 1 {
+	if len(parents) != 2 || parents[1].Failure != graph.Interrupted || len(runsAt(f.runs("t1"), "capture")) != 1 {
 		t.Fatal("parent submit accepted or wrong failure", parents)
 	}
 }

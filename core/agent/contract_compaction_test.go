@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
@@ -491,7 +492,7 @@ func checkCompactionSplitsDeltas(t *testing.T) {
 	t.Parallel()
 	t.Run("chunks in group order", checkSplitChunks)
 	t.Run("one group too large fails", checkGroupTooLarge)
-	t.Run("budget stops before the second chunk", checkBudgetBetweenChunks)
+	t.Run("chunks retain usage past token and duration limits", checkUsageBetweenChunks)
 	t.Run("provider failure keeps the pairs", checkSplitChunkFailure)
 }
 
@@ -616,18 +617,21 @@ func checkGroupTooLarge(t *testing.T) {
 	assertFailure(t, err, "compaction_failed")
 }
 
-func checkBudgetBetweenChunks(t *testing.T) {
+func checkUsageBetweenChunks(t *testing.T) {
 	s := splitSpec(t)
 	s.Limits.MaxTotalTokens = 10
-	normal := 0
+	s.Limits.MaxRunDuration = time.Minute
+	normal, chunks := 0, 0
 	var events []EventRecord
 	s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
 		if CheckpointRequest(req) {
 			if req.NeedsWindow > 65000 {
 				return refuseWindow(req, 65000)
 			}
+			chunks++
+			s.Clock.(*fixedClock).advance(3 * time.Hour)
 			r := deltaResponse(`{"decisions":["one"]}`)
-			r.Usage = codex.Usage{Input: 5, Output: 50}
+			r.Usage = codex.Usage{Input: 5, Output: 1000001}
 			return r, nil
 		}
 		normal++
@@ -641,14 +645,24 @@ func checkBudgetBetweenChunks(t *testing.T) {
 		return nil
 	}
 	r, err := Run(context.Background(), s)
-	var runErr *RunError
-	if !errors.As(err, &runErr) || runErr.Failure != "budget_exhausted" || runErr.Budget != "limit" {
-		t.Fatalf("error = %v", err)
+	if err != nil || r.Kind != "submit" || normal != 2 || chunks < 2 {
+		t.Fatalf("kind=%s normal=%d chunks=%d error=%v", r.Kind, normal, chunks, err)
 	}
-	if r.Usage.Input != 5 || r.Usage.Output != 50 {
+	if r.Usage.Input != 5*chunks || r.Usage.Output != 1000001*chunks {
 		t.Fatalf("usage = %+v", r.Usage)
 	}
-	assertCompactionOrder(t, events, false)
+	responses, notes := 0, 0
+	for _, event := range events {
+		if event.Kind == ModelResponse {
+			responses++
+		}
+		if event.Kind == Note && compactionNote([]byte(event.Payload)) != nil {
+			notes++
+		}
+	}
+	if responses != chunks+1 || notes != 1 {
+		t.Fatalf("responses=%d notes=%d chunks=%d", responses, notes, chunks)
+	}
 }
 
 func checkSplitChunkFailure(t *testing.T) {

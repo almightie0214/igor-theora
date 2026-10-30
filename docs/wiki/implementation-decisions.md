@@ -16,7 +16,7 @@ description: 구현자의 비종료 record_decision과 결정 파일, 경로 승
 
 - 스키마 `decisionSchema`(`core/agent/decision.go`): `situation`·`choice`·`reason`(공백 금지)과 선택 `paths`. 경로 검사는 `CheckLanePaths`를 재사용한다. 구현자와 lane만 받으며 `Spec.RecordDecision`이 없거나 `Without`에 있으면 도구 목록에서 빠진다 (`core/agent/maestro.go`의 `specTools`, `acceptTerminal`). 입력 오류와 `call ID` 누락은 `tool_error:` 결과로 돌려주고 run은 계속된다. 저장 실패는 성공으로 답하지 않고 run 오류가 된다.
 - 엔진 쪽 소유 연결 `bindDecision`(`core/engine/decisions.go`)이 Goal·Task·attempt·round·작성 run·lane 여부를 붙인다. 부모 구현 run과 lane은 각자 자기 run으로 바인딩한다 (`core/engine/stages.go`의 `agentSpecWith`, `core/engine/lanes.go`).
-- 저장은 새 표 없이 `events`의 note `{"decision": …}`다 (`core/store/decisions.go`의 `RecordDecision`). `(run, call_id)`가 같고 내용도 같으면 같은 `D<event seq>`를 돌려주고 내용이 다르면 오류다. `decisionOwner`가 그 run이 해당 Task·attempt·round·lane의 `implement` 단계인지 대조한다. `Decisions`는 Task별 seq 순 조회, `DecisionTasks`는 reset 대상 목록이다.
+- 저장은 새 표 없이 `events`의 note `{"decision": …}`다 (`core/store/decisions.go`의 `RecordDecision`). `(run, call_id)`가 같고 내용도 같으면 같은 `D<event seq>`를 돌려주고 내용이 다르면 오류다. `decisionOwner`가 Task·attempt·round·lane의 소유를 대조하며 부모의 `advisor` 단계는 별도 `attemptDecisionOwner` 검증을 거친다. `Decisions`는 Task별 seq 순 조회, `DecisionTasks`는 reset 대상 목록이다.
 - 파일 `.theora/decisions/<goal>/<task>.md`는 기록의 seq 순 렌더링(`renderDecisions`)이다. 같은 Task의 append·게시는 `<task>.lock`에 대한 `codex.LockFile`로 직렬화하고(`withDecisionLock`), 임시 파일 + rename으로 완성한다(`publishDecisions`). 디렉터리·파일이 링크나 일반 파일이 아니면 거부한다. events 기록 뒤 파일 게시가 실패하면 도구도 실패하고, 같은 호출 재처리와 `Engine.Reset`의 `resetDecisions`가 누락 파일을 완결한다.
 - 검토 연결: `reviewDecisions`가 `PacketInput.Decisions`에 현재 Task의 원문을 넣고 reviewer packet이 `# Decisions` 절로 보인다. 이어가는 검토는 `RoundMessage`에도 붙는다. 다른 attempt의 기록은 이력이라고 표시한다 (`core/agent/packet.go`). Goal 최종 검토는 합쳐진 Task마다 결정 원문을 포함한다 (`core/engine/goal_assets.go`의 `goalReviewAssetFiles`).
 
@@ -42,6 +42,7 @@ description: 구현자의 비종료 record_decision과 결정 파일, 경로 승
 
 ## 연결
 
+- 결정의 명시 원천 연결과 콘솔 조회: [[decision-view]]
 - 후보 도구·스킬의 저장·검토·게시: [[agent-assets]]
 - run 단계와 재진입: [[task-lifecycle]], 역할·도구 목록: [[roles-and-agent-loop]]
 - 이 Goal의 리뷰 교훈: [[review-lessons]]

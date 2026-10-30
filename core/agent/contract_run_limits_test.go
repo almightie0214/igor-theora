@@ -15,37 +15,38 @@ func TestRunLimits(t *testing.T) {
 		name  string
 		check func(*testing.T)
 	}{
-		{"BudgetAndNoProgress", checkBudgetAndNoProgress},
-		{"TokenBudgetExcludesCachedInput", checkTokenBudgetExcludesCachedInput},
+		{"UsageAndNoProgress", checkUsageAndNoProgress},
+		{"UnboundedUsage", checkUnboundedUsage},
 		{"NoStepCap", checkNoStepCap},
 		{"ProviderFailuresAndCancellation", checkProviderFailuresAndCancellation},
 		{"ContextOverflowIsBudgetExhausted", checkContextOverflowIsBudgetExhausted},
-		{"ClockCancelsInFlightProvider", checkClockCancelsInFlightProvider},
+		{"ParentCancelsInFlightProvider", checkParentCancelsInFlightProvider},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
 }
 
-func checkBudgetAndNoProgress(t *testing.T) {
+func checkUsageAndNoProgress(t *testing.T) {
 	t.Parallel()
 	t.Run("tokens", func(t *testing.T) {
 		r := response(call("submit", `{"summary":"done","tests_run":[]}`))
-		r.Usage = codex.Usage{Input: 6, Output: 5}
+		r.Usage = codex.Usage{Input: 1000001, Output: 5}
 		s, _ := testSpec(t, r)
 		s.Limits.MaxTotalTokens = 10
 		result, err := Run(context.Background(), s)
-		assertFailure(t, err, "budget_exhausted")
-		if result.Usage.Input != 6 || result.Kind != "" {
-			t.Fatalf("%+v", result)
+		if err != nil || result.Usage != r.Usage || result.Kind != "submit" {
+			t.Fatalf("result=%+v err=%v", result, err)
 		}
 	})
 	t.Run("wall", func(t *testing.T) {
 		s, p := testSpec(t, response(call("submit", `{"summary":"done","tests_run":[]}`)))
 		c := s.Clock.(*fixedClock)
 		s.Limits.MaxRunDuration = time.Minute
-		p.before = func() { c.at = c.at.Add(2 * time.Minute) }
-		_, err := Run(context.Background(), s)
-		assertFailure(t, err, "budget_exhausted")
+		p.before = func() { c.advance(3 * time.Hour) }
+		r, err := Run(context.Background(), s)
+		if err != nil || r.Kind != "submit" {
+			t.Fatalf("result=%+v err=%v", r, err)
+		}
 	})
 	t.Run("incomplete", func(t *testing.T) {
 		s, _ := testSpec(t, codex.Response{Status: "incomplete", Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "cut"}}}, response(call("submit", `{"summary":"done","tests_run":[]}`)))
@@ -170,21 +171,25 @@ func checkTextResponses(t *testing.T) {
 	}
 }
 
-func checkTokenBudgetExcludesCachedInput(t *testing.T) {
+func checkUnboundedUsage(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		limit   int
 		replies int
-		budget  bool
 	}{
 		{name: "below limit", limit: 500, replies: 4},
-		{name: "exceeds limit", limit: 500, replies: 5, budget: true},
+		{name: "exceeds limit", limit: 500, replies: 5},
 		{name: "exact limit", limit: 550, replies: 5},
+		{name: "spent continuation", limit: -1, replies: 5},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, p := testSpec(t)
 			s.Limits.MaxTotalTokens = tc.limit
+			if tc.limit < 0 {
+				s.Continued = true
+				s.Limits.MaxRunDuration = -1
+			}
 			for i := 0; i < tc.replies; i++ {
 				item := call("list_dir", fmt.Sprintf(`{"path":".%s"}`, strings.Repeat("/", i)))
 				if i == tc.replies-1 {
@@ -195,12 +200,7 @@ func checkTokenBudgetExcludesCachedInput(t *testing.T) {
 				p.responses = append(p.responses, r)
 			}
 			result, err := Run(context.Background(), s)
-			if tc.budget {
-				assertFailure(t, err, "budget_exhausted")
-				if result.Kind != "" {
-					t.Fatalf("over-budget submit executed: %s", result.Kind)
-				}
-			} else if err != nil || result.Kind != "submit" {
+			if err != nil || result.Kind != "submit" {
 				t.Fatalf("result=%+v error=%v", result, err)
 			}
 			if len(p.requests) != tc.replies {
@@ -279,32 +279,40 @@ func checkContextOverflowIsBudgetExhausted(t *testing.T) {
 		if !errors.As(err, &failure) || failure.Failure != tc.failure {
 			t.Fatalf("want %s: %v", tc.failure, err)
 		}
+		if tc.failure == "budget_exhausted" && failure.Budget != "context" {
+			t.Fatalf("actual context overflow misclassified: %+v", failure)
+		}
 		if len(p.requests) != 1 || p.requests[0].CacheKey != s.CacheKey {
 			t.Fatalf("cache key not passed: %+v", p.requests)
 		}
 	}
 }
 
-func checkClockCancelsInFlightProvider(t *testing.T) {
+func checkParentCancelsInFlightProvider(t *testing.T) {
 	t.Parallel()
-	for _, cause := range []string{"duration", "parent"} {
+	for _, cause := range []string{"cancel", "deadline"} {
 		t.Run(cause, func(t *testing.T) {
 			s, _ := testSpec(t)
 			s.Limits.MaxRunDuration = time.Minute
 			c := s.Clock.(*fixedClock)
-			parent, cancel := context.WithCancel(context.Background())
+			parent, cancel := c.WithTimeout(loopContext(t), 4*time.Hour)
 			defer cancel()
-			p := &cancellationProvider{t: t, trigger: func() { c.advance(time.Minute) }}
-			want := "budget_exhausted"
-			if cause == "parent" {
-				p.trigger = cancel
-				want = "interrupted"
-			}
+			p := &cancellationProvider{t: t, trigger: func() {
+				c.advance(3 * time.Hour)
+				if parent.Err() != nil {
+					t.Error("parent ended before its deadline")
+				}
+				if cause == "deadline" {
+					c.advance(time.Hour)
+				} else {
+					cancel()
+				}
+			}}
 			s.Provider = p
 			_, err := Run(parent, s)
-			assertFailure(t, err, want)
-			if p.calls != 1 {
-				t.Fatalf("provider calls=%d", p.calls)
+			assertFailure(t, err, "interrupted")
+			if p.calls != 1 || !errors.Is(err, parent.Err()) {
+				t.Fatalf("provider calls=%d err=%v parent=%v", p.calls, err, parent.Err())
 			}
 		})
 	}
