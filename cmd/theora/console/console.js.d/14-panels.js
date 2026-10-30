@@ -2,9 +2,12 @@ function clearDetailActions() {
  const actions=$('detail-actions');if(actions)actions.replaceChildren();
 }
 function clearTaskDetail(changeURL=true) {
+ if(screen==='decisions')captureDecisionListPlace();
  saveDraft();
  state.selected='';state.detailSerial++;state.logSerial++;clearDetailActions();
- detailOpener=null;detailHome='';detailGoal='';$('detail').hidden=true;$('detail').classList.remove('expanded');markSelected();
+ detailOpener=null;detailHome='';detailGoal='';$('detail').hidden=true;$('detail').classList.remove('expanded');
+ if(screen==='decisions')paintDecisionList();
+ markSelected();
  if(changeURL)address(home,'replace');
  if(changeURL)routeTask='';
  syncPolling();sizePanels();
@@ -19,7 +22,7 @@ function paintExpand() {
   button.setAttribute('aria-label',expanded?t('축소'):t('확대'));
   button.innerHTML=V.icons[expanded?'collapse':'expand'];
 }
-$('expand').onclick=()=>{$('detail').classList.toggle('expanded');sizePanels();paintExpand();};
+$('expand').onclick=()=>{if(screen==='decisions')captureDecisionListPlace();$('detail').classList.toggle('expanded');sizePanels();paintExpand();};
 paintExpand();
 const panelWidths=new Map();
 function panelKey(panel) {
@@ -46,6 +49,7 @@ function sizePanels() {
  }
  const panel=[$('detail'),$('page-detail')].find(panel=>!panel.hidden);
  $('content-wrap').inert=!!panel&&(width<900||panel.classList.contains('expanded'));
+ if(screen==='decisions')paintDecisionList();
  pruneRunHeads();
 }
 function focusListTarget(back) {

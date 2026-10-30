@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {boot,run,flush,move,dispatch,$,document,requests,apiOverrides,writes,context,location,eventStream,back,Element} from './console_dom_fixture.mjs';
+import {boot,run,flush,move,dispatch,$,document,requests,apiOverrides,writes,location,eventStream,back,Element,rows as taskRows,goals,snapshot,sourceInboxes,push} from './console_dom_fixture.mjs';
 const make=(seq,extra={})=>({seq:String(seq),project:'A',goal:'g',task:'t',goal_title:'Goal 전문',task_title:'Task 전문',situation:'상황 '+seq,choice:'선택 '+seq,verdict:'ok',at:'2026-10-15T12:00:00Z',run_id:'1',attempt:1,round:1,reason:'D 전문 '+seq,paths:[],advice:[],responses:[],questions:[],response_status:'unrecorded',question_status:'unlinked',...extra});
 let all=[make('9007199254740993'),make('9007199254740992'),...Array.from({length:50},(_,i)=>make(100-i,{verdict:i%2?'redirect':'ok',responseText:i===0?'응답에만 있는 말':''})),make(48,{goal:'other',responseText:'응답에만 있는 말'})];
 const listReads=()=>requests.filter(p=>p.startsWith('/api/decisions?')&&!new URL(p,location).searchParams.has('task'));
@@ -61,6 +61,36 @@ await back(-1);await flush();document.querySelector('[data-decision-focus="51:ch
 $('close-detail').click();await flush();assert.equal(location.pathname,'/decisions');assert.equal(document.activeElement.dataset.decisionRow,'51');assert.equal(wrap.scrollTop,173);assert.equal(document.querySelector('.table-scroll').scrollLeft,119);
 row('51').click();await flush();await back(-1);await flush();
 assert.equal(location.pathname,'/decisions');assert.equal(filter('goal').value,'g');assert.deepEqual(ids(),['51','52']);assert.equal(document.activeElement.dataset.decisionRow,'51');assert.equal(wrap.scrollTop,173);assert.equal(document.querySelector('.table-scroll').scrollLeft,119);
+// CSS-hidden list boxes have no measurable offsets, independently of document visibility.
+const oldStyle=document.computedStyle,offsets=['scrollTop','scrollLeft'].map(name=>[name,Object.getOwnPropertyDescriptor(Element.prototype,name)]);
+let occludedReads=0;
+document.computedStyle=node=>({...oldStyle?.(node),...(node.id==='content-wrap'&&!$('detail').hidden&&$('detail').classList.contains('expanded')?{display:'none'}:{})});
+for(const [name,descriptor] of offsets)Object.defineProperty(Element.prototype,name,{...descriptor,
+ get(){if((this.id==='content-wrap'||this.closest('#content'))&&!this.checkVisibility()){occludedReads++;return 0;}return descriptor.get.call(this);},
+ set(value){if(this.checkVisibility())descriptor.set.call(this,value);}
+});
+try {
+ for(const action of ['update','failure','source','chat']) {
+  await move('/decisions?project=A&page=2');await flush();row('51').click();await flush();
+  wrap.scrollTop=193;document.querySelector('.table-scroll').scrollLeft=137;
+  const kept=document.querySelector('#decision-list');$('expand').click();await flush();
+  if(action==='update'||action==='failure') {
+   if(action==='failure')apiOverrides.set('/api/decisions',{then(_yes,no){no(new Error('Expanded refresh failed'));}});
+   all=all.map(r=>r.seq==='51'?{...r,choice:'Expanded update'}:r);await tables('A');await flush();
+   assert.ok(document.querySelector('#decision-list')===kept,'occluded refresh replaced list DOM');
+   $('expand').click();await flush();assert.match(row('51').textContent,/Expanded update/);
+   if(action==='failure')assert.match($('content').textContent,/Expanded refresh failed/);
+   apiOverrides.set('/api/decisions',live);
+  }else if(action==='source') {
+   document.querySelector('[data-decision-focus="51:source"]').click();await flush();assert.ok(document.querySelector('#decision-list')===kept,'occluded D navigation replaced list DOM');await back(-1);await flush();
+  }else {
+   document.querySelector('[data-decision-focus="51:chat"]').click();await flush();await back(-1);await flush();
+  }
+  assert.equal(occludedReads,0,action+' read offsets from CSS-hidden list');$('close-detail').click();await flush();
+  assert.equal(wrap.scrollTop,193,action+' lost list vertical position');assert.equal(document.querySelector('.table-scroll').scrollLeft,137,action+' lost table horizontal position');assert.equal(document.activeElement.dataset.decisionRow,'51');
+ }
+}finally{document.computedStyle=oldStyle;for(const [name,descriptor] of offsets)Object.defineProperty(Element.prototype,name,descriptor);}
+console.log('PASS expanded list: update/failure, source D and chat round-trips keep reading DOM and both offsets without hidden measurements');
 // Direct URLs need no first-page membership; a foreign Task D is never auto-followed.
 await move('/task/g/t?source=A&project=A&from=decisions&decision=51');await flush();assert.match($('detail-decisions').textContent,/D 전문 51/);
 await move('/task/g/t?source=A&project=A&from=decisions&decision=55');await flush();assert.match($('detail-decisions').textContent,/다른 Task의 결정입니다/);assert.equal(run('state.taskRef'),'g/t');
@@ -95,6 +125,23 @@ try {
 }finally{document.hidden=false;for(const [name,descriptor] of savedOffsets)Object.defineProperty(Element.prototype,name,descriptor);}
 const twice=held();apiOverrides.set('/api/decisions',twice.promise);const reading=tables('B');await flush();const before=listReads().length;const again=tables('B');apiOverrides.set('/api/decisions',live);twice.resolve({project:'B',rows:[],total:0,goal_options:[]});await Promise.all([reading,again]);await flush();assert.ok(listReads().length>before);assert.deepEqual(ids(),['8']);
 apiOverrides.set('/api/decisions',live);await move('/decisions?project=missing');await flush();assert.match($('content').textContent,/결정을 불러오지 못했습니다/);assert.ok(!$('content').textContent.includes('결정 기록이 없습니다'));assert.equal($('project-filter').value,'missing');assert.equal(new URL(listReads().at(-1),location).searchParams.get('project'),'missing');
+const otherA={...taskRows[0],id:'u',title:'Another Task',seq:2,related:[]},otherB={...taskRows[1],id:'u',title:'External Task',seq:2,related:[]};
+taskRows.push(otherA,otherB);taskRows[0].before=['u'];taskRows[0].related=[otherA];
+for(const [i,task] of [otherA,otherB].entries())goals[i].tasks.push({...task,project:undefined});
+snapshot.inbox=[{kind:'blocked',key:'other-A',goal:'g',task:'u',at:make(1).at}];sourceInboxes.set('B',[{kind:'blocked',key:'other-B',goal:'g',task:'u',at:make(1).at}]);
+apiOverrides.set('/api/decision/51?project=B',make(51,{project:'B',task:'u',choice:'Unrelated external D'}));
+const detailReads=()=>requests.filter(path=>path.startsWith('/api/decision/')).length;
+for(const source of ['A','B']) {
+ await move('/task/g/t?source=A&project=A&from=decisions&decision=51');await flush();document.querySelector('[data-detail-tab="log"]').click();await flush();$('close-detail').click();await flush();await push();
+ const before=detailReads();$('bell').click();const target=$('inbox').querySelector(`[data-task="g/u"][data-source="${source}"]`);assert.ok(target);target.click();await flush();
+ assert.equal(run('state.selected'),source+'/g/u');assert.equal(new URL(location).searchParams.has('decision'),false,'inbox inherited the last list D');assert.equal(run('state.detailTab'),'log');assert.equal(detailReads(),before,'ordinary Task read an unrelated D');$('close-detail').click();await flush();
+}
+for(const tab of ['task','goal']) {
+ await move('/task/g/t?source=A&project=A&from=decisions&decision=51');await flush();document.querySelector(`[data-detail-tab="${tab}"]`).click();await flush();
+ const before=detailReads(),panel=$(tab==='task'?'detail-overview':'detail-goal'),target=panel.querySelector('button[data-task="A/g/u"]');assert.ok(target);target.click();await flush();
+ assert.equal(run('state.selected'),'A/g/u');assert.equal(new URL(location).searchParams.has('decision'),false,tab+' inherited the last list D');assert.equal(run('state.detailTab'),tab);assert.equal(detailReads(),before);$('close-detail').click();await flush();
+}
+console.log('PASS explicit D intent: inbox Tasks in A/B, overview and Goal checklist omit old D and keep the chosen tab without decision-detail reads');
 apiOverrides.set('/api/decisions',live);await move('/decisions?project=A');await flush();all=[];await tables('A');await flush();assert.match($('content').textContent,/결정 기록이 없습니다/);
 boot('http://fixture.invalid/decisions');await flush();assert.equal(run('screen'),'decisions');assert.equal(run('state.project'),'A');assert.equal(writes.length,0);
 console.log('PASS ConsoleDecisionList: menu/direct URL, single source, Goal/verdict/response search intersection and clear, page-local three-state decimal sorting, off-page D and foreign Task, close/back focus+scroll, external source/late replies, changed tables/hidden return, first/update failure and empty, zero writes');

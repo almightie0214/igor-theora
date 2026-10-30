@@ -8,6 +8,7 @@ const T=await import('data:text/javascript;base64,'+Buffer.from(source).toString
 const dom=await import('./restart_dom.mjs');
 // Browser primitives the DOM fixture does not carry; keep them in this fixture.
 const proto=Object.getPrototypeOf(dom.document.createElement('div'));
+Object.defineProperty(proto,'checkVisibility',{value(){for(let node=this;node;node=node.parent)if(node.hidden||node.style?.display==='none')return false;return this.isConnected;}});
 // col is a void element; otherwise the fixture nests a second table inside the first.
 const html=Object.getOwnPropertyDescriptor(proto,'innerHTML');
 Object.defineProperty(proto,'innerHTML',{get:html.get,set(value){html.set.call(this,value.replace(/<col\b[^>]*>/g,tag=>tag.replace(/\/?>$/,'/>')));}});
@@ -40,7 +41,7 @@ function screenTables(name,area) {
  },setAttribute(k,v){this.attrs[k]=v;},focus(){},setPointerCapture(){},hasPointerCapture(){return false;}});
  tables.set(name,{table,def,cols,handles,area});return tables.get(name);
 }
-const boardArea={clientWidth:1400},accountsArea={clientWidth:1400};
+const boardArea={clientWidth:1400,checkVisibility:()=>true},accountsArea={clientWidth:1400,checkVisibility:()=>true};
 const board=screenTables('board',boardArea),accounts=screenTables('accounts',accountsArea);
 const capture={setPointerCapture(id){this.pointer=id;},hasPointerCapture(id){return this.pointer===id;},releasePointerCapture(){this.pointer=null;}};
 const root={documentElement:capture,defaultView:{ResizeObserver:class{observe(){} unobserve(){}},MutationObserver:null},querySelector:()=>null,querySelectorAll:()=>[...tables.values()].map(entry=>entry.table),

@@ -132,5 +132,5 @@ document.addEventListener('keydown',event=>{
   roleRowsOf(name)[next]?.querySelector('.model-name')?.focus({preventScroll:true});
  }
 });
-$('search').oninput=()=>{state.query=$('search').value;state.page=1;const serial=++state.serial;home=listPath();address(state.selected?taskAddress(state.selected):home,'replace');view(serial).catch(fail);};
+$('search').oninput=()=>{state.query=$('search').value;state.page=1;const serial=++state.serial;home=listPath();address(state.selected?taskAddress(state.selected,new URL(location.href).searchParams.get('decision')||''):home,'replace');view(serial).catch(fail);};
 $('project-filter').onchange=()=>{closeColumnFilter();resetTables();state.project=$('project-filter').value;state.page=1;if(screen==='decisions'){state.query='';$('search').value='';}navigate(listPath());};

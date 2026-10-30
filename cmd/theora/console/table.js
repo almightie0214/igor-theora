@@ -262,7 +262,7 @@ function measureContent(table) {
 const identityOf=table=>table.id||table.getAttribute?.('id')||(table.dataset.table==='markdown'?'':tableKey(definitionOf(table)));
 export function bindSizing(root,onEnd) {
  let active=null,suppress=false;
- const seen=new WeakSet(),watched=new Set(),positions=new WeakMap(),view=root.defaultView??globalThis;
+ const seen=new WeakSet(),watched=new Set(),positions=new WeakMap(),pendingScroll=new WeakSet(),view=root.defaultView??globalThis;
  const capture=root.documentElement??documentOf(root)?.documentElement??root;
  const matches=(table)=>active&&tableKey(definitionOf(table))===active.config&&areaOf(table)===active.area;
  function widthsOf(table) {
@@ -276,7 +276,7 @@ export function bindSizing(root,onEnd) {
   applyWidths(table,widthsOf(table),areaOf(table));
   if(matches(table))table.setAttribute('data-sizing','true');else table.removeAttribute('data-sizing');
  }
- function layout() {for(const table of root.querySelectorAll('[data-table]'))fit(table);}
+ function layout() {adopt();for(const table of root.querySelectorAll('[data-table]'))fit(table);}
  const Resize=view.ResizeObserver??globalThis.ResizeObserver;
  const resize=Resize?new Resize(()=>layout()):null;
  const content=root.querySelector?.('#content-wrap');
@@ -293,17 +293,19 @@ export function bindSizing(root,onEnd) {
    if(seen.has(table))continue;
    seen.add(table);applyOrder(table);fit(table);
    const box=table.closest?.('.table-scroll'),id=identityOf(table);
-   if(box&&id&&scrolls.has(id))box.scrollLeft=scrolls.get(id);
+   if(box&&id&&typeof scrolls.get(id)==='number'){positions.set(box,scrolls.get(id));pendingScroll.add(box);}
   }
   for(const box of boxes){
    if(!watched.has(box)){watched.add(box);resize?.observe(box);}
+   if(!box.checkVisibility())continue;
+   if(pendingScroll.delete(box))box.scrollLeft=positions.get(box);
    positions.set(box,box.scrollLeft);
   }
  }
  // A detached element has no CSS box: its scrollLeft getter is already zero.
  root.addEventListener('scroll',event=>{
   const box=event.target;
-  if(watched.has(box)&&box.isConnected!==false)positions.set(box,box.scrollLeft);
+  if(watched.has(box)&&box.isConnected!==false&&box.checkVisibility())positions.set(box,box.scrollLeft);
  },true);
  const Watch=view.MutationObserver??globalThis.MutationObserver;
  if(Watch&&root.querySelectorAll)new Watch(adopt).observe(root.body??root,{subtree:true,childList:true});

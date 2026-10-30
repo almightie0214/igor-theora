@@ -59,7 +59,7 @@ function applyRoute(firstSend=null) {
  $('page-tools').replaceChildren();$('page-summary').replaceChildren();
  tableSizing.cancel();
  if(screen!=='compare')state.pageFocus=null;
- if(!continued && !(previous==='design' && screen==='design'))$('content').replaceChildren();$('page-detail').hidden=true;
+ if(!continued && !(previous==='design' && screen==='design') && !(previous==='decisions' && screen==='decisions'))$('content').replaceChildren();$('page-detail').hidden=true;
  $('search').hidden=!picked?.search;$('project-filter').hidden=!picked?.search;
  for(const link of document.querySelectorAll('#sidebar nav a,#bottom-tabs a,#bottom-menu a'))link.classList.toggle('active',link.getAttribute('href')==='/'+screen);
  syncPolling();paintDesignUnread();

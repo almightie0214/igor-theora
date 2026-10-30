@@ -106,8 +106,8 @@ function toggleTaskDetail(target) {
  if(target.matches('.graph-node'))selectGraphNode(target);
  openTask(target.dataset.task,true,target);
 }
-async function openTask(key,changeURL=true,opener=null) {
- if(changeURL && !screenByName(screen)?.list)return navigate(taskAddress(key));
+async function openTask(key,changeURL=true,opener=null,decision='') {
+ if(changeURL && !screenByName(screen)?.list)return navigate(taskAddress(key,decision));
  saveDraft();
  if(!state.selected)detailHome=addressKey;
  // A graph shows one Task in several display Goals, so the return keeps the node that opened the detail (§18.4).
@@ -115,7 +115,7 @@ async function openTask(key,changeURL=true,opener=null) {
   const node=opener||document.activeElement?.closest?.('[data-task]');
   detailOpener=node||null;detailGoal=node?.closest?.('[data-graph-goal]')?.dataset.graphGoal||'';
  }
- if(changeURL){state.runFocus='';address(taskAddress(key),state.selected?'replace':'push');}
+ if(changeURL){state.runFocus='';address(taskAddress(key,decision),state.selected?'replace':'push');}
  detailAddress=addressKey;
  const parts=taskParts(key);key=parts.join('/');state.source=parts[0];state.taskRef=parts.slice(1).join('/');
  const serial=++state.detailSerial;state.logSerial++;state.selected=key;state.after=0;state.logNew=0;state.logBusy=false;revealDetail();markSelected();$('detail-log').replaceChildren();pruneRunHeads();paintLogNotice(0);$('detail-heading').replaceChildren();clearDetailActions();$('detail-overview').replaceChildren();$('detail-goal').replaceChildren();state.task=null;state.goal=null;state.goalRequest=null;
