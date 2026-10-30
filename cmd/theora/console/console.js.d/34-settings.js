@@ -1,6 +1,11 @@
 Object.assign(state,{settingsTab:'',settingsLinkPick:false,settingsDrawnNode:null,settingsDrawn:[],cacheSerial:0,judgeModelsRequest:null});
+function applyJudgeDraft(judge,sent=null) {
+ judge.saved_monthly_usd_cap??=judge.monthly_usd_cap;
+ const draft=state.saveDrafts.get('judge-cap');
+ if(draft&&draft!==sent)judge.monthly_usd_cap=draft.monthly_usd_cap;
+}
 function applySettingsDrafts(data) {
- if(data.judge)data.judge.saved_monthly_usd_cap??=data.judge.monthly_usd_cap??5;
+ if(data.judge)applyJudgeDraft(data.judge);
  for(const [kind,mark] of state.saveMarks)if(!state.saveDrafts.has(kind)&&['invalid','error'].includes(mark.phase))state.saveMarks.delete(kind);
  for(const [kind,payload] of state.saveDrafts){
   if(kind==='models')data.models_shown=payload.shown;
@@ -8,7 +13,7 @@ function applySettingsDrafts(data) {
   if(kind==='limits'){data.limits={...data.limits,max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent,human_wait:payload.human_wait,max_fix_rounds:payload.max_fix_rounds};data.tools={...data.tools,run_idle_timeout:payload.run_idle_timeout};}
   if(kind==='cache')data.cache={chat_minutes:payload.chat_minutes};
   if(kind==='judge')data.judge={...data.judge,enabled:payload.enabled};
-  if(kind==='judge-settings'||kind==='judge-cap')Object.assign(data.judge,payload);
+  if(kind==='judge-settings')Object.assign(data.judge,payload);
   if(kind.startsWith('credits:')){
    if(data.accounts.some(a=>a.key===payload.account))data.credits={...data.credits,[payload.account]:payload.allow};
    else{state.saveDrafts.delete(kind);state.saveMarks.delete(kind);}

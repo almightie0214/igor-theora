@@ -85,7 +85,7 @@ async function sendSettings() {
  const payload=state.saveDrafts.get(kind);
  if(['retro','models'].includes(kind)&&!payload.revision)payload.revision=state.settings.revision;
  if(kind==='judge-cap'){
-  const prior=Number(state.settings.judge.saved_monthly_usd_cap??5),next=payload.monthly_usd_cap;
+  const prior=state.settings.judge.saved_monthly_usd_cap,next=payload.monthly_usd_cap;
   if(prior>0&&(next===0||next>prior)){
    const title=t('월 상한 변경'),note=t('PC 전체 Jev 월 상한을 {0}에서 {1}(으)로 바꿀까요? 비용이 늘어날 수 있습니다.', '$'+prior,next===0?t('무제한'):'$'+next);
    if(!await askSetting($('judge-monthly-cap')||document.activeElement,{title,note})){saveMark(kind,'invalid');return;}
@@ -106,7 +106,7 @@ async function sendSettings() {
    const judge=result.judge||(kind==='judge'?(await get('/api/settings')).judge:null);
    if(judge&&snapshotCurrent){
     const current=!['judge-settings','judge-cap'].includes(kind)||sameSettings;
-    if(current){state.settings.judge={...judge,saved_monthly_usd_cap:judge.monthly_usd_cap};const draft=state.saveDrafts.get('judge-cap');if(draft&&draft!==payload)state.settings.judge.monthly_usd_cap=draft.monthly_usd_cap;}
+    if(current){state.settings.judge={...judge};applyJudgeDraft(state.settings.judge,payload);}
     if((!['judge-settings','judge-cap'].includes(kind)||sameForm)&&$('judge-state'))$('judge-state').innerHTML=V.judgeState(judge);
    }
    if(kind==='models'){
@@ -138,7 +138,7 @@ async function sendSettings() {
    const data=await get('/api/settings?profiles=1');
    finishDrag(true,true);
    clearTimeout(state.saveTimer);state.saveTimer=null;for(const key of state.saveQueue)if(key!=='gestures')state.saveQueue.delete(key);
-   data.savedModels=data.models;
+   data.savedModels=data.models;applySettingsDrafts(data);
    state.settings=data;
    if(state.models)data.models=state.models;
    if(screen==='settings')paintSettings(data,true);

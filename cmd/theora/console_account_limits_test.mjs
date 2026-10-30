@@ -57,9 +57,14 @@ $('judge-settings').querySelector('[data-action="judge-settings-save"]').click()
 edit(cap(),'');
 $('judge-settings').querySelector('[data-action="judge-settings-cancel"]').click();await flush();
 assert.equal(cap().value,'','method cancel erased an independent invalid money draft');
-run('settingsStatus=409');edit(cap(),'1');await save();
-assert.equal(cap().value,'1.5');assert.equal(run('state.saveDrafts.has("judge-cap")'),false);
-run('settingsStatus=200');
+run('settingsServer.revision="external-cap";settingsServer.judge.monthly_usd_cap=1');edit(cap(),'0.75');await save();
+assert.equal(run('settingsReplies.at(-1)'),409);assert.equal(cap().value,'1');assert.equal(run('state.saveDrafts.has("judge-cap")'),false);
+clearSent();edit(cap(),'4');const afterConflict=drain();await flush();
+assert.ok($('settings-confirm'),'an increase after conflict reload skipped cost confirmation');
+assert.match($('settings-confirm').textContent,/PC 전체.*\$1.*\$4/);assert.deepEqual(sent(),[]);
+confirm(false);await afterConflict;await flush();assert.deepEqual(sent(),[]);assert.equal(cap().value,'4');
+edit(cap(),'0.5');await save();assert.equal($('settings-confirm'),null);
+assert.equal(sent().at(-1).path,'/judge/cap');assert.equal(sent().at(-1).body.monthly_usd_cap,0.5);assert.equal(run('settingsReplies.at(-1)'),200);
 console.log('PASS monthly cap: finite decimal/zero, delayed save, cost confirmation/cancel, tab draft, late response, method isolation, revision chain and conflict reload');
 
 await move('/settings/execution');await flush();
