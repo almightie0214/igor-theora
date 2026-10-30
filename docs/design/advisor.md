@@ -262,3 +262,28 @@ brief — 이유: 일회 이관 코드를 남기지 않으면서 기존 질문·
 완료 Task는 당시 계약의 착륙 증거로 읽으며 정의·commit·검증을 바꾸지 않는다. 예산 보존 같은 중간 계약을 전체안보다 우선시하여 뒤의 제거 Goal을 막지 않는다. 후속이 실제 소비하는 계약만 deps로 둔다. 단순한 파일 겹침·등록 순서·문맥 묶음은 deps가 아니다. 원본 fresh-perspective/no-run-limits/drop-maestro/operator-brief는 닫힌 역사이며 활성 대체 Goal로 작업을 중복 등록하지 않는다.
 
 related_goals 지원 코드가 착륙하면 이 명시 목록 중 자기 자신을 뺀 id를 각 미완료 Goal의 관련 문맥으로 저장한다. 완료 Goal의 필드는 수정하지 않는다. 그 전에도 이 전체 책임표를 읽고 사양을 공동 대조한다.
+
+
+## 12. T-1383의 실행 재진입 수리 선행
+
+사용자의 T-1383 대응 요청에 따라 기존 결과와 round 보존 보장을 유지하며 소비 수리를 종료형 생산자 제거보다 먼저 제공한다. 원인은 저장 형식 읽기 준비와 실행 재진입 준비를 동일하게 본 가정이다. 이미 완료된 drop-question은 당시 기록대로 두고 정의·commit·통과 판정을 바꾸지 않는다.
+
+**question-entry — 저장 질문 답의 같은 round 재진입을 먼저 수리한다**
+
+읽기: advisor 설계 §0·§2·§11·§12, DESIGN §3·§4.2·§4.3·§4.7·§15.4와 IMPLEMENTER-BRIEF. 사용자의 최초 결과는 기존 질문과 답·실행 신원을 보존하며 종료형 질문 경로를 제거하는 것이다. 2026-10-30 사용자의 T-1383 대응 요청에 따라 완료 조건을 낮추지 않고 필요한 소비 수리를 먼저 제공한다.
+
+원인: 저장 질문/답을 읽는 준비와 정상 실행 재진입의 준비를 동일시했다. 현재 answer.go:answeredImplement/answeredNeedsInput은 raw needs_input의 implement 원천만 선택하고 restart_stages.go:storedMergeEntry는 marker가 있는 merge만 처리한다. 따라서 marker 없는 merge의 operator_answer+Ready 또는 그 뒤 implement 중단 이력이 정상 Ready/reset 진입에서 prepare로 떨어져 round 2가 1로 바뀔 수 있다. 같은 원천 선택·순서·대화 연결 원인을 정상 Ready와 reset, 첫 요청 전/후 반복 중단에서 함께 고친다. 보고된 고정 직전 판본 fixture의 실패와 실제 운영 실패는 구별한다.
+
+범위: 종료형 생산자·공개 API와 현재 writer를 유지한 채 기존 raw implement/merge 질문의 정상 답을 소비하는 최소 읽기·재진입 수리만 한다. 실제 원천 run/event, 같은 attempt/round, worktree와 본 요청 답의 한 번 전달을 유지한다. 질문 merge run을 구현 대화의 continued_from으로 쓰지 않고 실제 같은-round implement 사이 연결과 merge 질문 원천을 구별한다. 같은 원인의 진입 선택·순서 검사·요청 조립 경계를 함께 대조하고 기존 함수에 통합한다. 원천을 확인할 수 없는 일반 기록의 prepare 경로를 무조건 없애지 않는다. 새 이관/백필/marker/활성 비트/별도 호환 계층, run/event 재작성, round 숫자 덮어쓰기, 전달 전 delivered 표시는 금지한다. 운영 DB·자격·설정은 검사하거나 변경하지 않는다. 예산 제거·정책 변경과 종료형 질문 제거는 이 Task가 맡지 않는다. 기존 question-cutover worktree·후보·attempt·round를 건드리지 않고 독립 Task worktree에서 구현한다.
+
+완료: 기존 TestStoredQuestionReader·TestAnswerContinuation·TestRestart 계약 표를 확장한다. marker를 미리 심지 않은 raw implement/merge, 특히 round 2에 정상 writer로 commit된 operator_answer+Ready를 임시 DB에서 정상 Ready dispatch→실제 본 요청 저장→재Open/reset까지 실행한다. 첫 요청 전/후 중단과 반복 재시작에서 실제 source 신원·attempt·round·worktree·답 원문과 중복 없는 전달을 확인한다. 다른 Task/attempt/round 답과 잘못 연결하지 않고 user_stop·미선택·닫힘을 답으로 풀지 않으며 오류/rollback을 보존한다. 함수 하나만 직접 호출한 결과로 전체 dispatch를 대신하지 않는다. 기존 생산자/질문/답 경로와 일반 prepare도 계속 가동되어야 한다. 기존 cutover 후보 코드로 이전 소비자를 대신하거나 검사 단언을 삭제하지 않는다. 합성 cutpoint와 실제 후보 writer 산출물 검사는 구별한다. 이 Task의 새 소비 판본 검증과 question-cutover의 실제 후보 저장 산출물 복귀 검증은 서로 대체하지 않는다.
+
+switch_on_merge=true. 엔진 gate·독립 리뷰 PASS·병합·실제 실행 포함 뒤에만 question-cutover의 전환을 허용한다. 독립 리뷰에는 사용자 최초 결과와 위 원인·형제 경로를 함께 준다. 전체 검사는 gate가 한다. checks: []. 허용 경로와 touches는 등록 필드와 아래 설계 §12의 목록을 따른다. 필요한 범위 확장은 이유를 record_decision에 남긴다.
+
+allowed: core/engine/answer.go, core/engine/restart.go, core/engine/restart_order.go, core/engine/restart_stages.go, core/engine/restart_runs.go, core/engine/reset.go, core/engine/inherit.go, core/engine/task_input.go, core/engine/contract_answer_cache_test.go, core/engine/contract_restart_test.go, core/engine/contract_restart_stages_test.go, core/engine/contract_inherit_answer_test.go, core/engine/stored_question_test.go, core/engine/stored_question, docs/core/design/04-execution.md, docs/core/design/15-engine.md, docs/core/TESTS.md
+
+touches: core/engine/answer.go, core/engine/restart_stages.go, core/engine/contract_answer_cache_test.go, core/engine/stored_question_test.go, docs/core/design/04-execution.md, docs/core/design/15-engine.md, docs/core/TESTS.md
+
+deps: advisor/drop-question. checks: []. switch_on_merge: true.
+
+question-cutover의 현재 paused/answer_wait·attempt·round·worktree를 보존한다. 현행 goal update는 paused Task의 선행 추가를 허용하지 않으므로 이를 위해 Retry·원시 상태 쓰기를 하지 않는다. question-entry를 먼저 시작하고, 엔진 병합과 실제 실행 포함·지원 소비 판본 확인 뒤 정상 task tell로 대기를 해제한다. question-cutover의 등록 spec에도 이 선행 충족 조건을 기록하며 그 전 최종 제출을 허용하지 않는다. goal-review는 추가 Task를 기존 엔진 규칙으로 포함한다. 이 개정은 수리 통과나 운영 판본 교체 완료 주장이 아니다.
