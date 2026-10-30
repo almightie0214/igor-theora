@@ -49,7 +49,6 @@ type Git interface {
 	RemoteHead(context.Context, string, string) (string, error)
 	PrepareGoalDesign(context.Context, string) (string, error)
 	CommitGoalDesign(context.Context, string, string, string) (string, error)
-	CommitBudget(context.Context, string, []byte, string) (string, error)
 	RevertCommit(context.Context, string, string, string) (string, error)
 	BaseCheckCommit(context.Context, string, string, []string) (string, error)
 	LatestDesignHash(context.Context, string, string) (string, error)

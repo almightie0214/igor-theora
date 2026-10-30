@@ -237,10 +237,10 @@ func revertRange(t *testing.T, mode string) (*Repo, string, string, string) {
 
 func checkRevertTree(t *testing.T, r *Repo, commit, to string) {
 	ctx := context.Background()
-	if files, err := r.ChangedFiles(ctx, to, commit); err != nil || !reflect.DeepEqual(files, []string{"file"}) {
+	if files, err := r.ChangedFiles(ctx, to, commit); err != nil || !reflect.DeepEqual(files, []string{"file", "theora.budget.json"}) {
 		t.Fatal("inverse diff", files, err)
 	}
-	for name, want := range map[string]string{"file": "base\n", "sync": "main before landing\n", "theora.budget.json": "new budget\n", "docs/design/x.md": "new design\n", "docs/design/added.md": "new record\n"} {
+	for name, want := range map[string]string{"file": "base\n", "sync": "main before landing\n", "theora.budget.json": "old budget\n", "docs/design/x.md": "new design\n", "docs/design/added.md": "new record\n"} {
 		if got, err := r.FileAt(ctx, commit, name); err != nil || string(got) != want {
 			t.Fatalf("%s = %q, %v", name, got, err)
 		}
@@ -272,7 +272,7 @@ func checkRevertMainMerge(t *testing.T, r *Repo, dir, commit, later string) {
 	if files, err := r.MergeHead(ctx, clean, later); err != nil || len(files) != 0 {
 		t.Fatal("later main merge", files, err)
 	}
-	for name, want := range map[string]string{"file": "base\n", "later": "later main change\n", "theora.budget.json": "new budget\n"} {
+	for name, want := range map[string]string{"file": "base\n", "later": "later main change\n", "theora.budget.json": "old budget\n"} {
 		if got, err := os.ReadFile(filepath.Join(clean, name)); err != nil || string(got) != want {
 			t.Fatal(name, string(got), err)
 		}

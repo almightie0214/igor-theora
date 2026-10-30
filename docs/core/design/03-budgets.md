@@ -4,11 +4,11 @@
 
 저장소 줄 수·표 수·패키지 수의 규모 상한은 두지 않는다. prepare·후보 gate·병합 tree 검사는 규모를 측정해 실행을 막거나 새 `line_grant`를 생산하지 않는다. 코드 증가는 필요한 최소 구현과 소유권 규칙으로 검토하며, 구조 하드 상한과 gate·독립 검토는 유지한다.
 
-`theora.budget.json`은 저장된 승인 증가분을 게시하는 엔진 소유 파일이다. 일반 Task는 이 파일을 고치거나 상한 증액을 allowed·touches에 넣지 않는다. 사용자가 예산 체계 자체의 폐지를 명시적으로 요청한 Goal에 한해 설계자는 파일 삭제와 소비 경로 제거를 함께 설계할 수 있다. 삭제 순서는 Task마다 엔진이 가동되고 base 기준 gate·현재 제출 불변 점검·독립 검토를 지켜야 한다. 형식은 `core_lines`·`core_package_lines`·`cmd_theora_lines`·`core_packages`·`sqlite_tables` 다섯 키의 객체이며 모르는 키·중복 키·빠진 키·양의 정수가 아닌 값은 오류다. parser는 저장된 증가분의 게시에 사용하며 규모 강제에는 사용하지 않는다.
+`theora.budget.json`과 parser·DTO는 남아 있지만 규모 강제·승인 증가분 게시에는 사용하지 않는다. 형식은 `core_lines`·`core_package_lines`·`cmd_theora_lines`·`core_packages`·`sqlite_tables` 다섯 키의 객체이며 모르는 키·중복 키·빠진 키·양의 정수가 아닌 값은 parser 오류다. 이 파일의 변경은 다른 후보 파일과 같은 제출·capture·리뷰 경계를 따르며 별도 파일 불변 조건을 두지 않는다. 파일이 남아 있어도 병합은 그 값을 읽거나 증가분을 더하지 않는다.
 
 회고의 줄 수 관측은 `core/**`·`cmd/theora/**`의 production `.go`만 센다. `go/scanner`로 주석·공백을 제외하고 Go 토큰이 있는 물리 줄과 여러 줄 문자열이 덮는 줄을 센다. `_test.go`와 콘솔 HTML·JS·CSS는 제외한다. 구조 측정·판정·예외는 [코드 구조 정책](../../code-structure-policy.md)을 따른다.
 
-저장된 `line_grant` 증가분은 통합할 때 `Budget <goal>/<task>` commit으로 파일에 더한다. 이 게시는 후보나 병합 tree의 새 측정·자동 승인을 하지 않는다. 후보 gate에 임시 상한 파일이나 환경변수를 전달하지 않으며, 구현자·검토자 packet에 규모 예산 절을 붙이지 않는다. 파일 변경은 엔진의 게시 소유이므로 submit·capture의 파일 불변 검사는 유지한다.
+규모가 증가한 후보도 후보 gate·독립 리뷰를 거쳐 일반 병합한다. head가 이동하면 병합 최종 tree를 그 head의 gate로 검사하며, 저장된 grant는 게시할 tree를 바꾸지 않는다. 후보 gate에 임시 상한 파일이나 환경변수를 전달하지 않으며, 구현자·검토자 packet에 규모 예산 절을 붙이지 않는다.
 
 단계 계산과 단계 카드는 없다. 구조 검토는 retro가 packet의 현재 tree 줄 수·중복·리뷰로 판단한다(§12). 엔진은 구조 개선 Goal을 자동 등록하지 않는다.
 
@@ -50,7 +50,7 @@ Go 직접 의존은 §2.2의 허용 목록(네 모듈)의 부분집합이다. �
 
 - 패키지마다 테스트가 있고 외부 network 없이 돈다. provider 프로토콜은 `httptest.Server`와 고정 SSE fixture로 검사한다.
 - **계약 하나에 top-level 테스트 하나.** 계약은 한 문장으로 적을 수 있고 DESIGN 절 번호가 있는 외부 관찰 약속이다. 거부·충돌·사이클 같은 실패 입력도 계약이다. 오류 문구·필드 유무·내부 전이 순서·같은 경로의 다른 입력은 별도 계약이 아니라 한 테스트의 표 한 줄이다. 이름은 `Test<계약 이름>`이고 [TESTS.md](../TESTS.md)에 패키지별 `계약 이름 — 한 문장 — DESIGN §n`을 적는다. 목록에 없는 테스트는 보호 대상이 아니며 삭제는 범위 위반이 아니다. 목록의 계약을 검사하는 테스트의 삭제·개명은 Task가 명시적으로 요구할 때만 허용한다.
-- **세 층.** (1) 순수 로직(`core/config`·`core/graph`·저장된 승인 증가분 산술)은 표 테스트한다. 저장소 정책(`core/policy`)은 임시 디렉터리 fixture와 저장소 읽기를, store 질의는 임시 DB를 써 실제 입력 경계를 검사한다. (2) 엔진·명령 계약(`core/engine`·`cmd/theora`·`core/agent`)은 소비자 정의 인터페이스의 가짜 Git·실행기와 scripted fake provider를 쓰고 fixture가 tick을 직접 부른다. 동기화는 시작·스트림 진입/해제·취소·종료 신호의 channel 수신과 background job join만 쓴다. `time.Sleep`·주기적 폴링·벽시계의 ‘일어나면 안 됨’ 창은 두지 않는다. 신호가 오지 않는 실패는 `t.Deadline()`으로 만든 context 하나로 끊는다 (`go test` 기본 timeout 10분, `-timeout=0`은 deadline 없음). (3) 실제 실행은 아래 네 파일의 스모크만 허용한다. mock 프레임워크·codegen은 쓰지 않는다. `FailNow` 계열(`Fatal`·`Fatalf`·`FailNow`·`Skip`·`Skipf`·`SkipNow`)은 테스트 goroutine에서만 부른다. production에 넘기는 대역(interface 구현·callback·hook·transport·provider 스크립트)은 직접이든 같은 패키지 함수 경유든 이 계열을 부르지 않는다. 확인 실패는 `t.Errorf`로 기록하고 오류(오류 반환이 없으면 그 경계의 실패 값)를 돌려주며, 테스트가 기다리는 신호는 실패에도 보낸다. 다른 goroutine의 `FailNow`는 그 goroutine만 끝내 완료·신호를 기다리는 테스트가 deadline까지 멈추고 메시지를 잃기 때문이다. 공용 진입점이 스크립트를 별도 goroutine에서 실행하고 첫머리 defer로 응답·오류를 보내며, 반환 없이 끝난 경우 고정 오류 `script ended without result`로 바꾸면 신호를 보내지 않는 스크립트에 한해 이 규칙을 대신한다. `core/engine`의 provider 스크립트는 모두 `testProvider.Complete`의 이 경계를 거친다.
+- **세 층.** (1) 순수 로직(`core/config`·`core/graph`)은 표 테스트한다. 저장소 정책(`core/policy`)은 임시 디렉터리 fixture와 저장소 읽기를, store 질의는 임시 DB를 써 실제 입력 경계를 검사한다. (2) 엔진·명령 계약(`core/engine`·`cmd/theora`·`core/agent`)은 소비자 정의 인터페이스의 가짜 Git·실행기와 scripted fake provider를 쓰고 fixture가 tick을 직접 부른다. 동기화는 시작·스트림 진입/해제·취소·종료 신호의 channel 수신과 background job join만 쓴다. `time.Sleep`·주기적 폴링·벽시계의 ‘일어나면 안 됨’ 창은 두지 않는다. 신호가 오지 않는 실패는 `t.Deadline()`으로 만든 context 하나로 끊는다 (`go test` 기본 timeout 10분, `-timeout=0`은 deadline 없음). (3) 실제 실행은 아래 네 파일의 스모크만 허용한다. mock 프레임워크·codegen은 쓰지 않는다. `FailNow` 계열(`Fatal`·`Fatalf`·`FailNow`·`Skip`·`Skipf`·`SkipNow`)은 테스트 goroutine에서만 부른다. production에 넘기는 대역(interface 구현·callback·hook·transport·provider 스크립트)은 직접이든 같은 패키지 함수 경유든 이 계열을 부르지 않는다. 확인 실패는 `t.Errorf`로 기록하고 오류(오류 반환이 없으면 그 경계의 실패 값)를 돌려주며, 테스트가 기다리는 신호는 실패에도 보낸다. 다른 goroutine의 `FailNow`는 그 goroutine만 끝내 완료·신호를 기다리는 테스트가 deadline까지 멈추고 메시지를 잃기 때문이다. 공용 진입점이 스크립트를 별도 goroutine에서 실행하고 첫머리 defer로 응답·오류를 보내며, 반환 없이 끝난 경우 고정 오류 `script ended without result`로 바꾸면 신호를 보내지 않는 스크립트에 한해 이 규칙을 대신한다. `core/engine`의 provider 스크립트는 모두 `testProvider.Complete`의 이 경계를 거친다.
 
 `core/**`·`cmd/**`의 `_test.go`에서 `os/exec` import를 허용하는 파일과 목적은 다음뿐이다.
 
@@ -95,7 +95,7 @@ Task spec의 변경 허용 경로는 계획한 변경의 목록이다. 구현 �
 
 후보 gate는 gate 파일 명령 전에 각 2a `check`를 `[base]`와 `[candidate]`에서 실행한다(§6.1). base tree는 후보의 모든 2a production 파일만 attempt base 내용으로 바꾸며 회귀 테스트는 후보 내용을 유지한다. 2a 테스트 항목은 같은 디렉터리의 2a production 항목과 짝이어야 한다. `[candidate]` exit≠0과 `[base]` exit 0(`regression check passes without fix`)은 gate 실패다. `[base]` exit≠0은 종류를 판정하지 않고 argv·exit·발췌를 기록한다. reviewer는 이 원문에서 실패한 테스트 이름과 실패 지점이 지적된 회귀인지, 로딩·빌드 오류가 아닌지 확인하고 잘렸으면 `read_output`으로 읽는다. 실행기의 실패 표식만으로 단언 실패를 확정할 수 없으므로 이 내용 판정은 reviewer가 한다. gate 정의가 없으면 검사 쌍도 실행하지 않으며 미실행을 통과 증거로 쓰지 않는다.
 
-제출 전 점검은 implementer run에 항상 연결한다. `SubmitTree`의 실제 변경 파일을 `submit_files` note로 남긴다. allowed 밖 또는 adjacent 근거 누락만으로 제출을 거절하지 않으며, reviewer packet은 범위 밖 파일과 adjacent 대조를 제공한다(§7.7). 구현자가 주장한 변경 목록이나 touches로 실제 tree를 대신하지 않는다. Git 오류와 예산 파일 불변 위반은 제출을 막는다. reviewer는 실제 candidate와 결정 기록으로 변경의 목적 및 근거를 독립 판정한다. 제출 tree 생성은 §9를 따른다.
+제출 전 점검은 implementer run에 항상 연결한다. `SubmitTree`의 실제 변경 파일을 `submit_files` note로 남긴다. allowed 밖 또는 adjacent 근거 누락만으로 제출을 거절하지 않으며, reviewer packet은 범위 밖 파일과 adjacent 대조를 제공한다(§7.7). 구현자가 주장한 변경 목록이나 touches로 실제 tree를 대신하지 않는다. Git 조회·제출 tree 생성 오류는 제출을 막는다. reviewer는 실제 candidate와 결정 기록으로 변경의 목적 및 근거를 독립 판정한다. 제출 tree 생성은 §9를 따른다.
 
 5. **정본.** 규칙 안의 사례를 설계 파일에 따로 쌓지 않는다. 규칙 밖 승인만 해당 Goal 설계에 적고 등록본 `goal update`의 `design`에도 반영한다. 엔진 발행과 Goal review 시작 뒤 design 변경 금지는 §4를 따른다. Goal·Task 안의 필요한 경로 확장은 `record_decision`의 경로와 이유로 기록하고 독립 검토에서 판정한다. 사전 경로 승인이나 allowed·touches 자동 확대를 요구하지 않으며 Goal 설계 파일의 경로 목록은 등록 때의 계획으로 둔다 (§12.4).
 
@@ -106,4 +106,4 @@ Task spec의 변경 허용 경로는 계획한 변경의 목록이다. 구현 �
 - **승인.** run마다 멈춘 지점이 다르고 salvage가 자라며 gate·리뷰 단계가 앞으로 갔고 남은 일이 구체적이면 승인한다. 필수 `reason`에 근거와 다음 run의 집중 대상을 쓴다.
 - **거부.** 같은 파일 수정·되돌림, 같은 실패·tool 호출 반복, salvage 정체이면 승인하지 않는다. 다른 접근이 있으면 `retry`의 `reason`에 다음 attempt가 바꿀 접근을 쓴다. Task가 너무 크면 남은 요구·테스트·실제 deps를 담아 분할하고, 설계 문제면 선택과 근거를 적어 `escalate`한다. 분할 조작은 §12를 따른다.
 - **판단 구간.** 승인 횟수 제한은 없다. 매번 앞선 grant 이후의 진척만 보고 첫 승인에는 현재 attempt 시작 이후를 본다. 앞선 승인 근거를 반복해 정체를 가리지 않는다. 엔진의 자동 Maestro run 상한은 별개다.
-- **범위.** 다른 역할의 저장된 한도 실패·실제 context 초과(`Budget: "context"`)는 이 승인 대상이 아니다. 저장된 코드 규모 승인 증가분의 게시(§3.1)와도 구분한다.
+- **범위.** 다른 역할의 저장된 한도 실패·실제 context 초과(`Budget: "context"`)는 이 승인 대상이 아니다. 저장된 코드 규모 승인 기록과도 구분하며, 그 기록은 게시 tree를 바꾸지 않는다(§3.1).

@@ -86,9 +86,6 @@ func (e *Engine) mergedGate(ctx context.Context, a *attemptState, tree, head, co
 }
 
 func setMergedNext(a *attemptState, head, commit string, run int64, output string) {
-	if a.budgetCodeCommit != "" {
-		commit = a.budgetCodeCommit
-	}
 	next := &mergedNext{Base: head, Candidate: commit, GateRun: run}
 	a.result.(*mergeResult).Continue = next
 	a.mergedTree = &mergedTree{Next: *next, PreviousBase: a.base, PreviousCandidate: a.candidate, Output: output, Round: a.round}

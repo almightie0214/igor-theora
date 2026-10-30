@@ -97,7 +97,7 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 
 | tool | 역할 | 인자와 종료 조건 |
 | --- | --- | --- |
-| `submit` | implementer | `summary`(필수, 첫 줄 72자 이하), `tests_run`(문자열 배열), `dispositions?`(fixed는 cause 필수), `notes?`, `adjacent?`. 구조·예산 파일 불변·제출 tree 점검과 해당할 때 원인 판정의 안내 처리를 거쳐야 성공 종료한다. |
+| `submit` | implementer | `summary`(필수, 첫 줄 72자 이하), `tests_run`(문자열 배열), `dispositions?`(fixed는 cause 필수), `notes?`, `adjacent?`. 구조·제출 tree 점검과 해당할 때 원인 판정의 안내 처리를 거쳐야 성공 종료한다. |
 | `wait_answer` | WaitAnswer callback을 가진 부모 implementer | 빈 객체. 검토자·lane 합류 뒤 입력을 기다리고, 사람 답만 남은 대기의 기한이 지나면 정상 답 대기 반환으로 자리를 내준다. 준비 입력 비트가 0이면 제공하지 않는다. |
 | `record_decision` | implementer·lane | `situation`, `choice`, `reason`은 공백이 아니어야 하며 `paths?`는 worktree 상대 경로다. 선택 `source_decision`·`source_input`은 선행 0 없는 양의 int64 범위 십진 문자열이며 입력 참조는 D 참조와 함께만 받는다. 명시 빈 문자열·null·숫자형·음수·범위 초과는 비종료 인자 오류이고 생략은 기존 호출이다. 원시 참조 키의 검증은 JSON 디코더와 같은 Unicode simple folding을 사용하여 디코더가 소비할 동등 이름이 값 검증을 우회하지 못하게 한다. source_decision은 같은 Task의 실제 D이고 source_input은 그 D의 판정 지시·명시 연결 질문의 검토자 answer·사람 답 중 정상 생산되어 전달된 입력이다. 원천 없는 입력·일반 tell의 관계를 추측하지 않는다. 엔진은 문자열을 검증·변환하고 작성 run과 호출 ID를 붙여 기록하고 파일 게시 후 D 번호를 돌려준다. 활성 입력에서는 같은 확정 seq로 검토자 요청을 연결하고 연결 실패를 성공으로 답하지 않는다. 비종료이며 사용자 소유 결정의 승인을 대신하지 않는다. |
 | `ask_reviewer` | 활성 입력의 부모 implementer | `question`(공백 아닌 2,000자 이하), `context?`, 선택 `source_decision`(record_decision과 같은 십진 문자열 규칙). ReviewQuestion·Spec.AskReviewer를 사용한다. 질문과 같은 Task의 실제 D 참조를 기록하고 검토자 요청 id를 즉시 반환하며 다른 작업을 계속한다. lane·callback 없는 실행에는 제공하지 않는다. |
@@ -133,7 +133,7 @@ Task·Goal·설계 리뷰는 같은 `submit_review` 스키마와 검증을 쓴�
 
 활성 Task 입력이 있는 구현자의 submit은 lane 합류 뒤 미전달 입력을 다시 조회한다. 남아 있으면 비종료 안내를 반환하고 응답의 나머지 호출을 버리며 다음 본 요청에서 전달한다. 미답 사람 질문이 남으면 wait_answer와 같은 기한·정리·정상 반환 경계를 거치며 답을 받기 전에 제출하지 않는다. 이 조회 뒤 수용한 submit 이후의 입력은 다음 구현까지 남긴다. 입력 조회 실패는 internal_error이며, 입력을 받은 것으로 꾸미거나 제출을 수용하지 않는다.
 
-submit은 합류 뒤 decode → 구조·명령 권한 검증 → CheckSubmit → implementer `Spec.SubmitNotice(ctx, submit)` 순서다. hook은 submit을 처리하는 loop context를 받고, 엔진의 submitNotice는 제출 tree와 예산 불변을 확인한 뒤 checkCause를 실행한다. 원인 판정 안내이면 제출 결과를 확정하지 않고 tool_result로 안내한 뒤 남은 호출을 버린다. 일반 hook 오류는 제출 거절이지만 context 오류는 loop 오류로 전파해 부모 context 종료의 interrupted 분류를 유지한다. 안내 저장 실패도 성공으로 처리하지 않는다. 제출 tree 기록은 §3.5, 원인 판정·그 안내의 중복 억제는 §4.3-2를 따른다.
+submit은 합류 뒤 decode → 구조·명령 권한 검증 → CheckSubmit → implementer `Spec.SubmitNotice(ctx, submit)` 순서다. hook은 submit을 처리하는 loop context를 받고, 엔진의 submitNotice는 제출 tree를 확인한 뒤 checkCause를 실행한다. 원인 판정 안내이면 제출 결과를 확정하지 않고 tool_result로 안내한 뒤 남은 호출을 버린다. 일반 hook 오류는 제출 거절이지만 context 오류는 loop 오류로 전파해 부모 context 종료의 interrupted 분류를 유지한다. 안내 저장 실패도 성공으로 처리하지 않는다. 제출 tree 기록은 §3.5, 원인 판정·그 안내의 중복 억제는 §4.3-2를 따른다.
 
 #### 대화 도구
 

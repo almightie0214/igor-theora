@@ -73,7 +73,7 @@ fetch한 main의 최근 설계 hash가 등록 hash와 같아진 뒤 `design_publ
 
 설계를 비우면 파일은 건드리지 않고 `design_published`만 비운다. 발행 실패는 WARN과 함께 그 Goal만 보류하고 Goal별 예약 하나로 1분 뒤 다시 시도한다. 설계 발행은 Task 질문을 만들지 않는다. 잠금이 사용 중이면 미루며, merge 잠금 해제 뒤 wake로 다시 판정한다. Maestro의 두 진입점도 사용자 checkout 대신 `goalHead`를 snapshot한다. issue는 진행의 전제조건이 아니다 (§19).
 
-prepare는 history를 읽고 §4.7의 worktree 이어받기를 먼저 판정한다. 내부 `reverts`가 있는 Task의 새 worktree만 대상 Task의 성공 게시 범위 H..N을 읽어 base=N, branch head=R로 만든다. R은 H의 tree에서 `theora.budget.json`·`docs/design/`를 N 판본으로 유지하고 부모를 N으로 둔 `Revert <goal>/<task>` commit이다 (§9.3). 범위가 없거나 저장된 `merged_commit`과 맞지 않으면 prepare가 실패한다. 역방향 변경을 모델이 다시 쓰거나 엔진만 아는 미커밋 상태로 남기지 않기 위해서다. 이어받기·재기동은 R을 보통 commit처럼 유지하며 다시 만들지 않는다. 무변경 submit도 capture가 R을 candidate로 채택하고 현재 main을 capture sync하므로 이후의 병합·충돌 round·gate·리뷰·게시는 일반 Task 경로를 그대로 쓴다.
+prepare는 history를 읽고 §4.7의 worktree 이어받기를 먼저 판정한다. 내부 `reverts`가 있는 Task의 새 worktree만 대상 Task의 성공 게시 범위 H..N을 읽어 base=N, branch head=R로 만든다. R은 H의 tree에서 `docs/design/`를 N 판본으로 유지하고 부모를 N으로 둔 `Revert <goal>/<task>` commit이다 (§9.3). 범위가 없거나 저장된 `merged_commit`과 맞지 않으면 prepare가 실패한다. 역방향 변경을 모델이 다시 쓰거나 엔진만 아는 미커밋 상태로 남기지 않기 위해서다. 이어받기·재기동은 R을 보통 commit처럼 유지하며 다시 만들지 않는다. 무변경 submit도 capture가 R을 candidate로 채택하고 현재 main을 capture sync하므로 이후의 병합·충돌 round·gate·리뷰·게시는 일반 Task 경로를 그대로 쓴다.
 
 새로 만들 때 경로는 `<project>/.theora/worktrees/<goal>--<task>--a<attempt>`, 브랜치는 `theora/<goal>/<task>/a<attempt>`다. packet과 관련 입력을 채운다 (§7). prepare는 규모 상한 파일을 읽거나 파싱하지 않으며 줄 수·표 수·패키지 수로 작업 시작을 막지 않는다.
 
@@ -89,7 +89,7 @@ implementer는 `delegate`로 같은 worktree의 독립 paths를 lane 1~4개에 �
 
 구현 반환 뒤, 부모 submit에서 lane 합류 뒤 `SubmitTree` 이전, capture의 add 이전에 기록한 기대 상태와 실제 상태를 대조한다. lane은 부모와 worktree를 공유하므로 합류 뒤 검사가 최종 제출 경계다. 불일치나 조회 실패는 정상으로 취급하지 않으며 기대값·실제값·경로·원인을 run에 남겨 기존 `internal_error` attempt 실패로 처리한다. 한 번 이상으로 판정한 구현 run은 실제 상태가 다시 일치하거나 조회가 성공해도 재제출·capture할 수 없다. 이때 `task_git_changed` note로 이상 tree를 표시하고 파일·실제 index·HEAD·공유 ref를 자동 원복하지 않는다 (§4.7·§9.3).
 
-submit은 lane 합류와 구조 검증·예산 파일 불변 점검, 실제 제출 tree 확인을 거친 뒤 원인 판정을 한다. allowed 밖 변경이나 adjacent 누락만으로 제출을 막지 않는다. 현재 round 메시지에 리뷰 또는 Goal review findings가 있고 dispositions에 `fixed`가 하나 이상이며, 이 attempt의 implement events에 첫 줄이 `cause check notice: round <n>`인 submit tool_result가 아직 없을 때만 판정한다. lane submit·`rejected`뿐인 submit·gate-only·충돌 round는 판정하지 않는다. 판정은 round를 소비하지 않으므로 마지막 보통 round에도 실행한다.
+submit은 lane 합류와 구조 검증, 실제 제출 tree 확인을 거친 뒤 원인 판정을 한다. allowed 밖 변경이나 adjacent 누락만으로 제출을 막지 않는다. 현재 round 메시지에 리뷰 또는 Goal review findings가 있고 dispositions에 `fixed`가 하나 이상이며, 이 attempt의 implement events에 첫 줄이 `cause check notice: round <n>`인 submit tool_result가 아직 없을 때만 판정한다. lane submit·`rejected`뿐인 submit·gate-only·충돌 round는 판정하지 않는다. 판정은 round를 소비하지 않으므로 마지막 보통 round에도 실행한다.
 
 원인 판정은 `theora-lanes/lanes`의 stage `review` 자식 run으로 부모 implement의 `parent_run`·attempt·round·worktree를 기록하고 동기 실행한다. 모델·fallback은 같은 attempt의 reviewer 선택을 쓰며(비교이면 메타의 reviewer), 읽기 도구 권한은 실행 설정을 쓰고 run 수명은 §7.6을 따르되 역할은 `cause`이며 일반 reviewer 계약은 붙이지 않는다 (§12.3-1). 제출 확인의 `SubmitTree`를 candidate로, 직전 candidate(없으면 attempt base)를 base로 삼고 추가 DiffBases는 두지 않는다. implementer는 submit 호출 안에서 기다리고 lane은 이미 합류했으므로 판정 중 worktree를 쓰는 주체가 없다. run id·events·ReadOutput·TempDir·logger는 자식의 것이며 캐시 키는 `<goal>/<task>/a<n>/cause`다. provider 관측은 자식 run의 review stage로 남겨 reviewer 인증 정지·backoff가 적용되게 한다. 판정 spec은 Prior·RoundMessage·submit/lane hook을 비우며 attempt의 packet·priorTarget·reviewPrior를 바꾸지 않는다.
 
@@ -157,7 +157,7 @@ upstream을 fetch하고 remote-tracking `<remote>/<project.branch>`를 이번 �
 
 head가 base와 같고 `mergedGateDue`가 아니면 이미 후보 gate가 검사한 tree이므로 후보를 그대로 쓴다. 그 밖에는 detached integration worktree(`<project>/.theora/worktrees/integration`)에서 H에 candidate를 병합한다. 충돌이면 abort 전에 파일 목록을 읽고 abort한 뒤 §4.8의 충돌 round로 간다.
 
-깨끗한 병합은 그 tree에서 gate를 다시 돌리고 review는 다시 하지 않는다. gate 정의는 H에서 읽는다. H에 gate 파일이 없으면 별도 gate·재실행 run 없이 merge result에 `gate: "absent"`를 남긴다. 이 표식은 fast-forward·게시 재확인·무변경 완료 경로에도 적용한다. 정의가 있으면 merge run을 연 채 integration 경로를 가진 별도 gate run을 기록한다. 무관한 패키지 실패의 1회 재실행, 병합 tree fix round, 저장된 승인 증가분 게시와 `mergedGateDue`는 §4.8을 따른다.
+깨끗한 병합은 그 tree에서 gate를 다시 돌리고 review는 다시 하지 않는다. gate 정의는 H에서 읽는다. H에 gate 파일이 없으면 별도 gate·재실행 run 없이 merge result에 `gate: "absent"`를 남긴다. 이 표식은 fast-forward·게시 재확인·무변경 완료 경로에도 적용한다. 정의가 있으면 merge run을 연 채 integration 경로를 가진 별도 gate run을 기록한다. 무관한 패키지 실패의 1회 재실행, 병합 tree fix round와 `mergedGateDue`는 §4.8을 따른다. 게시할 N은 검증한 후보 또는 병합 commit이며 예산 전용 commit을 더하지 않는다.
 
 ##### 4.3-6-3 게시와 결과 저장
 
@@ -325,7 +325,7 @@ gate·review·병합 tree 실패가 여는 보통 round는 `max_fix_rounds`에 �
 2. 전체 출력에 `[build failed]`·`[setup failed]`가 없고, `FAIL<TAB>` 줄이 하나 이상이며 모두 `FAIL<TAB><import path><TAB><시간>` 형식이다. 단독 FAIL·테스트 개별 FAIL은 이 판정에 쓰지 않는다.
 3. 병합 tree의 go.mod module로 모든 실패 패키지를 저장소 상대 디렉터리로 바꿀 수 있고 어느 디렉터리도 후보 diff의 파일을 담지 않는다. 하위 디렉터리까지 포함한다. 루트 패키지는 루트 파일 변경이 있으면 제외한다. go.mod·go.sum·theora.gate.json 변경도 재실행을 막는다.
 
-재실행 전 `merged_gate_rerun{gate_run,packages}` note를 남긴다. 재실행도 실패하거나 대상이 아니면, 보통 round 상한 미만에서는 merge를 `merged_gate_failed`와 `continue{base:H,candidate:M,gate_run}`으로 닫고 같은 attempt·대화의 round+1 implement로 간다. Task는 running 그대로다. 첫 요청 전에 worktree를 M으로 ff-only 이동하며 이미 M 위에 있으면 유지한다. 판정 불가능한 HEAD는 internal_error다. Budget commit이 있으면 그것을 뺀 코드 병합 commit M을 넘긴다. 상한이면 attempt를 소모한다.
+재실행 전 `merged_gate_rerun{gate_run,packages}` note를 남긴다. 재실행도 실패하거나 대상이 아니면, 보통 round 상한 미만에서는 merge를 `merged_gate_failed`와 `continue{base:H,candidate:M,gate_run}`으로 닫고 같은 attempt·대화의 round+1 implement로 간다. Task는 running 그대로다. 첫 요청 전에 worktree를 M으로 ff-only 이동하며 이미 M 위에 있으면 유지한다. 판정 불가능한 HEAD는 internal_error다. M은 실패한 gate가 검사한 병합 commit 그대로다. 상한이면 attempt를 소모한다.
 
 그 round에서 변경이 있거나 충돌 commit을 채택했다면 capture sync → 후보 gate → review → merge다. 무변경으로 M을 유지하고 충돌 commit을 채택하지 않았으며 원래 후보 C와 현재 `checks_key`에 맞는 성공 후보 gate 기록과 현재 manifest digest에 일치하는 리뷰 PASS가 남아 있으면 후보 gate·review를 생략하고 merge로 간다. capture result에 `skipped: "gate_review_unchanged_after_merged_gate"`를 기록한다. `mergedGateDue`를 유지하므로 H가 그대로여도 merge는 병합 tree gate를 다시 실행한다. 통과 기록이 없으면 후보 gate·review를 생략하지 않는다. 이 무변경 M의 capture sync는 통과 기록과 무관하게 merge에 맡긴다. continue 없이 중단된 merge는 이 지름길이 아니라 §4.3-6부터 다시 판정한다.
 
@@ -345,11 +345,11 @@ gate·review·병합 tree 실패가 여는 보통 round는 `max_fix_rounds`에 �
 
 후보 gate·병합 tree 검사는 규모 상한으로 멈추거나 새 자동 `line_grant`를 생산하지 않는다. 줄 수 관측은 회고 입력으로만 사용한다(§12.8). 구조 하드 상한·실제 gate 실패와 충돌 처리는 그대로 적용한다.
 
-저장된 `line_budget` blocked·grant와 해당 attempt·round는 기존 전이와 재진입으로 읽는다. candidate 대기는 gate부터, merged 대기는 현재 main에서 integration을 다시 만드는 merge부터 잇되, 규모를 다시 강제하지 않는다. 게시 증가분은 마지막 retry 뒤 저장된 모든 `line_grant.over`의 키별 합이다.
+저장된 `line_budget` blocked·grant와 해당 attempt·round는 기존 전이와 재진입으로 읽는다. candidate 대기는 gate부터, merged 대기는 현재 main에서 integration을 다시 만드는 merge부터 잇되, 규모를 다시 강제하지 않는다. 저장된 `line_grant`는 이력으로 유지하며 병합할 tree나 commit을 바꾸지 않는다.
 
-병합할 때 엔진이 저장된 증가분을 main 파일에 더한 `Budget <goal>/<task>` commit을 얹어 게시한다. 새 병합 측정·자동 승인은 하지 않으며 candidate gate에도 상한 파일을 넘기지 않는다. Task 자신이 `theora.budget.json`을 바꾸면 allowed에 있어도 submit·capture 모두 범위 위반이다. 따라서 병합 tree fix round로 넘기는 후보에는 Budget commit을 넣지 않는다.
+병합은 검증한 후보 또는 최종 병합 commit을 그대로 게시한다. 후보의 파일 변경은 일반 제출·capture·독립 리뷰 경계를 따르며 예산 파일을 별도로 보호하지 않는다. candidate gate에도 상한 파일을 넘기지 않는다.
 
-구현 위치: `core/engine/round_stages.go`, `merge_continue.go`, `merge_gate.go`, `conflict.go`·`conflict_entry.go`·`conflict_markers.go`, `capture_sync.go`, `line_budget.go`·`line_merge.go`, `core/store/line_budget.go`.
+구현 위치: `core/engine/round_stages.go`, `merge_continue.go`, `merge_gate.go`, `conflict.go`·`conflict_entry.go`·`conflict_markers.go`, `capture_sync.go`, `line_budget.go`, `core/store/line_budget.go`.
 
 ### 4.9 Goal 사이 의존과 Goal review
 

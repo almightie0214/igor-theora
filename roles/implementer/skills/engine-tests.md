@@ -10,7 +10,7 @@ Read DESIGN §3.3 (`docs/core/design/03-budgets.md`) and §14.1 (`docs/core/desi
 - Use `newFixture(t, tasks, edges)` by default; `newIssueFixture` also injects the recording fake through `Deps.Git`, with a real temporary store, in-process `scriptGate`, scripted provider, and `testClock`. Keep lifecycle assertions on this boundary rather than replacing them with store-only assertions.
 - 엔진의 성공·충돌·거부·오류 전달과 상태 조율은 주입 Git으로만 검사한다. 실제 객체·checkout 변환·symlink·GC·프로세스 의미는 `core/gitops/smoke_test.go`의 기존 소유 계약이 한 번 검사한다. 엔진 테스트에 실제 Git 어댑터·저장소 생성·프로세스 실행을 넣거나 가짜/실제 이중 실행을 하지 않는다.
 - Use the accessors in `core/engine/fixture_git_test.go`: `f.commit(map[string]string{...})`, `f.head()`, `f.branchHead(branch)`, and `f.fileAt(commit, path)`. `f.calls(method)` inspects recorded calls. `f.moveMain(next)` moves and fetches the fixture's remote main; a local commit alone is not a remote advance.
-- `fakeGit.Local` is not a general Git interpreter. It accepts `checkout --detach <commit>`, `rev-parse --verify MERGE_HEAD`, and the budget-file diff used by capture. Read the actual implementation before relying on another operation; unsupported calls fail.
+- `fakeGit.Local`은 일반 Git 해석기가 아니다. `checkout --detach <commit>`와 `rev-parse --verify MERGE_HEAD`처럼 엔진이 소비하는 호출만 지원한다. 다른 연산을 쓰기 전에 실제 구현을 읽고, 지원하지 않는 호출은 실패시킨다.
 
 ## 가짜는 엔진 소비 계약에 필요한 만큼만
 
