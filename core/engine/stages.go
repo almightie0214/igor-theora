@@ -223,9 +223,6 @@ func (e *Engine) continuationNote(ctx context.Context, a *attemptState, id int64
 
 func (e *Engine) captureCandidate(ctx context.Context, a *attemptState) (err error) {
 	defer func() {
-		if err == nil {
-			err = e.checkBudgetCandidate(ctx, a)
-		}
 		if err == nil && a.gitExpected != nil {
 			a.gitExpected = &taskGitState{Path: a.worktree, Branch: a.branch, Head: a.candidate}
 		}

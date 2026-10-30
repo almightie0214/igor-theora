@@ -63,7 +63,6 @@ type attemptState struct {
 	headChecks                                []headSyncCheck
 	captureSync                               *captureSyncNote
 	packetBase                                string
-	budgetCodeCommit                          string
 	judgeInput                                *judgeInput
 	lessons                                   string
 	lanes                                     []*laneState

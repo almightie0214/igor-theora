@@ -132,7 +132,6 @@ func TestCandidateCapture(t *testing.T) {
 	t.Run("CaptureCommitsOnlyTrackedChanges", checkCaptureCommitsOnlyTrackedChanges)
 	t.Run("SalvageIncludesUntrackedAndLeavesIndexUntouched", checkSalvageIncludesUntrackedAndLeavesIndexUntouched)
 	t.Run("SubmitTreeObservation", checkSubmitTreeObservation)
-	t.Run("BudgetCommit", checkBudgetCommit)
 }
 
 func TestMergeHead(t *testing.T) {

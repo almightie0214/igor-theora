@@ -83,39 +83,6 @@ func approveLines(t *testing.T, f *fixture, id, by string) {
 	}
 }
 
-func lineMain(t *testing.T, f *fixture) LineBudget {
-	var cap LineBudget
-	if err := json.Unmarshal([]byte(f.fileAt(f.publishedHead(), "theora.budget.json")), &cap); err != nil {
-		t.Fatal(err)
-	}
-	return cap
-}
-
-func caseCandidateBudgetFileOutOfScope(t *testing.T) {
-	t.Parallel()
-	f, _ := newLineFixture(t, []graph.Task{{ID: "t1", Allowed: []string{"theora.budget.json"}}})
-	_, a := seedTaskImplementRun(t, f, "t1")
-	if err := os.WriteFile(filepath.Join(a.worktree, "theora.budget.json"), []byte("{}"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	spec := f.e.agentSpec(f.ctx, a, "implementer")
-	if spec.CheckSubmit() == nil {
-		t.Fatal("submit allowed global budget change")
-	}
-	a.submit = &agent.Submit{Summary: "invalid", TestsRun: []string{}}
-	if err := f.e.recordTaskGit(f.ctx, a); err != nil {
-		t.Fatal(err)
-	}
-	tree, _, err := f.git.SubmitTree(f.ctx, a.worktree, a.base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.gitSubmitTree = tree
-	if err := f.e.captureCandidate(f.ctx, a); failure(err) != graph.ToolDenied {
-		t.Fatalf("capture accepted %v", err)
-	}
-}
-
 func newLineFixture(t *testing.T, tasks []graph.Task) (*fixture, *lineGate) {
 	return setLineFixture(t, newFixture(t, tasks, nil))
 }

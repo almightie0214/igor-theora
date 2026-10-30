@@ -69,7 +69,7 @@ limits의 max_parallel_tasks·max_attempts·max_fix_rounds·no_progress_window�
 
 캐시 유지는 하네스의 고정 규칙이므로 켜기·끄기 설정은 없다. `cache.keep_alive`·`cache.claude_ttl`은 모르는 키로 버린다. `SaveChatMinutes(path, minutes)`는 1–60 정수 분을 받아 `SaveLimits`와 같은 쓰기 잠금·게시할 판본 검증·임시 파일·rename으로 `cache.chat_minutes`만 바꾸고 다른 아는 키 원문을 보존하며 잘못된 값은 파일을 바꾸지 않고 거부한다. Claude 요청 TTL은 늘 `5m`이며 캐시 유지 시작 조건은 마지막 응답의 TTL이다(§7.2·§4.3-2).
 
-`limits.shared_paths`는 병렬 판정에서 제외하는 상대 경로 접두 목록(기본 docs/, 최대 50개)이다. 절대 경로·상위 이동은 거부하며 빈 배열은 공유 접두 없음이다. 변경은 다음 admission에 적용한다. `theora.budget.json`은 Task 범위와 관계없이 엔진만 바꾸며 이 목록에 넣어 사용자 설정으로 권한을 얻는 파일이 아니다. 병렬 판정은 [§4](04-execution.md), 예산은 [§3](03-budgets.md)을 따른다.
+`limits.shared_paths`는 병렬 판정에서 제외하는 상대 경로 접두 목록(기본 docs/, 최대 50개)이다. 절대 경로·상위 이동은 거부하며 빈 배열은 공유 접두 없음이다. 변경은 다음 admission에 적용한다. 이 목록은 병렬 배제만 바꾸며 파일 쓰기 권한이나 제출·리뷰 범위를 늘리지 않는다. 병렬 판정은 [§4](04-execution.md)를 따른다.
 
 `tools.run_idle_timeout`은 구현 명령의 무출력 한도이며 기본은 30분이다. 이전 `tools.run_allow`·`tools.run_timeout`은 모르는 키로 경고 후 버리고 설정 저장에서 제거한다. 착륙 확인의 별도 명령 목록과 비서 명령의 내부 총시간은 유지한다. 직접 명령 정책은 sandbox가 아니며 도구 경계는 §7.3·[§13](13-security.md)을 따른다.
 

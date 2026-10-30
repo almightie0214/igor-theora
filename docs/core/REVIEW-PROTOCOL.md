@@ -58,8 +58,8 @@ Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제�
 - `allowed`는 계획한 경로, `touches`는 스케줄 선언이다. `# Changes outside allowed paths`와 `# Changes outside declared touches`를 실제 diff의 모든 파일과 대조하되 계획 밖이라는 사실 자체를 blocking으로 보지 않는다. 실제 변경과 결정 원문을 Goal·Task 목적에 대조해 필요한 변경인지 판정한다.
 - 경로 확장은 `record_decision`의 경로·이유와 실제 diff를 검토한다. 제출의 `adjacent` 분류나 결정 누락만으로 기계적으로 blocking 판정하지 않는다. 목적 밖 변경·다음 Task 선구현·사용자 소유 결정 변경·검사 또는 보안 규칙 위반은 blocking이다. DESIGN 수정도 동작과 이유에 맞는지 확인한다. §3.5의 딸린 변경이 기재되면 해당 근거와 테스트 준비·production 변경의 내용을 실제 diff로 확인하며 테스트 보호·구조 규칙은 유지한다.
 - `docs/core/TESTS.md`에 없는 테스트의 삭제는 범위 위반이 아니다. 목록의 계약을 검사하는 테스트의 삭제·개명은 Task가 명시적으로 요구할 때만 허용된다.
-- submit의 실제 tree와 예산 파일 불변 점검은 유지하되 allowed 밖 또는 adjacent 누락만으로 제출을 거절하지 않는다. packet의 파일별 `test`·`same-dir`·`other` 및 `근거 없음`·`§3.5 밖`·`rule <n>: <reason>` 대조는 선택적 자료이며 독립 판정을 대신하지 않는다. 2a 검사 자료가 있으면 Repository의 `Adjacent base checks:`와 Gate results의 `[base]`·`[candidate]` argv·exit·발췌를 대조한다. `[candidate]` exit 0, `[base]` exit≠0이어야 하지만 nonzero만으로 회귀 실패라고 보지 않는다. base의 실패한 테스트 이름과 실패 지점이 지적된 회귀인지, 로딩·빌드 오류가 아닌지 확인하며 발췌가 잘렸으면 `read_output`으로 읽는다.
-- 저장소 규모의 측정·승인 기록을 요구하지 않는다. 저장된 grant 증가분의 Budget commit 게시와 파일 불변 점검은 유지하므로 Task가 `theora.budget.json`을 직접 고치지 않는다 (DESIGN §3.1).
+- submit의 실제 tree 점검은 유지하되 allowed 밖 또는 adjacent 누락만으로 제출을 거절하지 않는다. packet의 파일별 `test`·`same-dir`·`other` 및 `근거 없음`·`§3.5 밖`·`rule <n>: <reason>` 대조는 선택적 자료이며 독립 판정을 대신하지 않는다. 2a 검사 자료가 있으면 Repository의 `Adjacent base checks:`와 Gate results의 `[base]`·`[candidate]` argv·exit·발췌를 대조한다. `[candidate]` exit 0, `[base]` exit≠0이어야 하지만 nonzero만으로 회귀 실패라고 보지 않는다. base의 실패한 테스트 이름과 실패 지점이 지적된 회귀인지, 로딩·빌드 오류가 아닌지 확인하며 발췌가 잘렸으면 `read_output`으로 읽는다.
+- 저장소 규모의 측정·승인 기록을 요구하지 않는다. 예산 파일은 일반 후보 파일과 같은 범위·제출·리뷰 기준을 따르고, 검증한 후보 또는 최종 병합 commit을 그대로 게시한다. 저장된 grant를 게시 tree의 변경 근거로 쓰지 않는다 (DESIGN §3.1·§4.3-6).
 - spec의 **범위 밖**, 다음 Task의 선구현, DESIGN §1.3에서 미룬 것이 들어왔는가. 들어왔으면 blocking. "미리 해 두면 편해서"는 이유가 아니다.
 - `theora.gate.json` 변경은 spec이 요구할 때만 허용한다 (DESIGN §12·§6).
 - §3.2 금지 어휘·§2.2 import 규칙 위반을 policy 테스트가 잡지 못한 곳(문자열로 만든 이름, 문서의 필수 테스트 이름)도 본다.

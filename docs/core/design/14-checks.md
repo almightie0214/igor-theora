@@ -8,7 +8,7 @@ DESIGN과 코드는 일치해야 한다. 동작을 바꾸는 Task는 해당 장�
 
 엔진의 일반 fixture는 [fake_git_test.go](../../../core/engine/fake_git_test.go)의 기록형 가짜 Git과 in-process gate를 사용하고 tick을 직접 부른다. `until`은 tick 뒤 조건을 보고, 아직 아니면 `Deps.AfterWake`의 채널 신호를 기다린다. `waitJobs`는 active job 종료 채널과 background job을 join한다. 시작·스트림 진입/해제·취소·종료를 채널로 동기화하고 주기 폴링·sleep·벽시계의 ‘일어나면 안 됨’ 창을 두지 않는다. 모든 대기는 `t.Deadline()`에서 만든 context 하나를 공유한다. `go test` 기본 timeout은 10분이고 `-timeout=0`이면 deadline이 없으므로 신호 없는 실패를 끊을 시간도 없다. 시간 경계의 제품 동작은 주입한 가짜 시계를 전진시켜 검사한다. 부하로 느린 실행과 신호가 오지 않는 실패를 임의의 짧은 대기 창으로 섞지 않으며, flake를 단언 약화로 숨기지 않는다.
 
-가짜 Git은 모르는 `Local` 호출을 통과시키지 않는다. 엔진 계약은 기록형 가짜와 필요한 결과·오류를 주입하는 대역으로 성공·충돌·거부·오류 전달, 조율과 영속 상태를 확인한다. 실제 Git 어댑터·저장소 생성과 프로세스 실행을 engine 테스트 안에 두지 않으며 가짜/실제 이중 실행도 하지 않는다. 실제 객체 형식, checkout 바이트와 blob 차이, index의 symlink 종류, GC 뒤 객체 수명은 `core/gitops/smoke_test.go`의 소유 계약이 한 번 검사한다.
+가짜 Git은 모르는 `Local` 호출을 통과시키지 않는다. 엔진 계약은 기록형 가짜와 필요한 결과·오류를 주입하는 대역으로 성공·충돌·거부·오류 전달, 조율과 영속 상태를 확인한다. 실제 Git 어댑터·저장소 생성과 프로세스 실행을 engine 테스트 안에 두지 않으며 가짜/실제 이중 실행도 하지 않는다. 실제 객체 형식, checkout 바이트와 blob 차이, index의 symlink 종류, GC 뒤 객체 수명은 `core/gitops/smoke_test.go`의 소유 계약이 한 번 검사한다. 규모가 증가한 후보·이동한 head의 일반 게시와 실패 재진입은 `TaskMerge`·`MergeGate`가, 실제 capture·역방향 commit의 파일·부모·index 의미는 `CandidateCapture`·`RevertCommit`이 검사한다. 되돌림은 `docs/design/`만 보호하고 다른 경로는 일반 역방향 변경으로 처리한다.
 
 cmd/theora 공용 fixture의 `configProject`는 설정과 gate 초안만 만들고 `projectStore`는 임시 DB를 더한다. 준비만을 위해 실제 `project add`나 Git·프로젝트 등록 목록을 호출하지 않는다. `TestMain`은 HOME·USERPROFILE만 임시 홈으로 바꾸고 끝에 지우며 TMP·TEMP·TMPDIR은 gate가 준 run 환경을 유지한다. UI 테스트는 실제 운영 포트 `127.0.0.1:7470`을 잡지 않고 주입된 주소·임시 포트를 쓴다. 운영 중인 엔진·콘솔, 실제 DB·자격 파일·사용자 홈·provider·gh를 테스트 준비 자원으로 쓰지 않는다. 네트워크·live·skip의 허용 경계도 §3.3을 따른다.
 

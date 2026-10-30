@@ -27,7 +27,7 @@ func (r *Repo) RevertCommit(ctx context.Context, from, to, message string) (comm
 	if _, err := r.run(ctx, r.path, nil, env, "read-tree", from); err != nil {
 		return "", err
 	}
-	paths, err := r.run(ctx, r.path, nil, env, "--literal-pathspecs", "ls-files", "-z", "--", "theora.budget.json", "docs/design/")
+	paths, err := r.run(ctx, r.path, nil, env, "--literal-pathspecs", "ls-files", "-z", "--", "docs/design/")
 	if err != nil {
 		return "", err
 	}
@@ -39,7 +39,7 @@ func (r *Repo) RevertCommit(ctx context.Context, from, to, message string) (comm
 			updates.WriteByte(0)
 		}
 	}
-	entries, err := r.run(ctx, r.path, nil, env, "--literal-pathspecs", "ls-tree", "-r", "-z", to, "--", "theora.budget.json", "docs/design/")
+	entries, err := r.run(ctx, r.path, nil, env, "--literal-pathspecs", "ls-tree", "-r", "-z", to, "--", "docs/design/")
 	if err != nil {
 		return "", err
 	}

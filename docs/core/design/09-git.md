@@ -66,7 +66,7 @@ engine은 stage 뒤 삭제되지 않은 경로의 staged blob에서 세 줄 짝�
 
 `SubmitTree(ctx,worktree,base)`는 소유 Task worktree와 base 형식을 검사하고 Git이 알려 준 실제 index의 사본을 `.theora/` 아래 호출별 임시 index로 만든다. index가 없으면 빈 상태에서 시작하고 다른 읽기 오류는 거부한다. 임시 index에서 `add -A` → `write-tree` 후 `ChangedFiles(base,tree)`의 `--no-renames -z` 결과를 정렬·중복 제거한다. 실제 index·HEAD·branch·작업 파일·MERGE_HEAD는 바꾸지 않고 commit·ref도 만들지 않는다. 이미 stage된 무시 파일까지 capture와 같게 포함하려고 HEAD가 아닌 실제 index에서 시작한다. 정상·오류·취소 모두 임시 파일을 정리하고 정리 오류도 반환한다. snapshot부터 capture까지 같은 worktree의 writer는 엔진 흐름 하나이며 최종 리뷰는 실제 candidate를 다시 대조한다(범위 판정은 §3.5).
 
-`RevertCommit(ctx,from,to,message)`는 착륙 범위 H=from·N=to의 역방향 commit R을 ref 없이 만든다. 호출별 임시 index에 H를 읽고 `theora.budget.json`·`docs/design/` 아래 항목을 모두 지운 뒤 N의 같은 항목으로 채워 `write-tree`·`commit-tree -p N`을 실행한다. 보호 경로는 N에서 삭제된 항목도 그대로 삭제된 상태로 두므로 코드 상한을 낮추거나 설계 기록을 되돌리지 않는다. 임시 index는 `.theora/` 아래에 만들고 정상·오류·취소에서 정리하며 정리 오류도 반환한다. 사용자 index·worktree·HEAD·ref는 바꾸지 않는다. 부모 N과 역방향 tree를 가진 commit이므로 생성 시 충돌이 없고, 그 뒤 main 변경과의 충돌은 기존 Task 병합 경로에서 처리한다 (§4.3).
+`RevertCommit(ctx,from,to,message)`는 착륙 범위 H=from·N=to의 역방향 commit R을 ref 없이 만든다. 호출별 임시 index에 H를 읽고 `docs/design/` 아래 항목을 모두 지운 뒤 N의 같은 항목으로 채워 `write-tree`·`commit-tree -p N`을 실행한다. 보호 경로는 N에서 삭제된 항목도 그대로 삭제된 상태로 두므로 설계 기록을 되돌리지 않는다. 예산 파일을 포함한 그 밖의 경로는 일반 역방향 변경에 포함한다. 임시 index는 `.theora/` 아래에 만들고 정상·오류·취소에서 정리하며 정리 오류도 반환한다. 사용자 index·worktree·HEAD·ref는 바꾸지 않는다. 부모 N과 역방향 tree를 가진 commit이므로 생성 시 충돌이 없고, 그 뒤 main 변경과의 충돌은 기존 Task 병합 경로에서 처리한다 (§4.3).
 
 `BaseCheckCommit(ctx,candidate,base,files)`는 후보 tree의 지정 production 파일만 attempt base의 blob으로 바꾼 commit을 ref 없이 만든다. `RevertCommit`과 같은 `.theora/` 아래 호출별 임시 index 경계에서 후보를 `read-tree`한 뒤 지정 경로를 index에서 지우고 base의 blob·mode를 채운다. base에 없던 파일은 삭제하고 후보에서 삭제된 파일도 base에 있으면 되살린다. 경로는 literal로 처리하고 디렉터리는 거부한다. 나머지 후보 파일(회귀 테스트 포함)은 그대로 유지하며 `write-tree`·`commit-tree -p candidate`로 끝낸다. 실제 index·worktree·HEAD·ref는 바꾸지 않고 정상·오류·취소에서 임시 index를 정리하며 정리 오류도 반환한다. 엔진은 이 commit을 위 임시 detached worktree에 꺼내 검사하므로 중단돼도 후보 파일을 복구할 필요가 없다 (§6).
 
@@ -104,9 +104,9 @@ Task 통합 대상은 `project.branch` upstream의 remote-tracking head다. 로�
 
 cherry-pick 충돌은 해당 run에 `wiki_dropped` note를 남겨 버리며 Goal들을 새 run 대상으로 돌려놓는다. 사람 파일을 다시 쓰거나 충돌을 모델에게 고치게 하지 않고, 실패 run으로도 세지 않는다. 그 밖의 조회·게시 오류는 1분 뒤 다시 판정하며 다른 Task를 막지 않는다. 게시 때 형식·이름·링크 재검사나 gate·독립 리뷰·모델 호출은 하지 않는다. 사람과의 동시 편집은 cherry-pick의 Git 3-way 병합과 upstream non-force push 경계로 보호하며, 사람의 `human/` 이동에도 Git의 rename 처리를 그대로 따른다. 게시와 사람 commit이 겹쳐 생긴 이름·링크 어긋남은 다음 사서 run의 정리 목록이 다룬다.
 
-Task 후보 diff에 `theora.budget.json`이 있으면 allowed·capture 검사에서 범위 위반이다. 엔진 승인 증가분은 병합 commit 위의 `Budget <goal>/<task>` commit, 본문 `Budget-Grant: <key> <old>→<new>`로 남긴다. 이것이 merged-tree gate·push 대상이다. fast 경로는 후보 위에 얹고 별도 merged-tree gate를 하지 않는다. 수정 round로 옮길 후보에서는 Budget commit을 빼서 Task가 상한 파일을 수정하지 않게 한다. 예산 판정은 §3, 병합 흐름은 §4 참고.
+Task 후보는 파일별 예산 예외 없이 일반 제출·capture·리뷰 경계를 따른다. 게시할 commit은 검증한 후보 또는 최종 병합 commit이며, 병합 tree gate와 수정 round는 같은 commit을 대상으로 한다. base와 head가 같고 `mergedGateDue`가 아닌 fast 경로는 검증한 후보를 그대로 게시한다. 병합 흐름과 검증 기록·게시 순서는 §4를 따른다.
 
-구현: [통합·전진](../../../core/gitops/integration.go), [원격 게시](../../../core/gitops/push.go), [설계 commit](../../../core/gitops/goal_branch.go), [Budget commit](../../../core/gitops/budget_commit.go), [엔진 통합 head](../../../core/engine/goal_branch.go), [로컬 전진](../../../core/engine/main_merge.go).
+구현: [통합·전진](../../../core/gitops/integration.go), [원격 게시](../../../core/gitops/push.go), [설계 commit](../../../core/gitops/goal_branch.go), [엔진 통합 head](../../../core/engine/goal_branch.go), [로컬 전진](../../../core/engine/main_merge.go).
 
 ### 9.5 Hosting
 

@@ -346,12 +346,12 @@ func (g *fakeGitBound) RevertCommit(ctx context.Context, from, to, message strin
 	}
 	files := fakeClone(before.files)
 	for name := range files {
-		if name == "theora.budget.json" || strings.HasPrefix(name, "docs/design/") {
+		if strings.HasPrefix(name, "docs/design/") {
 			delete(files, name)
 		}
 	}
 	for name, data := range after.files {
-		if name == "theora.budget.json" || strings.HasPrefix(name, "docs/design/") {
+		if strings.HasPrefix(name, "docs/design/") {
 			files[name] = data
 		}
 	}
@@ -577,8 +577,6 @@ func (g *fakeGitBound) Local(ctx context.Context, path string, args ...string) (
 	switch {
 	case len(args) == 8 && slices.Equal(args[:6], []string{"diff", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", "-z"}) && args[7] == "--":
 		return g.localGradeStat(args[6])
-	case len(args) == 6 && slices.Equal(args[:3], []string{"diff", "--name-only", "-z"}) && slices.Equal(args[4:], []string{"--", "theora.budget.json"}):
-		return g.localBudgetDiff(path, args[3])
 	case len(args) == 3 && slices.Equal(args[:2], []string{"checkout", "--detach"}):
 		return g.localCheckout(path, args[2])
 	case slices.Equal(args, []string{"status", "--porcelain"}):

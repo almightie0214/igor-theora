@@ -2,7 +2,10 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -27,26 +30,46 @@ func caseCandidateGrowth(t *testing.T) {
 
 func caseHistoricalLineGrant(t *testing.T) {
 	t.Parallel()
-	f, g := newLineFixture(t, oneTask())
-	seedLineBlocked(t, f, "candidate")
-	approveLines(t, f, "t1", "human")
-	f.e.deps.MeasureLines = func(string) (LineBudget, error) {
-		return LineBudget{CoreLines: 500, CorePackageLines: 400, CmdTheoraLines: 300, CorePackages: 20, SQLiteTables: 8}, nil
-	}
-	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
-		f.moveMain(f.commit(map[string]string{"external.txt": "moved\n"}))
-		return passReview(), nil
-	})
-	f.until(func() bool { return f.task("t1").Status == graph.Done || f.task("t1").Status == graph.Blocked })
-	if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 || g.count() != 2 {
-		t.Fatalf("stored grant did not finish candidate and moved main: %+v runs=%+v", task, f.runs("t1"))
-	}
-	budget := lineMain(t, f)
-	if budget.CoreLines != 100 || budget.CorePackageLines != 100 || budget.CmdTheoraLines != 100 || budget.CorePackages != 12 || budget.SQLiteTables != 6 {
-		t.Fatal("publication did not apply exactly the stored grant", budget)
-	}
-	if f.commitSubject(f.publishedHead()) != "Budget g1/t1" || f.fileAt(f.publishedHead(), "external.txt") != "moved\n" {
-		t.Fatal("historical publication lost the moved main")
+	for _, moved := range []bool{false, true} {
+		t.Run(fmt.Sprint(moved), func(t *testing.T) {
+			t.Parallel()
+			f, g := newLineFixture(t, oneTask())
+			seedLineBlocked(t, f, "candidate")
+			approveLines(t, f, "t1", "human")
+			f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+				if moved {
+					f.moveMain(f.commit(map[string]string{"external.txt": "moved\n"}))
+				}
+				return passReview(), nil
+			})
+			f.until(func() bool { return f.task("t1").Status == graph.Done || f.task("t1").Status == graph.Blocked })
+			runs := f.runs("t1")
+			wantGates := 1
+			if moved {
+				wantGates++
+			}
+			if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 || g.count() != wantGates {
+				t.Fatalf("stored grant restart did not publish checked tree: %+v runs=%+v", task, runs)
+			}
+			var captured attemptRunResult
+			if err := json.Unmarshal([]byte(runsAt(runs, "capture")[0].Result), &captured); err != nil {
+				t.Fatal(err)
+			}
+			candidate := captured.CandidateCommit
+			if !moved && f.publishedHead() != candidate {
+				t.Fatal("publication was not the validated candidate")
+			}
+			var merged mergeResult
+			if err := json.Unmarshal([]byte(runsAt(runs, "merge")[0].Result), &merged); err != nil {
+				t.Fatal(err)
+			}
+			if moved && (f.fileAt(f.publishedHead(), "external.txt") != "moved\n" || !slices.Equal(f.parents(f.publishedHead()), []string{merged.ExpectedOld, candidate})) {
+				t.Fatal("publication was not the validated merged tree")
+			}
+			if f.task("t1").MergedCommit != f.publishedHead() || f.fileAt(f.publishedHead(), "t1.txt") != "implemented\n" {
+				t.Fatal("published content and durable completion differ")
+			}
+		})
 	}
 }
 

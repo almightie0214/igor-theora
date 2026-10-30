@@ -176,36 +176,6 @@ func checkDesignRejected(t *testing.T, r *Repo, path, base string) {
 	}
 }
 
-func checkBudgetCommit(t *testing.T) {
-	r, dir, base := repository(t)
-	ctx := context.Background()
-	path, err := r.PrepareGoalDesign(ctx, base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkBudgetWorktreeDiff(t, r, path, base)
-	data, message := "{\"core_lines\":110}\n", "Budget g/t\n\nBudget-Grant: core_lines 100→110"
-	commit, err := r.CommitBudget(ctx, path, []byte(data), message)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := gitTest(t, path, "show", "-s", "--format=%P%n%B", commit); got != base+"\n"+message {
-		t.Fatal("budget parent/message", got)
-	}
-	if files, err := r.ChangedFiles(ctx, base, commit); err != nil || !reflect.DeepEqual(files, []string{"theora.budget.json"}) {
-		t.Fatal("budget files", files, err)
-	}
-	if got, err := r.FileAt(ctx, commit, "theora.budget.json"); err != nil || string(got) != data {
-		t.Fatal("budget bytes", string(got), err)
-	}
-	if _, err := r.CommitBudget(ctx, taskTree(t, r, dir, base), []byte(data), message); err == nil {
-		t.Fatal("task path accepted for budget")
-	}
-	if gitTest(t, path, "rev-parse", "HEAD") != commit || gitTest(t, dir, "rev-parse", "HEAD") != base {
-		t.Fatal("budget moved wrong branch")
-	}
-}
-
 func checkFastForwardTask(t *testing.T) {
 	r, dir, base := repository(t)
 	ctx := context.Background()
@@ -294,23 +264,6 @@ func checkSubmitTreeCapture(t *testing.T, r *Repo, path, base, tree string) {
 	}
 	if _, err := r.TaskCommitTree(ctx, strings.Repeat("0", 40)); err == nil {
 		t.Fatal("unknown task commit accepted")
-	}
-}
-
-func checkBudgetWorktreeDiff(t *testing.T, r *Repo, path, base string) {
-	ctx := context.Background()
-	put(t, path, "theora.budget.json", "untracked\n")
-	args := []string{"diff", "--name-only", "-z", base, "--", "theora.budget.json"}
-	if out, err := r.Local(ctx, path, args...); err != nil || out != "" {
-		t.Fatal("untracked budget reported by diff", out, err)
-	}
-	gitTest(t, path, "add", "theora.budget.json")
-	if out, err := r.Local(ctx, path, args...); err != nil || out != "theora.budget.json\x00" {
-		t.Fatal("tracked budget diff", out, err)
-	}
-	args[3] = strings.Repeat("0", 40)
-	if _, err := r.Local(ctx, path, args...); err == nil {
-		t.Fatal("unknown diff base accepted")
 	}
 }
 

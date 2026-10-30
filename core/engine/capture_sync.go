@@ -83,9 +83,6 @@ func (e *Engine) finishCaptureSync(ctx context.Context, a *attemptState, note ca
 	}
 	head := state.Head
 	a.base, a.candidate = note.From, note.Candidate
-	if err := e.checkBudgetCandidate(ctx, a); err != nil {
-		return err
-	}
 	a.captureSync = nil
 	if head != note.Candidate {
 		return e.acceptSyncedCapture(ctx, a, repo, note, state)

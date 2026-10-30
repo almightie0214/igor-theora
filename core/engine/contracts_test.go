@@ -81,7 +81,6 @@ func TestTaskMerge(t *testing.T) {
 		{"MergeResultWriteFailure", caseMergeResultWriteFailure},
 		{"CandidateGrowth", caseCandidateGrowth},
 		{"HistoricalLineGrant", caseHistoricalLineGrant},
-		{"CandidateBudgetFileOutOfScope", caseCandidateBudgetFileOutOfScope},
 	})
 }
 
