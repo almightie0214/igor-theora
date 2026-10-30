@@ -16,8 +16,8 @@ import (
 func caseCandidateGrowth(t *testing.T) {
 	t.Parallel()
 	f, g := newLineFixture(t, oneTask())
-	f.e.deps.MeasureLines = func(string) (LineBudget, error) {
-		return LineBudget{CoreLines: 500, CorePackageLines: 400, CmdTheoraLines: 300, CorePackages: 20, SQLiteTables: 8}, nil
+	f.e.deps.MeasureLines = func(string) (SourceLines, error) {
+		return SourceLines{CoreLines: 500, CmdTheoraLines: 300}, nil
 	}
 	f.until(func() bool { return f.task("t1").Status == graph.Done || f.task("t1").Status == graph.Blocked })
 	if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 || g.count() != 1 {
@@ -79,10 +79,10 @@ func caseMergedGrowth(t *testing.T) {
 		t.Run(outcome, func(t *testing.T) {
 			t.Parallel()
 			f, _ := newLineFixture(t, oneTask())
-			f.e.deps.MeasureLines = func(root string) (LineBudget, error) {
-				b := LineBudget{CoreLines: 90, CorePackageLines: 80, CmdTheoraLines: 90, CorePackages: 12, SQLiteTables: 5}
+			f.e.deps.MeasureLines = func(root string) (SourceLines, error) {
+				b := SourceLines{CoreLines: 90, CmdTheoraLines: 90}
 				if filepath.Base(root) == "integration" {
-					b = LineBudget{CoreLines: 500, CorePackageLines: 400, CmdTheoraLines: 300, CorePackages: 20, SQLiteTables: 8}
+					b = SourceLines{CoreLines: 500, CmdTheoraLines: 300}
 				}
 				return b, nil
 			}

@@ -182,8 +182,18 @@ func hostRulesMarker(t *testing.T) {
 			if !errors.Is(err, tc.err) {
 				t.Fatal("head error hidden", err)
 			}
-			if deps.TheoraRules != tc.want || (deps.MeasureLines != nil) != tc.want || (deps.ReadLineBudget != nil) != tc.want {
+			if deps.TheoraRules != tc.want || (deps.MeasureLines != nil) != tc.want {
 				t.Fatal("rules marker did not follow integration tree", deps.TheoraRules)
+			}
+			if tc.want {
+				root := t.TempDir()
+				designOK(t, os.MkdirAll(filepath.Join(root, "core", "sample"), 0700))
+				designOK(t, os.WriteFile(filepath.Join(root, "core", "sample", "source.go"), []byte("package sample\n// comment\nfunc work() {\n}\n"), 0600))
+				lines, err := deps.MeasureLines(root)
+				designOK(t, err)
+				if lines.CoreLines != 3 || lines.CmdTheoraLines != 0 || lines.PackageLines["core/sample"] != 3 {
+					t.Fatal("source measurement did not reach the host", lines)
+				}
 			}
 		})
 	}

@@ -2,12 +2,9 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 )
@@ -86,35 +83,8 @@ func approveLines(t *testing.T, f *fixture, id, by string) {
 }
 
 func newLineFixture(t *testing.T, tasks []graph.Task) (*fixture, *lineGate) {
-	return setLineFixture(t, newFixture(t, tasks, nil))
-}
-
-func setLineFixture(t *testing.T, f *fixture) (*fixture, *lineGate) {
-	cap := LineBudget{CoreLines: 100, CorePackageLines: 100, CmdTheoraLines: 100, CorePackages: 12, SQLiteTables: 5}
-	data, err := json.Marshal(cap)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.base = f.commit(map[string]string{"theora.budget.json": string(data)})
-	f.moveMain(f.base)
+	f := newFixture(t, tasks, nil)
 	g := &lineGate{}
 	f.e.deps.Gate = g
-	f.e.deps.ReadLineBudget = func(data []byte) (LineBudget, error) {
-		var b LineBudget
-		err := json.Unmarshal(data, &b)
-		return b, err
-	}
-	f.e.deps.MeasureLines = func(root string) (LineBudget, error) {
-		b := cap
-		b.CoreLines, b.CorePackageLines = 90, 80
-		b.PackageLines = map[string]int{"core/engine": 80, "core/store": 10}
-		if _, err := os.Stat(filepath.Join(root, "t1.txt")); err == nil {
-			b.SQLiteTables = 6
-		}
-		if _, err := os.Stat(filepath.Join(root, "t2.txt")); err == nil {
-			b.SQLiteTables = 7
-		}
-		return b, nil
-	}
 	return f, g
 }
