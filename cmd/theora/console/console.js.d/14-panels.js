@@ -87,13 +87,15 @@ new MutationObserver(sizePanels).observe($('stage'),{subtree:true,attributes:tru
 $('detail-back').onclick=()=>closeTaskDetail();
 $('raw').onclick=()=>{const raw=$('raw');raw.setAttribute('aria-pressed',String(raw.getAttribute('aria-pressed')!=='true'));state.logSerial++;state.logBusy=false;state.after=0;$('detail-log').replaceChildren();pruneRunHeads();loadLog();};
 function detailTab(tab) {
- state.detailTab=['log','goal','task'].includes(tab)?tab:'log';
+ state.detailTab=['log','goal','task','decision'].includes(tab)?tab:'log';
  for (const button of document.querySelectorAll('[data-detail-tab]')) {
   const active=button.dataset.detailTab===state.detailTab;
   button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;
  }
  $('detail-log').hidden=state.detailTab!=='log';$('log-pane').hidden=state.detailTab!=='log';$('raw').hidden=state.detailTab!=='log';
  $('detail-goal').hidden=state.detailTab!=='goal';$('detail-overview').hidden=state.detailTab!=='task';
+ $('detail-decisions').hidden=state.detailTab!=='decision';
+ if(state.detailTab==='decision')loadDecisionTab();
  if(state.detailTab==='goal')loadGoal();
  if(state.detailTab==='task' && state.task && state.taskDirty){state.taskDirty=false;refreshTask(state.serial).catch(fail);}
 }
@@ -108,7 +110,7 @@ $('detail').querySelector('nav').addEventListener('keydown',event=>{
   remember('detailTab',button.dataset.detailTab);detailTab(button.dataset.detailTab);button.focus();
 });
 $('log-copy').onclick=async()=>{
-  const panel=state.detailTab==='goal'?$('detail-goal'):state.detailTab==='task'?$('detail-overview'):$('detail-log');
+  const panel=state.detailTab==='goal'?$('detail-goal'):state.detailTab==='task'?$('detail-overview'):state.detailTab==='decision'?$('detail-decisions'):$('detail-log');
   try{await navigator.clipboard.writeText(panel?.innerText||'');}catch(error){fail(error);}
 };
 try {state.detailTab=localStorage.getItem('detailTab')||'log';}catch{}

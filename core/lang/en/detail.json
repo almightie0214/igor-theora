@@ -122,5 +122,21 @@
   "명령 출처의 실행 상태를 확인할 수 없습니다.": "Could not check the command source's execution state.",
   "요청이 거부되었습니다.": "Request refused.",
   "이미 진행 중인 일괄 요청이 있습니다.": "A batch request is already in progress.",
-  "요청을 접수하지 못했습니다.": "Request was not accepted."
+  "요청을 접수하지 못했습니다.": "Request was not accepted.",
+  "결정": "Decisions",
+  "결정 불러오는 중…": "Loading decisions…",
+  "결정 기록이 없습니다.": "No decision records.",
+  "결정을 불러오지 못했습니다.": "Could not load decisions.",
+  "결정 다시 읽기": "Reload decisions",
+  "다른 Task의 결정입니다.": "This decision belongs to another Task.",
+  "원천": "Source",
+  "상황": "Situation",
+  "고른 것": "Choice",
+  "구현자 응답": "Implementer response",
+  "Task 대화": "Task chat",
+  "대화 없음": "No chat",
+  "연결 없음": "Not linked",
+  "변경 요청": "Change requested",
+  "lane": "lane",
+  "{0} / {1} 페이지": "Page {0} / {1}"
 }

@@ -75,8 +75,8 @@
 <button id="close-detail" class="icon-btn" type="button" aria-label="{{t "닫기"}}"><span class="icon" data-icon="x"></span></button>
 </div>
 <div id="detail-heading"></div></div>
-<nav aria-label="{{t "Task 상세"}}" role="tablist"><button type="button" role="tab" data-detail-tab="log" class="active" aria-selected="true">{{t "로그"}}</button><button type="button" role="tab" data-detail-tab="task" aria-selected="false" tabindex="-1">{{t "개요"}}</button><button type="button" role="tab" data-detail-tab="goal" aria-selected="false" tabindex="-1">Goal</button><span class="tab-tools"><button id="raw" class="icon-btn" type="button" aria-pressed="false" aria-label="{{t "원본 보기"}}"><span class="icon" data-icon="code"></span></button><button id="log-copy" class="icon-btn" type="button" aria-label="{{t "복사"}}"><span class="icon" data-icon="copy"></span></button></span></nav>
-<div id="log-pane"><div id="detail-log"></div></div><div id="detail-goal" hidden></div><div id="detail-overview" hidden></div>
+<nav aria-label="{{t "Task 상세"}}" role="tablist"><button type="button" role="tab" data-detail-tab="log" class="active" aria-selected="true">{{t "로그"}}</button><button type="button" role="tab" data-detail-tab="task" aria-selected="false" tabindex="-1">{{t "개요"}}</button><button type="button" role="tab" id="decision-tab" data-detail-tab="decision" aria-selected="false" tabindex="-1" aria-controls="detail-decisions">{{t "결정"}}</button><button type="button" role="tab" data-detail-tab="goal" aria-selected="false" tabindex="-1">Goal</button><span class="tab-tools"><button id="raw" class="icon-btn" type="button" aria-pressed="false" aria-label="{{t "원본 보기"}}"><span class="icon" data-icon="code"></span></button><button id="log-copy" class="icon-btn" type="button" aria-label="{{t "복사"}}"><span class="icon" data-icon="copy"></span></button></span></nav>
+<div id="log-pane"><div id="detail-log"></div></div><div id="detail-goal" hidden></div><div id="detail-overview" hidden></div><div id="detail-decisions" role="tabpanel" aria-labelledby="decision-tab" hidden></div>
 </aside>
 </div>
 <nav id="bottom-tabs" aria-label="{{t "탐색"}}">
