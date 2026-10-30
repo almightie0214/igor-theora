@@ -36,7 +36,7 @@ func rolesRevision(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func SaveRole(path, name string, before, entries []Role) (string, error) {
+func SaveRole(path, name string, before, entries []Role, previous *string) (string, error) {
 	rolesMu.Lock()
 	defer rolesMu.Unlock()
 	data, err := readConfigBytes(path)
@@ -68,7 +68,7 @@ func SaveRole(path, name string, before, entries []Role) (string, error) {
 		if err := json.Unmarshal(raw, &next); err != nil {
 			return "", err
 		}
-	} else if name != "curator" && name != "retro" && name != "checker" && name != "librarian" {
+	} else if name == "implementer" || name == "reviewer" || name == "maestro" {
 		return "", errors.New("role list must not be empty")
 	}
 	parent := current[map[string]string{"maestro": "implementer", "curator": "reviewer", "retro": "reviewer", "checker": "reviewer", "librarian": "reviewer"}[name]]
@@ -76,7 +76,11 @@ func SaveRole(path, name string, before, entries []Role) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return writeConfig(path, updated)
+	revision, err := writeConfig(path, updated)
+	if err == nil && previous != nil {
+		*previous = rolesRevision(data)
+	}
+	return revision, err
 }
 
 func encodeRoleChange(data []byte, name string, next, parent Role) ([]byte, error) {

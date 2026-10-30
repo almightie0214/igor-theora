@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func SaveLimits(path string, maxParallel, compactionPercent int, idle, humanWait string, maxFixRounds *int) error {
+func SaveLimits(path string, maxParallel, compactionPercent int, idle, humanWait string, maxFixRounds *int, revision *string) error {
 	if maxParallel < 1 || maxParallel > 16 {
 		return fmt.Errorf("max_parallel_tasks must be an integer from 1 to 16")
 	}
@@ -43,7 +43,7 @@ func SaveLimits(path string, maxParallel, compactionPercent int, idle, humanWait
 		}
 		changes["limits"]["max_fix_rounds"] = json.RawMessage(fmt.Sprint(*maxFixRounds))
 	}
-	return saveKeys(path, changes)
+	return saveKeys(path, changes, revision)
 }
 
 func validateCompactionPercent(percent int) error {
@@ -53,19 +53,22 @@ func validateCompactionPercent(percent int) error {
 	return nil
 }
 
-func SaveChatMinutes(path string, minutes int) error {
+func SaveChatMinutes(path string, minutes int, revision *string) error {
 	if err := (Cache{ChatMinutes: minutes}).validate(); err != nil {
 		return err
 	}
-	return saveKeys(path, map[string]map[string]json.RawMessage{"cache": {"chat_minutes": json.RawMessage(fmt.Sprint(minutes))}})
+	return saveKeys(path, map[string]map[string]json.RawMessage{"cache": {"chat_minutes": json.RawMessage(fmt.Sprint(minutes))}}, revision)
 }
 
-func saveKeys(path string, changes map[string]map[string]json.RawMessage) error {
+func saveKeys(path string, changes map[string]map[string]json.RawMessage, revision *string) error {
 	rolesMu.Lock()
 	defer rolesMu.Unlock()
 	data, err := readConfigBytes(path)
 	if err != nil {
 		return err
+	}
+	if revision != nil && rolesRevision(data) != *revision {
+		return ErrConfigChanged
 	}
 	fields, err := configFields(data)
 	if err != nil {
@@ -77,6 +80,9 @@ func saveKeys(path string, changes map[string]map[string]json.RawMessage) error 
 			return fmt.Errorf("%s: %w", object, err)
 		}
 	}
-	_, err = writeConfig(path, rawConfig(fields))
+	next, err := writeConfig(path, rawConfig(fields))
+	if err == nil && revision != nil {
+		*revision = next
+	}
 	return err
 }

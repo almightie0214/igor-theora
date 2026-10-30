@@ -79,21 +79,21 @@ await move('/tasks');await move('/settings/chat');await waitFor(()=>!!$('assista
 for(const [row,label] of $('assistant-rules').querySelectorAll('tr').slice(-2).map((row,i)=>[row,['MCP 서버 「github」의 도구 「create__issue」 사용','mcp____<send>'][i]])){assert.deepEqual(row.children.slice(0,3).map(n=>n.textContent),[label,'—','매번 묻기']);assert.equal(row.querySelector('send'),null);}
 assert.equal($('assistant-threshold-note').textContent,'직접 지정 (0.7)');
 const folder=process.argv[3];$('assistant-folder-new').value=folder;await click('folder-add');$('assistant-name').value='나래 <&';mode('unrestricted');
-await click('save');assert.deepEqual(posts().at(-1).body,{name:'나래 <&',mode:'unrestricted',folders:[folder],detect_threshold:0.7});
+let revision=run('state.settings.revision');await click('save');assert.deepEqual(posts().at(-1).body,{name:'나래 <&',mode:'unrestricted',folders:[folder],detect_threshold:0.7,revision});
 $('assistant-name').value='초안';mode('sandbox');threshold(0);
-$('assistant-rule-target').value='git "my file" status';$('assistant-rule-outside').value='true';await click('rule-add');
+$('assistant-rule-target').value='git "my file" status';$('assistant-rule-outside').value='true';revision=run('state.settings.revision');await click('rule-add');
 const command={kind:'run',target:['git','my file','status'],outside:true,action:'allow'};
-assert.deepEqual(posts().at(-1),{path:'/settings/assistant/rule',method:'POST',body:{op:'add',rule:command}});
+assert.deepEqual(posts().at(-1),{path:'/settings/assistant/rule',method:'POST',body:{op:'add',rule:command,revision}});
 assert.deepEqual($('assistant-rules').querySelectorAll('tr').at(-1).children.slice(0,3).map(n=>n.textContent),['「git "my file" status」로 시작하는 명령','보호 상자 밖 실행 요청','바로 허락']);
 $('assistant-rule-kind').value='send';$('assistant-rule-kind').onchange();assert.equal($('assistant-outside-field').hidden,true);assert.equal($('assistant-server-field').hidden,false);
 $('assistant-rule-server').value='github';$('assistant-rule-server').onchange();assert.equal($('assistant-tool-list').querySelector('option').getAttribute('value'),'create_issue');
-$('assistant-rule-tool').value='create_issue';$('assistant-rule-action').value='deny';await click('rule-add');
+$('assistant-rule-tool').value='create_issue';$('assistant-rule-action').value='deny';revision=run('state.settings.revision');await click('rule-add');
 const rule={kind:'send',target:['mcp__github__create_issue'],outside:false,action:'deny'};
-assert.deepEqual(posts().at(-1),{path:'/settings/assistant/rule',method:'POST',body:{op:'add',rule}});
+assert.deepEqual(posts().at(-1),{path:'/settings/assistant/rule',method:'POST',body:{op:'add',rule,revision}});
 assert.deepEqual($('assistant-rules').querySelectorAll('tr').at(-1).children.slice(0,3).map(n=>n.textContent),['MCP 서버 「github」의 도구 「create_issue」 사용','—','항상 막기']);
 assert.equal($('assistant-name').value,'초안');assert.equal($('assistant-threshold').dataset.current,0.5);
-$('assistant-rules').querySelectorAll('tr').at(-1).querySelector('button').click();await waitFor(()=>!run('state.writeBusy'));
-assert.deepEqual(posts().at(-1).body,{op:'delete',rule});
+revision=run('state.settings.revision');$('assistant-rules').querySelectorAll('tr').at(-1).querySelector('button').click();await waitFor(()=>!run('state.writeBusy'));
+assert.deepEqual(posts().at(-1).body,{op:'delete',rule,revision});
 let count=posts().length;$('assistant-rule-tool').value='';await click('rule-add');assert.equal(posts().length,count);assert.match($('assistant-settings-error').textContent,/MCP 서버와 도구/);
 $('assistant-rule-kind').value='run';$('assistant-rule-kind').onchange();$('assistant-rule-target').value='git "open';await click('rule-add');assert.equal(posts().length,count);assert.match($('assistant-settings-error').textContent,/큰따옴표/);
 $('assistant-rule-target').value='   ';await click('rule-add');assert.equal(posts().length,count);assert.match($('assistant-settings-error').textContent,/명령을 입력/);
@@ -108,7 +108,7 @@ count=posts().length;canvasFailure=true;await photo({type:'image/webp',width:12,
 await photo({type:'image/png',broken:true});assert.equal(posts().length,count);assert.match($('assistant-settings-error').textContent,/사진 읽기 실패/);
 await photo({type:'image/svg+xml'});assert.equal(posts().length,count);assert.match($('assistant-settings-error').textContent,/PNG·JPEG·WebP/);
 await click('avatar-delete');assert.deepEqual(posts().at(-1),{path:'/settings/assistant/avatar/delete',method:'POST',body:{}});assert.equal($('assistant-name').value,'초안');assert.equal(button('avatar-delete').disabled,true);
-await photo({type:'image/png',width:300,height:300});$('assistant-name').value='새 이름';await click('save');assert.deepEqual(posts().at(-1).body,{name:'새 이름',mode:'sandbox',folders:[folder],detect_threshold:0.5});
+await photo({type:'image/png',width:300,height:300});$('assistant-name').value='새 이름';revision=run('state.settings.revision');await click('save');assert.deepEqual(posts().at(-1).body,{name:'새 이름',mode:'sandbox',folders:[folder],detect_threshold:0.5,revision});
 const saved=await settingsFile(),savedAssistant=JSON.stringify(run('state.settings.assistant'));
 $('assistant-name').value='x'.repeat(21);await click('save');assert.equal(await settingsFile(),saved);assert.ok($('assistant-settings-error').textContent);$('assistant-name').value='새 이름';
 $('assistant-folder-new').value='missing-folder';await click('folder-add');await click('save');assert.equal(await settingsFile(),saved);assert.equal(JSON.stringify(run('state.settings.assistant')),savedAssistant);assert.equal($('assistant-settings-error').textContent,'이 폴더를 찾을 수 없습니다: missing-folder');

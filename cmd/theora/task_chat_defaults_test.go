@@ -45,7 +45,7 @@ func taskQuestionInitialModel(t *testing.T, pick string) {
 	want, wantMode := "first", "sandbox"
 	if pick == "last pick" {
 		writeTestFile(t, settingsFileIn("design-model.json"), designSecondPick)
-		designOK(t, config.SaveAssistantSettings(settingsPath(), "", "unrestricted", nil, 0.8, nil))
+		designOK(t, config.SaveAssistantSettings(settingsPath(), "", "unrestricted", nil, 0.8, nil, nil))
 		want, wantMode = "second", "unrestricted"
 	}
 	if pick == "unresolved model" {

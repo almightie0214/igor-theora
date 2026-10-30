@@ -70,12 +70,14 @@ async function assistantSettingsAction(action,button) {
    if(rule.kind==='send'&&action==='assistant-rule-add'&&(!$('assistant-rule-server').value||!$('assistant-rule-tool').value.trim()))throw new Error(t("MCP 서버와 도구 이름을 골라 주세요."));
    body={op:action==='assistant-rule-delete'?'delete':'add',rule};
   }else body=avatarAction?{}:{name:$('assistant-name').value,mode:section.querySelector('[name="assistant-mode"]:checked').value,folders:[...section.querySelectorAll('[data-assistant-folder]')].map(n=>n.value),detect_threshold:Number($('assistant-threshold').dataset.current)};
-  const result=await post(avatarAction?'/settings/assistant/avatar/delete':ruleAction?'/settings/assistant/rule':'/settings/assistant',body);
+  const sentRevision=state.settings.revision;
+  const result=await post(avatarAction?'/settings/assistant/avatar/delete':ruleAction?'/settings/assistant/rule':'/settings/assistant',avatarAction?body:{...body,revision:sentRevision});
   if(result.status!==200){
    const folder=result.error?.match(/^folder must be an existing absolute directory: (.*)$/);
    throw new Error(folder?t("이 폴더를 찾을 수 없습니다: ")+JSON.parse(folder[1]):result.error||t("대화 설정을 저장하지 못했습니다."));
   }
-  const data=await get('/api/settings');state.settings.assistant=data.assistant;state.settings.revision=data.revision;
+  linkSettingsRevision(result.previous_revision,result.revision);
+  const data=await get('/api/settings');state.settings.assistant=data.assistant;
   if(section!==$('assistant-settings'))return;
   if(ruleAction){$('assistant-rules').innerHTML=V.assistantRules(data.assistant.rules);T.applyOrder($('assistant-rules').closest('table'));}
   else if(avatarAction){$('assistant-profile-photo').innerHTML=V.assistantPhoto(data.assistant);button.disabled=true;}

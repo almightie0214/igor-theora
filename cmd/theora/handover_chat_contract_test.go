@@ -69,7 +69,7 @@ func forwardChatLifetime(t *testing.T, configured bool) {
 		writeTestFile(t, settingsPath(), designRoomConfig)
 		writeTestFile(t, settingsFileIn("design-model.json"), designSecondPick)
 		defaults.Mode, defaults.Folders = "unrestricted", []string{t.TempDir()}
-		designOK(t, config.SaveAssistantSettings(settingsPath(), "", defaults.Mode, defaults.Folders, defaults.DetectThreshold, nil))
+		designOK(t, config.SaveAssistantSettings(settingsPath(), "", defaults.Mode, defaults.Folders, defaults.DetectThreshold, nil, nil))
 	}
 	model, _, err := designInitialModel(b)
 	designOK(t, err)
@@ -328,7 +328,7 @@ func hostForwardLifetime(t *testing.T) {
 	writeTestFile(t, settingsFileIn("design-model.json"), designSecondPick)
 	defaults := config.DefaultAssistant()
 	defaults.Mode, defaults.Folders = "unrestricted", []string{t.TempDir()}
-	designOK(t, config.SaveAssistantSettings(settingsPath(), "", defaults.Mode, defaults.Folders, defaults.DetectThreshold, nil))
+	designOK(t, config.SaveAssistantSettings(settingsPath(), "", defaults.Mode, defaults.Folders, defaults.DetectThreshold, nil, nil))
 	wakes := make(chan struct{}, 10)
 	build := h.build
 	h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {

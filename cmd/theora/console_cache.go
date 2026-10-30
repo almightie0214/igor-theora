@@ -28,7 +28,8 @@ func consoleCacheWriteRoutes() []consoleRoute {
 
 func (c *consoleControl) cacheMinutes(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
-		ChatMinutes int `json:"chat_minutes"`
+		ChatMinutes int     `json:"chat_minutes"`
+		Revision    *string `json:"revision"`
 	}
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
@@ -36,11 +37,22 @@ func (c *consoleControl) cacheMinutes(data []byte, target consoleTarget) (consol
 	if input.ChatMinutes < 1 || input.ChatMinutes > 60 {
 		return nil, 400, errors.New("chat_minutes must be an integer from 1 to 60")
 	}
-	if err := config.SaveChatMinutes(settingsPath(), input.ChatMinutes); err != nil {
+	previous := ""
+	if input.Revision != nil {
+		previous = *input.Revision
+	}
+	if err := config.SaveChatMinutes(settingsPath(), input.ChatMinutes, input.Revision); err != nil {
+		if errors.Is(err, config.ErrConfigChanged) {
+			return nil, 409, err
+		}
 		return nil, 500, err
 	}
 	c.wakeEngine(c.home, target.Wake)
-	return consoleRow{"chat_minutes": input.ChatMinutes}, 200, nil
+	row := consoleRow{"chat_minutes": input.ChatMinutes}
+	if input.Revision != nil {
+		row["previous_revision"], row["revision"] = previous, *input.Revision
+	}
+	return row, 200, nil
 }
 
 // Since is the earliest model-statistics run, not the period start, so an empty window still differs from no records.

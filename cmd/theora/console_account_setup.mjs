@@ -121,7 +121,7 @@ async function installSettings(){run(`
  const settingsFetch=fetch, settingsPosts=[], settingsReplies=[], settingsReads=[], settingsTimers=new Map();let settingsTimerID=0,settingsTick=0;
  setTimeout=(fn,ms)=>{const id=++settingsTimerID;settingsTimers.set(id,{fn,at:settingsTick+ms});return id;};clearTimeout=id=>settingsTimers.delete(id);
  let settingsHold=false,settingsRelease,settingsJudgeReplyHold=false,settingsJudgeReplyRelease,settingsStatus=200,settingsRoleError='roles.implementer[0]: invalid model',settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,modelsFail=false,settingsReadHold=false,settingsReadRelease,cacheReads=[],cacheHold=false,cachePending=[],cacheFail=false,cacheEmpty=false,cacheSince='2026-10-20T00:00:00Z',cacheTag=0;
- let measureHold=false,measureRelease,measureReply={};
+ let measureHold=false,measureRelease,measureReply={},settingsAfterWrite=null;
  const measure={reply:value=>measureReply=value,hold:on=>{measureHold=on;}};
  // Each read carries the tag from when it started, so a test can tell which reply painted.
  const cacheServer=tag=>({days:7,since:cacheSince,rows:cacheEmpty?[]:[
@@ -153,7 +153,10 @@ async function installSettings(){run(`
     return {ok:true,status:200,text:async()=>JSON.stringify(measureReply)};
    }
    if(settingsHold)await new Promise(resolve=>settingsRelease=resolve);
-   const body=JSON.parse(options.body);let status=settingsStatus;
+   const body=JSON.parse(options.body),previous=settingsServer.revision;
+   const writesFile=['/settings/roles','/settings/models','/settings/retro','/settings/limits','/settings/cache','/settings/assistant','/settings/assistant/rule','/judge/settings','/judge/cap'].includes(url.pathname);
+   let status=settingsStatus;
+   if(writesFile&&url.pathname!=='/settings/roles'&&body.revision!==undefined&&body.revision!==previous)status=409;
    if(status===200&&url.pathname==='/settings/cache'){settingsServer.cache={chat_minutes:body.chat_minutes};}
    if(status===200&&url.pathname==='/settings/roles'){
     if(JSON.stringify(body.before)!==JSON.stringify(settingsServer.roles[body.role]))status=409;
@@ -167,7 +170,9 @@ async function installSettings(){run(`
      }
     }
    }
-   if(status===200&&url.pathname==='/settings/limits'){settingsServer.limits={...settingsServer.limits,max_fix_rounds:body.max_fix_rounds};}
+   if(status===200&&url.pathname==='/settings/limits'){const {revision,...limits}=body;settingsServer.limits={...settingsServer.limits,...limits};settingsServer.tools={...settingsServer.tools,run_idle_timeout:body.run_idle_timeout};}
+   if(status===200&&url.pathname==='/settings/assistant'){const {revision,...assistant}=body;settingsServer.assistant={...settingsServer.assistant,...assistant};}
+   if(status===200&&url.pathname==='/settings/assistant/rule'){const rules=settingsServer.assistant.rules;settingsServer.assistant.rules=body.op==='delete'?rules.filter(rule=>JSON.stringify(rule)!==JSON.stringify(body.rule)):[...rules,body.rule];}
    if(status===200&&url.pathname==='/judge/cap'){
     if(body.revision!==settingsServer.revision)status=409;
     else settingsServer.judge.monthly_usd_cap=body.monthly_usd_cap;
@@ -177,9 +182,12 @@ async function installSettings(){run(`
     else settingsServer.judge={...settingsServer.judge,mode:body.mode,provider:body.provider||'typesafe',model:body.model||'jev-preview',url:body.url||''};
    }
    if(status===200&&url.pathname==='/judge/enabled')settingsServer.judge.enabled=body.enabled;
-   const j=settingsJudgeState();
-   settingsReplies.push(status);if(status===200)settingsServer.revision='r'+(++settingsRevision);
-   const result=JSON.stringify(status===200?{revision:settingsServer.revision,roles:settingsServer.roles,roles_inherited:settingsServer.roles_inherited,...(['/judge/settings','/judge/cap'].includes(url.pathname)?{judge:j}:{})}:{error:url.pathname==='/settings/roles'?settingsRoleError:'test refusal'});
+   settingsReplies.push(status);if(status===200&&writesFile)settingsServer.revision='r'+(++settingsRevision);
+   const revision=settingsServer.revision;
+   if(status===200&&writesFile)settingsAfterWrite?.(url.pathname);
+   const j=settingsJudgeState(),pair=writesFile&&(body.revision!==undefined||url.pathname==='/settings/roles')?{previous_revision:previous,revision}:{};
+   const value=url.pathname==='/settings/roles'?{...pair,snapshot_revision:settingsServer.revision,roles:settingsServer.roles,roles_inherited:settingsServer.roles_inherited}:['/judge/settings','/judge/cap'].includes(url.pathname)?{...pair,snapshot_revision:settingsServer.revision,judge:j}:url.pathname==='/judge/enabled'?{enabled:body.enabled}:url.pathname.startsWith('/settings/assistant')?{...pair,saved:true,warnings:[]}:['/settings/limits','/settings/cache'].includes(url.pathname)?{...body,...pair}:pair;
+   const result=JSON.stringify(status===200?value:{error:url.pathname==='/settings/roles'?settingsRoleError:'test refusal'});
    if(['/judge/settings','/judge/cap'].includes(url.pathname)&&status===200&&settingsJudgeReplyHold)await new Promise(resolve=>settingsJudgeReplyRelease=resolve);
    return {ok:status===200,status,text:async()=>result};
   }

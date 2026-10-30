@@ -65,8 +65,8 @@ func (c *consoleControl) judgeSave(data []byte, target consoleTarget) (consoleRo
 	default:
 		return nil, 400, errors.New("judge.mode must be jev, local or chat")
 	}
-	_, changed, err := config.SaveJudge(settingsPath(), settings, input.Revision)
-	return c.judgeSaved(target, changed, err)
+	revision, changed, err := config.SaveJudge(settingsPath(), settings, input.Revision)
+	return c.judgeSaved(target, input.Revision, revision, changed, err)
 }
 
 func (c *consoleControl) judgeCap(data []byte, target consoleTarget) (consoleRow, int, error) {
@@ -86,13 +86,13 @@ func (c *consoleControl) judgeCap(data []byte, target consoleTarget) (consoleRow
 		if settings["revision"] != input.Revision {
 			return nil, 409, config.ErrConfigChanged
 		}
-		return consoleRow{"revision": settings["revision"], "judge": settings["judge"]}, 200, nil
+		return consoleRow{"previous_revision": input.Revision, "revision": settings["revision"], "snapshot_revision": settings["revision"], "judge": settings["judge"]}, 200, nil
 	}
-	_, changed, err := config.SaveJudgeCap(settingsPath(), capUSD, input.Revision)
-	return c.judgeSaved(target, changed, err)
+	revision, changed, err := config.SaveJudgeCap(settingsPath(), capUSD, input.Revision)
+	return c.judgeSaved(target, input.Revision, revision, changed, err)
 }
 
-func (c *consoleControl) judgeSaved(target consoleTarget, changed bool, err error) (consoleRow, int, error) {
+func (c *consoleControl) judgeSaved(target consoleTarget, previous, revision string, changed bool, err error) (consoleRow, int, error) {
 	if err != nil {
 		code := 400
 		if errors.Is(err, config.ErrConfigChanged) {
@@ -112,7 +112,7 @@ func (c *consoleControl) judgeSaved(target consoleTarget, changed bool, err erro
 	if err != nil {
 		return nil, 500, err
 	}
-	return consoleRow{"revision": result["revision"], "judge": result["judge"]}, 200, nil
+	return consoleRow{"previous_revision": previous, "revision": revision, "snapshot_revision": result["revision"], "judge": result["judge"]}, 200, nil
 }
 
 func consoleJudge(settings *config.Judge) (consoleRow, error) {

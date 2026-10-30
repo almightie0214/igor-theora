@@ -148,6 +148,7 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 
 func caseConsoleFixRounds(t *testing.T) {
 	t.Run("language", caseLimitLanguages)
+	t.Run("PartialRevision", caseConsolePartialRevision)
 	testHome(t)
 	_, _, c, h := writeConsole(t)
 	c.wakeEngine = func(string, string) {}

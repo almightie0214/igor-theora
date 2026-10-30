@@ -41,7 +41,7 @@ async function checkSettingsMenu() {
  assert.equal(writes.length,writesBefore,'menu operations wrote to the server');
  const sentJson=()=>writes.slice(writesBefore).map(write=>({path:write.url.pathname,body:JSON.parse(write.options.body)}));
  await run('leaveSettings()');await flush();
- assert.deepEqual(sentJson(),[{path:'/settings/cache',body:{chat_minutes:12}}]);
+ assert.deepEqual(sentJson(),[{path:'/settings/cache',body:{chat_minutes:12,revision:'r0'}}]);
  apiOverrides.set('/api/settings',settings({cache:{chat_minutes:12}}));
  await run('refresh(true)');await flush();
  {

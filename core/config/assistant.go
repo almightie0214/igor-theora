@@ -151,7 +151,7 @@ func validateAssistantRule(rule AssistantRule) error {
 }
 
 // Keep the callback under the write lock so publication and its effects cannot interleave.
-func SaveAssistantSettings(path string, name, mode string, folders []string, threshold float64, after func(old, next *Assistant) error) error {
+func SaveAssistantSettings(path string, name, mode string, folders []string, threshold float64, after func(old, next *Assistant) error, revision *string) error {
 	return changeAssistant(path, func(old *Assistant) (*Assistant, error) {
 		if old == nil {
 			old = DefaultAssistant()
@@ -160,10 +160,10 @@ func SaveAssistantSettings(path string, name, mode string, folders []string, thr
 		next.Name = name
 		next.Mode, next.Folders, next.DetectThreshold = mode, slices.Clone(folders), threshold
 		return &next, nil
-	}, after)
+	}, after, revision)
 }
 
-func AddAssistantRule(path string, rule AssistantRule) error {
+func AddAssistantRule(path string, rule AssistantRule, revision *string) error {
 	return changeAssistant(path, func(a *Assistant) (*Assistant, error) {
 		if a == nil {
 			a = DefaultAssistant()
@@ -175,10 +175,10 @@ func AddAssistantRule(path string, rule AssistantRule) error {
 			a.Rules = append(a.Rules, rule)
 		}
 		return a, nil
-	}, nil)
+	}, nil, revision)
 }
 
-func DeleteAssistantRule(path string, rule AssistantRule) error {
+func DeleteAssistantRule(path string, rule AssistantRule, revision *string) error {
 	return changeAssistant(path, func(a *Assistant) (*Assistant, error) {
 		if a == nil {
 			a = DefaultAssistant()
@@ -189,19 +189,22 @@ func DeleteAssistantRule(path string, rule AssistantRule) error {
 		}
 		a.Rules = slices.Delete(a.Rules, i, i+1)
 		return a, nil
-	}, nil)
+	}, nil, revision)
 }
 
 func assistantRuleEqual(a, b AssistantRule) bool {
 	return a.Kind == b.Kind && a.Outside == b.Outside && a.Action == b.Action && slices.Equal(a.Target, b.Target)
 }
 
-func changeAssistant(path string, change func(*Assistant) (*Assistant, error), after func(*Assistant, *Assistant) error) error {
+func changeAssistant(path string, change func(*Assistant) (*Assistant, error), after func(*Assistant, *Assistant) error, revision *string) error {
 	rolesMu.Lock()
 	defer rolesMu.Unlock()
 	data, err := readConfigBytes(path)
 	if err != nil {
 		return err
+	}
+	if revision != nil && rolesRevision(data) != *revision {
+		return ErrConfigChanged
 	}
 	cfg, err := Parse(path, data)
 	if err != nil {
@@ -228,11 +231,17 @@ func changeAssistant(path string, change func(*Assistant) (*Assistant, error), a
 	if err != nil {
 		return err
 	}
-	if _, err := writeConfig(path, rawConfig(fields)); err != nil {
+	published, err := writeConfig(path, rawConfig(fields))
+	if err != nil {
 		return err
 	}
 	if after != nil {
-		return after(cfg.Assistant, next)
+		if err := after(cfg.Assistant, next); err != nil {
+			return err
+		}
+	}
+	if revision != nil {
+		*revision = published
 	}
 	return nil
 }

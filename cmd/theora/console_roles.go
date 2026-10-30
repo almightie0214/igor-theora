@@ -37,7 +37,8 @@ func (c *consoleControl) roles(ctx context.Context, data []byte, target consoleT
 	if err := c.roleWindows(ctx, input.Role, input.Entries); err != nil {
 		return nil, 400, err
 	}
-	_, err := config.SaveRole(settingsPath(), input.Role, input.Before, input.Entries)
+	var previous string
+	revision, err := config.SaveRole(settingsPath(), input.Role, input.Before, input.Entries, &previous)
 	code := 200
 	if err != nil {
 		code = 400
@@ -57,7 +58,7 @@ func (c *consoleControl) roles(ctx context.Context, data []byte, target consoleT
 	if err != nil {
 		return nil, 500, err
 	}
-	return consoleRow{"revision": settings["revision"], "roles": settings["roles"], "roles_inherited": settings["roles_inherited"]}, code, nil
+	return consoleRow{"previous_revision": previous, "revision": revision, "snapshot_revision": settings["revision"], "roles": settings["roles"], "roles_inherited": settings["roles_inherited"]}, code, nil
 }
 
 func consoleRoleName(code, value string) string {

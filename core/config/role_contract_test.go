@@ -224,7 +224,7 @@ func checkOptionalRoleSave(t *testing.T, name string) {
 			if tc.array {
 				want.Fallback = []Role{{Provider: "xai", Model: "second", Effort: "high"}}
 			}
-			revision, err := SaveRole(path, name, nil, want.Entries())
+			revision, err := SaveRole(path, name, nil, want.Entries(), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -249,19 +249,19 @@ func checkOptionalRoleSave(t *testing.T, name string) {
 
 func checkOptionalRoleEdits(t *testing.T, path, own, name string, role Role) {
 	before := readSettingsFile(t, path)
-	if _, err := SaveRole(path, name, nil, role.Entries()); err != ErrConfigChanged {
+	if _, err := SaveRole(path, name, nil, role.Entries(), nil); err != ErrConfigChanged {
 		t.Fatal("stale role accepted", err)
 	}
 	if string(readSettingsFile(t, path)) != string(before) {
 		t.Fatal("stale save changed file")
 	}
-	if _, err := SaveRole(path, name, role.Entries(), []Role{{Provider: "codex", Model: "invalid"}}); err == nil {
+	if _, err := SaveRole(path, name, role.Entries(), []Role{{Provider: "codex", Model: "invalid"}}, nil); err == nil {
 		t.Fatal("invalid role accepted")
 	}
 	if string(readSettingsFile(t, path)) != string(before) {
 		t.Fatal("invalid save changed file")
 	}
-	if _, err := SaveRole(path, name, role.Entries(), nil); err != nil {
+	if _, err := SaveRole(path, name, role.Entries(), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := Load(own)

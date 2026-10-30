@@ -23,14 +23,14 @@ assert.ok($('compaction-percent')===percent,'a late settings reply replaced the 
 assert.equal(percent.value,'80');assert.equal(percent.dataset.current,'80');assert.equal($('compaction-percent-value'),percentText);assert.equal(percentText.textContent,'80%');
 await run('refresh(true)');await flush();assert.ok($('compaction-percent')===percent,'a settings read started during the edit replaced the bar');assert.equal(document.activeElement,percent);
 await save();assert.deepEqual(sent(),[],'input must only update the percent label');
-dispatch('change',{target:percent});await save();assert.deepEqual(sent().map(r=>[r.path,r.body]),[['/settings/limits',{max_parallel_tasks:3,compaction_percent:80,run_idle_timeout:'30m',human_wait:'20m',max_fix_rounds:2}]]);
+const percentRevision=run('state.settings.revision');dispatch('change',{target:percent});await save();assert.deepEqual(sent().map(r=>[r.path,r.body]),[['/settings/limits',{max_parallel_tasks:3,compaction_percent:80,run_idle_timeout:'30m',human_wait:'20m',max_fix_rounds:2,revision:percentRevision}]]);
 assert.equal(run('state.settings.limits.compaction_percent'),80);
-clearSent();limit.value='4';dispatch('input',{target:limit});await save();assert.deepEqual(sent().at(-1).body,{max_parallel_tasks:4,compaction_percent:80,run_idle_timeout:'30m',human_wait:'20m',max_fix_rounds:2});
+const parallelRevision=run('state.settings.revision');clearSent();limit.value='4';dispatch('input',{target:limit});await save();assert.deepEqual(sent().at(-1).body,{max_parallel_tasks:4,compaction_percent:80,run_idle_timeout:'30m',human_wait:'20m',max_fix_rounds:2,revision:parallelRevision});
 clearSent();
 run('settingsServer.limits={max_parallel_tasks:4,compaction_percent:81,human_wait:"20m"}');await run('refresh(true)');await flush();
 assert.equal($('compaction-percent-value').textContent,'81%');
 // Browsers snap a range value to its step, but changing the other limit must retain the saved integer.
-$('compaction-percent').value='80';$('max-parallel-tasks').value='5';dispatch('input',{target:$('max-parallel-tasks')});await save();assert.deepEqual(sent().at(-1).body,{max_parallel_tasks:5,compaction_percent:81,run_idle_timeout:'30m',human_wait:'20m',max_fix_rounds:2});
+const roundedRevision=run('state.settings.revision');$('compaction-percent').value='80';$('max-parallel-tasks').value='5';dispatch('input',{target:$('max-parallel-tasks')});await save();assert.deepEqual(sent().at(-1).body,{max_parallel_tasks:5,compaction_percent:81,run_idle_timeout:'30m',human_wait:'20m',max_fix_rounds:2,revision:roundedRevision});
 clearSent();
 const minutes=()=>$('chat-minutes');
 assert.equal(document.querySelectorAll('#cache-section .provider-group button').length,0);
@@ -55,10 +55,10 @@ assert.deepEqual(Array.from(reasons.children).map(n=>n.textContent),['앞부분 
 assert.match(groups().find(g=>g.dataset.provider==='hive').textContent,/최근 7일 기록 없음/);
 const footer=()=>document.querySelector('#cache-section [data-cache-report] small').textContent;
 assert.match(footer(),/집계 시작/);assert.match(footer(),/최근 7일/);assert.match(footer(),/입력 토큰 환산/);assert.match(footer(),/5분 뒤 만료/);
-minutes().value='12';dispatch('input',{target:minutes()});
+const cacheRevision=run('state.settings.revision');minutes().value='12';dispatch('input',{target:minutes()});
 assert.equal($('cache-section').querySelector('[data-save="cache"]').getAttribute('aria-label'),'저장 중');
 await save();assert.equal(sent().length,1);
-assert.equal(sent().at(-1).path,'/settings/cache');assert.deepEqual(sent().at(-1).body,{chat_minutes:12});
+assert.equal(sent().at(-1).path,'/settings/cache');assert.deepEqual(sent().at(-1).body,{chat_minutes:12,revision:cacheRevision});
 assert.equal(run('state.saveDrafts.has("cache")'),false);
 await run('refresh(true)');await flush();assert.equal(minutes().value,'12','a saved non-preset duration changed on read');
 for(const value of ['', '0', '61', '1.5']){
@@ -72,7 +72,7 @@ run('settingsHold=false;settingsRelease()');await heldSave;
 assert.equal(minutes().value,'15','a late save response replaced a newer edit');assert.equal(run('state.settings.cache.chat_minutes'),15);
 await run('refresh(true)');await flush();assert.equal(minutes().value,'15','a settings read erased a duration draft');
 assert.equal(run('state.saveDrafts.get("cache").chat_minutes'),15);
-await save();assert.deepEqual(sent().at(-1).body,{chat_minutes:15});
+const pendingRevision=run('state.settings.revision');await save();assert.deepEqual(sent().at(-1).body,{chat_minutes:15,revision:pendingRevision});
 run('settingsStatus=400');minutes().value='16';dispatch('input',{target:minutes()});await save();
 assert.equal(minutes().value,'16');assert.match(document.querySelector('#cache-section .model-error').textContent,/test refusal/);
 run('settingsStatus=409');minutes().value='17';dispatch('input',{target:minutes()});await save();

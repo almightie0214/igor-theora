@@ -39,17 +39,24 @@ func (c *consoleControl) assistantSettings(ctx context.Context, route string, da
 	path := settingsPath()
 	warnings := []consoleRow{}
 	var err error
+	var revision *string
+	previous := ""
 	if route == "/settings/assistant/rule" {
 		var input struct {
-			Op   string               `json:"op"`
-			Rule config.AssistantRule `json:"rule"`
+			Op       string               `json:"op"`
+			Rule     config.AssistantRule `json:"rule"`
+			Revision *string              `json:"revision"`
 		}
 		if err = decodeConsole(data, &input); err == nil {
+			revision = input.Revision
+			if revision != nil {
+				previous = *revision
+			}
 			switch input.Op {
 			case "add":
-				err = config.AddAssistantRule(path, input.Rule)
+				err = config.AddAssistantRule(path, input.Rule, revision)
 			case "delete":
-				err = config.DeleteAssistantRule(path, input.Rule)
+				err = config.DeleteAssistantRule(path, input.Rule, revision)
 			default:
 				err = fmt.Errorf("op must be add or delete")
 			}
@@ -60,6 +67,7 @@ func (c *consoleControl) assistantSettings(ctx context.Context, route string, da
 			Mode      string   `json:"mode"`
 			Folders   []string `json:"folders"`
 			Threshold float64  `json:"detect_threshold"`
+			Revision  *string  `json:"revision"`
 		}
 		if err := decodeConsole(data, &input); err != nil {
 			return nil, 400, err
@@ -71,16 +79,27 @@ func (c *consoleControl) assistantSettings(ctx context.Context, route string, da
 		if readErr != nil {
 			return nil, 500, readErr
 		}
+		revision = input.Revision
+		if revision != nil {
+			previous = *revision
+		}
 		err = config.SaveAssistantSettings(path, input.Name, input.Mode, input.Folders, input.Threshold, func(old, next *config.Assistant) error {
 			warnings = c.assistantLabels(consoleLabelFolders(chats, peers, old), consoleLabelFolders(chats, peers, next))
 			return nil
-		})
+		}, revision)
 	}
 	if err != nil {
+		if err == config.ErrConfigChanged {
+			return nil, 409, err
+		}
 		return nil, 400, err
 	}
 	c.wakeEngine(c.home, target.Wake)
-	return consoleRow{"saved": true, "warnings": warnings}, 200, nil
+	row := consoleRow{"saved": true, "warnings": warnings}
+	if revision != nil {
+		row["previous_revision"], row["revision"] = previous, *revision
+	}
+	return row, 200, nil
 }
 
 func (c *consoleControl) assistantAvatarSet(route string, data []byte) (consoleRow, int, error) {

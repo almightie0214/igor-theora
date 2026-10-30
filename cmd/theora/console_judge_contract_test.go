@@ -29,6 +29,7 @@ func caseConsoleJudgeKey(t *testing.T) {
 	t.Run("key_case", caseJudgeSettingsCase)
 	t.Run("monthly cap", caseJudgeCap)
 	t.Run("PC month", caseJudgePCMonth)
+	t.Run("posted revisions", caseConsolePostedRevisions)
 	testHome(t)
 	_, _, c, h := writeConsole(t)
 	var hits atomic.Int32

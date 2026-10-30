@@ -36,7 +36,7 @@ func (c *consoleControl) shownModels(data []byte) (consoleRow, int, error) {
 	if errors.As(err, &pathErr) {
 		code = 500
 	}
-	return consoleRow{"revision": revision}, code, err
+	return consoleRow{"previous_revision": input.Revision, "revision": revision}, code, err
 }
 
 // Saved choices never depend on a live provider catalog or on configured roles.

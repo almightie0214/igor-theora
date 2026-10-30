@@ -18,6 +18,56 @@ import (
 	"time"
 )
 
+func caseConsolePartialRevision(t *testing.T) {
+	for _, tc := range []struct {
+		name, route string
+		body        consoleRow
+	}{
+		{"limits", "/settings/limits", consoleRow{"max_parallel_tasks": 3, "compaction_percent": 80, "run_idle_timeout": "30m", "human_wait": "20m", "max_fix_rounds": 7}},
+		{"cache", "/settings/cache", consoleRow{"chat_minutes": 12}},
+		{"assistant", "/settings/assistant", consoleRow{"name": "new", "mode": "sandbox", "detect_threshold": 0.8}},
+		{"rule add", "/settings/assistant/rule", consoleRow{"op": "add", "rule": config.AssistantRule{Kind: "send", Target: []string{"mail"}, Action: "ask"}}},
+		{"rule delete", "/settings/assistant/rule", consoleRow{"op": "delete", "rule": config.DefaultAssistant().Rules[0]}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testHome(t)
+			dir, _, c, h := writeConsole(t)
+			writeTestFile(t, settingsPath(), "{}")
+			settings, err := consoleSettings(dir)
+			designOK(t, err)
+			tc.body["revision"] = settings["revision"]
+			wakes, published := 0, ""
+			c.wakeEngine = func(string, string) {
+				wakes++
+				data, err := os.ReadFile(settingsPath())
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				published = fmt.Sprintf("%x", sha256.Sum256(data))
+				if _, _, err := config.SaveJudgeCap(settingsPath(), 7, published); err != nil {
+					t.Error(err)
+				}
+			}
+			out := consolePost(h, tc.route, string(mustJSON(t, tc.body)))
+			var response consoleRow
+			designOK(t, json.Unmarshal(out.Body.Bytes(), &response))
+			if out.Code != 200 || wakes != 1 || published == "" || response["revision"] != published || response["previous_revision"] != settings["revision"] {
+				t.Fatal("response must return its publication, not a later writer", out.Code, out.Body, published, wakes)
+			}
+			before := readFileString(t, settingsPath())
+			if fmt.Sprintf("%x", sha256.Sum256([]byte(before))) == published {
+				t.Fatal("intervening writer did not change revision")
+			}
+			tc.body["revision"] = published
+			out = consolePost(h, tc.route, string(mustJSON(t, tc.body)))
+			if out.Code != 409 || wakes != 1 || readFileString(t, settingsPath()) != before {
+				t.Fatal("stale save changed file or woke engine", out.Code, out.Body, wakes)
+			}
+		})
+	}
+}
+
 func caseConsoleAssistantAPI(t *testing.T) {
 	testHome(t)
 	t.Run("profile", checkAssistantNameNav)
@@ -161,7 +211,7 @@ func caseConsoleAssistantUndo(t *testing.T) {
 
 func assistantConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Handler) {
 	dir, s, c, h := writeConsole(t)
-	designOK(t, config.SaveAssistantSettings(settingsFileIn("theora.json"), "", "sandbox", nil, 0.8, nil))
+	designOK(t, config.SaveAssistantSettings(settingsFileIn("theora.json"), "", "sandbox", nil, 0.8, nil, nil))
 	return dir, s, c, h
 }
 

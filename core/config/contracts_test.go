@@ -284,10 +284,11 @@ func TestConfigWrites(t *testing.T) {
 		{"SaveRoleValidatesPublishedVersion", checkSaveRoleValidatesPublishedVersion},
 		{"SaveLimitsKeepsOtherKeys", checkSaveLimitsKeepsOtherKeys},
 		{"SaveFixRounds", checkSaveFixRounds},
+		{"PartialSaveRevision", checkPartialSaveRevision},
 		{"SaveLimitsInvalidLeavesFile", func(t *testing.T) {
 			path, unchanged := assistantFile(t)
 			for _, limits := range [][2]int{{0, 80}, {17, 80}, {3, 49}, {3, 96}} {
-				if err := SaveLimits(path, limits[0], limits[1], "30m", "20m", nil); err == nil {
+				if err := SaveLimits(path, limits[0], limits[1], "30m", "20m", nil, nil); err == nil {
 					t.Fatalf("accepted invalid limits %v", limits)
 				}
 				if got := assistantData(t, path); string(got) != string(unchanged) {
@@ -295,13 +296,13 @@ func TestConfigWrites(t *testing.T) {
 				}
 			}
 			for _, idle := range []string{"", "0", "0s", "-1s", "invalid", "999999999999999999999h"} {
-				if err := SaveLimits(path, 3, 80, idle, "20m", nil); err == nil {
+				if err := SaveLimits(path, 3, 80, idle, "20m", nil, nil); err == nil {
 					t.Fatalf("accepted invalid idle duration %q", idle)
 				}
 				if got := assistantData(t, path); string(got) != string(unchanged) {
 					t.Fatalf("invalid idle duration %q changed file: %s", idle, got)
 				}
-				if err := SaveLimits(path, 3, 80, "30m", idle, nil); err == nil {
+				if err := SaveLimits(path, 3, 80, "30m", idle, nil, nil); err == nil {
 					t.Fatalf("accepted invalid human wait duration %q", idle)
 				}
 				if got := assistantData(t, path); string(got) != string(unchanged) {
@@ -527,7 +528,7 @@ func checkAssistantSave(t *testing.T) {
 		}
 		return nil
 	}
-	if err := SaveAssistantSettings(path, "", "sandbox", []string{folder}, 0.8, after); err != nil {
+	if err := SaveAssistantSettings(path, "", "sandbox", []string{folder}, 0.8, after, nil); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 1 || strings.Contains(string(assistantData(t, path)), `"name"`) {
@@ -541,7 +542,7 @@ func checkAssistantSave(t *testing.T) {
 			return fmt.Errorf("unexpected defaults save callback: %#v -> %#v", old, next)
 		}
 		return nil
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	data := assistantData(t, path)
@@ -555,7 +556,7 @@ func testAssistantSavedRules(t *testing.T, path string, original []byte) {
 	rule := AssistantRule{Kind: "send", Target: []string{"mail_send"}, Action: "allow"}
 	defaults := len(DefaultAssistant().Rules)
 	for i := 0; i < 2; i++ {
-		if err := AddAssistantRule(path, rule); err != nil {
+		if err := AddAssistantRule(path, rule, nil); err != nil {
 			t.Fatal(err)
 		}
 		checkAssistantFields(t, original, assistantData(t, path))
@@ -563,14 +564,14 @@ func testAssistantSavedRules(t *testing.T, path string, original []byte) {
 	if a := loadAssistant(t, path); len(a.Rules) != defaults+1 || !reflect.DeepEqual(a.Rules[defaults], rule) {
 		t.Fatalf("duplicate rule or wrong target: %#v", a)
 	}
-	if err := SaveAssistantSettings(path, "  나래  ", "unrestricted", nil, 1, nil); err != nil {
+	if err := SaveAssistantSettings(path, "  나래  ", "unrestricted", nil, 1, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if a := loadAssistant(t, path); len(a.Rules) != defaults+1 || a.Name != "나래" || a.Mode != "unrestricted" || a.DetectThreshold != 1 || len(a.Folders) != 0 || strings.Contains(string(assistantData(t, path)), "  나래  ") {
 		t.Fatalf("settings lost rules or were not updated: %#v", a)
 	}
 	checkAssistantFields(t, original, assistantData(t, path))
-	if err := DeleteAssistantRule(path, rule); err != nil {
+	if err := DeleteAssistantRule(path, rule, nil); err != nil {
 		t.Fatal(err)
 	}
 	checkAssistantFields(t, original, assistantData(t, path))
@@ -740,7 +741,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	if err := os.Link(path, old); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveLimits(path, 16, 95, "1h30m", "35m", nil); err != nil {
+	if err := SaveLimits(path, 16, 95, "1h30m", "35m", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	data := assistantData(t, path)
@@ -754,7 +755,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{16, 95} || [2]Duration{cfg.Tools.RunIdleTimeout, cfg.Limits.HumanWait} != [2]Duration{Duration(90 * time.Minute), Duration(35 * time.Minute)} {
 		t.Fatal(cfg, err)
 	}
-	if err := SaveLimits(path, 1, 50, "1ns", "1ns", nil); err != nil {
+	if err := SaveLimits(path, 1, 50, "1ns", "1ns", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err = Parse(path, assistantData(t, path))
@@ -817,7 +818,7 @@ func checkSaveChatMinutesKeepsOtherKeys(t *testing.T) {
 	if err := os.Link(path, old); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveChatMinutes(path, 12); err != nil {
+	if err := SaveChatMinutes(path, 12, nil); err != nil {
 		t.Fatal(err)
 	}
 	data := assistantData(t, path)
@@ -857,7 +858,7 @@ func checkSaveChatMinutesValues(t *testing.T) {
 		if err := os.WriteFile(path, original, 0600); err != nil {
 			t.Fatal(err)
 		}
-		err := SaveChatMinutes(path, minutes)
+		err := SaveChatMinutes(path, minutes, nil)
 		if minutes == 1 || minutes == 60 {
 			if err != nil {
 				t.Fatal(err)

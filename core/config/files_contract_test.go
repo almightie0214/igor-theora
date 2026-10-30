@@ -248,15 +248,15 @@ func checkAmbiguousTopLevelKeys(t *testing.T) {
 					_, err := SaveShownModels(path, Models{Shown: []string{"codex:new"}}, revision)
 					return err
 				}},
-				{"limits", func(path string, _ Config, _ string) error { return SaveLimits(path, 4, 80, "30m", "20m", nil) }},
+				{"limits", func(path string, _ Config, _ string) error { return SaveLimits(path, 4, 80, "30m", "20m", nil, nil) }},
 				{"cache", func(path string, _ Config, _ string) error {
-					return SaveChatMinutes(path, 12)
+					return SaveChatMinutes(path, 12, nil)
 				}},
 				{"assistant", func(path string, _ Config, _ string) error {
-					return SaveAssistantSettings(path, "", "sandbox", nil, 0.8, nil)
+					return SaveAssistantSettings(path, "", "sandbox", nil, 0.8, nil, nil)
 				}},
 				{"role", func(path string, cfg Config, _ string) error {
-					_, err := SaveRole(path, "reviewer", cfg.Roles.Reviewer.Entries(), []Role{{Provider: "codex", Model: "new", Effort: "high"}})
+					_, err := SaveRole(path, "reviewer", cfg.Roles.Reviewer.Entries(), []Role{{Provider: "codex", Model: "new", Effort: "high"}}, nil)
 					return err
 				}},
 			} {
@@ -297,8 +297,10 @@ func checkSaveRoleKeepsOtherKeys(t *testing.T) {
 			before = cfg.Roles.Retro.Entries()
 			next = []Role{}
 		}
-		revision, err := SaveRole(path, name, before, next)
-		if err != nil {
+		prior := rolesRevision(assistantData(t, path))
+		previous := "untouched"
+		revision, err := SaveRole(path, name, before, next, &previous)
+		if err != nil || previous != prior {
 			t.Fatal(name, err)
 		}
 		data, _ := os.ReadFile(path)
@@ -327,16 +329,17 @@ func checkSaveRoleConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"implementer", "reviewer"} {
-		if _, err := SaveRole(path, name, before, next); err != nil {
+		if _, err := SaveRole(path, name, before, next, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := SaveRole(path, "maestro", cfg.Roles.Maestro.Entries(), next); !errors.Is(err, ErrConfigChanged) {
+	if _, err := SaveRole(path, "maestro", cfg.Roles.Maestro.Entries(), next, nil); !errors.Is(err, ErrConfigChanged) {
 		t.Fatal(err)
 	}
 	original, _ := os.ReadFile(path)
-	if _, err := SaveRole(path, "reviewer", before, next); !errors.Is(err, ErrConfigChanged) {
-		t.Fatal(err)
+	previous := "untouched"
+	if _, err := SaveRole(path, "reviewer", before, next, &previous); !errors.Is(err, ErrConfigChanged) || previous != "untouched" {
+		t.Fatal("rejected role save changed previous revision", err, previous)
 	}
 	after, _ := os.ReadFile(path)
 	if !bytes.Equal(original, after) {
@@ -348,7 +351,7 @@ func checkSaveRoleInvalidLeavesFile(t *testing.T) {
 	path, cfg, _ := rolesFile(t, `{}`)
 	before := cfg.Roles.Reviewer.Entries()
 	for _, list := range [][]Role{nil, {{}}, {before[0], before[0]}, {{Provider: "claude", Model: "opus", Effort: "high", ServiceTier: "priority"}}} {
-		if _, err := SaveRole(path, "reviewer", before, list); err == nil {
+		if _, err := SaveRole(path, "reviewer", before, list, nil); err == nil {
 			t.Fatal("invalid role accepted", list)
 		}
 		data, _ := os.ReadFile(path)
@@ -375,7 +378,7 @@ func checkSaveRoleValidatesPublishedVersion(t *testing.T) {
 	}
 	before := cfg.Roles.Reviewer.Entries()
 	invalid := []Role{{Provider: "claude", Model: "claude-opus-5-5", Effort: "high", ServiceTier: "priority"}}
-	if _, err := SaveRole(path, "reviewer", before, invalid); err == nil {
+	if _, err := SaveRole(path, "reviewer", before, invalid, nil); err == nil {
 		t.Fatal("invalid role was published")
 	}
 	if data, err := os.ReadFile(path); err != nil || string(data) != original {
@@ -385,7 +388,7 @@ func checkSaveRoleValidatesPublishedVersion(t *testing.T) {
 		t.Fatalf("the file no longer loads: %v", err)
 	}
 	valid := []Role{{Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}}
-	if _, err := SaveRole(path, "reviewer", before, valid); err != nil {
+	if _, err := SaveRole(path, "reviewer", before, valid, nil); err != nil {
 		t.Fatal(err)
 	}
 	if cfg, err := Parse(path, assistantData(t, path)); err != nil || cfg.Roles.Reviewer.Model != "claude-opus-5-5" {
@@ -408,7 +411,7 @@ func checkSaveRoleConcurrent(t *testing.T) {
 	for _, model := range []string{"one", "two"} {
 		go func() {
 			<-start
-			_, err := SaveRole(path, "reviewer", cfg.Roles.Reviewer.Entries(), []Role{{Provider: "codex", Model: model, Effort: "high"}})
+			_, err := SaveRole(path, "reviewer", cfg.Roles.Reviewer.Entries(), []Role{{Provider: "codex", Model: model, Effort: "high"}}, nil)
 			done <- err
 		}()
 	}

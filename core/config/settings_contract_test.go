@@ -78,7 +78,7 @@ func checkSaveFixRounds(t *testing.T) {
 	original := `{"limits":{"MAX_FIX_ROUNDS":7,"max_fix_roundſ":9,"no_progress_window":5}}`
 	writeSettingsFile(t, path, original)
 	for _, rounds := range []int{0, -1} {
-		if err := SaveLimits(path, 3, 80, "30m", "20m", &rounds); err == nil || string(assistantData(t, path)) != original {
+		if err := SaveLimits(path, 3, 80, "30m", "20m", &rounds, nil); err == nil || string(assistantData(t, path)) != original {
 			t.Fatalf("invalid rounds=%d error=%v", rounds, err)
 		}
 	}
@@ -87,7 +87,7 @@ func checkSaveFixRounds(t *testing.T) {
 		if rounds != nil {
 			*rounds, want = 1000000, 1000000
 		}
-		if err := SaveLimits(path, 3, 80, "30m", "20m", rounds); err != nil {
+		if err := SaveLimits(path, 3, 80, "30m", "20m", rounds, nil); err != nil {
 			t.Fatal(err)
 		}
 		cfg, err := Parse(path, assistantData(t, path))
@@ -182,30 +182,30 @@ func checkFoldedUpdates(t *testing.T) {
 		correct                  func(Config) bool
 	}{
 		{"limits", "limits", `{"limits":{"max_attempts":5,"MAX_ATTEMPTS":7,"max_parallel_taſks":4}}`, "max_parallel_tasks", []string{"max_attempts", "MAX_ATTEMPTS"},
-			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "20m", nil) },
+			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "20m", nil, nil) },
 			func(c Config) bool {
 				return c.Limits.MaxParallelTasks == 6 && c.Limits.CompactionPercent == 80 && c.Limits.MaxAttempts == 7
 			}},
 		{"human wait", "limits", `{"limits":{"HUMAN_WAIT":"2h","human_wait":"3h","max_attempts":7}}`, "human_wait", []string{"max_attempts"},
-			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "25m", nil) },
+			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "25m", nil, nil) },
 			func(c Config) bool {
 				return c.Limits.HumanWait == Duration(25*time.Minute) && c.Limits.MaxAttempts == 7
 			}},
 		{"tools", "tools", `{"tools":{"RUN_IDLE_TIMEOUT":"2h","run_idle_timeout":"3h"}}`, "run_idle_timeout", nil,
-			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "20m", nil) },
+			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "20m", nil, nil) },
 			func(c Config) bool { return c.Tools.RunIdleTimeout == Duration(45*time.Minute) }},
 		{"cache", "cache", `{"cache":{"chat_minuteſ":20}}`, "chat_minutes", nil,
-			func(path string, _ Config) error { return SaveChatMinutes(path, 12) },
+			func(path string, _ Config) error { return SaveChatMinutes(path, 12, nil) },
 			func(c Config) bool { return c.Cache.ChatMinutes == 12 }},
 		{"role", "roles", `{"roles":{"implementer":{"provider":"codex","model":"first","effort":"high"},"IMPLEMENTER":{"provider":"codex","model":"second","effort":"high"},"REVIEWER":{"provider":"codex","model":"old","effort":"high"}}}`, "reviewer", []string{"implementer", "IMPLEMENTER"},
 			func(path string, c Config) error {
-				_, err := SaveRole(path, "reviewer", c.Roles.Reviewer.Entries(), []Role{{Provider: "codex", Model: "new", Effort: "high"}})
+				_, err := SaveRole(path, "reviewer", c.Roles.Reviewer.Entries(), []Role{{Provider: "codex", Model: "new", Effort: "high"}}, nil)
 				return err
 			},
 			func(c Config) bool { return c.Roles.Implementer.Model == "second" && c.Roles.Reviewer.Model == "new" }},
 		{"role off", "roles", `{"roles":{"implementer":{"provider":"codex","model":"first","effort":"high"},"checker":{"provider":"codex","model":"assist","effort":"high"},"checKer":{"provider":"codex","model":"other","effort":"high"}}}`, "checker", []string{"implementer"},
 			func(path string, c Config) error {
-				_, err := SaveRole(path, "checker", c.Roles.Checker.Entries(), nil)
+				_, err := SaveRole(path, "checker", c.Roles.Checker.Entries(), nil, nil)
 				return err
 			},
 			func(c Config) bool { return rolesEqual(c.Roles.Checker, Role{}) }},
@@ -236,6 +236,54 @@ func checkFoldedUpdates(t *testing.T) {
 				if strings.EqualFold(key, tc.owned) && key != tc.owned {
 					t.Fatal("stale setting key", key)
 				}
+			}
+		})
+	}
+}
+
+func checkPartialSaveRevision(t *testing.T) {
+	rule := DefaultAssistant().Rules[0]
+	for _, tc := range []struct {
+		name string
+		save func(string, *string) error
+	}{
+		{"limits", func(path string, revision *string) error {
+			return SaveLimits(path, 4, 80, "45m", "25m", nil, revision)
+		}},
+		{"cache", func(path string, revision *string) error { return SaveChatMinutes(path, 12, revision) }},
+		{"assistant", func(path string, revision *string) error {
+			return SaveAssistantSettings(path, "new", "sandbox", nil, 0.8, nil, revision)
+		}},
+		{"rule add", func(path string, revision *string) error { return AddAssistantRule(path, rule, revision) }},
+		{"rule delete", func(path string, revision *string) error { return DeleteAssistantRule(path, rule, revision) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "theora.json")
+			revision := rolesRevision([]byte("{}"))
+			if err := tc.save(path, &revision); err != nil {
+				t.Fatal(err)
+			}
+			published := assistantData(t, path)
+			if revision != rolesRevision(published) {
+				t.Fatal("success did not return published revision", revision, string(published))
+			}
+			next, _, err := SaveJudgeCap(path, 7, revision)
+			if err != nil {
+				t.Fatal("returned revision did not chain into another writer", err)
+			}
+			before := assistantData(t, path)
+			stale := revision
+			if err := tc.save(path, &stale); !errors.Is(err, ErrConfigChanged) || stale != revision || string(assistantData(t, path)) != string(before) {
+				t.Fatal("stale save changed file or revision", err, stale)
+			}
+			if next != rolesRevision(before) {
+				t.Fatal("intervening cap save revision differs from file")
+			}
+			invalid := `{"limits":{"no_progress_window":-1}}`
+			writeSettingsFile(t, path, invalid)
+			revision = rolesRevision([]byte(invalid))
+			if err := tc.save(path, &revision); err == nil || revision != rolesRevision([]byte(invalid)) || string(assistantData(t, path)) != invalid {
+				t.Fatal("failed validation changed file or revision", err, revision)
 			}
 		})
 	}
@@ -298,11 +346,11 @@ func checkRemovedRoleWrites(t *testing.T) {
 		save func(string, Config) error
 	}{
 		{"role", func(path string, cfg Config) error {
-			_, err := SaveRole(path, "maestro", cfg.Roles.Maestro.Entries(), cfg.Roles.Maestro.Entries())
+			_, err := SaveRole(path, "maestro", cfg.Roles.Maestro.Entries(), cfg.Roles.Maestro.Entries(), nil)
 			return err
 		}},
 		{"limits", func(path string, cfg Config) error {
-			return SaveLimits(path, cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent, "30m", "20m", nil)
+			return SaveLimits(path, cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent, "30m", "20m", nil, nil)
 		}},
 		{"full", func(path string, cfg Config) error { return Save(path, cfg) }},
 	} {
@@ -490,14 +538,14 @@ func checkFirstConfigSave(t *testing.T) {
 		check func(Config) bool
 	}{
 		{"role", func(path string, cfg Config) error {
-			_, err := SaveRole(path, "reviewer", cfg.Roles.Reviewer.Entries(), []Role{{Provider: "codex", Model: "custom", Effort: "high"}})
+			_, err := SaveRole(path, "reviewer", cfg.Roles.Reviewer.Entries(), []Role{{Provider: "codex", Model: "custom", Effort: "high"}}, nil)
 			return err
 		}, func(cfg Config) bool { return cfg.Roles.Reviewer.Model == "custom" }},
-		{"limits", func(path string, _ Config) error { return SaveLimits(path, 4, 80, "45m", "25m", nil) },
+		{"limits", func(path string, _ Config) error { return SaveLimits(path, 4, 80, "45m", "25m", nil, nil) },
 			func(cfg Config) bool {
 				return cfg.Limits.MaxParallelTasks == 4 && cfg.Limits.CompactionPercent == 80 && cfg.Tools.RunIdleTimeout == Duration(45*time.Minute) && cfg.Limits.HumanWait == Duration(25*time.Minute)
 			}},
-		{"cache", func(path string, _ Config) error { return SaveChatMinutes(path, 12) },
+		{"cache", func(path string, _ Config) error { return SaveChatMinutes(path, 12, nil) },
 			func(cfg Config) bool { return cfg.Cache.ChatMinutes == 12 }},
 		{"models", func(path string, _ Config) error {
 			_, err := SaveShownModels(path, Models{Shown: []string{"codex:custom"}}, rolesRevision([]byte("{}")))
@@ -508,7 +556,7 @@ func checkFirstConfigSave(t *testing.T) {
 			return err
 		}, func(cfg Config) bool { return cfg.Retro.Every == "off" && cfg.Retro.At == "12:34" }},
 		{"assistant", func(path string, _ Config) error {
-			return SaveAssistantSettings(path, "", "sandbox", nil, 0.8, nil)
+			return SaveAssistantSettings(path, "", "sandbox", nil, 0.8, nil, nil)
 		}, func(cfg Config) bool { return cfg.Assistant != nil && cfg.Assistant.DetectThreshold == 0.8 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

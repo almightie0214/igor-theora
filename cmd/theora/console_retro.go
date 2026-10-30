@@ -155,7 +155,7 @@ func (c *consoleControl) retroSettings(data []byte, target consoleTarget) (conso
 	if err == nil {
 		c.wakeEngine(c.home, target.Wake)
 	}
-	return consoleRow{"revision": revision}, code, err
+	return consoleRow{"previous_revision": input.Revision, "revision": revision}, code, err
 }
 
 func (c *consoleControl) retroRun(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {

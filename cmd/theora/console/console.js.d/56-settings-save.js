@@ -6,8 +6,8 @@ function settingsPayload(kind) {
  if(kind==='gestures')return gesturePreferences.read();
  if(kind.startsWith('role:')){const role=kind.slice(5);return {role,before:state.saveDrafts.get(kind)?.before||state.settings.roles[role]||[],entries:roleArray(role).map(r=>({...r}))};}
  if(kind==='retro')return {retro:{every:state.settings.retro.every,at:state.settings.retro.at}};
- if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value),compaction_percent:Number($('compaction-percent').dataset.current),run_idle_timeout:$('run-idle-timeout').value,human_wait:$('human-wait').value,max_fix_rounds:Number($('max-fix-rounds').value)};
- if(kind==='cache')return {chat_minutes:Number($('chat-minutes').value)};
+ if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value),compaction_percent:Number($('compaction-percent').dataset.current),run_idle_timeout:$('run-idle-timeout').value,human_wait:$('human-wait').value,max_fix_rounds:Number($('max-fix-rounds').value),revision:state.settings.revision};
+ if(kind==='cache')return {chat_minutes:Number($('chat-minutes').value),revision:state.settings.revision};
  if(kind==='judge')return {enabled:document.querySelector('[data-judge-enabled]').getAttribute('aria-pressed')==='true'};
  if(kind==='judge-cap')return {monthly_usd_cap:Number($('judge-monthly-cap').value),revision:$('judge-cap').dataset.revision};
  if(kind==='judge-settings'){
@@ -93,25 +93,18 @@ async function sendSettings() {
   }
  }
  if(kind.startsWith('role:'))state.saveMarks.set(kind,{...state.saveMarks.get(kind),sent:payload.entries.map(r=>({...r}))});
- // The form and the latest settings read can have different revision baselines.
- const sentRevision=payload.revision||state.settings.revision;
  saveMark(kind,'saving');
  try {
   const path=kind.startsWith('role:')?'/settings/roles':kind==='judge-settings'?'/judge/settings':kind==='judge-cap'?'/judge/cap':kind==='judge'?'/judge/enabled':kind.startsWith('credits:')?'/provider/credits':'/settings/'+kind;
   const result=await post(path,['retro','models'].includes(kind)?{revision:state.settings.revision,...payload}:payload);
   if(result.status===200) {
    const beforeRoles=state.settings.roles;
-   const form=$('judge-settings'),sameForm=form?.dataset.revision===sentRevision,sameSettings=state.settings.revision===sentRevision;
-   if(result.revision){
-    for(const id of ['judge-settings','judge-cap']){
-     const node=$(id);if(node?.dataset.revision===sentRevision)node.dataset.revision=result.revision;
-     const draft=state.saveDrafts.get(id);
-     if(draft&&draft!==payload&&draft.revision===sentRevision)draft.revision=result.revision;
-    }
-    if(sameSettings)state.settings.revision=result.revision;
-   }
+   const previous=result.previous_revision,form=$('judge-settings'),sameForm=form?.dataset.revision===previous,sameSettings=state.settings.revision===previous;
+   const snapshotCurrent=!result.snapshot_revision||result.snapshot_revision===result.revision;
+   linkSettingsRevision(previous,result.revision,payload);
+   if(!snapshotCurrent)state.settingsDirty=true;
    const judge=result.judge||(kind==='judge'?(await get('/api/settings')).judge:null);
-   if(judge){
+   if(judge&&snapshotCurrent){
     const current=!['judge-settings','judge-cap'].includes(kind)||sameSettings;
     if(current){state.settings.judge={...judge,saved_monthly_usd_cap:judge.monthly_usd_cap};const draft=state.saveDrafts.get('judge-cap');if(draft&&draft!==payload)state.settings.judge.monthly_usd_cap=draft.monthly_usd_cap;}
     if((!['judge-settings','judge-cap'].includes(kind)||sameForm)&&$('judge-state'))$('judge-state').innerHTML=V.judgeState(judge);
@@ -125,10 +118,8 @@ async function sendSettings() {
     paintRoleCapabilities(beforeSaved,state.settings.savedModels);
     paintShownModels();
    }
-   if(['limits','cache'].includes(kind))state.settings.revision=(await get('/api/settings')).revision;
    const newer=state.saveDrafts.get(kind);
-   if(result.revision&&payload.revision&&newer&&newer!==payload&&newer.revision===payload.revision)newer.revision=result.revision;
-   if(kind.startsWith('role:')) {
+   if(kind.startsWith('role:')&&snapshotCurrent) {
     if(newer&&newer!==payload&&JSON.stringify(newer.before)===JSON.stringify(payload.before))newer.before=payload.entries;
     for(const [key,draft] of state.saveDrafts)if(key.startsWith('role:')&&key!==kind)draft.before=result.roles[draft.role];
     state.settings.roles=result.roles;state.settings.roles_inherited=result.roles_inherited;

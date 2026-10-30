@@ -15,6 +15,15 @@ function applySettingsDrafts(data) {
   }
  }
 }
+// Only a successful writer can connect these baselines; a settings read may include an external edit.
+function linkSettingsRevision(before,after,sent=null) {
+ if(!before||!after)return;
+ for(const id of ['judge-settings','judge-cap']){
+  const form=$(id);if(form?.dataset.revision===before)form.dataset.revision=after;
+ }
+ for(const draft of state.saveDrafts.values())if(draft!==sent&&draft.revision===before)draft.revision=after;
+ if(state.settings.revision===before)state.settings.revision=after;
+}
 function paintSettingsNav() {
  const toggle=document.querySelector('[data-settings-nav]'),nav=toggle?.closest('.settings-nav');
  if(!toggle||!nav)return;
@@ -163,8 +172,8 @@ onAction('judge-settings-cancel', async ()=>{
  const select=$('judge-chat-model');select.dataset.current=j.mode==='chat'?j.provider+':'+j.model:'';
  select.innerHTML=V.judgeModels(state.models,state.settings.accounts,select.dataset.current);select.value=select.dataset.current;
  form.dataset.revision=data.revision;
- const cap=$('judge-cap');if(cap)cap.dataset.revision=data.revision;
- const draft=state.saveDrafts.get('judge-cap');if(draft)draft.revision=data.revision;
+ const cap=$('judge-cap'),draft=state.saveDrafts.get('judge-cap');
+ if(cap){cap.dataset.revision=draft?.revision||data.revision;if(!draft)$('judge-monthly-cap').value=j.monthly_usd_cap;}
  $('judge-state').innerHTML=V.judgeState(j);judgeModeFields();paintSaveMarks();$('judge-mode').focus({preventScroll:true});
  rememberJudgeForm();
 });
