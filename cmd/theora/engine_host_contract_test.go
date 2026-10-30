@@ -556,6 +556,15 @@ func (g hostBuildGit) BranchHead(context.Context, string) (string, bool, error) 
 	return *g.head, true, nil
 }
 func (g hostBuildGit) BuildChanged(context.Context, string, string) (bool, error) { return true, nil }
+func (g hostBuildGit) CommitsBetween(ctx context.Context, revision, head string) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if revision == head {
+		return nil, nil
+	}
+	return []string{head}, nil
+}
 func (g hostBuildGit) IsAncestor(_ context.Context, from, to string) (bool, error) {
 	return from == to || to != strings.Repeat("a", 40), nil
 }
