@@ -161,7 +161,7 @@ func caseTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
 		failure graph.Failure
 		attempt int
 	}{
-		{"retry", graph.GateFailed, 0},
+		{"reopen", graph.GateFailed, 0},
 	} {
 		t.Run(tc.command+"/"+string(tc.failure), func(t *testing.T) {
 			dir, s := projectStore(t)
@@ -172,6 +172,7 @@ func caseTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
 				t.Fatal(err)
 			}
 			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: tc.failure, MaxAttempts: 1})
+			transitionTask(t, s, ref, graph.Event{Kind: graph.Close, Reason: "replaced"})
 			path := filepath.Join(dir, ".theora", "data", "task.lock")
 			writeTestFile(t, path, "unused\n")
 			args := []string{"task", tc.command, "g/t"}
@@ -184,7 +185,7 @@ func caseTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
 			})
 			t.Run("operator note", func(t *testing.T) {
 				events, err := s.Events(context.Background(), id)
-				if err != nil || len(events) != 1 || !strings.Contains(events[0].Payload, `"by":"human"`) {
+				if err != nil || len(events) != 1 || !strings.Contains(events[0].Payload, `"by":"human"`) || !strings.Contains(events[0].Payload, `"action":"reopen"`) {
 					t.Fatalf("operator note: %+v %v", events, err)
 				}
 			})
@@ -199,6 +200,61 @@ func caseTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
 			events, err := s.Events(context.Background(), id)
 			if err != nil || len(events) != 1 {
 				t.Fatalf("refusal left a note: %+v %v", events, err)
+			}
+		})
+	}
+}
+
+func caseTaskReopenStates(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		state                graph.Status
+		closed, dependencies bool
+		want                 graph.Status
+	}{
+		{"closed without run", graph.ReadyStatus, true, false, graph.ReadyStatus},
+		{"closed waiting", graph.Pending, true, true, graph.Pending},
+		{"ready", graph.ReadyStatus, false, false, ""},
+		{"pending", graph.Pending, false, true, ""},
+		{"running", graph.Running, false, false, ""},
+		{"done", graph.Done, false, false, ""},
+		{"paused", graph.Paused, false, false, ""},
+		{"failed", graph.Blocked, false, false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, s := projectStore(t)
+			data := `{"id":"g","title":"g","spec":"g","tasks":[{"id":"t","title":"t","spec":"t","touches":["t.txt"]}]}`
+			if tc.dependencies {
+				data = `{"id":"g","title":"g","spec":"g","tasks":[{"id":"pre","title":"pre","spec":"pre","touches":["pre.txt"]},{"id":"t","title":"t","spec":"t","touches":["t.txt"],"deps":["pre"]}]}`
+			}
+			addSeqGoal(t, s, data)
+			ref := graph.TaskRef{GoalID: "g", ID: "t"}
+			switch tc.state {
+			case graph.Running, graph.Done, graph.Paused, graph.Blocked:
+				transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+			}
+			switch tc.state {
+			case graph.Done:
+				transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "published"})
+			case graph.Paused:
+				transitionTask(t, s, ref, graph.Event{Kind: graph.UserStopped})
+			case graph.Blocked:
+				transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+			}
+			if tc.closed {
+				transitionTask(t, s, ref, graph.Event{Kind: graph.Close, Reason: "replaced"})
+			}
+			before, err := s.Task(t.Context(), ref)
+			designOK(t, err)
+			code, out, stderr := invoke(t, dir, "task", "reopen", "g/t")
+			after, err := s.Task(t.Context(), ref)
+			designOK(t, err)
+			if tc.want == "" {
+				if code != 1 || out != "" || !strings.Contains(stderr, "task transition not allowed") || !reflect.DeepEqual(before, after) {
+					t.Fatal(code, out, stderr, before, after)
+				}
+			} else if !reflect.DeepEqual([]any{code, out, stderr, after.Status, after.Attempt, after.BlockedReason}, []any{0, "", "", tc.want, 0, ""}) {
+				t.Fatal(code, out, stderr, after)
 			}
 		})
 	}

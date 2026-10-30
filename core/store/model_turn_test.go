@@ -212,7 +212,9 @@ func checkFirstCycleReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`UPDATE tasks SET attempt=0,status='ready',execution_selected=0 WHERE goal_id='g' AND id='a'`); err != nil {
+	moveTask(t, s, ref, graph.Event{Kind: graph.UserStopped})
+	moveTask(t, s, ref, graph.Event{Kind: graph.Close, Reason: "withdrawn"})
+	if err := s.Reopen(ctx, ref, "human"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {

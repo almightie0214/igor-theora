@@ -794,10 +794,10 @@ func checkPriorityEnding(t *testing.T, ending string) {
 		generation++
 	}
 	checkGoalPositions(t, s, generation, map[string]int{"g": 0})
-	if err := s.Retry(ctx, graph.TaskRef{GoalID: "g", ID: "a"}, "human"); err != nil {
+	if err := s.Reopen(ctx, graph.TaskRef{GoalID: "g", ID: "a"}, "human"); err != nil {
 		t.Fatal(err)
 	}
-	checkGoalPositions(t, s, generation, map[string]int{"g": 0})
+	checkGoalPositions(t, s, generation+1, map[string]int{"g": 0})
 }
 
 func checkPriorityDone(t *testing.T, s *Store, generation int64) {

@@ -16,6 +16,7 @@ func TestTaskStateWriter(t *testing.T) {
 		{"ApplyTransitionIsTheOnlyWriter", checkApplyTransitionIsTheOnlyWriter},
 		{"ForeignKeysEnforced", checkForeignKeysEnforced},
 		{"PauseReasonIsPartOfTransition", checkPauseStateWriter},
+		{"ReopenClearsSelection", checkReopenStateWriter},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -60,6 +61,56 @@ func checkApplyTransitionIsTheOnlyWriter(t *testing.T) {
 	var stamp string
 	if err := s.db.QueryRow("SELECT updated_at FROM tasks WHERE id='a'").Scan(&stamp); err != nil || stamp != "2026-10-05T03:00:00Z" {
 		t.Fatalf("UTC timestamp: %s %v", stamp, err)
+	}
+}
+
+func checkReopenStateWriter(t *testing.T) {
+	s := newStore(t)
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	run := actionRun(t, s, ref, "implement", graph.NoSubmit)
+	if _, err := s.RecordAttemptAdvice(ctx, ref, run, designAt()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("UPDATE tasks SET status='blocked',blocked_reason='closed: withdrawn' WHERE goal_id='g' AND id='a'"); err != nil {
+		t.Fatal(err)
+	}
+	executionCommand(t, s, 0, "task", "start", "g/b")
+	// Closed predecessors are excluded by start; retain a historical selection.
+	if _, err := s.db.Exec("UPDATE tasks SET execution_selected=1 WHERE goal_id='g' AND id='a'"); err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.Task(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := graph.Next(task, graph.Event{Kind: graph.Reopen, AllDependenciesDone: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ApplyTransition(ctx, ref, tr, designAt()); err != nil {
+		t.Fatal(err)
+	}
+	checkExecutionSelected(t, s, "g", "a", false, 2)
+	checkExecutionSelected(t, s, "g", "b", true, 1)
+	events, err := s.Events(ctx, run)
+	if err != nil || len(events) != 2 {
+		t.Fatal(events, err)
+	}
+	checkActionNote(t, s, run, "operator_action", map[string]any{"by": "engine", "action": "reopen"}, 2)
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	current := actionRun(t, s, ref, "implement", graph.NoSubmit)
+	if err := s.AttemptChoiceCurrent(ctx, ref, run); err == nil {
+		t.Fatal("accepted retired failure source")
+	}
+	choice, err := s.PendingAttemptChoice(ctx, ref)
+	if err != nil || choice != 0 {
+		t.Fatal("old choice became current", choice, err)
+	}
+	logs, err := s.LatestTaskLog(ctx, ref)
+	if err != nil || len(logs) != 1 || logs[0].Run.ID != current {
+		t.Fatal("old execution leaked into current log", logs, err)
 	}
 }
 

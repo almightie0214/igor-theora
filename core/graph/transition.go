@@ -19,6 +19,7 @@ const (
 	ReviewPassed           EventKind = "review_passed"
 	Reset                  EventKind = "reset"
 	Retry                  EventKind = "retry"
+	Reopen                 EventKind = "reopen"
 	Close                  EventKind = "close"
 	UserStopped            EventKind = "user_stopped"
 	ExecutionStarted       EventKind = "execution_started"
@@ -57,6 +58,8 @@ func Next(task Task, ev Event) (Transition, error) {
 		return executionTransition(task, ev)
 	case Close:
 		return closeTask(task, ev)
+	case Retry, Reopen:
+		return openTask(task, ev)
 	case AttemptAdviceRequested:
 		return requestAttemptAdvice(task, ev)
 	}
@@ -93,11 +96,6 @@ func taskEventTransition(task Task, to Status, ev Event) (Transition, error) {
 		return failedAttempt(tr, ev)
 	case Reset:
 		tr.Failure = Interrupted
-	case Retry:
-		tr.Attempt = 0
-		if !ev.AllDependenciesDone {
-			tr.To = Pending
-		}
 	}
 	return tr, nil
 }
@@ -154,6 +152,21 @@ func closeTask(task Task, ev Event) (Transition, error) {
 	}
 }
 
+func openTask(task Task, ev Event) (Transition, error) {
+	closed := strings.HasPrefix(task.BlockedReason, "closed: ")
+	if task.Status != Blocked || (ev.Kind == Reopen) != closed {
+		return Transition{}, fmt.Errorf("%w: %s -> ready (%s)", ErrTransitionNotAllowed, task.Status, ev.Kind)
+	}
+	if err := validateTaskAttempt(task); err != nil {
+		return Transition{}, err
+	}
+	tr := Transition{From: Blocked, To: ReadyStatus, FromPauseReason: task.PauseReason}
+	if !ev.AllDependenciesDone {
+		tr.To = Pending
+	}
+	return tr, nil
+}
+
 func requestAttemptAdvice(task Task, ev Event) (Transition, error) {
 	if task.Status != Blocked {
 		return Transition{}, fmt.Errorf("%w: %s -> ready (%s)", ErrTransitionNotAllowed, task.Status, ev.Kind)
@@ -185,8 +198,6 @@ func eventStates(task Task, kind EventKind) (Status, Status) {
 		return ReadyStatus, Done
 	case AttemptMerged:
 		return Running, Done
-	case Retry:
-		return Blocked, ReadyStatus
 	default:
 		return "", ""
 	}

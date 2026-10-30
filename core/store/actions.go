@@ -42,6 +42,36 @@ func (s *Store) Retry(ctx context.Context, ref graph.TaskRef, by string, reasons
 	return nil
 }
 
+func (s *Store) Reopen(ctx context.Context, ref graph.TaskRef, by string) (err error) {
+	if err := checkBy(by); err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin reopen: %w", err)
+	}
+	defer rollback(tx, &err)
+	task, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", ref.GoalID, ref.ID))
+	if err != nil {
+		return err
+	}
+	missing, err := dependenciesMissing(ctx, tx, ref.GoalID, ref.ID)
+	if err != nil {
+		return err
+	}
+	tr, err := graph.Next(task, graph.Event{Kind: graph.Reopen, AllDependenciesDone: !missing})
+	if err != nil {
+		return err
+	}
+	if err := applyTransition(ctx, tx, task, tr, time.Now(), by); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit reopen: %w", err)
+	}
+	return nil
+}
+
 func retryTask(ctx context.Context, tx *sql.Tx, task graph.Task, by string, reasons ...string) error {
 	ref := graph.TaskRef{GoalID: task.GoalID, ID: task.ID}
 	missing, err := dependenciesMissing(ctx, tx, ref.GoalID, ref.ID)

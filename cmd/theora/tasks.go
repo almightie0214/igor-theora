@@ -47,7 +47,7 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 		return closeGoalCommand(ctx, s, a, out)
 	case "goal revert":
 		return goalRevertCommand(ctx, s, a, out, openRevertRepository)
-	case "task retry", "task tell":
+	case "task reopen", "task tell":
 		return taskCommand(ctx, s, a)
 	case "status":
 		err = statusOutputAll(ctx, s, a.values, a.all, out, project)
@@ -179,10 +179,13 @@ func taskCommand(ctx context.Context, s *store.Store, a arguments) (int, error) 
 	if err != nil {
 		return 2, err
 	}
-	if a.command == "task tell" {
+	switch a.command {
+	case "task tell":
 		err = s.Tell(ctx, ref, a.values[1], "human")
-	} else {
-		err = s.Retry(ctx, ref, "human")
+	case "task reopen":
+		err = s.Reopen(ctx, ref, "human")
+	default:
+		return 2, fmt.Errorf("invalid task command %q", a.command)
 	}
 	if err == nil {
 		connectProjectWake(a.project, a.wakeAt)

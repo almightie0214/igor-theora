@@ -233,6 +233,21 @@ func TestCLICommands(t *testing.T) {
 	t.Run("ArgumentsAndVersion", caseArgumentsAndVersion)
 	t.Run("RunControlFlags", caseRunControlFlags)
 	t.Run("GoalAddIsAllOrNothing", caseGoalAddIsAllOrNothing)
+	t.Run("TaskReopenArguments", func(t *testing.T) {
+		dir := t.TempDir()
+		for _, args := range [][]string{
+			{"task", "reopen"}, {"task", "reopen", "g/t", "extra"},
+			{"task", "reopen", "g/t", "--raw"}, {"task", "reopen", "g/t", "--attempt", "1"},
+		} {
+			if _, err := parseArguments(args, dir); err == nil {
+				t.Fatal("accepted", args)
+			}
+		}
+		a, err := parseArguments([]string{"task", "reopen", "g/t", "--project", "tree"}, dir)
+		if err != nil || a.command != "task reopen" || a.project != filepath.Join(dir, "tree") || !reflect.DeepEqual(a.values, []string{"g/t"}) {
+			t.Fatal(a, err)
+		}
+	})
 }
 
 func TestComparisonViews(t *testing.T) {
@@ -849,6 +864,7 @@ func TestStatusOutput(t *testing.T) {
 func TestTaskCommands(t *testing.T) {
 	testHome(t)
 	t.Run("TaskCommandsUseTransactionsWithoutFileLock", caseTaskCommandsUseTransactionsWithoutFileLock)
+	t.Run("ReopenStates", caseTaskReopenStates)
 	t.Run("TellCLIAndUI", caseTellCLIAndUI)
 	t.Run("HistoricalBudgetRestart", caseHistoricalBudgetRestart)
 }

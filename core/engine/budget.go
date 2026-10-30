@@ -31,7 +31,7 @@ func budgetLimit(run store.Run) bool {
 	return run.Stage == "implement" && run.Failure == graph.BudgetExhausted && json.Unmarshal([]byte(run.Result), &value) == nil && value.Budget == "limit"
 }
 
-// Retry reuses attempt numbers, so only runs after its note belong to the new execution; that note may sit on a Maestro row.
+// Retry and reopen reuse attempt numbers; the boundary note may sit on a Maestro row.
 func (e *Engine) runsAfterRetry(ctx context.Context, task graph.Task) ([]store.Run, error) {
 	runs, err := e.deps.Store.Runs(ctx, ref(task), nil)
 	if err != nil {
@@ -45,7 +45,7 @@ func (e *Engine) runsAfterRetry(ctx context.Context, task graph.Task) ([]store.R
 		}
 		for _, event := range events {
 			var note budgetNote
-			if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Action != nil && note.Action.Action == "retry" {
+			if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Action != nil && (note.Action.Action == "retry" || note.Action.Action == "reopen") {
 				start = i + 1
 			}
 		}

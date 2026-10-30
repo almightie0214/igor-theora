@@ -101,4 +101,4 @@ Task spec의 변경 허용 경로는 계획한 변경의 목록이다. 구현 �
 
 실행·코드 규모 예산의 승인 동작은 두지 않는다. 실제 context 초과는 `context_overflow`로 기록하며 graph의 공통 소모 분류와 실패 source·판단·적용 계약을 따른다 (§4). 토큰·누적시간 사용량과 코드 크기는 승인이나 종료 권한이 아닌 관측이다.
 
-저장된 `budget_exhausted`·`line_budget` 실패와 grant 사건은 이력으로 읽는다. 이미 승인되어 ready인 작업의 같은 attempt·round·worktree·대화·승인 이유는 재진입에서 유지한다. 아직 blocked인 작업은 자동으로 풀지 않고 기존 Task 범위 `restart`로 막힘 해제와 실행 선택을 함께 저장한다. 이 동작은 기존 `Retry`처럼 attempt를 0으로 돌리며, `Close`와 공개 retry의 현재 의미도 유지한다 (§4.10·§10.4). 구조 하드 상한·gate·독립 검토는 예산과 무관하다.
+저장된 `budget_exhausted`·`line_budget` 실패와 grant 사건은 이력으로 읽는다. 이미 승인되어 ready인 작업의 같은 attempt·round·worktree·대화·승인 이유는 재진입에서 유지한다. 아직 blocked인 작업은 자동으로 풀지 않고 기존 Task 범위 `restart`로 막힘 해제와 실행 선택을 함께 저장한다. 이 동작은 내부 `Retry`처럼 attempt를 0으로 돌린다. `Close`의 닫힘 취소는 별도 공개 `task reopen`으로 미선택 상태로 열고 새 명시적 start를 기다리며, 일반 blocked의 `restart`와 구별한다 (§4.10·§10.4). 구조 하드 상한·gate·독립 검토는 예산과 무관하다.

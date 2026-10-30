@@ -156,7 +156,7 @@ func checkGoalUpdateAddsPrerequisiteToOpenTask(t *testing.T) {
 				if _, err := s.CloseGoal(ctx, "g", "needs prior work", "human"); err != nil {
 					t.Fatal(err)
 				}
-				if err := s.Retry(ctx, a, "human"); err != nil {
+				if err := s.Reopen(ctx, a, "human"); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -184,7 +184,7 @@ func checkGoalUpdateAddsPrerequisiteToOpenTask(t *testing.T) {
 			moveTask(t, s, a, graph.Event{Kind: graph.AttemptStarted})
 			moveTask(t, s, a, graph.Event{Kind: graph.AttemptMerged, Commit: "a-commit"})
 			if blocked {
-				if err := s.Retry(ctx, b, "human"); err != nil {
+				if err := s.Reopen(ctx, b, "human"); err != nil {
 					t.Fatal(err)
 				}
 				pending, err := s.Task(ctx, b)
