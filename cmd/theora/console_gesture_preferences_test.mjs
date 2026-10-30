@@ -33,6 +33,12 @@ assert.deepEqual(open(true).read(),{enabled:true,bindings:[]},'an intentionally 
 assert.deepEqual(open().read(),canonical,'saving app preferences cannot replace browser preferences');
 console.log('PASS normalized mappings, exact prefix distinction, OFF reload, empty mappings and environment separation');
 
+const expanded={enabled:true,bindings:['reload','new-chat','tasks','done','usage','settings'].map((action,i)=>({sequence:'LR'.repeat(i+1),action}))};
+preferences.apply(expanded);preferences.save();
+assert.deepEqual(open().read(),expanded,'all six additional actions persist and reopen without seeding new defaults');
+assert.deepEqual(open(true).read(),{enabled:true,bindings:[]},'expanded actions do not replace an explicit empty environment');
+console.log('PASS six additional action IDs persist and reopen with no implicit bindings');
+
 const validBinding={sequence:'L',action:'back'};
 for(const [name,input] of [
  ['enabled type',{enabled:'false',bindings:[]}],

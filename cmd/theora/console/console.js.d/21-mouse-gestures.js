@@ -22,7 +22,7 @@ function clearMouseCandidate() {
  if(g.target.hasPointerCapture(g.id))g.target.releasePointerCapture(g.id);
 }
 function cancelMouseGesture() {
- const g=mouseGesture;++mouseEpoch;clearMouseCandidate();
+ const g=mouseGesture;++mouseEpoch;clearMouseCandidate();mouseRequest?.abort();
  if(g?.recording===mouseRecording)g?.recording?.callbacks.cancel?.();
 }
 function resetMouseInput() {
@@ -70,20 +70,12 @@ function sampleMouse(g,event) {
  note.textContent=V.gestureArrows(g.stroke.sequence)+' · '+label;
  V.placeSurface(note,{isConnected:true,getBoundingClientRect:()=>({top:event.clientY-16,bottom:event.clientY+16,right:event.clientX+16})});
 }
-async function runMouseAction(action,g,epoch) {
- if(action==='back' || action==='forward') {
-  if(!await leaveSettings() || epoch!==mouseEpoch || !mouseCandidateValid(g))return;
-  history[action]();
- }else if(g.box?.isConnected) {
-  g.box.scrollTop=action==='top'?0:Math.max(0,g.box.scrollHeight-g.box.clientHeight);
-  // Native scroll events update the existing reading/follow owners; no synthetic reading state.
- }
-}
 gesturePreferences.subscribe(resetMouseInput);
 document.addEventListener('pointerdown',event=>{
+ if(mouseRequest || state.languageBusy || document.body.inert || document.hidden)return;
  resetMouseInput();
  if(event.pointerType!=='mouse' || event.button!==2 || event.buttons!==2)return;
- if(mouseRecording?!mouseRecording.target.contains(event.target):!gesturePreferences.read().enabled || mouseNativeTarget(event.target))return;
+ if(mouseRecording?!mouseRecording.target.contains(event.target):!gesturePreferences.read().enabled || pullSurfaceOpen() || mouseNativeTarget(event.target))return;
  const g={id:event.pointerId,target:event.target,box:mouseRecording?null:mouseScrollBox(event.target),address:location.href,navigation:state.navigation,stroke:G.startStroke(event),recording:mouseRecording};
  g.watch=new MutationObserver(records=>{
   if(mouseGesture!==g)return;

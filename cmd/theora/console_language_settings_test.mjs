@@ -119,7 +119,7 @@ for(const tab of ['roles','execution','notify','chat','mcp','theme','gestures'])
  if(tab==='gestures'){
   document.querySelector('[data-action="gesture-add"]').click();await flush();translated($('gesture-dialog'));
   assert.equal($('gesture-dialog').getAttribute('aria-label'),english?'Add mapping':'매핑 추가');
-  $('gesture-sequence').value='RX';document.querySelector('[data-action="gesture-confirm"]').click();await flush();translated($('gesture-dialog'));
+  document.querySelector('[data-action="gesture-confirm"]').click();await flush();translated($('gesture-dialog'));
   assert.equal($('gesture-error').textContent,english?'Check the direction sequence and choose an available action.':'방향 조합과 제공 동작을 확인하세요.');
   document.querySelector('[data-action="gesture-cancel"]').click();await flush();
  }

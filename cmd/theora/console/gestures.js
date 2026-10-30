@@ -1,4 +1,4 @@
-export const actions=Object.freeze(['back','forward','top','bottom']);
+export const actions=Object.freeze(['back','forward','top','bottom','reload','new-chat','tasks','done','usage','settings']);
 
 export function normalizeSequence(value) {
  if(typeof value!=='string')throw new TypeError('invalid sequence');
@@ -38,7 +38,7 @@ export function validatePreferences(value) {
 
 export function createPreferences({appWindow,storage}) {
  const key=appWindow?'theora.gestures.app':'theora.gestures.browser';
- let current={enabled:true,bindings:actions.map((action,index)=>({sequence:'LRUD'[index],action}))},readError=null;
+ let current={enabled:true,bindings:[{sequence:'L',action:'back'},{sequence:'R',action:'forward'},{sequence:'U',action:'top'},{sequence:'D',action:'bottom'}]},readError=null;
  try {
   const saved=storage().getItem(key);
   if(saved!=null)current=validatePreferences(JSON.parse(saved));

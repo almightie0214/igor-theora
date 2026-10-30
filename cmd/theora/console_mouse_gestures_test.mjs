@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {File} from 'node:buffer';
+import {composeStore} from './console_compose_fixture.mjs';
 import * as F from './console_dom_fixture.mjs';
 const {boot,run,flush,move,$,document,Element,dispatch,windowHandlers,apiOverrides}=F;
 run('t=consoleText');
@@ -263,6 +264,115 @@ await nativePhoto(viewerCanvas);
 viewer.querySelector('.photo-close').click();await flush();assert.equal(document.querySelector('.design-photo-viewer'),null);
 if(canvasContext)Element.prototype.getContext=canvasContext;else delete Element.prototype.getContext;
 console.log('PASS actual attachment preview and photo viewer: decoded photo canvases keep native menus and never run history/scroll gestures');
+// Each added action uses the same real right-button path as the original four.
+function bindAction(action){run(`gesturePreferences.apply({enabled:true,bindings:[{sequence:'LR',action:${JSON.stringify(action)}}]})`);}
+let reloads=0;
+async function mousePage(path='http://fixture.invalid/tasks',design=null){
+ boot(path,undefined,false,design);await flush();reloads=0;F.location.reload=()=>++reloads;return $('content');
+}
+for(const [action,label,path] of [['tasks','Task 보드','/tasks'],['done','작업 이력','/done'],['usage','사용량','/usage'],['settings','설정','/settings']]){
+ const node=await mousePage('http://fixture.invalid/projects?project=B&q=needle');bindAction(action);
+ const origin=F.location.href;start(node);event('pointermove',node,{clientX:80});event('pointermove',node,{clientX:100});
+ assert.equal(feedback().textContent,'←→ · 놓으면: '+label);assert.equal(F.location.href,origin,'preview cannot navigate');
+ finish(node,100,100);finish(node,100,100);await flush();assert.equal(F.location.pathname,path);
+ if(['tasks','done'].includes(action)){assert.equal(F.location.searchParams.get('project'),'B');assert.equal(F.location.searchParams.get('q'),'needle');}
+ await F.back(-1);await flush();assert.equal(F.location.href,origin,'a duplicate release must not push a second entry');
+}
+for(const [origin,source] of [['/task/g/t?source=B&project=A','B'],['/tasks?project=B','B'],['/usage','']]){
+ const node=await mousePage('http://fixture.invalid'+origin,realDesign);bindAction('new-chat');const beforeWrites=F.writes.length;
+ await gesture(node,'LR');assert.equal(F.location.pathname,'/design');assert.equal(F.location.searchParams.get('source')||'',source);
+ assert.ok($('design-text'),'new chat opens the existing composer');assert.equal($('design-text').value,'');
+ assert.equal(F.writes.length,beforeWrites,'opening a blank chat must not create or send anything');
+}
+console.log('PASS added navigation: exact preview, list scope/query, single history entry and blank new chat with selected/default source, without writes');
+
+for(const surface of ['dialog','popover','inbox']){
+ const node=await mousePage();bindAction('reload');let open;
+ if(surface==='dialog'){open=new Element('dialog');document.body.append(open);open.showModal();}
+ else if(surface==='popover'){open=$('theme-menu');open.showPopover();}
+ else {$('inbox').hidden=false;open=$('inbox');}
+ start(node);event('pointermove',node,{clientX:80});finish(node,100,100);assert.equal(feedback(),null);assert.notEqual(menu(node).defaultPrevented,true);await flush();assert.equal(reloads,0,surface+' blocks general gestures outside the editing surface too');
+ if(surface==='dialog')open.remove();else if(surface==='popover')open.hidePopover();else open.hidden=true;
+ await gesture(node,'LR');assert.equal(reloads,1,surface+' closing restores general input');
+}
+console.log('PASS open dialog/popover/inbox block new runtime input, preserve native menus and allow input after closing');
+
+let node=await mousePage('http://fixture.invalid/tasks?project=B&q=needle#here');bindAction('reload');const reloadAddress=F.location.href;
+ await gesture(node,'LR');finish(node,100,100);await flush();assert.equal(reloads,1);assert.equal(F.location.href,reloadAddress);assert.equal($('mouse-refresh-confirm'),null);
+ assert.equal(F.writes.filter(w=>w.url.pathname==='/settings/language').length,0,'mouse reload is not language save');
+ const field=new Element('textarea');field.value='남길 글';field.selectionStart=1;field.selectionEnd=3;node.append(field);field.focus();
+ await gesture(node,'LR');assert.ok($('mouse-refresh-confirm')?.open);assert.equal(reloads,1);
+ $('mouse-refresh-confirm').querySelector('[data-action="dialog-cancel"]').click();await flush();assert.equal(reloads,1);assert.equal(field.value,'남길 글');assert.equal(document.body.inert,false);assert.equal(document.activeElement,field);assert.equal(field.selectionStart,1);assert.equal(field.selectionEnd,3);
+ await gesture(node,'LR');$('mouse-refresh-confirm').querySelector('[data-action="dialog-confirm"]').click();await flush();assert.equal(reloads,2);
+ F.location.reload=()=>{throw new Error('mouse reload denied');};await gesture(node,'LR');$('mouse-refresh-confirm').querySelector('[data-action="dialog-confirm"]').click();await flush();
+ assert.match($('toasts').textContent,/mouse reload denied/);assert.equal(field.value,'남길 글');assert.equal(document.body.inert,false);assert.equal(run('state.languageBusy'),false);
+ F.location.reload=()=>++reloads;await gesture(node,'LR');$('mouse-refresh-confirm').querySelector('[data-action="dialog-confirm"]').click();await flush();assert.equal(reloads,3);
+ console.log('PASS mouse reload: current URL once, clean no-confirm, dirty cancel/confirm, focus/selection preservation, error and retry');
+
+let finishIdle,idleCalls;
+const waitingDesign={create:()=>({draw:async()=>{},chatIdle:()=>{idleCalls++;return new Promise(resolve=>finishIdle=resolve);}})};
+for(const outcome of ['complete','navigate same URL','hidden','Esc']){
+ node=await mousePage(undefined,waitingDesign);bindAction('reload');idleCalls=0;
+ await gesture(node,'LR');assert.equal(idleCalls,1);assert.equal(reloads,0);assert.equal(document.body.inert,true);
+ start(node);event('pointermove',node,{clientX:80});finish(node,100,100);await flush();assert.equal(idleCalls,1,'another press cannot replace or duplicate the pending leave');
+ if(outcome==='navigate same URL')await move('/tasks');
+ if(outcome==='hidden'){document.hidden=true;dispatch('visibilitychange',{target:document});document.hidden=false;}
+ if(outcome==='Esc')dispatch('keydown',{target:node,key:'Escape'});
+ await flush();
+ if(outcome!=='complete'){assert.equal(document.body.inert,false,'cancellation unlocks before idle completes');assert.equal(run('state.languageBusy'),false);}
+ finishIdle(false);await flush();assert.equal(reloads,outcome==='complete'?1:0,outcome);
+}
+for(const outcome of ['navigate same URL','hidden','Esc','preferences']){
+ node=await mousePage();bindAction('reload');const draft=new Element('textarea');draft.value='확인 중 글';node.append(draft);draft.setSelectionRange(1,4,'backward');draft.focus();
+ const address=F.location.href;
+ await gesture(node,'LR');assert.ok($('mouse-refresh-confirm')?.open);
+ const button=$('mouse-refresh-confirm').querySelector('[data-action="dialog-cancel"]');button.focus();assert.equal(document.activeElement===button,true,'confirmation owns focus before cancellation');
+ if(outcome==='navigate same URL')await move('/tasks');
+ else if(outcome==='hidden'){document.hidden=true;dispatch('visibilitychange',{target:document});document.hidden=false;}
+ else if(outcome==='Esc')dispatch('keydown',{target:button,key:'Escape'});
+ else run('gesturePreferences.apply(gesturePreferences.read())');
+ await flush();assert.equal($('mouse-refresh-confirm'),null);assert.equal(reloads,0);assert.equal(document.body.inert,false);
+ if(['Esc','preferences'].includes(outcome)){
+  assert.equal(F.location.href,address);assert.equal(draft.value,'확인 중 글');assert.equal(document.activeElement===draft,true,outcome+' restores the original input focus');
+  assert.deepEqual([draft.selectionStart,draft.selectionEnd,draft.selectionDirection],[1,4,'backward'],outcome+' retains the original selection');
+ }
+}
+node=await mousePage();bindAction('reload');run('design.chatIdle=async()=>{throw new Error("mouse idle failed")}');await gesture(node,'LR');assert.equal(reloads,0);assert.match($('toasts').textContent,/mouse idle failed/);assert.equal(document.body.inert,false);
+console.log('PASS pending mouse leave: duplicate press blocked; same-URL navigation/hidden/Esc abort before idle completion; confirmation invalidation and idle failure unlock');
+
+for(const outcome of ['finish','navigate while saving']){
+ node=await mousePage();bindAction('reload');
+ node.innerHTML='<p id="mouse-settings">본문</p><input id="max-parallel-tasks" value="2"><input id="compaction-percent" value="80" data-current="80"><input id="run-idle-timeout" value="30m"><input id="human-wait" value="20m">';
+ run('state.settings={limits:{max_parallel_tasks:2,compaction_percent:80,human_wait:"20m"}}');
+ $('max-parallel-tasks').validity={valid:true};$('max-parallel-tasks').value='3';$('max-parallel-tasks').dispatchEvent({type:'input',bubbles:true});
+ let finishSettings;apiOverrides.set('/settings/limits',new Promise(resolve=>finishSettings=resolve));
+ await gesture($('mouse-settings'),'LR');assert.equal(F.writes.at(-1).url.pathname,'/settings/limits');assert.equal(reloads,0);assert.equal($('mouse-refresh-confirm'),null);
+ let moving;
+ if(outcome==='navigate while saving'){moving=run('navigate("/tasks")');await flush();assert.equal(document.body.inert,false,'same-address navigation aborts the mouse leave before settings complete');assert.equal(run('state.languageBusy'),false);}
+ finishSettings({});if(moving)await moving;await flush();
+ if(outcome==='finish'){assert.ok($('mouse-refresh-confirm')?.open);$('mouse-refresh-confirm').querySelector('[data-action="dialog-cancel"]').click();await flush();assert.equal($('max-parallel-tasks').value,'3');}
+ else assert.equal($('mouse-refresh-confirm'),null);
+ assert.equal(reloads,0);apiOverrides.delete('/settings/limits');
+}
+console.log('PASS real settings queue delays mouse reload; edited value is confirmed, and navigation cancels while the writer is blocked');
+
+const store=await composeStore();let finishFile;
+class WaitingFile extends File{arrayBuffer(){return new Promise(resolve=>finishFile=()=>super.arrayBuffer().then(resolve));}}
+for(const pending of ['attachment','draft']){
+ store.records.clear();store.setFailWrites(false);store.setHoldWrites(false);
+ await mousePage('http://fixture.invalid/design/1?source=A',store.D);bindAction('reload');
+ if(pending==='attachment')$('design-file-input').dispatchEvent({type:'change',target:{files:[new WaitingFile(['mouse attachment bytes'],'mouse.txt',{type:'text/plain'})],value:''}});
+ else {store.setHoldWrites(true);$('design-text').value='마우스 저장 대기 글';$('design-text').dispatchEvent({type:'input'});}
+ await flush();if(pending==='draft')assert.equal(store.held.length,1,'the draft transaction is actually blocked');
+ await gesture($('content'),'LR');assert.equal(reloads,0);assert.equal($('mouse-refresh-confirm'),null);assert.equal(document.body.inert,true,pending+' must finish before risk assessment');
+ store.setFailWrites(true);
+ if(pending==='attachment')finishFile();else {store.setHoldWrites(false);store.held.splice(0).forEach(finish=>finish());}
+ await flush();assert.ok($('mouse-refresh-confirm')?.open,pending+' failed write is not a clean page');assert.equal(reloads,0);assert.equal(store.records.size,0);
+ $('mouse-refresh-confirm').querySelector('[data-action="dialog-cancel"]').click();await flush();assert.equal(document.body.inert,false);
+ if(pending==='attachment')assert.match($('design-files').textContent,/mouse.txt/);else assert.equal($('design-text').value,'마우스 저장 대기 글');
+}
+console.log('PASS actual attachment decode and IndexedDB waits from mouse input; failed writes still ask, cancellation retains the draft');
+
 boot('http://fixture.invalid/tasks',undefined,false,null,{addEventListener(){},postMessage(){}});await flush();
 const appBox=box();appBox.scrollTop=250;await flush();await gesture(appBox,'U');assert.equal(appBox.scrollTop,0,'the app shell also owns right mouse gestures');
 console.log('PASS app shell uses the same event controller with its own preference instance');

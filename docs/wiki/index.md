@@ -50,7 +50,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[console-chat-thread]] — 말풍선 본문, 내용 기반 최대 85% 폭, 내 글의 첨부→본문→메타 한 말풍선 배치(사진 행·파일 행), 하단 시각 왼쪽 본문 복사 버튼(원문 선택·실패 알림·재그리기 포커스), 본문–메타 0·아래 padding 4px, 회전 아이콘 슬롯, 결정·승인 카드의 작성 프레임 폭, 답 속 표 줄바꿈, 답 위 작업 기록 줄, 시각 줄 보내기 아이콘, 대기 글 버튼·상태 아이콘, 요청별 보내기 기록, 두 줄 목록 행
 - [[console-chat-composer]] — PC 한 상자 입력부의 한 줄/본문+조작 줄 두 상태(`data-writing`)·작성 프레임·포커스 강조 예외, 프로젝트 선택기 수명, 선 아이콘 보내기/중지와 전송 자리 도넛 게이지, 입력창 위 공통 하단의 280/288 모델 설정과 오른쪽 목록(공급자 머리 띠), 모드 전환 포커스, 비PC 모델 버튼·휴대폰 패널, 스크롤 유지 규칙
 - [[console-account-add]] — 계정 추가 dialog의 공급자별 구독/API 한 줄 선택과 API 키 단계(뒤로·보기·단일 제출·IME·필드 오류·출발 dialog 귀속)
-- [[console-mouse-gestures]] — PC 우클릭 제스처(뒤로·앞으로·맨 위·맨 아래), 앱·브라우저별 선호 인스턴스 `gestures.js`, capture 단계 입력 제어기와 예외 영역, `/settings/gestures`의 로컬 자동 저장·실패 처리
+- [[console-mouse-gestures]] — PC 우클릭 그리기 편집, 열 기능과 실행 예고, 공통 인식기·입력 취소, 앱·브라우저별 로컬 저장과 새로고침 이탈 보호
 - [[console-pull-refresh]] — 휴대폰 본문 맨 위 당김→현재 URL `location.reload()` 한 번, Touch Events 입력 제어기(88px·취소 조건), 언어 변경과 공유하는 `leavePage` 이탈 보호, 대화 미저장 작성값 소유(`storeCompose`·`releaseCompose`·`chatIdle`), 표시
 - [[console-photo-viewer]] — 보낸·작성 중·전송 기록 사진을 화면 안 dialog로 여는 뷰어, 사진 집합 소유권, 확대·핀치·전체화면, 닫기와 정리 경계
 - [[deps-graph-width]] — deps 그래프의 `width:` 줄(초안 저장·설계 검토 packet·`goal add`), 불필요한 선행을 가리는 계약 기준과 다섯째 검토 질문, `goal update`의 `drop_deps`와 같은 id 초안 등록의 deps 규칙
