@@ -26,7 +26,7 @@ type JudgeTotal struct {
 type JudgeTotals struct{ Today, Month, All JudgeTotal }
 
 // Rows predating source prefixes were all TypeSafe requests.
-func isTypeSafeJudgeModel(model string) bool {
+func IsTypeSafeJudgeModel(model string) bool {
 	return !strings.Contains(model, ":") || strings.HasPrefix(model, "typesafe:")
 }
 
@@ -34,7 +34,7 @@ func (t *JudgeTotal) add(model string, count int64, u JudgeTotal) {
 	t.Requests += u.Requests
 	t.InputTokens += u.InputTokens
 	t.OutputTokens += u.OutputTokens
-	if isTypeSafeJudgeModel(model) {
+	if IsTypeSafeJudgeModel(model) {
 		t.TypeSafeInputTokens += u.InputTokens
 		t.TypeSafeRows += count
 	}
