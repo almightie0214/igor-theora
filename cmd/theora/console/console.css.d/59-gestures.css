@@ -2,3 +2,40 @@
 #mouse-feedback svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
 #mouse-feedback polyline{fill:none;stroke:var(--text-sub);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .mouse-feedback-note{position:fixed;max-width:calc(var(--view-width,100vw) - 16px);max-height:var(--surface-room);overflow:hidden;overflow-wrap:anywhere;padding:4px 8px;border-radius:var(--r-sm);background:var(--p-tooltip-bg);color:var(--p-tooltip-text);font-size:var(--fs-xs);font-weight:500;pointer-events:none}
+.gesture-list-heading{margin-top:var(--sp-4);gap:var(--sp-2)}
+.gesture-list-heading h3{margin:0;font-size:var(--fs-md);font-weight:600}
+.gesture-list-scroll{min-width:0;max-width:100%;overflow-x:auto;margin-top:var(--sp-2)}
+#gesture-bindings{min-width:400px}
+.gesture-row{display:grid;grid-template-columns:48px minmax(96px,1fr) minmax(128px,2fr) 80px;align-items:center;min-height:36px;border-bottom:1px solid var(--line)}
+.gesture-row>span{min-width:0;padding:var(--sp-1) var(--sp-3)}
+.gesture-row:not(.gesture-row-head):hover{background:var(--bg-hover)}
+.gesture-row-head{min-height:32px;font-size:var(--fs-sm);font-weight:500;color:var(--text-sub)}
+.gesture-row .settings-read{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gesture-row .settings-read[aria-expanded=true]{white-space:normal;overflow-wrap:anywhere;overflow:visible}
+.gesture-row>span.gesture-row-actions{display:flex;justify-content:flex-end;gap:var(--sp-1);padding:var(--sp-1);opacity:0}
+.gesture-row:hover .gesture-row-actions,.gesture-row:focus-within .gesture-row-actions{opacity:1}
+.gesture-shape{display:block;width:28px;height:28px;color:var(--text-sub)}
+.gesture-shape polyline,#gesture-recording polyline{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.gesture-empty{margin:var(--sp-2) var(--sp-3);font-size:var(--fs-sm);color:var(--text-sub)}
+#gesture-dialog[open]{width:min(440px,calc(var(--surface-width) - 32px));max-height:calc(var(--surface-height) - 32px)}
+#gesture-form{display:grid;gap:var(--sp-3);min-width:0}
+.gesture-field{display:grid;gap:var(--sp-1);min-width:0}
+#gesture-recording{position:relative;box-sizing:border-box;height:144px;border:1px solid var(--p-input-line);border-radius:var(--r-md);color:var(--text-sub);overflow:hidden;user-select:none}
+#gesture-recording:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
+#gesture-recording svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#gesture-hint{margin:0;font-size:var(--fs-sm);color:var(--text-sub)}
+.gesture-result{display:flex;align-items:center;gap:var(--sp-2);min-width:0}
+#gesture-shape{flex:none}
+#gesture-sequence{min-width:0;overflow-x:auto;white-space:nowrap}
+.gesture-direction-scroll{min-width:0;max-width:100%;overflow-x:auto}
+.gesture-directions{display:flex;width:max-content;align-items:center;gap:var(--sp-1);padding:var(--sp-1) 0}
+.gesture-directions button{flex:none;white-space:nowrap}
+#gesture-action{box-sizing:border-box;min-width:0;width:100%}
+#gesture-form .model-error{margin:0;font-size:var(--fs-sm);color:var(--p-danger-text-text);overflow-wrap:anywhere}
+#gesture-form .model-error:empty{display:none}
+#gesture-recording[aria-invalid=true],#gesture-action[aria-invalid=true]{border-color:var(--p-input-error-line)}
+@media (hover:none),(pointer:coarse){
+ .gesture-row{grid-template-columns:48px minmax(96px,1fr) minmax(128px,2fr) 96px;min-height:44px}
+ .gesture-row>span.gesture-row-actions{opacity:1;gap:0;padding:0 var(--sp-1)}
+ .gesture-row-actions .icon-btn.icon-btn,.gesture-directions .small-label.small-label{min-width:44px;min-height:44px}
+}
