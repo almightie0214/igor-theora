@@ -33,9 +33,9 @@ const taskInputWaitScope = `(r.stage='implement' AND NOT EXISTS(SELECT 1 FROM ev
  OR i.kind='human_answer' AND i.source_question IN (` + failureHumanQuestionSQL + `))`
 
 func humanQuestionQuery() string {
-	return humanQuestionsSQL(runTaskSQL("?1")) + `SELECT q.seq FROM human_questions q
- JOIN execution_runs r ON r.goal_id=q.goal_id AND r.task_id=q.task_id AND r.attempt=q.attempt
- WHERE r.id=?1 AND (r.stage='implement' AND NOT EXISTS(SELECT 1 FROM events advice WHERE advice.run_id=r.id
+	return humanQuestionsSQL(runTaskSQL("?1")) + `SELECT q.seq FROM runs r CROSS JOIN human_questions q
+ WHERE r.id=?1 AND r.id IN (SELECT id FROM execution_runs)
+ AND (r.stage='implement' AND NOT EXISTS(SELECT 1 FROM events advice WHERE advice.run_id=r.id
  AND advice.kind='note' AND json_type(advice.payload,'$.attempt_advice') IS NOT NULL)
  OR q.seq IN (` + failureHumanQuestionSQL + `)) ORDER BY q.seq LIMIT 1`
 }
