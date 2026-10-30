@@ -143,7 +143,7 @@ type Spec struct {
 	RecordDecision                                    func(context.Context, string, Decision) (string, error)
 	AdviceRequest                                     *AdviceRequest
 	RequestAdvice                                     func(context.Context, AdviceRequest) (int64, error)
-	AskReviewer                                       func(context.Context, string, Question) (int64, error)
+	AskReviewer                                       func(context.Context, string, ReviewQuestion) (int64, error)
 	Join                                              func(context.Context) (string, error)
 	WaitAnswer                                        func(context.Context) (expired bool, notice string, err error)
 	SubmitAnswer                                      func(context.Context) (expired bool, notice string, err error)
