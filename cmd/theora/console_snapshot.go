@@ -102,7 +102,7 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 	if d.DesignChoices, err = s.DesignChoiceChats(ctx); err != nil {
 		return d, err
 	}
-	goals, tasks, stored, err := consoleTasks(ctx, s)
+	goals, tasks, _, err := consoleTasks(ctx, s)
 	if err != nil {
 		return d, err
 	}
@@ -125,7 +125,7 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 	consoleBoardRows(&d, tasks, open, closed)
 	d.GraphTasks = consoleGraphSources(d.Tasks, d.GraphTasks, tasks)
 	consoleDepths(d.Tasks, d.GraphTasks)
-	if err := consoleActionInbox(ctx, s, &d, stored, closed); err != nil {
+	if err := consoleActionInbox(ctx, s, &d, closed); err != nil {
 		return d, err
 	}
 	if d.Judge, err = judgeView(ctx, s, cfg.Judge, project, time.Now()); err != nil {
@@ -155,7 +155,7 @@ func consoleBoardRows(d *consoleData, tasks []consoleRow, open, closed map[strin
 		}
 		d.Tasks = append(d.Tasks, t)
 		d.Counts[consoleCountStatus(t)]++
-		if t["status"] == graph.Blocked {
+		if t["status"] == graph.Blocked && !strings.HasPrefix(t["blocked_reason"].(string), "closed: ") {
 			d.Inbox = append(d.Inbox, consoleTaskNotice(t))
 		}
 	}
@@ -277,45 +277,6 @@ func consoleCycleRows(before map[string][]string) map[string]bool {
 		}
 	}
 	return cyclic
-}
-
-func consoleMaestroInbox(ctx context.Context, s *store.Store, d *consoleData, notices []store.MaestroNotice, closed map[string]bool) error {
-	if err := consoleInboxHandover(ctx, s, d); err != nil {
-		return err
-	}
-	for _, n := range notices {
-		if err := consoleMaestroNotice(ctx, s, d, n, closed); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func consoleMaestroNotice(ctx context.Context, s *store.Store, d *consoleData, n store.MaestroNotice, closed map[string]bool) error {
-	if closed[n.Task.GoalID] || n.Action != "escalate" && !n.Limit {
-		return nil
-	}
-	task, err := s.Task(ctx, n.Task)
-	if err != nil {
-		return err
-	}
-	handed, err := engine.TaskHandedOver(ctx, s, task)
-	if err != nil || !handed {
-		return err
-	}
-	d.Inbox = append(d.Inbox, consoleMaestroRow(n, task))
-	return nil
-}
-
-func consoleMaestroRow(n store.MaestroNotice, task graph.Task) consoleRow {
-	text := ""
-	if n.Action == "escalate" {
-		text = n.Text
-	}
-	if n.Limit {
-		text += " " + lang.Text(lang.Current(), "한도 도달")
-	}
-	return consoleRow{"kind": "maestro", "goal": n.Task.GoalID, "task": n.Task.ID, "seq": task.Seq, "task_title": task.Title, "title": consoleRoleName(lang.Current(), "maestro"), "text": strings.TrimSpace(text), "at": n.At, "url": "", "run": n.RunID, "limit_seq": n.LimitSeq}
 }
 
 func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleRow, []graph.Task, error) {

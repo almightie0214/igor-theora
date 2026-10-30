@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -12,11 +11,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
-	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -47,7 +43,7 @@ func consoleInboxKey(n consoleRow, occurrence any) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// Maestro runs supervise a stop; only Task-work runs make the stop new.
+// Historical coordination runs do not make a Task stop new.
 func consoleInboxOccurrence(ctx context.Context, s *store.Store, n consoleRow) (any, error) {
 	if n["kind"] != "blocked" && n["kind"] != "needs_input" {
 		return n["at"], nil
@@ -65,29 +61,6 @@ func consoleInboxOccurrence(ctx context.Context, s *store.Store, n consoleRow) (
 		}
 	}
 	return last, nil
-}
-
-// Blocked reasons become human work only after coordination ends.
-func consoleInboxHandover(ctx context.Context, s *store.Store, d *consoleData) error {
-	shown := d.Inbox[:0]
-	for _, n := range d.Inbox {
-		if n["kind"] == "blocked" || n["kind"] == "needs_input" {
-			task, err := s.Task(ctx, graph.TaskRef{GoalID: n["goal"].(string), ID: n["task"].(string)})
-			if err != nil {
-				return err
-			}
-			handed, err := engine.TaskHandedOver(ctx, s, task)
-			if err != nil {
-				return err
-			}
-			if !handed {
-				continue
-			}
-		}
-		shown = append(shown, n)
-	}
-	d.Inbox = shown
-	return nil
 }
 
 func consoleInboxRead(project string) ([]string, error) {
@@ -195,18 +168,8 @@ func (c *consoleControl) inboxDismiss(data []byte, target consoleTarget) (consol
 	return consoleRow{"dismissed": len(keys)}, 200, nil
 }
 
-func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, tasks []graph.Task, closed map[string]bool) error {
-	notices, err := s.HumanMaestroNotices(ctx, "")
-	if err != nil {
-		return err
-	}
-	if err := consoleMaestroInbox(ctx, s, d, notices, closed); err != nil {
-		return err
-	}
+func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, closed map[string]bool) error {
 	if err := consoleQuestionInbox(ctx, s, d, closed); err != nil {
-		return err
-	}
-	if err := consoleHandoverInbox(ctx, s, d, tasks, closed); err != nil {
 		return err
 	}
 	if err := consoleCycleInbox(ctx, s, d); err != nil {
@@ -243,52 +206,6 @@ func consoleTaskQuestions(ctx context.Context, s *store.Store, row consoleRow, t
 		row["human_questions"] = append(row["human_questions"].([]consoleRow), consoleRow{
 			"seq": question.Seq, "run": question.RunID, "summary": question.Summary,
 			"instruction": question.Instruction, "reason": question.Reason, "at": question.At,
-		})
-	}
-	return nil
-}
-
-func consoleHandoverInbox(ctx context.Context, s *store.Store, d *consoleData, tasks []graph.Task, closed map[string]bool) error {
-	for _, task := range tasks {
-		if closed[task.GoalID] {
-			continue
-		}
-		run, err := engine.TaskHandover(ctx, s, task)
-		if err != nil {
-			return err
-		}
-		if run == 0 {
-			continue
-		}
-		key := fmt.Sprintf("handover:%s/%s:%d", task.GoalID, task.ID, run)
-		turn, err := s.HandoverTurn(ctx, key)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if !turn.Complete() {
-			continue
-		}
-		text, at := turn.DisplayAnswer(), turn.AnsweredAt
-		if text == "" {
-			text = turn.Error
-		}
-		if at.IsZero() {
-			at = turn.CreatedAt
-		}
-		project, _ := d.Project["path"].(string)
-		cfg, err := config.Load(projectConfigPath(project))
-		if err != nil {
-			return err
-		}
-		lines := strings.SplitN(text, "\n", 3)
-		d.Inbox = append(d.Inbox, consoleRow{
-			"assistant_name": config.AssistantDisplayName(cfg.Assistant),
-			"kind":           "handover", "chat": turn.ChatID, "goal": task.GoalID, "task": task.ID, "key": key,
-			"title": fmt.Sprintf("T-%d | %s", task.Seq, task.Title),
-			"text":  strings.Join(lines[:min(2, len(lines))], "\n"), "at": at,
 		})
 	}
 	return nil

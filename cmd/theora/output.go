@@ -38,11 +38,15 @@ func statusOutputAll(ctx context.Context, s *store.Store, args []string, all boo
 		if _, err := fmt.Fprintln(out, engineLine(ctx, project[0])); err != nil {
 			return err
 		}
+		lines, err := stateLines(ctx, project[0])
+		if err != nil {
+			return err
+		}
+		if _, err := io.WriteString(out, lines); err != nil {
+			return err
+		}
 	}
-	if err := statusTable(ctx, s, numbers, args, all, out); err != nil {
-		return err
-	}
-	return maestroOutput(ctx, s, args, all, out, project...)
+	return statusTable(ctx, s, numbers, args, all, out)
 }
 
 func statusTable(ctx context.Context, s *store.Store, numbers goalNumberSet, args []string, all bool, out io.Writer) error {
@@ -128,74 +132,6 @@ func hiddenGoals(out io.Writer, done, closed int) error {
 	}
 	_, err := fmt.Fprintf(out, lang.Text(lang.Current(), "숨긴 Goal: %s (--all)\n"), strings.Join(counts, " · "))
 	return err
-}
-
-func maestroOutput(ctx context.Context, s *store.Store, args []string, all bool, out io.Writer, project ...string) error {
-	goal := ""
-	if len(args) > 0 {
-		goal = args[0]
-	}
-	notices, err := s.MaestroNotices(ctx, goal)
-	if err != nil {
-		return err
-	}
-	notices, err = statusNotices(ctx, s, notices, all)
-	if err != nil {
-		return err
-	}
-	lines := ""
-	if len(project) > 0 {
-		lines, err = stateLines(ctx, project[0])
-	}
-	if err != nil || len(notices) == 0 && lines == "" {
-		return err
-	}
-	var b strings.Builder
-	b.WriteString("\nMAESTRO\n")
-	b.WriteString(lines)
-	for _, notice := range notices {
-		if notice.Action != "" {
-			line := strings.SplitN(strings.ReplaceAll(notice.Text, "\r", "\n"), "\n", 2)[0]
-			fmt.Fprintf(&b, "%s/%s  %s: %s\n", notice.Task.GoalID, notice.Task.ID, notice.Action, line)
-		}
-		if notice.Limit {
-			fmt.Fprintf(&b, "%s/%s  limit reached\n", notice.Task.GoalID, notice.Task.ID)
-		}
-	}
-	_, err = io.WriteString(out, b.String())
-	return err
-}
-
-func statusNotices(ctx context.Context, s *store.Store, notices []store.MaestroNotice, all bool) ([]store.MaestroNotice, error) {
-	// Maestro answers belong to the inbox and Telegram.
-	visible := notices[:0]
-	for _, notice := range notices {
-		task, err := s.Task(ctx, notice.Task)
-		if err != nil {
-			return nil, err
-		}
-		closed := task.Status == graph.Blocked && strings.HasPrefix(task.BlockedReason, "closed: ")
-		if !all && (task.Status == graph.Done || closed) {
-			continue
-		}
-		// Archived --all entries stay; a current blocked escalation uses the inbox handover boundary.
-		if notice.Action == "escalate" && task.Status == graph.Blocked && !closed {
-			handed, err := engine.TaskHandedOver(ctx, s, task)
-			if err != nil {
-				return nil, err
-			}
-			if !handed {
-				notice.Action = ""
-			}
-		}
-		if notice.Action == "answer" {
-			notice.Action = ""
-		}
-		if notice.Action != "" || notice.Limit {
-			visible = append(visible, notice)
-		}
-	}
-	return visible, nil
 }
 
 func usageOutput(ctx context.Context, s *store.Store, args []string, out io.Writer, project string) error {

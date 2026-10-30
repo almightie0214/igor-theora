@@ -149,7 +149,7 @@ console.log('PASS '+code+' shared effort renderer and chat keep the saved value,
 
 snapshot.inbox=[
  {kind:'retro',id:'12',key:'retro:12',title:'retro title',text:authored[11],source:'original retro body'},
- {kind:'handover',chat:8,key:'handover:5',title:'T-5',text:authored[2]},
+ {kind:'human_question',chat:8,question_seq:5,key:'human-question:5',title:'T-5'},
  {kind:'design_ready',chat:7,goal:'draft',revision:2,key:'ready:7',title:authored[12],text:authored[11]},
  {kind:'needs_input',goal:'g',task:'t',key:'input:1',text:authored[1]},
  {kind:'run_request',goal:'g',task:'t',seq:3,key:'request:3',title:'command',argv:'["echo","hello"]',text:authored[9]},

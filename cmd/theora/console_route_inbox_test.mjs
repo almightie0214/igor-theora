@@ -3,13 +3,13 @@ import {run,flush,move,dispatch,$,document,body,html,counts,requests,rows,projec
 
 async function checkInbox() {
  const hostile='<img src=x onerror="bad"> "';
- snapshot.inbox=[{kind:'blocked',key:'run-key',goal:'g',task:'t',text:hostile},{kind:'decision',key:'decision-key',goal:'g',task:'t',seq:1,task_title:'Alpha Task',title:'🧭 Maestro 결정',text:'설계대로 경로 추가\nsecond\ndecision third omitted'},{kind:'retro',key:'retro-key',id:'retro-id',text:hostile}];
+ snapshot.inbox=[{kind:'blocked',key:'run-key',goal:'g',task:'t',text:hostile},{kind:'model_cycle',key:'cycle-key',goal:'g',task:'t',run:42,seq:1,task_title:'Alpha Task',text:'구현 모델을 처음으로 한 바퀴 돌았습니다.\nsecond\ncycle third omitted'},{kind:'retro',key:'retro-key',id:'retro-id',text:hostile}];
  await move('/tasks');await push();$('bell').click();
  assert.equal($('inbox-count').textContent,'3');assert.equal($('inbox-count').hidden,false);
  assert.equal($('inbox').hidden,false);assert.equal($('bell').getAttribute('aria-expanded'),'true');assert.match($('inbox').textContent,/T-1 \| Alpha Task/);
  document.querySelector('.inbox-head').click();assert.equal($('inbox').hidden,false);
  assert.equal(document.querySelector('#inbox img'),null);assert.ok($('inbox').textContent.includes(hostile));
- assert.match($('inbox').textContent,/조율자 결정/);assert.match($('inbox').textContent,/설계대로 경로 추가/);assert.match($('inbox').textContent,/자가개선/);assert.doesNotMatch($('inbox').textContent,/🧭 Maestro 결정/);assert.doesNotMatch($('inbox').textContent,/decision third omitted/);
+ assert.match($('inbox').textContent,/모델 첫 순환/);assert.match($('inbox').textContent,/구현 모델을 처음으로 한 바퀴 돌았습니다/);assert.match($('inbox').textContent,/자가개선/);assert.doesNotMatch($('inbox').textContent,/cycle third omitted/);
  const inboxRows=[...snapshot.inbox],buttons=()=>document.querySelectorAll('#inbox [data-action="inbox-dismiss"]');
  const keys=()=>buttons().map(b=>b.dataset.key),focused=()=>document.activeElement?.isConnected?document.activeElement.dataset.key:null;
  let release,reject;
@@ -17,10 +17,10 @@ async function checkInbox() {
  const before=requests.length;
  run('state.writeBusy=true'); // Dismiss must also work during an unrelated write.
  const dismiss=buttons()[0];assert.equal(dismiss.getAttribute('aria-label'),'알림 지우기');dismiss.focus();dismiss.click();
- assert.deepEqual(keys(),['decision-key','retro-key']);assert.equal($('inbox-count').textContent,'2');assert.equal(focused(),'decision-key');
+ assert.deepEqual(keys(),['cycle-key','retro-key']);assert.equal($('inbox-count').textContent,'2');assert.equal(focused(),'cycle-key');
  assert.equal($('inbox').hidden,false);assert.equal(requests.length,before+1);
  await eventStream.handlers.rows({data:JSON.stringify({project:'A',inbox:snapshot.inbox})});await flush();
- assert.deepEqual(keys(),['decision-key','retro-key']);assert.equal(focused(),'decision-key');
+ assert.deepEqual(keys(),['cycle-key','retro-key']);assert.equal(focused(),'cycle-key');
  apiOverrides.set('/inbox/dismiss',new Promise((_resolve,no)=>reject=no));
  buttons()[0].click();
  assert.deepEqual(keys(),['retro-key']);assert.equal($('inbox-count').textContent,'1');assert.equal(focused(),'retro-key');
@@ -29,16 +29,16 @@ async function checkInbox() {
  release({});await flush();
  assert.deepEqual(keys(),['retro-key']);assert.equal(run('state.writeBusy'),true,'dismiss changed another write lock');
  reject(new Error('dismiss unavailable'));await flush();
- assert.deepEqual(keys(),['decision-key','retro-key']);assert.equal($('inbox-count').textContent,'2');assert.equal(focused(),'retro-key');
+ assert.deepEqual(keys(),['cycle-key','retro-key']);assert.equal($('inbox-count').textContent,'2');assert.equal(focused(),'retro-key');
  assert.match($('toasts').textContent,/dismiss unavailable/);
  assert.equal(requests.length,before+2,'dismiss must not refresh the screen');
  apiOverrides.delete('/inbox/dismiss');run('state.writeBusy=false');
  document.querySelector('[data-action="inbox-dismiss-all"]').click();
  assert.deepEqual(keys(),[]);assert.equal($('inbox-count').textContent,'0');assert.equal($('inbox-count').hidden,true);assert.equal(document.activeElement,$('bell'));
- await flush();assert.deepEqual(JSON.parse(writes.at(-1).options.body),{keys:['decision-key','retro-key']});
+ await flush();assert.deepEqual(JSON.parse(writes.at(-1).options.body),{keys:['cycle-key','retro-key']});
  assert.equal(requests.length,before+3);
  snapshot.inbox=[];await push(); // A reflected snapshot forgets the local hidden keys.
- snapshot.inbox=inboxRows.slice(0,2);await push();assert.deepEqual(keys(),['run-key','decision-key']);
+ snapshot.inbox=inboxRows.slice(0,2);await push();assert.deepEqual(keys(),['run-key','cycle-key']);
  assert.equal($('inbox-count').textContent,'2');assert.equal($('inbox-count').hidden,false);
  buttons()[1].focus();buttons()[1].click();assert.equal(focused(),'run-key');
  buttons()[0].click();assert.equal(document.activeElement,$('bell'));await flush();
@@ -62,7 +62,7 @@ async function checkInbox() {
  $('content').focus();prevented=false;
  dispatch('keydown',{target:$('content'),key:'Escape',preventDefault(){prevented=true;}});
  assert.equal(prevented,false);assert.equal(document.activeElement,$('content'));
- console.log('PASS inbox: labels, escaped input, decision/retro, single/all dismiss, empty state, auth route and hostile URL/body filtering; inside stays open, outside/bell/Escape close with ARIA, Escape focus/default only while open');
+ console.log('PASS inbox: labels, escaped input, cycle/retro, single/all dismiss, empty state, auth route and hostile URL/body filtering; inside stays open, outside/bell/Escape close with ARIA, Escape focus/default only while open');
 }
 await checkInbox();
 
@@ -181,18 +181,6 @@ async function checkTaskInboxNavigation() {
  console.log('PASS inbox Task navigation: chat moves to Task board with matching source and detail, browser back redraws chat; board notification keeps the list and back closes detail');
 }
 await checkTaskInboxNavigation();
-
-run('t=consoleText');
-snapshot.inbox=[{kind:'handover',assistant_name:'Theora',key:'handover:g/t:42',chat:1,goal:'g',task:'t',title:'T-1 | Alpha Task',text:'원인 분석\n지시 답안'}];
-sourceInboxes.set('B',[{...snapshot.inbox[0],assistant_name:'코리스'}]);
-await move('/tasks');await push();$('bell').click();
-assert.deepEqual(document.querySelectorAll('#inbox .inbox-kind').map(n=>n.textContent),['Theora 분석','코리스 분석']);
-assert.doesNotMatch($('inbox').textContent,/비서/);assert.match($('inbox').textContent,/T-1 \| Alpha Task/);
-document.querySelector('#inbox [data-action="design-open"][data-source="A"]').click();await flush();
-assert.equal(location.pathname,'/design/1');assert.equal(location.searchParams.get('source'),'A');
-assert.equal(body.dataset.screen,'design');assert.equal($('inbox').hidden,true);
-snapshot.inbox=[];sourceInboxes.set('B',[]);await push();run('t=id=>id');
-console.log('PASS handover inbox navigation: Theora/configured-name analysis per source opens its chat with matching source and closes inbox');
 
 async function checkLandingInbox() {
  const manual='직접 볼 것: 화면\n모바일\n확인, two, three(외 1개)';
