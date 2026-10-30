@@ -1,4 +1,5 @@
 {
+  "무제한": "Unlimited",
   "수정 round 수": "Fix rounds",
   "수정 round 수는 양의 정수여야 합니다.": "Fix rounds must be a positive integer.",
   "양의 정수이며 다음 round 판정부터 적용됩니다.": "A positive integer, applied at the next round decision.",

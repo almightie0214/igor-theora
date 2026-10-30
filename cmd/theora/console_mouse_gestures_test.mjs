@@ -342,9 +342,9 @@ console.log('PASS pending mouse leave: duplicate press blocked; same-URL navigat
 
 for(const outcome of ['finish','navigate while saving']){
  node=await mousePage();bindAction('reload');
- node.innerHTML='<p id="mouse-settings">본문</p><input id="max-parallel-tasks" value="2"><input id="compaction-percent" value="80" data-current="80"><input id="run-idle-timeout" value="30m"><input id="human-wait" value="20m">';
+ node.innerHTML='<p id="mouse-settings">본문</p>'+F.V.limitsCard({max_parallel_tasks:2,compaction_percent:80,run_idle_timeout:'30m',human_wait:'20m',max_fix_rounds:2});
  run('state.settings={limits:{max_parallel_tasks:2,compaction_percent:80,human_wait:"20m"}}');
- $('max-parallel-tasks').validity={valid:true};$('max-parallel-tasks').value='3';$('max-parallel-tasks').dispatchEvent({type:'input',bubbles:true});
+ for(const id of ['max-parallel-tasks','max-fix-rounds'])$(id).validity={valid:true};$('max-parallel-tasks').value='3';$('max-parallel-tasks').dispatchEvent({type:'input',bubbles:true});
  let finishSettings;apiOverrides.set('/settings/limits',new Promise(resolve=>finishSettings=resolve));
  await gesture($('mouse-settings'),'LR');assert.equal(F.writes.at(-1).url.pathname,'/settings/limits');assert.equal(reloads,0);assert.equal($('mouse-refresh-confirm'),null);
  let moving;

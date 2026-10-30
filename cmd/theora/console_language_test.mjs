@@ -60,9 +60,9 @@ await pick();$('language-confirm').querySelector('[data-action="dialog-confirm"]
 assert.equal(reloads,3);assert.equal(document.body.inert,false);assert.equal($('draft').value,'unsent');assert.match($('toasts').textContent,/language disk full/);
 
 boot('http://fixture.invalid/tasks');await flush();trackReload();
-$('content').innerHTML='<input id="max-parallel-tasks" value="2"><input id="compaction-percent" value="80" data-current="80"><input id="run-idle-timeout" value="30m"><input id="human-wait" value="20m">';
+$('content').innerHTML=F.V.limitsCard({max_parallel_tasks:2,compaction_percent:80,run_idle_timeout:'30m',human_wait:'20m',max_fix_rounds:2});
 run('state.settings={limits:{max_parallel_tasks:2,compaction_percent:80,human_wait:"20m"}}');
-$('max-parallel-tasks').validity={valid:true};$('max-parallel-tasks').value='3';
+for(const id of ['max-parallel-tasks','max-fix-rounds'])$(id).validity={valid:true};$('max-parallel-tasks').value='3';
 $('max-parallel-tasks').dispatchEvent({type:'input',bubbles:true});
 let finishSettings;apiOverrides.set('/settings/limits',new Promise(resolve=>finishSettings=resolve));
 apiOverrides.set('/api/settings',{revision:'saved'});
