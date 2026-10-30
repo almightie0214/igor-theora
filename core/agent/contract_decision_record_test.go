@@ -72,7 +72,11 @@ func checkDecisionInputs(t *testing.T) {
 	invalid = append(invalid,
 		`{"situation":"s","choice":"c","reason":"r","source_input":"1"}`,
 		`{"situation":"s","choice":"c","reason":"r","SOURCE_DECISION":""}`,
-		`{"situation":"s","choice":"c","reason":"r","source_decision":"1","SOURCE_INPUT":""}`)
+		`{"situation":"s","choice":"c","reason":"r","source_decision":"1","SOURCE_INPUT":""}`,
+		`{"situation":"s","choice":"c","reason":"r","\u017fource_deci\u017fion":""}`,
+		`{"situation":"s","choice":"c","reason":"r","\u017fource_deci\u017fion":"-1"}`,
+		`{"situation":"s","choice":"c","reason":"r","source_decision":"1","\u017fource_input":""}`,
+		`{"situation":"s","choice":"c","reason":"r","source_decision":"1","\u017fource_input":"-1"}`)
 
 	for _, raw := range invalid {
 		t.Run(raw, func(t *testing.T) {
@@ -100,12 +104,16 @@ func checkDecisionFailure(t *testing.T) {
 }
 
 func checkDecisionReferences(t *testing.T) {
-	for _, input := range []string{"", "9223372036854775807"} {
-		t.Run("input="+input, func(t *testing.T) {
-			want := Decision{Situation: "s", Choice: "c", Reason: "r", SourceDecision: "9223372036854775807", SourceInput: input}
-			raw := `{"situation":"s","choice":"c","reason":"r","source_decision":"9223372036854775807"`
-			if input != "" {
-				raw += `,"source_input":"` + input + `"`
+	for _, test := range []struct{ sourceKey, inputKey, input string }{
+		{"source_decision", "source_input", ""},
+		{"source_decision", "source_input", "9223372036854775807"},
+		{`\u017fource_deci\u017fion`, `\u017fource_input`, "9223372036854775807"},
+	} {
+		t.Run(test.sourceKey+"/input="+test.input, func(t *testing.T) {
+			want := Decision{Situation: "s", Choice: "c", Reason: "r", SourceDecision: "9223372036854775807", SourceInput: test.input}
+			raw := `{"situation":"s","choice":"c","reason":"r","` + test.sourceKey + `":"9223372036854775807"`
+			if test.input != "" {
+				raw += `,"` + test.inputKey + `":"` + test.input + `"`
 			}
 			s, p := testSpec(t, response(call("record_decision", raw+`}`)), response(roleEnd("implementer")))
 			var got Decision

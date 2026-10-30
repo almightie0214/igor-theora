@@ -85,7 +85,8 @@ func decisionReferenceSchema() map[string]any {
 
 func validateDecisionReferences(fields map[string]json.RawMessage) error {
 	for name, raw := range fields {
-		if key := strings.ToLower(name); key != "source_decision" && key != "source_input" {
+		// Match encoding/json's Unicode folding so aliases cannot bypass raw-value checks.
+		if !strings.EqualFold(name, "source_decision") && !strings.EqualFold(name, "source_input") {
 			continue
 		}
 		var value string

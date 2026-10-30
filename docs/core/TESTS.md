@@ -21,13 +21,13 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 - GoBuildPaths — 하위 명령 직후 -C로 임시 Theora source 두 checkout으로 이동한 준비된 실제 빌드는 같은 소스의 컴파일 캐시 산출물을 공유하고 소스 변경은 구별하며, 공백 경로를 포함한 각 바이너리는 자기 checkout의 roles/·AGENTS.md를 선택하고 불완전한 계약은 기존 내장 계약을 사용한다. — DESIGN §3.3·§11.1
 
-- AdvisorFlow — 검토자 질문은 부모 구현자를 종료하지 않고 요청 ID를 반환하며, 선택 십진 문자열 D 참조의 스키마·콜백 보존과 생략, 잘못된 참조의 비종료 거부·가용성·입력 검증·저장 실패를 실제 루프에서 처리한다 — DESIGN §7.2·§7.3
+- AdvisorFlow — 검토자 질문은 부모 구현자를 종료하지 않고 요청 ID를 반환하며, 선택 십진 문자열 D 참조의 스키마·콜백 보존과 생략, 잘못된 참조의 비종료 거부·가용성·입력 검증·저장 실패를 실제 루프에서 처리하며 Unicode 동등 필드 이름도 유효 참조를 보존하고 빈값/null/음수를 콜백 전에 거부한다 — DESIGN §7.2·§7.3
 
 - UsageRecording — 본 응답·Refresh·compaction·전환 전 Tried와 오류 provider_tried note JSON은 Usage의 Known·CacheWriteTotal을 그대로 보존하고, 캐시 판정은 직전 Input의 제공 사실을 PrevInputKnown으로 남기며 CacheBasis 이어받기도 숫자나 비용 합으로 미확인을 승격하지 않는다. — DESIGN §7.2·§5.4·§8.5
 - WaitAnswer — 부모 구현자의 답 대기는 입력을 다음 본 요청에 전달하고 기한 만료만 정상 answer_wait로 반환하며 합류 보고를 다음 부모 요청의 도구 결과로 전달하고 도구 권한·인자·취소·오류 기록·캐시 유지·Close 경계를 지킨다. — DESIGN §7.2
 
 - AssetAccess — 자기 후보와 공용 도구만 별칭으로 읽고 기존 명령 정책과 역할 권한을 지켜 실행하며 쓰기·잘못된 경로·링크를 거부한다. — DESIGN §7.3·§13.1
-- DecisionRecord — 구현자와 lane은 유효한 판단과 선택 십진 문자열 D/입력 참조를 스키마·콜백에 보존하고 대화를 계속하며 참조 생략·잘못된 입력의 비종료 거부와 저장 실패를 처리한다 — DESIGN §7.3
+- DecisionRecord — 구현자와 lane은 유효한 판단과 선택 십진 문자열 D/입력 참조를 스키마·콜백에 보존하고 대화를 계속하며 참조 생략·잘못된 입력의 비종료 거부와 저장 실패를 처리한다. Unicode 동등 필드 이름도 유효 참조를 보존하고 빈값·음수를 콜백 전에 거부한다 — DESIGN §7.3
 
 - CandidateAssets — 구현자와 lane의 후보 저장은 skill·도구 묶음의 유효한 입력만 완성 파일과 digest로 남기고 잘못된 입력·충돌은 부분 후보를 게시하지 않는다. — DESIGN §7.3·§12.1·§13.1
 - RoleInstructions — 프로젝트의 명시적 하네스·역할 대체와 Theora 전용 규칙·엔진 tool 안내를 출처 경계대로 조립하고 designer에는 worktree 전용 공용 안내를 제외하고 cause에는 reviewer 계약 없이 자기 계약·하네스·공용 도구 안내만 붙이고 checker에는 하네스 없이 자기 계약과 코드 상수 tool 안내를 붙이며 읽을 수 없는 필수 계약으로 run을 시작하지 않는다. 기대 지시문의 `# Language`는 현재 언어 표의 화면 역할명(착륙 확인 포함)과 대화 낱말을 담은 용어 줄을 포함한다. — DESIGN §7.7·§12

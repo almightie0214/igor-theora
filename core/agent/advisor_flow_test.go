@@ -10,9 +10,13 @@ import (
 )
 
 func TestAdvisorFlow(t *testing.T) {
-	for _, source := range []string{"", "9223372036854775807"} {
-		t.Run("question continues other work source="+source, func(t *testing.T) {
-			checkAdvisorQuestionContinues(t, source)
+	for _, test := range []struct{ key, source string }{
+		{"source_decision", ""},
+		{"source_decision", "9223372036854775807"},
+		{`\u017fource_deci\u017fion`, "9223372036854775807"},
+	} {
+		t.Run("question continues other work "+test.key+"="+test.source, func(t *testing.T) {
+			checkAdvisorQuestionContinues(t, test.key, test.source)
 		})
 	}
 	t.Run("question availability", checkAdvisorQuestionAvailability)
@@ -20,10 +24,10 @@ func TestAdvisorFlow(t *testing.T) {
 	t.Run("request failure", checkAdvisorQuestionFailure)
 }
 
-func checkAdvisorQuestionContinues(t *testing.T, source string) {
+func checkAdvisorQuestionContinues(t *testing.T, key, source string) {
 	raw := `{"question":"어느 경계인가?","context":"기존 소유자가 둘이다."`
 	if source != "" {
-		raw += `,"source_decision":"` + source + `"`
+		raw += `,"` + key + `":"` + source + `"`
 	}
 	ask := call("ask_reviewer", raw+`}`)
 	ask.CallID = "question-17"
@@ -92,6 +96,9 @@ func checkAdvisorQuestionInvalid(t *testing.T) {
 	invalid := []string{`{}`, `null`, `[]`, `{"question":" "}`, `{"question":null}`, `{"question":7}`, `{"question":"ok","extra":true}`, `{"question":"ok"} {}`, `{"question":"` + strings.Repeat("가", 2001) + `"}`, `{"question":"ok","SOURCE_DECISION":""}`}
 	for _, raw := range []string{`""`, `null`, `1`, `"-1"`, `"0"`, `"01"`, `"+1"`, `" 1"`, `"1.0"`, `"9223372036854775808"`} {
 		invalid = append(invalid, `{"question":"ok","source_decision":`+raw+`}`)
+	}
+	for _, raw := range []string{`""`, `null`, `"-1"`} {
+		invalid = append(invalid, `{"question":"ok","\u017fource_deci\u017fion":`+raw+`}`)
 	}
 	for _, raw := range invalid {
 		t.Run(raw, func(t *testing.T) {
