@@ -221,7 +221,7 @@ Task 상세의 로그·개요 응답에는 결정 본문을 넣지 않는다. �
 
 `/api/decisions`의 query는 `project`·`goal`·`task`·`verdict`·`q`·`page`만 허용하고 각 키는 한 번이다. task는 goal과 함께이고, goal·task는 등록 slug, verdict는 waiting·running·ok·redirect·error·unrecorded, page는 양의 십진 정수(생략은 1)다. 모르는 키·중복·인코딩 오류·잘못된 값은 400이다. 유효한 필터의 결과 없음은 200의 빈 rows와 정확한 total·page다. 응답은 `project`·`rows`·`total`·`page`·`goal_options`이며 rows는 목록 요약과 원천 식별자만 담고 상세 전체를 반복하지 않는다. 검색·Goal·판정 필터는 페이지를 자르기 전 교집합이다.
 
-`/api/decision/<seq>`는 `project` 외 query를 거부한다. seq는 선행 0 없는 양의 십진 정수다. 그 출처의 결정이 아니면 404이고 다른 이벤트나 다른 Task의 결과를 대신 주지 않는다. 상세는 저장 투영과 조회한 출처 ID만 돌려주며 모델 본문의 URL을 내부 대화 링크로 바꾸지 않는다. 두 GET은 events·입력 전달·질문 해소·읽음·대화·Task 상태를 쓰지 않는다.
+`/api/decision/<seq>`는 `project` 외 query를 거부한다. seq는 선행 0 없는 양의 십진 정수다. 그 출처의 결정이 아니면 404이고 다른 이벤트나 다른 Task의 결과를 대신 주지 않는다. 상세는 저장 투영과 조회한 출처 ID만 돌려주며 모델 본문의 URL을 내부 대화 링크로 바꾸지 않는다. 기존 DecisionView embedding이 선택 source_decision/source_input과 responses·questions 배열을 전달한다. responses는 직접 참조 결정의 seq/run_id/at/situation/choice/reason과 선택 source_input이며 seq 오름차순이다. questions는 seq/run_id/question/context와 advice 배열이고, advice는 해당 질문 원문·종류·부모에 정확히 연결된 검토 실행 이력이다. 성공 human의 선택 human_question은 정본 seq/body(원천 note payload)/at, 실제 완료 표시의 선택 chat_id/turn_id와 answers 배열(input_id/source_event/body/at)을 가진다. 방·표시가 없거나 삭제되면 링크만 생략하고 대화 답·상세 tell 답·이전 attempt의 원천 이력은 유지한다. 모든 식별자는 십진 문자열이며 배열은 빈 배열로도 제공한다. 응답 유무는 recorded/unrecorded, 질문 유무는 linked/unlinked이며 응답 접수를 구현 반영이나 승인으로 표시하지 않는다. 검색은 기존 범위에 직접 응답의 situation/choice/reason을 포함한다. 새 endpoint·DTO·보충 writer 없이 목록·상세가 같은 읽기 snapshot을 사용하며 깨진 원천·SQL·취소는 오류다. 두 GET은 events·입력 전달·질문 해소·읽음·대화·Task 상태를 쓰지 않는다.
 
 #### 로그 전달과 표현
 
