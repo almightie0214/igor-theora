@@ -10,20 +10,28 @@ import (
 )
 
 func TestAdvisorFlow(t *testing.T) {
-	t.Run("question continues other work", checkAdvisorQuestionContinues)
+	for _, source := range []string{"", "9223372036854775807"} {
+		t.Run("question continues other work source="+source, func(t *testing.T) {
+			checkAdvisorQuestionContinues(t, source)
+		})
+	}
 	t.Run("question availability", checkAdvisorQuestionAvailability)
 	t.Run("invalid question", checkAdvisorQuestionInvalid)
 	t.Run("request failure", checkAdvisorQuestionFailure)
 }
 
-func checkAdvisorQuestionContinues(t *testing.T) {
-	ask := call("ask_reviewer", `{"question":"어느 경계인가?","context":"기존 소유자가 둘이다."}`)
+func checkAdvisorQuestionContinues(t *testing.T, source string) {
+	raw := `{"question":"어느 경계인가?","context":"기존 소유자가 둘이다."`
+	if source != "" {
+		raw += `,"source_decision":"` + source + `"`
+	}
+	ask := call("ask_reviewer", raw+`}`)
 	ask.CallID = "question-17"
 	s, p := testSpec(t, response(ask, call("write_file", `{"path":"independent","content":"계속 작업했다"}`)), response(roleEnd("implementer")))
 	invoked := 0
-	s.AskReviewer = func(ctx context.Context, id string, question Question) (int64, error) {
+	s.AskReviewer = func(ctx context.Context, id string, question ReviewQuestion) (int64, error) {
 		invoked++
-		if ctx.Err() != nil || id != ask.CallID || question.Question != "어느 경계인가?" || question.Context != "기존 소유자가 둘이다." {
+		if ctx.Err() != nil || id != ask.CallID || question.Question != "어느 경계인가?" || question.Context != "기존 소유자가 둘이다." || question.SourceDecision != source {
 			return 0, errors.New("question identity or body changed")
 		}
 		return 73, nil
@@ -34,7 +42,10 @@ func checkAdvisorQuestionContinues(t *testing.T) {
 	}
 	found := false
 	for _, tool := range p.requests[0].Tools {
-		found = found || tool.Name == "ask_reviewer"
+		if tool.Name == "ask_reviewer" {
+			found = true
+			checkDecisionReferenceSchema(t, tool.Parameters, "source_decision")
+		}
 	}
 	if !found || !strings.Contains(skillOutput(t, p.requests[1].Items, ask.CallID), "73") {
 		t.Fatal("question tool or accepted request ID missing")
@@ -50,7 +61,7 @@ func checkAdvisorQuestionAvailability(t *testing.T) {
 	for _, mode := range []string{"absent callback", "lane", "without"} {
 		t.Run(mode, func(t *testing.T) {
 			s, p := testSpec(t, response(call("ask_reviewer", `{"question":"질문"}`)), response(roleEnd("implementer")))
-			s.AskReviewer = func(context.Context, string, Question) (int64, error) {
+			s.AskReviewer = func(context.Context, string, ReviewQuestion) (int64, error) {
 				return 0, errors.New("hidden question tool invoked")
 			}
 			switch mode {
@@ -78,10 +89,14 @@ func checkAdvisorQuestionAvailability(t *testing.T) {
 }
 
 func checkAdvisorQuestionInvalid(t *testing.T) {
-	for _, raw := range []string{`{}`, `null`, `[]`, `{"question":" "}`, `{"question":null}`, `{"question":7}`, `{"question":"ok","extra":true}`, `{"question":"ok"} {}`, `{"question":"` + strings.Repeat("가", 2001) + `"}`} {
+	invalid := []string{`{}`, `null`, `[]`, `{"question":" "}`, `{"question":null}`, `{"question":7}`, `{"question":"ok","extra":true}`, `{"question":"ok"} {}`, `{"question":"` + strings.Repeat("가", 2001) + `"}`, `{"question":"ok","SOURCE_DECISION":""}`}
+	for _, raw := range []string{`""`, `null`, `1`, `"-1"`, `"0"`, `"01"`, `"+1"`, `" 1"`, `"1.0"`, `"9223372036854775808"`} {
+		invalid = append(invalid, `{"question":"ok","source_decision":`+raw+`}`)
+	}
+	for _, raw := range invalid {
 		t.Run(raw, func(t *testing.T) {
 			s, p := testSpec(t, response(call("ask_reviewer", raw)), response(roleEnd("implementer")))
-			s.AskReviewer = func(context.Context, string, Question) (int64, error) {
+			s.AskReviewer = func(context.Context, string, ReviewQuestion) (int64, error) {
 				return 0, errors.New("invalid question reached writer")
 			}
 			r, err := Run(t.Context(), s)
@@ -98,7 +113,7 @@ func checkAdvisorQuestionInvalid(t *testing.T) {
 func checkAdvisorQuestionFailure(t *testing.T) {
 	failure := errors.New("question request persistence failed")
 	s, p := testSpec(t, response(call("ask_reviewer", `{"question":"질문"}`), call("write_file", `{"path":"later","content":"bad"}`)))
-	s.AskReviewer = func(context.Context, string, Question) (int64, error) { return 0, failure }
+	s.AskReviewer = func(context.Context, string, ReviewQuestion) (int64, error) { return 0, failure }
 	r, err := Run(t.Context(), s)
 	assertFailure(t, err, "internal_error")
 	if !errors.Is(err, failure) || r.Kind != "" || len(p.requests) != 1 {

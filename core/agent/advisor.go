@@ -12,6 +12,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
+type ReviewQuestion struct {
+	Question       string `json:"question"`
+	Context        string `json:"context,omitempty"`
+	SourceDecision string `json:"source_decision,omitempty"`
+}
+
 type AdviceRequest struct {
 	ID         int64
 	Kind, Body string
@@ -33,8 +39,15 @@ type Advice struct {
 }
 
 func (l *loop) askReviewer(ctx context.Context, call codex.Item) (bool, string, error) {
-	var value Question
-	err := decodeArguments(call.Arguments, &value)
+	var value ReviewQuestion
+	var fields map[string]json.RawMessage
+	err := decodeArguments(call.Arguments, &fields)
+	if err == nil {
+		err = validateDecisionReferences(fields)
+	}
+	if err == nil {
+		err = decodeArguments(call.Arguments, &value)
+	}
 	if err == nil && (strings.TrimSpace(value.Question) == "" || utf8.RuneCountInString(value.Question) > 2000) {
 		err = errors.New("question must contain 1-2000 characters")
 	}
