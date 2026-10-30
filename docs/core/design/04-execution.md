@@ -197,7 +197,7 @@ run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejec
 - provider 실패 run의 `fail`도 worktree·브랜치·출력을 지우지 않고 salvage를 남긴다. 실패 run은 이력에 남는다. backoff·auth pause는 메모리 상태라 엔진 재시작 시 초기화한다. `canStart`가 풀린 뒤 §4.7로 같은 attempt·round를 잇는다.
 - `budget_exhausted`: 입력·provider 컨텍스트 초과는 attempt 소모 실패이며 auth pause하지 않는다. implementer의 토큰·시간 한도(`budget: "limit"`)만 attempt를 소모하지 않고 `budget_exhausted: ` blocked로 대기한다. 승인 판단은 §3.6, 한도 이월과 agent 예산은 §7.6을 참고한다. `line_budget`은 §4.8의 별도 대기다.
 - `compaction_failed`: planner·delta·checkpoint 상한·축약 결과 검증 실패는 자동 재시도나 조용한 절삭 없이 실패시킨다. compaction 요청의 provider 오류는 같은 provider 분류를 따른다 (§7).
-- `needs_input`: implementer의 `ask_user`에서만 생기며 `blocked`, reason `needs_input: <질문>`이 된다. 답은 가장 최근 needs_input run에 `operator_answer` note로 붙고 `Answer` 전이로 ready가 된다. payload의 `Question`·`Answer` 키 대소문자는 그대로이며 여러 답 중 마지막 것을 읽는다. implement 질문의 답 뒤에는 §4.7처럼 같은 attempt·round의 implement를 잇고, 복원 불가면 같은 attempt의 prepare와 packet의 `# Operator answer`를 쓴다. merge stage에 저장된 질문의 답은 재진입 대상으로 삼지 않는다. 질문은 attempt를 소모하지 않는다.
+- `needs_input`: implementer의 `ask_user`에서만 생기며 `blocked`, reason `needs_input: <질문>`이 된다. 답은 가장 최근 needs_input run에 `operator_answer` note로 붙고 `Answer` 전이로 ready가 된다. payload의 `Question`·`Answer` 키 대소문자는 그대로이며 여러 답 중 마지막 것을 읽는다. implement 질문의 답 뒤에는 §4.7처럼 같은 attempt·round의 implement를 잇고, 복원 불가면 같은 attempt의 prepare와 packet의 `# Operator answer`를 쓴다. merge stage에 저장된 질문의 답도 같은 attempt·round의 implement에서 먼저 반영한 뒤 capture·gate·독립 검토를 거친다. 질문은 attempt를 소모하지 않는다.
 
 로컬 main 전진·issue 후처리 실패는 Task 실패가 아니다. 마지막 Task의 durable done 뒤 Goal의 모든 Task가 done이면 issue를 닫는 후처리는 §19를 따른다. hosting이 없거나 issue 0이면 진행을 기다리지 않는다.
 
@@ -248,7 +248,7 @@ reset과 이후 tick은 완료된 Task의 미소비 개발 보조물 게시 요�
 
 ### 4.7 이어 가기·재진입·worktree 이어받기
 
-저장 질문 marker가 있는 needs_input run의 답은 공통 Task 입력으로 읽는다. paused/answer_wait의 미소비 연결 답은 기존 선행·선택·슬롯·touches 판정과 paused 재시작을 통과하여 attempt·round·worktree를 잇는다. 원문 operator_answer를 packet이나 질문 전용 feedback에 다시 넣지 않되 marker 없는 종료형 질문과 한도 승인·retry는 기존 의미를 유지한다. merge 원천의 marker 질문은 병합 직행 대신 같은 round의 구현 요청에서 연결 답을 먼저 소비하고 다시 capture·gate·독립 검토를 거친다. 소비 구현의 첫 요청 전 중단·반복 재시작도 같은 round의 merge marker 원천까지 연결하며, 요청 저장 뒤에는 원래 요청의 답을 복원해 다시 큐에 추가하지 않는다. merge 원천 연결은 소비 구현의 진입만 결정하며, 본 요청을 가진 마지막 구현의 답·한도 승인·대화 복원은 일반 구현 재진입과 같은 판정을 쓴다. 한도 승인 이유는 새 packet뿐 아니라 이어가는 실제 요청의 안내에도 전달한다. marker 없는 기존 merge 질문 이력은 병합 재진입 정책을 유지한다. 초기화가 기존 질문을 marker나 paused로 바꾸지는 않는다 (§5.3).
+저장 질문 marker가 있는 needs_input run의 답은 공통 Task 입력으로 읽는다. paused/answer_wait의 미소비 연결 답은 기존 선행·선택·슬롯·touches 판정과 paused 재시작을 통과하여 attempt·round·worktree를 잇는다. 원문 operator_answer를 packet이나 질문 전용 feedback에 다시 넣지 않되 marker 없는 종료형 질문과 한도 승인·retry는 기존 의미를 유지한다. merge 원천의 질문은 marker 유무와 무관하게 병합 직행 대신 같은 round의 구현 요청에서 답을 먼저 소비하고 다시 capture·gate·독립 검토를 거친다. 소비 구현의 첫 요청 전 중단·반복 재시작도 같은 round의 merge 원천까지 연결하며, 요청 저장 뒤에는 원래 요청의 답을 복원해 다시 주입하지 않는다. merge 원천 연결은 소비 구현의 진입만 결정하며, 본 요청을 가진 마지막 구현의 답·한도 승인·대화 복원은 일반 구현 재진입과 같은 판정을 쓴다. 한도 승인 이유는 새 packet뿐 아니라 이어가는 실제 요청의 안내에도 전달한다. marker 없는 implement·merge의 operator_answer+Ready도 정상 admission과 reset에서 같은 원천 선택을 쓴다. merge 질문은 답의 원천일 뿐 구현 대화의 continued_from이 아니며, 소비 구현 사이의 continued_from만 같은 round에서 연결한다. 첫 본 요청 전에는 원천 답 안내를 유지하고 본 요청을 이미 저장한 구현을 만나면 그 뒤의 빈 구현이 반복되어도 답 안내를 다시 추가하지 않는다. 초기화가 기존 질문을 marker나 paused로 바꾸지는 않는다 (§5.3).
 
 #### 같은 attempt의 복원
 

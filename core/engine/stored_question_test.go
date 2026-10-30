@@ -48,6 +48,18 @@ func TestStoredQuestionReader(t *testing.T) {
 			})
 		}
 	}
+	for _, stage := range []string{"implement", "merge"} {
+		for _, point := range []string{"before note", "before request", "after request then empty"} {
+			t.Run("raw "+stage+" "+point, func(t *testing.T) { t.Parallel(); checkRawQuestionEntry(t, stage, point) })
+		}
+	}
+	t.Run("raw merge after request", func(t *testing.T) { t.Parallel(); checkRawQuestionEntry(t, "merge", "after request") })
+	for _, control := range []string{"unselected", "user_stop", "closed", "answer rollback"} {
+		t.Run("raw answer "+control, func(t *testing.T) { t.Parallel(); checkRawAnswerControl(t, control) })
+	}
+	for _, scope := range []string{"task", "attempt", "round"} {
+		t.Run("raw source "+scope, func(t *testing.T) { t.Parallel(); checkRawSourceScope(t, scope) })
+	}
 	t.Run("budget and retry", checkStoredReaderNotes)
 	for _, saved := range []bool{false, true} {
 		t.Run("merge restart "+fmt.Sprint(saved), func(t *testing.T) { checkStoredMergeRestart(t, saved) })
@@ -241,6 +253,257 @@ func checkStoredMergeDone(t *testing.T, f *fixture, a *attemptState) {
 	_, delivered := blockedInputPositions(t, f)
 	if delivered == 0 {
 		t.Fatal("답 미전달")
+	}
+}
+
+func checkRawSourceScope(t *testing.T, scope string) {
+	f, a := rawReaderSource(t, "merge")
+	if err := f.db.Answer(f.ctx, ref(a.task), "current answer", "human"); err != nil {
+		t.Fatal(err)
+	}
+	foreign := store.Run{GoalID: "g1", TaskID: "t1", Attempt: a.task.Attempt, Round: a.round, Stage: "implement", Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate, StartedAt: f.clock.Now()}
+	switch scope {
+	case "task":
+		if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "g2", Title: "Other"}, []graph.Task{{GoalID: "g2", ID: "t2", Title: "Other", Spec: "Other task", Status: graph.Pending}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		selectExecution(t, f, "task", "stop", "g2/t2")
+		foreign.GoalID, foreign.TaskID = "g2", "t2"
+	case "attempt":
+		foreign.Attempt++
+	case "round":
+		foreign.Round--
+	}
+	id, err := f.db.StartRun(f.ctx, foreign)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.FinishRun(f.ctx, id, "interrupted", graph.Interrupted, fmt.Sprintf(`{"continued_from":%d}`, a.runID), store.Usage{}, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if scope != "round" {
+		appendRestartEvent(t, f, id, agent.Note, map[string]any{"operator_answer": agent.OperatorAnswer{Question: "foreign question", Answer: "foreign answer"}}, f.clock.Now())
+	}
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if strings.Contains(requestText(req), "foreign answer") {
+			t.Error("foreign answer entered current request")
+		}
+		checkRawAnswerRequest(t, req, "raw merge question", "current answer")
+		return writeSubmit("t1.txt", "scope checked"), nil
+	})
+	f.done()
+	runs := runsAt(f.runs("t1"), "implement")
+	last := runs[len(runs)-1]
+	prepares, round := 1, a.round
+	if scope == "round" {
+		prepares, round = 2, 1
+	}
+	if len(runsAt(f.runs("t1"), "prepare")) != prepares || last.Attempt != a.task.Attempt || last.Round != round || continuedID(last) != 0 {
+		t.Fatal("foreign source linked into current execution", runs, f.log.String())
+	}
+}
+
+func checkRawAnswerControl(t *testing.T, fmode string) {
+	f, a := rawReaderSource(t, "merge")
+	if fmode == "answer rollback" {
+		checkRawAnswerRollback(t, f, a)
+		return
+	}
+	if err := f.db.Answer(f.ctx, ref(a.task), "control answer", "human"); err != nil {
+		t.Fatal(err)
+	}
+	selectExecution(t, f, "task", "stop", "g1/t1")
+	if fmode == "user_stop" {
+		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+		f.transition("t1", graph.Event{Kind: graph.UserStopped})
+	} else if fmode == "closed" {
+		f.transition("t1", graph.Event{Kind: graph.Close, Reason: "ended"})
+	}
+	before := f.task("t1")
+	if fmode != "unselected" {
+		if err := f.db.Answer(f.ctx, ref(a.task), "late answer", "human"); err == nil {
+			t.Fatal("answer reopened stopped/closed execution")
+		}
+	}
+	f.e = New(f.deps)
+	f.tick()
+	f.waitJobs()
+	if after := f.task("t1"); after.Status != before.Status || after.PauseReason != before.PauseReason || len(runsAt(f.runs("t1"), "implement")) != 2 {
+		t.Fatal("answer bypassed admission", after, before)
+	}
+}
+
+func checkRawAnswerRollback(t *testing.T, f *fixture, a *attemptState) {
+	taskInputSQL(t, f, `CREATE TRIGGER fail_raw_answer BEFORE UPDATE ON tasks WHEN NEW.status='ready' BEGIN SELECT RAISE(ABORT,'raw answer write failed'); END`)
+	before, err := f.db.Events(f.ctx, a.runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Answer(f.ctx, ref(a.task), "control answer", "human"); err == nil || !strings.Contains(err.Error(), "raw answer write failed") {
+		t.Fatal("answer failure hidden", err)
+	}
+	after, err := f.db.Events(f.ctx, a.runID)
+	if err != nil || fmt.Sprint(before) != fmt.Sprint(after) || f.task("t1").Status != graph.Blocked {
+		t.Fatal("answer transaction did not roll back", before, after, err)
+	}
+}
+
+// Empty stages model process-death cutpoints; main requests below are saved by
+// normal Ready dispatch, not assembled by the fixture.
+func checkRawQuestionEntry(t *testing.T, stage, point string) {
+	f, a := rawReaderSource(t, stage)
+	source := a.runID
+	if err := f.db.Answer(f.ctx, ref(a.task), "raw merge answer", "human"); err != nil {
+		t.Fatal(err)
+	}
+	if f.task("t1").Status != graph.ReadyStatus {
+		t.Fatal("normal answer did not commit Ready")
+	}
+	before, err := f.db.Events(f.ctx, source)
+	if err != nil || storedQuestionEvents(before) {
+		t.Fatal("raw source changed", before, err)
+	}
+	if strings.HasPrefix(point, "before") {
+		for range 2 {
+			appendRawEmpty(t, f, a, point == "before request")
+			reopenRawEntry(t, f)
+		}
+	} else {
+		for range 2 {
+			pauseRawRequest(t, f, a)
+			reopenRawEntry(t, f)
+			if point == "after request then empty" {
+				appendRawEmpty(t, f, a, false)
+				reopenRawEntry(t, f)
+			}
+		}
+	}
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		return passPacketReview(req), nil
+	})
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		checkRawAnswerRequest(t, req, "raw "+stage+" question", "raw merge answer")
+		if stage == "implement" {
+			return response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "raw answer applied"}), toolCall("submit", map[string]any{"summary": "Apply answer", "tests_run": []string{"fixture"}, "dispositions": []agent.Disposition{{Finding: 1, Action: "rejected", Reason: "Checked the requested behavior"}}})), nil
+		}
+		return writeSubmit("t1.txt", "raw answer applied"), nil
+	})
+	f.done()
+	checkRawEntryRuns(t, f, a, source)
+	checkRawAnswerSource(t, f, source, "raw "+stage+" question", "raw merge answer")
+	after, err := f.db.Events(f.ctx, source)
+	if err != nil || fmt.Sprint(before) != fmt.Sprint(after) {
+		t.Fatal("source events rewritten", before, after, err)
+	}
+}
+
+func rawReaderSource(t *testing.T, stage string) (*fixture, *attemptState) {
+	if stage == "merge" {
+		f, a := storedReaderSource(t, "merge restart")
+		if err := f.e.openTaskGit(f.ctx, a); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.db.FinishRun(f.ctx, a.runID, "failed", graph.NeedsInput, `{"question":"raw merge question"}`, store.Usage{}, f.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+		gate, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: a.task.Attempt, Round: a.round, Stage: "gate", BaseCommit: a.base, CandidateCommit: a.candidate, Worktree: filepath.Join(f.dir, ".theora", "worktrees", "integration"), StartedAt: f.clock.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.db.FinishRun(f.ctx, gate, "succeeded", "", `{}`, store.Usage{}, f.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+		f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "raw merge question", MaxAttempts: f.deps.Limits.MaxAttempts})
+		return f, a
+	}
+	f := newFixture(t, oneTask(), nil)
+	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return rejectReview(), nil })
+	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return writeSubmit("t1.txt", "before question"), nil
+		}
+		return response(toolCall("ask_user", map[string]string{"question": "raw implement question"})), nil
+	})
+	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+	f.waitJobs()
+	run := runsAt(f.runs("t1"), "implement")[1]
+	return f, &attemptState{task: f.task("t1"), runID: run.ID, worktree: run.Worktree, base: run.BaseCommit, candidate: run.CandidateCommit, round: run.Round}
+}
+
+func appendRawEmpty(t *testing.T, f *fixture, a *attemptState, note bool) {
+	if f.task("t1").Status == graph.ReadyStatus {
+		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	}
+	runs := runsAt(f.runs("t1"), "implement")
+	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: a.task.Attempt, Round: a.round, Stage: "implement", BaseCommit: a.base, CandidateCommit: a.candidate, Worktree: a.worktree, StartedAt: f.clock.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if note && runs[len(runs)-1].ID >= a.runID {
+		appendRestartEvent(t, f, id, agent.Note, map[string]int64{"continued_from": runs[len(runs)-1].ID}, f.clock.Now())
+	}
+}
+
+func pauseRawRequest(t *testing.T, f *fixture, a *attemptState) {
+	sent := make(chan codex.Request, 1)
+	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+		sent <- req
+		<-ctx.Done()
+		return codex.Response{}, ctx.Err()
+	})
+	f.until(func() bool { return len(f.e.active) > 0 })
+	j := f.e.active[taskKey{"g1", "t1"}]
+	select {
+	case req := <-sent:
+		checkRawAnswerRequest(t, req, "", "raw merge answer")
+		checkRawAnswerSavedRequest(t, f, *runByID(f.runs("t1"), a.runID), req)
+	case out := <-j.done:
+		j.done <- out
+		t.Fatal("dispatch ended before main request", out, f.log.String())
+	case <-f.waitCtx.Done():
+		t.Fatal("main request not sent", f.log.String())
+	}
+	f.cancel()
+	f.waitJobs()
+}
+
+func reopenRawEntry(t *testing.T, f *fixture) {
+	f.cancel()
+	if err := f.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	f.db, err = store.Open(filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.ctx, f.cancel = context.WithCancel(f.waitCtx)
+	f.deps.Store = f.db
+	f.e = New(f.deps)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	prior := f.e.continued[taskKey{"g1", "t1"}]
+	if prior == nil || prior.entry != "implement" || prior.round != 2 {
+		t.Fatal("raw answer fell back to prepare", prior, f.log.String())
+	}
+}
+
+func checkRawEntryRuns(t *testing.T, f *fixture, a *attemptState, source int64) {
+	if len(runsAt(f.runs("t1"), "prepare")) != 1 {
+		t.Fatal("raw question opened prepare", f.runs("t1"))
+	}
+	if err := checkImplementOrder(taskAttemptRuns(f.runs("t1"))); err != nil {
+		t.Fatal(err)
+	}
+	origin := runByID(f.runs("t1"), source)
+	for _, run := range runsAt(f.runs("t1"), "implement") {
+		if run.ID <= source {
+			continue
+		}
+		if run.Attempt != a.task.Attempt || run.Round != a.round || run.Worktree != a.worktree || origin.Stage == "merge" && continuedID(run) == source {
+			t.Fatal("question source used as implement identity", run)
+		}
 	}
 }
 
