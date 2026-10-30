@@ -35,6 +35,11 @@
   if(anchor===null||focus===null)return null;
   return {start:Math.min(anchor,focus),end:Math.max(anchor,focus),direction:anchor>focus?'backward':'forward'};
  }
+ function rememberPCSelection(e,contents=pcContents(e.pc)) {
+  if(!currentEditor(e)||!e.pcMode||contents.text!==e.input.value)return;
+  const selection=pcSelection(e,contents);
+  if(selection&&(e.input.selectionStart!==selection.start||e.input.selectionEnd!==selection.end||e.input.selectionDirection!==selection.direction))e.input.setSelectionRange(selection.start,selection.end,selection.direction);
+ }
  function placePCSelection(e,start,end,direction) {
   const contents=pcContents(e.pc),a=contents.point(direction==='backward'?end:start),b=contents.point(direction==='backward'?start:end);
   document.getSelection()?.setBaseAndExtent(...a,...b);
@@ -43,30 +48,31 @@
  function focusEntry(e=editor) {
   if(!currentEditor(e))return;
   const surface=activeEntry(e),changed=document.activeElement!==surface;
+  if(!changed&&e.pcMode)rememberPCSelection(e);
+  const {selectionStart:start,selectionEnd:end,selectionDirection:direction}=e.input;
   surface.focus({preventScroll:true});
-  if(changed&&e.pcMode&&!e.input.disabled)placePCSelection(e,e.input.selectionStart,e.input.selectionEnd,e.input.selectionDirection);
+  if(changed&&e.pcMode&&!e.input.disabled)placePCSelection(e,start,end,direction);
  }
  function readPCInput(e) {
   if(!currentEditor(e)||!e.pcMode||e.input.disabled)return;
-  const contents=pcContents(e.pc),selection=pcSelection(e,contents);
-  e.input.value=contents.text;
-  if(selection)e.input.setSelectionRange(selection.start,selection.end,selection.direction);
+  const contents=pcContents(e.pc);
+  e.input.value=contents.text;rememberPCSelection(e,contents);
  }
  function syncPCEntry(e=editor) {
   if(!currentEditor(e)||!e.pc||e.composing)return;
-  const pc=modelPC(),focused=document.activeElement===activeEntry(e);
-  const selection=e.pcMode?pcSelection(e):{start:e.input.selectionStart,end:e.input.selectionEnd,direction:e.input.selectionDirection};
-  if(pcContents(e.pc).text!==e.input.value){
+  const pc=modelPC(),focused=document.activeElement===activeEntry(e),contents=pcContents(e.pc);
+  if(e.pcMode&&focused)rememberPCSelection(e,contents);
+  const {selectionStart:start,selectionEnd:end,selectionDirection:direction}=e.input;
+  if(contents.text!==e.input.value){
    const scroll=e.pc.scrollTop;e.pc.textContent=e.input.value;e.pc.scrollTop=scroll;
-   if(e.pcMode&&focused&&selection)placePCSelection(e,selection.start,selection.end,selection.direction);
+   if(e.pcMode&&focused)placePCSelection(e,start,end,direction);
   }
   if(e.pcMode===pc)return;
   e.pcMode=pc;
   for(const [node,shown] of [[e.pc,pc],[e.input,!pc]]){
    node.hidden=!shown;node.inert=!shown;node.setAttribute('aria-hidden',String(!shown));node.tabIndex=shown?0:-1;
   }
-  if(selection)e.input.setSelectionRange(selection.start,selection.end,selection.direction);
-  if(focused)focusEntry(e);
+  if(focused){activeEntry(e).focus({preventScroll:true});if(pc)placePCSelection(e,start,end,direction);}
  }
  function paintPCEntry() {
   const e=editor;if(!currentEditor(e)||!e.pc)return;
@@ -76,5 +82,8 @@
  function bindPCEntry(e) {
   e.pc=$('design-pc-text');e.pcMode=false;
   e.pc.onbeforeinput=event=>{if(!currentEditor(e)||!e.pcMode||e.input.disabled)event.preventDefault();};
+  const doc=document,select=()=>{if(doc.activeElement===e.pc)rememberPCSelection(e);},leave=()=>rememberPCSelection(e);
+  doc.addEventListener('selectionchange',select);e.pc.addEventListener('focusout',leave);
   syncPCEntry(e);
+  return ()=>{doc.removeEventListener('selectionchange',select);e.pc.removeEventListener('focusout',leave);};
  }

@@ -162,7 +162,7 @@
   function bindEditor() {
   const input=$('design-text');if(!input)return;
   const e={input,source:chatSource,composing:false,editing:null,editRequest:null};editor=e;e.change=0;
-  bindPCEntry(e);const bindings=[];
+  const closePC=bindPCEntry(e),bindings=[];
   for(const surface of [input,e.pc]) {
    const valid=()=>currentEditor(e)&&!input.disabled&&(surface===input||e.pcMode);
    surface.oninput=()=>{
@@ -179,6 +179,7 @@
    surface.addEventListener('compositionstart',start);surface.addEventListener('compositionend',end);bindings.push([surface,start,end]);
   }
   e.pcClose=()=>{
+   closePC();
    for(const [surface,start,end] of bindings){surface.removeEventListener('compositionstart',start);surface.removeEventListener('compositionend',end);surface.oninput=surface.onkeydown=surface.onpaste=null;}
    e.pc.onbeforeinput=e.pc.ondrop=null;
   };

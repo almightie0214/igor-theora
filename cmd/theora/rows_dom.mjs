@@ -8,6 +8,11 @@ class Element {
  clearScroll(){this.scrollTop=0;this.scrollLeft=0;for(const child of this.children)child.clearScroll?.();}
  get inHidden(){for(let node=this;node;node=node.parent)if(node.hidden)return true;return false;}
  insertBefore(n,next){if(!next){this.append(n);return n;}n.remove();this.children.splice(this.children.indexOf(next),0,n);n.parent=this;return n;}get firstChild(){return this.children[0];}get id(){return this.attrs.id;}get parentElement(){return this.parent;}
+ get value(){return this._value??'';}
+ set value(value){
+  if(this.tagName==='textarea'){value=String(value);if(value!==this._value){this.selectionStart=this.selectionEnd=value.length;this.selectionDirection='none';}}
+  this._value=value;
+ }
  get nodeType(){return this.tagName==='#text'?3:1;}
  get nodeName(){return this.tagName.toUpperCase();}
  get childNodes(){return this.children;}
@@ -53,7 +58,9 @@ class Element {
  addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);}removeEventListener(k,fn){this.listeners[k]=(this.listeners[k]||[]).filter(f=>f!==fn);}
  fire(k,e={}){for(const f of this.listeners[k]||[])f(e);}
  dispatchEvent(event){event.target??=this;event.currentTarget=this;this['on'+event.type]?.(event);this.fire(event.type,event);if(event.bubbles&&!event.stopped)this.parentElement?.dispatchEvent(event);return !event.defaultPrevented;}
- focus(options){if(this.disabled||!this.checkVisibility())return;document.activeElement=this;
+ focus(options){if(this.disabled||!this.checkVisibility())return;
+  if(document.activeElement!==this)document.activeElement?.dispatchEvent({type:'focusout',relatedTarget:this});
+  document.activeElement=this;document.dispatchEvent({type:'selectionchange'});
   // A browser scrolls a scrollable ancestor unless preventScroll is given, so a screen that keeps the design list's place must prevent or restore it.
   if(options?.preventScroll)return;
   const list=this.parent;if(!list?.className?.split(' ').includes('design-list'))return;
@@ -92,7 +99,7 @@ const selection={anchorNode:null,anchorOffset:0,focusNode:null,focusOffset:0,
  },
  setBaseAndExtent(anchorNode,anchorOffset,focusNode,focusOffset){
  for(const [node,offset] of [[anchorNode,anchorOffset],[focusNode,focusOffset]])assert.ok(offset>=0&&offset<=(node.nodeType===3?node.data.length:node.childNodes.length),'selection boundary outside DOM');
- Object.assign(this,{anchorNode,anchorOffset,focusNode,focusOffset});
+ Object.assign(this,{anchorNode,anchorOffset,focusNode,focusOffset});document.dispatchEvent({type:'selectionchange'});
 }};
 globalThis.document={getSelection:()=>selection,createTextNode:text=>{const node=new Element('#text');node.data=text;return node;},createElement:tag=>new Element(tag),getElementById:id=>root.querySelector('#'+id),querySelector:q=>root.querySelector(q),querySelectorAll:q=>root.querySelectorAll(q),activeElement:null,documentElement:new Element('html'),get defaultView(){return globalThis.window;},addEventListener(type,fn){(documentListeners[type]??=[]).push(fn);},removeEventListener(type,fn){documentListeners[type]=(documentListeners[type]||[]).filter(f=>f!==fn);},dispatchEvent(event){for(const fn of documentListeners[event.type]||[])fn(event);}};
 globalThis.createImageBitmap=async blob=>{assert.ok(blob instanceof Blob);return {width:1,height:1,close(){}};};

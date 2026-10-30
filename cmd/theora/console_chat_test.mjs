@@ -1106,6 +1106,32 @@ test('request bubbles own sending, uncertainty, rejection and drafts across cont
   assert.equal(s.writes.length,1);assert.equal(s.writes[0].path,'/design/queue/edit');assert.equal(s.writes[0].payload.text,' 위쪽 수정\n끝  \n');assert.equal(s.writes[0].payload.edit_version,2);
   assert.equal(Buffer.from(s.writes[0].payload.attachments[0].data,'base64').toString(),'첨부 bytes');assert.equal(input().value,'');assert.equal(pcInput().textContent,'');
  });
+ await t.test('selection-only moves survive edit cancel, program replacement and an external-input mode switch',async()=>{
+  const media=window.matchMedia,queries=new Map();let narrow=false;
+  window.matchMedia=pattern=>{if(!queries.has(pattern))queries.set(pattern,{get matches(){return pattern==='(width < 689px)'?narrow:false;},listeners:[],addEventListener(_type,fn){this.listeners.push(fn);}});return queries.get(pattern);};
+  try {
+   const s=await setup();s.room.turns=[{id:71,text:'대기 원문',delivery:'queued',edit_version:2}];await s.draw();
+   await root.querySelector('[data-queue="71"] [data-queue-action="edit"]').onclick();
+   const pc=pcInput(),canonical=input(),selection=document.getSelection();type('앞부분과 끝부분');pc.focus();
+   selection.setBaseAndExtent(pc.firstChild,1,pc.firstChild,1);pc.dispatchEvent({type:'input'});
+   // Moving a native range without input must outlive focus on a non-editing control.
+   selection.setBaseAndExtent(pc.firstChild,5,pc.firstChild,2);
+   const cancel=document.getElementById('design-edit-cancel');cancel.focus();cancel.click();await s.idle();
+   assert.equal(document.activeElement,pc);assert.equal(canonical.value,'앞부분과 끝부분');assert.equal(selection.anchorOffset,5);assert.equal(selection.focusOffset,2);
+   assert.equal(canonical.selectionStart,2);assert.equal(canonical.selectionEnd,5);assert.equal(canonical.selectionDirection,'backward');
+   // A program value write owns its new caret, not the previous PC document's selection.
+   canonical.value='프로그램 교체 원문';await s.attach();
+   assert.equal(pc.textContent,canonical.value);assert.equal(selection.anchorNode,pc.firstChild);assert.equal(selection.anchorOffset,canonical.value.length);assert.equal(selection.focusOffset,canonical.value.length);
+   selection.setBaseAndExtent(pc.firstChild,6,pc.firstChild,1);
+   document.getElementById('design-model').click();document.getElementById('design-model-name').click();
+   const search=document.getElementById('design-model-search');assert.equal(document.activeElement,search);
+   selection.setBaseAndExtent(search,0,search,0);
+   narrow=true;for(const fn of queries.get('(width < 689px)').listeners)fn();await s.idle();
+   assert.equal(pc.hidden,true);assert.equal(canonical.hidden,false);assert.equal(document.activeElement,search);
+   assert.equal(canonical.selectionStart,1);assert.equal(canonical.selectionEnd,6);assert.equal(canonical.selectionDirection,'backward');
+   assert.equal(records.get(7).text,'프로그램 교체 원문');assert.deepEqual(s.writes,[]);
+  } finally {window.matchMedia=media;}
+ });
  await t.test('PC lock rejects edits and paste while unlocked image paste uses existing attachments',async()=>{
   const s=await setup();type('잠금 전 글');const pc=pcInput();await s.idle();s.room.chat.pending_choice=70;await s.draw();
   assert.equal(pc.getAttribute('contenteditable'),'false');assert.equal(pc.getAttribute('aria-description'),'결정 카드에 먼저 답하세요');
