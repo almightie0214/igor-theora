@@ -33,7 +33,7 @@ await start();assert.equal(button('gesture-toggle').getAttribute('aria-pressed')
 
 const add=button('gesture-add');add.click();await flush();
 assert.equal(document.activeElement,$('gesture-sequence'));assert.equal($('gesture-dialog').getAttribute('aria-label'),'매핑 추가');
-assert.deepEqual($('gesture-action').options.map(n=>n.getAttribute('value')),['back','forward','top','bottom']);
+assert.deepEqual($('gesture-action').options.map(n=>n.getAttribute('value')),['back','forward','top','bottom','reload','new-chat','tasks','done','usage','settings']);
 const before=snapshot();input('DR');choose('bottom');
 await timer();assert.deepEqual(snapshot(),before,'unconfirmed pair entered the execution snapshot');
 button('gesture-cancel').click();await flush();assert.deepEqual(snapshot(),before);assert.equal(document.activeElement,add);
