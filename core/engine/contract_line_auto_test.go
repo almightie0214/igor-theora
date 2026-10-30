@@ -90,6 +90,7 @@ func caseMergedGrowth(t *testing.T) {
 			f.e.deps.Gate = g
 			f.e.deps.Limits.MaxFixRounds, f.e.deps.Limits.MaxAttempts = 1, 1
 			if outcome != "pass" {
+				prepareAttemptChoices(t, f)
 				argv := []string{"fixture", "fail"}
 				if outcome == "structure violation" {
 					argv = []string{"go", "run", "./cmd/structurecheck", "-root", "."}

@@ -85,6 +85,7 @@ func caseRoundsExhaustedConsumeAttempt(t *testing.T) {
 				f.setGate(gateArgs("fail"))
 			}
 			f.e = New(f.deps)
+			prepareAttemptChoices(t, f)
 			f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 				resp := writeSubmit("t1.txt", strings.Repeat("change\n", n+1))
 				if n%2 == 1 && stage == "review" {
@@ -117,6 +118,7 @@ func caseNoSubmitFailsAttempt(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Limits.MaxAttempts = 1
 	f.e = New(f.deps)
+	prepareAttemptChoices(t, f)
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return response(codex.Item{Kind: "message", Role: "assistant", Text: "The task is complete."}), nil
 	})

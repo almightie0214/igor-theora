@@ -16,6 +16,7 @@ import (
 func caseNextAttemptInheritsTree(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
+	prepareAttemptChoices(t, f)
 	f.e.deps.Limits.MaxAttempts = 2
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(gateArgs("fail"))
@@ -84,6 +85,7 @@ func caseInheritUnmergedNotice(t *testing.T) {
 
 func inheritNoticeFixture(t *testing.T, kind graph.Failure) (*fixture, string) {
 	f := newFixture(t, oneTask(), nil)
+	prepareAttemptChoices(t, f)
 	f.setGate(gateArgs("fail"))
 	_, a := seedRestartAttempt(t, f)
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
@@ -157,6 +159,7 @@ func assertUnchangedHead(t *testing.T, f *fixture) {
 func caseInheritRejectsMismatchedHead(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
+	prepareAttemptChoices(t, f)
 	f.e.deps.Limits.MaxAttempts = 1
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(gateArgs("fail"))
@@ -484,6 +487,7 @@ func checkMoveChanged(t *testing.T, kind string) {
 
 func checkConflictFailurePrepare(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
+	prepareAttemptChoices(t, f)
 	f.e.deps.Limits.MaxAttempts = 2
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		switch n {

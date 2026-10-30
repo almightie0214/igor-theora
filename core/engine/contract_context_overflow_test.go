@@ -9,15 +9,15 @@ import (
 )
 
 func caseContextOverflow(t *testing.T) {
-	for _, mode := range []string{"next number", "max attempts", "prepared choice"} {
+	for _, mode := range []string{"next number", "max attempts", "activated choice"} {
 		t.Run(mode, func(t *testing.T) {
 			f := flowFixture(t)
 			f.e.deps.Limits.MaxAttempts = 1
 			if mode == "next number" {
 				f.e.deps.Limits.MaxAttempts = 3
 			}
-			if mode == "prepared choice" {
-				scopeSQL(t, f, "UPDATE run_control SET attempt_choices_active=1 WHERE id=1")
+			if mode == "activated choice" {
+				designOK(t, f.e.Reset(f.ctx))
 			}
 			f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 				if n == 0 {
@@ -39,7 +39,7 @@ func caseContextOverflow(t *testing.T) {
 			if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Failure != graph.ContextOverflow {
 				t.Fatal("context source lost", runs)
 			}
-			if mode == "prepared choice" {
+			if mode == "activated choice" {
 				checkContextChoice(t, f, runs[0].ID, out)
 			} else {
 				checkContextCount(t, f, mode, out)

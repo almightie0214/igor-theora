@@ -88,6 +88,7 @@ func caseMergedGateRerunRecordsTree(t *testing.T) {
 }
 
 func assertNoMergedRerun(t *testing.T, f *fixture, g *mergedCheck) {
+	prepareAttemptChoices(t, f)
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 	merges := runsAt(f.runs("t1"), "merge")
 	gates := runsAt(f.runs("t1"), "gate")

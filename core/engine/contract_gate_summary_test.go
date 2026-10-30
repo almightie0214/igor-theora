@@ -237,6 +237,7 @@ func setReviewTaskChecks(t *testing.T, f *fixture, a *attemptState, name string)
 func caseReadOutputGateResult(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
+	prepareAttemptChoices(t, f)
 	f.setGate(gateArgs("large", "t1.txt"))
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.e.deps.Limits.MaxAttempts = 2

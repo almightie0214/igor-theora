@@ -26,6 +26,7 @@ func caseMaestroRetriesFailure(t *testing.T) {
 	})
 	f.deps.Roles.Maestro.Effort, f.deps.Roles.Maestro.ServiceTier = "high", "priority"
 	f.e = New(f.deps)
+	prepareAttemptChoices(t, f)
 	prepareTaskInputs(t, f)
 	f.provider.set("t1/maestro", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requireText(t, req.Items[0].Text, "# Goal", "Registered Goal JSON:", "# Task", "status: blocked", "attempt: 1", "blocked_reason: internal_error", "# History", "# Last failure", "Cannot choose output format", "# Usage", "# Operator messages", "# Maestro so far", "# Finish")
@@ -66,6 +67,7 @@ func caseMaestroUpdatesGoalPatch(t *testing.T) {
 	f := newFixture(t, twoReviewTasks(), []graph.Edge{{From: "t1", To: "t2"}})
 	f.deps.Limits.MaxAttempts = 1
 	f.e = New(f.deps)
+	prepareAttemptChoices(t, f)
 	prepareTaskInputs(t, f)
 	other := graph.Goal{ID: "g2", Title: "Other", Spec: "Other goal"}
 	if err := f.db.AddGoal(f.ctx, other,
@@ -153,6 +155,7 @@ func caseMaestroRetryCap(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Limits.MaxAttempts = 1
 	f.e = New(f.deps)
+	prepareAttemptChoices(t, f)
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return response(toolCall("submit", map[string]any{"summary": "No changes", "tests_run": []string{}})), nil
 	})
@@ -252,6 +255,7 @@ func caseMaestroHistoryOnly(t *testing.T) {
 	}
 	wantHanded(t, f, "t1", false)
 	f.e = New(f.deps)
+	prepareAttemptChoices(t, f)
 	prepareTaskInputs(t, f)
 	if err := f.e.startMaestro(f.ctx); err != nil {
 		t.Fatal(err)

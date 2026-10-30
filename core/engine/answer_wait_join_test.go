@@ -22,6 +22,7 @@ func checkHumanLaneReports(t *testing.T) {
 func checkHumanLaneReport(t *testing.T, mode string) {
 	f, entered := humanWaitFixture(t)
 	if mode == "record failure" {
+		prepareAttemptChoices(t, f)
 		scopeSQL(t, f, `CREATE TRIGGER reject_lane_finish BEFORE UPDATE OF status ON runs
  WHEN OLD.parent_run IS NOT NULL AND OLD.stage='implement'
  BEGIN SELECT RAISE(ABORT,'lane finish failed'); END`)
