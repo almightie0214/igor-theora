@@ -144,7 +144,8 @@ func checkJoinErrors(t *testing.T) {
 			s.Join = func(ctx context.Context) (string, error) {
 				switch kind {
 				case "duration":
-					s.Clock.(*fixedClock).advance(time.Minute)
+					s.Clock.(*fixedClock).advance(3 * time.Hour)
+					return "", ctx.Err()
 				case "parent":
 					cancel()
 				default:
@@ -154,11 +155,15 @@ func checkJoinErrors(t *testing.T) {
 				return "", ctx.Err()
 			}
 			r, err := Run(parent, s)
-			want := map[string]string{"duration": "budget_exhausted", "parent": "interrupted", "internal": "internal_error"}[kind]
+			if kind == "duration" {
+				if err != nil || r.Kind != "submit" || len(p.requests) != 1 {
+					t.Fatalf("long join: result=%+v err=%v requests=%d", r, err, len(p.requests))
+				}
+				return
+			}
+			want := map[string]string{"parent": "interrupted", "internal": "internal_error"}[kind]
 			assertFailure(t, err, want)
-			var runErr *RunError
-			errors.As(err, &runErr)
-			if kind == "duration" && runErr.Budget != "limit" || kind == "internal" && !errors.Is(err, failure) {
+			if kind == "internal" && !errors.Is(err, failure) {
 				t.Fatal(err)
 			}
 			if r.Kind != "" || len(p.requests) != 1 || kind == "internal" && !strings.Contains(skillOutput(t, r.Conversation.Items, "submit"), "joined report before failure") {

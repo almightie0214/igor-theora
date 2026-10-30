@@ -19,8 +19,6 @@ type loop struct {
 	spec                       Spec
 	frame                      codex.Request
 	result                     Result
-	budgetTokens, responses    int
-	started                    time.Time
 	denials, empty, incomplete int
 	lastName, lastArguments    string
 	repeatCount                int
@@ -31,7 +29,6 @@ type loop struct {
 	lastRequest                codex.Request
 	lastRequestAt              time.Time
 	lastSent                   codex.Response
-	lastTarget                 codex.TargetAccount
 	cache                      cacheState
 	requests                   requestLog
 	rules                      ruleState
@@ -73,7 +70,7 @@ func runLoop(ctx context.Context, spec Spec, statuses []MCPServerStatus) (Result
 	if err != nil {
 		return Result{}, err
 	}
-	l := loop{spec: spec, frame: frame, started: spec.Clock.Now(), lastTarget: spec.PriorTarget, cache: spec.PriorCache.state()}
+	l := loop{spec: spec, frame: frame, cache: spec.PriorCache.state()}
 	for _, event := range spec.Recorded {
 		if err := l.requests.record(event.Kind, json.RawMessage(event.Payload)); err != nil {
 			return Result{}, &RunError{Failure: "internal_error", Cause: fmt.Errorf("read recorded %s: %w", event.Kind, err)}
@@ -94,20 +91,20 @@ func runLoop(ctx context.Context, spec Spec, statuses []MCPServerStatus) (Result
 }
 
 func (l *loop) run(parent context.Context) (Result, error) {
-	ctx, cancel := l.spec.Clock.WithTimeout(parent, l.spec.Limits.MaxRunDuration)
+	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	for {
-		if err := l.budget(ctx, parent); err != nil {
+		if err := runCanceled(ctx); err != nil {
 			return l.result, err
 		}
 		if done, err := l.chatBoundary(ctx); done || err != nil {
 			return l.result, err
 		}
-		resp, err := l.request(ctx, parent)
+		resp, err := l.request(ctx)
 		if err != nil {
 			return l.result, requestFailure(parent, ctx, err)
 		}
-		if err := l.budget(ctx, parent); err != nil {
+		if err := runCanceled(ctx); err != nil {
 			return l.result, err
 		}
 		again, err := l.responseStatus(resp)
@@ -207,7 +204,7 @@ func toolGuidance(role string) string {
 	}
 }
 
-func (l *loop) request(ctx, parent context.Context) (codex.Response, error) {
+func (l *loop) request(ctx context.Context) (codex.Response, error) {
 	window := 0
 	for {
 		resp, err := l.complete(ctx)
@@ -219,10 +216,10 @@ func (l *loop) request(ctx, parent context.Context) (codex.Response, error) {
 			return resp, compactionError(err)
 		}
 		window = tooSmall.ContextTokens
-		if err := l.compactToWindow(ctx, parent, l.lastRequest, window); err != nil {
+		if err := l.compactToWindow(ctx, l.lastRequest, window); err != nil {
 			return resp, err
 		}
-		if err := l.budget(ctx, parent); err != nil {
+		if err := runCanceled(ctx); err != nil {
 			return resp, err
 		}
 	}
@@ -257,17 +254,11 @@ func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 	l.result.Conversation.MeasureInput(req, resp.Usage.Input)
 	l.result.Conversation.Items = append(l.result.Conversation.Items, resp.Items...)
 	l.addUsage(resp.Usage)
-	l.budgetTokens += resp.Usage.Output
-	if (!l.spec.Continued || l.responses > 0) && !l.skipInput && !l.lastTarget.Changed(resp.Target()) {
-		l.budgetTokens += resp.Usage.Input - resp.Usage.CachedInput
-	}
-	l.lastTarget = resp.Target()
 	l.lastSent = resp
 	l.cache.compacted = l.cache.compacted || l.skipInput
 	l.skipInput = false
 	l.lastInput = resp.Usage.Input
 	l.result.Last.Provider, l.result.Last.Model, l.result.Last.Input = resp.Provider, resp.Model, resp.Usage.Input
-	l.responses++
 	record, judged := l.cache.judge(req, l.lastRequestAt, resp)
 	l.cache = cacheNext(req, l.lastRequestAt, resp)
 	return resp, l.recordMainResponse(req, resp, record, judged)
@@ -290,15 +281,9 @@ func (l *loop) emit(kind string, value any) error {
 	return nil
 }
 
-func (l *loop) budget(ctx, parent context.Context) error {
-	if parent.Err() != nil {
-		return &RunError{Failure: "interrupted", Cause: parent.Err()}
-	}
-	if ctx.Err() != nil || l.spec.Limits.MaxRunDuration <= 0 || l.spec.Clock.Now().Sub(l.started) > l.spec.Limits.MaxRunDuration {
-		return &RunError{Failure: "budget_exhausted", Budget: "limit", Cause: errors.New("run duration exceeded")}
-	}
-	if l.spec.Limits.MaxTotalTokens <= 0 || l.budgetTokens > l.spec.Limits.MaxTotalTokens {
-		return &RunError{Failure: "budget_exhausted", Budget: "limit", Cause: errors.New("total token limit exceeded")}
+func runCanceled(ctx context.Context) error {
+	if ctx.Err() != nil {
+		return &RunError{Failure: "interrupted", Cause: ctx.Err()}
 	}
 	return nil
 }
@@ -308,7 +293,7 @@ func requestFailure(parent, ctx context.Context, err error) error {
 		return &RunError{Failure: "interrupted", Cause: parent.Err()}
 	}
 	if ctx.Err() != nil {
-		return &RunError{Failure: "budget_exhausted", Budget: "limit", Cause: ctx.Err()}
+		return &RunError{Failure: "interrupted", Cause: ctx.Err()}
 	}
 	var runErr *RunError
 	if errors.As(err, &runErr) {
@@ -408,14 +393,14 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 		}
 		count++
 		l.empty = 0
-		if err := l.budget(ctx, parent); err != nil {
+		if err := runCanceled(ctx); err != nil {
 			return false, err
 		}
 		done, err := l.executeChatCall(ctx, parent, call)
 		if done || err != nil {
 			l.dropCalls(start+index+1, start+len(items))
 			if err == nil {
-				err = l.budget(ctx, parent)
+				err = runCanceled(ctx)
 			}
 			return done, err
 		}

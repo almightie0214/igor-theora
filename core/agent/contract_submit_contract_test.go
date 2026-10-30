@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSubmitContract(t *testing.T) {
@@ -429,22 +430,25 @@ func checkSubmitNoticeContext(t *testing.T) {
 			defer cancel()
 			s.SubmitNotice = func(loopCtx context.Context, _ Submit) (string, error) {
 				if expire {
-					s.Clock.(*fixedClock).advance(s.Limits.MaxRunDuration)
+					s.Clock.(*fixedClock).advance(3 * time.Hour)
+					return "", loopCtx.Err()
 				} else {
 					cancel()
 				}
 				if loopCtx.Err() == nil {
-					t.Fatal("submit hook did not receive loop context")
+					t.Error("submit hook did not receive loop context")
 				}
 				return "must not be accepted", loopCtx.Err()
 			}
 			s.Limits.MaxRunDuration = 1
 			r, err := Run(ctx, s)
-			want := "interrupted"
 			if expire {
-				want = "budget_exhausted"
+				if err != nil || r.Kind != "submit" || len(p.requests) != 1 {
+					t.Fatalf("long submit hook: result=%+v requests=%d err=%v", r, len(p.requests), err)
+				}
+				return
 			}
-			assertFailure(t, err, want)
+			assertFailure(t, err, "interrupted")
 			if r.Submit != nil || r.Kind != "" || len(p.requests) != 1 {
 				t.Fatalf("context error became a rejection or accepted submit: result=%+v requests=%d", r, len(p.requests))
 			}

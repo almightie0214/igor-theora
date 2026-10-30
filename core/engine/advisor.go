@@ -58,7 +58,7 @@ func (e *Engine) runAdvised(ctx context.Context, a *attemptState, spec agent.Spe
 			return agent.Result{}, err
 		}
 		if wait.ID != 0 && human {
-			expired, err := e.continueAnswerWait(ctx, a, &spec)
+			expired, err := e.continueAnswerWait(ctx, a)
 			if err != nil {
 				spec.Close()
 				return agent.Result{}, err

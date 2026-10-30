@@ -422,8 +422,12 @@ func checkLaneCancel(t *testing.T) {
 				}
 				if index == 2 {
 					close(entered)
-					<-ctx.Done()
-					close(cancelled)
+					select {
+					case <-leave:
+						return writeSubmit("right.txt", "finished after a long wait"), nil
+					case <-ctx.Done():
+						close(cancelled)
+					}
 					select {
 					case <-leave:
 					case <-f.waitCtx.Done():
@@ -439,9 +443,9 @@ func checkLaneCancel(t *testing.T) {
 			parent := a.runID
 			done := make(chan error, 1)
 			spec := f.e.agentSpec(f.ctx, a, "implementer")
-			joining := make(chan struct{})
+			joining := make(chan struct{}, 2)
 			join := spec.Join
-			spec.Join = func(ctx context.Context) (string, error) { close(joining); return join(ctx) }
+			spec.Join = func(ctx context.Context) (string, error) { joining <- struct{}{}; return join(ctx) }
 			go func() { _, err := agent.Run(f.ctx, spec); done <- err }()
 			awaitSignal(t, f.waitCtx, entered)
 			awaitSignal(t, f.waitCtx, joining)
@@ -450,29 +454,30 @@ func checkLaneCancel(t *testing.T) {
 			f.write(filepath.Join(".theora", "outputs", "g1--t1--a1", "lane-output"), "kept")
 			if duration {
 				f.clock.advance(f.deps.Limits.MaxRunDuration + time.Second)
-			} else {
-				f.cancel()
+				close(leave)
+				if err := awaitSignal(t, f.waitCtx, done); err != nil {
+					t.Fatal("long lane join prevented submit", err)
+				}
+				rows := laneRows(t, f, parent)
+				if len(rows) != 2 || rows[0].Status != "succeeded" || rows[1].Status != "succeeded" {
+					t.Fatal("long-running lane did not complete", rows)
+				}
+				return
 			}
+			f.cancel()
 			awaitSignal(t, f.waitCtx, cancelled)
 			assertLaneClosing(t, f, a, parent)
 			close(leave)
 			err := awaitSignal(t, f.waitCtx, done)
-			want := graph.Interrupted
-			if duration {
-				want = graph.BudgetExhausted
-			}
-			if failure(err) != want {
+			if failure(err) != graph.Interrupted {
 				t.Fatal(err)
 			}
-			if duration && budgetCause(err) != "limit" {
-				t.Fatal(err)
-			}
-			assertLaneCancelled(t, f, a, parent, duration, err)
+			assertLaneCancelled(t, f, a, parent, err)
 		})
 	}
 }
 
-func assertLaneCancelled(t *testing.T, f *fixture, a *attemptState, parent int64, duration bool, err error) {
+func assertLaneCancelled(t *testing.T, f *fixture, a *attemptState, parent int64, err error) {
 	rows := laneRows(t, f, parent)
 	if len(rows) != 2 || rows[0].Status != "succeeded" || rows[1].Status != "interrupted" {
 		t.Fatal(rows)
@@ -488,14 +493,12 @@ func assertLaneCancelled(t *testing.T, f *fixture, a *attemptState, parent int64
 	if _, err := os.Stat(filepath.Join(f.e.attemptOutputs(a.task, 1), "lane-output")); err != nil {
 		t.Fatal("stop deleted attempt output", err)
 	}
-	if !duration {
-		out := f.e.fail(f.waitCtx, a, err)
-		if out.err != nil {
-			t.Fatal(out.err)
-		}
-		if err := f.e.stoppedResult(f.waitCtx, &job{task: a.task, userStop: true}, &out); err != nil || out.event.Kind != graph.UserStopped {
-			t.Fatal(out, err)
-		}
+	out := f.e.fail(f.waitCtx, a, err)
+	if out.err != nil {
+		t.Fatal(out.err)
+	}
+	if err := f.e.stoppedResult(f.waitCtx, &job{task: a.task, userStop: true}, &out); err != nil || out.event.Kind != graph.UserStopped {
+		t.Fatal(out, err)
 	}
 }
 

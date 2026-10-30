@@ -161,16 +161,10 @@ func (e *Engine) waitHumanAnswer(ctx context.Context, a *attemptState) (bool, er
 	}
 }
 
-func (e *Engine) continueAnswerWait(parent context.Context, a *attemptState, spec *agent.Spec) (expired bool, err error) {
-	started := e.deps.Clock.Now()
-	ctx, cancel := e.deps.Clock.WithTimeout(parent, spec.Limits.MaxRunDuration)
-	defer cancel()
+func (e *Engine) continueAnswerWait(ctx context.Context, a *attemptState) (expired bool, err error) {
 	defer func() {
-		spec.Limits.MaxRunDuration -= e.deps.Clock.Now().Sub(started)
-		if parent.Err() != nil {
-			expired, err = false, &agent.RunError{Failure: string(graph.Interrupted), Cause: parent.Err()}
-		} else if ctx.Err() != nil || spec.Limits.MaxRunDuration <= 0 {
-			expired, err = false, &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit", Cause: ctx.Err()}
+		if ctx.Err() != nil {
+			expired, err = false, &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
 		}
 	}()
 	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)

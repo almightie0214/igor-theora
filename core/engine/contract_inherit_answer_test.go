@@ -135,6 +135,11 @@ func answerRoundTwoFindings(t *testing.T) {
 		}
 		if n == 2 {
 			requireText(t, req.Items[len(req.Items)-1].Text, "# Operator answer", "Which behavior?", "Use option A", "Check behavior")
+		} else if n == 3 {
+			return response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "answer applied\n"}), toolCall("submit", agent.Submit{Summary: "Apply answer", TestsRun: []string{}, Dispositions: []agent.Disposition{{Finding: 1, Action: "rejected", Reason: "Requested behavior already holds"}}})), nil
+		} else {
+			t.Errorf("unexpected request after submit: %s", requestText(req))
+			return codex.Response{}, codex.ErrProviderUnavailable
 		}
 		resp := response(toolCall("read_file", map[string]any{"path": "t1.txt"}))
 		resp.Usage = codex.Usage{Output: 10}
@@ -151,11 +156,9 @@ func answerRoundTwoFindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.transition("t1", graph.Event{Kind: graph.Answer})
-	f.until(func() bool {
-		return f.task("t1").Status == graph.Blocked && len(runsAt(f.runs("t1"), "implement")) >= 3
-	})
+	f.done()
 	continued := runsAt(f.runs("t1"), "implement")[2]
-	if continued.Failure != graph.BudgetExhausted || continued.Round != 2 {
+	if continued.Status != "succeeded" || continued.Round != 2 || f.task("t1").Attempt != 1 {
 		t.Fatalf("continued round = %+v", continued)
 	}
 	events, err := f.db.Events(f.ctx, continued.ID)
@@ -168,8 +171,8 @@ func answerRoundTwoFindings(t *testing.T) {
 			requests++
 		}
 	}
-	if requests != 1 {
-		t.Fatalf("answered round did not stop at the carried budget: requests=%d", requests)
+	if requests != 2 {
+		t.Fatalf("answered round did not progress past the carried budget: requests=%d", requests)
 	}
 	var result struct {
 		ContinuedFrom int64 `json:"continued_from"`

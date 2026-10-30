@@ -103,7 +103,7 @@ Task spec의 변경 허용 경로는 계획한 변경의 목록이다. 구현 �
 
 ### 3.6 implement 토큰·시간 한도 승인
 
-implement 토큰·시간 한도(`Budget: "limit"`)에 닿은 `budget_exhausted: ` blocked는 Maestro가 진척으로 판단한다 (§7·§12). 전역 `limits`를 바꾸지 않고 `grant_budget`으로 그 attempt에 기본 한도만큼 더 주어 같은 attempt·round의 worktree·대화를 잇는다.
+저장된 implement 토큰·시간 한도(`Budget: "limit"`)의 `budget_exhausted: ` blocked는 Maestro가 진척으로 판단한다 (§7·§12). 활성 run은 §7.6의 수명에 따라 누적 토큰·시간으로 종료하지 않는다. 전역 `limits`를 바꾸지 않고 `grant_budget`으로 그 attempt에 기본 한도만큼 더 주어 같은 attempt·round의 worktree·대화를 잇는다.
 
 - **승인.** run마다 멈춘 지점이 다르고 salvage가 자라며 gate·리뷰 단계가 앞으로 갔고 남은 일이 구체적이면 승인한다. 필수 `reason`에 근거와 다음 run의 집중 대상을 쓴다.
 - **거부.** 같은 파일 수정·되돌림, 같은 실패·tool 호출 반복, salvage 정체이면 승인하지 않는다. 다른 접근이 있으면 `retry`의 `reason`에 다음 attempt가 바꿀 접근을 쓴다. Task가 너무 크면 남은 요구·테스트·실제 deps를 담아 분할하고, 설계 문제면 선택과 근거를 적어 `escalate`한다. 분할 조작은 §12를 따른다.

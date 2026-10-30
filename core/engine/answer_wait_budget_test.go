@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -11,14 +10,12 @@ import (
 )
 
 func checkHumanWaitBudget(t *testing.T) {
-	for _, answered := range []bool{false, true} {
-		t.Run(map[bool]string{false: "expiry in restored wait", true: "answer uses remaining time"}[answered], func(t *testing.T) {
-			checkHumanBudgetCase(t, answered)
-		})
+	for _, ending := range []string{"expiry", "answer", "cancel"} {
+		t.Run(ending, func(t *testing.T) { checkHumanBudgetCase(t, ending) })
 	}
 }
 
-func checkHumanBudgetCase(t *testing.T, answered bool) {
+func checkHumanBudgetCase(t *testing.T, ending string) {
 	f, entered := humanWaitFixture(t)
 	f.e.deps.Limits.MaxRunDuration = 10 * time.Minute
 	f.deps.Limits.MaxRunDuration = 10 * time.Minute
@@ -31,39 +28,39 @@ func checkHumanBudgetCase(t *testing.T, answered bool) {
 	entered = restartHumanWait(t, f)
 	awaitAnswerDuration(t, f, entered, 15*time.Minute)
 	j := f.e.active[taskKey{"g1", "t1"}]
-	if answered {
-		requested := make(chan struct{})
+	f.clock.advance(7 * time.Minute)
+	if ending == "answer" {
 		f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 			requireText(t, requestText(req), "사람의 답")
-			close(requested)
-			<-ctx.Done()
-			return codex.Response{}, ctx.Err()
+			f.clock.advance(20 * time.Minute)
+			if err := ctx.Err(); err != nil {
+				return codex.Response{}, err
+			}
+			return writeSubmit("t1.txt", "answered after a long wait"), nil
 		})
-		f.clock.advance(time.Minute)
 		humanAnswer(t, f, "t1")
-		awaitAnswerDuration(t, f, entered, 4*time.Minute)
-		awaitSignal(t, f.waitCtx, requested)
-		f.clock.advance(4 * time.Minute)
+		f.done()
+		if f.task("t1").Attempt != 1 || f.provider.count("t1/implementer") != 2 {
+			t.Fatal("long wait did not continue the same attempt", f.runs("t1"))
+		}
+		return
+	}
+	if ending == "cancel" {
+		j.cancel()
 	} else {
-		f.clock.advance(5 * time.Minute)
+		f.clock.advance(8 * time.Minute)
 	}
 	awaitAttempt(f, j)
-	f.tick()
-	task := f.task("t1")
-	if task.Status != graph.Blocked || !strings.HasPrefix(task.BlockedReason, "budget_exhausted: ") || task.Attempt != 1 {
-		t.Fatal("restored wait bypassed duration limit", task)
-	}
 	runs := runsAt(f.runs("t1"), "implement")
 	last := runs[len(runs)-1]
-	if last.Failure != graph.BudgetExhausted || !strings.Contains(last.Result, `"budget":"limit"`) {
-		t.Fatal("duration used a different failure path", last)
+	if last.Failure != graph.Interrupted || f.provider.count("t1/implementer") != 1 {
+		t.Fatal("wait lost cancellation/expiry behavior", last)
 	}
-	wantRequests := 1
-	if answered {
-		wantRequests++
-	}
-	if f.provider.count("t1/implementer") != wantRequests {
-		t.Fatal("wait made an unexpected request")
+	if ending == "expiry" {
+		f.tick()
+		if task := f.task("t1"); task.Status != graph.Paused || task.PauseReason != graph.AnswerWait || task.Attempt != 1 {
+			t.Fatal("human deadline did not pause the same attempt", task)
+		}
 	}
 }
 
