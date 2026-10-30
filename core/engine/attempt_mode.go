@@ -13,6 +13,9 @@ func (e *Engine) failureChoice(ctx context.Context, a *attemptState, source int6
 		out.event.Failure, out.event.LimitReached = graph.Interrupted, false
 		return out
 	}
+	if !graph.ConsumesAttempt(out.event.Failure, out.event.LimitReached) {
+		return out
+	}
 	active, err := e.deps.Store.AttemptChoicesActive(ctx)
 	if err != nil {
 		return outcome{choice: true, err: err}
