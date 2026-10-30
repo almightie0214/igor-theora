@@ -45,13 +45,17 @@ func (s *Store) TaskInputHistory(ctx context.Context, ref graph.TaskRef) ([]Task
 	return s.taskInputRows(ctx, taskInputProjection+`WHERE i.goal_id=? AND i.task_id=? ORDER BY i.id`, ref.GoalID, ref.ID)
 }
 
-func (s *Store) taskInputRows(ctx context.Context, query string, args ...any) ([]TaskInput, error) {
-	rows, err := s.db.QueryContext(ctx, query, args...)
+func (s *Store) taskInputRows(ctx context.Context, query string, args ...any) (inputs []TaskInput, err error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer rollback(tx, &err)
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query task inputs: %w", err)
 	}
 	defer rows.Close()
-	var inputs []TaskInput
 	for rows.Next() {
 		var input TaskInput
 		if err := rows.Scan(&input.ID, &input.Kind, &input.Body); err != nil {
@@ -59,7 +63,22 @@ func (s *Store) taskInputRows(ctx context.Context, query string, args ...any) ([
 		}
 		inputs = append(inputs, input)
 	}
-	return inputs, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	for n := range inputs {
+		decision, err := decisionInputSource(ctx, tx, inputs[n].ID)
+		if err != nil {
+			return nil, err
+		}
+		if decision != 0 {
+			inputs[n].Body = fmt.Sprintf("decision D%d / input %d\n%s", decision, inputs[n].ID, inputs[n].Body)
+		}
+	}
+	return inputs, tx.Commit()
 }
 
 func (s *Store) AppendTaskRequest(ctx context.Context, runID int64, payload string, ids []int64, at time.Time) (err error) {

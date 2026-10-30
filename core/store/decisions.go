@@ -12,18 +12,20 @@ import (
 )
 
 type Decision struct {
-	Seq       int64    `json:"-"`
-	RunID     int64    `json:"run_id"`
-	Goal      string   `json:"goal"`
-	Task      string   `json:"task"`
-	CallID    string   `json:"call_id"`
-	Situation string   `json:"situation"`
-	Choice    string   `json:"choice"`
-	Reason    string   `json:"reason"`
-	Attempt   int      `json:"attempt"`
-	Round     int      `json:"round"`
-	Lane      bool     `json:"lane"`
-	Paths     []string `json:"paths"`
+	Seq            int64    `json:"-"`
+	RunID          int64    `json:"run_id"`
+	Goal           string   `json:"goal"`
+	Task           string   `json:"task"`
+	CallID         string   `json:"call_id"`
+	Situation      string   `json:"situation"`
+	Choice         string   `json:"choice"`
+	Reason         string   `json:"reason"`
+	Attempt        int      `json:"attempt"`
+	Round          int      `json:"round"`
+	Lane           bool     `json:"lane"`
+	Paths          []string `json:"paths"`
+	SourceDecision int64    `json:"source_decision,omitempty"`
+	SourceInput    int64    `json:"source_input,omitempty"`
 }
 
 func (s *Store) RecordDecision(ctx context.Context, d Decision, at time.Time) (out Decision, err error) {
@@ -54,6 +56,9 @@ func recordDecision(ctx context.Context, tx *sql.Tx, d Decision, at time.Time) (
 		return out, fmt.Errorf("encode decision: %w", err)
 	}
 	if err = decisionOwner(ctx, tx, d); err != nil {
+		return out, err
+	}
+	if err = decisionReferences(ctx, tx, d); err != nil {
 		return out, err
 	}
 	var existing string

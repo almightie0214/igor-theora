@@ -24,6 +24,7 @@ func TestTaskInputDelivery(t *testing.T) {
 		{"reopen retains committed request and delivery", checkInputRequestReopen},
 		{"durable stop rejects request and retains inputs", checkInputRequestStopped},
 		{"question and answer event identity in pending and history", checkInputQuestionSources},
+		{"decision identity in directives and linked human answers", checkInputDecisionSources},
 	} {
 		t.Run(row.name, row.check)
 	}
@@ -296,6 +297,99 @@ func checkInputQuestionSources(t *testing.T) {
 		}
 	}
 	checkInputSourcePlan(t, s)
+}
+
+func checkInputDecisionSources(t *testing.T) {
+	for _, kind := range []string{"parent directive", "lane directive", "tell answer", "chat answer"} {
+		t.Run(kind, func(t *testing.T) {
+			s := newStore(t)
+			ref := activeInputStore(t, s)
+			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+			run := startInputRun(t, s, ref)
+			origin := run
+			if kind == "lane directive" {
+				origin = advisorSourceLane(t, s, run, designAt())
+			}
+			d := advisorSourceDecision(t, s, origin, designAt())
+			raw := inputDecisionMessage(t, s, ref, run, d, kind)
+			before := goalUpdateSnapshot(t, s)
+			ctx := context.Background()
+			pending, err := s.PendingTaskInputs(ctx, run)
+			designError(t, err, nil)
+			history, err := s.TaskInputHistory(ctx, ref)
+			designError(t, err, nil)
+			if len(pending) != 1 || !reflect.DeepEqual(pending, history) {
+				t.Fatal("pending/history mismatch", pending, history)
+			}
+			input := pending[0]
+			for _, want := range []string{fmt.Sprintf("decision D%d / input %d", d.Seq, input.ID), raw} {
+				if !strings.Contains(input.Body, want) {
+					t.Errorf("input lost %q: %s", want, input.Body)
+				}
+			}
+			if kind == "lane directive" && !strings.Contains(input.Body, fmt.Sprintf("lane run %d", origin)) {
+				t.Fatal("lane identity lost", input.Body)
+			}
+			if before != goalUpdateSnapshot(t, s) {
+				t.Fatal("projection changed source state")
+			}
+			questions, err := s.HumanQuestions(ctx, ref)
+			designError(t, err, nil)
+			if len(questions) != 0 {
+				t.Fatal("accepted answer did not resolve question", questions)
+			}
+			if err := s.AppendTaskRequest(ctx, run, `{}`, []int64{input.ID}, designAt()); err != nil {
+				t.Fatal(err)
+			}
+			var body string
+			var delivered int64
+			designError(t, s.db.QueryRow(`SELECT body,delivered_run FROM task_inputs WHERE id=?`, input.ID).Scan(&body, &delivered), nil)
+			if body != raw || delivered != run {
+				t.Fatal("delivery changed original input", body, delivered)
+			}
+			after, err := s.TaskInputHistory(ctx, ref)
+			designError(t, err, nil)
+			if !reflect.DeepEqual(after, history) {
+				t.Fatal("delivery changed history", after, history)
+			}
+			inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs WHERE delivered_run IS NULL`, 0)
+		})
+	}
+}
+
+func inputDecisionMessage(t *testing.T, s *Store, ref graph.TaskRef, run int64, d Event, kind string) string {
+	ctx, at := context.Background(), designAt()
+	source, requestKind, verdict := d, "decision", "redirect"
+	if strings.HasSuffix(kind, "answer") {
+		var err error
+		source, err = s.RecordDecisionQuestion(ctx, run, "linked-question", "Which?", "Context", d.Seq, at)
+		designError(t, err, nil)
+		requestKind, verdict = "question", "human"
+	}
+	child, err := s.StartAdvisor(ctx, source.RunID, source.Seq, requestKind, source.Payload, at)
+	designError(t, err, nil)
+	result := fmt.Sprintf(`{"request_id":%d,"verdict":%q,"summary":"Choice","instruction":"Choose B","reason":"Human owns this"}`, source.Seq, verdict)
+	designError(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, Usage{}, at), nil)
+	if requestKind == "decision" {
+		return result
+	}
+	var question int64
+	designError(t, s.db.QueryRow(`SELECT seq FROM events WHERE run_id=? AND json_type(payload,'$.human_question')='object'`, child.ID).Scan(&question), nil)
+	if kind == "tell answer" {
+		designError(t, s.Tell(ctx, ref, "Choice B", "human"), nil)
+	} else {
+		chat, _, err := s.PutTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
+		designError(t, err, nil)
+		turn, err := s.AcceptDesignTurn(ctx, chat, DesignTurnInput{Text: "Choice B"}, at)
+		designError(t, err, nil)
+		designRun, err := s.StartRun(ctx, Run{GoalID: DesignGoal, TaskID: DesignTask, Stage: "design", StartedAt: at})
+		designError(t, err, nil)
+		_, err = s.ClaimDesignQueue(ctx, chat, turn.ID, turn.EditVersion, designRun, at)
+		designError(t, err, nil)
+		_, err = s.AnswerTaskChat(ctx, chat, turn.ID, designRun, question, "Choice B", at)
+		designError(t, err, nil)
+	}
+	return "Choice B"
 }
 
 func checkInputSourcePlan(t *testing.T, s *Store) {
