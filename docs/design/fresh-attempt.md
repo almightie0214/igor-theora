@@ -15,7 +15,7 @@
 관찰할 결과:
 1. 일반 소모 실패는 source failure run을 가진 판단 요청이 된다. continue는 다음 모델·새 attempt·새 대화, split은 같은 Goal의 작은 선행과 원 Task 최종 통합, human은 기존 Task 대화의 필요한 사람 답으로 이어진다. max_attempts blocked·공개 task retry가 필요 없다.
 2. 처음 요청·실패 요약·gate 원문·findings·남은 작업·정상 tree·미전달 사람 지시는 보존하되 새 attempt에 이전 Conversation/Prior·PriorTarget·캐시 연속 상태를 넘기지 않는다. 같은 attempt의 수정 round·중단 재진입과 구별한다.
-3. provider 장애·사용자 정지·사람 답 대기·게시 여부 불명확은 소모 실패가 아니다. 기존 round·예산·무진전·인증·게시 확인·독립 검토 경계는 유지한다.
+3. provider 장애·사용자 정지·사람 답 대기·게시 여부 불명확은 소모 실패가 아니다. 기존 round·무진전·인증·게시 확인·독립 검토와 캐시 비용 경계는 유지한다. 토큰/시간·코드 예산 폐지는 9번 소유이며 제거된 한도/승인을 보존 명목으로 복원하지 않는다.
 4. 판단·결정 파일 완결·적용 사이 중단에도 source당 attempt 증가·분할·첫 순환 사건은 한 번이다. stop·close·정의 변경 뒤 오래된 판단은 선택을 켜지 않는다. 새 판본에서 직전 준비 판본으로 복귀해도 이 약속을 지킨다.
 5. task reopen은 closed Task만 미선택으로 연다. 과거 selected closed도 새 유효 명시적 start 전에는 실행되지 않는다.
 
@@ -26,7 +26,29 @@
 - 받은편지함은 [UI 디자인 표준](../../docs/core/ui-design-standard.md)·[UI/UX 원칙](../../docs/core/uiux-principles.md)을 따른다. 착륙 뒤 운영 세션이 [REVIEW-PROTOCOL §8](../../docs/core/REVIEW-PROTOCOL.md#8-콘솔-화면-검수-착륙-뒤-운영자)의 환경·캡처·확인/미확인을 기록한다. 폰 권한·실제 백그라운드 수신은 telegram-to-push의 사용자 착륙 뒤 확인을 재사용하며 미확인이다. 서비스 수용을 폰 수신 성공으로 쓰지 않는다.
 
 
-병렬 재설계 초안: 원본 snapshot의 결과·검사·권한을 보존한다. 적용은 goal-done-switch/goal-review 완료와 해당 기능의 실제 실행 포함, 독립 설계 리뷰, 사용자 등록 승인 뒤다. 실제 적용 전 전체 역참조·미착수 상태·snapshot hash를 재확인한다. 아래 r2/r5 등 과거 검토 관측은 companion 명세의 원본 snapshot을 인용한 것이다. 그 관측 안의 새 ID는 원본과의 대응 이름이며 새 Goal의 등록/구현/검사 완료를 주장하지 않는다.
+이번 공동 개정은 전체안과 관련 Goal 책임을 기준으로 미완료 활성화/정리 순서를 고친다. 이미 done인 네 Task와 실행 중 attempt-return의 Task 정의·checks·경로·deps·후보는 그대로 보존한다. 새 Goal을 만들지 않으며 기존 결과·사용자 모델/알림 선택과 독립 검토·엔진 착륙을 유지한다.
+
+### 전체안과 함께 확인할 Goal
+
+상위 결과·분할의 기준은 https://github.com/almightie0214/igor-theora/issues/945 다. 2026-10-30 사용자는 전체 대조 보고서에 따라 새 Goal 없이 남은 사양·순서를 공동 수정하고, 완료 작업을 보존하도록 지시했다. 아래 목록은 함께 읽을 책임 문맥이며 실행 선행이나 새 실행 묶음이 아니다. 실제 등록 Goal·Task의 현재 사양을 읽고 이 전체 책임과 대조한다.
+
+| 전체안 | 현재 Goal | 책임 |
+|---|---|---|
+| 1 | simplify-exec-control | 실행 선택·옛 계약 제거 |
+| 2 | simplify-landing | upstream 착륙·로컬 origin |
+| 3 | telegram-to-push | 알림 journal·기기별 전달·발신 |
+| 4 | no-preempt | 빈자리 배정 |
+| 5 | decide-and-record | 결정 기록·개발 도구/스킬 |
+| 6 | advisor | 구현 중 판단·Task 입력·사람 답 대기 |
+| 7 | escalate-chat | Task 대화·사람 답 접수 창구 |
+| 8 | free-commands | Task 명령 승인 제거·실행 경계 |
+| 9 | unbounded-runs | 시간/토큰·코드 예산 제거, PC 비용 정책 |
+| 10 | fresh-attempt | 소모 실패 판단·다음 모델/대화·분할 |
+| 11 | remove-coordinator | 조율자와 남은 한시 소비 제거 |
+| 12 | operator-handbook | 최종 사용 안내와 공통 하네스 정리 |
+| 13 | decision-view | 이미 기록된 결정/응답 관계의 조회·화면 |
+
+closed로 대체된 fresh-perspective/no-run-limits/drop-maestro/operator-brief는 구현 대상이 아니며 각각 fresh-attempt/unbounded-runs/remove-coordinator/operator-handbook을 현재 소비자로 본다. 13번에서 이미 완료한 명시 원천·생산자·조회 보완은 5·6번에 다시 배정하지 않는다. 비용 판정/월 사건은 9번, 알림 전달은 3번, 실패 시도 전환은 10번, 조율자 제거는 11번이 소유한다. 이 Goal의 보존 문구로 다른 Goal이 제거한 기능을 다시 만들거나, 완료 Goal/Task를 수정·재구현하지 않는다. Task 결과의 이동·분할을 반영할 때 외부 소비자의 design/spec/deps를 함께 대조한다.
 
 ## 1. 부족한 것
 
@@ -46,13 +68,13 @@
 
 ## 2. 선행·준비 판본·생산 전환
 
-attempt-advice는 advisor/drop-question과 escalate-chat/chat-guidance를 직접 기다려 종료형 질문 폐지·human 범주/답 도구 계약을 소비한다. decide-and-record의 완료된 결정/범위 계약과 free-commands의 완료된 실행/자기 worktree 보호 전체 경계는 유지한다. 알림·회고 집계와 advisor/escalate-chat 전체 리뷰는 이 준비의 소비 계약이 아니다. model-turn은 기존 모델/요청 기록을 쓰는 독립 준비다. cycle-notice의 기존 model-turn·telegram-to-push 선행은 그대로 유지한다. 선행이 만들 경로를 구현 완료 근거로 취급하지 않고 실제 base를 읽는다.
+완료된 attempt-advice는 advisor/drop-question의 저장 질문 읽기 준비와 escalate-chat/chat-guidance의 human 범주/답 도구 계약을 소비했다. drop-question은 종료형 질문을 제거한 Task가 아니다. 실제 제거는 advisor/question-cutover 소유이며 이 비활성 실패 판단 준비에 그 제거 완료를 새 차단 조건으로 추가하지 않는다. decide-and-record의 결정/범위와 free-commands의 실행/자기 worktree 계약은 재사용한다. 완료된 Task 정의는 역사 기록으로 유지하고 이후 소비 설명은 이 실제 결과를 기준으로 한다.
 
-준비는 attempt-advice → split-attempt와 model-turn → cycle-notice 두 가지다. attempt-return은 split-attempt·cycle-notice를 직접 선행으로 삼아 모든 준비를 합류한다. 그 뒤 next-attempt → reopen-task → drop-attempt-limit이다. 여덟 Task의 결과·완료 검사는 유지한다. 준비에서 실제 실패 정책·모델 회전·첫 순환 사건을 생산하지 않는다. attempt-return은 switch_on_merge=true이며 next-attempt는 기존 실제 실행 포함 확인도 유지한다.
+준비는 완료된 attempt-advice → split-attempt와 model-turn → cycle-notice 두 가지다. 실행 중 attempt-return은 split-attempt·cycle-notice를 합류하는 현재 정의를 유지한다. next-attempt는 attempt-return과 unbounded-runs/drop-grants를 직접 선행으로 삼아, 준비된 실패 소비와 예산 승인 없는 context_overflow 분류가 실제 실행에 포함된 뒤 활성화한다. 그 뒤 reopen-task → drop-attempt-limit이다. 새 Goal이나 새 전체 리뷰 장벽은 없고 준비 중 실제 실패 정책·모델 회전·첫 순환 생산을 켜지 않는다.
 
 attempt-return 판본에는 새 자료의 모든 소비와, 활성 상태에서 이어질 신규 실패의 생산/소비 코드가 들어 있다. 기존 run_control에 attempt_choices_active 열(0/1, 기본 0)을 설치한다. 이는 사용자 설정·일반 기능 플래그 체계·새 실행 계약 번호가 아니라 이 전환의 일회 저장 표식이다. 새 표는 없다. 준비 판본은 0에서 현재 소모 실패 정책을 유지하고, 1에서는 새 실패 정책을 끝까지 수행한다. 기존 실패 요청의 판독은 비트와 무관하게 일반 복원보다 우선한다. Open/냉기동/stop/reopen은 1을 0으로 돌리지 않고 읽기 전용 연결은 설치하지 않는다. 잘못된 값·조회 실패는 비활성으로 간주하지 않고 오류로 남긴다.
 
-next-attempt는 새 소비 코드를 처음 만들지 않는다. 준비된 공통 경계를 사용해 Engine 초기화에서 0→1을 원자 확정하고 과거 소진 실패를 연결한다. Store.Open/UI 조회나 구현자의 운영 DB 쓰기로 활성화하지 않는다. 편집 전 실제 Engine revision R에 직접 선행 attempt-return의 merged_commit C가 포함된 관측 원문을 확인한다. 이 DAG에는 분할·모델·알림·reset/restart/admission·한 번 적용·사람 대기와 capture를 포함한 소모 실패 소유 검증까지 있다. 파일 head·선행 done만으로 대체하지 않는다. 미확인/미포함이면 ask_reviewer로 활성 판본 필요를 보고하고 전환하지 않는다.
+next-attempt는 새 소비 writer나 실패 분류를 처음 만들지 않는다. 준비된 공통 경계로 Engine 초기화에서 0→1을 원자 확정하고 과거 소진 실패를 연결한다. Store.Open/UI 조회나 운영 DB 수동 쓰기로 활성화하지 않는다. 편집 전 실제 Engine revision R에 직접 선행 attempt-return과 unbounded-runs/drop-grants의 실제 merged_commit이 모두 포함된 관측 원문을 확인한다. 원래 준비는 분할·모델·알림·reset/restart/admission·한 번 적용·사람 대기·capture source 검증을 제공하고, 9번은 no-grant/context_overflow 공통 실패 계약을 제공한다. 파일 head·선행 done은 대체 근거가 아니다. 미확인/미포함이면 ask_reviewer로 알리고 활성화하지 않는다.
 
 활성 새 판본에서 빠르게 실패해 직전 준비 판본으로 복귀해도 그 판본은 저장된 1과 같은 형식을 읽어 미해결 판단부터 처리하고 뒤의 실패도 새 정책으로 생산한다. 다음 새 판본으로 돌아와도 재적용하지 않는다. 임의의 더 오래된 바이너리로 수동 다운그레이드는 지원하지 않는다. drop-attempt-limit은 활성 흐름 뒤 비활성 횟수 분기를 없애되 직전 지원 판독기가 읽는 열/값/사건 형식은 남긴다. 새 DB의 초기 0은 엔진 초기화가 1로 만든 뒤 admission한다.
 
@@ -64,7 +86,7 @@ next-attempt는 새 소비 코드를 처음 만들지 않는다. 준비된 공�
 
 capture의 empty_candidate·충돌 round 상한 소진 merge_conflict·일반 Git 오류 internal_error도 해당 capture run을 source로 쓴다. prepare/implement/capture/gate/review/merge는 주 실행 run의 예시이지 검증용 폐쇄 목록이 아니다. 성공한 직전 implement나 임의의 다른 run으로 source를 대체하지 않는다. 다른 Task/attempt·lane/보조 역할 run·성공/미종료 run은 실패 부모로 쓰지 않는다.
 
-provider 장애·interrupted·conflict_unresolved·사람 대기·implement 한도/코드 예산 대기·게시 여부 불명확은 기존 경로다. 유효 continuation으로 같은 attempt의 fix/conflict/병합 tree round를 잇는 결과도 새 판단 요청/attempt/모델 회전이 아니다. 단순 failure 문자열이나 continue 키 존재만으로 분류하지 않으며, 소모 실패로 확정된 상한 소진을 남은 충돌 자료 때문에 비소모로 숨기지도 않는다. 소모 분류·주 실행 소유·유효 continuation 확인은 같은 source 결과와 원문 events에 묶는다.
+provider 장애·interrupted·conflict_unresolved·사람 대기·게시 여부 불명확은 기존 비소모 경로다. 예산 정책 제거 전 준비 판본의 implement 한도/코드 예산 대기는 당시 의미와 과거 이력으로 읽고, 9번이 제거한 새 실패/승인을 다시 생산하지 않는다. next-attempt 이후 실제 context 초과는 9번의 context_overflow를 공통 소모 분류에서 읽는다. 유효 continuation으로 같은 attempt의 fix/conflict/병합 tree round를 잇는 결과도 새 판단 요청/attempt/모델 회전이 아니다. 단순 failure 문자열이나 continue 키 존재만으로 판단하지 않으며 소모 분류·source 소유·유효 continuation은 같은 원문 결과/events에서 확인한다.
 
 기존 attempt job이 실패 후 판단까지 소유하며 주 실행 stage는 끝나도 슬롯·touches를 보유한다. 기존 advisor runner를 쓰며 새 Task 슬롯/worker는 없다. kind=failure에서만 parent_run을 위 자격을 만족하는 실제 source failure run으로 허용한다. 일반 구현 중 부모 검증은 완화하지 않는다. source·Task·attempt·정의 hash·대상 command_generation·요청 id는 엔진이 고정한다. 판단 대기 중 Task는 running이고 다음 구현을 열지 않는다. 모델을 DB transaction·stage/admission 잠금 안에서 기다리지 않으며 실패 기록용 30초 context를 판단 실행 context로 쓰지 않는다.
 
@@ -122,7 +144,7 @@ Store.Reopen과 공통 applyTransition/checkTransition은 명시적 Reopen과 �
 
 과거 selected closed·ready/blocked에서 닫힘·선행 미완료·run 없는 닫힘을 처리한다. wake·재Open·reset·선행 완료만으로 실행하지 않고 새 유효 명시적 start 뒤에만 admission한다. stale start/판단은 선택을 되살리지 않는다.
 
-공개 task retry는 목록/dispatch/도움말에서 없애고 reopen을 안내한다. 내부 Retry/restart가 소모 실패·closed를 0부터 돌리는 우회가 되지 않게 하되 범위 밖 막힘의 정책은 유지한다. 선행 6번이 없앤 질문 도구/Answer를 복원하지 않는다.
+공개 task retry는 이 Goal의 reopen-task/drop-attempt-limit 순서에서 없애고 reopen을 안내한다. 내부 Retry/restart가 소모 실패·closed를 0부터 돌리는 우회가 되지 않게 하며 남아 있는 비예산 막힘의 정책은 유지한다. 질문 도구/Answer의 제거는 6번 question-cutover 소유다. 이 Goal은 그 제거를 대신하거나, 이미 제거된 도구와 9번의 예산 승인/한도를 복원하지 않는다.
 
 활성 흐름 뒤 max_attempts 선언·기본값·검증·전달·공통 전이 검증 잔여 필드와 비활성 횟수 분기를 제거한다. 운영 키 잔존은 기존 unknown-key 경고/버림으로 읽고 다른 설정을 유지한다. 활성 표식은 직전 지원 판본을 위해 남긴다. 운영 파일은 수정하지 않고 다른 이름의 상한을 만들지 않는다.
 
@@ -142,7 +164,7 @@ r4 지적 1은 attempt-return의 전체 소비/활성 상태 지원과 next-atte
 
 r5 지적 1의 원인은 소모 여부 대신 불완전한 stage 열거로 부모를 검증한 것이다. stage 허용 목록을 버리고 주 실행 run의 소유·종료·공통 소모 분류·유효 continuation을 판별한다. capture의 empty_candidate/internal_error/상한 소진 merge_conflict와 같은 원인의 다른 주 실행 경로를 같은 경계로 처리한다. source를 성공 implement로 바꾸지 않는다. attempt-advice·attempt-return·next-attempt의 기존 계약 표에 입력 사례를 더하며 비소모·같은-attempt continuation 제외는 유지한다. 사용자 결과·Task 수·의존 순서는 바꾸지 않는다.
 
-이번 선행 조정은 사용자 요청에 따라 소비 계약만 남기는 운영 카드 수정이다. 진행 중/완료 Task와 조건부 후보의 범위·권한·완료 검사·checks는 바꾸지 않는다. 변경된 Task는 아래 직접 선행·소비 계약을 따른다.
+이번 공동 개정은 9번이 제거할 코드 예산을 이 Goal 최종 검토까지 보존하라는 충돌을 없앤다. 완료 네 Task와 진행 중 attempt-return의 Task 정의·후보는 보존한다. 다음 활성화와 횟수 정리는 9번의 실제 실패 계약을 소비하고, 캐시 비용·무진전·구조·provider·round·게시 확인·권한과 원래 판본 왕복 검증을 유지한다.
 
 ## 9. Task
 
@@ -154,7 +176,7 @@ width: tasks 8 chain 6 start 1 review-deps 3
 
 규칙: fresh-attempt의 지정 절·DESIGN §3을 따른다. 실제 선행/base를 대조한다. 최초 생산·부모 검증·누락 연결·재진입은 공통 분류/소유/continuation 경계를 쓰고 stage 허용 목록을 새로 만들지 않는다. 일반 부모 검증은 유지한다. 새 역할/설정/표/worker는 없다. TESTS.md를 동기화하며 전체 검사는 gate가 한다. 운영 자료·예산 파일·gate 정의는 변경하지 않는다.
 
-선행 소비 계약: advisor/drop-question의 종료형 질문 폐지와 chat-guidance의 human 범주/답 도구 안내 계약을 소비한다. decide-and-record의 확정 결정/범위 계약과 free-commands의 실행/자기 worktree 보호 전체 완료 경계는 기존대로 유지한다. 알림·회고 집계·앞선 두 Goal의 최종 리뷰 결과는 이 준비의 입력이 아니다.
+선행 소비 계약: advisor/drop-question의 저장 질문 읽기 준비와 chat-guidance의 human 범주/답 도구 안내 계약을 소비한 완료 기록이다. 실제 종료형 질문 제거는 advisor/question-cutover 소유이며 이 준비의 새 차단 조건이 아니다. decide-and-record의 확정 결정/범위 계약과 free-commands의 실행/자기 worktree 보호 전체 완료 경계는 기존대로 유지한다. 알림·회고 집계·앞선 두 Goal의 최종 리뷰 결과는 이 준비의 입력이 아니다.
 
 2. **`model-turn` — 다음 attempt의 모델 순서를 고정한다** (약 220줄). 읽기: 이 설계 §0·§3–4·§7–9, DESIGN §3·§5.3·§8.4·§11.2·§15.5. 부족: 1-4·1-8의 원천. 완료: TestModelTurn은 두/세/단일 모델·마지막·실제 fallback 송신/served 차이·송신 전 실패·기준 삭제/미기록·설정 변경·재Open의 고정 요청 순서와 비교 메타 불변을 본다. TestFirstModelCycle은 최초 원천·두 번째 무생성·중복/rollback·reopen 후 유지·정지 판정의 무원천을 DB로 본다. 생산은 활성화하지 않는다. 허용 경로: core/engine/model_turn, core/engine/attempt.go, core/engine/compare.go, core/store/model_turn, docs/core/design/05-storage.md, docs/core/design/08-providers.md, docs/core/design/11-config.md, docs/core/design/15-engine.md, docs/core/TESTS.md. touches: core/engine/model_turn.go, core/engine/attempt.go, core/engine/compare.go, core/store/model_turn.go, docs/core/design/05-storage.md, docs/core/design/08-providers.md, docs/core/design/11-config.md, docs/core/design/15-engine.md. deps: 없음. checks: []. §5.3·§8.4·§11.2·§15.5를 제자리 수정한다. brief — 이유: 번호 증가만으로 모델이 바뀌지 않는다. 결과: 다음 모델과 첫 순환이 결정적으로 남는다. 방법: Role 해석·요청 경계·transaction을 쓴다.
 
@@ -180,14 +202,21 @@ width: tasks 8 chain 6 start 1 review-deps 3
 
 switch_on_merge: true. 후속은 이 Task의 병합 commit을 포함한 실제 엔진에서만 시작한다. 원래 R/C 관측 원문 제출 의무도 유지한다.
 
-6. **`next-attempt` — 실패한 Task를 새 모델과 대화로 잇는다** (약 120줄). 읽기: 이 설계 §0–5·§7–9, DESIGN §3·§4.2·§4.3-3·§4.4·§5.2–5.3·§15.2. 부족: 1-1·1-9·1-10·1-11의 전환/전체 검사. 편집 전 실제 Engine R에 attempt-return의 merged_commit C 포함 원문을 확인한다. 완료: TestAttemptActivation은 새 판본 writer의 미확정/확정 미적용/적용 완료 자료를 고정 준비 fixture의 새 연결·reset/tick으로 읽고 다시 새 판본으로 연다. 기존 표에 capture의 empty_candidate/internal_error/상한 소진 merge_conflict를 넣어 capture 종료/요청 저장 틈·반복 중단에도 실제 source 보존·판단 유실/구현 우회/중복 없음과 복귀 뒤 새 실패 처리를 확인한다. 같은-attempt continuation·비소모는 새 요청/attempt가 아니다. continue/split/human·비교, 0→1 한 번·rollback·재시작·미선택/냉기동 보존·과거 소진 blocked도 검사한다. TestFreshAttempt는 첫 구현 무변경 submit→capture empty_candidate→해당 capture 부모의 판단→새 모델/대화·검사, 분할 자식→원 Task 통합, 사람 기한/답→판단→요청을 본다. source·fixture·merged C 대응을 제출하며 옛 바이너리 실행을 주장하지 않는다. 새 소비 writer를 여기서 처음 만들지 않는다. 허용 경로: core/engine/attempt_mode.go, core/engine/scheduler.go, core/engine/attempt_return, core/engine/contract_fresh_attempt_test.go, core/engine/attempt_activation_test.go, core/store/attempt_mode, docs/core/design/04-execution.md, docs/core/design/05-storage.md, docs/core/design/15-engine.md, docs/core/TESTS.md. touches: core/engine/attempt_mode.go, core/engine/scheduler.go, core/store/attempt_mode.go, docs/core/design/04-execution.md, docs/core/design/05-storage.md, docs/core/design/15-engine.md. deps: attempt-return. checks: []. §4.2·§4.4·§5.2–5.3·§15.2를 활성 상태 규칙으로 고친다. brief — 이유: 준비 판본이 설치되기 전에 생산하면 복귀가 자료를 잃는다. 결과: 실제 소모 source를 직전 판본도 처리하는 흐름을 켠다. 방법: 실행 포함 확인·일회 활성화·기존 계약 표의 판본 왕복 검사를 쓴다.
+6. **`next-attempt` — 실패한 Task를 새 모델과 대화로 잇는다** (약 120줄). 읽기: 이 설계 §0–5·§7–9, DESIGN §3·§4.2·§4.3-3·§4.4·§5.2–5.3·§15.2. 부족: 1-1·1-9·1-10·1-11의 전환/전체 검사. 편집 전 실제 Engine R에 attempt-return과 unbounded-runs/drop-grants 각각의 실제 merged_commit 포함 원문을 확인한다. 완료: TestAttemptActivation은 새 판본 writer의 미확정/확정 미적용/적용 완료 자료를 고정 준비 fixture의 새 연결·reset/tick으로 읽고 다시 새 판본으로 연다. 기존 표에 capture의 empty_candidate/internal_error/상한 소진 merge_conflict를 넣어 capture 종료/요청 저장 틈·반복 중단에도 실제 source 보존·판단 유실/구현 우회/중복 없음과 복귀 뒤 새 실패 처리를 확인한다. 같은-attempt continuation·비소모는 새 요청/attempt가 아니다. continue/split/human·비교, 0→1 한 번·rollback·재시작·미선택/냉기동 보존·과거 소진 blocked도 검사한다. TestFreshAttempt는 첫 구현 무변경 submit→capture empty_candidate→해당 capture 부모의 판단→새 모델/대화·검사, 분할 자식→원 Task 통합, 사람 기한/답→판단→요청을 본다. source·fixture·merged C 대응을 제출하며 옛 바이너리 실행을 주장하지 않는다. 새 소비 writer를 여기서 처음 만들지 않는다. 허용 경로: core/engine/attempt_mode.go, core/engine/scheduler.go, core/engine/attempt_return, core/engine/contract_fresh_attempt_test.go, core/engine/attempt_activation_test.go, core/store/attempt_mode, docs/core/design/04-execution.md, docs/core/design/05-storage.md, docs/core/design/15-engine.md, docs/core/TESTS.md. touches: core/engine/attempt_mode.go, core/engine/scheduler.go, core/store/attempt_mode.go, docs/core/design/04-execution.md, docs/core/design/05-storage.md, docs/core/design/15-engine.md. deps: attempt-return, unbounded-runs/drop-grants. 소비 계약: 준비된 실패 source/판단/적용 우선 판독과 실제 실행의 no-grant/context_overflow 공통 실패 분류다. checks: []. §4.2·§4.4·§5.2–5.3·§15.2를 활성 상태 규칙으로 고친다. brief — 이유: 준비 판본이 설치되기 전에 생산하면 복귀가 자료를 잃는다. 결과: 실제 소모 source를 직전 판본도 처리하는 흐름을 켠다. 방법: 실행 포함 확인·일회 활성화·기존 계약 표의 판본 왕복 검사를 쓴다.
 
 규칙: fresh-attempt 지정 절·DESIGN §3을 따른다. 생산은 준비 코드의 실제 Engine 포함 확인 뒤에만 켠다. 소비/공통 source 검증을 여기서 처음 만들지 않는다. capture 실패를 같은 기존 계약 표/판본 fixture에 넣고 source를 직전 성공 implement로 바꾸지 않는다. fixture/착륙본 대응·검사 원문과 TESTS.md를 남긴다. 전체 검사는 gate가 하며 운영 자료·예산 파일·gate 정의는 변경하지 않는다.
+
+9번 계약 소비: 실제 context 초과는 drop-grants가 공통 소모 분류에 연결한 context_overflow를 사용한다. 새/과거 실패·한 번 처리·비소모/유효 continuation을 기존 표에서 확인하고 별도 실패 목록이나 예산 승인/토큰·시간·코드 예산을 재생성하지 않는다. 9번이 보존한 현재 MaxAttempts/retry는 이 Goal의 reopen-task/drop-attempt-limit 소유 순서로 제거한다. 완료된 attempt-advice의 drop-question 참조는 읽기 준비 결과이며 종료형 질문 제거 완료의 증거로 쓰지 않는다.
 
 7. **`reopen-task` — 닫힌 Task 다시 열기를 별도 명령으로 남긴다** (약 260줄). 읽기: 이 설계 §0·§3·§6·§8–9, DESIGN §3·§4.2·§4.10·§5.3·§10.1·§10.4. 부족: 1-6의 닫힘 취소. 완료: TaskActions/TaskTransitions/TaskCommands 표로 closed만 ready/pending·attempt 0, run 없음·과거 selected closed·ready/blocked에서 닫힘의 선택 false·대상/프로젝트 세대 g+1·다른 Task 선택/세대·auto_start/최초 순서 유지·원자 note를 재Open 뒤 본다. 중복·동시 패자·소진·기록 실패는 rollback이다. TestTaskReopen은 wake/reset/선행 완료만으로 실행하지 않고 새 명시적 start 뒤에만 요청하며 stale start/판단은 무효, 다른 Task는 지속함을 본다. 공통 writer도 같은 선택 정리를 검사하며 범위 밖 restart는 유지한다. 허용 경로: core/graph/transition.go, core/graph/events_contract_test.go, core/store/actions.go, core/store/tasks.go, core/store/execution.go, core/store/contract_task_actions_test.go, core/store/contract_task_state_writer_test.go, core/store/contract_execution_commands_test.go, core/engine/contract_reopen_task_test.go, cmd/theora/main.go, cmd/theora/tasks.go, cmd/theora/tasks_contract_test.go, cmd/theora/seq_contract_test.go, cmd/theora/contracts_test.go, docs/core/design/04-execution.md, docs/core/design/05-storage.md, docs/core/design/10-cli.md, docs/core/OPERATOR-BRIEF.md, docs/core/TESTS.md, README.md. touches: core/graph/transition.go, core/store/actions.go, core/store/tasks.go, core/store/execution.go, cmd/theora/main.go, cmd/theora/tasks.go, docs/core/design/04-execution.md, docs/core/design/05-storage.md, docs/core/design/10-cli.md, docs/core/OPERATOR-BRIEF.md, README.md. deps: next-attempt. checks: []. §4.2·§4.10·§5.3·§10.1·§10.4와 관련 안내를 동기화한다. brief — 이유: closed도 저장된 실행 선택이 남을 수 있다. 결과: 미선택으로 열리고 새 start를 기다린다. 방법: 공통 transaction에 선택/세대/전이/기록을 함께 쓴다.
 
 규칙: fresh-attempt 지정 절·DESIGN §3을 따른다. 선택 정리는 공통 writer에 두고 과거 selected closed·모든 허용 닫힘 취소를 처리하되 다른 Task·정상 실패 전이로 넓히지 않는다. 활성 표식/첫 순환을 초기화하지 않는다. 새 화면/버튼/번역 키는 없다. 전체 검사는 gate가 하며 운영 자료·예산 파일·gate 정의는 변경하지 않는다.
 
-8. **`drop-attempt-limit` — attempt 횟수 설정과 전달을 걷어낸다** (삭제·수정 약 180줄). 읽기: 이 설계 §0·§2–4·§6·§8–9, DESIGN §3·§4.2·§4.4·§5.2·§11 머리 예제·§11.1·§11.3·§15.5. 부족: 1-1·1-6·1-10의 잔여 정리. 완료: ConfigParsing/SettingsReload 표로 max_attempts 잔존 파일이 unknown-key 경고 뒤 읽히고 다른 설정을 보존함을 본다. 공통 전이 검증·일반/비교 실패는 활성 계약을 유지한다. 비활성 횟수 분기를 지워도 초기 0은 엔진 활성화 뒤에만 admission하고, 저장된 1/사건을 직전 지원 fixture가 읽고 다시 새 판본으로 열어 중복 없이 잇는다. round·무진전·provider 대기는 유지한다. 허용 경로: core/config/config.go, core/config/contracts_test.go, core/config/files_contract_test.go, core/config/settings_contract_test.go, core/config/unknown_contract_test.go, core/engine/types.go, core/engine/line_budget.go, core/engine/attempt.go, core/engine/attempt_mode.go, core/engine/attempt_return, core/graph/transition.go, core/graph/events_contract_test.go, core/store/tasks.go, core/store/contract_task_state_writer_test.go, cmd/theora/run.go, cmd/theora/settings_reload_contract_test.go, docs/core/design/04-execution.md, docs/core/design/11-config.md, docs/core/TESTS.md. touches: core/config/config.go, core/engine/types.go, core/engine/line_budget.go, core/engine/attempt.go, core/engine/attempt_mode.go, core/graph/transition.go, core/store/tasks.go, cmd/theora/run.go, docs/core/design/04-execution.md, docs/core/design/11-config.md. deps: reopen-task. checks: []. §4.2·§4.4·§11 머리 예제·§11.3을 제자리 고친다. brief — 이유: 쓰지 않는 횟수 키/분기를 남기지 않는다. 결과: 상한 없는 실패 흐름과 나머지 한도를 쓴다. 방법: 기존 unknown-key 로드와 활성 초기화를 유지한다.
+8. **`drop-attempt-limit` — attempt 횟수 설정과 전달을 걷어낸다** (삭제·수정 약 180줄). 읽기: 이 설계 §0·§2–4·§6·§8–9, DESIGN §3·§4.2·§4.4·§5.2·§11 머리 예제·§11.1·§11.3·§15.5. 부족: 1-1·1-6·1-10의 잔여 정리. 완료: ConfigParsing/SettingsReload 표로 max_attempts 잔존 파일이 unknown-key 경고 뒤 읽히고 다른 설정을 보존함을 본다. 공통 전이 검증·일반/비교 실패는 활성 계약을 유지한다. 비활성 횟수 분기를 지워도 초기 0은 엔진 활성화 뒤에만 admission하고, 저장된 1/사건을 직전 지원 fixture가 읽고 다시 새 판본으로 열어 중복 없이 잇는다. round·무진전·provider 대기는 유지한다. 허용 경로: core/config/config.go, core/config/contracts_test.go, core/config/files_contract_test.go, core/config/settings_contract_test.go, core/config/unknown_contract_test.go, core/engine/types.go, core/engine/attempt.go, core/engine/attempt_mode.go, core/engine/attempt_return, core/graph/transition.go, core/graph/events_contract_test.go, core/store/tasks.go, core/store/contract_task_state_writer_test.go, cmd/theora/run.go, cmd/theora/settings_reload_contract_test.go, docs/core/design/04-execution.md, docs/core/design/11-config.md, docs/core/TESTS.md, core/engine/limits.go. touches: core/config/config.go, core/engine/types.go, core/engine/attempt.go, core/engine/attempt_mode.go, core/graph/transition.go, core/store/tasks.go, cmd/theora/run.go, docs/core/design/04-execution.md, docs/core/design/11-config.md, core/engine/limits.go. deps: reopen-task. checks: []. §4.2·§4.4·§11 머리 예제·§11.3을 제자리 고친다. brief — 이유: 쓰지 않는 횟수 키/분기를 남기지 않는다. 결과: 횟수 상한 없는 실패 흐름과 실제 남는 round/무진전·구조·캐시 비용 경계를 쓴다. 방법: 기존 unknown-key 로드와 활성 초기화를 유지한다.
 
-규칙: fresh-attempt 지정 절·DESIGN §3을 따른다. 횟수 설정/비활성 분기만 제거하고 직전 지원 판독기가 읽는 활성 열/값/사건은 남긴다. MaxFixRounds·provider·무진전·구조·캐시 비용·코드 예산을 유지한다. TESTS.md를 동기화하며 전체 검사는 gate가 한다. 운영 자료·예산 파일·gate 정의는 변경하지 않는다.
+규칙: fresh-attempt 지정 절·DESIGN §3을 따른다. 횟수 설정/비활성 분기만 제거하고 직전 지원 판독기가 읽는 활성 열/값/사건은 남긴다. MaxFixRounds·provider·무진전·구조·캐시 비용을 유지한다. 코드 예산과 토큰/시간·승인 폐지는 unbounded-runs 소유이며 이미 제거된 기능/필드/파일을 복원하지 않는다. TESTS.md를 동기화하며 전체 검사는 gate가 한다. 운영 자료·예산 파일·gate 정의는 변경하지 않는다.
+
+구조 분리 경로 갱신: 실제 소유 선언을 수정하는 `core/engine/limits.go`를 allowed/touches에 포함한다. 기존 파일에 남은 계약·상태·routing 책임의 경로는 유지한다. 결과·checks·deps·예산 정책은 바꾸지 않는다. 근거: feature-owned-files의 완료된 선언/쓰기 소유 분리와 path-audit-stage1·stage2의 실제 이동 심볼 대조.
+
+실제 소유 경로: MaxAttempts 선언·설정 snapshot은 core/engine/limits.go와 기존 config/전달 경계에서 제거한다. 일반 failureEvent는 9번 drop-grants가 옮겨 보존한 기존 attempt 실패 소유점에서 횟수 전달만 걷는다. core/engine/line_budget.go와 제거된 예산 함수·파일을 다시 만들지 않는다. 등록 allowed/touches의 limits.go를 사용하며 남는 실패·같은-attempt continuation과 context_overflow 분류는 재사용한다.
+
