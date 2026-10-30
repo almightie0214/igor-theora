@@ -507,8 +507,6 @@ func (e *Engine) readHistoryRun(ctx context.Context, a *attemptState, run store.
 		return nil
 	case graph.ProviderUnavailable, graph.ProviderRejected:
 		return e.readProviderHistory(a, run, previous)
-	case graph.NeedsInput:
-		return e.operatorAnswer(ctx, a, run.ID)
 	}
 	var value struct {
 		Summary      string          `json:"summary"`
@@ -572,20 +570,15 @@ func (e *Engine) operatorAnswer(ctx context.Context, a *attemptState, runID int6
 	if err != nil {
 		return err
 	}
-	stored := storedQuestionEvents(events)
 	for _, event := range events {
 		if event.Kind != "note" {
 			continue
 		}
 		var note struct {
-			Operator *agent.OperatorAnswer `json:"operator_answer"`
 			budgetNote
 		}
 		if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
 			return err
-		}
-		if note.Operator != nil && !stored {
-			a.packet.Operator = note.Operator
 		}
 		if note.Grant != nil {
 			a.packet.Operator = &agent.OperatorAnswer{Answer: note.Grant.Reason, Question: "budget granted"}

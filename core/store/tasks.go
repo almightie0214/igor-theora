@@ -327,7 +327,7 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 		{Kind: graph.DependenciesDone, AllDependenciesDone: !missing},
 		{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: tr.MergedCommit},
 		{Kind: graph.ReviewPassed, Commit: tr.MergedCommit},
-		{Kind: graph.Reset}, {Kind: graph.Retry, AllDependenciesDone: !missing}, {Kind: graph.Answer, AllDependenciesDone: !missing},
+		{Kind: graph.Reset}, {Kind: graph.Retry, AllDependenciesDone: !missing},
 		{Kind: graph.AnswerWaitExpired},
 		{Kind: graph.Close, Reason: strings.TrimPrefix(tr.Reason, "closed: ")},
 	}
@@ -340,7 +340,7 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 	if tr.To == graph.ReadyStatus {
 		limit++
 	}
-	events = append(events, graph.Event{Kind: graph.BudgetGrant}, graph.Event{Kind: graph.AttemptFailed, Failure: tr.Failure, MaxAttempts: limit, Question: strings.TrimPrefix(tr.Reason, "needs_input: ")}, graph.Event{Kind: graph.AttemptFailed, Failure: tr.Failure, MaxAttempts: limit, LimitReached: true, Reason: strings.TrimPrefix(tr.Reason, "budget_exhausted: ")})
+	events = append(events, graph.Event{Kind: graph.BudgetGrant}, graph.Event{Kind: graph.AttemptFailed, Failure: tr.Failure, MaxAttempts: limit}, graph.Event{Kind: graph.AttemptFailed, Failure: tr.Failure, MaxAttempts: limit, LimitReached: true, Reason: strings.TrimPrefix(tr.Reason, "budget_exhausted: ")})
 	events = append(events, graph.Event{Kind: graph.AttemptFailed, Failure: tr.Failure, MaxAttempts: limit, Reason: strings.TrimPrefix(tr.Reason, "line_budget: ")})
 	for _, event := range events {
 		if expected, err := graph.Next(task, event); err == nil && expected == tr {

@@ -87,19 +87,17 @@ func caseLanguageDesign(t *testing.T) {
 }
 
 func caseLanguageMaestro(t *testing.T) {
-	f := newFixture(t, oneTask(), nil)
+	f := approvedFixture(t)
 	prepareTaskInputs(t, f)
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
-			return response(toolCall("ask_user", map[string]any{"question": "Which format?"})), nil
-		}
-		return writeSubmit("t1.txt", "text\n"), nil
-	})
 	f.provider.set("t1/maestro", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		checkLanguageRequest(t, req, "日本語")
-		return response(toolCall("answer", map[string]any{"text": "テキスト"})), nil
+		return response(toolCall("escalate", map[string]any{"reason": "人の判断", "to": "human"})), nil
 	})
-	f.done()
+	f.until(func() bool {
+		runs := runsAt(f.runs("t1"), "maestro")
+		return len(runs) == 1 && runs[0].Status == "succeeded"
+	})
+	f.waitJobs()
 	if runs := runsAt(f.runs("t1"), "maestro"); len(runs) != 1 || runs[0].Status != "succeeded" {
 		t.Fatal(runs)
 	}

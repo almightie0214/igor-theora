@@ -25,34 +25,34 @@ func inboxTasks() []graph.Task {
 }
 
 func checkEscalateHandover(t *testing.T, f *fixture) {
-	inboxBlockNeeds(f, "handed", "which?")
-	inboxFailRun(f, "handed", "implement", graph.NeedsInput)
+	inboxBlockFailure(f, "handed")
+	inboxFailRun(f, "handed", "implement", graph.InternalError)
 	inboxMaestro(f, "handed", `{"action":"escalate","reason":"person"}`)
 	wantHanded(t, f, "handed", true)
 }
 
 func checkNotHanded(t *testing.T, f *fixture) {
 	inboxMaestro(f, "early", `{"action":"escalate","reason":"too early"}`)
-	inboxBlockNeeds(f, "early", "which?")
-	inboxFailRun(f, "early", "implement", graph.NeedsInput)
+	inboxBlockFailure(f, "early")
+	inboxFailRun(f, "early", "implement", graph.InternalError)
 	wantHanded(t, f, "early", false)
 
-	inboxFailRun(f, "open", "implement", graph.NeedsInput)
+	inboxFailRun(f, "open", "implement", graph.InternalError)
 	inboxMaestro(f, "open", `{"action":"escalate","reason":"person"}`)
 	wantHanded(t, f, "open", false)
 
 	f.transition("shut", graph.Event{Kind: graph.Close, Reason: "stop"})
-	inboxFailRun(f, "shut", "implement", graph.NeedsInput)
+	inboxFailRun(f, "shut", "implement", graph.InternalError)
 	inboxMaestro(f, "shut", `{"action":"escalate","reason":"person"}`)
 	wantHanded(t, f, "shut", false)
 
-	inboxBlockNeeds(f, "empty", "which?")
+	inboxBlockFailure(f, "empty")
 	wantHanded(t, f, "empty", false)
 }
 
 func checkLimitHandover(t *testing.T, f *fixture) {
-	inboxBlockNeeds(f, "limit", "which?")
-	id := inboxFailRun(f, "limit", "implement", graph.NeedsInput)
+	inboxBlockFailure(f, "limit")
+	id := inboxFailRun(f, "limit", "implement", graph.InternalError)
 	if err := f.db.AppendEvent(f.ctx, id, "note", `{"maestro":"limit reached"}`, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -77,10 +77,10 @@ func checkMergeLimitHandover(t *testing.T, f *fixture) {
 	wantHanded(t, f, "merge", true)
 }
 
-func inboxBlockNeeds(f *fixture, id, question string) {
+func inboxBlockFailure(f *fixture, id string) {
 	f.transition(id, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition(id, graph.Event{Kind: graph.AttemptStarted})
-	f.transition(id, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: question, MaxAttempts: 1})
+	f.transition(id, graph.Event{Kind: graph.AttemptFailed, Failure: graph.InternalError, MaxAttempts: 1})
 }
 
 func inboxFailRun(f *fixture, id, stage string, failure graph.Failure) int64 {

@@ -45,7 +45,7 @@ func storedQuestionTask(t *testing.T, stage, state string) (*Store, string, grap
 	s, path := newExecutionStore(t)
 	ref := addTasks(t, s)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	run := actionRun(t, s, ref, stage, graph.NeedsInput)
+	run := actionRun(t, s, ref, stage, graph.Failure("needs_input"))
 	question := storedQuestionNote(t, s.db, run)
 	humanQuestionActive(t, s)
 	status, reason, blocked, selected := "paused", state, "", 1
@@ -65,7 +65,7 @@ func storedQuestionTask(t *testing.T, stage, state string) (*Store, string, grap
 
 func checkStoredQuestionInstallation(t *testing.T) {
 	s, path := newExecutionStore(t)
-	ref, run := askedTask(t, s)
+	ref, _ := askedTask(t, s)
 	humanQuestionActive(t, s)
 	before := goalUpdateSnapshot(t, s)
 	opened, err := Open(path)
@@ -79,14 +79,6 @@ func checkStoredQuestionInstallation(t *testing.T) {
 	if questions, err := opened.HumanQuestions(context.Background(), ref); err != nil || len(questions) != 0 {
 		t.Fatal("reader synthesized a question marker", questions, err)
 	}
-	if err := opened.Answer(context.Background(), ref, "existing answer", "human"); err != nil {
-		t.Fatal(err)
-	}
-	task, err := s.Task(context.Background(), ref)
-	if err != nil || task.Status != graph.ReadyStatus || task.Attempt != 1 {
-		t.Fatal("existing answer path stopped working", task, err)
-	}
-	inputCount(t, s.db, fmt.Sprintf(`SELECT COUNT(*) FROM events WHERE run_id=%d AND payload->>'$.operator_answer.Answer'='existing answer'`, run), 1)
 }
 
 func checkStoredQuestionState(t *testing.T, stage, state string) {

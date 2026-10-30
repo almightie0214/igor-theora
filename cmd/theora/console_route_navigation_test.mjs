@@ -44,7 +44,7 @@ async function checkNavigationAndDetail() {
  for(const fn of compose.handlers.toggle||[])fn();assert.equal(storage.get('compose'),'true');
  $('close-detail').onclick();await move('/task/g/t');assert.equal($('task-compose').open,true,'compose setting was not remembered');
  $('close-detail').onclick();storage.set('compose','false');
- const prior={...rows[0]};Object.assign(rows[0],{status:'blocked',blocked_reason:'needs_input: answer'});
+ const prior={...rows[0]};Object.assign(rows[0],{status:'blocked',blocked_reason:'gate_failed',task_inputs_active:true,human_questions:[{seq:42,summary:'Choose a path'}]});
  await move('/task/g/t');assert.equal($('task-compose').open,true,'answerable task opens compose');
  const kept=$('task-compose'),message=$('task-message');message.value='unsent text';kept.open=false;
  rows[0].title='Streamed title';await push();

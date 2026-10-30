@@ -159,7 +159,7 @@ func checkPauseAnswerRace(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			kind := graph.Answer
+			kind := graph.ExecutionStarted
 			if order == "stop-before-expiry" {
 				kind = graph.AnswerWaitExpired
 			}
@@ -228,7 +228,7 @@ func checkPauseStateWriter(t *testing.T) {
 	if waiting.PauseReason != graph.AnswerWait {
 		t.Fatal(waiting)
 	}
-	tr, err := graph.Next(waiting, graph.Event{Kind: graph.Answer, AllDependenciesDone: true})
+	tr, err := graph.Next(waiting, graph.Event{Kind: graph.ExecutionStarted, AllDependenciesDone: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func checkPauseStateWriter(t *testing.T) {
 			t.Fatal("rejected transition changed task", after, err)
 		}
 	}
-	after := moveTask(t, s, ref, graph.Event{Kind: graph.Answer, AllDependenciesDone: true})
+	after := moveTask(t, s, ref, graph.Event{Kind: graph.ExecutionStarted, AllDependenciesDone: true})
 	var stored string
 	if err := s.db.QueryRow("SELECT pause_reason FROM tasks WHERE goal_id='g' AND id='a'").Scan(&stored); err != nil || stored != "" || after.PauseReason != "" || after.Status != graph.Running || after.Attempt != waiting.Attempt {
 		t.Fatal("answer did not clear reason atomically", stored, after, err)

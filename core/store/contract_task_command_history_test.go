@@ -67,7 +67,7 @@ func checkHistoryOtherTask(t *testing.T) {
 	ctx := context.Background()
 	ref, blocking := askedTask(t, s)
 	maestro := endedMaestro(t, s, ref, "succeeded", "", `{"action":"escalate","to":"human","reason":"ordinary question"}`)
-	other := actionRun(t, s, graph.TaskRef{GoalID: ref.GoalID, ID: "b"}, "implement", graph.NeedsInput)
+	other := actionRun(t, s, graph.TaskRef{GoalID: ref.GoalID, ID: "b"}, "implement", graph.Failure("needs_input"))
 	payload := fmt.Sprintf(`{"run_request":{"argv":["other"],"maestro_run":%d}}`, maestro)
 	if err := s.AppendEvent(ctx, other, "note", payload, time.Now()); err != nil {
 		t.Fatal(err)

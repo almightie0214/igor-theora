@@ -8,14 +8,9 @@ import (
 	"time"
 )
 
-func telegramAsked(t *testing.T, s *store.Store) (graph.TaskRef, int64) {
+func telegramAsked(t *testing.T, s *store.Store, dir string) (graph.TaskRef, int64) {
 	ref := seedTask(t, s)
-	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	id := seedRun(t, s, "implement", 1)
-	if err := s.FinishRun(context.Background(), id, "failed", graph.NeedsInput, `{}`, store.Usage{}, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "어느 쪽?\n질문 원문", MaxAttempts: 1})
+	id := consoleNeedsInput(t, s, dir, ref, "어느 쪽?\n질문 원문", 1)
 	return ref, id
 }
 

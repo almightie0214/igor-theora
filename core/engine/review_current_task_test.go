@@ -66,9 +66,14 @@ func checkReviewCurrentTask(t *testing.T, name string) {
 }
 
 func seedCurrentReview(t *testing.T, f *fixture, name string) (*attemptState, error) {
+	if err := f.db.ActivateTaskInputs(f.ctx); err != nil {
+		t.Fatal(err)
+	}
 	_, original := seedTaskImplementRun(t, f, "t1")
-	original.packet.Operator = &agent.OperatorAnswer{Question: "Initial scope?", Answer: "Only t1.txt is authorized"}
-	appendRestartEvent(t, f, original.runID, "note", map[string]any{"operator_answer": original.packet.Operator}, f.clock.Now())
+	original.packet.TaskSpec += "\nOnly t1.txt is authorized"
+	if err := f.db.Tell(f.ctx, ref(original.task), "Only t1.txt is authorized", "human"); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.e.implement(f.ctx, original); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +89,9 @@ func seedCurrentReview(t *testing.T, f *fixture, name string) (*attemptState, er
 		if _, err := f.db.UpdateGoal(f.ctx, []byte(patch), "human"); err != nil {
 			t.Fatal(err)
 		}
-		appendRestartEvent(t, f, id, "note", map[string]any{"operator_answer": agent.OperatorAnswer{Question: "Expand scope?", Answer: "approved.txt is now authorized"}}, f.clock.Now())
+		if err := f.db.Tell(f.ctx, ref(original.task), "approved.txt is now authorized", "human"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return f.e.restartAttempt(f.ctx, f.task("t1"))
 }
@@ -93,15 +100,16 @@ func checkCurrentReviewRequest(t *testing.T, req codex.Request, a *attemptState,
 	packet := req.Items[0].Text
 	requireText(t, packet, "# Goal", "ID: t1", "base_commit: "+a.base, "Diff: "+a.base+".."+a.candidate, "# Finish", "submit_review")
 	if name == "updated_scope" {
-		requireText(t, packet, "Title: Expanded task", "Allow the approved companion change", `Allowed paths: ["t1.txt","approved.txt"]`, "# Operator answer", "Question: Expand scope?", "Answer: approved.txt is now authorized")
+		requireText(t, packet, "Title: Expanded task", "Allow the approved companion change", `Allowed paths: ["t1.txt","approved.txt"]`, "# Advisor history", "approved.txt is now authorized")
+		current, _, _ := strings.Cut(packet, "# Advisor history")
 		for _, old := range []string{"Implement t1", `Allowed paths: ["t1.txt"]`, "Only t1.txt is authorized"} {
-			if strings.Contains(packet, old) {
+			if strings.Contains(current, old) {
 				t.Errorf("stale authority %q in reviewer packet: %s", old, packet)
 			}
 		}
 	}
 	if name == "unchanged_scope" {
-		requireText(t, packet, "Title: t1", "Implement t1", `Allowed paths: ["t1.txt"]`, "# Operator answer", "Only t1.txt is authorized")
+		requireText(t, packet, "Title: t1", "Implement t1", `Allowed paths: ["t1.txt"]`, "# Advisor history", "Only t1.txt is authorized")
 	}
 	if name == "different_base" && strings.Contains(packet, "base_commit: "+a.packetBase+"\n") {
 		t.Error("review reused implementation context from a different base")

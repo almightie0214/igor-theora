@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"os"
@@ -12,13 +13,14 @@ import (
 	"testing"
 )
 
-func caseMaestroAnswersQuestion(t *testing.T) {
+func caseMaestroRetriesFailure(t *testing.T) {
 
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
+	f.deps.Limits.MaxAttempts = 1
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
-			return response(toolCall("ask_user", map[string]any{"question": "Which format?", "context": "Choose text or JSON"})), nil
+			return codex.Response{}, errors.New("Cannot choose output format")
 		}
 		return writeSubmit("t1.txt", "text\n"), nil
 	})
@@ -26,7 +28,7 @@ func caseMaestroAnswersQuestion(t *testing.T) {
 	f.e = New(f.deps)
 	prepareTaskInputs(t, f)
 	f.provider.set("t1/maestro", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		requireText(t, req.Items[0].Text, "# Goal", "Registered Goal JSON:", "# Task", "status: blocked", "attempt: 1", "blocked_reason: needs_input", "# History", "# Last failure", "Which format?", "Choose text or JSON", "# Usage", "# Operator messages", "# Maestro so far", "# Finish")
+		requireText(t, req.Items[0].Text, "# Goal", "Registered Goal JSON:", "# Task", "status: blocked", "attempt: 1", "blocked_reason: internal_error", "# History", "# Last failure", "Cannot choose output format", "# Usage", "# Operator messages", "# Maestro so far", "# Finish")
 		if req.CacheKey != "g1/t1/maestro" || req.Effort != "high" || req.ServiceTier != "priority" {
 			t.Errorf("maestro request: %+v", req)
 		}
@@ -37,12 +39,12 @@ func caseMaestroAnswersQuestion(t *testing.T) {
 		if branch, _, err := f.git.Registration(f.ctx, path); err != nil || branch != "" {
 			t.Errorf("maestro not detached: %s", branch)
 		}
-		return response(toolCall("answer", map[string]any{"text": "Use text"})), nil
+		return response(toolCall("retry", map[string]any{"reason": "Use text"})), nil
 	})
 	f.done()
 	f.waitJobs()
 	runs := runsAt(f.runs("t1"), "maestro")
-	if len(runs) != 1 || runs[0].Attempt != 1 || runs[0].Round != 1 || runs[0].Status != "succeeded" || runs[0].Result != `{"action":"answer","text":"Use text"}` {
+	if len(runs) != 1 || runs[0].Attempt != 1 || runs[0].Round != 1 || runs[0].Status != "succeeded" || runs[0].Result != `{"action":"retry","reason":"Use text"}` {
 		t.Fatalf("maestro runs: %+v", runs)
 	}
 	f.provider.mu.Lock()
@@ -53,7 +55,7 @@ func caseMaestroAnswersQuestion(t *testing.T) {
 			next = requestText(req)
 		}
 	}
-	requireText(t, next, "# Operator answer", "Which format?", "Use text")
+	requireText(t, next, "Failure: internal_error", "# Operator answer", "retry — Use text")
 	if _, err := os.Stat(runs[0].Worktree); !os.IsNotExist(err) {
 		t.Fatalf("maestro checkout not removed: %v", err)
 	}
@@ -62,6 +64,8 @@ func caseMaestroAnswersQuestion(t *testing.T) {
 func caseMaestroUpdatesGoalPatch(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, twoReviewTasks(), []graph.Edge{{From: "t1", To: "t2"}})
+	f.deps.Limits.MaxAttempts = 1
+	f.e = New(f.deps)
 	prepareTaskInputs(t, f)
 	other := graph.Goal{ID: "g2", Title: "Other", Spec: "Other goal"}
 	if err := f.db.AddGoal(f.ctx, other,
@@ -74,7 +78,7 @@ func caseMaestroUpdatesGoalPatch(t *testing.T) {
 	}
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
-			return response(toolCall("ask_user", map[string]any{"question": "May I also change extra.txt?"})), nil
+			return codex.Response{}, errors.New("extra.txt is outside the scope")
 		}
 		return writeSubmit("t1.txt", "updated scope\n"), nil
 	})
@@ -92,8 +96,8 @@ func caseMaestroUpdatesGoalPatch(t *testing.T) {
 				t.Errorf("registered related_goals = %v: %v", related, err)
 			}
 			target, untouched = f.task("t1"), f.task("t2")
-			if target.Status != graph.Blocked || !strings.HasPrefix(target.BlockedReason, "needs_input:") {
-				t.Errorf("expected a needs_input Task: %+v", target)
+			if target.Status != graph.Blocked || target.BlockedReason != "internal_error" {
+				t.Errorf("expected a failed Task: %+v", target)
 			}
 			return response(toolCall("update_goal", map[string]any{"goal": map[string]any{
 				"id": "g1", "update": []any{map[string]any{"id": "t1", "allowed": []string{"t1.txt", "extra.txt"}, "touches": []string{"t1.txt", "extra.txt"}}},
@@ -112,14 +116,14 @@ func caseMaestroUpdatesGoalPatch(t *testing.T) {
 			return response(toolCall("update_goal", map[string]any{"goal": map[string]any{"id": "g2", "goal": map[string]any{"title": "Must not change"}}})), nil
 		default:
 			requireText(t, req.Items[len(req.Items)-1].Output, "tool_error:", `update_goal must target this Task's Goal "g1"`)
-			return response(toolCall("answer", map[string]any{"text": "Use the expanded scope"})), nil
+			return response(toolCall("retry", map[string]any{"reason": "Use the expanded scope"})), nil
 		}
 	})
 	f.done()
 	f.waitJobs()
 	runs := runsAt(f.runs("t1"), "maestro")
-	if len(runs) != 1 || runs[0].Status != "succeeded" || runs[0].Result != `{"action":"answer","text":"Use the expanded scope"}` || f.provider.count("t1/maestro") != 3 {
-		t.Fatalf("patch did not continue through answer: %+v", runs)
+	if len(runs) != 1 || runs[0].Status != "succeeded" || runs[0].Result != `{"action":"retry","reason":"Use the expanded scope"}` || f.provider.count("t1/maestro") != 3 {
+		t.Fatalf("patch did not continue through retry: %+v", runs)
 	}
 	if got, err := f.db.Goal(f.ctx, "g1"); err != nil || !slices.Equal(got.RelatedGoals, []string{"g2"}) {
 		t.Fatalf("patch lost related_goals: %+v %v", got, err)
@@ -237,8 +241,8 @@ func caseMaestroHandsToHuman(t *testing.T) {
 func caseMaestroHistoryOnly(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	inboxBlockNeeds(f, "t1", "Which?")
-	inboxFailRun(f, "t1", "implement", graph.NeedsInput)
+	inboxBlockFailure(f, "t1")
+	inboxFailRun(f, "t1", "implement", graph.InternalError)
 	id := inboxMaestro(f, "t1", `{"action":"escalate","to":"designer","reason":"Old design choice"}`)
 	if err := f.e.startMaestro(f.ctx); err != nil {
 		t.Fatal(err)

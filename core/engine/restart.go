@@ -181,12 +181,8 @@ func taskAttemptRuns(runs []store.Run) []store.Run {
 }
 
 func selectImplementEntry(a *attemptState, last store.Run, found bool) {
-	if (last.Failure == graph.NeedsInput || budgetLimit(last)) && a.packet.Operator != nil {
-		if budgetLimit(last) {
-			applyBudgetOperator(a, last.ID)
-		} else {
-			applyOperator(a, last.ID)
-		}
+	if budgetLimit(last) && a.packet.Operator != nil {
+		applyBudgetOperator(a, last.ID)
 		return
 	}
 	if found {

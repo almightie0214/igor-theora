@@ -13,11 +13,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-type Question struct {
-	Question string `json:"question"`
-	Context  string `json:"context,omitempty"`
-}
-
 func (l *loop) finishSubmit(ctx context.Context, call codex.Item) (bool, string, error) {
 	var value Submit
 	err := decodeArguments(call.Arguments, &value)
@@ -55,21 +50,6 @@ func (l *loop) terminal(ctx context.Context, call codex.Item) (bool, string, err
 		return l.finishCause(call)
 	case call.Name == "submit_review" && l.spec.Role == "reviewer":
 		return l.finishReview(call)
-	case call.Name == "ask_user" && writerRole(l.spec.Role):
-		if l.spec.Lane {
-			l.denials++
-			return false, "tool_denied: lanes cannot ask_user; report to the parent with submit", nil
-		}
-		var value Question
-		err := decodeArguments(call.Arguments, &value)
-		if err == nil && (strings.TrimSpace(value.Question) == "" || utf8.RuneCountInString(value.Question) > 2000) {
-			err = errors.New("question must contain 1-2000 characters")
-		}
-		if err != nil {
-			return false, "ask_user rejected: " + err.Error(), nil
-		}
-		l.result.Kind, l.result.Question = "ask_user", &value
-		return true, "operator answer required", &RunError{Failure: "needs_input"}
 	default:
 		return false, "", nil
 	}

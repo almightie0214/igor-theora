@@ -15,7 +15,6 @@ import (
 )
 
 type Actions interface {
-	Answer(text string) error
 	Retry(reason string) error
 	GrantBudget(reason string) error
 	CloseGoal(reason string) error
@@ -193,7 +192,6 @@ type Result struct {
 	Review         *Review
 	Advice         *Advice
 	Cause          *Cause
-	Question       *Question
 	Maestro        *MaestroResult
 	Digest         *Digest
 	Cards          *Cards

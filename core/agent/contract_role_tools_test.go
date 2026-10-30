@@ -35,6 +35,7 @@ func TestRoleTools(t *testing.T) {
 		{"DesignerNewChat", checkDesignerNewChat},
 		{"DesignerNewChatArguments", checkDesignerNewChatArguments},
 		{"hidden lane tools", checkHiddenLaneTools},
+		{"removed question tool", checkRemovedQuestionTool},
 		{"fixed tools exclusion", checkExcludedTools},
 		{"candidate tool roles", checkCandidateToolRoles},
 		{"arm contracts", checkArmContracts},
@@ -330,7 +331,7 @@ func checkHiddenLaneTools(t *testing.T) {
 		lane       bool
 	}{
 		{"delegate", `{"lanes":[{"paths":["a"],"brief":"work"}]}`, false},
-		{"ask_user", `{"question":"decide"}`, true},
+		{"ask_reviewer", `{"question":"decide"}`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, p := testSpec(t)
@@ -345,7 +346,7 @@ func checkHiddenLaneTools(t *testing.T) {
 				t.Fatalf("requests=%d result=%s", len(p.requests), r.Kind)
 			}
 			for _, tool := range p.requests[0].Tools {
-				if tool.Name == "delegate" || tc.lane && tool.Name == "ask_user" {
+				if tool.Name == "delegate" || tc.lane && tool.Name == "ask_reviewer" {
 					t.Fatalf("hidden tool advertised: %s", tool.Name)
 				}
 			}
@@ -359,11 +360,31 @@ func checkHiddenLaneTools(t *testing.T) {
 	}
 }
 
+func checkRemovedQuestionTool(t *testing.T) {
+	for _, lane := range []bool{false, true} {
+		s, p := testSpec(t, response(call("ask_user", `{"question":"decide"}`), call("write_file", `{"path":"continued","content":"work"}`)), response(roleEnd("implementer")))
+		s.Lane = lane
+		r, err := Run(t.Context(), s)
+		if err != nil || r.Kind != "submit" || len(p.requests) != 2 {
+			t.Fatalf("lane=%v kind=%s requests=%d err=%v", lane, r.Kind, len(p.requests), err)
+		}
+		for _, tool := range p.requests[0].Tools {
+			if tool.Name == "ask_user" {
+				t.Fatal("removed question tool advertised")
+			}
+		}
+		loopEqual(t, skillOutput(t, p.requests[1].Items, "ask_user"), "unknown tool: ask_user")
+		data, err := os.ReadFile(filepath.Join(s.Worktree, "continued"))
+		if err != nil || string(data) != "work" {
+			t.Fatalf("question prevented other work: %q %v", data, err)
+		}
+	}
+}
+
 func checkExcludedTools(t *testing.T) {
 	hidden := []codex.Item{
 		call("write_file", `{"path":"hidden.txt","content":"bad"}`),
 		call("delegate", `{"lanes":[{"paths":["a"],"brief":"work"}]}`),
-		call("ask_user", `{"question":"must not end"}`),
 		call("look", `{"evidence":"look-1.png"}`),
 		call("skill", `{"name":"check"}`),
 		call("mcp__arm__hidden", `{}`),
@@ -530,7 +551,8 @@ func invalidArmContractRun(t *testing.T, mode string) {
 func checkMaestroInvalidArgumentsAndToolBoundary(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, args string }{
-		{"answer", `{}`}, {"answer", `{"text":null}`}, {"answer", `{"text":42}`}, {"reply", `{"text":" "}`},
+		{"reply", `{}`}, {"reply", `{"text":null}`}, {"reply", `{"text":42}`}, {"reply", `{"text":" "}`},
+		{"answer", `{"text":"must not change Task"}`},
 		{"escalate", `{"reason":"ok","extra":true}`},
 		{"escalate", `{"reason":"design","to":"designer"}`}, {"escalate", `{"reason":"bad","to":null}`},
 		{"escalate", `{"reason":"bad","to":42}`}, {"escalate", `{"reason":"bad","to":""}`}, {"retry", `{"text":"bad"}`},
@@ -551,6 +573,14 @@ func checkMaestroInvalidArgumentsAndToolBoundary(t *testing.T) {
 			out := p.requests[1].Items[len(p.requests[1].Items)-1].Output
 			if !strings.HasPrefix(out, "tool_error:") && !strings.HasPrefix(out, "unknown tool:") {
 				t.Fatalf("not rejected: %s", out)
+			}
+			if tc.name == "answer" {
+				loopEqual(t, out, "unknown tool: answer")
+				for _, tool := range p.requests[0].Tools {
+					if tool.Name == "answer" {
+						t.Fatal("removed Task answer advertised")
+					}
+				}
 			}
 		})
 	}
@@ -637,8 +667,6 @@ func (a *recordedActions) record(name, value string) error {
 	a.values = append(a.values, value)
 	return a.err
 }
-
-func (a *recordedActions) Answer(text string) error { return a.record("answer", text) }
 
 func (a *recordedActions) Retry(reason string) error { return a.record("retry", reason) }
 

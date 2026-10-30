@@ -13,9 +13,9 @@ func blockForMaestro(f *fixture, id string) int64 {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if err := f.db.FinishRun(f.ctx, run, "failed", graph.NeedsInput, `{"question":"Choose"}`, store.Usage{}, f.clock.Now()); err != nil {
+	if err := f.db.FinishRun(f.ctx, run, "failed", graph.InternalError, `{"error":"command failed"}`, store.Usage{}, f.clock.Now()); err != nil {
 		f.t.Fatal(err)
 	}
-	f.transition(id, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Choose", MaxAttempts: f.deps.Limits.MaxAttempts})
+	f.transition(id, graph.Event{Kind: graph.AttemptFailed, Failure: graph.InternalError, MaxAttempts: 1})
 	return run
 }

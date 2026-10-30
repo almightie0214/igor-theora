@@ -64,7 +64,7 @@ func (e *Engine) restartReady(ctx context.Context, a *attemptState) error {
 }
 
 func applyBudgetOperator(a *attemptState, sourceID int64) {
-	applyOperator(a, sourceID)
+	a.continuedFrom, a.entry = sourceID, "implement"
 	reason := ""
 	if a.packet.Operator != nil {
 		reason = a.packet.Operator.Answer

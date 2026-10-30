@@ -139,7 +139,7 @@ func caseUIWriteNeedsPost(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
 	handler := uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t))
-	for _, path := range []string{"/task/answer", "/task/tell", "/task/retry", "/goal/close", "/goal/revert"} {
+	for _, path := range []string{"/task/tell", "/task/retry", "/goal/close", "/goal/revert"} {
 		req := httptest.NewRequest("GET", "http://127.0.0.1:7470"+path, nil)
 		resp := httptest.NewRecorder()
 		handler.ServeHTTP(resp, req)
@@ -147,7 +147,7 @@ func caseUIWriteNeedsPost(t *testing.T) {
 			t.Fatalf("GET %s: %d %v", path, resp.Code, resp.Header())
 		}
 	}
-	for _, path := range []string{"/status", "/usage", "/nope"} {
+	for _, path := range []string{"/status", "/usage", "/nope", "/task/answer"} {
 		req := httptest.NewRequest("POST", "http://127.0.0.1:7470"+path, nil)
 		resp := httptest.NewRecorder()
 		handler.ServeHTTP(resp, req)
@@ -164,7 +164,7 @@ func checkUIPostMatchesCLI(t *testing.T, tc uiPostCase) {
 	form := url.Values{"task": {tc.target}}
 	want := "ok"
 	switch tc.action {
-	case "answer", "tell":
+	case "tell":
 		form.Set("text", tc.text)
 		args = append(args, tc.text)
 	case "close":
@@ -222,23 +222,16 @@ func checkUIWrites(t *testing.T, s, cli *store.Store) {
 func uiPostStore(t *testing.T, state string) (string, *store.Store) {
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
-	stage := "implement"
-	if state == "question-no-run" {
-		stage = "review"
-	}
-	id := seedRun(t, s, stage, 1)
+	id := seedRun(t, s, "implement", 1)
 	if state != "ready" {
 		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	}
-	if state == "blocked" || strings.HasPrefix(state, "question") {
+	if state == "blocked" {
 		failure := graph.GateFailed
-		if strings.HasPrefix(state, "question") {
-			failure = graph.NeedsInput
-		}
 		if err := s.FinishRun(context.Background(), id, "failed", failure, `{}`, store.Usage{}, time.Now()); err != nil {
 			t.Fatal(err)
 		}
-		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: failure, Question: "Choose?", MaxAttempts: 1})
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: failure, MaxAttempts: 1})
 	}
 	return dir, s
 }

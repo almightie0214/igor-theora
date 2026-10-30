@@ -184,7 +184,7 @@ func (e *Engine) maestroFailure(task graph.Task, runs []store.Run) (string, stri
 		}
 		text = fmt.Sprintf("reason: %s\nfailure: %s\nresult: %s", task.BlockedReason, run.Failure, run.Result)
 		switch run.Failure {
-		case graph.NeedsInput:
+		case "needs_input":
 			text = fmt.Sprintf("Question: %s\nContext: %s", value.Question, value.Context)
 		case graph.GateFailed, graph.MergedGateFailed:
 			text = value.Output

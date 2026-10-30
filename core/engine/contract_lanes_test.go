@@ -23,7 +23,7 @@ func TestLanes(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"Validation", checkLaneValidation},
-		{"SubmitAndQuestion", checkLaneTerminals},
+		{"Submit", checkLaneTerminals},
 		{"FailureAndRestart", checkLaneRestart},
 		{"CancelAndDuration", checkLaneCancel},
 		{"CancelAll", checkLaneCancelAll},
@@ -115,85 +115,78 @@ func checkLaneValidation(t *testing.T) {
 }
 
 func checkLaneTerminals(t *testing.T) {
-	for _, terminal := range []string{"submit", "ask_user"} {
-		t.Run(terminal, func(t *testing.T) {
-			t.Parallel()
-			f := newFixture(t, []graph.Task{{ID: "t1", Allowed: []string{"t1.txt"}}}, nil)
-			a := laneAttempt(t, f)
-			for _, path := range []string{"left.txt", "right.txt"} {
-				if err := os.WriteFile(filepath.Join(a.worktree, path), []byte("old\n"), 0600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			started, release := make(chan struct{}, 2), make(chan struct{})
-			parentStep := 0
-			laneSteps := [2]int{}
-			readReady := []chan struct{}{make(chan struct{}), make(chan struct{})}
-			f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
-				index := laneRequestIndex(req)
-				if index > 0 {
-					step := laneSteps[index-1]
-					laneSteps[index-1]++
-					return laneEdits(t, ctx, req, index, step, started, release, readReady), nil
-				}
-				step := parentStep
-				parentStep++
-				switch step {
-				case 0:
-					return response(toolCall("delegate", map[string]any{"lanes": laneInputs()})), nil
-				case 1:
-					for range 2 {
-						select {
-						case <-started:
-						case <-ctx.Done():
-							t.Error(ctx.Err())
-							close(release)
-							return codex.Response{}, ctx.Err()
-						}
-					}
-					err := assertOpenLanes(t, f, a)
+	t.Parallel()
+	f := newFixture(t, []graph.Task{{ID: "t1", Allowed: []string{"t1.txt"}}}, nil)
+	a := laneAttempt(t, f)
+	for _, path := range []string{"left.txt", "right.txt"} {
+		if err := os.WriteFile(filepath.Join(a.worktree, path), []byte("old\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	started, release := make(chan struct{}, 2), make(chan struct{})
+	parentStep := 0
+	laneSteps := [2]int{}
+	readReady := []chan struct{}{make(chan struct{}), make(chan struct{})}
+	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+		index := laneRequestIndex(req)
+		if index > 0 {
+			step := laneSteps[index-1]
+			laneSteps[index-1]++
+			return laneEdits(t, ctx, req, index, step, started, release, readReady), nil
+		}
+		step := parentStep
+		parentStep++
+		switch step {
+		case 0:
+			return response(toolCall("delegate", map[string]any{"lanes": laneInputs()})), nil
+		case 1:
+			for range 2 {
+				select {
+				case <-started:
+				case <-ctx.Done():
+					t.Error(ctx.Err())
 					close(release)
-					if err != nil {
-						return codex.Response{}, err
-					}
-					return response(toolCall("edit_file", map[string]any{"path": "left.txt", "old": "old", "new": "parent"}), toolCall("write_file", map[string]any{"path": "t1.txt", "content": "parent work"}), laneTerminal(terminal), toolCall("write_file", map[string]any{"path": "discarded.txt", "content": "must not run"})), nil
-				case 2:
-					requireText(t, laneRequestText(req), "tool_denied:", "## lane 1 run", "## lane 2 run", "submitted", "left summary", "right summary")
-					return response(toolCall("edit_file", map[string]any{"path": "left.txt", "old": "lane 1", "new": "parent after join"}), laneTerminal(terminal)), nil
-				default:
-					return codex.Response{}, errors.New("unexpected parent request")
-				}
-			})
-			a.conversation = &agent.Conversation{Items: []codex.Item{{Kind: "message", Role: "user", Text: agent.BuildPacket(a.packet)}, {Kind: "message", Role: "assistant", Text: "parent history"}}}
-			a.feedback = "# Restart\nparent direction"
-			parent := a.runID
-			err := f.e.implement(f.ctx, a)
-			if terminal == "submit" && err != nil {
-				t.Fatal(err)
-			}
-			if terminal == "ask_user" && failure(err) != graph.NeedsInput {
-				t.Fatal(err)
-			}
-			if parentStep != 3 {
-				t.Fatal("terminal did not pause for join", parentStep)
-			}
-			data, readErr := os.ReadFile(filepath.Join(a.worktree, "left.txt"))
-			if readErr != nil || !strings.Contains(string(data), "parent after join") {
-				t.Fatal(string(data), readErr)
-			}
-			if _, err := os.Stat(filepath.Join(a.worktree, "discarded.txt")); !os.IsNotExist(err) {
-				t.Fatal("trailing call executed", err)
-			}
-			for _, run := range laneRows(t, f, parent) {
-				if run.Status != "succeeded" || run.Usage.Input == 0 {
-					t.Fatal(run)
-				}
-				assertLaneRequest(t, f, run)
-				if _, err := f.db.RunToolOutput(f.ctx, run.ID, "gate-1-1"); err == nil {
-					t.Fatal("lane read gate output")
+					return codex.Response{}, ctx.Err()
 				}
 			}
-		})
+			err := assertOpenLanes(t, f, a)
+			close(release)
+			if err != nil {
+				return codex.Response{}, err
+			}
+			return response(toolCall("edit_file", map[string]any{"path": "left.txt", "old": "old", "new": "parent"}), toolCall("write_file", map[string]any{"path": "t1.txt", "content": "parent work"}), laneTerminal("submit"), toolCall("write_file", map[string]any{"path": "discarded.txt", "content": "must not run"})), nil
+		case 2:
+			requireText(t, laneRequestText(req), "tool_denied:", "## lane 1 run", "## lane 2 run", "submitted", "left summary", "right summary")
+			return response(toolCall("edit_file", map[string]any{"path": "left.txt", "old": "lane 1", "new": "parent after join"}), laneTerminal("submit")), nil
+		default:
+			return codex.Response{}, errors.New("unexpected parent request")
+		}
+	})
+	a.conversation = &agent.Conversation{Items: []codex.Item{{Kind: "message", Role: "user", Text: agent.BuildPacket(a.packet)}, {Kind: "message", Role: "assistant", Text: "parent history"}}}
+	a.feedback = "# Restart\nparent direction"
+	parent := a.runID
+	err := f.e.implement(f.ctx, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parentStep != 3 {
+		t.Fatal("terminal did not pause for join", parentStep)
+	}
+	data, readErr := os.ReadFile(filepath.Join(a.worktree, "left.txt"))
+	if readErr != nil || !strings.Contains(string(data), "parent after join") {
+		t.Fatal(string(data), readErr)
+	}
+	if _, err := os.Stat(filepath.Join(a.worktree, "discarded.txt")); !os.IsNotExist(err) {
+		t.Fatal("trailing call executed", err)
+	}
+	for _, run := range laneRows(t, f, parent) {
+		if run.Status != "succeeded" || run.Usage.Input == 0 {
+			t.Fatal(run)
+		}
+		assertLaneRequest(t, f, run)
+		if _, err := f.db.RunToolOutput(f.ctx, run.ID, "gate-1-1"); err == nil {
+			t.Fatal("lane read gate output")
+		}
 	}
 }
 
@@ -207,9 +200,6 @@ func laneRequestIndex(req codex.Request) int {
 }
 
 func laneTerminal(name string) codex.Item {
-	if name == "ask_user" {
-		return toolCall(name, map[string]any{"question": "Choose next direction"})
-	}
 	return toolCall(name, map[string]any{"summary": "Parent complete", "tests_run": []string{"package tests"}})
 }
 
@@ -224,7 +214,7 @@ func laneEdits(t *testing.T, ctx context.Context, req codex.Request, index, step
 			return codex.Response{}
 		}
 		other := []string{"right.txt", "left.txt"}[index-1]
-		return response(toolCall("ask_user", map[string]any{"question": "not allowed"}), toolCall("write_file", map[string]any{"path": "t1.txt", "content": "not owned"}), toolCall("write_file", map[string]any{"path": other, "content": "intrusion"}))
+		return response(toolCall("ask_reviewer", map[string]any{"question": "not allowed"}), toolCall("write_file", map[string]any{"path": "t1.txt", "content": "not owned"}), toolCall("write_file", map[string]any{"path": other, "content": "intrusion"}))
 	case 1:
 		denials := 0
 		for _, item := range req.Items {
@@ -336,7 +326,7 @@ func assertLaneRequest(t *testing.T, f *fixture, run store.Run) {
 		t.Fatal("lane inherited prior conversation", first.Items)
 	}
 	for _, tool := range first.Tools {
-		if tool.Name == "delegate" || tool.Name == "ask_user" {
+		if tool.Name == "delegate" || tool.Name == "ask_reviewer" {
 			t.Fatal("lane has parent tool", tool.Name)
 		}
 	}

@@ -115,7 +115,7 @@ func checkExecutionPausedTransition(t *testing.T) {
 		if _, err := Next(task, Event{Kind: ExecutionStarted}); err == nil {
 			t.Fatalf("started without dependencies: %+v", task)
 		}
-		for _, kind := range []EventKind{AttemptStarted, AttemptSplit, Reset, DependenciesDone, UserStopped, Retry, Answer} {
+		for _, kind := range []EventKind{AttemptStarted, AttemptSplit, Reset, DependenciesDone, UserStopped, Retry} {
 			if _, err := Next(task, Event{Kind: kind, AllDependenciesDone: true}); err == nil {
 				t.Fatalf("paused accepted old event %s", kind)
 			}
@@ -153,10 +153,8 @@ func checkNextCoversTransitionTable(t *testing.T) {
 		{"past failure judgment", Task{Status: Blocked, Attempt: 3, BlockedReason: "empty_candidate"}, Event{Kind: AttemptAdviceRequested, AllDependenciesDone: true}, Transition{From: Blocked, To: ReadyStatus, Attempt: 3}},
 		{"past failure dependencies", Task{Status: Blocked, Attempt: 3, BlockedReason: "internal_error"}, Event{Kind: AttemptAdviceRequested}, Transition{From: Blocked, To: Pending, Attempt: 3}},
 		{"reset", Task{Status: Running, Attempt: 2}, Event{Kind: Reset}, Transition{From: Running, To: ReadyStatus, Attempt: 2, Failure: Interrupted}},
-		{"question", Task{Status: Running, Attempt: 2}, Event{Kind: AttemptFailed, Failure: NeedsInput, Question: "which?", MaxAttempts: 3}, Transition{From: Running, To: Blocked, Attempt: 2, Failure: NeedsInput, Reason: "needs_input: which?"}},
 		{"retry", Task{Status: Blocked, Attempt: 3, BlockedReason: "gate_failed"}, Event{Kind: Retry, AllDependenciesDone: true}, Transition{From: Blocked, To: ReadyStatus}},
 		{"retry waiting", Task{Status: Blocked, Attempt: 0, BlockedReason: "closed: replaced"}, Event{Kind: Retry}, Transition{From: Blocked, To: Pending}},
-		{"answer", Task{Status: Blocked, Attempt: 2, BlockedReason: "needs_input: which?"}, Event{Kind: Answer}, Transition{From: Blocked, To: ReadyStatus, Attempt: 2}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -182,7 +180,7 @@ func checkNextCoversTransitionTable(t *testing.T) {
 func testForbiddenTransitions(t *testing.T) {
 	allowed := map[EventKind]Status{
 		DependenciesDone: Pending, AttemptStarted: ReadyStatus, AttemptMerged: Running,
-		AttemptFailed: Running, AttemptSplit: Running, AttemptContinued: Running, AttemptAdviceRequested: Blocked, Reset: Running, Retry: Blocked, Answer: Blocked,
+		AttemptFailed: Running, AttemptSplit: Running, AttemptContinued: Running, AttemptAdviceRequested: Blocked, Reset: Running, Retry: Blocked,
 	}
 	count := 0
 	for kind, allowedState := range allowed {
@@ -212,10 +210,10 @@ func checkNextRejectsMissingConditions(t *testing.T) {
 	}{
 		{"deps not done", Task{Status: Pending}, Event{Kind: DependenciesDone}},
 		{"empty commit", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptMerged}},
-		{"empty question", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: NeedsInput, MaxAttempts: 3}},
+		{"retired question failure", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: "needs_input", MaxAttempts: 3}},
 		{"unknown failure", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: "unknown", MaxAttempts: 3}},
 		{"no limit", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: GateFailed}},
-		{"wrong block reason", Task{Status: Blocked}, Event{Kind: Answer}},
+		{"retired answer event", Task{Status: Blocked, Attempt: 2, BlockedReason: "needs_input: question"}, Event{Kind: "answer"}},
 		{"unknown event", Task{Status: Running, Attempt: 1}, Event{Kind: "unknown"}},
 		{"negative attempt", Task{Status: ReadyStatus, Attempt: -1}, Event{Kind: AttemptStarted}},
 		{"split without attempt", Task{Status: Running}, Event{Kind: AttemptSplit}},

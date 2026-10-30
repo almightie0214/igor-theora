@@ -178,7 +178,7 @@ func caseInheritRejectsMismatchedHead(t *testing.T) {
 			t.Error("mismatched head was inherited")
 		}
 		if n > 3 {
-			return response(toolCall("ask_user", map[string]any{"question": "Why was submit rejected?"})), nil
+			return codex.Response{}, codex.ErrProviderUnavailable
 		}
 		return writeSubmit("t1.txt", "fresh\n"), nil
 	})

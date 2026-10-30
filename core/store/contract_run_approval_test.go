@@ -14,23 +14,25 @@ func checkCurrentHandover(t *testing.T) {
 		failure         graph.Failure
 		current, handed bool
 	}{
-		{"needs input escalate", "", graph.NeedsInput, true, true},
+		{"needs input escalate", "", graph.Failure("needs_input"), true, true},
 		{"other blocked escalate", "", graph.GateFailed, true, true},
-		{"new escalate", "escalate", graph.NeedsInput, true, true},
-		{"consult after escalate", "consult", graph.NeedsInput, true, true},
-		{"running after escalate", "running", graph.NeedsInput, false, true},
-		{"reply after escalate", "reply", graph.NeedsInput, false, true},
-		{"failed after escalate", "failed", graph.NeedsInput, false, true},
-		{"designer after escalate", "designer", graph.NeedsInput, false, true},
-		{"limit only", "limit", graph.NeedsInput, false, true},
-		{"previous question then limit", "older", graph.NeedsInput, false, true},
+		{"new escalate", "escalate", graph.Failure("needs_input"), true, true},
+		{"consult after escalate", "consult", graph.Failure("needs_input"), true, true},
+		{"running after escalate", "running", graph.Failure("needs_input"), false, true},
+		{"reply after escalate", "reply", graph.Failure("needs_input"), false, true},
+		{"failed after escalate", "failed", graph.Failure("needs_input"), false, true},
+		{"designer after escalate", "designer", graph.Failure("needs_input"), false, true},
+		{"limit only", "limit", graph.Failure("needs_input"), false, true},
+		{"previous question then limit", "older", graph.Failure("needs_input"), false, true},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s := newStore(t)
 			ref := seedUpdateGoal(t, s)
 			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 			blocking := actionRun(t, s, ref, "implement", row.failure)
-			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: row.failure, Question: "Choose?", MaxAttempts: 1})
+			if _, err := s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason=CASE WHEN ?='needs_input' THEN 'needs_input: Choose?' ELSE ? END WHERE goal_id=? AND id=?`, row.failure, row.failure, ref.GoalID, ref.ID); err != nil {
+				t.Fatal(err)
+			}
 			var current int64
 			if row.next != "limit" {
 				current = endedMaestro(t, s, ref, "succeeded", "", `{"action":"escalate","to":"human","reason":"question"}`)
@@ -52,7 +54,7 @@ func checkCurrentHandover(t *testing.T) {
 			case "designer":
 				endedMaestro(t, s, ref, "succeeded", "", `{"action":"escalate","to":"designer","reason":"consult"}`)
 			case "older":
-				blocking = actionRun(t, s, ref, "implement", graph.NeedsInput)
+				blocking = actionRun(t, s, ref, "implement", graph.Failure("needs_input"))
 				fallthrough
 			case "limit":
 				err = s.AppendEvent(ctx, blocking, "note", `{"maestro":"limit reached"}`, time.Now())

@@ -58,7 +58,6 @@ COM vtable 호출은 호스트의 `com` 하나가 소유하며 `//go:uintptresca
 | `theora log <goal>/<task> [--attempt n] [--run <id>] [--raw]` | 시간순 events. run id는 `runs.id` 정수, 각 run 머리는 id와 표시 라벨(§4). `--raw`는 저장 JSON 원문 (§10.6) |
 | `theora events compact [--project <path>]` | model_request를 run 단위로 검증·참조 형식 변환 후 VACUUM (§10.6) |
 | `theora task retry <goal>/<task>` | blocked → ready, 의존이 남으면 pending. attempt는 0부터 (§4) |
-| `theora task answer <goal>/<task> <text>` | needs_input blocked → ready, attempt 유지. 다음 packet에 답 전달 (§4·§7) |
 | `theora task tell <goal>/<task> <text>` | 최신 run에 사람의 operator_message note. 활성 Task 입력은 다음 구현 본 요청에 전달하며 첫 run 전에도 저장. 상태 전이·진행 중 attempt 중단 없음 (§5.3·§7.2·§12) |
 | `theora task grant <goal>/<task> <reason>` | line·예산 blocked Task에 사람의 승인 기록. 코드 규모 및 implement 예산 규칙은 §3 |
 | `theora usage [goal]` | Goal별 또는 지정 Goal의 Task별 토큰 집계. run 없는 예약 Goal은 제외 (§5) |
@@ -185,9 +184,9 @@ issue는 사본이므로 등록을 막는 전제 조건이 아니다. hosting of
 
 실패 판단의 분할 소비는 공개 `goal update`의 제한을 완화하는 명령이 아니다. 저장된 유효 split 선택의 전용 writer만 원 Task의 결과·완료 checks·기존 선행을 보존하면서 통합 의무와 작은 선행을 더하고, 자동 goal-review·교차 사이클·자식 선택·pending 전이·적용 기록을 한 transaction에 저장한다. 비교·done 변경·최종 검토 시작 뒤 추가와 현재성 경합은 모두 거부한다. 저장 선택 소비는 준비되지만 소모 실패의 자동 분할은 비활성이다 (§4.2·§5.3).
 
-CLI의 close·update 완료 문구와 콘솔의 close 완료 문구는 현재 언어로 표시하고, 기본 `ko`에서는 기존 영문 출력을 유지한다. Task 동작에서 반환한 오류는 CLI와 콘솔이 공유하는 명령 경계에서 원문 메시지 id로 번역하고 `Unwrap`으로 원인 오류를 유지한다. 준비 비트가 0일 때 run 없는 Task의 tell 거부(`store.ErrTellNotStarted`)는 CLI exit 1·콘솔 HTTP 409이며, 빈 tell·answer 입력(`store.ErrTellEmpty`·`store.ErrAnswerEmpty`)은 CLI exit 2·콘솔 HTTP 400으로 언어와 관계없이 유지한다.
+CLI의 close·update 완료 문구와 콘솔의 close 완료 문구는 현재 언어로 표시하고, 기본 `ko`에서는 기존 영문 출력을 유지한다. Task 동작에서 반환한 오류는 CLI와 콘솔이 공유하는 명령 경계에서 원문 메시지 id로 번역하고 `Unwrap`으로 원인 오류를 유지한다. 준비 비트가 0일 때 run 없는 Task의 tell 거부(`store.ErrTellNotStarted`)는 CLI exit 1·콘솔 HTTP 409이며, 빈 tell 입력(`store.ErrTellEmpty`)은 CLI exit 2·콘솔 HTTP 400으로 언어와 관계없이 유지한다.
 
-`goal close`는 running Task가 있으면 거부한다. 나머지 미완료 Task(pending·ready·blocked·paused)를 attempt 유지한 blocked, reason `closed: <reason>`으로 바꾸고 done은 둔다. 닫힌 Task는 `task retry`로 다시 열 수 있다. `task tell`은 빈 text를 거부하며 running을 포함한 모든 상태에서 최신 run에 지시를 기록한다. `task_inputs_active=0`일 때 run 없는 Task는 거부하고, 1이면 첫 run 전에도 Task 입력 큐에 저장한다. 활성 입력은 다음 구현 본 요청에 id 순으로 한 번 추가하며 paused·gate·review·merge 중에는 다음 구현까지 보관한다. done·closed나 실행 선택을 tell로 다시 열지 않고 수정 round를 강제하지 않는다. 조율자의 기존 blocked tell 경로는 유지한다. answer·retry·tell·grant·close·update는 각각 `store.Answer`·`Retry`·`Tell`·`GrantBudget`·`CloseGoal`·`UpdateGoal`을 `by="human"`으로 부른다. 의존 조회·전이·note 기록은 store 트랜잭션 안에서 처리한다 (§5·§12).
+`goal close`는 running Task가 있으면 거부한다. 나머지 미완료 Task(pending·ready·blocked·paused)를 attempt 유지한 blocked, reason `closed: <reason>`으로 바꾸고 done은 둔다. 닫힌 Task는 `task retry`로 다시 열 수 있다. `task tell`은 빈 text를 거부하며 running을 포함한 모든 상태에서 최신 run에 지시를 기록한다. `task_inputs_active=0`일 때 run 없는 Task는 거부하고, 1이면 첫 run 전에도 Task 입력 큐에 저장한다. 활성 입력은 다음 구현 본 요청에 id 순으로 한 번 추가하며 paused·gate·review·merge 중에는 다음 구현까지 보관한다. done·closed나 실행 선택을 tell로 다시 열지 않고 수정 round를 강제하지 않는다. 조율자의 기존 blocked tell 경로는 유지한다. retry·tell·grant·close·update는 각각 `store.Retry`·`Tell`·`GrantBudget`·`CloseGoal`·`UpdateGoal`을 `by="human"`으로 부른다. 의존 조회·전이·note 기록은 store 트랜잭션 안에서 처리한다 (§5·§12).
 
 일반 Goal의 `goal start/stop`은 §10.1의 실행 요청 출력을 쓴다. 비교 Goal은 §10.1의 프로젝트 접두로 `<접두>-<seq> <goal> started|stopped`이며 같은 상태에도 exit 0, `ErrGoalUnknown`·`ErrGoalFinished`는 exit 2다 (`cmd/theora/goal_stop.go`).
 

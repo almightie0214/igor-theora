@@ -225,9 +225,6 @@ func (e *Engine) runMaestroMode(ctx context.Context, a *attemptState, packet str
 		spec := e.agentSpec(ctx, a, "maestro")
 		spec.Packet, spec.CacheKey = packet, fmt.Sprintf("%s/%s/maestro", a.task.GoalID, a.task.ID)
 		spec.Actions = maestroActions{ctx: ctx, engine: e, task: ref(a.task), runID: a.runID, inputID: inputID}
-		if inputID != 0 {
-			spec.Without = append(spec.Without, "answer")
-		}
 		var result agent.Result
 		result, err = agent.Run(ctx, spec)
 		a.result = result.Maestro

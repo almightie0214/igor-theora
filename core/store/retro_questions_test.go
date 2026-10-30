@@ -24,7 +24,7 @@ func checkRetroQuestionHistory(t *testing.T) {
 	ctx := context.Background()
 	ref, parent, rejected, body := taskPostAdvisor(t, s)
 	retroTaskRow(t, s, "g", "wait", "ready", 20, `[]`)
-	retroRunRow(t, s, Run{GoalID: "g", TaskID: "wait", Stage: "implement", StartedAt: retroAt(10), FinishedAt: retroAt(20), Status: "failed", Failure: graph.NeedsInput})
+	retroRunRow(t, s, Run{GoalID: "g", TaskID: "wait", Stage: "implement", StartedAt: retroAt(10), FinishedAt: retroAt(20), Status: "failed", Failure: graph.Failure("needs_input")})
 	retroRunRow(t, s, Run{GoalID: "g", TaskID: "wait", Stage: "maestro", StartedAt: retroAt(30), FinishedAt: retroAt(40), Result: `{"action":"escalate","category":"login"}`})
 	retroRunRow(t, s, Run{GoalID: "g", TaskID: "wait", Stage: "prepare", StartedAt: retroAt(80)})
 	before := retroRead(t, s)

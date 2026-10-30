@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -21,19 +20,12 @@ func (e *Engine) answeredImplement(ctx context.Context, task graph.Task) (*attem
 		return nil, nil
 	}
 	last := runs[len(runs)-1]
-	source, err := e.answeredNeedsInput(ctx, runs, last, false)
+	source, err := e.grantedImplementSource(ctx, runs, last, false)
 	if err != nil {
 		return nil, err
 	}
 	if source == nil {
-		origin := mergeQuestionRun(runs)
-		if origin == nil {
-			return nil, nil
-		}
-		ok, err := e.hasOperatorAnswer(ctx, origin.ID)
-		if err != nil || !ok {
-			return nil, err
-		}
+		return nil, nil
 	}
 	continued, err := e.restartAttempt(ctx, task)
 	if err != nil {
@@ -56,7 +48,7 @@ func (e *Engine) unansweredImplement(ctx context.Context, runs []store.Run) (*st
 	if err != nil || main {
 		return nil, err
 	}
-	return e.answeredNeedsInput(ctx, runs, last, true)
+	return e.grantedImplementSource(ctx, runs, last, true)
 }
 
 // A compaction delta uses the same event kind but is not a main request (§4.7).
@@ -81,11 +73,11 @@ func hasMainRequest(events []store.Event) (bool, error) {
 	return false, nil
 }
 
-func (e *Engine) answeredNeedsInput(ctx context.Context, runs []store.Run, start store.Run, pending bool) (*store.Run, error) {
+func (e *Engine) grantedImplementSource(ctx context.Context, runs []store.Run, start store.Run, pending bool) (*store.Run, error) {
 	seen := map[int64]bool{}
 	current := start
 	for {
-		if operatorSource(current) {
+		if budgetLimit(current) {
 			ok, err := e.hasOperatorAnswer(ctx, current.ID)
 			if err != nil {
 				return nil, err
@@ -120,8 +112,7 @@ func (e *Engine) answeredNeedsInput(ctx context.Context, runs []store.Run, start
 	}
 }
 
-// Before the continuation note, adjacency supplies only the same-round source;
-// a merge question is an answer source, not an implement conversation link.
+// Before the continuation note, adjacency supplies only the same-round source.
 func (e *Engine) answerLink(ctx context.Context, runs []store.Run, current store.Run) (int64, error) {
 	if id := continuedID(current); id != 0 {
 		return id, nil
@@ -146,16 +137,12 @@ func (e *Engine) answerLink(ctx context.Context, runs []store.Run, current store
 			j--
 		}
 		prev := runs[j]
-		if prev.Round == current.Round && (operatorSource(prev) || prev.Stage == "implement" && sameAsInterrupted(prev)) {
+		if prev.Round == current.Round && (budgetLimit(prev) || prev.Stage == "implement" && sameAsInterrupted(prev)) {
 			return prev.ID, nil
 		}
 		break
 	}
 	return 0, nil
-}
-
-func operatorSource(run store.Run) bool {
-	return (run.Stage == "implement" || run.Stage == "merge") && (run.Failure == graph.NeedsInput || budgetLimit(run))
 }
 
 func continuedID(run store.Run) int64 {
@@ -182,47 +169,16 @@ func (e *Engine) hasOperatorAnswer(ctx context.Context, runID int64) (bool, erro
 	if err != nil {
 		return false, err
 	}
-	stored := storedQuestionEvents(events)
 	for _, event := range events {
 		if event.Kind != "note" {
 			continue
 		}
 		var note struct {
-			Operator *agent.OperatorAnswer    `json:"operator_answer"`
-			Grant    *struct{ Reason string } `json:"budget_grant"`
+			Grant *struct{ Reason string } `json:"budget_grant"`
 		}
-		if json.Unmarshal([]byte(event.Payload), &note) == nil && (note.Grant != nil || !stored && note.Operator != nil && strings.TrimSpace(note.Operator.Answer) != "") {
+		if json.Unmarshal([]byte(event.Payload), &note) == nil && note.Grant != nil {
 			return true, nil
 		}
 	}
 	return false, nil
-}
-
-// A stored question marker means the reply belongs to the Task input queue,
-// not the former operator-answer continuation. Budget and retry notes keep
-// their independent meaning even on the same run.
-func storedQuestionEvents(events []store.Event) bool {
-	for _, event := range events {
-		var note struct {
-			Stored bool `json:"stored_question"`
-		}
-		if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Stored {
-			return true
-		}
-	}
-	return false
-}
-
-func applyOperator(a *attemptState, sourceID int64) {
-	a.continuedFrom = sourceID
-	a.entry = "implement"
-	question, answer := "", ""
-	if a.packet.Operator != nil {
-		question, answer = a.packet.Operator.Question, a.packet.Operator.Answer
-	}
-	a.feedback = fmt.Sprintf("# Operator answer\n\n질문: %s\n답: %s\nworktree는 그대로다. 답을 반영해 계속하라.", question, answer)
-	if a.fromReview && len(a.findings) > 0 {
-		_, body, _ := strings.Cut(agent.BuildRoundMessage(a.round, "", a.findings), "\n")
-		a.feedback += "\n" + body
-	}
 }

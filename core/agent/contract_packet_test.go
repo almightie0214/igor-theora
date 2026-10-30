@@ -79,7 +79,7 @@ func checkPacketLayout(t *testing.T) {
 		}
 		last = at
 	}
-	for _, want := range []string{"goal title", "goal spec", "task-6", "task title", "task spec", "dependency", "abc123", "base123", "core/p1", `["go","test","./..."]`, "gate_failed", "prior summary", "patch content", "gate error", "1. {", "old finding", "old reason", "which option?", "option A", "submit", "ask_user"} {
+	for _, want := range []string{"goal title", "goal spec", "task-6", "task title", "task spec", "dependency", "abc123", "base123", "core/p1", `["go","test","./..."]`, "gate_failed", "prior summary", "patch content", "gate error", "1. {", "old finding", "old reason", "which option?", "option A", "submit", "ask_reviewer", "wait_answer"} {
 		if !strings.Contains(packet, want) {
 			t.Errorf("packet missing %q", want)
 		}

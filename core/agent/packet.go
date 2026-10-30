@@ -101,7 +101,7 @@ func BuildPacket(in PacketInput) string {
 		}
 		b.WriteString("\n# Finish\n\n검토가 끝나면 `submit_review`를 호출한다.\n")
 	} else {
-		b.WriteString("\n# Finish\n\n작업이 끝나면 `submit`을 호출한다. 결정이 사용자의 것이면 `ask_user`를 호출한다.\n")
+		b.WriteString("\n# Finish\n\n작업이 끝나면 `submit`을 호출한다. 해결되지 않은 질문은 `ask_reviewer`로 보내고 답만 남으면 `wait_answer`를 호출한다.\n")
 	}
 	writeLanePacket(&b, in.Lane)
 	return b.String()

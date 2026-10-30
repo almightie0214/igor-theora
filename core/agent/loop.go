@@ -365,13 +365,10 @@ func (l *loop) notice(body string) {
 }
 
 func (l *loop) finishTools() string {
-	if l.spec.Role == "implementer" && l.spec.Lane {
-		return "`submit`"
-	}
 	names := map[string]string{
-		"implementer": "`submit` 또는 `ask_user`", "reviewer": "`submit_review`", "cause": "`submit_cause`", "curator": "`submit_digest`",
+		"implementer": "`submit`", "reviewer": "`submit_review`", "cause": "`submit_cause`", "curator": "`submit_digest`",
 		"retro": "`submit_cards`", "checker": "`submit_check`", "librarian": "`submit_wiki`", "designer": "`reply`", "advisor": "`submit_advice`",
-		"maestro": "`answer`·`retry`·`grant_budget`·`close_goal`·`reply`·`escalate` 중 하나"}
+		"maestro": "`retry`·`grant_budget`·`close_goal`·`reply`·`escalate` 중 하나"}
 	if name := names[l.spec.Role]; name != "" {
 		return name
 	}
@@ -547,7 +544,7 @@ func (l *loop) implementerCall(ctx context.Context, call codex.Item) (bool, stri
 		}
 		return false, out, nil
 	}
-	if (call.Name == "submit" || call.Name == "ask_user") && l.spec.Join != nil {
+	if call.Name == "submit" && l.spec.Join != nil {
 		notice, err := l.spec.Join(ctx)
 		if err != nil {
 			return false, notice, &RunError{Failure: "internal_error", Cause: err}

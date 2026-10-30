@@ -4,7 +4,7 @@ import {run,flush,move,$,document,body,rows,goals,projects,row,push,writes,engin
 await move('/task/g/t?project=B');assert.equal(run('state.selected'),'A/g/t');assert.ok($('task-compose'));assert.match($('detail-heading').textContent,/Alpha Task/);
 await run("detailTab('goal')");await flush();assert.equal(document.querySelector('#detail [data-action="run-until"]'),null);
 $('task-message').value='current message';
-for(const action of ['answer','tell','grant']) {
+for(const action of ['tell','grant']) {
  await run(`sendAction('${action}',{dataset:{}})`);const write=writes.at(-1);
  assert.equal(write.url.pathname,'/task/'+action);assert.equal(write.url.searchParams.get('project'),'A');assert.equal(new URLSearchParams(write.options.body).get('task'),'g/t');
 }
@@ -42,10 +42,10 @@ $('task-message').value='';rows[1].status='running';rows[1].stage='implement';ro
 const tell=$('task-compose').querySelector('[data-action="tell"]');assert.equal(tell.hidden,false,'the running foreign detail hid its instruction action');
 $('task-message').value='please instruct';tell.click();await flush();
 {const write=writes.at(-1);assert.equal(write.url.pathname,'/task/tell');assert.equal(write.url.searchParams.get('project'),'B');assert.equal(new URLSearchParams(write.options.body).get('task'),'g/t');assert.equal(new URLSearchParams(write.options.body).get('text'),'please instruct');}
-rows[1].status='blocked';rows[1].stage='';rows[1].blocked_reason='needs_input: fixture';await push();
-const answer=$('task-compose').querySelector('[data-action="answer"]');assert.equal(answer.hidden,false,'the needs-input foreign detail hid its answer action');
-$('task-message').value='the answer';answer.click();await flush();
-{const write=writes.at(-1);assert.equal(write.url.pathname,'/task/answer');assert.equal(write.url.searchParams.get('project'),'B');assert.equal(new URLSearchParams(write.options.body).get('text'),'the answer');}
+rows[1].status='blocked';rows[1].stage='';rows[1].blocked_reason='gate_failed';rows[1].task_inputs_active=true;rows[1].human_questions=[{seq:42,summary:'Choose a path'}];await push();
+assert.equal(tell.hidden,false);assert.equal(tell.textContent,'답변');
+$('task-message').value='the answer';tell.click();await flush();
+{const write=writes.at(-1);assert.equal(write.url.pathname,'/task/tell');assert.equal(write.url.searchParams.get('project'),'B');assert.equal(new URLSearchParams(write.options.body).get('text'),'the answer');}
 rows[1].blocked_reason='budget_exhausted: fixture';await push();
 const grant=$('task-compose').querySelector('[data-action="grant"]');assert.equal(grant.hidden,false,'the budget-blocked foreign detail hid its approval action');
 $('task-message').value='need budget';grant.click();await flush();

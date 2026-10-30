@@ -62,7 +62,7 @@ func caseSeqArguments(t *testing.T) {
 			t.Fatalf("%v: %d %q %s vs %v: %d %q %s", pair[0], lc, lo, le, pair[1], rc, ro, re)
 		}
 	}
-	for _, args := range [][]string{{"status", "G-99"}, {"usage", "g-99"}, {"goal", "close", "G-99", "why"}, {"log", "T-99"}, {"task", "retry", "T-99"}, {"task", "answer", "T-99", "yes"}, {"task", "tell", "T-99", "yes"}} {
+	for _, args := range [][]string{{"status", "G-99"}, {"usage", "g-99"}, {"goal", "close", "G-99", "why"}, {"log", "T-99"}, {"task", "retry", "T-99"}, {"task", "tell", "T-99", "yes"}} {
 		code, out, stderr := invoke(t, dir, args...)
 		kind, label := "task", "T-99"
 		if args[0] == "status" || args[0] == "usage" || args[0] == "goal" {
@@ -72,7 +72,7 @@ func caseSeqArguments(t *testing.T) {
 			t.Fatal(args, code, out, stderr)
 		}
 	}
-	for _, action := range []string{"retry", "answer", "tell"} {
+	for _, action := range []string{"retry", "tell"} {
 		t.Run(action, func(t *testing.T) { seqTaskAction(t, action) })
 	}
 }
@@ -98,10 +98,10 @@ func seqTaskAction(t *testing.T, action string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.FinishRun(context.Background(), id, "failed", graph.NeedsInput, `{}`, store.Usage{}, time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC)); err != nil {
+		if err := s.FinishRun(context.Background(), id, "failed", graph.GateFailed, `{}`, store.Usage{}, time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC)); err != nil {
 			t.Fatal(err)
 		}
-		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "which?", MaxAttempts: 1})
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
 		label := "g/u"
 		if numbered {
 			label = "t-5"

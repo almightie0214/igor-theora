@@ -11,12 +11,13 @@ import (
 func caseEngineWakesOnStageCompletion(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
+	f.deps.Limits.MaxAttempts = 1
 	entered, release := make(chan struct{}), make(chan struct{})
 	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		close(entered)
 		select {
 		case <-release:
-			return response(toolCall("ask_user", map[string]any{"question": "Choose?"})), nil
+			return codex.Response{}, errors.New("stage failed")
 		case <-ctx.Done():
 			return codex.Response{}, ctx.Err()
 		}

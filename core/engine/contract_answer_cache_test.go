@@ -21,39 +21,54 @@ func caseAnswerCache(t *testing.T) {
 	}
 }
 
+type answerCacheClock struct{ *testClock }
+
+func (c answerCacheClock) WithTimeout(ctx context.Context, duration time.Duration) (context.Context, context.CancelFunc) {
+	// Observe the Task worker independently of tool-owned refreshes before expiry.
+	if duration == cacheRefreshInterval {
+		return context.WithCancel(ctx)
+	}
+	return c.testClock.WithTimeout(ctx, duration)
+}
+
 func newAnswerCacheFixture(t *testing.T, ttl string) (*fixture, chan context.Context, chan codex.Request) {
 	f := newFixture(t, oneTask(), nil)
 	waits, sent := make(chan context.Context, 32), make(chan codex.Request, 32)
-	f.deps.Clock = cacheClock{f.clock, waits}
+	entered := make(chan struct{}, 10)
+	f.deps.Clock = answerCacheClock{f.clock}
 	f.deps.Roles.Implementer.Provider = "claude"
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		sent <- req
-		r := response(toolCall("ask_user", map[string]any{"question": "Which behavior?", "context": "Two valid choices"}))
+		r := response(toolCall("wait_answer", map[string]any{}))
 		if req.Refresh {
 			r.Items, r.Status = nil, "incomplete"
+		} else if err := seedHumanQuestion(f, req.RunID); err != nil {
+			return codex.Response{}, err
 		}
 		return answerCacheResponse(req, r, ttl), nil
 	})
 	f.e = New(f.deps)
-	prepareTaskInputs(t, f)
-	clearSelection(t, f)
-	selectExecution(t, f, "task", "start", "g1/t1")
+	f.e.afterAnswerJoin = func() { entered <- struct{}{} }
 	t.Cleanup(func() { f.e.cancelTaskCaches()() })
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
-	f.until(func() bool {
-		ok, err := TaskHandedOver(f.ctx, f.db, f.task("t1"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return ok
-	})
-	f.waitJobs()
 	f.tick()
 	if got := awaitSignal(t, f.waitCtx, sent); got.Refresh {
 		t.Fatal("initial request is a Refresh")
 	}
+	awaitSignal(t, f.waitCtx, entered)
+	f.clock.advance(20 * time.Minute)
+	awaitAttempt(f, f.e.active[taskKey{"g1", "t1"}])
+	f.e.deps.Clock = cacheClock{f.clock, waits}
+	f.tick()
+	if task := f.task("t1"); task.Status != graph.Paused || task.PauseReason != graph.AnswerWait {
+		t.Fatal("wait did not release its slot", task)
+	}
 	if f.e.readWorkersActive() {
 		t.Fatal("human-wait cache worker blocks engine replacement")
+	}
+	if ttl != "" {
+		if req := awaitSignal(t, f.waitCtx, sent); !req.Refresh {
+			t.Fatal("elapsed human wait did not refresh the Task cache")
+		}
 	}
 	return f, waits, sent
 }
@@ -92,18 +107,16 @@ func checkAnswerCacheJoin(t *testing.T) {
 		if worker.Err() == nil {
 			t.Error("answer sent before Task worker cancellation")
 		}
-		requireText(t, req.Items[len(req.Items)-1].Text, "# Operator answer", "Use option A")
+		checkRawAnswerRequest(t, req, "human_answer", "Use option A")
 		return answerCacheResponse(req, writeSubmit("t1.txt", "option A\n"), "5m"), nil
 	})
 	f.clock.advance(cacheRefreshInterval)
 	awaitSignal(t, f.waitCtx, sent)
 	awaitSignal(t, f.waitCtx, call.entered)
 	f.clock.advance(3 * time.Minute)
-	first := runsAt(f.runs("t1"), "implement")[0]
-	if err := f.db.AppendEvent(f.ctx, first.ID, agent.Note, `{"operator_answer":{"Question":"Which behavior?","Answer":"Use option A"}}`, f.clock.Now()); err != nil {
+	if err := f.db.Tell(f.ctx, ref(f.task("t1")), "Use option A", "human"); err != nil {
 		t.Fatal(err)
 	}
-	f.transition("t1", graph.Event{Kind: graph.Answer})
 	f.tick()
 	awaitSignal(t, f.waitCtx, call.canceled)
 	runs := runsAt(f.runs("t1"), "implement")
@@ -118,10 +131,10 @@ func checkAnswerCacheJoin(t *testing.T) {
 	if got := awaitSignal(t, f.waitCtx, sent); got.Refresh {
 		t.Fatal("old worker restarted instead of continuing implement")
 	}
-	checkAnswerCacheBasis(t, f, 1)
+	checkAnswerCacheBasis(t, f, 1, 3000)
 }
 
-func checkAnswerCacheBasis(t *testing.T, f *fixture, round int) {
+func checkAnswerCacheBasis(t *testing.T, f *fixture, round, gapSeconds int) {
 	runs := runsAt(f.runs("t1"), "implement")
 	if len(runs) != 2 || runs[1].Attempt != runs[0].Attempt || runs[1].Round != round {
 		t.Fatal("answer did not continue the same attempt and round", runs)
@@ -141,7 +154,7 @@ func checkAnswerCacheBasis(t *testing.T, f *fixture, round int) {
 		if record.Refresh {
 			continue
 		}
-		if record.Cache.Add["ka_kept_tokens"] != 9000 || record.Cache.GapSeconds != 1800 {
+		if record.Cache.Add["ka_kept_tokens"] != 9000 || record.Cache.GapSeconds != gapSeconds {
 			t.Fatal("answer lost the human-wait cache basis", event.Payload)
 		}
 		return
@@ -191,7 +204,7 @@ func checkAnswerLineCache(t *testing.T) {
 	if req := awaitSignal(t, f.waitCtx, sent); req.Refresh {
 		t.Fatal("line grant did not continue implement")
 	}
-	checkAnswerCacheBasis(t, f, 2)
+	checkAnswerCacheBasis(t, f, 2, 1800)
 }
 
 func checkMergedCacheWait(t *testing.T) {
@@ -262,7 +275,8 @@ func checkAnswerCacheEnd(t *testing.T, mode string) {
 	worker := awaitSignal(t, f.waitCtx, waits)
 	reads := 1
 	if mode == "cost cap" {
-		reads = 11
+		// Eleven reads include the elapsed-wait refresh observed by the fixture.
+		reads = 10
 	}
 	for i := range reads {
 		f.clock.advance(cacheRefreshInterval)

@@ -89,7 +89,7 @@ Open은 Task 입력 비트 `task_inputs_active`가 없으면 기본 0으로 준�
 
 실패 정책 전환은 모든 소비와 활성 상태의 신규 실패 생산을 갖춘 준비 판본을 먼저 교체한다. 전환 구현은 준비 병합 commit C가 실제 Engine revision R에 포함된 원문을 확인한 뒤에만 초기화의 0→1을 추가한다. 직전 자동 복귀 판본도 저장 1·미확정/확정 미적용/적용 완료·capture 종료/요청 틈·human/split/비교를 같은 source로 처리하고 뒤 신규 실패에 새 정책을 적용해야 한다. 고정 준비 reader fixture와 새 연결·reset/tick·재Open으로 왕복을 검사하며 과거 바이너리를 실행한 것으로 주장하지 않는다. 후보 검사와 착륙 뒤 운영 판본·실제 알림 관찰은 별개다.
 
-저장 질문 표현을 바꾸는 교체는 소비 준비와 전환을 분리한다. 준비 판본은 기존 생산·저장 상태를 유지한 채 implement/merge의 저장 질문 marker·연결 답·구 writer tell·answer_wait와 남는 blocked 답을 소비한다. 준비 Task의 switch_on_merge 교체 뒤 전환 구현은 그 merged_commit이 실제 Engine revision에 포함되고 지원 직전 설치/자동 복귀 판본임을 원문으로 확인해야 한다. 통합 HEAD·선행 done·파일 바이너리의 존재만으로 대신하지 않으며 확인할 수 없으면 이관·제거를 하지 않는다. 원문 event와 실행 선택·기한·attempt·round·worktree는 복귀 뒤에도 유지한다.
+질문은 비종료 검토자 요청과 공통 Task 입력으로 처리한다. 저장된 runs·events·task_inputs의 원문·번호·연결과 기존 이력 판독은 유지하며 종료형 경로 제거를 위한 영구 이관·호환 코드나 전용 trigger·백필·marker·활성 비트·변환 도구를 두지 않는다. 실제 교체 실패는 기존 복귀 절차와 실제 증거에 따른 새 수정 Goal로 처리한다. 프로그램 복귀가 DB 변경 취소를 뜻하지 않으며 운영 자료를 직접 수정하지 않는다. 현행 단일 판본의 입력·답 저장과 전달·재시작은 소유 계약에서 검사하고 구판의 새 답 쓰기나 신구 UI/CLI 혼용을 보장하지 않는다.
 
 자동 재빌드는 실행 바이너리 revision을 가진 등록 소스 프로젝트가 있을 때만 켜며, 여러 개면 등록 순서의 첫 프로젝트다. 호스트가 `Deps.Switch`의 `BuildEnabled()`로 빌드 소스 하나를 고른다. 소스가 아닌 프로젝트는 빌드 판정·설치 파일 정리를 하지 않는다. nil이면 프로젝트 엔진이 자기 재빌드와 교체 결정을 소유한다. 기본 기준인 실행 바이너리 revision은 링크 시점 `core/engine.BuildRevision` 값이며, 사람이 직접 빌드해 그 값이 없으면 내장 VCS 표시를 쓴다. 프로세스가 실행 중인 경로의 파일이 바뀌어도 자기 revision은 변하지 않는다. 자기 revision이 없거나 프로젝트에 없으면 복귀 skip과 관계없이 INFO 후 꺼진다. `BinaryRevision`은 실행 파일이나 옆 파일을 읽지 않는다 (`core/engine/rebuild.go`의 `BinaryRevision`, `initRebuild`).
 

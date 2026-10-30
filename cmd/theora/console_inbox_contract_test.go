@@ -205,7 +205,7 @@ func caseInboxHistoricalHandover(t *testing.T) {
 			testHome(t)
 			dir, s := projectStore(t)
 			ctx, at := t.Context(), time.Now()
-			ref, _ := telegramAsked(t, s)
+			ref, _ := telegramAsked(t, s, dir)
 			run := telegramEscalate(t, s)
 			key := fmt.Sprintf("handover:%s/%s:%d", ref.GoalID, ref.ID, run)
 			chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "T-5 넘김 분석\n사람 선택"}, at)
@@ -251,7 +251,7 @@ func caseInboxHistoricalHandover(t *testing.T) {
 			if result == "answer" {
 				designOK(t, s.DeleteDesignChat(ctx, chat))
 			} else {
-				designOK(t, s.Answer(ctx, ref, "진행", "human"))
+				designOK(t, s.Retry(ctx, ref, "human"))
 			}
 			if rows = read(); len(rows) != 0 {
 				t.Fatal("deleted or resolved analysis remains in inbox", rows)
@@ -380,7 +380,7 @@ func caseConsoleInboxDropsResolvedMaestro(t *testing.T) {
 func caseInboxHistoricalCommand(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
-	ref, _ := telegramAsked(t, s)
+	ref, _ := telegramAsked(t, s, dir)
 	blocking, payload := newRunRequest(t, s, ref, []string{"go", "version"}, "check host")
 	for _, row := range consoleInboxOf(t, s, dir) {
 		if row["kind"] == "run_request" {
@@ -516,8 +516,8 @@ func consoleInboxAnswerNoRow(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
-	consoleNeedsInput(t, s, ref, "Which?", 1)
-	if err := s.Answer(context.Background(), ref, "설계대로 진행\n상세", "maestro"); err != nil {
+	consoleNeedsInput(t, s, dir, ref, "Which?", 1)
+	if err := s.Retry(context.Background(), ref, "maestro"); err != nil {
 		t.Fatal(err)
 	}
 	finishConsoleMaestro(t, s, "t", `{"action":"answer","text":"설계대로 진행\n상세"}`)
@@ -556,7 +556,7 @@ func consoleInboxEscalateResolves(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
-	consoleNeedsInput(t, s, ref, "Which branch?", 1)
+	consoleNeedsInput(t, s, dir, ref, "Which branch?", 1)
 	finishConsoleMaestro(t, s, "t", `{"action":"escalate","to":"human","reason":"Human choice"}`)
 	chats, err := s.DesignChats(t.Context())
 	if err != nil || len(chats) != 0 {
@@ -566,15 +566,13 @@ func consoleInboxEscalateResolves(t *testing.T) {
 	if len(handed) != 2 || handed[0]["kind"] != "needs_input" || handed[0]["text"] != "Which branch?" || handed[1]["kind"] != "maestro" || handed[1]["text"] != "Human choice" || handed[1]["goal"] != ref.GoalID || handed[1]["task"] != ref.ID {
 		t.Fatalf("handed inbox: %+v", handed)
 	}
-	if err := s.Answer(context.Background(), ref, "use text", "human"); err != nil {
+	if err := s.Retry(context.Background(), ref, "human"); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(consoleInboxOf(t, s, dir)); n != 0 {
 		t.Fatalf("ready inbox length %d", n)
 	}
-	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	consoleFailRun(t, s, "t", "implement", 2, graph.NeedsInput)
-	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Again?", MaxAttempts: 1})
+	consoleNeedsInput(t, s, dir, ref, "Again?", 2)
 	finishConsoleMaestro(t, s, "t", `{"action":"escalate","to":"human","reason":"Human choice"}`)
 	finishConsoleMaestro(t, s, "t", `{"action":"reply","text":"Waiting for human"}`)
 	again := consoleInboxOf(t, s, dir)
@@ -589,7 +587,7 @@ func consoleInboxDesignerAfterHuman(t *testing.T) {
 		t.Run(fmt.Sprintf("limit=%t", limit), func(t *testing.T) {
 			dir, s := projectStore(t)
 			ref := seedTask(t, s)
-			blocking := consoleNeedsInput(t, s, ref, "Which?", 1)
+			blocking := consoleNeedsInput(t, s, dir, ref, "Which?", 1)
 			telegramEscalate(t, s)
 			noticeDesignerEscalate(t, s)
 			if limit {
@@ -619,7 +617,7 @@ func consoleInboxScreenNames(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
-	id := consoleNeedsInput(t, s, ref, "Which?", 1)
+	id := consoleNeedsInput(t, s, dir, ref, "Which?", 1)
 	designOK(t, s.AppendEvent(t.Context(), id, "note", `{"maestro":"limit reached"}`, time.Now()))
 	for _, tc := range []struct{ code, title, limit string }{
 		{"ko", "조율자", "한도 도달"},
@@ -658,10 +656,13 @@ func consoleInboxOf(t *testing.T, s *store.Store, dir string) []consoleRow {
 	return d.Inbox
 }
 
-func consoleNeedsInput(t *testing.T, s *store.Store, ref graph.TaskRef, question string, round int) int64 {
+func consoleNeedsInput(t *testing.T, s *store.Store, dir string, ref graph.TaskRef, question string, round int) int64 {
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	id := consoleFailRun(t, s, ref.ID, "implement", round, graph.NeedsInput)
-	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: question, MaxAttempts: 1})
+	id := consoleFailRun(t, s, ref.ID, "implement", round, graph.GateFailed)
+	// Stored questions remain readable without a public transition that creates them.
+	db := compareDB(t, dir)
+	compareSQL(t, db, `UPDATE runs SET failure='needs_input' WHERE id=?`, id)
+	compareSQL(t, db, `UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?`, "needs_input: "+question, ref.GoalID, ref.ID)
 	return id
 }
 

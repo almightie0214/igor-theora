@@ -236,7 +236,7 @@ func checkTaskGitRejectedAgain(t *testing.T, kind string) {
 				g.state.mu.Unlock()
 			}
 			if n > 1 {
-				return response(toolCall("ask_user", map[string]any{"question": "Why was submit rejected?"})), nil
+				return codex.Response{}, codex.ErrProviderUnavailable
 			}
 		}
 		return response(laneTerminal("submit")), nil
@@ -727,11 +727,11 @@ func checkTaskGitConflict(t *testing.T) {
 		before, err := f.git.TaskState(f.ctx, path, branch)
 		if err != nil || len(before.Operations) != 1 || before.Operations[0] != "MERGE_HEAD="+head {
 			t.Errorf("missing engine conflict state: %+v %v", before, err)
-			return response(toolCall("ask_user", map[string]any{"question": "Conflict state missing"})), nil
+			return codex.Response{}, fmt.Errorf("conflict state missing: %w", err)
 		}
 		if err := os.WriteFile(filepath.Join(path, "base.txt"), []byte("resolved\n"), 0600); err != nil {
 			t.Error(err)
-			return response(toolCall("ask_user", map[string]any{"question": "Conflict file unavailable"})), nil
+			return codex.Response{}, err
 		}
 		after, err := f.git.TaskState(f.ctx, path, branch)
 		if err != nil || after.Head != before.Head || len(after.Operations) != 1 || after.Operations[0] != before.Operations[0] {
@@ -753,7 +753,7 @@ func checkTaskGitReadFailure(t *testing.T, after bool) {
 	f.e.deps.Git = g
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		g.fail.Store(true)
-		return response(toolCall("ask_user", map[string]any{"question": "Continue?"})), nil
+		return codex.Response{}, fmt.Errorf("end implementation after state read failure")
 	})
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked || f.task("t1").Status == graph.Done })
 	want := 0
@@ -908,11 +908,11 @@ func checkTaskGitNextAttempt(t *testing.T) {
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			changed = changeTaskGit(t, f, path, "head")
-			return response(toolCall("ask_user", map[string]any{"question": "Continue?"})), nil
+			return codex.Response{}, fmt.Errorf("end implementation after head change")
 		}
 		if n > 2 {
-			t.Log(laneRequestText(req))
-			return response(toolCall("ask_user", map[string]any{"question": "Why was submit rejected?"})), nil
+			t.Error(laneRequestText(req))
+			return codex.Response{}, fmt.Errorf("unexpected further implementation request")
 		}
 		return writeSubmit("t1.txt", "fresh\n"), nil
 	})

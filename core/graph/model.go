@@ -90,7 +90,6 @@ const (
 	ProviderUnavailable Failure = "provider_unavailable"
 	ProviderRejected    Failure = "provider_rejected"
 	ToolDenied          Failure = "tool_denied"
-	NeedsInput          Failure = "needs_input"
 	Interrupted         Failure = "interrupted"
 	InternalError       Failure = "internal_error"
 )

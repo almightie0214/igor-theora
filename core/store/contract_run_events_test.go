@@ -415,7 +415,7 @@ func checkRunAndEventRejections(t *testing.T) {
 		failure graph.Failure
 		usage   Usage
 	}{
-		{"running", "", Usage{}}, {"failed", "unknown", Usage{}}, {"succeeded", graph.GateFailed, Usage{}}, {"succeeded", graph.ConflictUnresolved, Usage{}},
+		{"running", "", Usage{}}, {"failed", "unknown", Usage{}}, {"failed", "needs_input", Usage{}}, {"succeeded", graph.GateFailed, Usage{}}, {"succeeded", graph.ConflictUnresolved, Usage{}},
 		{"interrupted", "", Usage{}}, {"succeeded", "", Usage{Input: -1}},
 		{"succeeded", "", Usage{CachedInput: -1}},
 	} {

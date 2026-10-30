@@ -161,9 +161,7 @@ func caseTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
 		failure graph.Failure
 		attempt int
 	}{
-		{"answer", graph.NeedsInput, 1},
-		{"answer", graph.GateFailed, 1},
-		{"retry", graph.NeedsInput, 0},
+		{"retry", graph.GateFailed, 0},
 	} {
 		t.Run(tc.command+"/"+string(tc.failure), func(t *testing.T) {
 			dir, s := projectStore(t)
@@ -173,22 +171,11 @@ func caseTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
 			if err := s.FinishRun(context.Background(), id, "failed", tc.failure, `{}`, store.Usage{}, time.Now()); err != nil {
 				t.Fatal(err)
 			}
-			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: tc.failure, Question: "Choose?", MaxAttempts: 1})
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: tc.failure, MaxAttempts: 1})
 			path := filepath.Join(dir, ".theora", "data", "task.lock")
 			writeTestFile(t, path, "unused\n")
 			args := []string{"task", tc.command, "g/t"}
-			if tc.command == "answer" {
-				args = append(args, "Option A")
-			}
 			code, _, stderr := invoke(t, dir, args...)
-			if tc.failure != graph.NeedsInput {
-				task, err := s.Task(context.Background(), ref)
-				events, eventErr := s.Events(context.Background(), id)
-				if err != nil || eventErr != nil || code != 1 || task.Status != graph.Blocked || len(events) != 0 {
-					t.Fatalf("invalid answer accepted: %d %s %+v %v; %v %v", code, stderr, task, events, err, eventErr)
-				}
-				return
-			}
 			t.Run("successful transition", func(t *testing.T) {
 				task, err := s.Task(context.Background(), ref)
 				if code != 0 || stderr != "" || err != nil || task.Status != graph.ReadyStatus || task.Attempt != tc.attempt {
@@ -199,12 +186,6 @@ func caseTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
 				events, err := s.Events(context.Background(), id)
 				if err != nil || len(events) != 1 || !strings.Contains(events[0].Payload, `"by":"human"`) {
 					t.Fatalf("operator note: %+v %v", events, err)
-				}
-				if tc.command == "answer" {
-					var payload map[string]map[string]string
-					if err := json.Unmarshal([]byte(events[0].Payload), &payload); err != nil || payload["operator_answer"]["Question"] != "Choose?" || payload["operator_answer"]["Answer"] != "Option A" {
-						t.Fatalf("operator answer schema: %s %v", events[0].Payload, err)
-					}
 				}
 			})
 			data, err := os.ReadFile(path)

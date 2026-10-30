@@ -19,7 +19,6 @@ const (
 	ReviewPassed           EventKind = "review_passed"
 	Reset                  EventKind = "reset"
 	Retry                  EventKind = "retry"
-	Answer                 EventKind = "answer"
 	BudgetGrant            EventKind = "budget_grant"
 	Close                  EventKind = "close"
 	UserStopped            EventKind = "user_stopped"
@@ -30,7 +29,7 @@ const (
 type Event struct {
 	Kind                EventKind
 	Failure             Failure
-	Commit, Question    string
+	Commit              string
 	Reason              string
 	MaxAttempts         int
 	AllDependenciesDone bool
@@ -62,10 +61,6 @@ func Next(task Task, ev Event) (Transition, error) {
 		return closeTask(task, ev)
 	case AttemptAdviceRequested:
 		return requestAttemptAdvice(task, ev)
-	case Answer:
-		if task.Status == Paused {
-			return executionTransition(task, ev)
-		}
 	}
 	if ev.Kind == ReviewPassed {
 		if err := validateReviewPass(task, ev); err != nil {
@@ -119,11 +114,6 @@ func executionTransition(task Task, ev Event) (Transition, error) {
 	switch ev.Kind {
 	case UserStopped, AnswerWaitExpired:
 		return pauseTask(task, ev)
-	case Answer:
-		if task.PauseReason != AnswerWait || task.Attempt == 0 {
-			break
-		}
-		fallthrough
 	case ExecutionStarted:
 		if task.Status == Paused && ev.AllDependenciesDone {
 			if background {
@@ -197,18 +187,15 @@ func eventStates(task Task, kind EventKind) (Status, Status) {
 		return ReadyStatus, Done
 	case AttemptMerged:
 		return Running, Done
-	case Retry, Answer, BudgetGrant:
+	case Retry, BudgetGrant:
 		return Blocked, ReadyStatus
 	default:
 		return "", ""
 	}
 }
 
-func actionBlockReason(kind EventKind, reason string) bool {
-	if kind == BudgetGrant {
-		return strings.HasPrefix(reason, "budget_exhausted: ") || strings.HasPrefix(reason, "line_budget: ")
-	}
-	return strings.HasPrefix(reason, "needs_input: ")
+func actionBlockReason(reason string) bool {
+	return strings.HasPrefix(reason, "budget_exhausted: ") || strings.HasPrefix(reason, "line_budget: ")
 }
 
 func validateReviewPass(task Task, ev Event) error {
@@ -255,10 +242,9 @@ func validateEvent(task Task, ev Event) error {
 		if ev.MaxAttempts < 1 {
 			return &EventError{"invalid_max_attempts"}
 		}
-	case BudgetGrant, Answer:
-		prefix := map[EventKind]string{BudgetGrant: "budget_exhausted: ", Answer: "needs_input: "}[ev.Kind]
-		if !actionBlockReason(ev.Kind, task.BlockedReason) {
-			return fmt.Errorf("%w: %s requires %s blocked", ErrTransitionNotAllowed, ev.Kind, prefix)
+	case BudgetGrant:
+		if !actionBlockReason(task.BlockedReason) {
+			return fmt.Errorf("%w: %s requires %s blocked", ErrTransitionNotAllowed, ev.Kind, "budget_exhausted: ")
 		}
 	}
 	return nil
@@ -298,12 +284,6 @@ func failedAttempt(tr Transition, ev Event) (Transition, error) {
 	}
 	switch ev.Failure {
 	case Interrupted, ProviderUnavailable, ProviderRejected, ConflictUnresolved:
-		return tr, nil
-	case NeedsInput:
-		if strings.TrimSpace(ev.Question) == "" {
-			return Transition{}, &EventError{"missing_question"}
-		}
-		tr.To, tr.Reason = Blocked, "needs_input: "+ev.Question
 		return tr, nil
 	default:
 		return Transition{}, &EventError{"unknown_failure"}

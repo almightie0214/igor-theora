@@ -25,7 +25,6 @@ type attemptRunResult struct {
 	Summary      string              `json:"summary"`
 	Dispositions []agent.Disposition `json:"dispositions"`
 	Adjacent     []agent.Adjacent    `json:"adjacent"`
-	Question     string              `json:"question"`
 	Continue     *mergedNext         `json:"continue"`
 	AfterAbort   *mergedNext         `json:"after_abort"`
 	Synced       *syncedTree         `json:"synced"`
@@ -199,9 +198,6 @@ func applyAttemptResult(a *attemptState, run store.Run, value attemptRunResult) 
 	case "implement":
 		if value.Summary != "" {
 			a.submit = &agent.Submit{Summary: value.Summary, Dispositions: value.Dispositions, Adjacent: value.Adjacent}
-		}
-		if value.Question != "" {
-			a.question = value.Question
 		}
 	}
 	return nil

@@ -113,7 +113,6 @@ func consoleTaskWriteRoutes() []consoleRoute {
 		c.formWrite(w, r, target, c.taskForm)
 	}
 	return []consoleRoute{
-		{path: "/task/answer", method: http.MethodPost, target: true, body: consoleRouteBody{media: "application/x-www-form-urlencoded", fields: []string{"task", "text"}}, serve: serve},
 		{path: "/task/tell", method: http.MethodPost, target: true, body: consoleRouteBody{media: "application/x-www-form-urlencoded", fields: []string{"task", "text"}}, serve: serve},
 		{path: "/task/retry", method: http.MethodPost, target: true, body: consoleRouteBody{media: "application/x-www-form-urlencoded", fields: []string{"task"}}, serve: serve},
 		{path: "/task/grant", method: http.MethodPost, target: true, body: consoleRouteBody{media: "application/x-www-form-urlencoded", fields: []string{"task", "reason"}}, serve: serve},

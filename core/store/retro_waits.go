@@ -3,8 +3,6 @@ package store
 import (
 	"slices"
 	"time"
-
-	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 type retroEpisode struct {
@@ -149,7 +147,7 @@ func waitEpisodes(t *retroTask, h retroHistory, until time.Time) []retroEpisode 
 	var stops []Run
 	for _, r := range t.runs {
 		escalate := r.Stage == "maestro" && h.results[r.ID].Action == "escalate" && !h.parents[r.ID]
-		if !r.FinishedAt.IsZero() && (r.Failure == graph.NeedsInput || escalate) {
+		if !r.FinishedAt.IsZero() && (r.Failure == "needs_input" || escalate) {
 			stops = append(stops, r)
 		}
 	}

@@ -16,7 +16,7 @@ func caseBudgetGrantContinuesAttempt(t *testing.T) {
 	t.Parallel()
 	t.Run("implement", checkImplementGrant)
 	for _, entry := range []string{"ready", "paused"} {
-		t.Run("merge "+entry, func(t *testing.T) { checkStoredMergeGrant(t, entry) })
+		t.Run("answered "+entry, func(t *testing.T) { checkAnsweredGrant(t, entry) })
 	}
 }
 
@@ -129,27 +129,27 @@ func grantBudget(t *testing.T, f *fixture, reason string) *attemptState {
 	return next
 }
 
-func checkStoredMergeGrant(t *testing.T, entry string) {
+func checkAnsweredGrant(t *testing.T, entry string) {
 	t.Parallel()
-	f, a := storedReaderStage(t, "merge", true)
+	f, a := answeredInputStage(t)
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	first := f.provider.count("t1/implementer")
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		checkStoredReaderRequest(t, f, req)
+		checkAnsweredInputRequest(t, f, req)
 		if n > first {
 			// Seed a historical limit failure; current output usage no longer ends a run.
 			return codex.Response{}, &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit"}
 		}
-		return response(codex.Item{Kind: "message", Role: "assistant", Text: "saved merge answer conversation"}), nil
+		return response(codex.Item{Kind: "message", Role: "assistant", Text: "saved answer conversation"}), nil
 	})
 	if err := f.e.startPaused(f.ctx, f.task("t1")); err != nil {
 		t.Fatal(err)
 	}
 	j := f.e.active[taskKey{"g1", "t1"}]
 	if j == nil {
-		t.Fatal("merge answer implementation missing")
+		t.Fatal("answered implementation missing")
 	}
 	awaitAttempt(f, j)
 	if err := f.e.collectCompleted(f.ctx); err != nil {
@@ -158,7 +158,7 @@ func checkStoredMergeGrant(t *testing.T, entry string) {
 	if f.task("t1").Status != graph.Blocked {
 		t.Fatal(f.task("t1"))
 	}
-	const reason = "finish concrete merge follow-up"
+	const reason = "finish concrete follow-up"
 	next := grantBudget(t, f, reason)
 	if entry == "paused" {
 		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
@@ -169,9 +169,9 @@ func checkStoredMergeGrant(t *testing.T, entry string) {
 		}
 	}
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		checkStoredReaderRequest(t, f, req)
+		checkAnsweredInputRequest(t, f, req)
 		text := itemsText(req.Items)
-		if !strings.Contains(text, "Operator: budget granted — "+reason) || !strings.Contains(text, "saved merge answer conversation") {
+		if !strings.Contains(text, "Operator: budget granted — "+reason) || !strings.Contains(text, "saved answer conversation") {
 			t.Errorf("lost grant direction/conversation: %s", text)
 		}
 		return writeSubmit("t1.txt", "grant complete"), nil

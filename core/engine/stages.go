@@ -198,10 +198,7 @@ func (e *Engine) finishImplement(ctx context.Context, a *attemptState, result ag
 		err = &agent.RunError{Failure: string(graph.InternalError), Cause: errors.Join(laneErr, err)}
 	}
 	a.conversation = &result.Conversation
-	if result.Question != nil {
-		a.question = result.Question.Question
-		a.result = result.Question
-	} else if result.Submit != nil {
+	if result.Submit != nil {
 		a.submit, a.result = result.Submit, result.Submit
 	}
 	if err != nil {

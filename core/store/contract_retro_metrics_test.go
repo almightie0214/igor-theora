@@ -375,7 +375,7 @@ func retroWaitEpisode(t *testing.T, tc retroWaitCase) {
 	s := newStore(t)
 	retroTaskRow(t, s, "g", "t", "ready", 1, `["x"]`)
 	if !tc.parent && !tc.noQuestion {
-		retroRunRow(t, s, Run{GoalID: "g", TaskID: "t", Stage: "implement", StartedAt: retroAt(10), FinishedAt: retroAt(20), Status: "failed", Failure: graph.NeedsInput})
+		retroRunRow(t, s, Run{GoalID: "g", TaskID: "t", Stage: "implement", StartedAt: retroAt(10), FinishedAt: retroAt(20), Status: "failed", Failure: graph.Failure("needs_input")})
 	}
 	id, maestroIDs := retroWaitMaestros(t, s, tc.runs, tc.parent || tc.name == "parent run")
 	if tc.note != "" {
@@ -480,7 +480,7 @@ func checkAttemptLedgerSplitsExecutions(t *testing.T) {
 		{"retry", []Run{{Stage: "prepare"}, {Stage: "implement", Round: 2, Status: "failed", Failure: graph.GateFailed, Usage: Usage{Input: 100, Output: 10}}}, 2, "gate_failed", 0},
 		{"interrupted prepare", []Run{{Stage: "prepare", Status: "interrupted", Failure: graph.Interrupted}}, 1, "merged", 0},
 		{"failed prepare", []Run{{Stage: "prepare", Status: "failed", Failure: graph.InternalError}}, 2, "internal_error", 0},
-		{"answer", []Run{{Stage: "prepare"}, {Stage: "implement", Round: 1, Status: "failed", Failure: graph.NeedsInput}}, 1, "merged", 1},
+		{"answer", []Run{{Stage: "prepare"}, {Stage: "implement", Round: 1, Status: "failed", Failure: graph.Failure("needs_input")}}, 1, "merged", 1},
 		{"ordinary", nil, 1, "merged", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -508,7 +508,7 @@ func checkAttemptLedgerSplitsExecutions(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if r.Failure == graph.NeedsInput {
+				if r.Failure == graph.Failure("needs_input") {
 					question = id
 				}
 			}
@@ -800,7 +800,7 @@ func checkExecutionFinished(t *testing.T) {
 			for i, r := range []Run{
 				{Attempt: 1, Stage: "implement", Status: "failed", Failure: graph.GateFailed},
 				{Attempt: 2, Stage: "prepare"},
-				{Attempt: 2, Stage: "implement", Status: "failed", Failure: graph.NeedsInput},
+				{Attempt: 2, Stage: "implement", Status: "failed", Failure: graph.Failure("needs_input")},
 				{Attempt: 2, Stage: "prepare"},
 				{Attempt: 2, Stage: "review", Status: "failed", Failure: graph.ReviewRejected},
 				{Attempt: 2, Stage: "implement", Round: 2, Status: "running"},
@@ -820,7 +820,7 @@ func checkExecutionFinished(t *testing.T) {
 	if _, err := s.db.Exec("UPDATE tasks SET attempt=1"); err != nil {
 		t.Fatal(err)
 	}
-	ledgerRun(t, s, Run{GoalID: "g", TaskID: "work", Attempt: 1, Stage: "implement", Status: "failed", Failure: graph.NeedsInput})
+	ledgerRun(t, s, Run{GoalID: "g", TaskID: "work", Attempt: 1, Stage: "implement", Status: "failed", Failure: graph.Failure("needs_input")})
 	rows := ledgerRead(t, s, ledgerAt(0), ledgerAt(600))
 	if len(rows) != 1 || !rows[0].Finished || rows[0].Questions != 1 || rows[0].Outcome != "needs_input" {
 		t.Fatalf("blocked: %+v", rows)

@@ -127,7 +127,7 @@ func checkBlockedInputRun(t *testing.T, mode string) {
 	})
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if stored {
-			checkStoredReaderRequest(t, f, req)
+			checkAnsweredInputRequest(t, f, req)
 		}
 		var got []string
 		for _, item := range req.Items {
@@ -137,7 +137,7 @@ func checkBlockedInputRun(t *testing.T, mode string) {
 					t.Error("input is not a user message")
 				}
 				if strings.Contains(item.Text, "(human_answer)") {
-					body = storedReaderAnswer(t, body)
+					body = answeredInputBody(t, body)
 				}
 				got = append(got, body)
 			}

@@ -301,9 +301,9 @@ func statusMaestroDestinations(t *testing.T) {
 	testHome(t)
 	for _, to := range []string{"designer", "human", ""} {
 		t.Run("to="+to, func(t *testing.T) {
-			_, s := projectStore(t)
+			dir, s := projectStore(t)
 			ref := seedTask(t, s)
-			consoleNeedsInput(t, s, ref, "Which?", 1)
+			consoleNeedsInput(t, s, dir, ref, "Which?", 1)
 			result := `{"action":"escalate","reason":"Choose"}`
 			if to != "" {
 				result = `{"action":"escalate","reason":"Choose","to":"` + to + `"}`
@@ -318,7 +318,7 @@ func caseHistoricalMaestro(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
-	consoleNeedsInput(t, s, ref, "Which?", 1)
+	consoleNeedsInput(t, s, dir, ref, "Which?", 1)
 	for _, result := range []string{`{"action":"reply","text":"설계대로 경로 추가\n근거 §2"}`, `{"action":"escalate","to":"human","reason":"환경 선택"}`} {
 		origin := noticeDesignerEscalate(t, s)
 		id := startNoticeConsult(t, s, origin)

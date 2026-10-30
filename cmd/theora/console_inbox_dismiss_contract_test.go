@@ -234,12 +234,10 @@ func consoleDismissNewStop(t *testing.T) {
 	dir, s, ref, h, row := newConsoleDismiss(t)
 	key := row["key"].(string)
 	dismissConsoleKeys(t, h, key)
-	if err := s.Answer(context.Background(), ref, "use text", "human"); err != nil {
+	if err := s.Retry(context.Background(), ref, "human"); err != nil {
 		t.Fatal(err)
 	}
-	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	consoleFailRun(t, s, "t", "implement", 2, graph.NeedsInput)
-	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Which?", MaxAttempts: 1})
+	consoleNeedsInput(t, s, dir, ref, "Which?", 2)
 	finishConsoleMaestro(t, s, "t", `{"action":"escalate","to":"human","reason":"Human choice"}`)
 	finishConsoleMaestro(t, s, "t", `{"action":"reply","text":"Waiting for human"}`)
 	rows := consoleInboxOf(t, s, dir)
@@ -331,7 +329,7 @@ func dismissConsoleKeys(t *testing.T, h http.Handler, keys ...string) {
 func newConsoleDismiss(t *testing.T) (string, *store.Store, graph.TaskRef, http.Handler, consoleRow) {
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
-	consoleNeedsInput(t, s, ref, "Which?", 1)
+	consoleNeedsInput(t, s, dir, ref, "Which?", 1)
 	finishConsoleMaestro(t, s, "t", `{"action":"escalate","to":"human","reason":"Human choice"}`)
 	finishConsoleMaestro(t, s, "t", `{"action":"reply","text":"Waiting for human"}`)
 	rows := consoleInboxOf(t, s, dir)

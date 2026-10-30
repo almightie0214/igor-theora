@@ -143,15 +143,13 @@ func (e *Engine) startPaused(ctx context.Context, task graph.Task) error {
 	if e.pendingSwitch() && !implementEntry(prior) {
 		return nil
 	}
-	kind := graph.ExecutionStarted
 	if task.PauseReason == graph.AnswerWait {
 		input, err := e.deps.Store.AnswerWaitInput(ctx, ref(task))
 		if err != nil || input == 0 {
 			return err
 		}
-		kind = graph.Answer
 	}
-	if err := e.transition(ctx, task, graph.Event{Kind: kind, AllDependenciesDone: true}); err != nil {
+	if err := e.transition(ctx, task, graph.Event{Kind: graph.ExecutionStarted, AllDependenciesDone: true}); err != nil {
 		if errors.Is(err, graph.ErrTransitionNotAllowed) {
 			return nil
 		}

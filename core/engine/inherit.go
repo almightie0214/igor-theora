@@ -492,7 +492,7 @@ func sourceFailure(runs []store.Run, attempt int) (graph.Failure, string) {
 		if run.Attempt != attempt || run.Stage == "maestro" || run.Failure == "" {
 			continue
 		}
-		if run.Failure == graph.Interrupted || run.Failure == graph.ProviderUnavailable || run.Failure == graph.ProviderRejected || run.Failure == graph.NeedsInput {
+		if run.Failure == graph.Interrupted || run.Failure == graph.ProviderUnavailable || run.Failure == graph.ProviderRejected {
 			continue
 		}
 		kind = run.Failure

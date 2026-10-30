@@ -38,7 +38,7 @@ type attemptState struct {
 	submit                                    *agent.Submit
 	findings                                  []agent.Finding
 	reviewDispositions                        []agent.Disposition
-	feedback, gateOutput, question            string
+	feedback, gateOutput                      string
 	runID                                     int64
 	stage                                     string
 	gateReport                                gate.Report
@@ -512,7 +512,7 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 	}
 	patch := ""
 	var err error
-	if !a.gitChanged && !event.LimitReached && kind != graph.LineBudgetExceeded && kind != graph.Interrupted && kind != graph.ProviderUnavailable && kind != graph.ProviderRejected && kind != graph.NeedsInput {
+	if !a.gitChanged && !event.LimitReached && kind != graph.LineBudgetExceeded && kind != graph.Interrupted && kind != graph.ProviderUnavailable && kind != graph.ProviderRejected {
 		if abortErr := e.abortConflict(ctx, a); abortErr != nil {
 			return outcome{err: abortErr}
 		}

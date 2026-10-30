@@ -152,7 +152,6 @@ func TestAnswerContinuation(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"AnswerContinuesAttempt", caseAnswerContinuesAttempt},
-		{"StoredMergeAnswer", caseStoredMergeAnswer},
 		{"AnswerFallbackInheritsTree", caseAnswerFallbackInheritsTree},
 		{"AnswerCache", caseAnswerCache},
 	})
@@ -248,7 +247,7 @@ func TestLocalMain(t *testing.T) {
 func TestMaestro(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
-		{"MaestroAnswersQuestion", caseMaestroAnswersQuestion},
+		{"MaestroRetriesFailure", caseMaestroRetriesFailure},
 		{"MaestroUpdatesGoalPatch", caseMaestroUpdatesGoalPatch},
 		{"MaestroRetryCap", caseMaestroRetryCap},
 		{"MaestroHandsToHuman", caseMaestroHandsToHuman},

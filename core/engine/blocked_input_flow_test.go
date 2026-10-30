@@ -95,6 +95,8 @@ func checkBlockedInputOrdinary(t *testing.T) {
 				}
 			case "needs_input":
 				blockForMaestro(f, "t1")
+				taskInputSQL(t, f, `UPDATE tasks SET blocked_reason='needs_input: Historical question' WHERE goal_id='g1' AND id='t1'`)
+				taskInputSQL(t, f, `UPDATE runs SET failure='needs_input' WHERE goal_id='g1' AND task_id='t1'`)
 			case "closed":
 				f.transition("t1", graph.Event{Kind: graph.Close, Reason: "Finished"})
 			}

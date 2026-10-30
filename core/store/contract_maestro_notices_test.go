@@ -29,9 +29,6 @@ func checkMaestroNoticesIncludeAnsweredQuestion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Answer(ctx, ref, "Proceed\nDetails", "maestro"); err != nil {
-		t.Fatal(err)
-	}
 	if err := s.FinishRun(ctx, id, "succeeded", "", `{"action":"answer","text":"Proceed\nDetails"}`, Usage{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}

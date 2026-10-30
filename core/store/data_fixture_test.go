@@ -34,8 +34,10 @@ func checkActionNote(t *testing.T, s *Store, runID int64, key string, want map[s
 func askedTask(t *testing.T, s *Store) (graph.TaskRef, int64) {
 	ref := seedUpdateGoal(t, s)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	id := actionRun(t, s, ref, "implement", graph.NeedsInput)
-	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Choose?", MaxAttempts: 1})
+	id := actionRun(t, s, ref, "implement", graph.Failure("needs_input"))
+	if _, err := s.db.Exec("UPDATE tasks SET status='blocked',blocked_reason='needs_input: Choose?' WHERE goal_id=? AND id=?", ref.GoalID, ref.ID); err != nil {
+		t.Fatal(err)
+	}
 	return ref, id
 }
 
@@ -49,6 +51,12 @@ func actionRun(t *testing.T, s *Store, ref graph.TaskRef, stage string, failure 
 	status := "succeeded"
 	if failure != "" {
 		status = "failed"
+	}
+	if failure == "needs_input" {
+		if _, err := s.db.Exec("UPDATE runs SET status='failed',failure='needs_input',result='{}',finished_at=? WHERE id=?", timestamp(at), id); err != nil {
+			t.Fatal(err)
+		}
+		return id
 	}
 	if err := s.FinishRun(ctx, id, status, failure, `{}`, Usage{}, at); err != nil {
 		t.Fatal(err)

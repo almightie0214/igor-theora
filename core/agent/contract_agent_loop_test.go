@@ -96,40 +96,35 @@ func checkDelegateCalls(t *testing.T) {
 }
 
 func checkJoinNotices(t *testing.T) {
-	for _, terminal := range []codex.Item{roleEnd("implementer"), call("ask_user", `{"question":"decide"}`)} {
-		t.Run(terminal.Name, func(t *testing.T) {
-			s, p := testSpec(t, response(terminal, call("write_file", `{"path":"ignored","content":"bad"}`)), response(terminal))
-			joins, checks := 0, 0
-			notice := "## lane 1 run 12\nsubmitted\nlane summary"
-			s.Join = func(context.Context) (string, error) {
-				joins++
-				if joins == 1 {
-					return notice, nil
-				}
-				return "", nil
-			}
-			s.CheckSubmit = func() error {
-				checks++
-				if joins != 2 {
-					t.Fatal("submit checked before joining")
-				}
-				return nil
-			}
-			r, err := Run(t.Context(), s)
-			if terminal.Name == "ask_user" {
-				assertFailure(t, err, "needs_input")
-			} else if err != nil || checks != 1 {
-				t.Fatalf("checks=%d err=%v", checks, err)
-			}
-			if r.Kind != terminal.Name || joins != 2 || len(p.requests) != 2 {
-				t.Fatalf("result=%s joins=%d requests=%d", r.Kind, joins, len(p.requests))
-			}
-			loopEqual(t, skillOutput(t, p.requests[1].Items, terminal.Name), notice)
-			assertAnsweredCalls(t, p.requests[1].Items)
-			if _, err := os.Stat(filepath.Join(s.Worktree, "ignored")); !os.IsNotExist(err) {
-				t.Fatalf("trailing call executed: %v", err)
-			}
-		})
+	terminal := roleEnd("implementer")
+	s, p := testSpec(t, response(terminal, call("write_file", `{"path":"ignored","content":"bad"}`)), response(terminal))
+	joins, checks := 0, 0
+	notice := "## lane 1 run 12\nsubmitted\nlane summary"
+	s.Join = func(context.Context) (string, error) {
+		joins++
+		if joins == 1 {
+			return notice, nil
+		}
+		return "", nil
+	}
+	s.CheckSubmit = func() error {
+		checks++
+		if joins != 2 {
+			return errors.New("submit checked before joining")
+		}
+		return nil
+	}
+	r, err := Run(t.Context(), s)
+	if err != nil || checks != 1 {
+		t.Fatalf("checks=%d err=%v", checks, err)
+	}
+	if r.Kind != terminal.Name || joins != 2 || len(p.requests) != 2 {
+		t.Fatalf("result=%s joins=%d requests=%d", r.Kind, joins, len(p.requests))
+	}
+	loopEqual(t, skillOutput(t, p.requests[1].Items, terminal.Name), notice)
+	assertAnsweredCalls(t, p.requests[1].Items)
+	if _, err := os.Stat(filepath.Join(s.Worktree, "ignored")); !os.IsNotExist(err) {
+		t.Fatalf("trailing call executed: %v", err)
 	}
 }
 
@@ -596,7 +591,7 @@ type toolRefreshTrial struct {
 }
 
 func checkToolRefresh(t *testing.T) {
-	for _, mode := range []string{"cost cap", "rewrite cap", "empty usage cap", "delegate", "submit join", "ask_user join", "error", "failed", "skipped", "tool error", "inflight", "parent cancel", "ttl codex", "changed account", "empty ttl claude", "designer", "kept six minutes", "expired refresh", "empty next ttl", "one hour ttl", "model_request sink", "model_response sink", "note sink"} {
+	for _, mode := range []string{"cost cap", "rewrite cap", "empty usage cap", "delegate", "submit join", "error", "failed", "skipped", "tool error", "inflight", "parent cancel", "ttl codex", "changed account", "empty ttl claude", "designer", "kept six minutes", "expired refresh", "empty next ttl", "one hour ttl", "model_request sink", "model_response sink", "note sink"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := loopContext(t)
 			ctx, stop := context.WithCancel(ctx)
@@ -688,8 +683,6 @@ func (x *toolRefreshTrial) mainResponse() codex.Response {
 			r = response(call("run", `{"argv":["go","test"]}`))
 		case "submit join":
 			r = response(roleEnd("implementer"))
-		case "ask_user join":
-			r = response(call("ask_user", `{"question":"decide"}`))
 		}
 	} else if x.main == 3 {
 		r = response(roleEnd("implementer"))

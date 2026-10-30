@@ -194,7 +194,7 @@ func (e *Engine) checkGateLines(ctx context.Context, a *attemptState, path strin
 
 func (e *Engine) failureEvent(a *attemptState, cause error) graph.Event {
 	kind := failure(cause)
-	event := graph.Event{Kind: graph.AttemptFailed, Failure: kind, MaxAttempts: e.settings().Limits.MaxAttempts, Question: a.question}
+	event := graph.Event{Kind: graph.AttemptFailed, Failure: kind, MaxAttempts: e.settings().Limits.MaxAttempts}
 	event.LimitReached = a.stage == "implement" && implementRole(a.task.GoalID) == "implementer" && kind == graph.BudgetExhausted && budgetCause(cause) == "limit"
 	if event.LimitReached {
 		event.Reason = cause.Error()

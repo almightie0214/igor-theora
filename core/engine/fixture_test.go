@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -290,13 +291,15 @@ func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue
 
 func approvedFixture(t *testing.T) *fixture {
 	f := newFixture(t, oneTask(), nil)
+	f.deps.Limits.MaxAttempts = 1
+	f.e = New(f.deps)
 	t.Cleanup(func() {
 		if err := f.e.stop(context.Background()); err != nil {
 			t.Error(err)
 		}
 	})
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
-		return response(toolCall("ask_user", map[string]any{"question": "Run a host command?"})), nil
+		return codex.Response{}, errors.New("host command failed")
 	})
 	return f
 }

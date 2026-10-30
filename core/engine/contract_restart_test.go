@@ -237,7 +237,7 @@ func checkRestartWaitError(t *testing.T) {
 
 func caseRestartContinuesImplement(t *testing.T) {
 	t.Parallel()
-	t.Run("raw round2 answer after request", checkRestartRawImplementAnswer)
+	t.Run("round2 input after request", checkRestartImplementInput)
 	f := newFixture(t, oneTask(), nil)
 	f.e = New(f.deps)
 	blocked, continued := make(chan struct{}), make(chan codex.Request, 1)
@@ -291,10 +291,10 @@ func caseRestartContinuesImplement(t *testing.T) {
 	checkStopped(f, stopped)
 }
 
-func checkRestartRawImplementAnswer(t *testing.T) {
+func checkRestartImplementInput(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	requests := make(chan codex.Request, 3)
+	requests := make(chan codex.Request, 4)
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return rejectReview(), nil
@@ -305,9 +305,7 @@ func checkRestartRawImplementAnswer(t *testing.T) {
 		switch n {
 		case 0:
 			return writeSubmit("t1.txt", "before answer\n"), nil
-		case 1:
-			return response(toolCall("ask_user", map[string]string{"question": "Round two choice?"})), nil
-		case 2, 3:
+		case 1, 2, 3:
 			requests <- req
 			<-ctx.Done()
 			return codex.Response{}, ctx.Err()
@@ -316,32 +314,33 @@ func checkRestartRawImplementAnswer(t *testing.T) {
 			return response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "answered\n"}), toolCall("submit", map[string]any{"summary": "Apply answer", "tests_run": []string{"fixture"}, "dispositions": []map[string]any{{"finding": 1, "action": "rejected", "reason": "Checked the requested behavior"}}})), nil
 		}
 	})
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+	f.tick()
+	awaitSignal(t, f.waitCtx, requests)
+	f.cancel()
 	f.waitJobs()
 	source := runsAt(f.runs("t1"), "implement")[1]
-	if source.Round != 2 || source.Failure != graph.NeedsInput {
-		t.Fatal("fixture did not produce the raw round-two question", source)
+	if source.Round != 2 || source.Failure != graph.Interrupted {
+		t.Fatal("fixture did not interrupt the round-two request", source)
 	}
-	if err := f.db.Answer(f.ctx, ref(f.task("t1")), "Keep the second-round behavior", "human"); err != nil {
+	if err := f.db.Tell(f.waitCtx, ref(f.task("t1")), "Keep the second-round behavior", "human"); err != nil {
 		t.Fatal(err)
 	}
-	if task := f.task("t1"); task.Status != graph.ReadyStatus || task.Attempt != source.Attempt {
-		t.Fatal("answer did not commit Ready", task)
-	}
-	before, err := f.db.Events(f.ctx, source.ID)
+	before, err := f.db.Events(f.waitCtx, source.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
+		reopenRawAnswerFixture(t, f, source.Worktree)
 		f.tick()
 		req := awaitSignal(t, f.waitCtx, requests)
-		checkRawAnswerRequest(t, req, "Round two choice?", "Keep the second-round behavior")
+		checkRawAnswerRequest(t, req, "Check behavior", "Keep the second-round behavior")
 		checkRawAnswerSavedRequest(t, f, source, req)
-		reopenRawAnswerFixture(t, f, source.Worktree)
+		f.cancel()
+		f.waitJobs()
 	}
+	reopenRawAnswerFixture(t, f, source.Worktree)
 	f.done()
-	checkRawAnswerRequest(t, awaitSignal(t, f.waitCtx, requests), "Round two choice?", "Keep the second-round behavior")
-	checkRawAnswerSource(t, f, source.ID, "Round two choice?", "Keep the second-round behavior")
+	checkRawAnswerRequest(t, awaitSignal(t, f.waitCtx, requests), "Check behavior", "Keep the second-round behavior")
 	checkRawAnswerRestartDone(t, f, source, before)
 }
 

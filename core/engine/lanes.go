@@ -121,7 +121,7 @@ func (e *Engine) delegate(ctx context.Context, a *attemptState, lanes []agent.La
 		go e.runLane(ctx, state, specs[i])
 		fmt.Fprintf(&b, "## lane %d (%s) run %d\n", state.index, strings.Join(state.paths, ", "), state.runID)
 	}
-	b.WriteString("결과는 submit·ask_user 때 합류 안내로 온다. 그때까지 lane paths에는 쓸 수 없다.\n")
+	b.WriteString("결과는 submit 때 합류 안내로 온다. 그때까지 lane paths에는 쓸 수 없다.\n")
 	return b.String(), nil
 }
 

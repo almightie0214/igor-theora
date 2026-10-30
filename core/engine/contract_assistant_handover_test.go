@@ -30,8 +30,8 @@ func assistantTurnHandover(t *testing.T) {
 
 func newAssistantHandover(t *testing.T) (*fixture, store.DesignTurn, string) {
 	f, _ := newAssistantFixture(t, graph.Task{ID: "t1", Touches: []string{"one"}})
-	inboxBlockNeeds(f, "t1", "which?")
-	inboxFailRun(f, "t1", "implement", graph.NeedsInput)
+	inboxBlockFailure(f, "t1")
+	inboxFailRun(f, "t1", "implement", graph.InternalError)
 	run := inboxMaestro(f, "t1", `{"action":"escalate","reason":"person"}`)
 	key := fmt.Sprintf("handover:g1/t1:%d", run)
 	chat, err := f.db.AddHandoverChat(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, run, key, "T-1 넘김 분석\n처리하고 짧게 보고한다", store.DesignAttachment{Name: "handover.md", Mime: "text/plain", Data: []byte("cause")}, `{"provider":"codex","model":"designer","context_tokens":166667}`, "sandbox", nil, f.clock.Now())
