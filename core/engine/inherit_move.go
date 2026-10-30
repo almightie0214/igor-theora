@@ -168,7 +168,7 @@ func (e *Engine) completeMove(ctx context.Context, a *attemptState, repo Git, ru
 	if err := e.writeMoveDone(ctx, a, note.JournalRun, "inherited"); err != nil {
 		return false, err
 	}
-	return e.finishAdopt(ctx, a, repo, runs, note.From, headNote)
+	return e.finishAdopt(ctx, a, repo, note.From, headNote)
 }
 
 func (e *Engine) finishMoveSteps(ctx context.Context, a *attemptState, repo Git, note moveNote) (*headSyncNote, error) {

@@ -24,6 +24,12 @@ func TestTaskReopen(t *testing.T) {
 		})
 	}
 	t.Run("stale failure judgment", checkReopenJudgment)
+	t.Run("fresh conversation with carried tree", checkReopenTalkScope)
+	t.Run("old model plan", checkReopenModelPlan)
+	t.Run("model basis", checkReopenModelBasis)
+	t.Run("cache scope", checkReopenCacheScope)
+	t.Run("round scope", checkReopenRoundScope)
+	t.Run("submit scope", checkReopenSubmitScope)
 }
 
 func checkReopenAdmission(t *testing.T, pending bool) {
