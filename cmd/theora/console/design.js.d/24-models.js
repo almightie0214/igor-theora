@@ -1,7 +1,8 @@
  function resizeText() {changeReading(()=>{
-  const input=$('design-text');if(!input)return;
+  const input=$('design-text');if(!input||!currentEditor(editor))return;
   input.closest('.design-compose-row').toggleAttribute('data-writing',input.value!=='');
-  paintSend();input.style.height='auto';input.style.height=input.scrollHeight+'px';
+  syncPCEntry();paintSend();const surface=activeEntry();
+  const scroll=surface.scrollTop;surface.style.height='auto';surface.style.height=surface.scrollHeight+'px';surface.scrollTop=scroll;
  });}
  function currentModel() {
   const first=settings?.roles.reviewer?.[0];
@@ -67,6 +68,7 @@
   }
  }
  function syncModelMode() {
+  resizeText();
   const menu=$('design-model-menu'),side=$('design-model-side');if(!menu||!side||!currentEditor(editor))return;
   const pc=modelPC(),opened=menu.matches(':popover-open');
   if(menu===modelModeMenu&&pc===modelSideMode&&side.hasAttribute('popover')===pc&&(!opened||menu.matches('[data-docked]')===!!modelTouch()))return;

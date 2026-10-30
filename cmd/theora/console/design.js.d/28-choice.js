@@ -152,7 +152,7 @@
    if(result.status!==200&&result.status!==409){state.error=result.error;return;}
    if(chatID!==state.chat||chatSource!==state.project||!currentChat())return;
    await reload();
-   if(result.status===200&&chatID===state.chat&&chatSource===state.project&&currentChat()&&!data?.chat.pending_choice)$('design-text')?.focus({preventScroll:true});
+   if(result.status===200&&chatID===state.chat&&chatSource===state.project&&currentChat()&&!data?.chat.pending_choice)focusEntry();
   }catch(error){if(!error.cancelled)state.error=error.message;}
   finally{state.closing=false;if(choiceState===state)mountChoice(document);}
  }
