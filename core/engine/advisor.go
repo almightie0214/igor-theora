@@ -192,7 +192,12 @@ func (q *advisorQueue) run(ctx context.Context, job *advisorJob, spec agent.Spec
 func (e *Engine) finishAdvisor(parent context.Context, task graph.TaskRef, id int64, request agent.AdviceRequest, result agent.Result, cause error) (question, chat int64, err error) {
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, e.closeAdvisorError(parent, id, request.ID, result, err))
+			endErr := e.closeAdvisorError(parent, id, request.ID, result, err)
+			if endErr == nil && parent.Err() != nil && !errors.Is(err, store.ErrTaskInputStopped) && choiceInterrupted(parent, err) {
+				err = nil
+				return
+			}
+			err = errors.Join(err, endErr)
 		}
 	}()
 	cause = advisorCause(parent, request, result, cause)
