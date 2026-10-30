@@ -132,6 +132,7 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 	t.Run("review_cap", func(t *testing.T) {
 		t.Parallel()
 		f, _ := newConflictFixture(t)
+		prepareAttemptChoices(t, f)
 		original := f.provider.scripts["t1/reviewer"]
 		f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 			if n == 0 {
@@ -194,6 +195,7 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 
 func seedConflictExhausted(t *testing.T) *fixture {
 	f, _ := newConflictFixture(t)
+	prepareAttemptChoices(t, f)
 	a := seedConflictBoundary(t, f)
 	first := a.conflictTree.Next
 	seedConflictStop(t, f, a, "after_request")
@@ -312,6 +314,17 @@ func conflictRecord(t *testing.T, f *fixture) (store.Run, *mergedNext) {
 	}
 	t.Fatal("missing conflict continue")
 	return store.Run{}, nil
+}
+
+func makeSyncConflict(t *testing.T, f *fixture, path, file, target string) []byte {
+	if files, err := f.git.MergeHead(f.ctx, path, target); err != nil || len(files) == 0 {
+		t.Fatal("expected conflict", files, err)
+	}
+	before, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return before
 }
 
 func seedConflictBoundary(t *testing.T, f *fixture) *attemptState {

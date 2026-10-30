@@ -158,7 +158,11 @@ func checkAdvisorRedirectFlow(t *testing.T) {
 		if n == 0 {
 			return response(flowDecision("원래 방향")), nil
 		}
-		if !strings.Contains(requestText(req), "지시를 거절하는 근거") && strings.Contains(requestText(req), "# Task input") {
+		declined := false
+		for _, item := range req.Items {
+			declined = declined || strings.Contains(item.Arguments, "지시를 거절하는 근거")
+		}
+		if !declined && strings.Contains(requestText(req), "# Task input") {
 			requireText(t, requestText(req), "redirect", "소유 writer에서 처리한다")
 			if strings.Count(requestText(req), "# Task input ") != 1 {
 				t.Error("redirect was duplicated or mixed with unrelated inputs")

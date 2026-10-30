@@ -69,7 +69,7 @@ Open은 Task 입력 비트 `task_inputs_active`가 없으면 기본 0으로 준�
 
 자동 입력 활성화 소스의 게시에는 조회 수리와 별도인 검증 경계를 둔다. 수리 후보의 활성 임시 DB·scripted provider·HTTP 회귀, gate·독립 리뷰·전체 통합 검토와 main 착륙을 먼저 마친다. 활성화 코드를 복원하기 전에 검증할 source/candidate revision을 고정하고, 일관된 실제 DB의 임시 사본에서 비트 1의 질문 조회·입력 저장/전달·답 대기·대화 reset·검토자 답 연결·별도 연결 event 기록·재시작을 검증한다. 네 API(projects/snapshot/project-board/usage)의 기존 15초 요청 경계 내 JSON 응답과 무관 이력 증가 전후의 결과·production 질의 계획·수행 시간을 함께 남긴다. OFF 경로의 응답이나 작은 fixture 통과로 이 검증을 대신하지 않는다. SQL·trigger·소비 경로·schema가 바뀌면 최종 후보로 사본 검증을 다시 한다. 이 경계는 새 설정이나 준비 비트를 만들지 않고 코드 복원 전의 검증 순서로 지킨다.
 
-실패 판단 준비 판본은 `run_control.attempt_choices_active`를 기본 0으로 설치하되 초기화에서 켜지 않는다. 0은 기존 실패 정책, 저장된 1은 새 실패의 생산과 모든 선택 소비를 지원한다. 기존 요청은 비트와 무관하게 reset/restart/admission의 일반 stage보다 먼저 읽고 source·결정 파일·한 번 적용·고정 사람 기한을 유지한다. 실패 판단은 기존 attempt job의 슬롯·touches와 실행 context 아래서 자식을 취소·합류하며 실패 기록용 문맥이나 reset 잠금 안에서 모델을 기다리지 않는다. Open·냉기동·정지·재개방이 1을 0으로 돌리지 않는다.
+Open은 `run_control.attempt_choices_active`를 기본 0으로 설치한다. 엔진 초기화는 의존성·upstream·Task 입력 준비 뒤 `ActivateAttemptChoices`로 0→1을 원자 확정하고 나서 실행 중 Task를 복원한다. 이미 1이면 다시 쓰지 않고, 오류면 reset 완료를 표시하거나 Task·채팅 admission을 진행하지 않는다. 활성화는 선택을 켜지 않는다. 직전 지원 판독기는 0의 기존 실패 정책과 저장된 1의 새 실패 생산·모든 선택 소비를 모두 지원하므로 빠른 실패 복귀 뒤 신규 실패도 같은 정책을 유지한다. 기존 요청은 비트와 무관하게 reset/restart/admission의 일반 stage보다 먼저 읽고 source·결정 파일·한 번 적용·고정 사람 기한을 유지한다. 실패 판단은 기존 attempt job의 슬롯·touches와 실행 context 아래서 자식을 취소·합류하며 실패 기록용 문맥이나 reset 잠금 안에서 모델을 기다리지 않는다. Open·냉기동·정지·재개방이 1을 0으로 돌리지 않는다.
 
 ### 15.3 사건과 wake
 

@@ -32,7 +32,7 @@ func checkAttemptReturnCold(t *testing.T) {
 
 func checkAttemptReturnLater(t *testing.T) {
 	f := flowFixture(t)
-	scopeSQL(t, f, "UPDATE run_control SET attempt_choices_active=1 WHERE id=1")
+	designOK(t, f.e.Reset(f.ctx))
 	f.e.deps.Limits.MaxAttempts = 1
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -49,7 +49,11 @@ func checkAttemptReturnLater(t *testing.T) {
 		if out.err != nil || !out.choice || f.task("t1").Attempt != attempt+1 {
 			t.Fatal(out, f.task("t1"))
 		}
-		returnReader(t, f)
+		if attempt == 1 {
+			activationReader(t, f)
+		} else {
+			returnReader(t, f)
+		}
 	}
 	cycles, err := f.db.ModelCycles(f.ctx)
 	designOK(t, err)

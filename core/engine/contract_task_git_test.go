@@ -128,6 +128,7 @@ func changeTaskGit(t *testing.T, f *fixture, path, kind string) string {
 
 func checkTaskGitChange(t *testing.T, kind string, lane bool) {
 	f := newFixture(t, oneTask(), nil)
+	prepareAttemptChoices(t, f)
 	f.e.deps.Limits.MaxAttempts = 1
 	path, branch := f.e.taskTree(graph.Task{GoalID: "g1", ID: "t1"}, 1)
 	var changed string
@@ -206,6 +207,7 @@ func assertTaskGitChangedNote(t *testing.T, f *fixture) {
 
 func checkTaskGitRejectedAgain(t *testing.T, kind string) {
 	f := newFixture(t, oneTask(), nil)
+	prepareAttemptChoices(t, f)
 	// Keep unrelated background worktree cleanup outside the task-state observation.
 	f.provider.set("t1/maestro", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		<-ctx.Done()
@@ -253,6 +255,7 @@ func checkTaskGitRejectedAgain(t *testing.T, kind string) {
 
 func checkTaskGitRecordFailure(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
+	prepareAttemptChoices(t, f)
 	f.e.deps.Limits.MaxAttempts = 1
 	scopeSQL(t, f, `CREATE TRIGGER deny_task_git_note BEFORE INSERT ON events WHEN NEW.kind='note' AND NEW.payload LIKE '%task_git_state%' BEGIN SELECT RAISE(FAIL,'task state denied'); END`)
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked || f.task("t1").Status == graph.Done })
@@ -694,17 +697,6 @@ func checkMoveSyncConflictRestart(t *testing.T, valid bool) {
 	}
 }
 
-func makeSyncConflict(t *testing.T, f *fixture, path, file, target string) []byte {
-	if files, err := f.git.MergeHead(f.ctx, path, target); err != nil || len(files) == 0 {
-		t.Fatal("expected conflict", files, err)
-	}
-	before, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return before
-}
-
 func checkRejectedSync(t *testing.T, f *fixture, path, file string, before []byte, head string) {
 	after, err := os.ReadFile(file)
 	if err != nil || string(after) != string(before) || !f.git.PendingMerge(f.ctx, path) || f.treeHead(path) != head {
@@ -747,6 +739,7 @@ func checkTaskGitConflict(t *testing.T) {
 
 func checkTaskGitReadFailure(t *testing.T, after bool) {
 	f := newFixture(t, oneTask(), nil)
+	prepareAttemptChoices(t, f)
 	f.e.deps.Limits.MaxAttempts = 1
 	g := &taskStateFailureGit{Git: f.git}
 	g.fail.Store(!after)
@@ -875,6 +868,7 @@ func checkTaskGitInterrupted(t *testing.T) {
 
 func checkTaskMissingTree(t *testing.T, owner bool) {
 	f := newFixture(t, oneTask(), nil)
+	prepareAttemptChoices(t, f)
 	f.e.deps.Limits.MaxAttempts = 1
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(gateArgs("fail"))
@@ -902,6 +896,7 @@ func checkTaskMissingTree(t *testing.T, owner bool) {
 
 func checkTaskGitNextAttempt(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
+	prepareAttemptChoices(t, f)
 	f.e.deps.Limits.MaxAttempts = 2
 	path, _ := f.e.taskTree(graph.Task{GoalID: "g1", ID: "t1"}, 1)
 	var changed string

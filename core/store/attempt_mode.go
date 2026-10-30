@@ -26,6 +26,30 @@ func ensureAttemptMode(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
+func (s *Store) ActivateAttemptChoices(ctx context.Context) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin attempt choices activation: %w", err)
+	}
+	defer rollback(tx, &err)
+	var value int
+	var kind string
+	if err := tx.QueryRowContext(ctx, `SELECT attempt_choices_active,typeof(attempt_choices_active) FROM run_control WHERE id=1`).Scan(&value, &kind); err != nil {
+		return fmt.Errorf("read attempt choices activation: %w", err)
+	}
+	if kind != "integer" || (value != 0 && value != 1) {
+		return fmt.Errorf("invalid attempt choices activation")
+	}
+	if value == 1 {
+		return nil
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE run_control SET attempt_choices_active=1 WHERE id=1`)
+	if err := affected(result, err, "activate attempt choices"); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // AttemptChoicesActive never installs or activates the failure policy.
 func (s *Store) AttemptChoicesActive(ctx context.Context) (bool, error) {
 	var value int

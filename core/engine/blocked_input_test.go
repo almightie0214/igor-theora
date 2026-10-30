@@ -31,6 +31,7 @@ func TestBlockedInput(t *testing.T) {
 
 func blockedFixture(t *testing.T, budget bool) (*fixture, int64) {
 	f := newFixture(t, oneTask(), nil)
+	prepareAttemptChoices(t, f)
 	taskInputSQL(t, f, "UPDATE run_control SET task_inputs_active=1")
 	if budget {
 		_, a := seedRestartAttempt(t, f)
