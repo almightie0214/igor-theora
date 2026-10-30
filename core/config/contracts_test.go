@@ -32,6 +32,8 @@ func TestConfigParsing(t *testing.T) {
 		{"SaveJudgeChanged", checkJudgeSaveChanged},
 		{"SaveJudgeKeyCase", checkJudgeKeyCase},
 		{"SaveJudgeRejected", checkJudgeSaveRejected},
+		{"SaveJudgeCap", checkJudgeCapSave},
+		{"SaveJudgeCapRejected", checkJudgeCapRejected},
 		{"CacheDefault", checkConfigCacheDefault},
 		{"CacheChatMinutes", checkConfigCacheChatMinutes},
 		{"SharedSettings", checkConfigSharedSettings},
@@ -281,10 +283,11 @@ func TestConfigWrites(t *testing.T) {
 		{"SaveRoleInvalidLeavesFile", checkSaveRoleInvalidLeavesFile},
 		{"SaveRoleValidatesPublishedVersion", checkSaveRoleValidatesPublishedVersion},
 		{"SaveLimitsKeepsOtherKeys", checkSaveLimitsKeepsOtherKeys},
+		{"SaveFixRounds", checkSaveFixRounds},
 		{"SaveLimitsInvalidLeavesFile", func(t *testing.T) {
 			path, unchanged := assistantFile(t)
 			for _, limits := range [][2]int{{0, 80}, {17, 80}, {3, 49}, {3, 96}} {
-				if err := SaveLimits(path, limits[0], limits[1], "30m", "20m"); err == nil {
+				if err := SaveLimits(path, limits[0], limits[1], "30m", "20m", nil); err == nil {
 					t.Fatalf("accepted invalid limits %v", limits)
 				}
 				if got := assistantData(t, path); string(got) != string(unchanged) {
@@ -292,13 +295,13 @@ func TestConfigWrites(t *testing.T) {
 				}
 			}
 			for _, idle := range []string{"", "0", "0s", "-1s", "invalid", "999999999999999999999h"} {
-				if err := SaveLimits(path, 3, 80, idle, "20m"); err == nil {
+				if err := SaveLimits(path, 3, 80, idle, "20m", nil); err == nil {
 					t.Fatalf("accepted invalid idle duration %q", idle)
 				}
 				if got := assistantData(t, path); string(got) != string(unchanged) {
 					t.Fatalf("invalid idle duration %q changed file: %s", idle, got)
 				}
-				if err := SaveLimits(path, 3, 80, "30m", idle); err == nil {
+				if err := SaveLimits(path, 3, 80, "30m", idle, nil); err == nil {
 					t.Fatalf("accepted invalid human wait duration %q", idle)
 				}
 				if got := assistantData(t, path); string(got) != string(unchanged) {
@@ -737,7 +740,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	if err := os.Link(path, old); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveLimits(path, 16, 95, "1h30m", "35m"); err != nil {
+	if err := SaveLimits(path, 16, 95, "1h30m", "35m", nil); err != nil {
 		t.Fatal(err)
 	}
 	data := assistantData(t, path)
@@ -751,7 +754,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{16, 95} || [2]Duration{cfg.Tools.RunIdleTimeout, cfg.Limits.HumanWait} != [2]Duration{Duration(90 * time.Minute), Duration(35 * time.Minute)} {
 		t.Fatal(cfg, err)
 	}
-	if err := SaveLimits(path, 1, 50, "1ns", "1ns"); err != nil {
+	if err := SaveLimits(path, 1, 50, "1ns", "1ns", nil); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err = Parse(path, assistantData(t, path))

@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,6 +28,9 @@ func consoleJudgeWriteRoutes() []consoleRoute {
 		consolePostRoute("/judge/enabled", false, false, body, set),
 		consolePostRoute("/judge/key", false, false, body, func(c *consoleControl, ctx context.Context, _ string, data []byte, _ consoleTarget) (consoleRow, int, error) {
 			return c.judgeKey(ctx, data)
+		}),
+		consolePostRoute("/judge/cap", false, false, body, func(c *consoleControl, _ context.Context, _ string, data []byte, target consoleTarget) (consoleRow, int, error) {
+			return c.judgeCap(data, target)
 		}),
 		consolePostRoute("/judge/settings", false, false, body, func(c *consoleControl, _ context.Context, _ string, data []byte, target consoleTarget) (consoleRow, int, error) {
 			return c.judgeSave(data, target)
@@ -61,6 +66,33 @@ func (c *consoleControl) judgeSave(data []byte, target consoleTarget) (consoleRo
 		return nil, 400, errors.New("judge.mode must be jev, local or chat")
 	}
 	_, changed, err := config.SaveJudge(settingsPath(), settings, input.Revision)
+	return c.judgeSaved(target, changed, err)
+}
+
+func (c *consoleControl) judgeCap(data []byte, target consoleTarget) (consoleRow, int, error) {
+	var input struct {
+		Cap      json.RawMessage `json:"monthly_usd_cap"`
+		Revision string          `json:"revision"`
+	}
+	var capUSD float64
+	if decodeConsole(data, &input) != nil || len(input.Cap) > 0 && (string(input.Cap) == "null" || json.Unmarshal(input.Cap, &capUSD) != nil || math.IsNaN(capUSD) || math.IsInf(capUSD, 0) || capUSD < 0) {
+		return nil, 400, errors.New(lang.Text(lang.Current(), "월 상한은 0 이상의 유한한 금액이어야 합니다."))
+	}
+	if len(input.Cap) == 0 {
+		settings, err := consoleSettings(c.home)
+		if err != nil {
+			return nil, 500, err
+		}
+		if settings["revision"] != input.Revision {
+			return nil, 409, config.ErrConfigChanged
+		}
+		return consoleRow{"revision": settings["revision"], "judge": settings["judge"]}, 200, nil
+	}
+	_, changed, err := config.SaveJudgeCap(settingsPath(), capUSD, input.Revision)
+	return c.judgeSaved(target, changed, err)
+}
+
+func (c *consoleControl) judgeSaved(target consoleTarget, changed bool, err error) (consoleRow, int, error) {
 	if err != nil {
 		code := 400
 		if errors.Is(err, config.ErrConfigChanged) {
@@ -104,7 +136,7 @@ func consoleJudge(settings *config.Judge) (consoleRow, error) {
 			unused = append(unused, purpose)
 		}
 	}
-	return consoleRow{"mode": mode, "provider": settings.Provider, "model": settings.Model, "url": settings.URL, "key": readJudgeKey(dir) != "", "enabled": judgeEnabled(dir), "console_url": judgeConsoleHome, "ready": ready, "unused": unused}, nil
+	return consoleRow{"mode": mode, "provider": settings.Provider, "model": settings.Model, "url": settings.URL, "monthly_usd_cap": settings.MonthlyUSDCap, "key": readJudgeKey(dir) != "", "enabled": judgeEnabled(dir), "console_url": judgeConsoleHome, "ready": ready, "unused": unused}, nil
 }
 
 // Checked with GET /v1/models and stored in typesafe-auth.json; the key never reaches a response or an error (§13.2).

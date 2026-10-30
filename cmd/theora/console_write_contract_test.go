@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 	"io"
 	"net"
@@ -111,6 +112,7 @@ func checkConsoleGoalAdd(t *testing.T, body string, want []graph.Task) {
 }
 
 func caseConsoleRolesSaveAndConflict(t *testing.T) {
+	t.Run("FixRounds", caseConsoleFixRounds)
 	testHome(t)
 	dir, _, _, h := writeConsole(t)
 	path := settingsFileIn("theora.json")
@@ -142,6 +144,62 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 		t.Fatal(r.Code, r.Body)
 	}
 	t.Run("CheckerSelectAndDisable", caseConsoleCheckerSelectAndDisable)
+}
+
+func caseConsoleFixRounds(t *testing.T) {
+	t.Run("language", caseLimitLanguages)
+	testHome(t)
+	_, _, c, h := writeConsole(t)
+	c.wakeEngine = func(string, string) {}
+	writeTestFile(t, settingsPath(), `{"limits":{"max_fix_rounds":9}}`)
+	for _, value := range []string{"null", "0", "-1", "1.5", `"3"`} {
+		before := readFileString(t, settingsPath())
+		body := `{"max_parallel_tasks":3,"compaction_percent":50,"run_idle_timeout":"30m","human_wait":"20m","max_fix_rounds":` + value + `}`
+		if r := consolePost(h, "/settings/limits", body); r.Code != 400 || readFileString(t, settingsPath()) != before {
+			t.Fatal("invalid rounds changed file", value, r.Code, r.Body)
+		}
+	}
+	for _, value := range []string{"", `,"max_fix_rounds":21`} {
+		body := `{"max_parallel_tasks":3,"compaction_percent":50,"run_idle_timeout":"30m","human_wait":"20m"` + value + `}`
+		r := consolePost(h, "/settings/limits", body)
+		if r.Code != 200 {
+			t.Fatal(r.Code, r.Body)
+		}
+		want := float64(9)
+		if value != "" {
+			want = 21
+		}
+		var saved consoleRow
+		designOK(t, json.Unmarshal(r.Body.Bytes(), &saved))
+		var settings struct{ Limits map[string]any }
+		designOK(t, json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings))
+		cfg, err := config.Load(settingsPath())
+		if err != nil || saved["max_fix_rounds"] != want || settings.Limits["max_fix_rounds"] != want || cfg.Limits.MaxFixRounds != int(want) {
+			t.Fatal("rounds did not persist/reload", saved, settings, cfg, err)
+		}
+	}
+}
+
+func caseLimitLanguages(t *testing.T) {
+	testHome(t)
+	_, _, _, h := writeConsole(t)
+	home, err := os.UserHomeDir()
+	designOK(t, err)
+	for _, language := range lang.Languages() {
+		designOK(t, lang.Save(home, language.Code))
+		for _, row := range []struct{ path, body, message string }{
+			{"/judge/cap", `{"monthly_usd_cap":null}`, "월 상한은 0 이상의 유한한 금액이어야 합니다."},
+			{"/settings/limits", `{"max_parallel_tasks":3,"compaction_percent":50,"run_idle_timeout":"30m","human_wait":"20m","max_fix_rounds":null}`, "수정 round 수는 양의 정수여야 합니다."},
+		} {
+			r := consolePost(h, row.path, row.body)
+			var data struct{ Error string }
+			designOK(t, json.Unmarshal(r.Body.Bytes(), &data))
+			want := lang.Text(language.Code, row.message)
+			if r.Code != 400 || data.Error != want || language.Code != "ko" && want == row.message {
+				t.Fatal("limit error language", language.Code, row.path, r.Code, data.Error)
+			}
+		}
+	}
 }
 
 func caseConsoleCheckerSelectAndDisable(t *testing.T) {

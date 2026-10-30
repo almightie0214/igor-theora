@@ -22,7 +22,7 @@ Object.defineProperties(proto,{
  outerHTML:{set(text){const box=document.createElement('div');box.innerHTML=text;for(const n of [...box.children])this.before(n);this.remove();}},
  disabled:{get(){return this.hasAttribute('disabled');},set(on){on?this.setAttribute('disabled',''):this.removeAttribute('disabled');}},
  checked:{get(){return this.hasAttribute('checked');},set(on){on?this.setAttribute('checked',''):this.removeAttribute('checked');}},
- validity:{get(){const n=Number(this.value),min=Number(this.getAttribute('min')??-Infinity),max=Number(this.getAttribute('max')??Infinity);return {badInput:this.badInput===true,valid:this.badInput!==true&&(!this.required||this.value!=='')&&Number.isFinite(n)&&n>=min&&n<=max&&Number.isInteger(n)};}},
+ validity:{get(){const n=Number(this.value),min=Number(this.getAttribute('min')??-Infinity),max=Number(this.getAttribute('max')??Infinity);return {badInput:this.badInput===true,valid:this.badInput!==true&&(!this.hasAttribute('required')||this.value!=='')&&Number.isFinite(n)&&n>=min&&n<=max&&(this.getAttribute('step')==='any'||Number.isInteger(n))};}},
  // A browser keeps a caret inside a text field; the shown list must not lose it across a repaint.
  selectionStart:{get(){return this.caretStart??0;},set(v){this.caretStart=v;this.caretEnd=v;}},
  selectionEnd:{get(){return this.caretEnd??0;},set(v){this.caretEnd=v;}},
@@ -132,7 +132,7 @@ async function installSettings(){run(`
  ]});
  const target=(provider,model)=>({provider,model,effort:'high',service_tier:'default'});
  const settingsObjects={};
- const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2,compaction_percent:50},cache:{chat_minutes:10},judge:{key:false,enabled:true,mode:'jev',provider:'typesafe',model:'jev-preview',url:'',console_url:'https://typesafe.invalid/',ready:false,unused:['lessons','relevant_files','memory','assistant_review','assistant_detect','uicheck']},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],maestro:[target('codex','sol')],curator:[],retro:[],checker:[],librarian:[]},roles_inherited:{maestro:'implementer'}};
+ const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2,compaction_percent:50,max_fix_rounds:2},cache:{chat_minutes:10},judge:{key:false,enabled:true,monthly_usd_cap:5,mode:'jev',provider:'typesafe',model:'jev-preview',url:'',console_url:'https://typesafe.invalid/',ready:false,unused:['lessons','relevant_files','memory','assistant_review','assistant_detect','uicheck']},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],maestro:[target('codex','sol')],curator:[],retro:[],checker:[],librarian:[]},roles_inherited:{maestro:'implementer'}};
  const modelCatalog={codex:[{id:'sol',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'unknown',provider_tokens:0,context_tokens:0,listed:true},{id:'tabled',provider_tokens:0,context_tokens:1000000,listed:true},{id:'retired',provider_tokens:0,context_tokens:0,listed:false}],claude:[{id:'a',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]}],xai:[{id:'x',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','high']}],status:{codex:{ok:true},claude:{ok:false,error:'lookup failed'},xai:{ok:true}}};
  // /api/settings carries the saved selection and its stored capabilities, not the live lookup.
  settingsServer.models={codex:[{id:'sol',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'tabled',context_tokens:0,listed:true}],claude:[{id:'a',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]},{id:'retained',context_tokens:234567,listed:true,reasoning_efforts:['high','max'],service_tiers:[]}],xai:[{id:'x',context_tokens:100,listed:true,reasoning_efforts:['low','high']}]};
@@ -167,6 +167,11 @@ async function installSettings(){run(`
      }
     }
    }
+   if(status===200&&url.pathname==='/settings/limits'){settingsServer.limits={...settingsServer.limits,max_fix_rounds:body.max_fix_rounds};}
+   if(status===200&&url.pathname==='/judge/cap'){
+    if(body.revision!==settingsServer.revision)status=409;
+    else settingsServer.judge.monthly_usd_cap=body.monthly_usd_cap;
+   }
    if(status===200&&url.pathname==='/judge/settings'){
     if(body.revision!==settingsServer.revision)status=409;
     else settingsServer.judge={...settingsServer.judge,mode:body.mode,provider:body.provider||'typesafe',model:body.model||'jev-preview',url:body.url||''};
@@ -174,8 +179,8 @@ async function installSettings(){run(`
    if(status===200&&url.pathname==='/judge/enabled')settingsServer.judge.enabled=body.enabled;
    const j=settingsJudgeState();
    settingsReplies.push(status);if(status===200)settingsServer.revision='r'+(++settingsRevision);
-   const result=JSON.stringify(status===200?{revision:settingsServer.revision,roles:settingsServer.roles,roles_inherited:settingsServer.roles_inherited,...(url.pathname==='/judge/settings'?{judge:j}:{})}:{error:url.pathname==='/settings/roles'?settingsRoleError:'test refusal'});
-   if(url.pathname==='/judge/settings'&&status===200&&settingsJudgeReplyHold)await new Promise(resolve=>settingsJudgeReplyRelease=resolve);
+   const result=JSON.stringify(status===200?{revision:settingsServer.revision,roles:settingsServer.roles,roles_inherited:settingsServer.roles_inherited,...(['/judge/settings','/judge/cap'].includes(url.pathname)?{judge:j}:{})}:{error:url.pathname==='/settings/roles'?settingsRoleError:'test refusal'});
+   if(['/judge/settings','/judge/cap'].includes(url.pathname)&&status===200&&settingsJudgeReplyHold)await new Promise(resolve=>settingsJudgeReplyRelease=resolve);
    return {ok:status===200,status,text:async()=>result};
   }
   if(url.pathname==='/api/settings'){settingsReads.push(url.pathname+url.search);settingsJudgeState();const snapshot=JSON.parse(JSON.stringify(settingsServer));if(settingsReadHold)await new Promise(resolve=>settingsReadRelease=resolve);return reply(snapshot);}

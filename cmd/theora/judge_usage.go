@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -53,13 +54,9 @@ func judgeView(ctx context.Context, s *store.Store, judge *config.Judge, project
 		name, url = judge.Provider+" "+judge.Model, ""
 	}
 	row := consoleRow{"name": name, "today": period(totals.Today), "month": period(totals.Month), "all": period(totals.All),
-		"cap": "", "percent": nil, "status": "정상", "url": url}
-	if judge.IsJev() && judge.MonthlyUSDCap > 0 {
-		row["cap"] = "$" + strconv.FormatFloat(judge.MonthlyUSDCap, 'f', -1, 64)
-		row["percent"] = int(math.Round(100 * judge.Cost(totals.Month.TypeSafeInputTokens) / judge.MonthlyUSDCap))
-	}
-	if judge.Capped(totals.Month.TypeSafeInputTokens) {
-		row["status"] = lang.Text(code, "한도 도달")
+		"cap": "", "percent": nil, "pc_month_cost": nil, "status": "정상", "url": url}
+	if judge.IsJev() {
+		judgePCMonth(ctx, judge, now, row)
 	}
 	// A 401 stops judging until the key changes; the child records it in run.state.
 	if state, err := readEngineState(); err == nil && len(state["judge_unauthorized"]) > 0 && string(state["judge_unauthorized"]) != "null" {
@@ -71,6 +68,38 @@ func judgeView(ctx context.Context, s *store.Store, judge *config.Judge, project
 		row["status"] = lang.Text(code, "키 없음")
 	}
 	return row, nil
+}
+
+func judgePCMonth(ctx context.Context, judge *config.Judge, now time.Time, row consoleRow) {
+	if judge.MonthlyUSDCap > 0 {
+		row["cap"] = "$" + strconv.FormatFloat(judge.MonthlyUSDCap, 'f', -1, 64)
+	}
+	home, err := config.HomeDir()
+	if err != nil {
+		row["status"] = lang.Text(lang.Current(), "미확인")
+		return
+	}
+	s, err := store.OpenReadOnly(filepath.Join(home, "data", "core.sqlite3"))
+	if err != nil {
+		row["status"] = lang.Text(lang.Current(), "미확인")
+		return
+	}
+	month, err := s.JevMonth(ctx, now)
+	err = errors.Join(err, s.Close())
+	if err != nil {
+		row["status"] = lang.Text(lang.Current(), "미확인")
+		return
+	}
+	row["pc_month_cost"] = judgeCostText(month.EstimatedUSD)
+	if judge.MonthlyUSDCap > 0 {
+		percent := math.Round(month.EstimatedUSD / judge.MonthlyUSDCap * 100)
+		if !math.IsInf(percent, 0) {
+			row["percent"] = percent
+		}
+		if month.EstimatedUSD >= judge.MonthlyUSDCap {
+			row["status"] = lang.Text(lang.Current(), "한도 도달")
+		}
+	}
 }
 
 func judgeUsageCost(judge *config.Judge, total store.JudgeTotal) string {
@@ -87,8 +116,15 @@ func judgeUsageOutput(out io.Writer, view consoleRow) error {
 		row := view[p[0]].(consoleRow)
 		fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%s\n", p[1], row["requests"], row["input"], row["output"], row["cost"])
 	}
+	if view["pc_month_cost"] != nil {
+		fmt.Fprintf(table, "PC month (UTC, est)\t%s\n", view["pc_month_cost"])
+	}
 	if view["cap"] != "" {
-		fmt.Fprintf(table, "monthly cap\t%s\t%d%%\n", view["cap"], view["percent"])
+		percent := lang.Text(lang.Current(), "미확인")
+		if view["percent"] != nil {
+			percent = fmt.Sprintf("%v%%", view["percent"])
+		}
+		fmt.Fprintf(table, "PC monthly cap\t%s\t%s\n", view["cap"], percent)
 	}
 	fmt.Fprintf(table, "status\t%s\n", lang.Text(lang.Current(), view["status"].(string)))
 	if view["url"] != "" {

@@ -21,7 +21,7 @@ const input=()=>$('run-idle-timeout');
 assert.equal(input().value,'30m');
 assert.equal(document.querySelector('label[for="run-idle-timeout"]').textContent,'명령 무출력 한도');
 input().value='1h15m';dispatch('input',{target:input()});await save();
-assert.deepEqual(sent().at(-1).body,{max_parallel_tasks:2,compaction_percent:50,run_idle_timeout:'1h15m',human_wait:'20m'});
+assert.deepEqual(sent().at(-1).body,{max_parallel_tasks:2,compaction_percent:50,run_idle_timeout:'1h15m',human_wait:'20m',max_fix_rounds:2});
 await run('refresh(true)');await flush();assert.equal(input().value,'1h15m');
 clearSent();
 input().focus();input().value='2h';dispatch('input',{target:input()});
@@ -45,7 +45,7 @@ assert.match($(human().getAttribute('aria-describedby')).textContent,/사람 답
 human().value='45m';human().focus();dispatch('input',{target:human()});
 assert.equal($('limits-section').querySelector('[data-save="limits"]').getAttribute('aria-label'),'저장 중');
 assert.equal(sent().length,0,'editing must join the existing delayed save queue');await save();
-assert.deepEqual(sent().at(-1).body,{max_parallel_tasks:2,compaction_percent:50,run_idle_timeout:'4h',human_wait:'45m'});
+assert.deepEqual(sent().at(-1).body,{max_parallel_tasks:2,compaction_percent:50,run_idle_timeout:'4h',human_wait:'45m',max_fix_rounds:2});
 assert.equal(run('state.settings.limits.max_attempts'),6,'autosave erased an unrelated limit');
 assert.equal(run('state.saveDrafts.has("limits")'),false);
 await run('refresh(true)');await flush();assert.equal(human().value,'45m');assert.equal(document.activeElement,human());

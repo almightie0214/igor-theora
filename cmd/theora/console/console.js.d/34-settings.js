@@ -1,13 +1,14 @@
 Object.assign(state,{settingsTab:'',settingsLinkPick:false,settingsDrawnNode:null,settingsDrawn:[],cacheSerial:0,judgeModelsRequest:null});
 function applySettingsDrafts(data) {
+ if(data.judge)data.judge.saved_monthly_usd_cap??=data.judge.monthly_usd_cap??5;
  for(const [kind,mark] of state.saveMarks)if(!state.saveDrafts.has(kind)&&['invalid','error'].includes(mark.phase))state.saveMarks.delete(kind);
  for(const [kind,payload] of state.saveDrafts){
   if(kind==='models')data.models_shown=payload.shown;
   if(kind==='retro')Object.assign(data.retro,payload.retro);
-  if(kind==='limits'){data.limits={...data.limits,max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent,human_wait:payload.human_wait};data.tools={...data.tools,run_idle_timeout:payload.run_idle_timeout};}
+  if(kind==='limits'){data.limits={...data.limits,max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent,human_wait:payload.human_wait,max_fix_rounds:payload.max_fix_rounds};data.tools={...data.tools,run_idle_timeout:payload.run_idle_timeout};}
   if(kind==='cache')data.cache={chat_minutes:payload.chat_minutes};
   if(kind==='judge')data.judge={...data.judge,enabled:payload.enabled};
-  if(kind==='judge-settings')Object.assign(data.judge,payload);
+  if(kind==='judge-settings'||kind==='judge-cap')Object.assign(data.judge,payload);
   if(kind.startsWith('credits:')){
    if(data.accounts.some(a=>a.key===payload.account))data.credits={...data.credits,[payload.account]:payload.allow};
    else{state.saveDrafts.delete(kind);state.saveMarks.delete(kind);}
@@ -74,7 +75,7 @@ function paintSettings(data,force=false) {
  const layout=V.settings({...data,limits:{...data.limits,run_idle_timeout:data.tools?.run_idle_timeout},roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,modelsOpen:state.modelsOpen,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheReport:state.cacheReport},tab);
  if(!force && settingsFormDirty(tab)){accountQuotas();paintSettingsNav();return;}
  keepFocus($('content'),()=>{$('content').innerHTML=layout;});
- if($('judge-settings'))$('judge-settings').dataset.revision=data.revision;
+ for(const id of ['judge-settings','judge-cap'])if($(id))$(id).dataset.revision=data.revision;
  rememberSettingsForm(tab);
  paintSettingsNav();
  if(tab==='theme'){const theme=currentTheme(savedTheme),body=document.querySelector('.settings-body');body.innerHTML=Th.settingsTheme(theme);themePaint=Th.bind(body,theme,selectTheme,(message,kind='success')=>toast(message,kind));return;}
@@ -162,6 +163,8 @@ onAction('judge-settings-cancel', async ()=>{
  const select=$('judge-chat-model');select.dataset.current=j.mode==='chat'?j.provider+':'+j.model:'';
  select.innerHTML=V.judgeModels(state.models,state.settings.accounts,select.dataset.current);select.value=select.dataset.current;
  form.dataset.revision=data.revision;
+ const cap=$('judge-cap');if(cap)cap.dataset.revision=data.revision;
+ const draft=state.saveDrafts.get('judge-cap');if(draft)draft.revision=data.revision;
  $('judge-state').innerHTML=V.judgeState(j);judgeModeFields();paintSaveMarks();$('judge-mode').focus({preventScroll:true});
  rememberJudgeForm();
 });

@@ -6,9 +6,10 @@ function settingsPayload(kind) {
  if(kind==='gestures')return gesturePreferences.read();
  if(kind.startsWith('role:')){const role=kind.slice(5);return {role,before:state.saveDrafts.get(kind)?.before||state.settings.roles[role]||[],entries:roleArray(role).map(r=>({...r}))};}
  if(kind==='retro')return {retro:{every:state.settings.retro.every,at:state.settings.retro.at}};
- if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value),compaction_percent:Number($('compaction-percent').dataset.current),run_idle_timeout:$('run-idle-timeout').value,human_wait:$('human-wait').value};
+ if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value),compaction_percent:Number($('compaction-percent').dataset.current),run_idle_timeout:$('run-idle-timeout').value,human_wait:$('human-wait').value,max_fix_rounds:Number($('max-fix-rounds').value)};
  if(kind==='cache')return {chat_minutes:Number($('chat-minutes').value)};
  if(kind==='judge')return {enabled:document.querySelector('[data-judge-enabled]').getAttribute('aria-pressed')==='true'};
+ if(kind==='judge-cap')return {monthly_usd_cap:Number($('judge-monthly-cap').value),revision:$('judge-cap').dataset.revision};
  if(kind==='judge-settings'){
   const mode=$('judge-mode').value, key=$('judge-chat-model').value, colon=key.indexOf(':');
   return {mode,...(mode==='local'?{url:$('judge-url').value.trim(),model:$('judge-model').value.trim()}:mode==='chat'?{provider:key.slice(0,colon),model:key.slice(colon+1)}:{}),revision:$('judge-settings').dataset.revision};
@@ -31,7 +32,8 @@ function settingsPayload(kind) {
 function keepInvalidSettings(kind) {
  state.saveQueue.delete(kind);
  const payload=settingsPayload(kind);
- if(kind==='limits')payload.max_parallel_tasks=$('max-parallel-tasks').value;
+ if(kind==='limits'){payload.max_parallel_tasks=$('max-parallel-tasks').value;payload.max_fix_rounds=$('max-fix-rounds').value;}
+ if(kind==='judge-cap')payload.monthly_usd_cap=$('judge-monthly-cap').value;
  if(kind==='cache')payload.chat_minutes=$('chat-minutes').value;
  if(state.saveDrafts.get(kind)?.revision)payload.revision=state.saveDrafts.get(kind).revision;
  state.saveDrafts.set(kind,payload);applySettingsDrafts(state.settings);
@@ -41,6 +43,8 @@ function keepInvalidSettings(kind) {
 function autosave(kind) {
  if(kind.startsWith('role:')&&!validRoles(kind.slice(5))){keepInvalidSettings(kind);saveMark(kind,'invalid');return;}
  if(kind==='limits'&&!$('max-parallel-tasks').validity.valid){keepInvalidSettings(kind);settingsError(kind,t('병렬 수는 1~16 정수입니다.'));return;}
+ if(kind==='limits'&&!$('max-fix-rounds').validity.valid){keepInvalidSettings(kind);settingsError(kind,t('수정 round 수는 양의 정수여야 합니다.'));return;}
+ if(kind==='judge-cap'&&(!$('judge-monthly-cap').validity.valid||!Number.isFinite(Number($('judge-monthly-cap').value)))){keepInvalidSettings(kind);settingsError(kind,t('월 상한은 0 이상의 유한한 금액이어야 합니다.'));return;}
  if(kind==='cache'&&!$('chat-minutes').validity.valid){keepInvalidSettings(kind);settingsError(kind,t('대화 캐시 유지 시간은 1~60 정수입니다.'));return;}
  if(kind==='retro'&&![...document.querySelectorAll('[data-retro]')].every(input=>input.validity.valid)){keepInvalidSettings(kind);settingsError(kind,t('빈도와 시각을 확인하세요.'));return;}
  clearTimeout(state.saveTimer);state.saveTimer=null;
@@ -48,9 +52,10 @@ function autosave(kind) {
  if(state.saveDrafts.get(kind)?.revision)payload.revision=state.saveDrafts.get(kind).revision;
  state.saveDrafts.set(kind,payload);
  if(kind==='retro')Object.assign(state.settings.retro,payload.retro);
- if(kind==='limits'){state.settings.limits={...state.settings.limits,max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent,human_wait:payload.human_wait};state.settings.tools={...state.settings.tools,run_idle_timeout:payload.run_idle_timeout};}
+ if(kind==='limits'){state.settings.limits={...state.settings.limits,max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent,human_wait:payload.human_wait,max_fix_rounds:payload.max_fix_rounds};state.settings.tools={...state.settings.tools,run_idle_timeout:payload.run_idle_timeout};}
  if(kind==='cache')state.settings.cache={chat_minutes:payload.chat_minutes};
  if(kind==='judge')state.settings.judge={...state.settings.judge,enabled:payload.enabled};
+ if(kind==='judge-cap')state.settings.judge={...state.settings.judge,monthly_usd_cap:payload.monthly_usd_cap};
  if(kind.startsWith('credits:'))state.settings.credits={...state.settings.credits,[payload.account]:payload.allow};
  state.saveQueue.add(kind);saveMark(kind,'pending');
  if(state.dragging)return;
@@ -79,26 +84,37 @@ async function sendSettings() {
  if(kind==='gestures'){saveGestureSettings();return;}
  const payload=state.saveDrafts.get(kind);
  if(['retro','models'].includes(kind)&&!payload.revision)payload.revision=state.settings.revision;
+ if(kind==='judge-cap'){
+  const prior=Number(state.settings.judge.saved_monthly_usd_cap??5),next=payload.monthly_usd_cap;
+  if(prior>0&&(next===0||next>prior)){
+   const title=t('월 상한 변경'),note=t('PC 전체 Jev 월 상한을 {0}에서 {1}(으)로 바꿀까요? 비용이 늘어날 수 있습니다.', '$'+prior,next===0?t('무제한'):'$'+next);
+   if(!await askSetting($('judge-monthly-cap')||document.activeElement,{title,note})){saveMark(kind,'invalid');return;}
+   if(state.saveDrafts.get(kind)!==payload)return;
+  }
+ }
  if(kind.startsWith('role:'))state.saveMarks.set(kind,{...state.saveMarks.get(kind),sent:payload.entries.map(r=>({...r}))});
  // The form and the latest settings read can have different revision baselines.
  const sentRevision=payload.revision||state.settings.revision;
  saveMark(kind,'saving');
  try {
-  const path=kind.startsWith('role:')?'/settings/roles':kind==='judge-settings'?'/judge/settings':kind==='judge'?'/judge/enabled':kind.startsWith('credits:')?'/provider/credits':'/settings/'+kind;
+  const path=kind.startsWith('role:')?'/settings/roles':kind==='judge-settings'?'/judge/settings':kind==='judge-cap'?'/judge/cap':kind==='judge'?'/judge/enabled':kind.startsWith('credits:')?'/provider/credits':'/settings/'+kind;
   const result=await post(path,['retro','models'].includes(kind)?{revision:state.settings.revision,...payload}:payload);
   if(result.status===200) {
    const beforeRoles=state.settings.roles;
    const form=$('judge-settings'),sameForm=form?.dataset.revision===sentRevision,sameSettings=state.settings.revision===sentRevision;
    if(result.revision){
-    if(sameForm)form.dataset.revision=result.revision;
-    const draft=state.saveDrafts.get('judge-settings');
-    if(draft&&draft!==payload&&draft.revision===sentRevision)draft.revision=result.revision;
+    for(const id of ['judge-settings','judge-cap']){
+     const node=$(id);if(node?.dataset.revision===sentRevision)node.dataset.revision=result.revision;
+     const draft=state.saveDrafts.get(id);
+     if(draft&&draft!==payload&&draft.revision===sentRevision)draft.revision=result.revision;
+    }
     if(sameSettings)state.settings.revision=result.revision;
    }
    const judge=result.judge||(kind==='judge'?(await get('/api/settings')).judge:null);
    if(judge){
-    if(kind!=='judge-settings'||sameSettings)state.settings.judge=judge;
-    if((kind!=='judge-settings'||sameForm)&&$('judge-state'))$('judge-state').innerHTML=V.judgeState(judge);
+    const current=!['judge-settings','judge-cap'].includes(kind)||sameSettings;
+    if(current){state.settings.judge={...judge,saved_monthly_usd_cap:judge.monthly_usd_cap};const draft=state.saveDrafts.get('judge-cap');if(draft&&draft!==payload)state.settings.judge.monthly_usd_cap=draft.monthly_usd_cap;}
+    if((!['judge-settings','judge-cap'].includes(kind)||sameForm)&&$('judge-state'))$('judge-state').innerHTML=V.judgeState(judge);
    }
    if(kind==='models'){
     const beforeSaved=state.settings.savedModels;
@@ -209,8 +225,9 @@ document.addEventListener('input',event=>{
   event.target.dataset.current=event.target.value;
   $('compaction-percent-value').textContent=event.target.value+'%';
  }
- if(['max-parallel-tasks','run-idle-timeout','human-wait'].includes(event.target.id))autosave('limits');
+ if(['max-parallel-tasks','run-idle-timeout','human-wait','max-fix-rounds'].includes(event.target.id))autosave('limits');
  if(event.target.id==='chat-minutes')autosave('cache');
+ if(event.target.id==='judge-monthly-cap')autosave('judge-cap');
 });
 document.addEventListener('click',event=>{
  const input=event.target.closest('[data-credits],[data-judge-enabled]');if(!input)return;
@@ -223,7 +240,7 @@ async function post(path,data,source='',form=false,signal=null) {
  const response=await fetch(source?sourcePath(path,source):path,{method:'POST',keepalive:path.startsWith('/settings/'),...(signal?{signal}:{}),headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
  const text=await response.text();
  let result;try{result=JSON.parse(text);}catch{result={message:text};}
- if(!response.ok && !path.startsWith('/settings/') && path!=='/judge/settings' && !path.startsWith('/design/'))throw new Error(result.error||result.message||String(response.status));
+ if(!response.ok && !path.startsWith('/settings/') && !['/judge/settings','/judge/cap'].includes(path) && !path.startsWith('/design/'))throw new Error(result.error||result.message||String(response.status));
  return {...result,status:response.status};
  }catch(error){if(signal?.aborted)throw Object.assign(new Error(t('요청 취소')),{cancelled:true});throw Object.assign(error,{address:origin});}
 }

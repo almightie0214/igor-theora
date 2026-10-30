@@ -142,6 +142,9 @@ func checkLanguageLogUsage(t *testing.T, home string) {
 	}
 	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"language-test-key"}`)
 	judge := &config.Judge{Provider: "typesafe", Model: "jev-preview"}
+	ledger, err := store.Open(filepath.Join(home, ".theora", "data", "core.sqlite3"))
+	designOK(t, err)
+	designOK(t, ledger.Close())
 	view, err := judgeView(t.Context(), s, judge, dir, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	if err != nil || view == nil || view["status"] != "정상" {
 		t.Fatal(view, err)

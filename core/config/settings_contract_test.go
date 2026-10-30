@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -10,6 +11,91 @@ import (
 	"testing"
 	"time"
 )
+
+func checkJudgeCapSave(t *testing.T) {
+	for _, initial := range []string{
+		`{}`,
+		`{"judge":{"provider":"codex","model":"chosen","usd_per_million_input":0.12300,"MONTHLY_USD_CAP":2,"monthly_usd_cap":3},"cache":{"chat_minutes":12}}`,
+	} {
+		path := filepath.Join(t.TempDir(), "theora.json")
+		writeSettingsFile(t, path, initial)
+		before, err := Parse(path, []byte(initial))
+		if err != nil {
+			t.Fatal(err)
+		}
+		revision := rolesRevision([]byte(initial))
+		for _, capUSD := range []float64{0, 0, 8.25} {
+			prior := assistantData(t, path)
+			priorJudge := before.Judge
+			next, changed, err := SaveJudgeCap(path, capUSD, revision)
+			if err != nil || changed != (priorJudge.MonthlyUSDCap != capUSD) {
+				t.Fatalf("cap=%g changed=%v error=%v", capUSD, changed, err)
+			}
+			data := assistantData(t, path)
+			cfg, err := Parse(path, data)
+			if err != nil || cfg.Judge.MonthlyUSDCap != capUSD || cfg.Judge.Provider != priorJudge.Provider || cfg.Judge.Model != priorJudge.Model || cfg.Judge.URL != priorJudge.URL || next != rolesRevision(data) {
+				t.Fatalf("cap reload=%+v revision=%q error=%v", cfg.Judge, next, err)
+			}
+			oldFields, newFields := rawFields(t, prior), rawFields(t, data)
+			if raw := oldFields["judge"]; raw != nil {
+				oldJudge, newJudge := rawFields(t, raw), rawFields(t, newFields["judge"])
+				delete(oldJudge, "MONTHLY_USD_CAP")
+				delete(oldJudge, "monthly_usd_cap")
+				delete(newJudge, "monthly_usd_cap")
+				if !reflect.DeepEqual(oldJudge, newJudge) {
+					t.Fatalf("cap changed judge selection or price: %s", data)
+				}
+			}
+			delete(oldFields, "judge")
+			delete(newFields, "judge")
+			if !reflect.DeepEqual(oldFields, newFields) {
+				t.Fatalf("cap changed other settings: %s", data)
+			}
+			before, revision = cfg, next
+		}
+	}
+}
+
+func checkJudgeCapRejected(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "theora.json")
+	original := `{"judge":{"provider":"typesafe","model":"local","url":"http://localhost:7","monthly_usd_cap":3.00}}`
+	writeSettingsFile(t, path, original)
+	for _, capUSD := range []float64{-1, math.NaN(), math.Inf(1)} {
+		if _, changed, err := SaveJudgeCap(path, capUSD, rolesRevision([]byte(original))); err == nil || changed {
+			t.Fatalf("accepted cap %g changed=%v error=%v", capUSD, changed, err)
+		}
+		if string(assistantData(t, path)) != original {
+			t.Fatal("invalid cap changed file")
+		}
+	}
+	if _, changed, err := SaveJudgeCap(path, 0, "stale"); err != ErrConfigChanged || changed || string(assistantData(t, path)) != original {
+		t.Fatalf("stale cap changed=%v error=%v", changed, err)
+	}
+}
+
+func checkSaveFixRounds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "theora.json")
+	original := `{"limits":{"MAX_FIX_ROUNDS":7,"max_fix_roundſ":9,"no_progress_window":5}}`
+	writeSettingsFile(t, path, original)
+	for _, rounds := range []int{0, -1} {
+		if err := SaveLimits(path, 3, 80, "30m", "20m", &rounds); err == nil || string(assistantData(t, path)) != original {
+			t.Fatalf("invalid rounds=%d error=%v", rounds, err)
+		}
+	}
+	for _, rounds := range []*int{nil, new(int)} {
+		want := 9
+		if rounds != nil {
+			*rounds, want = 1000000, 1000000
+		}
+		if err := SaveLimits(path, 3, 80, "30m", "20m", rounds); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Parse(path, assistantData(t, path))
+		if err != nil || cfg.Limits.MaxFixRounds != want || cfg.Limits.NoProgressWindow != 5 {
+			t.Fatalf("rounds reload=%+v error=%v", cfg.Limits, err)
+		}
+	}
+}
 
 func checkJudgeMonthlyCap(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "theora.json")
@@ -96,17 +182,17 @@ func checkFoldedUpdates(t *testing.T) {
 		correct                  func(Config) bool
 	}{
 		{"limits", "limits", `{"limits":{"max_attempts":5,"MAX_ATTEMPTS":7,"max_parallel_taſks":4}}`, "max_parallel_tasks", []string{"max_attempts", "MAX_ATTEMPTS"},
-			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "20m") },
+			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "20m", nil) },
 			func(c Config) bool {
 				return c.Limits.MaxParallelTasks == 6 && c.Limits.CompactionPercent == 80 && c.Limits.MaxAttempts == 7
 			}},
 		{"human wait", "limits", `{"limits":{"HUMAN_WAIT":"2h","human_wait":"3h","max_attempts":7}}`, "human_wait", []string{"max_attempts"},
-			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "25m") },
+			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "25m", nil) },
 			func(c Config) bool {
 				return c.Limits.HumanWait == Duration(25*time.Minute) && c.Limits.MaxAttempts == 7
 			}},
 		{"tools", "tools", `{"tools":{"RUN_IDLE_TIMEOUT":"2h","run_idle_timeout":"3h"}}`, "run_idle_timeout", nil,
-			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "20m") },
+			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "20m", nil) },
 			func(c Config) bool { return c.Tools.RunIdleTimeout == Duration(45*time.Minute) }},
 		{"cache", "cache", `{"cache":{"chat_minuteſ":20}}`, "chat_minutes", nil,
 			func(path string, _ Config) error { return SaveChatMinutes(path, 12) },
@@ -216,7 +302,7 @@ func checkRemovedRoleWrites(t *testing.T) {
 			return err
 		}},
 		{"limits", func(path string, cfg Config) error {
-			return SaveLimits(path, cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent, "30m", "20m")
+			return SaveLimits(path, cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent, "30m", "20m", nil)
 		}},
 		{"full", func(path string, cfg Config) error { return Save(path, cfg) }},
 	} {
@@ -407,7 +493,7 @@ func checkFirstConfigSave(t *testing.T) {
 			_, err := SaveRole(path, "reviewer", cfg.Roles.Reviewer.Entries(), []Role{{Provider: "codex", Model: "custom", Effort: "high"}})
 			return err
 		}, func(cfg Config) bool { return cfg.Roles.Reviewer.Model == "custom" }},
-		{"limits", func(path string, _ Config) error { return SaveLimits(path, 4, 80, "45m", "25m") },
+		{"limits", func(path string, _ Config) error { return SaveLimits(path, 4, 80, "45m", "25m", nil) },
 			func(cfg Config) bool {
 				return cfg.Limits.MaxParallelTasks == 4 && cfg.Limits.CompactionPercent == 80 && cfg.Tools.RunIdleTimeout == Duration(45*time.Minute) && cfg.Limits.HumanWait == Duration(25*time.Minute)
 			}},

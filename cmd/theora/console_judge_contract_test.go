@@ -27,6 +27,8 @@ import (
 func caseConsoleJudgeKey(t *testing.T) {
 	t.Run("modes", caseConsoleJudgeModes)
 	t.Run("key_case", caseJudgeSettingsCase)
+	t.Run("monthly cap", caseJudgeCap)
+	t.Run("PC month", caseJudgePCMonth)
 	testHome(t)
 	_, _, c, h := writeConsole(t)
 	var hits atomic.Int32
@@ -170,6 +172,91 @@ func caseConsoleJudgeModes(t *testing.T) {
 	want := []string{"assistant_review", "assistant_detect", "uicheck"}
 	if j := card["judge"].(consoleRow); j["ready"] != true || !reflect.DeepEqual(j["unused"], want) {
 		t.Fatal("connected chat state", j)
+	}
+}
+
+func caseJudgeCap(t *testing.T) {
+	testHome(t)
+	project, _, c, h := writeConsole(t)
+	wakes := 0
+	c.wakeEngine = func(string, string) { wakes++ }
+	original := `{"judge":{"provider":"typesafe","model":"custom","url":"http://localhost:9","usd_per_million_input":0.7,"monthly_usd_cap":3},"limits":{"max_fix_rounds":7}}`
+	writeTestFile(t, settingsPath(), original)
+	settings, err := consoleSettings(project)
+	designOK(t, err)
+	for _, value := range []string{"null", "-1", `"5"`, "1e309", "true"} {
+		body := `{"monthly_usd_cap":` + value + `,"revision":"` + settings["revision"].(string) + `"}`
+		if r := consolePost(h, "/judge/cap", body); r.Code != 400 || readFileString(t, settingsPath()) != original {
+			t.Fatal("invalid cap changed file", value, r.Code, r.Body)
+		}
+	}
+	if r := consolePost(h, "/judge/cap", string(mustJSON(t, consoleRow{"revision": settings["revision"]}))); r.Code != 200 || readFileString(t, settingsPath()) != original {
+		t.Fatal("omitted cap changed file", r.Code, r.Body)
+	}
+	if wakes != 0 {
+		t.Fatal("invalid or omitted cap woke the engine", wakes)
+	}
+	stale := settings["revision"]
+	want, err := config.Parse(settingsPath(), []byte(original))
+	designOK(t, err)
+	for _, capUSD := range []float64{0, .25} {
+		r := consolePost(h, "/judge/cap", string(mustJSON(t, consoleRow{"monthly_usd_cap": capUSD, "revision": settings["revision"]})))
+		if r.Code != 200 {
+			t.Fatal(r.Code, r.Body)
+		}
+		settings, err = consoleSettings(project)
+		designOK(t, err)
+		j := settings["judge"].(consoleRow)
+		cfg, err := config.Load(projectConfigPath(project))
+		want.Judge.MonthlyUSDCap = capUSD
+		if err != nil || !reflect.DeepEqual([]any{j["monthly_usd_cap"], cfg.Judge, cfg.Limits.MaxFixRounds}, []any{capUSD, want.Judge, 7}) {
+			t.Fatal("cap save changed other settings or did not reload", settings, cfg, err)
+		}
+	}
+	before := readFileString(t, settingsPath())
+	for _, body := range []consoleRow{{"monthly_usd_cap": 9, "revision": stale}, {"revision": stale}} {
+		if r := consolePost(h, "/judge/cap", string(mustJSON(t, body))); r.Code != 409 || readFileString(t, settingsPath()) != before {
+			t.Fatal("stale cap changed file", r.Code, r.Body)
+		}
+	}
+	if wakes != 2 {
+		t.Fatal("cap saves or stale requests changed wake count", wakes)
+	}
+}
+
+func caseJudgePCMonth(t *testing.T) {
+	f := newJevFixture(t)
+	f.audit(t, f.projects[0], 1000000, nil)
+	f.audit(t, f.projects[1], 5000000, nil)
+	path := filepath.Join(f.home, "data", "core.sqlite3")
+	view, err := judgeView(contractContext(t), f.projects[0], f.judge.settings, f.paths[0], f.at)
+	designOK(t, err)
+	if _, err := os.Stat(path); !os.IsNotExist(err) || view["pc_month_cost"] != nil {
+		t.Fatal("display created a ledger or treated its absence as zero", view, err)
+	}
+	f.observe(t)
+	f.audit(t, f.projects[1], 2000000, nil)
+	view, err = judgeView(contractContext(t), f.projects[0], f.judge.settings, f.paths[0], f.at)
+	designOK(t, err)
+	if view["month"].(consoleRow)["cost"] != "$1.0000" || view["pc_month_cost"] != "$6.0000" || view["percent"] != float64(120) || view["cap"] != "$5" || view["status"] != "한도 도달" {
+		t.Fatal("project audit and PC month were conflated", view)
+	}
+	for _, row := range []struct {
+		capUSD  float64
+		percent any
+	}{{1e-20, float64(6e22)}, {1e-320, nil}} {
+		settings := *f.judge.settings
+		settings.MonthlyUSDCap = row.capUSD
+		view, err := judgeView(contractContext(t), f.projects[0], &settings, f.paths[0], f.at)
+		if err != nil || view["percent"] != row.percent {
+			t.Fatal("small finite cap produced an invalid percentage", view, err)
+		}
+	}
+	writeTestFile(t, path, `invalid ledger`)
+	view, err = judgeView(contractContext(t), f.projects[0], f.judge.settings, f.paths[0], f.at)
+	designOK(t, err)
+	if view["pc_month_cost"] != nil || view["percent"] != nil || view["cap"] != "$5" || view["month"].(consoleRow)["cost"] != "$1.0000" {
+		t.Fatal("incomplete PC month became zero or lost project audit", view)
 	}
 }
 

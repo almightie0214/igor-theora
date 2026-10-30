@@ -58,6 +58,35 @@ func SaveJudge(path string, judge Judge, revision string) (string, bool, error) 
 }
 
 func saveJudge(path string, judge Judge, revision string, write func(string, []byte) (string, error)) (string, bool, error) {
+	if err := validateJudge(&judge); err != nil {
+		return "", false, err
+	}
+	changes := map[string]json.RawMessage{"url": nil}
+	var err error
+	for key, value := range map[string]string{"provider": judge.Provider, "model": judge.Model, "url": judge.URL} {
+		if key == "url" && value == "" {
+			continue
+		}
+		changes[key], err = json.Marshal(value)
+		if err != nil {
+			return "", false, err
+		}
+	}
+	return saveJudgeMembers(path, revision, changes, write)
+}
+
+func SaveJudgeCap(path string, capUSD float64, revision string) (string, bool, error) {
+	if err := validateJudgePrices(&Judge{MonthlyUSDCap: capUSD}); err != nil {
+		return "", false, err
+	}
+	raw, err := json.Marshal(capUSD)
+	if err != nil {
+		return "", false, err
+	}
+	return saveJudgeMembers(path, revision, map[string]json.RawMessage{"monthly_usd_cap": raw}, writeConfig)
+}
+
+func saveJudgeMembers(path, revision string, changes map[string]json.RawMessage, write func(string, []byte) (string, error)) (string, bool, error) {
 	rolesMu.Lock()
 	defer rolesMu.Unlock()
 	data, err := readConfigBytes(path)
@@ -67,22 +96,13 @@ func saveJudge(path string, judge Judge, revision string, write func(string, []b
 	if rolesRevision(data) != revision {
 		return "", false, ErrConfigChanged
 	}
-	if err := validateJudge(&judge); err != nil {
-		return "", false, err
-	}
 	fields, err := configFields(data)
 	if err != nil {
 		return "", false, err
 	}
-	changes := map[string]json.RawMessage{"url": nil}
-	for key, value := range map[string]string{"provider": judge.Provider, "model": judge.Model, "url": judge.URL} {
-		if key == "url" && value == "" {
-			continue
-		}
-		changes[key], err = json.Marshal(value)
-		if err != nil {
-			return "", false, err
-		}
+	// An explicit judge object needs its selection; omitted objects use defaults.
+	if fields["judge"] == nil {
+		fields["judge"] = json.RawMessage(`{"provider":"typesafe","model":"jev-preview"}`)
 	}
 	fields["judge"], err = replaceConfigMembers(fields["judge"], changes)
 	if err != nil {
@@ -106,7 +126,7 @@ func sameJudge(a, b *Judge) bool {
 	if a == nil || b == nil {
 		return a.IsJev() && b.IsJev() && a.ModelID() == b.ModelID()
 	}
-	return a.Provider == b.Provider && a.Model == b.Model && a.URL == b.URL
+	return a.Provider == b.Provider && a.Model == b.Model && a.URL == b.URL && a.MonthlyUSDCap == b.MonthlyUSDCap
 }
 
 func validateModelSettings(c Config) error {
