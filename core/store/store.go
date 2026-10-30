@@ -74,6 +74,9 @@ func applyOpenSchema(db *sql.DB) (err error) {
 	if err = ensureNoticeSchema(ctx, tx); err != nil {
 		return err
 	}
+	if err = ensureGoalRelated(ctx, tx); err != nil {
+		return err
+	}
 	if err = ensureAttemptMode(ctx, tx); err != nil {
 		return err
 	}

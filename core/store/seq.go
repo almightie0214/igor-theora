@@ -180,12 +180,17 @@ func (s *Store) TaskBySeq(ctx context.Context, seq int) (graph.Task, error) {
 
 func scanGoal(row interface{ Scan(...any) error }) (graph.Goal, error) {
 	var goal graph.Goal
-	err := row.Scan(&goal.ID, &goal.Title, &goal.Spec, &goal.Summary, &goal.DefectOf, &goal.Seq, &goal.Design, &goal.Issue, &goal.DesignPublished, &goal.Stopped, &goal.Priority)
+	var related string
+	err := row.Scan(&goal.ID, &goal.Title, &goal.Spec, &goal.Summary, &goal.DefectOf, &goal.Seq, &goal.Design, &goal.Issue, &goal.DesignPublished, &goal.Stopped, &goal.Priority, &related)
 	if errors.Is(err, sql.ErrNoRows) {
 		return graph.Goal{}, fmt.Errorf("read goal: %w", ErrGoalNotFound)
 	}
 	if err != nil {
 		return graph.Goal{}, fmt.Errorf("read goal: %w", err)
+	}
+	goal.RelatedGoals, err = parseGoalRelated(goal.ID, related)
+	if err != nil {
+		return graph.Goal{}, err
 	}
 	return goal, nil
 }

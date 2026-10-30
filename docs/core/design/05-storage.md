@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS goals (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, spec TEXT NOT NULL,
   summary TEXT NOT NULL DEFAULT '',
   defect_of TEXT NOT NULL DEFAULT '',
+  related_goals TEXT NOT NULL DEFAULT '[]',
   stopped INTEGER NOT NULL DEFAULT 0,
   priority INTEGER NOT NULL DEFAULT 0 CHECK (priority >= 0),
   first_request_order INTEGER NOT NULL DEFAULT 0 CHECK (first_request_order >= 0),
@@ -212,6 +213,7 @@ CREATE INDEX IF NOT EXISTS events_check_results ON events(kind,json_extract(payl
 | `judge_usage` 감사 열·`purpose` CHECK | 없는 nullable `spend_key TEXT`·`spend_at TEXT`·`estimated_usd REAL`을 추가하고, `memory`가 없으면 schema 정의의 `judge_usage_next`로 명시 열 복사·DROP·RENAME. 선택 비용 메타데이터의 INSERT·UPDATE 검증 trigger 설치 | `BEGIN IMMEDIATE` 잠금 뒤 재검사하고 열 추가·필요한 재구성·trigger를 함께 commit/rollback. 기존 행·id·삭제된 최고 id를 포함한 AUTOINCREMENT 다음 id와 비용 메타데이터 유지. 동시 Open도 같은 잠금에서 처리 |
 | `goals.summary`·`design`·`issue`·`pr`·`landed_commit` | 없는 열에 각각 `TEXT NOT NULL DEFAULT ''`·`TEXT NOT NULL DEFAULT ''`·`INTEGER NOT NULL DEFAULT 0`·`INTEGER NOT NULL DEFAULT 0`·`TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
 | `goals.defect_of` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가. 별도 백필 없음 | 중복 열 허용 |
+| `goals.related_goals` | 없으면 `TEXT NOT NULL DEFAULT '[]'` 추가. 기존 Goal은 빈 목록이며 과거 자료를 변환하지 않음 | 공통 schema의 `BEGIN IMMEDIATE` 안에서 부재를 재확인해 열 추가·schema 적용·다른 초기 보충을 함께 commit/rollback. 동시 Open도 같은 잠금에서 처리하며 읽기 전용 연결은 설치하지 않음 |
 | `goals.seq`·`tasks.seq` | 없는 `INTEGER` 열 추가. NULL 행만 현재 최댓값 뒤에서 Goal `(created_at,rowid)`, Task `(Goal seq,created_at,rowid)` 순으로 채움. `goals_seq`·`tasks_seq` unique index 생성 | 열 추가는 중복 허용. 예약 행 생성 뒤 최댓값·대상 조회 전에 `BEGIN IMMEDIATE`, 채움·두 인덱스는 함께 commit |
 | `tasks.pause_reason`·`task_pause_stop`·`task_pause_state`·`task_pause_insert` | 없으면 빈 문자열 기본값과 이유 enum CHECK로 열을 추가. 기존 paused의 빈 이유는 user_stop, paused 아닌 이유는 빈 값으로 보충하고 미선택 answer_wait는 user_stop으로 정리. 선택 해제 trigger는 execution_selected·command_generation 쓰기에서 paused/answer_wait를 user_stop으로 바꿈. 구 상태 writer의 paused 진입은 user_stop, paused 이탈은 빈 값으로 정규화 | 실행 schema 보충 뒤 한 `BEGIN IMMEDIATE`에서 열·보충·trigger를 함께 commit/rollback. 동시 Open은 잠금 뒤 재검사. 이미 열린 구 연결의 선택·상태 쓰기도 적용하며 이유를 모르는 writer가 answer_wait 사용자 정지를 잃지 않게 함 |
 | `tasks.allowed` | 없으면 `TEXT NOT NULL DEFAULT '[]'` 추가 | 중복 열 허용 |
@@ -258,7 +260,7 @@ CREATE INDEX IF NOT EXISTS events_check_results ON events(kind,json_extract(payl
 
 실패 판단의 직전 지원 판본은 `run_control.attempt_choices_active`의 양쪽 값을 읽는다. 이는 사용자 설정·일반 플래그 체계·실행 계약 번호가 아닌 일회 저장 표식이다. 기본 0은 횟수 기반 기존 소모 실패 정책을 유지하고, 저장된 1은 미해결 판단과 이후 신규 소모 실패 모두를 같은 생산·소비 경계로 처리한다. Open·냉기동·정지·재Open은 1을 0으로 바꾸지 않으며 준비 설치는 0→1을 수행하지 않는다. `AttemptChoicesActive`의 누락 열·행·SQL·값 오류는 비활성으로 숨기지 않는다. 저장 요청·결정·적용 note는 비트와 무관하게 일반 stage 복원보다 먼저 읽어야 직전 바이너리 복귀가 구현 재실행으로 우회하지 않는다. 준비 소비 fixture는 실제 소비 경계와 저장 형식을 고정하며 과거 실행 파일을 실행했다는 근거로 대신하지 않는다.
 
-`OpenReadOnly(path)`는 존재하는 일반 DB 파일만 `mode=ro`로 열며 연결마다 `query_only=ON; foreign_keys=ON; busy_timeout=5000`을 적용한다. 연결은 하나이고 DB 생성·schema 적용·보충·데이터 변경·커밋 훅은 없다. WAL 조회용 `-wal`·`-shm` 보조 파일은 허용한다. 다른 연결의 새 commit을 읽어야 하므로 `immutable=1`은 쓰지 않는다. Goal·Task·의존·run·event 조회에 필요한 열을 검사하며 대화 목록의 `designChatColumns`와 턴 읽기의 `designTurnColumns`를 실제 조회와 같은 JOIN에 두고 `LIMIT 0`으로 준비한다. 대기 판정의 상관 하위 질의가 읽는 `choice_closed_at`·`decision`·`source_turn_id`와 Task 연결의 `task_goal_id`·`task_id`·`task_question_seq`, 문맥 판본 `context_version`도 함께 확인하므로 미보충 출처가 읽기 가능으로 통과한 뒤 대화 조회에서 실패하지 않는다. 조회와 검사에 같은 SQL 상수를 써 필요한 열이 따로 어긋나지 않게 한다. `tasks.pause_reason`만 없는 DB는 schema를 바꾸지 않고 paused를 user_stop, 나머지를 빈 이유로 읽는다. 단건·목록·표시 번호·콘솔 조회가 같은 열 선택과 scanner를 쓴다. 그 밖의 필요한 열이 없으면 `ErrReadSchemaUnsupported`와 함께 닫아 등록 프로젝트의 오류 출처로 제외하고, 추가 열은 허용한다. 읽기 연결에서는 열을 보충하지 않으며, 쓰기 `Open`으로 필요한 열을 보충한 DB는 다시 읽을 수 있다. 등록 프로젝트 출처·조회 불가의 화면 처리와 운영용 Store 경계는 §18 참고.
+`OpenReadOnly(path)`는 존재하는 일반 DB 파일만 `mode=ro`로 열며 연결마다 `query_only=ON; foreign_keys=ON; busy_timeout=5000`을 적용한다. 연결은 하나이고 DB 생성·schema 적용·보충·데이터 변경·커밋 훅은 없다. WAL 조회용 `-wal`·`-shm` 보조 파일은 허용한다. 다른 연결의 새 commit을 읽어야 하므로 `immutable=1`은 쓰지 않는다. Goal·Task·의존·run·event 조회에 필요한 열(`goals.related_goals` 포함)을 검사하며 대화 목록의 `designChatColumns`와 턴 읽기의 `designTurnColumns`를 실제 조회와 같은 JOIN에 두고 `LIMIT 0`으로 준비한다. 대기 판정의 상관 하위 질의가 읽는 `choice_closed_at`·`decision`·`source_turn_id`와 Task 연결의 `task_goal_id`·`task_id`·`task_question_seq`, 문맥 판본 `context_version`도 함께 확인하므로 미보충 출처가 읽기 가능으로 통과한 뒤 대화 조회에서 실패하지 않는다. 조회와 검사에 같은 SQL 상수를 써 필요한 열이 따로 어긋나지 않게 한다. `tasks.pause_reason`만 없는 DB는 schema를 바꾸지 않고 paused를 user_stop, 나머지를 빈 이유로 읽는다. 단건·목록·표시 번호·콘솔 조회가 같은 열 선택과 scanner를 쓴다. 그 밖의 필요한 열이 없으면 `ErrReadSchemaUnsupported`와 함께 닫아 등록 프로젝트의 오류 출처로 제외하고, 추가 열은 허용한다. 읽기 연결에서는 열을 보충하지 않으며, 쓰기 `Open`으로 필요한 열을 보충한 DB는 다시 읽을 수 있다. 등록 프로젝트 출처·조회 불가의 화면 처리와 운영용 Store 경계는 §18 참고.
 
 `ConsoleTasks`는 전체 Task의 lifecycle 상태와 저장 `updated_at`을 같은 SELECT statement의 같은 행에서 읽고 `ConsoleTask.UpdatedAt`으로 전달한다. 실행 열 지원·미지원 모두 같은 시각 열을 읽으며 별도 시각 질의와 결합하지 않는다. 완료 전이가 다른 연결에서 커밋되어도 상태·시각은 커밋 전 또는 후의 한 statement snapshot을 따른다. 콘솔의 Goal 상태·완료 수·전체 수와 이력 시각, 각 Task 시각은 이 집합에서 유도한다. 실행 제어 generation이나 priority 변화는 이 일관성의 근거가 아니며, run·event 등 다른 조회까지 전역 snapshot으로 묶는 보장은 아니다. SQL·취소·scan 오류는 그대로 반환하고 다른 조회로 값을 보충하지 않는다.
 
@@ -287,6 +289,8 @@ Task 입력의 미전달 조회와 검토 이력은 같은 읽기 transaction에
 구현: [읽기 전용](../../../core/store/read.go), [판정 감사](../../../core/store/jev_audit.go), [커밋 알림·변경 번호](../../../core/store/changes.go).
 
 ### 5.3 카드·동작의 쓰기 경계
+
+- 관련 Goal 문맥의 정본은 `goals.related_goals`의 JSON 배열 하나다. 등록·갱신 writer는 같은 프로젝트에 존재하는 비예약 Goal만 허용하며 done·closed 대상도 자료로 참조한다. 형식은 §10.3을 따르고, 누락 대상·예약 대상은 Goal·Task·edge·변경 note와 함께 전체 rollback한다. 새 등록의 생략은 빈 목록, patch·same-id 초안 등록의 생략은 저장값 유지, 명시 `[]`는 비움이다. 다른 필드만 갱신하는 writer는 저장된 목록을 지우지 않는다. `goalColumns`·`scanGoal`을 쓰는 단건·번호·목록·`GoalCard` 읽기는 목록을 그대로 반환하고 잘못 저장된 JSON·형식 오류를 빈 문맥으로 바꾸지 않는다. 목록은 Task 의존이 아니므로 실행 선택·우선순위·슬롯·완료 상태와 참조 대상의 사양·Task를 바꾸지 않으며 역방향 쓰기나 재귀 확장도 하지 않는다.
 
 - `RecordDecision`은 선택 `SourceDecision`·`SourceInput`을 같은 event writer transaction에서 검증한다. 원 D는 실제 결정 note이고 작성 run의 실제 소유 Task가 같아야 하며 parent·lane·이전 attempt 사이 참조도 허용한다. 입력 참조는 D 참조와 함께만 허용하고 같은 Task에서 전달된 입력이어야 한다. 해당 D의 판정 지시 또는 명시 연결 질문을 거친 사람 답만 인정하며 요청 종류·부모·원문을 실제 원천과 대조한다. 없는 참조·다른 Task·비결정·다른 D·미전달 입력은 쓰기 없이 거부한다. `RecordDecisionQuestion`은 선택 D 참조를 같은 검증으로 저장하며 기존 `RecordAdvisorQuestion`은 참조 없이 같은 writer에 위임한다. 같은 run/call_id는 참조까지 동일할 때만 멱등이며 내용·참조 변경과 기록 실패는 전체 rollback한다. 질문의 부모 구현 run 제한과 기존 질문 확정·표시·답 접수 정책은 그대로다.
 

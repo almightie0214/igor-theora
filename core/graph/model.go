@@ -6,6 +6,7 @@ type Goal struct {
 	ID, Title, Spec string
 	Summary         string
 	DefectOf        string
+	RelatedGoals    []string
 	SummarySet      bool
 	Design          string
 	DesignSet       bool

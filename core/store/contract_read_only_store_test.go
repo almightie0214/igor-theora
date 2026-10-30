@@ -25,6 +25,7 @@ func TestReadOnlyStore(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"StoreReadOnly", checkStoreReadOnly},
+		{"RelatedGoals", checkReadRelatedGoals},
 		{"ReadOnlyBeforeExecutionSchema", checkReadOnlyBeforeExecutionSchema},
 		{"ReadOnlyControlColumns", checkReadOnlyControlColumns},
 		{"DesignDeliveriesReadOnly", checkDesignDeliveriesReadOnly},
@@ -215,7 +216,7 @@ func checkExecutionOldBoard(t *testing.T, r *Store, ref graph.TaskRef) {
 }
 
 func checkReadOnlySchema(t *testing.T) {
-	for _, mutation := range []string{"ALTER TABLE tasks DROP COLUMN compare", "ALTER TABLE tasks DROP COLUMN checks", "DROP TABLE events"} {
+	for _, mutation := range []string{"ALTER TABLE goals DROP COLUMN related_goals", "ALTER TABLE tasks DROP COLUMN compare", "ALTER TABLE tasks DROP COLUMN checks", "DROP TABLE events"} {
 		path := filepath.Join(t.TempDir(), "core.sqlite3")
 		s, err := Open(path)
 		if err != nil {

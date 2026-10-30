@@ -237,6 +237,7 @@ func checkRestartWaitError(t *testing.T) {
 
 func caseRestartContinuesImplement(t *testing.T) {
 	t.Parallel()
+	t.Run("raw round2 answer after request", checkRestartRawImplementAnswer)
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Limits.MaxTotalTokens = 5
 	f.deps.Limits.MaxRunDuration = 30 * time.Second
@@ -287,6 +288,121 @@ func caseRestartContinuesImplement(t *testing.T) {
 	checkContinuedRuns(t, f, first)
 	f.cancel()
 	checkStopped(f, stopped)
+}
+
+func checkRestartRawImplementAnswer(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	requests := make(chan codex.Request, 3)
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return rejectReview(), nil
+		}
+		return passPacketReview(req), nil
+	})
+	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		switch n {
+		case 0:
+			return writeSubmit("t1.txt", "before answer\n"), nil
+		case 1:
+			return response(toolCall("ask_user", map[string]string{"question": "Round two choice?"})), nil
+		case 2, 3:
+			requests <- req
+			<-ctx.Done()
+			return codex.Response{}, ctx.Err()
+		default:
+			requests <- req
+			return response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "answered\n"}), toolCall("submit", map[string]any{"summary": "Apply answer", "tests_run": []string{"fixture"}, "dispositions": []map[string]any{{"finding": 1, "action": "rejected", "reason": "Checked the requested behavior"}}})), nil
+		}
+	})
+	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+	f.waitJobs()
+	source := runsAt(f.runs("t1"), "implement")[1]
+	if source.Round != 2 || source.Failure != graph.NeedsInput {
+		t.Fatal("fixture did not produce the raw round-two question", source)
+	}
+	if err := f.db.Answer(f.ctx, ref(f.task("t1")), "Keep the second-round behavior", "human"); err != nil {
+		t.Fatal(err)
+	}
+	if task := f.task("t1"); task.Status != graph.ReadyStatus || task.Attempt != source.Attempt {
+		t.Fatal("answer did not commit Ready", task)
+	}
+	before, err := f.db.Events(f.ctx, source.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		f.tick()
+		req := awaitSignal(t, f.waitCtx, requests)
+		checkRawAnswerRequest(t, req, "Round two choice?", "Keep the second-round behavior")
+		checkRawAnswerSavedRequest(t, f, source, req)
+		reopenRawAnswerFixture(t, f, source.Worktree)
+	}
+	f.done()
+	checkRawAnswerRequest(t, awaitSignal(t, f.waitCtx, requests), "Round two choice?", "Keep the second-round behavior")
+	checkRawAnswerSource(t, f, source.ID, "Round two choice?", "Keep the second-round behavior")
+	checkRawAnswerRestartDone(t, f, source, before)
+}
+
+func reopenRawAnswerFixture(t *testing.T, f *fixture, worktree string) {
+	f.cancel()
+	f.waitJobs()
+	if err := f.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	f.db, err = store.Open(filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.deps.Store = f.db
+	f.ctx, f.cancel = context.WithCancel(f.waitCtx)
+	t.Cleanup(f.cancel)
+	f.e = New(f.deps)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(worktree, "t1.txt"))
+	if err != nil || string(data) != "before answer\n" {
+		t.Fatal("restart lost the original worktree", string(data), err)
+	}
+}
+
+func checkRawAnswerRestartDone(t *testing.T, f *fixture, source store.Run, before []store.Event) {
+	after, err := f.db.Events(f.ctx, source.ID)
+	if err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatal("restart rewrote the original question/answer events", err)
+	}
+	implement := runsAt(f.runs("t1"), "implement")
+	if len(implement) != 5 || len(runsAt(f.runs("t1"), "prepare")) != 1 {
+		t.Fatal("answer restart prepared again or changed execution count", implement)
+	}
+	for i := 2; i < len(implement); i++ {
+		var result attemptRunResult
+		run := implement[i]
+		if err := json.Unmarshal([]byte(run.Result), &result); err != nil || result.ContinuedFrom != implement[i-1].ID || run.Attempt != source.Attempt || run.Round != source.Round || run.Worktree != source.Worktree {
+			t.Fatal("restart lost same-round implement ancestry", run, result, err)
+		}
+	}
+	if err := checkImplementOrder(taskAttemptRuns(f.runs("t1"))); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkRawAnswerSavedRequest(t *testing.T, f *fixture, source store.Run, req codex.Request) {
+	implement := runsAt(f.runs("t1"), "implement")
+	run := implement[len(implement)-1]
+	if run.Attempt != source.Attempt || run.Round != source.Round || run.Worktree != source.Worktree {
+		t.Fatal("Ready dispatch changed the answered execution", run)
+	}
+	events, err := f.db.Events(f.ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := RunRequests(events)
+	if err != nil || len(saved) != 1 || !reflect.DeepEqual(saved[0].Items, req.Items) {
+		t.Fatal("provider request was not durably stored", saved, err)
+	}
 }
 
 func checkContinuedRuns(t *testing.T, f *fixture, first store.Run) {

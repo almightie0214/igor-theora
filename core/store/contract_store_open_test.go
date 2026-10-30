@@ -30,6 +30,7 @@ func TestStoreOpen(t *testing.T) {
 		{"IndexStatsLimited", checkOpenIndexStatsLimited},
 		{"IndexStatsAtomic", checkOpenIndexStatsAtomic},
 		{"GoalDefectColumn", checkOpenDefectColumn},
+		{"RelatedGoals", checkOpenRelatedGoals},
 		{"TaskChecks", checkOpenTaskChecks},
 		{"RunsRebuildKeepsRows", checkRunsRebuildKeepsRows},
 		{"RunsRebuildWithTriggers", checkRunsRebuildWithTriggers},

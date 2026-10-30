@@ -190,28 +190,53 @@ func integrationGate(run store.Run) bool {
 	return run.Stage == "gate" && filepath.Base(run.Worktree) == "integration"
 }
 
+func mergeQuestionRun(runs []store.Run) *store.Run {
+	if len(runs) == 0 {
+		return nil
+	}
+	last := runs[len(runs)-1]
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.Round != last.Round || run.Attempt != last.Attempt || run.GoalID != last.GoalID || run.TaskID != last.TaskID {
+			return nil
+		}
+		if integrationGate(run) || run.Stage == "implement" {
+			continue
+		}
+		if run.Stage == "merge" && run.Failure == graph.NeedsInput {
+			return &runs[i]
+		}
+		return nil
+	}
+	return nil
+}
+
 func (e *Engine) storedMergeEntry(ctx context.Context, a *attemptState, runs []store.Run, found bool) (bool, error) {
 	last := runs[len(runs)-1]
-	source := len(runs) - 1
-	for source > 0 && runs[source].Stage == "implement" && runs[source].Round == last.Round {
-		source--
-	}
-	origin := runs[source]
-	if origin.Round != last.Round || origin.Stage != "merge" || origin.Failure != graph.NeedsInput {
+	origin := mergeQuestionRun(runs)
+	if origin == nil {
 		return false, nil
 	}
 	events, err := e.deps.Store.Events(ctx, origin.ID)
 	if err != nil {
 		return false, err
 	}
-	if !storedQuestionEvents(events) {
-		return false, nil
+	stored := storedQuestionEvents(events)
+	if !stored {
+		answered, err := e.hasOperatorAnswer(ctx, origin.ID)
+		if err != nil || !answered {
+			return false, err
+		}
 	}
 	a.entry = "implement"
 	if last.Stage == "implement" && found {
 		selectImplementEntry(a, last, found)
 	} else {
-		a.feedback = restartText(last.Failure, "implementer")
+		if stored {
+			a.feedback = restartText(last.Failure, "implementer")
+		} else {
+			applyOperator(a, 0)
+		}
 		if last.Stage == "implement" {
 			a.continuedFrom = last.ID
 		}
@@ -227,7 +252,11 @@ func (e *Engine) answeredEntry(ctx context.Context, a *attemptState, runs []stor
 		if budgetLimit(*source) {
 			applyBudgetOperator(a, source.ID)
 		} else {
-			applyOperator(a, source.ID)
+			id := source.ID
+			if source.Stage == "merge" {
+				id = 0
+			}
+			applyOperator(a, id)
 		}
 		if last := runs[len(runs)-1]; last.Stage == "implement" {
 			a.continuedFrom = last.ID

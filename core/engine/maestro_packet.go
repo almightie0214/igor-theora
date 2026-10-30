@@ -113,7 +113,7 @@ func (e *Engine) maestroGoal(ctx context.Context, id string) (registeredGoal, er
 		}
 		definitions = append(definitions, def)
 	}
-	data, err := json.MarshalIndent(map[string]any{"id": goal.ID, "title": goal.Title, "spec": goal.Spec, "tasks": definitions}, "", "  ")
+	data, err := json.MarshalIndent(map[string]any{"id": goal.ID, "title": goal.Title, "spec": goal.Spec, "related_goals": goal.RelatedGoals, "tasks": definitions}, "", "  ")
 	return registeredGoal{goal.Title, goal.Spec, string(data), goal.Design}, err
 }
 

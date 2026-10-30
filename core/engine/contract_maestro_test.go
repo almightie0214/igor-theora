@@ -2,10 +2,12 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -67,6 +69,9 @@ func caseMaestroUpdatesGoalPatch(t *testing.T) {
 		[]graph.Edge{{GoalID: "g2", FromGoal: "g1", From: "t1", To: "other"}}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","goal":{"related_goals":["g2"]}}`), "human"); err != nil {
+		t.Fatal(err)
+	}
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("ask_user", map[string]any{"question": "May I also change extra.txt?"})), nil
@@ -77,6 +82,15 @@ func caseMaestroUpdatesGoalPatch(t *testing.T) {
 	f.provider.set("t1/maestro", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
+			_, body, ok := strings.Cut(req.Items[0].Text, "Registered Goal JSON:\n")
+			var card map[string]json.RawMessage
+			if err := json.NewDecoder(strings.NewReader(body)).Decode(&card); err != nil || !ok {
+				t.Errorf("registered Goal JSON: %s %v", body, err)
+			}
+			var related []string
+			if err := json.Unmarshal(card["related_goals"], &related); err != nil || !slices.Equal(related, []string{"g2"}) {
+				t.Errorf("registered related_goals = %v: %v", related, err)
+			}
 			target, untouched = f.task("t1"), f.task("t2")
 			if target.Status != graph.Blocked || !strings.HasPrefix(target.BlockedReason, "needs_input:") {
 				t.Errorf("expected a needs_input Task: %+v", target)
@@ -106,6 +120,9 @@ func caseMaestroUpdatesGoalPatch(t *testing.T) {
 	runs := runsAt(f.runs("t1"), "maestro")
 	if len(runs) != 1 || runs[0].Status != "succeeded" || runs[0].Result != `{"action":"answer","text":"Use the expanded scope"}` || f.provider.count("t1/maestro") != 3 {
 		t.Fatalf("patch did not continue through answer: %+v", runs)
+	}
+	if got, err := f.db.Goal(f.ctx, "g1"); err != nil || !slices.Equal(got.RelatedGoals, []string{"g2"}) {
+		t.Fatalf("patch lost related_goals: %+v %v", got, err)
 	}
 	if got, err := f.db.Goal(f.ctx, "g2"); err != nil || got.Title != other.Title {
 		t.Fatalf("other Goal changed: %+v %v", got, err)

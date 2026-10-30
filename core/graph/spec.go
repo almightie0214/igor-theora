@@ -116,7 +116,7 @@ func specPathRune(r rune) bool {
 }
 
 func ParseGoalSpec(data []byte) (Goal, []Task, []Edge, error) {
-	fields, err := objectFields(data, "$", []string{"id", "title", "spec", "summary", "defect_of", "design", "tasks"})
+	fields, err := objectFields(data, "$", []string{"id", "title", "spec", "summary", "defect_of", "related_goals", "design", "tasks"})
 	if err != nil {
 		return Goal{}, nil, nil, err
 	}
@@ -125,6 +125,9 @@ func ParseGoalSpec(data []byte) (Goal, []Task, []Edge, error) {
 		return Goal{}, nil, nil, err
 	}
 	if err = applyDefectOf(fields, &goal); err != nil {
+		return Goal{}, nil, nil, err
+	}
+	if err = applyRelatedGoals(fields, &goal); err != nil {
 		return Goal{}, nil, nil, err
 	}
 	if err = applyDesign(fields, &goal); err != nil {
@@ -166,6 +169,27 @@ func applyDefectOf(fields map[string]json.RawMessage, goal *Goal) error {
 		if !found || !validID(goalID) || !validID(taskID) {
 			return &SpecError{"defect_of", "$.defect_of", "expected goal/task"}
 		}
+	}
+	return nil
+}
+
+func applyRelatedGoals(fields map[string]json.RawMessage, goal *Goal) error {
+	if err := decodeField(fields, "related_goals", "$", &goal.RelatedGoals); err != nil {
+		return err
+	}
+	seen := make(map[string]bool)
+	for i, id := range goal.RelatedGoals {
+		at := fmt.Sprintf("$.related_goals[%d]", i)
+		if !validID(id) {
+			return &SpecError{"related_goals", at, "expected lowercase goal slug of 1-40 characters"}
+		}
+		if id == goal.ID {
+			return &SpecError{"related_goals", at, "cannot refer to itself"}
+		}
+		if seen[id] {
+			return &SpecError{"related_goals", at, "duplicate goal"}
+		}
+		seen[id] = true
 	}
 	return nil
 }

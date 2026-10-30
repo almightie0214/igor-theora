@@ -62,21 +62,98 @@ func caseAnswerContinuesAttempt(t *testing.T) {
 func caseStoredMergeAnswer(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
 	a := seedMergeReady(t, f)
 	if err := f.e.openStage(f.ctx, a, "merge"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.db.FinishRun(f.ctx, a.runID, "failed", graph.NeedsInput, `{"question":"Repository settings?"}`, a.usage, f.clock.Now()); err != nil {
+	if err := f.e.openTaskGit(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	appendRestartEvent(t, f, a.runID, "note", map[string]any{"operator_answer": agent.OperatorAnswer{Question: "Repository settings?", Answer: "Updated"}}, f.clock.Now())
-	f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Repository settings?", MaxAttempts: f.deps.Limits.MaxAttempts})
-	f.transition("t1", graph.Event{Kind: graph.Answer})
-	if ready, err := f.e.restartAttempt(f.ctx, f.task("t1")); err != nil || ready == nil || ready.entry != "merge" {
-		t.Fatal("stored merge fixture cannot restart", ready, err)
+	source := a.runID
+	if err := f.db.FinishRun(f.ctx, source, "failed", graph.NeedsInput, `{"question":"Repository settings?"}`, a.usage, f.clock.Now()); err != nil {
+		t.Fatal(err)
 	}
-	if next, err := f.e.answeredImplement(f.ctx, f.task("t1")); err != nil || next != nil {
-		t.Fatal("stored merge answer entered merge", next, err)
+	f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Repository settings?", MaxAttempts: f.deps.Limits.MaxAttempts})
+	if err := f.db.Answer(f.ctx, ref(a.task), "Updated repository settings", "human"); err != nil {
+		t.Fatal(err)
+	}
+	if task := f.task("t1"); task.Status != graph.ReadyStatus || task.Attempt != a.task.Attempt {
+		t.Fatal("normal answer writer did not commit Ready", task)
+	}
+	requests := make(chan codex.Request, 4)
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requests <- req
+		return writeSubmit("t1.txt", "updated repository settings\n"), nil
+	})
+	f.done()
+	req := awaitSignal(t, f.waitCtx, requests)
+	if len(requests) != 0 {
+		t.Fatal("merge answer opened duplicate implement requests")
+	}
+	checkRawAnswerRequest(t, req, "Repository settings?", "Updated repository settings")
+	checkRawMergeAnswerDone(t, f, source)
+}
+
+func checkRawMergeAnswerDone(t *testing.T, f *fixture, source int64) {
+	implement := runsAt(f.runs("t1"), "implement")
+	original := implement[0]
+	if len(implement) != 2 || implement[1].Attempt != original.Attempt || implement[1].Round != original.Round || implement[1].Worktree != original.Worktree || len(runsAt(f.runs("t1"), "prepare")) != 1 {
+		t.Fatal("merge answer discarded the original execution", implement, f.log.String())
+	}
+	var result attemptRunResult
+	if err := json.Unmarshal([]byte(implement[1].Result), &result); err != nil || result.ContinuedFrom == source || result.ContinuedFrom != 0 && result.ContinuedFrom != original.ID {
+		t.Fatal("merge question became an implement conversation link", implement[1].Result, err)
+	}
+	checkRawAnswerSource(t, f, source, "Repository settings?", "Updated repository settings")
+	if err := checkImplementOrder(taskAttemptRuns(f.runs("t1"))); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkRawAnswerRequest(t *testing.T, req codex.Request, question, answer string) {
+	count := 0
+	for _, item := range req.Items {
+		if item.Kind == "message" && item.Role == "user" {
+			count += strings.Count(item.Text, answer)
+		}
+	}
+	if count != 1 {
+		t.Errorf("raw answer delivered %d times: %s", count, requestText(req))
+	}
+	requireText(t, requestText(req), question, answer)
+}
+
+func checkRawAnswerSource(t *testing.T, f *fixture, source int64, question, answer string) {
+	count := 0
+	for _, run := range f.runs("t1") {
+		events, err := f.db.Events(f.ctx, run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range events {
+			var note struct {
+				Operator *agent.OperatorAnswer `json:"operator_answer"`
+				Stored   bool                  `json:"stored_question"`
+			}
+			if event.Kind != agent.Note || json.Unmarshal([]byte(event.Payload), &note) != nil {
+				continue
+			}
+			if note.Stored {
+				t.Fatal("raw question fixture gained a marker", event)
+			}
+			if note.Operator != nil {
+				count++
+				if run.ID != source || note.Operator.Question != question || note.Operator.Answer != answer {
+					t.Fatal("answer attached to the wrong source", run, event)
+				}
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatal("answer source was duplicated or lost", count)
 	}
 }
 
