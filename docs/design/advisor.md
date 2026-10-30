@@ -15,8 +15,8 @@
 4. wait_answer의 사람 답은 기본 20분(limits.human_wait)까지 슬롯을 유지한다. 기한 뒤 합류·정리를 마치고 paused/answer_wait로 자리를 놓는다. 답이 오면 실행 선택·선행·touches·슬롯 조건 아래 다음 빈자리를 일반 우선순위보다 먼저 얻되 다른 Task를 끊지 않는다.
 5. user_stop·선택 해제·닫힘은 답으로 취소하지 않는다. 재시작은 질문·기한·attempt·round·worktree를 유지한다.
 6. submit은 진행 중 검토자를 합류하고 미전달 지시를 전달한 뒤 수용한다. 구현자는 redirect를 근거와 함께 거절할 수 있고 최종 독립 검토자가 원 지시·응답·실패를 함께 본다.
-7. 종료형 ask_user·needs_input 생성·Answer 전이·task answer 실행 경로를 제거한다. 기존 열린 질문과 미소비 tell은 새 경로로 연결하고 과거 기록은 지우지 않는다. 조율자의 다른 막힘 처리·예산 승인·시도 정책은 유지한다.
-8. 엔진만 교체되어 구 UI/CLI가 성공한 tell도 새 소비자에게 전달된다. 지원하는 직전 설치/복귀 바이너리는 준비 코드를 포함하도록 활성화 전에 확인하며, 성공 응답 뒤 입력 유실을 허용하지 않는다.
+7. 종료형 ask_user·needs_input 생성·Answer 전이·task answer 실행 경로를 제거한다. 과거 질문·답·tell의 원문·번호·이력 조회와 현행 입력 전달을 보존하되 과거 실행의 새 답 자동 변환·재개 보장을 추가하지 않는다. 다른 Goal이 소유한 정책 변경을 되돌리지 않는다 (§14).
+8. 현재 판본의 정상 입력·기록 보존을 검증한다. 실패하면 기존 절차로 롤백하고 실제 증거에 따라 새 Goal로 보완한다. 이를 대비한 영구 마이그레이션·구버전 호환 코드는 남기지 않으며 구버전 재Open/새 쓰기·혼용·복귀 성공의 사전 증명을 남은 Task의 조건으로 두지 않는다 (§14).
 
 확인: 검토 전 필수 자동 검사는 각 Task checks와 기존 theora.gate.json의 후보 gate다. 임시 DB/홈·scripted provider·가짜 시계·채널을 사용하고 저장 결과·재Open·경합을 확인한다. 전체 검사는 gate가 한다.
 
@@ -70,9 +70,11 @@ main
 ```
 따라서 기준 실행 전후와 이번 저장 직전 main HEAD는 같다. 이 근거는 checks의 기준 실행 확인이며 전체 gate나 아직 없는 후보/새 테스트의 통과 증거가 아니다. r2의 context canceled 실행은 중단 기록으로 남고 성공으로 소급 표시하지 않는다. 현재 추적 파일 변경은 없으며 `git status --short`에는 요청과 무관한 `?? benchmarks/frontier/`만 있다. 이 자료는 수정하거나 검사 근거로 쓰지 않았다.
 
-착륙 뒤 운영 관찰은 운영자 담당·미실행이다. 새 엔진과 임시 프로젝트에서 구 UI의 tell→새 구현 전달, 준비 판본으로 복귀 뒤 계속 읽기/쓰기, blocked 사람 넘김→tell→재판단→선택된 구현 재개, answer_wait와 user_stop 경합, 설정 저장을 확인한다. 모양은 [UI 디자인 표준](../../docs/core/ui-design-standard.md), 동작은 [UI/UX 원칙](../../docs/core/uiux-principles.md)을 따르고 [REVIEW-PROTOCOL §8](../../docs/core/REVIEW-PROTOCOL.md#8-콘솔-화면-검수-착륙-뒤-운영자)에 따라 1440×900·1024×768·390×844 × 라이트/다크를 캡처한다. 환경·실행 revision·입력/질문 id·원문·상태·미확인 항목을 .theora/evidence/advisor/에 남긴다. 실제 20분 수동 대기·IME를 검토 전 필수로 요구하지 않는다. 등록 준비 지적의 두 항목인 기준 검사와 설정 항목명 결정은 위와 같이 완료했고, 기준 실행 원문도 이번 검토 입력에 포함한다.
+착륙 뒤 운영 관찰은 운영자 담당·미실행이다. 현재 판본과 임시 프로젝트에서 정상 tell·Task 답 전달, blocked 사람 넘김→tell→재판단→선택된 구현 재개, answer_wait와 user_stop 경합, 설정 저장을 확인한다. 과거 UI/CLI 혼용과 복귀 판본의 새 쓰기 지원은 관찰·완료 조건이 아니며 실제 실패는 §14의 롤백·후속 Goal로 다룬다. 모양은 [UI 디자인 표준](../../docs/core/ui-design-standard.md), 동작은 [UI/UX 원칙](../../docs/core/uiux-principles.md)을 따르고 [REVIEW-PROTOCOL §8](../../docs/core/REVIEW-PROTOCOL.md#8-콘솔-화면-검수-착륙-뒤-운영자)에 따라 1440×900·1024×768·390×844 × 라이트/다크를 캡처한다. 환경·실행 revision·입력/질문 id·원문·상태·미확인 항목을 .theora/evidence/advisor/에 남긴다. 실제 20분 수동 대기·IME를 검토 전 필수로 요구하지 않는다. 등록 준비 지적의 두 항목인 기준 검사와 설정 항목명 결정은 위와 같이 완료했고, 기준 실행 원문도 이번 검토 입력에 포함한다.
 
 ## 1. 부족한 것
+
+이 절은 등록 당시의 문제 분해다. 완료 Task가 해결한 준비/전환 문제를 남은 question-cutover의 새 의무로 다시 적용하지 않는다. 현재 미완료 범위는 §14를 따른다.
 
 1-1. 질문이 실행을 끝낸다(core/agent/finish.go:54–68). 종료형 질문의 비동기 대체와 마지막 제거가 필요하다. 담당: advisor-flow, drop-question.
 1-2. Tell은 최신 run의 operator_message에 쓰고 run이 없으면 거부한다(core/store/maestro.go:20–44). events도 run_id가 필수다(core/store/schema.sql:51–55). 첫 run 전 입력과 기존 writer 연결이 필요하다. 담당: input-store, live-input.
@@ -87,27 +89,21 @@ main
 
 재사용: parent_run·reviewer 사슬·graph.Next/store writer·실행 선택·slot/touches·Clock/wake·캐시 비용 경계를 쓴다. docs/core/design/05-storage.md:194의 runs 재구성은 trigger/view 원문을 같은 transaction에서 복원하므로 입력 연결 trigger도 그 경계를 따른다. 위 인용은 이번 저장 전 다시 읽었다. Task 줄 수는 분할 추정이지 측정한 diff나 이슈의 줄 수 보장이 아니다.
 
-## 2. 선행·소유권·전환 순서
+## 2. 현재 선행·소유권·변경 경계
 
-첫 input-store는 decide-and-record/asset-guidance와 simplify-exec-control/goal-review 뒤다. 등록된 5번의 결정 계약은 기존 events note, 작성 run+call_id 중복 방지, D<seq>, Markdown 렌더링이며 core/store/decisions.go·core/engine/decisions.go가 소유한다. 6번은 이 확정 기록을 읽어 원천 결정 seq에 자식 요청 하나를 연결한다. 파일 감시/재파싱·별도 결정 정본을 만들지 않고, 확정 뒤 통지 전에 중단돼도 reset이 누락 요청을 완결한다. 기록 성공 뒤 연결이 실패하면 성공한 확인으로 꾸미지 않는다. 5번의 사용자 소유 결정 판단·범위 검토·asset 검토 계약은 유지한다.
+현재 등록된 완료 Task와 원래 deps는 보존한다. input-store·advisor-flow·input-cutover·question-guidance·drop-question·question-entry·decision-input이 제공한 현재 정상 기능은 재사용하며 그 당시 준비/활성화/복귀 검사를 다시 수행할 새 의무로 만들지 않는다. 완료 Task의 당시 순서와 계약은 §10·§12의 이력이다.
 
-입력 저장/전달·남는 blocked 소비·advisor·대기·화면·생산자 코드를 준비하되, 새 입력 정책은 input-cutover 전에는 켜지 않는다. run_control에 task_inputs_active(기본 0) 한 열을 더해 준비 판본이 이 비트를 읽고 모든 새 동작을 처리할 수 있게 한다. 이는 사용자 설정·새 실행 계약 번호가 아니라 이 변경의 일회 활성화 표식이다. 각 준비 Task 끝에도 기존 실행이 동작한다. 새 도구를 가용 목록 밖에서 계약이 강제하지 않는다.
+남은 question-cutover의 결과는 현행 비종료 입력 경로를 유지하며 종료형 질문 도구·공개 API·전용 경로를 제거하는 것이다. 과거 자료의 원문과 현재 이력 조회는 보존한다. 이미 제공된 최소 읽기·정상 소비 소유점을 재사용하며 이관·백필·marker·별도 호환 경로를 늘리지 않는다. 새 판본이 쓴 자료를 구버전으로 다시 열고 새 답까지 쓰는 자동 호환을 자료 보존에서 추론하지 않는다.
 
-input-cutover의 구현자는 편집 전 현재 Engine revision R에 직접 선행 advisor-flow의 실제 merged_commit C가 included임을 5번 실행 관측으로 확인한다. advisor-flow의 선행 DAG가 모든 준비 코드를 포함한다. 누락/unknown/미포함이면 기존 질문 경계로 활성 판본 필요를 알리고 전환 코드를 진행하지 않는다. 파일상의 바이너리·main head·선행 done만으로 대체하지 않는다. 확인된 준비 판본이 직전 설치/복귀 판본이 되는 순서에서, 다음 활성 판본의 엔진이 store writer로 0→1을 원자 확정한다. 사용자 DB를 설계자/구현자가 직접 쓰지 않는다.
+현재 실행에 실제로 필요한 선행 포함 판단은 기존 Engine revision·switch_on_merge 경계를 사용한다. 직전 설치/자동 복귀 대상의 수집·고정 지원 판본 제공·후보 산출물의 구판 소비/새 쓰기 교차 검사는 question-cutover의 선행·제출·완료 조건에서 제외한다. 실패하면 기존 롤백과 실제 실패 증거의 새 Goal로 대응한다. 사용자 원문과 구체적 코드·검증 경계는 §14가 정한다.
 
-준비 판본도 저장된 1을 읽으면 새 입력·질문·paused를 처리하므로 빠른 실패로 그 판본에 복귀해도 소비가 끊기지 않는다. 준비 전 구 UI/CLI는 계속 기존 operator_message event로 쓰며 §3의 원자적 연결을 통해 들어온다. 임의의 더 오래된 바이너리로 수동 다운그레이드는 지원 대상이 아니다. 최종 판본은 활성 입력을 현행 규칙으로 쓰고 준비 분기를 제거하되 직전 준비 판본이 읽을 1 표식·기존 event 형식은 없애지 않는다. 조율자 제거 Goal에서 이 한시 소비 예외를 제거한다.
-
-그 뒤 question-guidance가 실제 실행 R에 input-cutover C 포함을 확인하고 활성 계약·문서를 바꾼다. 그 다음의 저장 질문 전환은 다음 순서로 보완한다.
-
-저장 질문 정리는 원본 저장 형식을 바꾸지 않는 무이관 방식으로 한다. 이미 저장된 runs/events의 질문·operator_answer와 task_inputs의 답을 기존 store의 질문 조회·답 접수·입력 소비 경계에서 읽고 연결한다. 설치/Open/reset에서 과거 질문을 새 marker note로 복제하거나 event를 다시 쓰지 않으며, 일회 이관 함수·백필·전환 표식·추가 활성 비트를 만들지 않는다. raw needs_input 미답의 원래 blocked 상태/이유도 설치 때 paused/answer_wait로 바꾸지 않는다. 미답 질문의 신원은 실제 원천 run/event에 묶고 다른 Task·attempt·답과 추측으로 연결하지 않는다. raw 역사 질문에 대한 tell과 Task 대화 답은 같은 정상 writer에서 실제 원천 run의 기존 operator_answer 기록과 기존 답의 Ready 전이를 원자 처리한다. 사용자 stop·선택 해제·닫힘은 답으로 풀지 않고 attempt/round/worktree·과거 원문을 보존한다. 역사 답은 정상 같은-attempt 재진입에서 한 번 전달하며 operator feedback과 task_inputs 양쪽으로 같은 답을 이중 전달하지 않는다. 큐 행을 실제 전달 전에 delivered로 표시하는 우회도 금지한다. 새 advisor 질문의 기존 큐/기한/접수 input id 계약은 유지한다. 역사 질문의 대화 재접수는 기존 원천 기록의 chat/turn/question 신원으로 멱등 처리하고, 접수 표시는 실제 정상 답 접수 신원을 사용한다. 존재하지 않는 task_input id를 꾸미거나 과거 질문을 표시하기 위한 새 marker를 생산하지 않는다. 기존 공개 ask_user/task answer/Answer 생산 API는 제거하되 필요한 역사 답 읽기와 상태 조립은 정상 입력 writer/재진입 소유점에 통합한다. 기존 읽기 준비 코드는 재사용한다. 복귀 fixture는 marker를 미리 심지 않은 raw 질문과 이미 저장한 답, 새 tell/대화 답 뒤의 operator_answer+Ready를 실제 직전 소비 코드가 읽고 같은 요청을 한 번 만드는지 본다. 실행 파일만 되돌리면 이미 commit된 DB 변경도 취소된다고 가정하지 않는다. 별도의 운영 DB 이관·수동 상태 변경이나 준비 판본/부모 연결 자료를 사용자에게 반복 요청하지 않는다. 직접 선행의 실행 포함은 기존 Engine revision 관측과 switch_on_merge 경계로 확인한다.
-
-## 3. 입력 저장과 구 writer의 한 경계
+## 3. 현행 입력 저장의 한 경계
 
 Task별 task_inputs 한 표는 입력 id·kind(tell/advisor_answer/redirect/human_answer)·본문·생성 시각·원천 event seq/결정/질문·작성 run·구현 전달 run·조율자 처리 run을 저장한다. 첫 run 전 입력 때문에 필요하며 events의 run 외래키를 완화하거나 가짜 run을 만들지 않는다. Task별 순서는 입력 id이고 개수/보존 기간 상한은 두지 않는다.
 
-시작한 Task의 새 Tell도 기존 operator_message event를 원문으로 쓰고, events INSERT trigger가 같은 transaction에서 task_inputs에 연결한다. source_event는 unique다. 새 writer가 event와 큐를 각각 쓰지 않는다. 구 writer가 이미 열린 연결에서 쓰거나 새로 Open한 뒤 써도 같은 trigger를 지난다. 첫 run 전 tell만 활성 판본 writer가 Task 큐에 직접 쓴다. 비활성 준비 기간에는 미시작 tell의 기존 거부 의미를 유지한다.
+시작한 Task의 새 Tell도 기존 operator_message event를 원문으로 쓰고, events INSERT trigger가 같은 transaction에서 task_inputs에 연결한다. source_event는 unique다. 새 writer가 event와 큐를 각각 쓰지 않는다. 현행 판본의 정상 연결·재Open이 같은 원자 저장 경계를 사용한다. 구버전 Open이 이 정의를 바꾸는 상황의 새 지원 코드를 요구하지 않는다. 첫 run 전 tell만 활성 판본 writer가 Task 큐에 직접 쓴다. 비활성 준비 기간에는 미시작 tell의 기존 거부 의미를 유지한다.
 
-설치/백필은 한 BEGIN IMMEDIATE 아래 trigger·원천 unique·기존 event 연결을 함께 만들고 실패면 전부 rollback한다. 활성화 직전 같은 writer 경계에서 과거 입력의 처리 위치를 확정한다. 이미 소진된 것은 기존 조율자의 성공 trigger.message_seq/packet snapshot과 구현 이어가기 기록으로 식별하고 현재 원천보다 앞선 성공만으로 이후 입력을 소진하지 않는다. 실제 소비를 확인하지 못한 tell은 미전달로 남긴다. 원래의 처리 판정과 새 판정의 입력/기대값을 같은 fixture에서 대조한다. 단순히 최신 run이 있거나 시각이 지났다는 이유로 전부 전달 처리하지 않는다. 활성화 중 새 구 writer 쓰기는 잠금 뒤 trigger로 연결되므로 백필과 새 쓰기 사이 틈이 없다. 원문 event는 UPDATE/DELETE하지 않는다.
+완료된 input-store/input-cutover가 설치한 입력 연결·처리 위치·활성 상태는 현재 자료로 보존한다. 남은 Task는 새 설치 이관·백필·과거 처리 위치 재계산을 추가하지 않는다. 현재 writer의 원자 저장·중복 방지·실패 rollback을 유지하며 원문 event를 UPDATE/DELETE하지 않는다. 구버전 늦은 쓰기를 수용할 영구 전환 코드를 추가하는 요구는 §14에 따라 제외한다.
 
 자식 결과와 답 입력 생성은 한 transaction이고 같은 원천 요청을 중복 게시하지 않는다. agent는 첫/다음 본 요청 앞에 미전달 입력을 user message로 넣는다. 요청 event와 구현 전달 표시는 한 transaction이며 실패면 송신하지 않는다. 요청 저장 뒤 송신 전 중단은 복원 대화의 기존 메시지를 사용한다. 대화 append 한 번의 약속이지 provider/외부 효과의 정확히 한 번 실행 보장은 아니다. Refresh·compaction delta는 전달로 세지 않는다.
 
@@ -143,7 +139,7 @@ human_question은 질문 seq 사건 키로 받은편지함에 보이고 running/
 
 실행 설정의 항목명은 **답변 대기 제한 시간**이다. 사람 답 대기에만 적용된다는 설명을 둔다. 기본 20m의 양수 duration이고 상한이나 0=무한 의미는 추가하지 않는다. 기존 자동 저장·초안/포커스 유지·오류/409·다른 값 보존을 따른다. 언어 영역은 설정 settings, 질문/대기 notice·detail이다.
 
-기존 needs_input 자료는 위 무이관 조회·소비 경계로 읽는다. 실행 재개 시의 정상 상태 변경만 답 소비와 원자 연결하고 과거 질문/답을 변환하지 않는다.
+기존 needs_input 원문·번호·답 기록과 현재 이력 조회를 보존한다. 현재 기능에 필요한 기존 최소 판독은 재사용하되 과거 질문을 새 입력으로 자동 변환하거나 구 실행을 자동 재개할 영구 코드를 요구하지 않는다. 실제 이어가기 실패는 §14의 후속 Goal로 다룬다.
 
 ## 7. 활성 계약의 전체 소유 범위
 
@@ -159,13 +155,15 @@ r1 지적 1은 blocked-reply의 공통 큐 소비·원자 action·구현 전달 
 
 r2 등록 준비 지적 중 설정 항목명은 사용자 제안으로 확정했다. 기준 검사 실행 확인은 r3에 요약만 넣어 독립 확인이 불가능했고 r3 지적 1로 남았다. 원인은 설계자가 실행을 확인한 사실과 검토자가 읽을 수 있는 원문 전달을 같게 취급한 데 있다. 이번 판본은 §0에 공식 log로 조회한 두 실행의 정확한 argv·cwd·call_id·출력 원문·exit와 실행 전후 HEAD 원문, 이번 저장 직전 HEAD 원문을 직접 포함한다. 따라서 별도 대화나 검토자에게 없는 출력 저장소 접근을 요구하지 않는다. 검사를 새로 돌렸다고 주장하지 않고 기존 성공 실행을 조회해 전달했다. 중단을 성공으로 바꾸거나 확인 조건을 삭제해 면제하지 않는다. 동작·Task 경계·deps는 유지하며 증거 전달만 보완했다. §1-5의 우선순위 설명은 이번에 읽은 현재 코드에 맞게 사실 표현만 바로잡았다.
 
-동작이 없으면 실패하는 검사만 둔다. 저장은 실제 임시 DB·서로 다른 연결·구 writer SQL·재Open, 실행은 scripted provider/가짜 시계/채널, UI는 기존 Go/DOM 경계다. 새 실제 프로세스·sleep·polling·모양 단언은 없다. 후보 gate가 checks를 후보 revision에 묶고 미실행/중단은 통과로 쓰지 않는다. 누적 원인 수정이 결과를 바꾸면 구현하지 않고 결정권자에게 올린다.
+현재 정상 동작이 없으면 실패하는 검사만 둔다. 저장은 실제 임시 DB·현행 writer의 서로 다른 연결·재Open, 실행은 scripted provider/가짜 시계/채널, UI는 기존 Go/DOM 경계다. 구 writer의 Open/새 쓰기·복귀 판본 교차 검사는 남은 Task의 요구가 아니다 (§14). 새 실제 프로세스·sleep·polling·모양 단언은 없다. 후보 gate가 checks를 후보 revision에 묶고 미실행/중단은 통과로 쓰지 않는다. 누적 원인 수정이 결과를 바꾸면 구현하지 않고 결정권자에게 올린다.
 
 ## 9. 제외
 
 5번 결정/개발 보조물 구현, 7번 전용 사람 대화·answer_task·푸시/category 제한, 10번 새 실패 정책·모델 교체/분할, 13번 결정 화면은 제외한다. 조율자 전체 제거·예산 폐지·Telegram/승인 명령 제거를 중복 구현하지 않는다. 새 패키지/외부 의존·일반 기능 플래그 체계·새 실행 계약 번호·임의 구 바이너리 수동 다운그레이드·운영 자료 직접 변경도 제외한다.
 
 ## 10. Task
+
+아래 완료 Task의 정의·추정·checks는 당시 이력으로 보존한다. 남은 question-cutover·goal-review의 현행 범위와 우선 조건은 §14이며 과거 준비/복귀 지원 문장은 현재 의무가 아니다.
 
 기존 9개 id는 유지하고 blocked-reply·input-cutover·question-guidance를 추가한 12개 Task다. 모든 Task는 이 설계의 지정 절·§8–§10과 DESIGN §3을 읽고 바꾸는 정본 절을 같은 Task에서 현행 동작/이유로 고친다. 경로 접두는 같은 기능의 production/테스트에 한정한다. 전체 검사는 gate가 한다. goal-review는 엔진이 덧붙인다.
 
@@ -223,21 +221,39 @@ brief — 이유: 없는 도구를 활성 계약이 요구하면 안 된다. 결
 touches: core/store/human_question.go, core/store/task_input.go, core/store/stored_question.go, core/engine/task_input.go, core/engine/answer_wait.go, core/engine/maestro_packet.go, docs/core/design/04-execution.md, docs/core/design/05-storage.md, docs/core/design/15-engine.md.
 deps: free-commands/goal-review, question-guidance. checks: [["go","test","./core/agent","./core/graph","./core/store","./core/engine","-count=1"],["go","test","./core/config","./cmd/theora","-run","^(TestConfigParsing|TestConsoleSettings|TestConsoleInbox)$","-count=1"]].
 
-**question-cutover — 저장 질문을 그대로 읽고 종료형 경로를 없앤다**. 읽기: advisor 설계 §0·§2–§7 및 이 공동 개정, DESIGN §3·§4.2·§4.4·§4.7·§5.3·§7.3·§10.1·§10.4·§15.2·§18.6·§18.11. 원래 결과인 ask_user/needs_input 생성·Answer 전이·task answer 및 /task/answer·질문 전용 재진입 제거, 기존 열린 질문/답 보존을 유지한다.
+**question-cutover — 현행 입력 경로를 유지하고 종료형 질문 경로를 제거한다**
 
-저장 질문 정리는 원본 저장 형식을 바꾸지 않는 무이관 방식으로 한다. 이미 저장된 runs/events의 질문·operator_answer와 task_inputs의 답을 기존 store의 질문 조회·답 접수·입력 소비 경계에서 읽고 연결한다. 설치/Open/reset에서 과거 질문을 새 marker note로 복제하거나 event를 다시 쓰지 않으며, 일회 이관 함수·백필·전환 표식·추가 활성 비트를 만들지 않는다. raw needs_input 미답의 원래 blocked 상태/이유도 설치 때 paused/answer_wait로 바꾸지 않는다. 미답 질문의 신원은 실제 원천 run/event에 묶고 다른 Task·attempt·답과 추측으로 연결하지 않는다. raw 역사 질문에 대한 tell과 Task 대화 답은 같은 정상 writer에서 실제 원천 run의 기존 operator_answer 기록과 기존 답의 Ready 전이를 원자 처리한다. 사용자 stop·선택 해제·닫힘은 답으로 풀지 않고 attempt/round/worktree·과거 원문을 보존한다. 역사 답은 정상 같은-attempt 재진입에서 한 번 전달하며 operator feedback과 task_inputs 양쪽으로 같은 답을 이중 전달하지 않는다. 큐 행을 실제 전달 전에 delivered로 표시하는 우회도 금지한다. 새 advisor 질문의 기존 큐/기한/접수 input id 계약은 유지한다. 역사 질문의 대화 재접수는 기존 원천 기록의 chat/turn/question 신원으로 멱등 처리하고, 접수 표시는 실제 정상 답 접수 신원을 사용한다. 존재하지 않는 task_input id를 꾸미거나 과거 질문을 표시하기 위한 새 marker를 생산하지 않는다. 기존 공개 ask_user/task answer/Answer 생산 API는 제거하되 필요한 역사 답 읽기와 상태 조립은 정상 입력 writer/재진입 소유점에 통합한다. 기존 읽기 준비 코드는 재사용한다. 복귀 fixture는 marker를 미리 심지 않은 raw 질문과 이미 저장한 답, 새 tell/대화 답 뒤의 operator_answer+Ready를 실제 직전 소비 코드가 읽고 같은 요청을 한 번 만드는지 본다. 실행 파일만 되돌리면 이미 commit된 DB 변경도 취소된다고 가정하지 않는다. 별도의 운영 DB 이관·수동 상태 변경이나 준비 판본/부모 연결 자료를 사용자에게 반복 요청하지 않는다. 직접 선행의 실행 포함은 기존 Engine revision 관측과 switch_on_merge 경계로 확인한다.
+읽기: advisor 설계 §0·§2–§7·§11·§14, DESIGN §3·§4.2·§4.4·§4.7·§5.3·§7.3·§10.1·§10.4·§15.2·§18.6·§18.11과 IMPLEMENTER-BRIEF. 완료된 question-entry/기존 준비 Task는 당시 증거로 읽고 그 복귀 검증을 현재 의무로 다시 적용하지 않는다.
 
-한도·예산·BudgetGrant 제거는 unbounded-runs 소유다. 이 Task는 현재 base의 무관 정책과 역사 기록을 보존하되 제거된 예산/승인 기능을 복원하거나 새로 구현하지 않는다. 한도 때문에 전체 Goal 완료를 기다리게 만들지 않는다. 남는 blocked의 일반 답 소비는 기존 blocked-reply를 재사용하며 제거는 remove-coordinator가 맡는다.
+사용자 원문: “그럼 T-1383 일단 멈추고 내 원래 의도대로 사양부터 바로잡아. 실패하면 롤백하고 새 Goal로 대응하는 거지, 그걸 대비한 영구 마이그레이션·호환 코드를 남기는 게 아니야.” 후속 원문: “응. 아무리 생각해도 이상해.  이 태스크가 이렇게 오래 걸려야 할 게 아니란 말이지. 경계를 확실하게 잡고 새로 가져가는게 좋겠어.” 정본은 설계 §14다. 과거 입력·검토자 답·결정에 남은 “복귀 보장 유지” 해석보다 이 현재 사용자 결정이 우선한다.
 
-완료 조건: 기존 TestAnswerContinuation·TestTaskTransitions·TestTaskActions·TestTaskCommands·TestRoleTools의 질문 계약을 실제 새 도구와 전이에 맞춘다. 기존 TestStoredQuestionReader와 이 제거의 TestStoredQuestion 표에서 marker를 미리 심지 않은 원래 implement/merge 질문·이미 저장한 operator_answer·task_inputs 답·열린/기답/닫힌/미선택/user_stop 상태를 fixture로 만들고 원문·번호를 보존하며 조회→tell/대화 답→같은 attempt/round 재진입→본 요청 한 번 전달을 확인한다. Open/reset/재Open이 질문 marker·이관 event·가짜 대기 기한을 만들지 않음을 본다. 실제 source seq/답 연결·쓰기 rollback·답/stop 경합과 지원 판본 읽기·다시 열기를 기존 계약 표에서 검증한다. 원문·선택·캐시·무진전·독립 검토를 약화하지 않는다. 운영 DB/자격은 검사하지 않는다.
+원인: 일회 마이그레이션 영구 탑재 반대와 실패 후 롤백·후속 수리 방침을 전달하면서 에이전트가 복귀 보장의 사전 충족을 계속 요구했다. 이 요구가 구버전 재Open 뒤 새 답 쓰기·신구 writer 혼용까지 영구 지원해야 한다는 후보/검증 확대로 이어졌다. 이번 사양은 그 방향을 바로잡으며 새 실패 정책이나 사용자 원문 전달 시스템까지 구현하지 않는다.
 
-허용 경로: core/agent/finish.go, core/agent/loop.go, core/agent/schema.go, core/agent/maestro.go, core/agent/types.go, core/agent/packet.go, core/agent/contract_agent_loop_test.go, core/agent/contract_role_tools_test.go, core/engine/answer.go, core/engine/attempt.go, core/engine/inherit.go, core/engine/restart.go, core/engine/reset.go, core/engine/maestro_actions.go, core/engine/maestro_packet.go, core/engine/contract_answer_cache_test.go, core/engine/contract_inherit_answer_test.go, core/engine/stored_question_test.go, core/graph/model.go, core/graph/transition.go, core/graph/contracts_test.go, core/store/actions.go, core/store/tasks.go, core/store/runs.go, core/store/retro_waits.go, core/store/stored_question, core/store/store.go, core/store/contract_task_actions_test.go, cmd/theora/main.go, cmd/theora/tasks.go, cmd/theora/ui.go, cmd/theora/console_api.go, cmd/theora/console_project_detail.go, cmd/theora/contracts_test.go, cmd/theora/ui_contract_test.go, docs/core/design/04-execution.md, docs/core/design/05-storage.md, docs/core/design/07-agent.md, docs/core/design/10-cli.md, docs/core/design/18-console.md, docs/core/TESTS.md, core/store/human_question, core/store/task_input, core/store/maestro.go, core/store/task_chat, core/store/design_chats.go, core/store/contract_task_chat, core/engine/task_input, core/engine/task_chat, core/engine/answer_wait, core/engine/contract_task_chat, core/agent/task_answer, cmd/theora/console_design.go, cmd/theora/console_design_answers, docs/core/design/15-engine.md, docs/core/design/20-design-chat.md.
-touches: core/agent/finish.go, core/agent/loop.go, core/agent/schema.go, core/agent/maestro.go, core/agent/types.go, core/agent/packet.go, core/engine/answer.go, core/engine/attempt.go, core/engine/inherit.go, core/engine/restart.go, core/engine/reset.go, core/engine/maestro_actions.go, core/engine/maestro_packet.go, core/graph/model.go, core/graph/transition.go, core/store/actions.go, core/store/tasks.go, core/store/runs.go, core/store/retro_waits.go, core/store/stored_question.go, core/store/store.go, cmd/theora/main.go, cmd/theora/tasks.go, cmd/theora/ui.go, cmd/theora/console_api.go, cmd/theora/console_project_detail.go, docs/core/design/04-execution.md, docs/core/design/05-storage.md, docs/core/design/07-agent.md, docs/core/design/10-cli.md, docs/core/design/18-console.md, core/store/human_question.go, core/store/task_input.go, core/store/maestro.go, core/store/task_chat_answer.go, core/engine/task_input.go, core/engine/answer_wait.go, docs/core/design/15-engine.md, docs/core/design/20-design-chat.md.
-deps: advisor/drop-question (완료된 저장 질문 읽기 준비; 원래 deps를 유지한다). 기존 checks는 변경하지 않는다. 전체 검사는 gate가 한다.
+결과와 포함 범위:
+1. 현재 비종료 ask_reviewer·wait_answer·tell·Task 대화 답과 공통 입력 큐·현재 정상 실행을 유지하면서 ask_user 종료·새 needs_input 생산·공개 Answer 전이·task answer CLI·/task/answer 및 그 전용 실행 경로를 제거한다.
+2. 저장된 runs/events/task_inputs의 원문·번호·연결과 현재 이력 조회를 보존한다. 필요한 기존 최소 판독을 재사용하고 설치/Open/reset에서 이관·백필·marker·가짜 기한·원시 상태 변환을 새로 만들지 않는다. 과거 기록 보존을 과거 질문에 대한 새 답 자동 변환·구 실행 자동 재개의 영구 보장으로 확대하지 않는다.
+3. 기존 후보를 통째로 유지·완성하는 전제를 버리고 현재 통합 head와 이 사양으로 필요한 변경만 다시 산정한다. 구버전 새 쓰기 지원을 위해 추가한 stored_question_answer/rawQuestionInputSQL, 구 Open을 피하는 분리 trigger와 교차 판본 writer 도구/검사를 재검토하여 이 요구에만 필요한 부분을 제거한다. 현재 정상 기능과 공유하는 코드는 실제 현재 호출·원자성·오류 경계를 확인하여 그 기능을 유지하는 최소 경계로 정리한다. 이전 수정에서 파생된 같은 원인의 테스트 준비·문서도 함께 정리한다.
 
-brief — 이유: 일회 이관 코드를 남기지 않으면서 기존 질문·답을 잃지 않아야 한다. 결과: 원본 저장 자료를 정상 입력 경계에서 소비하고 종료형 질문 경로를 없앤다. 방법: 기존 조회/답 writer/입력 소비를 같은 원천으로 정리하고 기존 판본·실패 경계에서 검증한다.
+제외: 일회 실패를 사전에 대비하는 영구 마이그레이션·호환 코드/별도 경로/전용 trigger·표식·활성 비트·백필·일회 도구, 고정 이전 판본의 Open/재Open/새 Tell/대화 답/dispatch 교차 검사, 새 엔진·구 UI/CLI 혼용 유지, 지원 직전 설치/자동 복귀 대상 관측·준비 판본 제공을 완료 조건으로 요구하는 것. “무이관”, “원자 접수”, “정상 입력 경계”라는 이름으로 이 지원을 되살리지 않는다. 사용자 원문 접수 시스템 수리·예산/한도·조율자 제거·부모 실패 정책은 별도 책임이다.
 
-이 개정은 사용자 입력 229·230과 현재 공동 수정 지시를 반영한다. 기존 후보·attempt·round·worktree는 보존하고, 달라진 저장 방향에 해당하는 후보 부분만 수정한다. 운영 전환 성공이나 실제 사용자 자료 검증을 수행했다고 주장하지 않는다.
+실패 대응: 실제 업데이트·사용 실패가 발생하면 기존 절차로 롤백하고, 실제 revision·증상·원문 증거를 근거로 새 수정 Goal에서 부족한 부분을 수리한다. 기존 replace-Goal 등 정상 경계를 재사용하고 이 Task에 실패 대비 기능을 추가하지 않는다. 프로그램 롤백을 DB 변경 취소로 가정하거나 자료 삭제·운영 DB 직접 수정을 허용하지 않는다. 아직 없는 실패의 해결·구버전 지원을 미리 필수로 만들지 않는다.
+
+완료 조건:
+- 현행 단일 판본의 실제 정상 writer→입력 저장/답 연결→dispatch/본 요청→재시작 흐름에서 원문·소유 Task·단일 전달·user_stop/미선택/닫힘과 원자 rollback/실패 전파를 기존 소유 계약 표로 확인한다. 과거 자료의 원문·번호·이력 조회는 유지하고 종료형 공개 경로가 제거됐는지 실제 도구/CLI/API 계약과 대조한다.
+- 현재 기능에 필요한 코드만 남았는지 후보의 추가 production·테스트·개발 자산을 처음 요청과 대조한다. 과거 전환/복귀 시나리오만을 위해 생긴 영구 코드·조건은 남기지 않는다. 해당 지원 제거에 딸린 fixture/문서만 수정하고 현행 기능의 실패 단언·타 Goal 완료 변경을 되돌리지 않는다.
+- 직전 리뷰 F1은 구버전 재Open/신구 혼용 지원을 필수로 한 근거를 §14로 대체하여 처리한다. 재현 사실은 보존하되 그 이유만으로 영구 수리를 요구하지 않는다. 현재 판본에서도 발생하는 별도 결함은 실제 입력·공통 원인을 입증한다. F2의 문서·코드 일치는 유지한다. 독립 리뷰에는 사용자 원문과 현재 §14, 각 이전 지적의 처리 근거를 함께 준다.
+- 기존 checks는 Task 카드 그대로 유지한다. 전체 검사는 gate가 한다. gate·독립 리뷰 PASS·엔진 병합을 우회하지 않는다. 이전 후보의 통과·실패를 새 범위의 검증으로 소급하지 않는다.
+
+allowed·touches·deps·checks는 등록 카드의 기존 목록을 유지한다. 같은 원인의 필수 경로 확장은 실제 이유를 record_decision에 기록하되 복귀/호환 지원을 다시 도입할 근거로 사용하지 않는다. 완료된 drop-question·question-entry·decision-input 등 Task의 정의·commit·통과 기록은 바꾸지 않는다.
+
+현재 T-1383의 user_stop·실행 미선택과 기존 attempt/round/worktree/후보/events/inputs를 보존한다. 이번 정정은 사양 변경이며 구현 완료·실제 롤백 성공·새 실행·재개 승인이 아니다. 사용자가 후속 실행을 지시하기 전에는 시작·Retry·강제 reset·후보 폐기를 하지 않는다.
+
+
+allowed: core/agent/finish.go, core/agent/loop.go, core/agent/schema.go, core/agent/maestro.go, core/agent/types.go, core/agent/packet.go, core/agent/contract_agent_loop_test.go, core/agent/contract_role_tools_test.go, core/engine/answer.go, core/engine/attempt.go, core/engine/inherit.go, core/engine/restart.go, core/engine/reset.go, core/engine/maestro_actions.go, core/engine/maestro_packet.go, core/engine/contract_answer_cache_test.go, core/engine/contract_inherit_answer_test.go, core/engine/stored_question_test.go, core/graph/model.go, core/graph/transition.go, core/graph/contracts_test.go, core/store/actions.go, core/store/tasks.go, core/store/runs.go, core/store/retro_waits.go, core/store/stored_question, core/store/store.go, core/store/contract_task_actions_test.go, cmd/theora/main.go, cmd/theora/tasks.go, cmd/theora/ui.go, cmd/theora/console_api.go, cmd/theora/console_project_detail.go, cmd/theora/contracts_test.go, cmd/theora/ui_contract_test.go, docs/core/design/04-execution.md, docs/core/design/05-storage.md, docs/core/design/07-agent.md, docs/core/design/10-cli.md, docs/core/design/18-console.md, docs/core/TESTS.md, core/store/human_question, core/store/task_input, core/store/maestro.go, core/store/task_chat, core/store/design_chats.go, core/store/contract_task_chat, core/engine/task_input, core/engine/task_chat, core/engine/answer_wait, core/engine/contract_task_chat, core/agent/task_answer, cmd/theora/console_design.go, cmd/theora/console_design_answers, docs/core/design/15-engine.md, docs/core/design/20-design-chat.md
+
+touches: core/agent/finish.go, core/agent/loop.go, core/agent/schema.go, core/agent/maestro.go, core/agent/types.go, core/agent/packet.go, core/engine/answer.go, core/engine/attempt.go, core/engine/inherit.go, core/engine/restart.go, core/engine/reset.go, core/engine/maestro_actions.go, core/engine/maestro_packet.go, core/graph/model.go, core/graph/transition.go, core/store/actions.go, core/store/tasks.go, core/store/runs.go, core/store/retro_waits.go, core/store/stored_question.go, core/store/store.go, cmd/theora/main.go, cmd/theora/tasks.go, cmd/theora/ui.go, cmd/theora/console_api.go, cmd/theora/console_project_detail.go, docs/core/design/04-execution.md, docs/core/design/05-storage.md, docs/core/design/07-agent.md, docs/core/design/10-cli.md, docs/core/design/18-console.md, core/store/human_question.go, core/store/task_input.go, core/store/maestro.go, core/store/task_chat_answer.go, core/engine/task_input.go, core/engine/answer_wait.go, docs/core/design/15-engine.md, docs/core/design/20-design-chat.md
+
+deps: advisor/drop-question. checks: [["go", "test", "./core/agent", "./core/graph", "./core/store", "./core/engine", "-count=1"], ["go", "test", "./core/config", "./cmd/theora", "-run", "^(TestConfigParsing|TestConsoleSettings|TestConsoleInbox)$", "-count=1"]]
 
 실제 실행 판본 경계: `advisor-flow`, `input-cutover`의 Task 카드에 switch_on_merge=true를 둔다. 후속 Task의 원래 R/C 실행 포함 확인 및 관측 원문 제출 의무를 유지하고 소스 HEAD·선행 done만으로 대신하지 않는다. 결과·완료 조건·검사·권한·선행 순서는 유지한다.
 
@@ -247,9 +263,11 @@ brief — 이유: 일회 이관 코드를 남기지 않으면서 기존 질문·
 
 ## 11. 남은 질문 정리의 현재 방법
 
-저장 질문 정리는 원본 저장 형식을 바꾸지 않는 무이관 방식으로 한다. 이미 저장된 runs/events의 질문·operator_answer와 task_inputs의 답을 기존 store의 질문 조회·답 접수·입력 소비 경계에서 읽고 연결한다. 설치/Open/reset에서 과거 질문을 새 marker note로 복제하거나 event를 다시 쓰지 않으며, 일회 이관 함수·백필·전환 표식·추가 활성 비트를 만들지 않는다. raw needs_input 미답의 원래 blocked 상태/이유도 설치 때 paused/answer_wait로 바꾸지 않는다. 미답 질문의 신원은 실제 원천 run/event에 묶고 다른 Task·attempt·답과 추측으로 연결하지 않는다. raw 역사 질문에 대한 tell과 Task 대화 답은 같은 정상 writer에서 실제 원천 run의 기존 operator_answer 기록과 기존 답의 Ready 전이를 원자 처리한다. 사용자 stop·선택 해제·닫힘은 답으로 풀지 않고 attempt/round/worktree·과거 원문을 보존한다. 역사 답은 정상 같은-attempt 재진입에서 한 번 전달하며 operator feedback과 task_inputs 양쪽으로 같은 답을 이중 전달하지 않는다. 큐 행을 실제 전달 전에 delivered로 표시하는 우회도 금지한다. 새 advisor 질문의 기존 큐/기한/접수 input id 계약은 유지한다. 역사 질문의 대화 재접수는 기존 원천 기록의 chat/turn/question 신원으로 멱등 처리하고, 접수 표시는 실제 정상 답 접수 신원을 사용한다. 존재하지 않는 task_input id를 꾸미거나 과거 질문을 표시하기 위한 새 marker를 생산하지 않는다. 기존 공개 ask_user/task answer/Answer 생산 API는 제거하되 필요한 역사 답 읽기와 상태 조립은 정상 입력 writer/재진입 소유점에 통합한다. 기존 읽기 준비 코드는 재사용한다. 복귀 fixture는 marker를 미리 심지 않은 raw 질문과 이미 저장한 답, 새 tell/대화 답 뒤의 operator_answer+Ready를 실제 직전 소비 코드가 읽고 같은 요청을 한 번 만드는지 본다. 실행 파일만 되돌리면 이미 commit된 DB 변경도 취소된다고 가정하지 않는다. 별도의 운영 DB 이관·수동 상태 변경이나 준비 판본/부모 연결 자료를 사용자에게 반복 요청하지 않는다. 직접 선행의 실행 포함은 기존 Engine revision 관측과 switch_on_merge 경계로 확인한다.
+현재 비종료 질문/입력 기능을 유지하고 종료형 공개 생산·전용 실행 경로를 제거한다. 원문·번호·이력 조회는 보존하고 필요한 기존 판독을 재사용한다. 영구 이관·호환 처리를 새로 만들거나 전환/복귀 시나리오만을 위해 유지하지 않는다. 기존 후보에서 그런 목적으로 추가한 부분은 현재 정상 기능과의 공유 관계를 확인하여 제거한다. 현재 기능의 저장·전달·오류·중단 의미는 유지한다.
 
-완료된 drop-question의 구현·Task 정의는 바꾸지 않는다. 과거 문단의 준비 이정표는 저장 질문 읽기 지원이며 실제 종료형 질문 제거는 question-cutover다. 사용자 229·230 이후의 방법은 위 무이관 계약이고, 과거 원자 이관 요구를 현재 필수 조건으로 다시 적용하지 않는다.
+실제 실패 시 기존 절차로 롤백하고 그 증거로 새 Goal에서 수리한다. 구버전 재Open 후 새 쓰기·준비 판본 복귀 소비·신구 혼용의 사전 보장은 완료 조건이 아니다. 상세 경계·사용자 원문·리뷰 처리와 중지 상태는 §14를 따른다.
+
+완료된 drop-question의 정의·commit·검증과 현재 Task의 후보·attempt·round·worktree·과거 기록은 보존한다. 이번 정정으로 과거 구현 결과를 성공/실패로 다시 쓰거나 별도 실행을 시작하지 않는다.
 
 ## 전체안과 함께 확인할 Goal
 
@@ -264,7 +282,9 @@ brief — 이유: 일회 이관 코드를 남기지 않으면서 기존 질문·
 related_goals 지원 코드가 착륙하면 이 명시 목록 중 자기 자신을 뺀 id를 각 미완료 Goal의 관련 문맥으로 저장한다. 완료 Goal의 필드는 수정하지 않는다. 그 전에도 이 전체 책임표를 읽고 사양을 공동 대조한다.
 
 
-## 12. T-1383의 실행 재진입 수리 선행
+## 12. 완료된 question-entry의 실행 재진입 수리 이력
+
+이 절은 완료된 question-entry의 당시 계약과 증거를 보존한다. 과거 직전 판본 복귀/교차검사·진행 순서는 현재 question-cutover의 의무가 아니며 §14가 이를 대체한다. 완료 Task의 정의와 통과 기록은 바꾸지 않는다.
 
 사용자의 T-1383 대응 요청에 따라 기존 결과와 round 보존 보장을 유지하며 소비 수리를 종료형 생산자 제거보다 먼저 제공한다. 원인은 저장 형식 읽기 준비와 실행 재진입 준비를 동일하게 본 가정이다. 이미 완료된 drop-question은 당시 기록대로 두고 정의·commit·통과 판정을 바꾸지 않는다.
 
@@ -286,7 +306,7 @@ touches: core/engine/answer.go, core/engine/restart_stages.go, core/engine/contr
 
 deps: advisor/drop-question. checks: []. switch_on_merge: true.
 
-question-cutover의 현재 paused/answer_wait·attempt·round·worktree를 보존한다. 현행 goal update는 paused Task의 선행 추가를 허용하지 않으므로 이를 위해 Retry·원시 상태 쓰기를 하지 않는다. question-entry를 먼저 시작하고, 엔진 병합과 실제 실행 포함·지원 소비 판본 확인 뒤 정상 task tell로 대기를 해제한다. question-cutover의 등록 spec에도 이 선행 충족 조건을 기록하며 그 전 최종 제출을 허용하지 않는다. goal-review는 추가 Task를 기존 엔진 규칙으로 포함한다. 이 개정은 수리 통과나 운영 판본 교체 완료 주장이 아니다.
+현재 question-cutover는 사용자 stop으로 중지 상태를 유지한다. 위 완료 Task의 제공 사실만으로 재개하지 않는다. 기존 후보·attempt·round·worktree·이력과 자동 goal-review deps는 유지하고 §14의 정정 사양만 정상 goal update로 반영한다. 과거 복귀 판본 확인·정상 tell 해제로 대기를 풀라는 절차를 현재 재개 지시로 사용하지 않는다.
 
 ## 13. 결정 참조의 질문 답과 입력 거부 수리
 
@@ -327,3 +347,47 @@ checks: []. switch_on_merge: true. 새 비종료 거부/참조 계약을 현재 
 brief — 이유: 정상 질문 답의 출처가 빠지고 입력 거부가 전체 실행 종료로 번져 같은 시도가 반복된다. 결과: 실제 출처가 있는 질문 답을 기록하고 호출 오류를 같은 실행에서 바로잡는다. 방법: 기존 store 원천 판독·입력 투영과 agent/engine 오류 경계를 함께 고친다.
 
 규칙: advisor §13과 위 DESIGN 절·사용자 최초 요청을 읽는다. 원인 공유 경로를 함께 고치고 새 참조 시스템/활성 비트/호환 계층·일회 보정·모든 오류 완화는 만들지 않는다. 정책 제거·조율자 제거는 기존 Goal 소유이며 그 기능을 복원하지 않는다. 필요한 같은 Goal 경로 확장은 이유를 record_decision으로 기록하고 현재 사용자 결과와 대조한다. 구현·gate·독립 리뷰·엔진 병합의 완료와 실제 실행 포함을 구분한다.
+
+
+## 14. 사용자 원문에 따른 현재 범위와 실패 대응
+
+### 14.1 결정의 원문·출처·적용 범위
+
+출처는 이 사양을 정정하도록 요청한 현재 사용자 대화다. 사용자 원문은 다음과 같다.
+
+> 그럼 T-1383 일단 멈추고 내 원래 의도대로 사양부터 바로잡아. 실패하면 롤백하고 새 Goal로 대응하는 거지, 그걸 대비한 영구 마이그레이션·호환 코드를 남기는 게 아니야.
+
+이어진 사용자 원문:
+
+> 응. 아무리 생각해도 이상해.  이 태스크가 이렇게 오래 걸려야 할 게 아니란 말이지.
+> 경계를 확실하게 잡고 새로 가져가는게 좋겠어.
+
+앞선 실제 사용자 원문(design turn 902·903)은 각각 “그 한 번의 마이그레이션을 위해 마이그레이션용 코드를 작성하는건 반대야. 영원히 쓰레기를 들고 다니는것과 같아.”, “업데이트에 실패해서 이전 프로그램으로 돌아가면 롤백하고 모자란 부분을 채워넣으면 된다고 봐.”였다. task input 229·230은 원문에 에이전트 해석이 더해진 전달본이며 그 부가 해석은 사용자 결정이 아니다. 특히 “복귀 보장 제거는 결정되지 않았다”는 해석으로 이번 명시적 결정을 무효화하지 않는다.
+
+적용 범위는 advisor의 남은 question-cutover와 goal-review다. 완료 Task의 정의·commit·검증은 당시 이력으로 보존한다. 아래 현재 경계는 설계의 과거 준비·복귀 검증 문장, 이전 Task 입력·검토자 답·구현 결정이 남은 작업에 부과한 상충 조건을 대체한다. 새 사용자 동의 없이 “자료 보존”을 “구버전으로 다시 열고 새 답을 쓰는 동작까지 영구 지원”으로 확대하지 않는다.
+
+### 14.2 이번 변경의 결과와 코드 경계
+
+현재 사용하는 비종료 ask_reviewer·wait_answer·tell·Task 대화 답과 공통 입력 경로를 유지하고, 더 이상 제공하지 않는 ask_user 종료 도구·새 needs_input 생산·공개 Answer 전이·task answer CLI 및 /task/answer와 그 전용 실행 경로를 정리한다. 과거 events/runs/task_inputs의 원문·번호·연결과 현재 사용하는 이력 조회를 보존하며 설치/Open/reset에 이관·백필·marker 복제·원시 상태 재작성을 추가하지 않는다.
+
+기존 데이터가 남는다는 사실만으로 그 과거 형식의 새 쓰기·재개를 새 제품 기능으로 만들지 않는다. 이미 현재 기능에 쓰이는 공통 입력·질문 판독과 원자 저장은 재사용한다. 현재 단일 판본의 정상 입력 저장·전달·재시작에 필요한 처리와 과거 이력의 최소 판독만 본 Task 범위다. 과거 질문의 자동 답 변환·구 실행 자동 재개·신구 writer 상호 교체 지원은 자료 보존에서 파생되는 요구가 아니다. 실제 이어가기 문제가 발생하면 그 증거를 가지고 별도 수정 Goal에서 다룬다.
+
+구버전 재Open·복귀 뒤의 새 Tell/대화 답을 지원하기 위한 영구 변환·호환 경로, 전용 트리거·활성 비트·준비 판본·분기·백필·일회 스크립트·교차 판본 검증 도구를 추가하거나 유지하지 않는다. 이름을 “무이관 읽기”, “정상 입력 경계”, “원자 접수”로 바꾸어 같은 지원을 남겨도 범위 밖이다. 후보의 stored_question_answer/rawQuestionInputSQL와 구 Open의 덮어쓰기를 피하기 위한 분리 트리거·교차 판본 writer 검사 등은 이 원칙으로 재검토한다. 현대 Task 대화 등 현재 기능의 공통 코드가 섞여 있으면 그 정상 기능을 보존하는 최소 소유 경계로 정리하며 이름만 보고 통째로 지우지 않는다.
+
+기존 후보와 테스트가 정답이라는 전제를 버리고, 다음 구현의 현재 통합 head와 이 사양으로 변경 범위를 다시 산정한다. 후보 중 현재 정상 기능·제거·이력 보존으로 설명되는 부분만 채택한다. 과거 실패 대비 요구 때문에 추가한 제품 코드·개발 도구·검증 조건은 걷어낸다. 다른 Goal의 완료 변경과 현재 기능의 오류·취소·원자성 검사는 유지한다. 코드 수정은 엔진의 Task 절차가 맡으며 이번 사양 정정 작업에서 후보를 직접 편집하거나 폐기하지 않는다.
+
+### 14.3 실패는 발생한 뒤 롤백과 새 Goal로 대응
+
+업데이트 또는 실제 사용에서 실패하면 현재의 정상 정지·롤백 절차로 이전 프로그램으로 돌아가고, 실제 실패 revision·증상·원문 증거와 필요한 자료를 확인하여 부족한 부분을 별도 새 Goal로 수리한다. 기존 빠른 실패의 replace-Goal 등 정상 실패 대응을 재사용하며, 이 Task에서 그 정책·부모·DB 복구 기능을 새로 만들지 않는다. 실패 가능성만으로 지원 판본 준비·구버전 새 쓰기 지원·복귀 성공의 사전 증명·새 관측 장치·구버전 호환 검사를 필수로 만들지 않는다.
+
+프로그램 복귀가 이미 commit된 DB 변경까지 자동 취소한다고 가정하지 않는다. 이 문장은 운영 DB·events·원문 삭제/수정이나 데이터 손실을 허용하는 것이 아니다. 실제 데이터 문제가 확인되면 필요한 처리를 증거와 함께 후속 Goal에서 구체화한다. 아직 일어나지 않은 실패의 해결 코드를 미리 영구 탑재하라는 뜻으로 해석하지 않는다.
+
+새 엔진과 구 UI/CLI의 혼용 역시 구버전 지원 의무로 되살리지 않는다. 이 Task의 현재 입력 계약과 판정 대상은 같은 현행 판본이며, 과거 바이너리의 알려진 동작을 바꾸거나 신구 혼용을 유지할 영구 코드가 필요하다는 이유로 완료를 막지 않는다. 혼용을 실제로 지원해야 하는 새 요구가 있으면 그때 별도 사용자 결정과 Goal로 다룬다.
+
+### 14.4 검증·리뷰·운영 상태
+
+현재 판본에서 현행 질문/답의 원자 저장·한 번 전달·실제 요청 조립·재시작·user_stop/선택/닫힘, 필요한 이력 조회와 종료형 공개 경로 제거를 기존 계약 표로 검증한다. 과거 writer Open/재Open/복귀 후 새 답 쓰기 및 고정 지원 소비 판본의 교차 실행은 완료 조건에서 제외한다. 이를 위해 늘어난 전용 검사·fixture 보정·개발 자산도 현재 범위에 필요한지 다시 판단하며 불필요한 것은 제거한다. 현재 기능의 rollback/실패 전파·자료 무변경 단언과 원래 checks·gate·독립 리뷰는 약화하지 않는다. 전체 검사는 gate가 한다.
+
+직전 review 17566의 F1은 재현 사실과 사양상 조치 의무를 구별한다. 구 Open 뒤 새 답 쓰기/신구 혼용 지원 자체를 필수로 삼은 근거는 본 사용자 결정으로 철회되므로 그 시나리오만으로 영구 호환 수리를 요구하지 않는다. 현재 판본의 정상 입력에도 결함이 남는다면 실제 현재 입력·영향·공통 원인을 별도로 입증하여 판단한다. F2의 현행 문서·코드 일치 요구는 유지하며 이번 범위대로 정리한다. 독립 검토자는 이전 findings의 처리와 현재 후보를 원문 요청·§14에 대조한다. 미실행 검사를 성공으로 쓰거나 과거 실패를 바꾸지 않는다.
+
+T-1383은 사용자 요청으로 중지한 상태를 유지한다. 이번 정정은 실행 재개·제출·PASS·병합 승인이 아니다. 기존 attempt·round·worktree·후보·과거 events/inputs·완료 Task를 보존하며 원시 DB 쓰기·Retry·강제 reset·후보 삭제·자동 재시작으로 “새 출발”을 만들지 않는다. 재개 또는 새 실행의 선택은 이 사양을 기준으로 후속 지시에서 정한다. 원문 전달의 권한 경계를 고치는 별도 제품 변경도 이번 Task에 끼워 넣지 않는다.
