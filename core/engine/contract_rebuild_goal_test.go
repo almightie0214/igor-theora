@@ -1,9 +1,12 @@
 package engine
 
 import (
+	"context"
+	"fmt"
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -66,6 +69,121 @@ func assertGoalBuild(f *fixture, s *testSwitch, head string) {
 	if len(s.heads) != 1 || s.heads[0] != head {
 		f.t.Fatal("completion did not build judgment head", s.heads, head, f.log.String())
 	}
+}
+
+func caseRebuildHistoryBatch(t *testing.T) {
+	for _, count := range []int{1, 1200} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			t.Parallel()
+			f, s := newGoalBuild(t, oneTask())
+			seedBuildHistory(f, count)
+			f.e = New(f.deps)
+			f.e.startAfter = f.clock.Now().Add(time.Hour)
+			head := f.commit(map[string]string{"docs/new.md": "documentation\n"})
+			f.moveMain(head)
+			recordBuildGoal(f, head)
+			for _, entry := range []string{"first Tick", "repeat Tick", "first CanSwitch", "repeat CanSwitch"} {
+				before := []int{len(f.calls("IsAncestor")), len(f.calls("CommitsBetween")), len(f.calls("BuildChanged"))}
+				if entry == "first Tick" || entry == "repeat Tick" {
+					f.tick()
+				} else {
+					assertNoGoalBuild(f)
+				}
+				if f.e.building != nil || len(s.heads) != 0 || f.e.buildHead != head || f.e.buildTried != f.base {
+					t.Fatal("documentation consumed a switch point", f.log.String())
+				}
+				for i, method := range []string{"IsAncestor", "CommitsBetween", "BuildChanged"} {
+					calls := len(f.calls(method)) - before[i]
+					if calls != 1 {
+						t.Fatalf("%s %s: %d calls with %d historical tasks; want 1", entry, method, calls, count)
+					}
+				}
+				t.Logf("history=%d %s: IsAncestor=1 CommitsBetween=1 BuildChanged=1; no build", count, entry)
+			}
+			assertHistoryAdmission(f)
+			head = f.commit(map[string]string{"core/new.go": "new binary\n"})
+			f.moveMain(head)
+			finishBuildTask(f, "g1", "t1", head)
+			f.e.LockSwitch()
+			safe, err := f.e.CanSwitch(f.ctx)
+			f.e.UnlockSwitch()
+			if err != nil || safe || f.e.building == nil {
+				t.Fatal("unbuilt code completion did not block switching and start a build", safe, err)
+			}
+			assertGoalBuild(f, s, head)
+		})
+	}
+}
+
+func assertHistoryAdmission(f *fixture) {
+	selectExecution(f.t, f, "goal", "stop", "g1")
+	addExecutionGoal(f.t, f, "admission", []graph.Task{{ID: "waiting", Touches: []string{"waiting.txt"}}}, nil)
+	f.tick()
+	selectExecution(f.t, f, "goal", "stop", "admission")
+	selectExecution(f.t, f, "goal", "start", "admission")
+	task := reviewTask(f, "admission", "waiting")
+	runs, err := f.db.Runs(f.ctx, ref(task), nil)
+	if err != nil || len(runs) != 0 || task.Attempt != 0 || task.Status != graph.ReadyStatus {
+		f.t.Fatal("selection must precede execution", task, runs, err)
+	}
+	entered := make(chan struct{})
+	f.provider.set("waiting/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		close(entered)
+		<-ctx.Done()
+		return codex.Response{}, ctx.Err()
+	})
+	before := len(f.calls("CommitsBetween"))
+	f.e.startAfter = time.Time{}
+	f.tick()
+	if len(f.calls("CommitsBetween")) != before+1 || reviewTask(f, "admission", "waiting").Attempt != 1 {
+		f.t.Fatal("first admission did not use one batch lookup and start an attempt", f.log.String())
+	}
+	awaitSignal(f.t, f.ctx, entered)
+	task = reviewTask(f, "admission", "waiting")
+	runs, err = f.db.Runs(f.ctx, ref(task), nil)
+	if err != nil || len(runsAt(runs, "prepare")) != 1 || len(runsAt(runs, "implement")) != 1 {
+		f.t.Fatal("selected task did not reach actual prepare and implement runs", runs, err)
+	}
+}
+
+func seedBuildHistory(f *fixture, count int) {
+	normal := count
+	if count > 1 {
+		normal--
+	}
+	tasks := make([]graph.Task, normal)
+	for i := range tasks {
+		tasks[i] = graph.Task{ID: fmt.Sprintf("old-%d", i), Touches: []string{"core/history.go"}}
+	}
+	addExecutionGoal(f.t, f, "history", tasks, nil)
+	for _, task := range tasks {
+		f.base = f.commit(map[string]string{"core/history.go": task.ID + "\n"})
+		finishBuildTask(f, "history", task.ID, f.base)
+	}
+	if count > 1 {
+		finishBuildTask(f, "history", "goal-review", f.base)
+	}
+	part, err := f.db.Tasks(f.ctx, "history")
+	if err != nil || len(part) != count || graph.GoalStatus(part) != "done" {
+		f.t.Fatal("historical Goal must be complete and eligible", err)
+	}
+}
+
+func caseRebuildIntermediateDiff(t *testing.T) {
+	t.Parallel()
+	f, s := newGoalBuild(t, oneTask())
+	f.base = f.commit(map[string]string{"core/change.go": "original\n"})
+	f.e = New(f.deps)
+	f.e.startAfter = f.clock.Now().Add(time.Hour)
+	completion := f.commit(map[string]string{"core/change.go": "completed code\n"})
+	recordBuildGoal(f, completion)
+	head := f.commit(map[string]string{"core/change.go": "original\n", "docs/end.md": "documentation\n"})
+	f.moveMain(head)
+	if changed, err := f.git.BuildChanged(f.ctx, f.base, head); err != nil || changed {
+		t.Fatal("fixture final tree must have no build diff", changed, err)
+	}
+	f.tick()
+	assertGoalBuild(f, s, head)
 }
 
 func caseRebuildGoalBoundary(t *testing.T) {

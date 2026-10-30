@@ -304,12 +304,6 @@ func (g *fakeGitBound) BranchExists(ctx context.Context, branch string) (bool, e
 	_, ok := g.state.branches[branch]
 	return ok, err
 }
-func (g *fakeGitBound) CommitExists(ctx context.Context, id string) (bool, error) {
-	err := g.begin(ctx, "CommitExists", id)
-	defer g.state.mu.Unlock()
-	_, ok := g.state.commits[id]
-	return ok, err
-}
 func (g *fakeGitBound) CommitParents(ctx context.Context, id string) ([]string, error) {
 	err := g.begin(ctx, "CommitParents", id)
 	defer g.state.mu.Unlock()
@@ -907,14 +901,4 @@ func (g *fakeGitBound) DropStagedFile(ctx context.Context, path, name string) er
 		return nil
 	}
 	return err
-}
-func (g *fakeGitBound) BuildChanged(ctx context.Context, base, head string) (bool, error) {
-	err := g.begin(ctx, "BuildChanged", base, head)
-	defer g.state.mu.Unlock()
-	for _, name := range fakeChanges(g.state.commits[base].files, g.state.commits[head].files) {
-		if strings.HasSuffix(name, ".go") || name == "go.mod" || name == "go.sum" {
-			return true, err
-		}
-	}
-	return false, err
 }

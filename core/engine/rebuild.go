@@ -286,6 +286,14 @@ func (e *Engine) checkBuildHead(ctx context.Context) (bool, error) {
 
 // Completion can change without moving head; only build attempts consume a switch point.
 func (e *Engine) unbuiltSwitch(ctx context.Context, head string) (bool, error) {
+	commits, err := e.deps.Git.CommitsBetween(ctx, e.buildTried, head)
+	if err != nil {
+		return false, err
+	}
+	unbuilt := make(map[string]bool, len(commits))
+	for _, commit := range commits {
+		unbuilt[commit] = true
+	}
 	tasks, _, err := e.graph(ctx)
 	if err != nil {
 		return false, err
@@ -299,27 +307,15 @@ func (e *Engine) unbuiltSwitch(ctx context.Context, head string) (bool, error) {
 		done[id] = graph.GoalStatus(part) == "done"
 	}
 	for _, task := range tasks {
-		if task.Status != graph.Done || task.Compare != "" || task.MergedCommit == "" || (!done[task.GoalID] && !task.SwitchOnMerge) {
+		if task.Status != graph.Done || task.Compare != "" || !unbuilt[task.MergedCommit] || (!done[task.GoalID] && !task.SwitchOnMerge) {
 			continue
 		}
-		changed, err := e.switchCommit(ctx, task.MergedCommit, head)
+		changed, err := e.deps.Git.BuildChanged(ctx, e.buildTried, task.MergedCommit)
 		if err != nil || changed {
 			return changed, err
 		}
 	}
 	return false, nil
-}
-
-func (e *Engine) switchCommit(ctx context.Context, commit, head string) (bool, error) {
-	included, err := e.deps.Git.IsAncestor(ctx, commit, head)
-	if err != nil || !included {
-		return false, err
-	}
-	tried, err := e.deps.Git.IsAncestor(ctx, commit, e.buildTried)
-	if err != nil || tried {
-		return false, err
-	}
-	return e.deps.Git.BuildChanged(ctx, e.buildTried, commit)
 }
 
 // A dependency promises execution by the new binary, not merely a completed build.
