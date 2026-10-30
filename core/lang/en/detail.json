@@ -138,5 +138,14 @@
   "연결 없음": "Not linked",
   "변경 요청": "Change requested",
   "lane": "lane",
+  "사람 판단 필요": "Human decision needed",
+  "기록됨": "Recorded",
+  "원천 결정": "Source decision",
+  "원천 입력": "Source input",
+  "관련 대화": "Related chat",
+  "맥락": "Context",
+  "사람 질문": "Question for a person",
+  "사람 답": "Human answer",
+  "답 미기록": "No answer recorded",
   "{0} / {1} 페이지": "Page {0} / {1}"
 }

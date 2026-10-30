@@ -6,10 +6,13 @@
 #detail-decisions .decision-head{display:flex;align-items:center;gap:8px;width:100%;min-width:0;min-height:36px;padding:4px 0;border:0;border-radius:0;text-align:left;font-size:13px}
 .decision-head>.clip{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .decision-head>.mono,.decision-head>span:last-child{flex:none;font-size:12px;color:var(--text-sub)}
-.decision-fields{margin:12px 0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;font-size:14px;line-height:23px}
+.decision-fields{margin:12px 0;max-width:760px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;font-size:14px;line-height:23px}
 .decision-fields dt{color:var(--text-sub)}
 .decision-fields dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-.decision-advice{margin-top:8px}
-.decision-advice p{margin:4px 0}
+.decision-history{margin-top:8px;min-width:0}
+.decision-history p{margin:4px 0}
+.decision-status{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text-sub)}
+#detail-decisions :is(button,a,pre,time,summary):focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
+#detail-decisions .decision-head:focus-visible{outline-offset:-2px}
 #detail-decisions pre{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(hover:none),(pointer:coarse){#detail-decisions .decision-head{min-height:44px}}

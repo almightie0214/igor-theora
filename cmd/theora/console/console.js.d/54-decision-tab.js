@@ -19,7 +19,11 @@ function paintDecisionTab() {
  const html=V.decisionTab(data);
  if(box.dataset.html===html)return;
  const top=box.scrollTop,active=box.contains(document.activeElement)?document.activeElement?.dataset.decisionFocus:null;
+ const scrolls=new Map([...box.querySelectorAll('[data-decision-scroll]')].map(node=>[node.dataset.decisionScroll,[node.scrollLeft,node.scrollTop]]));
+ const folds=new Map([...box.querySelectorAll('[data-decision-fold]')].map(node=>[node.dataset.decisionFold,node.open]));
  box.innerHTML=html;box.dataset.html=html;
+ for(const node of box.querySelectorAll('[data-decision-fold]'))node.open=folds.get(node.dataset.decisionFold)||false;
+ for(const node of box.querySelectorAll('[data-decision-scroll]')){const place=scrolls.get(node.dataset.decisionScroll);if(place){node.scrollLeft=place[0];node.scrollTop=place[1];}}
  if(active && !box.hidden){
   const nodes=[...box.querySelectorAll('[data-decision-focus]')];
   const target=nodes.find(node=>node.dataset.decisionFocus===active)||nodes.find(node=>node.dataset.decisionFocus===active.split(':')[0]+':head')||nodes.find(node=>node.dataset.decisionFocus==='refresh');
