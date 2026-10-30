@@ -337,6 +337,7 @@ func TestJudgeAdmission(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"JudgeMonthlyCap", caseJudgeMonthlyCap},
 		{"JudgeOutputUsage", caseJudgeOutputUsage},
+		{"JudgeSpendAudit", caseJudgeSpendAudit},
 		{"JudgeStopsAfterUnauthorized", caseJudgeStopsAfterUnauthorized},
 		{"JudgeSettingsSnapshot", caseJudgeSettingsSnapshot},
 		{"JudgeModeSwitch", caseJudgeModeSwitch},

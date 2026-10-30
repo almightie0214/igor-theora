@@ -144,7 +144,7 @@ func (h *engineHost) loadSettings(ctx context.Context) error {
 	}
 	h.settingsMu.Lock()
 	if h.version == 0 {
-		h.judge = liveJudge{dir: settingsDir(), read: h.reader.judgeSettings, provider: h.provider}
+		h.judge = liveJudge{dir: settingsDir(), read: h.reader.judgeSettings, provider: h.provider, home: h.home, now: h.clock.Now, withTimeout: h.clock.WithTimeout}
 	}
 	h.settings, h.version = settings, version
 	h.slots.setLimit(settings.Limits.MaxParallelTasks)

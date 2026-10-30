@@ -11,6 +11,42 @@ import (
 	"time"
 )
 
+func checkJudgeMonthlyCap(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "theora.json")
+	for _, tc := range []struct {
+		raw string
+		cap float64
+	}{
+		{`{}`, 5},
+		{`{"judge":{"provider":"typesafe","model":"jev-preview"}}`, 5},
+		{`{"judge":{"provider":"typesafe","model":"jev-preview","monthly_usd_cap":0}}`, 0},
+		{`{"judge":{"provider":"typesafe","model":"jev-preview","monthly_usd_cap":0.0001}}`, 0.0001},
+		{`{"judge":{"monthly_usd_cap":0},"JUDGE":{"provider":"typesafe","model":"jev-preview"}}`, 0},
+		{`{"judge":{"provider":"typesafe","model":"jev-preview","MONTHLY_USD_CAP":9}}`, 9},
+	} {
+		cfg, err := Parse(path, []byte(tc.raw))
+		if err != nil || cfg.Judge == nil || cfg.Judge.MonthlyUSDCap != tc.cap {
+			t.Fatalf("cap %s: judge=%+v error=%v", tc.raw, cfg.Judge, err)
+		}
+		if err := Save(path, cfg); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Parse(path, assistantData(t, path))
+		if err != nil || !reflect.DeepEqual(got.Judge, cfg.Judge) {
+			t.Fatalf("cap round trip: got=%+v want=%+v error=%v", got.Judge, cfg.Judge, err)
+		}
+	}
+	for _, value := range []string{`-1`, `null`, `"5"`, `1e309`} {
+		if _, err := Parse(path, []byte(`{"judge":{"provider":"typesafe","model":"jev-preview","monthly_usd_cap":`+value+`}}`)); err == nil {
+			t.Fatalf("accepted monthly cap %s", value)
+		}
+	}
+	var absent *Judge
+	if !absent.Capped(120000000) || (&Judge{Provider: "typesafe", Model: "jev-preview"}).Capped(120000000) {
+		t.Fatal("absent judge must use $5 while explicit zero is unlimited")
+	}
+}
+
 func checkJudgeKeyCase(t *testing.T) {
 	original := `{"judge":{"provider":"codex","Provider":"typesafe","MODEL":"laya","url":"http://localhost:7","URL":"http://localhost:8","usd_per_million_input":0.5,"usd_per_million_input":0.7,"USD_PER_MILLION_INPUT":0.8,"monthly_usd_cap":2.00,"MONTHLY_USD_CAP":3.00}}`
 	for _, next := range []Judge{
