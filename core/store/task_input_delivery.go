@@ -38,7 +38,8 @@ Human answer:
 func (s *Store) PendingTaskInputs(ctx context.Context, runID int64) ([]TaskInput, error) {
 	return s.taskInputRows(ctx, taskInputProjection+`JOIN runs r ON r.goal_id=i.goal_id AND r.task_id=i.task_id
  JOIN run_control c ON c.id=1 AND c.task_inputs_active=1
- WHERE r.id=? AND r.stage='implement' AND i.delivered_run IS NULL ORDER BY i.id`, runID)
+ WHERE r.id=? AND `+taskInputWaitScope+`
+ AND i.delivered_run IS NULL ORDER BY i.id`, runID)
 }
 
 func (s *Store) TaskInputHistory(ctx context.Context, ref graph.TaskRef) ([]TaskInput, error) {

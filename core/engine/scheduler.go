@@ -52,6 +52,9 @@ func (e *Engine) Tick(ctx context.Context) (err error) {
 
 // Called under mu after startup, stop requests and completed work have been collected.
 func (e *Engine) schedule(ctx context.Context) error {
+	if err := e.returnBlockedAttempts(ctx); err != nil {
+		return err
+	}
 	if err := e.readControl(ctx); err != nil {
 		return err
 	}
@@ -110,6 +113,7 @@ func (e *Engine) admit(ctx context.Context) error {
 		return err
 	}
 	candidates, occupied = e.controlCandidates(ready, running)
+	candidates = e.choiceCandidates(ctx, candidates)
 	candidates, err = e.switchCandidates(ctx, candidates)
 	if err != nil {
 		return err
@@ -317,6 +321,9 @@ func (e *Engine) startTask(ctx context.Context, task graph.Task) error {
 	key := taskKey{task.GoalID, task.ID}
 	if task.Status == graph.Running {
 		a := e.continued[key]
+		if allowed, err := e.choiceStart(ctx, a); err != nil || !allowed {
+			return err
+		}
 		if e.pendingSwitch() && !implementEntry(a) {
 			return nil
 		}
@@ -332,7 +339,7 @@ func (e *Engine) startReady(ctx context.Context, task graph.Task) error {
 	r := ref(task)
 	prior, err := e.readyEntry(ctx, task)
 	if err != nil {
-		return err
+		return e.choiceEntryError(task, err)
 	}
 	if e.pendingSwitch() && !implementEntry(prior) {
 		return nil
@@ -356,7 +363,7 @@ func (e *Engine) launch(ctx context.Context, task graph.Task, prior *attemptStat
 	j := &job{task: task, cancel: cancel, done: make(chan outcome, 1)}
 	e.active[taskKey{task.GoalID, task.ID}] = j
 	a := e.newAttempt(task, prior)
-	a.job = j
+	a.job, j.state = j, a
 	go func() {
 		defer cancel()
 		if e.beforeAttempt != nil {
@@ -391,6 +398,9 @@ func (e *Engine) collect(ctx context.Context) error {
 				j.done <- result // Retain ownership until publication/cleanup is confirmed.
 				return err
 			}
+			if e.choiceReturned(key, j, result) {
+				continue
+			}
 			if result.err != nil && result.event.Kind != graph.AttemptMerged && result.event.Kind != graph.ReviewPassed {
 				if j.userStop {
 					j.done <- result
@@ -413,6 +423,9 @@ func (e *Engine) collect(ctx context.Context) error {
 }
 
 func (e *Engine) applyCompleted(ctx context.Context, task graph.Task, result outcome) error {
+	if result.choice {
+		return workerError(result.err)
+	}
 	if result.event.Kind == graph.AnswerWaitExpired {
 		return e.applyAnswerWait(ctx, task)
 	}

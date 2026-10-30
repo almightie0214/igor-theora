@@ -69,6 +69,8 @@ Open은 Task 입력 비트 `task_inputs_active`가 없으면 기본 0으로 준�
 
 자동 입력 활성화 소스의 게시에는 조회 수리와 별도인 검증 경계를 둔다. 수리 후보의 활성 임시 DB·scripted provider·HTTP 회귀, gate·독립 리뷰·전체 통합 검토와 main 착륙을 먼저 마친다. 활성화 코드를 복원하기 전에 검증할 source/candidate revision을 고정하고, 일관된 실제 DB의 임시 사본에서 비트 1의 질문 조회·입력 저장/전달·답 대기·대화 reset·검토자 답 연결·별도 연결 event 기록·재시작을 검증한다. 네 API(projects/snapshot/project-board/usage)의 기존 15초 요청 경계 내 JSON 응답과 무관 이력 증가 전후의 결과·production 질의 계획·수행 시간을 함께 남긴다. OFF 경로의 응답이나 작은 fixture 통과로 이 검증을 대신하지 않는다. SQL·trigger·소비 경로·schema가 바뀌면 최종 후보로 사본 검증을 다시 한다. 이 경계는 새 설정이나 준비 비트를 만들지 않고 코드 복원 전의 검증 순서로 지킨다.
 
+실패 판단 준비 판본은 `run_control.attempt_choices_active`를 기본 0으로 설치하되 초기화에서 켜지 않는다. 0은 기존 실패 정책, 저장된 1은 새 실패의 생산과 모든 선택 소비를 지원한다. 기존 요청은 비트와 무관하게 reset/restart/admission의 일반 stage보다 먼저 읽고 source·결정 파일·한 번 적용·고정 사람 기한을 유지한다. 실패 판단은 기존 attempt job의 슬롯·touches와 실행 context 아래서 자식을 취소·합류하며 실패 기록용 문맥이나 reset 잠금 안에서 모델을 기다리지 않는다. Open·냉기동·정지·재개방이 1을 0으로 돌리지 않는다.
+
 ### 15.3 사건과 wake
 
 엔진은 reset 완료 뒤 관리 Tick과 채팅 처리를 각각 한 번 실행하고, 관리는 버퍼 1의 `wake chan struct{}`, 채팅 루프는 별도 버퍼 1의 `chatWake` 또는 context 취소를 기다린다. `Wake`는 두 채널과 답 대기자용 방송 채널을 모두 깨우며 어느 경로도 다른 경로의 신호를 소비하지 않는다. 각 채널의 중복 wake는 한 비트로 합치되 입력·정지·설정과 job 완료는 영속 상태를 다시 읽어 처리하므로 합쳐진 신호 때문에 입력을 잃지 않는다. 답 대기자는 방송 채널을 먼저 잡은 뒤 영속 입력을 읽어 조회·대기 사이 도착한 답도 놓치지 않는다. stage·Maestro·빌드 등 작업은 결과를 done 채널에 넣은 직후, 엔진 store Actions는 성공한 커밋 뒤 깨운다. 점유 attempt가 implement run을 열 때도 추적 상태를 공개한 뒤 깨워 교체 안전을 다시 판정한다. 모든 stage 종료를 저장한 뒤와 대기 merge·멈춘 implement에 들어갈 때도 깨워 교체 안전을 다시 판정한다. implement 종료는 긴 gate·사람 대기의 Task 캐시 유지 worker도 외부 신호 없이 맞춘다(§4.3-2). 이 사건은 첫 진입과 fix·충돌 등 모든 구현 재진입에 적용해 현재 단계의 안전 판정을 갱신한다. 주기 tick·안전망 polling은 두지 않는다. 직접 고친 설정은 다음 wake에서 읽고, 엔진 밖 upstream 변경은 보통 Task의 `attemptHead`가 fetch하여 다음 base에 반영한다 (§4.3-1, `core/engine/wake.go`, `scheduler.go`).
@@ -84,6 +86,8 @@ Open은 Task 입력 비트 `task_inputs_active`가 없으면 기본 0으로 준�
 **화면 변경 신호.** wake는 DB 전달이나 화면 변경 payload가 아니다. 공유 UI는 별도 `127.0.0.1:0` TCP 포트를 열고 홈 `.theora/ui-changes.addr`에 실제 주소를 0600 temp+rename으로 쓴다. 각 theora 프로세스는 Store 커밋 뒤 `{"project":"<절대 경로>","tables":["tasks"]}` 한 줄(64 KiB 이하)을 보내고 UI 자기 쓰기는 허브로 바로 들어간다. tables는 그 커밋이 바꾼 표 이름 목록이며 projects·run.state·inbox.hidden·login은 특수 이름이다. 주소 없음·접속 실패·잘못된 줄은 명령 결과를 바꾸지 않는다. 종료 때 자기 주소인 경우만 주소 파일을 지운다. UI는 허브에서 출처별 화면 변경으로 바꾸고 엔진 접속·해제는 해당 출처 run.state 변경으로 알리고 engine 관측은 그 출처 SSE rows로 전달한다. 브라우저 SSE·행 push·재접속의 정본은 [§18](18-console.md)이다 (`cmd/theora/change_hub.go`, `core/store/changes.go`).
 
 ### 15.4 재빌드와 교체 시점
+
+실패 정책 전환은 모든 소비와 활성 상태의 신규 실패 생산을 갖춘 준비 판본을 먼저 교체한다. 전환 구현은 준비 병합 commit C가 실제 Engine revision R에 포함된 원문을 확인한 뒤에만 초기화의 0→1을 추가한다. 직전 자동 복귀 판본도 저장 1·미확정/확정 미적용/적용 완료·capture 종료/요청 틈·human/split/비교를 같은 source로 처리하고 뒤 신규 실패에 새 정책을 적용해야 한다. 고정 준비 reader fixture와 새 연결·reset/tick·재Open으로 왕복을 검사하며 과거 바이너리를 실행한 것으로 주장하지 않는다. 후보 검사와 착륙 뒤 운영 판본·실제 알림 관찰은 별개다.
 
 저장 질문 표현을 바꾸는 교체는 소비 준비와 전환을 분리한다. 준비 판본은 기존 생산·저장 상태를 유지한 채 implement/merge의 저장 질문 marker·연결 답·구 writer tell·answer_wait와 남는 blocked 답을 소비한다. 준비 Task의 switch_on_merge 교체 뒤 전환 구현은 그 merged_commit이 실제 Engine revision에 포함되고 지원 직전 설치/자동 복귀 판본임을 원문으로 확인해야 한다. 통합 HEAD·선행 done·파일 바이너리의 존재만으로 대신하지 않으며 확인할 수 없으면 이관·제거를 하지 않는다. 원문 event와 실행 선택·기한·attempt·round·worktree는 복귀 뒤에도 유지한다.
 

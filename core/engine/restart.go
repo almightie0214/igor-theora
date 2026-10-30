@@ -18,7 +18,7 @@ func implementEntry(a *attemptState) bool {
 }
 
 func (e *Engine) readyEntry(ctx context.Context, task graph.Task) (*attemptState, error) {
-	for _, entry := range []func(context.Context, graph.Task) (*attemptState, error){e.pendingMerge, e.grantedLinesEntry, e.answeredImplement, e.providerEntry} {
+	for _, entry := range []func(context.Context, graph.Task) (*attemptState, error){e.attemptReturnEntry, e.pendingMerge, e.grantedLinesEntry, e.answeredImplement, e.providerEntry} {
 		prior, err := entry(ctx, task)
 		if err != nil || prior != nil {
 			return prior, err
@@ -49,7 +49,10 @@ func (e *Engine) switchCandidates(ctx context.Context, candidates []graph.TaskRe
 				prior, err = e.readyEntry(ctx, task)
 			}
 			if err != nil {
-				return nil, err
+				if err = e.choiceEntryError(task, err); err != nil {
+					return nil, err
+				}
+				continue
 			}
 		}
 		if implementEntry(prior) {
@@ -112,6 +115,13 @@ func normalizeResult(data string) []byte {
 }
 
 func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptState, error) {
+	if a, err := e.attemptReturnEntry(ctx, task); a != nil || err != nil {
+		return a, err
+	}
+	return e.restartStages(ctx, task)
+}
+
+func (e *Engine) restartStages(ctx context.Context, task graph.Task) (*attemptState, error) {
 	runs, err := e.runsAfterRetry(ctx, task)
 	if err != nil {
 		return nil, err

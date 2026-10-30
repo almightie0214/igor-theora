@@ -77,6 +77,9 @@ type attemptState struct {
 	gitSubmitTree                             string
 	gitChanged                                bool
 	roundEnd                                  *attemptEnd
+	choiceSource                              int64
+	choiceGeneration                          int64
+	choiceAdmission, choiceBlocked            bool
 }
 
 // Non-review rounds submit no dispositions; retain the last finding response.
@@ -138,6 +141,9 @@ func (e *Engine) runAttemptStages(ctx context.Context, a *attemptState, prepare 
 }
 
 func (e *Engine) runAttempt(ctx context.Context, a *attemptState, prepare bool) outcome {
+	if a.choiceSource != 0 {
+		return e.returnAttempt(ctx, a)
+	}
 	err := e.runAttemptStages(ctx, a, prepare)
 	// A wrapped control marker must not hide a recording or cleanup failure.
 	if err == errAnswerWait && ctx.Err() == nil {
@@ -538,7 +544,7 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 		e.pauseAuth(a.task.GoalID+"/"+a.task.ID, failedRun, a.stage, cause, &model)
 		e.providerMu.Unlock()
 	}
-	return outcome{event: event, err: err}
+	return e.failureChoice(parent, a, failedRun, outcome{event: event, err: err})
 }
 
 func (e *Engine) finish(ctx context.Context, a *attemptState) error {

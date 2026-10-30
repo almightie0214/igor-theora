@@ -443,7 +443,7 @@ func (e *Engine) bindTalk(ctx context.Context, a *attemptState, runs []store.Run
 	if a.packet.Previous != nil && a.packet.Previous.Failure != "" {
 		kind = graph.Failure(a.packet.Previous.Failure)
 	}
-	if !keepsTalk(kind, budget) {
+	if a.modelTurn != nil || !keepsTalk(kind, budget) {
 		e.markInheritedPacket(a, head, note)
 		return nil, false, 0
 	}

@@ -128,11 +128,21 @@ func checkTaskQuestionPending(t *testing.T) {
 }
 
 func checkTaskQuestionCancel(t *testing.T) {
+	for _, fault := range []bool{false, true} {
+		t.Run(fmt.Sprintf("settings_error=%t", fault), func(t *testing.T) { checkTaskQuestionCancelRow(t, fault) })
+	}
+}
+
+func checkTaskQuestionCancelRow(t *testing.T, fault bool) {
 	f, chat, a, spec := newTaskPost(t)
 	entered := make(chan struct{})
+	settingsErr := errors.New("assistant settings unreadable after cancellation")
 	f.e.deps.TaskChatDefaults = func(ctx context.Context) (string, string, error) {
 		close(entered)
 		<-ctx.Done()
+		if fault {
+			return "", "", errors.Join(ctx.Err(), settingsErr)
+		}
 		return "", "", ctx.Err()
 	}
 	request := advisorSource(t, f, a, "question", "cancel before posting")
@@ -146,14 +156,27 @@ func checkTaskQuestionCancel(t *testing.T) {
 	awaitSignal(t, f.waitCtx, entered)
 	cancel()
 	_, err = spec.Join(f.ctx)
-	designOK(t, err)
+	if fault {
+		if !errors.Is(err, settingsErr) {
+			t.Fatal("cancellation hid settings failure", err)
+		}
+	} else {
+		designOK(t, err)
+	}
 	questions, err := f.db.HumanQuestions(f.ctx, ref(a.task))
 	designOK(t, err)
 	_, turns, err := f.db.DesignChat(f.ctx, chat)
 	designOK(t, err)
 	children := laneRows(t, f, a.runID)
-	if len(questions) != 0 || len(turns) != 0 || len(children) != 1 || children[0].Status != "interrupted" {
+	status := "interrupted"
+	if fault {
+		status = "failed"
+	}
+	if len(questions) != 0 || len(turns) != 0 || len(children) != 1 || children[0].Status != status {
 		t.Fatal("cancellation posted a question or left the child open", questions, turns, children)
+	}
+	if fault && children[0].Failure != graph.InternalError {
+		t.Fatal("settings failure recorded as cancellation", children)
 	}
 }
 

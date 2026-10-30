@@ -523,7 +523,7 @@ func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, str
 	}
 	switch l.spec.Role {
 	case "advisor":
-		return l.advisorCall(call)
+		return l.advisorCall(ctx, call)
 	case "maestro":
 		return l.maestroCall(call)
 	case "retro":

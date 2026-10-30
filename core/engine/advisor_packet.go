@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -13,6 +14,18 @@ func (e *Engine) advisorSpec(ctx context.Context, a *attemptState, id int64, req
 	spec := e.roleSpec(ctx, &child, "advisor", s)
 	request.TaskNumber = int64(a.task.Seq)
 	spec.AdviceRequest = &request
+	if request.Kind == "failure" {
+		spec.CheckAdvice = func(ctx context.Context, choice agent.Advice) (string, error) {
+			if choice.Verdict != "split" {
+				return "", nil
+			}
+			data, err := json.Marshal(choice)
+			if err != nil {
+				return "", err
+			}
+			return e.deps.Store.CheckAttemptSplit(ctx, ref(a.task), a.runID, request.Body, string(data), e.deps.Clock.Now())
+		}
+	}
 	spec.Packet = advisorPacket(a, request)
 	spec.CheckSubmit, spec.OutputDir = nil, ""
 	spec.ReadOutput = func(callID string) (string, error) { return e.advisorOutput(ctx, a, id, request, callID) }

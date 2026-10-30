@@ -21,6 +21,14 @@ func (s *Store) StartAdvisor(ctx context.Context, parentID, sourceID int64, kind
 		return out, err
 	}
 	defer rollback(tx, &err)
+	out, err = startAdvisorTx(ctx, tx, parentID, sourceID, kind, body, at)
+	if err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
+
+func startAdvisorTx(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, kind, body string, at time.Time) (out Run, err error) {
 	parent, err := advisorParent(ctx, tx, parentID, sourceID, kind, body)
 	if err != nil {
 		return out, err
@@ -29,7 +37,7 @@ func (s *Store) StartAdvisor(ctx context.Context, parentID, sourceID int64, kind
 	if err != nil {
 		return Run{}, err
 	}
-	if out.ID != 0 && out.Status != "interrupted" {
+	if out.ID != 0 && out.Status != "interrupted" && !(kind == "failure" && out.Status == "failed") {
 		return out, nil
 	}
 	if kind == "failure" {
@@ -49,11 +57,7 @@ func (s *Store) StartAdvisor(ctx context.Context, parentID, sourceID int64, kind
 	if _, err = tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',json_object('advisor_request',json_object('id',?,'kind',?,'body',?)))`, id, timestamp(at), sourceID, kind, body); err != nil {
 		return Run{}, err
 	}
-	out, err = scanRun(tx.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE id=?", id))
-	if err != nil {
-		return Run{}, err
-	}
-	return out, tx.Commit()
+	return scanRun(tx.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE id=?", id))
 }
 
 func advisorParent(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, kind, body string) (Run, error) {

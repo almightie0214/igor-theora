@@ -185,7 +185,7 @@ compaction 전 Items는 append-only이며, 전달 완료한 `look` 이미지 메
 
 ### 7.7 프롬프트와 packet
 
-실패 판단 준비 packet은 원래 Goal/Task·선행·검사 계약과 종료 source의 실행 이력·결과·원문 사건 참조·gate/findings·salvage/소유 tree·구현 사슬과 마지막 송신 대상·결정·Task 입력 이력을 읽기 전용 자료로 제공한다. 자식은 부모 대화·Sink를 공유하지 않고 선택만 제출하며 결정 파일 완결 전에는 효과를 적용할 수 없다. failure 자식의 read_output은 고정한 source Task 실행에 속한 필요한 gate 원문 참조도 읽을 수 있으며, 다른 Task/attempt·자식 출력은 허용하지 않는다. 일반 결정/질문 자식의 자기 run 출력 격리는 유지한다.
+실패 판단 packet은 원래 Goal/Task·선행·검사 계약과 종료 source의 실행 이력·결과·원문 사건 참조·gate/findings·salvage/소유 tree·구현 사슬과 마지막 송신 대상·결정·Task 입력 이력을 읽기 전용 자료로 제공한다. 자식은 부모 대화·Sink를 공유하지 않고 선택만 제출하며 결정 파일 완결 전에는 효과를 적용할 수 없다. submit_advice의 기본 형식 검증 뒤 실패 split은 엔진의 제출 전 검증을 추가로 통과해야 한다. 보완 가능한 거부는 같은 자식의 tool 결과로 전달되어 대화를 잇고 성공 결과는 아직 확정하지 않는다. 저장·현재성 검사의 실제 오류는 모델 보완 안내로 감추지 않는다. failure 자식의 read_output은 고정한 source Task 실행에 속한 필요한 gate 원문 참조도 읽을 수 있으며, 다른 Task/attempt·자식 출력은 허용하지 않는다. 일반 결정/질문 자식의 자기 run 출력 격리는 유지한다.
 
 instructions는 run 시작의 사본으로 고정한다. 조립 순서는 하네스 → agent.md → 해당할 때 Theora 규칙 → tool 안내 → skill 목록 → `# Language` → implementer 또는 독립 코드 reviewer의 역할별 `# Lessons`다. reviewer 교훈은 Task 리뷰·Goal 리뷰에만 주고 설계 리뷰·cause에는 주지 않으며 implementer 교훈과 섞지 않는다. `prepareSpec`이 모든 run(이어가는 run 포함) 시작마다 `lang.Current()`를 한 번 읽고 `lang.Name`의 자기 이름과 사람에게 쓰는 글의 언어 지시를 `# Language`에 붙인다. 같은 run 중에는 고정하며 engine·Spec에 언어 필드를 두지 않는다. 언어 변경을 다음 run부터 공통 조립 경계에서 적용하고 이미 저장된 대화는 번역하지 않기 위해서다. 출처·대체·길이·skill 형식은 §12.1, 교훈 선택과 고정은 §12.7에서 정한다. 모든 대화는 designer 계약과 같은 tool 집합을 받으며 PC 경로는 §12.6, 턴 packet은 §20.4를 따른다.
 
@@ -222,7 +222,7 @@ allowed가 비어 있지 않고 범위 밖 변경이 있으면 `# Changes outsid
 
 fix round는 새 packet이 아니라 같은 대화 뒤의 `# Round <n>` user message다. gate 출력 또는 번호 붙은 `# Findings`와 전부 보고할 의무를 담는다. gate-only round는 임의의 findings·dispositions 의무를 만들지 않는다. 재시작은 `# Restart`로 마지막 기록 뒤 tool은 실행되지 않았을 수 있다고 알린다. implementer는 남은 worktree를 status·diff로 확인하고 reviewer는 같은 diff의 리뷰를 잇는다. provider 실패 뒤에는 첫 문장만 provider 요청 실패와 failure 종류로 바꾼다. review 복원은 마지막 non-review 뒤 같은 round의 review 중 model_response가 있는 최근 run을 쓴다. 첫 user Item에 현재 base..candidate의 Diff 줄이 없거나 복원할 수 없으면 WARN 후 새 packet으로 시작한다. 이어 가면 continued_from을 기록하고 §7.6의 예산을 이월한다.
 
-통합 head 이동의 `# Merged tree`·`# Attempt` 메시지는 이전 base와 새 head, 남은 변경·작업 확인을 전한다. 병합 tree 재검사 실패·merge 경합과 한도 예산 실패는 대화를 이어받지만, 그 밖의 실패는 새 대화이며 이전 실패는 참고 자료다. 충돌 round와 작업 인계 절차는 §4에서 정한다.
+통합 head 이동의 `# Merged tree`·`# Attempt` 메시지는 이전 base와 새 head, 남은 변경·작업 확인을 전한다. 같은-attempt continuation과 비활성 횟수 정책의 병합 tree 재검사 실패·merge 경합·한도 예산 실패는 대화를 이어받는다. 확정 continue의 새 attempt는 실패 종류와 무관하게 새 대화·캐시 키를 사용하며 이전 실패·결정·사람 답은 참고 자료와 Task 입력으로만 전달한다. 충돌 round와 작업 인계 절차는 §4에서 정한다.
 
 `# Direction check`는 implementer의 성공한 파일 쓰기에서 계획 경로 밖 변경과 테스트 선언 삭제를 검사한다. 실제 쓰기에 쓴 해석 경로로 allowed를 판정하며 touches를 경로 판정에 쓰지 않는다. allowed가 비어 있으면 경로 판정은 생략한다. 경로 밖 변경에는 필요한 확장과 이유를 record_decision으로 기록하고 계속하도록 안내한다. Go 테스트 선언은 parser로 *_test.go 쓰기 전후의 수신자 없는 Test·Benchmark·Fuzz 접두 함수 집합을 비교하며 파싱 실패면 판정하지 않는다. 이 판정은 경로 비교·parser만 쓰고 별도 Git·프로세스·LLM을 쓰지 않는다. allowed·test_deleted를 각각 run당 한 번 note에 남기고 같은 반복의 알림을 한 user message로 모은다. implementer의 `read_file`이 머리를 돌려준 worktree 파일은 호출마다 `read_files` note(경계 검사가 푼 worktree 상대 해석 경로 목록)로 남기며 오류·거부·`not read`·`{tmp}` 읽기는 넣지 않고 모델에는 보내지 않는다. 거부·tool 오류는 검사하지 않고 읽기 실패는 WARN 후 그 규칙만 생략한다. 테스트 보호 대상과 딸린 변경 규칙은 §3.3·§3.5를 따른다.
 

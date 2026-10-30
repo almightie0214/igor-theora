@@ -142,6 +142,7 @@ type Spec struct {
 	Delegate                                          func(context.Context, []Lane) (string, error)
 	RecordDecision                                    func(context.Context, string, Decision) (string, error)
 	AdviceRequest                                     *AdviceRequest
+	CheckAdvice                                       func(context.Context, Advice) (string, error)
 	RequestAdvice                                     func(context.Context, AdviceRequest) (int64, error)
 	AskReviewer                                       func(context.Context, string, ReviewQuestion) (int64, error)
 	Join                                              func(context.Context) (string, error)

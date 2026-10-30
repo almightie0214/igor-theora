@@ -101,6 +101,16 @@ func (e *Engine) selectMaestro(ctx context.Context) (*maestroCandidate, error) {
 		if err != nil {
 			return nil, err
 		}
+		choice, err := e.attemptChoiceTarget(ctx, task)
+		if err != nil {
+			if err = e.choiceEntryError(task, err); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if choice {
+			continue
+		}
 		c, err := e.maestroTarget(ctx, task, runs)
 		if err != nil {
 			return nil, err
@@ -114,6 +124,14 @@ func (e *Engine) selectMaestro(ctx context.Context) (*maestroCandidate, error) {
 		return nil, nil
 	}
 	return candidates[0], nil
+}
+
+func (e *Engine) attemptChoiceTarget(ctx context.Context, task graph.Task) (bool, error) {
+	if task.Status != graph.Blocked || strings.HasPrefix(task.BlockedReason, "closed: ") {
+		return false, nil
+	}
+	entry, err := e.attemptReturnEntry(ctx, task)
+	return entry != nil, err
 }
 
 func (e *Engine) startMaestro(ctx context.Context) error {

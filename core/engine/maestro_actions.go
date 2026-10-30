@@ -48,6 +48,9 @@ func (a maestroActions) Retry(reason string) error {
 		return a.blockedAction("retry", reason, nil)
 	}
 	return a.apply(func() error {
+		if err := a.checkAttemptChoice(); err != nil {
+			return err
+		}
 		count, err := a.engine.deps.Store.CountMaestroRetries(a.ctx, a.task)
 		if err != nil {
 			return err

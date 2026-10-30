@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -77,13 +78,8 @@ func attemptAdviceSource(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, sou
 	if err != nil {
 		return run, err
 	}
-	if run.ParentRun != 0 || run.Attempt <= 0 || run.Round <= 0 || run.Status != "failed" || run.FinishedAt.IsZero() {
+	if !AttemptExecutionRoot(run) || run.Attempt <= 0 || run.Round <= 0 || run.Status != "failed" || run.FinishedAt.IsZero() {
 		return run, fmt.Errorf("attempt advice requires a terminal failed Task execution root")
-	}
-	// Auxiliary roots can refer to the Task but do not own its attempt result.
-	switch run.Stage {
-	case "maestro", "grade", "goal_review", "release", "brief", "watch", "land", "curate", "design", "retro", "design_review", "check", "wiki", "advisor":
-		return run, fmt.Errorf("auxiliary run cannot source attempt advice")
 	}
 	var result struct {
 		Budget             string `json:"budget"`
@@ -98,6 +94,18 @@ func attemptAdviceSource(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, sou
 		return run, fmt.Errorf("attempt advice requires a consuming failure")
 	}
 	return run, nil
+}
+
+// Auxiliary roots can refer to the Task but do not own its attempt result.
+func AttemptExecutionRoot(run Run) bool {
+	if run.ParentRun != 0 || run.Stage == "gate" && filepath.Base(run.Worktree) == "integration" {
+		return false
+	}
+	switch run.Stage {
+	case "maestro", "grade", "goal_review", "release", "brief", "watch", "land", "curate", "design", "retro", "design_review", "check", "wiki", "advisor":
+		return false
+	}
+	return true
 }
 
 func attemptAdviceIdentity(ctx context.Context, tx *sql.Tx, run Run) (attemptAdvice, error) {
@@ -125,7 +133,10 @@ func checkFailureSource(ctx context.Context, tx *sql.Tx, parentID int64, payload
 	if err != nil {
 		return err
 	}
-	return checkAttemptAdvice(source, payload)
+	if err := checkAttemptAdvice(source, payload); err != nil {
+		return err
+	}
+	return checkAttemptAnswer(ctx, tx, source, payload)
 }
 
 func checkAttemptAdvice(run Run, payload string) error {
@@ -157,6 +168,15 @@ func currentAttemptAdvice(ctx context.Context, tx *sql.Tx, run Run, payload stri
 		return err
 	}
 	if note.Advice != identity {
+		if note.Advice.CommandGeneration != identity.CommandGeneration {
+			var stopped bool
+			if err := tx.QueryRowContext(ctx, `SELECT execution_selected=0 AND status='running' AND attempt=? FROM tasks WHERE goal_id=? AND id=?`, run.Attempt, run.GoalID, run.TaskID).Scan(&stopped); err != nil {
+				return err
+			}
+			if stopped {
+				return ErrTaskInputStopped
+			}
+		}
 		return fmt.Errorf("failure source definition or execution generation changed")
 	}
 	return nil

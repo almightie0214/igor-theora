@@ -305,6 +305,9 @@ func (s *Store) DependenciesDone(ctx context.Context, ref graph.TaskRef) (bool, 
 }
 
 func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition) error {
+	if err := checkAttemptTransition(ctx, tx, task, tr); err != nil {
+		return err
+	}
 	if err := checkPauseSelection(ctx, tx, task, tr); err != nil {
 		return err
 	}
@@ -341,6 +344,98 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 		}
 	}
 	return fmt.Errorf("apply transition to %s/%s: %w", task.GoalID, task.ID, graph.ErrTransitionNotAllowed)
+}
+
+// Ordinary reset/retry must not discard a source owned by the failure-choice path.
+func checkAttemptTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition) error {
+	reset := task.Status == graph.Running && tr.To == graph.ReadyStatus
+	retry := task.Status == graph.Blocked && tr.Attempt == 0 && (tr.To == graph.ReadyStatus || tr.To == graph.Pending)
+	consuming := task.Status == graph.Running && graph.ConsumesAttempt(tr.Failure, strings.HasPrefix(tr.Reason, "budget_exhausted: "))
+	if !reset && !retry && !consuming {
+		return nil
+	}
+	owned, err := attemptTransitionOwned(ctx, tx, task, consuming)
+	if err != nil {
+		return err
+	}
+	if owned {
+		return fmt.Errorf("failed attempt requires its source-bound choice before reset or retry")
+	}
+	return nil
+}
+
+func attemptTransitionOwned(ctx context.Context, tx *sql.Tx, task graph.Task, consuming bool) (bool, error) {
+	var pending bool
+	if err := tx.QueryRowContext(ctx, humanExecutionSQL(humanTaskSQL)+`SELECT EXISTS(SELECT 1 FROM execution_runs r JOIN events e ON e.run_id=r.id
+ WHERE r.parent_run IS NULL AND e.kind='note'
+ AND json_type(e.payload,'$.attempt_advice') IS NOT NULL AND NOT EXISTS(SELECT 1 FROM events a
+ WHERE a.run_id=r.id AND a.kind='note' AND json_type(a.payload,'$.attempt_applied') IS NOT NULL))`, task.GoalID, task.ID).Scan(&pending); err != nil {
+		return false, err
+	}
+	if pending {
+		return true, nil
+	}
+	var active int
+	var kind string
+	if err := tx.QueryRowContext(ctx, `SELECT attempt_choices_active,typeof(attempt_choices_active) FROM run_control WHERE id=1`).Scan(&active, &kind); err != nil {
+		return false, err
+	}
+	if kind != "integer" || active < 0 || active > 1 {
+		return false, fmt.Errorf("invalid attempt choices activation")
+	}
+	if active == 0 {
+		return false, nil
+	}
+	if consuming {
+		return true, nil
+	}
+	return terminalAttemptFailure(ctx, tx, task)
+}
+
+func terminalAttemptFailure(ctx context.Context, tx *sql.Tx, task graph.Task) (bool, error) {
+	rows, err := tx.QueryContext(ctx, humanExecutionSQL(humanTaskSQL)+"SELECT "+runColumns+" FROM runs WHERE id IN (SELECT id FROM execution_runs WHERE parent_run IS NULL) ORDER BY id DESC", task.GoalID, task.ID)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		run, err := scanRun(rows)
+		if err != nil {
+			return false, err
+		}
+		if !AttemptExecutionRoot(run) {
+			continue
+		}
+		if err := rows.Close(); err != nil {
+			return false, err
+		}
+		return attemptResetOwned(ctx, tx, run)
+	}
+	return false, rows.Err()
+}
+
+func attemptResetOwned(ctx context.Context, tx *sql.Tx, run Run) (bool, error) {
+	if run.Status != "failed" {
+		return false, nil
+	}
+	var result struct {
+		Budget             string `json:"budget"`
+		PublicationUnknown bool   `json:"publication_unknown"`
+	}
+	if run.Result != "" {
+		if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
+			return false, err
+		}
+	}
+	if result.PublicationUnknown || !graph.ConsumesAttempt(run.Failure, run.Stage == "implement" && result.Budget == "limit") {
+		return false, nil
+	}
+	applied, err := attemptChoiceApplied(ctx, tx, run)
+	if err != nil || applied != 0 {
+		return false, err
+	}
+	// A continuation stays in the running attempt; Reset must not erase its source.
+	return true, nil
 }
 
 func (s *Store) Goals(ctx context.Context) ([]graph.Goal, error) {
