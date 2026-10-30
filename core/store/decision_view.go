@@ -38,29 +38,34 @@ type DecisionPage struct {
 }
 
 type DecisionAdvice struct {
-	RunID       string `json:"run_id"`
-	RequestID   string `json:"request_id"`
-	Status      string `json:"status"`
-	RunStatus   string `json:"run_status"`
-	Result      string `json:"result"`
-	StartedAt   string `json:"started_at"`
-	FinishedAt  string `json:"finished_at"`
-	Instruction string `json:"instruction"`
+	RunID         string                 `json:"run_id"`
+	RequestID     string                 `json:"request_id"`
+	Status        string                 `json:"status"`
+	RunStatus     string                 `json:"run_status"`
+	Result        string                 `json:"result"`
+	StartedAt     string                 `json:"started_at"`
+	FinishedAt    string                 `json:"finished_at"`
+	Instruction   string                 `json:"instruction"`
+	HumanQuestion *DecisionHumanQuestion `json:"human_question,omitempty"`
 }
 
 type DecisionView struct {
 	DecisionRow
-	RunID          string           `json:"run_id"`
-	ParentRun      string           `json:"parent_run,omitempty"`
-	Attempt        int              `json:"attempt"`
-	Round          int              `json:"round"`
-	Lane           bool             `json:"lane"`
-	Reason         string           `json:"reason"`
-	Paths          []string         `json:"paths"`
-	Advice         []DecisionAdvice `json:"advice"`
-	ResponseStatus string           `json:"response_status"`
-	QuestionStatus string           `json:"question_status"`
-	TaskChat       string           `json:"task_chat,omitempty"`
+	RunID          string             `json:"run_id"`
+	ParentRun      string             `json:"parent_run,omitempty"`
+	Attempt        int                `json:"attempt"`
+	Round          int                `json:"round"`
+	Lane           bool               `json:"lane"`
+	Reason         string             `json:"reason"`
+	Paths          []string           `json:"paths"`
+	Advice         []DecisionAdvice   `json:"advice"`
+	ResponseStatus string             `json:"response_status"`
+	QuestionStatus string             `json:"question_status"`
+	TaskChat       string             `json:"task_chat,omitempty"`
+	SourceDecision string             `json:"source_decision,omitempty"`
+	SourceInput    string             `json:"source_input,omitempty"`
+	Responses      []DecisionResponse `json:"responses"`
+	Questions      []DecisionQuestion `json:"questions"`
 }
 
 func (s *Store) DecisionList(ctx context.Context, query DecisionQuery) (page DecisionPage, err error) {
@@ -147,6 +152,9 @@ func decisionMatches(view DecisionView, query DecisionQuery) bool {
 	for _, advice := range view.Advice {
 		text += "\n" + advice.Instruction
 	}
+	for _, response := range view.Responses {
+		text += "\n" + response.Situation + "\n" + response.Choice + "\n" + response.Reason
+	}
 	return strings.Contains(strings.ToLower(text), strings.ToLower(query.Q))
 }
 
@@ -178,7 +186,7 @@ func projectDecision(ctx context.Context, tx *sql.Tx, d Decision) (view Decision
 	if parent != 0 {
 		view.ParentRun = strconv.FormatInt(parent, 10)
 	}
-	view.Advice, err = decisionAdvice(ctx, tx, d, payload)
+	view.Advice, err = decisionAdvice(ctx, tx, d.RunID, d.Seq, "decision", payload)
 	if err != nil {
 		return view, err
 	}
@@ -195,7 +203,9 @@ func projectDecision(ctx context.Context, tx *sql.Tx, d Decision) (view Decision
 	if len(view.Advice) != 0 {
 		view.Verdict = view.Advice[len(view.Advice)-1].Status
 	}
-	view.ResponseStatus, view.QuestionStatus = "unrecorded", "unlinked"
+	if err = decisionHistory(ctx, tx, d, &view); err != nil {
+		return view, err
+	}
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT CAST(id AS TEXT) FROM design_chats WHERE task_goal_id=? AND task_id=?),'')`, view.Goal, view.Task).Scan(&view.TaskChat)
 	return view, err
 }
@@ -210,10 +220,10 @@ func checkDecisionShape(ctx context.Context, tx *sql.Tx, seq int64) error {
 	return err
 }
 
-func decisionAdvice(ctx context.Context, tx *sql.Tx, d Decision, payload string) ([]DecisionAdvice, error) {
+func decisionAdvice(ctx context.Context, tx *sql.Tx, run, seq int64, kind, payload string) ([]DecisionAdvice, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.status,COALESCE(r.result,''),r.started_at,COALESCE(r.finished_at,''),e.payload
  FROM runs r JOIN events e ON e.run_id=r.id AND e.kind='note'
- WHERE r.stage='advisor' AND r.parent_run=? AND CASE WHEN json_valid(e.payload) THEN json_type(e.payload,'$.advisor_request') END IS NOT NULL ORDER BY r.id,e.seq`, d.RunID)
+ WHERE r.stage='advisor' AND r.parent_run=? AND CASE WHEN json_valid(e.payload) THEN json_type(e.payload,'$.advisor_request') END IS NOT NULL ORDER BY r.id,e.seq`, run)
 	if err != nil {
 		return nil, err
 	}
@@ -239,22 +249,31 @@ func decisionAdvice(ctx context.Context, tx *sql.Tx, d Decision, payload string)
 		if note.Request.ID <= 0 || note.Request.Body == "" {
 			return nil, errors.New("advisor request is missing its source identity or body")
 		}
-		if note.Request.ID != d.Seq {
+		if note.Request.ID != seq {
 			continue
 		}
-		if note.Request.Kind != "decision" || note.Request.Body != payload {
+		if note.Request.Kind != kind || note.Request.Body != payload {
 			return nil, errors.New("advisor request differs from decision source")
 		}
-		a.RunID, a.RequestID, a.RunStatus = strconv.FormatInt(id, 10), strconv.FormatInt(d.Seq, 10), a.Status
-		if err := a.projectResult(d.Seq); err != nil {
+		if _, err := advisorParent(ctx, tx, run, seq, kind, payload); err != nil {
 			return nil, err
+		}
+		a.RunID, a.RequestID, a.RunStatus = strconv.FormatInt(id, 10), strconv.FormatInt(seq, 10), a.Status
+		if err := a.projectResult(seq, kind); err != nil {
+			return nil, err
+		}
+		if a.Status == "human" {
+			a.HumanQuestion, err = decisionHumanQuestion(ctx, tx, id, a.Result)
+			if err != nil {
+				return nil, err
+			}
 		}
 		out = append(out, a)
 	}
 	return out, rows.Err()
 }
 
-func (a *DecisionAdvice) projectResult(seq int64) error {
+func (a *DecisionAdvice) projectResult(seq int64, kind string) error {
 	if a.Status == "running" {
 		return nil
 	}
@@ -266,7 +285,7 @@ func (a *DecisionAdvice) projectResult(seq int64) error {
 	if err := json.Unmarshal([]byte(a.Result), &value); err != nil {
 		return err
 	}
-	if err := value.check(seq, "decision", a.Status); err != nil {
+	if err := value.check(seq, kind, a.Status); err != nil {
 		return err
 	}
 	a.Instruction = value.Instruction
