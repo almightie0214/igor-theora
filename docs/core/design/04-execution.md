@@ -92,7 +92,7 @@ implementer는 `delegate`로 같은 worktree의 독립 paths를 lane 1~4개에 �
 
 submit은 lane 합류와 구조·예산 검증, 실제 제출 tree 확인을 거친 뒤 원인 판정을 한다. allowed 밖 변경이나 adjacent 누락만으로 제출을 막지 않는다. 현재 round 메시지에 리뷰 또는 Goal review findings가 있고 dispositions에 `fixed`가 하나 이상이며, 이 attempt의 implement events에 첫 줄이 `cause check notice: round <n>`인 submit tool_result가 아직 없을 때만 판정한다. lane submit·`rejected`뿐인 submit·gate-only·충돌 round는 판정하지 않는다. 판정은 round를 소비하지 않으므로 마지막 보통 round에도 실행한다.
 
-원인 판정은 `theora-lanes/lanes`의 stage `review` 자식 run으로 부모 implement의 `parent_run`·attempt·round·worktree를 기록하고 동기 실행한다. 모델·fallback은 같은 attempt의 reviewer 선택을 쓰며(비교이면 메타의 reviewer), 읽기 도구 권한은 실행 설정을 쓰고 run 수명은 §7.6을 따르되 역할은 `cause`이며 일반 reviewer 계약은 붙이지 않는다 (§12.3-1). 제출 확인의 `SubmitTree`를 candidate로, 직전 candidate(없으면 attempt base)를 base로 삼고 추가 DiffBases는 두지 않는다. implementer는 submit 호출 안에서 기다리고 lane은 이미 합류했으므로 판정 중 worktree를 쓰는 주체가 없다. run id·events·ReadOutput·TempDir·logger는 자식의 것이며 캐시 키는 `<goal>/<task>/a<n>/cause`다. provider 관측은 자식 run의 review stage로 남겨 reviewer 인증 정지·backoff가 적용되게 한다. 판정 spec은 Prior·RoundMessage·Continued·submit/lane hook을 비우며 attempt의 packet·priorTarget·reviewPrior를 바꾸지 않는다.
+원인 판정은 `theora-lanes/lanes`의 stage `review` 자식 run으로 부모 implement의 `parent_run`·attempt·round·worktree를 기록하고 동기 실행한다. 모델·fallback은 같은 attempt의 reviewer 선택을 쓰며(비교이면 메타의 reviewer), 읽기 도구 권한은 실행 설정을 쓰고 run 수명은 §7.6을 따르되 역할은 `cause`이며 일반 reviewer 계약은 붙이지 않는다 (§12.3-1). 제출 확인의 `SubmitTree`를 candidate로, 직전 candidate(없으면 attempt base)를 base로 삼고 추가 DiffBases는 두지 않는다. implementer는 submit 호출 안에서 기다리고 lane은 이미 합류했으므로 판정 중 worktree를 쓰는 주체가 없다. run id·events·ReadOutput·TempDir·logger는 자식의 것이며 캐시 키는 `<goal>/<task>/a<n>/cause`다. provider 관측은 자식 run의 review stage로 남겨 reviewer 인증 정지·backoff가 적용되게 한다. 판정 spec은 Prior·RoundMessage·submit/lane hook을 비우며 attempt의 packet·priorTarget·reviewPrior를 바꾸지 않는다.
 
 `submit_cause.prior`가 모두 resolved면 submit을 받는다. 미해결이 있으면 `cause check notice: round <n>`과 번호별 reason, 원인을 고쳐 같은 번호로 재제출하거나 근거와 함께 rejected로 바꾸라는 비종료 안내를 돌려준다 (§7.8). 안내 뒤 같은 round의 submit은 판정을 다시 열지 않는다. 안내가 아직 없으면 이 attempt·round의 implement run들을 부모로 둔 succeeded review 자식을 먼저 찾고 그 저장 결과로 수용 또는 안내하므로, 판정 저장과 안내 저장 사이의 중단도 미해결 판정을 없애지 않는다. 다음 독립 리뷰에는 원래 findings 전부와 최종 수용된 dispositions를 그대로 준다.
 
@@ -240,7 +240,7 @@ reset은 슬롯 밖 열린 run을 정리하고 running Task의 열린 run 전부
 
 reset과 이후 tick은 완료된 Task의 미소비 개발 보조물 게시 요청을 처리한다. done 전 요청은 소비하지 않고, 게시 뒤 결과 기록 전 중단은 같은 내용 확인으로 완결한다. 파일 효과는 DB transaction 밖에서 수행하며 실패가 done을 되돌리거나 병합을 다시 실행하지 않는다.
 
-사람 답 대기 중 중단도 같은 복원을 쓴다. 현재 attempt의 미완료 대기 note와 미답 질문이 있으면 모델을 다시 부르기 전에 같은 기한의 대기를 잇는다. 복원 대기 동안에도 마지막 본 요청의 기존 TTL·비용 누계로 캐시를 유지하고 대기 종료에 합류한다. 이 대기는 §7.6의 남은 구현 실행 시간 안에서 수행하고, 답 뒤에는 경과분을 차감한 한도로 모델을 시작한다. 모델 요청 없는 복원 대기도 종료 시각까지의 실행 시간을 다음 재시작에 이월한다. 이미 지난 기한은 추가 입력 신호 없이 정리·paused 전이를 마친다. paused/answer_wait는 재시작만으로 다시 열지 않으며 질문·attempt·round·worktree를 유지한다.
+사람 답 대기 중 중단도 같은 복원을 쓴다. 현재 attempt의 미완료 대기 note와 미답 질문이 있으면 모델을 다시 부르기 전에 같은 기한의 대기를 잇는다. 복원 대기 동안에도 마지막 본 요청의 기존 TTL·비용 누계로 캐시를 유지하고 대기 종료에 합류한다. 복원 대기와 답 뒤 모델 실행은 §7.6의 취소 가능한 부모 context를 사용한다. 사람 답 대기는 저장된 절대 기한을 따르며 반복 재시작으로 늘리지 않는다. 모델 요청 유무나 대기 경과 시간으로 다음 run의 허용량을 계산·차감하지 않으며, 실제 사용량과 실행 시각은 관측 기록으로 보존한다. 이미 지난 기한은 추가 입력 신호 없이 정리·paused 전이를 마친다. paused/answer_wait는 재시작만으로 다시 열지 않으며 질문·attempt·round·worktree를 유지한다.
 
 프로세스 교체는 작업의 실행 의도를 유지하는 재기동이고 사용자 종료의 paused 처리와 다르다 (§4.10). 복원된 Task도 실행 제어·의존·슬롯·touches를 통과해야 실제로 시작한다. reset 때 한도를 넘겨 일괄 재시작하지 않는다.
 
@@ -273,7 +273,7 @@ Refresh 요청·응답 쌍은 기록에만 남고 대화 snapshot·응답 Items�
 | --- | --- |
 | prepare | ready reset 뒤 같은 attempt의 prepare. 중단된 이어받기 이동도 먼저 완결한다. |
 | implement, 본 요청 있음 | 같은 attempt·round의 새 implement run에 복원 Prior와 Restart를 보낸다. |
-| implement, 본 요청 없음, round 1 | packet을 다시 채워 implement를 시작한다. 대화·이월 예산은 초기화한다. |
+| implement, 본 요청 없음, round 1 | 대화·packet 문맥을 초기화하고 packet을 다시 채워 implement를 시작한다. |
 | implement, 본 요청 없음, round ≥ 2 | round를 일으킨 gate·review를 같은 candidate로 다시 한다. 병합 tree·충돌 continuation이면 그 round의 implement를 다시 연다. 답·승인 chain은 위 예외를 따른다. |
 | capture | `capture_sync` 의도가 있으면 §4.8의 새 capture run으로 완결한다. 그 밖에는 엔진의 capture 기록으로 정당화된 commit인지 확인하고 직전 candidate(없으면 base)와 비교해 commit됐으면 채택하고, 아니면 기대 상태를 검증한 뒤 capture한다. 구현자가 남긴 commit은 엔진 동기화로 채택하지 않는다. 충돌 round는 새 head가 HEAD의 조상이고 MERGE_HEAD가 없고 dirty가 아닐 때만 commit됨으로 본다. |
 | gate | 같은 candidate로 gate를 다시 실행한다. 실패하면 복원한 implementer 대화의 fix round다. |
@@ -282,7 +282,7 @@ Refresh 요청·응답 쌍은 기록에만 남고 대화 snapshot·응답 Items�
 | merge의 병합 tree continue | base·candidate를 continue에서 복원하고 round+1 implement를 연다. |
 | merge (중첩 gate 포함), continue 없음 | 기록 commit의 조상 판정으로 게시를 확인해 기록된 결과로 마친다. 미게시이면 §4.3-6을 처음부터 실행하며, 판정 오류는 게시 불명확으로 running과 자료를 유지한다. |
 
-review 대화의 첫 item은 user message이며 `\nDiff: <base>..<candidate>\n`을 포함해야 한다. 아니면 task·attempt·run·사유를 WARN으로 남기고 Task reset 없이 새 packet으로 review한다. 같은 reviewer CacheKey `<goal>/<task>/a<n>/reviewer`, Prior·PriorTarget·Continued를 쓰고 첫 요청 전에 `continued_from` note를 남긴다. interrupted 종료 시 note를 result에도 옮긴다. 중단된 review는 앞의 findings·dispositions를 덮지 않는다. review용 Restart 본문은 “프로세스가 재시작됐다. 마지막 기록 뒤의 tool 호출은 실행되지 않았을 수 있다. 같은 diff의 리뷰를 이어서 하고 `submit_review`로 끝내라.”이며 provider 실패 첫 문장 교체도 같다. 예산 이월은 §7.6을 따른다.
+review 대화의 첫 item은 user message이며 `\nDiff: <base>..<candidate>\n`을 포함해야 한다. 아니면 task·attempt·run·사유를 WARN으로 남기고 Task reset 없이 새 packet으로 review한다. 같은 reviewer CacheKey `<goal>/<task>/a<n>/reviewer`, 복원한 Prior·PriorTarget을 쓰고 첫 요청 전에 `continued_from` note를 남긴다. interrupted 종료 시 note를 result에도 옮긴다. 중단된 review는 앞의 findings·dispositions를 덮지 않는다. review용 Restart 본문은 “프로세스가 재시작됐다. 마지막 기록 뒤의 tool 호출은 실행되지 않았을 수 있다. 같은 diff의 리뷰를 이어서 하고 `submit_review`로 끝내라.”이며 provider 실패 첫 문장 교체도 같다. 기록된 실제 사용량은 보존하되 과거 run의 토큰·시간을 허용량으로 재집계하거나 차감하지 않는다(§7.6).
 
 run 순서 검사는 `captureWithoutGate`로 `gate: "absent"`가 저장된 capture → review를 round 1부터 허용한다. 표식 없는 gate 생략이나 근거 없는 merge 직행은 거부한다. worktree·소유 표식·브랜치 누락, event 파싱·run 순서 불일치로 복원할 수 없으면 시작 시에는 그 Task만 reset한다. 실행 중 ready 재진입의 provider·답 경로는 WARN 뒤 같은 attempt의 prepare로 간다. history는 provider 실패 run의 salvage를 전달하되 그 앞 실패 요약·gate 출력·findings를 provider 실패로 덮지 않는다.
 
