@@ -119,7 +119,7 @@ func (e *Engine) continueConflictRound(a *attemptState) {
 	a.base, a.candidate, a.round = tree.Next.Base, "", tree.Round+1
 	a.entry, a.fromReview = "implement", false
 	a.mergedGateDue = false
-	a.continuedFrom, a.spentTokens, a.spentDuration = 0, 0, 0
+	a.continuedFrom = 0
 	a.mergedTree = nil
 	a.packet.BaseCommit = a.base
 	a.packet.PriorFindings, a.packet.Dispositions = nil, nil

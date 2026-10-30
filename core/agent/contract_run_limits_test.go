@@ -32,7 +32,6 @@ func checkUsageAndNoProgress(t *testing.T) {
 		r := response(call("submit", `{"summary":"done","tests_run":[]}`))
 		r.Usage = codex.Usage{Input: 1000001, Output: 5}
 		s, _ := testSpec(t, r)
-		s.Limits.MaxTotalTokens = 10
 		result, err := Run(context.Background(), s)
 		if err != nil || result.Usage != r.Usage || result.Kind != "submit" {
 			t.Fatalf("result=%+v err=%v", result, err)
@@ -41,7 +40,6 @@ func checkUsageAndNoProgress(t *testing.T) {
 	t.Run("wall", func(t *testing.T) {
 		s, p := testSpec(t, response(call("submit", `{"summary":"done","tests_run":[]}`)))
 		c := s.Clock.(*fixedClock)
-		s.Limits.MaxRunDuration = time.Minute
 		p.before = func() { c.advance(3 * time.Hour) }
 		r, err := Run(context.Background(), s)
 		if err != nil || r.Kind != "submit" {
@@ -173,44 +171,26 @@ func checkTextResponses(t *testing.T) {
 
 func checkUnboundedUsage(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name    string
-		limit   int
-		replies int
-	}{
-		{name: "below limit", limit: 500, replies: 4},
-		{name: "exceeds limit", limit: 500, replies: 5},
-		{name: "exact limit", limit: 550, replies: 5},
-		{name: "spent continuation", limit: -1, replies: 5},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s, p := testSpec(t)
-			s.Limits.MaxTotalTokens = tc.limit
-			if tc.limit < 0 {
-				s.Continued = true
-				s.Limits.MaxRunDuration = -1
-			}
-			for i := 0; i < tc.replies; i++ {
-				item := call("list_dir", fmt.Sprintf(`{"path":".%s"}`, strings.Repeat("/", i)))
-				if i == tc.replies-1 {
-					item = call("submit", `{"summary":"done","tests_run":[]}`)
-				}
-				r := response(item)
-				r.Usage = codex.Usage{Input: 900, CachedInput: 800, Output: 10}
-				p.responses = append(p.responses, r)
-			}
-			result, err := Run(context.Background(), s)
-			if err != nil || result.Kind != "submit" {
-				t.Fatalf("result=%+v error=%v", result, err)
-			}
-			if len(p.requests) != tc.replies {
-				t.Fatalf("requests=%d want=%d", len(p.requests), tc.replies)
-			}
-			want := codex.Usage{Input: 900 * tc.replies, CachedInput: 800 * tc.replies, Output: 10 * tc.replies}
-			if result.Usage != want {
-				t.Fatalf("usage=%+v want=%+v", result.Usage, want)
-			}
-		})
+	s, p := testSpec(t)
+	for i := 0; i < 5; i++ {
+		item := call("list_dir", fmt.Sprintf(`{"path":".%s"}`, strings.Repeat("/", i)))
+		if i == 4 {
+			item = call("submit", `{"summary":"done","tests_run":[]}`)
+		}
+		r := response(item)
+		r.Usage = codex.Usage{Input: 900000, CachedInput: 800000, Output: 10}
+		p.responses = append(p.responses, r)
+	}
+	result, err := Run(context.Background(), s)
+	if err != nil || result.Kind != "submit" {
+		t.Fatalf("result=%+v error=%v", result, err)
+	}
+	if len(p.requests) != 5 {
+		t.Fatalf("requests=%d want=5", len(p.requests))
+	}
+	want := codex.Usage{Input: 4500000, CachedInput: 4000000, Output: 50}
+	if result.Usage != want {
+		t.Fatalf("usage=%+v want=%+v", result.Usage, want)
 	}
 }
 
@@ -293,7 +273,6 @@ func checkParentCancelsInFlightProvider(t *testing.T) {
 	for _, cause := range []string{"cancel", "deadline"} {
 		t.Run(cause, func(t *testing.T) {
 			s, _ := testSpec(t)
-			s.Limits.MaxRunDuration = time.Minute
 			c := s.Clock.(*fixedClock)
 			parent, cancel := c.WithTimeout(loopContext(t), 4*time.Hour)
 			defer cancel()

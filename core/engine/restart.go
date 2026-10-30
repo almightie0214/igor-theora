@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
-	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -81,18 +80,11 @@ func (e *Engine) interruptOpenRuns(ctx context.Context, task graph.Task) error {
 	}
 	for _, run := range runs {
 		data := run.Result
-		// The provenance note is written before any request, so a process death before FinishRun still keeps the output-only first-response budget rule.
+		// Preserve continuation provenance even if the process died before FinishRun.
 		events, readErr := e.deps.Store.Events(ctx, run.ID)
 		if readErr == nil && (run.Stage == "implement" || run.Stage == "review") {
 			if id := continuedNote(events); id != 0 {
 				encoded, err := stageContinuation(normalizeResult(data), id)
-				if err != nil {
-					return err
-				}
-				data = string(encoded)
-			}
-			if outputOnlyEvent(events) {
-				encoded, err := withBoolField(normalizeResult(data), "output_only")
 				if err != nil {
 					return err
 				}
@@ -147,13 +139,6 @@ func (e *Engine) restartStages(ctx context.Context, task graph.Task) (*attemptSt
 	if err != nil {
 		return nil, err
 	}
-	chain, err := e.unansweredImplement(ctx, runs[start:])
-	if err != nil {
-		return nil, err
-	}
-	if err := e.recountContinued(ctx, a, runs, last, found, chain != nil); err != nil {
-		return nil, err
-	}
 	if a.base == "" {
 		return nil, fmt.Errorf("prepare base missing")
 	}
@@ -167,7 +152,7 @@ func (e *Engine) restartStages(ctx context.Context, task graph.Task) (*attemptSt
 		return nil, err
 	}
 	appendRestartHead(a, last)
-	if err := e.restartReady(ctx, a, last, found, chain != nil); err != nil {
+	if err := e.restartReady(ctx, a); err != nil {
 		return nil, err
 	}
 	a.syncHead = a.headNote == nil
@@ -183,15 +168,6 @@ func restartLast(task graph.Task, runs []store.Run) (store.Run, bool, error) {
 	}
 	last := runs[len(runs)-1]
 	return last, last.Stage != "prepare", nil
-}
-
-func (e *Engine) recountContinued(ctx context.Context, a *attemptState, runs []store.Run, last store.Run, found, chain bool) error {
-	if last.Stage != "implement" || (!found && !chain) {
-		return nil
-	}
-	// Recount the full ordered attempt so target comparisons cross prepare runs.
-	a.spentTokens, a.spentDuration, a.budgetTarget = 0, 0, codex.TargetAccount{}
-	return e.carryEarlierBudget(ctx, a, runs)
 }
 
 func taskAttemptRuns(runs []store.Run) []store.Run {
@@ -222,7 +198,6 @@ func selectImplementEntry(a *attemptState, last store.Run, found bool) {
 		}
 	} else if a.round == 1 {
 		a.conversation, a.packetContext = nil, ""
-		a.spentTokens, a.spentDuration = 0, 0
 	} else {
 		a.feedback = agent.BuildRoundMessage(a.round, a.gateOutput, nil)
 		if a.fromReview {

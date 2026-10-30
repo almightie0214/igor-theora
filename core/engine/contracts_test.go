@@ -131,7 +131,6 @@ func TestRestart(t *testing.T) {
 		{"LookSavedBeforeRequest", caseRestartLookSaved},
 		{"LookResponseSaved", caseRestartLookResponse},
 		{"RefreshTransparent", caseRestartRefreshTransparent},
-		{"RefreshBudgetBoundaries", caseRefreshBudgetBoundaries},
 		{"CauseCheck", caseCauseRestart},
 		{"CauseStoredResult", caseCauseStoredResult},
 		{"HumanWaitDeadline", caseHumanWaitRestart},
@@ -847,6 +846,8 @@ func caseRestartRefreshTransparent(t *testing.T) {
 	_, a := seedRestartAttempt(t, f)
 	main := response(codex.Item{Kind: "message", Role: "assistant", Text: "main response"})
 	main.Provider, main.Model, main.Account = "claude", "implementer", "claude"
+	main.Usage = codex.Usage{Input: 2000000, CachedInput: 1000000, Output: 1500000}
+	f.clock.advance(3 * time.Hour)
 	appendRestartEvent(t, f, a.runID, agent.ModelResponse, main, f.clock.Now().Add(time.Minute))
 	events, err := f.db.Events(f.ctx, a.runID)
 	if err != nil {
@@ -905,8 +906,8 @@ func checkRefreshRestart(t *testing.T, f *fixture, want *agent.Conversation, tar
 		t.Fatalf("continuation absent: %s", f.log.String())
 	}
 	spec := f.e.agentSpec(f.ctx, next, "implementer")
-	if !reflect.DeepEqual(spec.Prior, want) || spec.PriorTarget != target || next.budgetTarget != target || next.spentTokens != 6 || next.spentDuration != time.Minute {
-		t.Fatalf("refresh changed continuation: prior=%+v target=%+v budget=%+v tokens=%d duration=%s", spec.Prior, spec.PriorTarget, next.budgetTarget, next.spentTokens, next.spentDuration)
+	if !reflect.DeepEqual(spec.Prior, want) || spec.PriorTarget != target {
+		t.Fatalf("refresh changed continuation: prior=%+v target=%+v", spec.Prior, spec.PriorTarget)
 	}
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		items := append(append([]codex.Item(nil), want.Items...), codex.Item{Kind: "message", Role: "user", Text: restartMessage})
@@ -916,44 +917,6 @@ func checkRefreshRestart(t *testing.T, f *fixture, want *agent.Conversation, tar
 		return writeSubmit("t1.txt", "complete\n"), nil
 	})
 	f.done()
-}
-
-func caseRefreshBudgetBoundaries(t *testing.T) {
-	t.Parallel()
-	for _, delta := range []bool{false, true} {
-		t.Run(map[bool]string{false: "first", true: "after compaction"}[delta], func(t *testing.T) {
-			t.Parallel()
-			f := newFixture(t, oneTask(), nil)
-			_, a := seedTaskImplementRun(t, f, "t1")
-			main := codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: "main"}}}
-			if delta {
-				checkpoint := main
-				checkpoint.OutputSchema = json.RawMessage(`{}`)
-				appendRestartEvent(t, f, a.runID, agent.ModelRequest, checkpoint, f.clock.Now())
-				appendRestartEvent(t, f, a.runID, agent.ModelResponse, response(), f.clock.Now())
-			}
-			refresh := main
-			refresh.Refresh = true
-			appendRestartEvent(t, f, a.runID, agent.ModelRequest, refresh, f.clock.Now())
-			refreshed := response()
-			refreshed.Refresh = true
-			appendRestartEvent(t, f, a.runID, agent.ModelResponse, refreshed, f.clock.Now())
-			appendRestartEvent(t, f, a.runID, agent.ModelRequest, main, f.clock.Now())
-			appendRestartEvent(t, f, a.runID, agent.ModelResponse, response(), f.clock.Now())
-			events, err := f.db.Events(f.ctx, a.runID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			tokens, _, err := stageSpent(store.Run{ID: a.runID, StartedAt: f.clock.Now()}, events, !delta)
-			want := 3
-			if delta {
-				want = 6
-			}
-			if err != nil || tokens != want {
-				t.Fatalf("refresh consumed first/compaction exclusion: tokens=%d want=%d err=%v", tokens, want, err)
-			}
-		})
-	}
 }
 
 func checkInputs(t *testing.T, inputs []contractInput) {

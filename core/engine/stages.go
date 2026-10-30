@@ -103,7 +103,6 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		spec.MCPScope = agent.MCPScope{Worktree: a.worktree, Required: "{worktree}", ReadOnly: true}
 	}
 	writer := role == "implementer" || role == "curator"
-	l := s.Limits
 	if role == "reviewer" {
 		spec.Lessons = e.reviewerLessons(ctx, a)
 		spec.DiffBases = a.diffBases
@@ -123,13 +122,6 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 			spec.SubmitNotice = func(ctx context.Context, submit agent.Submit) (string, error) { return e.submitNotice(ctx, a, submit) }
 		}
 		spec.Prior, spec.RoundMessage, spec.PriorTarget = a.conversation, a.feedback, a.priorTarget
-		spec.Continued = a.continuedFrom != 0 || a.outputOnly
-		factor := 1
-		if role == "implementer" {
-			factor += a.budgetGrants
-		}
-		spec.Limits.MaxTotalTokens = factor*l.MaxTotalTokens - a.spentTokens
-		spec.Limits.MaxRunDuration = time.Duration(factor)*l.MaxRunDuration - a.spentDuration
 	}
 	if role == "reviewer" && a.conflictTree != nil && a.conflictTree.Next.PreviousBase != a.conflictTree.Next.Base {
 		next := a.conflictTree.Next
@@ -189,10 +181,7 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 	if err := e.openTaskGit(ctx, a); err != nil || a.capturedHead != "" {
 		return err
 	}
-	if err := e.implementNotes(ctx, a); err != nil {
-		return err
-	}
-	if err := e.implementBudget(ctx, a); err != nil {
+	if err := e.continuationNote(ctx, a, a.continuedFrom); err != nil {
 		return err
 	}
 	result, err := e.agent(ctx, a, implementRole(a.task.GoalID))
@@ -220,16 +209,6 @@ func (e *Engine) finishImplement(ctx context.Context, a *attemptState, result ag
 	}
 	if result.Submit == nil {
 		return &agent.RunError{Failure: string(graph.NoSubmit)}
-	}
-	return nil
-}
-
-func (e *Engine) implementNotes(ctx context.Context, a *attemptState) error {
-	if err := e.continuationNote(ctx, a, a.continuedFrom); err != nil {
-		return err
-	}
-	if a.outputOnly {
-		return e.writeNote(ctx, a.runID, map[string]bool{"output_only": true})
 	}
 	return nil
 }
@@ -431,9 +410,6 @@ func (prior *reviewContinuation) apply(spec *agent.Spec) {
 		return
 	}
 	spec.Prior, spec.RoundMessage, spec.PriorTarget = prior.conversation, prior.message, prior.target
-	spec.Continued = true
-	spec.Limits.MaxTotalTokens -= prior.tokens
-	spec.Limits.MaxRunDuration -= prior.duration
 }
 
 func (e *Engine) reviewNotes(ctx context.Context, a *attemptState) error {

@@ -45,7 +45,6 @@ func (e *Engine) selectRestartEntry(ctx context.Context, a *attemptState, runs [
 }
 
 func (e *Engine) selectLaterEntry(ctx context.Context, a *attemptState, runs []store.Run, last store.Run) error {
-	a.spentTokens, a.spentDuration = 0, 0
 	if last.Stage == "implement" {
 		var err error
 		last, err = fixTrigger(runs)

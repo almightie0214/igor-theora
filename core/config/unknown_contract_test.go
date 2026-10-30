@@ -60,6 +60,10 @@ func checkConfigUnknownKeys(t *testing.T) {
 			c.Limits.MaxAttempts = 9
 		}},
 		{"removed keys", `{"gate":null,"project":{"release_branch":"old"},"limits":{"land_gate":false,"dirty_poll_interval":"0s","dirty_wait_limit":null,"max_input_chars":1,"tick_interval":"0s"},"roles":{"babysitter":null,"designer":[]}}`, []string{"gate", "limits.dirty_poll_interval", "limits.dirty_wait_limit", "limits.land_gate", "limits.max_input_chars", "limits.tick_interval", "project.release_branch", "roles.babysitter", "roles.designer"}, func(c *Config) {}},
+		{"removed run limits", `{"limits":{"max_total_tokens":0,"max_run_duration":null,"max_attempts":7,"no_progress_window":5}}`, []string{"limits.max_run_duration", "limits.max_total_tokens"}, func(c *Config) {
+			c.Limits.MaxAttempts = 7
+			c.Limits.NoProgressWindow = 5
+		}},
 		{"removed tool keys", `{"tools":{"run_allow":[["go"]],"run_timeout":"-1s","run_idle_timeout":"45m"}}`, []string{"tools.run_allow", "tools.run_timeout"}, func(c *Config) {
 			c.Tools.RunIdleTimeout = Duration(45 * time.Minute)
 		}},

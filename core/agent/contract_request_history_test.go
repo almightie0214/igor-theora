@@ -9,7 +9,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestRequestHistory(t *testing.T) {
@@ -94,8 +93,7 @@ func checkRequestRefsRoundTrip(t *testing.T) {
 		}
 		t.Run("continued run starts inline", func(t *testing.T) {
 			s.Provider = &queuedProvider{responses: []codex.Response{response(call("submit", `{"summary":"continued","tests_run":[]}`))}}
-			s.Prior, s.Continued, s.RoundMessage = &r.Conversation, true, "# Restart\nContinue"
-			s.Limits.MaxTotalTokens, s.Limits.MaxRunDuration = 100000, time.Minute
+			s.Prior, s.RoundMessage = &r.Conversation, "# Restart\nContinue"
 			events := captureRequestEvents(&s)
 			if _, err := Run(context.Background(), s); err != nil {
 				t.Fatal(err)

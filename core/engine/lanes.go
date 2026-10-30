@@ -140,10 +140,10 @@ func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState,
 	spec.Locked = func(rel string) bool { return !graph.CoversPath(lane.paths, rel) }
 	spec.Prior, spec.RoundMessage, spec.PriorTarget, spec.PriorFindings = nil, "", codex.TargetAccount{}, 0
 	e.addRuntimePacket(ctx, a, "implementer", &spec)
-	spec.Images, spec.RoundImages, spec.Continued = nil, nil, false
+	spec.Images, spec.RoundImages = nil, nil
 	spec.CheckSubmit, spec.SubmitNotice, spec.Delegate, spec.Join, spec.Close = nil, nil, nil, nil, nil
 	spec.Lane = true
-	spec.Limits = agent.Limits{MaxTotalTokens: s.Limits.MaxTotalTokens, CompactionPercent: s.Limits.CompactionPercent, MaxRunDuration: s.Limits.MaxRunDuration, NoProgressWindow: s.Limits.NoProgressWindow, RunTimeout: s.Limits.RunTimeout}
+	spec.Limits = agent.Limits{CompactionPercent: s.Limits.CompactionPercent, NoProgressWindow: s.Limits.NoProgressWindow, RunTimeout: s.Limits.RunTimeout}
 	provider := e.attemptProvider(a, "implementer", s)
 	provider.run = lane.runID
 	spec.Provider = provider

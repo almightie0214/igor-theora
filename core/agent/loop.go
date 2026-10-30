@@ -145,8 +145,8 @@ func prepareSpec(s Spec) (Spec, error) {
 	if err := addTheoraRules(&s, roleSource); err != nil {
 		return s, err
 	}
-	s.Limits = limitsWithDefaults(s.Limits, s.Continued)
-	if err := validateLimits(s.Limits, s.Continued); err != nil {
+	s.Limits = limitsWithDefaults(s.Limits)
+	if err := validateLimits(s.Limits); err != nil {
 		return s, err
 	}
 	if err := addSharedTools(&s); err != nil {

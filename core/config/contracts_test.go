@@ -634,14 +634,14 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 		`{"roles":{"reviewer":{"provider": "openai"}}}`, `{"roles":{"implementer":{"provider": "openai"}}}`,
 		`{"roles":{"reviewer":{"provider":null}}}`,
 		`{"limits":{"max_parallel_tasks":0}}`, `{"limits":{"max_attempts":-1}}`,
-		`{"limits":{"max_fix_rounds":0}}`, `{"limits":{"max_total_tokens":0}}`,
+		`{"limits":{"max_fix_rounds":0}}`,
 		`{"limits":{"no_progress_window":0}}`,
 		`{"limits":{"compaction_percent":49}}`, `{"limits":{"compaction_percent":96}}`,
 		`{"limits":{"compaction_percent":0}}`, `{"limits":{"compaction_percent":null}}`,
 		`{"limits":{"compaction_percent":80.5}}`, `{"limits":{"compaction_percent":"80"}}`,
 		`{"tools":{"run_idle_timeout":"-1s"}}`, `{"tools":{"run_idle_timeout":"0s"}}`,
 		`{"tools":{"run_idle_timeout":null}}`, `{"tools":{"run_idle_timeout":"never"}}`,
-		`{"tools":{"run_idle_timeout":30}}`, `{"limits":{"max_run_duration":"0s"}}`,
+		`{"tools":{"run_idle_timeout":30}}`,
 		`{"limits":{"provider_backoff_initial":"0s"}}`, `{"limits":{"provider_backoff_max":"0s"}}`,
 		`{"limits":{"provider_backoff_initial":"31m"}}`,
 		`{"project":{"role_contracts":"roles"}}`,
@@ -725,7 +725,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "theora.json")
 	original := []byte(`{
  "roles": { "implementer": {"provider":"codex","model":"custom","effort":"high"} },
- "limits": { "max_parallel_tasks":2, "compaction_percent": 50, "max_attempts": 7, "max_run_duration": "37s", "human_wait": "11m" },
+ "limits": { "max_parallel_tasks":2, "compaction_percent": 50, "max_attempts": 7, "no_progress_window": 5, "human_wait": "11m" },
  "tools": { "run_idle_timeout": "19m" },
  "models": { "shown": ["codex:custom"] }
 }`)
@@ -790,7 +790,7 @@ func checkLimitsRaw(t *testing.T, original, data []byte) {
 	if len(before) != len(after) || len(a) != len(b) || [3]string{string(b["max_parallel_tasks"]), string(b["compaction_percent"]), string(b["human_wait"])} != [3]string{"16", "95", `"35m"`} {
 		t.Fatal(after)
 	}
-	for _, key := range []string{"max_attempts", "max_run_duration"} {
+	for _, key := range []string{"max_attempts", "no_progress_window"} {
 		if string(a[key]) != string(b[key]) {
 			t.Fatalf("limits.%s changed", key)
 		}

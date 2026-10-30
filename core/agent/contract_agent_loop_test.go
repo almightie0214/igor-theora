@@ -137,7 +137,6 @@ func checkJoinErrors(t *testing.T) {
 	for _, kind := range []string{"duration", "parent", "internal"} {
 		t.Run(kind, func(t *testing.T) {
 			s, p := testSpec(t, response(roleEnd("implementer")))
-			s.Limits.MaxRunDuration = time.Minute
 			parent, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			failure := errors.New("join failed")
@@ -607,7 +606,6 @@ func checkToolRefresh(t *testing.T) {
 			s.Clock, s.Provider, s.Sink = x.clock, designStreamProvider(x.complete), x.sink
 			s.ProviderName, s.Model, s.Effort, s.ServiceTier = map[bool]string{true: "claude", false: "codex"}[mode == "ttl codex"], "configured", "high", "priority"
 			s.RunID, s.CacheKey, s.Fallback = "run", "cache", []codex.Target{{Provider: "codex", Model: "fallback"}}
-			s.Limits.MaxTotalTokens = 6
 			s.Delegate = func(ctx context.Context, _ []Lane) (string, error) { return x.block(ctx) }
 			joined := false
 			s.Join = func(ctx context.Context) (string, error) {

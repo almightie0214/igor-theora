@@ -440,7 +440,6 @@ func checkSubmitNoticeContext(t *testing.T) {
 				}
 				return "must not be accepted", loopCtx.Err()
 			}
-			s.Limits.MaxRunDuration = 1
 			r, err := Run(ctx, s)
 			if expire {
 				if err != nil || r.Kind != "submit" || len(p.requests) != 1 {

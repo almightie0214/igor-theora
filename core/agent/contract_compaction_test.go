@@ -76,7 +76,7 @@ func checkCompactionUsesMeasuredInput(t *testing.T) {
 	t.Run("request window", func(t *testing.T) {
 		items := compactionPacket()
 		items[0].Text += strings.Repeat("x", 1000000-inputChars(items))
-		l := loop{spec: Spec{ContextTokens: 500000, Limits: limitsWithDefaults(Limits{}, false)}}
+		l := loop{spec: Spec{ContextTokens: 500000, Limits: limitsWithDefaults(Limits{})}}
 		l.result.Conversation.Items = items
 		if l.requestWindow(codex.Request{Items: items}) != 0 {
 			t.Fatal("unmeasured conversation required a window")
@@ -108,7 +108,7 @@ func checkCompactionPercent(t *testing.T) {
 	t.Parallel()
 	for _, percent := range []int{0, 49, 50, 95, 96} {
 		t.Run(fmt.Sprintf("limits %d", percent), func(t *testing.T) {
-			limits := limitsWithDefaults(Limits{CompactionPercent: percent}, false)
+			limits := limitsWithDefaults(Limits{CompactionPercent: percent})
 			want := percent
 			if want == 0 {
 				want = 50
@@ -116,7 +116,7 @@ func checkCompactionPercent(t *testing.T) {
 			if limits.CompactionPercent != want {
 				t.Fatalf("percent = %d, want %d", limits.CompactionPercent, want)
 			}
-			if err := validateLimits(limits, false); (err != nil) != (want < 50 || want > 95) {
+			if err := validateLimits(limits); (err != nil) != (want < 50 || want > 95) {
 				t.Fatalf("percent %d: %v", percent, err)
 			}
 		})
@@ -619,8 +619,6 @@ func checkGroupTooLarge(t *testing.T) {
 
 func checkUsageBetweenChunks(t *testing.T) {
 	s := splitSpec(t)
-	s.Limits.MaxTotalTokens = 10
-	s.Limits.MaxRunDuration = time.Minute
 	normal, chunks := 0, 0
 	var events []EventRecord
 	s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
@@ -667,7 +665,6 @@ func checkUsageBetweenChunks(t *testing.T) {
 
 func checkSplitChunkFailure(t *testing.T) {
 	s := splitSpec(t)
-	s.Limits.MaxTotalTokens = 1000000
 	normal, chunks := 0, 0
 	var events []EventRecord
 	cause := errors.New("provider down")

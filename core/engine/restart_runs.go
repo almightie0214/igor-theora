@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -124,16 +123,6 @@ func (e *Engine) readAttemptRun(ctx context.Context, a *attemptState, run store.
 	if err != nil {
 		return false, err
 	}
-	if run.Round == a.round {
-		tokens, duration, err := stageSpent(run, events, skipsFirstInput(run, events), &a.budgetTarget)
-		if err != nil {
-			return false, err
-		}
-		a.spentTokens += tokens
-		a.spentDuration += duration
-	} else {
-		a.budgetTarget = lastResponseTarget(events, a.budgetTarget)
-	}
 	return found, nil
 }
 
@@ -239,40 +228,11 @@ func readImplementConversation(a *attemptState, events []store.Event) (bool, err
 	return found, nil
 }
 
-func (e *Engine) carryEarlierBudget(ctx context.Context, a *attemptState, runs []store.Run) error {
-	for _, run := range runs {
-		if run.Stage != "implement" {
-			continue
-		}
-		var value attemptRunResult
-		if run.Result != "" {
-			if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
-				return err
-			}
-		}
-		events, err := e.deps.Store.Events(ctx, run.ID)
-		if err != nil {
-			return err
-		}
-		tokens, duration, err := stageSpent(run, events, skipsFirstInput(run, events), &a.budgetTarget)
-		if err != nil {
-			return err
-		}
-		if run.Round == a.round {
-			a.spentTokens += tokens
-			a.spentDuration += duration
-		}
-	}
-	return nil
-}
-
 type reviewContinuation struct {
 	conversation *agent.Conversation
 	target       codex.TargetAccount
 	runID        int64
 	message      string
-	tokens       int
-	duration     time.Duration
 }
 
 func (e *Engine) readReviewContinuation(ctx context.Context, a *attemptState, runs []store.Run) {
@@ -292,7 +252,6 @@ func (e *Engine) reviewContinuationFromRuns(ctx context.Context, a *attemptState
 	}
 	prior := &reviewContinuation{}
 	var sourceEvents []store.Event
-	var budgetTarget codex.TargetAccount
 	for _, run := range runs[start:] {
 		events, err := e.deps.Store.Events(ctx, run.ID)
 		if err != nil {
@@ -305,12 +264,6 @@ func (e *Engine) reviewContinuationFromRuns(ctx context.Context, a *attemptState
 				break
 			}
 		}
-		tokens, duration, err := stageSpent(run, events, skipsFirstInput(run, events) || continuedNote(events) != 0, &budgetTarget)
-		if err != nil {
-			return nil, run.ID, err
-		}
-		prior.tokens += tokens
-		prior.duration += duration
 	}
 	if prior.runID == 0 {
 		return nil, 0, nil
@@ -354,146 +307,4 @@ func lastResponseTarget(events []store.Event, initial codex.TargetAccount) codex
 		}
 	}
 	return initial
-}
-
-func eventUsage(runID int64, payload string) (codex.Usage, error) {
-	var response codex.Response
-	if err := json.Unmarshal([]byte(payload), &response); err != nil {
-		return codex.Usage{}, fmt.Errorf("parse run %d usage: %w", runID, err)
-	}
-	usage := response.Usage
-	if usage.Input < 0 || usage.CachedInput < 0 || usage.CachedInput > usage.Input || usage.Output < 0 {
-		return codex.Usage{}, fmt.Errorf("invalid usage in run %d", runID)
-	}
-	return usage, nil
-}
-
-func skipsFirstInput(run store.Run, events []store.Event) bool {
-	if continuedID(run) != 0 {
-		return true
-	}
-	var value struct {
-		OutputOnly bool `json:"output_only"`
-	}
-	if json.Unmarshal([]byte(run.Result), &value) == nil && value.OutputOnly {
-		return true
-	}
-	return outputOnlyEvent(events)
-}
-
-func outputOnlyEvent(events []store.Event) bool {
-	for _, event := range events {
-		if event.Kind != "note" {
-			continue
-		}
-		var note struct {
-			OutputOnly bool `json:"output_only"`
-		}
-		if json.Unmarshal([]byte(event.Payload), &note) == nil && note.OutputOnly {
-			return true
-		}
-	}
-	return false
-}
-
-func stageSpent(run store.Run, events []store.Event, continued bool, prior ...*codex.TargetAccount) (int, time.Duration, error) {
-	events, err := executionEvents(run.ID, events)
-	if err != nil {
-		return 0, 0, err
-	}
-	var target codex.TargetAccount
-	if len(prior) > 0 {
-		target = *prior[0]
-	}
-	tokens := 0
-	first := true
-	delta, afterCompaction := false, false
-	for _, event := range events {
-		if event.Kind == agent.ModelRequest {
-			var request codex.Request
-			if err := json.Unmarshal([]byte(event.Payload), &request); err != nil {
-				return 0, 0, fmt.Errorf("parse run %d request: %w", run.ID, err)
-			}
-			delta = agent.CheckpointRequest(request)
-			continue
-		}
-		if event.Kind != agent.ModelResponse {
-			continue
-		}
-		usage, err := eventUsage(run.ID, event.Payload)
-		if err != nil {
-			return 0, 0, err
-		}
-		var response codex.Response
-		_ = json.Unmarshal([]byte(event.Payload), &response)
-		changed := target.Changed(response.Target())
-		target = response.Target()
-		tokens += usage.Output
-		if !delta && !afterCompaction && (!continued || !first) && !changed {
-			tokens += usage.Input - usage.CachedInput
-		}
-		if !delta {
-			first = false
-		}
-		afterCompaction = delta
-		delta = false
-	}
-	if len(prior) > 0 {
-		*prior[0] = target
-	}
-	duration, err := implementDuration(run, events)
-	return tokens, duration, err
-}
-
-func executionEvents(runID int64, events []store.Event) ([]store.Event, error) {
-	kept := make([]store.Event, 0, len(events))
-	for _, event := range events {
-		if !json.Valid([]byte(event.Payload)) {
-			return nil, fmt.Errorf("invalid event JSON in run %d", runID)
-		}
-		if event.Kind == agent.ModelRequest || event.Kind == agent.ModelResponse {
-			var value struct{ Refresh bool }
-			if err := json.Unmarshal([]byte(event.Payload), &value); err != nil {
-				return nil, fmt.Errorf("parse run %d execution event: %w", runID, err)
-			}
-			if value.Refresh {
-				continue
-			}
-		}
-		kept = append(kept, event)
-	}
-	return kept, nil
-}
-
-func implementDuration(run store.Run, events []store.Event) (time.Duration, error) {
-	events, err := executionEvents(run.ID, events)
-	if err != nil {
-		return 0, err
-	}
-	for i := len(events) - 1; i >= 0; i-- {
-		if events[i].Kind == agent.Note && !run.FinishedAt.IsZero() {
-			var note struct {
-				Wait *store.AnswerWait `json:"answer_wait"`
-			}
-			if err := json.Unmarshal([]byte(events[i].Payload), &note); err != nil {
-				return 0, err
-			}
-			if note.Wait != nil {
-				duration := run.FinishedAt.Sub(run.StartedAt)
-				if duration < 0 {
-					return 0, fmt.Errorf("answer wait ends before run %d", run.ID)
-				}
-				return duration, nil
-			}
-		}
-		switch events[i].Kind {
-		case agent.ModelRequest, agent.ModelResponse, agent.ToolCall, agent.ToolResult:
-			duration := events[i].At.Sub(run.StartedAt)
-			if duration < 0 {
-				return 0, fmt.Errorf("events precede run %d", run.ID)
-			}
-			return duration, nil
-		}
-	}
-	return 0, nil
 }

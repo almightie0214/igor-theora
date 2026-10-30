@@ -192,7 +192,6 @@ func answerRoundTwoFindings(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 1
 	f.e.deps.Limits.MaxFixRounds = 2
-	f.e.deps.Limits.MaxTotalTokens = 20
 	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return rejectReview(), nil

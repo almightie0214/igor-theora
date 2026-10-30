@@ -453,7 +453,7 @@ func checkLaneCancel(t *testing.T) {
 			awaitSignal(t, f.waitCtx, a.lanes[0].done)
 			f.write(filepath.Join(".theora", "outputs", "g1--t1--a1", "lane-output"), "kept")
 			if duration {
-				f.clock.advance(f.deps.Limits.MaxRunDuration + time.Second)
+				f.clock.advance(3 * time.Hour)
 				close(leave)
 				if err := awaitSignal(t, f.waitCtx, done); err != nil {
 					t.Fatal("long lane join prevented submit", err)

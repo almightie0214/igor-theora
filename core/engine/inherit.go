@@ -423,9 +423,8 @@ func (e *Engine) finishAdopt(ctx context.Context, a *attemptState, repo Git, run
 		return false, err
 	}
 	a.base = incorporated
-	conv, continued, talkID := e.bindTalk(ctx, a, runs, from, treeHead, note)
+	conv, talkID := e.bindTalk(ctx, a, runs, from, treeHead, note)
 	a.conversation = conv
-	a.outputOnly = continued
 	inherited := map[string]any{
 		"attempt":      from,
 		"head":         treeHead,
@@ -438,20 +437,20 @@ func (e *Engine) finishAdopt(ctx context.Context, a *attemptState, repo Git, run
 	return true, nil
 }
 
-func (e *Engine) bindTalk(ctx context.Context, a *attemptState, runs []store.Run, from int, head string, note *headSyncNote) (*agent.Conversation, bool, int64) {
+func (e *Engine) bindTalk(ctx context.Context, a *attemptState, runs []store.Run, from int, head string, note *headSyncNote) (*agent.Conversation, int64) {
 	kind, budget := sourceFailure(runs, from)
 	if a.packet.Previous != nil && a.packet.Previous.Failure != "" {
 		kind = graph.Failure(a.packet.Previous.Failure)
 	}
 	if a.modelTurn != nil || !keepsTalk(kind, budget) {
 		e.markInheritedPacket(a, head, note)
-		return nil, false, 0
+		return nil, 0
 	}
 	conv, talkID, err := e.loadTalk(ctx, runs, from)
 	if err != nil {
 		e.deps.Logger.Warn("inherit conversation unavailable", "task", a.task.GoalID+"/"+a.task.ID, "attempt", a.task.Attempt, "reason", err.Error())
 		e.markInheritedPacket(a, head, note)
-		return nil, false, 0
+		return nil, 0
 	}
 	gate, findings := "", []agent.Finding(nil)
 	if a.packet.Previous != nil {
@@ -461,7 +460,7 @@ func (e *Engine) bindTalk(ctx context.Context, a *attemptState, runs []store.Run
 	if op := a.packet.Operator; op != nil && strings.HasPrefix(op.Answer, "retry — ") {
 		a.feedback += "\n\n# Operator\n\n" + op.Answer
 	}
-	return conv, true, talkID
+	return conv, talkID
 }
 
 func (e *Engine) markInheritedPacket(a *attemptState, head string, note *headSyncNote) {

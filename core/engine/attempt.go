@@ -34,7 +34,7 @@ type attemptState struct {
 	packet                                    agent.PacketInput
 	conversation                              *agent.Conversation
 	reviewPrior                               *reviewContinuation
-	priorTarget, budgetTarget                 codex.TargetAccount
+	priorTarget                               codex.TargetAccount
 	submit                                    *agent.Submit
 	findings                                  []agent.Finding
 	reviewDispositions                        []agent.Disposition
@@ -47,14 +47,10 @@ type attemptState struct {
 	usage                                     store.Usage
 	validated                                 []mergeValidated
 	continuedFrom                             int64
-	budgetGrants                              int
 	salvageBytes                              int
-	spentTokens                               int
-	spentDuration                             time.Duration
 	packetContext                             string
 	fromReview                                bool
 	mergedGateDue                             bool
-	outputOnly                                bool
 	acceptedBases                             []string
 	diffBases                                 []string
 	entry, capturedHead                       string
@@ -213,7 +209,7 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 		a.round++
 		a.gitExpected = nil
 		a.mergedGateDue = false
-		a.continuedFrom, a.spentTokens, a.spentDuration = 0, 0, 0
+		a.continuedFrom = 0
 		a.fromReview = kind == graph.ReviewRejected
 		if kind == graph.GateFailed {
 			a.keepReviewDispositions()
@@ -382,12 +378,6 @@ func stageResult(a *attemptState, patch string, cause error) ([]byte, error) {
 			return nil, err
 		}
 	}
-	if a.stage == "implement" && a.outputOnly {
-		data, err = withBoolField(data, "output_only")
-		if err != nil {
-			return nil, err
-		}
-	}
 	data, err = heldStageResult(data, a, cause)
 	if err != nil {
 		return nil, err
@@ -516,14 +506,12 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 	defer cancel()
 	kind := failure(cause)
 	failedRun := a.runID
-	event, err := e.failureEvent(ctx, a, cause)
-	if err != nil {
-		return outcome{err: err}
-	}
-	if _, err = graph.Next(a.task, event); err != nil {
+	event := e.failureEvent(a, cause)
+	if _, err := graph.Next(a.task, event); err != nil {
 		return outcome{err: err}
 	}
 	patch := ""
+	var err error
 	if !a.gitChanged && !event.LimitReached && kind != graph.LineBudgetExceeded && kind != graph.Interrupted && kind != graph.ProviderUnavailable && kind != graph.ProviderRejected && kind != graph.NeedsInput {
 		if abortErr := e.abortConflict(ctx, a); abortErr != nil {
 			return outcome{err: abortErr}

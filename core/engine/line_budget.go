@@ -192,19 +192,18 @@ func (e *Engine) checkGateLines(ctx context.Context, a *attemptState, path strin
 	return e.checkLineBudget(ctx, a, path, commit, merged)
 }
 
-func (e *Engine) failureEvent(ctx context.Context, a *attemptState, cause error) (graph.Event, error) {
+func (e *Engine) failureEvent(a *attemptState, cause error) graph.Event {
 	kind := failure(cause)
 	event := graph.Event{Kind: graph.AttemptFailed, Failure: kind, MaxAttempts: e.settings().Limits.MaxAttempts, Question: a.question}
 	event.LimitReached = a.stage == "implement" && implementRole(a.task.GoalID) == "implementer" && kind == graph.BudgetExhausted && budgetCause(cause) == "limit"
-	var err error
 	if event.LimitReached {
-		event.Reason, err = e.budgetReason(ctx, a)
+		event.Reason = cause.Error()
 	}
 	var line *lineBudgetError
 	if errors.As(cause, &line) {
 		event.Reason = line.reason
 	}
-	return event, err
+	return event
 }
 
 func selectLineEntry(a *attemptState, last store.Run) bool {

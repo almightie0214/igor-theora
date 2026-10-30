@@ -6,19 +6,12 @@ import (
 )
 
 type Limits struct {
-	MaxTotalTokens, NoProgressWindow int
-	MaxRunDuration, RunTimeout       time.Duration
-	CompactionPercent                int
+	NoProgressWindow  int
+	CompactionPercent int
+	RunTimeout        time.Duration
 }
 
-// The engine passes remaining budgets on continuation; zero must not grant a fresh budget.
-func limitsWithDefaults(l Limits, continued bool) Limits {
-	if l.MaxTotalTokens == 0 && !continued {
-		l.MaxTotalTokens = 1000000
-	}
-	if l.MaxRunDuration == 0 && !continued {
-		l.MaxRunDuration = 2 * time.Hour
-	}
+func limitsWithDefaults(l Limits) Limits {
 	if l.CompactionPercent == 0 {
 		l.CompactionPercent = 50
 	}
@@ -31,15 +24,15 @@ func limitsWithDefaults(l Limits, continued bool) Limits {
 	return l
 }
 
-func validateLimits(l Limits, continued bool) error {
+func validateLimits(l Limits) error {
 	if l.CompactionPercent < 50 || l.CompactionPercent > 95 {
 		return errors.New("compaction percent must be between 50 and 95")
 	}
-	if (l.MaxTotalTokens < 1 && !continued) || l.NoProgressWindow < 1 {
-		return errors.New("token and progress limits must be positive")
+	if l.NoProgressWindow < 1 {
+		return errors.New("progress window must be positive")
 	}
-	if (l.MaxRunDuration < 0 && !continued) || l.RunTimeout < 0 {
-		return errors.New("run durations must be positive")
+	if l.RunTimeout < 0 {
+		return errors.New("run timeout must be positive")
 	}
 	return nil
 }

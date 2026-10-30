@@ -124,7 +124,6 @@ type Spec struct {
 	PriorFindings                                     int
 	Cause                                             []int
 	ContextTokens                                     int
-	Continued                                         bool
 	ProviderName, Model, Effort, RunID                string
 	CacheKey                                          string
 	ServiceTier                                       string

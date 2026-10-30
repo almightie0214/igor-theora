@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func modelsForRun(t *testing.T, f *fixture, id int64) []string {
@@ -45,7 +46,9 @@ func caseSettingsReloadNextRun(t *testing.T) {
 			case <-ctx.Done():
 				return codex.Response{}, ctx.Err()
 			}
-			return response(codex.Item{Kind: "message", Role: "assistant", Text: "continue"}), nil
+			r := response(codex.Item{Kind: "message", Role: "assistant", Text: "continue"})
+			r.Usage = codex.Usage{Input: 2000000, CachedInput: 1000000, Output: 1500000}
+			return r, nil
 		}
 		next <- struct{}{}
 		return writeSubmit("t1.txt", "A\n"), nil
@@ -73,6 +76,7 @@ func caseSettingsReloadNextRun(t *testing.T) {
 	if strings.Count(f.log.String(), `"msg":"settings reloaded"`) != 1 {
 		t.Fatal(f.log.String())
 	}
+	f.clock.advance(3 * time.Hour)
 	close(release)
 	awaitSignal(t, f.waitCtx, next)
 	f.done()
@@ -80,6 +84,9 @@ func caseSettingsReloadNextRun(t *testing.T) {
 	b := modelsForRun(t, f, runsAt(f.runs("t2"), "implement")[0].ID)
 	if !reflect.DeepEqual(a, []string{"implementer", "implementer"}) || !reflect.DeepEqual(b, []string{"model-b"}) {
 		t.Fatal(a, b)
+	}
+	if run := runsAt(f.runs("t1"), "implement")[0]; run.Usage.Input != 2000005 || run.Usage.CachedInput != 1000002 || run.Usage.Output != 1500003 {
+		t.Fatalf("settings transition lost long-run usage: %+v", run)
 	}
 	t.Run("versions are tracked per engine", caseSettingsReloadVersions)
 	t.Run("unset roles keep open run", caseSettingsUnsetOpenRun)
@@ -342,7 +349,7 @@ func caseSettingsReloadRejected(t *testing.T) {
 	f.e.deps.Reload = func(context.Context) (Settings, uint64, error) { return Settings{}, 0, errors.New("bad file") }
 	f.tick()
 	bad := original
-	bad.Limits.MaxRunDuration = 0
+	bad.Limits.NoProgressWindow = 0
 	useSettings(f, bad)
 	f.tick()
 	bad = original

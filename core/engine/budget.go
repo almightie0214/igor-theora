@@ -3,11 +3,8 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
-	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -56,69 +53,12 @@ func (e *Engine) runsAfterRetry(ctx context.Context, task graph.Task) ([]store.R
 	return runs[start:], nil
 }
 
-func (e *Engine) implementBudget(ctx context.Context, a *attemptState) error {
-	if implementRole(a.task.GoalID) != "implementer" {
-		return nil
-	}
-	runs, err := e.runsAfterRetry(ctx, a.task)
-	if err != nil {
-		return err
-	}
-	a.budgetGrants = 0
-	for _, run := range currentAttemptRuns(runs, a.task.Attempt) {
-		if run.Stage != "implement" || run.Round != a.round || run.ID == a.runID {
-			continue
-		}
-		events, err := e.deps.Store.Events(ctx, run.ID)
-		if err != nil {
-			return err
-		}
-		for _, event := range events {
-			var note budgetNote
-			if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Grant != nil {
-				a.budgetGrants++
-			}
-		}
-	}
-	// The continuation table, including empty first-input and reset entries, decides which completed requests carry usage.
-	if a.continuedFrom == 0 {
-		return nil
-	}
-	a.spentTokens, a.spentDuration, a.budgetTarget = 0, 0, codex.TargetAccount{}
-	return e.carryEarlierBudget(ctx, a, currentAttemptRuns(runs, a.task.Attempt))
-}
-
-func (e *Engine) budgetReason(ctx context.Context, a *attemptState) (string, error) {
-	events, err := e.deps.Store.Events(ctx, a.runID)
-	if err != nil {
-		return "", err
-	}
-	run := store.Run{ID: a.runID, StartedAt: e.deps.Clock.Now()}
-	runs, err := e.deps.Store.Runs(ctx, ref(a.task), nil)
-	if err != nil {
-		return "", err
-	}
-	if recorded := runByID(runs, a.runID); recorded != nil {
-		run = *recorded
-	}
-	target := a.budgetTarget
-	tokens, duration, err := stageSpent(run, events, a.continuedFrom != 0 || a.outputOnly, &target)
-	if err != nil {
-		return "", err
-	}
-	l := e.settings().Limits
-	return fmt.Sprintf("tokens=%d/%d duration=%s/%s", a.spentTokens+tokens, (1+a.budgetGrants)*l.MaxTotalTokens, a.spentDuration+duration, time.Duration(1+a.budgetGrants)*l.MaxRunDuration), nil
-}
-
-func (e *Engine) restartReady(ctx context.Context, a *attemptState, last store.Run, found, chain bool) error {
+func (e *Engine) restartReady(ctx context.Context, a *attemptState) error {
 	// Publication is judged before requiring a worktree; it may already be removed.
 	if a.entry != "merge" || len(a.validated) == 0 {
 		if err := e.checkRestartTree(ctx, a); err != nil {
 			return err
 		}
-	}
-	if a.entry == "implement" && (found || chain || budgetLimit(last)) {
-		return e.implementBudget(ctx, a)
 	}
 	return nil
 }

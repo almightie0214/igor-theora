@@ -17,8 +17,6 @@ func checkHumanWaitBudget(t *testing.T) {
 
 func checkHumanBudgetCase(t *testing.T, ending string) {
 	f, entered := humanWaitFixture(t)
-	f.e.deps.Limits.MaxRunDuration = 10 * time.Minute
-	f.deps.Limits.MaxRunDuration = 10 * time.Minute
 	f.tick()
 	awaitAnswerDuration(t, f, entered, 20*time.Minute)
 	f.clock.advance(3 * time.Minute)

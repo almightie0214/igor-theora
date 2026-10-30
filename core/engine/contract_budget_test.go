@@ -33,7 +33,7 @@ func checkImplementGrant(t *testing.T) {
 	id := stopBudget(t, f, a)
 	next := grantBudget(t, f, "finish the concrete remaining work")
 	spec := f.e.agentSpec(f.ctx, next, "implementer")
-	if next.task.Attempt != 1 || next.round != 1 || next.worktree != a.worktree || next.continuedFrom != id || spec.Limits.MaxTotalTokens != 2*f.e.deps.Limits.MaxTotalTokens-7 || spec.Limits.MaxRunDuration != 2*f.e.deps.Limits.MaxRunDuration-time.Minute {
+	if next.task.Attempt != 1 || next.round != 1 || next.worktree != a.worktree || next.continuedFrom != id || spec.Prior == nil {
 		t.Fatalf("next %+v limits %+v", next, spec.Limits)
 	}
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -88,11 +88,8 @@ func caseBudgetGrantAfterRetry(t *testing.T) {
 	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.e.implementBudget(f.ctx, a); err != nil {
-		t.Fatal(err)
-	}
 	spec := f.e.agentSpec(f.ctx, a, "implementer")
-	if spec.Limits.MaxTotalTokens != f.e.deps.Limits.MaxTotalTokens || spec.Limits.MaxRunDuration != f.e.deps.Limits.MaxRunDuration || !strings.Contains(spec.Packet, "retry — use a different approach") {
+	if spec.Prior != nil || !strings.Contains(spec.Packet, "retry — use a different approach") {
 		t.Fatalf("retry: %+v %s", spec.Limits, spec.Packet)
 	}
 	checkRetriedBudgetRestart(t, f, a, spec)
@@ -105,8 +102,8 @@ func checkRetriedBudgetRestart(t *testing.T, f *fixture, a *attemptState, spec a
 		t.Fatal(err)
 	}
 	next := f.e.continued[taskKey{"g1", "t1"}]
-	if next == nil || next.spentTokens != 6 || next.spentDuration != time.Minute || next.budgetGrants != 0 {
-		t.Fatalf("restart reused old budget: %+v %s", next, f.log.String())
+	if next == nil || next.conversation == nil || !strings.Contains(itemsText(next.conversation.Items), "new") || strings.Contains(itemsText(next.conversation.Items), "old") {
+		t.Fatalf("restart reused old conversation: %+v %s", next, f.log.String())
 	}
 }
 

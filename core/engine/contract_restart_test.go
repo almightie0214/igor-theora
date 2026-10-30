@@ -239,15 +239,16 @@ func caseRestartContinuesImplement(t *testing.T) {
 	t.Parallel()
 	t.Run("raw round2 answer after request", checkRestartRawImplementAnswer)
 	f := newFixture(t, oneTask(), nil)
-	f.deps.Limits.MaxTotalTokens = 5
-	f.deps.Limits.MaxRunDuration = 30 * time.Second
 	f.e = New(f.deps)
 	blocked, continued := make(chan struct{}), make(chan codex.Request, 1)
 	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
-			f.clock.advance(time.Minute)
-			return response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "before restart\n"})), nil
+			f.clock.advance(3 * time.Hour)
+			r := response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "before restart\n"}))
+			r.Usage = codex.Usage{Input: 2000000, CachedInput: 1000000, Output: 1500000}
+			r.Provider, r.Model, r.Account = "codex", "implementer", "original-account"
+			return r, nil
 		case 1:
 			close(blocked)
 			<-ctx.Done()
@@ -429,11 +430,14 @@ func checkContinuedSpec(t *testing.T, f *fixture, first store.Run, prior *agent.
 		t.Fatalf("not selected for continuation: %s", f.log.String())
 	}
 	spec := f.e.agentSpec(f.ctx, a, "implementer")
-	if !spec.Continued || spec.RoundMessage != restartMessage || !reflect.DeepEqual(spec.Prior, prior) {
-		t.Fatalf("wrong continued spec: %+v", spec)
+	if spec.PriorTarget != (codex.TargetAccount{Provider: "codex", Model: "implementer", Account: "original-account"}) {
+		t.Fatalf("long run lost its target: %+v", spec.PriorTarget)
 	}
-	if spec.Limits.MaxTotalTokens != f.deps.Limits.MaxTotalTokens-6 || spec.Limits.MaxRunDuration != f.deps.Limits.MaxRunDuration-time.Minute {
-		t.Fatalf("limits not carried: %+v", spec.Limits)
+	if saved := runsAt(f.runs("t1"), "implement")[0]; saved.Usage != (store.Usage{Input: 2000000, CachedInput: 1000000, Output: 1500000}) || saved.FinishedAt.Sub(saved.StartedAt) != 3*time.Hour {
+		t.Fatalf("long run lost usage or elapsed observation: %+v", saved)
+	}
+	if spec.RoundMessage != restartMessage || !reflect.DeepEqual(spec.Prior, prior) {
+		t.Fatalf("wrong continued spec: %+v", spec)
 	}
 	if task := f.task("t1"); task.Status != graph.Running || task.Attempt != 1 {
 		t.Fatalf("startup changed task: %+v", task)

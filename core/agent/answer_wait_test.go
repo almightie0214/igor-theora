@@ -163,7 +163,6 @@ func checkWaitAnswerErrors(t *testing.T) {
 			s, p := testSpec(t, response(call("wait_answer", `{}`)))
 			parent, cancel := context.WithCancel(loopContext(t))
 			defer cancel()
-			s.Limits.MaxRunDuration = time.Minute
 			fault := errors.New("wait failed")
 			s.WaitAnswer = func(ctx context.Context) (bool, string, error) {
 				switch mode {

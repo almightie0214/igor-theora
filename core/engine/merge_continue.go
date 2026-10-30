@@ -47,7 +47,7 @@ func (e *Engine) continueMergedRound(a *attemptState) {
 	a.base, a.candidate, a.round = tree.Next.Base, tree.Next.Candidate, tree.Round+1
 	a.entry, a.fromReview = "implement", false
 	a.mergedGateDue = true
-	a.continuedFrom, a.spentTokens, a.spentDuration = 0, 0, 0
+	a.continuedFrom = 0
 	a.packet.BaseCommit = a.base
 	a.packet.PriorFindings, a.packet.Dispositions = nil, nil
 	a.gateOutput = tree.Output

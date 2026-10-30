@@ -104,8 +104,8 @@ func (e *Engine) roleSpec(ctx context.Context, a *attemptState, role string, s S
 		CacheKey: fmt.Sprintf("%s/%s/a%d/%s", a.task.GoalID, a.task.ID, a.task.Attempt, role),
 		RunID:    strconv.FormatInt(a.runID, 10), TempDir: e.runTemp(a.runID, role), RunIdleTimeout: s.RunIdleTimeout, Clock: e.deps.Clock,
 		Provider: e.attemptProvider(a, role, s), Logger: e.deps.Logger.With("task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", a.stage),
-		Limits: agent.Limits{MaxTotalTokens: l.MaxTotalTokens, CompactionPercent: l.CompactionPercent,
-			NoProgressWindow: l.NoProgressWindow, MaxRunDuration: l.MaxRunDuration, RunTimeout: l.RunTimeout},
+		Limits: agent.Limits{CompactionPercent: l.CompactionPercent,
+			NoProgressWindow: l.NoProgressWindow, RunTimeout: l.RunTimeout},
 		CheckSubmit: func() error { return e.checkBudgetWorktree(ctx, a) },
 		ReadOutput: func(callID string) (string, error) {
 			return e.deps.Store.ToolOutput(ctx, graph.TaskRef{GoalID: a.task.GoalID, ID: a.task.ID}, callID)

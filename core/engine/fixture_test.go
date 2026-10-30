@@ -303,8 +303,8 @@ func approvedFixture(t *testing.T) *fixture {
 
 func fixtureLimits() Limits {
 	return Limits{MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2, CompactionPercent: 50,
-		MaxTotalTokens: 4000000, NoProgressWindow: 4,
-		MaxRunDuration: 2 * time.Hour, RunTimeout: 15 * time.Minute, HumanWait: 20 * time.Minute,
+		NoProgressWindow: 4,
+		RunTimeout:       15 * time.Minute, HumanWait: 20 * time.Minute,
 		ProviderBackoffInitial: time.Minute, ProviderBackoffMax: 30 * time.Minute}
 }
 

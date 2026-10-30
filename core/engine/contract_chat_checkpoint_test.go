@@ -349,8 +349,6 @@ func checkChatCheckpointTriedUsage(t *testing.T) {
 		t.Run(fmt.Sprintf("failed=%t", failed), func(t *testing.T) {
 
 			f, chat := newAssistantFixture(t)
-			f.deps.Limits.MaxTotalTokens = 100
-			f.deps.Limits.MaxRunDuration = time.Minute
 			f.e = New(f.deps)
 			for i := 0; i < 2; i++ {
 				turn := queueDesign(t, f, chat, fmt.Sprintf("long input %d", i))
