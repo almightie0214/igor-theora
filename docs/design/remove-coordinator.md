@@ -157,3 +157,19 @@ brief — 이유: 삭제한 실행을 필수 설정으로 요구하면 새 작�
 규칙: remove-coordinator 지정 절·DESIGN §3·두 UI 기준을 읽고 지정 설정/역할/프로세스/화면 절을 같은 Task에서 고친다. settings의 ko 외 네 영역 파일을 touches로 유지한다. 과거 역할명 번역·일반 로그를 지우지 않고 제거된 사용 안내만 README/OPERATOR-BRIEF에서 정정한다. 운영 설정은 직접 변경하지 않는다. 남은 계약 표를 보완하며 전체 검사는 gate가 한다.
 
 선행 소비 계약: 기존 reviewer-parent와 store 제거 뒤 순서는 유지한다. 추가 직접 선행 drop-coordination의 실제 R/C 포함도 편집 전·재진입에 확인한 뒤 필수 역할/설정을 제거한다. 미포함/unknown이면 진행하지 않고 운영 설정 파일을 직접 편집하지 않는다.
+
+## 남은 작업의 책임 경계
+
+입력·질문·실패 정책은 advisor/escalate-chat/fresh-attempt의 실제 계약을 재사용한다. 한도·예산과 비용 정책은 unbounded-runs가 소유한다. 이 Goal은 완료된 reviewer-parent를 보존하고 남은 조율자 실행·전용 도구·한시 소비를 한 번 제거한다. 같은 큐·판단자·알림 발신을 새로 만들지 않는다.
+
+## 전체안과 함께 확인할 Goal
+
+상위 결과와 책임 분할은 https://github.com/almightie0214/igor-theora/issues/945 이다. 2026-10-30 사용자는 완료 작업과 기존 Goal id를 보존하고 남은 사양·선행을 공동 수정하며, 등록 때 함께 확인할 Goal을 명시하도록 지시했다. 이 단락은 실행 선행을 추가하지 않는다.
+
+책임: simplify-landing=upstream 착륙, simplify-exec-control=실행 선택, no-preempt=빈자리 배정, free-commands=Task 명령 승인 제거, telegram-to-push=알림 전송·구독·journal, decide-and-record=결정/개발 자산 기록, advisor=구현 중 판단·입력·대기, escalate-chat=사람 답 대화 접수, unbounded-runs=토큰/시간·규모 예산 폐지와 Jev 비용 정책, fresh-attempt=실패 뒤 모델/대화·분할·attempt 정책, decision-view=결정 조회·표시, remove-coordinator=남은 조율자 제거, operator-handbook=사람 규칙·등록 설계 문맥.
+
+같이 확인할 현재 Goal id: simplify-landing, simplify-exec-control, no-preempt, free-commands, telegram-to-push, decide-and-record, advisor, escalate-chat, unbounded-runs, fresh-attempt, decision-view, remove-coordinator, operator-handbook.
+
+완료 Task는 당시 계약의 착륙 증거로 읽으며 정의·commit·검증을 바꾸지 않는다. 예산 보존 같은 중간 계약을 전체안보다 우선시하여 뒤의 제거 Goal을 막지 않는다. 후속이 실제 소비하는 계약만 deps로 둔다. 단순한 파일 겹침·등록 순서·문맥 묶음은 deps가 아니다. 원본 fresh-perspective/no-run-limits/drop-maestro/operator-brief는 닫힌 역사이며 활성 대체 Goal로 작업을 중복 등록하지 않는다.
+
+related_goals 지원 코드가 착륙하면 이 명시 목록 중 자기 자신을 뺀 id를 각 미완료 Goal의 관련 문맥으로 저장한다. 완료 Goal의 필드는 수정하지 않는다. 그 전에도 이 전체 책임표를 읽고 사양을 공동 대조한다.
