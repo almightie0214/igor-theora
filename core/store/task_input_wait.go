@@ -58,12 +58,8 @@ func (s *Store) BeginAnswerWait(ctx context.Context, runID int64, at time.Time, 
 		return out, err
 	}
 	defer rollback(tx, &err)
-	var current bool
-	if err = tx.QueryRowContext(ctx, answerWaitCurrentSQL, runID).Scan(&current); err != nil {
+	if err = answerWaitExecution(ctx, tx, runID); err != nil {
 		return out, err
-	}
-	if !current {
-		return out, fmt.Errorf("answer wait requires a current running implementation")
 	}
 	var pending bool
 	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM task_inputs i JOIN runs r
@@ -99,14 +95,36 @@ func (s *Store) BeginAnswerWait(ctx context.Context, runID int64, at time.Time, 
 	return out, tx.Commit()
 }
 
-var answerWaitCurrentSQL = humanExecutionSQL(runTaskSQL("?1")) + `SELECT EXISTS(
- SELECT 1 FROM runs r JOIN execution_runs current ON current.id=r.id
+func answerWaitExecution(ctx context.Context, tx *sql.Tx, runID int64) error {
+	var status string
+	var selected bool
+	if err := tx.QueryRowContext(ctx, answerWaitCurrentSQL, runID).Scan(&status, &selected); err != nil {
+		return fmt.Errorf("answer wait requires a current running Task execution: %w", err)
+	}
+	if status == "failed" {
+		var body string
+		if err := tx.QueryRowContext(ctx, `SELECT payload FROM events WHERE run_id=? AND kind='note'
+ AND json_type(payload,'$.attempt_advice') IS NOT NULL ORDER BY seq DESC LIMIT 1`, runID).Scan(&body); err != nil {
+			return err
+		}
+		if err := checkFailureSource(ctx, tx, runID, body); err != nil {
+			return err
+		}
+		if !selected {
+			return ErrTaskInputStopped
+		}
+	}
+	return nil
+}
+
+var answerWaitCurrentSQL = humanExecutionSQL(runTaskSQL("?1")) + `SELECT r.status,t.execution_selected
+ FROM runs r JOIN execution_runs current ON current.id=r.id
  JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id
- WHERE r.id=?1 AND (r.stage='implement' AND r.status='running' OR r.status='failed' AND t.execution_selected=1 AND r.parent_run IS NULL
+ WHERE r.id=?1 AND (r.stage='implement' AND r.status='running' OR r.status='failed' AND r.parent_run IS NULL
  AND EXISTS(SELECT 1 FROM events e WHERE e.run_id=r.id AND e.kind='note' AND json_type(e.payload,'$.attempt_advice')='object'))
  AND t.status='running' AND r.attempt=t.attempt
  AND NOT EXISTS(SELECT 1 FROM events applied WHERE applied.run_id=r.id AND applied.kind='note'
- AND json_type(applied.payload,'$.attempt_applied') IS NOT NULL))`
+ AND json_type(applied.payload,'$.attempt_applied') IS NOT NULL)`
 
 var answerWaitPriorSQL = humanExecutionSQL(runTaskSQL("?1")) + `SELECT e.payload
  FROM execution_runs owner JOIN execution_runs r ON r.attempt=owner.attempt

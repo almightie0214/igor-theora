@@ -14,6 +14,7 @@ func TestAttemptChoice(t *testing.T) {
 	t.Run("continue atomic and repeat", checkAttemptContinue)
 	t.Run("continue refusals", checkAttemptContinueRefusals)
 	t.Run("pending source and malformed notes", checkAttemptPending)
+	t.Run("past failure queue authority", checkAttemptChoiceQueue)
 }
 
 func storedContinueChoice(t *testing.T, s *Store, ref graph.TaskRef, failure graph.Failure) (int64, int64, ModelTurn) {

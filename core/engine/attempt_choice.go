@@ -142,7 +142,7 @@ func (e *Engine) returnBlockedAttempts(ctx context.Context) error {
 		if source == 0 {
 			continue
 		}
-		if err := e.deps.Store.QueueAttemptAdvice(ctx, ref(task), source, e.deps.Clock.Now()); err != nil {
+		if err := e.deps.Store.QueueAttemptAdvice(ctx, ref(task), source, e.deps.Clock.Now()); err != nil && err != store.ErrTaskInputStopped {
 			return err
 		}
 	}

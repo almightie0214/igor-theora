@@ -45,6 +45,8 @@ func TestAttemptReturn(t *testing.T) {
 	t.Run("cancel joins and retains record errors", checkAttemptReturnCancel)
 	t.Run("worker observes stop before collection", checkAttemptReturnStop)
 	t.Run("stop between read and admission write", checkAttemptReturnAdmissionStop)
+	t.Run("stop before human wait writer", checkAttemptReturnBeginWaitStop)
+	t.Run("stop before past failure queue writer", checkAttemptReturnQueueStop)
 	t.Run("human publication error before cancellation", checkAttemptReturnWriteCancel)
 	t.Run("split rejects before judgment commits", checkAttemptReturnSplitCheck)
 }

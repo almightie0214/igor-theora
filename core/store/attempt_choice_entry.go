@@ -52,11 +52,14 @@ func (s *Store) QueueAttemptAdvice(ctx context.Context, ref graph.TaskRef, sourc
 	if err := tx.QueryRowContext(ctx, `SELECT t.execution_selected,c.attempt_choices_active FROM tasks t CROSS JOIN run_control c WHERE t.goal_id=? AND t.id=? AND c.id=1`, ref.GoalID, ref.ID).Scan(&selected, &active); err != nil {
 		return err
 	}
-	if !selected || !active || task.Attempt != source.Attempt || task.BlockedReason != string(source.Failure) {
-		return fmt.Errorf("past failure is no longer selected or current")
-	}
 	if _, err := attemptAdviceIdentity(ctx, tx, source); err != nil {
 		return err
+	}
+	if !active || task.Status != graph.Blocked || task.Attempt != source.Attempt || task.BlockedReason != string(source.Failure) {
+		return fmt.Errorf("past failure is no longer current")
+	}
+	if !selected {
+		return ErrTaskInputStopped
 	}
 	missing, err := dependenciesMissing(ctx, tx, ref.GoalID, ref.ID)
 	if err != nil {
