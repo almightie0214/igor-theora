@@ -6,6 +6,10 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 
 리뷰 지적과 수정을 "무엇이 틀렸나"가 아니라 **어떤 가정이 깨졌고 현재 코드가 어떤 경계에서 지키는가**로 정리한다. 항목 id(`L…`)는 교훈 자료의 식별자이고 `fixed_in` run은 생략했다. 관측한 사실은 교훈 자료의 서술이며 이 위키가 직접 다시 실행한 것은 아니다. 코드 위치는 현재 파일에서 확인했다. 원칙(원인에서 고치고 같은 원인을 공유하는 형제 경로도 함께 고친다)은 `AGENTS.md`를 본다 ([[project-overview]]).
 
+## 제스처 새로고침과 포커스 ([[console-mouse-gestures]])
+
+- **L17362.0 — 실행 취소와 같은 화면 판정은 서로 다른 질문이다.** `console.js.d/21-gesture-actions.js`의 reload가 취소 세대와 `leavePage`의 `current`를 결합하면 Esc나 선호 적용으로 재로딩을 막는 동시에 확인창에서 이동했던 포커스와 선택의 복원도 막는다. 현재 실행 중단은 `AbortSignal`, 복원 가능 여부는 주소·탐색 세대·문서 표시로 나눈다. `console.js.d/22-header.js`의 공유 이탈 보호는 중단된 실행을 막으면서도 같은 화면의 포커스와 선택을 복원한다. `cmd/theora/console_mouse_gestures_test.mjs`에는 실제 포커스를 확인창으로 옮긴 뒤 취소하는 경계가 있다. 교훈 자료는 수정 전 실패와 수정 후 관련 검사 통과를 기록하며, 이 위키는 다시 실행하지 않았다.
+
 ## 위키 제출·commit·게시 ([[project-wiki]])
 
 - **L13224.0 — 디렉터리 `git add` 성공은 모든 허용 파일이 stage됐다는 뜻이 아니다.** `core/gitops/wiki.go`의 `CommitWiki`가 `git add -A -- docs/wiki`만 믿으면 `.gitignore` 규칙에 가려진 새 페이지를 누락한 채 성공 commit과 처리 완료 표식을 만든다. 현재는 ignore를 적용하지 않은 미추적 파일 조회를 추가해 폴더와 규칙 출처를 가리지 않고 Markdown·엔진 `.gitignore` 누락을 commit 전에 거부한다. 기존 ignore와 Obsidian 설정을 강제로 추가하지는 않고 정상 빈 commit 경로는 유지한다.

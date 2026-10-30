@@ -1,63 +1,45 @@
 ---
-description: 콘솔의 PC 우클릭 마우스 제스처 — 환경별 선호 소유자(gestures.js), 우클릭 입력 제어기, 설정 화면과 로컬 자동 저장, 지키는 경계와 확인하지 못한 것
+description: 콘솔 PC 마우스 제스처의 선호 저장, 공통 인식기, 등록 편집기, 실행 예고와 안전한 동작 위임
 ---
 
 # 콘솔 마우스 제스처
 
-PC 콘솔에서 우클릭을 누른 채 움직였다 놓으면 연결한 동작(`back`·`forward`·`top`·`bottom`)을 한 번 실행하고, 설정의 `마우스 제스처` 탭에서 ON/OFF와 방향 조합을 바꾼다. 설계는 `docs/design/mouse-gestures.md`, 정본 규칙은 `docs/core/design/18-console.md`의 §18.4(선호 데이터와 우클릭 입력·실행)·§18.9(`#### 마우스 제스처`)·§18.11(경로 표)이다. 콘솔 전체 구조는 [[console-ui]]를 본다.
+PC 콘솔에서 우클릭을 누른 채 그린 방향 조합을 설정의 기능에 연결한다. 실제 드래그에서는 궤적과 놓았을 때의 기능을 보여 주고, 설정에서는 같은 인식기로 그려 매핑을 편집한다. 설계의 이유와 범위는 `docs/design/gesture-workbench.md`, 현행 규칙은 `docs/core/design/18-console.md` §18.4·§18.9에 있다. 전체 화면 구조는 [[console-ui]], 공통 이탈 보호는 [[console-pull-refresh]]를 본다.
 
-## 사용자 결정과 하지 않는 것
+## 선호와 제공 기능
 
-- 기본은 ON이고 `← 뒤로 / → 앞으로 / ↑ 맨 위 / ↓ 맨 아래`다. 자체 앱 창과 브라우저 모두에서 동작하며, 브라우저 내장 제스처와 충돌하면 끌 수 있도록 ON/OFF를 **앱·브라우저별로 따로** 기억한다.
-- 입력칸·선택한 글·링크·이미지는 기본 메뉴를 유지하고 거기서 시작한 제스처는 실행하지 않는다.
-- 실행·중지·삭제·임의 스크립트는 제공 동작이 아니다. 궤적 오버레이·성공 토스트·감도 설정·가져오기/내보내기·탭 간 실시간 병합·터치/펜 제스처·플러그인 체계도 만들지 않았다. 홈 설정·DB·서버 API에도 이 선호를 쓰지 않는다.
+`cmd/theora/console/gestures.js`의 `createPreferences`는 `{enabled, bindings:[{sequence,action}]}`을 localStorage의 `theora.gestures.app` 또는 `theora.gestures.browser`에 저장한다. origin·브라우저 프로필과 앱/브라우저별로 분리되며 프로젝트별 서버 설정이나 DB는 아니다. `12-shell.js`가 선호 인스턴스 하나를 만들고 설정과 실행이 공유한다.
 
-## 코드 구조 — 세 소유자
+기본값은 ON과 `L→back`, `R→forward`, `U→top`, `D→bottom` 네 쌍이다. 제공 ID는 이 네 개와 `reload`, `new-chat`, `tasks`, `done`, `usage`, `settings`까지 열 개지만 추가 기능에 기본 조합을 자동으로 만들지 않는다. `actions`가 검증과 선택지의 기준이며 `views.js.d/45-gestures.js`의 `gestureActionNames`가 설정과 실행 예고의 이름을 공유한다. 유효한 빈 목록은 그대로 유지한다.
 
-| 책임 | 파일 | 핵심 |
-| --- | --- | --- |
-| 선호 정본 | `cmd/theora/console/gestures.js` (leaf 모듈) | `actions`, `normalizeSequence`, `validatePreferences`, `createPreferences` |
-| 우클릭 입력·실행 | `cmd/theora/console/console.js.d/21-mouse-gestures.js` | 오른쪽 마우스의 시작·이동·종료·취소와 메뉴 차단 |
-| 설정 화면·저장 | `console.js.d/35-gesture-settings.js`, `34-settings.js`, `56-settings-save.js`, `views.js.d/45-gestures.js`, `44-settings.js` | 토글·매핑 dialog·로컬 자동 저장 |
+`normalizeSequence`는 공백을 제거하고 소문자·화살표를 `L/R/U/D`로 바꾼 뒤 연속 중복 방향을 합친다. 전체 조합만 일치하며 접두 매칭은 없다. `validatePreferences`는 중복 정규형·알 수 없는 기능·잘못된 자료형을 거부한다. `read()`는 분리된 snapshot을 주고 `apply()`는 검증 후 메모리를 바꿔 구독자에게 알리며 `save()`는 현재 값을 영속한다. 잘못된 저장값이나 읽기 실패는 기본값과 `readError`로 시작하되 원본을 덮지 않는다. 저장 실패는 메모리의 적용을 되돌리지 않으므로 재시작 뒤 값은 다를 수 있다.
 
-세 소유자는 서로의 구현을 부르지 않고 **선호 인스턴스 하나**(`12-shell.js`의 `gesturePreferences = G.createPreferences({appWindow, storage:()=>localStorage})`, `appWindow` 판정 직후 한 번 생성)만 공유한다. 편집과 실행이 다른 값을 보거나 설정 화면이 자체 기본값 사본을 정본으로 삼는 일을 막기 위한 경계다. `G`는 `00-state.js`가 `/static/gestures.js`에서 import한다.
+## 하나의 입력 수명과 실행 예고
 
-### 선호 인스턴스 (`gestures.js`)
+`gestures.js`의 DOM 없는 `startStroke`·`sampleStroke`를 등록과 실행이 함께 쓴다. 직전 인정점에서 6 CSS px 미만이나 두 축이 같은 대각선은 방향 확정을 미루고, 큰 축의 방향을 누적하며 연속 중복은 합친다. release 좌표도 표본에 넣는다. 이 기준은 기존 끌기 기준이지 사용성 측정 결과가 아니다. 실제 좌표 경로는 입력 수명에만 있고 선호에 저장되지 않는다.
 
-- 저장값은 `{enabled, bindings:[{sequence, action}]}`이고 키는 `theora.gestures.app`(자체 창)·`theora.gestures.browser`이다. localStorage라서 origin·브라우저 프로필·앱/브라우저로 갈리고 프로젝트로는 나뉘지 않는다.
-- 저장값이 없으면 ON과 `L→back`, `R→forward`, `U→top`, `D→bottom`이다. 유효한 빈 `bindings`는 의도한 빈 목록이라 기본값을 다시 끼우지 않는다.
-- `normalizeSequence`는 공백을 지우고 소문자·화살표(`←→↑↓`)를 `L/R/U/D`로 바꾸며 연속한 같은 방향을 하나로 줄인다. `validatePreferences`는 정규화 뒤 중복·알 수 없는 동작·잘못된 자료형을 거부한다. 접두 매칭은 없고 완성된 전체 조합만 일치한다.
-- 인스턴스는 `read()`(분리된 snapshot), `apply(value)`(전체 검증 뒤 메모리만 바꾸고 구독자에게 알림), `save()`(현재 유효 snapshot만 영속), `subscribe`, `readError`를 갖는다. 검증 실패는 메모리와 저장을 모두 바꾸지 않는다. 깨진 JSON·무효 저장값·저장소 접근 실패는 기본값으로 시작하되 `readError`로 알리고 저장소를 덮지 않는다.
-- 저장 실패는 `save()`가 던져 호출자에게 전달하며 메모리의 OFF·매핑은 되돌리지 않는다. 그래서 **화면에 적용된 값과 재기동 뒤 남는 값이 다를 수 있고**, 호출자는 이를 저장 성공으로 표시하면 안 된다.
-- 제공 동작 목록 `actions`가 허용 ID와 설정 select의 선택지 기준 하나다. 새 동작을 더하려면 이 목록과 `21-mouse-gestures.js`의 `runMouseAction` 분기를 함께 고친다.
+`console.js.d/21-mouse-gestures.js`는 문서 capture 단계에서 포인터·메뉴·취소를 소유한다. 일반 모드는 ON인 마우스 오른쪽 버튼만 받고, 선택된 글·입력 요소·링크·이미지·앱 끌기 영역과 열린 편집 표면은 제외한다. 시작점에서 실제 세로 넘침이 있는 가장 안쪽 스크롤 조상을 고정한다. 없으면 `top`·`bottom`은 실행하지 않는다. 터치·펜·키보드 메뉴와 `/visual`·iframe 내부는 대상이 아니다.
 
-### 우클릭 입력 제어기 (`21-mouse-gestures.js`)
+인정된 방향이 생기면 실제 좌표의 SVG 선과 화살표, 전체 조합에 연결된 기능 또는 연결 없음·스크롤 대상 없음을 표시한다. `mouseAction`이 예고와 release의 매핑 및 실행 가능성을 함께 판정한다. `console.css.d/59-gestures.css`의 표시에는 `pointer-events:none`이 적용되고 종료·취소 즉시 제거된다. 목록의 `gestureShape`는 실제 궤적이 아니라 정규 방향으로 만든 도형이다.
 
-- 모든 문서 리스너(pointerdown·move·up·cancel·lostpointercapture·contextmenu·auxclick·keydown)가 **capture 단계**다. 테마 샘플처럼 자손이 버블링을 막는 영역에서도 같은 입력 수명이 적용된다.
-- 후보는 `pointerType==='mouse'`, `button===2`, `buttons===2`이고 선호가 ON일 때만 만든다. `mouseNativeTarget`이 예외를 시작 시점에 판정한다. 비어 있지 않은 글 선택, `input,textarea,select,[contenteditable],a[href],img,image,[role="img"]`의 자신·자손, 자체 창 `app-region: drag` 영역이다. 예외는 기본 메뉴도 막지 않고 도중에 다른 영역으로 가도 제스처로 바뀌지 않는다.
-- `mouseScrollBox`가 시작점에서 안쪽부터 `overflow-y: auto|scroll`이며 실제 세로 넘침이 있는 조상을 잡는다. 없으면 `top/bottom`은 아무것도 하지 않으며 다른 패널이나 document로 대체하지 않는다.
-- `sampleMouse`는 직전 인정점에서 6 CSS px 미만이면 방향을 만들지 않고, 두 축이 같은 대각선은 확정을 미루며, 더 큰 축의 부호로 `L/R/U/D`를 정하고 연속 같은 방향은 합친다. 6px는 `44-drag.js`의 왼쪽 끌기 기준을 재사용한 초기 값이며 사용성 측정 결과가 아니다.
-- 놓을 때(`pointerup`, `button===2`·`buttons===0`) 마지막 좌표를 표본에 넣고 `bindings`에서 전체 조합을 찾아 한 번 실행한다. `back/forward`는 `leaveSettings()`(진행 중인 설정 저장 flush) 뒤 `epoch`와 `mouseCandidateValid`를 다시 확인하고 `history.back/forward`를 부른다. 이후는 기존 popstate 처리가 맡는다. `top/bottom`은 잡은 영역의 `scrollTop`만 바꾸며 실제 scroll 이벤트가 대화 읽기 위치·로그 추적의 기존 소유자에게 반영한다. 별도 스크롤 상태를 만들지 않는다.
-- 취소: Esc·ContextMenu·F10 키, pointercancel, capture 상실, blur, 문서 숨김, popstate·hashchange, 주소 변경(`02-route.js`의 `address()`가 `cancelMouseGesture` 호출), 선호 변경(구독자 `resetMouseInput`), 시작 대상·스크롤 영역 제거(`MutationObserver`), `state.navigation` 변경이다. 취소는 capture와 후보 참조를 모두 정리하고 다음 우클릭·왼쪽 클릭에 영향을 주지 않는다.
-- 메뉴 소비는 우클릭 한 번의 수명 `mouseTail`(`menu`·`aux` 플래그)이 소유한다. 후보를 만든 pointerdown이 만들고 다음 pointerdown(또는 reset)이 지운다. 그래서 contextmenu가 pointerup 앞이나 뒤에 와도 같은 수명에서 한 번 막고 전역 플래그·타이머로 다음 우클릭을 삼키지 않는다. 이동 없는 단순 우클릭도 후보이므로 메뉴를 막는다. 키보드 메뉴와 터치·펜은 소비하지 않는다.
-- 대상은 콘솔 셸 문서이며 `/visual`·iframe 내부·OS 제목줄은 범위 밖이다.
+설정의 `openMouseRecording(target, callbacks)`은 같은 제어기를 등록 모드로 전환한다. 대상 안 우클릭만 수집하며 OFF에서도 가능하고 등록 중 일반 기능은 실행하지 않는다. 대상 밖의 우클릭은 등록하지 않는다. 해제 함수는 dialog 수명에 묶이고 반복 호출해도 안전하다. Esc는 진행 중 등록 드래그만 취소하며 대기 중에는 dialog의 일반 취소에 맡긴다. blur·숨김·capture 상실·주소/탐색 변경·선호 변경·대상 제거 등에서 후보와 표시를 정리한다. `mouseTail`은 해당 우클릭의 contextmenu·auxclick 소비를 소유해 다음 입력까지 전역 타이머로 차단하지 않는다. 단순 우클릭도 일반 후보라 메뉴를 소비한다.
 
-### 설정 화면과 로컬 자동 저장
+## 동작 위임과 이탈 보호
 
-- `/settings/gestures`는 서버가 shell로 내고(`cmd/theora/console_settings_http.go`의 `consoleSettingsRoutes`, `shell: true`) SPA에서는 `08-route-apply.js`의 settings `paths`와 `views.js.d/44-settings.js`의 `settingsMenus`가 같은 탭 키를 쓴다. 테마처럼 서버 설정 조회·저장 POST 없이 클라이언트 선호만으로 열린다(`32-view.js`의 `settingsScreen`과 `34-settings.js`의 `paintSettings`가 `/api/settings`를 읽지 않고 `V.settings({gestures: gesturePreferences.read()}, 'gestures')`를 그린다). 같은 탭의 본문이 이미 있으면 다시 그리지 않아 늦은 설정 응답·SSE·폭 변화가 편집 중인 본문을 덮지 않는다. `readError`는 `제스처 설정을 읽지 못해 기본값을 사용합니다.`로 표시된다.
-- `views.js.d/45-gestures.js`가 순수 표현이다: 토글(`aria-pressed`)·설명·매핑 행(정규화된 화살표 표기)·추가/편집/삭제 버튼과 dialog 폼(`gestureForm`).
-- `35-gesture-settings.js`의 `onAction`들이 동작을 맡는다. 토글과 매핑 확정·삭제는 `applyGestureSettings`로 `gesturePreferences.apply`(메모리 즉시 적용)한 뒤 `autosave('gestures')`한다. 매핑 추가·편집은 native dialog에서 조합과 동작을 한 쌍으로 확정하며 `G.normalizeSequence`로 형식을, 같은 정규형의 중복을 검사해 입력 옆(`#gesture-error`, `aria-invalid`)에 오류를 두고 확정하지 않는다. 취소·닫기·탭 이동(`applyRoute`의 `$('gesture-dialog')?.close()`)은 미확정 쌍을 반영하지 않는다. 닫으면 연 버튼 또는 살아 있는 추가 버튼으로 포커스를 돌린다. 삭제는 대상을 보이는 확인 dialog를 거치며 삭제한 기본 매핑은 읽을 때 되살아나지 않는다.
-- 저장은 기존 설정 자동 저장 큐를 쓰되 종류 `'gestures'`가 서버 POST 대신 `saveGestureSettings`(→ `gesturePreferences.save()`)를 부른다(`56-settings-save.js`의 `autosave`·`sendSettings`·`settingsPayload`). 마지막 유효 변경 뒤 500ms, 화면 이동 전에는 `leaveSettings()`가 큐를 비운다. 실패하면 `현재 화면에만 적용됨. 저장하지 못했습니다.`와 다시 시도를 보이며, 재시도는 예전 snapshot이 아니라 현재 메모리 값을 저장한다. 서버 409로 설정 초안을 지우는 분기는 `'gestures'` 키를 건드리지 않는다.
-- 새 화면 글자는 `core/lang/<code>/settings.json`(영역 `settings`)에 있다.
+`console.js.d/21-gesture-actions.js`의 `runMouseAction`은 알려진 ID만 명시적으로 처리한다. back/forward는 `leaveSettings()` 뒤 입력 세대와 후보를 재확인하고 history를 호출한다. top/bottom은 시작 때 잡은 스크롤 영역만 바꾸며 기존 scroll 이벤트 소유자가 읽기 위치를 관리한다. tasks/done은 `listPath`와 `navigate`, usage/settings는 `navigate`를 사용한다. new-chat은 `state.source || state.project`를 출처로 빈 `/design` 화면을 열며 메시지를 보내거나 대화 행을 미리 만들지 않는다. `08-route-apply.js`가 일반 탐색과 설정 flush를 소유한다.
 
-## 지켜야 할 의존
+reload는 `reloadFromMouse`가 `leavePage`에 위임해 설정 저장과 대화 작성값을 기다리고 필요한 경우 확인한 뒤 현재 URL을 재로딩한다. 실행 취소는 `AbortSignal`, 같은 화면 판정은 주소·`state.navigation`·문서 표시 여부가 각각 맡는다. 이 둘을 `mouseEpoch` 하나로 결합하면 Esc나 선호 적용으로 실행을 취소할 때 같은 화면의 포커스·선택 복원도 막힌다. `22-header.js`의 `leavePage`는 실행 조건에는 signal을 포함하지만 `finally`의 복원에는 별도의 화면 판정을 쓴다. 관련 교훈은 [[review-lessons]]를 본다.
 
-- 이 기능은 기존 소유자에 **연결**할 뿐 대체하지 않는다. history·popstate와 설정 flush(`navigate`·`leaveSettings`), 목록 위치 기억(`02-route.js`), 대화 읽기 위치(scroll 이벤트 소유자)를 그대로 쓴다.
-- 번들 순서: `console.js.d/`는 이름순으로 이어 붙으므로(`21-…` 제어기, `35-…` 설정) 선호 인스턴스는 `12-shell.js`에서 먼저 만들어져야 한다.
-- 테마 샘플 등 다른 컴포넌트의 전파 차단을 고치지 않고, 입력 쪽을 capture로 바꿔 대응했다([[review-lessons]]의 L16228.0·L16228.1).
+## 설정 편집과 저장
 
-## 검증과 확인하지 못한 것
+`/settings/gestures`는 `32-view.js`와 `34-settings.js`에서 클라이언트 선호만으로 그린다. 기존 본문이 있으면 재그리지 않아 늦은 응답 등이 열린 편집을 덮지 않는다. `views.js.d/45-gestures.js`는 모양·방향·기능·편집/삭제 목록과 native dialog 폼을 만들고, `console.js.d/35-gesture-settings.js`가 조작을 맡는다.
 
-계약 테스트는 각자 하나의 `.mjs` runner를 Go 테스트가 실행하는 구조다. `TestConsoleGesturePreferences`(`cmd/theora/console_gesture_preferences_test.go`·`.mjs`)는 실제 `gestures.js`와 셸 인스턴스의 기본값·정규화·저장 후 새 인스턴스·환경 분리·깨진 읽기·저장 실패를, `TestConsoleMouseGestures`(`console_mouse_gestures_test.*`)는 실제 이벤트의 history/스크롤 결과, 메뉴 소비·취소, 실제 테마 샘플·설계 대화 읽기 위치·첨부 미리보기·사진 뷰어 경로를, `TestConsoleGestureSettings`(`console_gesture_settings_test.*`)는 직접 GET 진입과 실제 설정 조작·재방문·저장 실패와 재시도·늦은 설정 응답 중 편집 보존을 단언한다. 계약 문장은 `docs/core/TESTS.md`의 ConsoleGesturePreferences·LanguageSettings 등에 있다. 외형·px 단언으로 동작을 대신하지 않는다.
+추가/편집 창의 전용 영역에서 우클릭으로 그리거나 방향 버튼·마지막 방향 지우기·다시 그리기를 쓴다. 진행 중 드래그가 취소되면 직전 완료 조합을 유지한다. 빈 조합, 다른 매핑과의 정규형 중복, 미선택·무효 기능은 필드 오류로 거부하며 중복에는 기존 기능 이름을 표시한다. 자신의 기존 조합은 편집할 수 있다. 확정 전 값은 정본에 반영하지 않으며 취소·닫기·탭 이동은 편집을 버리고 포커스를 가능한 연 버튼 또는 추가 버튼으로 돌린다. 삭제는 확인 dialog를 거친다.
 
-설계상 착륙 뒤 운영자가 확인할 몫이며 이 위키는 결과를 확인하지 못했다: 실제 마우스의 메뉴 발생 순서, 자체 WebView2 창과 일반 브라우저 차이, 내장 제스처를 쓰는 브라우저에서 OFF 후 기존 동작, 예외 메뉴의 복사·붙여넣기, 터치 길게 누르기, 1440×900·1024×768·390×844 라이트·다크 캡처(`.theora/evidence/mouse-gestures/`).
+토글·유효한 확정·삭제는 `applyGestureSettings`에서 즉시 적용한 뒤 `autosave('gestures')`한다. `56-settings-save.js`의 큐는 500ms 뒤 로컬 `saveGestureSettings`를 부르고, 이동 전 `leaveSettings()`가 큐를 비운다. 실패는 현재 화면에만 적용됨을 알리고 재시도는 현재 메모리 값을 저장한다. 서버 409 처리도 제스처 초안을 별도로 보존한다. 문구는 `core/lang/<code>/settings.json`에 있다.
+
+## 범위와 확인
+
+작업 시작·중지·삭제, 임의 URL·명령·스크립트, 감도 설정, 가져오기/내보내기, 탭 간 실시간 병합, 터치/펜 제스처는 제공하지 않는다. 브라우저 내장 제스처 자체를 제어하지 않으며 충돌 시 선호를 끌 수 있다.
+
+`cmd/theora/console_gesture_preferences_test.mjs`, `console_mouse_gestures_test.mjs`, `console_gesture_settings_test.mjs`는 각각 선호, 실제 이벤트·등록/실행·취소와 reload, 편집·저장 흐름을 다룬다. 이번 위키 작업에서 테스트를 실행하지 않았다. 설계가 요구한 실제 장치의 등록·실행·취소·OFF 및 화면 관찰 결과는 확인하지 못했다. 자동 fixture를 실제 장치 관찰로 간주하지 않으며 사용자의 환경 정보 비공개 결정을 유지한다.

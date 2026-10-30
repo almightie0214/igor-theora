@@ -39,7 +39,7 @@ description: 휴대폰 콘솔의 당겨서 새로고침 — Touch Events 입력 
 
 ## 페이지 이탈 보호 (`22-header.js`)
 
-언어 변경과 당김이 **같은 `leavePage(options)`**를 쓴다. 두 번째 작성값 검사나 별도 초안 저장소는 없다. 옵션은 확인 dialog의 `id`·`title`·`note`·`confirm`, 취소용 `signal`, 같은 화면 판정 `current`, 마지막 동작 `commit`이다.
+언어 변경과 당김, [[console-mouse-gestures|마우스 제스처]]의 새로고침이 **같은 `leavePage(options)`**를 쓴다. 두 번째 작성값 검사나 별도 초안 저장소는 없다. 옵션은 확인 dialog의 `id`·`title`·`note`·`confirm`, 취소용 `signal`, 같은 화면 판정 `current`, 마지막 동작 `commit`이다.
 
 순서(`leavePage`):
 
