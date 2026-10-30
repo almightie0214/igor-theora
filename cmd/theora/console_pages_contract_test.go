@@ -11,9 +11,15 @@ func caseConsoleTaskAddress(t *testing.T) {
 	dir, s := projectStore(t)
 	h := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
 	index := consoleIndex(t, dir)
-	page := consoleStatus(t, h, "GET", "/task/g/t", "")
-	if page.Code != 200 || page.Body.String() != index || page.Header().Get("Content-Security-Policy") != "default-src 'self'" || page.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("task page: %d %v", page.Code, page.Header())
+	for _, path := range []string{"/task/g/t", "/decisions"} {
+		page := consoleStatus(t, h, "GET", path, "")
+		if page.Code != 200 || page.Body.String() != index || page.Header().Get("Content-Security-Policy") != "default-src 'self'" || page.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s page: %d %v", path, page.Code, page.Header())
+		}
+		post := consoleStatus(t, h, "POST", path, "")
+		if post.Code != http.StatusMethodNotAllowed || post.Header().Get("Allow") != "GET" {
+			t.Fatalf("post %s: %d %v", path, post.Code, post.Header())
+		}
 	}
 	for _, name := range []string{"", "g/", "/t", "a/b/c"} {
 		if _, err := taskReference(name); err == nil {
@@ -29,10 +35,6 @@ func caseConsoleTaskAddress(t *testing.T) {
 		if missing.Code != http.StatusNotFound {
 			t.Fatalf("%s: %d", path, missing.Code)
 		}
-	}
-	post := consoleStatus(t, h, "POST", "/task/g/t", "")
-	if post.Code != http.StatusMethodNotAllowed || post.Header().Get("Allow") != "GET" {
-		t.Fatalf("post task: %d %v", post.Code, post.Header())
 	}
 }
 

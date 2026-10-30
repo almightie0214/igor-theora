@@ -10,6 +10,7 @@ function readPanels(message,base=false) {
 }
 function readVisiblePanels() {
  const sources=new Set([currentProject()]);
+ if(screen==='decisions')sources.add(state.project);
  if(state.selected||screen==='design')sources.add(state.source||currentProject());
  return Promise.all([...sources].map(project=>readPanels({project},true)));
 }
@@ -35,6 +36,7 @@ async function readPanelsOnce(message,base) {
   if(base || $('raw').getAttribute('aria-pressed')==='true' && tables.some(t=>['events','runs'].includes(t)))work.push(loadLog());
  }
  const visibleSource=own || !state.project || state.project===source;
+ if(screen==='decisions' && (source===state.project && hit('decision') || tables.includes('projects'))){state.decisionList.dirty=true;work.push(view(state.serial));}
  if(screen==='done' && (visibleSource && hit('done') || tables.includes('projects')))work.push(view(state.serial));
  if(screen==='usage' && hit('usage'))work.push(view(state.serial));
  if(own && screen==='compare' && hit('compare'))work.push(view(state.serial));
