@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -135,7 +134,7 @@ func (c *consoleControl) watchNoticeTicks(ctx context.Context, push *pushStore, 
 		return err
 	}
 	defer removeProjects()
-	homeChanges, removeHome, err := c.signals.subscribeChanges(c.home, []string{"run.state"})
+	homeChanges, removeHome, err := c.signals.subscribeChanges(c.home, []string{"run.state", "jev_spend"})
 	if err != nil {
 		return err
 	}
@@ -218,6 +217,10 @@ func (c *consoleControl) noticeBaseline(ctx context.Context, p *pushStore) error
 			return err
 		}
 	}
+	if err := c.recordJudgeNotices(ctx, p); err != nil {
+		c.logger.Warn("Jev notice sync failed", "error", err)
+		return errors.New("notice source unavailable")
+	}
 	return nil
 }
 
@@ -226,19 +229,7 @@ func (w *noticeWatch) pushHome(ctx context.Context) {
 	if err == nil {
 		_ = w.push.recordNotices(pushSystemNotices(row), false)
 	}
-	cfg, err := config.Load(projectConfigPath(w.control.home))
-	if err != nil {
-		return
-	}
-	var sources []pushJudgeSource
-	for _, p := range w.projects {
-		if p.store == nil {
-			return
-		}
-		sources = append(sources, pushJudgeSource{Path: p.source.Path, Store: p.store})
-	}
-	rows, err := pushJudgeNotice(ctx, cfg.Judge, sources, w.control.now())
-	if err == nil {
-		_ = w.push.recordNotices(rows, false)
+	if err := w.control.recordJudgeNotices(ctx, w.push); err != nil && ctx.Err() == nil {
+		w.control.logger.Warn("Jev notice sync failed", "error", err)
 	}
 }

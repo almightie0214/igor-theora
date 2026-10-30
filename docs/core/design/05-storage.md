@@ -297,7 +297,7 @@ Task 입력의 미전달 조회와 검토 이력은 같은 읽기 transaction에
 
 `ReadJudgeAudit(ctx,path)`는 보드·대화 schema 대신 감사 조회에 필요한 열만 검사하는 별도 읽기 전용 조사다. `mode=ro`와 `query_only`를 그대로 적용하고 DB·schema·행을 만들거나 보충하지 않는다. 비용 메타데이터 세 열이 모두 없는 DB는 세 값을 NULL로 읽고, 일부 열만 있으면 오류다. 행 id와 기존 사용량·선택 비용 메타데이터를 함께 반환하며 부분 값이나 잘못된 값·조회 실패를 정상 감사나 빈 결과로 숨기지 않는다.
 
-`JevMonth(ctx,now)`는 UTC 월의 비용 합계와 이미 기록된 warning을 읽기 전용 transaction 하나의 snapshot에서 반환한다. `FindJevSpend(ctx,key)`는 최초 import 금액을 재사용할 수 있게 저장 행을 반환하며 없는 키만 nil이다. 두 조회는 schema·자료를 보충하지 않고 오류를 빈 결과나 0원으로 숨기지 않는다. 기존 커밋 훅은 `jev_spend` 변경도 같은 표 이름 신호로 전달하므로 별도 알림 worker가 필요 없다.
+`JevMonth(ctx,now)`는 UTC 월의 비용 합계와 이미 기록된 warning을 읽기 전용 transaction 하나의 snapshot에서 반환한다. `FindJevSpend(ctx,key)`는 최초 import 금액을 재사용할 수 있게 저장 행을 반환하며 없는 키만 nil이다. `JevWarnings(ctx)`는 UI가 꺼진 동안의 지난 월 사건도 전달할 수 있게 현재 월로 제한하지 않고 `kind='warning'` 전체를 기표시각·키 순으로 반환한다. 사건의 최초 금액·상한·기표시각을 그대로 읽으며 소비 완료나 새 warning을 쓰지 않는다. 이 조회들은 schema·자료를 보충하지 않고 오류를 빈 결과나 0원으로 숨기지 않는다. 기존 커밋 훅은 `jev_spend` 변경도 같은 표 이름 신호로 전달하므로 별도 알림 worker가 필요 없다.
 
 구현: [읽기 전용](../../../core/store/read.go), [판정 감사](../../../core/store/jev_audit.go), [PC 지출](../../../core/store/jev_spend.go), [커밋 알림·변경 번호](../../../core/store/changes.go).
 

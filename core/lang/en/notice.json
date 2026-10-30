@@ -8,7 +8,7 @@
   "알림 출처 목록을 읽지 못했습니다": "Could not read the notification source registry",
   "알림 출처를 읽지 못했습니다": "Could not read a notification source",
   "Jev 사용량 알림": "Jev usage notification",
-  "월 상한의 90%%에 도달했습니다 (%s / %s)": "Monthly usage has reached 90%% of the limit (%s / %s)",
+  "PC 전체 UTC 월 추정 비용이 월 상한의 90%%에 도달했습니다 (%s / %s)": "Estimated costs across this PC for the UTC month have reached 90%% of the monthly limit (%s / %s)",
   "테스트 알림입니다": "This is a test notification",
   "알림 홈을 사용할 수 없습니다": "The notification home directory is unavailable",
   "허용되지 않은 호스트입니다": "This host is not allowed",
