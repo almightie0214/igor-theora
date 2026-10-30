@@ -46,6 +46,14 @@ func (e *Engine) loadModelTurn(ctx context.Context, a *attemptState) error {
 	if err != nil || plan == nil {
 		return err
 	}
+	previous := a.task.Attempt - 1
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &previous)
+	if err != nil {
+		return err
+	}
+	if runByID(runs, plan.SourceRun) == nil {
+		return nil
+	}
 	role, err := turnRole(*plan)
 	if err == nil {
 		a.modelTurn = &role

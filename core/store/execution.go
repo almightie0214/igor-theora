@@ -234,6 +234,22 @@ func lockExecutionRequest(ctx context.Context, tx *sql.Tx, expected int64) (int6
 	return generation, nil
 }
 
+func clearReopenedSelection(ctx context.Context, tx *sql.Tx, task graph.Task) error {
+	var generation int64
+	if err := tx.QueryRowContext(ctx, "SELECT command_generation FROM run_control WHERE id=1").Scan(&generation); err != nil {
+		return fmt.Errorf("read reopen generation: %w", err)
+	}
+	if _, err := lockExecutionRequest(ctx, tx, generation); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, "UPDATE tasks SET execution_selected=0,command_generation=? WHERE goal_id=? AND id=?", generation+1, task.GoalID, task.ID)
+	if err := affected(result, err, "clear reopened selection"); err != nil {
+		return err
+	}
+	result, err = tx.ExecContext(ctx, "UPDATE run_control SET command_generation=? WHERE id=1", generation+1)
+	return affected(result, err, "write reopen generation")
+}
+
 func executionSnapshot(ctx context.Context, tx *sql.Tx) ([]graph.Task, []graph.Edge, error) {
 	rows, err := tx.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE compare='' AND substr(goal_id,1,7)<>'theora-' ORDER BY seq,goal_id,id")
 	if err != nil {

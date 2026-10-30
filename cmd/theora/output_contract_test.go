@@ -223,7 +223,7 @@ func assertRequestDeltas(t *testing.T, lines []string, prefix string, deltas [][
 
 func checkStatusAllDone(t *testing.T, s *store.Store) {
 	ctx := context.Background()
-	if err := s.Retry(ctx, graph.TaskRef{GoalID: "closed", ID: "t"}, "human"); err != nil {
+	if err := s.Reopen(ctx, graph.TaskRef{GoalID: "closed", ID: "t"}, "human"); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"closed", "active"} {

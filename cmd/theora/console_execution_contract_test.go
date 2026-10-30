@@ -313,7 +313,7 @@ func checkConsoleExecutionRejections(t *testing.T, h http.Handler, a, b, id stri
 	// Only paths that change one project's database or engine accept a source.
 	for path, code := range map[string]int{
 		"/run/control": 405, "/engine/start": 400,
-		"/settings/limits": 400, "/goal/add": 400, "/task/retry": 400,
+		"/settings/limits": 400, "/goal/add": 400, "/task/tell": 400,
 	} {
 		assertExecutionRejected(t, h, a, b, path+"?project="+id, `{}`, code, log)
 	}
@@ -455,10 +455,11 @@ func caseConsoleExecutionWriteScope(t *testing.T) {
 	}
 	consoleTransition(t, sb, graph.TaskRef{GoalID: "w", ID: "t"}, graph.Event{Kind: graph.AttemptStarted})
 	consoleTransition(t, sb, graph.TaskRef{GoalID: "w", ID: "t"}, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+	designOK(t, sb.ActivateTaskInputs(ctx))
 	beforeA, beforeB := projectDBImage(t, a), projectDBImage(t, b)
 	for _, tc := range []struct {
 		path, media, body string
-	}{{"/task/retry", "application/x-www-form-urlencoded", "task=w/t"},
+	}{{"/task/tell", "application/x-www-form-urlencoded", "task=w/t&text=continue"},
 		{"/goal/add", "application/json", `{"id":"added","title":"Added","spec":"s","tasks":[{"id":"one","title":"One","spec":"s","touches":["x.txt"]}]}`},
 		{"/goal/close", "application/x-www-form-urlencoded", "goal=other&reason=withdrawn"},
 	} {

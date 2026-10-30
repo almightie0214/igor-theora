@@ -16,7 +16,7 @@ func caseConsoleMixedClosed(t *testing.T) {
 	addSeqGoal(t, s, `{"id":"g","title":"Goal","spec":"spec","tasks":[{"id":"active","title":"Active","spec":"spec","touches":["a.txt"]},{"id":"closed","title":"Closed","spec":"spec","touches":["c.txt"]}]}`)
 	_, err := s.CloseGoal(t.Context(), "g", "retired", "human")
 	designOK(t, err)
-	designOK(t, s.Retry(t.Context(), graph.TaskRef{GoalID: "g", ID: "active"}, "human"))
+	designOK(t, s.Reopen(t.Context(), graph.TaskRef{GoalID: "g", ID: "active"}, "human"))
 	d, err := consoleSnapshot(t.Context(), s, dir)
 	designOK(t, err)
 	if len(d.Tasks) != 3 || len(d.Inbox) != 0 {

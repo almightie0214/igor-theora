@@ -273,15 +273,27 @@ func (s *Store) ApplyTransition(ctx context.Context, ref graph.TaskRef, tr graph
 	return nil
 }
 
-func applyTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition, now time.Time) error {
+func applyTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition, now time.Time, by ...string) error {
 	if err := checkTransition(ctx, tx, task, tr); err != nil {
 		return err
 	}
-	return writeTaskTransition(ctx, tx, task, tr, now)
+	return writeTaskTransition(ctx, tx, task, tr, now, by...)
 }
 
 // Source-bound events are validated by their transaction owner before this write.
-func writeTaskTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition, now time.Time) error {
+func writeTaskTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition, now time.Time, by ...string) error {
+	if task.Status == graph.Blocked && strings.HasPrefix(task.BlockedReason, "closed: ") && (tr.To == graph.ReadyStatus || tr.To == graph.Pending) {
+		if err := clearReopenedSelection(ctx, tx, task); err != nil {
+			return err
+		}
+		actor := "engine"
+		if len(by) > 0 {
+			actor = by[0]
+		}
+		if err := appendAction(ctx, tx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, map[string]any{"by": actor, "action": "reopen"}, now); err != nil {
+			return err
+		}
+	}
 	result, err := tx.ExecContext(ctx, `UPDATE tasks SET status=?,attempt=?,pause_reason=?,blocked_reason=NULLIF(?,''),merged_commit=NULLIF(?,''),updated_at=? WHERE goal_id=? AND id=?`, tr.To, tr.Attempt, tr.PauseReason, tr.Reason, tr.MergedCommit, timestamp(now), task.GoalID, task.ID)
 	if err := affected(result, err, "apply transition"); err != nil {
 		return err
@@ -328,6 +340,7 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 		{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: tr.MergedCommit},
 		{Kind: graph.ReviewPassed, Commit: tr.MergedCommit},
 		{Kind: graph.Reset}, {Kind: graph.Retry, AllDependenciesDone: !missing},
+		{Kind: graph.Reopen, AllDependenciesDone: !missing},
 		{Kind: graph.AnswerWaitExpired},
 		{Kind: graph.Close, Reason: strings.TrimPrefix(tr.Reason, "closed: ")},
 	}
@@ -352,7 +365,7 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 // Ordinary reset/retry must not discard a source owned by the failure-choice path.
 func checkAttemptTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition) error {
 	reset := task.Status == graph.Running && tr.To == graph.ReadyStatus
-	retry := task.Status == graph.Blocked && tr.Attempt == 0 && (tr.To == graph.ReadyStatus || tr.To == graph.Pending)
+	retry := task.Status == graph.Blocked && !strings.HasPrefix(task.BlockedReason, "closed: ") && tr.Attempt == 0 && (tr.To == graph.ReadyStatus || tr.To == graph.Pending)
 	consuming := task.Status == graph.Running && graph.ConsumesAttempt(tr.Failure, strings.HasPrefix(tr.Reason, "budget_exhausted: "))
 	if !reset && !retry && !consuming {
 		return nil

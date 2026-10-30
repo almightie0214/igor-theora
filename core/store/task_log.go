@@ -80,7 +80,7 @@ const latestTaskLogQuery = `WITH task_runs AS (
  WHERE r.id<l.id AND (
   (r.stage NOT IN ('maestro','release','brief','curate','land') AND r.attempt!=l.attempt)
   OR EXISTS (SELECT 1 FROM events e WHERE e.run_id=r.id AND e.kind='note'
-   AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.operator_action.action') END='retry')
+   AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.operator_action.action') END IN ('retry','reopen'))
  )
 )
 SELECT r.id,r.goal_id,r.task_id,r.attempt,r.round,r.stage,r.status,COALESCE(r.worktree,''),

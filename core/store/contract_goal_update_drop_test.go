@@ -62,7 +62,7 @@ func checkGoalUpdateDropsPrerequisite(t *testing.T) {
 				t.Fatalf("dropped edge remains: %+v %v", edges, err)
 			}
 			if row.blocked {
-				if err := s.Retry(ctx, ref, "human"); err != nil {
+				if err := s.Reopen(ctx, ref, "human"); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -21,14 +21,14 @@ func caseUIPostRejectsInvalidForms(t *testing.T) {
 	seedTask(t, s)
 	handler := uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t))
 	for _, tc := range []struct{ media, body string }{
-		{"", "task=g/t"}, {"application/json", `{"task":"g/t"}`},
-		{"text/plain", "task=g/t"}, {"multipart/form-data", "task=g/t"},
-		{"application/x-www-form-urlencoded", "task=%ZZ"},
-		{"application/x-www-form-urlencoded", "task=g/t&task=g/t"},
-		{"application/x-www-form-urlencoded", "extra=bad&task=g/t"},
+		{"", "task=g/t&text=note"}, {"application/json", `{"task":"g/t","text":"note"}`},
+		{"text/plain", "task=g/t&text=note"}, {"multipart/form-data", "task=g/t&text=note"},
+		{"application/x-www-form-urlencoded", "task=%ZZ&text=note"},
+		{"application/x-www-form-urlencoded", "task=g/t&task=g/t&text=note"},
+		{"application/x-www-form-urlencoded", "extra=bad&task=g/t&text=note"},
 		{"application/x-www-form-urlencoded", ""},
 	} {
-		req := httptest.NewRequest("POST", "http://127.0.0.1:7470/task/retry?task=g/t", strings.NewReader(tc.body))
+		req := httptest.NewRequest("POST", "http://127.0.0.1:7470/task/tell?task=g/t", strings.NewReader(tc.body))
 		req.Header.Set("Content-Type", tc.media)
 		resp := httptest.NewRecorder()
 		handler.ServeHTTP(resp, req)
@@ -139,7 +139,7 @@ func caseUIWriteNeedsPost(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
 	handler := uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t))
-	for _, path := range []string{"/task/tell", "/task/retry", "/goal/close", "/goal/revert"} {
+	for _, path := range []string{"/task/tell", "/goal/close", "/goal/revert"} {
 		req := httptest.NewRequest("GET", "http://127.0.0.1:7470"+path, nil)
 		resp := httptest.NewRecorder()
 		handler.ServeHTTP(resp, req)
