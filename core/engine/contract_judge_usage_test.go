@@ -360,6 +360,117 @@ func checkJudgeOutputUsage(t *testing.T, f *fixture, wantErr error) {
 	}
 }
 
+type spendingChoice struct {
+	*judgeChoice
+	posted store.JudgeSpend
+	spend  *store.JudgeSpend
+	err    error
+	after  func()
+}
+
+func (j *spendingChoice) Snapshot() (Judge, *config.Judge) {
+	copy := *j
+	judge, settings := j.judgeChoice.Snapshot()
+	copy.judgeChoice = judge.(*judgeChoice)
+	copy.spend = nil
+	return &copy, settings
+}
+
+func (j *spendingChoice) JudgeSpend() *store.JudgeSpend { return j.spend }
+
+func (j *spendingChoice) Nouls(ctx context.Context, state string, qs []codex.JudgeQuestion) (map[string]float64, codex.JudgeUsage, error) {
+	if errors.Is(j.err, ErrJudgeOff) {
+		return nil, codex.JudgeUsage{}, j.err
+	}
+	answers, usage, err := j.Judge.Nouls(ctx, state, qs)
+	j.spend = &j.posted
+	j.after()
+	return answers, usage, errors.Join(err, j.err)
+}
+
+func caseJudgeSpendAudit(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"success", "transmission_error", "central_write_error", "cancelled", "central_unauthorized", "admission_off"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			ctx, cancel := context.WithCancel(f.ctx)
+			defer cancel()
+			var wantErr error
+			switch mode {
+			case "transmission_error":
+				wantErr = errors.New("judge transport failed")
+			case "central_write_error":
+				wantErr = errors.New("central spend write failed")
+			case "cancelled":
+				wantErr = context.Canceled
+			case "central_unauthorized":
+				wantErr = errors.Join(errors.New("central spend write failed"), &judgeKeyError{error: &codex.JudgeStatusError{Status: http.StatusUnauthorized}, key: "current"})
+			case "admission_off":
+				wantErr = fmt.Errorf("PC admission unavailable: %w", ErrJudgeOff)
+			}
+			f.write(".theora/data/run.state", "{}")
+			j := &testJudge{}
+			choice := &spendingChoice{judgeChoice: &judgeChoice{Judge: j, settings: config.Judge{Provider: "typesafe", Model: "jev-test", MonthlyUSDCap: .001}, revision: "current"},
+				posted: store.JudgeSpend{Key: "call-" + mode, At: f.clock.Now().Add(12345 * time.Nanosecond), EstimatedUSD: .003}, err: wantErr}
+			choice.after = func() {
+				f.clock.advance(31 * 24 * time.Hour)
+				if mode == "cancelled" {
+					cancel()
+				}
+			}
+			if err := f.db.AddJudgeUsage(f.ctx, store.JudgeUsage{At: f.clock.Now(), Purpose: "memory", Model: "typesafe:jev-test", Requests: 1, InputTokens: 1000000000}); err != nil {
+				t.Fatal(err)
+			}
+			f.deps.Judge = choice
+			f.e = New(f.deps)
+			err := f.e.judgeCall(ctx, "memory", "g1", "t1", 0, func(ctx context.Context, judge Judge, _ *config.Judge) (codex.JudgeUsage, error) {
+				_, usage, err := judge.Nouls(ctx, "request", []codex.JudgeQuestion{{ID: "answer"}})
+				return usage, err
+			})
+			if !errors.Is(err, wantErr) {
+				t.Fatalf("result=%v want %v", err, wantErr)
+			}
+			checkJudgeSpendAudit(t, f, choice, j, mode, wantErr)
+		})
+	}
+}
+
+func checkJudgeSpendAudit(t *testing.T, f *fixture, choice *spendingChoice, j *testJudge, mode string, wantErr error) {
+	audit, err := store.ReadJudgeAudit(f.ctx, filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if choice.spend != nil {
+		t.Fatal("cost data leaked out of the request snapshot")
+	}
+	if mode == "admission_off" {
+		if len(audit) != 1 || j.calls != 0 {
+			t.Fatalf("admission skip sent or recorded usage: calls=%d audit=%+v", j.calls, audit)
+		}
+		return
+	}
+	if len(audit) != 2 || j.calls != 1 {
+		t.Fatalf("PC boundary blocked by project cap or audit missing: calls=%d audit=%+v", j.calls, audit)
+	}
+	row := audit[1]
+	if row.Spend == nil || row.Spend.Key != choice.posted.Key || !row.Spend.At.Equal(choice.posted.At) || row.Spend.EstimatedUSD != choice.posted.EstimatedUSD {
+		t.Fatalf("snapshot cost metadata lost: %+v want %+v", row.Spend, choice.posted)
+	}
+	text := ""
+	if wantErr != nil {
+		text = wantErr.Error()
+	}
+	want := store.JudgeUsage{At: f.clock.Now(), Purpose: "memory", GoalID: "g1", TaskID: "t1", Model: "typesafe:jev-test", Requests: 1, InputTokens: 99, Error: text}
+	row.Spend = nil
+	if row.JudgeUsage != want {
+		t.Fatalf("usage record lost call context: %+v want %+v", row.JudgeUsage, want)
+	}
+	if (readState(t, f).JudgeUnauthorized != nil) != (mode == "central_unauthorized") {
+		t.Fatal("combined error lost 401 state")
+	}
+}
+
 func caseJudgeMonthlyCap(t *testing.T) {
 	t.Parallel()
 	f, j := relevantFixture(t)

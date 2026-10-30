@@ -118,6 +118,7 @@ func Default(projectPath, roleContracts string) Config {
 	return Config{
 		Project: Project{Path: projectPath, Branch: "main", RoleContracts: roleContracts, HarnessContract: DefaultHarness()},
 		Models:  Models{Shown: []string{}},
+		Judge:   &Judge{Provider: "typesafe", Model: "jev-preview", MonthlyUSDCap: DefaultJudgeMonthlyUSDCap},
 		Retro:   Retro{Every: "1d", At: "09:00"},
 		Cache:   Cache{ChatMinutes: 10},
 		Limits: Limits{
@@ -284,6 +285,11 @@ func parseKnown(path string, data []byte, unknown []string) (Config, error) {
 	}
 	root := filepath.Dir(filepath.Dir(filepath.Dir(abs)))
 	cfg := Default(root, DefaultRoles(root))
+	for key := range fields {
+		if strings.EqualFold(key, "judge") {
+			cfg.Judge = &Judge{MonthlyUSDCap: DefaultJudgeMonthlyUSDCap}
+		}
+	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&cfg); err != nil {

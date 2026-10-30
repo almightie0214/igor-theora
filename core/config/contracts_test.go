@@ -27,6 +27,7 @@ func TestConfigParsing(t *testing.T) {
 		{"ParseGate", checkParseGate},
 		{"UnknownKeys", checkConfigUnknownKeys},
 		{"JudgeSettings", checkJudgeConfig},
+		{"JudgeMonthlyCap", checkJudgeMonthlyCap},
 		{"SaveJudge", checkJudgeSave},
 		{"SaveJudgeChanged", checkJudgeSaveChanged},
 		{"SaveJudgeKeyCase", checkJudgeKeyCase},
@@ -90,7 +91,7 @@ func checkJudgeConfig(t *testing.T) {
 }
 
 func checkJudgeSave(t *testing.T) {
-	for _, initial := range []string{`{}`, `{"judge":{"provider":"typesafe","model":"jev-preview","usd_per_million_input":0.12300,"monthly_usd_cap":4.50},"cache":{"chat_minutes":12}}`} {
+	for _, initial := range []string{`{}`, `{"judge":{"provider":"typesafe","model":"jev-preview","monthly_usd_cap":0}}`, `{"judge":{"provider":"typesafe","model":"jev-preview","usd_per_million_input":0.12300,"monthly_usd_cap":4.50},"cache":{"chat_minutes":12}}`} {
 		path := filepath.Join(t.TempDir(), "theora.json")
 		writeSettingsFile(t, path, initial)
 		revision := rolesRevision([]byte(initial))

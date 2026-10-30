@@ -62,12 +62,16 @@ func projectRegistryFile() (string, error) {
 
 // An entry without a name is a format error: the name is the only way to select a project.
 func projectRegistryRead() (projectRegistry, error) {
-	language := lang.Current()
-	var registry projectRegistry
 	path, err := projectRegistryFile()
 	if err != nil {
-		return registry, err
+		return projectRegistry{}, err
 	}
+	return projectRegistryReadFile(path)
+}
+
+func projectRegistryReadFile(path string) (projectRegistry, error) {
+	language := lang.Current()
+	var registry projectRegistry
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return registry, nil

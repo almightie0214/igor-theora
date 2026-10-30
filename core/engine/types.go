@@ -68,6 +68,12 @@ func (CommandGate) Run(ctx context.Context, dir string, commands [][]string, opt
 	return gate.Run(ctx, dir, commands, opts)
 }
 
+type SourceLines struct {
+	CoreLines      int
+	CmdTheoraLines int
+	PackageLines   map[string]int
+}
+
 // Lines is the smallest member of the set.
 type Duplicate struct {
 	Lines     int

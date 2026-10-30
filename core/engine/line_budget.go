@@ -8,15 +8,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-type LineBudget struct {
-	CoreLines        int            `json:"core_lines"`
-	CorePackageLines int            `json:"core_package_lines"`
-	CmdTheoraLines   int            `json:"cmd_theora_lines"`
-	CorePackages     int            `json:"core_packages"`
-	SQLiteTables     int            `json:"sqlite_tables"`
-	PackageLines     map[string]int `json:"-"`
-}
-
 type lineStop struct {
 	Stage  string         `json:"stage"`
 	Commit string         `json:"commit"`

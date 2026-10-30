@@ -19,7 +19,7 @@ func attachLineBudget(ctx context.Context, deps *engine.Deps) error {
 	}
 	for _, file := range files {
 		if file == "docs/core/REVIEW-PROTOCOL.md" {
-			deps.MeasureLines, deps.ReadLineBudget = measureLines, readLineBudget
+			deps.MeasureLines = measureLines
 			deps.TheoraRules = true
 			break
 		}
@@ -27,15 +27,9 @@ func attachLineBudget(ctx context.Context, deps *engine.Deps) error {
 	return nil
 }
 
-func engineLineBudget(b policy.Budget) engine.LineBudget {
-	return engine.LineBudget{CoreLines: b.CoreLines, CorePackageLines: b.CorePackageLines, CmdTheoraLines: b.CmdTheoraLines, CorePackages: b.CorePackages, SQLiteTables: b.SQLiteTables}
-}
-
-func measureLines(root string) (engine.LineBudget, error) {
-	count, err := policy.MeasureBudget(root)
-	value := engineLineBudget(count.Budget)
-	value.PackageLines = count.PackageLines
-	return value, err
+func measureLines(root string) (engine.SourceLines, error) {
+	count, err := policy.MeasureSource(root)
+	return engine.SourceLines{CoreLines: count.CoreLines, CmdTheoraLines: count.CmdTheoraLines, PackageLines: count.PackageLines}, err
 }
 
 func measureDuplicates(root string) ([]engine.Duplicate, error) {
@@ -45,9 +39,4 @@ func measureDuplicates(root string) ([]engine.Duplicate, error) {
 		out[i] = engine.Duplicate{Lines: group.Lines, Functions: group.Functions}
 	}
 	return out, err
-}
-
-func readLineBudget(data []byte) (engine.LineBudget, error) {
-	budget, err := policy.ParseBudget(data)
-	return engineLineBudget(budget), err
 }
