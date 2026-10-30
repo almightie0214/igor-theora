@@ -67,7 +67,7 @@ func checkNoticeReadyInbox(t *testing.T) {
 	_, s := projectStore(t)
 	consoleReadyDesign(t, s)
 	data := consoleData{}
-	designOK(t, consoleActionInbox(t.Context(), s, &data, nil, nil))
+	designOK(t, consoleActionInbox(t.Context(), s, &data, nil))
 	if len(data.Inbox) != 1 || data.Inbox[0]["kind"] != "design_ready" {
 		t.Fatal(data.Inbox)
 	}

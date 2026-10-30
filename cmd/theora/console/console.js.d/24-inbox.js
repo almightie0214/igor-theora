@@ -1,9 +1,8 @@
 Object.assign(state,{inboxHidden:new Set(),setupRoles:undefined,setupHosting:[],setupFromStartup:false});
 const inboxTitle=n=>{
- const text=String(n.title||''),prefix={decision:'🧭 ',engine_stopped:'🛑 '}[n.kind];
+ const text=String(n.title||''),prefix={engine_stopped:'🛑 '}[n.kind];
  const title=text?V.chatTitle({title:prefix&&text.startsWith(prefix)?text.slice(prefix.length):text}):'';
- if(n.kind==='maestro'&&title==='Maestro')return V.roleName('maestro');
- return n.kind==='decision'?title.replace(/^(Maestro|Designer|Implementer|Reviewer|Briefer|Curator|Retro)( 결정| 판단)/i,(_,name,suffix)=>suffix===' 결정'?t('{0} 결정',V.roleName(name.toLowerCase())):t('{0} 판단',V.roleName(name.toLowerCase()))):title;
+ return title;
 };
 const inboxKey=(project,key)=>JSON.stringify([project,key]);
 const inboxButtonKey=button=>button?inboxKey(button.dataset.source,button.dataset.key):null;
@@ -30,19 +29,19 @@ function paintInbox() {
  for(const key of state.inboxHidden)if(!present.has(key))state.inboxHidden.delete(key);
  const shown=all.filter(n=>!state.inboxHidden.has(inboxKey(n.project,n.key)));
  const focus=$('inbox').contains(document.activeElement)?inboxButtonKey(document.activeElement?.closest('[data-action="inbox-dismiss"]')):null;
- const kinds={model_cycle:t('모델 첫 순환'),human_question:t("질문"),needs_input:t("질문"),blocked:V.statusName('blocked'),maestro:t('{0} 결정',V.roleName('maestro')),decision:t('{0} 결정',V.roleName('maestro')),retro:t("자가개선"),landing_check:t("착륙 확인"),design_ready:t("설계 등록"),engine_stopped:t("엔진 정지"),restart_failing:t('엔진 재시작 중'),restart_steady:t('엔진 실행 중'),release:'release',auth_paused:t("계정"),push_failed:t("전송 실패")};
+ const kinds={model_cycle:t('모델 첫 순환'),human_question:t("질문"),needs_input:t("질문"),blocked:V.statusName('blocked'),retro:t("자가개선"),landing_check:t("착륙 확인"),design_ready:t("설계 등록"),engine_stopped:t("엔진 정지"),restart_failing:t('엔진 재시작 중'),restart_steady:t('엔진 실행 중'),release:'release',auth_paused:t("계정"),push_failed:t("전송 실패")};
  const setup=setupInbox(),count=shown.length+(setup?1:0);
  $('inbox-count').textContent=count;$('inbox-count').hidden=count===0;
  const items=shown.map(n=>{
   const task=n.task?sourceViews.get(n.project)?.tasks?.find(t=>t.goal===n.goal && t.id===n.task):null;
   const source=`data-source="${V.esc(n.project)}"`,project=`<span data-user>${V.esc(n.project_name)}</span>`;
   const linked=n.kind==='human_question'&&n.chat;
-  const title=n.task&&!['handover','landing_check'].includes(n.kind)&&!linked?V.esc(V.taskLabel(task||{...n,id:n.task,title:n.task_title||inboxTitle(n)})):V.esc(inboxTitle(n));
+  const title=n.task&&n.kind!=='landing_check'&&!linked?V.esc(V.taskLabel(task||{...n,id:n.task,title:n.task_title||inboxTitle(n)})):V.esc(inboxTitle(n));
   const message=String(n.text||''),body=linked?'':V.esc(n.kind==='human_question'?[message,n.instruction,n.reason].filter(Boolean).join('\n'):n.kind==='landing_check'?message:message.split('\n').slice(0,2).join('\n'));
-  const line=`<div class="inbox-line">${project}<span class="inbox-kind">${n.kind==='handover'?V.esc(t('{0} 분석',n.assistant_name)):n.kind==='decision'?V.esc(inboxTitle(n)):kinds[n.kind]||V.esc(n.kind)}</span><strong ${linked?'':'data-user'} class="inbox-title">${title}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>`;
+  const line=`<div class="inbox-line">${project}<span class="inbox-kind">${kinds[n.kind]||V.esc(n.kind)}</span><strong ${linked?'':'data-user'} class="inbox-title">${title}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>`;
   const text=line+(body?`<span ${n.kind==='model_cycle'?'':'data-user'} class="inbox-body">${body}</span>`:'');
   if (n.kind==='design_ready') return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}" ${source}>${text}</button>`+V.actionButton(t("등록"),'design-register',`data-chat="${n.chat}" data-goal="${V.esc(n.goal)}" data-revision="${n.revision}" ${source}`);
-  if (n.kind==='handover'||linked) return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}" ${source}>${text}</button>`;
+  if (linked) return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}" ${source}>${text}</button>`;
   if (n.kind==='retro') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}" ${source}>${text}</button>`;
   if (n.kind==='model_cycle') return `<button class="inbox-item" data-action="cycle-open" data-task="${V.esc(n.goal+'/'+n.task)}" data-run="${n.run}" ${source}>${text}</button>`;
   if (n.task) return `<button class="inbox-item" data-task="${V.esc(n.goal+'/'+n.task)}" ${source}>${text}</button>`;

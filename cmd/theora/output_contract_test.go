@@ -5,9 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -235,28 +235,6 @@ func checkStatusAllDone(t *testing.T, s *store.Store) {
 	}
 }
 
-func checkStatusHandover(t *testing.T, s *store.Store, want bool, reason string) {
-	ctx := context.Background()
-	task, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	handed, err := engine.TaskHandedOver(ctx, s, task)
-	if err != nil || handed != want {
-		t.Fatalf("handover=%v want=%v err=%v", handed, want, err)
-	}
-	for _, all := range []bool{false, true} {
-		var out bytes.Buffer
-		if err := statusOutputAll(ctx, s, nil, all, &out); err != nil {
-			t.Fatal(err)
-		}
-		count := strings.Count(out.String(), "g/t  escalate: "+reason+"\n")
-		if count != 0 && !want || count != 1 && want {
-			t.Fatalf("all=%v want handover=%v output=%s", all, want, &out)
-		}
-	}
-}
-
 func checkStatusFinishedSelection(t *testing.T, dir string) {
 	code, text, stderr := invoke(t, dir, "status", "finished")
 	if code != 0 || stderr != "" || !strings.Contains(text, "finished/t") || strings.Contains(text, "숨긴 Goal:") {
@@ -297,59 +275,34 @@ func checkStatusGoalView(t *testing.T, dir string, all bool) {
 	}
 }
 
-func statusMaestroDestinations(t *testing.T) {
-	testHome(t)
-	for _, to := range []string{"designer", "human", ""} {
-		t.Run("to="+to, func(t *testing.T) {
-			dir, s := projectStore(t)
-			ref := seedTask(t, s)
-			consoleNeedsInput(t, s, dir, ref, "Which?", 1)
-			result := `{"action":"escalate","reason":"Choose"}`
-			if to != "" {
-				result = `{"action":"escalate","reason":"Choose","to":"` + to + `"}`
-			}
-			finishConsoleMaestro(t, s, ref.ID, result)
-			checkStatusHandover(t, s, to != "designer", "Choose")
-		})
-	}
-}
-
-func caseHistoricalMaestro(t *testing.T) {
+func caseStatusObservations(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
-	ref := seedTask(t, s)
-	consoleNeedsInput(t, s, dir, ref, "Which?", 1)
-	for _, result := range []string{`{"action":"reply","text":"설계대로 경로 추가\n근거 §2"}`, `{"action":"escalate","to":"human","reason":"환경 선택"}`} {
-		origin := noticeDesignerEscalate(t, s)
-		id := startNoticeConsult(t, s, origin)
-		if err := s.FinishRun(t.Context(), id, "succeeded", "", result, store.Usage{}, time.Now()); err != nil {
-			t.Fatal(err)
+	seedTask(t, s)
+	root, err := engineRoot()
+	designOK(t, err)
+	homeState := filepath.Join(root, ".theora", "data", "run.state")
+	localState := filepath.Join(dir, ".theora", "data", "run.state")
+	writeTestFile(t, homeState, `{"auth_paused":{"provider":"codex"},"setup_needed":["reviewer"],"judge_unauthorized":true,"binary_revision":"","parent":{},"rebuild":{},"writer_pid":0,"empty":[],"absent":null}`)
+	writeTestFile(t, localState, `{"push_failed":{"error":"publish failed"}}`)
+	for _, args := range [][]string{nil, {"--all"}, {"g"}} {
+		code, text, stderr := invoke(t, dir, append([]string{"status"}, args...)...)
+		want := "auth_paused: {\"provider\":\"codex\"}\njudge_unauthorized: true\npush_failed: {\"error\":\"publish failed\"}\nsetup_needed: [\"reviewer\"]\nNO"
+		if code != 0 || stderr != "" || !strings.Contains(text, want) || !strings.Contains(text, "g/t") {
+			t.Fatal(code, text, stderr)
 		}
-		if rows := consoleInboxOf(t, s, dir); len(rows) != 0 {
-			t.Fatalf("historical inbox: %+v", rows)
-		}
-		checkStatusHistory(t, s)
-		events, err := s.Events(t.Context(), id)
-		runs, runErr := s.Runs(t.Context(), ref, nil)
-		if err != nil || runErr != nil || len(events) != 1 || runs[len(runs)-1].Result != result {
-			t.Fatalf("history: %+v %+v %v %v", events, runs, err, runErr)
+		lines := strings.Split(text, "\n")
+		if len(lines) < 3 || !strings.HasPrefix(lines[1], "엔진:") || !strings.HasPrefix(lines[2], "auth_paused:") {
+			t.Fatal("observations must directly follow engine state", text)
 		}
 	}
-	finishConsoleMaestro(t, s, ref.ID, `{"action":"escalate","to":"human","reason":"Current human choice"}`)
-	checkStatusHandover(t, s, true, "Current human choice")
-	if rows := consoleInboxOf(t, s, dir); len(rows) != 2 {
-		t.Fatalf("current inbox: %+v", rows)
-	}
-}
-
-func checkStatusHistory(t *testing.T, s *store.Store) {
-	for _, all := range []bool{false, true} {
-		var out bytes.Buffer
-		if err := statusOutputAll(t.Context(), s, nil, all, &out); err != nil {
-			t.Fatal(err)
+	for _, path := range []string{homeState, localState} {
+		original := readFileString(t, path)
+		writeTestFile(t, path, "{")
+		code, _, stderr := invoke(t, dir, "status")
+		if code != 1 || !strings.Contains(stderr, "unexpected end of JSON input") {
+			t.Fatal(code, stderr)
 		}
-		if strings.Contains(out.String(), "consult:") || strings.Contains(out.String(), "환경 선택") || strings.Contains(out.String(), "설계대로 경로 추가") {
-			t.Fatal(out.String())
-		}
+		writeTestFile(t, path, original)
 	}
 }

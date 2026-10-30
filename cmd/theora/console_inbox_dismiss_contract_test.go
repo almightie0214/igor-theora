@@ -117,8 +117,9 @@ func checkConsoleDismissFile(t *testing.T, dir string, want []string) {
 
 func consoleDismissBatch(t *testing.T) {
 	testHome(t)
-	dir, s, _, h, _ := newConsoleDismiss(t)
-	finishConsoleMaestro(t, s, "t", `{"action":"escalate","reason":"Human choice"}`)
+	dir, s, ref, h, _ := newConsoleDismiss(t)
+	consoleQuestionLink(t, s, ref, consoleHumanQuestion(t, s, ref))
+	compareSQL(t, compareDB(t, dir), `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
 	rows := consoleInboxOf(t, s, dir)
 	if len(rows) != 2 {
 		t.Fatal(rows)
@@ -238,8 +239,6 @@ func consoleDismissNewStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	consoleNeedsInput(t, s, dir, ref, "Which?", 2)
-	finishConsoleMaestro(t, s, "t", `{"action":"escalate","to":"human","reason":"Human choice"}`)
-	finishConsoleMaestro(t, s, "t", `{"action":"reply","text":"Waiting for human"}`)
 	rows := consoleInboxOf(t, s, dir)
 	if len(rows) != 1 || rows[0]["key"] == key || rows[0]["text"] != row["text"] {
 		t.Fatalf("new stop: %+v, old: %+v", rows, row)
@@ -330,8 +329,6 @@ func newConsoleDismiss(t *testing.T) (string, *store.Store, graph.TaskRef, http.
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	consoleNeedsInput(t, s, dir, ref, "Which?", 1)
-	finishConsoleMaestro(t, s, "t", `{"action":"escalate","to":"human","reason":"Human choice"}`)
-	finishConsoleMaestro(t, s, "t", `{"action":"reply","text":"Waiting for human"}`)
 	rows := consoleInboxOf(t, s, dir)
 	if len(rows) != 1 || len(rows[0]["key"].(string)) != 16 {
 		t.Fatalf("inbox: %+v", rows)

@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -202,59 +202,52 @@ func caseInboxHistoricalHandover(t *testing.T) {
 	testHome(t)
 	for _, result := range []string{"answer", "notice", "error"} {
 		t.Run(result, func(t *testing.T) {
-			testHome(t)
 			dir, s := projectStore(t)
 			ctx, at := t.Context(), time.Now()
-			ref, _ := telegramAsked(t, s, dir)
-			run := telegramEscalate(t, s)
-			key := fmt.Sprintf("handover:%s/%s:%d", ref.GoalID, ref.ID, run)
-			chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "T-5 넘김 분석\n사람 선택"}, at)
+			ref := seedTask(t, s)
+			consoleNeedsInput(t, s, dir, ref, "Stored question", 1)
+			finishConsoleMaestro(t, s, ref.ID, `{"action":"escalate","to":"human","reason":"old choice"}`)
+			run, err := s.LastRun(ctx, ref, "maestro")
 			designOK(t, err)
-			// Existing analyses have a reserved request id that ordinary input cannot create.
+			designOK(t, s.AppendEvent(ctx, run.ID, "note", `{"maestro":"limit reached"}`, at))
+			events, err := s.Events(ctx, run.ID)
+			designOK(t, err)
+			key := fmt.Sprintf("handover:%s/%s:%d", ref.GoalID, ref.ID, run.ID)
+			chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "T-4 넘김 분석\n사람 선택"}, at)
+			designOK(t, err)
 			compareSQL(t, compareDB(t, dir), `UPDATE design_turns SET request_id=? WHERE id=?`, key, turn)
-			read := func() []consoleRow {
-				var found []consoleRow
-				for _, row := range consoleInboxOf(t, s, dir) {
-					if row["kind"] == "handover" {
-						found = append(found, row)
-					}
-				}
-				return found
-			}
-			if rows := read(); len(rows) != 0 {
-				t.Fatal("unfinished analysis in inbox", rows)
-			}
-			text := "원인\n답안"
 			switch result {
 			case "answer":
-				designOK(t, s.AnswerDesignTurn(ctx, turn, 0, text+"\n셋째 줄", store.DesignTurnMeta{}, at))
+				designOK(t, s.AnswerDesignTurn(ctx, turn, 0, "원인\n답안", store.DesignTurnMeta{}, at))
 			case "notice":
-				text = "분석 안내"
-				designOK(t, s.AnswerDesignTurn(ctx, turn, 0, "", store.DesignTurnMeta{Notice: text}, at))
+				designOK(t, s.AnswerDesignTurn(ctx, turn, 0, "", store.DesignTurnMeta{Notice: "분석 안내"}, at))
 			case "error":
-				text = "분석 오류"
-				designOK(t, s.FailDesignTurn(ctx, turn, 0, text, store.DesignTurnMeta{}))
+				designOK(t, s.FailDesignTurn(ctx, turn, 0, "분석 오류", store.DesignTurnMeta{}))
 			}
-			rows := read()
-			if len(rows) != 1 {
-				t.Fatal(rows)
+			_, before, err := s.DesignChat(ctx, chat)
+			designOK(t, err)
+			question := consoleHumanQuestion(t, s, ref)
+			compareSQL(t, compareDB(t, dir), `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
+			linked := consoleQuestionLink(t, s, ref, question)
+			rows := consoleInboxOf(t, s, dir)
+			if len(rows) != 2 || rows[0]["kind"] != "needs_input" || rows[1]["kind"] != "human_question" || rows[1]["question_seq"] != float64(question) || rows[1]["chat"] != float64(linked) {
+				t.Fatal("history obscured or duplicated the current question", rows)
 			}
-			for field, want := range (consoleRow{"chat": float64(chat), "key": key, "goal": "g", "task": "t", "title": "T-4 | task", "text": text, "assistant_name": "Theora"}) {
-				if rows[0][field] != want {
-					t.Fatal(field, rows[0][field], want)
-				}
+			_, after, err := s.DesignChat(ctx, chat)
+			designOK(t, err)
+			if !reflect.DeepEqual(before, after) || len(after) != 1 || !after[0].Complete() {
+				t.Fatal("history changed", before, after)
 			}
-			designOK(t, config.SaveAssistantSettings(settingsPath(), "코리스", "sandbox", nil, 0.8, nil))
-			if rows = read(); len(rows) != 1 || rows[0]["assistant_name"] != "코리스" {
-				t.Fatal("inbox display name did not follow settings", rows)
+			stored, err := s.LastRun(ctx, ref, "maestro")
+			designOK(t, err)
+			storedEvents, err := s.Events(ctx, run.ID)
+			designOK(t, err)
+			if !reflect.DeepEqual(run, stored) || !reflect.DeepEqual(events, storedEvents) {
+				t.Fatal("historical run or events changed", stored, storedEvents)
 			}
-			if result == "answer" {
-				designOK(t, s.DeleteDesignChat(ctx, chat))
-			} else {
-				designOK(t, s.Retry(ctx, ref, "human"))
-			}
-			if rows = read(); len(rows) != 0 {
-				t.Fatal("deleted or resolved analysis remains in inbox", rows)
+			text := consoleGet(t, s, dir, fmt.Sprintf("/api/design/%d", chat))
+			if !strings.Contains(text, "T-4 넘김 분석") {
+				t.Fatal("historical chat unreadable", text)
 			}
 		})
 	}
@@ -366,15 +359,6 @@ func consoleLandingRun(t *testing.T, s *store.Store, request int64, result strin
 func caseConsoleRetroStart(t *testing.T) {
 	testHome(t)
 	runConsoleBrowser(t, consoleReadRoot, "console_retro_start_test.mjs")
-}
-
-func caseConsoleInboxDropsResolvedMaestro(t *testing.T) {
-	testHome(t)
-	t.Run("escalate", consoleInboxEscalateResolves)
-	t.Run("screen names", consoleInboxScreenNames)
-	t.Run("answer", consoleInboxAnswerNoRow)
-	t.Run("done", consoleInboxDoneDropsBoth)
-	t.Run("human then designer", consoleInboxDesignerAfterHuman)
 }
 
 func caseInboxHistoricalCommand(t *testing.T) {
@@ -512,127 +496,17 @@ func consoleFailRun(t *testing.T, s *store.Store, task, stage string, round int,
 	return id
 }
 
-func consoleInboxAnswerNoRow(t *testing.T) {
-	testHome(t)
-	dir, s := projectStore(t)
-	ref := seedTask(t, s)
-	consoleNeedsInput(t, s, dir, ref, "Which?", 1)
-	if err := s.Retry(context.Background(), ref, "maestro"); err != nil {
-		t.Fatal(err)
-	}
-	finishConsoleMaestro(t, s, "t", `{"action":"answer","text":"설계대로 진행\n상세"}`)
-	if open := consoleInboxOf(t, s, dir); len(open) != 0 {
-		t.Fatalf("answer inbox: %+v", open)
-	}
-}
-
-func consoleInboxDoneDropsBoth(t *testing.T) {
-	testHome(t)
-	dir, s := projectStore(t)
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"esc","title":"esc","spec":"spec","touches":["esc.txt"]},{"id":"ans","title":"ans","spec":"spec","touches":["ans.txt"]}]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AddGoal(context.Background(), goal, tasks, edges); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{"esc", "ans"} {
-		ref := graph.TaskRef{GoalID: "g", ID: id}
-		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "abc"})
-	}
-	finishConsoleMaestro(t, s, "esc", `{"action":"escalate","reason":"stale"}`)
-	finishConsoleMaestro(t, s, "ans", `{"action":"answer","text":"stale"}`)
-	notices, err := s.MaestroNotices(context.Background(), "g")
-	if err != nil || len(notices) != 2 {
-		t.Fatal(notices, err)
-	}
-	if n := len(consoleInboxOf(t, s, dir)); n != 0 {
-		t.Fatalf("done inbox length %d", n)
-	}
-}
-
-func consoleInboxEscalateResolves(t *testing.T) {
-	testHome(t)
-	dir, s := projectStore(t)
-	ref := seedTask(t, s)
-	consoleNeedsInput(t, s, dir, ref, "Which branch?", 1)
-	finishConsoleMaestro(t, s, "t", `{"action":"escalate","to":"human","reason":"Human choice"}`)
-	chats, err := s.DesignChats(t.Context())
-	if err != nil || len(chats) != 0 {
-		t.Fatalf("expected handover without a chat: %+v, %v", chats, err)
-	}
-	handed := consoleInboxOf(t, s, dir)
-	if len(handed) != 2 || handed[0]["kind"] != "needs_input" || handed[0]["text"] != "Which branch?" || handed[1]["kind"] != "maestro" || handed[1]["text"] != "Human choice" || handed[1]["goal"] != ref.GoalID || handed[1]["task"] != ref.ID {
-		t.Fatalf("handed inbox: %+v", handed)
-	}
-	if err := s.Retry(context.Background(), ref, "human"); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(consoleInboxOf(t, s, dir)); n != 0 {
-		t.Fatalf("ready inbox length %d", n)
-	}
-	consoleNeedsInput(t, s, dir, ref, "Again?", 2)
-	finishConsoleMaestro(t, s, "t", `{"action":"escalate","to":"human","reason":"Human choice"}`)
-	finishConsoleMaestro(t, s, "t", `{"action":"reply","text":"Waiting for human"}`)
-	again := consoleInboxOf(t, s, dir)
-	if len(again) != 1 || again[0]["kind"] != "needs_input" {
-		t.Fatalf("reblock inbox: %+v", again)
-	}
-}
-
-func consoleInboxDesignerAfterHuman(t *testing.T) {
-	testHome(t)
-	for _, limit := range []bool{false, true} {
-		t.Run(fmt.Sprintf("limit=%t", limit), func(t *testing.T) {
-			dir, s := projectStore(t)
-			ref := seedTask(t, s)
-			blocking := consoleNeedsInput(t, s, dir, ref, "Which?", 1)
-			telegramEscalate(t, s)
-			noticeDesignerEscalate(t, s)
-			if limit {
-				if err := s.AppendEvent(t.Context(), blocking, "note", `{"maestro":"limit reached"}`, time.Now()); err != nil {
-					t.Fatal(err)
-				}
-			}
-			inbox := consoleInboxOf(t, s, dir)
-			want := 1
-			if limit {
-				want++
-			}
-			if len(inbox) != want || inbox[0]["kind"] != "needs_input" || inbox[0]["text"] != "Which?" {
-				t.Fatal(inbox)
-			}
-			if limit && (inbox[1]["kind"] != "maestro" || inbox[1]["text"] != lang.Text(lang.Current(), "한도 도달")) {
-				t.Fatal(inbox)
-			}
-		})
-	}
-}
-
 func consoleInboxScreenNames(t *testing.T) {
 	testHome(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	dir, s := projectStore(t)
-	ref := seedTask(t, s)
-	id := consoleNeedsInput(t, s, dir, ref, "Which?", 1)
-	designOK(t, s.AppendEvent(t.Context(), id, "note", `{"maestro":"limit reached"}`, time.Now()))
-	for _, tc := range []struct{ code, title, limit string }{
-		{"ko", "조율자", "한도 도달"},
-		{"en", "Maestro", "Limit reached"},
+	for _, tc := range []struct{ code, title string }{
+		{"ko", "조율자"},
+		{"en", "Maestro"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			designOK(t, lang.Save(home, tc.code))
-			inbox := consoleInboxOf(t, s, dir)
-			if len(inbox) != 2 || inbox[1]["title"] != tc.title || inbox[1]["text"] != tc.limit {
-				t.Fatal(inbox)
-			}
-			joined := fmt.Sprint(inbox[1]["title"], inbox[1]["text"])
-			if strings.Contains(joined, "limit reached") || tc.code == "ko" && strings.Contains(joined, "Maestro") {
-				t.Fatal(inbox[1])
-			}
 			for _, reason := range []string{"maestro", "exit"} {
 				data := consoleData{Engine: consoleRow{"state": "stopped", "stopped_at": "2026-10-26T00:00:00Z", "stop_reason": reason, "last_exit": 1, "restarts": 0}}
 				consoleSystemInbox(&data)
