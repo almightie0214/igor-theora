@@ -21,16 +21,9 @@ func (s *Store) StartAttemptAdvice(ctx context.Context, ref graph.TaskRef, sourc
 	if err != nil {
 		return out, err
 	}
-	identity, err := attemptAdviceIdentity(ctx, tx, source)
+	identity, err := attemptAdviceAdmission(ctx, tx, source, generation)
 	if err != nil {
 		return out, err
-	}
-	var selected bool
-	if err := tx.QueryRowContext(ctx, `SELECT execution_selected=1 AND status='running' FROM tasks WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID).Scan(&selected); err != nil {
-		return out, err
-	}
-	if !selected || generation != identity.CommandGeneration {
-		return out, fmt.Errorf("failure admission generation changed")
 	}
 	var text string
 	if err := tx.QueryRowContext(ctx, `SELECT seq,at,payload FROM events WHERE run_id=? AND kind='note' AND json_type(payload,'$.attempt_advice') IS NOT NULL ORDER BY seq DESC LIMIT 1`, sourceID).Scan(&out.Seq, &text, &out.Payload); err != nil {

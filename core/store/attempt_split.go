@@ -56,7 +56,7 @@ func attemptSplitExecution(ctx context.Context, tx *sql.Tx, source Run, choice D
 		return task, 0, err
 	}
 	if task.Compare != "" {
-		return task, 0, fmt.Errorf("split requires its selected ordinary failed Task execution")
+		return task, 0, &graph.SpecError{Rule: "split_compare", Path: "$.split", Detail: "split requires an ordinary failed Task execution"}
 	}
 	_, err = lockExecutionRequest(ctx, tx, generation)
 	return task, generation, err
@@ -99,7 +99,7 @@ func attemptSplitPatch(task graph.Task, choice Decision) ([]byte, error) {
 		} `json:"split"`
 	}
 	if err := json.Unmarshal([]byte(choice.Choice), &value); err != nil {
-		return nil, err
+		return nil, &graph.SpecError{Rule: "split_content", Path: "$.split", Detail: err.Error()}
 	}
 	ids := make([]string, 0, len(value.Split.Tasks))
 	for _, raw := range value.Split.Tasks {
@@ -107,15 +107,15 @@ func attemptSplitPatch(task graph.Task, choice Decision) ([]byte, error) {
 			ID string `json:"id"`
 		}
 		if err := json.Unmarshal(raw, &child); err != nil {
-			return nil, err
+			return nil, &graph.SpecError{Rule: "split_content", Path: "$.split.tasks", Detail: err.Error()}
 		}
 		if child.ID == "goal-review" {
-			return nil, fmt.Errorf("split cannot supply the automatic Goal review")
+			return nil, &graph.SpecError{Rule: "split_review", Path: "$.split.tasks", Detail: "split cannot supply the automatic Goal review"}
 		}
 		ids = append(ids, child.ID)
 	}
 	if len(ids) == 0 || strings.TrimSpace(value.Split.Integration) == "" {
-		return nil, fmt.Errorf("split requires prerequisites and integration obligation")
+		return nil, &graph.SpecError{Rule: "split_content", Path: "$.split", Detail: "split requires prerequisites and integration obligation"}
 	}
 	// Append rather than replace: the original outcome and completion conditions still bind.
 	data, err := json.Marshal(map[string]any{"id": task.GoalID, "add": value.Split.Tasks,

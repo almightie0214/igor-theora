@@ -12,7 +12,7 @@ import (
 
 func (e *Engine) closeAdvisorError(parent context.Context, id, request int64, result agent.Result, cause error) error {
 	kind := graph.InternalError
-	if parent.Err() != nil {
+	if choiceInterrupted(parent, cause) {
 		kind = graph.Interrupted
 	}
 	data, err := json.Marshal(map[string]any{"request_id": request, "error": cutRunes(cause.Error(), 2000)})
@@ -21,5 +21,5 @@ func (e *Engine) closeAdvisorError(parent context.Context, id, request int64, re
 	}
 	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 	defer cancel()
-	return e.deps.Store.FailAdvisor(ctx, id, kind, string(data), store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}, e.deps.Clock.Now())
+	return workerError(e.deps.Store.FailAdvisor(ctx, id, kind, string(data), store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}, e.deps.Clock.Now()))
 }

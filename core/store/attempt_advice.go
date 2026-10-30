@@ -168,6 +168,15 @@ func currentAttemptAdvice(ctx context.Context, tx *sql.Tx, run Run, payload stri
 		return err
 	}
 	if note.Advice != identity {
+		if note.Advice.CommandGeneration != identity.CommandGeneration {
+			var stopped bool
+			if err := tx.QueryRowContext(ctx, `SELECT execution_selected=0 AND status='running' AND attempt=? FROM tasks WHERE goal_id=? AND id=?`, run.Attempt, run.GoalID, run.TaskID).Scan(&stopped); err != nil {
+				return err
+			}
+			if stopped {
+				return ErrTaskInputStopped
+			}
+		}
 		return fmt.Errorf("failure source definition or execution generation changed")
 	}
 	return nil

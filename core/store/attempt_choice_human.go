@@ -76,16 +76,9 @@ func (s *Store) ContinueAttemptAdvice(ctx context.Context, ref graph.TaskRef, so
 	if !errors.Is(err, sql.ErrNoRows) {
 		return out, err
 	}
-	identity, err := attemptAdviceIdentity(ctx, tx, source)
+	identity, err := attemptAdviceAdmission(ctx, tx, source, generation)
 	if err != nil {
 		return out, err
-	}
-	var selected bool
-	if err := tx.QueryRowContext(ctx, `SELECT execution_selected=1 AND status='running' FROM tasks WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID).Scan(&selected); err != nil {
-		return out, err
-	}
-	if !selected || identity.CommandGeneration != generation {
-		return out, fmt.Errorf("failure answer admission changed")
 	}
 	if err = checkFailureSource(ctx, tx, sourceID, body); err != nil {
 		return out, err

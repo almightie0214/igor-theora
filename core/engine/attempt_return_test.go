@@ -43,6 +43,10 @@ func TestAttemptReturn(t *testing.T) {
 	t.Run("fresh conversation with inherited tree", checkAttemptReturnConversation)
 	t.Run("provider waits before retrying judgment", checkAttemptReturnProvider)
 	t.Run("cancel joins and retains record errors", checkAttemptReturnCancel)
+	t.Run("worker observes stop before collection", checkAttemptReturnStop)
+	t.Run("stop between read and admission write", checkAttemptReturnAdmissionStop)
+	t.Run("human publication error before cancellation", checkAttemptReturnWriteCancel)
+	t.Run("split rejects before judgment commits", checkAttemptReturnSplitCheck)
 }
 
 func checkAttemptReturn(t *testing.T, state, entry, verdict string, kind graph.Failure) {
@@ -223,7 +227,14 @@ func checkAttemptReturnStale(t *testing.T) {
 			designOK(t, err)
 			scopeSQL(t, f, "UPDATE tasks SET "+mutation+" WHERE goal_id='g1' AND id='t1'")
 			out := f.e.returnAttempt(f.ctx, &attemptState{task: a.task, choiceSource: source})
-			if out.err == nil || f.provider.requestCount() != 0 || f.task("t1").Attempt != 1 {
+			if mutation == "execution_selected=0" {
+				if out.err != nil || out.event.Failure != graph.Interrupted {
+					t.Fatal("deselection was not normal interruption", out)
+				}
+			} else if out.err == nil {
+				t.Fatal("stale authority was accepted", out)
+			}
+			if f.provider.requestCount() != 0 || f.task("t1").Attempt != 1 {
 				t.Fatal("stale choice ran", out)
 			}
 		})

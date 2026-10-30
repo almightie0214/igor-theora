@@ -17,6 +17,7 @@ func TestAttemptChoiceHuman(t *testing.T) {
 	t.Run("same failure human answers and implementation delivery", checkAttemptHumanFollowup)
 	t.Run("answer origin checked at both child boundaries", checkAttemptHumanOrigins)
 	t.Run("ordinary transitions cannot bypass choice", checkAttemptTransitionGuard)
+	t.Run("admission stop and real errors", checkAttemptAdviceAdmissionStops)
 }
 
 func storedFailureHuman(t *testing.T, s *Store, source int64, event Event) (int64, int64) {

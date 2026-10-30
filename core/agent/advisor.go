@@ -71,7 +71,7 @@ func validateAdviceRequest(request *AdviceRequest) error {
 	return nil
 }
 
-func (l *loop) advisorCall(call codex.Item) (bool, string, error) {
+func (l *loop) advisorCall(ctx context.Context, call codex.Item) (bool, string, error) {
 	if call.Name != "submit_advice" {
 		return false, "", nil
 	}
@@ -87,6 +87,15 @@ func (l *loop) advisorCall(call codex.Item) (bool, string, error) {
 		return false, "tool_error: submit_advice rejected: " + err.Error(), nil
 	}
 	value.CallID = call.CallID
+	if l.spec.CheckAdvice != nil {
+		notice, err := l.spec.CheckAdvice(ctx, value)
+		if err != nil {
+			return false, "", err
+		}
+		if notice != "" {
+			return false, "tool_error: submit_advice rejected: " + notice, nil
+		}
+	}
 	l.result.Kind, l.result.Advice = "submit_advice", &value
 	return true, "advice submitted", nil
 }

@@ -185,7 +185,7 @@ compaction 전 Items는 append-only이며, 전달 완료한 `look` 이미지 메
 
 ### 7.7 프롬프트와 packet
 
-실패 판단 packet은 원래 Goal/Task·선행·검사 계약과 종료 source의 실행 이력·결과·원문 사건 참조·gate/findings·salvage/소유 tree·구현 사슬과 마지막 송신 대상·결정·Task 입력 이력을 읽기 전용 자료로 제공한다. 자식은 부모 대화·Sink를 공유하지 않고 선택만 제출하며 결정 파일 완결 전에는 효과를 적용할 수 없다. failure 자식의 read_output은 고정한 source Task 실행에 속한 필요한 gate 원문 참조도 읽을 수 있으며, 다른 Task/attempt·자식 출력은 허용하지 않는다. 일반 결정/질문 자식의 자기 run 출력 격리는 유지한다.
+실패 판단 packet은 원래 Goal/Task·선행·검사 계약과 종료 source의 실행 이력·결과·원문 사건 참조·gate/findings·salvage/소유 tree·구현 사슬과 마지막 송신 대상·결정·Task 입력 이력을 읽기 전용 자료로 제공한다. 자식은 부모 대화·Sink를 공유하지 않고 선택만 제출하며 결정 파일 완결 전에는 효과를 적용할 수 없다. submit_advice의 기본 형식 검증 뒤 실패 split은 엔진의 제출 전 검증을 추가로 통과해야 한다. 보완 가능한 거부는 같은 자식의 tool 결과로 전달되어 대화를 잇고 성공 결과는 아직 확정하지 않는다. 저장·현재성 검사의 실제 오류는 모델 보완 안내로 감추지 않는다. failure 자식의 read_output은 고정한 source Task 실행에 속한 필요한 gate 원문 참조도 읽을 수 있으며, 다른 Task/attempt·자식 출력은 허용하지 않는다. 일반 결정/질문 자식의 자기 run 출력 격리는 유지한다.
 
 instructions는 run 시작의 사본으로 고정한다. 조립 순서는 하네스 → agent.md → 해당할 때 Theora 규칙 → tool 안내 → skill 목록 → `# Language` → implementer 또는 독립 코드 reviewer의 역할별 `# Lessons`다. reviewer 교훈은 Task 리뷰·Goal 리뷰에만 주고 설계 리뷰·cause에는 주지 않으며 implementer 교훈과 섞지 않는다. `prepareSpec`이 모든 run(이어가는 run 포함) 시작마다 `lang.Current()`를 한 번 읽고 `lang.Name`의 자기 이름과 사람에게 쓰는 글의 언어 지시를 `# Language`에 붙인다. 같은 run 중에는 고정하며 engine·Spec에 언어 필드를 두지 않는다. 언어 변경을 다음 run부터 공통 조립 경계에서 적용하고 이미 저장된 대화는 번역하지 않기 위해서다. 출처·대체·길이·skill 형식은 §12.1, 교훈 선택과 고정은 §12.7에서 정한다. 모든 대화는 designer 계약과 같은 tool 집합을 받으며 PC 경로는 §12.6, 턴 packet은 §20.4를 따른다.
 

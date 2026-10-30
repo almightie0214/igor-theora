@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/store"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -53,7 +54,10 @@ func (e *Engine) choiceAuthority(ctx context.Context, a *attemptState, event sto
 		if err != nil {
 			return err
 		}
-		if !state.Selected || state.Generation != a.choiceGeneration {
+		if !state.Selected {
+			return &agent.RunError{Failure: string(graph.Interrupted), Cause: store.ErrTaskInputStopped}
+		}
+		if state.Generation != a.choiceGeneration {
 			return fmt.Errorf("failure judgment admission changed")
 		}
 	}

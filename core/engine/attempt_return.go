@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -124,10 +125,31 @@ func (e *Engine) returnAttempt(ctx context.Context, a *attemptState) outcome {
 
 // Applying a choice is already atomic in Store; collection must not apply a second transition.
 func (e *Engine) choiceOutcome(ctx context.Context, err error) outcome {
-	if err != nil && ctx.Err() != nil && runFailure(ctx, err) == nil {
+	if err != nil && choiceInterrupted(ctx, err) {
 		return outcome{event: graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted, MaxAttempts: e.settings().Limits.MaxAttempts}}
 	}
 	return outcome{choice: true, err: err}
+}
+
+func choiceInterrupted(ctx context.Context, err error) bool {
+	if err == store.ErrTaskInputStopped {
+		return true
+	}
+	if !errors.Is(err, store.ErrTaskInputStopped) {
+		return ctx.Err() != nil && runFailure(ctx, err) == nil
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, cause := range joined.Unwrap() {
+			if !choiceInterrupted(ctx, cause) {
+				return false
+			}
+		}
+		return len(joined.Unwrap()) > 0
+	}
+	if cause := errors.Unwrap(err); cause != nil {
+		return choiceInterrupted(ctx, cause)
+	}
+	return false
 }
 
 func (e *Engine) applyAttemptChoice(ctx context.Context, a *attemptState, child store.Run, verdict string) error {

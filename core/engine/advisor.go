@@ -183,6 +183,9 @@ func (q *advisorQueue) run(ctx context.Context, job *advisorJob, spec agent.Spec
 		result, err = agent.Run(ctx, spec)
 	}
 	job.question, job.chat, job.err = q.engine.finishAdvisor(ctx, ref(q.owner.task), job.id, *spec.AdviceRequest, result, err)
+	if errors.Is(err, store.ErrTaskInputStopped) || err != nil && spec.AdviceRequest.Kind == "failure" && ctx.Err() != nil && failure(err) == graph.InternalError {
+		job.err = errors.Join(err, job.err)
+	}
 	q.engine.Wake()
 }
 
@@ -192,24 +195,34 @@ func (e *Engine) finishAdvisor(parent context.Context, task graph.TaskRef, id in
 			err = errors.Join(err, e.closeAdvisorError(parent, id, request.ID, result, err))
 		}
 	}()
-	if (result.Advice == nil || result.Advice.Verdict == "human") && parent.Err() != nil {
-		cause = &agent.RunError{Failure: string(graph.Interrupted), Cause: parent.Err()}
-	}
-	if cause == nil && result.Advice == nil {
-		cause = &agent.RunError{Failure: string(graph.NoSubmit)}
-	}
+	cause = advisorCause(parent, request, result, cause)
 	if cause == nil && result.Advice.Verdict == "human" {
 		data, err := json.Marshal(result.Advice)
 		if err != nil {
 			return 0, 0, err
 		}
-		question, chat, err := e.storeAdvisorResult(parent, task, request, id, "succeeded", "", string(data), store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}, e.deps.Clock.Now())
-		if parent.Err() == nil || err == nil {
-			return question, chat, err
+		question, chat, err = e.storeAdvisorResult(parent, task, request, id, "succeeded", "", string(data), store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}, e.deps.Clock.Now())
+		if e.afterAdviceResult != nil {
+			e.afterAdviceResult(err)
 		}
-		cause = &agent.RunError{Failure: string(graph.Interrupted), Cause: parent.Err()}
+		return question, chat, err
 	}
 	return 0, 0, e.recordAdvisorEnd(parent, task, id, request, result, cause)
+}
+
+func advisorCause(parent context.Context, request agent.AdviceRequest, result agent.Result, cause error) error {
+	if request.Kind == "failure" && cause != nil && choiceInterrupted(parent, cause) {
+		cause = &agent.RunError{Failure: string(graph.Interrupted), Cause: cause}
+	}
+	if (result.Advice == nil || result.Advice.Verdict == "human") && parent.Err() != nil {
+		if request.Kind != "failure" || cause == nil || choiceInterrupted(parent, cause) {
+			cause = &agent.RunError{Failure: string(graph.Interrupted), Cause: parent.Err()}
+		}
+	}
+	if cause == nil && result.Advice == nil {
+		cause = &agent.RunError{Failure: string(graph.NoSubmit)}
+	}
+	return cause
 }
 
 func (e *Engine) recordAdvisorEnd(parent context.Context, task graph.TaskRef, id int64, request agent.AdviceRequest, result agent.Result, cause error) error {
@@ -233,7 +246,7 @@ func (e *Engine) recordAdvisorEnd(parent context.Context, task graph.TaskRef, id
 		return err
 	}
 	_, _, err = e.storeAdvisorResult(ctx, task, request, id, status, kind, string(data), store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}, e.deps.Clock.Now())
-	return err
+	return workerError(err)
 }
 
 func (q *advisorQueue) join(ctx context.Context) (string, error) {

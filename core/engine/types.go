@@ -217,6 +217,8 @@ type Engine struct {
 	beforeAttempt func()
 	// Test hook after the input read, before waiting for a child or input signal.
 	afterAnswerJoin func()
+	// Test hook after human result storage/publication, before returning its error.
+	afterAdviceResult func(error)
 	// Test hook after a model stage observes missing setup, before waiting for settings.
 	afterSetupWait func()
 	// Test hook at the end of a chat pass, under chatMu.
