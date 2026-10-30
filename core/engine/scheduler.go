@@ -398,7 +398,7 @@ func (e *Engine) collect(ctx context.Context) error {
 				j.done <- result // Retain ownership until publication/cleanup is confirmed.
 				return err
 			}
-			if e.choiceFailed(key, j, result) {
+			if e.choiceReturned(key, j, result) {
 				continue
 			}
 			if result.err != nil && result.event.Kind != graph.AttemptMerged && result.event.Kind != graph.ReviewPassed {

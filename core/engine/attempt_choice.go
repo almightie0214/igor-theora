@@ -83,17 +83,24 @@ func (e *Engine) choiceAuthority(ctx context.Context, a *attemptState, event sto
 	return e.deps.Store.AttemptChoiceCurrent(ctx, ref(a.task), a.choiceSource)
 }
 
-func (e *Engine) choiceFailed(key taskKey, j *job, out outcome) bool {
-	if !out.choice || out.err == nil || e.stopping || j.userStop {
+func (e *Engine) choiceReturned(key taskKey, j *job, out outcome) bool {
+	if e.stopping || j.userStop {
+		return false
+	}
+	stopped := out.err == nil && out.event.Failure == graph.Interrupted && j.state != nil && j.state.choiceSource != 0
+	if !stopped && (!out.choice || out.err == nil) {
 		return false
 	}
 	delete(e.active, key)
 	if j.state != nil {
 		a := j.state
-		a.choiceBlocked = failure(out.err) != graph.ProviderUnavailable && failure(out.err) != graph.ProviderRejected
+		// The worker observed stop; only a new command generation may admit its source again.
+		a.choiceBlocked = stopped || failure(out.err) != graph.ProviderUnavailable && failure(out.err) != graph.ProviderRejected
 		e.continued[key] = a
 	}
-	e.deps.Logger.Warn("attempt choice pending", "task", key.goal+"/"+key.task, "reason", out.err.Error())
+	if out.err != nil {
+		e.deps.Logger.Warn("attempt choice pending", "task", key.goal+"/"+key.task, "reason", out.err.Error())
+	}
 	return true
 }
 

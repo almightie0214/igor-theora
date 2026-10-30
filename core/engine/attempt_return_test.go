@@ -44,6 +44,7 @@ func TestAttemptReturn(t *testing.T) {
 	t.Run("provider waits before retrying judgment", checkAttemptReturnProvider)
 	t.Run("cancel joins and retains record errors", checkAttemptReturnCancel)
 	t.Run("worker observes stop before collection", checkAttemptReturnStop)
+	t.Run("start after stopped judgment before collection", checkAttemptReturnReselect)
 	t.Run("implementation stop before collection", checkAttemptReturnImplementStop)
 	t.Run("publication unknown keeps merge admission", checkAttemptReturnPublication)
 	t.Run("stop between read and admission write", checkAttemptReturnAdmissionStop)
