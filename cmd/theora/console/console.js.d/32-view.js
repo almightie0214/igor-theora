@@ -6,6 +6,7 @@ async function routeDetail() {
  else if(detailAddress!==addressKey) {
   detailAddress=addressKey;
   if(!state.task){await openTask(key,false);return;}
+  decisionTabAddress();
   await refreshTask(state.serial);if(state.detailTab==='goal')await loadGoal();await loadLog();
   for(const line of $('detail-log').querySelectorAll('.event[aria-expanded="true"]'))showEventBody(line);
  }
