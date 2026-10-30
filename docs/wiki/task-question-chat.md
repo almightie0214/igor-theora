@@ -6,6 +6,16 @@ description: Task별 사람 질문의 게시, 대화 문맥 보호, 명시적 �
 
 사람이 해야 할 선택이나 행동은 구현 중 검토자(advisor)가 질문하고, 사람과의 왕복 및 확정 답 접수는 설계자가 맡는다. 최종 독립 검토와 역할을 합치지 않는다. 설계의 결정과 제외 범위는 `docs/design/escalate-chat.md` §0–§6, 공통 대화는 [[design-chat]], 현재 미답과 실행 계보의 판정은 [[human-question-scope]]에 있다.
 
+## 비종료 질문과 제거된 경계
+
+`core/agent/advisor.go`의 `askReviewer`는 요청 ID를 즉시 돌려주고 구현을 계속한다. `core/agent/schema.go`의 `wait_answer`는 남은 답만 기다릴 때 쓰며, `core/engine/answer_wait.go`는 자식 작업과 입력을 살피고 사람 답 기한이 지나면 자리를 내준다. 기한 만료는 `AnswerWaitExpired`에 의한 일시정지이지 새 `needs_input` 실패가 아니다 ([[task-lifecycle]]). 답이 오면 다음 요청의 Task 입력으로 읽는다 (`core/agent/answer_wait.go`).
+
+`docs/design/finish-question-removal.md`의 선택은 기존 비종료 경로와 종료형 질문의 병존을 없애는 것이다. `ask_user` 도구 노출과 종료, 새 `needs_input` 생산, 공개 `Answer` 전이, `task answer` CLI와 `/task/answer` API는 제거됐다. 현재 CLI는 `task tell`을 `Store.Tell`로 연결하고 상세 작성란도 `/task/tell`을 쓴다 (`cmd/theora/main.go`, `cmd/theora/tasks.go`, `cmd/theora/console/console.js.d/50-detail.js`). Task 대화의 명시적 답도 유지된다. 답 접수와 실행 선택·상태 전이는 별개다.
+
+기존 runs·events·task_inputs의 이력은 지우지 않는다. `core/store/stored_question.go`는 저장된 질문에 대한 최소 판독을 유지하고 `core/store/retro_waits.go`는 과거 `needs_input`을 회고 대기 집계에 읽는다. 이는 과거 질문의 새 답 자동 변환이나 구 실행 자동 재개를 보장하지 않는다. 설계는 영구 이관·구버전 혼용 지원을 선택하지 않았으며 실제 실패는 기존 rollback과 증거에 따른 새 작업으로 다룬다. 코드 rollback이 DB까지 되돌아간다고 가정하지 않는다.
+
+제거 검토의 교훈은 도구·명령 표만 고쳐서는 부족하다는 것이다. 같은 답을 소비하는 사용 안내, 실행 제어, 알림, 설정 정책도 현재 의미와 대조해야 하며, 검토자의 비종료 `answer` 결과나 저장 이력까지 삭제 대상으로 혼동하지 않는다. 이 위키 작업에서 테스트나 실제 운영을 실행하지 않았다.
+
 ## 질문에서 표시까지
 
 - `core/agent/advisor.go`의 `submit_advice`는 새 `human` 결과에 `login`, `account`, `outcome` 중 범주와 공백이 아닌 한 줄 `need`, `reason`, `recommendation`을 요구한다. CR·LF·NUL과 잘못된 UTF-8을 거부하고 Task 번호와 현재 언어 라벨을 붙인 각 완성 줄이 120 Unicode rune을 넘으면 같은 자식에서 수정하게 한다. 검증 시 `lang.Current()`로 만든 `Display`가 저장까지 이어지므로 나중 언어 변경으로 원문을 다시 만들지 않는다. 기술 선택이나 검사 실패를 사람 몫으로 미루는 것은 역할 계약의 판단 문제이며 형식 검증만으로 사람 몫임이 증명되지는 않는다.

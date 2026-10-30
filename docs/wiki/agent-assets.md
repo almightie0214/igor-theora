@@ -33,7 +33,7 @@ description: 구현자가 만드는 개발 도구·스킬 후보의 격리 저�
 
 ## 검토용 고정 (asset-review)
 
-- `captureForRound`(`core/engine/round_stages.go`)가 capture 전에 `freezeAssets`(`core/engine/asset_review.go`)를 부른다. 현재 attempt의 부모 구현 run 노트와, 부모 submit·ask_user 결과가 `## lane N run ID`로 **합류했다고 보고한 lane**의 노트에서 후보를 모은다. 같은 owner/kind/role/name은 **마지막 note로 교체**한다(옛 digest를 게시 대상으로 남기지 않지만 과거 후보·snapshot 파일은 지우지 않는다).
+- `captureForRound`(`core/engine/round_stages.go`)가 capture 전에 `freezeAssets`(`core/engine/asset_review.go`)를 부른다. 현재 attempt의 부모 구현 run 노트와, 부모 `submit` 결과 또는 과거 `ask_user` 도구 결과가 `## lane N run ID`로 **합류했다고 보고한 lane**의 노트에서 후보를 모은다. 같은 owner/kind/role/name은 **마지막 note로 교체**한다(옛 digest를 게시 대상으로 남기지 않지만 과거 후보·snapshot 파일은 지우지 않는다).
 - manifest는 후보별 파일 경로(`{assets}/snapshot/<owner>/…`)와 digest의 JSON이고, 그 JSON의 sha256이 manifest digest이다. snapshot은 `…/a<attempt>/snapshots/<manifest digest>/`에 0400 파일로 rename 게시한다. capture 결과에는 `asset_manifest`·`asset_root`·`asset_digest`, 검토 결과에는 `asset_digest`가 함께 기록된다 (`assetStageResult`).
 - 검토 packet은 `# Asset manifest`와 결정 원문을 싣고(`reviewPacket`), reviewer의 `AssetRoot`가 snapshot이라 `{assets}/snapshot/…`을 읽기 전용으로 열 수 있다. 읽기 전 `reviewAssetSnapshot`이 manifest digest·루트 위치·파일 digest를 다시 대조한다. 읽지 못한 후보를 PASS로 간주하지 않는다.
 - PASS·검토 대화 재사용은 `(candidate commit, manifest digest)` 쌍에만 적용한다. `assetReviewPassed`(`core/engine/restart_stages.go`)가 이전 검토의 `verdict=pass`와 `asset_digest` 일치를 요구하고, `reviewEntry`(`round_stages.go`)는 이어가던 검토 대화의 manifest가 현재와 다르면 대화를 버린다.

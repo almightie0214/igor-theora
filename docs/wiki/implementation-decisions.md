@@ -8,9 +8,9 @@ description: 구현자의 비종료 record_decision과 결정 파일, 경로 승
 
 ## 왜 이렇게 했나
 
-- 판단을 `ask_user`로만 남기면 run이 `needs_input`으로 끝난다. 범위 확장 질문이 조율자(maestro)를 거쳐 되돌아오는 길이 컸고, 쓰기 알림·제출 거절·검토 packet의 자동 blocking 문구가 모두 "경로를 미리 승인받는다"는 같은 가정이었다.
+- 사전 경로 승인에 의존하면 범위 확장 질문과 제출 거절이 작업 진행을 막는다. 기록과 실제 diff를 함께 검토해 필요한 확장과 목적 밖 변경을 구별한다.
 - 그래서 기록은 비종료 도구 하나로 하고, 범위는 **계획(allowed)**과 **필요성**을 구별해 검토자가 판단한다. 카드 검증과 스케줄러의 allowed·touches 선언은 그대로다.
-- 사용자 소유 결과·화면·비용·환경·권한 변경은 기록으로 승인되지 않는다. 이런 질문은 기존 `ask_user`다 (`roles/implementer/agent.md`, `roles/maestro/agent.md`).
+- 사용자 소유 결과·화면·비용·환경·권한 변경은 기록으로 승인되지 않는다. 해결되지 않은 질문은 `ask_reviewer`로 보내고 사람의 결정이 필요한 경우 [[task-question-chat]]의 경로로 접수한다 (`core/agent/advisor.go`, `core/agent/packet.go`).
 
 ## record_decision
 

@@ -12,11 +12,11 @@ description: 설정 역할과 계약 파일의 출처·조립, 모델 루프와 
 
 | 역할 | 하는 일 |
 | --- | --- |
-| implementer | Task worktree에서 구현하고 `submit`한다. `delegate`로 lane을 띄울 수 있다. 비종료 `record_decision`으로 Goal 안의 판단·경로 확장을 기록하고(`ask_user`는 사용자 소유 결정만), `save_skill`·`save_tool`로 개발 보조물 후보를 저장한다 ([[implementation-decisions]], [[agent-assets]]). |
+| implementer | Task worktree에서 구현하고 `submit`한다. `delegate`로 lane을 띄울 수 있다. 비종료 `record_decision`으로 Goal 안의 판단·경로 확장을 기록하고 `ask_reviewer`로 질문을 보내며, `save_skill`·`save_tool`로 개발 보조물 후보를 저장한다 ([[implementation-decisions]], [[agent-assets]]). |
 | reviewer | 읽기 전용으로 diff를 보고 `submit_review`한다. 다음 리뷰는 이전 지적의 해결 여부부터 본다. |
 | cause | submit 때 직전 지적 중 `fixed`로 보고된 것의 원인이 실제로 해결됐는지 `submit_cause`로 판정한다. |
-| maestro | 막힌 Task의 원인을 보고 질문 답·예산 승인·재시도·Goal 종료·답글·사람 넘김(`escalate`) 중 하나로 끝낸다. 파일 도구는 읽기뿐이고 `run`과 Task 명령 승인 요청은 없다. |
-| advisor | 구현자가 확정한 결정 또는 질문 한 건을 읽기 전용으로 판단하는 자식 run(`roles/advisor/agent.md`, `core/engine/advisor.go`의 `runAdvised`가 implementer run에만 붙는다). 화면 이름은 검토자다. 흐름의 세부는 이 위키가 아직 다루지 않는다(`docs/design/advisor.md`, DESIGN §12.3). |
+| maestro | 막힌 Task의 원인을 보고 예산 승인·재시도·Goal 종료·답글·사람 넘김(`escalate`) 중 하나로 끝낸다. 파일 도구는 읽기뿐이고 `run`과 Task 명령 승인 요청은 없다. |
+| advisor | 구현자가 확정한 결정 또는 질문 한 건을 읽기 전용으로 판단하는 자식 run(`roles/advisor/agent.md`, `core/engine/advisor.go`의 `runAdvised`가 implementer run에만 붙는다). 화면 이름은 검토자다. 사람 질문과 답의 흐름은 [[task-question-chat]]에 있다 (`docs/design/advisor.md`, DESIGN §12.3). |
 | curator·retro | 교훈 digest 정리, 운영 회고 카드. |
 | checker | 착륙 뒤 확인 ([[mcp-and-landing-check]]). |
 | librarian | `docs/wiki/` 작성 ([[project-wiki]]). |

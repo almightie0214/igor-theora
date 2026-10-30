@@ -8,10 +8,10 @@ description: Goal과 Task의 상태 전이, attempt 안의 prepare부터 merge�
 
 ## 상태와 전이
 
-Task 상태는 `pending`(선행 미완료), `ready`, `running`, `done`(`merged_commit` 있음), `blocked`(`blocked_reason` 있음), `paused`다. 직접 바꾸지 않고 `graph.Next`가 사건(`DependenciesDone`, `AttemptStarted`, `AttemptMerged`, `Retry`, `Answer`, `BudgetGrant`, `Close`, `UserStopped`, `ExecutionStarted` 등)을 받아 결과 상태·attempt·reason·merged commit을 함께 돌려준다. store에는 별도 전이 계산이 없다. Goal 상태는 저장하지 않고 Task에서 계산한다(`model.go`의 `GoalStatus`).
+Task 상태는 `pending`(선행 미완료), `ready`, `running`, `done`(`merged_commit` 있음), `blocked`(`blocked_reason` 있음), `paused`다. 직접 바꾸지 않고 `graph.Next`가 사건(`DependenciesDone`, `AttemptStarted`, `AttemptMerged`, `Retry`, `BudgetGrant`, `Close`, `UserStopped`, `ExecutionStarted` 등)을 받아 결과 상태·attempt·reason·merged commit을 함께 돌려준다. store에는 별도 전이 계산이 없다. Goal 상태는 저장하지 않고 Task에서 계산한다(`model.go`의 `GoalStatus`).
 
 - 최초 `AttemptStarted`만 attempt를 0에서 1로 만든다. 소모 실패는 상한 미만이면 번호를 올리고, 상한에 닿으면 `blocked`다.
-- `Retry`는 attempt를 0으로 돌리고 `Answer`·`BudgetGrant`·reset은 유지한다. `Answer`는 `needs_input: ` 막힘에만, `BudgetGrant`는 `budget_exhausted: `·`line_budget: ` 막힘에만 허용된다.
+- `Retry`는 attempt를 0으로 돌리고 `BudgetGrant`·reset은 유지한다. `BudgetGrant`는 `budget_exhausted: `·`line_budget: ` 막힘에만 허용된다. 공개 `Answer` 전이는 없으며 질문 답은 공통 입력으로 접수한다 ([[task-question-chat]]). `AnswerWaitExpired`는 답 기한이 지난 실행을 `paused`로 전이한다.
 - 실행 선택(`start`/`stop`/`restart`)은 lifecycle과 별개다. `start`·`stop`은 선택만 저장하고 상태를 바꾸지 않는다. Task 범위 `restart`만 같은 transaction에서 closed가 아닌 blocked를 `Retry`로 풀고 선택을 저장한다 (`core/store/execution.go`의 `executionSelection` 검증과 `executionSelectionTx`의 restart 분기, [[console-board-and-detail]]). 실행 의도는 저장된 선택 하나이고 엔진은 `readExecution`만 읽는다 ([[exec-control-selection]]).
 
 ## attempt 단계
@@ -29,9 +29,9 @@ Task 상태는 `pending`(선행 미완료), `ready`, `running`, `done`(`merged_c
 
 ## 실패 분류
 
-실패 종류(`core/graph/model.go`): `no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `conflict_unresolved`, `merged_gate_failed`, `merge_raced`, `budget_exhausted`, `line_budget`, `compaction_failed`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `needs_input`, `interrupted`, `internal_error`.
+실패 종류(`core/graph/model.go`): `no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `conflict_unresolved`, `merged_gate_failed`, `merge_raced`, `budget_exhausted`, `line_budget`, `compaction_failed`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `interrupted`, `internal_error`.
 
-- attempt를 **소모하지 않는** 것: `interrupted`, provider 장애, 질문(`needs_input`), `conflict_unresolved`, implement 토큰·시간 한도 대기. 이유는 provider 장애와 질문을 Task 결함으로 세지 않기 위해서다.
+- attempt를 **소모하지 않는** 것: `interrupted`, provider 장애, `conflict_unresolved`, implement 토큰·시간 한도 대기. 사람 답 기한 만료는 `answer_wait` 사유의 일시정지로 다룬다. 과거 `needs_input`은 저장 이력에서 읽을 수 있지만 현행 실패 종류가 아니다 ([[task-question-chat]]).
 - `provider_unavailable`은 새 run admission을 `provider_backoff` 동안 멈추고, `provider_rejected`는 로그인 수정 확인 전까지 멈춘다. 둘 다 메모리 상태이며 엔진 재시작 때 초기화된다 ([[providers-and-accounts]]).
 - 소모 실패는 worktree·브랜치를 지우지 않고 patch를 `.theora/salvage/`에 남긴다. 다음 prepare가 이어받기를 판정한다. 단 `task_git_changed`로 표시된 이상 tree는 이어받기·salvage·자동 삭제 대상이 아니고 현장을 그대로 둔다 ([[task-git-state]]).
 
