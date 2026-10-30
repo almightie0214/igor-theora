@@ -15,4 +15,9 @@
 #detail-decisions :is(button,a,pre,time,summary):focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
 #detail-decisions .decision-head:focus-visible{outline-offset:-2px}
 #detail-decisions pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.decision-table td{text-overflow:ellipsis}
+.decision-table tr[data-decision-row]{cursor:pointer}
+.decision-table tr[data-decision-row]:not(.selected):hover{background:var(--bg-hover)}
+.decision-table tr[data-decision-row]:focus-visible{outline:2px solid var(--accent-ring);outline-offset:-2px}
+.decision-list-note{font-size:12px;margin:8px 0}
 @media(hover:none),(pointer:coarse){#detail-decisions .decision-head{min-height:44px}}
