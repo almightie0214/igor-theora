@@ -33,6 +33,17 @@ HTTP 경로는 중앙 표가 아니라 각 기능 파일의 `consoleRoute` 선�
 
 그 밖의 정적 자산은 단일 파일이다: 표 골격 `table.js`(열 정의·폭 저장·정렬), `execution.js`, 마우스 제스처 선호 leaf 모듈 `gestures.js`([[console-mouse-gestures]]), `graph.js`(ELK 배치), `theme.js`, `elk.bundled.js`, `index.html`, `visual.html`. 기능 하나를 고칠 때 그 기능 파일만 고치도록 조각으로 나눈 것이다 (`docs/code-structure-policy.md` §5). 화면 문구는 `/static/lang.js`가 요청마다 만드는 leaf 모듈의 `t(id)`를 쓰고 번역 표는 `core/lang`에 있다 ([[config-and-home]]).
 
+## 공통 로그의 흐름과 폭
+
+Task 상세와 설계 대화 작업 로그는 `cmd/theora/console/console.js.d/52-log.js`의 `drawLogRun`과 `cmd/theora/console/console.css.d/16-log.css`를 공유한다. 설계 대화는 `design.js.d/20-progress.js`에서 renderer를 받아 호출한다 ([[design-chat]]). `docs/design/log-flow-fit.md`의 선택은 긴 결과·사용량과 요약의 폭 경쟁을 공통 머리에서 해결하되 원문을 지우거나 sticky와 스크롤을 없애지 않는 것이다. 대화 말풍선이나 작성창의 재배치는 범위 밖이다.
+
+- `drawLogRow`는 `.event` 안에 시각·종류·요약·결과/사용량 순서의 `.event-line`을 만들고 펼칠 때 그 뒤에 `.event-detail`을 둔다. CSS의 머리는 줄바꿈 가능한 flex 흐름이고 요약과 끝 메타는 축소할 수 있다. 끝 메타 내부 결과와 사용량도 줄바꿈하며 빈 끝 항목은 숨긴다. 짧은 행은 최소 32px의 촘촘한 배치를 유지하고, 닫힌 요약은 말줄임, 펼친 요약은 전문 줄바꿈이다. 별도 빈 grid 행이나 예약 높이를 만들지 않는다.
+- 본문과 긴 경로는 `overflow-wrap:anywhere`, `pre`는 `pre-wrap`을 쓴다. 본문별 최대 높이나 스크롤을 새로 두지 않고 Markdown 표는 기존 표 내부 스크롤 예외를 유지한다 (`docs/core/design/18-console.md` §18.6). 원문에 있는 빈 줄은 삭제하지 않는다.
+- 펼친 행 머리는 sticky이고 run 머리 아래에 놓인다. `paintRunHeading`과 `sizeRunHead`가 실제 높이를 `--run-head`에 기록하고 떨어진 머리의 관찰을 해제한다. `showEventBody`는 호출과 결과 중 표시할 본문 하나를 선택하고 사용량 설명은 별도 텍스트로 둔다. 클릭·Enter·Space로 펼치고 본문 클릭은 접지 않는다.
+- 스크롤 소유자는 각각 `#detail-log`와 설계 대화의 `.design-progress-log`다. `loadLog`와 `progressTask`는 갱신 전 위치가 하단 근처면 추적하고 그렇지 않으면 읽던 위치를 유지한다. 설계 대화는 접었다 다시 열 때도 저장한 위치 또는 하단 추적을 복원한다.
+
+`cmd/theora/console_route_log_test.mjs`와 `cmd/theora/console_rows_test.mjs`에는 본문 선택·키보드·늦은 응답·긴 run 머리와 위치 유지 등의 동작 시나리오가 있다. 이 위키 작성에서 테스트나 브라우저를 실행하지 않았으며 실제 렌더링 해결이나 착륙 뒤 다중 화면 관찰을 확인하지 못했다. DOM 검사만으로 폭과 빈 공간의 시각적 결과를 입증하지 않는다는 구분은 `docs/design/log-flow-fit.md`의 검증 계획에도 명시돼 있다.
+
 ## 갱신 경로
 
 Store 커밋 → 프로세스 사이 변경 신호(`core/store/changes.go`, `cmd/theora/change_hub.go`) → UI 허브 → 출처별 SSE 행 push(`console_events.go`)이고 브라우저는 알림을 재조회 신호로만 쓴다. 엔진 접속 여부는 홈 `run.state`와 지속 연결 하나로 안다 ([[engine-process]]). 화면 단위 계약은 `console_snapshot.go`, `console_view_contract_test.go` 등 `console_*_contract_test.go`와 `console_*_test.mjs`가 검사한다 (동작만 검사하고 모양·px는 검사하지 않는다, [[gate-and-quality-rules]]).
