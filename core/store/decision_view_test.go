@@ -199,7 +199,7 @@ func checkDecisionViewLinks(t *testing.T) {
 	v := decisionViewDetail(t, s, d)
 	page, err := s.DecisionList(ctx, DecisionQuery{Goal: "g", Task: "a", Page: 1})
 	designError(t, err, nil)
-	if page.Total != 2 || v.TaskChat != strconv.FormatInt(f.chat, 10) || v.ResponseStatus != "unrecorded" || v.QuestionStatus != "unlinked" || v.Verdict != "redirect" {
+	if page.Total != 2 || v.TaskChat != strconv.FormatInt(f.chat, 10) || v.ResponseStatus != "unrecorded" || v.QuestionStatus != "unlinked" || v.Verdict != "redirect" || len(v.Responses) != 0 || len(v.Questions) != 0 {
 		t.Fatal(v, page)
 	}
 	if got := decisionViewSourceState(t, s, f.chat); !reflect.DeepEqual(before, got) {
@@ -271,6 +271,12 @@ func checkDecisionViewWire(t *testing.T) {
 	designError(t, err, nil)
 	var wire map[string]any
 	designError(t, json.Unmarshal(data, &wire), nil)
+	if _, ok := wire["source_decision"]; ok {
+		t.Fatal("unreferenced decision has an incoming source", wire)
+	}
+	if _, ok := wire["source_input"]; ok || !reflect.DeepEqual(wire["responses"], []any{}) || !reflect.DeepEqual(wire["questions"], []any{}) {
+		t.Fatal("absent references or empty history changed wire shape", wire)
+	}
 	advice := wire["advice"].([]any)[0].(map[string]any)
 	got := []any{wire["seq"], wire["run_id"], advice["run_id"], advice["request_id"]}
 	want := []any{strconv.FormatInt(d.Seq, 10), strconv.FormatInt(run, 10), strconv.FormatInt(child.ID, 10), strconv.FormatInt(d.Seq, 10)}

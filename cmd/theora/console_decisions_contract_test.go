@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -49,6 +50,7 @@ func TestConsoleDecisionRead(t *testing.T) {
 	if decisionSourceText(t, a) != beforeA || decisionSourceText(t, b) != beforeB {
 		t.Fatal("decision read changed source rows or task state")
 	}
+	decisionReadHistory(t, h, sa, sb, a, b, ids, left, right)
 	decisionReadOtherEvent(t, h, sa, a, ids.current)
 	decisionReadBroken(t, h, sa, a, ids.current)
 	decisionReadSchema(t, h, ids.broken, beforeBad, bad)
@@ -106,6 +108,150 @@ func decisionReadUnchanged(t *testing.T, h http.Handler, s *store.Store, project
 			t.Fatal("GET changed source, answer links, task or unread turn", path)
 		}
 	}
+}
+
+type decisionReadHistoryIDs struct {
+	response, question, advisor, human, chat, turn, input int64
+}
+
+func decisionReadHistory(t *testing.T, h http.Handler, sa, sb *store.Store, a, b string, ids decisionReadIDs, left, right store.Decision) {
+	alpha := decisionReadHistorySeed(t, sa, a, left, "alpha followup")
+	beta := decisionReadHistorySeed(t, sb, b, right, "beta followup")
+	if alpha != beta {
+		t.Fatal("history fixture identities must collide across sources", alpha, beta)
+	}
+	beforeA, beforeB := decisionSourceText(t, a), decisionSourceText(t, b)
+	for _, row := range []struct {
+		project, marker, excluded string
+		d                         store.Decision
+		ids                       decisionReadHistoryIDs
+	}{
+		{ids.current, "alpha followup", "beta followup", left, alpha},
+		{ids.other, "beta followup", "alpha followup", right, beta},
+	} {
+		query := "?project=" + url.QueryEscape(row.project)
+		detail := decisionReadOK(t, h, "/api/decision/"+strconv.FormatInt(row.d.Seq, 10)+query)
+		decisionReadHistoryShape(t, detail, row.d, row.ids, row.marker)
+		response := decisionReadOK(t, h, "/api/decision/"+strconv.FormatInt(row.ids.response, 10)+query)
+		if response["source_decision"] != strconv.FormatInt(row.d.Seq, 10) || response["source_input"] != strconv.FormatInt(row.ids.input, 10) {
+			t.Fatal("response sources must be decimal strings", response)
+		}
+		decisionReadEmptyHistory(t, response)
+		page := decisionReadOK(t, h, "/api/decisions"+query+"&goal=g&task=t&q="+url.QueryEscape(strings.ToUpper(row.marker)))
+		rows, ok := page["rows"].([]any)
+		if !ok || len(rows) != 2 || page["total"] != float64(2) || !decisionReadOptions(t, page, "g") {
+			t.Fatal("search must include original D via its direct response", page)
+		}
+		if rows[0].(map[string]any)["seq"] != strconv.FormatInt(row.ids.response, 10) || rows[1].(map[string]any)["seq"] != detail["seq"] {
+			t.Fatal("response search lost descending seq or original identity", page)
+		}
+		if strings.Contains(string(mustJSON(t, detail)), row.excluded) {
+			t.Fatal("history crossed project sources", detail)
+		}
+		missing := decisionReadOK(t, h, "/api/decisions"+query+"&q="+url.QueryEscape(row.excluded))
+		if missing["total"] != float64(0) {
+			t.Fatal("response search crossed project sources", missing)
+		}
+	}
+	if decisionSourceText(t, a) != beforeA || decisionSourceText(t, b) != beforeB {
+		t.Fatal("history detail and search changed source rows or lifecycle")
+	}
+}
+
+func decisionReadHistorySeed(t *testing.T, s *store.Store, project string, d store.Decision, marker string) decisionReadHistoryIDs {
+	ctx := t.Context()
+	ref := graph.TaskRef{GoalID: d.Goal, ID: d.Task}
+	event, err := s.TaskEvent(ctx, ref, d.Seq)
+	designOK(t, err)
+	at := event.At
+	designOK(t, s.Tell(ctx, ref, "resolve unrelated question", "human"))
+	question, err := s.RecordDecisionQuestion(ctx, d.RunID, "linked-question", marker+" question", "explicit context", d.Seq, at)
+	designOK(t, err)
+	child, err := s.StartAdvisor(ctx, d.RunID, question.Seq, "question", question.Payload, at)
+	designOK(t, err)
+	result := fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"%s question","instruction":"choose direction","reason":"human boundary"}`, question.Seq, marker)
+	designOK(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, store.Usage{}, at))
+	questions, err := s.HumanQuestions(ctx, ref)
+	designOK(t, err)
+	if len(questions) != 1 {
+		t.Fatal("expected the linked human question only", questions)
+	}
+	human := questions[0].Seq
+	chat, turn, err := s.PutTaskQuestion(ctx, ref, human, "", "sandbox", marker+" display", at)
+	designOK(t, err)
+	designOK(t, s.Tell(ctx, ref, marker+" answer", "human"))
+	inputs, err := s.TaskInputHistory(ctx, ref)
+	designOK(t, err)
+	if len(inputs) == 0 || inputs[len(inputs)-1].Kind != "human_answer" {
+		t.Fatal("expected accepted human answer input", inputs)
+	}
+	input := inputs[len(inputs)-1].ID
+	compareSQL(t, compareDB(t, project), `UPDATE tasks SET execution_selected=1 WHERE goal_id='g' AND id='t'`)
+	designOK(t, s.AppendTaskRequest(ctx, d.RunID, `{"Items":[]}`, []int64{input}, at))
+	response := d
+	response.Seq, response.CallID = 0, "linked-response"
+	response.SourceDecision, response.SourceInput = d.Seq, input
+	response.Situation, response.Choice, response.Reason = "new situation", "new choice", marker
+	response, err = s.RecordDecision(ctx, response, at)
+	designOK(t, err)
+	return decisionReadHistoryIDs{response.Seq, question.Seq, child.ID, human, chat, turn, input}
+}
+
+func decisionReadHistoryShape(t *testing.T, detail map[string]any, d store.Decision, ids decisionReadHistoryIDs, marker string) {
+	if detail["response_status"] != "recorded" || detail["question_status"] != "linked" {
+		t.Fatal("recorded history was replaced by fixed absence", detail)
+	}
+	response := decisionReadHistoryItem(t, detail, "responses")
+	for key, value := range map[string]any{"seq": strconv.FormatInt(ids.response, 10), "run_id": strconv.FormatInt(d.RunID, 10), "at": detail["at"], "situation": "new situation", "choice": "new choice", "reason": marker, "source_input": strconv.FormatInt(ids.input, 10)} {
+		if response[key] != value {
+			t.Fatal("response JSON", key, response, value)
+		}
+	}
+	question := decisionReadHistoryItem(t, detail, "questions")
+	for key, value := range map[string]any{"seq": strconv.FormatInt(ids.question, 10), "run_id": strconv.FormatInt(d.RunID, 10), "question": marker + " question", "context": "explicit context"} {
+		if question[key] != value {
+			t.Fatal("question JSON", key, question, value)
+		}
+	}
+	advice := decisionReadHistoryItem(t, question, "advice")
+	for key, value := range map[string]any{"run_id": strconv.FormatInt(ids.advisor, 10), "request_id": strconv.FormatInt(ids.question, 10), "status": "human", "run_status": "succeeded", "instruction": "choose direction"} {
+		if advice[key] != value {
+			t.Fatal("question advice JSON", key, advice, value)
+		}
+	}
+	decisionReadHumanHistory(t, advice, ids, marker, detail["at"])
+}
+
+func decisionReadHumanHistory(t *testing.T, advice map[string]any, ids decisionReadHistoryIDs, marker string, at any) {
+	human, ok := advice["human_question"].(map[string]any)
+	if !ok || human["seq"] != strconv.FormatInt(ids.human, 10) || human["chat_id"] != strconv.FormatInt(ids.chat, 10) || human["turn_id"] != strconv.FormatInt(ids.turn, 10) || human["at"] != at {
+		t.Fatal("canonical human question identity and display link", advice)
+	}
+	body, ok := human["body"].(string)
+	if !ok || !strings.Contains(body, marker+" question") {
+		t.Fatal("human question lost canonical body", human)
+	}
+	answer := decisionReadHistoryItem(t, human, "answers")
+	if answer["input_id"] != strconv.FormatInt(ids.input, 10) || answer["body"] != marker+" answer" {
+		t.Fatal("accepted answer JSON", answer)
+	}
+	for _, key := range []string{"source_event", "at"} {
+		if value, ok := answer[key].(string); !ok || value == "" {
+			t.Fatal("answer must retain source identity and time", key, answer)
+		}
+	}
+}
+
+func decisionReadHistoryItem(t *testing.T, body map[string]any, key string) map[string]any {
+	items, ok := body[key].([]any)
+	if !ok || len(items) != 1 {
+		t.Fatal("expected one history item", key, body)
+	}
+	item, ok := items[0].(map[string]any)
+	if !ok {
+		t.Fatal("expected history object", key, items)
+	}
+	return item
 }
 
 func decisionReadInput(t *testing.T, project string) {
@@ -223,7 +369,7 @@ func decisionReadShape(t *testing.T, row, detail map[string]any) {
 	if _, ok := row["seq"].(string); !ok {
 		t.Fatal("seq is not a decimal string", row["seq"])
 	}
-	for _, key := range []string{"reason", "advice", "paths", "run_id", "response_status"} {
+	for _, key := range []string{"reason", "advice", "paths", "run_id", "response_status", "responses", "questions", "source_decision", "source_input"} {
 		if _, ok := row[key]; ok {
 			t.Fatal("list included detail", key, row)
 		}
@@ -231,9 +377,23 @@ func decisionReadShape(t *testing.T, row, detail map[string]any) {
 	if detail["response_status"] != "unrecorded" || detail["question_status"] != "unlinked" || detail["attempt"] != float64(1) {
 		t.Fatal(detail)
 	}
+	decisionReadEmptyHistory(t, detail)
+	for _, key := range []string{"source_decision", "source_input"} {
+		if _, ok := detail[key]; ok {
+			t.Fatal("unreferenced decision must omit incoming sources", key, detail)
+		}
+	}
 	reason, _ := detail["reason"].(string)
 	if _, ok := detail["run_id"].(string); !ok || !strings.Contains(reason, "https://evil.example/design/9") || strings.Contains(string(mustJSON(t, detail)), "/design/9?source=") || detail["href"] != nil {
 		t.Fatal("model URL became an internal link", detail)
+	}
+}
+
+func decisionReadEmptyHistory(t *testing.T, detail map[string]any) {
+	for _, key := range []string{"responses", "questions"} {
+		if values, ok := detail[key].([]any); !ok || len(values) != 0 {
+			t.Fatal("unlinked history must be an empty array", key, detail)
+		}
 	}
 }
 

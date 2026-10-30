@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -14,6 +15,7 @@ func TestDecisionRecord(t *testing.T) {
 			checkDecisionTurn(t, lane)
 		})
 	}
+	t.Run("references", checkDecisionReferences)
 	t.Run("invalid inputs", checkDecisionInputs)
 	t.Run("record failure", checkDecisionFailure)
 	t.Run("visibility", checkDecisionVisibility)
@@ -28,7 +30,8 @@ func checkDecisionTurn(t *testing.T, lane bool) {
 	var id string
 	s.RecordDecision = func(ctx context.Context, callID string, value Decision) (string, error) {
 		if ctx.Err() != nil {
-			t.Fatal(ctx.Err())
+			t.Error(ctx.Err())
+			return "", ctx.Err()
 		}
 		id, got = callID, value
 		return "D42", nil
@@ -57,12 +60,30 @@ func checkDecisionInputs(t *testing.T) {
 		`{"situation":"s","choice":"c","reason":"r","paths":null}`,
 		`{"situation":"s","choice":"c","reason":"r","extra":true}`,
 	}
+	for _, name := range []string{"source_decision", "source_input"} {
+		for _, raw := range []string{`""`, `null`, `1`, `"-1"`, `"0"`, `"01"`, `"+1"`, `" 1"`, `"1.0"`, `"9223372036854775808"`} {
+			prefix := `{"situation":"s","choice":"c","reason":"r",`
+			if name == "source_input" {
+				prefix += `"source_decision":"1",`
+			}
+			invalid = append(invalid, prefix+`"`+name+`":`+raw+`}`)
+		}
+	}
+	invalid = append(invalid,
+		`{"situation":"s","choice":"c","reason":"r","source_input":"1"}`,
+		`{"situation":"s","choice":"c","reason":"r","SOURCE_DECISION":""}`,
+		`{"situation":"s","choice":"c","reason":"r","source_decision":"1","SOURCE_INPUT":""}`,
+		`{"situation":"s","choice":"c","reason":"r","\u017fource_deci\u017fion":""}`,
+		`{"situation":"s","choice":"c","reason":"r","\u017fource_deci\u017fion":"-1"}`,
+		`{"situation":"s","choice":"c","reason":"r","source_decision":"1","\u017fource_input":""}`,
+		`{"situation":"s","choice":"c","reason":"r","source_decision":"1","\u017fource_input":"-1"}`)
+
 	for _, raw := range invalid {
 		t.Run(raw, func(t *testing.T) {
 			s, p := testSpec(t, response(call("record_decision", raw)), response(call("submit", `{"summary":"done","tests_run":[]}`)))
 			s.RecordDecision = func(context.Context, string, Decision) (string, error) {
-				t.Fatal("invalid decision reached storage")
-				return "", nil
+				t.Error("invalid decision reached storage")
+				return "", errors.New("invalid decision reached storage")
 			}
 			result, err := Run(t.Context(), s)
 			if err != nil || result.Kind != "submit" || !strings.HasPrefix(skillOutput(t, p.requests[1].Items, "record_decision"), "tool_error:") {
@@ -79,6 +100,57 @@ func checkDecisionFailure(t *testing.T) {
 	result, err := Run(t.Context(), s)
 	if !errors.Is(err, failure) || result.Kind != "" || len(p.requests) != 1 {
 		t.Fatalf("storage failure lost: result=%+v err=%v", result, err)
+	}
+}
+
+func checkDecisionReferences(t *testing.T) {
+	for _, test := range []struct{ sourceKey, inputKey, input string }{
+		{"source_decision", "source_input", ""},
+		{"source_decision", "source_input", "9223372036854775807"},
+		{`\u017fource_deci\u017fion`, `\u017fource_input`, "9223372036854775807"},
+	} {
+		t.Run(test.sourceKey+"/input="+test.input, func(t *testing.T) {
+			want := Decision{Situation: "s", Choice: "c", Reason: "r", SourceDecision: "9223372036854775807", SourceInput: test.input}
+			raw := `{"situation":"s","choice":"c","reason":"r","` + test.sourceKey + `":"9223372036854775807"`
+			if test.input != "" {
+				raw += `,"` + test.inputKey + `":"` + test.input + `"`
+			}
+			s, p := testSpec(t, response(call("record_decision", raw+`}`)), response(roleEnd("implementer")))
+			var got Decision
+			s.RecordDecision = func(_ context.Context, _ string, value Decision) (string, error) {
+				got = value
+				return "D43", nil
+			}
+			r, err := Run(t.Context(), s)
+			if err != nil || r.Kind != "submit" || !reflect.DeepEqual(got, want) {
+				t.Fatalf("reference callback=%+v want=%+v kind=%s err=%v", got, want, r.Kind, err)
+			}
+			for _, tool := range p.requests[0].Tools {
+				if tool.Name == "record_decision" {
+					checkDecisionReferenceSchema(t, tool.Parameters, "source_decision", "source_input")
+				}
+			}
+		})
+	}
+}
+
+func checkDecisionReferenceSchema(t *testing.T, raw json.RawMessage, names ...string) {
+	var schema struct {
+		Properties map[string]struct{ Type string }
+		Required   []string
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if schema.Properties[name].Type != "string" {
+			t.Errorf("%s is not a decimal string field: %s", name, raw)
+		}
+		for _, required := range schema.Required {
+			if required == name {
+				t.Errorf("%s must remain optional", name)
+			}
+		}
 	}
 }
 

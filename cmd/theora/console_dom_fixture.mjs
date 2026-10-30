@@ -67,6 +67,15 @@ class Element {
  get options(){return this.querySelectorAll('option');}
  get selected(){return this.parentElement?.value?this.getAttribute('value')===this.parentElement.value:this.defaultSelected||this.parentElement?.options[0]===this;}
  get nodeType(){return this.tag==='text'?3:1;}
+ get nodeName(){return this.nodeType===3?'#text':this.tagName;}
+ get data(){return this._text;}set data(value){this._text=String(value);}
+ get childNodes(){
+  if(!this._text||this.nodeType===3)return this.children;
+  // This fixture stores an element's leading text separately from its element children.
+  if(!this.leadingText){const owner=this;this.leadingText={nodeType:3,nodeName:'#text',get data(){return owner._text;},get parentElement(){return owner;}};}
+  return [this.leadingText,...this.children];
+ }
+ setSelectionRange(start,end,direction='none'){this.selectionStart=start;this.selectionEnd=end;this.selectionDirection=direction;}
  get className(){return this.attrs.class||'';} set className(x){this.attrs.class=x;}
  get classList(){return {contains:c=>this.className.split(' ').includes(c),add:c=>this.classList.toggle(c,true),remove:c=>this.classList.toggle(c,false),toggle:(c,on)=>{const set=new Set(this.className.split(' ').filter(Boolean));on??=!set.has(c);on?set.add(c):set.delete(c);this.className=[...set].join(' ');return on;}};}
  setAttribute(k,v){const changed=this.getAttribute(k)!==String(v);this.attrs[k]=String(v);if(k.startsWith('data-'))this.dataset[attrName(k.slice(5))]=String(v);if(k==='value')this.value=v;if(changed)attributeMutation(this,k);}
@@ -174,7 +183,8 @@ function mediaChange(pattern,matches) {
 }
 const visualViewport={addEventListener:(type,fn)=>{(viewportHandlers[type]??=[]).push(fn);},get width(){return viewport.width;},get height(){return viewport.height;},get offsetTop(){return viewport.offsetTop;},get offsetLeft(){return viewport.offsetLeft;},get scale(){return viewport.scale;}};
 function viewportEvent(type) {for(const fn of viewportHandlers[type]||[])fn();}
-const document={body,documentElement:new Element('html'),activeElement:null,getElementById:id=>body.querySelector('#'+id),querySelector:s=>head.querySelector(s)||body.querySelector(s),querySelectorAll:s=>[...head.querySelectorAll(s),...body.querySelectorAll(s)],createElement:tag=>new Element(tag),createTextNode:text=>{const n=new Element('text');n.textContent=text;return n;},addEventListener:documentListener,removeEventListener(type,fn,options){const list=options===true||options?.capture?captureHandlers:handlers;list[type]=(list[type]||[]).filter(listener=>(listener.listener||listener)!==fn);}};
+const textSelection={anchorNode:null,anchorOffset:0,focusNode:null,focusOffset:0,setBaseAndExtent(anchorNode,anchorOffset,focusNode,focusOffset){Object.assign(this,{anchorNode,anchorOffset,focusNode,focusOffset});}};
+const document={getSelection:()=>textSelection,body,documentElement:new Element('html'),activeElement:null,getElementById:id=>body.querySelector('#'+id),querySelector:s=>head.querySelector(s)||body.querySelector(s),querySelectorAll:s=>[...head.querySelectorAll(s),...body.querySelectorAll(s)],createElement:tag=>new Element(tag),createTextNode:text=>{const n=new Element('text');n.textContent=text;return n;},addEventListener:documentListener,removeEventListener(type,fn,options){const list=options===true||options?.capture?captureHandlers:handlers;list[type]=(list[type]||[]).filter(listener=>(listener.listener||listener)!==fn);}};
 document.defaultView={MutationObserver,ResizeObserver:class{constructor(fn){this.fn=fn;this.nodes=new Set();}observe(node){this.nodes.add(node);node.resize=()=>this.fn();}unobserve(node){this.nodes.delete(node);delete node.resize;}disconnect(){for(const node of this.nodes)this.unobserve(node);}},addEventListener:windowListener,setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),innerWidth:1200,innerHeight:900};
 focusedDocument=document;
 const $=document.getElementById;

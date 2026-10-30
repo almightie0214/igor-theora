@@ -10,15 +10,20 @@ import (
 	"time"
 )
 
-func (s *Store) RecordAdvisorQuestion(ctx context.Context, runID int64, callID, question, contextText string, at time.Time) (out Event, err error) {
+func (s *Store) RecordAdvisorQuestion(ctx context.Context, runID int64, callID, question, contextText string, at time.Time) (Event, error) {
+	return s.RecordDecisionQuestion(ctx, runID, callID, question, contextText, 0, at)
+}
+
+func (s *Store) RecordDecisionQuestion(ctx context.Context, runID int64, callID, question, contextText string, sourceDecision int64, at time.Time) (out Event, err error) {
 	if strings.TrimSpace(callID) == "" || strings.TrimSpace(question) == "" {
 		return out, fmt.Errorf("advisor question requires call_id and question")
 	}
 	data, err := json.Marshal(struct {
-		Question string `json:"advisor_question"`
-		CallID   string `json:"advisor_call_id"`
-		Context  string `json:"context"`
-	}{question, callID, contextText})
+		Question       string `json:"advisor_question"`
+		CallID         string `json:"advisor_call_id"`
+		Context        string `json:"context"`
+		SourceDecision int64  `json:"source_decision,omitempty"`
+	}{question, callID, contextText, sourceDecision})
 	if err != nil {
 		return out, err
 	}
@@ -34,6 +39,9 @@ func (s *Store) RecordAdvisorQuestion(ctx context.Context, runID int64, callID, 
 	}
 	if stage != "implement" || parent != 0 {
 		return out, fmt.Errorf("advisor question requires a parent implement run")
+	}
+	if err = decisionSource(ctx, tx, sourceDecision, runID); err != nil {
+		return out, err
 	}
 	var storedAt string
 	err = tx.QueryRowContext(ctx, `SELECT seq,run_id,at,kind,payload FROM events WHERE run_id=? AND kind='note'

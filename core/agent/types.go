@@ -144,7 +144,7 @@ type Spec struct {
 	AdviceRequest                                     *AdviceRequest
 	CheckAdvice                                       func(context.Context, Advice) (string, error)
 	RequestAdvice                                     func(context.Context, AdviceRequest) (int64, error)
-	AskReviewer                                       func(context.Context, string, Question) (int64, error)
+	AskReviewer                                       func(context.Context, string, ReviewQuestion) (int64, error)
 	Join                                              func(context.Context) (string, error)
 	WaitAnswer                                        func(context.Context) (expired bool, notice string, err error)
 	SubmitAnswer                                      func(context.Context) (expired bool, notice string, err error)
