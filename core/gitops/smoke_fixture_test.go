@@ -11,6 +11,52 @@ import (
 	"testing"
 )
 
+func checkCommitsBetweenReachabilityAndErrors(t *testing.T) {
+	t.Parallel()
+	r, dir, base := repository(t)
+	ctx := context.Background()
+	left := gitTest(t, dir, "commit-tree", base+"^{tree}", "-p", base, "-m", "left")
+	right := gitTest(t, dir, "commit-tree", base+"^{tree}", "-p", base, "-m", "right")
+	merged := gitTest(t, dir, "commit-tree", base+"^{tree}", "-p", left, "-p", right, "-m", "merge")
+	for _, tc := range []struct {
+		name, revision, head string
+		want                 []string
+	}{
+		{"linear", base, left, []string{left}},
+		{"same", merged, merged, nil},
+		{"both-parents", base, merged, []string{left, right, merged}},
+		{"exclude-first-parent", left, merged, []string{right, merged}},
+		{"exclude-second-parent", right, merged, []string{left, merged}},
+		{"diverged", left, right, []string{right}},
+		{"older-head", merged, base, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := r.CommitsBetween(ctx, tc.revision, tc.head)
+			if err != nil || len(got) != len(tc.want) {
+				t.Fatalf("commits = %v, %v; want %v", got, err, tc.want)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(" "+strings.Join(got, " ")+" ", " "+want+" ") {
+					t.Fatalf("missing %s in %v", want, got)
+				}
+			}
+		})
+	}
+	for _, tc := range []struct{ revision, head string }{
+		{"--bad", merged}, {base, "HEAD"},
+		{strings.Repeat("0", len(base)), merged}, {base, strings.Repeat("0", len(base))},
+	} {
+		if got, err := r.CommitsBetween(ctx, tc.revision, tc.head); err == nil || got != nil {
+			t.Fatalf("invalid range %+v returned %v, %v", tc, got, err)
+		}
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if got, err := r.CommitsBetween(canceled, base, merged); !errors.Is(err, context.Canceled) || got != nil {
+		t.Fatalf("canceled range = %v, %v", got, err)
+	}
+}
+
 func checkTaskStateSequence(t *testing.T) {
 	t.Parallel()
 	r, dir, base := repository(t)

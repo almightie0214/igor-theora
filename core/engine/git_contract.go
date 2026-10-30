@@ -42,6 +42,7 @@ type Git interface {
 	CompareRef(context.Context, string, string, string) (string, error)
 	BuildChanged(context.Context, string, string) (bool, error)
 	IsAncestor(context.Context, string, string) (bool, error)
+	CommitsBetween(context.Context, string, string) ([]string, error)
 	Upstream(context.Context, string) (string, bool, error)
 	PushCommit(context.Context, string, string, string) error
 	Fetch(context.Context, string, string) (gitops.CommandResult, error)

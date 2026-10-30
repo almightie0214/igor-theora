@@ -162,6 +162,7 @@ func TestTreeReads(t *testing.T) {
 		{"BaseTreeFiles", checkBaseTreeFiles},
 		{"BaseCheckCommit", checkBaseCheckCommit},
 		{"IsAncestorDistinguishesReachabilityAndErrors", checkIsAncestorDistinguishesReachabilityAndErrors},
+		{"CommitsBetweenReachabilityAndErrors", checkCommitsBetweenReachabilityAndErrors},
 		{"UpstreamLogGraphAndLimit", checkUpstreamLogGraphAndLimit},
 	} {
 		t.Run(tc.name, tc.run)

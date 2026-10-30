@@ -13,6 +13,7 @@ type rebuildReadGit struct {
 	Git
 	method string
 	err    error
+	cancel context.CancelFunc
 }
 
 func (g *rebuildReadGit) CommitExists(ctx context.Context, revision string) (bool, error) {
@@ -31,9 +32,53 @@ func (g *rebuildReadGit) RemoteHead(ctx context.Context, remote, branch string) 
 	return head, err
 }
 
+func (g *rebuildReadGit) CommitsBetween(ctx context.Context, revision, head string) ([]string, error) {
+	commits, err := g.Git.CommitsBetween(ctx, revision, head)
+	if g.method == "CommitsBetween" && g.err != nil {
+		if g.cancel != nil {
+			g.cancel()
+		}
+		return commits, g.err
+	}
+	return commits, err
+}
+
+func (g *rebuildReadGit) BuildChanged(ctx context.Context, revision, head string) (bool, error) {
+	changed, err := g.Git.BuildChanged(ctx, revision, head)
+	if g.method == "BuildChanged" && g.err != nil {
+		if g.cancel != nil {
+			g.cancel()
+		}
+		return changed, g.err
+	}
+	return changed, err
+}
+
+func caseRebuildGitCancel(t *testing.T) {
+	for _, method := range []string{"CommitsBetween", "BuildChanged"} {
+		t.Run(method, func(t *testing.T) {
+			t.Parallel()
+			f, _ := newGoalBuild(t, oneTask())
+			f.tick()
+			head := f.commit(map[string]string{"core/change.go": "new binary\n"})
+			f.moveMain(head)
+			recordBuildGoal(f, head)
+			ctx, cancel := context.WithCancel(f.ctx)
+			defer cancel()
+			f.e.deps.Git = &rebuildReadGit{Git: f.git, method: method, err: errors.New("git read failed"), cancel: cancel}
+			if err := f.e.Tick(ctx); !errors.Is(err, context.Canceled) {
+				t.Fatal("canceled judgment lost cancellation", err)
+			}
+			if len(f.calls(method)) != 1 || f.e.building != nil || f.e.buildTried != f.base || strings.Contains(f.log.String(), `"msg":"automatic rebuild failed"`) {
+				t.Fatal("canceled judgment was not exercised or consumed a switch point", f.log.String())
+			}
+		})
+	}
+}
+
 func caseRebuildGitRetry(t *testing.T) {
 	t.Setenv("THEORA_REBUILD_SKIP", "")
-	for _, method := range []string{"RemoteHead", "CommitExists"} {
+	for _, method := range []string{"RemoteHead", "CommitExists", "CommitsBetween", "BuildChanged"} {
 		t.Run(method, func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			f.deps.Revision = func() string { return f.base }
@@ -50,7 +95,11 @@ func caseRebuildGitRetry(t *testing.T) {
 			f.e.deps.Git = g
 			f.tick()
 			requireText(t, f.log.String(), `"level":"WARN","msg":"automatic rebuild failed"`, `"error":"git read failed"`)
-			if f.e.buildHead == next || len(f.calls("BuildChanged")) != 0 {
+			diffCalls := 0
+			if method == "BuildChanged" {
+				diffCalls = 1
+			}
+			if f.e.buildHead == next || len(f.calls("BuildChanged")) != diffCalls {
 				t.Fatal("failed lookup allowed a rebuild judgment")
 			}
 			calls, warnings := len(f.calls(method)), strings.Count(f.log.String(), `"level":"WARN"`)
@@ -66,7 +115,7 @@ func caseRebuildGitRetry(t *testing.T) {
 			g.err = nil
 			f.clock.advance(time.Nanosecond)
 			f.tick()
-			if len(f.calls(method)) <= calls || len(f.calls("BuildChanged")) != 1 || f.e.buildHead != next || !f.e.buildOn {
+			if len(f.calls(method)) <= calls || len(f.calls("BuildChanged")) != diffCalls+1 || f.e.buildHead != next || !f.e.buildOn {
 				t.Fatal("lookup did not retry and judge the new head after one minute", f.log.String())
 			}
 			if strings.Count(f.log.String(), `"msg":"automatic rebuild failed"`) != 1 {
