@@ -93,6 +93,16 @@ CREATE TABLE IF NOT EXISTS judge_usage (
   requests INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
   error TEXT NOT NULL DEFAULT '',
   spend_key TEXT, spend_at TEXT, estimated_usd REAL);
+CREATE TABLE IF NOT EXISTS jev_spend (
+  key TEXT PRIMARY KEY NOT NULL CHECK (length(trim(key))>0),
+  kind TEXT NOT NULL CHECK (kind IN ('usage','import','warning')),
+  at TEXT NOT NULL, source TEXT NOT NULL,
+  input_tokens INTEGER NOT NULL CHECK (typeof(input_tokens)='integer' AND input_tokens>=0),
+  estimated_usd REAL NOT NULL CHECK (estimated_usd>=0 AND estimated_usd<=1.7976931348623157e308),
+  cap_usd REAL NOT NULL CHECK (cap_usd>=0 AND cap_usd<=1.7976931348623157e308),
+  CHECK ((kind='warning' AND key='jev-warning:'||substr(at,1,7) AND source='' AND input_tokens=0 AND cap_usd>0)
+    OR (kind IN ('usage','import') AND substr(key,1,12)<>'jev-warning:' AND length(trim(source))>0)));
+CREATE INDEX IF NOT EXISTS jev_spend_month ON jev_spend(substr(at,1,7),kind);
 CREATE TABLE IF NOT EXISTS run_control (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   auto_start INTEGER NOT NULL DEFAULT 0 CHECK (auto_start IN (0,1)),
