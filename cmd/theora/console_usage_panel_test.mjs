@@ -109,8 +109,12 @@ const context=vm.createContext({...L,V,state,document,$:id=>nodes.get(id),Date:P
  post(path,body){posts.push({path,body});return nextPost();},
  get:async path=>{reads.push(path);assert.ok(['/api/snapshot','/api/quotas'].includes(path));return structuredClone(path==='/api/quotas'?apiRows:apiSnapshot);},
  paintPush(){},readVisiblePanels:async()=>{state.quotas=await context.get('/api/quotas');vm.runInContext('quotas();quotaProgress();accountQuotas();roleBadges()',context);},header(){},view:async()=>{},accountQuotas(){},roleBadges(){},markSelected(){},closeToast(){},fail:e=>notices.push(e.message),remember(){},closeMenus(){},menuKey(){}});
-// The slice keeps the panel's own registration; only its wiring is needed here.
-vm.runInContext(section('function focusKeys(','function closeToast(')+section('function quotas()','function resetTables()')+section('function quotaProgress()','function readRoles()')+section('async function refresh(reloadSettings','function revealDetail()')+section("document.addEventListener('click',event=>{\n const read=","$('search').oninput"),context);
+// Quota declarations must not capture another feature's top-level DOM registration.
+const quotaCalls=['quotaProgress','finishQuota','refreshQuota'].map(name=>{
+ const match=script.match(new RegExp(`^(?:async )?function ${name}\\([^]*?^\\}`,'m'));
+ assert.ok(match,'missing quota declaration: '+name);return match[0];
+}).join('\n');
+vm.runInContext(section('function focusKeys(','function closeToast(')+section('function quotas()','function resetTables()')+quotaCalls+section('async function refresh(reloadSettings','function revealDetail()')+section("document.addEventListener('click',event=>{\n const read=","$('search').oninput"),context);
 const draw=()=>vm.runInContext('quotas()',context), receive=()=>{state.snapshot=structuredClone(apiSnapshot);return vm.runInContext('refresh()',context);};
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const menu=()=>nodes.get('quota-menu'), list=()=>nodes.get('quota-list');

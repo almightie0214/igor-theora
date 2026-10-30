@@ -1,5 +1,5 @@
 Object.assign(state,{reloading:false});
-const panelTables={task:['tasks','runs','events'],goal:['goals','tasks'],quotas:['quotas','login'],design:['design_chats','design_turns','design_attachments','design_drafts','runs','tasks','task_inputs'],done:['tasks','goals','runs'],usage:['events','runs','model_usage','judge_usage','quotas','quota_observations','login','projects'],inbox:['inbox.hidden'],compare:['goals','tasks','runs','task_edges','events']};
+const panelTables={decision:['events','runs','task_inputs','design_chats','design_turns'],task:['tasks','runs','events'],goal:['goals','tasks'],quotas:['quotas','login'],design:['design_chats','design_turns','design_attachments','design_drafts','runs','tasks','task_inputs'],done:['tasks','goals','runs'],usage:['events','runs','model_usage','judge_usage','quotas','quota_observations','login','projects'],inbox:['inbox.hidden'],compare:['goals','tasks','runs','task_edges','events']};
 const panelReads=new Map();
 function readPanels(message,base=false) {
  const project=message?.project||currentProject(),owner=addressKey,key=owner+'|'+project;
@@ -30,6 +30,7 @@ async function readPanelsOnce(message,base) {
  if(own && hit('quotas'))work.push(get('/api/quotas').then(data=>{state.quotaReadError='';state.quotas=data;quotas();accountQuotas();quotaProgress();roleBadges();},error=>{if(!error.cancelled){state.quotaReadError=error.message;quotas();accountQuotas();}throw error;}));
  if(state.selected && source===state.source) {
   if(hit('task')){if(state.detailTab==='task')work.push(refreshTask(state.serial));else state.taskDirty=true;}
+  if(hit('decision'))work.push(invalidateDecisionTab());
   if(hit('goal') && state.detailTab==='goal')work.push(loadGoal(true));
   if(base || $('raw').getAttribute('aria-pressed')==='true' && tables.some(t=>['events','runs'].includes(t)))work.push(loadLog());
  }
