@@ -119,7 +119,7 @@ func checkCodexCredentialRequests(t *testing.T) {
 				if r.Method != "POST" || r.URL.Path != path || r.Header.Get("Authorization") != "Bearer "+bearer {
 					t.Error("incorrect Codex request target or authentication")
 				}
-				for name, value := range map[string]string{"ChatGPT-Account-ID": "acct", "OpenAI-Beta": "responses=experimental", "Originator": "codex_cli_rs", "session_id": "cache"} {
+				for name, value := range map[string]string{"ChatGPT-Account-ID": "acct", "OpenAI-Beta": "responses=experimental", "Originator": "codex_cli_rs", "session_id": "5e1ecee06a7fc06f305ae5c12acfe7a7f67b8ece7af76932ed3afab00c3c6921"} {
 					if key {
 						if len(r.Header.Values(name)) != 0 {
 							t.Errorf("unexpected key header %s", name)
