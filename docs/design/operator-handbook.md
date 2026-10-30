@@ -58,7 +58,7 @@
 
 사람 안내는 README와 OPERATOR-BRIEF, 프로젝트 공통 에이전트 경계는 AGENTS.md, 현행 엔진 규칙은 DESIGN·역할 계약이 소유한다. 문서 축약으로 gate/독립 검토·선택/중단·원인 수정·사용자 결과 변경 판단의 의미를 바꾸지 않는다.
 
-첫 Task의 deps에는 telegram-to-push/goal-review, free-commands/goal-review, decide-and-record/goal-review, advisor/goal-review, escalate-chat/goal-review, fresh-attempt/goal-review, unbounded-runs/goal-review, remove-coordinator/goal-review, decision-view/goal-review를 적는다. 등록된 실제 Task id를 쓰며 새 의존 Goal을 만들지 않는다. 이 Goal의 구현자가 다른 Goal의 사양·실행을 임의로 수정하지 않으며, 상위안과 충돌하면 소유 Goal과 필요한 공동 개정을 설계자에게 보고한다. 모든 선행의 최종 검토가 끝난 뒤 사람 안내를 전환한다는 명시적인 문서 발행 순서다.
+첫 Task의 deps에는 telegram-to-push/goal-review, free-commands/goal-review, decide-and-record/goal-review, finish-question-removal/goal-review, escalate-chat/goal-review, fresh-attempt/goal-review, unbounded-runs/goal-review, remove-coordinator/goal-review, decision-view/goal-review를 적는다. 등록된 실제 Task id를 쓰며 새 의존 Goal을 만들지 않는다. 이 Goal의 구현자가 다른 Goal의 사양·실행을 임의로 수정하지 않으며, 상위안과 충돌하면 소유 Goal과 필요한 공동 개정을 설계자에게 보고한다. 모든 선행의 최종 검토가 끝난 뒤 사람 안내를 전환한다는 명시적인 문서 발행 순서다.
 
 선행 설계는 최종 안내의 입력일 뿐 실제 실행 증거가 아니다. 예를 들어 사람 답·입력 보관은 docs/design/advisor.md:102–112, Task 대화는 docs/design/escalate-chat.md:97–109, 닫힘 취소는 docs/design/fresh-attempt.md:114–124, 결정 읽기는 docs/design/decision-view.md:9–15의 약속이다. 구현자는 실제 base의 같은 소유점과 가용 CLI를 먼저 읽는다. 약속과 코드가 다르면 없는 사용법이나 대체 명령을 만들어 안내하지 않고 차이를 기존 검토/질문 경계로 보고한다. 이 Goal이 선행 기능을 재구현하거나 완료 조건을 낮추지 않는다. 새 문맥 기능은 현재 사용자가 이 Goal에 명시적으로 추가한 §7–§9의 범위다.
 
@@ -108,7 +108,7 @@ RoleFiles의 OPERATOR-BRIEF 문구 고정 묶음만 명시적으로 제거한다
 ## 6. Task
 
 
-1. **`operator-guide` — 운영 브리프를 사람 행동 중심으로 줄인다** (문서 약 150줄, 테스트 묶음 삭제). 읽기: 이 설계 §0–§6, DESIGN §0.1·§3·§4.10·§6.1·§10.1·§10.3–§10.4·§11.1–§11.3·§12.1·§12.6·§14.3–§14.4·§15.1·§20.5–§20.6, 선행의 최종 입력/실패/설정 계약. 부족한 것: 1-1·1-3·1-4·1-6. 완료 조건: §3.1의 다섯 절과 §2 checklist를 만들고 실제 CLI·Task 입력·설정·완료와 항목별 근거를 대조한다. REVIEW-PROTOCOL §6은 병합 정본 DESIGN §4.3-6과 새 브리프의 §4/§5로, DESIGN §14.4의 운영 관찰 링크는 새 브리프 §4로 같은 Task에서 고친다. RoleFiles의 OPERATOR-BRIEF 문구 고정 묶음만 제거하며 나머지 RoleFiles·RoleInstructions·ContractSeparation 계약은 유지한다. 허용 경로: docs/core/OPERATOR-BRIEF.md, docs/core/REVIEW-PROTOCOL.md, docs/core/design/14-checks.md, core/agent/contract_role_files_test.go. touches: docs/core/OPERATOR-BRIEF.md, docs/core/REVIEW-PROTOCOL.md, docs/core/design/14-checks.md. deps: advisor/goal-review, decide-and-record/goal-review, decision-view/goal-review, remove-coordinator/goal-review, escalate-chat/goal-review, free-commands/goal-review, fresh-attempt/goal-review, unbounded-runs/goal-review, telegram-to-push/goal-review. checks: [["go","test","./core/agent","./core/policy","-run","^(TestRoleFiles|TestRoleInstructions|TestContractSeparation)$","-count=1"]].
+1. **`operator-guide` — 운영 브리프를 사람 행동 중심으로 줄인다** (문서 약 150줄, 테스트 묶음 삭제). 읽기: 이 설계 §0–§6, DESIGN §0.1·§3·§4.10·§6.1·§10.1·§10.3–§10.4·§11.1–§11.3·§12.1·§12.6·§14.3–§14.4·§15.1·§20.5–§20.6, 선행의 최종 입력/실패/설정 계약. 부족한 것: 1-1·1-3·1-4·1-6. 완료 조건: §3.1의 다섯 절과 §2 checklist를 만들고 실제 CLI·Task 입력·설정·완료와 항목별 근거를 대조한다. REVIEW-PROTOCOL §6은 병합 정본 DESIGN §4.3-6과 새 브리프의 §4/§5로, DESIGN §14.4의 운영 관찰 링크는 새 브리프 §4로 같은 Task에서 고친다. RoleFiles의 OPERATOR-BRIEF 문구 고정 묶음만 제거하며 나머지 RoleFiles·RoleInstructions·ContractSeparation 계약은 유지한다. 허용 경로: docs/core/OPERATOR-BRIEF.md, docs/core/REVIEW-PROTOCOL.md, docs/core/design/14-checks.md, core/agent/contract_role_files_test.go. touches: docs/core/OPERATOR-BRIEF.md, docs/core/REVIEW-PROTOCOL.md, docs/core/design/14-checks.md. deps: finish-question-removal/goal-review, decide-and-record/goal-review, decision-view/goal-review, remove-coordinator/goal-review, escalate-chat/goal-review, free-commands/goal-review, fresh-attempt/goal-review, unbounded-runs/goal-review, telegram-to-push/goal-review. checks: [["go","test","./core/agent","./core/policy","-run","^(TestRoleFiles|TestRoleInstructions|TestContractSeparation)$","-count=1"]].
 brief — 이유: 엔진 운영과 사람 행동이 한 브리프에 중복된다. 결과: 사람은 필요한 확인·답·지시·중단과 완료만 따라간다. 방법: 선행의 실제 경계에 대조해 다섯 절로 줄이고 현행 역참조를 함께 맞춘다.
 
 규칙: operator-handbook 설계 §0–§6과 위 DESIGN 지정 절·§3을 읽는다. 문서 정리와 지정된 문구 고정 테스트 묶음 삭제만 허용한다. DESIGN §14.4는 같은 Task에서 참조만 제자리 정정하고 동작은 바꾸지 않는다. 기존 TestRoleFiles·TestRoleInstructions·TestContractSeparation을 삭제·개명하거나 다른 문구/보안 검사를 약화하지 않는다. 안내별 실제 파일:줄 대응을 summary에 남기고 선행 미확인을 없는 명령/기능으로 보충하지 않는다. 전체 검사는 gate가 한다.
@@ -178,3 +178,8 @@ brief — 이유: 명시 관계를 저장해도 요청이 최근/미완료/겹�
 완료 Task는 당시 계약의 착륙 증거로 읽으며 정의·commit·검증을 바꾸지 않는다. 예산 보존 같은 중간 계약을 전체안보다 우선시하여 뒤의 제거 Goal을 막지 않는다. 후속이 실제 소비하는 계약만 deps로 둔다. 단순한 파일 겹침·등록 순서·문맥 묶음은 deps가 아니다. 원본 fresh-perspective/no-run-limits/drop-maestro/operator-brief는 닫힌 역사이며 활성 대체 Goal로 작업을 중복 등록하지 않는다.
 
 related_goals 지원 코드가 착륙하면 이 명시 목록 중 자기 자신을 뺀 id를 각 미완료 Goal의 관련 문맥으로 저장한다. 완료 Goal의 필드는 수정하지 않는다. 그 전에도 이 전체 책임표를 읽고 사양을 공동 대조한다.
+
+
+## 종료형 질문 제거 공급의 대체
+
+사용자가 승인한 새 출발에 따라 advisor의 미완료 question-cutover와 goal-review는 finish-question-removal에서 새 구현·독립 최종 검토로 대체된다. operator-guide는 advisor의 완료 현행 입력 기능을 재사용하고 종료형 경로 제거·최종 정합성 공급만 finish-question-removal/goal-review에서 소비한다. 기존 advisor의 닫힘을 완료로 바꾸지 않으며 다른 선행·완료 Task·검증·허용 경로는 보존한다.
