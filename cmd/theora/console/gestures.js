@@ -7,6 +7,20 @@ export function normalizeSequence(value) {
  return sequence.replace(/([LRUD])\1+/g,'$1');
 }
 
+export function startStroke(point) {
+ return {x:point.clientX,y:point.clientY,sequence:'',points:[{x:point.clientX,y:point.clientY}]};
+}
+
+export function sampleStroke(stroke,point) {
+ const x=point.clientX,y=point.clientY,last=stroke.points.at(-1);
+ if(x!==last.x || y!==last.y)stroke.points.push({x,y});
+ const dx=x-stroke.x,dy=y-stroke.y;
+ if(Math.hypot(dx,dy)<6 || Math.abs(dx)===Math.abs(dy))return;
+ const direction=Math.abs(dx)>Math.abs(dy)?(dx<0?'L':'R'):(dy<0?'U':'D');
+ if(!stroke.sequence.endsWith(direction))stroke.sequence+=direction;
+ stroke.x=x;stroke.y=y;
+}
+
 export function validatePreferences(value) {
  if(!value || typeof value!=='object' || Array.isArray(value) || typeof value.enabled!=='boolean')throw new TypeError('invalid enabled');
  if(!Array.isArray(value.bindings))throw new TypeError('invalid bindings');

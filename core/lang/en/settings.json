@@ -1,5 +1,8 @@
 {
   "마우스 제스처": "Mouse gestures",
+  "놓으면: {0}": "Release to: {0}",
+  "연결된 기능 없음": "No action assigned",
+  "스크롤 대상 없음": "No scroll target",
   "이 환경에만 적용됩니다. 앱과 브라우저는 따로 기억합니다.": "Applies only to this environment. The app and browser remember separate preferences.",
   "입력칸·선택한 글·링크·이미지는 기본 메뉴를 사용합니다. 브라우저 제스처와 충돌하면 끄세요.": "Input fields, selected text, links, and images use the default menu. Turn this off if it conflicts with browser gestures.",
   "조합": "Sequence",
