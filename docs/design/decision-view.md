@@ -124,3 +124,19 @@ brief — 이유: 로그만으로 판단과 후속 방향을 찾기 어렵다. �
 brief — 이유: 여러 Goal의 판단을 Task마다 열어 찾고 있다. 결과: 프로젝트 결정을 검색·필터해 같은 D 상세로 왕복한다. 방법: 결정 기능의 shell 선언과 기존 onScreen·table.js·출처·history·SSE를 연결한다.
 
 규칙: decision-view 설계 §0·§3–§6과 DESIGN §3·§14.2·§18.2–§18.4·§18.6 및 UI 기준을 읽는다. /decisions는 기존 consoleDecisionRoutes에 shell로 선언하며 공통 처리부에 주소별 예외를 추가하지 않는다. 새 문구는 detail이며 기존 공용 키를 수정하지 않는다. 읽기 화면에 답/승인 기능을 추가하지 않는다. from=decisions와 decision query를 같은 탐색 소유점에 연결해 기존 보드/이력/대화 왕복을 유지한다. Node는 기존 Go runner만 쓰고 모양 수치 단언은 하지 않는다. 전체 검사는 gate가 한다.
+
+## 남은 작업의 책임 경계
+
+이미 완료한 decision-sources/decision-producers/decision-history와 탭은 재구현하거나 다른 Goal에 다시 배정하지 않는다. 남은 decision-list는 완성된 원천 reader와 탭 탐색만 소비한다. 결정 기록·질문 생산 인터페이스 유지 책임은 decide-and-record/advisor의 실제 소유 경계다. 대기·입력 전달·판정 정책과 알림 비용 생산을 화면 Goal로 가져오지 않는다.
+
+## 전체안과 함께 확인할 Goal
+
+상위 결과와 책임 분할은 https://github.com/almightie0214/igor-theora/issues/945 이다. 2026-10-30 사용자는 완료 작업과 기존 Goal id를 보존하고 남은 사양·선행을 공동 수정하며, 등록 때 함께 확인할 Goal을 명시하도록 지시했다. 이 단락은 실행 선행을 추가하지 않는다.
+
+책임: simplify-landing=upstream 착륙, simplify-exec-control=실행 선택, no-preempt=빈자리 배정, free-commands=Task 명령 승인 제거, telegram-to-push=알림 전송·구독·journal, decide-and-record=결정/개발 자산 기록, advisor=구현 중 판단·입력·대기, escalate-chat=사람 답 대화 접수, unbounded-runs=토큰/시간·규모 예산 폐지와 Jev 비용 정책, fresh-attempt=실패 뒤 모델/대화·분할·attempt 정책, decision-view=결정 조회·표시, remove-coordinator=남은 조율자 제거, operator-handbook=사람 규칙·등록 설계 문맥.
+
+같이 확인할 현재 Goal id: simplify-landing, simplify-exec-control, no-preempt, free-commands, telegram-to-push, decide-and-record, advisor, escalate-chat, unbounded-runs, fresh-attempt, decision-view, remove-coordinator, operator-handbook.
+
+완료 Task는 당시 계약의 착륙 증거로 읽으며 정의·commit·검증을 바꾸지 않는다. 예산 보존 같은 중간 계약을 전체안보다 우선시하여 뒤의 제거 Goal을 막지 않는다. 후속이 실제 소비하는 계약만 deps로 둔다. 단순한 파일 겹침·등록 순서·문맥 묶음은 deps가 아니다. 원본 fresh-perspective/no-run-limits/drop-maestro/operator-brief는 닫힌 역사이며 활성 대체 Goal로 작업을 중복 등록하지 않는다.
+
+related_goals 지원 코드가 착륙하면 이 명시 목록 중 자기 자신을 뺀 id를 각 미완료 Goal의 관련 문맥으로 저장한다. 완료 Goal의 필드는 수정하지 않는다. 그 전에도 이 전체 책임표를 읽고 사양을 공동 대조한다.
