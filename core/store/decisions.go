@@ -12,21 +12,36 @@ import (
 )
 
 type Decision struct {
-	Seq       int64    `json:"-"`
-	RunID     int64    `json:"run_id"`
-	Goal      string   `json:"goal"`
-	Task      string   `json:"task"`
-	CallID    string   `json:"call_id"`
-	Situation string   `json:"situation"`
-	Choice    string   `json:"choice"`
-	Reason    string   `json:"reason"`
-	Attempt   int      `json:"attempt"`
-	Round     int      `json:"round"`
-	Lane      bool     `json:"lane"`
-	Paths     []string `json:"paths"`
+	Seq            int64    `json:"-"`
+	RunID          int64    `json:"run_id"`
+	Goal           string   `json:"goal"`
+	Task           string   `json:"task"`
+	CallID         string   `json:"call_id"`
+	Situation      string   `json:"situation"`
+	Choice         string   `json:"choice"`
+	Reason         string   `json:"reason"`
+	Attempt        int      `json:"attempt"`
+	Round          int      `json:"round"`
+	Lane           bool     `json:"lane"`
+	Paths          []string `json:"paths"`
+	SourceDecision int64    `json:"source_decision,omitempty"`
+	SourceInput    int64    `json:"source_input,omitempty"`
 }
 
 func (s *Store) RecordDecision(ctx context.Context, d Decision, at time.Time) (out Decision, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return out, fmt.Errorf("begin decision: %w", err)
+	}
+	defer rollback(tx, &err)
+	out, err = recordDecision(ctx, tx, d, at)
+	if err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
+
+func recordDecision(ctx context.Context, tx *sql.Tx, d Decision, at time.Time) (out Decision, err error) {
 	if d.RunID <= 0 || d.CallID == "" {
 		return out, fmt.Errorf("decision requires run and call_id")
 	}
@@ -40,12 +55,10 @@ func (s *Store) RecordDecision(ctx context.Context, d Decision, at time.Time) (o
 	if err != nil {
 		return out, fmt.Errorf("encode decision: %w", err)
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return out, fmt.Errorf("begin decision: %w", err)
-	}
-	defer rollback(tx, &err)
 	if err = decisionOwner(ctx, tx, d); err != nil {
+		return out, err
+	}
+	if err = decisionReferences(ctx, tx, d); err != nil {
 		return out, err
 	}
 	var existing string
@@ -67,9 +80,6 @@ func (s *Store) RecordDecision(ctx context.Context, d Decision, at time.Time) (o
 	} else {
 		return out, fmt.Errorf("find decision: %w", err)
 	}
-	if err = tx.Commit(); err != nil {
-		return out, fmt.Errorf("commit decision: %w", err)
-	}
 	return d, nil
 }
 
@@ -83,7 +93,13 @@ func decisionOwner(ctx context.Context, tx *sql.Tx, d Decision) error {
 	if err != nil {
 		return fmt.Errorf("read decision run: %w", err)
 	}
-	if goal != d.Goal || task != d.Task || attempt != d.Attempt || round != d.Round || (parent != 0) != d.Lane || stage != "implement" {
+	if goal != d.Goal || task != d.Task || attempt != d.Attempt || round != d.Round {
+		return fmt.Errorf("decision ownership does not match run")
+	}
+	if stage == "advisor" && !d.Lane {
+		return attemptDecisionOwner(ctx, tx, d)
+	}
+	if (parent != 0) != d.Lane || stage != "implement" {
 		return fmt.Errorf("decision ownership does not match run")
 	}
 	return nil

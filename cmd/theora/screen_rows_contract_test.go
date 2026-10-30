@@ -66,14 +66,14 @@ func checkScreenHumanQuestions(t *testing.T) {
 	for i, raw := range base.data["sources"].([]any) {
 		row := raw.(map[string]any)
 		compareEqual(t, row["project"], sources[i].ID)
-		checkScreenHumanInbox(t, row["snapshot"].(map[string]any), sources[i], [][3]int64{qa, qb}[i][:])
+		checkScreenHumanInbox(t, row["snapshot"].(map[string]any), sources[i], [][3]int64{qa, qb}[i][1:])
 	}
 	out := projectRequest(designFresh(a, sa), "POST", "/task/tell?project="+sources[1].ID, "application/x-www-form-urlencoded", "task=g%2Ft&text=first+answer")
 	designStatus(t, out, 200, "")
 	signals.change(b, []string{"events", "task_inputs"})
 	changed := screenFind(t, screenBatch(t, events), "rows").data
 	compareEqual(t, changed["project"], sources[1].ID)
-	checkScreenHumanInbox(t, changed, sources[1], []int64{qb[1], qb[2]})
+	compareEqual(t, changed["inbox"], nil)
 	tasks := changed["tasks"].([]any)
 	compareEqual(t, len(tasks), 1)
 	task := tasks[0].(map[string]any)
@@ -85,7 +85,7 @@ func checkScreenHumanQuestions(t *testing.T) {
 	compareEqual(t, len(again.data["sources"].([]any)), 2)
 	for i, raw := range again.data["sources"].([]any) {
 		row := raw.(map[string]any)
-		want := qa[:]
+		want := qa[1:]
 		if i == 1 {
 			want = []int64{qb[1], qb[2]}
 		}
@@ -105,7 +105,10 @@ func checkScreenHumanInbox(t *testing.T, data map[string]any, source consoleProj
 		if seq == want[len(want)-1] {
 			goal, task = "noise", "early"
 		}
-		compareEqual(t, []any{row["goal"], row["task"], row["text"], row["instruction"], row["reason"]}, []any{goal, task, "choose path", "select this", "human only"})
+		compareEqual(t, []any{row["goal"], row["task"], row["text"], row["instruction"], row["reason"]}, []any{goal, task, nil, nil, nil})
+		if row["chat"] == nil || row["title"] == "" {
+			t.Fatal("question link missing", row)
+		}
 		seen[seq] = true
 	}
 	for _, seq := range want {

@@ -76,6 +76,7 @@ type attemptState struct {
 	gitExpected                               *taskGitState
 	gitSubmitTree                             string
 	gitChanged                                bool
+	roundEnd                                  *attemptEnd
 }
 
 // Non-review rounds submit no dispositions; retain the last finding response.
@@ -192,7 +193,12 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 		if countErr != nil {
 			return countErr
 		}
-		if (kind != graph.GateFailed && kind != graph.ReviewRejected) || ordinary >= e.settings().Limits.MaxFixRounds {
+		if kind != graph.GateFailed && kind != graph.ReviewRejected {
+			return err
+		}
+		a.roundEnd = &attemptEnd{MaxFixRounds: e.settings().Limits.MaxFixRounds, OrdinaryRounds: ordinary}
+		a.roundEnd.Consuming = ordinary >= a.roundEnd.MaxFixRounds
+		if a.roundEnd.Consuming {
 			return err
 		}
 		if closeErr := e.closeStage(ctx, a, err, ""); closeErr != nil {
@@ -236,7 +242,7 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 		}
 		a.job.runSettings = settings
 	}
-	a.stage, a.result, a.usage = stage, nil, store.Usage{}
+	a.stage, a.result, a.usage, a.roundEnd = stage, nil, store.Usage{}, nil
 	id, err := e.deps.Store.StartRun(ctx, store.Run{GoalID: a.task.GoalID, TaskID: a.task.ID,
 		Attempt: a.task.Attempt, Round: a.round, Stage: stage, StartedAt: e.deps.Clock.Now(),
 		Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate})
@@ -383,20 +389,28 @@ func stageResult(a *attemptState, patch string, cause error) ([]byte, error) {
 	if patch != "" || budget != "" {
 		data, err = mergeResultFields(data, patch, budget, a.salvageBytes)
 	}
-	if err == nil && a.afterAbort != nil {
-		var value map[string]json.RawMessage
-		if err = json.Unmarshal(data, &value); err != nil {
-			return nil, err
-		}
-		if value == nil {
-			value = map[string]json.RawMessage{}
-		}
-		value["after_abort"], err = json.Marshal(a.afterAbort)
-		if err == nil {
-			data, err = json.Marshal(value)
-		}
+	if err == nil {
+		data, err = attemptAbortResult(data, a.afterAbort)
 	}
-	return data, err
+	if err != nil {
+		return nil, err
+	}
+	return attemptEndResult(data, a.roundEnd)
+}
+
+func attemptAbortResult(data []byte, next *mergedNext) ([]byte, error) {
+	if next == nil {
+		return data, nil
+	}
+	var value map[string]json.RawMessage
+	if err := json.Unmarshal(data, &value); err != nil {
+		return nil, err
+	}
+	if value == nil {
+		value = map[string]json.RawMessage{}
+	}
+	value["after_abort"], _ = json.Marshal(next)
+	return json.Marshal(value)
 }
 
 func heldStageResult(data []byte, a *attemptState, cause error) ([]byte, error) {

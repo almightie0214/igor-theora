@@ -32,6 +32,7 @@
 | ready | done | `goal-review`의 `ReviewPassed`, 현재 통합 head 기록 |
 | running | ready | 상한 미만의 소모 실패, provider 장애·interrupted·conflict_unresolved, 또는 reset |
 | running | blocked | 소모 실패가 attempt 상한에 도달, `needs_input`, implement 한도 대기 또는 코드 예산 대기 |
+| running | pending | 준비된 `AttemptSplit`, 양의 attempt 일반 Task의 유효 source 분할 적용, attempt 유지 |
 | blocked | ready | 의존이 완료된 `Retry`(Task 범위 `restart`의 막힌 대상 포함), 또는 원인이 맞는 `Answer`·`BudgetGrant` |
 | blocked | pending | `Retry`(Task 범위 `restart`의 막힌 대상 포함)인데 done이 아닌 선행이 있음 |
 | pending·ready·blocked·paused | blocked | `Close`, reason `closed: <사유>`, attempt 유지 |
@@ -44,6 +45,8 @@
 | paused | ready | attempt 0 `goal-review` 재시작, 별도 리뷰 경로 유지 |
 
 최초 `AttemptStarted`만 attempt 0을 1로 만든다. 소모 실패는 상한 미만이면 다음 attempt 번호로 올리고, 상한에서는 그 번호로 blocked가 된다. `Retry`는 0으로 돌리고 `Answer`·`BudgetGrant`·reset은 유지한다. `Answer`는 `needs_input: ` blocked 또는 선행이 완료된 양의 attempt의 paused/answer_wait에만, `BudgetGrant`는 `budget_exhausted: `·`line_budget: ` blocked에만 허용한다. 빈 질문·빈 merge commit·알 수 없는 failure는 거부한다. `Transition`은 상태뿐 아니라 결과 attempt·blocked reason·pause reason·merged commit과 출발 pause reason을 함께 반환하므로 store에 별도 전이 계산을 두지 않는다. paused가 아니면 pause reason은 빈 값이다. 이유가 없는 기존 paused는 user_stop으로 읽으며 답으로 풀지 않는다. store는 writer 잠금 아래 현재 이유로 전이를 재검증하므로 답 판정 뒤 user_stop으로 바뀐 Task에 옛 답 전이를 적용하지 못한다. 답 저장 자체는 dispatch가 아니다. 사람 대기의 질문 사건 id·시작·기한은 구현 run의 `answer_wait` note에 저장하고, 실행 주체가 합류·정리 뒤 `AnswerWaitExpired`를 적용해 슬롯을 반환한다. 답 입력은 질문 사건 seq에 연결하며 실제 dispatch까지 미전달 상태와 우선권을 유지한다.
+
+분할 전이는 engine이 Task 결정 잠금 아래 결정 파일을 완결한 뒤, 유효한 종료 소모 실패 source·확정 선택을 검증하는 전용 store writer에서만 적용한다. 일반 `ApplyTransition`은 source 없는 `AttemptSplit` 결과를 받지 않는다. 비교 Task는 분할하지 않으며 전이는 attempt를 유지하고 이전 reason·commit을 비운다. 분할 writer와 저장 선택 소비는 준비되지만 실제 실패 정책의 자동 생산·분할 실행은 비활성이다.
 
 `Retry`·`Answer`·`Close`는 running Task에 적용하지 않는다. `CloseGoal`은 running Task가 있는 Goal을 거부하고, 나머지 done 아닌 Task를 닫으며 done은 그대로 둔다. 사용자 쓰기 뒤에는 엔진을 wake한다. `start`·`stop`은 실행 선택만 바꾸며 lifecycle을 바꾸지 않는다. Task 범위 `restart`만 같은 transaction의 대상 판정에서 closed가 아닌 blocked이면 기존 `Retry` 전이·기록과 실행 선택을 함께 저장한다. 막히지 않은 대상은 선택만 바꾸고 함께 선택하는 선행의 막힘은 풀지 않는다 (§4.10).
 
@@ -117,7 +120,7 @@ capture·gate·review, 병합 잠금·병합 tree gate와 그 실패 뒤 수정 
 
 commit 전 cached diff의 삭제되지 않은 모든 파일에서 충돌 표식의 세 줄 짝을 검사한다. `MERGE_HEAD`가 있으면 status가 비어 있어도 부모 둘인 commit을 만든다. 표식이 남으면 commit하지 않고 충돌 round를 연다 (§4.8).
 
-commit 직후 main head가 base와 다르면 먼저 `capture_sync{from,to,candidate}` note를 쓰고 그 head를 Task worktree에 병합한다. 깨끗하면 result의 `synced{base,candidate}`로 base·candidate를 바꾸어 최종 tree를 gate·review한다. 충돌이면 표식을 남기고 capture를 `merge_conflict`와 `continue.kind: conflict`로 닫아 round+1 implement로 간다. 비교 attempt는 head가 고정이므로 sync하지 않는다. 무변경 병합 tree round는 §4.8처럼 sync를 merge에 맡긴다.
+commit 직후 main head가 base와 다르면 먼저 `capture_sync{from,to,candidate}` note를 쓰고 그 head를 Task worktree에 병합한다. 깨끗하면 result의 `synced{base,candidate}`로 base·candidate를 바꾸어 최종 tree를 gate·review한다. 충돌이면 표식을 남기고 capture를 `merge_conflict`와 `continue.kind: conflict`로 닫아 round+1 implement로 간다. 비교 attempt는 head가 고정이므로 sync하지 않는다. 무변경 병합 tree round는 §4.8처럼 sync를 merge에 맡긴다. 실패 판단의 source는 실제 종료한 capture run이다. `empty_candidate`·`internal_error`·충돌 round 상한의 `merge_conflict`를 성공한 직전 implement로 대체하지 않는다.
 
 구현 위치: `core/engine/stages.go`의 `captureCandidate`, `capture_sync.go`, `conflict_markers.go`, `core/gitops/changes.go`.
 
@@ -125,7 +128,7 @@ commit 직후 main head가 base와 다르면 먼저 `capture_sync{from,to,candid
 
 §6의 gate를 Task worktree에서 실행한다. 정의는 attempt base에서 읽고, 같은 후보의 직접 Go 전체 검사로 충족됨이 확정되는 Task `checks`는 gate의 패키지 합집합으로 한 번 검사한다. 나머지 checks는 gate 파일 명령을 모두 통과한 뒤 원래 argv 순서로 별도 실행한다. 파일이 없을 때만 `checks`도 실행하지 않고 gate run 없이 review로 가며 capture result에 `gate: "absent"`를 남긴다. 다른 읽기 오류는 오류이며, 정의가 있으면 파싱 실패·빈 commands도 gate run 실패다. 수정 round의 검사 선택과 출력 요약·발췌·원문 참조 규칙은 §6을 따른다.
 
-실패하고 보통 round 수가 `max_fix_rounds`보다 작으면 같은 worktree·같은 implementer 대화에 gate 출력을 붙여 fix round로 간다. 상한이면 `gate_failed`로 attempt를 실패시킨다. `max_fix_rounds`는 최초 구현을 포함한 보통 round 수다. 충돌 round의 별도 한도는 §4.8을 따른다.
+실패하고 보통 round 수가 `max_fix_rounds`보다 작으면 같은 worktree·같은 implementer 대화에 gate 출력을 붙여 fix round로 간다. 상한이면 `gate_failed`로 attempt를 실패시킨다. gate/review 종료 결과의 `attempt_end`에는 이 판정에서 사용한 보통 round 수·max_fix_rounds·소모 여부를 고정한다. 실패 요청 저장 전 틈과 미확정/확정 요청 재처리에서도 현재 설정으로 이 결과를 다시 분류하지 않는다. 이미 기록한 요청은 원래 source 신원과 결정을 유지하며, 종료 판정 근거가 없거나 모순되면 새 구현/빈 성공으로 우회하지 않고 오류로 남긴다. `max_fix_rounds`는 최초 구현을 포함한 보통 round 수다. 충돌 round의 별도 한도는 §4.8을 따른다.
 
 #### 4.3-5 review
 
@@ -185,7 +188,8 @@ Goal의 마지막 미완료 Task라면 성공 merge 결과 저장 뒤 done 전�
 
 run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `conflict_unresolved`, `merged_gate_failed`, `merge_raced`, `budget_exhausted`, `line_budget`, `compaction_failed`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `needs_input`, `interrupted`, `internal_error`다 (`core/graph/model.go`). `internal_error` result에는 원인 `error`를 2,000자까지 남기고 Task stage 실패를 WARN `stage failed`로 기록한다.
 
-- `interrupted`·provider 장애·질문·`conflict_unresolved`는 attempt를 소모하지 않는다. continuation이 있는 충돌·병합 tree 실패도 Task 전이 없이 같은 attempt의 round를 연다. 나머지는 소모하되 아래 예산 대기는 예외다.
+- `interrupted`·provider 장애·질문·`conflict_unresolved`는 attempt를 소모하지 않는다. graph의 공통 `ConsumesAttempt`가 소모 분류를 소유하며 구현 한도 대기와 코드 예산 대기는 제외한다. 유효한 continuation의 충돌·병합 tree 실패와 남은 보통 fix round도 Task 전이 없이 같은 attempt를 잇는다. continuation 키의 존재만으로 소모 실패를 숨기지 않으며 원문 결과의 구조·연결 gate를 기존 재진입 검증으로 확인한다.
+- 실패 판단은 준비 API로만 제공하며 소모 실패의 자동 생산·정책 전환은 활성화하지 않는다. 현재 Task 실행의 종료한 주 실행 source와 공통 소모 분류·유효 continuation 판정을 함께 확인하고 `failure` 요청을 events에 멱등 기록한다. 주 실행 자격에 stage 허용 목록을 쓰지 않으며 다른 Task/attempt·보조 자식·성공/미종료 source와 게시 불명확 상태는 거부하거나 기존 비소모 경로로 둔다. 기존 attempt job 문맥이 읽기 전용 검토자 자식의 취소·합류를 소유하고 실패 기록용 30초 문맥으로 모델을 기다리지 않는다. continue/split/기존 human 선택은 실제 제출 자식과 call_id의 결정으로 확정하며 Markdown 완결 뒤에만 성공을 반환한다. 여기서 Task 전이·분할·모델 회전은 적용하지 않는다. 일반 결정·질문의 부모 검증은 유지한다.
 - `provider_unavailable`: ready로 돌아가고 새 run admission은 `provider_backoff` 동안 멈춘다. 연속 발생마다 2배, 최대값과 초기값은 §11이며 성공한 completed 응답은 초기화한다. 진행 중인 다른 attempt는 계속한다.
 - `provider_rejected`: 로그인·자격 수정 안내 뒤 auth 파일 변경을 확인할 때까지 새 run admission을 멈춘다. `ErrProviderRejected`와 `context_length_exceeded`가 아닌 failed 응답이 auth pause 대상이다. 과부하·서버 장애·모델 미지원은 unavailable 쪽이며 인증 pause로 바꾸지 않는다. provider별 분류·계정·모델 사슬은 §8을 참고한다.
 - provider 실패 run의 `fail`도 worktree·브랜치·출력을 지우지 않고 salvage를 남긴다. 실패 run은 이력에 남는다. backoff·auth pause는 메모리 상태라 엔진 재시작 시 초기화한다. `canStart`가 풀린 뒤 §4.7로 같은 attempt·round를 잇는다.
@@ -239,6 +243,8 @@ reset과 이후 tick은 완료된 Task의 미소비 개발 보조물 게시 요�
 구현 위치: `core/engine/reset.go`의 `resetTasks`·`resetSideRuns`, `restart.go`의 `interruptOpenRuns`.
 
 ### 4.7 이어 가기·재진입·worktree 이어받기
+
+저장 질문 marker가 있는 needs_input run의 답은 공통 Task 입력으로 읽는다. paused/answer_wait의 미소비 연결 답은 기존 선행·선택·슬롯·touches 판정과 paused 재시작을 통과하여 attempt·round·worktree를 잇는다. 원문 operator_answer를 packet이나 질문 전용 feedback에 다시 넣지 않되 marker 없는 종료형 질문과 한도 승인·retry는 기존 의미를 유지한다. merge 원천의 marker 질문은 병합 직행 대신 같은 round의 구현 요청에서 연결 답을 먼저 소비하고 다시 capture·gate·독립 검토를 거친다. 소비 구현의 첫 요청 전 중단·반복 재시작도 같은 round의 merge marker 원천까지 연결하며, 요청 저장 뒤에는 원래 요청의 답을 복원해 다시 큐에 추가하지 않는다. merge 원천 연결은 소비 구현의 진입만 결정하며, 본 요청을 가진 마지막 구현의 답·한도 승인·대화 복원은 일반 구현 재진입과 같은 판정을 쓴다. 한도 승인 이유는 새 packet뿐 아니라 이어가는 실제 요청의 안내에도 전달한다. marker 없는 기존 merge 질문 이력은 병합 재진입 정책을 유지한다. 초기화가 기존 질문을 marker나 paused로 바꾸지는 않는다 (§5.3).
 
 #### 같은 attempt의 복원
 
@@ -352,6 +358,8 @@ deps의 Task id는 같은 Goal, `<goal>/<task>`는 다른 Goal을 가리킨다. 
 
 `goal update`는 `drop_deps`로 pending·blocked Task(goal-review 제외)의 기존 선행을 지우고 `add_deps`로 더한다. 삭제는 사이클을 만들 수 없으므로 최종 edge의 그래프 검증만 다시 지난다. 지운 선행의 계약이 아직 main에 없으면 그 Task의 구현·독립 리뷰가 잡는다. 자동 Goal review edge와 새 Task의 edge도 포함해 최종 edge를 쓴 같은 transaction에서 선행 방향을 거슬러 Goal 경계를 넘는 사이클을 검사하며 오류면 모두 rollback한다. 선행 변경은 실행 선택 snapshot·우선순위·running Task를 바꾸지 않는다. 사용자 쓰기 뒤 엔진 wake(§4.2)와 다음 Tick의 `Ready`가 새 그래프를 반영한다. 저장소의 `Edges(goal)`는 양쪽 Goal 관련 edge를 돌려주므로 엔진이 전체 그래프를 합칠 때 `edge.GoalID == goal.ID`인 것만 취해 중복하지 않는다. 저장·CLI 표시는 §5·§10을 참고한다.
 
+유효 실패 선택의 분할은 같은 Goal 안에 작은 선행을 더하고 원 Task를 최종 통합 Task로 남긴다. 원래 결과·완료 검사·기존 선행을 유지하고 통합 의무와 새 선행을 더한다. 일반 갱신의 done·최종 검토 시작 제한을 풀지 않으며, 자동 goal-review의 경로·의존 재계산과 교차 사이클 검사를 같은 transaction에서 수행한다. 원 Task의 pending 상태·명시 deps에 따른 자식 상태·그래프·선택·적용 note 중 하나라도 실패하면 모두 rollback한다 (§5.3·§10.4).
+
 #### Goal 최종 검토
 
 `WithGoalReview`는 Task가 2개 이상이고 `goal-review`가 없으며 `theora-` 예약 Goal이 아닐 때 마지막 Task를 덧붙인다. 제목은 `Goal 최종 검토`, spec은 “이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.”다. deps는 다른 Task 전부, 등록 시 touches·allowed는 합집합이다. touches 50·allowed 100개를 넘으면 두 목록을 같은 깊이의 상위 접두로 줄여 포함 관계를 유지한다. 다른 Task의 allowed가 하나라도 비었으면 review allowed도 빈 목록이다.
@@ -385,6 +393,8 @@ Store 요청은 scope(project/goal/task/tasks), action(start/stop/restart), Targ
 - 프로젝트별 Goal 우선순위 목록은 그 Goal의 끝나지 않은 Task와 끝나지 않은 전이 선행 전체에 순위를 준다. 공유 선행은 각 Goal 묶음에 모두 들며 실행 순위는 가장 높은 것을 받는다. 사용자가 고른 Goal을 먼저 끝내려면 다른 Goal의 선행도 먼저 풀어야 하기 때문이다. 순위는 실행 선택과 별개라 미선택 Task를 시작하지 않는다. 순서나 큐를 따로 저장하지 않고 자리 판단마다 현재 그래프·선택·목록에서 다시 계산하여 등록·추가·목록 변경을 반영한다. 선행이나 touches 대기 중인 앞 Goal 때문에 실행 가능한 독립적인 뒤 Goal까지 막지 않으며, 순위는 다음 빈자리의 시작 후보에만 적용한다 (§4.5).
 - `SetGoalPriority`는 선택 쓰기와 같은 writer transaction에서 expected generation을 확인한다. 알려진 일반 미완료 Goal만 중복 없이 받아 전체 순위를 비운 뒤 목록 순서를 저장하고 generation을 한 번 올린다. 실패는 전부 rollback한다. Goal이 done·closed가 되는 Task 전이는 같은 transaction에서 양의 순위를 지우고 generation을 한 번 올린다. 순위를 바꾸는 모든 쓰기가 generation을 올리므로 엔진이 판단 중 목록 변경을 알아챌 수 있고, 닫은 Goal을 다시 열어도 옛 순위는 돌아오지 않는다.
 - `start`·`stop`은 status·attempt·blocked reason·기록을 바꾸지 않는다. 단 answer_wait 상태에서 선택 해제를 저장하면 이유는 user_stop으로 바뀐다. 이미 열린 구 선택 writer나 냉기동 reset도 같은 저장 trigger를 지나며, 다시 선택해도 답이 사용자 정지를 풀지 못하도록 user_stop을 유지한다. answer_wait 진입·재시작은 같은 writer transaction에서 현재 선택을 재확인한다. `restart`는 같은 transaction의 같은 snapshot에서 대상 하나가 closed가 아닌 blocked일 때만 기존 `Retry`를 적용한다. 의존이 완료됐으면 ready, 남았으면 pending으로 바꾸고 attempt는 0으로 돌리며 그 Task의 최근 run에 `operator_action{by:"human",action:"retry"}`를 남긴다(기록할 run이 없으면 note 없음). 막히지 않은 대상은 상태·attempt를 유지한 채 start와 같이 선택만 저장하고, 함께 선택하는 선행의 막힘은 풀지 않는다. closed 대상은 `ErrExecutionTargetEnded`로 거부한다. 막힘 해제와 시작 요청이 갈라지지 않게 하되 일반 일괄 시작이 막힘을 풀지는 않기 위한 구분이다. 어떤 선택 요청도 job을 만들지 않는다. `ExecutionCandidates`는 선택된 pending·ready·paused에 의존 완료 조건을 적용하는 순수 함수이며 blocked를 우회하지 않는다. paused/user_stop은 실제 dispatch 때만 `ExecutionStarted`로 기존 attempt를 잇는다. paused/answer_wait는 질문에 연결된 미전달 사람 답이 있는 후보만 admission에 넣고 실제 dispatch에서 `Answer`로 잇는다 (§4.5).
+
+실패 분할의 자식 선택은 현재 선택된 원 Task의 위임에 한정한다. source에 저장한 정의·attempt·대상 command_generation과 현재 선택을 writer 잠금 아래 다시 검사하고 기존 선택·세대 writer로 원 Task와 이번에 삽입된 자식·자동 goal-review만 함께 저장한다. 다른 Task·과거 미선택 선행으로 선택을 넓히지 않으며 auto_start·기존 최초 요청 순서·우선순위를 유지한다. stop·정의 변경·세대 경합 뒤 낡은 판단은 자식을 등록하거나 선택하지 못한다. 저장된 적용을 다시 소비해도 자식·edge·적용 note를 중복 생성하지 않는다.
 
 사용자 종료는 선택 해제를 먼저 저장한 뒤 해당 job만 취소한다. worker 종료·그 run 임시 자료 정리를 확인할 때까지 running의 슬롯·touches를 유지한다. worktree·브랜치·대화·attempt·출력·사용량은 남기고 paused를 기록한다. 종료 도중 start는 최신 선택·generation만 기록하며 기존 job이 끝나기 전에 새 job을 띄우지 않는다. 늦은 lifecycle·run 결과는 선택·generation을 쓰지 않는다. 확정 게시가 있으면 done이며 게시 여부가 불명확하면 새 게시 없는 확인 경로로 판정하기 전까지 running과 자료를 유지한다. 중단·정리·기록 실패를 paused 성공으로 숨기지 않는다. 같은 프로세스의 paused 재시작은 §4.7을 재사용하며 전체 reset·integration 재생성·전체 임시 자료 삭제를 하지 않는다.
 

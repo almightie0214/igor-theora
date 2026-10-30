@@ -45,7 +45,7 @@ func humanQuestionsSQL(task string) string {
 	return humanExecutionSQL(task) + `, human_questions AS (
  SELECT q.seq,q.run_id,q.payload,q.at,child.goal_id,child.task_id,child.attempt
  FROM execution_runs child CROSS JOIN events q ON q.run_id=child.id AND q.kind='note'
- WHERE child.stage='advisor'
+ WHERE (child.stage='advisor' OR ` + storedQuestionSQL + `)
  AND CASE WHEN json_valid(q.payload) THEN json_type(q.payload,'$.human_question') END='object'
  AND NOT EXISTS(SELECT 1 FROM task_inputs i WHERE i.goal_id=child.goal_id AND i.task_id=child.task_id
  AND i.kind='human_answer' AND i.source_question=q.seq)

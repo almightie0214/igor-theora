@@ -77,8 +77,10 @@ function chatBadge(c,open) {
  return status+unread;
 }
 const chatDeleteNote=t('작업 중에는 삭제할 수 없습니다. 먼저 중지하세요.');
+const chatDeleteReason=chat=>chat?.delete_reason||(chat?.running?chatDeleteNote:'');
 function chatActions(chat) {
- return [t('설정'),t('압축'),t('초기화'),t('삭제')].map((label,i)=>`${i===3?'<div class="menu-sep" role="separator"></div>':''}<button class="btn${i===3?' btn-danger':''}" role="menuitem" data-chat-action="${['scope','compact','reset','delete'][i]}"${i===3&&chat?.running?` aria-disabled="true" title="${chatDeleteNote}" data-tip="${chatDeleteNote}" aria-description="${chatDeleteNote}"`:''}>${label}</button>`).join('');
+ const note=V.esc(chatDeleteReason(chat));
+ return [t('설정'),t('압축'),t('초기화'),t('삭제')].map((label,i)=>`${i===3?'<div class="menu-sep" role="separator"></div>':''}<button class="btn${i===3?' btn-danger':''}" role="menuitem" data-chat-action="${['scope','compact','reset','delete'][i]}"${i===3&&note?` aria-disabled="true" title="${note}" data-tip="${note}" aria-description="${note}"`:''}>${label}</button>`).join('')+`<small data-chat-delete-note${note?'':' hidden'}>${note}</small>`;
 }
 function chatGroup(group,id,source,folded,limit,back='') {
  const key=V.esc(group.project),name=V.esc(group.name),closed=folded.has(group.project);
@@ -187,6 +189,7 @@ function thread(data,engine,profile,source) {
  };
  const turns=(data?.turns||[]).filter(turn=>turn.delivery!=='cancelled').map(turn=>{
   const user=time(turn.created_at),answer=time(turn.answered_at);
+  if(turn.kind==='task_question')return `<article data-thread-turn="${turn.id}">${user.divider}<div class="design-answer" data-message="${turn.id}:answer"><div class="design-answer-column"><div class="design-bubble theirs"><small>${t('Task 질문')}</small><p data-user class="design-message">${V.esc(turn.answer||'')}</p><small data-task-answer-status>${V.esc(turn.task_answer_status||'')}</small><div class="design-bubble-meta">${bodyCopyButton('answer',turn.id,turn.answer)}${answer.clock}</div></div></div></div></article>`;
   const work=turn.run_id||(!turn.answer&&!turn.error&&!['queued','steer','cancelled'].includes(turn.delivery))?`<div class="design-work" data-progress="${turn.id}"></div>`:'';
   return `<article data-thread-turn="${turn.id}">${user.divider}${turnRequest(turn,user.clock,source)}${answer.divider}<div class="design-answer" data-message="${turn.id}:answer">${V.assistantPhoto(profile)}<div class="design-answer-column">${work}${answerBubble(turn,answer.clock,source)}${V.assistantTurn(turn)}${decisionCard(turn,data.turns,c?.pending_choice===turn.id,source)}</div></div></article>`;
  }).join('');

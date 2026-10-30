@@ -9,12 +9,15 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -66,6 +69,7 @@ type analysisPage struct {
 func TestUsageAnalysis(t *testing.T) {
 	t.Run("sources_filters_coverage_read_only", checkAnalysisSources)
 	t.Run("zero_and_missing", checkAnalysisAvailability)
+	t.Run("ordinal_facets_round_trip", checkAnalysisOrdinals)
 	t.Run("read_failures", checkAnalysisFailures)
 	t.Run("home_history_states", checkAnalysisHome)
 	t.Run("append_snapshot", func(t *testing.T) { checkAnalysisOverlap(t, false) })
@@ -220,6 +224,95 @@ func checkAnalysisAvailability(t *testing.T) {
 	if page.Total.Hit == nil || *page.Total.Hit != 0 || page.Total.Reuse == nil || *page.Total.Reuse != 0 {
 		t.Fatal("explicit zero and missing cached value were conflated", page.Total)
 	}
+}
+
+func checkAnalysisOrdinals(t *testing.T) {
+	project, s := analysisOrdinalFixture(t)
+	page := analysisRead(t, s, project, analysisPath)
+	compareEqual(t, page.Total.Coverage.Total, int64(5))
+	want := map[string]map[string][2]int64{
+		"attempt": {"null": {4, 120}, "2": {1, 30}},
+		"round":   {"null": {2, 70}, "1": {1, 30}, "3": {2, 50}},
+	}
+	for _, key := range []string{"attempt", "round"} {
+		compareEqual(t, len(page.Facets[key]), len(want[key]))
+		for _, facet := range page.Facets[key] {
+			value := analysisOrdinalChoice(t, facet.Value)
+			expected, ok := want[key][value]
+			if !ok {
+				t.Fatalf("unexpected %s facet %q", key, value)
+			}
+			compareEqual(t, facet.Count, expected[0])
+			selected := analysisRead(t, s, project, analysisPath+"&"+url.Values{key: {value}}.Encode())
+			compareEqual(t, [2]int64{selected.Total.Coverage.Total, selected.Total.Tokens["input"].Recorded}, expected)
+		}
+	}
+	cross := map[string][2]int64{"null/null": {2, 70}, "null/3": {2, 50}, "2/1": {1, 30}}
+	for _, attempt := range page.Facets["attempt"] {
+		for _, round := range page.Facets["round"] {
+			a, r := analysisOrdinalChoice(t, attempt.Value), analysisOrdinalChoice(t, round.Value)
+			query := url.Values{"attempt": {a}, "round": {r}}
+			selected := analysisRead(t, s, project, analysisPath+"&"+query.Encode())
+			compareEqual(t, [2]int64{selected.Total.Coverage.Total, selected.Total.Tokens["input"].Recorded}, cross[a+"/"+r])
+		}
+	}
+}
+
+func analysisOrdinalChoice(t *testing.T, value *string) string {
+	if value == nil {
+		return "null"
+	}
+	n, err := strconv.Atoi(*value)
+	if err != nil || n <= 0 {
+		t.Fatalf("ordinal facet must be null or positive, got %q", *value)
+	}
+	return *value
+}
+
+func analysisOrdinalFixture(t *testing.T) (string, *store.Store) {
+	home := projectHome(t)
+	project, s := projectStore(t)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: project}})
+	ref := seedTask(t, s)
+	ctx := contractContext(t)
+	at, err := time.Parse(time.RFC3339, analysisAt)
+	compareEqual(t, err, nil)
+	runs := []store.Run{
+		{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "design", Attempt: 0, Round: 3, StartedAt: at},
+		{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "retro", Attempt: 0, Round: 0, StartedAt: at},
+		{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "implement", Attempt: 2, Round: 1, StartedAt: at},
+		{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "review", Attempt: 9, Round: 9, StartedAt: at},
+	}
+	for i := range runs {
+		if i == 3 {
+			runs[i].ParentRun = runs[0].ID
+		}
+		runs[i].ID, err = s.StartRun(ctx, runs[i])
+		compareEqual(t, err, nil)
+		payload, err := json.Marshal(consoleRow{"Provider": "codex", "Usage": consoleRow{"Input": (i + 1) * 10}})
+		compareEqual(t, err, nil)
+		compareEqual(t, s.AppendEvent(ctx, runs[i].ID, "model_response", string(payload), at), nil)
+	}
+	compareEqual(t, s.AddGoal(ctx, graph.Goal{ID: "h", Title: "review", Spec: "review"}, []graph.Task{{GoalID: "h", ID: "goal-review", Title: "review", Spec: "review", Status: graph.ReadyStatus, Touches: []string{"a.go"}}}, nil), nil)
+	_, err = s.SelectExecution(ctx, store.ExecutionRequest{Scope: "goal", Action: "start", Target: "h"})
+	compareEqual(t, err, nil)
+	id, _, err := s.StartGoalReviewRun(ctx, "h", "goal-review", store.DesignHash(""), at)
+	compareEqual(t, err, nil)
+	if id == 0 {
+		t.Fatal("Goal review did not start")
+	}
+	compareEqual(t, s.AppendEvent(ctx, id, "model_response", `{"Provider":"codex","Usage":{"Input":50}}`, at), nil)
+	stored, err := s.Runs(ctx, ref, nil)
+	compareEqual(t, err, nil)
+	compareEqual(t, len(stored), len(runs))
+	for i, run := range stored {
+		compareEqual(t, []any{run.ID, run.Attempt, run.Round, run.ParentRun}, []any{runs[i].ID, runs[i].Attempt, runs[i].Round, runs[i].ParentRun})
+	}
+	stored, err = s.Runs(ctx, graph.TaskRef{GoalID: "h", ID: "goal-review"}, nil)
+	compareEqual(t, err, nil)
+	compareEqual(t, len(stored), 1)
+	compareEqual(t, []int{stored[0].Attempt, stored[0].Round}, []int{0, 0})
+	return project, s
 }
 
 func checkAnalysisFailures(t *testing.T) {

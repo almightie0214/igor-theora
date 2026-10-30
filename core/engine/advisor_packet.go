@@ -15,13 +15,17 @@ func (e *Engine) advisorSpec(ctx context.Context, a *attemptState, id int64, req
 	spec.AdviceRequest = &request
 	spec.Packet = advisorPacket(a, request)
 	spec.CheckSubmit, spec.OutputDir = nil, ""
-	spec.ReadOutput = func(callID string) (string, error) { return e.deps.Store.RunToolOutput(ctx, id, callID) }
+	spec.ReadOutput = func(callID string) (string, error) { return e.advisorOutput(ctx, a, id, request, callID) }
 	return spec
 }
 
 func advisorPacket(a *attemptState, request agent.AdviceRequest) string {
 	p := a.packet
 	text := fmt.Sprintf("# Goal\n\n%s\n\n%s\n\nDesign: %s\n\n# Task\n\nID: %s\nTitle: %s\n\n%s\n\n# Repository\n\nbase_commit: %s\n\n# Advisor request\n\nRequest ID: %d\nKind: %s\nParent run: %d\n\n%s\n", p.GoalTitle, p.GoalSpec, p.GoalDesign, a.task.ID, a.task.Title, a.task.Spec, a.base, request.ID, request.Kind, a.runID, request.Body)
+	if request.Kind == "failure" {
+		text += "\n# Original task context (read-only data)\n\n" + agent.BuildPacket(p)
+		text += "\n# Failure execution history\n\n" + a.feedback
+	}
 	if p.Decisions != "" {
 		text += "\n# Decisions\n\n" + p.Decisions + "\n"
 	}

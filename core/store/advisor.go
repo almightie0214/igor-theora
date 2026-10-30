@@ -13,8 +13,8 @@ import (
 )
 
 func (s *Store) StartAdvisor(ctx context.Context, parentID, sourceID int64, kind, body string, at time.Time) (out Run, err error) {
-	if (kind != "decision" && kind != "question") || strings.TrimSpace(body) == "" || at.IsZero() {
-		return out, fmt.Errorf("advisor requires decision or question, body and start time")
+	if !map[string]bool{"decision": true, "question": true, "failure": true}[kind] || strings.TrimSpace(body) == "" || at.IsZero() {
+		return out, fmt.Errorf("advisor requires decision, question or failure, body and start time")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -31,6 +31,11 @@ func (s *Store) StartAdvisor(ctx context.Context, parentID, sourceID int64, kind
 	}
 	if out.ID != 0 && out.Status != "interrupted" {
 		return out, nil
+	}
+	if kind == "failure" {
+		if err := currentAttemptAdvice(ctx, tx, parent, body); err != nil {
+			return Run{}, err
+		}
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at,parent_run,worktree,base_commit)
 	 VALUES(?,?,?,?,'advisor','running',?,?,NULLIF(?,''),NULLIF(?,''))`, LanesGoal, LanesTask, parent.Attempt, parent.Round, timestamp(at), parentID, parent.Worktree, parent.BaseCommit)
@@ -56,7 +61,7 @@ func advisorParent(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, ki
 	if err != nil {
 		return Run{}, err
 	}
-	if parent.Stage != "implement" {
+	if kind != "failure" && parent.Stage != "implement" {
 		return Run{}, fmt.Errorf("advisor source must belong to an implement run")
 	}
 	var eventKind, payload string
@@ -73,6 +78,9 @@ func advisorParent(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, ki
 }
 
 func checkAdvisorSource(ctx context.Context, tx *sql.Tx, parentID int64, kind, payload string) error {
+	if kind == "failure" {
+		return checkFailureSource(ctx, tx, parentID, payload)
+	}
 	var note struct {
 		Decision *Decision `json:"decision"`
 		Question *string   `json:"advisor_question"`
@@ -113,7 +121,20 @@ func priorAdvisor(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, kin
 	return out, nil
 }
 
-func (s *Store) FinishAdvisor(ctx context.Context, id int64, status string, fail graph.Failure, result string, usage Usage, at time.Time) (err error) {
+func (s *Store) FinishAdvisor(ctx context.Context, id int64, status string, fail graph.Failure, result string, usage Usage, at time.Time) error {
+	return s.endAdvisor(ctx, id, status, fail, result, usage, at, false)
+}
+
+// FailAdvisor closes an abandoned execution without replacing a committed choice.
+func (s *Store) FailAdvisor(ctx context.Context, id int64, fail graph.Failure, result string, usage Usage, at time.Time) error {
+	status := "failed"
+	if fail == graph.Interrupted {
+		status = "interrupted"
+	}
+	return s.endAdvisor(ctx, id, status, fail, result, usage, at, true)
+}
+
+func (s *Store) endAdvisor(ctx context.Context, id int64, status string, fail graph.Failure, result string, usage Usage, at time.Time, onlyRunning bool) (err error) {
 	if err = checkRunFinish(status, fail, usage); err != nil {
 		return err
 	}
@@ -126,6 +147,9 @@ func (s *Store) FinishAdvisor(ctx context.Context, id int64, status string, fail
 	if err != nil {
 		return err
 	}
+	if onlyRunning && run.Stage == "advisor" && run.Status != "running" {
+		return nil
+	}
 	if err = finishAdvisor(ctx, tx, run, status, fail, result, usage, at); err != nil {
 		return err
 	}
@@ -136,6 +160,9 @@ func finishAdvisor(ctx context.Context, tx *sql.Tx, run Run, status string, fail
 	if run.Stage != "advisor" || run.ParentRun == 0 {
 		return fmt.Errorf("finish advisor requires an advisor child")
 	}
+	if run.Status != "running" && (run.Status != status || run.Failure != fail || run.Result != result) {
+		return fmt.Errorf("advisor result already finalized with different content")
+	}
 	if run.Status == "running" {
 		var value advisorValue
 		if status == "succeeded" {
@@ -144,7 +171,7 @@ func finishAdvisor(ctx context.Context, tx *sql.Tx, run Run, status string, fail
 			}
 		}
 		if value.Verdict == "human" && value.Category != "" {
-			if err := taskQuestionExecution(ctx, tx, run.ParentRun); err != nil {
+			if err := taskAdvisorExecution(ctx, tx, run); err != nil {
 				return err
 			}
 		}
@@ -175,19 +202,14 @@ func linkAdvisorResult(ctx context.Context, tx *sql.Tx, run Run) error {
 	if err := value.check(request, kind, run.Status); err != nil {
 		return err
 	}
-	var seq int64
-	err := tx.QueryRowContext(ctx, `SELECT seq FROM events WHERE run_id=? AND kind='note' AND json_type(payload,'$.advisor_result')='object' ORDER BY seq LIMIT 1`, run.ID).Scan(&seq)
-	if errors.Is(err, sql.ErrNoRows) {
-		res, err := tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',json_object('advisor_result',json(?)))`, run.ID, timestamp(run.FinishedAt), run.Result)
-		if err != nil {
-			return err
-		}
-		seq, err = res.LastInsertId()
-		if err != nil {
-			return err
-		}
-	} else if err != nil {
+	seq, err := advisorResultEvent(ctx, tx, run)
+	if err != nil {
 		return err
+	}
+	if kind == "failure" {
+		if err := recordAttemptChoice(ctx, tx, run, body, value); err != nil {
+			return err
+		}
 	}
 	if run.Status == "succeeded" && value.Verdict == "human" {
 		_, err = tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload)
@@ -195,7 +217,7 @@ func linkAdvisorResult(ctx context.Context, tx *sql.Tx, run Run) error {
 	 SELECT 1 FROM events WHERE run_id=? AND kind='note' AND json_type(payload,'$.human_question')='object')`, run.ID, timestamp(run.FinishedAt), run.Result, run.ID)
 		return err
 	}
-	if run.Status == "succeeded" && value.Verdict == "ok" {
+	if kind == "failure" || run.Status == "succeeded" && value.Verdict == "ok" {
 		return nil
 	}
 	inputKind := "advisor_answer"
@@ -204,6 +226,18 @@ func linkAdvisorResult(ctx context.Context, tx *sql.Tx, run Run) error {
 	}
 	_, err = tx.ExecContext(ctx, advisorInputSQL(), run.ParentRun, inputKind, run.Result, timestamp(run.FinishedAt), seq, nullAdvisorSource(kind == "decision", request), nullAdvisorSource(kind == "question", request), run.ID)
 	return err
+}
+
+func advisorResultEvent(ctx context.Context, tx *sql.Tx, run Run) (seq int64, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT seq FROM events WHERE run_id=? AND kind='note' AND json_type(payload,'$.advisor_result')='object' ORDER BY seq LIMIT 1`, run.ID).Scan(&seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		res, err := tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',json_object('advisor_result',json(?)))`, run.ID, timestamp(run.FinishedAt), run.Result)
+		if err != nil {
+			return 0, err
+		}
+		return res.LastInsertId()
+	}
+	return seq, err
 }
 
 func advisorInputSQL() string {
@@ -220,15 +254,17 @@ func nullAdvisorSource(use bool, id int64) any {
 }
 
 type advisorValue struct {
-	RequestID      int64  `json:"request_id"`
-	Verdict        string `json:"verdict"`
-	Summary        string `json:"summary"`
-	Instruction    string `json:"instruction"`
-	Reason         string `json:"reason"`
-	Category       string `json:"category"`
-	Need           string `json:"need"`
-	Recommendation string `json:"recommendation"`
-	Error          string `json:"error"`
+	RequestID      int64           `json:"request_id"`
+	Verdict        string          `json:"verdict"`
+	Summary        string          `json:"summary"`
+	Instruction    string          `json:"instruction"`
+	Reason         string          `json:"reason"`
+	Category       string          `json:"category"`
+	Need           string          `json:"need"`
+	Recommendation string          `json:"recommendation"`
+	Error          string          `json:"error"`
+	CallID         string          `json:"call_id,omitempty"`
+	Split          json.RawMessage `json:"split,omitempty"`
 }
 
 func (value advisorValue) check(request int64, kind, status string) error {
@@ -240,6 +276,9 @@ func (value advisorValue) check(request int64, kind, status string) error {
 			return fmt.Errorf("failed advisor requires an error result")
 		}
 		return nil
+	}
+	if kind == "failure" {
+		return value.checkAttemptChoice()
 	}
 	valid := false
 	switch kind + "/" + value.Verdict {

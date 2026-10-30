@@ -4,13 +4,14 @@ import {run,flush,move,$,document,rows,push,writes,snapshot,sourceInboxes,locati
 run('t=consoleText');
 const question={seq:42,summary:'Choose <path>\nsecond\nthird',instruction:'Select a path',reason:'Human permission required'};
 for(const row of rows)Object.assign(row,{status:'running',stage:'implement',attempt:1,task_inputs_active:true,human_questions:[question,{...question,seq:43,summary:'Next question'}]});
-const notice={kind:'human_question',key:'human-question:42',question_seq:42,goal:'g',task:'t',text:question.summary,instruction:question.instruction,reason:question.reason};
+const notice={chat:1,title:'답 필요: T-1',kind:'human_question',key:'human-question:42',question_seq:42,goal:'g',task:'t',text:question.summary,instruction:question.instruction,reason:question.reason};
 snapshot.inbox=[notice];sourceInboxes.set('B',[{...notice}]);
 await move('/design/1?source=A');await push();if($('inbox').hidden)$('bell').click();
 assert.equal($('inbox-count').textContent,'2');
-assert.ok($('inbox').textContent.includes(question.summary));assert.ok($('inbox').textContent.includes(question.reason));
-const target=document.querySelector('#inbox [data-task="g/t"][data-source="B"]');target.click();await flush();
-assert.equal(location.pathname,'/task/g/t');assert.equal(location.searchParams.get('source'),'B');
+assert.ok($('inbox').textContent.includes('답 필요: T-1'));assert.ok(!$('inbox').textContent.includes(question.reason));
+const target=document.querySelector('#inbox [data-action="design-open"][data-source="B"]');target.click();await flush();
+assert.equal(location.pathname,'/design/1');assert.equal(location.searchParams.get('source'),'B');
+await move('/task/g/t?source=B&from=tasks');
 assert.match($('detail-heading').textContent,/Beta Task/);assert.equal($('task-compose').open,true);
 assert.match($('task-questions').textContent,/답할 질문 #42/);assert.ok($('task-questions').textContent.includes(question.reason));
 assert.equal($('task-questions').querySelector('path'),null);assert.ok($('task-questions').textContent.includes('Choose <path>'));
@@ -34,6 +35,6 @@ Object.assign(rows[1],{status:'paused',pause_reason:'answer_wait'});await push()
 assert.equal(tell().hidden,false);assert.equal(V.taskHint(rows[1]),'답 대기');
 if($('inbox').hidden)$('bell').click();
 const dismiss=document.querySelector('#inbox [data-action="inbox-dismiss"][data-source="B"]');dismiss.click();await flush();
-assert.ok(document.querySelector('#inbox [data-task="g/t"][data-source="A"]'));assert.equal(document.querySelector('#inbox [data-task="g/t"][data-source="B"]'),null);
+assert.ok(document.querySelector('#inbox [data-action="design-open"][data-source="A"]'));assert.equal(document.querySelector('#inbox [data-action="design-open"][data-source="B"]'),null);
 assert.equal(writes.at(-1).url.pathname,'/inbox/dismiss');assert.equal(writes.at(-1).url.searchParams.get('project'),'B');
-console.log('PASS human questions: full escaped question/reason, colliding-source detail navigation, smallest-seq target, paused draft/focus and tell source, gate/review/merge and blocked/general tell, dismiss isolation');
+console.log('PASS human questions: conversation link and full escaped detail question/reason, colliding-source navigation, smallest-seq target, paused draft/focus and tell source, gate/review/merge and blocked/general tell, dismiss isolation');

@@ -106,7 +106,11 @@ func assertTaskInputBodies(t *testing.T, req codex.Request, bodies ...string) {
 			if item.Role != "user" {
 				t.Fatal("input is not a user message")
 			}
-			_, body, _ := strings.Cut(item.Text, "\n\n")
+			heading, body, _ := strings.Cut(item.Text, "\n\n")
+			// Source attribution is checked separately; retain this contract's body/order comparison.
+			if strings.HasSuffix(heading, "(human_answer)") && strings.HasPrefix(body, "Human question ") && len(got) < len(bodies) && strings.HasSuffix(body, "\nHuman answer:\n"+bodies[len(got)]) {
+				body = bodies[len(got)]
+			}
 			got = append(got, body)
 		}
 	}

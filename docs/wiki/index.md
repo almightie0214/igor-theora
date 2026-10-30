@@ -42,6 +42,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 
 ## 화면과 대화
 
+- [[usage-analysis]] — 응답별 사용량·두 캐시 지표, 계정 한도 이력, 필터·그래프와 해석 경계
 - [[console-ui]] — 서버 경계, 출처별 읽기, 번들 구조, 갱신 경로, JSON 읽기 오류의 요청·이벤트 출처 표시, 엔진 상태 표시(재시작 대기 라벨)와 재시작 토스트, 아이콘
 - [[console-route-contract]] — HTTP 경로가 기능 파일의 `consoleRoute` 선언 하나로 정해지는 구조, `consoleRoutes()` 합성·중복 검사, 요청 처리 순서, 새 endpoint를 더할 자리
 - [[console-board-and-detail]] — 다시 시작 동작, Goal별 보드의 네 칸 머리와 ID 묶음 정렬(세 상태), 동작 열·여백, 상세 머리, 우선순위 패널과 상세의 자리, 드래그 손잡이
@@ -53,7 +54,8 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[console-pull-refresh]] — 휴대폰 본문 맨 위 당김→현재 URL `location.reload()` 한 번, Touch Events 입력 제어기(88px·취소 조건), 언어 변경과 공유하는 `leavePage` 이탈 보호, 대화 미저장 작성값 소유(`storeCompose`·`releaseCompose`·`chatIdle`), 표시
 - [[console-photo-viewer]] — 보낸·작성 중·전송 기록 사진을 화면 안 dialog로 여는 뷰어, 사진 집합 소유권, 확대·핀치·전체화면, 닫기와 정리 경계
 - [[deps-graph-width]] — deps 그래프의 `width:` 줄(초안 저장·설계 검토 packet·`goal add`), 불필요한 선행을 가리는 계약 기준과 다섯째 검토 질문, `goal update`의 `drop_deps`와 같은 id 초안 등록의 deps 규칙
-- [[design-chat]] — 설계 대화, 초안·리뷰·등록, 대기열·끼어들기·중지, 목록 미리보기, 넘김 대화와 자동 지시(새 넘김 대화 생성 경로 미확인), 비서 이름
+- [[design-chat]] — 설계 대화, 초안·리뷰·등록, 대기열·끼어들기·중지, 목록 미리보기, 옛 넘김 대화와 비서 이름
+- [[task-question-chat]] — Task별 사람 질문 게시·문맥 보호·답 접수와 구현 전달, 받은편지함·회고 집계
 - [[chat-standby]] — 채팅 시작·정지·수거를 관리 Tick과 분리한 채팅 루프(`chatMu`·`chatWake`), Task admission과의 분리, 대화별 실패 대기 `chatWait`, 호스트 Wake 직접 전달, 종료·교체 경계
 - [[screen-terms]] — 사람에게 보이는 글의 역할 이름(화면 역할명)·"대화" 용어 규칙, 활동어 "검토"(설계 검토·Goal 최종 검토), 적용 경계와 원문으로 남는 저장 글, agent `# Language` 용어 줄
 

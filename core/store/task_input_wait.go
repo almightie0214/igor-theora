@@ -128,9 +128,11 @@ func (s *Store) TaskAnswerWait(ctx context.Context, ref graph.TaskRef) (AnswerWa
 	return decodeAnswerWait(payload)
 }
 
-var answerWaitInputSQL = `WITH waiting AS (` + taskAnswerWaitSQL + `) SELECT COALESCE(MIN(i.id),0)
- FROM task_inputs i, waiting w WHERE i.goal_id=?1 AND i.task_id=?2 AND i.kind='human_answer'
- AND i.delivered_run IS NULL AND i.source_question=w.payload->>'$.answer_wait.id'`
+var answerWaitInputSQL = `WITH waiting AS (` + taskAnswerWaitSQL + `), answer_inputs AS (
+ SELECT i.id FROM task_inputs i, waiting w WHERE i.goal_id=?1 AND i.task_id=?2 AND i.kind='human_answer'
+ AND i.delivered_run IS NULL AND i.source_question=w.payload->>'$.answer_wait.id'
+ UNION ALL SELECT id FROM (` + storedQuestionInputSQL + `))
+ SELECT COALESCE(MIN(id),0) FROM answer_inputs`
 
 func (s *Store) AnswerWaitInput(ctx context.Context, ref graph.TaskRef) (int64, error) {
 	var id int64

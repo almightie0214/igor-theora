@@ -25,6 +25,7 @@ func TestPushNotices(t *testing.T) {
 	checkPushNoticeWrite(t, p)
 	checkPushNoticeBaseline(t)
 	checkPushNoticeLate(t, now)
+	t.Run("task questions and late display", checkPushTaskQuestions)
 }
 
 func checkPushNoticeProjects(t *testing.T, p *pushStore, a, b *store.Store, now time.Time) {

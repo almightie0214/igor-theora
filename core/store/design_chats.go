@@ -49,7 +49,7 @@ type DesignTurn struct {
 	Decision, Answers                                  json.RawMessage
 	AcceptsChoices                                     bool
 	Unread                                             bool
-	TaskQuestionSeq                                    int64
+	TaskQuestionSeq, TaskAnswerInput                   int64
 }
 
 type DesignTurnInput struct {
@@ -509,7 +509,9 @@ func (s *Store) DesignChatSnapshot(ctx context.Context, id int64) (chat DesignCh
 	return chat, turns, tx.Commit()
 }
 
-const designTurnColumns = `t.id,t.chat_id,t.kind,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),t.notice,COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END,COALESCE(t.decision,''),t.accepts_choices,COALESCE(t.compacted_at,''),t.unread,COALESCE(t.answers,''),COALESCE(t.choice_closed_at,''),COALESCE(t.task_question_seq,0)`
+const designTurnColumns = `t.id,t.chat_id,t.kind,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),t.notice,COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END,COALESCE(t.decision,''),t.accepts_choices,COALESCE(t.compacted_at,''),t.unread,COALESCE(t.answers,''),COALESCE(t.choice_closed_at,''),COALESCE(t.task_question_seq,0),
+ COALESCE((SELECT i.id FROM design_chats c JOIN task_inputs i ON i.goal_id=c.task_goal_id AND i.task_id=c.task_id
+ WHERE c.id=t.chat_id AND i.source_question=t.task_question_seq AND i.kind='human_answer'),0)`
 
 func designTurns(ctx context.Context, q designQuery, where string, args ...any) ([]DesignTurn, error) {
 	rows, err := q.QueryContext(ctx, `SELECT `+designTurnColumns+` FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
@@ -521,7 +523,7 @@ func designTurns(ctx context.Context, q designQuery, where string, args ...any) 
 	for rows.Next() {
 		var t DesignTurn
 		var created, answered, result, decision, compacted, answers, closed string
-		if err := rows.Scan(&t.ID, &t.ChatID, &t.Kind, &t.Text, &created, &t.RunID, &t.Answer, &t.Notice, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow, &result, &decision, &t.AcceptsChoices, &compacted, &t.Unread, &answers, &closed, &t.TaskQuestionSeq); err != nil {
+		if err := rows.Scan(&t.ID, &t.ChatID, &t.Kind, &t.Text, &created, &t.RunID, &t.Answer, &t.Notice, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow, &result, &decision, &t.AcceptsChoices, &compacted, &t.Unread, &answers, &closed, &t.TaskQuestionSeq, &t.TaskAnswerInput); err != nil {
 			return nil, err
 		}
 		t.CreatedAt, err = time.Parse(time.RFC3339, created)

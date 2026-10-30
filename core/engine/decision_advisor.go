@@ -39,8 +39,12 @@ func (q *advisorQueue) bindProducers(spec *agent.Spec) {
 			}
 			return inputs(ctx)
 		}
-		spec.AskReviewer = func(ctx context.Context, callID string, question agent.Question) (int64, error) {
-			event, err := q.engine.deps.Store.RecordAdvisorQuestion(ctx, q.owner.runID, callID, question.Question, question.Context, q.engine.deps.Clock.Now())
+		spec.AskReviewer = func(ctx context.Context, callID string, question agent.ReviewQuestion) (int64, error) {
+			source, err := decisionReference(question.SourceDecision)
+			if err != nil {
+				return 0, err
+			}
+			event, err := q.engine.deps.Store.RecordDecisionQuestion(ctx, q.owner.runID, callID, question.Question, question.Context, source, q.engine.deps.Clock.Now())
 			if err != nil {
 				return 0, err
 			}

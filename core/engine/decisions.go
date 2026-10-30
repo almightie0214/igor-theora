@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -17,10 +18,19 @@ import (
 func (e *Engine) bindDecision(spec *agent.Spec, a *attemptState, runID int64, lane bool) {
 	task, round := a.task, a.round
 	spec.RecordDecision = func(ctx context.Context, callID string, input agent.Decision) (string, error) {
+		source, err := decisionReference(input.SourceDecision)
+		if err != nil {
+			return "", err
+		}
+		instruction, err := decisionReference(input.SourceInput)
+		if err != nil {
+			return "", err
+		}
 		d := store.Decision{RunID: runID, Goal: task.GoalID, Task: task.ID, Attempt: task.Attempt, Round: round,
-			Lane: lane, CallID: callID, Situation: input.Situation, Choice: input.Choice, Reason: input.Reason, Paths: input.Paths}
+			Lane: lane, CallID: callID, Situation: input.Situation, Choice: input.Choice, Reason: input.Reason, Paths: input.Paths,
+			SourceDecision: source, SourceInput: instruction}
 		var recorded store.Decision
-		err := e.withDecisionLock(ctx, ref(task), func() error {
+		err = e.withDecisionLock(ctx, ref(task), func() error {
 			var err error
 			recorded, err = e.deps.Store.RecordDecision(ctx, d, e.deps.Clock.Now())
 			if err != nil {
@@ -34,6 +44,17 @@ func (e *Engine) bindDecision(spec *agent.Spec, a *attemptState, runID int64, la
 		}
 		return fmt.Sprintf("D%d", recorded.Seq), nil
 	}
+}
+
+func decisionReference(text string) (int64, error) {
+	if text == "" {
+		return 0, nil
+	}
+	id, err := strconv.ParseInt(text, 10, 64)
+	if err != nil || id < 1 || strconv.FormatInt(id, 10) != text {
+		return 0, fmt.Errorf("invalid decision reference %q", text)
+	}
+	return id, nil
 }
 
 // The event and its complete projection share the same cross-process task lock.
@@ -97,11 +118,17 @@ func decisionRegular(path string) error {
 func renderDecisions(items []store.Decision) string {
 	var b strings.Builder
 	for _, d := range items {
-		author := "parent"
+		author := "author"
 		if d.Lane {
 			author = "lane"
 		}
 		fmt.Fprintf(&b, "## D%d\n\nGoal: %s / Task: %s / attempt: %d / round: %d / %s run: %d / call_id: %s\n\n", d.Seq, d.Goal, d.Task, d.Attempt, d.Round, author, d.RunID, d.CallID)
+		if d.SourceDecision != 0 {
+			fmt.Fprintf(&b, "Source decision: D%d\n\n", d.SourceDecision)
+		}
+		if d.SourceInput != 0 {
+			fmt.Fprintf(&b, "Source input: %d\n\n", d.SourceInput)
+		}
 		fmt.Fprintf(&b, "### Situation\n\n%s\n\n### Choice\n\n%s\n\n### Reason\n\n%s\n\n", d.Situation, d.Choice, d.Reason)
 		if len(d.Paths) > 0 {
 			fmt.Fprintf(&b, "### Paths\n\n")

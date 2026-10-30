@@ -12,6 +12,7 @@ const (
 	DependenciesDone  EventKind = "dependencies_done"
 	AttemptStarted    EventKind = "attempt_started"
 	AttemptFailed     EventKind = "attempt_failed"
+	AttemptSplit      EventKind = "attempt_split"
 	AttemptMerged     EventKind = "attempt_merged"
 	ReviewPassed      EventKind = "review_passed"
 	Reset             EventKind = "reset"
@@ -164,6 +165,8 @@ func eventStates(task Task, kind EventKind) (Status, Status) {
 		return ReadyStatus, Running
 	case AttemptFailed, Reset:
 		return Running, ReadyStatus
+	case AttemptSplit:
+		return Running, Pending
 	case ReviewPassed:
 		if task.Compare != "" {
 			return Running, Done
@@ -192,12 +195,19 @@ func validateReviewPass(task Task, ev Event) error {
 	return nil
 }
 
-func validateEvent(task Task, ev Event) error {
+func validateTaskAttempt(task Task) error {
 	if task.Attempt < 0 {
 		return &EventError{"negative_attempt"}
 	}
 	if task.Status == Running && task.Attempt == 0 {
 		return &EventError{"running_without_attempt"}
+	}
+	return nil
+}
+
+func validateEvent(task Task, ev Event) error {
+	if err := validateTaskAttempt(task); err != nil {
+		return err
 	}
 	switch ev.Kind {
 	case Close:
@@ -214,6 +224,10 @@ func validateEvent(task Task, ev Event) error {
 		if strings.TrimSpace(ev.Commit) == "" {
 			return &EventError{"missing_merged_commit"}
 		}
+	case AttemptSplit:
+		if task.Compare != "" {
+			return &EventError{"compare_split"}
+		}
 	case AttemptFailed:
 		if ev.MaxAttempts < 1 {
 			return &EventError{"invalid_max_attempts"}
@@ -227,8 +241,30 @@ func validateEvent(task Task, ev Event) error {
 	return nil
 }
 
+// ConsumesAttempt classifies failures independently of the stage that ended.
+// A valid same-attempt continuation is checked by the execution owner first.
+func ConsumesAttempt(failure Failure, limitReached bool) bool {
+	if failure == BudgetExhausted && limitReached {
+		return false
+	}
+	switch failure {
+	case NoSubmit, EmptyCandidate, GateFailed, ReviewRejected, MergeConflict, MergedGateFailed, MergeRaced, BudgetExhausted, CompactionFailed, NoProgress, ToolDenied, InternalError:
+		return true
+	default:
+		return false
+	}
+}
+
 func failedAttempt(tr Transition, ev Event) (Transition, error) {
 	tr.Failure = ev.Failure
+	if ConsumesAttempt(ev.Failure, ev.LimitReached) {
+		if tr.Attempt >= ev.MaxAttempts {
+			tr.To, tr.Reason = Blocked, string(ev.Failure)
+		} else {
+			tr.Attempt++
+		}
+		return tr, nil
+	}
 	if ev.Failure == LineBudgetExceeded {
 		tr.To, tr.Reason = Blocked, "line_budget: "+ev.Reason
 		return tr, nil
@@ -245,13 +281,6 @@ func failedAttempt(tr Transition, ev Event) (Transition, error) {
 			return Transition{}, &EventError{"missing_question"}
 		}
 		tr.To, tr.Reason = Blocked, "needs_input: "+ev.Question
-		return tr, nil
-	case NoSubmit, EmptyCandidate, GateFailed, ReviewRejected, MergeConflict, MergedGateFailed, MergeRaced, BudgetExhausted, CompactionFailed, NoProgress, ToolDenied, InternalError:
-		if tr.Attempt >= ev.MaxAttempts {
-			tr.To, tr.Reason = Blocked, string(ev.Failure)
-		} else {
-			tr.Attempt++
-		}
 		return tr, nil
 	default:
 		return Transition{}, &EventError{"unknown_failure"}

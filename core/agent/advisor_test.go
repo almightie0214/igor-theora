@@ -80,16 +80,22 @@ func checkAdvisorSubmission(t *testing.T) {
 		{"decision", `{"request_id":7,"verdict":"redirect","instruction":"use existing owner"}`},
 		{"question", `{"request_id":7,"verdict":"answer","summary":"existing rule applies","instruction":"use existing owner"}`},
 		{"question", `{"request_id":7,"verdict":"human","category":"login","need":"credentials absent","recommendation":"log in","reason":"requires human credentials"}`},
+		{"failure", `{"request_id":7,"verdict":"continue","reason":"capture failed","instruction":"inspect source ownership"}`},
+		{"failure", `{"request_id":7,"verdict":"split","reason":"separate concerns","instruction":"add a prerequisite","split":{"tasks":[{"id":"first","title":"Extract boundary","spec":"Keep the original tests","deps":[],"touches":["core/source.go"],"allowed":["core/"],"checks":[],"brief":{"why":"source boundary","what":"extract source","how":"reuse owner"}}],"integration_spec":"Integrate while keeping the original outcome"}}`},
+		{"failure", `{"request_id":7,"verdict":"human","category":"outcome","need":"choose outcome","recommendation":"keep original outcome","reason":"user outcomes conflict"}`},
 	} {
 		t.Run(tc.kind+tc.raw, func(t *testing.T) {
-			s, _ := advisorSpec(t, tc.kind, response(call("submit_advice", tc.raw)))
+			submission := call("submit_advice", tc.raw)
+			submission.CallID = "advice-actual-42"
+			s, _ := advisorSpec(t, tc.kind, response(submission))
 			result, err := Run(t.Context(), s)
 			var want Advice
 			if err := decodeArguments(tc.raw, &want); err != nil {
 				t.Fatal(err)
 			}
+			want.CallID = "advice-actual-42"
 			if want.Verdict == "human" {
-				want.Display = "T-12 · 필요: credentials absent\n이유: requires human credentials\n추천: log in"
+				want.Display = "T-12 · 필요: " + want.Need + "\n이유: " + want.Reason + "\n추천: " + want.Recommendation
 			}
 			if err != nil || result.Kind != "submit_advice" || !reflect.DeepEqual(result.Advice, &want) {
 				t.Fatalf("advice=%+v err=%v want=%+v", result.Advice, err, want)
@@ -97,6 +103,22 @@ func checkAdvisorSubmission(t *testing.T) {
 		})
 	}
 	checkAdvisorRejectedSubmissions(t)
+	t.Run("missing call identity", checkAdvisorCallIdentity)
+}
+
+func checkAdvisorCallIdentity(t *testing.T) {
+	first := call("submit_advice", `{"request_id":7,"verdict":"continue","reason":"r","instruction":"i"}`)
+	first.CallID = ""
+	last := first
+	last.CallID = "actual-advice-call"
+	s, p := advisorSpec(t, "failure", response(first), response(last))
+	result, err := Run(t.Context(), s)
+	if err != nil || result.Advice == nil || result.Advice.CallID != last.CallID || len(p.requests) != 2 {
+		t.Fatalf("missing identity accepted: advice=%+v requests=%d err=%v", result.Advice, len(p.requests), err)
+	}
+	if out := skillOutput(t, p.requests[1].Items, first.CallID); !strings.Contains(out, "call ID is required") {
+		t.Fatalf("missing identity not rejected: %q", out)
+	}
 }
 
 func checkAdvisorRejectedSubmissions(t *testing.T) {
@@ -119,11 +141,33 @@ func checkAdvisorRejectedSubmissions(t *testing.T) {
 		{"question", `{"request_id":7,"verdict":"answer","summary":" ","instruction":"i"}`},
 		{"question", `{"request_id":7,"verdict":"answer","summary":"s","instruction":" "}`},
 		{"question", `{"request_id":7,"verdict":"human","summary":"s","instruction":"i","reason":" "}`},
+		{"failure", `{"request_id":8,"verdict":"continue","reason":"r","instruction":"i"}`},
+		{"failure", `{"request_id":7,"verdict":"ok"}`},
+		{"failure", `{"request_id":7,"verdict":"answer","summary":"s","instruction":"i"}`},
+		{"failure", `{"request_id":7,"verdict":"continue","reason":" ","instruction":"i"}`},
+		{"failure", `{"request_id":7,"verdict":"continue","reason":"r","instruction":" "}`},
+		{"failure", `{"request_id":7,"verdict":"continue","reason":"r","instruction":"i","call_id":"forged"}`},
+		{"failure", `{"request_id":7,"verdict":"human","category":"technical","need":"n","reason":"r","recommendation":"x"}`},
+		{"failure", `{"request_id":7,"verdict":"human","category":"outcome","need":"n","reason":"r","recommendation":"x","display":"forged"}`},
+		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i"}`},
+		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":null}`},
+		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":[]}`},
+		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[],"integration_spec":"i"}}`},
+		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{}],"integration_spec":"i"}}`},
+		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"id":"a","title":"t","spec":"s","touches":["a"]}],"integration_spec":" "}}`},
+		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"id":"a","title":"t","spec":"s","touches":[null]}],"integration_spec":"i"}}`},
+		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"id":"a","title":"t","spec":"s","touches":["a"],"deps":"a"}],"integration_spec":"i"}}`},
+		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"id":"a","title":"t","spec":"s","touches":["a"],"goal":"other"}],"integration_spec":"i"}}`},
+		{"failure", `{"request_id":7,"verdict":"continue","reason":"r","instruction":"i","split":{}}`},
+		{"decision", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{}}`},
 	} {
 		t.Run(tc.kind+tc.raw, func(t *testing.T) {
 			valid := `{"request_id":7,"verdict":"ok"}`
 			if tc.kind == "question" {
 				valid = `{"request_id":7,"verdict":"answer","summary":"s","instruction":"i"}`
+			}
+			if tc.kind == "failure" {
+				valid = `{"request_id":7,"verdict":"continue","reason":"r","instruction":"i"}`
 			}
 			s, p := advisorSpec(t, tc.kind, response(call("submit_advice", tc.raw)), response(call("submit_advice", valid)))
 			result, err := Run(t.Context(), s)

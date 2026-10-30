@@ -57,6 +57,8 @@ Task·Goal 상세의 명시 출처 허용은 해당 기능 선언이 정하고 �
 
 받은편지함의 첫 모델 순환 안내는 저장된 `model_cycle` note만 읽어 `kind=model_cycle`, `key=model-cycle:<원천 events.seq>`로 전달한다. 출처·Task·발생 시각과 과거형 정보 안내를 보이고 해당 출처의 Task 작업 기록으로 이동하며, 답·승인·예산 동작을 붙이지 않는다. 완료 뒤에도 사건은 남고 숨김·재시작·언어·제목 변경은 같은 key를 유지한다. 이 조회가 모델을 회전하거나 첫 순환 사건을 생산하지 않는다 (§19.2–§19.3).
 
+미답 사람 질문의 받은편지함 행은 선택한 최신 미답 seq의 표시 턴이 해당 Task 연결 방에 있을 때만 같은 출처의 대화로 이동하며 전문·답 입력을 중복하지 않는다. 방이 없거나 그 질문 표시가 누락됐으면 같은 최신 seq 키의 기존 Task 상세 행으로 질문 전문을 보인다(§19.1–§19.3). 새 질문 seq는 숨긴 이전 행과 구별한다. 대화의 `task_question`은 세 줄 원문을 질문 자료로 표시하고 빈 사용자 말풍선이나 설계자의 답 메타를 만들지 않는다. 미완료 Task에 연결된 방은 목록·상세의 기존 삭제 메뉴를 비활성화하고 완료·닫힘 뒤 삭제 가능하다는 이유를 보이며, 서버도 같은 삭제 보호 오류를 409로 반환한다. 일시정지·선택 해제는 이 금지를 풀지 않는다. 대화 조회는 질문 seq별 정본 답 입력 id와 접수 상태를 함께 반환하고, 화면은 질문 원문 밖에서 답 미접수 또는 영속 접수와 실제 구현 반영·Task 성공의 차이를 보인다. `task_inputs` 변경도 해당 출처 대화를 다시 읽게 하므로 상세 tell 답이 대화 표시를 갱신한다. 대화 SSE 갱신은 기존 작성 DOM·글·선택 범위·포커스를 유지한다.
+
 브라우저의 Task 키는 프로젝트/Goal/Task, Goal·접힘·그래프 캐시 키는 프로젝트/Goal이다. 그래프는 출처별로 계산하고 프로젝트 사이 간선을 만들지 않는다. 목록의 `project`와 상세의 `source`는 별개이며 URL이 검색·보기·페이지·정렬·상세 출처의 기준이다.
 
 #### 변경 전달
@@ -227,7 +229,7 @@ Task 상세의 로그·개요 응답에는 결정 본문을 넣지 않는다. �
 
 `/api/decisions`의 query는 `project`·`goal`·`task`·`verdict`·`q`·`page`만 허용하고 각 키는 한 번이다. task는 goal과 함께이고, goal·task는 등록 slug, verdict는 waiting·running·ok·redirect·error·unrecorded, page는 양의 십진 정수(생략은 1)다. 모르는 키·중복·인코딩 오류·잘못된 값은 400이다. 유효한 필터의 결과 없음은 200의 빈 rows와 정확한 total·page다. 응답은 `project`·`rows`·`total`·`page`·`goal_options`이며 rows는 목록 요약과 원천 식별자만 담고 상세 전체를 반복하지 않는다. 검색·Goal·판정 필터는 페이지를 자르기 전 교집합이다.
 
-`/api/decision/<seq>`는 `project` 외 query를 거부한다. seq는 선행 0 없는 양의 십진 정수다. 그 출처의 결정이 아니면 404이고 다른 이벤트나 다른 Task의 결과를 대신 주지 않는다. 상세는 저장 투영과 조회한 출처 ID만 돌려주며 모델 본문의 URL을 내부 대화 링크로 바꾸지 않는다. 두 GET은 events·입력 전달·질문 해소·읽음·대화·Task 상태를 쓰지 않는다.
+`/api/decision/<seq>`는 `project` 외 query를 거부한다. seq는 선행 0 없는 양의 십진 정수다. 그 출처의 결정이 아니면 404이고 다른 이벤트나 다른 Task의 결과를 대신 주지 않는다. 상세는 저장 투영과 조회한 출처 ID만 돌려주며 모델 본문의 URL을 내부 대화 링크로 바꾸지 않는다. 기존 DecisionView embedding이 선택 source_decision/source_input과 responses·questions 배열을 전달한다. responses는 직접 참조 결정의 seq/run_id/at/situation/choice/reason과 선택 source_input이며 seq 오름차순이다. questions는 seq/run_id/question/context와 advice 배열이고, advice는 해당 질문 원문·종류·부모에 정확히 연결된 검토 실행 이력이다. 성공 human의 선택 human_question은 정본 seq/body(원천 note payload)/at, 실제 완료 표시의 선택 chat_id/turn_id와 answers 배열(input_id/source_event/body/at)을 가진다. 방·표시가 없거나 삭제되면 링크만 생략하고 대화 답·상세 tell 답·이전 attempt의 원천 이력은 유지한다. 모든 식별자는 십진 문자열이며 배열은 빈 배열로도 제공한다. 응답 유무는 recorded/unrecorded, 질문 유무는 linked/unlinked이며 응답 접수를 구현 반영이나 승인으로 표시하지 않는다. 검색은 기존 범위에 직접 응답의 situation/choice/reason을 포함한다. 새 endpoint·DTO·보충 writer 없이 목록·상세가 같은 읽기 snapshot을 사용하며 깨진 원천·SQL·취소는 오류다. 두 GET은 events·입력 전달·질문 해소·읽음·대화·Task 상태를 쓰지 않는다.
 
 #### 로그 전달과 표현
 
@@ -332,7 +334,7 @@ Goal별의 ID(논리 키 `goal`)·제목·시도·완료 머리와 Task별의 Go
 
 mode가 없는 scalar API는 Goal·역할의 run 집계와 `store.ModelUsage`의 모델별 응답 누적을 유지한다. 이 숫자에는 수치별 제공 근거가 없으므로 확인된 캐시 히트로 승격하지 않으며 기록 토큰과 숫자 정렬값은 보존한다. 확인된 지표의 히트·재사용 산식과 모수는 §8.5를 따른다. Jev는 별도 `jev-usage` 정의의 `기간 / 요청 / 입력 / 출력 / 비용 (추정)` 표로 시작 프로젝트의 UTC 오늘·이번 달·전체 사용량과 월 상한·상태를 보인다. 분석의 기간·계정·모델 필터가 적용된 것처럼 보이지 않으며 잔액 조회 API를 주장하지 않고 외부 콘솔 링크를 제공한다.
 
-응답 기록 기준 분석의 Store 집계는 §5.4의 `UsageRollups`가 소유한다. 기간은 [from,to)이며 project/provider/account/model/goal/task/stage/attempt/round/effort/tier/request_kind/status 조건은 같은 키 OR·다른 키 AND다. 출처 포함 Goal·Task 키로 동명 작업을 구별하고 집계 기준은 필터와 독립이다. total·rows·series·자기 필터 제외 facets는 출처별 같은 읽기 transaction과 event 상한을 사용하며 출처들 사이의 전역 원자 snapshot을 뜻하지 않는다. 사라진 선택은 0건 선택으로 남기고 미기록 값은 null로 구별한다. 시간 버킷은 지정 시간대의 hour/day/week 경계다. hour는 실제 offset 구간의 정시 또는 전환 순간에서 시작하여 정시가 아닌 DST 전환과 반복 시간도 분리한다. day/week는 해당 달력 날짜의 첫 유효 순간(반복 자정은 첫 자정)을 쓰며, 자정이 생략된 날도 주 시작은 달력상의 월요일에서 독립적으로 구한다. 날짜·월요일 경계를 UTC 24시간 간격으로 대체하지 않는다.
+응답 기록 기준 분석의 Store 집계는 §5.4의 `UsageRollups`가 소유한다. 기간은 [from,to)이며 project/provider/account/model/goal/task/stage/attempt/round/effort/tier/request_kind/status 조건은 같은 키 OR·다른 키 AND다. 출처 포함 Goal·Task 키로 동명 작업을 구별하고 집계 기준은 필터와 독립이다. total·rows·series·자기 필터 제외 facets는 출처별 같은 읽기 transaction과 event 상한을 사용하며 출처들 사이의 전역 원자 snapshot을 뜻하지 않는다. 사라진 선택은 0건 선택으로 남기고 미기록 값은 null로 구별한다. 시도·회차가 없는 슬롯 밖 실행의 저장값 0도 부모 귀속 뒤 분석 차원에서 null로 변환하여 facets와 필터 선택에 함께 사용하며, 원문 실행·표본의 0은 바꾸지 않는다. 시간 버킷은 지정 시간대의 hour/day/week 경계다. hour는 실제 offset 구간의 정시 또는 전환 순간에서 시작하여 정시가 아닌 DST 전환과 반복 시간도 분리한다. day/week는 해당 달력 날짜의 첫 유효 순간(반복 자정은 첫 자정)을 쓰며, 자정이 생략된 날도 주 시작은 달력상의 월요일에서 독립적으로 구한다. 날짜·월요일 경계를 UTC 24시간 간격으로 대체하지 않는다.
 
 분석 조회 조건은 `parseUsageQuery` 하나가 원시 query에서 검증한다. `mode=analysis`를 명시하며 기간은 RFC3339 `from/to` 쌍의 [from,to)를 UTC로 정규화한다. 정규화한 두 경계는 Store에 non-nil 시각 포인터로 전달하므로 `0001-01-01T00:00:00Z` 및 같은 순간을 뜻하는 offset 표기도 명시한 하한·상한으로 유지한다. Store의 경계 부재는 nil로만 표현하며 시각 값 자체와 혼동하지 않는다. 둘 다 생략하면 주입된 현재 시각까지 지정 시간대의 달력상 최근 7일이고, 한쪽만 생략하거나 같거나 뒤집힌 범위는 거부한다. `zone`은 IANA 이름(기본 UTC, 프로세스 로컬 시간대인 `Local`은 거부), `bucket`은 hour/day/week(기본 day), `by`는 provider/account/model/stage/goal/task(기본 provider)다. 시간대 자료는 표준 `time/tzdata`를 포함하여 시스템 설치 여부에 의존하지 않는다. 브라우저가 보낸 명시적 기간을 날짜 프리셋이나 리셋 시각에서 다시 추정하지 않는다.
 

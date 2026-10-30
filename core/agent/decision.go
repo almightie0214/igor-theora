@@ -5,21 +5,25 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
 type Decision struct {
-	Situation string   `json:"situation"`
-	Choice    string   `json:"choice"`
-	Reason    string   `json:"reason"`
-	Paths     []string `json:"paths,omitempty"`
+	Situation      string   `json:"situation"`
+	Choice         string   `json:"choice"`
+	Reason         string   `json:"reason"`
+	Paths          []string `json:"paths,omitempty"`
+	SourceDecision string   `json:"source_decision,omitempty"`
+	SourceInput    string   `json:"source_input,omitempty"`
 }
 
 func decisionSchema() codex.ToolSpec {
 	return toolSchema("record_decision", "Record an implementation decision without ending the run.", "situation choice reason", map[string]any{
 		"situation": field("string"), "choice": field("string"), "reason": field("string"), "paths": array(field("string")),
+		"source_decision": decisionReferenceSchema(), "source_input": decisionReferenceSchema(),
 	})
 }
 
@@ -52,8 +56,14 @@ func parseDecision(raw string) (Decision, error) {
 			return value, fmt.Errorf("argument %q must not be null", key)
 		}
 	}
+	if err := validateDecisionReferences(fields); err != nil {
+		return value, err
+	}
 	if err := decodeArguments(raw, &value); err != nil {
 		return value, err
+	}
+	if value.SourceInput != "" && value.SourceDecision == "" {
+		return value, errors.New("source_input requires source_decision")
 	}
 	if strings.TrimSpace(value.Situation) == "" || strings.TrimSpace(value.Choice) == "" || strings.TrimSpace(value.Reason) == "" {
 		return value, errors.New("situation, choice and reason must not be empty")
@@ -67,4 +77,26 @@ func parseDecision(raw string) (Decision, error) {
 		return value, err
 	}
 	return value, nil
+}
+
+func decisionReferenceSchema() map[string]any {
+	return map[string]any{"type": "string", "pattern": "^[1-9][0-9]*$", "maxLength": 19, "description": "Positive int64 decimal string without leading zeros."}
+}
+
+func validateDecisionReferences(fields map[string]json.RawMessage) error {
+	for name, raw := range fields {
+		// Match encoding/json's Unicode folding so aliases cannot bypass raw-value checks.
+		if !strings.EqualFold(name, "source_decision") && !strings.EqualFold(name, "source_input") {
+			continue
+		}
+		var value string
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return fmt.Errorf("%s must be a positive int64 decimal string", name)
+		}
+		n, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || n < 1 || strconv.FormatInt(n, 10) != value {
+			return fmt.Errorf("%s must be a positive int64 decimal string without leading zeros", name)
+		}
+	}
+	return nil
 }

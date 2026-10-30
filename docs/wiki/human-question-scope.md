@@ -62,4 +62,4 @@ trigger는 `ensureTaskInputs`가 설치된 정의와 현재 `taskInputAddSQL()`�
 
 ## 관련 페이지
 
-[[storage-sqlite]] — 입력 준비 비트·trigger·`runs_parent` 인덱스를 포함한 저장 구조. [[engine-process]] — 초기화가 비트를 켜는 호출과 실패 중단. [[roles-and-agent-loop]] — advisor 자식 run의 위치. [[console-board-and-detail]] — 보드가 Task 질문을 표시하는 화면 쪽. [[recent-goals]] — 이 Goal의 결과 줄.
+[[task-question-chat]] — Task 대화 표시·명시 seq 답 접수·전달과 받은편지함. [[storage-sqlite]] — 입력 준비 비트·trigger·`runs_parent` 인덱스를 포함한 저장 구조. [[engine-process]] — 초기화가 비트를 켜는 호출과 실패 중단. [[roles-and-agent-loop]] — advisor 자식 run의 위치. [[console-board-and-detail]] — 보드가 Task 질문을 표시하는 화면 쪽. [[recent-goals]] — 이 Goal의 결과 줄.

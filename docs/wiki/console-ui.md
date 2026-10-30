@@ -4,7 +4,7 @@ description: 운영 콘솔의 서버 경계, 출처별 읽기, 화면 번들 구
 
 # 콘솔 (운영 UI)
 
-정본은 `docs/core/design/18-console.md`(§18)이고 모양은 `docs/core/ui-design-standard.md`, 동작 원칙은 `docs/core/uiux-principles.md`가 정한다. 화면 개별 동작은 [[console-board-and-detail]], [[console-chat-thread]], [[console-chat-composer]], [[design-chat]], 우클릭 제스처와 그 설정은 [[console-mouse-gestures]], 휴대폰의 당겨서 새로고침은 [[console-pull-refresh]]를 본다.
+정본은 `docs/core/design/18-console.md`(§18)이고 모양은 `docs/core/ui-design-standard.md`, 동작 원칙은 `docs/core/uiux-principles.md`가 정한다. 사용량 필터·그래프와 계정 한도의 해석은 [[usage-analysis]]를 본다. 화면 개별 동작은 [[console-board-and-detail]], [[console-chat-thread]], [[console-chat-composer]], [[design-chat]], 우클릭 제스처와 그 설정은 [[console-mouse-gestures]], 휴대폰의 당겨서 새로고침은 [[console-pull-refresh]]를 본다.
 
 ## 서버와 프로세스
 
