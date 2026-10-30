@@ -49,6 +49,7 @@ func caseRebuildWaitDefersJobs(t *testing.T) {
 			switch kind {
 			case "maestro":
 				f := newFixture(t, oneTask(), nil)
+				prepareAttemptChoices(t, f)
 				f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 				f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 				inboxFailRun(f, "t1", "review", graph.ReviewRejected)
@@ -189,6 +190,7 @@ func caseRebuildWaitMaestro(t *testing.T) {
 	g := waitingGate{make(chan struct{}), make(chan struct{})}
 	f.deps.Gate = g
 	enableBuild(f)
+	prepareAttemptChoices(t, f)
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
 	awaitSignal(t, f.waitCtx, g.entered)

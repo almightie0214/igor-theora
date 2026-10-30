@@ -56,6 +56,7 @@ func seedHumanHistory(t *testing.T, f *fixture) {
 
 func checkHumanAnswerRequestFailure(t *testing.T) {
 	f, entered := humanWaitFixture(t)
+	prepareAttemptChoices(t, f)
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
 	job := f.e.active[taskKey{"g1", "t1"}]

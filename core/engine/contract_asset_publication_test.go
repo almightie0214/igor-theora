@@ -365,6 +365,7 @@ func checkAssetRejected(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	f := newFixture(t, oneTask(), nil)
+	prepareAttemptChoices(t, f)
 	f.e.deps.Limits.MaxAttempts = 1
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.provider.set("t1/implementer", publicationScript("rejected bytes"))

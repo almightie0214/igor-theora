@@ -26,6 +26,7 @@ func returnSource(t *testing.T, f *fixture) (*attemptState, int64) {
 func checkAttemptReturnCompare(t *testing.T) {
 	f := newCompareFixture(t, "t1")
 	a, source := returnSource(t, f)
+	designOK(t, f.e.Reset(f.ctx))
 	before := a.task.Compare
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		return response(attemptAdviceReply(flowRequestID(req), "continue")), nil
@@ -36,7 +37,7 @@ func checkAttemptReturnCompare(t *testing.T) {
 	if !out.choice || f.task("t1").Compare != before || f.task("t1").Attempt != 2 {
 		t.Fatal(out, f.task("t1"))
 	}
-	returnReader(t, f)
+	activationReader(t, f)
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		return passPacketReview(req), nil
 	})
@@ -54,6 +55,11 @@ func checkAttemptReturnCompare(t *testing.T) {
 	if req.Model != "arm-a" || !strings.Contains(req.CacheKey, "a2") || strings.Contains(requestText(req), "# Restart") {
 		t.Fatal("compare lost fixed fresh attempt", req)
 	}
+	designOK(t, f.e.applyCompleted(f.ctx, f.task("t1"), out))
+	returnReader(t, f)
+	if task := f.task("t1"); task.Compare != before || task.Status != graph.Done || task.Attempt != 2 {
+		t.Fatal("new initialization changed completed fixed comparison", task)
+	}
 	cycles, err := f.db.ModelCycles(f.ctx)
 	designOK(t, err)
 	if len(cycles) != 0 {
@@ -65,7 +71,7 @@ func checkAttemptReturnBlocked(t *testing.T) {
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"one"}}, {ID: "t2", Touches: []string{"two"}}}, nil)
 	a, _ := returnSource(t, f)
 	f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.EmptyCandidate, MaxAttempts: 1})
-	scopeSQL(t, f, "UPDATE run_control SET attempt_choices_active=1 WHERE id=1")
+	designOK(t, f.e.Reset(f.ctx))
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if flowRequestID(req) == 0 {
 			return passPacketReview(req), nil

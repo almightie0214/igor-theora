@@ -141,6 +141,7 @@ func checkAnsweredGrant(t *testing.T, entry string) {
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
 	}
+	prepareAttemptChoices(t, f)
 	f.e.deps.Limits.MaxAttempts = 1
 	first := f.provider.count("t1/implementer")
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {

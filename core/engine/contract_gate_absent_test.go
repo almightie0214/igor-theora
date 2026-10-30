@@ -81,6 +81,7 @@ func caseGateEmptyCommandsStillRejected(t *testing.T) {
 	f.moveMain(f.base)
 	f.deps.Limits.MaxAttempts, f.deps.Limits.MaxFixRounds = 1, 1
 	f.e = New(f.deps)
+	prepareAttemptChoices(t, f)
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 	gates := runsAt(f.runs("t1"), "gate")
 	if len(gates) != 1 || gates[0].Failure != graph.GateFailed || !strings.Contains(gates[0].Result, "gate.commands must contain at least one command") {

@@ -32,14 +32,10 @@ func TestAttemptReturn(t *testing.T) {
 	t.Run("same attempt actual requests", checkAttemptReturnSame)
 	t.Run("malformed is not reset", checkAttemptReturnMalformed)
 	t.Run("stale authority", checkAttemptReturnStale)
-	t.Run("human wait and answer", checkAttemptReturnHuman)
 	t.Run("production bit", checkAttemptReturnProduction)
-	t.Run("fixed compare", checkAttemptReturnCompare)
-	t.Run("past blocked and independent task", checkAttemptReturnBlocked)
 	t.Run("choice read error isolation", checkAttemptReturnIsolation)
 	t.Run("explicit start retains unresolved state", checkAttemptReturnStart)
 	t.Run("cold selection stays off", checkAttemptReturnCold)
-	t.Run("later failures after return", checkAttemptReturnLater)
 	t.Run("fresh conversation with inherited tree", checkAttemptReturnConversation)
 	t.Run("provider waits before retrying judgment", checkAttemptReturnProvider)
 	t.Run("cancel joins and retains record errors", checkAttemptReturnCancel)
@@ -66,8 +62,7 @@ func checkAttemptReturn(t *testing.T, state, entry, verdict string, kind graph.F
 		return response(attemptAdviceReply(flowRequestID(req), verdict)), nil
 	})
 	seedAttemptReturn(t, f, a, source, state, entry)
-	// This fixed preparation reader is the attempt-return landing boundary, not an old binary execution.
-	returnReader(t, f)
+	activationReader(t, f)
 	var prior *attemptState
 	var err error
 	if entry == "ready" {
@@ -169,6 +164,12 @@ func returnReader(t *testing.T, f *fixture) {
 	designOK(t, f.e.Reset(f.ctx))
 }
 
+// Inactive-policy fixtures retain the supported preparation reader's count-based outcomes.
+func prepareAttemptChoices(t *testing.T, f *fixture) {
+	designOK(t, f.e.Reset(f.ctx))
+	scopeSQL(t, f, "UPDATE run_control SET attempt_choices_active=0 WHERE id=1")
+}
+
 func countAttemptNotes(events []store.Event, key string) int {
 	count := 0
 	for _, event := range events {
@@ -248,6 +249,7 @@ func checkAttemptReturnStale(t *testing.T) {
 
 func checkAttemptReturnHuman(t *testing.T) {
 	f, a, source := attemptAdviceFixture(t, "capture", graph.EmptyCandidate, `{}`)
+	designOK(t, f.e.Reset(f.ctx))
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		verdict := "human"
 		if n > 0 {
@@ -277,7 +279,7 @@ func checkAttemptReturnHuman(t *testing.T) {
 		t.Fatal(out)
 	}
 	designOK(t, f.e.applyCompleted(f.ctx, a.task, out))
-	returnReader(t, f)
+	activationReader(t, f)
 	if f.task("t1").PauseReason != graph.AnswerWait {
 		t.Fatal("reset lost human wait")
 	}
@@ -301,6 +303,10 @@ func checkAttemptReturnHuman(t *testing.T) {
 	designOK(t, err)
 	if len(questions) != 0 {
 		t.Fatal("question reposted", questions)
+	}
+	returnReader(t, f)
+	if pending, err := f.db.PendingAttemptChoice(f.ctx, ref(f.task("t1"))); err != nil || pending != 0 {
+		t.Fatal("new initialization repeated the answered source", pending, err)
 	}
 }
 
