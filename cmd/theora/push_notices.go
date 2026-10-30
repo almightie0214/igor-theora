@@ -6,10 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
-	"time"
 
-	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -41,37 +38,6 @@ func pushSystemNotices(row consoleRow) []pushNotice {
 	return notices
 }
 
-type pushJudgeSource struct {
-	Path  string
-	Store *store.Store
-}
-
-func pushJudgeNotice(ctx context.Context, judge *config.Judge, sources []pushJudgeSource, now time.Time) ([]pushNotice, error) {
-	if judge == nil || !judge.IsJev() || judge.MonthlyUSDCap <= 0 {
-		return nil, nil
-	}
-	var tokens int64
-	seen := make(map[string]bool)
-	for _, source := range sources {
-		key := noticeProjectKey(source.Path)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		totals, err := source.Store.JudgeTotals(ctx, now.UTC())
-		if err != nil {
-			return nil, err
-		}
-		tokens += totals.Month.TypeSafeInputTokens
-	}
-	cost := judge.Cost(tokens)
-	if cost < .9*judge.MonthlyUSDCap {
-		return nil, nil
-	}
-	language := lang.Current()
-	return []pushNotice{{Key: "judge-90:" + now.UTC().Format("2006-01"), Title: lang.Text(language, "Jev 사용량 알림"), Body: fmt.Sprintf(lang.Text(language, "월 상한의 90%%에 도달했습니다 (%s / %s)"), judgeCostText(cost), judgeCostText(judge.MonthlyUSDCap)), URL: "/settings"}}, nil
-}
-
 // recordNotices commits the keys and their journal entries together; baseline keys do not create entries.
 func (p *pushStore) recordNotices(notices []pushNotice, baseline bool) error {
 	p.mu.Lock()
@@ -80,7 +46,10 @@ func (p *pushStore) recordNotices(notices []pushNotice, baseline bool) error {
 	if err != nil {
 		return err
 	}
-	changed := false
+	changed, err := linkJudgeNotices(&d)
+	if err != nil {
+		return err
+	}
 	for _, n := range notices {
 		key := n.Project + "\x00" + n.Key
 		if d.Keys[key] {
