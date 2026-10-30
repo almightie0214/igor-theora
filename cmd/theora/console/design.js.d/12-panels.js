@@ -62,7 +62,7 @@
  function changeReading(action) {action();applyReading();}
  function watchReading(root,position) {
   readingThread=$('design-thread');reading=position;applyReading();
-  const thread=readingThread;
+  const thread=readingThread,entry=editor;
   const adjust=()=>applyReading();
   const scroll=()=>{
    if(!bodyShown())return;
@@ -75,7 +75,7 @@
   const leaving=new MutationObserver(()=>{if(!thread.isConnected)readingClose();});
   leaving.observe(root,{childList:true});
   thread.addEventListener('scroll',scroll);thread.addEventListener('load',adjust,true);
-  readingClose=()=>{closePhoto(false);chatDialog?.close();sizes.disconnect();leaving.disconnect();thread.removeEventListener('scroll',scroll);thread.removeEventListener('load',adjust,true);closeStream();clearInterval(progressTimer);progressTimer=null;readingThread=null;reading=null;};
+  readingClose=()=>{entry?.pcClose?.();closePhoto(false);chatDialog?.close();sizes.disconnect();leaving.disconnect();thread.removeEventListener('scroll',scroll);thread.removeEventListener('load',adjust,true);closeStream();clearInterval(progressTimer);progressTimer=null;readingThread=null;reading=null;};
  }
  function paintContext() {
   const node=$('design-model'),menu=document.querySelector('.design-menu-context');if(!node||!menu)return;
@@ -154,5 +154,5 @@
   pickedChat=true;
  }
  function returnToBody(trigger) {changeReading(()=>{panel='chat';paintPanels();});
-  const node=trigger&&$(trigger);if(node&&!node.hidden)node.focus();else $('design-text')?.focus();
+  const node=trigger&&$(trigger);if(node&&!node.hidden)node.focus();else focusEntry();
   if(narrowScreen()&&data?.chat)markRead(chatID,readValid);}

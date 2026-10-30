@@ -393,7 +393,7 @@ const cardData={questions:[
 const drawChoices=async()=>{await api.draw(designRoot,7,'running',()=>globalThis.location.pathname==='/design/7');await flush();};
 detail.chat.pending=false;detail.chat.pending_choice=0;
 await drawChoices();
-control('design-text').value='카드 전 작성값';control('design-text').fire('input');await flush();
+control('design-text').value='카드 전 작성값';control('design-text').dispatchEvent({type:'input'});await flush();
 detail.chat.pending_choice=73;
 detail.turns=[
  {id:71,text:'첫 질문',answer:'질문입니다',delivery:'done',decision:cardData,created_at:'2026-10-17T00:00:00Z'},
@@ -696,7 +696,7 @@ console.log('PASS choice entry: hint follows the same textarea; whitespace/text/
  assert.equal(closed.querySelector('.design-choice-meta').textContent,closed.querySelector('time').textContent+'닫음');
  assert.equal(control('design-text').disabled,false);assert.equal(control('design-attach').disabled,false);
  assert.equal(control('design-send').hidden,false);assert.equal(control('design-text').value,'닫은 뒤 보낼 글');
- assert.ok(globalThis.document.activeElement===control('design-text'),'closing must focus the unlocked composer');
+ assert.ok(globalThis.document.activeElement===(control('design-pc-text').hidden?control('design-text'):control('design-pc-text')),'closing must focus the unlocked composer');
  await drawClose();assert.equal(designRoot.querySelector('[data-choice="95"]').querySelectorAll('button,input,textarea').length,0);
  detail.turns[0].choice_closed_at='0001-01-01T00:00:00Z';await drawClose();
  const withoutTime=designRoot.querySelector('[data-choice="95"]');

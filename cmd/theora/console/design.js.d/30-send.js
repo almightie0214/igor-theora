@@ -29,6 +29,7 @@
   if(input)input.placeholder=locked?t('결정 카드에 먼저 답하세요'):'';
   for(const id of ['design-text','design-attach','design-file-input'])if($(id))$(id).disabled=locked;
   for(const node of $('design-files')?.querySelectorAll('[data-remove-file]')||[])node.disabled=locked;
+  paintPCEntry();
   if(locked)button.hidden=true;
   const stop=$('design-stop');
   if(stop) {
@@ -78,7 +79,7 @@
    }
    if(focus&&bodyShown()) {
     const row=node.querySelector('[data-local="'+focus+'"]');
-    (row?.querySelector(action)||row?.querySelector('[data-local-action],[tabindex]')||row?.querySelector('[data-copy-body]')||editor?.input)?.focus({preventScroll:true});
+    (row?.querySelector(action)||row?.querySelector('[data-local-action],[tabindex]')||row?.querySelector('[data-copy-body]')||activeEntry())?.focus({preventScroll:true});
    }
   });
  }
@@ -95,7 +96,7 @@
    const value=composeValue(e.input.value,files);
    await composeTask(db=>composeIO(db,'readwrite',r.key,value));
    await deleteRequest(r);
-   if(currentEditor(e)){fileError=r.reason||'';paintFiles();paintLocal();e.input.focus({preventScroll:true});}
+   if(currentEditor(e)){fileError=r.reason||'';paintFiles();paintLocal();focusEntry(e);}
    return true;
   }
   if(explicit)return false;

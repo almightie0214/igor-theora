@@ -84,7 +84,7 @@
     const focused=picker?.contains(document.activeElement);
     if(menu?.matches(':popover-open'))menu.hidePopover();
     picker?.remove();line.hidden=true;
-    if(focused)editor?.input.focus({preventScroll:true});
+    if(focused)focusEntry();
     return;
    }
    if(existing){paintProject(existing,options.projects);return;}
@@ -162,19 +162,41 @@
   function bindEditor() {
   const input=$('design-text');if(!input)return;
   const e={input,source:chatSource,composing:false,editing:null,editRequest:null};editor=e;e.change=0;
-  for(const type of ['input','compositionstart','compositionend'])input.addEventListener(type,()=>{e.change++;});
-  input.addEventListener('compositionstart',()=>{e.composing=true;});
-  input.addEventListener('compositionend',()=>{e.composing=false;resizeText();});
+  const closePC=bindPCEntry(e),bindings=[];
+  for(const surface of [input,e.pc]) {
+   const valid=()=>currentEditor(e)&&!input.disabled&&(surface===input||e.pcMode);
+   surface.oninput=()=>{
+    if(!valid()){syncPCEntry(e);return;}
+    if(surface===e.pc)readPCInput(e);
+    e.change++;resizeText();saveCompose();
+   };
+   const start=()=>{if(valid()){e.change++;e.composing=true;}};
+   const end=()=>{
+    if(!currentEditor(e))return;
+    if(surface===e.pc&&valid())readPCInput(e);
+    e.change++;e.composing=false;resizeText();saveCompose();
+   };
+   surface.addEventListener('compositionstart',start);surface.addEventListener('compositionend',end);bindings.push([surface,start,end]);
+  }
+  e.pcClose=()=>{
+   closePC();
+   for(const [surface,start,end] of bindings){surface.removeEventListener('compositionstart',start);surface.removeEventListener('compositionend',end);surface.oninput=surface.onkeydown=surface.onpaste=null;}
+   e.pc.onbeforeinput=e.pc.ondrop=null;
+  };
   input.onkeydown=event=>{
-   if(event.isComposing||e.composing)return;
+   if(!currentEditor(e)||event.isComposing||e.composing)return;
    if(event.key==='Enter'&&event.ctrlKey){event.preventDefault();send();}
   };
-  input.oninput=resizeText;
-  input.addEventListener('input',saveCompose);
-  input.onpaste=event=>{const images=[...event.clipboardData.items].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);if(images.length){event.preventDefault();queueFiles(images);}};
+  e.pc.onkeydown=input.onkeydown;
+  input.onpaste=e.pc.onpaste=event=>{
+   if(!currentEditor(e)||input.disabled){event.preventDefault();return;}
+   const images=[...event.clipboardData.items].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);
+   if(images.length){event.preventDefault();queueFiles(images);}
+  };
+  e.pc.ondrop=event=>{if(!currentEditor(e)||input.disabled)event.preventDefault();};
   $('design-send').onclick=send;
   $('design-stop').onclick=stop;
-  $('design-edit-cancel').onclick=()=>{if(!sending&&!pendingSend()&&!e.editRequest?.uncertain){e.editing=null;e.editRequest=null;fileError='';saveCompose();paintFiles();paintSend();paintQueue(document);input.focus({preventScroll:true});}};
+  $('design-edit-cancel').onclick=()=>{if(!sending&&!pendingSend()&&!e.editRequest?.uncertain){e.editing=null;e.editRequest=null;fileError='';saveCompose();paintFiles();paintSend();paintQueue(document);focusEntry(e);}};
   $('design-attach').onclick=()=>$('design-file-input').click();
   $('design-file-input').onchange=event=>{queueFiles([...event.target.files]);event.target.value='';};
   bindModels();
