@@ -91,6 +91,7 @@ func checkAffectedAndProgress(t *testing.T, mode string) {
 	if g.report.Passed {
 		f.done()
 	} else {
+		prepareAttemptChoices(t, f)
 		f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 	}
 	if g.calls != 1 {
@@ -213,6 +214,7 @@ func checkTaskChecks(t *testing.T, mode string) {
 	})
 	failed := mode == "check_failure" || mode == "gate_failure"
 	if failed {
+		prepareAttemptChoices(t, f)
 		f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 	} else {
 		f.done()
@@ -483,6 +485,7 @@ func checkAdjacentBase(t *testing.T, mode string) {
 	})
 	failed := mode == "base_pass" || mode == "candidate_fail" || mode == "add_error" || mode == "remove_error" || mode == "execution_error"
 	if failed {
+		prepareAttemptChoices(t, f)
 		f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 	} else {
 		f.until(func() bool { status := f.task("t1").Status; return status == graph.Done || status == graph.Blocked })

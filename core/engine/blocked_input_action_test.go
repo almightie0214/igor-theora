@@ -158,6 +158,7 @@ func resetBlockedStore(t *testing.T, f *fixture) {
 	if err := f.e.resetMaestro(f.ctx); err != nil {
 		t.Fatal(err)
 	}
+	prepareAttemptChoices(t, f)
 }
 
 func blockedSelection(t *testing.T, f *fixture, action string) {

@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -21,7 +20,7 @@ func TestPushNotices(t *testing.T) {
 	p := newPushStore(t.TempDir())
 	checkPushNoticeProjects(t, p, a, b, now)
 	checkPushNoticeSystem(t, p)
-	checkPushNoticeJudge(t, p, a, b, now)
+	checkPushNoticeJudge(t, p, a, now)
 	checkPushNoticeWrite(t, p)
 	checkPushNoticeBaseline(t)
 	checkPushNoticeLate(t, now)
@@ -109,60 +108,48 @@ func checkPushNoticeSystem(t *testing.T, p *pushStore) {
 	}
 }
 
-func checkPushNoticeJudge(t *testing.T, p *pushStore, a, b *store.Store, now time.Time) {
+func checkPushNoticeJudge(t *testing.T, p *pushStore, a *store.Store, now time.Time) {
 	ctx := context.Background()
-	price := 1.0
-	judge := &config.Judge{Provider: "typesafe", MonthlyUSDCap: 1, USDPerMillionInput: &price}
-	for _, s := range []*store.Store{a, b} {
-		if err := s.AddJudgeUsage(ctx, store.JudgeUsage{At: now, Purpose: "lessons", Model: "typesafe:jev", InputTokens: 450000}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	sources := []pushJudgeSource{{"a", a}, {"a", a}, {"b", b}}
-	rows, err := pushJudgeNotice(ctx, judge, sources, now)
-	if err != nil || len(rows) != 1 || rows[0].Key != "judge-90:2027-02" {
+	s, err := store.Open(filepath.Join(p.home, "data", "core.sqlite3"))
+	designOK(t, err)
+	_, err = s.RecordJevSpend(ctx, []store.JevSpend{{Key: "call", Kind: "usage", Source: "jev", At: now, EstimatedUSD: .9}}, now, 1)
+	designOK(t, err)
+	designOK(t, s.Close())
+	rows, err := judgeNotices(ctx, p.home)
+	if err != nil || len(rows) != 1 || rows[0].Key != "jev-warning:2027-02" {
 		t.Fatal(rows, err)
 	}
-	if err = p.recordNotices(rows, false); err != nil {
-		t.Fatal(err)
-	}
-	if err = newPushStore(p.home).recordNotices(rows, false); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, p.recordNotices(rows, false))
+	designOK(t, newPushStore(p.home).recordNotices(rows, false))
 	d, err := p.data()
 	if err != nil || len(d.Journal) != 4 {
 		t.Fatal(d, err)
 	}
-	checkPushJudgeExcluded(t, judge, sources, now)
-	t.Run("language", func(t *testing.T) { checkPushJudgeLanguage(t, judge, sources, now) })
+	t.Run("language", func(t *testing.T) { checkPushJudgeLanguage(t, p.home, a) })
 }
 
-func checkPushJudgeLanguage(t *testing.T, judge *config.Judge, sources []pushJudgeSource, now time.Time) {
+func checkPushJudgeLanguage(t *testing.T, ledger string, source *store.Store) {
 	home := projectHome(t)
 	p := newPushStore(t.TempDir())
 	origin := "https://one.ts.net"
 	_, device := addPushDevice(t, p, origin, "judge")
 	var first pushNotice
 	for _, language := range lang.Languages() {
-		if err := lang.Save(home, language.Code); err != nil {
-			t.Fatal(err)
-		}
-		rows, err := pushJudgeNotice(t.Context(), judge, sources, now)
+		designOK(t, lang.Save(home, language.Code))
+		rows, err := judgeNotices(t.Context(), ledger)
 		title := lang.Text(language.Code, "Jev 사용량 알림")
-		body := lang.Text(language.Code, "월 상한의 90%%에 도달했습니다 (%s / %s)")
-		if language.Code != "ko" && (title == "Jev 사용량 알림" || body == "월 상한의 90%%에 도달했습니다 (%s / %s)") {
+		body := lang.Text(language.Code, "PC 전체 UTC 월 추정 비용이 월 상한의 90%%에 도달했습니다 (%s / %s)")
+		if language.Code != "ko" && (title == "Jev 사용량 알림" || body == "PC 전체 UTC 월 추정 비용이 월 상한의 90%%에 도달했습니다 (%s / %s)") {
 			t.Fatal("missing judge translation", language.Code)
 		}
-		want := []pushNotice{{Key: "judge-90:2027-02", Title: title, Body: fmt.Sprintf(body, "$0.9000", "$1.0000"), URL: "/settings"}}
+		want := []pushNotice{{Key: "jev-warning:2027-02", Title: title, Body: fmt.Sprintf(body, "$0.9000", "$1.0000"), URL: "/settings"}}
 		if err != nil || !reflect.DeepEqual(rows, want) {
 			t.Fatal(language.Code, rows, err)
 		}
 		if first.Key == "" {
 			first = rows[0]
 		}
-		if err := p.recordNotices(rows, false); err != nil {
-			t.Fatal(err)
-		}
+		designOK(t, p.recordNotices(rows, false))
 		stored, code, err := newPushStore(p.home).notices(origin, device, 0)
 		if err != nil || code != 200 {
 			t.Fatal(stored, code, err)
@@ -172,31 +159,11 @@ func checkPushJudgeLanguage(t *testing.T, judge *config.Judge, sources []pushJud
 		if !reflect.DeepEqual(notices, wantStored) {
 			t.Fatal("language change rewrote journal", notices)
 		}
-		project, err := pushProjectNotices(t.Context(), sources[0].Store, consoleProjectSource{ID: "a"})
+		project, err := pushProjectNotices(t.Context(), source, consoleProjectSource{ID: "a"})
 		want = []pushNotice{{Key: "turn:1", Project: "a", Body: "답변", Title: "대화", URL: "/design/1?project=a"}}
 		if err != nil || !reflect.DeepEqual(project, want) {
 			t.Fatal("user text changed", project, err)
 		}
-	}
-}
-
-func checkPushJudgeExcluded(t *testing.T, judge *config.Judge, sources []pushJudgeSource, now time.Time) {
-	ctx := context.Background()
-	var rows []pushNotice
-	var err error
-	for _, j := range []*config.Judge{{Provider: "typesafe"}, {Provider: "typesafe", URL: "http://localhost", MonthlyUSDCap: 1}, {Provider: "codex", MonthlyUSDCap: 1}} {
-		rows, err = pushJudgeNotice(ctx, j, sources, now)
-		if err != nil || len(rows) != 0 {
-			t.Fatal(rows, err)
-		}
-	}
-	rows, err = pushJudgeNotice(ctx, judge, sources, now.AddDate(0, 1, 0))
-	if err != nil || len(rows) != 0 {
-		t.Fatal(rows, err)
-	}
-	rows, err = pushJudgeNotice(ctx, judge, sources[:2], now)
-	if err != nil || len(rows) != 0 {
-		t.Fatal(rows, err)
 	}
 }
 

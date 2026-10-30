@@ -24,6 +24,7 @@ func TestPushWatch(t *testing.T) {
 	t.Run("registration race", checkPushWatchRegistration)
 	t.Run("watch shutdown", checkPushWatchJoin)
 	t.Run("home signal", checkPushWatchHome)
+	t.Run("Jev journal retry", checkPushWatchJev)
 }
 
 type pushWatchCase struct {
@@ -46,6 +47,7 @@ func newPushWatchCase(t *testing.T, p *pushStore) *pushWatchCase {
 	}
 	open := func() (string, *store.Store) {
 		path := t.TempDir()
+		writeTestFile(t, projectConfigPath(path), `{"project":{"branch":"main"}}`)
 		s, err := store.Open(filepath.Join(path, ".theora", "data", "core.sqlite3"))
 		designOK(t, err)
 		t.Cleanup(func() { designOK(t, s.Close()) })

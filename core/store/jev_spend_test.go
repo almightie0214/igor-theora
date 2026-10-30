@@ -23,8 +23,83 @@ func TestJevSpend(t *testing.T) {
 		{"Rollback", spendRollback},
 		{"CommitFailure", spendCommitFailure},
 		{"AuditIdentity", spendAuditIdentity},
+		{"WarningReadOnly", spendWarningReadOnly},
+		{"WarningReadErrors", spendWarningReadErrors},
 	} {
 		t.Run(tc.name, tc.run)
+	}
+}
+
+func spendWarningReadOnly(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "home.sqlite3")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if rows, err := s.JevWarnings(ctx); err != nil || len(rows) != 0 {
+		t.Fatalf("empty warnings = %+v, %v", rows, err)
+	}
+	first := time.Date(2026, 1, 2, 3, 4, 5, 123456789, time.UTC)
+	var want []JevSpend
+	for _, month := range []int{1, 0} {
+		row := spendRow(fmt.Sprintf("month-%d", month), 4.75)
+		row.At = first.AddDate(0, month, 0)
+		got, err := s.RecordJevSpend(ctx, []JevSpend{row}, row.At, 5)
+		if err != nil || got.Warning == nil {
+			t.Fatalf("record warning = %+v, %v", got, err)
+		}
+		want = append([]JevSpend{*got.Warning}, want...)
+	}
+	unobserved := spendRow("unobserved", 7)
+	unobserved.At = first.AddDate(0, 2, 0)
+	if _, err := s.RecordJevSpend(ctx, []JevSpend{unobserved}, unobserved.At, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	read, err := OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer read.Close()
+	for range 2 {
+		got, err := read.JevWarnings(ctx)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("durable warning snapshots = %+v, want %+v, %v", got, want, err)
+		}
+		var count int
+		if err := read.db.QueryRow("SELECT COUNT(*) FROM jev_spend").Scan(&count); err != nil || count != 5 {
+			t.Fatalf("warning read changed ledger = %d, %v", count, err)
+		}
+	}
+}
+
+func spendWarningReadErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		sql  string
+	}{
+		{"missing table", "DROP TABLE jev_spend"},
+		{"invalid timestamp", `INSERT INTO jev_spend VALUES('jev-warning:2026-01','warning','2026-01-invalid','',0,4.5,5)`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStore(t)
+			if _, err := s.db.Exec(tc.sql); err != nil {
+				t.Fatal(err)
+			}
+			if rows, err := s.JevWarnings(context.Background()); err == nil || len(rows) != 0 {
+				t.Fatalf("warning read hid error = %+v, %v", rows, err)
+			}
+		})
+	}
+	s := newStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := s.JevWarnings(ctx); err == nil {
+		t.Fatal("warning read ignored cancellation")
 	}
 }
 

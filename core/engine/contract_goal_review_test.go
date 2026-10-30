@@ -311,6 +311,9 @@ func caseGoalReviewFindingsFixedInRounds(t *testing.T) {
 				f.deps.Limits.MaxFixRounds = 1
 			}
 			f.e = New(f.deps)
+			if retry {
+				prepareAttemptChoices(t, f)
+			}
 			setGoalFindings(f)
 			f.provider.set("goal-review/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 				text := requestText(req)

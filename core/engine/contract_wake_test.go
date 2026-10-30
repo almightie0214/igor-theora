@@ -66,6 +66,7 @@ func runForWake(t *testing.T, f *fixture) <-chan graph.Status {
 
 func watchWakeRun(t *testing.T, f *fixture) {
 	f.e = New(f.deps)
+	prepareAttemptChoices(t, f)
 	done := make(chan error, 1)
 	go func() { done <- f.e.Run(f.ctx) }()
 	t.Cleanup(func() {

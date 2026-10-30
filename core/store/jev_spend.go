@@ -106,7 +106,7 @@ func (s *Store) FindJevSpend(ctx context.Context, key string) (*JevSpend, error)
 	return scanJevSpend(s.db.QueryRowContext(ctx, "SELECT "+jevSpendColumns+" FROM jev_spend WHERE key=?", key))
 }
 
-func scanJevSpend(row *sql.Row) (*JevSpend, error) {
+func scanJevSpend(row interface{ Scan(...any) error }) (*JevSpend, error) {
 	var spend JevSpend
 	var at string
 	err := row.Scan(&spend.Key, &spend.Kind, &at, &spend.Source, &spend.InputTokens, &spend.EstimatedUSD, &spend.CapUSD)
@@ -121,6 +121,24 @@ func scanJevSpend(row *sql.Row) (*JevSpend, error) {
 		return nil, err
 	}
 	return &spend, nil
+}
+
+// Warnings remain deliverable across UTC months while the UI is not running.
+func (s *Store) JevWarnings(ctx context.Context) ([]JevSpend, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+jevSpendColumns+" FROM jev_spend WHERE kind='warning' ORDER BY at,key")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var warnings []JevSpend
+	for rows.Next() {
+		warning, err := scanJevSpend(rows)
+		if err != nil {
+			return nil, err
+		}
+		warnings = append(warnings, *warning)
+	}
+	return warnings, rows.Err()
 }
 
 func (s *Store) JevMonth(ctx context.Context, now time.Time) (month JevSpendMonth, err error) {

@@ -293,6 +293,7 @@ func approvedFixture(t *testing.T) *fixture {
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Limits.MaxAttempts = 1
 	f.e = New(f.deps)
+	prepareAttemptChoices(t, f)
 	t.Cleanup(func() {
 		if err := f.e.stop(context.Background()); err != nil {
 			t.Error(err)

@@ -32,6 +32,7 @@ func checkAttemptBaseFetch(t *testing.T, kind string) {
 		f = newFixture(t, oneTask(), nil)
 	}
 	if kind == "inherited" {
+		prepareAttemptChoices(t, f)
 		f.e.deps.Limits.MaxFixRounds = 1
 		f.setGate(gateArgs("fail"))
 		f.tick()
