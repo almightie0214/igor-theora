@@ -2,9 +2,11 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -15,6 +17,8 @@ func TestDesignInputSnapshot(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 
 	t.Run("SaveDraftWidth", caseDesignDraftWidth)
+	t.Run("RelatedGoals", caseDesignRelatedGoals)
+	t.Run("RelatedGoalsErrors", caseDesignRelatedErrors)
 	for _, mode := range []string{"absent", "invalid", "empty fields", "selected", "rejected", "incomplete"} {
 		t.Run(mode, func(t *testing.T) {
 
@@ -244,6 +248,172 @@ func caseChatDraftCollision(t *testing.T) {
 			}
 			if len(drafts) != 1 || drafts[0].Revision != want {
 				t.Fatal(drafts)
+			}
+		})
+	}
+}
+
+func seedDesignRelated(t *testing.T, f *fixture, candidate string) {
+	for _, id := range []string{"done-src", "closed-src", "active-src", "unrelated"} {
+		goal := graph.Goal{ID: id, Title: "title-" + id, Summary: "summary-" + id, Spec: "responsibility-" + id, Design: "PRIVATE-DESIGN-LOG-" + id}
+		tasks := []graph.Task{
+			{GoalID: id, ID: "supply", Title: "supply-" + id, Spec: "supply-contract-" + id, Status: graph.Pending, Touches: []string{"separate/" + id}},
+			{GoalID: id, ID: "consume", Title: "consume-" + id, Spec: "consume-contract-" + id, Status: graph.Pending, Touches: []string{"separate/" + id}},
+		}
+		edges := []graph.Edge{{GoalID: id, From: "supply", To: "consume"}}
+		if id == "closed-src" {
+			edges = append(edges, graph.Edge{GoalID: id, FromGoal: "done-src", From: "supply", To: "consume"})
+		}
+		designOK(t, f.db.AddGoal(f.ctx, goal, tasks, edges))
+	}
+	executionSQL(t, f, "UPDATE tasks SET status='done',merged_commit='completed' WHERE goal_id='done-src'")
+	executionSQL(t, f, "UPDATE tasks SET status='blocked',blocked_reason='closed: user choice' WHERE goal_id='closed-src'")
+	for i := 0; i < 41; i++ {
+		designOK(t, f.db.AddGoal(f.ctx, graph.Goal{ID: fmt.Sprintf("recent-%d", i), Title: "recent", Spec: "recent"}, nil, nil))
+	}
+	card := draftGoal(candidate)
+	card["related_goals"] = []string{"done-src", "closed-src"}
+	g, tasks, edges, err := graph.ParseGoalSpec([]byte(briefJSON(card)))
+	designOK(t, err)
+	designOK(t, f.db.AddGoal(f.ctx, g, tasks, edges))
+	selectExecution(t, f, "task", "stop", candidate+"/build")
+}
+
+func designWorkSnapshot(t *testing.T, f *fixture) string {
+	goals, err := f.db.Goals(f.ctx)
+	designOK(t, err)
+	control, err := f.db.ExecutionControl(f.ctx)
+	designOK(t, err)
+	state := map[string]any{"goals": goals, "control": control}
+	for _, goal := range goals {
+		g, tasks, edges, err := f.db.GoalCard(f.ctx, goal.ID)
+		designOK(t, err)
+		sort.Slice(tasks, func(i, j int) bool { return tasks[i].ID < tasks[j].ID })
+		state[goal.ID] = []any{g, tasks, edges}
+		for _, task := range tasks {
+			selection, err := f.db.TaskExecution(f.ctx, ref(task))
+			designOK(t, err)
+			state[goal.ID+"/"+task.ID] = selection
+		}
+	}
+	return briefJSON(state)
+}
+
+func designRelatedSection(text, candidate string) string {
+	_, section, _ := strings.Cut(text, "Candidate "+candidate+";")
+	section, _, _ = strings.Cut(section, "\n#")
+	return section
+}
+
+func checkDesignRelatedSection(t *testing.T, f *fixture, section string, ids ...string) {
+	requireText(t, section, "related_goals ["+strings.Join(ids, ", ")+"]")
+	for _, id := range []string{"done-src", "closed-src", "active-src"} {
+		selected := false
+		for _, want := range ids {
+			selected = selected || id == want
+		}
+		if strings.Contains(section, "responsibility-"+id) != selected {
+			t.Errorf("wrong responsibility selection for %s: %s", id, section)
+		}
+	}
+	for _, id := range ids {
+		goal, err := f.db.Goal(f.ctx, id)
+		designOK(t, err)
+		requireText(t, section, fmt.Sprintf("G-%d %s", goal.Seq, id))
+		requireText(t, section, id+" (title-"+id+"); status ", "summary: summary-"+id, "responsibility-"+id,
+			"design: docs/design/"+id+".md", "theora goal show "+id, "supply-"+id, "consume-"+id,
+			"supply-contract-"+id, "consume-contract-"+id)
+	}
+	if strings.Contains(section, "done-src (") {
+		requireText(t, section, "done-src (title-done-src); status done", "Task done-src/supply done", "deps [done-src/supply]")
+	}
+	if strings.Contains(section, "closed-src (") {
+		requireText(t, section, "closed-src (title-closed-src); status closed", "Task closed-src/supply blocked", "blocked_reason: closed: user choice", "deps [closed-src/supply, done-src/supply]")
+	}
+	for _, text := range []string{"PRIVATE-DESIGN-LOG", "responsibility-unrelated", "recent-"} {
+		if strings.Contains(section, text) {
+			t.Errorf("unselected content in related context: %s", section)
+		}
+	}
+}
+
+func caseDesignRelatedGoals(t *testing.T) {
+	f := newDesignFixture(t, nil)
+	seedDesignRelated(t, f, "sample")
+	first := queueDesign(t, f, 0, "review related responsibilities")
+	other := draftGoal("other-draft")
+	other["related_goals"] = []string{"unrelated"}
+	_, err := f.db.SaveDesignDraft(f.ctx, first.ChatID, []byte(briefJSON(other)), f.clock.Now())
+	designOK(t, err)
+	before := designWorkSnapshot(t, f)
+	requests := make(chan codex.Request, 1)
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requests <- req
+		return designAnswer(req, "context read"), nil
+	})
+	for i, row := range []struct {
+		name string
+		ids  []string
+		want []string
+	}{
+		{"omitted", nil, []string{"done-src", "closed-src"}},
+		{"changed", []string{"active-src"}, []string{"active-src"}},
+		{"cleared", []string{}, nil},
+		{"omitted again", nil, []string{"done-src", "closed-src"}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			card := draftGoal("sample")
+			if row.ids != nil {
+				card["related_goals"] = row.ids
+			}
+			_, err := f.db.SaveDesignDraft(f.ctx, first.ChatID, []byte(briefJSON(card)), f.clock.Now())
+			designOK(t, err)
+			turn := first
+			if i > 0 {
+				turn = queueDesign(t, f, first.ChatID, row.name)
+			}
+			designOK(t, f.e.startDesigner(f.ctx))
+			finishDesigner(t, f)
+			if readDesignTurn(t, f, turn).Answer != "context read" {
+				t.Fatal(readDesignTurn(t, f, turn))
+			}
+			req := awaitSignal(t, f.waitCtx, requests)
+			text := req.Items[len(req.Items)-1].Text
+			checkDesignRelatedSection(t, f, designRelatedSection(text, "sample"), row.want...)
+			if i == 0 {
+				requireText(t, text, "# Related goals", "Candidate other-draft; related_goals [unrelated]")
+			} else if chain := designChainAt(t, f, turn); chain.Prior == 0 {
+				t.Fatal("expected continued request", chain, f.log.String())
+			}
+			if designWorkSnapshot(t, f) != before {
+				t.Fatal("context read changed registered work")
+			}
+		})
+	}
+}
+
+func caseDesignRelatedErrors(t *testing.T) {
+	for _, mode := range []string{"missing target", "invalid stored list", "query failure"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newDesignFixture(t, nil)
+			seedDesignRelated(t, f, "sample")
+			turn := queueDesign(t, f, 0, "read related context")
+			card := draftGoal("sample")
+			if mode == "missing target" {
+				card["related_goals"] = []string{"missing"}
+			}
+			_, err := f.db.SaveDesignDraft(f.ctx, turn.ChatID, []byte(briefJSON(card)), f.clock.Now())
+			designOK(t, err)
+			if mode == "invalid stored list" {
+				executionSQL(t, f, `UPDATE goals SET related_goals='null' WHERE id='sample'`)
+			}
+			if mode == "query failure" {
+				executionSQL(t, f, "ALTER TABLE task_edges RENAME TO unavailable_edges")
+			}
+			designOK(t, f.e.startDesigner(f.ctx))
+			finishDesigner(t, f)
+			if row := readDesignTurn(t, f, turn); row.Error == "" || row.Answer != "" || f.provider.requestCount() != 0 {
+				t.Fatal("related context error treated as empty", row, f.provider.requestCount())
 			}
 		})
 	}

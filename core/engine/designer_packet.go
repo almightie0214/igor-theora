@@ -66,10 +66,7 @@ func (e *Engine) designMessage(ctx context.Context, runID int64, turn store.Desi
 		return "", nil, err
 	}
 	out.WriteString(taskQuestionAnswers(designTurns(turns)))
-	out.WriteString("\n" + heading + " Draft\n")
-	out.WriteString(designDrafts(drafts))
-	out.WriteString("\n" + heading + " Goals\n")
-	if err := e.designGoals(ctx, &out); err != nil {
+	if err := e.designLiveGoals(ctx, &out, drafts, heading); err != nil {
 		return "", nil, err
 	}
 	if !continuing || memory != "" {

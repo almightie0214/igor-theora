@@ -170,7 +170,7 @@ func checkChatCheckpointManual(t *testing.T) {
 	f.writeSettings(`{"assistant":{"name":"나래","mode":"sandbox","folders":[],"rules":[],"detect_threshold":0.8}}`)
 	first := queueDesign(t, f, chat, "exposed input")
 	completeChatInput(t, f, first, strings.Repeat("答", 500), true)
-	_, err := f.db.PutDesignDraft(f.ctx, chat, "draft", []byte(`{"title":"keep","design":"keep draft"}`), f.clock.Now())
+	_, err := f.db.PutDesignDraft(f.ctx, chat, "draft", []byte(`{"id":"draft","title":"keep","spec":"checkpoint draft","design":"keep draft"}`), f.clock.Now())
 	designOK(t, err)
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if !agent.CheckpointRequest(req) {

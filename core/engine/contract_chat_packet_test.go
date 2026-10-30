@@ -37,7 +37,7 @@ func checkChatPacket(t *testing.T) {
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, first.ID, run, "earlier answer", store.DesignTurnMeta{Notice: "PRIVATE-NOTICE"}, f.clock.Now()))
 	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "{}", store.Usage{}, f.clock.Now()))
 	for _, id := range []string{"open", "registered"} {
-		_, err := f.db.PutDesignDraft(f.ctx, chat, id, []byte(`{"title":"`+id+`","design":"BODY-`+id+`"}`), f.clock.Now())
+		_, err := f.db.PutDesignDraft(f.ctx, chat, id, []byte(`{"id":"`+id+`","title":"`+id+`","spec":"packet draft","design":"BODY-`+id+`"}`), f.clock.Now())
 		designOK(t, err)
 	}
 	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))

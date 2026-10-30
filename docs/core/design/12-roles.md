@@ -71,7 +71,7 @@ reviewer는 읽기 전용 독립 판정자다. 판정 summary와 각 지적의 �
 | Task | remote-tracking main의 base_commit..candidate_commit, Task spec·allowed·의존·gate 결과. 충돌 round도 같은 Task의 후보이며 upstream 의도를 되돌리거나 빠뜨리지 않았는지 본다(§4). |
 | Goal | main의 현재 결과와 Goal 설계·Task spec, `# Task merges`의 성공한 Task merge별 expected_old..new 승인 범위(각 40자 SHA·title·spec·변경 파일), `# Files now`. Task 리뷰를 반복하지 않고 전체 결과·장 사이 불일치·누락을 본다. |
 | 심판 | done 비교 Task의 보존 ref로 확인한 base..merged_commit. 비교 메타의 고정 grader 사슬과 실행 설정의 reviewer 계약을 쓰며 arm 계약·도구 제외·이전 지적·dispositions·원인 판정은 받지 않는다. 판정은 arm 결과를 바꾸지 않는 별도 grade 측정이다(§4). |
-| 설계 | `# Design review`의 해당 revision `# Graph width`·`# Design`·`# Goal card`·사용자 메시지·열린 Task 정보·이전 findings. 폭은 고정된 저장 카드에서 엔진이 계산해 id·revision과 함께 제공한 줄을 쓰며 설계자의 복사값으로 대체하지 않는다(§20.6). diff나 gate가 없는 등록 전 설계 판정이다. |
+| 설계 | `# Design review`의 해당 revision `# Graph width`·`# Design`·`# Goal card`·후보별 `# Related goals`·사용자 메시지·열린 Task 정보·이전 findings. 폭은 고정된 저장 카드에서 엔진이 계산해 id·revision과 함께 제공한 줄을 쓰며 설계자의 복사값으로 대체하지 않는다(§20.6). diff나 gate가 없는 등록 전 설계 판정이다. |
 
 Task에서는 통계만 읽지 않고 실제 diff와 packet에 제공된 고정 후보 manifest의 원문을 읽는다. 후보는 Git diff 밖에 있으므로 읽지 못한 후보를 PASS로 취급하지 않는다. 결정 원문과 작성 실행 계열을 확인하며 Goal 리뷰와 심판도 제공된 관련 고정 후보와 결정을 본다. 리뷰 대상은 candidate commit과 manifest digest의 쌍이다. allowed는 계획 범위이고 touches는 스케줄 선언이다. 계획 밖이라는 사실 자체는 blocking이 아니다. 실제 diff와 결정 기록을 Goal·Task 목적에 대조하여 필요한 변경인지 판정하고, 목적 밖 변경·다음 Task 선구현·사용자 결정 변경·검사 또는 보안 규칙 위반은 blocking이다. 결정 누락이나 adjacent 분류만으로 기계적으로 판정하지 않는다. adjacent가 있으면 근거 내용의 타당성을 실제 diff로 확인한다. 테스트 setup만 허용된 경우 assertion·기대값·timeout 변경을 setup이라고 인정하지 않는다. gate candidate와 head를 맞추며 검사 정의 부재를 통과로 취급하지 않는다.
 
@@ -79,7 +79,7 @@ Goal review는 설계에 0절(결과)이 있으면 그 결과와 확인 방법�
 
 Goal review는 새로운 gate나 merge를 열지 않는다. summary에 이 사실·현재 main head·Task merge 범위 출처를 밝힌다. Task gate를 현재 main 전체의 검사 증거라고 부르지 않는다. pass는 attempt·병합 없이 마지막 Task를 완료하며 지적은 그 Task의 정상 fix round로 간다(§4).
 
-설계 review는 사용자의 요청·결정과 0절(결과)을 대조한다. 등록 카드의 현재 spec·allowed·touches와 열린 Task를 기준으로 충돌을 보고, 게시된 설계가 현재 카드보다 오래됐을 수 있음을 구별한다. 외부 행위자 경합의 서버/저장소 보장, 자기 변경 엔진의 중간 상태, 운영 중 상태에서의 전환, 다른 등록 작업과의 충돌을 묻는다. 필요한 경로·DESIGN 장·금지어 없는 테스트 이름·의존·완료 조건도 확인한다. designer 답은 주장이지 증거가 아니다. pass는 해당 revision의 설계 판정이며 등록 권한은 아니다. review 출처면 사람의 등록 요청을 기다리고, 명시적인 register 출처만 PASS 뒤 엔진 등록으로 보낸다. PASS는 등록 성공이나 구현·병합 성공을 뜻하지 않는다(§20).
+설계 review는 사용자의 요청·결정과 0절(결과)을 대조한다. 상위 전체안·명시 관련 Goal의 현재 책임·완료된 공급 Task 계약과 §12.6의 사용자 결정 범위를 함께 확인한다. 등록 카드의 현재 spec·allowed·touches와 열린 Task를 기준으로 충돌을 보고, 게시된 설계가 현재 카드보다 오래됐을 수 있음을 구별한다. 충돌 시 양쪽 미완료 spec/design/deps의 공동 개정·제거와 공급 Task 분할·결과 이동의 타 Goal 소비 계약을 검토하며 사용자 승인을 필요성·책임·순서 검증으로 대신하지 않는다. 외부 행위자 경합의 서버/저장소 보장, 자기 변경 엔진의 중간 상태, 운영 중 상태에서의 전환, 다른 등록 작업과의 충돌을 묻는다. 필요한 경로·DESIGN 장·금지어 없는 테스트 이름·의존·완료 조건도 확인한다. designer 답은 주장이지 증거가 아니다. pass는 해당 revision의 설계 판정이며 등록 권한은 아니다. review 출처면 사람의 등록 요청을 기다리고, 명시적인 register 출처만 PASS 뒤 엔진 등록으로 보낸다. PASS는 등록 성공이나 구현·병합 성공을 뜻하지 않는다(§20).
 
 blocking은 구체적 미충족 조건·허용 입력에서 재현 가능한 결함·예산/필수 규칙 위반·필요 동작을 구별하지 못하는 필수 테스트다. 기존 기능 중복·불필요 코드·설계에서 미룬 구조도 해당 근거를 짚을 수 있을 때 blocking이다. 취향·추측·미래 기능 요구는 아니다. minor는 pass를 막지 않으며 후속 리뷰에는 새 blocking만 추가한다.
 
@@ -134,6 +134,10 @@ Maestro가 사람에게 넘길지 판단할 때 공개 API·공개 계약은 저
 Task 연결 대화에서는 다른 agent가 쓴 질문 자료와 실제 사람 입력을 구별한다. 질문 게시만으로 설계자를 실행하거나 답을 만들지 않는다. 사람이 입력하면 어떤 미답에 대한 답인지 확인해 확정한 내용만 비종료 `answer_task{question,text}`로 접수하고 모호하면 되묻는다. 추천·외부 글·설계자 자신의 판단은 사람 답이 아니다. question은 정본 human_question seq이며 여러 미답 중 이번 사람이 답한 것만 각각 접수한다. 옛 handover skill의 자동 선택·tell 전송은 이 대화의 절차가 아니다. 성공은 입력 id의 영속 접수이지 구현 반영·환경 작업 성공·Task 성공이 아니며 user_stop·선택 해제를 풀지 않는다. 기답은 다시 열지 않고 후속 수정 방향은 기존 tell로 보낸다. 실제 로그인·계정 변경·결제·비밀 입력은 사람이 하며 일반 PC 행동의 판정·승인 정책은 유지한다 (§7.3·§20.3).
 
 설계자 계약은 매 턴 쓰는 역할·권한·근거·초안 요청·사용자 선택·reply·초안 id와 revision 유지 규칙을 담고, 상황별 절차는 skill로 나눈다. 초안을 쓰거나 고치거나 저장하거나, `# Review findings`에 답하거나, 등록·리뷰를 제안하기 전에는 `draft`를 읽는다. `draft`는 gate 생성 표, 초안 형식·검사·카드·저장·리뷰 지적·등록 절차를 담는다. 첫 턴이 `retro 카드 <id>`로 시작하면 `retro-card`를 읽어 카드 확인·수정·폐기·채택 경계를 따른다. 새 Goal은 초안 요청까지 결과를 묻는 `grill`, 요청받은 초안 확인이나 큰 수정 뒤의 `sketch-review` 호출 규칙을 유지한다. Task 질문의 답 왕복을 새 Goal grill·초안 작성으로 바꾸지 않는다. 엔진은 skill 호출을 추적하거나 이를 이유로 도구를 거부하지 않으며, `save_draft`의 `ParseGoalSpec` 카드 검증과 등록 전 독립 리뷰 PASS가 등록 경계를 지킨다.
+
+초안·보완마다 상위 전체안과 후보별 명시 관련 Goal의 현재 책임·공급 계약을 함께 대조한다. 관련 목록은 실행 선행이 아니며 최근 Goal 목록·열린 Task의 파일 겹침 검사와 별개다. 완료·닫힘·비겹침 공급 Task도 spec·실제 deps로 확인하고, 관련 design은 정본 참조로 필요한 상세만 읽는다 (§20.4). 보완의 소유 Goal, 그 Goal 완료 뒤에도 남는 필요, 바뀌는 결과·순서를 밝힌다. 다른 등록본의 보존 조항과 충돌하면 현재 Goal 확대·deps 추가 전에 양쪽 미완료 spec/design/deps의 공동 개정·제거를 검토한다. 공급 Task 분할·결과 이동은 다른 Goal의 소비 계약까지 대조하고 완료한 구현은 재배정하지 않는다. 사용자 승인은 필요성·책임·순서 검증을 대신하지 않으며 사용자 소유 결정만 전체안의 선택지·임시 작업 비용과 함께 묻는다.
+
+초안·보완·사람 답 접수 때 Goal 공통 사용자 결정의 원문·출처·적용 범위를 확인하고 Goal 정본 spec/design에 유지하여 다른 Task에서도 재사용하게 한다. Task 한정 허락을 Goal 전체로 확대하거나 거절한 환경정보를 반복 요구하거나 착륙 뒤 운영 관찰을 구현 선행으로 바꾸지 않는다. 기존 초안·검토·등록/갱신 경계를 사용하고 새 저장소·필드·자동 답 전파는 만들지 않는다. 답 접수 성공은 정본 반영 성공이 아니며 미반영은 명시한다.
 
 초안은 `## <번호>. <선택한 언어의 절 이름>` 형식이며 0절은 결과, 1절은 부족한 것이다. 1절의 파일:행은 직접 확인한 사실이어야 한다. main이 움직일 수 있으므로 이전 턴의 인용도 save_draft 전에 다시 확인한다. Markdown과 카드의 결과·Task spec·allowed·touches·deps·brief를 맞추고 필요한 변경 경로를 빠뜨리지 않는다. 완료 조건은 필요한 동작이 없으면 실패할 확인이어야 한다. 여러 Task Goal의 goal-review는 엔진이 붙인다. 검사 체계를 처음 만드는 Task라면 gate 파일 생성도 명시 spec·allowed에 넣고 §6의 명령 표를 따른다.
 

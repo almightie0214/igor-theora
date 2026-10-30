@@ -316,7 +316,7 @@ func sharedToolsOtherRoles(t *testing.T) {
 }
 
 func sharedToolsRun(t *testing.T, role, mode string) {
-	s, p := skillRunSpec(t, role, response(roleEnd(role)))
+	s, p, planning := sharedToolsSpec(t, role, mode)
 	s.TheoraRules = mode != "other-target"
 	s.HarnessContract = filepath.Join(t.TempDir(), "AGENTS.md")
 	putSkillText(t, s.HarnessContract, "Harness marker")
@@ -343,9 +343,7 @@ func sharedToolsRun(t *testing.T, role, mode string) {
 	if _, err := Run(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
-	if len(p.requests) != 1 {
-		t.Fatalf("requests=%d", len(p.requests))
-	}
+	checkSharedToolsRequests(t, p, planning)
 	want := repositoryInstructions + "\n\nHarness marker\n\n" + contract
 	if mode == "theora" {
 		want += "\n\n# Theora repository rules\n\n" + rules
@@ -355,12 +353,50 @@ func sharedToolsRun(t *testing.T, role, mode string) {
 		want += "\n\n" + bodies["tools.md"]
 	}
 	want += "\n\n" + bodies[filepath.Join(role, "tools.md")]
-	want += "\n\n" + skillInstructions + "\n\n- check: Check marker" + languageSection()
+	want += "\n\n" + skillInstructions + "\n\n- check: Check marker"
+	for _, entry := range planning {
+		want += "\n- " + entry.Name + ": " + entry.Description
+	}
+	want += languageSection()
 	got := p.requests[0].Instructions
 	if got != want || strings.Count(got, "# Tools\n") != 1 || strings.Contains(got, "Project tools") || strings.Contains(got, "Project shared tools") {
 		t.Fatalf("wrong assembly: %q", got)
 	}
 	assertSharedToolBodies(t, got, role, bodies)
+}
+
+func sharedToolsSpec(t *testing.T, role, mode string) (Spec, *queuedProvider, []Skill) {
+	if role != "designer" || mode != "theora" {
+		s, p := skillRunSpec(t, role, response(roleEnd(role)))
+		return s, p, nil
+	}
+	draft := call("skill", `{"name":"draft"}`)
+	draft.CallID = "draft"
+	check := call("skill", `{"name":"sketch-review"}`)
+	check.CallID = "sketch-review"
+	s, p := skillRunSpec(t, role, response(draft), response(check), response(roleEnd(role)))
+	var planning []Skill
+	for _, name := range []string{"draft", "sketch-review"} {
+		text := toolAsset(t, role+"/skills/"+name+".md")
+		entry, err := parseSkill(name, []byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		putSkillText(t, filepath.Join(s.RoleContracts, role, "skills", name+".md"), text)
+		planning = append(planning, entry)
+	}
+	return s, p, planning
+}
+
+func checkSharedToolsRequests(t *testing.T, p *queuedProvider, planning []Skill) {
+	if len(p.requests) != 1+len(planning) {
+		t.Fatalf("requests=%d", len(p.requests))
+	}
+	for i, entry := range planning {
+		if got := skillOutput(t, p.requests[i+1].Items, entry.Name); got != entry.Body {
+			t.Fatalf("%s guidance did not reach the next provider request: %q", entry.Name, got)
+		}
+	}
 }
 
 func assertSharedToolBodies(t *testing.T, got, role string, bodies map[string]string) {

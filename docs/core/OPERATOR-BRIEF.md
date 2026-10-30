@@ -50,6 +50,8 @@ go build -trimpath -ldflags $sourceLink -o .theora\runtime\theora.exe .\cmd\theo
 
 ## 2. Goal 작성 체크리스트 (등록 전)
 
+- 상위 전체안의 정본과 관련 Goal의 현재 책임·공급 Task 계약을 초안·보완마다 대조한다. `related_goals`는 함께 읽을 등록 Goal 목록이지 deps가 아니며 완료·닫힘·비겹침 책임도 확인한다. 충돌은 현재 Goal 확대·deps 추가 전에 양쪽 미완료 spec/design/deps의 공동 개정·제거를 검토한다. 공급 Task 분할·결과 이동은 타 Goal의 소비 계약도 함께 본다. 상세 기준은 DESIGN §12.6·§20.4–§20.6이다.
+- 초안·보완·사람 답 접수 때 Goal 공통 사용자 결정의 원문·출처·적용 범위를 확인하고 Goal 정본 spec/design에 유지해 다른 Task에서도 재사용하게 한다. Task 한정 허락을 Goal 전체로 확대하거나 거절한 환경정보를 반복 요구하거나 착륙 뒤 관찰을 구현 선행으로 바꾸지 않는다. 기존 검토·등록/갱신 경계를 쓰며 답 접수만으로 정본 반영·구현 완료를 주장하거나 자동 답을 전파하지 않는다.
 - 완료 조건 테스트는 DESIGN §3.3 필요한 테스트 기준을 따르고, 새 외부 약속의 새 계약을 막지 않는다.
 - **필수 테스트·식별자 이름**이 `core/policy/source_contract_test.go`의 `forbiddenName` 금지어(recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 포함하지 않는다.
 - **변경 허용 경로**는 Task의 `allowed`에 목록으로 적는다. 설계 파일의 Task 단락이 같은 목록을 적는다. 동작을 바꾸는 Task의 allowed·touches에 그 DESIGN 장을 넣는다. 실제로 필요한 파일을 다 넣는다: 인터페이스·필드가 다른 파일(`types.go` 등)에 있으면 그 파일, exit code 매핑이 `main.go`에 있으면 그 파일, import 방향이 바뀌면 DESIGN §2.2와 `core/policy` 허용 목록. 계약 변경으로 깨질 기존 테스트의 준비 부분과 같은 디렉터리의 원인 수정·딸린 선언은 DESIGN §3.5가 덮으므로 미리 나열하지 않는다.

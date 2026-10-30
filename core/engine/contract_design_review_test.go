@@ -17,8 +17,14 @@ func caseDesignReviewChanges(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
 	addReviewOpenTasks(t, f)
+	seedDesignRelated(t, f, "sample")
 	chat := addReviewUserAttachment(t, f)
-	turn := queueDesignReview(t, f, chat, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1})
+	turn := queueDesignReview(t, f, chat, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1}, "done-src", "closed-src")
+	other := draftGoal("other-draft")
+	other["related_goals"] = []string{"unrelated"}
+	_, err := f.db.SaveDesignDraft(f.ctx, chat, []byte(briefJSON(other)), f.clock.Now())
+	designOK(t, err)
+	before := designWorkSnapshot(t, f)
 	packet := make(chan string, 1)
 	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		checkDesignReviewRequest(t, req)
@@ -27,7 +33,12 @@ func caseDesignReviewChanges(t *testing.T) {
 	})
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
-	checkReviewPacket(t, awaitSignal(t, f.waitCtx, packet))
+	text := awaitSignal(t, f.waitCtx, packet)
+	checkReviewPacket(t, text)
+	checkDesignRelatedSection(t, f, designRelatedSection(text, "draft"), "done-src", "closed-src")
+	if designWorkSnapshot(t, f) != before {
+		t.Fatal("review context read changed registered work")
+	}
 	checkReviewQuestionAbsent(t, f, chat)
 	checkDesignReviewChanges(t, f, turn)
 	checkDesignReviewRun(t, f, turn.ChatID)
@@ -261,10 +272,13 @@ func caseDesignReviewLateReply(t *testing.T) {
 
 const reviewDraftText = "# 結果\n保存した設計の原文\n"
 
-func queueDesignReview(t *testing.T, f *fixture, chat int64, proposal *agent.DraftAction) store.DesignTurn {
+func queueDesignReview(t *testing.T, f *fixture, chat int64, proposal *agent.DraftAction, related ...string) store.DesignTurn {
 	request := queueDesign(t, f, chat, "登録してください")
 	card := draftGoal("draft")
 	card["design"] = reviewDraftText
+	if related != nil {
+		card["related_goals"] = related
+	}
 	if _, err := f.db.SaveDesignDraft(f.ctx, request.ChatID, []byte(briefJSON(card)), f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +349,8 @@ func checkReviewFailure(t *testing.T, f *fixture, turn store.DesignTurn, mode st
 func caseDesignReviewStopsAtPass(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
-	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1})
+	seedDesignRelated(t, f, "sample")
+	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1}, "done-src")
 	f.e.deps.RegisterGoal = func(context.Context, []byte) (string, error) {
 		t.Error("review must not register or synchronize an issue")
 		return "", nil
@@ -343,9 +358,11 @@ func caseDesignReviewStopsAtPass(t *testing.T) {
 	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			checkReviewWidth(t, req.Items[0].Text, 1, "width: tasks 1 chain 1 start 1 review-deps 0")
+			checkDesignRelatedSection(t, f, designRelatedSection(req.Items[0].Text, "draft"), "done-src")
 			return designReviewResponse(), nil
 		}
 		checkReviewWidth(t, req.Items[0].Text, 2, "warning: width: tasks 3 chain 3 start 1 review-deps 0")
+		checkDesignRelatedSection(t, f, designRelatedSection(req.Items[0].Text, "draft"), "closed-src")
 		requireText(t, req.Items[0].Text, "초안 r2", "# Prior findings", "revised design\nwidth: tasks 3 chain 1 start 3 review-deps 0")
 		return response(toolCall("submit_review", agent.Review{Verdict: "pass", Summary: "Verified diff", Findings: []agent.Finding{}, Prior: []agent.PriorFinding{
 			{Finding: 1, Resolved: true, Reason: "결과 수정"},
@@ -364,7 +381,9 @@ func caseDesignReviewStopsAtPass(t *testing.T) {
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		requireText(t, req.Items[0].Text, "반영한 판본은 draft_action review으로 다시 제안한다.")
 		if n == 0 {
+			checkDesignRelatedSection(t, f, designRelatedSection(req.Items[len(req.Items)-1].Text, "draft"), "done-src")
 			card := draftGoal("draft")
+			card["related_goals"] = []string{"closed-src"}
 			card["tasks"] = append(card["tasks"].([]any),
 				map[string]any{"id": "second", "title": "선행을 쓴다", "spec": "build 계약을 쓴다", "deps": []string{"build"}, "touches": []string{"second.go"}},
 				map[string]any{"id": "third", "title": "후속을 쓴다", "spec": "second 계약을 쓴다", "deps": []string{"second"}, "touches": []string{"third.go"}})

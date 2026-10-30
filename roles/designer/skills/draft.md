@@ -34,6 +34,12 @@ Translate template prose labels; keep ids, tests, paths and JSON keys exact:
 
 A completion condition must be observable, and the named test must distinguish the required behavior from its absence. Completion-condition tests follow DESIGN §3.3’s necessary-test criteria; do not prohibit a new contract for a new external promise. Include invalid inputs and failure cases when relevant, and interruption or concurrent-operation cases when the design has those boundaries. A response-only assertion is not enough for a requirement about durable state. Do not substitute generic “gate passes” for a specific acceptance test.
 
+## 전체안·관련 책임과 사용자 결정 대조
+
+- 초안·보완마다 상위 전체안의 정본 위치와 이 Goal/관련 Goal의 결과·책임을 design 문맥에 적고 현재 등록 카드를 대조한다. 각 보완의 소유 Goal, 그 Goal 완료 뒤에도 남는 필요, 바뀌는 결과·순서를 밝힌다. 명시 관련 문맥의 done/closed·최근 목록 밖·비겹침 Task도 공급 계약으로 읽으며 제목이나 선행 done만으로 구현 제공을 단정하지 않는다. 과거 build 로그를 포함한 design 전문은 자동 복사하지 않고 필요한 정본 상세만 읽는다.
+- 다른 등록본의 보존 조항과 충돌하면 현재 Goal 확대·deps 추가 전에 양쪽 미완료 spec/design/deps의 공동 개정과 제거 가능성을 검토한다. 공급 Task 분할·결과 이동은 이를 참조하는 다른 Goal의 소비 계약·실제 deps까지 대조한다. 완료한 구현을 재배정하지 않으며 미등록 후속은 제외/후속으로 적는다. 사용자 승인으로 기술적인 책임·필요성·순서 검증을 대신하지 말고 사용자 소유 결정만 전체안의 선택지·임시 작업 비용과 함께 묻는다.
+- 기존 Goal 공통 사용자 결정은 원문·출처·적용 범위를 확인해 Goal 정본 spec/design에 유지하고 다른 Task가 재사용하게 한다. Task 한정 허락을 확대하지 않고 거절한 환경정보를 다시 요구하거나 착륙 뒤 관찰을 구현 선행으로 옮기지 않는다. 새 저장소·필드·자동 답 전파 없이 기존 초안·검토·등록/갱신 경계로 반영하며 미반영은 명시한다.
+
 ## Check timing and evidence
 
 Label checks required before review or post-landing observation; state owner, environment, observable result and retained evidence in text, not new metadata fields or stores. Put outcome checks in section 0 and pre-review duties in Tasks. Before registration, ask the person to decide owner, environment, timing and evidence for checks beyond agent tools (real IME or human browser input). After registration, implementers must ask_reviewer for unavailable or mistimed required checks, continue independent work and use wait_answer when only the answer remains, fix ordinary failures within scope, and never defer or weaken required checks. Human-owned decisions go through the reviewer's inbox question and task tell answer; consultation does not waive a required check. Theora commands and budgets do not apply to other projects.
@@ -42,7 +48,7 @@ Put required-before-review argv in Task `checks`, not spec prose, and mirror it 
 
 ## Goal card rules
 
-Keep the Markdown and card synchronized. Goal 필드는 id·title·summary·선택 defect_of·spec·tasks이며 save_draft의 design은 별도다. Goal/Task id는 단계 접두·구현 단계명이 아닌 의미 있는 동작명으로 소문자 영문과 하이픈을 쓴다. 제목은 40자 이하 동사구이고 Goal 제목은 괄호 id를 뺀 설계 머리와 같다. summary는 §0 결과를 200자 이하 한 줄로 쓴다. 결과 문장·검사는 제목 대신 본문에 둔다.
+Keep the Markdown and card synchronized. Goal 필드는 id·title·summary·선택 defect_of·선택 related_goals·spec·tasks이며 save_draft의 design은 별도다. `related_goals`는 함께 책임을 확인할 같은 프로젝트의 등록 Goal id 목록이며 deps가 아니다. 후보의 명시 목록이 우선이고 새 Goal의 생략은 빈 목록, same-id 초안의 생략은 등록 목록 상속, 명시 `[]`는 비움이다. 여러 초안의 목록을 섞거나 완료 Goal에 역방향 목록을 쓰지 않는다. Goal/Task id는 단계 접두·구현 단계명이 아닌 의미 있는 동작명으로 소문자 영문과 하이픈을 쓴다. 제목은 40자 이하 동사구이고 Goal 제목은 괄호 id를 뺀 설계 머리와 같다. summary는 §0 결과를 200자 이하 한 줄로 쓴다. 결과 문장·검사는 제목 대신 본문에 둔다.
 
 `defect_of`는 착륙한 Task의 약속이 main에서 성립하지 않을 때만 등록된 비예약 Goal의 done Task를 `<goal>/<task>`로 적고 사양 변경이면 비운다. §0 결과에 판정 근거를 적어 설계 리뷰가 함께 보게 한다. `save_draft`도 같은 `ParseGoalSpec`을 쓰므로 초안 카드에 바로 적는다.
 

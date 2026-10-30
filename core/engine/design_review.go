@@ -240,6 +240,10 @@ func (e *Engine) designReviewPacket(ctx context.Context, a *attemptState, chat s
 	if err := e.designReviewTasks(ctx, &out, paths); err != nil {
 		return "", err
 	}
+	out.WriteString("\n# Related goals\n")
+	if err := e.designGoalContext(ctx, &out, chat.Draft); err != nil {
+		return "", err
+	}
 	out.WriteString("\n# User messages\n")
 	var blocks []string
 	for _, turn := range turns {
@@ -300,13 +304,7 @@ func (e *Engine) designReviewTasks(ctx context.Context, out *strings.Builder, pa
 }
 
 func designReviewTask(out *strings.Builder, task graph.Task, edges []graph.Edge, paths []string) {
-	var deps []string
-	for _, edge := range edges {
-		if edge.GoalID == task.GoalID && edge.To == task.ID {
-			deps = append(deps, edge.SourceGoal()+"/"+edge.From)
-		}
-	}
-	fmt.Fprintf(out, "%s %s — %s; touches [%s]; allowed [%s]; deps [%s]\n", task.ID, task.Status, task.Title, strings.Join(task.Touches, ", "), strings.Join(task.Allowed, ", "), strings.Join(deps, ", "))
+	fmt.Fprintf(out, "%s %s — %s; touches [%s]; allowed [%s]; deps [%s]\n", task.ID, task.Status, task.Title, strings.Join(task.Touches, ", "), strings.Join(task.Allowed, ", "), strings.Join(designTaskDeps(task, edges), ", "))
 	owned := append(append([]string(nil), task.Touches...), task.Allowed...)
 	if len(task.Touches) == 0 || (len(paths) > 0 && graph.PrefixesOverlap(owned, paths)) {
 		fmt.Fprintf(out, "%s\n", task.Spec)
