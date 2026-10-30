@@ -199,7 +199,7 @@ func caseFileProviderSwitchesOnExhausted(t *testing.T) {
 				key := strings.TrimSuffix(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "-access")
 				calls = append(calls, key)
 				body, _ := io.ReadAll(r.Body)
-				if !strings.Contains(string(body), "same-question") || !strings.Contains(string(body), "fake-model") || r.Header.Get("session_id") != "same-key" {
+				if !strings.Contains(string(body), "same-question") || !strings.Contains(string(body), "fake-model") || r.Header.Get("session_id") != "b7f06468dced375ec726a327f16fd99199f28485fd5338aa0c882dcdada6f078" {
 					t.Error("switch changed the request", string(body))
 				}
 				if key == "codex" && first {
