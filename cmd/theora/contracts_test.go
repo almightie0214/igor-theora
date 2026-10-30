@@ -313,6 +313,7 @@ func TestConsoleData(t *testing.T) {
 	t.Run("ConsoleProjectData", caseConsoleProjectData)
 	t.Run("ConsoleReadSources", caseConsoleReadSources)
 	t.Run("ConsoleTaskDepsAndStage", caseConsoleTaskDepsAndStage)
+	t.Run("MixedClosed", caseConsoleMixedClosed)
 	t.Run("SnapshotCrossGoalDeps", caseSnapshotCrossGoalDeps)
 }
 
@@ -366,7 +367,7 @@ func TestConsoleInbox(t *testing.T) {
 	t.Run("HistoricalCommand", caseInboxHistoricalCommand)
 	t.Run("InboxShowsDesignReady", caseInboxShowsDesignReady)
 	t.Run("LandingCheck", caseInboxLandingCheck)
-	t.Run("ConsoleInboxDropsResolvedMaestro", caseConsoleInboxDropsResolvedMaestro)
+	t.Run("EngineStopNames", consoleInboxScreenNames)
 	t.Run("HistoricalHandoverAnalysis", caseInboxHistoricalHandover)
 	t.Run("HumanQuestions", caseConsoleHumanQuestions)
 }
@@ -842,8 +843,7 @@ func TestStatusOutput(t *testing.T) {
 	t.Run("host-source", statusHostSource)
 	t.Run("StatusHidesFinishedGoals", caseStatusHidesFinishedGoals)
 	t.Run("StatusWithoutControlRow", caseStatusWithoutControlRow)
-	t.Run("MaestroDestinations", statusMaestroDestinations)
-	t.Run("HistoricalMaestro", caseHistoricalMaestro)
+	t.Run("Observations", caseStatusObservations)
 }
 
 func TestTaskCommands(t *testing.T) {

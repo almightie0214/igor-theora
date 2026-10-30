@@ -255,7 +255,6 @@ await move('/tasks');clear();
  faults.delete('/api/projects');faults.delete('/api/quotas');await run('refresh()');clear();
 }
 for(const [kind,title,want] of [
- ['decision','🧭 Maestro 결정','조율자 결정'],['maestro','Maestro','조율자'],['decision','사용자 제목','사용자 제목'],
  ['engine_stopped','🛑 엔진이 멈췄다','엔진이 멈췄다'],
  ['needs_input','❓ 사용자 제목','❓ 사용자 제목'],['blocked','🔧 사용자 제목','🔧 사용자 제목'],['retro','📐 사용자 제안','📐 사용자 제안']]){
  run('screenRows({project:currentProject(),inbox:'+JSON.stringify([{kind,title,text:'내용',key:'k'}])+'})');

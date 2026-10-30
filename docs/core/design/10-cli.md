@@ -54,7 +54,7 @@ COM vtable 호출은 호스트의 `com` 하나가 소유하며 `//go:uintptresca
 | `theora start [<goal>[/<task>]]` | 요청 시점 프로젝트 전체/Goal/Task와 필요한 미완료 선행 선택 (§4) |
 | `theora stop [<goal>[/<task>]]` | 명시 범위만 선택 해제·즉시 중단 요청. 프로젝트 전체는 자동시작도 OFF (§4) |
 | `theora goal start <goal>`, `theora goal stop <goal>` | 일반 Goal은 위 명령의 Goal 범위. 비교 Goal은 전용 시작/종료로, 종료는 실행 중 arm을 paused로 (§4) |
-| `theora status [goal] [--all]` | 실행 의도·엔진 상태·Goal/Task 표·MAESTRO (§10.5) |
+| `theora status [goal] [--all]` | 실행 의도·엔진 상태·일반 엔진 관찰·Goal/Task 표 (§10.5) |
 | `theora log <goal>/<task> [--attempt n] [--run <id>] [--raw]` | 시간순 events. run id는 `runs.id` 정수, 각 run 머리는 id와 표시 라벨(§4). `--raw`는 저장 JSON 원문 (§10.6) |
 | `theora events compact [--project <path>]` | model_request를 run 단위로 검증·참조 형식 변환 후 VACUUM (§10.6) |
 | `theora task retry <goal>/<task>` | blocked → ready, 의존이 남으면 pending. attempt는 0부터 (§4) |
@@ -195,11 +195,7 @@ CLI의 close·update 완료 문구와 콘솔의 close 완료 문구는 현재 �
 
 엔진 줄은 `엔진: 켜짐 · 바이너리 <12자>` 또는 `엔진: 꺼짐 · 마지막 바이너리 <12자>`다. revision은 프로세스의 링크 값(없으면 내장 VCS 값)으로 기록하므로 같은 진입 경로의 파일이 교체돼도 실행 중인 부모·자식의 정체는 바뀌지 않는다. revision 없으면 `바이너리 기록 없음`이다. 바이너리와 부모 revision의 표시용 비교 저장소는 홈 `run.state.source_project`이며 그 소스 프로젝트 설정의 통합 head를 쓴다 (§9.4, 엔진의 판정 head와 같은 선택 규칙). 조회 대상·UI 시작 프로젝트로 소스를 다시 고르거나 대신 비교하지 않는다. 소스가 비어 있으면 비교를 생략하고, 소스 경로·설정·revision이 잘못됐거나 git 조회가 실패하면 기존 비교 오류 표시를 유지한다. 켜졌으면 이 소스의 통합 head와 비교해 ` = main`, ` · main보다 <n> commit 뒤, 빌드 대상 변경 있음|없음`, ` · main의 조상이 아님`을 붙인다. git 비교 실패는 `main 비교 실패: <한 줄 오류>`이며 비교 실패만으로 status를 실패시키지 않는다. 자동 재빌드의 판정 head와 같은 선택 규칙이지만 upstream을 조회마다 다시 읽는다 (§15.4). 엔진은 시작 때 정한 upstream을 재시작까지 유지하므로(§9.1) 실행 중 upstream 설정을 바꾸면 엔진이 다시 시작할 때까지 두 기준이 다를 수 있다. 재빌드 실패 head를 같은 자식이 다시 빌드하지 않으므로 이 줄은 재빌드·재시작을 단정하지 않는다. 부모 revision 이후 통합 head에서 `cmd/theora/parent*.go`(테스트 제외)가 바뀌었을 때만 `부모 <12자> 코드 바뀜 → run 재시작 필요`를 붙인다 (`cmd/theora/state.go`).
 
-끝의 `MAESTRO` 절은 다음 내용을 쓰며 없으면 생략한다.
-- `run.state`에서 binary_revision·parent·rebuild·writer_pid·null·빈 object/array를 제외한 항목 한 줄씩 (§15.6).
-- Task별 최신 Maestro의 reply·escalate 첫 줄과, 최신 Maestro run의 마지막 event보다 뒤에 기록된 `limit reached`(events.seq 기준).
-
-기본은 done·closed Task의 notice를 빼며 `--all`이면 포함한다. blocked이고 닫히지 않은 Task의 escalate는 `TaskHandedOver`일 때만 표시하고 answer는 항상 제외한다. running Task의 tell 답은 기본에도 남는다. 상세 사람 넘김 판정은 [§12](12-roles.md)다. `cmd/theora/output.go`의 `maestroOutput`이 store의 현재 notice를 읽고 `statusNotices`가 `TaskHandedOver`로 거른다. 저장된 상담 기록은 이력에서만 읽힌다.
+일반 엔진 관찰은 엔진 줄 바로 뒤, Goal/Task 표 앞에 새 제목 없이 한 항목씩 쓴다. `stateLines`는 홈 `run.state`에 프로젝트의 `push_failed`·`touch_waits`를 결합하고 binary_revision·parent·rebuild·writer_pid를 뺀 키를 이름순으로 출력한다. 값이 null·빈 object·빈 array이면 생략하며 읽기·JSON·출력 오류는 status 오류로 반환한다 (§15.6). 이 관찰은 지정 Goal과 `--all` 여부에 관계없이 유지한다. 조율자 현재 notice·한도는 status에 싣지 않으며 과거 실행·상담 원문은 로그에서 읽는다.
 
 ### 10.6 로그와 events 변환
 
