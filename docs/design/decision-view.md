@@ -1,122 +1,126 @@
 # 결정 기록을 콘솔에서 모아 본다 (decision-view)
 
-프로젝트의 구현 결정을 읽기 전용 목록과 Task 상세의 별도 결정 탭에서 보고, 실제 기록으로 연결된 판정·응답·사람 넘김 대화를 따라간다.
+결정별 상황·선택·근거와 실제로 연결된 검토 지시·구현 응답·사람 질문·답을 읽어, 사람이 나중에 방향이 정해진 과정을 확인한다.
 
 ## 0. 결과
 
-원래 요청은 https://github.com/almightie0214/igor-theora/issues/945 의 13번 검토·초안 작성이다. 사용자는 화면 전용 Goal을 선택했고, 5·6·7번이 등록됐으므로 실제 선행 Task를 확인하도록 요청했다. Task 상세에는 개요의 구역 대신 **별도 결정 탭**을 추가하기로 했다. 사양 추가이며 착륙한 Task의 결함 수정이 아니므로 defect_of는 없다.
+원래 요청은 이슈 https://github.com/almightie0214/igor-theora/issues/945 의 결정 기록 화면이다. 사용자는 대화 142에서 A안을 선택했다: 화면 전용이라는 기존 방법 제한보다 D별 연결 이력 요구를 유지하고 원천 기록·조회 계약 보완을 선행한다. 목적은 구현자가 기술 판단을 진행한 뒤 사람이 어떤 판단과 후속 응답을 거쳐 방향이 정해졌는지 확인하는 것이다. 결과·화면·비용·환경·권한의 사람 결정 경계는 유지한다. 이번 수정은 기존 G-463의 사양 확장이고 defect_of는 지정하지 않는다.
 
 관찰 가능한 결과:
-- Task 상세의 로그·개요·결정·Goal 중 결정에서 D번호별 상황·고른 것·근거·작성 실행·검토자(advisor) 판정·구현자 응답·연결 대화를 읽는다. 기본 탭은 로그이며 기존 탭 선택 기억을 유지한다.
-- 주 내비의 결정 메뉴에서 한 프로젝트를 골라 모든 Goal·Task의 결정 이력을 한 표로 본다. 완료·닫힘·이전 attempt·lane 결정도 포함하고 Goal·판정 필터와 검색을 제공한다. 표에서 특정 결정을 열면 그 Task의 결정 탭에서 같은 D를 펼친다.
-- D번호는 5번의 event seq 그대로다. 6번의 판정·응답과 7번의 대화를 원천 식별자로 연결하며, 같은 Task라는 이유나 가까운 시각만으로 다른 결정을 묶지 않는다. 미기록·진행 중·실패·연결 없음은 성공과 구별한다.
-- 조회·검색·필터·펼침·탭 전환은 결정·질문·답·Task 상태를 쓰지 않는다. 답하거나 지시하는 기능을 추가하지 않는다.
+- Task 상세에 로그·개요·결정·Goal 순서의 결정 탭을 두고 기본 로그·탭 기억을 유지한다. D별 상황·선택·근거·작성 run/attempt/round/lane·검토 이력·명시 응답·질문·사람 답을 읽는다. 응답 기록을 반영 완료나 승인으로 표시하지 않는다.
+- 프로젝트 결정 목록에서 Goal·판정·검색으로 완료·닫힘·이전 attempt·lane을 포함한 보존 기록을 찾고 특정 D의 탭으로 왕복한다.
+- 실제 원천 참조로만 연결한다. 같은 Task·시각·본문·입력 전달 여부로 관계나 구현 완료를 추론하지 않는다. 참조 없는 과거 자료는 그대로 남기지만 새 연결 fixture에서도 미기록만 보여 주는 구현은 완료가 아니다.
+- 화면의 조회·펼침·검색·탭 이동은 결정·질문·답·대화·상태를 쓰지 않는다. 원천 생산자만 필요한 명시 참조를 기록한다.
 
-선행은 G-460 decide-and-record, G-461 advisor와 G-462 escalate-chat의 현재 저장 계약을 읽어 확인한다. decision-read는 escalate-chat/answer-question을 직접 기다려 질문·Task 방·명시 답의 연결 reader를 소비한다. 그 선행 사슬로 필요한 결정/질문 저장 계약도 확보한다. 알림·회고 집계·역할 안내와 전체 Goal 리뷰를 이 조회 projection의 필수 입력으로 두지 않는다. 실제 base reader와 원천 식별자를 쓰며 등록 자체를 구현·검사 완료 증거로 간주하지 않는다.
+기존 done decision-read/decision-api와 자동 goal-review는 카드에서 생략하여 유지한다. 새 원천 저장·생산자·조회/API Task를 배정하고 decision-tab의 선행을 바꾼다. 구현자가 보존했다고 보고한 UI worktree를 버리거나 A/B 선택·재prepare·동기화를 해결책으로 다시 요구하지 않는다. 등록·의존 변경이 blocked 해제나 base 갱신을 실행했다고 간주하지 않는다. 실제 착륙·합류·재진입은 엔진의 기존 절차를 따른다.
 
-검증 시점·담당·환경:
-- 검토 전 자동 계약: 구현자가 임시 프로젝트 DB·임시 홈·읽기 전용 연결·가짜 입력으로 §6의 저장 조회/HTTP/DOM 계약을 구현한다. Node 실행은 기존 Go browser runner만 사용한다. 전체 검사는 gate가 한다. 기존 `theora.gate.json`을 유지하며 추가 checks는 모두 []다. 이번 설계 대화에서는 테스트·빌드·gate를 실행하지 않았다.
-- 검토자는 원래 사용자 요청과 이 설계, 실제 base의 선행 소유점·후보 diff·gate 원문을 대조한다. 필요한 테스트를 없애거나 소스 문자열·px 단언으로 대신하지 않는다.
-- 착륙 뒤 운영 관찰: 운영 세션이 신판본 UI와 격리된 결정 fixture 프로젝트에서 목록→특정 D→대화→뒤로, 필터/검색/페이지·긴 글·빈 목록·오류·실시간 판정 변경을 확인한다. [UI 디자인 표준](../../docs/core/ui-design-standard.md)의 모양과 [UI/UX 원칙](../../docs/core/uiux-principles.md)의 동작에 대조하고 [REVIEW-PROTOCOL §8](../../docs/core/REVIEW-PROTOCOL.md#8-콘솔-화면-검수-착륙-뒤-운영자)에 따라 1440×900·1024×768·390×844 × 라이트/다크를 캡처한다. 환경·revision·캡처·확인/미확인 항목을 `.theora/evidence/decision-view/`에 남기고 사용자에게 보낸다. 실제 터치·IME·보조기기 사용감은 자동 확인과 구별해 미확인으로 남기며 검토 전 사람 검사로 요구하지 않는다. 현재 이 관찰은 미실행이다.
+검증 시점·담당·환경·근거:
+- 검토 전 자동 계약: 각 구현자가 임시 홈·임시 프로젝트 DB와 별도 읽기 연결, scripted provider·가짜 Git, 기존 Go browser runner의 DOM fixture로 §6의 저장/재열기·생산자·조회/HTTP·화면 동작을 검증한다. 전체 검사는 기존 theora.gate.json의 gate가 한다. checks는 모두 []이며 중복 전체 검사나 사람 브라우저 조작을 필수 argv로 넣지 않는다. 이 설계 대화에서는 테스트·빌드·gate를 실행하지 않았다.
+- 착륙 인계: 선행 summary에 실제 후보 revision·확정 writer/reader·JSON 필드와 소유 위치·검증별 원문 참조를 적는다. 미래 병합 hash는 만들지 않는다. 최종 merged_commit은 기존 직접 선행 packet으로 전달한다. producer의 switch_on_merge=true는 후속이 새 도구·기본 역할 계약으로 실행돼야 하기 때문이다. 후속은 # Engine revision의 포함 판정과 실제 source의 reader를 대조하며 unknown/not_included를 성공으로 쓰지 않는다. API source 착륙과 별도 운영 UI 판본 반영도 구별한다.
+- 독립 검토자는 원래 요청·A 선택과 실제 후보 diff·원천 신원·gate 원문을 함께 읽는다. 설계 검토 PASS는 등록이나 코드 검사 완료가 아니다.
+- 착륙 뒤 운영 세션이 신판본 UI와 격리 fixture 프로젝트에서 목록→D→질문 대화→뒤로, 검색/필터/페이지, 긴 글·오류·빈 목록·연결 없는 과거 기록·새 연결 도착·포커스/스크롤 유지를 확인한다. [UI 디자인 표준](../../docs/core/ui-design-standard.md) §3–§5의 모양과 [UI/UX 원칙](../../docs/core/uiux-principles.md) 2·3·5·6·11–14의 동작, [REVIEW-PROTOCOL §8](../../docs/core/REVIEW-PROTOCOL.md#8-콘솔-화면-검수-착륙-뒤-운영자)을 따른다. 1440×900·1024×768·390×844 × 라이트/다크 캡처와 실제 엔진/UI revision·관찰/미확인을 .theora/evidence/decision-view/에 남겨 사용자에게 보낸다. 실제 터치·IME·보조기기는 자동 검증과 구별한다. 현재 운영 관찰은 미실행이다.
 
-## 1. 부족한 것과 재사용할 근거
+## 1. 부족한 것과 재사용 근거
 
-아래 인용은 이번 저장 전에 직접 읽었다. 확인한 main HEAD는 `6947a486415d79ac193a8816ecba7c4cf624e171`이며 status에는 요청과 무관한 `?? benchmarks/frontier/`가 있었다. 그 자료는 읽거나 변경하지 않았다.
+이번 저장 전에 아래 인용을 직접 다시 읽었다. checkout HEAD는 4ef00eb021a4d3bdd9abd090115a458e2f782a48로 확인했다. theora goal show decision-view로 현행 등록 카드를 다시 확인했다. read/API done·tab blocked·list/goal-review pending은 이번 packet의 상태 자료이며 등록·착륙 실행의 증거가 아니다. 운영 바이너리 판본과 UI worktree는 이번에 직접 확인하지 않았다.
 
-1-1. 현재 화면/API 경로는 Task·로그·설계 대화를 제공하지만 결정 조회/화면은 없다(`cmd/theora/console_api.go:55–102`). 첫 화면의 읽기 연결은 등록 출처 해석·read-only 경계를 재사용할 수 있다(`cmd/theora/console_project_detail.go:14–43`). 담당: decision-api, decision-list.
-1-2. Task 탭의 허용값과 표시/복사 분기는 log·goal·task에 고정돼 있다(`cmd/theora/console/console.js.d/14-panels.js:89–115`, `cmd/theora/console/index.html:78–79`). 현행 DESIGN과 동작 원칙도 세 탭을 명시한다(`docs/core/design/18-console.md:164–168`, `docs/core/uiux-principles.md:31–36`). 탭을 추가하면서 숨김·키보드·기억·복사 대상을 함께 맞춰야 한다. 담당: decision-tab.
-1-3. 5번 등록 설계의 원천은 events note와 D<seq>이며 Task Markdown은 렌더링이다(`docs/design/decide-and-record.md:37–43`). 6번은 요청/결정 원천을 가진 task_inputs, 자식 판정, 관련 record_decision 응답을 약속한다(`docs/design/advisor.md:102–112,122–130`). 이들을 통합한 읽기 projection이 필요하다. 이는 선행 계약 확인이지 아직 없는 구현의 작동 관찰이 아니다. 담당: decision-read.
-1-4. 7번 등록본 §2–§4의 Task 대화 연결은 design_chats.task_goal_id/task_id와 design_turns.task_question_seq이며 질문은 human_question 정본이다(이번 `theora goal show escalate-chat` 직접 확인). 현재 checkout schema의 runs/events에는 이력·parent_run이 있지만 Task 대화 연결은 아직 없다(`core/store/schema.sql:36–55,103–120`). 선행 이후 실제 소유 reader로 질문/대화를 연결해야 하고 새 표나 Markdown 재파서는 필요하지 않다. 담당: decision-read, decision-api.
-1-5. SSE 표 변경에 따른 상세 재조회는 활성 탭을 구별하고 읽는 중 변경을 합쳐 다시 읽는다(`cmd/theora/console/console.js.d/70-screen.js:2–47`). 결정 탭·목록의 관련 표 무효화와 외부 출처 복귀 조회를 여기에 붙여야 한다. 담당: decision-tab, decision-list.
-1-6. 목록 상세의 출처·주소·스크롤은 기존 라우팅이 소유하지만 from은 tasks/done 두 가지다(`cmd/theora/console/console.js.d/02-route.js:19–32,51–68`, `08-route-apply.js:11–18,35–53`). 검색·프로젝트 입력과 표 정렬 이벤트도 기존 화면을 전제로 한다(`68-events.js:56–75,134–135`). 새 목록에서 D를 연 뒤 뒤로 갔을 때 보드/작업 이력으로 바뀌지 않도록 같은 소유점을 확장한다. 담당: decision-list.
-1-7. 공용 표가 열 폭·세 상태 정렬을 소유한다(`docs/core/design/18-console.md:111–119`). 작업 이력은 50행 페이지다(`cmd/theora/console_project_data.go:214–229`). 새 결정 표는 이 페이지 크기와 공용 틀을 재사용한다. 이는 기존 관례 재사용이며 성능 측정으로 정한 한도가 아니다. 전체 기록 수를 잘라 버리는 상한은 두지 않는다. 담당: decision-read, decision-list.
+1-1. 관계가 생산 계약에 없는 것이 공통 원인이다. agent.Decision에는 상황·선택·근거·경로만 있고(core/agent/decision.go:13–23), store.Decision도 응답 원천 참조가 없다(core/store/decisions.go:14–27). bindDecision도 그 필드만 전달한다(core/engine/decisions.go:17–35). 담당: decision-sources, decision-producers.
+1-2. 질문 writer는 질문·call_id·context를 멱등 기록하지만 D 참조가 없고(core/store/advisor_flow.go:13–64), 생산자도 그 값만 넘긴다(core/engine/decision_advisor.go:42–48). 기존 정본 질문·표시 transaction은 재사용한다(core/store/task_chat.go:18–45,75–88). 담당: decision-sources, decision-producers, decision-history.
+1-3. DecisionView에는 연결 자료 없이 상태와 일반 TaskChat만 있으며(core/store/decision_view.go:51–64), 두 상태는 고정이고 Task 방만 찾는다(같은 파일:198–200). 검색도 명시 응답을 읽지 않는다(같은 파일:142–150). 현행 문서도 이 제한을 적는다(docs/core/design/05-storage.md:325). 담당: decision-history.
+1-4. 기존 읽기 transaction과 HTTP 출처 경계는 재사용한다(core/store/decision_view.go:66–107, cmd/theora/console_decisions.go:19–22,52–87). 상세 DTO가 DecisionView를 포함하므로 별도 endpoint·중복 DTO가 필요하지 않다. 담당: decision-history.
+1-5. task_inputs의 기존 source_decision/source_question과 원천 결과 연결을 재사용한다(core/store/advisor.go:223–246). 입력 투영의 D 표시는 lane 지시에만 있다(core/store/task_input_delivery.go:20–36). 입력 id는 실제 모델 요청에 전달된다(core/agent/task_input.go:16–35). 사람 답은 별도 설계 run에서도 source_question으로 연결된다(core/store/task_chat_answer.go:43–58,100–108). 일반 부모·lane·사람 답에서 같은 신원을 보존해야 한다. 담당: decision-sources, decision-producers, decision-history.
+1-6. 상세는 세 탭·복사 대상을 전제로 하고(cmd/theora/console/console.js.d/14-panels.js:89–115), SSE는 보이는 패널과 읽기 중 재무효화를 합친다(cmd/theora/console/console.js.d/70-screen.js:2–47). 담당: decision-tab.
+1-7. 목록 왕복은 tasks/done 문맥을 만든다(cmd/theora/console/console.js.d/02-route.js:54–71). 결정 목록을 같은 소유점에 연결하고 공용 표를 재사용해야 한다(docs/core/design/18-console.md:155–166). 담당: decision-list.
+1-8. 기존 runtimePacket이 직접 선행 merged_commit과 실제 BinaryRevision의 포함 판정을 제공한다(core/engine/runtime_packet.go:24–68). 새 전달 도구 대신 이를 소비한다. 담당: decision-producers, decision-tab. 새 Task 추가 뒤 자동 검토 범위 갱신과 done 변경 금지도 기존 writer가 소유한다(core/store/goal_update.go:432–487,490–505).
+1-9. 결정 기능의 서버 주소는 consoleDecisionRoutes가 소유하지만 아직 두 API뿐이다(cmd/theora/console_decisions.go:24–28). 이미 consoleRoutes에서 합성하므로 중앙 목록 추가가 필요하지 않다(cmd/theora/console_routes.go:36–48). 공통 console_api.go는 shell 선언을 소비하는 renderer 경계이지 주소 소유자가 아니다(cmd/theora/console_api.go:13–15,37–49). DESIGN §18.2도 shell의 기능별 소유를 정한다(docs/core/design/18-console.md:26–28). /decisions 직접 진입은 이 기능 선언에서 보완한다. 직접 주소 검증은 현재 TestConsoleNavigation의 ConsoleTaskAddress 사례가 소유한다(cmd/theora/contracts_test.go:440–445, cmd/theora/console_pages_contract_test.go:9–36). 담당: decision-list.
 
-## 2. 원천과 읽기 소유권
+## 2. 명시 원천 저장
 
-`core/store/decision_view.go`는 콘솔용 결정 조회의 소유점이다. 5번의 `core/store/decisions.go`, 6번의 `human_question`·`task_input`과 확정 판정 기록, 7번의 `task_chat` 연결 reader를 실제 base에서 읽어 재사용한다. 이름·JSON을 이 설계에서 추측해 별도 정본으로 고정하지 않는다. 공개 조회 타입/메서드 추가는 이 Task가 명시 허용하되 공개 interface·새 패키지·표·열·view·인덱스·writer는 만들지 않는다. 등록 선행의 실제 계약이 연결에 필요한 정보를 제공하지 않으면 시각/본문 추론으로 우회하지 말고 차이를 보고한다.
+기존 events note를 확장하고 새 표·열·인덱스·별도 연결 정본은 만들지 않는다. D는 기존 decision event seq다.
 
-한 프로젝트 안에서 목록과 상세는 동일한 투영 함수를 쓴다. 출처는 HTTP 계층이 붙이고 정체성은 `(project,goal,task,decision seq)`다. seq와 run/요청 식별자는 JSON에서 십진 문자열로 보내 JavaScript 정수 정밀도에 의존하지 않는다. D는 재번호를 붙이지 않는다.
+store.Decision에 선택 SourceDecision/SourceInput을 추가한다. JSON의 source_decision/source_input은 양의 정수이고 부재는 키 생략이다. 후속 응답은 RecordDecision으로 새 D를 기록하면서 원 D와 특정 지시/사람 답의 task_inputs.id를 명시한다. source_input은 source_decision 없이 허용하지 않는다. 원 D와 과거 events는 수정하지 않는다. 앞서 존재하는 D만 가리키므로 참조 사슬은 순환하지 않는다.
 
-목록 조회는 같은 읽기 transaction에서 행·전체 건수·Goal 후보를 계산한다. 완료/닫힘을 제외하지 않고 원천 부모 구현 run을 통해 lane의 실제 Goal/Task·attempt·round를 찾는다. 예약 자식 Goal 이름을 제품 Task로 노출하지 않는다. 필터는 페이지를 자르기 전에 적용한다. 기본 순서는 결정 seq 내림차순이고 결정 시각 동률도 이 순서로 정한다. 페이지당 50개이며 끝 이후 페이지는 빈 행과 정확한 total/page를 돌려준다. 전체 보존 개수 상한·자동 삭제·새 pagination 설정은 없다.
+기존 writer transaction에서 원 D가 실제 결정이며 실제 소유 Goal/Task가 같은지 검사한다. 같은 Task의 다른 run/attempt·parent/lane 사이 명시 참조는 허용한다. source_input은 같은 Task의 전달된 입력이고 해당 D의 판정 지시 또는 명시 연결 질문을 거친 사람 답이어야 한다. request_id의 숫자만 보고 decision/question 종류를 섞거나 질문 seq를 D로 오인하지 않는다. 없는 사건·다른 Task·비결정·다른 D/미전달 입력·잘못된 참조는 쓰기 없이 거부한다. 같은 run/call_id는 참조까지 같은 내용일 때만 같은 seq이며 참조 변경도 충돌이다. 검증·기록은 한 transaction이고 실패는 rollback한다. 기존 비참조 JSON 직렬화와 멱등 재처리를 유지한다.
 
-상세 투영은 상황·choice·reason·paths·작성 run/lane·attempt/round·시각, 원천 결정에 연결된 판정 요청과 확정 결과/오류 이력, 실제 연결된 구현자 응답, 질문과 대화 연결을 포함한다.
-- 판정은 6번의 같은 원천 요청 수명과 확정 결과를 사용한다. 대기·실행 중·ok·redirect·실패·미기록을 구분한다. 목록 필터 값은 waiting/running/ok/redirect/error/unrecorded이며 상세에는 재시작에 따른 실패/재처리 이력도 남긴다. 가장 최근 시각의 임의 advisor run을 고르지 않는다.
-- 구현자 응답은 원천 결정/지시 식별자로 실제 연결된 record_decision 등 명시 기록만 표시한다. 다음 모델 응답이 왔다는 이유로 반영 완료라 쓰지 않는다. 연결 응답이 없으면 미기록이고 원래 run을 읽는 길은 남긴다. 선택·거절 판단이나 관계를 LLM으로 만들지 않는다.
-- 원천 결정에 연결된 질문이 있을 때만 사람 넘김 대화로 표시한다. 7번 방 연결과 대상 존재를 확인한다. 같은 Task 방만 존재하고 해당 D와 질문의 관계가 없으면 별도의 Task 대화 링크로 구별하고 이 결정의 넘김으로 표시하지 않는다. 방이 삭제됐으면 링크 없이 대화 없음으로 표시하고 새 방을 만들지 않는다.
-- 원천의 인식 가능한 결정/판정 기록이 깨졌으면 식별 가능한 D와 오류를 보여 주거나 해당 조회 오류를 반환한다. 이를 빈 목록/ok로 바꾸지 않는다. 일반 note·설계 대화 선택 카드·다른 Task 기록을 결정으로 해석하지 않는다. Markdown 파일의 부재/내용 수정은 DB 결정 조회 결과를 바꾸지 않는다.
+기존 RecordAdvisorQuestion의 서명을 유지하고 같은 내부 writer를 쓰는 RecordDecisionQuestion을 추가한다. 새 메서드는 source_decision을 선택 note 필드로 저장한다. 두 경로는 같은 소유·참조·call_id 검증을 사용하며 무참조 질문은 기존 형태다. 연결은 D ← advisor_question.source_decision ← advisor_request(id=질문 seq, kind=question, 정확한 body/parent) ← 해당 자식의 human_question ← 표시 턴/사람 답이다. 기존 질문 확정·방 생성·표시·답 접수/전달의 writer·trigger·현재 실행 판정은 바꾸지 않는다.
 
-검색은 D번호·Goal/Task id/제목·상황·선택·근거·연결 판정 instruction·명시 응답의 대소문자 무시 부분 일치다. 원문을 실행하거나 SQL LIKE 와일드카드 의미로 사용하지 않고 쿼리를 바인딩한다. 새 검색 엔진·요약 생성·외부 전송은 없다. 검색·Goal·판정 필터의 교집합을 적용한다.
+공통 taskInputProjection은 일반 부모/lane 판정 입력과 명시 연결 질문의 사람 답에서 D와 입력 id를 일관되게 전달한다. 연결 없는 입력은 기존 본문을 유지한다. source_input 검증과 입력 투영이 같은 명시 원천 판정을 재사용한다. 모델 요청 본문 재파싱·새 전달 표시·활성 비트/질문 해소 SQL·대기 기한/상태 변경은 없다. 과거 참조를 표시한다고 현재 미답이나 실행을 되살리지 않는다.
 
-## 3. HTTP와 실패 경계
+## 3. 생산자와 조회/API
 
-새 경로는 GET `/api/decisions`와 GET `/api/decision/<seq>`다. 공통 Host·Funnel·Sec-Fetch-Site·no-store 경계를 유지한다. `project`는 등록 출처 ID를 1회 받고 생략하면 시작 프로젝트다. 파일 경로·프로젝트 이름을 DB 경로로 받지 않는다. 기존 sources.resolve/open으로 선택한 프로젝트의 read-only Store만 열고 조회 뒤 닫는다. 엔진이 꺼져도 저장 자료를 읽는다. 지원하지 않는 선행 schema·조회 실패는 오류이며 read 중 Open/migration이나 빈 결과 대체를 하지 않는다.
+### 생산자
 
-`/api/decisions` 허용 query는 project·goal·task·verdict·q·page다. 각 키는 최대 1회, task는 goal과 함께, page는 양의 정수다. goal/task 형식은 기존 Task parser, verdict는 §2의 고정 값만 받는다. 모르는 키·중복·인코딩 오류·잘못된 값은 400이다. 유효한 필터의 결과 없음은 200 빈 rows, 없는 프로젝트는 기존 출처 오류 규칙을 따른다. 응답은 project·rows·total·page·goal_options다. rows는 목록에 필요한 요약과 원천 식별자이며 상세 전체를 중복 전송하지 않는다.
+record_decision의 선택 source_decision/source_input과 ask_reviewer의 선택 source_decision은 선행 0 없는 양의 int64 범위 십진 문자열이다. 명시 빈 문자열·null·숫자형·음수·범위 초과는 비종료 인자 오류이며 생략은 기존 호출이다. agent.Decision과 별도 ReviewQuestion 및 Spec.AskReviewer를 확장해 잔존 ask_user용 Question 타입·스키마·의미와 분리한다. 엔진이 문자열을 검증·변환하고 run/Task/시각은 기존 바인딩·Clock에서 붙인다.
 
-`/api/decision/<seq>`는 project 외 query를 거부하며 seq는 양의 십진 정수다. 해당 프로젝트의 실제 결정이 아니면 404이고 다른 이벤트/Task의 결과를 대신 돌려주지 않는다. 상세의 링크는 조회한 출처·원천 ID로 서버가 구성할 자료만 준다. 모델 본문의 임의 URL을 내부 대화 링크로 승격하지 않는다. POST/PUT/DELETE는 405와 Allow다. 두 GET은 events·입력 전달 표시·질문 해소·읽음·대화·상태를 쓰지 않는다.
+부모/lane record_decision의 참조를 모두 보존한다. lane에 질문 권한을 추가하지 않으며 부모가 lane D의 지시에 응답할 수 있다. 기존 비종료 기록·파일 게시·검토자 연결을 유지한다. 기본 구현자 계약은 특정 D의 후속 판단/질문에 source_decision을, 특정 입력을 반영/거절한 응답에는 source_input도 남기도록 안내한다. 모든 출력에 결정을 강제하거나 자동 응답·반영 성공을 생성하지 않는다. Markdown 렌더링과 독립 검토 자료에도 D/입력 참조를 남긴다. 새 도구·기본 계약을 후속 실행이 받아야 하므로 producer만 switch_on_merge=true다.
 
-`console_decisions.go`가 검증·출처 해석·store 호출·HTTP 응답을 맡고 `console_api.go`는 알려진 경로/dispatch만 연결한다. Task 일반 상세와 로그 응답에 모든 결정 본문을 끼워 넣지 않는다. DESIGN §18.2와 §18.6에 현행 HTTP/읽기 규칙을 같은 Task에서 적는다.
+### 조회와 JSON
 
-## 4. 화면·탐색·갱신
+기존 DecisionList/DecisionDetail의 동일 투영·한 읽기 transaction을 유지한다. core/store/decision_history.go가 좁은 원천 연결 조회를 소유하고 decision_view.go가 호출한다. 과거 이력을 현재 미답 전용 reader로 자르지 않고 명시 seq·종류·body·parent·실제 Task로 읽는다. 새 상세 JSON은 다음과 같다. 식별자는 모두 십진 문자열, 배열은 빈 배열로도 제공한다.
+- source_decision/source_input: 이 D가 응답일 때 들어오는 원천. 없으면 키 생략.
+- responses: 이 D를 직접 가리키는 후속 결정의 seq/run_id/at/situation/choice/reason/source_input. seq 오름차순으로 모두 읽고 각 응답 D도 상세로 연다.
+- questions: 이 D를 가리키는 질문의 seq/run_id/question/context와 advice 배열. advice는 해당 질문에 정확히 연결된 검토 실행의 run_id/request_id/status/result/instruction 등 기존 이력을 유지한다. human 결과에는 선택 human_question을 붙인다.
+- human_question: 정본 seq/body/at, 실제 완료 표시가 있을 때만 chat_id/turn_id, answers 배열(input_id/source_event/body/at). answers는 기존 kind=human_answer·source_question으로 읽어 대화 답과 상세 tell 답, 별도 설계 run의 답도 포함한다. 접수와 구현 반영을 구별한다.
+- response_status는 responses가 있으면 recorded, 없으면 unrecorded다. question_status는 questions가 있으면 linked, 없으면 unlinked다. 실행 중/answer/human/실패는 해당 advice의 상태다. 전체 결정의 기존 판정 필터 값은 유지한다.
 
-### Task 결정 탭
+성공 human 결과의 정본·인식 가능한 참조가 깨졌거나 SQL/취소가 실패하면 조회 오류다. 부재를 성공으로 만들거나 오류를 빈 연결로 숨기지 않는다. 방/표시가 삭제 또는 누락됐으면 정본 질문·답을 읽되 링크만 생략한다. 일반 TaskChat/task_chat과 D 관련 대화는 구별한다. 관계 없는 과거 기록은 정상 unrecorded/unlinked로 남는다. 검색은 기존 범위에 responses의 situation/choice/reason을 더한 대소문자 무시 리터럴 부분 일치다. 교집합·seq 내림차순·기존 50행 페이지·정확한 total/goal_options와 목록/상세 일관성을 유지한다. 페이지 크기는 기존 계약이며 새 성능 측정값이 아니다.
 
-기존 탭 순서를 로그·개요·결정·Goal로 바꾼다. 결정의 내부 값은 decision이며 기본 로그·기존 저장 선택을 유지한다. 탭 버튼의 ARIA·화살표/Home/End 이동·선택 기억·패널 숨김·복사 대상을 함께 맞춘다. 새 탭 때문에 다른 패널이 동시에 보이거나 로그 원본 토글이 나타나지 않는다.
+GET /api/decisions 및 /api/decision/<seq>의 경로·query 검증·Host/Fetch-Site/Funnel/no-store·등록 출처 read-only 경계는 유지한다. 기존 DecisionView embedding으로 새 JSON을 전달하며 불필요한 endpoint·capability·중복 DTO는 만들지 않는다. HTTP 테스트는 실제 원천 writer로 만든 두 임시 프로젝트의 동명 Task/동일 D에서 새 필드·출처·무쓰기·오류를 확인한다. 기존 embedding으로 충분하면 console_decisions.go는 수정하지 않는다.
 
-`54-decision-tab.js`와 `views.js.d/42-decisions.js`가 읽기 상태와 표현을 맡는다. 활성 Task의 결정을 페이지로 읽고 D번호·상황 요약·선택 요약·판정이 있는 한 줄 머리를 펼쳐 전문을 읽는다. 열기/Enter/Space로 D를 펼치며 원천·상황·고른 것·근거·판정·응답·대화 링크를 라벨과 함께 보인다. 긴 글은 읽는 본문으로 줄바꿈하고 카드 격자나 그림자를 더하지 않는다. 페이지를 바꾸어도 선택 D의 독립 상세는 읽을 수 있다. 직접 지정한 D가 현재 첫 페이지에 없어도 상세 API로 찾아 펼치며 다른 Task의 D면 안내하고 자동 이동하지 않는다.
+## 4. 화면·탐색·착륙 인계
 
-탭 최초 진입·dirty 상태에서만 읽고 숨은 탭의 갱신은 dirty로 모은다. 원천 표 events/runs·선행 task_inputs·design_chats/design_turns의 기존 tables 신호를 소비한다. 상세/목록 요청은 출처·Task·D·주소·serial로 늦은 응답을 버리고 읽는 동안 온 무효화를 한 번 더 읽는다. 갱신 뒤 펼친 D·스크롤·포커스를 유지한다. 실패하면 이전 값과 마지막 확인 시각·실패를 함께 남기며 첫 조회 오류와 빈 기록을 구분하고 다시 읽기 동작을 둔다. 새 타이머·polling·worker는 없다.
+54-decision-tab.js와 views.js.d/42-decisions.js가 기존 패널·본문 Markdown/escape·스크롤을 사용한다. D의 한 줄 머리를 펼쳐 원천·상황·선택·근거·검토·응답·질문/답을 읽고 source_input과 D를 함께 보인다. 관련 대화는 실제 서버 chat/turn 신원으로 기존 방 탐색을 사용하며 질문 seq를 함께 표시한다. 본문 URL을 내부 링크로 승격하지 않는다. 일반 Task 대화와 라벨을 구별하고 보이는 결정 전문을 복사하며 숨은 로그/원본 토글은 드러내지 않는다.
 
-### 프로젝트 결정 목록
+최초 진입·dirty에서 조회하고 events/runs/task_inputs/design_chats/design_turns 신호를 기존 readPanels로 합친다. 숨은 탭은 dirty, 읽는 중 재무효화는 재조회다. 출처·Task·D·주소·serial로 늦은 응답을 버리고 펼침·스크롤·포커스를 유지한다. 첫 읽기 실패·빈 기록·이전 값의 갱신 실패와 마지막 확인 시각·다시 읽기를 구별한다. 새 polling·타이머는 없다.
 
-`/decisions` 화면을 주 내비의 작업 이력 뒤에 두고 휴대폰에서는 기존 탐색 더 보기 메뉴에 둔다. 기존 layers 아이콘을 재사용하며 별도 아이콘 체계를 만들지 않는다. 헤더의 프로젝트 선택은 이 화면에서 전체 대신 프로젝트 선택 안내를 보인다. 메뉴 진입은 현재 고른 단일 프로젝트를 유지하고, 전체 범위에서 들어오면 시작 프로젝트를 기본으로 한다. 직접 URL에 출처가 없을 때도 시작 프로젝트이며, 잘못되거나 사라진 출처는 오류이지 다른 프로젝트로 조용히 바꾸지 않는다. 전체 프로젝트 합산은 하지 않는다.
+목록은 기존 합의대로 주 내비 작업 이력 뒤 /decisions, 휴대폰 더 보기, 기존 layers 아이콘이다. decision-list가 cmd/theora/console_decisions.go의 기존 consoleDecisionRoutes에 GET /decisions의 shell 선언을 추가한다. 이미 합성된 기능 선언과 공통 index.html renderer를 소비하며 console_api.go나 console_routes.go에 주소별 예외·중앙 목록을 추가하지 않는다. 직접 진입·새로고침의 shell 본문·보안 헤더·메서드는 기존 주소 계약 검사에 포함한다.
 
-`55-decision-list.js`가 onScreen 등록·페이지·필터·검색·그리기를 소유한다. 공용 table.js의 새 decisions 정의로 `D번호 / Goal / Task / 상황 / 선택 / 판정 / 시각`을 그린다. 남는 폭은 상황 열이 받고 각 셀은 한 줄로 비교한다. 모든 전문은 해당 D의 Task 탭에서 읽는다. 표의 기존 열 폭·경계·키보드·세 상태 정렬을 재사용하며 정렬은 받은 페이지의 DOM 정렬이다. 페이지 전체 기본 순서는 서버의 seq 내림차순이고 페이지 내 정렬임을 안내한다. 새 표 구현·독자적인 폭 계산은 없다.
+단일 프로젝트만 읽고 전체 범위 진입은 시작 프로젝트를 기본으로 한다. 잘못되거나 사라진 출처를 다른 출처로 바꾸지 않는다. 공용 table.js의 D번호/Goal/Task/상황/선택/판정/시각 표에서 상황 열이 남는 폭을 받는다. 폭·키보드·세 상태 정렬을 재사용하며 받은 페이지 내 정렬임을 안내한다. 검색·Goal/판정 교집합·페이지·필터 지우기·데이터 없음/필터 결과 없음을 제공한다. 검색/필터 변경은 첫 페이지, 프로젝트 변경은 필터/선택/페이지 초기화다. 임시 필터/정렬은 프로젝트별 페이지 메모리, 검색/페이지는 기존 URL 관례다.
 
-Goal·판정은 머리 도구의 단일 선택 필터, 검색은 기존 헤더 검색을 사용한다. 필터/정렬은 프로젝트별 페이지 메모리이며 재그리기·상세 왕복에 유지하고 새로고침/프로젝트 변경 때 기본으로 돌아간다. 검색·페이지는 기존 목록 URL 관례를 따르고 검색/필터 변경은 첫 페이지로 간다. 프로젝트를 바꾸면 이전 응답을 버리고 필터·페이지·선택 D를 초기화한다. 데이터 자체가 없음과 필터 결과 없음은 다른 안내이며 후자에 필터 지우기를 둔다.
+행/Enter는 /task/<goal>/<task>?source=<id>&from=decisions&decision=<seq>로 D를 연다. 첫 페이지 밖도 상세 API로 열고 다른 Task의 D면 안내하며 자동 이동하지 않는다. from=decisions를 라우팅·주소·닫기·뒤로·포커스 반환에서 같은 종류로 다뤄 검색/필터/페이지/스크롤/행 포커스를 보존한다. 기존 보드·이력·Goal/로그 탐색은 유지한다.
 
-행 활성화와 Enter는 `/task/<goal>/<task>?source=<id>&from=decisions&decision=<seq>`에 목록 project/q/page 문맥을 보존해 들어간다. decision은 양의 십진 문자열이며 이 값이 있으면 결정 탭을 한 번 선택하고 그 D를 펼친다. from=decisions를 라우팅·Task 주소 생성·닫기·브라우저 뒤로·포커스 반환까지 같은 목록 종류로 처리한다. tasks의 넓은 주소 판정이 이를 먼저 가로채지 않게 한다. 목록 위 상세 분할·좁은 화면 전체 폭·inert는 기존 패널을 재사용한다. 닫기/뒤로는 같은 필터·페이지·스크롤과 연 D 행 포커스로 돌아간다. 다른 Task 열기·Goal 링크·로그 run 링크는 기존 의미를 유지한다.
+새 저장 계약을 쓰는 producer와 읽는 history는 서로를 소비하지 않으므로 둘 사이에 서술 순서·파일 겹침만의 deps는 없다. decision-tab의 최종 직접 deps는 decision-producers와 decision-history다. 완료된 decision-api의 직접 edge는 그 API를 확장·검증한 decision-history 소비로 대체한다. 두 done Task와 자동 goal-review는 생략하여 유지하고 엔진이 새 Task의 전체 검토 범위를 갱신한다. decision-list는 실제 탭의 특정 D/왕복 계약을 소비하므로 탭 의존을 유지한다.
 
-화면 검색·프로젝트·페이지·정렬 이벤트가 작업 이력용 분기로 떨어지지 않도록 기존 `02-route.js`·`08-route-apply.js`·`68-events.js`의 소유 분기를 함께 맞춘다. 선택한 외부 프로젝트의 tables와 탭 복귀도 `70-screen.js`의 공통 요청 합침을 쓴다. 기능을 위해 전역 snapshot에 모든 결정 본문을 추가하지 않는다.
+후속은 실제 선행 merged_commit·producer의 Engine revision 포함 판정·착륙 source reader/필드를 대조해 보존 UI에 연결한다. 선행은 후보 검증·필드 위치를 summary로, 엔진은 병합 commit을 packet으로 제공한다. 새 인계 상태·도구·임의 재prepare는 만들지 않는다. 설계 저장/검토는 배정·착륙·Task 재시작의 실행이 아니다.
 
-DESIGN 변경: decision-read는 §5.2·§5.4, decision-api는 §18.2·§18.6, decision-tab은 §18.3·§18.6와 UI/UX 원칙 2의 탭 순서, decision-list는 §18.3·§18.4·§18.6을 현재 규칙으로 고친다. 파일 안에서 해당 절을 바로 고치고 Goal 설계 링크로 현행 동작을 대신하지 않는다. 모양은 UI 디자인 표준 §3·§4·§5, 동작은 UI/UX 원칙 2·3·5·6·11–14를 따른다. 새 문구는 detail 영역에 두고 기존 공용 키는 그대로 재사용한다.
+DESIGN 동기화: sources가 §5.2 입력 투영·§5.3 writer·§5.4 원천을, producers가 §7.3 도구·§7.7 결정 자료·§12.2 응답 계약을, history가 §5.2·§5.4 조회와 §18.6 상세 JSON을 같은 Task에서 고친다. tab은 §18.3·§18.6와 UI/UX 원칙 2, list는 §18.2의 결정 shell·§18.3·§18.4·§18.6를 고친다. 현행 동작과 이유만 쓰며 날짜·이력·Goal 설계 링크로 대신하지 않는다.
 
 ## 5. 제외
 
-결정 기록·판정 실행·구현 응답 작성·사람 질문/답·방 생성·푸시 발신·대기/정지/실행 선택은 5·6·7번 소유이며 바꾸지 않는다. 원문 본문에서 D번호를 찾아 의미 관계를 추정하거나 미기록 응답을 자동 생성하지 않는다. Markdown을 별도 결정 정본으로 사용하지 않는다.
-
-새 역할·도구·표·설정·worker·외부 서비스·임의 성능 상한·예산 증액·전체 프로젝트 합산·편집/삭제/승인 버튼·결정 통계·내보내기는 추가하지 않는다. 조율자 제거, 실패 후 새 관점, 예산 폐지는 다른 Goal 범위다. 위키는 읽기 근거이며 수정하지 않는다. 운영 DB·설정·자격·미정산 상태를 개발 검사에 쓰지 않는다.
-
-이번 선행 조정은 사용자 요청에 따라 소비 계약만 남기는 운영 카드 수정이다. 진행 중/완료 Task와 조건부 후보의 범위·권한·완료 검사·checks는 바꾸지 않는다. 변경된 Task는 아래 직접 선행·소비 계약을 따른다.
+추론·자동 사람 답·과거 events 재작성·입력 전달만으로 반영 성공 표시, 새 정본/표/열/인덱스/역할/설정/worker/외부 서비스·전체 프로젝트 합산·편집/승인/삭제·통계/내보내기는 제외한다. 명시 참조 추가 외에 판정 정책·질문 게시/답 접수·현재 실행/활성 비트·대기 기한·Task 전이·재시작/병합은 바꾸지 않는다. 조율자 제거·한도/예산 폐지·실패 후 새 관점은 다른 Goal이다. theora.budget.json은 수정 허용/ touches에 넣지 않는다. 운영 DB·설정·자격·보존 worktree·사용자 미추적 자료·위키를 수정/삭제하지 않는다.
 
 ## 6. Task
 
-width: tasks 4 chain 4 start 0 review-deps 0
+width: tasks 5 chain 4 start 1 review-deps 0
 
-위 width는 등록 카드와 core/graph/width.go의 정의에 따른 로컬 정적 대조이며 save_draft 실행 결과를 주장하지 않는다.
+카드는 새 Task 세 개와 미완료 UI 두 개만 포함한다. done decision-read/decision-api와 자동 goal-review는 생략하여 유지한다. 경로는 수정/생성 계획이며 모든 Task의 전체 검사는 gate가 한다.
 
-**`decision-read` — 결정·판정·응답을 읽기 모델로 모은다** (약 280줄). 읽기: 이 설계 §0–§3·§5, DESIGN §3·§5.2·§5.4, decide-and-record §2, advisor §3·§5, escalate-chat §2–§4. 부족: 1-3·1-4·1-7의 조회. 완료 조건: TestDecisionView는 실제 임시 DB의 결정·부모/lane·여러 attempt·동일 시각·원천 판정/응답·질문/대화를 투영하고 무관한 note/다른 Task 제외, 미기록/실행 중/실패·깨진 원천·삭제된 방, 필터 교집합/검색 리터럴·50행 경계/끝 이후 페이지를 검사한다. 별도 연결 commit과 재Open 뒤 값, 조회 전후 원천 행/상태 불변, 여러 자료의 단일 snapshot도 확인한다. 허용 경로: core/store/decision_view.go, core/store/decision_view_test.go, docs/core/design/05-storage.md, docs/core/TESTS.md. touches: core/store/decision_view.go, docs/core/design/05-storage.md, docs/core/TESTS.md. deps: escalate-chat/answer-question. checks: []. DESIGN §5.2·§5.4를 고친다.
+**`decision-sources` — 결정 응답과 질문의 원천을 기록한다** (production 약 280줄). 읽기: 이 설계 §0–§3·§5–§6, DESIGN §3·§5.2–§5.4. 부족: 1-1·1-2·1-5. 완료 조건: TestDecisionSources는 실제 임시 DB에서 명시 D/입력 참조의 저장·같은 호출 멱등/참조 변경 충돌·다른 Task/비결정/없는 참조/다른 D 또는 미전달 입력 거부·같은 Task의 parent/lane/이전 attempt 참조·별도 연결 commit/재Open·실패 rollback을 검사한다. 기존 TaskInputDelivery에 일반 부모/lane 지시와 연결 질문의 사람 답에서 D/입력 신원·전달 표식/질문 해소/원문 불변 사례를 추가한다. 허용 경로: core/store/decisions.go, core/store/advisor_flow.go, core/store/decision_links.go, core/store/task_input_delivery.go, core/store/decision_links_test.go, core/store/task_input_delivery_test.go, docs/core/design/05-storage.md, docs/core/TESTS.md. touches: core/store/decisions.go, core/store/advisor_flow.go, core/store/decision_links.go, core/store/task_input_delivery.go, docs/core/design/05-storage.md, docs/core/TESTS.md. deps: 없음. checks: []. RecordAdvisorQuestion의 기존 서명을 유지하고 §2의 RecordDecisionQuestion과 공통 내부 검증을 제공한다. DESIGN §5.2·§5.3·§5.4를 고친다.
 
-brief — 이유: 결정 파일·판정·대화의 정체성이 서로 다르다. 결과: 원천 식별자로 연결된 읽기 모델을 얻는다. 방법: 기존 store reader와 한 읽기 transaction을 재사용한다.
+brief — 이유: 관계를 생산할 때 기록하지 않으면 화면이 확정할 수 없다. 결과: 같은 Task의 D·입력에 명시 연결된 영속 응답/질문을 얻는다. 방법: 기존 event writer transaction과 공통 입력 투영을 확장한다.
 
-규칙: decision-view 설계 §0–§3·§5–§6 및 위 DESIGN 절(§3 포함)과 선행 설계 지정 절을 읽는다. 선행의 실제 base reader를 재사용하고 관계를 시각/본문으로 추정하지 않는다. 새 공개 조회 타입/메서드는 허용하되 새 공개 interface·패키지·표·열·view·인덱스·writer를 만들지 않는다. 원천 계약 차이는 보고한다. 필요한 계약만 TESTS.md에 등록하며 운영 자료·네트워크를 쓰지 않는다. 전체 검사는 gate가 한다.
+규칙: decision-view 설계 §0–§3·§5–§6과 DESIGN §3·§5.2–§5.4를 읽는다. 응답·질문·일반 부모/lane 입력의 같은 원인을 함께 처리한다. 새 표/열/인덱스·과거 event 변경·활성 비트/현재 질문/상태 전이는 바꾸지 않는다. 필요한 공개 필드/RecordDecisionQuestion만 추가하고 기존 무참조 호출·JSON·멱등을 유지한다. 임시 자료로 검사한다. 전체 검사는 gate가 한다.
 
-선행 소비 계약: answer-question까지 착륙한 결정·질문·Task 방·명시 답의 원천 연결 reader를 소비한다. 역할 안내·푸시·회고 집계는 이 조회 projection의 입력이 아니다.
+**`decision-producers` — 후속 판단과 질문에 D 참조를 붙인다** (production 약 260줄). 읽기: 이 설계 §0–§3·§5–§6, DESIGN §3·§5.3–§5.4·§7.3·§7.7·§12.2·§15.4. 부족: 1-1·1-2·1-5·1-8. 완료 조건: agent의 TestDecisionRecord/TestAdvisorFlow에 선택 십진 문자열 참조의 schema/콜백 보존·잘못된 값의 비종료 거부·생략 호출을 추가한다. engine의 TestDecisionProducers는 scripted provider·임시 DB로 부모/lane 응답·관련 질문·사람 답에 대한 후속 응답을 실제 생산해 원천/입력 신원·중단 뒤 동일 호출의 동일 seq·Markdown/검토 자료의 참조를 확인한다. 허용 경로: core/agent/decision.go, core/agent/advisor.go, core/agent/schema.go, core/agent/types.go, core/agent/contract_decision_record_test.go, core/agent/advisor_flow_test.go, core/engine/decisions.go, core/engine/decision_advisor.go, core/engine/decision_producers_test.go, roles/implementer/agent.md, roles/implementer/tools.md, docs/core/design/07-agent.md, docs/core/design/12-roles.md, docs/core/TESTS.md. touches: core/agent/decision.go, core/agent/advisor.go, core/agent/schema.go, core/agent/types.go, core/engine/decisions.go, core/engine/decision_advisor.go, roles/implementer/agent.md, roles/implementer/tools.md, docs/core/design/07-agent.md, docs/core/design/12-roles.md, docs/core/TESTS.md. deps: decision-sources. 소비 계약: store.Decision 참조 필드·RecordDecisionQuestion·입력의 D 신원. checks: []. switch_on_merge: true. 후속이 새 도구/기본 역할 계약으로 실행되도록 기존 교체를 사용한다. DESIGN §7.3·§7.7·§12.2를 고친다. summary에 실제 후보 revision·필드 위치·검증 원문을 적고 최종 병합 hash는 엔진 packet으로 전달한다.
 
-**`decision-api` — 출처별 결정 조회를 제공한다** (약 200줄). 읽기: 이 설계 §2–§3·§5, DESIGN §3·§5.2·§18.2·§18.6. 부족: 1-1의 API·1-4의 출처. 완료 조건: TestConsoleDecisionRead는 두 임시 프로젝트의 동명 Task/동일 D번호에서 정확한 출처, 엔진 없는 조회, 목록/상세와 일치하는 정체성, 알 수 없는 출처·D·잘못된/중복 query·다른 이벤트 seq·Host/Fetch-Site/Funnel·405·미지원 schema·조회 오류를 검사한다. GET 뒤 원천 결정/입력/대화/질문/Task 상태가 바뀌지 않음을 확인한다. 허용 경로: cmd/theora/console_decisions.go, cmd/theora/console_decisions_contract_test.go, cmd/theora/console_api.go, docs/core/design/18-console.md, docs/core/TESTS.md. touches: cmd/theora/console_decisions.go, cmd/theora/console_api.go, docs/core/design/18-console.md, docs/core/TESTS.md. deps: decision-read. checks: []. DESIGN §18.2·§18.6을 고친다.
+brief — 이유: 저장 지원만 있어서는 실제 연결이 생산되지 않는다. 결과: 구현자가 명시 참조를 사용하는 도구와 기본 계약을 받는다. 방법: 기존 schema·바인딩·결정 렌더링·역할 안내를 연결한다.
 
-brief — 이유: 표시가 프로젝트를 잘못 읽거나 쓰기를 유발하면 안 된다. 결과: 읽기 전용 목록·D 상세를 정확한 출처로 조회한다. 방법: 기존 출처 resolve/open·공통 HTTP 검증과 store projection을 연결한다.
+규칙: decision-view 설계 §0–§3·§5–§6과 DESIGN §3·§5.3–§5.4·§7.3·§7.7·§12.2·§15.4를 읽는다. 별도 ReviewQuestion과 Spec.AskReviewer로 ask_user용 Question을 변경하지 않는다. callback 준비 변경은 §3.5를 따르며 단언은 약화하지 않는다. 부모/lane 기록·렌더링·독립 검토 자료를 함께 맞추고 lane 질문 권한·새 도구/역할/자동 응답을 추가하지 않는다. 전체 검사는 gate가 한다.
 
-규칙: decision-view 설계 §2–§3·§5–§6 및 위 DESIGN 절(§3 포함)을 읽고 해당 절을 같은 Task에서 고친다. read-only 출처 경계와 보안 검증을 유지하고 schema 보충·상태 변경·엔진 접속을 조회 조건으로 만들지 않는다. 실패를 빈 목록으로 바꾸지 않는다. 필요한 계약만 TESTS.md에 등록한다. 전체 검사는 gate가 한다.
+**`decision-history` — 결정별 응답과 질문을 조회로 잇는다** (production 약 290줄). 읽기: 이 설계 §0–§5, DESIGN §3·§5.2–§5.4·§18.2·§18.6·§20.3. 부족: 1-2·1-3·1-4·1-5. 완료 조건: TestDecisionHistory는 실제 원천 writer의 여러 D·응답·질문·검토 이력·표시/삭제 방·대화/상세 tell 답에서 직접 연결·seq 순서·십진 신원·검색·이전 attempt 이력·무참조 과거 자료를 검사한다. 다른 Task/D·동일 시각/본문·일반 방 제외, 별도 commit/재Open·한 snapshot·조회 전후 원천/상태 불변·깨진 참조/SQL 오류를 확인한다. 기존 TestDecisionView/TestConsoleDecisionRead를 확장해 두 임시 출처의 새 JSON과 기존 필터/페이지/404/보안·read-only 계약을 검사한다. 허용 경로: core/store/decision_view.go, core/store/decision_history.go, core/store/decision_history_test.go, core/store/decision_view_test.go, cmd/theora/console_decisions.go, cmd/theora/console_decisions_contract_test.go, docs/core/design/05-storage.md, docs/core/design/18-console.md, docs/core/TESTS.md. touches: core/store/decision_view.go, core/store/decision_history.go, docs/core/design/05-storage.md, docs/core/design/18-console.md, docs/core/TESTS.md. deps: decision-sources. 소비 계약: 저장된 source_decision/source_input·RecordDecisionQuestion 원문·입력의 참조 판정. checks: []. done read/API 카드는 변경하지 않는다. 저장 계약만 소비하므로 producer 의존은 없다. DESIGN §5.2·§5.4·§18.6을 고친다. 기존 embedding으로 충분하면 console_decisions.go는 수정하지 않는다. summary에 실제 후보 revision·DecisionList/DecisionDetail·확정 JSON/소유 위치·검증 원문을 적는다.
 
-**`decision-tab` — Task 상세에 결정 탭을 더한다** (Go 약 40줄·화면 약 260줄). 읽기: 이 설계 §0·§2–§5, DESIGN §3·§14.2·§18.3·§18.6, UI 디자인 표준 §3–§5, UI/UX 원칙 2·5·6·11–14. 부족: 1-2·1-5의 상세. 완료 조건: TestConsoleDecisionTab은 기존 Go browser runner로 console_decision_tab_test.mjs를 실행해 탭 키보드/기억/숨김·복사 대상, D 펼침과 전문/판정/응답/정확한 대화 링크, 빈/실패/다시 읽기, 출처/Task 전환의 지연 응답 폐기, 읽기 중 tables 재무효화·숨은 탭 복귀, 갱신 뒤 펼침/스크롤/포커스를 검사한다. 원본 로그와 기존 지시 초안은 유지한다. 허용 경로: cmd/theora/console/index.html, cmd/theora/console/console.js.d/14-panels.js, cmd/theora/console/console.js.d/50-detail.js, cmd/theora/console/console.js.d/54-decision-tab.js, cmd/theora/console/console.js.d/70-screen.js, cmd/theora/console/views.js.d/42-decisions.js, cmd/theora/console/console.css.d/15-decisions.css, cmd/theora/console_decision_tab_test.go, cmd/theora/console_decision_tab_test.mjs, core/lang/, docs/core/design/18-console.md, docs/core/uiux-principles.md, docs/core/TESTS.md. touches: cmd/theora/console/index.html, cmd/theora/console/console.js.d/14-panels.js, cmd/theora/console/console.js.d/50-detail.js, cmd/theora/console/console.js.d/54-decision-tab.js, cmd/theora/console/console.js.d/70-screen.js, cmd/theora/console/views.js.d/42-decisions.js, cmd/theora/console/console.css.d/15-decisions.css, core/lang/en/detail.json, core/lang/ja/detail.json, core/lang/zh-Hans/detail.json, core/lang/zh-Hant/detail.json, docs/core/design/18-console.md, docs/core/uiux-principles.md, docs/core/TESTS.md. deps: decision-api. checks: []. 새 문구 영역은 detail이다. DESIGN §18.3·§18.6와 UI/UX 원칙 2를 같은 Task에서 고친다. 착륙 뒤 화면 확인은 §0을 따른다.
+brief — 이유: 현재 조회는 연결 여부를 고정해 실제 기록을 표시하지 못한다. 결과: D별 명시 응답·질문·사람 답을 같은 출처 API에서 읽는다. 방법: 기존 읽기 transaction·투영·HTTP embedding을 확장한다.
 
-brief — 이유: 로그에서 결정을 찾아 읽기는 어렵다. 결과: 특정 Task의 결정과 연결 이력을 별도 탭에서 읽는다. 방법: 기존 상세 탭·패널·표 변경 신호와 읽기 전용 API를 재사용한다.
+규칙: decision-view 설계 §0–§5와 DESIGN §3·§5.2–§5.4·§18.2·§18.6·§20.3을 읽는다. 종류/body/부모/실제 Task를 확인하고 현재 미답 reader로 과거를 자르지 않는다. 답은 source_question으로 읽어 별도 설계 run도 포함한다. 새 표/열/endpoint/보충 writer·추론 연결·일반 방 승격은 금지한다. 검색/페이지/상세는 동일 투영이며 필요한 공개 조회 타입만 추가한다. 전체 검사는 gate가 한다.
 
-규칙: decision-view 설계 §0·§2–§6 및 위 DESIGN 절(§3 포함)·UI 기준을 읽고 지정 현행 절을 고친다. 새 문구는 detail 영역, 기존 키는 재사용하며 원문은 번역/실행하지 않는다. Node 프로세스는 기존 console_browser_test.go의 runConsoleBrowser만 쓰고 테스트 파일에서 os/exec를 import하거나 스타일/px/뷰포트 sweep을 만들지 않는다. 전체 검사는 gate가 한다.
+**`decision-tab` — Task 상세에 결정 탭을 더한다** (Go 약 40줄·화면 약 260줄). 읽기: 이 설계 §0–§6, DESIGN §3·§14.2·§18.3·§18.6·§7.7·§15.4, UI 디자인 표준 §3–§5, UI/UX 원칙 2·5·6·11–14. 부족: 1-6·1-8. 완료 조건: TestConsoleDecisionTab은 기존 Go runner로 console_decision_tab_test.mjs를 실행해 탭 키보드/기억/숨김/복사·D 펼침/전문/판정/여러 응답/질문/사람 답·관련 대화와 별도 Task 대화 구별·빈/실패/다시 읽기·지연 응답 폐기·읽기 중 tables 재무효화/숨은 탭 복귀·갱신 뒤 펼침/스크롤/포커스를 검사한다. 원본 로그·지시 초안은 유지하며 실제 선행 필드와 새 연결 fixture로 검증한다. 허용 경로: cmd/theora/console/index.html, cmd/theora/console/console.js.d/14-panels.js, cmd/theora/console/console.js.d/50-detail.js, cmd/theora/console/console.js.d/54-decision-tab.js, cmd/theora/console/console.js.d/70-screen.js, cmd/theora/console/views.js.d/42-decisions.js, cmd/theora/console/console.css.d/15-decisions.css, cmd/theora/console_decision_tab_test.go, cmd/theora/console_decision_tab_test.mjs, core/lang/, docs/core/design/18-console.md, docs/core/uiux-principles.md, docs/core/TESTS.md. touches: cmd/theora/console/index.html, cmd/theora/console/console.js.d/14-panels.js, cmd/theora/console/console.js.d/50-detail.js, cmd/theora/console/console.js.d/54-decision-tab.js, cmd/theora/console/console.js.d/70-screen.js, cmd/theora/console/views.js.d/42-decisions.js, cmd/theora/console/console.css.d/15-decisions.css, core/lang/en/detail.json, core/lang/ja/detail.json, core/lang/zh-Hans/detail.json, core/lang/zh-Hant/detail.json, docs/core/design/18-console.md, docs/core/uiux-principles.md, docs/core/TESTS.md. deps: decision-producers, decision-history. 소비 계약: 실제 명시 참조 생산/새 기본 도구 계약과 DecisionDetail의 responses/questions·답/대화 신원. checks: []. 새 문구 영역은 detail이다. DESIGN §18.3·§18.6와 UI/UX 원칙 2를 고친다. 착륙 뒤 확인은 §0을 따른다.
 
-**`decision-list` — 프로젝트 결정을 표에서 찾아 연다** (Go 약 40줄·화면 약 290줄). 읽기: 이 설계 §0·§2–§5, DESIGN §3·§14.2·§18.2–§18.4·§18.6, UI 디자인 표준 §3–§5, UI/UX 원칙 2·3·5·6·11–14. 부족: 1-1의 메뉴·1-5의 목록·1-6·1-7의 표/탐색. 완료 조건: TestConsoleDecisionList는 기존 Go browser runner로 console_decision_list_test.mjs를 실행해 메뉴/직접 주소·단일 프로젝트, Goal/판정/검색의 교집합·필터 지우기·페이지, 페이지 내 세 상태 정렬, 특정 D 직접 열기(첫 페이지 밖 포함)·닫기/브라우저 뒤로의 같은 목록/포커스/스크롤, 외부 출처 전환·지연 응답/표 변경·숨은 페이지 복귀와 실패 표시를 검사한다. 다른 Task의 D는 자동 이동하지 않고 알려야 한다. TestConsolePages 기존 표에 새 shell 경로를 추가한다. 허용 경로: cmd/theora/console/index.html, cmd/theora/console/table.js, cmd/theora/console/console.js.d/02-route.js, cmd/theora/console/console.js.d/06-board-data.js, cmd/theora/console/console.js.d/08-route-apply.js, cmd/theora/console/console.js.d/32-view.js, cmd/theora/console/console.js.d/55-decision-list.js, cmd/theora/console/console.js.d/54-decision-tab.js, cmd/theora/console/console.js.d/68-events.js, cmd/theora/console/console.js.d/70-screen.js, cmd/theora/console/views.js.d/42-decisions.js, cmd/theora/console/console.css.d/15-decisions.css, cmd/theora/console_api.go, cmd/theora/console_pages_contract_test.go, cmd/theora/console_decision_list_test.go, cmd/theora/console_decision_list_test.mjs, core/lang/, docs/core/design/18-console.md, docs/core/TESTS.md. touches: cmd/theora/console/index.html, cmd/theora/console/table.js, cmd/theora/console/console.js.d/02-route.js, cmd/theora/console/console.js.d/06-board-data.js, cmd/theora/console/console.js.d/08-route-apply.js, cmd/theora/console/console.js.d/32-view.js, cmd/theora/console/console.js.d/55-decision-list.js, cmd/theora/console/console.js.d/54-decision-tab.js, cmd/theora/console/console.js.d/68-events.js, cmd/theora/console/console.js.d/70-screen.js, cmd/theora/console/views.js.d/42-decisions.js, cmd/theora/console/console.css.d/15-decisions.css, cmd/theora/console_api.go, core/lang/en/detail.json, core/lang/ja/detail.json, core/lang/zh-Hans/detail.json, core/lang/zh-Hant/detail.json, docs/core/design/18-console.md, docs/core/TESTS.md. deps: decision-tab. checks: []. 새 문구 영역은 detail이다. DESIGN §18.3·§18.4·§18.6을 같은 Task에서 고친다. 화면/뷰포트 sweep 테스트는 만들지 않고 착륙 뒤 §0의 관찰로 구분한다.
+brief — 이유: 로그만으로 판단과 후속 방향을 찾기 어렵다. 결과: Task의 결정과 명시 연결 이력을 별도 탭에서 읽는다. 방법: 보존 UI를 기존 상세 패널·읽기 API·표 변경 신호에 연결한다.
 
-brief — 이유: 여러 Goal의 판단을 Task마다 열어 찾고 있다. 결과: 프로젝트의 결정을 검색·필터해 같은 D 상세로 왕복한다. 방법: 기존 onScreen·table.js·출처 선택·history·SSE 경계를 확장한다.
+규칙: decision-view 설계 §0–§6과 DESIGN §3·§14.2·§18.3·§18.6·§7.7·§15.4 및 UI 기준을 읽는다. A 재질문/미기록만으로 완료 대체를 하지 않는다. 실제 선행 merged_commit/Engine revision·reader를 대조하고 기존 보존 작업을 정상 엔진 합류·재진입으로 이어 간다. 임의 재prepare/worktree 삭제는 하지 않는다. 새 문구는 detail, 원문은 번역/실행하지 않는다. Node는 runConsoleBrowser만 쓰고 os/exec·스타일/px/뷰포트 sweep을 추가하지 않는다. 전체 검사는 gate가 한다.
 
-규칙: decision-view 설계 §0·§2–§6 및 위 DESIGN 절(§3 포함)·UI 기준을 읽고 지정 현행 절을 고친다. 새 문구는 detail 영역에 두고 기존 공용 키를 수정하지 않는다. read-only 화면을 답/승인 도구로 바꾸지 않는다. from=decisions와 decision query를 탐색의 같은 소유점에서 다루며 기존 보드/작업 이력/대화 왕복을 유지한다. Node는 기존 Go runner만 쓰고 모양 수치 자동 단언은 하지 않는다. 전체 검사는 gate가 한다.
+**`decision-list` — 프로젝트 결정을 표에서 찾아 연다** (Go 약 40줄·화면 약 290줄). 읽기: 이 설계 §0·§3–§6, DESIGN §3·§14.2·§18.2–§18.4·§18.6, UI 디자인 표준 §3–§5, UI/UX 원칙 2·3·5·6·11–14. 부족: 1-7·1-9. 완료 조건: TestConsoleDecisionList는 기존 Go runner로 console_decision_list_test.mjs를 실행해 메뉴/직접 주소/단일 프로젝트·Goal/판정/응답 포함 검색 교집합/필터 지우기/페이지·페이지 내 세 상태 정렬·첫 페이지 밖 특정 D 열기·닫기/뒤로의 동일 목록/포커스/스크롤·외부 출처 전환/지연 응답/표 변경/숨은 페이지 복귀/실패 표시를 검사한다. 다른 Task D는 안내하고 자동 이동하지 않는다. TestConsoleNavigation의 ConsoleTaskAddress 사례에 /decisions 직접 주소의 shell 본문·CSP/no-store·POST 405/Allow: GET 검증을 추가한다. cmd/theora/console_decisions.go의 기존 consoleDecisionRoutes가 GET /decisions의 shell 선언을 소유한다. 공통 console_api.go와 console_routes.go는 수정하지 않는다. 허용 경로: cmd/theora/console/index.html, cmd/theora/console/table.js, cmd/theora/console/console.js.d/02-route.js, cmd/theora/console/console.js.d/06-board-data.js, cmd/theora/console/console.js.d/08-route-apply.js, cmd/theora/console/console.js.d/32-view.js, cmd/theora/console/console.js.d/55-decision-list.js, cmd/theora/console/console.js.d/54-decision-tab.js, cmd/theora/console/console.js.d/68-events.js, cmd/theora/console/console.js.d/70-screen.js, cmd/theora/console/views.js.d/42-decisions.js, cmd/theora/console/console.css.d/15-decisions.css, cmd/theora/console_decisions.go, cmd/theora/console_pages_contract_test.go, cmd/theora/console_decision_list_test.go, cmd/theora/console_decision_list_test.mjs, core/lang/, docs/core/design/18-console.md, docs/core/TESTS.md. touches: cmd/theora/console/index.html, cmd/theora/console/table.js, cmd/theora/console/console.js.d/02-route.js, cmd/theora/console/console.js.d/06-board-data.js, cmd/theora/console/console.js.d/08-route-apply.js, cmd/theora/console/console.js.d/32-view.js, cmd/theora/console/console.js.d/55-decision-list.js, cmd/theora/console/console.js.d/54-decision-tab.js, cmd/theora/console/console.js.d/68-events.js, cmd/theora/console/console.js.d/70-screen.js, cmd/theora/console/views.js.d/42-decisions.js, cmd/theora/console/console.css.d/15-decisions.css, cmd/theora/console_decisions.go, core/lang/en/detail.json, core/lang/ja/detail.json, core/lang/zh-Hans/detail.json, core/lang/zh-Hant/detail.json, docs/core/design/18-console.md, docs/core/TESTS.md. deps: decision-tab. 소비 계약: 특정 D의 탭 열기/펼침과 목록 왕복 문맥. checks: []. 새 문구 영역은 detail이다. DESIGN §18.2의 결정 shell·§18.3·§18.4·§18.6을 고친다. 착륙 뒤 관찰은 §0이다.
+
+brief — 이유: 여러 Goal의 판단을 Task마다 열어 찾고 있다. 결과: 프로젝트 결정을 검색·필터해 같은 D 상세로 왕복한다. 방법: 결정 기능의 shell 선언과 기존 onScreen·table.js·출처·history·SSE를 연결한다.
+
+규칙: decision-view 설계 §0·§3–§6과 DESIGN §3·§14.2·§18.2–§18.4·§18.6 및 UI 기준을 읽는다. /decisions는 기존 consoleDecisionRoutes에 shell로 선언하며 공통 처리부에 주소별 예외를 추가하지 않는다. 새 문구는 detail이며 기존 공용 키를 수정하지 않는다. 읽기 화면에 답/승인 기능을 추가하지 않는다. from=decisions와 decision query를 같은 탐색 소유점에 연결해 기존 보드/이력/대화 왕복을 유지한다. Node는 기존 Go runner만 쓰고 모양 수치 단언은 하지 않는다. 전체 검사는 gate가 한다.
