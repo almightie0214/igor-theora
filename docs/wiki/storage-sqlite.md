@@ -24,13 +24,13 @@ description: core/store의 SQLite 구성, 표 그룹, 단일 writer 규칙, 읽�
 | --- | --- |
 | 작업 그래프 | `goals`, `tasks`, `task_edges` |
 | 실행 증거 | `runs`, `events`, `model_usage` |
-| 계정·판정 | `quotas`, `quota_observations`, `judge_usage` |
+| 계정·판정 | `quotas`, `quota_observations`, `judge_usage`, `jev_spend` |
 | 대화 표식 | `chat_marks` |
 | Task 입력 | `task_inputs` |
 | 실행 제어 | `run_control` |
 | 설계 대화 | `design_chats`, `design_drafts`, `design_turns`, `design_attachments` |
 
-표 개수 상한은 `theora.budget.json`의 `sqlite_tables`(16)이고 현재 `schema.sql`의 표는 16개다. 새 표는 설계가 정하고 상한 승인을 거친다 ([[gate-and-quality-rules]]). 예약 Goal(`theora-lanes/lanes`, `theora-wiki/wiki` 등)은 보조 역할 run을 담는 행이며 일반 Goal 목록에서 제외된다. `theora-briefer` 예약 행은 새로 만들지 않지만 이미 있는 행과 그 이력은 `Open`이 지우지 않는다 (`core/store/briefings.go`의 `BriefGoal` 상수, [[roles-and-agent-loop]]). `task_inputs`는 tell·advisor 답·사람 답을 Task 입력 순서 하나로 모으는 표다(`schema.sql`; 이 흐름은 이 페이지가 자세히 다루지 않는다).
+표 개수의 규모 예산은 없다 ([[gate-and-quality-rules]]). 홈 `jev_spend`의 PC 월 비용과 프로젝트 `judge_usage` 감사의 연결은 [[judge-service]]에 있다. 예약 Goal(`theora-lanes/lanes`, `theora-wiki/wiki` 등)은 보조 역할 run을 담는 행이며 일반 Goal 목록에서 제외된다. `theora-briefer` 예약 행은 새로 만들지 않지만 이미 있는 행과 그 이력은 `Open`이 지우지 않는다 (`core/store/briefings.go`의 `BriefGoal` 상수, [[roles-and-agent-loop]]). `task_inputs`는 tell·advisor 답·사람 답을 Task 입력 순서 하나로 모으는 표다(`schema.sql`; 이 흐름은 이 페이지가 자세히 다루지 않는다).
 
 ## Task 입력 준비 비트
 

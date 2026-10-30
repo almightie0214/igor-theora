@@ -33,6 +33,16 @@ description: 교훈·관련 파일·메모리 선택 등에 쓰는 판정 서비
 - 질문은 `codex.Judge`가 40개씩 나눠 최대 4개를 동시에 보내고(`Nouls`) 사용량을 합친다. 채팅 방식은 묶음마다 고정 지시문 + state·질문 JSON 한 항목 + id별 필수 `number` 출력 스키마로 한 번 요청한다 ([[providers-and-accounts]]). 이 요청은 `observedProvider` 밖이라 역할의 backoff·인증 대기를 바꾸지 않는다.
 - 사용량은 `judge_usage`에 목적·Task·run·model·requests·input_tokens·output_tokens·error로 남긴다. 채팅 판정의 출력 토큰도 기록하되 TypeSafe 입력 비용·월 상한에는 더하지 않는다. 비용 칸은 TypeSafe 행에만 채운다 ([[storage-sqlite]]).
 
+## PC 전체 월 원장과 설정
+
+설계 `docs/design/unbounded-runs.md`는 실행 자체의 토큰·시간 예산과 별도로 Jev의 추정 지출을 PC 전체 UTC 월 단위로 관리한다. `monthly_usd_cap` 생략은 $5, 명시적 0은 무제한이다. 양수 상한에 이미 도달했거나 원장·감사 조사에 실패하면 새 Jev 전송을 생략하지만 Task나 대화 자체를 종료하지 않는다. 이미 시작한 배치·재시도는 상한을 넘길 수 있으므로 외부 청구의 절대 상한은 아니다. 로컬·채팅 방식은 이 달러 admission에 넣지 않는다.
+
+- `cmd/theora/jev_spend.go`의 `jevCall.admit`·`observe`는 홈과 등록 프로젝트의 감사 DB를 읽기 전용으로 조사하고 정규 경로 중복을 제거한 뒤 홈 `jev_spend`를 갱신한다. 새 논리 호출은 키·UTC 기표시각을 공유하며, 구 감사 행은 정규 DB 경로와 행 id에서 import 키를 만들고 최초 단가를 유지한다. 시각만으로 새 writer 여부를 추측하지 않으므로 늦게 도착한 구 행도 다음 관찰에 포함한다.
+- `core/store/jev_spend.go`의 `RecordJevSpend`는 usage/import 합계와 양수 상한 90% 이상일 때 월별 `jev-warning:<YYYY-MM>`을 한 transaction에 기록한다. 동일 키의 비용 자료는 멱등이고 다른 시각·금액 등은 충돌이다. `core/store/judge_usage.go`의 연결 감사 열 `spend_key`, `spend_at`, `estimated_usd`는 모두 있거나 모두 없어야 하며, 중앙 기록이 실패해도 감사가 남으면 다음 관찰이 채울 수 있다. 양쪽 기표시각을 RFC3339Nano로 보존하는 것은 같은 호출의 거짓 충돌을 막기 위해서다.
+- 네트워크 동안 원장 잠금을 잡지 않는다. 응답 뒤 `jevCall.record`는 취소와 독립된 기록을 시도하되 30초 기한을 두어 잠금 대기가 종료를 무한히 붙잡지 않게 한다. 기록 실패가 전송 재시도를 뜻하지는 않는다. 응답 사용량이 없거나 어느 DB에도 쓰지 못한 비용은 복원할 수 없다. 경고의 journal 인계와 과거 키 별칭은 [[push-notifications]]에 있다.
+
+설정 화면은 월 상한과 양의 정수 `max_fix_rounds`를 기존 저장 큐에 연결한다 (`cmd/theora/console_judge.go`, `core/config/limits.go`, `cmd/theora/console/console.js.d/34-settings.js`, `56-settings-save.js`). 상한 증가나 무제한 변경은 저장 전 비용 확인을 거친다. 성공 writer가 반환한 실제 이전·게시 revision만 초안에 연결해 자기 저장으로 인한 충돌을 피하고 외부 변경은 409로 보호한다. 409 재조회도 저장 상한을 다시 기준으로 삼아 초안이나 기본값을 실제 저장값으로 오인하지 않는다. 판정 방식과 상한은 부분 저장으로 서로의 값을 덮지 않는다. 실제 운영 환경의 착륙 뒤 관찰은 이 위키에서 확인하지 못했다.
+
 ## 401 정지
 
 401은 **요청이 실제로 쓴 자격과 호출 시작 설정**으로 식별한 Revision이 현재 live Revision과 같을 때만 판정을 멈추고 `run.state`의 `judge_unauthorized`를 남긴다. Revision은 방식·provider·model·url·쓰인 키의 해시다. 채팅 provider는 `core/codex/client.go`가 실제 송신한 키/토큰의 해시를 내부 오류 필드(`AuthRevision`, JSON 제외)로 전달한다. 전송 전에 읽은 자격 파일로 추정하지 않는 이유와 늦게 도착한 옛 snapshot이 새 정지를 풀지 못하는 이유는 [[review-lessons]]의 L12915.0·L12915.1에 있다.

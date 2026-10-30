@@ -14,7 +14,7 @@ HTTP 경로는 중앙 표가 아니라 각 기능 파일의 `consoleRoute` 선�
 
 - Host는 실제 리슨 포트의 `127.0.0.1`/`localhost`, 또는 포트 없는 `.ts.net` 이름만 받는다. POST의 Origin이 있으면 단일 값이어야 하며 `Tailscale-Funnel-Request` 헤더가 있는 요청은 403이다. 폰은 `tailscale serve`의 HTTPS로 접속한다. 이 `.ts.net` HTTPS origin이 기기 푸시 알림의 앱 origin이기도 하다 (로컬 HTTP에서는 푸시 상태만 미지원으로 조회된다, [[push-notifications]]).
 - 응답은 `Cache-Control: no-store`, CSP는 `default-src 'self'`다. CDN 요청이 없다. service worker는 푸시 알림용 `/push-worker.js` 하나뿐이며 서버가 낼 때 일반 알림 문구를 PC 선택 언어로 바꿔 준다 (`cmd/theora/console_manifest.go`의 `consoleAppAsset`, [[push-notifications]]).
-- 쓰기는 form POST(`/task/retry`, `/task/tell`, `/task/grant`, `/goal/close`, `/goal/revert`)와 JSON POST(`/execution`, `/execution/priority`, `/settings/*`, `/design/*` 등)다. 미지 필드·후행 JSON을 거부하고 일부 경로는 `Sec-Fetch-Site`까지 검사한다.
+- 쓰기는 form POST(`/task/retry`, `/task/tell`, `/goal/close`, `/goal/revert`)와 JSON POST(`/execution`, `/execution/priority`, `/settings/*`, `/design/*` 등)다. 미지 필드·후행 JSON을 거부하고 일부 경로는 `Sec-Fetch-Site`까지 검사한다.
 
 ## 출처별 읽기
 

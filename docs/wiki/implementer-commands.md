@@ -10,7 +10,7 @@ description: 구현자 run의 run 도구가 허용 목록·사람 승인 없이 
 
 - **하는 것**: 일반 argv 실행, 직접 위험한 `gh`·`theora`·Git 하위 명령의 사전 거부와 대안 안내, 무출력 시간 종료, 구현 명령 전용 환경 축소, 자기 Task의 Git 상태 검증.
 - **하지 않기로 한 것**: sandbox, 스크립트·별칭 내부 호출 추적, 원격 쓰기 차단 보장, 공유 ref 변화의 행위자 추정과 자동 원복. 정상 스크립트의 named remote SSH·로컬 bare push를 놓칠 수 있음을 설계가 수용했다. 보호는 사고 예방이지 악의적 우회 방어가 아니다 ([[project-overview]]의 신뢰 경계).
-- **그대로 둔 것**: 설계 대화의 PC 명령 승인(비서), 착륙 확인의 별도 명령 허용 목록 `run_allow`([[mcp-and-landing-check]]), 토큰·역할 전체 실행 시간 한도, attempt 상한.
+- **그대로 둔 것**: 설계 대화의 PC 명령 승인(비서), 착륙 확인의 별도 명령 허용 목록 `run_allow`([[mcp-and-landing-check]]), attempt 상한. 역할 전체의 토큰·누적 실행 시간 한도는 없다 ([[roles-and-agent-loop]]).
 
 ## run 도구 경로
 

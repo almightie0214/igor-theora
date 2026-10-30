@@ -13,13 +13,13 @@ description: 홈 ~/.theora 디렉터리와 프로젝트 .theora 디렉터리의 
 | 홈 `~/.theora/` (`config.HomeDir()`) | 일반 설정 `config/theora.json`, 자격 `config/<provider>-auth*.json`, `typesafe-auth.json`, `mcp.json`, 실행 중 즉시 적용하는 `accounts.json`·`credits.json`·`judge.json`, 기기 알림 구독과 VAPID 키 `config/push.json`, 등록 프로젝트 `projects.json`, UI 주소 `ui-changes.addr`, 언어 `language.json`, 상태 `data/`(parent.state, run.state, accounts.state, 알림 journal·발신 위치 `push.json`, 홈 `core.sqlite3`), 계약 사본 `contracts/<digest>/`, 로그 `runtime/` |
 | 프로젝트 `<project>/.theora/` | `config/theora.json`(**`project` 블록만**), `data/core.sqlite3`, `worktrees/`, `salvage/`, `outputs/`, `lessons/`, `retro/`, `compare/`, 선택 계약 `AGENTS.md`·`roles/` |
 
-프로젝트 `.theora/`는 로컬 운영 자료라 commit하지 않는다. 환경변수로 동작을 바꾸지 않으며 예외는 `THEORA_REBUILD_SKIP`과 `THEORA_BUDGET_FILE`뿐이다 ([[engine-process]], [[gate-and-quality-rules]]).
+프로젝트 `.theora/`는 로컬 운영 자료라 commit하지 않는다. 환경변수로 동작을 바꾸지 않으며 예외는 `THEORA_REBUILD_SKIP`이다 ([[engine-process]], [[gate-and-quality-rules]]).
 
 ## 로드와 병합
 
 `config.Load(projectFile)`은 프로젝트 파일의 `project`와 홈 `config/theora.json`의 `project` 밖 키를 합쳐 기본값(`config.Default`)을 채우고 검증한다. 모르는 키는 버리되 경로마다 WARN `config unknown key`를 남긴다. 필드를 없애는 변경이 운영 파일의 수동 정리를 요구하지 않게 하기 위해서다. `project.path`는 설정에 쓰지 않으며 프로젝트 경로의 정본은 설정 파일의 위치다. 홈 설정이 없으면 기본값으로 읽고 첫 저장이 파일을 만든다. 존재하는 파일의 빈 값·잘못된 JSON·읽기 오류는 기본값으로 숨기지 않고 설정 오류다.
 
-기본값(`core/config/config.go`의 `Default`): `limits.max_parallel_tasks` 2, `max_attempts` 3, `max_fix_rounds` 2, `compaction_percent` 50, `max_total_tokens` 1,000,000, `max_run_duration` 2h, `no_progress_window` 4, provider backoff 1m~30m, `shared_paths` `["docs/"]`, `tools.run_idle_timeout` 30m(구현 명령의 무출력 한도, 옛 `tools.run_allow`·`run_timeout`은 모르는 키라 경고 후 버려진다, [[implementer-commands]]), 회고 매일 09:00, 대화 캐시 유지 10분. **`roles`는 기본값이 비어 있다.** `first-run-setup` Goal 이후 역할 기본이 codex로 채워지지 않으므로 `README.md`의 "기본 역할은 모두 codex"는 낡은 서술이다 ([[first-run-and-hosting]]).
+기본값(`core/config/config.go`의 `Default`): `limits.max_parallel_tasks` 2, `max_attempts` 3, `max_fix_rounds` 2, `compaction_percent` 50, `no_progress_window` 4, provider backoff 1m~30m, `shared_paths` `["docs/"]`, `tools.run_idle_timeout` 30m(구현 명령의 무출력 한도, 옛 `tools.run_allow`·`run_timeout`은 모르는 키라 경고 후 버려진다, [[implementer-commands]]), 회고 매일 09:00, 대화 캐시 유지 10분. **`roles`는 기본값이 비어 있다.** `first-run-setup` Goal 이후 역할 기본이 codex로 채워지지 않으므로 `README.md`의 "기본 역할은 모두 codex"는 낡은 서술이다 ([[first-run-and-hosting]]).
 
 ## 역할 설정
 

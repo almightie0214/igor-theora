@@ -29,7 +29,7 @@ description: Telegram을 대신하는 기기별 PWA Web Push의 사건 수집·j
 | 책임 | 위치 |
 | --- | --- |
 | 사건 원천 읽기: 대화 완료 답·전달 첫 입력·활성 비서 승인 | `core/store/design_notices.go`의 `Store.DesignNotices`(키 `turn:<id>`·`delivery:<id>`·`approval:<run>:<seq>`)와 `cmd/theora/push_notices.go`의 `pushProjectNotices` |
-| 운영 사건: 반복 재기동 실패·엔진 정지·Jev 90% | `push_notices.go`의 `pushSystemNotices`·`pushJudgeNotice`, 원문 판정은 `console_parent_notice.go`·`console_snapshot.go`의 `consoleRestartNotice`·`consoleStopNotice` |
+| 운영 사건: 반복 재기동 실패·엔진 정지·Jev 90% | `push_notices.go`의 `pushSystemNotices`와 `judge_notice.go`의 `recordJudgeNotices`, 원문 판정은 `console_parent_notice.go`·`console_snapshot.go`의 `consoleRestartNotice`·`consoleStopNotice` |
 | 감시 루프 | `cmd/theora/notice_watch.go`의 `consoleControl.watchNotices` / `watchNoticeTicks`, `noticeWatch`, `noticeBaseline` |
 | 상태 파일과 구독 | `push_state.go`(`pushStore`, `pushConfig`, `pushData`), `push_devices.go`(`subscribe`·`unsubscribe`·`notices`·`test`·`sent`·`expire`) |
 | 발신 | `push_send.go`(`sendPending`, `sendDevice`), `push_wire.go`(`sendPush`, `pushConnections`), `push_keys.go`(VAPID ES256) |
@@ -41,7 +41,7 @@ description: Telegram을 대신하는 기기별 PWA Web Push의 사건 수집·j
 - journal 행은 `seq,key,project,title,body,url,target`이다 (`pushNotice`). `target`이 비면 모든 기기, 값이 있으면 그 기기 id 하나가 대상이며 조회(`pushStore.notices`)와 발신(`sendPending`)이 같은 판정 `pushForDevice`를 쓴다. 테스트 알림만 target을 가진다 (`pushStore.test`).
 - 중복 방지는 번호의 최대값이 아니라 `(project, key)` 집합(`pushData.Keys`)이다. 턴이 먼저 만들어져도 늦게 끝날 수 있어 번호 워터마크로는 놓치기 때문이다 (`pushProjectNotices` 주석). `recordNotices`가 새 키와 journal 항목을 한 번의 `saveData`로 게시하므로 키만 남고 알림이 빠지지 않는다.
 - **baseline.** 처음 보는 출처는 `watch-baseline` 표식을 함께 기록하며 그때 존재하던 완료 답·전달 입력은 key만 저장하고 journal 항목을 만들지 않는다. 오래된 사건을 소급 발송하지 않으려는 것이다. 예외로 `approval:` 키(현재 활성 승인)는 baseline에서도 알린다 (`recordNotices`).
-- 운영 사건은 홈에서만 만든다. 반복 재기동 실패는 시작 시각의 `restart-failing:<시각>` 하나이고(횟수 갱신은 새 사건이 아니다), 정상화 `restart_steady`는 받은편지함에만 보인다. Jev는 양수 월 상한의 90%에 도달하면 `judge-90:<UTC 월>`을 한 번 기록한다. 로컬·채팅 방식과 상한 0은 제외하고 시작·등록 프로젝트는 경로로 중복 제거해 합산한다 (`pushJudgeNotice`).
+- 운영 사건은 홈에서만 만든다. 반복 재기동 실패는 시작 시각의 `restart-failing:<시각>` 하나이고(횟수 갱신은 새 사건이 아니다), 정상화 `restart_steady`는 받은편지함에만 보인다. Jev는 홈 원장의 `jev-warning:<UTC 월>` 사건을 journal로 인계한다. 예전 `judge-90:<UTC 월>`은 `linkJudgeNotices`가 새 키의 별칭으로 연결해 기존 행·기기 위치를 보존한다 (`cmd/theora/judge_notice.go`, [[judge-service]]).
 - 플랫폼 문구(테스트 알림, Jev 알림, 운영 사건)는 만드는 순간 `lang.Current()`로 번역해 저장하고 이후 번역·재작성하지 않는다. 사람·agent가 쓴 대화 원문도 그대로다. HTTP 오류는 `consolePushJSON`이 응답 시점의 PC 언어로 번역하며 상태 코드는 그대로다. 번역 id는 `core/lang/<code>/notice.json`에 있다.
 
 ## 전달 첫 입력의 출처 (`chat_marks`의 `delivery`)

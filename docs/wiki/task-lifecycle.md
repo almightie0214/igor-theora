@@ -8,10 +8,10 @@ description: Goal과 Task의 상태 전이, attempt 안의 prepare부터 merge�
 
 ## 상태와 전이
 
-Task 상태는 `pending`(선행 미완료), `ready`, `running`, `done`(`merged_commit` 있음), `blocked`(`blocked_reason` 있음), `paused`다. 직접 바꾸지 않고 `graph.Next`가 사건(`DependenciesDone`, `AttemptStarted`, `AttemptMerged`, `Retry`, `BudgetGrant`, `Close`, `UserStopped`, `ExecutionStarted` 등)을 받아 결과 상태·attempt·reason·merged commit을 함께 돌려준다. store에는 별도 전이 계산이 없다. Goal 상태는 저장하지 않고 Task에서 계산한다(`model.go`의 `GoalStatus`).
+Task 상태는 `pending`(선행 미완료), `ready`, `running`, `done`(`merged_commit` 있음), `blocked`(`blocked_reason` 있음), `paused`다. 직접 바꾸지 않고 `graph.Next`가 사건(`DependenciesDone`, `AttemptStarted`, `AttemptMerged`, `Retry`, `Close`, `UserStopped`, `ExecutionStarted` 등)을 받아 결과 상태·attempt·reason·merged commit을 함께 돌려준다. store에는 별도 전이 계산이 없다. Goal 상태는 저장하지 않고 Task에서 계산한다(`model.go`의 `GoalStatus`).
 
 - 최초 `AttemptStarted`만 attempt를 0에서 1로 만든다. 소모 실패는 상한 미만이면 번호를 올리고, 상한에 닿으면 `blocked`다.
-- `Retry`는 attempt를 0으로 돌리고 `BudgetGrant`·reset은 유지한다. `BudgetGrant`는 `budget_exhausted: `·`line_budget: ` 막힘에만 허용된다. 공개 `Answer` 전이는 없으며 질문 답은 공통 입력으로 접수한다 ([[task-question-chat]]). `AnswerWaitExpired`는 답 기한이 지난 실행을 `paused`로 전이한다.
+- `Retry`는 attempt를 0으로 돌린다. 새 예산 승인 전이는 없으며 과거 예산 막힘은 이력으로 남고 수동 restart가 가능하다. 공개 `Answer` 전이는 없으며 질문 답은 공통 입력으로 접수한다 ([[task-question-chat]]). `AnswerWaitExpired`는 답 기한이 지난 실행을 `paused`로 전이한다.
 - 실행 선택(`start`/`stop`/`restart`)은 lifecycle과 별개다. `start`·`stop`은 선택만 저장하고 상태를 바꾸지 않는다. Task 범위 `restart`만 같은 transaction에서 closed가 아닌 blocked를 `Retry`로 풀고 선택을 저장한다 (`core/store/execution.go`의 `executionSelection` 검증과 `executionSelectionTx`의 restart 분기, [[console-board-and-detail]]). 실행 의도는 저장된 선택 하나이고 엔진은 `readExecution`만 읽는다 ([[exec-control-selection]]).
 
 ## attempt 단계
@@ -29,9 +29,9 @@ Task 상태는 `pending`(선행 미완료), `ready`, `running`, `done`(`merged_c
 
 ## 실패 분류
 
-실패 종류(`core/graph/model.go`): `no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `conflict_unresolved`, `merged_gate_failed`, `merge_raced`, `budget_exhausted`, `line_budget`, `compaction_failed`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `interrupted`, `internal_error`.
+실패 종류(`core/graph/model.go`): `no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `conflict_unresolved`, `merged_gate_failed`, `merge_raced`, `context_overflow`, `compaction_failed`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `interrupted`, `internal_error`.
 
-- attempt를 **소모하지 않는** 것: `interrupted`, provider 장애, `conflict_unresolved`, implement 토큰·시간 한도 대기. 사람 답 기한 만료는 `answer_wait` 사유의 일시정지로 다룬다. 과거 `needs_input`은 저장 이력에서 읽을 수 있지만 현행 실패 종류가 아니다 ([[task-question-chat]]).
+- 실제 context 초과 `context_overflow`는 소모 실패다. `budget_exhausted`·`line_budget` 상수는 과거 기록을 위해 남지만 새 `AttemptFailed`에서 거부한다. attempt를 **소모하지 않는** 것은 `interrupted`, provider 장애, `conflict_unresolved`다. 사람 답 기한 만료는 `answer_wait` 사유의 일시정지로 다룬다. 과거 `needs_input`은 저장 이력에서 읽을 수 있지만 현행 실패 종류가 아니다 ([[task-question-chat]]).
 - `provider_unavailable`은 새 run admission을 `provider_backoff` 동안 멈추고, `provider_rejected`는 로그인 수정 확인 전까지 멈춘다. 둘 다 메모리 상태이며 엔진 재시작 때 초기화된다 ([[providers-and-accounts]]).
 - 소모 실패는 worktree·브랜치를 지우지 않고 patch를 `.theora/salvage/`에 남긴다. 다음 prepare가 이어받기를 판정한다. 단 `task_git_changed`로 표시된 이상 tree는 이어받기·salvage·자동 삭제 대상이 아니고 현장을 그대로 둔다 ([[task-git-state]]).
 
@@ -66,7 +66,7 @@ Goal 우선순위나 더 높은 순위 후보의 등장은 실행 중인 Task를
 - 대기 전에 시작한 attempt는 지금 규칙대로 capture→gate→review를 이어 가다 merge에서 `held`가 되거나 fix round implement로 간다. 단계 사이에 새 held 지점을 만들지 않았다 (설계의 "하지 않는 것").
 - 의존 쪽 규칙: `switch_on_merge` 선행의 후속은 실행 중 바이너리가 그 병합을 포함하기 전에는 `dependencyReady`에서 ready가 아니다 (`switchDependencies`, [[engine-process]]).
 
-남아 있는 중단은 다른 이유의 것이다. 사용자 정지는 선택 해제 → 취소 → 합류·정리 → paused를 거치고(`core/engine/task_stop.go`), 시작하면 같은 attempt를 잇는다(`execution.go`의 `startPaused`). provider 오류, gate·검토 실패, 예산·attempt 한도, 엔진 종료와 안전한 바이너리 교체도 그대로다. `openStage`(`attempt.go`)의 implement 진입 `Wake`는 교체 안전 판정을 위해 남았고 `stageMu`도 사용자 정지·교체와 함께 쓴다. 사람 답 대기 해제 뒤 우선권은 이 Goal의 범위 밖이다. 이 위키는 새 테스트(`TestTaskAdmission` 등)를 실행하지 않았다.
+남아 있는 중단은 다른 이유의 것이다. 사용자 정지는 선택 해제 → 취소 → 합류·정리 → paused를 거치고(`core/engine/task_stop.go`), 시작하면 같은 attempt를 잇는다(`execution.go`의 `startPaused`). provider 오류, gate·검토 실패, attempt 한도, 엔진 종료와 안전한 바이너리 교체도 그대로다. `openStage`(`attempt.go`)의 implement 진입 `Wake`는 교체 안전 판정을 위해 남았고 `stageMu`도 사용자 정지·교체와 함께 쓴다. 사람 답 대기 해제 뒤 우선권은 이 Goal의 범위 밖이다. 이 위키는 새 테스트(`TestTaskAdmission` 등)를 실행하지 않았다.
 
 ## Goal 사이
 

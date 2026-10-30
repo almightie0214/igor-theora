@@ -25,7 +25,7 @@ main에 들어가는 길은 하나다. Task 병합·설계 발행·위키 게시
 - 게시는 `publishMain`이 부르는 `PushCommit(remote, commit, branch)` 하나다. `git push -- <remote> <commit>:refs/heads/<branch>`이며 force가 없고, 입력 검증은 공통 `commitID`(SHA-1·SHA-256 전체 ID)와 branch 검사를 지난다 (`core/gitops/push.go`). 사용자 branch는 CAS로 쓰지 않는다.
 - 사용자 checkout의 전진(`AdvanceBranch`)은 best-effort ff-only다. checkout된 브랜치가 expectedOld일 때만 하며 실패해도 done을 취소하지 않고 사용자 변경을 지우지 않는다 (`core/engine/main_merge.go`).
 - 비교 결과는 `refs/theora-compare/<goal>/<task>`(`compare_ref.go`)에 보존하며 main에 게시하지 않는다 ([[compare-ab]]).
-- Budget 승인은 병합 commit 위의 `Budget <goal>/<task>` commit과 `Budget-Grant:` 본문으로 남긴다 (`budget_commit.go`, [[gate-and-quality-rules]]).
+- 규모 예산 승인이나 별도의 Budget commit 없이 검증된 후보를 병합한다 (`core/engine/merge.go`, [[gate-and-quality-rules]]).
 
 ## 엔진 참가의 upstream 보장
 
