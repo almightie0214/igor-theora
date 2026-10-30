@@ -31,7 +31,18 @@ description: 지원 provider와 인증 파일, 계정 순서·모델 사슬 선�
 - **모델 목록.** `Client.CatalogModels`는 `CatalogURL`이 비고 `ModelsURL`이 있으면 `ListedModels`(`data[].id`, 창 0)를 읽고, 그렇지 않으면 ChatGPT 카탈로그를 읽는다 (`core/codex/catalog.go`). 그래서 첫 계정이 키 계정이어도 명령 계층의 `provider == "codex"` 분기 하나가 자격 종류에 맞는 목록을 얻고, `Catalog`가 양수 창만 남기므로 키 목록의 창은 비어 역할 창은 저장 능력·코드 표로 정해진다.
 - **키 확인 문구.** 등록 때 `checkProviderKey`가 `Client.CheckAccess`(`/v1/models` GET 한 번)를 보내고 200이면 저장한다. 식별된 거부가 아닌 실패는 `providerKeyRejection(name, …)`이 표의 provider 이름으로 `<Name> 키 확인 실패 (HTTP <n>)`을 만든다(`cmd/theora/console_key_error.go`). 예전에는 provider와 무관하게 `Claude 키 확인 실패`로 나왔다. 401·403은 "키가 거부됐습니다"로, workspace 문구는 Claude 전용이다. 번역 문구는 `core/lang/*/api.json`에 있다.
 - **보안 정본.** 외부 전송 대상 표(`docs/core/design/13-security.md` §13.4)의 Codex 행은 OAuth 목적지(chatgpt.com·auth.openai.com)와 키 계정 목적지(api.openai.com의 `/v1/responses`·`/v1/models`, Bearer API 키)를 구분해 적는다.
-- **하지 않은 것·확인하지 못한 것.** 크레딧 잔액 표시는 이 Goal 밖이며 후속 Goal이 실제 응답을 확인한 뒤 설계한다(후보 경로 `dashboard/billing/credit_grants`는 공식 문서에 없다). `OpenAI-Organization`·`OpenAI-Project` 헤더, 별도 `openai` provider, (계정, 모델) 단위 소진, SSE `response.failed`의 `insufficient_quota` 처리도 하지 않았다. OAuth Codex 본문(`include`·`store:false`·`prompt_cache_key`·`tool_choice`)을 공개 API가 그대로 받는지는 설계 시점에 실행해 보지 않았고, 착륙 뒤 실제 키로 키 계정을 맨 앞에 둔 대화 한 턴 확인은 운영자 몫이다. 이 위키는 그 결과를 확인하지 못했다.
+- **하지 않은 것·확인하지 못한 것.** 크레딧 잔액 표시는 이 Goal 밖이며 후속 Goal이 실제 응답을 확인한 뒤 설계한다(후보 경로 `dashboard/billing/credit_grants`는 공식 문서에 없다). `OpenAI-Organization`·`OpenAI-Project` 헤더, 별도 `openai` provider, (계정, 모델) 단위 소진, SSE `response.failed`의 `insufficient_quota` 처리도 하지 않았다. OpenAI API 키 설계 시점에는 OAuth Codex 본문(`include`·`store:false`·`prompt_cache_key`·`tool_choice`)의 공개 API 수용을 실행해 보지 않았다. 이후 64자 캐시 키의 별도 API probe 범위와 변경된 Theora 호출의 확인 한계는 아래 전송 캐시 식별자 절에 있다.
+
+## Responses 전송 캐시 식별자
+
+Codex API 키 요청의 `prompt_cache_key`는 최대 64자다. 내부 식별자에는 프로젝트 접두가 붙으므로 그대로 보내거나 접두를 제거하는 대신 전송 경계에서 전체 식별자를 고정 길이로 표현한다 (`docs/design/codex-cache-id.md`).
+
+- `cmd/theora/engine_host.go`가 프로젝트 키를 경로의 SHA-256으로 만들고, `core/engine/types.go`의 `projectProvider.Complete`가 요청 `CacheKey`와 `RunID` 앞에 붙인다. `cmd/theora/account_switch.go`의 계정 선택·고정과 로그는 이 내부 값을 사용한다.
+- `core/codex/types.go`의 `Request.cacheID`는 비지 않은 `CacheKey`를, 없으면 `RunID`를 골라 전체 바이트의 SHA-256을 소문자 hex 64자로 만든다. 둘 다 비어도 빈 문자열의 해시를 쓴다. 같은 입력은 같은 전송값을 만들고 프로젝트·대화·역할 차이도 입력에 남는다. 일부를 잘라 구분을 잃지 않기 위한 경계다.
+- `responsesBody`는 이를 `prompt_cache_key`에 넣는다. Codex OAuth는 `core/codex/stream_progress.go`의 `sendAttempt`와 `core/codex/options.go`를 거쳐 같은 값을 `session_id`에도 쓴다. API 키 분기는 그 헤더를 보내지 않는다. 공통 Responses 본문을 쓰는 xAI·Coral에도 해시 표현이 적용되며 Hive의 Chat Completions는 이 본문을 쓰지 않는다. 캐시 유지 refresh도 같은 식별 경계를 쓴다 ([[roles-and-agent-loop#캐시 유지]]).
+- `core/codex/contract_responses_protocol_test.go`의 `CacheIdentity`는 프로젝트 접두가 있는 대화·Task, 후속 요청, 다른 프로젝트·역할, `RunID` 대체, refresh와 OAuth 헤더 일치를 HTTP fixture로 검사하도록 작성됐다. fixture는 64자 초과를 400으로 거부한다. `core/codex/provider_fixture_test.go`는 OAuth와 키 본문의 일치를, `cmd/theora/account_switch_contract_test.go`는 계정 전환 중 전송 헤더를 검사한다. 이 위키 작업에서 테스트를 실행하지는 않았다.
+
+설계에는 수정 전 별도의 실제 API probe에서 64자 합성 키가 수용됐다고 기록되어 있다. 이는 변경된 Theora의 운영 호출이나 캐시 적중을 확인한 증거는 아니다. 전송 키가 바뀐 직후 이전 캐시의 적중이 일시적으로 줄 수 있으며, 계정 정책·내부 식별자·운영 상태는 이 변경의 대상이 아니다.
 
 ## 계정 추가 화면
 
