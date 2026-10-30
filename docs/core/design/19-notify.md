@@ -7,7 +7,7 @@
 활성 Task 입력의 미답 `human_question`은 조율자 넘김과 무관하게 running·paused에서도 사람에게 보인다. 현재 실행에 귀속된 질문 seq 순이며 답 입력이 연결되면 빠진다. attempt 번호는 Retry 뒤 재사용되므로 저장된 retry·prepare 경계로 옛 실행을 제외한다(§5.3·§5.4). 사용자 일시정지·재기동·같은 실행의 round 변경은 질문을 버리지 않는다. 기존 blocked 질문·막힘을 사람에게 보일지는 `engine.TaskHandedOver` 한 곳에서 판정한다. 대상은 `blocked`이면서 `closed: ` 사유가 아닌 Task이며, 현재 막힘의 run에 대한 `MaestroHandedOver` 결과를 사용한다. 소진되지 않은 사람 대상 escalate와 Maestro 한도 도달이 사람의 일이 된다. 저장된 상담 기록은 이력일 뿐 현재 알림이나 사람 넘김으로 세지 않는다. 콘솔 받은편지함은 막힘 넘김 판정을 쓰고, Maestro 알림은 `store.HumanMaestroNotices`에서 읽는다. 이 원천은 사람 대상(to human 또는 생략)이 아닌 escalate의 Action·Text·To만 비우며 Limit·LimitSeq·RunID는 그대로 둔다. Maestro가 처리하는 중인 막힘을 사람의 일처럼 중복해서 내놓거나, 이전 human escalate가 남은 막힘에서 최신 designer escalate 본문을 사람에게 보내지 않기 위해서다.
 
 - 답이 필요한 질문은 advisor 결과의 정본 `human_question` note로 판정한다. 받은편지함은 미답 Task마다 한 행이다. 최신 미답 seq의 표시 턴이 해당 Task 방에 연결됐으면 `답 필요: T-<n>`과 대화 링크만 보이며 질문 전문·답 입력을 중복하지 않는다. 방이 없거나 그 질문의 표시 연결이 아직 없으면 같은 최신 seq 키로 기존 Task 상세 행을 남겨 질문 본문·해야 할 일·이유·원천 run을 보이고, 해당 seq의 표시 연결이 완결되면 대화 링크로 바뀐다. 답 접수·Task 완료·닫힘 뒤 제거하고, 가장 새 미답 seq를 사건 key로 써 숨김 뒤 새 질문을 다시 보인다. 열기·읽음·숨김은 정본 질문을 해소하지 않는다. 기존 blocked 질문은 `needs_input: ` 사유에서 읽으며 다른 blocked 알림을 함께 숨기지 않는다.
-- Maestro가 `answer`·`retry`로 스스로 푼 막힘은 사람의 일이 아니므로 받은편지함에 넣지 않는다. 결정 내용은 Task 상세의 Maestro run에서 보고 이의는 UI의 지시(`tell`)로 한다.
+- 조율자가 `retry`·`grant_budget`으로 푼 막힘은 사람의 일이 아니므로 받은편지함에 넣지 않는다. 저장된 `answer` 결과는 Task 상세의 조율자 run에서 이력으로 읽으며 현행 답 접수 동작은 아니다. 현재 질문의 답은 Task 대화 또는 `tell`로 공통 입력에 저장하며 접수 자체로 lifecycle이나 실행 선택을 바꾸지 않는다. 조율자의 결정 내용은 Task 상세의 조율자 run에서 보고 이의는 UI의 지시(`tell`)로 한다.
 - 🧭 넘김 통지는 사람 대상 `escalate`·한도 도달이다. 콘솔은 현재 넘김 판정이 참일 때만 표시하며, 닫힌 Goal의 Task 알림은 제외한다.
 - 등록 준비 설계는 Task 넘김과 별개로 사람이 등록을 선택할 일이다. `DesignReady`가 판정한 현재 PASS 판본만 콘솔에 보인다.
 

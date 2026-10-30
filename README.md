@@ -93,7 +93,7 @@ Windows에서 네이티브로 돈다. Linux/macOS에서는 아래 바이너리 �
 
 ## 멈춤·질문·재시작
 
-Task가 질문으로 멈추면 콘솔 받은편지함 또는 `task answer <goal>/<task> "답"`. attempt를 다 쓴 `blocked`는 `task retry <goal>/<task>`. 설계·Task 추가는 `goal update <goal.json>` (엔진이 덧붙인 goal-review는 저장된 그대로 둔다).
+Task에 답이 필요한 질문이 있으면 콘솔 받은편지함에서 연결된 Task 대화로 이동해 답하거나, Task 상세의 작성란 또는 `task tell <goal>/<task> "답"`으로 보낸다. 질문·답은 비종료 입력이며 답 접수만으로 사용자 정지나 실행 선택 해제를 풀지 않는다. attempt를 다 쓴 `blocked`는 `task retry <goal>/<task>`. 설계·Task 추가는 `goal update <goal.json>` (엔진이 덧붙인 goal-review는 저장된 그대로 둔다).
 
 바이너리를 다시 빌드하면 부모를 재시작한다. 설정 중 `roles`·`limits`·`tools`(`run_allow`·`run_timeout`)·`retro`는 다음 run부터 재시작 없이 적용된다 ([§11.6](docs/core/design/11-config.md#116-저장과-적용-시점)).
 
