@@ -26,6 +26,7 @@ func TestDesignDrafts(t *testing.T) {
 	t.Run("RegisteredRevision", checkDesignDraftRegisteredRevision)
 	t.Run("CrossChatUpdate", checkDesignDraftCrossChatUpdate)
 	t.Run("DependencyLists", checkDesignDraftDependencyLists)
+	t.Run("RelatedGoals", checkRelatedDrafts)
 }
 
 func checkDesignDraftDependencyLists(t *testing.T) {

@@ -13,13 +13,14 @@ import (
 )
 
 type goalCard struct {
-	ID       string     `json:"id"`
-	Title    string     `json:"title"`
-	Summary  string     `json:"summary"`
-	DefectOf string     `json:"defect_of,omitempty"`
-	Spec     string     `json:"spec"`
-	Design   string     `json:"design"`
-	Tasks    []goalTask `json:"tasks"`
+	ID           string     `json:"id"`
+	Title        string     `json:"title"`
+	Summary      string     `json:"summary"`
+	DefectOf     string     `json:"defect_of,omitempty"`
+	RelatedGoals []string   `json:"related_goals"`
+	Spec         string     `json:"spec"`
+	Design       string     `json:"design"`
+	Tasks        []goalTask `json:"tasks"`
 }
 
 type goalTask struct {
@@ -60,7 +61,7 @@ func goalShowCommand(ctx context.Context, project, text string, out io.Writer) (
 	if err != nil {
 		return 1, err
 	}
-	card := goalCard{goal.ID, goal.Title, goal.Summary, goal.DefectOf, goal.Spec, goal.Design, goalCardTasks(tasks, edges)}
+	card := goalCard{goal.ID, goal.Title, goal.Summary, goal.DefectOf, goal.RelatedGoals, goal.Spec, goal.Design, goalCardTasks(tasks, edges)}
 	encoder := json.NewEncoder(out)
 	encoder.SetIndent("", "  ")
 	err = encoder.Encode(card)

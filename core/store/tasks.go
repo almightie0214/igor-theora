@@ -38,10 +38,14 @@ func addGoalTx(ctx context.Context, tx *sql.Tx, goal graph.Goal, tasks []graph.T
 	if err := checkGoalDefectOf(ctx, tx, goal.DefectOf); err != nil {
 		return err
 	}
+	related, err := checkGoalRelated(ctx, tx, goal)
+	if err != nil {
+		return err
+	}
 	tasks, edges = graph.WithGoalReview(tasks, edges, lang.Text(lang.Current(), "Goal 최종 검토"))
 	now := timestamp(time.Now())
-	if _, err := tx.ExecContext(ctx, `INSERT INTO goals(id,title,spec,summary,defect_of,design,issue,seq,created_at,stopped) SELECT ?,?,?,?,?,?,?,COALESCE(MAX(seq),0)+1,?,
-		CASE WHEN ? THEN 1 ELSE 0 END FROM goals`, goal.ID, goal.Title, goal.Spec, goal.Summary, goal.DefectOf, goal.Design, goal.Issue, now, strings.HasPrefix(goal.ID, "theora-compare-")); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO goals(id,title,spec,summary,defect_of,design,issue,related_goals,seq,created_at,stopped) SELECT ?,?,?,?,?,?,?,?,COALESCE(MAX(seq),0)+1,?,
+		CASE WHEN ? THEN 1 ELSE 0 END FROM goals`, goal.ID, goal.Title, goal.Spec, goal.Summary, goal.DefectOf, goal.Design, goal.Issue, related, now, strings.HasPrefix(goal.ID, "theora-compare-")); err != nil {
 		return fmt.Errorf("insert goal: %w", err)
 	}
 	if err := checkGoalDependencies(ctx, tx, tasks, edges); err != nil {
@@ -182,7 +186,7 @@ func encodeTaskChecks(task graph.Task) (string, error) {
 	return string(data), nil
 }
 
-const goalColumns = "id,title,spec,summary,defect_of,seq,design,issue,design_published,stopped,priority"
+const goalColumns = "id,title,spec,summary,defect_of,seq,design,issue,design_published,stopped,priority,related_goals"
 const taskBaseColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,brief,allowed,compare,reverts,checks,switch_on_merge"
 const taskColumns = taskBaseColumns + ",CASE WHEN status='paused' THEN COALESCE(NULLIF(pause_reason,''),'user_stop') ELSE '' END"
 

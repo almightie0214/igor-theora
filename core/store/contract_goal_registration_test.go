@@ -19,6 +19,7 @@ func TestGoalRegistration(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"GraphSurvivesReopen", checkGraphSurvivesReopen},
+		{"RelatedGoals", checkRelatedRegistration},
 		{"SwitchOnMerge", checkSwitchOnMergeRegistration},
 		{"FreshReservedGoals", checkFreshReservedGoals},
 		{"AddGoalIsAtomic", checkAddGoalIsAtomic},
@@ -338,7 +339,7 @@ func checkGraphSurvivesReopen(t *testing.T) {
 		t.Fatalf("edges: %+v %v", edges, err)
 	}
 	goals, err := s.Goals(ctx)
-	if err != nil || !reflect.DeepEqual(goals, []graph.Goal{{ID: "g", Title: "goal", Spec: "spec", Seq: 4}}) {
+	if err != nil || !reflect.DeepEqual(goals, []graph.Goal{{ID: "g", Title: "goal", Spec: "spec", Seq: 4, RelatedGoals: []string{}}}) {
 		t.Fatalf("goals: %+v %v", goals, err)
 	}
 }

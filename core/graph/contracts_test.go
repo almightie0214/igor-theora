@@ -21,6 +21,7 @@ func TestGoalSpec(t *testing.T) {
 		{"GoalSpecAllowedCoversTouches", checkGoalSpecAllowedCoversTouches},
 		{"ParseGoalSpecCrossGoalDeps", checkParseGoalSpecCrossGoalDeps},
 		{"SwitchOnMerge", checkTaskSwitchOnMerge},
+		{"RelatedGoals", checkGoalRelatedGoals},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -904,7 +905,7 @@ func checkParseGoalSpecRejectsEachRule(t *testing.T) {
 			if se.Rule != tc.rule || se.Path != tc.path {
 				t.Fatalf("got %+v; want %s at %s", se, tc.rule, tc.path)
 			}
-			if g != (Goal{}) || tasks != nil || edges != nil {
+			if !reflect.DeepEqual(g, Goal{}) || tasks != nil || edges != nil {
 				t.Fatal("error returned partial graph")
 			}
 		})

@@ -30,13 +30,15 @@ func noticeDataFixture(t *testing.T, path, state string) ([][2]int64, string) {
 	}
 	s := noticePreparedOpen(t, path)
 	designError(t, ensureDisplayColumns(s.db), nil)
+	_, err := s.db.Exec(`ALTER TABLE goals ADD COLUMN related_goals TEXT NOT NULL DEFAULT '[]'`)
+	designError(t, err, nil)
 	designError(t, ensurePauseReason(s.db), nil)
 	designError(t, ensureModelUsage(s.db), nil)
 	ctx, at := context.Background(), designAt()
 	for _, key := range []string{"newchat:1:2", "forward:src:1:2:dst", "handover:g/t:1", "handover-chat:71", "handover-told:71", "delivery:71:72"} {
 		designError(t, s.SaveChatMark(ctx, key, graph.TaskRef{GoalID: "g", ID: "t"}, at), nil)
 	}
-	_, err := s.db.Exec(`INSERT INTO goals(id,title,spec,seq,created_at) VALUES('g','kept goal','spec',20,'2026-01-01T00:00:00Z');
+	_, err = s.db.Exec(`INSERT INTO goals(id,title,spec,seq,created_at) VALUES('g','kept goal','spec',20,'2026-01-01T00:00:00Z');
  INSERT INTO tasks(goal_id,id,title,spec,status,seq,created_at,updated_at) VALUES('g','t','task','spec','ready',21,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
  UPDATE goals SET seq=11 WHERE id='theora-briefer'; UPDATE tasks SET seq=12 WHERE goal_id='theora-briefer';
  INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,started_at,input_tokens,output_tokens) VALUES(91,'theora-briefer','briefer',0,1,'brief','succeeded','2026-01-01T00:00:00Z',123,45);

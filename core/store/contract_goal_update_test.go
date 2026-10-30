@@ -19,6 +19,7 @@ func TestGoalUpdate(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"GoalUpdateChangesSpecs", checkGoalUpdateChangesSpecs},
+		{"RelatedGoals", checkRelatedUpdate},
 		{"GoalUpdateAddsPrerequisiteToOpenTask", checkGoalUpdateAddsPrerequisiteToOpenTask},
 		{"GoalUpdateDropsPrerequisite", checkGoalUpdateDropsPrerequisite},
 		{"GoalUpdateDropFailures", checkGoalUpdateDropFailures},
