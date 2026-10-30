@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-func caseBudgetGrantContinuesAttempt(t *testing.T) {
+func caseStoredGrantRestart(t *testing.T) {
 	t.Parallel()
 	t.Run("implement", checkImplementGrant)
 	for _, entry := range []string{"ready", "paused"} {
@@ -61,7 +61,7 @@ func itemsText(items []codex.Item) string {
 	return b.String()
 }
 
-func caseBudgetGrantAfterRetry(t *testing.T) {
+func caseStoredGrantAfterRetry(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	_, a := seedRestartAttempt(t, f)
@@ -110,18 +110,24 @@ func checkRetriedBudgetRestart(t *testing.T, f *fixture, a *attemptState, spec a
 func stopBudget(t *testing.T, f *fixture, a *attemptState) int64 {
 	id := a.runID
 	a.stage = "implement"
-	result := f.e.fail(f.ctx, a, &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit"})
-	if result.err != nil {
-		t.Fatal(result.err)
+	if err := f.db.FinishRun(f.ctx, id, "failed", graph.BudgetExhausted, `{"budget":"limit"}`, a.usage, f.clock.Now()); err != nil {
+		t.Fatal(err)
 	}
-	f.transition("t1", result.event)
+	a.runID = 0
+	taskInputSQL(t, f, "UPDATE tasks SET status='blocked',blocked_reason='budget_exhausted: stored limit' WHERE goal_id='g1' AND id='t1'")
 	return id
 }
 
-func grantBudget(t *testing.T, f *fixture, reason string) *attemptState {
-	if err := f.db.GrantBudget(f.ctx, ref(f.task("t1")), reason, "human"); err != nil {
+func seedStoredGrant(t *testing.T, f *fixture, reason string) {
+	runs := runsAt(f.runs("t1"), "implement")
+	if err := f.e.writeNote(f.ctx, runs[len(runs)-1].ID, map[string]any{"budget_grant": map[string]string{"by": "human", "reason": reason}}); err != nil {
 		t.Fatal(err)
 	}
+	taskInputSQL(t, f, "UPDATE tasks SET status='ready',blocked_reason='' WHERE goal_id='g1' AND id='t1'")
+}
+
+func grantBudget(t *testing.T, f *fixture, reason string) *attemptState {
+	seedStoredGrant(t, f, reason)
 	next, err := f.e.answeredImplement(f.ctx, f.task("t1"))
 	if err != nil || next == nil {
 		t.Fatalf("continuation: %+v %v %s", next, err, f.log.String())
@@ -135,12 +141,12 @@ func checkAnsweredGrant(t *testing.T, entry string) {
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
 	}
+	f.e.deps.Limits.MaxAttempts = 1
 	first := f.provider.count("t1/implementer")
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		checkAnsweredInputRequest(t, f, req)
 		if n > first {
-			// Seed a historical limit failure; current output usage no longer ends a run.
-			return codex.Response{}, &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit"}
+			return codex.Response{}, codex.ErrContextOverflow
 		}
 		return response(codex.Item{Kind: "message", Role: "assistant", Text: "saved answer conversation"}), nil
 	})
@@ -158,6 +164,7 @@ func checkAnsweredGrant(t *testing.T, entry string) {
 	if f.task("t1").Status != graph.Blocked {
 		t.Fatal(f.task("t1"))
 	}
+	taskInputSQL(t, f, "UPDATE runs SET failure='budget_exhausted',result=json_set(result,'$.budget','limit') WHERE id=(SELECT MAX(id) FROM runs WHERE goal_id='g1' AND task_id='t1' AND stage='implement'); UPDATE tasks SET blocked_reason='budget_exhausted: stored limit' WHERE goal_id='g1' AND id='t1'")
 	const reason = "finish concrete follow-up"
 	next := grantBudget(t, f, reason)
 	if entry == "paused" {

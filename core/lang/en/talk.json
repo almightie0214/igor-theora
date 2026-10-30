@@ -1,4 +1,6 @@
 {
+  "이번 답이 모델의 컨텍스트 한도를 넘어 끊겼습니다. 저장된 초안은 남아 있습니다.": "This answer was interrupted after exceeding the model's context limit. Saved drafts remain available.",
+  "검토가 모델의 컨텍스트 한도를 넘어 끊겼습니다. 다시 등록을 요청하면 검토를 새로 합니다.": "The review was interrupted after exceeding the model's context limit. Request registration again to start a new review.",
   "답 미접수": "No answer accepted",
   "Task 질문": "Task question",
   "Task가 완료되거나 닫힌 뒤 삭제할 수 있습니다.": "You can delete this conversation after the Task is completed or closed.",

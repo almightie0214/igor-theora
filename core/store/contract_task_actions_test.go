@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -16,7 +19,9 @@ func TestTaskActions(t *testing.T) {
 		{"StoreWritesRecordBy", checkStoreWritesRecordBy},
 		{"StoreActionsRejectInvalidArguments", checkStoreActionsRejectInvalidArguments},
 		{"StoreActionsRollBackNoteFailure", checkStoreActionsRollBackNoteFailure},
-		{"GrantBudgetAtomic", checkGrantBudgetAtomic},
+		{"HistoricalBlockedRestart", checkHistoricalBlockedRestart},
+		{"ContextFailurePolicy", checkContextFailurePolicy},
+		{"ContextFailureChoice", checkContextFailureChoice},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -126,55 +131,130 @@ func checkStoreActionsRollBackNoteFailure(t *testing.T) {
 	}
 }
 
-func checkGrantBudgetAtomic(t *testing.T) {
-	s := newStore(t)
-	ref := seedUpdateGoal(t, s)
-	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.BudgetExhausted, LimitReached: true, Reason: "tokens=5/5 duration=1m/1h", MaxAttempts: 3})
-	ctx := context.Background()
-	before := goalUpdateSnapshot(t, s)
-	if err := s.GrantBudget(ctx, ref, "continue", "human"); err == nil || before != goalUpdateSnapshot(t, s) {
-		t.Fatal("grant without run changed state")
+func checkHistoricalBlockedRestart(t *testing.T) {
+	for _, reason := range []string{"budget_exhausted: tokens=5/5", "line_budget: core_lines=8"} {
+		t.Run(reason, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "history.sqlite3")
+			s, ref := newSplitStore(t, path, false)
+			if _, err := s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason=?,execution_selected=0 WHERE goal_id=? AND id=?`, reason, ref.GoalID, ref.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			s, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			ctx := context.Background()
+			before, err := s.Task(ctx, ref)
+			if err != nil || before.BlockedReason != reason || before.Status != graph.Blocked {
+				t.Fatal("history changed on open", before, err)
+			}
+			control, err := s.ExecutionControl(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "task", Action: "restart", Target: ref.GoalID + "/" + ref.ID, ExpectedGeneration: control.Generation}); err != nil {
+				t.Fatal(err)
+			}
+			after, err := s.Task(ctx, ref)
+			if err != nil || after.Status != graph.ReadyStatus || after.Attempt != 0 || after.BlockedReason != "" {
+				t.Fatal("historical restart", after, err)
+			}
+			execution, err := s.TaskExecution(ctx, ref)
+			if err != nil || !execution.Selected {
+				t.Fatal(execution, err)
+			}
+		})
 	}
-	implement := actionRun(t, s, ref, "implement", graph.BudgetExhausted)
-	maestro := actionRun(t, s, ref, "maestro", "")
-	before = goalUpdateSnapshot(t, s)
-	for _, trigger := range []string{`CREATE TRIGGER reject_grant BEFORE UPDATE ON tasks BEGIN SELECT RAISE(ABORT,'refused'); END`, `CREATE TRIGGER reject_grant BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'refused'); END`} {
-		if _, err := s.db.Exec(trigger); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.GrantBudget(ctx, ref, "continue", "human"); err == nil || before != goalUpdateSnapshot(t, s) {
-			t.Fatal("grant not atomic")
-		}
-		if _, err := s.db.Exec("DROP TRIGGER reject_grant"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, by := range []string{"human", "maestro"} {
-		if err := s.GrantBudget(ctx, ref, "concrete progress", by); err != nil {
-			t.Fatal(err)
-		}
-		task, err := s.Task(ctx, ref)
-		if err != nil || task.Status != graph.ReadyStatus || task.Attempt != 1 {
-			t.Fatalf("task: %+v %v", task, err)
-		}
-		moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-		moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.BudgetExhausted, LimitReached: true, MaxAttempts: 3})
-	}
-	events, _ := s.Events(ctx, maestro)
-	if len(events) != 0 {
-		t.Fatal("grant on Maestro")
-	}
-	checkActionNote(t, s, implement, "budget_grant", map[string]any{"by": "maestro", "reason": "concrete progress"}, 2)
-	checkInvalidBudgetGrant(t, s, ref)
 }
 
-func checkInvalidBudgetGrant(t *testing.T, s *Store, ref graph.TaskRef) {
-	ctx := context.Background()
-	before := goalUpdateSnapshot(t, s)
-	for _, input := range []struct{ reason, by string }{{"", "human"}, {"progress", "robot"}} {
-		if err := s.GrantBudget(ctx, ref, input.reason, input.by); err == nil || before != goalUpdateSnapshot(t, s) {
-			t.Fatalf("invalid grant accepted: %+v", input)
-		}
+func checkContextFailurePolicy(t *testing.T) {
+	for _, limit := range []int{1, 3} {
+		t.Run(fmt.Sprint(limit), func(t *testing.T) {
+			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "policy.sqlite3"), false)
+			ctx := context.Background()
+			newAttemptSource(t, s, ref, Run{Stage: "implement"}, "failed", graph.ContextOverflow, "{}")
+			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.ContextOverflow, MaxAttempts: limit})
+			task, err := s.Task(ctx, ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if limit == 1 {
+				if task.Status != graph.Blocked || task.Attempt != 1 || task.BlockedReason != "context_overflow" {
+					t.Fatal(task)
+				}
+				if err := s.Retry(ctx, ref, "human"); err != nil {
+					t.Fatal(err)
+				}
+				task, err = s.Task(ctx, ref)
+				if err != nil || task.Status != graph.ReadyStatus || task.Attempt != 0 {
+					t.Fatal(task, err)
+				}
+			} else if task.Status != graph.ReadyStatus || task.Attempt != 2 || task.BlockedReason != "" {
+				t.Fatal(task)
+			}
+			inputCount(t, s.db, `SELECT attempt_choices_active FROM run_control WHERE id=1`, 0)
+		})
 	}
+}
+
+func checkContextFailureChoice(t *testing.T) {
+	for _, active := range []bool{false, true} {
+		t.Run(fmt.Sprint(active), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "choice.sqlite3")
+			s, ref := newSplitStore(t, path, false)
+			if active {
+				if _, err := s.db.Exec(`UPDATE run_control SET attempt_choices_active=1`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			source := newAttemptSource(t, s, ref, Run{Stage: "implement"}, "failed", graph.ContextOverflow, "{}")
+			checkContextChoiceStored(t, s, ref, source, path)
+		})
+	}
+}
+
+func checkContextChoiceStored(t *testing.T, s *Store, ref graph.TaskRef, source int64, path string) {
+	ctx := context.Background()
+	event, err := s.RecordAttemptAdvice(ctx, ref, source, designAt())
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := s.StartAdvisor(ctx, source, event.Seq, "failure", event.Payload, designAt())
+	if err != nil || child.ParentRun != source {
+		t.Fatal(child, err)
+	}
+	data, _ := json.Marshal(advisorValue{RequestID: event.Seq, Verdict: "continue", CallID: "context-submit", Reason: "reduce context", Instruction: "keep original result"})
+	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), Usage{}, designAt()); err != nil {
+		t.Fatal(err)
+	}
+	items, err := s.Decisions(ctx, ref)
+	if err != nil || len(items) != 1 {
+		t.Fatal(items, err)
+	}
+	execution, err := s.TaskExecution(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := ModelTurn{SourceRun: source, DecisionSeq: items[0].Seq, Attempt: 2, Generation: execution.Generation,
+		Chain: json.RawMessage(`[{"Provider":"p","Model":"m"}]`), BasisIndex: 0, SelectedIndex: 0, Cycle: true}
+	before, err := s.Task(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ApplyAttemptContinue(ctx, ref, source, items[0].Seq, plan, designAt()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	checkAttemptContinueStored(t, s, ref, before, plan)
 }

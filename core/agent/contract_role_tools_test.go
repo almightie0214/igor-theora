@@ -670,8 +670,6 @@ func (a *recordedActions) record(name, value string) error {
 
 func (a *recordedActions) Retry(reason string) error { return a.record("retry", reason) }
 
-func (a *recordedActions) GrantBudget(reason string) error { return a.record("grant_budget", reason) }
-
 func (a *recordedActions) CloseGoal(reason string) error { return a.record("close_goal", reason) }
 
 func (a *recordedActions) AddGoal(data []byte) error { return a.record("add_goal", string(data)) }

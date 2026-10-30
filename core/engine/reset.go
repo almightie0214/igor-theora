@@ -466,8 +466,7 @@ func (e *Engine) salvage(ctx context.Context, a *attemptState) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(e.deps.ProjectPath, ".theora", "salvage", filepath.Base(a.worktree)+".patch")
-	n, err := e.deps.Git.Salvage(ctx, a.worktree, a.base, path)
-	a.salvageBytes = n
+	_, err := e.deps.Git.Salvage(ctx, a.worktree, a.base, path)
 	return path, err
 }
 

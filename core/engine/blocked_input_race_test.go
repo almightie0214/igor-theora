@@ -75,9 +75,6 @@ func checkBlockedRetryCap(t *testing.T) {
 	if err := a.Retry(""); err == nil {
 		t.Fatal("third retry accepted")
 	}
-	if err := a.GrantBudget("not a budget blockage"); err == nil {
-		t.Fatal("tell granted budget for another cause")
-	}
 	if f.task("t1").Status != graph.Blocked {
 		t.Fatal("refused action changed task")
 	}

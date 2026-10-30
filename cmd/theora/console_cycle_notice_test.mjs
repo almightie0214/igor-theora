@@ -9,9 +9,8 @@ await move('/tasks?project=A');await push();if($('inbox').hidden)$('bell').click
 assert.equal($('inbox-count').textContent,'2');
 assert.ok($('inbox').textContent.includes('모델 첫 순환'));
 assert.ok($('inbox').textContent.includes(text));
-// Beta is budget-blocked: this informational event must not inherit the Task's budget action.
+// A historical budget block does not change the informational notice.
 assert.equal(rows[1].blocked_reason,'budget_exhausted: fixture');
-assert.equal(document.querySelector('#inbox [data-action="grant"]'),null);
 assert.equal(document.querySelector('#inbox [data-action="answer"]'),null);
 assert.equal(document.querySelector('#inbox [data-action="tell"]'),null);
 assert.equal(document.querySelector('#inbox input'),null);

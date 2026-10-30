@@ -47,7 +47,6 @@ type attemptState struct {
 	usage                                     store.Usage
 	validated                                 []mergeValidated
 	continuedFrom                             int64
-	salvageBytes                              int
 	packetContext                             string
 	fromReview                                bool
 	mergedGateDue                             bool
@@ -365,7 +364,6 @@ func (a *attemptState) stageContinuationID() int64 {
 }
 
 func stageResult(a *attemptState, patch string, cause error) ([]byte, error) {
-	budget := budgetCause(cause)
 	data, err := json.Marshal(a.result)
 	if err != nil {
 		return nil, fmt.Errorf("encode stage result: %w", err)
@@ -380,8 +378,8 @@ func stageResult(a *attemptState, patch string, cause error) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if patch != "" || budget != "" {
-		data, err = mergeResultFields(data, patch, budget, a.salvageBytes)
+	if patch != "" {
+		data, err = mergeResultFields(data, patch)
 	}
 	if err == nil {
 		data, err = attemptAbortResult(data, a.afterAbort)
@@ -442,7 +440,7 @@ func withBoolField(data []byte, key string) ([]byte, error) {
 	return json.Marshal(value)
 }
 
-func mergeResultFields(data []byte, patch, budget string, n int) ([]byte, error) {
+func mergeResultFields(data []byte, patch string) ([]byte, error) {
 	var value map[string]json.RawMessage
 	if err := json.Unmarshal(data, &value); err != nil {
 		return nil, err
@@ -450,31 +448,8 @@ func mergeResultFields(data []byte, patch, budget string, n int) ([]byte, error)
 	if value == nil {
 		value = make(map[string]json.RawMessage)
 	}
-	var err error
-	if patch != "" {
-		value["salvage_patch"], err = json.Marshal(patch)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if budget == "limit" {
-		value["salvage_bytes"], _ = json.Marshal(n)
-	}
-	if budget != "" {
-		value["budget"], err = json.Marshal(budget)
-		if err != nil {
-			return nil, err
-		}
-	}
+	value["salvage_patch"], _ = json.Marshal(patch)
 	return json.Marshal(value)
-}
-
-func budgetCause(cause error) string {
-	var run *agent.RunError
-	if errors.As(cause, &run) {
-		return run.Budget
-	}
-	return ""
 }
 
 func failure(err error) graph.Failure {
@@ -502,13 +477,13 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 	defer cancel()
 	kind := failure(cause)
 	failedRun := a.runID
-	event := e.failureEvent(a, cause)
+	event := graph.Event{Kind: graph.AttemptFailed, Failure: kind, MaxAttempts: e.settings().Limits.MaxAttempts}
 	if _, err := graph.Next(a.task, event); err != nil {
 		return outcome{err: err}
 	}
 	patch := ""
 	var err error
-	if !a.gitChanged && !event.LimitReached && kind != graph.LineBudgetExceeded && kind != graph.Interrupted && kind != graph.ProviderUnavailable && kind != graph.ProviderRejected {
+	if !a.gitChanged && kind != graph.Interrupted && kind != graph.ProviderUnavailable && kind != graph.ProviderRejected {
 		if abortErr := e.abortConflict(ctx, a); abortErr != nil {
 			return outcome{err: abortErr}
 		}

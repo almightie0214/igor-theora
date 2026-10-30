@@ -323,6 +323,8 @@ func (e *Engine) finishDesignReview(ctx context.Context, turn store.DesignTurn, 
 			text = mismatch.Error()
 		} else if failure(err) == graph.BudgetExhausted {
 			text = lang.Text(code, "검토가 한도를 넘어 끊겼습니다. 다시 등록을 요청하면 검토를 새로 합니다.")
+		} else if failure(err) == graph.ContextOverflow {
+			text = lang.Text(code, "검토가 모델의 컨텍스트 한도를 넘어 끊겼습니다. 다시 등록을 요청하면 검토를 새로 합니다.")
 		}
 		return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, text, meta)
 	}

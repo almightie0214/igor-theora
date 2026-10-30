@@ -211,8 +211,6 @@ func blockedAction(ctx context.Context, tx *sql.Tx, task graph.Task, action, rea
 			return fmt.Errorf("maestro retry limit reached: this Task has already been retried twice")
 		}
 		return retryTask(ctx, tx, task, "maestro", reason)
-	case "grant_budget":
-		return grantBudget(ctx, tx, task, reason, "maestro")
 	case "close_goal":
 		_, err := closeGoal(ctx, tx, task.GoalID, reason, "maestro")
 		return err

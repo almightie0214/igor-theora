@@ -299,7 +299,7 @@ func requestFailure(parent, ctx context.Context, err error) error {
 	if errors.As(err, &runErr) {
 		return err
 	}
-	failure, budget := "internal_error", ""
+	failure := "internal_error"
 	if errors.Is(err, codex.ErrProviderUnavailable) {
 		failure = "provider_unavailable"
 	}
@@ -308,9 +308,9 @@ func requestFailure(parent, ctx context.Context, err error) error {
 		failure = "provider_rejected"
 	}
 	if errors.Is(err, codex.ErrContextOverflow) {
-		failure, budget = "budget_exhausted", "context"
+		failure = "context_overflow"
 	}
-	return &RunError{Failure: failure, Budget: budget, Cause: err}
+	return &RunError{Failure: failure, Cause: err}
 }
 
 func (l *loop) responseStatus(resp codex.Response) (bool, error) {
@@ -327,11 +327,10 @@ func (l *loop) responseStatus(resp codex.Response) (bool, error) {
 		return true, nil
 	case "failed":
 		failure := "provider_rejected"
-		budget := ""
 		if resp.ErrorCode == "context_length_exceeded" {
-			failure, budget = "budget_exhausted", "context"
+			failure = "context_overflow"
 		}
-		return false, &RunError{Failure: failure, Budget: budget, Cause: errors.New(resp.Error)}
+		return false, &RunError{Failure: failure, Cause: errors.New(resp.Error)}
 	default:
 		return false, &RunError{Failure: "provider_rejected", Cause: errors.New("unknown response status")}
 	}
@@ -368,7 +367,7 @@ func (l *loop) finishTools() string {
 	names := map[string]string{
 		"implementer": "`submit`", "reviewer": "`submit_review`", "cause": "`submit_cause`", "curator": "`submit_digest`",
 		"retro": "`submit_cards`", "checker": "`submit_check`", "librarian": "`submit_wiki`", "designer": "`reply`", "advisor": "`submit_advice`",
-		"maestro": "`retry`·`grant_budget`·`close_goal`·`reply`·`escalate` 중 하나"}
+		"maestro": "`retry`·`close_goal`·`reply`·`escalate` 중 하나"}
 	if name := names[l.spec.Role]; name != "" {
 		return name
 	}

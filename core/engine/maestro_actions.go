@@ -32,13 +32,6 @@ func (a maestroActions) apply(action func() error) error {
 	return nil
 }
 
-func (a maestroActions) GrantBudget(reason string) error {
-	if a.inputID != 0 {
-		return a.blockedAction("grant_budget", reason, nil)
-	}
-	return a.apply(func() error { return a.engine.deps.Store.GrantBudget(a.ctx, a.task, reason, "maestro") })
-}
-
 func (a maestroActions) Retry(reason string) error {
 	if a.inputID != 0 {
 		return a.blockedAction("retry", reason, nil)

@@ -234,8 +234,6 @@ async function checkProjectInbox() {
  const buttons=()=>document.querySelectorAll('#inbox [data-action="inbox-dismiss"]');
  const visible=()=>buttons().map(b=>b.dataset.source+'/'+b.dataset.key);
  const bAction=action=>document.querySelector(`#inbox [data-action="${action}"][data-source="B"]`);
- assert.equal(document.querySelector('#inbox [data-action="grant"][data-source="A"]'),null);
- assert.ok(bAction('grant'),'foreign task lookup must use its own blocked state');
  document.querySelector('#inbox [data-task="g/t"][data-source="B"]').click();await flush();
  assert.equal(run('state.source'),'B');assert.match($('detail-heading').textContent,/Beta Task/);
  bAction('design-open').click();await flush();

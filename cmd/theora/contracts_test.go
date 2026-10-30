@@ -850,7 +850,7 @@ func TestTaskCommands(t *testing.T) {
 	testHome(t)
 	t.Run("TaskCommandsUseTransactionsWithoutFileLock", caseTaskCommandsUseTransactionsWithoutFileLock)
 	t.Run("TellCLIAndUI", caseTellCLIAndUI)
-	t.Run("TaskGrantCommand", caseTaskGrantCommand)
+	t.Run("HistoricalBudgetRestart", caseHistoricalBudgetRestart)
 }
 
 func TestUILifecycle(t *testing.T) {

@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
@@ -83,11 +82,12 @@ func storedBlockedFixture(t *testing.T) (*fixture, int64) {
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
 	}
+	f.e.deps.Limits.MaxAttempts = 1
 	first := f.provider.count("t1/implementer")
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		checkAnsweredInputRequest(t, f, req)
 		if n > first {
-			return codex.Response{}, &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit"}
+			return codex.Response{}, codex.ErrContextOverflow
 		}
 		return response(toolCall("list_dir", map[string]string{"path": "."})), nil
 	})
@@ -104,7 +104,7 @@ func storedBlockedFixture(t *testing.T) (*fixture, int64) {
 	}
 	runs := runsAt(f.runs("t1"), "implement")
 	blocking := runs[len(runs)-1]
-	if f.task("t1").Status != graph.Blocked || blocking.Failure != graph.BudgetExhausted || len(runs) != 2 {
+	if f.task("t1").Status != graph.Blocked || blocking.Failure != graph.ContextOverflow || len(runs) != 2 {
 		t.Fatal("과거 저장 질문과 현재 한도 막힘이 구별되지 않음", runs, f.task("t1"))
 	}
 	if questions, err := f.db.HumanQuestions(f.ctx, ref(f.task("t1"))); err != nil || len(questions) != 0 {

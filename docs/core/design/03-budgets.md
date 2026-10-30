@@ -99,11 +99,8 @@ Task spec의 변경 허용 경로는 계획한 변경의 목록이다. 구현 �
 
 5. **정본.** 규칙 안의 사례를 설계 파일에 따로 쌓지 않는다. 규칙 밖 승인만 해당 Goal 설계에 적고 등록본 `goal update`의 `design`에도 반영한다. 엔진 발행과 Goal review 시작 뒤 design 변경 금지는 §4를 따른다. Goal·Task 안의 필요한 경로 확장은 `record_decision`의 경로와 이유로 기록하고 독립 검토에서 판정한다. 사전 경로 승인이나 allowed·touches 자동 확대를 요구하지 않으며 Goal 설계 파일의 경로 목록은 등록 때의 계획으로 둔다 (§12.4).
 
-### 3.6 저장된 implement 한도 실패의 승인
+### 3.6 실패와 저장된 예산 기록
 
-저장된 implement 토큰·시간 한도(`Budget: "limit"`)의 `budget_exhausted: ` blocked는 Maestro가 진척으로 판단한다 (§7·§12). `grant_budget`은 해당 실패 run에 by·reason을 기록하고 같은 attempt를 ready로 바꾼다. 재진입은 같은 attempt·round의 worktree·대화와 승인 이유를 이어 가며, 허용량을 증액하거나 승인 횟수로 배증하지 않는다. 누적 토큰·시간 한도 설정과 이월·차감 산술은 없으며 실제 사용량은 관측 기록으로 보존한다. 활성 run의 수명은 §7.6을 따른다.
+실행·코드 규모 예산의 승인 동작은 두지 않는다. 실제 context 초과는 `context_overflow`로 기록하며 graph의 공통 소모 분류와 실패 source·판단·적용 계약을 따른다 (§4). 토큰·누적시간 사용량과 코드 크기는 승인이나 종료 권한이 아닌 관측이다.
 
-- **승인.** run마다 멈춘 지점이 다르고 salvage가 자라며 gate·리뷰 단계가 앞으로 갔고 남은 일이 구체적이면 승인한다. 필수 `reason`에 근거와 다음 run의 집중 대상을 쓴다.
-- **거부.** 같은 파일 수정·되돌림, 같은 실패·tool 호출 반복, salvage 정체이면 승인하지 않는다. 다른 접근이 있으면 `retry`의 `reason`에 다음 attempt가 바꿀 접근을 쓴다. Task가 너무 크면 남은 요구·테스트·실제 deps를 담아 분할하고, 설계 문제면 선택과 근거를 적어 `escalate`한다. 분할 조작은 §12를 따른다.
-- **판단 구간.** 승인 횟수 제한은 없다. 매번 앞선 grant 이후의 진척만 보고 첫 승인에는 현재 attempt 시작 이후를 본다. 앞선 승인 근거를 반복해 정체를 가리지 않는다. 엔진의 자동 Maestro run 상한은 별개다.
-- **범위.** 다른 역할의 저장된 한도 실패·실제 context 초과(`Budget: "context"`)는 이 승인 대상이 아니다. 저장된 코드 규모 승인 기록과도 구분하며, 그 기록은 게시 tree를 바꾸지 않는다(§3.1).
+저장된 `budget_exhausted`·`line_budget` 실패와 grant 사건은 이력으로 읽는다. 이미 승인되어 ready인 작업의 같은 attempt·round·worktree·대화·승인 이유는 재진입에서 유지한다. 아직 blocked인 작업은 자동으로 풀지 않고 기존 Task 범위 `restart`로 막힘 해제와 실행 선택을 함께 저장한다. 이 동작은 기존 `Retry`처럼 attempt를 0으로 돌리며, `Close`와 공개 retry의 현재 의미도 유지한다 (§4.10·§10.4). 구조 하드 상한·gate·독립 검토는 예산과 무관하다.

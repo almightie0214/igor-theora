@@ -20,7 +20,7 @@ type MaestroResult struct {
 	Decision    *DesignChoice `json:"decision,omitempty"`
 }
 
-const maestroToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there is no run or writing tool. add_goal and update_goal continue the run. End with grant_budget, retry, close_goal, reply or escalate. A rejected action returns a tool error and does not end the run."
+const maestroToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there is no run or writing tool. add_goal and update_goal continue the run. End with retry, close_goal, reply or escalate. A rejected action returns a tool error and does not end the run."
 
 func (l *loop) maestroValues(call codex.Item, key string) (string, string, error) {
 	if call.Name != "escalate" {
@@ -53,7 +53,6 @@ func (l *loop) maestroValues(call codex.Item, key string) (string, string, error
 func maestroSchemas() []codex.ToolSpec {
 	return []codex.ToolSpec{
 		toolSchema("retry", "Retry this Task with optional direction and end the run; the engine enforces the two-retry cap.", "", map[string]any{"reason": field("string")}),
-		toolSchema("grant_budget", "Approve the recorded code-size overage of a line_budget blocked gate, or grant one more base token/time budget to a budget_exhausted blocked implement attempt, and end the run.", "reason", map[string]any{"reason": field("string")}),
 		toolSchema("close_goal", "Close this Goal with a reason and end the run.", "reason", map[string]any{"reason": field("string")}),
 		toolSchema("reply", "Reply to the human without changing state and end the run.", "text", map[string]any{"text": field("string")}),
 		toolSchema("escalate", "Explain what the human must decide or do and end the run.", "reason", map[string]any{"reason": field("string"), "to": map[string]any{"type": "string", "enum": []string{"human"}}}),
@@ -157,7 +156,7 @@ func maestroArgument(name string) (string, bool) {
 	switch name {
 	case "reply":
 		return "text", true
-	case "close_goal", "escalate", "grant_budget", "retry":
+	case "close_goal", "escalate", "retry":
 		return "reason", true
 	case "add_goal", "update_goal":
 		return "goal", true
@@ -213,8 +212,6 @@ func (l *loop) maestroAction(name, value string) error {
 	switch name {
 	case "retry":
 		return l.spec.Actions.Retry(value)
-	case "grant_budget":
-		return l.spec.Actions.GrantBudget(value)
 	case "close_goal":
 		return l.spec.Actions.CloseGoal(value)
 	case "add_goal":

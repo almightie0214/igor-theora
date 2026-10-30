@@ -664,39 +664,51 @@ func checkUsageBetweenChunks(t *testing.T) {
 }
 
 func checkSplitChunkFailure(t *testing.T) {
-	s := splitSpec(t)
-	normal, chunks := 0, 0
-	var events []EventRecord
-	cause := errors.New("provider down")
-	s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
-		if CheckpointRequest(req) {
-			if req.NeedsWindow > 65000 {
-				return refuseWindow(req, 65000)
+	for _, tc := range []struct {
+		name, failure string
+		resp          codex.Response
+		cause         error
+	}{
+		{name: "provider error", failure: "internal_error", cause: errors.New("provider down")},
+		{name: "context error", failure: "context_overflow", cause: codex.ErrContextOverflow},
+		{name: "context response", failure: "context_overflow", resp: codex.Response{Status: "failed", ErrorCode: "context_length_exceeded", Error: "too long"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := splitSpec(t)
+			normal, chunks := 0, 0
+			var events []EventRecord
+			s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
+				if CheckpointRequest(req) {
+					if req.NeedsWindow > 65000 {
+						return refuseWindow(req, 65000)
+					}
+					chunks++
+					if chunks == 1 {
+						return deltaResponse(`{"decisions":["one"]}`), nil
+					}
+					return tc.resp, tc.cause
+				}
+				normal++
+				if normal == 1 {
+					return narrowWindow(200000)
+				}
+				return response(call("submit", `{"summary":"done","tests_run":[]}`)), nil
+			})
+			s.Sink = func(kind string, data json.RawMessage) error {
+				events = append(events, EventRecord{Kind: kind, Payload: string(data)})
+				return nil
 			}
-			chunks++
-			if chunks == 1 {
-				return deltaResponse(`{"decisions":["one"]}`), nil
+			_, err := Run(context.Background(), s)
+			assertFailure(t, err, tc.failure)
+			if tc.cause != nil && !errors.Is(err, tc.cause) || chunks != 2 || normal != 1 {
+				t.Fatalf("error = %v chunks=%d normal=%d", err, chunks, normal)
 			}
-			return codex.Response{}, cause
-		}
-		normal++
-		if normal == 1 {
-			return narrowWindow(200000)
-		}
-		return response(call("submit", `{"summary":"done","tests_run":[]}`)), nil
-	})
-	s.Sink = func(kind string, data json.RawMessage) error {
-		events = append(events, EventRecord{Kind: kind, Payload: string(data)})
-		return nil
+			assertCompactionOrder(t, events, tc.cause == nil)
+		})
 	}
-	_, err := Run(context.Background(), s)
-	if !errors.Is(err, cause) || chunks < 2 {
-		t.Fatalf("error = %v chunks=%d", err, chunks)
-	}
-	assertCompactionOrder(t, events, true)
 }
 
-func assertCompactionOrder(t *testing.T, events []EventRecord, secondRequest bool) {
+func assertCompactionOrder(t *testing.T, events []EventRecord, finalResponse bool) {
 	var kinds []string
 	for _, event := range events {
 		if event.Kind == Note && strings.Contains(event.Payload, `"compaction":`) {
@@ -707,9 +719,9 @@ func assertCompactionOrder(t *testing.T, events []EventRecord, secondRequest boo
 		}
 	}
 	// Refusals emit requests without responses.
-	want := []string{ModelRequest, ModelRequest, ModelRequest, ModelResponse}
-	if secondRequest {
-		want = append(want, ModelRequest)
+	want := []string{ModelRequest, ModelRequest, ModelRequest, ModelResponse, ModelRequest}
+	if finalResponse {
+		want = append(want, ModelResponse)
 	}
 	if strings.Join(kinds, ",") != strings.Join(want, ",") {
 		t.Fatalf("events = %v, want %v", kinds, want)

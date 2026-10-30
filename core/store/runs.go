@@ -133,7 +133,7 @@ func checkRunFinish(status string, failure graph.Failure, usage Usage) error {
 		}
 	case "failed":
 		switch failure {
-		case graph.LineBudgetExceeded, graph.NoSubmit, graph.EmptyCandidate, graph.GateFailed, graph.ReviewRejected, graph.MergeConflict, graph.ConflictUnresolved, graph.MergedGateFailed, graph.MergeRaced, graph.BudgetExhausted, graph.CompactionFailed, graph.NoProgress, graph.ProviderUnavailable, graph.ProviderRejected, graph.ToolDenied, graph.Interrupted, graph.InternalError, "release_failed":
+		case graph.ContextOverflow, graph.LineBudgetExceeded, graph.NoSubmit, graph.EmptyCandidate, graph.GateFailed, graph.ReviewRejected, graph.MergeConflict, graph.ConflictUnresolved, graph.MergedGateFailed, graph.MergeRaced, graph.BudgetExhausted, graph.CompactionFailed, graph.NoProgress, graph.ProviderUnavailable, graph.ProviderRejected, graph.ToolDenied, graph.Interrupted, graph.InternalError, "release_failed":
 		default:
 			return fmt.Errorf("unknown run failure: %q", failure)
 		}

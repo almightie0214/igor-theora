@@ -74,13 +74,15 @@ func seedLineBlocked(t *testing.T, f *fixture, where string) {
 			t.Fatal(err)
 		}
 	}
-	f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.LineBudgetExceeded, MaxAttempts: 3, Reason: "sqlite_tables 6/5"})
+	taskInputSQL(t, f, "UPDATE tasks SET status='blocked',blocked_reason='line_budget: sqlite_tables 6/5' WHERE goal_id='g1' AND id='t1'")
 }
 
 func approveLines(t *testing.T, f *fixture, id, by string) {
-	if err := f.db.GrantBudget(f.ctx, ref(f.task(id)), "needed by the specification", by); err != nil {
+	runs := f.runs(id)
+	if err := f.e.writeNote(f.ctx, runs[len(runs)-1].ID, map[string]any{"line_grant": map[string]string{"by": by, "reason": "needed by the specification"}}); err != nil {
 		t.Fatal(err)
 	}
+	taskInputSQL(t, f, "UPDATE tasks SET status='ready',blocked_reason='' WHERE goal_id='g1' AND id='"+id+"'")
 }
 
 func newLineFixture(t *testing.T, tasks []graph.Task) (*fixture, *lineGate) {

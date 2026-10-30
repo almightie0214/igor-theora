@@ -16,7 +16,6 @@ import (
 
 type Actions interface {
 	Retry(reason string) error
-	GrantBudget(reason string) error
 	CloseGoal(reason string) error
 	AddGoal(data []byte) error
 	UpdateGoal(data []byte) error
@@ -227,7 +226,6 @@ type Adjacent struct {
 
 type RunError struct {
 	Failure string
-	Budget  string
 	Cause   error
 }
 

@@ -47,7 +47,7 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 		return closeGoalCommand(ctx, s, a, out)
 	case "goal revert":
 		return goalRevertCommand(ctx, s, a, out, openRevertRepository)
-	case "task retry", "task tell", "task grant":
+	case "task retry", "task tell":
 		return taskCommand(ctx, s, a)
 	case "status":
 		err = statusOutputAll(ctx, s, a.values, a.all, out, project)
@@ -181,8 +181,6 @@ func taskCommand(ctx context.Context, s *store.Store, a arguments) (int, error) 
 	}
 	if a.command == "task tell" {
 		err = s.Tell(ctx, ref, a.values[1], "human")
-	} else if a.command == "task grant" {
-		err = s.GrantBudget(ctx, ref, a.values[1], "human")
 	} else {
 		err = s.Retry(ctx, ref, "human")
 	}

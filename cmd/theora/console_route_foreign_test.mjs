@@ -4,10 +4,8 @@ import {run,flush,move,$,document,body,rows,goals,projects,row,push,writes,engin
 await move('/task/g/t?project=B');assert.equal(run('state.selected'),'A/g/t');assert.ok($('task-compose'));assert.match($('detail-heading').textContent,/Alpha Task/);
 await run("detailTab('goal')");await flush();assert.equal(document.querySelector('#detail [data-action="run-until"]'),null);
 $('task-message').value='current message';
-for(const action of ['tell','grant']) {
- await run(`sendAction('${action}',{dataset:{}})`);const write=writes.at(-1);
- assert.equal(write.url.pathname,'/task/'+action);assert.equal(write.url.searchParams.get('project'),'A');assert.equal(new URLSearchParams(write.options.body).get('task'),'g/t');
-}
+await run("sendAction('tell',{dataset:{}})");
+{const write=writes.at(-1);assert.equal(write.url.pathname,'/task/tell');assert.equal(write.url.searchParams.get('project'),'A');assert.equal(new URLSearchParams(write.options.body).get('task'),'g/t');}
 for(const [source,expected] of [['A','A'],['B','B']]) {
  for(const action of ['goal-start','goal-stop']) {
   await run(`sendAction('${action}',{dataset:{goal:'g',source:'${source}'}})`);const write=writes.at(-1);
@@ -47,9 +45,6 @@ assert.equal(tell.hidden,false);assert.equal(tell.textContent,'답변');
 $('task-message').value='the answer';tell.click();await flush();
 {const write=writes.at(-1);assert.equal(write.url.pathname,'/task/tell');assert.equal(write.url.searchParams.get('project'),'B');assert.equal(new URLSearchParams(write.options.body).get('text'),'the answer');}
 rows[1].blocked_reason='budget_exhausted: fixture';await push();
-const grant=$('task-compose').querySelector('[data-action="grant"]');assert.equal(grant.hidden,false,'the budget-blocked foreign detail hid its approval action');
-$('task-message').value='need budget';grant.click();await flush();
-{const write=writes.at(-1);assert.equal(write.url.pathname,'/task/grant');assert.equal(write.url.searchParams.get('project'),'B');assert.equal(new URLSearchParams(write.options.body).get('reason'),'need budget');}
 $('task-message').value='';
 document.querySelector('#detail [data-action="task-execution"]').click();await flush();
 {const write=writes.at(-1);assert.equal(write.url.pathname,'/execution');assert.equal(write.url.searchParams.get('project'),'B');assert.deepEqual(JSON.parse(write.options.body),{project:'B',scope:'task',action:'restart',target:'g/t',expected_generation:0});}
@@ -57,7 +52,7 @@ await run("detailTab('goal')");await flush();
 $('close-reason').value='done here';
 document.querySelector('#detail [data-action="goal-close"]').click();await flush();
 {const write=writes.at(-1);assert.equal(write.url.pathname,'/goal/close');assert.equal(write.url.searchParams.get('project'),'B');assert.equal(new URLSearchParams(write.options.body).get('reason'),'done here');}
-assert.equal(writes.length,before+5);
+assert.equal(writes.length,before+4);
 $('raw').onclick();await flush();assert.equal($('detail-log').textContent,'raw B');
 await move('/projects');assert.equal(document.querySelectorAll('.project-table a').length,2);assert.equal(document.querySelectorAll('[data-project]').length,2);
 assert.doesNotMatch($('content').textContent,/운영 대상|읽기 전용/);

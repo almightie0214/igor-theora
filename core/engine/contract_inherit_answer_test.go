@@ -128,9 +128,7 @@ func caseAnswerFallbackInheritsTree(t *testing.T) {
 	}
 	appendRestartEvent(t, f, a.runID, agent.ModelRequest, codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: "invalid packet"}}}, f.clock.Now())
 	stopBudget(t, f, a)
-	if err := f.db.GrantBudget(f.ctx, ref(f.task("t1")), "finish the remaining work", "human"); err != nil {
-		t.Fatal(err)
-	}
+	seedStoredGrant(t, f, "finish the remaining work")
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		data, err := os.ReadFile(filepath.Join(a.worktree, "kept.txt"))
 		if err != nil || string(data) != "kept\n" {

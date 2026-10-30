@@ -15,7 +15,7 @@ import (
 
 func TestBlockedInput(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"review retry", "budget grant", "automatic limit", "stored limit"} {
+	for _, mode := range []string{"review retry", "automatic limit", "stored limit"} {
 		t.Run(mode, func(t *testing.T) { checkBlockedInputRun(t, mode) })
 	}
 	for _, boundary := range []string{"before action", "after action", "rollback", "cause changed", "closed", "deselected"} {
@@ -81,10 +81,9 @@ func checkBlockedInputRun(t *testing.T, mode string) {
 	var f *fixture
 	var blocking int64
 	var bodies []string
-	stored := mode == "budget grant" || mode == "stored limit"
+	stored := mode == "stored limit"
 	if stored {
 		f, blocking = storedBlockedFixture(t)
-		bodies = append(bodies, "큐 답 원문")
 	} else {
 		f, blocking = blockedFixture(t, false)
 	}
@@ -114,9 +113,6 @@ func checkBlockedInputRun(t *testing.T, mode string) {
 		if strings.Contains(requestText(req), "ordinary before handover") {
 			t.Error("ordinary tell reached reply judgment")
 		}
-		if stored {
-			return response(toolCall("grant_budget", map[string]any{"reason": "Concrete remaining work"})), nil
-		}
 		if n == first {
 			return response(toolCall("update_goal", map[string]any{"goal": map[string]any{"id": "g1", "update": []any{map[string]any{"id": "t1", "spec": "Apply the recorded direction"}}}})), nil
 		}
@@ -126,9 +122,6 @@ func checkBlockedInputRun(t *testing.T, mode string) {
 		return response(toolCall("retry", map[string]any{"reason": "Different approach"})), nil
 	})
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		if stored {
-			checkAnsweredInputRequest(t, f, req)
-		}
 		var got []string
 		for _, item := range req.Items {
 			if strings.HasPrefix(item.Text, "# Task input ") {
@@ -153,9 +146,6 @@ func checkBlockedInputRun(t *testing.T, mode string) {
 	processed, delivered := blockedInputPositions(t, f)
 	if processed == 0 || delivered == 0 || processed == delivered {
 		t.Fatalf("positions %d %d", processed, delivered)
-	}
-	if stored && f.task("t1").Attempt != 1 {
-		t.Fatal("grant changed attempt")
 	}
 	before := len(runsAt(f.runs("t1"), "maestro"))
 	f.tick()

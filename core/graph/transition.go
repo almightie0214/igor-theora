@@ -19,7 +19,6 @@ const (
 	ReviewPassed           EventKind = "review_passed"
 	Reset                  EventKind = "reset"
 	Retry                  EventKind = "retry"
-	BudgetGrant            EventKind = "budget_grant"
 	Close                  EventKind = "close"
 	UserStopped            EventKind = "user_stopped"
 	ExecutionStarted       EventKind = "execution_started"
@@ -33,7 +32,6 @@ type Event struct {
 	Reason              string
 	MaxAttempts         int
 	AllDependenciesDone bool
-	LimitReached        bool
 	GoalReviewRunning   bool
 }
 
@@ -187,15 +185,11 @@ func eventStates(task Task, kind EventKind) (Status, Status) {
 		return ReadyStatus, Done
 	case AttemptMerged:
 		return Running, Done
-	case Retry, BudgetGrant:
+	case Retry:
 		return Blocked, ReadyStatus
 	default:
 		return "", ""
 	}
-}
-
-func actionBlockReason(reason string) bool {
-	return strings.HasPrefix(reason, "budget_exhausted: ") || strings.HasPrefix(reason, "line_budget: ")
 }
 
 func validateReviewPass(task Task, ev Event) error {
@@ -239,12 +233,11 @@ func validateEvent(task Task, ev Event) error {
 			return &EventError{"compare_split"}
 		}
 	case AttemptFailed:
+		if ev.Failure == BudgetExhausted || ev.Failure == LineBudgetExceeded {
+			return &EventError{"unknown_failure"}
+		}
 		if ev.MaxAttempts < 1 {
 			return &EventError{"invalid_max_attempts"}
-		}
-	case BudgetGrant:
-		if !actionBlockReason(task.BlockedReason) {
-			return fmt.Errorf("%w: %s requires %s blocked", ErrTransitionNotAllowed, ev.Kind, "budget_exhausted: ")
 		}
 	}
 	return nil
@@ -257,7 +250,7 @@ func ConsumesAttempt(failure Failure, limitReached bool) bool {
 		return false
 	}
 	switch failure {
-	case NoSubmit, EmptyCandidate, GateFailed, ReviewRejected, MergeConflict, MergedGateFailed, MergeRaced, BudgetExhausted, CompactionFailed, NoProgress, ToolDenied, InternalError:
+	case NoSubmit, EmptyCandidate, GateFailed, ReviewRejected, MergeConflict, MergedGateFailed, MergeRaced, ContextOverflow, BudgetExhausted, CompactionFailed, NoProgress, ToolDenied, InternalError:
 		return true
 	default:
 		return false
@@ -266,20 +259,12 @@ func ConsumesAttempt(failure Failure, limitReached bool) bool {
 
 func failedAttempt(tr Transition, ev Event) (Transition, error) {
 	tr.Failure = ev.Failure
-	if ConsumesAttempt(ev.Failure, ev.LimitReached) {
+	if ConsumesAttempt(ev.Failure, false) {
 		if tr.Attempt >= ev.MaxAttempts {
 			tr.To, tr.Reason = Blocked, string(ev.Failure)
 		} else {
 			tr.Attempt++
 		}
-		return tr, nil
-	}
-	if ev.Failure == LineBudgetExceeded {
-		tr.To, tr.Reason = Blocked, "line_budget: "+ev.Reason
-		return tr, nil
-	}
-	if ev.Failure == BudgetExhausted && ev.LimitReached {
-		tr.To, tr.Reason = Blocked, "budget_exhausted: "+ev.Reason
 		return tr, nil
 	}
 	switch ev.Failure {

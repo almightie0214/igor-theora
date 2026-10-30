@@ -18,7 +18,7 @@
 | `ready` | 의존이 완료되어 실행을 기다린다. 실행 선택·슬롯 등 admission 조건은 별도로 확인한다. |
 | `running` | 양의 attempt가 진행 중이다. 세부 stage는 run에 있다. |
 | `done` | `merged_commit`이 있다. 보통 Task는 main에 게시된 결과, Goal review pass는 리뷰 완료 시점의 통합 head, 비교 Task는 main에 게시하지 않은 리뷰 통과 candidate다. |
-| `blocked` | `blocked_reason`이 있다. 답·승인·retry처럼 그 원인에 맞는 동작이 필요하다. |
+| `blocked` | `blocked_reason`이 있다. 지시·retry처럼 그 원인에 맞는 동작이 필요하다. |
 | `paused` | 실행의 종료·정리를 확인하고 자료를 유지하며 대기한다. `pause_reason`의 `user_stop`은 사용자 정지, `answer_wait`는 사람 답 대기다. 단순 선택 해제와 다르다. |
 
 다음 표와 달리 상태를 직접 바꾸지 않는다. 의존 완료와 게시 확인 같은 외부 조건은 호출자가 확인한다.
@@ -31,11 +31,11 @@
 | running | done | 비교 Task의 `ReviewPassed`, 리뷰 통과 candidate 기록 |
 | ready | done | `goal-review`의 `ReviewPassed`, 현재 통합 head 기록 |
 | running | ready | 상한 미만의 소모 실패, provider 장애·interrupted·conflict_unresolved, 또는 reset |
-| running | blocked | 소모 실패가 attempt 상한에 도달, 저장된 implement 한도 대기 또는 코드 예산 대기 |
+| running | blocked | 소모 실패가 attempt 상한에 도달 |
 | running | ready | `AttemptContinued`, 유효 실패 source의 확정 continue·모델 계획·적용 note를 함께 저장, 다음 attempt |
 | running | pending | `AttemptSplit`, 양의 attempt 일반 Task의 유효 source 분할 적용, attempt 유지 |
 | blocked | ready·pending | `AttemptAdviceRequested`, 선택된 과거 소진 실패를 같은 attempt의 판단으로 연결, 선행 미완료면 pending |
-| blocked | ready | 의존이 완료된 `Retry`(Task 범위 `restart`의 막힌 대상 포함), 또는 원인이 맞는 `BudgetGrant` |
+| blocked | ready | 의존이 완료된 `Retry`(Task 범위 `restart`의 막힌 대상 포함) |
 | blocked | pending | `Retry`(Task 범위 `restart`의 막힌 대상 포함)인데 done이 아닌 선행이 있음 |
 | pending·ready·blocked·paused | blocked | `Close`, reason `closed: <사유>`, attempt 유지 |
 | running | paused | `UserStopped`, 실제 종료·정리 확인, attempt 유지, 이유 `user_stop` |
@@ -45,13 +45,13 @@
 | paused | running | `ExecutionStarted`, 의존 완료, 기존 양의 attempt로 실제 재시작 |
 | paused | ready | attempt 0 `goal-review` 재시작, 별도 리뷰 경로 유지 |
 
-최초 `AttemptStarted`만 attempt 0을 1로 만든다. 소모 실패는 상한 미만이면 다음 attempt 번호로 올리고, 상한에서는 그 번호로 blocked가 된다. `Retry`는 0으로 돌리고 `BudgetGrant`·reset·`ExecutionStarted`는 유지한다. `BudgetGrant`는 `budget_exhausted: `·`line_budget: ` blocked에만 허용한다. 빈 merge commit·알 수 없는 failure는 거부한다. 질문과 답은 비종료 입력이며 별도의 공개 답 전이는 없다. `Transition`은 상태뿐 아니라 결과 attempt·blocked reason·pause reason·merged commit과 출발 pause reason을 함께 반환하므로 store에 별도 전이 계산을 두지 않는다. paused가 아니면 pause reason은 빈 값이다. 이유가 없는 기존 paused는 user_stop으로 읽으며 답으로 풀지 않는다. store는 writer 잠금 아래 현재 이유로 전이를 재검증하므로 답 판정 뒤 user_stop으로 바뀐 Task에 옛 답 전이를 적용하지 못한다. 답 저장 자체는 dispatch가 아니다. 사람 대기의 질문 사건 id·시작·기한은 구현 또는 실패 source run의 `answer_wait` note에 저장하고, 실행 주체가 합류·정리 뒤 `AnswerWaitExpired`를 적용해 슬롯을 반환한다. 답 입력은 질문 사건 seq에 연결하며 실제 dispatch까지 미전달 상태와 우선권을 유지한다.
+최초 `AttemptStarted`만 attempt 0을 1로 만든다. 소모 실패는 상한 미만이면 다음 attempt 번호로 올리고, 상한에서는 그 번호로 blocked가 된다. `Retry`는 0으로 돌리고 reset·`ExecutionStarted`는 유지한다. 예산 실패·승인 전이는 새로 만들지 않으며 저장된 예산 blocked도 기존 수동 `restart`로 풀 수 있다. 빈 merge commit·알 수 없는 failure는 거부한다. 질문과 답은 비종료 입력이며 별도의 공개 답 전이는 없다. `Transition`은 상태뿐 아니라 결과 attempt·blocked reason·pause reason·merged commit과 출발 pause reason을 함께 반환하므로 store에 별도 전이 계산을 두지 않는다. paused가 아니면 pause reason은 빈 값이다. 이유가 없는 기존 paused는 user_stop으로 읽으며 답으로 풀지 않는다. store는 writer 잠금 아래 현재 이유로 전이를 재검증하므로 답 판정 뒤 user_stop으로 바뀐 Task에 옛 답 전이를 적용하지 못한다. 답 저장 자체는 dispatch가 아니다. 사람 대기의 질문 사건 id·시작·기한은 구현 또는 실패 source run의 `answer_wait` note에 저장하고, 실행 주체가 합류·정리 뒤 `AnswerWaitExpired`를 적용해 슬롯을 반환한다. 답 입력은 질문 사건 seq에 연결하며 실제 dispatch까지 미전달 상태와 우선권을 유지한다.
 
 분할 전이는 engine이 Task 결정 잠금 아래 결정 파일을 완결한 뒤, 유효한 종료 소모 실패 source·확정 선택을 검증하는 전용 store writer에서만 적용한다. 일반 `ApplyTransition`은 source 없는 `AttemptSplit` 결과를 받지 않는다. 비교 Task는 분할하지 않으며 전이는 attempt를 유지하고 이전 reason·commit을 비운다. 일반 전이는 source 없는 `AttemptContinued`도 받지 않으며 continue writer가 모델 계획·첫 순환·적용 note와 전이를 함께 저장한다. 일회 저장 표식 `attempt_choices_active`가 0이면 기존 횟수 정책, 1이면 이 실패 판단 정책을 생산·소비한다. 기본은 0이며 Open·엔진 초기화는 이 표식을 켜지 않는다.
 
 `Retry`·`Close`는 running Task에 적용하지 않는다. `CloseGoal`은 running Task가 있는 Goal을 거부하고, 나머지 done 아닌 Task를 닫으며 done은 그대로 둔다. 사용자 쓰기 뒤에는 엔진을 wake한다. `start`·`stop`은 실행 선택만 바꾸며 lifecycle을 바꾸지 않는다. Task 범위 `restart`만 같은 transaction의 대상 판정에서 closed가 아닌 blocked이면 기존 `Retry` 전이·기록과 실행 선택을 함께 저장한다. 막히지 않은 대상은 선택만 바꾸고 함께 선택하는 선행의 막힘은 풀지 않는다 (§4.10).
 
-활성 Task 입력에서 조율자는 `needs_input`·일반 지시·구현 중 질문이 아닌, closed가 아닌 현재 blocked의 답만 재판단한다. 입력 id와 현재 막힘 run·사유를 묶고 action 직전 같은 writer transaction에서 다시 확인한다. Retry는 새 시도, BudgetGrant는 같은 attempt를 유지하며 tell 자체를 승인으로 해석하지 않는다. 처리한 답은 다음 구현에도 별도로 전달한다. 선택 해제·닫힘·새 막힘은 답으로 되돌리지 않으며, 실행 선택은 켜지 않는다. action 전 중단은 같은 입력으로 다시 판단하고 action 후 종료 저장 전 중단은 저장한 결과로 완료한다. 비활성 준비 상태의 tell 판독은 유지한다.
+활성 Task 입력에서 조율자는 `needs_input`·일반 지시·구현 중 질문이 아닌, closed가 아닌 현재 blocked의 답만 재판단한다. 입력 id와 현재 막힘 run·사유를 묶고 action 직전 같은 writer transaction에서 다시 확인한다. Retry는 새 시도이며 tell 자체로 막힘을 풀지 않는다. 처리한 답은 다음 구현에도 별도로 전달한다. 선택 해제·닫힘·새 막힘은 답으로 되돌리지 않으며, 실행 선택은 켜지 않는다. action 전 중단은 같은 입력으로 다시 판단하고 action 후 종료 저장 전 중단은 저장한 결과로 완료한다. 비활성 준비 상태의 tell 판독은 유지한다.
 
 Goal 상태는 저장하지 않고 Task에서 계산한다: 모두 done이면 `done`, done 아닌 Task가 모두 `closed: ` blocked면 `closed`, 그 밖에 blocked가 하나라도 있으면 `blocked`, 나머지는 `open`이다.
 
@@ -187,20 +187,20 @@ Goal의 마지막 미완료 Task라면 성공 merge 결과 저장 뒤 done 전�
 
 ### 4.4 run 실패와 admission 정지
 
-run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `conflict_unresolved`, `merged_gate_failed`, `merge_raced`, `budget_exhausted`, `line_budget`, `compaction_failed`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `interrupted`, `internal_error`다 (`core/graph/model.go`). `internal_error` result에는 원인 `error`를 2,000자까지 남기고 Task stage 실패를 WARN `stage failed`로 기록한다.
+run failure enum은 `no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `conflict_unresolved`, `merged_gate_failed`, `merge_raced`, `context_overflow`, `compaction_failed`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `interrupted`, `internal_error`다 (`core/graph/model.go`). `internal_error` result에는 원인 `error`를 2,000자까지 남기고 Task stage 실패를 WARN `stage failed`로 기록한다.
 
-- `interrupted`·provider 장애·`conflict_unresolved`는 attempt를 소모하지 않는다. graph의 공통 `ConsumesAttempt`가 소모 분류를 소유하며 구현 한도 대기와 코드 예산 대기는 제외한다. 유효한 continuation의 충돌·병합 tree 실패와 남은 보통 fix round도 Task 전이 없이 같은 attempt를 잇는다. continuation 키의 존재만으로 소모 실패를 숨기지 않으며 원문 결과의 구조·연결 gate를 기존 재진입 검증으로 확인한다.
+- `interrupted`·provider 장애·`conflict_unresolved`는 attempt를 소모하지 않는다. graph의 공통 `ConsumesAttempt`가 소모 분류를 소유하며 저장된 구현 한도 대기와 코드 예산 대기는 제외한다. 유효한 continuation의 충돌·병합 tree 실패와 남은 보통 fix round도 Task 전이 없이 같은 attempt를 잇는다. continuation 키의 존재만으로 소모 실패를 숨기지 않으며 원문 결과의 구조·연결 gate를 기존 재진입 검증으로 확인한다.
 - 실패 판단 생산은 저장된 `attempt_choices_active`로 정한다. 기본 0은 기존 횟수 정책을 유지하고 1은 소모 실패 기록·salvage·종료를 마친 실제 source의 판단부터 끝낸다. 준비 엔진은 0→1을 수행하지 않는다. 최초 실패 연결은 기록 오류를 먼저 보존하고 종료 outcome을 공통 소모 분류로 구별한다. 비소모 interrupted는 실패 부모 검증에 넘기지 않아 구현 중 정지의 paused 수거와 게시 불명확의 같은-attempt 게시 확인을 유지한다. 소모 후보만 현재 Task 실행의 종료한 주 실행 source와 공통 소모 분류·유효 continuation 판정을 함께 확인하고 `failure` 요청을 events에 멱등 기록한다. 주 실행 자격에 stage 허용 목록을 쓰지 않으며 다른 Task/attempt·보조 자식·성공/미종료 source와 게시 불명확 상태는 거부하거나 기존 비소모 경로로 둔다. 기존 attempt job 문맥이 읽기 전용 검토자 자식의 취소·합류를 소유하고 실패 기록용 30초 문맥으로 모델을 기다리지 않는다. continue/split/기존 human 선택은 실제 제출 자식과 call_id의 결정으로 확정하며 Markdown 완결 뒤에만 성공을 반환한다. split 제출은 성공 확정 전에 동일 source·현재 권한과 실제 분할 writer를 rollback transaction으로 검증한다. id·사이클·비교·최종 검토 제한처럼 모델이 보완할 수 있는 거부만 같은 자식의 tool 결과로 돌려 허용된 split/continue를 받으며, SQL·쓰기·rollback·낡은 권한 오류는 정상 거부 안내로 바꾸지 않는다. 실제 적용은 현재성과 제약을 다시 검사한다. 확정 continue는 공통 store writer로 다음 attempt·고정 모델 계획·첫 순환·적용 note를 함께 저장하고 split은 같은 결정 잠금 아래 분할 writer를 쓴다. human은 source run에 같은 질문의 고정 기한을 기록하고 기존 answer_wait로 슬롯을 반환한다. stop/start의 새 세대도 미답 human을 새 판단으로 대체하지 않고 같은 질문·답·기한을 우선 읽는다. 실제 답 원천에 연결한 후속 판단만 열며 답은 다음 구현에도 전달되도록 큐에 남긴다. 일반 결정·질문의 부모 검증은 유지한다. 실패 판단의 최초 진입·권한 재검사·human 대기에서 선택 해제를 먼저 관측한 경우도 기존 Task 입력 정지 신호를 비소모 interrupted로 수거한다. 이후 관리 Tick이 사용자 정지·자식 합류를 확인해 paused/user_stop으로 정리하며 독립 Task를 멈추지 않는다. 판단 job이 정지를 관측하고 종료한 뒤 수거 전에 새 start가 선택을 갱신하면, 공통 수거는 그 정상 interrupted를 일반 실패 전이로 적용하지 않고 같은 source와 종료 job의 명령 세대를 continued에 유지한다. 새 명령 세대의 admission이 현재 source·정의·선택을 다시 읽어 판단을 잇고, 확정 human의 질문·기한은 유지한다. 최초 요청 저장 전 틈도 같은 수거를 쓰며 Reset/Retry 방어와 실제 기록 오류 처리는 완화하지 않는다. 정상 정지와 함께 실제 DB·자식 종료 기록 오류가 있으면 오류 트리의 실제 실패를 유지한다. 선택 조회 뒤 admission·사람 대기 시작·사람 답 후속 writer가 정지를 먼저 관측한 경우에도 같은 정지 신호를 반환한다. 과거 소진 blocked 실패의 QueueAttemptAdvice도 현재성·실제 조회 오류와 선택 해제를 구별한다. 정상 정지만 반환되면 스케줄러는 그 Task의 판단 admission을 보류하고 다른 Task를 계속하며 blocked/attempt/source를 바꾸지 않는다. 결합된 실제 기록/rollback 오류는 보류로 숨기지 않는다. human 결과 저장·게시 오류 뒤 취소가 관측돼도 최초 오류를 context 오류로 대체하지 않는다. 다만 반환 오류가 관측된 순수 취소뿐이고 취소 독립 자식 종료 기록도 성공했으면 합류 오류는 비운다. 실제 저장·게시·종료 기록 오류와 Task 입력 정지 신호는 이 정상 합류 처리로 지우지 않는다.
 - `provider_unavailable`: ready로 돌아가고 새 run admission은 `provider_backoff` 동안 멈춘다. 연속 발생마다 2배, 최대값과 초기값은 §11이며 성공한 completed 응답은 초기화한다. 진행 중인 다른 attempt는 계속한다.
 - `provider_rejected`: 로그인·자격 수정 안내 뒤 auth 파일 변경을 확인할 때까지 새 run admission을 멈춘다. `ErrProviderRejected`와 `context_length_exceeded`가 아닌 failed 응답이 auth pause 대상이다. 과부하·서버 장애·모델 미지원은 unavailable 쪽이며 인증 pause로 바꾸지 않는다. provider별 분류·계정·모델 사슬은 §8을 참고한다.
 - provider 실패 run의 `fail`도 worktree·브랜치·출력을 지우지 않고 salvage를 남긴다. 실패 run은 이력에 남는다. backoff·auth pause는 메모리 상태라 엔진 재시작 시 초기화한다. `canStart`가 풀린 뒤 §4.7로 같은 attempt·round를 잇는다.
-- `budget_exhausted`: 입력·provider 컨텍스트 초과는 attempt 소모 실패이며 auth pause하지 않는다. 기록된 implementer의 토큰·시간 한도 실패(`budget: "limit"`)는 attempt를 소모하지 않고 `budget_exhausted: ` blocked로 처리한다. 활성 run은 누적 토큰·시간 종료를 만들지 않는다. 저장된 실패의 승인 판단은 §3.6, agent 실행 수명은 §7.6을 참고한다. `line_budget`은 §4.8의 별도 대기다.
+- `context_overflow`: 실제 입력·provider 컨텍스트 초과는 attempt 소모 실패이며 auth pause하지 않는다. 단계별 별도 실패 목록 없이 공통 분류와 실패 source 검증을 따른다. 기본 준비 비트 0에서는 현재 MaxAttempts와 공개 retry 정책을 유지하고, 활성 1에서는 같은 source의 실패 판단·확정 선택·적용을 한 번 소비한다. 새 `budget_exhausted`·`line_budget` 실패와 grant는 생산하지 않는다. 저장된 해당 실패·blocked·grant 사건은 이력과 기존 재진입에서 읽으며, blocked는 자동 해제하지 않는다 (§3.6·§4.10).
 - `compaction_failed`: planner·delta·checkpoint 상한·축약 결과 검증 실패는 자동 재시도나 조용한 절삭 없이 실패시킨다. compaction 요청의 provider 오류는 같은 provider 분류를 따른다 (§7).
 질문은 `ask_reviewer`의 비종료 요청과 공통 Task 입력으로 왕복하며, 사람 답만 남은 대기는 `answer_wait`로 자리를 반환한다. 저장된 `needs_input` run·질문·답 원문은 이력으로 읽지만 새 실패로 생산하거나 공개 답 전이로 풀지 않는다.
 
 로컬 main 전진·issue 후처리 실패는 Task 실패가 아니다. 마지막 Task의 durable done 뒤 Goal의 모든 Task가 done이면 issue를 닫는 후처리는 §19를 따른다. hosting이 없거나 issue 0이면 진행을 기다리지 않는다.
 
-구현 위치: `core/engine/provider.go`, `provider_entry.go`, `answer.go`, `line_budget.go`, `attempt.go`, `core/graph/transition.go`. gate 출력 전달은 §6을 참고한다.
+구현 위치: `core/engine/provider.go`, `provider_entry.go`, `answer.go`, `attempt.go`, `core/graph/transition.go`. gate 출력 전달은 §6을 참고한다.
 
 ### 4.5 동시성과 스케줄러
 
@@ -247,7 +247,7 @@ reset과 이후 tick은 완료된 Task의 미소비 개발 보조물 게시 요�
 
 ### 4.7 이어 가기·재진입·worktree 이어받기
 
-현행 질문 답은 공통 Task 입력으로 읽는다. paused/answer_wait의 미소비 연결 답은 선행·선택·슬롯·touches 판정과 paused 재시작을 통과하여 attempt·round·worktree를 잇는다. 본 요청 저장 전 중단에는 입력이 미전달로 남고, 저장 뒤 중단에는 저장한 대화에서 복원하므로 원문 답을 다시 주입하지 않는다. 한도 승인 이유는 새 packet뿐 아니라 이어가는 실제 요청의 안내에도 전달한다. 저장된 질문·답 원문·번호·연결은 이력으로 보존하고 기존 저장 질문의 최소 판독을 사용하지만, 초기화에서 과거 질문을 이관하거나 과거 실행의 새 답 자동 변환·자동 재개를 보장하지 않는다 (§5.3).
+현행 질문 답은 공통 Task 입력으로 읽는다. paused/answer_wait의 미소비 연결 답은 선행·선택·슬롯·touches 판정과 paused 재시작을 통과하여 attempt·round·worktree를 잇는다. 본 요청 저장 전 중단에는 입력이 미전달로 남고, 저장 뒤 중단에는 저장한 대화에서 복원하므로 원문 답을 다시 주입하지 않는다. 저장된 한도 승인 이유는 새 packet뿐 아니라 이어가는 실제 요청의 안내에도 전달한다. 저장된 질문·답 원문·번호·연결은 이력으로 보존하고 기존 저장 질문의 최소 판독을 사용하지만, 초기화에서 과거 질문을 이관하거나 과거 실행의 새 답 자동 변환·자동 재개를 보장하지 않는다 (§5.3).
 
 #### 같은 attempt의 복원
 
@@ -285,7 +285,7 @@ review 대화의 첫 item은 user message이며 `\nDiff: <base>..<candidate>\n`�
 
 run 순서 검사는 `captureWithoutGate`로 `gate: "absent"`가 저장된 capture → review를 round 1부터 허용한다. 표식 없는 gate 생략이나 근거 없는 merge 직행은 거부한다. worktree·소유 표식·브랜치 누락, event 파싱·run 순서 불일치로 복원할 수 없으면 시작 시에는 그 Task만 reset한다. 실행 중 ready 재진입의 provider·한도 승인 경로는 WARN 뒤 같은 attempt의 prepare로 간다. history는 provider 실패 run의 salvage를 전달하되 그 앞 실패 요약·gate 출력·findings를 provider 실패로 덮지 않는다.
 
-시작 밖에서도 같은 복원 함수를 쓴다: provider 실패 뒤 `providerEntry`, 한도 승인 뒤 `answeredImplement`·`budgetLimit`, interrupted merge의 `pendingMerge`, 코드 예산 승인 뒤 `grantedLinesEntry`, paused 재시작이다. `sameAsInterrupted`는 interrupted와 provider 실패를 같은 순서 검사 대상으로 받는다. 이들은 새 attempt를 강제로 만드는 경로가 아니다.
+시작 밖에서도 같은 복원 함수를 쓴다: provider 실패 뒤 `providerEntry`, 이미 저장된 한도 승인의 `answeredImplement`·`budgetLimit`, interrupted merge의 `pendingMerge`, 이미 저장된 코드 예산 승인의 `grantedLinesEntry`, paused 재시작이다. 새 승인 API는 없으며 현재 blocked는 Task 범위 restart로 처음부터 시작한다. `sameAsInterrupted`는 interrupted와 provider 실패를 같은 순서 검사 대상으로 받는다. 이들은 새 attempt를 강제로 만드는 경로가 아니다.
 
 한도 승인 대기의 blocked Task와 선택된 paused/answer_wait도 §4.3-2 Task worker의 범위다. 같은 원본과 비용 누계로 유지하며, 답·한도 승인·line 승인 뒤 새 implement run을 연 직후 합류한다. Task 닫기·사용자 정지는 다음 tick에 합류하고 다시 시작하지 않는다. worker는 `readWorkersActive`에 들지 않아 엔진 교체 대기를 막지 않는다(§15).
 
@@ -345,11 +345,11 @@ gate·review·병합 tree 실패가 여는 보통 round는 `max_fix_rounds`에 �
 
 후보 gate·병합 tree 검사는 규모 상한으로 멈추거나 새 자동 `line_grant`를 생산하지 않는다. 줄 수 관측은 회고 입력으로만 사용한다(§12.8). 구조 하드 상한·실제 gate 실패와 충돌 처리는 그대로 적용한다.
 
-저장된 `line_budget` blocked·grant와 해당 attempt·round는 기존 전이와 재진입으로 읽는다. candidate 대기는 gate부터, merged 대기는 현재 main에서 integration을 다시 만드는 merge부터 잇되, 규모를 다시 강제하지 않는다. 저장된 `line_grant`는 이력으로 유지하며 병합할 tree나 commit을 바꾸지 않는다.
+저장된 `line_budget` blocked·grant와 해당 attempt·round는 이력으로 읽는다. 이미 승인되어 ready인 기록은 같은 attempt의 재진입을 유지한다. 미승인 blocked는 기존 수동 restart로 풀며 자동 승인하지 않는다. candidate 대기는 gate부터, merged 대기는 현재 main에서 integration을 다시 만드는 merge부터 잇되, 규모를 다시 강제하지 않는다. 저장된 `line_grant`는 이력으로 유지하며 병합할 tree나 commit을 바꾸지 않는다.
 
 병합은 검증한 후보 또는 최종 병합 commit을 그대로 게시한다. 후보의 파일 변경은 일반 제출·capture·독립 리뷰 경계를 따르며 예산 파일을 별도로 보호하지 않는다. candidate gate에도 상한 파일을 넘기지 않는다.
 
-구현 위치: `core/engine/round_stages.go`, `merge_continue.go`, `merge_gate.go`, `conflict.go`·`conflict_entry.go`·`conflict_markers.go`, `capture_sync.go`, `line_budget.go`, `core/store/line_budget.go`.
+구현 위치: `core/engine/round_stages.go`, `merge_continue.go`, `merge_gate.go`, `conflict.go`·`conflict_entry.go`·`conflict_markers.go`, `capture_sync.go`, `line_budget.go`.
 
 ### 4.9 Goal 사이 의존과 Goal review
 

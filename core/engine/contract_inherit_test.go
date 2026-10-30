@@ -619,7 +619,7 @@ func conflictPrepareSource(t *testing.T, kind string) (*fixture, *attemptState, 
 		t.Fatal(err)
 	}
 	if kind == "after_abort" {
-		out := f.e.fail(f.ctx, a, &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "context"})
+		out := f.e.fail(f.ctx, a, &agent.RunError{Failure: string(graph.ContextOverflow)})
 		if out.err != nil {
 			t.Fatal(out.err)
 		}

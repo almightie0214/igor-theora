@@ -71,6 +71,7 @@ func TestTaskAttempt(t *testing.T) {
 		{"RoundCache", caseRoundCache},
 		{"CauseCheck", caseCauseCheck},
 		{"CauseParentLimit", caseCauseParentLimit},
+		{"ContextOverflow", caseContextOverflow},
 	})
 }
 
@@ -137,6 +138,8 @@ func TestRestart(t *testing.T) {
 		{"CauseCheck", caseCauseRestart},
 		{"CauseStoredResult", caseCauseStoredResult},
 		{"HumanWaitDeadline", caseHumanWaitRestart},
+		{"StoredGrantRestart", caseStoredGrantRestart},
+		{"StoredGrantAfterRetry", caseStoredGrantAfterRetry},
 	})
 }
 
@@ -179,14 +182,6 @@ func TestGateDefinition(t *testing.T) {
 		{"GateEmptyCommandsStillRejected", caseGateEmptyCommandsStillRejected},
 		{"GateAbsenceReadErrors", caseGateAbsenceReadErrors},
 		{"RepositoryGateDefinition", caseRepositoryGateDefinition},
-	})
-}
-
-func TestBudgetGrant(t *testing.T) {
-	t.Parallel()
-	checkInputs(t, []contractInput{
-		{"BudgetGrantContinuesAttempt", caseBudgetGrantContinuesAttempt},
-		{"BudgetGrantAfterRetry", caseBudgetGrantAfterRetry},
 	})
 }
 
