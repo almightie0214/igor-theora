@@ -66,12 +66,15 @@ func designTaskDeps(task graph.Task, edges []graph.Edge) []string {
 }
 
 func (e *Engine) designLiveGoals(ctx context.Context, out *strings.Builder, drafts []store.DesignDraft, heading string) error {
-	out.WriteString("\n" + heading + " Draft\n")
-	out.WriteString(designDrafts(drafts))
+	var candidates []store.DesignDraft
 	for _, draft := range drafts {
-		if draft.GoalID != "" {
-			continue
+		if draft.Revision != draft.RegisteredRevision {
+			candidates = append(candidates, draft)
 		}
+	}
+	out.WriteString("\n" + heading + " Draft\n")
+	out.WriteString(designDrafts(candidates))
+	for _, draft := range candidates {
 		fmt.Fprintf(out, "\n%s Related goals (%s revision %d)\n", heading, draft.ID, draft.Revision)
 		if err := e.designGoalContext(ctx, out, draft.Body); err != nil {
 			return err

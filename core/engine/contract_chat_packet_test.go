@@ -2,11 +2,9 @@ package engine
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -36,15 +34,9 @@ func checkChatPacket(t *testing.T) {
 	designOK(t, f.db.AppendEvent(f.ctx, run, "tool_result", `{"output":"PRIVATE-TOOL"}`, f.clock.Now()))
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, first.ID, run, "earlier answer", store.DesignTurnMeta{Notice: "PRIVATE-NOTICE"}, f.clock.Now()))
 	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "{}", store.Usage{}, f.clock.Now()))
-	for _, id := range []string{"open", "registered"} {
-		_, err := f.db.PutDesignDraft(f.ctx, chat, id, []byte(`{"id":"`+id+`","title":"`+id+`","spec":"packet draft","design":"BODY-`+id+`"}`), f.clock.Now())
-		designOK(t, err)
-	}
-	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	_, err = f.db.PutDesignDraft(f.ctx, chat, "open", []byte(`{"id":"open","title":"open","spec":"packet draft","design":"BODY-open"}`), f.clock.Now())
 	designOK(t, err)
-	defer db.Close()
-	_, err = db.Exec(`UPDATE design_drafts SET goal_id='published' WHERE chat_id=? AND id='registered'`, chat)
-	designOK(t, err)
+	registerContextDraft(t, f, chat, map[string]any{"id": "registered", "title": "registered", "spec": "packet draft", "design": "BODY-registered"})
 	f.write(".theora/assistant/memory/MEMORY.md", "memory index")
 	f.write("uncommitted.txt", "change")
 	next := queueDesign(t, f, chat, "current user")
@@ -53,7 +45,7 @@ func checkChatPacket(t *testing.T) {
 		requests <- req
 		return response(toolCall("reply", map[string]any{"text": "done"})), nil
 	})
-	f.tick()
+	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
 	req := awaitSignal(t, f.waitCtx, requests)
 	if len(req.Items) != 1 || readDesignTurn(t, f, next).Answer != "done" {

@@ -152,15 +152,10 @@ func (e *Engine) designBase(ctx context.Context) string {
 
 func designDrafts(drafts []store.DesignDraft) string {
 	var out strings.Builder
-	written := 0
 	for _, draft := range drafts {
-		if draft.GoalID != "" {
-			continue
-		}
 		fmt.Fprintf(&out, "## %s revision %d\n%s\n", draft.ID, draft.Revision, draft.Body)
-		written++
 	}
-	if written == 0 {
+	if len(drafts) == 0 {
 		return "아직 없음\n"
 	}
 	return out.String()

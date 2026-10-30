@@ -347,7 +347,7 @@ func checkReviewFailure(t *testing.T, f *fixture, turn store.DesignTurn, mode st
 }
 
 func caseDesignReviewStopsAtPass(t *testing.T) {
-
+	t.Run("registered revision", caseDesignRegisteredContext)
 	f := newDesignFixture(t, nil)
 	seedDesignRelated(t, f, "sample")
 	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1}, "done-src")
@@ -402,6 +402,63 @@ func caseDesignReviewStopsAtPass(t *testing.T) {
 	checkDesignPassOnly(t, f, *next, 2)
 	if f.provider.count("/reviewer") != 2 {
 		t.Fatal("review/revise/review did not finish", f.provider.count("/reviewer"))
+	}
+}
+
+func caseDesignRegisteredContext(t *testing.T) {
+	for _, row := range []struct {
+		name string
+		ids  []string
+		want []string
+	}{
+		{"changed", []string{"closed-src"}, []string{"closed-src"}},
+		{"omitted", nil, []string{"done-src", "closed-src"}},
+		{"cleared", []string{}, nil},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			f := newDesignFixture(t, nil)
+			seedDesignRelated(t, f, "sample")
+			card := draftGoal("draft")
+			card["related_goals"] = []string{"done-src", "closed-src"}
+			registered := registerContextDraft(t, f, 0, card)
+			card = draftGoal("draft")
+			if row.ids != nil {
+				card["related_goals"] = row.ids
+			}
+			turn := requestDraftReview(t, f, registered.ChatID, card)
+			before := designWorkSnapshot(t, f)
+			requests := make(chan codex.Request, 1)
+			f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				requests <- req
+				return designReviewResponse(), nil
+			})
+			designOK(t, f.e.startDesigner(f.ctx))
+			finishDesigner(t, f)
+			checkDesignRelatedSection(t, f, designRelatedSection(awaitSignal(t, f.waitCtx, requests).Items[0].Text, "draft"), row.want...)
+			f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				requests <- req
+				return designAnswer(req, "revision context read"), nil
+			})
+			next, err := f.db.PendingDesignTurn(f.ctx)
+			designOK(t, err)
+			if next == nil || next.Kind != "revise" || next.ChatID != turn.ChatID {
+				t.Fatal("review did not request revision", next)
+			}
+			designOK(t, f.e.startDesigner(f.ctx))
+			finishDesigner(t, f)
+			req := awaitSignal(t, f.waitCtx, requests)
+			text := req.Items[len(req.Items)-1].Text
+			requireText(t, text, "# Review findings", "## draft revision 2\n"+briefJSON(card)+"\n")
+			checkDesignRelatedSection(t, f, designRelatedSection(text, "draft"), row.want...)
+			drafts, err := f.db.DesignDrafts(f.ctx, turn.ChatID)
+			designOK(t, err)
+			if len(drafts) != 1 || drafts[0].GoalID != "draft" || drafts[0].Revision != 2 || drafts[0].RegisteredRevision != 1 || drafts[0].RegisteredRun != readDesignTurn(t, f, registered).RunID {
+				t.Fatal("candidate read changed registration history", drafts)
+			}
+			if readDesignTurn(t, f, *next).Answer != "revision context read" || designWorkSnapshot(t, f) != before {
+				t.Fatal("revision context read changed registered work")
+			}
+		})
 	}
 }
 

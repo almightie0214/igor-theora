@@ -340,7 +340,10 @@ func checkDesignRelatedSection(t *testing.T, f *fixture, section string, ids ...
 func caseDesignRelatedGoals(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	seedDesignRelated(t, f, "sample")
-	first := queueDesign(t, f, 0, "review related responsibilities")
+	card := draftGoal("sample")
+	card["related_goals"] = []string{"done-src", "closed-src"}
+	registered := registerContextDraft(t, f, 0, card)
+	first := queueDesign(t, f, registered.ChatID, "review related responsibilities")
 	other := draftGoal("other-draft")
 	other["related_goals"] = []string{"unrelated"}
 	_, err := f.db.SaveDesignDraft(f.ctx, first.ChatID, []byte(briefJSON(other)), f.clock.Now())
@@ -366,7 +369,7 @@ func caseDesignRelatedGoals(t *testing.T) {
 			if row.ids != nil {
 				card["related_goals"] = row.ids
 			}
-			_, err := f.db.SaveDesignDraft(f.ctx, first.ChatID, []byte(briefJSON(card)), f.clock.Now())
+			revision, err := f.db.SaveDesignDraft(f.ctx, first.ChatID, []byte(briefJSON(card)), f.clock.Now())
 			designOK(t, err)
 			turn := first
 			if i > 0 {
@@ -379,9 +382,13 @@ func caseDesignRelatedGoals(t *testing.T) {
 			}
 			req := awaitSignal(t, f.waitCtx, requests)
 			text := req.Items[len(req.Items)-1].Text
+			requireText(t, text, fmt.Sprintf("## sample revision %d\n%s\n", revision, briefJSON(card)))
 			checkDesignRelatedSection(t, f, designRelatedSection(text, "sample"), row.want...)
 			if i == 0 {
 				requireText(t, text, "# Related goals", "Candidate other-draft; related_goals [unrelated]")
+				if chain := designChainAt(t, f, turn); chain.Prior != 0 {
+					t.Fatal("expected new request after registration", chain)
+				}
 			} else if chain := designChainAt(t, f, turn); chain.Prior == 0 {
 				t.Fatal("expected continued request", chain, f.log.String())
 			}
@@ -390,6 +397,27 @@ func caseDesignRelatedGoals(t *testing.T) {
 			}
 		})
 	}
+	drafts, err := f.db.DesignDrafts(f.ctx, first.ChatID)
+	designOK(t, err)
+	if len(drafts) != 2 || drafts[1].ID != "sample" || drafts[1].GoalID != "sample" || drafts[1].Revision != 5 || drafts[1].RegisteredRevision != 1 || drafts[1].RegisteredRun != readDesignTurn(t, f, registered).RunID {
+		t.Fatal("candidate read changed registration history", drafts)
+	}
+}
+
+func registerContextDraft(t *testing.T, f *fixture, chat int64, card map[string]any) store.DesignTurn {
+	turn := requestDraftReview(t, f, chat, card)
+	f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return passReview(), nil })
+	designOK(t, f.e.startDesigner(f.ctx))
+	finishDesigner(t, f)
+	drafts, err := f.db.DesignDrafts(f.ctx, turn.ChatID)
+	designOK(t, err)
+	for _, draft := range drafts {
+		if draft.ID == card["id"] && draft.GoalID == draft.ID && draft.Revision == 1 && draft.RegisteredRevision == 1 && draft.RegisteredRun != 0 {
+			return turn
+		}
+	}
+	t.Fatal("draft registration was not recorded", drafts, readDesignTurn(t, f, turn))
+	return store.DesignTurn{}
 }
 
 func caseDesignRelatedErrors(t *testing.T) {
