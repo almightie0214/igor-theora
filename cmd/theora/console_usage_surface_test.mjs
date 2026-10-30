@@ -5,6 +5,7 @@ import * as dom from './restart_dom.mjs';
 const source=await readFile(new URL('./console/table.js',import.meta.url),'utf8');
 const T=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
 const proto=Object.getPrototypeOf(dom.document.createElement('div'));
+Object.defineProperty(proto,'checkVisibility',{value(){for(let node=this;node;node=node.parent)if(node.hidden||node.style?.display==='none')return false;return this.isConnected;}});
 const html=Object.getOwnPropertyDescriptor(proto,'innerHTML');
 Object.defineProperty(proto,'innerHTML',{get:html.get,set(value){html.set.call(this,value.replace(/<col\b[^>]*>/g,tag=>tag.replace(/\/?>$/,'/>')));}});
 Object.defineProperty(proto,'closest',{value:function closest(selector){for(let node=this;node;node=node.parent)if(node.matches?.(selector))return node;return null;}});

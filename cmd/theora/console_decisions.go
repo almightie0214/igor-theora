@@ -23,6 +23,7 @@ type consoleDecisionItem struct {
 
 func consoleDecisionRoutes() []consoleRoute {
 	return []consoleRoute{
+		{path: "/decisions", method: http.MethodGet, shell: true},
 		{path: "/api/decisions", method: http.MethodGet, fetchSite: true, serve: consoleServeDecisions},
 		{match: consoleDecisionAddress, method: http.MethodGet, fetchSite: true, serve: consoleServeDecision},
 	}

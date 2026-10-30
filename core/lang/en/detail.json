@@ -148,5 +148,15 @@
   "사람 질문": "Question for a person",
   "사람 답": "Human answer",
   "답 미기록": "No answer recorded",
-  "{0} / {1} 페이지": "Page {0} / {1}"
+  "{0} / {1} 페이지": "Page {0} / {1}",
+  "D번호": "D number",
+  "결정 출처가 일치하지 않습니다.": "Decision source does not match.",
+  "결정 Goal 필터": "Decision Goal filter",
+  "모든 Goal": "All Goals",
+  "결정 판정 필터": "Decision verdict filter",
+  "모든 판정": "All verdicts",
+  "일치하는 결정이 없습니다.": "No matching decisions.",
+  "정렬은 현재 페이지 안에만 적용됩니다.": "Sorting applies only within the current page.",
+  "결정 {0}개": "{0} decisions",
+  "결정·응답 검색": "Search decisions and responses"
 }

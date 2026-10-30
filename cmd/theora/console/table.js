@@ -7,6 +7,8 @@ export const columns = {
 };
 const compareTable=(name,label,fields,room='arm')=>({name,key:name,label,class:'detail-table',dom:true,cols:fields.map(([key])=>key),room,saved:fields.map(([key])=>key).filter(key=>key!==room),sorts:Object.fromEntries(fields.map(([key])=>[key,'asc'])),columns:Object.fromEntries(fields.map(([key,label])=>[key,{label,min:key===room?160:64,width:key===room?160:96}]))});
 export const tables = {
+ decisions:{name:'decisions',key:'decisions',label:t('결정'),class:'task-table decision-table',cols:['seq','goal','task','situation','choice','verdict','at'],room:'situation',saved:['seq','goal','task','choice','verdict','at'],sorts:{seq:'asc',goal:'asc',task:'asc',situation:'asc',choice:'asc',verdict:'asc',at:'desc'},
+  columns:{seq:{label:t('D번호'),min:64,width:96},goal:{label:'Goal',min:96,width:160},task:{label:'Task',min:96,width:160},situation:{label:t('상황'),min:200},choice:{label:t('고른 것'),min:96,width:160},verdict:{label:t('판정'),min:96,width:96},at:{label:t('시각'),min:96,width:115}}},
  board:{name:'board',key:'board',label:'Task',class:'task-table',cols:['goal','task','stage','actions'],room:'task',saved:['id','goal','stage','status'],sorts:{goal:'asc',task:'asc'},filters:['goal'],defaultSort:'goal',columns:{task:{...columns.task,label:'Task'}}},
  goals:{name:'goals',key:'board',label:'Task',class:'task-table goal-board',cols:['id','task','status','actions'],room:'task',saved:['id','goal','stage','status'],sorts:{id:'asc',task:'asc',status:'asc'},filters:['status']},
  done:{name:'done',key:'done',label:t('작업 이력'),class:'task-table done-table',cols:['goal','id','task','attempt','commit','completed'],room:'task',saved:['goal','id','attempt','commit','completed'],sorts:{goal:'asc',task:'asc',attempt:'desc',completed:'desc'},filters:['goal'],defaultSort:'completed'},
@@ -260,7 +262,7 @@ function measureContent(table) {
 const identityOf=table=>table.id||table.getAttribute?.('id')||(table.dataset.table==='markdown'?'':tableKey(definitionOf(table)));
 export function bindSizing(root,onEnd) {
  let active=null,suppress=false;
- const seen=new WeakSet(),watched=new Set(),positions=new WeakMap(),view=root.defaultView??globalThis;
+ const seen=new WeakSet(),watched=new Set(),positions=new WeakMap(),pendingScroll=new WeakSet(),view=root.defaultView??globalThis;
  const capture=root.documentElement??documentOf(root)?.documentElement??root;
  const matches=(table)=>active&&tableKey(definitionOf(table))===active.config&&areaOf(table)===active.area;
  function widthsOf(table) {
@@ -274,7 +276,7 @@ export function bindSizing(root,onEnd) {
   applyWidths(table,widthsOf(table),areaOf(table));
   if(matches(table))table.setAttribute('data-sizing','true');else table.removeAttribute('data-sizing');
  }
- function layout() {for(const table of root.querySelectorAll('[data-table]'))fit(table);}
+ function layout() {adopt();for(const table of root.querySelectorAll('[data-table]'))fit(table);}
  const Resize=view.ResizeObserver??globalThis.ResizeObserver;
  const resize=Resize?new Resize(()=>layout()):null;
  const content=root.querySelector?.('#content-wrap');
@@ -291,17 +293,19 @@ export function bindSizing(root,onEnd) {
    if(seen.has(table))continue;
    seen.add(table);applyOrder(table);fit(table);
    const box=table.closest?.('.table-scroll'),id=identityOf(table);
-   if(box&&id&&scrolls.has(id))box.scrollLeft=scrolls.get(id);
+   if(box&&id&&typeof scrolls.get(id)==='number'){positions.set(box,scrolls.get(id));pendingScroll.add(box);}
   }
   for(const box of boxes){
    if(!watched.has(box)){watched.add(box);resize?.observe(box);}
+   if(!box.checkVisibility())continue;
+   if(pendingScroll.delete(box))box.scrollLeft=positions.get(box);
    positions.set(box,box.scrollLeft);
   }
  }
  // A detached element has no CSS box: its scrollLeft getter is already zero.
  root.addEventListener('scroll',event=>{
   const box=event.target;
-  if(watched.has(box)&&box.isConnected!==false)positions.set(box,box.scrollLeft);
+  if(watched.has(box)&&box.isConnected!==false&&box.checkVisibility())positions.set(box,box.scrollLeft);
  },true);
  const Watch=view.MutationObserver??globalThis.MutationObserver;
  if(Watch&&root.querySelectorAll)new Watch(adopt).observe(root.body??root,{subtree:true,childList:true});

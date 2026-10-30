@@ -8,7 +8,7 @@ onScreen('settings',{title:t('설정'),match:path=>path.startsWith('/settings'),
  enter:(previous,query)=>{if(previous!=='settings')state.settingsDirty=true;
   const tab=route.split('/')[2]||'accounts';if(tab!==state.settingsTab){state.settingsTab=tab;state.settingsNav=false;}},
  draw:(serial,redraw)=>settingsScreen(serial,redraw)});
-onScreen('tasks',{title:t('Task 보드'),list:true,match:(path,query)=>path.startsWith('/task/')?query.get('from')!=='done':path==='/'||path==='/tasks',
+onScreen('tasks',{title:t('Task 보드'),list:true,match:(path,query)=>path.startsWith('/task/')?!['done','decisions'].includes(query.get('from')):path==='/'||path==='/tasks',
  counts:true,pageTools:true,search:true,paths:['/','/tasks',/^\/task\/[^/]+\/[^/]+$/],
  enter:()=>{home=listPath(home);},draw:async serial=>{if(!await readBoard(serial))return;await board();await routeDetail();}});
 onScreen('done',{title:t('작업 이력'),list:true,match:(path,query)=>path==='/done'||(path.startsWith('/task/')&&query.get('from')==='done'),
@@ -38,7 +38,7 @@ function applyRoute(firstSend=null) {
  state.page=Math.max(1,Number(query.get('page'))||1);
  if(route!=='/done' && query.get('from')!=='done' && ['status','goals','graph'].includes(query.get('view')))state.boardView=query.get('view');
  $('search').value=state.query;
- home=routeTask?(query.get('from')==='done'?'/done':'/tasks'):route;
+ home=routeTask?(query.get('from')==='decisions'?'/decisions':query.get('from')==='done'?'/done':'/tasks'):route;
  screen=picked.name;
  if(screen!=='tasks' || state.boardView!=='graph'){state.graphPick=null;state.graphCache.clear();}
  picked?.enter?.(previous, query);
@@ -47,7 +47,7 @@ function applyRoute(firstSend=null) {
  const closing=state.selected?{element:detailOpener,task:state.selected,home:detailHome,goal:detailGoal}:null;
  if(!routeTask || state.selected!==[state.source||currentProject(),routeTask].filter(Boolean).join('/')){
   clearTaskDetail(false);
-  if(closing && !routeTask && ['tasks','done'].includes(screen) && closing.home===location.href)detailReturn=closing;
+  if(closing && !routeTask && ['tasks','done','decisions'].includes(screen) && closing.home===location.href)detailReturn=closing;
  }
  $('title').textContent=picked?.title??'';document.body.dataset.screen=screen;
  $('counts').hidden=!picked?.counts;
@@ -59,7 +59,7 @@ function applyRoute(firstSend=null) {
  $('page-tools').replaceChildren();$('page-summary').replaceChildren();
  tableSizing.cancel();
  if(screen!=='compare')state.pageFocus=null;
- if(!continued && !(previous==='design' && screen==='design'))$('content').replaceChildren();$('page-detail').hidden=true;
+ if(!continued && !(previous==='design' && screen==='design') && !(previous==='decisions' && screen==='decisions'))$('content').replaceChildren();$('page-detail').hidden=true;
  $('search').hidden=!picked?.search;$('project-filter').hidden=!picked?.search;
  for(const link of document.querySelectorAll('#sidebar nav a,#bottom-tabs a,#bottom-menu a'))link.classList.toggle('active',link.getAttribute('href')==='/'+screen);
  syncPolling();paintDesignUnread();

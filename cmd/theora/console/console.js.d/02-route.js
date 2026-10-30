@@ -18,14 +18,14 @@ function scrollBoxKey(node,index) {
 function scrollBoxes() {return [...document.querySelectorAll('#content .table-scroll,#content [data-graph-scroll]')];}
 function captureListPlace(href=location.href) {
  const path=new URL(href).pathname;
- if(!screenByName(screen)?.list || path.startsWith('/task/') || path.startsWith('/compare/report/'))return;
+ if(screen==='decisions' || !screenByName(screen)?.list || path.startsWith('/task/') || path.startsWith('/compare/report/'))return;
  const wrap=$('content-wrap');
  listPlace={address:href,wrap:wrap?.scrollTop||0,
   boxes:scrollBoxes().map((node,index)=>[scrollBoxKey(node,index),node.scrollLeft||0,node.scrollTop||0])};
 }
 function restoreListPlace() {
  const place=listPlace;
- if(!place || place.address!==location.href)return;
+ if(screen==='decisions' || !place || place.address!==location.href)return;
  listPlace=null;
  const wrap=$('content-wrap');if(wrap)wrap.scrollTop=place.wrap;
  const nodes=scrollBoxes(), byKey=new Map(nodes.map((node,index)=>[scrollBoxKey(node,index),node]));
@@ -34,6 +34,7 @@ function restoreListPlace() {
 let addressKey=location.href, detailAddress='', readID=0, retiredReads=[];
 const liveReads=new Map();
 function address(path,mode='push') {
+ if(screen==='decisions')captureDecisionListPlace();
  if(path!==undefined)history[mode==='push'?'pushState':'replaceState'](null,'',path);
  if(addressKey===location.href)return;
  captureListPlace(addressKey);
@@ -51,21 +52,27 @@ const currentProject=()=>state.projects.find(p=>p.current)?.id||'';
 const taskParts=key=>{const parts=key.split('/');return parts.length===3?parts:[currentProject(),...parts];};
 const sourcePath=(path,source)=>path+(path.includes('?')?'&':'?')+'project='+encodeURIComponent(source);
 function taskReadPath(path,key) {const [source,goal,id]=taskParts(key);return sourcePath(path+goal+'/'+id,source);}
-function listPath(path=screen==='done'?'/done':'/tasks') {
+function listPath(path=screen==='decisions'?'/decisions':screen==='done'?'/done':'/tasks') {
+ if(path==='/decisions')return path+'?'+new URLSearchParams({project:state.project,q:state.query,page:String(state.page)});
  const q=new URLSearchParams({project:state.project,q:state.query,view:path==='/done'?state.doneView:state.boardView,page:String(state.page)});
  return path+'?'+q;
 }
 const doneView=value=>['tasks','done'].includes(value)?'tasks':'goals';
 function boardAddress(path) {
  const url=new URL(path,location.href);
+ if(screen==='decisions' && url.pathname.startsWith('/task/') && !url.searchParams.has('from')) {
+  for(const [key,value] of new URLSearchParams(home.split('?')[1]||''))if(!url.searchParams.has(key))url.searchParams.set(key,value);
+  url.searchParams.set('from','decisions');
+ }
  const done=url.pathname==='/done' || url.pathname.startsWith('/task/') && url.searchParams.get('from')==='done';
  if(done){url.searchParams.set('view',doneView(url.searchParams.get('view')));url.searchParams.delete('sort');url.searchParams.delete('dir');url.searchParams.delete('goal');}
  const choices=done?['goals','tasks']:['status','goals','graph'];
- if((['/','/tasks','/done'].includes(url.pathname)||url.pathname.startsWith('/task/')) && !choices.includes(url.searchParams.get('view')))url.searchParams.set('view',done?'goals':state.boardView);
+ if((['/','/tasks','/done'].includes(url.pathname)||url.pathname.startsWith('/task/') && url.searchParams.get('from')!=='decisions') && !choices.includes(url.searchParams.get('view')))url.searchParams.set('view',done?'goals':state.boardView);
  return url.pathname+url.search+url.hash;
 }
-function taskAddress(key) {
+function taskAddress(key,decision='') {
  const [source,goal,id]=taskParts(key), q=new URLSearchParams(home.split('?')[1]||'');
- q.set('source',source);q.set('from',home.startsWith('/done')?'done':'tasks');
+ q.set('source',source);q.set('from',home.startsWith('/decisions')?'decisions':home.startsWith('/done')?'done':'tasks');
+ if(decision)q.set('decision',decision);
  return '/task/'+goal+'/'+id+'?'+q;
 }
