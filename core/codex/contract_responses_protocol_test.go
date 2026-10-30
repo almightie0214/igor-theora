@@ -3,8 +3,10 @@ package codex
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +22,7 @@ func TestResponsesProtocol(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"RequestBodyMatchesDesign", checkRequestBodyMatchesDesign},
+		{"CacheIdentity", checkResponsesCacheIdentity},
 		{"DecodeStreamFixtures", checkDecodeStreamFixtures},
 		{"ServedModels", checkResponsesServedModels},
 		{"ModelHeaders", checkResponseModelHeaders},
@@ -32,6 +35,67 @@ func TestResponsesProtocol(t *testing.T) {
 		{"RefreshOutputLimit", checkResponsesRefreshOutputLimit},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkResponsesCacheIdentity(t *testing.T) {
+	project := fmt.Sprintf("project:%x", sha256.Sum256([]byte("/projects/one")))
+	other := fmt.Sprintf("project:%x", sha256.Sum256([]byte("/projects/two")))
+	chat := project + "/design-chat:42"
+	task := project + "/cache-goal/wire-cache-id/a1/implement"
+	for _, tc := range []struct {
+		name, cache, run, source string
+		refresh                  bool
+	}{
+		{"chat", chat, project + "/101", chat, false},
+		{"chat followup", chat, project + "/102", chat, false},
+		{"other chat", project + "/design-chat:43", project + "/103", project + "/design-chat:43", false},
+		{"task", task, project + "/201", task, false},
+		{"other project", other + "/cache-goal/wire-cache-id/a1/implement", other + "/201", other + "/cache-goal/wire-cache-id/a1/implement", false},
+		{"other role", project + "/cache-goal/wire-cache-id/a1/review", project + "/202", project + "/cache-goal/wire-cache-id/a1/review", false},
+		{"RunID", "", task, task, false},
+		{"refresh", task, project + "/203", task, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			want := fmt.Sprintf("%x", sha256.Sum256([]byte(tc.source)))
+			for _, key := range []bool{true, false} {
+				t.Run(fmt.Sprint("key=", key), func(t *testing.T) {
+					auth := testAuth()
+					if key {
+						auth = codexKeyAuth()
+					}
+					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						var body map[string]any
+						if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+							t.Error(err)
+							http.Error(w, "invalid JSON", http.StatusBadRequest)
+							return
+						}
+						id, _ := body["prompt_cache_key"].(string)
+						if len(id) > 64 {
+							http.Error(w, "Invalid 'prompt_cache_key': string too long. Expected a string with maximum length 64", http.StatusBadRequest)
+							return
+						}
+						if id != want {
+							t.Errorf("prompt_cache_key = %q; want %q", id, want)
+						}
+						if !key && r.Header.Get("session_id") != id {
+							t.Errorf("session_id = %q; body key = %q", r.Header.Get("session_id"), id)
+						}
+						respondText(t, w)
+					}))
+					defer server.Close()
+					opts := CodexOptions(auth)
+					opts.URL = server.URL
+					req := Request{Model: "m", CacheKey: tc.cache, RunID: tc.run, Refresh: tc.refresh,
+						Items: []Item{{Kind: "message", Role: "user", Text: "hello"}}}
+					got, err := NewClient(auth, opts).Complete(context.Background(), req)
+					if err != nil || got.Status != "completed" {
+						t.Fatalf("response = %+v; error = %v", got, err)
+					}
+				})
+			}
+		})
 	}
 }
 
@@ -90,7 +154,7 @@ func checkRequestBodyMatchesDesign(t *testing.T) {
 		if r.Method != "POST" {
 			t.Error(r.Method)
 		}
-		for key, want := range map[string]string{"Authorization": "Bearer test-access", "ChatGPT-Account-ID": "acct", "Content-Type": "application/json", "Accept": "text/event-stream", "OpenAI-Beta": "responses=experimental", "Originator": "codex_cli_rs", "User-Agent": "codex_cli_rs", "session_id": request.RunID} {
+		for key, want := range map[string]string{"Authorization": "Bearer test-access", "ChatGPT-Account-ID": "acct", "Content-Type": "application/json", "Accept": "text/event-stream", "OpenAI-Beta": "responses=experimental", "Originator": "codex_cli_rs", "User-Agent": "codex_cli_rs", "session_id": "599ad7f5a5afc72efc28e4673f47a8ea08ac04f55981989203356f613786da76"} {
 			if got := r.Header.Get(key); got != want {
 				t.Errorf("header %s = %q want %q", key, got, want)
 			}
@@ -99,7 +163,7 @@ func checkRequestBodyMatchesDesign(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 			t.Error(err)
 		}
-		json.Unmarshal([]byte(`{"model":"chosen-model","instructions":"rules","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"answer"}]},{"type":"function_call","call_id":"c","name":"read","arguments":"{\"path\":\"x\"}"},{"type":"function_call_output","call_id":"c","output":"contents"},{"type":"reasoning","encrypted_content":"opaque","id":"rs1","summary":[]}],"tools":[{"type":"function","name":"read","description":"read a file","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]},"strict":false}],"tool_choice":"auto","parallel_tool_calls":true,"prompt_cache_key":"g/t/a1/implement","reasoning":{"effort":"chosen-effort","summary":"auto"},"store":false,"stream":true,"include":["reasoning.encrypted_content"]}`), &want)
+		json.Unmarshal([]byte(`{"model":"chosen-model","instructions":"rules","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"answer"}]},{"type":"function_call","call_id":"c","name":"read","arguments":"{\"path\":\"x\"}"},{"type":"function_call_output","call_id":"c","output":"contents"},{"type":"reasoning","encrypted_content":"opaque","id":"rs1","summary":[]}],"tools":[{"type":"function","name":"read","description":"read a file","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]},"strict":false}],"tool_choice":"auto","parallel_tool_calls":true,"prompt_cache_key":"599ad7f5a5afc72efc28e4673f47a8ea08ac04f55981989203356f613786da76","reasoning":{"effort":"chosen-effort","summary":"auto"},"store":false,"stream":true,"include":["reasoning.encrypted_content"]}`), &want)
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("body mismatch: %#v", got)
 		}
@@ -406,7 +470,7 @@ func checkXAIOptionsMatchDesign(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 			t.Error(err)
 		}
-		json.Unmarshal([]byte(`{"model":"selected-grok","instructions":"rules","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]},{"type":"reasoning","encrypted_content":"opaque","summary":[]},{"type":"function_call","call_id":"c","name":"read","arguments":"{}"},{"type":"function_call_output","call_id":"c","output":"contents"}],"tools":[{"type":"function","name":"read","description":"read file","parameters":{"type":"object"},"strict":false}],"tool_choice":"auto","parallel_tool_calls":true,"prompt_cache_key":"run-7","reasoning":{"effort":"high","summary":"auto"},"store":false,"stream":true}`), &want)
+		json.Unmarshal([]byte(`{"model":"selected-grok","instructions":"rules","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]},{"type":"reasoning","encrypted_content":"opaque","summary":[]},{"type":"function_call","call_id":"c","name":"read","arguments":"{}"},{"type":"function_call_output","call_id":"c","output":"contents"}],"tools":[{"type":"function","name":"read","description":"read file","parameters":{"type":"object"},"strict":false}],"tool_choice":"auto","parallel_tool_calls":true,"prompt_cache_key":"b4c05df04575822cec8550e9491c58e1853967c7e24ac0c58ef62a3a7b7defdf","reasoning":{"effort":"high","summary":"auto"},"store":false,"stream":true}`), &want)
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("body mismatch: %#v", got)
 		}

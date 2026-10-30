@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -119,10 +120,11 @@ var ErrContextOverflow = errors.New("provider context window exceeded")
 var ErrRefreshSkipped = errors.New("cache refresh skipped")
 
 func (r Request) cacheID() string {
-	if r.CacheKey != "" {
-		return r.CacheKey
+	id := r.CacheKey
+	if id == "" {
+		id = r.RunID
 	}
-	return r.RunID
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(id)))
 }
 
 type ErrProviderRejected struct {
