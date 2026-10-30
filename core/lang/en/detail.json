@@ -123,6 +123,7 @@
   "요청이 거부되었습니다.": "Request refused.",
   "이미 진행 중인 일괄 요청이 있습니다.": "A batch request is already in progress.",
   "요청을 접수하지 못했습니다.": "Request was not accepted.",
+  "원문": "Source text",
   "결정": "Decisions",
   "결정 불러오는 중…": "Loading decisions…",
   "결정 기록이 없습니다.": "No decision records.",
