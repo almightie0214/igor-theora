@@ -42,10 +42,10 @@ func newAttemptSource(t *testing.T, s *Store, ref graph.TaskRef, run Run, status
 
 func checkAttemptAdviceSources(t *testing.T) {
 	for _, row := range []struct {
-		name, stage, status, result string
-		failure                     graph.Failure
-		attempt                     int
-		other, lane, reject         bool
+		name, stage, status, result, worktree string
+		failure                               graph.Failure
+		attempt                               int
+		other, lane, reject                   bool
 	}{
 		{name: "capture empty", stage: "capture", status: "failed", failure: graph.EmptyCandidate},
 		{name: "capture internal", stage: "capture", status: "failed", failure: graph.InternalError},
@@ -55,6 +55,7 @@ func checkAttemptAdviceSources(t *testing.T) {
 		{name: "other attempt", stage: "capture", status: "failed", failure: graph.EmptyCandidate, attempt: 2, reject: true},
 		{name: "other Task", stage: "capture", status: "failed", failure: graph.EmptyCandidate, other: true, reject: true},
 		{name: "auxiliary", stage: "maestro", status: "failed", failure: graph.InternalError, reject: true},
+		{name: "nested integration gate", stage: "gate", worktree: "integration", status: "failed", failure: graph.MergedGateFailed, reject: true},
 		{name: "lane", stage: "implement", status: "failed", failure: graph.InternalError, lane: true, reject: true},
 		{name: "provider", stage: "implement", status: "failed", failure: graph.ProviderUnavailable, reject: true},
 		{name: "budget wait", stage: "implement", status: "failed", failure: graph.BudgetExhausted, result: `{"budget":"limit"}`, reject: true},
@@ -68,7 +69,7 @@ func checkAttemptAdviceSources(t *testing.T) {
 			if row.other {
 				owner.ID = "b"
 			}
-			run := Run{Stage: row.stage, Attempt: row.attempt}
+			run := Run{Stage: row.stage, Attempt: row.attempt, Worktree: row.worktree}
 			if row.lane {
 				run.ParentRun = newAttemptSource(t, s, ref, Run{Stage: "implement"}, "running", "", "")
 			}

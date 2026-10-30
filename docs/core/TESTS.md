@@ -97,6 +97,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/engine
 
+- AttemptReturn — 저장 실패 판단을 reset·restart·ready·paused에서 일반 단계보다 먼저 읽고 capture 소모 실패의 누락 요청·확정 선택·파일 완결·human 기한과 답·split을 같은 source로 한 번 소비하며 비소모·유효 continuation·낡은 선택을 구현으로 우회하지 않는다. 준비 reader의 재Open과 저장 0/1의 신규 실패 정책을 검사한다. stop/start의 human 미답·정지 중 답·답 후 미적용과 옛 job 무권한, 단일 슬롯의 오류 Task 보류와 독립 진행, 냉기동 미선택, 복귀 뒤 신규 실패·첫 순환 한 번, carry tree의 새 대화·실제 다음 모델 및 provider backoff를 구별한다. 실제 같은-attempt 본 요청은 새 판단·회전 없이 잇고, 취소는 자식 종료를 합류하며 기록 오류가 있으면 정상 중단으로 가리지 않는다. — DESIGN §4.4·§4.6–4.7·§15.2·§15.4
 - AttemptSplit — 저장된 실패 분할 결정의 Markdown 게시가 실패하면 그래프를 바꾸지 않고 같은 결정을 완결한 뒤에만 원자 분할 writer를 호출한다. — DESIGN §4.2·§5.3
 
 - AttemptAdvice — 종료 소모 실패의 실제 source(특히 capture)를 읽기 전용 검토자 자식과 실제 제출 call_id의 한 결정에 연결하고 Markdown 완결·재처리·취소 합류·검토 사용량을 유지하며 비소모·유효 continuation은 요청하지 않는다. gate/review 종료 당시 round 판정은 설정 변경 뒤 요청 저장 틈·미확정·확정/파일 실패 재처리에서도 유지하고, 긴 gate 원문의 실제 read_output 왕복과 다른 실행/자식 출력 거부를 검사한다. 새 human 게시의 선택/세대 경합과 DB 확정 전 파일 오류 뒤 열린 자식 없이 사용량을 기록하며 확정 뒤 파일 실패의 D는 보존한다. 준비 API는 Task 전이·모델 회전·분할을 활성화하지 않는다 — DESIGN §4.4·§5.3–5.4·§7.3·§7.7
@@ -256,6 +257,9 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 
 ## core/store
 
+- AttemptMode — 쓰기 Open은 일회 attempt_choices_active를 기본 0으로 원자 설치하고 기존 1·동시 Open·실패 rollback을 유지하며 읽기 전용은 설치하지 않고 잘못된 값은 거부한다. — DESIGN §5.1–5.2
+- AttemptChoiceHuman — 실패 판단의 사람 답 후속은 동일 source·실제 질문·작성 run과 답 사건 원문을 검증해 멱등 연결하고 고정 대기·다음 구현 전달을 유지하며 Reset/Retry/소모 전이로 우회하지 않는다. — DESIGN §4.4·§5.3
+- AttemptChoice — 실제 실패 source의 확정 선택과 모델 계획·첫 순환·전이·적용 note를 원자 저장하고 재Open·중복 적용·낡은 정의/세대/선택·쓰기 실패와 깨진 원문을 구별한다. — DESIGN §5.3
 - AttemptSplit — 유효한 종료 실패의 저장 결정만 원 결과·완료 검사와 기존 선행을 보존해 작은 선행 및 자동 Goal review·pending 원 Task·한 번 적용 note와 자식 선택으로 원자 분할하고, 재Open·중복·정의/세대/stop·id/사이클·done·최종 검토·비교 거부에 다른 선택·순서를 유지한다. — DESIGN §4.2·§4.9–4.10·§5.3·§10.4
 
 - AttemptAdvice — 종료 소모 실패 원천과 선택을 실제 자식/호출의 결정으로 원자 기록하고 재처리·거부·human 게시·검토 사용량을 보존한다. 새 human 확정은 자식 시작 뒤 정의·세대·선택·attempt 변경을 정본-only/표시 writer 모두에서 거부하되 확정 이력은 다음 attempt 뒤에도 같은 D seq로 재연결한다 — DESIGN §4.4·§5.3–5.4

@@ -39,7 +39,7 @@ func turnRole(plan store.ModelTurn) (Role, error) {
 }
 
 func (e *Engine) loadModelTurn(ctx context.Context, a *attemptState) error {
-	if a.compare != nil || a.modelTurn != nil {
+	if a.modelTurn != nil {
 		return nil
 	}
 	plan, err := e.deps.Store.ModelTurn(ctx, ref(a.task), a.task.Attempt)

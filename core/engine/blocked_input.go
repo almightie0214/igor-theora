@@ -16,6 +16,10 @@ func (e *Engine) blockedInputTarget(ctx context.Context, task graph.Task, runs [
 	if task.Status != graph.Blocked || strings.HasPrefix(task.BlockedReason, "closed: ") || strings.HasPrefix(task.BlockedReason, "needs_input: ") {
 		return nil, nil
 	}
+	choice, err := e.attemptChoiceTarget(ctx, task)
+	if err != nil || choice {
+		return nil, err
+	}
 	blocking := MaestroBlockingRun(runs)
 	input, err := e.deps.Store.BlockedTaskInput(ctx, ref(task), blocking.ID)
 	if err != nil {
@@ -71,8 +75,26 @@ func blockedTriggerInput(events []store.Event) int64 {
 
 func (a maestroActions) blockedAction(action, reason string, data []byte) error {
 	return a.apply(func() error {
+		if err := a.checkAttemptChoice(); err != nil {
+			return err
+		}
 		return a.engine.deps.Store.ApplyBlockedInput(a.ctx, a.runID, a.inputID, action, reason, data)
 	})
+}
+
+func (a maestroActions) checkAttemptChoice() error {
+	task, err := a.engine.deps.Store.Task(a.ctx, a.task)
+	if err != nil {
+		return err
+	}
+	choice, err := a.engine.attemptChoiceTarget(a.ctx, task)
+	if err != nil {
+		return err
+	}
+	if choice {
+		return fmt.Errorf("failed attempt is owned by its failure choice")
+	}
+	return nil
 }
 
 func blockedInputPacket(input store.BlockedInput) string {

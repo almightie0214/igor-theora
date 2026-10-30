@@ -16,7 +16,7 @@ import (
 
 // The attempt job owns this call; the failure-recording timeout must not own a model run.
 func (e *Engine) attemptAdvice(ctx context.Context, a *attemptState, sourceID int64) (store.Run, error) {
-	source, eligible, err := e.attemptAdviceSource(ctx, a.task, sourceID)
+	_, eligible, err := e.attemptAdviceSource(ctx, a.task, sourceID)
 	if err != nil || !eligible {
 		return store.Run{}, err
 	}
@@ -24,11 +24,22 @@ func (e *Engine) attemptAdvice(ctx context.Context, a *attemptState, sourceID in
 	if err != nil {
 		return store.Run{}, err
 	}
+	return e.attemptAdviceRequest(ctx, a, sourceID, event)
+}
+
+func (e *Engine) attemptAdviceRequest(ctx context.Context, a *attemptState, sourceID int64, event store.Event) (out store.Run, err error) {
+	source, eligible, err := e.attemptAdviceSource(ctx, a.task, sourceID)
+	if err != nil || !eligible {
+		return store.Run{}, err
+	}
 	owner := *a
 	owner.runID, owner.round = source.ID, source.Round
 	owner.worktree, owner.base = source.Worktree, source.BaseCommit
 	q := &advisorQueue{engine: e, owner: owner}
-	defer q.close()
+	defer func() {
+		q.close()
+		err = errors.Join(err, q.recordError())
+	}()
 	id, err := q.request(ctx, agent.AdviceRequest{ID: event.Seq, Kind: "failure", Body: event.Payload})
 	if err != nil {
 		return store.Run{}, err
@@ -62,7 +73,7 @@ func (e *Engine) attemptAdviceSource(ctx context.Context, task graph.Task, sourc
 		if run.ID != sourceID {
 			continue
 		}
-		if run.ParentRun != 0 || run.Status != "failed" || run.FinishedAt.IsZero() || integrationGate(run) {
+		if !store.AttemptExecutionRoot(run) || run.Status != "failed" || run.FinishedAt.IsZero() {
 			return run, false, fmt.Errorf("attempt advice requires its terminated main failure run")
 		}
 		var result struct {

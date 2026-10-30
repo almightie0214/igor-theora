@@ -9,20 +9,22 @@ import (
 type EventKind string
 
 const (
-	DependenciesDone  EventKind = "dependencies_done"
-	AttemptStarted    EventKind = "attempt_started"
-	AttemptFailed     EventKind = "attempt_failed"
-	AttemptSplit      EventKind = "attempt_split"
-	AttemptMerged     EventKind = "attempt_merged"
-	ReviewPassed      EventKind = "review_passed"
-	Reset             EventKind = "reset"
-	Retry             EventKind = "retry"
-	Answer            EventKind = "answer"
-	BudgetGrant       EventKind = "budget_grant"
-	Close             EventKind = "close"
-	UserStopped       EventKind = "user_stopped"
-	ExecutionStarted  EventKind = "execution_started"
-	AnswerWaitExpired EventKind = "answer_wait_expired"
+	DependenciesDone       EventKind = "dependencies_done"
+	AttemptStarted         EventKind = "attempt_started"
+	AttemptFailed          EventKind = "attempt_failed"
+	AttemptSplit           EventKind = "attempt_split"
+	AttemptContinued       EventKind = "attempt_continued"
+	AttemptAdviceRequested EventKind = "attempt_advice_requested"
+	AttemptMerged          EventKind = "attempt_merged"
+	ReviewPassed           EventKind = "review_passed"
+	Reset                  EventKind = "reset"
+	Retry                  EventKind = "retry"
+	Answer                 EventKind = "answer"
+	BudgetGrant            EventKind = "budget_grant"
+	Close                  EventKind = "close"
+	UserStopped            EventKind = "user_stopped"
+	ExecutionStarted       EventKind = "execution_started"
+	AnswerWaitExpired      EventKind = "answer_wait_expired"
 )
 
 type Event struct {
@@ -58,6 +60,8 @@ func Next(task Task, ev Event) (Transition, error) {
 		return executionTransition(task, ev)
 	case Close:
 		return closeTask(task, ev)
+	case AttemptAdviceRequested:
+		return requestAttemptAdvice(task, ev)
 	case Answer:
 		if task.Status == Paused {
 			return executionTransition(task, ev)
@@ -85,6 +89,11 @@ func taskEventTransition(task Task, to Status, ev Event) (Transition, error) {
 		if tr.Attempt == 0 {
 			tr.Attempt = 1
 		}
+	case AttemptContinued:
+		if tr.Attempt == int(^uint(0)>>1) {
+			return Transition{}, &EventError{"attempt_overflow"}
+		}
+		tr.Attempt++
 	case AttemptMerged, ReviewPassed:
 		tr.MergedCommit = ev.Commit
 	case AttemptFailed:
@@ -157,13 +166,27 @@ func closeTask(task Task, ev Event) (Transition, error) {
 	}
 }
 
+func requestAttemptAdvice(task Task, ev Event) (Transition, error) {
+	if task.Status != Blocked {
+		return Transition{}, fmt.Errorf("%w: %s -> ready (%s)", ErrTransitionNotAllowed, task.Status, ev.Kind)
+	}
+	if task.Attempt <= 0 || !ConsumesAttempt(Failure(task.BlockedReason), false) {
+		return Transition{}, &EventError{"invalid_advice_entry"}
+	}
+	tr := Transition{From: Blocked, To: ReadyStatus, Attempt: task.Attempt}
+	if !ev.AllDependenciesDone {
+		tr.To = Pending
+	}
+	return tr, nil
+}
+
 func eventStates(task Task, kind EventKind) (Status, Status) {
 	switch kind {
 	case DependenciesDone:
 		return Pending, ReadyStatus
 	case AttemptStarted:
 		return ReadyStatus, Running
-	case AttemptFailed, Reset:
+	case AttemptFailed, AttemptContinued, Reset:
 		return Running, ReadyStatus
 	case AttemptSplit:
 		return Running, Pending

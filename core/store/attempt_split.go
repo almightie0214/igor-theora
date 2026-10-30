@@ -26,13 +26,11 @@ func (s *Store) ApplyAttemptSplit(ctx context.Context, ref graph.TaskRef, source
 	if err != nil {
 		return err
 	}
-	choice, err := attemptSplitChoice(ctx, tx, source, decisionSeq)
+	choice, err := attemptChoiceDecision(ctx, tx, source, decisionSeq, "split")
 	if err != nil {
 		return err
 	}
-	var applied int64
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT payload->>'$.attempt_applied.decision_seq' FROM events
- WHERE run_id=? AND kind='note' AND json_type(payload,'$.attempt_applied')='object' ORDER BY seq LIMIT 1),0)`, sourceID).Scan(&applied)
+	applied, err := attemptChoiceApplied(ctx, tx, source)
 	if err != nil {
 		return err
 	}
@@ -53,27 +51,18 @@ func (s *Store) ApplyAttemptSplit(ctx context.Context, ref graph.TaskRef, source
 }
 
 func attemptSplitExecution(ctx context.Context, tx *sql.Tx, source Run, choice Decision) (graph.Task, int64, error) {
-	if err := currentAttemptAdvice(ctx, tx, source, choice.Situation); err != nil {
-		return graph.Task{}, 0, err
-	}
-	task, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", source.GoalID, source.TaskID))
+	task, generation, err := attemptChoiceExecution(ctx, tx, source, choice.Situation)
 	if err != nil {
 		return task, 0, err
 	}
-	var selected bool
-	var generation int64
-	if err := tx.QueryRowContext(ctx, `SELECT t.execution_selected,c.command_generation FROM tasks t CROSS JOIN run_control c
- WHERE t.goal_id=? AND t.id=? AND c.id=1`, source.GoalID, source.TaskID).Scan(&selected, &generation); err != nil {
-		return task, 0, err
-	}
-	if !selected || task.Attempt != source.Attempt || task.Compare != "" {
+	if task.Compare != "" {
 		return task, 0, fmt.Errorf("split requires its selected ordinary failed Task execution")
 	}
 	_, err = lockExecutionRequest(ctx, tx, generation)
 	return task, generation, err
 }
 
-func attemptSplitChoice(ctx context.Context, tx *sql.Tx, source Run, seq int64) (Decision, error) {
+func attemptChoiceDecision(ctx context.Context, tx *sql.Tx, source Run, seq int64, verdict string) (Decision, error) {
 	items, err := decisionRows(ctx, tx, " AND e.seq=?", seq)
 	if err != nil {
 		return Decision{}, err
@@ -96,8 +85,8 @@ func attemptSplitChoice(ctx context.Context, tx *sql.Tx, source Run, seq int64) 
 	if err := json.Unmarshal([]byte(d.Choice), &value); err != nil {
 		return d, err
 	}
-	if value.Verdict != "split" {
-		return d, fmt.Errorf("split requires a split verdict")
+	if value.Verdict != verdict {
+		return d, fmt.Errorf("choice requires a %s verdict", verdict)
 	}
 	return d, nil
 }

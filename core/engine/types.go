@@ -103,10 +103,12 @@ type ForwardedChat struct {
 
 type taskKey struct{ goal, task string }
 type outcome struct {
-	event graph.Event
-	err   error
+	event  graph.Event
+	err    error
+	choice bool
 }
 type job struct {
+	state         *attemptState // read by collection only after the done channel
 	task          graph.Task
 	cancel        context.CancelFunc
 	done          chan outcome

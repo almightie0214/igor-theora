@@ -76,7 +76,7 @@ func checkOpenOldControl(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertControlColumns(t, opened, "id,auto_start,command_generation,task_inputs_active")
+			assertControlColumns(t, opened, "id,auto_start,command_generation,attempt_choices_active,task_inputs_active")
 			var count, auto, generation int
 			err = opened.db.QueryRow("SELECT COUNT(*),MAX(auto_start),MAX(command_generation) FROM run_control").Scan(&count, &auto, &generation)
 			wantAuto, wantGeneration := 0, 0
@@ -110,7 +110,7 @@ func checkReaddedControlColumn(t *testing.T, path string, wantAuto, wantGenerati
 		t.Fatal(err)
 	}
 	defer s.Close()
-	assertControlColumns(t, s, "id,auto_start,command_generation,task_inputs_active")
+	assertControlColumns(t, s, "id,auto_start,command_generation,attempt_choices_active,task_inputs_active")
 	var auto, generation int
 	if err := s.db.QueryRow("SELECT auto_start,command_generation FROM run_control").Scan(&auto, &generation); err != nil || auto != wantAuto || generation != wantGeneration {
 		t.Fatal(auto, generation, err)
@@ -139,7 +139,7 @@ func checkOpenOldControlFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reader.Close()
-	assertControlColumns(t, reader, "id,mode,target,execution_contract,auto_start,command_generation,task_inputs_active")
+	assertControlColumns(t, reader, "id,mode,target,execution_contract,auto_start,command_generation,attempt_choices_active,task_inputs_active")
 	var mode, target string
 	var contract, auto, generation int
 	if err := reader.db.QueryRow("SELECT mode,target,execution_contract,auto_start,command_generation FROM run_control").Scan(&mode, &target, &contract, &auto, &generation); err != nil || mode != "running" || target != "g/a" || contract != 1 || auto != 1 || generation != 7 {
@@ -150,7 +150,7 @@ func checkOpenOldControlFailure(t *testing.T) {
 func checkOpenWithoutOldControlColumns(t *testing.T) {
 	s, path := newExecutionStore(t)
 	addExecutionGoal(t, s, "g", "a")
-	assertControlColumns(t, s, "id,auto_start,command_generation,task_inputs_active")
+	assertControlColumns(t, s, "id,auto_start,command_generation,attempt_choices_active,task_inputs_active")
 	other, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
