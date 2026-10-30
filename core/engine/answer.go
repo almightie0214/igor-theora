@@ -21,12 +21,19 @@ func (e *Engine) answeredImplement(ctx context.Context, task graph.Task) (*attem
 		return nil, nil
 	}
 	last := runs[len(runs)-1]
-	if last.Stage != "implement" || (last.Failure != graph.NeedsInput && !budgetLimit(last)) {
-		return nil, nil
-	}
-	ok, err := e.hasOperatorAnswer(ctx, last.ID)
-	if err != nil || !ok {
+	source, err := e.answeredNeedsInput(ctx, runs, last, false)
+	if err != nil {
 		return nil, err
+	}
+	if source == nil {
+		origin := mergeQuestionRun(runs)
+		if origin == nil {
+			return nil, nil
+		}
+		ok, err := e.hasOperatorAnswer(ctx, origin.ID)
+		if err != nil || !ok {
+			return nil, err
+		}
 	}
 	continued, err := e.restartAttempt(ctx, task)
 	if err != nil {
@@ -49,7 +56,7 @@ func (e *Engine) unansweredImplement(ctx context.Context, runs []store.Run) (*st
 	if err != nil || main {
 		return nil, err
 	}
-	return e.answeredNeedsInput(ctx, runs, last)
+	return e.answeredNeedsInput(ctx, runs, last, true)
 }
 
 // A compaction delta uses the same event kind but is not a main request (§4.7).
@@ -74,10 +81,29 @@ func hasMainRequest(events []store.Event) (bool, error) {
 	return false, nil
 }
 
-func (e *Engine) answeredNeedsInput(ctx context.Context, runs []store.Run, start store.Run) (*store.Run, error) {
+func (e *Engine) answeredNeedsInput(ctx context.Context, runs []store.Run, start store.Run, pending bool) (*store.Run, error) {
 	seen := map[int64]bool{}
 	current := start
 	for {
+		if operatorSource(current) {
+			ok, err := e.hasOperatorAnswer(ctx, current.ID)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				return &current, nil
+			}
+		}
+		if pending {
+			events, err := e.deps.Store.Events(ctx, current.ID)
+			if err != nil {
+				return nil, err
+			}
+			main, err := hasMainRequest(events)
+			if err != nil || main {
+				return nil, err
+			}
+		}
 		id, err := e.answerLink(ctx, runs, current)
 		if err != nil {
 			return nil, err
@@ -87,23 +113,15 @@ func (e *Engine) answeredNeedsInput(ctx context.Context, runs []store.Run, start
 		}
 		seen[id] = true
 		next := runByID(runs, id)
-		if next == nil {
+		if next == nil || next.Round != start.Round {
 			return nil, nil
-		}
-		if next.Stage == "implement" && (next.Failure == graph.NeedsInput || budgetLimit(*next)) {
-			ok, err := e.hasOperatorAnswer(ctx, next.ID)
-			if err != nil || ok {
-				if ok {
-					return next, nil
-				}
-				return nil, err
-			}
 		}
 		current = *next
 	}
 }
 
-// A process can die after StartRun and before the continuation note; only an adjacent same-round interrupted implement with no main request may supply that link.
+// Before the continuation note, adjacency supplies only the same-round source;
+// a merge question is an answer source, not an implement conversation link.
 func (e *Engine) answerLink(ctx context.Context, runs []store.Run, current store.Run) (int64, error) {
 	if id := continuedID(current); id != 0 {
 		return id, nil
@@ -123,13 +141,21 @@ func (e *Engine) answerLink(ctx context.Context, runs []store.Run, current store
 		if runs[i].ID != current.ID {
 			continue
 		}
-		prev := runs[i-1]
-		if prev.Stage == "implement" && prev.Round == current.Round && prev.Attempt == current.Attempt && (prev.Failure == graph.NeedsInput || budgetLimit(prev) || sameAsInterrupted(prev)) {
+		j := i - 1
+		for j > 0 && integrationGate(runs[j]) {
+			j--
+		}
+		prev := runs[j]
+		if prev.Round == current.Round && (operatorSource(prev) || prev.Stage == "implement" && sameAsInterrupted(prev)) {
 			return prev.ID, nil
 		}
 		break
 	}
 	return 0, nil
+}
+
+func operatorSource(run store.Run) bool {
+	return (run.Stage == "implement" || run.Stage == "merge") && (run.Failure == graph.NeedsInput || budgetLimit(run))
 }
 
 func continuedID(run store.Run) int64 {
