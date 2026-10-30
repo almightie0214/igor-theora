@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {boot,run,flush,move,dispatch,$,document,requests,apiOverrides,writes,storage,context,rows,location,eventStream,back} from './console_dom_fixture.mjs';
+import {boot,run,flush,move,dispatch,$,document,requests,apiOverrides,writes,storage,context,rows,location,eventStream,back,Element} from './console_dom_fixture.mjs';
 const list=(project='A',page=1,task='t')=>`/api/decisions?project=${project}&goal=g&task=${task}&page=${page}`;
 const detail=(seq,project='A')=>`/api/decision/${seq}?project=${project}`;
 const item=(seq='9007199254740993',project='A',task='t')=>({project,seq,goal:'g',task,situation:'상황 <script>unsafe</script>\n전문',choice:'선택 & 원문',reason:'근거\n끝까지 읽기',paths:['cmd/a','cmd/b'],verdict:'redirect',at:'2026-10-15T12:00:00Z',run_id:'9007199254740995',parent_run:'2',attempt:2,round:3,lane:true,advice:[{run_id:'9',request_id:seq,status:'redirect',instruction:'판정 원문\n지시 전체',result:'',started_at:'2026-10-15T12:00:00Z',finished_at:'2026-10-15T12:01:00Z'}],response_status:'unrecorded',question_status:'unlinked',task_chat:'7',responses:[],questions:[]});
@@ -110,8 +110,8 @@ await move('/task/g/t?source=A&decision=55');await flush();assert.match(box.text
 await move('/task/g/t?source=A&decision='+d.seq);await flush();box.querySelector('[data-decision-focus="'+d.seq+':chat"]').focus();
 const absent={...d,task_chat:''};apiOverrides.set(detail(d.seq),absent);await tables({project:'A',tables:['design_chats']});await flush();assert.match(box.textContent,/대화 없음/);assert.equal(document.activeElement,head(d.seq));
 // The history fields mirror DecisionView/DecisionResponse/DecisionQuestion, not inferred text links.
-const human={seq:'9007199254741101',body:'{"human_question":{"request_id":9007199254741081,"verdict":"human","summary":"사람 선택 필요 <b>원문</b>","instruction":"A/B를 확인","reason":"권한 경계"}}',at:d.at,chat_id:'7',turn_id:'9007199254741103',answers:[{input_id:'9007199254741105',source_event:'9007199254741107',body:'A 유지\n사람 답 <img src=x>',at:d.at},{input_id:'9007199254741109',source_event:'9007199254741111',body:'추가 답 & 원문',at:d.at}]};
-const advice=(run_id,request_id,status,instruction,h)=>({run_id,request_id,status,run_status:status==='running'?'running':status==='error'?'failed':'succeeded',instruction:status==='error'?'':instruction,result:status==='running'?'':status==='error'?`{"request_id":${request_id},"error":"${instruction}"}`:`{"request_id":${request_id},"verdict":"${status}","summary":"판정 전문","instruction":"${instruction}","reason":"판정 근거"}`,started_at:d.at,finished_at:status==='running'?'':d.at,...(h?{human_question:h}:{})});
+const human={seq:'9007199254741101',body:'{"human_question":{"request_id":9007199254741081,"verdict":"human","summary":"사람 선택 필요 <b>원문</b>","instruction":"사람에게 확인","reason":"권한 경계"}}'.replace('권한 경계','권한 경계 '+'사람 판단의 긴 원문 '.repeat(200)),at:d.at,chat_id:'7',turn_id:'9007199254741103',answers:[{input_id:'9007199254741105',source_event:'9007199254741107',body:'A 유지\n사람 답 <img src=x>',at:d.at},{input_id:'9007199254741109',source_event:'9007199254741111',body:'추가 답 & 원문',at:d.at}]};
+const advice=(run_id,request_id,status,instruction,h)=>({run_id,request_id,status,run_status:status==='running'?'running':status==='error'?'failed':'succeeded',instruction:status==='error'?'':instruction,result:h?h.body.slice('{"human_question":'.length,-1):status==='running'?'':status==='error'?`{"request_id":${request_id},"error":"${instruction}"}`:`{"request_id":${request_id},"verdict":"${status}","summary":"판정 전문","instruction":"${instruction}","reason":"판정 근거"}`,started_at:d.at,finished_at:status==='running'?'':d.at,...(h?{human_question:h}:{})});
 const history={...d,lane:false,parent_run:'',source_decision:'3',source_input:'9007199254741001',response_status:'recorded',question_status:'linked',responses:[
  {seq:'9007199254741121',run_id:'9007199254741123',at:d.at,situation:'첫 응답 상황',choice:'지시 수용',reason:'첫 응답 이유',source_input:human.answers[0].input_id},
  {seq:'9007199254741125',run_id:'9007199254741127',at:d.at,situation:'두 번째 응답 상황',choice:'일부 거절',reason:'두 번째 근거\n모두 읽기'}],
@@ -141,6 +141,36 @@ box.querySelector('[data-decision-focus="'+rawKey+':copy"]').click();await flush
 history.questions[0].advice.unshift(advice('102','9007199254741081','error','앞선 실패'));
 apiOverrides.set(detail(d.seq),history);await tables({project:'A',tables:['task_inputs','design_turns']});await flush();
 assert.equal(document.activeElement.dataset.decisionFocus,rawKey);assert.equal(raw().parentElement.scrollTop,93);assert.equal(box.scrollTop,217);assert.equal(head(d.seq).getAttribute('aria-expanded'),'true');
+// A hidden browser box exposes zero offsets; only the visible DOM owns a reading position.
+const offsets=['scrollTop','scrollLeft'].map(name=>[name,Object.getOwnPropertyDescriptor(Element.prototype,name)]);
+let hiddenOffsets=0;
+for(const [name,descriptor] of offsets)Object.defineProperty(Element.prototype,name,{...descriptor,
+ get(){if(this.closest('[hidden]')){if(this.closest('#detail-decisions'))hiddenOffsets++;return 0;}return descriptor.get.call(this);},
+ set(value){if(!this.closest('[hidden]'))descriptor.set.call(this,value);}
+});
+try {
+ for(const failed of [false,true]) {
+  const places=[...box.querySelectorAll('[data-decision-scroll]')].map((node,index)=>{
+   node.scrollTop=node.querySelector('.source-text').textContent.length>1000?41+index:0;node.scrollLeft=0;return [node.dataset.decisionScroll,node.scrollTop,node.scrollLeft];
+  });
+  assert.ok(places.length>1);assert.ok(places.some(([,top])=>top>0));box.scrollTop=217;box.scrollLeft=0;
+  const inFlight=deferred();apiOverrides.set(detail(d.seq),inFlight.promise);refresh().click();await flush();
+  const kept=raw();tab('log').focus();tab('log').click();
+  const changed={...history,reason:'숨김 중 받은 새 근거'};
+  if(failed)inFlight.reject(new Error('숨김 중 조회 실패'));else inFlight.resolve(changed);
+  await flush();
+  assert.equal(hiddenOffsets,0,'hidden offsets were treated as a reading position');
+  assert.equal(raw(),kept,'hidden response replaced the reading DOM');assert.equal(document.activeElement,tab('log'));
+  const afterRead=reads();tab('decision').focus();tab('decision').click();await flush();
+  assert.equal(reads(),afterRead,'completed hidden read was fetched again instead of painted');
+  assert.equal(box.scrollTop,217);assert.equal(box.scrollLeft,0);assert.equal(head(d.seq).getAttribute('aria-expanded'),'true');
+  for(const [key,top,left] of places){const node=box.querySelector('[data-decision-scroll="'+key+'"]');assert.equal(node.scrollTop,top,key);assert.equal(node.scrollLeft,left,key);}
+  assert.equal(document.activeElement,tab('decision'));
+  if(failed){assert.match(box.textContent,/숨김 중 조회 실패/);assert.match(box.textContent,/마지막 확인/);}
+  else assert.match(box.textContent,/숨김 중 받은 새 근거/);
+  console.log(`PASS hidden in-flight ${failed?'error':'success'}: zero hidden offset reads, reading DOM kept, pending result painted on return without GET, panel/raw scroll and selected-tab focus kept`);
+ }
+}finally{for(const [name,descriptor] of offsets)Object.defineProperty(Element.prototype,name,descriptor);}
 // Losing a display removes only that link: canonical question/answers remain, and Task room is distinct.
 const noDisplay=structuredClone(history);delete noDisplay.questions[0].advice.at(-1).human_question.chat_id;delete noDisplay.questions[0].advice.at(-1).human_question.turn_id;
 related().focus();apiOverrides.set(detail(d.seq),noDisplay);await tables({project:'A',tables:['design_chats']});await flush();

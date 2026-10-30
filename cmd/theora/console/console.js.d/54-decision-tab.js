@@ -15,7 +15,7 @@ function decisionTabAddress() {
  data.serial++;data.dirty=true;data.full=true;detailTab(state.detailTab);
 }
 function paintDecisionTab() {
- const data=state.decision,box=$('detail-decisions');if(!data)return;
+ const data=state.decision,box=$('detail-decisions');if(!data || box.hidden || $('detail').hidden || document.hidden)return;
  const html=V.decisionTab(data);
  if(box.dataset.html===html)return;
  const top=box.scrollTop,active=box.contains(document.activeElement)?document.activeElement?.dataset.decisionFocus:null;

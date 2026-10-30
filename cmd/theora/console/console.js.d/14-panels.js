@@ -95,7 +95,7 @@ function detailTab(tab) {
  $('detail-log').hidden=state.detailTab!=='log';$('log-pane').hidden=state.detailTab!=='log';$('raw').hidden=state.detailTab!=='log';
  $('detail-goal').hidden=state.detailTab!=='goal';$('detail-overview').hidden=state.detailTab!=='task';
  $('detail-decisions').hidden=state.detailTab!=='decision';
- if(state.detailTab==='decision')loadDecisionTab();
+ if(state.detailTab==='decision'){paintDecisionTab();loadDecisionTab();}
  if(state.detailTab==='goal')loadGoal();
  if(state.detailTab==='task' && state.task && state.taskDirty){state.taskDirty=false;refreshTask(state.serial).catch(fail);}
 }
