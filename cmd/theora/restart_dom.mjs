@@ -3,15 +3,6 @@ const decode=s=>s.replace(/&(?:amp|lt|gt|quot|#39);/g,c=>({'&amp;':'&','&lt;':'<
 class Element {
  constructor(tag='div'){this.tagName=tag;this.children=[];this.attrs={};this.style={setProperty(k,v){this[k]=v;}};this.listeners={};this.dataset={};this.value='';this.selectionStart=0;this.selectionEnd=0;this.selectionDirection='none';this.scrollTop=0;this.scrollLeft=0;this.hidden=false;this.disabled=false;this._html='';}
  get id(){return this.attrs.id;}get parentElement(){return this.parent;}
- get nodeType(){return this.tagName==='#text'?3:1;}
- get nodeName(){return this.tagName.toUpperCase();}
- get data(){return this._text||'';}set data(value){this._text=String(value);}
- get childNodes(){
-  if(!this._text||this.nodeType===3)return this.children;
-  if(!this.leadingText){const owner=this;this.leadingText={nodeType:3,nodeName:'#text',get data(){return owner._text;},get parentElement(){return owner;}};}
-  return [this.leadingText,...this.children];
- }
- setSelectionRange(start,end,direction='none'){this.selectionStart=start;this.selectionEnd=end;this.selectionDirection=direction;}
  get isConnected(){return this===root||!!this.parent?.isConnected;}
  get className(){return this.attrs.class||'';}set className(v){this.attrs.class=v;}
  get classList(){return {toggle:(name,on)=>{const names=new Set(this.className.split(' '));if(on)names.add(name);else names.delete(name);this.className=[...names].join(' ');}};}
@@ -48,9 +39,7 @@ class Element {
  getBoundingClientRect(){let top=0;if(this.id!=='design-thread'&&this.parent){top=this.parent.getBoundingClientRect().top-this.parent.scrollTop;for(const c of this.parent.children){if(c===this)break;top+=c.height;}}return {top,bottom:top+this.height};}
 }
 const root=new Element('main');
-const documentListeners={};
-const selection={anchorNode:null,anchorOffset:0,focusNode:null,focusOffset:0,setBaseAndExtent(anchorNode,anchorOffset,focusNode,focusOffset){Object.assign(this,{anchorNode,anchorOffset,focusNode,focusOffset});}};
-globalThis.document={addEventListener(type,fn){(documentListeners[type]??=[]).push(fn);},removeEventListener(type,fn){documentListeners[type]=(documentListeners[type]||[]).filter(listener=>listener!==fn);},getSelection:()=>selection,createElement:tag=>new Element(tag),getElementById:id=>root.querySelector('#'+id),querySelector:q=>root.querySelector(q),querySelectorAll:q=>root.querySelectorAll(q),activeElement:null};
+globalThis.document={createElement:tag=>new Element(tag),getElementById:id=>root.querySelector('#'+id),querySelector:q=>root.querySelector(q),querySelectorAll:q=>root.querySelectorAll(q),activeElement:null};
 const storage=new Map();globalThis.location={pathname:'/design/7'};globalThis.localStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)};
 globalThis.ResizeObserver=class{static all=[];constructor(fn){this.fn=fn;this.nodes=[];this.active=true;ResizeObserver.all.push(this);}observe(node){this.nodes.push(node);}disconnect(){this.active=false;}check(node){if(this.active&&this.nodes.includes(node))this.fn();}};
 globalThis.MutationObserver=class{static all=[];constructor(fn){this.fn=fn;this.active=true;MutationObserver.all.push(this);}observe(){}disconnect(){this.active=false;}check(){if(this.active)this.fn();}};

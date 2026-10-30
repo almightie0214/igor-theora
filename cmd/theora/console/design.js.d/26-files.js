@@ -188,7 +188,7 @@
    if(!currentEditor(e)||data?.chat.pending_choice||e.change!==change||e.composing||files!==oldFiles||files.length||e.input.value)return;
    e.editing={id:turn.id,edit_version:turn.edit_version};e.input.value=turn.text;e.change++;
    files=loaded;
-   fileError='';paintFiles();paintModels();focusEntry(e);
+   fileError='';paintFiles();paintModels();e.input.focus();
   }catch(error){if(!error.cancelled && currentEditor(e)){fileError=error.message;paintFiles();}}
   finally{if(currentEditor(e)){sending=false;paintSend();paintQueue(document);}}
  }

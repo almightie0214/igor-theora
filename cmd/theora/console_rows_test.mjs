@@ -696,7 +696,7 @@ console.log('PASS choice entry: hint follows the same textarea; whitespace/text/
  assert.equal(closed.querySelector('.design-choice-meta').textContent,closed.querySelector('time').textContent+'닫음');
  assert.equal(control('design-text').disabled,false);assert.equal(control('design-attach').disabled,false);
  assert.equal(control('design-send').hidden,false);assert.equal(control('design-text').value,'닫은 뒤 보낼 글');
- assert.ok(globalThis.document.activeElement===(control('design-pc-text').hidden?control('design-text'):control('design-pc-text')),'closing must focus the unlocked composer');
+ assert.ok(globalThis.document.activeElement===control('design-text'),'closing must focus the unlocked composer');
  await drawClose();assert.equal(designRoot.querySelector('[data-choice="95"]').querySelectorAll('button,input,textarea').length,0);
  detail.turns[0].choice_closed_at='0001-01-01T00:00:00Z';await drawClose();
  const withoutTime=designRoot.querySelector('[data-choice="95"]');

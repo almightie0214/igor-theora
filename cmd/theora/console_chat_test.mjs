@@ -400,7 +400,7 @@ test('bubbles keep time, metadata, work and decision input through updates',asyn
   assert.deepEqual(writes[2],{path:'/design/choice/close',body:{chat:7,source_turn_id:75}});assert.equal(writes.length,3);
   const closed=answer(75).querySelector('[data-choice]');
   assert.equal(closed.querySelector('[data-choice-note]'),null);assert.equal(closed.querySelector('.design-choice-reply').textContent,'닫음');
-  assert.equal(document.getElementById('design-text').disabled,false);assert.equal(document.activeElement,document.getElementById('design-pc-text'));
+  assert.equal(document.getElementById('design-text').disabled,false);assert.equal(document.activeElement,document.getElementById('design-text'));
  } finally {window.matchMedia=previousMedia;window.innerWidth=1024;root.replaceChildren();}
 });
 
@@ -1021,8 +1021,7 @@ test('new chat project selection keeps the composer and its model',async()=>{
 
 test('request bubbles own sending, uncertainty, rejection and drafts across controllers',async t=>{
  const input=()=>document.getElementById('design-text'),button=()=>document.getElementById('design-send');
- const pcInput=()=>document.getElementById('design-pc-text');
- const type=text=>{const surface=pcInput().hidden?input():pcInput();if(surface===input())surface.value=text;else surface.textContent=text;surface.dispatchEvent({type:'input'});};
+ const type=text=>{input().value=text;input().dispatchEvent({type:'input'});};
  const local=id=>root.querySelector('[data-local="'+id+'"]'),action=id=>local(id)?.querySelector('[data-local-action]');
  const stored=()=>[...records].filter(([key])=>String(key).startsWith('send:'));
  const deferred=()=>{let resolve;const promise=new Promise(done=>resolve=done);return {promise,resolve};};
@@ -1045,66 +1044,37 @@ test('request bubbles own sending, uncertainty, rejection and drafts across cont
   const attach=async(name='note.txt',mime='text/plain')=>{document.getElementById('design-file-input').onchange({target:{files:[new File(['첨부 bytes'],name,{type:mime})],value:''}});await controller.chatIdle();};
   create();await draw();return {room,writes,errors,draw,attach,start,adopted:()=>adopted,failDetail:()=>{detailError=true;},idle:()=>controller.chatIdle(),fresh:async(idle=true)=>{if(idle)await controller.chatIdle();root.replaceChildren();create();await draw(shownChat,shownSource,idle);},retry:async(id,status)=>{reply=deferred();arrived=deferred();const done=action(id).onclick();await arrived.promise;reply.resolve(status);await done;await controller.chatIdle();}};
  };
- await t.test('PC plain text preserves native lines, whitespace and Unicode in storage and payloads',async()=>{
-  const s=await setup();
-  for(const [html,raw] of [
-   [null,'  한글\t👩‍💻 e\u0301 <tag>\n\n '],
-   ['앞<div>중간</div><div><br></div><div><br></div>','앞\n중간\n\n'],
-   ['앞<br>뒤<br><br>','앞\n뒤\n'],
-   ['<br><div>다음</div>','\n다음'],
-   ['<span>앞<br></span><span>뒤</span>','앞\n뒤'],
-   ['<p>첫 줄</p><p>둘째</p>','첫 줄\n둘째']
-  ]){
-   const pc=pcInput();if(html===null)pc.textContent=raw;else pc.innerHTML=html;
-   const first=pc.firstChild;pc.dispatchEvent({type:'input'});await s.idle();
-   assert.equal(input().value,raw);assert.equal(records.get(7).text,raw);assert.equal(pc.firstChild,first,'native input was rewritten');
-   const pending=s.start();await pending.arrived;assert.equal(s.writes.at(-1).payload.text,raw);
-   pending.finish({status:400,error:'원문 그대로 복원'});await pending.done;await s.idle();assert.equal(pcInput().textContent,raw);
-  }
+ await t.test('textarea preserves whitespace, trailing newlines and Unicode in storage and payloads',async()=>{
+  const s=await setup(),raw='  한글\t👩‍💻 e\u0301 <tag>\n\n';
+  type(raw);await s.idle();
+  assert.equal(input().value,raw);assert.equal(records.get(7).text,raw);
+  const pending=s.start();await pending.arrived;assert.equal(s.writes.at(-1).payload.text,raw);
+  pending.finish({status:400,error:'원문 그대로 복원'});await pending.done;await s.idle();assert.equal(input().value,raw);
  });
- await t.test('upper text edits and a cross-wrapper backward selection retain source offsets',async()=>{
-  const media=window.matchMedia,queries=new Map();let narrow=false;
-  window.matchMedia=pattern=>{if(!queries.has(pattern))queries.set(pattern,{get matches(){return pattern==='(width < 689px)'?narrow:false;},listeners:[],addEventListener(_type,fn){this.listeners.push(fn);}});return queries.get(pattern);};
-  try {
-   const s=await setup(),pc=pcInput(),canonical=input();pc.innerHTML='<span>윗글 👩‍💻</span><span>\n아랫글  </span>';
-   const upper=pc.children[0].firstChild,lower=pc.children[1].firstChild;pc.focus();
-   upper.data='수정 👩‍💻';document.getSelection().setBaseAndExtent(lower,4,upper,1);pc.dispatchEvent({type:'input'});await s.idle();
-   const raw='수정 👩‍💻\n아랫글  ';assert.equal(canonical.value,raw);assert.equal(records.get(7).text,raw);assert.equal(String(document.getSelection()),raw.slice(1,upper.data.length+4));
-   await s.draw();assert.equal(pc.children[0].firstChild,upper);assert.equal(document.getSelection().anchorNode,lower);assert.equal(document.getSelection().focusNode,upper);
-   narrow=true;for(const fn of queries.get('(width < 689px)').listeners)fn();
-   assert.equal(document.activeElement,canonical);assert.equal(canonical.selectionStart,1);assert.equal(canonical.selectionEnd,upper.data.length+4);assert.equal(canonical.selectionDirection,'backward');
-   const end=canonical.selectionEnd;narrow=false;for(const fn of queries.get('(width < 689px)').listeners)fn();
-   document.getSelection().deleteFromDocument();pc.dispatchEvent({type:'input'});await s.idle();
-   assert.equal(document.activeElement,pc);assert.equal(pc.textContent,raw.slice(0,1)+raw.slice(end));assert.equal(records.get(7).text,canonical.value);assert.deepEqual(s.writes,[]);
-   const saved=canonical.value;await s.draw(8);pc.textContent='옛 표면 입력';pc.dispatchEvent({type:'input'});await s.idle();assert.equal(input().value,'');assert.equal(records.get(7).text,saved);
-  } finally {window.matchMedia=media;}
- });
- await t.test('both native surfaces defer mode changes until composition ends with selection and focus',async()=>{
+ await t.test('width and touch changes retain the textarea during composition without sending',async()=>{
   const media=window.matchMedia,queries=new Map();let narrow=false,touch=false;
   window.matchMedia=pattern=>{if(!queries.has(pattern))queries.set(pattern,{get matches(){return pattern==='(width < 689px)'?narrow:pattern==='(hover: none), (pointer: coarse)'?touch:false;},listeners:[],addEventListener(_type,fn){this.listeners.push(fn);}});return queries.get(pattern);};
   const change=pattern=>{for(const fn of queries.get(pattern).listeners)fn();};
   try {
-   const s=await setup(),pc=pcInput(),canonical=input();type(' 앞\n조합 🙂\n');pc.focus();
-   const text=pc.firstChild;document.getSelection().setBaseAndExtent(text,7,text,2);pc.dispatchEvent({type:'compositionstart'});
-   narrow=true;change('(width < 689px)');assert.equal(pc.hidden,false);assert.equal(canonical.hidden,true);assert.equal(document.activeElement,pc);assert.equal(pc.firstChild,text);
-   pc.dispatchEvent({type:'keydown',key:'Enter',ctrlKey:true,preventDefault(){}});await button().onclick();assert.deepEqual(s.writes,[]);
-   text.data=' 앞\n확정 🙂\n';pc.dispatchEvent({type:'compositionend'});await s.idle();
-   assert.equal(pc.hidden,true);assert.equal(canonical.hidden,false);assert.equal(document.activeElement,canonical);assert.equal(canonical.value,text.data);assert.equal(records.get(7).text,text.data);
-   assert.equal(canonical.selectionStart,2);assert.equal(canonical.selectionEnd,7);assert.equal(canonical.selectionDirection,'backward');
-   canonical.dispatchEvent({type:'compositionstart'});canonical.value+='끝';canonical.setSelectionRange(1,4,'backward');canonical.dispatchEvent({type:'input'});
-   narrow=false;change('(width < 689px)');assert.equal(canonical.hidden,false);assert.equal(pc.hidden,true);
-   canonical.dispatchEvent({type:'compositionend'});await s.idle();assert.equal(document.activeElement,pc);assert.equal(pc.textContent,canonical.value);assert.equal(pcInput(),pc);assert.equal(input(),canonical);
-   assert.equal(document.getSelection().anchorOffset,4);assert.equal(document.getSelection().focusOffset,1);
-   touch=true;change('(hover: none), (pointer: coarse)');assert.equal(document.activeElement,canonical);assert.equal(pc.hidden,true);assert.equal(canonical.selectionDirection,'backward');assert.deepEqual(s.writes,[]);
+   const s=await setup(),composer=input();type(' 앞\n조합 🙂\n');composer.focus();composer.setSelectionRange(2,7,'backward');composer.dispatchEvent({type:'compositionstart'});
+   for(const [nextNarrow,nextTouch] of [[true,false],[false,false],[false,true]]){
+    narrow=nextNarrow;touch=nextTouch;change('(width < 689px)');change('(hover: none), (pointer: coarse)');
+    assert.equal(input(),composer);assert.equal(composer.hidden,false);assert.equal(composer.disabled,false);assert.equal(document.activeElement,composer);
+    assert.deepEqual([composer.selectionStart,composer.selectionEnd,composer.selectionDirection],[2,7,'backward']);
+    composer.dispatchEvent({type:'keydown',key:'Enter',ctrlKey:true,preventDefault(){}});await button().onclick();assert.deepEqual(s.writes,[]);
+   }
+   type(' 앞\n확정 🙂\n');composer.setSelectionRange(2,7,'backward');composer.dispatchEvent({type:'compositionend'});await s.idle();
+   assert.equal(records.get(7).text,composer.value);assert.equal(document.activeElement,composer);assert.equal(composer.selectionDirection,'backward');assert.deepEqual(s.writes,[]);
+   const saved=composer.value;await s.draw(8);composer.value='옛 입력';composer.dispatchEvent({type:'input'});await s.idle();assert.equal(input().value,'');assert.equal(records.get(7).text,saved);assert.deepEqual(s.writes,[]);
   } finally {window.matchMedia=media;}
  });
- await t.test('queued source restoration and PC edits use the same edit payload and attachments',async()=>{
+ await t.test('queued source restoration and textarea edits use the same edit payload and attachments',async()=>{
   const s=await setup(),raw=' 대기 글\n🙂\n';s.room.turns=[{id:71,text:raw,delivery:'queued',edit_version:2}];await s.draw();
   await root.querySelector('[data-queue="71"] [data-queue-action="edit"]').onclick();
-  assert.equal(input().value,raw);assert.equal(pcInput().textContent,raw);assert.equal(document.activeElement,pcInput());
+  assert.equal(input().value,raw);assert.equal(document.activeElement,input());
   type(' 위쪽 수정\n끝  \n');await s.attach();await button().onclick();await s.idle();
   assert.equal(s.writes.length,1);assert.equal(s.writes[0].path,'/design/queue/edit');assert.equal(s.writes[0].payload.text,' 위쪽 수정\n끝  \n');assert.equal(s.writes[0].payload.edit_version,2);
-  assert.equal(Buffer.from(s.writes[0].payload.attachments[0].data,'base64').toString(),'첨부 bytes');assert.equal(input().value,'');assert.equal(pcInput().textContent,'');
+  assert.equal(Buffer.from(s.writes[0].payload.attachments[0].data,'base64').toString(),'첨부 bytes');assert.equal(input().value,'');
  });
  await t.test('selection-only moves survive edit cancel, program replacement and an external-input mode switch',async()=>{
   const media=window.matchMedia,queries=new Map();let narrow=false;
@@ -1112,56 +1082,52 @@ test('request bubbles own sending, uncertainty, rejection and drafts across cont
   try {
    const s=await setup();s.room.turns=[{id:71,text:'대기 원문',delivery:'queued',edit_version:2}];await s.draw();
    await root.querySelector('[data-queue="71"] [data-queue-action="edit"]').onclick();
-   const pc=pcInput(),canonical=input(),selection=document.getSelection();type('앞부분과 끝부분');pc.focus();
-   selection.setBaseAndExtent(pc.firstChild,1,pc.firstChild,1);pc.dispatchEvent({type:'input'});
+   const canonical=input();type('앞부분과 끝부분');canonical.focus();
+   canonical.setSelectionRange(1,1);canonical.dispatchEvent({type:'input'});
    // Moving a native range without input must outlive focus on a non-editing control.
-   selection.setBaseAndExtent(pc.firstChild,5,pc.firstChild,2);
+   canonical.setSelectionRange(2,5,'backward');
    const cancel=document.getElementById('design-edit-cancel');cancel.focus();cancel.click();await s.idle();
-   assert.equal(document.activeElement,pc);assert.equal(canonical.value,'앞부분과 끝부분');assert.equal(selection.anchorOffset,5);assert.equal(selection.focusOffset,2);
+   assert.equal(document.activeElement,canonical);assert.equal(canonical.value,'앞부분과 끝부분');
    assert.equal(canonical.selectionStart,2);assert.equal(canonical.selectionEnd,5);assert.equal(canonical.selectionDirection,'backward');
-   // A program value write owns its new caret, not the previous PC document's selection.
    canonical.value='프로그램 교체 원문';await s.attach();
-   assert.equal(pc.textContent,canonical.value);assert.equal(selection.anchorNode,pc.firstChild);assert.equal(selection.anchorOffset,canonical.value.length);assert.equal(selection.focusOffset,canonical.value.length);
-   selection.setBaseAndExtent(pc.firstChild,6,pc.firstChild,1);
+   assert.equal(canonical.selectionStart,canonical.value.length);assert.equal(canonical.selectionEnd,canonical.value.length);
+   canonical.setSelectionRange(1,6,'backward');
    document.getElementById('design-model').click();document.getElementById('design-model-name').click();
    const search=document.getElementById('design-model-search');assert.equal(document.activeElement,search);
-   selection.setBaseAndExtent(search,0,search,0);
    narrow=true;for(const fn of queries.get('(width < 689px)').listeners)fn();await s.idle();
-   assert.equal(pc.hidden,true);assert.equal(canonical.hidden,false);assert.equal(document.activeElement,search);
+   assert.equal(canonical.hidden,false);assert.equal(document.activeElement,search);
    assert.equal(canonical.selectionStart,1);assert.equal(canonical.selectionEnd,6);assert.equal(canonical.selectionDirection,'backward');
    assert.equal(records.get(7).text,'프로그램 교체 원문');assert.deepEqual(s.writes,[]);
   } finally {window.matchMedia=media;}
  });
- await t.test('PC lock rejects edits and paste while unlocked image paste uses existing attachments',async()=>{
-  const s=await setup();type('잠금 전 글');const pc=pcInput();await s.idle();s.room.chat.pending_choice=70;await s.draw();
-  assert.equal(pc.getAttribute('contenteditable'),'false');assert.equal(pc.getAttribute('aria-description'),'결정 카드에 먼저 답하세요');
+ await t.test('decision lock retains textarea drafts and blocks image attachments until unlocked',async()=>{
+  const s=await setup();type('잠금 전 글');const composer=input();await s.idle();s.room.chat.pending_choice=70;await s.draw();
+  assert.equal(composer.disabled,true);assert.equal(composer.placeholder,'결정 카드에 먼저 답하세요');
   const image=new File(['image bytes'],'paste.png',{type:'image/png'}),paste=()=>({type:'paste',clipboardData:{items:[{kind:'file',type:'image/png',getAsFile:()=>image}]},preventDefault(){this.defaultPrevented=true;}});
-  const before={type:'beforeinput',preventDefault(){this.defaultPrevented=true;}};pc.dispatchEvent(before);assert.equal(before.defaultPrevented,true);
-  const blocked=paste();pc.dispatchEvent(blocked);assert.equal(blocked.defaultPrevented,true);pc.textContent='잠금 침입';pc.dispatchEvent({type:'input'});await s.idle();
-  assert.equal(input().value,'잠금 전 글');assert.equal(pc.textContent,'잠금 전 글');assert.equal(records.get(7).text,'잠금 전 글');assert.equal(records.get(7).files.length,0);assert.deepEqual(s.writes,[]);
-  delete s.room.chat.pending_choice;await s.draw();const allowed=paste();pc.dispatchEvent(allowed);await s.idle();assert.equal(allowed.defaultPrevented,true);assert.equal(pc.getAttribute('contenteditable'),'plaintext-only');
+  composer.dispatchEvent(paste());await button().onclick();await s.idle();
+  assert.equal(composer.value,'잠금 전 글');assert.equal(records.get(7).text,'잠금 전 글');assert.equal(records.get(7).files.length,0);assert.deepEqual(s.writes,[]);
+  delete s.room.chat.pending_choice;await s.draw();const allowed=paste();composer.dispatchEvent(allowed);await s.idle();assert.equal(allowed.defaultPrevented,true);assert.equal(composer.disabled,false);
   assert.equal(await records.get(7).files[0].blob.text(),'image bytes');assert.equal(input().value,'잠금 전 글');
  });
  await t.test('raw edits, clearing and composition keep one editor and never submit on their own',async()=>{
-  const s=await setup(),composer=input(),pc=pcInput(),fileInput=document.getElementById('design-file-input');
+  const s=await setup(),composer=input(),fileInput=document.getElementById('design-file-input');
   const controls=['design-model','design-attach','design-edit-cancel','design-action','design-context-read','design-send','design-stop'].map(id=>[id,document.getElementById(id)]);
-  const kept=()=>{assert.equal(input(),composer);assert.equal(pcInput(),pc);assert.equal(document.getElementById('design-file-input'),fileInput);for(const [id,node] of controls)assert.equal(document.getElementById(id),node);assert.ok(composer.isConnected);};
+  const kept=()=>{assert.equal(input(),composer);assert.equal(document.getElementById('design-file-input'),fileInput);for(const [id,node] of controls)assert.equal(document.getElementById(id),node);assert.ok(composer.isConnected);};
   type(' \n');await button().onclick();assert.deepEqual(s.writes,[]);assert.equal(composer.value,' \n');assert.equal(button().hidden,true);
   type('');await s.attach();assert.equal(composer.value,'');
   for(const value of [' \n', '  본문\n다음 줄  ', '']){
-   type(value);pc.focus();const text=pc.firstChild||pc;document.getSelection().setBaseAndExtent(text,value.length,text,0);
-   const selected=document.getSelection();
-   await s.draw();await s.idle();kept();assert.equal(composer.value,value);assert.equal(document.activeElement,pc);
-   assert.equal(selected.anchorNode,text);assert.equal(selected.anchorOffset,value.length);assert.equal(selected.focusOffset,0);
+   type(value);composer.setSelectionRange(0,value.length,'backward');composer.focus();
+   await s.draw();await s.idle();kept();assert.equal(composer.value,value);assert.equal(document.activeElement,composer);
+   assert.equal(composer.selectionStart,0);assert.equal(composer.selectionEnd,value.length);assert.equal(composer.selectionDirection,'backward');
    assert.equal(records.get(7).text,value);assert.equal(await records.get(7).files[0].blob.text(),'첨부 bytes');assert.deepEqual(s.writes,[]);
   }
-  pc.dispatchEvent({type:'compositionstart'});type('  조합 중\n ');const text=pc.firstChild;document.getSelection().setBaseAndExtent(text,4,text,2);
-  const chain=[];for(let node=pc;node&&node!==root;node=node.parentElement)chain.push(node);
-  const remove=proto.remove;proto.remove=function(){assert.equal(this.contains(pc),false,'composition disconnected the editor');return remove.call(this);};
+  composer.dispatchEvent({type:'compositionstart'});type('  조합 중\n ');composer.setSelectionRange(2,4,'backward');
+  const chain=[];for(let node=composer;node&&node!==root;node=node.parentElement)chain.push(node);
+  const remove=proto.remove;proto.remove=function(){assert.equal(this.contains(composer),false,'composition disconnected the editor');return remove.call(this);};
   try {await s.draw();await s.idle();kept();}finally{proto.remove=remove;}
-  for(const node of chain)assert.ok(node.isConnected);assert.equal(composer.value,'  조합 중\n ');assert.equal(document.getSelection().anchorOffset,4);assert.equal(document.getSelection().focusOffset,2);
-  pc.dispatchEvent({type:'keydown',key:'Enter',ctrlKey:true,isComposing:true,preventDefault(){}});await button().onclick();assert.deepEqual(s.writes,[]);
-  pc.dispatchEvent({type:'compositionend'});await s.idle();kept();assert.equal(composer.selectionDirection,'backward');assert.deepEqual(s.writes,[]);
+  for(const node of chain)assert.ok(node.isConnected);assert.equal(composer.value,'  조합 중\n ');assert.equal(composer.selectionStart,2);assert.equal(composer.selectionEnd,4);
+  composer.onkeydown({key:'Enter',ctrlKey:true,isComposing:true,preventDefault(){}});await button().onclick();assert.deepEqual(s.writes,[]);
+  composer.dispatchEvent({type:'compositionend'});await s.idle();kept();assert.equal(composer.selectionDirection,'backward');assert.deepEqual(s.writes,[]);
   await s.fresh();assert.equal(input().value,'  조합 중\n ');assert.equal(await records.get(7).files[0].blob.text(),'첨부 bytes');assert.deepEqual(s.writes,[]);
   const restored=input(),pending=s.start();await pending.arrived;
   assert.equal(input(),restored);assert.equal(s.writes[0].payload.text,'  조합 중\n ');assert.equal(s.writes[0].payload.attachments[0].name,'note.txt');assert.equal(Buffer.from(s.writes[0].payload.attachments[0].data,'base64').toString(),'첨부 bytes');assert.equal(input().value,'');
