@@ -322,11 +322,20 @@ for(const outcome of ['complete','navigate same URL','hidden','Esc']){
  if(outcome!=='complete'){assert.equal(document.body.inert,false,'cancellation unlocks before idle completes');assert.equal(run('state.languageBusy'),false);}
  finishIdle(false);await flush();assert.equal(reloads,outcome==='complete'?1:0,outcome);
 }
-for(const outcome of ['navigate same URL','hidden']){
- node=await mousePage();bindAction('reload');const draft=new Element('textarea');draft.value='확인 중 글';node.append(draft);
+for(const outcome of ['navigate same URL','hidden','Esc','preferences']){
+ node=await mousePage();bindAction('reload');const draft=new Element('textarea');draft.value='확인 중 글';node.append(draft);draft.setSelectionRange(1,4,'backward');draft.focus();
+ const address=F.location.href;
  await gesture(node,'LR');assert.ok($('mouse-refresh-confirm')?.open);
- if(outcome==='navigate same URL')await move('/tasks');else {document.hidden=true;dispatch('visibilitychange',{target:document});document.hidden=false;}
+ const button=$('mouse-refresh-confirm').querySelector('[data-action="dialog-cancel"]');button.focus();assert.equal(document.activeElement===button,true,'confirmation owns focus before cancellation');
+ if(outcome==='navigate same URL')await move('/tasks');
+ else if(outcome==='hidden'){document.hidden=true;dispatch('visibilitychange',{target:document});document.hidden=false;}
+ else if(outcome==='Esc')dispatch('keydown',{target:button,key:'Escape'});
+ else run('gesturePreferences.apply(gesturePreferences.read())');
  await flush();assert.equal($('mouse-refresh-confirm'),null);assert.equal(reloads,0);assert.equal(document.body.inert,false);
+ if(['Esc','preferences'].includes(outcome)){
+  assert.equal(F.location.href,address);assert.equal(draft.value,'확인 중 글');assert.equal(document.activeElement===draft,true,outcome+' restores the original input focus');
+  assert.deepEqual([draft.selectionStart,draft.selectionEnd,draft.selectionDirection],[1,4,'backward'],outcome+' retains the original selection');
+ }
 }
 node=await mousePage();bindAction('reload');run('design.chatIdle=async()=>{throw new Error("mouse idle failed")}');await gesture(node,'LR');assert.equal(reloads,0);assert.match($('toasts').textContent,/mouse idle failed/);assert.equal(document.body.inert,false);
 console.log('PASS pending mouse leave: duplicate press blocked; same-URL navigation/hidden/Esc abort before idle completion; confirmation invalidation and idle failure unlock');
