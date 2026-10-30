@@ -282,7 +282,7 @@ func recordedRepositoryGate(f *fixture, a *attemptState, merged bool) error {
 	if err := f.e.openStage(f.ctx, a, "gate"); err != nil {
 		return err
 	}
-	err := f.e.checkedGate(f.ctx, a, f.dir, a.base, merged)
+	err := f.e.gate(f.ctx, a, f.dir, a.base, merged)
 	if closeErr := f.e.closeStage(f.ctx, a, err, ""); closeErr != nil {
 		return closeErr
 	}

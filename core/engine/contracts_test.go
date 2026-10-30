@@ -79,6 +79,9 @@ func TestTaskMerge(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"MergePushAckLost", caseMergePushAckLost},
 		{"MergeResultWriteFailure", caseMergeResultWriteFailure},
+		{"CandidateGrowth", caseCandidateGrowth},
+		{"HistoricalLineGrant", caseHistoricalLineGrant},
+		{"CandidateBudgetFileOutOfScope", caseCandidateBudgetFileOutOfScope},
 	})
 }
 
@@ -87,6 +90,7 @@ func TestMergeGate(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"MergedGateRerunRecordsTree", caseMergedGateRerunRecordsTree},
 		{"MergedGateFailureContinuesAttempt", caseMergedGateFailureContinuesAttempt},
+		{"MergedGrowth", caseMergedGrowth},
 	})
 }
 
@@ -176,15 +180,6 @@ func TestGateDefinition(t *testing.T) {
 		{"GateEmptyCommandsStillRejected", caseGateEmptyCommandsStillRejected},
 		{"GateAbsenceReadErrors", caseGateAbsenceReadErrors},
 		{"RepositoryGateDefinition", caseRepositoryGateDefinition},
-	})
-}
-
-func TestCodeBudget(t *testing.T) {
-	t.Parallel()
-	checkInputs(t, []contractInput{
-		{"LineBudgetAutoGrantCandidate", caseLineBudgetAutoGrantCandidate},
-		{"LineBudgetTablesStillBlock", caseLineBudgetTablesStillBlock},
-		{"CandidateBudgetFileOutOfScope", caseCandidateBudgetFileOutOfScope},
 	})
 }
 

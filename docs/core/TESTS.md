@@ -137,8 +137,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - TaskAdmission — 완료된 직접 선행·실행 선택·슬롯·touches 조건을 만족한 Task를 빈자리에 우선순위·뒤쪽 사슬 길이·최초 요청·등록 순으로 시작한다. 순위 변화·새 우선 후보·병렬 수 감소에도 실행 중 구현과 fix 구현은 유지하고 자연 완료 뒤 빈자리를 배정하며 touches에 막힌 우선 후보가 독립 후보의 빈자리를 예약하지 않는다. 공유 슬롯도 점유가 자연 수렴하며 비교 쌍의 그룹 취득 거부·시작 실패·미시작·worker 종료에 슬롯을 누수하지 않고 비교·내부 역할을 일반 실행 범위와 섞지 않는다. 설계 admission fetch 실패·main hash 불일치로 보류한 Goal은 제외해 같은 touches의 다른 Goal을 그 Tick에 시작하며, 뒤에서 touches 대기만 하는 Goal을 미리 fetch하지 않는다. 앞 Goal의 admission fetch 중 선택이 해제돼도 미검증 뒤 Goal을 대신 dispatch하지 않고 다음 admission에서 main의 설계를 확인해 시작하거나 재발행까지 보류한다. — DESIGN §4.2·§4.3-1·§4.5·§4.9·§4.10
 - TaskAttempt — 구현·capture·선택적 gate·독립 review를 거친 후보만 병합으로 보내며 실패는 정해진 round·attempt 한도와 피드백으로 처리하고, implement 뒤의 run 밖 대기는 Task별 worker 하나가 저장 상태로 시작·유지·합류를 맞추고 마지막 본 응답에 캐시 TTL이 있을 때만 capture·gate·review·병합 tree gate·사람 대기를 시간 상한 없이 비용 예산까지 잇는다. 원본은 현재 attempt의 가장 최근 본 요청이며 모델 호출 없는 implement도 원본·누계·PriorCache를 바꾸지 않고, 종료 저장의 Wake로 긴 gate 중에도 시작하며 새 implement run을 연 직후 합류한다. 실행 선택 해제·사용자 정지·닫기·done·attempt 실패·엔진 종료에는 합류하고 stopping·running implement 중 시작하지 않으며 정상 Refresh 응답 대기의 다른 wake는 취소·중복 전송을 만들지 않는다. Refresh 요청·응답 쌍 비용은 재기동에도 이어지고 응답·사용량이 없으면 최대 비용으로 세며 다음 적중 비용까지 예산 안일 때만 보내고 cost cap WARN으로 끝난다. 실패·결과 없는 전송 뒤에는 도구 worker에서 Task worker로 바뀌거나 wake·재기동해도 같은 원본에 더 보내지 않고 새 본 요청만 예산을 새로 연다. 다음 구현 run은 이전 run events의 마지막 본 요청·응답 및 그 뒤 성공한 도구·Task Refresh 상태를 받아 첫 응답도 판정하고 같은 캐시 항목의 5분 이상 적중 중 응답 TTL이 5m이고 마지막 성공 Refresh 시작 뒤 5분 미만에 시작한 요청만 ka_kept_tokens로 남긴다. TTL이 없어 Task 캐시 유지를 시작하지 않아도 연속성을 판정한다. 지적 round의 fixed submit은 reviewer 설정의 읽기 전용 자식 원인 판정을 한 번 받고 미해결 안내 뒤 같은 round에서 재제출하며 판정 실패는 fail-open이며 종전 run 시간을 넘겨도 판정을 계속하고 실제 부모 취소·기한 종료만 interrupted 자식 종료와 미제출로 처리한다. — DESIGN §4.3·§4.4
 - TaskGitState — 구현 전 기록한 자기 Task의 기대 Git 상태를 재진입·lane 합류·capture 경계에서 검증하고 sequencer를 포함한 불일치나 기록 실패는 후보 생성 없이 현장을 보존하며 이상 tree를 재사용하지 않는다. — DESIGN §4.3·§4.7·§9.3
-- TaskMerge — 검증한 후보를 upstream에 non-force push로 게시하고 게시 확인과 성공 결과 저장 뒤에만 done으로 기록한다. — DESIGN §4.3
-- MergeGate — head 이동 뒤 병합한 최종 tree를 그 head의 gate로 검사하고 무관한 Go 실패만 한 번 재검사하며 계속 실패하면 같은 attempt의 fix round로 돌린다. — DESIGN §4.3·§4.8
+- TaskMerge — 규모가 증가한 후보도 검증 뒤 upstream에 non-force push로 게시하고 저장된 grant의 Budget commit 게시와 예산 파일 불변을 유지하며 게시 확인과 성공 결과 저장 뒤에만 done으로 기록한다. — DESIGN §4.3
+- MergeGate — head 이동 뒤 규모가 증가한 병합 최종 tree도 그 head의 gate로 검사하고 구조 위반·실제 gate 실패는 막으며 무관한 Go 실패만 한 번 재검사하고 계속 실패하면 같은 attempt의 fix round로 돌린다. — DESIGN §4.3·§4.8
 - ConflictRound — 충돌과 남은 표식은 두 변경의 의도를 지킬 같은 대화의 별도 충돌 round에서 풀며 재기동 뒤에도 해소 중인 작업을 잇는다. — DESIGN §4.8
 - HeadSynchronization — 재진입·capture에서 움직인 head를 안전하게 맞추고 편집·pending merge를 잃지 않으며 병합하지 못한 head와 submit 절차를 알리고 동기화한 새 tree를 검사 없이 통과시키지 않는다. — DESIGN §4.3-3·§4.7·§4.8
 - AttemptInheritance — 실패한 작업·출력을 먼저 남기고 다음 attempt가 소유·HEAD·남은 변경을 확인해 이어받거나 안전하게 새 작업을 시작하며 새 대화와 이어지는 대화 모두에 병합하지 못한 head와 submit 절차를 알린다. — DESIGN §4.7
@@ -155,7 +155,6 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GateTaskChecks — Theora 명령도 raw 계획 뒤 실제 argv를 준비하여 checks 포함 관계를 유지하고, selector·파일 명령·독립 checks·2a base/candidate는 각각 실제 Dir의 루트를 링크하며 준비 오류는 실행 전 실패한다. 후보 gate는 의미상 포함이 확정된 Go Task checks를 직접 전체 검사의 패키지 합집합으로 한 번 충족하고 원래 argv를 실제 명령·원문에 연결하며, 다른 옵션·불명 입력과 환경/기본 사용자 설정의 GOFLAGS는 원래 checks를 별도 실행하며, 선택된 import path·하위 패턴은 계획 때 판정한다. selector·gate 고정 패키지·check의 workspace·중첩 module·vendored 패키지 등 확정하지 못한 매핑은 원래 checks로 남겨 성공 gate를 실패로 바꾸지 않는다. 실패·잘림·불완전 출력을 충족으로 승격하지 않는다. 정의 없음·병합 tree·회귀 검사 쌍을 구별하고 재진입·무변경 후보의 gate 재사용은 검사 입력 키가 같을 때만 허용하며 일치하는 run의 출력·원문 참조를 함께 리뷰에 전달한다. — DESIGN §4.7·§4.8·§6.1·§6.4·§7.7
 - RuntimePacket — Theora Task의 실행 입력은 현재 프로세스 revision과 직접 선행 commit의 포함·미포함·미확인 관측을 전달하고 재진입에도 현재 관측을 쓴다. — DESIGN §7.7
 - SubmitScope — 실제 제출 tree를 기록하고 allowed 밖 변경이나 adjacent 누락만으로 제출을 막지 않으며 예산 불변과 조회 오류는 유지한다. — DESIGN §3.5·§4.3
-- CodeBudget — 후보·병합 tree의 실제 코드 예산을 게시 전에 검사하고 권한 있는 증액·구조 오류 수정만 허용하며 원본 예산 파일의 임의 변경을 거부한다. — DESIGN §3.1·§3.4
 - BudgetGrant — 저장된 예산 실패로 멈춘 작업은 유효한 승인으로 같은 작업·대화와 승인 이유를 잇고 재시도에서는 지난 실행의 대화를 되살리지 않는다. 현행 질문 답을 실제 소비한 구현의 한도 승인도 ready·paused 재진입의 실제 요청에 승인 이유와 대화를 전달한다. — DESIGN §7.6·§3.6·§12.4
 - GoalDesignPublication — 등록 설계는 통합 head에 판본별로 직접 게시하고 실패는 해당 Goal만 보류하며 Task가 바꾼 설계를 과거 판본으로 덮지 않는다. Task admission·Goal review 시작은 같은 발행 표식이 있어도 fetch한 main의 최근 설계 hash가 다르거나 fetch가 실패하면 보류하고 다시 발행한 뒤 시작하며, 실제 Task 자리를 고른 Goal은 Tick당 한 번만 최신성을 확인하고 자리 대기만 하는 Tick은 fetch하지 않는다. — DESIGN §4.3·§4.9
 - GoalReviewMissed — Goal review 결과는 blocking finding마다 해당 파일을 마지막으로 병합한 이 Goal의 Task와 그 병합 attempt의 마지막 통과 독립 리뷰 run을 missed로 가리키며, Goal 밖 파일·minor는 제외하고 통과 리뷰가 없으면 0, blocking이 없으면 빈 목록을 저장하고, 계산 실패는 오류·사용량 기록과 snapshot 정리 뒤 fix 없이 후속 리뷰를 허용하되 실행 중·성공 판정의 중복 시작은 막는다. — DESIGN §4.9
@@ -206,7 +205,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GateCommandIdle — 선택한 무출력 한도는 stdout·stderr와 캡처 상한 뒤 출력을 활동으로 세고 최신 활동과 만료 경합을 판정하며 무출력·취소·종료 뒤 감시 작업을 합류한다. — DESIGN §6.1
 - GateProcess — 무출력 만료와 전체 명령 목록의 deadline이나 취소는 자식 process tree를 끝내고 출력 핸들이 남아도 반환을 무기한 막지 않으며, desktop 실행은 창을 보이고 launcher가 먼저 끝나도 stop이 그 그룹(손자 포함)을 끝내고 launcher를 회수하며 두 번째 stop은 아무것도 하지 않는다. 배경 Start는 지정 cwd·허용 환경·출력을 적용하고 조기 종료를 Done으로 알리며 Stop은 손자까지 끝내고 exit 오류를 반환하지 않으며 재호출은 무동작이다. 파이프 배경 실행은 지정 전체 환경과 stdin·stdout을 연결하고 launcher 조기 종료 뒤에도 Stop으로 후손을 끝내며 재호출은 무동작이다. — DESIGN §6
 - GateOutput — 출력은 정해진 상한·생략량과 UTF-8 경계를 지키며 진행·명령 종료·실패 요약과 원문 읽기를 제공하고, 표지와 기대 exit를 표시하며 nonzero 기대 명령은 기대 충족 여부와 무관하게 발췌를 남긴다. — DESIGN §6·§4.3·§7.4
-- GateEnvironment — gate 자식은 표준 범주(Windows 시스템·프로필, POSIX 사용자·locale, XDG 기본 디렉터리)와 실행 공통·명시적 예외 변수만 상속하고 호출자 덮어쓰기를 중복 없이 적용하며 THEORA_BUDGET_FILE은 명시적으로 전달한 값만 쓴다. 선택된 구현 명령은 별도의 빈 GH 설정 디렉터리와 Git 자격 축소 환경을 사용하고 생성 실패 시 실행하지 않는다. — DESIGN §6.6
+- GateEnvironment — gate 자식은 표준 범주(Windows 시스템·프로필, POSIX 사용자·locale, XDG 기본 디렉터리)와 실행 공통·명시적 예외 변수만 상속하고 호출자 덮어쓰기를 중복 없이 적용한다. 선택된 구현 명령은 별도의 빈 GH 설정 디렉터리와 Git 자격 축소 환경을 사용하고 생성 실패 시 실행하지 않는다. — DESIGN §6.6
 
 GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으로 검사하지 않는다. 소스 리뷰는 `Start`·파이프 배경 실행·`StartDesktop`이 모두 소유자 수명 옵션을 켜고 Windows 실행기의 같은 `endWithOwner` 경로로 `KILL_ON_JOB_CLOSE`를 설정하는지 확인한다. Windows 엔진 강제 종료 뒤 serve 자손이 남지 않는지 확인하는 일은 착륙 뒤 운영자 관찰이며 리뷰 전 필수 검사가 아니다.
 
@@ -250,8 +249,8 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 
 - ContractList — core/**·cmd/**의 디렉터리별 최상위 Test 이름과 TESTS.md 그 디렉터리 절의 계약 이름은 서로 같은 집합이다. — DESIGN §3.3·§3.4
 - ExecAllowedFiles — `core/**`·`cmd/**`의 `_test.go`는 허용 파일 목록 안에서만 `os/exec`를 import하고 `core/engine` 테스트의 실제 Git 어댑터·저장소 생성 및 우회 실행 경로를 거부하며 production은 `core/gitops` 밖에서 `exec.Command`·`CommandContext`에 `"git"`을 직접 넘기지 않는다. — DESIGN §3.3·§3.4(9번)·§9.1
-- RepositoryPolicy — 실제 저장소는 코드·표·패키지 예산, import 방향·의존성, 금지 식별자, 직접 시계·플랫폼 테스트 금지를 지키며 core·cmd의 Go 테스트는 time 단위 상수를 쓰는 상수식 벽시계 대기를 거부하고 별칭·dot import를 해석하되 변수·매개변수·테스트 deadline·문자열은 오탐하지 않는다. 도구체인 준비는 현재 루트를 우선하고 루트가 없으면 테스트 PATH 첫 bin만 사용하며 잘못된 준비는 명시적으로 실패한다. — DESIGN §2.2·§3.3·§3.4
-- BudgetMeasurement — 저장소 예산은 지정 범위의 Go 토큰 줄·패키지·테이블을 재고 잘못된 예산 입력이나 측정 실패를 성공으로 숨기지 않는다. — DESIGN §3.1·§3.4
+- RepositoryPolicy — 실제 저장소는 import 방향·의존성, 금지 식별자, 직접 시계·플랫폼 테스트 금지를 지키며 core·cmd의 Go 테스트는 time 단위 상수를 쓰는 상수식 벽시계 대기를 거부하고 별칭·dot import를 해석하되 변수·매개변수·테스트 deadline·문자열은 오탐하지 않는다. 도구체인 준비는 현재 루트를 우선하고 루트가 없으면 테스트 PATH 첫 bin만 사용하며 잘못된 준비는 명시적으로 실패한다. — DESIGN §2.2·§3.3·§3.4
+- BudgetMeasurement — 지정 범위의 Go 토큰 줄·패키지·테이블 관측과 저장된 예산 파일 parser는 측정 실패·잘못된 입력을 성공으로 숨기지 않는다. — DESIGN §3.1·§12.8
 - DuplicateScan — 저장소의 정규화 본문이 같은 6줄 이상 함수 묶음을 테스트·vendor 밖에서 물리 줄로 결정적으로 세고, Go 파일이 없으면 빈 결과를 내며 파싱 실패를 0으로 숨기지 않는다 — DESIGN §12.8
 - ContractSeparation — 공용 하네스는 다른 프로젝트에 Theora 저장소 전용 규칙을 강요하지 않고 역할별 규칙은 지정 파일에 둔다. — DESIGN §12
 - LessonsFormat — 교훈 digest 형식 검사는 fixture의 유형별 When·Don't·Fix와 합친 id의 유일성을 검사하고 잘못된 입력을 거부하며 저장소의 운영 digest는 검사하지 않는다. — DESIGN §12.7
@@ -485,7 +484,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 | core/engine | Attempt, First, History, Internal, Prepare, Unchanged, Provider, Context, Compaction, Continuation, Prior, Agent, Read, Input | 단계·실패·이전 시도·출력 입력 변형이므로 TaskAttempt·ProviderContinuation·GateFeedback·Restart로 통합한다. |
 | core/engine | Answer, Inherit, Next, Reset, Restart, Retry, Sync, Interrupted, Conversation, Compact | 복원 위치·HEAD·예산·대화 material의 분기이므로 Restart·AttemptInheritance·AnswerContinuation·HeadSynchronization으로 통합한다. |
 | core/engine | Abort, Absent, Capture, Conflict, Deferred, Merge, Merged, Missing, Main, Local, Gate | 충돌·최종 tree 검사·게시·정리의 변형이므로 ConflictRound·HeadSynchronization·MergeGate·TaskMerge·GateDefinition·GateFeedback·LocalMain으로 통합한다. |
-| core/engine | Budget, Candidate, Line, Packet, Submit, Unmeasured | 예산·범위·판정 자료의 분기이므로 BudgetGrant·CodeBudget·SubmitScope·DesignConversation으로 통합한다. |
+| core/engine | Budget, Candidate, Line, Packet, Submit, Unmeasured | 예산·범위·판정 자료의 분기이므로 BudgetGrant·TaskMerge·SubmitScope·DesignConversation으로 통합한다. |
 | core/engine | Maestro, Brief, Goal, Card, Curate, Curator, Digest, Declaration, Jev, Judge, Lesson, Lessons, Relevant, Retro | 각 내부 역할·선택 자료의 세부 분기이므로 Maestro·GoalReview·CuratorDigest·LessonSelection·RelevantFiles·JudgeAdmission·RetroCards로 통합한다. |
 | core/engine | Design, Designer, Designers, Assistant | 채팅·등록·stream·비서의 race와 입력 변형이므로 DesignConversation·DesignRegistration·DesignPreview·AssistantTurn·ChatTurn으로 통합한다. |
 | core/engine | Background, Binary, Bind, Build, Engine, Rebuild, Reload, Run, Settings, Wake | job·바이너리·wake·상태·설정 경계의 사례이므로 Rebuild·EventWake·EngineState·SettingsReload·TaskAdmission으로 통합한다. |
@@ -517,5 +516,7 @@ GateProcess 자동 검사는 Windows Job 핸들 종료 자체를 별도 행으�
 | core/gitops | Check | ref cache 포인터·내부 map 유무는 외부 약속이 아니며 Repository·GitSafety의 결과만 보호한다. |
 | cmd/theora | Test, ConsoleCSS, ConsoleVisual, ConsoleGraphRouteAsset | 임시 환경 상속·CSS 한 줄 문법·화면 높이·자산 문자열 고정은 별도 외부 동작 계약이 아니며 동작은 ConsoleNavigation·ConsoleTables·ConsoleGraph에서 검사한다. |
 | core/codex, core/claude | Live | 실제 provider·운영 자격을 요구하는 선택 smoke는 이 Goal의 격리 gate 계약이 아니며 동일 프로토콜은 httptest fixture로 검사한다. |
+
+CodeBudget의 규모 강제 계약과 RepositoryPolicy의 PolicyLineBudget·PolicyTableCount, BudgetMeasurement의 PolicyUsesBudgetFile 행은 폐지한다. 예산 파일 임의 변경 거부는 TaskMerge가, 증가 후보·이동한 main과 저장된 grant의 게시는 TaskMerge·MergeGate가 소유한다. 구조 하드 상한과 회고 관측은 유지한다.
 
 철회된 LLM babysitter·Goal 브랜치 착륙·release 흐름의 옛 이름이나 완료 조건은 현행 동작의 근거가 아니다. 남아 있는 옛 DB 행을 읽는 것은 StoreOpen·UsageQueries의 입력 사례이고, 새로운 watch/release run을 만드는 계약은 없다. 스타일·viewport sweep `.mjs`도 계약 수에 넣지 않으며 남길 JS 검사는 위 콘솔의 사용자 동작을 검사하는 것뿐이다.

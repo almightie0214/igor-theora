@@ -240,10 +240,10 @@ func TestGateEnvironment(t *testing.T) {
 		{"windows", "SystemDrive APPDATA ProgramData ALLUSERSPROFILE ProgramFiles(x86) HOMEDRIVE HOMEPATH ComSpec PATHEXT LOCALAPPDATA", true, nil},
 		{"locale", "LANG LANGUAGE NLSPATH LC_CTYPE LC_MESSAGES LC_PAPER", true, nil},
 		{"xdg", "XDG_CONFIG_HOME XDG_CACHE_HOME", true, nil},
-		{"excluded", "SECRET THEORA_LIVE TERM SSH_AUTH_SOCK DOTNET_ROOT LC_PROJECT_TOKEN THEORA_BUDGET_FILE", false, map[string]string{"SECRET": "also-secret", "LC_PROJECT_TOKEN": "also-secret"}},
-		{"overrides", "TMP TEMP TMPDIR THEORA_BUDGET_FILE GOFLAGS LOCALAPPDATA", true, map[string]string{
+		{"excluded", "SECRET THEORA_LIVE TERM SSH_AUTH_SOCK DOTNET_ROOT LC_PROJECT_TOKEN", false, map[string]string{"SECRET": "also-secret", "LC_PROJECT_TOKEN": "also-secret"}},
+		{"overrides", "TMP TEMP TMPDIR GOFLAGS LOCALAPPDATA", true, map[string]string{
 			"TMP": "run-temp", "TEMP": "run-temp", "TMPDIR": "run-temp",
-			"THEORA_BUDGET_FILE": "candidate-budget", "GOFLAGS": "-mod=readonly", "LOCALAPPDATA": "cache-root",
+			"GOFLAGS": "-mod=readonly", "LOCALAPPDATA": "cache-root",
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -116,7 +116,7 @@ func caseGateAbsenceReadErrors(t *testing.T) {
 			case "merged-gate":
 				a.result = &mergeResult{}
 				rerun := false
-				err = f.e.mergedGate(f.ctx, a, a.worktree, a.base, a.candidate, &rerun, nil)
+				err = f.e.mergedGate(f.ctx, a, a.worktree, a.base, a.candidate, &rerun)
 			}
 			if !errors.Is(err, cause) || len(runsAt(f.runs("t1"), "gate")) != 0 {
 				t.Fatalf("read failure became absence: %v", err)

@@ -358,17 +358,6 @@ func checkAssetMergedPass(t *testing.T) {
 
 func checkAssetLineRestart(t *testing.T, stage string) {
 	f, _ := newLineFixture(t, oneTask())
-	measure := f.e.deps.MeasureLines
-	if stage == "merged" {
-		f.e.deps.MeasureLines = func(root string) (LineBudget, error) {
-			value, err := measure(root)
-			value.SQLiteTables = 5
-			if filepath.Base(root) == "integration" {
-				value.SQLiteTables = 6
-			}
-			return value, err
-		}
-	}
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("save_skill", map[string]any{"role": "implementer", "name": "draft", "description": "test", "body": "line grant bytes"})), nil
@@ -392,7 +381,7 @@ func checkAssetLineRestart(t *testing.T, stage string) {
 		}
 		return passReview(), nil
 	})
-	waitLineBlocked(t, f)
+	seedLineBlocked(t, f, stage)
 	f.waitJobs()
 	captures := runsAt(f.runs("t1"), "capture")
 	var before attemptState

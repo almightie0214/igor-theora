@@ -3,12 +3,8 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
-	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -35,11 +31,6 @@ type lineStop struct {
 	Main   string         `json:"main"`
 	Over   map[string]int `json:"over"`
 }
-
-type lineBudgetError struct{ reason string }
-
-func (err *lineBudgetError) Error() string { return "line_budget: " + err.reason }
-func isLineBudgetError(err error) bool     { var line *lineBudgetError; return errors.As(err, &line) }
 
 func (e *Engine) lineGrants(ctx context.Context, task graph.Task) (map[string]int, error) {
 	runs, err := e.runsAfterRetry(ctx, task)
@@ -100,108 +91,12 @@ func (e *Engine) lineLimits(ctx context.Context, task graph.Task, head string) (
 	return budget, grants, err
 }
 
-func (e *Engine) checkLineBudget(ctx context.Context, a *attemptState, path, commit string, merged bool) error {
-	if e.deps.MeasureLines == nil {
-		return nil
-	}
-	head, err := e.goalHead(ctx, a.task.GoalID)
-	if err != nil {
-		return err
-	}
-	limited, count, err := e.measureAndGrantLines(ctx, a, path, head)
-	if err != nil {
-		return err
-	}
-	over := map[string]int{}
-	limits := limited.values()
-	var parts []string
-	for key, value := range count.values() {
-		if value > limits[key] {
-			over[key] = value - limits[key]
-			parts = append(parts, fmt.Sprintf("%s %s/%s", key, lineNumber(value), lineNumber(limits[key])))
-		}
-	}
-	if len(over) > 0 {
-		sort.Strings(parts)
-		stage := "candidate"
-		if merged {
-			stage = "merged"
-		}
-		a.result = map[string]any{"line_budget": lineStop{stage, commit, head, over}}
-		return &lineBudgetError{strings.Join(parts, " ")}
-	}
-	a.budgetFile = ""
-	if merged {
-		return nil
-	}
-	dir := filepath.Join(e.deps.ProjectPath, ".theora", "budget")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(limited, "", "  ")
-	if err != nil {
-		return err
-	}
-	a.budgetFile = filepath.Join(dir, strconv.FormatInt(a.runID, 10)+".json")
-	return os.WriteFile(a.budgetFile, data, 0600)
-}
-
-// Record line growth before structural limits or the budget commit; the caller checks the returned counts.
-func (e *Engine) measureAndGrantLines(ctx context.Context, a *attemptState, path, head string) (limits, count LineBudget, err error) {
-	limits, _, err = e.lineLimits(ctx, a.task, head)
-	if err != nil {
-		return LineBudget{}, LineBudget{}, err
-	}
-	count, err = e.deps.MeasureLines(path)
-	if err != nil {
-		return LineBudget{}, LineBudget{}, err
-	}
-	over := map[string]int{}
-	for _, key := range []string{"core_lines", "core_package_lines", "cmd_theora_lines"} {
-		if value := count.values()[key] - limits.values()[key]; value > 0 {
-			over[key] = value
-		}
-	}
-	if len(over) == 0 {
-		return limits, count, nil
-	}
-	if err := e.writeNote(ctx, a.runID, map[string]any{"line_grant": map[string]any{"by": "engine", "reason": "auto", "over": over}}); err != nil {
-		return LineBudget{}, LineBudget{}, err
-	}
-	limits, _, err = e.lineLimits(ctx, a.task, head)
-	return limits, count, err
-}
-
-func lineNumber(value int) string {
-	text := strconv.Itoa(value)
-	sign := ""
-	if strings.HasPrefix(text, "-") {
-		sign, text = "-", text[1:]
-	}
-	for at := len(text) - 3; at > 0; at -= 3 {
-		text = text[:at] + "," + text[at:]
-	}
-	return sign + text
-}
-
-func (e *Engine) checkGateLines(ctx context.Context, a *attemptState, path string, merged bool, compared []string) error {
-	commit := a.candidate
-	if merged && len(compared) == 2 {
-		commit = compared[1]
-	}
-	return e.checkLineBudget(ctx, a, path, commit, merged)
-}
-
 func (e *Engine) failureEvent(a *attemptState, cause error) graph.Event {
 	kind := failure(cause)
 	event := graph.Event{Kind: graph.AttemptFailed, Failure: kind, MaxAttempts: e.settings().Limits.MaxAttempts}
 	event.LimitReached = a.stage == "implement" && implementRole(a.task.GoalID) == "implementer" && kind == graph.BudgetExhausted && budgetCause(cause) == "limit"
 	if event.LimitReached {
 		event.Reason = cause.Error()
-	}
-	var line *lineBudgetError
-	if errors.As(cause, &line) {
-		event.Reason = line.reason
 	}
 	return event
 }

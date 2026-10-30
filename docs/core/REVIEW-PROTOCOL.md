@@ -42,7 +42,7 @@ diff가 이 문서나 `roles/reviewer/agent.md`·`roles/reviewer/theora.md`를 �
 
 리뷰 증거용 사람 gate는 전체 테스트를 선택하는 `theora gate --all`을 권한다.
 
-merge 조건의 기계 검사는 gate다. 사람 쪽 `theora gate`(또는 `go run ./cmd/theora gate`)는 저장소 루트의 `theora.gate.json`을 실행하며(DESIGN §6) build·vet·변경 영향 패키지 테스트(`{affected}`, `--all`이면 전체)·structurecheck(gofmt 포함)·uicheck가 든다. 엔진의 후보 gate는 같은 후보의 직접 Go 전체 검사에 포함됨이 확정되는 Task `checks`만 패키지 합집합으로 한 번 검사하고, 나머지는 gate 파일 명령 뒤 원래 argv 순서로 별도 실행한다. 같은 `Gate results:`에 실제 결과를 남기며 첫 실패에서 멈춘다. gate 파일이 없으면 `checks`도 실행하지 않으며 `Task checks:`의 `(gate 없음: 실행하지 않음)`은 통과가 아니다. 병합 tree gate와 사람 쪽 `theora gate`에는 Task `checks`를 덧붙이지 않는다. `.go`가 바뀌면 `core/policy`(import 방향, §3.1 줄 수, §3.2 금지 어휘 등 §3.4)가 affected에 든다.
+merge 조건의 기계 검사는 gate다. 사람 쪽 `theora gate`(또는 `go run ./cmd/theora gate`)는 저장소 루트의 `theora.gate.json`을 실행하며(DESIGN §6) build·vet·변경 영향 패키지 테스트(`{affected}`, `--all`이면 전체)·structurecheck(gofmt 포함)·uicheck가 든다. 엔진의 후보 gate는 같은 후보의 직접 Go 전체 검사에 포함됨이 확정되는 Task `checks`만 패키지 합집합으로 한 번 검사하고, 나머지는 gate 파일 명령 뒤 원래 argv 순서로 별도 실행한다. 같은 `Gate results:`에 실제 결과를 남기며 첫 실패에서 멈춘다. gate 파일이 없으면 `checks`도 실행하지 않으며 `Task checks:`의 `(gate 없음: 실행하지 않음)`은 통과가 아니다. 병합 tree gate와 사람 쪽 `theora gate`에는 Task `checks`를 덧붙이지 않는다. `.go`가 바뀌면 `core/policy`(import 방향, §3.2 금지 어휘 등 §3.4)가 affected에 든다.
 
 - 하나라도 gate 판정이 실패하면 **그 자체로 `CHANGES_REQUESTED`** 다. 2a `[base]`의 exit≠0은 기대한 결과이지 이 실패에 해당하지 않으며, 지적된 회귀로 실패했는지는 §3·§4에서 원문으로 판정한다. 실패 원문을 finding에 붙인다. "Windows에서는 통과한다"는 설명은 Linux 실패를 면제하지 않는다 (DESIGN §3.2: 모든 테스트는 양쪽에서 통과).
 - **명령을 실행할 수 있는 리뷰어**는 PR head에서 직접 돌린다.
@@ -58,8 +58,8 @@ Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제�
 - `allowed`는 계획한 경로, `touches`는 스케줄 선언이다. `# Changes outside allowed paths`와 `# Changes outside declared touches`를 실제 diff의 모든 파일과 대조하되 계획 밖이라는 사실 자체를 blocking으로 보지 않는다. 실제 변경과 결정 원문을 Goal·Task 목적에 대조해 필요한 변경인지 판정한다.
 - 경로 확장은 `record_decision`의 경로·이유와 실제 diff를 검토한다. 제출의 `adjacent` 분류나 결정 누락만으로 기계적으로 blocking 판정하지 않는다. 목적 밖 변경·다음 Task 선구현·사용자 소유 결정 변경·검사 또는 보안 규칙 위반은 blocking이다. DESIGN 수정도 동작과 이유에 맞는지 확인한다. §3.5의 딸린 변경이 기재되면 해당 근거와 테스트 준비·production 변경의 내용을 실제 diff로 확인하며 테스트 보호·구조 규칙은 유지한다.
 - `docs/core/TESTS.md`에 없는 테스트의 삭제는 범위 위반이 아니다. 목록의 계약을 검사하는 테스트의 삭제·개명은 Task가 명시적으로 요구할 때만 허용된다.
-- submit의 실제 tree와 예산 불변 점검은 유지하되 allowed 밖 또는 adjacent 누락만으로 제출을 거절하지 않는다. packet의 파일별 `test`·`same-dir`·`other` 및 `근거 없음`·`§3.5 밖`·`rule <n>: <reason>` 대조는 선택적 자료이며 독립 판정을 대신하지 않는다. 2a 검사 자료가 있으면 Repository의 `Adjacent base checks:`와 Gate results의 `[base]`·`[candidate]` argv·exit·발췌를 대조한다. `[candidate]` exit 0, `[base]` exit≠0이어야 하지만 nonzero만으로 회귀 실패라고 보지 않는다. base의 실패한 테스트 이름과 실패 지점이 지적된 회귀인지, 로딩·빌드 오류가 아닌지 확인하며 발췌가 잘렸으면 `read_output`으로 읽는다.
-- 열린 spec의 "§3.1 상한 기록" 요구도 엔진의 예산 측정·승인·통합 기록으로 읽는다. Task가 `theora.budget.json`을 직접 고치지 않는다 (DESIGN §3.1).
+- submit의 실제 tree와 예산 파일 불변 점검은 유지하되 allowed 밖 또는 adjacent 누락만으로 제출을 거절하지 않는다. packet의 파일별 `test`·`same-dir`·`other` 및 `근거 없음`·`§3.5 밖`·`rule <n>: <reason>` 대조는 선택적 자료이며 독립 판정을 대신하지 않는다. 2a 검사 자료가 있으면 Repository의 `Adjacent base checks:`와 Gate results의 `[base]`·`[candidate]` argv·exit·발췌를 대조한다. `[candidate]` exit 0, `[base]` exit≠0이어야 하지만 nonzero만으로 회귀 실패라고 보지 않는다. base의 실패한 테스트 이름과 실패 지점이 지적된 회귀인지, 로딩·빌드 오류가 아닌지 확인하며 발췌가 잘렸으면 `read_output`으로 읽는다.
+- 저장소 규모의 측정·승인 기록을 요구하지 않는다. 저장된 grant 증가분의 Budget commit 게시와 파일 불변 점검은 유지하므로 Task가 `theora.budget.json`을 직접 고치지 않는다 (DESIGN §3.1).
 - spec의 **범위 밖**, 다음 Task의 선구현, DESIGN §1.3에서 미룬 것이 들어왔는가. 들어왔으면 blocking. "미리 해 두면 편해서"는 이유가 아니다.
 - `theora.gate.json` 변경은 spec이 요구할 때만 허용한다 (DESIGN §12·§6).
 - §3.2 금지 어휘·§2.2 import 규칙 위반을 policy 테스트가 잡지 못한 곳(문자열로 만든 이름, 문서의 필수 테스트 이름)도 본다.
@@ -81,7 +81,7 @@ Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제�
 - **운영과의 동거.** 테스트·gate가 같은 머신에서 도는 운영 엔진의 자원을 건드리는가: 고정 포트(UI 7470), 실제 `.theora/data`·`config`·`runtime`, 사용자 홈의 자격 파일, 실제 provider·`gh`·네트워크(§3.3: 외부 network 없이 검사).
 - **UI.** `cmd/theora/console/`를 바꾸는 diff는 [UI 디자인 표준](ui-design-standard.md)(모양)과 [UI/UX 원칙](uiux-principles.md)(동작)으로 읽는다. 표준 §10 금지 목록 위반, 토큰 밖 색·치수·굵기, 원칙의 '하지 말 것'에 해당하는 변경은 blocking이다. 기존 셀에 새 기능을 덧붙여 행 높이·열 폭·위계를 깨는 변경도 blocking이다. UI 기준은 설계·구현·리뷰가 따르는 지침이다. gate는 콘솔 화면의 UI 기준 세부(스타일·크기)를 전수 검사하지 않으며, 테스트는 동작을 본다. 리뷰어는 기준 위반을 diff에서 지적할 수 있지만, 전수 브라우저 검사를 요구하지 않는다.
 - **테스트 품질.** 2a는 `[base]`·`[candidate]` 검사 원문을 대조해 수정 없이 지적된 회귀에서 실패하고 후보에서는 통과하는지 확인한다. 바깥 runner의 `--- FAIL:`·`not ok`·exit만으로 안쪽 검사가 단언에 도달했다고 추측하지 않으며, 로딩·빌드 오류인지 실패한 테스트 이름·실패 지점으로 구별한다. 잘린 원문은 `read_output`으로 읽는다. 테스트가 실제 요구를 검증하는가, 아니면 구현을 반복 기술하는가. 실패해야 하는 입력(사이클, 중복 id, 거부되어야 할 경로, conflict)이 있는가. fake가 production 코드 경로를 우회하는가. 전체 테스트 시간 상한(§3.3)을 깎아 먹는 대기가 있는가. 새 테스트가 TESTS.md 계약 없이 구현 분기를 검사하면 blocking이다. 계약 하나에 top-level 테스트 하나이며 입력 변형은 그 안의 표로 둔다. 더해진 테스트 함수·TESTS.md 계약 줄·표 줄마다 DESIGN §3.3 필요한 테스트 기준을 확인하고 어긋나면 기준을 짚어 blocking이다. 엔진 조율은 주입 Git으로만 검사하고 실제 Git의 객체·checkout 변환·symlink·GC·프로세스 의미는 `core/gitops`의 기존 스모크가 단독으로 소유하는지 확인한다. 가짜/실제 이중 실행을 요구하거나 새 엔진 동작을 소비 계약 밖의 가짜 전용 대조로 중복 검사하지 않는다. `os/exec` 허용 목록은 DESIGN §3.3의 네 최종 파일 밖으로 늘리면 blocking이다 (기존 목록의 축소·같은 패키지의 지정 최종 파일로 교체만 허용).
-- **예산.** 파일·함수가 권장 상한을 넘으면 PR 설명에 사유가 있는가. 예산 증가의 측정·승인 기록이 있는가 (DESIGN §3.1). "분할만 하고 책임은 그대로"인 기계적 쪼개기는 사람이 잡는다.
+- **코드 구조.** 파일·함수가 권장 상한을 넘으면 변경 설명에 책임과 사유가 있는가. 구조 하드 상한은 병합을 막지만 저장소 줄 수·표 수·패키지 수의 규모 증가는 별도 승인 조건이 아니다 (DESIGN §3.1). "분할만 하고 책임은 그대로"인 기계적 쪼개기는 사람이 잡는다.
 - **단순화 위반.** DESIGN §1.2에서 "없음"으로 적은 것(별도 정산 상태, conflict 자동 복구, 전역 reservation, Room·Plugin)과 §1.3에서 미룬 것이 다른 이름으로 들어와 있는가. interface·추상화·설정 키가 설계에 없는데 추가됐는가.
 - **주석.** 바뀐 줄의 주석이 DESIGN §3.2를 어기면(코드와 다름, 코드 재서술, 이력·Goal·Task·날짜, 풀리지 않거나 Goal 설계를 가리키는 절 참조) blocking이다. 재현 조건 대신 그 주석과 어긋나는 코드 또는 참조 대상을 적는다. 이 항목은 주석 내용만 판정한다.
 - **설계 리뷰.** 새 문장이 코드·다른 절과 모순되지 않는가. 바뀌는 문장의 목록이 실제로 바뀐 곳과 같은가. 숫자(상한, 길이, 시간)가 측정이나 결정에 근거하는가. 다음 다섯을 반드시 묻는다:

@@ -27,7 +27,6 @@ If the failing package was not changed, still attempt this narrow reproduction b
 
 - `TestPolicyForbiddenIdentifiers`: rename the offending identifier or filename and its references. Renaming only the production declaration leaves offending test identifiers behind.
 - `structurecheck` hard findings: use the reported function/file identity.
-- `TestPolicyLineBudget`: follow the packet's `# Code size budget` instructions. `core/policy` measures token-bearing production lines, package counts, and schema tables.
 
 ## Why a non-Go change selected a test package
 

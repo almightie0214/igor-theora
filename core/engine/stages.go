@@ -69,7 +69,7 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 	if err := e.loadCheckFix(ctx, a); err != nil {
 		return err
 	}
-	return e.finishTaskPacket(ctx, a)
+	return e.goalFixInput(ctx, a)
 }
 
 func (e *Engine) selectionPacket(ctx context.Context, a *attemptState, base string) error {
@@ -290,13 +290,6 @@ func (e *Engine) loadGate(ctx context.Context, commit string) (config.Gate, erro
 }
 
 func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string, merged bool, compared ...string) error {
-	if err := e.checkGateLines(ctx, a, path, merged, compared); err != nil {
-		return lineMeasurementFailure(ctx, a, err, merged)
-	}
-	return e.checkedGate(ctx, a, path, commit, merged, compared...)
-}
-
-func (e *Engine) checkedGate(ctx context.Context, a *attemptState, path, commit string, merged bool, compared ...string) error {
 	candidateGate := candidateGateCheck(path, merged, compared)
 	events := &gateEvents{engine: e, ctx: context.WithoutCancel(ctx), runID: a.runID}
 	report, skipped, combined, runErr := e.runGate(ctx, a, path, commit, compared, candidateGate, events.observe)

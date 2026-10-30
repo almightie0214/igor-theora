@@ -299,7 +299,7 @@ func checkCausePacketBoundary(t *testing.T) {
 		GateCommands: [][]string{{"excluded-gate-command"}},
 		Previous:     &PreviousAttempt{Failure: "excluded-failure", Summary: "excluded-summary", SalvagePatch: "excluded-patch", GateOutput: "excluded-old-gate"},
 		Operator:     &OperatorAnswer{Question: "excluded-question", Answer: "excluded-answer"},
-		CodeBudget:   "excluded-budget", SyncReview: "excluded-sync", RelevantFiles: "excluded-files", OutsideTouches: []string{"excluded-touches"},
+		SyncReview:   "excluded-sync", RelevantFiles: "excluded-files", OutsideTouches: []string{"excluded-touches"},
 		Round: 2, UnchangedFix: true, Lane: &LanePacket{Brief: "excluded-lane"},
 	})
 	for _, want := range []string{

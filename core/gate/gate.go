@@ -555,18 +555,17 @@ func (out *cappedOutput) Write(data []byte) (int, error) {
 }
 
 // Environment applies overrides only to the closed name list in DESIGN §6.6.
-// THEORA_BUDGET_FILE is caller-owned and never inherited from the parent.
 func Environment(overrides map[string]string) []string {
 	allowed := strings.Fields(
 		"ALLUSERSPROFILE APPDATA LOCALAPPDATA ProgramData ProgramFiles ProgramFiles(x86) ProgramW6432 CommonProgramFiles CommonProgramFiles(x86) CommonProgramW6432 SystemDrive SystemRoot windir ComSpec PATHEXT HOMEDRIVE HOMEPATH USERPROFILE USERNAME USERDOMAIN COMPUTERNAME PUBLIC OS PROCESSOR_ARCHITECTURE PROCESSOR_IDENTIFIER NUMBER_OF_PROCESSORS " +
 			"HOME LOGNAME SHELL TZ LANG LANGUAGE NLSPATH LC_ALL LC_COLLATE LC_CTYPE LC_MESSAGES LC_MONETARY LC_NUMERIC LC_TIME USER LC_ADDRESS LC_IDENTIFICATION LC_MEASUREMENT LC_NAME LC_PAPER LC_TELEPHONE " +
 			"XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_RUNTIME_DIR XDG_CONFIG_DIRS XDG_DATA_DIRS " +
 			"PATH TEMP TMP TMPDIR " +
-			"GOPATH GOCACHE GOMODCACHE GOFLAGS GOTOOLCHAIN GOPROXY HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE THEORA_BUDGET_FILE")
+			"GOPATH GOCACHE GOMODCACHE GOFLAGS GOTOOLCHAIN GOPROXY HTTPS_PROXY HTTP_PROXY NO_PROXY SSL_CERT_FILE")
 	env := make([]string, 0, len(allowed))
 	for _, name := range allowed {
 		value, ok := overrides[name]
-		if !ok && name != "THEORA_BUDGET_FILE" {
+		if !ok {
 			value, ok = os.LookupEnv(name)
 		}
 		if ok {

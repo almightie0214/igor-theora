@@ -32,7 +32,7 @@ func (e *Engine) mergeGateHead(ctx context.Context, a *attemptState) (string, er
 }
 
 // The merge row stays open while each check has its own gate row; the retry allowance covers that invocation, including every CAS iteration.
-func (e *Engine) mergedGate(ctx context.Context, a *attemptState, tree, head, commit string, rerun *bool, measurement error) (err error) {
+func (e *Engine) mergedGate(ctx context.Context, a *attemptState, tree, head, commit string, rerun *bool) (err error) {
 	absent, readErr := e.gateAbsent(ctx, head)
 	if readErr != nil {
 		return readErr
@@ -55,9 +55,6 @@ func (e *Engine) mergedGate(ctx context.Context, a *attemptState, tree, head, co
 	}()
 	a.worktree = tree
 	err = e.stage(ctx, a, "gate", func() error {
-		if measurement != nil {
-			return lineMeasurementFailure(ctx, a, measurement, true)
-		}
 		return e.gate(ctx, a, tree, head, true, head, commit)
 	})
 	failedID = a.runID

@@ -63,7 +63,6 @@ type attemptState struct {
 	headChecks                                []headSyncCheck
 	captureSync                               *captureSyncNote
 	packetBase                                string
-	budgetFile                                string
 	budgetCodeCommit                          string
 	judgeInput                                *judgeInput
 	lessons                                   string
@@ -484,8 +483,6 @@ func failure(err error) graph.Failure {
 	var conflict *gitops.ErrMergeConflict
 	var moved *gitops.ErrBranchMoved
 	switch {
-	case isLineBudgetError(err):
-		return graph.LineBudgetExceeded
 	case errors.As(err, &run):
 		return graph.Failure(run.Failure)
 	case errors.Is(err, context.Canceled):

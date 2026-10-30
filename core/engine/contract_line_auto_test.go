@@ -1,103 +1,90 @@
 package engine
 
 import (
-	"encoding/json"
-
-	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/store"
-	"os"
+	"context"
 	"path/filepath"
-	"reflect"
-	"strings"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-func caseLineBudgetAutoGrantCandidate(t *testing.T) {
+func caseCandidateGrowth(t *testing.T) {
 	t.Parallel()
-	f, g := autoLineFixture(t, 86, 0)
-	f.done()
-	notes := engineLineNotes(t, f)
-	if len(notes) != 1 {
-		t.Fatal(notes)
-	}
-	assertEngineLineNote(t, notes[0], "gate", map[string]int{"core_lines": 86})
-	if notes[0].Run.Status != "succeeded" || readLineStop(notes[0].Run) != nil || g.count() != 1 || g.caps[0].CoreLines != 186 || lineMain(t, f).CoreLines != 186 {
-		t.Fatal("candidate grant did not reach gate and main", notes, g.caps, lineMain(t, f))
-	}
-	if f.provider.count("t1/maestro") != 0 || f.provider.count("t1/implementer") != 1 || f.task("t1").Attempt != 1 || f.task("t1").Status != graph.Done {
-		t.Fatal("line growth consumed an attempt or invoked Maestro", f.runs("t1"))
-	}
-	if f.commitSubject(f.publishedHead()) != "Budget g1/t1" || !strings.Contains(f.commitMessage(f.publishedHead()), "Budget-Grant: core_lines 100→186") {
-		t.Fatal("missing budget commit", f.commitMessage(f.publishedHead()))
-	}
-}
-
-func caseLineBudgetTablesStillBlock(t *testing.T) {
-	t.Parallel()
-	f, g := autoLineFixture(t, 5, 1)
-	waitLineBlocked(t, f)
-	if g.count() != 0 {
-		t.Fatal("gate ran before table approval")
-	}
-	run := runsAt(f.runs("t1"), "gate")[0]
-	stop := readLineStop(run)
-	if stop == nil || !reflect.DeepEqual(stop.Over, map[string]int{"sqlite_tables": 1}) || strings.Contains(f.task("t1").BlockedReason, "core_lines") {
-		t.Fatal("line overage leaked into structural stop", stop)
-	}
-	notes := engineLineNotes(t, f)
-	if len(notes) != 1 || notes[0].Run.ID != run.ID {
-		t.Fatal(notes)
-	}
-	assertEngineLineNote(t, notes[0], "gate", map[string]int{"core_lines": 5})
-	approveLines(t, f, "t1", "human")
-	f.done()
-	if lineMain(t, f).CoreLines != 105 || lineMain(t, f).SQLiteTables != 6 || g.caps[0].CoreLines != 105 || g.caps[0].SQLiteTables != 6 || len(engineLineNotes(t, f)) != 1 {
-		t.Fatal("mixed grants not applied exactly once", g.caps, lineMain(t, f))
-	}
-}
-
-func autoLineFixture(t *testing.T, extra, tables int) (*fixture, *lineGate) {
 	f, g := newLineFixture(t, oneTask())
-	measure := f.e.deps.MeasureLines
-	f.e.deps.MeasureLines = func(root string) (LineBudget, error) {
-		b, err := measure(root)
-		b.SQLiteTables = 5
-		if _, err := os.Stat(filepath.Join(root, "t1.txt")); err == nil {
-			b.CoreLines, b.SQLiteTables = 100+extra, 5+tables
-		}
-		return b, err
+	f.e.deps.MeasureLines = func(string) (LineBudget, error) {
+		return LineBudget{CoreLines: 500, CorePackageLines: 400, CmdTheoraLines: 300, CorePackages: 20, SQLiteTables: 8}, nil
 	}
-	return f, g
+	f.until(func() bool { return f.task("t1").Status == graph.Done || f.task("t1").Status == graph.Blocked })
+	if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 || g.count() != 1 {
+		t.Fatalf("growth did not pass candidate gate and publish: %+v runs=%+v", task, f.runs("t1"))
+	}
+	if f.fileAt(f.publishedHead(), "t1.txt") != "implemented\n" {
+		t.Fatal("candidate content was not published")
+	}
 }
 
-func engineLineNotes(t *testing.T, f *fixture) []engineLineNote {
-	var notes []engineLineNote
-	for _, run := range f.runs("t1") {
-		events, err := f.db.Events(f.ctx, run.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, event := range events {
-			var value struct {
-				Grant *engineLineNote `json:"line_grant"`
+func caseHistoricalLineGrant(t *testing.T) {
+	t.Parallel()
+	f, g := newLineFixture(t, oneTask())
+	seedLineBlocked(t, f, "candidate")
+	approveLines(t, f, "t1", "human")
+	f.e.deps.MeasureLines = func(string) (LineBudget, error) {
+		return LineBudget{CoreLines: 500, CorePackageLines: 400, CmdTheoraLines: 300, CorePackages: 20, SQLiteTables: 8}, nil
+	}
+	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		f.moveMain(f.commit(map[string]string{"external.txt": "moved\n"}))
+		return passReview(), nil
+	})
+	f.until(func() bool { return f.task("t1").Status == graph.Done || f.task("t1").Status == graph.Blocked })
+	if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 || g.count() != 2 {
+		t.Fatalf("stored grant did not finish candidate and moved main: %+v runs=%+v", task, f.runs("t1"))
+	}
+	budget := lineMain(t, f)
+	if budget.CoreLines != 100 || budget.CorePackageLines != 100 || budget.CmdTheoraLines != 100 || budget.CorePackages != 12 || budget.SQLiteTables != 6 {
+		t.Fatal("publication did not apply exactly the stored grant", budget)
+	}
+	if f.commitSubject(f.publishedHead()) != "Budget g1/t1" || f.fileAt(f.publishedHead(), "external.txt") != "moved\n" {
+		t.Fatal("historical publication lost the moved main")
+	}
+}
+
+func caseMergedGrowth(t *testing.T) {
+	t.Parallel()
+	for _, outcome := range []string{"pass", "structure violation", "gate failure"} {
+		t.Run(outcome, func(t *testing.T) {
+			t.Parallel()
+			f, _ := newLineFixture(t, oneTask())
+			f.e.deps.MeasureLines = func(root string) (LineBudget, error) {
+				b := LineBudget{CoreLines: 90, CorePackageLines: 80, CmdTheoraLines: 90, CorePackages: 12, SQLiteTables: 5}
+				if filepath.Base(root) == "integration" {
+					b = LineBudget{CoreLines: 500, CorePackageLines: 400, CmdTheoraLines: 300, CorePackages: 20, SQLiteTables: 8}
+				}
+				return b, nil
 			}
-			if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &value) == nil && value.Grant != nil && value.Grant.By == "engine" {
-				value.Grant.Run = run
-				notes = append(notes, *value.Grant)
+			g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{}}
+			f.e.deps.Gate = g
+			f.e.deps.Limits.MaxFixRounds, f.e.deps.Limits.MaxAttempts = 1, 1
+			if outcome != "pass" {
+				argv := []string{"fixture", "fail"}
+				if outcome == "structure violation" {
+					argv = []string{"go", "run", "./cmd/structurecheck", "-root", "."}
+				}
+				g.failures[1] = gate.CommandResult{Argv: argv, ExitCode: 1, Stderr: []byte(outcome)}
 			}
-		}
+			f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+				f.moveMain(f.commit(map[string]string{"external.txt": "moved\n"}))
+				return passReview(), nil
+			})
+			f.until(func() bool { return f.task("t1").Status == graph.Done || f.task("t1").Status == graph.Blocked })
+			if outcome == "pass" {
+				if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 || len(g.trees) != 1 || task.MergedCommit != g.commits[0] {
+					t.Fatalf("merged growth was not published: %+v runs=%+v", task, f.runs("t1"))
+				}
+			} else {
+				assertNoMergedRerun(t, f, g)
+			}
+		})
 	}
-	return notes
-}
-
-func assertEngineLineNote(t *testing.T, note engineLineNote, stage string, over map[string]int) {
-	if note.By != "engine" || note.Reason != "auto" || note.Run.Stage != stage || !reflect.DeepEqual(note.Over, over) {
-		t.Fatalf("grant %+v, want %s %v", note, stage, over)
-	}
-}
-
-type engineLineNote struct {
-	By, Reason string
-	Over       map[string]int
-	Run        store.Run
 }

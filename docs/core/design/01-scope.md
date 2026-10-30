@@ -18,7 +18,7 @@
 - 전역 resource reservation·quota group은 없다. 동시 Task 수는 한도 하나로 제어하고, 계정 전환은 provider별 `accounts.json` 순서와 역할별 모델 목록 순서를 따른다 (§8·§11). 별도 자원 스케줄러를 만들지 않는다.
 - 역할 context가 차면 compaction과 `read_output` 참조로 필요한 내용을 유지한다 (§7). 별도 검색·paging 서비스는 두지 않는다.
 - 자격은 파일로 보관하고 토큰 refresh는 엔진 자식이 소유한다 (§8·§13). 같은 자격 파일의 자동 갱신은 프로세스 간 OS 파일 잠금으로 직렬화한다 (§8.1).
-- 표 수 상한은 `theora.budget.json`의 `sqlite_tables`이고, 표 목록은 §5 schema다 (§3.1). 별도 Room·Lane·Plugin 수명 모델은 없다.
+- 표 목록은 §5 schema다. 저장소 줄 수·표 수·패키지 수의 규모 상한은 두지 않으며, 구조 하드 상한은 §3.1을 따른다. 별도 Room·Lane·Plugin 수명 모델은 없다.
 
 ### 1.3 범위 밖
 

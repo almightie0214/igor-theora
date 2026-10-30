@@ -24,9 +24,6 @@ func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit stri
 	}
 	opts.Observe = observe
 	opts.Env = make(map[string]string)
-	if a.budgetFile != "" {
-		opts.Env["THEORA_BUDGET_FILE"] = a.budgetFile
-	}
 	if dir := e.runTemp(a.runID, "gate"); dir != "" {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			return gate.Report{}, nil, nil, fmt.Errorf("create gate run temp: %w", err)

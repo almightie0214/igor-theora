@@ -167,8 +167,6 @@ func TestRepositoryPolicy(t *testing.T) {
 		{"PolicyForbiddenIdentifiers", checkPolicyForbiddenIdentifiers},
 		{"PolicyNoDirectClock", checkPolicyNoDirectClock},
 		{"PolicyModuleDependencies", checkPolicyModuleDependencies},
-		{"PolicyTableCount", checkPolicyTableCount},
-		{"PolicyLineBudget", checkPolicyLineBudget},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -224,7 +222,6 @@ func TestBudgetMeasurement(t *testing.T) {
 		run  func(*testing.T)
 	}{
 		{"ReadBudgetStrict", checkReadBudgetStrict},
-		{"PolicyUsesBudgetFile", checkPolicyUsesBudgetFile},
 		{"MeasureBudgetErrors", checkMeasureBudgetErrors},
 	} {
 		t.Run(tc.name, tc.run)
@@ -350,65 +347,6 @@ func checkModule(root string) error {
 	return nil
 }
 
-func checkLines(root string) (int, error) {
-	budget, err := ReadBudget(root)
-	return checkLinesBudget(root, budget, err)
-}
-
-func checkRepositoryLines(root string) (int, error) {
-	budget, err := repositoryBudget(root)
-	return checkLinesBudget(root, budget, err)
-}
-
-func checkLinesBudget(root string, budget Budget, err error) (int, error) {
-	if err != nil {
-		return 0, err
-	}
-	measured, err := MeasureBudget(root)
-	if err != nil {
-		return 0, err
-	}
-	for dir, count := range measured.PackageLines {
-		if count > budget.CorePackageLines {
-			return measured.CoreLines, fmt.Errorf("%s: %d logical lines > %d", dir, count, budget.CorePackageLines)
-		}
-	}
-	if measured.CmdTheoraLines > budget.CmdTheoraLines {
-		return measured.CoreLines, fmt.Errorf("cmd/theora: %d logical lines > %d", measured.CmdTheoraLines, budget.CmdTheoraLines)
-	}
-	if measured.CorePackages > budget.CorePackages {
-		return measured.CoreLines, fmt.Errorf("core: %d packages > %d", measured.CorePackages, budget.CorePackages)
-	}
-	if measured.CoreLines > budget.CoreLines {
-		return measured.CoreLines, fmt.Errorf("core: %d logical lines > %d", measured.CoreLines, budget.CoreLines)
-	}
-	return measured.CoreLines, nil
-}
-
-func checkTables(root string) error {
-	budget, err := ReadBudget(root)
-	return checkTablesBudget(root, budget, err)
-}
-
-func checkRepositoryTables(root string) error {
-	budget, err := repositoryBudget(root)
-	return checkTablesBudget(root, budget, err)
-}
-
-func checkTablesBudget(root string, budget Budget, err error) error {
-	if err != nil {
-		return err
-	}
-	measured, err := MeasureBudget(root)
-	if err != nil {
-		return err
-	}
-	if measured.SQLiteTables > budget.SQLiteTables {
-		return fmt.Errorf("schema.sql: %d tables > %d", measured.SQLiteTables, budget.SQLiteTables)
-	}
-	return nil
-}
-
 func checkReadBudgetStrict(t *testing.T) {
 	valid := `{"core_lines":22267,"core_package_lines":8150,"cmd_theora_lines":7773,"core_packages":12,"sqlite_tables":9}`
 	root := fixtureRoot(t, map[string]string{"theora.budget.json": valid})
@@ -456,51 +394,6 @@ func checkReadBudgetStrict(t *testing.T) {
 	}
 	if _, err := ReadBudget(root); err == nil {
 		t.Fatal("accepted missing budget file")
-	}
-}
-
-func checkPolicyUsesBudgetFile(t *testing.T) {
-	for _, test := range []struct {
-		key, want string
-		check     func(string) error
-	}{
-		{"core_lines", "core: 4 logical lines > 1", func(root string) error { _, err := checkLines(root); return err }},
-		{"core_package_lines", "logical lines > 1", func(root string) error { _, err := checkLines(root); return err }},
-		{"cmd_theora_lines", "cmd/theora: 2 logical lines > 1", func(root string) error { _, err := checkLines(root); return err }},
-		{"core_packages", "core: 2 packages > 1", func(root string) error { _, err := checkLines(root); return err }},
-		{"sqlite_tables", "schema.sql: 2 tables > 1", checkTables},
-	} {
-		t.Run(test.key, func(t *testing.T) {
-			root := fixtureRoot(t, map[string]string{
-				"core/a/a.go": sourceLines(2), "core/b/b.go": sourceLines(2),
-				"cmd/theora/a.go":       sourceLines(2),
-				"core/store/schema.sql": strings.Repeat("CREATE TABLE t (id TEXT);", 2),
-			})
-			if err := test.check(root); err != nil {
-				t.Fatal(err)
-			}
-			data, err := os.ReadFile(filepath.Join(root, "theora.budget.json"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var fields map[string]int
-			if err := json.Unmarshal(data, &fields); err != nil {
-				t.Fatal(err)
-			}
-			fields[test.key] = 1
-			data, err = json.Marshal(fields)
-			if err != nil {
-				t.Fatal(err)
-			}
-			writeFixture(t, root, "theora.budget.json", string(data))
-			if err := test.check(root); err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("got %v; want %s", err, test.want)
-			}
-			writeFixture(t, root, "theora.budget.json", `{}`)
-			if err := test.check(root); err == nil {
-				t.Fatal("policy accepted invalid budget")
-			}
-		})
 	}
 }
 
@@ -717,62 +610,6 @@ func checkPolicyImports(t *testing.T) {
 		{"malformed", map[string]string{"core/graph/a.go": "package"}, "expected"},
 	}
 	runCases(t, checkImports, cases)
-}
-
-func checkPolicyLineBudget(t *testing.T) {
-	t.Run("repository", func(t *testing.T) {
-		total, err := checkRepositoryLines(filepath.Join("..", ".."))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Logf("core/** logical lines: %d", total)
-		totals, err := lineTotals(filepath.Join("..", ".."))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Logf("core/engine: %d", totals["core/engine"])
-	})
-	for _, test := range []struct {
-		name                     string
-		packages, lines, command int
-		want                     string
-	}{
-		{"boundary", 2, 8150, 7773, ""},
-		{"package_limit", 1, 8151, 0, "logical lines > 8150"},
-		{"total_boundary", 3, 7530, 0, ""},
-		{"total_limit", 3, 7532, 0, "logical lines > 22593"},
-		{"package_count", 13, 1, 0, "packages > 12"},
-		{"command_limit", 1, 1, 7774, "logical lines > 7773"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			files := make(map[string]string)
-			for index := 0; index < test.packages; index++ {
-				files[fmt.Sprintf("core/p%d/a.go", index)] = sourceLines(test.lines)
-			}
-			if test.command != 0 {
-				files["cmd/theora/main.go"] = sourceLines(test.command)
-			}
-			if test.name == "total_boundary" {
-				files["core/p0/end.go"] = sourceLines(3)
-			}
-			files["core/p0/a_test.go"] = sourceLines(4500)
-
-			files["theora.budget.json"] = `{"core_lines":22593,"core_package_lines":8150,"cmd_theora_lines":7773,"core_packages":12,"sqlite_tables":9}`
-			_, err := checkLines(fixtureRoot(t, files))
-			if test.want == "" && err != nil {
-				t.Fatal(err)
-			}
-			if test.want != "" && (err == nil || !strings.Contains(err.Error(), test.want)) {
-				t.Fatalf("got %v; want %s", err, test.want)
-			}
-		})
-	}
-	t.Run("scanner", func(t *testing.T) {
-		count, err := logicalLines([]byte("// comment\npackage p\n\n/* comment */\nconst Text = `first\n\nlast`\n"))
-		if err != nil || count != 4 {
-			t.Fatalf("got %d, %v; want 4 logical lines", count, err)
-		}
-	})
 }
 
 func TestDuplicateScan(t *testing.T) {

@@ -44,31 +44,6 @@ func policyToolchainRoot(current, path string) (string, error) {
 	return root, nil
 }
 
-func checkPolicyTableCount(t *testing.T) {
-	t.Run("repository", func(t *testing.T) {
-		if err := checkRepositoryTables(filepath.Join("..", "..")); err != nil {
-			t.Fatal(err)
-		}
-	})
-	for _, test := range []policyCase{
-		{"absent", nil, ""},
-		{"boundary", map[string]string{"core/store/schema.sql": strings.Repeat("CREATE TABLE t (id TEXT);\n", 9)}, ""},
-		{"over", map[string]string{"core/store/schema.sql": strings.Repeat("CREATE TABLE t (id TEXT);\n", 10)}, "tables > 9"},
-		{"case_and_comments", map[string]string{"core/store/schema.sql": strings.Repeat("create /* table */\n table t (id TEXT);", 10)}, "tables > 9"},
-		{"quoted", map[string]string{"core/store/schema.sql": "-- CREATE TABLE x\n/* CREATE TABLE y */\nCREATE TABLE t (value TEXT DEFAULT 'CREATE TABLE z');"}, ""},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			err := checkTables(fixtureRoot(t, test.files))
-			if test.want == "" && err != nil {
-				t.Fatal(err)
-			}
-			if test.want != "" && (err == nil || !strings.Contains(err.Error(), test.want)) {
-				t.Fatalf("got %v; want %s", err, test.want)
-			}
-		})
-	}
-}
-
 func checkPolicyNoPlatformTests(t *testing.T) {
 	cases := []policyCase{
 		{"portable", map[string]string{"core/graph/a_test.go": "package graph\nconst Text = `//go:build windows`"}, ""},

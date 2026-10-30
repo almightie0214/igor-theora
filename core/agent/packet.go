@@ -28,7 +28,6 @@ type PacketInput struct {
 	Allowed, OutsideAllowed                                []string
 	Adjacent                                               []Adjacent
 	RelevantFiles                                          string
-	CodeBudget                                             string
 	SyncReview                                             string
 	UnchangedFix                                           bool
 	Lane                                                   *LanePacket
@@ -86,9 +85,6 @@ func BuildPacket(in PacketInput) string {
 	}
 	if a := in.Operator; a != nil {
 		fmt.Fprintf(&b, "\n# Operator answer\n\nQuestion: %s\nAnswer: %s\n", a.Question, a.Answer)
-	}
-	if in.CodeBudget != "" {
-		fmt.Fprintf(&b, "\n# Code size budget\n\n%s\n", in.CodeBudget)
 	}
 	if in.Role == "reviewer" {
 		writeAllowedChanges(&b, in)

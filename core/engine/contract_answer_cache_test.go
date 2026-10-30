@@ -186,7 +186,7 @@ func checkAnswerLineCache(t *testing.T) {
 		return passPacketReview(req), nil
 	})
 	t.Cleanup(func() { f.e.cancelTaskCaches()() })
-	waitLineBlocked(t, f)
+	seedLineBlocked(t, f, "candidate")
 	f.waitJobs()
 	f.tick()
 	awaitSignal(t, f.waitCtx, sent)

@@ -187,11 +187,11 @@ func (e *Engine) integrationCandidate(ctx context.Context, a *attemptState, head
 			return "", err
 		}
 	}
-	commit, err = e.commitLineBudget(ctx, a, repo, path, head, commit, fast, gateRerun)
+	commit, err = e.commitLineBudget(ctx, a, repo, path, head, commit)
 	if err != nil || fast {
 		return commit, err
 	}
-	err = e.mergedGate(ctx, a, path, head, commit, gateRerun, nil)
+	err = e.mergedGate(ctx, a, path, head, commit, gateRerun)
 	if err == nil {
 		a.mergedGateDue = false
 	}
