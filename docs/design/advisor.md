@@ -287,3 +287,43 @@ touches: core/engine/answer.go, core/engine/restart_stages.go, core/engine/contr
 deps: advisor/drop-question. checks: []. switch_on_merge: true.
 
 question-cutover의 현재 paused/answer_wait·attempt·round·worktree를 보존한다. 현행 goal update는 paused Task의 선행 추가를 허용하지 않으므로 이를 위해 Retry·원시 상태 쓰기를 하지 않는다. question-entry를 먼저 시작하고, 엔진 병합과 실제 실행 포함·지원 소비 판본 확인 뒤 정상 task tell로 대기를 해제한다. question-cutover의 등록 spec에도 이 선행 충족 조건을 기록하며 그 전 최종 제출을 허용하지 않는다. goal-review는 추가 Task를 기존 엔진 규칙으로 포함한다. 이 개정은 수리 통과나 운영 판본 교체 완료 주장이 아니다.
+
+## 13. 결정 참조의 질문 답과 입력 거부 수리
+
+사용자 요청 원문: “그 오류의 원인을 해결하는 태스크를 하나 넣자.” 앞선 요청은 T-1383 반복 오류의 도입 경위와 전체 개선 완료 뒤 소멸 여부를 조사하는 것이었다. 이번 추가는 그 원인을 하나의 구현 Task로 고치도록 한 등록 지시다. 결정-view 기능 완료 뒤에도 참조 생산·입력·오류 경계 수리가 필요하며, decision-view 설계의 현재 책임 경계대로 advisor가 소유한다. 완료된 decision-sources/producers/history와 모든 기존 advisor Task의 정의·검증·후보를 보존한다. 기존 question-cutover의 실행을 중단하거나 deps·상태·선택을 원시 변경하지 않는다. 최종 goal-review는 엔진의 새 Task 포함 규칙을 따른다.
+
+직접 확인한 부족: core/store/decision_links.go:76–102는 질문 검토자 answer를 입력 출처에서 제외한다. core/store/decision_links_test.go:338은 이를 명시 거부한다. core/store/task_input_delivery.go:61–74는 그 판독 결과로 모델 입력의 D 표기를 정한다. core/agent/decision.go:41–44 및 advisor.go:53–56은 콜백의 의미 거부도 치명 오류로 반환한다. 두 실제 실패 run17528/17530의 입력365/391과 원 질문932347/933970은 원 D932200/933821을 명시했지만 공통 판독은 둘 다 0이었다. 기존 예외 처리가 아닌 이 공통 경계를 수정한다.
+
+결정: 명시 D에 연결된 정상 질문의 검토자 answer도 정확한 원천 검증 아래 후속 판단 입력으로 인정하며, 호출자가 수정할 수 있는 참조 거부는 비종료로 전달한다. 사람만 할 수 있는 승인과 실제 저장/게시/취소 오류는 유지한다. 이 원인 수리의 선택은 화면·비용·권한 확대나 모든 question 답의 추론 연결을 허용하지 않는다.
+
+상위 전체안은 기존 문맥표의 issue945와 13개 관련 Goal이다. decision-view는 완료된 조회/명시 참조 공급, decide-and-record는 완료된 결정 writer 공급, advisor는 현행 생산·입력·대기 계약을 소유한다. fresh-attempt의 새 실패 처리·unbounded-runs의 한도 제거·remove-coordinator의 역할 제거와 겹치는 책임을 구현하지 않는다. 관련 등록본과 남은 Task28개를 대조했으며 이 공통 참조/비종료 수리를 공급하는 미완료 Task는 없다. 새 Task는 그 공백만 담당한다.
+
+제외: T-1383의 역사 질문 무이관·직전 판본 검증 자체, 예산/한도 정책, 새 retry·실패 판단·역할/설정/표/열/worker, 운영 DB/events/자격 수정, 과거 실패를 성공으로 변경, UI 개발, 사용자에게 동일한 부모 자료 재요청. 추가 인가·환경·사람 수동 검증은 요구하지 않는다. 구현 완료는 임시 fixture·후보 gate·독립 리뷰·엔진 병합으로 판단하고 실제 실행 포함은 기존 Engine revision 관측으로 별도 확인한다.
+
+### 13.1 추가 Task
+
+**decision-input — 결정 참조의 질문 답과 입력 거부를 바로잡는다** (production 약 200줄, 최대 약 300줄 안의 원인 수리).
+
+읽기: advisor 설계 §0·§2·§13, decision-view 설계 §2·§6의 완료된 공급 계약, DESIGN §3·§5.3–§5.4·§7.3·§7.7·§12.2·§15.4와 IMPLEMENTER-BRIEF. 사용자의 최초 요청은 T-1383의 반복 오류가 기존인지 이번 개선에서 생겼는지와 개선 완료 후 사라지는지 확인하는 것이었고, 이번 요청 원문은 “그 오류의 원인을 해결하는 태스크를 하나 넣자.”이다.
+
+원인: decision-view/decision-sources는 D의 판정 지시와 연결 질문을 거친 사람 답만 source_input으로 인정한다. 그러나 ask_reviewer(source_decision=D)의 정상 질문에 대한 검토자 answer도 구현자가 받은 확정 입력이며, 이를 후속 판단의 출처로 쓰려 하면 decisionInputSourceSQL이 question의 advisor_answer를 제외한다. 실제 입력365/D932200 및 입력391/D933821의 원천 질문에는 D가 명시돼 있고 답이 전달됐지만 source_input 판독은 0이다. 동시에 store의 의미 검증 거부를 실제 저장 장애와 같은 error로 콜백→agent에 전파해 구현자가 오류를 읽고 바로잡기 전에 internal_error로 실행 전체가 끝난다. 도구 안내·입력 투영은 이 차이를 일관되게 드러내지 않는다. T-1383 run17528·17530이 같은 원인으로 실패했다. 기존 결정/질문 기록·검토자 결과 writer·공통 입력 투영과 참조 판독을 재사용하여 원인을 고치며 입력 번호별 예외를 만들지 않는다.
+
+결과와 범위:
+1. 같은 Task의 실제 원 D에 명시 연결된 advisor_question → 정확한 advisor_request(kind=question, id, body, parent) → 확정된 해당 자식의 검토자 answer → 실제 advisor_result 원천 event와 전달된 task_input으로 이어지는 출처를 확인하면 후속 record_decision의 source_decision/source_input으로 인정한다. 새 표·열·이관·백필·추론 연결 없이 기존 원천 사슬을 판독한다. 숫자 request_id만으로 D를 추정하지 않는다. 입력의 source_decision 열이 NULL이어도 질문 note의 명시 D와 실제 자식/결과/입력 신원을 검증해 연결한다. 기존 D 판정 지시·연결 질문의 사람 답과 함께 공통 판독·입력 투영·과거 이력 조회가 같은 판정을 쓰고, 부모/lane/이전 attempt의 기존 소유 계약을 유지한다. 일반 tell·무참조 질문·다른 D/Task·미전달 답·위조 종류/본문/부모/원천·실패/미확정 자식은 성공 연결하지 않는다. answer를 사람 승인으로 승격하지 않는다.
+2. 잘못된 참조·소유 불일치·허용되지 않는 입력처럼 호출자가 바로잡을 수 있는 의미 검증 거부를 식별 가능하게 보존해 record_decision과 ask_reviewer의 같은 참조 소유 경로에서 비종료 tool_error로 돌려준다. 거부 시 결정·질문·advisor 자식·입력·게시 파일에 부분 쓰기가 없어야 하고 구현자는 같은 run/attempt/round/worktree와 대화를 유지한 채 설명을 읽고 올바른 호출을 할 수 있어야 한다. 실제 DB/SQL·취소·파일 게시·검토자 요청 저장 실패는 기존 오류·중단/실패 의미를 유지한다. 오류 문자열 비교, 모든 오류 삼키기, 자동 재시도·참조 자동 삭제·임의 D 선택으로 통과시키지 않는다. 이미 commit한 기록의 게시/연결 실패를 입력 거부로 바꾸지 않으며 기존 멱등·rollback을 유지한다.
+3. 도구 schema 설명·구현자 계약·DESIGN을 같은 경계로 정리한다. source_decision은 실제 D, source_input은 그 D에 대해 정상 생산·전달된 입력이며 원천 연결이 없는 입력을 추측하지 않도록 한다. 과거 거부의 테스트를 전부 완화하지 않고 명시 연결된 검토자 question answer만 새 긍정 계약으로 바꾼다. 현재 T-1383의 후보·attempt·round·worktree·과거 events/inputs를 재작성하거나 초기화하지 않는다. 등록·구현이 이미 반복 실행을 수리했다고 주장하지 않는다.
+
+완료 조건과 검증:
+- 기존 TestDecisionSources·TestTaskInputDelivery·TestDecisionHistory 표에서 정상 writer의 명시 D 질문과 검토자 answer 입력을 실제 생산·전달한 뒤 후속 D 기록, 정본 참조·입력 본문 D/id·이력 응답 연결·재Open·멱등과 원 D/질문/답 불변을 확인한다. 같은 의미의 부모/lane·이전 attempt 경로를 기존 소유 계약에 맞춰 대조한다. 무참조 질문·다른 D/Task·미전달 입력·잘못된 종류/본문/부모/원천과 rollback은 계속 거부·불변을 단언한다. 실제 과거 기록은 읽기 근거로만 쓰며 운영 DB/자격에 테스트하지 않는다.
+- 기존 TestDecisionRecord·TestAdvisorFlow·TestDecisionProducers 표의 실제 agent/engine loop에서 정상 writer가 만든 질문 답으로 후속 판단을 기록하는 전체 경로를 검사한다. 별도 행에서 잘못된 decision/question 참조 호출 → 다음 본 요청의 tool_error → 같은 run 안의 올바른 호출 → submit을 확인하고, 거부 전후의 영속 상태·advisor 자식 수·게시 파일과 attempt/round/worktree가 변하지 않음을 확인한다. 입력을 덜어내는 모델 프롬프트만으로 수리를 대신하지 않는다.
+- 같은 callback 경계에 DB/SQL·게시·advisor 요청 저장 실패와 취소를 주입해 비종료 입력 거부로 오분류되지 않음을 검사한다. 저장 거부·후속 게시 실패·commit 뒤 연결 실패를 구별하고 재Open/재처리의 멱등을 유지한다. 기존 TestDecisionRecord의 storage failure 전파 단언을 보존·확장한다.
+- 전체 검사는 gate가 한다. checks: []. 필수 검증은 위 소유 테스트에 두고 후보 gate·독립 리뷰 PASS·엔진 병합을 유지한다. 독립 리뷰에는 사용자 최초 요청, 두 실제 실패의 원천 신원, 원인과 형제 경로를 함께 제공한다.
+
+허용 경로: core/store/decision_links.go, core/store/decisions.go, core/store/advisor_flow.go, core/store/task_input_delivery.go, core/store/decision_history.go, core/store/decision_links_test.go, core/store/task_input_delivery_test.go, core/store/decision_history_test.go, core/agent/decision.go, core/agent/advisor.go, core/agent/types.go, core/agent/contract_decision_record_test.go, core/agent/advisor_flow_test.go, core/engine/decisions.go, core/engine/decision_advisor.go, core/engine/decision_producers_test.go, core/engine/contract_decision_record_test.go, roles/implementer/agent.md, roles/implementer/tools.md, docs/core/design/05-storage.md, docs/core/design/07-agent.md, docs/core/design/12-roles.md, docs/core/TESTS.md.
+touches: core/store/decision_links.go, core/store/task_input_delivery.go, core/agent/decision.go, core/agent/advisor.go, core/engine/decisions.go, core/engine/decision_advisor.go, roles/implementer/agent.md, roles/implementer/tools.md, docs/core/design/05-storage.md, docs/core/design/07-agent.md, docs/core/design/12-roles.md, docs/core/TESTS.md.
+deps: decision-view/decision-producers. 소비 계약: 이 완료 Task와 그 선행 decision-sources가 제공한 참조 필드, RecordDecisionQuestion, 공통 입력 원천 판독, agent/engine 콜백·구현자 도구 계약이다. 완료된 공급 Task를 재수행하거나 정의·통과 기록을 바꾸지 않는다. question-cutover는 이 수리 API의 선행 공급자가 아니므로 파일 겹침만으로 deps에 넣지 않는다.
+checks: []. switch_on_merge: true. 새 비종료 거부/참조 계약을 현재 후속 실행에 제공하기 위해 정상 엔진 교체 경계를 사용한다. 부모 수동 재시작·운영 설정 변경·예산 변경·gate 우회·T-1383 강제 재시도는 하지 않는다.
+
+brief — 이유: 정상 질문 답의 출처가 빠지고 입력 거부가 전체 실행 종료로 번져 같은 시도가 반복된다. 결과: 실제 출처가 있는 질문 답을 기록하고 호출 오류를 같은 실행에서 바로잡는다. 방법: 기존 store 원천 판독·입력 투영과 agent/engine 오류 경계를 함께 고친다.
+
+규칙: advisor §13과 위 DESIGN 절·사용자 최초 요청을 읽는다. 원인 공유 경로를 함께 고치고 새 참조 시스템/활성 비트/호환 계층·일회 보정·모든 오류 완화는 만들지 않는다. 정책 제거·조율자 제거는 기존 Goal 소유이며 그 기능을 복원하지 않는다. 필요한 같은 Goal 경로 확장은 이유를 record_decision으로 기록하고 현재 사용자 결과와 대조한다. 구현·gate·독립 리뷰·엔진 병합의 완료와 실제 실행 포함을 구분한다.
