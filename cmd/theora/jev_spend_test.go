@@ -26,6 +26,16 @@ func TestJevCalls(t *testing.T) {
 	t.Run("in flight", checkJevFlight)
 	t.Run("price and UTC posting snapshot", checkJevSnapshot)
 	t.Run("errors", checkJevErrors)
+	for _, row := range []struct {
+		name                  string
+		cancel, expire, image bool
+	}{
+		{"cancel then write", true, false, false},
+		{"cancel then record deadline", true, true, false},
+		{"image record deadline", false, true, true},
+	} {
+		t.Run(row.name, func(t *testing.T) { checkJevRecordWait(t, row.cancel, row.expire, row.image) })
+	}
 }
 
 type jevFixture struct {
@@ -294,6 +304,137 @@ func checkJevSnapshot(t *testing.T) {
 	designOK(t, s.Close())
 	if month.EstimatedUSD != 1 || !snapshot.JudgeSpend().At.Equal(before) {
 		t.Fatal("in-flight price or posting time changed", month, snapshot.JudgeSpend())
+	}
+}
+
+type jevWriteContext struct {
+	context.Context
+	waiting chan struct{}
+	until   time.Time
+}
+
+func (c jevWriteContext) Deadline() (time.Time, bool) { return c.until, true }
+func (c jevWriteContext) Done() <-chan struct{} {
+	select {
+	case c.waiting <- struct{}{}:
+	default:
+	}
+	return c.Context.Done()
+}
+func (c jevWriteContext) Err() error {
+	if c.Context.Err() != nil {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+type jevRecordWait struct {
+	f        *jevFixture
+	snapshot judgeSnapshot
+	cancel   context.CancelFunc
+	waiting  chan struct{}
+	expiry   chan context.CancelFunc
+	result   chan error
+	release  func() error
+}
+
+func newJevRecordWait(t *testing.T, image bool) *jevRecordWait {
+	f := newJevFixture(t)
+	ctx, cancel := context.WithCancel(contractContext(t))
+	w := &jevRecordWait{f: f, cancel: cancel, waiting: make(chan struct{}, 1), expiry: make(chan context.CancelFunc, 1), result: make(chan error, 1)}
+	f.judge.withTimeout = func(parent context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+		if limit <= 0 || parent.Err() != nil || parent.Done() != nil {
+			t.Error("record must have a finite, caller-independent lifetime", limit, parent.Err())
+		}
+		writing, end := context.WithCancel(parent)
+		w.expiry <- end
+		return jevWriteContext{Context: writing, waiting: w.waiting, until: f.at.Add(limit)}, end
+	}
+	locked := make(chan func() error, 1)
+	f.wire = func(r *http.Request) (*http.Response, error) {
+		release, err := codex.LockFile(r.Context(), filepath.Join(f.home, "data", "core.sqlite3.jev.lock"))
+		locked <- release
+		if err != nil {
+			return nil, err
+		}
+		return jevResponse(1000000), nil
+	}
+	finished := make(chan struct{})
+	j, _ := f.judge.Snapshot()
+	w.snapshot = j.(judgeSnapshot)
+	go func() {
+		defer close(finished)
+		images := map[string]codex.JudgeImage(nil)
+		if image {
+			images = map[string]codex.JudgeImage{"shot": {Format: "png", Data: []byte("png")}}
+		}
+		_, _, err := w.snapshot.NoulsImages(ctx, "state", images, []codex.JudgeQuestion{{ID: "q"}})
+		w.result <- err
+	}()
+	select {
+	case w.release = <-locked:
+	case err := <-w.result:
+		t.Fatal("call ended before lock acquisition", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	t.Cleanup(func() {
+		cancel()
+		if w.release != nil {
+			if err := w.release(); err != nil {
+				t.Error(err)
+			}
+		}
+		<-finished
+	})
+	return w
+}
+
+func checkJevRecordWait(t *testing.T, cancelCaller, expire, image bool) {
+	w := newJevRecordWait(t, image)
+	ctx := contractContext(t)
+	select {
+	case <-w.waiting:
+	case err := <-w.result:
+		t.Fatal("record did not wait on the real lock", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if cancelCaller {
+		w.cancel()
+	}
+	var wantErr error
+	if expire {
+		wantErr = context.DeadlineExceeded
+		(<-w.expiry)()
+	} else {
+		designOK(t, w.release())
+		w.release = nil
+	}
+	var err error
+	select {
+	case err = <-w.result:
+	case <-ctx.Done():
+		t.Fatal("record kept the call waiting", ctx.Err())
+	}
+	checkJevRecordResult(t, w, err, wantErr)
+}
+
+func checkJevRecordResult(t *testing.T, w *jevRecordWait, err, wantErr error) {
+	if !errors.Is(err, wantErr) || errors.Is(err, engine.ErrJudgeOff) || w.f.calls.Load() != 1 {
+		t.Fatal("record failure retried, hidden or misclassified", err, w.f.calls.Load())
+	}
+	spend := w.snapshot.JudgeSpend()
+	if spend == nil || spend.Key == "" || !spend.At.Equal(w.f.at) || spend.EstimatedUSD != 1 {
+		t.Fatal("record wait lost cost metadata", spend)
+	}
+	if w.release != nil {
+		designOK(t, w.release())
+		w.release = nil
+	}
+	w.f.audit(t, w.f.projects[0], 1000000, spend)
+	if got := w.f.observe(t).EstimatedUSD; got != 1 {
+		t.Fatal("audit did not fill timed-out recording", got)
 	}
 }
 

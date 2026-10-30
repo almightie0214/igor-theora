@@ -36,13 +36,14 @@ func judgeSettings(j *config.Judge) *config.Judge {
 }
 
 type liveJudge struct {
-	dir      string
-	settings *config.Judge
-	read     func() *config.Judge
-	provider *fileProvider
-	http     *http.Client
-	home     string
-	now      func() time.Time
+	dir         string
+	settings    *config.Judge
+	read        func() *config.Judge
+	provider    *fileProvider
+	http        *http.Client
+	home        string
+	now         func() time.Time
+	withTimeout func(context.Context, time.Duration) (context.Context, context.CancelFunc)
 }
 
 func (j liveJudge) current() *config.Judge {
@@ -92,7 +93,7 @@ func (j liveJudge) Snapshot() (engine.Judge, *config.Judge) {
 	c, settings, ready, revision := j.client()
 	home, homeErr := j.spendHome()
 	return judgeSnapshot{client: c, settings: settings, ready: ready, revision: revision,
-		spending: &jevCall{home: home, now: j.now, homeErr: homeErr}}, settings
+		spending: &jevCall{home: home, now: j.now, homeErr: homeErr, withTimeout: j.withTimeout}}, settings
 }
 
 func (j liveJudge) Ready() bool      { _, _, ready, _ := j.client(); return ready }

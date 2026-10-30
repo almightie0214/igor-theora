@@ -18,10 +18,11 @@ import (
 
 // The snapshot belongs to one logical call, including its batches and retry.
 type jevCall struct {
-	home    string
-	now     func() time.Time
-	homeErr error
-	spend   *store.JudgeSpend
+	home        string
+	now         func() time.Time
+	homeErr     error
+	spend       *store.JudgeSpend
+	withTimeout func(context.Context, time.Duration) (context.Context, context.CancelFunc)
 }
 
 func (j judgeSnapshot) JudgeSpend() *store.JudgeSpend {
@@ -71,7 +72,14 @@ func (c *jevCall) record(ctx context.Context, settings *config.Judge, usage code
 	c.spend.EstimatedUSD = settings.Cost(int64(usage.InputTokens))
 	row := store.JevSpend{Key: c.spend.Key, Kind: "usage", Source: "jev", At: c.spend.At,
 		InputTokens: int64(usage.InputTokens), EstimatedUSD: c.spend.EstimatedUSD, CapUSD: settings.MonthlyUSDCap}
-	_, err := c.observe(context.WithoutCancel(ctx), settings, c.spend.At, []store.JevSpend{row})
+	withTimeout := c.withTimeout
+	if withTimeout == nil {
+		withTimeout = context.WithTimeout
+	}
+	// Usage survives caller cancellation, but recording must not hold shutdown indefinitely.
+	writing, cancel := withTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	_, err := c.observe(writing, settings, c.spend.At, []store.JevSpend{row})
 	if err != nil {
 		return fmt.Errorf("record PC Jev spending: %w", err)
 	}
