@@ -59,7 +59,7 @@ await flush();
 run('state.snapshot.providers='+JSON.stringify([{id:'codex',name:'Codex',login:true,key:false,connected:true},{id:'claude',name:'Claude',login:true,key:true,connected:true},{id:'xai',name:'xAI',login:true,key:false,connected:true},{id:'coral',name:'Coral',login:false,key:true,connected:true}]));
 const designCode=(await readFile(new URL('./console/design.js',import.meta.url),'utf8')).replace(/^import .*;\r?\n/gm,'').replace('export function create','function create');
 run(`Object.assign(design,(()=>{${designCode}\nreturn create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);})());`);
-await move('/settings/accounts');assert.equal(section(),null);assert.equal($('mcp-section'),null);
+await move('/settings/accounts');await waitFor(()=>!run('state.settingsBusy')&&!!document.querySelector('.settings-nav a[href="/settings/chat"]'));assert.equal(section(),null);assert.equal($('mcp-section'),null);
 const originalBody=document.body;document.querySelector('.settings-nav a[href="/settings/chat"]').click();await waitFor(()=>!!section());assert.equal(run('location.pathname'),'/settings/chat');assert.equal(document.body,originalBody);
 assert.equal(section().querySelector('h2').textContent,'대화');assert.equal(button('toggle'),null);assert.ok($('assistant-name'));
 assert.deepEqual(section().querySelectorAll('h3').map(n=>n.textContent),['프로필','새 대화 기본 범위','작업 폴더','외부 글 경계','허락 규칙']);
