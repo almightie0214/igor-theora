@@ -187,8 +187,8 @@ func checkAnswerLineCache(t *testing.T) {
 	})
 	t.Cleanup(func() { f.e.cancelTaskCaches()() })
 	seedLineBlocked(t, f, "candidate")
-	f.waitJobs()
 	f.tick()
+	f.waitJobs()
 	awaitSignal(t, f.waitCtx, sent)
 	worker = awaitSignal(t, f.waitCtx, waits)
 	for range 6 {

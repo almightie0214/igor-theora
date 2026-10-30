@@ -87,6 +87,13 @@ func checkAffectedResult(t *testing.T, report Report, trace, selected string, al
 	}
 }
 
+func processContext(t *testing.T) (context.Context, context.CancelFunc) {
+	if deadline, ok := t.Deadline(); ok {
+		return context.WithDeadline(context.Background(), deadline)
+	}
+	return context.WithCancel(context.Background())
+}
+
 type testClock struct {
 	mu    sync.Mutex
 	now   time.Time

@@ -625,13 +625,6 @@ func checkBackgroundOutput(t *testing.T) {
 	}
 }
 
-func processContext(t *testing.T) (context.Context, context.CancelFunc) {
-	if deadline, ok := t.Deadline(); ok {
-		return context.WithDeadline(context.Background(), deadline)
-	}
-	return context.WithCancel(context.Background())
-}
-
 func checkBackgroundTree(t *testing.T, mode string) {
 	ctx, cancel := processContext(t)
 	defer cancel()
@@ -734,13 +727,8 @@ func checkDesktopGrandchild(t *testing.T, mode string, wantExit error) {
 }
 
 func checkProcessTree(t *testing.T, mode string) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := processContext(t)
 	defer cancel()
-	if deadline, ok := t.Deadline(); ok {
-		var stop context.CancelFunc
-		ctx, stop = context.WithDeadline(ctx, deadline)
-		defer stop()
-	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -750,11 +738,12 @@ func checkProcessTree(t *testing.T, mode string) {
 	defer stop()
 	child := "tree"
 	opts := Options{}
+	clock := newTestClock()
 	if mode == "deadline" {
 		opts.Timeout = 2 * time.Second
 	}
 	if mode == "idle" {
-		opts.IdleTimeout = time.Second
+		opts.IdleTimeout, opts.Clock = time.Second, clock
 	}
 	if mode == "open-output" {
 		child = "open-tree"
@@ -763,18 +752,24 @@ func checkProcessTree(t *testing.T, mode string) {
 	go func() {
 		_, err := RunCommand(ctx, t.TempDir(), childArgs(child, listener.Addr().String()), opts)
 		done <- err
+		listener.Close()
 	}()
 	conn, err := listener.Accept()
 	if err != nil {
 		cancel()
-		<-done
-		t.Fatal(err)
+		t.Fatal(errors.Join(err, <-done))
 	}
 	defer conn.Close()
 	if deadline, ok := t.Deadline(); ok {
 		if err := conn.SetReadDeadline(deadline); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if mode == "idle" {
+		// Expire only after the descendant connects, regardless of process startup speed.
+		<-clock.calls
+		clock.advance(opts.IdleTimeout)
+		(<-clock.wakes)()
 	}
 	if mode == "cancel" {
 		cancel()
@@ -869,10 +864,12 @@ func checkIdleCommand(t *testing.T, mode string) {
 	go func() {
 		_, err := RunCommand(ctx, dir, childArgs("idle", listener.Addr().String()), Options{IdleTimeout: 10 * time.Second, Clock: clock, OutputLimit: 1})
 		done <- err
+		listener.Close()
 	}()
 	conn, err := listener.Accept()
 	if err != nil {
-		t.Fatal(err)
+		cancel()
+		t.Fatal(errors.Join(err, <-done))
 	}
 	defer conn.Close()
 	<-clock.calls
