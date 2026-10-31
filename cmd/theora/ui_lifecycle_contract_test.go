@@ -289,6 +289,7 @@ func checkUIWorkClose(t *testing.T, kind string) {
 	var once sync.Once
 	unblock := func() { once.Do(func() { close(release) }) }
 	t.Cleanup(unblock)
+	var releaseSource func()
 	f := newUIShutdown(t, func(f *uiShutdownTest) {
 		f.workEnded = ended
 		hold := func(ctx context.Context) {
@@ -308,7 +309,7 @@ func checkUIWorkClose(t *testing.T, kind string) {
 				return ctx.Err()
 			}
 		} else if kind == "screen" {
-			uiHoldScreen(t, f.c, hold)
+			_, releaseSource = uiHoldScreen(t, f.c, hold)
 		} else {
 			f.c.projectAdd = func(ctx context.Context, _ arguments, _ string, _ io.Writer) (int, error) {
 				hold(ctx)
@@ -337,6 +338,9 @@ func checkUIWorkClose(t *testing.T, kind string) {
 		}()
 	}
 	awaitSignal(t, entered)
+	if releaseSource != nil {
+		releaseSource()
+	}
 	conn := f.partial(t)
 	f.post(t, "/ui/restart", "{}")
 	awaitSignal(t, canceled)
@@ -391,60 +395,31 @@ func checkUIWorkJoin(t *testing.T, kind string) {
 	})
 }
 
-func uiHoldScreen(t *testing.T, c *consoleControl, hold func(context.Context)) *screenSource {
+func uiHoldScreen(t *testing.T, c *consoleControl, hold func(context.Context)) (*screenSource, func()) {
 	registry := consoleProjectSources(c.home)
 	source, err := registry.resolve("")
 	designOK(t, err)
-	src := c.signals.screenSource(registry, source)
+	src, err := c.signals.screenSource(t.Context(), registry, source)
+	designOK(t, err)
 	src.load = func(ctx context.Context, _ screenView, _ []string) (screenView, error) {
 		hold(ctx)
 		return screenView{}, ctx.Err()
 	}
-	t.Cleanup(func() { c.signals.screenRemove(src, nil) })
-	return src
+	var once sync.Once
+	release := func() { once.Do(func() { c.signals.screenRemove([]*screenSource{src}, nil) }) }
+	t.Cleanup(release)
+	return src, release
 }
 
 func checkUIScreenJoin(t *testing.T) {
 	project, s := projectStore(t)
-	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		c := newConsoleControl(ctx, project, "", newConsoleSignals(ctx))
-		entered := make(chan struct{})
-		src := uiHoldScreen(t, c, func(readCtx context.Context) {
-			close(entered)
-			<-readCtx.Done()
-		})
-		// Also release a detached source on a failing assertion, without hiding the missing UI cancellation.
-		defer src.cancel()
-		h := c.handler(uiHandlerControl(s, project, "127.0.0.1:1234", "", c.signals, c))
-		response := make(chan string, 1)
-		go func() { response <- projectRequest(h, "GET", "/events", "", "").Body.String() }()
-		<-entered
-		joined := make(chan struct{})
-		go func() { c.joinWork(); close(joined) }()
-		synctest.Wait()
-		select {
-		case <-joined:
-			t.Error("UI join returned during screen base read")
-		default:
+	for _, phase := range []string{"base", "work"} {
+		for _, cancellation := range []string{"request", "UI"} {
+			t.Run(phase+"/"+cancellation, func(t *testing.T) {
+				checkUIScreenSourceJoin(t, project, s, phase, cancellation)
+			})
 		}
-		cancel()
-		synctest.Wait()
-		select {
-		case body := <-response:
-			if body != ": base read failed\n\n" {
-				t.Error("screen did not close through base failure", body)
-			}
-		default:
-			t.Error("UI cancellation did not end screen base read")
-		}
-		select {
-		case <-joined:
-		default:
-			t.Error("UI join did not finish after screen cancellation")
-		}
-	})
+	}
 }
 
 func checkUIClosedAdmission(t *testing.T, c *consoleControl) {

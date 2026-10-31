@@ -55,7 +55,7 @@ type screenView struct {
 
 type screenSource struct {
 	mu       sync.Mutex
-	read     sync.Mutex
+	read     chan struct{}
 	source   consoleProjectSource
 	registry consoleProjects
 	ctx      context.Context
@@ -64,38 +64,77 @@ type screenSource struct {
 	feeds    map[*screenFeed]bool
 	pending  []string
 	busy     bool
+	closing  bool
+	done     chan struct{}
+	workWG   sync.WaitGroup
 	failed   bool
 	last     screenView // owned by read
 	load     func(context.Context, screenView, []string) (screenView, error)
 }
 
-func (s *consoleSignals) screenSource(registry consoleProjects, source consoleProjectSource) *screenSource {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.screens == nil {
-		s.screens = map[string]*screenSource{}
+func (s *consoleSignals) screenSource(ctx context.Context, registry consoleProjects, source consoleProjectSource) (*screenSource, error) {
+	for {
+		s.mu.Lock()
+		if err := ctx.Err(); err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
+		if err := s.ctx.Err(); err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
+		if s.screens == nil {
+			s.screens = map[string]*screenSource{}
+		}
+		src := s.screens[source.ID]
+		if src == nil {
+			readCtx, cancel := context.WithCancel(s.ctx)
+			src = &screenSource{source: source, registry: registry, ctx: readCtx, cancel: cancel,
+				read: make(chan struct{}, 1), done: make(chan struct{}), feeds: map[*screenFeed]bool{}}
+			src.load = src.snapshot
+			s.screens[source.ID] = src
+		}
+		if !src.closing {
+			src.refs++
+			s.mu.Unlock()
+			return src, nil
+		}
+		s.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-s.ctx.Done():
+			return nil, s.ctx.Err()
+		case <-src.done:
+		}
 	}
-	src := s.screens[source.ID]
-	if src == nil {
-		ctx, cancel := context.WithCancel(s.ctx)
-		src = &screenSource{source: source, registry: registry, ctx: ctx, cancel: cancel, feeds: map[*screenFeed]bool{}}
-		src.load = src.snapshot
-		s.screens[source.ID] = src
-	}
-	src.refs++
-	return src
 }
 
-func (s *consoleSignals) screenRemove(src *screenSource, feed *screenFeed) {
+func (s *consoleSignals) screenRemove(sources []*screenSource, feed *screenFeed) {
+	closing := []*screenSource{}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	src.mu.Lock()
-	delete(src.feeds, feed)
-	src.mu.Unlock()
-	src.refs--
-	if src.refs == 0 {
-		delete(s.screens, src.source.ID)
-		src.cancel()
+	for _, src := range sources {
+		src.mu.Lock()
+		delete(src.feeds, feed)
+		src.refs--
+		if src.refs == 0 {
+			src.closing = true
+			src.pending = nil
+			src.cancel()
+			closing = append(closing, src)
+		}
+		src.mu.Unlock()
+	}
+	s.mu.Unlock()
+	// Cancel every last reference before joining any one source.
+	for _, src := range closing {
+		src.workWG.Wait()
+		s.mu.Lock()
+		if s.screens[src.source.ID] == src {
+			delete(s.screens, src.source.ID)
+		}
+		close(src.done)
+		s.mu.Unlock()
 	}
 }
 
@@ -130,7 +169,7 @@ func (s *consoleSignals) screenChange(id string, tables []string) {
 func (src *screenSource) notice(tables []string) {
 	src.mu.Lock()
 	defer src.mu.Unlock()
-	if src.failed {
+	if src.failed || src.closing || src.ctx.Err() != nil {
 		return
 	}
 	src.pending = append(src.pending, tables...)
@@ -138,15 +177,17 @@ func (src *screenSource) notice(tables []string) {
 		return
 	}
 	src.busy = true
+	src.workWG.Add(1)
 	go src.work()
 }
 
 func (src *screenSource) work() {
+	defer src.workWG.Done()
 	for {
 		src.mu.Lock()
 		tables := src.pending
 		src.pending = nil
-		if len(tables) == 0 || src.failed {
+		if len(tables) == 0 || src.failed || src.closing || src.ctx.Err() != nil {
 			src.busy = false
 			src.mu.Unlock()
 			return
@@ -154,32 +195,69 @@ func (src *screenSource) work() {
 		src.mu.Unlock()
 		slices.Sort(tables)
 		tables = slices.Compact(tables)
-		src.read.Lock()
-		_ = src.rebuild(tables)
-		src.read.Unlock()
+		if src.lockRead(src.ctx) == nil {
+			_ = src.rebuild(src.ctx, tables, nil)
+			<-src.read
+		}
 	}
 }
 
-func (src *screenSource) base(feed *screenFeed) (consoleRow, error) {
-	src.read.Lock()
-	defer src.read.Unlock()
-	// Refresh for every new connection, including after a disconnected interval.
-	if err := src.rebuild(nil); err != nil {
+func (src *screenSource) lockRead(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-src.ctx.Done():
+		return src.ctx.Err()
+	case src.read <- struct{}{}:
+	}
+	if err := ctx.Err(); err != nil {
+		<-src.read
+		return err
+	}
+	if err := src.ctx.Err(); err != nil {
+		<-src.read
+		return err
+	}
+	return nil
+}
+
+func (src *screenSource) base(ctx context.Context, feed *screenFeed) (consoleRow, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	stop := context.AfterFunc(src.ctx, func() { cancel(); close(done) })
+	defer func() {
+		if !stop() {
+			<-done
+		}
+		cancel()
+	}()
+	if err := src.lockRead(ctx); err != nil {
 		return nil, err
 	}
-	src.mu.Lock()
-	defer src.mu.Unlock()
-	src.feeds[feed] = true
+	defer func() { <-src.read }()
+	// Refresh for every new connection, including after a disconnected interval.
+	if err := src.rebuild(ctx, nil, feed); err != nil {
+		return nil, err
+	}
 	return consoleRow{"project": src.source.ID, "current": src.source.Current, "snapshot": src.last.data, "after": src.last.seq}, nil
 }
 
-func (src *screenSource) rebuild(tables []string) error {
-	if src.failed {
+func (src *screenSource) rebuild(ctx context.Context, tables []string, feed *screenFeed) error {
+	src.mu.Lock()
+	failed := src.failed
+	src.mu.Unlock()
+	if failed {
 		return errors.New("screen source read failed")
 	}
-	next, err := src.load(src.ctx, src.last, tables)
+	next, err := src.load(ctx, src.last, tables)
 	src.mu.Lock()
 	defer src.mu.Unlock()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if src.ctx.Err() != nil {
+		return src.ctx.Err()
+	}
 	if err != nil {
 		src.failed = true
 		for feed := range src.feeds {
@@ -203,6 +281,9 @@ func (src *screenSource) rebuild(tables []string) error {
 	}
 	next.events = nil // Only headers, the board, and the cursor survive a send.
 	src.last = next
+	if feed != nil {
+		src.feeds[feed] = true
+	}
 	return nil
 }
 
