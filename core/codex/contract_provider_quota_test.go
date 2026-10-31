@@ -35,6 +35,11 @@ func TestProviderQuota(t *testing.T) {
 		{"ClaudeConsoleBalance", checkClaudeConsoleBalance},
 		{"ClaudeConsoleRejection", checkClaudeConsoleRejection},
 		{"ClaudeKeyOrganization", checkClaudeKeyOrganization},
+		{"CodexKeyOrganization", checkCodexKeyOrganization},
+		{"CodexPortalBalance", checkCodexPortalBalance},
+		{"CodexPortalRejection", checkCodexPortalRejection},
+		{"CodexPortalCredentials", checkCodexPortalCredentials},
+		{"PortalRequestFailures", checkPortalRequestFailures},
 		{"CodexUsageLimitIsQuotaReached", checkCodexUsageLimitIsQuotaReached},
 		{"Plain429KeepsBackoff", checkPlain429KeepsBackoff},
 		{"CompleteAttachesQuotaOnSuccessOnly", checkCompleteAttachesQuotaOnSuccessOnly},
@@ -282,7 +287,7 @@ func checkHivePortalBalance(t *testing.T) {
 				}
 				w.Write([]byte(tc.body))
 			})
-			portal := &Portal{Org: "77", Cookies: []PortalCookie{
+			portal := &Portal{Org: "77", SessionKey: "unused-session-key", Cookies: []PortalCookie{
 				{Name: "hive-portal-production", Value: "test-cookie", Path: "/"},
 				{Name: "expired", Value: "old", Path: "/", Expires: now.Add(-time.Minute)},
 				{Name: "elsewhere", Value: "other", Path: "/api/v3"},
@@ -296,7 +301,7 @@ func checkHivePortalBalance(t *testing.T) {
 				t.Fatalf("%+v %v", q, err)
 			}
 			call := (*calls)[0]
-			if call.Cookie != "hive-portal-production=test-cookie" || call.Authorization != "" || call.Accept != "application/json" {
+			if call.Cookie != "hive-portal-production=test-cookie" || call.Authorization != "" || call.Organization != "" || call.Accept != "application/json" {
 				t.Fatalf("%+v", call)
 			}
 		})
@@ -768,7 +773,7 @@ func checkClaudeConsoleBalance(t *testing.T) {
 				w.Header().Set("Set-Cookie", "sessionKey=rotated-cookie; Path=/; HttpOnly; Secure")
 				io.WriteString(w, tc.body)
 			})
-			portal := &Portal{Org: "key-org", Cookies: []PortalCookie{{Name: "sessionKey", Value: "console-cookie", Path: "/"}}}
+			portal := &Portal{Org: "key-org", SessionKey: "unused-session-key", Cookies: []PortalCookie{{Name: "sessionKey", Value: "console-cookie", Path: "/"}}}
 			q, err := portal.ClaudeBalance(context.Background(), server.Client(), server.URL, now)
 			if tc.invalid {
 				if !errors.Is(err, ErrQuotaFormat) {
@@ -778,7 +783,7 @@ func checkClaudeConsoleBalance(t *testing.T) {
 				t.Fatalf("%+v %v", q, err)
 			}
 			call := (*calls)[0]
-			if call.Cookie != "sessionKey=console-cookie" || call.Authorization != "" || call.Accept != "application/json" {
+			if call.Cookie != "sessionKey=console-cookie" || call.Authorization != "" || call.Organization != "" || call.Accept != "application/json" {
 				t.Fatalf("%+v", call)
 			}
 			if len(portal.Cookies) != 1 || portal.Cookies[0].Value != "rotated-cookie" {
@@ -836,7 +841,7 @@ func checkClaudeKeyOrganization(t *testing.T) {
 				io.WriteString(w, `{"message":"sk-ant-test-secret"}`)
 			}))
 			defer server.Close()
-			client := NewClient(auth, Options{ModelsURL: server.URL + "/models?limit=100", Headers: func(string) map[string]string {
+			client := NewClient(auth, Options{OrganizationHeader: "anthropic-organization-id", ModelsURL: server.URL + "/models?limit=100", Headers: func(string) map[string]string {
 				return map[string]string{"anthropic-version": "2023-06-01"}
 			}})
 			transport := client.http.Transport

@@ -34,10 +34,11 @@ type PortalCookie struct {
 	Expires time.Time `json:"expires"`
 }
 
-// Portal requests update Cookies in place so callers can persist rotated sessions.
+// Cookie-authenticated requests update Cookies so callers can persist rotated sessions.
 type Portal struct {
-	Org     string         `json:"org_id"`
-	Cookies []PortalCookie `json:"cookies"`
+	Org        string         `json:"org_id"`
+	Cookies    []PortalCookie `json:"cookies"`
+	SessionKey string         `json:"session_key,omitempty"`
 }
 
 func (p *Portal) HiveOrg(ctx context.Context, client *http.Client, base string, now time.Time) error {
@@ -130,6 +131,10 @@ func (p *Portal) ClaudeBalance(ctx context.Context, client *http.Client, base st
 }
 
 func (p *Portal) get(ctx context.Context, client *http.Client, base, path string, now time.Time) ([]byte, error) {
+	return p.request(ctx, client, base, path, now, false)
+}
+
+func (p *Portal) request(ctx context.Context, client *http.Client, base, path string, now time.Time, session bool) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, portalTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
@@ -137,9 +142,19 @@ func (p *Portal) get(ctx context.Context, client *http.Client, base, path string
 		return nil, errors.New("invalid portal endpoint")
 	}
 	req.Header.Set("Accept", "application/json")
-	sent := p.cookieValues()
-	if cookie := p.cookieHeader(path, now); cookie != "" {
-		req.Header.Set("Cookie", cookie)
+	var sent []string
+	if session {
+		if !validPortalHeader(p.SessionKey) || !validPortalHeader(p.Org) {
+			return nil, ErrPortalLogin
+		}
+		sent = []string{p.SessionKey}
+		req.Header.Set("Authorization", "Bearer "+p.SessionKey)
+		req.Header.Set("OpenAI-Organization", p.Org)
+	} else {
+		sent = p.cookieValues()
+		if cookie := p.cookieHeader(path, now); cookie != "" {
+			req.Header.Set("Cookie", cookie)
+		}
 	}
 	resp, err := portalClient(client).Do(req)
 	if err != nil {
@@ -150,7 +165,9 @@ func (p *Portal) get(ctx context.Context, client *http.Client, base, path string
 	}
 	defer resp.Body.Close()
 	received := resp.Cookies()
-	p.adoptCookies(received, now)
+	if !session {
+		p.adoptCookies(received, now)
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, portalLimit))
 	if err != nil {
 		if ctx.Err() != nil {

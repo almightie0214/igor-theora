@@ -47,13 +47,13 @@ func coralAuth() *Auth {
 }
 
 type portalCall struct {
-	Path, Cookie, Authorization, Accept string
+	Path, Cookie, Authorization, Organization, Accept string
 }
 
 func portalServer(t *testing.T, respond func(http.ResponseWriter, *http.Request)) (*httptest.Server, *[]portalCall) {
 	calls := new([]portalCall)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		*calls = append(*calls, portalCall{Path: r.URL.Path, Cookie: r.Header.Get("Cookie"), Authorization: r.Header.Get("Authorization"), Accept: r.Header.Get("Accept")})
+		*calls = append(*calls, portalCall{Path: r.URL.Path, Cookie: r.Header.Get("Cookie"), Authorization: r.Header.Get("Authorization"), Organization: r.Header.Get("OpenAI-Organization"), Accept: r.Header.Get("Accept")})
 		respond(w, r)
 	}))
 	t.Cleanup(server.Close)

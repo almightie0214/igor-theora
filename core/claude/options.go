@@ -41,6 +41,7 @@ func Options(auth *codex.Auth) codex.Options {
 	}
 	if key {
 		opts.QuotaURL = ""
+		opts.OrganizationHeader = "anthropic-organization-id"
 	}
 	return opts
 }

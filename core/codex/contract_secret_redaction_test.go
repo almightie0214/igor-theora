@@ -24,10 +24,27 @@ func TestSecretRedaction(t *testing.T) {
 	}{
 		{"NoTokenInErrors", checkNoTokenInErrors},
 		{"CoralKeyRedaction", checkCoralKeyRedaction},
+		{"PortalSessionKey", checkPortalSessionKeyRedaction},
 		{"InFlightCredentialsAreRedactedAfterConcurrentRefresh", checkInFlightCredentialsAreRedactedAfterConcurrentRefresh},
 		{"StreamErrorIsScrubbed", checkStreamErrorIsScrubbed},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkPortalSessionKeyRedaction(t *testing.T) {
+	portal := &Portal{Org: "org-key", SessionKey: "browser-session-secret"}
+	text, err := json.Marshal(Redact(portal))
+	if err != nil || strings.Contains(string(text), portal.SessionKey) || !strings.Contains(string(text), "[redacted]") {
+		t.Fatal("Portal JSON exposed the session key")
+	}
+	for _, body := range []string{
+		`{"session_key":"response-session-secret","message":"response-session-secret"}`,
+		`session_key="response-session-secret" malformed body`,
+	} {
+		if text := safeBody([]byte(body)); strings.Contains(text, "response-session-secret") || !strings.Contains(text, "[redacted]") {
+			t.Fatal("response session key field was not scrubbed")
+		}
 	}
 }
 
