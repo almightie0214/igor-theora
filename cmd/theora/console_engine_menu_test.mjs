@@ -93,7 +93,7 @@ $('project-confirm').querySelector('[data-action="project-remove-cancel"]').clic
 projects[0].counts.running=0;await move('/tasks?project=A&view=status');await refresh();
 console.log('PASS single engine: ready first/reconnect base, running/waiting/restarting transitions and precedence across header/project table/detail, waiting stop, named unavailable/leaving reasons, removal running count, global SSE errors, UI restart');
 
-const settings={accounts:[],models:{},roles:Object.fromEntries(['implementer','reviewer','curator','retro','checker','librarian'].map(k=>[k,[]])),telegram:{}};
+const settings={accounts:[],models:{},roles:Object.fromEntries(['implementer','reviewer','curator','retro','checker','librarian'].map(k=>[k,[]]))};
 const root=document.createElement('div');
 for(const tab of ['accounts','roles','execution','notify']){
  root.innerHTML=V.settings(settings,tab);assert.equal(root.querySelector('.settings-exit'),null);assert.doesNotMatch(root.textContent,/엔진 끄기|UI 종료/);

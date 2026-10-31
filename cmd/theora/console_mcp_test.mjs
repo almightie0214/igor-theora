@@ -18,7 +18,7 @@ run(`
  fetch=async(path,options={})=>{
   const url=new URL(path,location);
   if(url.pathname==='/api/mcp'||url.pathname.startsWith('/mcp/'))return mcpNetwork(url.pathname,options);
-  if(url.pathname==='/api/settings')return {ok:true,status:200,json:async()=>({accounts:[],roles:{},models:{},telegram:{},judge:{}})};
+  if(url.pathname==='/api/settings')return {ok:true,status:200,json:async()=>({accounts:[],roles:{},models:{},judge:{}})};
   return mcpBaseFetch(path,options);
  };
 `);

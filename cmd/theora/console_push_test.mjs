@@ -63,7 +63,7 @@ const sub={endpoint:'https://fcm.googleapis.com/send/test',unsubscribe:async()=>
 const registration={pushManager:{getSubscription:async()=>subscribed?sub:null,subscribe:async()=>{subscribed=true;return sub}}};
 context.navigator.serviceWorker={register:async()=>registration,ready:Promise.resolve(registration)};
 context.atob=text=>Buffer.from(text,'base64').toString('binary');
-run(`get=async path=>path.startsWith('/api/push')?{supported:true,active:false,public_key:'AQ'}:{telegram:{},roles:{},models:{},accounts:[]};
+run(`get=async path=>path.startsWith('/api/push')?{supported:true,active:false,public_key:'AQ'}:{roles:{},models:{},accounts:[]};
 post=async(path,data)=>{globalThis.pushPosts.push({path,data});return path.endsWith('/subscribe')?{status:200,device:'B',after:7}:{status:200}}`);
 context.pushPosts=posts;
 await run('pushPrepare()');await move('/settings/notify');await flush();

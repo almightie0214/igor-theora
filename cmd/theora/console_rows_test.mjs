@@ -299,7 +299,7 @@ apiOverrides.set('/api/usage',usage);release(usage);await Promise.all([firstRead
 apiOverrides.set('/api/compare',{compares:[]});await move('/compare');n=requests.length;await tables(['runs']);await flush();assert.deepEqual(requests.slice(n),['/api/compare']);
 console.log('PASS fixed table scopes: only visible design, usage and compare panels read; never board/snapshot');
 
-const settings={accounts:[],roles:{},models:{},credits:{},telegram:{},retro:{},revision:'1'};
+const settings={accounts:[],roles:{},models:{},credits:{},retro:{},revision:'1'};
 apiOverrides.set('/api/settings',settings);apiOverrides.set('/api/settings/models',{});apiOverrides.set('/api/settings/budget',{error:'isolated'});apiOverrides.set('/api/settings/cache',{days:7,since:null,rows:[]});
 n=requests.length;await move('/settings/accounts');await flush();
 assert.deepEqual(requests.slice(n).filter(p=>p.startsWith('/api/settings')),['/api/settings?profiles=1']);

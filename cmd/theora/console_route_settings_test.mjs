@@ -3,7 +3,7 @@ import {run,flush,move,dispatch,$,document,requests,rows,row,V,apiOverrides,writ
 
 async function checkSettingsMenu() {
  snapshot.providers=[{id:'codex',name:'Codex'},{id:'claude',name:'Claude'},{id:'xai',name:'xAI'},{id:'coral',name:'Coral'},{id:'hive',name:'Hive'}];
- const settings=(extra={})=>({revision:'r0',accounts:[],roles:{},models:{},models_shown:[],limits:{max_parallel_tasks:2},cache:{chat_minutes:10},telegram:{},assistant:{name:'',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]},...extra});
+ const settings=(extra={})=>({revision:'r0',accounts:[],roles:{},models:{},models_shown:[],limits:{max_parallel_tasks:2},cache:{chat_minutes:10},assistant:{name:'',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]},...extra});
  apiOverrides.set('/api/settings',settings());
  apiOverrides.set('/api/settings/cache',{days:7,since:'2026-01-01T00:00:00Z',rows:[{provider:'claude',model:'opus',effect:null,counts:{input:100,cached:50,write:0,follows:4,compaction:2,prefix:1,reinput:6000}}]});
  await move('/settings/execution');await flush();

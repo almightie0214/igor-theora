@@ -9,7 +9,7 @@ const response=data=>({ok:true,status:200,json:async()=>data,text:async()=>JSON.
 const bad=text=>({ok:false,status:503,text:async()=>text});
 run(`
  const toastFetch=fetch, toastFaults=new Map(), toastCalls=[];
- const toastData={snapshot:JSON.parse(JSON.stringify(state.snapshot)),settings:{accounts:[],roles:{},models:{},models_shown:[],telegram:{}}};
+ const toastData={snapshot:JSON.parse(JSON.stringify(state.snapshot)),settings:{accounts:[],roles:{},models:{},models_shown:[]}};
  let toastPost={}, toastTick=Date.now(), toastTimerID=0;
  const toastTimers=new Map(), ToastDateBase=Date;
  Date=class extends ToastDateBase {static now(){return toastTick;}};

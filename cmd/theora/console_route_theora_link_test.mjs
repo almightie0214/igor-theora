@@ -13,7 +13,7 @@ globalThis.MutationObserver=class {observe(){}disconnect(){}};
 const code=(await readFile(new URL('./console/design.js',import.meta.url),'utf8')).replace("import * as V from '/static/views.js';",'const V=globalThis.designViews;');
 const D=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 const model={provider:'codex',model:'fixture',effort:'high',context_tokens:200000};
-apiOverrides.set('/api/settings',{revision:'r0',accounts:[],roles:{reviewer:[model]},models:{codex:[{id:'fixture',reasoning_efforts:['high']}]},models_shown:[],limits:{},cache:{},telegram:{},assistant:{name:''}});
+apiOverrides.set('/api/settings',{revision:'r0',accounts:[],roles:{reviewer:[model]},models:{codex:[{id:'fixture',reasoning_efforts:['high']}]},models_shown:[],limits:{},cache:{},assistant:{name:''}});
 const same='theora://design/3';
 const answer=[
  `${same} theora://design/2?project=alpha theora://design/3?project=Beta theora://design/2?project=Gamma theora://tasks theora://done`,

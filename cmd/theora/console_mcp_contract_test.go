@@ -63,7 +63,7 @@ run('globalThis').mcpNetwork=async(path,options={})=>{
  const index=waiting.findIndex(w=>w.path===path);if(index>=0)waiting.splice(index,1)[0].resolve();
  return {ok:reply.ok,status:reply.status,text:async()=>text,json:async()=>JSON.parse(text)};
 };
-run("const baseFetch=fetch;fetch=(path,options={})=>{const url=new URL(path,location);if(url.pathname==='/api/mcp'||url.pathname.startsWith('/mcp/'))return mcpNetwork(url.pathname,options);if(url.pathname==='/api/settings')return Promise.resolve({ok:true,status:200,json:async()=>({accounts:[],roles:{},models:{},telegram:{},judge:{}})});return baseFetch(path,options);};");
+run("const baseFetch=fetch;fetch=(path,options={})=>{const url=new URL(path,location);if(url.pathname==='/api/mcp'||url.pathname.startsWith('/mcp/'))return mcpNetwork(url.pathname,options);if(url.pathname==='/api/settings')return Promise.resolve({ok:true,status:200,json:async()=>({accounts:[],roles:{},models:{},judge:{}})});return baseFetch(path,options);};");
 const initial=next('/api/mcp');await move('/settings/mcp');await initial;await flush();
 const section=$('mcp-section'),field=$('mcp-tools');
 assert.ok(field,'missing read-only tools input');

@@ -361,22 +361,6 @@ func caseConsoleRetroStart(t *testing.T) {
 	runConsoleBrowser(t, consoleReadRoot, "console_retro_start_test.mjs")
 }
 
-func caseInboxHistoricalCommand(t *testing.T) {
-	testHome(t)
-	dir, s := projectStore(t)
-	ref, _ := telegramAsked(t, s, dir)
-	blocking, payload := newRunRequest(t, s, ref, []string{"go", "version"}, "check host")
-	for _, row := range consoleInboxOf(t, s, dir) {
-		if row["kind"] == "run_request" {
-			t.Fatal("historical command shown for approval", row)
-		}
-	}
-	events, err := s.Events(t.Context(), blocking)
-	if err != nil || len(events) != 1 || events[0].Payload != payload {
-		t.Fatal("historical request changed", events, err)
-	}
-}
-
 func caseInboxShowsDesignReady(t *testing.T) {
 	testHome(t)
 	t.Run("all-projects", consoleInboxAllProjects)
@@ -548,20 +532,4 @@ func finishConsoleMaestro(t *testing.T, s *store.Store, task, result string) {
 	if err := s.FinishRun(context.Background(), id, "succeeded", "", result, store.Usage{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func noticeDesignerEscalate(t *testing.T, s *store.Store) int64 {
-	id := seedRun(t, s, "maestro", 1)
-	if err := s.FinishRun(context.Background(), id, "succeeded", "", `{"action":"escalate","to":"designer","reason":"Design choice"}`, store.Usage{}, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	return id
-}
-
-func startNoticeConsult(t *testing.T, s *store.Store, origin int64) int64 {
-	id := seedRun(t, s, "maestro", 1)
-	if err := s.AppendEvent(context.Background(), id, "note", fmt.Sprintf(`{"maestro_trigger":{"kind":"consult","consult_of":%d}}`, origin), time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	return id
 }

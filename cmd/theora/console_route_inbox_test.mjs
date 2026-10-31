@@ -89,7 +89,7 @@ async function checkFirstSetup() {
  document.querySelector('[data-action="inbox-dismiss-all"]').click();await flush();
  assert.ok(setup(),'marking notices read hid the required setup');assert.equal($('inbox-count').textContent,'1');
  snapshot.inbox=[];await push();snapshot.inbox=[{key:'existing',kind:'push_failed',title:'existing notice'}];await push();
- apiOverrides.set('/api/settings',{roles:{},models:{},accounts:[],telegram:{}});
+ apiOverrides.set('/api/settings',{roles:{},models:{},accounts:[]});
  apiOverrides.set('/api/settings/models',{});
  setup().querySelector('a').click();await flush();
  assert.equal(location.pathname,'/settings/accounts');await move('/tasks');
