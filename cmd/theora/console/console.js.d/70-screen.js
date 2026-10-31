@@ -11,7 +11,7 @@ function readPanels(message,base=false) {
 }
 function readVisiblePanels() {
  const sources=new Set([currentProject()]);
- if(screen==='decisions')sources.add(state.project);
+ if(screen==='decisions' || screen==='tasks' && state.query && state.project)sources.add(state.project);
  if(state.selected||screen==='design')sources.add(state.source||currentProject());
  return Promise.all([...sources].map(project=>readPanels({project},true)));
 }

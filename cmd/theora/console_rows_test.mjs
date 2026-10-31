@@ -206,6 +206,53 @@ console.log('PASS log: append without GET; source isolation; base reads once aft
   assert.doesNotMatch($('content').textContent,/cancel-query/);
   if(!destination.includes('q='))assert.equal(run('boardSearch'),null);
  }
+ {
+  apiOverrides.set(key,reply('detail-before'));await move('/tasks?q=detail-before&view=status');
+  document.querySelector('#board tr[data-task="A/g/t"]').click();await flush();assert.equal($('detail').hidden,false);
+  let release;
+  apiOverrides.set(key,new Promise(resolve=>release=resolve));await input('detail-close');
+  assert.ok($('content').querySelector('.skeleton'));
+  const signal=run('boardSearch.busy.controller.signal'),before=searches().length;
+  apiOverrides.set(key,reply('detail-close',['B']));$('close-detail').onclick();await flush();
+  assert.equal(signal.aborted,true);assert.equal($('detail').hidden,true);
+  assert.equal(searches().length,before+1,'closing detail must replace the unfinished same-query search');
+  assert.deepEqual(document.querySelectorAll('#board tr[data-task]').map(row=>row.dataset.task),['B/g/t']);
+  release(reply('detail-close'));await flush();
+  assert.deepEqual(document.querySelectorAll('#board tr[data-task]').map(row=>row.dataset.task),['B/g/t'],'late cancelled detail search replaced the new result');
+  apiOverrides.set(key,reply('detail-open'));await input('detail-open');
+  let reject;
+  apiOverrides.set(key,new Promise((_,no)=>reject=no));const pending=tables(['tasks']);await flush();
+  const updating=run('boardSearch.busy.controller.signal'),reads=searches().length;
+  apiOverrides.set(key,reply('detail-open',['B']));document.querySelector('#board tr[data-task="A/g/t"]').click();await flush();
+  assert.equal(updating.aborted,true);assert.equal(run('state.selected'),'A/g/t');assert.equal($('detail').hidden,false);
+  assert.equal(searches().length,reads+1,'opening detail must replace the unfinished search refresh');
+  assert.deepEqual(document.querySelectorAll('#board tr[data-task]').map(row=>row.dataset.task),['B/g/t']);
+  reject(new Error('late detail search error'));await pending;await flush();
+  assert.doesNotMatch($('toasts').textContent,/late detail search error/);
+  $('close-detail').onclick();await flush();
+  console.log('PASS same-query detail addresses: initial search survives close, refresh survives open, cancelled old success/error never applies');
+ }
+ {
+  await move('/tasks?project=B&view=status');let reject;
+  apiOverrides.set(key,new Promise((_,no)=>reject=no));const entering=move('/tasks?project=B&q=external-query&view=status');await flush();
+  reject(new Error('external first search failed'));await entering;
+  assert.match($('board-search-status').textContent,/external first search failed/);assert.equal($('detail').hidden,true);
+  let before=searches().length;
+  apiOverrides.set(key,reply('external-query',['B']));await run('refresh()');await flush();
+  assert.equal(searches().length,before+1,'manual refresh must reread a failed external selected query');
+  assert.deepEqual(document.querySelectorAll('#board tr[data-task]').map(row=>row.dataset.task),['B/g/t']);
+  assert.equal($('board-search-status').hidden,true);
+  apiOverrides.set(key,Promise.reject(new Error('external update failed')));await tables(['tasks'],'B');await flush();
+  assert.match($('board-search-status').textContent,/external update failed/);
+  document.hidden=true;F.dispatch('visibilitychange',{});await flush();before=searches().length;
+  apiOverrides.set(key,reply('external-query',[]));
+  document.hidden=false;F.dispatch('visibilitychange',{});await flush();
+  assert.equal(searches().length,before+1,'visibility return must reread the external selected query without a new table signal');
+  assert.match($('content').textContent,/일치하는 Task가 없습니다/);assert.equal($('board-search-status').hidden,true);
+  assert.equal(new URL(searches().at(-1),'http://fixture.invalid').searchParams.get('project'),'B');
+  assert.equal(new URL(searches().at(-1),'http://fixture.invalid').searchParams.get('q'),'external-query');
+  console.log('PASS external selected query: manual refresh after first failure and visibility return after update failure reread the current scope');
+ }
  apiOverrides.delete(key);await move('/tasks');const blankReads=searches().length;
  await tables(['tasks']);await run('refresh()');await flush();assert.equal(searches().length,blankReads,'clear query must not read');
  for(const node of [...$('toasts').children])node.remove();run('clearAreaError()');

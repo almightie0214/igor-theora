@@ -45,9 +45,11 @@ function loadBoardSearch() {
  const read={owner:addressKey,serial:state.serial,controller:null,promise:null};data.busy=read;
  const current=()=>boardSearch===data && data.key===boardSearchKey() && read.owner===addressKey && read.serial===state.serial && data.busy===read;
  read.promise=boardSearchRounds(data,read,current).finally(()=>{
-  const valid=current();
-  if(data.busy===read)data.busy=null;
-  if(valid)paintSearchBoard();
+  if(data.busy!==read)return;
+  const valid=current();data.busy=null;
+  if(boardSearch!==data || data.key!==boardSearchKey())return;
+  if(!valid){data.dirty=true;return loadBoardSearch();}
+  paintSearchBoard();
  });
  rebuildBoard();paintBoardSearch();return read.promise;
 }
