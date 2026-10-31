@@ -37,6 +37,7 @@ type consoleControl struct {
 	openApp           func() error
 	openLogin         func(context.Context, string, string) error
 	readCookies       func(context.Context, string) ([]cdpCookie, error)
+	readCodexSession  func(context.Context, string) (codex.Portal, error)
 	portalBase        string
 	portalClient      *http.Client
 	now               func() time.Time
@@ -79,7 +80,7 @@ func newConsoleControlAt(ctx context.Context, home, wake string, signals *consol
 			return err
 		}
 		return startAppWindow(entry, []string{"window"})
-	}, logger: slog.Default(), shutdownWait: 5 * time.Second, openLogin: openLogin, readCookies: readCookies, projectAdd: projectAdd, projectRemove: projectRemove, projectRename: projectRename, projectPath: projectPathMove, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: func(ctx context.Context, project string) (consoleRow, error) {
+	}, logger: slog.Default(), shutdownWait: 5 * time.Second, openLogin: openLogin, readCookies: readCookies, readCodexSession: readCodexSession, projectAdd: projectAdd, projectRemove: projectRemove, projectRename: projectRename, projectPath: projectPathMove, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: func(ctx context.Context, project string) (consoleRow, error) {
 		return consoleEngineAt(ctx, project, current, binary, consoleGitMetadata)
 	}, wakeEngine: connectConsoleWake, models: consoleModels, now: time.Now, judgeModels: judgeModelsURL, providerPreset: providerOptions, ctx: ctx, home: home, signals: signals, exit: make(chan string, 1), binary: binary, binaryError: binaryError, start: func(binary string, args []string, project, logName string) (int, func() error, error) {
 		return startConsoleCommand(binary, args, project, logName)

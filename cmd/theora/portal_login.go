@@ -119,16 +119,15 @@ func (c *consoleControl) savePortalLogin(provider, key, session string) error {
 	if err := c.openLogin(c.ctx, profile, spec.login); err != nil {
 		return portalBrowserError(err)
 	}
-	cookies, err := c.readCookies(c.ctx, profile)
+	portal, err := c.readPortalLogin(provider, profile, spec.host)
 	if err != nil {
 		return portalBrowserError(err)
 	}
-	portal := codex.Portal{Cookies: portalCookies(cookies, spec.host)}
 	if err := spec.org(c, key, &portal, base); err != nil {
 		if provider == "claude" && errors.Is(err, codex.ErrPortalLogin) {
 			return errors.New(lang.Text(language, "Claude 키 조직에 로그인되지 않았습니다"))
 		}
-		if errors.Is(err, codex.ErrPortalLogin) {
+		if provider == "hive" && errors.Is(err, codex.ErrPortalLogin) {
 			return errors.New(lang.Text(language, "Hive에 로그인되지 않았습니다"))
 		}
 		name, _ := codex.ProviderByID(provider)
@@ -140,24 +139,49 @@ func (c *consoleControl) savePortalLogin(provider, key, session string) error {
 	return nil
 }
 
+func (c *consoleControl) readPortalLogin(provider, profile, host string) (codex.Portal, error) {
+	if provider == "codex" {
+		return c.readCodexSession(c.ctx, profile)
+	}
+	cookies, err := c.readCookies(c.ctx, profile)
+	return codex.Portal{Cookies: portalCookies(cookies, host)}, err
+}
+
 func (c *consoleControl) hivePortalOrg(_ string, portal *codex.Portal, base string) error {
 	return portal.HiveOrg(c.ctx, c.portalClient, base, c.now())
 }
 
 func (c *consoleControl) claudePortalOrg(key string, portal *codex.Portal, base string) error {
-	_, n, _ := accountNumberFromKey("claude", key)
-	auth, err := codex.LoadAuth(filepath.Join(settingsDir(), accountFileName("claude", n, ".json")))
+	org, err := c.portalKeyOrg("claude", key)
 	if err != nil {
 		return err
 	}
-	opts := c.providerPreset("claude", auth)
-	opts.NoRefresh, opts.Now = true, c.now
-	portal.Org, err = codex.NewClient(auth, opts).Organization(c.ctx)
-	if err != nil {
-		return err
-	}
+	portal.Org = org
 	_, err = portal.ClaudeBalance(c.ctx, c.portalClient, base, c.now())
 	return err
+}
+
+func (c *consoleControl) codexPortalOrg(key string, portal *codex.Portal, base string) error {
+	org, err := c.portalKeyOrg("codex", key)
+	if err != nil {
+		return err
+	}
+	if portal.Org != org {
+		return codex.ErrPortalLogin
+	}
+	_, err = portal.CodexBalance(c.ctx, c.portalClient, base, c.now())
+	return err
+}
+
+func (c *consoleControl) portalKeyOrg(provider, key string) (string, error) {
+	_, n, _ := accountNumberFromKey(provider, key)
+	auth, err := codex.LoadAuth(filepath.Join(settingsDir(), accountFileName(provider, n, ".json")))
+	if err != nil {
+		return "", err
+	}
+	opts := c.providerPreset(provider, auth)
+	opts.NoRefresh, opts.Now = true, c.now
+	return codex.NewClient(auth, opts).Organization(c.ctx)
 }
 
 // Only known fixed browser errors may cross the UI boundary (§13).
