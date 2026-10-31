@@ -41,6 +41,19 @@ func checkConsoleSearch(t *testing.T) {
 		{q: "Alpha next", only: sources[0].ID, ids: []string{"later"}},
 		{q: "본문전용", ids: []string{"body"}},
 		{q: "mIxEd", ids: []string{"body"}},
+		{q: "|ος|", ids: []string{"body"}},
+		{q: "|ΟΣ|", ids: []string{"body"}},
+		{q: "|ΚΣ|", ids: []string{"body"}},
+		{q: "|οσ|", ids: []string{}},
+		{q: "|οσα|", ids: []string{"body"}},
+		{q: "|ός́|", ids: []string{"body"}},
+		{q: "|όσ́α|", ids: []string{"body"}},
+		{q: "|a'ς'|", ids: []string{"body"}},
+		{q: "|a'σ'a|", ids: []string{"body"}},
+		{q: "|σ|", ids: []string{"body"}},
+		{q: "|i\u0307|", ids: []string{"body"}},
+		{q: "|İ|", ids: []string{"body"}},
+		{q: "|i|", ids: []string{"decoy"}},
 		{q: fmt.Sprintf("T-%d", number), ids: []string{"number"}},
 		{q: fmt.Sprintf("T-%d | OnlyNumber", number), ids: []string{"number"}},
 		{q: "100%", ids: []string{"body"}},
@@ -79,9 +92,9 @@ func checkConsoleSearch(t *testing.T) {
 func seedConsoleSearch(t *testing.T, s *store.Store) int {
 	tasks := []graph.Task{
 		{GoalID: "g", ID: "same", Title: "Same Task", Status: graph.ReadyStatus},
-		{GoalID: "g", ID: "body", Title: "Different", Spec: "본문전용 MiXeD 100% under_score 'quote' two  gaps SECRET-BODY", Touches: []string{"secret-path.go"}, Status: graph.ReadyStatus},
+		{GoalID: "g", ID: "body", Title: "Different", Spec: "본문전용 MiXeD 100% under_score 'quote' two  gaps SECRET-BODY |ΟΣ| |κς| |ΟΣΑ| |ΌΣ́| |ΌΣ́Α| |A'Σ'| |A'Σ'A| |Σ| |İ|", Touches: []string{"secret-path.go"}, Status: graph.ReadyStatus},
 		{GoalID: "g", ID: "number", Title: "OnlyNumber", Status: graph.ReadyStatus},
-		{GoalID: "g", ID: "decoy", Title: "100X underXscore quote", Status: graph.ReadyStatus},
+		{GoalID: "g", ID: "decoy", Title: "100X underXscore quote", Spec: "|i|", Status: graph.ReadyStatus},
 	}
 	compareEqual(t, s.AddGoal(t.Context(), graph.Goal{ID: "g", Title: "First Goal"}, tasks, nil), nil)
 	compareEqual(t, s.AddGoal(t.Context(), graph.Goal{ID: "next", Title: "Next Goal"}, []graph.Task{{GoalID: "next", ID: "later", Title: "Same Task", Status: graph.ReadyStatus}}, nil), nil)

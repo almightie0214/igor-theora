@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -43,7 +44,7 @@ func consoleSearchAPI(r *http.Request, project string) (any, error, int) {
 		return a["seq"].(int) < b["seq"].(int)
 	})
 	matches := []consoleRow{}
-	lower := strings.ToLower(q)
+	lower := consoleSearchLower(q)
 	for _, row := range rows {
 		if consoleSearchMatch(row, lower) {
 			matches = append(matches, consoleRow{"project": row["project"], "goal": row["goal"], "id": row["id"]})
@@ -58,5 +59,54 @@ func consoleSearchMatch(row consoleRow, q string) bool {
 		number = fmt.Sprintf("T-%d", seq)
 	}
 	text := fmt.Sprint(row["project_name"], " ", row["goal"], " ", row["goal_title"], " ", number, " | ", row["title"], " ", row["id"], " ", row["spec"])
-	return strings.Contains(strings.ToLower(text), q)
+	return strings.Contains(consoleSearchLower(text), q)
+}
+
+// JavaScript uses Unicode default casing, including SpecialCasing's expansion and final sigma.
+func consoleSearchLower(text string) string {
+	var out strings.Builder
+	out.Grow(len(text))
+	cased := false
+	for i, r := range text {
+		switch {
+		case r == 'İ':
+			out.WriteString("i\u0307")
+		case r == 'Σ' && cased && !consoleSearchNextCased(text[i+utf8.RuneLen(r):]):
+			out.WriteRune('ς')
+		default:
+			out.WriteRune(unicode.ToLower(r))
+		}
+		if !consoleSearchIgnorable(r) {
+			cased = consoleSearchCased(r)
+		}
+	}
+	return out.String()
+}
+
+func consoleSearchCased(r rune) bool {
+	return unicode.IsUpper(r) || unicode.IsLower(r) || unicode.IsTitle(r) ||
+		unicode.Is(unicode.Other_Uppercase, r) || unicode.Is(unicode.Other_Lowercase, r)
+}
+
+func consoleSearchNextCased(text string) bool {
+	for _, r := range text {
+		if !consoleSearchIgnorable(r) {
+			return consoleSearchCased(r)
+		}
+	}
+	return false
+}
+
+func consoleSearchIgnorable(r rune) bool {
+	// Case_Ignorable is Mn/Me/Cf/Lm/Sk plus Word_Break MidLetter/MidNumLet/Single_Quote.
+	if unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Me, r) || unicode.Is(unicode.Cf, r) ||
+		unicode.Is(unicode.Lm, r) || unicode.Is(unicode.Sk, r) {
+		return true
+	}
+	switch r {
+	case '\'', '.', ':', '·', '\u0387', '\u055f', '\u05f4', '\u2018', '\u2019',
+		'\u2024', '\u2027', '\ufe13', '\ufe52', '\ufe55', '\uff07', '\uff0e', '\uff1a':
+		return true
+	}
+	return false
 }
