@@ -1,29 +1,21 @@
 package agent
 
 import (
-	"errors"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"log/slog"
-	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
 type ruleNotice struct {
-	Rule   string   `json:"rule"`
-	Detail string   `json:"detail"`
-	Names  []string `json:"names,omitempty"`
+	Rule   string `json:"rule"`
+	Detail string `json:"detail"`
 }
 
 type ruleState struct {
-	allowed, deleted bool
-	notes            []ruleNotice
-	texts            []string
-	read             []string
+	allowed bool
+	notes   []ruleNotice
+	texts   []string
+	read    []string
 }
 
 func (r *ruleState) readFile(spec Spec, path string) {
@@ -33,15 +25,8 @@ func (r *ruleState) readFile(spec Spec, path string) {
 	r.read = append(r.read, filepath.ToSlash(path))
 }
 
-func (r *ruleState) before(spec Spec, root *os.Root, path, name string) map[string]bool {
-	if r == nil || spec.Role != "implementer" || !isWrite(name) || r.deleted || !strings.HasSuffix(path, "_test.go") {
-		return nil
-	}
-	return ruleDeclarations(spec, root, path, true)
-}
-
 // Reuse the tool's resolved path so a redirected argument cannot change the observed target.
-func (r *ruleState) after(spec Spec, root *os.Root, path, name string, before map[string]bool) {
+func (r *ruleState) after(spec Spec, path, name string) {
 	if r == nil || spec.Role != "implementer" || !isWrite(name) {
 		return
 	}
@@ -51,61 +36,6 @@ func (r *ruleState) after(spec Spec, root *os.Root, path, name string, before ma
 		r.notes = append(r.notes, ruleNotice{Rule: "allowed", Detail: rel})
 		r.texts = append(r.texts, fmt.Sprintf("%s은 이 Task의 계획 경로 밖이다 (allowed: %s). Goal과 Task의 목적에 필요한 경로 확장은 record_decision에 경로와 이유를 기록하고 진행한다. 실제 변경과 결정은 독립 검토의 대상이다.", rel, strings.Join(spec.Allowed, ", ")))
 	}
-	if before == nil || r.deleted {
-		return
-	}
-	after := map[string]bool{}
-	if name != "delete_file" {
-		after = ruleDeclarations(spec, root, path, false)
-	}
-	if after == nil {
-		return
-	}
-	var names []string
-	for name := range before {
-		if !after[name] {
-			names = append(names, name)
-		}
-	}
-	if len(names) == 0 {
-		return
-	}
-	slices.Sort(names)
-	r.deleted = true
-	r.notes = append(r.notes, ruleNotice{Rule: "test_deleted", Detail: rel, Names: names})
-	r.texts = append(r.texts, fmt.Sprintf("%s에서 %s이 사라졌다 (이름 변경 포함). TESTS.md에 있는 테스트의 삭제·개명은 Task가 명시적으로 요구할 때만 허용된다 (DESIGN §3.5·§12). 목록에 없는 테스트는 복원하지 않는다.", rel, strings.Join(names, ", ")))
-}
-
-// Treating parse or read failure as an empty set would falsely report test deletions.
-func ruleDeclarations(spec Spec, root *os.Root, path string, allowAbsent bool) map[string]bool {
-	data, err := root.ReadFile(path)
-	if allowAbsent && errors.Is(err, os.ErrNotExist) {
-		return map[string]bool{}
-	}
-	if err != nil {
-		logger := spec.Logger
-		if logger == nil {
-			logger = slog.Default()
-		}
-		logger.Warn("rule file read failed", "run", spec.RunID, "stage", spec.Role, "rule", "test_deleted", "detail", filepath.ToSlash(path))
-		return nil
-	}
-	file, err := parser.ParseFile(token.NewFileSet(), path, data, parser.SkipObjectResolution)
-	if err != nil {
-		return nil
-	}
-	names := make(map[string]bool)
-	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if ok && fn.Recv == nil && testDeclarationName(fn.Name.Name) {
-			names[fn.Name.Name] = true
-		}
-	}
-	return names
-}
-
-func testDeclarationName(name string) bool {
-	return strings.HasPrefix(name, "Test") || strings.HasPrefix(name, "Benchmark") || strings.HasPrefix(name, "Fuzz")
 }
 
 func (l *loop) ruleNotes() error {

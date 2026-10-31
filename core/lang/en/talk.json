@@ -53,7 +53,6 @@
   "Goal %s 등록을 재시작 뒤 확인했습니다. [Goal 확인](/projects).": "Confirmed registration of Goal %s after restart. [View Goal](/projects).",
   "추가 지시를 반영해 이어서 진행합니다.": "Continuing with the additional instructions.",
   "(첨부: %s)": "(Attachments: %s)",
-  "명령 승인 거부: ": "Command approval denied: ",
   "승인이 필요하다(승인 경로 없음)": "Approval required (no approval channel available)",
   "사용자가 거부했다": "The user denied approval",
   "상위 폴더가 없다": "The parent folder does not exist",

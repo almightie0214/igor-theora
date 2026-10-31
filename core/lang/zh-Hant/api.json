@@ -79,7 +79,6 @@
   "워크스페이스 ID 형식 오류: Console의 Workspaces에서 wrkspc_로 시작하는 ID를 복사하세요": "工作區 ID 格式錯誤：請從 Console 的 Workspaces 中複製以 wrkspc_ 開頭的 ID",
   "API 키 저장 실패": "API 金鑰儲存失敗",
   "API 키 연결 실패": "API 金鑰連線失敗",
-  "알림 파일 형식 오류": "通知檔案格式錯誤",
   "roles.%s[%d]: %s의 창을 모른다. 사용 모델에서 창을 적어라": "roles.%s[%d]：%s 的上下文視窗未知。請在使用的模型中填寫視窗",
   "Chrome 또는 Edge를 설치하세요": "請安裝 Chrome 或 Edge",
   "브라우저를 띄우지 못함": "無法啟動瀏覽器",
