@@ -227,6 +227,8 @@ retro는 숫자 근거에서 개선 카드를 제안할 뿐 Goal을 자동 등�
 | 중복 코드 | 기간과 무관한 현재 작업 트리 측정이다. `core/policy.Duplicates`가 `_test.go`가 아닌 `.go` 파일에서 본문(여는 중괄호 줄부터 닫는 중괄호 줄까지)이 6줄 이상인 함수·메서드를 보고, 식별자 이름과 리터럴 값을 지우고 선택자 이름·문장·식의 종류와 순서·식별자 식의 수만 남긴 열이 같은 묶음을 센다. 줄 수와 `경로:줄` 위치는 `//line` 지시문과 무관한 물리 줄이다. 이름이 `.`으로 시작하는 디렉터리와 `vendor`·`testdata`·`node_modules`는 건너뛰며, 파싱 실패는 오류다. 엔진은 이를 `Deps.MeasureDuplicates`로 주입받는다(§2.2). `dup_groups`는 묶음 수, `dup_lines`는 묶음마다 구성원 본문 줄 수의 최솟값 × (함수 수 − 1)의 합이고 Go 파일이 없거나 묶음이 없으면 두 값 모두 0이다. Runs는 없다. |
 | 줄 수 | 기간과 무관한 현재 작업 트리 측정이다. 엔진이 예산 파일 없이 `Deps.MeasureLines`의 `SourceLines`로 재고(§3.1 셈법), `core_lines`·`cmd_theora_lines`와 core 패키지마다 `package_lines@<패키지 경로>`를 둔다. Runs는 없고 `MeasureLines`가 nil인 프로젝트에는 없다. 측정 오류는 run 실패다. 규모 상한과 비교하거나 새 승인을 생산하지 않으며 구조 하드 상한의 기계 검사는 별도 gate가 소유한다. |
 
+사람/Maestro 대기 지표는 저장된 stage·result·by·trigger 원문을 읽는 역사 집계다. 전용 실행·action·trigger API나 현재 넘김 조회를 필요로 하지 않으며 이력을 새 질문이나 실행으로 승격하지 않는다.
+
 실행 이력 표는 prepare마다 execution을 구별하며 전부 interrupted인 실행은 다음에 합친다. execution·questions·finished를 보이고, 현재 attempt의 마지막 실행에서 Task가 running/ready/pending이면 미완료다. 미완 interrupted는 open, 비교 작업은 마지막 review 성공이면 passed다. attempt 번호만으로 새 실행·질문 뒤 이어 가기를 혼동하지 않기 위해서다.
 
 #### 스케줄·packet·카드

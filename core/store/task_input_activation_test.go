@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +17,7 @@ func taskInputActivationHistory(t *testing.T) (*Store, string, int64, int64) {
 	source := actionRun(t, s, ref, "implement", "")
 	seq := inputEvent(t, s.db, source, "processed by old consumer")
 	maestro := actionRun(t, s, ref, "maestro", "")
-	if err := s.RecordMaestroTrigger(context.Background(), maestro, "message", seq, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+	if err := s.AppendEvent(context.Background(), maestro, "note", fmt.Sprintf(`{"maestro_trigger":{"kind":"message","message_seq":%d}}`, seq), time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
 	inputEvent(t, s.db, maestro, "pending after success")
@@ -49,7 +50,7 @@ func checkTaskInputActivationWriter(t *testing.T) {
 	inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs WHERE maestro_run IS NULL AND delivered_run IS NULL`, 2)
 	// Later evidence belongs to the active consumer, not another initialization fill.
 	seq := inputEvent(t, other, source, "active pending")
-	if err := s.RecordMaestroTrigger(context.Background(), maestro, "message", seq, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+	if err := s.AppendEvent(context.Background(), maestro, "note", fmt.Sprintf(`{"maestro_trigger":{"kind":"message","message_seq":%d}}`, seq), time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.ActivateTaskInputs(context.Background()); err != nil {

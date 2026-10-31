@@ -90,62 +90,6 @@ func (s *Store) addInputChat(ctx context.Context, key, alternate string, input D
 	return chat, turn, tx.Commit()
 }
 
-func (s *Store) AddHandoverChat(ctx context.Context, task graph.TaskRef, run int64, key, text string, attachment DesignAttachment, model, mode string, folders []string, at time.Time) (id int64, err error) {
-	if run == 0 {
-		return 0, nil
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer rollback(tx, &err)
-	current, err := handoverChatCurrent(ctx, tx, task, run)
-	if err != nil || current != run {
-		return 0, err
-	}
-	inserted, err := insertChatMark(ctx, tx, key, graph.TaskRef{}, at)
-	if err != nil || !inserted {
-		return 0, err
-	}
-	if err = checkDesignChatScope(mode, folders); err != nil {
-		return 0, err
-	}
-	input := DesignTurnInput{Text: text, Attachments: []DesignAttachment{attachment}, Model: model, Mode: "queue", RequestID: key, ScopeMode: mode, ScopeFolders: folders}
-	if err = checkDesignTurnInput(input); err != nil {
-		return 0, err
-	}
-	id, err = createDesignInputChat(ctx, tx, input, at)
-	if err != nil {
-		return 0, err
-	}
-	hash, err := designRequestHash(id, input)
-	if err != nil {
-		return 0, err
-	}
-	if _, err = insertDesignTurn(ctx, tx, id, input, hash, at); err != nil {
-		return 0, err
-	}
-	return id, tx.Commit()
-}
-
-func handoverChatCurrent(ctx context.Context, tx *sql.Tx, task graph.TaskRef, run int64) (int64, error) {
-	var blocking int64
-	err := tx.QueryRowContext(ctx, `SELECT COALESCE(`+requestBlockingSQL+`,0) FROM runs r
- JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id
- WHERE r.id=? AND r.goal_id=? AND r.task_id=? AND r.stage='maestro'
- AND t.status='blocked' AND substr(COALESCE(t.blocked_reason,''),1,8)!='closed: '`, run, task.GoalID, task.ID).Scan(&blocking)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, fmt.Errorf("read handover blocking run: %w", err)
-	}
-	if blocking == 0 {
-		return 0, nil
-	}
-	return maestroHandover(tx.QueryRowContext(ctx, maestroHandoverSQL, task.GoalID, task.ID, blocking))
-}
-
 func (s *Store) HandoverTurn(ctx context.Context, key string) (DesignTurn, error) {
 	turns, err := designTurns(ctx, s.db, `t.request_id=?`, key)
 	if err != nil {

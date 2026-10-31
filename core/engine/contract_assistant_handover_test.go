@@ -33,8 +33,12 @@ func seedAssistantHandover(t *testing.T, f *fixture) store.DesignTurn {
 	inboxFailRun(f, "t1", "implement", graph.InternalError)
 	run := inboxMaestro(f, "t1", `{"action":"escalate","reason":"person"}`)
 	key := fmt.Sprintf("handover:g1/t1:%d", run)
-	chat, err := f.db.AddHandoverChat(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, run, key, "T-1 넘김 분석\n처리하고 짧게 보고한다", store.DesignAttachment{Name: "handover.md", Mime: "text/plain", Data: []byte("PRIVATE-HANDOVER-BODY")}, `{"provider":"codex","model":"designer","context_tokens":166667}`, "sandbox", nil, f.clock.Now())
+	chat, turnID, err := f.db.AddDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "T-1 넘김 분석\n처리하고 짧게 보고한다", Attachments: []store.DesignAttachment{{Name: "handover.md", Mime: "text/plain", Data: []byte("PRIVATE-HANDOVER-BODY")}}, Model: `{"provider":"codex","model":"designer","context_tokens":166667}`, ScopeMode: "sandbox"}, f.clock.Now())
 	designOK(t, err)
+	executionSQL(t, f, `UPDATE design_turns SET request_id=? WHERE id=?`, key, turnID)
+	for _, mark := range []string{key, fmt.Sprintf("handover-chat:%d", chat)} {
+		designOK(t, f.db.SaveChatMark(f.ctx, mark, graph.TaskRef{GoalID: "g1", ID: "t1"}, f.clock.Now()))
+	}
 	turn, err := f.db.HandoverTurn(f.ctx, key)
 	designOK(t, err)
 	if chat == 0 || turn.ChatID != chat {

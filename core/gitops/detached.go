@@ -8,26 +8,26 @@ import (
 )
 
 // The run and its read-only checkout must describe the same commit.
-func (r *Repo) addMaestroTree(ctx context.Context, path, base string) error {
+func (r *Repo) addDetachedTree(ctx context.Context, path, base string) error {
 	if err := commitID(base); err != nil {
 		return err
 	}
-	path, err := r.maestroPath(path)
+	path, err := r.detachedPath(path)
 	if err != nil {
 		return err
 	}
 	return r.createTree(ctx, path, "", "worktree", "add", "--detach", path, base)
 }
 
-func (r *Repo) removeMaestroTree(ctx context.Context, path string) error {
-	path, err := r.maestroPath(path)
+func (r *Repo) removeDetachedTree(ctx context.Context, path string) error {
+	path, err := r.detachedPath(path)
 	if err != nil {
 		return err
 	}
 	return r.removeTree(ctx, path, "")
 }
 
-func (r *Repo) maestroPath(path string) (string, error) {
+func (r *Repo) detachedPath(path string) (string, error) {
 	if filepath.Base(filepath.Dir(path)) == "tmp" {
 		name := filepath.Base(path)
 		digits := strings.TrimSuffix(strings.TrimPrefix(name, "run-"), "-gate-base")
@@ -43,8 +43,8 @@ func (r *Repo) maestroPath(path string) (string, error) {
 	name := filepath.Base(path)
 	digits := strings.TrimPrefix(name, "designer-")
 	chatTree := digits != name && decimalID(digits)
-	if name != "maestro" && name != "build" && name != "release" && name != "designer" && name != "retro" && name != "check" && name != "grade" && name != "wiki" && !chatTree {
-		return "", errors.New("empty branch requires the maestro, build, release, designer, designer-<chat>, retro, check, grade, wiki detached worktree")
+	if name != "build" && name != "release" && name != "designer" && name != "retro" && name != "check" && name != "grade" && name != "wiki" && !chatTree {
+		return "", errors.New("empty branch requires the build, release, designer, designer-<chat>, retro, check, grade, wiki detached worktree")
 	}
 	return path, nil
 }

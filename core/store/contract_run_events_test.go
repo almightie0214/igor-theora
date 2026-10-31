@@ -354,10 +354,12 @@ func checkRunFinishRoundTrip(t *testing.T) {
 	for _, ending := range []struct {
 		status  string
 		failure graph.Failure
+		stage   string
 	}{
-		{"succeeded", ""}, {"interrupted", graph.Interrupted}, {"failed", graph.ProviderUnavailable}, {"failed", graph.CompactionFailed}, {"failed", graph.ConflictUnresolved},
+		{"succeeded", "", "gate"}, {"interrupted", graph.Interrupted, "gate"}, {"failed", graph.ProviderUnavailable, "gate"}, {"failed", graph.CompactionFailed, "gate"}, {"failed", graph.ConflictUnresolved, "gate"},
+		{"interrupted", graph.Interrupted, "maestro"},
 	} {
-		want := Run{GoalID: "g", TaskID: "a", Attempt: 1, Round: 1, Stage: "gate", StartedAt: at, Worktree: "tree", BaseCommit: "base", CandidateCommit: "candidate", MergedCommit: "merged"}
+		want := Run{GoalID: "g", TaskID: "a", Attempt: 1, Round: 1, Stage: ending.stage, StartedAt: at, Worktree: "tree", BaseCommit: "base", CandidateCommit: "candidate", MergedCommit: "merged"}
 		id, err := s.StartRun(ctx, want)
 		if err != nil {
 			t.Fatal(err)
@@ -367,14 +369,14 @@ func checkRunFinishRoundTrip(t *testing.T) {
 		if err := s.FinishRun(ctx, id, want.Status, want.Failure, want.Result, want.Usage, want.FinishedAt); err != nil {
 			t.Fatal(err)
 		}
-		got, err := s.LastRun(ctx, ref, "gate")
+		got, err := s.LastRun(ctx, ref, ending.stage)
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("run = %+v, %v; want %+v", got, err, want)
 		}
 		if err := s.FinishRun(ctx, id, "failed", graph.GateFailed, "changed", Usage{}, at); !errors.Is(err, ErrRunAlreadyFinished) {
 			t.Fatalf("closed run rewritten: %v", err)
 		}
-		got, err = s.LastRun(ctx, ref, "gate")
+		got, err = s.LastRun(ctx, ref, ending.stage)
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("repeated finish changed evidence: %+v, %v; want %+v", got, err, want)
 		}

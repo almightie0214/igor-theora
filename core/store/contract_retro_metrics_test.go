@@ -232,7 +232,6 @@ func TestRetroMetrics(t *testing.T) {
 		{"RetroTaskMetrics", checkRetroTaskMetrics},
 		{"RetroWaitEpisodes", checkRetroWaitEpisodes},
 		{"AcceptedHumanQuestions", checkRetroQuestions},
-		{"ParentTriggerRejected", checkParentTriggerRejected},
 		{"AttemptLedgerSplitsExecutions", checkAttemptLedgerSplitsExecutions},
 		{"AttemptLedgerCompareRows", checkAttemptLedgerCompareRows},
 		{"AttemptLedgerLaneTokens", checkAttemptLedgerLaneTokens},
@@ -413,19 +412,6 @@ func retroWaitEpisode(t *testing.T, tc retroWaitCase) {
 	retroValue(t, m, "maestro_wait_min.sum", maestro)
 	if tc.human {
 		retroValue(t, m, "human_wait_min@g/t", 60)
-	}
-}
-
-func checkParentTriggerRejected(t *testing.T) {
-	s := newStore(t)
-	retroTaskRow(t, s, "g", "t", "ready", 1, `[]`)
-	id := retroRunRow(t, s, Run{GoalID: "g", TaskID: "t", Stage: "maestro"})
-	if err := s.RecordMaestroTrigger(context.Background(), id, "parent", 0, retroAt(0)); err == nil {
-		t.Fatal("parent trigger accepted")
-	}
-	events, err := s.Events(context.Background(), id)
-	if err != nil || len(events) != 0 {
-		t.Fatalf("rejected trigger wrote events: %+v %v", events, err)
 	}
 }
 

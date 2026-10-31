@@ -136,12 +136,12 @@ func (e *Engine) resetMaestro(ctx context.Context) error {
 		return err
 	}
 	for _, task := range tasks {
-		runs, err := e.deps.Store.MaestroRuns(ctx, ref(task))
+		runs, err := e.deps.Store.OpenRuns(ctx, ref(task))
 		if err != nil {
 			return err
 		}
 		for _, run := range runs {
-			if run.Status != "running" {
+			if run.Stage != "maestro" {
 				continue
 			}
 			if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, run.Usage, e.deps.Clock.Now()); err != nil {

@@ -14,7 +14,7 @@ import (
 func TestChatMarks(t *testing.T) {
 	t.Run("shared records", checkChatMarkRecords)
 	t.Run("topic and forward creation", checkChatMarkCreation)
-	t.Run("handover creation", checkChatMarkHandover)
+	t.Run("handover history", checkChatMarkHandover)
 }
 
 func checkChatMarkRecords(t *testing.T) {
@@ -24,11 +24,7 @@ func checkChatMarkRecords(t *testing.T) {
 	for _, key := range []string{"newchat:1:2", "delivery:1:2", "forward:src:1:2:dst", "handover:g/t:1", "handover-chat:1", "handover-told:1"} {
 		designError(t, s.SaveChatMark(ctx, key, ref, at), nil)
 		designError(t, s.SaveChatMark(ctx, key, graph.TaskRef{GoalID: "other", ID: "other"}, at.Add(time.Hour)), nil)
-		var goal, task, saved string
-		err := s.db.QueryRow(`SELECT goal_id,task_id,at FROM chat_marks WHERE key=?`, key).Scan(&goal, &task, &saved)
-		if err != nil || goal != ref.GoalID || task != ref.ID || saved != timestamp(at) {
-			t.Fatal("duplicate changed metadata", key, goal, task, saved, err)
-		}
+		checkStoredChatMark(t, s, key, ref, at)
 	}
 }
 
@@ -206,39 +202,46 @@ func checkChatMarkHandover(t *testing.T) {
 	a, err := Open(path)
 	designError(t, err, nil)
 	defer a.Close()
-	b, err := Open(path)
-	designError(t, err, nil)
-	defer b.Close()
 	ctx, at := context.Background(), designAt()
-	ref, _ := askedTask(t, a)
-	run := endedMaestro(t, a, ref, "succeeded", "", `{"action":"escalate","to":"human","reason":"question"}`)
-	key := fmt.Sprintf("handover:%s/%s:%d", ref.GoalID, ref.ID, run)
+	ref := graph.TaskRef{GoalID: "g", ID: "t"}
+	key := "handover:g/t:1"
 	file := DesignAttachment{Name: "handover.md", Mime: "text/plain", Data: []byte("reason")}
-	start := make(chan struct{})
-	results := make(chan chatMarkResult, 2)
-	for _, s := range []*Store{a, b} {
-		go func(s *Store) {
-			<-start
-			chat, err := s.AddHandoverChat(ctx, ref, run, key, "handover", file, "", "sandbox", nil, at)
-			results <- chatMarkResult{chat: chat, err: err}
-		}(s)
-	}
-	close(start)
-	first, second := <-results, <-results
-	if first.err != nil || second.err != nil || (first.chat == 0) == (second.chat == 0) {
-		t.Fatal("handover did not create exactly one chat", first, second)
-	}
-	chat := first.chat + second.chat
+	chat, turn, err := a.AddDesignTurn(ctx, 0, DesignTurnInput{Text: "handover", Attachments: []DesignAttachment{file}}, at)
+	designError(t, err, nil)
+	_, err = a.db.Exec(`UPDATE design_turns SET request_id=? WHERE id=?`, key, turn)
+	designError(t, err, nil)
 	owner := fmt.Sprintf("handover-chat:%d", chat)
 	for _, mark := range []string{key, owner} {
-		found, err := b.HasChatMark(ctx, mark)
-		if err != nil || !found {
-			t.Fatal("handover mark missing", mark, found, err)
+		designError(t, a.SaveChatMark(ctx, mark, ref, at), nil)
+	}
+	for range 2 {
+		b, err := Open(path)
+		designError(t, err, nil)
+		got, err := b.HandoverTurn(ctx, key)
+		designError(t, err, nil)
+		attachments, err := b.DesignAttachments(ctx, chat)
+		designError(t, err, nil)
+		if got.ID != turn || got.ChatID != chat || got.Text != "handover" || len(attachments) != 1 || string(attachments[0].Data) != string(file.Data) {
+			t.Fatal("historical handover changed", got, attachments)
 		}
+		for _, mark := range []string{key, owner} {
+			checkStoredChatMark(t, b, mark, ref, at)
+		}
+		designError(t, b.Close(), nil)
 	}
 	designError(t, a.DeleteDesignChat(ctx, chat), nil)
-	again, err := b.AddHandoverChat(ctx, ref, run, key, "handover", file, "", "sandbox", nil, at.Add(time.Second))
-	if err != nil || again != 0 {
-		t.Fatal("deleted handover recreated", again, err)
+	for _, mark := range []string{key, owner} {
+		found, err := a.HasChatMark(ctx, mark)
+		if err != nil || !found {
+			t.Fatal("deleted handover lost mark", mark, err)
+		}
+	}
+}
+
+func checkStoredChatMark(t *testing.T, s *Store, key string, ref graph.TaskRef, at time.Time) {
+	var goal, task, saved string
+	err := s.db.QueryRow(`SELECT goal_id,task_id,at FROM chat_marks WHERE key=?`, key).Scan(&goal, &task, &saved)
+	if err != nil || goal != ref.GoalID || task != ref.ID || saved != timestamp(at) {
+		t.Fatal("mark metadata changed", key, goal, task, saved, err)
 	}
 }

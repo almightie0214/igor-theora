@@ -58,7 +58,7 @@ Task 상태 검사에서 gitops는 소유 경로·owner·실제 checkout·Git �
 
 엔진 소유 detached `build` worktree는 빌드 때 `CheckoutDetached`로 판정 head에 맞춘다. `.theora/worktrees` 바로 아래 경로, 빈 `.owner`와 detached 등록의 일치, 전체 commit id를 검증한 뒤 `checkout --force --detach <head>`와 `clean -ffdx`를 실행한다. 사용자 변경이 들어갈 자리가 아니므로 추적 파일 수정과 untracked·무시 파일을 모두 지우며 폴더 자체는 지우지 않는다. 두 명령은 §9.2의 쓰기이며 맞추기는 원자적이지 않다.
 
-슬롯 밖 역할·빌드의 detached worktree 허용 이름은 `maestro`·`build`·`release`(Goal review 경로)·`designer`·`designer-<chat>`·`retro`·`check`(착륙 확인 경로)·`grade`(심판 실행 경로)·`wiki`(사서 쓰기 경로)다. chat은 1 이상 10진수이고 앞 0이 없다. integration도 전용 detached worktree이며 등록·owner 확인을 거친다. 회귀 검사 전용 detached worktree는 `.theora/tmp/run-<gate run>-gate-base`만 허용하며 run은 1 이상 10진수이고 앞 0이 없다. `AddWorktree`·`RemoveWorktree`가 같은 소유 표식·등록·실제 경로 검사를 사용하므로 시작 정리도 이 API로 지정 경로만 지운다. 다른 등록까지 지우는 `git worktree prune`은 사용하지 않는다.
+슬롯 밖 역할·빌드의 detached worktree 허용 이름은 `build`·`release`(Goal review 경로)·`designer`·`designer-<chat>`·`retro`·`check`(착륙 확인 경로)·`grade`(심판 실행 경로)·`wiki`(사서 쓰기 경로)다. chat은 1 이상 10진수이고 앞 0이 없다. integration도 전용 detached worktree이며 등록·owner 확인을 거친다. 회귀 검사 전용 detached worktree는 `.theora/tmp/run-<gate run>-gate-base`만 허용하며 run은 1 이상 10진수이고 앞 0이 없다. `AddWorktree`·`RemoveWorktree`가 같은 소유 표식·등록·실제 경로 검사를 사용하므로 시작 정리도 이 API로 지정 경로만 지운다. 다른 등록까지 지우는 `git worktree prune`은 사용하지 않는다.
 
 capture는 `git add -A` 뒤 `Theora Implementer <theora@local>` 신원으로 `commit -q -F -`를 실행한다. 메시지는 submit.summary의 첫 줄(72 rune 초과면 71 rune + `…`)과 빈 줄 뒤 `Task: <goal>/<task>`, `Attempt: <n>`, `Round: <r>`다. fix round는 amend하지 않고 같은 branch에 새 commit을 쌓으며 마지막 commit이 candidate다.
 
@@ -76,7 +76,7 @@ salvage는 별도 임시 index에 `read-tree HEAD` → `add -A` → `diff --cach
 
 Task당 worktree 하나를 round 사이에 유지한다. 정상 tree는 done 전이 뒤, 이어받지 않기로 판정했을 때, 또는 사람의 명시적 정리 때 제거한다. 기대 상태와 불일치해 표시된 이상 tree는 salvage·carry·이어받기·자동 삭제에서 제외하고 파일·실제 index·HEAD·공유 ref를 그대로 남긴다. goal close·reset은 Task worktree를 지우지 않는다. attempt 번호 이동은 기록한 commit·작업 상태·tree를 확인한 뒤 carry → branch rename → worktree move(force 없이) → owner 교체 순서이며, 중단되면 다음 prepare가 기록과 등록을 대조해 남은 이동을 완결한다. 상태나 소유를 판정하지 못하는 이동은 자동 정리하지 않는다. 이어받기 조건·round 전이는 §4 참고.
 
-구현: [worktree](../../../core/gitops/worktree.go), [capture·salvage](../../../core/gitops/changes.go), [제출 tree](../../../core/gitops/submit_tree.go), [Task fast-forward](../../../core/gitops/task_forward.go), [병합 API](../../../core/gitops/merge_head.go), [detached 이름](../../../core/gitops/maestro.go).
+구현: [worktree](../../../core/gitops/worktree.go), [capture·salvage](../../../core/gitops/changes.go), [제출 tree](../../../core/gitops/submit_tree.go), [Task fast-forward](../../../core/gitops/task_forward.go), [병합 API](../../../core/gitops/merge_head.go), [detached 이름](../../../core/gitops/detached.go).
 
 ### 9.4 통합 ref와 게시 형식
 

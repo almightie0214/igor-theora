@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -59,6 +60,29 @@ func checkTaskInputBeforeRun(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE run_control SET task_inputs_active=2`); err == nil {
 		t.Fatal("invalid activation accepted")
 	}
+}
+
+func inputMessages(s *Store, ref graph.TaskRef) ([]Event, error) {
+	logs, err := s.TaskLog(context.Background(), ref, 0, 0, 0)
+	if err != nil {
+		return nil, err
+	}
+	var messages []Event
+	for _, log := range logs {
+		for _, event := range log.Events {
+			var payload map[string]json.RawMessage
+			if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &payload) == nil && len(payload["operator_message"]) > 0 {
+				messages = append(messages, event)
+			}
+		}
+	}
+	sort.Slice(messages, func(i, j int) bool {
+		if messages[i].At.Equal(messages[j].At) {
+			return messages[i].Seq < messages[j].Seq
+		}
+		return messages[i].At.Before(messages[j].At)
+	})
+	return messages, nil
 }
 
 func taskInputOldSchema() string {
@@ -237,12 +261,12 @@ func checkTaskInputHistory(t *testing.T, variant string) {
 	ref := graph.TaskRef{GoalID: "g", ID: "a"}
 	first := inputEvent(t, s.db, run, "consumed")
 	maestro := actionRun(t, s, ref, "maestro", "")
-	if err := s.RecordMaestroTrigger(context.Background(), maestro, "message", first, time.Now()); err != nil {
+	if err := s.AppendEvent(context.Background(), maestro, "note", fmt.Sprintf(`{"maestro_trigger":{"kind":"message","message_seq":%d}}`, first), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	second := inputEvent(t, s.db, maestro, "in snapshot")
 	secondTwin := inputEvent(t, s.db, maestro, "in snapshot")
-	messages, err := s.OperatorMessages(context.Background(), ref)
+	messages, err := inputMessages(s, ref)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +281,7 @@ func checkTaskInputHistory(t *testing.T, variant string) {
 	afterRequest := inputEvent(t, s.db, maestro, "in snapshot")
 	inputRequest(t, s, maestro, packet, "delta")
 	failed := actionRun(t, s, ref, "maestro", graph.Interrupted)
-	if err := s.RecordMaestroTrigger(context.Background(), failed, "message", late, time.Now()); err != nil {
+	if err := s.AppendEvent(context.Background(), failed, "note", fmt.Sprintf(`{"maestro_trigger":{"kind":"message","message_seq":%d}}`, late), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	inputRequest(t, s, failed, packet, "delta")
@@ -451,11 +475,11 @@ func checkTaskInputContinuation(t *testing.T, s, opened *Store, path string, sou
 	for _, id := range []int64{ambiguousA, ambiguousB} {
 		inputCount(t, opened.db, fmt.Sprintf(`SELECT COALESCE(delivered_run,0) FROM task_inputs WHERE source_event=%d`, id), 0)
 	}
-	before, err := s.OperatorMessages(context.Background(), ref)
+	before, err := inputMessages(s, ref)
 	if err != nil {
 		t.Fatal(err)
 	}
-	after, err := opened.OperatorMessages(context.Background(), ref)
+	after, err := inputMessages(opened, ref)
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatal(after, err)
 	}

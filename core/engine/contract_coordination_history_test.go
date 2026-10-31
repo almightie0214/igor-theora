@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -76,12 +77,12 @@ func coordinationHistoryFixture(t *testing.T, result, state string) (*fixture, i
 	tellTaskInput(t, f, "pending direction")
 	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "maestro", Attempt: 1, Round: 2, StartedAt: f.clock.Now()})
 	designOK(t, err)
-	input, err := f.db.BlockedTaskInput(f.ctx, ref(f.task("t1")), f.runs("t1")[0].ID)
+	history, err := f.db.TaskInputHistory(f.ctx, ref(f.task("t1")))
 	designOK(t, err)
-	if input == nil {
-		t.Fatal("사람 답에 연결된 막힘 입력 없음")
+	if len(history) != 1 {
+		t.Fatal("사람 답에 연결된 막힘 입력 없음", history)
 	}
-	designOK(t, f.db.BindBlockedInput(f.ctx, id, input.ID, input.BlockingRun, input.Reason, f.clock.Now()))
+	designOK(t, f.db.AppendEvent(f.ctx, id, "note", fmt.Sprintf(`{"maestro_trigger":{"kind":"message","input_id":%d,"blocking_run":%d,"blocked_reason":"internal_error"}}`, history[0].ID, f.runs("t1")[0].ID), f.clock.Now()))
 	scopeSQL(t, f, "UPDATE runs SET result=?,input_tokens=17,output_tokens=4,cached_input_tokens=3 WHERE id=?", result, id)
 	if state != "selected" {
 		selectExecution(t, f, "task", "stop", "g1/t1")

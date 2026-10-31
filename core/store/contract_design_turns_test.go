@@ -26,7 +26,6 @@ func TestDesignTurns(t *testing.T) {
 	t.Run("StoreDesignTurnStop", checkStoreDesignTurnStop)
 	t.Run("reserved request prefixes", checkReservedDesignRequests)
 	t.Run("reserved choice and lookup", checkReservedDesignChoice)
-	t.Run("handover chat owner", checkHandoverChatOwner)
 }
 
 func checkReservedDesignRequests(t *testing.T) {
@@ -118,86 +117,6 @@ func checkReservedDesignPrior(t *testing.T, id string, choice bool) {
 	if !reflect.DeepEqual(before, after) {
 		t.Fatal("reserved retry changed input", before, after)
 	}
-}
-
-func checkHandoverChatOwner(t *testing.T) {
-	s := newStore(t)
-	ctx, at := context.Background(), designAt()
-	ref, _ := askedTask(t, s)
-	run := endedMaestro(t, s, ref, "succeeded", "", `{"action":"escalate","to":"human","reason":"question"}`)
-	key := fmt.Sprintf("handover:%s/%s:%d", ref.GoalID, ref.ID, run)
-	file := DesignAttachment{Name: "handover.md", Mime: "text/plain", Data: []byte("reason")}
-	open := func() (int64, error) {
-		return s.AddHandoverChat(ctx, ref, run, key, "handover", file, "", "sandbox", nil, at)
-	}
-	t.Run("write failures", func(t *testing.T) {
-		for _, trigger := range []string{
-			`CREATE TRIGGER reject_owner BEFORE INSERT ON chat_marks WHEN NEW.key LIKE 'handover-chat:%' BEGIN SELECT RAISE(ABORT,'owner write failed'); END`,
-			`CREATE TRIGGER reject_owner BEFORE INSERT ON design_attachments BEGIN SELECT RAISE(ABORT,'attachment write failed'); END`,
-		} {
-			_, err := s.db.ExecContext(ctx, trigger)
-			designError(t, err, nil)
-			if _, err := open(); err == nil {
-				t.Fatal("injected write failure was ignored")
-			}
-			queueCounts(t, s, 0, 0, 0)
-			var count int
-			designError(t, s.db.QueryRowContext(ctx, `SELECT count(*) FROM chat_marks`).Scan(&count), nil)
-			if count != 0 {
-				t.Fatal("failed creation left handover records", count)
-			}
-			_, err = s.db.ExecContext(ctx, `DROP TRIGGER reject_owner`)
-			designError(t, err, nil)
-		}
-		if _, err := s.AddHandoverChat(ctx, ref, run, key, "handover", file, "", "invalid", nil, at); err == nil {
-			t.Fatal("invalid scope was accepted")
-		}
-		queueCounts(t, s, 0, 0, 0)
-		var count int
-		designError(t, s.db.QueryRowContext(ctx, `SELECT count(*) FROM chat_marks`).Scan(&count), nil)
-		if count != 0 {
-			t.Fatal("invalid scope left handover records", count)
-		}
-	})
-	chat, err := open()
-	designError(t, err, nil)
-	if chat == 0 {
-		t.Fatal("current handover did not open a chat")
-	}
-	owner := fmt.Sprintf("handover-chat:%d", chat)
-	var goal, task, sent string
-	err = s.db.QueryRowContext(ctx, `SELECT goal_id,task_id,at FROM chat_marks WHERE key=?`, owner).Scan(&goal, &task, &sent)
-	designError(t, err, nil)
-	if goal != ref.GoalID || task != ref.ID || sent != timestamp(at) {
-		t.Fatal("incorrect handover owner", goal, task, sent)
-	}
-	deliveries, err := s.DesignDeliveries(ctx, chat)
-	designError(t, err, nil)
-	if len(deliveries) != 1 || deliveries[0].RequestID != key || deliveries[0].ChatID != chat {
-		t.Fatal("owner does not belong to handover input", deliveries)
-	}
-	if again, err := open(); err != nil || again != 0 {
-		t.Fatal("handover creation was not deduplicated", again, err)
-	}
-	var count int
-	designError(t, s.db.QueryRowContext(ctx, `SELECT count(*) FROM chat_marks WHERE key LIKE 'handover-chat:%'`).Scan(&count), nil)
-	if count != 1 {
-		t.Fatal("handover owner count", count)
-	}
-	t.Run("deleted owner", func(t *testing.T) {
-		designError(t, s.DeleteDesignChat(ctx, chat), nil)
-		newChat, _ := newDesignChat(t, s, "ordinary", at)
-		found, err := s.HasChatMark(ctx, fmt.Sprintf("handover-chat:%d", newChat))
-		designError(t, err, nil)
-		if newChat == chat || found {
-			t.Fatal("new chat inherited deleted handover owner", chat, newChat, found)
-		}
-		found, err = s.HasChatMark(ctx, owner)
-		designError(t, err, nil)
-		if !found {
-			t.Fatal("deleted handover lost its owner record")
-		}
-	})
 }
 
 func checkStoreDesignTurnsLifecycle(t *testing.T) {

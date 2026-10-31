@@ -66,30 +66,7 @@ func checkUsageAggregatesByGoalAndTask(t *testing.T) {
 		}
 	}
 	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
-	for _, test := range []struct {
-		goal, task, status string
-		usage              Usage
-	}{
-		{"z", "z", "succeeded", Usage{Input: 20, CachedInput: 12, Output: 8}},
-		{"a", "z", "succeeded", Usage{Input: 5, CachedInput: 2, Output: 3}},
-		{"a", "a", "failed", Usage{Input: 7, CachedInput: 4, Output: 2}},
-		{"a", "z", "failed", Usage{Input: 9, CachedInput: 6, Output: 4}},
-		{"a", "z", "running", Usage{}},
-	} {
-		id, err := s.StartRun(ctx, Run{GoalID: test.goal, TaskID: test.task, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if test.status != "running" {
-			var failure graph.Failure
-			if test.status == "failed" {
-				failure = graph.GateFailed
-			}
-			if err := s.FinishRun(ctx, id, test.status, failure, "{}", test.usage, at); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
+	seedUsageAggregation(t, s, at)
 	for _, test := range []struct {
 		goal string
 		want []UsageRow
@@ -111,8 +88,41 @@ func checkUsageAggregatesByGoalAndTask(t *testing.T) {
 			t.Fatalf("usage(%q) = %+v, %v; want %+v", test.goal, got, err, test.want)
 		}
 	}
+	stages, err := s.StageUsage(ctx)
+	wantStages := []UsageRow{{ID: "implement", Runs: 4, Failed: 2, Input: 21, Cached: 12, Output: 9}, {ID: "maestro", Runs: 1, Input: 20, Cached: 12, Output: 8}}
+	if err != nil || !reflect.DeepEqual(stages, wantStages) {
+		t.Fatal("historical stage usage", stages, err)
+	}
 	if _, err := s.Usage(ctx, "missing"); err == nil || err.Error() != `goal "missing" not found` {
 		t.Fatalf("missing goal: %v", err)
+	}
+}
+
+func seedUsageAggregation(t *testing.T, s *Store, at time.Time) {
+	ctx := context.Background()
+	for _, test := range []struct {
+		goal, task, status, stage string
+		usage                     Usage
+	}{
+		{"z", "z", "succeeded", "maestro", Usage{Input: 20, CachedInput: 12, Output: 8}},
+		{"a", "z", "succeeded", "implement", Usage{Input: 5, CachedInput: 2, Output: 3}},
+		{"a", "a", "failed", "implement", Usage{Input: 7, CachedInput: 4, Output: 2}},
+		{"a", "z", "failed", "implement", Usage{Input: 9, CachedInput: 6, Output: 4}},
+		{"a", "z", "running", "implement", Usage{}},
+	} {
+		id, err := s.StartRun(ctx, Run{GoalID: test.goal, TaskID: test.task, Attempt: 1, Round: 1, Stage: test.stage, StartedAt: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if test.status != "running" {
+			var failure graph.Failure
+			if test.status == "failed" {
+				failure = graph.GateFailed
+			}
+			if err := s.FinishRun(ctx, id, test.status, failure, "{}", test.usage, at); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
 

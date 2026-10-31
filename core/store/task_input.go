@@ -3,8 +3,63 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
+
+var (
+	ErrTellEmpty      = errors.New("tell text must not be empty")
+	ErrTellNotStarted = errors.New("아직 시작하지 않은 Task는 goal update로 spec을 고친다")
+)
+
+func (s *Store) Tell(ctx context.Context, ref graph.TaskRef, text, by string) (err error) {
+	if strings.TrimSpace(text) == "" {
+		return ErrTellEmpty
+	}
+	if err := checkBy(by); err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin tell: %w", err)
+	}
+	defer rollback(tx, &err)
+	if _, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", ref.GoalID, ref.ID)); err != nil {
+		return err
+	}
+	var runID int64
+	err = tx.QueryRowContext(ctx, "SELECT id FROM runs WHERE goal_id=? AND task_id=? ORDER BY id DESC LIMIT 1", ref.GoalID, ref.ID).Scan(&runID)
+	if errors.Is(err, sql.ErrNoRows) {
+		if err := tellBeforeRun(ctx, tx, ref.GoalID, ref.ID, text, time.Now()); err != nil {
+			return err
+		}
+	} else {
+		if err != nil {
+			return fmt.Errorf("read tell run: %w", err)
+		}
+		message := map[string]any{"operator_message": map[string]string{"by": by, "text": text}}
+		if err := appendNote(ctx, tx, runID, message, time.Now()); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit tell: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) TaskInputsActive(ctx context.Context) (bool, error) {
+	var found, active bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_table_info('run_control') WHERE name='task_inputs_active')`).Scan(&found); err != nil || !found {
+		return false, err
+	}
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT task_inputs_active FROM run_control WHERE id=1),0)`).Scan(&active)
+	return active, err
+}
 
 func taskInputAddSQL() string {
 	return `CREATE TRIGGER task_inputs_add AFTER INSERT ON events
