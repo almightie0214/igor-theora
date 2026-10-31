@@ -94,7 +94,7 @@ func checkDesignerDraftAction(t *testing.T) {
 			s, p := testSpec(t, response(call("reply", tc.args)))
 			s.Role, s.AcceptsChoices = "designer", tc.want.Decision != nil
 			r, err := Run(context.Background(), s)
-			if err != nil || r.Kind != "reply" || r.Maestro != nil || !reflect.DeepEqual(r.Reply, &tc.want) || len(p.requests) != 1 {
+			if err != nil || r.Kind != "reply" || !reflect.DeepEqual(r.Reply, &tc.want) || len(p.requests) != 1 {
 				t.Fatal(r, err)
 			}
 			for _, tool := range p.requests[0].Tools {
@@ -126,7 +126,7 @@ func checkDesignerDraftAction(t *testing.T) {
 			s, p := testSpec(t, response(call("reply", `{"text":"bad","draft_action":`+proposal+`}`)), response(call("reply", `{"text":"valid"}`)))
 			s.Role = "designer"
 			r, err := Run(context.Background(), s)
-			if err != nil || r.Reply == nil || r.Reply.Text != "valid" || r.Reply.DraftAction != nil || r.Maestro != nil || len(p.requests) != 2 {
+			if err != nil || r.Reply == nil || r.Reply.Text != "valid" || r.Reply.DraftAction != nil || len(p.requests) != 2 {
 				t.Fatal(r, err)
 			}
 			if out := skillOutput(t, p.requests[1].Items, "reply"); !strings.HasPrefix(out, "tool_error:") {
@@ -146,7 +146,7 @@ func checkDesignChoiceProducerDisabled(t *testing.T) {
 		s, p := testSpec(t, response(call("reply", raw)), response(call("reply", `{"text":"valid"}`)))
 		s.Role, s.AcceptsChoices = "designer", capable
 		r, err := Run(t.Context(), s)
-		if err != nil || r.Reply == nil || *r.Reply != (ReplyResult{Action: "reply", Text: "valid"}) || r.Maestro != nil || len(p.requests) != 2 {
+		if err != nil || r.Reply == nil || *r.Reply != (ReplyResult{Action: "reply", Text: "valid"}) || len(p.requests) != 2 {
 			t.Fatal(r, err)
 		}
 		if out := skillOutput(t, p.requests[1].Items, "reply"); !strings.HasPrefix(out, "tool_error:") {

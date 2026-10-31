@@ -46,7 +46,7 @@ func TestChatTurn(t *testing.T) {
 	draft := &draftRecorder{}
 	s.Design = draft
 	result, err := Run(context.Background(), s)
-	if err != nil || result.Reply == nil || result.Reply.Text != "done" || result.Maestro != nil || asked != 1 || executed != 1 || len(p.requests) != 1 {
+	if err != nil || result.Reply == nil || result.Reply.Text != "done" || asked != 1 || executed != 1 || len(p.requests) != 1 {
 		t.Fatal(result, err, asked, executed, len(p.requests))
 	}
 	assistantContents(t, path, "after")

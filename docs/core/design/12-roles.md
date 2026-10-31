@@ -1,6 +1,6 @@
 ## 12. 역할 계약
 
-설정 역할은 implementer·reviewer·maestro·curator·retro·checker·librarian 일곱이다. implementer·reviewer·maestro는 필수 설정 역할이고 curator·retro·checker·librarian은 선택 역할이다. maestro 설정·전용 agent 도구·역할 계약은 존재하지만 엔진의 실행 대상은 아니다. 새 조율자 run·행동·전용 사람 넘김을 만들지 않으며, 열린 과거 run의 역사 종료는 §4.6을 따른다. `cause`는 별도 설정 없이 reviewer 설정으로 도는 submit 시점의 원인 판정 역할이다 (§12.3-1). designer는 설정 역할이 아니라 모든 대화가 쓰는 설계·PC 비서 계약이다. 대화 kind에 따른 별도 assistant 역할은 없다(§12.6). Jev·로컬 서버·채팅 모델 판정은 역할이 아니라 `judge` 설정의 판정 서비스다. 역할별 tool 경계는 §7.3, 작업 상태와 병합은 §4, 모델·계정 선택은 §8·§11에서 정한다. 역할 간 책임을 겹쳐 모델의 말만으로 실행·승인·검증을 대체하지 않는다.
+설정 역할은 implementer·reviewer·maestro·curator·retro·checker·librarian 일곱이다. implementer·reviewer·maestro는 필수 설정 역할이고 curator·retro·checker·librarian은 선택 역할이다. maestro는 설정에만 남아 있으며 실행 역할·전용 agent 도구·역할 계약으로 두지 않는다. 새 조율자 run·행동·전용 사람 넘김을 만들지 않으며, 열린 과거 run의 역사 종료는 §4.6을 따른다. `cause`는 별도 설정 없이 reviewer 설정으로 도는 submit 시점의 원인 판정 역할이다 (§12.3-1). designer는 설정 역할이 아니라 모든 대화가 쓰는 설계·PC 비서 계약이다. 대화 kind에 따른 별도 assistant 역할은 없다(§12.6). Jev·로컬 서버·채팅 모델 판정은 역할이 아니라 `judge` 설정의 판정 서비스다. 역할별 tool 경계는 §7.3, 작업 상태와 병합은 §4, 모델·계정 선택은 §8·§11에서 정한다. 역할 간 책임을 겹쳐 모델의 말만으로 실행·승인·검증을 대체하지 않는다.
 
 ### 12.1 계약 출처·조립·길이
 
@@ -20,15 +20,15 @@
 - agent.md 원문만으로 런타임의 4,000 rune 하한·64 KiB 상한을 검사한다. 덧붙인 안내로 짧은 계약을 통과시키거나 정상 원문을 거부하지 않는다.
 - 계약 출처가 Theora이고 `Spec.TheoraRules`가 참이면 같은 역할의 theora.md를 `# Theora repository rules` 아래 붙인다. 파일이 없으면 생략, 다른 읽기 오류는 시작 실패다. 프로젝트·arm 역할에는 붙이지 않는다. `cause`에는 theora.md를 두거나 조립하지 않으며 reviewer의 어느 계약 파일도 대신 붙이지 않는다. 이 표지는 통합 head tree(§9.4)에 `docs/core/REVIEW-PROTOCOL.md`가 있을 때 엔진이 켜며 모델이 대상 저장소를 추측해 선택하지 않는다.
 - implementer·reviewer·cause에는 계약 출처와 무관하게 Theora 쪽 `roles/tools.md`와 `roles/<role>/tools.md`를 `# Tools` 아래 붙인다. advisor에는 구현자 전용 질문·대기와 쓰기 도구를 안내하는 공용 지시와 충돌하지 않도록 `roles/advisor/tools.md`만 붙인다. designer에는 절대 PC 경로·메모리 접근을 쓰는 대화 계약과 충돌하지 않도록 `roles/designer/tools.md`만 붙이고 worktree 전용 공용 안내는 읽지 않는다. 해당 역할에 필요한 파일이 없거나 읽기 불가이면 시작 실패다. 프로젝트·arm의 tools.md는 읽지 않는다. tool은 엔진 소유이므로 프로젝트·arm 계약이 tool 권한·사용법을 대체할 수 없다.
-- maestro·retro·curator·checker·librarian의 고정 tool 안내는 코드 상수다. checker·librarian에는 하네스를 붙이지 않는다. designer의 PC 파일·명령은 대화 전용 tool 안내의 절대 경로·정책 규칙을 따른다.
+- retro·curator·checker·librarian의 고정 tool 안내는 코드 상수다. checker·librarian에는 하네스를 붙이지 않는다. designer의 PC 파일·명령은 대화 전용 tool 안내의 절대 경로·정책 규칙을 따른다.
 
-사람에게 쓰는 글은 instructions의 `# Language`에 적힌 언어를 따르며 그 절이 없으면 한국어다. 같은 절에는 용어 한 줄이 있다. 사람에게 쓰는 글에서 역할은 현재 언어 표의 화면 역할명(한국어 설계자·구현자·검토자·조율자·보고자·정리자·회고자·착륙 확인, 영어 표는 조율자를 `Maestro`로 쓴다)으로, 대화는 그 표의 대화 낱말로 부른다. 식별자·명령·경로·인용 원문은 그대로 둔다. 이 줄은 `# Language`를 만드는 한 곳에만 있으며 모든 역할에 같이 붙는다. 설계 초안·Goal/Task 제목, 리뷰 요약·지적, retro 카드, checker 판정·이유, librarian의 위키와 제출 요약, PC 비서 답, Maestro의 답·사람 넘김 사유가 대상이다. 식별자·경로·명령·인용 원문과 저장된 글은 그대로 둔다. 역할 계약과 designer skill의 예문은 뜻을 설명하고, 설계 초안은 번역된 절 이름 대신 번호로 참조해 언어 지시와 충돌하지 않게 한다.
+사람에게 쓰는 글은 instructions의 `# Language`에 적힌 언어를 따르며 그 절이 없으면 한국어다. 같은 절에는 용어 한 줄이 있다. 사람에게 쓰는 글에서 역할은 현재 언어 표의 화면 역할명(한국어 설계자·구현자·검토자·조율자·보고자·정리자·회고자·착륙 확인, 영어 표는 조율자를 `Maestro`로 쓴다)으로, 대화는 그 표의 대화 낱말로 부른다. 식별자·명령·경로·인용 원문은 그대로 둔다. 이 줄은 `# Language`를 만드는 한 곳에만 있으며 모든 역할에 같이 붙는다. 설계 초안·Goal/Task 제목, 리뷰 요약·지적, retro 카드, checker 판정·이유, librarian의 위키와 제출 요약, PC 비서 답이 대상이다. 식별자·경로·명령·인용 원문과 저장된 글은 그대로 둔다. 역할 계약과 designer skill의 예문은 뜻을 설명하고, 설계 초안은 번역된 절 이름 대신 번호로 참조해 언어 지시와 충돌하지 않게 한다.
 
 최종 순서는 §7.7과 같다. 모두 run 시작 때 읽은 사본으로 고정하며 역할 계약과 하네스 출처는 `contracts` INFO에 남긴다. 저장소 역할 계약 검사는 agent.md의 4,000 rune 최소만 두고 agent.md나 agent.md+theora.md 합계의 길이 상한은 두지 않는다. 매 턴 필요 없는 절차는 skill로 분리하여 필요한 상황에서 읽게 한다. 런타임은 agent.md 원문에 4,000 rune 이상·64 KiB 이하 검사를 그대로 적용한다.
 
 #### 위키 읽기
 
-implementer·reviewer·cause·advisor·maestro·designer는 이 저장소(대화는 프로젝트 checkout)에 `docs/wiki/index.md`가 있으면 일을 판단하기 전에 자기 `read_file`로 목차를 읽고, 링크를 따라 지금 일과 관련된 페이지를 읽는다. `[[이름]]`은 `docs/wiki/` 아래 그 이름의 `.md` 페이지다. 위키는 코드보다 늦을 수 있으므로 서로 다르면 코드가 맞다. 위키는 사서가 쓰며 다른 역할은 고치지 않는다. 이 규칙은 여섯 역할의 agent.md에 두므로 같은 계약을 쓰는 lane·Goal review·설계 review에도 적용된다.
+implementer·reviewer·cause·advisor·designer는 이 저장소(대화는 프로젝트 checkout)에 `docs/wiki/index.md`가 있으면 일을 판단하기 전에 자기 `read_file`로 목차를 읽고, 링크를 따라 지금 일과 관련된 페이지를 읽는다. `[[이름]]`은 `docs/wiki/` 아래 그 이름의 `.md` 페이지다. 위키는 코드보다 늦을 수 있으므로 서로 다르면 코드가 맞다. 위키는 사서가 쓰며 다른 역할은 고치지 않는다. 이 규칙은 다섯 역할의 agent.md에 두므로 같은 계약을 쓰는 lane·Goal review·설계 review에도 적용된다.
 
 엔진은 목차를 읽거나 packet·지시에 넣지 않는다. 각 역할이 직접 읽으므로 읽는 revision은 해당 run의 worktree나 checkout이고, 대화의 checkout 읽기는 §12.6의 바이트 신뢰·주입 감지·오염 기록 경계를 그대로 지난다. 역할 계약은 run마다 고정되므로 위키 내용이 지시 캐시를 바꾸지 않는다.
 

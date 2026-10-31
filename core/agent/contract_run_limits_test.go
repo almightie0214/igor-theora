@@ -106,7 +106,6 @@ func checkEmptyResponseNotices(t *testing.T) {
 		{name: "reviewer", role: "reviewer", want: "`submit_review`", not: "`submit`"},
 		{name: "curator", role: "curator", want: "`submit_digest`", not: "`submit`"},
 		{name: "retro", role: "retro", want: "`submit_cards`", not: "`submit`"},
-		{name: "maestro", role: "maestro", want: "`reply`", not: "`submit`"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := testSpec(t, response(), response())
@@ -138,7 +137,6 @@ func checkTextResponses(t *testing.T) {
 			{Kind: "message", Role: "assistant", Text: "둘째"},
 		}, want: "첫째\n\n둘째"},
 		{name: "implementer", role: "implementer", items: []codex.Item{{Kind: "message", Role: "assistant", Text: "답입니다"}}},
-		{name: "maestro", role: "maestro", items: []codex.Item{{Kind: "message", Role: "assistant", Text: "답입니다"}}},
 		{name: "whitespace", role: "designer", items: []codex.Item{{Kind: "message", Role: "assistant", Text: " \t\n　"}}},
 		{name: "reasoning_only", role: "designer", items: []codex.Item{{Kind: "reasoning", Text: "생각"}}},
 		{name: "original_spacing", role: "designer", items: []codex.Item{{Kind: "message", Role: "assistant", Text: "\n 답입니다 \n"}}, want: "\n 답입니다 \n"},
@@ -154,12 +152,12 @@ func checkTextResponses(t *testing.T) {
 			notices := engineNotices(r.Conversation.Items)
 			if tc.want == "" {
 				assertFailure(t, err, "no_progress")
-				if r.Kind != "" || r.Reply != nil || r.Maestro != nil || len(p.requests) != 2 || len(notices) != 1 {
+				if r.Kind != "" || r.Reply != nil || len(p.requests) != 2 || len(notices) != 1 {
 					t.Fatalf("result=%+v requests=%d notices=%+v", r, len(p.requests), notices)
 				}
 				return
 			}
-			if err != nil || r.Kind != "reply" || r.Reply == nil || r.Maestro != nil {
+			if err != nil || r.Kind != "reply" || r.Reply == nil {
 				t.Fatalf("result=%+v error=%v", r, err)
 			}
 			if *r.Reply != (ReplyResult{Action: "reply", Text: tc.want}) || len(p.requests) != 1 || len(notices) != 0 {

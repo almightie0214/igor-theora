@@ -268,7 +268,7 @@ func ruleWriteArgs(tool, path, old, next string) map[string]any {
 
 func newRoleFiles(t *testing.T, text string) string {
 	dir := t.TempDir()
-	for _, role := range []string{"implementer", "reviewer", "designer", "maestro", "retro", "curator"} {
+	for _, role := range []string{"implementer", "reviewer", "designer", "retro", "curator"} {
 		putSkillText(t, filepath.Join(dir, role, "agent.md"), text)
 	}
 	putToolFiles(t, dir)
@@ -333,8 +333,6 @@ func roleToolText(role string) string {
 	switch role {
 	case "implementer", "reviewer", "designer":
 		return sharedToolBlock(role)
-	case "maestro":
-		return maestroToolInstructions
 	case "curator":
 		return "Return the complete digest using submit_digest with content. All inputs are in the packet; no filesystem, command, submit, or ask_user tools are available."
 	default:
@@ -344,7 +342,7 @@ func roleToolText(role string) string {
 
 func roleEnd(role string) codex.Item {
 	switch role {
-	case "maestro", "designer":
+	case "designer":
 		return call("reply", `{"text":"done"}`)
 	case "reviewer":
 		return call("submit_review", `{"verdict":"pass","findings":[],"summary":"ok","prior":[]}`)

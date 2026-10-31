@@ -14,13 +14,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
-type Actions interface {
-	Retry(reason string) error
-	CloseGoal(reason string) error
-	AddGoal(data []byte) error
-	UpdateGoal(data []byte) error
-}
-
 type Provider interface {
 	Complete(context.Context, codex.Request) (codex.Response, error)
 }
@@ -90,7 +83,6 @@ type Spec struct {
 	Role, Worktree, BaseCommit, CandidateCommit       string
 	DiffBases                                         []string
 	DiffRanges                                        []DiffRange
-	Actions                                           Actions
 	AcceptsChoices                                    bool
 	Design                                            DesignActions
 	AnswerTask                                        func(context.Context, int64, string) (int64, error)
@@ -191,7 +183,6 @@ type Result struct {
 	Review         *Review
 	Advice         *Advice
 	Cause          *Cause
-	Maestro        *MaestroResult
 	Reply          *ReplyResult
 	Digest         *Digest
 	Cards          *Cards

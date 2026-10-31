@@ -93,7 +93,7 @@ func checkRunTempPathErrors(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.TempDir, "a", "b.js"), []byte("private"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, role := range []string{"implementer", "reviewer", "designer", "retro", "maestro"} {
+	for _, role := range []string{"implementer", "reviewer", "designer", "retro"} {
 		other := s
 		other.Role = role
 		if role == "implementer" {

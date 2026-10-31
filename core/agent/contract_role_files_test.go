@@ -123,7 +123,6 @@ func roleFileTexts() map[string][]string {
 		},
 		"advisor":                        {"submit_advice", "request_id", "decision", "question", "redirect", "human", "instruction", "reason"},
 		"reviewer":                       reviewerFileTexts(),
-		"maestro":                        maestroFileTexts(),
 		"designer":                       designerFileTexts(),
 		"roles/designer/skills/draft.md": designerDraftTexts(),
 		"roles/designer/skills/retro-card.md": {
@@ -149,7 +148,6 @@ func roleFileTexts() map[string][]string {
 		},
 		"roles/implementer/theora.md":              {"!Phase 1", "!1,000 lines", "!100,000 characters", "!2026-10-"},
 		"roles/implementer/skills/gate-failure.md": {"!174 failed gates", "!2026-10-"},
-		"roles/maestro/agent.md":                   {"governs that Goal until it is done", "the Task's spec", "!TASKS", "!docs/core/TASKS.md", "!2026-10-"},
 		"docs/core/OPERATOR-BRIEF.md": {
 			"펼친 경로를 더해 touches가 50개를 넘을 때만 `core/lang/`을 적는다.", "충돌하면 DESIGN이 우선한다.", "Goal 설계 파일은 그 Goal 결정의 정본으로 done 뒤에도 남는다.",
 			"현행 규칙은 그 동작을 바꾸는 Task가 DESIGN 장에 현재 동작과 이유로 쓰고, DESIGN은 설계 파일을 인용하지 않는다.",
@@ -164,7 +162,7 @@ func roleFileTexts() map[string][]string {
 		},
 		"docs/core/REVIEW-PROTOCOL.md": {"동작을 바꾼 Task가 해당 DESIGN 장을 같은 Task에서 고치지 않았거나, DESIGN에 날짜·이력 서술이나 `docs/design/<goal>.md` 링크를 넣었으면 blocking이다.", "규칙: <비롯된 규칙>", "§4의 다섯 질문", "다음 다섯을 반드시 묻는다", "지울 수 있는 선행이 있는가", "계약도 이유도 없는 선행(파일 겹침·서술 순서만을 이유로 한 선행 포함)은 blocking이다.", "소비하는 계약(교차 `goal-review`면 Goal 전체 완료 이유)이 적힌 선행은 남긴다.", "신호이며 그 자체로 blocking이 아니다", "`# Graph width`에 Goal id·초안 revision과 함께 제공한 `width:` 줄", "해당 저장 카드에서 `save_draft`와 같은 계산으로 다시 구하며", "!§4의 네 질문", "!다음 넷을", "!분할 뒤에는 §N을 담은", "!2026-10-"},
 	}
-	for _, role := range []string{"implementer", "reviewer", "cause", "advisor", "maestro", "designer"} {
+	for _, role := range []string{"implementer", "reviewer", "cause", "advisor", "designer"} {
 		file := "roles/" + role + "/agent.md"
 		texts[file] = append(texts[file], "If `docs/wiki/index.md` exists in this repository (the project checkout for conversations), read it with `read_file` before judging the work, then follow its links to read pages relevant to the current task. `[[name]]` means the `.md` page with that name under `docs/wiki/`. The wiki may lag behind the code; when they disagree, the code is authoritative. The librarian writes the wiki; do not edit it in other roles.")
 	}
@@ -242,20 +240,6 @@ func reviewerFileTexts() []string {
 	}
 }
 
-func maestroFileTexts() []string {
-	return []string{
-		"Necessary path expansion is recorded by the implementer with `record_decision` and assessed in independent review",
-		"Do not turn a path expansion into a blocked approval request: the implementer records it and continues within the Goal.",
-		"Continue escalating exceptions to DESIGN §3.2", "a path record does not approve them",
-		"For escalation, public API means contracts used outside this repository (CLI commands and flags, HTTP routes, requests and responses, configuration keys, stored file and database formats, and exported APIs that code outside this repository imports) and changing the signature of an existing exported identifier or removing it.",
-		"Adding a new exported identifier used only by other packages of this repository, or changing the behavior of an existing exported identifier, is not a public API change.",
-		"Judge a behavior change inside this repository by what it changes (Goal outcomes, external contracts, screens, cost, environment, authorization), not by whether the identifier is exported.",
-		"!signature or behavior of an existing exported identifier",
-		"This applies to the change itself, independently of its path.",
-		"in the language named in `# Language` (Korean when there is none)", "pick the answer that best fits the Goal design and its intended outcomes", "The only destination is human; omitted to also means human", "!default destination is designer", "!Other unresolved decisions go to designer", "put only changed Tasks in update, each with its id and changed fields", "use add_deps to add prerequisites to a pending or blocked Task other than goal-review", "add for new Tasks before the Goal review starts", "add it to this Task's deps with update_goal, then `retry`", "first update_goal: add the split-off Tasks with explicit tests and real deps", "Only when the Goal review has started, add_goal the replacements and close_goal the original as before",
-	}
-}
-
 func designerFileTexts() []string {
 	return []string{
 		"Before writing, revising or saving a draft, responding to `# Review findings`, or proposing registration or review, read skill draft. When the first turn starts with `retro 카드 <id>`, read skill retro-card.",
@@ -310,7 +294,7 @@ func checkDesignerSkillPlacement(t *testing.T) {
 func checkRoleSkillFilesValid(t *testing.T) {
 	t.Parallel()
 	// Literal role directories let affected select this package for new skill files.
-	for _, role := range []string{"maestro", "curator", "reviewer", "implementer", "designer"} {
+	for _, role := range []string{"curator", "reviewer", "implementer", "designer"} {
 		files, err := filepath.Glob(filepath.Join("..", "..", "roles", role, "skills", "*.md"))
 		if err != nil {
 			t.Fatal(err)

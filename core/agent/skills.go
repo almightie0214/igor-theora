@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -471,9 +472,18 @@ func skillSchema(skills []Skill) codex.ToolSpec {
 }
 
 func loadSkill(skills []Skill, raw string) string {
-	name, err := parseMaestroArgument(raw, "name")
-	if err != nil {
+	var args map[string]json.RawMessage
+	if err := decodeArguments(raw, &args); err != nil {
 		return "tool_error: " + err.Error()
+	}
+	for key := range args {
+		if key != "name" {
+			return fmt.Sprintf("tool_error: unknown argument %q", key)
+		}
+	}
+	name, ok := editText(args["name"])
+	if !ok || strings.TrimSpace(name) == "" {
+		return "tool_error: name must be a nonempty string"
 	}
 	names := make([]string, 0, len(skills))
 	for _, skill := range skills {

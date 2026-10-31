@@ -19,7 +19,6 @@ func TestRoleTools(t *testing.T) {
 		name  string
 		check func(*testing.T)
 	}{
-		{"MaestroInvalidArgumentsAndToolBoundary", checkMaestroInvalidArgumentsAndToolBoundary},
 		{"SubmitDigestEndsRun", checkSubmitDigestEndsRun},
 		{"RetroCardsValidation", checkRetroCardsValidation},
 		{"LibrarianFiles", checkLibrarianFiles},
@@ -433,7 +432,7 @@ func checkExcludedTools(t *testing.T) {
 }
 
 func checkCandidateToolRoles(t *testing.T) {
-	for _, role := range []string{"reviewer", "cause", "maestro", "curator", "designer", "retro", "checker", "librarian"} {
+	for _, role := range []string{"reviewer", "cause", "curator", "designer", "retro", "checker", "librarian"} {
 		for _, tool := range specTools(Spec{Role: role}) {
 			if tool.Name == "save_skill" || tool.Name == "save_tool" {
 				t.Fatalf("%s advertises %s", role, tool.Name)
@@ -548,44 +547,6 @@ func invalidArmContractRun(t *testing.T, mode string) {
 	}
 }
 
-func checkMaestroInvalidArgumentsAndToolBoundary(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct{ name, args string }{
-		{"reply", `{}`}, {"reply", `{"text":null}`}, {"reply", `{"text":42}`}, {"reply", `{"text":" "}`},
-		{"answer", `{"text":"must not change Task"}`},
-		{"escalate", `{"reason":"ok","extra":true}`},
-		{"escalate", `{"reason":"design","to":"designer"}`}, {"escalate", `{"reason":"bad","to":null}`},
-		{"escalate", `{"reason":"bad","to":42}`}, {"escalate", `{"reason":"bad","to":""}`}, {"retry", `{"text":"bad"}`},
-		{"add_goal", `{"goal":[]}`}, {"add_goal", `{"goal":null}`}, {"update_goal", `{"goal":"bad"}`},
-		{"retry", `null`}, {"retry", `[]`}, {"retry", `{} {}`},
-		{"run", `{"argv":["go","version"]}`}, {"write_file", `{"path":"bad","content":"bad"}`},
-		{"edit_file", `{}`}, {"delete_file", `{}`}, {"read_output", `{"call_id":"old"}`}, {"diff", `{}`},
-		{"submit", `{"summary":"bad","tests_run":[]}`}, {"ask_user", `{"question":"bad"}`},
-	} {
-		t.Run(tc.name+tc.args, func(t *testing.T) {
-			s, p := testSpec(t, response(call(tc.name, tc.args)), response(call("escalate", `{"reason":"done"}`)))
-			a := &recordedActions{}
-			s.Role, s.Actions = "maestro", a
-			r, err := Run(context.Background(), s)
-			if err != nil || r.Kind != "escalate" || r.Maestro == nil || r.Maestro.To != "human" || r.Maestro.Reason != "done" || r.Reply != nil || len(a.calls) != 0 {
-				t.Fatalf("result=%+v actions=%+v err=%v", r, a, err)
-			}
-			out := p.requests[1].Items[len(p.requests[1].Items)-1].Output
-			if !strings.HasPrefix(out, "tool_error:") && !strings.HasPrefix(out, "unknown tool:") {
-				t.Fatalf("not rejected: %s", out)
-			}
-			if tc.name == "answer" {
-				loopEqual(t, out, "unknown tool: answer")
-				for _, tool := range p.requests[0].Tools {
-					if tool.Name == "answer" {
-						t.Fatal("removed Task answer advertised")
-					}
-				}
-			}
-		})
-	}
-}
-
 func checkSubmitDigestEndsRun(t *testing.T) {
 	t.Parallel()
 	s, p := testSpec(t, response(call("submit_digest", `{"content":"<!-- theora-lessons through=20 -->\n# Lessons\nNew digest\n"}`), call("write_file", `{"path":"bad","content":"bad"}`)))
@@ -662,30 +623,10 @@ func checkReviewerHasNoWriteOrRunTools(t *testing.T) {
 	}
 }
 
-func (a *recordedActions) record(name, value string) error {
-	a.calls = append(a.calls, name)
-	a.values = append(a.values, value)
-	return a.err
-}
-
-func (a *recordedActions) Retry(reason string) error { return a.record("retry", reason) }
-
-func (a *recordedActions) CloseGoal(reason string) error { return a.record("close_goal", reason) }
-
-func (a *recordedActions) AddGoal(data []byte) error { return a.record("add_goal", string(data)) }
-
-func (a *recordedActions) UpdateGoal(data []byte) error { return a.record("update_goal", string(data)) }
-
-type recordedActions struct {
-	calls  []string
-	values []string
-	err    error
-}
-
 func cardJSON(cards Cards) string { data, _ := json.Marshal(cards); return string(data) }
 
 func checkLookInputBoundary(t *testing.T) {
-	for _, role := range []string{"implementer", "reviewer", "cause", "maestro", "curator", "designer", "retro", "checker"} {
+	for _, role := range []string{"implementer", "reviewer", "cause", "curator", "designer", "retro", "checker"} {
 		for _, enabled := range []bool{false, true} {
 			s := Spec{Role: role}
 			if enabled {

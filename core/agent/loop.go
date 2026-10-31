@@ -123,9 +123,9 @@ func (l *loop) run(parent context.Context) (Result, error) {
 
 func prepareSpec(s Spec) (Spec, error) {
 	switch s.Role {
-	case "implementer", "reviewer", "cause", "advisor", "maestro", "curator", "designer", "retro", "checker", "librarian":
+	case "implementer", "reviewer", "cause", "advisor", "curator", "designer", "retro", "checker", "librarian":
 	default:
-		return s, errors.New("role must be implementer, reviewer, cause, advisor, maestro, curator, designer, retro, checker, or librarian")
+		return s, errors.New("role must be implementer, reviewer, cause, advisor, curator, designer, retro, checker, or librarian")
 	}
 	if s.Role == "advisor" {
 		if err := validateAdviceRequest(s.AdviceRequest); err != nil {
@@ -187,8 +187,6 @@ func languageSection() string {
 
 func toolGuidance(role string) string {
 	switch role {
-	case "maestro":
-		return maestroToolInstructions
 	case "retro":
 		return retroToolInstructions
 	case "checker":
@@ -366,8 +364,7 @@ func (l *loop) notice(body string) {
 func (l *loop) finishTools() string {
 	names := map[string]string{
 		"implementer": "`submit`", "reviewer": "`submit_review`", "cause": "`submit_cause`", "curator": "`submit_digest`",
-		"retro": "`submit_cards`", "checker": "`submit_check`", "librarian": "`submit_wiki`", "designer": "`reply`", "advisor": "`submit_advice`",
-		"maestro": "`retry`·`close_goal`·`reply`·`escalate` 중 하나"}
+		"retro": "`submit_cards`", "checker": "`submit_check`", "librarian": "`submit_wiki`", "designer": "`reply`", "advisor": "`submit_advice`"}
 	if name := names[l.spec.Role]; name != "" {
 		return name
 	}
@@ -505,8 +502,6 @@ func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, str
 	switch l.spec.Role {
 	case "advisor":
 		return l.advisorCall(ctx, call)
-	case "maestro":
-		return l.maestroCall(call)
 	case "retro":
 		return l.retroCall(call)
 	case "checker":

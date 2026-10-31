@@ -27,15 +27,17 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 	if role == "designer" {
 		return append(pcSchemas(), designerSchemas(acceptsChoices...)...)
 	}
-	if role == "maestro" {
-		return append([]codex.ToolSpec{tools[0], tools[2], tools[3]}, maestroSchemas()...)
-	}
 	if role == "reviewer" || role == "cause" {
 		end := reviewSchema()
 		if role == "cause" {
 			end = toolSchema("submit_cause", "Judge exactly the checked fixed finding numbers once. Unresolved reasons start with 증상만 막음. No verdict or new findings.", "prior", map[string]any{"prior": array(priorSchema())})
 		}
 		return append(tools, toolSchema("diff", "Read from..to diff, optionally one path (512 KiB cap). Without to, compare to candidate; from defaults to base. Explicit from/to must be an authorized packet pair.", "", map[string]any{"from": field("string"), "to": field("string"), "path": field("string")}), end)
+	}
+	switch role {
+	case "implementer", "checker", "librarian":
+	default:
+		return nil
 	}
 	tools = append(tools,
 		toolSchema("write_file", "Create or overwrite a text file.", "path content", map[string]any{"path": field("string"), "content": field("string")}),
@@ -114,7 +116,7 @@ func toolAvailable(role, name string) bool {
 	switch name {
 	case "read_file", "list_dir", "search":
 		switch role {
-		case "implementer", "reviewer", "cause", "advisor", "maestro", "designer", "retro", "checker", "librarian":
+		case "implementer", "reviewer", "cause", "advisor", "designer", "retro", "checker", "librarian":
 			return true
 		}
 	case "read_output":
