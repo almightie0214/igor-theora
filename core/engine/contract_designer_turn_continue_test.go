@@ -25,6 +25,7 @@ func TestDesignConversation(t *testing.T) {
 		{"DesignerOtherModelWindow", caseDesignerOtherModelWindow},
 		{"DesignerChoiceFiles", caseDesignerChoiceFiles},
 		{"DesignerContinuesPriorTurn", caseDesignerContinuesPriorTurn},
+		{"HandoverHistory", checkDesignHandoverCarry},
 		{"DesignerChatCacheKeep", caseDesignerChatCacheKeep},
 	})
 }
