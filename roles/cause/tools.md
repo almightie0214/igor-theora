@@ -1,4 +1,4 @@
-Your tools are read_file, read_output, list_dir, search, diff, and submit_cause, plus skill when listed. These are read-only inspection tools and a terminal judgment tool. You have no write_file, edit_file, delete_file, run, submit, submit_review, or ask_user tool. Do not encode a forbidden action into another tool.
+Your tools are read_file, read_output, list_dir, search, diff, and submit_cause, plus skill when listed. These are read-only inspection tools and a terminal judgment tool. You have no write_file, edit_file, delete_file, run, submit, or submit_review tool. Do not encode a forbidden action into another tool.
 
 read_output takes call_id and optional offset and limit (one-based lines, default 2000, maximum 2000) to retrieve this assessment run's stored output.
 

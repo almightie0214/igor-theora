@@ -12,41 +12,6 @@ import (
 	"unicode/utf8"
 )
 
-func TestContractList(t *testing.T) {
-	const source = "package p\nimport \"testing\"\nfunc TestAlpha(t *testing.T) {}\n"
-	const list = "## core/p\n- Alpha — promise — DESIGN §3.3\n"
-	cases := []struct {
-		name, source, list, want string
-	}{
-		{"matching", source, list, ""},
-		{"unlisted test", source, "## core/p\n", "core/p/Alpha: test without contract"},
-		{"missing test", "package p\n", list, "core/p/Alpha: contract without test"},
-		{"other directory", source, "## cmd/p\n- Alpha — promise\n", "core/p/Alpha: test without contract"},
-		{"ignored declarations", source +
-			"func TestMain(t *testing.T) {}\n" +
-			"type suite struct{}\nfunc (suite) TestMethod(t *testing.T) {}\n" +
-			"func TestBench(b *testing.B) {}\n" +
-			"func TestPair(a, b *testing.T) {}\nfunc TestValue(t testing.T) {}\n" +
-			"func TestEmpty() {}\nvar TestVariable = func(t *testing.T) {}\n", list, ""},
-		{"after noncontracts", source, list + "## 계약이 아닌 것\n## core/p\n- Extra — ignored\n", ""},
-		{"invalid source", "package", list, "expected"},
-	}
-	var inputs []policyCase
-	for _, tc := range cases {
-		inputs = append(inputs, policyCase{tc.name, map[string]string{
-			"core/p/a_test.go":   tc.source,
-			"core/p/a.go":        "package p\nimport \"testing\"\nfunc TestProduction(t *testing.T) {}\n",
-			"outside/a_test.go":  source,
-			"docs/core/TESTS.md": tc.list,
-		}, tc.want})
-	}
-	inputs = append(inputs,
-		policyCase{"cmd directory", map[string]string{"cmd/p/a_test.go": source, "docs/core/TESTS.md": "## cmd/p\n- Alpha — promise\n"}, ""},
-		policyCase{"missing list", map[string]string{"core/p/a_test.go": source}, "TESTS.md"},
-	)
-	runCases(t, checkContractList, inputs)
-}
-
 func TestExecAllowedFiles(t *testing.T) {
 	checkEngineGitCases(t)
 	t.Run("repository", func(t *testing.T) {

@@ -1,24 +1,253 @@
-> **이 문서의 지위.** DESIGN은 `core/**`·`cmd/theora/**`의 유일한 설계 정본이다. 다른 저장소 문서와 충돌하면 DESIGN이 우선한다.
-> DESIGN에는 현재 동작과 그 이유만 적으며, 동작을 바꾸는 Task가 같은 Task에서 해당 장을 고친다. 문서 작성 원칙과 부속 정본은 §0을 따른다.
+# Theora 설계
 
-| § 번호 | 장 | 파일 |
+> **이 문서의 지위.** DESIGN은 `core/**`·`cmd/theora/**`가 향하는 목표 구조를 적은 짧은 문서다. 코드와 한 줄씩 맞추는 명세가 아니다.
+> 세부 동작의 정본은 코드이고, DB 형식의 정본은 [`core/store/schema.sql`](../../core/store/schema.sql)이다.
+> 목표가 바뀔 때만 고치며 날짜·이력·Goal 설계 링크·제거된 개념을 적지 않는다. 콘솔 모양은 [UI 디자인 표준](ui-design-standard.md), 화면 동작은 [UI/UX 원칙](uiux-principles.md), 구조 측정은 [코드 구조 정책](../code-structure-policy.md)을 따른다.
+
+## 0. 원칙
+
+- **작은 구현.** 결과가 같으면 코드가 적은 쪽, 기존 코드 재사용, 삭제를 고른다. 쓰지 않는 분기·필드·interface·확장점·placeholder를 미리 두지 않는다. API와 상태는 기존 소유 컴포넌트에 둔다.
+- **호환 코드 없음.** 내부 계약은 판본을 두지 않고 계약과 구현을 함께 고친다. 활성화 표식(`*_active`)·호환 분기·직전 바이너리 복귀·옛 자료나 옛 설정의 판독·Open 때 ALTER·재구성·backfill을 두지 않는다. 계약을 나란히 두면 모든 호출자와 재진입의 조합이 늘어나기 때문이다.
+- **변경과 실패.** DB 형식 변경은 `schema.sql`을 고치고, 기존 DB는 바이너리 밖 일회성 스크립트로 옮기거나 초기화한다. 업데이트가 실패하면 백업을 복원한다.
+- **범위.** Task는 allowed 경로 안에서 끝난다. 계획 밖 경로는 reviewer가 승인할 때만 바꾸고, 같은 원인이 Task 밖에 남으면 후속으로 남긴다. 전환은 한 Task 안에서 끝내거나 Goal 전체로 착륙한다.
+- **실행과 검토의 경계.** Task마다 worktree를 두고 엔진이 capture·gate·독립 리뷰·통합을 소유한다. 구현 에이전트는 commit·merge·push하지 않는다. gate 실패나 blocking finding을 남긴 채 통합하지 않는다.
+- **멈춤.** 시작한 Task는 사용자 stop으로만 멈춘다. 엔진이 Task를 blocked로 만드는 길은 사용자 close 하나다.
+
+## 1. 범위
+
+- 단일 바이너리 `cmd/theora`가 CLI, 감독 부모·엔진 자식, 127.0.0.1 콘솔을 제공한다. UI는 별도 프로세스라 엔진이 꺼져도 조회·설정이 된다.
+- 홈 `~/.theora`의 엔진 프로세스 하나가 등록된 모든 프로젝트를 맡는다. 프로젝트마다 `engine.Engine`이 Store·Git·gate·worktree·병합을 소유하고, 호스트가 provider·계정·설정·동시 Task 한도·바이너리 교체를 소유한다.
+- Goal의 Task DAG에서 ready Task를 Task별 worktree에서 병렬 실행하고 통합은 직렬화한다.
+- provider는 codex·claude·xai·coral·hive이며 로그인·refresh는 외부 CLI 없이 직접 한다.
+- 두지 않는 것: 별도 checkpoint·정산 상태, 충돌 해소 전용 역할·자동 rebase, 중간 diff를 감시하는 LLM 감독, 전역 자원 예약, 별도 검색 서비스, 코드 규모 상한, 프로젝트 사이 의존·통합 큐, Plugin·확장점.
+
+## 2. 패키지와 의존
+
+| 패키지 | 책임 |
+| --- | --- |
+| `core/graph` | Goal·Task·edge, DAG, ready 계산, 순수 상태 전이. SQLite를 모른다 |
+| `core/store` | SQLite·schema·쿼리. 도메인별 파일로 나눈다(§5) |
+| `core/gitops` | worktree·capture·merge·non-force push·로컬 bare origin, gh issue. `git` 실행은 여기서만 |
+| `core/gate` | 언어를 모르는 명령 실행·출력 캡처·process tree 종료 |
+| `core/codex`·`core/claude` | provider 프로토콜·인증·사용량 |
+| `core/agent` | tool·루프·무진전 감시·MCP |
+| `core/engine` | 스케줄러·attempt·통합 직렬화·reset |
+| `core/config` | 설정과 내장 계약(루트 `contracts.go`의 embed를 import하는 유일한 패키지) |
+| `core/lang`·`core/policy` | 번역 leaf, 저장소 기계 규칙 |
+
+- import는 표준 라이브러리, 직접 의존 4개(modernc sqlite, x/sys, MCP go-sdk는 agent에서만, go-webview2 loader는 cmd/theora에서만), 허용 방향의 core만 쓴다. 역방향은 테스트에도 금지다. 의존을 늘리려면 이 표부터 바꾼다.
+- 콘솔 JS는 번들 vanilla JS이며 외부 라이브러리는 고정한 elkjs 하나다.
+
+## 3. 코드와 테스트 규칙
+
+- **구조 하드 상한**(structurecheck, merge를 막음): production 파일 600, 테스트 파일 900, 함수 100 logical lines, cyclomatic 15, nesting 4. `go/format` 결과와 다르면 실패다. 수동 예외는 없다.
+- **금지 어휘**(식별자·파일명·테스트, 대소문자 무시 부분 일치): recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common. 재기동 초기화는 reset이라 부른다.
+- 오류는 원인별 sentinel·타입으로 구분한다. Task 상태 전이는 graph의 순수 함수와 store 메서드에서만 한다.
+- 동시성은 Mutex·context·채널만 쓰고 전역 가변 상태를 두지 않는다. `core/engine`·`core/agent`는 Clock을 주입받고 `time.Now`·`time.Sleep`을 직접 부르지 않는다.
+- 플랫폼 분기는 `core/gate/process_*`와 OS 경계 파일에만 둔다. OS 전용 테스트 파일은 없고 모든 테스트는 Linux·Windows에서 통과한다.
+- interface는 소비자가 정의한다. 환경변수로 동작을 바꾸지 않는다. 로그는 slog JSON stderr 하나다. 주석은 코드로 알 수 없는 이유만 쓴다.
+- **테스트.** 테스트는 요구한 동작이 없으면 실패해야 한다. 같은 동작을 여러 층에서 중복 검사하지 않는다: 순수 표 테스트 / 가짜 Git·scripted provider로 tick을 직접 부르는 엔진 테스트 / 실제 실행 스모크(`core/gitops` smoke, `core/gate` process, `core/agent` boundary, 콘솔 browser). 같은 약속의 새 입력은 기존 표에 더한다. sleep·polling 대신 신호 채널과 `t.Deadline()`을 쓰고 외부 network·mock 프레임워크를 쓰지 않는다. 구현을 다시 적은 단언, 문서·소스 글자 단언(금지·보안 확인 제외), 테스트에서만 쓰는 production 코드는 두지 않는다. 지운 동작의 테스트는 동작과 함께 지운다.
+- `core/policy`가 기계 검사하는 것: import 방향과 직접 의존, OS 전용 테스트 부재, 금지 어휘, engine·agent의 time 직접 호출, `os/exec` 허용 4파일, `core/gitops` 밖 `git` 실행 금지.
+
+## 4. 실행 모델
+
+### 4.1 식별자와 상태
+
+- Goal·Task id는 slug, 전역 참조는 `<goal>/<task>`. attempt는 1부터(미시작 0), round는 implement마다 오르고 같은 round의 capture·gate·review·merge가 그 번호를 쓴다.
+- Task 상태: `pending`(선행 미완) · `ready` · `running` · `paused`(`user_stop`|`answer_wait`) · `done`(`merged_commit` 있음) · `blocked`(`closed:` 사유뿐).
+- 전이는 `graph.Next` 순수 함수가 계산하고 store가 writer 잠금 아래 재검증해 상태·attempt·사유·commit을 함께 쓴다. Goal 상태는 저장하지 않고 Task에서 계산한다.
+- `running→ready`: provider 장애·중단·충돌 미해결. attempt를 쓰지 않는다. `running→paused`: 사용자 stop 또는 사람 답 대기 만료(20분). `paused→running`: 같은 attempt로 다시 시작.
+- **소진 실패**(gate·리뷰·충돌 round 상한, no_submit, no_progress 등)는 blocked가 아니다. 한 함수가 다음 중 하나를 고른다: 다음 모델 또는 새 대화로 다음 attempt / 작은 선행 Task로 분할(원 Task는 pending) / 사람에게 escalate(받은편지함, Task는 답을 기다림). 선택 기준은 고정 규칙이며 advisor 판단은 입력 자료다.
+- Close만 blocked를 만든다. closed Task는 Reopen으로 attempt 0, 미선택 상태로 다시 연다.
+
+### 4.2 attempt 단계
+
+1. **prepare**: upstream fetch 뒤 remote-tracking head를 base로 `theora/<goal>/<task>/a<n>` worktree를 만든다. revert Task는 대상 범위를 되돌린 commit으로 시작한다.
+2. **implement**: implementer run이 `submit`으로 끝나야 성공이다. lane(최대 4)은 같은 worktree의 자식 run이고 경로 잠금으로 배타다. fixed disposition이 있는 round에서만 cause 자식이 원인 해결을 판정한다. 질문은 `ask_reviewer`(advisor 자식이 답함)와 `wait_answer`로 하며 사람 답 대기는 20분 뒤 paused가 된다.
+3. **capture**: `add -A`와 고정 신원 commit으로 candidate를 만든다. round 1 무변경은 `empty_candidate`, 충돌 표식이 남으면 충돌 round다. 승인된 개발 보조물은 리뷰 통과 뒤 한 번만 복사한다.
+4. **gate**: attempt base의 `theora.gate.json`으로 candidate를 검사하고 Task `checks`를 덧붙인다. 실패하면 같은 대화의 fix round, `max_fix_rounds`에 닿으면 소진 실패다.
+5. **review**: 새 대화의 reviewer가 base..candidate를 읽기 전용으로 판정한다. changes_requested면 같은 implementer 대화에 findings를 붙인 fix round다. PASS 재사용은 candidate와 보조물 digest가 같을 때만.
+6. **merge**: 엔진 전역 merge mutex 아래 fetch한 head H에 병합하고, H가 base와 다르면 병합 tree gate를 다시 돌린다(리뷰는 다시 하지 않음). `merge_validated{H,N}`을 남긴 뒤 non-force push하고, 결과를 저장한 뒤에만 done이다. 충돌·병합 tree 실패는 같은 Task의 round로 돌아간다. 사용자 checkout 전진은 ff-only best-effort다.
+
+- 재시작하면 열린 run은 interrupted로 닫고, 진행 중이던 attempt는 capture부터 다시 한다(gate·review 재실행). 단계 중간 재개는 없다.
+- worktree 대조가 실패하면 salvage patch를 남기고 새 worktree로 시작한다.
+
+### 4.3 Goal review
+
+Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(선행은 나머지 전부). 슬롯 밖 run이 Task별 병합 범위와 현재 main을 검토한다. PASS면 바로 done, 지적이면 그 Task가 보통 attempt(round 1 `# Findings`)로 고친다.
+
+### 4.4 스케줄과 실행 제어
+
+- `max_parallel_tasks`는 모든 프로젝트 합산 한도다. touches가 겹치는 Task는 동시에 돌지 않는다(`shared_paths` 제외). 같은 Task는 동시에 하나, merge만 전역 직렬이다.
+- 후보 순서: 답이 온 대기 → Goal 우선순위 → 긴 후행 사슬 → Goal 등록 순서 → Task seq.
+- 실행 선택은 scope(project·goal·task·tasks) × action(start·stop) 이며 generation CAS로 쓴다. start는 필요한 미완료 선행도 선택한다. 사용자 stop은 선택 해제 → job 취소 → 정리 확인 → paused 순서다.
+- 주기 tick은 없다. 관리 루프와 채팅 루프가 wake를 기다린다(§15).
+
+## 5. 저장
+
+- 프로젝트 DB `<project>/.theora/data/core.sqlite3`, 홈 DB `~/.theora/data/core.sqlite3` 각각 파일 하나다. WAL에서는 파일 사이 트랜잭션이 원자적이지 않으므로 한 도메인의 표를 여러 파일로 나누지 않는다.
+- 연결: WAL, foreign_keys, busy_timeout 5000ms, 연결 하나, 쓰기는 immediate transaction. 시각은 RFC3339 UTC.
+- **schema.** 표·인덱스·trigger는 모두 `schema.sql`에 있고 Open이 적용한다. Open은 `user_version`이 다르면 거부한다. Go 문자열 DDL·ALTER·재구성·backfill은 없다. trigger는 싼 불변식(pause_reason 등)에만 쓴다.
+- **표는 도메인별로 사실 하나씩 소유한다.** `events`는 run의 실행 로그(모델 요청·응답, tool 호출·결과)만 담는다. 질문·답·advisor 요청·결정·답 대기·Task 입력·사용량은 각자 표에 두고 events JSON note에서 도메인 상태를 읽지 않는다. Store 코드도 도메인별 파일·타입으로 나눈다.
+
+| 도메인 | 표 (목표) |
+| --- | --- |
+| 카드 | `goals`, `tasks`, `task_edges` |
+| 실행 | `runs`, `events`(로그 전용), `run_control` |
+| Task 입력·결정 | `task_inputs`(tell·답·redirect의 유일한 정본), 질문, advisor 요청, 결정, 답 대기 |
+| 사용량 | `usage` |
+| 계정·한도(홈) | `quotas`, `quota_observations` |
+| 설계 대화 | `design_chats`, `design_turns`, `design_drafts`, `design_attachments`, `chat_marks` |
+
+- **`usage` 표.** 모델 호출 하나에 행 하나: 시각, run·Task·Goal·역할(판정기는 목적), provider·계정·모델, 입력·캐시 입력·출력·캐시 쓰기 토큰, 캐시 결과, 추정 비용. provider가 주지 않은 값은 NULL이다. 사용량 화면·`theora usage`·retro·판정기 월 상한은 모두 이 표의 SQL로 계산한다. runs의 토큰 열·`model_usage`·`judge_usage`·홈 Jev 원장·`runs.cache`를 따로 두지 않는다.
+- 읽기 전용 연결(`mode=ro`, query_only)은 schema를 적용하지 않는다. 커밋 알림은 바뀐 표 이름을 모아 재조회 신호로 보낸다(거짓 알림 허용).
+- DB 밖 파일: `.theora/salvage/`, `.theora/outputs/`, `.theora/lessons/`, `.theora/retro/cards/`, 홈 `accounts.state`·`projects.json`·`language.json`.
+
+## 6. Gate
+
+- 프로젝트 루트의 `theora.gate.json`(`commands` argv 배열, 선택 `affected`·`timeout`)이 merge 조건이다. 모르는 키는 오류, 셸 해석 없음, 첫 실패에서 멈춤, timeout·취소 때 process tree 전체 종료.
+- 자기 약화를 막기 위해 candidate gate는 attempt base의 정의를, 병합 tree gate는 병합 직전 head의 정의를 쓴다. 정의가 없으면 gate 없이 리뷰한다(통과가 아님).
+- `{affected}`는 selector(`cmd/affected`)가 변경 경로에서 고른 패키지로 펼친다. 결과가 비면 그 명령은 skipped. selector 실패는 gate 실패다.
+- 이 저장소의 gate: build → vet → structurecheck → `go test {affected}` → uicheck.
+- 출력은 명령별 1MiB까지 캡처하고 요약(argv·exit·실패 발췌·`read_output` 참조)은 `core/gate/text.go` 한 곳이 만든다.
+- 자식 환경은 닫힌 이름 목록만 넘기고 비밀을 차단한다. Go 빌드 설정은 argv를 고치지 않고 `GOFLAGS`·`GOCACHE` 환경변수로 준다.
+
+## 7. 에이전트
+
+- Provider는 `Complete(ctx, Request)` 하나이며 요청마다 전체 Items를 보낸다.
+- 루프: run 동안 instructions·tools를 고정한다. 요청 전마다 취소 확인 → 필요하면 compaction → Task 입력을 메시지로 붙임 → 요청·응답 기록 → tool 호출을 순서대로 실행. 종료 tool이 검증을 통과하면 끝난다.
+- 상한: step·토큰·누적 시간 상한은 없다. 최근 `no_progress_window`개 호출이 같으면 한 번 알리고 다시 같으면 `no_progress`. 경로 거부 10회 누적은 실패.
+- 파일 도구는 worktree 상대 경로만 받고 `..`·절대 경로·`.git`·`.theora`·링크 탈출을 거부한다. `run`은 argv만 받고 gh·theora·위험 git 하위명령을 거부한다(사고 예방이지 보안 경계가 아님).
+- 도구: read_file·list_dir·search·write_file·edit_file·delete_file·run·diff·read_output·skill, 비종료 record_decision·ask_reviewer·wait_answer·delegate·save_skill·save_tool, 역할별 종료 tool(§12).
+- 큰 출력은 잘라서 돌려주고 원문은 `.theora/outputs/`에 두어 `read_output`으로 읽는다.
+- compaction: 실측 비율로 `compaction_percent`를 넘으면 오래된 묶음을 요약 checkpoint로 바꾼다. 실패는 `compaction_failed`.
+- packet: `# Goal` · `# Task` · `# Repository` · `# Previous attempt` · `# Finish`. reviewer packet은 diff 통계, allowed 밖 변경, 결정, 보조물 manifest, Gate results, Implementer claims, Prior findings를 더한다.
+- 저장하는 모델 요청은 직전 요청과의 차이만 기록하고, 조립 검증을 위해 과거 요청 전체를 다시 만들지 않는다.
+
+## 8. Provider·계정
+
+- 자격은 홈 `config/<p>-auth[-n].json`(0600, temp+rename)에만 둔다. refresh는 엔진이 OS 파일 잠금 아래 하고 UI는 refresh하지 않는다.
+- 재시도: 연결 실패·408·429·5xx는 짧은 지수 재시도(최대 5회). 오류는 quota·credit·모델 미지원·context 초과·거부·장애로 분류한다.
+- 계정 순서는 `accounts.json`, 모델 사슬은 역할 목록 순서다. 막힌 (계정, 모델)은 건너뛰고 모두 막히면 소진 실패로 §4.1의 선택에 넘긴다.
+- provider 장애는 Task 결함이 아니다: 장애는 전역 backoff, 거부는 자격 파일이 바뀔 때까지 admission 대기.
+- 한도·잔액 관측은 홈 `quotas`·`quota_observations`에 쓴다. 포털 조회는 사용량 화면을 볼 때만 한다(§16).
+
+## 9. Git
+
+- 모든 git 호출은 `core/gitops` 진입점 하나를 거친다: hooks 비활성, gpgsign·gc·maintenance·fsmonitor off, 부모 `GIT_*` 제거, stderr 원문 대신 원인 이름.
+- 공유 `refs.lock`으로 읽기는 함께, 쓰기는 혼자 실행한다. 원자적 흐름은 엔진 merge mutex가 맡는다.
+- 소유 worktree만 지우고 사용자 변경을 reset·clean·force push로 지우지 않는다. 게시는 non-force push 하나뿐이다. upstream이 없으면 `.theora/origin.git` 로컬 bare를 만든다.
+- 위키는 소유 `wiki` worktree에서 `docs/wiki/`만 commit해 non-force push하고, 충돌하면 버린다.
+- Hosting: upstream이 GitHub이고 gh가 인증됐을 때만 issue 사본을 쓴다.
+
+## 10. CLI
+
+종료 코드 0 성공 · 1 실행 실패 · 2 인자·설정 오류. 기본 대상은 cwd 프로젝트이며 `--project`로 바꾼다.
+
+| 명령 | 하는 일 |
+| --- | --- |
+| `project add\|list\|remove\|rename\|path` | 프로젝트 등록·조회·제거(디렉터리·DB는 남김) |
+| `login`·`logout` | 계정 자격 추가·삭제 |
+| `goal add\|update\|show\|close\|revert\|issue` | Goal 원자 등록·부분 갱신·카드 출력·닫기·되돌림 Goal 등록·issue 사본 |
+| `compare add` | 비교 Goal 등록 |
+| `run [--start]` | 홈 감독 부모. 냉기동은 실행 선택을 비운다 |
+| `start`·`stop [goal[/task]]` | 실행 선택. 출력은 접수이지 완료가 아니다 |
+| `task reopen\|tell` | closed Task 다시 열기, Task 입력 저장 |
+| `status`·`log`·`usage`·`retro` | 상태·로그·`usage` 표 집계·회고 |
+| `ui`·`window`·`gate`·`uicheck`·`version` | 콘솔, 창, gate 실행, UI 판정, 판본 |
+
+- Goal 입력은 모르는 키·중복 키를 거부한다. Task 필드: deps, touches(1–50), allowed ⊇ touches, brief, checks(≤8 argv). 등록은 한 트랜잭션이다.
+- update는 바꿀 부분만 받으며 done Task 변경, Goal review 시작 뒤 변경, cycle을 거부한다.
+
+## 11. 설정
+
+- 홈 `~/.theora/config/theora.json`이 일반 설정, 프로젝트 `.theora/config/theora.json`은 `project` 블록만 둔다. 홈 경로는 `config.HomeDir()` 하나에서 계산한다.
+- 키 그룹: `roles`(implementer·reviewer 필수, curator·retro·checker·librarian 선택; provider·model·effort 필수), `models`, `limits`(shared_paths, max_parallel_tasks, max_fix_rounds, compaction_percent, human_wait, no_progress_window, provider backoff), `tools.run_idle_timeout`, `cache`, `retro`, `judge`, `assistant`.
+- **모르는 키는 오류다.** 기본값은 `config.Default` 하나다.
+- 저장은 temp+rename, revision은 원본 바이트 SHA-256이며 불일치는 409다. 다른 아는 키의 원문은 보존한다.
+- 엔진은 wake마다 설정 바이트를 비교해 바뀌면 다음 run·admission부터 적용한다. 열린 run은 시작 snapshot으로 끝난다.
+
+## 12. 역할
+
+| 역할 | 하는 일 | 종료 tool |
 | --- | --- | --- |
-| §0 | 원칙 | [00-principles.md](design/00-principles.md) |
-| §1 | 범위 | [01-scope.md](design/01-scope.md) |
-| §2 | 의존·패키지 | [02-dependencies.md](design/02-dependencies.md) |
-| §3 | 예산·코드 구조 | [03-budgets.md](design/03-budgets.md) |
-| §4 | 실행 | [04-execution.md](design/04-execution.md) |
-| §5 | 저장 | [05-storage.md](design/05-storage.md) |
-| §6 | Gate | [06-gate.md](design/06-gate.md) |
-| §7 | 에이전트 | [07-agent.md](design/07-agent.md) |
-| §8 | Provider·모델·계정 | [08-providers.md](design/08-providers.md) |
-| §9 | Git | [09-git.md](design/09-git.md) |
-| §10 | CLI | [10-cli.md](design/10-cli.md) |
-| §11 | 설정 | [11-config.md](design/11-config.md) |
-| §12 | 역할 | [12-roles.md](design/12-roles.md) |
-| §13 | 보안 | [13-security.md](design/13-security.md) |
-| §14 | 확인 방법 | [14-checks.md](design/14-checks.md) |
-| §15 | 엔진 프로세스 | [15-engine.md](design/15-engine.md) |
-| §18 | 콘솔 | [18-console.md](design/18-console.md) |
-| §19 | 알림·받은편지함 | [19-notify.md](design/19-notify.md) |
-| §20 | 설계 대화 | [20-design-chat.md](design/20-design-chat.md) |
+| implementer | Task 하나를 구현한다 | `submit` |
+| reviewer | Task·Goal·설계를 읽기 전용으로 판정한다 | `submit_review` |
+| cause | fixed 지적의 원인이 닫혔는지만 판정한다 | `submit_cause` |
+| advisor | 구현자 질문·경로 승인·실패에 답한다(읽기 전용 자식) | `submit_advice` |
+| designer | 사람과 Goal 설계·카드를 만든다, 개인 PC 비서 | `reply` |
+| curator | 리뷰 교훈 쌍을 digest로 접는다(선택) | `submit_digest` |
+| retro | 사용량·결과 지표에서 개선 카드를 낸다(선택) | `submit_cards` |
+| checker | done 뒤 앱을 확인한다(선택) | `submit_check` |
+| librarian | `docs/wiki/`를 쓴다(선택) | `submit_wiki` |
+
+- 계약은 `roles/<role>/agent.md`·`theora.md`·`tools.md`·`skills/`와 하네스 `AGENTS.md`로 조립한다. 바이너리에 embed되며 빌드 소스 checkout의 같은 파일이 모두 있으면 그쪽을 읽는다. 프로젝트 `.theora/AGENTS.md`·`.theora/roles/`가 있으면 우선한다.
+- 판정기(Jev)는 역할이 아니라 서비스다: 관련 파일·교훈·skill 선택, 비서 행동 판정. 사용량은 `usage` 표에 목적과 함께 남긴다.
+
+## 13. 보안
+
+- 신뢰하는 저장소 전용이다. Task 명령은 사용자 OS 권한으로 돌며 sandbox가 없다.
+- 토큰·키는 0600 자격 파일과 메모리에만 두고 로그·DB·오류·UI에 넣지 않는다. provider 오류는 알려진 자격 값으로 가린다.
+- 콘솔은 127.0.0.1에만 bind하고 Host(로컬·`.ts.net`)·Origin·Sec-Fetch-Site로 막는다. Funnel 요청은 403. 응답은 no-store, CSP `default-src 'self'`.
+- MCP 서버 결과와 도구 결과는 비신뢰 자료다. 비밀을 가리고 주입 의심 결과는 이스케이프한다.
+
+## 14. 확인 방법
+
+- 확인은 검증하려는 경계에서 하고 실행한 것·출처·미확인을 구분한다. 자동 검사 통과를 실사용 확인으로 넓히지 않는다.
+- 테스트는 임시 HOME·임시 포트를 쓰고 운영 엔진·DB·자격·provider·gh를 쓰지 않는다.
+- 리뷰 전 필수 검사는 Task `checks`에 둔다. 도구 밖 확인(IME 등)은 등록 전에 사람과 정한다. 착륙 뒤 운영 관찰은 `.theora/evidence/<goal>/`에 남긴다.
+
+## 15. 엔진 프로세스
+
+- 부모(`theora run`, 홈 `parent.lock`)는 자식 `run --child`를 띄우고 기다린다. 자식은 홈 `engine.lock`을 쥐고 모든 프로젝트를 맡는다. 잠금은 OS 파일 잠금이다.
+- 자식 종료: 0 종료 · 2 설정 오류 종료 · 3 `<bin>.new`를 설치하고 재시작 · 그 밖은 잠시 뒤 재시작. 새 바이너리가 시작에 실패하면 사람이 백업 바이너리·DB를 복원한다. 직전 바이너리 자동 복귀·수정 Goal 자동 등록은 없다.
+- 재빌드는 소스 프로젝트에서 Goal이 done이 되고 실행 코드(core·cmd/theora·go.mod·contracts.go·AGENTS.md·roles)가 바뀌었을 때만 한다. `.theora/worktrees/build`에서 빌드해 `.new`로 게시하고, 열린 attempt가 안전 지점에 있을 때 교체한다.
+- 프로젝트 참가 실패는 그 프로젝트만 unavailable로 두고 나머지는 계속 돈다. 종료는 취소 → worker 합류 → 마지막 기록 → Store 닫기 순서다.
+- wake: 버퍼 1 채널(관리·채팅)과 답 대기 방송. job 완료·Store commit·시각 예약(backoff 등)이 깨운다. 주기 tick·안전망 polling은 없다.
+- 관찰 파일 `parent.state`·`run.state`는 단일 writer가 내용이 바뀔 때만 쓴다.
+
+## 16. 성능 예산
+
+사용자는 대기 시간과 폰 배터리로 비용을 낸다. 새 동작과 리뷰는 아래 예산을 지킨다. 넘어야 하면 측정값과 함께 설계에서 정한다.
+
+| 동작 | 예산 |
+| --- | --- |
+| 화면 동작 하나(클릭·저장·시작/정지) | HTTP 요청 1회. Task마다 요청하지 않는다 |
+| 엔진 wake 한 번 | 쿼리 수가 Task·run 수에 비례하지 않는다. 과거 Task마다 git을 실행하지 않는다 |
+| 반복 판정(재빌드·위키·main 전진) | head가 바뀌었을 때만 git 1회. 바뀌지 않았으면 0회 |
+| run·Task 조회 | 필요한 열·행만. 한 Task를 보려고 모든 run의 events를 읽지 않는다 |
+| events insert | JSON 파싱 trigger·JSON 부분 인덱스 없음(도메인 상태는 자기 표, §5) |
+| Store Open | schema 적용과 `user_version` 확인뿐. backfill·이전·전체 통계 없음 |
+| 모델 요청 기록 | 요청당 차이만 저장. 과거 요청 전체 재조립 없음 |
+| 사용량 화면 | `usage` 표 집계 쿼리. 이벤트마다 전체 재계산하지 않는다 |
+
+- **숨은 탭.** 콘솔은 탭이 숨으면 SSE 연결과 타이머를 끊고, 다시 보이면 마지막 cursor부터 증분 재동기화한다. 경과 시간 표시 타이머도 보일 때만 돈다.
+- **외부 조회.** 포털 잔액·구독 프로필 조회는 사용자가 사용량·설정 화면을 볼 때만 한다. 계정 수에 비례하는 상시 주기 조회를 두지 않는다.
+- **캐시 유지 Refresh.** Task가 실제로 사람 답이나 도구를 기다리는 동안에만 보내고, 대기 하나당 횟수와 비용 상한을 둔다. capture·gate·review·merge 동안에는 보내지 않는다.
+- **대기.** 고정 간격 polling(예: 25ms 루프) 대신 신호·채널을 기다린다. 잠금 대기처럼 polling이 불가피하면 간격과 상한을 적는다.
+- **알림.** Web Push는 본문 없는 push 하나이고 내용은 받은편지함에서 읽는다. 알림 발송마다 모든 프로젝트 DB를 열지 않는다.
+
+## 18. 콘솔
+
+- `theora ui`는 엔진과 별개 프로세스로 `127.0.0.1:7470`에서 뜬다. 경로는 기능 파일마다 선언하고 `console_routes.go`가 한 번 합친다. JSON 본문은 엄격하게(모르는 필드 거부, 기본 64KiB) 읽는다.
+- 출처는 시작 프로젝트와 등록 목록이며 읽기 전용 연결로 읽는다. 쓰기는 `?project=` 출처, 설정·계정은 홈, 엔진 제어는 홈 엔진이 대상이다.
+- 화면 갱신은 `/events` SSE 하나: 처음 `base`(snapshot+cursor), 이후 `rows`(키별 병합)·`log`(열린 Task만)·`tables`(보이는 패널만 다시 읽으라는 신호). 서버는 출처마다 읽기를 공유하고 커밋 알림을 표 이름으로 묶는다. 시작·정지 응답은 접수일 뿐이고 실제 상태는 SSE rows로만 반영한다.
+- 화면: Task 보드(상태별·Goal별·그래프), Task 상세(로그·개요·결정·Goal), 실행 제어, 작업 이력, 프로젝트, 사용량, 비교, 설정, 사용현황 패널, 받은편지함, 설계 대화(§20).
+- 숨은 탭·외부 조회는 §16을 따른다.
+
+## 19. 알림·받은편지함
+
+- 받은편지함은 읽기 면이다. 읽기·숨기기는 Task·질문 상태를 바꾸지 않는다. 모든 프로젝트의 행을 `(project,key)`로 합친다.
+- 행: 사람에게 넘긴 질문(escalate 포함), 사람이 닫은 Goal 외의 막힘, retro 카드, 등록 준비된 설계, 엔진 정지·재시작 필요, 인증 대기, push 실패, 모델 순환.
+- 숨김은 `.theora/data/inbox-dismissed.json` 하나에 키로 저장한다.
+- Web Push는 본문 없는 push(VAPID, HTTPS endpoint, redirect 거부)이며 404·410이면 구독을 지운다. 기기별 journal·위치·baseline은 두지 않는다.
+- Goal issue 사본: 등록 때 생성(제한된 재시도), Task done마다 본문 갱신, 마지막 Task 뒤 닫는다. 로컬 카드가 정본이다.
+
+## 20. 설계 대화
+
+- 대화·턴·초안·첨부는 `design_*` 표에 둔다. 입력은 send·queue·steer이고 request_id로 멱등이다.
+- 설계자 run은 슬롯 밖 예약 Task이며 대화당 job 하나다. steer는 도구 경계에서만 반영하고 stop은 provider 요청만 취소한다.
+- 사람이 초안을 요청하면 설계자가 `save_draft`로 설계 Markdown과 Goal 카드를 저장한다(revision 증가, width 줄). 설계의 정본은 Goal 카드의 `design`이며 저장소에 발행하지 않는다.
+- 제안된 판본은 독립 reviewer가 설계 리뷰한다. 지적이면 설계자가 고쳐 다시 리뷰받고, PASS 뒤에는 사람이 등록을 요청한 경우에만 등록한다. 같은 id 등록은 기존 Goal 갱신이다.
+- 결정 카드(질문 1–4개, 추천 포함)는 답을 원자적으로 저장한다. 다른 주제는 새 대화로, 다른 프로젝트 일은 `forward_chat`으로 넘긴다.
+- 진행 표시는 `/api/design/stream/<chat>` SSE이며 §16의 숨은 탭 규칙을 따른다. 문맥이 커지면 checkpoint로 압축한다.

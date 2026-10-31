@@ -124,4 +124,4 @@ python -B docs/evaluation/jev_selection.py --manifest .theora/evidence/jev-selec
 
 읽기 전용 snapshot으로 운영 binary/source·baseline source·기간·모델·digest·분포를 고정한다. 파일은 선택 수/읽거나 수정 비율/edited recall/missed/생략 뒤 코드 사용/JEV 요청·시간·실패·coverage를 보고한다. 교훈은 선택 유형 수/본문 rune 수/후속 round-1 finding 유형과 받은 유형의 겹침/재발을 본다. **판정 뒤의 findings를 당시 입력에 소급하지 않는다.** 미선택 실패와 선택했지만 예방하지 못한 재발을 구분한다. Task 구성의 전후 차이 때문에 평균만으로 인과 효과를 주장하지 않는다.
 
-원문·집계·보고는 `.theora/evidence/jev-selection-YYYYMMDD/`에 보관하고 `report.md`에 담당 세션, 승인 경계, 표본/분기 수, 검증/미검증 칸, 한계, 채택/재설계 판단을 쓴다. 사람이 확인한 결과를 [DESIGN §17.35-5](../core/design/17-35-lessons.md#1735-5-측정과-사용-판별-이-절이-병합된-뒤-첫-두-goal-운영-세션)와 Goal 정본에 연결한다. 지표 악화 사례는 다음 승인 비교에 추가하며 운영 자료/digest를 개발 Task가 수정하지 않는다.
+원문·집계·보고는 `.theora/evidence/jev-selection-YYYYMMDD/`에 보관하고 `report.md`에 담당 세션, 승인 경계, 표본/분기 수, 검증/미검증 칸, 한계, 채택/재설계 판단을 쓴다. 사람이 확인한 결과를 DESIGN와 Goal 정본에 연결한다. 지표 악화 사례는 다음 승인 비교에 추가하며 운영 자료/digest를 개발 Task가 수정하지 않는다.

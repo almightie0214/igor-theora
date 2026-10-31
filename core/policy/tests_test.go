@@ -2,89 +2,9 @@ package policy
 
 import (
 	"fmt"
-	"go/ast"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 )
-
-func checkContractList(root string) error {
-	files, err := sourceFiles(root, "core", "cmd")
-	if err != nil {
-		return err
-	}
-	tests := make(map[string]bool)
-	for path, file := range files {
-		if !strings.HasSuffix(path, "_test.go") {
-			continue
-		}
-		for _, decl := range file.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if ok && contractTest(fn) {
-				tests[filepath.ToSlash(filepath.Dir(path))+"/"+strings.TrimPrefix(fn.Name.Name, "Test")] = true
-			}
-		}
-	}
-	data, err := os.ReadFile(filepath.Join(root, "docs", "core", "TESTS.md"))
-	if err != nil {
-		return err
-	}
-	contracts := contractNames(string(data))
-	for name := range tests {
-		if !contracts[name] {
-			return fmt.Errorf("%s: test without contract", name)
-		}
-	}
-	for name := range contracts {
-		if !tests[name] {
-			return fmt.Errorf("%s: contract without test", name)
-		}
-	}
-	return nil
-}
-
-func contractNames(text string) map[string]bool {
-	contracts := make(map[string]bool)
-	var dir string
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSuffix(line, "\r")
-		if line == "## 계약이 아닌 것" {
-			break
-		}
-		if strings.HasPrefix(line, "## ") {
-			dir = strings.TrimPrefix(line, "## ")
-		}
-		if !strings.HasPrefix(dir, "core/") && !strings.HasPrefix(dir, "cmd/") {
-			continue
-		}
-		name, _, ok := strings.Cut(strings.TrimPrefix(line, "- "), " — ")
-		if strings.HasPrefix(line, "- ") && ok {
-			contracts[dir+"/"+name] = true
-		}
-	}
-	return contracts
-}
-
-func contractTest(fn *ast.FuncDecl) bool {
-	if fn.Recv != nil || !strings.HasPrefix(fn.Name.Name, "Test") || fn.Name.Name == "TestMain" || len(fn.Name.Name) == 4 {
-		return false
-	}
-	params := fn.Type.Params.List
-	if len(params) != 1 || len(params[0].Names) > 1 {
-		return false
-	}
-	ptr, ok := params[0].Type.(*ast.StarExpr)
-	if !ok {
-		return false
-	}
-	typ, ok := ptr.X.(*ast.SelectorExpr)
-	if !ok {
-		return false
-	}
-	pkg, ok := typ.X.(*ast.Ident)
-	return ok && pkg.Name == "testing" && typ.Sel.Name == "T"
-}
 
 func execAllowedFiles() map[string]bool {
 	return map[string]bool{

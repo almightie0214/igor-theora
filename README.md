@@ -17,7 +17,7 @@ Goal 초안·독립 설계 검토·사람의 등록 요청 (또는 CLI goal.json
 - 개발 빌드는 Go 1.26 이상, 실행은 Git 2.36 이상이 필요하다.
 - 사용할 provider의 계정과 필수 역할 **구현자·검토자**의 provider/model/effort 설정이 필요하다. 역할의 기본 모델은 없다.
 - GitHub·`gh`는 선택적인 Goal issue 사본 연동이지 병합 조건이 아니다. **등록된 로컬 Goal 카드가 정본**이다.
-- 착륙은 `project.branch`의 upstream에 non-force push하는 한 경로다. 원격 설정이 없으면 프로젝트 추가·엔진 참가가 `<프로젝트>/.theora/origin.git`의 로컬 bare origin과 `theora-local` 원격을 준비한다. 불완전한 사용자 upstream은 자동으로 덮어쓰지 않는다 ([DESIGN §9](docs/core/design/09-git.md)).
+- 착륙은 `project.branch`의 upstream에 non-force push하는 한 경로다. 원격 설정이 없으면 프로젝트 추가·엔진 참가가 `<프로젝트>/.theora/origin.git`의 로컬 bare origin과 `theora-local` 원격을 준비한다. 불완전한 사용자 upstream은 자동으로 덮어쓰지 않는다 ([DESIGN §9](docs/core/DESIGN.md)).
 - gate 정의는 선택이다. 파일이 없으면 **검사 없음**으로 독립 검토하며, 검사 통과라고 하지 않는다. 정의가 있는데 검사에 실패하면 병합하지 않는다.
 
 Windows에서 네이티브로 실행한다. Linux/macOS에서는 아래 바이너리 이름의 `.exe`를 생략한다. 자체 앱 창은 Windows 전용이다.
@@ -42,7 +42,7 @@ go build -o .theora/bin/theora.exe ./cmd/theora
 - `.gitignore`의 `.theora/`와 필요할 때 생성된 `theora.gate.json` 초안. 기존 파일은 유지하고 없는 것만 만든다. Go·Rust·Node(test script)·Python 표지가 있으면 gate 초안을 생성·commit하며 표지가 없으면 검사 없음이다.
 - 초기 commit은 `.gitignore`·`theora.gate.json`만 대상으로 하며 다른 사용자 staged 파일·작업 변경을 섞지 않는다. `.theora/`의 설정·DB·자격은 commit하지 않는다. 생성된 gate는 읽어 확인하고 필요한 수정은 통합 브랜치에 commit하여 upstream에도 반영한다. 엔진은 작업 파일이 아닌 커밋된 정의를 쓴다.
 
-프로젝트 추가가 필요한 commit을 만들면 원격에도 게시하므로 네트워크·권한이 필요할 수 있다. 원격 head와 다르다는 안내가 나오면 사용자 변경을 보존하며 먼저 맞춘다. 불완전 upstream 경고는 추가 성공과 별개로 엔진 참가를 막는다. clone·경로 변경·목록 관리와 실패 경계의 상세는 [DESIGN §10.2](docs/core/design/10-cli.md#102-프로젝트-목록과-추가)를 본다. `project remove`는 목록에서만 빼고 디렉터리와 이력은 지우지 않는다.
+프로젝트 추가가 필요한 commit을 만들면 원격에도 게시하므로 네트워크·권한이 필요할 수 있다. 원격 head와 다르다는 안내가 나오면 사용자 변경을 보존하며 먼저 맞춘다. 불완전 upstream 경고는 추가 성공과 별개로 엔진 참가를 막는다. clone·경로 변경·목록 관리와 실패 경계의 상세는 [DESIGN §10.2](docs/core/DESIGN.md)를 본다. `project remove`는 목록에서만 빼고 디렉터리와 이력은 지우지 않는다.
 
 ### 2. 계정 연결과 엔진 켜기
 
@@ -53,9 +53,9 @@ go build -o .theora/bin/theora.exe ./cmd/theora
 .theora/bin/theora.exe run --project "<프로젝트 절대 경로>"
 ```
 
-로그인 안내의 URL을 사람이 브라우저로 열어 승인한다 (xAI는 출력된 코드도 입력). 자격은 프로젝트가 아닌 홈 `~/.theora/config/`의 `<provider>-auth.json`(첫 계정), `<provider>-auth-<n>.json`(두 번째부터, n≥2)에 0600으로 저장한다. 외부 모델 CLI의 자격을 읽지 않는다. 계정 종류별 절차는 [DESIGN §8](docs/core/design/08-providers.md)을 따른다. 로그아웃은 `theora logout --provider <provider> [--account <key>]`다.
+로그인 안내의 URL을 사람이 브라우저로 열어 승인한다 (xAI는 출력된 코드도 입력). 자격은 프로젝트가 아닌 홈 `~/.theora/config/`의 `<provider>-auth.json`(첫 계정), `<provider>-auth-<n>.json`(두 번째부터, n≥2)에 0600으로 저장한다. 외부 모델 CLI의 자격을 읽지 않는다. 계정 종류별 절차는 [DESIGN §8](docs/core/DESIGN.md)을 따른다. 로그아웃은 `theora logout --provider <provider> [--account <key>]`다.
 
-`run`은 홈에서 등록 프로젝트 전체를 맡는 foreground 부모와 엔진 자식을 띄우고 콘솔 `http://127.0.0.1:7470/`을 재사용하거나 시작한다. 예의 `--project`는 콘솔 시작 프로젝트를 지정하며 엔진이 맡는 범위를 한 프로젝트로 좁히지 않는다. **`--start` 없는 냉기동은 실행 선택·자동시작을 비우고 대기한다.** 엔진이 켜졌다는 것과 Task가 선택됐다는 것은 다르다. Ctrl+C는 부모·자식을 종료하며 Task 범위의 stop과 다르다. `run --start`는 초기화 뒤 처음 들인 프로젝트 전체를 시작하므로 처음에는 위처럼 대기로 켜고 필요한 범위를 고르는 편이 명확하다 ([DESIGN §15.1](docs/core/design/15-engine.md#151-부모자식과-냉기동)).
+`run`은 홈에서 등록 프로젝트 전체를 맡는 foreground 부모와 엔진 자식을 띄우고 콘솔 `http://127.0.0.1:7470/`을 재사용하거나 시작한다. 예의 `--project`는 콘솔 시작 프로젝트를 지정하며 엔진이 맡는 범위를 한 프로젝트로 좁히지 않는다. **`--start` 없는 냉기동은 실행 선택·자동시작을 비우고 대기한다.** 엔진이 켜졌다는 것과 Task가 선택됐다는 것은 다르다. Ctrl+C는 부모·자식을 종료하며 Task 범위의 stop과 다르다. `run --start`는 초기화 뒤 처음 들인 프로젝트 전체를 시작하므로 처음에는 위처럼 대기로 켜고 필요한 범위를 고르는 편이 명확하다 ([DESIGN §15.1](docs/core/DESIGN.md)).
 
 콘솔 **설정 → 계정**, **설정 → Role·모델**에서 연결 계정과 구현자(`implementer`)·검토자(`reviewer`)의 provider/model/effort를 각각 설정·저장한다. 서로 상속하거나 codex로 자동 설정되지 않는다. 연결되지 않은 provider만 남거나 필수 역할이 미설정이면 엔진은 켜지지만 Task는 대기하며 `setup_needed`/받은편지함의 처음 설정에서 안내한다. 선택 역할 정리자·회고자·착륙 확인·사서는 키 생략 시 꺼짐이다. 일반 대화의 모델 선택과 Task 역할 설정은 별개다.
 
@@ -63,7 +63,7 @@ go build -o .theora/bin/theora.exe ./cmd/theora
 
 **기본 경로 — 콘솔 대화.** 프로젝트를 고르고 대화에서 결과·대상·확인 방법·제외 범위를 정한 뒤 초안 작성을 요청한다. 설계자가 저장한 초안의 독립 설계 검토와 사람의 등록 요청은 별개다. 검토 PASS 뒤 등록을 요청하거나 준비된 초안을 등록한다. 사람이 `.theora/drafts/`나 `docs/design/`에 직접 설계를 쓸 필요는 없다. 등록 전 [운영 브리프 §2](docs/core/OPERATOR-BRIEF.md#2-goal-작성-체크리스트-등록-전)를 확인한다.
 
-대화 등록은 **새 Task와 필요한 미완료 선행을 자동으로 시작 선택**한다 (자동시작 ON/OFF와 무관). 같은 id 갱신에서 새 Task가 없으면 기존 Task를 새로 시작하지 않는다. 등록 안내·Goal 보드·상태를 확인한다. 설계 검토 PASS만 요청한 경우에는 등록하거나 실행하지 않는다 ([DESIGN §20.5–§20.6](docs/core/design/20-design-chat.md#205-초안결정-카드새-대화)).
+대화 등록은 **새 Task와 필요한 미완료 선행을 자동으로 시작 선택**한다 (자동시작 ON/OFF와 무관). 같은 id 갱신에서 새 Task가 없으면 기존 Task를 새로 시작하지 않는다. 등록 안내·Goal 보드·상태를 확인한다. 설계 검토 PASS만 요청한 경우에는 등록하거나 실행하지 않는다 ([DESIGN §20.5–§20.6](docs/core/DESIGN.md)).
 
 **선택 경로 — CLI JSON.** 아래를 Theora checkout의 `.theora/goal.json`에 저장한다. 대상 프로젝트 README에 한 줄을 추가하는 Task 하나의 예다. CLI 등록 자체가 대화의 독립 설계 검토를 수행하지는 않지만 구현 뒤 gate·독립 검토는 동일하다.
 
@@ -85,7 +85,7 @@ go build -o .theora/bin/theora.exe ./cmd/theora
 .theora/bin/theora.exe status first-doc --project "<프로젝트 절대 경로>"
 ```
 
-CLI 등록은 현재 자동시작이 ON일 때 새 Task만 선택한다. 위의 대기 냉기동에서는 OFF이므로 등록 뒤 **명시적 start**가 필요하다. start는 필요한 미완료 선행도 포함하며, 등록만으로 기존 선택 범위가 넓어지는 것은 아니다. Task가 둘 이상이면 엔진이 마지막 `goal-review`를 붙인다. JSON 형식·필수 필드·deps·`related_goals`의 정본은 [DESIGN §10.3](docs/core/design/10-cli.md#103-goal-입력과-등록)이다. 관련 Goal 목록은 함께 읽을 문맥이지 실행 선행이 아니다.
+CLI 등록은 현재 자동시작이 ON일 때 새 Task만 선택한다. 위의 대기 냉기동에서는 OFF이므로 등록 뒤 **명시적 start**가 필요하다. start는 필요한 미완료 선행도 포함하며, 등록만으로 기존 선택 범위가 넓어지는 것은 아니다. Task가 둘 이상이면 엔진이 마지막 `goal-review`를 붙인다. JSON 형식·필수 필드·deps·`related_goals`의 정본은 [DESIGN §10.3](docs/core/DESIGN.md)이다. 관련 Goal 목록은 함께 읽을 문맥이지 실행 선행이 아니다.
 
 ## 멈춤·질문·재시작
 
@@ -105,9 +105,9 @@ CLI 등록은 현재 자동시작이 ON일 때 새 Task만 선택한다. 위의 
 | 닫힘 취소 | 닫힌 Task만 `theora task reopen <goal>/<task>` 후 필요한 `theora start <goal>/<task>`. 의존에 따라 ready/pending·attempt 0으로 열지만 미선택이며 자동 실행되지 않는다. 일반 blocked의 재시작과 다르다. |
 | 등록본 수정 | `theora goal show <goal>`의 현재 카드에서 시작하여 대화의 초안·검토·등록/갱신을 거친다. CLI는 `theora goal update <patch.json>`으로 바꿀 부분만 보낸다. Goal review 시작 뒤 design 변경은 거부되므로 필요하면 닫고 새 Goal로 설계한다. |
 
-실행 제어 상세는 [DESIGN §4.10](docs/core/design/04-execution.md#410-실행-제어-계약), 입력·갱신은 [§10.4](docs/core/design/10-cli.md#104-등록본-수정과-사람의-결정)를 본다. 일반 소모 실패는 엔진의 실패 판단으로 새 attempt를 잇는다. 사람에게 매 오류마다 retry·명령 승인을 요구하지 않는다.
+실행 제어 상세는 [DESIGN §4.4](docs/core/DESIGN.md), 입력·갱신은 [§10](docs/core/DESIGN.md)를 본다. 일반 소모 실패는 엔진의 실패 판단으로 새 attempt를 잇는다. 사람에게 매 오류마다 retry·명령 승인을 요구하지 않는다.
 
-`status`에 부모 코드 변경·재시작 필요가 표시되면 `run` 부모를 재시작하고 실행 선택을 다시 확인한다. 자동 자식 교체와 부모 재시작은 다르다. roles·limits·tools.run_idle_timeout·retro는 다음 run부터 적용되고 열린 run은 시작 snapshot을 유지한다 ([DESIGN §11.6](docs/core/design/11-config.md#116-저장과-적용-시점)).
+`status`에 부모 코드 변경·재시작 필요가 표시되면 `run` 부모를 재시작하고 실행 선택을 다시 확인한다. 자동 자식 교체와 부모 재시작은 다르다. roles·limits·tools.run_idle_timeout·retro는 다음 run부터 적용되고 열린 run은 시작 snapshot을 유지한다 ([DESIGN §11](docs/core/DESIGN.md)).
 
 ## 완료 확인
 
@@ -115,7 +115,7 @@ CLI 등록은 현재 자동시작이 ON일 때 새 Task만 선택한다. 위의 
 - 실제 게시 결과는 Task 상세·`MERGED_COMMIT`·성공 merge run 범위와 통합 브랜치 upstream을 대조한다. 사용자 checkout의 ff-only 전진은 별도의 최선 노력이며 자동으로 전진하지 못했다고 게시 실패인 것은 아니다. GitHub issue는 선택적인 사본이므로 그 생성·닫힘만으로 완료를 판단하지 않는다.
 - `theora log <goal>/<task> [--attempt n] [--run id]`, `theora usage <goal>`와 실제 사용자 결과를 확인한다. 등록·설계 검토 PASS·닫힘·검사 없음은 완료나 검사 통과가 아니다. 후보 gate·독립 검토도 착륙 뒤 실제 사용 관찰을 대신하지 않는다.
 
-운영 관찰의 담당·환경·근거와 **확인·실패·미확인** 구별은 [운영 브리프 §4](docs/core/OPERATOR-BRIEF.md#4-사용-확인)를 따른다. UI가 바뀐 Goal의 착륙 뒤 검수는 [리뷰 절차 §8](docs/core/REVIEW-PROTOCOL.md#8-콘솔-화면-검수-착륙-뒤-운영자)을 본다.
+운영 관찰의 담당·환경·근거와 **확인·실패·미확인** 구별은 [운영 브리프 §4](docs/core/OPERATOR-BRIEF.md#4-사용-확인)를 따른다. UI가 바뀐 Goal의 착륙 뒤 화면 검수도 같은 절에 있다.
 
 ## 시작이 거부될 때
 
@@ -133,7 +133,7 @@ CLI 등록은 현재 자동시작이 ON일 때 새 Task만 선택한다. 위의 
 
 **신뢰하는 저장소에서 자기 계정으로 쓰는 도구다.** 모델의 파일 도구는 worktree 밖·경계 밖 링크·Git 메타데이터·Theora 실행 상태 접근을 제한한다. 그러나 Task 명령과 저장소의 빌드·테스트 스크립트는 사용자 계정의 OS 권한으로 돈다. 직접 위험 Git·`gh`·`theora` 명령의 고정 거부는 사고 예방이지 **OS sandbox나 계정 분리**가 아니다. 이름 변경·별칭·스크립트 내부 호출·SSH·로컬 bare 원격 쓰기까지 차단한다고 보장하지 않는다. Task 구현 명령에는 사람의 개별 명령 승인을 요구하지 않으며 **비서 대화의 PC 행동 판정·승인은 별도**다.
 
-provider API에는 작업 자료가 전송되며 Git upstream에는 fetch·push, 선택적인 GitHub 연동에는 `gh`·release 조회가 있다. 판정기가 활성화되면 설정된 TypeSafe/Jev·로컬 서버·채팅 provider에도 판정 자료를 보낸다. MCP를 설정하면 사용자 지정 command/HTTPS 연결도 추가된다. 허용 host·전송 자료·보호의 상세는 [DESIGN §13](docs/core/design/13-security.md)을 확인한다. 자격은 홈의 자체 파일과 메모리에서 취급하고 로그·DB·콘솔 응답에 원문을 노출하지 않는다. 비밀을 Goal·대화·증거에 넣지 않으며 브라우저 로그인·계정/권한·비용 변경은 사람이 맡는다.
+provider API에는 작업 자료가 전송되며 Git upstream에는 fetch·push, 선택적인 GitHub 연동에는 `gh`·release 조회가 있다. 판정기가 활성화되면 설정된 TypeSafe/Jev·로컬 서버·채팅 provider에도 판정 자료를 보낸다. MCP를 설정하면 사용자 지정 command/HTTPS 연결도 추가된다. 허용 host·전송 자료·보호의 상세는 [DESIGN §13](docs/core/DESIGN.md)을 확인한다. 자격은 홈의 자체 파일과 메모리에서 취급하고 로그·DB·콘솔 응답에 원문을 노출하지 않는다. 비밀을 Goal·대화·증거에 넣지 않으며 브라우저 로그인·계정/권한·비용 변경은 사람이 맡는다.
 
 ## 설정과 문서
 
@@ -144,13 +144,13 @@ provider API에는 작업 자료가 전송되며 Git upstream에는 fetch·push,
 | `~/.theora/config/` | provider 자격·계정·MCP·판정기·push 구독 등 수명이 다른 별도 파일. |
 | `<프로젝트>/.theora/data/core.sqlite3` | 프로젝트 Goal·Task·실행 기록. 계정 상태·사용량 관측은 홈 `~/.theora/data/`에 분리한다. |
 
-프로젝트별 계약은 복사하지 않는다. `.theora/AGENTS.md`는 하네스, `.theora/roles/<role>/agent.md`와 `skills/`는 그 역할 디렉터리를 대신한다. 없으면 Theora 기본 계약을 쓰며 대상 저장소 루트의 AGENTS.md는 지시로 읽지 않는다. 잘못된 프로젝트 계약은 기본으로 물러나지 않고 오류다. 기본 출처·길이·검증은 [DESIGN §7.7](docs/core/design/07-agent.md#77-프롬프트와-packet), 설정은 [§11](docs/core/design/11-config.md)을 본다.
+프로젝트별 계약은 복사하지 않는다. `.theora/AGENTS.md`는 하네스, `.theora/roles/<role>/agent.md`와 `skills/`는 그 역할 디렉터리를 대신한다. 없으면 Theora 기본 계약을 쓰며 대상 저장소 루트의 AGENTS.md는 지시로 읽지 않는다. 잘못된 프로젝트 계약은 기본으로 물러나지 않고 오류다. 기본 출처·길이·검증은 [DESIGN §7.7](docs/core/DESIGN.md), 설정은 [§11](docs/core/DESIGN.md)을 본다.
 
-알림은 콘솔 받은편지함에서 확인한다. 기기별 PWA push는 **설정 → 알림**에서 각 기기마다 켜고 테스트하며 서비스 수용과 실제 기기 수신을 구별한다 ([DESIGN §19](docs/core/design/19-notify.md#1910-기기별-구독과-journal)).
+알림은 콘솔 받은편지함에서 확인한다. 기기별 PWA push는 **설정 → 알림**에서 각 기기마다 켜고 테스트하며 서비스 수용과 실제 기기 수신을 구별한다 ([DESIGN §19](docs/core/DESIGN.md)).
 
-`theora gate [--all] --project "<프로젝트 절대 경로>"`는 현재 tree의 gate를 설정 파일 없이도 실행하고 명령별 argv·exit code·stdout·stderr를 출력한다. 첫 실패에서 멈추며 모두 통과하면 exit 0, 명령 실패는 1, 파일 없음은 `검사 없음`과 exit 0, 잘못된 형식은 2다. affected가 있으면 기본은 영향 패키지, `--all`은 전체다. **파일 없음의 exit 0은 검사 통과 증거가 아니다.** 정의 예는 [theora.gate.json](theora.gate.json), 후보/base와 병합/head의 정의 선택은 [DESIGN §6](docs/core/design/06-gate.md)을 따른다. 이 저장소의 전체 검사는 gate가 한다.
+`theora gate [--all] --project "<프로젝트 절대 경로>"`는 현재 tree의 gate를 설정 파일 없이도 실행하고 명령별 argv·exit code·stdout·stderr를 출력한다. 첫 실패에서 멈추며 모두 통과하면 exit 0, 명령 실패는 1, 파일 없음은 `검사 없음`과 exit 0, 잘못된 형식은 2다. affected가 있으면 기본은 영향 패키지, `--all`은 전체다. **파일 없음의 exit 0은 검사 통과 증거가 아니다.** 정의 예는 [theora.gate.json](theora.gate.json), 후보/base와 병합/head의 정의 선택은 [DESIGN §6](docs/core/DESIGN.md)을 따른다. 이 저장소의 전체 검사는 gate가 한다.
 
-[설계](docs/core/DESIGN.md) · [운영 브리프](docs/core/OPERATOR-BRIEF.md) · [리뷰 절차](docs/core/REVIEW-PROTOCOL.md) · [구조 정책](docs/code-structure-policy.md)
+[설계](docs/core/DESIGN.md) · [운영 브리프](docs/core/OPERATOR-BRIEF.md) · [구조 정책](docs/code-structure-policy.md)
 
 ## 참고 계보
 

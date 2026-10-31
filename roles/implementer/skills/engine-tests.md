@@ -3,7 +3,7 @@ description: Use when writing or fixing tests in core/engine.
 ---
 # Write engine tests at the Git boundary
 
-Read DESIGN §3.3 (`docs/core/design/03-budgets.md`) and §14.1 (`docs/core/design/14-checks.md`), and the current fixture and fake implementation before changing a test.
+Read DESIGN §3 and §14, and the current fixture and fake implementation before changing a test.
 
 ## Choose the fixture from the assertion
 
@@ -16,11 +16,11 @@ Read DESIGN §3.3 (`docs/core/design/03-budgets.md`) and §14.1 (`docs/core/desi
 
 `core/engine/fake_git_test.go` shares one locked state across bound branch handles. Calls are recorded before checking cancellation. Branch-specific `Head` follows the bound branch, but `Capture`, `WorktreeHead`, and `Dirty` select by worktree path; a main handle capturing a task path must not move main. Use existing accessors instead of editing state maps without their lock.
 
-가짜에 결과 종류를 더하기 전에 현재 엔진 소비 계약에서 필요한 동작인지 확인한다. 새 엔진 동작은 그 소비 계약의 표에 다른 결과·실패 경계만 더해 실제 소비 경로의 오류 종류·관찰 상태·영속 결과를 검사한다. 가짜 자체를 위한 별도 대조 계약을 만들지 않는다. 실제 Git 의미는 `core/gitops`의 기존 스모크와 TESTS.md를 대조하고 빠진 고유 항목만 해당 소유 계약에 더한다. 이미 있는 검증이나 엔진 전체 시나리오를 복제하지 않는다.
+가짜에 결과 종류를 더하기 전에 현재 엔진 소비 계약에서 필요한 동작인지 확인한다. 새 엔진 동작은 그 소비 계약의 표에 다른 결과·실패 경계만 더해 실제 소비 경로의 오류 종류·관찰 상태·영속 결과를 검사한다. 가짜 자체를 위한 별도 대조 계약을 만들지 않는다. 실제 Git 의미는 `core/gitops`의 기존 스모크를 확인하고 빠진 고유 항목만 거기에 더한다. 이미 있는 검증이나 엔진 전체 시나리오를 복제하지 않는다.
 
 ## Script the operation that matters
 
-`core/engine/fixture_test.go` defines `testProvider` and `script`. Install a script with `f.provider.set("t1/implementer", ...)` (or the required task ID/model). Dispatch uses the packet's `ID:` and `req.Model`; the callback receives the context, actual `codex.Request`, and a zero-based call count. Inspect that consumed packet or tool output rather than reconstructing an expected request elsewhere. Distinguish first execution, fix rounds, and retries in the script.
+`core/engine/fixture_test.go` defines `testProvider` and `script`. Install a script with `f.provider.set("t1/implementer", ...)` (or the required task ID/model). Dispatch uses the packet's `ID:` and `req.Model`; the callback receives the context, actual `codex.Request`, and a zero-based call count. Inspect that consumed packet or tool output rather than reconstructing an expected request elsewhere. Distinguish first execution and fix rounds in the script.
 
 The defaults implement by writing and submitting a file and pass reviewer packets. Override the relevant script to force the failure or interruption the test claims to cover. Existing response builders include `response`, `toolCall`, `writeSubmit`, `passReview`, and `rejectReview`. Assert downstream task/run/store outcomes and call records, not merely the provider's response. Cancellation scripts must honor their context; cleanup cancels and joins jobs before closing the store.
 
@@ -35,4 +35,4 @@ Use `t.Parallel()` for independent tests and independent table subtests, each wi
 
 ## Verify only the work you changed
 
-변경한 소비 계약만 `go test ./core/engine -run '<anchored-test-pattern>' -count=1`로 집중 검사한다. 패턴의 실제 테스트 이름은 소스와 TESTS.md에서 확인한다. `core/gitops` 소유 계약도 바꿨다면 그 변경 테스트만 별도로 집중 검사하며, 가짜 변경을 이유로 실제 Git 스모크를 반복 실행하지 않는다. 전체 기계 검사는 엔진 gate에 맡긴다.
+변경한 소비 계약만 `go test ./core/engine -run '<anchored-test-pattern>' -count=1`로 집중 검사한다. 패턴의 실제 테스트 이름은 소스에서 확인한다. `core/gitops` 소유 계약도 바꿨다면 그 변경 테스트만 별도로 집중 검사하며, 가짜 변경을 이유로 실제 Git 스모크를 반복 실행하지 않는다. 전체 기계 검사는 엔진 gate에 맡긴다.
