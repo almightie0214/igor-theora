@@ -434,8 +434,9 @@ func newJudgeScreenFor(t *testing.T, second, wantReady bool, prepare func(*judge
 	registry := consoleProjectSources(f.project)
 	source, err := registry.resolve("")
 	designOK(t, err)
-	p.source = signals.screenSource(registry, source)
-	t.Cleanup(func() { signals.screenRemove(p.source, nil) })
+	p.source, err = signals.screenSource(contractContext(t), registry, source)
+	designOK(t, err)
+	t.Cleanup(func() { signals.screenRemove([]*screenSource{p.source}, nil) })
 	p.watchReads()
 	p.events = openScreen(t, signals, f.project, "")
 	return f, p
@@ -466,16 +467,18 @@ func newJudgeScreenPeer(t *testing.T, f *judgeAvailabilityFixture, first *judgeS
 		t.Fatal("missing second project", project)
 	}
 	p := &judgeScreenProbe{control: first.control, handler: first.handler, marks: first.marks, readMarks: first.peerMarks, readMark: "judge-peer-mark", reads: make(chan []string, 32), changes: make(chan []string, 32), root: first.root}
-	p.source = signals.screenSource(registry, source)
-	t.Cleanup(func() { signals.screenRemove(p.source, nil) })
+	var err error
+	p.source, err = signals.screenSource(contractContext(t), registry, source)
+	designOK(t, err)
+	t.Cleanup(func() { signals.screenRemove([]*screenSource{p.source}, nil) })
 	p.watchReads()
 	p.events = openScreen(t, signals, f.project, "?project="+url.QueryEscape(source.ID))
 	return p
 }
 
 func (p *judgeScreenProbe) watchReads() {
-	p.source.read.Lock()
-	defer p.source.read.Unlock()
+	p.source.read <- struct{}{}
+	defer func() { <-p.source.read }()
 	load := p.source.load
 	p.source.load = func(ctx context.Context, last screenView, tables []string) (screenView, error) {
 		view, err := load(ctx, last, tables)
@@ -556,12 +559,12 @@ func (p *judgeScreenProbe) directChange(t *testing.T, before int32) {
 }
 
 func (p *judgeScreenProbe) noDirectChange(t *testing.T, before int32) {
-	p.source.read.Lock()
+	p.source.read <- struct{}{}
 	p.source.mu.Lock()
 	pending := len(p.source.pending)
 	busy := p.source.busy
 	p.source.mu.Unlock()
-	p.source.read.Unlock()
+	<-p.source.read
 	if pending != 0 || busy || p.count.Load() != before {
 		t.Fatal("unchanged or failed configuration emitted a screen change", pending, busy, before, p.count.Load())
 	}

@@ -226,12 +226,20 @@ func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, p
 		}
 	}
 	feed := newScreenFeed()
+	refs := []*screenSource{}
+	defer func() { s.screenRemove(refs, feed) }()
 	bases := []consoleRow{}
 	for _, source := range sources {
-		src := s.screenSource(registry, source)
-		defer s.screenRemove(src, feed)
-		base, err := src.base(feed)
+		src, err := s.screenSource(r.Context(), registry, source)
 		if err != nil {
+			return
+		}
+		refs = append(refs, src)
+		base, err := src.base(r.Context(), feed)
+		if err != nil {
+			if r.Context().Err() != nil || s.ctx.Err() != nil {
+				return
+			}
 			// A closed SSE response lets EventSource retry; an HTTP error here would stop automatic reconnect.
 			w.Header().Set("Content-Type", "text/event-stream")
 			consoleStreamWrite(w, ": base read failed\n\n")

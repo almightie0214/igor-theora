@@ -246,20 +246,20 @@ func checkJudgeSaveAfterReadFailure(t *testing.T, f *judgeAvailabilityFixture, f
 	bad := newConsoleControl(contractContext(t), f.project, "", first.control.signals)
 	bad.wakeEngine = func(string, string) { writeTestFile(t, path, "{broken") }
 	handler := uiHandlerControl(f.store, f.project, "127.0.0.1:1234", "", first.control.signals, bad)
-	first.source.read.Lock()
-	second.source.read.Lock()
+	first.source.read <- struct{}{}
+	second.source.read <- struct{}{}
 	locked := true
 	defer func() {
 		if locked {
-			first.source.read.Unlock()
-			second.source.read.Unlock()
+			<-first.source.read
+			<-second.source.read
 		}
 	}()
 	firstCount, secondCount := first.count.Load(), second.count.Load()
 	out := consolePost(handler, "/judge/settings", body)
 	designOK(t, os.WriteFile(path, original, 0600))
-	first.source.read.Unlock()
-	second.source.read.Unlock()
+	<-first.source.read
+	<-second.source.read
 	locked = false
 	if out.Code != 500 || !strings.Contains(out.Body.String(), "judge availability endpoint") {
 		t.Fatal("availability observation did not fail the response", out.Code, out.Body)
