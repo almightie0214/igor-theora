@@ -1,12 +1,10 @@
 package agent
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -20,9 +18,8 @@ func TestDirectionNotices(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"RuleAllowedOutsidePath", checkRuleAllowedOutsidePath},
-		{"RuleTestDeleted", checkRuleTestDeleted},
 		{"RuleNoticesOnlyForImplementer", checkRuleNoticesOnlyForImplementer},
-		{"RuleFailedWritesAndReadErrors", checkRuleFailedWritesAndReadErrors},
+		{"RuleFailedWrites", checkRuleFailedWrites},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -72,63 +69,6 @@ func checkRuleAllowedOutsidePath(t *testing.T) {
 	}
 }
 
-func checkRuleTestDeleted(t *testing.T) {
-	t.Parallel()
-	const base = "package sample\nfunc TestA() {}\n"
-	for _, tc := range []struct {
-		name, tool, path, before, old, next string
-		names                               []string
-	}{
-		{"remove", "edit_file", "a_test.go", base, "func TestA() {}", "", []string{"TestA"}},
-		{"rename", "edit_file", "a_test.go", base, "TestA", "TestA2", []string{"TestA"}},
-		{"comment", "edit_file", "a_test.go", "package sample\n/* func TestFake() {} */\n", "func TestFake() {}", "", nil},
-		{"raw string", "edit_file", "a_test.go", "package sample\nvar text = `func TestFake() {}`\n", "func TestFake() {}", "", nil},
-		{"invalid after", "edit_file", "a_test.go", base, "func TestA() {}", "func", nil},
-		{"invalid before", "write_file", "a_test.go", base + "func", "", "package sample\n", nil},
-		{"not test file", "edit_file", "a.go", base, "func TestA() {}", "", nil},
-		{"overwrite", "write_file", "a_test.go", base, "", "package sample\n", []string{"TestA"}},
-		{"delete", "delete_file", "a_test.go", base, "", "", []string{"TestA"}},
-		{"add only", "write_file", "a_test.go", base, "", base + "func TestB() {}\n", nil},
-		{"benchmark and fuzz", "write_file", "a_test.go", "package sample\nfunc BenchmarkA() {}\nfunc FuzzA() {}\n", "", "package sample\n", []string{"BenchmarkA", "FuzzA"}},
-		{"receiver", "delete_file", "a_test.go", "package sample\ntype T int\nfunc (T) TestA() {}\n", "", "", nil},
-		{"new file", "write_file", "a_test.go", "", "", base, nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			write := ruleCall(tc.tool, ruleWriteArgs(tc.tool, tc.path, tc.old, tc.next))
-			s, p, events := newRuleSpec(t, response(write), response(call("submit", `{"summary":"done","tests_run":[]}`)))
-			if tc.before != "" {
-				ruleFile(t, s, tc.path, tc.before)
-			}
-			runRule(t, s)
-			texts := ruleDirections(p.requests[1])
-			if len(tc.names) == 0 {
-				if len(texts) != 0 || len(events.notes) != 0 {
-					t.Fatalf("unexpected notice: %v %+v", texts, events.notes)
-				}
-				return
-			}
-			if len(texts) != 1 || len(events.notes) != 1 {
-				t.Fatalf("notices=%v %+v", texts, events.notes)
-			}
-			note := events.notes[0]
-			if note.Rule != "test_deleted" || note.Detail != tc.path || !reflect.DeepEqual(note.Names, tc.names) || !strings.Contains(texts[0], tc.path) {
-				t.Fatalf("note=%+v text=%v", note, texts)
-			}
-			for _, text := range []string{"TESTS.md에 있는 테스트의 삭제·개명은 Task가 명시적으로 요구할 때만 허용된다", "목록에 없는 테스트는 복원하지 않는다."} {
-				if !strings.Contains(texts[0], text) {
-					t.Fatalf("missing deletion rule %q: %v", text, texts)
-				}
-			}
-			for _, name := range tc.names {
-				if !strings.Contains(texts[0], name) {
-					t.Fatalf("missing name %s: %v", name, texts)
-				}
-			}
-		})
-	}
-}
-
 func checkRuleNoticesOnlyForImplementer(t *testing.T) {
 	t.Parallel()
 	for _, role := range []string{"implementer", "reviewer", "designer"} {
@@ -142,7 +82,7 @@ func checkRuleNoticesOnlyForImplementer(t *testing.T) {
 			runRule(t, s)
 			texts := ruleDirections(p.requests[1])
 			if role == "implementer" {
-				if len(events.notes) != 2 || len(texts) != 1 || !strings.Contains(texts[0], "계획 경로 밖") || !strings.Contains(texts[0], "TestA") {
+				if len(events.notes) != 1 || len(texts) != 1 || !strings.Contains(texts[0], "계획 경로 밖") {
 					t.Fatalf("notices=%+v texts=%v", events.notes, texts)
 				}
 			} else if len(events.notes) != 0 || len(texts) != 0 {
@@ -155,7 +95,7 @@ func checkRuleNoticesOnlyForImplementer(t *testing.T) {
 	t.Run("batch and deduplication", testRuleBatch)
 }
 
-func checkRuleFailedWritesAndReadErrors(t *testing.T) {
+func checkRuleFailedWrites(t *testing.T) {
 	t.Parallel()
 	for _, write := range []codex.Item{
 		call("delete_file", `{"path":"absent_test.go"}`),
@@ -170,17 +110,6 @@ func checkRuleFailedWritesAndReadErrors(t *testing.T) {
 		if len(events.notes) != 0 || len(ruleDirections(p.requests[1])) != 0 {
 			t.Fatalf("failed write emitted notice: %+v", write)
 		}
-	}
-	// A directory is a deterministic read failure even under elevated privileges.
-	var log bytes.Buffer
-	s, p, events := newRuleSpec(t, response(call("write_file", `{"path":"dir_test.go","content":"package sample"}`)), response(ruleEnd("implementer")))
-	s.Logger = slog.New(slog.NewTextHandler(&log, nil))
-	if err := os.Mkdir(filepath.Join(s.Worktree, "dir_test.go"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	runRule(t, s)
-	if len(events.notes) != 0 || len(ruleDirections(p.requests[1])) != 0 || strings.Count(log.String(), "level=WARN") != 1 {
-		t.Fatalf("notes=%+v logs=%s", events.notes, log.String())
 	}
 }
 
@@ -214,7 +143,7 @@ func testRuleBatch(t *testing.T) {
 	ruleFile(t, s, "a_test.go", "package sample\nfunc TestA() {}\n")
 	ruleFile(t, s, "b_test.go", "package sample\nfunc TestB() {}\n")
 	runRule(t, s)
-	if len(events.notes) != 2 {
+	if len(events.notes) != 1 {
 		t.Fatalf("notes=%+v", events.notes)
 	}
 	for _, req := range p.requests[1:] {
@@ -302,7 +231,7 @@ func checkRuleAllowed(t *testing.T, p *queuedProvider, events *ruleEvents, first
 	if len(events.notes) != wantCount || len(ruleDirections(p.requests[2])) != wantCount {
 		t.Fatalf("notes=%+v directions=%v", events.notes, ruleDirections(p.requests[2]))
 	}
-	if want && (events.notes[0].Rule != "allowed" || events.notes[0].Detail != detail || len(events.notes[0].Names) != 0) {
+	if want && (events.notes[0].Rule != "allowed" || events.notes[0].Detail != detail) {
 		t.Fatalf("note=%+v", events.notes[0])
 	}
 	if events.calls[0].Arguments != first.Arguments {

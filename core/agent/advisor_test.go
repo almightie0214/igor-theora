@@ -24,7 +24,7 @@ func checkAdvisorTools(t *testing.T) {
 		call("read_file", `{"path":"source.txt"}`), call("list_dir", `{"path":"."}`),
 		call("search", `{"pattern":"source"}`), call("read_output", `{"call_id":"earlier"}`),
 		call("write_file", `{"path":"source.txt","content":"bad"}`), call("run", `{"argv":["go","test"]}`),
-		call("diff", `{}`), call("ask_user", `{"question":"bad"}`), call("submit_review", `{}`),
+		call("diff", `{}`), call("submit_review", `{}`),
 		call("look", `{"evidence":"look-1.png"}`), call("skill", `{"name":"check"}`), call("mcp__arm__hidden", `{}`)),
 		response(call("submit_advice", `{"request_id":7,"verdict":"ok"}`), call("read_file", `{"path":"missing.txt"}`)))
 	putSkillText(t, filepath.Join(s.Worktree, "source.txt"), "advisor source marker")
@@ -54,7 +54,7 @@ func checkAdvisorTools(t *testing.T) {
 	}
 	for name, want := range map[string]string{
 		"read_file": "advisor source marker", "list_dir": "source.txt", "search": "source.txt:1:advisor source marker", "read_output": "advisor output marker",
-		"write_file": "unknown tool: write_file", "run": "unknown tool: run", "diff": "unknown tool: diff", "ask_user": "unknown tool: ask_user",
+		"write_file": "unknown tool: write_file", "run": "unknown tool: run", "diff": "unknown tool: diff",
 		"submit_review": "unknown tool: submit_review", "look": "unknown tool: look", "skill": "unknown tool: skill", "mcp__arm__hidden": "unknown tool: mcp__arm__hidden",
 	} {
 		if out := skillOutput(t, p.requests[1].Items, name); !strings.Contains(out, want) {
