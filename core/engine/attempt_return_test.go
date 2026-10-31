@@ -31,6 +31,7 @@ func TestAttemptReturn(t *testing.T) {
 	t.Run("nonconsuming and continuation", checkAttemptReturnExcluded)
 	t.Run("same attempt actual requests", checkAttemptReturnSame)
 	t.Run("malformed is not reset", checkAttemptReturnMalformed)
+	t.Run("saved request retains explicit terminal meaning", checkAttemptReturnSavedEnd)
 	t.Run("stale authority", checkAttemptReturnStale)
 	t.Run("production bit", checkAttemptReturnProduction)
 	t.Run("choice read error isolation", checkAttemptReturnIsolation)

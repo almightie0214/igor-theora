@@ -63,7 +63,7 @@ func (e *Engine) attemptAdviceRecorded(ctx context.Context, run store.Run) (bool
 
 func (e *Engine) attemptAdviceRound(ctx context.Context, run store.Run, before, after []store.Run) (bool, error) {
 	recorded, err := e.attemptAdviceRecorded(ctx, run)
-	if recorded || err != nil {
+	if err != nil {
 		return false, err
 	}
 	var result struct {
@@ -73,6 +73,9 @@ func (e *Engine) attemptAdviceRound(ctx context.Context, run store.Run, before, 
 		return false, err
 	}
 	if len(result.End) == 0 {
+		if recorded {
+			return false, nil
+		}
 		ended, err := e.pastBlockedRound(ctx, run, after)
 		if ended || err != nil {
 			return false, err

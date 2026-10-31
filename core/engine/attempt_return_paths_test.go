@@ -143,6 +143,43 @@ func checkAttemptReturnPastRound(t *testing.T, stage string) {
 	}
 }
 
+func checkAttemptReturnSavedEnd(t *testing.T) {
+	for _, stage := range []string{"gate", "review"} {
+		for _, row := range []struct{ name, result string }{
+			{"null", `{"attempt_end":null}`},
+			{"contradictory", `{"attempt_end":{"max_fix_rounds":2,"ordinary_rounds":1,"consuming":true}}`},
+			{"nonconsuming", `{"attempt_end":{"max_fix_rounds":2,"ordinary_rounds":1,"consuming":false}}`},
+		} {
+			t.Run(stage+"/"+row.name, func(t *testing.T) {
+				kind := graph.GateFailed
+				if stage == "review" {
+					kind = graph.ReviewRejected
+				}
+				f, a, source := attemptAdviceFixture(t, stage, kind, row.result)
+				_, err := f.db.RecordAttemptAdvice(f.ctx, ref(a.task), source, f.clock.Now())
+				designOK(t, err)
+				f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+					return response(attemptAdviceReply(flowRequestID(req), "continue")), nil
+				})
+				returnReader(t, f)
+				f.tick()
+				if job := f.e.active[taskKey{"g1", "t1"}]; job != nil {
+					awaitAttempt(f, job)
+					designOK(t, f.e.collect(f.ctx))
+				}
+				if f.provider.requestCount() != 0 || len(laneRows(t, f, source)) != 0 || f.task("t1").Attempt != 1 {
+					t.Fatal("saved request overrode explicit terminal meaning", f.task("t1"), f.log.String())
+				}
+				events, err := f.db.Events(f.ctx, source)
+				designOK(t, err)
+				if countAttemptNotes(events, "attempt_applied") != 0 {
+					t.Fatal("excluded source applied", events)
+				}
+			})
+		}
+	}
+}
+
 func checkAttemptReturnIsolation(t *testing.T) {
 	for _, state := range []graph.Status{graph.Running, graph.ReadyStatus, graph.Paused} {
 		t.Run(string(state), func(t *testing.T) { checkChoiceIsolationRow(t, state) })
