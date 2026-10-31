@@ -92,7 +92,7 @@ description: Telegram을 대신하는 기기별 PWA Web Push의 사건 수집·j
 ## 아직 확인하지 못한 것
 
 - 실제 폰에서의 수신, 설치형 PWA에서 켜기→테스트→클릭 이동, 착륙 뒤 화면은 설계상 운영자·착륙 확인의 몫이며 이 위키는 결과를 확인하지 못했다. 서비스 수용은 기기 수신을 보장하지 않는다.
-- 새 넘김(handover) 분석 대화를 여는 운영 코드는 현재 `AddHandoverChat`의 정의와 테스트 호출뿐이다. 이전에는 Telegram 감시가 열었다 ([[design-chat]]). 이미 있는 넘김 대화의 답은 받은편지함 `handover` 행으로 계속 보이며 새 넘김 대화가 다시 열리는 경로는 이 위키가 확인하지 못했다.
+- 넘김(handover) 분석 대화를 새로 여는 운영 코드는 없다. `AddHandoverChat`은 조율자와 함께 지워졌고 이전에는 Telegram 감시가 열었다 ([[design-chat]]). 이미 저장된 넘김 대화는 일반 대화로 읽히고 쓸 수 있다.
 - 기본 설계 §0–§8의 원문은 저장소의 해당 설계 파일에 없어 읽지 못했다. 위 내용은 `19-notify.md` 등 DESIGN과 코드로 확인한 것이다.
 
 관련 페이지: [[review-lessons]], [[storage-sqlite]], [[console-ui]], [[engine-process]], [[recent-goals]].

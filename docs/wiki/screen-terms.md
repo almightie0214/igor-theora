@@ -26,7 +26,6 @@ description: 사람에게 보이는 글에서 역할은 화면 역할명, 채팅
 
 | 화면 | 코드 | 결과 |
 | --- | --- | --- |
-| 받은편지함 조율자 행 | `console_snapshot.go`의 `consoleMaestroRow` | title이 화면 역할명, 한도 글은 `한도 도달` (원시 `limit_seq` 등은 그대로) |
 | 엔진 정지 알림 | `consoleStopNotice`가 종료 사유를 `consoleRoleName`에 통과 | 저장된 `stop_reason=maestro`는 `이유: 조율자`, `exit`는 그대로. 받은편지함과 푸시 사건(`push_notices.go`의 `pushSystemNotices`)이 같은 함수를 쓴다 (`console_snapshot.go`) |
 | 콘솔 로그 행 | `console_event_text.go`의 `consoleEventSummary`, `console_log_summary.go`의 `consoleGoalUpdateText` | `{"maestro":"limit reached"}` note는 `조율자`·`한도 도달`, Goal 갱신과 줄 예산 승인(`line_grant.by`)의 주체도 화면 역할명 |
 | 설계 검토 실패 안내 | `core/engine/design_review.go` | `검토자가 답하지 못했습니다 (<failure>).` |
@@ -46,10 +45,10 @@ retro 카드 상담의 화면 글은 `회고 카드 …`다. 저장되는 첫 �
 
 ## 넘김 대화
 
-넘김 대화의 첫 입력은 두 줄이다 ([[design-chat]]의 넘김 절). 이 입력을 만들던 `cmd/theora/handover_chat.go`의 `openHandoverChat`은 Telegram 경로와 함께 사라졌고 현재 파일에는 없다. 아래 규칙은 이미 저장된 넘김 대화와 `chatTitle` 표시가 지키는 약속이다.
+넘김 대화를 새로 만드는 코드는 없다([[design-chat]]의 옛 넘김 대화 절). 이 입력을 만들던 `cmd/theora/handover_chat.go`의 `openHandoverChat`은 Telegram 경로와 함께 사라졌고 이후 조율자 제거로 자동 처리·받은편지함 행·관련 번역 문구도 걷혔다. 아래 규칙은 이미 저장된 넘김 대화와 `chatTitle` 표시가 지키는 약속이다.
 
 - 첫 줄 `T-<n> 넘김 분석`은 **원문**으로 저장했다. 이 줄이 대화 제목이 되고 화면의 `chatTitle`(`views.js.d/08-assistant-turn.js`)이 `^(T-\d+) 넘김 분석$`로 알아보기 때문이다. 영어 설정에서도 저장 제목은 한국어 원문이고 번역은 표시가 맡는다.
-- 둘째 줄("…조율자에게 지시를 보내…")과 첨부 `handover.md`의 `조율자 run: %d`·`## 조율자 넘김 사유`는 `lang.Text`로 번역해 저장했다. 파싱 키가 아니다.
+- 둘째 줄과 첨부 `handover.md`의 `조율자 run`·`조율자 넘김 사유` 머리는 당시 `lang.Text`로 번역해 저장했다. 파싱 키가 아니며 이미 저장된 글은 고치지 않는다. 이 문구를 만들던 코드와 전용 번역 항목은 지워졌고 화면 제목 변환 `{0} 넘김 분석`과 역할명 `조율자`만 이력 표시를 위해 번역 표에 남아 있다.
 
 리뷰에서 나온 교훈은 [[review-lessons]]의 "화면 용어" 절에 있다.
 
@@ -79,7 +78,6 @@ In text written for a person, call roles 설계자·구현자·검토자·조율
 역할 계약의 내부 역할 설명(Maestro, implementer, reviewer)은 그대로다. 대신 사람에게 쓸 표현을 지정한 문장만 용어 줄과 어긋나지 않게 고쳤다.
 
 - 보고자 `roles/briefer/agent.md`와 `roles/briefer/skills/explain-stuck.md`에 있던 "(Maestro handling)" 대체 문구는 보고자 역할 폴더가 사라지며 함께 없어졌다 ([[roles-and-agent-loop]]).
-- `roles/designer/skills/handover.md`의 보고 예시 순서(결과 항목).
 
 모델이 지시를 따르는지는 이 위키가 관측하지 못했다. 설계는 착륙 뒤 운영자가 한두 건을 보고 어긋나면 `.theora/evidence/screen-terms/`에 기록하는 것으로 정했다.
 
@@ -93,4 +91,4 @@ In text written for a person, call roles 설계자·구현자·검토자·조율
 
 ## 아직 확인하지 못한 것
 
-설계의 "착륙 뒤 확인"(한국어 화면 전체에 `Maestro`·`리뷰어`·`limit reached`·`retro 카드`가 없는지, 다음 넘김 대화 답과 escalate 사유에서 화면 역할명이 쓰이는지)은 운영자 몫이며 이 위키는 실행 결과를 관측하지 못했다. 위 코드 위치와 테스트 이름은 현재 파일에서 확인했지만 테스트를 다시 실행하지는 않았다.
+설계의 "착륙 뒤 확인"(한국어 화면 전체에 `Maestro`·`리뷰어`·`limit reached`·`retro 카드`가 없는지, 이전 넘김 대화 답과 escalate 사유에서 화면 역할명이 쓰이는지)은 당시 설계의 항목이며 지금은 새 넘김 대화가 생기지 않는다. 이 확인은 운영자 몫이며 이 위키는 실행 결과를 관측하지 못했다. 위 코드 위치와 테스트 이름은 현재 파일에서 확인했지만 테스트를 다시 실행하지는 않았다.

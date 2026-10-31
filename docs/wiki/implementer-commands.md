@@ -53,7 +53,7 @@ description: 구현자 run의 run 도구가 허용 목록·사람 승인 없이 
 예전에는 구현자가 허용 목록 밖 명령을 요청하면 사람이 승인하는 흐름과 엔진의 승인 실행 슬롯이 있었다. 지금 코드에서 `request_run` 도구, `task approve` CLI, `/task/approve_run`, 콘솔 승인 카드, scheduler의 승인 명령 기동, Task 승인 실행 함수·슬롯, 전용 writer·조회 타입이 없다(당시 있던 Telegram 승인 분기는 이후 Telegram 채널 제거로 함께 사라졌다). 제거 순서는 먼저 진입면과 기동을 함께 닫고 나서 실행 코드, 마지막으로 저장 코드를 지웠다. 중간 판본도 옛 승인 명령을 실행하지 않게 하려는 순서다.
 
 - **남은 것**: 비서(설계 대화)의 PC 승인. `Deps.ApprovedCommand`(`core/engine/deps.go`, 기본 `gate.RunCommand`)는 `core/engine/designer.go`가 비서 `Assistant.Command`에 주입하므로 이름과 달리 비서 경로다. 비서 승인 transaction은 비서 writer(`core/store/assistant_asks.go`)가 직접 소유한다 ([[design-chat]]).
-- **이력**: 옛 DB의 `run_request` note는 지우거나 다시 쓰지 않는다(과거 Telegram 전송 기록 표는 이후 알림 표 정리에서 사라졌다, [[storage-sqlite]]). 재기동 후에도 실행되지 않고 현재 승인 대기나 사람 넘김으로 되살아나지도 않는다. 읽기 전용 판정은 `core/store/maestro_status.go`의 `noTaskCommandSQL`이다. `HumanMaestroNotices`가 쓰는 사람용 알림 조회, `MaestroHandedOver`·`MaestroHandover`가 같은 식을 공유해, 과거 명령 요청에 연결된 조율자 escalate는 사람 대기로 노출되지 않는다. 일반 이력과 독립적인 한도 알림은 유지한다. `TestTaskCommandHistory`(`core/store/contract_task_command_history_test.go`)가 이 DB 열기 사례를 다룬다.
+- **이력**: 옛 DB의 `run_request` note는 지우거나 다시 쓰지 않는다(과거 Telegram 전송 기록 표는 이후 알림 표 정리에서 사라졌다, [[storage-sqlite]]). 재기동 후에도 실행되지 않고 현재 승인 대기나 사람 넘김으로 되살아나지도 않는다. 이 기록을 현재 사람 대기에서 가려 주던 `noTaskCommandSQL` 판정과 조율자 알림 조회는 조율자 저장 API와 함께 사라졌다 ([[roles-and-agent-loop]]의 "없어진 조율자"). 지금은 이 note를 읽어 현재 상태를 만드는 코드가 없고 `TestTaskCommandHistory`(`core/store/contract_task_command_history_test.go`)가 과거 조율자 run 결과·사용량과 승인·거부·완료 note가 DB를 닫고 다시 열어도 그대로임을 검사한다.
 - 이전 Telegram Task 승인 메시지에 답하면 폐지 안내로 끝낸다는 당시 설계 결정은, Telegram 채널 자체가 사라져 현재 코드에서는 해당 없다.
 
 ## 확인하지 못한 것

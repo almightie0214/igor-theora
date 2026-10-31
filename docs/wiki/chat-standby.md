@@ -37,7 +37,7 @@ description: 채팅(설계 대화) 실행이 관리 Tick과 분리된 이유, ch
 
 ### 채팅은 Task admission을 타지 않는다
 
-`startDesigner`는 `canStart()`(전역 backoff·인증 대기·필수 Task 역할 미설정 판정, `core/engine/provider.go`)를 부르지 않는다. 입력에 저장된 모델 snapshot이 있는 일반 채팅은 Task 슬롯이 0이거나 implementer·maestro 역할이 비었거나 다른 provider가 backoff·인증 대기 중이어도 시작한다 (`TestChatStandby`의 `no task slots`, `missing task roles`, `other provider backoff`, `other provider auth` 행). 반대로 채팅 요청의 실패는 `observedProvider`를 거치므로 Task admission 쪽 전역 상태에는 계속 반영된다. 채팅이 영향을 받지 않을 뿐이다.
+`startDesigner`는 `canStart()`(전역 backoff·인증 대기·필수 Task 역할 미설정 판정, `core/engine/provider.go`)를 부르지 않는다. 입력에 저장된 모델 snapshot이 있는 일반 채팅은 Task 슬롯이 0이거나 implementer·reviewer 역할이 비었거나 다른 provider가 backoff·인증 대기 중이어도 시작한다 (`TestChatStandby`의 `no task slots`, `missing task roles`, `other provider backoff`, `other provider auth` 행). 반대로 채팅 요청의 실패는 `observedProvider`를 거치므로 Task admission 쪽 전역 상태에는 계속 반영된다. 채팅이 영향을 받지 않을 뿐이다.
 
 ## 채팅 자신의 실패 대기 (chatWait)
 

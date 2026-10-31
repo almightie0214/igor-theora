@@ -14,7 +14,7 @@ description: 저장소의 폴더와 core 패키지가 맡는 책임, 허용된 i
 | `cmd/affected/` | gate가 `{affected}` 자리에 쓰는 영향 패키지 선택기. 표준 라이브러리만 쓴다. 테스트는 gate가 직접 `go test`로 돌리며 예전 묶음 실행기 `cmd/gatetest`는 없다 ([[gate-and-quality-rules]], [[gate-reuse-and-task-checks]]). |
 | `cmd/structurecheck/`, `internal/structurecheck/` | Go 구조 검사 CLI와 구현. 제품 패키지는 import하지 않고 gate가 명령으로 실행한다. |
 | `contracts.go` | 루트 `theora` 패키지. `AGENTS.md`와 `roles/`를 embed한 `Contracts`. `core/config`만 import한다. |
-| `roles/<role>/` | 역할 계약(`agent.md`, `theora.md`, `tools.md`, `skills/*.md`). 역할은 advisor·checker·cause·curator·designer·implementer·librarian·maestro·retro·reviewer이고 공용 도구 안내는 `roles/tools.md` ([[roles-and-agent-loop]]). |
+| `roles/<role>/` | 역할 계약(`agent.md`, `theora.md`, `tools.md`, `skills/*.md`). 역할은 advisor·checker·cause·curator·designer·implementer·librarian·retro·reviewer이고 공용 도구 안내는 `roles/tools.md` ([[roles-and-agent-loop]]). 조율자 계약 폴더는 없어졌다. |
 | `docs/core/`, `docs/design/` | 설계 정본(DESIGN 장 분할, TESTS, UI 표준)과 Goal별 발행 설계. |
 | `benchmarks/swebench/` | SWE-bench 문제를 Theora로 풀고 공식 평가기로 채점하는 Python 준비 도구. README에 따르면 실제 Docker+Theora+provider 실행은 아직 검증되지 않았다. 엔진 코드는 바꾸지 않는다. |
 | `theora.gate.json`, `theora.check.json` | 이 저장소의 merge gate와 착륙 확인 정의. |

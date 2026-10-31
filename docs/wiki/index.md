@@ -21,7 +21,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[task-batch-execution]] — 상태별 보드 헤더의 일괄 시작·정지가 프로젝트당 `scope:tasks` 한 요청·한 transaction인 구조, Open의 native optimize, 입력 위치 보충·알림 조회의 후보 먼저 고르기
 - [[implementer-commands]] — 구현 명령의 허용 목록·승인 제거, 고정 거부 정책, 무출력 한도(`tools.run_idle_timeout`), 좁힌 환경, 제거된 Task 명령 승인과 남은 비서 승인
 - [[task-git-state]] — 구현 명령 뒤 Task worktree의 HEAD·브랜치·Git 작업 상태 검증, 기록 note, 재진입·이어받기와 이상 tree 보존
-- [[roles-and-agent-loop]] — 일곱 설정 역할과 advisor·cause·designer, 없어진 보고자, 계약 조립, 모델 루프, 캐시 유지
+- [[roles-and-agent-loop]] — 여섯 설정 역할(필수는 구현자·검토자 둘)과 advisor·cause·designer, 없어진 보고자·조율자와 남은 이력 읽기, 계약 조립, 모델 루프, 캐시 유지
 - [[implementation-decisions]] — 구현자의 비종료 `record_decision`과 결정 파일, 경로 승인 대신 범위 검토, 현재 실행 revision 관측
 - [[agent-assets]] — 구현자 도구·스킬 후보의 격리 저장·제한된 읽기·실행, 검토용 고정, done 뒤 홈 게시, 관련성 기반 스킬 선택
 - [[gate-and-quality-rules]] — gate 정의와 이 저장소의 직접 `go test` 검사, 규모 예산 폐지·구조 상한, 테스트 계약 규칙, 정책 검사의 `-trimpath` 도구체인 루트 준비, 테스트 대역의 `FailNow` 금지와 신호 규칙
@@ -37,7 +37,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[git-and-publishing]] — Git 실행 보호, 소유 worktree, upstream push 한 길의 게시와 로컬 bare origin 보장, 설계·위키 commit, hosting 판정
 - [[providers-and-accounts]] — provider와 계정, Codex API 공용 포털 잔액·조직 확인, Responses 캐시 식별자, 계정 선택과 실패·대기
 - [[judge-service]] — 판정 방식과 기능별 제한, PC Jev 월 원장·경고·설정 저장 경계
-- [[config-and-home]] — 홈과 프로젝트 `.theora`, 설정 병합과 기본값, 언어
+- [[config-and-home]] — 홈과 프로젝트 `.theora`, 설정 병합과 기본값, 역할 상속(reviewer 부모)와 지워진 역할 키, 언어
 - [[first-run-and-hosting]] — 처음 사용자의 Git·계정·브랜치 안내와 gh 기본 경로, `not_github` 등 hosting 꺼진 이유
 - [[mcp-and-landing-check]] — MCP 연결 범위, 이미지 증거, 착륙 확인
 
@@ -57,7 +57,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[console-pull-refresh]] — 휴대폰 본문 맨 위 당김→현재 URL `location.reload()` 한 번, Touch Events 입력 제어기(88px·취소 조건), 언어 변경과 공유하는 `leavePage` 이탈 보호, 대화 미저장 작성값 소유(`storeCompose`·`releaseCompose`·`chatIdle`), 표시
 - [[console-photo-viewer]] — 보낸·작성 중·전송 기록 사진을 화면 안 dialog로 여는 뷰어, 사진 집합 소유권, 확대·핀치·전체화면, 닫기와 정리 경계
 - [[deps-graph-width]] — deps 그래프의 `width:` 줄(초안 저장·설계 검토 packet·`goal add`), 불필요한 선행을 가리는 계약 기준과 다섯째 검토 질문, `goal update`의 `drop_deps`와 같은 id 초안 등록의 deps 규칙
-- [[design-chat]] — 설계 대화, 초안·리뷰·등록, 대기열·끼어들기·중지, 목록 미리보기, 옛 넘김 대화와 비서 이름
+- [[design-chat]] — 설계 대화, 초안·리뷰·등록, 대기열·끼어들기·중지, 목록 미리보기, 일반 정책으로 돌아간 옛 넘김 대화와 비서 이름
 - [[task-question-chat]] — 비종료 질문·답 대기와 공통 입력, 제거된 종료형 경로, 이력 판독과 받은편지함·회고 집계
 - [[chat-standby]] — 채팅 시작·정지·수거를 관리 Tick과 분리한 채팅 루프(`chatMu`·`chatWake`), Task admission과의 분리, 대화별 실패 대기 `chatWait`, 호스트 Wake 직접 전달, 종료·교체 경계
 - [[screen-terms]] — 사람에게 보이는 글의 역할 이름(화면 역할명)·"대화" 용어 규칙, 활동어 "검토"(설계 검토·Goal 최종 검토), 적용 경계와 원문으로 남는 저장 글, agent `# Language` 용어 줄

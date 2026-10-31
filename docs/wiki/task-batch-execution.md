@@ -48,12 +48,12 @@ description: 상태별 보드 헤더의 일괄 시작·정지가 프로젝트당
 
 콘솔 snapshot(`consoleActionInbox`)이 쓰는 공통 Store 조회에서 무관한 events 이력을 반복 파싱하던 부분을 줄였다. 같은 함수를 engine·콘솔·push가 읽으므로 결과는 그대로여야 한다.
 
-- `maestroNotices`(`core/store/maestro_status.go`의 `maestroNoticesSQL`): Task별 최신 비-consult 조율자 run, 마지막 event seq, 한도 note를 `MATERIALIZED` 후보에서 한 번 계산한다. 한도는 run id가 아니라 event seq로 비교해 오래된 run에 뒤늦게 붙은 한도도 살린다. `noTaskCommandSQL`은 사람용 조회에서 결과를 만들 수 있는 run에만 계산한다.
+- 이 절을 만든 당시에는 Task별 조율자 run·한도 note를 읽는 `maestroNotices` 조회도 같은 방식으로 좁혔다. 조율자 현재 알림 조회와 그 계약 테스트(`TestMaestroNotices`)는 조율자 저장 API와 함께 지워졌다 ([[roles-and-agent-loop]]의 "없어진 조율자"). 아래 두 조회는 그대로다.
 - `PendingChecks`(`core/store/check.go`의 `pendingChecksSQL`): 요청 문자열 중 Task가 있고 모두 done인 Goal을 먼저 `requests`로 materialize한 뒤 그 Goal의 `landing_check` 결과만 연결한다. 성공·interrupted 제외 실패 두 번 규칙은 그대로다.
 - `ModelCycleNotices`(`core/store/design_notices.go`): 객체 `model_cycle` note만 seq 순으로 읽는다.
-- 이를 받치는 선택적(partial)·표현식 인덱스가 `core/store/schema.sql`에 있다: `events_maestro_limit`, `events_maestro_consult`, `events_command_maestro`, `events_model_cycles`, `events_check_requests`, `events_check_results`. 읽기 전용 연결은 schema를 적용하지 않으며 인덱스가 없어도 같은 결과를 조회한다. 인덱스는 다음 쓰기 `Open`의 schema transaction에서 만들어지고 통계는 DDL wrapper가 같은 commit에 공개한다 (`docs/core/design/05-storage.md`).
+- 이를 받치는 선택적(partial)·표현식 인덱스가 `core/store/schema.sql`에 있다: `events_model_cycles`, `events_check_requests`, `events_check_results`. `schema.sql`에는 `events_maestro_limit`, `events_maestro_consult`, `events_command_maestro`도 아직 선언되어 있으나 이를 읽는 현재 조회는 확인하지 못했다. 읽기 전용 연결은 schema를 적용하지 않으며 인덱스가 없어도 같은 결과를 조회한다. 인덱스는 다음 쓰기 `Open`의 schema transaction에서 만들어지고 통계는 DDL wrapper가 같은 commit에 공개한다 (`docs/core/design/05-storage.md`).
 - JSON 판정은 문자열 검색이 아니라 SQLite JSON 함수와 `json_valid` 조건이라 키 escape·공백이 있는 유효 JSON도 같은 사건이고 잘못된 JSON·타입은 기존처럼 제외된다.
-- 계약 근거: `core/store/contract_maestro_notices_test.go`(`TestMaestroNotices`), `maestro_notice_query_test.go`. 이 위키는 실행하거나 `EXPLAIN`을 확인하지 않았다.
+- 계약 근거: `PendingChecks`는 `core/store/contract_run_events_test.go`, `ModelCycleNotices`는 `core/store/model_turn_test.go`가 `checkNoticePlan`으로 인덱스 사용을 본다. 이 위키는 실행하거나 `EXPLAIN`을 확인하지 않았다.
 
 ## 하지 않은 것과 확인하지 못한 것
 

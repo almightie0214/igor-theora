@@ -8,26 +8,37 @@ description: 설정 역할과 계약 파일의 출처·조립, 모델 루프와 
 
 ## 역할 목록
 
-설정 역할은 implementer·reviewer·maestro·curator·retro·checker·librarian 일곱이다 (`core/config/config.go`의 `Roles`). `cause`와 `advisor`는 별도 설정 없이 reviewer 설정으로 도는 읽기 전용 역할이고, designer는 설정 역할이 아니라 모든 대화가 쓰는 설계·PC 비서 계약이다 ([[design-chat]]). Jev 같은 판정은 역할이 아니라 `judge` 설정의 서비스다 ([[judge-service]]).
+설정 역할은 implementer·reviewer·curator·retro·checker·librarian 여섯이고 필수는 implementer·reviewer 둘이다 (`core/config/config.go`의 `Roles`). `cause`와 `advisor`는 별도 설정 없이 reviewer 설정으로 도는 읽기 전용 역할이고, designer는 설정 역할이 아니라 모든 대화가 쓰는 설계·PC 비서 계약이다 ([[design-chat]]). Jev 같은 판정은 역할이 아니라 `judge` 설정의 서비스다 ([[judge-service]]).
 
 | 역할 | 하는 일 |
 | --- | --- |
 | implementer | Task worktree에서 구현하고 `submit`한다. `delegate`로 lane을 띄울 수 있다. 비종료 `record_decision`으로 Goal 안의 판단·경로 확장을 기록하고 `ask_reviewer`로 질문을 보내며, `save_skill`·`save_tool`로 개발 보조물 후보를 저장한다 ([[implementation-decisions]], [[agent-assets]]). |
 | reviewer | 읽기 전용으로 diff를 보고 `submit_review`한다. 다음 리뷰는 이전 지적의 해결 여부부터 본다. |
 | cause | submit 때 직전 지적 중 `fixed`로 보고된 것의 원인이 실제로 해결됐는지 `submit_cause`로 판정한다. |
-| maestro | 막힌 Task의 원인을 보고 재시도·Goal 종료·답글·사람 넘김(`escalate`) 중 하나로 끝낸다. 파일 도구는 읽기뿐이고 `run`과 Task 명령 승인 요청은 없다. |
 | advisor | 구현 중 결정·질문 또는 종료한 소모 실패 source를 읽기 전용으로 판단하는 자식 run이다. 일반 구현 부모와 실패 부모의 검증은 별개다 (`roles/advisor/agent.md`, `core/engine/advisor.go`, `core/engine/attempt_advice.go`). 화면 이름은 검토자다. 실패 판단은 [[fresh-attempt]], 사람 질문과 답은 [[task-question-chat]]에 있다. |
 | curator·retro | 교훈 digest 정리, 운영 회고 카드. |
 | checker | 착륙 뒤 확인 ([[mcp-and-landing-check]]). |
 | librarian | `docs/wiki/` 작성 ([[project-wiki]]). |
 
+조율자(maestro)도 더 이상 역할이 아니다. 이유와 남은 이력 읽기는 아래 "없어진 조율자" 절에 있다.
+
 보고자(briefer)는 더 이상 설정 역할이 아니다. `roles/briefer/`와 `core/briefer` 패키지는 없고, 엔진은 보고자 run을 열지 않는다. 열려 있던 `brief` run은 엔진 reset에서 `interrupted`로 닫기만 한다 (`core/engine/reset.go`가 부르는 `core/engine/brief.go`의 `resetBrief`, `contract_brief_test.go`가 이력·사용량 보존과 모델 미요청을 검사한다). 저장된 이력·사용량과 역할명 번역(`consoleRoleName`의 `briefer`·`brief`)은 남아 있다. 사람에게 상황을 짧게 알리던 일은 Telegram 브리핑과 함께 없어졌고 지금의 알림은 [[push-notifications]]와 콘솔 받은편지함이다 (DESIGN §12.5).
+
+## 없어진 조율자 (remove-coordinator)
+
+설계 `docs/design/remove-coordinator.md`의 결과다. 막힌 Task를 따로 읽고 재시도·Goal 종료·답글·사람 넘김을 고르던 조율자 run은 더 이상 열리지 않는다. 판단·질문·실패 처리는 구현 중 advisor, Task 대화, 새 attempt 흐름이 맡는다 ([[fresh-attempt]], [[task-question-chat]]). 조율자를 대신하는 새 역할·큐·감시자·설정은 만들지 않았다.
+
+- **코드가 없다.** `roles/maestro/`, `core/engine`의 조율자 시작·packet·tell·action 파일, `core/store`의 현재 알림·trigger·조율 횟수 API, `core/agent`의 전용 schema·dispatch는 지워졌다. `startAncillary`는 retro·check·grade·wiki만 시작한다 (`core/engine/scheduler.go`).
+- **남은 소유 경계.** 대화 결과형은 `core/agent/reply.go`의 `ReplyResult`(designer의 `Action`·`Text`·`DraftAction`·`Decision`)이고, 도구 목록 고정과 종료 dispatch 진입(`specTools`·`hasTool`·`acceptTerminal`)은 `core/agent/role_tools.go`에 있다. 등록 Goal 조립은 `core/engine/goal_definition.go`가 갖고 착륙 확인도 같은 조립을 쓴다. 조율자 파일에 섞여 있던 남는 역할의 자료를 삭제에 휘말리지 않게 먼저 옮긴 것이다.
+- **이력은 읽는다.** 과거 `maestro` stage의 runs·events·사용량은 지우지 않고 로그·사용량·회고에서 읽는다. 열린 과거 조율자 run은 엔진 초기화의 `resetMaestro`(`core/engine/reset.go`)가 결과·사용량을 그대로 두고 `interrupted`로만 닫으며 Task 상태·선택·미전달 입력을 바꾸지 않는다. 읽기나 종료가 실패하면 오류를 반환해 `e.reset`이 서지 않는다 (`core/engine/contract_coordination_history_test.go`의 `caseCoordinationHistory`). 옛 detached worktree는 지우지 않는다. 과거 stage 필터와 회고 집계가 쓰는 `"maestro"` 문자열은 역사 지원이지 새 실행이 아니다 ([[storage-sqlite]]).
+- **설정.** `roles.maestro`는 모르는 키로 읽혀 경로가 `Unknown`에 모이고 다음 정상 저장이 지운다. 필수 역할 목록(`setupRoles`)·엔진 `Roles`·콘솔 역할 목록(`consoleRoleLists`)은 모두 여섯 역할 기준이다 ([[config-and-home]], [[first-run-and-hosting]]).
+- **현재 알림과 status.** CLI `theora status`는 MAESTRO 절 없이 실행 선택 줄, 엔진 줄, `run.state`에서 읽은 `key: value` 줄(`stateLines`, `cmd/theora/state.go`), Goal 표 순으로 낸다 (`cmd/theora/output.go`의 `statusOutputAll`). 콘솔 받은편지함에서 막힌 Task는 `consoleTaskNotice`로 직접 행이 되고, 과거 `maestro` run은 숨김 키의 발생 식별(`consoleInboxOccurrence`)에서 제외되어 이력이 현재 질문을 가리거나 중복시키지 않는다 (`cmd/theora/console_inbox.go`, `console_snapshot.go`, 이력 계약은 `caseInboxHistoricalHandover`).
 
 ## 계약 조립
 
 역할 일·판단 기준·제출 형식은 `roles/<role>/agent.md`, 저장소 전용 규칙은 `theora.md`, 도구 설명은 `roles/tools.md`와 `roles/<role>/tools.md`, 상황별 절차는 `skills/*.md`다. run마다 계약 스킬·홈 공용 스킬(`~/.theora/skills/<role>/`)·작성자 후보를 계약 우선으로 합치고 작업 관련성 p≥0.7만 고른 목록을 `RequestFrame`에 고정한다(20개 상한 없음, 판정 실패 시 전체, [[agent-assets]]). 프로젝트의 `.theora/AGENTS.md`와 `.theora/roles/<role>/`가 있으면 Theora 것을 **디렉터리 전체**로 대체하고, 대상 저장소 루트의 `AGENTS.md`는 지시로 읽지 않는다. 존재하는데 읽을 수 없는 프로젝트 계약은 다른 출처로 물러나지 않고 run을 시작하지 않는다. agent.md는 4,000 rune 미만이면 시작 오류이고 64 KiB 상한이다 (`core/agent/skills.go`의 계약 읽기가 `role contract unreadable` 오류를 내며, 길이 하한·상한의 정본은 §12.1이다. 상한 검사 위치는 확인하지 않았다). 비교 arm의 `contracts`는 digest로 복사해 역할 폴더 선택에만 적용한다 ([[compare-ab]]). tool은 엔진 소유라 프로젝트·arm 계약이 권한을 바꿀 수 없다. 저장소 규모 예산은 없으며 구조 규칙과 gate는 남는다 ([[gate-and-quality-rules]]).
 
-implementer·reviewer·cause·advisor·maestro·designer 계약에는 `docs/wiki/index.md`가 있으면 판단 전에 `read_file`로 읽고 관련 링크를 따라가며, 코드와 다르면 코드가 맞고 위키는 고치지 않는다는 문단이 있다 ([[project-wiki]]).
+implementer·reviewer·cause·advisor·designer 계약에는 `docs/wiki/index.md`가 있으면 판단 전에 `read_file`로 읽고 관련 링크를 따라가며, 코드와 다르면 코드가 맞고 위키는 고치지 않는다는 문단이 있다 ([[project-wiki]]).
 
 ## 루프
 

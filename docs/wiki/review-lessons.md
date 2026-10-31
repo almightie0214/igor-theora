@@ -60,7 +60,7 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 - **L15187.0 — 진행 중 작업 신호 하나가 그 작업 전체를 대표하지 않는다.** `core/gitops/task_state.go`의 `readTaskState`가 `CHERRY_PICK_HEAD`만 보고 `--no-commit` 다중 cherry-pick의 sequencer 상태를 놓쳐 capture를 허용했다. `sequencer`의 존재와 내용을 같은 해시 방식으로 목록에 더했고 `TaskState`·`TaskMoveState`와 엔진의 제출·재진입·이동 경계가 함께 고쳐진다. 불일치 시 capture·push 없이 현장을 보존하는 것이 계약이다.
 - **L15022.0 — 사람에게 가는 입력 오류도 선택 언어로 번역한다.** limits 검증(현재 `cmd/theora/console_limits.go`의 `limits`, 당시에는 `console_write.go`)이 `run_idle_timeout` 오류를 영어 원문으로 돌려줬다. 누락/null과 파싱 실패·비양수의 두 반환 경로를 합쳐 `lang.Current()` 번역을 적용하고 `core/lang/<code>/settings.json`에 네 언어를 더했다. 설정 writer의 내부 오류와 일반 JSON decode 오류는 별도 경계라 바꾸지 않았다.
 - **L15086.0 — 기능을 폐지하면 일반 설명 문장도 같이 고친다.** `docs/core/design/07-agent.md` §7.3의 일반 run 설명이 폐지된 사람 승인 경계를 남겼다. 도구 표와 전용 설명만 동기화한 것이 원인이었고, 남은 승인 대상이 비서임을 명시했다. 아직 존재하는 슬롯(§15.4)은 후속 Task 범위로 유지했다.
-- **L15144.0 / L15155.0 — 과거 요청 제외는 한 조건식을 모든 조회가 공유하고, 행마다 전체 note를 다시 훑지 않는다.** `core/store/maestro_status.go`의 `HumanMaestroNotices`가 Task 전체의 넘김 bool과 선택된 run의 현재성만 보고 과거 명령 요청의 연결을 놓쳤다. 공통 조건 `noTaskCommandSQL`이 `MaestroHandedOver`·`MaestroHandover`와 사람용 알림 조회에 같이 쓰인다. 처음 구현은 run id를 JSON에서 비교해 알림 행마다 전체 note를 탐색했으므로(DESIGN §5 상관 조회 금지), Goal·Task 범위의 runs와 run별 note 인덱스 결합으로 후보를 먼저 거르게 바꿨고 일반 알림에서는 이 판정을 생략한다. 자료는 `EXPLAIN`이 `SCAN`에서 인덱스 검색으로 바뀌었다고 적는다.
+- **L15144.0 / L15155.0 — 과거 요청 제외는 한 조건식을 모든 조회가 공유하고, 행마다 전체 note를 다시 훑지 않는다.** 당시 `core/store/maestro_status.go`의 `HumanMaestroNotices`가 Task 전체의 넘김 bool과 선택된 run의 현재성만 보고 과거 명령 요청의 연결을 놓쳤다. 공통 조건 `noTaskCommandSQL`이 `MaestroHandedOver`·`MaestroHandover`와 사람용 알림 조회에 같이 쓰였다(이 파일과 함수는 이후 조율자 제거로 사라졌고 아래 일반 원칙만 남는다). 처음 구현은 run id를 JSON에서 비교해 알림 행마다 전체 note를 탐색했으므로(DESIGN §5 상관 조회 금지), Goal·Task 범위의 runs와 run별 note 인덱스 결합으로 후보를 먼저 거르게 바꿨고 일반 알림에서는 이 판정을 생략한다. 자료는 `EXPLAIN`이 `SCAN`에서 인덱스 검색으로 바뀌었다고 적는다.
 
 ## 구현 판단 기록·후보 도구·스킬 ([[implementation-decisions]], [[agent-assets]])
 
@@ -148,7 +148,7 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 - **L14900.0 — 테스트에서만 쓰는 production 진입을 두지 않는다.** Telegram 검사용 감시 wrapper와 nil push/control 분기를 운영 코드에 남겼다. 감시 진입을 `consoleControl.watchNotices` 하나로 합치고 fixture가 실제 진입을 쓰게 했다.
 - **L14900.1 / L14995.0 — 독립 진행·경합 검사는 "시작했다"가 아니라 "그 지점에 도달했다"를 신호로 기다린다.** 느린 A가 끝나기 전에 B가 저장을 마쳤는지, 홈 신호·등록이 같은 잠금에 닿았는지를 최종 위치만으로 추론했다. B 위치의 저장 성공 신호를 기다린 뒤에야 A를 해제하고, `noticeMu`를 `sync.Locker`로 표현해 테스트 래퍼의 Lock 진입으로 두 경로의 도달을 고정한다. 홈 신호·잠금을 제거하는 변이가 실패함을 자료가 확인했다.
 - **L14935.0 — 긴 버튼 묶음은 휴대폰 넘침을 책임지는 공용 묶음에 둔다.** 기기 알림의 세 버튼이 짧은 저장·취소용 `key-actions`만 써 본문 밖으로 넘쳤다. `44-settings.js`의 묶음에 공용 `row`를 더했다. 자료는 정적 규칙 확인만 했고 화면 실측은 하지 않았다고 적는다.
-- **L14995.1 / L14995.2 — 전용 계약을 지울 때 같이 들어 있던 일반 약속과 일반 설명을 남긴다.** 전용 Telegram 최상위 테스트 안의 받은편지함 검사까지 지워졌고, 채널 이름 삭제가 저장 대화 집계 규칙과 push 사건 범위 문장까지 바꿔 적었다. 일반 약속은 `TestConsoleInbox`와 `docs/core/TESTS.md`로 옮기고, DESIGN §15.2·§18.3·§18.4·§18.11·§19.1·§19.2·§19.11 문장을 실제 조회·수집 경로(`design_choices`·`design_unread`·`pushSystemNotices`·`consoleHandoverInbox`)와 대조해 고쳤다.
+- **L14995.1 / L14995.2 — 전용 계약을 지울 때 같이 들어 있던 일반 약속과 일반 설명을 남긴다.** 전용 Telegram 최상위 테스트 안의 받은편지함 검사까지 지워졌고, 채널 이름 삭제가 저장 대화 집계 규칙과 push 사건 범위 문장까지 바꿔 적었다. 일반 약속은 `TestConsoleInbox`와 `docs/core/TESTS.md`로 옮기고, DESIGN §15.2·§18.3·§18.4·§18.11·§19.1·§19.2·§19.11 문장을 실제 조회·수집 경로(`design_choices`·`design_unread`·`pushSystemNotices`, 당시에는 `consoleHandoverInbox`도 포함)와 대조해 고쳤다.
 - **L15459.0 — 새 플랫폼 문구는 만드는 순간과 응답 순간에 선택 언어를 쓴다.** push 생성자(`pushJudgeNotice`, `pushStore.test`)가 문구를 한국어로 고정했고 HTTP 응답이 내부 영어 오류를 그대로 냈다. 생성자에 `lang.Current()`/`lang.Text`를 적용하고 `console_push.go`의 `consolePushJSON`을 모든 push 응답의 출력 경계로 삼았다(구독 baseline 실패·상태 파일 오류·공통 보안 거부 포함). 상태 코드·사건 키·저장된 journal 글은 유지한다. 번역 id는 `core/lang/<code>/notice.json`에 있다.
 
 ## MCP·증거 ([[mcp-and-landing-check]])
@@ -158,6 +158,14 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 ## 비교 보고서 ([[compare-ab]])
 
 - **L13793.0 — 표가 있다는 것과 값이 맞다는 것은 다르다.** 한 쌍이나 표 존재만으로는 중앙값·합 비율·실제 표시를 구별하지 못한다. `cmd/theora/compare_projection_contract_test.go`의 쌍 fixture와 `console_compare_contract_test.go`의 DOM 단언을 서로 다른 세 쌍·심판 사용량·미완료 쌍, 짝수 쌍, 변경 줄 다중 관측으로 고쳤다. 첫 값·평균·비율 평균·심판 비용 포함·화면 행 제거 변형이 각각 실패함을 확인했다고 자료는 적는다.
+
+## 조율자 제거 ([[roles-and-agent-loop]], [[design-chat]], [[config-and-home]])
+
+`remove-coordinator`의 goal-review 검토에서 나온 지적이다. 이 위키는 수정 뒤 검사를 다시 실행하지 않았다.
+
+- **L18156.0 — 설정을 지우면 같은 약속을 설명하는 역할 자산도 맞춘다.** 구현자용 config skill(`roles/implementer/skills/store-and-config.md`)의 Config changes 절이 지워진 조율자의 상속 저장 규칙을 현행 지시로 남겼다. 원인 소유 문단을 현재 `inheritRoles`/`SaveRole` 계약으로 바꿨다: 선택 역할 생략은 꺼짐, reviewer의 object tier 상속, 명시 tier·배열은 비상속, 알 수 없는 역할 제거와 부분 저장·실패 시 파일 보존. 같은 원인의 `roles/advisor/agent.md` 조율자 언급도 지웠다. 근거는 DESIGN §3의 원인 소유·형제 경로 규칙이다.
+- **L18156.1 — 소비자를 지울 때 딸린 번역도 형제 키까지 살핀다.** 넘김 자동 지시와 조율자 알림의 소비자를 지우면서 언어 표의 연결 항목이 남아 있었다. 처음 지적한 네 키 외에 같은 자동 처리의 형제 키(넘김 성공·실패 보고, `T-%d` 넘김 분석 제목, Telegram 넘김 답장 도움말)도 언어 파일 여덟 개에서 걷었다. 실제 이력 표시가 쓰는 `{0} 넘김 분석`과 `조율자`는 남겼고 과거에 저장된 원문은 고치지 않았다 ([[screen-terms]]).
+- **L18156.2 — 독립 fixture도 응답 계약을 따라 간다.** 설정 화면의 역할 응답이 여섯 역할과 빈 `roles_inherited`로 바뀐 뒤에도 `cmd/theora/console_language_settings_test.mjs`가 지워진 `maestro`와 상속 출처를 준비했다. fixture 준비 지점을 실제 서버 응답에 맞췄고 단언은 바꾸지 않았다. 현재 서버는 `roles_inherited`를 빈 맵으로 내보낸다 (`cmd/theora/console_settings.go`).
 
 ## 화면 용어 ([[screen-terms]])
 
