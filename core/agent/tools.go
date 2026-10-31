@@ -211,12 +211,11 @@ func fileToolPath(spec Spec, args toolArguments, name string, rules *ruleState, 
 		output, err := listTool(root, path)
 		return output, path, err
 	}
-	before := rules.before(spec, root, path, name)
 	output, err := writeTool(root, path, args, name, budget)
 	if err != nil {
 		return "", path, err
 	}
-	rules.after(spec, root, path, name, before)
+	rules.after(spec, path, name)
 	return output, path, nil
 }
 
