@@ -128,6 +128,7 @@ func caseScreenRemovedKeys(t *testing.T) {
 }
 
 func caseScreenRowsOnlyChanged(t *testing.T) {
+	t.Run("ListRows", checkScreenListRead)
 	testHome(t)
 	project, s := projectStore(t)
 	tasks := []graph.Task{{GoalID: "g", ID: "a", Status: graph.ReadyStatus}, {GoalID: "g", ID: "b", Status: graph.ReadyStatus}}
@@ -161,6 +162,49 @@ func caseScreenRowsOnlyChanged(t *testing.T) {
 	for _, event := range screenBatch(t, events) {
 		if event.event == "rows" {
 			t.Fatal("unchanged rows", event)
+		}
+	}
+}
+
+func checkScreenListRead(t *testing.T) {
+	project, s := seedListProject(t)
+	want := listTaskMetadata(t, s)
+	source := consoleProjectSources(project).Sources[0].ID
+	signals := screenSignals(t.Context(), project)
+	events := openScreen(t, signals, project, "")
+	base := nextScreen(t, events)
+	compareEqual(t, base.event, "base")
+	view := base.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)
+	for _, field := range []string{"tasks", "graph_tasks", "goal_tasks"} {
+		if checkListTasks(t, view[field], want, source) == 0 {
+			t.Fatal("missing base array", field)
+		}
+	}
+	var search map[string]any
+	decodeProjectJSON(t, consoleGet(t, s, project, "/api/project-search?q=changed-body"), &search)
+	compareEqual(t, len(search["matches"].([]any)), 0)
+	spec := strings.Repeat("long body\n", 10000) + "body-only-needle changed-body"
+	db := compareDB(t, project)
+	compareSQL(t, db, "UPDATE tasks SET spec=? WHERE goal_id='source' AND id='one'", spec)
+	signals.change(project, []string{"tasks"})
+	batch := screenBatch(t, events)
+	for _, message := range batch {
+		if message.event == "rows" {
+			t.Fatal("body-only change sent rows", message)
+		}
+	}
+	tables := screenFind(t, batch, "tables").data
+	compareEqual(t, tables["tables"], []any{"tasks"})
+	checkListDetails(t, s, project, spec)
+	decodeProjectJSON(t, consoleGet(t, s, project, "/api/project-search?q=changed-body"), &search)
+	compareEqual(t, len(search["matches"].([]any)), 1)
+	compareSQL(t, db, "UPDATE tasks SET title='Changed' WHERE goal_id='source'")
+	signals.change(project, []string{"tasks"})
+	rows := screenFind(t, screenBatch(t, events), "rows").data
+	want = listTaskMetadata(t, s)
+	for _, field := range []string{"tasks", "graph_tasks", "goal_tasks"} {
+		if checkListTasks(t, rows[field], want, source) == 0 {
+			t.Fatal("missing rows array", field)
 		}
 	}
 }

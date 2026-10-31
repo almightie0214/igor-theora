@@ -68,12 +68,13 @@ type consoleData struct {
 	// Sidebar Jev line; null when judge is neither configured nor used.
 	Judge     consoleRow `json:"judge"`
 	dismissed []string
-	allTasks  []consoleRow // Full rows for SSE, before board filtering.
+	allTasks  []consoleRow // Internal rows before board filtering and list projection.
 }
 
 func consoleSnapshotRoutes() []consoleRoute {
 	return []consoleRoute{{path: "/api/snapshot", method: http.MethodGet, api: func(r *http.Request, s *store.Store, project string) (any, error, int) {
-		return consoleRouteResult(consoleSnapshot(r.Context(), s, project))
+		data, err := consoleSnapshot(r.Context(), s, project)
+		return consoleRouteResult(consoleSnapshotList(data), err)
 	}}}
 }
 
