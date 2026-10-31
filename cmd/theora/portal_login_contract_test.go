@@ -26,6 +26,9 @@ func TestPortalLogin(t *testing.T) {
 	t.Run("independent keys", casePortalLoginKeys)
 	t.Run("Claude key", caseClaudePortalLogin)
 	t.Run("Claude key organization unavailable", caseClaudePortalOrgCancel)
+	t.Run("Codex session and signals", caseCodexPortalLogin)
+	t.Run("Codex keeps prior session", caseCodexPortalErrors)
+	t.Run("Codex cancellation joins", caseCodexPortalCancel)
 	t.Run("account actions", func(t *testing.T) {
 		runConsoleBrowser(t, consoleReadRoot, "hive_login_test.mjs")
 	})
@@ -515,6 +518,280 @@ func checkClaudePortalSaved(t *testing.T, dir string, h http.Handler, session st
 	portalPost(t, h, "/provider/disconnect", `{"provider":"claude","account":"claude"}`, 200)
 	for _, path := range []string{filepath.Join(settingsDir(), "claude-auth.json"), session, portalProfilePath(session)} {
 		assertFileAbsent(t, path)
+	}
+}
+
+func newCodexPortalConsole(t *testing.T) (*consoleControl, http.Handler, string, context.CancelFunc) {
+	_, c, h, _, cancel := newPortalConsole(t)
+	writeTestFile(t, filepath.Join(settingsDir(), "codex-auth.json"), `{"provider":"codex","api_key":"codex-test-key"}`)
+	session, ok := portalSessionPath(settingsDir(), "codex", "codex")
+	if !ok {
+		t.Fatal("Codex key has no portal session path")
+	}
+	c.openLogin = func(_ context.Context, profile, address string) error {
+		if profile != portalProfilePath(session) || address != "https://platform.openai.com/settings/organization/billing/overview" {
+			t.Error("wrong Codex browser destination")
+		}
+		return nil
+	}
+	c.readCookies = func(context.Context, string) ([]cdpCookie, error) {
+		t.Error("Codex read cookies")
+		return nil, errors.New("wrong session reader")
+	}
+	c.readCodexSession = func(_ context.Context, profile string) (codex.Portal, error) {
+		if profile != portalProfilePath(session) {
+			t.Error("wrong session profile")
+		}
+		return codex.Portal{Org: "key-organization", SessionKey: "portal-secret"}, nil
+	}
+	return c, h, session, cancel
+}
+
+func caseCodexPortalLogin(t *testing.T) {
+	testHome(t)
+	c, h, session, _ := newCodexPortalConsole(t)
+	c.engineState = func(context.Context, string) (consoleRow, error) { return consoleRow{"state": "running"}, nil }
+	c.now = func() time.Time { return time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC) }
+	wakes := make(chan struct{}, 4)
+	c.wakeEngine = func(string, string) { wakes <- struct{}{} }
+	changes, remove, err := c.signals.subscribeChanges(c.home, []string{"login"})
+	designOK(t, err)
+	defer remove()
+	opened, closeWindow := make(chan struct{}), make(chan struct{})
+	open := c.openLogin
+	c.openLogin = func(ctx context.Context, profile, address string) error {
+		if err := open(ctx, profile, address); err != nil {
+			return err
+		}
+		close(opened)
+		select {
+		case <-closeWindow:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	calls := make(chan string, 2)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls <- r.URL.Path
+		if r.Method != "GET" || r.Header.Get("Cookie") != "" {
+			t.Error("wrong request method or mixed cookies")
+		}
+		switch r.URL.Path {
+		case "/models":
+			if r.Header.Get("Authorization") != "Bearer codex-test-key" || r.Header.Get("OpenAI-Organization") != "" {
+				t.Error("key organization used portal credentials")
+			}
+			w.Header().Set("openai-organization", "key-organization")
+			fmt.Fprint(w, `{}`)
+		case "/v1/dashboard/billing/credit_grants":
+			if r.URL.Host != "api.openai.com" || r.Header.Get("Authorization") != "Bearer portal-secret" || r.Header.Get("OpenAI-Organization") != "key-organization" {
+				t.Error("balance used wrong endpoint or credentials")
+			}
+			fmt.Fprint(w, `{"total_available":166.8905086}`)
+		default:
+			t.Error("unexpected verification request")
+			w.WriteHeader(404)
+		}
+	})
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+	c.portalClient = &http.Client{Transport: portalLoginTransport(func(r *http.Request) (*http.Response, error) {
+		out := httptest.NewRecorder()
+		handler.ServeHTTP(out, r)
+		return out.Result(), nil
+	})}
+	c.providerPreset = func(name string, auth *codex.Auth) codex.Options {
+		opts := providerOptions(name, auth)
+		opts.ModelsURL = srv.URL + "/models"
+		return opts
+	}
+	writeTestFile(t, session, `{"org_id":"old","session_key":"old-session"}`)
+	before := readFileString(t, session)
+	portalPost(t, h, "/provider/portal", `{"provider":"codex","key":"codex"}`, 202)
+	awaitSignal(t, opened)
+	awaitSignal(t, changes)
+	if state := portalLoginView(t, h, "codex"); !state.Pending || state.Error != "" {
+		t.Fatal(state)
+	}
+	portalPost(t, h, "/provider/portal", `{"provider":"codex","key":"codex"}`, 409)
+	portalPost(t, h, "/provider/disconnect", `{"provider":"codex","account":"codex"}`, 409)
+	if readFileString(t, session) != before {
+		t.Fatal("locked deletion changed session")
+	}
+	close(closeWindow)
+	c.workWG.Wait()
+	awaitSignal(t, changes)
+	awaitSignal(t, wakes)
+	checkCodexPortalSaved(t, h, session, calls)
+}
+
+func checkCodexPortalSaved(t *testing.T, h http.Handler, session string, calls <-chan string) {
+	for _, want := range []string{"/models", "/v1/dashboard/billing/credit_grants"} {
+		select {
+		case got := <-calls:
+			if got != want {
+				t.Fatal("wrong verification request", got, want)
+			}
+		default:
+			t.Fatal("missing verification request", want)
+		}
+	}
+	if state := portalLoginView(t, h, "codex"); state.Pending || state.Error != "" {
+		t.Fatal(state)
+	}
+	data, err := readPortalSession(settingsDir(), "codex", "codex")
+	designOK(t, err)
+	var portal codex.Portal
+	designOK(t, json.Unmarshal(data, &portal))
+	if portal.Org != "key-organization" || portal.SessionKey != "portal-secret" || len(portal.Cookies) != 0 {
+		t.Fatal("wrong saved Codex session")
+	}
+	assertPrivateFile(t, session)
+	root, err := engineRoot()
+	designOK(t, err)
+	if _, err := os.Stat(runtimePath(root, "quota")); err != nil {
+		t.Fatal("login did not request refresh", err)
+	}
+	checkCodexPortalTracked(t, h)
+	portalPost(t, h, "/provider/disconnect", `{"provider":"codex","account":"codex"}`, 200)
+	for _, path := range []string{filepath.Join(settingsDir(), "codex-auth.json"), session, portalProfilePath(session)} {
+		assertFileAbsent(t, path)
+	}
+}
+
+func checkCodexPortalTracked(t *testing.T, h http.Handler) {
+	found := false
+	for _, row := range consoleRows(t, h, "/api/settings") {
+		if row["key"] != "codex" {
+			continue
+		}
+		found = true
+		if row["portal"] != true || row["tracked"] != true {
+			t.Fatal("Codex session did not become tracked", row)
+		}
+	}
+	if !found {
+		t.Fatal("Codex row missing")
+	}
+}
+
+func caseCodexPortalErrors(t *testing.T) {
+	testHome(t)
+	for _, failure := range []string{"organization mismatch", "organization missing", "organization rejected", "session read", "balance denied", "balance unavailable", "balance format"} {
+		t.Run(failure, func(t *testing.T) {
+			c, h, session, _ := newCodexPortalConsole(t)
+			writeTestFile(t, session, `{"org_id":"old","session_key":"old-session"}`)
+			before := readFileString(t, session)
+			calls := make(chan string, 2)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls <- r.URL.Path
+				if r.URL.Path == "/models" {
+					switch failure {
+					case "organization mismatch":
+						w.Header().Set("openai-organization", "different-org")
+					case "organization missing":
+					case "organization rejected":
+						w.WriteHeader(403)
+					default:
+						w.Header().Set("openai-organization", "key-organization")
+					}
+					return
+				}
+				if !strings.HasPrefix(failure, "balance") {
+					t.Error("unverified organization reached balance")
+				}
+				switch failure {
+				case "balance denied":
+					w.WriteHeader(401)
+				case "balance unavailable":
+					w.WriteHeader(503)
+				}
+				fmt.Fprint(w, "portal-secret")
+			}))
+			defer srv.Close()
+			c.portalBase = srv.URL
+			c.providerPreset = func(name string, auth *codex.Auth) codex.Options {
+				opts := providerOptions(name, auth)
+				opts.ModelsURL = srv.URL + "/models"
+				return opts
+			}
+			want := "Codex 포털에 연결하지 못함"
+			if failure == "session read" {
+				c.readCodexSession = func(context.Context, string) (codex.Portal, error) {
+					return codex.Portal{}, errors.New("portal-secret")
+				}
+				want = "브라우저를 띄우지 못함"
+			}
+			portalPost(t, h, "/provider/portal", `{"provider":"codex","key":"codex"}`, 202)
+			c.workWG.Wait()
+			state := portalLoginView(t, h, "codex")
+			if state.Pending || state.Error != want || readFileString(t, session) != before {
+				t.Fatal("failed login changed prior session or public state", state)
+			}
+			wantCalls := 1
+			if strings.HasPrefix(failure, "balance") {
+				wantCalls = 2
+			} else if failure == "session read" {
+				wantCalls = 0
+			}
+			if len(calls) != wantCalls {
+				t.Fatal("wrong verification scope", len(calls), wantCalls)
+			}
+		})
+	}
+}
+
+func caseCodexPortalCancel(t *testing.T) {
+	testHome(t)
+	for _, boundary := range []string{"session", "organization", "balance"} {
+		t.Run(boundary, func(t *testing.T) {
+			c, h, session, cancel := newCodexPortalConsole(t)
+			writeTestFile(t, session, `{"org_id":"old","session_key":"old-session"}`)
+			before := readFileString(t, session)
+			entered, ended := make(chan struct{}), make(chan struct{})
+			if boundary == "session" {
+				c.readCodexSession = func(ctx context.Context, _ string) (codex.Portal, error) {
+					close(entered)
+					defer close(ended)
+					<-ctx.Done()
+					return codex.Portal{}, ctx.Err()
+				}
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/models" && boundary != "organization" {
+					w.Header().Set("openai-organization", "key-organization")
+					return
+				}
+				close(entered)
+				defer close(ended)
+				<-r.Context().Done()
+			}))
+			defer srv.Close()
+			defer cancel()
+			c.portalBase = srv.URL
+			c.providerPreset = func(name string, auth *codex.Auth) codex.Options {
+				opts := providerOptions(name, auth)
+				opts.ModelsURL = srv.URL + "/models"
+				return opts
+			}
+			portalPost(t, h, "/provider/portal", `{"provider":"codex","key":"codex"}`, 202)
+			awaitSignal(t, entered)
+			cancel()
+			c.joinWork()
+			awaitSignal(t, ended)
+			if state := portalLoginView(t, h, "codex"); state.Pending || state.Error == "" || readFileString(t, session) != before {
+				t.Fatal("canceled login did not preserve prior session", state)
+			}
+			release, err := codex.LockFile(contractContext(t), portalLockPath(session))
+			designOK(t, err)
+			designOK(t, release())
+			c.ctx = contractContext(t)
+			out := consolePost(h, "/provider/portal", `{"provider":"codex","key":"codex"}`)
+			if out.Code != 409 || !strings.Contains(out.Body.String(), "UI가 종료 중입니다") {
+				t.Fatal("closed UI admitted login", out.Code, out.Body)
+			}
+		})
 	}
 }
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {$,T,table,row,band,keys,posts,clear,point,dragTo,hostile,box,safe,role,first,openAccounts} from './console_account_setup.mjs';
-import {document,run,flush,dispatch,move,V,mediaChange} from './console_dom_fixture.mjs';
+import {document,run,flush,dispatch,move,V,mediaChange,eventStream,snapshot} from './console_dom_fixture.mjs';
 
 const css=await readFile(new URL('./console/console.css',import.meta.url),'utf8');
 const partColors=new Map([...css.matchAll(/(--p-[\w-]+)\s*:\s*([^;{}]+);/g)].map(([,name,value])=>[name,value.trim()]));
@@ -390,6 +390,40 @@ assert.equal($('claude-key-input').getAttribute('type'),'password');$('account-d
 box.innerHTML=V.accountRow({provider:hostile,key:hostile,name:hostile,error:hostile,account_id:hostile,kind:'',rank:1,state:'idle',plan:hostile});safe(box,hostile);
 assert.equal(box.querySelector('tr').dataset.account,hostile);assert.equal(box.querySelector('tr').dataset.provider,hostile);assert.equal(box.querySelector('[data-action="provider-disconnect"]').dataset.name,hostile);assert.match(box.querySelector('.badge').textContent,/대기/);
 box.innerHTML=V.accountRow({provider:'codex',key:hostile,name:'Alias',rank:1,kind:'oauth',state:'idle'},{});assert.equal(box.querySelector('[data-credits]').dataset.credits,hostile);assert.equal(box.querySelector('[data-credits]').getAttribute('aria-pressed'),'false');assert.equal(box.querySelectorAll('img,script,[onerror],[onclick]').length,0);
+await codexPortalBalance();
+async function codexPortalBalance(){
+ snapshot.engine.state='running';
+ run(`
+  state.snapshot.engine.state='running';state.quota='codex-9';
+  accountRows.push({provider:'codex',key:'codex-9',rank:9,name:'Codex portal key',kind:'api_key',connected:true,tracked:true,portal:true});
+  accountLimits.splice(0,accountLimits.length,{...accountRows.at(-1),credits:'',credit_state:'',observed_at:'',error:''});
+ `);
+ await run('refresh(true)');await flush();
+ const use=()=>row('codex-9').querySelector('.quota-use').textContent;
+ const notify=async()=>{await eventStream.handlers.tables({data:JSON.stringify({project:run('currentProject()'),tables:['quotas']})});await flush();};
+ assert.match(use(),/API 크레딧/);assert.doesNotMatch(use(),/\$0\.00/);
+ const menu=$('quota-menu');menu.open=true;menu.dispatchEvent({type:'toggle'});await flush();
+ assert.ok(run('state.quotaPending'));assert.equal($('quota-list').querySelector('.quota-status')?.getAttribute('aria-label'),'조회 중…');
+ assert.equal(posts().at(-1).path,'/quota/refresh');
+ run(`accountLimits[0].credits='$166.89';accountLimits[0].credit_state='usable';accountLimits[0].observed_at=new Date(state.quotaPending+1).toISOString();`);
+ await notify();
+ assert.equal(run('state.quotaPending'),0);assert.doesNotMatch($('quota-list').textContent,/조회 중…/);
+ assert.match(use(),/잔액 \$166\.89/);assert.match($('quota-list').textContent,/잔액 \$166\.89/);
+ assert.match(menu.querySelector('summary').textContent,/잔액 \$166\.89/);
+ run(`accountLimits[0].credits='$0.00';accountLimits[0].credit_state='none';`);await notify();
+ assert.match(use(),/잔액 \$0\.00/);assert.match($('quota-list').textContent,/잔액 \$0\.00/);
+ menu.open=false;menu.dispatchEvent({type:'toggle'});menu.open=true;menu.dispatchEvent({type:'toggle'});await flush();
+ assert.ok(run('state.quotaPending'));
+ run(`accountLimits[0].error='포털 로그인 필요';accountLimits[0].error_at=new Date(state.quotaPending+1).toISOString();`);await notify();
+ assert.equal(run('state.quotaPending'),0);assert.match(use(),/잔액 \$0\.00/);assert.match(use(),/마지막 확인/);
+ assert.match($('quota-list').textContent,/잔액 \$0\.00/);assert.match($('quota-list').textContent,/마지막 확인/);
+ for(const root of [row('codex-9').querySelector('.quota-use'),$('quota-list')])assert.equal(root.querySelector('.stale').dataset.tip,'포털 로그인 필요');
+ run(`accountRows.find(a=>a.key==='codex-9').tracked=false;accountLimits[0].tracked=false;accountLimits[0].credits='';`);
+ await notify();menu.open=false;menu.dispatchEvent({type:'toggle'});menu.open=true;menu.dispatchEvent({type:'toggle'});await flush();
+ assert.equal(run('state.quotaPending'),0);assert.match(use(),/API 크레딧/);assert.doesNotMatch(use(),/관측|마지막 확인|포털 로그인 필요/);
+ assert.doesNotMatch($('quota-list').textContent,/조회 중…|마지막 확인|포털 로그인 필요/);
+ console.log('PASS Codex portal balance: unobserved vs zero, same account/panel/summary balance, real menu refresh, observation/error completes wait, last good value/time and sessionless immediate completion');
+}
 for(const percent of [99,100])for(const reset of ['2020-01-01','2099-01-01'])for(const allow of [false,true])for(const credit of ['none','usable']){
  box.innerHTML=V.quotaCells({key:'codex',connected:true,credit_state:credit,windows:[{label:'5h',used_percent:percent,resets_at:reset},{label:'week',used_percent:10,resets_at:'2099-01-01'}]},{codex:allow});
  const lines=box.querySelectorAll('.quota-line'),expected=percent===100&&reset==='2099-01-01';
