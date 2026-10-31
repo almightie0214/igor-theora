@@ -122,6 +122,8 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 
 - **L15716.0 — 설계자에게 보인 수치를 검토자도 쓸 수 있다는 가정은 packet이 검증한다.** 설계 계약은 검토자가 설계자의 주장 대신 `save_draft` 결과의 width 수치를 쓰게 했지만, 독립 검토 packet을 만드는 `core/engine/design_review.go`의 `designReviewPacket`이 저장 카드의 edges를 버리고 설계 Markdown과 답만 넘겨 검토자에게는 그 줄이 없었다. 원인 자리에서 고정된 `chat.Draft`의 tasks·edges를 `GraphWidth`에 넘겨 Goal id·초안 revision에 묶인 `# Graph width` 절을 추가했다. review/register 출처와 수정 뒤 재검토가 이 함수를 공유하므로 함께 해결됐고 PASS 재사용은 새 검토자 요청이 없어 바꾸지 않았다. DESIGN §12.3·§20.6, REVIEW-PROTOCOL, 검토자 계약의 근거 표현도 "엔진 계산 줄" 쪽으로 맞췄다. 자료에 따르면 `TestDesignRegistration`의 register 사례와 review→수정→재검토 사례가 실제 provider 요청에서 그 절을 확인하며, 수정 전에는 절이 비어 실패했다. 설계 Markdown에 일부러 다른 수치를 적어도 엔진 절이 이긴다. 이 위키가 테스트를 다시 실행하지는 않았다.
 
+- **L17514.0 — 과거 등록 연결은 현재 판본의 등록 여부가 아니다.** `designLiveGoals`·`designDrafts`가 초안의 `GoalID`(과거 Goal 연결)를 "현재 revision이 등록됐다"로 읽어, 같은 대화에서 검토·등록한 뒤 새 판본을 저장하면 그 초안이 설계자 요청의 후보와 관련 Goal 문맥에서 빠졌다. 등록 writer는 연결과 `registered_run`을 남기고 새 저장은 revision·본문만 바꾼다. 소유 경계인 `core/engine/design_goal_context.go`의 `designLiveGoals`에서 `Revision != RegisteredRevision`으로 후보를 한 번 고르고 `# Draft`와 `# Related goals`가 그 목록을 함께 쓰며, 형제 `designDrafts`의 `GoalID` 필터는 제거됐다. 자료에 따르면 수정 전 좁은 회귀 검사는 r2 초안과 `related_goals` 누락으로 실패했고 `TestDesignInputSnapshot`·`TestDesignRegistration` 계열의 같은 대화 r1 등록→새 판본 사례가 이를 지킨다. 이 위키가 테스트를 다시 실행하지는 않았다 ([[related-goals-context]]).
+
 ## 화면 본문 조회 전환 ([[screen-demand-read]])
 
 `screen-demand-read`의 `search-keys`·`search-view` 검토에서 나온 교훈이다. 검사 결과는 교훈 자료의 서술이며 이 위키가 다시 실행하지 않았다.

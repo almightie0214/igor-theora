@@ -58,6 +58,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[console-photo-viewer]] — 보낸·작성 중·전송 기록 사진을 화면 안 dialog로 여는 뷰어, 사진 집합 소유권, 확대·핀치·전체화면, 닫기와 정리 경계
 - [[deps-graph-width]] — deps 그래프의 `width:` 줄(초안 저장·설계 검토 packet·`goal add`), 불필요한 선행을 가리는 계약 기준과 다섯째 검토 질문, `goal update`의 `drop_deps`와 같은 id 초안 등록의 deps 규칙
 - [[design-chat]] — 설계 대화, 초안·리뷰·등록, 대기열·끼어들기·중지, 목록 미리보기, 일반 정책으로 돌아간 옛 넘김 대화와 비서 이름
+- [[related-goals-context]] — Goal 카드의 `related_goals`(문맥이지 deps 아님)의 저장·검증·생략/`[]` 의미와 설계자·설계 검토 packet의 공용 조립(`designGoalContext`), 후보 선택 경계
 - [[task-question-chat]] — 비종료 질문·답 대기와 공통 입력, 제거된 종료형 경로, 이력 판독과 받은편지함·회고 집계
 - [[chat-standby]] — 채팅 시작·정지·수거를 관리 Tick과 분리한 채팅 루프(`chatMu`·`chatWake`), Task admission과의 분리, 대화별 실패 대기 `chatWait`, 호스트 Wake 직접 전달, 종료·교체 경계
 - [[screen-terms]] — 사람에게 보이는 글의 역할 이름(화면 역할명)·"대화" 용어 규칙, 활동어 "검토"(설계 검토·Goal 최종 검토), 적용 경계와 원문으로 남는 저장 글, agent `# Language` 용어 줄
@@ -65,6 +66,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 ## 지식 체계와 기록
 
 - [[project-wiki]] — 이 위키의 형식 규약, 사서 역할, 제출 검사, 게시, 사람 페이지 경계
+- [[operator-guides]] — README·운영 브리프(다섯 절)·AGENTS.md가 맡는 일의 분리, 사람이 하는 일과 엔진이 하는 일의 구별, 현행 참조와 문구 고정 테스트 결정
 - [[feature-owned-files]] — 독립 기능의 수정이 기능 소유 파일에서 끝나도록 agent·engine 선언과 콘솔 행 구성·쓰기 실행기를 나눈 결과, 하지 않은 것, 대기 감소 확인 범위
 - [[review-lessons]] — 리뷰 지적에서 얻은 깨진 가정과 현재 지켜야 할 경계
 - [[recent-goals]] — 최근 Goal들의 결과와 확인한 코드 위치

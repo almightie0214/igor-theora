@@ -30,4 +30,4 @@ LLM 방향 감독 역할, 충돌 해소 전용 역할·자동 rebase, 전역 자
 
 ## 어디서 이어 읽나
 
-저장소 배치와 의존 방향은 [[repo-map]], 프로세스 구조는 [[engine-process]], 화면은 [[console-ui]], 최근 Goal이 바꾼 것은 [[recent-goals]]에 있다. 운영자 관점은 `docs/core/OPERATOR-BRIEF.md`, 리뷰 절차는 `docs/core/REVIEW-PROTOCOL.md`가 정본이다.
+저장소 배치와 의존 방향은 [[repo-map]], 프로세스 구조는 [[engine-process]], 화면은 [[console-ui]], 최근 Goal이 바꾼 것은 [[recent-goals]]에 있다. 운영자 관점은 `docs/core/OPERATOR-BRIEF.md`, 리뷰 절차는 `docs/core/REVIEW-PROTOCOL.md`가 정본이다. 사람 안내 문서의 책임 분리는 [[operator-guides]]에 있다.
