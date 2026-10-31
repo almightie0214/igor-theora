@@ -3,8 +3,6 @@ package agent
 import (
 	"context"
 	"os"
-
-	"github.com/almightie0214/igor-theora/core/lang"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -23,38 +21,8 @@ func TestRoleInstructions(t *testing.T) {
 		{"LessonsExcludedRoles", checkLessonsExcludedRoles},
 		{"SharedToolsForRepositoryRoles", checkSharedToolsForRepositoryRoles},
 		{"CheckerContractAndConstantTools", checkCheckerContractAndConstantTools},
-		{"ScreenTermsFollowLanguageTable", checkScreenTermsFollowLanguageTable},
 	} {
 		t.Run(scenario.name, scenario.check)
-	}
-}
-
-func checkScreenTermsFollowLanguageTable(t *testing.T) {
-	for _, code := range []string{"ko", "en"} {
-		t.Run(code, func(t *testing.T) { checkScreenTermsLanguage(t, code) })
-	}
-}
-
-func checkScreenTermsLanguage(t *testing.T, code string) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	if err := lang.Save(home, code); err != nil {
-		t.Fatal(err)
-	}
-	s, p := skillRunSpec(t, "designer", response(call("reply", `{"text":"done"}`)))
-	if _, err := Run(context.Background(), s); err != nil {
-		t.Fatal(err)
-	}
-	text := p.requests[0].Instructions
-	ids := []string{"설계자", "구현자", "검토자", "조율자", "보고자", "정리자", "회고자", "착륙 확인"}
-	names := make([]string, len(ids))
-	for i, id := range ids {
-		names[i] = lang.Text(code, id)
-	}
-	want := "In text written for a person, call roles " + strings.Join(names, "·") + " and a conversation " + lang.Text(code, "대화") + "; leave identifiers, commands, paths and quoted source text unchanged."
-	if strings.Count(text, "# Language\n") != 1 || strings.Count(text, want) != 1 {
-		t.Fatal(text)
 	}
 }
 

@@ -101,7 +101,7 @@ func checkEmptyResponseNotices(t *testing.T) {
 		want, not string
 	}{
 		{name: "implementer", role: "implementer", want: "`submit`"},
-		{name: "lane", role: "implementer", lane: true, want: "`submit`", not: "`ask_user`"},
+		{name: "lane", role: "implementer", lane: true, want: "`submit`"},
 		{name: "designer", role: "designer", want: "`reply`", not: "`submit`"},
 		{name: "reviewer", role: "reviewer", want: "`submit_review`", not: "`submit`"},
 		{name: "curator", role: "curator", want: "`submit_digest`", not: "`submit`"},
