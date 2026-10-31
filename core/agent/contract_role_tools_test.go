@@ -34,7 +34,6 @@ func TestRoleTools(t *testing.T) {
 		{"DesignerNewChat", checkDesignerNewChat},
 		{"DesignerNewChatArguments", checkDesignerNewChatArguments},
 		{"hidden lane tools", checkHiddenLaneTools},
-		{"removed question tool", checkRemovedQuestionTool},
 		{"fixed tools exclusion", checkExcludedTools},
 		{"candidate tool roles", checkCandidateToolRoles},
 		{"arm contracts", checkArmContracts},
@@ -225,7 +224,7 @@ func checkCheckerFiles(t *testing.T) {
 
 func checkCheckerRun(t *testing.T) {
 	t.Parallel()
-	s, p := skillRunSpec(t, "checker", response(call("submit", `{"summary":"bad","tests_run":[]}`), call("ask_user", `{"question":"bad"}`)), response(call("submit_check", `{"items":[]}`)))
+	s, p := skillRunSpec(t, "checker", response(call("submit", `{"summary":"bad","tests_run":[]}`)), response(call("submit_check", `{"items":[]}`)))
 	s.TempDir, s.RunAllow = t.TempDir(), [][]string{{"node", "{tmp}/capture.js"}}
 	s.CheckItems = func([]CheckItem) error { return nil }
 	ran := false
@@ -248,10 +247,8 @@ func checkCheckerRun(t *testing.T) {
 	if err != nil || r.Check == nil || len(r.Check.Items) != 0 || r.Kind != "submit_check" {
 		t.Fatalf("empty check: %+v %v", r, err)
 	}
-	for _, name := range []string{"submit", "ask_user"} {
-		if out := skillOutput(t, p.requests[1].Items, name); !strings.HasPrefix(out, "unknown tool:") {
-			t.Fatalf("checker accepted %s: %q", name, out)
-		}
+	if out := skillOutput(t, p.requests[1].Items, "submit"); !strings.HasPrefix(out, "unknown tool:") {
+		t.Fatalf("checker accepted submit: %q", out)
 	}
 	var names []string
 	for _, tool := range p.requests[0].Tools {
@@ -356,27 +353,6 @@ func checkHiddenLaneTools(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func checkRemovedQuestionTool(t *testing.T) {
-	for _, lane := range []bool{false, true} {
-		s, p := testSpec(t, response(call("ask_user", `{"question":"decide"}`), call("write_file", `{"path":"continued","content":"work"}`)), response(roleEnd("implementer")))
-		s.Lane = lane
-		r, err := Run(t.Context(), s)
-		if err != nil || r.Kind != "submit" || len(p.requests) != 2 {
-			t.Fatalf("lane=%v kind=%s requests=%d err=%v", lane, r.Kind, len(p.requests), err)
-		}
-		for _, tool := range p.requests[0].Tools {
-			if tool.Name == "ask_user" {
-				t.Fatal("removed question tool advertised")
-			}
-		}
-		loopEqual(t, skillOutput(t, p.requests[1].Items, "ask_user"), "unknown tool: ask_user")
-		data, err := os.ReadFile(filepath.Join(s.Worktree, "continued"))
-		if err != nil || string(data) != "work" {
-			t.Fatalf("question prevented other work: %q %v", data, err)
-		}
 	}
 }
 
@@ -605,7 +581,7 @@ func checkRetroCardsValidation(t *testing.T) {
 	if err != nil || r.Cards == nil || len(r.Cards.Cards) != 0 || len(p.requests) != 1 {
 		t.Fatalf("empty %+v %v", r, err)
 	}
-	for _, name := range []string{"write_file", "edit_file", "delete_file", "run", "read_output", "submit", "ask_user", "reply"} {
+	for _, name := range []string{"write_file", "edit_file", "delete_file", "run", "read_output", "submit", "reply"} {
 		if toolAvailable("retro", name) {
 			t.Fatalf("retro has %s", name)
 		}
