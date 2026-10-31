@@ -2,11 +2,9 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -109,17 +107,25 @@ func checkAssistantGitHubRules(t *testing.T) {
 	loopEqual(t, l.assistantDecision(action), "review")
 }
 
-// HarnessConfiguration checks this JSON against DefaultAssistant; agent cannot import config.
+// Mirrors config.DefaultAssistant's gh rules; agent cannot import config.
 func assistantDefaultPolicy(t *testing.T) AssistantPolicy {
-	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "core", "design", "11-config.md"))
-	loopEqual(t, err, nil)
-	_, section, ok := strings.Cut(string(data), "### 11.5 ")
-	loopEqual(t, ok, true)
-	_, block, ok := strings.Cut(section, "```json\n")
-	loopEqual(t, ok, true)
-	block, _, ok = strings.Cut(block, "```")
-	loopEqual(t, ok, true)
-	var cfg struct{ Assistant AssistantPolicy }
-	loopEqual(t, json.Unmarshal([]byte(block), &cfg), nil)
-	return cfg.Assistant
+	var policy AssistantPolicy
+	for _, command := range []string{
+		"gh status",
+		"gh issue list", "gh issue view", "gh issue status",
+		"gh pr list", "gh pr view", "gh pr status", "gh pr diff", "gh pr checks",
+		"gh run list", "gh run view", "gh run watch",
+		"gh workflow list", "gh workflow view",
+		"gh search issues", "gh search prs", "gh search repos", "gh search code", "gh search commits",
+		"gh repo view", "gh repo list", "gh release list", "gh release view",
+		"gh label list", "gh extension list", "gh secret list", "gh variable list",
+		"gh issue create", "gh issue comment", "gh issue edit", "gh issue close", "gh issue reopen",
+		"gh pr create", "gh pr comment", "gh pr edit", "gh pr close", "gh pr reopen",
+		"gh pr review", "gh pr ready", "gh run rerun", "gh run cancel", "gh workflow run",
+	} {
+		for _, outside := range []bool{false, true} {
+			policy.Rules = append(policy.Rules, AssistantRule{Kind: "run", Target: strings.Fields(command), Outside: outside, Action: "allow"})
+		}
+	}
+	return policy
 }

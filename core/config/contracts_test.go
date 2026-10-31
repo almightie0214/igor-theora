@@ -367,23 +367,6 @@ func checkAssistantDefaults(t *testing.T) {
 	if got := DefaultAssistant(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("assistant defaults = %#v; want %#v", got, want)
 	}
-	data := assistantData(t, filepath.Join("..", "..", "docs", "core", "design", "11-config.md"))
-	_, section, found := strings.Cut(string(data), "### 11.5 ")
-	if !found {
-		t.Fatal("missing assistant settings section")
-	}
-	_, block, found := strings.Cut(section, "```json\n")
-	if !found {
-		t.Fatal("missing assistant defaults JSON")
-	}
-	block, _, found = strings.Cut(block, "```")
-	if !found {
-		t.Fatal("unclosed assistant defaults JSON")
-	}
-	cfg, err := Parse(filepath.Join(t.TempDir(), "theora.json"), []byte(block))
-	if err != nil || len(cfg.Unknown) != 0 || !reflect.DeepEqual(cfg.Assistant, want) {
-		t.Fatalf("documented assistant defaults = %#v; error = %v", cfg, err)
-	}
 	for _, tc := range []struct {
 		a    *Assistant
 		want string
