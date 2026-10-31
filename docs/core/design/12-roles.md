@@ -8,7 +8,7 @@
 
 중간 diff를 감시하는 LLM 방향 감독 역할은 두지 않는다. 확정 결정·질문과 종료 소모 실패의 선택을 판단하는 `advisor`는 reviewer 설정을 쓰는 읽기 전용 자식 역할이며 별도 모델 설정 행은 없다 (§12.3-2). `roles.babysitter`는 모르는 키다(§11.1). 시작 초기화의 resetWatch는 `theora-babysitter/babysitter`의 running watch 행만 interrupted로 닫고 예약 Goal이나 새 watch run은 만들지 않는다.
 
-실패 선택을 제출하는 검토자는 읽기 전용이며 그래프·실행 선택·상태를 직접 바꾸지 않는다. split은 작은 Task 사양·실제 deps·원 Task 통합 의무를 제출하고 engine/store가 source·결정 완결·현재성·일반 갱신 제한을 검증한 뒤 원자 적용한다. 원래 결과·완료 조건·선행을 유지하며 비교 분할은 거부한다. 저장 선택의 분할 적용 소비만 준비되어 있고 실제 실패 정책·자동 분할 생산은 비활성이다 (§4.2·§5.3·§10.4).
+실패 선택을 제출하는 검토자는 읽기 전용이며 그래프·실행 선택·상태를 직접 바꾸지 않는다. split은 작은 Task 사양·실제 deps·원 Task 통합 의무를 제출하고 engine/store가 source·결정 완결·현재성·일반 갱신 제한을 검증한 뒤 원자 적용한다. 원래 결과·완료 조건·선행을 유지하며 비교 분할은 거부한다. `Store.Open`은 일회 저장 표식 `attempt_choices_active`를 기본 0으로 설치할 뿐이며, 엔진 reset 초기화의 `ActivateAttemptChoices`가 admission 전에 0→1을 원자 확정한다. 활성화는 실행 선택을 켜지 않는다. 활성 실행의 실제 소모 실패는 continue/split/human 판단과 확정 선택의 적용으로 이어지고, 저장된 요청·결정·적용 기록은 비트와 무관하게 일반 단계 복원보다 먼저 소비하여 중단 뒤에도 같은 source를 한 번만 적용한다 (§4.2·§4.4·§5.3·§10.4·§15.2).
 
 #### 출처와 대체
 
@@ -99,7 +99,7 @@ prior·reraises·fixed·rejected와 설계 review의 해결 기준은 `roles/rev
 
 `advisor`는 확정한 결정·질문 또는 종료 소모 실패 요청 한 건을 판단하는 읽기 전용 검토자다. 자기 `roles/advisor/agent.md`와 `tools.md`를 쓰며 reviewer·cause 계약을 복제하거나 대신 조립하지 않는다. 하네스·프로젝트 역할 대체·원문 길이·위키 읽기는 §12.1을 따른다. 별도 모델 설정 없이 reviewer 사슬을 사용하고 비교 Task에서도 고정 reviewer 사슬을 따른다.
 
-도구는 read_file·list_dir·search·read_output과 종료 submit_advice뿐이다. 결정은 ok 또는 공백 아닌 방향 지시 redirect, 질문은 상황 요약과 해결 방법 answer 또는 사람이 할 일과 이유 human으로 답한다. 실패 준비 요청은 원인·다음 접근의 continue, 작은 선행과 원 Task 통합 의무를 제안하는 split, 기존 human 중 하나다. 이는 선택 제출이지 Task 분할·전이 권한이 아니며 자동 생산·적용을 활성화하지 않는다. 실패 source 소유·공통 소모/continuation 검증·실제 호출 결정·Markdown 완결은 엔진과 저장 writer가 맡는다 (§4.4·§5.3–5.4). 틀린 요청 id·판정 종류·빈 필수 값은 같은 자식에서 보완한다. 쓰기·명령·중간 diff 감독·Task 분할·Goal 변경·최종 독립 검토 권한은 없다. Task 입력이 활성일 때 구현자의 확정 결정과 비종료 질문이 이 경계를 사용한다. redirect는 finding이나 사전 승인이 아니며 구현자가 관련 결정에 근거를 남겨 거절할 수 있다. 최종 독립 검토자는 원 지시·저장 판정·실패와 구현 응답을 함께 본다. lane은 질문하지 않고 자기 결정의 검토를 합류한 뒤 부모에게 보고하며 지시의 출처를 부모 Task 입력에 남긴다.
+도구는 read_file·list_dir·search·read_output과 종료 submit_advice뿐이다. 결정은 ok 또는 공백 아닌 방향 지시 redirect, 질문은 상황 요약과 해결 방법 answer 또는 사람이 할 일과 이유 human으로 답한다. 실패 요청은 원인·다음 접근의 continue, 작은 선행과 원 Task 통합 의무를 제안하는 split, 기존 human 중 하나다. 이는 선택 제출이지 Task 분할·전이 권한이 아니며 실제 실패 요청의 생산과 확정 선택의 적용은 엔진과 저장 writer가 소유한다. 실패 source 소유·공통 소모/continuation 검증·실제 호출 결정·Markdown 완결은 엔진과 저장 writer가 맡는다 (§4.4·§5.3–5.4). 틀린 요청 id·판정 종류·빈 필수 값은 같은 자식에서 보완한다. 쓰기·명령·중간 diff 감독·Task 분할·Goal 변경·최종 독립 검토 권한은 없다. Task 입력이 활성일 때 구현자의 확정 결정과 비종료 질문이 이 경계를 사용한다. redirect는 finding이나 사전 승인이 아니며 구현자가 관련 결정에 근거를 남겨 거절할 수 있다. 최종 독립 검토자는 원 지시·저장 판정·실패와 구현 응답을 함께 본다. lane은 질문하지 않고 자기 결정의 검토를 합류한 뒤 부모에게 보고하며 지시의 출처를 부모 Task 입력에 남긴다.
 
 ### 12.4 Maestro
 

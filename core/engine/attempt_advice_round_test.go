@@ -83,15 +83,32 @@ func prepareAttemptRoundChoice(t *testing.T, f *fixture, a *attemptState, source
 }
 
 func checkAttemptAdviceRounds(t *testing.T) {
-	t.Run("missing terminal decision", func(t *testing.T) {
-		f, a, source := attemptAdviceFixture(t, "gate", graph.GateFailed, "{}")
-		if child, err := f.e.attemptAdvice(f.ctx, a, source); err == nil || child.ID != 0 {
-			t.Fatal("missing terminal evidence became a successful decision", child, err)
-		}
-		if rows := laneRows(t, f, source); len(rows) != 0 {
-			t.Fatal("missing evidence started judgment", rows)
-		}
-	})
+	for _, row := range []struct {
+		name, result, reason string
+		later                bool
+	}{
+		{"missing terminal decision", `{}`, "", false},
+		{"different blocked reason", `{}`, "review_rejected", false},
+		{"later main execution", `{}`, "gate_failed", true},
+		{"explicit null terminal decision", `{"attempt_end":null}`, "gate_failed", false},
+		{"inconsistent terminal decision", `{"attempt_end":{"max_fix_rounds":2,"ordinary_rounds":1,"consuming":true}}`, "gate_failed", false},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			f, a, source := attemptAdviceFixture(t, "gate", graph.GateFailed, row.result)
+			if row.reason != "" {
+				scopeSQL(t, f, `UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id='g1' AND id='t1'`, row.reason)
+			}
+			if row.later {
+				designOK(t, f.e.openStage(f.ctx, a, "implement"))
+			}
+			if child, err := f.e.attemptAdvice(f.ctx, a, source); err == nil || child.ID != 0 {
+				t.Fatal("missing terminal evidence became a successful decision", child, err)
+			}
+			if rows := laneRows(t, f, source); len(rows) != 0 {
+				t.Fatal("missing evidence started judgment", rows)
+			}
+		})
+	}
 	for _, stage := range []string{"gate", "review"} {
 		for _, state := range []string{"gap", "pending", "confirmed"} {
 			t.Run(stage+"/"+state, func(t *testing.T) {

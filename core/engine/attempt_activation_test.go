@@ -30,6 +30,9 @@ func TestAttemptActivation(t *testing.T) {
 	t.Run("human wait and answer", checkAttemptReturnHuman)
 	t.Run("fixed compare", checkAttemptReturnCompare)
 	t.Run("past blocked and independent task", checkAttemptReturnBlocked)
+	for _, stage := range []string{"gate", "review"} {
+		t.Run("past blocked without terminal metadata/"+stage, func(t *testing.T) { checkAttemptReturnPastRound(t, stage) })
+	}
 	t.Run("later failures after return", checkAttemptReturnLater)
 	t.Run("activation rollback and once", checkActivationOnce)
 	for _, status := range []graph.Status{graph.Running, graph.Blocked} {

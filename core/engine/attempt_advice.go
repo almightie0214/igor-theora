@@ -94,7 +94,7 @@ func (e *Engine) attemptAdviceSource(ctx context.Context, task graph.Task, sourc
 
 func (e *Engine) attemptAdviceContinuation(ctx context.Context, run store.Run, before, after []store.Run) (bool, error) {
 	if run.Failure == graph.GateFailed || run.Failure == graph.ReviewRejected {
-		return e.attemptAdviceRound(ctx, run, before)
+		return e.attemptAdviceRound(ctx, run, before, after)
 	}
 	a := &attemptState{}
 	if conflictContinue(run) != nil {

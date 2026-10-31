@@ -69,6 +69,9 @@ func (s *Store) QueueAttemptAdvice(ctx context.Context, ref graph.TaskRef, sourc
 	if err != nil {
 		return err
 	}
+	if _, err := recordAttemptAdvice(ctx, tx, ref, sourceID, at); err != nil {
+		return err
+	}
 	if err := writeTaskTransition(ctx, tx, task, tr, at); err != nil {
 		return err
 	}
