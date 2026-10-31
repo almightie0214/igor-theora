@@ -1,0 +1,353 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+type streamRecord struct{ *httptest.ResponseRecorder }
+
+func (streamRecord) SetWriteDeadline(time.Time) error { return nil }
+
+type streamTestWriter struct {
+	*httptest.ResponseRecorder
+	phase                                   string
+	entered, release, interrupt, cancelHold chan struct{}
+	mu                                      sync.Mutex
+	deadline                                time.Time
+	deadlines                               int
+	blocked                                 bool
+	target                                  string
+	writeErr, flushErr, deadlineErr         error
+	interrupted                             sync.Once
+}
+
+func newStreamTestWriter(phase string) *streamTestWriter {
+	return &streamTestWriter{ResponseRecorder: httptest.NewRecorder(), phase: phase,
+		entered: make(chan struct{}), release: make(chan struct{}), interrupt: make(chan struct{})}
+}
+
+func (w *streamTestWriter) SetWriteDeadline(at time.Time) error {
+	w.mu.Lock()
+	w.deadline, w.deadlines = at, w.deadlines+1
+	err := w.deadlineErr
+	w.mu.Unlock()
+	if !at.IsZero() && !at.After(time.Now()) {
+		w.interrupted.Do(func() { close(w.interrupt) })
+		if w.cancelHold != nil {
+			<-w.cancelHold
+		}
+	}
+	return err
+}
+
+func (w *streamTestWriter) wait(phase string) error {
+	if phase != w.phase || w.blocked {
+		return nil
+	}
+	w.blocked = true
+	w.mu.Lock()
+	at := w.deadline
+	w.mu.Unlock()
+	var timeout <-chan time.Time
+	if !at.IsZero() {
+		timer := time.NewTimer(time.Until(at))
+		defer timer.Stop()
+		timeout = timer.C
+	}
+	close(w.entered)
+	select {
+	case <-w.release:
+		return nil
+	case <-w.interrupt:
+		return context.Canceled
+	case <-timeout:
+		return context.DeadlineExceeded
+	}
+}
+
+func (w *streamTestWriter) Write(data []byte) (int, error) {
+	if w.target == "" || strings.Contains(string(data), w.target) {
+		if err := w.wait("write"); err != nil {
+			return 0, err
+		}
+	}
+	if w.writeErr != nil {
+		return 0, w.writeErr
+	}
+	return w.ResponseRecorder.Write(data)
+}
+
+func (w *streamTestWriter) FlushError() error {
+	if w.target == "" || strings.Contains(w.Body.String(), w.target) {
+		if err := w.wait("flush"); err != nil {
+			return err
+		}
+	}
+	if w.flushErr != nil {
+		return w.flushErr
+	}
+	w.ResponseRecorder.Flush()
+	return nil
+}
+
+func streamAdvanceBy(delay time.Duration) {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	<-timer.C
+	synctest.Wait()
+}
+
+func streamRequest(ctx context.Context, path string) *http.Request {
+	r := httptest.NewRequest("GET", path, nil).WithContext(ctx)
+	r.Host = "localhost:1234"
+	return r
+}
+
+func streamFixture(t *testing.T, kind string) (*consoleSignals, http.Handler, string, func()) {
+	project, s, c, h := writeConsole(t)
+	if kind == "screen" {
+		return c.signals, h, "/events", func() { c.signals.screenChange(consoleProjectSources(project).Sources[0].ID, []string{"tasks"}) }
+	}
+	ctx, at := t.Context(), time.Now()
+	chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "stream"}, at)
+	designOK(t, err)
+	run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
+	designOK(t, err)
+	_, err = s.ClaimDesignQueue(ctx, chat, turn, 0, run, at)
+	designOK(t, err)
+	designOK(t, s.AppendEvent(ctx, run, "note", `{"design_stream":{"request":1,"attempt":1,"item":0,"kind":"reply","op":"append","text":"preview"}}`, at))
+	path := fmt.Sprintf("/api/design/stream/%d?turn=%d&run=%d", chat, turn, run)
+	finish := func() {
+		if err := s.AnswerDesignTurn(ctx, turn, run, "stored answer", store.DesignTurnMeta{}, at); err != nil {
+			t.Error(err)
+		}
+		c.signals.change(project, []string{"design_turns"})
+	}
+	return c.signals, h, path, finish
+}
+
+func caseScreenSendLife(t *testing.T) { checkStreamSendLife(t, "screen") }
+func caseDesignSendLife(t *testing.T) { checkStreamSendLife(t, "design") }
+
+func checkStreamSendLife(t *testing.T, kind string) {
+	for _, phase := range []string{"write", "flush"} {
+		for _, outcome := range []string{"slow", "cancel", "UI", "io"} {
+			t.Run(phase+"/"+outcome, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					signals, h, path, finish := streamFixture(t, kind)
+					checkStreamSend(t, kind, phase, outcome, signals, h, path, finish)
+				})
+			})
+		}
+	}
+	t.Run("start", func(t *testing.T) { checkStreamStart(t, kind) })
+	t.Run("keepalive", func(t *testing.T) { checkStreamKeepalive(t, kind) })
+	if kind == "design" {
+		t.Run("terminal", checkStreamTerminal)
+		t.Run("peer", checkDesignStreamPeer)
+	}
+}
+
+func checkStreamSend(t *testing.T, kind, phase, outcome string, signals *consoleSignals, h http.Handler, path string, finish func()) {
+	uiCtx, stopUI := context.WithCancel(t.Context())
+	defer stopUI()
+	ctx, cancel := context.WithCancel(uiCtx)
+	defer cancel()
+	w := newStreamTestWriter(phase)
+	w.cancelHold = make(chan struct{})
+	if outcome == "io" {
+		if phase == "write" {
+			w.writeErr = errors.New("write failed")
+		} else {
+			w.flushErr = errors.New("flush failed")
+		}
+	}
+	returned := make(chan struct{})
+	go func() { h.ServeHTTP(w, streamRequest(ctx, path)); close(returned) }()
+	<-w.entered
+	if outcome == "cancel" || outcome == "UI" {
+		if outcome == "UI" {
+			stopUI()
+		} else {
+			cancel()
+		}
+		<-w.interrupt
+		synctest.Wait()
+		screenStillWaiting(t, returned)
+		close(w.cancelHold)
+	} else {
+		streamAdvanceBy(6 * time.Second)
+		screenStillWaiting(t, returned)
+		close(w.release)
+		synctest.Wait()
+		if outcome == "slow" {
+			checkStreamFrame(t, w, kind)
+			if kind == "design" {
+				finish()
+			} else {
+				cancel()
+				<-w.interrupt
+			}
+			close(w.cancelHold)
+		}
+	}
+	<-returned
+	checkStreamNoSubscribers(t, signals)
+	w.mu.Lock()
+	before := w.deadlines
+	w.mu.Unlock()
+	cancel()
+	synctest.Wait()
+	if w.deadlines != before {
+		t.Error("callback touched writer after handler returned")
+	}
+	if kind == "design" && outcome == "slow" && !strings.Contains(w.Body.String(), "event: terminal\n") {
+		t.Error("normal end lost terminal", w.Body.String())
+	}
+}
+
+func checkStreamFrame(t *testing.T, w *streamTestWriter, kind string) {
+	want := "event: base\ndata: "
+	if kind == "design" {
+		want = "id: 1\nevent: snapshot\ndata: "
+	}
+	frame := strings.SplitN(w.Body.String(), "data: ", 2)
+	valid := len(frame) == 2 && json.Valid([]byte(strings.SplitN(frame[1], "\n\n", 2)[0]))
+	if !valid || !w.Flushed || !strings.HasPrefix(w.Body.String(), want) || !strings.HasSuffix(w.Body.String(), "\n\n") {
+		t.Error("slow request lost complete frame", w.Flushed, w.Body.String())
+	}
+}
+
+func checkStreamNoSubscribers(t *testing.T, signals *consoleSignals) {
+	signals.mu.Lock()
+	defer signals.mu.Unlock()
+	if len(signals.screens) != 0 || len(signals.listeners) != 0 || len(signals.notices) != 0 {
+		t.Error("stream subscriptions remain", len(signals.screens), len(signals.listeners), len(signals.notices))
+	}
+}
+
+func checkStreamKeepalive(t *testing.T, kind string) {
+	for _, phase := range []string{"write", "flush"} {
+		t.Run(phase, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				signals, h, path, _ := streamFixture(t, kind)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				w := newStreamTestWriter(phase)
+				w.target = ": keepalive"
+				returned := make(chan struct{})
+				go func() { h.ServeHTTP(w, streamRequest(ctx, path)); close(returned) }()
+				synctest.Wait()
+				streamAdvanceBy(31 * time.Second)
+				<-w.entered
+				streamAdvanceBy(6 * time.Second)
+				screenStillWaiting(t, returned)
+				close(w.release)
+				synctest.Wait()
+				if !strings.HasSuffix(w.Body.String(), ": keepalive\n\n") {
+					t.Error("slow keepalive was truncated", w.Body.String())
+				}
+				cancel()
+				<-returned
+				checkStreamNoSubscribers(t, signals)
+			})
+		})
+	}
+}
+
+func checkDesignStreamPeer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		signals, h, path, finish := streamFixture(t, "design")
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		w, peer := newStreamTestWriter("write"), newStreamTestWriter("")
+		returned, peerDone := make(chan struct{}), make(chan struct{})
+		go func() { h.ServeHTTP(w, streamRequest(ctx, path)); close(returned) }()
+		<-w.entered
+		go func() { h.ServeHTTP(peer, streamRequest(t.Context(), path)); close(peerDone) }()
+		synctest.Wait()
+		checkStreamFrame(t, peer, "design")
+		finish()
+		<-peerDone
+		screenStillWaiting(t, returned)
+		if !strings.Contains(peer.Body.String(), "event: terminal\n") || !strings.Contains(peer.Body.String(), "stored answer") {
+			t.Error("blocked connection prevented peer terminal", peer.Body.String())
+		}
+		cancel()
+		<-returned
+		checkStreamNoSubscribers(t, signals)
+	})
+}
+
+func checkStreamTerminal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		signals, h, path, finish := streamFixture(t, "design")
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		w := newStreamTestWriter("flush")
+		w.target = "event: terminal"
+		returned := make(chan struct{})
+		go func() { h.ServeHTTP(w, streamRequest(ctx, path)); close(returned) }()
+		synctest.Wait()
+		finish()
+		<-w.entered
+		streamAdvanceBy(6 * time.Second)
+		screenStillWaiting(t, returned)
+		close(w.release)
+		<-returned
+		if !w.Flushed || !strings.Contains(w.Body.String(), "id: 1\nevent: terminal\n") || !strings.Contains(w.Body.String(), "stored answer") || !strings.HasSuffix(w.Body.String(), "\n\n") {
+			t.Error("slow terminal lost stored answer/cursor", w.Body.String())
+		}
+		checkStreamNoSubscribers(t, signals)
+		before := w.deadlines
+		cancel()
+		synctest.Wait()
+		if before != w.deadlines {
+			t.Error("terminal left cancellation callback")
+		}
+	})
+}
+
+func checkStreamStart(t *testing.T, kind string) {
+	for _, input := range []string{"canceled", "unsupported", "deadline error"} {
+		t.Run(input, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				signals, h, path, _ := streamFixture(t, kind)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				w := newStreamTestWriter("")
+				var out http.ResponseWriter = w
+				if input == "canceled" {
+					cancel()
+				} else if input == "unsupported" {
+					out = w.ResponseRecorder
+				} else {
+					w.deadlineErr = errors.New("deadline failed")
+				}
+				h.ServeHTTP(out, streamRequest(ctx, path))
+				if strings.Contains(w.Body.String(), "event:") || input != "canceled" && w.Code != 500 {
+					t.Error("invalid stream start", w.Code, w.Body.String())
+				}
+				checkStreamNoSubscribers(t, signals)
+				before := w.deadlines
+				cancel()
+				synctest.Wait()
+				if w.deadlines != before {
+					t.Error("failed start left cancellation callback")
+				}
+			})
+		})
+	}
+}

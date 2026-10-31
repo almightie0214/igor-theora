@@ -413,10 +413,14 @@ func uiHoldScreen(t *testing.T, c *consoleControl, hold func(context.Context)) (
 
 func checkUIScreenJoin(t *testing.T) {
 	project, s := projectStore(t)
-	for _, phase := range []string{"base", "work"} {
+	for _, phase := range []string{"base", "work", "write", "flush"} {
 		for _, cancellation := range []string{"request", "UI"} {
 			t.Run(phase+"/"+cancellation, func(t *testing.T) {
-				checkUIScreenSourceJoin(t, project, s, phase, cancellation)
+				if phase == "write" || phase == "flush" {
+					checkUIScreenSendJoin(t, project, s, phase, cancellation)
+				} else {
+					checkUIScreenSourceJoin(t, project, s, phase, cancellation)
+				}
 			})
 		}
 	}
