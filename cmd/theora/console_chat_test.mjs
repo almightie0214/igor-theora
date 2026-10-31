@@ -1414,7 +1414,7 @@ test('bubble copy reads owned bodies at click time and keeps independent actions
 });
 
 test('settings tab exposes shared conversation profile and new-chat scope',()=>{
- const section=document.createElement('div');section.innerHTML=V.settings({...config,accounts:[],telegram:{},retro:{}},'chat');
+ const section=document.createElement('div');section.innerHTML=V.settings({...config,accounts:[],retro:{}},'chat');
  assert.equal(section.querySelector('a[href="/settings/chat"]').textContent,'대화');
  assert.equal(section.querySelector('#assistant-settings h2').textContent,'대화');
  assert.match(section.textContent,/프로필.*새 대화 기본 범위.*외부 글 경계.*허락 규칙/s);

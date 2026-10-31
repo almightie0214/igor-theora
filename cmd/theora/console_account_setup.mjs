@@ -79,7 +79,7 @@ run(`
   {provider:'coral',key:'coral',rank:1,name:'API 키 …1234',kind:'api_key'}
  ].map(a=>({...a,connected:true,expires_at:'2030-01-01T00:00:00Z',subscription_until:'2020-01-01T00:00:00Z'}));
  const accountLimits=accountRows.map(a=>({...a,credits:a.key==='codex'?'12.34':'',credit_state:['codex','claude'].includes(a.key)?'usable':a.key==='claude-2'?'':'none',windows:[{label:'5h',used_percent:100,resets_at:'2030-02-01T00:00:00Z'},{label:'1주',used_percent:10,resets_at:'2030-02-02T00:00:00Z'}]}));
- const accountSettings={accounts:accountRows,credits:{codex:true},roles:{},models:{},telegram:{},login_error:{provider:'claude',message:'login failed',at:'2026-01-01T00:00:00Z'},assistant:{mode:'sandbox',detect_threshold:0.65,rules:[{kind:'run',target:['last'],outside:false,action:'deny'},{kind:'run',target:['first'],outside:true,action:'ask'},{kind:'run',target:['middle'],outside:false,action:'allow'}]}};
+ const accountSettings={accounts:accountRows,credits:{codex:true},roles:{},models:{},login_error:{provider:'claude',message:'login failed',at:'2026-01-01T00:00:00Z'},assistant:{mode:'sandbox',detect_threshold:0.65,rules:[{kind:'run',target:['last'],outside:false,action:'deny'},{kind:'run',target:['first'],outside:true,action:'ask'},{kind:'run',target:['middle'],outside:false,action:'allow'}]}};
  const accountFetch=fetch;
  fetch=async(path,options={})=>{
   const url=new URL(path,location),reply=data=>({ok:true,status:200,json:async()=>data,text:async()=>JSON.stringify(data)});
