@@ -11,12 +11,13 @@ import (
 func CodexOptions(auth *Auth) Options {
 	if auth.IsAPIKey() {
 		return Options{
-			URL:       "https://api.openai.com/v1/responses",
-			ModelsURL: "https://api.openai.com/v1/models",
-			Encode:    requestBody,
-			Decode:    decodeProgress,
-			Headers:   func(string) map[string]string { return nil },
-			Limit:     codexKeyLimit,
+			URL:                "https://api.openai.com/v1/responses",
+			ModelsURL:          "https://api.openai.com/v1/models",
+			OrganizationHeader: "openai-organization",
+			Encode:             requestBody,
+			Decode:             decodeProgress,
+			Headers:            func(string) map[string]string { return nil },
+			Limit:              codexKeyLimit,
 			Reject: func(status int, raw []byte, message string) error {
 				if status == http.StatusNotFound && responseErrorCode(raw) == "model_not_found" {
 					return &ErrModelUnsupported{Status: status, Body: message}

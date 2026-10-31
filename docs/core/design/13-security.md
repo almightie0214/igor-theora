@@ -21,11 +21,12 @@ Theora는 사용자의 작업 tree를 임의 수정하지 않는다. 예외는 c
 토큰·API 키 원문은 자체 자격 파일(0600, temp+rename)과 메모리에서만 취급하고 로그·events/DB·오류·stdout·UI 응답에 넣지 않는다. 자격 경로는 프로젝트와 무관한 홈 `~/.theora/config/` 아래다. 홈은 `config.HomeDir()`가 정하며 로그인·로그아웃도 프로젝트 파일을 요구하지 않는다.
 
 - provider의 `<provider>-auth.json`·번호 auth 파일과 API 키 필드·갱신은 [§8.1](08-providers.md)을 따른다.
+- `Portal`의 쿠키와 선택 `SessionKey`(`session_key`)도 비밀이다. OpenAI 세션 키는 `CodexBalance`의 Bearer 인증에만 쓰고 모델 API 키·ChatGPT OAuth와 섞지 않는다. Hive·Claude 쿠키 요청에는 세션 키를 보내지 않으며 OpenAI 잔액 요청에는 쿠키를 보내거나 응답 쿠키를 채택하지 않는다. 포털 오류는 보낸 자격과 응답 쿠키 값을 함께 가린다(§8.5).
 - Web Push의 VAPID 개인 키와 구독 endpoint는 자격 자료다. 로그·오류·공개 응답에 넣지 않으며 전송 실패에는 endpoint나 서비스 응답 본문을 싣지 않는다. 공개 키만 브라우저에 전달한다(§19.9).
 - TypeSafe 키는 typesafe-auth.json의 api_key다. 판정 호출마다 다시 읽고 theora.json·DB·로그에는 넣지 않는다. 키는 1–1,024바이트의 공백 없는 출력 가능한 ASCII만 받아 `GET https://api.typesafe.ai/v1/models`(Bearer, 10초, redirect 금지)로 확인한다. 연결 실패·비200이면 저장하지 않고 상태 코드만 안내하며 200이면 저장한다. judge.url을 지정해도 이 키의 확인은 TypeSafe에 한다. 판정 요청에는 url이 없는 Jev 방식에서만 TypeSafe 키를 보내며 로컬 서버 url과 채팅 provider에는 보내지 않는다. 설정 응답의 judge는 키 유무·enabled·mode·provider·model·로컬 서버 url·ready·unused(판정을 쓰지 않는 기능 id)·TypeSafe 콘솔 링크(console_url)를 준다. 키·토큰 원문은 어느 방식에서도 싣지 않는다. 삭제는 파일이 없어도 성공이며 다음 판정부터 반영한다.
 - MCP 서버 토큰·환경 값은 mcp.json 자격 파일에 둔다. 화면은 token 유무·환경 키 이름을 보이고 원문을 돌려주지 않는다.
 
-provider 오류 본문은 구조화 비밀 필드(access/refresh/id token·api_key·x-api-key 등), 문자열 패턴(같은 필드·Bearer·sk-ant-…), 알려진 자격 값으로 scrub한다. 요청을 보낼 때의 secrets와 다시 읽은 현재 자격 secrets를 함께 써서 갱신 도중 옛 키로 보낸 요청의 오류도 가린다. broken stream의 reader 오류도 이 경로로 가린 뒤 로그에 넣는다. 원문을 가리는 것은 비밀을 자유 서술 자료에 넣어도 된다는 보증이 아니다.
+provider 오류 본문은 구조화 비밀 필드(access/refresh/id token·api_key·x-api-key·session_key 등), 문자열 패턴(같은 필드·Bearer·sk-ant-…), 알려진 자격 값으로 scrub한다. 요청을 보낼 때의 secrets와 다시 읽은 현재 자격 secrets를 함께 써서 갱신 도중 옛 키로 보낸 요청의 오류도 가린다. broken stream의 reader 오류도 이 경로로 가린 뒤 로그에 넣는다. 원문을 가리는 것은 비밀을 자유 서술 자료에 넣어도 된다는 보증이 아니다.
 
 근거 구현: [provider scrub](../../../core/codex/redact.go), [전송 시점 자격](../../../core/codex/auth.go), [오류 본문](../../../core/codex/client.go), [TypeSafe 키 확인](../../../cmd/theora/console_judge.go), [MCP 표시](../../../cmd/theora/console_mcp.go).
 
@@ -51,7 +52,7 @@ Push 경로의 외부 앱 origin은 공통 Host·Funnel 검사를 통과한 포�
 
 | 용도 | 대상과 조건 |
 | --- | --- |
-| Codex | OAuth 계정은 chatgpt.com의 Responses·모델 카탈로그·wham/usage, auth.openai.com OAuth. 키 계정은 api.openai.com의 Responses(`/v1/responses`)·모델 목록과 API 키 확인(`/v1/models`), Bearer API 키 |
+| Codex | OAuth 계정은 chatgpt.com의 Responses·모델 카탈로그·wham/usage, auth.openai.com OAuth. 키 계정은 api.openai.com의 Responses(`/v1/responses`)·모델 목록과 API 키 확인·키 조직 조회(`/v1/models`), Bearer API 키. 별도 `Portal.CodexBalance`는 같은 host의 `/v1/dashboard/billing/credit_grants`에 Bearer 브라우저 세션 키와 OpenAI-Organization만 보내며 쿠키·모델 자격은 보내지 않음 |
 | Claude | api.anthropic.com의 Messages·모델 목록·API 키 확인·키 조직 조회(`/v1/models?limit=100`)·구독 usage·프로필(`/api/oauth/profile`), platform.claude.com token·브라우저 성공 페이지·포털 로그인(`/login`)·키 조직 잔액(`/api/organizations/{org}/prepaid/credits`, 포털 세션 쿠키), claude.com 브라우저 승인 |
 | xAI | api.x.ai Responses·모델 목록, auth.x.ai device/token, cli-chat-proxy.grok.com billing·프로필(`/v1/user?include=subscription`), accounts.x.ai 브라우저 승인 |
 | Coral | inference.coralbricks.ai Responses(`/v1/responses`)·모델 목록(`/v1/models`)·잔액(`/v1/quota`), Bearer API 키 |
@@ -66,7 +67,7 @@ Push 경로의 외부 앱 origin은 공통 Host·Funnel 검사를 통과한 포�
 
 한도·잔액 조회는 provider 모두 UI가 아니라 엔진이 한다. 수동 새로고침(사용현황 패널 열기 포함), 사용량 거절 뒤 필요할 때의 즉시 조회(계정당 1분당 한 번), 포털 세션 키 계정(Hive·Claude)의 30초 잔액 조회가 있다. 예외로 포털 로그인의 확인 요청(Hive 조직 찾기, Claude 키 조직 조회와 첫 잔액 한 번)은 UI의 로그인 goroutine이 한다. 모델 후보와 API 키 확인, Claude·xAI 프로필도 콘솔의 provider 요청이다. UI는 토큰 refresh를 하지 않는다. 각각의 endpoint·시간 제한·저장 규칙은 §8이 소유한다.
 
-**포털 세션 파일.** 포털 세션 쿠키는 비밀이다. 세션 파일은 `writeConfigJSON`으로 0600 임시 파일에 쓴 뒤 rename하고, 값은 파일과 메모리에만 두며 로그·events·오류·UI 응답에 넣지 않는다. 포털 오류 본문은 `Portal`이 쿠키 값을 가린다. 오류 문구는 고정 한국어 문장(`포털 로그인 필요`)이며 쿠키·응답 본문을 담지 않는다. 세션 파일의 쓰기는 §8.1의 파일 잠금 하나가 프로세스 사이에서 지킨다.
+**포털 세션 파일.** 포털 세션 쿠키와 브라우저 세션 키는 비밀이다. 세션 파일은 `writeConfigJSON`으로 0600 임시 파일에 쓴 뒤 rename하고, 값은 파일과 메모리에만 두며 로그·events·오류·UI 응답에 넣지 않는다. 포털 오류 본문은 `Portal`이 보낸 쿠키 또는 세션 키와 응답 쿠키 값을 가린다. 명령 계층의 세션 거부 문구는 고정 한국어 문장(`포털 로그인 필요`)이며 자격·응답 본문을 담지 않는다. 세션 파일의 쓰기는 §8.1의 파일 잠금 하나가 프로세스 사이에서 지킨다.
 
 **포털 계정 브라우저 프로필.** 로그인 창의 전용 프로필 폴더(`<자격 파일 stem>.browser/`)도 같은 비밀로 다룬다. 브라우저가 그 안에 사이트 세션·쿠키를 두므로 파일을 복사·공유하지 않고, 경로·디렉터리 목록·오류에도 그 내용을 내보내지 않는다. 오류 문구는 고정 한국어 문장이며 프로필 경로나 응답 본문을 담지 않고, 띄운 브라우저는 어느 반환 경로에서도 남기지 않는다(§8.1). 프로필을 지우는 것은 계정 삭제 경로다(§8.4).
 

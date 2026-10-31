@@ -23,8 +23,45 @@ func TestClaudeQuota(t *testing.T) {
 		{"ClaudeUnknownWindowIsModelScoped", checkClaudeUnknownWindowIsModelScoped},
 		{"ClaudeRejectedHeadersMergeQuota", checkClaudeRejectedHeadersMergeQuota},
 		{"ClaudeCreditExhausted", checkClaudeCreditExhausted},
+		{"ClaudeOrganization", checkClaudeOrganization},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkClaudeOrganization(t *testing.T) {
+	for _, key := range []bool{true, false} {
+		t.Run(fmt.Sprintf("key=%t", key), func(t *testing.T) {
+			auth := claudeAuth()
+			if key {
+				auth = &codex.Auth{Provider: "claude", APIKey: "test-api-key-0123456789", WorkspaceID: "wrkspc_first"}
+			}
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				assertKeyHeaders(t, r, auth)
+				if r.Method != http.MethodGet || r.URL.Path != "/v1/models" || r.URL.RawQuery != "limit=100" {
+					t.Errorf("organization request = %s %s", r.Method, r.URL)
+				}
+				if r.Header.Get("anthropic-workspace-id") != auth.WorkspaceID || r.Header.Get("Accept") != "application/json" {
+					t.Error("organization request lost workspace or Accept header")
+				}
+				w.Header().Set("anthropic-organization-id", "claude-org")
+				w.Header().Set("openai-organization", "other-org")
+			}))
+			defer server.Close()
+			opts := Options(auth)
+			opts.ModelsURL = server.URL + "/v1/models?limit=100"
+			opts.NoRefresh = true
+			org, err := codex.NewClient(auth, opts).Organization(t.Context())
+			if key {
+				if err != nil || org != "claude-org" || calls != 1 {
+					t.Fatalf("key organization = %q, calls %d, error %v", org, calls, err)
+				}
+			} else if err == nil || org != "" || calls != 0 {
+				t.Fatalf("OAuth organization = %q, calls %d, error %v", org, calls, err)
+			}
+		})
 	}
 }
 

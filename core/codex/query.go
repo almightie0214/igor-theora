@@ -140,17 +140,23 @@ func (c *Client) CheckAccess(ctx context.Context) error {
 }
 
 func (c *Client) Organization(ctx context.Context) (string, error) {
+	if c.opts.OrganizationHeader == "" || c.opts.ModelsURL == "" {
+		return "", errors.New("organization lookup unsupported")
+	}
 	ctx, cancel := context.WithTimeout(ctx, portalTimeout)
 	defer cancel()
 	headers, err := c.checkAccess(ctx)
 	if err != nil {
 		return "", err
 	}
-	org := headers.Get("anthropic-organization-id")
-	if org == "" {
+	values := headers.Values(c.opts.OrganizationHeader)
+	if len(values) == 0 || values[0] == "" {
 		return "", errors.New(lang.Text(lang.Current(), "조직 id가 없음"))
 	}
-	return org, nil
+	if len(values) != 1 || !validPortalHeader(values[0]) {
+		return "", errors.New("invalid organization header")
+	}
+	return values[0], nil
 }
 
 func (c *Client) checkAccess(ctx context.Context) (http.Header, error) {
