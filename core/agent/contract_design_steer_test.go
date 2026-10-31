@@ -43,7 +43,7 @@ func TestDesignSteer(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || r.Kind != "steered" || r.Maestro != nil || r.Review != nil {
+			if err != nil || r.Kind != "steered" || r.Reply != nil || r.Maestro != nil || r.Review != nil {
 				t.Fatal(r, err)
 			}
 			checkSteerTools(t, r, point, d)

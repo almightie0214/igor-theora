@@ -567,7 +567,7 @@ func checkMaestroInvalidArgumentsAndToolBoundary(t *testing.T) {
 			a := &recordedActions{}
 			s.Role, s.Actions = "maestro", a
 			r, err := Run(context.Background(), s)
-			if err != nil || r.Kind != "escalate" || r.Maestro.To != "human" || len(a.calls) != 0 {
+			if err != nil || r.Kind != "escalate" || r.Maestro == nil || r.Maestro.To != "human" || r.Maestro.Reason != "done" || r.Reply != nil || len(a.calls) != 0 {
 				t.Fatalf("result=%+v actions=%+v err=%v", r, a, err)
 			}
 			out := p.requests[1].Items[len(p.requests[1].Items)-1].Output

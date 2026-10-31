@@ -49,7 +49,7 @@ func (e *Engine) runChatCompact(ctx context.Context, a *attemptState, turn store
 	if n < 0 {
 		text = lang.Text(code, "압축하지 못했습니다.")
 	}
-	a.result = &agent.MaestroResult{Action: "reply", Text: text}
+	a.result = &agent.ReplyResult{Action: "reply", Text: text}
 	return store.DesignTurnMeta{}, err
 }
 

@@ -10,7 +10,7 @@ func updateDesign(t *testing.T, f *fixture, body string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, err := f.e.maestroGoal(f.ctx, goal.ID)
+	view, err := f.e.goalDefinition(f.ctx, goal.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

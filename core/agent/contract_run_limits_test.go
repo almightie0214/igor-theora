@@ -154,16 +154,16 @@ func checkTextResponses(t *testing.T) {
 			notices := engineNotices(r.Conversation.Items)
 			if tc.want == "" {
 				assertFailure(t, err, "no_progress")
-				if r.Kind != "" || r.Maestro != nil || len(p.requests) != 2 || len(notices) != 1 {
+				if r.Kind != "" || r.Reply != nil || r.Maestro != nil || len(p.requests) != 2 || len(notices) != 1 {
 					t.Fatalf("result=%+v requests=%d notices=%+v", r, len(p.requests), notices)
 				}
 				return
 			}
-			if err != nil || r.Kind != "reply" || r.Maestro == nil {
+			if err != nil || r.Kind != "reply" || r.Reply == nil || r.Maestro != nil {
 				t.Fatalf("result=%+v error=%v", r, err)
 			}
-			if *r.Maestro != (MaestroResult{Action: "reply", Text: tc.want}) || len(p.requests) != 1 || len(notices) != 0 {
-				t.Fatalf("reply=%+v requests=%d notices=%+v", r.Maestro, len(p.requests), notices)
+			if *r.Reply != (ReplyResult{Action: "reply", Text: tc.want}) || len(p.requests) != 1 || len(notices) != 0 {
+				t.Fatalf("reply=%+v requests=%d notices=%+v", r.Reply, len(p.requests), notices)
 			}
 		})
 	}

@@ -347,8 +347,8 @@ func (e *Engine) designBoundary(turn int64) func(context.Context) (bool, error) 
 	}
 }
 
-func designSteeredResult() *agent.MaestroResult {
-	return &agent.MaestroResult{Action: "steered"}
+func designSteeredResult() *agent.ReplyResult {
+	return &agent.ReplyResult{Action: "steered"}
 }
 
 // Checked again after the agent finishes, including in the final writer transaction for decision writes.
@@ -357,7 +357,7 @@ func (e *Engine) publishDesignTurn(ctx context.Context, turn store.DesignTurn, r
 	if err != nil {
 		return err
 	}
-	value, _ := result.(*agent.MaestroResult)
+	value, _ := result.(*agent.ReplyResult)
 	if steer || (value != nil && value.Action == "steered") {
 		meta.Decision = nil
 		meta.Notice = lang.Text(lang.Current(), store.DesignSteeredText)

@@ -23,7 +23,7 @@ func (l *loop) chatBoundary(ctx context.Context) (bool, error) {
 	}
 	if steer {
 		l.result.Kind = "steered"
-		l.result.Maestro, l.result.Review = nil, nil
+		l.result.Reply, l.result.Review = nil, nil
 	}
 	return steer, nil
 }
@@ -92,7 +92,7 @@ func (l *loop) designerCall(call codex.Item) (bool, string, error) {
 			return false, "tool_error: " + err.Error(), l.stream.close(true)
 		}
 		l.result.Kind = "reply"
-		l.result.Maestro = reply
+		l.result.Reply = reply
 		return true, "ok", nil
 	case "save_draft":
 		design, goal, err := parseDraftArguments(call.Arguments)
@@ -158,7 +158,7 @@ func (l *loop) forwardChat(ctx context.Context, call codex.Item) (string, error)
 	return l.spec.Design.ForwardChat(args.Project, args.Text)
 }
 
-func parseDesignReply(raw string, acceptsChoices ...bool) (*MaestroResult, error) {
+func parseDesignReply(raw string, acceptsChoices ...bool) (*ReplyResult, error) {
 	var args struct {
 		Text        *string         `json:"text"`
 		DraftAction json.RawMessage `json:"draft_action"`
@@ -170,7 +170,7 @@ func parseDesignReply(raw string, acceptsChoices ...bool) (*MaestroResult, error
 	if args.Text == nil || strings.TrimSpace(*args.Text) == "" {
 		return nil, errors.New("text must be a nonempty string")
 	}
-	r := &MaestroResult{Action: "reply", Text: *args.Text}
+	r := &ReplyResult{Action: "reply", Text: *args.Text}
 	if args.Decision != nil {
 		if len(acceptsChoices) == 0 || !acceptsChoices[0] || args.DraftAction != nil {
 			return nil, errors.New("decision requires client capability and no draft_action")

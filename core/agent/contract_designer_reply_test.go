@@ -80,24 +80,27 @@ func checkDesignChoiceValidation(t *testing.T) {
 
 func checkDesignerDraftAction(t *testing.T) {
 	t.Parallel()
-	for _, action := range []string{"review", "register", ""} {
-		t.Run(action, func(t *testing.T) {
-			args := `{"text":"답"}`
-			if action != "" {
-				args = `{"text":"답","draft_action":{"action":"` + action + `","revision":3,"goal":"draft"}}`
-			}
-			s, _ := testSpec(t, response(call("reply", args)))
-			s.Role = "designer"
+	choice := validChoice()
+	for _, tc := range []struct {
+		name, args string
+		want       ReplyResult
+	}{
+		{"plain", `{"text":"답"}`, ReplyResult{Action: "reply", Text: "답"}},
+		{"review", `{"text":"답","draft_action":{"action":"review","revision":3,"goal":"draft"}}`, ReplyResult{Action: "reply", Text: "답", DraftAction: &DraftAction{Action: "review", Revision: 3, Goal: "draft"}}},
+		{"register", `{"text":"답","draft_action":{"action":"register","revision":3,"goal":"draft"}}`, ReplyResult{Action: "reply", Text: "답", DraftAction: &DraftAction{Action: "register", Revision: 3, Goal: "draft"}}},
+		{"decision", `{"text":"답","decision":` + string(choiceJSON(t, choice)) + `}`, ReplyResult{Action: "reply", Text: "답", Decision: &choice}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p := testSpec(t, response(call("reply", tc.args)))
+			s.Role, s.AcceptsChoices = "designer", tc.want.Decision != nil
 			r, err := Run(context.Background(), s)
-			if err != nil || r.Maestro == nil || r.Maestro.Text != "답" {
+			if err != nil || r.Kind != "reply" || r.Maestro != nil || !reflect.DeepEqual(r.Reply, &tc.want) || len(p.requests) != 1 {
 				t.Fatal(r, err)
 			}
-			if action == "" {
-				if r.Maestro.DraftAction != nil {
-					t.Fatal(r.Maestro)
+			for _, tool := range p.requests[0].Tools {
+				if tool.Name == "reply" && strings.Contains(string(tool.Parameters), `"decision"`) != s.AcceptsChoices {
+					t.Fatal("wrong decision capability", string(tool.Parameters))
 				}
-			} else if !reflect.DeepEqual(r.Maestro.DraftAction, &DraftAction{Action: action, Revision: 3, Goal: "draft"}) {
-				t.Fatal(r.Maestro)
 			}
 		})
 	}
@@ -123,7 +126,7 @@ func checkDesignerDraftAction(t *testing.T) {
 			s, p := testSpec(t, response(call("reply", `{"text":"bad","draft_action":`+proposal+`}`)), response(call("reply", `{"text":"valid"}`)))
 			s.Role = "designer"
 			r, err := Run(context.Background(), s)
-			if err != nil || r.Maestro.Text != "valid" || r.Maestro.DraftAction != nil || len(p.requests) != 2 {
+			if err != nil || r.Reply == nil || r.Reply.Text != "valid" || r.Reply.DraftAction != nil || r.Maestro != nil || len(p.requests) != 2 {
 				t.Fatal(r, err)
 			}
 			if out := skillOutput(t, p.requests[1].Items, "reply"); !strings.HasPrefix(out, "tool_error:") {
@@ -134,14 +137,25 @@ func checkDesignerDraftAction(t *testing.T) {
 }
 
 func checkDesignChoiceProducerDisabled(t *testing.T) {
-	raw := `{"text":"question","decision":` + string(choiceJSON(t, validChoice())) + `}`
-	if _, err := parseDesignReply(raw); err == nil {
-		t.Fatal("external decision producer was enabled")
-	}
-	for _, schema := range designerSchemas() {
-		data := choiceJSON(t, schema)
-		if strings.Contains(string(data), `"decision"`) {
-			t.Fatal("advertised decision", string(data))
+	for _, capable := range []bool{false, true} {
+		raw := `{"text":"question","decision":` + string(choiceJSON(t, validChoice()))
+		if capable {
+			raw += `,"draft_action":{"action":"register","revision":1,"goal":"draft"}`
+		}
+		raw += `}`
+		s, p := testSpec(t, response(call("reply", raw)), response(call("reply", `{"text":"valid"}`)))
+		s.Role, s.AcceptsChoices = "designer", capable
+		r, err := Run(t.Context(), s)
+		if err != nil || r.Reply == nil || *r.Reply != (ReplyResult{Action: "reply", Text: "valid"}) || r.Maestro != nil || len(p.requests) != 2 {
+			t.Fatal(r, err)
+		}
+		if out := skillOutput(t, p.requests[1].Items, "reply"); !strings.HasPrefix(out, "tool_error:") {
+			t.Fatal("accepted unsupported or mixed decision", out)
+		}
+		for _, tool := range p.requests[0].Tools {
+			if tool.Name == "reply" && strings.Contains(string(tool.Parameters), `"decision"`) != capable {
+				t.Fatal("wrong decision capability", string(tool.Parameters))
+			}
 		}
 	}
 }

@@ -190,7 +190,7 @@ func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store
 	}
 	spec.Recorded = requestRecords(events)
 	result, err := agent.Run(ctx, spec)
-	a.result = result.Maestro
+	a.result = result.Reply
 	a.usage.Input += result.Usage.Input
 	a.usage.Output += result.Usage.Output
 	a.usage.CachedInput += result.Usage.CachedInput
@@ -198,15 +198,15 @@ func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store
 		a.result = designSteeredResult()
 		return e.designContext(spec, result), nil
 	}
-	if err == nil && result.Maestro == nil {
+	if err == nil && result.Reply == nil {
 		err = &agent.RunError{Failure: string(graph.NoSubmit)}
 	}
 	if err == nil {
-		_, err = designChoiceResult(turn, result.Maestro)
+		_, err = designChoiceResult(turn, result.Reply)
 	}
 	meta = e.designContext(spec, result)
 	if err == nil {
-		meta.Notice, err = e.designReplyProposal(ctx, turn.ChatID, result.Maestro)
+		meta.Notice, err = e.designReplyProposal(ctx, turn.ChatID, result.Reply)
 	}
 	return meta, err
 }
@@ -332,7 +332,7 @@ func (e *Engine) designContext(spec agent.Spec, result agent.Result) store.Desig
 	return meta
 }
 
-func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *agent.MaestroResult) (string, error) {
+func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *agent.ReplyResult) (string, error) {
 	a := result.DraftAction
 	if a == nil {
 		return "", nil
@@ -372,7 +372,7 @@ func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *ag
 }
 
 // Answer inputs carry context, never registration or deletion authority.
-func designChoiceResult(turn store.DesignTurn, value *agent.MaestroResult) (json.RawMessage, error) {
+func designChoiceResult(turn store.DesignTurn, value *agent.ReplyResult) (json.RawMessage, error) {
 	if turn.Kind == "answer" && value.DraftAction != nil && value.DraftAction.Action == "register" {
 		return nil, errors.New("a question answer cannot authorize registration")
 	}
@@ -392,7 +392,7 @@ func designChoiceResult(turn store.DesignTurn, value *agent.MaestroResult) (json
 func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, runID int64, result any, meta store.DesignTurnMeta, err error) error {
 	code := lang.Current()
 	if err == nil && turn.Kind != "review" {
-		meta.Decision, err = designChoiceResult(turn, result.(*agent.MaestroResult))
+		meta.Decision, err = designChoiceResult(turn, result.(*agent.ReplyResult))
 	}
 	var writeErr error
 	var quota *codex.ErrQuotaReached

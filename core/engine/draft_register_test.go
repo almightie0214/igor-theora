@@ -153,7 +153,7 @@ func requestDraftReview(t *testing.T, f *fixture, chat int64, card map[string]an
 	designOK(t, err)
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
 	designOK(t, err)
-	value := &agent.MaestroResult{Text: "依頼した設計者の回答", DraftAction: &agent.DraftAction{Action: "register", Goal: card["id"].(string), Revision: revision}}
+	value := &agent.ReplyResult{Text: "依頼した設計者の回答", DraftAction: &agent.DraftAction{Action: "register", Goal: card["id"].(string), Revision: revision}}
 	notice, err := f.e.designReplyProposal(f.ctx, request.ChatID, value)
 	designOK(t, err)
 	if value.DraftAction == nil {
