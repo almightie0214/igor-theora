@@ -44,6 +44,10 @@ type portalSpec struct {
 }
 
 var portalProviders = map[string]portalSpec{
+	"codex": {
+		base: codex.CodexPortalBase, login: codexPortalLogin,
+		balance: (*codex.Portal).CodexBalance, org: (*consoleControl).codexPortalOrg,
+	},
 	"hive": {
 		base: codex.HivePortalBase, login: "https://portal.thehive.ai/", host: "portal-customer-api.thehive.ai",
 		balance: (*codex.Portal).HiveBalance, org: (*consoleControl).hivePortalOrg,
