@@ -12,7 +12,7 @@ Task를 돌릴지 말지는 DB에 저장된 **실행 선택** 하나로만 정�
 
 ## 지금 있는 것
 
-- **의도의 정본**: `tasks.execution_selected`·`command_generation`, `goals.first_request_order`·`priority`, `run_control.auto_start`·`command_generation`. `run_control`은 `id`·`auto_start`·`command_generation`과 실행 제어가 아닌 입력 준비 비트 `task_inputs_active`(기본 0, [[storage-sqlite]]의 "Task 입력 준비 비트") 네 열과 행 하나다 (`core/store/schema.sql`).
+- **의도의 정본**: `tasks.execution_selected`·`command_generation`, `goals.first_request_order`·`priority`, `run_control.auto_start`·`command_generation`. `run_control`에는 이 세 열과 실행 제어가 아닌 입력 준비 비트 `task_inputs_active`, 실패 판단 전환 표식 `attempt_choices_active`가 있다. 두 표식 모두 기본 0으로 설치되고 엔진 초기화에서 활성화된다 ([[storage-sqlite]], [[fresh-attempt]], `core/store/store.go`).
 - **쓰기 경계**: `Store.SelectExecution`·`SetExecutionAutoStart`·`SetGoalPriority`가 generation만 보고 저장하며 어긋나면 `ErrExecutionGeneration`으로 거부한다 (`core/store/execution.go`의 `lockExecutionRequest`). 계약 번호 검사는 없다.
 - **쓰기 Open의 행 보장**: `ensureExecutionSchema`(`core/store/execution_schema.go`)가 한 `BEGIN IMMEDIATE` 안에서 실행 열을 더하고, `run_control`에 `mode`·`target`·`execution_contract` 열이 있으면 지우고, `INSERT INTO run_control(id) VALUES(1) ON CONFLICT(id) DO NOTHING`으로 행을 보장한다. 호스트가 맡기 전 DB도 선택 열 기본값이 0이라 사람이 시작할 때까지 새 attempt가 없다.
 - **읽기**: `ExecutionControl`은 `Supported`·`AutoStart`·`Generation`이다. 실행 열 다섯 개가 모두 있으면 지원, 하나도 없으면 미지원, 일부만 있으면 `ErrExecutionSchemaUnsupported`다 (`core/store/execution_schema.go`, 읽기 전용 쪽은 `core/store/read.go`의 `ReadExecutionControl`).

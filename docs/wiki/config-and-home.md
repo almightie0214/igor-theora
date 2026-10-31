@@ -17,9 +17,9 @@ description: 홈 ~/.theora 디렉터리와 프로젝트 .theora 디렉터리의 
 
 ## 로드와 병합
 
-`config.Load(projectFile)`은 프로젝트 파일의 `project`와 홈 `config/theora.json`의 `project` 밖 키를 합쳐 기본값(`config.Default`)을 채우고 검증한다. 모르는 키는 버리되 경로마다 WARN `config unknown key`를 남긴다. 필드를 없애는 변경이 운영 파일의 수동 정리를 요구하지 않게 하기 위해서다. `project.path`는 설정에 쓰지 않으며 프로젝트 경로의 정본은 설정 파일의 위치다. 홈 설정이 없으면 기본값으로 읽고 첫 저장이 파일을 만든다. 존재하는 파일의 빈 값·잘못된 JSON·읽기 오류는 기본값으로 숨기지 않고 설정 오류다.
+`config.Load(projectFile)`은 프로젝트 파일의 `project`와 홈 `config/theora.json`의 `project` 밖 키를 합쳐 기본값(`config.Default`)을 채우고 검증한다. 모르는 키는 버리되 경로마다 WARN `config unknown key`를 남긴다. 삭제된 `limits.max_attempts`도 모르는 키로 취급하며 다른 설정을 유지한다 (`core/config/unknown_contract_test.go`, [[fresh-attempt]]). 필드를 없애는 변경이 운영 파일의 수동 정리를 요구하지 않게 하기 위해서다. `project.path`는 설정에 쓰지 않으며 프로젝트 경로의 정본은 설정 파일의 위치다. 홈 설정이 없으면 기본값으로 읽고 첫 저장이 파일을 만든다. 존재하는 파일의 빈 값·잘못된 JSON·읽기 오류는 기본값으로 숨기지 않고 설정 오류다.
 
-기본값(`core/config/config.go`의 `Default`): `limits.max_parallel_tasks` 2, `max_attempts` 3, `max_fix_rounds` 2, `compaction_percent` 50, `no_progress_window` 4, provider backoff 1m~30m, `shared_paths` `["docs/"]`, `tools.run_idle_timeout` 30m(구현 명령의 무출력 한도, 옛 `tools.run_allow`·`run_timeout`은 모르는 키라 경고 후 버려진다, [[implementer-commands]]), 회고 매일 09:00, 대화 캐시 유지 10분. **`roles`는 기본값이 비어 있다.** `first-run-setup` Goal 이후 역할 기본이 codex로 채워지지 않으므로 `README.md`의 "기본 역할은 모두 codex"는 낡은 서술이다 ([[first-run-and-hosting]]).
+기본값(`core/config/config.go`의 `Default`): `limits.max_parallel_tasks` 2, `max_fix_rounds` 2, `compaction_percent` 50, `no_progress_window` 4, provider backoff 1m~30m, `shared_paths` `["docs/"]`, `tools.run_idle_timeout` 30m(구현 명령의 무출력 한도, 옛 `tools.run_allow`·`run_timeout`은 모르는 키라 경고 후 버려진다, [[implementer-commands]]), 회고 매일 09:00, 대화 캐시 유지 10분. **`roles`는 기본값이 비어 있다.** `first-run-setup` Goal 이후 역할 기본이 codex로 채워지지 않으므로 `README.md`의 "기본 역할은 모두 codex"는 낡은 서술이다 ([[first-run-and-hosting]]).
 
 ## 역할 설정
 
