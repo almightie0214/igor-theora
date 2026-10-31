@@ -133,7 +133,7 @@ Task 리뷰의 기계 검사는 실행한 gate 명령별 exit code와 대상 hea
 
 ## 6. 병합
 
-병합은 OPERATOR-BRIEF 6절의 **엔진 Task→main 병합**이다 (사용자 상시 위임, OPERATOR-BRIEF 6-8). 엔진은 후보 gate와 독립 Task 리뷰 PASS 뒤 fetch한 main에 병합하고 필요한 병합 tree gate를 통과시킨다 (DESIGN §4.3-6). `merge_validated {head:H,commit:N}`을 기록한 뒤 N을 main으로 non-force push하고, 성공한 merge run의 H..N 결과를 저장한 뒤에만 Task를 done으로 만든다. Goal 브랜치·착륙 worker·sync/fix Task는 없다. main 게시의 예외는 이 Task 병합과 등록·갱신된 설계의 `Design <goal-id>` commit이다. 사람이 `gh pr merge`하거나 직접 push하여 gate·리뷰를 우회하지 않는다.
+병합 정본은 [DESIGN §4.3-6](design/04-execution.md#43-6-merge)의 **엔진 Task→main 병합**이다 (사용자 상시 위임). 사람의 사용 확인과 우회 금지는 [OPERATOR-BRIEF §4](OPERATOR-BRIEF.md#4-사용-확인)·[§5](OPERATOR-BRIEF.md#5-하지-않는-것)를 따른다. 엔진은 후보 gate와 독립 Task 리뷰 PASS 뒤 fetch한 main에 병합하고 필요한 병합 tree gate를 통과시킨다. `merge_validated {head:H,commit:N}`을 기록한 뒤 N을 main으로 non-force push하고, 성공한 merge run의 H..N 결과를 저장한 뒤에만 Task를 done으로 만든다. Goal 브랜치·착륙 worker·sync/fix Task는 없다. main 게시의 예외는 이 Task 병합과 등록·갱신된 설계의 `Design <goal-id>` commit이다. 사람이 `gh pr merge`하거나 직접 push하여 gate·리뷰를 우회하지 않는다.
 
 리뷰 뒤 candidate 또는 후보 manifest가 바뀌면 기존 PASS를 새 대상의 증거로 쓰지 않는다. main이 움직이면 엔진은 새 head에서 병합 tree gate를 실행한다 (Task 리뷰는 다시 하지 않는다, §4.3-6). push 직전 main이 전진해 non-ff로 거부되면 같은 merge run에서 fetch부터 다시 한다. 충돌·병합 tree gate 실패는 해당 Task의 round로 돌아간다. Goal의 다른 Task가 모두 done이면 마지막 `goal-review`의 슬롯 밖 Goal review run이 Task별 병합 범위와 현재 main을 검토한다. pass면 그 Task를 attempt·merge 없이 바로 done으로 만들고, 지적이면 같은 Task가 round 1 `# Findings`부터 수정·gate·독립 리뷰·main 병합한다. Task가 하나인 Goal은 그 Task의 독립 리뷰가 Goal 리뷰다.
 

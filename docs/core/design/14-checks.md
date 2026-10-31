@@ -46,4 +46,4 @@ gate의 화면 동작 검사는 이 Node fixture 경계이며 실제 브라우�
 
 착륙 뒤 관찰은 운영 세션이 새 판본과 실제 사용 환경에서 수행한다. 리뷰 전 필수 확인과 구별해 담당·환경·관찰 항목·미실행 여부를 따로 보고하고 gate 통과로 대체하지 않는다. 콘솔을 바꾼 Goal은 done 뒤 UI를 새 판본으로 바꾸어 headless Chromium/Edge 캡처와 영향 범위의 사용 동작을 확인한다. 필요한 브라우저를 실행할 수 없으면 확인 완료로 쓰거나 조용히 건너뛰지 않고 미확인으로 남긴다. 실제 포인터·터치·IME·보조기기의 확인은 운영자가 맡으며 자동 DOM fixture가 그 결과를 보장하지 않는다.
 
-화면 크기·테마·전달 절차는 [REVIEW-PROTOCOL §8](../REVIEW-PROTOCOL.md#8-콘솔-화면-검수-착륙-뒤-운영자), 일반 사용·상태·사용량·provider 관찰은 [OPERATOR-BRIEF §6](../OPERATOR-BRIEF.md#6-사용-확인과-마무리)에 둔다. 확인한 항목과 확인하지 못한 항목을 나눠 `.theora/evidence/<goal>/`에 남기고 제품 문제는 후속 Goal로 다룬다. 운영 관찰은 이미 통과한 Task gate를 현재 운영 결과로 바꾸는 절차가 아니다.
+화면 크기·테마·전달 절차는 [REVIEW-PROTOCOL §8](../REVIEW-PROTOCOL.md#8-콘솔-화면-검수-착륙-뒤-운영자), 일반 사용·상태·사용량·provider 관찰은 [OPERATOR-BRIEF §4](../OPERATOR-BRIEF.md#4-사용-확인)에 둔다. 확인한 항목과 확인하지 못한 항목을 나눠 `.theora/evidence/<goal>/`에 남기고 제품 문제는 후속 Goal로 다룬다. 운영 관찰은 이미 통과한 Task gate를 현재 운영 결과로 바꾸는 절차가 아니다.

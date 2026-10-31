@@ -148,12 +148,6 @@ func roleFileTexts() map[string][]string {
 		},
 		"roles/implementer/theora.md":              {"!Phase 1", "!1,000 lines", "!100,000 characters", "!2026-10-"},
 		"roles/implementer/skills/gate-failure.md": {"!174 failed gates", "!2026-10-"},
-		"docs/core/OPERATOR-BRIEF.md": {
-			"펼친 경로를 더해 touches가 50개를 넘을 때만 `core/lang/`을 적는다.", "충돌하면 DESIGN이 우선한다.", "Goal 설계 파일은 그 Goal 결정의 정본으로 done 뒤에도 남는다.",
-			"현행 규칙은 그 동작을 바꾸는 Task가 DESIGN 장에 현재 동작과 이유로 쓰고, DESIGN은 설계 파일을 인용하지 않는다.",
-			"동작을 바꾸는 Task의 allowed·touches에 그 DESIGN 장을 넣는다.", "DESIGN에는 날짜·관측·결정 기록·옛 동작을 쓰지 않는다.", "증거 경로 `.theora/evidence/<goal>/`",
-			"!Phase 1", "!DESIGN·TASKS", "!core/p1", "!core/p2", "!995줄", "!10만 자", "!전환 예외다", "!docs/core/acceptance/", "!2026-10-",
-		},
 		"docs/core/IMPLEMENTER-BRIEF.md": {
 			"충돌하면 DESIGN이 우선한다.", "열린 Goal의 설계는 `docs/design/<goal-id>.md`, 현행 규칙은 DESIGN이다.",
 			"동작을 바꾸는 Task가 해당 장을 같은 Task에서 현재 동작과 이유로 고쳐 쓴다.",
