@@ -25,6 +25,10 @@ func consoleProjectRoutes() []consoleRoute {
 		{path: "/api/projects", method: http.MethodGet, api: api},
 		{path: "/api/project-board", method: http.MethodGet, api: api},
 		{path: "/api/project-done", method: http.MethodGet, api: api},
+		{path: "/api/project-search", method: http.MethodGet,
+			api: func(r *http.Request, _ *store.Store, project string) (any, error, int) {
+				return consoleSearchAPI(r, project)
+			}},
 	}
 }
 

@@ -48,6 +48,7 @@ func caseConsoleProjectData(t *testing.T) {
 	t.Run("HistoryCompletionRead", checkHistoryCompletionRead)
 	t.Run("HistoryCompletionSummary", checkHistoryCompletionSummary)
 	t.Run("ActiveHumanQuestions", checkProjectHumanQuestions)
+	t.Run("Search", checkConsoleSearch)
 }
 
 func checkProjectHumanQuestions(t *testing.T) {
