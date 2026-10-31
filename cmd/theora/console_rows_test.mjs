@@ -9,7 +9,7 @@ const tables=(names,project='A')=>frame('tables',{project,tables:names});
 const delta=(project,tasks,extra={})=>frame('rows',{project,tasks,goal_tasks:tasks,...extra});
 await flush();
 assert.ok($('board'));
-assert.ok(!requests.some(p=>p.startsWith('/api/snapshot')||p.startsWith('/api/project-board')),'base must be the board read');
+assert.ok(!requests.some(p=>p.startsWith('/api/snapshot')||p.startsWith('/api/project-board')||p.startsWith('/api/project-search')),'empty query base must be the board read');
 const before=requests.length;
 const untouched=document.querySelector('tr[data-task="B/g/t"]');
 await delta('A',[{...rows[0],title:'Pushed Alpha',status:'running'}],{counts:{ready:0,blocked:0,running:1,pending:0,done:1}});await flush();
@@ -124,6 +124,93 @@ console.log('PASS log: append without GET; source isolation; base reads once aft
  console.log('PASS heading observation: a replaced or closed log releases its headings while the current log keeps measuring them');
 }
 
+{
+ const searches=()=>requests.filter(path=>path.startsWith('/api/project-search'));
+ const reply=(q,ids=['A'])=>({q,matches:ids.map(project=>({project,goal:'g',id:'t'})),projects,partial:false,registry_error:''});
+ const input=async q=>{$('search').value=q;$('search').oninput();await flush();};
+ const key='/api/project-search';
+ await move('/tasks');
+ apiOverrides.set(key,reply('remote-only'));await input('remote-only');
+ assert.deepEqual(document.querySelectorAll('#board tr[data-task]').map(row=>row.dataset.task),['A/g/t']);
+ const original=JSON.parse(run('JSON.stringify(sourceViews.get("A"))'));
+ assert.ok(original.goal_tasks.every(row=>!Object.hasOwn(row,'search_match')),'search annotation changed the source snapshot');
+ let reads=searches().length;
+ await frame('base',{sources:[baseFor('A')]});await flush();
+ assert.ok(searches().length>reads,'reconnect base must reread an unchanged query');
+ reads=searches().length;await tables(['events']);await tables(['runs']);await flush();assert.equal(searches().length,reads,'unrelated tables must not search');
+ await delta('A',[{...rows[0],title:'Unrelated local text'}]);await flush();
+ assert.equal(searches().length,reads+1);assert.ok(document.querySelector('#board tr[data-task="A/g/t"]'),'SSE reapplied a raw text predicate');
+ reads=searches().length;await tables(['tasks']);await flush();
+ assert.equal(searches().length,reads+1,'spec-only tables must search even without rows');
+ let release;
+ apiOverrides.set(key,new Promise(resolve=>release=resolve));
+ const first=tables(['tasks']);await flush();reads=searches().length;
+ apiOverrides.set(key,reply('remote-only',['B']));
+ const later=tables(['task_edges']);await flush();
+ release(reply('remote-only'));await Promise.all([first,later]);await flush();
+ assert.equal(searches().length,reads+1,'a change during search needs one later read');
+ assert.deepEqual(document.querySelectorAll('#board tr[data-task]').map(row=>row.dataset.task),['B/g/t']);
+ document.hidden=true;F.dispatch('visibilitychange',{});reads=searches().length;
+ await tables(['tasks']);await tables(['goals']);await delta('B',[{...rows[1],title:'Hidden update'}]);await flush();
+ assert.equal(searches().length,reads,'hidden changes must not read');
+ document.hidden=false;F.dispatch('visibilitychange',{});await flush();
+ assert.ok(searches().length>reads,'return must fill the skipped search');
+ reads=searches().length;await run('refresh()');await flush();assert.ok(searches().length>reads,'manual refresh must reread the query');
+ apiOverrides.set(key,{...reply('remote-only',[]),partial:true,projects:projects.map(p=>p.id==='B'?{...p,error:'search source offline'}:p)});
+ await tables(['tasks']);await flush();
+ assert.match($('board-search-status').textContent,/일부 프로젝트 조회 불가.*Beta: search source offline/);assert.doesNotMatch($('content').textContent,/일치하는 Task가 없습니다/);
+ apiOverrides.set(key,{...reply('remote-only'),partial:true,projects:projects.map(p=>p.id==='B'?{...p,error:'search source offline'}:p)});
+ await tables(['tasks']);await flush();
+ assert.deepEqual(document.querySelectorAll('#board tr[data-task]').map(row=>row.dataset.task),['A/g/t'],'partial search must keep successfully read matches');
+ assert.match($('board-search-status').textContent,/Beta: search source offline/);
+ apiOverrides.set(key,reply('remote-only',[]));await tables(['tasks']);await flush();
+ assert.match($('content').textContent,/일치하는 Task가 없습니다/);assert.equal($('board-search-status').hidden,true);
+ apiOverrides.set(key,reply('remote-only'));await tables(['tasks']);await flush();
+ const confirmed=run('boardSearch.at');
+ apiOverrides.set(key,Promise.reject(new Error('search failed')));await tables(['tasks']);await flush();
+ assert.ok(document.querySelector('#board tr[data-task="A/g/t"]'),'same-query failure discarded earlier rows');
+ assert.equal(run('boardSearch.at'),confirmed);assert.match($('board-search-status').textContent,/마지막 확인/);assert.match($('board-search-status').textContent,/search failed/);
+ apiOverrides.set(key,Promise.reject(new Error('first search failed')));await input('never-confirmed');
+ assert.match($('board-search-status').textContent,/관측 없음.*first search failed/);
+ assert.doesNotMatch($('content').textContent,/일치하는 Task가 없습니다/);assert.equal(document.querySelectorAll('#content [data-task]').length,0);
+ for(const failure of [false,true]) {
+  let resolve,reject;
+  apiOverrides.set(key,new Promise((yes,no)=>{resolve=yes;reject=no;}));await input('old-query');
+  assert.ok($('content').querySelector('.skeleton'));assert.doesNotMatch($('content').textContent,/일치하는 Task가 없습니다/);
+  assert.equal(document.querySelector('[data-count="pending"] strong').textContent,'—','pending search must not claim a confirmed zero');
+  const signal=run('[...liveReads.values()].at(-1).controller.signal');
+  apiOverrides.set(key,reply('new-query',['B']));await input('new-query');
+  assert.equal(signal.aborted,true,'query change must cancel the former GET');
+  if(failure)reject(new Error('late search error'));else resolve(reply('old-query'));
+  await flush();
+  assert.deepEqual(document.querySelectorAll('#board tr[data-task]').map(row=>row.dataset.task),['B/g/t']);
+  assert.doesNotMatch($('board-search-status').textContent,/late search error/);
+ }
+ {
+  let release;
+  apiOverrides.set(key,new Promise(resolve=>release=resolve));await input('membership-query');
+  const signal=run('[...liveReads.values()].at(-1).controller.signal');
+  projects[1].error='not readable';apiOverrides.set(key,reply('membership-query',['A']));
+  await tables(['projects']);await flush();assert.equal(signal.aborted,true,'readable source membership must invalidate the old search');
+  release(reply('membership-query',['B']));await flush();
+  assert.deepEqual(document.querySelectorAll('#board tr[data-task]').map(row=>row.dataset.task),['A/g/t']);
+  delete projects[1].error;await tables(['projects']);await flush();
+ }
+ for(const destination of ['/tasks','/tasks?project=B&q=next-query','/projects','/design']) {
+  let release;
+  apiOverrides.set(key,new Promise(resolve=>release=resolve));const pending=move('/tasks?q=cancel-query');await flush();
+  const signal=run('[...liveReads.values()].at(-1).controller.signal');
+  apiOverrides.set(key,reply('next-query',['B']));await move(destination);await flush();
+  assert.equal(signal.aborted,true,'clear, source or screen change must cancel the GET');
+  release(reply('cancel-query'));await pending;await flush();
+  assert.doesNotMatch($('content').textContent,/cancel-query/);
+  if(!destination.includes('q='))assert.equal(run('boardSearch'),null);
+ }
+ apiOverrides.delete(key);await move('/tasks');const blankReads=searches().length;
+ await tables(['tasks']);await run('refresh()');await flush();assert.equal(searches().length,blankReads,'clear query must not read');
+ for(const node of [...$('toasts').children])node.remove();run('clearAreaError()');
+ console.log('PASS board search: server-only keys survive SSE; spec-only invalidation, dirty follow-up, hidden return/manual refresh, partial versus zero, old success/error cancellation and same-query failure continuity');
+}
 await move('/tasks');n=requests.length;await tables(['design_turns']);await tables(['model_usage']);await flush();assert.equal(requests.length,n);
 await move('/design/1');n=requests.length;await tables(['design_turns']);await flush();assert.deepEqual(requests.slice(n),['/api/design']);
 const usage={available:true,home_available:true,history_available:true,from:'2026-01-01T00:00:00Z',to:'2026-01-02T00:00:00Z',zone:'UTC',bucket:'day',by:'provider',filters:{},facets:{},total:{coverage:{total:0}},rows:[],series:[],quotas:[],observations:[],relations:[]};

@@ -1,7 +1,9 @@
 Object.assign(state,{goalBusy:new Set(),priorities:new Map(),goalBoardHTML:'',graphHTML:'',graphSerial:0});
 function rowLabel(t) {return [state.project?'':t.project_name||t.project||'',V.taskLabel(t),V.statusName(V.taskStatus(t))].filter(Boolean).join(' · ');}
 function goalBoard() {
+ if(paintBoardSearch())return;
  if(!$('goal-board')){$('content').innerHTML=V.goalBoardTable();state.goalBoardHTML='';}
+ paintBoardSearch();
  const d=boardData(), all=[...d.tasks,...(d.graph_tasks||[])];
  const q=state.query.toLowerCase();
  const matches=t=>V.taskMatches(t,q) && columnMatches(t);
@@ -164,7 +166,9 @@ function toggleGoalGroup(id) {
  goalBoard();
 }
 async function graphBoard() {
+ if(paintBoardSearch())return;
  if(!$('board-graph')){$('content').innerHTML='<div id="board-graph" class="board-graph"></div>';state.graphHTML='';}
+ paintBoardSearch();
  const root=$('board-graph'), generation=++state.graphSerial, serial=state.serial, snapshot=state.snapshot;
  const scope=JSON.stringify([state.project,state.query]);
  const current=()=>generation===state.graphSerial && serial===state.serial && snapshot===state.snapshot && root===$('board-graph') && screen==='tasks' && state.boardView==='graph' && scope===JSON.stringify([state.project,state.query]);

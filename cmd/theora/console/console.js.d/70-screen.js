@@ -2,6 +2,7 @@ Object.assign(state,{reloading:false});
 const panelTables={decision:['events','runs','task_inputs','design_chats','design_turns'],task:['tasks','runs','events'],goal:['goals','tasks'],quotas:['quotas','login'],design:['design_chats','design_turns','design_attachments','design_drafts','runs','tasks','task_inputs'],done:['tasks','goals','runs'],usage:['events','runs','model_usage','judge_usage','quotas','quota_observations','login','projects'],inbox:['inbox.hidden'],compare:['goals','tasks','runs','task_edges','events']};
 const panelReads=new Map();
 function readPanels(message,base=false) {
+ boardSearchChanged(message,base);
  const project=message?.project||currentProject(),owner=addressKey,key=owner+'|'+project;
  let read=panelReads.get(key);
  if(read){read.base ||= base;for(const name of message?.tables||[])read.tables.add(name);read.again=true;return read.request;}
@@ -27,7 +28,8 @@ async function readPanelsOnce(message,base) {
  const source=message?.project||currentProject(), tables=message?.tables||[];
  const own=source===currentProject(), hit=panel=>base || panelTables[panel].some(t=>tables.includes(t));
  const work=[],serial=state.serial;
- if(own && base || tables.includes('projects'))work.push(get('/api/projects').then(data=>{if(serial!==state.serial)return;projectData(data);paintPush();syncPolling();}));
+ if(screen==='tasks')work.push(loadBoardSearch());
+ if(own && base || tables.includes('projects'))work.push(get('/api/projects').then(async data=>{if(serial!==state.serial)return;projectData(data);await loadBoardSearch();paintPush();syncPolling();}));
  if(own && hit('quotas'))work.push(get('/api/quotas').then(data=>{state.quotaReadError='';state.quotas=data;quotas();accountQuotas();quotaProgress();roleBadges();},error=>{if(!error.cancelled){state.quotaReadError=error.message;quotas();accountQuotas();}throw error;}));
  if(state.selected && source===state.source) {
   if(hit('task')){if(state.detailTab==='task')work.push(refreshTask(state.serial));else state.taskDirty=true;}
@@ -99,6 +101,7 @@ function paintPush() {
  }
 }
 async function screenBase(message) {
+ for(const item of message.sources)boardSearchChanged({project:item.project},true);
  let changed=false;
  for(const item of message.sources) {
   const view=item.snapshot;
@@ -132,6 +135,9 @@ function screenRows(message) {
  if(next.engine)restartToasts(next.engine,message.project,next.project?.name);
  executionUI().observe({project:message.project,execution:next.execution});
  if(message.project===currentProject())state.snapshot=next;
+ if(['tasks','goals','graph_tasks','goal_tasks'].some(key=>message[key] || message.removed?.[key])) {
+  boardSearchChanged({project:message.project,tables:['tasks']});loadBoardSearch().catch(fail);
+ }
  paintPush();
 }
 function screenLog(message) {
