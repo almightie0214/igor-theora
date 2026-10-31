@@ -140,8 +140,36 @@ console.log('PASS log: append without GET; source isolation; base reads once aft
  reads=searches().length;await tables(['events']);await tables(['runs']);await flush();assert.equal(searches().length,reads,'unrelated tables must not search');
  await delta('A',[{...rows[0],title:'Unrelated local text'}]);await flush();
  assert.equal(searches().length,reads+1);assert.ok(document.querySelector('#board tr[data-task="A/g/t"]'),'SSE reapplied a raw text predicate');
- reads=searches().length;await tables(['tasks']);await flush();
- assert.equal(searches().length,reads+1,'spec-only tables must search even without rows');
+ {
+  const taskPath='/api/task/g/t?project=A';
+  const detail={...rows[0],spec:'Original detail body only',touches:['original/detail.go']};
+  apiOverrides.set(taskPath,detail);
+  document.querySelector('#board tr[data-task="A/g/t"]').click();await flush();
+  document.querySelector('[data-detail-tab="task"]').click();await flush();
+  assert.equal(run('state.task.spec'),detail.spec);
+  const {spec,touches,...lean}=rows[0];
+  const before=requests.length;
+  await delta('A',[{...lean,title:'Lean metadata update',attempt:2}]);await flush();
+  assert.equal(requests.slice(before).filter(path=>path.startsWith('/api/task/')).length,0,'a lean row must not force a detail GET');
+  assert.equal(run('state.task.title'),'Lean metadata update');assert.equal(run('state.task.attempt'),2);
+  assert.equal(run('state.task.spec'),detail.spec,'omitted row body must keep the fetched detail body');
+  assert.deepEqual(JSON.parse(run('JSON.stringify(state.task.touches)')),detail.touches,'omitted touches must keep fetched paths');
+  assert.match($('detail-overview').textContent,/Original detail body only/);
+  assert.match($('detail-overview').textContent,/original\/detail.go/);
+  const updated={...detail,spec:'Changed detail body only',touches:[]};
+  apiOverrides.set(taskPath,updated);apiOverrides.set(key,reply('remote-only',['B']));
+  reads=searches().length;const beforeTables=requests.length;
+  await tables(['tasks']);await flush();
+  assert.equal(searches().length,reads+1,'spec-only tables must search even without rows');
+  assert.deepEqual(document.querySelectorAll('#board tr[data-task]').map(row=>row.dataset.task),['B/g/t'],'spec-only tables must apply the new search keys');
+  assert.equal(requests.slice(beforeTables).filter(path=>path===taskPath).length,1,'spec-only tables must refresh the open detail');
+  assert.equal(run('state.task.spec'),updated.spec);assert.deepEqual(JSON.parse(run('JSON.stringify(state.task.touches)')),[],'explicit empty detail paths must replace old paths');
+  assert.match($('detail-overview').textContent,/Changed detail body only/);
+  assert.doesNotMatch($('detail-overview').textContent,/Original detail body only|original\/detail.go/);
+  $('close-detail').onclick();await flush();apiOverrides.delete(taskPath);apiOverrides.set(key,reply('remote-only'));
+  await tables(['tasks']);await flush();
+  console.log('PASS lean rows: fetched spec/touches survive metadata merge without detail GET; body-only tables refresh current search keys and open detail, including explicit empty paths');
+ }
  let release;
  apiOverrides.set(key,new Promise(resolve=>release=resolve));
  const first=tables(['tasks']);await flush();reads=searches().length;

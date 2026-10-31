@@ -49,5 +49,5 @@ func consoleDone(ctx context.Context, s *store.Store, query url.Values) (console
 	if page <= total/50+1 {
 		start = min((page-1)*50, total)
 	}
-	return consoleRow{"rows": rows[start:min(start+50, total)], "total": total, "page": page}, nil
+	return consoleRow{"rows": consoleListRows(rows[start:min(start+50, total)]), "total": total, "page": page}, nil
 }

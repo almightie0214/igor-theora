@@ -53,7 +53,7 @@ description: 콘솔 HTTP 경로가 기능 파일의 consoleRoute 선언 하나�
 - shell·정적 자산·언어 모듈: `console_asset.go`(`consoleFiles` embed, `consoleServeStatic`, `consoleAcceptsHTML`). 아이콘·manifest: `console_manifest.go`.
 - Task·Goal·완료·사용량 읽기 행 구성과 선언: `console_task.go`, `console_goal.go`, `console_done.go`, `console_usage.go`(행 구성과 raw `/usage`), `usage_api.go`(`/api/usage`), `console_snapshot.go`. Task·Goal form 쓰기 실행기는 `console_task.go`(`taskForm`)·`console_goal.go`(`goalForm`).
 - raw `/status`·`/log`·`/run`: `console_status.go`, `console_log.go`, `console_execution.go`(`uiRunState`).
-- 프로젝트: 읽기 `console_projects.go`·`console_project_data.go`·`project_folders.go`, 쓰기 `console_project_write.go`·`project_folders.go`.
+- 프로젝트: 읽기 `console_projects.go`·`console_project_data.go`·`project_folders.go`, 쓰기 `console_project_write.go`·`project_folders.go`. 보드 본문 검색 GET `/api/project-search`는 새 기능군이 아니라 `consoleProjectRoutes()`의 선언이고 실행만 `console_search.go`의 `consoleSearchAPI`가 맡는다([[screen-demand-read]]).
 - 설정 쓰기: `console_roles.go`, `console_limits.go`, `console_cache.go`, `console_language.go`, `console_shown.go`, `console_model_measure.go`, `console_assistant_settings.go`, `console_mcp.go`, `console_judge.go`, `console_retro.go`. 설정 읽기·테마 shell은 `console_settings_http.go`와 `console_settings.go`(quota).
 - 설계 대화: `console_design.go`, 대기열 쓰기 `console_design_delivery.go`, stream `console_design_stream.go`. 비교: `console_compare.go`. 프로세스: `console_lifecycle.go`(`/engine/*`·`/ui/*`·`/quota/refresh`), `goal_stop.go`(`/run/goal`).
 - 공급자·계정: `console_provider.go`, `console_order.go`(`/provider/credits`). 받은편지함: `console_inbox.go`. Push: `console_push.go`.

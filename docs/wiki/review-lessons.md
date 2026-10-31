@@ -122,6 +122,14 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 
 - **L15716.0 — 설계자에게 보인 수치를 검토자도 쓸 수 있다는 가정은 packet이 검증한다.** 설계 계약은 검토자가 설계자의 주장 대신 `save_draft` 결과의 width 수치를 쓰게 했지만, 독립 검토 packet을 만드는 `core/engine/design_review.go`의 `designReviewPacket`이 저장 카드의 edges를 버리고 설계 Markdown과 답만 넘겨 검토자에게는 그 줄이 없었다. 원인 자리에서 고정된 `chat.Draft`의 tasks·edges를 `GraphWidth`에 넘겨 Goal id·초안 revision에 묶인 `# Graph width` 절을 추가했다. review/register 출처와 수정 뒤 재검토가 이 함수를 공유하므로 함께 해결됐고 PASS 재사용은 새 검토자 요청이 없어 바꾸지 않았다. DESIGN §12.3·§20.6, REVIEW-PROTOCOL, 검토자 계약의 근거 표현도 "엔진 계산 줄" 쪽으로 맞췄다. 자료에 따르면 `TestDesignRegistration`의 register 사례와 review→수정→재검토 사례가 실제 provider 요청에서 그 절을 확인하며, 수정 전에는 절이 비어 실패했다. 설계 Markdown에 일부러 다른 수치를 적어도 엔진 절이 이긴다. 이 위키가 테스트를 다시 실행하지는 않았다.
 
+## 화면 본문 조회 전환 ([[screen-demand-read]])
+
+`screen-demand-read`의 `search-keys`·`search-view` 검토에서 나온 교훈이다. 검사 결과는 교훈 자료의 서술이며 이 위키가 다시 실행하지 않았다.
+
+- **L18056.0 — 두 언어의 `lower`는 같은 함수가 아니다.** 서버 검색이 Go `strings.ToLower`로 검색어와 전체 문자열을 줄이면 브라우저 `toLowerCase()`로 걸러지던 기존 보드 결과가 보존되지 않는다(`İ`의 여러 코드 포인트 확장, 문맥에 따른 마지막 `Σ`). `cmd/theora/console_search.go`의 `consoleSearchLower`가 두 원인 위치를 하나로 통일해 `İ`→`i`+결합점, Cased/Case_Ignorable 문맥의 마지막 시그마를 처리한다. 모든 보드 검색 필드가 이 경계를 공유한다. 같은 소문자 정책을 쓰는 형제 서버 읽기(`consoleProjectBoard`·`consoleDone`·`consoleCompareCandidates`)는 유지 대상인 기존 정책이라 바꾸지 않았다. 자료에 따르면 계약 표에 문맥·확장과 비일치 대조를 넣어 수정 전 실패를 확인했고 입력 차단이나 특정 query 예외 없이 고쳤다.
+- **L18088.0 — 새 읽기 범위는 화면 읽기 공통 소유점에 포함시킨다.** 외부 프로젝트를 선택해 검색하면 수동 새로고침이 그 검색을 다시 읽지 않았다. `70-screen.js`의 `readVisiblePanels`가 시작 출처·결정 목록·열린 상세만으로 충분하다고 가정해 보드 검색의 선택 출처(`state.project`)를 빠뜨렸기 때문이다. 이 공통 함수에 검색 중인 프로젝트를 더해 수동 갱신과 `visibilitychange` 복귀가 함께 고쳐졌다. 전체 프로젝트 검색·빈 q와 결정·Task·대화의 출처 경계는 유지된다. 자료는 수정 전 행에서 `36 !== 37` 회귀를 확인했다고 적는다.
+- **L18088.1 — "이 요청이 현재 주소가 아니다"는 "검색을 더 읽을 필요가 없다"가 아니다.** 같은 검색을 유지한 채 상세를 열고 닫는 주소 변경이 진행 중 읽기를 취소할 때, `27-board-search.js`의 `loadBoardSearch` 최종화가 GET 주소의 `current=false`를 보충 의무의 끝으로 취급해 `boardSearchRounds`가 먼저 지운 `dirty`를 잃었다. 최종화에서 busy 소유권과 논리 key를 따로 검사해 같은 검색의 오래된 요청은 `dirty`를 복원하고 현재 주소에서 다시 읽는다. 성공·실패·취소 반환이 모두 이 자리를 지나고, 다른 key·화면의 폐기와 숨은 문서의 조회 보류는 그대로다. 자료는 상세 닫기 행의 `31 !== 32` 회귀와 보류 응답을 제어한 후속 GET 단언을 적는다.
+
 ## 판정 서비스 ([[judge-service]])
 
 - **L12915.0 — 실패한 요청의 자격은 보낸 쪽이 알려 준다.** `cmd/theora/account_switch.go`의 `judgeComplete`가 송신 전에 읽은 자격 파일을 "실제 실패한 요청의 자격"으로 가정했지만, `Client.Complete` 내부의 갱신과 동시 `Reload`가 그 가정을 깨뜨린다. `core/codex/client.go`가 실제 송신한 키/토큰의 해시를 API 키 직접 401과 OAuth 최종 401에 붙여(`types.go`의 JSON 제외 `AuthRevision`) 전달한다. 모델 전송이 없는 토큰 교환 401은 빈 식별자다. 원문 자격과 해시는 오류·로그·DB에 내지 않는다.

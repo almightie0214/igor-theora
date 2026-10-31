@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -334,10 +333,11 @@ func (src *screenSource) boardSnapshot(ctx context.Context, s *store.Store) (con
 		if err != nil {
 			return nil, err
 		}
+		data = consoleSnapshotList(data)
 		data.Project["id"], data.Project["name"] = src.source.ID, src.source.Name
 		tasks := make([]consoleRow, 0, len(data.allTasks))
 		for _, task := range data.allTasks {
-			row := maps.Clone(task)
+			row := consoleListRow(task)
 			row["project"] = src.source.ID
 			tasks = append(tasks, row)
 		}
