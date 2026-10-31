@@ -145,7 +145,7 @@ func fillAllowed(spec *agent.Spec, paths []string) {
 
 func agentModel(s Settings, role string) Role {
 	model := s.Roles.Implementer
-	if selected, ok := (map[string]Role{"advisor": s.Roles.Reviewer, "cause": s.Roles.Reviewer, "reviewer": s.Roles.Reviewer, "maestro": s.Roles.Maestro, "curator": s.Roles.Curator, "retro": s.Roles.Retro, "checker": s.Roles.Checker, "librarian": s.Roles.Librarian})[role]; ok {
+	if selected, ok := (map[string]Role{"advisor": s.Roles.Reviewer, "cause": s.Roles.Reviewer, "reviewer": s.Roles.Reviewer, "curator": s.Roles.Curator, "retro": s.Roles.Retro, "checker": s.Roles.Checker, "librarian": s.Roles.Librarian})[role]; ok {
 		model = selected
 	}
 	if role == "curator" && model.Provider == "" {

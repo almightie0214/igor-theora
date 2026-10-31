@@ -24,7 +24,6 @@ func TestRoleLanguage(t *testing.T) {
 	}{
 		{"task_and_goal_reviews", caseLanguageTasks},
 		{"designer_and_design_review", caseLanguageDesign},
-		{"maestro", caseLanguageMaestro},
 		{"retro", caseLanguageRetro},
 		{"checker", caseLanguageChecker},
 	} {
@@ -83,23 +82,6 @@ func caseLanguageDesign(t *testing.T) {
 	finishDesigner(t, f)
 	if row := readDesignTurn(t, f, turn); row.Answer == "" || row.Error != "" || f.provider.count("/reviewer") != 1 {
 		t.Fatal(row)
-	}
-}
-
-func caseLanguageMaestro(t *testing.T) {
-	f := approvedFixture(t)
-	prepareTaskInputs(t, f)
-	f.provider.set("t1/maestro", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		checkLanguageRequest(t, req, "日本語")
-		return response(toolCall("escalate", map[string]any{"reason": "人の判断", "to": "human"})), nil
-	})
-	f.until(func() bool {
-		runs := runsAt(f.runs("t1"), "maestro")
-		return len(runs) == 1 && runs[0].Status == "succeeded"
-	})
-	f.waitJobs()
-	if runs := runsAt(f.runs("t1"), "maestro"); len(runs) != 1 || runs[0].Status != "succeeded" {
-		t.Fatal(runs)
 	}
 }
 

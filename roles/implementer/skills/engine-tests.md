@@ -22,7 +22,7 @@ Read DESIGN §3.3 (`docs/core/design/03-budgets.md`) and §14.1 (`docs/core/desi
 
 `core/engine/fixture_test.go` defines `testProvider` and `script`. Install a script with `f.provider.set("t1/implementer", ...)` (or the required task ID/model). Dispatch uses the packet's `ID:` and `req.Model`; the callback receives the context, actual `codex.Request`, and a zero-based call count. Inspect that consumed packet or tool output rather than reconstructing an expected request elsewhere. Distinguish first execution, fix rounds, and retries in the script.
 
-The defaults implement by writing and submitting a file, pass reviewer packets, and escalate Maestro questions. Override the relevant script to force the failure or interruption the test claims to cover. Existing response builders include `response`, `toolCall`, `writeSubmit`, `passReview`, and `rejectReview`. Assert downstream task/run/store outcomes and call records, not merely the provider's response. Cancellation scripts must honor their context; cleanup cancels and joins jobs before closing the store.
+The defaults implement by writing and submitting a file and pass reviewer packets. Override the relevant script to force the failure or interruption the test claims to cover. Existing response builders include `response`, `toolCall`, `writeSubmit`, `passReview`, and `rejectReview`. Assert downstream task/run/store outcomes and call records, not merely the provider's response. Cancellation scripts must honor their context; cleanup cancels and joins jobs before closing the store.
 
 ## Wait for events, not elapsed guesses
 

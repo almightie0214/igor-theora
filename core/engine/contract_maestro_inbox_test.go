@@ -3,79 +3,7 @@ package engine
 import (
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
-	"testing"
 )
-
-func TestTaskHandedOver(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, inboxTasks(), nil)
-	checkEscalateHandover(t, f)
-	checkNotHanded(t, f)
-	checkLimitHandover(t, f)
-	checkMergeLimitHandover(t, f)
-}
-
-func inboxTasks() []graph.Task {
-	ids := []string{"handed", "early", "open", "shut", "empty", "limit", "merge"}
-	tasks := make([]graph.Task, len(ids))
-	for i, id := range ids {
-		tasks[i] = graph.Task{ID: id, Touches: []string{id + ".txt"}}
-	}
-	return tasks
-}
-
-func checkEscalateHandover(t *testing.T, f *fixture) {
-	inboxBlockFailure(f, "handed")
-	inboxFailRun(f, "handed", "implement", graph.InternalError)
-	inboxMaestro(f, "handed", `{"action":"escalate","reason":"person"}`)
-	wantHanded(t, f, "handed", true)
-}
-
-func checkNotHanded(t *testing.T, f *fixture) {
-	inboxMaestro(f, "early", `{"action":"escalate","reason":"too early"}`)
-	inboxBlockFailure(f, "early")
-	inboxFailRun(f, "early", "implement", graph.InternalError)
-	wantHanded(t, f, "early", false)
-
-	inboxFailRun(f, "open", "implement", graph.InternalError)
-	inboxMaestro(f, "open", `{"action":"escalate","reason":"person"}`)
-	wantHanded(t, f, "open", false)
-
-	f.transition("shut", graph.Event{Kind: graph.Close, Reason: "stop"})
-	inboxFailRun(f, "shut", "implement", graph.InternalError)
-	inboxMaestro(f, "shut", `{"action":"escalate","reason":"person"}`)
-	wantHanded(t, f, "shut", false)
-
-	inboxBlockFailure(f, "empty")
-	wantHanded(t, f, "empty", false)
-}
-
-func checkLimitHandover(t *testing.T, f *fixture) {
-	inboxBlockFailure(f, "limit")
-	id := inboxFailRun(f, "limit", "implement", graph.InternalError)
-	if err := f.db.AppendEvent(f.ctx, id, "note", `{"maestro":"limit reached"}`, f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
-	wantHanded(t, f, "limit", true)
-}
-
-func checkMergeLimitHandover(t *testing.T, f *fixture) {
-	f.transition("merge", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("merge", graph.Event{Kind: graph.AttemptStarted})
-	f.transition("merge", graph.Event{Kind: graph.AttemptFailed, Failure: graph.MergedGateFailed})
-	mergeID := inboxFailRun(f, "merge", "merge", graph.MergedGateFailed)
-	gateID := inboxFailRun(f, "merge", "gate", graph.MergedGateFailed)
-	wantHanded(t, f, "merge", false)
-	if err := f.db.AppendEvent(f.ctx, gateID, "note", `{"maestro":"limit reached"}`, f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
-
-	wantHanded(t, f, "merge", true)
-	if err := f.db.AppendEvent(f.ctx, mergeID, "note", `{"maestro":"limit reached"}`, f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
-	wantHanded(t, f, "merge", true)
-}
 
 func inboxBlockFailure(f *fixture, id string) {
 	f.transition(id, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
@@ -103,11 +31,4 @@ func inboxMaestro(f *fixture, id, result string) int64 {
 		f.t.Fatal(err)
 	}
 	return runID
-}
-
-func wantHanded(t *testing.T, f *fixture, id string, want bool) {
-	got, err := TaskHandedOver(f.ctx, f.db, f.task(id))
-	if err != nil || got != want {
-		t.Fatalf("%s handed = %v, %v; want %v", id, got, err, want)
-	}
 }

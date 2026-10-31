@@ -118,7 +118,7 @@ func awaitBuild(f *fixture, job *buildJob) {
 	}
 }
 
-func caseRebuildWorkerAllowsActionsAndCompletedAttempts(t *testing.T) {
+func caseRebuildWorkerAllowsCompletedAttempts(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.deps.BinaryPath = filepath.Join(t.TempDir(), "theora")
@@ -147,17 +147,6 @@ func caseRebuildWorkerAllowsActionsAndCompletedAttempts(t *testing.T) {
 		}
 	case <-f.waitCtx.Done():
 		t.Fatal("tick waited for rebuild")
-	}
-	acted := make(chan error, 1)
-	a := maestroActions{ctx: f.ctx, engine: f.e}
-	go func() { acted <- a.apply(func() error { return nil }) }()
-	select {
-	case err := <-acted:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-f.waitCtx.Done():
-		t.Fatal("Maestro action waited for rebuild")
 	}
 	f.e.startAfter = time.Time{}
 	f.done()

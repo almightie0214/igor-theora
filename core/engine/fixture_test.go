@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -113,9 +112,6 @@ func (p *testProvider) Complete(ctx context.Context, req codex.Request) (result 
 	}
 
 	defer func() { result.Provider, result.Model = "codex", req.Model }()
-	if req.Model == "maestro" {
-		return response(toolCall("escalate", map[string]any{"reason": "Ask the operator", "to": "human"})), nil
-	}
 	if req.Model == "reviewer" {
 		return passPacketReview(req), nil
 	}
@@ -215,15 +211,6 @@ func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
 	return newIssueFixture(t, tasks, edges, 9)
 }
 
-// Prepared-path contracts set their database state after the real startup;
-// active startup contracts use newFixture without this preparation.
-func prepareTaskInputs(t *testing.T, f *fixture) {
-	if err := f.e.Reset(f.ctx); err != nil {
-		t.Fatal(err)
-	}
-	taskInputSQL(t, f, "UPDATE run_control SET task_inputs_active=0 WHERE id=1")
-}
-
 func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue int) *fixture {
 	dir := t.TempDir()
 	waitCtx := testContext(t)
@@ -286,22 +273,6 @@ func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue
 		return gate.CommandResult{}, fmt.Errorf("unexpected approved execution")
 	}
 	f.e = New(f.deps)
-	return f
-}
-
-func approvedFixture(t *testing.T) *fixture {
-	f := newFixture(t, oneTask(), nil)
-
-	f.e = New(f.deps)
-	prepareAttemptChoices(t, f)
-	t.Cleanup(func() {
-		if err := f.e.stop(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
-		return codex.Response{}, errors.New("host command failed")
-	})
 	return f
 }
 

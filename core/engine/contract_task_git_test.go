@@ -208,12 +208,6 @@ func assertTaskGitChangedNote(t *testing.T, f *fixture) {
 func checkTaskGitRejectedAgain(t *testing.T, kind string) {
 	f := newFixture(t, oneTask(), nil)
 	prepareAttemptChoices(t, f)
-	// Keep unrelated background worktree cleanup outside the task-state observation.
-	f.provider.set("t1/maestro", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
-		<-ctx.Done()
-		return codex.Response{}, ctx.Err()
-	})
-
 	path, branch := f.e.taskTree(graph.Task{GoalID: "g1", ID: "t1"}, 1)
 	fault := &taskStateFailureGit{Git: f.git}
 	f.e.deps.Git = fault

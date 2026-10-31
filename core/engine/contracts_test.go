@@ -127,6 +127,7 @@ func TestRestart(t *testing.T) {
 		{"TaskInputsActivationFailure", checkInputCutoverResetFailure},
 		{"RestartContinuesImplement", caseRestartContinuesImplement},
 		{"BriefHistory", caseBriefHistory},
+		{"CoordinationHistory", caseCoordinationHistory},
 		{"TickShutdownErrors", caseRestartTickErrors},
 		{"WorkerShutdownErrors", caseRestartWorkerErrors},
 		{"ScriptExit", caseRestartScriptExit},
@@ -189,6 +190,7 @@ func TestGoalReview(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"GoalReviewPassCompletesTask", caseGoalReviewPassCompletesTask},
+		{"RegisteredGoalRelated", caseGoalDefinitionRelated},
 		{"PublishedRanges", casePublishedRanges},
 		{"GoalReviewFindingsFixedInRounds", caseGoalReviewFindingsFixedInRounds},
 		{"GoalReviewStopBeforePoll", caseGoalReviewStopBeforePoll},
@@ -230,18 +232,6 @@ func TestLocalMain(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"LocalModeDirtyCheckoutDelaysAdvance", caseLocalModeDirtyCheckoutDelaysAdvance},
 		{"LocalMainAncestryRetry", caseLocalMainAncestryRetry},
-	})
-}
-
-func TestMaestro(t *testing.T) {
-	t.Parallel()
-	checkInputs(t, []contractInput{
-		{"MaestroRetriesFailure", caseMaestroRetriesFailure},
-		{"MaestroUpdatesGoalPatch", caseMaestroUpdatesGoalPatch},
-		{"MaestroRetryCap", caseMaestroRetryCap},
-		{"MaestroHandsToHuman", caseMaestroHandsToHuman},
-		{"MaestroHistoryOnly", caseMaestroHistoryOnly},
-		{"MaestroTouchesCandidates", caseMaestroTouchesCandidates},
 	})
 }
 
@@ -441,11 +431,10 @@ func TestRebuild(t *testing.T) {
 		{"RebuildDependencyRevision", caseRebuildDependencyRevision},
 		{"RebuildGitRetry", caseRebuildGitRetry},
 		{"RebuildGitCancel", caseRebuildGitCancel},
-		{"RebuildWorkerAllowsActionsAndCompletedAttempts", caseRebuildWorkerAllowsActionsAndCompletedAttempts},
+		{"RebuildWorkerAllowsCompletedAttempts", caseRebuildWorkerAllowsCompletedAttempts},
 		{"RebuildPendingWait", caseRebuildPendingWait},
 		{"RebuildWaitStartsAttempt", caseRebuildWaitStartsAttempt},
 		{"RebuildWaitDefersJobs", caseRebuildWaitDefersJobs},
-		{"RebuildWaitMaestro", caseRebuildWaitMaestro},
 		{"RebuildWaitDesigner", caseRebuildWaitDesigner},
 		{"RebuildPublication", caseRebuildPublication},
 		{"RebuildStartupFiles", caseRebuildStartupFiles},
@@ -459,7 +448,6 @@ func TestEventWake(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"EngineWakesOnStageCompletion", caseEngineWakesOnStageCompletion},
-		{"MaestroActionsWakeOnlyAfterSuccess", caseMaestroActionsWakeOnlyAfterSuccess},
 	})
 }
 

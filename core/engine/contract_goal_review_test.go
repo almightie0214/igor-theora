@@ -393,3 +393,24 @@ func goalFixedSubmit(body string, roundOne bool, extra ...int) codex.Response {
 	}
 	return response(toolCall("write_file", map[string]any{"path": "t1.txt", "content": body}), toolCall("submit", map[string]any{"summary": "Correct Goal interaction", "tests_run": []string{"fixture gate"}, "dispositions": dispositions}))
 }
+
+func caseGoalDefinitionRelated(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	for _, id := range []string{"related-b", "related-a"} {
+		if err := f.db.AddGoal(f.ctx, graph.Goal{ID: id, Title: "Related", Spec: "Context"}, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","goal":{"related_goals":["related-b","related-a"]}}`), "human"); err != nil {
+		t.Fatal(err)
+	}
+
+	goal, err := f.e.goalDefinition(f.ctx, "g1")
+	designOK(t, err)
+	var data map[string]any
+	designOK(t, json.Unmarshal([]byte(goal.JSON), &data))
+	if got := data["related_goals"]; !reflect.DeepEqual(got, []any{"related-b", "related-a"}) {
+		t.Fatal("registered Goal lost related context or order", got)
+	}
+}

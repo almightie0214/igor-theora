@@ -5,7 +5,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -44,28 +43,9 @@ func caseRebuildWaitStartsAttempt(t *testing.T) {
 }
 
 func caseRebuildWaitDefersJobs(t *testing.T) {
-	for _, kind := range []string{"maestro", "card", "goal-review", "goal-fix", "gate", "paused gate"} {
+	for _, kind := range []string{"card", "goal-review", "goal-fix", "gate", "paused gate"} {
 		t.Run(kind, func(t *testing.T) {
 			switch kind {
-			case "maestro":
-				f := newFixture(t, oneTask(), nil)
-				prepareAttemptChoices(t, f)
-				f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-				f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-				inboxFailRun(f, "t1", "review", graph.ReviewRejected)
-				f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected})
-				s := &testSwitch{pending: true}
-				f.e.deps.Switch = s
-				f.tick()
-				if f.e.maestro != nil || len(runsAt(f.runs("t1"), "maestro")) != 0 {
-					t.Fatal("replacement wait started Maestro")
-				}
-				s.pending = false
-				f.tick()
-				f.waitJobs()
-				if len(runsAt(f.runs("t1"), "maestro")) != 1 {
-					t.Fatal("fixture had no eligible Maestro work")
-				}
 			case "card":
 				f, h := newCardFixture(t)
 				s := &testSwitch{pending: true}
@@ -167,52 +147,6 @@ func checkRebuildWaitGate(t *testing.T, paused bool) {
 	}
 	if gates != 2 {
 		t.Fatal("wrong number of candidate gates", f.runs("t1"))
-	}
-}
-
-func caseRebuildWaitMaestro(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, twoReviewTasks(), nil)
-	f.transition("t2", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t2", graph.Event{Kind: graph.AttemptStarted})
-	inboxFailRun(f, "t2", "review", graph.ReviewRejected)
-	f.transition("t2", graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected})
-	entered, finish := make(chan struct{}), make(chan struct{})
-	f.provider.set("t2/maestro", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
-		close(entered)
-		select {
-		case <-finish:
-			return response(toolCall("escalate", map[string]any{"reason": "Ask the operator", "to": "human"})), nil
-		case <-ctx.Done():
-			return codex.Response{}, ctx.Err()
-		}
-	})
-	g := waitingGate{make(chan struct{}), make(chan struct{})}
-	f.deps.Gate = g
-	enableBuild(f)
-	prepareAttemptChoices(t, f)
-	f.tick()
-	awaitSignal(t, f.waitCtx, entered)
-	awaitSignal(t, f.waitCtx, g.entered)
-	commitBuildFile(f, "core/change.go", "new binary\n")
-	f.tick()
-	awaitBuild(f, f.e.building)
-	f.tick()
-	close(g.finish)
-	awaitHeld(f, "t1", "merge")
-	f.clock.advance(4 * time.Minute)
-	f.tick()
-	maestro := runsAt(f.runs("t2"), "maestro")
-	if len(maestro) != 1 || maestro[0].Status != "running" || f.e.maestro == nil {
-		t.Fatal("elapsed time interrupted Maestro", maestro)
-	}
-	close(finish)
-	if err := waitBackground(f.waitCtx, f.e.maestro); err != nil {
-		t.Fatal(err)
-	}
-	switchBuild(t, f)
-	if run := runsAt(f.runs("t2"), "maestro")[0]; run.Status != "succeeded" {
-		t.Fatal("Maestro did not finish before replacement", run)
 	}
 }
 

@@ -266,6 +266,7 @@ func caseSettingsCauseSnapshot(t *testing.T) {
 
 func caseSettingsBackgroundSnapshot(t *testing.T) {
 	f := newFixture(t, nil, nil)
+	f.e.deps.Roles.Retro = f.e.deps.Roles.Reviewer
 	entered, release := make(chan struct{}), make(chan struct{})
 	selected := make(chan agent.Spec, 1)
 	var slot *backgroundJob
@@ -273,7 +274,7 @@ func caseSettingsBackgroundSnapshot(t *testing.T) {
 		close(entered)
 		select {
 		case <-release:
-			selected <- f.e.agentSpec(ctx, &attemptState{stage: "maestro"}, "maestro")
+			selected <- f.e.agentSpec(ctx, &attemptState{stage: "retro"}, "retro")
 			return nil
 		case <-ctx.Done():
 			return ctx.Err()
@@ -287,12 +288,12 @@ func caseSettingsBackgroundSnapshot(t *testing.T) {
 	}()
 	awaitSignal(t, f.waitCtx, entered)
 	next := f.e.settings()
-	next.Roles.Maestro = Role{}
+	next.Roles.Retro = Role{}
 	useSettings(f, next)
 	f.e.reloadSettings(f.ctx)
 	close(release)
 	spec := awaitSignal(t, f.waitCtx, selected)
-	if spec.ProviderName != "codex" || spec.Model != "maestro" || spec.ContextTokens != 166667 {
+	if spec.ProviderName != "codex" || spec.Model != "reviewer" || spec.ContextTokens != 166667 {
 		t.Fatal("opened background run lost its settings", spec.ProviderName, spec.Model, spec.ContextTokens)
 	}
 }

@@ -129,6 +129,29 @@ func (e *Engine) resetSideRuns(ctx context.Context) error {
 	return nil
 }
 
+// Historical coordination rows are closed without interpreting results or changing Task state.
+func (e *Engine) resetMaestro(ctx context.Context) error {
+	tasks, _, err := e.graph(ctx)
+	if err != nil {
+		return err
+	}
+	for _, task := range tasks {
+		runs, err := e.deps.Store.MaestroRuns(ctx, ref(task))
+		if err != nil {
+			return err
+		}
+		for _, run := range runs {
+			if run.Status != "running" {
+				continue
+			}
+			if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, run.Usage, e.deps.Clock.Now()); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // Only paths computed from the validated task identity are eligible for deletion.
 func (e *Engine) removePriorTrees(ctx context.Context, task graph.Task) error {
 	runs, err := e.deps.Store.Runs(ctx, ref(task), nil)

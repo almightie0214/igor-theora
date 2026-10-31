@@ -30,28 +30,6 @@ func caseEngineWakesOnStageCompletion(t *testing.T) {
 
 }
 
-func caseMaestroActionsWakeOnlyAfterSuccess(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
-	a := maestroActions{ctx: f.ctx, engine: f.e, task: graph.TaskRef{GoalID: "g1", ID: "t1"}}
-	if err := a.Retry(""); err == nil {
-		t.Fatal("retry of pending Task succeeded")
-	}
-	if len(f.e.wake) != 0 {
-		t.Fatal("failed write emitted wake")
-	}
-	if err := a.CloseGoal("split"); err != nil {
-		t.Fatal(err)
-	}
-	if task := f.task("t1"); task.Status != graph.Blocked || len(f.e.wake) != 1 {
-		t.Fatalf("commit and wake: %+v, %d", task, len(f.e.wake))
-	}
-	f.e.Wake()
-	if len(f.e.wake) != 1 {
-		t.Fatal("wake signals did not coalesce")
-	}
-}
-
 func runForWake(t *testing.T, f *fixture) <-chan graph.Status {
 	states := make(chan graph.Status, 64)
 	f.deps.AfterTick = func() {

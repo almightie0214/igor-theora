@@ -95,7 +95,7 @@ Task spec의 변경 허용 경로는 계획한 변경의 목록이다. 구현 �
 
 제출 전 점검은 implementer run에 항상 연결한다. `SubmitTree`의 실제 변경 파일을 `submit_files` note로 남긴다. allowed 밖 또는 adjacent 근거 누락만으로 제출을 거절하지 않으며, reviewer packet은 범위 밖 파일과 adjacent 대조를 제공한다(§7.7). 구현자가 주장한 변경 목록이나 touches로 실제 tree를 대신하지 않는다. Git 조회·제출 tree 생성 오류는 제출을 막는다. reviewer는 실제 candidate와 결정 기록으로 변경의 목적 및 근거를 독립 판정한다. 제출 tree 생성은 §9를 따른다.
 
-5. **정본.** 규칙 안의 사례를 설계 파일에 따로 쌓지 않는다. 규칙 밖 승인만 해당 Goal 설계에 적고 등록본 `goal update`의 `design`에도 반영한다. 엔진 발행과 Goal review 시작 뒤 design 변경 금지는 §4를 따른다. Goal·Task 안의 필요한 경로 확장은 `record_decision`의 경로와 이유로 기록하고 독립 검토에서 판정한다. 사전 경로 승인이나 allowed·touches 자동 확대를 요구하지 않으며 Goal 설계 파일의 경로 목록은 등록 때의 계획으로 둔다 (§12.4).
+5. **정본.** 규칙 안의 사례를 설계 파일에 따로 쌓지 않는다. 규칙 밖 승인만 해당 Goal 설계에 적고 등록본 `goal update`의 `design`에도 반영한다. 엔진 발행과 Goal review 시작 뒤 design 변경 금지는 §4를 따른다. Goal·Task 안의 필요한 경로 확장은 `record_decision`의 경로와 이유로 기록하고 독립 검토에서 판정한다. 사전 경로 승인이나 allowed·touches 자동 확대를 요구하지 않으며 Goal 설계 파일의 경로 목록은 등록 때의 계획으로 둔다 (§12.2).
 
 ### 3.6 실패와 저장된 예산 기록
 
