@@ -34,6 +34,14 @@ func (s *Store) RecordAttemptAdvice(ctx context.Context, ref graph.TaskRef, sour
 		return out, err
 	}
 	defer rollback(tx, &err)
+	out, err = recordAttemptAdvice(ctx, tx, ref, sourceID, at)
+	if err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
+
+func recordAttemptAdvice(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, sourceID int64, at time.Time) (out Event, err error) {
 	run, err := attemptAdviceSource(ctx, tx, ref, sourceID)
 	if err != nil {
 		return out, err
@@ -67,10 +75,8 @@ func (s *Store) RecordAttemptAdvice(ctx context.Context, ref graph.TaskRef, sour
 		return out, err
 	}
 	out = Event{RunID: sourceID, At: at.UTC().Truncate(time.Second), Kind: "note", Payload: string(data)}
-	if out.Seq, err = result.LastInsertId(); err != nil {
-		return out, err
-	}
-	return out, tx.Commit()
+	out.Seq, err = result.LastInsertId()
+	return out, err
 }
 
 func attemptAdviceSource(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, sourceID int64) (Run, error) {

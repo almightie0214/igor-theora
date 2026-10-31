@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -94,6 +95,51 @@ func checkAttemptReturnBlocked(t *testing.T) {
 	})
 	if f.task("t1").Attempt != a.task.Attempt+1 || f.provider.count("t1/reviewer") != 2 {
 		t.Fatal("past failure was retried or rejudged", f.task("t1"))
+	}
+}
+
+func checkAttemptReturnPastRound(t *testing.T, stage string) {
+	f, _, source := attemptRoundSource(t, stage, 1)
+	scopeSQL(t, f, `UPDATE runs SET result=json_remove(result,'$.attempt_end') WHERE id=?`, source.ID)
+	f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: source.Failure})
+	selectReturnTask(t, f, "stop")
+	f.deps.Limits.MaxFixRounds = 3
+	returnReader(t, f)
+	before := f.provider.count("t1/reviewer")
+	f.tick()
+	if f.task("t1").Status != graph.Blocked || f.provider.count("t1/reviewer") != before {
+		t.Fatal("initialization selected past failure")
+	}
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if id := flowRequestID(req); id != 0 {
+			requireText(t, requestText(req), "Parent run: "+fmt.Sprint(source.ID), string(source.Failure))
+			return response(attemptAdviceReply(id, "continue")), nil
+		}
+		return passPacketReview(req), nil
+	})
+	if stage == "gate" {
+		f.setGate(gateArgs("pass"))
+	}
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return writeSubmit("t1.txt", "new approach"), nil
+	})
+	selectReturnTask(t, f, "start")
+	f.tick()
+	job := f.e.active[taskKey{"g1", "t1"}]
+	if job == nil {
+		t.Fatal("past terminal source did not enter judgment", f.task("t1"), f.log.String())
+	}
+	awaitAttempt(f, job)
+	designOK(t, f.e.collect(f.ctx))
+	if task := f.task("t1"); task.Status != graph.ReadyStatus || task.Attempt != source.Attempt+1 {
+		t.Fatal("past terminal source did not continue once", task, f.log.String())
+	}
+	checkActivationSource(t, f, source.ID)
+	returnReader(t, f)
+	f.done()
+	checkActivationSource(t, f, source.ID)
+	if f.task("t1").Attempt != source.Attempt+1 {
+		t.Fatal("reopening reapplied the old source")
 	}
 }
 

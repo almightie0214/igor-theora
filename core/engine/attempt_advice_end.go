@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -29,7 +30,7 @@ func attemptEndResult(data []byte, end *attemptEnd) ([]byte, error) {
 	return json.Marshal(result)
 }
 
-func (e *Engine) attemptAdviceRound(ctx context.Context, run store.Run, before []store.Run) (bool, error) {
+func (e *Engine) attemptAdviceRecorded(ctx context.Context, run store.Run) (bool, error) {
 	events, err := e.deps.Store.Events(ctx, run.ID)
 	if err != nil {
 		return false, err
@@ -54,19 +55,52 @@ func (e *Engine) attemptAdviceRound(ctx context.Context, run store.Run, before [
 			if value.Source != run.ID || value.Goal != run.GoalID || value.Task != run.TaskID || value.Attempt != run.Attempt {
 				return false, fmt.Errorf("attempt advice source identity changed")
 			}
-			return false, nil
+			return true, nil
 		}
 	}
+	return false, nil
+}
+
+func (e *Engine) attemptAdviceRound(ctx context.Context, run store.Run, before, after []store.Run) (bool, error) {
+	recorded, err := e.attemptAdviceRecorded(ctx, run)
+	if recorded || err != nil {
+		return false, err
+	}
 	var result struct {
-		End *attemptEnd `json:"attempt_end"`
+		End json.RawMessage `json:"attempt_end"`
 	}
 	if err := json.Unmarshal(normalizeResult(run.Result), &result); err != nil {
 		return false, err
 	}
+	if len(result.End) == 0 {
+		ended, err := e.pastBlockedRound(ctx, run, after)
+		if ended || err != nil {
+			return false, err
+		}
+	}
+	var end attemptEnd
+	if len(result.End) != 0 {
+		if err := json.Unmarshal(result.End, &end); err != nil {
+			return false, err
+		}
+	}
 	ordinary, _ := roundCounts(taskAttemptRuns(append([]store.Run(nil), before...)), run.Round)
-	end := result.End
-	if end == nil || end.MaxFixRounds < 1 || end.OrdinaryRounds != ordinary || end.Consuming != (ordinary >= end.MaxFixRounds) {
+	if end.MaxFixRounds < 1 || end.OrdinaryRounds != ordinary || end.Consuming != (ordinary >= end.MaxFixRounds) {
 		return false, fmt.Errorf("run %d missing or invalid terminal round decision", run.ID)
 	}
 	return !end.Consuming, nil
+}
+
+// A blocked lifecycle already records exhaustion without consulting today's round limit.
+func (e *Engine) pastBlockedRound(ctx context.Context, run store.Run, after []store.Run) (bool, error) {
+	for _, next := range after {
+		if store.AttemptExecutionRoot(next) {
+			return false, nil
+		}
+	}
+	task, err := e.deps.Store.Task(ctx, graph.TaskRef{GoalID: run.GoalID, ID: run.TaskID})
+	if err != nil {
+		return false, err
+	}
+	return task.Status == graph.Blocked && task.Attempt == run.Attempt && task.BlockedReason == string(run.Failure), nil
 }

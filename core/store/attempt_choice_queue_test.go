@@ -22,10 +22,12 @@ func checkAttemptChoiceQueue(t *testing.T) {
 		{name: "inactive after stop", stop: true, mutation: `UPDATE run_control SET attempt_choices_active=0 WHERE id=1`},
 		{name: "source parse failure after stop", stop: true, mutation: `UPDATE runs SET result='{' WHERE stage='capture'`},
 		{name: "SQL failure after stop", stop: true, mutation: `ALTER TABLE goals RENAME COLUMN design TO unavailable_design`},
+		{name: "request write failure", mutation: `CREATE TRIGGER deny_queue BEFORE INSERT ON events WHEN json_type(NEW.payload,'$.attempt_advice')='object' BEGIN SELECT RAISE(ABORT,'queue request failed'); END`},
 		{name: "transition write failure", mutation: `CREATE TRIGGER deny_queue BEFORE UPDATE OF status ON tasks WHEN OLD.goal_id='g' AND OLD.id='a' BEGIN SELECT RAISE(ABORT,'queue write failed'); END`},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "queue.sqlite3"), false)
+			path := filepath.Join(t.TempDir(), "queue.sqlite3")
+			s, ref := newSplitStore(t, path, false)
 			ctx := context.Background()
 			source := newAttemptSource(t, s, ref, Run{Stage: "capture"}, "failed", graph.EmptyCandidate, `{}`)
 			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.EmptyCandidate})
@@ -49,10 +51,19 @@ func checkAttemptChoiceQueue(t *testing.T) {
 			before := executionCommandSnapshot(t, s)
 			err := s.QueueAttemptAdvice(ctx, ref, source, designAt())
 			if row.valid {
-				task, readErr := s.Task(ctx, ref)
-				if err != nil || readErr != nil || task.Status != graph.ReadyStatus || task.Attempt != 1 {
-					t.Fatal("queue did not retain failure attempt", task, err, readErr)
+				if err != nil {
+					t.Fatal(err)
 				}
+				checkQueuedAttempt(t, s, ref, source)
+				if err := s.Close(); err != nil {
+					t.Fatal(err)
+				}
+				s, err = Open(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer s.Close()
+				checkQueuedAttempt(t, s, ref, source)
 				return
 			}
 			if err == nil || errors.Is(err, ErrTaskInputStopped) != row.stopped {
@@ -61,6 +72,19 @@ func checkAttemptChoiceQueue(t *testing.T) {
 			if before != executionCommandSnapshot(t, s) {
 				t.Fatal("refused queue changed stored state")
 			}
+			inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE json_type(payload,'$.attempt_advice')='object'`, 0)
 		})
+	}
+}
+
+func checkQueuedAttempt(t *testing.T, s *Store, ref graph.TaskRef, source int64) {
+	ctx := context.Background()
+	task, err := s.Task(ctx, ref)
+	if err != nil || task.Status != graph.ReadyStatus || task.Attempt != 1 {
+		t.Fatal("queue did not retain failure attempt", task, err)
+	}
+	pending, err := s.PendingAttemptChoice(ctx, ref)
+	if err != nil || pending != source {
+		t.Fatal("queue lost terminal source before admission", pending, err)
 	}
 }
