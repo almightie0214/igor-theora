@@ -132,7 +132,7 @@ async function installSettings(){run(`
  ]});
  const target=(provider,model)=>({provider,model,effort:'high',service_tier:'default'});
  const settingsObjects={};
- const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2,compaction_percent:50,max_fix_rounds:2},cache:{chat_minutes:10},judge:{key:false,enabled:true,monthly_usd_cap:5,mode:'jev',provider:'typesafe',model:'jev-preview',url:'',console_url:'https://typesafe.invalid/',ready:false,unused:['lessons','relevant_files','memory','assistant_review','assistant_detect','uicheck']},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],maestro:[target('codex','sol')],curator:[],retro:[],checker:[],librarian:[]},roles_inherited:{maestro:'implementer'}};
+ const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2,compaction_percent:50,max_fix_rounds:2},cache:{chat_minutes:10},judge:{key:false,enabled:true,monthly_usd_cap:5,mode:'jev',provider:'typesafe',model:'jev-preview',url:'',console_url:'https://typesafe.invalid/',ready:false,unused:['lessons','relevant_files','memory','assistant_review','assistant_detect','uicheck']},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],curator:[],retro:[],checker:[],librarian:[]},roles_inherited:{}};
  const modelCatalog={codex:[{id:'sol',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'unknown',provider_tokens:0,context_tokens:0,listed:true},{id:'tabled',provider_tokens:0,context_tokens:1000000,listed:true},{id:'retired',provider_tokens:0,context_tokens:0,listed:false}],claude:[{id:'a',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]}],xai:[{id:'x',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','high']}],status:{codex:{ok:true},claude:{ok:false,error:'lookup failed'},xai:{ok:true}}};
  // /api/settings carries the saved selection and its stored capabilities, not the live lookup.
  settingsServer.models={codex:[{id:'sol',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'tabled',context_tokens:0,listed:true}],claude:[{id:'a',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]},{id:'retained',context_tokens:234567,listed:true,reasoning_efforts:['high','max'],service_tiers:[]}],xai:[{id:'x',context_tokens:100,listed:true,reasoning_efforts:['low','high']}]};
@@ -161,12 +161,9 @@ async function installSettings(){run(`
    if(status===200&&url.pathname==='/settings/roles'){
     if(JSON.stringify(body.before)!==JSON.stringify(settingsServer.roles[body.role]))status=409;
     else {
-     const parent=settingsServer.roles_inherited[body.role];
-     if(parent&&JSON.stringify(body.entries)!==JSON.stringify(settingsServer.roles[parent]))delete settingsServer.roles_inherited[body.role];
      delete settingsObjects[body.role];settingsServer.roles[body.role]=body.entries;
-     for(const name of ['maestro','curator','retro','checker','librarian']){
-      if(settingsObjects[name])settingsServer.roles[name]=[{service_tier:settingsServer.roles[name==='maestro'?'implementer':'reviewer'][0]?.service_tier||'',...settingsObjects[name]}];
-      else if(settingsServer.roles_inherited[name])settingsServer.roles[name]=settingsServer.roles[settingsServer.roles_inherited[name]];
+     for(const name of ['curator','retro','checker','librarian']){
+      if(settingsObjects[name])settingsServer.roles[name]=[{service_tier:settingsServer.roles.reviewer[0]?.service_tier||'',...settingsObjects[name]}];
      }
     }
    }

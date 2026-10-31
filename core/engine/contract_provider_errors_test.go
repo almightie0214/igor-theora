@@ -48,8 +48,10 @@ func TestProviderAdmission(t *testing.T) {
 		run  func(*testing.T)
 	}{
 		{"empty roles at startup", caseAdmissionEmptyRoles},
-		{"maestro unavailable at startup", func(t *testing.T) { caseAdmissionMaestro(t, false) }},
-		{"maestro unavailable after reload", func(t *testing.T) { caseAdmissionMaestro(t, true) }},
+		{"implementer unavailable at startup", func(t *testing.T) { caseAdmissionRequiredRole(t, "implementer", false) }},
+		{"implementer unavailable after reload", func(t *testing.T) { caseAdmissionRequiredRole(t, "implementer", true) }},
+		{"reviewer unavailable at startup", func(t *testing.T) { caseAdmissionRequiredRole(t, "reviewer", false) }},
+		{"reviewer unavailable after reload", func(t *testing.T) { caseAdmissionRequiredRole(t, "reviewer", true) }},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -62,7 +64,7 @@ func caseAdmissionEmptyRoles(t *testing.T) {
 	f.deps.Roles = Roles{}
 	f.e = New(f.deps)
 	f.tick()
-	assertSetupAdmission(t, f, []string{"implementer", "reviewer", "maestro"})
+	assertSetupAdmission(t, f, []string{"implementer", "reviewer"})
 	useSettings(f, ready)
 	f.done()
 	if len(readState(t, f).SetupNeeded) != 0 {
@@ -70,12 +72,16 @@ func caseAdmissionEmptyRoles(t *testing.T) {
 	}
 }
 
-func caseAdmissionMaestro(t *testing.T, reload bool) {
+func caseAdmissionRequiredRole(t *testing.T, role string, reload bool) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	ready := f.e.settings()
 	missing := ready
-	missing.Roles.Maestro = Role{}
+	if role == "implementer" {
+		missing.Roles.Implementer = Role{}
+	} else {
+		missing.Roles.Reviewer = Role{}
+	}
 	if reload {
 		useSettings(f, missing)
 	} else {
@@ -83,7 +89,7 @@ func caseAdmissionMaestro(t *testing.T, reload bool) {
 		f.e = New(f.deps)
 	}
 	f.tick()
-	assertSetupAdmission(t, f, []string{"maestro"})
+	assertSetupAdmission(t, f, []string{role})
 	useSettings(f, ready)
 	f.done()
 	if len(readState(t, f).SetupNeeded) != 0 {

@@ -349,9 +349,7 @@ async function checkShellRoutes() {
  assert.notEqual(document.querySelector('[data-cache-report]'),old);
  run('cacheRelease()');await flush();assert.equal(writes,0,'late cache response painted an obsolete card');
  run('fetch=shellFetch');
- const root=document.createElement('div'),roles=Object.fromEntries(['implementer','reviewer','maestro','curator','retro','checker','librarian'].map(k=>[k,[]]));
- root.innerHTML=V.settings({accounts:[],roles,models:{},roles_inherited:{maestro:'implementer'}},'roles');
- for(const [role,parent] of [['maestro','구현자']])assert.equal(root.querySelector('[data-role="'+role+'"] .role-inherited').textContent,parent+' 설정을 따름');
+ const root=document.createElement('div');
  const hostile='\"<img src=x onerror=bad()> javascript:bad() &',q={key:hostile,provider:'codex',name:hostile+' name',rank:1,connected:false,windows:[]};
  root.innerHTML=V.quotaDetails(q,hostile);
  const choices=[{key:'first',provider:'codex',connected:true,state:'idle'},{key:'active',provider:'codex',connected:true,state:'active'}];

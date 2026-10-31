@@ -45,18 +45,12 @@ func TestRoleConfiguration(t *testing.T) {
 				t.Fatal(r)
 			}
 		}},
-		{"inheritance", `"implementer":` + listJSON, func(t *testing.T, r Roles) {
+		{"implementer list", `"implementer":` + listJSON, func(t *testing.T, r Roles) {
 			entries := r.Implementer.Entries()
 			if len(entries) != 3 || entries[0].Provider != "xai" || entries[1].Provider != "codex" || entries[2].Provider != "claude" {
 				t.Fatal(entries)
 			}
-			if !reflect.DeepEqual(r.Maestro, r.Implementer) || !rolesEqual(r.Curator, Role{}) || !rolesEqual(r.Reviewer, Role{}) {
-				t.Fatal(r)
-			}
-		}},
-		{"object replaces first parent", `"implementer":` + listJSON + `,"maestro":{"provider":"xai","model":"grok-4.7","effort":"low"}`, func(t *testing.T, r Roles) {
-			want := Role{Provider: "xai", Model: "grok-4.7", Effort: "low"}
-			if !reflect.DeepEqual(r.Maestro, want) {
+			if !rolesEqual(r.Curator, Role{}) || !rolesEqual(r.Reviewer, Role{}) {
 				t.Fatal(r)
 			}
 		}},
@@ -69,11 +63,6 @@ func TestRoleConfiguration(t *testing.T) {
 		{"optional without reviewer", `"maestro":{"provider":"codex","model":"other","effort":"max","service_tier":"priority"},"curator":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}`, func(t *testing.T, r Roles) {
 			want := Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "low"}
 			if !reflect.DeepEqual(r.Curator, want) {
-				t.Fatal(r)
-			}
-		}},
-		{"explicit tier stops inheritance", `"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"},"maestro":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"default"}`, func(t *testing.T, r Roles) {
-			if r.Maestro.ServiceTier != "default" {
 				t.Fatal(r)
 			}
 		}},
@@ -134,7 +123,7 @@ func checkRequiredRoleFields(t *testing.T, path string) {
 		{"implementer", `{"model":"m","effort":"high"}`, "provider"},
 		{"implementer", `{"provider":"codex","effort":"high"}`, "model"},
 		{"implementer", `{"provider":"codex","model":"m"}`, "effort"},
-		{"maestro", `{"effort":"high"}`, "provider"},
+		{"reviewer", `{"effort":"high"}`, "provider"},
 		{"curator", `{"provider":"codex","model":"m"}`, "effort"},
 		{"retro", `{"provider":"codex","effort":"low"}`, "model"},
 		{"checker", `{"model":"m","effort":"low"}`, "provider"},
@@ -239,7 +228,7 @@ func checkOptionalRoleSave(t *testing.T, name string) {
 			}
 			prior := rawFields(t, rawFields(t, []byte(raw))["roles"])
 			saved := rawFields(t, rawFields(t, data)["roles"])
-			if string(prior["reviewer"]) != string(saved["reviewer"]) || string(prior["maestro"]) != string(saved["maestro"]) || cfg.Limits.NoProgressWindow != 7 {
+			if string(prior["reviewer"]) != string(saved["reviewer"]) || cfg.Limits.NoProgressWindow != 7 {
 				t.Fatal("other settings changed", string(data))
 			}
 			checkOptionalRoleEdits(t, path, own, name, role)

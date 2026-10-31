@@ -94,7 +94,7 @@ func newHostFixture(t *testing.T) (*engineHost, *hostModel) {
 		role := engine.Role{Provider: "codex", Model: "fixture", ContextTokens: 200000}
 		deps := engine.Deps{Store: s, Git: hostGit{chatWriteGit: chatWriteGit{dir: cfg.Project.Path}}, Provider: model, Clock: chatWriteClock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}, Logger: logger,
 			ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts, HarnessContract: cfg.Project.HarnessContract,
-			Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role}, Revision: h.revision}
+			Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role}, Revision: h.revision}
 		return deps, s.Close, nil
 	}
 	t.Cleanup(func() {

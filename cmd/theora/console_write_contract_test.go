@@ -118,7 +118,7 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 	path := settingsFileIn("theora.json")
 	writeTestFile(t, path, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"maestro":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"curator":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"},"retro":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"},"checker":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"},"librarian":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}}}`)
 	settings, err := consoleSettings(dir)
-	if err != nil || len(settings["roles"].(map[string][]config.Role)) != 7 {
+	if err != nil || len(settings["roles"].(map[string][]config.Role)) != 6 {
 		t.Fatal(settings, err)
 	}
 	roles := settings["roles"].(map[string][]config.Role)
@@ -207,7 +207,16 @@ func caseConsoleCheckerSelectAndDisable(t *testing.T) {
 	testHome(t)
 	dir, _, _, h := writeConsole(t)
 	path := settingsFileIn("theora.json")
-	writeTestFile(t, path, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"},"maestro":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}}`)
+	writeTestFile(t, path, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"}}}`)
+	original := readFileString(t, path)
+	if out := consolePost(h, "/settings/roles", `{"role":"maestro","before":[],"entries":[]}`); out.Code != 400 || !strings.Contains(out.Body.String(), "unknown role") || readFileString(t, path) != original {
+		t.Fatal("deleted role write must leave the file intact", out.Code, out.Body)
+	}
+	var snapshot consoleRolesSnapshot
+	designOK(t, json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &snapshot))
+	if len(snapshot.Roles) != 6 || len(snapshot.Roles["implementer"]) != 1 || len(snapshot.Roles["reviewer"]) != 1 || len(snapshot.Inherited) != 0 {
+		t.Fatal("two required roles must load without filling optional roles", snapshot)
+	}
 	for _, name := range []string{"curator", "retro", "checker", "librarian"} {
 		for _, selected := range []bool{true, false} {
 			settings, err := consoleSettings(dir)

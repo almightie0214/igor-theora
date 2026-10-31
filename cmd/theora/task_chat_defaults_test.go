@@ -123,7 +123,7 @@ func resetQuestionDefaults(t *testing.T, dir string, s *store.Store) error {
 	role := engine.Role{Provider: "codex", Model: "gpt-6.1-sol", ContextTokens: 1050000}
 	deps := engine.Deps{Store: s, ProjectPath: dir, Branch: "main", Git: hostGit{chatWriteGit: chatWriteGit{dir: dir}},
 		Provider: &chatWriteProvider{}, Clock: chatWriteClock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)},
-		Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role},
+		Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role},
 		Logger:           slog.New(slog.NewTextHandler(io.Discard, nil)),
 		TaskChatDefaults: func(context.Context) (string, string, error) { return taskChatDefaults(dir) }}
 	return engine.New(deps).Reset(contractContext(t))

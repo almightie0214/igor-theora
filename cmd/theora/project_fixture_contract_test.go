@@ -17,7 +17,7 @@ func configProject(t *testing.T, dir string) {
 		}
 		cfg := config.Default(dir, config.DefaultRoles(dir))
 		role := config.Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}
-		cfg.Roles = config.Roles{Implementer: role, Reviewer: role, Maestro: role}
+		cfg.Roles = config.Roles{Implementer: role, Reviewer: role}
 		if err := config.Save(settingsPath(), cfg); err != nil {
 			t.Fatal(err)
 		}

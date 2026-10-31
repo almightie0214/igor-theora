@@ -72,7 +72,7 @@ func standbyEngine(t *testing.T, mode string) (*fixture, *standbyGit) {
 		f.e.deps.Slots = standbySlots{}
 	}
 	if mode == "missing task roles" {
-		f.e.deps.Roles.Implementer, f.e.deps.Roles.Maestro = Role{}, Role{}
+		f.e.deps.Roles.Implementer, f.e.deps.Roles.Reviewer = Role{}, Role{}
 	}
 	if mode == "other provider backoff" {
 		f.e.startAfter = f.clock.Now().Add(time.Hour)

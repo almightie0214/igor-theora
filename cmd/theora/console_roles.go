@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -79,7 +78,6 @@ func consoleRoleLists(roles config.Roles) map[string][]config.Role {
 	return map[string][]config.Role{
 		"implementer": consoleWatchEntries(roles.Implementer),
 		"reviewer":    consoleWatchEntries(roles.Reviewer),
-		"maestro":     consoleWatchEntries(roles.Maestro),
 		"curator":     consoleWatchEntries(roles.Curator),
 		"retro":       consoleWatchEntries(roles.Retro),
 		"checker":     consoleWatchEntries(roles.Checker),
@@ -96,24 +94,10 @@ func consoleWatchEntries(role config.Role) []config.Role {
 
 func consoleRoleEntries(lists map[string][]config.Role) []config.Role {
 	var entries []config.Role
-	for _, name := range []string{"implementer", "reviewer", "maestro", "curator", "retro", "checker", "librarian"} {
+	for _, name := range []string{"implementer", "reviewer", "curator", "retro", "checker", "librarian"} {
 		entries = append(entries, lists[name]...)
 	}
 	return entries
-}
-
-func consoleRolesInherited(data []byte) map[string]string {
-	var fields struct {
-		Roles map[string]json.RawMessage `json:"roles"`
-	}
-	_ = json.Unmarshal(data, &fields)
-	inherited := map[string]string{}
-	for name, parent := range map[string]string{"maestro": "implementer"} {
-		if _, ok := fields.Roles[name]; !ok {
-			inherited[name] = parent
-		}
-	}
-	return inherited
 }
 
 func consoleModelUsage(ctx context.Context, s *store.Store) (consoleRow, error) {

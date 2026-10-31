@@ -289,7 +289,7 @@ func rolesFile(t *testing.T, text string) (string, Config, string) {
 func checkSaveRoleKeepsOtherKeys(t *testing.T) {
 	text := `{"project": { "branch" : "main" }, "limits": {"no_progress_window" : 7}, "tools": { "run_idle_timeout": "45m" }, "roles": {"implementer":{"provider":"codex","model":"custom","effort":"high"}, "reviewer": { "provider":"codex", "model":"gpt-6.1-sol", "effort" : "low" }, "curator": {"provider":"codex","model":"custom","effort":"high"}, "retro": {"provider":"codex","model":"custom","effort":"high"}}}`
 	path, cfg, _ := rolesFile(t, text)
-	for _, name := range []string{"implementer", "maestro", "retro"} {
+	for _, name := range []string{"implementer", "retro"} {
 		before := cfg.Roles.Implementer.Entries()
 		next := append([]Role{}, before...)
 		next[0].Effort = "max"
@@ -332,9 +332,6 @@ func checkSaveRoleConflict(t *testing.T) {
 		if _, err := SaveRole(path, name, before, next, nil); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if _, err := SaveRole(path, "maestro", cfg.Roles.Maestro.Entries(), next, nil); !errors.Is(err, ErrConfigChanged) {
-		t.Fatal(err)
 	}
 	original, _ := os.ReadFile(path)
 	previous := "untouched"

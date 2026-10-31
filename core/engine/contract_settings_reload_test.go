@@ -379,7 +379,7 @@ func caseSettingsReloadRejected(t *testing.T) {
 	_ = f.e.Tick(ctx)
 
 	good := original
-	good.Roles.Maestro = Role{}
+	good.Roles.Reviewer = Role{}
 	f.e.deps.Reload = func(context.Context) (Settings, uint64, error) {
 		if !f.e.mu.TryLock() {
 			t.Error("reload held scheduler lock")
@@ -389,7 +389,7 @@ func caseSettingsReloadRejected(t *testing.T) {
 		return good, 1, nil
 	}
 	f.tick()
-	if f.e.settings().Roles.Maestro.Model != "" || !reflect.DeepEqual(readState(t, f).SetupNeeded, []string{"maestro"}) {
+	if f.e.settings().Roles.Reviewer.Model != "" || !reflect.DeepEqual(readState(t, f).SetupNeeded, []string{"reviewer"}) {
 		t.Fatal(f.e.settings())
 	}
 }
@@ -422,7 +422,7 @@ func caseSettingsUnsetOpenRun(t *testing.T) {
 	missing.Roles = Roles{}
 	useSettings(f, missing)
 	f.tick()
-	if ctx.Err() != nil || len(f.e.active) != 1 || len(f.runs("t2")) != 0 || len(readState(t, f).SetupNeeded) != 3 {
+	if ctx.Err() != nil || len(f.e.active) != 1 || len(f.runs("t2")) != 0 || !reflect.DeepEqual(readState(t, f).SetupNeeded, []string{"implementer", "reviewer"}) {
 		t.Fatal("unset roles changed open run or admitted next task")
 	}
 	close(release)

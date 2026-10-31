@@ -211,7 +211,7 @@ func installHomeEngine(t *testing.T) {
 	designOK(t, err)
 	var unregistered []string
 	designOK(t, json.Unmarshal(initial["setup_needed"], &unregistered))
-	if strings.Join(unregistered, ",") != "implementer,reviewer,maestro" {
+	if strings.Join(unregistered, ",") != "implementer,reviewer" {
 		t.Fatal("home without projects lost setup guidance", unregistered)
 	}
 	entry := hostEntry(t, "first-engine")
@@ -238,7 +238,7 @@ func installHomeEngine(t *testing.T) {
 	designOK(t, err)
 	var needed []string
 	designOK(t, json.Unmarshal(state["setup_needed"], &needed))
-	if strings.Join(needed, ",") != "implementer,reviewer,maestro" {
+	if strings.Join(needed, ",") != "implementer,reviewer" {
 		t.Fatal("missing setup observation", needed)
 	}
 	snapshot, err := consoleSnapshot(ctx, p.deps.Store, entry.Path)
@@ -292,7 +292,7 @@ func installHomeUnavailable(t *testing.T) {
 		name, needed string
 		configure    bool
 	}{
-		{"unset roles", "implementer,reviewer,maestro", false},
+		{"unset roles", "implementer,reviewer", false},
 		{"configured roles", "", true},
 	} {
 		t.Run(step.name, func(t *testing.T) {
@@ -346,7 +346,7 @@ func installHomeRoleSelection(t *testing.T, ctx context.Context, project string,
 		}
 	}
 	cfg, err := config.Load(projectConfigPath(project))
-	if err != nil || cfg.Roles.Implementer.Model != chosen.Model || cfg.Roles.Maestro.Model != chosen.Model {
+	if err != nil || cfg.Roles.Implementer.Model != chosen.Model || cfg.Roles.Reviewer.Model != chosen.Model {
 		t.Fatal("first save did not load", cfg.Roles, err)
 	}
 	return chosen

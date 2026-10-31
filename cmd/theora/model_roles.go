@@ -91,7 +91,7 @@ func roleProviders(ctx context.Context, client func(context.Context, string) (*c
 }
 
 func availableRoles(roles config.Roles, available map[string]bool) config.Roles {
-	for _, role := range []*config.Role{&roles.Implementer, &roles.Reviewer, &roles.Maestro, &roles.Curator, &roles.Retro, &roles.Checker, &roles.Librarian} {
+	for _, role := range []*config.Role{&roles.Implementer, &roles.Reviewer, &roles.Curator, &roles.Retro, &roles.Checker, &roles.Librarian} {
 		var entries []config.Role
 		for _, entry := range role.Entries() {
 			if available[entry.Provider] {

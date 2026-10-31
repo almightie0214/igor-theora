@@ -218,7 +218,7 @@ func roleWindowStart(t *testing.T) {
 	roles, err := runRoles(context.Background(), cfg.Roles, cfg.Models, map[string]bool{"coral": true, "codex": true, "claude": true}, failedCatalog, quietLogger())
 	want := engine.Role{Provider: "coral", Model: "deepseek-v4.1-flash-fast", Effort: "high", ContextTokens: 1048576,
 		Fallback: []codex.Target{{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high", ContextTokens: 1050000}, {Provider: "claude", Model: "claude-opus-5-5", Effort: "low", ContextTokens: 1000000}}}
-	if err != nil || !reflect.DeepEqual(roles.Implementer, want) || !reflect.DeepEqual(roles.Maestro, want) {
+	if err != nil || !reflect.DeepEqual(roles.Implementer, want) {
 		t.Fatalf("engine start: %+v %v", roles, err)
 	}
 	// Reload reads the same bytes and must keep the same chain.

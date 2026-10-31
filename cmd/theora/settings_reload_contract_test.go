@@ -57,7 +57,7 @@ func caseSettingsReloadFileVersions(t *testing.T) {
 	t.Run("account files without settings edits", settingsAccountFiles)
 	testHome(t)
 	r, log := settingsFile(t)
-	putSettings(t, r, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","old_window":null}},"limits":{"max_attempts":7,"max_fix_rounds":5}}`)
+	putSettings(t, r, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","old_window":null},"maestro":null},"limits":{"max_attempts":7,"max_fix_rounds":5}}`)
 	ctx := context.Background()
 	first, version, err := r.reload(ctx)
 	if err != nil || version == 0 || first.Roles.Implementer.ContextTokens != 1050000 || first.Limits.MaxFixRounds != 5 {
@@ -66,8 +66,13 @@ func caseSettingsReloadFileVersions(t *testing.T) {
 	if s, same, err := r.reload(ctx); same != version || !reflect.DeepEqual(s, first) || err != nil {
 		t.Fatal(s, err)
 	}
-	if strings.Count(log.String(), `"msg":"config unknown key"`) != 2 || !strings.Contains(log.String(), `"level":"WARN","msg":"config unknown key","path":"roles.implementer.old_window"`) || !strings.Contains(log.String(), `"level":"WARN","msg":"config unknown key","path":"limits.max_attempts"`) {
+	if strings.Count(log.String(), `"msg":"config unknown key"`) != 3 {
 		t.Fatal(log.String())
+	}
+	for _, path := range []string{"roles.implementer.old_window", "limits.max_attempts", "roles.maestro"} {
+		if !strings.Contains(log.String(), fmt.Sprintf(`"level":"WARN","msg":"config unknown key","path":%q`, path)) {
+			t.Fatal(log.String())
+		}
 	}
 	putSettings(t, r, `{"roles":{"implementer":{"provider":"claude","model":"claude-opus-5-5","effort":"high"}}}`)
 	if s, nextVersion, err := r.reload(ctx); err != nil || nextVersion == version || s.Roles.Implementer.Model != "claude-opus-5-5" || s.Roles.Implementer.ContextTokens != 1000000 {
@@ -252,7 +257,7 @@ func settingsAccountChanges(t *testing.T) {
 		t.Run(step.name, func(t *testing.T) {
 			connected["claude"], connected["codex"] = step.claude, step.codex
 			s, next, err := r.reload(context.Background())
-			if err != nil || next <= version || (s.Roles.Maestro.Model != "") != step.claude || (s.Roles.Reviewer.Model != "") != step.reviewer {
+			if err != nil || next <= version || (s.Roles.Implementer.Model != "") != step.claude || (s.Roles.Reviewer.Model != "") != step.reviewer {
 				t.Fatal("account change did not update roles", s.Roles, next, version, err)
 			}
 			version = next

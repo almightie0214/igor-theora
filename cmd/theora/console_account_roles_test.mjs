@@ -15,7 +15,7 @@ await move('/settings/roles');assert.equal(run('modelsReads'),1);await advance()
  assert.ok(hiddenAbove(card.querySelector('[data-table="models"]')),'the collapsed model table is visible');
  assert.ok(hiddenAbove(card.querySelector('[data-models-search]')),'the collapsed search tools are visible');
  assert.equal(roles.querySelector('h2').textContent,'역할별 모델');
- assert.deepEqual(roles.querySelectorAll('tbody[data-role]').map(n=>n.dataset.role),['implementer','reviewer','maestro','curator','retro','checker','librarian']);
+ assert.deepEqual(roles.querySelectorAll('tbody[data-role]').map(n=>n.dataset.role),['implementer','reviewer','curator','retro','checker','librarian']);
  assert.equal(role('checker').querySelector('strong').textContent,'착륙 확인');
  assert.equal(role('checker').querySelector('.role-note').textContent,'착륙 뒤 앱 확인 · 모델의 끄기를 선택하면 끄기');
  assert.equal(role('checker').dataset.off,'true');
@@ -42,8 +42,8 @@ const fast=first().querySelector('.fast-toggle');assert.equal(fast.getAttribute(
 run('modelsHold=false;modelsRelease()');await flush();assert.equal(first().querySelector('.fast-toggle').getAttribute('aria-pressed'),'true');
 {
  run('window.innerWidth=390');mediaChange('(width < 689px)',true);
- const head=role('maestro'), fold=head.querySelector('[data-role-fold]'), row=entries('maestro')[0];
- for(const selector of ['.role-note','.role-inherited']){
+ const head=role('reviewer'), fold=head.querySelector('[data-role-fold]'), row=entries('reviewer')[0];
+ for(const selector of ['.role-note']){
   const text=head.querySelector(selector);assert.ok(text.textContent);
   assert.equal(text.getAttribute('aria-expanded'),'false');text.click();assert.equal(text.getAttribute('aria-expanded'),'true');
   assert.equal(fold.getAttribute('aria-expanded'),'true');assert.equal(row.hidden,false);
@@ -79,7 +79,6 @@ await run('refreshOnce()');assert.equal(run('modelsReads'),1);
  assert.equal(sent().length,writes,'tab navigation sent a write');
 }
 assert.equal(role('designer'),null);assert.deepEqual(Object.keys(sent().at(-1).body).sort(),['before','entries','role']);assert.equal(sent().at(-1).body.role,'implementer');
-for(const name of ['maestro']){assert.equal(entries(name)[0].dataset.model,first().dataset.model);assert.equal(role(name).querySelector('[data-save]').textContent,'');}
 const nameButton=first().querySelector('.model-name'), menu=first().querySelector('.model-menu');
 assert.equal(document.querySelector('.toggle-state'),null);
 for(const body of document.querySelectorAll('tbody[data-role]')){
@@ -210,7 +209,7 @@ box.innerHTML=V.shownModelsCard({},[],{});assert.match(box.textContent,/목록 �
  assert.equal(mRow('codex:sol').dataset.model,'sol','a row carries its model id');
  assert.match(mRow('codex:sol').querySelector('[data-col=model]').textContent,/사용 중/,'a model a role uses says so');
  assert.equal(mBox('codex:sol').disabled,true,'a role model stays chosen');
- assert.equal(mRow('codex:sol').querySelector('[data-col=roles]').textContent,'구현자 1 · 검토자 1 · 조율자 1','the roles cell names its users in role order');
+ assert.equal(mRow('codex:sol').querySelector('[data-col=roles]').textContent,'구현자 1 · 검토자 1','the roles cell names its users in role order');
  assert.equal(mRow('codex:sol').querySelector('strong').getAttribute('title'),'sol','a clipped model id keeps its whole name in the title');
  await usedOnly(false);
  assert.deepEqual(groupLabels(),['Codex','Claude','xAI','Coral'],'an empty search hides no group, so a provider still loading shows its note');
@@ -524,19 +523,21 @@ assert.ok($('models-card').querySelectorAll('[data-shown]').some(n=>n.dataset.sh
 evil.click();safe(first().querySelector('.model-name'),hostile);await save();assert.equal(sent().at(-1).body.entries[0].model,hostile);
 box.innerHTML=V.settings(run('state.settings'),'roles');safe(box,hostile);assert.equal(box.querySelector('tbody[data-role="implementer"] tr[data-role-row]').dataset.model,'codex:'+hostile);
 pick(first(),'codex:sol');await save();role('implementer').querySelector('[data-action="role-add"]').click();pick(entries('implementer').at(-1),'codex:extra');await save();
-clearSent();const dragCard=role('maestro');let dragEntry=entries('maestro')[0], line=dragEntry;
+pick(entries('curator')[0],'codex:sol');role('curator').querySelector('[data-action=role-add]').click();pick(entries('curator')[1],'codex:extra');await save();
+clearSent();const dragCard=role('curator');let dragEntry=entries('curator')[0], line=dragEntry;
 assert.equal(line.getAttribute('aria-roledescription'),'드래그로 순서 변경 · Alt+위/아래');
 for(const target of [dragEntry.querySelector('[name="effort"]'),dragEntry.querySelector('[data-pick]')]){point('pointerdown',target,20,110);assert.equal(run('dragPointer'),null);}
 point('pointerdown',line,20,110);point('pointermove',line,23,113);assert.equal(run('state.dragging'),null);point('pointerup',line,23,113);assert.deepEqual(sent(),[]);
 pick(entries('reviewer')[0],'codex:sol');await save();clearSent();
-const reviewerEffort=entries('reviewer')[0].querySelector('[name="effort"]');reviewerEffort.dataset.current='low';reviewerEffort.onchange();dragEntry=entries('maestro')[0];line=dragEntry;point('pointerdown',line,20,110);point('pointermove',line,20,185);
+const reviewerEffort=entries('reviewer')[0].querySelector('[name="effort"]');reviewerEffort.dataset.current='low';reviewerEffort.onchange();dragEntry=entries('curator')[0];line=dragEntry;point('pointerdown',line,20,110);point('pointermove',line,20,185);
 assert.ok(run('state.dragging'));assert.equal(dragEntry.classList.contains('drag-placeholder'),true);
 const ghost=document.querySelector('.drag-ghost'),position=ghost.style.transform;point('pointermove',line,30,190);assert.notEqual(ghost.style.transform,position);
 await advance();assert.deepEqual(sent(),[]);point('pointerup',line,30,190);assert.equal(document.querySelector('.drag-ghost'),null);assert.equal(dragCard.dataset.edited,'true');
-assert.deepEqual(Array.from(entries('maestro'),r=>r.dataset.model),['codex:extra','codex:sol']);
-entries('maestro')[0].querySelector('.model-name').click();assert.equal(entries('maestro')[0].querySelector('.model-menu').hidden,true,'the click that ends a drag does not open the menu');await save();assert.equal(sent().length,2);assert.equal(sent()[0].body.role,'reviewer');assert.equal(sent()[1].body.role,'maestro');assert.deepEqual(sent()[1].body.entries.map(r=>r.model),['extra','sol']);
+assert.deepEqual(Array.from(entries('curator'),r=>r.dataset.model),['codex:extra','codex:sol']);
+entries('curator')[0].querySelector('.model-name').click();assert.equal(entries('curator')[0].querySelector('.model-menu').hidden,true,'the click that ends a drag does not open the menu');await save();assert.equal(sent().length,2);assert.equal(sent()[0].body.role,'reviewer');assert.equal(sent()[1].body.role,'curator');assert.deepEqual(sent()[1].body.entries.map(r=>r.model),['extra','sol']);
 await move('/settings/accounts');await move('/settings/roles');first().querySelector('.fast-toggle').click();await save();
-assert.equal(sent().at(-1).body.role,'implementer');assert.deepEqual(Array.from(entries('maestro'),r=>r.dataset.model),['codex:extra','codex:sol']);
+assert.equal(sent().at(-1).body.role,'implementer');assert.deepEqual(Array.from(entries('curator'),r=>r.dataset.model),['codex:extra','codex:sol']);
+pick(entries('curator')[0],'');await save();
 for(const name of ['curator','retro','checker','librarian']){
  pick(entries(name)[0],'codex:sol');await save();
  assert.equal(sent().at(-1).body.role,name);assert.deepEqual(sent().at(-1).body.entries.map(r=>r.model),['sol']);
@@ -545,8 +546,8 @@ for(const name of ['curator','retro','checker','librarian']){
  pick(entries(name)[0],'');await save();assert.equal(sent().at(-1).body.role,name);assert.equal(role(name).dataset.off,'true');assert.deepEqual(sent().at(-1).body.entries,[]);assert.equal(entries(name).length,1);
 }
 for(const mode of ['tier','menu','slider']){
- run(`settingsServer.roles_inherited={maestro:'implementer'};for(const name of Object.keys(settingsObjects))delete settingsObjects[name];
-  for(const name of ['implementer','reviewer','maestro'])settingsServer.roles[name]=[target('codex','sol')];settingsServer.roles.curator=[];settingsServer.roles.retro=[];settingsServer.roles.checker=[];settingsServer.roles.librarian=[];`);
+ run(`settingsServer.roles_inherited={};for(const name of Object.keys(settingsObjects))delete settingsObjects[name];
+  for(const name of ['implementer','reviewer'])settingsServer.roles[name]=[target('codex','sol')];settingsServer.roles.curator=[];settingsServer.roles.retro=[];settingsServer.roles.checker=[];settingsServer.roles.librarian=[];`);
  await run('refresh(true)');clearSent();run('settingsHold=true');
  const parentRange=first().querySelector('[name="effort"]');parentRange.value=0;parentRange.oninput();parentRange.onchange();await advance();
  const untouched=entries('reviewer')[0],tier=untouched.querySelector('.fast-toggle'),slider=untouched.querySelector('[name="effort"]'),modelMenu=untouched.querySelector('.model-menu');
@@ -566,10 +567,11 @@ for(const mode of ['tier','menu','slider']){
  if(mode==='tier')assert.equal(sent()[1].body.entries[0].service_tier,'priority');
  if(mode==='slider')assert.equal(sent()[1].body.entries[0].effort,'low');
 }
-for(const [parent,child,partial] of [['implementer','maestro',false],['implementer','maestro',true],['reviewer','curator',true],['reviewer','retro',true],['reviewer','checker',true],['reviewer','librarian',true]])for(const inFlight of [false,true]){
- run(`settingsServer.roles_inherited={maestro:'implementer'};for(const name of Object.keys(settingsObjects))delete settingsObjects[name];
-  for(const name of ['implementer','reviewer','maestro','curator','retro','checker','librarian'])settingsServer.roles[name]=[target('codex','sol')];settingsReads.length=0;`);
- if(partial)run(`delete settingsServer.roles_inherited.${child};settingsObjects.${child}={provider:'codex',model:'sol',effort:'high'};`);
+for(const child of ['curator','retro','checker','librarian'])for(const inFlight of [false,true]){
+ const parent='reviewer';
+ run(`settingsServer.roles_inherited={};for(const name of Object.keys(settingsObjects))delete settingsObjects[name];
+  for(const name of ['implementer','reviewer','curator','retro','checker','librarian'])settingsServer.roles[name]=[target('codex','sol')];settingsReads.length=0;`);
+ run(`settingsObjects.${child}={provider:'codex',model:'sol',effort:'high'};`);
  await run('refresh(true)');clearSent();run('settingsReads.length=0;settingsHold='+inFlight);
  entries(parent)[0].querySelector('.fast-toggle').click();
  if(inFlight)await advance();
@@ -578,14 +580,14 @@ for(const [parent,child,partial] of [['implementer','maestro',false],['implement
  await save();assert.equal(sent().length,2,parent+' -> '+child);assert.deepEqual(Array.from(run('settingsReplies')),[200,200]);assert.equal(sent()[1].body.role,child);assert.deepEqual(sent()[1].body.before,sent()[0].body.entries);
  assert.equal(run(`settingsServer.roles.${child}[0].effort`),'max');assert.equal(entries(child)[0].querySelector('[name="effort"]').dataset.current,'max');assert.equal(run('state.saveDrafts.size'),0);assert.equal(run('settingsReads.length'),0);
 }
-console.log('PASS role save overlap: untouched field focus/text, open model menu and active slider survive; full/partial inherited child drafts follow accepted parent baselines before dispatch and in flight');
-run(`settingsServer.roles_inherited={};for(const name of ['maestro','curator','retro','checker','librarian'])settingsObjects[name]={provider:'codex',model:'sol',effort:'high'};
- settingsServer.roles.implementer=[target('codex','sol')];for(const name of ['reviewer','maestro','curator','retro','checker','librarian'])settingsServer.roles[name]=[target('codex','sol')];`);
+console.log('PASS role save overlap: untouched field focus/text, open model menu and active slider survive; optional tier-inherited child drafts follow accepted parent baselines before dispatch and in flight');
+run(`settingsServer.roles_inherited={};for(const name of ['curator','retro','checker','librarian'])settingsObjects[name]={provider:'codex',model:'sol',effort:'high'};
+ settingsServer.roles.implementer=[target('codex','sol')];for(const name of ['reviewer','curator','retro','checker','librarian'])settingsServer.roles[name]=[target('codex','sol')];`);
 await run('refresh(true)');clearSent();run('settingsHold=true');
 const parentEffort=first().querySelector('[name="effort"]');parentEffort.dataset.current='low';parentEffort.onchange();await advance();
 const draftSlider=entries('reviewer')[0].querySelector('[name="effort"]');draftSlider.dataset.current='max';draftSlider.onchange();
 run('settingsHold=false;settingsRelease()');await flush();assert.equal(sent().length,1);assert.equal(entries('reviewer')[0].querySelector('[name="effort"]').dataset.current,'max');
-for(const name of ['maestro','curator','retro','checker','librarian'])assert.equal(run(`state.settings.roles.${name}[0].effort`),'high','an explicit object keeps its required effort');
+for(const name of ['curator','retro','checker','librarian'])assert.equal(run(`state.settings.roles.${name}[0].effort`),'high','an explicit object keeps its required effort');
 await advance();assert.equal(sent().length,2);assert.equal(sent()[1].body.role,'reviewer');assert.equal(run('state.saveDrafts.size'),0);
 for(const name of ['curator','retro','checker','librarian']){
  assert.equal(run(`state.settings.roles.${name}[0].effort`),'high','saving reviewer did not preserve the optional role effort');
@@ -594,8 +596,8 @@ for(const name of ['curator','retro','checker','librarian']){
 const curatorBefore=run('JSON.stringify(settingsServer.roles.curator)');
 const curatorSlider=entries('curator')[0].querySelector('[name="effort"]');curatorSlider.dataset.current='medium';curatorSlider.onchange();await save();
 assert.deepEqual(JSON.parse(curatorBefore)[0].provider,'codex');assert.equal(sent().at(-1).body.before[0].effort,'high');assert.equal(run('state.saveDrafts.size'),0);
-run(`settingsServer.roles_inherited={maestro:'implementer'};for(const name of Object.keys(settingsObjects))delete settingsObjects[name];
- for(const name of ['reviewer','maestro','curator','retro','checker','librarian'])settingsServer.roles[name]=[target('codex','sol')];
+run(`settingsServer.roles_inherited={};for(const name of Object.keys(settingsObjects))delete settingsObjects[name];
+ for(const name of ['reviewer','curator','retro','checker','librarian'])settingsServer.roles[name]=[target('codex','sol')];
  settingsServer.roles.implementer=[target('codex','sol'),target('codex','extra'),target('codex','retired')];settingsRoleError='';`);
 await run('refresh(true)');clearSent();
 const rolesTable=()=>document.querySelector('[data-table="roles"]'),models=name=>Array.from(entries(name),r=>r.dataset.model);
@@ -662,38 +664,25 @@ const oneLevel=first().querySelector('[name="effort"]');assert.equal(oneLevel.ma
 oneLevel.value='0';oneLevel.oninput();oneLevel.onchange();await save();
 assert.equal(sent().at(-1).body.entries[0].effort,'low','a one-item list could not replace the stored value');
 run('T.resetOrders(document)');
-run(`settingsServer.roles_inherited={};settingsServer.roles.implementer=[target('codex','sol'),target('codex','extra')];settingsServer.roles.maestro=[target('codex','sol')];
+run(`settingsServer.roles_inherited={};settingsServer.roles.implementer=[target('codex','sol'),target('codex','extra')];settingsServer.roles.curator=[target('codex','sol')];
  state.roleArrays.clear();state.roleEdited.clear();`);
 await run('refresh(true)');clearSent();
-const crossRow=entries('maestro')[0];point('pointerdown',crossRow,20,110);point('pointermove',crossRow,20,185);point('pointerup',crossRow,20,185);await flush();
+const crossRow=entries('curator')[0];point('pointerdown',crossRow,20,110);point('pointermove',crossRow,20,185);point('pointerup',crossRow,20,185);await flush();
 assert.deepEqual(sent(),[],'a role row moved into another role');
-assert.deepEqual(models('maestro'),['codex:sol']);assert.deepEqual(models('implementer'),['codex:sol','codex:extra']);
+assert.deepEqual(models('curator'),['codex:sol']);assert.deepEqual(models('implementer'),['codex:sol','codex:extra']);
 dispatch('keydown',{target:entries('implementer')[0],altKey:true,key:'ArrowDown'});await save();
 assert.deepEqual(sent().at(-1).body.entries.map(r=>r.model),['extra','sol'],'Alt+arrow did not swap the role array');
 assert.deepEqual(models('implementer'),['codex:extra','codex:sol']);
-run(`settingsServer.roles_inherited={maestro:'implementer'};for(const name of ['implementer','maestro'])settingsServer.roles[name]=[target('codex','sol')];
- state.roleArrays.clear();state.roleEdited.clear();`);
-await run('refresh(true)');clearSent();
-const inheritance=()=>role('maestro').querySelector('.role-inherited').textContent;
-assert.equal(inheritance(),'구현자 설정을 따름');
-const maestroSlider=entries('maestro')[0].querySelector('[name="effort"]');maestroSlider.dataset.current='low';maestroSlider.onchange();
-assert.equal(inheritance(),'','an edited role still claimed to follow a parent');
-await save();
-assert.equal(run('settingsServer.roles_inherited.maestro'),undefined,'the server kept the inherited mark');
-assert.equal(inheritance(),'','a saved role kept the parent note until the tab was reopened');
-assert.deepEqual(models('maestro'),['codex:sol']);
-console.log('PASS role inheritance note: a role with its own saved array stops claiming a parent, before and after the save reply');
 {
  run(`for(const name of Object.keys(settingsObjects))delete settingsObjects[name];
-  settingsServer.roles_inherited={maestro:'implementer'};
-  for(const name of ['implementer','reviewer','maestro'])settingsServer.roles[name]=[];
+  settingsServer.roles_inherited={};
+  for(const name of ['implementer','reviewer'])settingsServer.roles[name]=[];
   state.roleArrays.clear();state.roleEdited.clear();state.saveMarks.clear();`);
  await run('refresh(true)');clearSent();
- for(const name of ['implementer','reviewer','maestro']){
+ for(const name of ['implementer','reviewer']){
   assert.equal(entries(name).length,1,'an unset required role must keep one model picker');
   assert.equal(entries(name)[0].querySelector('.model-name').textContent,'모델 선택');
  }
- assert.equal(role('maestro').querySelector('.role-inherited').textContent,'구현자 설정을 따름');
  await advance();assert.deepEqual(sent(),[],'showing empty rows must not save them');
  pick(first(),'claude:a');await save();
  assert.equal(sent().length,1);
@@ -701,7 +690,7 @@ console.log('PASS role inheritance note: a role with its own saved array stops c
  assert.deepEqual(sent()[0].body,{role:'implementer',before:[],entries:[{provider:'claude',model:'a',effort:'high',service_tier:''}]});
  assert.deepEqual(Array.from(run('settingsReplies')),[200]);
  assert.equal(first().dataset.model,'claude:a');
- assert.equal(entries('maestro')[0].dataset.model,'claude:a');
- console.log('PASS first role setup: empty required roles show one picker without writes; first model selection saves provider/model/high effort and updates inherited roles');
+ assert.equal(entries('reviewer')[0].querySelector('.model-name').textContent,'모델 선택','setting implementer must not fill reviewer');
+ console.log('PASS first role setup: empty required roles show one picker without writes; first model selection saves provider/model/high effort without filling the other required role');
 }
 console.log('PASS role table: sorted reorder refused on keyboard/drag/menu, sorted edit and deletes keep the substitute order, a server index names its sent array under a sort, a late error stays on the save mark, one-item list replaces a stored value, rows stay in their role');

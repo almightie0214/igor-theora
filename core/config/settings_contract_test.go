@@ -319,15 +319,19 @@ func checkRemovedRoleKey(t *testing.T) {
 	shared := configHome(t)
 	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
 	writeSettingsFile(t, path, `{"project":{"branch":"main"}}`)
-	roles := `"implementer":` + listJSON + `,"maestro":{"provider":"codex","model":"chosen","effort":"high","service_tier":"priority"},"checker":{"provider":"codex","model":"chosen","effort":"low"}`
+	roles := `"implementer":` + listJSON + `,"reviewer":{"provider":"codex","model":"chosen","effort":"high","service_tier":"priority"},"checker":{"provider":"codex","model":"chosen","effort":"low"}`
 	base, err := Parse(path, []byte(`{"roles":{`+roles+`},"limits":{"no_progress_window":7}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, value := range []string{`{"provider":"codex","model":"old","effort":"high"}`, `null`} {
-		data := []byte(`{"roles":{` + roles + `,"briefer":` + value + `},"limits":{"no_progress_window":7}}`)
+	for _, entry := range []struct{ name, value string }{
+		{"briefer", `{"provider":"codex","model":"old","effort":"high"}`}, {"briefer", `null`},
+		{"maestro", `{"provider":"codex","model":"old","effort":"high"}`}, {"maestro", `null`},
+	} {
+		value := entry.value
+		data := []byte(`{"roles":{` + roles + `,"` + entry.name + `":` + value + `},"limits":{"no_progress_window":7}}`)
 		want := base
-		want.Unknown = []string{"roles.briefer"}
+		want.Unknown = []string{"roles." + entry.name}
 		got, err := Parse(path, data)
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("Parse removed role %s: got=%+v error=%v", value, got, err)
@@ -341,12 +345,13 @@ func checkRemovedRoleKey(t *testing.T) {
 }
 
 func checkRemovedRoleWrites(t *testing.T) {
+	t.Run("unknown role leaves file", checkUnknownRoleSave)
 	for _, tc := range []struct {
 		name string
 		save func(string, Config) error
 	}{
 		{"role", func(path string, cfg Config) error {
-			_, err := SaveRole(path, "maestro", cfg.Roles.Maestro.Entries(), cfg.Roles.Maestro.Entries(), nil)
+			_, err := SaveRole(path, "implementer", cfg.Roles.Implementer.Entries(), cfg.Roles.Implementer.Entries(), nil)
 			return err
 		}},
 		{"limits", func(path string, cfg Config) error {
@@ -356,7 +361,7 @@ func checkRemovedRoleWrites(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "theora.json")
-			raw := `{"roles":{"implementer":` + listJSON + `,"curator":{"provider":"codex","model":"chosen","effort":"high"},"briefer":null},"limits":{"no_progress_window":7}}`
+			raw := `{"roles":{"implementer":` + listJSON + `,"curator":{"provider":"codex","model":"chosen","effort":"high"},"briefer":null,"maestro":{"provider":"missing"}},"limits":{"no_progress_window":7}}`
 			writeSettingsFile(t, path, raw)
 			cfg, err := Parse(path, []byte(raw))
 			if err != nil {
@@ -370,13 +375,24 @@ func checkRemovedRoleWrites(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(got, cfg) {
 				t.Fatalf("saved settings changed: got=%+v want=%+v error=%v", got, cfg, err)
 			}
-			if tc.name == "role" {
-				roles := rawFields(t, rawFields(t, readSettingsFile(t, path))["roles"])
-				if roles["maestro"] != nil {
-					t.Fatal("unchanged inherited role was made explicit")
-				}
-			}
 		})
+	}
+}
+
+func checkUnknownRoleSave(t *testing.T) {
+	for _, raw := range []string{`{}`, `{"roles":{"reviewer":{"provider":"codex","model":"kept","effort":"high"},"maestro":null},"limits":{"no_progress_window":7}}`} {
+		path := filepath.Join(t.TempDir(), "theora.json")
+		writeSettingsFile(t, path, raw)
+		for _, name := range []string{"briefer", "maestro"} {
+			previous := "untouched"
+			_, err := SaveRole(path, name, nil, []Role{{Provider: "codex", Model: "new", Effort: "high"}}, &previous)
+			if err == nil || err.Error() != "unknown role: "+name || previous != "untouched" {
+				t.Fatalf("removed role %s: error=%v previous=%s", name, err, previous)
+			}
+			if got := readSettingsFile(t, path); string(got) != raw {
+				t.Fatalf("rejected role %s changed file: %s", name, got)
+			}
+		}
 	}
 }
 

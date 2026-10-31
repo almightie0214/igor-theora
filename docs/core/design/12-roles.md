@@ -1,6 +1,6 @@
 ## 12. 역할 계약
 
-설정 역할은 implementer·reviewer·maestro·curator·retro·checker·librarian 일곱이다. implementer·reviewer·maestro는 필수 설정 역할이고 curator·retro·checker·librarian은 선택 역할이다. maestro는 설정에만 남아 있으며 실행 역할·전용 agent 도구·역할 계약으로 두지 않는다. 새 조율자 run·행동·전용 사람 넘김을 만들지 않으며, 열린 과거 run의 역사 종료는 §4.6을 따른다. `cause`는 별도 설정 없이 reviewer 설정으로 도는 submit 시점의 원인 판정 역할이다 (§12.3-1). designer는 설정 역할이 아니라 모든 대화가 쓰는 설계·PC 비서 계약이다. 대화 kind에 따른 별도 assistant 역할은 없다(§12.6). Jev·로컬 서버·채팅 모델 판정은 역할이 아니라 `judge` 설정의 판정 서비스다. 역할별 tool 경계는 §7.3, 작업 상태와 병합은 §4, 모델·계정 선택은 §8·§11에서 정한다. 역할 간 책임을 겹쳐 모델의 말만으로 실행·승인·검증을 대체하지 않는다.
+설정 역할은 implementer·reviewer·curator·retro·checker·librarian 여섯이다. implementer·reviewer는 필수 설정 역할이고 curator·retro·checker·librarian은 선택 역할이다. 새 조율자 run·행동·전용 사람 넘김을 만들지 않으며, 열린 과거 run의 역사 종료는 §4.6을 따른다. `cause`는 별도 설정 없이 reviewer 설정으로 도는 submit 시점의 원인 판정 역할이다 (§12.3-1). designer는 설정 역할이 아니라 모든 대화가 쓰는 설계·PC 비서 계약이다. 대화 kind에 따른 별도 assistant 역할은 없다(§12.6). Jev·로컬 서버·채팅 모델 판정은 역할이 아니라 `judge` 설정의 판정 서비스다. 역할별 tool 경계는 §7.3, 작업 상태와 병합은 §4, 모델·계정 선택은 §8·§11에서 정한다. 역할 간 책임을 겹쳐 모델의 말만으로 실행·승인·검증을 대체하지 않는다.
 
 ### 12.1 계약 출처·조립·길이
 

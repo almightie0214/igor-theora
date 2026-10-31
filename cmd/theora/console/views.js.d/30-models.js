@@ -25,7 +25,7 @@ export function modelMenu(name,value,models,shown=[],configured=new Set(),index=
  const move=(label,step,off)=>`<button type="button" role="option" class="menu-item" data-move="${step}" ${off?'disabled':''}>${label}</button>`;
  return (offRoles.includes(name)?option('',t('끄기')):'')+groups+`<div class="menu-actions" role="group" aria-label="${t('순서')}">${move(t('위로'),'up',index===0)}${move(t('아래로'),'down',index===count-1)}${count>1?`<button type="button" role="option" class="menu-item menu-danger" data-move="delete">${t('삭제')}</button>`:''}</div>`;
 }
-const roleOrder=['implementer','reviewer','maestro','curator','retro','checker','librarian'];
+const roleOrder=['implementer','reviewer','curator','retro','checker','librarian'];
 export function modelUsers(roles,key) {
  return roleOrder.map(name=>[name,(roles[name]||[]).filter(r=>r.provider && r.provider+':'+r.model===key).length]).filter(([,count])=>count).map(([name,count])=>roleName(name)+' '+count).join(' · ');
 }

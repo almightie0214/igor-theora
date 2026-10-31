@@ -160,7 +160,7 @@ func usageWireRun(t *testing.T, ctx context.Context, s *store.Store, project str
 	role := engine.Role{Provider: row.provider, Model: "test", ContextTokens: 200000}
 	e := engine.New(engine.Deps{Store: s, ProjectPath: project, Branch: "main", RoleContractsDir: roles,
 		Git: chatWriteGit{dir: project}, Provider: p, Clock: clock, Limits: engineLimits(cfg),
-		Roles:    engine.Roles{Implementer: role, Reviewer: role, Maestro: role},
+		Roles:    engine.Roles{Implementer: role, Reviewer: role},
 		Revision: func() string { return "" }, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		ChatKeepMinutes: func() int { return 10 }, AfterWake: func() { wake <- struct{}{} },
 	})

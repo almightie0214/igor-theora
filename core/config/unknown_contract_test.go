@@ -44,7 +44,7 @@ func checkConfigUnknownKeys(t *testing.T) {
 }`, []string{"PROJECT.typo", "Unknown", "assistant.unknown", "judge.typo", "models.capabilities.codex:custom.old_window", "models.capabilities.codex:custom.service_tiers[0].typo", "roles.implementer[0].Fallback", "roles.implementer[0].old_window", "zzz"}, func(c *Config) {
 			c.Project.Branch = "topic"
 			role := Role{Provider: "codex", Model: "custom", Effort: "low"}
-			c.Roles.Implementer, c.Roles.Maestro = role, role
+			c.Roles.Implementer = role
 			c.Models = Models{Shown: []string{"codex:custom"}, Capabilities: map[string]ModelCapability{"codex:custom": {ContextTokens: 1234, ServiceTiers: []ModelServiceTier{{ID: "priority", Name: "Fast", Description: "extra"}}}}}
 			c.Assistant = &Assistant{Mode: "sandbox", DetectThreshold: 0.8}
 			c.Judge = &Judge{Provider: "typesafe", Model: "custom-judge", MonthlyUSDCap: DefaultJudgeMonthlyUSDCap}
@@ -76,11 +76,11 @@ func checkConfigUnknownKeys(t *testing.T) {
 		{"project path null", `{"project":{"path":null}}`, []string{"project.path"}, func(c *Config) {}},
 		{"role list window", `{"roles":{"implementer":[{"provider":"codex","model":"custom","effort":"high","context_tokens":1048576}]}}`, []string{"roles.implementer[0].context_tokens"}, func(c *Config) {
 			role := Role{Provider: "codex", Model: "custom", Effort: "high"}
-			c.Roles.Implementer, c.Roles.Maestro = role, role
+			c.Roles.Implementer = role
 		}},
 		{"role object window", `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","context_tokens":-1}}}`, []string{"roles.implementer.context_tokens"}, func(c *Config) {
 			role := Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}
-			c.Roles.Implementer, c.Roles.Maestro = role, role
+			c.Roles.Implementer = role
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

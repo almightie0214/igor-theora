@@ -8,7 +8,7 @@
 1. **루프가 스스로 풀게 둔다.** Theora는 gate 실패·리뷰 지적에 fix round를 돌고, 변경 없는 fix round는 원인과 통과 기록에 따라 gate 또는 review를 다시 탄다(DESIGN §4.8). attempt를 소진해 `blocked`가 되기 전에는 개입하지 않는다.
 2. **고치는 순서는 환경 → 문서 → 후속 Goal → 직접 구현이다.** 앞 단계로 풀리면 뒤로 가지 않는다. 직접 구현은 Theora 자체가 돌지 못할 때만이다.
 3. **코드 수정은 Theora에게 시킨다.** 결함이 코드면 후속 Goal로 implementer·reviewer·gate를 거치게 한다.
-4. **판단한다.** 구현 중 질문은 `ask_reviewer`의 검토자 답을 Task 입력으로 받으며, 사람이 해야 할 일은 검토자가 `human`으로 받은편지함에 올린다. 사람은 Task 상세의 tell 또는 `theora task tell`로 답한다. 조율자는 남는 blocked의 사람 넘김·한도 답만 처리하며 DESIGN과 가장 일치하는 가장 단순한 선택과 근거를 보고에 적는다. 결정이 spec을 바꾸면 goal 파일을 고치고 바꿀 부분만 담은 patch를 `theora goal update`로 보내 등록본에도 반영한다(DESIGN §10.4). 같은 질문을 다시 받지 않으려면 등록본이 바뀌어야 한다.
+4. **판단한다.** 구현 중 질문은 `ask_reviewer`의 검토자 답을 Task 입력으로 받으며, 사람이 해야 할 일은 검토자가 `human`으로 받은편지함에 올린다. 사람은 Task 상세의 tell 또는 `theora task tell`로 답한다. 소모 실패는 source에 연결된 검토자의 실패 선택으로 처리하고, 사람이 해야 할 일은 받은편지함과 Task 대화에서 확인한다. 결정이 spec을 바꾸면 goal 파일을 고치고 바꿀 부분만 담은 patch를 `theora goal update`로 보내 등록본에도 반영한다(DESIGN §10.4). 같은 질문을 다시 받지 않으려면 등록본이 바뀌어야 한다.
 5. **토큰 값을 읽거나 출력하지 않는다.** 자격 파일은 존재·mtime만 본다. 브라우저 로그인을 대신하지 않는다.
 6. **검사는 직접 돌린 원문만 적는다.** 문서·goal을 push하기 전에도 `theora gate`를 돌린다 (DESIGN §5·§11의 블록은 테스트가 파싱한다).
 
@@ -39,7 +39,7 @@ go build -trimpath -ldflags $sourceLink -o .theora\runtime\theora.exe .\cmd\theo
 - 엔진은 git 자동 정리를 끈다. pack 수가 50을 넘거나 한 달에 한 번, 엔진을 멈춘 동안 `git gc`를 실행한다.
 - 엔진은 Task 병합·설계 commit·위키를 upstream에 non-force push하고 안전할 때만 사용자 main을 ff-only로 따라가게 한다 (DESIGN §9.4). 로컬 bare origin도 같은 게시 경로를 쓴다. 사용자가 정한 `branch.<b>.remote`·`merge`는 바꾸지 않으므로 upstream 불완전으로 참가하지 못하면 사람이 추적 설정을 맞춘다. `gh`는 push 대상의 GitHub 판정이 통과한 프로젝트의 issue 사본 연동에만 쓰며 대상은 gh 기본 저장소다. 로컬 origin 등 `not_github` 프로젝트는 gh 안내·재판정을 하지 않고 호스팅 없이 로컬 Goal을 정본으로 쓴다.
 - 홈은 사용자 홈 아래 `~/.theora` 하나이며 바이너리도 관례상 그곳에 둔다. 자격·계정 순서·크레딧·MCP·판정기·대화 모델 선택은 홈 `config/`, 계정 프로필 캐시는 홈 `data/account-profiles.json`이다. 등록 목록 `projects.json`·UI 주소 `ui-changes.addr`·언어 `language.json`도 홈에 둔다. 계정·대화 전환 상태는 홈 `~/.theora/data/accounts.state`, PC·계정 단위 사용량 관측은 홈 `~/.theora/data/core.sqlite3`의 `quotas` 표에 둔다. 홈 단일 엔진으로 전환할 때 운영자는 모든 프로젝트 엔진과 UI를 끈 뒤 기존 프로젝트의 `accounts.state`를 홈 `data/`로 옮기고, 홈 바이너리로 UI와 엔진을 켠다. 프로젝트 실행 DB·Goal·Task·run·events는 프로젝트에 남는다.
-- 홈 `config/`의 자격 파일(`codex-auth.json` 등, 역할의 provider별)이 없으면 브라우저 로그인이 필요하다. `theora login`·`logout`은 프로젝트 밖에서도 되며 홈 자격을 바꾸고 모든 등록 프로젝트와 명시/현재 프로젝트 엔진에 wake를 보낸다. 브라우저 로그인은 사용자 몫이므로 보고하고 그 provider를 쓰는 일은 멈춘다. 콘솔의 역할 표는 구현자·검토자·조율자와 선택 역할 정리자·회고자·착륙 확인·사서 일곱 역할을 편집한다. 남은 `roles.briefer`는 모르는 키로 버리므로 운영 설정을 수동 정리할 필요가 없고 기존 로그·사용량·이력은 유지한다.
+- 홈 `config/`의 자격 파일(`codex-auth.json` 등, 역할의 provider별)이 없으면 브라우저 로그인이 필요하다. `theora login`·`logout`은 프로젝트 밖에서도 되며 홈 자격을 바꾸고 모든 등록 프로젝트와 명시/현재 프로젝트 엔진에 wake를 보낸다. 브라우저 로그인은 사용자 몫이므로 보고하고 그 provider를 쓰는 일은 멈춘다. 콘솔의 역할 표는 필수 역할 구현자·검토자와 선택 역할 정리자·회고자·착륙 확인·사서 여섯 역할을 편집한다. 선택 역할 키 생략은 꺼짐이며 object의 생략 service_tier만 검토자 첫 항목을 따른다. 남은 `roles.maestro`·`roles.briefer`는 모르는 키로 버리고 다음 정상 설정 저장에서 제거하므로 운영 설정을 수동 정리할 필요가 없고 기존 로그·사용량·이력은 유지한다.
 - Goal 설계 파일은 그 Goal 결정의 정본으로 done 뒤에도 남는다. 현행 규칙은 그 동작을 바꾸는 Task가 DESIGN 장에 현재 동작과 이유로 쓰고, DESIGN은 설계 파일을 인용하지 않는다. DESIGN에는 날짜·관측·결정 기록·옛 동작을 쓰지 않는다.
 - Goal 등록: 사용자와 정해 리뷰·승인받은 설계를 `.theora/drafts/<goal-id>.md` 하나로 쓰고 Goal JSON의 선택 `design`(Markdown, 최대 256 KiB)에 넣어 `theora goal add <goal.json>` 또는 콘솔 `/goal/add`로 등록한다. 로컬 Goal 카드가 정본이며 issue는 사본이다. 엔진은 다음 tick에 설계를 main의 `Design <goal-id>` commit으로 `docs/design/<goal-id>.md`에 발행하고(사람은 이 경로에 쓰지 않는다), 그 hash가 등록본과 같아진 뒤 Task admission·Goal review를 시작한다 (별도 설계 PR 없음). 발행 실패는 해당 Goal만 대기하고 1분 뒤 다시 시도한다. 등록 전 2절 체크리스트를 통과시킨다.
 - `goal add`는 Task가 2개 이상이고 `goal-review`가 없으면 다른 Task 전부에 의존하는 마지막 `goal-review`(Goal 전체 리뷰)를 자동으로 덧붙인다. 등록 JSON에는 쓰지 않는다. `goal update`는 `{id, goal?, add?, update?}` patch로 바꿀 부분만 보낸다. Goal 필드는 `goal`, 기존 Task는 `update`에 id와 바꿀 필드만, 새 Task는 `add`, 선행 추가는 `add_deps`, 삭제는 `drop_deps`에 적는다. 적지 않은 Task·필드·deps는 저장값을 유지하므로 자동 goal-review를 옮겨 쓸 필요가 없다 (Task 삭제 금지. pending·blocked Task(goal-review 제외)에는 선행을 더하거나 기존 edge를 지울 수 있고, 없는 edge 삭제와 Goal 경계를 넘는 사이클은 거부한다. 새 Task는 goal review 시작 전까지 더할 수 있고, 그러면 goal-review의 deps·touches·allowed가 다시 계산된다). Task가 하나면 그 Task의 독립 리뷰가 Goal 리뷰다. 같은 id 초안 등록에서 기존 Task의 비어 있지 않은 deps 목록은 최종 목록이므로 빠진 선행을 지운다. 빈 deps나 생략한 Task의 저장 deps는 유지한다. 기존 Goal 수정은 `theora goal show`의 현재 카드에서 시작한다.
@@ -64,17 +64,17 @@ go build -trimpath -ldflags $sourceLink -o .theora\runtime\theora.exe .\cmd\theo
 
 ## 3. 감시
 
-Maestro가 한다. 사람은 `theora status`의 `MAESTRO` 절과 UI `/run`을 본다. 진행 중 attempt는 끊지 않는다.
+엔진이 실행·실패 선택·검사를 진행한다. 사람은 `theora status`의 엔진 줄과 그 뒤 일반 관찰, 받은편지함·Task 대화를 본다. 진행 중 attempt는 끊지 않는다.
 
 ## 4. 상태별 행동
 
-조율자는 남는 blocked의 분류·사람 넘김/한도 답 재판단·내부 Retry·Goal 갱신·후속 Goal 등록과 닫기를 한다. 일반 소모 실패는 source의 실패 판단이 새 attempt를 잇는다. 공개 `task retry` 대신 닫힌 Task만 `theora task reopen <goal>/<task>`으로 연다. 의존에 따른 ready/pending·attempt 0의 미선택 상태가 되며 과거 선택이 남았어도 새 `theora start <goal>/<task>` 전에는 실행하지 않는다. 다른 blocked의 기존 Task 범위 restart 정책은 유지한다. 일반 구현 질문·answer_wait는 조율자가 처리하지 않으며 답·일반 tell은 구현자에게 Task 입력으로 직접 전달된다. 구현자는 `ask_reviewer(question, context?)`로 묻고 독립적인 작업을 계속하며 답만 남으면 `wait_answer({})`로 기다린다. 답 없이 해당 결정에 의존한 구현·제출은 하지 않는다. engine은 재빌드하고 감독 부모는 자식의 실패·교체를 처리한다. 구현자는 Goal 안에 필요한 경로 확장을 `record_decision`으로 기록하고 계속하며 최종 독립 검토가 실제 변경을 판정한다. 조율자는 자기 blocked 판단을 Goal 설계와 결과에 가장 맞게 스스로 고르며 다른 역할과 상담하지 않는다 (DESIGN §12.4). 사람은 검토자의 `human` 질문이 있는 받은편지함·Task 상세와 `MAESTRO` 절의 사람 넘김·`limit reached` 및 `/run`을 보고 `theora task tell <goal>/<task> "<지시>"`로 답한다. 결과 변경·화면·비용·환경·권한은 여전히 사람 소유이며 tell만으로 필수 확인을 면제·사후 이동·자동 대체하거나 예산을 늘리지 않는다. 브라우저 로그인·설정 변경·사용자 checkout 정리는 사람이 한다. `status` 엔진 줄에 "부모 … 코드 바뀜 → run 재시작 필요"가 보이면 사람이 `run` 부모를 재시작한다.
+소모 실패는 source의 검토자 판단과 확정 선택을 기존 엔진이 적용한다. 자동 조율 실행이나 별도 사람 넘김 판단은 없다. 일반 소모 실패는 source의 실패 판단이 새 attempt를 잇는다. 공개 `task retry` 대신 닫힌 Task만 `theora task reopen <goal>/<task>`으로 연다. 의존에 따른 ready/pending·attempt 0의 미선택 상태가 되며 과거 선택이 남았어도 새 `theora start <goal>/<task>` 전에는 실행하지 않는다. 다른 blocked의 기존 Task 범위 restart 정책은 유지한다. 일반 구현 질문·answer_wait는 공통 Task 입력으로 처리하며 답·일반 tell은 구현자에게 Task 입력으로 직접 전달된다. 구현자는 `ask_reviewer(question, context?)`로 묻고 독립적인 작업을 계속하며 답만 남으면 `wait_answer({})`로 기다린다. 답 없이 해당 결정에 의존한 구현·제출은 하지 않는다. engine은 재빌드하고 감독 부모는 자식의 실패·교체를 처리한다. 구현자는 Goal 안에 필요한 경로 확장을 `record_decision`으로 기록하고 계속하며 최종 독립 검토가 실제 변경을 판정한다. 사람은 검토자의 `human` 질문이 있는 받은편지함·Task 대화와 Task 상세, 일반 엔진 관찰을 보고 `theora task tell <goal>/<task> "<지시>"`로 답한다. 결과 변경·화면·비용·환경·권한은 여전히 사람 소유이며 tell만으로 필수 확인을 면제·사후 이동·자동 대체하거나 예산을 늘리지 않는다. 브라우저 로그인·설정 변경·사용자 checkout 정리는 사람이 한다. `status` 엔진 줄에 "부모 … 코드 바뀜 → run 재시작 필요"가 보이면 사람이 `run` 부모를 재시작한다.
 
 구현 명령은 Task 명령 승인 없이 실행된다. 비서의 PC 승인 요청은 별도의 대화 정책에 따라 결정한다 ([DESIGN §12.6](design/12-roles.md#126-designer)).
 
 ## 5. 후속 Goal
 
-Maestro가 한다. 사람은 `MAESTRO` 절과 `/run`을 보고 `task tell`로 지시한다. 모든 Task가 `done`이면 사람은 6절의 사용 확인과 마무리를 한다.
+후속 작업은 설계 대화에서 초안 작성·독립 검토·등록 경계를 거친다. 기존 Task 지시는 Task 대화·상세 또는 `task tell`로 전달한다. 모든 Task가 `done`이면 사람은 6절의 사용 확인과 마무리를 한다.
 
 ## 6. 사용 확인과 마무리
 
