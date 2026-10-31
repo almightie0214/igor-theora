@@ -6,6 +6,16 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 
 리뷰 지적과 수정을 "무엇이 틀렸나"가 아니라 **어떤 가정이 깨졌고 현재 코드가 어떤 경계에서 지키는가**로 정리한다. 항목 id(`L…`)는 교훈 자료의 식별자이고 `fixed_in` run은 생략했다. 관측한 사실은 교훈 자료의 서술이며 이 위키가 직접 다시 실행한 것은 아니다. 코드 위치는 현재 파일에서 확인했다. 원칙(원인에서 고치고 같은 원인을 공유하는 형제 경로도 함께 고친다)은 `AGENTS.md`를 본다 ([[project-overview]]).
 
+## 실패 판단과 새 실행 ([[fresh-attempt]])
+
+제공된 리뷰 자료의 수정 쌍을 현재 코드와 대조했다. 아래 검사 결과는 자료의 서술이며 이 위키는 다시 실행하지 않았다.
+
+- **L17119.0 / L17934.0 / L17947.0 — 종료 근거와 현재 설정·요청 존재는 다르다.** `core/engine/attempt.go`가 gate/review의 당시 round 판정을 `attempt_end`에 고정하고 `attemptAdviceRound`(`core/engine/attempt_advice_end.go`)가 원문을 검증한다. 필드가 없는 과거 소진은 같은 blocked 사유·attempt·마지막 주 실행 source로만 보완하고 `QueueAttemptAdvice`가 요청 note와 전이를 함께 저장한다 (`core/store/attempt_choice_entry.go`). 명시된 null·모순·비소모 판정은 기존 요청이나 blocked만으로 덮지 않는다. 자료는 설정 변경 뒤 재처리와 과거 gate/review·명시값 오류의 회귀를 기록한다.
+- **L17119.1 / L17119.2 — 자식이 읽을 근거와 자식의 수명은 부모가 보장해야 한다.** history에 gate 참조를 적는 것만으로 자식의 `read_output` 권한이 생기지 않는다. `advisorOutput`(`core/engine/advisor_output.go`)은 실패 판단의 유효 source와 같은 실행의 주 gate를 확인해 원문을 제공한다. 자식 결과 저장 거부 시 `closeAdvisorError`·`Store.FailAdvisor`는 열린 행에 종료와 사용량을 기록하되 이미 확정된 결과를 덮지 않는다 (`core/engine/advisor_end.go`, `core/store/advisor.go`). 일반 결정·질문의 격리는 유지된다.
+- **L17406.0 — 정지 관측과 job 수거 사이에 새 start가 들어올 수 있다.** 정지를 이미 관측한 실패 판단이 수거 전 새 세대로 선택되면 일반 interrupted 전이를 쓰는 대신 `choiceReturned`가 source와 종료 job 세대를 보존하고 `choiceStart`가 새 명령의 권한을 재검사한다 (`core/engine/attempt_choice.go`, `core/engine/scheduler.go`). 자료는 요청 저장 전 틈과 human 질문·기한을 포함한 실제 stop→start 순서의 회귀를 기록한다.
+- **L17890.0 — attempt 번호는 실행 신원이 아니다.** reopen/retry 뒤 같은 번호로 옛 대화·계획·캐시·round를 읽을 수 있었다. `Store.Runs`의 명시 attempt 조회가 최신 retry/reopen 경계를 적용하고 `bindTalk`와 `loadModelTurn`이 현재 실행 자료를 쓴다 (`core/store/runs.go`, `core/engine/inherit_talk.go`, `core/engine/model_turn.go`). 전체 tree 이력 조회와 같은 실행의 interrupted prepare는 별도로 유지한다.
+- **L17934.1 — 준비 단계 설명을 활성화 뒤 현행 규칙으로 남기지 않는다.** 모델 회전·분할을 켤 때 기능 소유 절만 고치면 형제 DESIGN 절에 비활성 설명이 남을 수 있다. 자료는 `docs/core/design/08-providers.md`·`docs/core/design/12-roles.md`의 설명을 활성 소비 규칙과 대조했다고 기록한다. 위키도 계획과 현재 코드를 구분해야 한다.
+
 ## 결정 원천과 화면 문맥 ([[decision-view]])
 
 - **L17010.0 — 읽기 불변성은 조건을 일으킬 실제 자료로 관찰한다.** 빈 방과 임의 note만으로는 질문 해소나 읽음 쓰기를 검출하지 못한다. `cmd/theora/console_decisions_contract_test.go`는 미답 사람 질문과 unread Task 턴을 준비하고 목록·상세 조회 전후 질문과 원천 행을 비교한다.

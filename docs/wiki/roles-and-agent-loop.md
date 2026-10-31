@@ -16,7 +16,7 @@ description: 설정 역할과 계약 파일의 출처·조립, 모델 루프와 
 | reviewer | 읽기 전용으로 diff를 보고 `submit_review`한다. 다음 리뷰는 이전 지적의 해결 여부부터 본다. |
 | cause | submit 때 직전 지적 중 `fixed`로 보고된 것의 원인이 실제로 해결됐는지 `submit_cause`로 판정한다. |
 | maestro | 막힌 Task의 원인을 보고 재시도·Goal 종료·답글·사람 넘김(`escalate`) 중 하나로 끝낸다. 파일 도구는 읽기뿐이고 `run`과 Task 명령 승인 요청은 없다. |
-| advisor | 구현자가 확정한 결정 또는 질문 한 건을 읽기 전용으로 판단하는 자식 run(`roles/advisor/agent.md`, `core/engine/advisor.go`의 `runAdvised`가 implementer run에만 붙는다). 화면 이름은 검토자다. 사람 질문과 답의 흐름은 [[task-question-chat]]에 있다 (`docs/design/advisor.md`, DESIGN §12.3). |
+| advisor | 구현 중 결정·질문 또는 종료한 소모 실패 source를 읽기 전용으로 판단하는 자식 run이다. 일반 구현 부모와 실패 부모의 검증은 별개다 (`roles/advisor/agent.md`, `core/engine/advisor.go`, `core/engine/attempt_advice.go`). 화면 이름은 검토자다. 실패 판단은 [[fresh-attempt]], 사람 질문과 답은 [[task-question-chat]]에 있다. |
 | curator·retro | 교훈 digest 정리, 운영 회고 카드. |
 | checker | 착륙 뒤 확인 ([[mcp-and-landing-check]]). |
 | librarian | `docs/wiki/` 작성 ([[project-wiki]]). |

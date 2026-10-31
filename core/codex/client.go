@@ -28,11 +28,12 @@ type Options struct {
 	Logger        *slog.Logger
 	IdleTimeout   time.Duration
 
-	CatalogURL       string
-	QuotaURL         string
-	ModelsURL        string
-	QuotaFromHeaders func(http.Header, string) (Quota, bool)
-	NoRefresh        bool
+	CatalogURL         string
+	QuotaURL           string
+	ModelsURL          string
+	OrganizationHeader string
+	QuotaFromHeaders   func(http.Header, string) (Quota, bool)
+	NoRefresh          bool
 }
 
 type Client struct {

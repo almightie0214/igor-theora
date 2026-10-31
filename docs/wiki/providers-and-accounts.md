@@ -51,6 +51,7 @@ Codex API 키 요청의 `prompt_cache_key`는 최대 64자다. 내부 식별자�
 ## 계정 순서와 모델 사슬
 
 - 계정 순서는 홈 `accounts.json`의 provider별 key 배열이다. 역할 설정은 모델 **목록**이며 요청마다 첫 항목부터, 각 항목 안에서는 계정 순서로 쓸 수 있는 대상을 찾는다 (`fileProvider`, `cmd/theora/account_switch.go`). 앞 항목을 막던 조건이 풀리면 다음 요청은 다시 앞에서 시작한다.
+- 실패 판단의 확정 continue로 새 일반 attempt를 열 때는 마지막 본 응답의 송신 대상 다음으로 사슬을 회전해 고정한다. 비교 arm은 회전하지 않는다. 상세 기준과 새 대화 경계는 [[fresh-attempt]]에 있다.
 - 선택한 대상의 모델 창이 요청의 `NeedsWindow`보다 작으면 `codex.ErrWindowTooSmall`을 돌려주고 다음 대상으로 넘어가지 않는다. 사슬 순서가 우선순위이기 때문이다.
 - 구독 크레딧 사용은 `credits.json`, 사용량 관측은 홈 DB의 `quotas` 표다 ([[storage-sqlite]]). 조회 실패는 마지막 성공 값을 유지하고 오류·시각만 남긴다.
 

@@ -10,9 +10,9 @@ description: Goal과 Task의 상태 전이, attempt 안의 prepare부터 merge�
 
 Task 상태는 `pending`(선행 미완료), `ready`, `running`, `done`(`merged_commit` 있음), `blocked`(`blocked_reason` 있음), `paused`다. 직접 바꾸지 않고 `graph.Next`가 사건(`DependenciesDone`, `AttemptStarted`, `AttemptMerged`, `Retry`, `Close`, `UserStopped`, `ExecutionStarted` 등)을 받아 결과 상태·attempt·reason·merged commit을 함께 돌려준다. store에는 별도 전이 계산이 없다. Goal 상태는 저장하지 않고 Task에서 계산한다(`model.go`의 `GoalStatus`).
 
-- 최초 `AttemptStarted`만 attempt를 0에서 1로 만든다. 소모 실패는 상한 미만이면 번호를 올리고, 상한에 닿으면 `blocked`다.
-- `Retry`는 attempt를 0으로 돌린다. 새 예산 승인 전이는 없으며 과거 예산 막힘은 이력으로 남고 수동 restart가 가능하다. 공개 `Answer` 전이는 없으며 질문 답은 공통 입력으로 접수한다 ([[task-question-chat]]). `AnswerWaitExpired`는 답 기한이 지난 실행을 `paused`로 전이한다.
-- 실행 선택(`start`/`stop`/`restart`)은 lifecycle과 별개다. `start`·`stop`은 선택만 저장하고 상태를 바꾸지 않는다. Task 범위 `restart`만 같은 transaction에서 closed가 아닌 blocked를 `Retry`로 풀고 선택을 저장한다 (`core/store/execution.go`의 `executionSelection` 검증과 `executionSelectionTx`의 restart 분기, [[console-board-and-detail]]). 실행 의도는 저장된 선택 하나이고 엔진은 `readExecution`만 읽는다 ([[exec-control-selection]]).
+- 최초 `AttemptStarted`만 attempt를 0에서 1로 만든다. 소모 실패 자체는 번호를 올리지 않는다. 실제 종료 source를 검증한 실패 판단의 확정 `continue` 적용이 번호를 올리고, `split`은 원 Task를 pending으로 둔다 ([[fresh-attempt]]). 일반 `AttemptFailed` 전이의 소모 실패는 같은 attempt의 blocked를 나타내지만 활성 엔진의 source 판단을 대체하지 않는다.
+- 내부 `Retry`는 허용된 blocked를 attempt 0으로 돌리되 closed와 미해결 소모 판단을 우회하지 못한다. 과거 예산 막힘은 이력으로 남고 수동 restart가 가능하다. 공개 `task retry`는 없으며 closed는 `task reopen`으로 미선택 상태로 연 뒤 명시적으로 시작한다 ([[fresh-attempt]]). 공개 `Answer` 전이는 없으며 질문 답은 공통 입력으로 접수한다 ([[task-question-chat]]). `AnswerWaitExpired`는 답 기한이 지난 실행을 `paused`로 전이한다.
+- 실행 선택(`start`/`stop`/`restart`)은 lifecycle과 별개다. `start`·`stop`은 선택만 저장하고 상태를 바꾸지 않는다(답 대기 정지는 예외). Task 범위 `restart`는 허용되는 blocked의 `Retry`와 선택을 같은 transaction에서 처리한다 (`core/store/execution.go`, [[console-board-and-detail]]). 실행 의도는 저장된 선택 하나이고 엔진은 `readExecution`만 읽는다 ([[exec-control-selection]]).
 
 ## attempt 단계
 
@@ -37,7 +37,7 @@ Task 상태는 `pending`(선행 미완료), `ready`, `running`, `done`(`merged_c
 
 ## 재기동과 재진입
 
-별도 checkpoint 표를 두지 않는다. 시작 때 한 번 `reset`이 열린 run을 `interrupted`로 닫고, 기존 runs·events·worktree에서 대화·round·submit·gate 출력을 복원한다 (`reset.go`, `restart*.go`). 복원 불가면 그 Task만 ready로 되돌린다. 바이너리 교체도 같은 복원을 쓰므로 안전 경계에서만 일어난다 ([[engine-process]]).
+별도 checkpoint 표를 두지 않는다. 시작 때 `reset`이 열린 run을 `interrupted`로 닫고, 실패 요청·결정·적용 여부를 일반 stage 복원보다 먼저 읽는다. 실패 판단 자료의 오류는 일반 reset으로 우회하지 않고 해당 Task에 남긴다. 그 밖에는 기존 runs·events·worktree에서 대화·round·submit·gate 출력을 복원하고 복원할 수 없으면 ready로 되돌린다 (`core/engine/reset.go`, `core/engine/restart.go`, [[fresh-attempt]]). 바이너리 교체도 재진입을 쓰므로 안전 경계에서만 일어난다 ([[engine-process]]).
 
 ## 스케줄러
 
@@ -66,7 +66,7 @@ Goal 우선순위나 더 높은 순위 후보의 등장은 실행 중인 Task를
 - 대기 전에 시작한 attempt는 지금 규칙대로 capture→gate→review를 이어 가다 merge에서 `held`가 되거나 fix round implement로 간다. 단계 사이에 새 held 지점을 만들지 않았다 (설계의 "하지 않는 것").
 - 의존 쪽 규칙: `switch_on_merge` 선행의 후속은 실행 중 바이너리가 그 병합을 포함하기 전에는 `dependencyReady`에서 ready가 아니다 (`switchDependencies`, [[engine-process]]).
 
-남아 있는 중단은 다른 이유의 것이다. 사용자 정지는 선택 해제 → 취소 → 합류·정리 → paused를 거치고(`core/engine/task_stop.go`), 시작하면 같은 attempt를 잇는다(`execution.go`의 `startPaused`). provider 오류, gate·검토 실패, attempt 한도, 엔진 종료와 안전한 바이너리 교체도 그대로다. `openStage`(`attempt.go`)의 implement 진입 `Wake`는 교체 안전 판정을 위해 남았고 `stageMu`도 사용자 정지·교체와 함께 쓴다. 사람 답 대기 해제 뒤 우선권은 이 Goal의 범위 밖이다. 이 위키는 새 테스트(`TestTaskAdmission` 등)를 실행하지 않았다.
+남아 있는 중단은 다른 이유의 것이다. 사용자 정지는 선택 해제 → 취소 → 합류·정리 → paused를 거치고(`core/engine/task_stop.go`), 시작하면 같은 attempt를 잇는다(`execution.go`의 `startPaused`). provider 오류, gate·검토 실패의 round 및 실패 판단, 엔진 종료와 안전한 바이너리 교체도 별도 경계다. `openStage`(`attempt.go`)의 implement 진입 `Wake`는 교체 안전 판정을 위해 남았고 `stageMu`도 사용자 정지·교체와 함께 쓴다. 사람 답 대기 해제 뒤 우선권은 이 Goal의 범위 밖이다. 이 위키는 새 테스트(`TestTaskAdmission` 등)를 실행하지 않았다.
 
 ## Goal 사이
 

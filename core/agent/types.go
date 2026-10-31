@@ -192,6 +192,7 @@ type Result struct {
 	Advice         *Advice
 	Cause          *Cause
 	Maestro        *MaestroResult
+	Reply          *ReplyResult
 	Digest         *Digest
 	Cards          *Cards
 	Check          *Check

@@ -28,7 +28,7 @@ description: Telegram을 대신하는 기기별 PWA Web Push의 사건 수집·j
 
 | 책임 | 위치 |
 | --- | --- |
-| 사건 원천 읽기: 대화 완료 답·전달 첫 입력·활성 비서 승인 | `core/store/design_notices.go`의 `Store.DesignNotices`(키 `turn:<id>`·`delivery:<id>`·`approval:<run>:<seq>`)와 `cmd/theora/push_notices.go`의 `pushProjectNotices` |
+| 사건 원천 읽기: 대화 완료 답·전달 첫 입력·활성 비서 승인·첫 모델 순환 | `core/store/design_notices.go`의 `Store.DesignNotices`·`ModelCycleNotices`, `cmd/theora/push_notices.go`의 `pushProjectNotices`와 `cmd/theora/cycle_notice.go` ([[fresh-attempt]]) |
 | 운영 사건: 반복 재기동 실패·엔진 정지·Jev 90% | `push_notices.go`의 `pushSystemNotices`와 `judge_notice.go`의 `recordJudgeNotices`, 원문 판정은 `console_parent_notice.go`·`console_snapshot.go`의 `consoleRestartNotice`·`consoleStopNotice` |
 | 감시 루프 | `cmd/theora/notice_watch.go`의 `consoleControl.watchNotices` / `watchNoticeTicks`, `noticeWatch`, `noticeBaseline` |
 | 상태 파일과 구독 | `push_state.go`(`pushStore`, `pushConfig`, `pushData`), `push_devices.go`(`subscribe`·`unsubscribe`·`notices`·`test`·`sent`·`expire`) |

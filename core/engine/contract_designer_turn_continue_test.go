@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -31,7 +32,7 @@ func TestDesignConversation(t *testing.T) {
 }
 
 func caseDesignerContinuesPriorTurn(t *testing.T) {
-	for _, mode := range []string{"stable", "changed", "back"} {
+	for _, mode := range []string{"stable", "changed", "back", "plain reply"} {
 		t.Run(mode, func(t *testing.T) { checkDesignInheritedReads(t, mode) })
 	}
 	t.Run("fresh boundaries", checkDesignFreshBoundaries)
@@ -85,6 +86,7 @@ func designRunEvents(t *testing.T, f *fixture, turn store.DesignTurn) []store.Ev
 }
 
 func checkDesignInheritedReads(t *testing.T, mode string) {
+	changedReads := mode == "changed" || mode == "back"
 	f := newDesignFixture(t, nil)
 	old := queueDesign(t, f, 0, "older conversation")
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
@@ -110,6 +112,11 @@ func checkDesignInheritedReads(t *testing.T, mode string) {
 			r.Provider, r.Model = req.Provider, req.Model
 			return r, nil
 		}
+		if mode == "plain reply" && n == 1 {
+			r := response(codex.Item{Kind: "message", Role: "assistant", Text: "answer 1"})
+			r.Provider, r.Model = req.Provider, req.Model
+			return r, nil
+		}
 		return designAnswer(req, fmt.Sprintf("answer %d", n)), nil
 	})
 	f.tick()
@@ -119,13 +126,23 @@ func checkDesignInheritedReads(t *testing.T, mode string) {
 	prior, _, err := conversationFromEvents(designRunEvents(t, f, first))
 	designOK(t, err)
 	wantPrior := append(append([]codex.Item(nil), last.Items...), toolCall("reply", map[string]any{"text": "answer 1"}), codex.Item{Kind: "function_call_output", CallID: "reply", Output: "ok"})
+	if mode == "plain reply" {
+		wantPrior = append(append([]codex.Item(nil), last.Items...), codex.Item{Kind: "message", Role: "assistant", Text: "answer 1"})
+	}
 	if briefJSON(prior.Items) != briefJSON(wantPrior) {
 		t.Fatal("last request, answer or tool result lost", briefJSON(prior.Items), briefJSON(wantPrior))
 	}
 	first = readDesignTurn(t, f, first)
+	saved, err := f.db.LastRun(f.ctx, designRef(), "design")
+	designOK(t, err)
+	var fields map[string]any
+	designOK(t, json.Unmarshal([]byte(saved.Result), &fields))
+	if !reflect.DeepEqual(fields, map[string]any{"action": "reply", "text": "answer 1"}) || first.Answer != "answer 1" {
+		t.Fatal("reply result or saved answer changed", saved.Result, first)
+	}
 	chain := designChainAt(t, f, first)
 	checkDesignChain(t, chain, first.RunID, 0, designCheckpointHash(checkpoint), []int64{old.ID, first.ID})
-	if mode != "stable" {
+	if changedReads {
 		f.write("read.txt", "A changed\n")
 		if mode == "back" {
 			f.write("read.txt", "A\n")
@@ -142,10 +159,10 @@ func checkDesignInheritedReads(t *testing.T, mode string) {
 	checkDesignPrefix(t, next, prior.Items, "# Turn\n")
 	message := next.Items[len(next.Items)-1].Text
 	requireText(t, message, "네 이름: 새 이름", "지금:", "모드:", "지정 폴더:", "메모리 폴더:", "프로젝트 경로:", "## Base:", "## Message\nnext input", "## Draft", "## Goals", "## Finish", "검색·명령·웹·MCP 결과는 다시 확인하지 않았다.")
-	if strings.Contains(message, "전에 읽은 결과가 지금과 다르다") != (mode != "stable") {
+	if strings.Contains(message, "전에 읽은 결과가 지금과 다르다") != changedReads {
 		t.Fatal(message)
 	}
-	if mode != "stable" {
+	if changedReads {
 		requireText(t, message, path)
 	}
 	for _, event := range designRunEvents(t, f, second) {

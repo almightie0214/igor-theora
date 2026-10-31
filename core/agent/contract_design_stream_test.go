@@ -62,7 +62,7 @@ func checkDesignStream(t *testing.T) {
 		return response(call("reply", `{"text":"검증한 최종 답"}`)), nil
 	})
 	r, err := Run(context.Background(), s)
-	if err != nil || r.Kind != "reply" || r.Maestro.Text != "검증한 최종 답" {
+	if err != nil || r.Kind != "reply" || r.Reply == nil || r.Reply.Text != "검증한 최종 답" || r.Maestro != nil {
 		t.Fatalf("%+v %v", r, err)
 	}
 	checkDesignStreamResult(t, records, notes)
@@ -119,7 +119,7 @@ func checkDesignStreamInvalidReply(t *testing.T) {
 				return response(call("reply", raw)), nil
 			})
 			r, err := Run(context.Background(), s)
-			if err != nil || n != 2 || r.Maestro.Text != "valid" || notes[len(notes)-1].Op != "reset" {
+			if err != nil || n != 2 || r.Reply == nil || r.Reply.Text != "valid" || r.Maestro != nil || notes[len(notes)-1].Op != "reset" {
 				t.Fatalf("%+v %v %+v", r, err, notes)
 			}
 		})
