@@ -284,7 +284,7 @@ func queueDesignReview(t *testing.T, f *fixture, chat int64, proposal *agent.Dra
 	}
 	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", Round: int(request.ID), StartedAt: f.clock.Now()})
 	designOK(t, err)
-	value := &agent.MaestroResult{Text: "依頼した設計者の回答", DraftAction: proposal}
+	value := &agent.ReplyResult{Text: "依頼した設計者の回答", DraftAction: proposal}
 	notice, err := f.e.designReplyProposal(f.ctx, request.ChatID, value)
 	designOK(t, err)
 	designOK(t, f.db.SetDesignRunResult(f.ctx, id, value, store.Usage{}))
@@ -372,7 +372,7 @@ func caseDesignReviewStopsAtPass(t *testing.T) {
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
 	for _, action := range []string{"review", "register"} {
-		value := &agent.MaestroResult{DraftAction: &agent.DraftAction{Action: action, Goal: "draft", Revision: 1}}
+		value := &agent.ReplyResult{DraftAction: &agent.DraftAction{Action: action, Goal: "draft", Revision: 1}}
 		notice, err := f.e.designReplyProposal(f.ctx, turn.ChatID, value)
 		if err != nil || value.DraftAction != nil || !strings.Contains(notice, "바뀌지 않아 다시 검토하지 않습니다") {
 			t.Fatal(value, notice, err)

@@ -269,7 +269,7 @@ func caseGoalReviewPassCompletesTask(t *testing.T) {
 	calls, body := h.snapshot()
 	requireText(t, calls, "comment")
 	requireText(t, body, "Task merged: g1/goal-review")
-	goal, err := f.e.maestroGoal(f.ctx, "g1")
+	goal, err := f.e.goalDefinition(f.ctx, "g1")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,6 +21,6 @@ func (l *loop) textReply(items []codex.Item) bool {
 		return false
 	}
 	l.result.Kind = "reply"
-	l.result.Maestro = &MaestroResult{Action: "reply", Text: text}
+	l.result.Reply = &ReplyResult{Action: "reply", Text: text}
 	return true
 }

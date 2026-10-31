@@ -363,6 +363,13 @@ func caseCheckRunEvidence(t *testing.T) {
 				return codex.Response{}, ctx.Err()
 			}
 			requireText(t, req.Items[0].Text, "착륙 뒤 앱의 Task 표", merged, "run_allow", process.server.URL)
+			_, raw, _ := strings.Cut(req.Items[0].Text, "Registered Goal JSON:\n")
+			raw, rest, _ := strings.Cut(raw, "\n\n# Design\n")
+			var card map[string]any
+			if err := json.Unmarshal([]byte(raw), &card); err != nil || briefJSON(card) != `{"id":"g1","related_goals":[],"spec":"Offline task lifecycle","tasks":[{"allowed":[],"deps":[],"id":"t1","spec":"Implement t1","title":"t1","touches":["t1.txt"]}],"title":"Fixture"}` || !strings.HasPrefix(rest, "착륙 뒤 앱의 Task 표를 확인한다.\n\n\n# Merged commits\n") {
+				t.Error("registered Goal JSON or design changed", raw, rest, err)
+				return codex.Response{}, errors.New("invalid registered Goal packet")
+			}
 			return response(toolCall("look", agent.LookRequest{URL: process.server.URL})), nil
 		}
 		if n == 1 {

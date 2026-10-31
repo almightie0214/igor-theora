@@ -1,23 +1,19 @@
 package agent
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
 type MaestroResult struct {
-	Action      string        `json:"action"`
-	Text        string        `json:"text,omitempty"`
-	Reason      string        `json:"reason,omitempty"`
-	To          string        `json:"to,omitempty"`
-	DraftAction *DraftAction  `json:"draft_action,omitempty"`
-	Decision    *DesignChoice `json:"decision,omitempty"`
+	Action string `json:"action"`
+	Text   string `json:"text,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	To     string `json:"to,omitempty"`
 }
 
 const maestroToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there is no run or writing tool. add_goal and update_goal continue the run. End with retry, close_goal, reply or escalate. A rejected action returns a tool error and does not end the run."
@@ -59,67 +55,6 @@ func maestroSchemas() []codex.ToolSpec {
 		toolSchema("add_goal", "Register a Goal object; continue the run on success or error.", "goal", map[string]any{"goal": field("object")}),
 		toolSchema("update_goal", "Apply a Goal patch {id, goal?, add?, update?}; continue the run on success or error.", "goal", map[string]any{"goal": field("object")}),
 	}
-}
-
-func specTools(s Spec) []codex.ToolSpec {
-	tools := toolSpecs(s.Role, s.AcceptsChoices)
-	if s.Role == "designer" && s.AnswerTask != nil {
-		tools = append(tools, taskAnswerSchema())
-	}
-	if s.Look != nil && s.Role != "advisor" {
-		tools = append(tools, lookSchema())
-	}
-	if len(s.Skills) > 0 && s.Role != "advisor" {
-		tools = append(tools, skillSchema(s.Skills))
-	}
-	if s.MCP != nil && s.Role != "advisor" {
-		tools = append(tools, s.MCP.Tools()...)
-	}
-	visible := tools[:0]
-	for _, tool := range tools {
-		if slices.Contains(s.Without, tool.Name) || s.unavailableTool(tool.Name) {
-			continue
-		}
-		visible = append(visible, tool)
-	}
-	return visible
-}
-
-func (s Spec) unavailableTool(name string) bool {
-	switch name {
-	case "ask_reviewer":
-		return s.AskReviewer == nil || s.Lane
-	case "delegate":
-		return s.Delegate == nil
-	case "record_decision":
-		return s.RecordDecision == nil
-	}
-	return false
-}
-
-func (l *loop) hasTool(name string) bool {
-	for _, tool := range l.frame.Tools {
-		if tool.Name == name {
-			return true
-		}
-	}
-	return false
-}
-
-func (l *loop) acceptTerminal(ctx context.Context, call codex.Item) (bool, string, error) {
-	if l.spec.Role == "implementer" && call.Name == "ask_reviewer" {
-		return l.askReviewer(ctx, call)
-	}
-	if l.spec.Role == "implementer" && call.Name == "record_decision" {
-		return l.recordDecision(ctx, call)
-	}
-	if l.spec.Role == "implementer" && (call.Name == "save_skill" || call.Name == "save_tool") {
-		return l.saveAsset(call)
-	}
-	if call.Name == "skill" && len(l.spec.Skills) > 0 {
-		return false, loadSkill(l.spec.Skills, call.Arguments), nil
-	}
-	return l.dispatchTerminal(ctx, call)
 }
 
 func (l *loop) maestroCall(call codex.Item) (bool, string, error) {

@@ -95,7 +95,7 @@ func checkArgv(commands [][]string) error {
 }
 
 func (e *Engine) checkPacket(ctx context.Context, goal string, def checkDefinition) (string, error) {
-	registered, err := e.maestroGoal(ctx, goal)
+	registered, err := e.goalDefinition(ctx, goal)
 	if err != nil {
 		return "", err
 	}
