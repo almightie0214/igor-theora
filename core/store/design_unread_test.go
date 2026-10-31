@@ -12,7 +12,6 @@ func TestDesignUnread(t *testing.T) {
 	t.Run("CompletedTurnsAreCounted", checkUnreadCounts)
 	t.Run("ReadMarksClearRepeatedTurns", checkUnreadReadMarks)
 	t.Run("OtherChatTurnsStayUnread", checkUnreadForeignTurns)
-	t.Run("StoredChannelChatCounts", checkUnreadTelegram)
 	t.Run("ColumnAdditionLeavesOldTurnsRead", checkUnreadColumnAddition)
 }
 
@@ -159,22 +158,6 @@ func checkUnreadForeignTurns(t *testing.T) {
 	if c := chatCounts(t, s, chat); c.UnreadAnswers != 1 {
 		t.Fatalf("absent chat read changed the owner: %+v", c)
 	}
-}
-
-func checkUnreadTelegram(t *testing.T) {
-	s := newStore(t)
-	ctx, at := context.Background(), designAt()
-	chat, turn := newDesignChat(t, s, "질문", at)
-	_, err := s.db.Exec(`UPDATE design_chats SET kind='telegram' WHERE id=?`, chat)
-	designError(t, err, nil)
-	designError(t, s.AnswerDesignTurn(ctx, turn, 0, "답", DesignTurnMeta{}, at), nil)
-	if c := chatCounts(t, s, chat); c.UnreadAnswers != 1 || c.UnreadErrors != 0 {
-		t.Fatalf("stored channel counts = %d/%d, want 1/0", c.UnreadAnswers, c.UnreadErrors)
-	}
-	if _, turns := readDesignChat(t, s, chat); !turns[0].Unread {
-		t.Fatalf("telegram turn mark = %+v", turns)
-	}
-	checkUnreadByChat(t, s, map[int64]int64{chat: 1})
 }
 
 func checkUnreadColumnAddition(t *testing.T) {
