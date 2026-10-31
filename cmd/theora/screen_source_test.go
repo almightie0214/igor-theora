@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -18,6 +20,9 @@ func caseScreenBaseCancel(t *testing.T) {
 		})
 	}
 	t.Run("read failure", checkScreenReadError)
+	t.Run("stream read queue", checkScreenStreamQueueCancel)
+	t.Run("stream peer", checkScreenStreamPeer)
+	t.Run("stream failure", checkScreenStreamFailure)
 }
 
 func checkScreenReadError(t *testing.T) {
@@ -323,7 +328,7 @@ func caseScreenSourcesCancel(t *testing.T) {
 		out := httptest.NewRecorder()
 		r := httptest.NewRequest("GET", "/events?project="+sources[0].source.ID+","+sources[1].source.ID, nil).WithContext(ctx)
 		r.Host = "127.0.0.1:1234"
-		go func() { h.ServeHTTP(out, r); close(returned) }()
+		go func() { h.ServeHTTP(streamRecord{out}, r); close(returned) }()
 		synctest.Wait()
 		for _, src := range sources {
 			src.notice([]string{"tasks"})
@@ -404,7 +409,7 @@ func checkUIScreenSourceJoin(t *testing.T, project string, s *store.Store, phase
 		request.Host = "127.0.0.1:1234"
 		returned := make(chan struct{})
 		h := c.handler(uiHandlerControl(s, project, "127.0.0.1:1234", "", signals, c))
-		go func() { h.ServeHTTP(out, request); close(returned) }()
+		go func() { h.ServeHTTP(streamRecord{out}, request); close(returned) }()
 		if phase == "work" {
 			synctest.Wait()
 			if out.Body.Len() == 0 {
@@ -444,6 +449,194 @@ func checkUIScreenSourceJoin(t *testing.T, project string, s *store.Store, phase
 		}
 		if phase == "work" && !reflect.DeepEqual(src.last, initial) {
 			t.Error("canceled worker advanced snapshot/cursor", src.last)
+		}
+		checkScreenClosed(t, signals, src)
+	})
+}
+
+func checkScreenStreamFailure(t *testing.T) {
+	project, _ := projectStore(t)
+	for _, initial := range []bool{true, false} {
+		t.Run(fmt.Sprint(initial), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				signals := newConsoleSignals(t.Context())
+				registry := consoleProjectSources(project)
+				src := screenTestSource(t, signals, registry, registry.Sources[0])
+				src.load = func(_ context.Context, _ screenView, tables []string) (screenView, error) {
+					if !initial && tables == nil {
+						return screenView{seq: 10, data: consoleRow{"counts": 1}}, nil
+					}
+					return screenView{}, errors.New("store read failed")
+				}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				w := newStreamTestWriter("")
+				returned := make(chan struct{})
+				go func() { signals.projectStream(w, streamRequest(ctx, "/events"), project); close(returned) }()
+				synctest.Wait()
+				if !initial {
+					src.notice([]string{"tasks"})
+				}
+				<-returned
+				if initial && w.Body.String() != ": base read failed\n\n" {
+					t.Error("base failure changed reconnect frame", w.Body.String())
+				}
+				signals.screenRemove([]*screenSource{src}, nil)
+				checkScreenClosed(t, signals, src)
+				before := w.deadlines
+				cancel()
+				synctest.Wait()
+				if before != w.deadlines {
+					t.Error("source failure left cancellation callback")
+				}
+			})
+		})
+	}
+}
+
+func checkScreenStreamQueueCancel(t *testing.T) {
+	project, _ := projectStore(t)
+	synctest.Test(t, func(t *testing.T) {
+		signals := newConsoleSignals(t.Context())
+		registry := consoleProjectSources(project)
+		src := screenTestSource(t, signals, registry, registry.Sources[0])
+		entered, release := make(chan struct{}), make(chan struct{})
+		calls := 0
+		src.load = func(ctx context.Context, _ screenView, _ []string) (screenView, error) {
+			calls++
+			close(entered)
+			<-release
+			if ctx.Err() != nil {
+				t.Error("waiting stream canceled shared read", ctx.Err())
+			}
+			return screenView{seq: 10, data: consoleRow{"counts": 1}}, nil
+		}
+		src.notice([]string{"tasks"})
+		<-entered
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		w := newStreamTestWriter("")
+		returned := make(chan struct{})
+		go func() { signals.projectStream(w, streamRequest(ctx, "/events"), project); close(returned) }()
+		synctest.Wait()
+		if src.refs != 2 {
+			t.Error("stream did not enter shared base queue", src.refs)
+		}
+		cancel()
+		<-returned
+		if w.Body.Len() != 0 || calls != 1 || len(src.feeds) != 0 || src.refs != 1 || src.failed {
+			t.Error("canceled queued stream read or published base", w.Body.String(), calls, src.refs, src.failed)
+		}
+		close(release)
+		synctest.Wait()
+		signals.screenRemove([]*screenSource{src}, nil)
+		checkScreenClosed(t, signals, src)
+	})
+}
+
+func checkScreenStreamPeer(t *testing.T) {
+	project, _ := projectStore(t)
+	synctest.Test(t, func(t *testing.T) {
+		signals := newConsoleSignals(t.Context())
+		registry := consoleProjectSources(project)
+		src := screenTestSource(t, signals, registry, registry.Sources[0])
+		entered, release := make(chan struct{}), make(chan struct{})
+		src.load = func(ctx context.Context, _ screenView, tables []string) (screenView, error) {
+			if tables == nil {
+				return screenView{seq: 10, data: consoleRow{"counts": 1}}, nil
+			}
+			close(entered)
+			<-release
+			if ctx.Err() != nil {
+				t.Error("departed stream canceled peer read", ctx.Err())
+			}
+			return screenView{seq: 11, data: consoleRow{"counts": 2}}, nil
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		peerCtx, stopPeer := context.WithCancel(t.Context())
+		defer stopPeer()
+		w, peer := newStreamTestWriter("write"), newStreamTestWriter("")
+		returned, peerDone := make(chan struct{}), make(chan struct{})
+		go func() { signals.projectStream(w, streamRequest(ctx, "/events"), project); close(returned) }()
+		<-w.entered
+		go func() { signals.projectStream(peer, streamRequest(peerCtx, "/events"), project); close(peerDone) }()
+		synctest.Wait()
+		if !peer.Flushed {
+			t.Error("blocked connection prevented peer base")
+		}
+		src.notice([]string{"tasks"})
+		<-entered
+		signals.screenRemove([]*screenSource{src}, nil)
+		cancel()
+		<-returned
+		if src.ctx.Err() != nil || src.refs != 1 || len(src.feeds) != 1 {
+			t.Error("departed stream closed shared source", src.ctx.Err(), src.refs, len(src.feeds))
+		}
+		close(release)
+		synctest.Wait()
+		if !strings.Contains(peer.Body.String(), "event: rows\ndata: {\"counts\":2,") || src.last.seq != 11 {
+			t.Error("remaining stream lost next row/cursor", peer.Body.String(), src.last)
+		}
+		stopPeer()
+		<-peerDone
+		checkScreenClosed(t, signals, src)
+	})
+}
+
+func checkUIScreenSendJoin(t *testing.T, project string, s *store.Store, phase, cancellation string) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, stopUI := context.WithCancel(t.Context())
+		defer stopUI()
+		requestCtx, stopRequest := context.WithCancel(ctx)
+		defer stopRequest()
+		signals := newConsoleSignals(ctx)
+		c := newConsoleControl(ctx, project, "", signals)
+		registry := consoleProjectSources(project)
+		src := screenTestSource(t, signals, registry, registry.Sources[0])
+		gate := newScreenReadGate()
+		initial := screenView{seq: 10, data: consoleRow{"counts": 1}}
+		src.load = func(ctx context.Context, _ screenView, tables []string) (screenView, error) {
+			if tables == nil {
+				return initial, nil
+			}
+			return gate.load(t, src, ctx)
+		}
+		w := newStreamTestWriter(phase)
+		w.cancelHold = make(chan struct{})
+		returned := make(chan struct{})
+		h := c.handler(uiHandlerControl(s, project, "localhost:1234", "", signals, c))
+		go func() { h.ServeHTTP(w, streamRequest(requestCtx, "/events")); close(returned) }()
+		<-w.entered
+		src.notice([]string{"tasks"})
+		<-gate.entered
+		signals.screenRemove([]*screenSource{src}, nil)
+		joined := make(chan struct{})
+		go func() { c.joinWork(); close(joined) }()
+		if cancellation == "UI" {
+			stopUI()
+		} else {
+			stopRequest()
+		}
+		<-w.interrupt
+		<-gate.canceled
+		synctest.Wait()
+		screenStillWaiting(t, returned)
+		screenStillWaiting(t, joined)
+		close(w.cancelHold)
+		synctest.Wait()
+		screenStillWaiting(t, returned)
+		screenStillWaiting(t, joined)
+		close(gate.allowClose)
+		<-gate.closed
+		synctest.Wait()
+		screenStillWaiting(t, returned)
+		screenStillWaiting(t, joined)
+		close(gate.allowReturn)
+		<-returned
+		<-joined
+		if !reflect.DeepEqual(src.last, initial) {
+			t.Error("canceled send advanced source cursor", src.last)
 		}
 		checkScreenClosed(t, signals, src)
 	})

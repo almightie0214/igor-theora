@@ -102,6 +102,14 @@ func consoleDesignStream(w http.ResponseWriter, r *http.Request, s *store.Store)
 		consoleJSON(w, nil, errors.New(http.StatusText(code)), code)
 		return
 	}
+	stop, err := newConsoleStream(r.Context(), w)
+	if err != nil {
+		if r.Context().Err() == nil {
+			consoleJSON(w, nil, err, http.StatusInternalServerError)
+		}
+		return
+	}
+	defer stop()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
 	if !batch.Active {
@@ -266,10 +274,5 @@ func designStreamWrite(w http.ResponseWriter, event string, cursor int64, value 
 	if err != nil {
 		return false
 	}
-	control := http.NewResponseController(w)
-	_ = control.SetWriteDeadline(time.Now().Add(5 * time.Second))
-	if _, err = fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", cursor, event, data); err != nil {
-		return false
-	}
-	return control.Flush() == nil
+	return consoleStreamWrite(w, fmt.Sprintf("id: %d\nevent: %s\ndata: %s\n\n", cursor, event, data))
 }
