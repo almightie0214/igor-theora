@@ -57,7 +57,7 @@ func checkHumanQuestionNewExecution(t *testing.T, boundary string) {
 func humanQuestionBeginExecution(t *testing.T, s *Store, ref graph.TaskRef, boundary string, at time.Time) int64 {
 	ctx := context.Background()
 	if boundary == "retry" {
-		moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected, MaxAttempts: 1})
+		moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected})
 		if err := s.Retry(ctx, ref, "human"); err != nil {
 			t.Fatal(err)
 		}

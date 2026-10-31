@@ -88,7 +88,7 @@ func caseMergedGrowth(t *testing.T) {
 			}
 			g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{}}
 			f.e.deps.Gate = g
-			f.e.deps.Limits.MaxFixRounds, f.e.deps.Limits.MaxAttempts = 1, 1
+			f.e.deps.Limits.MaxFixRounds = 1
 			if outcome != "pass" {
 				prepareAttemptChoices(t, f)
 				argv := []string{"fixture", "fail"}

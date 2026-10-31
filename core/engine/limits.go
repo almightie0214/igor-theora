@@ -6,12 +6,12 @@ import (
 )
 
 type Limits struct {
-	SharedPaths                                 []string
-	MaxParallelTasks, MaxAttempts, MaxFixRounds int
-	NoProgressWindow                            int
-	CompactionPercent                           int
-	RunTimeout, HumanWait                       time.Duration
-	ProviderBackoffInitial, ProviderBackoffMax  time.Duration
+	SharedPaths                                []string
+	MaxParallelTasks, MaxFixRounds             int
+	NoProgressWindow                           int
+	CompactionPercent                          int
+	RunTimeout, HumanWait                      time.Duration
+	ProviderBackoffInitial, ProviderBackoffMax time.Duration
 }
 
 func validateLimits(l Limits) error {
@@ -22,7 +22,7 @@ func validateLimits(l Limits) error {
 		name  string
 		value int64
 	}{
-		{"MaxParallelTasks", int64(l.MaxParallelTasks)}, {"MaxAttempts", int64(l.MaxAttempts)},
+		{"MaxParallelTasks", int64(l.MaxParallelTasks)},
 		{"MaxFixRounds", int64(l.MaxFixRounds)},
 		{"NoProgressWindow", int64(l.NoProgressWindow)},
 		{"RunTimeout", int64(l.RunTimeout)},

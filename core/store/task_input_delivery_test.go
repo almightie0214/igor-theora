@@ -94,7 +94,7 @@ func checkInputRequestBoundary(t *testing.T) {
 	if err := s.FinishRun(ctx, run, "interrupted", graph.Interrupted, `{}`, Usage{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed})
 	if err := s.Retry(ctx, ref, "human"); err != nil {
 		t.Fatal(err)
 	}

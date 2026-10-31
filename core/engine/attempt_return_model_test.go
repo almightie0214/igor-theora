@@ -33,7 +33,7 @@ func checkAttemptReturnCold(t *testing.T) {
 func checkAttemptReturnLater(t *testing.T) {
 	f := flowFixture(t)
 	designOK(t, f.e.Reset(f.ctx))
-	f.e.deps.Limits.MaxAttempts = 1
+
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		resp := response(laneTerminal("submit"))
@@ -43,7 +43,7 @@ func checkAttemptReturnLater(t *testing.T) {
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		return response(attemptAdviceReply(flowRequestID(req), "continue")), nil
 	})
-	for attempt := 1; attempt <= 2; attempt++ {
+	for attempt := 1; attempt <= 4; attempt++ {
 		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 		out := f.e.attempt(f.ctx, f.task("t1"), nil)
 		if out.err != nil || !out.choice || f.task("t1").Attempt != attempt+1 {
@@ -59,7 +59,7 @@ func checkAttemptReturnLater(t *testing.T) {
 	designOK(t, err)
 	decisions, err := f.db.Decisions(f.ctx, ref(f.task("t1")))
 	designOK(t, err)
-	if len(cycles) != 1 || len(decisions) != 2 || f.provider.count("t1/reviewer") != 2 {
+	if len(cycles) != 1 || len(decisions) != 4 || f.provider.count("t1/reviewer") != 4 {
 		t.Fatal("return policy duplicated or stopped", cycles, decisions)
 	}
 	for _, run := range runsAt(f.runs("t1"), "capture") {

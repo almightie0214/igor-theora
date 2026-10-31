@@ -475,7 +475,7 @@ func assistantFile(t *testing.T) (string, []byte) {
 	path := filepath.Join(t.TempDir(), "theora.json")
 	data := []byte(`{
  "roles": { "implementer": {"provider":"codex","model":"custom","effort":"high"} },
- "limits": { "max_parallel_tasks":2, "max_attempts": 7 },
+ "limits": { "max_parallel_tasks":2, "no_progress_window": 7 },
  "tools": { "run_idle_timeout": "19m" },
  "models": { "shown": ["codex:custom"] }
 }`)
@@ -614,7 +614,7 @@ func checkConfigHarnessContractValues(t *testing.T) {
 func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, ".theora", "config", "theora.json")
-	for _, data := range []string{`{}`, `{"limits":{"max_attempts":3}}`} {
+	for _, data := range []string{`{}`, `{"limits":{"no_progress_window":4}}`} {
 		got, err := Parse(path, []byte(data))
 		if err != nil {
 			t.Fatal(err)
@@ -638,7 +638,7 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 	invalid := []string{
 		`{"roles":{"reviewer":{"provider": "openai"}}}`, `{"roles":{"implementer":{"provider": "openai"}}}`,
 		`{"roles":{"reviewer":{"provider":null}}}`,
-		`{"limits":{"max_parallel_tasks":0}}`, `{"limits":{"max_attempts":-1}}`,
+		`{"limits":{"max_parallel_tasks":0}}`, `{"limits":{"no_progress_window":-1}}`,
 		`{"limits":{"max_fix_rounds":0}}`,
 		`{"limits":{"no_progress_window":0}}`,
 		`{"limits":{"compaction_percent":49}}`, `{"limits":{"compaction_percent":96}}`,
@@ -652,7 +652,7 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 		`{"project":{"role_contracts":"roles"}}`,
 		`{"project":{"harness_contract":"AGENTS.md"}}`, `{"project":{"harness_contract":null}}`,
 		`{"project":{"branch":""}}`,
-		`[]`, `42`, `{"assistant":null}`, `{"judge":null}`, `{"limits":{"max_attempts":"three"}}`, `null`, `{"project":null}`, `{"limits":{"max_attempts":null}}`,
+		`[]`, `42`, `{"assistant":null}`, `{"judge":null}`, `{"limits":{"no_progress_window":"three"}}`, `null`, `{"project":null}`, `{"limits":{"no_progress_window":null}}`,
 		`{"roles":{"implementer":{"model":null}}}`,
 		`{} {}`, `{"typo":1} {}`, `{"project":`,
 	}
@@ -730,7 +730,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "theora.json")
 	original := []byte(`{
  "roles": { "implementer": {"provider":"codex","model":"custom","effort":"high"} },
- "limits": { "max_parallel_tasks":2, "compaction_percent": 50, "max_attempts": 7, "no_progress_window": 5, "human_wait": "11m" },
+ "limits": { "max_parallel_tasks":2, "compaction_percent": 50, "max_fix_rounds": 7, "no_progress_window": 5, "human_wait": "11m" },
  "tools": { "run_idle_timeout": "19m" },
  "models": { "shown": ["codex:custom"] }
 }`)
@@ -795,7 +795,7 @@ func checkLimitsRaw(t *testing.T, original, data []byte) {
 	if len(before) != len(after) || len(a) != len(b) || [3]string{string(b["max_parallel_tasks"]), string(b["compaction_percent"]), string(b["human_wait"])} != [3]string{"16", "95", `"35m"`} {
 		t.Fatal(after)
 	}
-	for _, key := range []string{"max_attempts", "no_progress_window"} {
+	for _, key := range []string{"max_fix_rounds", "no_progress_window"} {
 		if string(a[key]) != string(b[key]) {
 			t.Fatalf("limits.%s changed", key)
 		}

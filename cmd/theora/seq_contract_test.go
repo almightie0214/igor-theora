@@ -101,7 +101,7 @@ func seqTaskAction(t *testing.T, action string) {
 		if err := s.FinishRun(context.Background(), id, "failed", graph.GateFailed, `{}`, store.Usage{}, time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC)); err != nil {
 			t.Fatal(err)
 		}
-		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed})
 		if action == "reopen" {
 			transitionTask(t, s, ref, graph.Event{Kind: graph.Close, Reason: "replaced"})
 		}

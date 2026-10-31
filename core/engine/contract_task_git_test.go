@@ -129,7 +129,7 @@ func changeTaskGit(t *testing.T, f *fixture, path, kind string) string {
 func checkTaskGitChange(t *testing.T, kind string, lane bool) {
 	f := newFixture(t, oneTask(), nil)
 	prepareAttemptChoices(t, f)
-	f.e.deps.Limits.MaxAttempts = 1
+
 	path, branch := f.e.taskTree(graph.Task{GoalID: "g1", ID: "t1"}, 1)
 	var changed string
 	g := f.git.(*fakeGit)
@@ -213,7 +213,7 @@ func checkTaskGitRejectedAgain(t *testing.T, kind string) {
 		<-ctx.Done()
 		return codex.Response{}, ctx.Err()
 	})
-	f.e.deps.Limits.MaxAttempts = 1
+
 	path, branch := f.e.taskTree(graph.Task{GoalID: "g1", ID: "t1"}, 1)
 	fault := &taskStateFailureGit{Git: f.git}
 	f.e.deps.Git = fault
@@ -256,7 +256,7 @@ func checkTaskGitRejectedAgain(t *testing.T, kind string) {
 func checkTaskGitRecordFailure(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	prepareAttemptChoices(t, f)
-	f.e.deps.Limits.MaxAttempts = 1
+
 	scopeSQL(t, f, `CREATE TRIGGER deny_task_git_note BEFORE INSERT ON events WHEN NEW.kind='note' AND NEW.payload LIKE '%task_git_state%' BEGIN SELECT RAISE(FAIL,'task state denied'); END`)
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked || f.task("t1").Status == graph.Done })
 	if f.task("t1").BlockedReason != "internal_error" || f.provider.count("t1/implementer") != 0 {
@@ -740,7 +740,7 @@ func checkTaskGitConflict(t *testing.T) {
 func checkTaskGitReadFailure(t *testing.T, after bool) {
 	f := newFixture(t, oneTask(), nil)
 	prepareAttemptChoices(t, f)
-	f.e.deps.Limits.MaxAttempts = 1
+
 	g := &taskStateFailureGit{Git: f.git}
 	g.fail.Store(!after)
 	f.e.deps.Git = g
@@ -869,7 +869,7 @@ func checkTaskGitInterrupted(t *testing.T) {
 func checkTaskMissingTree(t *testing.T, owner bool) {
 	f := newFixture(t, oneTask(), nil)
 	prepareAttemptChoices(t, f)
-	f.e.deps.Limits.MaxAttempts = 1
+
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(gateArgs("fail"))
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
@@ -896,8 +896,8 @@ func checkTaskMissingTree(t *testing.T, owner bool) {
 
 func checkTaskGitNextAttempt(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	prepareAttemptChoices(t, f)
-	f.e.deps.Limits.MaxAttempts = 2
+	continueAttemptChoices(t, f)
+
 	path, _ := f.e.taskTree(graph.Task{GoalID: "g1", ID: "t1"}, 1)
 	var changed string
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {

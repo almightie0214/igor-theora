@@ -17,7 +17,7 @@
   "retro": {"every": "1d", "at": "09:00"},
   "cache": {"chat_minutes": 10},
   "limits": {"shared_paths": ["docs/"],
-             "max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2, "compaction_percent": 50,
+             "max_parallel_tasks": 2, "max_fix_rounds": 2, "compaction_percent": 50,
              "human_wait": "20m",
              "no_progress_window": 4,
              "provider_backoff_initial": "1m", "provider_backoff_max": "30m"},
@@ -31,7 +31,7 @@ PC에 Theora 홈은 사용자 홈의 `~/.theora` 하나다. `config.HomeDir()`�
 
 `theora project add`는 `project.branch`만 담은 프로젝트 파일을 만들며 계약 경로를 고정하거나 홈 설정을 만들지 않는다. curator·retro·checker·librarian 역할, judge·assistant는 생략 시 각 기본 동작을 쓰고 나머지 일반 설정은 위 기본값을 쓴다. 실행·gate 파일 등록 절차는 [§10](10-cli.md)을 따른다.
 
-Task 병합·설계 발행·위키 게시는 완전한 upstream에 non-force push하는 한 경로를 쓴다. 원격 설정이 없으면 로컬 bare origin을 upstream으로 준비한다(§9.4). 설정에 남은 `project.landing`과 `roles.briefer`는 다른 모르는 키와 같이 경로를 모아 버리며 엔진 참가를 막지 않는다. `roles.briefer`의 값은 역할 검증·상속에 쓰지 않고 설정 저장에서도 제거한다. `limits.max_total_tokens`·`limits.max_run_duration`도 모르는 키로 경고 후 버리고 저장에서 제거한다. 누적 토큰·실행 시간은 종료 권한이 아니며 무제한을 나타내는 숫자나 설정은 두지 않는다. 나머지 설정과 역할 상속은 유지한다.
+Task 병합·설계 발행·위키 게시는 완전한 upstream에 non-force push하는 한 경로를 쓴다. 원격 설정이 없으면 로컬 bare origin을 upstream으로 준비한다(§9.4). 설정에 남은 `project.landing`과 `roles.briefer`는 다른 모르는 키와 같이 경로를 모아 버리며 엔진 참가를 막지 않는다. `roles.briefer`의 값은 역할 검증·상속에 쓰지 않고 설정 저장에서도 제거한다. `limits.max_total_tokens`·`limits.max_run_duration`·`limits.max_attempts`도 값 종류와 관계없이 모르는 키로 경고 후 버리고 저장에서 제거한다. 남은 설정을 유지하며 운영 파일의 수동 정리를 요구하지 않는다. 누적 토큰·실행 시간은 종료 권한이 아니며 무제한을 나타내는 숫자나 설정은 두지 않는다. 나머지 설정과 역할 상속은 유지한다.
 
 `project.path`는 설정 파일에 쓰지 않는다. 프로젝트 경로의 정본은 설정 파일의 위치이며 `<프로젝트>/.theora/config/theora.json`이 있는 곳이 그 프로젝트다. 그래서 파일에 `project.path`가 있으면 모르는 키처럼 경로별로 버리고(§11.1), 폴더를 옮기거나 통째로 복사해도 새 위치가 프로젝트 경로다. `project.role_contracts`는 절대 경로, branch는 비어 있지 않아야 한다. 기본 역할 경로와 하네스는 하나의 출처 판정을 쓴다. `core/config.BuildSourceRoot`는 링크 시점 `-X`로 지정하는 문자열이며 실제 소스 경로를 컴파일 상수나 생성 파일에 넣지 않는다. 컴파일 경로와 계약 출처를 분리하기 위해 비어 있지 않은 주입값은 절대 경로일 때만 정리해서 소스 루트로 쓴다. 상대 주입값은 소스 루트로 인정하지 않고 내장 계약을 쓰며, 주입값이 비었을 때만 기존 `runtime.Caller`의 절대 파일 경로에서 checkout을 찾는다. 대상 프로젝트의 cwd나 AGENTS.md를 대체 출처로 쓰지 않는다. 선택한 빌드 소스 Theora checkout 아래에 내장 FS의 모든 파일이 같은 상대 경로의 읽을 수 있는 일반 파일로 있을 때만 그 checkout의 `roles/`·`AGENTS.md`를 쓴다. 루트가 없거나 비어 있거나 역할·tool·skill 중 하나라도 빠졌으면 바이너리에 담은 계약을 쓴다. 필수 목록은 별도로 두지 않고 내장 FS에서 얻는다.
 
@@ -61,7 +61,7 @@ gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-ga
 
 ### 11.3 limits·tools·캐시·표시·회고
 
-limits의 max_parallel_tasks·max_attempts·max_fix_rounds·no_progress_window는 양수, human_wait·provider_backoff_initial/max와 tools.run_idle_timeout도 양수 duration이다. 실제 사용량·캐시 관측과 모델 창·압축은 유지하지만 누적 토큰·실행 시간을 차감하거나 승인 배수로 늘리는 설정은 없다. backoff_max는 initial 이상이어야 한다. `limits.compaction_percent`는 압축 시작 비율이며 50–95 정수만 받고 기본은 50이다. 다음 run부터 적용하고 열린 run은 시작 값을 유지한다. `limits.max_parallel_tasks` 로드는 양수면 통과하지만 콘솔 `SaveLimits(path, maxParallel, compactionPercent, idle, humanWait, maxFixRounds, revision)`는 병렬 수 1–16과 압축 비율 50–95 정수, 양수 무출력 duration과 사람 답 대기 duration을 받아 `limits`의 병렬 수·압축 비율·사람 답 대기와 `tools.run_idle_timeout`을 함께 바꾼다. 선택 포인터 `maxFixRounds`는 생략(nil)하면 저장된 `max_fix_rounds`를 유지하고, 주어지면 양의 정수만 부분 교체한다. 수정 round 수에는 별도 최대치를 두지 않으며 기존 round 판정 시점부터 적용한다. 같은 설정 쓰기 잠금 안에서 게시할 판본 검증 후 임시 파일·rename으로 쓰며 다른 아는 필드를 보존한다.
+limits의 max_parallel_tasks·max_fix_rounds·no_progress_window는 양수, human_wait·provider_backoff_initial/max와 tools.run_idle_timeout도 양수 duration이다. 실제 사용량·캐시 관측과 모델 창·압축은 유지하지만 attempt 횟수 상한이나 누적 토큰·실행 시간을 차감하거나 승인 배수로 늘리는 설정은 없다. 소모 실패의 확정 선택으로 새 attempt를 잇고 round·무진전·provider 대기·구조 하드 상한·캐시 유지 비용 경계는 유지한다. backoff_max는 initial 이상이어야 한다. `limits.compaction_percent`는 압축 시작 비율이며 50–95 정수만 받고 기본은 50이다. 다음 run부터 적용하고 열린 run은 시작 값을 유지한다. `limits.max_parallel_tasks` 로드는 양수면 통과하지만 콘솔 `SaveLimits(path, maxParallel, compactionPercent, idle, humanWait, maxFixRounds, revision)`는 병렬 수 1–16과 압축 비율 50–95 정수, 양수 무출력 duration과 사람 답 대기 duration을 받아 `limits`의 병렬 수·압축 비율·사람 답 대기와 `tools.run_idle_timeout`을 함께 바꾼다. 선택 포인터 `maxFixRounds`는 생략(nil)하면 저장된 `max_fix_rounds`를 유지하고, 주어지면 양의 정수만 부분 교체한다. 수정 round 수에는 별도 최대치를 두지 않으며 기존 round 판정 시점부터 적용한다. 같은 설정 쓰기 잠금 안에서 게시할 판본 검증 후 임시 파일·rename으로 쓰며 다른 아는 필드를 보존한다.
 
 `limits.human_wait`는 화면에서 **답변 대기 제한 시간**으로 표시하며 기본은 20m이다. 사람 답에만 적용하고 새 대기를 시작할 때 값을 고정하므로 설정 변경으로 이미 시작한 대기의 기한을 늘리지 않는다. 양수 duration의 표현 범위 외 상한이나 0=무한 의미는 없다. 현재는 검증·저장·실행 설정 전달을 제공하며 사람 답 대기의 실행 소비는 하지 않는다.
 

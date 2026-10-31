@@ -441,7 +441,7 @@ func seedStatusFixGoal(t *testing.T, s *store.Store, status string) {
 		transitionTask(t, s, ref, graph.Event{Kind: graph.Close, Reason: "operator"})
 	case "blocked":
 		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed})
 	case "done":
 		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "fixed"})

@@ -65,7 +65,7 @@ func checkBlockedRetryCap(t *testing.T) {
 		}
 		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 		inboxFailRun(f, "t1", "review", graph.ReviewRejected)
-		f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected, MaxAttempts: 1})
+		f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected})
 	}
 	blocking := MaestroBlockingRun(f.runs("t1")).ID
 	inboxMaestro(f, "t1", `{"action":"escalate","to":"human","reason":"Choose"}`)

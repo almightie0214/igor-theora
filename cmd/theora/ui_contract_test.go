@@ -231,7 +231,7 @@ func uiPostStore(t *testing.T, state string) (string, *store.Store) {
 		if err := s.FinishRun(context.Background(), id, "failed", failure, `{}`, store.Usage{}, time.Now()); err != nil {
 			t.Fatal(err)
 		}
-		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: failure, MaxAttempts: 1})
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: failure})
 	}
 	return dir, s
 }

@@ -164,10 +164,22 @@ func returnReader(t *testing.T, f *fixture) {
 	designOK(t, f.e.Reset(f.ctx))
 }
 
-// Inactive-policy fixtures retain the supported preparation reader's count-based outcomes.
+// Stage-only fixtures isolate failure recording from the source-bound judgment.
 func prepareAttemptChoices(t *testing.T, f *fixture) {
 	designOK(t, f.e.Reset(f.ctx))
 	scopeSQL(t, f, "UPDATE run_control SET attempt_choices_active=0 WHERE id=1")
+}
+
+func continueAttemptChoices(t *testing.T, f *fixture) {
+	designOK(t, f.e.Reset(f.ctx))
+	f.write(".theora/roles/advisor/agent.md", strings.Repeat("Judge only the failed source and original task. ", 110))
+	f.write(".theora/roles/advisor/tools.md", "Read only; end with submit_advice.")
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if id := flowRequestID(req); id != 0 {
+			return response(attemptAdviceReply(id, "continue")), nil
+		}
+		return passPacketReview(req), nil
+	})
 }
 
 func countAttemptNotes(events []store.Event, key string) int {
@@ -315,7 +327,7 @@ func checkAttemptReturnProduction(t *testing.T) {
 		t.Run(fmt.Sprint(active), func(t *testing.T) {
 			f := flowFixture(t)
 			scopeSQL(t, f, fmt.Sprintf("UPDATE run_control SET attempt_choices_active=%d WHERE id=1", active))
-			f.e.deps.Limits.MaxAttempts = 1
+
 			f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 				return response(attemptAdviceReply(flowRequestID(req), "continue")), nil
 			})

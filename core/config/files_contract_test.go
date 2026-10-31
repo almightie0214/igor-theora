@@ -71,7 +71,7 @@ func checkShownModelsConfig(t *testing.T) {
 }
 
 func checkShownModelsSave(t *testing.T) {
-	text := `{"roles": {"implementer": [{"provider":"xai","model":"grok-4.7","effort":"high"},{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}]}, "tools": {"run_idle_timeout": "45m"}, "limits": { "max_attempts" : 7 }, "models":{"shown":[]}}`
+	text := `{"roles": {"implementer": [{"provider":"xai","model":"grok-4.7","effort":"high"},{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}]}, "tools": {"run_idle_timeout": "45m"}, "limits": { "no_progress_window" : 7 }, "models":{"shown":[]}}`
 	path, _, revision := rolesFile(t, text)
 	shown := []string{"xai:grok-4.7", "claude:claude-opus-5-5", "codex:gpt-6-astra"}
 	next, err := SaveShownModels(path, Models{Shown: shown}, revision)
@@ -191,7 +191,7 @@ func checkParseMatchesLoad(t *testing.T) {
 func checkSaveRetro(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "theora.json")
-	original := []byte(`{"roles": {"retro": {"provider":"codex","model":"custom","effort":"high"}}, "limits": {"max_attempts":7}, "tools": {"run_idle_timeout":"45m"}}`)
+	original := []byte(`{"roles": {"retro": {"provider":"codex","model":"custom","effort":"high"}}, "limits": {"no_progress_window":7}, "tools": {"run_idle_timeout":"45m"}}`)
 	if err := os.WriteFile(path, original, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func checkSaveRetro(t *testing.T) {
 			}
 		}
 		cfg, err := Parse(path, assistantData(t, path))
-		if err != nil || cfg.Retro.Every != every || cfg.Retro.At != "18:35" || cfg.Limits.MaxAttempts != 7 || cfg.Roles.Retro.Provider == "" {
+		if err != nil || cfg.Retro.Every != every || cfg.Retro.At != "18:35" || cfg.Limits.NoProgressWindow != 7 || cfg.Roles.Retro.Provider == "" {
 			t.Fatal(cfg, err)
 		}
 		revision = next
@@ -230,7 +230,7 @@ const listJSON = `[{"provider":"xai","model":"grok-4.7","effort":"high"},{"provi
 
 func checkAmbiguousTopLevelKeys(t *testing.T) {
 	for _, tc := range []struct{ name, text, key string }{
-		{"duplicate limits", `{"limits":{"max_attempts":7},"limits":{"max_fix_rounds":5}}`, "limits"},
+		{"duplicate limits", `{"limits":{"no_progress_window":7},"limits":{"max_fix_rounds":5}}`, "limits"},
 		{"nonstandard roles", `{"ROLES":{"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}}}`, "ROLES"},
 		{"folded unknown duplicates", `{"extra":1,"EXTRA":2}`, "EXTRA"},
 		{"nonstandard folded roles", `{"roleſ":{}}`, "roleſ"},
@@ -287,7 +287,7 @@ func rolesFile(t *testing.T, text string) (string, Config, string) {
 }
 
 func checkSaveRoleKeepsOtherKeys(t *testing.T) {
-	text := `{"project": { "branch" : "main" }, "limits": {"max_attempts" : 7}, "tools": { "run_idle_timeout": "45m" }, "roles": {"implementer":{"provider":"codex","model":"custom","effort":"high"}, "reviewer": { "provider":"codex", "model":"gpt-6.1-sol", "effort" : "low" }, "curator": {"provider":"codex","model":"custom","effort":"high"}, "retro": {"provider":"codex","model":"custom","effort":"high"}}}`
+	text := `{"project": { "branch" : "main" }, "limits": {"no_progress_window" : 7}, "tools": { "run_idle_timeout": "45m" }, "roles": {"implementer":{"provider":"codex","model":"custom","effort":"high"}, "reviewer": { "provider":"codex", "model":"gpt-6.1-sol", "effort" : "low" }, "curator": {"provider":"codex","model":"custom","effort":"high"}, "retro": {"provider":"codex","model":"custom","effort":"high"}}}`
 	path, cfg, _ := rolesFile(t, text)
 	for _, name := range []string{"implementer", "maestro", "retro"} {
 		before := cfg.Roles.Implementer.Entries()

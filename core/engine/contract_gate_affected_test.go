@@ -82,7 +82,7 @@ func checkAffectedAndProgress(t *testing.T, mode string) {
 	f.base = f.commit(map[string]string{"theora.gate.json": `{"affected":["select"],"commands":[["check","{affected}"]]}`})
 	f.moveMain(f.base)
 	g := &affectedGate{f: f, report: affectedReport(mode)}
-	f.e.deps.Limits.MaxAttempts, f.e.deps.Limits.MaxFixRounds = 1, 1
+	f.e.deps.Limits.MaxFixRounds = 1
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		f.moveMain(f.commit(map[string]string{"external.txt": "head moved\n"}))
 		return writeSubmit("t1.txt", "candidate\n"), nil
@@ -177,7 +177,7 @@ func checkTaskChecks(t *testing.T, mode string) {
 		tasks[0].Checks[0] = gateArgs("fail")
 	}
 	f := newFixture(t, tasks, nil)
-	f.e.deps.Limits.MaxAttempts, f.e.deps.Limits.MaxFixRounds = 1, 1
+	f.e.deps.Limits.MaxFixRounds = 1
 	if mode == "gate_failure" {
 		f.setGate(gateArgs("fail"))
 	}
@@ -445,7 +445,7 @@ func checkAdjacentBase(t *testing.T, mode string) {
 		f.base = f.commit(nil)
 	}
 	f.moveMain(f.base)
-	f.e.deps.Limits.MaxAttempts, f.e.deps.Limits.MaxFixRounds = 1, 1
+	f.e.deps.Limits.MaxFixRounds = 1
 	g := &adjacentGate{f: f, mode: mode}
 	f.e.deps.Gate = g
 	if mode == "add_error" || mode == "remove_error" {

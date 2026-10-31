@@ -55,14 +55,16 @@ func checkDecisionHistoryLinks(t *testing.T) {
 	second := decisionSourceRecord(t, s, lane, "lane response", d.Seq, 0)
 	decisionSourceRecord(t, s, decisionViewRun(t, s, graph.TaskRef{GoalID: "g", ID: "b"}, 1, 0), "other task", 0, 0)
 	designError(t, s.FinishRun(ctx, run, "failed", graph.GateFailed, "", Usage{}, at), nil)
-	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 3})
+	// This contract reads prior attempts independently of failure-choice execution.
+	_, err := s.db.Exec(`UPDATE tasks SET status='ready',attempt=attempt+1 WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID)
+	designError(t, err, nil)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	next := startInputRun(t, s, ref)
 	third := decisionSourceRecord(t, s, next, "prior response", d.Seq, 0)
 	third.Choice, third.Reason = "Unique %_ RESPONSE", "response reason"
 	// A different call records the searchable content through the real writer.
 	third.CallID = "searchable"
-	third, err := s.RecordDecision(ctx, third, at)
+	third, err = s.RecordDecision(ctx, third, at)
 	designError(t, err, nil)
 	lastQ := decisionSourceQuestion(t, s, next, "prior question", d.Seq)
 	r, err := s.StartAdvisor(ctx, lastQ.RunID, lastQ.Seq, "question", lastQ.Payload, at)
@@ -159,7 +161,9 @@ func checkDecisionHistoryHuman(t *testing.T) {
 		t.Fatal("incoming source missing", gotResponse)
 	}
 	designError(t, s.FinishRun(ctx, run, "failed", graph.GateFailed, "", Usage{}, at), nil)
-	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 3})
+	// This contract reads prior attempts independently of failure-choice execution.
+	_, err = s.db.Exec(`UPDATE tasks SET status='ready',attempt=attempt+1 WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID)
+	designError(t, err, nil)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	startInputRun(t, s, ref)
 	if got := decisionViewDetail(t, reader, d); !reflect.DeepEqual(v, got) {

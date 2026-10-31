@@ -126,7 +126,7 @@ func (e *Engine) returnAttempt(ctx context.Context, a *attemptState) outcome {
 // Applying a choice is already atomic in Store; collection must not apply a second transition.
 func (e *Engine) choiceOutcome(ctx context.Context, err error) outcome {
 	if err != nil && choiceInterrupted(ctx, err) {
-		return outcome{event: graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted, MaxAttempts: e.settings().Limits.MaxAttempts}}
+		return outcome{event: graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted}}
 	}
 	return outcome{choice: true, err: err}
 }

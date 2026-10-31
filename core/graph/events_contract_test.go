@@ -125,7 +125,7 @@ func checkExecutionPausedTransition(t *testing.T) {
 		t.Fatal("ordinary attempt zero started")
 	}
 
-	tr, err := Next(Task{Status: Running, Attempt: 2}, Event{Kind: AttemptFailed, Failure: Interrupted, MaxAttempts: 3})
+	tr, err := Next(Task{Status: Running, Attempt: 2}, Event{Kind: AttemptFailed, Failure: Interrupted})
 	if err != nil || tr.To != ReadyStatus || tr.Attempt != 2 {
 		t.Fatalf("old interruption changed: %+v %v", tr, err)
 	}
@@ -141,13 +141,16 @@ func checkNextCoversTransitionTable(t *testing.T) {
 		{"dependencies", Task{Status: Pending}, Event{Kind: DependenciesDone, AllDependenciesDone: true}, Transition{From: Pending, To: ReadyStatus}},
 		{"start", Task{Status: ReadyStatus}, Event{Kind: AttemptStarted}, Transition{From: ReadyStatus, To: Running, Attempt: 1}},
 		{"merge", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptMerged, Commit: "abc"}, Transition{From: Running, To: Done, Attempt: 1, MergedCommit: "abc"}},
-		{"failure", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: GateFailed, MaxAttempts: 3}, Transition{From: Running, To: ReadyStatus, Attempt: 2, Failure: GateFailed}},
-		{"empty candidate", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: EmptyCandidate, MaxAttempts: 3}, Transition{From: Running, To: ReadyStatus, Attempt: 2, Failure: EmptyCandidate}},
-		{"internal failure", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: InternalError, MaxAttempts: 3}, Transition{From: Running, To: ReadyStatus, Attempt: 2, Failure: InternalError}},
-		{"conflict exhausted", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: MergeConflict, MaxAttempts: 3}, Transition{From: Running, To: Blocked, Attempt: 3, Failure: MergeConflict, Reason: "merge_conflict"}},
-		{"context overflow", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: ContextOverflow, MaxAttempts: 3}, Transition{From: Running, To: ReadyStatus, Attempt: 2, Failure: ContextOverflow}},
-		{"context exhausted", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: ContextOverflow, MaxAttempts: 3}, Transition{From: Running, To: Blocked, Attempt: 3, Failure: ContextOverflow, Reason: "context_overflow"}},
-		{"exhausted", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: GateFailed, MaxAttempts: 3}, Transition{From: Running, To: Blocked, Attempt: 3, Failure: GateFailed, Reason: "gate_failed"}},
+		{"failure", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: GateFailed}, Transition{From: Running, To: Blocked, Attempt: 1, Failure: GateFailed, Reason: "gate_failed"}},
+		{"empty candidate", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: EmptyCandidate}, Transition{From: Running, To: Blocked, Attempt: 1, Failure: EmptyCandidate, Reason: "empty_candidate"}},
+		{"internal failure", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: InternalError}, Transition{From: Running, To: Blocked, Attempt: 1, Failure: InternalError, Reason: "internal_error"}},
+		{"conflict failure", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: MergeConflict}, Transition{From: Running, To: Blocked, Attempt: 3, Failure: MergeConflict, Reason: "merge_conflict"}},
+		{"context overflow", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: ContextOverflow}, Transition{From: Running, To: Blocked, Attempt: 1, Failure: ContextOverflow, Reason: "context_overflow"}},
+		{"later context failure", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: ContextOverflow}, Transition{From: Running, To: Blocked, Attempt: 3, Failure: ContextOverflow, Reason: "context_overflow"}},
+		{"later failure", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: GateFailed}, Transition{From: Running, To: Blocked, Attempt: 3, Failure: GateFailed, Reason: "gate_failed"}},
+		{"provider unavailable", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: ProviderUnavailable}, Transition{From: Running, To: ReadyStatus, Attempt: 3, Failure: ProviderUnavailable}},
+		{"provider rejected", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: ProviderRejected}, Transition{From: Running, To: ReadyStatus, Attempt: 3, Failure: ProviderRejected}},
+		{"conflict pending", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: ConflictUnresolved}, Transition{From: Running, To: ReadyStatus, Attempt: 3, Failure: ConflictUnresolved}},
 		{"split", Task{Status: Running, Attempt: 2, BlockedReason: "old", MergedCommit: "old"}, Event{Kind: AttemptSplit}, Transition{From: Running, To: Pending, Attempt: 2}},
 		{"continued beyond old limit", Task{Status: Running, Attempt: 9}, Event{Kind: AttemptContinued}, Transition{From: Running, To: ReadyStatus, Attempt: 10}},
 		{"past failure judgment", Task{Status: Blocked, Attempt: 3, BlockedReason: "empty_candidate"}, Event{Kind: AttemptAdviceRequested, AllDependenciesDone: true}, Transition{From: Blocked, To: ReadyStatus, Attempt: 3}},
@@ -192,7 +195,7 @@ func testForbiddenTransitions(t *testing.T) {
 			}
 			count++
 			t.Run(fmt.Sprintf("%s/%s", state, kind), func(t *testing.T) {
-				_, err := Next(Task{Status: state, Attempt: 1}, Event{Kind: kind, Failure: GateFailed, MaxAttempts: 3, Commit: "abc", AllDependenciesDone: true})
+				_, err := Next(Task{Status: state, Attempt: 1}, Event{Kind: kind, Failure: GateFailed, Commit: "abc", AllDependenciesDone: true})
 				if !errors.Is(err, ErrTransitionNotAllowed) || !strings.Contains(err.Error(), string(state)+" -> ") {
 					t.Fatalf("want from/to rejection, got %v", err)
 				}
@@ -212,9 +215,8 @@ func checkNextRejectsMissingConditions(t *testing.T) {
 	}{
 		{"deps not done", Task{Status: Pending}, Event{Kind: DependenciesDone}},
 		{"empty commit", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptMerged}},
-		{"retired question failure", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: "needs_input", MaxAttempts: 3}},
-		{"unknown failure", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: "unknown", MaxAttempts: 3}},
-		{"no limit", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: GateFailed}},
+		{"retired question failure", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: "needs_input"}},
+		{"unknown failure", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: "unknown"}},
 		{"retired answer event", Task{Status: Blocked, Attempt: 2, BlockedReason: "needs_input: question"}, Event{Kind: "answer"}},
 		{"unknown event", Task{Status: Running, Attempt: 1}, Event{Kind: "unknown"}},
 		{"negative attempt", Task{Status: ReadyStatus, Attempt: -1}, Event{Kind: AttemptStarted}},

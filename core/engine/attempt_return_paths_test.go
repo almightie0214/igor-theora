@@ -70,7 +70,7 @@ func checkAttemptReturnCompare(t *testing.T) {
 func checkAttemptReturnBlocked(t *testing.T) {
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"one"}}, {ID: "t2", Touches: []string{"two"}}}, nil)
 	a, _ := returnSource(t, f)
-	f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.EmptyCandidate, MaxAttempts: 1})
+	f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.EmptyCandidate})
 	designOK(t, f.e.Reset(f.ctx))
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if flowRequestID(req) == 0 {

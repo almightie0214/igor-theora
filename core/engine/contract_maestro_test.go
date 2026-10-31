@@ -17,7 +17,7 @@ func caseMaestroRetriesFailure(t *testing.T) {
 
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	f.deps.Limits.MaxAttempts = 1
+
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return codex.Response{}, errors.New("Cannot choose output format")
@@ -65,7 +65,7 @@ func caseMaestroRetriesFailure(t *testing.T) {
 func caseMaestroUpdatesGoalPatch(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, twoReviewTasks(), []graph.Edge{{From: "t1", To: "t2"}})
-	f.deps.Limits.MaxAttempts = 1
+
 	f.e = New(f.deps)
 	prepareAttemptChoices(t, f)
 	prepareTaskInputs(t, f)
@@ -153,7 +153,7 @@ func caseMaestroRetryCap(t *testing.T) {
 
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	f.deps.Limits.MaxAttempts = 1
+
 	f.e = New(f.deps)
 	prepareAttemptChoices(t, f)
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {

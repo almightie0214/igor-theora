@@ -66,7 +66,9 @@ func checkReopenModelPlan(t *testing.T) {
 	turnOpenAgain(t, f)
 	selectExecution(t, f, "task", "start", "g1/t1")
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.InternalError, MaxAttempts: 3})
+	f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.InternalError})
+	// A later historical attempt must not adopt the previous execution's plan.
+	executionSQL(t, f, `UPDATE tasks SET status='ready',attempt=2,blocked_reason=NULL WHERE goal_id='g1' AND id='t1'`)
 	f.setGate(gateArgs("pass"))
 	seen := make(chan codex.Request, 1)
 	nextRequest := func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {

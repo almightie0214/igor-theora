@@ -138,7 +138,6 @@ func mergedCheckFixture(t *testing.T, f *fixture, command gate.CommandResult, ch
 	f.setGate(command.Argv)
 	g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{1: command}}
 	f.e.deps.Gate = g
-	f.e.deps.Limits.MaxAttempts = 1
 
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {

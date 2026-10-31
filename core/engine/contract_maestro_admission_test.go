@@ -16,6 +16,6 @@ func blockForMaestro(f *fixture, id string) int64 {
 	if err := f.db.FinishRun(f.ctx, run, "failed", graph.InternalError, `{"error":"command failed"}`, store.Usage{}, f.clock.Now()); err != nil {
 		f.t.Fatal(err)
 	}
-	f.transition(id, graph.Event{Kind: graph.AttemptFailed, Failure: graph.InternalError, MaxAttempts: 1})
+	f.transition(id, graph.Event{Kind: graph.AttemptFailed, Failure: graph.InternalError})
 	return run
 }

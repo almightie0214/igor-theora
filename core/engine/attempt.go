@@ -477,7 +477,7 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 	defer cancel()
 	kind := failure(cause)
 	failedRun := a.runID
-	event := graph.Event{Kind: graph.AttemptFailed, Failure: kind, MaxAttempts: e.settings().Limits.MaxAttempts}
+	event := graph.Event{Kind: graph.AttemptFailed, Failure: kind}
 	if _, err := graph.Next(a.task, event); err != nil {
 		return outcome{err: err}
 	}

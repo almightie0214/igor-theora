@@ -302,7 +302,7 @@ func checkAttemptTransitionGuard(t *testing.T) {
 			} else {
 				event := graph.Event{Kind: graph.Reset}
 				if row.failureEvent {
-					event = graph.Event{Kind: graph.AttemptFailed, Failure: row.failure, MaxAttempts: 1}
+					event = graph.Event{Kind: graph.AttemptFailed, Failure: row.failure}
 				}
 				tr, nextErr := graph.Next(task, event)
 				if nextErr != nil {

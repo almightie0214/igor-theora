@@ -53,7 +53,7 @@ func caseRebuildWaitDefersJobs(t *testing.T) {
 				f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 				f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 				inboxFailRun(f, "t1", "review", graph.ReviewRejected)
-				f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected, MaxAttempts: 1})
+				f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected})
 				s := &testSwitch{pending: true}
 				f.e.deps.Switch = s
 				f.tick()
@@ -176,7 +176,7 @@ func caseRebuildWaitMaestro(t *testing.T) {
 	f.transition("t2", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("t2", graph.Event{Kind: graph.AttemptStarted})
 	inboxFailRun(f, "t2", "review", graph.ReviewRejected)
-	f.transition("t2", graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected, MaxAttempts: 1})
+	f.transition("t2", graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected})
 	entered, finish := make(chan struct{}), make(chan struct{})
 	f.provider.set("t2/maestro", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		close(entered)

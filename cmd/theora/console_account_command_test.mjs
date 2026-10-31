@@ -3,7 +3,7 @@ import {$,sent,clearSent,save,openAccounts,installSettings} from './console_acco
 import {document,run,flush,dispatch,move} from './console_dom_fixture.mjs';
 
 await openAccounts();await installSettings();
-run(`settingsServer.tools={run_idle_timeout:'30m'};settingsServer.limits.human_wait='20m';settingsServer.limits.max_attempts=6;
+run(`settingsServer.tools={run_idle_timeout:'30m'};settingsServer.limits.human_wait='20m';settingsServer.limits.no_progress_window=6;
  let limitsNetworkFailure=false;
  const commandFetch=fetch;
  fetch=async(path,options={})=>{
@@ -46,7 +46,7 @@ const waitRevision=run('state.settings.revision');human().value='45m';human().fo
 assert.equal($('limits-section').querySelector('[data-save="limits"]').getAttribute('aria-label'),'저장 중');
 assert.equal(sent().length,0,'editing must join the existing delayed save queue');await save();
 assert.deepEqual(sent().at(-1).body,{max_parallel_tasks:2,compaction_percent:50,run_idle_timeout:'4h',human_wait:'45m',max_fix_rounds:2,revision:waitRevision});
-assert.equal(run('state.settings.limits.max_attempts'),6,'autosave erased an unrelated limit');
+assert.equal(run('state.settings.limits.no_progress_window'),6,'autosave erased an unrelated limit');
 assert.equal(run('state.saveDrafts.has("limits")'),false);
 await run('refresh(true)');await flush();assert.equal(human().value,'45m');assert.equal(document.activeElement,human());
 clearSent();human().value='1h';dispatch('input',{target:human()});
@@ -57,7 +57,7 @@ run('settingsHold=false;settingsRelease()');await humanPending;await flush();
 assert.equal(human().value,'90m');assert.equal(run('state.settings.limits.human_wait'),'90m');
 await run('refresh(true)');await flush();
 assert.equal(human().value,'90m','reading erased the newer human wait draft');assert.equal(document.activeElement,human());
-assert.equal(run('state.settings.limits.max_attempts'),6,'applying a draft erased an unrelated limit');
+assert.equal(run('state.settings.limits.no_progress_window'),6,'applying a draft erased an unrelated limit');
 assert.equal(run('state.saveDrafts.get("limits").human_wait'),'90m');await save();
 assert.equal(sent().at(-1).body.human_wait,'90m');
 run('settingsStatus=400');human().value='invalid';dispatch('input',{target:human()});await save();

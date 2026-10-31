@@ -121,11 +121,11 @@ func TestInstallHome(t *testing.T) {
 	t.Run("project-free authentication", installHomeLogin)
 	t.Run("home settings reload", func(t *testing.T) {
 		testHome(t)
-		project, _ := sharedSettingsProject(t, `{"limits":{"max_attempts":7}}`)
+		project, _ := sharedSettingsProject(t, `{"limits":{"max_fix_rounds":7}}`)
 		reader := sharedSettingsReader(t, project)
-		writeTestFile(t, settingsPath(), `{"limits":{"max_attempts":9}}`)
+		writeTestFile(t, settingsPath(), `{"limits":{"max_fix_rounds":9}}`)
 		value, version, err := reader.reload(contractContext(t))
-		if err != nil || version == 0 || value.Limits.MaxAttempts != 9 {
+		if err != nil || version == 0 || value.Limits.MaxFixRounds != 9 {
 			t.Fatal(value, err)
 		}
 	})
@@ -427,7 +427,7 @@ func caseConsoleSharedSettingsWrite(t *testing.T) {
 	testHome(t)
 	dir, _, c, h := writeConsole(t)
 	shared := settingsDir()
-	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"limits":{"max_attempts":7},"cache":{"chat_minutes":10}}`)
+	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"limits":{"no_progress_window":7},"cache":{"chat_minutes":10}}`)
 	writeTestFile(t, projectConfigPath(dir), sharedOwnSettings(t, shared))
 	ownBefore := readFileString(t, projectConfigPath(dir))
 	c.wakeEngine = func(project, address string) {
@@ -451,7 +451,7 @@ func caseConsoleSharedSettingsWrite(t *testing.T) {
 		}
 	}
 	cfg, err := config.Load(projectConfigPath(dir))
-	if err != nil || cfg.Limits.MaxParallelTasks != 4 || cfg.Cache.ChatMinutes != 12 || cfg.Limits.MaxAttempts != 7 {
+	if err != nil || cfg.Limits.MaxParallelTasks != 4 || cfg.Cache.ChatMinutes != 12 || cfg.Limits.NoProgressWindow != 7 {
 		t.Fatal("shared file did not take the saves", cfg, err)
 	}
 	if readFileString(t, projectConfigPath(dir)) != ownBefore {
@@ -473,7 +473,7 @@ func caseProjectAddSharedSettings(t *testing.T) {
 	testHome(t)
 	projectHome(t)
 	shared := settingsDir()
-	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"limits":{"max_attempts":7}}`)
+	writeTestFile(t, filepath.Join(shared, "theora.json"), `{"limits":{"no_progress_window":7}}`)
 	owner := t.TempDir()
 	writeTestFile(t, projectConfigPath(owner), sharedOwnSettings(t, shared))
 
@@ -509,7 +509,7 @@ func checkSharedAddSettings(t *testing.T, dir, shared, out string) {
 	if err != nil || cfg.Project.Branch != "main" {
 		t.Fatal(cfg, err)
 	}
-	if len(cfg.Unknown) != 0 || cfg.Limits.MaxAttempts != 7 {
+	if len(cfg.Unknown) != 0 || cfg.Limits.NoProgressWindow != 7 {
 		t.Fatal("shared settings were not read", cfg)
 	}
 }

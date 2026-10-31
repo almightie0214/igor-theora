@@ -40,7 +40,7 @@ func blockedFixture(t *testing.T, budget bool) (*fixture, int64) {
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	run := inboxFailRun(f, "t1", "review", graph.ReviewRejected)
-	f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected, MaxAttempts: 1})
+	f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected})
 	return f, run
 }
 

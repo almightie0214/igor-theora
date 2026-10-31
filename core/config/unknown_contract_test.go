@@ -49,20 +49,25 @@ func checkConfigUnknownKeys(t *testing.T) {
 			c.Assistant = &Assistant{Mode: "sandbox", DetectThreshold: 0.8}
 			c.Judge = &Judge{Provider: "typesafe", Model: "custom-judge", MonthlyUSDCap: DefaultJudgeMonthlyUSDCap}
 		}},
-		{"unknown null payload", `{"ignored":{"known":null},"limits":{"max_attempts":7,"typo":null}}`, []string{"ignored", "limits.typo"}, func(c *Config) {
-			c.Limits.MaxAttempts = 7
+		{"unknown null payload", `{"ignored":{"known":null},"limits":{"no_progress_window":7,"typo":null}}`, []string{"ignored", "limits.typo"}, func(c *Config) {
+			c.Limits.NoProgressWindow = 7
 		}},
-		{"duplicate objects", `{"limits":{"max_fix_rounds":5,"typo":1},"limits":{"max_attempts":7}}`, []string{"limits.typo"}, func(c *Config) {
+		{"duplicate objects", `{"limits":{"max_fix_rounds":5,"typo":1},"limits":{"no_progress_window":7}}`, []string{"limits.typo"}, func(c *Config) {
 			c.Limits.MaxFixRounds = 5
-			c.Limits.MaxAttempts = 7
+			c.Limits.NoProgressWindow = 7
 		}},
-		{"case folded order", `{"limits":{"max_attempts":7,"MAX_ATTEMPTS":9,"typo":1}}`, []string{"limits.typo"}, func(c *Config) {
-			c.Limits.MaxAttempts = 9
+		{"case folded order", `{"limits":{"no_progress_window":7,"NO_PROGRESS_WINDOW":9,"typo":1}}`, []string{"limits.typo"}, func(c *Config) {
+			c.Limits.NoProgressWindow = 9
 		}},
 		{"removed keys", `{"gate":null,"project":{"release_branch":"old"},"limits":{"land_gate":false,"dirty_poll_interval":"0s","dirty_wait_limit":null,"max_input_chars":1,"tick_interval":"0s"},"roles":{"babysitter":null,"designer":[]}}`, []string{"gate", "limits.dirty_poll_interval", "limits.dirty_wait_limit", "limits.land_gate", "limits.max_input_chars", "limits.tick_interval", "project.release_branch", "roles.babysitter", "roles.designer"}, func(c *Config) {}},
-		{"removed run limits", `{"limits":{"max_total_tokens":0,"max_run_duration":null,"max_attempts":7,"no_progress_window":5}}`, []string{"limits.max_run_duration", "limits.max_total_tokens"}, func(c *Config) {
-			c.Limits.MaxAttempts = 7
+		{"removed run limits", `{"limits":{"max_total_tokens":0,"max_run_duration":null,"no_progress_window":5}}`, []string{"limits.max_run_duration", "limits.max_total_tokens"}, func(c *Config) {
 			c.Limits.NoProgressWindow = 5
+		}},
+		{"removed attempt limit", `{"limits":{"max_attempts":7,"max_fix_rounds":5,"no_progress_window":6}}`, []string{"limits.max_attempts"}, func(c *Config) {
+			c.Limits.MaxFixRounds, c.Limits.NoProgressWindow = 5, 6
+		}},
+		{"removed attempt limit null", `{"limits":{"max_attempts":null,"max_fix_rounds":5,"no_progress_window":6}}`, []string{"limits.max_attempts"}, func(c *Config) {
+			c.Limits.MaxFixRounds, c.Limits.NoProgressWindow = 5, 6
 		}},
 		{"removed tool keys", `{"tools":{"run_allow":[["go"]],"run_timeout":"-1s","run_idle_timeout":"45m"}}`, []string{"tools.run_allow", "tools.run_timeout"}, func(c *Config) {
 			c.Tools.RunIdleTimeout = Duration(45 * time.Minute)
@@ -96,7 +101,7 @@ func checkSaveLimitsDropsUnknownKeys(t *testing.T) {
  "roles":{"implementer":[{"provider":"codex","model":"custom","effort":"high","removed":1}]},
  "models":{"capabilities":{"codex:custom":{"context_tokens":123456789,"removed":null}}},
  "judge":{"provider":"typesafe","model":"j","monthly_usd_cap":1.2300e+2,"removed":null},
- "limits":{"max_parallel_tasks":2,"max_attempts":7,"removed":true},
+ "limits":{"max_parallel_tasks":2,"no_progress_window":7,"removed":true},
  "tools":{"run_allow":[["go"]],"run_timeout":"15m","run_idle_timeout":"45m"},
  "removed":null
 }`
@@ -109,7 +114,7 @@ func checkSaveLimitsDropsUnknownKeys(t *testing.T) {
 		t.Fatalf("saved = %s, %v", data, err)
 	}
 	cfg, err := Parse(path, assistantData(t, path))
-	if err != nil || len(cfg.Unknown) != 0 || cfg.Limits.MaxParallelTasks != 4 || cfg.Limits.MaxAttempts != 7 || cfg.Roles.Implementer.Model != "custom" || cfg.Models.Capabilities["codex:custom"].ContextTokens != 123456789 {
+	if err != nil || len(cfg.Unknown) != 0 || cfg.Limits.MaxParallelTasks != 4 || cfg.Limits.NoProgressWindow != 7 || cfg.Roles.Implementer.Model != "custom" || cfg.Models.Capabilities["codex:custom"].ContextTokens != 123456789 {
 		t.Fatal(cfg, err)
 	}
 }

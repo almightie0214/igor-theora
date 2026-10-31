@@ -29,7 +29,7 @@ func telegramGateBlocked(t *testing.T, s *store.Store) (graph.TaskRef, int64) {
 	if err := s.FinishRun(context.Background(), id, "failed", graph.GateFailed, `{}`, store.Usage{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed})
 	return ref, id
 }
 

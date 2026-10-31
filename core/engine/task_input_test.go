@@ -201,6 +201,7 @@ func continueTaskInput(t *testing.T, f *fixture, a *attemptState) {
 
 func checkTaskInputStages(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
+	continueAttemptChoices(t, f)
 	taskInputSQL(t, f, "UPDATE run_control SET task_inputs_active=1")
 	_, a := seedTaskImplementRun(t, f, "t1")
 	for _, stage := range []string{"gate", "review", "merge"} {
@@ -219,10 +220,11 @@ func checkTaskInputStages(t *testing.T) {
 		t.Fatal("tell changed paused state")
 	}
 	f.transition("t1", graph.Event{Kind: graph.ExecutionStarted, AllDependenciesDone: true})
-	if err := f.db.FinishRun(f.ctx, a.runID, "failed", "review_rejected", "{}", store.Usage{}, f.clock.Now()); err != nil {
+	if err := f.db.FinishRun(f.ctx, a.runID, "failed", "review_rejected", `{"attempt_end":{"max_fix_rounds":1,"ordinary_rounds":1,"consuming":true}}`, store.Usage{}, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
-	f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected, MaxAttempts: 3})
+	a.choiceSource = a.runID
+	designOK(t, f.e.returnAttempt(f.ctx, a).err)
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	a.task = f.task("t1")
 	var err error

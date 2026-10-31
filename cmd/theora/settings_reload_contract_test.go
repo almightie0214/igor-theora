@@ -57,16 +57,16 @@ func caseSettingsReloadFileVersions(t *testing.T) {
 	t.Run("account files without settings edits", settingsAccountFiles)
 	testHome(t)
 	r, log := settingsFile(t)
-	putSettings(t, r, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","old_window":null}},"limits":{"max_attempts":7}}`)
+	putSettings(t, r, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","old_window":null}},"limits":{"max_attempts":7,"max_fix_rounds":5}}`)
 	ctx := context.Background()
 	first, version, err := r.reload(ctx)
-	if err != nil || version == 0 || first.Roles.Implementer.ContextTokens != 1050000 || first.Limits.MaxAttempts != 7 {
+	if err != nil || version == 0 || first.Roles.Implementer.ContextTokens != 1050000 || first.Limits.MaxFixRounds != 5 {
 		t.Fatal(first, err)
 	}
 	if s, same, err := r.reload(ctx); same != version || !reflect.DeepEqual(s, first) || err != nil {
 		t.Fatal(s, err)
 	}
-	if strings.Count(log.String(), `"msg":"config unknown key"`) != 1 || !strings.Contains(log.String(), `"level":"WARN","msg":"config unknown key","path":"roles.implementer.old_window"`) {
+	if strings.Count(log.String(), `"msg":"config unknown key"`) != 2 || !strings.Contains(log.String(), `"level":"WARN","msg":"config unknown key","path":"roles.implementer.old_window"`) || !strings.Contains(log.String(), `"level":"WARN","msg":"config unknown key","path":"limits.max_attempts"`) {
 		t.Fatal(log.String())
 	}
 	putSettings(t, r, `{"roles":{"implementer":{"provider":"claude","model":"claude-opus-5-5","effort":"high"}}}`)
@@ -138,7 +138,7 @@ func putSettings(t *testing.T, r *settingsReader, data string) {
 // A shared-file-only change counts, and the merged limits are what the next run receives (§11.6).
 func caseSettingsReloadSharedFile(t *testing.T) {
 	testHome(t)
-	project, shared := sharedSettingsProject(t, `{"limits":{"max_attempts":7}}`)
+	project, shared := sharedSettingsProject(t, `{"limits":{"max_fix_rounds":7}}`)
 	r := sharedSettingsReader(t, project)
 	ctx := context.Background()
 	var last engine.Settings
@@ -149,16 +149,16 @@ func caseSettingsReloadSharedFile(t *testing.T) {
 		// 0 rejects the version; -1 means the pair did not change.
 		want int
 	}{
-		{"own and shared", `{"limits":{"max_attempts":7}}`, 7},
+		{"own and shared", `{"limits":{"max_fix_rounds":7}}`, 7},
 		// Only the shared file changes.
-		{"shared only", `{"limits":{"max_attempts":9}}`, 9},
-		{"unchanged", `{"limits":{"max_attempts":9}}`, -1},
+		{"shared only", `{"limits":{"max_fix_rounds":9}}`, 9},
+		{"unchanged", `{"limits":{"max_fix_rounds":9}}`, -1},
 		{"broken shared file", `{broken`, 0},
 		{"rejected again", `{broken`, -1},
 		// A named empty or null shared file is a refused version, not an absent one.
 		{"empty shared file", "", 0},
 		{"null shared file", "null", 0},
-		{"shared change after a rejection", `{"limits":{"max_attempts":3}}`, 3},
+		{"shared change after a rejection", `{"limits":{"max_fix_rounds":3}}`, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeTestFile(t, filepath.Join(shared, "theora.json"), tc.sharedFile)
@@ -175,7 +175,7 @@ func caseSettingsReloadSharedFile(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || version == 0 || done.Limits.MaxAttempts != tc.want {
+			if err != nil || version == 0 || done.Limits.MaxFixRounds != tc.want {
 				t.Fatal(done, err)
 			}
 			last, lastVersion = done, version

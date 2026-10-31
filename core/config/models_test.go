@@ -23,7 +23,7 @@ func TestShownModelCapabilities(t *testing.T) {
 			t.Fatalf("shown=%v err=%v", cfg.Models.Shown, err)
 		}
 	})
-	path, _, revision := rolesFile(t, `{"models":{"shown":["codex:old"]},"limits":{ "max_attempts":7 }}`)
+	path, _, revision := rolesFile(t, `{"models":{"shown":["codex:old"]},"limits":{ "no_progress_window":7 }}`)
 	caps := ModelCapability{ContextTokens: 1234, ReasoningEfforts: []string{"high", "max"}, ServiceTiers: []ModelServiceTier{{ID: "priority", Name: "Fast", Description: "extra"}}}
 	models := Models{Shown: []string{"codex:new", "claude:empty", "xai:unknown", "xai:context", "coral:deepseek"}, Capabilities: map[string]ModelCapability{"codex:new": caps, "claude:empty": {ReasoningEfforts: []string{}, ServiceTiers: []ModelServiceTier{}}, "xai:context": {ContextTokens: 5678}, "codex:hidden": caps}}
 	next, err := SaveShownModels(path, models, revision)
@@ -36,7 +36,7 @@ func TestShownModelCapabilities(t *testing.T) {
 		t.Fatal(cfg.Models, err)
 	}
 	before, _ := os.ReadFile(path)
-	if !bytes.Contains(before, []byte(`{ "max_attempts":7 }`)) {
+	if !bytes.Contains(before, []byte(`{ "no_progress_window":7 }`)) {
 		t.Fatal(string(before))
 	}
 	if _, err := SaveShownModels(path, models, revision); !errors.Is(err, ErrConfigChanged) {

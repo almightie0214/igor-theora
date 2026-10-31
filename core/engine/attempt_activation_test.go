@@ -151,7 +151,7 @@ func checkActivationOnce(t *testing.T) {
 func checkActivationCold(t *testing.T, status graph.Status) {
 	f, a, source := attemptAdviceFixture(t, "capture", graph.EmptyCandidate, `{}`)
 	if status == graph.Blocked {
-		f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.EmptyCandidate, MaxAttempts: 1})
+		f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.EmptyCandidate})
 	}
 	designOK(t, f.e.Reset(f.ctx))
 	if status == graph.Running {

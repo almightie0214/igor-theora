@@ -293,7 +293,7 @@ func newConflictFixture(t *testing.T) (*fixture, *mergedCheck) {
 	f.setGate([]string{"go", "test", "./..."})
 	g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{}}
 	f.e.deps.Gate = g
-	f.e.deps.Limits.MaxAttempts = 1
+
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			f.commitNamed(map[string]string{"base.txt": "upstream\n"}, "Concurrent upstream change")

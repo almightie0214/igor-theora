@@ -313,7 +313,7 @@ func caseConsoleCacheSettings(t *testing.T) {
 	testHome(t)
 	dir, s, c, h := cacheConsole(t)
 	path := settingsFileIn("theora.json")
-	original := `{"roles": {"implementer": {"provider":"codex","model":"custom","effort":"high"}}, "limits": {"max_attempts": 7}, "tools": {"run_idle_timeout": "45m"}}`
+	original := `{"roles": {"implementer": {"provider":"codex","model":"custom","effort":"high"}}, "limits": {"no_progress_window": 7}, "tools": {"run_idle_timeout": "45m"}}`
 	writeTestFile(t, path, original)
 	wakes := 0
 	c.wakeEngine = func(project, address string) {

@@ -78,7 +78,7 @@ func uicheckSeed(ctx context.Context, s *store.Store, project string) (uicheckFi
 		{graph.TaskRef{GoalID: uicheckGoal, ID: "merged-row"}, graph.Event{Kind: graph.AttemptStarted}, -2 * time.Hour},
 		{graph.TaskRef{GoalID: uicheckGoal, ID: "merged-row"}, graph.Event{Kind: graph.AttemptMerged, Commit: strings.Repeat("c", 40)}, -90 * time.Minute},
 		{graph.TaskRef{GoalID: uicheckGoal, ID: "failed-row"}, graph.Event{Kind: graph.AttemptStarted}, -80 * time.Minute},
-		{graph.TaskRef{GoalID: uicheckGoal, ID: "failed-row"}, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1}, -70 * time.Minute},
+		{graph.TaskRef{GoalID: uicheckGoal, ID: "failed-row"}, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed}, -70 * time.Minute},
 	} {
 		if err := uicheckTransition(ctx, s, step.ref, step.event, now.Add(step.at)); err != nil {
 			return uicheckFixture{}, err

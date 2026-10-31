@@ -275,7 +275,10 @@ func checkDecisionSourceScope(t *testing.T) {
 	if err := s.FinishRun(context.Background(), parent, "failed", graph.GateFailed, "", Usage{}, designAt()); err != nil {
 		t.Fatal(err)
 	}
-	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 3})
+	// This contract reads prior attempts independently of failure-choice execution.
+	if _, err := s.db.Exec(`UPDATE tasks SET status='ready',attempt=attempt+1 WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID); err != nil {
+		t.Fatal(err)
+	}
 	nextTask := moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	if nextTask.Attempt <= 1 {
 		t.Fatal("이전 attempt fixture가 새 attempt를 만들지 않음", nextTask)

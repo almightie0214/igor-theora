@@ -54,7 +54,7 @@ func caseCompareAttemptPinsBaseAndModel(t *testing.T) {
 		t.Parallel()
 		f := newCompareFixture(t, "t1")
 		f.e.deps.Git = compareRefDenied{Git: f.git}
-		f.e.deps.Limits.MaxAttempts = 1
+
 		prepareAttemptChoices(t, f)
 		f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 		if task := f.task("t1"); task.BlockedReason != string(graph.InternalError) || task.MergedCommit != "" {
@@ -420,7 +420,7 @@ func caseCompareMetadataRejected(t *testing.T) {
 			t.Parallel()
 			f := newCompareFixture(t, "t1")
 			scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id=? AND id='t1'", text, f.goalID)
-			f.e.deps.Limits.MaxAttempts = 1
+
 			prepareAttemptChoices(t, f)
 			f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 			runs := taskAttemptRuns(f.runs("t1"))

@@ -199,7 +199,7 @@ func checkStoredQuestionRetiredAnswer(t *testing.T, s *Store, ref graph.TaskRef,
 	if got, err := s.AnswerWaitInput(ctx, ref); err != nil || got <= delivered {
 		t.Fatal(got, err)
 	}
-	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected, MaxAttempts: 1})
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected})
 	if err := s.Retry(ctx, ref, "human"); err != nil {
 		t.Fatal(err)
 	}

@@ -9,43 +9,29 @@ import (
 )
 
 func caseContextOverflow(t *testing.T) {
-	for _, mode := range []string{"next number", "max attempts", "activated choice"} {
-		t.Run(mode, func(t *testing.T) {
-			f := flowFixture(t)
-			f.e.deps.Limits.MaxAttempts = 1
-			if mode == "next number" {
-				f.e.deps.Limits.MaxAttempts = 3
-			}
-			if mode == "activated choice" {
-				designOK(t, f.e.Reset(f.ctx))
-			}
-			f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
-				if n == 0 {
-					return response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "partial"})), nil
-				}
-				return codex.Response{}, codex.ErrContextOverflow
-			})
-			f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-				requireText(t, requestText(req), "Kind: failure", "context_overflow")
-				return response(attemptAdviceReply(flowRequestID(req), "continue")), nil
-			})
-			f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-			f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-			out := f.e.attempt(f.ctx, f.task("t1"), nil)
-			if out.err != nil {
-				t.Fatal(out.err)
-			}
-			runs := runsAt(f.runs("t1"), "implement")
-			if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Failure != graph.ContextOverflow {
-				t.Fatal("context source lost", runs)
-			}
-			if mode == "activated choice" {
-				checkContextChoice(t, f, runs[0].ID, out)
-			} else {
-				checkContextCount(t, f, mode, out)
-			}
-		})
+	f := flowFixture(t)
+	designOK(t, f.e.Reset(f.ctx))
+	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "partial"})), nil
+		}
+		return codex.Response{}, codex.ErrContextOverflow
+	})
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requireText(t, requestText(req), "Kind: failure", "context_overflow")
+		return response(attemptAdviceReply(flowRequestID(req), "continue")), nil
+	})
+	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	out := f.e.attempt(f.ctx, f.task("t1"), nil)
+	if out.err != nil {
+		t.Fatal(out.err)
 	}
+	runs := runsAt(f.runs("t1"), "implement")
+	if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Failure != graph.ContextOverflow {
+		t.Fatal("context source lost", runs)
+	}
+	checkContextChoice(t, f, runs[0].ID, out)
 }
 
 func checkContextChoice(t *testing.T, f *fixture, source int64, out outcome) {
@@ -60,23 +46,5 @@ func checkContextChoice(t *testing.T, f *fixture, source int64, out outcome) {
 	}
 	if pending, err := f.db.PendingAttemptChoice(f.ctx, ref(f.task("t1"))); err != nil || pending != 0 || f.provider.count("t1/reviewer") != 1 {
 		t.Fatal("reopen repeated context choice", pending, err)
-	}
-}
-
-func checkContextCount(t *testing.T, f *fixture, mode string, out outcome) {
-	if out.event.Failure != graph.ContextOverflow || out.event.MaxAttempts != f.e.deps.Limits.MaxAttempts {
-		t.Fatal("ordinary failure event lost", out)
-	}
-	designOK(t, f.e.applyCompleted(f.ctx, f.task("t1"), out))
-	wantStatus, wantAttempt := graph.ReadyStatus, 2
-	if mode == "max attempts" {
-		wantStatus, wantAttempt = graph.Blocked, 1
-	}
-	if task := f.task("t1"); task.Status != wantStatus || task.Attempt != wantAttempt || f.provider.count("t1/reviewer") != 0 {
-		t.Fatal("current count policy changed", task)
-	}
-	active, err := f.db.AttemptChoicesActive(f.ctx)
-	if err != nil || active {
-		t.Fatalf("production bit changed: %t %v", active, err)
 	}
 }

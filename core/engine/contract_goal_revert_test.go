@@ -167,6 +167,7 @@ func checkRevertSource(t *testing.T, f *fixture, to string) {
 func checkRevertAdoption(t *testing.T, point string) {
 	t.Parallel()
 	f, _, to := revertFixture(t)
+	continueAttemptChoices(t, f)
 	f.moveMain(to)
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
@@ -176,8 +177,10 @@ func checkRevertAdoption(t *testing.T, point string) {
 	}
 	r := f.treeHead(a.worktree)
 	if point == "next_attempt" {
-		f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 3})
-		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+		designOK(t, f.e.openStage(f.ctx, a, "gate"))
+		designOK(t, f.db.FinishRun(f.ctx, a.runID, "failed", graph.GateFailed, `{"attempt_end":{"max_fix_rounds":1,"ordinary_rounds":1,"consuming":true}}`, store.Usage{}, f.clock.Now()))
+		a.choiceSource = a.runID
+		designOK(t, f.e.returnAttempt(f.ctx, a).err)
 	} else {
 		f.e = New(f.deps)
 		if err := f.e.Reset(f.ctx); err != nil {

@@ -43,7 +43,7 @@ func checkStoreWritesRecordBy(t *testing.T) {
 			}
 			latest := actionRun(t, s, ref, "gate", graph.GateFailed)
 			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed})
 			if err := s.Retry(ctx, ref, by); err != nil {
 				t.Fatal(err)
 			}
@@ -177,33 +177,22 @@ func checkHistoricalBlockedRestart(t *testing.T) {
 }
 
 func checkContextFailurePolicy(t *testing.T) {
-	for _, limit := range []int{1, 3} {
-		t.Run(fmt.Sprint(limit), func(t *testing.T) {
-			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "policy.sqlite3"), false)
-			ctx := context.Background()
-			newAttemptSource(t, s, ref, Run{Stage: "implement"}, "failed", graph.ContextOverflow, "{}")
-			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.ContextOverflow, MaxAttempts: limit})
-			task, err := s.Task(ctx, ref)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if limit == 1 {
-				if task.Status != graph.Blocked || task.Attempt != 1 || task.BlockedReason != "context_overflow" {
-					t.Fatal(task)
-				}
-				if err := s.Retry(ctx, ref, "human"); err != nil {
-					t.Fatal(err)
-				}
-				task, err = s.Task(ctx, ref)
-				if err != nil || task.Status != graph.ReadyStatus || task.Attempt != 0 {
-					t.Fatal(task, err)
-				}
-			} else if task.Status != graph.ReadyStatus || task.Attempt != 2 || task.BlockedReason != "" {
-				t.Fatal(task)
-			}
-			inputCount(t, s.db, `SELECT attempt_choices_active FROM run_control WHERE id=1`, 0)
-		})
+	s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "policy.sqlite3"), false)
+	ctx := context.Background()
+	newAttemptSource(t, s, ref, Run{Stage: "implement"}, "failed", graph.ContextOverflow, "{}")
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.ContextOverflow})
+	task, err := s.Task(ctx, ref)
+	if err != nil || task.Status != graph.Blocked || task.Attempt != 1 || task.BlockedReason != "context_overflow" {
+		t.Fatal(task, err)
 	}
+	if err := s.Retry(ctx, ref, "human"); err != nil {
+		t.Fatal(err)
+	}
+	task, err = s.Task(ctx, ref)
+	if err != nil || task.Status != graph.ReadyStatus || task.Attempt != 0 {
+		t.Fatal(task, err)
+	}
+	inputCount(t, s.db, `SELECT attempt_choices_active FROM run_control WHERE id=1`, 0)
 }
 
 func checkContextFailureChoice(t *testing.T) {

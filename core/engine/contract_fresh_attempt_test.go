@@ -20,7 +20,7 @@ func TestFreshAttempt(t *testing.T) {
 func checkFreshAttempt(t *testing.T, verdict string) {
 	f := flowFixture(t)
 	f.deps.Roles.Implementer = turnTestRole([]string{"a", "b"})
-	f.deps.Limits.MaxAttempts = 1
+
 	f.e = New(f.deps)
 	seen := make(chan codex.Request, 4)
 	f.provider.set("t1/a", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {

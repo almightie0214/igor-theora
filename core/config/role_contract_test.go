@@ -218,7 +218,7 @@ func checkOptionalRoleSave(t *testing.T, name string) {
 			path := configHome(t)
 			own := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
 			writeSettingsFile(t, own, `{"project":{"branch":"main"}}`)
-			raw := `{"roles":{"reviewer":{"provider":"codex","model":"parent","effort":"max","service_tier":"` + tc.reviewerTier + `"},"maestro":{"provider":"codex","model":"other","effort":"high","service_tier":"` + tc.maestroTier + `"}},"limits":{"max_attempts":7}}`
+			raw := `{"roles":{"reviewer":{"provider":"codex","model":"parent","effort":"max","service_tier":"` + tc.reviewerTier + `"},"maestro":{"provider":"codex","model":"other","effort":"high","service_tier":"` + tc.maestroTier + `"}},"limits":{"no_progress_window":7}}`
 			writeSettingsFile(t, path, raw)
 			want := Role{Provider: "codex", Model: "chosen", Effort: "low", ServiceTier: tc.tier}
 			if tc.array {
@@ -239,7 +239,7 @@ func checkOptionalRoleSave(t *testing.T, name string) {
 			}
 			prior := rawFields(t, rawFields(t, []byte(raw))["roles"])
 			saved := rawFields(t, rawFields(t, data)["roles"])
-			if string(prior["reviewer"]) != string(saved["reviewer"]) || string(prior["maestro"]) != string(saved["maestro"]) || cfg.Limits.MaxAttempts != 7 {
+			if string(prior["reviewer"]) != string(saved["reviewer"]) || string(prior["maestro"]) != string(saved["maestro"]) || cfg.Limits.NoProgressWindow != 7 {
 				t.Fatal("other settings changed", string(data))
 			}
 			checkOptionalRoleEdits(t, path, own, name, role)

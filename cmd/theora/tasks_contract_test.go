@@ -66,7 +66,7 @@ func caseGoalCloseMarksRemainingTasks(t *testing.T) {
 	transitionTask(t, s, ref("done"), graph.Event{Kind: graph.AttemptStarted})
 	transitionTask(t, s, ref("done"), graph.Event{Kind: graph.AttemptMerged, Commit: "merged"})
 	transitionTask(t, s, ref("blocked"), graph.Event{Kind: graph.AttemptStarted})
-	transitionTask(t, s, ref("blocked"), graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+	transitionTask(t, s, ref("blocked"), graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed})
 	transitionTask(t, s, ref("ready"), graph.Event{Kind: graph.AttemptStarted})
 	t.Run("running refuses atomically", func(t *testing.T) {
 		before, err := s.Tasks(ctx, "g")
@@ -171,7 +171,7 @@ func caseTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
 			if err := s.FinishRun(context.Background(), id, "failed", tc.failure, `{}`, store.Usage{}, time.Now()); err != nil {
 				t.Fatal(err)
 			}
-			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: tc.failure, MaxAttempts: 1})
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: tc.failure})
 			transitionTask(t, s, ref, graph.Event{Kind: graph.Close, Reason: "replaced"})
 			path := filepath.Join(dir, ".theora", "data", "task.lock")
 			writeTestFile(t, path, "unused\n")
@@ -239,7 +239,7 @@ func caseTaskReopenStates(t *testing.T) {
 			case graph.Paused:
 				transitionTask(t, s, ref, graph.Event{Kind: graph.UserStopped})
 			case graph.Blocked:
-				transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+				transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed})
 			}
 			if tc.closed {
 				transitionTask(t, s, ref, graph.Event{Kind: graph.Close, Reason: "replaced"})

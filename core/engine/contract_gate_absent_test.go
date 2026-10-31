@@ -79,7 +79,7 @@ func caseGateEmptyCommandsStillRejected(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.base = f.commit(map[string]string{"theora.gate.json": `{"commands":[]}`})
 	f.moveMain(f.base)
-	f.deps.Limits.MaxAttempts, f.deps.Limits.MaxFixRounds = 1, 1
+	f.deps.Limits.MaxFixRounds = 1
 	f.e = New(f.deps)
 	prepareAttemptChoices(t, f)
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked })

@@ -62,7 +62,7 @@ func checkLimitHandover(t *testing.T, f *fixture) {
 func checkMergeLimitHandover(t *testing.T, f *fixture) {
 	f.transition("merge", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("merge", graph.Event{Kind: graph.AttemptStarted})
-	f.transition("merge", graph.Event{Kind: graph.AttemptFailed, Failure: graph.MergedGateFailed, MaxAttempts: 1})
+	f.transition("merge", graph.Event{Kind: graph.AttemptFailed, Failure: graph.MergedGateFailed})
 	mergeID := inboxFailRun(f, "merge", "merge", graph.MergedGateFailed)
 	gateID := inboxFailRun(f, "merge", "gate", graph.MergedGateFailed)
 	wantHanded(t, f, "merge", false)
@@ -80,7 +80,7 @@ func checkMergeLimitHandover(t *testing.T, f *fixture) {
 func inboxBlockFailure(f *fixture, id string) {
 	f.transition(id, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition(id, graph.Event{Kind: graph.AttemptStarted})
-	f.transition(id, graph.Event{Kind: graph.AttemptFailed, Failure: graph.InternalError, MaxAttempts: 1})
+	f.transition(id, graph.Event{Kind: graph.AttemptFailed, Failure: graph.InternalError})
 }
 
 func inboxFailRun(f *fixture, id, stage string, failure graph.Failure) int64 {

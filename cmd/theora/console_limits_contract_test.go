@@ -15,7 +15,7 @@ func caseSaveLimitsKeepsOtherKeys(t *testing.T) {
 	testHome(t)
 	dir, _, c, h := cacheConsole(t)
 	path := settingsFileIn("theora.json")
-	original := `{"roles": {"implementer": {"provider":"codex","model":"custom","effort":"high"}}, "limits": {"max_attempts": 7}, "tools": {"run_idle_timeout": "45m"}}`
+	original := `{"roles": {"implementer": {"provider":"codex","model":"custom","effort":"high"}}, "limits": {"no_progress_window": 7}, "tools": {"run_idle_timeout": "45m"}}`
 	if settings, err := consoleSettings(dir); err != nil || settings["tools"].(config.Tools).RunIdleTimeout != config.Duration(30*time.Minute) || settings["limits"].(consoleRow)["human_wait"] != config.Duration(20*time.Minute) {
 		t.Fatal("default durations", settings, err)
 	}
@@ -54,7 +54,7 @@ func checkLimitsSaved(t *testing.T, dir, path, original string, wakes int) {
 		t.Fatal("raw roles changed")
 	}
 	cfg, err := config.Load(path)
-	if err != nil || cfg.Limits.MaxAttempts != 7 || cfg.Limits.CompactionPercent != 80 || cfg.Tools.RunIdleTimeout != config.Duration(2*time.Hour) || cfg.Limits.HumanWait != config.Duration(75*time.Minute) || wakes != 1 {
+	if err != nil || cfg.Limits.NoProgressWindow != 7 || cfg.Limits.CompactionPercent != 80 || cfg.Tools.RunIdleTimeout != config.Duration(2*time.Hour) || cfg.Limits.HumanWait != config.Duration(75*time.Minute) || wakes != 1 {
 		t.Fatal(cfg, wakes, err)
 	}
 	settings, err := consoleSettings(dir)

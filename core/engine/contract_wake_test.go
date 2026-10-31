@@ -11,7 +11,7 @@ import (
 func caseEngineWakesOnStageCompletion(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	f.deps.Limits.MaxAttempts = 1
+
 	entered, release := make(chan struct{}), make(chan struct{})
 	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		close(entered)

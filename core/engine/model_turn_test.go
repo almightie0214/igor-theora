@@ -55,6 +55,8 @@ func TestModelTurn(t *testing.T) {
 			}
 			designOK(t, f.db.RecordModelTurn(f.ctx, ref(a.task), plan, f.clock.Now()))
 			f.transition("t1", event)
+			// The saved plan belongs to an already-admitted historical next attempt.
+			executionSQL(t, f, `UPDATE tasks SET status='ready',attempt=2,blocked_reason=NULL WHERE goal_id='g1' AND id='t1'`)
 			turnOpenAgain(t, f)
 			// Later settings must not replace the persisted implementation plan.
 			f.e.deps.Roles.Implementer = turnTestRole([]string{"unrelated"})
@@ -133,7 +135,7 @@ func turnFailure(t *testing.T, f *fixture, mode, sent, served string) (*attemptS
 		}
 		id := a.runID
 		designOK(t, f.db.FinishRun(f.ctx, id, "failed", graph.InternalError, `{}`, store.Usage{}, f.clock.Now()))
-		return a, id, graph.Event{Kind: graph.AttemptFailed, Failure: graph.InternalError, MaxAttempts: 3}
+		return a, id, graph.Event{Kind: graph.AttemptFailed, Failure: graph.InternalError}
 	}
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(gateArgs("fail"))

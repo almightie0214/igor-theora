@@ -28,7 +28,7 @@ func checkAttemptChoiceQueue(t *testing.T) {
 			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "queue.sqlite3"), false)
 			ctx := context.Background()
 			source := newAttemptSource(t, s, ref, Run{Stage: "capture"}, "failed", graph.EmptyCandidate, `{}`)
-			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.EmptyCandidate, MaxAttempts: 1})
+			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.EmptyCandidate})
 			if _, err := s.db.Exec(`UPDATE run_control SET attempt_choices_active=1 WHERE id=1`); err != nil {
 				t.Fatal(err)
 			}

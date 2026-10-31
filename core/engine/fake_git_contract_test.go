@@ -14,7 +14,7 @@ import (
 
 func checkFailedHeadSyncInherit(t *testing.T, attempt int) {
 	f, a := headSyncStart(t)
-	f.e.deps.Limits.MaxAttempts = 2
+
 	target := moveSyncHead(f, "upstream.txt", "upstream\n")
 	a.syncHead = true
 	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
@@ -112,7 +112,7 @@ func checkHeadSyncPriorAbortInherit(t *testing.T) {
 
 func failureAbortFixture(t *testing.T, phase string) (*fixture, *attemptState) {
 	f, _ := newConflictFixture(t)
-	f.e.deps.Limits.MaxAttempts = 2
+
 	a := seedConflictBoundary(t, f)
 	seedConflictStop(t, f, a, "after_request")
 	if err := f.e.recordTaskGit(f.ctx, a); err != nil {
@@ -182,7 +182,7 @@ func checkFailureAbortUnchanged(t *testing.T, f *fixture, a *attemptState, head,
 
 func captureAbortFixture(t *testing.T, kind string) (*fixture, *attemptState, error) {
 	f, _ := newConflictFixture(t)
-	f.e.deps.Limits.MaxAttempts = 2
+
 	a := seedConflictBoundary(t, f)
 	seedConflictStop(t, f, a, "after_request")
 	if err := f.e.recordTaskGit(f.ctx, a); err != nil {

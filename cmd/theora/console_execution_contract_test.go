@@ -216,7 +216,7 @@ func checkConsoleRestart(t *testing.T, h http.Handler, a, b, id string, s *store
 	}
 	ref := graph.TaskRef{GoalID: "g", ID: "a"}
 	consoleTransition(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	consoleTransition(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+	consoleTransition(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed})
 	for _, tc := range []struct {
 		scope, target string
 		code          int
@@ -454,7 +454,7 @@ func caseConsoleExecutionWriteScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	consoleTransition(t, sb, graph.TaskRef{GoalID: "w", ID: "t"}, graph.Event{Kind: graph.AttemptStarted})
-	consoleTransition(t, sb, graph.TaskRef{GoalID: "w", ID: "t"}, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+	consoleTransition(t, sb, graph.TaskRef{GoalID: "w", ID: "t"}, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed})
 	designOK(t, sb.ActivateTaskInputs(ctx))
 	beforeA, beforeB := projectDBImage(t, a), projectDBImage(t, b)
 	for _, tc := range []struct {

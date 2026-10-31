@@ -216,8 +216,8 @@ func seedMissedTask(f *fixture, task, from, to string) int64 {
 	f.transition(task, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition(task, graph.Event{Kind: graph.AttemptStarted})
 	writeMissedRun(f, task, 1, "review", "succeeded", "", `{"verdict":"pass"}`)
-	f.transition(task, graph.Event{Kind: graph.AttemptFailed, Failure: graph.MergeRaced, MaxAttempts: 3})
-	f.transition(task, graph.Event{Kind: graph.AttemptStarted})
+	// Publication attribution needs stored attempt history, not a live failure decision.
+	scopeSQL(f.t, f, "UPDATE tasks SET attempt=2 WHERE goal_id='g1' AND id=?", task)
 	writeMissedRun(f, task, 2, "prepare", "succeeded", "", `{}`)
 	writeMissedRun(f, task, 2, "review", "failed", graph.ReviewRejected, `{"verdict":"changes_requested"}`)
 	var passed int64
@@ -312,7 +312,7 @@ func caseGoalReviewFindingsFixedInRounds(t *testing.T) {
 			}
 			f.e = New(f.deps)
 			if retry {
-				prepareAttemptChoices(t, f)
+				continueAttemptChoices(t, f)
 			}
 			setGoalFindings(f)
 			f.provider.set("goal-review/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -355,6 +355,9 @@ type goalFixGate struct {
 
 func setGoalFindings(f *fixture) {
 	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if id := flowRequestID(req); id != 0 {
+			return response(attemptAdviceReply(id, "continue")), nil
+		}
 		if strings.Contains(req.Items[0].Text, "# Goal review") {
 			return rejectReview(), nil
 		}

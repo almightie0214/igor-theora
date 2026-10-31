@@ -69,7 +69,7 @@ func checkAttemptReturnBeginWaitStop(t *testing.T) {
 func checkAttemptReturnQueueStop(t *testing.T) {
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"one"}}, {ID: "t2", Touches: []string{"two"}}}, nil)
 	a, source := returnSource(t, f)
-	designOK(t, f.e.transition(f.ctx, a.task, graph.Event{Kind: graph.AttemptFailed, Failure: graph.EmptyCandidate, MaxAttempts: 1}))
+	designOK(t, f.e.transition(f.ctx, a.task, graph.Event{Kind: graph.AttemptFailed, Failure: graph.EmptyCandidate}))
 	returnReader(t, f)
 	scopeSQL(t, f, `UPDATE run_control SET attempt_choices_active=1 WHERE id=1`)
 	before, err := f.db.Events(f.ctx, source)

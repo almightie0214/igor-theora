@@ -31,7 +31,6 @@ type Event struct {
 	Failure             Failure
 	Commit              string
 	Reason              string
-	MaxAttempts         int
 	AllDependenciesDone bool
 	GoalReviewRunning   bool
 }
@@ -247,9 +246,6 @@ func validateEvent(task Task, ev Event) error {
 		if ev.Failure == BudgetExhausted || ev.Failure == LineBudgetExceeded {
 			return &EventError{"unknown_failure"}
 		}
-		if ev.MaxAttempts < 1 {
-			return &EventError{"invalid_max_attempts"}
-		}
 	}
 	return nil
 }
@@ -271,11 +267,7 @@ func ConsumesAttempt(failure Failure, limitReached bool) bool {
 func failedAttempt(tr Transition, ev Event) (Transition, error) {
 	tr.Failure = ev.Failure
 	if ConsumesAttempt(ev.Failure, false) {
-		if tr.Attempt >= ev.MaxAttempts {
-			tr.To, tr.Reason = Blocked, string(ev.Failure)
-		} else {
-			tr.Attempt++
-		}
+		tr.To, tr.Reason = Blocked, string(ev.Failure)
 		return tr, nil
 	}
 	switch ev.Failure {

@@ -420,7 +420,7 @@ func checkGoalSeqAssignedInOrder(t *testing.T) {
 	}
 	ref := graph.TaskRef{GoalID: "g", ID: "c"}
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed})
 	if err := s.Retry(ctx, ref, "human"); err != nil {
 		t.Fatal(err)
 	}

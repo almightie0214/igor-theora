@@ -28,7 +28,7 @@ func checkAnsweredRound(t *testing.T, round int) {
 	f := flowFixture(t)
 	entered := make(chan time.Duration, 10)
 	f.e.deps.Clock = answerClock{f.clock, entered}
-	f.e.deps.Limits.MaxAttempts = 1
+
 	f.e.deps.Limits.MaxFixRounds = 2
 	reviews := 0
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {

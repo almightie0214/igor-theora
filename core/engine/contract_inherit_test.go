@@ -16,8 +16,13 @@ import (
 func caseNextAttemptInheritsTree(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	prepareAttemptChoices(t, f)
-	f.e.deps.Limits.MaxAttempts = 2
+	continueAttemptChoices(t, f)
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return response(attemptAdviceReply(flowRequestID(req), "continue")), nil
+		}
+		return codex.Response{}, codex.ErrProviderUnavailable
+	})
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(gateArgs("fail"))
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -34,7 +39,7 @@ func caseNextAttemptInheritsTree(t *testing.T) {
 		}
 		return writeSubmit("t1.txt", "kept\n"), nil
 	})
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+	f.until(func() bool { return !f.e.canStart() })
 	if f.task("t1").Attempt != 2 {
 		t.Fatalf("next attempt did not run: %+v", f.task("t1"))
 	}
@@ -59,7 +64,7 @@ func caseInheritUnmergedNotice(t *testing.T) {
 					text := req.Items[0].Text
 					if kind == graph.MergeRaced {
 						text = req.Items[len(req.Items)-1].Text
-						requireText(t, text, "# Attempt 2")
+						requireText(t, text, "# Previous attempt", "Failure: merge_raced")
 					} else {
 						requireText(t, text, "Inherited worktree: yes", "base_commit: "+base)
 						text = packetValue(text, "Inherited worktree: ")
@@ -85,7 +90,8 @@ func caseInheritUnmergedNotice(t *testing.T) {
 
 func inheritNoticeFixture(t *testing.T, kind graph.Failure) (*fixture, string) {
 	f := newFixture(t, oneTask(), nil)
-	prepareAttemptChoices(t, f)
+	continueAttemptChoices(t, f)
+	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(gateArgs("fail"))
 	_, a := seedRestartAttempt(t, f)
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
@@ -102,7 +108,8 @@ func inheritNoticeFixture(t *testing.T, kind graph.Failure) (*fixture, string) {
 	}
 	var cause error
 	if kind == graph.GateFailed {
-		cause = f.e.stage(f.ctx, a, "gate", func() error { return f.e.gate(f.ctx, a, a.worktree, a.candidate, false) })
+		a.entry = "gate"
+		cause = f.e.rounds(f.ctx, a)
 		if failure(cause) != graph.GateFailed {
 			t.Fatalf("gate did not fail: %v", cause)
 		}
@@ -116,7 +123,9 @@ func inheritNoticeFixture(t *testing.T, kind graph.Failure) (*fixture, string) {
 	if out.err != nil {
 		t.Fatal(out.err)
 	}
-	f.transition("t1", out.event)
+	if !out.choice {
+		t.Fatal("failure did not continue", out)
+	}
 	return f, a.base
 }
 
@@ -160,7 +169,7 @@ func caseInheritRejectsMismatchedHead(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	prepareAttemptChoices(t, f)
-	f.e.deps.Limits.MaxAttempts = 1
+
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(gateArgs("fail"))
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
@@ -487,8 +496,8 @@ func checkMoveChanged(t *testing.T, kind string) {
 
 func checkConflictFailurePrepare(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	prepareAttemptChoices(t, f)
-	f.e.deps.Limits.MaxAttempts = 2
+	continueAttemptChoices(t, f)
+
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
@@ -542,7 +551,7 @@ func (g stopSourceAbortGit) AbortMerge(context.Context, string) error { return c
 
 func sourceAbortFixture(t *testing.T, attempt int, phase string) (*fixture, *attemptState, *attemptState) {
 	f, _ := newConflictFixture(t)
-	f.e.deps.Limits.MaxAttempts = 2
+
 	source := seedConflictBoundary(t, f)
 	seedConflictStop(t, f, source, "after_request")
 	if err := f.e.recordTaskGit(f.ctx, source); err != nil {
@@ -616,7 +625,7 @@ func assertChangedAbortTree(t *testing.T, f *fixture, source *attemptState, head
 
 func conflictPrepareSource(t *testing.T, kind string) (*fixture, *attemptState, treeSource) {
 	f, _ := newConflictFixture(t)
-	f.e.deps.Limits.MaxAttempts = 2
+
 	a := seedConflictBoundary(t, f)
 	seedConflictStop(t, f, a, "after_request")
 	if err := f.e.recordTaskGit(f.ctx, a); err != nil {

@@ -67,7 +67,7 @@ func prepareBlockedAction(t *testing.T, f *fixture, a maestroActions, blocking i
 		}
 		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 		inboxFailRun(f, "t1", "review", graph.ReviewRejected)
-		f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected, MaxAttempts: 1})
+		f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected})
 	case "closed":
 		if _, err := f.db.CloseGoal(f.ctx, "g1", "No longer needed", "human"); err != nil {
 			t.Fatal(err)

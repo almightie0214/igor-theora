@@ -78,14 +78,13 @@ func caseRoundsExhaustedConsumeAttempt(t *testing.T) {
 
 	for _, stage := range []string{"gate", "review"} {
 		t.Run(stage, func(t *testing.T) {
-			f := newFixture(t, oneTask(), nil)
-			f.deps.Limits.MaxAttempts = 2
+			f := flowFixture(t)
 			f.deps.Limits.MaxFixRounds = 2
 			if stage == "gate" {
 				f.setGate(gateArgs("fail"))
 			}
 			f.e = New(f.deps)
-			prepareAttemptChoices(t, f)
+			designOK(t, f.e.Reset(f.ctx))
 			f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 				resp := writeSubmit("t1.txt", strings.Repeat("change\n", n+1))
 				if n%2 == 1 && stage == "review" {
@@ -93,20 +92,24 @@ func caseRoundsExhaustedConsumeAttempt(t *testing.T) {
 				}
 				return resp, nil
 			})
-			if stage == "review" {
-				f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
-					if n%2 == 1 {
-						return rejectReview(1), nil
-					}
-					return rejectReview(), nil
-				})
-			}
-			f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+			f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+				if id := flowRequestID(req); id != 0 {
+					requireText(t, requestText(req), stage+map[string]string{"gate": "_failed", "review": "_rejected"}[stage])
+					return response(attemptAdviceReply(id, "continue")), nil
+				}
+				if n%2 == 1 {
+					return rejectReview(1), nil
+				}
+				return rejectReview(), nil
+			})
+			f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+			f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+			out := f.e.attempt(f.ctx, f.task("t1"), nil)
 			task := f.task("t1")
-			if task.Attempt != 2 || task.BlockedReason != stage+map[string]string{"gate": "_failed", "review": "_rejected"}[stage] {
-				t.Fatalf("wrong exhaustion: %+v", task)
+			if out.err != nil || !out.choice || task.Status != graph.ReadyStatus || task.Attempt != 2 {
+				t.Fatalf("round exhaustion did not reach a confirmed next attempt: %+v, %+v", task, out)
 			}
-			if len(runsAt(f.runs("t1"), "implement")) != 4 {
+			if len(runsAt(f.runs("t1"), "implement")) != 2 {
 				t.Error("did not use two rounds per attempt")
 			}
 		})
@@ -116,7 +119,7 @@ func caseRoundsExhaustedConsumeAttempt(t *testing.T) {
 func caseNoSubmitFailsAttempt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	f.deps.Limits.MaxAttempts = 1
+
 	f.e = New(f.deps)
 	prepareAttemptChoices(t, f)
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
