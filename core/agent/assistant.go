@@ -27,8 +27,6 @@ type Assistant struct {
 	Command                        func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
 	Active                         func(context.Context) bool
 	Tainted                        bool
-	Handover                       string
-	Told                           func(context.Context) error
 }
 
 type assistantFile struct {
