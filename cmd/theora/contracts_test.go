@@ -347,6 +347,7 @@ func TestConsoleDesign(t *testing.T) {
 	t.Run("ConsoleDesignStop", caseConsoleDesignStop)
 	t.Run("ConsoleDesignDecision", caseConsoleDesignDecision)
 	t.Run("StreamProjection", caseStreamProjection)
+	t.Run("SendLife", caseDesignSendLife)
 	t.Run("ConsoleDesignContinuedLog", caseConsoleDesignContinuedLog)
 }
 
@@ -478,6 +479,10 @@ func TestConsoleScreen(t *testing.T) {
 	t.Run("JudgeScreenSources", caseJudgeScreenSources)
 	t.Run("JudgeScreenWrites", caseJudgeScreenWrites)
 	t.Run("ScreenRemovedKeys", caseScreenRemovedKeys)
+	t.Run("SendLife", caseScreenSendLife)
+	t.Run("ScreenBaseCancel", caseScreenBaseCancel)
+	t.Run("ScreenSourceClosing", caseScreenSourceClosing)
+	t.Run("ScreenSourcesCancel", caseScreenSourcesCancel)
 }
 
 func TestConsoleSettings(t *testing.T) {

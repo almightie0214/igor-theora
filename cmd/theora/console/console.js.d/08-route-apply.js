@@ -40,6 +40,7 @@ function applyRoute(firstSend=null) {
  $('search').value=state.query;
  home=routeTask?(query.get('from')==='decisions'?'/decisions':query.get('from')==='done'?'/done':'/tasks'):route;
  screen=picked.name;
+ syncBoardSearch();
  if(screen!=='tasks' || state.boardView!=='graph'){state.graphPick=null;state.graphCache.clear();}
  picked?.enter?.(previous, query);
  if(route!=='/settings/execution'){state.cacheLoaded=null;state.cacheReport=null;}

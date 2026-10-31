@@ -34,6 +34,7 @@ function mergeRows(before=[],changed=[],removed=[]) {
  return [...rows.values()].sort((a,b)=>(a.seq||0)-(b.seq||0));
 }
 function rebuildBoard() {
+ const search=syncBoardSearch();
  const data={projects:state.projects,partial:!!state.registryError||state.projects.some(p=>p.error),registry_error:state.registryError,execution:Object.fromEntries(sourceControls),counts:{blocked:0,running:0,ready:0,pending:0,done:0},tasks:[],goals:[],goal_tasks:[],graph_sources:[]};
  for(const p of state.projects) {
   p.engine=sourceEngine(p.id);p.execution=sourceControls.get(p.id);
@@ -41,7 +42,7 @@ function rebuildBoard() {
   const control=view.execution;
   data.execution[p.id]=control;p.counts=view.counts;
   if(state.project && state.project!==p.id && screen!=='projects')continue;
-  const row=t=>({...t,project:p.id,project_name:t.project_name||p.name,execution_control:control});
+  const row=t=>searchRow({...t,project:p.id,project_name:t.project_name||p.name,execution_control:control},search);
   const rich=mergeRows(view.tasks,view.graph_tasks);
   const all=(view.goal_tasks||rich).map(t=>row({...t,...rich.find(x=>rowKey(x)===rowKey(t))})), q=state.query.toLowerCase();
   const matched=screen==='projects'?all:all.filter(t=>V.taskMatches(t,q));
@@ -57,9 +58,11 @@ function rebuildBoard() {
   if(!q && view.counts)for(const [key,n] of Object.entries(view.counts))data.counts[key]=(data.counts[key]||0)+n;
   else for(const t of matched){if(t.status!=='done'&&closed.has(t.goal))continue;const key=t.execution?.active?'running':t.execution&&t.status==='running'?'waiting':t.status;data.counts[key]=(data.counts[key]||0)+1;}
  }
- state.browse=data;browseHeader(data);projectOperations();syncPolling();
+ state.browse=data;browseHeader(search && !search.result?null:data);projectOperations();syncPolling();
 }
 async function readBoard(serial) {
+ if(serial!==state.serial)return false;
+ await loadBoardSearch();
  if(serial!==state.serial)return false;
  rebuildBoard();return true;
 }

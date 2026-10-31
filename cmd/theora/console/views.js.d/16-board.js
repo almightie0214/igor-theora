@@ -126,5 +126,7 @@ export function goalTaskRow(t) {
  return `<tr data-task="${esc(taskKey(t))}" data-status="${esc(status)}" tabindex="0" role="button" aria-label="${esc(taskLabel(t)+' · '+statusName(status))}">${taskID(t)}<td data-col="task" class="task-title">${taskCell(t)}</td><td data-col="status">${badge(status)}</td><td data-col="actions"><span class="row-actions">${taskExecution(t,true)}</span></td></tr>`;
 }
 export function taskMatches(t,q) {
+ if(!q)return true;
+ if(t.search_query!==undefined)return t.search_query===q && t.search_match===true;
  return `${t.project_name||''} ${t.goal} ${t.goal_title||''} ${taskLabel(t)} ${t.id} ${t.spec||''}`.toLowerCase().includes(q);
 }

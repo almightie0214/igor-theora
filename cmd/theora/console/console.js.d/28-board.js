@@ -121,9 +121,11 @@ function statusRows(rows,existing,project='') {
 }
 function board() {
  boardTools();
+ if(paintBoardSearch())return;
  if(state.boardView==='goals')return goalBoard();
  if(state.boardView==='graph')return graphBoard();
  if (!$('board')) $('content').innerHTML=V.boardTable();
+ paintBoardSearch();
  const rows=boardData().tasks.filter(columnMatches);
  const body=$('board').querySelector('tbody'), existing=new Map([...body.querySelectorAll('tr[data-task]')].map(tr=>[tr.dataset.task,tr]));
  const focused=body.contains(document.activeElement)?document.activeElement:null;

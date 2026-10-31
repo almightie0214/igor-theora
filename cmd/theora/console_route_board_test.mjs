@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {boot,run,flush,move,dispatch,$,document,counts,rows,goals,projects,row,storage,snapshot,location,back,boardRows,filterBar,check} from './console_dom_fixture.mjs';
+import {boot,run,flush,move,dispatch,$,document,counts,rows,goals,projects,row,storage,snapshot,location,back,boardRows,filterBar,check,requests} from './console_dom_fixture.mjs';
 
 await flush();check('',1,1);
 assert.equal(location.pathname,'/tasks');assert.ok($('board'));
@@ -82,3 +82,32 @@ assert.equal($('group-blocked').hidden,false);assert.equal($('group-pending').hi
 await move('/tasks?project=A&view=goals');assert.equal(document.querySelector('#goal-board [data-action="goal-start"]'),null);
 rows[0].status='ready';goals[0].stopped=false;await move('/tasks?view=status');check('',1,1);
 console.log('PASS all → A → B → all: filter, sidebar, title, counts and actual state-board rows; back/forward');
+{
+ const saved=structuredClone(rows),searches=()=>requests.filter(path=>path.startsWith('/api/project-search'));
+ rows[0].seq=731;rows[0].spec='Server-only needle';rows[1].seq=732;rows[1].spec='unrelated body';
+ await move('/tasks?view=status');const before=searches().length;assert.equal(before,0,'initial and unsearched navigation queried Task bodies');
+ $('search').value='';$('search').oninput();await flush();
+ assert.equal(searches().length,before,'empty input queried Task bodies');
+ // The shipped controller must use server keys even when local bodies are absent or stale.
+ run('for(const view of sourceViews.values())for(const name of ["tasks","goal_tasks","graph_tasks"])for(const t of view[name]||[])t.spec=view.project?.id==="A"?"":"Server-only needle";');
+ for(const query of ['server-ONLY needle','T-731']) {
+  $('search').value=query;$('search').oninput();await flush();
+  assert.equal(new URL(searches().at(-1),'http://fixture.invalid').searchParams.get('q'),query);
+  for(const view of ['status','goals','graph']) {
+   document.querySelector('[data-board-view="'+view+'"]').click();await flush();
+   const selector=view==='status'?'#board tr[data-task]':view==='goals'?'#goal-board tr[data-task]':'#board-graph .graph-node[data-task]';
+   assert.deepEqual(document.querySelectorAll(selector).map(n=>n.dataset.task),['A/g/t'],query+' in '+view);
+   if(view==='graph')continue;
+   const column=view==='status'?'goal':'status';
+   document.querySelector('[data-column-filter="'+column+'"]').click();
+   const option=document.querySelector('.column-menu [data-column-value="'+(view==='status'?'A/g':'pending')+'"]');
+   assert.ok(option,'server-only result disappeared from column options');assert.equal(option.querySelector('small').textContent,'1');
+   option.click();await flush();assert.equal(document.querySelectorAll(selector).length,1,'column refilter lost a server match');
+   document.querySelector('.column-menu [data-column-clear]').click();
+   dispatch('keydown',{target:document.querySelector('.column-menu [role="listbox"]'),key:'Escape'});
+  }
+ }
+ $('search').value='';$('search').oninput();await flush();
+ rows.splice(0,rows.length,...saved);await move('/tasks?view=status');check('',1,1);
+ console.log('PASS empty search does not read bodies; server-only spec and Task-number keys survive all three views and column options/refilter, ignoring stale local spec');
+}

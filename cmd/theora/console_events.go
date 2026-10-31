@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -188,27 +187,15 @@ func (s *consoleSignals) stream(w http.ResponseWriter, r *http.Request, feed *sc
 	}
 }
 
-func consoleStreamWrite(w http.ResponseWriter, text string) bool {
-	control := http.NewResponseController(w)
-	_ = control.SetWriteDeadline(time.Now().Add(5 * time.Second))
-	if _, err := fmt.Fprint(w, text); err != nil {
-		return false
-	}
-	return control.Flush() == nil
-}
-
-func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, project string) {
+func screenStreamSources(r *http.Request, registry consoleProjects) ([]consoleProjectSource, error) {
 	request, id, explicit, err := consoleDetailRequest(r)
 	if err != nil || request.URL.RawQuery != "" {
-		consoleJSON(w, nil, consoleInvalid("invalid event project query"), http.StatusBadRequest)
-		return
+		return nil, consoleInvalid("invalid event project query")
 	}
-	registry := consoleProjectSources(project)
 	if !explicit {
 		source, resolveErr := registry.resolve("")
 		if resolveErr != nil {
-			consoleJSON(w, nil, resolveErr, http.StatusBadRequest)
-			return
+			return nil, resolveErr
 		}
 		id = source.ID
 	}
@@ -217,21 +204,46 @@ func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, p
 	for id := range strings.SplitSeq(id, ",") {
 		source, err := registry.resolve(id)
 		if id == "" || err != nil || source.Error != "" {
-			consoleJSON(w, nil, consoleInvalid("unknown or unreadable event project"), http.StatusBadRequest)
-			return
+			return nil, consoleInvalid("unknown or unreadable event project")
 		}
 		if !seen[source.ID] {
 			sources = append(sources, source)
 			seen[source.ID] = true
 		}
 	}
+	return sources, nil
+}
+
+func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, project string) {
+	registry := consoleProjectSources(project)
+	sources, err := screenStreamSources(r, registry)
+	if err != nil {
+		consoleJSON(w, nil, err, http.StatusBadRequest)
+		return
+	}
+	stop, err := newConsoleStream(r.Context(), w)
+	if err != nil {
+		if r.Context().Err() == nil {
+			consoleJSON(w, nil, err, http.StatusInternalServerError)
+		}
+		return
+	}
+	defer stop()
 	feed := newScreenFeed()
+	refs := []*screenSource{}
+	defer func() { s.screenRemove(refs, feed) }()
 	bases := []consoleRow{}
 	for _, source := range sources {
-		src := s.screenSource(registry, source)
-		defer s.screenRemove(src, feed)
-		base, err := src.base(feed)
+		src, err := s.screenSource(r.Context(), registry, source)
 		if err != nil {
+			return
+		}
+		refs = append(refs, src)
+		base, err := src.base(r.Context(), feed)
+		if err != nil {
+			if r.Context().Err() != nil || s.ctx.Err() != nil {
+				return
+			}
 			// A closed SSE response lets EventSource retry; an HTTP error here would stop automatic reconnect.
 			w.Header().Set("Content-Type", "text/event-stream")
 			consoleStreamWrite(w, ": base read failed\n\n")

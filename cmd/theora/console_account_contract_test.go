@@ -130,15 +130,21 @@ func caseHivePortalSessionTracked(t *testing.T) {
 }
 
 func caseClaudePortalSessionTracked(t *testing.T) {
+	for _, provider := range []string{"claude", "codex"} {
+		t.Run(provider, func(t *testing.T) { checkKeyPortalTracked(t, provider) })
+	}
+}
+
+func checkKeyPortalTracked(t *testing.T, provider string) {
 	testHome(t)
 	project, _, _, h := writeConsole(t)
 	dir := settingsDir()
 	for _, n := range []int{1, 2} {
-		writeTestFile(t, filepath.Join(dir, accountFileName("claude", n, ".json")), `{"provider":"claude","api_key":"test-key-123456789012345"}`)
+		writeTestFile(t, filepath.Join(dir, accountFileName(provider, n, ".json")), fmt.Sprintf(`{"provider":%q,"api_key":"test-key-123456789012345"}`, provider))
 	}
-	consoleAccountFile(t, project, "claude", "claude-3", "", "subscription")
+	consoleAccountFile(t, project, provider, provider+"-3", "", "subscription")
 	for _, n := range []int{1, 3} {
-		stem := strings.TrimSuffix(accountFileName("claude", n, ".json"), ".json")
+		stem := strings.TrimSuffix(accountFileName(provider, n, ".json"), ".json")
 		if err := writeConfigJSON(dir, stem+".portal.json", consoleRow{"org_id": "77"}); err != nil {
 			t.Fatal(err)
 		}
@@ -153,15 +159,18 @@ func caseClaudePortalSessionTracked(t *testing.T) {
 			tracked bool
 			portal  any
 		}{
-			{"claude", true, true},
-			{"claude-2", false, false},
-			{"claude-3", true, nil},
+			{provider, true, true},
+			{provider + "-2", false, false},
+			{provider + "-3", true, nil},
 		} {
 			row := rows[tc.key]
 			if row["tracked"] != tc.tracked || path == "/api/settings" && row["portal"] != tc.portal {
 				t.Fatal(path, tc.key, "the session or auth kind was interpreted incorrectly", row)
 			}
 		}
+	}
+	if r := consolePost(h, "/provider/disconnect", fmt.Sprintf(`{"provider":%q,"account":%q}`, provider, provider+"-auth.portal")); r.Code != 400 {
+		t.Fatal("the session file was accepted as an account", r.Code, r.Body)
 	}
 }
 

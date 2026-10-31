@@ -223,6 +223,11 @@ async function fetch(path,options={}){
  if(url.pathname==='/api/snapshot')return response(snapshot);
  if(url.pathname==='/api/quotas')return response([{key:'codex',provider:'codex',connected:false,rank:1,name:'fixture',windows:[]}]);
  if(url.pathname==='/api/projects')return response({projects,engines:{A:snapshot.engine,...engines},execution:executionControls,partial,registry_error:partial?'fixture registry offline':''});
+ if(url.pathname==='/api/project-search') {
+  const q=url.searchParams.get('q'),project=url.searchParams.get('project');
+  const matches=rows.filter(t=>(!project||t.project===project)&&[t.project_name,t.goal,t.goal_title,V.taskLabel(t),t.id,t.spec].join(' ').toLowerCase().includes(q.toLowerCase())).map(({project,goal,id})=>({project,goal,id}));
+  return response({q,matches,projects,partial,registry_error:partial?'fixture registry offline':''});
+ }
  if(url.pathname==='/api/project-board'){
   const project=url.searchParams.get('project'),q=url.searchParams.get('q')?.toLowerCase()||'';
   const matched=rows.filter(t=>(!project||t.project===project)&&`${t.project_name} ${t.goal} ${t.goal_title} ${t.id} ${t.title} ${t.spec}`.toLowerCase().includes(q));
