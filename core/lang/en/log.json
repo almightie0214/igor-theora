@@ -50,10 +50,6 @@
   " 결과 대기": " awaiting result",
   "병합 tree gate": "Merged tree gate",
   " · 병합 tree gate 중": " · merged tree gate running",
-  "items %d개": "%d items",
   "응답": "Response",
-  "%s · %d자": "%s · %d characters",
-  "이미 전달됨": "Already delivered",
-  "전달했습니다": "Delivered",
   "기록 전": "Not recorded"
 }

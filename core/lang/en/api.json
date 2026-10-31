@@ -79,7 +79,6 @@
   "워크스페이스 ID 형식 오류: Console의 Workspaces에서 wrkspc_로 시작하는 ID를 복사하세요": "Invalid workspace ID format: copy the ID starting with wrkspc_ from Workspaces in the Console",
   "API 키 저장 실패": "Failed to save API key",
   "API 키 연결 실패": "API key connection failed",
-  "알림 파일 형식 오류": "Invalid notification file format",
   "roles.%s[%d]: %s의 창을 모른다. 사용 모델에서 창을 적어라": "roles.%s[%d]: the window for %s is unknown. Enter its window under models in use",
   "Chrome 또는 Edge를 설치하세요": "Install Chrome or Edge",
   "브라우저를 띄우지 못함": "Could not open the browser",
