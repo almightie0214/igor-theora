@@ -67,7 +67,7 @@ func consoleProjectAPI(r *http.Request, project string) (any, error, int) {
 	if r.URL.Path == "/api/project-done" {
 		return consoleProjectDonePage(data, query), nil, 200
 	}
-	return data, nil, 200
+	return consoleProjectList(data), nil, 200
 }
 
 func consoleProjectQuery(query url.Values, done bool) (url.Values, error) {
@@ -277,7 +277,7 @@ func consoleProjectDonePage(d consoleProjectData, query url.Values) consoleRow {
 	if view == "goals" {
 		groups = items
 	} else {
-		rows = items
+		rows = consoleListRows(items)
 	}
 	return consoleRow{"projects": d.Projects, "execution": d.Execution, "partial": d.Partial, "registry_error": d.RegistryError, "counts": d.Counts, "view": view, "rows": rows, "groups": groups, "total": total, "page": page, "goal_options": options}
 }
@@ -324,7 +324,7 @@ func consoleProjectDoneGroups(rows []consoleRow, history map[string]consoleRow) 
 		}
 		g["count"] = g["count"].(int) + 1
 		g["attempts"] = g["attempts"].(int) + row["attempt"].(int)
-		g["rows"] = append(g["rows"].([]consoleRow), row)
+		g["rows"] = append(g["rows"].([]consoleRow), consoleListRow(row))
 	}
 	return groups
 }
