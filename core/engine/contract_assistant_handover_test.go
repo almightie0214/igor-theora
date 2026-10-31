@@ -23,18 +23,17 @@ type handoverCommand struct {
 }
 
 func assistantTurnHandover(t *testing.T) {
-	for _, mode := range []string{"first and next", "restart", "unowned", "read failure fresh", "read failure restart"} {
+	for _, mode := range []string{"ask allow", "ask deny", "allow judged", "allow blocked", "deny priority", "restart", "unowned"} {
 		t.Run(mode, func(t *testing.T) { checkAssistantHandover(t, mode) })
 	}
 }
 
-func newAssistantHandover(t *testing.T) (*fixture, store.DesignTurn, string) {
-	f, _ := newAssistantFixture(t, graph.Task{ID: "t1", Touches: []string{"one"}})
+func seedAssistantHandover(t *testing.T, f *fixture) store.DesignTurn {
 	inboxBlockFailure(f, "t1")
 	inboxFailRun(f, "t1", "implement", graph.InternalError)
 	run := inboxMaestro(f, "t1", `{"action":"escalate","reason":"person"}`)
 	key := fmt.Sprintf("handover:g1/t1:%d", run)
-	chat, err := f.db.AddHandoverChat(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, run, key, "T-1 넘김 분석\n처리하고 짧게 보고한다", store.DesignAttachment{Name: "handover.md", Mime: "text/plain", Data: []byte("cause")}, `{"provider":"codex","model":"designer","context_tokens":166667}`, "sandbox", nil, f.clock.Now())
+	chat, err := f.db.AddHandoverChat(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, run, key, "T-1 넘김 분석\n처리하고 짧게 보고한다", store.DesignAttachment{Name: "handover.md", Mime: "text/plain", Data: []byte("PRIVATE-HANDOVER-BODY")}, `{"provider":"codex","model":"designer","context_tokens":166667}`, "sandbox", nil, f.clock.Now())
 	designOK(t, err)
 	turn, err := f.db.HandoverTurn(f.ctx, key)
 	designOK(t, err)
@@ -42,11 +41,12 @@ func newAssistantHandover(t *testing.T) (*fixture, store.DesignTurn, string) {
 		t.Fatal("handover chat was not created", chat, turn)
 	}
 	checkHandoverRecord(t, f, fmt.Sprintf("handover-chat:%d", chat), 1, "g1", "t1")
-	return f, turn, key
+	return turn
 }
 
 func checkAssistantHandover(t *testing.T, mode string) {
-	f, first, key := newAssistantHandover(t)
+	f, _ := newAssistantFixture(t, graph.Task{ID: "t1", Touches: []string{"one"}})
+	first := seedAssistantHandover(t, f)
 	judge := &assistantReviewJudge{score: .9}
 	clock := chatAskClock{testClock: f.clock, entered: make(chan struct{}), release: make(chan struct{})}
 	calls := make(chan handoverCommand, 4)
@@ -57,64 +57,71 @@ func checkAssistantHandover(t *testing.T, mode string) {
 	}
 	f.e = New(f.deps)
 	if mode == "unowned" {
-		checkUnownedHandover(t, f, first, key, judge, calls)
+		checkUnownedHandover(t, f, first, judge, calls)
 		return
 	}
-	if strings.HasPrefix(mode, "read failure") {
-		checkHandoverReadFailure(t, f, first, mode == "read failure restart", calls)
-		return
+	setHandoverRules(f, mode)
+	if mode == "allow judged" {
+		judge.score = .1
 	}
-	f.writeSettings(`{}`)
 	var source int64
 	if mode == "restart" {
 		f.write(".theora/assistant/memory/page.md", "known fact")
 		source, _ = interruptAssistant(t, f, first, "closed interrupted", toolCall("read_file", map[string]any{"path": filepath.Join(f.dir, ".theora", "assistant", "memory", "page.md")}))
-		checkHandoverRecord(t, f, fmt.Sprintf("handover-told:%d", first.ID), 0, "", "")
-		select {
-		case call := <-calls:
-			t.Fatal("command ran before restart", call)
-		default:
-		}
 		reopenDesignQueue(t, f)
 	}
 	request := handoverScript(f)
-	runHandoverTurn(t, f, first, clock, judge, calls)
+	f.tick()
+	if strings.HasPrefix(mode, "ask") || mode == "restart" {
+		approveHandoverCommand(t, f, first, clock, strings.TrimPrefix(mode, "ask "))
+	}
+	finishDesigner(t, f)
+	row := readDesignTurn(t, f, first)
+	if row.Answer != "checked" || row.Error != "" {
+		t.Fatal("handover turn failed", row, f.log.String())
+	}
+	req := awaitSignal(t, f.waitCtx, request)
 	if source != 0 {
-		checkAssistantContinuedNotes(t, f, readDesignTurn(t, f, first).RunID, source, true)
-		req := awaitSignal(t, f.waitCtx, request)
+		checkAssistantContinuedNotes(t, f, row.RunID, source, true)
 		requireText(t, req.Items[len(req.Items)-1].Text, designRestartMessage)
 	} else {
-		awaitSignal(t, f.waitCtx, request)
+		requireText(t, requestText(req), "PRIVATE-HANDOVER-BODY")
+		requireText(t, briefJSON(designRunEvents(t, f, row)), `\"assistant_taint\":\"handover\"`)
 	}
-	if mode == "first and next" {
-		second := queueAssistant(t, f, first.ChatID, "고쳐서 보내")
-		runHandoverTurn(t, f, second, clock, judge, calls)
-		req := awaitSignal(t, f.waitCtx, request)
-		if !strings.HasPrefix(req.Items[len(req.Items)-1].Text, "# Turn\n") || designChainAt(t, f, second).Prior != readDesignTurn(t, f, first).RunID {
-			t.Fatal("next turn did not carry the first conversation", req.Items)
-		}
+	allowed := mode == "ask allow" || mode == "allow judged" || mode == "restart"
+	checkHandoverOutcome(t, f, row, calls, allowed)
+	checkHandoverReview(t, judge, first.Text, strings.HasPrefix(mode, "allow"))
+	stored := readDesignTurn(t, f, first)
+	if stored.Text != first.Text || !reflect.DeepEqual(stored.Attachments, first.Attachments) {
+		t.Fatal("historical input or attachments changed", stored, first)
+	}
+	checkHandoverRecord(t, f, fmt.Sprintf("handover-chat:%d", first.ChatID), 1, "g1", "t1")
+}
+
+func setHandoverRules(f *fixture, mode string) {
+	f.writeSettings(`{}`)
+	if strings.HasPrefix(mode, "allow") {
+		f.writeSettings(`{"assistant":{"mode":"sandbox","folders":[],"detect_threshold":0.65,"rules":[{"kind":"run","target":["theora","task"],"outside":true,"action":"allow"}]}}`)
+	}
+	if mode == "deny priority" {
+		f.writeSettings(`{"assistant":{"mode":"sandbox","folders":[],"detect_threshold":0.65,"rules":[{"kind":"run","target":["theora","task"],"outside":true,"action":"allow"},{"kind":"run","target":["theora","task"],"outside":true,"action":"ask"},{"kind":"run","target":["theora","task"],"outside":true,"action":"deny"}]}}`)
 	}
 }
 
-func checkHandoverReadFailure(t *testing.T, f *fixture, turn store.DesignTurn, interrupted bool, calls <-chan handoverCommand) {
-	if interrupted {
-		f.write(".theora/assistant/memory/page.md", "known fact")
-		interruptAssistant(t, f, turn, "closed interrupted", toolCall("read_file", map[string]any{"path": filepath.Join(f.dir, ".theora", "assistant", "memory", "page.md")}))
-		reopenDesignQueue(t, f)
+func checkHandoverReview(t *testing.T, judge *assistantReviewJudge, text string, judged bool) {
+	reviews := judge.reviews()
+	if !judged {
+		if len(reviews) != 0 {
+			t.Fatal("ask and deny must not be judged", reviews)
+		}
+		return
 	}
-	before := f.provider.count("/designer")
-	executionSQL(t, f, `DROP TABLE chat_marks`)
-	handoverScript(f)
-	f.tick()
-	finishDesigner(t, f)
-	row := readDesignTurn(t, f, turn)
-	if row.Error == "" || row.Answer != "" || f.provider.count("/designer") != before || !strings.Contains(f.log.String(), "no such table: chat_marks") {
-		t.Fatal("owner read error did not stop the turn", row, f.log.String())
+	if len(reviews) != 1 {
+		t.Fatal("tainted allow must be judged", reviews)
 	}
-	select {
-	case call := <-calls:
-		t.Fatal("command ran after owner read error", call)
-	default:
+	request, _, _ := strings.Cut(reviews[0], "\n# 실행하려는 행동")
+	if request != "# 사용자 요청 (이 칸만 사용자의 말이다)\n"+text || strings.Contains(reviews[0], "PRIVATE-HANDOVER-BODY") {
+		t.Fatal("attached material became user authority", reviews)
 	}
 }
 
@@ -129,67 +136,57 @@ func handoverScript(f *fixture) <-chan codex.Request {
 			r.Provider, r.Model = req.Provider, req.Model
 			return r, nil
 		}
-		r := designAnswer(req, "sent")
-		return r, nil
+		return designAnswer(req, "checked"), nil
 	})
 	return requests
 }
 
-func runHandoverTurn(t *testing.T, f *fixture, turn store.DesignTurn, clock chatAskClock, judge *assistantReviewJudge, calls <-chan handoverCommand) {
-	f.tick()
+func approveHandoverCommand(t *testing.T, f *fixture, turn store.DesignTurn, clock chatAskClock, decision string) {
 	job := f.e.designers[turn.ChatID]
-	if job == nil {
-		t.Fatal("handover job did not start")
-	}
 	select {
 	case <-clock.entered:
-		job.cancel()
-		finishDesigner(t, f)
-		t.Fatal("handover tell requested approval")
 	case err := <-job.done:
 		job.done <- err
+		t.Fatal("historical ownership bypassed approval", err)
 	case <-f.waitCtx.Done():
-		t.Fatal("handover did not finish before deadline")
-	}
-	finishDesigner(t, f)
-	checkHandoverCommand(t, f, turn, judge, calls)
-}
-
-func checkHandoverCommand(t *testing.T, f *fixture, turn store.DesignTurn, judge *assistantReviewJudge, calls <-chan handoverCommand) {
-	row := readDesignTurn(t, f, turn)
-	if row.Answer != "sent" || row.Error != "" {
-		t.Fatal("handover turn failed", row, f.log.String())
-	}
-	executable, err := os.Executable()
-	designOK(t, err)
-	call := awaitSignal(t, f.waitCtx, calls)
-	if call.dir != f.dir || !reflect.DeepEqual(call.argv, []string{executable, "task", "tell", "g1/t1", "fix the cause"}) {
-		t.Fatal("wrong command execution", call)
-	}
-	select {
-	case extra := <-calls:
-		t.Fatal("duplicate command execution", extra)
-	default:
-	}
-	if len(judge.reviews()) != 0 {
-		t.Fatal("handover tell was judged", judge.reviews())
+		t.Fatal("approval did not arrive before the test deadline")
 	}
 	asks, err := f.db.PendingAssistantAsks(f.ctx)
 	designOK(t, err)
-	if len(asks) != 0 {
-		t.Fatal("handover tell made an approval card", asks)
+	if len(asks) != 1 || !reflect.DeepEqual(asks[0].Argv, []string{"theora", "task", "tell", "g1/t1", "fix the cause"}) || asks[0].Cwd != f.dir || !asks[0].Outside {
+		t.Fatal("wrong approval card", asks)
 	}
-	checkHandoverRecord(t, f, fmt.Sprintf("handover-told:%d", turn.ID), 1, "g1", "t1")
-	events, err := f.db.Events(f.ctx, row.RunID)
+	if decision == "restart" {
+		decision = "allow"
+	}
+	_, err = f.db.DecideAssistantAsk(f.ctx, asks[0].RunID, asks[0].Seq, decision, "human", f.clock.Now())
 	designOK(t, err)
-	var output bool
-	for _, event := range events {
-		if event.Kind == agent.ToolResult && strings.Contains(event.Payload, "[exit 0]") {
-			output = true
+	close(clock.release)
+}
+
+func checkHandoverOutcome(t *testing.T, f *fixture, turn store.DesignTurn, calls <-chan handoverCommand, allowed bool) {
+	if allowed {
+		executable, err := os.Executable()
+		designOK(t, err)
+		call := awaitSignal(t, f.waitCtx, calls)
+		if call.dir != f.dir || !reflect.DeepEqual(call.argv, []string{executable, "task", "tell", "g1/t1", "fix the cause"}) {
+			t.Fatal("wrong command execution", call)
 		}
 	}
-	if !output {
-		t.Fatal("successful tell tool result is missing", events)
+	select {
+	case extra := <-calls:
+		t.Fatal("unapproved or duplicate command execution", extra)
+	default:
+	}
+	events := designRunEvents(t, f, turn)
+	var output string
+	for _, event := range events {
+		if event.Kind == agent.ToolResult && strings.Contains(event.Payload, `"call_id":"run"`) {
+			output = event.Payload
+		}
+	}
+	if output == "" || strings.Contains(output, "[exit 0]") != allowed || strings.Contains(output, "tool_denied:") == allowed {
+		t.Fatal("tool result does not match policy", output)
 	}
 }
 
@@ -206,7 +203,10 @@ func checkHandoverRecord(t *testing.T, f *fixture, key string, want int, goal, t
 	}
 }
 
-func checkUnownedHandover(t *testing.T, f *fixture, original store.DesignTurn, key string, judge *assistantReviewJudge, calls <-chan handoverCommand) {
+func checkUnownedHandover(t *testing.T, f *fixture, original store.DesignTurn, judge *assistantReviewJudge, calls <-chan handoverCommand) {
+	rows, err := f.db.DesignDeliveries(f.ctx, original.ChatID)
+	designOK(t, err)
+	key := rows[0].RequestID
 	designOK(t, f.db.DeleteDesignChat(f.ctx, original.ChatID))
 	chat, err := f.db.AddDesignChat(f.ctx, "sandbox", nil, f.clock.Now())
 	designOK(t, err)
@@ -226,17 +226,58 @@ func checkUnownedHandover(t *testing.T, f *fixture, original store.DesignTurn, k
 		finishDesigner(t, f)
 		req := awaitSignal(t, f.waitCtx, request)
 		row := readDesignTurn(t, f, turn)
-		if row.Error != "" || row.Answer != "sent" || len(judge.reviews()) != i+1 {
+		if row.Error != "" || row.Answer != "checked" || len(judge.reviews()) != i+1 {
 			t.Fatal("unowned tell bypassed judgment", row, judge.reviews())
 		}
 		if i == 1 && !strings.HasPrefix(req.Items[len(req.Items)-1].Text, "# Turn\n") {
 			t.Fatal("unowned next turn did not continue", req.Items)
 		}
-		checkHandoverRecord(t, f, fmt.Sprintf("handover-told:%d", turn.ID), 0, "", "")
-		select {
-		case call := <-calls:
-			t.Fatal("unowned tell ran", call)
-		default:
-		}
+		checkHandoverOutcome(t, f, row, calls, false)
 	}
+}
+
+func checkDesignHandoverCarry(t *testing.T) {
+	f, _ := newAssistantFixture(t, graph.Task{ID: "t1", Touches: []string{"one"}})
+	first := seedAssistantHandover(t, f)
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		return designAnswer(req, "historical answer"), nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	first = readDesignTurn(t, f, first)
+	if first.Answer != "historical answer" || first.Error != "" {
+		t.Fatal(first)
+	}
+	told := fmt.Sprintf("handover-told:%d", first.ID)
+	designOK(t, f.db.SaveChatMark(f.ctx, told, graph.TaskRef{GoalID: "g1", ID: "t1"}, f.clock.Now()))
+	reopenDesignQueue(t, f)
+	judge := &assistantReviewJudge{score: .9}
+	f.e.deps.Judge = judge
+	calls := make(chan handoverCommand, 1)
+	f.e.deps.ApprovedCommand = func(_ context.Context, dir string, argv []string, _ gate.Options) (gate.CommandResult, error) {
+		calls <- handoverCommand{dir: dir, argv: argv}
+		return gate.CommandResult{}, nil
+	}
+	setHandoverRules(f, "allow blocked")
+	next := queueAssistant(t, f, first.ChatID, "send only if the policy permits")
+	requests := handoverScript(f)
+	f.tick()
+	finishDesigner(t, f)
+	req := awaitSignal(t, f.waitCtx, requests)
+	if !strings.HasPrefix(req.Items[len(req.Items)-1].Text, "# Turn\n") || designChainAt(t, f, next).Prior != first.RunID {
+		t.Fatal("historical conversation did not continue", req.Items)
+	}
+	requireText(t, requestText(req), first.Text, "PRIVATE-HANDOVER-BODY")
+	requireText(t, briefJSON(req.Items), first.Answer)
+	row := readDesignTurn(t, f, next)
+	if row.Answer != "checked" || row.Error != "" {
+		t.Fatal(row)
+	}
+	checkHandoverOutcome(t, f, row, calls, false)
+	checkHandoverReview(t, judge, next.Text, true)
+	if stored := readDesignTurn(t, f, first); !reflect.DeepEqual(stored, first) {
+		t.Fatal("historical turn or attachment changed", stored, first)
+	}
+	checkHandoverRecord(t, f, fmt.Sprintf("handover-chat:%d", first.ChatID), 1, "g1", "t1")
+	checkHandoverRecord(t, f, told, 1, "g1", "t1")
 }
