@@ -23,7 +23,7 @@ description: 사람 질문·답 대기·입력 연결 조회가 대상 Task의 �
 
 판정은 `core/store/human_question.go`가 소유한다.
 
-- `humanExecutionSQL(task)` — 위 범위 안에서 "현재 실행"을 정한다. attempt 번호는 Retry 뒤 재사용되므로 attempt만 비교하지 않고, 대상 Task의 저장된 retry 사건 뒤의 루트 run과 새 `prepare` 경계(interrupted-only 준비는 새 실행으로 보지 않음)로 정하며 그 루트의 자식만 포함한다. 같은 실행의 round 변경·stop/start·재Open은 질문과 기한을 유지하고, 새 실행이나 폐기된 root의 늦은 자식 완료는 옛 질문을 되살리지 않는다.
+- `humanExecutionSQL(task)` — 위 범위 안에서 "현재 실행"을 정한다. attempt 번호는 retry/reopen 뒤 재사용되므로 attempt만 비교하지 않고, 대상 Task의 최신 retry/reopen 사건 뒤의 루트 run과 새 `prepare` 경계(interrupted-only 준비는 새 실행으로 보지 않음)로 정하며 그 루트의 자식만 포함한다. 같은 실행의 round 변경·stop/start·DB 재Open은 질문과 기한을 유지한다. 닫힌 Task의 `reopen`은 새 실행 경계이므로 이전 질문을 되살리지 않는다 ([[fresh-attempt]]).
 - `humanQuestionsSQL(task)` — 위 실행의 `advisor` 자식 note 중 `human_question` 객체이며 같은 Task에 `human_answer` 입력이 없는 것. 최소 seq가 답할 질문이다.
 - `HumanQuestions(ctx, ref)`는 활성 비트가 0이면 비어 있는 결과를 돌려주고, 아니면 `humanQuestionsListSQL`을 `?1,?2`로 바인딩해 읽는다.
 

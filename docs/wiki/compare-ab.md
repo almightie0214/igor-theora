@@ -20,7 +20,7 @@ description: 완료된 Task를 같은 base에서 arm마다 다시 돌리는 A/B 
 ## 실행 규칙
 
 - 비교 Task(`Compare != ""`, `Isolated`)는 touches 배제를 건너뛴다. 같은 `Pair`의 ready arm은 남은 슬롯이 그 수 이상일 때만 같은 Tick에 모두 시작한다 ([[task-lifecycle]]).
-- base는 `compare.base`로 고정되어 head sync나 capture sync를 하지 않는다.
+- base는 `compare.base`로 고정되어 head sync나 capture sync를 하지 않는다. 소모 실패의 확정 continue는 고정 arm 설정과 새 대화로 다음 attempt를 열며 일반 모델 회전·분할·순환 알림은 하지 않는다 ([[fresh-attempt]], `core/engine/model_turn.go`, `core/store/attempt_split.go`).
 - 비교는 프로젝트 실행 선택에서 제외되고 자기 시작·종료만 가진다. 새 비교는 미선택으로 등록되며 프로젝트 자동시작에 끌려가지 않는다. `theora goal start|stop`과 콘솔 `/run/goal`이 `Store.SetGoalStopped`로 `goals.stopped`와 미완료 arm 선택을 함께 맞추고, 종료는 실행 중 arm을 일반 Task 정지처럼 paused로 둔다 ([[exec-control-selection]]).
 - 리뷰를 통과하면 merge 없이 candidate를 `refs/theora-compare/<goal>/<task>`에 먼저 기록하고 `ReviewPassed`로 done 처리한다. ref 쓰기 실패는 완료를 막고, 완료 뒤에도 ref는 지우지 않으며 같은 Task의 새 통과 candidate가 덮어쓴다 (`core/gitops/compare_ref.go`, [[git-and-publishing]]).
 

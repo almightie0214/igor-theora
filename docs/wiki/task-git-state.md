@@ -28,7 +28,7 @@ description: 구현 명령이 자기 Task worktree의 HEAD·브랜치·진행 �
 | 부모 submit, lane 합류 뒤 `SubmitTree` 전 | `submitNotice`(`submit_scope.go`) | `verifyTaskGit` 뒤 `task_git_submit` note에 제출 tree를 기록. lane은 부모와 같은 worktree라 이 검증이 최종 경계다. |
 | capture의 add 전 | `captureCandidate`(`stages.go`) | `verifyTaskGit` → 충돌 표식 검사 → `recordCaptureIntent`(`task_git_capture`: 기대 상태 + 제출 tree) → `Git.Capture` |
 
-`verifyTaskGit`은 조회 실패도 정상으로 취급하지 않고 `markTaskGit`으로 `task_git_changed` note(경로·브랜치·attempt·expected/actual·원인)를 남긴 뒤 `a.gitChanged`를 세운다. 이 오류는 기존 `internal_error` attempt 실패 체계로 흐른다. 실패 분류·attempt 상한·조율자 처리는 바뀌지 않았다. 취소(`ctx.Err()`)는 변경으로 표시하지 않는다.
+`verifyTaskGit`은 조회 실패도 정상으로 취급하지 않고 `markTaskGit`으로 `task_git_changed` note(경로·브랜치·attempt·expected/actual·원인)를 남긴 뒤 `a.gitChanged`를 세운다. 이 오류는 `internal_error` attempt 실패 체계로 흐른다. 현재의 source-bound 실패 판단은 [[fresh-attempt]]에 있다. 취소(`ctx.Err()`)는 변경으로 표시하지 않는다.
 
 정상 변경은 기대값을 함께 갱신한다. 정상 충돌 해소의 `MERGE_HEAD`는 허용되고, capture 성공 뒤에는 `Head: a.candidate`로 갱신하며(`captureCandidate`의 defer), 엔진의 head 동기화·충돌 이동은 자기 note와 함께 기대값을 옮긴다. **모델이 남긴 commit을 엔진 동기화로 채택하지 않는다.**
 
