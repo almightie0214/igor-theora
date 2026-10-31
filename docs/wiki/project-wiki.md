@@ -49,7 +49,7 @@ description: docs/wiki 위키의 형식 규약, 사서 역할의 요청·실행�
 
 ## 읽는 쪽
 
-implementer·reviewer·cause·maestro·designer 계약(`roles/<role>/agent.md`)에는 같은 뜻의 문단이 있다. 저장소(대화는 프로젝트 checkout)에 `docs/wiki/index.md`가 있으면 판단 전에 자기 `read_file`로 읽고 관련 링크를 따라가며, 코드와 다르면 코드가 맞고, 위키는 사서만 쓴다. 엔진은 목차를 packet에 넣지 않는다. 그래서 읽는 revision은 그 run의 worktree/checkout이고 대화의 바이트 신뢰·주입 감지 경계도 그대로 적용된다. `RoleFiles` 계약 테스트가 문단 존재를 검사한다 ([[gate-and-quality-rules]]).
+implementer·reviewer·cause·advisor·designer 계약(`roles/<role>/agent.md`)에는 같은 뜻의 문단이 있다. 저장소(대화는 프로젝트 checkout)에 `docs/wiki/index.md`가 있으면 판단 전에 자기 `read_file`로 읽고 관련 링크를 따라가며, 코드와 다르면 코드가 맞고, 위키는 사서만 쓴다. 엔진은 목차를 packet에 넣지 않는다. 그래서 읽는 revision은 그 run의 worktree/checkout이고 대화의 바이트 신뢰·주입 감지 경계도 그대로 적용된다. `RoleFiles` 계약 테스트가 문단 존재를 검사한다 ([[gate-and-quality-rules]]).
 
 ## 하지 않는 것
 

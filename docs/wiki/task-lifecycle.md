@@ -41,7 +41,7 @@ Task 상태는 `pending`(선행 미완료), `ready`, `running`, `done`(`merged_c
 
 ## 스케줄러
 
-엔진은 시작 때 한 번, 이후 wake를 받을 때만 tick한다(`core/engine/scheduler.go`, 주기 타이머 없음). `max_parallel_tasks`가 동시 attempt 수를 제한하고, `touches`(동시 실행 배제 선언)의 경로 포함 관계로 겹치는 Task는 함께 돌지 않는다. 보조 역할 worker(retro·check·grade·wiki·maestro·curator 등)는 Task 슬롯 밖 background 칸에서 돈다 (`background_jobs.go`). 보고자(brief) worker는 없고 열려 있던 brief run을 reset이 닫을 뿐이다 ([[roles-and-agent-loop]]).
+엔진은 시작 때 한 번, 이후 wake를 받을 때만 tick한다(`core/engine/scheduler.go`, 주기 타이머 없음). `max_parallel_tasks`가 동시 attempt 수를 제한하고, `touches`(동시 실행 배제 선언)의 경로 포함 관계로 겹치는 Task는 함께 돌지 않는다. 보조 역할 worker(retro·check·grade·wiki·curator 등)는 Task 슬롯 밖 background 칸에서 돈다 (`background_jobs.go`). 보고자(brief) worker는 없고 열려 있던 brief run을 reset이 닫을 뿐이다 ([[roles-and-agent-loop]]).
 
 ### 우선순위는 빈자리 배정에만 쓴다
 
@@ -60,7 +60,7 @@ Goal 우선순위나 더 높은 순위 후보의 등장은 실행 중인 Task를
 
 바이너리 교체 대기(`pendingSwitch()`)에서도 `schedule`은 끊겨도 새 엔진이 이어 가는 일만 시작한다. 판단 기준은 "교체로 끊기면 이어 가지 못하는가"이고, 이유는 대기 때문에 빈 슬롯이 놀아 처리량이 깎이는 것을 막으면서 교체가 영원히 미뤄지지 않게 하려는 것이다 (`docs/design/goal-done-switch.md`, 규칙 정본은 DESIGN §15.4 "교체 대기"). 교체 차단 조건과 상한 없는 결정은 [[engine-process]]에 있다.
 
-- `schedule`은 대기 중 card sync(`startCardSync`)를 시작하지 않고 `admit`을 부른다. `admit`의 `startAncillary`는 retro·check·grade·wiki·maestro를 대기 중이면 시작하지 않는다. 설계 턴(`startDesigner`)은 더 이상 `schedule`이 아니라 `chatMu` 아래 채팅 루프(`tickChats`)가 시작하며 교체 대기 여부와 Task admission(`canStart`)에 묶이지 않는다 ([[chat-standby]]).
+- `schedule`은 대기 중 card sync(`startCardSync`)를 시작하지 않고 `admit`을 부른다. `admit`의 `startAncillary`는 retro·check·grade·wiki를 대기 중이면 시작하지 않는다. 설계 턴(`startDesigner`)은 더 이상 `schedule`이 아니라 `chatMu` 아래 채팅 루프(`tickChats`)가 시작하며 교체 대기 여부와 Task admission(`canStart`)에 묶이지 않는다 ([[chat-standby]]).
 - `switchCandidates`(`core/engine/restart.go`)가 대기 중 후보에서 `goal-review` Task와, 재진입 진입 단계가 implement가 아닌 attempt(`implementEntry`가 거짓)를 뺀다. 이어 가는 `startTask`·`startReady`도 같은 조건을 다시 본다. 새 attempt는 빈 슬롯에서 prepare를 거쳐 implement까지 진행한다.
 - 설계 턴은 교체를 막는 활성 job에 세지 않는다(교체 활성 조회에서 제외한다. designer는 `backgroundSlots`가 아니라 `chatMu` 아래 `e.designers`에 있다). 끊긴 턴은 새 엔진이 같은 대화로 잇는다.
 - 대기 전에 시작한 attempt는 지금 규칙대로 capture→gate→review를 이어 가다 merge에서 `held`가 되거나 fix round implement로 간다. 단계 사이에 새 held 지점을 만들지 않았다 (설계의 "하지 않는 것").

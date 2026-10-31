@@ -1,5 +1,5 @@
 ---
-description: 설계 대화(designer)의 저장 모델, 초안·결정 카드·독립 리뷰·등록 흐름, 입력 대기열과 정지, 넘김 대화 자동 지시, 비서 이름 규칙을 설명한다
+description: 설계 대화(designer)의 저장 모델, 초안·결정 카드·독립 리뷰·등록 흐름, 입력 대기열과 정지, 옛 넘김 대화의 일반 정책 전환, 비서 이름 규칙을 설명한다
 ---
 
 # 설계 대화와 비서
@@ -16,7 +16,7 @@ description: 설계 대화(designer)의 저장 모델, 초안·결정 카드·�
 | 독립 리뷰와 등록 | `core/engine/design_review*.go`, `core/store/design_reviews.go`, `design_goal.go` |
 | 에이전트 쪽 대화 턴·스트림·선택 카드 | `core/agent/designer.go`, `assistant*.go`, `design_choice.go`, `design_stream.go`, `reply_prefix.go` |
 | HTTP·화면 | `cmd/theora/console_design*.go`, `console_chat*.go`, `console/design.js.d/` ([[console-chat-composer]]) |
-| 넘김 대화 저장·받은편지함 행 | `core/store/assistant.go`(`AddHandoverChat`), `cmd/theora/console_inbox.go`(`consoleHandoverInbox`), `core/engine/assistant.go`(`assistantHandover`) |
+| 오염 표시·옛 넘김 입력 접두 | `core/engine/assistant.go`(`untrustedInput`, `assistantStartTaint`), `core/store/assistant.go`(`HandoverTurn`, `AssistantTaintedRuns`) |
 
 ## 저장 모델 (왜)
 
@@ -48,19 +48,22 @@ description: 설계 대화(designer)의 저장 모델, 초안·결정 카드·�
 
 ## Task 질문 대화
 
-사람 질문은 Task별 연결 대화에 표시하고 설계자가 확정 답을 기존 Task 입력에 접수한다. 표시와 정본 질문은 다르며 질문 자료는 문맥 오염 보호를 받는다. 게시·접수·알림과 옛 넘김 대화의 차이는 [[task-question-chat]]을 본다.
+사람 질문은 Task별 연결 대화에 표시하고 설계자가 확정 답을 기존 Task 입력에 접수한다. 표시와 정본 질문은 다르며 질문 자료는 문맥 오염 보호를 받는다. 게시·접수·알림은 [[task-question-chat]]을 본다.
 
-## 넘김 대화와 자동 지시 (handover-autosend)
+## 옛 넘김 대화 (remove-coordinator)
 
-넘김 대화는 전용 생성 함수 `AddHandoverChat`(`core/store/assistant.go`)만 만든다. 첫 입력은 엔진 고정 글이며 근거 자료(`handover.md`)는 첨부로만 싣는다. 첫 입력의 첫 줄 `T-<n> 넘김 분석`은 대화 제목이자 화면의 제목 변환 키라 언어와 무관하게 한국어 원문으로 저장하고, 그 뒤 줄과 첨부 머리의 역할 이름은 화면 역할명 `조율자`다 ([[screen-terms]]). `handover:`·`forward:` request id는 전용 함수만 만들 수 있고 일반 입력 경로는 거부한다 (`core/store/design_chats.go`의 `checkDesignUserRequest`).
+조율자가 사람에게 넘기던 시절에는 "T-<n> 넘김 분석" 대화가 있었고, 비서가 원인을 찾아 `theora task tell`로 조율자에게 바로 지시를 보낼 수 있었다 (`docs/design/handover-autosend.md`). 조율자 실행이 없어지면서 이 연결은 끊겼다. 설계 `docs/design/remove-coordinator.md` §4의 결과는 이렇다.
 
-**현재 상태 주의.** 예전에는 UI의 Telegram 감시가 이 함수를 부르고 Telegram으로 알렸다. Telegram 경로가 사라진 뒤 운영 코드에서 `AddHandoverChat`을 부르는 곳은 찾지 못했다(정의와 테스트 호출뿐). 그래서 새 넘김 대화를 여는 경로가 있는지는 이 위키가 확정하지 못했다. 이미 있는 넘김 대화는 그대로 동작한다. 엔진은 `chat_marks`의 `handover-chat:<chat>` 소유 기록과 `handover:<goal>/<task>:<run>` 입력이 함께 있는 대화에서만 정확한 `theora task tell`을 허용하고(`core/engine/assistant.go`의 `assistantHandover`) 성공하면 `handover-told:<turn>`을 기록한다. 현재 넘김이 있는 Task의 첫 턴이 끝난 답은 받은편지함의 `handover` 행으로 보인다 (`cmd/theora/console_inbox.go`의 `consoleHandoverInbox`; 넘김이 풀리거나 대화를 지우면 행이 빠진다).
+- **새 넘김 대화를 만들지 않는다.** 전용 생성 함수 `AddHandoverChat`, 받은편지함의 `handover` 행(`consoleHandoverInbox`), 자동 지시 callback(`assistantHandover`)과 그 승인 예외, 설계자 `handover` skill(`roles/designer/skills/`에는 없다)이 모두 지워졌다. 번역 표에서도 넘김 자동 처리 보고·실패·Telegram 도움말 문구를 걷었고, 실제로 이력 표시가 쓰는 `{0} 넘김 분석`·`조율자`는 남겼다 ([[screen-terms]]).
+- **이미 저장된 대화는 일반 대화로 읽고 쓴다.** 입력·첨부·`chat_marks`의 `handover`·`handover-chat`·`handover-told` 표식은 지우지 않는다 (`core/store/chat_marks.go`의 `HandoverKeys`, `core/store/assistant.go`의 `HandoverTurn`). 새 입력의 `theora task tell` 같은 PC 행동은 소유 표식이 있어도 자동 허용되지 않고 설정의 일반 ask/allow/deny 규칙과 오염 판정을 따른다. 오염 계승은 유지된다: `handover:`·`forward:`·`carried:` 접두 request id의 입력은 `untrustedInput`(`core/engine/assistant.go`)이 다른 agent 자료로 분류해 시작·이어받기·압축에서 오염을 넘긴다. `core/engine/contract_assistant_handover_test.go`가 소유 표식이 있는 대화의 새 입력과 끊긴 턴 재진입을 ask 승인·거부, 허용 규칙의 판정, deny 우선, 소유 표식 없음으로 나누어 확인하며, `task_chat_context_test.go`는 Task 대화가 옛 넘김 예외를 받지 않음을 단언한다.
+- **예약 접두는 여전히 막는다.** `handover:`·`forward:`·`newchat:`·`carried:` request id는 전용 함수만 만들 수 있고 일반 입력 경로는 거부한다 (`core/store/design_chats.go`의 `checkDesignUserRequest`).
+- **저장 제목은 한국어 원문이다.** 첫 줄 `T-<n> 넘김 분석`은 화면의 제목 변환 키라 언어와 무관하게 원문으로 남고 표시만 번역한다 (`cmd/theora/console/views.js.d/08-assistant-turn.js`의 `chatTitle`).
 
-설계 `docs/design/handover-autosend.md`의 결정은 이렇다. 비서가 원인을 찾아 `theora task tell <goal>/<task> "<지시>"`로 Maestro에게 바로 지시를 보낸다. 보내기 허용은 argv 모양(정확히 5개 인자), 대상 Task, 대화의 프로젝트 cwd가 모두 맞을 때만 판정 없이 허용된다. 받아들인 위험은 다른 agent가 쓴 근거 글의 영향을 받은 지시가 사람 확인 없이 갈 수 있다는 점이며 남는 방어는 Maestro 계약, 리뷰·gate, 사람의 사후 수정이다. 설계가 정한 "짧은 처리 보고를 Telegram으로 알린다"는 부분은 Telegram 제거로 현재 코드에 없다. 허용 쪽 코드는 `core/engine/maestro_tell.go`의 `TaskHandoverWaiting`과 위 `assistantHandover`에서 확인했다.
+새 Task 대화의 사람 답은 이것과 별개로 `answer_task`가 접수한다 ([[task-question-chat]]). 이 위키는 위 계약 테스트를 다시 실행하지 않았다.
 
 ## 비서 이름 (assistant-name)
 
-설정 `assistant.name`(1–20 rune, 빈칸 허용, `core/config/assistant.go`)이 있으면 화면·모델 입력의 대화 상대 이름이 그 값이고 없으면 `Theora`다. 받은편지함 비서 분석 행도 현재 설정의 이름을 `assistant_name`으로 싣는다 (`consoleHandoverInbox`). 엔진 packet의 `# Turn`에 `네 이름: <name>`을 넣고 이전 턴 답 앞 접두도 같은 이름을 쓴다. `core/engine/contract_assistant_test.go`가 이름 없음→`Theora`, 이름 있음→그 이름을 검사한다. 대화 상대 이름만 다룬다. "채팅/대화", "구현자/Maestro" 같은 용어 통일은 별도 Goal이며 [[screen-terms]]에 있다.
+설정 `assistant.name`(1–20 rune, 빈칸 허용, `core/config/assistant.go`)이 있으면 화면·모델 입력의 대화 상대 이름이 그 값이고 없으면 `Theora`다. 엔진 packet의 `# Turn`에 `네 이름: <name>`을 넣고 이전 턴 답 앞 접두도 같은 이름을 쓴다. `core/engine/contract_assistant_test.go`가 이름 없음→`Theora`, 이름 있음→그 이름을 검사한다. 대화 상대 이름만 다룬다. "채팅/대화", "구현자/Maestro" 같은 용어 통일은 별도 Goal이며 [[screen-terms]]에 있다.
 
 ## 다른 프로젝트로 보내기
 

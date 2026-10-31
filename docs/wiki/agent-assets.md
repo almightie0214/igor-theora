@@ -17,7 +17,7 @@ description: 구현자가 만드는 개발 도구·스킬 후보의 격리 저�
 
 ## 저장 (candidate-save)
 
-- 도구 스키마는 구현자에게만 붙는다 (`core/agent/schema.go`의 `assetSchemas()`, `core/agent/maestro.go`의 `acceptTerminal`). 검토자·원인 판정 등 다른 역할에는 없고 `Without`로 뺄 수 있다.
+- 도구 스키마는 구현자에게만 붙는다 (`core/agent/schema.go`의 `assetSchemas()`, `core/agent/role_tools.go`의 `acceptTerminal`). 검토자·원인 판정 등 다른 역할에는 없고 `Without`로 뺄 수 있다.
 - `save_skill{role,name,description,body}`: 알려진 역할 이름, 기존 Skill 이름 규칙(`skillNameValid`), 한 줄 1–200 rune 설명, 1–16,000 rune 본문. `save_tool{name,description,files[{path,content}]}`: UTF-8 텍스트 묶음. 경로는 묶음 상대이며 중복·대소문자 별칭·절대 경로·`..`·`.git`/`.theora`/`go.mod`/`tool.json` 이름·Windows 금지 문자를 거부한다. `tool.json`은 엔진이 이름·설명·파일별 digest로 만들며 입력으로 덮을 수 없다 (`core/agent/assets.go`의 `parseAssetInput`, `toolFiles`, `assetFilePath`).
 - 계약 스킬이나 내용이 다른 홈 스킬과 같은 이름이면 덮지 않고 충돌 오류다 (`skillConflict`). 같은 이름·같은 바이트는 통과한다.
 - 완성 방식: 정렬한 경로+바이트의 SHA-256 `assetDigest`를 구하고, 소유 루트의 `skills/<role>/<name>/` 또는 `tools/<name>/` 아래 `.asset-*` staging에 모두 쓴 뒤 `<digest>` 이름으로 rename한다 (`writeAsset`, `writeAssetFiles`). 같은 digest가 이미 있으면 내용을 대조해 멱등 성공이다. 쓰기·rename 실패는 완성 후보로 노출되지 않는다. 성공하면 엔진이 확인한 `owner/kind/role/name/digest`를 note `asset_candidate`로 남기고, note 기록이 실패하면 방금 만든 후보를 지운다. 반환 문구에 skill 본문이 들어 있어 작성자는 그 run 안에서 바로 쓸 수 있다.
