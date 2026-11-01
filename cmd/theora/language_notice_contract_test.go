@@ -136,9 +136,6 @@ func noticeRegisteredChat(t *testing.T, s *store.Store, id string, at time.Time)
 	designOK(t, s.AnswerDesignTurn(ctx, pending.ID, run, "PASS", store.DesignTurnMeta{}, at))
 	_, err = s.RegisterReadyDesign(ctx, chat, "g", 1, at)
 	designOK(t, err)
-	goal, err := s.Goal(ctx, "g")
-	designOK(t, err)
-	designOK(t, s.SetGoalDesignPublished(ctx, "g", goal.Design, store.DesignHash(goal.Design)))
 	return chat
 }
 

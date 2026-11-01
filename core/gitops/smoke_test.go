@@ -112,7 +112,6 @@ func TestRepository(t *testing.T) {
 	t.Run("WithBranch", checkWithBranch)
 	t.Run("OpenRejectsBareLinkedAndWrongBranch", checkOpenRejectsBareLinkedAndWrongBranch)
 	t.Run("InspectProjectWithoutCommit", checkInspectProjectWithoutCommit)
-	t.Run("DesignPublication", checkDesignPublication)
 }
 
 func TestOwnedWorktree(t *testing.T) {

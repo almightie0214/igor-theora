@@ -3,9 +3,7 @@ package gitops
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -83,96 +81,6 @@ func checkBuildHistory(t *testing.T) {
 				t.Fatal("unknown commit", ok, err)
 			}
 		})
-	}
-}
-
-func checkDesignPublication(t *testing.T) {
-	r, _, base := repository(t)
-	ctx := context.Background()
-	path, err := r.PrepareGoalDesign(ctx, base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if gitTest(t, path, "branch", "--show-current") != "" || gitTest(t, path, "rev-parse", "HEAD") != base {
-		t.Fatal("design worktree not detached at base")
-	}
-	body := "Design A\r\nSecond line\r\n"
-	first, err := r.CommitGoalDesign(ctx, path, "g", body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantHash := fmt.Sprintf("%x", sha256.Sum256([]byte(body)))
-	if hash, err := r.LatestDesignHash(ctx, "g", first); err != nil || hash != wantHash {
-		t.Fatal("source hash", hash, err)
-	}
-	if got, err := r.FileAt(ctx, first, "docs/design/g.md"); err != nil || string(got) != "Design A\nSecond line\n" {
-		t.Fatal("normalized document", string(got), err)
-	}
-	if got := gitTest(t, path, "show", "-s", "--format=%P%n%B", first); got != base+"\nDesign g\n\nDesign-Hash: "+wantHash {
-		t.Fatal("design parent/message", got)
-	}
-	checkDesignHistory(t, r, path, base, first)
-}
-
-func checkDesignHistory(t *testing.T, r *Repo, path, base, first string) {
-	ctx, dir := context.Background(), r.path
-	put(t, path, "stale.txt", "discard\n")
-	again, err := r.PrepareGoalDesign(ctx, first)
-	if err != nil || again != path {
-		t.Fatal("design preparation", again, err)
-	}
-	if _, err := os.Stat(filepath.Join(path, "stale.txt")); !os.IsNotExist(err) {
-		t.Fatal("stale file retained", err)
-	}
-	if gitTest(t, path, "rev-parse", "HEAD") != first {
-		t.Fatal("design preparation head changed")
-	}
-	if data, err := os.ReadFile(filepath.Join(path, "docs/design/g.md")); err != nil || string(data) != "Design A\nSecond line\n" {
-		t.Fatal("design preparation bytes", string(data), err)
-	}
-	second, err := r.CommitGoalDesign(ctx, path, "g", "Design B\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantHash := fmt.Sprintf("%x", sha256.Sum256([]byte("Design B\n")))
-	gitTest(t, path, "commit", "--allow-empty", "-qm", "Design g-extra")
-	head := gitTest(t, path, "rev-parse", "HEAD")
-	if hash, err := r.LatestDesignHash(ctx, "g", head); err != nil || hash != wantHash {
-		t.Fatal("nonexact subject erased identity", hash, err)
-	}
-	gitTest(t, path, "commit", "--allow-empty", "-qm", "Design g")
-	head = gitTest(t, path, "rev-parse", "HEAD")
-	for _, goal := range []string{"g", "absent"} {
-		if hash, err := r.LatestDesignHash(ctx, goal, head); err != nil || hash != "" {
-			t.Fatal("missing hash used an older publication", goal, hash, err)
-		}
-	}
-	if gitTest(t, path, "rev-parse", second+"^") != first || gitTest(t, dir, "rev-parse", "HEAD") != base {
-		t.Fatal("design changed parent or user branch")
-	}
-	checkDesignRejected(t, r, path, base)
-}
-
-func checkDesignRejected(t *testing.T, r *Repo, path, base string) {
-	ctx := context.Background()
-	before := gitTest(t, path, "rev-parse", "HEAD")
-	for _, goal := range []string{"", "-g", ".", "..", "a/b", "a\\b", "a b", "a\tb", "a\rb", "a\nb"} {
-		if _, err := r.CommitGoalDesign(ctx, path, goal, "invalid\n"); err == nil {
-			t.Fatal("invalid goal committed", goal)
-		}
-		if _, err := r.LatestDesignHash(ctx, goal, base); err == nil {
-			t.Fatal("invalid goal queried", goal)
-		}
-	}
-	task := taskTree(t, r, r.path, base)
-	if _, err := r.CommitGoalDesign(ctx, task, "g", "wrong location\n"); err == nil {
-		t.Fatal("task path accepted for design")
-	}
-	if got := gitTest(t, path, "rev-parse", "HEAD"); got != before {
-		t.Fatal("rejection changed design head", got)
-	}
-	if _, err := r.PrepareGoalDesign(ctx, strings.Repeat("a", 40)); err == nil {
-		t.Fatal("unknown base accepted")
 	}
 }
 

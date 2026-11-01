@@ -235,7 +235,7 @@ func wikiPackets(t *testing.T) {
 					t.Error("goals were not recorded before the librarian request")
 				}
 				packet := requestText(req)
-				requireText(t, packet, "g1", "Fixture", "docs/design/g1.md", f.task("t1").MergedCommit, "Original review and correction pair.", "- t1.txt")
+				requireText(t, packet, "g1", "Fixture", f.task("t1").MergedCommit, "Original review and correction pair.", "- t1.txt")
 				if update {
 					requireText(t, packet, "모드: 갱신", "docs/wiki/topic.md", "duplicate", "missing-page", "Project index.")
 				} else {
@@ -303,7 +303,7 @@ func wikiBatch(t *testing.T) {
 	f.write(".theora/lessons/g2.pairs.md", strings.Repeat("나", 7000)+"LESSON_END")
 	f.provider.set("wiki/librarian", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		packet := requestText(req)
-		requireText(t, packet, "Goal g1", "Goal g2", "Second goal", "docs/design/g2.md", f.task("other").MergedCommit)
+		requireText(t, packet, "Goal g1", "Goal g2", "Second goal", f.task("other").MergedCommit)
 		if strings.Count(packet, "가") != 7000 || strings.Count(packet, "나") != 5000 || strings.Contains(packet, "LESSON_END") {
 			t.Error("combined lessons were not capped at 12000 runes")
 		}

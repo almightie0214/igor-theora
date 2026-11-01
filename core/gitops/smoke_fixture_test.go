@@ -237,16 +237,16 @@ func revertRange(t *testing.T, mode string) (*Repo, string, string, string) {
 
 func checkRevertTree(t *testing.T, r *Repo, commit, to string) {
 	ctx := context.Background()
-	if files, err := r.ChangedFiles(ctx, to, commit); err != nil || !reflect.DeepEqual(files, []string{"file", "theora.budget.json"}) {
+	if files, err := r.ChangedFiles(ctx, to, commit); err != nil || !reflect.DeepEqual(files, []string{"docs/design/added.md", "docs/design/deleted.md", "docs/design/x.md", "file", "theora.budget.json"}) {
 		t.Fatal("inverse diff", files, err)
 	}
-	for name, want := range map[string]string{"file": "base\n", "sync": "main before landing\n", "theora.budget.json": "old budget\n", "docs/design/x.md": "new design\n", "docs/design/added.md": "new record\n"} {
+	for name, want := range map[string]string{"file": "base\n", "sync": "main before landing\n", "theora.budget.json": "old budget\n", "docs/design/x.md": "old design\n", "docs/design/deleted.md": "old record\n"} {
 		if got, err := r.FileAt(ctx, commit, name); err != nil || string(got) != want {
 			t.Fatalf("%s = %q, %v", name, got, err)
 		}
 	}
-	if _, err := r.FileAt(ctx, commit, "docs/design/deleted.md"); !errors.Is(err, ErrFileNotFound) {
-		t.Fatal("deleted record returned", err)
+	if _, err := r.FileAt(ctx, commit, "docs/design/added.md"); !errors.Is(err, ErrFileNotFound) {
+		t.Fatal("added record returned", err)
 	}
 }
 

@@ -873,9 +873,6 @@ func sharedCancelReview(t *testing.T, dir string) (*fixture, func(context.Contex
 	seedReviewerTask(f, "t1", f.base, first)
 	seedReviewerTask(f, "t2", first, last)
 	f.transition("goal-review", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	if err := f.db.SetGoalDesignPublished(f.ctx, "g1", "", store.DesignHash("")); err != nil {
-		t.Fatal(err)
-	}
 	a := &attemptState{task: f.task("goal-review"), stage: "goal_review"}
 	var err error
 	a.goalMerges, err = f.e.goalReviewMerges(f.ctx, "g1")

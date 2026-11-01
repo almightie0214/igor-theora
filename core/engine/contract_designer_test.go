@@ -321,7 +321,7 @@ func checkDesignRelatedSection(t *testing.T, f *fixture, section string, ids ...
 		designOK(t, err)
 		requireText(t, section, fmt.Sprintf("G-%d %s", goal.Seq, id))
 		requireText(t, section, id+" (title-"+id+"); status ", "summary: summary-"+id, "responsibility-"+id,
-			"design: docs/design/"+id+".md", "theora goal show "+id, "supply-"+id, "consume-"+id,
+			"design: 있음 (theora goal show "+id+"로 현재 등록본 확인)", "supply-"+id, "consume-"+id,
 			"supply-contract-"+id, "consume-contract-"+id)
 	}
 	if strings.Contains(section, "done-src (") {

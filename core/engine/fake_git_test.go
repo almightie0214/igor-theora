@@ -340,22 +340,10 @@ func (g *fakeGitBound) RevertCommit(ctx context.Context, from, to, message strin
 	if !ok {
 		return "", errors.New("unknown revert start")
 	}
-	after, ok := g.state.commits[to]
-	if !ok {
+	if _, ok := g.state.commits[to]; !ok {
 		return "", errors.New("unknown revert end")
 	}
-	files := fakeClone(before.files)
-	for name := range files {
-		if strings.HasPrefix(name, "docs/design/") {
-			delete(files, name)
-		}
-	}
-	for name, data := range after.files {
-		if strings.HasPrefix(name, "docs/design/") {
-			files[name] = data
-		}
-	}
-	return g.state.commit([]string{to}, files, message), nil
+	return g.state.commit([]string{to}, fakeClone(before.files), message), nil
 }
 
 func (g *fakeGitBound) AddWorktree(ctx context.Context, path, branch, base string) error {

@@ -42,7 +42,7 @@ func (e *Engine) designGoalContext(ctx context.Context, out *strings.Builder, bo
 func writeDesignGoal(out *strings.Builder, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) {
 	ref := "없음"
 	if goal.Design != "" {
-		ref = "docs/design/" + goal.ID + ".md (theora goal show " + goal.ID + "로 현재 등록본 확인)"
+		ref = "있음 (theora goal show " + goal.ID + "로 현재 등록본 확인)"
 	}
 	fmt.Fprintf(out, "\nG-%d %s (%s); status %s\nsummary: %s\nspec:\n%s\ndesign: %s\n", goal.Seq, goal.ID, goal.Title, graph.GoalStatus(tasks), goal.Summary, goal.Spec, ref)
 	sort.Slice(tasks, func(i, j int) bool { return tasks[i].ID < tasks[j].ID })

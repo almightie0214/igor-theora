@@ -68,9 +68,6 @@ func ensureDisplayColumns(db *sql.DB) error {
 			return fmt.Errorf("add %s.%s: %w", column.table, column.name, err)
 		}
 	}
-	if err := ensureDesignColumn(db); err != nil {
-		return err
-	}
 	return fillDesignFields(context.Background(), db)
 }
 
@@ -181,7 +178,7 @@ func (s *Store) TaskBySeq(ctx context.Context, seq int) (graph.Task, error) {
 func scanGoal(row interface{ Scan(...any) error }) (graph.Goal, error) {
 	var goal graph.Goal
 	var related string
-	err := row.Scan(&goal.ID, &goal.Title, &goal.Spec, &goal.Summary, &goal.DefectOf, &goal.Seq, &goal.Design, &goal.Issue, &goal.DesignPublished, &goal.Stopped, &goal.Priority, &related)
+	err := row.Scan(&goal.ID, &goal.Title, &goal.Spec, &goal.Summary, &goal.DefectOf, &goal.Seq, &goal.Design, &goal.Issue, &goal.Stopped, &goal.Priority, &related)
 	if errors.Is(err, sql.ErrNoRows) {
 		return graph.Goal{}, fmt.Errorf("read goal: %w", ErrGoalNotFound)
 	}

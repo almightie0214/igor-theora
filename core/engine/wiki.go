@@ -190,7 +190,7 @@ func (e *Engine) wikiPacket(ctx context.Context, head, lastBase string, goals []
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "\n## Goal %s — %s\n설계: docs/design/%s.md\n", id, goal.Title, id)
+		fmt.Fprintf(&b, "\n## Goal %s — %s\n", id, goal.Title)
 		for _, task := range tasks {
 			fmt.Fprintf(&b, "- %s: %s\n", task.ID, task.MergedCommit)
 		}

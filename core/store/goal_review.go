@@ -22,11 +22,10 @@ func (s *Store) StartGoalReviewRun(ctx context.Context, goal, task, designHash s
 		return 0, "", err
 	}
 	defer rollback(tx, &err)
-	var published string
-	if err = tx.QueryRowContext(ctx, "SELECT design,design_published FROM goals WHERE id=?", goal).Scan(&design, &published); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT design FROM goals WHERE id=?", goal).Scan(&design); err != nil {
 		return 0, "", err
 	}
-	if DesignHash(design) != designHash || published != designHash {
+	if DesignHash(design) != designHash {
 		return 0, "", nil
 	}
 	current, eligible, err := goalReviewCandidate(ctx, tx, goal, task, control.Supported)

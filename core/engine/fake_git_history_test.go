@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -90,12 +89,6 @@ func (g *fakeGitBound) UpstreamLog(ctx context.Context, from, to string) ([]stri
 	return lines, nil
 }
 
-func fakeDesignGoal(goal string) error {
-	if goal == "" || strings.ContainsAny(goal, "/\\ \t\r\n") || strings.HasPrefix(goal, "-") || goal == "." || goal == ".." {
-		return errors.New("goal id")
-	}
-	return nil
-}
 func (g *fakeGitBound) PrepareGoalDesign(ctx context.Context, start string) (string, error) {
 	err := g.begin(ctx, "PrepareGoalDesign", start)
 	defer g.state.mu.Unlock()
@@ -118,95 +111,4 @@ func (g *fakeGitBound) PrepareGoalDesign(ctx context.Context, start string) (str
 	}
 	g.state.worktrees[path] = fakeWorktree{head: start, dir: path}
 	return path, nil
-}
-func (g *fakeGitBound) CommitGoalDesign(ctx context.Context, path, goal, body string) (string, error) {
-	err := g.begin(ctx, "CommitGoalDesign", path, goal, body)
-	defer g.state.mu.Unlock()
-	if err != nil {
-		return "", err
-	}
-	if err := fakeDesignGoal(goal); err != nil {
-		return "", err
-	}
-	w, err := g.state.tree(path)
-	if err != nil {
-		return "", err
-	}
-	integration := filepath.Join(g.state.dir, ".theora", "worktrees", "integration")
-	if path != integration || w.branch != "" {
-		return "", errors.New("design commit requires the detached integration worktree")
-	}
-	rel := "docs/design/" + goal + ".md"
-	normalized := strings.ReplaceAll(body, "\r\n", "\n")
-	if err := fakeWriteDesign(path, rel, normalized); err != nil {
-		return "", err
-	}
-	files := fakeClone(g.state.commits[w.head].files)
-	files[rel] = []byte(normalized)
-	message := fmt.Sprintf("Design %s\n\nDesign-Hash: %x", goal, sha256.Sum256([]byte(body)))
-	id := g.state.commit([]string{w.head}, files, message)
-	g.state.setHead(path, id)
-	return id, nil
-}
-func fakeWriteDesign(path, rel, body string) error {
-	root, err := os.OpenRoot(path)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	for _, dir := range []string{"docs", "docs/design"} {
-		info, err := root.Lstat(dir)
-		if os.IsNotExist(err) {
-			err = root.Mkdir(dir, 0700)
-		} else if err == nil && !info.IsDir() {
-			return errors.New("design parent must be a directory without links")
-		}
-		if err != nil {
-			return err
-		}
-	}
-	info, err := root.Lstat(rel)
-	if err == nil && !info.Mode().IsRegular() {
-		return errors.New("design file must be regular without links")
-	}
-	if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	const draft = "docs/design/.goal-design-new"
-	file, err := root.OpenFile(draft, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return err
-	}
-	defer root.Remove(draft)
-	_, writeErr := file.WriteString(body)
-	if err := errors.Join(writeErr, file.Close()); err != nil {
-		return err
-	}
-	return root.Rename(draft, rel)
-}
-func (g *fakeGitBound) LatestDesignHash(ctx context.Context, goal, head string) (string, error) {
-	err := g.begin(ctx, "LatestDesignHash", goal, head)
-	defer g.state.mu.Unlock()
-	if err != nil {
-		return "", err
-	}
-	if err := fakeDesignGoal(goal); err != nil {
-		return "", err
-	}
-	if _, ok := g.state.commits[head]; !ok {
-		return "", errors.New("unknown design head")
-	}
-	for _, id := range g.state.history("", head) {
-		lines := strings.Split(g.state.commits[id].message, "\n")
-		if lines[0] != "Design "+goal {
-			continue
-		}
-		for _, line := range lines[1:] {
-			if hash, ok := strings.CutPrefix(line, "Design-Hash: "); ok {
-				return hash, nil
-			}
-		}
-		return "", nil
-	}
-	return "", nil
 }

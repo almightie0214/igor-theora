@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -25,26 +24,6 @@ func (r *Repo) RevertCommit(ctx context.Context, from, to, message string) (comm
 		}
 	}()
 	if _, err := r.run(ctx, r.path, nil, env, "read-tree", from); err != nil {
-		return "", err
-	}
-	paths, err := r.run(ctx, r.path, nil, env, "--literal-pathspecs", "ls-files", "-z", "--", "docs/design/")
-	if err != nil {
-		return "", err
-	}
-	var updates bytes.Buffer
-	for _, name := range bytes.Split(paths, []byte{0}) {
-		if len(name) != 0 {
-			updates.WriteString("0 0000000000000000000000000000000000000000\t")
-			updates.Write(name)
-			updates.WriteByte(0)
-		}
-	}
-	entries, err := r.run(ctx, r.path, nil, env, "--literal-pathspecs", "ls-tree", "-r", "-z", to, "--", "docs/design/")
-	if err != nil {
-		return "", err
-	}
-	updates.Write(entries)
-	if _, err := r.run(ctx, r.path, &updates, env, "update-index", "-z", "--index-info"); err != nil {
 		return "", err
 	}
 	tree, err := r.run(ctx, r.path, nil, env, "write-tree")

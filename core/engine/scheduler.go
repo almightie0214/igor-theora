@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // The only entry that changes task lifecycle state; stage work runs concurrently and outcomes apply on the next tick.
@@ -124,11 +123,7 @@ func (e *Engine) admit(ctx context.Context) error {
 		limit = e.deps.Slots.Available()
 	}
 	slots := max(0, limit-len(occupied))
-	selected, err := e.ready(ctx, ready, candidates, occupied, slots, limits.SharedPaths)
-	if err != nil {
-		return err
-	}
-	return e.startCandidates(ctx, ready, selected, slots)
+	return e.startCandidates(ctx, ready, graph.Startable(candidates, occupied, limits.SharedPaths), slots)
 }
 
 // Admits the non-Task roles before the Task occupancy snapshot.
@@ -160,50 +155,6 @@ func touchWaitsAfterAdmit(candidates []graph.TaskRef, occupied []graph.Task, sta
 	return graph.TouchWaits(waiting, active, shared)
 }
 
-// Recompute startable work when a Goal's design cannot be confirmed.
-func (e *Engine) ready(ctx context.Context, ready, candidates []graph.TaskRef, occupied []graph.Task, slots int, shared []string) ([]graph.TaskRef, error) {
-	checked := map[string]bool{}
-	for {
-		selected, id := designSelection(ready, graph.Startable(candidates, occupied, shared), slots, checked)
-		if id == "" {
-			return selected, nil
-		}
-		goal, err := e.deps.Store.Goal(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		valid, err := e.designOnMain(ctx, goal)
-		if err != nil {
-			return nil, err
-		}
-		checked[id] = true
-		if !valid {
-			var eligible []graph.TaskRef
-			for _, candidate := range candidates {
-				if candidate.GoalID != id {
-					eligible = append(eligible, candidate)
-				}
-			}
-			candidates = eligible
-		}
-	}
-}
-
-func designSelection(ready, candidates []graph.TaskRef, slots int, checked map[string]bool) ([]graph.TaskRef, string) {
-	var selected []graph.TaskRef
-	for _, group := range compareGroups(ready, candidates) {
-		if len(group) > slots {
-			continue
-		}
-		if id := group[0].GoalID; !checked[id] {
-			return nil, id
-		}
-		selected = append(selected, group...)
-		slots -= len(group)
-	}
-	return selected, ""
-}
-
 func (e *Engine) dependencyReady(ctx context.Context) ([]graph.TaskRef, error) {
 	tasks, edges, err := e.graph(ctx)
 	if err != nil {
@@ -216,17 +167,9 @@ func (e *Engine) dependencyReady(ctx context.Context) ([]graph.TaskRef, error) {
 	for key := range blocked {
 		delete(e.ctl.live, key)
 	}
-	goals, err := e.deps.Store.Goals(ctx)
-	if err != nil {
-		return nil, err
-	}
-	waiting := make(map[string]bool, len(goals))
-	for _, goal := range goals {
-		waiting[goal.ID] = store.DesignHash(goal.Design) != goal.DesignPublished
-	}
 	var ready []graph.TaskRef
 	for _, r := range e.executionReady(tasks, edges) {
-		if waiting[r.GoalID] || blocked[taskKey{r.GoalID, r.ID}] {
+		if blocked[taskKey{r.GoalID, r.ID}] {
 			continue
 		}
 		ready = append(ready, r)

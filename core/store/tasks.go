@@ -186,7 +186,7 @@ func encodeTaskChecks(task graph.Task) (string, error) {
 	return string(data), nil
 }
 
-const goalColumns = "id,title,spec,summary,defect_of,seq,design,issue,design_published,stopped,priority,related_goals"
+const goalColumns = "id,title,spec,summary,defect_of,seq,design,issue,stopped,priority,related_goals"
 const taskBaseColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,brief,allowed,compare,reverts,checks,switch_on_merge"
 const taskColumns = taskBaseColumns + ",CASE WHEN status='paused' THEN COALESCE(NULLIF(pause_reason,''),'user_stop') ELSE '' END"
 

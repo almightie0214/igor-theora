@@ -7,7 +7,6 @@ CREATE TABLE IF NOT EXISTS goals (
   priority INTEGER NOT NULL DEFAULT 0 CHECK (priority >= 0),
   first_request_order INTEGER NOT NULL DEFAULT 0 CHECK (first_request_order >= 0),
   design TEXT NOT NULL DEFAULT '',
-  design_published TEXT NOT NULL DEFAULT '',
   issue INTEGER NOT NULL DEFAULT 0,
   seq INTEGER,
   created_at TEXT NOT NULL);

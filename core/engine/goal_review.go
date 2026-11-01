@@ -125,10 +125,6 @@ func (e *Engine) startGoalReview(ctx context.Context, r graph.TaskRef) error {
 	if err != nil {
 		return err
 	}
-	valid, err := e.designOnMain(ctx, goal)
-	if err != nil || !valid {
-		return err
-	}
 	task, err := e.deps.Store.Task(ctx, r)
 	if err != nil {
 		return err
@@ -350,7 +346,7 @@ func (e *Engine) resetGoalReviewResults(ctx context.Context) error {
 // Each range is that Task's successful merge, never a continuous Goal diff.
 func (e *Engine) goalReviewPacket(ctx context.Context, goal graph.Goal, head string) (string, []goalReviewMerge, error) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Goal review\n\n# Goal\n\nGoal %s: %s\n\n%s\n\nDesign: docs/design/%s.md\n\n%s\n\n# Task\n\nID: goal-review\nTitle: Goal 전체 리뷰\n\n# Repository\n\nMain branch: %s\nHead: %s\n\n# Task merges\n", goal.ID, goal.Title, goal.Spec, goal.ID, goal.Design, e.deps.Branch, head)
+	fmt.Fprintf(&b, "# Goal review\n\n# Goal\n\nGoal %s: %s\n\n%s\n\n%s\n\n# Task\n\nID: goal-review\nTitle: Goal 전체 리뷰\n\n# Repository\n\nMain branch: %s\nHead: %s\n\n# Task merges\n", goal.ID, goal.Title, goal.Spec, goal.Design, e.deps.Branch, head)
 	ranges, err := e.goalReviewMerges(ctx, goal.ID)
 	if err != nil {
 		return "", nil, err

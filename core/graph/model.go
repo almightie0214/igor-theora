@@ -10,7 +10,6 @@ type Goal struct {
 	SummarySet      bool
 	Design          string
 	DesignSet       bool
-	DesignPublished string
 	Issue           int
 	Seq             int
 	Priority        int

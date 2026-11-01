@@ -30,9 +30,9 @@ type childMixedTickGit struct {
 	failure error
 }
 
-func (g childMixedTickGit) LatestDesignHash(context.Context, string, string) (string, error) {
+func (g childMixedTickGit) PrepareIntegration(ctx context.Context) (string, error) {
 	g.cancel()
-	return "", errors.Join(context.Canceled, g.failure)
+	return "", g.failure
 }
 
 func caseChildMixedTickFailure(t *testing.T) {
@@ -70,7 +70,6 @@ func checkChildMixedTickFailure(t *testing.T, failure error) {
 	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","design":"# Design","tasks":[{"id":"t","title":"task","spec":"spec","touches":["t.txt"]}]}`))
 	designOK(t, err)
 	designOK(t, p.deps.Store.AddGoal(ctx, goal, tasks, edges))
-	designOK(t, p.deps.Store.SetGoalDesignPublished(ctx, goal.ID, goal.Design, store.DesignHash(goal.Design)))
 	control, err := p.deps.Store.ExecutionControl(ctx)
 	designOK(t, err)
 	_, err = p.deps.Store.SelectExecution(ctx, store.ExecutionRequest{Action: "start", Scope: "project", ExpectedGeneration: control.Generation})
