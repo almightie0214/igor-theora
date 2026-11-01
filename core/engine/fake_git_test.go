@@ -783,26 +783,6 @@ func (g *fakeGitBound) RemoveOwner(path string) error {
 	}
 	return err
 }
-func (g *fakeGitBound) RemoveRegistered(ctx context.Context, path string) error {
-	err := g.begin(ctx, "RemoveRegistered", path)
-	defer g.state.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	if err := os.RemoveAll(path); err != nil {
-		return err
-	}
-	delete(g.state.worktrees, path)
-	return nil
-}
-func (g *fakeGitBound) DeleteTaskBranch(ctx context.Context, branch string) error {
-	err := g.begin(ctx, "DeleteTaskBranch", branch)
-	defer g.state.mu.Unlock()
-	if err == nil {
-		delete(g.state.branches, branch)
-	}
-	return err
-}
 func (g *fakeGitBound) Confirmed(ctx context.Context, path, branch string) bool {
 	err := g.begin(ctx, "Confirmed", path, branch)
 	defer g.state.mu.Unlock()

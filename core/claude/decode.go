@@ -126,10 +126,6 @@ type messageEvent struct {
 	} `json:"error"`
 }
 
-func decodeStream(r io.Reader) (codex.Response, error) {
-	return decodeProgress(r, nil)
-}
-
 // Attempt boundaries come from the shared client; blocks stay request-local.
 func decodeProgress(r io.Reader, observer codex.StreamObserver) (codex.Response, error) {
 	var result codex.Response

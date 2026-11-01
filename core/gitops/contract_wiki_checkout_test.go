@@ -33,25 +33,19 @@ func checkWikiCheckoutBytes(t *testing.T) {
 				t.Fatal(err)
 			}
 			gitTest(t, path, "checkout-index", "-a")
-			at, err := r.WikiAt(ctx, base)
-			if err != nil {
-				t.Fatal(err)
-			}
+			at := committedWiki(t, r, base)
 			work, err := r.WikiWorktree(ctx, path)
 			if err != nil {
 				t.Fatal(err)
 			}
 			for name, want := range protected {
-				if string(at[name].Data) != want || string(work[name].Data) != strings.ReplaceAll(want, "\n", "\r\n") {
+				if string(at[name]) != want || string(work[name].Data) != strings.ReplaceAll(want, "\n", "\r\n") {
 					t.Fatal("blob and checkout bytes conflated", name, at[name], work[name])
 				}
 			}
 			put(t, path, "docs/wiki/index.md", "Index\nUpdated\n")
 			commit := wikiCommit(t, r, path, base, 1, "g")
-			after, err := r.WikiAt(ctx, commit)
-			if err != nil {
-				t.Fatal(err)
-			}
+			after := committedWiki(t, r, commit)
 			for name := range protected {
 				if !reflect.DeepEqual(after[name], at[name]) {
 					t.Fatal("untouched checkout changed protected blob", name, after[name])

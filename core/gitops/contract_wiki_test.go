@@ -55,11 +55,33 @@ func wikiCommit(t *testing.T, r *Repo, path, base string, run int64, goals ...st
 	return commit
 }
 
+// committedWiki reads the committed wiki blobs; worktree kinds stay with WikiWorktree.
+func committedWiki(t *testing.T, r *Repo, commit string) map[string][]byte {
+	t.Helper()
+	ctx := context.Background()
+	names, err := r.BaseTreeFiles(ctx, commit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string][]byte{}
+	for _, name := range names {
+		if !strings.HasPrefix(name, "docs/wiki/") {
+			continue
+		}
+		data, err := r.FileAt(ctx, commit, name)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		files[name] = data
+	}
+	return files
+}
+
 func checkWikiCommit(t *testing.T) {
 	r, dir, base, path := newWikiTree(t)
 	ctx := context.Background()
-	if files, err := r.WikiAt(ctx, base); err != nil || len(files) != 0 {
-		t.Fatal("absent committed wiki", files, err)
+	if files := committedWiki(t, r, base); len(files) != 0 {
+		t.Fatal("absent committed wiki", files)
 	}
 	if files, err := r.WikiWorktree(ctx, path); err != nil || len(files) != 0 {
 		t.Fatal("absent worktree wiki", files, err)
@@ -73,14 +95,14 @@ func checkWikiCommit(t *testing.T) {
 	if got := gitTest(t, path, "show", "-s", "--format=%B", first); got != "Wiki 11\n\nWiki-Base: "+base+"\nWiki-Goals: g-one g-two" {
 		t.Fatal("message", got)
 	}
-	files, err := r.WikiAt(ctx, first)
-	want := map[string]WikiFile{
-		"docs/wiki/index.md":         {Kind: "file", Data: []byte("index\x00\r\n")},
-		"docs/wiki/nested/[page].md": {Kind: "file", Data: []byte("page\n")},
-		"docs/wiki/.gitignore":       {Kind: "file", Data: []byte(".obsidian/\n")},
+	files := committedWiki(t, r, first)
+	want := map[string][]byte{
+		"docs/wiki/index.md":         []byte("index\x00\r\n"),
+		"docs/wiki/nested/[page].md": []byte("page\n"),
+		"docs/wiki/.gitignore":       []byte(".obsidian/\n"),
 	}
-	if err != nil || !reflect.DeepEqual(files, want) {
-		t.Fatal("committed map", files, err)
+	if !reflect.DeepEqual(files, want) {
+		t.Fatal("committed map", files)
 	}
 	if data, err := r.FileAt(ctx, first, "file"); err != nil || string(data) != "base\n" {
 		t.Fatal("unrelated staged content committed", string(data), err)
@@ -102,21 +124,25 @@ func checkWikiIgnore(t *testing.T) {
 	put(t, path, "docs/wiki/.gitignore", "custom\n")
 	put(t, path, "docs/wiki/index.md", "index\n")
 	commit := wikiCommit(t, r, path, base, 1, "g")
-	files, err := r.WikiAt(context.Background(), commit)
-	if err != nil || string(files["docs/wiki/.gitignore"].Data) != "custom\n" {
-		t.Fatal("existing ignore changed", files, err)
+	committed := committedWiki(t, r, commit)
+	if string(committed["docs/wiki/.gitignore"]) != "custom\n" {
+		t.Fatal("existing ignore changed", committed)
 	}
 	after, err := r.WikiWorktree(context.Background(), path)
-	if err != nil || !reflect.DeepEqual(files, after) {
-		t.Fatal("commit/worktree maps differ", files, after, err)
+	if err != nil || len(committed) != len(after) {
+		t.Fatal("commit/worktree maps differ", committed, after, err)
+	}
+	for name, data := range committed {
+		if file, ok := after[name]; !ok || string(file.Data) != string(data) {
+			t.Fatal("commit/worktree maps differ", committed, after)
+		}
 	}
 	if err := os.Remove(filepath.Join(path, "docs/wiki/index.md")); err != nil {
 		t.Fatal(err)
 	}
 	deleted := wikiCommit(t, r, path, base, 2, "g")
-	files, err = r.WikiAt(context.Background(), deleted)
-	if err != nil || len(files) != 1 {
-		t.Fatal("deletion not committed", files, err)
+	if files := committedWiki(t, r, deleted); len(files) != 1 {
+		t.Fatal("deletion not committed", files)
 	}
 }
 
@@ -189,13 +215,8 @@ func checkWikiTreeKind(t *testing.T) {
 				t.Fatal("fixture is not a regular checkout file", info, err)
 			}
 			want := map[string]WikiFile{"docs/wiki/link.md": {Kind: "symlink", Data: []byte("index.md")}}
-			for _, read := range []func() (map[string]WikiFile, error){
-				func() (map[string]WikiFile, error) { return r.WikiAt(ctx, head) },
-				func() (map[string]WikiFile, error) { return r.WikiWorktree(ctx, path) },
-			} {
-				if files, err := read(); err != nil || !reflect.DeepEqual(files, want) {
-					t.Fatal("Git symlink kind lost", files, err)
-				}
+			if files, err := r.WikiWorktree(ctx, path); err != nil || !reflect.DeepEqual(files, want) {
+				t.Fatal("Git symlink kind lost", files, err)
 			}
 			checkWikiLinkChange(t, r, path, head, mode)
 		})
@@ -207,15 +228,9 @@ func checkWikiOtherKind(t *testing.T) {
 	put(t, path, "docs/wiki/module.md/inside.md", "must not read submodule contents\n")
 	gitTest(t, path, "update-index", "--add", "--cacheinfo", "160000,"+base+",docs/wiki/module.md")
 	gitTest(t, path, "commit", "-qm", "gitlink fixture")
-	head := gitTest(t, path, "rev-parse", "HEAD")
 	want := map[string]WikiFile{"docs/wiki/module.md": {Kind: "other"}}
-	for _, read := range []func() (map[string]WikiFile, error){
-		func() (map[string]WikiFile, error) { return r.WikiAt(context.Background(), head) },
-		func() (map[string]WikiFile, error) { return r.WikiWorktree(context.Background(), path) },
-	} {
-		if files, err := read(); err != nil || !reflect.DeepEqual(files, want) {
-			t.Fatal("Git non-file kind lost or directory traversed", files, err)
-		}
+	if files, err := r.WikiWorktree(context.Background(), path); err != nil || !reflect.DeepEqual(files, want) {
+		t.Fatal("Git non-file kind lost or directory traversed", files, err)
 	}
 }
 
@@ -243,10 +258,11 @@ func checkWikiLinkChange(t *testing.T, r *Repo, path, head, mode string) {
 		}
 		return
 	}
-	files, err := r.WikiAt(ctx, commit)
-	want := WikiFile{Kind: "symlink", Data: []byte("index.md")}
-	if err != nil || !reflect.DeepEqual(files["docs/wiki/link.md"], want) {
-		t.Fatal("commit changed link kind", files, err)
+	if files := committedWiki(t, r, commit); string(files["docs/wiki/link.md"]) != "index.md" {
+		t.Fatal("commit changed link bytes", files)
+	}
+	if entry := gitTest(t, path, "ls-tree", commit, "--", "docs/wiki/link.md"); !strings.HasPrefix(entry, "120000 blob ") {
+		t.Fatal("commit changed link kind", entry)
 	}
 }
 
@@ -269,17 +285,16 @@ func checkWikiRetained(t *testing.T) {
 		if got := gitTest(t, dir, "rev-parse", "--verify", ref); got != commit {
 			t.Fatal("wiki pin missing", ref, got)
 		}
-		files, err := r.WikiAt(ctx, commit)
-		if err != nil || string(files["docs/wiki/index.md"].Data) != "retained wiki\n" {
-			t.Fatal("pending wiki lost after gc", files, err)
+		if files := committedWiki(t, r, commit); string(files["docs/wiki/index.md"]) != "retained wiki\n" {
+			t.Fatal("pending wiki lost after gc", files)
 		}
 	}
 	if err := r.ReleaseWiki(ctx, 12); err != nil {
 		t.Fatal(err)
 	}
 	gitTest(t, dir, "gc", "--prune=now")
-	if _, err := r.WikiAt(ctx, second); err == nil {
-		t.Fatal("released wiki remains pinned")
+	if ok, err := r.CommitExists(ctx, second); err != nil || ok {
+		t.Fatal("released wiki remains pinned", ok, err)
 	}
 	if got := gitTest(t, dir, "rev-parse", "--verify", "refs/theora-wiki/11"); got != first {
 		t.Fatal("release removed a different run pin", got)
@@ -290,8 +305,8 @@ func checkWikiRetained(t *testing.T) {
 		}
 	}
 	gitTest(t, dir, "gc", "--prune=now")
-	if _, err := r.WikiAt(ctx, first); err == nil {
-		t.Fatal("released first wiki remains pinned")
+	if ok, err := r.CommitExists(ctx, first); err != nil || ok {
+		t.Fatal("released first wiki remains pinned", ok, err)
 	}
 	if gitTest(t, dir, "rev-parse", "HEAD") != base {
 		t.Fatal("wiki release moved user branch")
@@ -325,17 +340,16 @@ func checkWikiLinks(t *testing.T) {
 	if commit, err := r.CommitWiki(context.Background(), path, base, 1, []string{"g"}); err == nil || commit != "" {
 		t.Fatal("new symlink committed", commit, err)
 	}
-	files, err = r.WikiWorktree(context.Background(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
 	// 비정상 tree도 읽기 API가 종류를 보존해야 제출 검사가 거부할 수 있다.
 	gitTest(t, path, "add", "docs/wiki")
 	gitTest(t, path, "commit", "-qm", "link fixture")
 	commit := gitTest(t, path, "rev-parse", "HEAD")
-	at, err := r.WikiAt(context.Background(), commit)
-	if err != nil || !reflect.DeepEqual(at, files) {
-		t.Fatal("git tree followed link", at, files, err)
+	if files, err := r.WikiWorktree(context.Background(), path); err != nil || files["docs/wiki/link.md"].Kind != "symlink" {
+		t.Fatal("git tree followed link", files, err)
+	}
+	// 커밋된 blob은 링크 대상이고 대상 파일 내용이 아니다.
+	if at := committedWiki(t, r, commit); string(at["docs/wiki/link.md"]) != "index.md" {
+		t.Fatal("commit followed link", at)
 	}
 	checkWikiRootLink(t, r, path, base)
 	if gitTest(t, dir, "rev-parse", "HEAD") != base {
@@ -448,9 +462,6 @@ func checkWikiInput(t *testing.T) {
 	r, dir, base, path := newWikiTree(t)
 	ctx := context.Background()
 	for _, id := range []string{"HEAD", "--bad", strings.Repeat("0", 40)} {
-		if _, err := r.WikiAt(ctx, id); err == nil {
-			t.Fatal("invalid tree accepted", id)
-		}
 		if _, _, err := r.WikiHistory(ctx, id); err == nil {
 			t.Fatal("invalid history accepted", id)
 		}
@@ -483,9 +494,6 @@ func checkWikiInput(t *testing.T) {
 	cancel()
 	if err := r.ReleaseWiki(canceled, 1); !errors.Is(err, context.Canceled) {
 		t.Fatal("release cancellation", err)
-	}
-	if _, err := r.WikiAt(canceled, base); !errors.Is(err, context.Canceled) {
-		t.Fatal("read cancellation", err)
 	}
 	if _, err := r.CommitWiki(canceled, path, base, 1, []string{"g"}); !errors.Is(err, context.Canceled) {
 		t.Fatal("commit cancellation", err)

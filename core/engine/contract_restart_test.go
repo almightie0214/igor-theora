@@ -687,9 +687,10 @@ func caseRestartInvalidMaterialResets(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "branch":
-				if err := f.git.DeleteTaskBranch(f.ctx, a.branch); err != nil {
-					t.Fatal(err)
-				}
+				g := f.git.(*fakeGit)
+				g.state.mu.Lock()
+				delete(g.state.branches, a.branch)
+				g.state.mu.Unlock()
 			case "events":
 
 				if err := f.db.AppendEvent(f.ctx, a.runID, "model_request", "{", f.clock.Now()); err != nil {

@@ -113,14 +113,6 @@ func (e *Engine) startWiki(ctx context.Context) error {
 	return nil
 }
 
-func wikiFiles(files map[string]gitops.WikiFile) map[string]agent.WikiFile {
-	result := make(map[string]agent.WikiFile, len(files))
-	for name, file := range files {
-		result[name] = agent.WikiFile{Kind: file.Kind, Content: string(file.Data)}
-	}
-	return result
-}
-
 func (e *Engine) runWiki(ctx context.Context, a *attemptState, spec agent.Spec, goals []string, lastBase string) error {
 	err := e.removeTaskTree(ctx, a.worktree, "")
 	if err == nil {
@@ -150,11 +142,10 @@ func (e *Engine) runWiki(ctx context.Context, a *attemptState, spec agent.Spec, 
 
 func (e *Engine) executeWiki(ctx context.Context, a *attemptState, spec agent.Spec, goals []string, lastBase string) error {
 	// Compare checkout bytes on both sides, including Git's checkout filters.
-	files, err := e.deps.Git.WikiWorktree(ctx, a.worktree)
+	before, err := e.deps.Git.WikiWorktree(ctx, a.worktree)
 	if err != nil {
 		return err
 	}
-	before := wikiFiles(files)
 	spec.Packet, err = e.wikiPacket(ctx, a.base, lastBase, goals, before)
 	if err != nil {
 		return err
@@ -164,7 +155,7 @@ func (e *Engine) executeWiki(ctx context.Context, a *attemptState, spec agent.Sp
 		if err != nil {
 			return err
 		}
-		return agent.ValidateWiki(before, wikiFiles(files))
+		return agent.ValidateWiki(before, files)
 	}
 	answer, err := agent.Run(ctx, spec)
 	a.usage = store.Usage{Input: answer.Usage.Input, Output: answer.Usage.Output, CachedInput: answer.Usage.CachedInput}
@@ -182,7 +173,7 @@ func (e *Engine) executeWiki(ctx context.Context, a *attemptState, spec agent.Sp
 	return e.writeNote(ctx, a.runID, map[string]any{"wiki_commit": commit})
 }
 
-func (e *Engine) wikiPacket(ctx context.Context, head, lastBase string, goals []string, files map[string]agent.WikiFile) (string, error) {
+func (e *Engine) wikiPacket(ctx context.Context, head, lastBase string, goals []string, files map[string]gitops.WikiFile) (string, error) {
 	var b strings.Builder
 	mode := "갱신"
 	if _, ok := files["docs/wiki/index.md"]; !ok {
@@ -226,7 +217,7 @@ func (e *Engine) wikiPacket(ctx context.Context, head, lastBase string, goals []
 	for _, issue := range agent.WikiIssues(files) {
 		fmt.Fprintf(&b, "- %s\n", issue)
 	}
-	fmt.Fprintf(&b, "\n## 현재 docs/wiki/index.md\n%s", files["docs/wiki/index.md"].Content)
+	fmt.Fprintf(&b, "\n## 현재 docs/wiki/index.md\n%s", string(files["docs/wiki/index.md"].Data))
 	return b.String(), nil
 }
 
