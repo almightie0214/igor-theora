@@ -16,9 +16,9 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 
 - [[task-lifecycle]] — 상태 전이, 단계, 재진입, 스케줄러와 빈자리 배정(선점 없음)
 - [[fresh-attempt]] — 소모 실패 source와 검토자 판단, 한 번 적용, 새 모델·대화, 분할·사람 답, 순환 알림과 reopen
-- [[engine-process]] — 감독 부모/엔진 자식/UI, 초기화의 입력 활성화와 실패 중단, wake, Goal 완료 때의 일괄 재빌드 판정과 상한 없는 안전 교체 대기, `switch_on_merge`, 설정 판본
+- [[engine-process]] — 감독 부모/엔진 자식/UI, 초기화 순서와 실패 중단, wake, Goal 완료 때의 일괄 재빌드 판정과 상한 없는 안전 교체 대기, `switch_on_merge`, 설정 판본
 - [[exec-control-selection]] — 실행 제어가 저장된 실행 선택 하나인 이유와 구조, 지워진 계약·mode·긴급종료, DB 판본 호환 규칙, 비교 Goal 시작·종료
-- [[task-batch-execution]] — 상태별 보드 헤더의 일괄 시작·정지가 프로젝트당 `scope:tasks` 한 요청·한 transaction인 구조, Open의 native optimize, 입력 위치 보충·알림 조회의 후보 먼저 고르기
+- [[task-batch-execution]] — 상태별 보드 헤더의 일괄 시작·정지가 프로젝트당 `scope:tasks` 한 요청·한 transaction인 구조, Open의 native optimize, 알림 조회의 후보 먼저 고르기
 - [[implementer-commands]] — 구현 명령의 허용 목록·승인 제거, 고정 거부 정책, 무출력 한도(`tools.run_idle_timeout`), 좁힌 환경, 제거된 Task 명령 승인과 남은 비서 승인
 - [[task-git-state]] — 구현 명령 뒤 Task worktree의 HEAD·브랜치·Git 작업 상태 검증, 기록 note, 재진입·이어받기와 이상 tree 보존
 - [[roles-and-agent-loop]] — 여섯 설정 역할(필수는 구현자·검토자 둘)과 advisor·cause·designer, 없어진 보고자·조율자와 남은 이력 읽기, 계약 조립과 Theora 저장소 규칙(`theora.md`)의 `go.mod` module 판정, 모델 루프, 캐시 유지
@@ -31,19 +31,21 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 
 ## 저장과 외부 연결
 
-- [[storage-sqlite]] — 프로젝트 DB와 홈 DB, 표 그룹, `chat_marks` 단일 표식 표(전달 알림 출처 포함), Task 입력 비트 `task_inputs_active`(엔진 초기화의 `ActivateTaskInputs`가 원자적으로 켬), 읽기 전용 연결과 변경 알림
-- [[human-question-scope]] — 사람 질문·답 대기·입력 연결이 대상 Task의 실행 계보만 읽는 Store 구조(`scopedRunsSQL`·`runTaskSQL`), 소비자 표, plan 검증 소유, 뒤이은 입력 활성화와 확인하지 못한 것
+- [[storage-sqlite]] — 프로젝트 DB와 홈 DB, `schema.sql` 정본과 `user_version` 확인 `Open`(보충 코드 없음), 표 그룹, `chat_marks` 단일 표식 표(전달 알림 출처 포함), 지워진 입력 활성화 표식, 읽기 전용 연결과 변경 알림
+- [[usage-table]] — 모델 호출·판정 호출 하나가 `usage` 행 하나인 표: 열 의미, `AppendEvent`/`AddJudgeCall` 쓰기, 읽는 곳과 인덱스, 지워진 사용량 저장소, 판정기 월 상한의 프로젝트 합산
+- [[domain-tables]] — 결정·advisor 질문·요청·사람 질문·Task 입력·답 대기·실패 판단이 events note 대신 각자의 표인 구조, 쓰는 곳과 읽는 곳, 아직 note로 남은 것
+- [[human-question-scope]] — 사람 질문·답 대기·입력 연결이 대상 Task의 실행 계보만 읽는 Store 구조(`scopedRunsSQL`·`runTaskSQL`), `human_questions` 표 위의 소비자, plan 검증 소유와 확인하지 못한 것
 - [[push-notifications]] — Telegram을 대신한 기기별 PWA Web Push: 빈 신호 + journal, UI 단일 감시와 기기별 발신, 구독·만료·취소 경계, 서비스 worker, 언어, 확인하지 못한 것
 - [[git-and-publishing]] — Git 실행 보호, 소유 worktree, upstream push 한 길의 게시와 로컬 bare origin 보장, 위키 commit(설계 발행은 없음), hosting 판정
 - [[providers-and-accounts]] — provider와 계정, Codex API 공용 포털 잔액·조직 확인, Responses 캐시 식별자, 계정 선택과 실패·대기
-- [[judge-service]] — 판정 방식과 기능별 제한, PC Jev 월 원장·경고·설정 저장 경계
+- [[judge-service]] — 판정 방식과 기능별 제한, `usage` 판정 행, PC Jev 월 상한(프로젝트 합산)·90% 경고·설정 저장 경계
 - [[config-and-home]] — 홈과 프로젝트 `.theora`, 설정 병합과 기본값, 모르는 키를 거부하는 로드 오류, 역할 상속(reviewer 부모)와 지워진 역할 키, 언어
 - [[first-run-and-hosting]] — 처음 사용자의 Git·계정·브랜치 안내와 gh 기본 경로, `not_github` 등 hosting 꺼진 이유
 - [[mcp-and-landing-check]] — MCP 연결 범위, 이미지 증거, 착륙 확인
 
 ## 화면과 대화
 
-- [[usage-analysis]] — 응답별 사용량·두 캐시 지표, 계정 한도 이력, 필터·그래프와 해석 경계
+- [[usage-analysis]] — `usage` 표 기반 응답별 사용량·두 캐시 지표, 계정 한도 이력, 필터·그래프와 해석 경계
 - [[console-ui]] — 서버 경계, 번들·갱신 경로, 공통 로그의 머리·본문 폭과 스크롤, JSON 읽기 오류 출처, 엔진 상태·재시작 토스트, 아이콘
 - [[screen-demand-read]] — 목록 행에서 `spec`·`touches` 분리, 보드 본문 검색을 `/api/project-search` 키 조회로 바꾼 구조(`27-board-search.js`), 공유 출처 읽기의 취소·합류, SSE 고정 5초 송신 제한 제거와 요청 수명 취소
 - [[decision-view]] — 결정의 명시 원천·응답·질문 연결, 읽기 전용 API와 콘솔 목록·상세 왕복

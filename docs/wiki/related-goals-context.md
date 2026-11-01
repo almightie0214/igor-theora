@@ -10,13 +10,13 @@ description: 등록 Goal의 related_goals 목록의 저장·검증·생략 의�
 
 | 책임 | 위치 |
 | --- | --- |
-| 정본 열 `goals.related_goals TEXT NOT NULL DEFAULT '[]'` | `core/store/schema.sql`, 기존 DB의 열 보충은 `core/store/goal_related.go`의 `ensureGoalRelated` ([[storage-sqlite]]) |
+| 정본 열 `goals.related_goals TEXT NOT NULL DEFAULT '[]'` | `core/store/schema.sql` (열을 보충하는 코드는 없고 판본이 맞지 않으면 열기를 거부한다, [[storage-sqlite]]) |
 | 형식 검사 | `core/graph/spec.go`의 `applyRelatedGoals`: 1–40자 소문자 slug, 자기 참조·중복 거부. patch의 `goal` 필드 허용은 `core/graph/goal_patch.go` |
 | 대상 존재 검사 | `core/store/goal_related.go`의 `checkGoalRelated`: 같은 프로젝트의 등록된 비예약 Goal만 허용, 아니면 `related_goals_unknown` `SpecError`. 완료·닫힌 Goal도 참조할 수 있다 |
 | 열 읽기 | `goalColumns`(`core/store/tasks.go`)·`scanGoal`(`core/store/seq.go`)이 `parseGoalRelated`로 같은 카드 파서를 거친다. 잘못 저장된 값은 빈 문맥이 아니라 오류다 |
 | 변경 기록 | `core/store/goal_update.go`의 `update_goal` note가 `related_goals`의 변경 전·후를 남긴다 |
 
-**생략과 `[]`의 구별**이 핵심 계약이다. 새 Goal에서 생략하면 빈 목록, `goal update` patch와 같은 id 초안의 등록에서 생략하면 저장값 유지, 명시 `[]`는 비움이다. 같은 id 초안 등록은 카드를 patch의 `goal`로 그대로 넘기므로(`core/store/design_goal.go`) 생략이 저장값 유지로 이어진다. 대상 검증이 실패하면 Goal·Task·edge·note가 함께 rollback된다. 읽기 전용 연결(`OpenReadOnly`)은 열이 없으면 설치하지 않고 `ErrReadSchemaUnsupported`로 거부한다.
+**생략과 `[]`의 구별**이 핵심 계약이다. 새 Goal에서 생략하면 빈 목록, `goal update` patch와 같은 id 초안의 등록에서 생략하면 저장값 유지, 명시 `[]`는 비움이다. 같은 id 초안 등록은 카드를 patch의 `goal`로 그대로 넘기므로(`core/store/design_goal.go`) 생략이 저장값 유지로 이어진다. 대상 검증이 실패하면 Goal·Task·edge·note가 함께 rollback된다. 열은 `schema.sql`의 `goals.related_goals TEXT NOT NULL DEFAULT '[]'` 정의에 있고, 읽기 전용 연결(`OpenReadOnly`)은 schema를 적용하지 않으며 `user_version`이 맞지 않으면 열기 자체를 거부한다([[storage-sqlite]]).
 
 내보내기는 `cmd/theora/goal_show.go`의 `theora goal show <goal>`이 `related_goals`를 `summary` 바로 뒤에 저장 순서 그대로 항상 배열로 쓴다(빈 목록도 `[]`). 등록 Goal 정의 JSON을 만드는 `core/engine/goal_definition.go`의 `goalDefinition`도 목록을 싣는다. 정본 규칙은 `docs/core/design/05-storage.md`, `10-cli.md` §10.3–§10.4다.
 

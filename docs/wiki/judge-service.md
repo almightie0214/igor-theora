@@ -31,15 +31,16 @@ description: 교훈·관련 파일·메모리 선택 등에 쓰는 판정 서비
 
 - 호출 시작에 현재 설정과 요청 객체의 snapshot을 받아 admission(상한·401 정지), 요청, 사용량·모델·입력 기록까지 같은 snapshot을 쓴다. 설정이 바뀌어도 진행 중 호출은 시작 값으로 끝난다 ([[engine-process]]의 설정 판본과 별개 경로).
 - 질문은 `codex.Judge`가 40개씩 나눠 최대 4개를 동시에 보내고(`Nouls`) 사용량을 합친다. 채팅 방식은 묶음마다 고정 지시문 + state·질문 JSON 한 항목 + id별 필수 `number` 출력 스키마로 한 번 요청한다 ([[providers-and-accounts]]). 이 요청은 `observedProvider` 밖이라 역할의 backoff·인증 대기를 바꾸지 않는다.
-- 사용량은 `judge_usage`에 목적·Task·run·model·requests·input_tokens·output_tokens·error로 남긴다. 채팅 판정의 출력 토큰도 기록하되 TypeSafe 입력 비용·월 상한에는 더하지 않는다. 비용 칸은 TypeSafe 행에만 채운다 ([[storage-sqlite]]).
+- 판정 호출 한 번이 프로젝트 `usage` 표의 `kind='judge'` 행 하나다(목적이 stage, Goal·Task·run·provider·model·input·output·status). 실패도 `failed`로 한 행 남기고, admission이 건너뛰거나 `ErrJudgeOff`면 행이 없다. 예전의 `judge_usage` 표와 그 `requests` 칸은 없고, 화면의 requests는 호출 수다. provider 열은 `config.Judge.ModelID()`의 접두사(`typesafe`, 로컬 서버는 `local`, 채팅은 해당 provider)이고 `estimated_usd`는 Jev 행에만 있다. 채팅 판정의 출력 토큰도 기록하되 TypeSafe 입력 비용·월 상한에는 더하지 않는다. 비용 칸은 `provider='typesafe'` 행에만 채운다 (`core/engine/judge_usage.go`의 `judgeRecord`, `core/store/usage.go`의 `JudgeTotals`, [[usage-table]]).
 
-## PC 전체 월 원장과 설정
+## PC 전체 월 상한과 설정
 
-설계 `docs/design/unbounded-runs.md`는 실행 자체의 토큰·시간 예산과 별도로 Jev의 추정 지출을 PC 전체 UTC 월 단위로 관리한다. `monthly_usd_cap` 생략은 $5, 명시적 0은 무제한이다. 양수 상한에 이미 도달했거나 원장·감사 조사에 실패하면 새 Jev 전송을 생략하지만 Task나 대화 자체를 종료하지 않는다. 이미 시작한 배치·재시도는 상한을 넘길 수 있으므로 외부 청구의 절대 상한은 아니다. 로컬·채팅 방식은 이 달러 admission에 넣지 않는다.
+설계 `docs/design/unbounded-runs.md`는 실행 자체의 토큰·시간 예산과 별도로 Jev의 추정 지출을 PC 전체 UTC 월 단위로 관리한다. `monthly_usd_cap` 생략은 $5, 명시적 0은 무제한이다. 양수 상한에 이미 도달했거나 합계 조사에 실패하면 새 Jev 전송을 생략하지만 Task나 대화 자체를 종료하지 않는다. 이미 시작한 배치·재시도는 상한을 넘길 수 있으므로 외부 청구의 절대 상한은 아니다. 로컬·채팅 방식은 이 달러 admission에 넣지 않는다.
 
-- `cmd/theora/jev_spend.go`의 `jevCall.admit`·`observe`는 홈과 등록 프로젝트의 감사 DB를 읽기 전용으로 조사하고 정규 경로 중복을 제거한 뒤 홈 `jev_spend`를 갱신한다. 새 논리 호출은 키·UTC 기표시각을 공유하며, 구 감사 행은 정규 DB 경로와 행 id에서 import 키를 만들고 최초 단가를 유지한다. 시각만으로 새 writer 여부를 추측하지 않으므로 늦게 도착한 구 행도 다음 관찰에 포함한다.
-- `core/store/jev_spend.go`의 `RecordJevSpend`는 usage/import 합계와 양수 상한 90% 이상일 때 월별 `jev-warning:<YYYY-MM>`을 한 transaction에 기록한다. 동일 키의 비용 자료는 멱등이고 다른 시각·금액 등은 충돌이다. `core/store/judge_usage.go`의 연결 감사 열 `spend_key`, `spend_at`, `estimated_usd`는 모두 있거나 모두 없어야 하며, 중앙 기록이 실패해도 감사가 남으면 다음 관찰이 채울 수 있다. 양쪽 기표시각을 RFC3339Nano로 보존하는 것은 같은 호출의 거짓 충돌을 막기 위해서다.
-- 네트워크 동안 원장 잠금을 잡지 않는다. 응답 뒤 `jevCall.record`는 취소와 독립된 기록을 시도하되 30초 기한을 두어 잠금 대기가 종료를 무한히 붙잡지 않게 한다. 기록 실패가 전송 재시도를 뜻하지는 않는다. 응답 사용량이 없거나 어느 DB에도 쓰지 못한 비용은 복원할 수 없다. 경고의 journal 인계와 과거 키 별칭은 [[push-notifications]]에 있다.
+- **판정은 한 곳.** 실제 상한은 `cmd/theora/jev_spend.go`의 `jevCall.admit` 하나가 판정한다(`judgeSnapshot.NoulsImages`가 Jev일 때 호출, `cmd/theora/judge.go`). 엔진의 별도 월 상한, 홈 원장(`jev_spend`), 파일 잠금, 구 감사 import, 응답 뒤 `record` 단계는 없다. 호출 기록은 엔진의 `usage` 행 하나가 전부다.
+- **합산.** `admit`은 `jevMonth`로 등록 프로젝트(`projects.json`)마다 DB를 읽기 전용으로 열어 `Store.JudgeMonthUSD`(이번 UTC 달 `kind='judge'` 행의 `estimated_usd` 합)를 한 번씩 더한다. 이유와 감수한 차이(달 중간에 등록을 뺀 프로젝트의 그 달 지출은 합계에서 빠진다)는 [[usage-table]]의 "판정기 월 상한은 프로젝트 합산"에 있다. 합산이 실패하면 `ErrJudgeOff`로 호출을 건너뛴다.
+- **90% 경고.** `admit`이 계산한 합이 양수 상한의 90% 이상이면 `sendChangeNotice`로 `jevWarning{Month,Total,Cap}`을 UI 프로세스에 보내고, 알림 감시(`noticeWatch.dispatch`)가 `judgeNotices`로 키 `jev-warning:<YYYY-MM>`을 만들어 push journal에 기록한다. 중복은 키로 거르고, 감시는 DB를 열지 않으며 경고 행을 따로 저장하지 않고 지난 달 경고를 다시 만들지 않는다 ([[push-notifications]]).
+- **화면.** `judgeView`(`cmd/theora/judge_usage.go`)가 오늘·이번 달·전체 판정 행을 `JudgeTotals`로, "PC 이번 달"을 같은 `jevMonth`로 보인다.
 
 설정 화면은 월 상한과 양의 정수 `max_fix_rounds`를 기존 저장 큐에 연결한다 (`cmd/theora/console_judge.go`, `core/config/limits.go`, `cmd/theora/console/console.js.d/34-settings.js`, `56-settings-save.js`). 상한 증가나 무제한 변경은 저장 전 비용 확인을 거친다. 성공 writer가 반환한 실제 이전·게시 revision만 초안에 연결해 자기 저장으로 인한 충돌을 피하고 외부 변경은 409로 보호한다. 409 재조회도 저장 상한을 다시 기준으로 삼아 초안이나 기본값을 실제 저장값으로 오인하지 않는다. 판정 방식과 상한은 부분 저장으로 서로의 값을 덮지 않는다. 실제 운영 환경의 착륙 뒤 관찰은 이 위키에서 확인하지 못했다.
 

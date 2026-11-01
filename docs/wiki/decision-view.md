@@ -10,7 +10,7 @@ description: 결정의 명시 원천 연결, 읽기 전용 조회와 콘솔 목�
 
 - `core/agent/decision.go`의 `record_decision`은 상황·선택·이유와 선택 경로 외에 `source_decision`, `source_input`을 받는다. `core/agent/advisor.go`의 별도 `ReviewQuestion`과 `ask_reviewer`도 선택 `source_decision`을 받는다. 참조는 선행 0 없는 양의 int64 십진 문자열이며 생략할 수 있다. 빈 값·null·숫자형·범위 초과 등은 비종료 인자 오류다. `source_input`만 단독으로 쓸 수 없다. `validateDecisionReferences`는 JSON 디코더와 같은 Unicode 대소문자 접기 `EqualFold`로 필드 이름을 검사한다.
 - `core/engine/decisions.go`의 `bindDecision`은 부모와 lane의 참조를 숫자로 바꾸어 run·Task 문맥과 함께 저장하고 Markdown에도 남긴다. `core/engine/decision_advisor.go`의 `bindProducers`는 부모 질문을 `RecordDecisionQuestion`으로 기록하고 검토 요청을 연결한다. lane에 질문 권한을 새로 부여하지 않는다.
-- `core/store/decisions.go`는 기존 `events` note에 `Decision`을 저장한다. `core/store/decision_links.go`는 원 D가 실제 결정이고 같은 Goal·Task에 속하는지, 입력이 전달됐고 그 D의 판정 지시 또는 연결 질문의 사람 답인지 검증한다. 다른 attempt나 부모·lane 간의 같은 Task 참조는 가능하다. 검증과 기록은 같은 transaction이며 동일 run/call_id의 재처리는 참조를 포함한 내용이 같아야 멱등이다. `core/store/advisor_flow.go`의 `RecordDecisionQuestion`도 같은 원천 검증을 쓰고, 참조 없는 기존 `RecordAdvisorQuestion`은 그대로 이용할 수 있다.
+- `core/store/decisions.go`는 `Decision`을 `decisions` 표에 저장하고 `Seq`는 그 행의 `id`다([[domain-tables]]). `core/store/decision_links.go`는 원 D가 실제 결정이고 같은 Goal·Task에 속하는지, 입력이 전달됐고 그 D의 판정 지시 또는 연결 질문의 사람 답인지 검증한다. 다른 attempt나 부모·lane 간의 같은 Task 참조는 가능하다. 검증과 기록은 같은 transaction이며 동일 run/call_id의 재처리는 참조를 포함한 내용이 같아야 멱등이다. `core/store/advisor_questions.go`의 `RecordDecisionQuestion`도 같은 원천 검증을 쓰고 `advisor_questions` 행을 저장한다(예전의 참조 없는 `RecordAdvisorQuestion`은 없다).
 - `core/store/task_input_delivery.go`는 공통 입력 투영 뒤 `decisionInputSource`로 명시 원천을 확인하여 일반 부모·lane 지시와 연결된 사람 답에 D와 입력 ID를 전달한다. 기록 없는 과거 관계를 새로 만들거나 입력 전달만으로 반영 성공을 기록하지 않는다.
 
 ## 조회와 API

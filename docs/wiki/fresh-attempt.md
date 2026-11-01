@@ -12,12 +12,12 @@ description: 소모 실패의 source 검증과 검토자 판단, 한 번 적용�
 
 `interrupted`, provider 장애, `conflict_unresolved`, 게시 여부 불명확과 사람 답 대기는 새 소모 판단이 아니다. gate/review의 남은 fix round와 유효한 충돌·병합 tree continuation도 같은 attempt를 잇는다. `rounds`는 gate/review 종료 결과에 당시 보통 round 수·한도·소모 여부인 `attempt_end`를 고정한다. `attemptAdviceRound`(`core/engine/attempt_advice_end.go`)는 오늘의 설정으로 재분류하지 않고 명시된 값의 정합성을 검사한다. 필드가 실제로 없을 때만 기존 source-bound 요청이나, 같은 blocked 사유·attempt와 마지막 주 실행 source가 일치하는 과거 소진 상태를 근거로 쓴다. 명시값이 모순되면 요청이 이미 있어도 오류다.
 
-`RecordAttemptAdvice`는 source·Task·attempt·정의 hash·명령 세대를 events에 고정하고 같은 요청을 재사용한다 (`core/store/attempt_advice.go`). 기존 attempt job이 자식의 취소와 합류를 소유하며 실패 기록의 30초 문맥으로 모델을 기다리지 않는다. `advisorSpec`/`advisorPacket`은 원래 Task와 실패 이력·결정 등을 읽기 전용으로 제공한다 (`core/engine/advisor_packet.go`). 실패 판단에 한해 `advisorOutput`은 source와 현재 실행·주 gate 소유를 확인한 뒤 gate 원문을 읽게 한다. 일반 결정·질문과 다른 Task/자식 출력의 격리는 유지한다 (`core/engine/advisor_output.go`). 자식 결과 저장이 거부될 때는 `finishAdvisor`와 `closeAdvisorError`가 오류와 사용량을 기록하며 열린 행의 종료를 시도한다 (`core/engine/advisor.go`, `core/engine/advisor_end.go`, `core/store/advisor.go`).
+`RecordAttemptAdvice`는 source run을 기본키로 한 `attempt_advice` 행에 정의 hash·명령 세대를 고정하고 같은 요청을 재사용한다 (`core/store/attempt_advice.go`, 표 구조는 [[domain-tables]]). source·Task·attempt·round는 이 행이 가리키는 루트 run에서 나온다. 기존 attempt job이 자식의 취소와 합류를 소유하며 실패 기록의 30초 문맥으로 모델을 기다리지 않는다. `advisorSpec`/`advisorPacket`은 원래 Task와 실패 이력·결정 등을 읽기 전용으로 제공한다 (`core/engine/advisor_packet.go`). 실패 판단에 한해 `advisorOutput`은 source와 현재 실행·주 gate 소유를 확인한 뒤 gate 원문을 읽게 한다. 일반 결정·질문과 다른 Task/자식 출력의 격리는 유지한다 (`core/engine/advisor_output.go`). 자식 결과 저장이 거부될 때는 `finishAdvisor`와 `closeAdvisorError`가 오류와 사용량을 기록하며 열린 행의 종료를 시도한다 (`core/engine/advisor.go`, `core/engine/advisor_end.go`, `core/store/advisor_requests.go`).
 
 ## 선택의 확정과 적용
 
-- **continue**: 검토자의 실제 `submit_advice` run과 call ID로 결정이 저장되고 Task 결정 Markdown을 완결한 뒤에만 적용한다. `ApplyAttemptContinue`는 source·결정·현재 정의/선택/attempt/세대를 검증하고 다음 attempt 전이, 모델 계획, 필요할 때 첫 순환과 `attempt_applied` note를 한 transaction에 쓴다 (`core/engine/attempt_return.go`, `core/store/attempt_choice.go`, `core/store/model_turn.go`). 같은 source의 적용 결과를 재사용하고 다른 결정과의 충돌은 거부한다. 결정 정본과 표시 관계는 [[implementation-decisions]], [[decision-view]]에 있다.
-- **split**: `ApplyAttemptSplit`은 같은 실패와 확정 결정을 확인하고 원 Task의 기존 사양에 통합 의무를 덧붙인다. 작은 선행 Task와 edge, 원 Task의 pending 전이, 새 자식의 실행 선택, 적용 note가 한 transaction이다 (`core/engine/attempt_split.go`, `core/store/attempt_split.go`). `CheckAttemptSplit`(`core/store/attempt_choice_check.go`)은 제출 확정 전에 같은 writer를 rollback transaction으로 검사해 수정 가능한 사양 거부를 검토자에게 돌려주고 실제 저장·권한 오류는 숨기지 않는다. 적용할 때도 현재성을 다시 검사한다. 일반 Goal 갱신의 제약을 전역 완화하지 않으며 중복·순환·최종 검토 제한 및 비교 arm의 분할은 거부한다. 원 Task를 완료로 위장하지 않는다.
+- **continue**: 검토자의 실제 `submit_advice` run과 call ID로 결정이 저장되고 Task 결정 Markdown을 완결한 뒤에만 적용한다. `ApplyAttemptContinue`는 source·결정·현재 정의/선택/attempt/세대를 검증하고 다음 attempt 전이, 모델 계획, 필요할 때 첫 순환과 `attempt_advice`의 `applied_decision`·`applied_verdict`·`applied_at`을 한 transaction에 쓴다 (`core/engine/attempt_return.go`, `core/store/attempt_choice.go`, `core/store/model_turn.go`). 같은 source의 적용 결과를 재사용하고 다른 결정과의 충돌은 거부한다. 결정 정본과 표시 관계는 [[implementation-decisions]], [[decision-view]]에 있다.
+- **split**: `ApplyAttemptSplit`은 같은 실패와 확정 결정을 확인하고 원 Task의 기존 사양에 통합 의무를 덧붙인다. 작은 선행 Task와 edge, 원 Task의 pending 전이, 새 자식의 실행 선택, `attempt_advice`의 적용 열(`applied_verdict='split'`)이 한 transaction이다 (`core/engine/attempt_split.go`, `core/store/attempt_split.go`). `CheckAttemptSplit`(`core/store/attempt_choice_check.go`)은 제출 확정 전에 같은 writer를 rollback transaction으로 검사해 수정 가능한 사양 거부를 검토자에게 돌려주고 실제 저장·권한 오류는 숨기지 않는다. 적용할 때도 현재성을 다시 검사한다. 일반 Goal 갱신의 제약을 전역 완화하지 않으며 중복·순환·최종 검토 제한 및 비교 arm의 분할은 거부한다. 원 Task를 완료로 위장하지 않는다.
 - **human**: 기존 질문 범주와 Task 대화를 사용한다. `returnAttempt`는 같은 질문의 답을 기다리고 기한 만료에는 `answer_wait`로 슬롯을 반환한다. 답이 오면 같은 실패의 후속 판단으로 연결하며 실제 다음 구현에도 입력을 전달한다. 질문 게시만으로 실행 선택을 켜지 않는다 ([[human-question-scope]], [[task-question-chat]]).
 
 ## 새 모델과 대화
@@ -30,7 +30,7 @@ description: 소모 실패의 source 검증과 검토자 판단, 한 번 적용�
 
 ## 재진입과 실행 권한
 
-쓰기 `Store.Open`은 `run_control.attempt_choices_active`를 기본 0으로 설치하고, 엔진의 `resetTasks`는 admission 전에 `ActivateAttemptChoices`로 1을 확정한다 (`core/store/attempt_mode.go`, `core/engine/reset.go`). 이는 직전 지원 판독기를 위한 일회 저장 표식이지 사용자 설정이 아니다. 저장 요청은 비트와 무관하게 일반 단계 복원보다 먼저 읽는다. 임의의 더 오래된 바이너리까지 지원한다고 보장하지 않는다.
+실패 판단 상태는 `attempt_advice` 표에 있고 예전의 전환 표식 `run_control.attempt_choices_active`와 `ActivateAttemptChoices` 호출은 `cleanup-store`에서 사라졌다. 저장된 요청은 일반 단계 복원보다 먼저 읽는다(`Store.PendingAttemptChoice`: 현재 실행의 루트 중 `attempt_advice` 행이 있고 아직 적용되지 않은 것). 미해결 요청이 둘 이상이면 오류다.
 
 `attemptReturnEntry`(`core/engine/attempt_return.go`)는 reset·restart·admission에서 미해결 요청을 먼저 찾고, 활성 상태에서 source 종료와 요청 저장 사이에 끊긴 경우 실제 source를 다시 검증한다. 미확정은 같은 요청을 잇고, 확정 미적용은 같은 결정과 파일을 완결해 적용하며, 적용 완료는 저장된 결과를 쓴다. human 대기는 기존 질문과 기한을 재사용한다. 판독 오류를 자료 없음으로 취급하거나 일반 reset/구현으로 우회하지 않는다. 선택된 과거 소진 blocked는 `returnBlockedAttempts`와 `QueueAttemptAdvice`가 실제 source 확인 뒤 요청과 ready/pending 전이를 원자 저장한다 (`core/engine/attempt_choice.go`, `core/store/attempt_choice_entry.go`). 미선택·closed·질문·예산 막힘은 자동으로 풀지 않는다.
 
@@ -44,4 +44,4 @@ description: 소모 실패의 source 검증과 검토자 판단, 한 번 적용�
 
 ## 확인 범위
 
-`core/engine/contract_fresh_attempt_test.go`는 무변경 capture 실패의 실제 source, 세 선택, 새 요청의 모델·대화·캐시 및 분할 통합을 검사하도록 작성됐다. `core/engine/attempt_activation_test.go`는 준비 판독 fixture의 왕복·과거 blocked를, `core/engine/contract_reopen_task_test.go`는 선택·세대·이전 실행 격리를 다룬다. 이 위키 작업은 테스트를 실행하지 않았고 과거 바이너리나 실제 운영 기기에서의 동작도 직접 확인하지 않았다. 리뷰에서 드러난 경계는 [[review-lessons]]를 본다.
+`core/engine/contract_fresh_attempt_test.go`는 무변경 capture 실패의 실제 source, 세 선택, 새 요청의 모델·대화·캐시 및 분할 통합을 검사하도록 작성됐다. `core/engine/contract_reopen_task_test.go`는 선택·세대·이전 실행 격리를 다룬다. 이 위키 작업은 테스트를 실행하지 않았고 과거 바이너리나 실제 운영 기기에서의 동작도 직접 확인하지 않았다. 리뷰에서 드러난 경계는 [[review-lessons]]를 본다.

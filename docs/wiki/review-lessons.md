@@ -105,7 +105,7 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 
 ## 입력 활성화 검증 증거 ([[storage-sqlite]], [[engine-process]])
 
-`human-input-activation`의 `enable-input` 검토에서 나온 교훈이다. 보고·판정 전달 경계에 관한 것이며 제품 코드는 바꾸지 않았다. 교훈 자료의 서술이고 이 위키는 해당 증거 파일이나 실행을 직접 읽거나 다시 하지 못했다(자료가 가리킨 `.relay/evidence/...` 경로는 이 저장소 checkout에서 찾을 수 없었다).
+`human-input-activation`의 `enable-input` 검토에서 나온 교훈이다. 보고·판정 전달 경계에 관한 것이며 제품 코드는 바꾸지 않았다. (이 활성화 API·비트 자체는 이후 `cleanup-store`에서 사라졌다.) 교훈 자료의 서술이고 이 위키는 해당 증거 파일이나 실행을 직접 읽거나 다시 하지 못했다(자료가 가리킨 `.relay/evidence/...` 경로는 이 저장소 checkout에서 찾을 수 없었다).
 
 - **L16455.0 — 증거를 부모가 가진 것과 판정자가 읽을 수 있는 것은 다르다.** 설계 §2는 활성화 전 사본 검증의 실행 원문(argv·cwd·exit·source revision·사본 식별)을 요약이 아니라 읽을 수 있는 run output 참조로 남겨 독립 검토자가 대조하게 한다(`docs/design/human-input-activation.md` 27행). 구현자는 발췌와 결정 요약만 제출했고 원래 실행 원문과 dirty tree 편집 기록의 읽을 수 있는 주소를 빠뜨렸으며, 첫 보완도 summary에만 상세 근거를 두었는데 원인 판정자는 Dispositions만 받는다. 또 `core/engine/cause_check.go`의 원인 판정 자식 spec은 `ReadOutput`을 자기 run id(`RunToolOutput(ctx, id, callID)`)로 제한하므로 부모의 `call_id`가 조회된다는 사실이 자식의 접근을 보장하지 않는다. 자료에 따르면 해결은 전달 경계에서 이루어졌다: 판정 전달(`disposition.reason`) 안에 worktree 상대 경로의 독립 원문 파일, 무결성 해시, 실행 구간별 줄 범위를 완결해 넣어 summary나 부모 run 조회에 의존하지 않게 했다. 교훈은 증거를 만든 쪽의 접근 범위가 아니라 그 증거를 읽을 역할의 접근 범위에서 주소를 점검하라는 것이다.
 
@@ -213,3 +213,19 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 - **L18302.0 — 가로채기 지점이 계약의 경계에 실제로 닿는지 확인한다.** `cmd/theora/install_home_contract_test.go`의 혼합 실패(`context.Canceled` 결합) 보존 검사가 첫 `PrepareIntegration` 호출을 Tick 안으로 가정했지만 실제로는 Run→Reset에서 먼저 불려, 지키려던 분류 경계를 우회했다. 시작 chat pass의 `RemoteHead`에서 `errors.Join(context.Canceled, failure)`를 돌려주는 fixture로 바꿔 `designer.go`의 혼합 실패가 스케줄러의 `endRun`/`runFailure`를 지나게 했다. Tick 자체 분류는 `core/engine/contract_restart_test.go`가 따로 유지한다. 자료는 `runFailure`의 혼합 오류 보존을 임시로 빼면 두 사례가 실패했다고 적는다.
 - **L18313.0 — 소비자를 지우면 그 소비자가 쓰던 인터페이스 선언도 함께 본다.** 설계 발행 경로를 지우고도 `core/engine/git_contract.go`의 `Git` 인터페이스에 호출 없는 `PrepareGoalDesign` 선언이 남았다. 선언을 지웠고, 구현 `Repo.PrepareGoalDesign`은 `CherryPickWiki`(`core/gitops/wiki.go`)가 직접 쓰므로 남겼다. 호출이 없는 선언과 아직 쓰는 구현을 구별한 것이다 ([[git-and-publishing]]).
 - **L18282.1 — 승인된 범위 밖 변경에는 승인과 별도로 결정 기록이 필요하다.** 허용 범위 밖 테스트 파일 변경이 승인만 받고 기록되지 않아, 승인 범위의 파일 목록을 담은 결정을 뒤늦게 남겼다. 이 위키는 그 결정 기록을 읽을 수 없어 내용은 확인하지 못했다.
+
+## 저장소 정리: usage 표와 지운 상태의 소비자 ([[usage-table]], [[domain-tables]], [[storage-sqlite]])
+
+`cleanup-store`의 교훈이다. 아래 검사 결과는 교훈 자료의 서술이며 이 위키는 다시 실행하지 않았다.
+
+- **L18405.0 — 정리 Task는 기존 표현을 재사용해 순감소로 끝내야 한다.** 새 `usage` writer가 저장소 안에 이미 있는 표현(`SampleUsage`·행 조회 보조)을 쓰지 않고 전용 타입·변환 함수·시나리오별 준비 반복을 더해 diff가 +198행 순증가가 되었다. 지금 `core/store/usage.go`는 owner 재귀 CTE와 `json_each`를 쓰는 `INSERT … SELECT` 한 문장(`insertEventUsageSQL`)이 응답·시도·갱신 행을 모두 만든다. 자료는 후보 diff가 순감소로 바뀌었고 설계 예산보다 작은 이유는 의존 Task가 `model_usage.go`를 이미 줄였기 때문이라고 기록한다. 같은 원인이 엔진 테스트에도 있어 판정 행 테스트를 기존 표(`caseJudgeOutputUsage`)에 합쳐 중복 준비를 없앴다.
+- **L18405.2 — 리팩터된 기록자의 분기는 실제 호출 경로에서 확인한다.** 엔진 판정 행 테스트가 `codex:chat` 설정만 준비해 `judgeRecord`의 `IsJev()` → `Cost(input)` 분기를 지나지 않았다. 기존 표에 Jev 설정 차원을 더해 `estimated_usd`가 비용 계산값과 같은지 같은 단언으로 본다. 자료는 그 분기를 무력화한 변이에서 Jev 행만 실패했다고 적는다.
+- **L18440.0 — 여러 사실을 열 하나로 줄이면 쓰는 쪽과 집계하는 쪽이 그 값의 의미를 함께 정해야 한다.** 판정 행 `provider`를 `settings.Provider`로 쓰면 로컬 서버(`Provider="typesafe"` + URL)도 `typesafe`로 저장돼 무료 호출에 비용이 붙었다. 이전 집계는 `ModelID()`의 `local:` 접두로 구분했다. `judgeRecord`가 `strings.Cut(ModelID(), ":")`의 접두를 쓰고 `model`은 `settings.Model`로 남긴다. 실제 `judgeCall` 경로로 provider `local`·`estimated_usd` NULL·TypeSafe 행 0을 검사하는 로컬 서버 케이스를 엔진 계약에 더했고, 저장소 fixture는 writer가 쓰는 값만 쓴다. 집계는 여전히 `provider='typesafe'` 기준이다 (`core/engine/judge_usage.go`, `core/store/usage.go`).
+- **L18440.1 — 저장 단위를 바꿀 때 fixture 편의를 위해 기대값을 바꾸지 않는다.** `judge_usage` 행 하나가 호출 다섯 번이던 경우를 `usage` 행 하나로 바꾸며 두 프로젝트의 요약을 구분하던 requests 7과 99가 모두 1로 붕괴했고 기대값을 1로 바꾸었다. fixture를 호출 수만큼의 행(7행, 99행)으로 준비하고 기대값 7을 되돌렸다(`cmd/theora/usage_api_test.go`). 다른 프로젝트를 읽으면 99가 나와 실패한다.
+- **L18440.2 — 지운 상태의 소비자(화면 문구·번역·fixture)를 함께 정리한다.** 서버가 `unknown_n`을 보내지 않게 됐는데 사용량 분석 화면이 `m.unknown_n??0`으로 "미확인 0"을 항상 보여 주었다. 화면 문구를 "확인 n/N · 미제공 · 자료 이상"으로 바꾸고, 생산자가 없는 `unknown` 사유 이름과 네 언어 `usage.json`의 키를 같이 고쳤다. 로그 요약(`console_log_summary.go`)이 여전히 쓰는 `log.json` 키는 남겼다 ([[usage-analysis]]).
+- **L18440.3 — 공용 뷰로 묶을 때 쓰지 않는 필드와 틀린 주석을 남기지 않는다.** `usageReport.judge` 설정 포인터는 값만 넣고 읽는 곳이 없었고 타입 주석의 빈 값 조건도 틀렸다. 필드와 임포트를 지우고 "TypeSafe 행이 없는 Goal은 빈 cost"라는 실제 동작으로 고쳤다 (`cmd/theora/console_usage.go`).
+- **L18440.4 — 무관한 문자열 상수의 재포맷은 diff 잡음이다.** `cache_stats.go`를 다시 쓰면서 참조가 없는 `runsCacheAdd` 문자열의 들여쓰기까지 바꾸어 원래 판본으로 되돌렸다. 지금 `cache_stats.go`의 실제 변경은 `CacheStats` SQL과 `cacheCostRows`·`cacheHitResults` 상수뿐이다.
+- **L18440.5 — 아직 살아 있는 표의 동작 검증은 삭제 Task가 오기 전까지 지우지 않는다.** 읽기 이전 Task가 `judge_usage` fixture를 `usage` 행으로만 바꿔 아직 쓰이던 `AddJudgeUsage`의 `run_id` NULL·`error` 보존 확인을 지웠다. 자료는 그 확인을 되살렸다고 적는다. 이 표와 writer는 이후 `drop-old-usage-stores`에서 사라졌다.
+- **L18500.0 — 좋은 조건이 전체 집계 서브쿼리를 줄여 주지 않는다.** `designTurns`가 턴 조건이 좋으니 `usage` 전체 `GROUP BY` 조인도 좋다고 가정해 매 조회마다 모든 run의 사용량을 물질화했다. `designTurnColumns`를 `run_id=t.run_id` 상관 SUM으로 바꾸고 단건·채팅 경로의 계획이 `usage_run`을 쓰는지 확인하는 검사를 두었다(`core/store/contract_design_turns_test.go`). 전체 집계가 의미인 `AttemptLedger`·`RetroMetrics`는 그대로다.
+- **L18527.0 — 지운 표를 가리키는 죽은 항목을 남기지 않는다.** 사용량 패널이 `70-screen.js`에서 지운 `judge_usage` 표를 갱신 신호로 여전히 구독했고 `console_rows_test.mjs`의 겹친 읽기 테스트도 일어날 수 없는 그 신호를 넣었다. 구독 목록에서 지우고 테스트 입력을 실제 표(`quota_observations`)로 바꿔 겹친 읽기 합류 단언을 유지했다. 판정 기록은 이미 구독하는 `usage` 신호로 갱신된다. 범위 밖 벤치마크의 같은 전제는 후속 항목으로 남겼다고 자료는 적는다.
+

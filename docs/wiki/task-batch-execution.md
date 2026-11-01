@@ -36,13 +36,13 @@ description: 상태별 보드 헤더의 일괄 시작·정지가 프로젝트당
 
 ## Open 통계: 전체 ANALYZE 대신 native optimize
 
-`store.Open`(`core/store/store.go`)은 schema·보충을 마친 뒤 `PRAGMA optimize=0x10012`를 실행한다. 비트는 `0x10000`(아직 조회하지 않은 표도 후보로 고려)·`0x02`(필요한 분석만)·`0x10`(임시 analysis limit)이다. 예전의 무조건 전체 `ANALYZE`가 Open마다 모든 인덱스를 훑던 것이 정지 요청을 포함한 모든 쓰기 Open의 비용이었다. 새로 두지 않은 것: 자체 갱신 시계·상태 표·캐시·대상 수 상한. 그대로인 것: DDL로 `schema_version`이 바뀌면 같은 연결에서 즉시 `ANALYZE`하고 같은 commit으로 공개하는 `changeConn.ExecContext`(`core/store/changes.go`). 계약 문장은 TESTS StoreOpen이다(분석 뒤 연결 `analysis_limit` 원복 확인은 `contract_store_open_test.go`). mask 값을 SQLite 공식 예시 `0x10002`가 아니라 번들 판본의 bit 표에서 확인한 값으로 쓴 것이 설계의 결정이다.
+`store.Open`(`core/store/store.go`)은 `user_version` 확인과 `schema.sql` 적용을 commit한 뒤 `PRAGMA optimize=0x10012`를 실행한다([[storage-sqlite]]의 "Open"). 비트는 `0x10000`(아직 조회하지 않은 표도 후보로 고려)·`0x02`(필요한 분석만)·`0x10`(임시 analysis limit)이다. 예전의 무조건 전체 `ANALYZE`가 Open마다 모든 인덱스를 훑던 것이 정지 요청을 포함한 모든 쓰기 Open의 비용이었다. 새로 두지 않은 것: 자체 갱신 시계·상태 표·캐시·대상 수 상한. 그대로인 것: DDL로 `schema_version`이 바뀌면 같은 연결에서 즉시 `ANALYZE`하고 같은 commit으로 공개하는 `changeConn.ExecContext`(`core/store/changes.go`). 계약 문장은 TESTS StoreOpen이다(분석 뒤 연결 `analysis_limit` 원복 확인은 `contract_store_open_test.go`). mask 값을 SQLite 공식 예시 `0x10002`가 아니라 번들 판본의 bit 표에서 확인한 값으로 쓴 것이 설계의 결정이다.
 
-외부 프로젝트의 첫 클릭이 구 schema를 만나도 `executionEngine`의 준비 순서에 닿도록, 별도 읽기 writer를 먼저 여는 방식은 버리고 기존 `Open` 순서를 유지했다(설계의 독립 리뷰 P1).
+(이 Goal 당시의 결정이며 지금의 `Open`은 판본이 다른 DB를 거부한다.) 외부 프로젝트의 첫 클릭이 구 schema를 만나도 `executionEngine`의 준비 순서에 닿도록, 별도 읽기 writer를 먼저 여는 방식은 버리고 기존 `Open` 순서를 유지했다(설계의 독립 리뷰 P1).
 
-## Open의 입력 위치 보충 후보 제한
+## Open의 입력 위치 보충은 없어졌다
 
-`task_inputs_active`가 꺼진 동안 매 Open이 부르는 `fillTaskInputPositions`(`core/store/task_input.go`)의 `taskInputRequests`는 이제 전달 위치가 비어 있는 입력이 있는 Task를 `input_tasks AS MATERIALIZED`로 먼저 고르고, `CROSS JOIN`으로 그 Task의 run·event를 따라간 뒤에야 `model_request` JSON을 읽는다. 무관한 Task의 큰 요청 payload를 읽지 않기 위함이다. 후보 Task의 요청은 입력 seq로 거르지 않고 전부 유지한다. 그렇지 않으면 이후의 delta 요청을 최초 literal 요청으로 오인한다(코드 주석). 구 writer가 늦게 남기는 근거를 계속 보충하고 모호한 입력은 미전달로 둔다. Open은 비트를 켜지 않고 보충을 일회성으로 바꾸지도 않았다. 같은 `fillTaskInputPositions`는 엔진 초기화의 `ActivateTaskInputs`가 비트 저장 직전 최종 보충으로도 한 번 부른다 ([[storage-sqlite]]의 "Task 입력 준비 비트"). 후보 선택 plan은 `core/store/task_input_test.go`의 `EXPLAIN QUERY PLAN` 검사가 맡는다.
+이 Goal 당시에는 입력 활성 비트가 꺼진 동안 매 Open이 `fillTaskInputPositions`로 대기 중인 Task 입력의 전달 위치를 다시 해석했고, 그 후보를 "입력이 비어 있는 Task를 먼저 고른 뒤 그 Task의 요청만 읽는다"는 순서로 좁혔다. 이 함수와 비트는 `cleanup-store`에서 지워졌다. 입력의 전달 상태는 `task_inputs.delivered_run`이고 `AppendTaskRequest`가 요청 기록과 함께 쓴다([[domain-tables]]). 후보를 먼저 고른다는 원칙 자체는 아래 알림 조회에 남아 있다.
 
 ## 화면 알림 조회의 후보 먼저 고르기
 
@@ -51,7 +51,7 @@ description: 상태별 보드 헤더의 일괄 시작·정지가 프로젝트당
 - 이 절을 만든 당시에는 Task별 조율자 run·한도 note를 읽는 `maestroNotices` 조회도 같은 방식으로 좁혔다. 조율자 현재 알림 조회와 그 계약 테스트(`TestMaestroNotices`)는 조율자 저장 API와 함께 지워졌다 ([[roles-and-agent-loop]]의 "없어진 조율자"). 아래 두 조회는 그대로다.
 - `PendingChecks`(`core/store/check.go`의 `pendingChecksSQL`): 요청 문자열 중 Task가 있고 모두 done인 Goal을 먼저 `requests`로 materialize한 뒤 그 Goal의 `landing_check` 결과만 연결한다. 성공·interrupted 제외 실패 두 번 규칙은 그대로다.
 - `ModelCycleNotices`(`core/store/design_notices.go`): 객체 `model_cycle` note만 seq 순으로 읽는다.
-- 이를 받치는 선택적(partial)·표현식 인덱스가 `core/store/schema.sql`에 있다: `events_model_cycles`, `events_check_requests`, `events_check_results`. `schema.sql`에는 `events_maestro_limit`, `events_maestro_consult`, `events_command_maestro`도 아직 선언되어 있으나 이를 읽는 현재 조회는 확인하지 못했다. 읽기 전용 연결은 schema를 적용하지 않으며 인덱스가 없어도 같은 결과를 조회한다. 인덱스는 다음 쓰기 `Open`의 schema transaction에서 만들어지고 통계는 DDL wrapper가 같은 commit에 공개한다 (`docs/core/design/05-storage.md`).
+- 이를 받치는 선택적(partial)·표현식 인덱스가 `core/store/schema.sql`에 있다: `events_model_cycles`, `events_check_requests`, `events_check_results`. 예전에 있던 `events_maestro_*` 인덱스는 현재 `schema.sql`에 없다. 읽기 전용 연결은 schema를 적용하지 않으며 인덱스가 없어도 같은 결과를 조회한다. 인덱스는 `Open`이 적용하는 `schema.sql`에서 만들어지고 통계는 DDL wrapper가 같은 commit에 공개한다 (`docs/core/design/05-storage.md`).
 - JSON 판정은 문자열 검색이 아니라 SQLite JSON 함수와 `json_valid` 조건이라 키 escape·공백이 있는 유효 JSON도 같은 사건이고 잘못된 JSON·타입은 기존처럼 제외된다.
 - 계약 근거: `PendingChecks`는 `core/store/contract_run_events_test.go`, `ModelCycleNotices`는 `core/store/model_turn_test.go`가 `checkNoticePlan`으로 인덱스 사용을 본다. 이 위키는 실행하거나 `EXPLAIN`을 확인하지 않았다.
 
