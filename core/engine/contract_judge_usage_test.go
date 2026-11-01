@@ -296,40 +296,45 @@ func assistantModeJudge(mode string) Judge {
 
 func caseJudgeOutputUsage(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"success", "error", "cancelled"} {
-		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
-			f := newFixture(t, oneTask(), nil)
-			ctx, cancel := context.WithCancel(f.ctx)
-			defer cancel()
-			var wantErr error
-			if mode == "error" {
-				wantErr = errors.New("judge request failed")
-			} else if mode == "cancelled" {
-				wantErr = context.Canceled
-			}
-			j := codex.Judge{Batch: func(context.Context, any, map[string]codex.JudgeImage, []codex.JudgeQuestion) ([]byte, codex.JudgeUsage, error) {
-				if mode == "cancelled" {
-					cancel()
+	for _, settings := range []config.Judge{{Provider: "codex", Model: "chat"}, {Provider: "typesafe", Model: "jev"}} {
+		for _, mode := range []string{"success", "error", "cancelled"} {
+			t.Run(settings.Model+"/"+mode, func(t *testing.T) {
+				t.Parallel()
+				f := newFixture(t, oneTask(), nil)
+				ctx, cancel := context.WithCancel(f.ctx)
+				defer cancel()
+				var wantErr error
+				if mode == "error" {
+					wantErr = errors.New("judge request failed")
+				} else if mode == "cancelled" {
+					wantErr = context.Canceled
 				}
-				return []byte(`{"answer":0.8}`), codex.JudgeUsage{Requests: 1, InputTokens: 70, OutputTokens: 23}, wantErr
-			}}
-			f.deps.Judge = &judgeChoice{Judge: j, settings: config.Judge{Provider: "codex", Model: "chat"}}
-			f.e = New(f.deps)
-			err := f.e.judgeCall(ctx, "memory", "g1", "t1", 0, func(ctx context.Context, judge Judge, _ *config.Judge) (codex.JudgeUsage, error) {
-				_, usage, err := judge.Nouls(ctx, "request", []codex.JudgeQuestion{{ID: "answer"}})
-				return usage, err
+				j := codex.Judge{Batch: func(context.Context, any, map[string]codex.JudgeImage, []codex.JudgeQuestion) ([]byte, codex.JudgeUsage, error) {
+					if mode == "cancelled" {
+						cancel()
+					}
+					return []byte(`{"answer":0.8}`), codex.JudgeUsage{Requests: 1, InputTokens: 70, OutputTokens: 23}, wantErr
+				}}
+				f.deps.Judge = &judgeChoice{Judge: j, settings: settings}
+				f.e = New(f.deps)
+				err := f.e.judgeCall(ctx, "memory", "g1", "t1", 0, func(ctx context.Context, judge Judge, _ *config.Judge) (codex.JudgeUsage, error) {
+					_, usage, err := judge.Nouls(ctx, "request", []codex.JudgeQuestion{{ID: "answer"}})
+					return usage, err
+				})
+				if !errors.Is(err, wantErr) {
+					t.Fatalf("judge result=%v want %v", err, wantErr)
+				}
+				checkJudgeOutputUsage(t, f, settings, wantErr)
 			})
-			if !errors.Is(err, wantErr) {
-				t.Fatalf("judge result=%v want %v", err, wantErr)
-			}
-			checkJudgeOutputUsage(t, f, wantErr)
-		})
+		}
 	}
 }
 
-func checkJudgeOutputUsage(t *testing.T, f *fixture, wantErr error) {
+func checkJudgeOutputUsage(t *testing.T, f *fixture, settings config.Judge, wantErr error) {
 	want := store.JudgeTotal{Requests: 1, InputTokens: 70, OutputTokens: 23}
+	if settings.IsJev() {
+		want.TypeSafeInputTokens, want.TypeSafeRows = 70, 1
+	}
 	totals, err := f.db.JudgeTotals(f.ctx, f.clock.Now())
 	if err != nil || totals != (store.JudgeTotals{Today: want, Month: want, All: want}) {
 		t.Fatalf("judge totals=%+v want %+v: %v", totals, want, err)
@@ -355,18 +360,19 @@ func checkJudgeOutputUsage(t *testing.T, f *fixture, wantErr error) {
 	if wantErr != nil {
 		wantText = wantErr.Error()
 	}
-	if err := db.QueryRowContext(f.ctx, `SELECT output_tokens,error,model FROM judge_usage`).Scan(&output, &text, &model); err != nil || output != 23 || text != wantText || model != "codex:chat" {
+	if err := db.QueryRowContext(f.ctx, `SELECT output_tokens,error,model FROM judge_usage`).Scan(&output, &text, &model); err != nil || output != 23 || text != wantText || model != settings.ModelID() {
 		t.Fatalf("judge row output=%d error=%q model=%q: %v", output, text, model, err)
 	}
-	checkJudgeCallRow(t, f, db, wantErr)
+	checkJudgeUsageRow(t, db, settings, wantErr, f.ctx)
 }
 
-// One judge call is one usage row: purpose is the stage, a non-Jev judge records no estimate.
-func checkJudgeCallRow(t *testing.T, f *fixture, db *sql.DB, wantErr error) {
+// One judge call is one usage row: purpose is the stage, and a Jev judge records its estimate.
+func checkJudgeUsageRow(t *testing.T, db *sql.DB, settings config.Judge, wantErr error, ctx context.Context) {
 	var rows, input, output int
 	var stage, provider, model string
-	var status, estimated sql.NullString
-	if err := db.QueryRowContext(f.ctx, `SELECT COUNT(*),MAX(stage),MAX(provider),MAX(model),MAX(input),MAX(output),MAX(status),MAX(estimated_usd)
+	var status sql.NullString
+	var estimated sql.NullFloat64
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*),MAX(stage),MAX(provider),MAX(model),MAX(input),MAX(output),MAX(status),MAX(estimated_usd)
 	 FROM usage WHERE kind='judge'`).Scan(&rows, &stage, &provider, &model, &input, &output, &status, &estimated); err != nil {
 		t.Fatal(err)
 	}
@@ -374,9 +380,14 @@ func checkJudgeCallRow(t *testing.T, f *fixture, db *sql.DB, wantErr error) {
 	if wantErr != nil {
 		wantStatus = sql.NullString{String: "failed", Valid: true}
 	}
-	if rows != 1 || stage != "memory" || provider != "codex" || model != "chat" || input != 70 || output != 23 || status != wantStatus || estimated.Valid {
-		t.Fatalf("judge usage rows=%d stage=%q provider=%q model=%q input=%d output=%d status=%v estimated=%v",
-			rows, stage, provider, model, input, output, status, estimated)
+	wantCost := sql.NullFloat64{}
+	if settings.IsJev() {
+		wantCost = sql.NullFloat64{Float64: settings.Cost(70), Valid: true}
+	}
+	if rows != 1 || stage != "memory" || provider != settings.Provider || model != settings.Model ||
+		input != 70 || output != 23 || status != wantStatus || estimated != wantCost {
+		t.Fatalf("judge usage rows=%d stage=%q provider=%q model=%q input=%d output=%d status=%v estimated=%v want cost %v",
+			rows, stage, provider, model, input, output, status, estimated, wantCost)
 	}
 }
 

@@ -59,21 +59,7 @@ func (e *Engine) judgeRecord(ctx context.Context, settings *config.Judge, purpos
 	if werr := e.deps.Store.AddJudgeUsage(context.WithoutCancel(ctx), row); werr != nil {
 		e.deps.Logger.Warn("judge usage write failed", "task", goal+"/"+task, "run", runID, "reason", werr.Error())
 	}
-	e.addJudgeCall(ctx, settings, purpose, goal, task, runID, usage, err)
-	// The request's own key revision, when the judge reports it, wins over the admitted one.
-	var keyed interface{ KeyRevision() string }
-	if errors.As(err, &keyed) {
-		key = keyed.KeyRevision()
-	}
-	var status *codex.JudgeStatusError
-	var rejected *codex.ErrProviderRejected
-	if errors.As(err, &status) && status.Status == http.StatusUnauthorized || errors.As(err, &rejected) && rejected.Status == http.StatusUnauthorized {
-		e.judgeStop(goal+"/"+task, runID, key)
-	}
-}
-
-// A judge call is one usage row: purpose is the stage and Jev cost is the estimate.
-func (e *Engine) addJudgeCall(ctx context.Context, settings *config.Judge, purpose, goal, task string, runID int64, usage codex.JudgeUsage, err error) {
+	// One judge call is one usage row: purpose is the stage and Jev cost is the estimate.
 	call := store.JudgeCall{At: e.deps.Clock.Now(), Purpose: purpose, GoalID: goal, TaskID: task, RunID: runID,
 		Input: int64(usage.InputTokens), Output: int64(usage.OutputTokens)}
 	if settings != nil {
@@ -88,6 +74,16 @@ func (e *Engine) addJudgeCall(ctx context.Context, settings *config.Judge, purpo
 	}
 	if werr := e.deps.Store.AddJudgeCall(context.WithoutCancel(ctx), call); werr != nil {
 		e.deps.Logger.Warn("judge usage row failed", "task", goal+"/"+task, "run", runID, "reason", werr.Error())
+	}
+	// The request's own key revision, when the judge reports it, wins over the admitted one.
+	var keyed interface{ KeyRevision() string }
+	if errors.As(err, &keyed) {
+		key = keyed.KeyRevision()
+	}
+	var status *codex.JudgeStatusError
+	var rejected *codex.ErrProviderRejected
+	if errors.As(err, &status) && status.Status == http.StatusUnauthorized || errors.As(err, &rejected) && rejected.Status == http.StatusUnauthorized {
+		e.judgeStop(goal+"/"+task, runID, key)
 	}
 }
 
