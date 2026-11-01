@@ -23,7 +23,7 @@ func caseSaveLimitsKeepsOtherKeys(t *testing.T) {
 	wakes := 0
 	c.wakeEngine = func(project, address string) {
 		wakes++
-		cfg, err := config.Load(path)
+		cfg, err := config.ParseWith(path, []byte("{}"), []byte(readFileString(t, path)))
 		if project != c.home || address != "127.0.0.1:1234" || err != nil || cfg.Limits.MaxParallelTasks != 4 || cfg.Limits.CompactionPercent != 80 || cfg.Tools.RunIdleTimeout != config.Duration(2*time.Hour) || cfg.Limits.HumanWait != config.Duration(75*time.Minute) {
 			t.Error("wake before save", cfg, err)
 		}
@@ -53,7 +53,7 @@ func checkLimitsSaved(t *testing.T, dir, path, original string, wakes int) {
 	if string(before["roles"]) != string(after["roles"]) {
 		t.Fatal("raw roles changed")
 	}
-	cfg, err := config.Load(path)
+	cfg, err := config.ParseWith(path, []byte("{}"), []byte(readFileString(t, path)))
 	if err != nil || cfg.Limits.NoProgressWindow != 7 || cfg.Limits.CompactionPercent != 80 || cfg.Tools.RunIdleTimeout != config.Duration(2*time.Hour) || cfg.Limits.HumanWait != config.Duration(75*time.Minute) || wakes != 1 {
 		t.Fatal(cfg, wakes, err)
 	}

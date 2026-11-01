@@ -143,9 +143,6 @@ func compareRoleList(raw json.RawMessage, cfg config.Config) (config.Role, error
 	if err != nil {
 		return config.Role{}, err
 	}
-	if len(validated.Unknown) > 0 {
-		return config.Role{}, fmt.Errorf("unknown key %s", validated.Unknown[0])
-	}
 	return validated.Roles.Implementer, nil
 }
 

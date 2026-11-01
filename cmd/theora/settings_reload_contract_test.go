@@ -56,8 +56,8 @@ func caseSettingsReloadFileVersions(t *testing.T) {
 	t.Run("account changes without settings edits", settingsAccountChanges)
 	t.Run("account files without settings edits", settingsAccountFiles)
 	testHome(t)
-	r, log := settingsFile(t)
-	putSettings(t, r, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","old_window":null},"maestro":null},"limits":{"max_attempts":7,"max_fix_rounds":5}}`)
+	r, _ := settingsFile(t)
+	putSettings(t, r, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}},"limits":{"max_fix_rounds":5}}`)
 	ctx := context.Background()
 	first, version, err := r.reload(ctx)
 	if err != nil || version == 0 || first.Roles.Implementer.ContextTokens != 1050000 || first.Limits.MaxFixRounds != 5 {
@@ -65,14 +65,6 @@ func caseSettingsReloadFileVersions(t *testing.T) {
 	}
 	if s, same, err := r.reload(ctx); same != version || !reflect.DeepEqual(s, first) || err != nil {
 		t.Fatal(s, err)
-	}
-	if strings.Count(log.String(), `"msg":"config unknown key"`) != 3 {
-		t.Fatal(log.String())
-	}
-	for _, path := range []string{"roles.implementer.old_window", "limits.max_attempts", "roles.maestro"} {
-		if !strings.Contains(log.String(), fmt.Sprintf(`"level":"WARN","msg":"config unknown key","path":%q`, path)) {
-			t.Fatal(log.String())
-		}
 	}
 	putSettings(t, r, `{"roles":{"implementer":{"provider":"claude","model":"claude-opus-5-5","effort":"high"}}}`)
 	if s, nextVersion, err := r.reload(ctx); err != nil || nextVersion == version || s.Roles.Implementer.Model != "claude-opus-5-5" || s.Roles.Implementer.ContextTokens != 1000000 {
@@ -233,7 +225,7 @@ func settingsFile(t *testing.T) (*settingsReader, *bytes.Buffer) {
 func settingsAccountChanges(t *testing.T) {
 	testHome(t)
 	r, _ := settingsFile(t)
-	putSettings(t, r, `{"roles":{"implementer":{"provider":"claude","model":"claude-opus-5-5","effort":"high"},"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"briefer":{"provider":"codex","model":"unknown-window","effort":"high"}}}`)
+	putSettings(t, r, `{"roles":{"implementer":{"provider":"claude","model":"claude-opus-5-5","effort":"high"},"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}}`)
 	original := readFileString(t, r.path)
 	client := settingsClients(t)
 	connected := map[string]bool{}

@@ -289,7 +289,7 @@ func assistantNote(t *testing.T, s *store.Store, run int64, note any, at time.Ti
 }
 
 func assistantSavedRule(t *testing.T, path string) {
-	cfg, err := config.Load(path)
+	cfg, err := config.ParseWith(path, []byte("{}"), []byte(readFileString(t, path)))
 	designOK(t, err)
 	count := 0
 	for _, r := range cfg.Assistant.Rules {

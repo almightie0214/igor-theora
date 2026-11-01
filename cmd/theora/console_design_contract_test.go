@@ -766,16 +766,11 @@ func testDesignSendModels(t *testing.T) {
 		t.Error("send queried provider")
 		return consoleModelList{}, nil
 	}
-	entry := func(window int) string {
-		return fmt.Sprintf(`{"provider":"codex","model":"chosen","effort":"high","context_tokens":%d}`, window)
-	}
 	for _, tc := range []struct {
 		name, roles, model, effort string
 		catalog, want, code        int
 	}{
 		{"catalog", `{}`, "chosen", "xhigh", 345678, 345678, 200},
-		{"leftover role window ignored", `{"reviewer":[` + entry(234567) + `]}`, "chosen", "high", 345678, 345678, 200},
-		{"leftover role window is not a window", `{"reviewer":[` + entry(234567) + `]}`, "chosen", "high", 0, 0, 400},
 		{"built in", `{}`, "gpt-6.1-sol", "high", 0, 1050000, 200},
 		{"unlisted", `{}`, "outside", "high", 345678, 0, 400},
 		{"unknown window", `{}`, "chosen", "high", 0, 0, 400},

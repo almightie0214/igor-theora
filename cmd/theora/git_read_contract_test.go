@@ -142,7 +142,7 @@ func hostingGitCases(t *testing.T) {
 	testHome(t)
 	project := t.TempDir()
 	cfg := config.Default(project, config.DefaultRoles(project))
-	designOK(t, config.SaveProject(projectConfigPath(cfg.Project.Path), cfg.Project))
+	writeTestProjectConfig(t, projectConfigPath(cfg.Project.Path), cfg.Project)
 	for _, tc := range []hostingGitCase{
 		{name: "local", reason: "no_upstream"},
 		{name: "hosting", upstream: true, auth: true, wantHost: true},
@@ -348,7 +348,7 @@ func checkHostHostingSetup(t *testing.T, reason string) {
 	entry := projectEntry{Name: "needs-gh", Path: project}
 	key := strings.ToLower(entry.Path)
 	cfg := config.Default(entry.Path, config.DefaultRoles(entry.Path))
-	designOK(t, config.SaveProject(projectConfigPath(entry.Path), cfg.Project))
+	writeTestProjectConfig(t, projectConfigPath(entry.Path), cfg.Project)
 	authed, checks := false, 0
 	h.checkGh = func(context.Context, string) error {
 		checks++

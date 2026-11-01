@@ -638,7 +638,11 @@ func saveProjectBranch(project, branch string) error {
 		return err
 	}
 	cfg.Project.Branch = branch
-	return config.Save(path, cfg)
+	data, err := json.Marshal(map[string]any{"project": cfg.Project})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0600)
 }
 
 // A list signal repaints every screen even when it names a path no source holds.

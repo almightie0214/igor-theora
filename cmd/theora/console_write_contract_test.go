@@ -116,7 +116,7 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 	testHome(t)
 	dir, _, _, h := writeConsole(t)
 	path := settingsFileIn("theora.json")
-	writeTestFile(t, path, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"maestro":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"curator":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"},"retro":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"},"checker":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"},"librarian":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}}}`)
+	writeTestFile(t, path, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"curator":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"},"retro":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"},"checker":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"},"librarian":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}}}`)
 	settings, err := consoleSettings(dir)
 	if err != nil || len(settings["roles"].(map[string][]config.Role)) != 6 {
 		t.Fatal(settings, err)
@@ -130,7 +130,7 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 		t.Fatal(out.Code, out.Body)
 	}
 	var response consoleRolesSnapshot
-	cfg, err := config.Load(path)
+	cfg, err := config.ParseWith(path, []byte("{}"), []byte(readFileString(t, path)))
 	if json.Unmarshal(out.Body.Bytes(), &response) != nil || err != nil || !reflect.DeepEqual(cfg.Roles.Reviewer.Entries(), roles["reviewer"]) || !reflect.DeepEqual(response.Roles, consoleRoleLists(cfg.Roles)) || response.Revision == "" || len(response.Inherited) != 0 {
 		t.Fatalf("saved %+v response %+v: %v", cfg.Roles, response, err)
 	}
@@ -174,7 +174,7 @@ func caseConsoleFixRounds(t *testing.T) {
 		designOK(t, json.Unmarshal(r.Body.Bytes(), &saved))
 		var settings struct{ Limits map[string]any }
 		designOK(t, json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings))
-		cfg, err := config.Load(settingsPath())
+		cfg, err := config.ParseWith(settingsPath(), []byte("{}"), []byte(readFileString(t, settingsPath())))
 		if err != nil || saved["max_fix_rounds"] != want || settings.Limits["max_fix_rounds"] != want || cfg.Limits.MaxFixRounds != int(want) {
 			t.Fatal("rounds did not persist/reload", saved, settings, cfg, err)
 		}
@@ -243,7 +243,7 @@ func caseConsoleCheckerSelectAndDisable(t *testing.T) {
 }
 
 func checkConsoleRoleWritten(t *testing.T, path, name string, entries []config.Role, out *httptest.ResponseRecorder) {
-	cfg, err := config.Load(path)
+	cfg, err := config.ParseWith(path, []byte("{}"), []byte(readFileString(t, path)))
 	var response consoleRolesSnapshot
 	if err != nil || json.Unmarshal(out.Body.Bytes(), &response) != nil || !reflect.DeepEqual(consoleRoleLists(cfg.Roles)[name], entries) || !reflect.DeepEqual(response.Roles[name], entries) || response.Inherited[name] != "" {
 		t.Fatal(name, cfg.Roles, response, err)
@@ -327,7 +327,7 @@ func caseConsoleCacheSettings(t *testing.T) {
 	wakes := 0
 	c.wakeEngine = func(project, address string) {
 		wakes++
-		cfg, err := config.Load(path)
+		cfg, err := config.ParseWith(path, []byte("{}"), []byte(readFileString(t, path)))
 		if project != c.home || address != "127.0.0.1:1234" || err != nil || cfg.Cache.ChatMinutes != 12 {
 			t.Error("wake before save", cfg, err)
 		}
@@ -387,7 +387,7 @@ func cacheSaveKeepsKeys(t *testing.T, path, original string, wakes int) {
 			t.Fatal("raw key changed", key)
 		}
 	}
-	cfg, err := config.Load(path)
+	cfg, err := config.ParseWith(path, []byte("{}"), []byte(readFileString(t, path)))
 	if err != nil || cfg.Cache.ChatMinutes != 12 || wakes != 1 {
 		t.Fatal(cfg, wakes, err)
 	}

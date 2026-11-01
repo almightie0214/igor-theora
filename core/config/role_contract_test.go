@@ -60,7 +60,7 @@ func TestRoleConfiguration(t *testing.T) {
 				t.Fatal(entries)
 			}
 		}},
-		{"optional without reviewer", `"maestro":{"provider":"codex","model":"other","effort":"max","service_tier":"priority"},"curator":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}`, func(t *testing.T, r Roles) {
+		{"optional without reviewer", `"curator":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}`, func(t *testing.T, r Roles) {
 			want := Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "low"}
 			if !reflect.DeepEqual(r.Curator, want) {
 				t.Fatal(r)
@@ -99,7 +99,10 @@ func checkRoleRoundTrips(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := Save(path, cfg); err != nil {
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, full, 0600); err != nil {
 				t.Fatal(err)
 			}
 			saved, err := os.ReadFile(path)
@@ -160,7 +163,7 @@ func checkOptionalRoleConfiguration(t *testing.T) {
 		"checker":   func(r Roles) Role { return r.Checker },
 		"librarian": func(r Roles) Role { return r.Librarian },
 	} {
-		parents := `"reviewer":[{"provider":"codex","model":"parent","effort":"max","service_tier":"priority"},{"provider":"xai","model":"fallback","effort":"high"}],"maestro":{"provider":"codex","model":"other","effort":"high","service_tier":"default"}`
+		parents := `"reviewer":[{"provider":"codex","model":"parent","effort":"max","service_tier":"priority"},{"provider":"xai","model":"fallback","effort":"high"}]`
 		t.Run(name+" omitted", func(t *testing.T) {
 			cfg, err := Parse("theora.json", []byte(`{"roles":{`+parents+`}}`))
 			if err != nil {
@@ -195,19 +198,18 @@ func checkOptionalRoleConfiguration(t *testing.T) {
 
 func checkOptionalRoleSave(t *testing.T, name string) {
 	for _, tc := range []struct {
-		label, reviewerTier, maestroTier, tier string
-		array                                  bool
+		label, reviewerTier, tier string
+		array                     bool
 	}{
-		{"turn off inherited tier", "priority", "default", "", false},
-		{"ignore maestro tier", "default", "priority", "", false},
-		{"explicit tier", "priority", "default", "flex", false},
-		{"array", "priority", "default", "", true},
+		{"turn off inherited tier", "priority", "", false},
+		{"explicit tier", "priority", "flex", false},
+		{"array", "priority", "", true},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			path := configHome(t)
 			own := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
 			writeSettingsFile(t, own, `{"project":{"branch":"main"}}`)
-			raw := `{"roles":{"reviewer":{"provider":"codex","model":"parent","effort":"max","service_tier":"` + tc.reviewerTier + `"},"maestro":{"provider":"codex","model":"other","effort":"high","service_tier":"` + tc.maestroTier + `"}},"limits":{"no_progress_window":7}}`
+			raw := `{"roles":{"reviewer":{"provider":"codex","model":"parent","effort":"max","service_tier":"` + tc.reviewerTier + `"}},"limits":{"no_progress_window":7}}`
 			writeSettingsFile(t, path, raw)
 			want := Role{Provider: "codex", Model: "chosen", Effort: "low", ServiceTier: tc.tier}
 			if tc.array {

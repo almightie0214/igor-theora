@@ -99,14 +99,16 @@ func caseRetroMetricsCommand(t *testing.T) {
 	dir, s := projectStore(t)
 	ctx := context.Background()
 	path := settingsFileIn("theora.json")
-	cfg, err := config.Load(path)
+	cfg, err := config.ParseWith(path, []byte("{}"), []byte(readFileString(t, path)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg.Limits.SharedPaths = []string{"shared/"}
-	if err := config.Save(path, cfg); err != nil {
+	data, err := json.Marshal(cfg)
+	if err != nil {
 		t.Fatal(err)
 	}
+	writeTestFile(t, path, string(data))
 	if err := s.AddGoal(ctx, graph.Goal{ID: "g", Title: "goal", Spec: "spec"}, []graph.Task{
 		{GoalID: "g", ID: "wait", Title: "wait", Spec: "spec", Status: graph.ReadyStatus, Touches: []string{"shared/a"}},
 		{GoalID: "g", ID: "busy", Title: "busy", Spec: "spec", Status: graph.ReadyStatus, Touches: []string{"shared/a"}},

@@ -142,7 +142,7 @@ func assistantSettingsFile(t *testing.T, path string) ([]byte, *config.Assistant
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := config.Load(path)
+	cfg, err := config.ParseWith(path, []byte("{}"), data)
 	if err != nil {
 		t.Fatal(err)
 	}

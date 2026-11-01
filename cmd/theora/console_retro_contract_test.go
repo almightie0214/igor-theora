@@ -222,7 +222,7 @@ func checkRetroSettingsFile(t *testing.T, path, original string) {
 			t.Fatal("changed other key", key)
 		}
 	}
-	cfg, err := config.Load(path)
+	cfg, err := config.ParseWith(path, []byte("{}"), []byte(readFileString(t, path)))
 	if err != nil || cfg.Retro != (config.Retro{Every: "off", At: "23:45"}) {
 		t.Fatal(cfg.Retro, err)
 	}

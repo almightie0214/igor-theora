@@ -163,7 +163,6 @@ func TestDesignReviseModel(t *testing.T) {
 				t.Fatal(model, err)
 			}
 		}
-		checkDesignReviseLeftoverWindow(t, f, turn.ChatID)
 	})
 	f := newDesignFixture(t, nil)
 	f.writeSettings(`{"roles":{"reviewer":[{"provider":"codex","model":"first","effort":"high"},{"provider":"codex","model":"other","effort":"low"}]},"models":{"shown":["codex:first"],"capabilities":{"codex:first":{"context_tokens":1234}}}}`)
@@ -176,19 +175,6 @@ func TestDesignReviseModel(t *testing.T) {
 	next := turns[len(turns)-1]
 	if next.Kind != "revise" || next.Model != room.Model || !strings.Contains(next.Model, `"model":"first"`) || !strings.Contains(next.Model, `"context_tokens":1234`) || strings.Contains(next.Model, "fallback") {
 		t.Fatal(room, next)
-	}
-}
-
-// The model's saved capability decides the window, not a context_tokens field on the role entry.
-func checkDesignReviseLeftoverWindow(t *testing.T, f *fixture, chat int64) {
-	f.writeSettings(`{"roles":{"reviewer":{"provider":"codex","model":"catalog-only","effort":"high","context_tokens":100}},"models":{"shown":["codex:catalog-only"],"capabilities":{"codex:catalog-only":{"context_tokens":4321}}}}`)
-	model, err := f.e.designReviseModel(f.ctx, chat)
-	if err != nil || !strings.Contains(model, `"context_tokens":4321`) {
-		t.Fatal(model, err)
-	}
-	f.writeSettings(`{"roles":{"reviewer":{"provider":"codex","model":"catalog-only","effort":"high","context_tokens":100}},"models":{"shown":["codex:catalog-only"]}}`)
-	if model, err := f.e.designReviseModel(f.ctx, chat); err == nil || !strings.Contains(err.Error(), "창을 모른다") {
-		t.Fatal("leftover role window resolved a window", model, err)
 	}
 }
 

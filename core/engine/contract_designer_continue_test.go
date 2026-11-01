@@ -75,7 +75,7 @@ func designOK(t *testing.T, err error) {
 func caseDesignerOtherModelWindow(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
-	f.writeSettings(`{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high"},"implementer":[{"provider":"codex","model":"other","effort":"high","context_tokens":9999}]},"models":{"shown":["codex:other"],"capabilities":{"codex:other":{"context_tokens":4321}}}}`)
+	f.writeSettings(`{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high"},"implementer":[{"provider":"codex","model":"other","effort":"high"}]},"models":{"shown":["codex:other"],"capabilities":{"codex:other":{"context_tokens":4321}}}}`)
 	turn := queueDesign(t, f, 0, "other model")
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		r := response(toolCall("reply", map[string]any{"text": "other answer"}))

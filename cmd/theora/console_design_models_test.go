@@ -60,7 +60,7 @@ func TestConsoleDesignDefaultReads(t *testing.T) {
 	}
 }
 
-const designRoomConfig = `{"assistant":{"mode":"sandbox","detect_threshold":0.8},"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"reviewer":[{"provider":"codex","model":"first","effort":"high","context_tokens":9999},{"provider":"codex","model":"other","effort":"high","context_tokens":9999}]},"models":{"shown":["codex:first","codex:second"],"capabilities":{"codex:first":{"context_tokens":1234},"codex:second":{"context_tokens":2345,"reasoning_efforts":["low"],"service_tiers":[{"id":"priority","name":"Fast"}]}}}}`
+const designRoomConfig = `{"assistant":{"mode":"sandbox","detect_threshold":0.8},"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"reviewer":[{"provider":"codex","model":"first","effort":"high"},{"provider":"codex","model":"other","effort":"high"}]},"models":{"shown":["codex:first","codex:second"],"capabilities":{"codex:first":{"context_tokens":1234},"codex:second":{"context_tokens":2345,"reasoning_efforts":["low"],"service_tiers":[{"id":"priority","name":"Fast"}]}}}}`
 
 const designSecondPick = `{"provider":"codex","model":"second","effort":"low","service_tier":"priority"}`
 const designFirstPick = `{"provider":"codex","model":"first","effort":"high"}`
@@ -301,7 +301,7 @@ func checkDesignPickFallbacks(t *testing.T, dir string, s *store.Store, h http.H
 
 func checkDesignPickShared(t *testing.T, dir string, h http.Handler) {
 	other, _, _, otherHTTP := assistantConsole(t)
-	data, err := json.Marshal(map[string]any{"project": map[string]any{"settings": settingsDir()}})
+	data, err := json.Marshal(map[string]any{"project": map[string]any{}})
 	designOK(t, err)
 	writeTestFile(t, projectConfigPath(other), string(data))
 	designStatus(t, consolePost(otherHTTP, "/design/model", `{"chat":0,"model":`+designSecondPick+`}`), 200, "")
