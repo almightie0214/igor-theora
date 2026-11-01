@@ -253,14 +253,24 @@ func runTaskSQL(id string) string {
  ) SELECT goal_id,task_id FROM ancestors a WHERE NOT EXISTS(SELECT 1 FROM runs p WHERE p.id=a.parent_run)`
 }
 
-// Omits run text such as result, which Usage would otherwise rescan per Goal or Task.
-var usageRunsSQL = attributedRunsSQL("r.id,r.parent_run,r.status,r.input_tokens,r.cached_input_tokens,r.output_tokens")
+// Tokens are the model calls recorded under a Goal or Task; judge calls are reported apart.
+func usageTokensSQL(keys string) string {
+	return `(SELECT ` + keys + `,COALESCE(SUM(input),0) AS input,COALESCE(SUM(cached_input),0) AS cached_input,
+ COALESCE(SUM(output),0) AS output FROM usage WHERE kind<>'judge' GROUP BY ` + keys + `)`
+}
+
+// Run roots own a Goal's run and failure counts, so a lane or advisor child is not one.
+func usageRunsSQL(keys string) string {
+	return `(SELECT ` + keys + `,COUNT(*) AS runs,COALESCE(SUM(status='failed'),0) AS failed
+ FROM runs WHERE parent_run IS NULL GROUP BY ` + keys + `)`
+}
 
 func (s *Store) Usage(ctx context.Context, goal string) ([]UsageRow, error) {
-	query := usageRunsSQL + `SELECT g.id,COUNT(CASE WHEN r.parent_run IS NULL THEN r.id END),
-		COALESCE(SUM(r.id IS NOT NULL AND r.parent_run IS NULL AND r.status='failed'),0),
-		COALESCE(SUM(r.input_tokens),0),COALESCE(SUM(r.cached_input_tokens),0),COALESCE(SUM(r.output_tokens),0)
-		FROM goals g LEFT JOIN attributed_runs r ON r.goal_id=g.id GROUP BY g.id HAVING g.id NOT IN ` + reservedGoals + ` OR COUNT(r.id)>0 ORDER BY g.id`
+	query := `SELECT g.id,COALESCE(r.runs,0),COALESCE(r.failed,0),COALESCE(u.input,0),COALESCE(u.cached_input,0),COALESCE(u.output,0)
+		FROM goals g
+		LEFT JOIN ` + usageRunsSQL("goal_id") + ` r ON r.goal_id=g.id
+		LEFT JOIN ` + usageTokensSQL("goal_id") + ` u ON u.goal_id=g.id
+		WHERE g.id NOT IN ` + reservedGoals + ` OR COALESCE(r.runs,0)>0 ORDER BY g.id`
 	var args []any
 	if goal != "" {
 		var exists bool
@@ -270,11 +280,11 @@ func (s *Store) Usage(ctx context.Context, goal string) ([]UsageRow, error) {
 		if !exists {
 			return nil, fmt.Errorf("goal %q not found", goal)
 		}
-		query = usageRunsSQL + `SELECT t.id,COUNT(CASE WHEN r.parent_run IS NULL THEN r.id END),
-			COALESCE(SUM(r.id IS NOT NULL AND r.parent_run IS NULL AND r.status='failed'),0),
-			COALESCE(SUM(r.input_tokens),0),COALESCE(SUM(r.cached_input_tokens),0),COALESCE(SUM(r.output_tokens),0)
-			FROM tasks t LEFT JOIN attributed_runs r ON r.goal_id=t.goal_id AND r.task_id=t.id
-			WHERE t.goal_id=? GROUP BY t.id ORDER BY t.id`
+		query = `SELECT t.id,COALESCE(r.runs,0),COALESCE(r.failed,0),COALESCE(u.input,0),COALESCE(u.cached_input,0),COALESCE(u.output,0)
+			FROM tasks t
+			LEFT JOIN ` + usageRunsSQL("goal_id,task_id") + ` r ON r.goal_id=t.goal_id AND r.task_id=t.id
+			LEFT JOIN ` + usageTokensSQL("goal_id,task_id") + ` u ON u.goal_id=t.goal_id AND u.task_id=t.id
+			WHERE t.goal_id=? ORDER BY t.id`
 		args = append(args, goal)
 	}
 	rows, err := s.db.QueryContext(ctx, query, args...)

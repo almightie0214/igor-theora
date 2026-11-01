@@ -41,14 +41,17 @@ func checkUsageAttributesAdvisorTokens(t *testing.T) {
 			}
 			review := Usage{Input: 47, CachedInput: 13, Output: 17}
 			result := fmt.Sprintf(`{"request_id":%d,"verdict":"redirect","instruction":"retain root ownership"}`, d.Seq)
+			recordUsage(t, s, child.ID, review, at)
 			if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, review, at); err != nil {
 				t.Fatal(err)
 			}
 			if lane {
+				recordUsage(t, s, owner, Usage{Input: 23, CachedInput: 7, Output: 5}, at)
 				if err := s.FinishRun(ctx, owner, "succeeded", "", "{}", Usage{Input: 23, CachedInput: 7, Output: 5}, at); err != nil {
 					t.Fatal(err)
 				}
 			}
+			recordUsage(t, s, root, Usage{Input: 11, CachedInput: 3, Output: 2}, at)
 			if err := s.FinishRun(ctx, root, "succeeded", "", "{}", Usage{Input: 11, CachedInput: 3, Output: 2}, at); err != nil {
 				t.Fatal(err)
 			}

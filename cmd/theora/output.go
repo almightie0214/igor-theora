@@ -143,43 +143,34 @@ func usageOutput(ctx context.Context, s *store.Store, args []string, out io.Writ
 		}
 		goal = id
 	}
-	rows, err := s.Usage(ctx, goal)
-	if err != nil {
-		return err
-	}
-	judge := projectJudge(project)
-	view, err := judgeView(ctx, s, judge, project, time.Now())
-	if err != nil {
-		return err
-	}
-	jev, err := s.JudgeUsageBy(ctx, goal)
+	report, err := readUsage(ctx, s, project, goal)
 	if err != nil {
 		return err
 	}
 	// The Jev column and table appear only once judge is configured or used.
-	cell := func(total store.JudgeTotal) string { return "" }
-	if view != nil {
-		cell = func(total store.JudgeTotal) string { return "\t" + judgeUsageCost(judge, total) }
-	}
 	table := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintf(table, "ID\tRUNS\tFAILED\tINPUT\tCACHED\tOUTPUT%s\n", map[bool]string{true: "\tJEV(EST)"}[view != nil])
+	fmt.Fprintf(table, "ID\tRUNS\tFAILED\tINPUT\tCACHED\tOUTPUT%s\n", map[bool]string{true: "\tJEV(EST)"}[report.View != nil])
 	total := store.UsageRow{ID: "TOTAL"}
-	var jevTotal store.JudgeTotal
-	for _, row := range rows {
-		fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%d\t%d%s\n", row.ID, row.Runs, row.Failed, row.Input, row.Cached, row.Output, cell(jev[row.ID]))
+	for _, row := range report.Rows {
+		fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%d\t%d%s\n", row.ID, row.Runs, row.Failed, row.Input, row.Cached, row.Output, usageCell(report, report.Cost[row.ID]))
 		total.Runs += row.Runs
 		total.Failed += row.Failed
 		total.Input += row.Input
 		total.Cached += row.Cached
 		total.Output += row.Output
-		jevTotal.TypeSafeInputTokens += jev[row.ID].TypeSafeInputTokens
-		jevTotal.TypeSafeRows += jev[row.ID].TypeSafeRows
 	}
-	fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%d\t%d%s\n", total.ID, total.Runs, total.Failed, total.Input, total.Cached, total.Output, cell(jevTotal))
-	if err := table.Flush(); err != nil || view == nil {
+	fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%d\t%d%s\n", total.ID, total.Runs, total.Failed, total.Input, total.Cached, total.Output, usageCell(report, report.Total))
+	if err := table.Flush(); err != nil || report.View == nil {
 		return err
 	}
-	return judgeUsageOutput(out, view)
+	return judgeUsageOutput(out, report.View)
+}
+
+func usageCell(report usageReport, cost string) string {
+	if report.View == nil {
+		return ""
+	}
+	return "\t" + cost
 }
 
 func taskRow(ctx context.Context, s *store.Store, task graph.Task, out io.Writer) error {

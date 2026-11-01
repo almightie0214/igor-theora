@@ -66,7 +66,7 @@ func consoleUsageAnalysis(r *http.Request, project string, now time.Time) (conso
 		if included {
 			selected++
 		}
-		row := consoleRow{"id": source.ID, "name": source.Name, "prefix": source.Prefix, "current": source.Current, "as_of": time.Now().UTC(), "upper": nil, "error": ""}
+		row := consoleRow{"id": source.ID, "name": source.Name, "prefix": source.Prefix, "current": source.Current, "as_of": time.Now().UTC(), "error": ""}
 		query := q.UsageRollupQuery
 		query.Source = source.ID
 		local := usageQuotaRelations(history.Observations, q, now)
@@ -79,7 +79,6 @@ func consoleUsageAnalysis(r *http.Request, project string, now time.Time) (conso
 			usageReadError(result, source.ID, "project usage could not be read")
 			quotaPartial = quotaPartial || included
 		} else {
-			row["upper"] = rollup.Upper
 			mergeUsageRollup(&combined, rollup)
 			usageQuotaMerge(relations, local)
 			if included {
@@ -194,7 +193,6 @@ func mergeUsageAggregate(dst *store.UsageAggregate, src store.UsageAggregate) {
 		m.Confirmed += value.Confirmed
 		m.ConfirmedN += value.ConfirmedN
 		m.MissingN += value.MissingN
-		m.UnknownN += value.UnknownN
 		m.InvalidN += value.InvalidN
 		dst.Tokens[key] = m
 	}
@@ -286,7 +284,7 @@ func usageAggregateView(a store.UsageAggregate) consoleRow {
 	tokens := map[string]consoleRow{}
 	for _, key := range []string{"input", "cached", "output", "write_5m", "write_1h", "write", "uncached", "input_output"} {
 		m := a.Tokens[key]
-		tokens[key] = consoleRow{"recorded": m.Recorded, "confirmed": m.Confirmed, "confirmed_n": m.ConfirmedN, "missing_n": m.MissingN, "unknown_n": m.UnknownN, "invalid_n": m.InvalidN}
+		tokens[key] = consoleRow{"recorded": m.Recorded, "confirmed": m.Confirmed, "confirmed_n": m.ConfirmedN, "missing_n": m.MissingN, "invalid_n": m.InvalidN}
 	}
 	c := a.Cache
 	var hit, reuse *float64

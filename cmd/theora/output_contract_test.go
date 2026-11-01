@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -157,6 +158,7 @@ func caseUsageOutput(t *testing.T) {
 			if err := s.FinishRun(ctx, id, run.status, failure, `{}`, run.usage, at); err != nil {
 				t.Fatal(err)
 			}
+			appendUsageRow(t, s, id, at, run.usage)
 		}
 	}
 	for _, tc := range []struct {
@@ -182,6 +184,16 @@ func caseUsageOutput(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A model call is one usage row, so a fixture that reports tokens records them there.
+func appendUsageRow(t *testing.T, s *store.Store, runID int64, at time.Time, usage store.Usage) {
+	t.Helper()
+	payload := fmt.Sprintf(`{"Provider":"codex","Model":"m","Usage":{"Input":%d,"CachedInput":%d,"Output":%d,"Known":{"Input":true,"CachedInput":true,"Output":true}}}`,
+		usage.Input, usage.CachedInput, usage.Output)
+	if err := s.AppendEvent(context.Background(), runID, "model_response", payload, at); err != nil {
+		t.Fatal(err)
 	}
 }
 

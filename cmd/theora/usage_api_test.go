@@ -28,7 +28,6 @@ type analysisMetric struct {
 	Recorded, Confirmed int64
 	ConfirmedN          int64 `json:"confirmed_n"`
 	MissingN            int64 `json:"missing_n"`
-	UnknownN            int64 `json:"unknown_n"`
 }
 
 type analysisTotal struct {
@@ -56,7 +55,6 @@ type analysisPage struct {
 	}
 	Sources []struct {
 		ID, Error string
-		Upper     *int64
 		AsOf      time.Time `json:"as_of"`
 	}
 	Relations    []usageQuotaRelation
@@ -127,8 +125,8 @@ func checkAnalysisSources(t *testing.T) {
 	compareEqual(t, err, nil)
 	defer hs.Close()
 	at, _ := time.Parse(time.RFC3339, analysisAt)
-	compareEqual(t, sa.AddJudgeUsage(contractContext(t), store.JudgeUsage{At: at, Purpose: "curator", Model: "jev", Requests: 7, InputTokens: 70}), nil)
-	compareEqual(t, sb.AddJudgeUsage(contractContext(t), store.JudgeUsage{At: at, Purpose: "curator", Model: "jev", Requests: 99, InputTokens: 990}), nil)
+	compareEqual(t, sa.AddJudgeCall(contractContext(t), store.JudgeCall{At: at, Purpose: "curator", Provider: "typesafe", Model: "jev", Input: 70}), nil)
+	compareEqual(t, sb.AddJudgeCall(contractContext(t), store.JudgeCall{At: at, Purpose: "curator", Provider: "typesafe", Model: "jev", Input: 990}), nil)
 	for _, account := range []string{"codex-auth", "codex-auth-2"} {
 		compareEqual(t, hs.SaveQuota(contractContext(t), account, store.Quota{Windows: []store.QuotaWindow{{Label: "5h", UsedPercent: 25, ResetsAt: at.Add(time.Hour)}}}, at), nil)
 	}
@@ -136,13 +134,13 @@ func checkAnalysisSources(t *testing.T) {
 	page := analysisRead(t, sa, a, analysisPath+"&by=task")
 	compareEqual(t, []any{page.Available, page.Partial, page.HomeAvailable, len(page.Sources), len(page.Rows), len(page.Series), len(page.Quotas), len(page.Observations)}, []any{true, false, true, 2, 2, 1, 2, 2})
 	compareEqual(t, page.CollectedSince.Equal(at), true)
-	compareEqual(t, page.Total.Tokens["input"], analysisMetric{Recorded: 1400, Confirmed: 1100, ConfirmedN: 2, UnknownN: 1})
+	compareEqual(t, page.Total.Tokens["input"], analysisMetric{Recorded: 1100, Confirmed: 1100, ConfirmedN: 2, MissingN: 1})
 	compareEqual(t, []int64{page.Total.Coverage.Total, page.Total.Coverage.HitN, page.Total.Coverage.ReuseN}, []int64{3, 2, 2})
 	if math.Abs(*page.Total.Hit-850.0/1100) > 1e-12 || math.Abs(*page.Total.Reuse-.65) > 1e-12 {
 		t.Fatal("ratios did not merge sums/counts", page.Total)
 	}
 	for _, source := range page.Sources {
-		if source.Upper == nil || *source.Upper == 0 || source.AsOf.IsZero() || source.Error != "" {
+		if source.AsOf.IsZero() || source.Error != "" {
 			t.Fatal("missing source snapshot", source)
 		}
 	}
@@ -161,7 +159,7 @@ func checkAnalysisSources(t *testing.T) {
 		t.Fatal("scalar path changed", scalar)
 	}
 	judge := scalar["judge"].(map[string]any)
-	compareEqual(t, judge["all"].(map[string]any)["requests"], float64(7))
+	compareEqual(t, judge["all"].(map[string]any)["requests"], float64(1))
 }
 
 func checkAnalysisFilters(t *testing.T, s *store.Store, project, id string) {
@@ -184,7 +182,7 @@ func checkAnalysisFilters(t *testing.T, s *store.Store, project, id string) {
 	page := analysisRead(t, s, project, analysisPath+"&project="+id)
 	compareEqual(t, len(page.Facets["project"]), 2)
 	page = analysisRead(t, s, project, analysisPath+"&account=codex-auth-2")
-	compareEqual(t, []any{page.Total.Hit, page.Total.Reuse, page.Total.Tokens["input"].Recorded, page.Total.Tokens["input"].UnknownN}, []any{(*float64)(nil), (*float64)(nil), int64(300), int64(1)})
+	compareEqual(t, []any{page.Total.Hit, page.Total.Reuse, page.Total.Tokens["input"].Recorded, page.Total.Tokens["input"].MissingN}, []any{(*float64)(nil), (*float64)(nil), int64(0), int64(1)})
 }
 
 // WAL bytes carry persistent commits; only the reader coordination SHM is excluded.
@@ -286,7 +284,7 @@ func analysisOrdinalFixture(t *testing.T) (string, *store.Store) {
 		}
 		runs[i].ID, err = s.StartRun(ctx, runs[i])
 		compareEqual(t, err, nil)
-		payload, err := json.Marshal(consoleRow{"Provider": "codex", "Usage": consoleRow{"Input": (i + 1) * 10}})
+		payload, err := json.Marshal(consoleRow{"Provider": "codex", "Usage": consoleRow{"Input": (i + 1) * 10, "Known": consoleRow{"Input": true}}})
 		compareEqual(t, err, nil)
 		compareEqual(t, s.AppendEvent(ctx, runs[i].ID, "model_response", string(payload), at), nil)
 	}
@@ -298,7 +296,7 @@ func analysisOrdinalFixture(t *testing.T) (string, *store.Store) {
 	if id == 0 {
 		t.Fatal("Goal review did not start")
 	}
-	compareEqual(t, s.AppendEvent(ctx, id, "model_response", `{"Provider":"codex","Usage":{"Input":50}}`, at), nil)
+	compareEqual(t, s.AppendEvent(ctx, id, "model_response", `{"Provider":"codex","Usage":{"Input":50,"Known":{"Input":true}}}`, at), nil)
 	stored, err := s.Runs(ctx, ref, nil)
 	compareEqual(t, err, nil)
 	compareEqual(t, len(stored), len(runs))
@@ -322,8 +320,8 @@ func checkAnalysisFailures(t *testing.T) {
 	db, err := sql.Open("sqlite", filepath.Join(b, ".theora", "data", "core.sqlite3"))
 	compareEqual(t, err, nil)
 	defer db.Close()
-	// Keep the unsupported-column fixture independent of the input writer trigger.
-	_, err = db.Exec("DROP TRIGGER task_inputs_add; ALTER TABLE events RENAME COLUMN payload TO old_payload")
+	// Keep the unsupported-column fixture independent of the input writer trigger and the run cache trigger.
+	_, err = db.Exec("DROP TRIGGER task_inputs_add; DROP TRIGGER runs_cache_add; ALTER TABLE usage RENAME COLUMN input TO old_input")
 	compareEqual(t, err, nil)
 	before := analysisFiles(t, b)
 	page = analysisRead(t, sa, a, analysisPath)
@@ -457,9 +455,6 @@ func checkAnalysisOverlap(t *testing.T, cancelRead bool) {
 	compareEqual(t, []int64{rows, series, accounts}, []int64{3, 3, 3})
 	after := analysisRead(t, sa, a, analysisPath)
 	compareEqual(t, after.Total.Coverage.Total, int64(4))
-	if *after.Sources[0].Upper <= *page.Sources[0].Upper {
-		t.Fatal("event bound did not advance", page.Sources, after.Sources)
-	}
 }
 
 func checkQuotaHTTP(t *testing.T) {

@@ -372,7 +372,8 @@ func caseJudgeSourceCosts(t *testing.T) {
 	designOK(t, err)
 	writeTestFile(t, settingsPath(), `{"judge":{"provider":"codex","model":"cheap"}}`)
 	for _, model := range []string{"local:text", "codex:cheap"} {
-		designOK(t, s.AddJudgeUsage(ctx, store.JudgeUsage{At: time.Now(), Purpose: "lessons", GoalID: "prices", TaskID: "work", Model: model, Requests: 1, InputTokens: 1000000, OutputTokens: 9}))
+		provider, name, _ := strings.Cut(model, ":")
+		designOK(t, s.AddJudgeCall(ctx, store.JudgeCall{At: time.Now(), Purpose: "lessons", GoalID: "prices", TaskID: "work", Provider: provider, Model: name, Input: 1000000, Output: 9}))
 	}
 	settings := &config.Judge{Provider: "typesafe", Model: "text", URL: "http://localhost:9", MonthlyUSDCap: .001}
 	view, err := judgeView(ctx, s, settings, project, time.Now())
@@ -390,10 +391,10 @@ func caseJudgeSourceCosts(t *testing.T) {
 	if err != nil || strings.Contains(out.String(), "$") || console["total"].(consoleRow)["jev"] != "" {
 		t.Fatal("non-TypeSafe aggregate priced", console, out.String(), err)
 	}
-	designOK(t, s.AddJudgeUsage(ctx, store.JudgeUsage{At: time.Now(), Purpose: "lessons", GoalID: "prices", TaskID: "work", Model: "jev-old", Requests: 1, InputTokens: 1000000}))
+	designOK(t, s.AddJudgeCall(ctx, store.JudgeCall{At: time.Now(), Purpose: "lessons", GoalID: "prices", TaskID: "work", Provider: "typesafe", Model: "jev-old", Input: 1000000}))
 	view, err = judgeView(ctx, s, settings, project, time.Now())
 	if err != nil || view["all"].(consoleRow)["cost"] != "$0.0420" {
-		t.Fatal("old TypeSafe row not priced separately", view, err)
+		t.Fatal("TypeSafe row not priced separately", view, err)
 	}
 	out.Reset()
 	designOK(t, usageOutput(ctx, s, nil, &out, project))
@@ -602,7 +603,7 @@ func checkJudgeUsageAvailability(t *testing.T, f *judgeAvailabilityFixture, read
 	if err != nil || (view != nil) != ready {
 		t.Fatal("empty usage view does not match account selection", view, err)
 	}
-	designOK(t, f.store.AddJudgeUsage(ctx, store.JudgeUsage{At: time.Now(), Purpose: "lessons", Model: "codex:cheap-model", Requests: 1}))
+	designOK(t, f.store.AddJudgeCall(ctx, store.JudgeCall{At: time.Now(), Purpose: "lessons", Provider: "codex", Model: "cheap-model"}))
 	view, err = judgeView(ctx, f.store, f.live().settings, f.project, time.Now())
 	if err != nil || view == nil || (view["status"] == "정상") != ready {
 		t.Fatal("usage status does not match account selection", view, err)

@@ -58,6 +58,7 @@ func checkWikiRunRecords(t *testing.T, s *Store) {
 		if err := s.FinishRun(ctx, id, "succeeded", "", "{}", Usage{Input: 10, Output: 4}, at); err != nil {
 			t.Fatal(err)
 		}
+		recordUsage(t, s, id, Usage{Input: 10, Output: 4}, at)
 		previous = id
 	}
 	usage, err := s.Usage(ctx, WikiGoal)

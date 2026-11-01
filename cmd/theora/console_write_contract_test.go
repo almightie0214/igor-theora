@@ -410,7 +410,7 @@ func cacheSeedRecords(t *testing.T, s *store.Store) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		payload := fmt.Sprintf(`{"Provider":"claude","Model":%q,"Cache":{"Result":%q,"GapSeconds":30,"Add":{"input":10,"cached":4,"write":1}}}`, sample.model, sample.result)
+		payload := fmt.Sprintf(`{"Provider":"claude","Model":%q,"Usage":{"Input":10,"CachedInput":4,"CacheWrite5m":1,"Known":{"Input":true,"CachedInput":true,"CacheWrite5m":true}},"Cache":{"Result":%q,"GapSeconds":30}}`, sample.model, sample.result)
 		if err := s.AppendEvent(ctx, run, "model_response", payload, at); err != nil {
 			t.Fatal(err)
 		}
@@ -419,13 +419,11 @@ func cacheSeedRecords(t *testing.T, s *store.Store) {
 
 func cacheReportPeriods(t *testing.T, h http.Handler) {
 	for _, tc := range []struct {
-		days    string
-		follows float64
-		prefix  float64
-		gap60   float64
-		target  float64
+		days          string
+		prefix, gap60 float64
+		target        float64
 	}{
-		{"", 4, 1, 1, 0},
+		{"", 1, 1, 0},
 	} {
 		report := cacheReadReport(t, h, tc.days)
 		if report["since"] == nil {
@@ -440,7 +438,7 @@ func cacheReportPeriods(t *testing.T, h http.Handler) {
 			t.Fatalf("%s row %v", tc.days, oneHour)
 		}
 		counts := oneHour["counts"].(map[string]any)
-		if counts["follows"] != tc.follows || counts["prefix"] != tc.prefix {
+		if counts["prefix"] != tc.prefix {
 			t.Fatalf("%s counts %v", tc.days, counts)
 		}
 		if got, _ := counts["gap_60"].(float64); got != tc.gap60 {
@@ -465,7 +463,7 @@ func cacheReportEmptyPeriod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AppendEvent(context.Background(), run, "model_response", `{"Provider":"claude","Model":"m","Cache":{"Result":"gap_60","Add":{"input":10}}}`, at); err != nil {
+	if err := s.AppendEvent(context.Background(), run, "model_response", `{"Provider":"claude","Model":"m","Usage":{"Input":10,"Known":{"Input":true}},"Cache":{"Result":"gap_60"}}`, at); err != nil {
 		t.Fatal(err)
 	}
 	report := cacheReadReport(t, h, "")
@@ -503,13 +501,11 @@ func caseCacheEffects(t *testing.T) {
 			ctx, at := contractContext(t), time.Now().UTC().Truncate(time.Second)
 			id, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
 			designOK(t, err)
-			counts := map[string]int{"input": tc.input, "cached": 800, "write": 100, "ka_reads": tc.reads, "ka_input": 400, "ka_cached": 350, "ka_write": 20, "ka_kept_tokens": tc.kept}
-			if tc.input == 0 {
-				counts["cached"], counts["write"] = 0, 0
+			for _, call := range cacheEffectCalls(tc.provider, tc.model, tc.input, tc.reads, tc.kept) {
+				payload, err := json.Marshal(call)
+				designOK(t, err)
+				designOK(t, s.AppendEvent(ctx, id, "model_response", string(payload), at))
 			}
-			payload, err := json.Marshal(map[string]any{"Provider": tc.provider, "Model": tc.model, "Cache": map[string]any{"Add": counts}})
-			designOK(t, err)
-			designOK(t, s.AppendEvent(ctx, id, "model_response", string(payload), at))
 			report := cacheReadReport(t, h, "")
 			rows := report["rows"].([]any)
 			if report["days"] != float64(7) || len(rows) != 1 {
@@ -524,6 +520,43 @@ func caseCacheEffects(t *testing.T) {
 			}
 		})
 	}
+}
+
+// One response reports the cache costs, another the kept tokens it reused, and a refresh
+// request the keep-alive reads that share the same provider and model row.
+func cacheEffectCalls(provider, model string, input, reads, kept int) []map[string]any {
+	known := map[string]bool{"Input": true, "CachedInput": true, "CacheWrite5m": true, "CacheWrite1h": true}
+	base := map[string]any{"Provider": provider, "Model": model}
+	cached, write := 800, 100
+	if input == 0 {
+		cached, write = 0, 0
+	}
+	calls := []map[string]any{}
+	main := map[string]any{"Usage": map[string]any{"Input": input, "CachedInput": cached, "CacheWrite5m": write, "CacheWrite1h": 0, "Known": known}}
+	if kept > 0 {
+		// The response that kept its previous prompt alive reports what it read from the cache.
+		main["Usage"] = map[string]any{"Input": input - kept, "CachedInput": cached - kept, "CacheWrite5m": write - 50, "CacheWrite1h": 0, "Known": known}
+		keptCall := map[string]any{"Usage": map[string]any{"Input": kept, "CachedInput": kept, "CacheWrite5m": 50, "CacheWrite1h": 0, "Known": known},
+			"Cache": map[string]any{"Kept": true}}
+		calls = append(calls, withBase(base, keptCall))
+	}
+	calls = append(calls, withBase(base, main))
+	if reads > 0 {
+		refresh := map[string]any{"Refresh": true, "Usage": map[string]any{"Input": 400, "CachedInput": 350, "CacheWrite5m": 20, "CacheWrite1h": 0, "Known": known}}
+		calls = append(calls, withBase(base, refresh))
+	}
+	return calls
+}
+
+func withBase(base, call map[string]any) map[string]any {
+	merged := map[string]any{}
+	for key, value := range base {
+		merged[key] = value
+	}
+	for key, value := range call {
+		merged[key] = value
+	}
+	return merged
 }
 
 func cacheReadReport(t *testing.T, h http.Handler, query string) consoleRow {

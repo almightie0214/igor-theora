@@ -147,9 +147,9 @@ func checkUsageStoredRange(t *testing.T) {
 		at      time.Time
 		payload string
 	}{
-		{time.Time{}.Add(-time.Second), `{"Usage":{"Input":1}}`},
-		{time.Time{}, `{"Usage":{"Input":2}}`},
-		{now, `{"Usage":{"Input":4}}`},
+		{time.Time{}.Add(-time.Second), `{"Usage":{"Input":1,"Known":{"Input":true}}}`},
+		{time.Time{}, `{"Usage":{"Input":2,"Known":{"Input":true}}}`},
+		{now, `{"Usage":{"Input":4,"Known":{"Input":true}}}`},
 	} {
 		if err := s.AppendEvent(ctx, run, "model_response", sample.payload, sample.at); err != nil {
 			t.Fatal(err)

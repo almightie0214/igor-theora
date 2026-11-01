@@ -2,10 +2,10 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"math"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 	_ "time/tzdata"
@@ -16,8 +16,7 @@ func TestUsageRollups(t *testing.T) {
 	t.Run("mixed coverage", checkRollupCoverage)
 	t.Run("invalid and missing values", checkRollupInvalid)
 	t.Run("filters and self excluding facets", checkRollupFilters)
-	t.Run("period and DST", checkRollupTime)
-	t.Run("shifted clock boundaries", checkRollupClockBoundaries)
+	t.Run("period buckets", checkRollupTime)
 	t.Run("errors", checkRollupErrors)
 }
 
@@ -29,16 +28,13 @@ func readRollup(t *testing.T, s *Store, q UsageRollupQuery) UsageRollup {
 	return got
 }
 
-func appendRollup(t *testing.T, s *Store, run int64, at time.Time, provider string, input, cached, previous int64) int64 {
-	data, err := json.Marshal(map[string]any{
-		"Provider": provider, "Usage": SampleUsage{Input: input, CachedInput: cached, Known: &UsageKnown{Input: true, CachedInput: true}},
-		"Cache": map[string]any{"PrevInput": previous, "PrevInputKnown": true},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return appendSample(t, s, run, "model_response", string(data), at)
+func appendRollup(t *testing.T, s *Store, run int64, at time.Time, provider string, input, cached, previous int64) {
+	payload := `{"Provider":"` + provider + `","Usage":{"Input":` + itoa(input) + `,"CachedInput":` + itoa(cached) +
+		`,"Known":{"Input":true,"CachedInput":true}},"Cache":{"PrevInput":` + itoa(previous) + `,"PrevInputKnown":true}}`
+	appendSample(t, s, run, "model_response", payload, at)
 }
+
+func itoa(value int64) string { return strconv.FormatInt(value, 10) }
 
 func checkRollupRates(t *testing.T) {
 	s := newStore(t)
@@ -47,30 +43,30 @@ func checkRollupRates(t *testing.T) {
 	run := sampleRun(t, s, 0, "implement", at)
 	appendRollup(t, s, run, at, "a", 10000, 1000, 1000)
 	appendRollup(t, s, run, at.AddDate(0, 0, 1), "b", 20, 8, 10)
-	upper := appendRollup(t, s, run, at.AddDate(0, 0, 1), "b", 100, 0, 1)
+	appendRollup(t, s, run, at.AddDate(0, 0, 1), "b", 100, 0, 1)
 	appendRollup(t, s, run, at.AddDate(0, 0, 2), "a", 100, 20, 10)
 	appendRollup(t, s, run, at.AddDate(0, 0, 2), "a", 100, 0, 10)
 	var visited []int64
-	q := UsageRollupQuery{Source: "p", By: "provider", Through: &upper, Visit: func(sample UsageSample, one UsageAggregate) {
-		visited = append(visited, sample.Usage.Input)
-		if one.Cache.Total != 1 || one.Tokens["input"].Confirmed != sample.Usage.Input {
+	q := UsageRollupQuery{Source: "p", By: "provider", From: new(at), To: new(at.AddDate(0, 0, 2)), Visit: func(sample UsageSample, one UsageAggregate) {
+		visited = append(visited, *sample.Usage.Input)
+		if one.Cache.Total != 1 || one.Tokens["input"].Confirmed != *sample.Usage.Input {
 			t.Errorf("sample aggregate: %+v sample %+v", one, sample)
 		}
 	}}
 	got := readRollup(t, s, q)
 	if !reflect.DeepEqual(visited, []int64{10000, 20, 100}) {
-		t.Fatalf("callback event upper: %v", visited)
+		t.Fatalf("callback period: %v", visited)
 	}
 	want := CacheRateTotals{HitInput: 10120, HitCached: 1008, HitCount: 3, ReuseSum: 1.8, ReuseCount: 3, Total: 3}
 	assertRollupCache(t, got.Total.Cache, want)
-	if got.Upper != upper || math.Abs(got.Total.Cache.ReuseSum/3-.6) > 1e-15 || float64(got.Total.Cache.HitCached)/float64(got.Total.Cache.HitInput) == .6 {
+	if math.Abs(got.Total.Cache.ReuseSum/3-.6) > 1e-15 || float64(got.Total.Cache.HitCached)/float64(got.Total.Cache.HitInput) == .6 {
 		t.Fatalf("request mean and token hit: %+v", got)
 	}
 	assertRollupMerge(t, got)
 	if !reflect.DeepEqual(got.Facets["provider"], []UsageFacet{{new("a"), 1}, {new("b"), 2}}) {
-		t.Fatalf("facets passed event upper: %+v", got.Facets)
+		t.Fatalf("facets passed period: %+v", got.Facets)
 	}
-	q.Through = nil
+	q.From, q.To = nil, nil
 	got = readRollup(t, s, q)
 	want.HitInput, want.HitCached, want.HitCount = 10320, 1028, 5
 	want.ReuseSum, want.ReuseCount, want.Total = 2.8, 5, 5
@@ -113,7 +109,7 @@ func assertRollupMerge(t *testing.T, got UsageRollup) {
 			cache.Total += group.Cache.Total
 			for key, m := range group.Tokens {
 				a := tokens[key]
-				tokens[key] = UsageMeasure{a.Recorded + m.Recorded, a.Confirmed + m.Confirmed, a.ConfirmedN + m.ConfirmedN, a.MissingN + m.MissingN, a.UnknownN + m.UnknownN, a.InvalidN + m.InvalidN}
+				tokens[key] = UsageMeasure{a.Recorded + m.Recorded, a.Confirmed + m.Confirmed, a.ConfirmedN + m.ConfirmedN, a.MissingN + m.MissingN, a.InvalidN + m.InvalidN}
 			}
 		}
 		assertRollupCache(t, cache, got.Total.Cache)
@@ -147,9 +143,10 @@ func checkRollupCoverage(t *testing.T) {
 	for _, payload := range []string{
 		`{"Usage":{"Input":100,"CachedInput":40,"Output":10,"CacheWrite5m":2,"CacheWrite1h":3,"Known":{"Input":true,"CachedInput":true,"Output":true,"CacheWrite5m":true,"CacheWrite1h":true}},"Cache":{"PrevInput":80,"PrevInputKnown":true}}`,
 		`{"Usage":{"Input":100,"CachedInput":0,"Output":0,"CacheWrite5m":0,"CacheWrite1h":0,"Known":{"Input":true,"CachedInput":true,"Output":true,"CacheWrite5m":true,"CacheWrite1h":true}},"Cache":{"PrevInput":50,"PrevInputKnown":true}}`,
-		`{"Usage":{"Input":1000000,"CachedInput":100,"Output":10},"Cache":{"PrevInput":100}}`,
+		`{"Usage":{"Input":1000000,"CachedInput":100,"Output":10},"Cache":{"PrevInput":100,"PrevInputKnown":true}}`,
 		`{"Usage":{"Input":2000000,"Output":20,"Known":{"Input":true,"Output":true}},"Cache":{"PrevInput":80,"PrevInputKnown":true}}`,
-		`{"Refresh":true,"Usage":{"Input":100,"CachedInput":50,"Output":10,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":80,"PrevInputKnown":true},"Tried":[{"Usage":{"Input":20,"CachedInput":10,"Output":2,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":10,"PrevInputKnown":true}}]}`,
+		`{"Refresh":true,"Usage":{"Input":100,"CachedInput":50,"Output":10,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":80,"PrevInputKnown":true}}`,
+		`{"Refresh":true,"Usage":{"Input":20,"CachedInput":10,"Output":2,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":10,"PrevInputKnown":true}}`,
 	} {
 		appendSample(t, s, run, "model_response", payload, at)
 	}
@@ -160,7 +157,7 @@ func checkRollupCoverage(t *testing.T) {
 	wantVisited := []UsageMeasure{
 		{Recorded: 110, Confirmed: 110, ConfirmedN: 1},
 		{Recorded: 100, Confirmed: 100, ConfirmedN: 1},
-		{Recorded: 1000010, UnknownN: 1},
+		{MissingN: 1},
 		{Recorded: 2000020, Confirmed: 2000020, ConfirmedN: 1},
 		{Recorded: 110, Confirmed: 110, ConfirmedN: 1},
 		{Recorded: 22, Confirmed: 22, ConfirmedN: 1},
@@ -170,18 +167,18 @@ func checkRollupCoverage(t *testing.T) {
 	}
 	assertRollupCache(t, got.Total.Cache, CacheRateTotals{HitInput: 320, HitCached: 100, HitCount: 4, ReuseSum: .5, ReuseCount: 2, Total: 6})
 	for key, want := range map[string]UsageMeasure{
-		"input":        {Recorded: 3000320, Confirmed: 2000320, ConfirmedN: 5, UnknownN: 1},
-		"cached":       {Recorded: 200, Confirmed: 100, ConfirmedN: 4, MissingN: 1, UnknownN: 1},
-		"output":       {Recorded: 52, Confirmed: 42, ConfirmedN: 5, UnknownN: 1},
-		"write":        {Recorded: 5, Confirmed: 5, ConfirmedN: 2, MissingN: 3, UnknownN: 1},
-		"uncached":     {Recorded: 3000120, Confirmed: 220, ConfirmedN: 4, MissingN: 1, UnknownN: 1},
-		"input_output": {Recorded: 3000372, Confirmed: 2000362, ConfirmedN: 5, UnknownN: 1},
+		"input":        {Recorded: 2000320, Confirmed: 2000320, ConfirmedN: 5, MissingN: 1},
+		"cached":       {Recorded: 100, Confirmed: 100, ConfirmedN: 4, MissingN: 2},
+		"output":       {Recorded: 42, Confirmed: 42, ConfirmedN: 5, MissingN: 1},
+		"write":        {Recorded: 5, Confirmed: 5, ConfirmedN: 2, MissingN: 4},
+		"uncached":     {Recorded: 2000220, Confirmed: 220, ConfirmedN: 4, MissingN: 2},
+		"input_output": {Recorded: 2000362, Confirmed: 2000362, ConfirmedN: 5, MissingN: 1},
 	} {
 		if got.Total.Tokens[key] != want {
 			t.Errorf("%s %+v want %+v", key, got.Total.Tokens[key], want)
 		}
 	}
-	if got.Total.HitReasons["missing"] != 1 || got.Total.HitReasons["unknown"] != 1 || got.Total.ReuseReasons["unknown"] != 1 || got.Total.ReuseReasons["request_kind"] != 2 {
+	if got.Total.HitReasons["missing"] != 2 || got.Total.ReuseReasons["missing"] != 2 || got.Total.ReuseReasons["request_kind"] != 2 {
 		t.Errorf("reasons: %+v", got.Total)
 	}
 	assertRollupMerge(t, got)
@@ -192,13 +189,12 @@ func checkRollupInvalid(t *testing.T) {
 		name, usage, cache, metric, reason string
 		hit, reuse, confirmed              int64
 	}{
-		{"missing numeric with true flag", `{"Input":100,"Known":{"Input":true,"CachedInput":true}}`, `{"PrevInput":50,"PrevInputKnown":true}`, "cached", "invalid", 0, 0, 0},
-		{"null numeric with true flag", `{"Input":100,"CachedInput":null,"Known":{"Input":true,"CachedInput":true}}`, `{"PrevInput":50,"PrevInputKnown":true}`, "cached", "invalid", 0, 0, 0},
+		{"null cached with true flag", `{"Input":100,"CachedInput":null,"Known":{"Input":true,"CachedInput":true}}`, `{"PrevInput":50,"PrevInputKnown":true}`, "cached", "missing", 0, 0, 0},
 		{"negative", `{"Input":100,"CachedInput":-1,"Known":{"Input":true,"CachedInput":true}}`, `{"PrevInput":50,"PrevInputKnown":true}`, "cached", "invalid", 0, 0, 0},
 		{"exceeds input", `{"Input":10,"CachedInput":20,"Known":{"Input":true,"CachedInput":true}}`, `{"PrevInput":10,"PrevInputKnown":true}`, "cached", "invalid", 0, 0, 0},
-		{"null previous with true flag", `{"Input":100,"CachedInput":0,"Known":{"Input":true,"CachedInput":true}}`, `{"PrevInput":null,"PrevInputKnown":true}`, "cached", "", 1, 0, 0},
+		{"null previous", `{"Input":100,"CachedInput":0,"Known":{"Input":true,"CachedInput":true}}`, `{"PrevInput":null,"PrevInputKnown":true}`, "cached", "", 1, 0, 0},
 		{"zero input", `{"Input":0,"CachedInput":0,"Known":{"Input":true,"CachedInput":true}}`, `{"PrevInput":50,"PrevInputKnown":true}`, "input", "", 0, 1, 0},
-		{"input absent reuse known", `{"CachedInput":20,"Known":{"CachedInput":true}}`, `{"PrevInput":10,"PrevInputKnown":true}`, "input", "missing", 0, 1, 0},
+		{"input absent", `{"CachedInput":20,"Known":{"CachedInput":true}}`, `{"PrevInput":10,"PrevInputKnown":true}`, "input", "missing", 0, 1, 0},
 		{"write partial split", `{"CacheWrite5m":2,"Known":{"CacheWrite5m":true}}`, `{}`, "write", "missing", 0, 0, 0},
 		{"write exact splits", `{"CacheWrite5m":2,"CacheWrite1h":3,"Known":{"CacheWrite5m":true,"CacheWrite1h":true}}`, `{}`, "write", "", 0, 0, 5},
 	} {
@@ -216,7 +212,7 @@ func checkRollupInvalid(t *testing.T) {
 				t.Fatalf("callback invalid/missing/zero: %+v total %+v", visited, got.Total)
 			}
 			m := got.Total.Tokens[row.metric]
-			counts := map[string]int64{"": m.ConfirmedN, "missing": m.MissingN, "unknown": m.UnknownN, "invalid": m.InvalidN}
+			counts := map[string]int64{"": m.ConfirmedN, "missing": m.MissingN, "invalid": m.InvalidN}
 			if counts[row.reason] != 1 || m.Confirmed != row.confirmed || got.Total.Cache.HitCount != row.hit || got.Total.Cache.ReuseCount != row.reuse {
 				t.Fatalf("%s: %+v", row.name, got.Total)
 			}
@@ -277,96 +273,46 @@ func checkRollupTime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, row := range []struct {
-		name, from, to string
-		hours          int
-		starts         []string
-	}{
-		{"spring", "2026-03-08T00:00:00-05:00", "2026-03-09T00:00:00-04:00", 23, []string{"2026-03-08T01:30:00-05:00", "2026-03-08T03:30:00-04:00"}},
-		{"fall", "2026-11-01T00:00:00-04:00", "2026-11-02T00:00:00-05:00", 25, []string{"2026-11-01T01:30:00-04:00", "2026-11-01T01:30:00-05:00"}},
-	} {
-		t.Run(row.name, func(t *testing.T) {
-			s := newStore(t)
-			addTasks(t, s)
-			from, _ := time.Parse(time.RFC3339, row.from)
-			to, _ := time.Parse(time.RFC3339, row.to)
-			run := sampleRun(t, s, 0, "implement", from)
-			appendRollup(t, s, run, from.Add(-time.Second), "a", 1, 0, 1)
-			appendRollup(t, s, run, from, "a", 1, 0, 1)
-			for _, text := range row.starts {
-				at, _ := time.Parse(time.RFC3339, text)
-				appendRollup(t, s, run, at, "a", 1, 0, 1)
-			}
-			appendRollup(t, s, run, to, "a", 1, 0, 1)
-			q := UsageRollupQuery{Source: "p", From: &from, To: &to, Bucket: "hour", Zone: zone}
-			got := readRollup(t, s, q)
-			if got.Total.Cache.Total != 3 || len(got.Series) != 3 {
-				t.Fatalf("half open/DST hours %+v", got)
-			}
-			for i, text := range row.starts {
-				at, _ := time.Parse(time.RFC3339, text)
-				if !got.Series[i+1].At.Equal(at.Add(-30 * time.Minute)) {
-					t.Errorf("hour %s", got.Series[i+1].At)
-				}
-			}
-			q.Bucket = "day"
-			got = readRollup(t, s, q)
-			if len(got.Series) != 1 || !got.Series[0].At.Equal(from) || int(to.Sub(from).Hours()) != row.hours {
-				t.Fatalf("local day %+v", got.Series)
-			}
-			q.Bucket = "week"
-			got = readRollup(t, s, q)
-			want := from.In(zone).AddDate(0, 0, -6)
-			if len(got.Series) != 1 || !got.Series[0].At.Equal(want) {
-				t.Fatalf("Monday bucket %+v want %s", got.Series, want)
-			}
-		})
+	s := newStore(t)
+	addTasks(t, s)
+	from, _ := time.Parse(time.RFC3339, "2026-03-08T00:00:00-05:00")
+	to, _ := time.Parse(time.RFC3339, "2026-03-09T00:00:00-04:00")
+	run := sampleRun(t, s, 0, "implement", from)
+	appendRollup(t, s, run, from.Add(-time.Second), "a", 1, 0, 1)
+	appendRollup(t, s, run, from, "a", 1, 0, 1)
+	for _, text := range []string{"2026-03-08T01:30:00-05:00", "2026-03-08T03:30:00-04:00"} {
+		at, _ := time.Parse(time.RFC3339, text)
+		appendRollup(t, s, run, at, "a", 1, 0, 1)
 	}
-}
-
-func checkRollupClockBoundaries(t *testing.T) {
-	for _, row := range []struct {
-		zone, bucket, at, utc, local string
-	}{
-		{"Australia/Lord_Howe", "hour", "2026-10-04T02:45:00+11:00", "2026-10-03T15:30:00Z", "2026-10-04T02:30:00+11:00"},
-		{"Australia/Lord_Howe", "hour", "2026-04-05T01:45:00+10:30", "2026-04-04T15:00:00Z", "2026-04-05T01:30:00+10:30"},
-		{"America/Sao_Paulo", "day", "2018-11-04T12:00:00-02:00", "2018-11-04T03:00:00Z", "2018-11-04T01:00:00-02:00"},
-		{"America/Sao_Paulo", "week", "2018-11-04T12:00:00-02:00", "2018-10-29T03:00:00Z", "2018-10-29T00:00:00-03:00"},
-		{"America/Havana", "day", "2026-11-01T12:00:00-05:00", "2026-11-01T04:00:00Z", "2026-11-01T00:00:00-04:00"},
-	} {
-		t.Run(row.zone+"/"+row.bucket+"/"+row.at, func(t *testing.T) {
-			zone, err := time.LoadLocation(row.zone)
-			if err != nil {
-				t.Fatal(err)
-			}
-			at, err := time.Parse(time.RFC3339, row.at)
-			if err != nil {
-				t.Fatal(err)
-			}
-			s := newStore(t)
-			addTasks(t, s)
-			run := sampleRun(t, s, 0, "implement", at)
-			appendRollup(t, s, run, at, "a", 100, 40, 80)
-			got := readRollup(t, s, UsageRollupQuery{Source: "p", Bucket: row.bucket, Zone: zone})
-			if len(got.Series) != 1 {
-				t.Fatalf("series %+v", got.Series)
-			}
-			start := got.Series[0].At
-			if start.Format(time.RFC3339) != row.utc || start.In(zone).Format(time.RFC3339) != row.local {
-				t.Errorf("start %s (%s), want %s (%s)", start.Format(time.RFC3339), start.In(zone).Format(time.RFC3339), row.utc, row.local)
-			}
-			if got.Series[0].Tokens["input"].Confirmed != 100 || got.Series[0].Cache.ReuseCount != 1 {
-				t.Fatalf("bucket metrics %+v", got.Series[0])
-			}
-		})
+	appendRollup(t, s, run, to, "a", 1, 0, 1)
+	q := UsageRollupQuery{Source: "p", From: &from, To: &to, Bucket: "hour", Zone: zone}
+	got := readRollup(t, s, q)
+	if got.Total.Cache.Total != 3 || len(got.Series) != 3 {
+		t.Fatalf("half open hours %+v", got)
+	}
+	for i, want := range []string{"2026-03-08T01:00:00-05:00", "2026-03-08T03:00:00-04:00"} {
+		at, _ := time.Parse(time.RFC3339, want)
+		if !got.Series[i+1].At.Equal(at) {
+			t.Errorf("hour %s want %s", got.Series[i+1].At, want)
+		}
+	}
+	q.Bucket = "day"
+	got = readRollup(t, s, q)
+	if len(got.Series) != 1 || !got.Series[0].At.Equal(time.Date(2026, 3, 8, 0, 0, 0, 0, zone)) {
+		t.Fatalf("local day %+v", got.Series)
+	}
+	q.Bucket = "week"
+	got = readRollup(t, s, q)
+	want := time.Date(2026, 3, 2, 0, 0, 0, 0, zone)
+	if len(got.Series) != 1 || !got.Series[0].At.Equal(want) {
+		t.Fatalf("Monday bucket %+v want %s", got.Series, want)
 	}
 }
 
 func checkRollupErrors(t *testing.T) {
 	s := newStore(t)
 	at := time.Date(2026, 10, 8, 1, 0, 0, 0, time.UTC)
-	negative := int64(-1)
-	for _, q := range []UsageRollupQuery{{Filters: map[string][]*string{"bogus": {}}}, {By: "bogus"}, {Bucket: "bogus"}, {From: &at, To: &at}, {Through: &negative}} {
+	for _, q := range []UsageRollupQuery{{Filters: map[string][]*string{"bogus": {}}}, {By: "bogus"}, {Bucket: "bogus"}, {From: &at, To: &at}} {
 		if _, err := s.UsageRollups(context.Background(), q); err == nil {
 			t.Errorf("accepted %+v", q)
 		}

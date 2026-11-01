@@ -2,13 +2,13 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 )
@@ -117,6 +117,20 @@ func seedUsageAggregation(t *testing.T, s *Store, at time.Time) {
 				t.Fatal(err)
 			}
 		}
+		recordUsage(t, s, id, test.usage, at)
+	}
+}
+
+// A model call is one usage row, so each fixture call records its tokens there.
+func recordUsage(t *testing.T, s *Store, runID int64, usage Usage, at time.Time) {
+	t.Helper()
+	if usage == (Usage{}) {
+		return
+	}
+	payload := fmt.Sprintf(`{"Provider":"codex","Model":"m","Usage":{"Input":%d,"CachedInput":%d,"Output":%d,"Known":{"Input":true,"CachedInput":true,"Output":true}}}`,
+		usage.Input, usage.CachedInput, usage.Output)
+	if err := s.AppendEvent(context.Background(), runID, "model_response", payload, at); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -134,8 +148,9 @@ func checkUsageAfterFinish(t *testing.T) {
 		if err := s.FinishRun(ctx, id, status, failure, "{}", Usage{Input: 10, CachedInput: 4, Output: 2}, at); err != nil {
 			t.Fatal(err)
 		}
+		recordUsage(t, s, id, Usage{Input: 10, CachedInput: 4, Output: 2}, at)
 		for range 2 {
-			if err := s.AppendEvent(ctx, id, "model_response", `{"Provider":"claude","Model":"m","Refresh":true,"Usage":{"Input":3,"CachedInput":2,"Output":1}}`, at); err != nil {
+			if err := s.AppendEvent(ctx, id, "model_response", `{"Provider":"claude","Model":"m","Refresh":true,"Usage":{"Input":3,"CachedInput":2,"Output":1,"Known":{"Input":true,"CachedInput":true,"Output":true}}}`, at); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.AddRunUsage(ctx, id, Usage{Input: 3, CachedInput: 2, Output: 1}); err != nil {
@@ -228,6 +243,7 @@ func checkUsageAttributesLaneTokens(t *testing.T) {
 	if err := s.FinishRun(ctx, parent, "failed", graph.GateFailed, "{}", Usage{Input: 10, CachedInput: 4, Output: 2}, at); err != nil {
 		t.Fatal(err)
 	}
+	recordUsage(t, s, parent, Usage{Input: 10, CachedInput: 4, Output: 2}, at)
 	for i, usage := range []Usage{{Input: 20, CachedInput: 12, Output: 3}, {Input: 30, CachedInput: 18, Output: 5}} {
 		id, err := s.StartRun(ctx, Run{GoalID: LanesGoal, TaskID: LanesTask, ParentRun: parent, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
 		if err != nil {
@@ -240,6 +256,7 @@ func checkUsageAttributesLaneTokens(t *testing.T) {
 		if err := s.FinishRun(ctx, id, status, failure, "{}", usage, at); err != nil {
 			t.Fatal(err)
 		}
+		recordUsage(t, s, id, usage, at)
 	}
 	if err := s.AddGoal(ctx, graph.Goal{ID: "idle", Title: "idle", Spec: "spec"}, []graph.Task{{GoalID: "idle", ID: "t", Title: "t", Spec: "spec", Status: graph.ReadyStatus}}, nil); err != nil {
 		t.Fatal(err)
@@ -262,8 +279,8 @@ func checkStoreCacheStats(t *testing.T) {
 	}
 	seedCacheRuns(t, s, ctx, day)
 	want := []CacheRow{
-		{ID: "claude/m", Counts: map[string]int64{"follows": 8, "prefix": 1, "target": 1, "gap_5_60": 1, "gap_60": 1, "hit_5_60": 1, "hit_60": 1, "compaction": 1, "input": 80, "cached": 32, "write": 8, "reinput": 6, "ka_reads": 1, "ka_input": 11, "ka_cached": 9, "ka_write": 2, "ka_kept_tokens": 9}},
-		{ID: "claude/n", Counts: map[string]int64{"follows": 1, "unknown": 1, "input": 10, "cached": 4, "write": 1}},
+		{ID: "claude/m", Counts: map[string]int64{"prefix": 1, "target": 1, "gap_5_60": 1, "gap_60": 1, "hit_5_60": 1, "hit_60": 1, "compaction": 1, "input": 80, "cached": 32, "write": 8, "reinput": 30, "ka_reads": 1, "ka_input": 11, "ka_cached": 9, "ka_write": 2, "ka_kept_tokens": 4}},
+		{ID: "claude/n", Counts: map[string]int64{"unknown": 1, "input": 10, "cached": 4, "write": 1, "reinput": 6}},
 		{ID: "codex/u", Counts: map[string]int64{"input": 20, "cached": 9, "write": 2}},
 		{ID: "codex/zero", Counts: map[string]int64{"input": 0, "cached": 0, "write": 0}},
 	}
@@ -295,43 +312,80 @@ func checkCacheReport(t *testing.T, s *Store, ctx context.Context, since, start 
 
 func seedCacheRuns(t *testing.T, s *Store, ctx context.Context, day func(int) time.Time) {
 	ref := addTasks(t, s)
-	startCacheRun(t, s, ctx, ref, 20, day(-10), `{"Provider":"claude","Model":"old","Cache":{"Result":"prefix","TTL":"1h"}}`)
+	// A record without usage carries no cost, so it enters neither the rows nor the start.
+	startCacheRun(t, s, ctx, ref, 20, day(-10), cachePayload(t, storeCacheCall{model: "old", result: "prefix", noUsage: true}))
 	checkCacheReport(t, s, ctx, day(-20), time.Time{}, []CacheRow{})
-	for index, sample := range []struct {
-		at      time.Time
-		payload string
+	for index, call := range []struct {
+		at  time.Time
+		arg storeCacheCall
 	}{
-		{day(0), cachePayload("prefix", "m")},
-		{day(1), cachePayload("hit_5_60", "m")},
-		{day(2), cachePayload("", "m")},
-		{day(3), cachePayload("unknown", "n")},
-		{day(4), `{"Provider":"codex","Model":"m"}`},
-		{day(4), `{"Provider":"codex","Model":"zero","Cache":{"Add":{"input":0,"cached":0,"write":0}}}`},
-		{day(4), `{"Provider":"codex","Model":"u","Cache":{"Add":{"input":20,"cached":9,"write":2}}}`},
-		{day(1), strings.Replace(cachePayload("compaction", "m"), `"write":1`, `"write":1,"reinput":6`, 1)},
+		{day(0), storeCacheCall{model: "m", result: "prefix"}},
+		{day(1), storeCacheCall{model: "m", result: "hit_5_60"}},
+		{day(2), storeCacheCall{model: "m"}},
+		{day(3), storeCacheCall{model: "n", result: "unknown"}},
+		{day(4), storeCacheCall{provider: "codex", model: "m", noUsage: true}},
+		{day(4), storeCacheCall{provider: "codex", model: "zero", counts: true}},
+		{day(4), storeCacheCall{provider: "codex", model: "u", counts: true, input: 20, cached: 9, write: 1, hour: 1}},
+		{day(1), storeCacheCall{model: "m", result: "compaction"}},
 	} {
-		startCacheRun(t, s, ctx, ref, index+1, sample.at, sample.payload)
+		startCacheRun(t, s, ctx, ref, index+1, call.at, cachePayload(t, call.arg))
 	}
 	second, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 9, Stage: "implement", StartedAt: day(1)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, result := range []string{"gap_5_60", "gap_60", "target", "hit_60"} {
-		payload := cachePayload(result, "m")
-		if result == "hit_60" {
-			payload = strings.Replace(payload, `"write":1`, `"write":1,"ka_kept_tokens":9`, 1)
-		}
-		if err := s.AppendEvent(ctx, second, "model_response", payload, day(1)); err != nil {
+	for _, arg := range []storeCacheCall{
+		{model: "m", result: "gap_5_60"}, {model: "m", result: "gap_60"}, {model: "m", result: "target"},
+		// The response that kept its prompt alive records the cached tokens it reused.
+		{model: "m", result: "hit_60", kept: true},
+		{model: "m", refresh: true, counts: true, input: 11, cached: 9, write: 1, hour: 1},
+	} {
+		if err := s.AppendEvent(ctx, second, "model_response", cachePayload(t, arg), day(1)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.AppendEvent(ctx, second, "model_response", `{"Provider":"claude","Model":"m","Refresh":true,"Cache":{"Add":{"ka_reads":1,"ka_input":11,"ka_cached":9,"ka_write":2}}}`, day(1)); err != nil {
-		t.Fatal(err)
-	}
 }
 
-func cachePayload(result, model string) string {
-	return fmt.Sprintf(`{"Provider":"claude","Model":%q,"Cache":{"Result":%q,"GapSeconds":30,"Add":{"input":10,"cached":4,"write":1}}}`, model, result)
+// One model call is one usage row: the provider's counts, the cache result it judged, and
+// the refresh flag that kept its prompt alive.
+type storeCacheCall struct {
+	provider, model, result string
+	input, cached, write    int64
+	hour                    int64
+	counts                  bool
+	kept, refresh, noUsage  bool
+}
+
+func cachePayload(t *testing.T, call storeCacheCall) string {
+	t.Helper()
+	if call.provider == "" {
+		call.provider = "claude"
+	}
+	if !call.counts {
+		call.input, call.cached, call.write = 10, 4, 1
+	}
+	payload := map[string]any{"Provider": call.provider, "Model": call.model}
+	if !call.noUsage {
+		payload["Usage"] = map[string]any{"Input": call.input, "CachedInput": call.cached, "CacheWrite5m": call.write, "CacheWrite1h": call.hour,
+			"Known": map[string]bool{"Input": true, "CachedInput": true, "CacheWrite5m": true, "CacheWrite1h": true}}
+	}
+	if cache := map[string]any{}; call.result != "" || call.kept {
+		if call.result != "" {
+			cache["Result"] = call.result
+		}
+		if call.kept {
+			cache["Kept"] = true
+		}
+		payload["Cache"] = cache
+	}
+	if call.refresh {
+		payload["Refresh"] = true
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 func startCacheRun(t *testing.T, s *Store, ctx context.Context, ref graph.TaskRef, round int, at time.Time, payload string) {

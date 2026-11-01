@@ -11,18 +11,18 @@ import (
 // Goal/task values include Source: source/goal and source/goal/task.
 // An absent filter selects all; an empty list selects none; nil selects unrecorded.
 type UsageRollupQuery struct {
-	Source     string
-	From, To   *time.Time
-	Through    *int64
-	Filters    map[string][]*string
-	By, Bucket string
-	Zone       *time.Location
-	Visit      func(UsageSample, UsageAggregate)
+	Source   string
+	From, To *time.Time
+	Filters  map[string][]*string
+	By       string
+	Bucket   string
+	Zone     *time.Location
+	Visit    func(UsageSample, UsageAggregate)
 }
 
 type UsageMeasure struct {
-	Recorded, Confirmed                      int64
-	ConfirmedN, MissingN, UnknownN, InvalidN int64
+	Recorded, Confirmed            int64
+	ConfirmedN, MissingN, InvalidN int64
 }
 
 type UsageAggregate struct {
@@ -47,7 +47,6 @@ type UsageFacet struct {
 }
 
 type UsageRollup struct {
-	Upper  int64
 	Total  UsageAggregate
 	Rows   []UsageRollupRow
 	Series []UsageTimeRollup
@@ -106,7 +105,7 @@ func (s *Store) UsageRollups(ctx context.Context, q UsageRollupQuery) (UsageRoll
 			facets[key][usageValue(value)] = 0
 		}
 	}
-	upper, err := s.UsageSamples(ctx, q.From, q.To, q.Through, func(sample UsageSample) error {
+	if err := s.UsageSamples(ctx, q.From, q.To, func(sample UsageSample) error {
 		values := usageDimensions(sample, q.Source)
 		misses := usageFilterMisses(values, q.Filters)
 		for key, value := range values {
@@ -138,11 +137,9 @@ func (s *Store) UsageRollups(ctx context.Context, q UsageRollupQuery) (UsageRoll
 		bucket.add(sample)
 		times[at] = bucket
 		return nil
-	})
-	if err != nil {
+	}); err != nil {
 		return result, err
 	}
-	result.Upper = upper
 	for key, group := range groups {
 		result.Rows = append(result.Rows, UsageRollupRow{key.pointer(), group})
 	}
@@ -210,46 +207,18 @@ func usageFilterMisses(values map[string]usageKey, filters map[string][]*string)
 	return misses
 }
 
+// Buckets start at the zone's local clock hour, date or Monday; a zone that skips
+// or repeats one of those boundaries is not searched for a nearby instant.
 func usageBucket(at time.Time, bucket string, zone *time.Location) time.Time {
 	local := at.In(zone)
-	if bucket == "hour" {
-		start := at.Add(-time.Duration(local.Minute())*time.Minute - time.Duration(local.Second())*time.Second - time.Duration(local.Nanosecond()))
-		// A clock shift can start a distinct hour segment between whole hours.
-		bound, _ := local.ZoneBounds()
-		if !bound.IsZero() && start.Before(bound) {
-			start = bound
-		}
-		return start.UTC()
-	}
 	y, m, d := local.Date()
-	// UTC here represents a calendar coordinate, not an instant in the zone.
-	calendar := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	if bucket == "hour" {
+		return time.Date(y, m, d, local.Hour(), 0, 0, 0, zone)
+	}
 	if bucket == "week" {
-		calendar = calendar.AddDate(0, 0, -(int(calendar.Weekday())+6)%7)
+		return time.Date(y, m, d, 0, 0, 0, 0, zone).AddDate(0, 0, -(int(local.Weekday())+6)%7)
 	}
-	return usageCalendarStart(local, calendar)
-}
-
-func usageCalendarStart(at, calendar time.Time) time.Time {
-	for {
-		_, offset := at.Zone()
-		bound, _ := at.ZoneBounds()
-		start := calendar.Add(-time.Duration(offset) * time.Second)
-		if bound.IsZero() {
-			return start.UTC()
-		}
-		if start.Before(bound) {
-			start = bound
-		}
-		// Walk real offset intervals to include earlier repeated midnights and
-		// stop at the first actual instant when a missing midnight is skipped.
-		previous := bound.Add(-time.Nanosecond)
-		_, previousOffset := previous.Zone()
-		if previous.UTC().Add(time.Duration(previousOffset) * time.Second).Before(calendar) {
-			return start.UTC()
-		}
-		at = previous
-	}
+	return time.Date(y, m, d, 0, 0, 0, 0, zone)
 }
 
 func newUsageAggregate() UsageAggregate {
@@ -260,15 +229,11 @@ func newUsageAggregate() UsageAggregate {
 	return UsageAggregate{Tokens: tokens, HitReasons: map[string]int64{}, ReuseReasons: map[string]int64{}}
 }
 
-func sampleRate(value int64, known *UsageKnown, field, invalid bool) UsageRateValue {
-	v := UsageRateValue{Value: int(value)}
-	if known != nil {
-		v.Known = new(field)
+func sampleRate(value *int64) UsageRateValue {
+	if value == nil {
+		return UsageRateValue{Known: new(bool)}
 	}
-	if invalid {
-		v.Value = -1
-	}
-	return v
+	return UsageRateValue{Value: int(*value), Known: new(true)}
 }
 
 func measureReason(v UsageRateValue) string {
@@ -282,8 +247,6 @@ func (a *UsageAggregate) measure(key string, recorded int64, reason string) {
 	case "":
 		m.Confirmed += recorded
 		m.ConfirmedN++
-	case "unknown":
-		m.UnknownN++
 	case "missing":
 		m.MissingN++
 	default:
@@ -292,39 +255,29 @@ func (a *UsageAggregate) measure(key string, recorded int64, reason string) {
 	a.Tokens[key] = m
 }
 
+// Unrecorded counts stay NULL, and a request that is not a response has no prompt to reuse.
 func (a *UsageAggregate) add(s UsageSample) {
 	u := s.Usage
-	k := UsageKnown{}
-	if u.Known != nil {
-		k = *u.Known
-	}
-	input := sampleRate(u.Input, u.Known, k.Input, u.invalid.Input)
-	cached := sampleRate(u.CachedInput, u.Known, k.CachedInput, u.invalid.CachedInput)
-	output := sampleRate(u.Output, u.Known, k.Output, u.invalid.Output)
-	write5 := sampleRate(u.CacheWrite5m, u.Known, k.CacheWrite5m, u.invalid.CacheWrite5m)
-	write1 := sampleRate(u.CacheWrite1h, u.Known, k.CacheWrite1h, u.invalid.CacheWrite1h)
-	if measureReason(input) == "" && measureReason(cached) == "" && u.CachedInput > u.Input {
+	input, cached, output := sampleRate(u.Input), sampleRate(u.CachedInput), sampleRate(u.Output)
+	write5, write1 := sampleRate(u.CacheWrite5m), sampleRate(u.CacheWrite1h)
+	if measureReason(input) == "" && measureReason(cached) == "" && cached.Value > input.Value {
 		cached.Value = -1
 	}
 	for _, metric := range []struct {
-		key   string
-		value int64
-		rate  UsageRateValue
+		key      string
+		recorded int64
+		rate     UsageRateValue
 	}{
-		{"input", u.Input, input}, {"cached", u.CachedInput, cached}, {"output", u.Output, output},
-		{"write_5m", u.CacheWrite5m, write5}, {"write_1h", u.CacheWrite1h, write1},
+		{"input", sampleTokens(u.Input), input}, {"cached", sampleTokens(u.CachedInput), cached},
+		{"output", sampleTokens(u.Output), output},
+		{"write_5m", sampleTokens(u.CacheWrite5m), write5}, {"write_1h", sampleTokens(u.CacheWrite1h), write1},
 	} {
-		a.measure(metric.key, metric.value, measureReason(metric.rate))
+		a.measure(metric.key, metric.recorded, measureReason(metric.rate))
 	}
-	a.measure("uncached", u.Input-u.CachedInput, usageRateReason(input, cached))
-	a.measure("input_output", u.Input+u.Output, usageRateReason(input, output))
+	a.measure("uncached", sampleTokens(u.Input)-sampleTokens(u.CachedInput), usageRateReason(input, cached))
+	a.measure("input_output", sampleTokens(u.Input)+sampleTokens(u.Output), usageRateReason(input, output))
 	a.addWrite(u, write5, write1)
-	previous := UsageRateValue{Known: s.PrevInputKnown}
-	if s.PrevInput != nil {
-		previous.Value = int(*s.PrevInput)
-	} else if previous.Known != nil && *previous.Known {
-		previous.Value = -1
-	}
+	previous := sampleRate(s.PrevInput)
 	if s.RequestKind != "response" {
 		previous = UsageRateValue{}
 	}
@@ -339,6 +292,13 @@ func (a *UsageAggregate) add(s UsageSample) {
 	a.ReuseReasons[reuse.Reason]++
 }
 
+func sampleTokens(value *int64) int64 {
+	if value == nil {
+		return 0
+	}
+	return *value
+}
+
 func (a *UsageAggregate) addWrite(u SampleUsage, five, hour UsageRateValue) {
-	a.measure("write", u.CacheWrite5m+u.CacheWrite1h, usageRateReason(five, hour))
+	a.measure("write", sampleTokens(u.CacheWrite5m)+sampleTokens(u.CacheWrite1h), usageRateReason(five, hour))
 }

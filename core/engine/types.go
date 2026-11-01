@@ -204,7 +204,6 @@ type Engine struct {
 	judgeMu                 sync.Mutex
 	judgeStopped            bool   // a 401 stops judging until the key changes
 	judgeStoppedKey         string // settings and credentials revision at the 401
-	judgeCapMonth           string // UTC month whose cap WARN was logged
 	stateMu                 sync.Mutex
 	state                   runState
 	uncheckedHead           string // guarded by stateMu

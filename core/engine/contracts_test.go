@@ -322,7 +322,6 @@ func TestRelevantFiles(t *testing.T) {
 func TestJudgeAdmission(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
-		{"JudgeMonthlyCap", caseJudgeMonthlyCap},
 		{"JudgeOutputUsage", caseJudgeOutputUsage},
 		{"JudgeSpendAudit", caseJudgeSpendAudit},
 		{"JudgeStopsAfterUnauthorized", caseJudgeStopsAfterUnauthorized},

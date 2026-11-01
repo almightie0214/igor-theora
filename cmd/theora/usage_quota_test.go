@@ -29,7 +29,7 @@ func quotaTokenAggregate(value int64, known bool) store.UsageAggregate {
 	if known {
 		m.Confirmed, m.ConfirmedN = value, 1
 	} else {
-		m.UnknownN = 1
+		m.MissingN = 1
 	}
 	return store.UsageAggregate{Tokens: map[string]store.UsageMeasure{"input_output": m}, Cache: store.CacheRateTotals{Total: 1}}
 }

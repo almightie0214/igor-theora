@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -46,37 +47,46 @@ func consoleUsagePage(r *http.Request) bool {
 	return r.URL.Path == "/usage" && consoleAcceptsHTML(r.Header.Get("Accept"))
 }
 
-func consoleUsage(ctx context.Context, s *store.Store, project, by string) (consoleRow, error) {
-	result, err := consoleUsageRows(ctx, s, by)
+// The CLI table and the console read this one view: run counts and tokens per Goal or Task, and
+// the priced judge share of each. Cost is empty when the judge is configured but never used.
+type usageReport struct {
+	Rows  []store.UsageRow
+	Cost  map[string]string
+	Total string
+	View  consoleRow
+	judge *config.Judge
+}
+
+func readUsage(ctx context.Context, s *store.Store, project, goal string) (usageReport, error) {
+	rows, err := s.Usage(ctx, goal)
 	if err != nil {
-		return nil, err
+		return usageReport{}, err
 	}
 	judge := projectJudge(project)
 	view, err := judgeView(ctx, s, judge, project, time.Now())
-	result["judge"] = view
-	if err != nil || view == nil {
-		return result, err
-	}
-	jev, err := s.JudgeUsageBy(ctx, "")
 	if err != nil {
-		return nil, err
+		return usageReport{}, err
 	}
+	jev, err := s.JudgeUsageBy(ctx, goal)
+	if err != nil {
+		return usageReport{}, err
+	}
+	report := usageReport{Rows: rows, View: view, Cost: map[string]string{}, judge: judge}
 	var all store.JudgeTotal
-	for _, row := range result["rows"].([]consoleRow) {
-		total := jev[row["id"].(string)]
-		row["jev"] = judgeUsageCost(judge, total)
-		all.TypeSafeInputTokens += total.TypeSafeInputTokens
-		all.TypeSafeRows += total.TypeSafeRows
+	for _, row := range rows {
+		report.Cost[row.ID] = judgeUsageCost(judge, jev[row.ID])
+		all.TypeSafeInputTokens += jev[row.ID].TypeSafeInputTokens
+		all.TypeSafeRows += jev[row.ID].TypeSafeRows
 	}
-	result["total"].(consoleRow)["jev"] = judgeUsageCost(judge, all)
-	return result, nil
+	report.Total = judgeUsageCost(judge, all)
+	return report, nil
 }
 
-func consoleUsageRows(ctx context.Context, s *store.Store, by string) (consoleRow, error) {
+func consoleUsage(ctx context.Context, s *store.Store, project, by string) (consoleRow, error) {
 	if by != "" && by != "goal" {
 		return nil, consoleInvalid("by must be goal")
 	}
-	rows, err := s.Usage(ctx, "")
+	report, err := readUsage(ctx, s, project, "")
 	if err != nil {
 		return nil, err
 	}
@@ -88,29 +98,29 @@ func consoleUsageRows(ctx context.Context, s *store.Store, by string) (consoleRo
 	for i, goal := range goals {
 		rank[goal["id"].(string)] = i + 1
 	}
-	sort.Slice(rows, func(i, j int) bool {
-		a, b := rank[rows[i].ID], rank[rows[j].ID]
+	sort.Slice(report.Rows, func(i, j int) bool {
+		a, b := rank[report.Rows[i].ID], rank[report.Rows[j].ID]
 		if a == 0 || b == 0 {
 			if a != b {
 				return b == 0
 			}
-			return rows[i].ID < rows[j].ID
+			return report.Rows[i].ID < report.Rows[j].ID
 		}
 		return a < b
 	})
 	result := []consoleRow{}
 	var total store.UsageRow
-	for _, row := range rows {
-		result = append(result, consoleUsageRow(row))
+	for _, row := range report.Rows {
+		result = append(result, consoleUsageRow(row, report.Cost[row.ID]))
 		total.Runs += row.Runs
 		total.Failed += row.Failed
 		total.Input += row.Input
 		total.Cached += row.Cached
 		total.Output += row.Output
 	}
-	return consoleRow{"rows": result, "total": consoleUsageRow(total)}, nil
+	return consoleRow{"rows": result, "total": consoleUsageRow(total, report.Total), "judge": report.View}, nil
 }
 
-func consoleUsageRow(row store.UsageRow) consoleRow {
-	return consoleRow{"id": row.ID, "runs": row.Runs, "failed": row.Failed, "uncached": row.Input - row.Cached, "input": row.Input, "cached": row.Cached, "output": row.Output}
+func consoleUsageRow(row store.UsageRow, cost string) consoleRow {
+	return consoleRow{"id": row.ID, "runs": row.Runs, "failed": row.Failed, "uncached": row.Input - row.Cached, "input": row.Input, "cached": row.Cached, "output": row.Output, "jev": cost}
 }

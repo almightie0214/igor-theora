@@ -656,6 +656,7 @@ func checkGradeMeasurements(t *testing.T) {
 			}
 			grade := Run{GoalID: "g", TaskID: "work", Attempt: 1, Stage: "grade", Round: 9, Status: tc.status, Failure: failure, Result: tc.result, Usage: Usage{Input: 200, CachedInput: 100, Output: 20}, StartedAt: ledgerAt(300), FinishedAt: ledgerAt(400)}
 			id := ledgerRun(t, s, grade)
+			recordUsage(t, s, id, grade.Usage, ledgerAt(400))
 			want[0].GradeVerdict, want[0].GradeBlocking, want[0].GradeLines, want[0].Grade = tc.verdict, tc.blocking, tc.lines, grade.Usage
 			ledgerEqual(t, ledgerRead(t, s, ledgerAt(0), ledgerAt(600)), want)
 			m := retroRead(t, s)

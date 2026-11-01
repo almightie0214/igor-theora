@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -13,7 +12,6 @@ import (
 
 // Fail-open reasons that send no judge request (§12.9).
 var (
-	errJudgeCap          = errors.New("judge_cap")
 	errJudgeUnauthorized = errors.New("judge_unauthorized")
 	// Switched off or no key (§12.9): the call is skipped silently, with no row and no WARN.
 	ErrJudgeOff = errors.New("judge_off")
@@ -30,7 +28,7 @@ func (e *Engine) judgeCall(ctx context.Context, purpose, goal, task string, runI
 	if live, ok := judge.(interface{ Snapshot() (Judge, *config.Judge) }); ok {
 		judge, settings = live.Snapshot()
 	}
-	key, err := e.judgeAdmit(ctx, judge, settings, purpose, goal+"/"+task, runID)
+	key, err := e.judgeAdmit(judge, purpose, goal+"/"+task, runID)
 	if err != nil {
 		return err
 	}
@@ -105,7 +103,7 @@ func judgeRevision(judge Judge) string {
 }
 
 // judgeMu is held across the run.state write so a stop and a key change cannot reorder.
-func (e *Engine) judgeAdmit(ctx context.Context, judge Judge, settings *config.Judge, purpose, task string, runID int64) (string, error) {
+func (e *Engine) judgeAdmit(judge Judge, purpose, task string, runID int64) (string, error) {
 	if judge == nil {
 		return "", ErrJudgeOff
 	}
@@ -130,35 +128,7 @@ func (e *Engine) judgeAdmit(ctx context.Context, judge Judge, settings *config.J
 		e.stateMu.Unlock()
 	}
 	e.judgeMu.Unlock()
-	// PC spending is admitted at transmission, not from this project's audit totals.
-	if _, ok := judge.(judgeSpending); ok {
-		return key, nil
-	}
-	return key, e.judgeMonthlyCap(ctx, settings, task, runID)
-}
-
-func (e *Engine) judgeMonthlyCap(ctx context.Context, settings *config.Judge, task string, runID int64) error {
-	if settings == nil || !settings.IsJev() || settings.MonthlyUSDCap <= 0 {
-		return nil
-	}
-	now := e.deps.Clock.Now().UTC()
-	totals, err := e.deps.Store.JudgeTotals(ctx, now)
-	if err != nil {
-		return fmt.Errorf("read judge cost: %w", err)
-	}
-	if !settings.Capped(totals.Month.TypeSafeInputTokens) {
-		return nil
-	}
-	month := now.Format("2006-01")
-	e.judgeMu.Lock()
-	first := e.judgeCapMonth != month
-	e.judgeCapMonth = month
-	e.judgeMu.Unlock()
-	if first {
-		e.deps.Logger.Warn("judge monthly cap reached", "task", task, "run", runID, "reason", errJudgeCap.Error(), "month", month,
-			"estimated_usd", settings.Cost(totals.Month.TypeSafeInputTokens), "cap_usd", settings.MonthlyUSDCap)
-	}
-	return errJudgeCap
+	return key, nil
 }
 
 // A 401 stops judging only for the key the request was sent with (§12.9).

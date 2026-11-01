@@ -333,25 +333,24 @@ func checkUsageWireResponse(t *testing.T, raw map[string]any, row usageWireCase,
 
 func checkUsageWireSamples(t *testing.T, ctx context.Context, s *store.Store, row usageWireCase, count int) {
 	var samples []store.UsageSample
-	_, err := s.UsageSamples(ctx, nil, nil, nil, func(sample store.UsageSample) error { samples = append(samples, sample); return nil })
-	designOK(t, err)
+	designOK(t, s.UsageSamples(ctx, nil, nil, func(sample store.UsageSample) error { samples = append(samples, sample); return nil }))
 	compareEqual(t, len(samples), count)
 	for _, sample := range samples {
-		if sample.RequestKind == "response" && sample.Usage.Input == 10000 {
-			previous := new(!row.unknown)
-			if sample.Account == nil {
-				previous = nil
+		if sample.RequestKind == "response" && sample.Usage.Input != nil && *sample.Usage.Input == 10000 {
+			// An unprovided previous input is stored as absent, not as a known zero.
+			want := new(int64(8000))
+			if row.unknown {
+				want = nil
 			}
-			compareEqual(t, sample.PrevInputKnown, previous)
-			compareEqual(t, sample.PrevInput, new(int64(8000)))
+			compareEqual(t, sample.PrevInput, want)
 		}
 		if sample.RequestKind == "tried" {
-			if sample.Account == nil || (*sample.Account != accountKey(row.provider, 1) && *sample.Account != accountKey(row.provider, 2)) || sample.Usage.Known == nil {
+			if sample.Account == nil || (*sample.Account != accountKey(row.provider, 1) && *sample.Account != accountKey(row.provider, 2)) || sample.Usage.Input == nil {
 				t.Fatalf("tried identity or markers lost: %+v", sample)
 			}
 		}
 		if sample.RequestKind == "refresh" {
-			compareEqual(t, sample.PrevInputKnown, (*bool)(nil))
+			compareEqual(t, sample.PrevInput, (*int64)(nil))
 		}
 	}
 }
@@ -378,7 +377,9 @@ func checkUsageWireAnalysis(t *testing.T, ctx context.Context, s *store.Store, p
 		cached = 4000
 	}
 	if row.unknown {
+		// A response without an input token count stores none, so only the other row counts.
 		hitN, reuseN = 1, 0
+		input = 10000
 	}
 	if row.switched {
 		wantM, hitN, input, output = 3, 3, 28000, 16
@@ -390,7 +391,8 @@ func checkUsageWireAnalysis(t *testing.T, ctx context.Context, s *store.Store, p
 		wantM, hitN, input, cached = 3, 3, 28000, 14000
 	}
 	if row.past {
-		wantM, input, output = 3, 28000, 16
+		// A record without availability flags stores no counts.
+		wantM = 3
 	}
 	c := rollup.Total.Cache
 	compareEqual(t, []int64{c.Total, c.HitCount, c.ReuseCount}, []int64{wantM, hitN, reuseN})
@@ -403,7 +405,7 @@ func checkUsageWireAnalysis(t *testing.T, ctx context.Context, s *store.Store, p
 	compareEqual(t, []int64{page.Total.Coverage.Total, page.Total.Coverage.HitN, page.Total.Coverage.ReuseN}, []int64{wantM, hitN, reuseN})
 	for _, key := range []string{"input", "cached", "output", "write", "write_5m", "write_1h"} {
 		m := rollup.Total.Tokens[key]
-		compareEqual(t, page.Total.Tokens[key], analysisMetric{Recorded: m.Recorded, Confirmed: m.Confirmed, ConfirmedN: m.ConfirmedN, MissingN: m.MissingN, UnknownN: m.UnknownN})
+		compareEqual(t, page.Total.Tokens[key], analysisMetric{Recorded: m.Recorded, Confirmed: m.Confirmed, ConfirmedN: m.ConfirmedN, MissingN: m.MissingN})
 	}
 	checkUsageWireRates(t, page.Total, row, cached, reuseN)
 	checkUsageWireMeasures(t, page.Total, row)
@@ -452,28 +454,31 @@ func checkUsageWireWrites(t *testing.T, total *analysisTotal, row usageWireCase)
 }
 
 func checkUsageWireMeasures(t *testing.T, total *analysisTotal, row usageWireCase) {
+	// Each row's counts are what the provider reported, so an unreported count is absent.
 	cached := analysisMetric{Recorded: total.Tokens["cached"].Recorded, Confirmed: total.Tokens["cached"].Recorded, ConfirmedN: total.Coverage.Total}
 	if row.cached == "missing" || row.cached == "null" {
+		cached.Recorded, cached.Confirmed = 0, 0
 		cached.ConfirmedN--
 		cached.MissingN++
 	}
 	if row.past {
+		cached.Recorded, cached.Confirmed = 0, 0
 		cached.ConfirmedN--
-		cached.UnknownN++
+		cached.MissingN++
 	}
 	compareEqual(t, total.Tokens["cached"], cached)
-	input, output := total.Tokens["input"].Recorded, total.Tokens["output"].Recorded
-	in := analysisMetric{Recorded: input, Confirmed: input, ConfirmedN: total.Coverage.Total}
-	out := analysisMetric{Recorded: output, Confirmed: output, ConfirmedN: total.Coverage.Total}
+	input, output := total.Tokens["input"], total.Tokens["output"]
+	in := analysisMetric{Recorded: input.Recorded, Confirmed: input.Recorded, ConfirmedN: total.Coverage.Total}
+	out := analysisMetric{Recorded: output.Recorded, Confirmed: output.Recorded, ConfirmedN: total.Coverage.Total}
 	if row.unknown {
-		in.Confirmed, in.ConfirmedN, in.MissingN = 10000, 1, 1
+		in.Recorded, in.Confirmed, in.ConfirmedN, in.MissingN = 10000, 10000, 1, 1
 	}
 	if row.past {
-		in.Confirmed, in.ConfirmedN, in.UnknownN = input-10000, 2, 1
-		out.Confirmed, out.ConfirmedN, out.UnknownN = output-7, 2, 1
+		in.Recorded, in.Confirmed, in.ConfirmedN, in.MissingN = 18000, 18000, 2, 1
+		out.Recorded, out.Confirmed, out.ConfirmedN, out.MissingN = 9, 9, 2, 1
 	}
-	compareEqual(t, total.Tokens["input"], in)
-	compareEqual(t, total.Tokens["output"], out)
+	compareEqual(t, input, in)
+	compareEqual(t, output, out)
 }
 
 func checkUsageWireLog(t *testing.T, s *store.Store, project string, run int64, row usageWireCase) {

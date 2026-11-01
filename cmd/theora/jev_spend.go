@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -160,7 +161,7 @@ func jevAuditRows(ctx context.Context, s *store.Store, path string, settings *co
 		if u.Spend != nil {
 			posted = u.Spend.At
 		}
-		if posted.UTC().Format("2006-01") != at.UTC().Format("2006-01") || !store.IsTypeSafeJudgeModel(u.Model) {
+		if posted.UTC().Format("2006-01") != at.UTC().Format("2006-01") || strings.Contains(u.Model, ":") && !strings.HasPrefix(u.Model, "typesafe:") {
 			continue
 		}
 		row := store.JevSpend{Kind: "import", Source: path, At: posted, InputTokens: u.InputTokens, CapUSD: settings.MonthlyUSDCap}

@@ -84,8 +84,10 @@ func jevResponse(tokens int) *http.Response {
 	return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(fmt.Sprintf(`{"answers":{"q":{"noul":0.8}},"usage":{"input_tokens":%d,"output_tokens":3}}`, tokens)))}
 }
 
+// A judge call writes both rows: the project audit the PC ledger imports and the usage row.
 func (f *jevFixture) audit(t *testing.T, s *store.Store, tokens int64, spend *store.JudgeSpend) {
 	designOK(t, s.AddJudgeUsage(contractContext(t), store.JudgeUsage{At: f.at, Purpose: "memory", Model: "typesafe:jev-preview", Requests: 1, InputTokens: tokens, Spend: spend}))
+	designOK(t, s.AddJudgeCall(contractContext(t), store.JudgeCall{At: f.at, Purpose: "memory", Provider: "typesafe", Model: "jev-preview", Input: tokens}))
 }
 
 func (f *jevFixture) observe(t *testing.T) store.JevSpendMonth {

@@ -66,10 +66,7 @@ func (e *Engine) selectRelevant(ctx context.Context, a *attemptState) error {
 	}
 	if err != nil && !errors.Is(err, ErrJudgeOff) {
 		note.Error = err.Error()
-		// The cap WARN is logged once per month by judgeAdmit.
-		if !errors.Is(err, errJudgeCap) {
-			e.deps.Logger.Warn("relevant files skipped", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", a.stage, "reason", note.Error)
-		}
+		e.deps.Logger.Warn("relevant files skipped", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", a.stage, "reason", note.Error)
 	}
 	a.packet.RelevantFiles = section
 	e.relevantNote(ctx, a, "relevant_files", note)

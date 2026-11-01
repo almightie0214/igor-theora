@@ -18,6 +18,7 @@ type JudgeUsage struct {
 	Spend                               *JudgeSpend
 }
 
+// One judge call is one usage row, so Requests counts calls and TypeSafe follows the provider column.
 type JudgeTotal struct {
 	Requests, InputTokens, OutputTokens int64
 	TypeSafeInputTokens, TypeSafeRows   int64
@@ -25,19 +26,12 @@ type JudgeTotal struct {
 
 type JudgeTotals struct{ Today, Month, All JudgeTotal }
 
-// Rows predating source prefixes were all TypeSafe requests.
-func IsTypeSafeJudgeModel(model string) bool {
-	return !strings.Contains(model, ":") || strings.HasPrefix(model, "typesafe:")
-}
-
-func (t *JudgeTotal) add(model string, count int64, u JudgeTotal) {
+func (t *JudgeTotal) add(u JudgeTotal) {
 	t.Requests += u.Requests
 	t.InputTokens += u.InputTokens
 	t.OutputTokens += u.OutputTokens
-	if IsTypeSafeJudgeModel(model) {
-		t.TypeSafeInputTokens += u.InputTokens
-		t.TypeSafeRows += count
-	}
+	t.TypeSafeInputTokens += u.TypeSafeInputTokens
+	t.TypeSafeRows += u.TypeSafeRows
 }
 
 func (s *Store) AddJudgeUsage(ctx context.Context, u JudgeUsage) error {
@@ -62,34 +56,36 @@ func (s *Store) AddJudgeUsage(ctx context.Context, u JudgeUsage) error {
 func (s *Store) JudgeTotals(ctx context.Context, now time.Time) (JudgeTotals, error) {
 	day := now.UTC().Format("2006-01-02")
 	var totals JudgeTotals
-	rows, err := s.db.QueryContext(ctx, `SELECT substr(at,1,10),model,COUNT(*),SUM(requests),SUM(input_tokens),SUM(output_tokens) FROM judge_usage GROUP BY substr(at,1,10),model`)
+	rows, err := s.db.QueryContext(ctx, `SELECT substr(at,1,10),`+judgeTotalColumns+` FROM usage WHERE kind='judge' GROUP BY substr(at,1,10),provider`)
 	if err != nil {
 		return totals, fmt.Errorf("sum judge usage: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var at, model string
-		var count int64
+		var at string
 		var u JudgeTotal
-		if err := rows.Scan(&at, &model, &count, &u.Requests, &u.InputTokens, &u.OutputTokens); err != nil {
-			return totals, fmt.Errorf("read judge totals: %w", err)
+		if err := scanJudgeTotal(rows, &at, &u); err != nil {
+			return totals, err
 		}
-		totals.All.add(model, count, u)
+		totals.All.add(u)
 		if at == day {
-			totals.Today.add(model, count, u)
+			totals.Today.add(u)
 		}
 		if strings.HasPrefix(at, day[:7]) {
-			totals.Month.add(model, count, u)
+			totals.Month.add(u)
 		}
 	}
 	return totals, rows.Err()
 }
 
+const judgeTotalColumns = `COUNT(*),COALESCE(SUM(input),0),COALESCE(SUM(output),0),
+ COALESCE(SUM(CASE WHEN provider='typesafe' THEN input END),0),COUNT(CASE WHEN provider='typesafe' THEN 1 END)`
+
 func (s *Store) JudgeUsageBy(ctx context.Context, goal string) (map[string]JudgeTotal, error) {
-	query := `SELECT goal_id,model,COUNT(*),SUM(requests),SUM(input_tokens),SUM(output_tokens) FROM judge_usage GROUP BY goal_id,model`
+	query := `SELECT goal_id,` + judgeTotalColumns + ` FROM usage WHERE kind='judge' GROUP BY goal_id,provider`
 	var args []any
 	if goal != "" {
-		query = `SELECT task_id,model,COUNT(*),SUM(requests),SUM(input_tokens),SUM(output_tokens) FROM judge_usage WHERE goal_id=? GROUP BY task_id,model`
+		query = `SELECT task_id,` + judgeTotalColumns + ` FROM usage WHERE kind='judge' AND goal_id=? GROUP BY task_id,provider`
 		args = append(args, goal)
 	}
 	rows, err := s.db.QueryContext(ctx, query, args...)
@@ -99,15 +95,21 @@ func (s *Store) JudgeUsageBy(ctx context.Context, goal string) (map[string]Judge
 	defer rows.Close()
 	totals := map[string]JudgeTotal{}
 	for rows.Next() {
-		var id, model string
-		var count int64
+		var id string
 		var u JudgeTotal
-		if err := rows.Scan(&id, &model, &count, &u.Requests, &u.InputTokens, &u.OutputTokens); err != nil {
-			return nil, fmt.Errorf("read judge usage: %w", err)
+		if err := scanJudgeTotal(rows, &id, &u); err != nil {
+			return nil, err
 		}
 		t := totals[id]
-		t.add(model, count, u)
+		t.add(u)
 		totals[id] = t
 	}
 	return totals, rows.Err()
+}
+
+func scanJudgeTotal(rows *sql.Rows, id *string, u *JudgeTotal) error {
+	if err := rows.Scan(id, &u.Requests, &u.InputTokens, &u.OutputTokens, &u.TypeSafeInputTokens, &u.TypeSafeRows); err != nil {
+		return fmt.Errorf("read judge usage: %w", err)
+	}
+	return nil
 }

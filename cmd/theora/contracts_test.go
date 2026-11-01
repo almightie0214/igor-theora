@@ -508,7 +508,7 @@ func caseCacheModelRows(t *testing.T) {
 		payload string
 	}{
 		{oldAt, `{"Provider":"claude","Model":"old","Cache":{"Result":"prefix","TTL":"1h"}}`},
-		{newAt, `{"Provider":"claude","Model":"new","Cache":{"Add":{"input":0,"cached":0,"write":0}}}`},
+		{newAt, `{"Provider":"claude","Model":"new","Usage":{"Input":0,"CachedInput":0,"CacheWrite5m":0,"CacheWrite1h":0,"Known":{"Input":true,"CachedInput":true,"CacheWrite5m":true,"CacheWrite1h":true}}}`},
 	} {
 		id, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: sample.at})
 		designOK(t, err)

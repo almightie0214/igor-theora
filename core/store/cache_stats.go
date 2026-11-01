@@ -2,7 +2,7 @@ package store
 
 import (
 	"context"
-	"encoding/json"
+	"database/sql"
 	"fmt"
 	"sort"
 	"time"
@@ -18,42 +18,69 @@ type CacheReport struct {
 	Since time.Time
 }
 
+// Hits read the earlier prompt back; every other stored result is a break that re-sent tokens.
+const cacheHitResults = `'hit_5_60','hit_60'`
+
+// The cost rows of a model are its responses and the refresh requests that kept their cache;
+// switch attempts without cache data, judge calls and unlabelled rows stay out.
+const cacheCostRows = `kind IN ('response','refresh') AND provider IS NOT NULL AND model IS NOT NULL AND input IS NOT NULL`
+
+// A response and its refresh requests share one provider/model row. Since is the earliest cost
+// row anywhere, so a window without rows still reports when collection started.
 func (s *Store) CacheStats(ctx context.Context, since time.Time) (CacheReport, error) {
 	report := CacheReport{Rows: []CacheRow{}}
-	rows, err := s.db.QueryContext(ctx, `SELECT started_at, j.key, j.value FROM runs, json_each(runs.cache) j
- WHERE json_type(j.value,'$.input') IS NOT NULL ORDER BY runs.id`)
+	var earliest sql.NullString
+	if err := s.db.QueryRowContext(ctx, `SELECT MIN(at) FROM usage WHERE `+cacheCostRows).Scan(&earliest); err != nil {
+		return report, fmt.Errorf("read cache start: %w", err)
+	}
+	if earliest.Valid {
+		started, err := time.Parse(time.RFC3339, earliest.String)
+		if err != nil {
+			return report, fmt.Errorf("read cache start: %w", err)
+		}
+		report.Since = started
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT provider,model,COALESCE(cache_result,''),kind,COUNT(*),
+ COALESCE(SUM(input),0),COALESCE(SUM(cached_input),0),
+ COALESCE(SUM(CASE WHEN cache_write_5m IS NULL OR cache_write_1h IS NULL THEN NULL ELSE cache_write_5m+cache_write_1h END),0),
+ COALESCE(SUM(CASE WHEN cache_kept=1 THEN cached_input END),0),
+ COALESCE(SUM(CASE WHEN cache_result IS NOT NULL AND cache_result NOT IN (`+cacheHitResults+`) THEN input-cached_input END),0)
+ FROM usage WHERE `+cacheCostRows+` AND at>=? GROUP BY provider,model,cache_result,kind`, quotaHistoryBound(since))
 	if err != nil {
 		return report, fmt.Errorf("query cache records: %w", err)
 	}
 	defer rows.Close()
-	sums := make(map[string]*CacheRow)
+	sums := map[string]*CacheRow{}
 	for rows.Next() {
-		var at, key, body string
-		if err := rows.Scan(&at, &key, &body); err != nil {
+		var provider, model, result, kind string
+		var count, input, cached, write, kept, reinput int64
+		if err := rows.Scan(&provider, &model, &result, &kind, &count, &input, &cached, &write, &kept, &reinput); err != nil {
 			return report, fmt.Errorf("read cache record: %w", err)
 		}
-		started, err := time.Parse(time.RFC3339, at)
-		if err != nil {
-			return report, fmt.Errorf("read cache start: %w", err)
-		}
-		if report.Since.IsZero() || started.Before(report.Since) {
-			report.Since = started
-		}
-		if started.Before(since) {
-			continue
-		}
-		var counts map[string]int64
-		if err := json.Unmarshal([]byte(body), &counts); err != nil {
-			return report, fmt.Errorf("parse cache record: %w", err)
-		}
+		key := provider + "/" + model
 		sum := sums[key]
 		if sum == nil {
-			sum = &CacheRow{ID: key, Counts: make(map[string]int64)}
+			sum = &CacheRow{ID: key, Counts: map[string]int64{}}
 			sums[key] = sum
 		}
-		for result, count := range counts {
+		if result != "" {
 			sum.Counts[result] += count
+			sum.Counts["reinput"] += reinput
 		}
+		if kept > 0 {
+			sum.Counts["ka_kept_tokens"] += kept
+		}
+		// A refresh request reads the prompt it keeps alive, so its tokens are the keep-alive side.
+		if kind == "refresh" {
+			sum.Counts["ka_reads"] += count
+			sum.Counts["ka_input"] += input
+			sum.Counts["ka_cached"] += cached
+			sum.Counts["ka_write"] += write
+			continue
+		}
+		sum.Counts["input"] += input
+		sum.Counts["cached"] += cached
+		sum.Counts["write"] += write
 	}
 	if err := rows.Err(); err != nil {
 		return report, fmt.Errorf("read cache rows: %w", err)
@@ -78,13 +105,13 @@ WHEN NEW.kind='model_response' AND json_type(NEW.payload,'$.Cache')='object' BEG
    SELECT key,SUM(value) AS total FROM (
     SELECT key,value FROM json_each(COALESCE(json_extract(cache,` + cacheKeyPath + `),'{}'))
     UNION ALL SELECT key,value FROM json_each(NEW.payload,'$.Cache.Add')
-   ) GROUP BY key
-  )
- ))) WHERE id=NEW.run_id AND json_type(NEW.payload,'$.Cache.Add')='object';
+    ) GROUP BY key
+   )
+  ))) WHERE id=NEW.run_id AND json_type(NEW.payload,'$.Cache.Add')='object';
  UPDATE runs SET cache=json_set(COALESCE(cache,'{}'),
   ` + cacheReasonPath + `,COALESCE(json_extract(cache,` + cacheReasonPath + `),0)+1)
- WHERE id=NEW.run_id AND COALESCE(json_extract(NEW.payload,'$.Cache.Result'),'')<>'';
+  WHERE id=NEW.run_id AND COALESCE(json_extract(NEW.payload,'$.Cache.Result'),'')<>'';
  UPDATE runs SET cache=json_set(COALESCE(cache,'{}'),
   ` + cacheFollowsPath + `,COALESCE(json_extract(cache,` + cacheFollowsPath + `),0)+1)
- WHERE id=NEW.run_id AND json_type(NEW.payload,'$.Cache.Result')='text';
+  WHERE id=NEW.run_id AND json_type(NEW.payload,'$.Cache.Result')='text';
 END`

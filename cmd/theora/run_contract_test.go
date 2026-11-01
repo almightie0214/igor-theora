@@ -199,7 +199,7 @@ func checkJudgeInvalidWrites(t *testing.T, first, second *judgeScreenProbe) {
 }
 
 func seedJudgeScreenUsage(t *testing.T, s *store.Store) {
-	designOK(t, s.AddJudgeUsage(contractContext(t), store.JudgeUsage{At: time.Now(), Purpose: "lessons", Model: "codex:cheap-model", Requests: 1, InputTokens: 1}))
+	designOK(t, s.AddJudgeCall(contractContext(t), store.JudgeCall{At: time.Now(), Purpose: "lessons", Provider: "codex", Model: "cheap-model", Input: 1}))
 }
 
 func judgeWriteBody(t *testing.T, project, mode, provider, model string) string {
