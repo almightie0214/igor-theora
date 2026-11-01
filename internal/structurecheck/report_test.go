@@ -24,13 +24,10 @@ func canonicalReportFixture() Result {
 			{Path: "a.go", Position: Position{Line: 1, Column: 1}, LogicalLines: 3},
 		},
 		MetricFindings: []MetricFinding{
-			{Path: "z.go", Position: Position{Line: 2, Column: 1}, Function: "z", Metric: MetricFunctionNestingDepth, Observed: 5, HardLimit: 4, Severity: SeverityHard, PolicyDigest: CurrentPolicyDigest()},
+			{Path: "z.go", Position: Position{Line: 2, Column: 1}, Function: "z", Metric: MetricFunctionNestingDepth, Observed: 5, HardLimit: 4, Severity: SeverityHard},
 		},
 		Failures: []SourceFailure{
 			{Kind: FailureParse, Path: "bad.go", Position: Position{Line: 2, Column: 7}, Message: "parse failed"},
-		},
-		Exceptions: []ExceptionRecord{
-			{Path: "vendor/z.go", Kind: ExceptionVendor, Status: ExceptionAutomatic, Basis: "path segment vendor"},
 		},
 	}
 }
@@ -58,9 +55,8 @@ func assertCanonicalBytes(t *testing.T, first, second []byte) {
 }
 
 type decodedReport struct {
-	PolicyDigest string `json:"policy_digest"`
-	Root         string `json:"root"`
-	Summary      struct {
+	Root    string `json:"root"`
+	Summary struct {
 		Files            int  `json:"files"`
 		Findings         int  `json:"findings"`
 		BlockingFindings int  `json:"blocking_findings"`
@@ -70,9 +66,8 @@ type decodedReport struct {
 		Path      string `json:"path"`
 		Functions []any  `json:"functions"`
 	} `json:"files"`
-	Findings   []json.RawMessage `json:"findings"`
-	Exceptions []json.RawMessage `json:"exceptions"`
-	Errors     []json.RawMessage `json:"errors"`
+	Findings []json.RawMessage `json:"findings"`
+	Errors   []json.RawMessage `json:"errors"`
 }
 
 func decodeReportForTest(t *testing.T, output []byte) decodedReport {
@@ -86,7 +81,7 @@ func decodeReportForTest(t *testing.T, output []byte) decodedReport {
 
 func assertReportIdentity(t *testing.T, report decodedReport) {
 	t.Helper()
-	if report.PolicyDigest != CurrentPolicyDigest() || report.Root != "." {
+	if report.Root != "." {
 		t.Fatalf("report identity = %#v", report)
 	}
 	if report.Summary.Files != 2 || report.Summary.Findings != 2 || report.Summary.BlockingFindings != 2 || !report.Summary.Complete {
@@ -99,7 +94,7 @@ func assertReportCollections(t *testing.T, report decodedReport) {
 	if len(report.Files) != 2 || report.Files[0].Path != "a.go" || report.Files[0].Functions == nil {
 		t.Fatalf("files = %#v, want sorted files and non-nil functions", report.Files)
 	}
-	if report.Findings == nil || report.Exceptions == nil || report.Errors == nil {
+	if report.Findings == nil || report.Errors == nil {
 		t.Fatal("report collections must always be arrays")
 	}
 }
@@ -108,7 +103,7 @@ func TestExitCodePriorityAndExceptedHardFinding(t *testing.T) {
 	hard := MetricFinding{Severity: SeverityHard}
 	excepted := MetricFinding{Severity: SeverityHard, Excepted: true}
 	parseFailure := SourceFailure{Kind: FailureParse}
-	operational := OperationalFailure{Kind: OperationalManifest, Operation: "decode"}
+	operational := OperationalFailure{Kind: OperationalInvocation, Operation: "validate arguments"}
 
 	tests := []struct {
 		name   string

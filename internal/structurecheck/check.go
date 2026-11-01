@@ -9,9 +9,7 @@ type OperationalKind string
 
 const (
 	OperationalDiscovery  OperationalKind = "discovery"
-	OperationalManifest   OperationalKind = "manifest"
 	OperationalInvocation OperationalKind = "invocation"
-	OperationalInternal   OperationalKind = "internal"
 )
 
 // Canonical reports must not depend on host-specific absolute paths.
@@ -26,7 +24,6 @@ type Result struct {
 	Files               []FileMetric
 	MetricFindings      []MetricFinding
 	Failures            []SourceFailure
-	Exceptions          []ExceptionRecord
 	OperationalFailures []OperationalFailure
 }
 
@@ -34,28 +31,21 @@ func Check(root string) Result {
 	sources, discoveryErr := Discover(root)
 	parsed := ParseSources(sources)
 	metrics := AnalyzeMetrics(parsed)
-	if discoveryErr != nil {
-		result := resultWithExceptions(parsed, metrics, ExceptionManifest{})
-		result.OperationalFailures = append(result.OperationalFailures, discoveryFailure(discoveryErr))
-		return result
+	failures := make([]SourceFailure, 0, len(parsed))
+	for _, source := range parsed {
+		if source.Failure != nil {
+			failures = append(failures, *source.Failure)
+		}
 	}
-
-	manifest, manifestErr := ReadExceptionManifest(root)
-	result := resultWithExceptions(parsed, metrics, manifest)
-	if manifestErr != nil {
-		result.OperationalFailures = append(result.OperationalFailures, manifestFailure(manifestErr))
+	result := Result{
+		Files:          metrics.Files,
+		MetricFindings: metrics.Findings,
+		Failures:       append(failures, formatFailures(parsed)...),
+	}
+	if discoveryErr != nil {
+		result.OperationalFailures = append(result.OperationalFailures, discoveryFailure(discoveryErr))
 	}
 	return result
-}
-
-func resultWithExceptions(parsed []ParsedSource, metrics MetricResult, manifest ExceptionManifest) Result {
-	exceptions := ApplyExceptions(parsed, metrics, manifest)
-	return Result{
-		Files:          exceptions.Files,
-		MetricFindings: exceptions.Findings,
-		Failures:       append(exceptions.Failures, formatFailures(parsed)...),
-		Exceptions:     exceptions.Exceptions,
-	}
 }
 
 // Metric exceptions must not excuse formatting violations.
@@ -88,19 +78,6 @@ func discoveryFailure(err error) OperationalFailure {
 	if typed, ok := err.(*DiscoveryError); ok {
 		failure.Operation = typed.Op
 		failure.Path = typed.Path
-	}
-	return failure
-}
-
-func manifestFailure(err error) OperationalFailure {
-	failure := OperationalFailure{
-		Kind:      OperationalManifest,
-		Operation: "read",
-		Path:      ExceptionManifestName,
-		Message:   "exception manifest could not be read",
-	}
-	if typed, ok := err.(*ManifestError); ok {
-		failure.Operation = typed.Op
 	}
 	return failure
 }
