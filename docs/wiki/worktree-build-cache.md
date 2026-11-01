@@ -25,7 +25,7 @@ Go는 소스의 절대 경로가 다르면 같은 소스도 다른 컴파일 산
 
 대상 판정과 보존 규칙:
 
-- `argv[0]`이 `go`/`go.exe`이고 실제 모듈 루트의 `go.mod`가 `github.com/almightie0214/igor-theora`(`goModule`)일 때만 바꾼다. `goModuleRoot`가 symlink를 풀고 위로 올라가며 가장 가까운 `go.mod`를 읽는다. 다른 모듈·비Go 명령은 원본 그대로다.
+- `argv[0]`이 `go`/`go.exe`이고 실제 모듈 루트의 `go.mod`가 `github.com/almightie0214/igor-theora`(`goModule`)일 때만 바꾼다. 모듈 이름 판정은 공개 `IsTheoraModule`(따옴표 module 포함)이며 `goModuleRoot`가 symlink를 풀고 위로 올라가며 가장 가까운 `go.mod`를 읽어 이를 쓴다. 호스트의 Theora 저장소 규칙 판정도 같은 함수를 재사용한다([[roles-and-agent-loop]]). 다른 모듈·비Go 명령은 원본 그대로다.
 - `build`·`test`·`run`·`vet`와, 컴파일 산출물을 요구하는 `list`(`-export`·`-compiled`가 켜진 경우, `goCompiles`)만 대상이다. `go env`·`version` 등은 그대로 둔다.
 - `-C`는 하위 명령 앞이나 바로 뒤에 올 수 있다. `goBuildCommand`가 두 위치의 `-C dir`/`-C=dir`를 같은 `goBuildDir`로 해석해 명령 위치·옵션 시작 위치·실제 디렉터리를 돌려준다. 상대 `-C`는 직전 디렉터리 기준이며(`goInDir`) 비어 있거나 값이 없으면 오류다. 준비된 옵션은 `-C` 뒤(`argv[:start]` 다음)에 놓여 이동 옵션이 먼저 남는다.
 - 조합 결과는 `-trimpath`(명시돼 있지 않을 때)와 `-ldflags=<기존 값 + -X BuildSourceRoot=<root>>`다. 기존 `-ldflags`의 `-X …BuildRevision=…` 등 다른 링크 옵션, 분리·등호 형식, 공백 경로를 보존한다(`goLinkArgs`·`goRootLink`·`goWords`). 패키지 인자·`-run`·`-count`·`-timeout`·`-race`·tags·`-o`는 건드리지 않는다. `-args`·`--`·`go run`의 프로그램 인자 뒤는 읽지 않는다.

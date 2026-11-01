@@ -166,7 +166,7 @@ func goModuleRoot(dir string) (string, error) {
 	for {
 		data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 		if err == nil {
-			if goModuleName(data) == goModule {
+			if IsTheoraModule(data) {
 				return dir, nil
 			}
 			return "", nil
@@ -182,7 +182,8 @@ func goModuleRoot(dir string) (string, error) {
 	}
 }
 
-func goModuleName(data []byte) string {
+// IsTheoraModule reports whether go.mod content declares the Theora module.
+func IsTheoraModule(data []byte) bool {
 	for _, line := range strings.Split(string(data), "\n") {
 		words := strings.Fields(line)
 		if len(words) >= 2 && words[0] == "module" {
@@ -190,10 +191,10 @@ func goModuleName(data []byte) string {
 			if strings.HasPrefix(module, `"`) {
 				module, _ = strconv.Unquote(module)
 			}
-			return module
+			return module == goModule
 		}
 	}
-	return ""
+	return false
 }
 
 type goLinks struct {

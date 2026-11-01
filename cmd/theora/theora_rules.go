@@ -2,27 +2,30 @@ package main
 
 import (
 	"context"
+	"errors"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/policy"
 )
 
-// Use the integration tree marker so rules and structure observations do not depend on a budget file.
-func attachLineBudget(ctx context.Context, deps *engine.Deps) error {
+// The integration tree's go.mod names the repository, so rules and structure observations do not follow a document.
+func attachTheoraRules(ctx context.Context, deps *engine.Deps) error {
 	head, err := deps.Git.IntegrationHead(ctx)
 	if err != nil {
 		return err
 	}
-	files, err := deps.Git.BaseTreeFiles(ctx, head)
+	data, err := deps.Git.FileAt(ctx, head, "go.mod")
+	if errors.Is(err, gitops.ErrFileNotFound) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	for _, file := range files {
-		if file == "docs/core/REVIEW-PROTOCOL.md" {
-			deps.MeasureLines = measureLines
-			deps.TheoraRules = true
-			break
-		}
+	if config.IsTheoraModule(data) {
+		deps.MeasureLines = measureLines
+		deps.TheoraRules = true
 	}
 	return nil
 }

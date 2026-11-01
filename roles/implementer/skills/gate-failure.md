@@ -25,7 +25,6 @@ If the failing package was not changed, still attempt this narrow reproduction b
 
 ## Fix the reported policy, not the check
 
-- `TestPolicyForbiddenIdentifiers`: rename the offending identifier or filename and its references. Renaming only the production declaration leaves offending test identifiers behind.
 - `structurecheck` hard findings: use the reported function/file identity.
 
 ## Why a non-Go change selected a test package

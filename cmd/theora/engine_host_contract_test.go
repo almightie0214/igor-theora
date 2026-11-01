@@ -112,8 +112,9 @@ func newHostFixture(t *testing.T) (*engineHost, *hostModel) {
 
 type hostGit struct {
 	chatWriteGit
-	trees   map[string][]string
+	files   map[string]map[string][]byte
 	headErr error
+	fileErr error
 }
 
 func (g hostGit) Bind(context.Context, string) (engine.Git, error) { return g, nil }
@@ -149,9 +150,7 @@ func (g hostGit) TaskState(ctx context.Context, path, _ string) (gitops.TaskStat
 	}
 	return gitops.TaskState{Head: string(data)}, nil
 }
-func (g hostGit) BaseTreeFiles(_ context.Context, head string) ([]string, error) {
-	return g.trees[head], nil
-}
+func (g hostGit) BaseTreeFiles(context.Context, string) ([]string, error) { return nil, nil }
 func (g hostGit) IntegrationHead(context.Context) (string, error) {
 	return "integration", g.headErr
 }
@@ -160,29 +159,47 @@ func (g hostGit) PendingMerge(context.Context, string) bool                    {
 func (g hostGit) Dirty(context.Context, string) (bool, error)                  { return false, nil }
 func (g hostGit) CommitExists(context.Context, string) (bool, error)           { return false, nil }
 func (g hostGit) Head(context.Context) (string, error)                         { return "base", nil }
-func (g hostGit) FileAt(context.Context, string, string) ([]byte, error) {
+func (g hostGit) FileAt(_ context.Context, head, name string) ([]byte, error) {
+	if g.fileErr != nil {
+		return nil, g.fileErr
+	}
+	if data, ok := g.files[head][name]; ok {
+		return data, nil
+	}
 	return nil, gitops.ErrFileNotFound
 }
 
 func hostRulesMarker(t *testing.T) {
-	readErr := errors.New("integration head unreadable")
+	theoraMod := []byte("module github.com/almightie0214/igor-theora\n")
+	integration := func(files map[string][]byte) map[string]map[string][]byte {
+		return map[string]map[string][]byte{"integration": files}
+	}
+	headErr, fileErr := errors.New("integration head unreadable"), errors.New("go.mod unreadable")
 	for _, tc := range []struct {
-		name, markerHead string
-		err              error
+		name             string
+		trees            map[string]map[string][]byte
+		headErr, fileErr error
 		want             bool
 	}{
-		{name: "integration only", markerHead: "integration", want: true},
-		{name: "local only", markerHead: "base"},
-		{name: "head error", err: readErr},
+		{name: "integration Theora module", trees: integration(map[string][]byte{"go.mod": theoraMod}), want: true},
+		{name: "other module", trees: integration(map[string][]byte{"go.mod": []byte("module example.org/other\n")})},
+		{name: "no go.mod", trees: integration(map[string][]byte{"README.md": []byte("project")})},
+		{name: "local Theora module", trees: map[string]map[string][]byte{"base": {"go.mod": theoraMod}}},
+		{name: "head error", trees: integration(map[string][]byte{"go.mod": theoraMod}), headErr: headErr},
+		{name: "go.mod read error", trees: integration(map[string][]byte{"go.mod": theoraMod}), fileErr: fileErr},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			deps := engine.Deps{Git: hostGit{trees: map[string][]string{tc.markerHead: {"docs/core/REVIEW-PROTOCOL.md"}}, headErr: tc.err}}
-			err := attachLineBudget(contractContext(t), &deps)
-			if !errors.Is(err, tc.err) {
-				t.Fatal("head error hidden", err)
+			deps := engine.Deps{Git: hostGit{files: tc.trees, headErr: tc.headErr, fileErr: tc.fileErr}}
+			err := attachTheoraRules(contractContext(t), &deps)
+			wantErr := tc.headErr
+			if wantErr == nil {
+				wantErr = tc.fileErr
+			}
+			if (err != nil) != (wantErr != nil) || !errors.Is(err, wantErr) {
+				t.Fatal("read error hidden", err)
 			}
 			if deps.TheoraRules != tc.want || (deps.MeasureLines != nil) != tc.want {
-				t.Fatal("rules marker did not follow integration tree", deps.TheoraRules)
+				t.Fatal("rules marker did not follow the integration go.mod", deps.TheoraRules)
 			}
 			if tc.want {
 				root := t.TempDir()
