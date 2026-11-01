@@ -156,15 +156,6 @@ func assertMoveJSON(t *testing.T, f *fixture) {
 	t.Fatal("inherit_move note missing")
 }
 
-func assertUnchangedHead(t *testing.T, f *fixture) {
-	for _, run := range runsAt(f.runs("t1"), "capture") {
-		if run.Attempt == 2 && strings.Contains(run.Result, `"unchanged":true`) && strings.Contains(run.Result, `"candidate_commit":"`) {
-			return
-		}
-	}
-	t.Fatal("unchanged inherited head was not the candidate")
-}
-
 func caseInheritRejectsMismatchedHead(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)

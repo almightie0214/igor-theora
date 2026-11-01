@@ -12,6 +12,42 @@ import (
 	"testing"
 )
 
+func assertUnchangedHead(t *testing.T, f *fixture) {
+	for _, run := range runsAt(f.runs("t1"), "capture") {
+		if run.Attempt == 2 && strings.Contains(run.Result, `"unchanged":true`) && strings.Contains(run.Result, `"candidate_commit":"`) {
+			return
+		}
+	}
+	t.Fatal("unchanged inherited head was not the candidate")
+}
+
+func checkTaskMissingTree(t *testing.T, owner bool) {
+	f := newFixture(t, oneTask(), nil)
+	_, a := seedRestartAttempt(t, f)
+	designOK(t, f.e.implement(f.ctx, a))
+	designOK(t, f.e.closeStage(f.ctx, a, context.Canceled, ""))
+	path, branch := a.worktree, a.branch
+	head := f.branchHead(branch)
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatal(err)
+	}
+	if !owner {
+		if err := os.Remove(path + ".owner"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.e.restartAttempt(f.ctx, a.task); err == nil || failure(err) != graph.InternalError {
+		t.Fatal("missing tree accepted", err)
+	}
+	if f.branchHead(branch) != head {
+		t.Fatal("missing tree changed task ref", f.task("t1"))
+	}
+	if _, err := os.Stat(path + ".owner"); owner && err != nil {
+		t.Fatal("missing tree owner removed", err)
+	}
+	assertTaskGitChangedNote(t, f)
+}
+
 func checkFailedHeadSyncInherit(t *testing.T, attempt int) {
 	f, a := headSyncStart(t)
 
