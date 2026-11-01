@@ -21,7 +21,6 @@ func checkAttemptReturnImplementStop(t *testing.T) {
 func checkImplementStopRow(t *testing.T, entry string) {
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"one"}}, {ID: "t2", Touches: []string{"two"}}}, nil)
 	designOK(t, f.e.Reset(f.ctx))
-	scopeSQL(t, f, "UPDATE run_control SET attempt_choices_active=1 WHERE id=1")
 	stopped := make(chan error, 1)
 	stop := func() {
 		control, err := f.db.ExecutionControl(f.ctx)
@@ -74,7 +73,6 @@ func checkImplementStopRow(t *testing.T, entry string) {
 func checkAttemptReturnPublication(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	designOK(t, f.e.Reset(f.ctx))
-	scopeSQL(t, f, "UPDATE run_control SET attempt_choices_active=1 WHERE id=1")
 	pushes, next, unavailable := 0, "", false
 	g := publicationGit{Git: f.git}
 	g.push = func(ctx context.Context, remote, commit, branch string) error {

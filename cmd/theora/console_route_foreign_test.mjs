@@ -40,7 +40,7 @@ $('task-message').value='';rows[1].status='running';rows[1].stage='implement';ro
 const tell=$('task-compose').querySelector('[data-action="tell"]');assert.equal(tell.hidden,false,'the running foreign detail hid its instruction action');
 $('task-message').value='please instruct';tell.click();await flush();
 {const write=writes.at(-1);assert.equal(write.url.pathname,'/task/tell');assert.equal(write.url.searchParams.get('project'),'B');assert.equal(new URLSearchParams(write.options.body).get('task'),'g/t');assert.equal(new URLSearchParams(write.options.body).get('text'),'please instruct');}
-rows[1].status='blocked';rows[1].stage='';rows[1].blocked_reason='gate_failed';rows[1].task_inputs_active=true;rows[1].human_questions=[{seq:42,summary:'Choose a path'}];await push();
+rows[1].status='blocked';rows[1].stage='';rows[1].blocked_reason='gate_failed';rows[1].human_questions=[{seq:42,summary:'Choose a path'}];await push();
 assert.equal(tell.hidden,false);assert.equal(tell.textContent,'답변');
 $('task-message').value='the answer';tell.click();await flush();
 {const write=writes.at(-1);assert.equal(write.url.pathname,'/task/tell');assert.equal(write.url.searchParams.get('project'),'B');assert.equal(new URLSearchParams(write.options.body).get('text'),'the answer');}

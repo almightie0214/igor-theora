@@ -38,7 +38,6 @@ func taskQuestionInitialModel(t *testing.T, pick string) {
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	question := consoleHumanQuestion(t, s, ref)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.UserStopped})
-	designOK(t, s.ActivateTaskInputs(ctx))
 	before, err := s.HumanQuestions(ctx, ref)
 	designOK(t, err)
 	writeTestFile(t, settingsPath(), designRoomConfig)
@@ -150,7 +149,6 @@ func taskQuestionFolderOrder(t *testing.T, prior, removeFirst bool) {
 	ctx := contractContext(t)
 	ref := seedTask(t, s)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	designOK(t, s.ActivateTaskInputs(ctx))
 	c.wakeEngine = func(string, string) {}
 	labels := map[string]bool{}
 	c.labelLow = func(path string) error { labels[path] = true; return nil }

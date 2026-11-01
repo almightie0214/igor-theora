@@ -119,7 +119,6 @@ func consoleDismissBatch(t *testing.T) {
 	testHome(t)
 	dir, s, ref, h, _ := newConsoleDismiss(t)
 	consoleQuestionLink(t, s, ref, consoleHumanQuestion(t, s, ref))
-	compareSQL(t, compareDB(t, dir), `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
 	rows := consoleInboxOf(t, s, dir)
 	if len(rows) != 2 {
 		t.Fatal(rows)

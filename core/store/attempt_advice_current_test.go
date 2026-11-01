@@ -22,7 +22,6 @@ func checkAttemptAdviceHumanCurrent(t *testing.T) {
 				ctx := context.Background()
 				ref := addTasks(t, s)
 				moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-				humanQuestionActive(t, s)
 				if _, err := s.db.Exec(`UPDATE tasks SET execution_selected=1 WHERE goal_id='g' AND id='a'`); err != nil {
 					t.Fatal(err)
 				}

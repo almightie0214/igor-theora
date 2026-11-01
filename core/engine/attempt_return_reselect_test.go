@@ -19,9 +19,7 @@ func checkAttemptReturnReselect(t *testing.T) {
 func checkChoiceReselectRow(t *testing.T, entry string) {
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"one"}}, {ID: "t2", Touches: []string{"two"}}}, nil)
 	a, source := returnSource(t, f)
-	if entry == "request gap" {
-		scopeSQL(t, f, "UPDATE run_control SET attempt_choices_active=1 WHERE id=1")
-	} else {
+	if entry != "request gap" {
 		_, err := f.db.RecordAttemptAdvice(f.ctx, ref(a.task), source, f.clock.Now())
 		designOK(t, err)
 	}

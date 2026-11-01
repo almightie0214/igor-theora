@@ -53,9 +53,6 @@ func checkApplyTransitionIsTheOnlyWriter(t *testing.T) {
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.ProviderUnavailable})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed})
-	moveTask(t, s, ref, graph.Event{Kind: graph.Retry, AllDependenciesDone: true})
-	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "abc123"})
 	moveTask(t, s, dependent, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	var stamp string

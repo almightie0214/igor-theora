@@ -18,7 +18,6 @@ type taskAnswerFixture struct {
 
 func newTaskAnswer(t *testing.T, s *Store) taskAnswerFixture {
 	ref, _, question := humanQuestionTask(t, s)
-	humanQuestionActive(t, s)
 	ctx, at := context.Background(), designAt()
 	chat, _, err := s.PutTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
 	designError(t, err, nil)
@@ -39,7 +38,7 @@ func TestTaskQuestionAnswer(t *testing.T) {
 	for _, state := range []string{"user_stop", "answer_wait", "deselected", "interrupted question"} {
 		t.Run(state, func(t *testing.T) { checkTaskAnswerState(t, state) })
 	}
-	for _, state := range []string{"other room", "other task", "general room", "automatic", "question display", "forward", "cancelled", "steered", "pending steer", "stopped", "closed run", "wrong run", "done", "closed", "retired", "inactive", "answered by tell", "blank"} {
+	for _, state := range []string{"other room", "other task", "general room", "automatic", "question display", "forward", "cancelled", "steered", "pending steer", "stopped", "closed run", "wrong run", "done", "closed", "retired", "answered by tell", "blank"} {
 		t.Run(state, func(t *testing.T) { checkTaskAnswerReject(t, state) })
 	}
 }
@@ -225,7 +224,6 @@ func checkTaskAnswerReject(t *testing.T, state string) {
 		"done":             `UPDATE tasks SET status='done' WHERE goal_id='g' AND id='a'`,
 		"closed":           `UPDATE tasks SET status='blocked',blocked_reason='closed: end' WHERE goal_id='g' AND id='a'`,
 		"retired":          `UPDATE tasks SET attempt=2 WHERE goal_id='g' AND id='a'`,
-		"inactive":         `UPDATE run_control SET task_inputs_active=0`,
 	}[state]
 	if query != "" {
 		arg := f.turn

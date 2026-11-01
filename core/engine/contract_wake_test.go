@@ -24,18 +24,19 @@ func caseEngineWakesOnStageCompletion(t *testing.T) {
 	})
 	states := runForWake(t, f)
 	awaitSignal(t, f.waitCtx, entered)
-	awaitWakeState(f, states, graph.Running)
+	awaitWakeState(f, states, "running")
 	close(release)
-	awaitWakeState(f, states, graph.Blocked)
+	awaitWakeState(f, states, "failed")
 
 }
 
-func runForWake(t *testing.T, f *fixture) <-chan graph.Status {
-	states := make(chan graph.Status, 64)
+func runForWake(t *testing.T, f *fixture) <-chan string {
+	states := make(chan string, 64)
 	f.deps.AfterTick = func() {
-		task, err := f.db.Task(context.Background(), graph.TaskRef{GoalID: "g1", ID: "t1"})
-		if err == nil {
-			states <- task.Status
+		runs, err := f.db.Runs(context.Background(), graph.TaskRef{GoalID: "g1", ID: "t1"}, nil)
+		implement := runsAt(runs, "implement")
+		if err == nil && len(implement) != 0 {
+			states <- implement[len(implement)-1].Status
 		}
 	}
 	watchWakeRun(t, f)
@@ -60,7 +61,7 @@ func watchWakeRun(t *testing.T, f *fixture) {
 	})
 }
 
-func awaitWakeState(f *fixture, states <-chan graph.Status, want graph.Status) {
+func awaitWakeState(f *fixture, states <-chan string, want string) {
 	t := f.t
 	for {
 		select {

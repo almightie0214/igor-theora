@@ -70,12 +70,6 @@ func Open(path string) (_ *Store, err error) {
 	if _, err = tx.ExecContext(ctx, schema); err != nil {
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
-	if err = ensureAttemptMode(ctx, tx); err != nil {
-		return nil, err
-	}
-	if err = ensureTaskInputs(ctx, tx); err != nil {
-		return nil, err
-	}
 	if err = tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit schema: %w", err)
 	}

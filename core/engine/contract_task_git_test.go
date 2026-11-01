@@ -159,10 +159,18 @@ func checkTaskGitChange(t *testing.T, kind string, lane bool) {
 		g.state.mu.Unlock()
 		return response(laneTerminal("submit")), nil
 	})
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked || f.task("t1").Status == graph.Done })
-	if f.task("t1").BlockedReason != "internal_error" {
-		t.Fatal(f.task("t1"))
+	f.until(func() bool {
+		for _, run := range f.runs("t1") {
+			if run.ParentRun == 0 && run.Failure == graph.InternalError {
+				return true
+			}
+		}
+		return false
+	})
+	for _, job := range f.e.active {
+		job.cancel()
 	}
+	f.waitJobs()
 	assertTaskGitUntouched(t, f, path, branch, changed, kind)
 	if got := f.branchHead("other-task"); got != otherHead {
 		t.Fatalf("other task ref changed: %s != %s", got, otherHead)
@@ -237,8 +245,19 @@ func checkTaskGitRejectedAgain(t *testing.T, kind string) {
 		}
 		return response(laneTerminal("submit")), nil
 	})
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked || f.task("t1").Status == graph.Done })
-	if f.task("t1").BlockedReason != "internal_error" || f.provider.count("t1/implementer") < 2 {
+	f.until(func() bool {
+		for _, run := range f.runs("t1") {
+			if run.ParentRun == 0 && run.Failure == graph.InternalError {
+				return true
+			}
+		}
+		return false
+	})
+	for _, job := range f.e.active {
+		job.cancel()
+	}
+	f.waitJobs()
+	if f.provider.count("t1/implementer") < 2 {
 		t.Fatal(f.task("t1"))
 	}
 	assertTaskGitUntouched(t, f, path, branch, original, kind)
@@ -252,8 +271,19 @@ func checkTaskGitRecordFailure(t *testing.T) {
 	prepareAttemptChoices(t, f)
 
 	scopeSQL(t, f, `CREATE TRIGGER deny_task_git_note BEFORE INSERT ON events WHEN NEW.kind='note' AND NEW.payload LIKE '%task_git_state%' BEGIN SELECT RAISE(FAIL,'task state denied'); END`)
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked || f.task("t1").Status == graph.Done })
-	if f.task("t1").BlockedReason != "internal_error" || f.provider.count("t1/implementer") != 0 {
+	f.until(func() bool {
+		for _, run := range f.runs("t1") {
+			if run.ParentRun == 0 && run.Failure == graph.InternalError {
+				return true
+			}
+		}
+		return false
+	})
+	for _, job := range f.e.active {
+		job.cancel()
+	}
+	f.waitJobs()
+	if f.provider.count("t1/implementer") != 0 {
 		t.Fatal(f.task("t1"), f.provider.count("t1/implementer"))
 	}
 	if len(f.calls("Capture")) != 0 || len(f.calls("PushCommit")) != 0 {
@@ -742,12 +772,23 @@ func checkTaskGitReadFailure(t *testing.T, after bool) {
 		g.fail.Store(true)
 		return codex.Response{}, fmt.Errorf("end implementation after state read failure")
 	})
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked || f.task("t1").Status == graph.Done })
+	f.until(func() bool {
+		for _, run := range f.runs("t1") {
+			if run.ParentRun == 0 && run.Failure == graph.InternalError {
+				return true
+			}
+		}
+		return false
+	})
+	for _, job := range f.e.active {
+		job.cancel()
+	}
+	f.waitJobs()
 	want := 0
 	if after {
 		want = 1
 	}
-	if f.task("t1").BlockedReason != "internal_error" || f.provider.count("t1/implementer") != want {
+	if f.provider.count("t1/implementer") != want {
 		t.Fatal(f.task("t1"), f.provider.count("t1/implementer"))
 	}
 	if len(f.calls("Capture")) != 0 || len(f.calls("PushCommit")) != 0 || len(f.calls("Salvage")) != 0 {
@@ -862,12 +903,10 @@ func checkTaskGitInterrupted(t *testing.T) {
 
 func checkTaskMissingTree(t *testing.T, owner bool) {
 	f := newFixture(t, oneTask(), nil)
-	prepareAttemptChoices(t, f)
-
-	f.e.deps.Limits.MaxFixRounds = 1
-	f.setGate(gateArgs("fail"))
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
-	path, branch := f.e.taskTree(f.task("t1"), 1)
+	_, a := seedRestartAttempt(t, f)
+	designOK(t, f.e.implement(f.ctx, a))
+	designOK(t, f.e.closeStage(f.ctx, a, context.Canceled, ""))
+	path, branch := a.worktree, a.branch
 	head := f.branchHead(branch)
 	if err := os.RemoveAll(path); err != nil {
 		t.Fatal(err)
@@ -877,9 +916,10 @@ func checkTaskMissingTree(t *testing.T, owner bool) {
 			t.Fatal(err)
 		}
 	}
-	f.transition("t1", graph.Event{Kind: graph.Retry, AllDependenciesDone: true})
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
-	if f.task("t1").BlockedReason != "internal_error" || f.branchHead(branch) != head {
+	if _, err := f.e.restartAttempt(f.ctx, a.task); err == nil || failure(err) != graph.InternalError {
+		t.Fatal("missing tree accepted", err)
+	}
+	if f.branchHead(branch) != head {
 		t.Fatal("missing tree changed task ref", f.task("t1"))
 	}
 	if _, err := os.Stat(path + ".owner"); owner && err != nil {

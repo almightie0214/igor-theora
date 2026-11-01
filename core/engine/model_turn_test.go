@@ -36,7 +36,7 @@ func TestModelTurn(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			f.e.deps.Roles.Implementer = turnTestRole(row.chain)
-			a, source, event := turnFailure(t, f, row.mode, row.sent, row.served)
+			a, source := turnFailure(t, f, row.mode, row.sent, row.served)
 			if row.current != nil {
 				f.e.deps.Roles.Implementer = turnTestRole(row.current)
 			}
@@ -54,7 +54,6 @@ func TestModelTurn(t *testing.T) {
 				t.Fatal("planning produced a cycle", cycles)
 			}
 			designOK(t, f.db.RecordModelTurn(f.ctx, ref(a.task), plan, f.clock.Now()))
-			f.transition("t1", event)
 			// The saved plan belongs to an already-admitted historical next attempt.
 			executionSQL(t, f, `UPDATE tasks SET status='ready',attempt=2,blocked_reason=NULL WHERE goal_id='g1' AND id='t1'`)
 			turnOpenAgain(t, f)
@@ -121,7 +120,7 @@ func turnTestRole(names []string) Role {
 	return role
 }
 
-func turnFailure(t *testing.T, f *fixture, mode, sent, served string) (*attemptState, int64, graph.Event) {
+func turnFailure(t *testing.T, f *fixture, mode, sent, served string) (*attemptState, int64) {
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	a := f.e.newAttempt(f.task("t1"), nil)
@@ -135,7 +134,7 @@ func turnFailure(t *testing.T, f *fixture, mode, sent, served string) (*attemptS
 		}
 		id := a.runID
 		designOK(t, f.db.FinishRun(f.ctx, id, "failed", graph.InternalError, `{}`, store.Usage{}, f.clock.Now()))
-		return a, id, graph.Event{Kind: graph.AttemptFailed, Failure: graph.InternalError}
+		return a, id
 	}
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(gateArgs("fail"))
@@ -147,12 +146,16 @@ func turnFailure(t *testing.T, f *fixture, mode, sent, served string) (*attemptS
 		}
 		return resp, nil
 	})
-	out := f.e.runAttempt(f.ctx, a, true)
-	if out.err != nil || out.event.Failure != graph.GateFailed {
-		t.Fatalf("source attempt = %+v; %s", out, f.log.String())
+	cause := f.e.runAttemptStages(f.ctx, a, true)
+	if failure(cause) != graph.GateFailed {
+		t.Fatalf("source attempt = %v; %s", cause, f.log.String())
 	}
-	runs := f.runs("t1")
-	return a, runs[len(runs)-1].ID, out.event
+	source := a.runID
+	designOK(t, f.e.abortConflict(f.ctx, a))
+	patch, err := f.e.salvage(f.ctx, a)
+	designOK(t, err)
+	designOK(t, f.e.closeStage(f.ctx, a, cause, patch))
+	return a, source
 }
 
 func turnOpenAgain(t *testing.T, f *fixture) {
@@ -175,7 +178,7 @@ func assertTurnRequest(t *testing.T, req codex.Request, want []string) {
 func caseTurnNonMain(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Roles.Implementer = turnTestRole([]string{"a", "b", "c"})
-	a, source, _ := turnFailure(t, f, "response", "b", "a")
+	a, source := turnFailure(t, f, "response", "b", "a")
 	run := runsAt(f.runs("t1"), "implement")[0].ID
 	for _, request := range []codex.Request{{Refresh: true}, {Instructions: agent.CheckpointInstructions, OutputSchema: json.RawMessage(`{}`)}} {
 		appendRestartEvent(t, f, run, agent.ModelRequest, request, f.clock.Now())

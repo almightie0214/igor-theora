@@ -122,10 +122,6 @@ func (e *Engine) choiceStart(ctx context.Context, a *attemptState) (bool, error)
 
 // Only selected exhausted failures enter judgment; close, input and budget blocks stay put.
 func (e *Engine) returnBlockedAttempts(ctx context.Context) error {
-	active, err := e.deps.Store.AttemptChoicesActive(ctx)
-	if err != nil || !active {
-		return err
-	}
 	tasks, _, err := e.graph(ctx)
 	if err != nil {
 		return err

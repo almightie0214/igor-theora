@@ -70,7 +70,6 @@ func decisionReadSeed(t *testing.T, s *store.Store, project, situation string) s
 		t.Fatal(err)
 	}
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	designOK(t, s.ActivateTaskInputs(t.Context()))
 	question := consoleHumanQuestion(t, s, ref)
 	chat, turn, err := s.PutTaskQuestion(t.Context(), ref, question, "", "sandbox", "kept question", at)
 	designOK(t, err)
@@ -398,7 +397,7 @@ func decisionReadEmptyHistory(t *testing.T, detail map[string]any) {
 }
 
 func decisionReadFilters(t *testing.T, h http.Handler, ids decisionReadIDs) {
-	matched := decisionReadOK(t, h, "/api/decisions?"+url.Values{"goal": {"g"}, "task": {"t"}, "verdict": {"unrecorded"}, "q": {"alpha boundary"}}.Encode())
+	matched := decisionReadOK(t, h, "/api/decisions?"+url.Values{"goal": {"g"}, "task": {"t"}, "verdict": {"waiting"}, "q": {"alpha boundary"}}.Encode())
 	if matched["total"] != float64(1) || matched["page"] != float64(1) || !decisionReadOptions(t, matched, "g") {
 		t.Fatal(matched)
 	}

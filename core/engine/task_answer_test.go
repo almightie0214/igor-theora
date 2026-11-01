@@ -145,7 +145,6 @@ func assertStoppedTaskInput(t *testing.T, f *fixture, run int64, text string, re
 
 func checkChatAnswerRequestStop(t *testing.T, input bool) {
 	f := newFixture(t, oneTask(), nil)
-	designOK(t, f.db.ActivateTaskInputs(f.ctx))
 	_, a := seedTaskImplementRun(t, f, "t1")
 	if input {
 		seedChatAnswer(t, f, a.runID, "keep after stop")
@@ -183,7 +182,6 @@ func checkChatAnswerDelivery(t *testing.T) {
 	for _, phase := range []string{"running", "gate", "restart"} {
 		t.Run(phase, func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
-			designOK(t, f.db.ActivateTaskInputs(f.ctx))
 			_, a := seedTaskImplementRun(t, f, "t1")
 			if phase == "gate" {
 				id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "gate", Attempt: 1, Round: 1, StartedAt: f.clock.Now()})
@@ -234,7 +232,6 @@ func checkChatAnswerDelivery(t *testing.T) {
 
 func checkChatAnswerSources(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	designOK(t, f.db.ActivateTaskInputs(f.ctx))
 	_, a := seedTaskImplementRun(t, f, "t1")
 	first := chatAnswerQuestion(t, f, a.runID, "Select an account")
 	second := chatAnswerQuestion(t, f, a.runID, "Choose the result")

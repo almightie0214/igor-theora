@@ -47,7 +47,6 @@ func storedQuestionTask(t *testing.T, stage, state string) (*Store, string, grap
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	run := actionRun(t, s, ref, stage, graph.Failure("needs_input"))
 	question := storedQuestionNote(t, s.db, run)
-	humanQuestionActive(t, s)
 	status, reason, blocked, selected := "paused", state, "", 1
 	switch state {
 	case "unselected":
@@ -66,7 +65,6 @@ func storedQuestionTask(t *testing.T, stage, state string) (*Store, string, grap
 func checkStoredQuestionInstallation(t *testing.T) {
 	s, path := newExecutionStore(t)
 	ref, _ := askedTask(t, s)
-	humanQuestionActive(t, s)
 	before := goalUpdateSnapshot(t, s)
 	opened, err := Open(path)
 	if err != nil {
@@ -199,11 +197,7 @@ func checkStoredQuestionRetiredAnswer(t *testing.T, s *Store, ref graph.TaskRef,
 	if got, err := s.AnswerWaitInput(ctx, ref); err != nil || got <= delivered {
 		t.Fatal(got, err)
 	}
-	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected})
-	if err := s.Retry(ctx, ref, "human"); err != nil {
-		t.Fatal(err)
-	}
-	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	humanQuestionBeginExecution(t, s, ref, "retry", designAt())
 	if got, err := s.AnswerWaitInput(ctx, ref); err != nil || got != 0 {
 		t.Fatal("retired execution answer gained priority", got, err)
 	}

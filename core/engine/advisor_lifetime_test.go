@@ -31,7 +31,6 @@ func checkAdvisorLifetimeRow(t *testing.T, source, mode string) {
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
 	f.write(".theora/roles/advisor/agent.md", strings.Repeat("Judge the recorded source. ", 180))
 	f.write(".theora/roles/advisor/tools.md", "End with submit_advice.")
-	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	signals := adviceLifetime{first: make(chan struct{}), next: make(chan struct{}), parentReady: make(chan struct{}), release: make(chan struct{}), root: make(chan int64, 1)}
 	installLifetimeScripts(f, source, mode, signals)
 	clearSelection(t, f)

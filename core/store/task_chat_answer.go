@@ -79,8 +79,7 @@ func taskChatAnswerOwner(ctx context.Context, tx *sql.Tx, chat, turn, run int64)
 	 WHERE c.id=? AND t.id=? AND r.id=? AND c.task_goal_id<>'' AND c.task_id<>''
 	 AND t.kind IN ('','answer') AND t.delivery='running' AND t.answer IS NULL AND t.error=''
 	 AND (t.kind='' OR EXISTS(SELECT 1 FROM design_turns q WHERE q.id=t.source_turn_id AND q.chat_id=c.id AND q.decision IS NOT NULL))
-	 AND r.stage='design' AND r.goal_id=? AND r.task_id=? AND r.status='running'
-	 AND EXISTS(SELECT 1 FROM run_control WHERE id=1 AND task_inputs_active=1)`, chat, turn, run, DesignGoal, DesignTask).Scan(&ref.GoalID, &ref.ID, &request)
+	 AND r.stage='design' AND r.goal_id=? AND r.task_id=? AND r.status='running'`, chat, turn, run, DesignGoal, DesignTask).Scan(&ref.GoalID, &ref.ID, &request)
 	if err != nil {
 		return ref, fmt.Errorf("read task answer human input owner: %w", err)
 	}
@@ -103,7 +102,6 @@ func taskChatAnswerInputSQL() string {
 	 NEW.payload->>'$.task_chat_answer.question' FROM design_chats c
 	 WHERE c.id=NEW.payload->>'$.task_chat_answer.chat' AND c.task_goal_id<>'' AND c.task_id<>''
 	 AND CASE WHEN json_valid(NEW.payload) THEN json_type(NEW.payload,'$.task_chat_answer') END='object'
-	 AND EXISTS(SELECT 1 FROM run_control WHERE id=1 AND task_inputs_active=1)
 	 AND (` + humanQuestionsSQL(`SELECT c.task_goal_id AS goal_id,c.task_id AS task_id`) + `SELECT EXISTS(
 	 SELECT 1 FROM human_questions q WHERE q.seq=NEW.payload->>'$.task_chat_answer.question'))`
 }

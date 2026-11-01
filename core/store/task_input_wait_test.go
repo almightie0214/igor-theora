@@ -153,9 +153,6 @@ func checkTaskWaitInput(t *testing.T, s *Store, ref graph.TaskRef, run int64, wa
 
 func checkTaskWaitAttempt(t *testing.T, s *Store, ref graph.TaskRef, run int64, at time.Time) {
 	ctx := context.Background()
-	if _, err := s.db.Exec(`UPDATE run_control SET task_inputs_active=1 WHERE id=1`); err != nil {
-		t.Fatal(err)
-	}
 	if got, err := s.BeginAnswerWait(ctx, run, at, time.Minute); err != nil || got.ID != 0 {
 		t.Fatal("input winning wait admission was not returned", got, err)
 	}

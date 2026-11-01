@@ -64,8 +64,7 @@ func (s *Store) BeginAnswerWait(ctx context.Context, runID int64, at time.Time, 
 	var pending bool
 	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM task_inputs i JOIN runs r
  ON i.goal_id=r.goal_id AND i.task_id=r.task_id WHERE r.id=? AND i.delivered_run IS NULL
- AND `+taskInputWaitScope+`
- AND EXISTS(SELECT 1 FROM run_control WHERE id=1 AND task_inputs_active=1))`, runID).Scan(&pending); err != nil {
+ AND `+taskInputWaitScope+`)`, runID).Scan(&pending); err != nil {
 		return out, err
 	}
 	if pending {

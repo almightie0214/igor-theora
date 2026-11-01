@@ -379,17 +379,6 @@ func attemptTransitionOwned(ctx context.Context, tx *sql.Tx, task graph.Task, co
 	if pending {
 		return true, nil
 	}
-	var active int
-	var kind string
-	if err := tx.QueryRowContext(ctx, `SELECT attempt_choices_active,typeof(attempt_choices_active) FROM run_control WHERE id=1`).Scan(&active, &kind); err != nil {
-		return false, err
-	}
-	if kind != "integer" || active < 0 || active > 1 {
-		return false, fmt.Errorf("invalid attempt choices activation")
-	}
-	if active == 0 {
-		return false, nil
-	}
 	if consuming {
 		return true, nil
 	}

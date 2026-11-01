@@ -45,7 +45,6 @@ func humanWaitFixture(t *testing.T) (*fixture, <-chan time.Duration) {
 	f := newFixture(t, oneTask(), nil)
 	entered := make(chan time.Duration, 10)
 	f.e.deps.Clock = answerClock{f.clock, entered}
-	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	seedHumanHistory(t, f)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
@@ -162,7 +161,6 @@ func checkHumanReviewer(t *testing.T) {
 
 func checkHumanReviewerCase(t *testing.T, input bool) {
 	f, a, spec, q := advisorFixture(t)
-	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	request := advisorSource(t, f, a, "question", "検討")
 	entered, release := make(chan struct{}), make(chan struct{})
 	f.provider.set("t1/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
@@ -210,7 +208,6 @@ func checkHumanReviewerCase(t *testing.T, input bool) {
 
 func checkHumanNoRequest(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("wait_answer", map[string]any{})), nil

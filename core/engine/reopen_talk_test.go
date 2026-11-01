@@ -14,7 +14,7 @@ import (
 func checkReopenTalkScope(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Roles.Implementer = turnTestRole([]string{"a", "b"})
-	a, _, _ := turnFailure(t, f, "response", "a", "")
+	a, _ := turnFailure(t, f, "response", "a", "")
 	implement := runsAt(f.runs("t1"), "implement")[0]
 	appendRestartEvent(t, f, implement.ID, agent.ModelResponse, codex.Response{Provider: "codex", Model: "a", Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "old dialogue only"}}}, f.clock.Now())
 	designOK(t, f.e.openStage(f.ctx, a, "merge"))
@@ -54,7 +54,7 @@ func checkReopenTalkScope(t *testing.T) {
 func checkReopenModelPlan(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Roles.Implementer = turnTestRole([]string{"a", "b"})
-	a, source, _ := turnFailure(t, f, "response", "a", "")
+	a, source := turnFailure(t, f, "response", "a", "")
 	state, err := f.db.TaskExecution(f.ctx, ref(a.task))
 	designOK(t, err)
 	plan, err := f.e.nextModelTurn(f.ctx, a, source, 1, state.Generation)
@@ -66,7 +66,6 @@ func checkReopenModelPlan(t *testing.T) {
 	turnOpenAgain(t, f)
 	selectExecution(t, f, "task", "start", "g1/t1")
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.InternalError})
 	// A later historical attempt must not adopt the previous execution's plan.
 	executionSQL(t, f, `UPDATE tasks SET status='ready',attempt=2,blocked_reason=NULL WHERE goal_id='g1' AND id='t1'`)
 	f.setGate(gateArgs("pass"))

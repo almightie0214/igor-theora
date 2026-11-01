@@ -149,8 +149,8 @@ function taskFacts(task) {
  }
  const actions=$('detail-actions'), actionHTML=V.detailActions(task);
  if(actions&&actions.innerHTML!==actionHTML){const focused=actions.contains(document.activeElement)?document.activeElement?.dataset.executionKey:null;actions.innerHTML=actionHTML;if(focused)focusExecution(actions,focused);}
- const compose=$('task-compose'), active=!!task.task_inputs_active, tell=active?!V.taskEnded(task)&&!task.closed:task.status==='running' && task.stage!=='goal_review';
- const questions=$('task-questions');if(questions){questions.hidden=!active;const content=V.taskQuestions(task);if(questions.innerHTML!==content)questions.innerHTML=content;}
+ const compose=$('task-compose'), tell=!V.taskEnded(task)&&!task.closed;
+ const questions=$('task-questions');if(questions){const content=V.taskQuestions(task);if(questions.innerHTML!==content)questions.innerHTML=content;}
  const tellButton=compose.querySelector('[data-action="tell"]');tellButton.textContent=task.human_questions?.length?t('답변'):t('지시');
  compose.querySelector('[data-action="tell"]').hidden=!tell;
  compose.hidden=!tell&&!$('task-message').value;

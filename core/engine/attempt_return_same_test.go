@@ -13,7 +13,6 @@ func checkAttemptReturnSame(t *testing.T) {
 	for _, mode := range []string{"fix continuation", "provider failure"} {
 		t.Run(mode, func(t *testing.T) {
 			f := flowFixture(t)
-			scopeSQL(t, f, "UPDATE run_control SET attempt_choices_active=1 WHERE id=1")
 			f.setGate(gateArgs("content", "t1.txt", "fixed\n"))
 			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 				if req.CacheKey != "g1/t1/a1/implementer" {

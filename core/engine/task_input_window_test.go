@@ -18,7 +18,6 @@ func checkTaskInputWindow(t *testing.T) {
 
 func taskInputWindowRow(t *testing.T, mode string) {
 	f := newFixture(t, oneTask(), nil)
-	taskInputSQL(t, f, "UPDATE run_control SET task_inputs_active=1")
 	_, a := seedTaskImplementRun(t, f, "t1")
 	s := taskInputSpec(f, a)
 	seedTaskInputWindow(t, f, a, s.Packet)

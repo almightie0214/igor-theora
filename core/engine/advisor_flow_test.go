@@ -16,7 +16,7 @@ import (
 )
 
 func TestAdvisorFlow(t *testing.T) {
-	t.Run("producer bit", checkAdvisorProducerBit)
+	t.Run("decision produces judgment", checkAdvisorProducerBit)
 	t.Run("question continues and delayed answer", checkAdvisorQuestionFlow)
 	t.Run("redirect response and independent review", checkAdvisorRedirectFlow)
 	t.Run("failed judgment reaches final review", checkAdvisorFailureHistory)
@@ -46,48 +46,42 @@ func flowDecision(choice string) codex.Item {
 }
 
 func checkAdvisorProducerBit(t *testing.T) {
-	for _, active := range []int{0, 1} {
-		t.Run(fmt.Sprint(active), func(t *testing.T) {
-			f := flowFixture(t)
-			scopeSQL(t, f, fmt.Sprintf("UPDATE run_control SET task_inputs_active=%d WHERE id=1", active))
-			f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-				return advisorReply(flowRequestID(req), "ok"), nil
-			})
-			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-				hasQuestion := false
-				for _, tool := range req.Tools {
-					hasQuestion = hasQuestion || tool.Name == "ask_reviewer"
-				}
-				if hasQuestion != (active == 1) {
-					t.Error("wrong question producer for activation bit")
-				}
-				if n == 0 {
-					return response(flowDecision("선택")), nil
-				}
-				return writeSubmit("t1.txt", "implemented"), nil
-			})
-			a := laneAttempt(t, f)
-			if err := f.e.implement(f.ctx, a); err != nil {
-				t.Fatal(err)
-			}
-			children := laneRows(t, f, a.runID)
-			if len(children) != active {
-				t.Fatalf("children %+v", children)
-			}
-			decisions, err := f.db.Decisions(f.ctx, ref(a.task))
-			if err != nil || len(decisions) != 1 {
-				t.Fatal(decisions, err)
-			}
-			if active == 1 && !strings.Contains(children[0].Result, fmt.Sprintf(`"request_id":%d`, decisions[0].Seq)) {
-				t.Fatal("D seq not used as request identity")
-			}
-		})
+	f := flowFixture(t)
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		return advisorReply(flowRequestID(req), "ok"), nil
+	})
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		hasQuestion := false
+		for _, tool := range req.Tools {
+			hasQuestion = hasQuestion || tool.Name == "ask_reviewer"
+		}
+		if !hasQuestion {
+			t.Error("missing question producer")
+		}
+		if n == 0 {
+			return response(flowDecision("선택")), nil
+		}
+		return writeSubmit("t1.txt", "implemented"), nil
+	})
+	a := laneAttempt(t, f)
+	if err := f.e.implement(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	children := laneRows(t, f, a.runID)
+	if len(children) != 1 {
+		t.Fatalf("children %+v", children)
+	}
+	decisions, err := f.db.Decisions(f.ctx, ref(a.task))
+	if err != nil || len(decisions) != 1 {
+		t.Fatal(decisions, err)
+	}
+	if !strings.Contains(children[0].Result, fmt.Sprintf(`"request_id":%d`, decisions[0].Seq)) {
+		t.Fatal("D seq not used as request identity")
 	}
 }
 
 func checkAdvisorQuestionFlow(t *testing.T) {
 	f := flowFixture(t)
-	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	seedHumanHistory(t, f)
 	if err := f.db.Tell(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, "첫 실행 전 방향 지시 원문", "human"); err != nil {
 		t.Fatal(err)
@@ -141,7 +135,6 @@ func checkAdvisorQuestionFlow(t *testing.T) {
 
 func checkAdvisorRedirectFlow(t *testing.T) {
 	f := flowFixture(t)
-	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	seedHumanHistory(t, f)
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if id := flowRequestID(req); id != 0 {
@@ -179,7 +172,6 @@ func checkAdvisorRedirectFlow(t *testing.T) {
 
 func checkAdvisorFailureHistory(t *testing.T) {
 	f := flowFixture(t)
-	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return codex.Response{}, codex.ErrProviderUnavailable
 	})
@@ -201,7 +193,6 @@ func checkAdvisorFailureHistory(t *testing.T) {
 
 func checkAdvisorSourceGap(t *testing.T) {
 	f := flowFixture(t)
-	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	a := laneAttempt(t, f)
 	scopeSQL(t, f, "CREATE TRIGGER stop_advisor BEFORE INSERT ON runs WHEN NEW.stage='advisor' BEGIN SELECT RAISE(ABORT,'request interrupted'); END")
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
@@ -243,7 +234,6 @@ func checkAdvisorSourceGap(t *testing.T) {
 
 func checkAdvisorHumanSubmit(t *testing.T) {
 	f := flowFixture(t)
-	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	entered := make(chan time.Duration, 10)
 	f.e.deps.Clock = answerClock{f.clock, entered}
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -282,7 +272,6 @@ func checkAdvisorLaneRow(t *testing.T, fail bool) {
 	if fail {
 		scopeSQL(t, f, "CREATE TRIGGER fail_advisor_finish BEFORE UPDATE ON runs WHEN OLD.stage='advisor' BEGIN SELECT RAISE(ABORT,'advisor finish failed'); END")
 	}
-	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		return advisorReply(flowRequestID(req), "redirect"), nil
 	})

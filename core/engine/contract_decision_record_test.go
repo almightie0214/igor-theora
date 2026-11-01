@@ -29,7 +29,6 @@ func TestDecisionRecord(t *testing.T) {
 
 func checkDecisionStorageFailure(t *testing.T, phase string) {
 	f := flowFixture(t)
-	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	a := laneAttempt(t, f)
 	key := map[string]string{"decision": "decision", "question": "advisor_question", "request": "advisor_request"}[phase]
 	scopeSQL(t, f, `CREATE TRIGGER reject_decision_write BEFORE INSERT ON events
@@ -178,8 +177,12 @@ func checkDecisionAuthors(t *testing.T) {
 	if err != nil || len(rows) != 3 {
 		t.Fatalf("decisions: %+v %v", rows, err)
 	}
-	lanes := laneRows(t, f, parent)
-	owners := map[int64]bool{parent: false, lanes[0].ID: true, lanes[1].ID: true}
+	owners := map[int64]bool{parent: false}
+	for _, lane := range laneRows(t, f, parent) {
+		if lane.Stage == "implement" {
+			owners[lane.ID] = true
+		}
+	}
 	for _, row := range rows {
 		lane, ok := owners[row.RunID]
 		if !ok || lane != row.Lane || row.CallID != "record_decision" {
@@ -201,6 +204,7 @@ func checkDecisionAuthors(t *testing.T) {
 	}
 	a.packet.Role = "reviewer"
 	packet := agent.BuildPacket(a.packet)
+	a.packet.Decisions, _, _ = strings.Cut(a.packet.Decisions, "\n# Advisor history\n")
 	if a.packet.Decisions != string(data) || !strings.Contains(packet, string(data)) {
 		t.Fatalf("review does not contain file: %s", packet)
 	}

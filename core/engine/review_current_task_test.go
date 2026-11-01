@@ -66,9 +66,6 @@ func checkReviewCurrentTask(t *testing.T, name string) {
 }
 
 func seedCurrentReview(t *testing.T, f *fixture, name string) (*attemptState, error) {
-	if err := f.db.ActivateTaskInputs(f.ctx); err != nil {
-		t.Fatal(err)
-	}
 	_, original := seedTaskImplementRun(t, f, "t1")
 	original.packet.TaskSpec += "\nOnly t1.txt is authorized"
 	if err := f.db.Tell(f.ctx, ref(original.task), "Only t1.txt is authorized", "human"); err != nil {

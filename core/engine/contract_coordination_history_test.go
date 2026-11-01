@@ -71,7 +71,7 @@ func caseCoordinationHistory(t *testing.T) {
 func coordinationHistoryFixture(t *testing.T, result, state string) (*fixture, int64) {
 	f := newFixture(t, oneTask(), nil)
 	prepareAttemptChoices(t, f)
-	inboxBlockFailure(f, "t1")
+	scopeSQL(t, f, "UPDATE tasks SET status='blocked',attempt=1,blocked_reason='internal_error' WHERE goal_id='g1' AND id='t1'")
 	inboxFailRun(f, "t1", "implement", graph.InternalError)
 	inboxMaestro(f, "t1", `{"action":"escalate","to":"human","reason":"old question"}`)
 	tellTaskInput(t, f, "pending direction")
@@ -90,7 +90,7 @@ func coordinationHistoryFixture(t *testing.T, result, state string) (*fixture, i
 	if state == "closed" {
 		f.transition("t1", graph.Event{Kind: graph.Close, Reason: "finished elsewhere"})
 	} else if state == "paused" || state == "done" {
-		designOK(t, f.db.Retry(f.ctx, ref(f.task("t1")), "human"))
+		scopeSQL(t, f, "UPDATE tasks SET status='ready',attempt=0,blocked_reason=NULL WHERE goal_id='g1' AND id='t1'")
 		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 		event := graph.Event{Kind: graph.UserStopped}
 		if state == "done" {

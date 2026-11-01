@@ -151,21 +151,19 @@ func checkAnsweredGrant(t *testing.T, entry string) {
 		}
 		return response(codex.Item{Kind: "message", Role: "assistant", Text: "saved answer conversation"}), nil
 	})
-	if err := f.e.startPaused(f.ctx, f.task("t1")); err != nil {
-		t.Fatal(err)
-	}
-	j := f.e.active[taskKey{"g1", "t1"}]
-	if j == nil {
+	prior, err := f.e.restartAttempt(f.ctx, f.task("t1"))
+	designOK(t, err)
+	if prior == nil {
 		t.Fatal("answered implementation missing")
 	}
-	awaitAttempt(f, j)
-	if err := f.e.collectCompleted(f.ctx); err != nil {
+	f.transition("t1", graph.Event{Kind: graph.ExecutionStarted, AllDependenciesDone: true})
+	prior.task = f.task("t1")
+	designOK(t, f.e.openStage(f.ctx, prior, "implement"))
+	if err := f.e.implement(f.ctx, prior); failure(err) != graph.ContextOverflow {
 		t.Fatal(err)
 	}
-	if f.task("t1").Status != graph.Blocked {
-		t.Fatal(f.task("t1"))
-	}
-	taskInputSQL(t, f, "UPDATE runs SET failure='budget_exhausted',result=json_set(result,'$.budget','limit') WHERE id=(SELECT MAX(id) FROM runs WHERE goal_id='g1' AND task_id='t1' AND stage='implement'); UPDATE tasks SET blocked_reason='budget_exhausted: stored limit' WHERE goal_id='g1' AND id='t1'")
+	stopBudget(t, f, prior)
+	delete(f.e.continued, taskKey{"g1", "t1"})
 	const reason = "finish concrete follow-up"
 	next := grantBudget(t, f, reason)
 	if entry == "paused" {

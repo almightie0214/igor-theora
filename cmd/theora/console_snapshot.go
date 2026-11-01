@@ -297,10 +297,6 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 	for _, run := range runs {
 		active[run.GoalID+"/"+run.TaskID] = run
 	}
-	inputsActive, err := s.TaskInputsActive(ctx)
-	if err != nil {
-		return nil, nil, nil, err
-	}
 	all, err := s.ConsoleTasks(ctx)
 	if err != nil {
 		return nil, nil, nil, err
@@ -341,7 +337,6 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 			}
 			key := t.GoalID + "/" + t.ID
 			row := consoleTaskRow(t, before[key], after[key], doneTasks)
-			row["task_inputs_active"] = inputsActive
 			if err := consoleTaskQuestions(ctx, s, row, t); err != nil {
 				return nil, nil, nil, err
 			}

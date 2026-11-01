@@ -90,7 +90,6 @@ func caseMergedGrowth(t *testing.T) {
 			f.e.deps.Gate = g
 			f.e.deps.Limits.MaxFixRounds = 1
 			if outcome != "pass" {
-				prepareAttemptChoices(t, f)
 				argv := []string{"fixture", "fail"}
 				if outcome == "structure violation" {
 					argv = []string{"go", "run", "./cmd/structurecheck", "-root", "."}
@@ -101,8 +100,8 @@ func caseMergedGrowth(t *testing.T) {
 				f.moveMain(f.commit(map[string]string{"external.txt": "moved\n"}))
 				return passReview(), nil
 			})
-			f.until(func() bool { return f.task("t1").Status == graph.Done || f.task("t1").Status == graph.Blocked })
 			if outcome == "pass" {
+				f.until(func() bool { return f.task("t1").Status == graph.Done || f.task("t1").Status == graph.Blocked })
 				if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 || len(g.trees) != 1 || task.MergedCommit != g.commits[0] {
 					t.Fatalf("merged growth was not published: %+v runs=%+v", task, f.runs("t1"))
 				}

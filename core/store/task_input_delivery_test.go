@@ -20,7 +20,6 @@ func TestTaskInputDelivery(t *testing.T) {
 	}{
 		{"before run, request boundary and new attempt", checkInputRequestBoundary},
 		{"request and consumption rollback", checkInputRequestRollback},
-		{"inactive retains queued inputs", checkInputInactive},
 		{"reopen retains committed request and delivery", checkInputRequestReopen},
 		{"durable stop rejects request and retains inputs", checkInputRequestStopped},
 		{"question and answer event identity in pending and history", checkInputQuestionSources},
@@ -47,9 +46,6 @@ func startInputRun(t *testing.T, s *Store, ref graph.TaskRef) int64 {
 
 func activeInputStore(t *testing.T, s *Store) graph.TaskRef {
 	ref := addTasks(t, s)
-	if _, err := s.db.Exec(`UPDATE run_control SET task_inputs_active=1`); err != nil {
-		t.Fatal(err)
-	}
 	return ref
 }
 
@@ -94,7 +90,9 @@ func checkInputRequestBoundary(t *testing.T) {
 	if err := s.FinishRun(ctx, run, "interrupted", graph.Interrupted, `{}`, Usage{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed})
+	if _, err := s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='gate_failed' WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Retry(ctx, ref, "human"); err != nil {
 		t.Fatal(err)
 	}
@@ -153,26 +151,6 @@ func checkInputRequestRollback(t *testing.T) {
 		t.Fatal("consumed input accepted twice")
 	}
 	inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE kind='model_request'`, 1)
-}
-
-func checkInputInactive(t *testing.T) {
-	s := newStore(t)
-	ref := addTasks(t, s)
-	ctx := context.Background()
-	if err := s.Tell(ctx, ref, "before", "human"); !errors.Is(err, ErrTellNotStarted) {
-		t.Fatal(err)
-	}
-	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	run := startInputRun(t, s, ref)
-	if err := s.Tell(ctx, ref, "inactive", "human"); err != nil {
-		t.Fatal(err)
-	}
-	inputIDs(t, s, run, []string{})
-	inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs WHERE delivered_run IS NULL`, 1)
-	if err := s.AppendTaskRequest(ctx, run, `{}`, []int64{1}, time.Now()); err == nil {
-		t.Fatal("inactive input consumed")
-	}
-	inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE kind='model_request'`, 0)
 }
 
 func checkInputRequestStopped(t *testing.T) {

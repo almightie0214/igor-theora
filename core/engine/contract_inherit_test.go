@@ -168,11 +168,16 @@ func assertUnchangedHead(t *testing.T, f *fixture) {
 func caseInheritRejectsMismatchedHead(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	prepareAttemptChoices(t, f)
+	continueAttemptChoices(t, f)
 
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(gateArgs("fail"))
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("t1"), nil)
+	cause := f.e.runAttemptStages(f.ctx, a, true)
+	out := f.e.fail(f.ctx, a, cause)
+	designOK(t, out.err)
 	path, _ := f.e.taskTree(f.task("t1"), 1)
 	original := f.base
 	g := f.git.(*fakeGit)
@@ -194,10 +199,12 @@ func caseInheritRejectsMismatchedHead(t *testing.T) {
 		}
 		return writeSubmit("t1.txt", "fresh\n"), nil
 	})
-	f.transition("t1", graph.Event{Kind: graph.Retry, AllDependenciesDone: true})
-	f.until(func() bool { return f.task("t1").Status == graph.Done || f.task("t1").Status == graph.Blocked })
-	if task := f.task("t1"); task.Status != graph.Blocked || task.BlockedReason != "internal_error" {
-		t.Fatal(task, f.log.String())
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	a = f.e.newAttempt(f.task("t1"), nil)
+	cause = f.e.runAttemptStages(f.ctx, a, true)
+	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
+	if failure(cause) != graph.InternalError {
+		t.Fatal(cause, f.log.String())
 	}
 	if f.treeHead(path) != original {
 		t.Fatal("mismatched head was changed")
@@ -632,10 +639,8 @@ func conflictPrepareSource(t *testing.T, kind string) (*fixture, *attemptState, 
 		t.Fatal(err)
 	}
 	if kind == "after_abort" {
-		out := f.e.fail(f.ctx, a, &agent.RunError{Failure: string(graph.ContextOverflow)})
-		if out.err != nil {
-			t.Fatal(out.err)
-		}
+		designOK(t, f.e.abortConflict(f.ctx, a))
+		designOK(t, f.e.closeStage(f.ctx, a, &agent.RunError{Failure: string(graph.ContextOverflow)}, ""))
 	} else if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
 		t.Fatal(err)
 	}

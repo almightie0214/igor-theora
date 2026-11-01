@@ -56,8 +56,12 @@ func caseCompareAttemptPinsBaseAndModel(t *testing.T) {
 		f.e.deps.Git = compareRefDenied{Git: f.git}
 
 		prepareAttemptChoices(t, f)
-		f.until(func() bool { return f.task("t1").Status == graph.Blocked })
-		if task := f.task("t1"); task.BlockedReason != string(graph.InternalError) || task.MergedCommit != "" {
+		f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+		a := f.e.newAttempt(f.task("t1"), nil)
+		err := f.e.runAttemptStages(f.ctx, a, true)
+		designOK(t, f.e.closeStage(f.ctx, a, err, ""))
+		if task := f.task("t1"); task.MergedCommit != "" {
 			t.Fatal("unretained candidate completed", task)
 		}
 		reviews := runsAt(f.runs("t1"), "review")
@@ -422,9 +426,13 @@ func caseCompareMetadataRejected(t *testing.T) {
 			scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id=? AND id='t1'", text, f.goalID)
 
 			prepareAttemptChoices(t, f)
-			f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+			f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+			f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+			a := f.e.newAttempt(f.task("t1"), nil)
+			err := f.e.runAttemptStages(f.ctx, a, true)
+			designOK(t, f.e.closeStage(f.ctx, a, err, ""))
 			runs := taskAttemptRuns(f.runs("t1"))
-			if f.task("t1").BlockedReason != string(graph.InternalError) || len(runs) != 1 || runs[0].Stage != "prepare" || runs[0].Failure != graph.InternalError || !strings.Contains(runs[0].Result, "compare") {
+			if len(runs) != 1 || runs[0].Stage != "prepare" || runs[0].Failure != graph.InternalError || !strings.Contains(runs[0].Result, "compare") {
 				t.Fatal("invalid compare not recorded", runs)
 			}
 			if f.provider.count("t1/implementer") != 0 || f.provider.count("t1/reviewer") != 0 {

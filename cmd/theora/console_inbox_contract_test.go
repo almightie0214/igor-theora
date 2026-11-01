@@ -22,10 +22,7 @@ func caseConsoleHumanQuestions(t *testing.T) {
 			ref := seedTask(t, s)
 			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 			question := consoleHumanQuestion(t, s, ref)
-			if rows := consoleInboxOf(t, s, dir); len(rows) != 0 {
-				t.Fatal("inactive question exposed", rows)
-			}
-			compareSQL(t, compareDB(t, dir), `UPDATE run_control SET task_inputs_active=1 WHERE id=1; UPDATE tasks SET execution_selected=1 WHERE goal_id='g' AND id='t'`)
+			compareSQL(t, compareDB(t, dir), `UPDATE tasks SET execution_selected=1 WHERE goal_id='g' AND id='t'`)
 			consoleQuestionLink(t, s, ref, question)
 			if phase != "running" {
 				kind := graph.AnswerWaitExpired
@@ -52,7 +49,6 @@ func consoleQuestionMissingDisplay(t *testing.T) {
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	compareSQL(t, compareDB(t, dir), `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
 	chat := consoleQuestionLink(t, s, ref, consoleHumanQuestion(t, s, ref))
 	question := consoleHumanQuestion(t, s, ref)
 	key := fmt.Sprintf("human-question:%d", question)
@@ -176,7 +172,6 @@ func consoleHumanScope(t *testing.T, s *store.Store, dir string) [3]int64 {
 	early := consoleHumanQuestion(t, s, other)
 	first := consoleHumanQuestion(t, s, ref)
 	second := consoleHumanQuestion(t, s, ref)
-	compareSQL(t, compareDB(t, dir), `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
 	consoleQuestionLink(t, s, other, early)
 	consoleQuestionLink(t, s, ref, first)
 	consoleQuestionLink(t, s, ref, second)
@@ -227,7 +222,6 @@ func caseInboxHistoricalHandover(t *testing.T) {
 			_, before, err := s.DesignChat(ctx, chat)
 			designOK(t, err)
 			question := consoleHumanQuestion(t, s, ref)
-			compareSQL(t, compareDB(t, dir), `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
 			linked := consoleQuestionLink(t, s, ref, question)
 			rows := consoleInboxOf(t, s, dir)
 			if len(rows) != 2 || rows[0]["kind"] != "needs_input" || rows[1]["kind"] != "human_question" || rows[1]["question_seq"] != float64(question) || rows[1]["chat"] != float64(linked) {

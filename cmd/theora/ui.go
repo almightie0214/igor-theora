@@ -157,7 +157,7 @@ func (c *consoleControl) formWrite(w http.ResponseWriter, r *http.Request, targe
 			status = http.StatusConflict
 		} else if code == 2 {
 			status = http.StatusBadRequest
-		} else if errors.Is(err, graph.ErrTransitionNotAllowed) || errors.Is(err, store.ErrTaskNotFound) || errors.Is(err, store.ErrGoalNotFound) || errors.Is(err, store.ErrGoalHasRunningTask) || errors.Is(err, store.ErrTellNotStarted) || errors.Is(err, store.ErrExecutionGeneration) {
+		} else if errors.Is(err, graph.ErrTransitionNotAllowed) || errors.Is(err, store.ErrTaskNotFound) || errors.Is(err, store.ErrGoalNotFound) || errors.Is(err, store.ErrGoalHasRunningTask) || errors.Is(err, store.ErrExecutionGeneration) {
 			status = http.StatusConflict
 		}
 		http.Error(w, strings.NewReplacer("\r", " ", "\n", " ").Replace(err.Error()), status)

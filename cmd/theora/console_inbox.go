@@ -195,9 +195,6 @@ func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, clo
 
 func consoleTaskQuestions(ctx context.Context, s *store.Store, row consoleRow, task graph.Task) error {
 	row["human_questions"] = []consoleRow{}
-	if row["task_inputs_active"] != true {
-		return nil
-	}
 	questions, err := s.HumanQuestions(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID})
 	if err != nil {
 		return err

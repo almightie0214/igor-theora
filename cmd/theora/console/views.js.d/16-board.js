@@ -85,7 +85,6 @@ export function detailFacts(task) {
   return `<div class="detail-title-line"><h2><span data-user class="detail-title" data-detail-read role="button" tabindex="0" aria-expanded="false">${esc(task.title||taskLabel(task))}</span></h2><span data-user class="mono muted">${esc(taskLabel(task,false))}</span></div><div class="detail-meta"><div data-user class="detail-context"><span class="detail-path" title="${esc(contextTitle)}">${context}</span></div><div class="detail-state"><span class="status-tag ${esc(status)}">${esc(statusName(status))}</span><span>${processText(task.attempt,task.round)}</span></div>${done}</div>`;
 }
 export function taskQuestions(task) {
-  if(!task.task_inputs_active)return '';
   const questions=task.human_questions||[],first=questions[0];
   const target=first?t('답할 질문 #{0}',first.seq):task.status==='blocked'?t('막힘에 대한 지시'):t('일반 지시');
   return `<p class="muted">${esc(target)}</p>`+(!first&&task.status==='blocked'?`<p data-user>${esc(task.blocked_reason)}</p>`:'')+questions.map(q=>`<div data-question="${esc(q.seq)}"><strong>${esc(t('질문'))} #${esc(q.seq)}</strong><p data-user>${esc(q.summary)}</p><p data-user>${esc(q.instruction)}</p><p data-user>${esc(q.reason)}</p></div>`).join('');

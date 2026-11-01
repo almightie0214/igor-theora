@@ -31,10 +31,10 @@ func checkFailedHeadSyncInherit(t *testing.T, attempt int) {
 		t.Fatal("expected no submission")
 	}
 	merged := f.treeHead(a.worktree)
-	out := f.e.fail(f.ctx, a, err)
-	if out.err != nil {
-		t.Fatal(out.err)
-	}
+	designOK(t, f.e.abortConflict(f.ctx, a))
+	patch, salvageErr := f.e.salvage(f.ctx, a)
+	designOK(t, salvageErr)
+	designOK(t, f.e.closeStage(f.ctx, a, err, patch))
 	task := a.task
 	task.Attempt = attempt
 	next := f.e.newAttempt(task, nil)
@@ -238,10 +238,13 @@ func checkCaptureAbort(t *testing.T, kind, phase string, run bool) {
 	if phase != "finished" {
 		f.e.deps.Git = stopFailureAbortGit{Git: f.git, after: phase != "before" && !strings.HasPrefix(phase, "repeat")}
 	}
-	out := f.e.fail(f.ctx, a, cause)
 	if phase == "finished" {
-		if out.err != nil || out.event.Failure != graph.MergeConflict || f.git.PendingMerge(f.ctx, a.worktree) {
-			t.Fatal("conflict failure not finalized", out)
+		designOK(t, f.e.abortConflict(f.ctx, a))
+		patch, err := f.e.salvage(f.ctx, a)
+		designOK(t, err)
+		designOK(t, f.e.closeStage(f.ctx, a, cause, patch))
+		if f.git.PendingMerge(f.ctx, a.worktree) {
+			t.Fatal("conflict failure not finalized")
 		}
 		bad, err := f.e.changedTaskAttempts(f.ctx, f.runs("t1"))
 		if err != nil || len(bad) != 0 {
@@ -256,6 +259,7 @@ func checkCaptureAbort(t *testing.T, kind, phase string, run bool) {
 		}
 		return
 	}
+	out := f.e.fail(f.ctx, a, cause)
 	if !errors.Is(out.err, context.Canceled) {
 		t.Fatal("abort not interrupted", out.err)
 	}
@@ -299,10 +303,14 @@ func checkCaptureAbortRestart(t *testing.T, f *fixture, a *attemptState, phase s
 
 func checkCaptureAbortContinuation(t *testing.T, f *fixture, a, restarted *attemptState, run bool) {
 	if run {
-		out := f.e.runAttempt(f.ctx, restarted, false)
-		if out.err != nil || out.event.Failure != graph.MergeConflict {
-			t.Fatal("capture did not finish conflict failure", out.err, out.event)
+		err := f.e.runAttemptStages(f.ctx, restarted, false)
+		if failure(err) != graph.MergeConflict {
+			t.Fatal("capture did not finish conflict failure", err)
 		}
+		designOK(t, f.e.abortConflict(f.ctx, restarted))
+		patch, salvageErr := f.e.salvage(f.ctx, restarted)
+		designOK(t, salvageErr)
+		designOK(t, f.e.closeStage(f.ctx, restarted, err, patch))
 		return
 	}
 	next := f.e.newAttempt(a.task, nil)

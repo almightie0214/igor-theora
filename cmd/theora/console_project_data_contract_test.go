@@ -103,7 +103,6 @@ func checkProjectHumanRows(t *testing.T, rows []consoleRow, source string, want 
 		questions := row["human_questions"].([]any)
 		if row["goal"] == "g" && row["id"] == "t" {
 			found = true
-			compareEqual(t, row["task_inputs_active"], true)
 			compareEqual(t, len(questions), len(want))
 			for i, seq := range want {
 				question := questions[i].(map[string]any)

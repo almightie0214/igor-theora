@@ -24,7 +24,6 @@ func checkHumanQuestionScope(t *testing.T) {
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	run := humanQuestionRun(t, s, ref, "implement", 1, at)
 	question := taskWaitQuestion(t, s, run, at)
-	humanQuestionActive(t, s)
 	ctx := context.Background()
 	wait, err := s.BeginAnswerWait(ctx, run, at, time.Hour)
 	if err != nil || wait.ID != question {

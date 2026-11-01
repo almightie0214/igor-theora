@@ -216,7 +216,7 @@ func checkConsoleRestart(t *testing.T, h http.Handler, a, b, id string, s *store
 	}
 	ref := graph.TaskRef{GoalID: "g", ID: "a"}
 	consoleTransition(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	consoleTransition(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed})
+	compareSQL(t, compareDB(t, b), `UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?`, string(graph.GateFailed), ref.GoalID, ref.ID)
 	for _, tc := range []struct {
 		scope, target string
 		code          int
@@ -454,8 +454,7 @@ func caseConsoleExecutionWriteScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	consoleTransition(t, sb, graph.TaskRef{GoalID: "w", ID: "t"}, graph.Event{Kind: graph.AttemptStarted})
-	consoleTransition(t, sb, graph.TaskRef{GoalID: "w", ID: "t"}, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed})
-	designOK(t, sb.ActivateTaskInputs(ctx))
+	compareSQL(t, compareDB(t, b), `UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?`, string(graph.GateFailed), "w", "t")
 	beforeA, beforeB := projectDBImage(t, a), projectDBImage(t, b)
 	for _, tc := range []struct {
 		path, media, body string

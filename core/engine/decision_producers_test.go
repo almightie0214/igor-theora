@@ -64,7 +64,6 @@ func producerInput(req codex.Request, kind string) (string, string) {
 
 func checkDecisionProducer(t *testing.T, mode string) {
 	f := flowFixture(t)
-	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if flowRequestID(req) == 0 {
 			requireText(t, requestText(req), "Source decision: D", "Source input:", "parent-response")
@@ -231,7 +230,6 @@ func checkProducerQuestion(t *testing.T, f *fixture, a *attemptState, source int
 
 func checkRejectedReference(t *testing.T, tool string) {
 	f := flowFixture(t)
-	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	a := laneAttempt(t, f)
 	run, attempt, round, worktree := a.runID, a.task.Attempt, a.round, a.worktree
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {

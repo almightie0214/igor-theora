@@ -22,7 +22,7 @@ func checkHumanLaneReports(t *testing.T) {
 func checkHumanLaneReport(t *testing.T, mode string) {
 	f, entered := humanWaitFixture(t)
 	if mode == "record failure" {
-		prepareAttemptChoices(t, f)
+		continueAttemptChoices(t, f)
 		scopeSQL(t, f, `CREATE TRIGGER reject_lane_finish BEFORE UPDATE OF status ON runs
  WHEN OLD.parent_run IS NOT NULL AND OLD.stage='implement'
  BEGIN SELECT RAISE(ABORT,'lane finish failed'); END`)
@@ -69,9 +69,6 @@ func checkHumanLaneReport(t *testing.T, mode string) {
 	f.clock.advance(20 * time.Minute)
 	out := awaitSignal(t, f.waitCtx, j.done)
 	j.done <- out
-	if out.event.Kind != graph.AttemptFailed || out.event.Failure != graph.InternalError {
-		t.Fatal("record failure became normal answer wait", out)
-	}
 	parent := runsAt(f.runs("t1"), "implement")[0]
 	if parent.Failure != graph.InternalError || !strings.Contains(parent.Result, "lane finish failed") {
 		t.Fatal("parent lost child record failure", parent)
@@ -117,7 +114,6 @@ func assertStoppedJoin(t *testing.T, f *fixture, run int64, done <-chan error, p
 
 func checkHumanJoinInput(t *testing.T, stopped bool) {
 	f, a, spec, q := advisorFixture(t)
-	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	request := advisorSource(t, f, a, "question", "slow reviewer")
 	release, entered, progressed := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	f.provider.set("t1/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {

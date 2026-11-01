@@ -80,7 +80,7 @@ func advisorSourcesSQL() string {
  CROSS JOIN events e ON e.run_id=source.id
  WHERE current.id=?1 AND current.stage='implement' AND source.stage='implement'
  AND (source.id=current.id OR (current.parent_run IS NULL AND owner.owner_id<current.id))
- AND e.kind='note' AND EXISTS(SELECT 1 FROM run_control WHERE id=1 AND task_inputs_active=1)
+ AND e.kind='note'
  AND CASE WHEN json_valid(e.payload) THEN
  (json_type(e.payload,'$.decision')='object' AND e.payload->>'$.advisor_enabled'=1) OR json_type(e.payload,'$.advisor_question')='text' ELSE 0 END
  ORDER BY e.seq`

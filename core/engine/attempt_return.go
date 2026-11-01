@@ -10,7 +10,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Read durable choices before any stage reconstruction, even with production off.
+// Read durable choices before any stage reconstruction.
 func (e *Engine) attemptReturnEntry(ctx context.Context, task graph.Task) (a *attemptState, err error) {
 	defer func() {
 		if err != nil {
@@ -25,10 +25,6 @@ func (e *Engine) attemptReturnEntry(ctx context.Context, task graph.Task) (a *at
 		return nil, err
 	}
 	if source == 0 {
-		active, err := e.deps.Store.AttemptChoicesActive(ctx)
-		if err != nil || !active {
-			return nil, err
-		}
 		source, err = e.attemptFailureSource(ctx, task)
 		if err != nil {
 			return nil, err

@@ -531,12 +531,18 @@ func checkLaneRecordFailure(t *testing.T) {
 			}
 			if ending == "stop" {
 				err = &agent.RunError{Failure: string(graph.Interrupted), Cause: context.Canceled}
+				out := f.e.fail(f.waitCtx, a, err)
+				if out.err != nil {
+					t.Fatal(out.err)
+				}
+				assertLaneRecordFailure(t, f, a, parent, ending, out)
+				return
 			}
-			out := f.e.fail(f.waitCtx, a, err)
-			if out.err != nil {
-				t.Fatal(out.err)
-			}
-			assertLaneRecordFailure(t, f, a, parent, ending, out)
+			designOK(t, f.e.abortConflict(f.waitCtx, a))
+			patch, perr := f.e.salvage(f.waitCtx, a)
+			designOK(t, perr)
+			designOK(t, f.e.closeStage(f.waitCtx, a, err, patch))
+			assertLaneRecordFailure(t, f, a, parent, ending, outcome{})
 		})
 	}
 }
@@ -547,7 +553,7 @@ func assertLaneRecordFailure(t *testing.T, f *fixture, a *attemptState, parent i
 		t.Fatal(runs)
 	}
 	if ending != "stop" {
-		if runs[0].Failure != graph.InternalError || out.event.Failure != graph.InternalError {
+		if runs[0].Failure != graph.InternalError {
 			t.Fatal(runs, out)
 		}
 		requireText(t, runs[0].Result, "lane finish denied", "salvage_patch")

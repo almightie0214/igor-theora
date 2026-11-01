@@ -81,8 +81,11 @@ func caseGateEmptyCommandsStillRejected(t *testing.T) {
 	f.moveMain(f.base)
 	f.deps.Limits.MaxFixRounds = 1
 	f.e = New(f.deps)
-	prepareAttemptChoices(t, f)
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("t1"), nil)
+	cause := f.e.runAttemptStages(f.ctx, a, true)
+	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
 	gates := runsAt(f.runs("t1"), "gate")
 	if len(gates) != 1 || gates[0].Failure != graph.GateFailed || !strings.Contains(gates[0].Result, "gate.commands must contain at least one command") {
 		t.Fatalf("empty definition did not fail gate: %+v", gates)

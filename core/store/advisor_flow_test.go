@@ -94,10 +94,6 @@ func checkAdvisorFlowSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := s.RecordDecision(ctx, Decision{RunID: run, Goal: ref.GoalID, Task: ref.ID, Attempt: 1, Round: 1, CallID: "decide", Situation: "choose", Choice: "small", Reason: "simple"}, at)
-	if err != nil {
-		t.Fatal(err)
-	}
 	question, err := s.RecordAdvisorQuestion(ctx, run, "ask", "which?", "context", at)
 	if err != nil {
 		t.Fatal(err)
@@ -107,11 +103,7 @@ func checkAdvisorFlowSources(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got, err := s.AdvisorSources(ctx, run); err != nil || len(got) != 0 {
-		t.Fatal("inactive sources", got, err)
-	}
-	humanQuestionActive(t, s)
-	d, err = s.RecordDecision(ctx, Decision{RunID: run, Goal: ref.GoalID, Task: ref.ID, Attempt: 1, Round: 1, CallID: "decide-active", Situation: "choose", Choice: "small", Reason: "simple"}, at)
+	d, err := s.RecordDecision(ctx, Decision{RunID: run, Goal: ref.GoalID, Task: ref.ID, Attempt: 1, Round: 1, CallID: "decide-active", Situation: "choose", Choice: "small", Reason: "simple"}, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +138,6 @@ func checkAdvisorSourceOwners(t *testing.T) {
 	ctx := context.Background()
 	ref := addTasks(t, s)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	humanQuestionActive(t, s)
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	prior := humanQuestionRun(t, s, ref, "implement", 1, at)
 	first := advisorSourceDecision(t, s, prior, at)
@@ -221,7 +212,6 @@ func checkAdvisorSourceExecution(t *testing.T, boundary string) {
 	ctx := context.Background()
 	ref := addTasks(t, s)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	humanQuestionActive(t, s)
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	old := humanQuestionRun(t, s, ref, "implement", 1, at)
 	advisorSourceDecision(t, s, old, at)
@@ -250,7 +240,6 @@ func checkAdvisorFinalizedInputs(t *testing.T) {
 	ctx := context.Background()
 	ref := addTasks(t, s)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	humanQuestionActive(t, s)
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	run := humanQuestionRun(t, s, ref, "implement", 1, at)
 	for _, status := range []string{"missing", "interrupted", "succeeded", "failed"} {
@@ -312,7 +301,6 @@ func checkAdvisorNestedInput(t *testing.T) {
 	defer s.Close()
 	ref := addTasks(t, s)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	humanQuestionActive(t, s)
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	root := humanQuestionRun(t, s, ref, "implement", 1, at)
 	lane := advisorSourceLane(t, s, root, at)

@@ -79,7 +79,6 @@ func TestAttemptAdvice(t *testing.T) {
 
 func attemptAdviceFixture(t *testing.T, stage string, failure graph.Failure, result string) (*fixture, *attemptState, int64) {
 	f, a, _, _ := advisorFixture(t)
-	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	if stage != "implement" {
 		if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
 			t.Fatal(err)

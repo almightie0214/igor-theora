@@ -16,13 +16,6 @@ func (e *Engine) failureChoice(ctx context.Context, a *attemptState, source int6
 	if !graph.ConsumesAttempt(out.event.Failure, false) {
 		return out
 	}
-	active, err := e.deps.Store.AttemptChoicesActive(ctx)
-	if err != nil {
-		return outcome{choice: true, err: err}
-	}
-	if !active {
-		return out
-	}
 	_, eligible, err := e.attemptAdviceSource(ctx, a.task, source)
 	if err != nil {
 		return outcome{choice: true, err: err}

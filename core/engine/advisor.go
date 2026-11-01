@@ -34,44 +34,38 @@ func (e *Engine) runAdvised(ctx context.Context, a *attemptState, spec agent.Spe
 		return agent.Run(ctx, spec)
 	}
 	q := e.bindAdvisors(&spec, a)
-	active, err := e.deps.Store.TaskInputsActive(ctx)
+	q.bindProducers(&spec)
+	e.bindAnswerWait(&spec, a, q)
+	spec.SubmitAnswer = func(ctx context.Context) (bool, string, error) {
+		human, err := e.deps.Store.HasHumanQuestion(ctx, a.runID)
+		if err != nil || !human {
+			return false, "", err
+		}
+		expired, err := e.waitHumanAnswer(ctx, a)
+		return expired, "답 또는 지시가 도착했다. 다음 요청의 Task 입력을 읽고 계속하라.", err
+	}
+	wait, err := e.deps.Store.TaskAnswerWait(ctx, ref(a.task))
 	if err != nil {
 		return agent.Result{}, err
 	}
-	if active {
-		q.bindProducers(&spec)
-		e.bindAnswerWait(&spec, a, q)
-		spec.SubmitAnswer = func(ctx context.Context) (bool, string, error) {
-			human, err := e.deps.Store.HasHumanQuestion(ctx, a.runID)
-			if err != nil || !human {
-				return false, "", err
-			}
-			expired, err := e.waitHumanAnswer(ctx, a)
-			return expired, "답 또는 지시가 도착했다. 다음 요청의 Task 입력을 읽고 계속하라.", err
-		}
-		wait, err := e.deps.Store.TaskAnswerWait(ctx, ref(a.task))
+	human, err := e.deps.Store.HasHumanQuestion(ctx, a.runID)
+	if err != nil {
+		return agent.Result{}, err
+	}
+	if wait.ID != 0 && human {
+		expired, err := e.continueAnswerWait(ctx, a)
 		if err != nil {
+			spec.Close()
 			return agent.Result{}, err
 		}
-		human, err := e.deps.Store.HasHumanQuestion(ctx, a.runID)
-		if err != nil {
-			return agent.Result{}, err
+		if expired {
+			spec.Close()
+			return agent.Result{}, errAnswerWait
 		}
-		if wait.ID != 0 && human {
-			expired, err := e.continueAnswerWait(ctx, a)
-			if err != nil {
-				spec.Close()
-				return agent.Result{}, err
-			}
-			if expired {
-				spec.Close()
-				return agent.Result{}, errAnswerWait
-			}
-			spec.PriorCache, err = e.priorCache(ctx, a)
-			if err != nil {
-				spec.Close()
-				return agent.Result{}, err
-			}
+		spec.PriorCache, err = e.priorCache(ctx, a)
+		if err != nil {
+			spec.Close()
+			return agent.Result{}, err
 		}
 	}
 	result, err := agent.Run(ctx, spec)

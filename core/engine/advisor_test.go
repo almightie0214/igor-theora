@@ -74,9 +74,6 @@ func checkAdvisorOutcomes(t *testing.T) {
 			if verdict == "answer" || verdict == "human" {
 				kind = "question"
 			}
-			if verdict == "human" {
-				scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
-			}
 			request := advisorSource(t, f, a, kind, "원래 요청을 유지한다")
 			a.compare = &compareMeta{Reviewer: Role{Provider: "claude", Model: "fixed-reviewer", ContextTokens: 120000, Fallback: []codex.Target{{Provider: "codex", Model: "review-fallback", ContextTokens: 100000}}}}
 			q.owner = *a
@@ -114,7 +111,6 @@ func checkAdvisorOutcome(t *testing.T, f *fixture, a *attemptState, child store.
 	if verdict == "ok" || verdict == "human" {
 		wantInput = 0
 	}
-	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	inputs, err := f.db.PendingTaskInputs(f.ctx, a.runID)
 	if err != nil || len(inputs) != wantInput {
 		t.Fatalf("inputs %+v error %v", inputs, err)
@@ -254,7 +250,6 @@ func checkAdvisorCancel(t *testing.T) {
 
 func checkAdvisorStored(t *testing.T) {
 	f, a, spec, _ := advisorFixture(t)
-	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	seedHumanHistory(t, f)
 	request := advisorSource(t, f, a, "decision", "redirect once")
 	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {

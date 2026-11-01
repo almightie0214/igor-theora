@@ -11,7 +11,6 @@ async function checkDetail() {
  rows[0].status='running';rows[0].stage='goal_review';
  await run('refreshTask(state.serial)');
  assert.equal($('task-message'),input);assert.equal(input.value,'draft untouched');assert.equal(input.selectionStart,2);assert.equal(input.selectionEnd,7);
- assert.equal(document.querySelector('#task-compose [data-action="tell"]').hidden,true);
  rows[0].runs=[{id:99,stage:'goal_review',status:'running',round:1}];await run('refreshTask(state.serial)');
  const taskTab=document.querySelector('[data-detail-tab="task"]');taskTab.click();await flush();
  assert.equal(storage.get('detailTab'),'task');assert.equal(taskTab.getAttribute('aria-selected'),'true');assert.equal($('raw').hidden,true);
@@ -58,6 +57,6 @@ async function checkDetail() {
  const node=document.querySelector('.graph-node');assert.equal(node.getAttribute('role'),'button');assert.equal(node.getAttribute('aria-pressed'),'false');
  node.click();await flush();assert.equal(node.getAttribute('aria-pressed'),'true');
  for(const key of Object.keys(rows[0]))delete rows[0][key];Object.assign(rows[0],prior);for(const key of Object.keys(goals[0]))delete goals[0][key];Object.assign(goals[0],g);storage.set('detailTab','log');
- console.log('PASS detail: tab storage/ARIA, Goal single read/checklist/spec, brief escaping/fallback/order/links, copy/raw toggle, stable draft, review tell hidden; Goal folding and graph selection');
+ console.log('PASS detail: tab storage/ARIA, Goal single read/checklist/spec, brief escaping/fallback/order/links, copy/raw toggle, stable draft; Goal folding and graph selection');
 }
 await checkDetail();

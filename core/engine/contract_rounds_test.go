@@ -121,13 +121,16 @@ func caseNoSubmitFailsAttempt(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 
 	f.e = New(f.deps)
-	prepareAttemptChoices(t, f)
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return response(codex.Item{Kind: "message", Role: "assistant", Text: "The task is complete."}), nil
 	})
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
-	if f.task("t1").BlockedReason != "no_progress" || f.task("t1").Attempt != 1 {
-		t.Fatalf("wrong failure: %+v", f.task("t1"))
+	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("t1"), nil)
+	cause := f.e.runAttemptStages(f.ctx, a, true)
+	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
+	if failure(cause) != graph.NoProgress || f.task("t1").Attempt != 1 {
+		t.Fatalf("wrong failure: %v, %+v", cause, f.task("t1"))
 	}
 	if f.provider.count("t1/implementer") != 2 || len(runsAt(f.runs("t1"), "capture")) != 0 {
 		t.Fatal("missing submission did not stop at the agent's empty-response limit")

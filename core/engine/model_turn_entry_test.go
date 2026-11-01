@@ -34,7 +34,7 @@ func assertTurnPolicy(t *testing.T, req codex.Request, data json.RawMessage) {
 func caseTurnReentry(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Roles.Implementer = turnTestRole([]string{"a", "b"})
-	a, source, _ := turnFailure(t, f, "response", "a", "")
+	a, source := turnFailure(t, f, "response", "a", "")
 	state, err := f.db.TaskExecution(f.ctx, ref(a.task))
 	designOK(t, err)
 	plan, err := f.e.nextModelTurn(f.ctx, a, source, 1, state.Generation)

@@ -35,12 +35,6 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 	if _, err := e.mainRemote(ctx); err != nil {
 		return err
 	}
-	if err := e.deps.Store.ActivateTaskInputs(ctx); err != nil {
-		return err
-	}
-	if err := e.deps.Store.ActivateAttemptChoices(ctx); err != nil {
-		return err
-	}
 	e.resetRunTemp(ctx)
 	if err := e.resetAssetState(ctx); err != nil {
 		return err

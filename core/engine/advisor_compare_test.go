@@ -37,7 +37,6 @@ func advisorCompareFixture(t *testing.T) (*fixture, compareMeta) {
 		t.Fatal(err)
 	}
 	scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id='g1' AND id='t1'", string(data))
-	scopeSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	root := filepath.Join(".theora", "compare", "contracts", meta.Contracts, "roles", "advisor")
 	f.write(filepath.Join(root, "agent.md"), strings.Repeat("Fixed arm advisor contract marker. ", 150))
 	f.write(filepath.Join(root, "tools.md"), "Judge only the recorded source; use submit_advice.")

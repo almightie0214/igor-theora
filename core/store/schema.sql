@@ -64,7 +64,6 @@ CREATE TABLE IF NOT EXISTS task_inputs (
   source_question INTEGER REFERENCES events(seq),
   source_run INTEGER REFERENCES runs(id),
   delivered_run INTEGER REFERENCES runs(id),
-  maestro_run INTEGER REFERENCES runs(id),
   FOREIGN KEY (goal_id, task_id) REFERENCES tasks(goal_id, id));
 CREATE INDEX IF NOT EXISTS task_inputs_task ON task_inputs(goal_id, task_id, id);
 CREATE TABLE IF NOT EXISTS model_usage (
@@ -108,9 +107,7 @@ CREATE INDEX IF NOT EXISTS jev_spend_month ON jev_spend(substr(at,1,7),kind);
 CREATE TABLE IF NOT EXISTS run_control (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   auto_start INTEGER NOT NULL DEFAULT 0 CHECK (auto_start IN (0,1)),
-  command_generation INTEGER NOT NULL DEFAULT 0 CHECK (command_generation >= 0),
-  attempt_choices_active INTEGER NOT NULL DEFAULT 0 CHECK (attempt_choices_active IN (0,1)),
-  task_inputs_active INTEGER NOT NULL DEFAULT 0 CHECK (task_inputs_active IN (0,1)));
+  command_generation INTEGER NOT NULL DEFAULT 0 CHECK (command_generation >= 0));
 INSERT OR IGNORE INTO run_control(id) VALUES(1);
 CREATE TABLE IF NOT EXISTS design_chats (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -242,9 +239,7 @@ CREATE TRIGGER IF NOT EXISTS task_inputs_add AFTER INSERT ON events
  INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_event,source_run,source_question)
  SELECT goal_id,task_id,CASE WHEN question IS NULL THEN 'tell' ELSE 'human_answer' END,
  COALESCE(json_extract(NEW.payload,'$.operator_message.text'),''),NEW.at,NEW.seq,NEW.run_id,question
- FROM (SELECT r.goal_id,r.task_id,CASE WHEN EXISTS(
- SELECT 1 FROM run_control WHERE id=1 AND task_inputs_active=1) THEN
- (WITH RECURSIVE target_task AS MATERIALIZED (SELECT r.goal_id,r.task_id), run_owners(id,goal_id,task_id,owner_id) AS (SELECT r.id,r.goal_id,r.task_id,r.id FROM target_task t
+ FROM (SELECT r.goal_id,r.task_id,(WITH RECURSIVE target_task AS MATERIALIZED (SELECT r.goal_id,r.task_id), run_owners(id,goal_id,task_id,owner_id) AS (SELECT r.id,r.goal_id,r.task_id,r.id FROM target_task t
  CROSS JOIN runs r ON r.goal_id=t.goal_id AND r.task_id=t.task_id
  LEFT JOIN runs p ON p.id=r.parent_run WHERE p.id IS NULL
  UNION ALL
@@ -277,7 +272,7 @@ CREATE TRIGGER IF NOT EXISTS task_inputs_add AFTER INSERT ON events
  AND CASE WHEN json_valid(q.payload) THEN json_type(q.payload,'$.human_question') END='object'
  AND NOT EXISTS(SELECT 1 FROM task_inputs i WHERE i.goal_id=child.goal_id AND i.task_id=child.task_id
  AND i.kind='human_answer' AND i.source_question=q.seq)
- ) SELECT MIN(q.seq) FROM human_questions q) END AS question
+ ) SELECT MIN(q.seq) FROM human_questions q) AS question
  FROM (WITH RECURSIVE ancestors AS (
  SELECT id,goal_id,task_id,parent_run FROM runs WHERE id=NEW.run_id
  UNION ALL
@@ -289,7 +284,6 @@ CREATE TRIGGER IF NOT EXISTS task_inputs_add AFTER INSERT ON events
 	 NEW.payload->>'$.task_chat_answer.question' FROM design_chats c
 	 WHERE c.id=NEW.payload->>'$.task_chat_answer.chat' AND c.task_goal_id<>'' AND c.task_id<>''
 	 AND CASE WHEN json_valid(NEW.payload) THEN json_type(NEW.payload,'$.task_chat_answer') END='object'
-	 AND EXISTS(SELECT 1 FROM run_control WHERE id=1 AND task_inputs_active=1)
 	 AND (WITH RECURSIVE target_task AS MATERIALIZED (SELECT c.task_goal_id AS goal_id,c.task_id AS task_id), run_owners(id,goal_id,task_id,owner_id) AS (SELECT r.id,r.goal_id,r.task_id,r.id FROM target_task t
  CROSS JOIN runs r ON r.goal_id=t.goal_id AND r.task_id=t.task_id
  LEFT JOIN runs p ON p.id=r.parent_run WHERE p.id IS NULL

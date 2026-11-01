@@ -22,7 +22,6 @@ func consoleQuestionLifetime(t *testing.T) {
 			dir, s := projectStore(t)
 			ref := seedTask(t, s)
 			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-			compareSQL(t, compareDB(t, dir), `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
 			first := consoleHumanQuestion(t, s, ref)
 			chat := consoleQuestionLink(t, s, ref, first)
 			key := consoleInboxOf(t, s, dir)[0]["key"].(string)
@@ -57,7 +56,6 @@ func consoleQuestionUnlinked(t *testing.T) {
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	compareSQL(t, compareDB(t, dir), `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
 	question := consoleHumanQuestion(t, s, ref)
 	rows := consoleInboxOf(t, s, dir)
 	if len(rows) != 1 || rows[0]["chat"] != nil || rows[0]["text"] != "choose path" || rows[0]["instruction"] != "select this" || rows[0]["reason"] != "human only" || rows[0]["run"] == nil {
@@ -76,7 +74,6 @@ func consoleQuestionAnswerStatus(t *testing.T) {
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	compareSQL(t, compareDB(t, dir), `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
 	first := consoleHumanQuestion(t, s, ref)
 	chat := consoleQuestionLink(t, s, ref, first)
 	second := consoleHumanQuestion(t, s, ref)
@@ -113,7 +110,6 @@ func consoleQuestionDelete(t *testing.T) {
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	compareSQL(t, compareDB(t, dir), `UPDATE run_control SET task_inputs_active=1 WHERE id=1`)
 	chat := consoleQuestionLink(t, s, ref, consoleHumanQuestion(t, s, ref))
 	for _, done := range []bool{false, true} {
 		if done {

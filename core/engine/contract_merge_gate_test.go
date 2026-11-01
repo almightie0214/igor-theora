@@ -88,14 +88,17 @@ func caseMergedGateRerunRecordsTree(t *testing.T) {
 }
 
 func assertNoMergedRerun(t *testing.T, f *fixture, g *mergedCheck) {
-	prepareAttemptChoices(t, f)
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("t1"), nil)
+	cause := f.e.runAttemptStages(f.ctx, a, true)
+	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
 	merges := runsAt(f.runs("t1"), "merge")
 	gates := runsAt(f.runs("t1"), "gate")
 	if len(merges) != 1 || len(gates) != 2 || len(g.trees) != 1 || len(mergedNotes(t, f, merges[0])) != 0 {
 		t.Fatalf("unexpected retry: %+v", f.runs("t1"))
 	}
-	if f.task("t1").BlockedReason != string(graph.MergedGateFailed) || merges[0].Failure != graph.MergedGateFailed || gates[1].Failure != graph.MergedGateFailed {
+	if merges[0].Failure != graph.MergedGateFailed || gates[1].Failure != graph.MergedGateFailed {
 		t.Fatalf("wrong failure: %+v", f.task("t1"))
 	}
 	if f.branchHead("main") == g.commits[0] {

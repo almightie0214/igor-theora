@@ -3,7 +3,7 @@ import {run,flush,move,$,document,rows,push,writes,snapshot,sourceInboxes,locati
 
 run('t=consoleText');
 const question={seq:42,summary:'Choose <path>\nsecond\nthird',instruction:'Select a path',reason:'Human permission required'};
-for(const row of rows)Object.assign(row,{status:'running',stage:'implement',attempt:1,task_inputs_active:true,human_questions:[question,{...question,seq:43,summary:'Next question'}]});
+for(const row of rows)Object.assign(row,{status:'running',stage:'implement',attempt:1,human_questions:[question,{...question,seq:43,summary:'Next question'}]});
 const notice={chat:1,title:'답 필요: T-1',kind:'human_question',key:'human-question:42',question_seq:42,goal:'g',task:'t',text:question.summary,instruction:question.instruction,reason:question.reason};
 snapshot.inbox=[notice];sourceInboxes.set('B',[{...notice}]);
 await move('/design/1?source=A');await push();if($('inbox').hidden)$('bell').click();

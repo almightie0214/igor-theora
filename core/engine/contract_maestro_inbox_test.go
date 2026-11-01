@@ -8,7 +8,8 @@ import (
 func inboxBlockFailure(f *fixture, id string) {
 	f.transition(id, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition(id, graph.Event{Kind: graph.AttemptStarted})
-	f.transition(id, graph.Event{Kind: graph.AttemptFailed, Failure: graph.InternalError})
+	// Historical handover state predates source-bound failure choices.
+	scopeSQL(f.t, f, `UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id='g1' AND id=?`, graph.InternalError, id)
 }
 
 func inboxFailRun(f *fixture, id, stage string, failure graph.Failure) int64 {

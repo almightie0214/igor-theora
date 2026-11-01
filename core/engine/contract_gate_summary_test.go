@@ -94,6 +94,12 @@ func checkTaskChecksRestart(t *testing.T, mode string) {
 	if len(rows) != 2 || rows[0].CandidateCommit != rows[1].CandidateCommit {
 		t.Fatal("updated checks did not run on the same candidate", rows)
 	}
+	if mode == "review_fail" {
+		ordinary, _, countErr := f.e.attemptRoundCounts(f.ctx, a)
+		designOK(t, countErr)
+		a.roundEnd = &attemptEnd{MaxFixRounds: f.e.settings().Limits.MaxFixRounds, OrdinaryRounds: ordinary}
+		a.roundEnd.Consuming = ordinary >= a.roundEnd.MaxFixRounds
+	}
 	if err := f.e.closeStage(f.ctx, a, err, ""); err != nil {
 		t.Fatal(err)
 	}

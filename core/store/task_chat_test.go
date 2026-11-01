@@ -170,7 +170,6 @@ func checkTaskQuestionFailure(t *testing.T) {
 		}
 		queueCounts(t, s, 0, 0, 0)
 	}
-	humanQuestionActive(t, s)
 	designError(t, s.Tell(ctx, ref, "answer", "human"), nil)
 	if _, _, err := s.PutTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at); err == nil {
 		t.Fatal("answered question acquired a display")
@@ -219,11 +218,10 @@ func checkTaskQuestionRequests(t *testing.T) {
 }
 
 func checkTaskQuestionReset(t *testing.T) {
-	for _, state := range []string{"unanswered", "answered", "retired", "inactive", "different task", "different kind"} {
+	for _, state := range []string{"unanswered", "answered", "retired", "different task", "different kind"} {
 		t.Run(state, func(t *testing.T) {
 			s := newStore(t)
 			ref, _, question := humanQuestionTask(t, s)
-			humanQuestionActive(t, s)
 			ctx, at := context.Background(), designAt()
 			chat, turn, err := s.PutTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
 			designError(t, err, nil)
@@ -266,7 +264,6 @@ func checkTaskQuestionResetFailure(t *testing.T) {
 	designError(t, err, nil)
 	defer a.Close()
 	ref, run, question := humanQuestionTask(t, a)
-	humanQuestionActive(t, a)
 	ctx, at := context.Background(), designAt()
 	chat, turn, err := a.PutTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
 	designError(t, err, nil)
@@ -308,8 +305,6 @@ func setTaskQuestionResetState(t *testing.T, s *Store, ref graph.TaskRef, chat, 
 		err = s.Tell(context.Background(), ref, "human answer", "human")
 	case "retired":
 		_, err = s.db.Exec(`UPDATE tasks SET attempt=2 WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID)
-	case "inactive":
-		_, err = s.db.Exec(`UPDATE run_control SET task_inputs_active=0`)
 	case "different task":
 		_, err = s.db.Exec(`UPDATE design_chats SET task_id='b' WHERE id=?`, chat)
 	case "different kind":

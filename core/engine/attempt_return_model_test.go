@@ -14,7 +14,6 @@ import (
 
 func checkAttemptReturnCold(t *testing.T) {
 	f, a, source := attemptAdviceFixture(t, "capture", graph.EmptyCandidate, `{}`)
-	scopeSQL(t, f, "UPDATE run_control SET attempt_choices_active=1 WHERE id=1")
 	_, err := f.db.RecordAttemptAdvice(f.ctx, ref(a.task), source, f.clock.Now())
 	designOK(t, err)
 	_, err = f.db.ResetExecution(f.ctx)
@@ -23,9 +22,7 @@ func checkAttemptReturnCold(t *testing.T) {
 	f.tick()
 	selected, err := f.db.TaskExecution(f.ctx, ref(a.task))
 	designOK(t, err)
-	active, err := f.db.AttemptChoicesActive(f.ctx)
-	designOK(t, err)
-	if selected.Selected || !active || f.provider.requestCount() != 0 || f.task("t1").Attempt != 1 {
+	if selected.Selected || f.provider.requestCount() != 0 || f.task("t1").Attempt != 1 {
 		t.Fatal("cold startup selected or rewound policy", selected)
 	}
 }
@@ -49,11 +46,7 @@ func checkAttemptReturnLater(t *testing.T) {
 		if out.err != nil || !out.choice || f.task("t1").Attempt != attempt+1 {
 			t.Fatal(out, f.task("t1"))
 		}
-		if attempt == 1 {
-			activationReader(t, f)
-		} else {
-			returnReader(t, f)
-		}
+		returnReader(t, f)
 	}
 	cycles, err := f.db.ModelCycles(f.ctx)
 	designOK(t, err)
@@ -76,7 +69,14 @@ func checkAttemptReturnConversation(t *testing.T) {
 	f.write(".theora/roles/advisor/agent.md", strings.Repeat("Read only the failed source. ", 150))
 	f.write(".theora/roles/advisor/tools.md", "End with submit_advice.")
 	f.e.deps.Roles.Implementer = turnTestRole([]string{"a", "b"})
-	a, _, _ := turnFailure(t, f, "response", "a", "")
+	a := laneAttempt(t, f)
+	f.provider.set("t1/a", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		resp := writeSubmit("t1.txt", "first\n")
+		resp.Provider, resp.Model = req.Provider, req.Model
+		return resp, nil
+	})
+	designOK(t, f.e.implement(f.ctx, a))
+	designOK(t, f.e.closeStage(f.ctx, a, nil, ""))
 	// The preceding real implementation has a restorable conversation and a dirty tree.
 	implement := runsAt(f.runs("t1"), "implement")[0]
 	appendRestartEvent(t, f, implement.ID, agent.ModelResponse, codex.Response{Provider: "codex", Model: "a", Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "old dialogue only"}}}, f.clock.Now())
@@ -86,7 +86,6 @@ func checkAttemptReturnConversation(t *testing.T) {
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		return response(attemptAdviceReply(flowRequestID(req), "continue")), nil
 	})
-	// Existing requests are consumed even with production off.
 	_, err := f.db.RecordAttemptAdvice(f.ctx, ref(a.task), source, f.clock.Now())
 	designOK(t, err)
 	prior, err := f.e.attemptReturnEntry(f.ctx, a.task)
@@ -97,7 +96,6 @@ func checkAttemptReturnConversation(t *testing.T) {
 	out := f.e.runAttempt(f.ctx, prior, false)
 	designOK(t, out.err)
 	f.e.deps.Gate = scriptGate{}
-	f.setGate(gateArgs("pass"))
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		return passPacketReview(req), nil
 	})

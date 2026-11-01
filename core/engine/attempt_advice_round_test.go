@@ -112,20 +112,21 @@ func checkAttemptAdviceRounds(t *testing.T) {
 	for _, stage := range []string{"gate", "review"} {
 		for _, state := range []string{"gap", "pending", "confirmed"} {
 			t.Run(stage+"/"+state, func(t *testing.T) {
-				f, a, source := attemptRoundSource(t, stage, 1)
-				if !strings.Contains(source.Result, `"consuming":true`) {
-					t.Fatal("terminal decision missing", source)
+				kind := graph.GateFailed
+				if stage == "review" {
+					kind = graph.ReviewRejected
 				}
+				f, a, source := attemptAdviceFixture(t, stage, kind, `{"attempt_end":{"max_fix_rounds":1,"ordinary_rounds":1,"consuming":true}}`)
 				f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 					var id int64
 					fmt.Sscan(packetValue(req.Items[0].Text, "Request ID: "), &id)
 					return response(attemptAdviceReply(id, "continue")), nil
 				})
 				target := filepath.Join(f.dir, ".theora", "decisions", "g1", "t1.md")
-				original := prepareAttemptRoundChoice(t, f, a, source.ID, state, target)
+				original := prepareAttemptRoundChoice(t, f, a, source, state, target)
 				before := f.provider.count("t1/reviewer")
 				f.e.deps.Limits.MaxFixRounds = 3
-				child, err := f.e.attemptAdvice(f.ctx, a, source.ID)
+				child, err := f.e.attemptAdvice(f.ctx, a, source)
 				if err != nil || child.ID == 0 || (original != 0 && child.ID != original) {
 					t.Fatal("settings reclassified terminal source", child, err)
 				}

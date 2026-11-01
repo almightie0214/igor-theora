@@ -253,8 +253,8 @@ func taskAdvisorExecution(ctx context.Context, tx *sql.Tx, run Run) error {
 		return err
 	}
 	var active bool
-	if err := tx.QueryRowContext(ctx, `SELECT t.status='running' AND t.execution_selected=1 AND c.task_inputs_active=1 FROM tasks t CROSS JOIN run_control c
- WHERE t.goal_id=? AND t.id=? AND c.id=1`, parent.GoalID, parent.TaskID).Scan(&active); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT t.status='running' AND t.execution_selected=1 FROM tasks t
+ WHERE t.goal_id=? AND t.id=?`, parent.GoalID, parent.TaskID).Scan(&active); err != nil {
 		return err
 	}
 	if !active {

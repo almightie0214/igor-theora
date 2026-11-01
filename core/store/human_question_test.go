@@ -35,24 +35,17 @@ func humanQuestionTask(t *testing.T, s *Store) (graph.TaskRef, int64, int64) {
 	return ref, run, question
 }
 
-func humanQuestionActive(t *testing.T, s *Store) {
-	if _, err := s.db.Exec(`UPDATE run_control SET task_inputs_active=1`); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func checkHumanQuestionOrder(t *testing.T) {
 	s := newStore(t)
-	ref, run, first := humanQuestionTask(t, s)
+	ref := addTasks(t, s)
 	ctx := context.Background()
-	if got, err := s.HumanQuestions(ctx, ref); err != nil || len(got) != 0 {
-		t.Fatal(got, err)
-	}
-	if err := s.Tell(ctx, ref, "inactive", "human"); err != nil {
+	if err := s.Tell(ctx, ref, "ordinary before first run", "human"); err != nil {
 		t.Fatal(err)
 	}
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	run := startInputRun(t, s, ref)
+	first := taskWaitQuestion(t, s, run, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs WHERE kind='tell' AND source_question IS NULL`, 1)
-	humanQuestionActive(t, s)
 	second := taskWaitQuestion(t, s, run, time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC))
 	checkHumanQuestionListing(t, s, ref, first, second)
 	checkHumanQuestionIdentity(t, s)
@@ -132,14 +125,7 @@ func checkHumanQuestionWriters(t *testing.T) {
 	defer s.Close()
 	ref, run, first := humanQuestionTask(t, s)
 	second := taskWaitQuestion(t, s, run, time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC))
-	humanQuestionActive(t, s)
-	const previous = `DROP INDEX runs_parent;
- DROP TRIGGER task_inputs_add;
- CREATE TRIGGER task_inputs_add AFTER INSERT ON events
- WHEN NEW.kind='note' AND CASE WHEN json_valid(NEW.payload) THEN json_type(NEW.payload,'$.operator_message') END='object' BEGIN
- INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_event,source_run)
- SELECT goal_id,task_id,'tell',NEW.payload->>'$.operator_message.text',NEW.at,NEW.seq,NEW.run_id FROM runs WHERE id=NEW.run_id; END`
-	if _, err := s.db.Exec(previous); err != nil {
+	if _, err := s.db.Exec(`DROP INDEX runs_parent`); err != nil {
 		t.Fatal(err)
 	}
 	writer := writerWaitDB(t, path)
@@ -173,7 +159,6 @@ func checkHumanQuestionWriters(t *testing.T) {
 func checkHumanQuestionState(t *testing.T, state string) {
 	s := newStore(t)
 	ref, _, seq := humanQuestionTask(t, s)
-	humanQuestionActive(t, s)
 	status, reason := "paused", state
 	if state == "blocked" {
 		status, reason = "blocked", ""
@@ -206,7 +191,6 @@ func checkHumanQuestionState(t *testing.T, state string) {
 func checkHumanQuestionFailure(t *testing.T) {
 	s, path := newExecutionStore(t)
 	ref, _, seq := humanQuestionTask(t, s)
-	humanQuestionActive(t, s)
 	reader, err := OpenReadOnly(path)
 	if err != nil {
 		t.Fatal(err)

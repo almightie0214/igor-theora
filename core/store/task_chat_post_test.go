@@ -31,7 +31,6 @@ func taskPostAdvisor(t *testing.T, s *Store) (graph.TaskRef, int64, Run, string)
 	ctx, at := context.Background(), designAt()
 	ref := addTasks(t, s)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	humanQuestionActive(t, s)
 	parent := humanQuestionRun(t, s, ref, "implement", 1, at)
 	source, err := s.RecordAdvisorQuestion(ctx, parent, "ask", "인증이 필요하다", "실패 상황", at)
 	designError(t, err, nil)
@@ -255,7 +254,6 @@ func checkTaskPostCompleteInactive(t *testing.T) {
 		t.Run(state, func(t *testing.T) {
 			s := newStore(t)
 			ref, _, question := humanQuestionTask(t, s)
-			humanQuestionActive(t, s)
 			ctx := context.Background()
 			switch state {
 			case "answered":
@@ -287,7 +285,6 @@ func checkTaskPostCompleteInactive(t *testing.T) {
 func checkTaskPostCompleteErrors(t *testing.T) {
 	s := newStore(t)
 	ref, _, question := humanQuestionTask(t, s)
-	humanQuestionActive(t, s)
 	ctx, at := context.Background(), designAt()
 	_, err := s.db.Exec(`CREATE TRIGGER reject_post BEFORE UPDATE OF answer ON design_turns WHEN NEW.kind='task_question' BEGIN SELECT RAISE(ABORT,'completion failed'); END`)
 	designError(t, err, nil)

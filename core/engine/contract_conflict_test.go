@@ -153,8 +153,12 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 			requireText(t, req.Items[len(req.Items)-1].Text, "# Round 3", "# Findings")
 			return response(toolCall("submit", map[string]any{"summary": "Checked behavior", "tests_run": []string{"fixture"}, "dispositions": []any{map[string]any{"finding": 1, "action": "rejected", "reason": "Tested behavior"}}})), nil
 		})
-		f.until(func() bool { return f.task("t1").Status == graph.Blocked })
-		if f.task("t1").BlockedReason != "review_rejected" || len(runsAt(f.runs("t1"), "implement")) != 3 {
+		f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+		a := f.e.newAttempt(f.task("t1"), nil)
+		cause := f.e.runAttemptStages(f.ctx, a, true)
+		designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
+		if len(runsAt(f.runs("t1"), "implement")) != 3 {
 			t.Fatalf("wrong cap: %+v", f.runs("t1"))
 		}
 		ordinary, conflicts := roundCounts(f.runs("t1"), 3)
@@ -162,7 +166,8 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 			t.Fatalf("counts %d %d", ordinary, conflicts)
 		}
 		f.e = New(f.e.deps)
-		restored := mustRestartConflict(t, f, f.task("t1"))
+		restored, err := f.e.restartStages(f.ctx, f.task("t1"))
+		designOK(t, err)
 		again, count, err := f.e.attemptRoundCounts(f.ctx, restored)
 		if err != nil || again != 2 || count != 1 {
 			t.Fatalf("restored counts %d %d %v", again, count, err)
@@ -178,17 +183,16 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 		t.Parallel()
 		seedConflictExhausted(t)
 	})
-	t.Run("retry_same_attempt", testRetryConflictRounds)
 	t.Run("pending_failure_abort", func(t *testing.T) {
 		t.Parallel()
 		f, _ := newConflictFixture(t)
 		a := seedConflictBoundary(t, f)
 		first := a.conflictTree.Next
 		seedConflictStop(t, f, a, "after_request")
-		result := f.e.fail(f.ctx, a, &agent.RunError{Failure: string(graph.ContextOverflow)})
-		if result.err != nil || result.event.Failure != graph.ContextOverflow {
-			t.Fatalf("failed: %+v", result)
-		}
+		designOK(t, f.e.abortConflict(f.ctx, a))
+		patch, err := f.e.salvage(f.ctx, a)
+		designOK(t, err)
+		designOK(t, f.e.closeStage(f.ctx, a, &agent.RunError{Failure: string(graph.ContextOverflow)}, patch))
 		assertConflictAbort(t, f, a, first)
 	})
 }
@@ -224,46 +228,14 @@ func seedConflictExhausted(t *testing.T) *fixture {
 			if failure(err) != graph.MergeConflict {
 				t.Fatal(err)
 			}
-			result := f.e.fail(f.ctx, a, err)
-			if result.err != nil || result.event.Failure != graph.MergeConflict {
-				t.Fatalf("fail: %+v", result)
-			}
-			f.transition("t1", result.event)
+			designOK(t, f.e.abortConflict(f.ctx, a))
+			patch, salvageErr := f.e.salvage(f.ctx, a)
+			designOK(t, salvageErr)
+			designOK(t, f.e.closeStage(f.ctx, a, err, patch))
 		}
 	}
 	assertConflictAbort(t, f, a, first)
 	return f
-}
-
-func testRetryConflictRounds(t *testing.T) {
-	t.Parallel()
-	f := seedConflictExhausted(t)
-	if err := f.db.Retry(f.ctx, ref(f.task("t1")), "human", "try conflict resolution again"); err != nil {
-		t.Fatal(err)
-	}
-	calls := 0
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		calls++
-		if calls == 1 {
-			return writeSubmit("base.txt", "candidate\n"), nil
-		}
-		requireText(t, req.Items[len(req.Items)-1].Text, "# Round 2", "# Merge conflict")
-		return writeSubmit("base.txt", "combined\n"), nil
-	})
-	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return passReview(), nil })
-	f.until(func() bool { return f.task("t1").Status == graph.Done || f.task("t1").Status == graph.Blocked })
-	task := f.task("t1")
-	if task.Status != graph.Done || task.Attempt != 1 || calls != 2 {
-		t.Fatalf("retry failed to open first conflict round: %+v, implement calls %d", task, calls)
-	}
-	runs, err := f.db.Runs(f.ctx, ref(task), &task.Attempt)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ordinary, conflicts := roundCounts(runs, 2)
-	if ordinary != 1 || conflicts != 1 {
-		t.Fatalf("retry counts %d %d; runs %+v", ordinary, conflicts, runs)
-	}
 }
 
 func assertConflictAbort(t *testing.T, f *fixture, a *attemptState, first mergedNext) {

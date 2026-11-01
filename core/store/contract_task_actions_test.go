@@ -22,7 +22,6 @@ func TestTaskActions(t *testing.T) {
 		{"StoreActionsRejectInvalidArguments", checkStoreActionsRejectInvalidArguments},
 		{"StoreActionsRollBackNoteFailure", checkStoreActionsRollBackNoteFailure},
 		{"HistoricalBlockedRestart", checkHistoricalBlockedRestart},
-		{"ContextFailurePolicy", checkContextFailurePolicy},
 		{"ContextFailureChoice", checkContextFailureChoice},
 		{"Reopen", checkTaskReopenStored},
 		{"ReopenErrors", checkTaskReopenErrors},
@@ -41,9 +40,10 @@ func checkStoreWritesRecordBy(t *testing.T) {
 			if err := s.Retry(ctx, ref, by); err != nil {
 				t.Fatal(err)
 			}
-			latest := actionRun(t, s, ref, "gate", graph.GateFailed)
-			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed})
+			latest := actionRun(t, s, ref, "gate", graph.Failure("needs_input"))
+			if _, err := s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='needs_input: Choose?' WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID); err != nil {
+				t.Fatal(err)
+			}
 			if err := s.Retry(ctx, ref, by); err != nil {
 				t.Fatal(err)
 			}
@@ -176,39 +176,11 @@ func checkHistoricalBlockedRestart(t *testing.T) {
 	}
 }
 
-func checkContextFailurePolicy(t *testing.T) {
-	s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "policy.sqlite3"), false)
-	ctx := context.Background()
-	newAttemptSource(t, s, ref, Run{Stage: "implement"}, "failed", graph.ContextOverflow, "{}")
-	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.ContextOverflow})
-	task, err := s.Task(ctx, ref)
-	if err != nil || task.Status != graph.Blocked || task.Attempt != 1 || task.BlockedReason != "context_overflow" {
-		t.Fatal(task, err)
-	}
-	if err := s.Retry(ctx, ref, "human"); err != nil {
-		t.Fatal(err)
-	}
-	task, err = s.Task(ctx, ref)
-	if err != nil || task.Status != graph.ReadyStatus || task.Attempt != 0 {
-		t.Fatal(task, err)
-	}
-	inputCount(t, s.db, `SELECT attempt_choices_active FROM run_control WHERE id=1`, 0)
-}
-
 func checkContextFailureChoice(t *testing.T) {
-	for _, active := range []bool{false, true} {
-		t.Run(fmt.Sprint(active), func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "choice.sqlite3")
-			s, ref := newSplitStore(t, path, false)
-			if active {
-				if _, err := s.db.Exec(`UPDATE run_control SET attempt_choices_active=1`); err != nil {
-					t.Fatal(err)
-				}
-			}
-			source := newAttemptSource(t, s, ref, Run{Stage: "implement"}, "failed", graph.ContextOverflow, "{}")
-			checkContextChoiceStored(t, s, ref, source, path)
-		})
-	}
+	path := filepath.Join(t.TempDir(), "choice.sqlite3")
+	s, ref := newSplitStore(t, path, false)
+	source := newAttemptSource(t, s, ref, Run{Stage: "implement"}, "failed", graph.ContextOverflow, "{}")
+	checkContextChoiceStored(t, s, ref, source, path)
 }
 
 func checkContextChoiceStored(t *testing.T, s *Store, ref graph.TaskRef, source int64, path string) {
@@ -279,7 +251,7 @@ func checkTaskReopenStored(t *testing.T) {
 			}
 			moveTask(t, s, ref, graph.Event{Kind: graph.Close, Reason: "withdrawn"})
 			for _, query := range []string{
-				"UPDATE run_control SET auto_start=1,command_generation=8,attempt_choices_active=1",
+				"UPDATE run_control SET auto_start=1,command_generation=8",
 				"UPDATE tasks SET execution_selected=1,command_generation=7 WHERE goal_id='g'",
 				"UPDATE goals SET first_request_order=4,priority=2 WHERE id='g'",
 			} {
@@ -334,7 +306,6 @@ func checkReopenedTask(t *testing.T, s *Store, ref graph.TaskRef) {
 	if err != nil || !control.AutoStart || control.Generation != 9 {
 		t.Fatal(control, err)
 	}
-	inputCount(t, s.db, "SELECT attempt_choices_active FROM run_control", 1)
 	before := executionCommandSnapshot(t, s)
 	if err := s.Reopen(ctx, ref, "human"); err == nil || before != executionCommandSnapshot(t, s) {
 		t.Fatal("duplicate reopen was not atomic", err)

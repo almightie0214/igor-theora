@@ -56,10 +56,6 @@ func (s *Store) HumanQuestions(ctx context.Context, ref graph.TaskRef) ([]HumanQ
 	if ref.GoalID == "" || ref.ID == "" {
 		return nil, fmt.Errorf("human questions require a single task")
 	}
-	active, err := s.TaskInputsActive(ctx)
-	if err != nil || !active {
-		return nil, err
-	}
 	rows, err := s.db.QueryContext(ctx, humanQuestionsListSQL, ref.GoalID, ref.ID)
 	if err != nil {
 		return nil, fmt.Errorf("query human questions: %w", err)

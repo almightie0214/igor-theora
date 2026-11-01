@@ -100,7 +100,6 @@ func checkTaskContextAnswerStatus(t *testing.T, mode string) {
 func newTaskContext(t *testing.T) (*fixture, int64, int64) {
 	f, chat := newAssistantFixture(t, graph.Task{ID: "t1", Touches: []string{"one"}})
 	executionSQL(t, f, `UPDATE tasks SET status='paused',pause_reason='user_stop',attempt=1,execution_selected=0 WHERE goal_id='g1' AND id='t1'`)
-	executionSQL(t, f, `UPDATE run_control SET task_inputs_active=1`)
 	executionSQL(t, f, `UPDATE design_chats SET task_goal_id='g1',task_id='t1' WHERE id=?`, chat)
 	path, branch := f.e.taskTree(f.task("t1"), 1)
 	designOK(t, f.git.AddWorktree(f.ctx, path, branch, f.base))

@@ -107,7 +107,7 @@ func checkDecisionViewSearch(t *testing.T, s *Store, q DecisionQuery, seq string
 		text, verdict string
 		total         int
 	}{
-		{"D" + seq, "unrecorded", 1}, {"LITERAL %_ ' OR 1=1 --", "unrecorded", 51}, {"%missing", "", 0}, {"FIRST", "waiting", 0}, {"FIRST", "unrecorded", 51},
+		{"D" + seq, "waiting", 1}, {"LITERAL %_ ' OR 1=1 --", "waiting", 51}, {"%missing", "", 0}, {"FIRST", "waiting", 51},
 	} {
 		q.Page, q.Q, q.Verdict = 1, row.text, row.verdict
 		page, err := s.DecisionList(context.Background(), q)
@@ -123,10 +123,8 @@ func checkDecisionViewAdvice(t *testing.T) {
 	ref := seedUpdateGoal(t, s)
 	ctx, at := context.Background(), designAt()
 	parent := decisionViewRun(t, s, ref, 1, 0)
-	inactive := decisionViewRecord(t, s, parent, "inactive")
-	designError(t, s.ActivateTaskInputs(ctx), nil)
 	waiting := decisionViewRecord(t, s, parent, "waiting")
-	if decisionViewDetail(t, s, inactive).Verdict != "unrecorded" || decisionViewDetail(t, s, waiting).Verdict != "waiting" {
+	if decisionViewDetail(t, s, waiting).Verdict != "waiting" {
 		t.Fatal("missing advice became successful")
 	}
 	reader, err := OpenReadOnly(path)
@@ -218,7 +216,7 @@ func checkDecisionViewLinks(t *testing.T) {
 func decisionViewSourceState(t *testing.T, s *Store, chat int64) []any {
 	c, turns := readDesignChat(t, s, chat)
 	var inputs string
-	designError(t, s.db.QueryRow(`SELECT json_group_array(json_array(id,goal_id,task_id,kind,body,created_at,source_event,source_decision,source_question,source_run,delivered_run,maestro_run)) FROM (SELECT * FROM task_inputs ORDER BY id)`).Scan(&inputs), nil)
+	designError(t, s.db.QueryRow(`SELECT json_group_array(json_array(id,goal_id,task_id,kind,body,created_at,source_event,source_decision,source_question,source_run,delivered_run)) FROM (SELECT * FROM task_inputs ORDER BY id)`).Scan(&inputs), nil)
 	return []any{goalUpdateSnapshot(t, s), inputs, c, turns}
 }
 

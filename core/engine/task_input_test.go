@@ -51,7 +51,6 @@ func tellTaskInput(t *testing.T, f *fixture, body string) {
 
 func checkTaskInputRunning(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	taskInputSQL(t, f, "UPDATE run_control SET task_inputs_active=1")
 	tellTaskInput(t, f, "first")
 	_, a := seedTaskImplementRun(t, f, "t1")
 	s := taskInputSpec(f, a)
@@ -121,7 +120,6 @@ func assertTaskInputBodies(t *testing.T, req codex.Request, bodies ...string) {
 
 func checkTaskInputStop(t *testing.T, boundary string) {
 	f := newFixture(t, oneTask(), nil)
-	taskInputSQL(t, f, "UPDATE run_control SET task_inputs_active=1")
 	_, a := seedTaskImplementRun(t, f, "t1")
 	tellTaskInput(t, f, "keep me")
 	s := taskInputSpec(f, a)
@@ -202,7 +200,6 @@ func continueTaskInput(t *testing.T, f *fixture, a *attemptState) {
 func checkTaskInputStages(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	continueAttemptChoices(t, f)
-	taskInputSQL(t, f, "UPDATE run_control SET task_inputs_active=1")
 	_, a := seedTaskImplementRun(t, f, "t1")
 	for _, stage := range []string{"gate", "review", "merge"} {
 		id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: stage, Attempt: 1, Round: 1, StartedAt: f.clock.Now()})

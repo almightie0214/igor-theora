@@ -39,9 +39,6 @@ func storedFailureHuman(t *testing.T, s *Store, source int64, event Event) (int6
 func attemptHumanStore(t *testing.T) (*Store, graph.TaskRef, int64, Event) {
 	s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "human.sqlite3"), false)
 	ctx := context.Background()
-	if err := s.ActivateTaskInputs(ctx); err != nil {
-		t.Fatal(err)
-	}
 	if err := s.Tell(ctx, ref, "ordinary instruction", "human"); err != nil {
 		t.Fatal(err)
 	}
@@ -254,24 +251,23 @@ func seedTransitionChoice(t *testing.T, s *Store, ref graph.TaskRef, source int6
 
 func checkAttemptTransitionGuard(t *testing.T) {
 	for _, row := range []struct {
-		name, result                             string
-		active, request, blocked, allow, retired bool
-		failureEvent                             bool
-		failure                                  graph.Failure
+		name, result                     string
+		request, blocked, allow, retired bool
+		failureEvent                     bool
+		failure                          graph.Failure
 	}{
-		{name: "zero retains old policy", failure: graph.EmptyCandidate, allow: true},
-		{name: "reused number excludes old failure", failure: graph.EmptyCandidate, active: true, retired: true, allow: true},
-		{name: "reused number excludes old request", failure: graph.EmptyCandidate, request: true, active: true, retired: true, allow: true},
-		{name: "active reset rejects missing request", failure: graph.EmptyCandidate, active: true},
-		{name: "active retry rejects missing request", failure: graph.InternalError, active: true, blocked: true},
-		{name: "active ordinary consuming failure rejects bypass", failure: graph.EmptyCandidate, active: true, failureEvent: true},
-		{name: "inactive request still owns reset", failure: graph.EmptyCandidate, request: true},
-		{name: "inactive request still owns retry", failure: graph.EmptyCandidate, request: true, blocked: true},
-		{name: "continuation cannot erase source by reset", failure: graph.MergeConflict, result: `{"continue":{"kind":"conflict"}}`, active: true},
-		{name: "exhausted conflict with leftover continuation", failure: graph.MergeConflict, result: `{"after_abort":{"base":"old","candidate":"tree"},"continue":{"kind":"conflict"}}`, active: true},
-		{name: "fix continuation cannot discard source by reset", failure: graph.GateFailed, result: `{"attempt_end":{"consuming":false}}`, active: true},
-		{name: "provider remains old policy", failure: graph.ProviderUnavailable, active: true, allow: true},
-		{name: "implement budget remains old policy", failure: graph.BudgetExhausted, result: `{"budget":"limit"}`, active: true, allow: true},
+		{name: "reused number excludes old failure", failure: graph.EmptyCandidate, retired: true, allow: true},
+		{name: "reused number excludes old request", failure: graph.EmptyCandidate, request: true, retired: true, allow: true},
+		{name: "active reset rejects missing request", failure: graph.EmptyCandidate},
+		{name: "active retry rejects missing request", failure: graph.InternalError, blocked: true},
+		{name: "active ordinary consuming failure rejects bypass", failure: graph.EmptyCandidate, failureEvent: true},
+		{name: "request still owns reset", failure: graph.EmptyCandidate, request: true},
+		{name: "request still owns retry", failure: graph.EmptyCandidate, request: true, blocked: true},
+		{name: "continuation cannot erase source by reset", failure: graph.MergeConflict, result: `{"continue":{"kind":"conflict"}}`},
+		{name: "exhausted conflict with leftover continuation", failure: graph.MergeConflict, result: `{"after_abort":{"base":"old","candidate":"tree"},"continue":{"kind":"conflict"}}`},
+		{name: "fix continuation cannot discard source by reset", failure: graph.GateFailed, result: `{"attempt_end":{"consuming":false}}`},
+		{name: "provider remains old policy", failure: graph.ProviderUnavailable, allow: true},
+		{name: "implement budget remains old policy", failure: graph.BudgetExhausted, result: `{"budget":"limit"}`, allow: true},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "guard.sqlite3"), false)
@@ -282,11 +278,6 @@ func checkAttemptTransitionGuard(t *testing.T) {
 			}
 			source := newAttemptSource(t, s, ref, Run{Stage: stage}, "failed", row.failure, row.result)
 			seedTransitionChoice(t, s, ref, source, row.request, row.retired)
-			if row.active {
-				if _, err := s.db.Exec(`UPDATE run_control SET attempt_choices_active=1`); err != nil {
-					t.Fatal(err)
-				}
-			}
 			if row.blocked {
 				if _, err := s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='internal_error' WHERE goal_id='g' AND id='a'`); err != nil {
 					t.Fatal(err)

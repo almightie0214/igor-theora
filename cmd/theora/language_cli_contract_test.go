@@ -299,7 +299,6 @@ func languageCliTaskErrors(t *testing.T) {
 		cause                        error
 		exit, status                 int
 	}{
-		{"unstarted-tell", "tell", "instruction", "For a Task that has not started, edit its spec with goal update", store.ErrTellNotStarted, 1, http.StatusConflict},
 		{"empty-tell", "tell", " \t", "tell text must not be empty", store.ErrTellEmpty, 2, http.StatusBadRequest},
 	} {
 		language := lang.Current()

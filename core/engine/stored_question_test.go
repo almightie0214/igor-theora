@@ -25,7 +25,6 @@ func TestStoredQuestionReader(t *testing.T) {
 
 func storedQuestionHistory(t *testing.T, stage string, answered bool) (*fixture, *attemptState) {
 	f := newFixture(t, oneTask(), nil)
-	taskInputSQL(t, f, "UPDATE run_control SET task_inputs_active=1 WHERE id=1")
 	var a *attemptState
 	if stage == "implement" {
 		_, a = seedRestartAttempt(t, f)

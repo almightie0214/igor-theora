@@ -37,7 +37,6 @@ Human answer:
 
 func (s *Store) PendingTaskInputs(ctx context.Context, runID int64) ([]TaskInput, error) {
 	return s.taskInputRows(ctx, taskInputProjection+`JOIN runs r ON r.goal_id=i.goal_id AND r.task_id=i.task_id
- JOIN run_control c ON c.id=1 AND c.task_inputs_active=1
  WHERE r.id=? AND `+taskInputWaitScope+`
  AND i.delivered_run IS NULL ORDER BY i.id`, runID)
 }
@@ -104,8 +103,7 @@ func (s *Store) AppendTaskRequest(ctx context.Context, runID int64, payload stri
 	}
 	for _, id := range ids {
 		result, failure := tx.ExecContext(ctx, `UPDATE task_inputs SET delivered_run=?
- WHERE id=? AND goal_id=? AND task_id=? AND delivered_run IS NULL
- AND EXISTS(SELECT 1 FROM run_control WHERE id=1 AND task_inputs_active=1)`, runID, id, goal, task)
+ WHERE id=? AND goal_id=? AND task_id=? AND delivered_run IS NULL`, runID, id, goal, task)
 		if err := affected(result, failure, "mark task input delivered"); err != nil {
 			return err
 		}
@@ -117,13 +115,6 @@ func (s *Store) AppendTaskRequest(ctx context.Context, runID int64, payload stri
 }
 
 func tellBeforeRun(ctx context.Context, tx *sql.Tx, goal, task, text string, at time.Time) error {
-	var active bool
-	if err := tx.QueryRowContext(ctx, `SELECT task_inputs_active FROM run_control WHERE id=1`).Scan(&active); err != nil {
-		return fmt.Errorf("read task input activation: %w", err)
-	}
-	if !active {
-		return ErrTellNotStarted
-	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at) VALUES(?,?,'tell',?,?)`, goal, task, text, timestamp(at)); err != nil {
 		return fmt.Errorf("append first task input: %w", err)
 	}

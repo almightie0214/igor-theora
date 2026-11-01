@@ -24,7 +24,6 @@ func TestAttemptReturn(t *testing.T) {
 		{"capture exhausted conflict", "confirmed", "paused", "continue", graph.MergeConflict},
 		{"split confirmed", "confirmed", "reset", "split", graph.EmptyCandidate},
 		{"file incomplete", "file", "reset", "continue", graph.EmptyCandidate},
-		{"saved choice with zero bit", "zero", "reset", "continue", graph.EmptyCandidate},
 	} {
 		t.Run(row.name, func(t *testing.T) { checkAttemptReturn(t, row.state, row.entry, row.verdict, row.failure) })
 	}
@@ -33,7 +32,14 @@ func TestAttemptReturn(t *testing.T) {
 	t.Run("malformed is not reset", checkAttemptReturnMalformed)
 	t.Run("saved request retains explicit terminal meaning", checkAttemptReturnSavedEnd)
 	t.Run("stale authority", checkAttemptReturnStale)
-	t.Run("production bit", checkAttemptReturnProduction)
+	t.Run("failure produces choice", checkAttemptReturnProduction)
+	t.Run("human wait and answer", checkAttemptReturnHuman)
+	t.Run("fixed compare", checkAttemptReturnCompare)
+	t.Run("past blocked and independent task", checkAttemptReturnBlocked)
+	for _, stage := range []string{"gate", "review"} {
+		t.Run("past blocked without terminal metadata/"+stage, func(t *testing.T) { checkAttemptReturnPastRound(t, stage) })
+	}
+	t.Run("later failures after return", checkAttemptReturnLater)
 	t.Run("choice read error isolation", checkAttemptReturnIsolation)
 	t.Run("explicit start retains unresolved state", checkAttemptReturnStart)
 	t.Run("cold selection stays off", checkAttemptReturnCold)
@@ -57,13 +63,12 @@ func checkAttemptReturn(t *testing.T, state, entry, verdict string, kind graph.F
 		result = `{"after_abort":{"base":"old","candidate":"tree"},"continue":{"kind":"conflict","base":"old"}}`
 	}
 	f, a, source := attemptAdviceFixture(t, "capture", kind, result)
-	scopeSQL(t, f, "UPDATE run_control SET attempt_choices_active=1 WHERE id=1")
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requireText(t, requestText(req), "Parent run: "+fmt.Sprint(source), "Kind: failure")
 		return response(attemptAdviceReply(flowRequestID(req), verdict)), nil
 	})
 	seedAttemptReturn(t, f, a, source, state, entry)
-	activationReader(t, f)
+	returnReader(t, f)
 	var prior *attemptState
 	var err error
 	if entry == "ready" {
@@ -98,7 +103,7 @@ func checkAttemptReturn(t *testing.T, state, entry, verdict string, kind graph.F
 }
 
 func seedAttemptReturn(t *testing.T, f *fixture, a *attemptState, source int64, state, entry string) {
-	if state == "request" || state == "zero" {
+	if state == "request" {
 		_, err := f.db.RecordAttemptAdvice(f.ctx, ref(a.task), source, f.clock.Now())
 		designOK(t, err)
 	}
@@ -116,9 +121,6 @@ func seedAttemptReturn(t *testing.T, f *fixture, a *attemptState, source int64, 
 		} else {
 			designOK(t, err)
 		}
-	}
-	if state == "zero" {
-		scopeSQL(t, f, "UPDATE run_control SET attempt_choices_active=0 WHERE id=1")
 	}
 	if entry == "paused" {
 		scopeSQL(t, f, "UPDATE tasks SET status='paused',pause_reason='user_stop' WHERE goal_id='g1' AND id='t1'")
@@ -168,7 +170,6 @@ func returnReader(t *testing.T, f *fixture) {
 // Stage-only fixtures isolate failure recording from the source-bound judgment.
 func prepareAttemptChoices(t *testing.T, f *fixture) {
 	designOK(t, f.e.Reset(f.ctx))
-	scopeSQL(t, f, "UPDATE run_control SET attempt_choices_active=0 WHERE id=1")
 }
 
 func continueAttemptChoices(t *testing.T, f *fixture) {
@@ -206,7 +207,6 @@ func checkAttemptReturnExcluded(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			f, a, source := attemptAdviceFixture(t, row.stage, row.kind, row.result)
-			scopeSQL(t, f, "UPDATE run_control SET attempt_choices_active=1 WHERE id=1")
 			prior, err := f.e.attemptReturnEntry(f.ctx, a.task)
 			if err != nil || prior != nil {
 				t.Fatal("nonconsuming became a new attempt", prior, err)
@@ -292,7 +292,7 @@ func checkAttemptReturnHuman(t *testing.T) {
 		t.Fatal(out)
 	}
 	designOK(t, f.e.applyCompleted(f.ctx, a.task, out))
-	activationReader(t, f)
+	returnReader(t, f)
 	if f.task("t1").PauseReason != graph.AnswerWait {
 		t.Fatal("reset lost human wait")
 	}
@@ -324,32 +324,22 @@ func checkAttemptReturnHuman(t *testing.T) {
 }
 
 func checkAttemptReturnProduction(t *testing.T) {
-	for _, active := range []int{0, 1} {
-		t.Run(fmt.Sprint(active), func(t *testing.T) {
-			f := flowFixture(t)
-			scopeSQL(t, f, fmt.Sprintf("UPDATE run_control SET attempt_choices_active=%d WHERE id=1", active))
-
-			f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-				return response(attemptAdviceReply(flowRequestID(req), "continue")), nil
-			})
-			f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
-				return response(laneTerminal("submit")), nil
-			})
-			f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-			f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-			out := f.e.attempt(f.ctx, f.task("t1"), nil)
-			if out.err != nil {
-				t.Fatal(out.err)
-			}
-			designOK(t, f.e.applyCompleted(f.ctx, f.task("t1"), out))
-			task := f.task("t1")
-			if active == 0 {
-				if task.Status != graph.Blocked || task.Attempt != 1 || f.provider.count("t1/reviewer") != 0 {
-					t.Fatal(task)
-				}
-			} else if task.Status != graph.ReadyStatus || task.Attempt != 2 || f.provider.count("t1/reviewer") != 1 {
-				t.Fatal(task)
-			}
-		})
+	f := flowFixture(t)
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		return response(attemptAdviceReply(flowRequestID(req), "continue")), nil
+	})
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return response(laneTerminal("submit")), nil
+	})
+	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	out := f.e.attempt(f.ctx, f.task("t1"), nil)
+	if out.err != nil {
+		t.Fatal(out.err)
+	}
+	designOK(t, f.e.applyCompleted(f.ctx, f.task("t1"), out))
+	task := f.task("t1")
+	if task.Status != graph.ReadyStatus || task.Attempt != 2 || f.provider.count("t1/reviewer") != 1 {
+		t.Fatal(task)
 	}
 }

@@ -70,7 +70,7 @@ func recordDecision(ctx context.Context, tx *sql.Tx, d Decision, at time.Time) (
 		}
 	} else if errors.Is(err, sql.ErrNoRows) {
 		result, insertErr := tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',
- CASE WHEN (SELECT task_inputs_active FROM run_control WHERE id=1)=1 THEN json_set(?,'$.advisor_enabled',json('true')) ELSE ? END)`, d.RunID, timestamp(at), string(data), string(data))
+ json_set(?,'$.advisor_enabled',json('true')))`, d.RunID, timestamp(at), string(data))
 		if insertErr != nil {
 			return out, fmt.Errorf("record decision: %w", insertErr)
 		}

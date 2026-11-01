@@ -24,6 +24,17 @@ func returnSource(t *testing.T, f *fixture) (*attemptState, int64) {
 	return a, source
 }
 
+func checkActivationSource(t *testing.T, f *fixture, source int64) {
+	events, err := f.db.Events(f.ctx, source)
+	designOK(t, err)
+	children := laneRows(t, f, source)
+	decisions, err := f.db.Decisions(f.ctx, ref(f.task("t1")))
+	designOK(t, err)
+	if countAttemptNotes(events, "attempt_applied") != 1 || len(children) != 1 || children[0].ParentRun != source || len(decisions) != 1 {
+		t.Fatal("round trip duplicated source, decision or application", events, children, decisions)
+	}
+}
+
 func checkAttemptReturnCompare(t *testing.T) {
 	f := newCompareFixture(t, "t1")
 	a, source := returnSource(t, f)
@@ -38,7 +49,7 @@ func checkAttemptReturnCompare(t *testing.T) {
 	if !out.choice || f.task("t1").Compare != before || f.task("t1").Attempt != 2 {
 		t.Fatal(out, f.task("t1"))
 	}
-	activationReader(t, f)
+	returnReader(t, f)
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		return passPacketReview(req), nil
 	})
@@ -71,7 +82,7 @@ func checkAttemptReturnCompare(t *testing.T) {
 func checkAttemptReturnBlocked(t *testing.T) {
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"one"}}, {ID: "t2", Touches: []string{"two"}}}, nil)
 	a, _ := returnSource(t, f)
-	f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: graph.EmptyCandidate})
+	scopeSQL(t, f, `UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id='g1' AND id='t1'`, graph.EmptyCandidate)
 	designOK(t, f.e.Reset(f.ctx))
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if flowRequestID(req) == 0 {
@@ -99,9 +110,14 @@ func checkAttemptReturnBlocked(t *testing.T) {
 }
 
 func checkAttemptReturnPastRound(t *testing.T, stage string) {
-	f, _, source := attemptRoundSource(t, stage, 1)
+	kind := graph.GateFailed
+	if stage == "review" {
+		kind = graph.ReviewRejected
+	}
+	f, _, _ := attemptAdviceFixture(t, stage, kind, `{"attempt_end":{"max_fix_rounds":1,"ordinary_rounds":1,"consuming":true}}`)
+	source := runsAt(f.runs("t1"), stage)[0]
 	scopeSQL(t, f, `UPDATE runs SET result=json_remove(result,'$.attempt_end') WHERE id=?`, source.ID)
-	f.transition("t1", graph.Event{Kind: graph.AttemptFailed, Failure: source.Failure})
+	scopeSQL(t, f, `UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id='g1' AND id='t1'`, source.Failure)
 	selectReturnTask(t, f, "stop")
 	f.deps.Limits.MaxFixRounds = 3
 	returnReader(t, f)
@@ -117,9 +133,6 @@ func checkAttemptReturnPastRound(t *testing.T, stage string) {
 		}
 		return passPacketReview(req), nil
 	})
-	if stage == "gate" {
-		f.setGate(gateArgs("pass"))
-	}
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return writeSubmit("t1.txt", "new approach"), nil
 	})

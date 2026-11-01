@@ -56,7 +56,7 @@ func seedHumanHistory(t *testing.T, f *fixture) {
 
 func checkHumanAnswerRequestFailure(t *testing.T) {
 	f, entered := humanWaitFixture(t)
-	prepareAttemptChoices(t, f)
+	continueAttemptChoices(t, f)
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
 	job := f.e.active[taskKey{"g1", "t1"}]
@@ -67,7 +67,9 @@ func checkHumanAnswerRequestFailure(t *testing.T) {
 	if f.provider.count("t1/implementer") != 1 {
 		t.Fatal("answer was sent without its durable request")
 	}
-	inputs, err := f.db.PendingTaskInputs(f.ctx, run.ID)
+	next, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: f.task("t1").Attempt, Round: 1, Stage: "implement", StartedAt: f.clock.Now()})
+	designOK(t, err)
+	inputs, err := f.db.PendingTaskInputs(f.ctx, next)
 	if err != nil || len(inputs) != 1 || !strings.HasSuffix(inputs[0].Body, "Human answer:\n사람의 답") {
 		t.Fatal("failed request consumed the answer", inputs, err)
 	}

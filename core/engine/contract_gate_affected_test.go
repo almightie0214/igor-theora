@@ -91,8 +91,11 @@ func checkAffectedAndProgress(t *testing.T, mode string) {
 	if g.report.Passed {
 		f.done()
 	} else {
-		prepareAttemptChoices(t, f)
-		f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+		f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+		a := f.e.newAttempt(f.task("t1"), nil)
+		cause := f.e.runAttemptStages(f.ctx, a, true)
+		designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
 	}
 	if g.calls != 1 {
 		t.Fatal("gate did not execute exactly once", g.calls)
@@ -214,8 +217,11 @@ func checkTaskChecks(t *testing.T, mode string) {
 	})
 	failed := mode == "check_failure" || mode == "gate_failure"
 	if failed {
-		prepareAttemptChoices(t, f)
-		f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+		f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+		a := f.e.newAttempt(f.task("t1"), nil)
+		cause := f.e.runAttemptStages(f.ctx, a, true)
+		designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
 	} else {
 		f.done()
 	}
@@ -485,8 +491,11 @@ func checkAdjacentBase(t *testing.T, mode string) {
 	})
 	failed := mode == "base_pass" || mode == "candidate_fail" || mode == "add_error" || mode == "remove_error" || mode == "execution_error"
 	if failed {
-		prepareAttemptChoices(t, f)
-		f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+		f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+		a := f.e.newAttempt(f.task("t1"), nil)
+		cause := f.e.runAttemptStages(f.ctx, a, true)
+		designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
 	} else {
 		f.until(func() bool { status := f.task("t1").Status; return status == graph.Done || status == graph.Blocked })
 		if f.task("t1").Status != graph.Done {

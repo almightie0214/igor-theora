@@ -20,7 +20,6 @@ func checkHumanQuestionExecution(t *testing.T) {
 func checkHumanQuestionNewExecution(t *testing.T, boundary string) {
 	s := newStore(t)
 	ref, old, first := humanQuestionTask(t, s)
-	humanQuestionActive(t, s)
 	ctx := context.Background()
 	at := time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC)
 	wait, err := s.BeginAnswerWait(ctx, old, at, 20*time.Minute)
@@ -57,8 +56,12 @@ func checkHumanQuestionNewExecution(t *testing.T, boundary string) {
 func humanQuestionBeginExecution(t *testing.T, s *Store, ref graph.TaskRef, boundary string, at time.Time) int64 {
 	ctx := context.Background()
 	if boundary == "retry" {
-		moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.ReviewRejected})
-		if err := s.Retry(ctx, ref, "human"); err != nil {
+		// Seed the historical boundary; consuming failures now require a source-bound choice.
+		if _, err := s.db.Exec(`INSERT INTO events(run_id,at,kind,payload)
+ SELECT MAX(id),?,'note','{"operator_action":{"by":"human","action":"retry"}}' FROM runs WHERE goal_id=? AND task_id=?`, timestamp(at), ref.GoalID, ref.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec(`UPDATE tasks SET status='ready',attempt=0,blocked_reason=NULL WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID); err != nil {
 			t.Fatal(err)
 		}
 		task := moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
@@ -142,7 +145,6 @@ func checkHumanQuestionExecutionContinuity(t *testing.T) {
 		}
 	}()
 	ref, old, question := humanQuestionTask(t, s)
-	humanQuestionActive(t, s)
 	ctx := context.Background()
 	at := time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC)
 	wait, err := s.BeginAnswerWait(ctx, old, at, 20*time.Minute)
@@ -196,7 +198,6 @@ func checkHumanQuestionContinuedRun(t *testing.T, s *Store, ref graph.TaskRef, o
 func checkHumanQuestionOldAnswer(t *testing.T) {
 	s := newStore(t)
 	ref, old, question := humanQuestionTask(t, s)
-	humanQuestionActive(t, s)
 	ctx := context.Background()
 	at := time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC)
 	if wait, err := s.BeginAnswerWait(ctx, old, at, 20*time.Minute); err != nil || wait.ID != question {

@@ -19,7 +19,6 @@ func checkAttemptChoiceQueue(t *testing.T) {
 		{name: "changed status after stop", stop: true, mutation: `UPDATE tasks SET status='ready',blocked_reason=NULL WHERE goal_id='g' AND id='a'`},
 		{name: "changed failure", mutation: `UPDATE tasks SET blocked_reason='review_rejected' WHERE goal_id='g' AND id='a'`},
 		{name: "different attempt", mutation: `UPDATE tasks SET attempt=attempt+1 WHERE goal_id='g' AND id='a'`},
-		{name: "inactive after stop", stop: true, mutation: `UPDATE run_control SET attempt_choices_active=0 WHERE id=1`},
 		{name: "source parse failure after stop", stop: true, mutation: `UPDATE runs SET result='{' WHERE stage='capture'`},
 		{name: "SQL failure after stop", stop: true, mutation: `ALTER TABLE goals RENAME COLUMN design TO unavailable_design`},
 		{name: "request write failure", mutation: `CREATE TRIGGER deny_queue BEFORE INSERT ON events WHEN json_type(NEW.payload,'$.attempt_advice')='object' BEGIN SELECT RAISE(ABORT,'queue request failed'); END`},
@@ -30,8 +29,8 @@ func checkAttemptChoiceQueue(t *testing.T) {
 			s, ref := newSplitStore(t, path, false)
 			ctx := context.Background()
 			source := newAttemptSource(t, s, ref, Run{Stage: "capture"}, "failed", graph.EmptyCandidate, `{}`)
-			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.EmptyCandidate})
-			if _, err := s.db.Exec(`UPDATE run_control SET attempt_choices_active=1 WHERE id=1`); err != nil {
+			// Queueing starts from an already stored past failure, not a new failure transition.
+			if _, err := s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='empty_candidate' WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID); err != nil {
 				t.Fatal(err)
 			}
 			if row.stop {

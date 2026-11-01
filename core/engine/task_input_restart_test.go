@@ -16,7 +16,6 @@ func checkTaskInputRestart(t *testing.T) {
 	for _, round := range []int{1, 2} {
 		t.Run(string(rune('0'+round)), func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
-			taskInputSQL(t, f, "UPDATE run_control SET task_inputs_active=1")
 			_, a := seedTaskImplementRun(t, f, "t1")
 			if round == 2 {
 				a = taskInputFixRound(t, f, a)

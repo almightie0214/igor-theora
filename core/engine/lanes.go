@@ -171,11 +171,7 @@ func (e *Engine) runLane(ctx context.Context, lane *laneState, spec agent.Spec) 
 	var result agent.Result
 	err := e.deps.Store.AppendEvent(ctx, lane.runID, "note", string(lane.note), e.deps.Clock.Now())
 	if err == nil {
-		var active bool
-		active, err = e.deps.Store.TaskInputsActive(ctx)
-		if active && err == nil {
-			lane.advisors.bindProducers(&spec)
-		}
+		lane.advisors.bindProducers(&spec)
 	}
 	if err == nil {
 		result, err = agent.Run(ctx, spec)

@@ -187,7 +187,8 @@ func executionBlockedTasks(t *testing.T) (*Store, map[string]int64) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := s.FinishRun(ctx, run, "failed", graph.GateFailed, "", Usage{}, at); err != nil {
+			// A historical blocked Task without a current consuming failure remains restartable.
+			if err := s.FinishRun(ctx, run, "interrupted", graph.Interrupted, "", Usage{}, at); err != nil {
 				t.Fatal(err)
 			}
 			latest[id] = run

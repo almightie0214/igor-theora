@@ -64,8 +64,7 @@ func taskQuestionExecution(ctx context.Context, tx *sql.Tx, parent int64) error 
 	var id int64
 	err := tx.QueryRowContext(ctx, humanExecutionSQL(runTaskSQL("?1"))+`SELECT e.id FROM execution_runs e JOIN tasks t
 	 ON t.goal_id=e.goal_id AND t.id=e.task_id WHERE e.id=?1 AND e.stage='implement' AND t.status='running'
-	 AND EXISTS(SELECT 1 FROM execution_runs active WHERE active.goal_id=e.goal_id AND active.task_id=e.task_id AND active.stage='implement' AND active.status='running' AND active.parent_run IS NULL)
-	 AND EXISTS(SELECT 1 FROM run_control WHERE id=1 AND task_inputs_active=1)`, parent).Scan(&id)
+	 AND EXISTS(SELECT 1 FROM execution_runs active WHERE active.goal_id=e.goal_id AND active.task_id=e.task_id AND active.stage='implement' AND active.status='running' AND active.parent_run IS NULL)`, parent).Scan(&id)
 	if err != nil {
 		return fmt.Errorf("task question requires its current active implement execution: %w", err)
 	}

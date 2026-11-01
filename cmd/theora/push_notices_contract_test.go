@@ -14,7 +14,6 @@ func checkPushTaskQuestions(t *testing.T) {
 	ref := seedTask(t, s)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	ctx, at := t.Context(), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
-	designOK(t, s.ActivateTaskInputs(ctx))
 	parent, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
 	designOK(t, err)
 	old := pushQuestionSource(t, s, parent, true, at)
