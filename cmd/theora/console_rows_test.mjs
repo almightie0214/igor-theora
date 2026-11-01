@@ -293,7 +293,7 @@ apiOverrides.set('/api/usage',usage);apiOverrides.set('/api/usage?by=goal',{judg
 const usagePath=requests.findLast(path=>new URL(path,'http://fixture.invalid').searchParams.get('mode')==='analysis');assert.ok(usagePath);assert.equal($('usage-error').textContent,'');assert.match($('content').textContent,/기록된 요청이 없습니다/);
 n=requests.length;await tables(['usage']);await flush();assert.deepEqual(requests.slice(n),[usagePath,'/api/usage?by=goal']);
 let release;apiOverrides.set('/api/usage',new Promise(resolve=>release=resolve));n=requests.length;
-const firstRead=tables(['runs']);await flush();const secondRead=tables(['usage']),thirdRead=tables(['judge_usage']);await flush();
+const firstRead=tables(['runs']);await flush();const secondRead=tables(['usage']),thirdRead=tables(['quota_observations']);await flush();
 assert.deepEqual(requests.slice(n),[usagePath,'/api/usage?by=goal'],'overlapping panel reads must share their first analysis/Jev round');
 apiOverrides.set('/api/usage',usage);release(usage);await Promise.all([firstRead,secondRead,thirdRead]);await flush();assert.deepEqual(requests.slice(n),[usagePath,'/api/usage?by=goal',usagePath,'/api/usage?by=goal'],'queued table changes require exactly one later analysis/Jev round');
 apiOverrides.set('/api/compare',{compares:[]});await move('/compare');n=requests.length;await tables(['runs']);await flush();assert.deepEqual(requests.slice(n),['/api/compare']);
