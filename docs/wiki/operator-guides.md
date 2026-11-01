@@ -4,7 +4,7 @@ description: 사람용 안내(README·OPERATOR-BRIEF)와 에이전트 공통 하
 
 # 사람 안내 문서와 하네스의 분리
 
-`operator-handbook` Goal(`docs/design/operator-handbook.md` §0–§6)의 `operator-guide`·`readme-guide`·`harness-guide` 세 Task가 정리한 결과다. 엔진이 하는 일(설계 발행·재작업·검사·독립 검토·병합)과 사람이 하는 일(결과 정하기, 필요한 답·지시·중단, 완료 확인)을 한 문서에 섞어 두면 서로 어긋나므로 문서마다 맡은 쪽을 정했다. 문서 정리이고 동작·권한·설정 이름은 바꾸지 않았다. 현행 규칙의 정본은 `docs/core/DESIGN.md`(장 분할 `docs/core/design/`)이며 충돌하면 DESIGN이 우선한다. 착륙 뒤 운영 세션의 링크·안내 대조 기록(`.theora/evidence/operator-handbook/`)은 이 위키가 읽지 못했다.
+`operator-handbook` Goal(`docs/design/operator-handbook.md` §0–§6)의 `operator-guide`·`readme-guide`·`harness-guide` 세 Task가 정리한 결과다. 엔진이 하는 일(재작업·검사·독립 검토·병합)과 사람이 하는 일(결과 정하기, 필요한 답·지시·중단, 완료 확인)을 한 문서에 섞어 두면 서로 어긋나므로 문서마다 맡은 쪽을 정했다. 문서 정리이고 동작·권한·설정 이름은 바꾸지 않았다. 현행 규칙의 정본은 `docs/core/DESIGN.md`(장 분할 `docs/core/design/`)이며 충돌하면 DESIGN이 우선한다. 착륙 뒤 운영 세션의 링크·안내 대조 기록(`.theora/evidence/operator-handbook/`)은 이 위키가 읽지 못했다.
 
 | 문서 | 독자·책임 |
 | --- | --- |

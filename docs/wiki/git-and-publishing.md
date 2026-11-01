@@ -1,5 +1,5 @@
 ---
-description: core/gitops의 Git 실행 보호, 소유 worktree, upstream push 한 길의 게시와 로컬 bare origin 보장, 설계·위키 commit 형식, hosting(gh) 판정을 설명한다
+description: core/gitops의 Git 실행 보호, 소유 worktree, upstream push 한 길의 게시와 로컬 bare origin 보장, 위키 commit 형식(설계 발행 없음), hosting(gh) 판정을 설명한다
 ---
 
 # Git 통합과 게시
@@ -19,9 +19,9 @@ Task branch는 `theora/<goal>/<task>/a<n>`, 경로는 `<project>/.theora/worktre
 
 ## 통합 ref와 게시
 
-main에 들어가는 길은 하나다. Task 병합·설계 발행·위키 게시 모두 merge 잠금 아래 fetch → (Task는 필요하면 병합 tree gate) → upstream non-force push다 (`simplify-landing` Goal, `docs/design/simplify-landing.md`). 엔진은 PR을 열지도 기다리지도 않고, 엔진 소유 통합 ref(`refs/theora/<branch>`)로 게시하지도 않는다. 보호된 main처럼 push가 거부되는 저장소 지원은 하지 않기로 했고, 그런 저장소는 `merge_raced`로 끝난다.
+main에 들어가는 길은 하나다. Task 병합과 위키 게시는 모두 merge 잠금 아래 fetch → (Task는 필요하면 병합 tree gate) → upstream non-force push다 (`simplify-landing` Goal, `docs/design/simplify-landing.md`). 엔진은 PR을 열지도 기다리지도 않고, 엔진 소유 통합 ref(`refs/theora/<branch>`)로 게시하지도 않는다. 보호된 main처럼 push가 거부되는 저장소 지원은 하지 않기로 했고, 그런 저장소는 `merge_raced`로 끝난다.
 
-- 통합 대상은 `project.branch`의 upstream remote-tracking head다 (`core/engine/goal_branch.go`의 `goalHead`→`RemoteHead`). `mainRemote`는 upstream이 없으면 오류를 돌려주는데, 참가한 프로젝트는 아래 `ensureUpstream` 때문에 늘 upstream을 가진다. `goalHead`는 fetch하지 않고, fetch(`refreshMain`)는 merge 시도·설계 발행 앞·실제 admission 앞에서 한다. 엔진 ref를 읽던 `CasRef`·`RefHead`와 `local_main_diverged` 상태는 없어졌고, `IntegrationHead`(`core/gitops/goal_branch.go`)는 upstream이 없을 때 로컬 branch head를 돌려준다.
+- 통합 대상은 `project.branch`의 upstream remote-tracking head다 (`core/engine/goal_branch.go`의 `goalHead`→`RemoteHead`). `mainRemote`는 upstream이 없으면 오류를 돌려주는데, 참가한 프로젝트는 아래 `ensureUpstream` 때문에 늘 upstream을 가진다. `goalHead`는 fetch하지 않고, fetch(`refreshMain`)는 merge 시도·실제 admission 앞(`attemptHead`)에서 한다. 엔진 ref를 읽던 `CasRef`·`RefHead`와 `local_main_diverged` 상태는 없어졌고, `IntegrationHead`(`core/gitops/goal_branch.go`)는 upstream이 없을 때 로컬 branch head를 돌려준다.
 - 게시는 `publishMain`이 부르는 `PushCommit(remote, commit, branch)` 하나다. `git push -- <remote> <commit>:refs/heads/<branch>`이며 force가 없고, 입력 검증은 공통 `commitID`(SHA-1·SHA-256 전체 ID)와 branch 검사를 지난다 (`core/gitops/push.go`). 사용자 branch는 CAS로 쓰지 않는다.
 - 사용자 checkout의 전진(`AdvanceBranch`)은 best-effort ff-only다. checkout된 브랜치가 expectedOld일 때만 하며 실패해도 done을 취소하지 않고 사용자 변경을 지우지 않는다 (`core/engine/main_merge.go`).
 - 비교 결과는 `refs/theora-compare/<goal>/<task>`(`compare_ref.go`)에 보존하며 main에 게시하지 않는다 ([[compare-ab]]).
@@ -38,14 +38,15 @@ main에 들어가는 길은 하나다. Task 병합·설계 발행·위키 게시
 - **객체 형식을 따른다.** `localOriginBare`는 프로젝트의 `--show-object-format`으로 origin을 만들고 기존 origin의 형식이 다르면 거부한다. SHA-256 저장소도 참가할 수 있다.
 - `project add`는 원격 판정과 파일 쓰기보다 먼저 `ensureUpstream`을 불러, add가 만든 commit이 origin의 첫 head 위에서 게시되게 한다. 로컬 head가 추적 head와 다르면(예: 엔진 ref가 앞섬) 쓰기 전에 exit 2이고 사용자가 `git merge --ff-only theora-local/<b>`로 맞춘다. `.theora/`는 add가 `.gitignore`에 넣으므로 origin이 작업 tree에 잡히지 않는다.
 
-## 문서 commit 두 종류
+## 문서 commit: 위키 하나
 
 | 종류 | 제목·trailer | 만드는 곳 |
 | --- | --- | --- |
-| 설계 발행 | `Design <goal-id>` + `Design-Hash: <원문 sha256>` | `gitops/goal_branch.go`, 엔진 `publishGoalDesign` |
 | 위키 | `Wiki <run id>` + `Wiki-Base:`, `Wiki-Goals:` | `gitops/wiki.go`의 `CommitWiki` |
 
-둘 다 gate·독립 리뷰 없이 같은 merge mutex 안에서 `publishMain`으로 직접 게시한다. 설계는 가장 최근 `Design <goal-id>` commit의 hash만 보고 발행 여부를 판정해 Task가 고친 설계를 되돌리지 않는다. 위키 처리 완료의 정본은 main에서 닿는 `Wiki` commit의 `Wiki-Goals` 합집합이다 ([[project-wiki]]).
+위키 commit은 gate·독립 리뷰 없이 merge mutex 안에서 `publishMain`으로 직접 게시한다. 처리 완료의 정본은 main에서 닿는 `Wiki` commit의 `Wiki-Goals` 합집합이다 ([[project-wiki]]).
+
+등록된 Goal 설계를 `docs/design/<goal>.md`로 main에 발행하던 경로(`Design <goal-id>` commit·`Design-Hash` trailer·엔진의 `publishGoalDesign`)는 없어졌다. 설계는 등록 카드(DB)가 정본이고 packet은 그 카드를 직접 읽으므로(`core/engine/stages.go`, `goal_review.go`의 `StartGoalReviewRun`) 발행 문서가 없어도 실행 경로가 막히지 않는다. 설계 문서(`docs/design/cleanup-support.md`)는 이 저장소에서 읽지 못해 중단 결정의 사용자 이유는 확인하지 못했고, 위 내용은 코드에서 읽은 결과다. 엔진이 main에 쓰는 문서 commit은 위키 하나다. `engine.Git` 인터페이스(`core/engine/git_contract.go`)에서도 `PrepareGoalDesign` 선언이 빠졌다. 같은 이름의 `Repo.PrepareGoalDesign`(`core/gitops/goal_branch.go`)은 integration worktree를 준비하는 함수로 남아 `CherryPickWiki`(`core/gitops/wiki.go`)가 직접 쓴다. 저장소에 남은 `docs/design/*.md`는 이전에 발행된 설계 기록이며 엔진이 새로 만들지 않는다. 카드 설계의 바이트 해시(`store.DesignHash`)는 Goal review가 검토 시작 시점의 설계를 고정하는 데 쓴다 (`core/store/goal_design.go`, `goal_review.go`).
 
 ## Hosting (gh)
 

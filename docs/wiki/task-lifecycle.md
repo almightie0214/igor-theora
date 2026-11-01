@@ -18,7 +18,7 @@ Task 상태는 `pending`(선행 미완료), `ready`, `running`, `done`(`merged_c
 
 각 단계 진입은 새 run을 연다. 같은 `(goal, task, attempt, round, stage)`에 여러 run이 있을 수 있어 식별자는 정수 `runs.id`다.
 
-1. **prepare** — base는 `attemptHead`가 고르는 통합 head(upstream의 remote-tracking head)다. 등록 설계가 통합 head에 발행(`Design <goal>` commit)된 뒤에만 admission을 진행한다. 이전 attempt의 worktree는 확인 후 이어받는다 (`inherit.go`, `inherit_move.go`).
+1. **prepare** — base는 `attemptHead`가 고르는 통합 head(upstream의 remote-tracking head)다. admission은 등록 설계가 main에 발행됐는지 기다리지 않는다. 설계 문서 발행 단계가 없고 Goal 카드의 설계가 packet에 직접 실린다. 이전 attempt의 worktree는 확인 후 이어받는다 (`inherit.go`, `inherit_move.go`).
 2. **implement** — implementer 루프. 성공하려면 `submit`이 필요하다. 구현 명령은 허용 목록·승인 없이 돌고 직접 위험한 Git 호출만 거부되며 출력이 없는 시간이 `tools.run_idle_timeout`을 넘으면 끝난다 ([[implementer-commands]]). 시작 전 엔진이 Task worktree의 기대 HEAD·브랜치·Git 작업 상태를 `task_git_state` note로 기록하고 반환·submit·capture 전에 대조한다 ([[task-git-state]]). `delegate`로 같은 worktree의 독립 경로를 lane 1~4개에 맡길 수 있다(`lanes.go`). submit 때 직전 리뷰 지적에 `fixed`가 있으면 원인 판정(`cause_check.go`)이 한 번 돈다. 구현자는 `record_decision`으로 판단·경로 확장을 기록하고 계속하며(`.theora/decisions/<goal>/<task>.md`), `save_skill`/`save_tool`로 후보를 저장한다 ([[implementation-decisions]], [[agent-assets]]).
 3. **capture** — 엔진이 worktree 변경을 add·commit해 candidate로 기록한다. 같은 capture 전에 후보 도구·스킬의 manifest와 읽기 전용 snapshot을 고정하고 그 digest를 capture·review 결과에 함께 남긴다([[agent-assets]]). 기대 Git 상태와 다르면 capture하지 않고 `internal_error`로 실패한다. main head가 움직였으면 `capture_sync`로 병합한다. 충돌은 충돌 round로 보낸다 (`capture_sync.go`, `conflict*.go`).
 4. **gate** — base의 `theora.gate.json`으로 후보 tree를 검사한다. 파일이 없을 때만 gate 없이 리뷰로 가며 결과에 `gate: "absent"`를 남긴다 ([[gate-and-quality-rules]]).
@@ -51,7 +51,7 @@ Goal 우선순위나 더 높은 순위 후보의 등장은 실행 중인 Task를
 
 1. `dependencyReady`가 ready 후보를 구하고 `controlCandidates`(`run_control.go`)가 실제 점유와 정렬된 후보를 낸다. active 없는 process continued는 점유가 아니라 후보다. 정렬은 `control.orderExecution`(`execution.go`)이 맡아 Goal 순위·미완료 선행 순위, 같은 순위의 continued, 뒤쪽 사슬 길이, 최초 요청·등록 순서를 쓴다. 비교 Task는 프로젝트 Task 뒤에 둔다.
 2. 빈자리 수는 `max(0, limit − len(occupied))`다. limit은 `Deps.Slots.Available()`가 있으면 그 값(프로젝트 합친 한도에서 남이 쥔 자리를 뺀 값), 없으면 프로젝트 `max_parallel_tasks`다. 종료 신호를 받은 worker도 합류·수거 전에는 점유다.
-3. `Engine.ready`가 `graph.Startable(candidates, occupied, shared)`(실제 점유와 앞서 고른 후보의 touches만 기준)로 시작 목록을 고르고, `designSelection`이 빈자리에 들어오는 비교 그룹을 골라 그 Goal의 설계가 통합 head에 발행됐는지 `designOnMain`으로 확인한다. 확인에 실패한 Goal은 후보에서 빼고 같은 점유·빈자리로 다시 계산한다.
+3. `admit`이 `graph.Startable(candidates, occupied, shared)`(실제 점유와 앞서 고른 후보의 touches만 기준)로 시작 목록을 고른다. 예전에 있던 "Goal 설계가 통합 head에 발행됐는지" 확인(`designOnMain`·`designSelection`)은 코드에 없다.
 4. `startCandidates`(`compare.go`)가 그룹 단위로 시작한다. 비교 쌍은 `executionGroup`의 선택 generation 재검사를 거쳐 한꺼번에 시작하고, 공유 슬롯 `Take`/`Give`는 기존 소유자가 맡는다.
 
 결과로 높은 순위 후보가 점유의 touches에 막혀도 아직 없는 자리를 예약하지 않아 실행 가능한 독립 후보가 빈자리를 쓴다. 병렬 수를 낮추면 도는 Task는 계속하고 점유가 자연 종료로 새 한도 아래로 줄 때까지 새 시작만 기다린다. gate 실패 뒤 fix implement도 우선 후보 때문에 끊기지 않는다. 선점 계산(`PriorityAdmission` 등)과 `control.groups`·`generation`, `job.started`, 선점 pause hook은 코드에서 사라졌다(`core/graph/priority.go`에는 `ChainLengths`와 `PriorityGroups`만 있다).

@@ -44,7 +44,7 @@ description: 구현자 run의 run 도구가 허용 목록·사람 승인 없이 
 
 ## 설정: `tools.run_idle_timeout`
 
-- `core/config/config.go`: `Tools{RunIdleTimeout}`, 기본 30분(`Default`), 양수 duration만 받는다. 옛 `tools.run_allow`·`tools.run_timeout`은 모르는 키라 WARN 후 버려지고 통상 설정 저장 때 빠진다 ([[config-and-home]]). 운영 파일을 수동 수정할 필요가 없다.
+- `core/config/config.go`: `Tools{RunIdleTimeout}`, 기본 30분(`Default`), 양수 duration만 받는다. 옛 `tools.run_allow`·`tools.run_timeout`은 모르는 키라 로드 오류다. 파일에 남아 있으면 사용자가 지워야 한다 ([[config-and-home]]).
 - 적용: `engine.Settings.RunIdleTimeout`(`core/engine/settings.go`)이 설정 판본과 함께 바뀌고 `core/engine/compare.go`가 run의 `agent.Spec.RunIdleTimeout`에 고정한다. 열린 run은 시작 값으로 끝나고 이후 새로 여는 run부터 새 값을 쓴다. 이어 가는 대화에 옛 명령 목록이 있어도 새 run의 정책과 시작 snapshot 값을 쓴다 ([[engine-process]]).
 - 화면: 콘솔 설정의 "명령 무출력 한도"는 기존 `/settings/limits` 요청·응답의 `run_idle_timeout`이다. `cmd/theora/console_limits.go`가 병렬 수·압축 비율과 함께 한 설정 잠금·검증·임시 파일·rename으로 원자 저장한다. 누락·null·파싱 실패·0·음수는 400이고 파일과 wake를 바꾸지 않는다. 오류 문구는 선택 언어로 번역한다(번역 키는 `core/lang/<code>/settings.json`, 교훈은 [[review-lessons]]). 입력은 `views.js.d/36-compare.js`, 저장 payload는 `console.js.d/56-settings-save.js`, 초안·응답 반영은 `34-settings.js`가 담당한다 ([[console-ui]]).
 

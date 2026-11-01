@@ -45,7 +45,6 @@ type Git interface {
 	PushCommit(context.Context, string, string, string) error
 	Fetch(context.Context, string, string) (gitops.CommandResult, error)
 	RemoteHead(context.Context, string, string) (string, error)
-	PrepareGoalDesign(context.Context, string) (string, error)
 	RevertCommit(context.Context, string, string, string) (string, error)
 	BaseCheckCommit(context.Context, string, string, []string) (string, error)
 	WikiWorktree(context.Context, string) (map[string]gitops.WikiFile, error)

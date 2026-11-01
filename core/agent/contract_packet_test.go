@@ -287,7 +287,7 @@ func checkFixedCauseContext(t *testing.T) {
 func checkCausePacketBoundary(t *testing.T) {
 	t.Parallel()
 	packet := BuildPacket(PacketInput{
-		Role: "cause", GoalTitle: "cause goal", GoalSpec: "cause outcome", GoalDesign: "docs/design/example.md",
+		Role: "cause", GoalTitle: "cause goal", GoalSpec: "cause outcome", GoalDesign: "# Cause design\n\nKeep state ownership explicit.",
 		TaskID: "fix", TaskTitle: "fix title", TaskSpec: "fix spec", Allowed: []string{"core/agent/packet.go"},
 		BaseCommit: "prior-candidate", CandidateCommit: "submit-tree", DiffStat: "packet.go | 2 ++",
 		PriorFindings: []Finding{{Summary: "fixed finding", Rule: "state owner"}, {Summary: "rejected finding", Rule: "scope"}},
@@ -303,7 +303,7 @@ func checkCausePacketBoundary(t *testing.T) {
 		Round: 2, UnchangedFix: true, Lane: &LanePacket{Brief: "excluded-lane"},
 	})
 	for _, want := range []string{
-		"# Goal\n\ncause goal\n\ncause outcome", "Design: docs/design/example.md", "ID: fix\nTitle: fix title\n\nfix spec",
+		"# Goal\n\ncause goal\n\ncause outcome", "Design: # Cause design\n\nKeep state ownership explicit.", "ID: fix\nTitle: fix title\n\nfix spec",
 		`Allowed paths: ["core/agent/packet.go"]`, "Diff: prior-candidate..submit-tree", "packet.go | 2 ++",
 		"core/agent/other.go [same-dir] — rule 2b: required declaration", "fixed finding", "rejected finding",
 		"1. fixed: moved guard\n   cause: owner lacked guard", "2. rejected: documented exception", "Checked fixed findings: [1]",
