@@ -34,6 +34,7 @@ func TestGoBuildArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := goBuildRows(root, other, second, link, settings)
+	cases = append(cases, goModuleRows(t, root)...)
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			raw := append([]string(nil), test.argv...)
@@ -103,6 +104,32 @@ func TestGoBuildArgs(t *testing.T) {
 			}
 		}
 	})
+}
+
+// goModuleRows covers go.mod contents that decide whether a directory is the Theora module.
+func goModuleRows(t *testing.T, root string) []goBuildRow {
+	var rows []goBuildRow
+	for _, tc := range []struct {
+		name, content string
+		match         bool
+	}{
+		{"quoted module", "module \"github.com/almightie0214/igor-theora\"\n", true},
+		{"module line missing", "go 1.24\n", false},
+	} {
+		dir := filepath.Join(root, strings.ReplaceAll(tc.name, " ", "-"))
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(tc.content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		row := goBuildRow{name: tc.name, dir: dir, argv: []string{"go", "build", "./..."}}
+		if tc.match {
+			row.want = []string{"go", "build", "-trimpath", "-ldflags=-X \"github.com/almightie0214/igor-theora/core/config.BuildSourceRoot=" + dir + "\"", "./..."}
+		}
+		rows = append(rows, row)
+	}
+	return rows
 }
 
 type goBuildRow struct {

@@ -106,7 +106,7 @@ func (h *engineHost) buildProject(ctx context.Context, cfg config.Config, logger
 	deps, reason, err := assembleProjectDeps(ctx, cfg, logger, s, func() *fileProvider { return h.provider }, h.judge, h.checkGh)
 	h.setHostingReason(strings.ToLower(cfg.Project.Path), reason)
 	if err == nil {
-		err = attachLineBudget(ctx, &deps)
+		err = attachTheoraRules(ctx, &deps)
 	}
 	if err != nil {
 		return engine.Deps{}, nil, errors.Join(err, s.Close())
