@@ -27,7 +27,7 @@ description: gate 정의와 실행 방식, 규모 예산 폐지와 남은 구조
 - 저장소 전체 줄·표·패키지 수의 규모 예산과 승인, 예산 파일 및 Budget commit은 없다. `core/policy.MeasureSource`의 `SourceLines`는 회고용 관측이지 차단 조건이 아니다. 증가한 후보도 기존 gate와 독립 검토를 거친다 (`docs/core/design/03-budgets.md`, `core/engine/merge.go`).
 - 구조 상한(`docs/core/design/03-budgets.md` §3.1): production Go 파일 logical lines 권장 400/하드 600, 테스트 파일 600/900, 함수 60/100, cyclomatic complexity 하드 15, nesting depth 하드 4. 하드 초과는 병합을 막는다. 측정은 `internal/structurecheck`의 AST 기반이며 `go/format` 결과와 원문이 다르면 hard finding이다.
 - 예외는 자동 분류 셋뿐이다: `generated`(package 앞 표준 header), `vendor`, `fixture`(`testdata` 경로 segment). 분류된 파일은 parse·metric 없이 건너뛰고 경로·header를 읽거나 판정하지 못하면(예: invalid UTF-8) 예외로 추정하지 않고 fail closed한다 (`internal/structurecheck/automatic.go`의 `automaticException`, `parse.go`). 수동 예외 manifest(`structure-exceptions.json`)·`policy_digest`·그 적용 코드는 없어졌고 우회 주석이나 CLI flag도 없다. 하드 위반은 예외 없이 병합을 막는다 (`docs/code-structure-policy.md` §7, `cmd/structurecheck/main_test.go`). 자동 분류의 검증은 `internal/structurecheck/source_test.go`가 맡는다.
-- 구조 원칙: 한 lifecycle 한 writer, 결정/저장/외부 effect/표시 분리, 잡동사니 패키지 금지. 줄 수만 맞추려는 무의미한 분할은 blocking이다. 금지 어휘(`recover`, `resume`, `settle`, `manager`, `helper`, `util`, `common` 등)는 식별자·파일명에 쓰지 않는다 (§3.2).
+- 구조 원칙: 한 lifecycle 한 writer, 결정/저장/외부 effect/표시 분리, 잡동사니 패키지 금지. 줄 수만 맞추려는 무의미한 분할은 blocking이다.
 - 코드 규칙 요약: 오류는 원인별 sentinel, 시간은 `Clock` 주입, goroutine 생성은 engine과 프로세스 출력 drain 중심, 플랫폼 분기는 지정 파일만, 로그는 `log/slog` JSON stderr.
 
 ## 테스트 계약

@@ -47,7 +47,7 @@ composition root가 domain decision까지 수행하거나, 한 객체가 provide
 
 ### 4.4 잡동사니 package 금지
 
-공유 여부가 아니라 책임 의미로 package 이름을 정한다. 식별자·파일명의 금지 어휘는 DESIGN §3.2를 따른다. 명확한 단일 도메인 의미 없는 잡동사니 package에 새 코드를 넣지 않는다.
+공유 여부가 아니라 책임 의미로 package 이름을 정한다. 명확한 단일 도메인 의미 없는 잡동사니 package에 새 코드를 넣지 않는다.
 
 ## 5. 파일 분리 기준
 

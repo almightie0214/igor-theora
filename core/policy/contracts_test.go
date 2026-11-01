@@ -128,7 +128,6 @@ func TestRepositoryPolicy(t *testing.T) {
 	}{
 		{"PolicyImports", checkPolicyImports},
 		{"PolicyNoPlatformTests", checkPolicyNoPlatformTests},
-		{"PolicyForbiddenIdentifiers", checkPolicyForbiddenIdentifiers},
 		{"PolicyNoDirectClock", checkPolicyNoDirectClock},
 		{"PolicyModuleDependencies", checkPolicyModuleDependencies},
 	} {

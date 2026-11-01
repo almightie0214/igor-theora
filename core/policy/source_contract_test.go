@@ -56,27 +56,6 @@ func checkPolicyNoPlatformTests(t *testing.T) {
 	runCases(t, checkPlatformTests, cases)
 }
 
-func checkPolicyForbiddenIdentifiers(t *testing.T) {
-	cases := []policyCase{
-		{"literals", map[string]string{"core/graph/a.go": "package graph\n// manager\nconst Text = \"legacy receipt\""}, ""},
-		{"builtin", map[string]string{"core/graph/a.go": "package graph\nfunc f() { _ = recover() }"}, ""},
-		{"sql", map[string]string{"core/store/schema.sql": "CREATE TABLE tasks (id TEXT);"}, ""},
-		{"sse", map[string]string{"core/codex/testdata/events.sse": "event: response.completed\ndata: {}\n"}, ""},
-		{"package_name", map[string]string{"core/graph/a.go": "package recover"}, "forbidden identifier"},
-		{"import_alias", map[string]string{"core/graph/a.go": "package graph\nimport recover \"fmt\"\nfunc f() { recover.Println() }"}, "forbidden identifier"},
-		{"shadow", map[string]string{"core/graph/a.go": "package graph\nfunc f() { recover := 1; _ = recover }"}, "forbidden identifier"},
-		{"selector", map[string]string{"core/graph/a.go": "package graph\nfunc f() { x.recover() }"}, "forbidden identifier"},
-		{"filename", map[string]string{"cmd/theora/COMPAT.go": "package main"}, "forbidden filename"},
-		{"sql_filename", map[string]string{"core/store/recovery.sql": "CREATE TABLE tasks (id TEXT);"}, "forbidden filename"},
-		{"sse_filename", map[string]string{"cmd/theora/testdata/replay.sse": "event: response.completed\ndata: {}\n"}, "forbidden filename"},
-	}
-
-	for _, name := range strings.Fields("Recover Recovery Resume Settle Settlement Receipt Fence Proof Replay Quarantine Preserved Legacy Compat V1 V2 Manager Helper Util Common") {
-		cases = append(cases, policyCase{name, map[string]string{"core/graph/a.go": "package graph\nvar Prefix" + name + "Suffix int"}, "forbidden identifier"})
-	}
-	runCases(t, checkIdentifiers, cases)
-}
-
 func checkPolicyNoDirectClock(t *testing.T) {
 	imports := importer.Default()
 	for _, name := range []string{"time", "context"} {
@@ -371,75 +350,6 @@ func checkPlatformTests(root string) error {
 		}
 	}
 	return nil
-}
-
-func forbiddenName(name string) bool {
-	words := strings.Fields("recover recovery resume settle settlement receipt fence proof replay quarantine preserved legacy compat v1 v2 manager helper util common")
-	for _, word := range words {
-		if strings.Contains(strings.ToLower(name), word) {
-			return true
-		}
-	}
-	return false
-}
-
-func checkIdentifiers(root string) error {
-	paths, err := sourcePaths(root)
-	if err != nil {
-		return err
-	}
-	for _, path := range paths {
-		if forbiddenName(filepath.Base(path)) {
-			return fmt.Errorf("forbidden filename: %s", path)
-		}
-	}
-	files, err := sourceFiles(root)
-	if err != nil {
-		return err
-	}
-	for path, file := range files {
-		ast.Inspect(file, func(node ast.Node) bool {
-			id, ok := node.(*ast.Ident)
-			if !ok || !forbiddenName(id.Name) {
-				return true
-			}
-			if builtinReference(file, id) && !packageDeclares(files, path, id.Name) {
-				return true
-			}
-			err = fmt.Errorf("%s: forbidden identifier %s", path, id.Name)
-			return false
-		})
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func builtinReference(file *ast.File, id *ast.Ident) bool {
-	if id.Name != "recover" || id.Obj != nil {
-		return false
-	}
-	for _, spec := range file.Imports {
-		if spec.Name != nil && spec.Name.Name == id.Name {
-			return false
-		}
-	}
-	for _, unresolved := range file.Unresolved {
-		if unresolved == id {
-			return true
-		}
-	}
-	return false
-}
-
-func packageDeclares(files map[string]*ast.File, path, name string) bool {
-	for otherPath, file := range files {
-		if filepath.Dir(otherPath) == filepath.Dir(path) && file.Scope.Lookup(name) != nil {
-			return true
-		}
-	}
-	return false
 }
 
 func checkClock(root string, imports types.Importer) error {
