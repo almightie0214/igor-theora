@@ -126,7 +126,7 @@ func checkDesignStreamReadUnlinked(t *testing.T) {
 	ctx := context.Background()
 	_, err := s.ReadDesignStream(ctx, chat, turn, 999, 0)
 	designError(t, err, ErrDesignStreamRun)
-	designError(t, s.SetDesignTurnRun(ctx, turn, 999), nil)
+	designError(t, s.seedDesignRun(ctx, turn, 999), nil)
 	_, err = s.ReadDesignStream(ctx, chat, turn, 999, 0)
 	designError(t, err, ErrDesignStreamRun)
 }

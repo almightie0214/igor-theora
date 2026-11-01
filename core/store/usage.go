@@ -4,8 +4,19 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
+
+// Input includes CachedInput, which counts tokens read from the cache.
+type Usage struct{ Input, Output, CachedInput int }
+
+type UsageRow struct {
+	ID                                  string
+	Runs, Failed, Input, Cached, Output int
+}
 
 // A judge call is one usage row; purpose is the stage.
 type JudgeCall struct {
@@ -72,6 +83,163 @@ func (s *Store) AddJudgeCall(ctx context.Context, call JudgeCall) error {
 	if _, err := s.db.ExecContext(ctx, insertJudgeUsageSQL, call.RunID, timestamp(call.At), call.GoalID, call.TaskID,
 		call.Purpose, call.Provider, call.Model, call.Status, call.Input, call.Output, call.EstimatedUSD); err != nil {
 		return fmt.Errorf("add judge usage row: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) RunTokens(ctx context.Context, ref graph.TaskRef) (map[int64]Usage, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT run_id,COALESCE(SUM(input),0),COALESCE(SUM(cached_input),0),COALESCE(SUM(output),0)
+	 FROM usage WHERE kind<>'judge' AND run_id IN (SELECT id FROM runs WHERE goal_id=? AND task_id=?) GROUP BY run_id`, ref.GoalID, ref.ID)
+	if err != nil {
+		return nil, fmt.Errorf("query run tokens: %w", err)
+	}
+	defer rows.Close()
+	tokens := map[int64]Usage{}
+	for rows.Next() {
+		var id int64
+		var u Usage
+		if err := rows.Scan(&id, &u.Input, &u.CachedInput, &u.Output); err != nil {
+			return nil, fmt.Errorf("read run tokens: %w", err)
+		}
+		tokens[id] = u
+	}
+	return tokens, rows.Err()
+}
+
+// Tokens are the model calls recorded under a Goal or Task; judge calls are reported apart.
+func usageTokensSQL(keys string) string {
+	return `(SELECT ` + keys + `,COALESCE(SUM(input),0) AS input,COALESCE(SUM(cached_input),0) AS cached_input,
+ COALESCE(SUM(output),0) AS output FROM usage WHERE kind<>'judge' GROUP BY ` + keys + `)`
+}
+
+// Run roots own a Goal's run and failure counts, so a lane or advisor child is not one.
+func usageRunsSQL(keys string) string {
+	return `(SELECT ` + keys + `,COUNT(*) AS runs,COALESCE(SUM(status='failed'),0) AS failed
+ FROM runs WHERE parent_run IS NULL GROUP BY ` + keys + `)`
+}
+
+func (s *Store) Usage(ctx context.Context, goal string) ([]UsageRow, error) {
+	query := `SELECT g.id,COALESCE(r.runs,0),COALESCE(r.failed,0),COALESCE(u.input,0),COALESCE(u.cached_input,0),COALESCE(u.output,0)
+		FROM goals g
+		LEFT JOIN ` + usageRunsSQL("goal_id") + ` r ON r.goal_id=g.id
+		LEFT JOIN ` + usageTokensSQL("goal_id") + ` u ON u.goal_id=g.id
+		WHERE g.id NOT IN ` + reservedGoals + ` OR COALESCE(r.runs,0)>0 ORDER BY g.id`
+	var args []any
+	if goal != "" {
+		var exists bool
+		if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM goals WHERE id=?)", goal).Scan(&exists); err != nil {
+			return nil, fmt.Errorf("find usage goal: %w", err)
+		}
+		if !exists {
+			return nil, fmt.Errorf("goal %q not found", goal)
+		}
+		query = `SELECT t.id,COALESCE(r.runs,0),COALESCE(r.failed,0),COALESCE(u.input,0),COALESCE(u.cached_input,0),COALESCE(u.output,0)
+			FROM tasks t
+			LEFT JOIN ` + usageRunsSQL("goal_id,task_id") + ` r ON r.goal_id=t.goal_id AND r.task_id=t.id
+			LEFT JOIN ` + usageTokensSQL("goal_id,task_id") + ` u ON u.goal_id=t.goal_id AND u.task_id=t.id
+			WHERE t.goal_id=? ORDER BY t.id`
+		args = append(args, goal)
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query usage: %w", err)
+	}
+	defer rows.Close()
+	var totals []UsageRow
+	for rows.Next() {
+		var row UsageRow
+		if err := rows.Scan(&row.ID, &row.Runs, &row.Failed, &row.Input, &row.Cached, &row.Output); err != nil {
+			return nil, fmt.Errorf("read usage: %w", err)
+		}
+		totals = append(totals, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read usage rows: %w", err)
+	}
+	return totals, nil
+}
+
+// One judge call is one usage row, so Requests counts calls and TypeSafe follows the provider column.
+type JudgeTotal struct {
+	Requests, InputTokens, OutputTokens int64
+	TypeSafeInputTokens, TypeSafeRows   int64
+}
+
+type JudgeTotals struct{ Today, Month, All JudgeTotal }
+
+func (t *JudgeTotal) add(u JudgeTotal) {
+	t.Requests += u.Requests
+	t.InputTokens += u.InputTokens
+	t.OutputTokens += u.OutputTokens
+	t.TypeSafeInputTokens += u.TypeSafeInputTokens
+	t.TypeSafeRows += u.TypeSafeRows
+}
+
+func (s *Store) JudgeMonthUSD(ctx context.Context, now time.Time) (float64, error) {
+	var total float64
+	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(estimated_usd),0) FROM usage WHERE kind='judge' AND at>=?`, now.UTC().Format("2006-01")+"-01T00:00:00Z").Scan(&total); err != nil {
+		return 0, fmt.Errorf("sum judge month cost: %w", err)
+	}
+	return total, nil
+}
+
+func (s *Store) JudgeTotals(ctx context.Context, now time.Time) (JudgeTotals, error) {
+	day := now.UTC().Format("2006-01-02")
+	var totals JudgeTotals
+	rows, err := s.db.QueryContext(ctx, `SELECT substr(at,1,10),`+judgeTotalColumns+` FROM usage WHERE kind='judge' GROUP BY substr(at,1,10),provider`)
+	if err != nil {
+		return totals, fmt.Errorf("sum judge usage: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var at string
+		var u JudgeTotal
+		if err := scanJudgeTotal(rows, &at, &u); err != nil {
+			return totals, err
+		}
+		totals.All.add(u)
+		if at == day {
+			totals.Today.add(u)
+		}
+		if strings.HasPrefix(at, day[:7]) {
+			totals.Month.add(u)
+		}
+	}
+	return totals, rows.Err()
+}
+
+const judgeTotalColumns = `COUNT(*),COALESCE(SUM(input),0),COALESCE(SUM(output),0),
+ COALESCE(SUM(CASE WHEN provider='typesafe' THEN input END),0),COUNT(CASE WHEN provider='typesafe' THEN 1 END)`
+
+func (s *Store) JudgeUsageBy(ctx context.Context, goal string) (map[string]JudgeTotal, error) {
+	query := `SELECT goal_id,` + judgeTotalColumns + ` FROM usage WHERE kind='judge' GROUP BY goal_id,provider`
+	var args []any
+	if goal != "" {
+		query = `SELECT task_id,` + judgeTotalColumns + ` FROM usage WHERE kind='judge' AND goal_id=? GROUP BY task_id,provider`
+		args = append(args, goal)
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query judge usage: %w", err)
+	}
+	defer rows.Close()
+	totals := map[string]JudgeTotal{}
+	for rows.Next() {
+		var id string
+		var u JudgeTotal
+		if err := scanJudgeTotal(rows, &id, &u); err != nil {
+			return nil, err
+		}
+		t := totals[id]
+		t.add(u)
+		totals[id] = t
+	}
+	return totals, rows.Err()
+}
+
+func scanJudgeTotal(rows *sql.Rows, id *string, u *JudgeTotal) error {
+	if err := rows.Scan(id, &u.Requests, &u.InputTokens, &u.OutputTokens, &u.TypeSafeInputTokens, &u.TypeSafeRows); err != nil {
+		return fmt.Errorf("read judge usage: %w", err)
 	}
 	return nil
 }

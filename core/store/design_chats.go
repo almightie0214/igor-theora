@@ -207,39 +207,8 @@ func designChatForWrite(ctx context.Context, tx *sql.Tx, id int64) (DesignChat, 
 	return scanDesignChat(tx.QueryRowContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id WHERE c.id=?`, id), false)
 }
 
-func (s *Store) PendingDesignTurn(ctx context.Context) (*DesignTurn, error) {
-	turns, err := s.pendingDesignTurns(ctx, `t.id=(`+designDispatchCandidate+`) ORDER BY t.id LIMIT 1`)
-	if err != nil || len(turns) == 0 {
-		return nil, err
-	}
-	return &turns[0], nil
-}
-
 func (s *Store) PendingDesignTurns(ctx context.Context) ([]DesignTurn, error) {
 	return s.pendingDesignTurns(ctx, `t.id=(`+designDispatchCandidate+`) ORDER BY t.id`)
-}
-
-func (s *Store) SetDesignTurnRun(ctx context.Context, id, runID int64) (err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer rollback(tx, &err)
-	if err = recordDesignExecution(ctx, tx, id, runID); err != nil {
-		return err
-	}
-	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET run_id=? WHERE id=? AND answer IS NULL AND error=''`, runID, id)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
-	if err == nil && n == 0 {
-		return ErrDesignTurnNotPending
-	}
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
 }
 
 // The reply is durable before the turn is exposed; the run stays open for cleanup and a stopped turn cannot consume it.
@@ -288,10 +257,6 @@ func (s *Store) FailDesignTurn(ctx context.Context, id, runID int64, line string
 	return tx.Commit()
 }
 
-func (s *Store) SaveDesignDraft(ctx context.Context, chat int64, card []byte, at time.Time) (int64, error) {
-	return s.saveDesignDraft(ctx, chat, 0, card, at)
-}
-
 func (s *Store) saveDesignDraft(ctx context.Context, chat, turn int64, card []byte, at time.Time) (revision int64, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -331,51 +296,6 @@ func (s *Store) saveDesignDraft(ctx context.Context, chat, turn int64, card []by
 		return 0, err
 	}
 	return revision, tx.Commit()
-}
-
-func (s *Store) BeginDesignRegistration(ctx context.Context, chat, revision int64) (card []byte, err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer rollback(tx, &err)
-	c, err := designChatForWrite(ctx, tx, chat)
-	if err != nil {
-		return nil, err
-	}
-	if err = checkDesignChoice(ctx, tx, chat); err != nil {
-		return nil, err
-	}
-	if c.Pending {
-		return nil, ErrDesignTurnPending
-	}
-	if len(c.Draft) == 0 || c.Revision != revision {
-		return nil, ErrDesignDraftChanged
-	}
-	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET registering_revision=? WHERE id=?`, revision, chat); err != nil {
-		return nil, err
-	}
-	return c.Draft, tx.Commit()
-}
-
-func (s *Store) FinishDesignRegistration(ctx context.Context, chat int64, goalID string, at time.Time) error {
-	if goalID == "" {
-		return errors.New("design registration requires goal id")
-	}
-	res, err := s.db.ExecContext(ctx, `UPDATE design_chats SET goal_id=?,registered_at=?,registering_revision=NULL WHERE id=? AND registering_revision IS NOT NULL AND goal_id IS NULL`, goalID, timestamp(at), chat)
-	return affected(res, err, "finish design registration")
-}
-
-func (s *Store) CancelDesignRegistration(ctx context.Context, chat int64) (err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer rollback(tx, &err)
-	if err = cancelDesignRegistration(ctx, tx, chat); err != nil {
-		return err
-	}
-	return tx.Commit()
 }
 
 // Only the first user turn identifies the card; a numeric continuation is not a match.

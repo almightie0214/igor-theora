@@ -47,7 +47,7 @@ func checkAttemptReturnLater(t *testing.T) {
 		}
 		returnReader(t, f)
 	}
-	cycles, err := f.db.ModelCycles(f.ctx)
+	cycles, err := f.db.ModelCycleNotices(f.ctx)
 	designOK(t, err)
 	decisions, err := f.db.Decisions(f.ctx, ref(f.task("t1")))
 	designOK(t, err)

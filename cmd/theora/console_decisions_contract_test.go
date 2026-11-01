@@ -71,7 +71,7 @@ func decisionReadSeed(t *testing.T, s *store.Store, project, situation string) s
 	}
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	question := consoleHumanQuestion(t, s, ref)
-	chat, turn, err := s.PutTaskQuestion(t.Context(), ref, question, "", "sandbox", "kept question", at)
+	chat, turn, err := s.CompleteTaskQuestion(t.Context(), ref, question, "", "sandbox", "kept question", at)
 	designOK(t, err)
 	open, err := s.HumanQuestions(t.Context(), ref)
 	designOK(t, err)
@@ -174,7 +174,7 @@ func decisionReadHistorySeed(t *testing.T, s *store.Store, project string, d sto
 		t.Fatal("expected the linked human question only", questions)
 	}
 	human := questions[0].Seq
-	chat, turn, err := s.PutTaskQuestion(ctx, ref, human, "", "sandbox", marker+" display", at)
+	chat, turn, err := s.CompleteTaskQuestion(ctx, ref, human, "", "sandbox", marker+" display", at)
 	designOK(t, err)
 	answer, err := s.AcceptDesignTurn(ctx, chat, store.DesignTurnInput{Text: marker + " answer"}, at)
 	designOK(t, err)

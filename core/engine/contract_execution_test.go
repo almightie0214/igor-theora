@@ -271,7 +271,7 @@ func addExecutionGoal(t *testing.T, f *fixture, id string, tasks []graph.Task, e
 }
 
 func executionSQL(t *testing.T, f *fixture, query string, args ...any) {
-	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}

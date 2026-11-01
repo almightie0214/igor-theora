@@ -215,8 +215,13 @@ func caseChatDraftCollision(t *testing.T) {
 				chat, err = f.db.AddDesignChat(f.ctx, "sandbox", nil, f.clock.Now())
 				designOK(t, err)
 			}
-			_, err := f.db.SaveDesignDraft(f.ctx, chat, []byte(briefJSON(draftGoal(id))), f.clock.Now())
-			designOK(t, err)
+			if other {
+				_, err := seedIdleDesignDraft(t, f, chat, []byte(briefJSON(draftGoal(id))))
+				designOK(t, err)
+			} else {
+				_, err := f.db.SaveDesignTurnDraft(f.ctx, chat, turn.ID, []byte(briefJSON(draftGoal(id))), f.clock.Now())
+				designOK(t, err)
+			}
 			f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 				if n == 0 {
 					return response(toolCall("save_draft", map[string]any{"design": "sample design", "goal": draftGoal(id)})), nil
@@ -346,7 +351,7 @@ func caseDesignRelatedGoals(t *testing.T) {
 	first := queueDesign(t, f, registered.ChatID, "review related responsibilities")
 	other := draftGoal("other-draft")
 	other["related_goals"] = []string{"unrelated"}
-	_, err := f.db.SaveDesignDraft(f.ctx, first.ChatID, []byte(briefJSON(other)), f.clock.Now())
+	_, err := f.db.SaveDesignTurnDraft(f.ctx, first.ChatID, first.ID, []byte(briefJSON(other)), f.clock.Now())
 	designOK(t, err)
 	before := designWorkSnapshot(t, f)
 	requests := make(chan codex.Request, 1)
@@ -369,12 +374,12 @@ func caseDesignRelatedGoals(t *testing.T) {
 			if row.ids != nil {
 				card["related_goals"] = row.ids
 			}
-			revision, err := f.db.SaveDesignDraft(f.ctx, first.ChatID, []byte(briefJSON(card)), f.clock.Now())
-			designOK(t, err)
 			turn := first
 			if i > 0 {
 				turn = queueDesign(t, f, first.ChatID, row.name)
 			}
+			revision, err := f.db.SaveDesignTurnDraft(f.ctx, turn.ChatID, turn.ID, []byte(briefJSON(card)), f.clock.Now())
+			designOK(t, err)
 			designOK(t, f.e.startDesigner(f.ctx))
 			finishDesigner(t, f)
 			if readDesignTurn(t, f, turn).Answer != "context read" {
@@ -430,7 +435,7 @@ func caseDesignRelatedErrors(t *testing.T) {
 			if mode == "missing target" {
 				card["related_goals"] = []string{"missing"}
 			}
-			_, err := f.db.SaveDesignDraft(f.ctx, turn.ChatID, []byte(briefJSON(card)), f.clock.Now())
+			_, err := f.db.SaveDesignTurnDraft(f.ctx, turn.ChatID, turn.ID, []byte(briefJSON(card)), f.clock.Now())
 			designOK(t, err)
 			if mode == "invalid stored list" {
 				executionSQL(t, f, `UPDATE goals SET related_goals='null' WHERE id='sample'`)

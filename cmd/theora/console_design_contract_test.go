@@ -66,9 +66,6 @@ func caseConsoleDesignRegisterLocks(t *testing.T) {
 		for _, text := range []string{"while locked", "등록 g r1", "초안삭제 r1"} {
 			designRefused(t, h, s, chat, fmt.Sprintf(`{"chat":%d,"text":%q}`, chat, text), 409)
 		}
-		if _, err := s.BeginDesignRegistration(context.Background(), chat, 1); !errors.Is(err, store.ErrDesignTurnPending) {
-			t.Fatal(err)
-		}
 	})
 	t.Run("stale without goal", func(t *testing.T) {
 		dir, s, _, _ := writeConsole(t)
@@ -104,9 +101,8 @@ func caseConsoleDesignRegisterLocks(t *testing.T) {
 	t.Run("stale send", func(t *testing.T) {
 		dir, s, _, _ := writeConsole(t)
 		chat := designDraft(t, s, issueSpec)
-		if _, err := s.BeginDesignRegistration(context.Background(), chat, 1); err != nil {
-			t.Fatal(err)
-		}
+		// An old in-progress marker has no live writer.
+		compareSQL(t, compareDB(t, dir), `UPDATE design_chats SET registering_revision=1 WHERE id=?`, chat)
 		designStatus(t, designPost(designFresh(dir, s), "/design/send", chat, 0, "new message"), 200, "")
 		designUnlocked(t, s, chat)
 	})
@@ -186,22 +182,23 @@ func consoleReadyDesign(t *testing.T, s *store.Store) int64 {
 	_, turns := designDecisionChat(t, s, chat)
 	source := turns[0]
 	designOK(t, s.AnswerDesignTurnThen(ctx, source.ID, source.RunID, "review", store.DesignTurnMeta{}, at, &store.DesignTurnNext{Kind: "review", Text: "review g"}))
-	pending, err := s.PendingDesignTurn(ctx)
+	pending, err := s.PendingDesignTurns(ctx)
 	designOK(t, err)
-	if pending == nil || pending.Kind != "review" {
+	if len(pending) == 0 || pending[0].Kind != "review" {
 		t.Fatal(pending)
 	}
 	run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design_review", StartedAt: at})
 	designOK(t, err)
-	designOK(t, s.SetDesignTurnRun(ctx, pending.ID, run))
+	_, err = s.ClaimDesignQueue(ctx, chat, pending[0].ID, 0, run, at)
+	designOK(t, err)
 	designOK(t, s.FinishRun(ctx, run, "succeeded", "", `{"revision":1,"goal":"g","review":{"verdict":"pass","summary":"ready"}}`, at))
-	designOK(t, s.AnswerDesignTurn(ctx, pending.ID, run, "PASS", store.DesignTurnMeta{}, at))
+	designOK(t, s.AnswerDesignTurn(ctx, pending[0].ID, run, "PASS", store.DesignTurnMeta{}, at))
 	return chat
 }
 
 func caseConsoleDesignSend(t *testing.T) {
 	testHome(t)
-	_, s, c, h := writeConsole(t)
+	dir, s, c, h := writeConsole(t)
 	wakes := 0
 	c.wakeEngine = func(string, string) { wakes++ }
 	snapshot := designRead(t, h, "/api/snapshot")
@@ -224,10 +221,8 @@ func caseConsoleDesignSend(t *testing.T) {
 		designStatus(t, designPost(h, "/design/send", 0, 0, text), 400, "")
 	}
 	chat := designDraft(t, s, issueSpec)
-	if _, err := s.BeginDesignRegistration(context.Background(), chat, 1); err != nil {
-		t.Fatal(err)
-	}
-	designOK(t, s.FinishDesignRegistration(context.Background(), chat, "g", time.Now()))
+	// Preserve a historical chat-level registration, which has no live writer.
+	compareSQL(t, compareDB(t, dir), `UPDATE design_chats SET goal_id='g',registered_at=? WHERE id=?`, time.Now().UTC().Format(time.RFC3339), chat)
 	designStatus(t, designPost(h, "/design/send", chat, 0, "again"), 200, "")
 	if wakes != 2 {
 		t.Fatal("accepted send did not wake the engine", wakes)
@@ -287,11 +282,11 @@ func designDraft(t *testing.T, s *store.Store, card string) int64 {
 	at := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)
 	chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "새로운 설계"}, at)
 	designOK(t, err)
-	designAnswered(t, s, turn, false)
-	r, err := s.SaveDesignDraft(ctx, chat, []byte(card), at)
+	r, err := s.SaveDesignTurnDraft(ctx, chat, turn, []byte(card), at)
 	if err != nil || r != 1 {
 		t.Fatal(r, err)
 	}
+	designAnswered(t, s, turn, false)
 	return chat
 }
 

@@ -63,7 +63,7 @@ func chatWithRows(t *testing.T, s *Store, text string, at time.Time) (int64, int
 	files := []DesignAttachment{{Name: "notes.md", Mime: "text/plain", Data: []byte(text)}}
 	chat, turn, err := s.AddDesignTurn(ctx, 0, DesignTurnInput{Text: text, Attachments: files}, at)
 	designError(t, err, nil)
-	_, err = s.PutDesignDraft(ctx, chat, "draft", []byte(`{"title":"draft"}`), at)
+	_, err = s.seedDesignDraft(ctx, chat, "draft", []byte(`{"title":"draft"}`), at)
 	designError(t, err, nil)
 	return chat, turn
 }
@@ -71,7 +71,7 @@ func chatWithRows(t *testing.T, s *Store, text string, at time.Time) (int64, int
 func chatRun(t *testing.T, s *Store, turn int64, at time.Time) int64 {
 	run, err := s.StartRun(context.Background(), Run{GoalID: DesignGoal, TaskID: DesignTask, Stage: "design", StartedAt: at})
 	designError(t, err, nil)
-	designError(t, s.SetDesignTurnRun(context.Background(), turn, run), nil)
+	designError(t, s.seedDesignRun(context.Background(), turn, run), nil)
 	return run
 }
 

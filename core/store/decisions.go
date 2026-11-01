@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -148,4 +149,49 @@ func (s *Store) DecisionTasks(ctx context.Context) ([]graph.TaskRef, error) {
 		refs = append(refs, ref)
 	}
 	return refs, rows.Err()
+}
+
+func recordAttemptChoice(ctx context.Context, tx *sql.Tx, run Run, body string, value advisorValue) error {
+	if run.Status != "succeeded" {
+		return nil
+	}
+	if strings.TrimSpace(value.CallID) == "" {
+		return fmt.Errorf("failure choice requires its submit_advice call_id")
+	}
+	var advice AttemptAdvice
+	if err := json.Unmarshal([]byte(body), &advice); err != nil {
+		return err
+	}
+	_, err := recordDecision(ctx, tx, Decision{RunID: run.ID, CallID: value.CallID, Goal: advice.Goal, Task: advice.Task,
+		Attempt: run.Attempt, Round: run.Round, Situation: body, Choice: run.Result, Reason: value.Reason}, run.FinishedAt)
+	return err
+}
+
+func attemptDecisionOwner(ctx context.Context, tx *sql.Tx, d Decision) error {
+	run, err := scanRun(tx.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE id=?", d.RunID))
+	if err != nil {
+		return err
+	}
+	var request int64
+	if err := tx.QueryRowContext(ctx, `SELECT advice_run FROM advisor_requests WHERE run_id=? AND advice_run IS NOT NULL`, run.ID).Scan(&request); err != nil {
+		return err
+	}
+	body, err := attemptChoiceBody(ctx, tx, run)
+	if err != nil {
+		return err
+	}
+	if _, err = advisorParent(ctx, tx, run.ParentRun, request, "failure", body); err != nil {
+		return err
+	}
+	var value advisorValue
+	if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
+		return err
+	}
+	if err := value.check(request, "failure", run.Status); err != nil {
+		return err
+	}
+	if run.Status != "succeeded" || d.CallID != value.CallID || d.Situation != body || d.Choice != run.Result || d.Reason != value.Reason || len(d.Paths) != 0 {
+		return fmt.Errorf("failure decision must equal its submitted advisor result and source")
+	}
+	return nil
 }

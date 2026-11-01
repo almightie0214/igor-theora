@@ -241,7 +241,7 @@ func checkInputQuestionSources(t *testing.T) {
 	ctx := context.Background()
 	var parent int64
 	designError(t, s.db.QueryRow(`SELECT parent_run FROM runs WHERE id=(SELECT advisor_run FROM human_questions WHERE id=?)`, f.question).Scan(&parent), nil)
-	q, err := s.RecordAdvisorQuestion(ctx, parent, "choose-account", "Choose an account", "", designAt())
+	q, err := s.RecordDecisionQuestion(ctx, parent, "choose-account", "Choose an account", "", 0, designAt())
 	designError(t, err, nil)
 	source, body := q.Seq, q.Payload
 	child, err := s.StartAdvisor(ctx, parent, source, "question", body, designAt())
@@ -362,7 +362,7 @@ func inputDecisionMessage(t *testing.T, s *Store, ref graph.TaskRef, run int64, 
 	if kind == "tell answer" {
 		designError(t, s.Tell(ctx, ref, "Choice B", "human"), nil)
 	} else {
-		chat, _, err := s.PutTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
+		chat, _, err := s.seedTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
 		designError(t, err, nil)
 		turn, err := s.AcceptDesignTurn(ctx, chat, DesignTurnInput{Text: "Choice B"}, at)
 		designError(t, err, nil)

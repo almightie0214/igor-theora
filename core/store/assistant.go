@@ -89,26 +89,6 @@ func (s *Store) HandoverTurn(ctx context.Context, key string) (DesignTurn, error
 	return turns[0], nil
 }
 
-func (s *Store) AssistantBlockedEvents(ctx context.Context) ([]Event, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT e.seq,e.run_id,e.payload
- FROM (SELECT DISTINCT run_id FROM design_turns WHERE run_id IS NOT NULL) r
- CROSS JOIN events e ON e.run_id=r.run_id AND e.kind='note'
- WHERE json_valid(e.payload) AND json_type(e.payload,'$.assistant_blocked')='object' ORDER BY e.seq`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var events []Event
-	for rows.Next() {
-		var event Event
-		if err := rows.Scan(&event.Seq, &event.RunID, &event.Payload); err != nil {
-			return nil, err
-		}
-		events = append(events, event)
-	}
-	return events, rows.Err()
-}
-
 // Fresh packets carry answers, not the external tool results that exposed a run.
 func (s *Store) AssistantTaintedRuns(ctx context.Context, runs []int64) (map[int64]bool, error) {
 	return s.assistantMarkedRuns(ctx, runs, false)

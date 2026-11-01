@@ -307,11 +307,6 @@ func dependenciesMissing(ctx context.Context, db rowReader, goal, id string) (bo
 	return missing, nil
 }
 
-func (s *Store) DependenciesDone(ctx context.Context, ref graph.TaskRef) (bool, error) {
-	missing, err := dependenciesMissing(ctx, s.db, ref.GoalID, ref.ID)
-	return !missing, err
-}
-
 func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition) error {
 	if err := checkAttemptTransition(ctx, tx, task, tr); err != nil {
 		return err

@@ -39,7 +39,7 @@ func checkTaskQuestionIdentity(t *testing.T) {
 	for _, s := range []*Store{a, b} {
 		go func(s *Store) {
 			<-start
-			chat, turn, err := s.PutTaskQuestion(ctx, ref, question, "initial", "sandbox", taskQuestionBody, at)
+			chat, turn, err := s.seedTaskQuestion(ctx, ref, question, "initial", "sandbox", taskQuestionBody, at)
 			results <- result{chat, turn, err}
 		}(s)
 	}
@@ -98,14 +98,14 @@ func checkTaskQuestionSettings(t *testing.T, a, b *Store, id, run, question, fir
 	_, err := a.MarkDesignTurnsRead(ctx, c.ID, []int64{first})
 	designError(t, err, nil)
 	before, oldTurns := readDesignChat(t, a, c.ID)
-	_, _, err = b.PutTaskQuestion(ctx, ref, question, "replacement", "sandbox", taskQuestionBody, at.Add(time.Hour))
+	_, _, err = b.seedTaskQuestion(ctx, ref, question, "replacement", "sandbox", taskQuestionBody, at.Add(time.Hour))
 	designError(t, err, nil)
 	after, oldNow := readDesignChat(t, a, c.ID)
 	if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(oldTurns, oldNow) {
 		t.Fatal("retry changed settings, time or unread state", after, oldNow)
 	}
 	later := taskWaitQuestion(t, a, run, at)
-	chat, turn, err := b.PutTaskQuestion(ctx, ref, later, "replacement", "sandbox", "later", at)
+	chat, turn, err := b.seedTaskQuestion(ctx, ref, later, "replacement", "sandbox", "later", at)
 	designError(t, err, nil)
 	if chat != c.ID || turn == first {
 		t.Fatalf("later question did not reuse room: %d %d", chat, turn)
@@ -119,7 +119,7 @@ func checkTaskQuestionSettings(t *testing.T, a, b *Store, id, run, question, fir
 func checkTaskQuestionOther(t *testing.T, s *Store, ref graph.TaskRef, question, chat int64, at time.Time) {
 	ctx := context.Background()
 	other := graph.TaskRef{GoalID: ref.GoalID, ID: "b"}
-	if _, _, err := s.PutTaskQuestion(ctx, other, question, "", "sandbox", taskQuestionBody, at); err == nil {
+	if _, _, err := s.seedTaskQuestion(ctx, other, question, "", "sandbox", taskQuestionBody, at); err == nil {
 		t.Fatal("linked a question to another task")
 	}
 	_, err := s.db.Exec(`UPDATE tasks SET attempt=1,status='running' WHERE goal_id=? AND id=?`, other.GoalID, other.ID)
@@ -127,7 +127,7 @@ func checkTaskQuestionOther(t *testing.T, s *Store, ref graph.TaskRef, question,
 	run, err := s.StartRun(ctx, Run{GoalID: other.GoalID, TaskID: other.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
 	designError(t, err, nil)
 	seq := taskWaitQuestion(t, s, run, at)
-	id, _, err := s.PutTaskQuestion(ctx, other, seq, "", "sandbox", "other task", at)
+	id, _, err := s.seedTaskQuestion(ctx, other, seq, "", "sandbox", "other task", at)
 	designError(t, err, nil)
 	if id == chat {
 		t.Fatal("different tasks share a room")
@@ -146,7 +146,7 @@ func checkTaskQuestionFailure(t *testing.T) {
 	} {
 		_, err := s.db.Exec(query)
 		designError(t, err, nil)
-		if _, _, err := s.PutTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at); err == nil {
+		if _, _, err := s.seedTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at); err == nil {
 			t.Fatal("display failure accepted")
 		}
 		queueCounts(t, s, 0, 0, 0)
@@ -165,19 +165,19 @@ func checkTaskQuestionFailure(t *testing.T) {
 		{ref, question, "wrong", taskQuestionBody},
 		{ref, question, "sandbox", " "},
 	} {
-		if _, _, err := s.PutTaskQuestion(ctx, tc.ref, tc.seq, "", tc.mode, tc.body, at); err == nil {
+		if _, _, err := s.seedTaskQuestion(ctx, tc.ref, tc.seq, "", tc.mode, tc.body, at); err == nil {
 			t.Fatalf("invalid display accepted: %+v", tc)
 		}
 		queueCounts(t, s, 0, 0, 0)
 	}
 	designError(t, s.Tell(ctx, ref, "answer", "human"), nil)
-	if _, _, err := s.PutTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at); err == nil {
+	if _, _, err := s.seedTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at); err == nil {
 		t.Fatal("answered question acquired a display")
 	}
 	fresh := taskWaitQuestion(t, s, run, at)
-	_, _, err := s.PutTaskQuestion(ctx, ref, fresh, "", "sandbox", taskQuestionBody, at)
+	_, _, err := s.seedTaskQuestion(ctx, ref, fresh, "", "sandbox", taskQuestionBody, at)
 	designError(t, err, nil)
-	if _, _, err := s.PutTaskQuestion(ctx, ref, fresh, "", "sandbox", "different", at); err == nil {
+	if _, _, err := s.seedTaskQuestion(ctx, ref, fresh, "", "sandbox", "different", at); err == nil {
 		t.Fatal("retry overwrote question body")
 	}
 	inputCount(t, s.db, `SELECT count(*) FROM design_turns WHERE answer='different'`, 0)
@@ -187,7 +187,7 @@ func checkTaskQuestionRequests(t *testing.T) {
 	s := newStore(t)
 	ref, _, question := humanQuestionTask(t, s)
 	ctx, at := context.Background(), designAt()
-	chat, turn, err := s.PutTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
+	chat, turn, err := s.seedTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
 	designError(t, err, nil)
 	request := fmt.Sprintf("task-question:%d", question)
 	// A matching hash makes an unguarded duplicate lookup succeed, not just conflict.
@@ -223,7 +223,7 @@ func checkTaskQuestionReset(t *testing.T) {
 			s := newStore(t)
 			ref, _, question := humanQuestionTask(t, s)
 			ctx, at := context.Background(), designAt()
-			chat, turn, err := s.PutTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
+			chat, turn, err := s.seedTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
 			designError(t, err, nil)
 			designError(t, s.CompactDesignChat(ctx, chat, "old checkpoint", []int64{turn}, true, 0, at), nil)
 			setTaskQuestionResetState(t, s, ref, chat, turn, state)
@@ -265,11 +265,11 @@ func checkTaskQuestionResetFailure(t *testing.T) {
 	defer a.Close()
 	ref, run, question := humanQuestionTask(t, a)
 	ctx, at := context.Background(), designAt()
-	chat, turn, err := a.PutTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
+	chat, turn, err := a.seedTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
 	designError(t, err, nil)
 	designError(t, a.CompactDesignChat(ctx, chat, "old checkpoint", []int64{turn}, true, 0, at), nil)
 	later := taskWaitQuestion(t, a, run, at)
-	_, _, err = a.PutTaskQuestion(ctx, ref, later, "", "sandbox", "later question", at)
+	_, _, err = a.seedTaskQuestion(ctx, ref, later, "", "sandbox", "later question", at)
 	designError(t, err, nil)
 	b, err := OpenReadOnly(path)
 	designError(t, err, nil)

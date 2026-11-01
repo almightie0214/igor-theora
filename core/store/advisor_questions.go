@@ -7,10 +7,6 @@ import (
 	"time"
 )
 
-func (s *Store) RecordAdvisorQuestion(ctx context.Context, runID int64, callID, question, contextText string, at time.Time) (Event, error) {
-	return s.RecordDecisionQuestion(ctx, runID, callID, question, contextText, 0, at)
-}
-
 func (s *Store) RecordDecisionQuestion(ctx context.Context, runID int64, callID, question, contextText string, sourceDecision int64, at time.Time) (out Event, err error) {
 	if strings.TrimSpace(callID) == "" || strings.TrimSpace(question) == "" {
 		return out, &DecisionInputError{Reason: "advisor question requires call_id and question"}

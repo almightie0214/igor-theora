@@ -235,13 +235,13 @@ func taskQuestionPublisher(t *testing.T, s *store.Store, ref graph.TaskRef, prio
 	if prior {
 		question := consoleHumanQuestion(t, s, ref)
 		return func() (int64, error) {
-			chat, _, err := s.PutTaskQuestion(ctx, ref, question, model, mode, "choose path\nhuman only\nselect this", at)
+			chat, _, err := s.CompleteTaskQuestion(ctx, ref, question, model, mode, "choose path\nhuman only\nselect this", at)
 			return chat, err
 		}
 	}
 	parent, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
 	designOK(t, err)
-	source, err := s.RecordAdvisorQuestion(ctx, parent, "ask-account", "Which account?", "", at)
+	source, err := s.RecordDecisionQuestion(ctx, parent, "ask-account", "Which account?", "", 0, at)
 	designOK(t, err)
 	child, err := s.StartAdvisor(ctx, parent, source.Seq, "question", source.Payload, at)
 	designOK(t, err)

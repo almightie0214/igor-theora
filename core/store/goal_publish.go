@@ -5,24 +5,6 @@ import (
 	"fmt"
 )
 
-func (s *Store) SetGoalIssue(ctx context.Context, goal string, number int) (err error) {
-	if number <= 0 {
-		return fmt.Errorf("issue number must be positive")
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin Goal issue: %w", err)
-	}
-	defer rollback(tx, &err)
-	if err = rejectCompletedGoal(ctx, tx, goal); err != nil {
-		return err
-	}
-	if _, err = tx.ExecContext(ctx, "UPDATE goals SET issue=? WHERE id=?", number, goal); err != nil {
-		return fmt.Errorf("record Goal issue: %w", err)
-	}
-	return tx.Commit()
-}
-
 func (s *Store) SetGoalIssueIfMissing(ctx context.Context, goal string, number int) (written bool, err error) {
 	if number <= 0 {
 		return false, fmt.Errorf("issue number must be positive")

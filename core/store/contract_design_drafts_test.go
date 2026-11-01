@@ -48,7 +48,7 @@ func checkDesignDraftDependencyLists(t *testing.T) {
 			chat := readyDraft(t, s)
 			card := strings.Replace(readyCard, `"title":"Work"`, `"title":"Work"`+row.field, 1)
 			card = strings.TrimSuffix(card, "]}") + `,{"id":"b","title":"B","spec":"s","touches":["core/"]}]}`
-			revision, err := s.PutDesignDraft(ctx, chat, "ready", []byte(card), at)
+			revision, err := s.seedDesignDraft(ctx, chat, "ready", []byte(card), at)
 			designError(t, err, nil)
 			draftPass(t, s, chat, revision, "pass", "done", "")
 			_, err = s.RegisterReadyDesign(ctx, chat, "ready", revision, at)
@@ -71,7 +71,7 @@ func checkDesignDraftRevisions(t *testing.T, s *Store, chat int64) {
 		id   string
 		want int64
 	}{{"first", 1}, {"second", 1}, {"first", 2}, {"first", 3}} {
-		revision, err := s.PutDesignDraft(ctx, chat, tc.id, []byte(`{"title":"`+tc.id+` draft","id":"`+tc.id+`"}`), at)
+		revision, err := s.seedDesignDraft(ctx, chat, tc.id, []byte(`{"title":"`+tc.id+` draft","id":"`+tc.id+`"}`), at)
 		designError(t, err, nil)
 		if revision != tc.want {
 			t.Fatalf("%s revision = %d, want %d", tc.id, revision, tc.want)
@@ -85,15 +85,12 @@ func checkDesignDraftRevisions(t *testing.T, s *Store, chat int64) {
 	if _, err := s.db.Exec(`UPDATE design_drafts SET goal_id='registered' WHERE chat_id=? AND id='first'`, chat); err != nil {
 		t.Fatal(err)
 	}
-	revision, err := s.PutDesignDraft(ctx, chat, "first", []byte(`{"title":"edited"}`), at)
+	revision, err := s.seedDesignDraft(ctx, chat, "first", []byte(`{"title":"edited"}`), at)
 	designError(t, err, nil)
 	drafts, err = s.DesignDrafts(ctx, chat)
 	designError(t, err, nil)
 	if revision != 4 || drafts[0].GoalID != "registered" || drafts[1].GoalID != "" || string(drafts[0].Body) != `{"title":"edited"}` {
 		t.Fatalf("draft links = %+v", drafts)
-	}
-	if _, err := s.PutDesignDraft(ctx, chat, " ", nil, at); err == nil {
-		t.Fatal("accepted a draft without an id")
 	}
 }
 
@@ -104,11 +101,11 @@ func checkDesignDraftAfterRegistration(t *testing.T, s *Store, chat int64, at ti
 	}
 	turn, err := s.AcceptDesignTurn(ctx, chat, DesignTurnInput{Text: "after registration"}, at)
 	designError(t, err, nil)
-	revision, err := s.PutDesignDraft(ctx, chat, "first", []byte(`{"title":"after"}`), at)
+	revision, err := s.seedDesignDraft(ctx, chat, "first", []byte(`{"title":"after"}`), at)
 	designError(t, err, nil)
-	pending, err := s.PendingDesignTurn(ctx)
+	pending, err := s.PendingDesignTurns(ctx)
 	designError(t, err, nil)
-	if turn.ID == 0 || revision != 5 || pending == nil || pending.ID != turn.ID {
+	if turn.ID == 0 || revision != 5 || len(pending) == 0 || pending[0].ID != turn.ID {
 		t.Fatalf("turn = %+v, revision = %d, pending = %+v", turn, revision, pending)
 	}
 	stored, _ := readDesignChat(t, s, chat)
@@ -131,7 +128,7 @@ func readyDraft(t *testing.T, s *Store) int64 {
 	ctx, at := context.Background(), designAt()
 	chat, turn := newDesignChat(t, s, "Ready chat", at)
 	designError(t, s.AnswerDesignTurn(ctx, turn, 17, "answer", DesignTurnMeta{}, at), nil)
-	_, err := s.PutDesignDraft(ctx, chat, "ready", []byte(readyCard), at)
+	_, err := s.seedDesignDraft(ctx, chat, "ready", []byte(readyCard), at)
 	designError(t, err, nil)
 	return chat
 }
@@ -173,7 +170,7 @@ func changeReadyDraft(t *testing.T, s *Store, chat int64, mode string) {
 	ctx, at := context.Background(), designAt()
 	switch mode {
 	case "changed":
-		_, err := s.PutDesignDraft(ctx, chat, "ready", []byte(readyCard), at)
+		_, err := s.seedDesignDraft(ctx, chat, "ready", []byte(readyCard), at)
 		designError(t, err, nil)
 	case "changes_requested":
 		draftPass(t, s, chat, 1, mode, "done", "")
@@ -346,7 +343,7 @@ func checkEarlierDraftPass(t *testing.T, s *Store, a, b int64, tasks []graph.Tas
 func passDraftCard(t *testing.T, s *Store, chat int64, id, title, task string, want int64) int64 {
 	ctx, at := context.Background(), designAt()
 	card := fmt.Sprintf(`{"id":%q,"title":%q,"spec":"Goal spec","tasks":[{"id":%q,"title":"Task","spec":"Task spec","touches":["sample.go"],"allowed":["sample.go"]}]}`, id, title, task)
-	revision, err := s.PutDesignDraft(ctx, chat, id, []byte(card), at)
+	revision, err := s.seedDesignDraft(ctx, chat, id, []byte(card), at)
 	designError(t, err, nil)
 	if revision != want {
 		t.Fatalf("revision = %d, want %d", revision, want)
@@ -426,7 +423,7 @@ func checkDesignDraftRegisteredRevision(t *testing.T) {
 			}
 			_, err := s.db.Exec(`UPDATE design_drafts SET registered_run=? WHERE chat_id=? AND id='ready'`, run, chat)
 			designError(t, err, nil)
-			_, err = s.PutDesignDraft(ctx, chat, "ready", []byte(readyCard), at)
+			_, err = s.seedDesignDraft(ctx, chat, "ready", []byte(readyCard), at)
 			designError(t, err, nil)
 			draftPass(t, s, chat, 2, "pass", "done", "")
 			drafts, draftErr := s.DesignDrafts(ctx, chat)

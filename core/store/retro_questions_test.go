@@ -95,7 +95,7 @@ func checkRetroQuestionHistory(t *testing.T) {
 
 func retroQuestionAdvisor(t *testing.T, s *Store, parent int64, call, category string) (Run, string) {
 	ctx := context.Background()
-	source, err := s.RecordAdvisorQuestion(ctx, parent, call, "선택 필요", "상황", designAt())
+	source, err := s.RecordDecisionQuestion(ctx, parent, call, "선택 필요", "상황", 0, designAt())
 	designError(t, err, nil)
 	child, err := s.StartAdvisor(ctx, parent, source.Seq, "question", source.Payload, designAt())
 	designError(t, err, nil)

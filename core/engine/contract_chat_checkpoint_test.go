@@ -170,8 +170,8 @@ func checkChatCheckpointManual(t *testing.T) {
 	f.writeSettings(`{"assistant":{"name":"나래","mode":"sandbox","folders":[],"rules":[],"detect_threshold":0.8}}`)
 	first := queueDesign(t, f, chat, "exposed input")
 	completeChatInput(t, f, first, strings.Repeat("答", 500), true)
-	_, err := f.db.PutDesignDraft(f.ctx, chat, "draft", []byte(`{"id":"draft","title":"keep","spec":"checkpoint draft","design":"keep draft"}`), f.clock.Now())
-	designOK(t, err)
+	// Completed history has no pending turn for SaveDesignTurnDraft.
+	executionSQL(t, f, `INSERT INTO design_drafts(chat_id,id,title,revision,body,updated_at) VALUES(?,'draft','keep',1,?,?)`, chat, `{"id":"draft","title":"keep","spec":"checkpoint draft","design":"keep draft"}`, f.clock.Now().UTC().Format(time.RFC3339))
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if !agent.CheckpointRequest(req) {
 			t.Error("manual compaction ran tools")
@@ -243,7 +243,7 @@ func checkCheckpointMemoryAsk(t *testing.T, f *fixture, chat int64) {
 	})
 	f.tick()
 	awaitSignal(t, f.waitCtx, clock.entered)
-	asks, err := f.db.PendingAssistantAsks(f.ctx)
+	asks, err := pendingAssistantAsks(f)
 	designOK(t, err)
 	if len(asks) != 1 || asks[0].Path != path {
 		t.Fatal("checkpoint taint did not require a memory approval", asks)

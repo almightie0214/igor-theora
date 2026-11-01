@@ -69,7 +69,7 @@ func checkAttemptReturnCompare(t *testing.T) {
 	if task := f.task("t1"); task.Compare != before || task.Status != graph.Done || task.Attempt != 2 {
 		t.Fatal("new initialization changed completed fixed comparison", task)
 	}
-	cycles, err := f.db.ModelCycles(f.ctx)
+	cycles, err := f.db.ModelCycleNotices(f.ctx)
 	designOK(t, err)
 	if len(cycles) != 0 {
 		t.Fatal("compare cycled", cycles)

@@ -115,7 +115,7 @@ func checkDesignNoticeSources(t *testing.T) {
 		if gotChat != chat || gotTurn != turn {
 			t.Fatal("old input not returned", chat, turn, gotChat, gotTurn)
 		}
-		marked, err := s.HasChatMark(ctx, fmt.Sprintf("delivery:%d:%d", chat, turn))
+		marked, err := chatMark(ctx, s.db, fmt.Sprintf("delivery:%d:%d", chat, turn))
 		if err != nil || marked {
 			t.Fatal("old input gained source", marked, err)
 		}

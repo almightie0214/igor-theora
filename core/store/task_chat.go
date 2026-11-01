@@ -103,21 +103,6 @@ func (value advisorValue) checkTaskQuestion() error {
 
 const taskQuestionSourceSQL = `SELECT h.at,t.seq FROM task_questions q JOIN human_questions h ON h.id=q.id JOIN tasks t ON t.goal_id=h.goal_id AND t.id=h.task_id WHERE q.id=?3 AND t.status<>'done' AND NOT (t.status='blocked' AND substr(COALESCE(t.blocked_reason,''),1,8)='closed: ')`
 
-// PutTaskQuestion prepares a display link; callers do not dispatch a designer for this turn.
-// The transaction form also lets the question owner commit its result and display together.
-func (s *Store) PutTaskQuestion(ctx context.Context, ref graph.TaskRef, question int64, model, mode, body string, at time.Time) (chat, turn int64, err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, 0, err
-	}
-	defer rollback(tx, &err)
-	chat, turn, err = putTaskQuestion(ctx, tx, ref, question, model, mode, body, at)
-	if err != nil {
-		return 0, 0, err
-	}
-	return chat, turn, tx.Commit()
-}
-
 // CompleteTaskQuestion omits an unshown question that is no longer current.
 // Its writer lock keeps a concurrent answer or new execution from reviving the question.
 func (s *Store) CompleteTaskQuestion(ctx context.Context, ref graph.TaskRef, question int64, model, mode, body string, at time.Time) (chat, turn int64, err error) {

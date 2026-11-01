@@ -451,8 +451,8 @@ func hostForwardAdmission(t *testing.T) {
 	from, _ := consoleProjectSources(a.Path).resolve("")
 	to, _ := consoleProjectSources(b.Path).resolve("")
 	key := fmt.Sprintf("forward:%s:%d:%d:%s", from.ID, chat, turn, to.ID)
-	found, err := pb.deps.Store.HasChatMark(ctx, key)
-	designOK(t, err)
+	var found bool
+	designOK(t, compareDB(t, b.Path).QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM chat_marks WHERE key=?)`, key).Scan(&found))
 	if found {
 		t.Fatal("failed admission left event marker")
 	}

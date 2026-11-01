@@ -413,7 +413,7 @@ func assistantTurnReviewInput(t *testing.T) {
 	case <-f.waitCtx.Done():
 		t.Fatal("untrusted input approval did not arrive before the test deadline")
 	}
-	asks, err := f.db.PendingAssistantAsks(f.ctx)
+	asks, err := pendingAssistantAsks(f)
 	designOK(t, err)
 	if len(asks) != 1 || briefJSON(asks[0].Argv) != briefJSON(argv) {
 		t.Fatal("tainted task command did not retain the default ask rule", asks)
@@ -445,7 +445,7 @@ func checkAssistantTurnReviewAnswer(t *testing.T, mode string) {
 	if mode == "tainted card" {
 		run, err = f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
 		designOK(t, err)
-		designOK(t, f.db.SetDesignTurnRun(f.ctx, question.ID, run))
+		designOK(t, claimDesignTurn(t, f, question.ID, run))
 		designOK(t, f.e.writeNote(f.ctx, run, map[string]any{"assistant_taint": "history"}))
 		designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", f.clock.Now()))
 	}
@@ -720,7 +720,7 @@ func checkAssistantStream(t *testing.T, f *fixture) {
 func openAssistantRun(t *testing.T, f *fixture, turn store.DesignTurn) int64 {
 	runID, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
 	designOK(t, err)
-	designOK(t, f.db.SetDesignTurnRun(f.ctx, turn.ID, runID))
+	designOK(t, claimDesignTurn(t, f, turn.ID, runID))
 	reopenDesignQueue(t, f)
 
 	return runID
@@ -804,7 +804,7 @@ func assistantAskLifetime(t *testing.T, mode string) {
 	})
 	f.tick()
 	release := assistantAskWait(t, f, clock, outputs)
-	asks, err := f.db.PendingAssistantAsks(f.ctx)
+	asks, err := pendingAssistantAsks(f)
 	designOK(t, err)
 	if len(asks) != 1 || asks[0].Path != path {
 		t.Fatal("missing approval", asks)
@@ -876,11 +876,11 @@ func checkAssistantCloseRetry(t *testing.T, f *fixture, chat int64, clock assist
 	if stop {
 		f.e.designers[chat].cancel()
 		finishDesigner(t, f)
-		state, err := f.db.AssistantAskState(f.ctx, ask.RunID, ask.Seq)
+		active, err := f.db.AssistantRunActive(f.ctx, ask.RunID)
 		designOK(t, err)
 		_, err = f.db.DecideAssistantAsk(f.ctx, ask.RunID, ask.Seq, "allow", "human", f.clock.Now())
-		if state != "closed" || !errors.Is(err, store.ErrAssistantAskExpired) {
-			t.Fatal("canceled run left an open approval", state, err)
+		if active || !errors.Is(err, store.ErrAssistantAskExpired) {
+			t.Fatal("canceled run left an open approval", active, err)
 		}
 		return
 	}

@@ -10,11 +10,12 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func caseConsoleDesignStop(t *testing.T) {
 	testHome(t)
-	_, s, c, h := writeConsole(t)
+	dir, s, c, h := writeConsole(t)
 	ctx := context.Background()
 	wakes := 0
 	c.wakeEngine = func(string, string) { wakes++ }
@@ -32,12 +33,8 @@ func caseConsoleDesignStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	registered := designDraft(t, s, issueSpec)
-	if _, err := s.BeginDesignRegistration(ctx, registered, 1); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.FinishDesignRegistration(ctx, registered, "registered", c.now()); err != nil {
-		t.Fatal(err)
-	}
+	// Historical chat-level registration has no live writer.
+	compareSQL(t, compareDB(t, dir), `UPDATE design_chats SET goal_id='registered',registered_at=? WHERE id=?`, c.now().UTC().Format(time.RFC3339), registered)
 	t.Run("rejections leave state unchanged", func(t *testing.T) {
 		for _, tc := range []struct {
 			body string

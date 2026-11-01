@@ -50,32 +50,6 @@ func (s *Store) AssistantRunActive(ctx context.Context, runID int64) (bool, erro
 	return active, err
 }
 
-func (s *Store) PendingAssistantAsks(ctx context.Context) ([]AssistantAsk, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT e.run_id,json_extract(e.payload,'$.assistant_ask')
- FROM (SELECT id FROM runs WHERE status='running' AND stage='design') r
- CROSS JOIN events e ON e.run_id=r.id AND e.kind='note'
- WHERE json_valid(e.payload) AND json_type(e.payload,'$.assistant_ask')='object'
- AND EXISTS(SELECT 1 FROM design_turns t WHERE t.run_id=r.id AND t.answer IS NULL AND t.error='')
- AND NOT EXISTS(SELECT 1 FROM events d WHERE d.run_id=e.run_id AND d.kind='note' AND json_valid(d.payload) AND json_extract(d.payload,'$.assistant_decision.seq')=json_extract(e.payload,'$.assistant_ask.seq')) ORDER BY e.seq`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var asks []AssistantAsk
-	for rows.Next() {
-		var ask AssistantAsk
-		var raw string
-		if err := rows.Scan(&ask.RunID, &raw); err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal([]byte(raw), &ask); err != nil {
-			return nil, err
-		}
-		asks = append(asks, ask)
-	}
-	return asks, rows.Err()
-}
-
 const assistantDecisionSQL = `SELECT json_extract(payload,'$.assistant_decision.decision') FROM events WHERE run_id=? AND kind='note' AND json_valid(payload) AND json_extract(payload,'$.assistant_decision.seq')=? ORDER BY seq LIMIT 1`
 
 func assistantDecision(ctx context.Context, q rowReader, runID, seq int64) (string, error) {
@@ -98,10 +72,6 @@ func assistantAskState(ctx context.Context, q rowReader, runID, seq int64) (stri
  WHEN (`+assistantActiveSQL+`) AND EXISTS(`+assistantAsksSQL+` AND e.run_id=? AND json_extract(e.payload,'$.assistant_ask.seq')=?)
  THEN 'open' ELSE 'closed' END FROM current`, runID, seq, runID, runID, seq).Scan(&state)
 	return state, err
-}
-
-func (s *Store) AssistantAskState(ctx context.Context, runID, seq int64) (string, error) {
-	return assistantAskState(ctx, s.db, runID, seq)
 }
 
 func (s *Store) DecideAssistantAsk(ctx context.Context, runID, seq int64, decision, by string, now time.Time) (ask AssistantAsk, err error) {

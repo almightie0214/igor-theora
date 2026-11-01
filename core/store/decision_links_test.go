@@ -177,7 +177,7 @@ func checkDecisionSourceJSON(t *testing.T, s *Store, ref graph.TaskRef, d Decisi
 
 func checkDecisionSourceUnlinked(t *testing.T, s *Store, run int64, d Event) {
 	ctx := context.Background()
-	q, err := s.RecordAdvisorQuestion(ctx, run, "unlinked", "일반 질문", "맥락", designAt())
+	q, err := s.RecordDecisionQuestion(ctx, run, "unlinked", "일반 질문", "맥락", 0, designAt())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func checkDecisionSourceIdentity(t *testing.T, s *Store, d Decision, q Event) {
 			t.Fatal("질문 원천 변경에 같은 call_id 허용", source)
 		}
 	}
-	if _, err := s.RecordAdvisorQuestion(ctx, d.RunID, "question", "어느 방향인가?", "판단 맥락", designAt()); err == nil {
+	if _, err := s.RecordDecisionQuestion(ctx, d.RunID, "question", "어느 방향인가?", "판단 맥락", 0, designAt()); err == nil {
 		t.Fatal("기존 질문 writer로 연결 참조 삭제 허용")
 	}
 	stored, err := decisionSourceStored(t, s, q.RunID, q.Seq, "question")

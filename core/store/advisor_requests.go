@@ -253,24 +253,6 @@ func linkAdvisorResult(ctx context.Context, tx *sql.Tx, run Run) error {
 	return err
 }
 
-func linkHumanQuestion(ctx context.Context, tx *sql.Tx, run Run, value advisorValue) error {
-	var goal, task string
-	if err := tx.QueryRowContext(ctx, runTaskSQL("?"), run.ParentRun).Scan(&goal, &task); err != nil {
-		return err
-	}
-	summary, instruction := value.Need, value.Recommendation
-	if strings.TrimSpace(summary) == "" {
-		summary = value.Summary
-	}
-	if strings.TrimSpace(instruction) == "" {
-		instruction = value.Instruction
-	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO human_questions(advisor_run,goal_id,task_id,summary,instruction,reason,category,at)
- VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(advisor_run) DO NOTHING`,
-		run.ID, goal, task, summary, instruction, value.Reason, value.Category, timestamp(run.FinishedAt))
-	return err
-}
-
 func advisorInputSQL() string {
 	return `INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_decision,source_question,source_run)
  SELECT goal_id,task_id,?2,?3,?4,?5,?6,?7 FROM (` + runTaskSQL("?1") + `) WHERE 1
@@ -328,6 +310,40 @@ func (value advisorValue) check(request int64, kind, status string) error {
 	}
 	if !valid {
 		return fmt.Errorf("invalid advisor verdict for request kind")
+	}
+	return nil
+}
+
+func taskAdvisorExecution(ctx context.Context, tx *sql.Tx, run Run) error {
+	source, kind, err := advisorRequest(ctx, tx, run.ID)
+	if err != nil {
+		return err
+	}
+	if kind != "failure" {
+		return taskQuestionExecution(ctx, tx, run.ParentRun)
+	}
+	parentRun, err := scanRun(tx.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE id=?", run.ParentRun))
+	if err != nil {
+		return err
+	}
+	body, err := attemptAdviceBody(ctx, tx, parentRun)
+	if err != nil {
+		return err
+	}
+	parent, err := advisorParent(ctx, tx, run.ParentRun, source, kind, body)
+	if err != nil {
+		return err
+	}
+	if err := currentAttemptAdvice(ctx, tx, parent, body); err != nil {
+		return err
+	}
+	var active bool
+	if err := tx.QueryRowContext(ctx, `SELECT t.status='running' AND t.execution_selected=1 FROM tasks t
+ WHERE t.goal_id=? AND t.id=?`, parent.GoalID, parent.TaskID).Scan(&active); err != nil {
+		return err
+	}
+	if !active {
+		return fmt.Errorf("failure question requires its active Task execution")
 	}
 	return nil
 }

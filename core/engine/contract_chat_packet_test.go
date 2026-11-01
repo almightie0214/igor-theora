@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -34,8 +35,8 @@ func checkChatPacket(t *testing.T) {
 	designOK(t, f.db.AppendEvent(f.ctx, run, "tool_result", `{"output":"PRIVATE-TOOL"}`, f.clock.Now()))
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, first.ID, run, "earlier answer", store.DesignTurnMeta{Notice: "PRIVATE-NOTICE"}, f.clock.Now()))
 	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "{}", f.clock.Now()))
-	_, err = f.db.PutDesignDraft(f.ctx, chat, "open", []byte(`{"id":"open","title":"open","spec":"packet draft","design":"BODY-open"}`), f.clock.Now())
-	designOK(t, err)
+	// An unselected draft belongs to completed history, not the next input.
+	executionSQL(t, f, `INSERT INTO design_drafts(chat_id,id,title,revision,body,updated_at) VALUES(?,'open','open',1,?,?)`, chat, `{"id":"open","title":"open","spec":"packet draft","design":"BODY-open"}`, f.clock.Now().UTC().Format(time.RFC3339))
 	registerContextDraft(t, f, chat, map[string]any{"id": "registered", "title": "registered", "spec": "packet draft", "design": "BODY-registered"})
 	f.write(".theora/assistant/memory/MEMORY.md", "memory index")
 	f.write("uncommitted.txt", "change")
@@ -88,9 +89,9 @@ func checkChatNewChatPacket(t *testing.T) {
 	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "{}", f.clock.Now()))
 	answer, err := f.db.AnswerDesignChoice(f.ctx, origin.ChatID, origin.ID, []store.DesignAnswer{{OptionID: "new-chat", Text: "separate this topic"}, {OptionID: "continue", Text: "keep the other work here"}}, store.DesignTurnInput{RequestID: "choice", Model: origin.Model}, f.clock.Now())
 	designOK(t, err)
-	pending, err := f.db.PendingDesignTurn(f.ctx)
+	pending, err := f.db.PendingDesignTurns(f.ctx)
 	designOK(t, err)
-	if pending == nil || pending.ChatID != origin.ChatID || pending.ID != answer.ID {
+	if len(pending) == 0 || pending[0].ChatID != origin.ChatID || pending[0].ID != answer.ID {
 		t.Fatal("original chat answer is not pending", pending)
 	}
 	requests := make(chan codex.Request, 1)
@@ -103,7 +104,7 @@ func checkChatNewChatPacket(t *testing.T) {
 		t.Fatal("original chat run did not start", f.log.String())
 	}
 	finishDesigner(t, f)
-	row := readDesignTurn(t, f, *pending)
+	row := readDesignTurn(t, f, pending[0])
 	if row.Answer != "continued plan" || row.Error != "" || row.RunID == 0 || row.RunID == run {
 		t.Fatal("original chat answer did not run", row, f.log.String())
 	}
@@ -204,7 +205,7 @@ func caseChatReviewRestart(t *testing.T) {
 	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1})
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design_review", StartedAt: f.clock.Now()})
 	designOK(t, err)
-	designOK(t, f.db.SetDesignTurnRun(f.ctx, turn.ID, run))
+	designOK(t, claimDesignTurn(t, f, turn.ID, run))
 	reopenDesignQueue(t, f)
 	f.provider.set("/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		return designReviewResponse(), nil

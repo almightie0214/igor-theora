@@ -46,21 +46,6 @@ func (s *Store) ModelTurn(ctx context.Context, ref graph.TaskRef, attempt int) (
 	return &plan, nil
 }
 
-func (s *Store) RecordModelTurn(ctx context.Context, ref graph.TaskRef, plan ModelTurn, at time.Time) (err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin model turn: %w", err)
-	}
-	defer rollback(tx, &err)
-	if err := RecordModelTurnTx(ctx, tx, ref, plan, at); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit model turn: %w", err)
-	}
-	return nil
-}
-
 // The caller can bind the snapshot and first cycle to the same transaction as its apply note.
 func RecordModelTurnTx(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, plan ModelTurn, at time.Time) error {
 	if err := checkModelTurn(plan); err != nil {
@@ -144,26 +129,4 @@ func modelTurnOwner(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, plan Mod
 		return fmt.Errorf("comparison model turn cannot cycle")
 	}
 	return nil
-}
-
-func (s *Store) ModelCycles(ctx context.Context) ([]Event, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT seq,run_id,at,kind,payload FROM events
- WHERE kind='note' AND CASE WHEN json_valid(payload) THEN json_type(payload,'$.model_cycle')='object' ELSE 0 END ORDER BY seq`)
-	if err != nil {
-		return nil, fmt.Errorf("query model cycles: %w", err)
-	}
-	defer rows.Close()
-	var events []Event
-	for rows.Next() {
-		var event Event
-		var at string
-		if err := rows.Scan(&event.Seq, &event.RunID, &at, &event.Kind, &event.Payload); err != nil {
-			return nil, fmt.Errorf("read model cycle: %w", err)
-		}
-		if event.At, err = time.Parse(time.RFC3339, at); err != nil {
-			return nil, fmt.Errorf("read model cycle time: %w", err)
-		}
-		events = append(events, event)
-	}
-	return events, rows.Err()
 }

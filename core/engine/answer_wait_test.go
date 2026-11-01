@@ -66,7 +66,7 @@ func seedHumanQuestion(f *fixture, runID string) error {
 	if err != nil {
 		return err
 	}
-	event, err := f.db.RecordAdvisorQuestion(f.ctx, id, "human-question", "사람만 정할 수 있는 결정", "", f.clock.Now())
+	event, err := f.db.RecordDecisionQuestion(f.ctx, id, "human-question", "사람만 정할 수 있는 결정", "", 0, f.clock.Now())
 	if err != nil {
 		return err
 	}

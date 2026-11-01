@@ -32,7 +32,7 @@ func taskPostAdvisor(t *testing.T, s *Store) (graph.TaskRef, int64, Run, string)
 	ref := addTasks(t, s)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	parent := humanQuestionRun(t, s, ref, "implement", 1, at)
-	source, err := s.RecordAdvisorQuestion(ctx, parent, "ask", "인증이 필요하다", "실패 상황", at)
+	source, err := s.RecordDecisionQuestion(ctx, parent, "ask", "인증이 필요하다", "실패 상황", 0, at)
 	designError(t, err, nil)
 	child, err := s.StartAdvisor(ctx, parent, source.Seq, "question", source.Payload, at)
 	designError(t, err, nil)
@@ -275,7 +275,7 @@ func checkTaskPostCompleteInactive(t *testing.T) {
 			}
 			inputCount(t, s.db, `SELECT count(*) FROM design_chats`, 0)
 			inputCount(t, s.db, `SELECT count(*) FROM design_turns`, 0)
-			if _, _, err := s.PutTaskQuestion(ctx, ref, question, "initial", "sandbox", taskQuestionBody, designAt()); err == nil {
+			if _, _, err := s.seedTaskQuestion(ctx, ref, question, "initial", "sandbox", taskQuestionBody, designAt()); err == nil {
 				t.Fatal("엄격한 저장 경계가 해소/폐기된 질문을 수용")
 			}
 		})

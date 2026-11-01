@@ -19,7 +19,7 @@ type taskAnswerFixture struct {
 func newTaskAnswer(t *testing.T, s *Store) taskAnswerFixture {
 	ref, _, question := humanQuestionTask(t, s)
 	ctx, at := context.Background(), designAt()
-	chat, _, err := s.PutTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
+	chat, _, err := s.seedTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
 	designError(t, err, nil)
 	d, err := s.AcceptDesignTurn(ctx, chat, DesignTurnInput{Text: "確定した回答", AcceptsChoices: true}, at)
 	designError(t, err, nil)

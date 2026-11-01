@@ -62,7 +62,7 @@ func checkDraftRegistration(t *testing.T, mode string) {
 	}
 	f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		if mode == "changed" {
-			_, err := f.db.SaveDesignDraft(f.ctx, turn.ChatID, []byte(briefJSON(card)), f.clock.Now())
+			_, err := f.db.SaveDesignTurnDraft(f.ctx, turn.ChatID, turn.ID, []byte(briefJSON(card)), f.clock.Now())
 			designOK(t, err)
 		}
 		return passReview(), nil
@@ -149,7 +149,7 @@ func checkDraftSuccess(t *testing.T, f *fixture, turn store.DesignTurn, mode str
 
 func requestDraftReview(t *testing.T, f *fixture, chat int64, card map[string]any) store.DesignTurn {
 	request := queueDesign(t, f, chat, "register draft")
-	revision, err := f.db.SaveDesignDraft(f.ctx, request.ChatID, []byte(briefJSON(card)), f.clock.Now())
+	revision, err := f.db.SaveDesignTurnDraft(f.ctx, request.ChatID, request.ID, []byte(briefJSON(card)), f.clock.Now())
 	designOK(t, err)
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
 	designOK(t, err)
@@ -162,12 +162,12 @@ func requestDraftReview(t *testing.T, f *fixture, chat int64, card map[string]an
 	designOK(t, f.db.SetDesignRunResult(f.ctx, run, value))
 	designOK(t, f.db.AnswerDesignTurnThen(f.ctx, request.ID, run, value.Text, store.DesignTurnMeta{Notice: notice}, f.clock.Now(), &store.DesignTurnNext{Kind: "review", Text: "review"}))
 	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", briefJSON(value), f.clock.Now()))
-	next, err := f.db.PendingDesignTurn(f.ctx)
+	next, err := f.db.PendingDesignTurns(f.ctx)
 	designOK(t, err)
-	if next == nil || next.Kind != "review" {
+	if len(next) == 0 || next[0].Kind != "review" {
 		t.Fatal(next)
 	}
-	return *next
+	return next[0]
 }
 
 func checkDraftReset(t *testing.T, after bool) {
@@ -285,8 +285,8 @@ func caseDesignRegisterReadFailure(t *testing.T) {
 		t.Fatal("read failure called the reviewer")
 	}
 	checkDesignReviewUnregistered(t, f, chat)
-	pending, err := f.db.PendingDesignTurn(f.ctx)
-	if err != nil || pending != nil {
+	pending, err := f.db.PendingDesignTurns(f.ctx)
+	if err != nil || len(pending) != 0 {
 		t.Fatal("failed review remained executable", pending, err)
 	}
 }
@@ -303,9 +303,9 @@ func TestDraftReviewHistory(t *testing.T) {
 	f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return designReviewResponse(), nil })
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
-	next, err := f.db.PendingDesignTurn(f.ctx)
+	next, err := f.db.PendingDesignTurns(f.ctx)
 	designOK(t, err)
-	designOK(t, f.db.StopDesignTurn(f.ctx, next.ChatID, next.ID, f.clock.Now()))
+	designOK(t, f.db.StopDesignTurn(f.ctx, next[0].ChatID, next[0].ID, f.clock.Now()))
 	card = draftGoal("b")
 	card["design"] = "B design"
 	other := requestDraftReview(t, f, turn.ChatID, card)

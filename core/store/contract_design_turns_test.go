@@ -135,9 +135,9 @@ func checkStoreDesignTurnsLifecycle(t *testing.T) {
 		}
 		_, _, err := s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "again"}, at)
 		designError(t, err, ErrDesignTurnPending)
-		pending, err := s.PendingDesignTurn(ctx)
+		pending, err := s.PendingDesignTurns(ctx)
 		designError(t, err, nil)
-		if pending == nil || pending.ID != first {
+		if len(pending) == 0 || pending[0].ID != first {
 			t.Fatal(pending)
 		}
 	})
@@ -167,9 +167,9 @@ func checkStoreDesignTurnsLifecycle(t *testing.T) {
 		if c.Pending || turns[0].RunID != 18 || turns[0].Error != "failed" {
 			t.Fatal(c, turns)
 		}
-		p, err := s.PendingDesignTurn(ctx)
+		p, err := s.PendingDesignTurns(ctx)
 		designError(t, err, nil)
-		if p != nil {
+		if len(p) != 0 {
 			t.Fatal(p)
 		}
 	})
@@ -178,9 +178,9 @@ func checkStoreDesignTurnsLifecycle(t *testing.T) {
 		designError(t, err, nil)
 		_, _, err = s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "next"}, at)
 		designError(t, err, nil)
-		p, err := s.PendingDesignTurn(ctx)
+		p, err := s.PendingDesignTurns(ctx)
 		designError(t, err, nil)
-		if p == nil || p.ID != third {
+		if len(p) == 0 || p[0].ID != third {
 			t.Fatal(p)
 		}
 		designError(t, s.AnswerDesignTurn(ctx, third, 0, "", DesignTurnMeta{Notice: DesignSteeredText}, at), nil)
@@ -279,7 +279,7 @@ func checkStoreDesignTurnUsage(t *testing.T) {
 	ctx, at := context.Background(), designAt()
 	chat, turn := newDesignChat(t, s, "question", at)
 	run := fieldRun(t, s, "design", "", true)
-	designError(t, s.SetDesignTurnRun(ctx, turn, run), nil)
+	designError(t, s.seedDesignRun(ctx, turn, run), nil)
 	recordUsage(t, s, run, Usage{Input: 10, CachedInput: 4, Output: 2}, at)
 	designError(t, s.AppendEvent(ctx, run, "model_response", `{"Provider":"claude","Model":"answer","Usage":{"Input":7,"CachedInput":2,"Output":4,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Tried":[{"Provider":"codex","Model":"tried","Usage":{"Input":3,"CachedInput":1,"Output":1,"Known":{"Input":true,"CachedInput":true,"Output":true}}}]}`, at), nil)
 	designError(t, s.AppendEvent(ctx, run, "model_response", `{"Provider":"claude","Model":"refresh","Refresh":true,"Usage":{"Input":5,"CachedInput":3,"Output":0,"Known":{"Input":true,"CachedInput":true,"Output":true}}}`, at), nil)
@@ -369,9 +369,9 @@ func checkStoreDesignAttachments(t *testing.T) {
 	chat, first, err := s.AddDesignTurn(ctx, 0, input, at)
 	designError(t, err, nil)
 	t.Run("pending input", func(t *testing.T) {
-		pending, err := s.PendingDesignTurn(ctx)
+		pending, err := s.PendingDesignTurns(ctx)
 		designError(t, err, nil)
-		if pending == nil || pending.ID != first || pending.Model != input.Model || len(pending.Attachments) != 2 {
+		if len(pending) == 0 || pending[0].ID != first || pending[0].Model != input.Model || len(pending[0].Attachments) != 2 {
 			t.Fatal(pending)
 		}
 	})
@@ -498,7 +498,7 @@ func checkStoreDesignTurnStop(t *testing.T) {
 	ctx, at := context.Background(), designAt()
 	chat, turn, err := s.AddDesignTurn(ctx, 0, DesignTurnInput{Text: "question", Attachments: []DesignAttachment{{Name: "note.txt", Mime: "text/plain", Data: []byte("keep me")}}}, at)
 	designError(t, err, nil)
-	_, err = s.SaveDesignDraft(ctx, chat, []byte(`{"id":"g","title":"draft"}`), at)
+	_, err = s.saveDesignDraft(ctx, chat, 0, []byte(`{"id":"g","title":"draft"}`), at)
 	designError(t, err, nil)
 	other, otherTurn := newDesignChat(t, s, "other", at)
 	otherBefore, otherTurns := readDesignChat(t, s, other)
@@ -537,9 +537,9 @@ func checkStoreDesignTurnStop(t *testing.T) {
 	if !reflect.DeepEqual(attachments, gotAttachments) || !reflect.DeepEqual(otherBefore, otherAfter) || !reflect.DeepEqual(otherTurns, gotOtherTurns) {
 		t.Fatal("stop changed attachments or another chat")
 	}
-	pending, err := s.PendingDesignTurn(ctx)
+	pending, err := s.PendingDesignTurns(ctx)
 	designError(t, err, nil)
-	if pending == nil || pending.ID != otherTurn {
+	if len(pending) == 0 || pending[0].ID != otherTurn {
 		t.Fatal("stopped turn remained pending", pending)
 	}
 	designError(t, s.StopDesignTurn(ctx, chat, turn, at.Add(2*time.Minute)), ErrDesignTurnNotPending)
@@ -602,12 +602,13 @@ func testDesignStopWinner(t *testing.T) {
 	}
 	chat, turn := newDesignChat(t, s, "registered", at)
 	designError(t, s.AnswerDesignTurn(ctx, turn, 17, "answer", DesignTurnMeta{}, at), nil)
-	_, err := s.SaveDesignDraft(ctx, chat, []byte(`{"id":"g"}`), at)
+	_, err := s.saveDesignDraft(ctx, chat, 0, []byte(`{"id":"g"}`), at)
 	designError(t, err, nil)
-	_, err = s.BeginDesignRegistration(ctx, chat, 1)
+	_, err = s.db.ExecContext(ctx, `UPDATE design_chats SET registering_revision=1 WHERE id=?`, chat)
 	designError(t, err, nil)
 	// A registered chat keeps taking input; the completed turn is simply not pending.
 	designError(t, s.StopDesignTurn(ctx, chat, turn, at), ErrDesignTurnNotPending)
-	designError(t, s.FinishDesignRegistration(ctx, chat, "g", at), nil)
+	_, err = s.db.ExecContext(ctx, `UPDATE design_chats SET goal_id='g',registered_at=?,registering_revision=NULL WHERE id=?`, timestamp(at), chat)
+	designError(t, err, nil)
 	designError(t, s.StopDesignTurn(ctx, chat, turn, at), ErrDesignTurnNotPending)
 }

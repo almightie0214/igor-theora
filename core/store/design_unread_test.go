@@ -61,7 +61,7 @@ func checkUnreadCounts(t *testing.T) {
 	steeredChat, queued := queuedTurn(t, s, "steer")
 	_, steeredTurns := readDesignChat(t, s, steeredChat)
 	run := fieldRun(t, s, "design", "", true)
-	designError(t, s.SetDesignTurnRun(ctx, steeredTurns[0].ID, run), nil)
+	designError(t, s.seedDesignRun(ctx, steeredTurns[0].ID, run), nil)
 	_, err = s.PromoteDesignQueue(ctx, steeredChat, queued.ID, 0, at)
 	designError(t, err, nil)
 	designError(t, s.AnswerDesignTurn(ctx, steeredTurns[0].ID, run, "늦은 답", DesignTurnMeta{}, at), ErrDesignSteered)

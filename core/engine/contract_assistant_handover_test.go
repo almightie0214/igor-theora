@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -37,7 +38,7 @@ func seedAssistantHandover(t *testing.T, f *fixture) store.DesignTurn {
 	designOK(t, err)
 	executionSQL(t, f, `UPDATE design_turns SET request_id=? WHERE id=?`, key, turnID)
 	for _, mark := range []string{key, fmt.Sprintf("handover-chat:%d", chat)} {
-		designOK(t, f.db.SaveChatMark(f.ctx, mark, graph.TaskRef{GoalID: "g1", ID: "t1"}, f.clock.Now()))
+		executionSQL(t, f, `INSERT INTO chat_marks(key,goal_id,task_id,at) VALUES(?,'g1','t1',?)`, mark, f.clock.Now().UTC().Format(time.RFC3339))
 	}
 	turn, err := f.db.HandoverTurn(f.ctx, key)
 	designOK(t, err)
@@ -155,7 +156,7 @@ func approveHandoverCommand(t *testing.T, f *fixture, turn store.DesignTurn, clo
 	case <-f.waitCtx.Done():
 		t.Fatal("approval did not arrive before the test deadline")
 	}
-	asks, err := f.db.PendingAssistantAsks(f.ctx)
+	asks, err := pendingAssistantAsks(f)
 	designOK(t, err)
 	if len(asks) != 1 || !reflect.DeepEqual(asks[0].Argv, []string{"theora", "task", "tell", "g1/t1", "fix the cause"}) || asks[0].Cwd != f.dir || !asks[0].Outside {
 		t.Fatal("wrong approval card", asks)
@@ -217,10 +218,7 @@ func checkUnownedHandover(t *testing.T, f *fixture, original store.DesignTurn, j
 	turn := queueAssistant(t, f, chat, "old handover input")
 	executionSQL(t, f, `UPDATE design_turns SET request_id=? WHERE id=?`, key, turn.ID)
 	checkHandoverRecord(t, f, fmt.Sprintf("handover-chat:%d", chat), 0, "", "")
-	found, err := f.db.HasChatMark(f.ctx, key)
-	if err != nil || !found {
-		t.Fatal("old creation record is required for this case", found, err)
-	}
+	checkHandoverRecord(t, f, key, 1, "g1", "t1")
 	request := handoverScript(f)
 	for i := 0; i < 2; i++ {
 		if i == 1 {
@@ -253,7 +251,7 @@ func checkDesignHandoverCarry(t *testing.T) {
 		t.Fatal(first)
 	}
 	told := fmt.Sprintf("handover-told:%d", first.ID)
-	designOK(t, f.db.SaveChatMark(f.ctx, told, graph.TaskRef{GoalID: "g1", ID: "t1"}, f.clock.Now()))
+	executionSQL(t, f, `INSERT INTO chat_marks(key,goal_id,task_id,at) VALUES(?,'g1','t1',?)`, told, f.clock.Now().UTC().Format(time.RFC3339))
 	reopenDesignQueue(t, f)
 	judge := &assistantReviewJudge{score: .9}
 	f.e.deps.Judge = judge

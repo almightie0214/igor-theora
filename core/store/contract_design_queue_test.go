@@ -96,7 +96,7 @@ func checkDesignQueueClaimSnapshot(t *testing.T) {
 	chat, d := queuedTurn(t, s, "claim")
 	_, turns := readDesignChat(t, s, chat)
 	firstRun := fieldRun(t, s, "design", "", true)
-	designError(t, s.SetDesignTurnRun(ctx, turns[0].ID, firstRun), nil)
+	designError(t, s.seedDesignRun(ctx, turns[0].ID, firstRun), nil)
 	promoted, err := s.PromoteDesignQueue(ctx, chat, d.ID, 0, at)
 	designError(t, err, nil)
 	if promoted.Delivery != "steer" || promoted.Model != d.Model || !reflect.DeepEqual(promoted.Attachments, d.Attachments) {
@@ -269,7 +269,7 @@ func testDesignQueueBound(t *testing.T) {
 				designError(t, err, nil)
 			}
 			run := fieldRun(t, s, "design", "", true)
-			designError(t, s.SetDesignTurnRun(ctx, steer.ID, run), nil)
+			designError(t, s.seedDesignRun(ctx, steer.ID, run), nil)
 			before, err := s.DesignDeliveries(ctx, active.ChatID)
 			designError(t, err, nil)
 			if before[2].Delivery != delivery || before[2].RunID != run {
@@ -401,9 +401,9 @@ func testDesignQueueHold(t *testing.T) {
 func testDesignHeldDispatch(t *testing.T, s *Store, queued, held DesignDelivery) {
 	ctx, at := context.Background(), designAt()
 	for _, turn := range []DesignDelivery{queued, held} {
-		pending, err := s.PendingDesignTurn(ctx)
+		pending, err := s.PendingDesignTurns(ctx)
 		designError(t, err, nil)
-		if pending == nil || pending.ID != turn.ID {
+		if len(pending) == 0 || pending[0].ID != turn.ID {
 			t.Fatal("waiting order changed", pending, turn)
 		}
 		run := fieldRun(t, s, "design", "", true)
@@ -466,9 +466,9 @@ func testDesignSteerDispatch(t *testing.T, s *Store, active, queued, edited Desi
 	_, err := s.ClaimDesignQueue(ctx, chat, edited.ID, edited.EditVersion, nextRun, at)
 	designError(t, err, ErrDesignQueueChanged)
 	designError(t, s.FinishRun(ctx, run, "interrupted", "interrupted", "null", at), nil)
-	pending, err := s.PendingDesignTurn(ctx)
+	pending, err := s.PendingDesignTurns(ctx)
 	designError(t, err, nil)
-	if pending == nil || pending.ID != edited.ID || pending.Text != edited.Text || pending.Model != edited.Model {
+	if len(pending) == 0 || pending[0].ID != edited.ID || pending[0].Text != edited.Text || pending[0].Model != edited.Model {
 		t.Fatal("edited steer not first", pending)
 	}
 	claimed, err := s.ClaimDesignQueue(ctx, chat, edited.ID, edited.EditVersion, nextRun, at)
@@ -483,9 +483,9 @@ func testDesignSteerDispatch(t *testing.T, s *Store, active, queued, edited Desi
 	}
 	designError(t, s.AnswerDesignTurn(ctx, edited.ID, nextRun, "answer", DesignTurnMeta{}, at), nil)
 	designError(t, s.FinishRun(ctx, nextRun, "succeeded", "", "null", at), nil)
-	pending, err = s.PendingDesignTurn(ctx)
+	pending, err = s.PendingDesignTurns(ctx)
 	designError(t, err, nil)
-	if pending == nil || pending.ID != queued.ID {
+	if len(pending) == 0 || pending[0].ID != queued.ID {
 		t.Fatal("queued input not next", pending)
 	}
 	lastRun := fieldRun(t, s, "design", "", true)
@@ -520,9 +520,9 @@ func testDesignQueuePause(t *testing.T, failure bool) {
 		}
 	}
 	designError(t, s.FinishRun(ctx, run, "interrupted", "interrupted", "null", at), nil)
-	pending, err := s.PendingDesignTurn(ctx)
+	pending, err := s.PendingDesignTurns(ctx)
 	designError(t, err, nil)
-	if pending != nil {
+	if len(pending) != 0 {
 		t.Fatal("paused queue was selected", pending)
 	}
 }

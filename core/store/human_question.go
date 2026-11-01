@@ -2,7 +2,10 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -107,4 +110,38 @@ func (s *Store) HumanQuestionsByTask(ctx context.Context) (map[string][]HumanQue
 		out[key] = append(out[key], question)
 	}
 	return out, rows.Err()
+}
+
+func humanQuestionQuery() string {
+	return humanQuestionsSQL(runTaskSQL("?1")) + `SELECT q.id FROM runs r CROSS JOIN task_questions q
+ WHERE r.id=?1 AND r.id IN (SELECT id FROM execution_runs)
+ AND (r.stage='implement' AND NOT EXISTS(SELECT 1 FROM attempt_advice advice WHERE advice.run_id=r.id)
+ OR q.id IN (` + failureHumanQuestionSQL + `)) ORDER BY q.id LIMIT 1`
+}
+
+func (s *Store) HasHumanQuestion(ctx context.Context, runID int64) (bool, error) {
+	var id int64
+	err := s.db.QueryRowContext(ctx, humanQuestionQuery(), runID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return id != 0, err
+}
+
+func linkHumanQuestion(ctx context.Context, tx *sql.Tx, run Run, value advisorValue) error {
+	var goal, task string
+	if err := tx.QueryRowContext(ctx, runTaskSQL("?"), run.ParentRun).Scan(&goal, &task); err != nil {
+		return err
+	}
+	summary, instruction := value.Need, value.Recommendation
+	if strings.TrimSpace(summary) == "" {
+		summary = value.Summary
+	}
+	if strings.TrimSpace(instruction) == "" {
+		instruction = value.Instruction
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO human_questions(advisor_run,goal_id,task_id,summary,instruction,reason,category,at)
+ VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(advisor_run) DO NOTHING`,
+		run.ID, goal, task, summary, instruction, value.Reason, value.Category, timestamp(run.FinishedAt))
+	return err
 }

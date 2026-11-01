@@ -32,7 +32,7 @@ func checkAssistantAskDecisions(t *testing.T) {
 			s := newStore(t)
 			_, _, run := newAssistantAsk(t, s, true)
 			ctx := context.Background()
-			asks, err := s.PendingAssistantAsks(ctx)
+			asks, err := s.openAssistantAsks(ctx)
 			if err != nil || len(asks) != 1 || asks[0].RunID != run || asks[0].Seq != 1 || asks[0].Rule == nil {
 				t.Fatal(asks, err)
 			}
@@ -46,7 +46,7 @@ func checkAssistantAskDecisions(t *testing.T) {
 			}
 			_, err = s.DecideAssistantAsk(ctx, run, 1, "always", "human", designAt())
 			designError(t, err, ErrAssistantAskDecided)
-			asks, err = s.PendingAssistantAsks(ctx)
+			asks, err = s.openAssistantAsks(ctx)
 			if err != nil || len(asks) != 0 {
 				t.Fatal(asks, err)
 			}
@@ -65,7 +65,7 @@ func checkAssistantAskWriteFailure(t *testing.T) {
 	if _, err := s.DecideAssistantAsk(ctx, run, 1, "allow", "human", designAt()); err == nil {
 		t.Fatal("decision write accepted")
 	}
-	state, err := s.AssistantAskState(ctx, run, 1)
+	state, err := assistantAskState(ctx, s.db, run, 1)
 	if err != nil || state != "open" {
 		t.Fatal(state, err)
 	}
@@ -120,11 +120,11 @@ func checkAssistantAskExpired(t *testing.T) {
 			if err != nil || saved != tc.saved {
 				t.Fatal("saved decision", saved, err)
 			}
-			state, err := s.AssistantAskState(ctx, run, seq)
+			state, err := assistantAskState(ctx, s.db, run, seq)
 			if err != nil || state != tc.state {
 				t.Fatal("request state", state, err)
 			}
-			asks, err := s.PendingAssistantAsks(ctx)
+			asks, err := s.openAssistantAsks(ctx)
 			if err != nil || len(asks) != tc.pending {
 				t.Fatal(asks, err)
 			}
@@ -199,7 +199,7 @@ func checkAssistantAskConcurrent(t *testing.T) {
 				t.Fatal("termination records", count)
 			}
 			for _, db := range []*Store{s, other} {
-				state, err := db.AssistantAskState(ctx, run, 1)
+				state, err := assistantAskState(ctx, db.db, run, 1)
 				if err != nil || state != wantState {
 					t.Fatal(state, err)
 				}
@@ -220,7 +220,7 @@ func newAssistantAsk(t *testing.T, s *Store, rule bool) (int64, int64, int64) {
 	designError(t, err, nil)
 	run, err := s.StartRun(ctx, Run{GoalID: DesignGoal, TaskID: DesignTask, Stage: "design", StartedAt: designAt()})
 	designError(t, err, nil)
-	designError(t, s.SetDesignTurnRun(ctx, turn.ID, run), nil)
+	designError(t, s.seedDesignRun(ctx, turn.ID, run), nil)
 	ask := AssistantAsk{Seq: 1, At: designAt(), Kind: "run", Argv: []string{"theora", "status"}, Cwd: t.TempDir(), Outside: true}
 	if rule {
 		ask.Rule = &AssistantRule{Kind: "run", Target: ask.Argv, Outside: true, Action: "allow"}
@@ -237,7 +237,7 @@ func assistantAskCase(t *testing.T, s *Store, chat, turn, run int64, mode string
 	switch mode {
 	case "timeout":
 		now = now.Add(11 * time.Minute)
-		asks, err := s.PendingAssistantAsks(ctx)
+		asks, err := s.openAssistantAsks(ctx)
 		if err != nil || len(asks) != 1 {
 			t.Fatal("old open request missing", asks, err)
 		}

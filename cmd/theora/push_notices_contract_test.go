@@ -49,7 +49,7 @@ func pushQuestionSource(t *testing.T, s *store.Store, ref graph.TaskRef, parent 
 	ctx := t.Context()
 	sources, err := s.AdvisorSources(ctx, parent)
 	designOK(t, err)
-	source, err := s.RecordAdvisorQuestion(ctx, parent, fmt.Sprintf("ask-%d", len(sources)), "사람 선택", "이유", at)
+	source, err := s.RecordDecisionQuestion(ctx, parent, fmt.Sprintf("ask-%d", len(sources)), "사람 선택", "이유", 0, at)
 	designOK(t, err)
 	child, err := s.StartAdvisor(ctx, parent, source.Seq, "question", source.Payload, at)
 	designOK(t, err)

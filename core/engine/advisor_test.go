@@ -47,7 +47,7 @@ func advisorSource(t *testing.T, f *fixture, a *attemptState, kind, body string)
 		data, _ := json.Marshal(map[string]any{"decision": d})
 		return agent.AdviceRequest{ID: d.Seq, Kind: kind, Body: string(data)}
 	}
-	event, err := f.db.RecordAdvisorQuestion(f.ctx, a.runID, body, body, "", f.clock.Now())
+	event, err := f.db.RecordDecisionQuestion(f.ctx, a.runID, body, body, "", 0, f.clock.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

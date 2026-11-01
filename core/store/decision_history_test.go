@@ -133,7 +133,7 @@ func checkDecisionHistoryHuman(t *testing.T) {
 	r, _ := decisionHistoryReview(t, s, q, "human")
 	var seq int64
 	designError(t, s.db.QueryRow(`SELECT id FROM human_questions WHERE advisor_run=?`, r.ID).Scan(&seq), nil)
-	chat, display, err := s.PutTaskQuestion(ctx, ref, seq, "", "sandbox", taskQuestionBody, at)
+	chat, display, err := s.seedTaskQuestion(ctx, ref, seq, "", "sandbox", taskQuestionBody, at)
 	designError(t, err, nil)
 	id, _, _ := decisionHistoryAnswer(t, s, chat, seq)
 	decisionSourceDeliver(t, s, run, id)
@@ -221,7 +221,7 @@ func checkDecisionHistoryDisplay(t *testing.T) {
 		r, _ := decisionHistoryReview(t, s, q, "human")
 		var seq int64
 		designError(t, s.db.QueryRow(`SELECT id FROM human_questions WHERE advisor_run=?`, r.ID).Scan(&seq), nil)
-		chat, turn, err := s.PutTaskQuestion(context.Background(), ref, seq, "", "sandbox", taskQuestionBody, designAt())
+		chat, turn, err := s.seedTaskQuestion(context.Background(), ref, seq, "", "sandbox", taskQuestionBody, designAt())
 		designError(t, err, nil)
 		if chat == 0 || turn == 0 {
 			t.Fatal("missing display fixture")
@@ -286,7 +286,7 @@ func checkDecisionHistoryWire(t *testing.T) {
 	child, _ := decisionHistoryReview(t, s, q, "human")
 	var questionID int64
 	designError(t, s.db.QueryRow(`SELECT id FROM human_questions WHERE advisor_run=?`, child.ID).Scan(&questionID), nil)
-	chat, _, err := s.PutTaskQuestion(context.Background(), ref, questionID, "", "sandbox", taskQuestionBody, designAt())
+	chat, _, err := s.seedTaskQuestion(context.Background(), ref, questionID, "", "sandbox", taskQuestionBody, designAt())
 	designError(t, err, nil)
 	_, err = s.db.Exec(`UPDATE sqlite_sequence SET seq=9007199254740992 WHERE name='design_turns'`)
 	designError(t, err, nil)

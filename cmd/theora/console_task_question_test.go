@@ -11,7 +11,7 @@ import (
 )
 
 func consoleQuestionLink(t *testing.T, s *store.Store, ref graph.TaskRef, question int64) int64 {
-	chat, _, err := s.PutTaskQuestion(t.Context(), ref, question, "", "sandbox", "T-4 · 필요: 선택\n이유: 사람 판단\n추천: 답하기", time.Now())
+	chat, _, err := s.CompleteTaskQuestion(t.Context(), ref, question, "", "sandbox", "T-4 · 필요: 선택\n이유: 사람 판단\n추천: 답하기", time.Now())
 	designOK(t, err)
 	return chat
 }

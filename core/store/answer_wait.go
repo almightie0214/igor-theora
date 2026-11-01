@@ -28,22 +28,6 @@ const failureHumanQuestionSQL = `SELECT hq.id FROM advisor_requests ar
 const taskInputWaitScope = `(r.stage='implement' AND NOT EXISTS(SELECT 1 FROM attempt_advice advice WHERE advice.run_id=r.id)
  OR i.kind='human_answer' AND i.source_question IN (` + failureHumanQuestionSQL + `))`
 
-func humanQuestionQuery() string {
-	return humanQuestionsSQL(runTaskSQL("?1")) + `SELECT q.id FROM runs r CROSS JOIN task_questions q
- WHERE r.id=?1 AND r.id IN (SELECT id FROM execution_runs)
- AND (r.stage='implement' AND NOT EXISTS(SELECT 1 FROM attempt_advice advice WHERE advice.run_id=r.id)
- OR q.id IN (` + failureHumanQuestionSQL + `)) ORDER BY q.id LIMIT 1`
-}
-
-func (s *Store) HasHumanQuestion(ctx context.Context, runID int64) (bool, error) {
-	var id int64
-	err := s.db.QueryRowContext(ctx, humanQuestionQuery(), runID).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return id != 0, err
-}
-
 func (s *Store) BeginAnswerWait(ctx context.Context, runID int64, at time.Time, duration time.Duration) (out AnswerWait, err error) {
 	if at.IsZero() || duration <= 0 {
 		return out, fmt.Errorf("answer wait requires start time and positive duration")

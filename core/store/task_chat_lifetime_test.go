@@ -18,11 +18,11 @@ func TestTaskChatLifetime(t *testing.T) {
 func taskChatWithRows(t *testing.T, s *Store) (int64, int64) {
 	ref, _, question := humanQuestionTask(t, s)
 	ctx, at := context.Background(), designAt()
-	chat, _, err := s.PutTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
+	chat, _, err := s.seedTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
 	designError(t, err, nil)
 	_, turn, err := s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "human", Attachments: []DesignAttachment{{Name: "notes.md", Mime: "text/plain", Data: []byte("notes")}}}, at)
 	designError(t, err, nil)
-	_, err = s.PutDesignDraft(ctx, chat, "draft", []byte(`{"title":"draft"}`), at)
+	_, err = s.seedDesignDraft(ctx, chat, "draft", []byte(`{"title":"draft"}`), at)
 	designError(t, err, nil)
 	return chat, turn
 }

@@ -27,7 +27,7 @@ func checkHumanQuestionNewExecution(t *testing.T, boundary string) {
 	if err != nil || wait.ID != first {
 		t.Fatal(wait, err)
 	}
-	source, err := s.RecordAdvisorQuestion(ctx, old, "late", "delayed question", "", at)
+	source, err := s.RecordDecisionQuestion(ctx, old, "late", "delayed question", "", 0, at)
 	designError(t, err, nil)
 	child, err := s.StartAdvisor(ctx, old, source.Seq, "question", source.Payload, at)
 	designError(t, err, nil)

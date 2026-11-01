@@ -51,7 +51,7 @@ func checkAdvisorQuestionIdentity(t *testing.T) {
 		wait.Add(1)
 		go func(i int, db *Store) {
 			defer wait.Done()
-			events[i], failures[i] = db.RecordAdvisorQuestion(ctx, run, "ask", "which approach?", "two choices", at)
+			events[i], failures[i] = db.RecordDecisionQuestion(ctx, run, "ask", "which approach?", "two choices", 0, at)
 		}(i, db)
 	}
 	wait.Wait()
@@ -71,12 +71,12 @@ func checkAdvisorQuestionContent(t *testing.T, s *Store, event Event, at time.Ti
 	if payload["advisor_question"] != "which approach?" || payload["advisor_call_id"] != "ask" || payload["context"] != "two choices" {
 		t.Fatal(payload)
 	}
-	got, err := s.RecordAdvisorQuestion(ctx, run, "ask", "which approach?", "two choices", at.Add(time.Hour))
+	got, err := s.RecordDecisionQuestion(ctx, run, "ask", "which approach?", "two choices", 0, at.Add(time.Hour))
 	if err != nil || got != event {
 		t.Fatal(got, err)
 	}
 	for _, row := range [][2]string{{"changed question", "two choices"}, {"which approach?", "changed context"}} {
-		if _, err := s.RecordAdvisorQuestion(ctx, run, "ask", row[0], row[1], at); err == nil {
+		if _, err := s.RecordDecisionQuestion(ctx, run, "ask", row[0], row[1], 0, at); err == nil {
 			t.Fatal("changed content reused question identity", row)
 		}
 	}
@@ -93,7 +93,7 @@ func checkAdvisorFlowSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	question, err := s.RecordAdvisorQuestion(ctx, run, "ask", "which?", "context", at)
+	question, err := s.RecordDecisionQuestion(ctx, run, "ask", "which?", "context", 0, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +343,7 @@ func checkAdvisorQuestionFailure(t *testing.T) {
 		run            int64
 		call, question string
 	}{{root, " ", "question"}, {root, "call", " "}, {lane, "call", "question"}, {review, "call", "question"}, {999999, "call", "question"}} {
-		if _, err := s.RecordAdvisorQuestion(ctx, row.run, row.call, row.question, "context", at); err == nil {
+		if _, err := s.RecordDecisionQuestion(ctx, row.run, row.call, row.question, "context", 0, at); err == nil {
 			t.Fatal("invalid question accepted", row)
 		}
 	}
@@ -351,7 +351,7 @@ func checkAdvisorQuestionFailure(t *testing.T) {
 	if _, err := s.db.Exec(`CREATE TRIGGER reject_question BEFORE INSERT ON advisor_questions BEGIN SELECT RAISE(ABORT,'question write failed'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RecordAdvisorQuestion(ctx, root, "call", "question", "context", at); err == nil {
+	if _, err := s.RecordDecisionQuestion(ctx, root, "call", "question", "context", 0, at); err == nil {
 		t.Fatal("accepted failed question insert")
 	}
 	inputCount(t, s.db, `SELECT COUNT(*) FROM events`, 0)

@@ -22,8 +22,8 @@ func checkChatMarkRecords(t *testing.T) {
 	ctx, at := context.Background(), designAt()
 	ref := graph.TaskRef{GoalID: "g", ID: "t"}
 	for _, key := range []string{"newchat:1:2", "delivery:1:2", "forward:src:1:2:dst", "handover:g/t:1", "handover-chat:1", "handover-told:1"} {
-		designError(t, s.SaveChatMark(ctx, key, ref, at), nil)
-		designError(t, s.SaveChatMark(ctx, key, graph.TaskRef{GoalID: "other", ID: "other"}, at.Add(time.Hour)), nil)
+		designError(t, s.seedChatMark(ctx, key, ref, at), nil)
+		designError(t, s.seedChatMark(ctx, key, graph.TaskRef{GoalID: "other", ID: "other"}, at.Add(time.Hour)), nil)
 		checkStoredChatMark(t, s, key, ref, at)
 	}
 }
@@ -56,7 +56,7 @@ func checkChatMarkCreation(t *testing.T) {
 		}
 		first := checkChatMarkRace(t, a, b, input, key, create)
 		mark := fmt.Sprintf("delivery:%d:%d", first.chat, first.turn)
-		found, err := b.HasChatMark(ctx, mark)
+		found, err := chatMark(ctx, b.db, mark)
 		if err != nil || !found {
 			t.Fatal("delivery mark missing", mark, err)
 		}
@@ -76,7 +76,7 @@ func checkChatMarkCreation(t *testing.T) {
 		if !errors.Is(err, ErrForwardDeleted) {
 			t.Fatal("deleted chat recreated", key, err)
 		}
-		found, err = b.HasChatMark(ctx, key)
+		found, err = chatMark(ctx, b.db, key)
 		if err != nil || !found {
 			t.Fatal("deletion lost mark", key, found, err)
 		}
@@ -93,7 +93,7 @@ func checkDeliveryMarkOpen(t *testing.T, path string, source chatMarkResult) {
 	fresh, err := Open(path)
 	designError(t, err, nil)
 	mark := fmt.Sprintf("delivery:%d:%d", source.chat, source.turn)
-	found, err := fresh.HasChatMark(ctx, mark)
+	found, err := chatMark(ctx, fresh.db, mark)
 	if err != nil || !found {
 		t.Fatal("delivery mark lost after reopen", mark, err)
 	}
@@ -149,7 +149,7 @@ func checkChatMarkRollback(t *testing.T, a, b *Store) {
 	if _, _, err := a.AddForwardChat(ctx, key, input, at, true); err == nil {
 		t.Fatal("turn failure ignored")
 	}
-	found, err := b.HasChatMark(ctx, key)
+	found, err := chatMark(ctx, b.db, key)
 	if err != nil || found {
 		t.Fatal("failed creation left a mark", found, err)
 	}
@@ -212,7 +212,7 @@ func checkChatMarkHandover(t *testing.T) {
 	designError(t, err, nil)
 	owner := fmt.Sprintf("handover-chat:%d", chat)
 	for _, mark := range []string{key, owner} {
-		designError(t, a.SaveChatMark(ctx, mark, ref, at), nil)
+		designError(t, a.seedChatMark(ctx, mark, ref, at), nil)
 	}
 	for range 2 {
 		b, err := Open(path)
@@ -231,7 +231,7 @@ func checkChatMarkHandover(t *testing.T) {
 	}
 	designError(t, a.DeleteDesignChat(ctx, chat), nil)
 	for _, mark := range []string{key, owner} {
-		found, err := a.HasChatMark(ctx, mark)
+		found, err := chatMark(ctx, a.db, mark)
 		if err != nil || !found {
 			t.Fatal("deleted handover lost mark", mark, err)
 		}

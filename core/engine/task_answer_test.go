@@ -24,7 +24,7 @@ func answerTaskInChat(t *testing.T, f *fixture, task, text string, target ...int
 	if display == "" {
 		display = priorTaskQuestion(agent.Advice{Summary: selected.Summary, Reason: selected.Reason, Instruction: selected.Instruction})
 	}
-	chat, _, err := f.db.PutTaskQuestion(f.ctx, graph.TaskRef{GoalID: "g1", ID: task}, question, taskContextModel, "sandbox", display, f.clock.Now())
+	chat, _, err := f.db.CompleteTaskQuestion(f.ctx, graph.TaskRef{GoalID: "g1", ID: task}, question, taskContextModel, "sandbox", display, f.clock.Now())
 	designOK(t, err)
 	f.write(".theora/roles/designer/agent.md", strings.Repeat("Discuss designs and save drafts before replying. ", 100))
 	turn := queueDesign(t, f, chat, text)
@@ -279,7 +279,7 @@ func checkChatAnswerSources(t *testing.T) {
 }
 
 func chatAnswerQuestion(t *testing.T, f *fixture, parent int64, need string) store.HumanQuestion {
-	event, err := f.db.RecordAdvisorQuestion(f.ctx, parent, need, need, "", f.clock.Now())
+	event, err := f.db.RecordDecisionQuestion(f.ctx, parent, need, need, "", 0, f.clock.Now())
 	designOK(t, err)
 	source := event.Seq
 	child, err := f.db.StartAdvisor(f.ctx, parent, source, "question", event.Payload, f.clock.Now())

@@ -659,8 +659,8 @@ func checkPrerequisiteReady(t *testing.T, s *Store, ref graph.TaskRef, want bool
 			found = true
 		}
 	}
-	if done, err := s.DependenciesDone(ctx, ref); err != nil || done != want || found != want {
-		t.Fatalf("%s/%s: DependenciesDone=%v graph.Ready=%v want=%v err=%v", ref.GoalID, ref.ID, done, found, want, err)
+	if missing, err := dependenciesMissing(ctx, s.db, ref.GoalID, ref.ID); err != nil || !missing != want || found != want {
+		t.Fatalf("%s/%s: dependencies missing=%v graph.Ready=%v want=%v err=%v", ref.GoalID, ref.ID, missing, found, want, err)
 	}
 }
 

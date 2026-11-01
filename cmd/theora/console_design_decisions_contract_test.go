@@ -58,12 +58,12 @@ func designOldDecision(t *testing.T, dir string, s *store.Store, chat int64) {
 	}
 	at := time.Now().UTC().Format(time.RFC3339)
 	_, err = db.Exec(`INSERT INTO design_turns(chat_id,text,created_at,answer,answered_at) VALUES(?,?,?,?,?)`, chat, "등록 g r1", at, "Goal 등록을 처리하고 있습니다.", at)
+	if err == nil {
+		_, err = db.Exec(`UPDATE design_chats SET registering_revision=1 WHERE id=?`, chat)
+	}
 	closeErr := db.Close()
 	if err != nil || closeErr != nil {
 		t.Fatal(err, closeErr)
-	}
-	if _, err := s.BeginDesignRegistration(context.Background(), chat, 1); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -73,7 +73,7 @@ func designProposed(t *testing.T, s *store.Store, card, action, state string) in
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SaveDesignDraft(ctx, chat, []byte(card), at); err != nil {
+	if _, err := s.SaveDesignTurnDraft(ctx, chat, turn, []byte(card), at); err != nil {
 		t.Fatal(err)
 	}
 	run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
@@ -84,10 +84,10 @@ func designProposed(t *testing.T, s *store.Store, card, action, state string) in
 	if state == "absent" {
 		result = `{"action":"reply","text":"ordinary answer"}`
 	}
-	if err := s.FinishRun(ctx, run, "succeeded", "", result, at); err != nil {
+	if _, err := s.ClaimDesignQueue(ctx, chat, turn, 0, run, at); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetDesignTurnRun(ctx, turn, run); err != nil {
+	if err := s.FinishRun(ctx, run, "succeeded", "", result, at); err != nil {
 		t.Fatal(err)
 	}
 	finishDesignProposed(t, s, chat, turn, run, state, at)

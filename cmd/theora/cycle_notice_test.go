@@ -34,7 +34,11 @@ func writeCycleFixture(t *testing.T, project string, s *store.Store, attempt int
 	designOK(t, s.FinishRun(t.Context(), id, "failed", graph.EmptyCandidate, `{}`, at))
 	plan := store.ModelTurn{SourceRun: id, Attempt: attempt + 1, DecisionSeq: 17, Generation: 1,
 		Chain: json.RawMessage(`[{"Provider":"codex","Model":"m"}]`), Cycle: true}
-	designOK(t, s.RecordModelTurn(t.Context(), graph.TaskRef{GoalID: "g", ID: "t"}, plan, at))
+	tx, err := compareDB(t, project).BeginTx(t.Context(), nil)
+	designOK(t, err)
+	defer tx.Rollback()
+	designOK(t, store.RecordModelTurnTx(t.Context(), tx, graph.TaskRef{GoalID: "g", ID: "t"}, plan, at))
+	designOK(t, tx.Commit())
 	return plan
 }
 
@@ -50,9 +54,9 @@ func checkCycleNoticeHistory(t *testing.T) {
 	if len(first) != 1 || first[0]["kind"] != "model_cycle" || first[0]["run"] != float64(plan.SourceRun) || first[0]["task"] != "t" {
 		t.Fatal("missing source-bound first notice", first)
 	}
-	cycles, err := s.ModelCycles(t.Context())
+	cycles, err := s.ModelCycleNotices(t.Context())
 	designOK(t, err)
-	key := fmt.Sprintf("model-cycle:%d", cycles[0].Seq)
+	key := cycles[0].Key
 	if first[0]["key"] != key || first[0]["at"] != "2026-01-02T03:04:05Z" {
 		t.Fatal(first)
 	}

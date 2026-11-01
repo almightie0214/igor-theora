@@ -122,7 +122,7 @@ func checkTaskWaitDelivery(t *testing.T, s *Store, ref graph.TaskRef, run int64,
 
 func taskWaitQuestion(t *testing.T, s *Store, parent int64, at time.Time) int64 {
 	ctx := context.Background()
-	q, err := s.RecordAdvisorQuestion(ctx, parent, fmt.Sprintf("ask-%d", at.UnixNano()), "Which choice?", "", at)
+	q, err := s.RecordDecisionQuestion(ctx, parent, fmt.Sprintf("ask-%d", at.UnixNano()), "Which choice?", "", 0, at)
 	if err != nil {
 		t.Fatal(err)
 	}

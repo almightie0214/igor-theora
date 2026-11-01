@@ -39,7 +39,7 @@ func caseTurnReentry(t *testing.T) {
 	designOK(t, err)
 	plan, err := f.e.nextModelTurn(f.ctx, a, source, 1, state.Generation)
 	designOK(t, err)
-	designOK(t, f.db.RecordModelTurn(f.ctx, ref(a.task), plan, f.clock.Now()))
+	designOK(t, recordFixtureModelTurn(t, f, a, plan))
 	scopeSQL(t, f, "UPDATE tasks SET status='ready',attempt=2 WHERE goal_id='g1' AND id='t1'")
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	f.setGate(gateArgs("pass"))

@@ -106,8 +106,8 @@ func checkReopenStateWriter(t *testing.T) {
 	if err != nil || choice != 0 {
 		t.Fatal("old choice became current", choice, err)
 	}
-	logs, err := s.LatestTaskLog(ctx, ref)
-	if err != nil || len(logs) != 1 || logs[0].Run.ID != current {
+	logs, err := s.Runs(ctx, ref, new(int(1)))
+	if err != nil || len(logs) != 1 || logs[0].ID != current {
 		t.Fatal("old execution leaked into current log", logs, err)
 	}
 }

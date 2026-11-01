@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -32,7 +31,7 @@ func TestNoticeDataChange(t *testing.T) {
 	designError(t, err, nil)
 	target, source, err := s.AddTopicChat(ctx, chat, turn, false, DesignTurnInput{Text: "new source", ScopeMode: "sandbox"}, at)
 	designError(t, err, nil)
-	designError(t, s.SaveChatMark(ctx, "handover-chat:900", graph.TaskRef{GoalID: "written", ID: "fresh"}, at), nil)
+	designError(t, s.seedChatMark(ctx, "handover-chat:900", graph.TaskRef{GoalID: "written", ID: "fresh"}, at), nil)
 	designError(t, s.Close(), nil)
 	s, err = Open(path)
 	designError(t, err, nil)
@@ -53,7 +52,7 @@ func noticeDataFixture(t *testing.T, path string) ([][2]int64, string) {
 	noticePastBrief(t, s)
 	ctx, at := context.Background(), designAt()
 	for _, key := range []string{"newchat:1:2", "forward:src:1:2:dst", "handover:g/t:1", "handover-chat:71", "handover-told:71", "delivery:71:72"} {
-		designError(t, s.SaveChatMark(ctx, key, graph.TaskRef{GoalID: "g", ID: "t"}, at), nil)
+		designError(t, s.seedChatMark(ctx, key, graph.TaskRef{GoalID: "g", ID: "t"}, at), nil)
 	}
 	_, err = s.db.Exec(`INSERT INTO goals(id,title,spec,seq,created_at) VALUES('g','kept goal','spec',20,'2026-01-01T00:00:00Z');
  INSERT INTO tasks(goal_id,id,title,spec,status,seq,created_at,updated_at) VALUES('g','t','task','spec','ready',21,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
@@ -93,12 +92,8 @@ func checkNoticeDataMarks(t *testing.T, s *Store, sources [][2]int64) {
 	for _, key := range []string{"newchat:1:2", "forward:src:1:2:dst", "handover:g/t:1", "handover-chat:71", "handover-told:71", "delivery:71:72"} {
 		checkNoticeMarkMetadata(t, s, key, "g", "t")
 	}
-	keys, err := s.HandoverKeys(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
-	if err != nil || !reflect.DeepEqual(keys, []string{"handover:g/t:1"}) {
-		t.Fatal("ownership input lost", keys, err)
-	}
 	for _, key := range []string{"delivery:71:73", "delivery:71:75", "handover-chat:42", "handover-told:42", "newchat:0:2", "delivery:1:02"} {
-		found, err := s.HasChatMark(ctx, key)
+		found, err := chatMark(ctx, s.db, key)
 		if err != nil || found {
 			t.Fatal("invalid or unknown source promoted", key, found, err)
 		}
@@ -136,7 +131,7 @@ func checkNoticeWritten(t *testing.T, s *Store, chat, turn, target, source int64
 		if err != nil || got.ChatID != row.chat || got.Text != row.text {
 			t.Fatal("new connection lost input", got, err)
 		}
-		found, err := s.HasChatMark(context.Background(), fmt.Sprintf("delivery:%d:%d", row.chat, row.turn))
+		found, err := chatMark(context.Background(), s.db, fmt.Sprintf("delivery:%d:%d", row.chat, row.turn))
 		if err != nil || found != row.source {
 			t.Fatal("new source changed", row, found, err)
 		}
@@ -159,7 +154,7 @@ func checkNoticeDataKeys(t *testing.T, s *Store) {
 		if err == nil {
 			t.Fatal("invalid plain insert accepted", key)
 		}
-		found, err := s.HasChatMark(context.Background(), key)
+		found, err := chatMark(context.Background(), s.db, key)
 		if err != nil || found {
 			t.Fatal("invalid insert left record", key, found, err)
 		}
@@ -177,7 +172,7 @@ func checkNoticeDataDeletion(t *testing.T, s *Store) {
 	if err != nil || chat != 71 || turn != 73 {
 		t.Fatal("old input not reused", chat, turn, err)
 	}
-	found, err := s.HasChatMark(ctx, "delivery:71:73")
+	found, err := chatMark(ctx, s.db, "delivery:71:73")
 	if err != nil || found {
 		t.Fatal("source assigned retroactively", found, err)
 	}

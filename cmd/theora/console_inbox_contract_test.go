@@ -114,7 +114,7 @@ func consoleHumanQuestion(t *testing.T, s *store.Store, ref graph.TaskRef) int64
 	ctx, at := t.Context(), time.Now()
 	parent, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
 	designOK(t, err)
-	q, err := s.RecordAdvisorQuestion(ctx, parent, "ask", "Which choice?", "", at)
+	q, err := s.RecordDecisionQuestion(ctx, parent, "ask", "Which choice?", "", 0, at)
 	designOK(t, err)
 	source, body := q.Seq, q.Payload
 	child, err := s.StartAdvisor(ctx, parent, source, "question", body, at)
@@ -389,7 +389,9 @@ func caseInboxShowsDesignReady(t *testing.T) {
 				body := fmt.Sprintf(`{"chat":%d,"goal":"g","revision":1}`, chat)
 				designStatus(t, consolePost(h, "/design/register", body), 200, `"goal":"g"`)
 			case "revision":
-				revision, err := s.PutDesignDraft(ctx, chat, "g", []byte(issueSpec), time.Now())
+				// Advance an already reviewed draft without reopening its completed turn.
+				var revision int64
+				err := compareDB(t, dir).QueryRowContext(ctx, `UPDATE design_drafts SET revision=revision+1,updated_at=? WHERE chat_id=? AND id='g' RETURNING revision`, time.Now().UTC().Format(time.RFC3339), chat).Scan(&revision)
 				if err != nil || revision != 2 {
 					t.Fatal(revision, err)
 				}

@@ -10,14 +10,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// Input includes CachedInput, which counts tokens read from the cache.
-type Usage struct{ Input, Output, CachedInput int }
-
-type UsageRow struct {
-	ID                                  string
-	Runs, Failed, Input, Cached, Output int
-}
-
 type Run struct {
 	ID, ParentRun                                       int64
 	GoalID, TaskID                                      string
@@ -190,25 +182,6 @@ func (s *Store) Runs(ctx context.Context, ref graph.TaskRef, attempt *int) ([]Ru
 	return runs[start:], nil
 }
 
-func (s *Store) RunTokens(ctx context.Context, ref graph.TaskRef) (map[int64]Usage, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT run_id,COALESCE(SUM(input),0),COALESCE(SUM(cached_input),0),COALESCE(SUM(output),0)
-	 FROM usage WHERE kind<>'judge' AND run_id IN (SELECT id FROM runs WHERE goal_id=? AND task_id=?) GROUP BY run_id`, ref.GoalID, ref.ID)
-	if err != nil {
-		return nil, fmt.Errorf("query run tokens: %w", err)
-	}
-	defer rows.Close()
-	tokens := map[int64]Usage{}
-	for rows.Next() {
-		var id int64
-		var u Usage
-		if err := rows.Scan(&id, &u.Input, &u.CachedInput, &u.Output); err != nil {
-			return nil, fmt.Errorf("read run tokens: %w", err)
-		}
-		tokens[id] = u
-	}
-	return tokens, rows.Err()
-}
-
 func (s *Store) runs(ctx context.Context, where string, args ...any) ([]Run, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT "+runColumns+" FROM runs WHERE "+where+" ORDER BY id", args...)
 	if err != nil {
@@ -256,59 +229,6 @@ func runTaskSQL(id string) string {
  UNION ALL
  SELECT r.id,r.goal_id,r.task_id,r.parent_run FROM ancestors a CROSS JOIN runs r ON r.id=a.parent_run
  ) SELECT goal_id,task_id FROM ancestors a WHERE NOT EXISTS(SELECT 1 FROM runs p WHERE p.id=a.parent_run)`
-}
-
-// Tokens are the model calls recorded under a Goal or Task; judge calls are reported apart.
-func usageTokensSQL(keys string) string {
-	return `(SELECT ` + keys + `,COALESCE(SUM(input),0) AS input,COALESCE(SUM(cached_input),0) AS cached_input,
- COALESCE(SUM(output),0) AS output FROM usage WHERE kind<>'judge' GROUP BY ` + keys + `)`
-}
-
-// Run roots own a Goal's run and failure counts, so a lane or advisor child is not one.
-func usageRunsSQL(keys string) string {
-	return `(SELECT ` + keys + `,COUNT(*) AS runs,COALESCE(SUM(status='failed'),0) AS failed
- FROM runs WHERE parent_run IS NULL GROUP BY ` + keys + `)`
-}
-
-func (s *Store) Usage(ctx context.Context, goal string) ([]UsageRow, error) {
-	query := `SELECT g.id,COALESCE(r.runs,0),COALESCE(r.failed,0),COALESCE(u.input,0),COALESCE(u.cached_input,0),COALESCE(u.output,0)
-		FROM goals g
-		LEFT JOIN ` + usageRunsSQL("goal_id") + ` r ON r.goal_id=g.id
-		LEFT JOIN ` + usageTokensSQL("goal_id") + ` u ON u.goal_id=g.id
-		WHERE g.id NOT IN ` + reservedGoals + ` OR COALESCE(r.runs,0)>0 ORDER BY g.id`
-	var args []any
-	if goal != "" {
-		var exists bool
-		if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM goals WHERE id=?)", goal).Scan(&exists); err != nil {
-			return nil, fmt.Errorf("find usage goal: %w", err)
-		}
-		if !exists {
-			return nil, fmt.Errorf("goal %q not found", goal)
-		}
-		query = `SELECT t.id,COALESCE(r.runs,0),COALESCE(r.failed,0),COALESCE(u.input,0),COALESCE(u.cached_input,0),COALESCE(u.output,0)
-			FROM tasks t
-			LEFT JOIN ` + usageRunsSQL("goal_id,task_id") + ` r ON r.goal_id=t.goal_id AND r.task_id=t.id
-			LEFT JOIN ` + usageTokensSQL("goal_id,task_id") + ` u ON u.goal_id=t.goal_id AND u.task_id=t.id
-			WHERE t.goal_id=? ORDER BY t.id`
-		args = append(args, goal)
-	}
-	rows, err := s.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("query usage: %w", err)
-	}
-	defer rows.Close()
-	var totals []UsageRow
-	for rows.Next() {
-		var row UsageRow
-		if err := rows.Scan(&row.ID, &row.Runs, &row.Failed, &row.Input, &row.Cached, &row.Output); err != nil {
-			return nil, fmt.Errorf("read usage: %w", err)
-		}
-		totals = append(totals, row)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read usage rows: %w", err)
-	}
-	return totals, nil
 }
 
 func (s *Store) LastRun(ctx context.Context, ref graph.TaskRef, stage string) (Run, error) {

@@ -31,9 +31,8 @@ func testCardRegistration(t *testing.T) {
 	if c.Status != "adopted" || c.Goal != "registered" || c.Notified != "" || calls != "issue" {
 		t.Fatal(c, calls)
 	}
-	if err := f.db.SetGoalIssue(f.ctx, "registered", 42); err != nil {
-		t.Fatal(err)
-	}
+	_, err := f.db.SetGoalIssueIfMissing(f.ctx, "registered", 42)
+	designOK(t, err)
 	cardCycle(t, f)
 	cardCycle(t, f)
 	c = cardValue(t, f)

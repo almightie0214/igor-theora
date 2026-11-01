@@ -48,12 +48,12 @@ func TestModelTurn(t *testing.T) {
 			if plan.BasisIndex != row.basis || plan.SelectedIndex != row.selected || plan.Cycle != row.cycle || plan.Reason != row.reason || plan.SettingsVersion != 7 {
 				t.Fatalf("plan = %+v", plan)
 			}
-			cycles, err := f.db.ModelCycles(f.ctx)
+			cycles, err := f.db.ModelCycleNotices(f.ctx)
 			designOK(t, err)
 			if len(cycles) != 0 {
 				t.Fatal("planning produced a cycle", cycles)
 			}
-			designOK(t, f.db.RecordModelTurn(f.ctx, ref(a.task), plan, f.clock.Now()))
+			designOK(t, recordFixtureModelTurn(t, f, a, plan))
 			// The saved plan belongs to an already-admitted historical next attempt.
 			executionSQL(t, f, `UPDATE tasks SET status='ready',attempt=2,blocked_reason=NULL WHERE goal_id='g1' AND id='t1'`)
 			turnOpenAgain(t, f)

@@ -22,7 +22,7 @@ func caseDesignReviewChanges(t *testing.T) {
 	turn := queueDesignReview(t, f, chat, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1}, "done-src", "closed-src")
 	other := draftGoal("other-draft")
 	other["related_goals"] = []string{"unrelated"}
-	_, err := f.db.SaveDesignDraft(f.ctx, chat, []byte(briefJSON(other)), f.clock.Now())
+	_, err := f.db.SaveDesignTurnDraft(f.ctx, chat, turn.ID, []byte(briefJSON(other)), f.clock.Now())
 	designOK(t, err)
 	before := designWorkSnapshot(t, f)
 	packet := make(chan string, 1)
@@ -53,8 +53,8 @@ func checkDesignReviewChanges(t *testing.T, f *fixture, turn store.DesignTurn) {
 	}
 	run, err := f.db.LastRun(f.ctx, designRef(), "design_review")
 	designOK(t, err)
-	next, err := f.db.PendingDesignTurn(f.ctx)
-	if err != nil || next == nil || next.Kind != "revise" || next.Text != fmt.Sprintf("# Review findings\n반영한 판본은 draft_action register으로 다시 제안한다.\n설계 검토 r1 (run %d)의 지적을 반영한다.\n%s", run.ID, body) {
+	next, err := f.db.PendingDesignTurns(f.ctx)
+	if err != nil || len(next) == 0 || next[0].Kind != "revise" || next[0].Text != fmt.Sprintf("# Review findings\n반영한 판본은 draft_action register으로 다시 제안한다.\n설계 검토 r1 (run %d)의 지적을 반영한다.\n%s", run.ID, body) {
 		t.Fatal(next, err)
 	}
 }
@@ -98,8 +98,8 @@ func caseDesignReviewChangesPriorTable(t *testing.T) {
 	}
 	run, err := f.db.LastRun(f.ctx, designRef(), "design_review")
 	designOK(t, err)
-	next, err := f.db.PendingDesignTurn(f.ctx)
-	if err != nil || next == nil || next.Kind != "revise" || next.Text != fmt.Sprintf("# Review findings\n반영한 판본은 draft_action review으로 다시 제안한다.\n설계 검토 r4 (run %d)의 지적을 반영한다.\n%s", run.ID, body) {
+	next, err := f.db.PendingDesignTurns(f.ctx)
+	if err != nil || len(next) == 0 || next[0].Kind != "revise" || next[0].Text != fmt.Sprintf("# Review findings\n반영한 판본은 draft_action review으로 다시 제안한다.\n설계 검토 r4 (run %d)의 지적을 반영한다.\n%s", run.ID, body) {
 		t.Fatal(next, err)
 	}
 	checkDesignReviewUnregistered(t, f, chat)
@@ -279,7 +279,7 @@ func queueDesignReview(t *testing.T, f *fixture, chat int64, proposal *agent.Dra
 	if related != nil {
 		card["related_goals"] = related
 	}
-	if _, err := f.db.SaveDesignDraft(f.ctx, request.ChatID, []byte(briefJSON(card)), f.clock.Now()); err != nil {
+	if _, err := f.db.SaveDesignTurnDraft(f.ctx, request.ChatID, request.ID, []byte(briefJSON(card)), f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", Round: int(request.ID), StartedAt: f.clock.Now()})
@@ -290,11 +290,11 @@ func queueDesignReview(t *testing.T, f *fixture, chat int64, proposal *agent.Dra
 	designOK(t, f.db.SetDesignRunResult(f.ctx, id, value))
 	designOK(t, f.db.AnswerDesignTurnThen(f.ctx, request.ID, id, value.Text, store.DesignTurnMeta{Notice: notice}, f.clock.Now(), &store.DesignTurnNext{Kind: "review", Text: "engine review text"}))
 	designOK(t, f.db.FinishRun(f.ctx, id, "succeeded", "", briefJSON(value), f.clock.Now()))
-	turn, err := f.db.PendingDesignTurn(f.ctx)
-	if err != nil || turn == nil || turn.Kind != "review" {
+	turn, err := f.db.PendingDesignTurns(f.ctx)
+	if err != nil || len(turn) == 0 || turn[0].Kind != "review" {
 		t.Fatal(turn, err)
 	}
-	return *turn
+	return turn[0]
 }
 
 func designReviewResponse() codex.Response {
@@ -393,13 +393,13 @@ func caseDesignReviewStopsAtPass(t *testing.T) {
 	})
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
-	next, err := f.db.PendingDesignTurn(f.ctx)
-	if err != nil || next == nil || next.Kind != "review" {
+	next, err := f.db.PendingDesignTurns(f.ctx)
+	if err != nil || len(next) == 0 || next[0].Kind != "review" {
 		t.Fatal(next, err)
 	}
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
-	checkDesignPassOnly(t, f, *next, 2)
+	checkDesignPassOnly(t, f, next[0], 2)
 	if f.provider.count("/reviewer") != 2 {
 		t.Fatal("review/revise/review did not finish", f.provider.count("/reviewer"))
 	}
@@ -439,9 +439,9 @@ func caseDesignRegisteredContext(t *testing.T) {
 				requests <- req
 				return designAnswer(req, "revision context read"), nil
 			})
-			next, err := f.db.PendingDesignTurn(f.ctx)
+			next, err := f.db.PendingDesignTurns(f.ctx)
 			designOK(t, err)
-			if next == nil || next.Kind != "revise" || next.ChatID != turn.ChatID {
+			if len(next) == 0 || next[0].Kind != "revise" || next[0].ChatID != turn.ChatID {
 				t.Fatal("review did not request revision", next)
 			}
 			designOK(t, f.e.startDesigner(f.ctx))
@@ -455,7 +455,7 @@ func caseDesignRegisteredContext(t *testing.T) {
 			if len(drafts) != 1 || drafts[0].GoalID != "draft" || drafts[0].Revision != 2 || drafts[0].RegisteredRevision != 1 || drafts[0].RegisteredRun != readDesignTurn(t, f, registered).RunID {
 				t.Fatal("candidate read changed registration history", drafts)
 			}
-			if readDesignTurn(t, f, *next).Answer != "revision context read" || designWorkSnapshot(t, f) != before {
+			if readDesignTurn(t, f, next[0]).Answer != "revision context read" || designWorkSnapshot(t, f) != before {
 				t.Fatal("revision context read changed registered work")
 			}
 		})
@@ -472,8 +472,8 @@ func checkDesignPassOnly(t *testing.T, f *fixture, turn store.DesignTurn, revisi
 	if err != nil || len(drafts) != 1 || drafts[0].GoalID != "" || drafts[0].RegisteredRun != 0 || drafts[0].Revision != revision {
 		t.Fatal(drafts, err)
 	}
-	next, err := f.db.PendingDesignTurn(f.ctx)
-	if err != nil || next != nil {
+	next, err := f.db.PendingDesignTurns(f.ctx)
+	if err != nil || len(next) != 0 {
 		t.Fatal("PASS must end automatic work", next, err)
 	}
 	checkReviewDelivery(t, f, turn)
@@ -493,23 +493,23 @@ func caseDesignChoiceAction(t *testing.T) {
 			})
 			designOK(t, f.e.startDesigner(f.ctx))
 			finishDesigner(t, f)
-			next, err := f.db.PendingDesignTurn(f.ctx)
+			next, err := f.db.PendingDesignTurns(f.ctx)
 			designOK(t, err)
 			row := readDesignTurn(t, f, answer.DesignTurn)
 			if action == "register" {
-				if row.Error == "" || next != nil || f.provider.count("/reviewer") != 0 {
+				if row.Error == "" || len(next) != 0 || f.provider.count("/reviewer") != 0 {
 					t.Fatal("card answer authorized registration", row, next)
 				}
 				checkDesignReviewUnregistered(t, f, answer.ChatID)
 				return
 			}
-			if row.Error != "" || next == nil || next.Kind != "review" || row.DraftAction == nil || row.DraftAction.Action != "review" {
+			if row.Error != "" || len(next) == 0 || next[0].Kind != "review" || row.DraftAction == nil || row.DraftAction.Action != "review" {
 				t.Fatal("card answer did not request review", row, next)
 			}
 			f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return passReview(), nil })
 			designOK(t, f.e.startDesigner(f.ctx))
 			finishDesigner(t, f)
-			checkDesignPassOnly(t, f, *next, 1)
+			checkDesignPassOnly(t, f, next[0], 1)
 			if f.provider.count("/reviewer") != 1 {
 				t.Fatal("answer source did not reach independent review")
 			}
@@ -619,7 +619,7 @@ func caseDesignRegisterPassed(t *testing.T) {
 				card := draftGoal("draft")
 				card["design"] = "Changed design"
 				var err error
-				revision, err = f.db.SaveDesignDraft(f.ctx, chat, []byte(briefJSON(card)), f.clock.Now())
+				revision, err = seedIdleDesignDraft(t, f, chat, []byte(briefJSON(card)))
 				designOK(t, err)
 			}
 			turn := queueDraftRegister(t, f, chat, revision)
@@ -678,9 +678,9 @@ func seedDesignOtherRounds(t *testing.T, f *fixture, chat int64) {
 		designOK(t, err)
 		designOK(t, f.db.AnswerDesignTurnThen(f.ctx, request.ID, run, "review", store.DesignTurnMeta{}, f.clock.Now(), &store.DesignTurnNext{Kind: "review", Text: "review"}))
 		designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", f.clock.Now()))
-		next, err := f.db.PendingDesignTurn(f.ctx)
+		next, err := f.db.PendingDesignTurns(f.ctx)
 		designOK(t, err)
-		storeDesignTableRound(t, f, *next, designReviewResult{Goal: entry.goal, Revision: 9, Reused: entry.reused, Review: &agent.Review{Verdict: "pass", Findings: []agent.Finding{{Summary: "범위 밖"}}}}, true)
+		storeDesignTableRound(t, f, next[0], designReviewResult{Goal: entry.goal, Revision: 9, Reused: entry.reused, Review: &agent.Review{Verdict: "pass", Findings: []agent.Finding{{Summary: "범위 밖"}}}}, true)
 	}
 }
 
@@ -749,12 +749,12 @@ func queueDraftRegister(t *testing.T, f *fixture, chat, revision int64) store.De
 	if revision == 1 && !strings.Contains(row.Notice, "검토 PASS한 판본이라 다시 검토하지 않고 등록합니다") {
 		t.Fatal(row)
 	}
-	next, err := f.db.PendingDesignTurn(f.ctx)
+	next, err := f.db.PendingDesignTurns(f.ctx)
 	designOK(t, err)
-	if next == nil || next.Kind != "review" {
+	if len(next) == 0 || next[0].Kind != "review" {
 		t.Fatal(next)
 	}
-	return *next
+	return next[0]
 }
 
 func checkDesignReviewAuth(t *testing.T, f *fixture, run store.Run) {

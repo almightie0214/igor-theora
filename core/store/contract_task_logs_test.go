@@ -18,7 +18,6 @@ func TestTaskLogs(t *testing.T) {
 	}{
 		{"TaskLogSnapshotAcrossRuns", checkTaskLogSnapshotAcrossRuns},
 		{"TaskLogFiltersAndEmptyHeaders", checkTaskLogFiltersAndEmptyHeaders},
-		{"LatestTaskLogSnapshot", checkLatestTaskLogSnapshot},
 		{"ToolOutputTaskScope", checkToolOutputTaskScope},
 		{"HistoricalCoordination", checkTaskLogCoordination},
 	} {
@@ -101,41 +100,6 @@ func checkTaskLogFiltersAndEmptyHeaders(t *testing.T) {
 	}
 }
 
-func checkLatestTaskLogSnapshot(t *testing.T) {
-	reader, writer, ref, a, b := newTaskLogPair(t)
-	ctx := context.Background()
-	rows, err := reader.db.QueryContext(ctx, latestTaskLogQuery, ref.GoalID, ref.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	if !rows.Next() {
-		t.Fatal("missing first run", rows.Err())
-	}
-	run, event, err := scanTaskLogRow(rows)
-	if err != nil || run.ID != a || event == nil {
-		t.Fatal(run, event, err)
-	}
-	newRun := appendTaskLogDuringRead(t, writer, ref, a, b)
-	remaining, err := readTaskLog(rows)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := rows.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(taskLogRunIDs(remaining), []int64{b}) || !reflect.DeepEqual(taskLogSequences(remaining), []int64{2}) {
-		t.Fatal(remaining)
-	}
-	latest, err := reader.LatestTaskLog(ctx, ref)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(taskLogRunIDs(latest), []int64{newRun}) || !reflect.DeepEqual(taskLogSequences(latest), []int64{5}) {
-		t.Fatal(latest)
-	}
-}
-
 func checkToolOutputTaskScope(t *testing.T) {
 	s := newStore(t)
 	ref := addTasks(t, s)
@@ -209,10 +173,6 @@ func checkTaskLogCoordination(t *testing.T) {
 	latest, err := s.LatestTaskRuns(ctx)
 	if err != nil || len(latest) != 1 || latest[0].ID != active {
 		t.Fatal("historical stage replaced active run", latest, err)
-	}
-	logs, err = s.LatestTaskLog(ctx, ref)
-	if err != nil || len(logs) != 1 || logs[0].Run.ID != active {
-		t.Fatal("historical attempt replaced latest log", logs, err)
 	}
 }
 

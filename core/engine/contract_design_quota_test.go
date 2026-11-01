@@ -56,8 +56,8 @@ func TestDesignQuota(t *testing.T) {
 	if failed.Error != line || failed.Answer != "" {
 		t.Fatal(failed)
 	}
-	pending, err := f.db.PendingDesignTurn(f.ctx)
-	if err != nil || pending != nil {
+	pending, err := f.db.PendingDesignTurns(f.ctx)
+	if err != nil || len(pending) != 0 {
 		t.Fatal("quota input selected again", pending, err)
 	}
 	f.clock.advance(f.e.settings().Limits.ProviderBackoffInitial)
@@ -116,8 +116,8 @@ func checkDesignQuotaChoice(t *testing.T) {
 	if failed.Text != "question: chosen answer" {
 		t.Fatal(failed.Text)
 	}
-	pending, err := f.db.PendingDesignTurn(f.ctx)
-	if err != nil || pending != nil {
+	pending, err := f.db.PendingDesignTurns(f.ctx)
+	if err != nil || len(pending) != 0 {
 		t.Fatal(pending, err)
 	}
 	next, err := f.db.AcceptDesignTurn(f.ctx, question.ChatID, store.DesignTurnInput{Text: "anything next", Model: snapshot}, f.clock.Now())

@@ -115,7 +115,7 @@ func newTaskContext(t *testing.T) (*fixture, int64, int64) {
 func addTaskContextQuestion(t *testing.T, f *fixture, chat, parent int64) int64 {
 	sources, err := f.db.AdvisorSources(f.ctx, parent)
 	designOK(t, err)
-	event, err := f.db.RecordAdvisorQuestion(f.ctx, parent, fmt.Sprintf("context-question-%d", len(sources)), "Which choice?", "", f.clock.Now())
+	event, err := f.db.RecordDecisionQuestion(f.ctx, parent, fmt.Sprintf("context-question-%d", len(sources)), "Which choice?", "", 0, f.clock.Now())
 	designOK(t, err)
 	child, err := f.db.StartAdvisor(f.ctx, parent, event.Seq, "question", event.Payload, f.clock.Now())
 	designOK(t, err)
@@ -124,7 +124,7 @@ func addTaskContextQuestion(t *testing.T, f *fixture, chat, parent int64) int64 
 	questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"})
 	designOK(t, err)
 	seq := questions[len(questions)-1].Seq
-	id, turn, err := f.db.PutTaskQuestion(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, seq, taskContextModel, "sandbox", taskContextBody, f.clock.Now())
+	id, turn, err := f.db.CompleteTaskQuestion(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, seq, taskContextModel, "sandbox", taskContextBody, f.clock.Now())
 	designOK(t, err)
 	if id != chat {
 		t.Fatal("question did not reuse task room", id, chat)
@@ -314,7 +314,7 @@ func runTaskContextActions(t *testing.T, f *fixture, turn store.DesignTurn) code
 	case <-f.waitCtx.Done():
 		t.Fatal("memory approval did not arrive before deadline")
 	}
-	asks, err := f.db.PendingAssistantAsks(f.ctx)
+	asks, err := pendingAssistantAsks(f)
 	designOK(t, err)
 	if len(asks) != 1 || asks[0].Path != path {
 		t.Fatal("wrong memory approval", asks)

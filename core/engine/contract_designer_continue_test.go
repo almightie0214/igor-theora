@@ -107,7 +107,7 @@ func designSteeredInput(t *testing.T, f *fixture) (store.DesignTurn, store.Desig
 	turn := queueDesign(t, f, 0, "steered user")
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
 	designOK(t, err)
-	designOK(t, f.db.SetDesignTurnRun(f.ctx, turn.ID, run))
+	designOK(t, claimDesignTurn(t, f, turn.ID, run))
 	next, err := f.db.AcceptDesignTurn(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "first", Model: turn.Model, Mode: "steer", RequestID: "steer"}, f.clock.Now())
 	designOK(t, err)
 	if err := f.e.publishDesignTurn(f.ctx, turn, run, designSteeredResult(), store.DesignTurnMeta{}); !errors.Is(err, store.ErrDesignSteered) {
@@ -246,7 +246,7 @@ func checkDesignExposureApproval(t *testing.T, f *fixture, turn store.DesignTurn
 	case <-f.waitCtx.Done():
 		t.Fatal("approval did not arrive before the test deadline")
 	}
-	asks, err := f.db.PendingAssistantAsks(f.ctx)
+	asks, err := pendingAssistantAsks(f)
 	designOK(t, err)
 	if len(asks) != 1 || asks[0].Path != path {
 		t.Fatal("memory approval card missing", asks)
@@ -370,9 +370,9 @@ func checkDesignReviseCarry(t *testing.T) {
 	designOK(t, err)
 	f.tick()
 	finishDesigner(t, f)
-	pending, err := f.db.PendingDesignTurn(f.ctx)
+	pending, err := f.db.PendingDesignTurns(f.ctx)
 	designOK(t, err)
-	if pending == nil || pending.Kind != "revise" {
+	if len(pending) == 0 || pending[0].Kind != "revise" {
 		t.Fatal("review did not create an automatic revision", pending)
 	}
 	_, turns, err := f.db.DesignChat(f.ctx, first.ChatID)
@@ -391,11 +391,11 @@ func checkDesignReviseCarry(t *testing.T) {
 	req := awaitSignal(t, f.waitCtx, requests)
 	checkDesignPrefix(t, req, prior.Items, "# Turn\n")
 	requireText(t, req.Items[len(req.Items)-1].Text, "## 그 사이 대화", review.Answer, "# Review findings", "直してください")
-	chain := designChainAt(t, f, *pending)
-	if chain.Start != designChainAt(t, f, first).Start || !containsDesignTurn(chain.Turns, review.ID) || !containsDesignTurn(chain.Turns, pending.ID) {
+	chain := designChainAt(t, f, pending[0])
+	if chain.Start != designChainAt(t, f, first).Start || !containsDesignTurn(chain.Turns, review.ID) || !containsDesignTurn(chain.Turns, pending[0].ID) {
 		t.Fatal(chain)
 	}
-	if row := readDesignTurn(t, f, *pending); row.Answer != "revised answer" || row.Error != "" {
+	if row := readDesignTurn(t, f, pending[0]); row.Answer != "revised answer" || row.Error != "" {
 		t.Fatal(row)
 	}
 }

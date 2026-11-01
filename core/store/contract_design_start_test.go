@@ -147,7 +147,7 @@ func prepareDesignStart(t *testing.T, s *Store, tc designStartCase) (string, str
 func designStartDraft(t *testing.T, s *Store, goal, card, route string) (int64, int64, int64) {
 	ctx, at := context.Background(), designAt()
 	chat, source := newDesignChat(t, s, "start", at)
-	_, err := s.PutDesignDraft(ctx, chat, goal, []byte(card), at)
+	_, err := s.seedDesignDraft(ctx, chat, goal, []byte(card), at)
 	designError(t, err, nil)
 	if route == "ready" {
 		designError(t, s.AnswerDesignTurn(ctx, source, 17, "draft", DesignTurnMeta{}, at), nil)
@@ -160,15 +160,15 @@ func designStartDraft(t *testing.T, s *Store, goal, card, route string) (int64, 
 	proposal := fmt.Sprintf(`{"draft_action":{"action":"register","goal":%q,"revision":1}}`, goal)
 	run := fieldRun(t, s, "design", proposal, false)
 	designError(t, s.AnswerDesignTurnThen(ctx, source, run, "draft", DesignTurnMeta{}, at, &DesignTurnNext{Kind: "review", Text: "review"}), nil)
-	turn, err := s.PendingDesignTurn(ctx)
+	turn, err := s.PendingDesignTurns(ctx)
 	designError(t, err, nil)
-	if turn == nil || turn.Kind != "review" {
+	if len(turn) == 0 || turn[0].Kind != "review" {
 		t.Fatal(turn)
 	}
 	run = fieldRun(t, s, "design_review", "", true)
-	_, err = s.ClaimDesignQueue(ctx, chat, turn.ID, 0, run, at)
+	_, err = s.ClaimDesignQueue(ctx, chat, turn[0].ID, 0, run, at)
 	designError(t, err, nil)
-	return chat, turn.ID, run
+	return chat, turn[0].ID, run
 }
 
 func checkDesignStart(t *testing.T, tc designStartCase) {

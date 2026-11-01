@@ -116,10 +116,10 @@ func checkConsoleChatCheckpoint(t *testing.T, s *store.Store, c *consoleControl,
 	snapshot, turns, err := s.DesignChat(ctx, chat)
 	designOK(t, err)
 	turn := turns[0].ID
-	_, err = s.PutDesignDraft(ctx, chat, "one", []byte(`{"id":"one","title":"첫 초안","design":"body one","tasks":[]}`), at)
-	designOK(t, err)
-	_, err = s.PutDesignDraft(ctx, chat, "two", []byte(`{"id":"two","title":"둘째 초안","design":"body two","tasks":[]}`), at)
-	designOK(t, err)
+	// Seed drafts after the completed turn without reviving a removed draft-only writer.
+	for _, body := range []string{`{"id":"one","title":"첫 초안","design":"body one","tasks":[]}`, `{"id":"two","title":"둘째 초안","design":"body two","tasks":[]}`} {
+		compareSQL(t, compareDB(t, c.home), `INSERT INTO design_drafts(chat_id,id,title,revision,body,updated_at) VALUES(?,json_extract(?,'$.id'),json_extract(?,'$.title'),1,?,?)`, chat, body, body, body, at.UTC().Format(time.RFC3339))
+	}
 	detail := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))
 	row := detail["chat"].(map[string]any)
 	if row["mode"] != "sandbox" || len(row["folders"].([]any)) != 1 || len(detail["drafts"].([]any)) != 2 {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 	"time"
 )
 
@@ -15,25 +14,6 @@ type DesignDraft struct {
 	RegisteredRun      int64
 	RegisteredRevision int64
 	Body               []byte
-}
-
-func (s *Store) PutDesignDraft(ctx context.Context, chat int64, id string, body []byte, at time.Time) (revision int64, err error) {
-	if strings.TrimSpace(id) == "" {
-		return 0, errors.New("design draft requires an id")
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer rollback(tx, &err)
-	if _, err = designChatForWrite(ctx, tx, chat); err != nil {
-		return 0, err
-	}
-	revision, err = putDesignDraft(ctx, tx, chat, id, body, at)
-	if err != nil {
-		return 0, err
-	}
-	return revision, tx.Commit()
 }
 
 func putDesignDraft(ctx context.Context, tx *sql.Tx, chat int64, id string, body []byte, at time.Time) (revision int64, err error) {
