@@ -46,7 +46,7 @@ func finishTaskPost(s *Store, ctx context.Context, child Run, result string) (in
 
 func checkTaskPostAtomic(t *testing.T) {
 	for _, trigger := range []string{
-		`BEFORE INSERT ON events WHEN json_type(NEW.payload,'$.human_question')='object'`,
+		`BEFORE INSERT ON human_questions`,
 		`BEFORE UPDATE OF answer ON design_turns WHEN NEW.kind='task_question'`,
 		`BEFORE UPDATE OF updated_at ON design_chats`,
 	} {
@@ -80,7 +80,7 @@ func checkTaskPostUnchanged(t *testing.T, s *Store, child Run) {
 	if !reflect.DeepEqual(got, child) {
 		t.Fatalf("실패가 자식 결과·사용량을 바꿈: %+v", got)
 	}
-	inputCount(t, s.db, `SELECT count(*) FROM events WHERE json_type(payload,'$.advisor_result')='object' OR json_type(payload,'$.human_question')='object'`, 0)
+	inputCount(t, s.db, `SELECT count(*) FROM human_questions`, 0)
 	inputCount(t, s.db, `SELECT count(*) FROM design_chats`, 0)
 	inputCount(t, s.db, `SELECT count(*) FROM design_turns`, 0)
 	inputCount(t, s.db, `SELECT count(*) FROM task_inputs`, 0)
@@ -95,8 +95,8 @@ func checkTaskPostPublished(t *testing.T, s *Store, child Run, question, chat in
 	if got.Status != "succeeded" || got.Result != body || got.Usage != (Usage{Input: 7, Output: 3}) {
 		t.Fatal("확정 결과·사용량 불일치", got)
 	}
-	inputCount(t, s.db, `SELECT count(*) FROM events WHERE json_type(payload,'$.human_question')='object'`, 1)
-	inputCount(t, s.db, `SELECT count(*) FROM events WHERE json_type(payload,'$.advisor_result')='object'`, 1)
+	inputCount(t, s.db, `SELECT count(*) FROM human_questions`, 1)
+	inputCount(t, s.db, `SELECT count(*) FROM runs WHERE stage='advisor' AND status='succeeded'`, 1)
 	inputCount(t, s.db, `SELECT count(*) FROM task_inputs`, 0)
 	c, turns := readDesignChat(t, s, chat)
 	checkTaskQuestionRoom(t, c, graph.TaskRef{GoalID: "g", ID: "a"})
@@ -115,7 +115,7 @@ func checkTaskPostRestart(t *testing.T) {
 		t.Fatal("취소된 자식에 늦은 성공을 게시")
 	}
 	var request Event
-	events, err := s.Events(ctx, parent)
+	events, err := s.AdvisorSources(ctx, parent)
 	designError(t, err, nil)
 	request = events[0]
 	next, err := s.StartAdvisor(ctx, parent, request.Seq, "question", request.Payload, designAt())
@@ -215,7 +215,7 @@ func checkTaskPostOriginal(t *testing.T) {
 	after, err := s.Events(ctx, child.ID)
 	designError(t, err, nil)
 	_, turns := readDesignChat(t, s, chat)
-	if q != question || !reflect.DeepEqual(before, after) || len(turns) != 1 || turns[0].Answer != original || !turns[0].CreatedAt.Equal(before[len(before)-1].At) {
+	if q != question || !reflect.DeepEqual(before, after) || len(turns) != 1 || turns[0].Answer != original || !turns[0].CreatedAt.Equal(questions[0].At) {
 		t.Fatal("기존 질문 신원·시각·원문 변경", before, after, turns)
 	}
 	folders := []string{t.TempDir()}

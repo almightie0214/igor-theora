@@ -16,9 +16,9 @@ func checkPushTaskQuestions(t *testing.T) {
 	ctx, at := t.Context(), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	parent, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
 	designOK(t, err)
-	old := pushQuestionSource(t, s, parent, true, at)
-	first := pushQuestionSource(t, s, parent, false, at)
-	second := pushQuestionSource(t, s, parent, false, at)
+	old := pushQuestionSource(t, s, ref, parent, true, at)
+	first := pushQuestionSource(t, s, ref, parent, false, at)
+	second := pushQuestionSource(t, s, ref, parent, false, at)
 	p := newPushStore(t.TempDir())
 	pushQuestionJournal(t, p, s, true, nil)
 	chat, secondTurn, err := s.CompleteTaskQuestion(ctx, ref, second, "", "sandbox", "T-1 · 필요: 새 질문\n이유: 사람 선택\n추천: 답해 주세요", at)
@@ -45,11 +45,11 @@ func checkPushTaskQuestions(t *testing.T) {
 	}
 }
 
-func pushQuestionSource(t *testing.T, s *store.Store, parent int64, old bool, at time.Time) int64 {
+func pushQuestionSource(t *testing.T, s *store.Store, ref graph.TaskRef, parent int64, old bool, at time.Time) int64 {
 	ctx := t.Context()
-	events, err := s.Events(ctx, parent)
+	sources, err := s.AdvisorSources(ctx, parent)
 	designOK(t, err)
-	source, err := s.RecordAdvisorQuestion(ctx, parent, fmt.Sprintf("ask-%d", len(events)), "사람 선택", "이유", at)
+	source, err := s.RecordAdvisorQuestion(ctx, parent, fmt.Sprintf("ask-%d", len(sources)), "사람 선택", "이유", at)
 	designOK(t, err)
 	child, err := s.StartAdvisor(ctx, parent, source.Seq, "question", source.Payload, at)
 	designOK(t, err)
@@ -58,9 +58,15 @@ func pushQuestionSource(t *testing.T, s *store.Store, parent int64, old bool, at
 		result = fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"옛 질문","instruction":"옛 추천","reason":"옛 이유"}`, source.Seq)
 	}
 	designOK(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, store.Usage{}, at))
-	events, err = s.Events(ctx, child.ID)
+	questions, err := s.HumanQuestions(ctx, ref)
 	designOK(t, err)
-	return events[len(events)-1].Seq
+	for _, q := range questions {
+		if q.RunID == child.ID {
+			return q.Seq
+		}
+	}
+	t.Fatal("missing human question")
+	return 0
 }
 
 func pushQuestionJournal(t *testing.T, p *pushStore, s *store.Store, baseline bool, keys []string) {

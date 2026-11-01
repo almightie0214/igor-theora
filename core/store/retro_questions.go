@@ -12,12 +12,9 @@ func (m Metrics) readQuestions(ctx context.Context, tx *sql.Tx) error {
 		m.put(name, 0)
 	}
 	// Historical acceptances include answered and retired questions, independently of their display.
-	rows, err := tx.QueryContext(ctx, `SELECT e.run_id,e.at,e.payload->>'$.human_question.category'
-	 FROM events e JOIN runs r ON r.id=e.run_id
-	 WHERE e.kind='note' AND r.stage='advisor' AND r.status='succeeded' AND r.parent_run IS NOT NULL
-	 AND CASE WHEN json_valid(e.payload) THEN
-	 json_type(e.payload,'$.human_question')='object' AND e.payload->>'$.human_question.verdict'='human'
-	 AND e.payload->>'$.human_question.category' IN ('login','account','outcome') ELSE 0 END`)
+	rows, err := tx.QueryContext(ctx, `SELECT q.advisor_run,q.at,q.category FROM human_questions q
+ JOIN runs r ON r.id=q.advisor_run WHERE r.stage='advisor' AND r.status='succeeded'
+ AND r.parent_run IS NOT NULL AND q.category IN ('login','account','outcome')`)
 	if err != nil {
 		return fmt.Errorf("query retro questions: %w", err)
 	}

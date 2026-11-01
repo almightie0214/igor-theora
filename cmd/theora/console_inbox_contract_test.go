@@ -114,18 +114,22 @@ func consoleHumanQuestion(t *testing.T, s *store.Store, ref graph.TaskRef) int64
 	ctx, at := t.Context(), time.Now()
 	parent, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
 	designOK(t, err)
-	body := `{"advisor_question":"Which choice?"}`
-	designOK(t, s.AppendEvent(ctx, parent, "note", body, at))
-	events, err := s.Events(ctx, parent)
+	q, err := s.RecordAdvisorQuestion(ctx, parent, "ask", "Which choice?", "", at)
 	designOK(t, err)
-	source := events[len(events)-1].Seq
+	source, body := q.Seq, q.Payload
 	child, err := s.StartAdvisor(ctx, parent, source, "question", body, at)
 	designOK(t, err)
 	result := fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"choose path","instruction":"select this","reason":"human only"}`, source)
 	designOK(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, store.Usage{}, at))
-	events, err = s.Events(ctx, child.ID)
+	questions, err := s.HumanQuestions(ctx, ref)
 	designOK(t, err)
-	return events[len(events)-1].Seq
+	for _, q := range questions {
+		if q.RunID == child.ID {
+			return q.Seq
+		}
+	}
+	t.Fatal("missing human question")
+	return 0
 }
 
 func consoleHumanQuestionSources(t *testing.T) {

@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -55,33 +54,16 @@ func (q *advisorQueue) bindProducers(spec *agent.Spec) {
 }
 
 func sourceAdvice(event store.Event) agent.AdviceRequest {
-	var note struct {
-		Question *string `json:"advisor_question"`
-	}
-	_ = json.Unmarshal([]byte(event.Payload), &note)
-	kind := "decision"
-	if note.Question != nil {
-		kind = "question"
-	}
-	return agent.AdviceRequest{ID: event.Seq, Kind: kind, Body: event.Payload}
+	return agent.AdviceRequest{ID: event.Seq, Kind: event.Kind, Body: event.Payload}
 }
 
 func (q *advisorQueue) requestSource(ctx context.Context, seq int64) (int64, error) {
-	events, err := q.engine.deps.Store.Events(ctx, q.owner.runID)
+	events, err := q.engine.deps.Store.AdvisorSources(ctx, q.owner.runID)
 	if err != nil {
 		return 0, err
 	}
 	for _, event := range events {
-		if event.Seq == seq {
-			var note struct {
-				Enabled bool `json:"advisor_enabled"`
-			}
-			if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
-				return 0, err
-			}
-			if !note.Enabled {
-				return 0, nil
-			}
+		if event.Kind == "decision" && event.Seq == seq {
 			return q.request(ctx, sourceAdvice(event))
 		}
 	}

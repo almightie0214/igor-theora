@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -98,7 +99,7 @@ func checkHumanQuestionNewQuestion(t *testing.T, s *Store, ref graph.TaskRef, ne
 	}
 	inputCount(t, s.db, fmt.Sprintf(`SELECT COUNT(*) FROM task_inputs WHERE kind='human_answer' AND source_question=%d`, second), 1)
 	inputCount(t, s.db, fmt.Sprintf(`SELECT COUNT(*) FROM task_inputs WHERE source_question=%d`, first), 0)
-	inputCount(t, s.db, fmt.Sprintf(`SELECT COUNT(*) FROM events WHERE seq=%d AND json_type(payload,'$.human_question')='object'`, first), 1)
+	inputCount(t, s.db, fmt.Sprintf(`SELECT COUNT(*) FROM human_questions WHERE id=%d`, first), 1)
 	if id, err := s.AnswerWaitInput(ctx, ref); err != nil || id <= delivered {
 		t.Fatal("current answer was not available for dispatch", id, err)
 	}
@@ -221,6 +222,13 @@ func checkHumanQuestionCurrentWait(t *testing.T, s *Store, ref graph.TaskRef, qu
 	ctx := context.Background()
 	if questions, err := s.HumanQuestions(ctx, ref); err != nil || len(questions) != 1 || questions[0].Seq != question {
 		t.Fatal("current execution question was not retained", questions, err)
+	}
+	all, err := s.HumanQuestionsByTask(ctx)
+	designError(t, err, nil)
+	one, err := s.HumanQuestions(ctx, ref)
+	designError(t, err, nil)
+	if !reflect.DeepEqual(all[ref.GoalID+"/"+ref.ID], one) {
+		t.Fatal("bulk question scope differs", all, one)
 	}
 	if got, err := s.TaskAnswerWait(ctx, ref); err != nil || got != wait {
 		t.Fatal("current execution wait was not retained", got, wait, err)

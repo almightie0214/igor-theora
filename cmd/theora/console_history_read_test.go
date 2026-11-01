@@ -101,8 +101,7 @@ func historyBarrierScope(t *testing.T, ctx context.Context, path string) (chan<-
 }
 
 func installHistoryRunsView(t *testing.T, ctx context.Context, db *sql.DB, name string) {
-	// The read barrier replaces runs, so remove the unrelated input writer dependency first.
-	_, err := db.ExecContext(ctx, "DROP TRIGGER task_inputs_add; ALTER TABLE runs RENAME TO history_runs")
+	_, err := db.ExecContext(ctx, "ALTER TABLE runs RENAME TO history_runs")
 	compareEqual(t, err, nil)
 	_, err = db.ExecContext(ctx, "CREATE VIEW runs AS SELECT * FROM history_runs WHERE "+name+"()=1")
 	compareEqual(t, err, nil)

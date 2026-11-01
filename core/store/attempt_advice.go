@@ -213,13 +213,12 @@ func attemptDecisionOwner(ctx context.Context, tx *sql.Tx, d Decision) error {
 	}
 	var request int64
 	var body string
-	err = tx.QueryRowContext(ctx, `SELECT payload->>'$.advisor_request.id',payload->>'$.advisor_request.body'
- FROM events WHERE run_id=? AND kind='note' AND payload->>'$.advisor_request.kind'='failure' ORDER BY seq LIMIT 1`, run.ID).Scan(&request, &body)
+	err = tx.QueryRowContext(ctx, `SELECT ar.advice_seq,e.payload FROM advisor_requests ar
+ JOIN events e ON e.seq=ar.advice_seq WHERE ar.run_id=? AND ar.advice_run IS NOT NULL`, run.ID).Scan(&request, &body)
 	if err != nil {
 		return err
 	}
-	_, err = advisorParent(ctx, tx, run.ParentRun, request, "failure", body)
-	if err != nil {
+	if _, err = advisorParent(ctx, tx, run.ParentRun, request, "failure", body); err != nil {
 		return err
 	}
 	var value advisorValue
@@ -236,16 +235,18 @@ func attemptDecisionOwner(ctx context.Context, tx *sql.Tx, d Decision) error {
 }
 
 func taskAdvisorExecution(ctx context.Context, tx *sql.Tx, run Run) error {
-	var kind, body string
-	var request int64
-	if err := tx.QueryRowContext(ctx, `SELECT payload->>'$.advisor_request.kind',payload->>'$.advisor_request.id',payload->>'$.advisor_request.body'
- FROM events WHERE run_id=? AND kind='note' AND json_type(payload,'$.advisor_request')='object' ORDER BY seq LIMIT 1`, run.ID).Scan(&kind, &request, &body); err != nil {
+	source, kind, err := advisorRequest(ctx, tx, run.ID)
+	if err != nil {
 		return err
 	}
 	if kind != "failure" {
 		return taskQuestionExecution(ctx, tx, run.ParentRun)
 	}
-	parent, err := advisorParent(ctx, tx, run.ParentRun, request, kind, body)
+	var body string
+	if err := tx.QueryRowContext(ctx, `SELECT payload FROM events WHERE seq=?`, source).Scan(&body); err != nil {
+		return err
+	}
+	parent, err := advisorParent(ctx, tx, run.ParentRun, source, kind, body)
 	if err != nil {
 		return err
 	}

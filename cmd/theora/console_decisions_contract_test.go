@@ -160,9 +160,7 @@ func decisionReadHistory(t *testing.T, h http.Handler, sa, sb *store.Store, a, b
 func decisionReadHistorySeed(t *testing.T, s *store.Store, project string, d store.Decision, marker string) decisionReadHistoryIDs {
 	ctx := t.Context()
 	ref := graph.TaskRef{GoalID: d.Goal, ID: d.Task}
-	event, err := s.TaskEvent(ctx, ref, d.Seq)
-	designOK(t, err)
-	at := event.At
+	at := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 	designOK(t, s.Tell(ctx, ref, "resolve unrelated question", "human"))
 	question, err := s.RecordDecisionQuestion(ctx, d.RunID, "linked-question", marker+" question", "explicit context", d.Seq, at)
 	designOK(t, err)
@@ -178,7 +176,14 @@ func decisionReadHistorySeed(t *testing.T, s *store.Store, project string, d sto
 	human := questions[0].Seq
 	chat, turn, err := s.PutTaskQuestion(ctx, ref, human, "", "sandbox", marker+" display", at)
 	designOK(t, err)
-	designOK(t, s.Tell(ctx, ref, marker+" answer", "human"))
+	answer, err := s.AcceptDesignTurn(ctx, chat, store.DesignTurnInput{Text: marker + " answer"}, at)
+	designOK(t, err)
+	run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
+	designOK(t, err)
+	_, err = s.ClaimDesignQueue(ctx, chat, answer.ID, answer.EditVersion, run, at)
+	designOK(t, err)
+	_, err = s.AnswerTaskChat(ctx, chat, answer.ID, run, human, marker+" answer", at)
+	designOK(t, err)
 	inputs, err := s.TaskInputHistory(ctx, ref)
 	designOK(t, err)
 	if len(inputs) == 0 || inputs[len(inputs)-1].Kind != "human_answer" {
@@ -234,7 +239,7 @@ func decisionReadHumanHistory(t *testing.T, advice map[string]any, ids decisionR
 	if answer["input_id"] != strconv.FormatInt(ids.input, 10) || answer["body"] != marker+" answer" {
 		t.Fatal("accepted answer JSON", answer)
 	}
-	for _, key := range []string{"source_event", "at"} {
+	for _, key := range []string{"source_turn", "at"} {
 		if value, ok := answer[key].(string); !ok || value == "" {
 			t.Fatal("answer must retain source identity and time", key, answer)
 		}
@@ -484,7 +489,7 @@ func decisionReadOtherEvent(t *testing.T, h http.Handler, s *store.Store, projec
 	if err := s.AppendEvent(context.Background(), run, "note", `{"ordinary":"not-a-decision"}`, time.Date(2026, 3, 2, 0, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
-	seq := decisionReadMaxSeq(t, project)
+	seq := int64(999999)
 	before := decisionSourceText(t, project)
 	out := decisionRequest(h, http.MethodGet, "/api/decision/"+strconv.FormatInt(seq, 10)+"?project="+url.QueryEscape(id), "localhost:1234", nil)
 	if out.Code != 404 || strings.Contains(out.Body.String(), "not-a-decision") || strings.Contains(out.Body.String(), `"situation"`) {
@@ -496,8 +501,8 @@ func decisionReadOtherEvent(t *testing.T, h http.Handler, s *store.Store, projec
 }
 
 func decisionReadBroken(t *testing.T, h http.Handler, s *store.Store, project, id string) {
-	run := seedRun(t, s, "implement", 3)
-	if err := s.AppendEvent(context.Background(), run, "note", `{"decision":[]}`, time.Date(2026, 3, 3, 0, 0, 0, 0, time.UTC)); err != nil {
+	seedRun(t, s, "implement", 3)
+	if _, err := compareDB(t, project).Exec(`UPDATE decisions SET paths='invalid json'`); err != nil {
 		t.Fatal(err)
 	}
 	before := decisionSourceText(t, project)
@@ -566,6 +571,10 @@ func decisionRequest(h http.Handler, method, path, host string, header map[strin
 func decisionSourceText(t *testing.T, project string) string {
 	return decisionSQL(t, project, []string{
 		`SELECT * FROM events ORDER BY seq`,
+		`SELECT * FROM decisions ORDER BY id`,
+		`SELECT * FROM advisor_questions ORDER BY id`,
+		`SELECT * FROM advisor_requests ORDER BY run_id`,
+		`SELECT * FROM human_questions ORDER BY id`,
 		`SELECT * FROM tasks ORDER BY goal_id,id`,
 		`SELECT * FROM task_inputs ORDER BY id`,
 		`SELECT * FROM design_chats ORDER BY id`,
@@ -621,17 +630,4 @@ func decisionSQLRows(t *testing.T, rows *sql.Rows) string {
 		t.Fatal(err)
 	}
 	return b.String()
-}
-
-func decisionReadMaxSeq(t *testing.T, project string) int64 {
-	db, err := sql.Open("sqlite", filepath.Join(project, ".theora", "data", "core.sqlite3"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	var seq int64
-	if err := db.QueryRow(`SELECT MAX(seq) FROM events`).Scan(&seq); err != nil {
-		t.Fatal(err)
-	}
-	return seq
 }

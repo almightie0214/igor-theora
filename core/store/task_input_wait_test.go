@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -92,15 +93,11 @@ func checkTaskWaitRestart(t *testing.T, s *Store, ref graph.TaskRef, run int64, 
 
 func taskWaitQuestion(t *testing.T, s *Store, parent int64, at time.Time) int64 {
 	ctx := context.Background()
-	body := `{"advisor_question":"Which choice?"}`
-	if err := s.AppendEvent(ctx, parent, "note", body, at); err != nil {
-		t.Fatal(err)
-	}
-	events, err := s.Events(ctx, parent)
+	q, err := s.RecordAdvisorQuestion(ctx, parent, fmt.Sprintf("ask-%d", at.UnixNano()), "Which choice?", "", at)
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := events[len(events)-1].Seq
+	source, body := q.Seq, q.Payload
 	child, err := s.StartAdvisor(ctx, parent, source, "question", body, at)
 	if err != nil {
 		t.Fatal(err)
@@ -112,17 +109,18 @@ func taskWaitQuestion(t *testing.T, s *Store, parent int64, at time.Time) int64 
 	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), Usage{}, at); err != nil {
 		t.Fatal(err)
 	}
-	events, err = s.Events(ctx, child.ID)
-	if err != nil {
+	var id int64
+	if err := s.db.QueryRow(`SELECT id FROM human_questions WHERE advisor_run=?`, child.ID).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	return events[len(events)-1].Seq
+	return id
 }
 
 func checkTaskWaitInput(t *testing.T, s *Store, ref graph.TaskRef, run int64, wait AnswerWait, at time.Time) {
 	ctx := context.Background()
 	query := `INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_question) VALUES(?,?,'human_answer','answer',?,?)`
-	if _, err := s.db.Exec(query, ref.GoalID, ref.ID, timestamp(at), wait.ID-1); err != nil {
+	other := taskWaitQuestion(t, s, run, at.Add(time.Minute))
+	if _, err := s.db.Exec(query, ref.GoalID, ref.ID, timestamp(at), other); err != nil {
 		t.Fatal(err)
 	}
 	if input, err := s.AnswerWaitInput(ctx, ref); err != nil || input != 0 {

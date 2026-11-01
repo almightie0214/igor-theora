@@ -3,7 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"strings"
 	"testing"
 )
@@ -34,24 +34,24 @@ func checkTaskInputBeforeRun(t *testing.T) {
 			t.Fatalf("%+v: %v", row, err)
 		}
 	}
-	inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs WHERE source_run IS NULL AND source_event IS NULL`, 1)
+	inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs WHERE source_run IS NULL AND source_turn IS NULL`, 1)
 	inputCount(t, s.db, `SELECT COUNT(*) FROM runs`, 0)
 }
 
 func inputEvent(t *testing.T, db *sql.DB, run int64, body string) int64 {
-	data, err := json.Marshal(map[string]any{"operator_message": map[string]string{"by": "human", "text": body}})
-	if err != nil {
+	s := &Store{db: db}
+	var ref graph.TaskRef
+	if err := db.QueryRow(runTaskSQL("?"), run).Scan(&ref.GoalID, &ref.ID); err != nil {
 		t.Fatal(err)
 	}
-	result, err := db.Exec(`INSERT INTO events(run_id,at,kind,payload) VALUES(?,'2026-01-01T00:00:00Z','note',?)`, run, string(data))
-	if err != nil {
+	if err := s.Tell(context.Background(), ref, body, "human"); err != nil {
 		t.Fatal(err)
 	}
-	seq, err := result.LastInsertId()
-	if err != nil {
+	var id int64
+	if err := db.QueryRow(`SELECT MAX(id) FROM task_inputs`).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	return seq
+	return id
 }
 
 func inputCount(t *testing.T, db *sql.DB, query string, want int64) {

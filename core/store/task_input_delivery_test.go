@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -229,7 +230,7 @@ func checkInputRequestReopen(t *testing.T) {
 	defer s.Close()
 	inputIDs(t, s, run, []string{})
 	events, err := s.Events(ctx, run)
-	if err != nil || len(events) != 2 || events[1].Kind != "model_request" || events[1].Payload != payload {
+	if err != nil || len(events) != 1 || events[0].Kind != "model_request" || events[0].Payload != payload {
 		t.Fatalf("committed request unavailable: %+v %v", events, err)
 	}
 }
@@ -239,17 +240,16 @@ func checkInputQuestionSources(t *testing.T) {
 	f := newTaskAnswer(t, s)
 	ctx := context.Background()
 	var parent int64
-	designError(t, s.db.QueryRow(`SELECT parent_run FROM runs WHERE id=(SELECT run_id FROM events WHERE seq=?)`, f.question).Scan(&parent), nil)
-	var source int64
-	body := `{"advisor_question":"Choose an account"}`
-	designError(t, s.AppendEvent(ctx, parent, "note", body, designAt()), nil)
-	designError(t, s.db.QueryRow(`SELECT MAX(seq) FROM events WHERE run_id=?`, parent).Scan(&source), nil)
+	designError(t, s.db.QueryRow(`SELECT parent_run FROM runs WHERE id=(SELECT advisor_run FROM human_questions WHERE id=?)`, f.question).Scan(&parent), nil)
+	q, err := s.RecordAdvisorQuestion(ctx, parent, "choose-account", "Choose an account", "", designAt())
+	designError(t, err, nil)
+	source, body := q.Seq, q.Payload
 	child, err := s.StartAdvisor(ctx, parent, source, "question", body, designAt())
 	designError(t, err, nil)
 	result := fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"Choose account","instruction":"Tell the account","reason":"Human owns the account"}`, source)
 	designError(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, Usage{}, designAt()), nil)
 	var later int64
-	designError(t, s.db.QueryRow(`SELECT MAX(seq) FROM events WHERE run_id=?`, child.ID).Scan(&later), nil)
+	designError(t, s.db.QueryRow(`SELECT id FROM human_questions WHERE advisor_run=?`, child.ID).Scan(&later), nil)
 	_, err = s.AnswerTaskChat(ctx, f.chat, f.turn, f.run, later, "account B", designAt())
 	designError(t, err, nil)
 	designError(t, s.Tell(ctx, f.ref, "choice A", "human"), nil)
@@ -261,17 +261,20 @@ func checkInputQuestionSources(t *testing.T) {
 		t.Fatal("pending/history source mismatch", pending, history)
 	}
 	for n, row := range []struct {
-		question   int64
-		text, kind string
-	}{{later, "account B", "task_chat_answer"}, {f.question, "choice A", "operator_message"}} {
-		var payload, answer string
-		var run, event int64
-		designError(t, s.db.QueryRow(`SELECT q.payload,q.run_id,a.seq,a.payload FROM task_inputs i JOIN events q ON q.seq=i.source_question JOIN events a ON a.seq=i.source_event WHERE i.id=?`, pending[n].ID).Scan(&payload, &run, &event, &answer), nil)
-		input := pending[n]
-		for _, want := range []string{fmt.Sprintf("Human question %d (run %d):", row.question, run), payload, fmt.Sprintf("Answer source event %d", event), answer, row.kind, "Human answer:\n" + row.text} {
-			if !strings.Contains(input.Body, want) || input.Kind != "human_answer" {
-				t.Errorf("input %d lost %q: %s", input.ID, want, input.Body)
+		question int64
+		text     string
+	}{{later, "account B"}, {f.question, "choice A"}} {
+		var run int64
+		var summary, reason, instruction string
+		var turn sql.NullInt64
+		designError(t, s.db.QueryRow(`SELECT q.advisor_run,q.summary,q.reason,q.instruction,i.source_turn FROM task_inputs i JOIN human_questions q ON q.id=i.source_question WHERE i.id=?`, pending[n].ID).Scan(&run, &summary, &reason, &instruction, &turn), nil)
+		for _, want := range []string{fmt.Sprintf("Human question %d (run %d):", row.question, run), summary, reason, instruction, "Human answer:\n" + row.text} {
+			if !strings.Contains(pending[n].Body, want) || pending[n].Kind != "human_answer" {
+				t.Errorf("input lost %q: %s", want, pending[n].Body)
 			}
+		}
+		if n == 0 && !strings.Contains(pending[n].Body, fmt.Sprintf("Answer source turn %d", turn.Int64)) {
+			t.Fatal(pending[n])
 		}
 	}
 	checkInputSourcePlan(t, s)
@@ -355,7 +358,7 @@ func inputDecisionMessage(t *testing.T, s *Store, ref graph.TaskRef, run int64, 
 		return result
 	}
 	var question int64
-	designError(t, s.db.QueryRow(`SELECT seq FROM events WHERE run_id=? AND json_type(payload,'$.human_question')='object'`, child.ID).Scan(&question), nil)
+	designError(t, s.db.QueryRow(`SELECT id FROM human_questions WHERE advisor_run=?`, child.ID).Scan(&question), nil)
 	if kind == "tell answer" {
 		designError(t, s.Tell(ctx, ref, "Choice B", "human"), nil)
 	} else {

@@ -281,7 +281,7 @@ func (e *Engine) resetLanes(ctx context.Context) error {
 			return err
 		}
 	}
-	return e.deps.Store.LinkAdvisorInputs(ctx)
+	return nil
 }
 
 func (e *Engine) laneRestart(ctx context.Context, a *attemptState) error {

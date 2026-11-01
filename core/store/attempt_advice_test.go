@@ -122,14 +122,14 @@ func checkAttemptAdviceChoices(t *testing.T) {
 	value := advisorValue{RequestID: source.Seq, Verdict: "continue", CallID: "actual-submit", Reason: "smaller scope", Instruction: "retain tree and change approach"}
 	checkAttemptChoiceRejections(t, s, child.ID, value, at)
 	data, _ := json.Marshal(value)
-	if _, err := s.db.Exec(`CREATE TRIGGER deny_choice BEFORE INSERT ON events WHEN json_type(NEW.payload,'$.decision')='object' BEGIN SELECT RAISE(ABORT,'denied'); END`); err != nil {
+	if _, err := s.db.Exec(`CREATE TRIGGER deny_choice BEFORE INSERT ON decisions BEGIN SELECT RAISE(ABORT,'denied'); END`); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), Usage{}, at); err == nil {
 		t.Fatal("decision failure ignored")
 	}
 	inputCount(t, s.db, `SELECT COUNT(*) FROM runs WHERE stage='advisor' AND status='running'`, 1)
-	inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE json_type(payload,'$.advisor_result')='object'`, 0)
+	inputCount(t, s.db, `SELECT COUNT(*) FROM decisions`, 0)
 	if _, err := s.db.Exec(`DROP TRIGGER deny_choice`); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func checkAttemptAdviceChoices(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE tasks SET attempt=2 WHERE goal_id='g' AND id='a'`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.LinkAdvisorInputs(ctx); err != nil {
+	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), usage, at); err != nil {
 		t.Fatal("historical failure choice cannot be linked after next attempt", err)
 	}
 }
@@ -180,7 +180,7 @@ func checkAttemptChoiceRecords(t *testing.T, s *Store, ref graph.TaskRef, child 
 	}
 	d := decisions[0]
 	want := Decision{Seq: d.Seq, RunID: child.ID, CallID: value.CallID, Goal: ref.GoalID, Task: ref.ID, Attempt: 1, Round: 1, Situation: source.Payload, Choice: result, Reason: value.Reason}
-	if d.Seq <= source.Seq || !reflect.DeepEqual(d, want) {
+	if d.Seq <= 0 || !reflect.DeepEqual(d, want) {
 		t.Fatal("wrong decision identity", d)
 	}
 	inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs`, 0)

@@ -39,9 +39,7 @@ func decisionViewRecord(t *testing.T, s *Store, run int64, call string) Decision
 }
 
 func decisionViewStart(t *testing.T, s *Store, d Decision) Run {
-	var payload string
-	designError(t, s.db.QueryRow("SELECT payload FROM events WHERE seq=?", d.Seq).Scan(&payload), nil)
-	r, err := s.StartAdvisor(context.Background(), d.RunID, d.Seq, "decision", payload, designAt())
+	r, err := s.StartAdvisor(context.Background(), d.RunID, d.Seq, "decision", "", designAt())
 	designError(t, err, nil)
 	return r
 }
@@ -168,15 +166,11 @@ func checkDecisionViewOutcomes(t *testing.T, s, reader *Store, parent int64) {
 			status, failure = "failed", graph.Interrupted
 			body = fmt.Sprintf(`{"request_id":%d,"error":"provider failed"}`, d.Seq)
 		}
-		// The canonical result can precede its input/event linking commit.
-		designError(t, s.FinishRun(ctx, r.ID, status, failure, body, Usage{}, at), nil)
+		// The result and its linked input commit together.
+		designError(t, s.FinishAdvisor(ctx, r.ID, status, failure, body, Usage{}, at), nil)
 		got := decisionViewDetail(t, reader, d)
 		if got.Verdict != outcome || got.Advice[0].Result != body {
 			t.Fatal(got)
-		}
-		designError(t, s.LinkAdvisorInputs(ctx), nil)
-		if after := decisionViewDetail(t, reader, d); !reflect.DeepEqual(got, after) {
-			t.Fatal("separate linking commit changed canonical projection", got, after)
 		}
 	}
 }
@@ -186,7 +180,7 @@ func checkDecisionViewLinks(t *testing.T) {
 	f := newTaskAnswer(t, s)
 	ctx, at := context.Background(), designAt()
 	var parent int64
-	designError(t, s.db.QueryRow(`SELECT parent_run FROM runs WHERE id=(SELECT run_id FROM events WHERE seq=?)`, f.question).Scan(&parent), nil)
+	designError(t, s.db.QueryRow(`SELECT parent_run FROM runs WHERE id=(SELECT advisor_run FROM human_questions WHERE id=?)`, f.question).Scan(&parent), nil)
 	d := decisionViewRecord(t, s, parent, "original")
 	r := decisionViewStart(t, s, d)
 	designError(t, s.FinishAdvisor(ctx, r.ID, "succeeded", "", fmt.Sprintf(`{"request_id":%d,"verdict":"redirect","instruction":"choose another"}`, d.Seq), Usage{}, at), nil)
@@ -216,7 +210,7 @@ func checkDecisionViewLinks(t *testing.T) {
 func decisionViewSourceState(t *testing.T, s *Store, chat int64) []any {
 	c, turns := readDesignChat(t, s, chat)
 	var inputs string
-	designError(t, s.db.QueryRow(`SELECT json_group_array(json_array(id,goal_id,task_id,kind,body,created_at,source_event,source_decision,source_question,source_run,delivered_run)) FROM (SELECT * FROM task_inputs ORDER BY id)`).Scan(&inputs), nil)
+	designError(t, s.db.QueryRow(`SELECT json_group_array(json_array(id,goal_id,task_id,kind,body,created_at,source_turn,source_decision,source_question,source_run,delivered_run)) FROM (SELECT * FROM task_inputs ORDER BY id)`).Scan(&inputs), nil)
 	return []any{goalUpdateSnapshot(t, s), inputs, c, turns}
 }
 
@@ -260,7 +254,7 @@ func checkDecisionViewWire(t *testing.T) {
 	ref := seedUpdateGoal(t, s)
 	first := decisionViewRun(t, s, ref, 1, 0)
 	decisionViewRecord(t, s, first, "seed")
-	_, err := s.db.Exec(`UPDATE sqlite_sequence SET seq=9007199254740992 WHERE name IN ('runs','events')`)
+	_, err := s.db.Exec(`UPDATE sqlite_sequence SET seq=9007199254740992 WHERE name IN ('runs','decisions')`)
 	designError(t, err, nil)
 	run := decisionViewRun(t, s, ref, 2, 0)
 	d := decisionViewRecord(t, s, run, "large")
@@ -284,7 +278,7 @@ func checkDecisionViewWire(t *testing.T) {
 }
 
 func checkDecisionViewErrors(t *testing.T) {
-	for _, source := range []string{"shape", "metadata", "event owner", "request", "result"} {
+	for _, source := range []string{"metadata", "owner", "result"} {
 		t.Run(source, func(t *testing.T) {
 			s := newStore(t)
 			ref := seedUpdateGoal(t, s)
@@ -292,21 +286,12 @@ func checkDecisionViewErrors(t *testing.T) {
 			parent := decisionViewRun(t, s, ref, 1, 0)
 			d := decisionViewRecord(t, s, parent, "valid")
 			switch source {
-			case "shape", "metadata", "event owner":
-				body := `{"decision":[]}`
-				if source == "metadata" {
-					body = `{"decision":{"run_id":1}}`
-				} else if source == "event owner" {
-					data, err := json.Marshal(map[string]any{"decision": d})
-					designError(t, err, nil)
-					body = string(data)
-					parent = decisionViewRun(t, s, ref, 2, 0)
-				}
-				designError(t, s.AppendEvent(ctx, parent, "note", body, designAt()), nil)
-				designError(t, s.db.QueryRow("SELECT MAX(seq) FROM events").Scan(&d.Seq), nil)
-			case "request":
-				r := decisionViewStart(t, s, d)
-				designError(t, s.AppendEvent(ctx, r.ID, "note", fmt.Sprintf(`{"advisor_request":{"id":%d,"kind":"decision","body":"wrong"}}`, d.Seq), designAt()), nil)
+			case "owner":
+				_, err := s.db.Exec(`UPDATE decisions SET task_id='b' WHERE id=?`, d.Seq)
+				designError(t, err, nil)
+			case "metadata":
+				_, err := s.db.Exec(`UPDATE decisions SET paths='broken' WHERE id=?`, d.Seq)
+				designError(t, err, nil)
 			case "result":
 				r := decisionViewStart(t, s, d)
 				designError(t, s.FinishRun(ctx, r.ID, "succeeded", "", `{"request_id":999,"verdict":"ok"}`, Usage{}, designAt()), nil)

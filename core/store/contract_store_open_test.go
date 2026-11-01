@@ -168,8 +168,8 @@ func checkOpenIsIdempotent(t *testing.T) {
 		if closeErr := s.Close(); closeErr != nil {
 			t.Fatal(closeErr)
 		}
-		if err != nil || count != 17 {
-			t.Fatalf("tables = %d, %v; want 17", count, err)
+		if err != nil || count != 21 {
+			t.Fatalf("tables = %d, %v; want 21", count, err)
 		}
 	}
 }

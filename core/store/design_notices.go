@@ -89,8 +89,7 @@ const designNoticeDeliverySQL = `EXISTS(SELECT 1 FROM chat_marks m WHERE m.key='
 
 func designNoticeTurns(ctx context.Context, tx *sql.Tx) ([]DesignNotice, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT t.id,t.chat_id,c.title,t.text,COALESCE(t.answer,''),t.notice,t.error,t.delivery,`+designNoticeDeliverySQL+`,
- t.kind='task_question' AND NOT EXISTS(SELECT 1 FROM events e WHERE e.seq=t.task_question_seq AND e.kind='note'
- AND CASE WHEN json_valid(e.payload) THEN e.payload->>'$.human_question.category' IN ('login','account','outcome') ELSE 0 END)
+ t.kind='task_question' AND NOT EXISTS(SELECT 1 FROM human_questions q WHERE q.id=t.task_question_seq AND q.category IN ('login','account','outcome'))
  FROM design_turns t JOIN design_chats c ON c.id=t.chat_id
  WHERE (t.delivery NOT IN ('steered','cancelled') AND t.error<>? AND
  (COALESCE(t.answer,'')<>'' OR t.notice<>'' OR t.error<>'')) OR `+designNoticeDeliverySQL+` ORDER BY t.id`, DesignTurnStopped)

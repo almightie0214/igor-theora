@@ -118,11 +118,25 @@ func seqTaskAction(t *testing.T, action string) {
 			t.Fatal(args, code, stderr)
 		}
 		task, err := s.Task(context.Background(), ref)
-		events, eventErr := s.Events(context.Background(), id)
-		if err != nil || eventErr != nil || len(events) == 0 {
-			t.Fatal(task, events, err, eventErr)
+		compareEqual(t, err, nil)
+		var value string
+		if action == "tell" {
+			inputs, inputErr := s.TaskInputHistory(context.Background(), ref)
+			compareEqual(t, inputErr, nil)
+			if len(inputs) == 0 {
+				t.Fatal("missing task input")
+			}
+			last := inputs[len(inputs)-1]
+			value = last.Kind + "/" + last.Body
+		} else {
+			events, eventErr := s.Events(context.Background(), id)
+			compareEqual(t, eventErr, nil)
+			if len(events) == 0 {
+				t.Fatal("missing action event")
+			}
+			value = events[len(events)-1].Payload
 		}
-		states = append(states, fmt.Sprintf("%s/%d/%s", task.Status, task.Attempt, events[len(events)-1].Payload))
+		states = append(states, fmt.Sprintf("%s/%d/%s", task.Status, task.Attempt, value))
 	}
 	if states[0] != states[1] {
 		t.Fatal(states)

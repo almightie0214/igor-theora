@@ -113,18 +113,17 @@ func newTaskContext(t *testing.T) (*fixture, int64, int64) {
 }
 
 func addTaskContextQuestion(t *testing.T, f *fixture, chat, parent int64) int64 {
-	body := `{"advisor_question":"Which choice?"}`
-	designOK(t, f.db.AppendEvent(f.ctx, parent, agent.Note, body, f.clock.Now()))
-	events, err := f.db.Events(f.ctx, parent)
+	sources, err := f.db.AdvisorSources(f.ctx, parent)
 	designOK(t, err)
-	source := events[len(events)-1].Seq
-	child, err := f.db.StartAdvisor(f.ctx, parent, source, "question", body, f.clock.Now())
+	event, err := f.db.RecordAdvisorQuestion(f.ctx, parent, fmt.Sprintf("context-question-%d", len(sources)), "Which choice?", "", f.clock.Now())
 	designOK(t, err)
-	result := fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"choice needed","instruction":"choose","reason":"human decision"}`, source)
+	child, err := f.db.StartAdvisor(f.ctx, parent, event.Seq, "question", event.Payload, f.clock.Now())
+	designOK(t, err)
+	result := fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"choice needed","instruction":"choose","reason":"human decision"}`, event.Seq)
 	designOK(t, f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", result, store.Usage{}, f.clock.Now()))
-	events, err = f.db.Events(f.ctx, child.ID)
+	questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"})
 	designOK(t, err)
-	seq := events[len(events)-1].Seq
+	seq := questions[len(questions)-1].Seq
 	id, turn, err := f.db.PutTaskQuestion(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, seq, taskContextModel, "sandbox", taskContextBody, f.clock.Now())
 	designOK(t, err)
 	if id != chat {

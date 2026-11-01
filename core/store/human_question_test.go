@@ -2,9 +2,7 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
-	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -14,7 +12,6 @@ import (
 
 func TestHumanQuestionInput(t *testing.T) {
 	t.Run("question order and ordinary input", checkHumanQuestionOrder)
-	t.Run("installed trigger and open writer", checkHumanQuestionWriters)
 	for _, state := range []string{"answer_wait", "user_stop", "blocked"} {
 		t.Run(state, func(t *testing.T) { checkHumanQuestionState(t, state) })
 	}
@@ -74,10 +71,10 @@ func checkHumanQuestionListing(t *testing.T, s *Store, ref graph.TaskRef, first,
 		t.Fatal(err)
 	}
 	var firstRun, secondRun int64
-	if err := s.db.QueryRow(`SELECT run_id FROM events WHERE seq=?`, first).Scan(&firstRun); err != nil {
+	if err := s.db.QueryRow(`SELECT advisor_run FROM human_questions WHERE id=?`, first).Scan(&firstRun); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.db.QueryRow(`SELECT run_id FROM events WHERE seq=?`, second).Scan(&secondRun); err != nil {
+	if err := s.db.QueryRow(`SELECT advisor_run FROM human_questions WHERE id=?`, second).Scan(&secondRun); err != nil {
 		t.Fatal(err)
 	}
 	want := []HumanQuestion{
@@ -113,46 +110,6 @@ func checkHumanQuestionAttempt(t *testing.T, s *Store, ref graph.TaskRef, run in
 	}
 	if got, err := s.HumanQuestions(ctx, ref); err != nil || len(got) != 0 {
 		t.Fatal("old attempt question remained current", got, err)
-	}
-}
-
-func checkHumanQuestionWriters(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "questions.sqlite3")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	ref, run, first := humanQuestionTask(t, s)
-	second := taskWaitQuestion(t, s, run, time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC))
-	if _, err := s.db.Exec(`DROP INDEX runs_parent`); err != nil {
-		t.Fatal(err)
-	}
-	writer := writerWaitDB(t, path)
-	opened, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer opened.Close()
-	inputCount(t, opened.db, `SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='runs_parent'`, 1)
-	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	lane := advisorSourceLane(t, s, run, at)
-	nested := advisorSourceLane(t, s, lane, at)
-	inputEvent(t, writer, nested, "open writer")
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	writer, err = sql.Open("sqlite", writerDSN(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer writer.Close()
-	inputEvent(t, writer, run, "reopened writer")
-	for _, row := range [][2]int64{{first, nested}, {second, run}} {
-		inputCount(t, s.db, fmt.Sprintf(`SELECT COUNT(*) FROM task_inputs WHERE goal_id='g' AND task_id='a' AND kind='human_answer' AND source_question=%d AND source_run=%d AND source_event IS NOT NULL`, row[0], row[1]), 1)
-	}
-	if questions, err := opened.HumanQuestions(context.Background(), ref); err != nil || len(questions) != 0 {
-		t.Fatal(questions, err)
 	}
 }
 

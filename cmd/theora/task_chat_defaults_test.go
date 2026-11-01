@@ -241,14 +241,11 @@ func taskQuestionPublisher(t *testing.T, s *store.Store, ref graph.TaskRef, prio
 	}
 	parent, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
 	designOK(t, err)
-	const body = `{"advisor_question":"Which account?"}`
-	designOK(t, s.AppendEvent(ctx, parent, "note", body, at))
-	events, err := s.Events(ctx, parent)
+	source, err := s.RecordAdvisorQuestion(ctx, parent, "ask-account", "Which account?", "", at)
 	designOK(t, err)
-	source := events[len(events)-1].Seq
-	child, err := s.StartAdvisor(ctx, parent, source, "question", body, at)
+	child, err := s.StartAdvisor(ctx, parent, source.Seq, "question", source.Payload, at)
 	designOK(t, err)
-	result := fmt.Sprintf(`{"request_id":%d,"verdict":"human","category":"account","need":"Choose account","reason":"Human choice","recommendation":"Select account"}`, source)
+	result := fmt.Sprintf(`{"request_id":%d,"verdict":"human","category":"account","need":"Choose account","reason":"Human choice","recommendation":"Select account"}`, source.Seq)
 	return func() (int64, error) {
 		_, chat, err := s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", result, store.Usage{}, at, model, mode, "T-4 · 필요: Choose account\n이유: Human choice\n추천: Select account")
 		return chat, err

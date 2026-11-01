@@ -12,9 +12,9 @@ import (
 )
 
 type attemptAnswer struct {
-	Question    int64 `json:"question"`
-	SourceEvent int64 `json:"source_event"`
-	AdvisorRun  int64 `json:"advisor_run"`
+	Question   int64 `json:"question"`
+	InputID    int64 `json:"input_id"`
+	AdvisorRun int64 `json:"advisor_run"`
 }
 
 func (s *Store) LatestAttemptAdvice(ctx context.Context, ref graph.TaskRef, sourceID int64) (out Event, err error) {
@@ -119,7 +119,7 @@ func checkAttemptAnswer(ctx context.Context, tx *sql.Tx, source Run, payload str
 		if err != nil {
 			return err
 		}
-		if link != *answer || request >= upper || link.SourceEvent >= upper {
+		if link != *answer || request >= upper {
 			return fmt.Errorf("failure follow-up does not match its preceding human answer")
 		}
 		var prior struct {
@@ -138,10 +138,10 @@ func checkAttemptAnswer(ctx context.Context, tx *sql.Tx, source Run, payload str
 
 func attemptHumanAnswer(ctx context.Context, tx *sql.Tx, source Run, childID int64) (body string, link attemptAnswer, request int64, err error) {
 	var result string
-	err = tx.QueryRowContext(ctx, `SELECT e.payload->>'$.advisor_request.body',e.payload->>'$.advisor_request.id',r.result
- FROM runs r JOIN events e ON e.run_id=r.id WHERE r.id=? AND r.parent_run=?
- AND r.goal_id=? AND r.task_id=? AND r.attempt=? AND r.round=? AND r.stage='advisor' AND r.status='succeeded'
- AND e.kind='note' AND e.payload->>'$.advisor_request.kind'='failure' ORDER BY e.seq LIMIT 1`, childID, source.ID, LanesGoal, LanesTask, source.Attempt, source.Round).Scan(&body, &request, &result)
+	err = tx.QueryRowContext(ctx, `SELECT e.payload,ar.advice_seq,r.result
+ FROM runs r JOIN advisor_requests ar ON ar.run_id=r.id JOIN events e ON e.seq=ar.advice_seq
+ WHERE r.id=? AND r.parent_run=? AND r.goal_id=? AND r.task_id=? AND r.attempt=? AND r.round=?
+ AND r.stage='advisor' AND r.status='succeeded' AND ar.advice_run=? AND e.run_id=? AND e.kind='note'`, childID, source.ID, LanesGoal, LanesTask, source.Attempt, source.Round, source.ID, source.ID).Scan(&body, &request, &result)
 	if err != nil {
 		return
 	}
@@ -170,25 +170,15 @@ func attemptHumanAnswer(ctx context.Context, tx *sql.Tx, source Run, childID int
 	}
 	link.AdvisorRun = childID
 	var userRequest sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT q.seq,i.source_event,
- (SELECT t.request_id FROM events a JOIN design_turns t ON t.id=a.payload->>'$.task_chat_answer.turn'
- WHERE a.seq=i.source_event AND json_type(a.payload,'$.task_chat_answer')='object')
- FROM events q JOIN task_inputs i ON i.source_question=q.seq
- WHERE q.run_id=? AND q.kind='note' AND json(q.payload->'$.human_question')=json(?)
- AND q.seq>? AND i.goal_id=? AND i.task_id=? AND i.kind='human_answer'
- AND EXISTS(SELECT 1 FROM events a WHERE a.seq=i.source_event AND a.run_id=i.source_run AND a.kind='note'
- AND a.seq>q.seq AND a.at=i.created_at AND (
- (json_type(a.payload,'$.operator_message')='object' AND a.payload->>'$.operator_message.text'=i.body
- AND EXISTS(SELECT 1 FROM (`+runTaskSQL("a.run_id")+`) owner WHERE owner.goal_id=i.goal_id AND owner.task_id=i.task_id))
- OR (json_type(a.payload,'$.task_chat_answer')='object' AND a.payload->>'$.task_chat_answer.question'=q.seq
- AND a.payload->>'$.task_chat_answer.run'=a.run_id AND a.payload->>'$.task_chat_answer.text'=i.body
- AND EXISTS(SELECT 1 FROM design_chats c JOIN design_turns t ON t.chat_id=c.id JOIN runs writer ON writer.id=t.run_id
- WHERE c.id=a.payload->>'$.task_chat_answer.chat' AND t.id=a.payload->>'$.task_chat_answer.turn'
- AND writer.stage='design' AND writer.goal_id=? AND writer.task_id=?
- AND t.run_id=a.run_id AND t.kind IN ('','answer') AND c.task_goal_id=i.goal_id AND c.task_id=i.task_id
- AND (t.kind='' OR EXISTS(SELECT 1 FROM design_turns chosen WHERE chosen.id=t.source_turn_id
- AND chosen.chat_id=c.id AND chosen.decision IS NOT NULL))))))
- ORDER BY i.id LIMIT 1`, childID, result, request, source.GoalID, source.TaskID, DesignGoal, DesignTask).Scan(&link.Question, &link.SourceEvent, &userRequest)
+	err = tx.QueryRowContext(ctx, `SELECT q.id,i.id,t.request_id FROM human_questions q JOIN task_inputs i ON i.source_question=q.id
+ LEFT JOIN design_turns t ON t.id=i.source_turn
+ WHERE q.advisor_run=? AND i.goal_id=? AND i.task_id=? AND i.kind='human_answer'
+ AND (i.source_turn IS NULL AND EXISTS(SELECT 1 FROM (`+runTaskSQL("i.source_run")+`) owner WHERE owner.goal_id=i.goal_id AND owner.task_id=i.task_id)
+ OR EXISTS(SELECT 1 FROM design_chats c JOIN runs writer ON writer.id=t.run_id
+ WHERE c.id=t.chat_id AND c.task_goal_id=i.goal_id AND c.task_id=i.task_id
+ AND writer.stage='design' AND writer.goal_id=? AND writer.task_id=? AND t.kind IN ('','answer')
+ AND (t.kind='' OR EXISTS(SELECT 1 FROM design_turns chosen WHERE chosen.id=t.source_turn_id AND chosen.chat_id=c.id AND chosen.decision IS NOT NULL))))
+ ORDER BY i.id LIMIT 1`, childID, source.GoalID, source.TaskID, DesignGoal, DesignTask).Scan(&link.Question, &link.InputID, &userRequest)
 	if err == nil && userRequest.Valid {
 		err = checkDesignUserRequest(userRequest.String)
 	}

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -278,13 +279,10 @@ func checkChatAnswerSources(t *testing.T) {
 }
 
 func chatAnswerQuestion(t *testing.T, f *fixture, parent int64, need string) store.HumanQuestion {
-	body, err := json.Marshal(map[string]string{"advisor_question": need})
+	event, err := f.db.RecordAdvisorQuestion(f.ctx, parent, need, need, "", f.clock.Now())
 	designOK(t, err)
-	designOK(t, f.db.AppendEvent(f.ctx, parent, "note", string(body), f.clock.Now()))
-	events, err := f.db.Events(f.ctx, parent)
-	designOK(t, err)
-	source := events[len(events)-1].Seq
-	child, err := f.db.StartAdvisor(f.ctx, parent, source, "question", string(body), f.clock.Now())
+	source := event.Seq
+	child, err := f.db.StartAdvisor(f.ctx, parent, source, "question", event.Payload, f.clock.Now())
 	designOK(t, err)
 	result, err := json.Marshal(map[string]any{"request_id": source, "verdict": "human", "summary": need, "instruction": "Tell: " + need, "reason": "Human decides: " + need})
 	designOK(t, err)
@@ -295,23 +293,20 @@ func chatAnswerQuestion(t *testing.T, f *fixture, parent int64, need string) sto
 }
 
 func chatAnswerEvents(t *testing.T, f *fixture) map[int64]store.Event {
-	runs, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: store.DesignGoal, ID: store.DesignTask}, nil)
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
+	defer db.Close()
+	rows, err := db.QueryContext(f.ctx, `SELECT i.source_question,t.id,t.run_id,t.text FROM task_inputs i JOIN design_turns t ON t.id=i.source_turn WHERE i.kind='human_answer'`)
+	designOK(t, err)
+	defer rows.Close()
 	out := make(map[int64]store.Event)
-	for _, run := range runs {
-		events, err := f.db.Events(f.ctx, run.ID)
-		designOK(t, err)
-		for _, event := range events {
-			var note struct {
-				Answer struct {
-					Question int64 `json:"question"`
-				} `json:"task_chat_answer"`
-			}
-			if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Answer.Question > 0 {
-				out[note.Answer.Question] = event
-			}
-		}
+	for rows.Next() {
+		var question int64
+		var source store.Event
+		designOK(t, rows.Scan(&question, &source.Seq, &source.RunID, &source.Payload))
+		out[question] = source
 	}
+	designOK(t, rows.Err())
 	return out
 }
 
@@ -330,7 +325,7 @@ func checkAnswerRequestSources(req codex.Request, questions []store.HumanQuestio
 		if source.Seq == 0 {
 			return fmt.Errorf("missing canonical answer source for question %d", q.Seq)
 		}
-		for _, want := range []string{fmt.Sprintf("# Task input %d (human_answer)", ids[n]), fmt.Sprintf("Human question %d (run %d):", q.Seq, q.RunID), q.Summary, q.Reason, q.Instruction, fmt.Sprintf("Answer source event %d (run %d):", source.Seq, source.RunID), source.Payload, "Human answer:\n" + answers[n]} {
+		for _, want := range []string{fmt.Sprintf("# Task input %d (human_answer)", ids[n]), fmt.Sprintf("Human question %d (run %d):", q.Seq, q.RunID), q.Summary, q.Reason, q.Instruction, fmt.Sprintf("Answer source turn %d (run %d):", source.Seq, source.RunID), source.Payload, "Human answer:\n" + answers[n]} {
 			if !strings.Contains(inputs[n], want) {
 				return fmt.Errorf("provider input %d lost %q: %s", ids[n], want, inputs[n])
 			}

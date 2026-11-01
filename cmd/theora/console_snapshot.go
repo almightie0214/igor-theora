@@ -325,6 +325,10 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 		details[task.GoalID+"/"+task.ID] = task
 		doneTasks[task.GoalID+"/"+task.ID] = task.Status == graph.Done
 	}
+	questions, err := s.HumanQuestionsByTask(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	gs, ts := []consoleRow{}, []consoleRow{}
 	for _, g := range goals {
 		tasks := byGoal[g.ID]
@@ -337,9 +341,7 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 			}
 			key := t.GoalID + "/" + t.ID
 			row := consoleTaskRow(t, before[key], after[key], doneTasks)
-			if err := consoleTaskQuestions(ctx, s, row, t); err != nil {
-				return nil, nil, nil, err
-			}
+			consoleTaskQuestions(row, questions[key])
 			row["goal_title"], row["goal_seq"], row["closed"] = g.Title, g.Seq, status == "closed"
 			row["goal_stopped"] = g.Stopped
 			row["updated_at"] = details[key].UpdatedAt

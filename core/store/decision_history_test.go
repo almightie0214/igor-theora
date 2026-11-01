@@ -17,7 +17,7 @@ func TestDecisionHistory(t *testing.T) {
 	t.Run("display links require completed actual Task", checkDecisionHistoryDisplay)
 	t.Run("history shares the list and detail snapshot", checkDecisionHistorySnapshot)
 	t.Run("decimal source and history identities", checkDecisionHistoryWire)
-	for _, broken := range []string{"kind", "body", "question parent", "human source", "answer source", "response source", "question source", "SQL"} {
+	for _, broken := range []string{"question parent", "human source", "response source", "SQL"} {
 		t.Run(broken, func(t *testing.T) { checkDecisionHistoryError(t, broken) })
 	}
 }
@@ -70,9 +70,9 @@ func checkDecisionHistoryLinks(t *testing.T) {
 	r, err := s.StartAdvisor(ctx, lastQ.RunID, lastQ.Seq, "question", lastQ.Payload, at)
 	designError(t, err, nil)
 	designError(t, s.FinishAdvisor(ctx, r.ID, "interrupted", graph.Interrupted, "{}", Usage{}, at), nil)
-	decisionHistoryReview(t, s, lastQ, "answer")
+	answerRun, _ := decisionHistoryReview(t, s, lastQ, "answer")
 	var input int64
-	designError(t, s.db.QueryRow(`SELECT id FROM task_inputs WHERE source_question=?`, lastQ.Seq).Scan(&input), nil)
+	designError(t, s.db.QueryRow(`SELECT id FROM task_inputs WHERE source_run=?`, answerRun.ID).Scan(&input), nil)
 	decisionSourceDeliver(t, s, next, input)
 	answerResponse := decisionSourceRecord(t, s, next, "question answer response", d.Seq, input)
 	reader, err := OpenReadOnly(path)
@@ -132,7 +132,7 @@ func checkDecisionHistoryHuman(t *testing.T) {
 	q := decisionSourceQuestion(t, s, run, "chat question", d.Seq)
 	r, _ := decisionHistoryReview(t, s, q, "human")
 	var seq int64
-	designError(t, s.db.QueryRow(`SELECT seq FROM events WHERE run_id=? AND json_type(payload,'$.human_question')='object'`, r.ID).Scan(&seq), nil)
+	designError(t, s.db.QueryRow(`SELECT id FROM human_questions WHERE advisor_run=?`, r.ID).Scan(&seq), nil)
 	chat, display, err := s.PutTaskQuestion(ctx, ref, seq, "", "sandbox", taskQuestionBody, at)
 	designError(t, err, nil)
 	id, _, _ := decisionHistoryAnswer(t, s, chat, seq)
@@ -190,9 +190,9 @@ func checkDecisionHistoryAnswers(t *testing.T, s *Store, v DecisionView, seq, ch
 		t.Fatal("missing human question")
 	}
 	var body, atText, event, answerAt string
-	designError(t, s.db.QueryRow(`SELECT payload,at FROM events WHERE seq=?`, seq).Scan(&body, &atText), nil)
-	designError(t, s.db.QueryRow(`SELECT CAST(source_event AS TEXT),created_at FROM task_inputs WHERE id=?`, id).Scan(&event, &answerAt), nil)
-	want := DecisionHumanQuestion{Seq: fmt.Sprint(seq), Body: body, At: atText, ChatID: fmt.Sprint(chat), TurnID: fmt.Sprint(display), Answers: []DecisionHumanAnswer{{InputID: fmt.Sprint(id), SourceEvent: event, Body: "사람의 답", At: answerAt}}}
+	designError(t, s.db.QueryRow(`SELECT r.result,h.at FROM human_questions h JOIN runs r ON r.id=h.advisor_run WHERE h.id=?`, seq).Scan(&body, &atText), nil)
+	designError(t, s.db.QueryRow(`SELECT CAST(source_turn AS TEXT),created_at FROM task_inputs WHERE id=?`, id).Scan(&event, &answerAt), nil)
+	want := DecisionHumanQuestion{Seq: fmt.Sprint(seq), Body: body, At: atText, ChatID: fmt.Sprint(chat), TurnID: fmt.Sprint(display), Answers: []DecisionHumanAnswer{{InputID: fmt.Sprint(id), SourceTurn: event, Body: "사람의 답", At: answerAt}}}
 	if !reflect.DeepEqual(*h, want) {
 		t.Fatal("canonical chat answer changed", h, want)
 	}
@@ -220,7 +220,7 @@ func checkDecisionHistoryDisplay(t *testing.T) {
 		q := decisionSourceQuestion(t, s, run, "display", d.Seq)
 		r, _ := decisionHistoryReview(t, s, q, "human")
 		var seq int64
-		designError(t, s.db.QueryRow(`SELECT seq FROM events WHERE run_id=? AND json_type(payload,'$.human_question')='object'`, r.ID).Scan(&seq), nil)
+		designError(t, s.db.QueryRow(`SELECT id FROM human_questions WHERE advisor_run=?`, r.ID).Scan(&seq), nil)
 		chat, turn, err := s.PutTaskQuestion(context.Background(), ref, seq, "", "sandbox", taskQuestionBody, designAt())
 		designError(t, err, nil)
 		if chat == 0 || turn == 0 {
@@ -279,11 +279,18 @@ func checkDecisionHistorySnapshot(t *testing.T) {
 func checkDecisionHistoryWire(t *testing.T) {
 	s := newStore(t)
 	ref, run, _ := decisionHistoryStart(t, s)
-	_, err := s.db.Exec(`UPDATE sqlite_sequence SET seq=9007199254740992 WHERE name IN ('runs','events'); INSERT OR REPLACE INTO sqlite_sequence(name,seq) VALUES('task_inputs',9007199254740992)`)
+	_, err := s.db.Exec(`UPDATE sqlite_sequence SET seq=9007199254740992 WHERE name IN ('runs','decisions','advisor_questions','human_questions'); INSERT OR REPLACE INTO sqlite_sequence(name,seq) VALUES('task_inputs',9007199254740992)`)
 	designError(t, err, nil)
 	d := decisionSourceRecord(t, s, run, "large", 0, 0)
 	q := decisionSourceQuestion(t, s, run, "large question", d.Seq)
-	input := decisionSourceInput(t, s, q, "question", "human")
+	child, _ := decisionHistoryReview(t, s, q, "human")
+	var questionID int64
+	designError(t, s.db.QueryRow(`SELECT id FROM human_questions WHERE advisor_run=?`, child.ID).Scan(&questionID), nil)
+	chat, _, err := s.PutTaskQuestion(context.Background(), ref, questionID, "", "sandbox", taskQuestionBody, designAt())
+	designError(t, err, nil)
+	_, err = s.db.Exec(`UPDATE sqlite_sequence SET seq=9007199254740992 WHERE name='design_turns'`)
+	designError(t, err, nil)
+	input, turn, _ := decisionHistoryAnswer(t, s, chat, questionID)
 	decisionSourceDeliver(t, s, run, input)
 	response := decisionSourceRecord(t, s, run, "large response", d.Seq, input)
 	data, err := json.Marshal(decisionViewDetail(t, s, d))
@@ -294,14 +301,14 @@ func checkDecisionHistoryWire(t *testing.T) {
 	human := question["advice"].([]any)[0].(map[string]any)["human_question"].(map[string]any)
 	answer := human["answers"].([]any)[0].(map[string]any)
 	r := wire["responses"].([]any)[0].(map[string]any)
-	for key, value := range map[string]any{"question seq": question["seq"], "question run": question["run_id"], "human seq": human["seq"], "input": answer["input_id"], "event": answer["source_event"], "response seq": r["seq"], "source input": r["source_input"]} {
+	for key, value := range map[string]any{"question seq": question["seq"], "question run": question["run_id"], "human seq": human["seq"], "input": answer["input_id"], "turn": answer["source_turn"], "response seq": r["seq"], "source input": r["source_input"]} {
 		text, ok := value.(string)
 		id, err := strconv.ParseInt(text, 10, 64)
 		if !ok || err != nil || id <= 0 {
 			t.Fatal("not a decimal identity", key, value)
 		}
 	}
-	if question["seq"] != fmt.Sprint(q.Seq) || r["seq"] != fmt.Sprint(response.Seq) || answer["input_id"] != fmt.Sprint(input) || r["source_input"] != fmt.Sprint(input) || ref.GoalID != wire["goal"] {
+	if answer["source_turn"] != fmt.Sprint(turn) || question["seq"] != fmt.Sprint(q.Seq) || r["seq"] != fmt.Sprint(response.Seq) || answer["input_id"] != fmt.Sprint(input) || r["source_input"] != fmt.Sprint(input) || ref.GoalID != wire["goal"] {
 		t.Fatal("decimal identity rounded", string(data))
 	}
 	incoming, err := json.Marshal(decisionViewDetail(t, s, response))
@@ -320,31 +327,17 @@ func checkDecisionHistoryError(t *testing.T, broken string) {
 	child, err := s.StartAdvisor(ctx, run, q.Seq, "question", q.Payload, at)
 	designError(t, err, nil)
 	switch broken {
-	case "kind", "body":
-		kind, body := "decision", q.Payload
-		if broken == "body" {
-			kind, body = "question", "wrong"
-		}
-		payload, err := json.Marshal(map[string]any{"advisor_request": map[string]any{"id": q.Seq, "kind": kind, "body": body}})
-		designError(t, err, nil)
-		designError(t, s.AppendEvent(ctx, child.ID, "note", string(payload), at), nil)
 	case "question parent":
 		lane := advisorSourceLane(t, s, run, at)
-		designError(t, s.AppendEvent(ctx, lane, "note", fmt.Sprintf(`{"source_decision":%d,"advisor_question":"lane question","context":"context"}`, d.Seq), at), nil)
-	case "human source":
-		designError(t, s.FinishRun(ctx, child.ID, "succeeded", "", fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"summary","instruction":"instruction","reason":"reason"}`, q.Seq), Usage{}, at), nil)
-	case "answer source":
-		decisionHistoryReview(t, s, q, "human")
-		_, err := s.db.Exec(`INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_question) SELECT 'g','a','human_answer','broken',?,seq FROM events WHERE run_id=? AND json_type(payload,'$.human_question')='object'`, timestamp(at), child.ID)
+		_, err := s.db.Exec(`UPDATE advisor_questions SET run_id=? WHERE id=?`, lane, q.Seq)
 		designError(t, err, nil)
 	case "response source":
-		bad := d
-		bad.CallID, bad.SourceDecision, bad.SourceInput = "broken", d.Seq, 999999
-		payload, err := json.Marshal(map[string]any{"decision": bad})
+		response := decisionSourceRecord(t, s, run, "response", d.Seq, 0)
+		designError(t, s.Tell(ctx, graph.TaskRef{GoalID: d.Goal, ID: d.Task}, "ordinary tell", "human"), nil)
+		_, err := s.db.Exec(`UPDATE decisions SET source_input=(SELECT MAX(id) FROM task_inputs) WHERE id=?`, response.Seq)
 		designError(t, err, nil)
-		designError(t, s.AppendEvent(ctx, run, "note", string(payload), at), nil)
-	case "question source":
-		designError(t, s.AppendEvent(ctx, run, "note", fmt.Sprintf(`{"source_decision":%d,"advisor_question":[]}`, d.Seq), at), nil)
+	case "human source":
+		designError(t, s.FinishRun(ctx, child.ID, "succeeded", "", fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"summary","instruction":"instruction","reason":"reason"}`, q.Seq), Usage{}, at), nil)
 	case "SQL":
 		decisionHistoryReview(t, s, q, "human")
 		_, err := s.db.Exec(`DROP TABLE task_inputs`)

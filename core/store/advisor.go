@@ -13,8 +13,8 @@ import (
 )
 
 func (s *Store) StartAdvisor(ctx context.Context, parentID, sourceID int64, kind, body string, at time.Time) (out Run, err error) {
-	if !map[string]bool{"decision": true, "question": true, "failure": true}[kind] || strings.TrimSpace(body) == "" || at.IsZero() {
-		return out, fmt.Errorf("advisor requires decision, question or failure, body and start time")
+	if !map[string]bool{"decision": true, "question": true, "failure": true}[kind] || at.IsZero() {
+		return out, fmt.Errorf("advisor requires decision, question or failure and start time")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -33,7 +33,7 @@ func startAdvisorTx(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, k
 	if err != nil {
 		return out, err
 	}
-	out, err = priorAdvisor(ctx, tx, parentID, sourceID, kind, body)
+	out, err = priorAdvisor(ctx, tx, parent.ID, sourceID, kind)
 	if err != nil {
 		return Run{}, err
 	}
@@ -46,7 +46,7 @@ func startAdvisorTx(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, k
 		}
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at,parent_run,worktree,base_commit)
-	 VALUES(?,?,?,?,'advisor','running',?,?,NULLIF(?,''),NULLIF(?,''))`, LanesGoal, LanesTask, parent.Attempt, parent.Round, timestamp(at), parentID, parent.Worktree, parent.BaseCommit)
+	 VALUES(?,?,?,?,'advisor','running',?,?,NULLIF(?,''),NULLIF(?,''))`, LanesGoal, LanesTask, parent.Attempt, parent.Round, timestamp(at), parent.ID, parent.Worktree, parent.BaseCommit)
 	if err != nil {
 		return Run{}, err
 	}
@@ -54,13 +54,38 @@ func startAdvisorTx(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, k
 	if err != nil {
 		return Run{}, err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',json_object('advisor_request',json_object('id',?,'kind',?,'body',?)))`, id, timestamp(at), sourceID, kind, body); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO advisor_requests(run_id,decision_id,question_id,advice_run,advice_seq) VALUES(?,?,?,?,?)`, id,
+		nullAdvisorSource(kind == "decision", sourceID), nullAdvisorSource(kind == "question", sourceID),
+		nullAdvisorSource(kind == "failure", parent.ID), nullAdvisorSource(kind == "failure", sourceID)); err != nil {
 		return Run{}, err
 	}
 	return scanRun(tx.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE id=?", id))
 }
 
+// The source row names its own run, so a request cannot be paired with another parent.
 func advisorParent(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, kind, body string) (Run, error) {
+	var sourceRun int64
+	var err error
+	switch kind {
+	case "decision":
+		err = tx.QueryRowContext(ctx, `SELECT run_id FROM decisions WHERE id=?`, sourceID).Scan(&sourceRun)
+	case "question":
+		err = tx.QueryRowContext(ctx, `SELECT run_id FROM advisor_questions WHERE id=?`, sourceID).Scan(&sourceRun)
+	case "failure":
+		var original string
+		err = tx.QueryRowContext(ctx, `SELECT run_id,payload FROM events WHERE seq=? AND kind='note'`, sourceID).Scan(&sourceRun, &original)
+		if err == nil && original != body {
+			return Run{}, fmt.Errorf("failure body must equal its recorded source")
+		}
+	default:
+		return Run{}, &DecisionInputError{Reason: "advisor kind must be decision, question or failure"}
+	}
+	if err != nil {
+		return Run{}, decisionReadError(err, "advisor source does not exist")
+	}
+	if sourceRun != parentID {
+		return Run{}, &DecisionInputError{Reason: "advisor source belongs to another run"}
+	}
 	parent, err := scanRun(tx.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE id=?", parentID))
 	if err != nil {
 		return Run{}, err
@@ -68,61 +93,29 @@ func advisorParent(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, ki
 	if kind != "failure" && parent.Stage != "implement" {
 		return Run{}, fmt.Errorf("advisor source must belong to an implement run")
 	}
-	var eventKind, payload string
-	if err = tx.QueryRowContext(ctx, "SELECT kind,payload FROM events WHERE seq=? AND run_id=?", sourceID, parentID).Scan(&eventKind, &payload); err != nil {
-		return Run{}, err
-	}
-	if eventKind != "note" || payload != body {
-		return Run{}, fmt.Errorf("advisor body must equal its recorded source note")
-	}
-	if err := checkAdvisorSource(ctx, tx, parentID, kind, payload); err != nil {
-		return Run{}, err
+	if kind == "failure" {
+		if err := checkFailureSource(ctx, tx, parentID, body); err != nil {
+			return Run{}, err
+		}
 	}
 	return parent, nil
 }
 
-func checkAdvisorSource(ctx context.Context, tx *sql.Tx, parentID int64, kind, payload string) error {
-	if kind == "failure" {
-		return checkFailureSource(ctx, tx, parentID, payload)
-	}
-	var note struct {
-		Decision *Decision `json:"decision"`
-		Question *string   `json:"advisor_question"`
-	}
-	if err := json.Unmarshal([]byte(payload), &note); err != nil {
-		return &DecisionInputError{Reason: fmt.Sprintf("decode advisor source: %v", err)}
-	}
-	switch {
-	case kind == "decision" && note.Decision != nil && note.Question == nil:
-		d := *note.Decision
-		if d.RunID != parentID || d.CallID == "" || strings.TrimSpace(d.Situation) == "" || strings.TrimSpace(d.Choice) == "" || strings.TrimSpace(d.Reason) == "" {
-			return &DecisionInputError{Reason: "advisor decision requires its recorded identity and content"}
-		}
-		return decisionOwner(ctx, tx, d)
-	case kind == "question" && note.Question != nil && note.Decision == nil && strings.TrimSpace(*note.Question) != "":
-		return nil
-	default:
-		return &DecisionInputError{Reason: "advisor kind must match a recorded decision or question"}
-	}
-}
+const advisorPriorSQL = "SELECT " + runColumns + ` FROM runs r JOIN advisor_requests a ON a.run_id=r.id
+ WHERE r.parent_run=? AND r.stage='advisor'
+ AND CASE ?2 WHEN 'decision' THEN a.decision_id WHEN 'question' THEN a.question_id ELSE a.advice_seq END=?3
+ ORDER BY r.id DESC LIMIT 1`
 
-const advisorPriorSQL = "SELECT " + runColumns + ` FROM runs WHERE parent_run=? AND stage='advisor' AND EXISTS (
- SELECT 1 FROM events WHERE run_id=runs.id AND kind='note' AND json_valid(payload) AND payload->>'$.advisor_request.id'=?) ORDER BY id DESC LIMIT 1`
-
-func priorAdvisor(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, kind, body string) (Run, error) {
-	out, err := scanRun(tx.QueryRowContext(ctx, advisorPriorSQL, parentID, sourceID))
+// A repeated request for the same source reuses the earlier child.
+func priorAdvisor(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, kind string) (Run, error) {
+	out, err := scanRun(tx.QueryRowContext(ctx, advisorPriorSQL, parentID, kind, sourceID))
 	if err == nil {
-		var oldKind, oldBody string
-		if err = tx.QueryRowContext(ctx, `SELECT payload->>'$.advisor_request.kind',payload->>'$.advisor_request.body' FROM events WHERE run_id=? AND kind='note' AND payload->>'$.advisor_request.id'=?`, out.ID, sourceID).Scan(&oldKind, &oldBody); err != nil {
-			return Run{}, err
-		}
-		if oldKind != kind || oldBody != body {
-			return Run{}, fmt.Errorf("advisor request already has different content")
-		}
-	} else if !errors.Is(err, ErrRunNotFound) {
+		return out, nil
+	}
+	if !errors.Is(err, ErrRunNotFound) {
 		return Run{}, err
 	}
-	return out, nil
+	return Run{}, nil
 }
 
 func (s *Store) FinishAdvisor(ctx context.Context, id int64, status string, fail graph.Failure, result string, usage Usage, at time.Time) error {
@@ -190,24 +183,44 @@ func finishAdvisor(ctx context.Context, tx *sql.Tx, run Run, status string, fail
 	return nil
 }
 
+// A request row names its source kind and identity; reading it is the whole link.
+func advisorRequest(ctx context.Context, tx *sql.Tx, runID int64) (id int64, kind string, err error) {
+	var decision, question, advice int64
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(decision_id,0),COALESCE(question_id,0),COALESCE(advice_seq,0)
+ FROM advisor_requests WHERE run_id=?`, runID).Scan(&decision, &question, &advice)
+	if err != nil {
+		return 0, "", fmt.Errorf("read advisor request: %w", err)
+	}
+	switch {
+	case decision != 0:
+		return decision, "decision", nil
+	case question != 0:
+		return question, "question", nil
+	default:
+		return advice, "failure", nil
+	}
+}
+
 func linkAdvisorResult(ctx context.Context, tx *sql.Tx, run Run) error {
-	var request int64
-	var kind, body string
-	if err := tx.QueryRowContext(ctx, `SELECT payload->>'$.advisor_request.id',payload->>'$.advisor_request.kind',payload->>'$.advisor_request.body' FROM events WHERE run_id=? AND kind='note' AND json_type(payload,'$.advisor_request')='object' ORDER BY seq LIMIT 1`, run.ID).Scan(&request, &kind, &body); err != nil {
+	source, kind, err := advisorRequest(ctx, tx, run.ID)
+	if err != nil {
 		return err
 	}
-	if _, err := advisorParent(ctx, tx, run.ParentRun, request, kind, body); err != nil {
+	body := ""
+	if kind == "failure" {
+		if err := tx.QueryRowContext(ctx, `SELECT payload FROM events WHERE seq=?`, source).Scan(&body); err != nil {
+			return err
+		}
+	}
+	parent, err := advisorParent(ctx, tx, run.ParentRun, source, kind, body)
+	if err != nil {
 		return err
 	}
 	var value advisorValue
 	if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
 		return fmt.Errorf("decode advisor result: %w", err)
 	}
-	if err := value.check(request, kind, run.Status); err != nil {
-		return err
-	}
-	seq, err := advisorResultEvent(ctx, tx, run)
-	if err != nil {
+	if err := value.check(source, kind, run.Status); err != nil {
 		return err
 	}
 	if kind == "failure" {
@@ -216,38 +229,42 @@ func linkAdvisorResult(ctx context.Context, tx *sql.Tx, run Run) error {
 		}
 	}
 	if run.Status == "succeeded" && value.Verdict == "human" {
-		_, err = tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload)
-	 SELECT ?,?,'note',json_object('human_question',json(?)) WHERE NOT EXISTS (
-	 SELECT 1 FROM events WHERE run_id=? AND kind='note' AND json_type(payload,'$.human_question')='object')`, run.ID, timestamp(run.FinishedAt), run.Result, run.ID)
-		return err
+		return linkHumanQuestion(ctx, tx, run, value)
 	}
 	if kind == "failure" || run.Status == "succeeded" && value.Verdict == "ok" {
 		return nil
 	}
 	inputKind := "advisor_answer"
-	if run.Status == "succeeded" && value.Verdict == "redirect" {
+	if value.Verdict == "redirect" {
 		inputKind = "redirect"
 	}
-	_, err = tx.ExecContext(ctx, advisorInputSQL(), run.ParentRun, inputKind, run.Result, timestamp(run.FinishedAt), seq, nullAdvisorSource(kind == "decision", request), nullAdvisorSource(kind == "question", request), run.ID)
+	_, err = tx.ExecContext(ctx, advisorInputSQL(), parent.ID, inputKind, run.Result, timestamp(run.FinishedAt),
+		nullAdvisorSource(kind == "decision", source), nil, run.ID)
 	return err
 }
 
-func advisorResultEvent(ctx context.Context, tx *sql.Tx, run Run) (seq int64, err error) {
-	err = tx.QueryRowContext(ctx, `SELECT seq FROM events WHERE run_id=? AND kind='note' AND json_type(payload,'$.advisor_result')='object' ORDER BY seq LIMIT 1`, run.ID).Scan(&seq)
-	if errors.Is(err, sql.ErrNoRows) {
-		res, err := tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',json_object('advisor_result',json(?)))`, run.ID, timestamp(run.FinishedAt), run.Result)
-		if err != nil {
-			return 0, err
-		}
-		return res.LastInsertId()
+func linkHumanQuestion(ctx context.Context, tx *sql.Tx, run Run, value advisorValue) error {
+	var goal, task string
+	if err := tx.QueryRowContext(ctx, runTaskSQL("?"), run.ParentRun).Scan(&goal, &task); err != nil {
+		return err
 	}
-	return seq, err
+	summary, instruction := value.Need, value.Recommendation
+	if strings.TrimSpace(summary) == "" {
+		summary = value.Summary
+	}
+	if strings.TrimSpace(instruction) == "" {
+		instruction = value.Instruction
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO human_questions(advisor_run,goal_id,task_id,summary,instruction,reason,category,at)
+ VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(advisor_run) DO NOTHING`,
+		run.ID, goal, task, summary, instruction, value.Reason, value.Category, timestamp(run.FinishedAt))
+	return err
 }
 
 func advisorInputSQL() string {
-	return `INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_event,source_decision,source_question,source_run)
- SELECT goal_id,task_id,?2,?3,?4,?5,?6,?7,?8 FROM (` + runTaskSQL("?1") + `) WHERE 1
- ON CONFLICT(source_event) DO NOTHING`
+	return `INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_decision,source_question,source_run)
+ SELECT goal_id,task_id,?2,?3,?4,?5,?6,?7 FROM (` + runTaskSQL("?1") + `) WHERE 1
+ ON CONFLICT(source_run) WHERE kind IN ('advisor_answer','redirect') DO NOTHING`
 }
 
 func nullAdvisorSource(use bool, id int64) any {

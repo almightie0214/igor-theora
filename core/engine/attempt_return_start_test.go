@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"database/sql"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -99,14 +101,11 @@ func checkReturnStartResult(t *testing.T, f *fixture, source int64, human bool) 
 	if countAttemptNotes(events, "attempt_applied") != 1 {
 		t.Fatal("duplicate application")
 	}
-	all, err := f.db.LaneRuns(f.ctx, source)
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
-	questions := 0
-	for _, run := range all {
-		events, err := f.db.Events(f.ctx, run.ID)
-		designOK(t, err)
-		questions += countAttemptNotes(events, "human_question")
-	}
+	defer db.Close()
+	var questions int
+	designOK(t, db.QueryRowContext(f.ctx, `SELECT COUNT(*) FROM human_questions h JOIN runs r ON r.id=h.advisor_run WHERE r.parent_run=?`, source).Scan(&questions))
 	if human && questions != 1 {
 		t.Fatal("question reposted", questions)
 	}

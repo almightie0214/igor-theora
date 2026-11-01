@@ -480,9 +480,6 @@ func checkGoalCardErrors(t *testing.T) {
 	designError(t, err, context.Canceled)
 	_, _, _, err = reader.GoalCard(ctx, "absent")
 	designError(t, err, ErrGoalNotFound)
-	// The read-error fixture removes tables referenced by the input trigger.
-	_, err = writer.db.Exec(`DROP TRIGGER task_inputs_add`)
-	designError(t, err, nil)
 	for _, table := range []string{"goals", "tasks", "task_edges"} {
 		t.Run(table+" SQL error", func(t *testing.T) {
 			_, err := writer.db.Exec("ALTER TABLE " + table + " RENAME TO unavailable")

@@ -76,18 +76,61 @@ CREATE INDEX IF NOT EXISTS usage_at ON usage(at);
 CREATE INDEX IF NOT EXISTS usage_run ON usage(run_id);
 CREATE INDEX IF NOT EXISTS usage_task ON usage(goal_id, task_id);
 CREATE INDEX IF NOT EXISTS usage_judge_at ON usage(at) WHERE kind = 'judge';
+-- D 번호 = decisions.id. 구현자 판단 응답은 events note가 아니라 이 표의 행이다.
+CREATE TABLE IF NOT EXISTS decisions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id INTEGER NOT NULL REFERENCES runs(id),
+  goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
+  call_id TEXT NOT NULL, situation TEXT NOT NULL, choice TEXT NOT NULL, reason TEXT NOT NULL,
+  paths TEXT NOT NULL DEFAULT '[]',
+  source_decision INTEGER REFERENCES decisions(id),
+  source_input INTEGER REFERENCES task_inputs(id),
+  at TEXT NOT NULL,
+  UNIQUE (run_id, call_id),
+  FOREIGN KEY (goal_id, task_id) REFERENCES tasks(goal_id, id));
+CREATE INDEX IF NOT EXISTS decisions_task ON decisions(goal_id, task_id, id);
+CREATE TABLE IF NOT EXISTS advisor_questions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id INTEGER NOT NULL REFERENCES runs(id),
+  call_id TEXT NOT NULL, question TEXT NOT NULL, context TEXT NOT NULL DEFAULT '',
+  source_decision INTEGER REFERENCES decisions(id),
+  at TEXT NOT NULL,
+  UNIQUE (run_id, call_id));
+-- advisor 자식 run 1개 = 1행. 결과는 runs.result. advice_seq는 실패 선택 원천 note(attempt_advice)다.
+CREATE TABLE IF NOT EXISTS advisor_requests (
+  run_id INTEGER PRIMARY KEY REFERENCES runs(id),
+  decision_id INTEGER REFERENCES decisions(id),
+  question_id INTEGER REFERENCES advisor_questions(id),
+  advice_run INTEGER REFERENCES runs(id),
+  advice_seq INTEGER REFERENCES events(seq),
+  CHECK ((decision_id IS NOT NULL) + (question_id IS NOT NULL) + (advice_run IS NOT NULL) = 1),
+  CHECK ((advice_run IS NULL) = (advice_seq IS NULL)));
+CREATE INDEX IF NOT EXISTS advisor_requests_decision ON advisor_requests(decision_id);
+CREATE INDEX IF NOT EXISTS advisor_requests_question ON advisor_requests(question_id);
+CREATE INDEX IF NOT EXISTS advisor_requests_advice ON advisor_requests(advice_seq);
+CREATE TABLE IF NOT EXISTS human_questions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  advisor_run INTEGER NOT NULL UNIQUE REFERENCES runs(id),
+  goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
+  summary TEXT NOT NULL, instruction TEXT NOT NULL, reason TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT '',
+  at TEXT NOT NULL,
+  FOREIGN KEY (goal_id, task_id) REFERENCES tasks(goal_id, id));
+CREATE INDEX IF NOT EXISTS human_questions_task ON human_questions(goal_id, task_id, id);
 CREATE TABLE IF NOT EXISTS task_inputs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('tell','advisor_answer','redirect','human_answer')),
   body TEXT NOT NULL, created_at TEXT NOT NULL,
-  source_event INTEGER UNIQUE REFERENCES events(seq),
-  source_decision INTEGER REFERENCES events(seq),
-  source_question INTEGER REFERENCES events(seq),
+  source_turn INTEGER, -- 방 삭제 뒤에도 남는 턴 신원. design_turns.id는 AUTOINCREMENT이므로 FK 없음.
+  source_decision INTEGER REFERENCES decisions(id),
+  source_question INTEGER REFERENCES human_questions(id),
   source_run INTEGER REFERENCES runs(id),
   delivered_run INTEGER REFERENCES runs(id),
   FOREIGN KEY (goal_id, task_id) REFERENCES tasks(goal_id, id));
 CREATE INDEX IF NOT EXISTS task_inputs_task ON task_inputs(goal_id, task_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS task_inputs_answer ON task_inputs(source_question) WHERE kind = 'human_answer';
+CREATE UNIQUE INDEX IF NOT EXISTS task_inputs_advisor ON task_inputs(source_run) WHERE kind IN ('advisor_answer','redirect');
 CREATE TABLE IF NOT EXISTS quotas (
   provider TEXT PRIMARY KEY, observed_at TEXT,
   plan TEXT NOT NULL DEFAULT '', credits TEXT NOT NULL DEFAULT '',
@@ -172,7 +215,7 @@ CREATE TABLE IF NOT EXISTS design_turns (
   edit_version INTEGER NOT NULL DEFAULT 0,
   previous_turn_id INTEGER,
   source_turn_id INTEGER,
-  task_question_seq INTEGER REFERENCES events(seq),
+  task_question_seq INTEGER REFERENCES human_questions(id),
   decision TEXT,
   answers TEXT,
   choice_closed_at TEXT,
@@ -251,93 +294,6 @@ SELECT key,goal_id,task_id,at FROM fields WHERE
  OR (kind='forward' AND n=5 AND a<>'' AND d<>'' AND CAST(CAST(b AS INTEGER) AS TEXT)=b AND CAST(b AS INTEGER)>0 AND CAST(CAST(c AS INTEGER) AS TEXT)=c AND CAST(c AS INTEGER)>0)
  OR (kind='handover' AND n=3 AND instr(a,'/')>1 AND instr(a,'/')<length(a) AND instr(substr(a,instr(a,'/')+1),'/')=0 AND CAST(CAST(b AS INTEGER) AS TEXT)=b AND CAST(b AS INTEGER)>0)) SELECT 1 FROM valid)
  THEN RAISE(ABORT,'invalid chat mark') END; END;
-CREATE TRIGGER IF NOT EXISTS task_inputs_add AFTER INSERT ON events
- WHEN NEW.kind='note' AND CASE WHEN json_valid(NEW.payload)
- THEN json_type(NEW.payload,'$.operator_message')='object' OR json_type(NEW.payload,'$.task_chat_answer')='object' END BEGIN
- INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_event,source_run,source_question)
- SELECT goal_id,task_id,CASE WHEN question IS NULL THEN 'tell' ELSE 'human_answer' END,
- COALESCE(json_extract(NEW.payload,'$.operator_message.text'),''),NEW.at,NEW.seq,NEW.run_id,question
- FROM (SELECT r.goal_id,r.task_id,(WITH RECURSIVE target_task AS MATERIALIZED (SELECT r.goal_id,r.task_id), run_owners(id,goal_id,task_id,owner_id) AS (SELECT r.id,r.goal_id,r.task_id,r.id FROM target_task t
- CROSS JOIN runs r ON r.goal_id=t.goal_id AND r.task_id=t.task_id
- LEFT JOIN runs p ON p.id=r.parent_run WHERE p.id IS NULL
- UNION ALL
- SELECT r.id,p.goal_id,p.task_id,p.owner_id FROM run_owners p CROSS JOIN runs r ON r.parent_run=p.id
- ), attributed_runs AS (
- SELECT p.goal_id,p.task_id, r.id,r.parent_run,r.attempt,r.stage,r.status
- FROM run_owners p CROSS JOIN runs r ON r.id=p.id
- ) , execution_runs AS (
- SELECT a.* FROM attributed_runs a JOIN tasks t
- ON t.goal_id=a.goal_id AND t.id=a.task_id AND t.attempt=a.attempt
- WHERE a.parent_run IS NULL
- AND a.id>COALESCE((SELECT MAX(r.id) FROM runs r CROSS JOIN events e ON e.run_id=r.id AND e.kind='note'
- WHERE r.goal_id=a.goal_id AND r.task_id=a.task_id
- AND CASE WHEN json_valid(e.payload) THEN e.payload->>'$.operator_action.action' END IN ('retry','reopen')),0)
- AND NOT EXISTS(SELECT 1 FROM runs p WHERE p.goal_id=a.goal_id AND p.task_id=a.task_id
- AND p.attempt=a.attempt AND p.stage='prepare' AND p.id>a.id
- AND EXISTS(SELECT 1 FROM runs prior WHERE prior.goal_id=p.goal_id AND prior.task_id=p.task_id
- AND prior.attempt=p.attempt AND prior.id<p.id AND prior.stage<>'grade' AND prior.status<>'interrupted'
- AND NOT EXISTS(SELECT 1 FROM runs between_run WHERE between_run.goal_id=p.goal_id AND between_run.task_id=p.task_id
- AND between_run.attempt=p.attempt AND between_run.stage='prepare' AND between_run.id>prior.id AND between_run.id<p.id)))
- UNION ALL
- SELECT child.* FROM attributed_runs child JOIN execution_runs parent ON child.parent_run=parent.id
- ) , human_questions AS (
- SELECT q.seq,q.run_id,q.payload,q.at,child.goal_id,child.task_id,child.attempt
- FROM execution_runs child CROSS JOIN events q ON q.run_id=child.id AND q.kind='note'
- WHERE (child.stage='advisor' OR (child.stage IN ('implement','merge')
- AND CASE WHEN json_valid(q.payload) THEN q.payload->>'$.stored_question' END=1
- AND EXISTS(SELECT 1 FROM tasks t WHERE t.goal_id=child.goal_id AND t.id=child.task_id
- AND t.status<>'done' AND COALESCE(t.blocked_reason,'') NOT LIKE 'closed: %')))
- AND CASE WHEN json_valid(q.payload) THEN json_type(q.payload,'$.human_question') END='object'
- AND NOT EXISTS(SELECT 1 FROM task_inputs i WHERE i.goal_id=child.goal_id AND i.task_id=child.task_id
- AND i.kind='human_answer' AND i.source_question=q.seq)
- ) SELECT MIN(q.seq) FROM human_questions q) AS question
- FROM (WITH RECURSIVE ancestors AS (
- SELECT id,goal_id,task_id,parent_run FROM runs WHERE id=NEW.run_id
- UNION ALL
- SELECT r.id,r.goal_id,r.task_id,r.parent_run FROM ancestors a CROSS JOIN runs r ON r.id=a.parent_run
- ) SELECT goal_id,task_id FROM ancestors a WHERE NOT EXISTS(SELECT 1 FROM runs p WHERE p.id=a.parent_run)) r)
- WHERE CASE WHEN json_valid(NEW.payload) THEN json_type(NEW.payload,'$.operator_message') END='object';
- INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_event,source_run,source_question)
-	 SELECT c.task_goal_id,c.task_id,'human_answer',NEW.payload->>'$.task_chat_answer.text',NEW.at,NEW.seq,NEW.run_id,
-	 NEW.payload->>'$.task_chat_answer.question' FROM design_chats c
-	 WHERE c.id=NEW.payload->>'$.task_chat_answer.chat' AND c.task_goal_id<>'' AND c.task_id<>''
-	 AND CASE WHEN json_valid(NEW.payload) THEN json_type(NEW.payload,'$.task_chat_answer') END='object'
-	 AND (WITH RECURSIVE target_task AS MATERIALIZED (SELECT c.task_goal_id AS goal_id,c.task_id AS task_id), run_owners(id,goal_id,task_id,owner_id) AS (SELECT r.id,r.goal_id,r.task_id,r.id FROM target_task t
- CROSS JOIN runs r ON r.goal_id=t.goal_id AND r.task_id=t.task_id
- LEFT JOIN runs p ON p.id=r.parent_run WHERE p.id IS NULL
- UNION ALL
- SELECT r.id,p.goal_id,p.task_id,p.owner_id FROM run_owners p CROSS JOIN runs r ON r.parent_run=p.id
- ), attributed_runs AS (
- SELECT p.goal_id,p.task_id, r.id,r.parent_run,r.attempt,r.stage,r.status
- FROM run_owners p CROSS JOIN runs r ON r.id=p.id
- ) , execution_runs AS (
- SELECT a.* FROM attributed_runs a JOIN tasks t
- ON t.goal_id=a.goal_id AND t.id=a.task_id AND t.attempt=a.attempt
- WHERE a.parent_run IS NULL
- AND a.id>COALESCE((SELECT MAX(r.id) FROM runs r CROSS JOIN events e ON e.run_id=r.id AND e.kind='note'
- WHERE r.goal_id=a.goal_id AND r.task_id=a.task_id
- AND CASE WHEN json_valid(e.payload) THEN e.payload->>'$.operator_action.action' END IN ('retry','reopen')),0)
- AND NOT EXISTS(SELECT 1 FROM runs p WHERE p.goal_id=a.goal_id AND p.task_id=a.task_id
- AND p.attempt=a.attempt AND p.stage='prepare' AND p.id>a.id
- AND EXISTS(SELECT 1 FROM runs prior WHERE prior.goal_id=p.goal_id AND prior.task_id=p.task_id
- AND prior.attempt=p.attempt AND prior.id<p.id AND prior.stage<>'grade' AND prior.status<>'interrupted'
- AND NOT EXISTS(SELECT 1 FROM runs between_run WHERE between_run.goal_id=p.goal_id AND between_run.task_id=p.task_id
- AND between_run.attempt=p.attempt AND between_run.stage='prepare' AND between_run.id>prior.id AND between_run.id<p.id)))
- UNION ALL
- SELECT child.* FROM attributed_runs child JOIN execution_runs parent ON child.parent_run=parent.id
- ) , human_questions AS (
- SELECT q.seq,q.run_id,q.payload,q.at,child.goal_id,child.task_id,child.attempt
- FROM execution_runs child CROSS JOIN events q ON q.run_id=child.id AND q.kind='note'
- WHERE (child.stage='advisor' OR (child.stage IN ('implement','merge')
- AND CASE WHEN json_valid(q.payload) THEN q.payload->>'$.stored_question' END=1
- AND EXISTS(SELECT 1 FROM tasks t WHERE t.goal_id=child.goal_id AND t.id=child.task_id
- AND t.status<>'done' AND COALESCE(t.blocked_reason,'') NOT LIKE 'closed: %')))
- AND CASE WHEN json_valid(q.payload) THEN json_type(q.payload,'$.human_question') END='object'
- AND NOT EXISTS(SELECT 1 FROM task_inputs i WHERE i.goal_id=child.goal_id AND i.task_id=child.task_id
- AND i.kind='human_answer' AND i.source_question=q.seq)
- ) SELECT EXISTS(
-	 SELECT 1 FROM human_questions q WHERE q.seq=NEW.payload->>'$.task_chat_answer.question'));
- END;
 CREATE TRIGGER IF NOT EXISTS runs_cache_add AFTER INSERT ON events
 WHEN NEW.kind='model_response' AND json_type(NEW.payload,'$.Cache')='object' BEGIN
  UPDATE runs SET cache=json_set(COALESCE(cache,'{}'),'$.'||json_quote(COALESCE(json_extract(NEW.payload,'$.Provider'),'')||'/'||COALESCE(json_extract(NEW.payload,'$.Model'),'')),json((

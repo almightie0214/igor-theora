@@ -37,9 +37,9 @@ func (s *Store) StartAttemptAdvice(ctx context.Context, ref graph.TaskRef, sourc
 		return out, err
 	}
 	var human bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runs r JOIN events e ON e.run_id=r.id
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runs r JOIN advisor_requests a ON a.run_id=r.id
  WHERE r.parent_run=? AND r.stage='advisor' AND r.status='succeeded' AND r.result->>'$.verdict'='human'
- AND e.kind='note' AND e.payload->>'$.advisor_request.id'=? AND e.payload->>'$.advisor_request.kind'='failure')`, sourceID, out.Seq).Scan(&human); err != nil {
+ AND a.advice_seq=? AND a.advice_run=r.parent_run)`, sourceID, out.Seq).Scan(&human); err != nil {
 		return out, err
 	}
 	if human || identity.CommandGeneration == prior.Advice.CommandGeneration {

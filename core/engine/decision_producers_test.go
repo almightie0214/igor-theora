@@ -159,7 +159,7 @@ func checkProducerRecords(t *testing.T, f *fixture, a *attemptState, mode string
 	requireText(t, inputs[0].Body, fmt.Sprintf("decision D%d / input %d", root.Seq, last.SourceInput))
 	if mode == "human" {
 		checkProducerQuestion(t, f, a, root.Seq)
-		requireText(t, inputs[0].Body, "Human question", "Answer source event", "사람이 확정한 원래 결과 유지")
+		requireText(t, inputs[0].Body, "Human question", "Answer source input", "사람이 확정한 원래 결과 유지")
 	}
 	checkProducerMaterials(t, f, a, root.Seq, last.SourceInput, inputs[0].Body, mode)
 }
@@ -196,7 +196,7 @@ func checkProducerMaterials(t *testing.T, f *fixture, a *attemptState, source, i
 }
 
 func checkProducerQuestion(t *testing.T, f *fixture, a *attemptState, source int64) {
-	events, err := f.db.Events(f.ctx, a.runID)
+	events, err := f.db.AdvisorSources(f.ctx, a.runID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func checkProducerQuestion(t *testing.T, f *fixture, a *attemptState, source int
 			Question string `json:"advisor_question"`
 			Source   int64  `json:"source_decision"`
 		}
-		if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Question != "" {
+		if event.Kind == "question" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Question != "" {
 			if note.Source != source || question.Seq != 0 {
 				t.Fatalf("question source lost/duplicated: %s", event.Payload)
 			}
@@ -307,12 +307,12 @@ func rejectedQuestionState(ctx context.Context, f *fixture, a *attemptState, bas
 	if err != nil || len(inputs) != 0 {
 		return fmt.Errorf("rejection created input: %+v %v", inputs, err)
 	}
-	events, err := f.db.Events(ctx, a.runID)
+	events, err := f.db.AdvisorSources(ctx, a.runID)
 	if err != nil {
 		return err
 	}
 	for _, event := range events {
-		if event.Kind == "note" && strings.Contains(event.Payload, `"advisor_question"`) {
+		if event.Kind == "question" {
 			return fmt.Errorf("rejection stored question: %s", event.Payload)
 		}
 	}

@@ -30,9 +30,8 @@ func TestDecisionRecord(t *testing.T) {
 func checkDecisionStorageFailure(t *testing.T, phase string) {
 	f := flowFixture(t)
 	a := laneAttempt(t, f)
-	key := map[string]string{"decision": "decision", "question": "advisor_question", "request": "advisor_request"}[phase]
-	scopeSQL(t, f, `CREATE TRIGGER reject_decision_write BEFORE INSERT ON events
- WHEN NEW.kind='note' AND json_type(NEW.payload,'$.`+key+`') IS NOT NULL
+	table := map[string]string{"decision": "decisions", "question": "advisor_questions", "request": "advisor_requests"}[phase]
+	scopeSQL(t, f, `CREATE TRIGGER reject_decision_write BEFORE INSERT ON `+table+`
  BEGIN SELECT RAISE(ABORT,'injected write failure'); END`)
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		if phase == "decision" {
@@ -69,13 +68,13 @@ func checkDecisionWriteState(t *testing.T, f *fixture, a *attemptState, phase st
 	if len(children) != 0 || readErr != nil || len(inputs) != 0 {
 		t.Fatalf("write failure leaked child/input: %+v %+v %v", children, inputs, readErr)
 	}
-	events, readErr := f.db.Events(f.ctx, a.runID)
+	events, readErr := f.db.AdvisorSources(f.ctx, a.runID)
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
 	questions := 0
 	for _, event := range events {
-		if event.Kind == "note" && strings.Contains(event.Payload, `"advisor_question"`) {
+		if event.Kind == "question" {
 			questions++
 		}
 	}

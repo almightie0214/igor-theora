@@ -1,42 +1,34 @@
 package engine
 
 import (
-	"encoding/json"
-	"strings"
 	"testing"
 
-	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func checkAdvisorSourceIdentity(t *testing.T) {
-	for _, test := range []struct{ name, source, kind, body string }{
-		{"decision as question", "decision", "question", ""},
-		{"question as decision", "question", "decision", ""},
-		{"replaced decision body", "decision", "decision", "a different choice"},
-		{"replaced question body", "question", "question", "a different question"},
-		{"response", "model_response", "decision", ""},
-		{"other note", `{"note":"not a request"}`, "question", ""},
-		{"empty decision", `{"decision":{}}`, "decision", ""},
-		{"wrong decision owner", "other owner", "decision", ""},
-		{"empty question", `{"advisor_question":" "}`, "question", ""},
-		{"wrong question type", `{"advisor_question":{}}`, "question", ""},
-		{"both kinds", `{"decision":{},"advisor_question":"question"}`, "question", ""},
+	for _, test := range []struct{ name, source, kind string }{
+		{"decision as question", "decision", "question"},
+		{"question as decision", "question", "decision"},
+		{"wrong decision owner", "decision", "decision"},
+		{"wrong question owner", "question", "question"},
+		{"missing decision", "decision", "decision"},
+		{"missing question", "question", "question"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f, a, _, _ := advisorFixture(t)
-			request := advisorSource(t, f, a, "decision", "recorded decision")
-			switch test.source {
-			case "decision":
-			case "question":
-				request = advisorSource(t, f, a, "question", "recorded question")
-			case "other owner":
-				request = advisorEventSource(t, f, a, strings.Replace(request.Body, `"task":"t1"`, `"task":"other-task"`, 1))
-			default:
-				request = advisorEventSource(t, f, a, test.source)
+			owner := *a
+			if test.name == "wrong decision owner" || test.name == "wrong question owner" {
+				id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 1, Stage: "implement", StartedAt: f.clock.Now()})
+				if err != nil {
+					t.Fatal(err)
+				}
+				owner.runID = id
 			}
+			request := advisorSource(t, f, &owner, test.source, "recorded source")
 			request.Kind = test.kind
-			if test.body != "" {
-				request.Body = test.body
+			if test.name == "missing decision" || test.name == "missing question" {
+				request.ID += 999
 			}
 			before, err := f.db.ScreenLastSeq(f.ctx)
 			if err != nil {
@@ -47,25 +39,8 @@ func checkAdvisorSourceIdentity(t *testing.T) {
 			}
 			after, err := f.db.ScreenLastSeq(f.ctx)
 			if err != nil || after != before || len(laneRows(t, f, a.runID)) != 0 {
-				t.Fatal("rejected source left a child or note", before, after, err)
+				t.Fatal("rejected source left a child or log", before, after, err)
 			}
 		})
 	}
-}
-
-func advisorEventSource(t *testing.T, f *fixture, a *attemptState, payload string) agent.AdviceRequest {
-	kind := "note"
-	if payload == "model_response" {
-		kind = payload
-		data, _ := json.Marshal(response())
-		payload = string(data)
-	}
-	if err := f.db.AppendEvent(f.ctx, a.runID, kind, payload, f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
-	events, err := f.db.Events(f.ctx, a.runID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return agent.AdviceRequest{ID: events[len(events)-1].Seq, Body: payload}
 }

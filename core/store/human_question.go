@@ -22,6 +22,7 @@ const humanTaskSQL = `SELECT ?1 AS goal_id,?2 AS task_id`
 
 // Attempt numbers repeat after retry; only root execution boundaries retire
 // questions. Descendants stay tied to their root even if they finish later.
+// A question stays open until its own Task has a human answer for it.
 func humanExecutionSQL(task string) string {
 	return scopedRunsSQL("r.id,r.parent_run,r.attempt,r.stage,r.status", task) + `, execution_runs AS (
  SELECT a.* FROM attributed_runs a JOIN tasks t
@@ -42,15 +43,20 @@ func humanExecutionSQL(task string) string {
 }
 
 func humanQuestionsSQL(task string) string {
-	return humanExecutionSQL(task) + `, human_questions AS (
- SELECT q.seq,q.run_id,q.payload,q.at,child.goal_id,child.task_id,child.attempt
- FROM execution_runs child CROSS JOIN events q ON q.run_id=child.id AND q.kind='note'
- WHERE (child.stage='advisor' OR ` + storedQuestionSQL + `)
- AND CASE WHEN json_valid(q.payload) THEN json_type(q.payload,'$.human_question') END='object'
- AND NOT EXISTS(SELECT 1 FROM task_inputs i WHERE i.goal_id=child.goal_id AND i.task_id=child.task_id
- AND i.kind='human_answer' AND i.source_question=q.seq)
- ) `
+	return humanExecutionSQL(task) + `, task_questions AS (
+ SELECT h.id,h.advisor_run
+ FROM execution_runs child CROSS JOIN human_questions h ON h.advisor_run=child.id WHERE child.stage='advisor'
+ AND NOT EXISTS(SELECT 1 FROM task_inputs i WHERE i.goal_id=h.goal_id AND i.task_id=h.task_id
+ AND i.kind='human_answer' AND i.source_question=h.id)
+) `
 }
+
+const humanQuestionColumns = `q.id,q.advisor_run,summary,instruction,reason,
+ COALESCE((SELECT d.answer FROM design_turns d WHERE d.task_question_seq=q.id),
+ (SELECT json_extract(r.result,'$.display') FROM runs r WHERE r.id=q.advisor_run),''),h.at`
+
+var humanQuestionsListSQL = humanQuestionsSQL(humanTaskSQL) + `SELECT ` + humanQuestionColumns + `
+ FROM task_questions q JOIN human_questions h ON h.id=q.id ORDER BY q.id`
 
 func (s *Store) HumanQuestions(ctx context.Context, ref graph.TaskRef) ([]HumanQuestion, error) {
 	if ref.GoalID == "" || ref.ID == "" {
@@ -63,21 +69,42 @@ func (s *Store) HumanQuestions(ctx context.Context, ref graph.TaskRef) ([]HumanQ
 	defer rows.Close()
 	var out []HumanQuestion
 	for rows.Next() {
-		var question HumanQuestion
+		var q HumanQuestion
 		var at string
-		if err := rows.Scan(&question.Seq, &question.RunID, &question.Summary, &question.Instruction, &question.Reason, &question.Display, &at); err != nil {
-			return nil, fmt.Errorf("read human question: %w", err)
+		if err := rows.Scan(&q.Seq, &q.RunID, &q.Summary, &q.Instruction, &q.Reason, &q.Display, &at); err != nil {
+			return nil, err
 		}
-		question.At, err = time.Parse(time.RFC3339, at)
+		q.At, err = time.Parse(time.RFC3339, at)
 		if err != nil {
-			return nil, fmt.Errorf("read human question time: %w", err)
+			return nil, err
 		}
-		out = append(out, question)
+		out = append(out, q)
 	}
 	return out, rows.Err()
 }
 
-var humanQuestionsListSQL = humanQuestionsSQL(humanTaskSQL) + `SELECT seq,run_id,
- COALESCE(NULLIF(payload->>'$.human_question.need',''),payload->>'$.human_question.summary',''),COALESCE(NULLIF(payload->>'$.human_question.recommendation',''),payload->>'$.human_question.instruction',''),
- COALESCE(payload->>'$.human_question.reason',''),COALESCE((SELECT d.answer FROM design_turns d WHERE d.task_question_seq=human_questions.seq),payload->>'$.human_question.display',''),at
- FROM human_questions ORDER BY seq`
+// HumanQuestionsByTask reads every Task's open questions once, so a board snapshot
+// does not repeat the execution scope query for each Task.
+func (s *Store) HumanQuestionsByTask(ctx context.Context) (map[string][]HumanQuestion, error) {
+	rows, err := s.db.QueryContext(ctx, humanQuestionsSQL(`SELECT goal_id,id AS task_id FROM tasks`)+`SELECT h.goal_id,h.task_id,`+humanQuestionColumns+`
+ FROM task_questions q JOIN human_questions h ON h.id=q.id ORDER BY q.id`)
+	if err != nil {
+		return nil, fmt.Errorf("query human questions: %w", err)
+	}
+	defer rows.Close()
+	out := map[string][]HumanQuestion{}
+	for rows.Next() {
+		var question HumanQuestion
+		var ref graph.TaskRef
+		var at string
+		if err := rows.Scan(&ref.GoalID, &ref.ID, &question.Seq, &question.RunID, &question.Summary, &question.Instruction, &question.Reason, &question.Display, &at); err != nil {
+			return nil, fmt.Errorf("read human question: %w", err)
+		}
+		if question.At, err = time.Parse(time.RFC3339, at); err != nil {
+			return nil, fmt.Errorf("read human question time: %w", err)
+		}
+		key := ref.GoalID + "/" + ref.ID
+		out[key] = append(out[key], question)
+	}
+	return out, rows.Err()
+}

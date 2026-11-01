@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -13,7 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// AnswerTaskChat records the accepted source and lets the input trigger resolve the question.
+// AnswerTaskChat records one Task answer with its accepting design turn.
 func (s *Store) AnswerTaskChat(ctx context.Context, chat, turn, run, question int64, text string, at time.Time) (id int64, err error) {
 	if min(chat, turn, run, question) <= 0 || strings.TrimSpace(text) == "" || !utf8.ValidString(text) {
 		return 0, errors.New("task answer requires chat, turn, run, question and nonempty UTF-8 text")
@@ -35,38 +34,33 @@ func (s *Store) AnswerTaskChat(ctx context.Context, chat, turn, run, question in
 	if err != nil {
 		return 0, err
 	}
-	var accepted string
-	var seq int64
-	if err = tx.QueryRowContext(ctx, humanQuestionsSQL(humanTaskSQL)+taskQuestionSourceSQL, ref.GoalID, ref.ID, question).Scan(&accepted, &seq); err != nil {
+	var open bool
+	if err = tx.QueryRowContext(ctx, humanQuestionsSQL(humanTaskSQL)+`SELECT EXISTS(`+taskQuestionSourceSQL+`)`, ref.GoalID, ref.ID, question).Scan(&open); err != nil {
 		return 0, fmt.Errorf("read current task answer question: %w", err)
 	}
-	payload, err := json.Marshal(map[string]any{"task_chat_answer": map[string]any{"chat": chat, "turn": turn, "run": run, "question": question, "text": text}})
-	if err != nil {
-		return 0, err
+	if !open {
+		return 0, errors.New("task chat answer requires an open question of this Task")
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',?)`, run, timestamp(at), string(payload))
+	res, err := tx.ExecContext(ctx, `INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_turn,source_question,source_run)
+ VALUES(?,?,'human_answer',?,?,?,?,?)`, ref.GoalID, ref.ID, text, timestamp(at), turn, question, run)
 	if err != nil {
 		return 0, fmt.Errorf("append task chat answer: %w", err)
 	}
-	event, err := res.LastInsertId()
-	if err != nil {
-		return 0, err
-	}
-	if err = tx.QueryRowContext(ctx, `SELECT id FROM task_inputs WHERE source_event=? AND source_question=? AND kind='human_answer'`, event, question).Scan(&id); err != nil {
+	if id, err = res.LastInsertId(); err != nil {
 		return 0, fmt.Errorf("read accepted task chat answer: %w", err)
 	}
 	return id, tx.Commit()
 }
 
 func taskChatAnswerExisting(ctx context.Context, tx *sql.Tx, chat, turn, question int64, text string) (int64, error) {
-	var id, owner, source int64
+	var id, source, owner int64
 	var body string
-	err := tx.QueryRowContext(ctx, `SELECT i.id,COALESCE(e.payload->>'$.task_chat_answer.chat',0),COALESCE(e.payload->>'$.task_chat_answer.turn',0),i.body
-	 FROM task_inputs i LEFT JOIN events e ON e.seq=i.source_event WHERE i.kind='human_answer' AND i.source_question=?`, question).Scan(&id, &owner, &source, &body)
+	err := tx.QueryRowContext(ctx, `SELECT i.id,COALESCE(i.source_turn,0),COALESCE(t.chat_id,0),i.body FROM task_inputs i LEFT JOIN design_turns t ON t.id=i.source_turn
+ WHERE i.kind='human_answer' AND i.source_question=?`, question).Scan(&id, &source, &owner, &body)
 	if err != nil {
 		return 0, err
 	}
-	if owner != chat || source != turn || body != text {
+	if source != turn || owner != chat || body != text {
 		return 0, errors.New("task question already answered by another input")
 	}
 	return id, nil
@@ -94,14 +88,4 @@ func taskChatAnswerOwner(ctx context.Context, tx *sql.Tx, chat, turn, run int64)
 		return ref, ErrDesignSteered
 	}
 	return ref, nil
-}
-
-func taskChatAnswerInputSQL() string {
-	return `INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_event,source_run,source_question)
-	 SELECT c.task_goal_id,c.task_id,'human_answer',NEW.payload->>'$.task_chat_answer.text',NEW.at,NEW.seq,NEW.run_id,
-	 NEW.payload->>'$.task_chat_answer.question' FROM design_chats c
-	 WHERE c.id=NEW.payload->>'$.task_chat_answer.chat' AND c.task_goal_id<>'' AND c.task_id<>''
-	 AND CASE WHEN json_valid(NEW.payload) THEN json_type(NEW.payload,'$.task_chat_answer') END='object'
-	 AND (` + humanQuestionsSQL(`SELECT c.task_goal_id AS goal_id,c.task_id AS task_id`) + `SELECT EXISTS(
-	 SELECT 1 FROM human_questions q WHERE q.seq=NEW.payload->>'$.task_chat_answer.question'))`
 }

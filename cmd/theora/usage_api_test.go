@@ -324,8 +324,8 @@ func checkAnalysisFailures(t *testing.T) {
 	db, err := sql.Open("sqlite", filepath.Join(b, ".theora", "data", "core.sqlite3"))
 	compareEqual(t, err, nil)
 	defer db.Close()
-	// Keep the unsupported-column fixture independent of the input writer trigger and the run cache trigger.
-	_, err = db.Exec("DROP TRIGGER task_inputs_add; DROP TRIGGER runs_cache_add; ALTER TABLE usage RENAME COLUMN input TO old_input")
+	// Keep the unsupported-column fixture independent of the run cache trigger.
+	_, err = db.Exec("DROP TRIGGER runs_cache_add; ALTER TABLE usage RENAME COLUMN input TO old_input")
 	compareEqual(t, err, nil)
 	before := analysisFiles(t, b)
 	page = analysisRead(t, sa, a, analysisPath)

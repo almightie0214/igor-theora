@@ -17,22 +17,25 @@ type TaskInput struct {
 	Kind, Body string
 }
 
-// Question and answer sources are event identities, including answers written by
-// design runs outside the Task's run tree. Both consumers must retain that link.
-const taskInputProjection = `SELECT i.id,i.kind,CASE WHEN i.kind='human_answer' AND i.source_question IS NOT NULL
+// A human answer keeps its question and accepting design turn, including answers
+// written by design runs outside the Task's run tree.
+const taskInputProjection = `SELECT i.id,i.kind,CASE WHEN i.kind='human_answer'
  THEN printf('Human question %d (run %d):
 %s
+%s
+%s
 
-Answer source event %d (run %d):
 %s
 
 Human answer:
-%s',
- i.source_question,q.run_id,q.payload,i.source_event,answer.run_id,answer.payload,i.body)
+%s',i.source_question,q.advisor_run,q.summary,q.reason,q.instruction,
+ CASE WHEN i.source_turn IS NULL THEN printf('Answer source input %d:',i.id)
+ ELSE printf('Answer source turn %d (run %d):
+%s',i.source_turn,COALESCE(answer.run_id,0),answer.text) END,i.body)
  WHEN origin.parent_run IS NOT NULL AND child.stage='advisor'
  THEN printf('lane run %d / decision D%d / advisor run %d\n%s',origin.id,i.source_decision,child.id,i.body) ELSE i.body END
- FROM task_inputs i LEFT JOIN events q ON q.seq=i.source_question
- LEFT JOIN events answer ON answer.seq=i.source_event
+ FROM task_inputs i LEFT JOIN human_questions q ON q.id=i.source_question
+ LEFT JOIN design_turns answer ON answer.id=i.source_turn
  LEFT JOIN runs child ON child.id=i.source_run LEFT JOIN runs origin ON origin.id=child.parent_run `
 
 func (s *Store) PendingTaskInputs(ctx context.Context, runID int64) ([]TaskInput, error) {
@@ -110,13 +113,6 @@ func (s *Store) AppendTaskRequest(ctx context.Context, runID int64, payload stri
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit task request: %w", err)
-	}
-	return nil
-}
-
-func tellBeforeRun(ctx context.Context, tx *sql.Tx, goal, task, text string, at time.Time) error {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at) VALUES(?,?,'tell',?,?)`, goal, task, text, timestamp(at)); err != nil {
-		return fmt.Errorf("append first task input: %w", err)
 	}
 	return nil
 }

@@ -22,7 +22,7 @@ function decisionRaw(text,key) {
  return `<div class="source-box" data-decision-scroll="${esc(key)}"><button type="button" class="icon-btn source-copy" data-decision-focus="${esc(key)}:copy" aria-label="${esc(t('원문 복사'))}">${icons.copy}</button><pre data-user class="source-text" tabindex="0" data-decision-focus="${esc(key)}">${esc(text)}</pre></div>`;
 }
 function decisionHuman(item,h,key) {
- const answers=(h.answers||[]).map(a=>`<div class="decision-history"><span>${esc(t('사람 답'))} · ${esc(t('원천 입력'))} #${esc(a.input_id)} · #${esc(a.source_event)} · ${decisionTime(a.at,key+':answer:'+a.input_id)}</span><p data-user>${esc(a.body)}</p></div>`).join('')||esc(t('답 미기록'));
+ const answers=(h.answers||[]).map(a=>`<div class="decision-history"><span>${esc(t('사람 답'))} · ${esc(t('원천 입력'))} #${esc(a.input_id)}${a.source_turn?` · #${esc(a.source_turn)}`:''} · ${decisionTime(a.at,key+':answer:'+a.input_id)}</span><p data-user>${esc(a.body)}</p></div>`).join('')||esc(t('답 미기록'));
  return `<div class="decision-history"><span>${esc(t('사람 질문'))} #${esc(h.seq)} · ${decisionTime(h.at,key+':at')}</span>${decisionRaw(h.body,key+':body')}<p>${decisionChat(item,h.chat_id,key+':chat','관련 대화',h.turn_id)}</p>${answers}</div>`;
 }
 function decisionAdvice(item,advice,key) {

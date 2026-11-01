@@ -172,19 +172,19 @@ func checkAttemptHumanDelivery(t *testing.T, s *Store, ref graph.TaskRef, source
 	if inputs, err := s.PendingTaskInputs(ctx, run); err != nil || len(inputs) != 0 {
 		t.Fatal(inputs, err)
 	}
-	inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE json_type(payload,'$.human_question')='object'`, 2)
+	inputCount(t, s.db, `SELECT COUNT(*) FROM human_questions`, 2)
 	inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE json_type(payload,'$.attempt_answer')='object'`, 2)
 	inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE json_type(payload,'$.attempt_applied')='object'`, 1)
-	if err := s.LinkAdvisorInputs(ctx); err != nil {
+	if _, err := s.Decisions(ctx, ref); err != nil {
 		t.Fatal("history could not be read after application", err)
 	}
 }
 
 func checkAttemptHumanOrigins(t *testing.T) {
 	for _, row := range []struct{ name, change string }{
-		{"payload body", `UPDATE task_inputs SET body='forged' WHERE kind='human_answer'`},
+
 		{"source writer", `UPDATE task_inputs SET source_run=NULL WHERE kind='human_answer'`},
-		{"source event", `UPDATE task_inputs SET source_event=NULL WHERE kind='human_answer'`},
+
 		{"question owner", `UPDATE task_inputs SET source_question=NULL WHERE kind='human_answer'`},
 	} {
 		t.Run(row.name, func(t *testing.T) {

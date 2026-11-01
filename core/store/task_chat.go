@@ -77,7 +77,7 @@ func taskAdvisorDisplay(ctx context.Context, tx *sql.Tx, run Run, model, mode, d
 		return 0, 0, err
 	}
 	var question int64
-	if err := tx.QueryRowContext(ctx, `SELECT seq FROM events WHERE run_id=? AND kind='note' AND json_type(payload,'$.human_question')='object' ORDER BY seq LIMIT 1`, run.ID).Scan(&question); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM human_questions WHERE advisor_run=?`, run.ID).Scan(&question); err != nil {
 		return 0, 0, err
 	}
 	chat, _, err := completeTaskQuestion(ctx, tx, ref, question, model, mode, display, at)
@@ -101,7 +101,7 @@ func (value advisorValue) checkTaskQuestion() error {
 	return nil
 }
 
-const taskQuestionSourceSQL = `SELECT q.at,t.seq FROM human_questions q JOIN tasks t ON t.goal_id=q.goal_id AND t.id=q.task_id WHERE q.seq=?3 AND t.status<>'done' AND NOT (t.status='blocked' AND substr(COALESCE(t.blocked_reason,''),1,8)='closed: ')`
+const taskQuestionSourceSQL = `SELECT h.at,t.seq FROM task_questions q JOIN human_questions h ON h.id=q.id JOIN tasks t ON t.goal_id=h.goal_id AND t.id=h.task_id WHERE q.id=?3 AND t.status<>'done' AND NOT (t.status='blocked' AND substr(COALESCE(t.blocked_reason,''),1,8)='closed: ')`
 
 // PutTaskQuestion prepares a display link; callers do not dispatch a designer for this turn.
 // The transaction form also lets the question owner commit its result and display together.

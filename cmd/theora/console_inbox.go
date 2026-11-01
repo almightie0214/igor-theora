@@ -193,17 +193,13 @@ func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, clo
 	return nil
 }
 
-func consoleTaskQuestions(ctx context.Context, s *store.Store, row consoleRow, task graph.Task) error {
-	row["human_questions"] = []consoleRow{}
-	questions, err := s.HumanQuestions(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID})
-	if err != nil {
-		return err
-	}
+func consoleTaskQuestions(row consoleRow, questions []store.HumanQuestion) {
+	rows := []consoleRow{}
 	for _, question := range questions {
-		row["human_questions"] = append(row["human_questions"].([]consoleRow), consoleRow{
+		rows = append(rows, consoleRow{
 			"seq": question.Seq, "run": question.RunID, "summary": question.Summary,
 			"instruction": question.Instruction, "reason": question.Reason, "at": question.At,
 		})
 	}
-	return nil
+	row["human_questions"] = rows
 }

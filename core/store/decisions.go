@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
@@ -49,11 +48,13 @@ func recordDecision(ctx context.Context, tx *sql.Tx, d Decision, at time.Time) (
 	if len(d.Paths) == 0 {
 		d.Paths = nil
 	}
-	data, err := json.Marshal(struct {
-		Decision Decision `json:"decision"`
-	}{d})
-	if err != nil {
-		return out, fmt.Errorf("encode decision: %w", err)
+	paths := "[]"
+	if len(d.Paths) > 0 {
+		data, err := json.Marshal(d.Paths)
+		if err != nil {
+			return out, fmt.Errorf("encode decision paths: %w", err)
+		}
+		paths = string(data)
 	}
 	if err = decisionOwner(ctx, tx, d); err != nil {
 		return out, err
@@ -61,24 +62,18 @@ func recordDecision(ctx context.Context, tx *sql.Tx, d Decision, at time.Time) (
 	if err = decisionReferences(ctx, tx, d); err != nil {
 		return out, err
 	}
-	var existing string
-	err = tx.QueryRowContext(ctx, `SELECT seq,json_remove(payload,'$.advisor_enabled') FROM events WHERE run_id=? AND kind='note'
- AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.decision.call_id') END=? ORDER BY seq LIMIT 1`, d.RunID, d.CallID).Scan(&d.Seq, &existing)
-	if err == nil {
-		if existing != string(data) {
-			return out, &DecisionInputError{Reason: "decision call_id already has different content"}
-		}
-	} else if errors.Is(err, sql.ErrNoRows) {
-		result, insertErr := tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',
- json_set(?,'$.advisor_enabled',json('true')))`, d.RunID, timestamp(at), string(data))
-		if insertErr != nil {
-			return out, fmt.Errorf("record decision: %w", insertErr)
-		}
-		if d.Seq, err = result.LastInsertId(); err != nil {
-			return out, fmt.Errorf("read decision sequence: %w", err)
-		}
-	} else {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO decisions(run_id,goal_id,task_id,call_id,situation,choice,reason,paths,source_decision,source_input,at)
+ VALUES(?,?,?,?,?,?,?,?,NULLIF(?,0),NULLIF(?,0),?) ON CONFLICT(run_id,call_id) DO NOTHING`, d.RunID, d.Goal, d.Task, d.CallID, d.Situation, d.Choice, d.Reason, paths, d.SourceDecision, d.SourceInput, timestamp(at)); err != nil {
+		return out, fmt.Errorf("record decision: %w", err)
+	}
+	var same bool
+	err = tx.QueryRowContext(ctx, `SELECT id,situation=? AND choice=? AND reason=? AND paths=? AND
+ COALESCE(source_decision,0)=? AND COALESCE(source_input,0)=? FROM decisions WHERE run_id=? AND call_id=?`, d.Situation, d.Choice, d.Reason, paths, d.SourceDecision, d.SourceInput, d.RunID, d.CallID).Scan(&d.Seq, &same)
+	if err != nil {
 		return out, fmt.Errorf("find decision: %w", err)
+	}
+	if !same {
+		return out, &DecisionInputError{Reason: "decision call_id already has different content"}
 	}
 	return d, nil
 }
@@ -105,38 +100,41 @@ func decisionOwner(ctx context.Context, tx *sql.Tx, d Decision) error {
 	return nil
 }
 
-const decisionsWhere = `e.kind='note' AND CASE WHEN json_valid(e.payload) THEN json_type(e.payload,'$.decision')='object' ELSE 0 END`
+const decisionColumns = `d.id,d.run_id,d.goal_id,d.task_id,d.call_id,d.situation,d.choice,d.reason,d.paths,
+ COALESCE(d.source_decision,0),COALESCE(d.source_input,0),r.attempt,r.round,(r.parent_run IS NOT NULL AND r.stage='implement')`
 
 func (s *Store) Decisions(ctx context.Context, ref graph.TaskRef) ([]Decision, error) {
-	return decisionRows(ctx, s.db, ` AND json_extract(e.payload,'$.decision.goal')=? AND json_extract(e.payload,'$.decision.task')=?`, ref.GoalID, ref.ID)
+	return decisionRows(ctx, s.db, ` AND d.goal_id=? AND d.task_id=?`, ref.GoalID, ref.ID)
 }
 
 func decisionRows(ctx context.Context, q designQuery, where string, args ...any) ([]Decision, error) {
-	rows, err := q.QueryContext(ctx, `SELECT e.seq,json_extract(e.payload,'$.decision') FROM events e WHERE `+decisionsWhere+where+` ORDER BY e.seq`, args...)
+	rows, err := q.QueryContext(ctx, `SELECT `+decisionColumns+`
+ FROM decisions d JOIN runs r ON r.id=d.run_id WHERE 1`+where+` ORDER BY d.id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query decisions: %w", err)
 	}
 	defer rows.Close()
 	var decisions []Decision
 	for rows.Next() {
-		var seq int64
-		var data string
-		if err := rows.Scan(&seq, &data); err != nil {
+		var d Decision
+		var paths string
+		if err := rows.Scan(&d.Seq, &d.RunID, &d.Goal, &d.Task, &d.CallID, &d.Situation, &d.Choice, &d.Reason, &paths,
+			&d.SourceDecision, &d.SourceInput, &d.Attempt, &d.Round, &d.Lane); err != nil {
 			return nil, fmt.Errorf("read decision: %w", err)
 		}
-		var d Decision
-		if err := json.Unmarshal([]byte(data), &d); err != nil {
-			return nil, fmt.Errorf("decode decision: %w", err)
+		if err := json.Unmarshal([]byte(paths), &d.Paths); err != nil {
+			return nil, fmt.Errorf("decode decision paths: %w", err)
 		}
-		d.Seq = seq
+		if len(d.Paths) == 0 {
+			d.Paths = nil
+		}
 		decisions = append(decisions, d)
 	}
 	return decisions, rows.Err()
 }
 
 func (s *Store) DecisionTasks(ctx context.Context) ([]graph.TaskRef, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT json_extract(e.payload,'$.decision.goal'),json_extract(e.payload,'$.decision.task')
- FROM events e WHERE `+decisionsWhere+` GROUP BY 1,2 ORDER BY MIN(e.seq)`)
+	rows, err := s.db.QueryContext(ctx, `SELECT goal_id,task_id FROM decisions GROUP BY goal_id,task_id ORDER BY MIN(id)`)
 	if err != nil {
 		return nil, fmt.Errorf("query decision tasks: %w", err)
 	}

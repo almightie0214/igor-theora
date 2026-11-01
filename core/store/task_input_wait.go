@@ -17,12 +17,11 @@ type AnswerWait struct {
 	Deadline  time.Time `json:"deadline"`
 }
 
-const failureHumanQuestionSQL = `SELECT q.seq FROM runs child JOIN events q ON q.run_id=child.id AND q.kind='note'
- JOIN events request ON request.run_id=child.id AND request.kind='note'
- WHERE child.parent_run=r.id AND child.stage='advisor' AND child.status='succeeded'
- AND json_type(q.payload,'$.human_question')='object'
- AND request.payload->>'$.advisor_request.kind'='failure'
- AND request.payload->>'$.advisor_request.id'=(SELECT MAX(seq) FROM events WHERE run_id=r.id AND kind='note'
+// failureHumanQuestionSQL names the question of this failure run's latest advice request.
+const failureHumanQuestionSQL = `SELECT hq.id FROM advisor_requests ar
+ JOIN human_questions hq ON hq.advisor_run=ar.run_id
+ JOIN runs child ON child.id=ar.run_id AND child.parent_run=r.id AND child.stage='advisor' AND child.status='succeeded'
+ WHERE ar.advice_run=r.id AND ar.advice_seq=(SELECT MAX(seq) FROM events WHERE run_id=r.id AND kind='note'
  AND json_type(payload,'$.attempt_advice')='object')
  AND NOT EXISTS(SELECT 1 FROM events applied WHERE applied.run_id=r.id AND applied.kind='note'
  AND json_type(applied.payload,'$.attempt_applied') IS NOT NULL)`
@@ -33,11 +32,11 @@ const taskInputWaitScope = `(r.stage='implement' AND NOT EXISTS(SELECT 1 FROM ev
  OR i.kind='human_answer' AND i.source_question IN (` + failureHumanQuestionSQL + `))`
 
 func humanQuestionQuery() string {
-	return humanQuestionsSQL(runTaskSQL("?1")) + `SELECT q.seq FROM runs r CROSS JOIN human_questions q
+	return humanQuestionsSQL(runTaskSQL("?1")) + `SELECT q.id FROM runs r CROSS JOIN task_questions q
  WHERE r.id=?1 AND r.id IN (SELECT id FROM execution_runs)
  AND (r.stage='implement' AND NOT EXISTS(SELECT 1 FROM events advice WHERE advice.run_id=r.id
  AND advice.kind='note' AND json_type(advice.payload,'$.attempt_advice') IS NOT NULL)
- OR q.seq IN (` + failureHumanQuestionSQL + `)) ORDER BY q.seq LIMIT 1`
+ OR q.id IN (` + failureHumanQuestionSQL + `)) ORDER BY q.id LIMIT 1`
 }
 
 func (s *Store) HasHumanQuestion(ctx context.Context, runID int64) (bool, error) {
@@ -166,11 +165,10 @@ func (s *Store) TaskAnswerWait(ctx context.Context, ref graph.TaskRef) (AnswerWa
 	return decodeAnswerWait(payload)
 }
 
-var answerWaitInputSQL = `WITH waiting AS (` + taskAnswerWaitSQL + `), answer_inputs AS (
- SELECT i.id FROM task_inputs i, waiting w WHERE i.goal_id=?1 AND i.task_id=?2 AND i.kind='human_answer'
- AND i.delivered_run IS NULL AND i.source_question=w.payload->>'$.answer_wait.id'
- UNION ALL SELECT id FROM (` + storedQuestionInputSQL + `))
- SELECT COALESCE(MIN(id),0) FROM answer_inputs`
+var answerWaitInputSQL = `WITH waiting AS (` + taskAnswerWaitSQL + `)
+ SELECT COALESCE(MIN(i.id),0) FROM task_inputs i, waiting w
+ WHERE i.goal_id=?1 AND i.task_id=?2 AND i.kind='human_answer'
+ AND i.delivered_run IS NULL AND i.source_question=w.payload->>'$.answer_wait.id'`
 
 func (s *Store) AnswerWaitInput(ctx context.Context, ref graph.TaskRef) (int64, error) {
 	var id int64

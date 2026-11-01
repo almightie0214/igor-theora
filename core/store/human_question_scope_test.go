@@ -47,6 +47,7 @@ func checkHumanQuestionScope(t *testing.T) {
 			t.Fatal(got, err)
 		}
 		checkHumanQuestionPlans(t, s, ref, run, question, chat)
+
 	}
 	if err := s.Tell(ctx, ref, "target answer", "human"); err != nil {
 		t.Fatal(err)
@@ -79,10 +80,16 @@ func seedHumanQuestionNoise(t *testing.T, s *Store, ref graph.TaskRef, count int
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, note := range []string{`{"operator_action":{"action":"retry"}}`, `{"human_question":{"summary":"unrelated"}}`, `{"advisor_question":"unrelated"}`} {
-				if _, err := tx.Exec(`INSERT INTO events(run_id,at,kind,payload) VALUES(?,'2026-01-01T00:00:00Z','note',?)`, parent, note); err != nil {
-					t.Fatal(err)
-				}
+			if _, err := tx.Exec(`INSERT INTO events(run_id,at,kind,payload) VALUES(?,'2026-01-01T00:00:00Z','note','{"operator_action":{"action":"retry"}}')`, parent); err != nil {
+				t.Fatal(err)
+			}
+			if stage == "advisor" {
+				_, err = tx.Exec(`INSERT INTO human_questions(advisor_run,goal_id,task_id,summary,instruction,reason,at) VALUES(?,?,?,'unrelated','unrelated','unrelated','2026-01-01T00:00:00Z')`, parent, ref.GoalID, ref.ID)
+			} else {
+				_, err = tx.Exec(`INSERT INTO advisor_questions(run_id,call_id,question,at) VALUES(?,'noise','unrelated','2026-01-01T00:00:00Z')`, parent)
+			}
+			if err != nil {
+				t.Fatal(err)
 			}
 			if _, err := tx.Exec(`INSERT INTO events(run_id,at,kind,payload) VALUES(?,'2026-01-01T00:00:00Z','model_request',json_object('Items',json_array(),'Instructions',?))`, parent, strings.Repeat("unrelated ", 1024)); err != nil {
 				t.Fatal(err)
@@ -95,8 +102,6 @@ func seedHumanQuestionNoise(t *testing.T, s *Store, ref graph.TaskRef, count int
 }
 
 func checkHumanQuestionPlans(t *testing.T, s *Store, ref graph.TaskRef, run, question, chat int64) {
-	bindings := strings.NewReplacer("NEW.run_id", "?1", "NEW.payload", "?2", "NEW.at", "?3", "NEW.seq", "?4")
-	trigger := bindings.Replace(taskInputInsertSQL())
 	for _, row := range []struct {
 		name, query string
 		args        []any
@@ -109,8 +114,6 @@ func checkHumanQuestionPlans(t *testing.T, s *Store, ref graph.TaskRef, run, que
 		{"answer input", answerWaitInputSQL, []any{ref.GoalID, ref.ID}},
 		{"display writer", humanQuestionsSQL(humanTaskSQL) + taskQuestionSourceSQL, []any{ref.GoalID, ref.ID, question}},
 		{"reset writer", humanQuestionsSQL(humanTaskSQL) + taskQuestionResetSQL, []any{ref.GoalID, ref.ID, chat}},
-		{"trigger", trigger, []any{run, `{"operator_message":{"text":"answer"}}`, "2026-01-01T00:00:00Z", 999999}},
-		{"chat answer trigger", bindings.Replace(taskChatAnswerInputSQL()), []any{run, fmt.Sprintf(`{"task_chat_answer":{"chat":%d,"question":%d,"text":"answer"}}`, chat, question), "2026-01-01T00:00:00Z", 999999}},
 	} {
 		t.Run(row.name, func(t *testing.T) { checkHumanQuestionPlan(t, s.db, row.query, row.args...) })
 	}

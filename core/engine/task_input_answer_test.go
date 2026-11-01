@@ -67,7 +67,7 @@ func checkAnsweredInputRequest(t *testing.T, f *fixture, req codex.Request) {
 
 func answeredInputBody(t *testing.T, body string) string {
 	source, answer, ok := strings.Cut(body, "\nHuman answer:\n")
-	if !ok || !strings.HasPrefix(source, "Human question ") || !strings.Contains(source, "사람 판단") || !strings.Contains(source, "Answer source event ") {
+	if !ok || !strings.HasPrefix(source, "Human question ") || !strings.Contains(source, "사람 판단") || !strings.Contains(source, "Answer source input ") {
 		t.Errorf("저장 질문/답 출처 누락: %s", body)
 	}
 	return answer

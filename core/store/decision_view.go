@@ -95,10 +95,7 @@ func (s *Store) DecisionDetail(ctx context.Context, seq int64) (view DecisionVie
 		return view, err
 	}
 	defer rollback(tx, &err)
-	if err = checkDecisionShape(ctx, tx, seq); err != nil {
-		return view, err
-	}
-	decisions, err := decisionRows(ctx, tx, " AND e.seq=?", seq)
+	decisions, err := decisionRows(ctx, tx, " AND d.id=?", seq)
 	if err != nil {
 		return view, err
 	}
@@ -114,9 +111,6 @@ func (s *Store) DecisionDetail(ctx context.Context, seq int64) (view DecisionVie
 
 func decisionPage(ctx context.Context, tx *sql.Tx, query DecisionQuery) (DecisionPage, error) {
 	page := DecisionPage{Rows: []DecisionRow{}, Page: query.Page, GoalOptions: []string{}}
-	if err := checkDecisionShape(ctx, tx, 0); err != nil {
-		return page, err
-	}
 	decisions, err := decisionRows(ctx, tx, "")
 	if err != nil {
 		return page, err
@@ -159,47 +153,34 @@ func decisionMatches(view DecisionView, query DecisionQuery) bool {
 }
 
 func projectDecision(ctx context.Context, tx *sql.Tx, d Decision) (view DecisionView, err error) {
-	var payload, kind string
-	var run int64
-	if err = tx.QueryRowContext(ctx, "SELECT run_id,at,kind,payload FROM events WHERE seq=?", d.Seq).Scan(&run, &view.At, &kind, &payload); err != nil {
+	if err = decisionOwner(ctx, tx, d); err != nil {
 		return view, err
 	}
-	if run != d.RunID || kind != "note" {
-		return view, errors.New("decision event identity differs from recorded run")
-	}
-	if err = checkAdvisorSource(ctx, tx, run, "decision", payload); err != nil {
+	if err = decisionReferences(ctx, tx, d); err != nil {
 		return view, err
 	}
-	if err = tx.QueryRowContext(ctx, runTaskSQL("?1"), run).Scan(&view.Goal, &view.Task); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT g.title,t.title FROM goals g JOIN tasks t ON t.goal_id=g.id WHERE g.id=? AND t.id=?`, d.Goal, d.Task).Scan(&view.GoalTitle, &view.TaskTitle); err != nil {
 		return view, err
 	}
-	if err = tx.QueryRowContext(ctx, `SELECT g.title,t.title FROM goals g JOIN tasks t ON t.goal_id=g.id WHERE g.id=? AND t.id=?`, view.Goal, view.Task).Scan(&view.GoalTitle, &view.TaskTitle); err != nil {
+	view.Seq, view.RunID = strconv.FormatInt(d.Seq, 10), strconv.FormatInt(d.RunID, 10)
+	view.Goal, view.Task = d.Goal, d.Task
+	if err = tx.QueryRowContext(ctx, `SELECT at FROM decisions WHERE id=?`, d.Seq).Scan(&view.At); err != nil {
 		return view, err
 	}
-	view.Seq, view.RunID = strconv.FormatInt(d.Seq, 10), strconv.FormatInt(run, 10)
 	view.Situation, view.Choice, view.Reason, view.Paths = d.Situation, d.Choice, d.Reason, d.Paths
 	view.Attempt, view.Round, view.Lane = d.Attempt, d.Round, d.Lane
 	var parent int64
-	if err = tx.QueryRowContext(ctx, "SELECT COALESCE(parent_run,0) FROM runs WHERE id=?", run).Scan(&parent); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT COALESCE(parent_run,0) FROM runs WHERE id=?", d.RunID).Scan(&parent); err != nil {
 		return view, err
 	}
 	if parent != 0 {
 		view.ParentRun = strconv.FormatInt(parent, 10)
 	}
-	view.Advice, err = decisionAdvice(ctx, tx, d.RunID, d.Seq, "decision", payload)
+	view.Advice, err = decisionAdvice(ctx, tx, d.RunID, d.Seq, "decision", "")
 	if err != nil {
 		return view, err
 	}
-	view.Verdict = "unrecorded"
-	var envelope struct {
-		Enabled bool `json:"advisor_enabled"`
-	}
-	if err = json.Unmarshal([]byte(payload), &envelope); err != nil {
-		return view, err
-	}
-	if envelope.Enabled {
-		view.Verdict = "waiting"
-	}
+	view.Verdict = "waiting"
 	if len(view.Advice) != 0 {
 		view.Verdict = view.Advice[len(view.Advice)-1].Status
 	}
@@ -210,52 +191,22 @@ func projectDecision(ctx context.Context, tx *sql.Tx, d Decision) (view Decision
 	return view, err
 }
 
-func checkDecisionShape(ctx context.Context, tx *sql.Tx, seq int64) error {
-	var broken bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM events WHERE kind='note' AND (?=0 OR seq=?)
- AND CASE WHEN json_valid(payload) THEN json_type(payload,'$.decision') IS NOT NULL AND json_type(payload,'$.decision')<>'object' ELSE 0 END)`, seq, seq).Scan(&broken)
-	if err == nil && broken {
-		err = errors.New("invalid recorded decision shape")
-	}
-	return err
-}
-
 func decisionAdvice(ctx context.Context, tx *sql.Tx, run, seq int64, kind, payload string) ([]DecisionAdvice, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.status,COALESCE(r.result,''),r.started_at,COALESCE(r.finished_at,''),e.payload
- FROM runs r JOIN events e ON e.run_id=r.id AND e.kind='note'
- WHERE r.stage='advisor' AND r.parent_run=? AND CASE WHEN json_valid(e.payload) THEN json_type(e.payload,'$.advisor_request') END IS NOT NULL ORDER BY r.id,e.seq`, run)
+	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.status,COALESCE(r.result,''),r.started_at,COALESCE(r.finished_at,'')
+ FROM runs r JOIN advisor_requests a ON a.run_id=r.id
+ WHERE r.stage='advisor' AND r.parent_run=? AND CASE ? WHEN 'decision' THEN a.decision_id ELSE a.question_id END=? ORDER BY r.id`, run, kind, seq)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []DecisionAdvice{}
 	for rows.Next() {
+		if _, err := advisorParent(ctx, tx, run, seq, kind, payload); err != nil {
+			return nil, err
+		}
 		var id int64
 		var a DecisionAdvice
-		var data string
-		if err := rows.Scan(&id, &a.Status, &a.Result, &a.StartedAt, &a.FinishedAt, &data); err != nil {
-			return nil, err
-		}
-		var note struct {
-			Request struct {
-				ID   int64  `json:"id"`
-				Kind string `json:"kind"`
-				Body string `json:"body"`
-			} `json:"advisor_request"`
-		}
-		if err := json.Unmarshal([]byte(data), &note); err != nil {
-			return nil, err
-		}
-		if note.Request.ID <= 0 || note.Request.Body == "" {
-			return nil, errors.New("advisor request is missing its source identity or body")
-		}
-		if note.Request.ID != seq {
-			continue
-		}
-		if note.Request.Kind != kind || note.Request.Body != payload {
-			return nil, errors.New("advisor request differs from decision source")
-		}
-		if _, err := advisorParent(ctx, tx, run, seq, kind, payload); err != nil {
+		if err := rows.Scan(&id, &a.Status, &a.Result, &a.StartedAt, &a.FinishedAt); err != nil {
 			return nil, err
 		}
 		a.RunID, a.RequestID, a.RunStatus = strconv.FormatInt(id, 10), strconv.FormatInt(seq, 10), a.Status
@@ -263,7 +214,7 @@ func decisionAdvice(ctx context.Context, tx *sql.Tx, run, seq int64, kind, paylo
 			return nil, err
 		}
 		if a.Status == "human" {
-			a.HumanQuestion, err = decisionHumanQuestion(ctx, tx, id, a.Result)
+			a.HumanQuestion, err = decisionHumanQuestion(ctx, tx, id)
 			if err != nil {
 				return nil, err
 			}

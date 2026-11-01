@@ -44,21 +44,14 @@ func advisorSource(t *testing.T, f *fixture, a *attemptState, kind, body string)
 		if err != nil {
 			t.Fatal(err)
 		}
-		event, err := f.db.TaskEvent(f.ctx, ref(a.task), d.Seq)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return agent.AdviceRequest{ID: d.Seq, Kind: kind, Body: event.Payload}
+		data, _ := json.Marshal(map[string]any{"decision": d})
+		return agent.AdviceRequest{ID: d.Seq, Kind: kind, Body: string(data)}
 	}
-	data, _ := json.Marshal(map[string]string{"advisor_question": body})
-	if err := f.db.AppendEvent(f.ctx, a.runID, "note", string(data), f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
-	events, err := f.db.Events(f.ctx, a.runID)
+	event, err := f.db.RecordAdvisorQuestion(f.ctx, a.runID, body, body, "", f.clock.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return agent.AdviceRequest{ID: events[len(events)-1].Seq, Kind: kind, Body: string(data)}
+	return agent.AdviceRequest{ID: event.Seq, Kind: kind, Body: event.Payload}
 }
 
 func advisorReply(id int64, verdict string) codex.Response {

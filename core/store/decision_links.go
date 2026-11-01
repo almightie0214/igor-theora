@@ -51,33 +51,28 @@ func decisionReferences(ctx context.Context, tx *sql.Tx, d Decision) error {
 	return nil
 }
 
-func decisionSource(ctx context.Context, tx *sql.Tx, seq, run int64) error {
-	if seq == 0 {
+// A source decision must already exist on the same Task as the run that names it.
+func decisionSource(ctx context.Context, tx *sql.Tx, id, run int64) error {
+	if id == 0 {
 		return nil
 	}
-	if seq < 0 {
+	if id < 0 {
 		return &DecisionInputError{Reason: "source decision must be positive"}
 	}
-	var source int64
-	var kind, payload string
-	if err := tx.QueryRowContext(ctx, `SELECT run_id,kind,payload FROM events WHERE seq=?`, seq).Scan(&source, &kind, &payload); err != nil {
-		return decisionReadError(err, "source decision does not exist")
-	}
-	if kind != "note" {
-		return &DecisionInputError{Reason: "source decision must be a decision note"}
-	}
-	if err := checkAdvisorSource(ctx, tx, source, "decision", payload); err != nil {
+	rows, err := decisionRows(ctx, tx, ` AND d.id=?`, id)
+	if err != nil {
 		return err
 	}
-	var note struct {
-		Decision Decision `json:"decision"`
+	if len(rows) == 0 {
+		return &DecisionInputError{Reason: "source decision does not exist"}
 	}
-	if err := json.Unmarshal([]byte(payload), &note); err != nil {
+	d := rows[0]
+	if err := decisionOwner(ctx, tx, d); err != nil {
 		return err
 	}
 	var same bool
-	if err := tx.QueryRowContext(ctx, `SELECT a.goal_id=b.goal_id AND a.task_id=b.task_id AND a.goal_id=?3 AND a.task_id=?4
- FROM (`+runTaskSQL("?1")+`) a CROSS JOIN (`+runTaskSQL("?2")+`) b`, source, run, note.Decision.Goal, note.Decision.Task).Scan(&same); err != nil {
+	err = tx.QueryRowContext(ctx, `SELECT goal_id=?2 AND task_id=?3 FROM (`+runTaskSQL("?1")+`)`, run, d.Goal, d.Task).Scan(&same)
+	if err != nil {
 		return fmt.Errorf("read decision source owner: %w", err)
 	}
 	if !same {
@@ -86,48 +81,33 @@ func decisionSource(ctx context.Context, tx *sql.Tx, seq, run int64) error {
 	return nil
 }
 
-// The input's stored link, not a result's numeric request_id alone, selects the
-// source kind. Historical questions remain valid after they have been answered.
+// The request foreign key identifies the source; the result and Task owner must
+// still agree before an input may be attached to a decision.
 const decisionInputSourceSQL = `SELECT
- CASE WHEN request.payload->>'$.advisor_request.kind'='question' THEN source.payload->>'$.source_decision' ELSE i.source_decision END,
- c.parent_run,source.seq,request.payload->>'$.advisor_request.kind',source.payload,c.id,
+ COALESCE(a.decision_id,q.source_decision),c.parent_run,COALESCE(a.decision_id,a.question_id),
+ CASE WHEN a.decision_id IS NOT NULL THEN 'decision' ELSE 'question' END,c.id,
  i.goal_id,i.task_id,c.result,c.status
- FROM task_inputs i LEFT JOIN events q ON q.seq=i.source_question
- JOIN runs c ON c.id=CASE WHEN i.kind='human_answer' THEN q.run_id ELSE i.source_run END
+ FROM task_inputs i LEFT JOIN human_questions h ON h.id=i.source_question
+ JOIN runs c ON c.id=CASE WHEN i.kind='human_answer' THEN h.advisor_run ELSE i.source_run END
  AND c.stage='advisor' AND c.status IN ('succeeded','failed')
- JOIN events request ON request.run_id=c.id AND request.kind='note'
- AND CASE WHEN json_valid(request.payload) THEN json_type(request.payload,'$.advisor_request') END='object'
- JOIN events source ON source.seq=request.payload->>'$.advisor_request.id'
- AND source.run_id=c.parent_run AND source.kind='note'
- AND source.payload=request.payload->>'$.advisor_request.body'
- JOIN events answer ON answer.seq=i.source_event AND answer.kind='note'
- WHERE i.id=? AND CASE WHEN i.kind IN ('advisor_answer','redirect') THEN
- i.source_decision=source.seq AND request.payload->>'$.advisor_request.kind'='decision'
- AND i.body=c.result AND answer.run_id=c.id
- AND CASE WHEN json_valid(answer.payload) THEN answer.payload->>'$.advisor_result' END=json(c.result)
- OR i.kind='advisor_answer' AND request.payload->>'$.advisor_request.kind'='question'
- AND i.source_question=source.seq AND c.status='succeeded'
- AND CASE WHEN json_valid(source.payload) THEN json_type(source.payload,'$.source_decision') END='integer'
- AND source.payload->>'$.source_decision'>0 AND source.seq>source.payload->>'$.source_decision'
- AND (i.source_decision IS NULL OR i.source_decision=source.payload->>'$.source_decision')
- AND c.result->>'$.verdict'='answer' AND c.result->>'$.request_id'=source.seq
- AND i.body=c.result AND answer.run_id=c.id
- AND CASE WHEN json_valid(answer.payload) THEN answer.payload->>'$.advisor_result' END=json(c.result)
- WHEN i.kind='human_answer' THEN
- request.payload->>'$.advisor_request.kind'='question'
- AND CASE WHEN json_valid(source.payload) THEN json_type(source.payload,'$.source_decision') END='integer'
- AND source.payload->>'$.source_decision'>0 AND source.seq>source.payload->>'$.source_decision' AND q.kind='note'
- AND CASE WHEN json_valid(q.payload) THEN q.payload->>'$.human_question' END=json(c.result)
- AND c.status='succeeded' AND c.result->>'$.verdict'='human' AND answer.run_id=i.source_run
- AND CASE WHEN json_valid(answer.payload) THEN
- answer.payload->>'$.operator_message.text'=i.body OR
- (answer.payload->>'$.task_chat_answer.text'=i.body AND answer.payload->>'$.task_chat_answer.question'=q.seq) END
+ JOIN advisor_requests a ON a.run_id=c.id
+ LEFT JOIN advisor_questions q ON q.id=a.question_id AND q.run_id=c.parent_run
+ LEFT JOIN decisions d ON d.id=a.decision_id AND d.run_id=c.parent_run
+ WHERE i.id=? AND CASE WHEN i.kind='human_answer' THEN
+ q.source_decision IS NOT NULL AND c.status='succeeded'
+ AND h.goal_id=i.goal_id AND h.task_id=i.task_id
+ AND c.result->>'$.verdict'='human'
+ WHEN i.kind IN ('advisor_answer','redirect') THEN i.body=c.result AND (
+ d.id IS NOT NULL AND i.source_decision=d.id AND i.source_question IS NULL
+ OR i.kind='advisor_answer' AND q.source_decision IS NOT NULL AND i.source_question IS NULL
+ AND (i.source_decision IS NULL OR i.source_decision=q.source_decision)
+ AND c.status='succeeded' AND c.result->>'$.verdict'='answer')
  ELSE 0 END`
 
 func decisionInputSource(ctx context.Context, tx *sql.Tx, input int64) (int64, error) {
 	var decision, parent, source, child int64
-	var kind, payload, goal, task, result, status string
-	err := tx.QueryRowContext(ctx, decisionInputSourceSQL, input).Scan(&decision, &parent, &source, &kind, &payload, &child, &goal, &task, &result, &status)
+	var kind, goal, task, result, status string
+	err := tx.QueryRowContext(ctx, decisionInputSourceSQL, input).Scan(&decision, &parent, &source, &kind, &child, &goal, &task, &result, &status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
@@ -141,7 +121,7 @@ func decisionInputSource(ctx context.Context, tx *sql.Tx, input int64) (int64, e
 	if err := value.check(source, kind, status); err != nil {
 		return 0, &DecisionInputError{Reason: err.Error()}
 	}
-	owner, err := advisorParent(ctx, tx, parent, source, kind, payload)
+	owner, err := advisorParent(ctx, tx, parent, source, kind, "")
 	if err != nil {
 		return 0, err
 	}

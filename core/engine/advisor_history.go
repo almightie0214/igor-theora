@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -37,15 +36,12 @@ func (e *Engine) advisorRunHistory(ctx context.Context, run store.Run, text *str
 	if run.Stage == "advisor" {
 		fmt.Fprintf(text, "## 검토자 run %d / parent %d / attempt %d / round %d / %s\n\n%s\n\n", run.ID, run.ParentRun, run.Attempt, run.Round, run.Status, run.Result)
 	}
-	events, err := e.deps.Store.Events(ctx, run.ID)
+	events, err := e.deps.Store.AdvisorHistory(ctx, run.ID)
 	if err != nil {
 		return err
 	}
 	for _, event := range events {
-		var note map[string]json.RawMessage
-		if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && (note["advisor_question"] != nil || note["advisor_request"] != nil || note["human_question"] != nil) {
-			fmt.Fprintf(text, "run %d / event %d: %s\n\n", run.ID, event.Seq, event.Payload)
-		}
+		fmt.Fprintf(text, "run %d / %s %d: %s\n\n", run.ID, event.Kind, event.Seq, event.Payload)
 	}
 	children, err := e.deps.Store.LaneRuns(ctx, run.ID)
 	if err != nil {

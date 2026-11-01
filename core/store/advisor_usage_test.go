@@ -31,10 +31,11 @@ func checkUsageAttributesAdvisorTokens(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var body string
-			if err := s.db.QueryRowContext(ctx, "SELECT payload FROM events WHERE seq=?", d.Seq).Scan(&body); err != nil {
+			e, err := decisionSourceEvent(t, s, d.Seq)
+			if err != nil {
 				t.Fatal(err)
 			}
+			body := e.Payload
 			child, err := s.StartAdvisor(ctx, owner, d.Seq, "decision", body, at)
 			if err != nil {
 				t.Fatal(err)

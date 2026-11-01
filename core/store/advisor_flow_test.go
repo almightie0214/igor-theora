@@ -22,7 +22,6 @@ func TestAdvisorFlow(t *testing.T) {
 	for _, boundary := range []string{"retry", "prepare"} {
 		t.Run(boundary, func(t *testing.T) { checkAdvisorSourceExecution(t, boundary) })
 	}
-	t.Run("only finalized results link on reset", checkAdvisorFinalizedInputs)
 	t.Run("nested input ownership and rollback", checkAdvisorNestedInput)
 }
 
@@ -81,7 +80,7 @@ func checkAdvisorQuestionContent(t *testing.T, s *Store, event Event, at time.Ti
 			t.Fatal("changed content reused question identity", row)
 		}
 	}
-	inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE payload->>'$.advisor_call_id'='ask'`, 1)
+	inputCount(t, s.db, `SELECT COUNT(*) FROM advisor_questions WHERE call_id='ask'`, 1)
 }
 
 func checkAdvisorFlowSources(t *testing.T) {
@@ -107,11 +106,11 @@ func checkAdvisorFlowSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decision, err := s.TaskEvent(ctx, ref, d.Seq)
+	decision, err := decisionSourceEvent(t, s, d.Seq)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Event{question, decision}
+	want := []Event{decision, question}
 	if got, err := s.AdvisorSources(ctx, run); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatal("missing-request sources", got, err)
 	}
@@ -194,17 +193,11 @@ func advisorSourceDecision(t *testing.T, s *Store, run int64, at time.Time) Even
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, err := s.Events(ctx, run)
+	e, err := decisionSourceEvent(t, s, d.Seq)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, event := range events {
-		if event.Seq == d.Seq {
-			return event
-		}
-	}
-	t.Fatal("결정 원천 사건이 없음", d.Seq)
-	return Event{}
+	return e
 }
 
 func checkAdvisorSourceExecution(t *testing.T, boundary string) {
@@ -235,60 +228,34 @@ func checkAdvisorSourceExecution(t *testing.T, boundary string) {
 	}
 }
 
-func checkAdvisorFinalizedInputs(t *testing.T) {
-	s := newStore(t)
-	ctx := context.Background()
-	ref := addTasks(t, s)
-	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	run := humanQuestionRun(t, s, ref, "implement", 1, at)
-	for _, status := range []string{"missing", "interrupted", "succeeded", "failed"} {
-		source, err := s.RecordAdvisorQuestion(ctx, run, status, "질문", "맥락", at)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if status == "missing" {
-			continue
-		}
-		child, err := s.StartAdvisor(ctx, run, source.Seq, "question", source.Payload, at)
-		if err != nil {
-			t.Fatal(err)
-		}
-		failure := graph.Failure("")
-		result := fmt.Sprintf(`{"request_id":%d,"verdict":"answer","summary":"요약","instruction":"지시"}`, source.Seq)
-		if status == "interrupted" {
-			failure, result = graph.Interrupted, ""
-		} else if status == "failed" {
-			failure = graph.ProviderUnavailable
-			result = fmt.Sprintf(`{"request_id":%d,"error":"provider unavailable"}`, source.Seq)
-		}
-		if err := s.FinishRun(ctx, child.ID, status, failure, result, Usage{Input: 3}, at); err != nil {
-			t.Fatal(err)
-		}
-	}
-	inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs`, 0)
-	for i := 0; i < 2; i++ {
-		if err := s.LinkAdvisorInputs(ctx); err != nil {
-			t.Fatal(err)
-		}
-		inputCount(t, s.db, `SELECT COUNT(*) FROM runs WHERE stage='advisor'`, 3)
-		inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE json_type(payload,'$.advisor_result')='object'`, 2)
-		inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs WHERE kind='advisor_answer'`, 2)
-		inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs WHERE body->>'$.instruction'='지시'`, 1)
-		inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs WHERE body->>'$.error'='provider unavailable'`, 1)
-	}
-}
-
 func advisorNestedQuestion(t *testing.T, s *Store, run int64, at time.Time) Event {
-	ctx := context.Background()
-	if err := s.AppendEvent(ctx, run, "note", `{"advisor_question":"중첩 실행 질문"}`, at); err != nil {
+	res, err := s.db.Exec(`INSERT INTO advisor_questions(run_id,call_id,question,at) VALUES(?,'nested','중첩 실행 질문',?)`, run, timestamp(at))
+	if err != nil {
 		t.Fatal(err)
 	}
-	events, err := s.Events(ctx, run)
-	if err != nil || len(events) == 0 {
-		t.Fatal(events, err)
+	id, err := res.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
 	}
-	return events[len(events)-1]
+	var e Event
+	var text string
+	err = s.db.QueryRow(`SELECT id,run_id,at,'question',`+advisorQuestionPayload+` FROM advisor_questions q WHERE id=?`, id).Scan(&e.Seq, &e.RunID, &text, &e.Kind, &e.Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.At, _ = time.Parse(time.RFC3339, text)
+	return e
+}
+
+func decisionSourceEvent(t *testing.T, s *Store, id int64) (Event, error) {
+	var e Event
+	var at string
+	err := s.db.QueryRow(`SELECT d.id,d.run_id,d.at,'decision',`+advisorDecisionPayload+` FROM decisions d JOIN runs r ON r.id=d.run_id WHERE d.id=?`, id).Scan(&e.Seq, &e.RunID, &at, &e.Kind, &e.Payload)
+	if err != nil {
+		return e, err
+	}
+	e.At, err = time.Parse(time.RFC3339, at)
+	return e, err
 }
 
 func checkAdvisorNestedInput(t *testing.T) {
@@ -315,12 +282,12 @@ func checkAdvisorNestedInput(t *testing.T) {
 	if err != nil || again.ID != child.ID {
 		t.Fatal("무관 이력 뒤 요청 중복", again, err)
 	}
-	plan := humanQuestionPlan(t, s.db, advisorPriorSQL, nested, source.Seq)
-	if !strings.Contains(plan, "runs_parent (parent_run=?)") || !strings.Contains(plan, "events_run_kind (run_id=? AND kind=?)") {
+	plan := humanQuestionPlan(t, s.db, advisorPriorSQL, nested, "question", source.Seq)
+	if !strings.Contains(plan, "runs_parent (parent_run=?)") {
 		t.Fatal("요청 재사용은 부모 자식과 그 note부터 읽어야 한다", plan)
 	}
 	result := fmt.Sprintf(`{"request_id":%d,"verdict":"answer","summary":"결정","instruction":"루트 작업으로 전달"}`, source.Seq)
-	checkHumanQuestionPlan(t, s.db, advisorInputSQL(), nested, "advisor_answer", result, timestamp(at), 999999, nil, source.Seq, child.ID)
+	checkHumanQuestionPlan(t, s.db, advisorInputSQL(), nested, "advisor_answer", result, timestamp(at), nil, nil, child.ID)
 	other, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -335,7 +302,7 @@ func checkAdvisorNestedInput(t *testing.T) {
 	inputCount(t, other.db, `SELECT COUNT(*) FROM task_inputs`, 1)
 	var goal, task string
 	var run, decision int64
-	if err := other.db.QueryRow(`SELECT goal_id,task_id,source_run,source_question FROM task_inputs`).Scan(&goal, &task, &run, &decision); err != nil || goal != ref.GoalID || task != ref.ID || run != child.ID || decision != source.Seq {
+	if err := other.db.QueryRow(`SELECT goal_id,task_id,source_run,(SELECT question_id FROM advisor_requests WHERE run_id=task_inputs.source_run) FROM task_inputs`).Scan(&goal, &task, &run, &decision); err != nil || goal != ref.GoalID || task != ref.ID || run != child.ID || decision != source.Seq {
 		t.Fatalf("중첩 자식 입력 귀속: %s/%s run=%d decision=%d: %v", goal, task, run, decision, err)
 	}
 }
@@ -348,7 +315,7 @@ func checkAdvisorInputRollback(t *testing.T, s, other *Store, run int64, result 
 		t.Fatal("입력 저장 실패를 성공으로 처리")
 	}
 	inputCount(t, other.db, `SELECT COUNT(*) FROM task_inputs`, 0)
-	inputCount(t, other.db, fmt.Sprintf(`SELECT COUNT(*) FROM events WHERE run_id=%d AND json_type(payload,'$.advisor_result')='object'`, run), 0)
+	inputCount(t, other.db, fmt.Sprintf(`SELECT COUNT(*) FROM task_inputs WHERE source_run=%d`, run), 0)
 	inputCount(t, other.db, fmt.Sprintf(`SELECT COUNT(*) FROM runs WHERE id=%d AND status='running' AND finished_at IS NULL AND result IS NULL AND input_tokens=0`, run), 1)
 	if _, err := s.db.Exec(`DROP TRIGGER reject_advisor_input`); err != nil {
 		t.Fatal(err)
@@ -381,7 +348,7 @@ func checkAdvisorQuestionFailure(t *testing.T) {
 		}
 	}
 	inputCount(t, s.db, `SELECT COUNT(*) FROM events`, 0)
-	if _, err := s.db.Exec(`CREATE TRIGGER reject_question BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'question write failed'); END`); err != nil {
+	if _, err := s.db.Exec(`CREATE TRIGGER reject_question BEFORE INSERT ON advisor_questions BEGIN SELECT RAISE(ABORT,'question write failed'); END`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.RecordAdvisorQuestion(ctx, root, "call", "question", "context", at); err == nil {

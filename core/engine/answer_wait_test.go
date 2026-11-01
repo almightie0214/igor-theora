@@ -66,16 +66,12 @@ func seedHumanQuestion(f *fixture, runID string) error {
 	if err != nil {
 		return err
 	}
-	body := `{"advisor_question":"사람만 정할 수 있는 결정"}`
-	if err := f.db.AppendEvent(f.ctx, id, "note", body, f.clock.Now()); err != nil {
-		return err
-	}
-	events, err := f.db.Events(f.ctx, id)
+	event, err := f.db.RecordAdvisorQuestion(f.ctx, id, "human-question", "사람만 정할 수 있는 결정", "", f.clock.Now())
 	if err != nil {
 		return err
 	}
-	source := events[len(events)-1].Seq
-	child, err := f.db.StartAdvisor(f.ctx, id, source, "question", body, f.clock.Now())
+	source := event.Seq
+	child, err := f.db.StartAdvisor(f.ctx, id, source, "question", event.Payload, f.clock.Now())
 	if err != nil {
 		return err
 	}

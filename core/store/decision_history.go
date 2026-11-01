@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strconv"
 )
@@ -35,11 +34,12 @@ type DecisionHumanQuestion struct {
 	Answers []DecisionHumanAnswer `json:"answers"`
 }
 
+// A human answer names the accepted design turn; Tell and advisor answers have none.
 type DecisionHumanAnswer struct {
-	InputID     string `json:"input_id"`
-	SourceEvent string `json:"source_event"`
-	Body        string `json:"body"`
-	At          string `json:"at"`
+	InputID    string `json:"input_id"`
+	SourceTurn string `json:"source_turn,omitempty"`
+	Body       string `json:"body"`
+	At         string `json:"at"`
 }
 
 func decisionIdentity(id int64) string {
@@ -53,16 +53,11 @@ func decisionHistory(ctx context.Context, tx *sql.Tx, d Decision, view *Decision
 	if d.SourceDecision >= d.Seq {
 		return errors.New("decision source must precede its response")
 	}
-	if err = decisionReferences(ctx, tx, d); err != nil {
-		return err
-	}
 	view.SourceDecision, view.SourceInput = decisionIdentity(d.SourceDecision), decisionIdentity(d.SourceInput)
-	view.Responses, err = decisionResponses(ctx, tx, d)
-	if err != nil {
+	if view.Responses, err = decisionResponses(ctx, tx, d); err != nil {
 		return err
 	}
-	view.Questions, err = decisionQuestions(ctx, tx, d)
-	if err != nil {
+	if view.Questions, err = decisionQuestions(ctx, tx, d); err != nil {
 		return err
 	}
 	view.ResponseStatus, view.QuestionStatus = "unrecorded", "unlinked"
@@ -76,8 +71,7 @@ func decisionHistory(ctx context.Context, tx *sql.Tx, d Decision, view *Decision
 }
 
 func decisionResponses(ctx context.Context, tx *sql.Tx, source Decision) ([]DecisionResponse, error) {
-	decisions, err := decisionRows(ctx, tx, ` AND e.run_id IN (`+scopedRunsSQL("r.id", humanTaskSQL)+`SELECT id FROM attributed_runs)
- AND e.payload->>'$.decision.source_decision'=?3`, source.Goal, source.Task, source.Seq)
+	decisions, err := decisionRows(ctx, tx, ` AND d.source_decision=? AND d.goal_id=? AND d.task_id=?`, source.Seq, source.Goal, source.Task)
 	if err != nil {
 		return nil, err
 	}
@@ -86,14 +80,14 @@ func decisionResponses(ctx context.Context, tx *sql.Tx, source Decision) ([]Deci
 		if d.Seq <= source.Seq {
 			return nil, errors.New("decision response must follow its source")
 		}
+		if err := decisionOwner(ctx, tx, d); err != nil {
+			return nil, err
+		}
 		if err := decisionReferences(ctx, tx, d); err != nil {
 			return nil, err
 		}
-		var at, payload string
-		if err := tx.QueryRowContext(ctx, `SELECT at,payload FROM events WHERE seq=? AND run_id=?`, d.Seq, d.RunID).Scan(&at, &payload); err != nil {
-			return nil, err
-		}
-		if err := checkAdvisorSource(ctx, tx, d.RunID, "decision", payload); err != nil {
+		var at string
+		if err := tx.QueryRowContext(ctx, `SELECT at FROM decisions WHERE id=?`, d.Seq).Scan(&at); err != nil {
 			return nil, err
 		}
 		out = append(out, DecisionResponse{Seq: decisionIdentity(d.Seq), RunID: decisionIdentity(d.RunID), At: at, Situation: d.Situation, Choice: d.Choice, Reason: d.Reason, SourceInput: decisionIdentity(d.SourceInput)})
@@ -102,113 +96,85 @@ func decisionResponses(ctx context.Context, tx *sql.Tx, source Decision) ([]Deci
 }
 
 func decisionQuestions(ctx context.Context, tx *sql.Tx, d Decision) ([]DecisionQuestion, error) {
-	rows, err := tx.QueryContext(ctx, scopedRunsSQL("r.id", humanTaskSQL)+`SELECT e.seq,e.run_id,e.payload
- FROM attributed_runs r CROSS JOIN events e ON e.run_id=r.id WHERE e.kind='note'
- AND CASE WHEN json_valid(e.payload) THEN e.payload->>'$.source_decision' END=?3 ORDER BY e.seq`, d.Goal, d.Task, d.Seq)
+	rows, err := tx.QueryContext(ctx, scopedRunsSQL("r.id", humanTaskSQL)+`SELECT q.id,q.run_id,q.question,q.context
+ FROM advisor_questions q JOIN attributed_runs r ON r.id=q.run_id
+ WHERE q.source_decision=?3 ORDER BY q.id`, d.Goal, d.Task, d.Seq)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	type source struct {
-		seq, run int64
-		payload  string
-	}
-	var sources []source
-	for rows.Next() {
-		var s source
-		if err := rows.Scan(&s.seq, &s.run, &s.payload); err != nil {
-			return nil, err
-		}
-		sources = append(sources, s)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
 	out := []DecisionQuestion{}
-	for _, s := range sources {
-		if err := decisionSource(ctx, tx, d.Seq, s.run); err != nil {
+	for rows.Next() {
+		var qn DecisionQuestion
+		var id, run int64
+		if err := rows.Scan(&id, &run, &qn.Question, &qn.Context); err != nil {
 			return nil, err
 		}
-		parent, err := advisorParent(ctx, tx, s.run, s.seq, "question", s.payload)
+		owner, err := advisorParent(ctx, tx, run, id, "question", "")
 		if err != nil {
 			return nil, err
 		}
-		if parent.ParentRun != 0 || s.seq <= d.Seq {
-			return nil, errors.New("decision question requires a parent implement run and an earlier decision")
+		if owner.ParentRun != 0 {
+			return nil, errors.New("decision question requires a parent implement run")
 		}
-		var note struct {
-			Question string `json:"advisor_question"`
-			Context  string `json:"context"`
-		}
-		if err := json.Unmarshal([]byte(s.payload), &note); err != nil {
-			return nil, err
-		}
-		advice, err := decisionAdvice(ctx, tx, s.run, s.seq, "question", s.payload)
+		qn.Seq, qn.RunID = decisionIdentity(id), decisionIdentity(run)
+		advice, err := decisionAdvice(ctx, tx, run, id, "question", "")
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, DecisionQuestion{Seq: decisionIdentity(s.seq), RunID: decisionIdentity(s.run), Question: note.Question, Context: note.Context, Advice: advice})
+		qn.Advice = advice
+		out = append(out, qn)
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
-func decisionHumanQuestion(ctx context.Context, tx *sql.Tx, run int64, result string) (*DecisionHumanQuestion, error) {
+func decisionHumanQuestion(ctx context.Context, tx *sql.Tx, advisorRun int64) (*DecisionHumanQuestion, error) {
 	q := &DecisionHumanQuestion{Answers: []DecisionHumanAnswer{}}
-	var seq int64
-	err := tx.QueryRowContext(ctx, `SELECT seq,payload,at FROM events WHERE run_id=? AND kind='note'
- AND CASE WHEN json_valid(payload) THEN payload->>'$.human_question' END=json(?) ORDER BY seq LIMIT 1`, run, result).Scan(&seq, &q.Body, &q.At)
+	err := tx.QueryRowContext(ctx, `SELECT h.id,h.at,COALESCE(r.result,'')
+ FROM human_questions h JOIN runs r ON r.id=h.advisor_run WHERE h.advisor_run=?`, advisorRun).Scan(&q.Seq, &q.At, &q.Body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errors.New("advisor human result has no recorded question")
+	}
 	if err != nil {
 		return nil, err
 	}
-	q.Seq = decisionIdentity(seq)
 	// Only a completed display in the actual Task room is a conversation link.
 	err = tx.QueryRowContext(ctx, `SELECT CAST(c.id AS TEXT),CAST(t.id AS TEXT) FROM design_turns t
  JOIN design_chats c ON c.id=t.chat_id CROSS JOIN (`+runTaskSQL("?1")+`) owner
  WHERE t.task_question_seq=?2 AND t.kind='task_question' AND t.delivery='done'
  AND t.answer IS NOT NULL AND t.answered_at IS NOT NULL AND t.error=''
- AND c.task_goal_id=owner.goal_id AND c.task_id=owner.task_id`, run, seq).Scan(&q.ChatID, &q.TurnID)
+ AND c.task_goal_id=owner.goal_id AND c.task_id=owner.task_id`, advisorRun, q.Seq).Scan(&q.ChatID, &q.TurnID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	q.Answers, err = decisionHumanAnswers(ctx, tx, seq)
+	q.Answers, err = decisionHumanAnswers(ctx, tx, q.Seq)
 	return q, err
 }
 
-func decisionHumanAnswers(ctx context.Context, tx *sql.Tx, seq int64) ([]DecisionHumanAnswer, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id,CAST(source_event AS TEXT),body,created_at FROM task_inputs
- WHERE kind='human_answer' AND source_question=? ORDER BY id`, seq)
+func decisionHumanAnswers(ctx context.Context, tx *sql.Tx, question string) ([]DecisionHumanAnswer, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id,source_turn,body,created_at FROM task_inputs
+ WHERE kind='human_answer' AND source_question=? ORDER BY id`, question)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []DecisionHumanAnswer{}
-	var ids []int64
 	for rows.Next() {
 		var a DecisionHumanAnswer
-		var id int64
-		if err := rows.Scan(&id, &a.SourceEvent, &a.Body, &a.At); err != nil {
+		var input int64
+		var turn sql.NullInt64
+		if err := rows.Scan(&input, &turn, &a.Body, &a.At); err != nil {
 			return nil, err
 		}
-		a.InputID = decisionIdentity(id)
-		out, ids = append(out, a), append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	for _, id := range ids {
-		d, err := decisionInputSource(ctx, tx, id)
+		source, err := decisionInputSource(ctx, tx, input)
 		if err != nil {
 			return nil, err
 		}
-		if d == 0 {
+		if source == 0 {
 			return nil, errors.New("human answer differs from its decision question source")
 		}
+		a.InputID, a.SourceTurn = decisionIdentity(input), decisionIdentity(turn.Int64)
+		out = append(out, a)
 	}
-	return out, nil
+	return out, rows.Err()
 }

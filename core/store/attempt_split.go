@@ -63,7 +63,7 @@ func attemptSplitExecution(ctx context.Context, tx *sql.Tx, source Run, choice D
 }
 
 func attemptChoiceDecision(ctx context.Context, tx *sql.Tx, source Run, seq int64, verdict string) (Decision, error) {
-	items, err := decisionRows(ctx, tx, " AND e.seq=?", seq)
+	items, err := decisionRows(ctx, tx, " AND d.id=?", seq)
 	if err != nil {
 		return Decision{}, err
 	}

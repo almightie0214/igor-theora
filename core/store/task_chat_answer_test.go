@@ -51,7 +51,7 @@ func checkTaskAnswerAccept(t *testing.T) {
 	ctx, at := context.Background(), designAt()
 	// Answer an explicit later seq, never the minimum question guessed by tell.
 	var parent int64
-	designError(t, s.db.QueryRow(`SELECT parent_run FROM runs WHERE id=(SELECT run_id FROM events WHERE seq=?)`, f.question).Scan(&parent), nil)
+	designError(t, s.db.QueryRow(`SELECT parent_run FROM runs WHERE id=(SELECT advisor_run FROM human_questions WHERE id=?)`, f.question).Scan(&parent), nil)
 	later := taskWaitQuestion(t, s, parent, at)
 	before, err := s.Task(ctx, f.ref)
 	designError(t, err, nil)
@@ -111,19 +111,14 @@ func checkTaskAnswerAccept(t *testing.T) {
 }
 
 func checkTaskAnswerSource(t *testing.T, s *Store, f taskAnswerFixture, question, id int64, text string) {
-	var body, payload string
-	var source int64
-	err := s.db.QueryRow(`SELECT i.body,e.payload,i.source_run FROM task_inputs i JOIN events e ON e.seq=i.source_event
-	 WHERE i.id=? AND i.kind='human_answer' AND i.source_question=? AND i.goal_id=? AND i.task_id=?`, id, question, f.ref.GoalID, f.ref.ID).Scan(&body, &payload, &source)
+	var body string
+	var source, turn, chat int64
+	err := s.db.QueryRow(`SELECT i.body,i.source_run,i.source_turn,t.chat_id FROM task_inputs i JOIN design_turns t ON t.id=i.source_turn WHERE i.id=? AND i.kind='human_answer' AND i.source_question=? AND i.goal_id=? AND i.task_id=?`, id, question, f.ref.GoalID, f.ref.ID).Scan(&body, &source, &turn, &chat)
 	designError(t, err, nil)
-	var decoded map[string]map[string]any
-	designError(t, json.Unmarshal([]byte(payload), &decoded), nil)
-	a := decoded["task_chat_answer"]
-	if body != text || source != f.run || a["chat"] != float64(f.chat) || a["turn"] != float64(f.turn) || a["run"] != float64(f.run) || a["question"] != float64(question) || a["text"] != text {
-		t.Fatal("answer lost canonical source", body, payload, source)
+	if body != text || source != f.run || turn != f.turn || chat != f.chat {
+		t.Fatal("answer lost canonical source", body, source, turn, chat)
 	}
 	inputCount(t, s.db, fmt.Sprintf(`SELECT COUNT(*) FROM task_inputs WHERE source_question=%d`, question), 1)
-	inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE json_type(payload,'$.task_chat_answer')='object'`, 1)
 }
 
 func checkTaskAnswerDecision(t *testing.T) {
@@ -152,7 +147,7 @@ func checkTaskAnswerFailure(t *testing.T) {
 	defer reader.Close()
 	ctx := context.Background()
 	before := goalUpdateSnapshot(t, s)
-	for _, target := range []string{"events", "task_inputs"} {
+	for _, target := range []string{"task_inputs"} {
 		_, err = s.db.Exec(`CREATE TRIGGER reject_chat_answer BEFORE INSERT ON ` + target + ` BEGIN SELECT RAISE(ABORT,'answer failure'); END`)
 		designError(t, err, nil)
 		if _, err = s.AnswerTaskChat(ctx, f.chat, f.turn, f.run, f.question, "answer", designAt()); err == nil {

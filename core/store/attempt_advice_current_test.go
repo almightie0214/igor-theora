@@ -47,7 +47,7 @@ func checkAttemptAdviceHumanCurrent(t *testing.T) {
 				if err == nil {
 					t.Fatal("stale execution published a new human question")
 				}
-				inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE json_type(payload,'$.human_question')='object' OR json_type(payload,'$.decision')='object'`, 0)
+				inputCount(t, s.db, `SELECT (SELECT COUNT(*) FROM human_questions)+(SELECT COUNT(*) FROM decisions)`, 0)
 				inputCount(t, s.db, `SELECT COUNT(*) FROM design_chats WHERE task_id IS NOT NULL`, 0)
 				inputCount(t, s.db, `SELECT COUNT(*) FROM runs WHERE stage='advisor' AND status='running'`, 1)
 			})

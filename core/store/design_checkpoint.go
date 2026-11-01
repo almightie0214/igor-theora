@@ -54,7 +54,7 @@ func (s *Store) CompactDesignChat(ctx context.Context, chat int64, checkpoint st
 }
 
 const taskQuestionResetSQL = `UPDATE design_turns AS t SET compacted_at=NULL WHERE t.chat_id=?3 AND t.kind='task_question'
- AND EXISTS(SELECT 1 FROM human_questions q WHERE q.seq=t.task_question_seq)`
+ AND EXISTS(SELECT 1 FROM task_questions q WHERE q.id=t.task_question_seq)`
 
 // Pending task questions remain context; the version also invalidates summaries that started before reset.
 func (s *Store) ResetDesignChat(ctx context.Context, chat int64, at time.Time) (err error) {
