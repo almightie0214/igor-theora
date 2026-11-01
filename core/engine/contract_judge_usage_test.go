@@ -109,7 +109,7 @@ func checkJudgeModels(t *testing.T, f *fixture, want string) {
 	}
 	defer db.Close()
 	var models string
-	if err := db.QueryRowContext(f.ctx, `SELECT group_concat(model, ',') FROM (SELECT model FROM judge_usage ORDER BY rowid)`).Scan(&models); err != nil || models != want {
+	if err := db.QueryRowContext(f.ctx, `SELECT group_concat(model, ',') FROM (SELECT provider || ':' || model AS model FROM usage WHERE kind='judge' ORDER BY id)`).Scan(&models); err != nil || models != want {
 		t.Fatalf("recorded models=%q want %q: %v", models, want, err)
 	}
 }
@@ -297,7 +297,7 @@ func assistantModeJudge(mode string) Judge {
 func caseJudgeOutputUsage(t *testing.T) {
 	t.Parallel()
 	for _, settings := range []config.Judge{{Provider: "codex", Model: "chat"}, {Provider: "typesafe", Model: "jev"}, {Provider: "typesafe", Model: "laya", URL: "http://localhost:8000/"}} {
-		for _, mode := range []string{"success", "error", "cancelled"} {
+		for _, mode := range []string{"success", "error", "cancelled", "admission_off"} {
 			t.Run(settings.Model+"/"+mode, func(t *testing.T) {
 				t.Parallel()
 				f := newFixture(t, oneTask(), nil)
@@ -308,21 +308,30 @@ func caseJudgeOutputUsage(t *testing.T) {
 					wantErr = errors.New("judge request failed")
 				} else if mode == "cancelled" {
 					wantErr = context.Canceled
+				} else if mode == "admission_off" {
+					wantErr = ErrJudgeOff
 				}
-				j := codex.Judge{Batch: func(context.Context, any, map[string]codex.JudgeImage, []codex.JudgeQuestion) ([]byte, codex.JudgeUsage, error) {
+				j := codex.Judge{Batch: func(context.Context, any, map[string]codex.JudgeImage, []codex.JudgeQuestion) ([]byte, codex.Usage, error) {
 					if mode == "cancelled" {
 						cancel()
 					}
-					return []byte(`{"answer":0.8}`), codex.JudgeUsage{Requests: 1, InputTokens: 70, OutputTokens: 23}, wantErr
+					return []byte(`{"answer":0.8}`), codex.Usage{Input: 70, Output: 23, Known: codex.UsageKnown{Input: true, Output: true}}, wantErr
 				}}
 				f.deps.Judge = &judgeChoice{Judge: j, settings: settings}
 				f.e = New(f.deps)
-				err := f.e.judgeCall(ctx, "memory", "g1", "t1", 0, func(ctx context.Context, judge Judge, _ *config.Judge) (codex.JudgeUsage, error) {
+				err := f.e.judgeCall(ctx, "memory", "g1", "t1", 0, func(ctx context.Context, judge Judge, _ *config.Judge) (codex.Usage, error) {
 					_, usage, err := judge.Nouls(ctx, "request", []codex.JudgeQuestion{{ID: "answer"}})
 					return usage, err
 				})
 				if !errors.Is(err, wantErr) {
 					t.Fatalf("judge result=%v want %v", err, wantErr)
+				}
+				if mode == "admission_off" {
+					totals, err := f.db.JudgeTotals(f.ctx, f.clock.Now())
+					if err != nil || totals.All != (store.JudgeTotal{}) {
+						t.Fatalf("admission skip recorded usage: %+v %v", totals, err)
+					}
+					return
 				}
 				checkJudgeOutputUsage(t, f, settings, wantErr)
 			})
@@ -354,15 +363,6 @@ func checkJudgeOutputUsage(t *testing.T, f *fixture, settings config.Judge, want
 		t.Fatal(err)
 	}
 	defer db.Close()
-	var output int
-	var text, model string
-	wantText := ""
-	if wantErr != nil {
-		wantText = wantErr.Error()
-	}
-	if err := db.QueryRowContext(f.ctx, `SELECT output_tokens,error,model FROM judge_usage`).Scan(&output, &text, &model); err != nil || output != 23 || text != wantText || model != settings.ModelID() {
-		t.Fatalf("judge row output=%d error=%q model=%q: %v", output, text, model, err)
-	}
 	checkJudgeUsageRow(t, db, settings, wantErr, f.ctx)
 }
 
@@ -394,117 +394,6 @@ func checkJudgeUsageRow(t *testing.T, db *sql.DB, settings config.Judge, wantErr
 		input != 70 || output != 23 || status != wantStatus || estimated != wantCost {
 		t.Fatalf("judge usage rows=%d stage=%q provider=%q model=%q input=%d output=%d status=%v estimated=%v want cost %v",
 			rows, stage, provider, model, input, output, status, estimated, wantCost)
-	}
-}
-
-type spendingChoice struct {
-	*judgeChoice
-	posted store.JudgeSpend
-	spend  *store.JudgeSpend
-	err    error
-	after  func()
-}
-
-func (j *spendingChoice) Snapshot() (Judge, *config.Judge) {
-	copy := *j
-	judge, settings := j.judgeChoice.Snapshot()
-	copy.judgeChoice = judge.(*judgeChoice)
-	copy.spend = nil
-	return &copy, settings
-}
-
-func (j *spendingChoice) JudgeSpend() *store.JudgeSpend { return j.spend }
-
-func (j *spendingChoice) Nouls(ctx context.Context, state string, qs []codex.JudgeQuestion) (map[string]float64, codex.JudgeUsage, error) {
-	if errors.Is(j.err, ErrJudgeOff) {
-		return nil, codex.JudgeUsage{}, j.err
-	}
-	answers, usage, err := j.Judge.Nouls(ctx, state, qs)
-	j.spend = &j.posted
-	j.after()
-	return answers, usage, errors.Join(err, j.err)
-}
-
-func caseJudgeSpendAudit(t *testing.T) {
-	t.Parallel()
-	for _, mode := range []string{"success", "transmission_error", "central_write_error", "cancelled", "central_unauthorized", "admission_off"} {
-		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
-			f := newFixture(t, oneTask(), nil)
-			ctx, cancel := context.WithCancel(f.ctx)
-			defer cancel()
-			var wantErr error
-			switch mode {
-			case "transmission_error":
-				wantErr = errors.New("judge transport failed")
-			case "central_write_error":
-				wantErr = errors.New("central spend write failed")
-			case "cancelled":
-				wantErr = context.Canceled
-			case "central_unauthorized":
-				wantErr = errors.Join(errors.New("central spend write failed"), &judgeKeyError{error: &codex.JudgeStatusError{Status: http.StatusUnauthorized}, key: "current"})
-			case "admission_off":
-				wantErr = fmt.Errorf("PC admission unavailable: %w", ErrJudgeOff)
-			}
-			f.write(".theora/data/run.state", "{}")
-			j := &testJudge{}
-			choice := &spendingChoice{judgeChoice: &judgeChoice{Judge: j, settings: config.Judge{Provider: "typesafe", Model: "jev-test", MonthlyUSDCap: .001}, revision: "current"},
-				posted: store.JudgeSpend{Key: "call-" + mode, At: f.clock.Now().Add(12345 * time.Nanosecond), EstimatedUSD: .003}, err: wantErr}
-			choice.after = func() {
-				f.clock.advance(31 * 24 * time.Hour)
-				if mode == "cancelled" {
-					cancel()
-				}
-			}
-			if err := f.db.AddJudgeUsage(f.ctx, store.JudgeUsage{At: f.clock.Now(), Purpose: "memory", Model: "typesafe:jev-test", Requests: 1, InputTokens: 1000000000}); err != nil {
-				t.Fatal(err)
-			}
-			f.deps.Judge = choice
-			f.e = New(f.deps)
-			err := f.e.judgeCall(ctx, "memory", "g1", "t1", 0, func(ctx context.Context, judge Judge, _ *config.Judge) (codex.JudgeUsage, error) {
-				_, usage, err := judge.Nouls(ctx, "request", []codex.JudgeQuestion{{ID: "answer"}})
-				return usage, err
-			})
-			if !errors.Is(err, wantErr) {
-				t.Fatalf("result=%v want %v", err, wantErr)
-			}
-			checkJudgeSpendAudit(t, f, choice, j, mode, wantErr)
-		})
-	}
-}
-
-func checkJudgeSpendAudit(t *testing.T, f *fixture, choice *spendingChoice, j *testJudge, mode string, wantErr error) {
-	audit, err := store.ReadJudgeAudit(f.ctx, filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if choice.spend != nil {
-		t.Fatal("cost data leaked out of the request snapshot")
-	}
-	if mode == "admission_off" {
-		if len(audit) != 1 || j.calls != 0 {
-			t.Fatalf("admission skip sent or recorded usage: calls=%d audit=%+v", j.calls, audit)
-		}
-		return
-	}
-	if len(audit) != 2 || j.calls != 1 {
-		t.Fatalf("PC boundary blocked by project cap or audit missing: calls=%d audit=%+v", j.calls, audit)
-	}
-	row := audit[1]
-	if row.Spend == nil || row.Spend.Key != choice.posted.Key || !row.Spend.At.Equal(choice.posted.At) || row.Spend.EstimatedUSD != choice.posted.EstimatedUSD {
-		t.Fatalf("snapshot cost metadata lost: %+v want %+v", row.Spend, choice.posted)
-	}
-	text := ""
-	if wantErr != nil {
-		text = wantErr.Error()
-	}
-	want := store.JudgeUsage{At: f.clock.Now(), Purpose: "memory", GoalID: "g1", TaskID: "t1", Model: "typesafe:jev-test", Requests: 1, InputTokens: 99, Error: text}
-	row.Spend = nil
-	if row.JudgeUsage != want {
-		t.Fatalf("usage record lost call context: %+v want %+v", row.JudgeUsage, want)
-	}
-	if (readState(t, f).JudgeUnauthorized != nil) != (mode == "central_unauthorized") {
-		t.Fatal("combined error lost 401 state")
 	}
 }
 
@@ -578,15 +467,15 @@ func checkJudgeRows(t *testing.T, f *fixture, a *attemptState) {
 		t.Fatalf("totals: %+v, %v", totals, err)
 	}
 	var count, runs int
-	var errorsText string
+	var failed int
 	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	err = db.QueryRowContext(f.ctx, `SELECT COUNT(*),SUM(run_id=? AND purpose='relevant_files' AND model='typesafe:jev-test'),group_concat(error,'|') FROM judge_usage`, a.runID).Scan(&count, &runs, &errorsText)
-	if err != nil || count != 4 || runs != 4 || !strings.Contains(errorsText, "HTTP 401") || strings.Contains(errorsText, "secret-judge-key") {
-		t.Fatalf("rows=%d prepare rows=%d errors=%q %v", count, runs, errorsText, err)
+	err = db.QueryRowContext(f.ctx, `SELECT COUNT(*),SUM(run_id=? AND stage='relevant_files' AND provider='typesafe' AND model='jev-test'),SUM(status='failed') FROM usage WHERE kind='judge'`, a.runID).Scan(&count, &runs, &failed)
+	if err != nil || count != 4 || runs != 4 || failed != 3 {
+		t.Fatalf("rows=%d prepare rows=%d failed=%d %v", count, runs, failed, err)
 	}
 }
 

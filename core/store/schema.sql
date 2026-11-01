@@ -41,12 +41,9 @@ CREATE TABLE IF NOT EXISTS runs (
   status TEXT NOT NULL CHECK (status IN ('running','succeeded','failed','interrupted')),
   failure TEXT, started_at TEXT NOT NULL, finished_at TEXT,
   worktree TEXT, base_commit TEXT, candidate_commit TEXT, merged_commit TEXT,
-  input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
-  cached_input_tokens INTEGER NOT NULL DEFAULT 0,
   result TEXT,
   progress TEXT,
   model TEXT NOT NULL DEFAULT '',
-  cache TEXT,
   parent_run INTEGER,
   FOREIGN KEY (goal_id, task_id) REFERENCES tasks(goal_id, id));
 CREATE TABLE IF NOT EXISTS events (
@@ -145,27 +142,6 @@ CREATE TABLE IF NOT EXISTS quota_observations (
 CREATE INDEX IF NOT EXISTS quota_observations_account_at ON quota_observations(account_key,at,seq);
 CREATE TABLE IF NOT EXISTS chat_marks (
   key TEXT PRIMARY KEY, goal_id TEXT, task_id TEXT, at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS judge_usage (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
-  purpose TEXT NOT NULL CHECK (purpose IN ('relevant_files','curator','lessons','assistant_detect','assistant_review','memory')),
-  goal_id TEXT NOT NULL, task_id TEXT NOT NULL, run_id INTEGER, model TEXT NOT NULL,
-  requests INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
-  error TEXT NOT NULL DEFAULT '',
-  spend_key TEXT, spend_at TEXT, estimated_usd REAL,
-  CHECK ((spend_key IS NULL AND spend_at IS NULL AND estimated_usd IS NULL)
-  OR (spend_key IS NOT NULL AND spend_at IS NOT NULL AND estimated_usd IS NOT NULL
-  AND length(trim(spend_key))>0 AND length(spend_at)>0
-  AND estimated_usd>=0 AND estimated_usd<=1.7976931348623157e308)));
-CREATE TABLE IF NOT EXISTS jev_spend (
-  key TEXT PRIMARY KEY NOT NULL CHECK (length(trim(key))>0),
-  kind TEXT NOT NULL CHECK (kind IN ('usage','import','warning')),
-  at TEXT NOT NULL, source TEXT NOT NULL,
-  input_tokens INTEGER NOT NULL CHECK (typeof(input_tokens)='integer' AND input_tokens>=0),
-  estimated_usd REAL NOT NULL CHECK (estimated_usd>=0 AND estimated_usd<=1.7976931348623157e308),
-  cap_usd REAL NOT NULL CHECK (cap_usd>=0 AND cap_usd<=1.7976931348623157e308),
-  CHECK ((kind='warning' AND key='jev-warning:'||substr(at,1,7) AND source='' AND input_tokens=0 AND cap_usd>0)
-    OR (kind IN ('usage','import') AND substr(key,1,12)<>'jev-warning:' AND length(trim(source))>0)));
-CREATE INDEX IF NOT EXISTS jev_spend_month ON jev_spend(substr(at,1,7),kind);
 CREATE TABLE IF NOT EXISTS run_control (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   auto_start INTEGER NOT NULL DEFAULT 0 CHECK (auto_start IN (0,1)),
@@ -294,23 +270,6 @@ SELECT key,goal_id,task_id,at FROM fields WHERE
  OR (kind='forward' AND n=5 AND a<>'' AND d<>'' AND CAST(CAST(b AS INTEGER) AS TEXT)=b AND CAST(b AS INTEGER)>0 AND CAST(CAST(c AS INTEGER) AS TEXT)=c AND CAST(c AS INTEGER)>0)
  OR (kind='handover' AND n=3 AND instr(a,'/')>1 AND instr(a,'/')<length(a) AND instr(substr(a,instr(a,'/')+1),'/')=0 AND CAST(CAST(b AS INTEGER) AS TEXT)=b AND CAST(b AS INTEGER)>0)) SELECT 1 FROM valid)
  THEN RAISE(ABORT,'invalid chat mark') END; END;
-CREATE TRIGGER IF NOT EXISTS runs_cache_add AFTER INSERT ON events
-WHEN NEW.kind='model_response' AND json_type(NEW.payload,'$.Cache')='object' BEGIN
- UPDATE runs SET cache=json_set(COALESCE(cache,'{}'),'$.'||json_quote(COALESCE(json_extract(NEW.payload,'$.Provider'),'')||'/'||COALESCE(json_extract(NEW.payload,'$.Model'),'')),json((
-  SELECT json_group_object(key,total) FROM (
-   SELECT key,SUM(value) AS total FROM (
-    SELECT key,value FROM json_each(COALESCE(json_extract(cache,'$.'||json_quote(COALESCE(json_extract(NEW.payload,'$.Provider'),'')||'/'||COALESCE(json_extract(NEW.payload,'$.Model'),''))),'{}'))
-    UNION ALL SELECT key,value FROM json_each(NEW.payload,'$.Cache.Add')
-   ) GROUP BY key
-  )
- ))) WHERE id=NEW.run_id AND json_type(NEW.payload,'$.Cache.Add')='object';
- UPDATE runs SET cache=json_set(COALESCE(cache,'{}'),
-  '$.'||json_quote(COALESCE(json_extract(NEW.payload,'$.Provider'),'')||'/'||COALESCE(json_extract(NEW.payload,'$.Model'),''))||'.'||json_extract(NEW.payload,'$.Cache.Result'),COALESCE(json_extract(cache,'$.'||json_quote(COALESCE(json_extract(NEW.payload,'$.Provider'),'')||'/'||COALESCE(json_extract(NEW.payload,'$.Model'),''))||'.'||json_extract(NEW.payload,'$.Cache.Result')),0)+1)
- WHERE id=NEW.run_id AND COALESCE(json_extract(NEW.payload,'$.Cache.Result'),'')<>'';
- UPDATE runs SET cache=json_set(COALESCE(cache,'{}'),
-  '$.'||json_quote(COALESCE(json_extract(NEW.payload,'$.Provider'),'')||'/'||COALESCE(json_extract(NEW.payload,'$.Model'),''))||'.follows',COALESCE(json_extract(cache,'$.'||json_quote(COALESCE(json_extract(NEW.payload,'$.Provider'),'')||'/'||COALESCE(json_extract(NEW.payload,'$.Model'),''))||'.follows'),0)+1)
- WHERE id=NEW.run_id AND json_type(NEW.payload,'$.Cache.Result')='text';
-END;
 -- Reserved storage is part of the schema; theora-check and theora-wiki stay lazily created.
 INSERT OR IGNORE INTO goals(id,title,spec,seq,created_at)
  SELECT 'theora-designer','Design chats','Reserved for design runs',COALESCE(MAX(seq),0)+1,strftime('%Y-%m-%dT%H:%M:%SZ','now') FROM goals;

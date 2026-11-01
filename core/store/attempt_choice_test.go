@@ -29,7 +29,7 @@ func storedContinueChoice(t *testing.T, s *Store, ref graph.TaskRef, failure gra
 		t.Fatal(err)
 	}
 	data, _ := json.Marshal(advisorValue{RequestID: event.Seq, Verdict: "continue", CallID: "continue-submit", Reason: "new approach", Instruction: "keep original result"})
-	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), Usage{}, designAt()); err != nil {
+	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), designAt()); err != nil {
 		t.Fatal(err)
 	}
 	items, err := s.Decisions(ctx, ref)

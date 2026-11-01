@@ -167,7 +167,7 @@ func caseTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
 			ref := seedTask(t, s)
 			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 			id := seedRun(t, s, "implement", 1)
-			if err := s.FinishRun(context.Background(), id, "failed", tc.failure, `{}`, store.Usage{}, time.Now()); err != nil {
+			if err := s.FinishRun(context.Background(), id, "failed", tc.failure, `{}`, time.Now()); err != nil {
 				t.Fatal(err)
 			}
 			compareSQL(t, compareDB(t, dir), "UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?", string(tc.failure), ref.GoalID, ref.ID)

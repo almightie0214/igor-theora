@@ -24,7 +24,7 @@ type testJudge struct {
 	run       func(context.Context, []codex.JudgeQuestion) (map[string]float64, error)
 }
 
-func (j *testJudge) Nouls(ctx context.Context, state string, qs []codex.JudgeQuestion) (map[string]float64, codex.JudgeUsage, error) {
+func (j *testJudge) Nouls(ctx context.Context, state string, qs []codex.JudgeQuestion) (map[string]float64, codex.Usage, error) {
 	j.calls++
 	j.state = state
 	j.questions = qs
@@ -36,7 +36,7 @@ func (j *testJudge) Nouls(ctx context.Context, state string, qs []codex.JudgeQue
 	if j.run != nil {
 		answers, err = j.run(ctx, qs)
 	}
-	return answers, codex.JudgeUsage{Requests: (len(qs) + 39) / 40, InputTokens: 99}, err
+	return answers, codex.Usage{Input: 99, Known: codex.UsageKnown{Input: true}}, err
 }
 
 func relevantFixture(t *testing.T) (*fixture, *testJudge) {

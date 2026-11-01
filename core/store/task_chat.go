@@ -16,8 +16,8 @@ import (
 var ErrTaskChatUnfinished = errors.New("task chat belongs to an unfinished task")
 
 // FinishTaskAdvisor commits the canonical result and question display together.
-func (s *Store) FinishTaskAdvisor(ctx context.Context, id int64, status string, fail graph.Failure, result string, usage Usage, at time.Time, model, mode, display string) (question, chat int64, err error) {
-	if err = checkRunFinish(status, fail, usage); err != nil {
+func (s *Store) FinishTaskAdvisor(ctx context.Context, id int64, status string, fail graph.Failure, result string, at time.Time, model, mode, display string) (question, chat int64, err error) {
+	if err = checkRunFinish(status, fail); err != nil {
 		return 0, 0, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -33,7 +33,7 @@ func (s *Store) FinishTaskAdvisor(ctx context.Context, id int64, status string, 
 	if err != nil {
 		return 0, 0, err
 	}
-	if err = finishAdvisor(ctx, tx, run, status, fail, result, usage, at); err != nil {
+	if err = finishAdvisor(ctx, tx, run, status, fail, result, at); err != nil {
 		return 0, 0, err
 	}
 	if value.Verdict == "human" {

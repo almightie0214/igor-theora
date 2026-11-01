@@ -177,7 +177,7 @@ func checkMemoryUsage(t *testing.T, f *fixture, runID int64, outcome string, wan
 	defer db.Close()
 	var count, requests, tokens int
 	var failure string
-	err = db.QueryRowContext(f.ctx, `SELECT COUNT(*),COALESCE(SUM(requests),0),COALESCE(SUM(input_tokens),0),COALESCE(MAX(error),'') FROM judge_usage WHERE run_id=? AND purpose='memory'`, runID).Scan(&count, &requests, &tokens, &failure)
+	err = db.QueryRowContext(f.ctx, `SELECT COUNT(*),COUNT(*),COALESCE(SUM(input),0),COALESCE(MAX(status),'') FROM usage WHERE kind='judge' AND run_id=? AND stage='memory'`, runID).Scan(&count, &requests, &tokens, &failure)
 	designOK(t, err)
 	if count != wantRows || requests != wantRows || tokens != wantRows*99 || (failure != "") != (outcome == "judge_error") {
 		t.Fatalf("usage = %d %d %d %q", count, requests, tokens, failure)

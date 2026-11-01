@@ -135,7 +135,7 @@ func newClosePausedStore(t *testing.T) *Store {
 		if err := s.AppendEvent(context.Background(), run, "note", `{"history":"keep"}`, at); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.FinishRun(context.Background(), run, "failed", graph.Interrupted, `{"saved":true}`, Usage{Input: 7}, at); err != nil {
+		if err := s.FinishRun(context.Background(), run, "failed", graph.Interrupted, `{"saved":true}`, at); err != nil {
 			t.Fatal(err)
 		}
 	}

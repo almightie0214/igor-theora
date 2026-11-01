@@ -28,7 +28,7 @@ func checkImplementGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := response(codex.Item{Kind: "message", Role: "assistant", Text: "saved conversation"})
-	r.Usage = codex.Usage{Output: 7}
+	r.Usage = codex.Usage{Output: 7, Known: codex.UsageKnown{Output: true}}
 	appendRestartEvent(t, f, a.runID, agent.ModelResponse, r, f.clock.Now().Add(time.Minute))
 	id := stopBudget(t, f, a)
 	next := grantBudget(t, f, "finish the concrete remaining work")
@@ -110,7 +110,7 @@ func checkRetriedBudgetRestart(t *testing.T, f *fixture, a *attemptState, spec a
 func stopBudget(t *testing.T, f *fixture, a *attemptState) int64 {
 	id := a.runID
 	a.stage = "implement"
-	if err := f.db.FinishRun(f.ctx, id, "failed", graph.BudgetExhausted, `{"budget":"limit"}`, a.usage, f.clock.Now()); err != nil {
+	if err := f.db.FinishRun(f.ctx, id, "failed", graph.BudgetExhausted, `{"budget":"limit"}`, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	a.runID = 0

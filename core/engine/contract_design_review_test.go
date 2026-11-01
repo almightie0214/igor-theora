@@ -107,7 +107,7 @@ func caseDesignReviewChangesPriorTable(t *testing.T) {
 
 func checkDesignReviewRun(t *testing.T, f *fixture, chat int64) {
 	run, err := f.db.LastRun(f.ctx, designRef(), "design_review")
-	if err != nil || run.Attempt != 0 || run.Round != 1 || run.Status != "succeeded" || run.BaseCommit != f.base || run.Worktree != "" || run.Usage.Input != 5 {
+	if err != nil || run.Attempt != 0 || run.Round != 1 || run.Status != "succeeded" || run.BaseCommit != f.base || run.Worktree != "" || runUsage(t, f, run.ID).Input != 5 {
 		t.Fatal(run, err)
 	}
 	var result designReviewResult
@@ -133,13 +133,13 @@ func addReviewUserAttachment(t *testing.T, f *fixture) int64 {
 	designOK(t, err)
 	card := []byte(`{"questions":[{"title":"실행 방식을 고릅니다","description":"질문 설명","options":[{"id":"a","label":"차례대로 진행"},{"id":"b","label":"먼저 물어보기"}],"recommended":"a"}]}`)
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, turn, run, "OLD-DESIGNER-ANSWER", store.DesignTurnMeta{Decision: card}, f.clock.Now()))
-	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", store.Usage{}, f.clock.Now()))
+	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", f.clock.Now()))
 	answer, err := f.db.AnswerDesignChoice(f.ctx, chat, turn, []store.DesignAnswer{{OptionID: "a"}}, store.DesignTurnInput{RequestID: "review-choice"}, f.clock.Now())
 	designOK(t, err)
 	run, err = f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
 	designOK(t, err)
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, answer.ID, run, "CHOICE-DESIGNER-ANSWER", store.DesignTurnMeta{}, f.clock.Now()))
-	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", store.Usage{}, f.clock.Now()))
+	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", f.clock.Now()))
 	return chat
 }
 
@@ -287,9 +287,9 @@ func queueDesignReview(t *testing.T, f *fixture, chat int64, proposal *agent.Dra
 	value := &agent.ReplyResult{Text: "依頼した設計者の回答", DraftAction: proposal}
 	notice, err := f.e.designReplyProposal(f.ctx, request.ChatID, value)
 	designOK(t, err)
-	designOK(t, f.db.SetDesignRunResult(f.ctx, id, value, store.Usage{}))
+	designOK(t, f.db.SetDesignRunResult(f.ctx, id, value))
 	designOK(t, f.db.AnswerDesignTurnThen(f.ctx, request.ID, id, value.Text, store.DesignTurnMeta{Notice: notice}, f.clock.Now(), &store.DesignTurnNext{Kind: "review", Text: "engine review text"}))
-	designOK(t, f.db.FinishRun(f.ctx, id, "succeeded", "", briefJSON(value), store.Usage{}, f.clock.Now()))
+	designOK(t, f.db.FinishRun(f.ctx, id, "succeeded", "", briefJSON(value), f.clock.Now()))
 	turn, err := f.db.PendingDesignTurn(f.ctx)
 	if err != nil || turn == nil || turn.Kind != "review" {
 		t.Fatal(turn, err)
@@ -524,7 +524,7 @@ func designConsentAnswer(t *testing.T, f *fixture) store.DesignDelivery {
 	designOK(t, err)
 	card := []byte(`{"questions":[{"title":"이 내용으로 설계하겠습니다.","options":[{"id":"yes","label":"동의"},{"id":"no","label":"수정"}],"recommended":"yes"}]}`)
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, turn, run, "결과와 확인 방법", store.DesignTurnMeta{Decision: card}, f.clock.Now()))
-	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", store.Usage{}, f.clock.Now()))
+	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", f.clock.Now()))
 	answer, err := f.db.AnswerDesignChoice(f.ctx, chat, turn, []store.DesignAnswer{{OptionID: "yes"}}, store.DesignTurnInput{RequestID: "consent", AcceptsChoices: true}, f.clock.Now())
 	designOK(t, err)
 	return answer
@@ -539,7 +539,7 @@ func caseDesignReviewReset(t *testing.T) {
 	_, err = f.db.ClaimDesignQueue(f.ctx, turn.ChatID, turn.ID, 0, run, f.clock.Now())
 	designOK(t, err)
 	value := &designReviewResult{Goal: "draft", Revision: 1, Review: &agent.Review{Verdict: "pass", Summary: "Verified diff"}}
-	designOK(t, f.db.SetDesignRunResult(f.ctx, run, value, store.Usage{}))
+	designOK(t, f.db.SetDesignRunResult(f.ctx, run, value))
 	f.e = New(f.deps)
 	designOK(t, f.e.resetDesigner(f.ctx))
 	checkDesignPassOnly(t, f, turn, 1)
@@ -633,7 +633,7 @@ func caseDesignRegisterPassed(t *testing.T) {
 			wantCalls := 1
 			if changed {
 				wantCalls = 2
-			} else if value.Reused != passRun || run.Usage != (store.Usage{}) || row.Answer != fmt.Sprintf("설계 검토 r1: PASS (run %d 재사용).", passRun) {
+			} else if value.Reused != passRun || runUsage(t, f, run.ID) != (store.Usage{}) || row.Answer != fmt.Sprintf("설계 검토 r1: PASS (run %d 재사용).", passRun) {
 				t.Fatal("PASS was not reused without tokens", row, run)
 			}
 			if f.provider.count("/reviewer") != wantCalls || row.Error != "" || !strings.Contains(row.Notice, "Goal draft를 등록했습니다") {
@@ -677,7 +677,7 @@ func seedDesignOtherRounds(t *testing.T, f *fixture, chat int64) {
 		run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
 		designOK(t, err)
 		designOK(t, f.db.AnswerDesignTurnThen(f.ctx, request.ID, run, "review", store.DesignTurnMeta{}, f.clock.Now(), &store.DesignTurnNext{Kind: "review", Text: "review"}))
-		designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", store.Usage{}, f.clock.Now()))
+		designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", f.clock.Now()))
 		next, err := f.db.PendingDesignTurn(f.ctx)
 		designOK(t, err)
 		storeDesignTableRound(t, f, *next, designReviewResult{Goal: entry.goal, Revision: 9, Reused: entry.reused, Review: &agent.Review{Verdict: "pass", Findings: []agent.Finding{{Summary: "범위 밖"}}}}, true)
@@ -720,10 +720,10 @@ func storeDesignTableRound(t *testing.T, f *fixture, turn store.DesignTurn, valu
 	designOK(t, err)
 	_, err = f.db.ClaimDesignQueue(f.ctx, turn.ChatID, turn.ID, 0, run, f.clock.Now())
 	designOK(t, err)
-	designOK(t, f.db.SetDesignRunResult(f.ctx, run, value, store.Usage{}))
+	designOK(t, f.db.SetDesignRunResult(f.ctx, run, value))
 	if done {
 		designOK(t, f.db.AnswerDesignTurn(f.ctx, turn.ID, run, "stored review", store.DesignTurnMeta{}, f.clock.Now()))
-		designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", briefJSON(value), store.Usage{}, f.clock.Now()))
+		designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", briefJSON(value), f.clock.Now()))
 	}
 }
 

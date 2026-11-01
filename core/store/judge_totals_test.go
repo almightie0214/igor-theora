@@ -10,7 +10,6 @@ import (
 
 func TestJudgeUsage(t *testing.T) {
 	t.Run("AssistantReviewFresh", judgeUsageAssistantReviewFresh)
-	t.Run("AssistantReviewInvalidPurpose", judgeUsageAssistantReviewInvalidPurpose)
 	t.Run("SourceTotals", judgeUsageSourceTotals)
 }
 
@@ -35,18 +34,6 @@ func judgeUsageAssistantReviewFresh(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The project audit table survives until b5, and the engine still writes it per call.
-	if err := s.AddJudgeUsage(ctx, JudgeUsage{At: now.Add(-time.Hour), Purpose: "curator", GoalID: "g", TaskID: "c", Model: "jev", InputTokens: 5, Error: "judge HTTP 429: busy"}); err != nil {
-		t.Fatal(err)
-	}
-	var run any
-	var errText string
-	if err := s.db.QueryRow("SELECT run_id,error FROM judge_usage WHERE purpose='curator'").Scan(&run, &errText); err != nil || run != nil || errText != "judge HTTP 429: busy" {
-		t.Fatalf("curator audit row: %v %q %v", run, errText, err)
-	}
-	if err := s.AddJudgeUsage(ctx, JudgeUsage{At: now, Purpose: "review", GoalID: "g", TaskID: "a", Model: "jev"}); err == nil {
-		t.Fatal("purpose CHECK accepted review")
-	}
 	checkJudgeSums(t, s, now)
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
@@ -57,17 +44,6 @@ func judgeUsageAssistantReviewFresh(t *testing.T) {
 	}
 	defer s.Close()
 	checkJudgeSums(t, s, now)
-}
-
-func judgeUsageAssistantReviewInvalidPurpose(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "core.sqlite3"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if err := s.AddJudgeUsage(context.Background(), JudgeUsage{At: time.Now(), Purpose: "assistant", GoalID: "g", TaskID: "a", Model: "jev"}); err == nil {
-		t.Fatal("purpose CHECK accepted assistant")
-	}
 }
 
 // TypeSafe is the provider column, and a calls count is one row per call.

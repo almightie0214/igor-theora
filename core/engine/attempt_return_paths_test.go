@@ -8,7 +8,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func returnSource(t *testing.T, f *fixture) (*attemptState, int64) {
@@ -20,7 +19,7 @@ func returnSource(t *testing.T, f *fixture) (*attemptState, int64) {
 	designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
 	designOK(t, f.e.openStage(f.ctx, a, "capture"))
 	source := a.runID
-	designOK(t, f.db.FinishRun(f.ctx, source, "failed", graph.EmptyCandidate, `{}`, store.Usage{}, f.clock.Now()))
+	designOK(t, f.db.FinishRun(f.ctx, source, "failed", graph.EmptyCandidate, `{}`, f.clock.Now()))
 	return a, source
 }
 

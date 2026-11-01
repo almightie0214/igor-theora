@@ -124,7 +124,7 @@ func finishLogRun(t *testing.T, s *store.Store, id int64, status string) {
 	if status == "failed" {
 		failure = graph.MergedGateFailed
 	}
-	if err := s.FinishRun(context.Background(), id, status, failure, `{}`, store.Usage{}, time.Now()); err != nil {
+	if err := s.FinishRun(context.Background(), id, status, failure, `{}`, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 }

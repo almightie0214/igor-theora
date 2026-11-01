@@ -45,7 +45,7 @@ func completeChatInput(t *testing.T, f *fixture, turn store.DesignTurn, answer s
 		designOK(t, f.db.AppendEvent(f.ctx, run, agent.Note, `{"assistant_taint":"exposed"}`, f.clock.Now()))
 	}
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, turn.ID, run, answer, store.DesignTurnMeta{}, f.clock.Now()))
-	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "{}", store.Usage{}, f.clock.Now()))
+	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "{}", f.clock.Now()))
 }
 
 func checkChatCheckpointAuto(t *testing.T) {
@@ -355,7 +355,7 @@ func checkChatCheckpointTriedUsage(t *testing.T) {
 				completeChatInput(t, f, turn, strings.Repeat("長", 21000), false)
 			}
 			turn := queueDesign(t, f, chat, "answer after a long checkpoint")
-			tried := codex.Usage{Input: 13, CachedInput: 3, Output: 90}
+			tried := codex.Usage{Input: 13, CachedInput: 3, Output: 90, Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true}}
 			mainOutput := 125
 			if failed {
 				tried.Output = 110
@@ -389,7 +389,7 @@ func checkChatCheckpointTriedUsage(t *testing.T) {
 				want.CachedInput += 2
 				want.Output += 1000001
 			}
-			if row.Answer != "answered after checkpoint" || row.Error != "" || run.Status != "succeeded" || run.Usage != want {
+			if row.Answer != "answered after checkpoint" || row.Error != "" || run.Status != "succeeded" || runUsage(t, f, run.ID) != want {
 				t.Fatal("long checkpoint prevented progress or usage was not recorded", row, run, want)
 			}
 			c, _, err := f.db.DesignChat(f.ctx, chat)

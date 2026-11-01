@@ -202,7 +202,7 @@ func (e *Engine) finishLane(parent context.Context, lane *laneState, result agen
 		data, err = withErrorField(data, cause)
 	}
 	if err == nil {
-		err = e.deps.Store.FinishRun(ctx, lane.runID, status, kind, string(data), store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}, e.deps.Clock.Now())
+		err = e.deps.Store.FinishRun(ctx, lane.runID, status, kind, string(data), e.deps.Clock.Now())
 	}
 	if lane.advisors != nil {
 		err = errors.Join(err, lane.advisors.recordError())
@@ -276,7 +276,7 @@ func (e *Engine) resetLanes(ctx context.Context) error {
 		return err
 	}
 	for _, run := range runs {
-		err = e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, run.Usage, e.deps.Clock.Now())
+		err = e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, e.deps.Clock.Now())
 		if err != nil && !errors.Is(err, store.ErrRunAlreadyFinished) {
 			return err
 		}

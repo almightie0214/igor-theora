@@ -128,7 +128,7 @@ func (q *advisorQueue) requestFrom(ctx context.Context, parentID int64, request 
 		}
 	}
 	if run.Status != "running" {
-		_, _, err := e.storeAdvisorResult(ctx, ref(q.owner.task), request, run.ID, run.Status, run.Failure, run.Result, run.Usage, run.FinishedAt)
+		_, _, err := e.storeAdvisorResult(ctx, ref(q.owner.task), request, run.ID, run.Status, run.Failure, run.Result, run.FinishedAt)
 		return run.ID, err
 	}
 	settings, err := e.modelSettings(ctx, "review")
@@ -186,7 +186,7 @@ func (q *advisorQueue) run(ctx context.Context, job *advisorJob, spec agent.Spec
 func (e *Engine) finishAdvisor(parent context.Context, task graph.TaskRef, id int64, request agent.AdviceRequest, result agent.Result, cause error) (question, chat int64, err error) {
 	defer func() {
 		if err != nil {
-			endErr := e.closeAdvisorError(parent, id, request.ID, result, err)
+			endErr := e.closeAdvisorError(parent, id, request.ID, err)
 			if endErr == nil && parent.Err() != nil && !errors.Is(err, store.ErrTaskInputStopped) && choiceInterrupted(parent, err) {
 				err = nil
 				return
@@ -200,7 +200,7 @@ func (e *Engine) finishAdvisor(parent context.Context, task graph.TaskRef, id in
 		if err != nil {
 			return 0, 0, err
 		}
-		question, chat, err = e.storeAdvisorResult(parent, task, request, id, "succeeded", "", string(data), store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}, e.deps.Clock.Now())
+		question, chat, err = e.storeAdvisorResult(parent, task, request, id, "succeeded", "", string(data), e.deps.Clock.Now())
 		if e.afterAdviceResult != nil {
 			e.afterAdviceResult(err)
 		}
@@ -244,7 +244,7 @@ func (e *Engine) recordAdvisorEnd(parent context.Context, task graph.TaskRef, id
 	if err != nil {
 		return err
 	}
-	_, _, err = e.storeAdvisorResult(ctx, task, request, id, status, kind, string(data), store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}, e.deps.Clock.Now())
+	_, _, err = e.storeAdvisorResult(ctx, task, request, id, status, kind, string(data), e.deps.Clock.Now())
 	return workerError(err)
 }
 

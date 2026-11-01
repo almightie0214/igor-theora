@@ -235,7 +235,8 @@ func consoleRetroRunRow(t *testing.T, s *store.Store, ref graph.TaskRef, stage s
 		t.Fatal(err)
 	}
 	if status != "running" {
-		if err := s.FinishRun(ctx, id, status, failure, result, store.Usage{Input: input}, at.Add(time.Minute)); err != nil {
+		appendUsageRow(t, s, id, at, store.Usage{Input: input})
+		if err := s.FinishRun(ctx, id, status, failure, result, at.Add(time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -68,6 +68,7 @@ type retroHistory struct {
 	runs    []Run
 	results map[int64]retroResult
 	parents map[int64]bool
+	usage   map[int64]Usage
 }
 
 func (s *Store) RetroMetrics(ctx context.Context, since, until time.Time, shared []string) (metrics Metrics, err error) {
@@ -165,16 +166,19 @@ func (h *retroHistory) readGoals(ctx context.Context, tx *sql.Tx) error {
 }
 
 func (h *retroHistory) readRuns(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, "SELECT "+runColumns+" FROM runs ORDER BY id")
+	rows, err := tx.QueryContext(ctx, "SELECT "+runColumns+",COALESCE(u.input,0),COALESCE(u.cached_input,0),COALESCE(u.output,0) FROM runs LEFT JOIN "+usageTokensSQL("run_id")+" u ON u.run_id=runs.id ORDER BY id")
 	if err != nil {
 		return fmt.Errorf("query retro runs: %w", err)
 	}
 	defer rows.Close()
+	h.usage = make(map[int64]Usage)
 	for rows.Next() {
-		run, err := scanRun(rows)
+		var tokens Usage
+		run, err := scanRun(rows, &tokens.Input, &tokens.CachedInput, &tokens.Output)
 		if err != nil {
 			return err
 		}
+		h.usage[run.ID] = tokens
 		h.runs = append(h.runs, run)
 		task := h.tasks[run.GoalID+"/"+run.TaskID]
 		task.runs = append(task.runs, run)

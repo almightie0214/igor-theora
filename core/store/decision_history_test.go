@@ -35,7 +35,7 @@ func decisionHistoryReview(t *testing.T, s *Store, q Event, verdict string) (Run
 	r, err := s.StartAdvisor(ctx, q.RunID, q.Seq, "question", q.Payload, at)
 	designError(t, err, nil)
 	result := fmt.Sprintf(`{"request_id":%d,"verdict":%q,"summary":"요약","instruction":"지시","reason":"사람 판단"}`, q.Seq, verdict)
-	designError(t, s.FinishAdvisor(ctx, r.ID, "succeeded", "", result, Usage{}, at), nil)
+	designError(t, s.FinishAdvisor(ctx, r.ID, "succeeded", "", result, at), nil)
 	return r, result
 }
 
@@ -54,7 +54,7 @@ func checkDecisionHistoryLinks(t *testing.T) {
 	lane := advisorSourceLane(t, s, run, at)
 	second := decisionSourceRecord(t, s, lane, "lane response", d.Seq, 0)
 	decisionSourceRecord(t, s, decisionViewRun(t, s, graph.TaskRef{GoalID: "g", ID: "b"}, 1, 0), "other task", 0, 0)
-	designError(t, s.FinishRun(ctx, run, "failed", graph.GateFailed, "", Usage{}, at), nil)
+	designError(t, s.FinishRun(ctx, run, "failed", graph.GateFailed, "", at), nil)
 	// This contract reads prior attempts independently of failure-choice execution.
 	_, err := s.db.Exec(`UPDATE tasks SET status='ready',attempt=attempt+1 WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID)
 	designError(t, err, nil)
@@ -69,7 +69,7 @@ func checkDecisionHistoryLinks(t *testing.T) {
 	lastQ := decisionSourceQuestion(t, s, next, "prior question", d.Seq)
 	r, err := s.StartAdvisor(ctx, lastQ.RunID, lastQ.Seq, "question", lastQ.Payload, at)
 	designError(t, err, nil)
-	designError(t, s.FinishAdvisor(ctx, r.ID, "interrupted", graph.Interrupted, "{}", Usage{}, at), nil)
+	designError(t, s.FinishAdvisor(ctx, r.ID, "interrupted", graph.Interrupted, "{}", at), nil)
 	answerRun, _ := decisionHistoryReview(t, s, lastQ, "answer")
 	var input int64
 	designError(t, s.db.QueryRow(`SELECT id FROM task_inputs WHERE source_run=?`, answerRun.ID).Scan(&input), nil)
@@ -121,7 +121,7 @@ func decisionHistoryAnswer(t *testing.T, s *Store, chat, question int64) (int64,
 	id, err := s.AnswerTaskChat(ctx, chat, turn.ID, run, question, "사람의 답", at)
 	designError(t, err, nil)
 	designError(t, s.AnswerDesignTurn(ctx, turn.ID, run, "접수", DesignTurnMeta{}, at), nil)
-	designError(t, s.FinishRun(ctx, run, "succeeded", "", "{}", Usage{}, at), nil)
+	designError(t, s.FinishRun(ctx, run, "succeeded", "", "{}", at), nil)
 	return id, turn.ID, run
 }
 
@@ -160,7 +160,7 @@ func checkDecisionHistoryHuman(t *testing.T) {
 	if gotResponse.SourceDecision != fmt.Sprint(d.Seq) || gotResponse.SourceInput != fmt.Sprint(id) {
 		t.Fatal("incoming source missing", gotResponse)
 	}
-	designError(t, s.FinishRun(ctx, run, "failed", graph.GateFailed, "", Usage{}, at), nil)
+	designError(t, s.FinishRun(ctx, run, "failed", graph.GateFailed, "", at), nil)
 	// This contract reads prior attempts independently of failure-choice execution.
 	_, err = s.db.Exec(`UPDATE tasks SET status='ready',attempt=attempt+1 WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID)
 	designError(t, err, nil)
@@ -337,7 +337,7 @@ func checkDecisionHistoryError(t *testing.T, broken string) {
 		_, err := s.db.Exec(`UPDATE decisions SET source_input=(SELECT MAX(id) FROM task_inputs) WHERE id=?`, response.Seq)
 		designError(t, err, nil)
 	case "human source":
-		designError(t, s.FinishRun(ctx, child.ID, "succeeded", "", fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"summary","instruction":"instruction","reason":"reason"}`, q.Seq), Usage{}, at), nil)
+		designError(t, s.FinishRun(ctx, child.ID, "succeeded", "", fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"summary","instruction":"instruction","reason":"reason"}`, q.Seq), at), nil)
 	case "SQL":
 		decisionHistoryReview(t, s, q, "human")
 		_, err := s.db.Exec(`DROP TABLE task_inputs`)

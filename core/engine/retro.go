@@ -142,7 +142,6 @@ func (e *Engine) runRetro(ctx context.Context, a *attemptState, spec agent.Spec,
 		spec.CheckCards = func(cards []agent.Card) error { return agent.ValidateCards(cards, values) }
 		result, runErr := agent.Run(ctx, spec)
 		err = runErr
-		a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
 		if err == nil && result.Cards == nil {
 			err = &agent.RunError{Failure: string(graph.NoSubmit)}
 		}
@@ -182,7 +181,7 @@ func (e *Engine) resetRetro(ctx context.Context) error {
 	}
 	for _, run := range runs {
 		if run.Status == "running" {
-			if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, run.Usage, e.deps.Clock.Now()); err != nil && !errors.Is(err, store.ErrRunAlreadyFinished) {
+			if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, e.deps.Clock.Now()); err != nil && !errors.Is(err, store.ErrRunAlreadyFinished) {
 				return err
 			}
 		}

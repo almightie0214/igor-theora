@@ -167,7 +167,7 @@ func checkToolOutputTaskScope(t *testing.T) {
 		if err := s.AppendEvent(ctx, id, tc.kind, string(payload), at); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.FinishRun(ctx, id, "interrupted", graph.Interrupted, "null", Usage{}, at.Add(time.Second)); err != nil {
+		if err := s.FinishRun(ctx, id, "interrupted", graph.Interrupted, "null", at.Add(time.Second)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -249,7 +249,7 @@ func appendTaskLogDuringRead(t *testing.T, s *Store, ref graph.TaskRef, a, b int
 	if err := s.AppendEvent(ctx, id, "note", `{"message":"new run"}`, at); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishRun(ctx, b, "succeeded", "", `{}`, Usage{}, at); err != nil {
+	if err := s.FinishRun(ctx, b, "succeeded", "", `{}`, at); err != nil {
 		t.Fatal(err)
 	}
 	return id

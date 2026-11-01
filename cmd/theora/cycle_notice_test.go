@@ -31,7 +31,7 @@ func writeCycleFixture(t *testing.T, project string, s *store.Store, attempt int
 	compareSQL(t, compareDB(t, project), `UPDATE tasks SET status='running',attempt=?,execution_selected=1,command_generation=1 WHERE goal_id='g' AND id='t'`, attempt)
 	id, err := s.StartRun(t.Context(), store.Run{GoalID: "g", TaskID: "t", Attempt: attempt, Round: 1, Stage: "capture", StartedAt: at})
 	designOK(t, err)
-	designOK(t, s.FinishRun(t.Context(), id, "failed", graph.EmptyCandidate, `{}`, store.Usage{}, at))
+	designOK(t, s.FinishRun(t.Context(), id, "failed", graph.EmptyCandidate, `{}`, at))
 	plan := store.ModelTurn{SourceRun: id, Attempt: attempt + 1, DecisionSeq: 17, Generation: 1,
 		Chain: json.RawMessage(`[{"Provider":"codex","Model":"m"}]`), Cycle: true}
 	designOK(t, s.RecordModelTurn(t.Context(), graph.TaskRef{GoalID: "g", ID: "t"}, plan, at))

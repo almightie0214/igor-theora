@@ -173,7 +173,7 @@ func seedScreenRunModels(t *testing.T, reader, writer *Store, a, b int64) {
 			}
 		}
 	}
-	if err := writer.FinishRun(ctx, b, "succeeded", "", `{"affected":true,"body":"SECRET"}`, Usage{}, time.Now()); err != nil {
+	if err := writer.FinishRun(ctx, b, "succeeded", "", `{"affected":true,"body":"SECRET"}`, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	// A finished header uses its stored value even if an event is added later.

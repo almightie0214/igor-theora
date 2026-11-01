@@ -34,13 +34,12 @@ type CacheBasis struct {
 }
 
 type cacheRecord struct {
-	Add            map[string]int `json:"Add"`
-	Result         string         `json:"Result"`
-	GapSeconds     int            `json:"GapSeconds"`
-	TTL            string         `json:"TTL"`
-	PrevInput      int            `json:"PrevInput"`
-	PrevInputKnown bool           `json:"PrevInputKnown"`
-	Kept           bool           `json:"Kept,omitempty"`
+	Result         string `json:"Result"`
+	GapSeconds     int    `json:"GapSeconds"`
+	TTL            string `json:"TTL"`
+	PrevInput      int    `json:"PrevInput"`
+	PrevInputKnown bool   `json:"PrevInputKnown"`
+	Kept           bool   `json:"Kept,omitempty"`
 }
 
 type responseRecord struct {
@@ -67,7 +66,7 @@ type cacheState struct {
 func (prev cacheState) judge(req codex.Request, sent time.Time, resp codex.Response) (cacheRecord, bool) {
 	record := cacheRecord{}
 	if kept := prev.keptTokens(req, sent, resp); kept > 0 {
-		record.Add, record.Kept = map[string]int{"ka_kept_tokens": kept}, true
+		record.Kept = true
 	}
 	if !prev.used || prev.input < cacheMinInput || prev.ttl != resp.CacheTTL {
 		return record, false
@@ -149,32 +148,16 @@ func toolsKey(tools []codex.ToolSpec) []byte {
 }
 
 func storedResponse(resp codex.Response, record cacheRecord, judged bool) responseRecord {
-	add := cacheCosts(resp.Usage, "")
-	for key, value := range record.Add {
-		add[key] = value
-	}
-	record.Add = add
 	if !judged {
 		return responseRecord{Response: resp, Cache: struct {
-			Add  map[string]int
 			Kept bool `json:"Kept,omitempty"`
-		}{add, record.Kept}}
-	}
-	if record.Result != "" && record.Result != cacheHit560 && record.Result != cacheHit60 {
-		record.Add["reinput"] = resp.Usage.Input - resp.Usage.CachedInput
+		}{record.Kept}}
 	}
 	return responseRecord{Response: resp, Cache: record}
 }
 
-func cacheCosts(usage codex.Usage, prefix string) map[string]int {
-	return map[string]int{prefix + "input": usage.Input, prefix + "cached": usage.CachedInput,
-		prefix + "write": usage.CacheWrite5m + usage.CacheWrite1h}
-}
-
 func RefreshResponse(resp codex.Response) any {
-	add := cacheCosts(resp.Usage, "ka_")
-	add["ka_reads"] = 1
-	return responseRecord{Response: resp, Cache: struct{ Add map[string]int }{add}}
+	return responseRecord{Response: resp, Cache: struct{}{}}
 }
 
 func (b *CacheBasis) state() cacheState {

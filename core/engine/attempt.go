@@ -44,7 +44,6 @@ type attemptState struct {
 	gateReport                                gate.Report
 	priorGate                                 *priorGate
 	result                                    any
-	usage                                     store.Usage
 	validated                                 []mergeValidated
 	continuedFrom                             int64
 	packetContext                             string
@@ -241,7 +240,7 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 		}
 		a.job.runSettings = settings
 	}
-	a.stage, a.result, a.usage, a.roundEnd = stage, nil, store.Usage{}, nil
+	a.stage, a.result, a.roundEnd = stage, nil, nil
 	id, err := e.deps.Store.StartRun(ctx, store.Run{GoalID: a.task.GoalID, TaskID: a.task.ID,
 		Attempt: a.task.Attempt, Round: a.round, Stage: stage, StartedAt: e.deps.Clock.Now(),
 		Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate})
@@ -342,7 +341,7 @@ func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, p
 		}
 		e.deps.Logger.Warn("stage failed", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", a.stage, "failure", kind, "error", cause.Error())
 	}
-	if err := e.deps.Store.FinishRun(ctx, a.runID, status, kind, string(data), a.usage, e.deps.Clock.Now()); err != nil {
+	if err := e.deps.Store.FinishRun(ctx, a.runID, status, kind, string(data), e.deps.Clock.Now()); err != nil {
 		return err
 	}
 	if a.job != nil && a.job.last.id == a.runID {

@@ -192,7 +192,6 @@ func (e *Engine) executeCheck(ctx context.Context, a *attemptState, spec agent.S
 	spec.RunAllow = def.RunAllow
 	spec.Look, spec.CheckItems = e.checkLook(a.worktree, dir, origin, spec.TempDir)
 	answer, err := agent.Run(ctx, spec)
-	a.usage = store.Usage{Input: answer.Usage.Input, Output: answer.Usage.Output, CachedInput: answer.Usage.CachedInput}
 	if err == nil && answer.Check == nil {
 		err = &agent.RunError{Failure: string(graph.NoSubmit)}
 	}
@@ -295,7 +294,7 @@ func (e *Engine) resetCheck(ctx context.Context) error {
 	}
 	for _, run := range runs {
 		if run.Status == "running" {
-			if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, run.Usage, e.deps.Clock.Now()); err != nil && !errors.Is(err, store.ErrRunAlreadyFinished) {
+			if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, e.deps.Clock.Now()); err != nil && !errors.Is(err, store.ErrRunAlreadyFinished) {
 				return err
 			}
 		}

@@ -87,7 +87,7 @@ func uicheckSeed(ctx context.Context, s *store.Store, project string) (uicheckFi
 	if err != nil {
 		return uicheckFixture{}, err
 	}
-	if err := s.FinishRun(ctx, failed, "failed", graph.GateFailed, `{"attempt_end":{"max_fix_rounds":1,"ordinary_rounds":1,"consuming":true}}`, store.Usage{}, now.Add(-70*time.Minute)); err != nil {
+	if err := s.FinishRun(ctx, failed, "failed", graph.GateFailed, `{"attempt_end":{"max_fix_rounds":1,"ordinary_rounds":1,"consuming":true}}`, now.Add(-70*time.Minute)); err != nil {
 		return uicheckFixture{}, err
 	}
 	run, err := uicheckRuns(ctx, s, graph.TaskRef{GoalID: uicheckGoal, ID: "board-states"}, now)
@@ -126,13 +126,13 @@ func uicheckRuns(ctx context.Context, s *store.Store, ref graph.TaskRef, now tim
 	for _, event := range []struct{ kind, payload string }{
 		{"tool_call", `{"call_id":"call-1","name":"read_file","arguments":{"path":"cmd/theora/console.css"}}`},
 		{"tool_result", `{"call_id":"call-1","output":"` + long + `"}`},
-		{"model_response", `{"Provider":"codex","Model":"gpt-6.1-sol","Account":"main","Items":[{"Kind":"message","Text":"보드 행의 상태 점과 라벨을 확인했다."}],"Usage":{"Input":18400,"CachedInput":12000,"Output":2100}}`},
+		{"model_response", `{"Provider":"codex","Model":"gpt-6.1-sol","Account":"main","Items":[{"Kind":"message","Text":"보드 행의 상태 점과 라벨을 확인했다."}],"Usage":{"Known":{"Input":true,"CachedInput":true,"Output":true},"Input":18400,"CachedInput":12000,"Output":2100}}`},
 	} {
 		if err := s.AppendEvent(ctx, implement, event.kind, event.payload, now.Add(-50*time.Minute)); err != nil {
 			return 0, err
 		}
 	}
-	if err := s.FinishRun(ctx, implement, "succeeded", "", `{"summary":"implementation done"}`, store.Usage{Input: 18400, CachedInput: 12000, Output: 2100}, now.Add(-45*time.Minute)); err != nil {
+	if err := s.FinishRun(ctx, implement, "succeeded", "", `{"summary":"implementation done"}`, now.Add(-45*time.Minute)); err != nil {
 		return 0, err
 	}
 	review, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "review", StartedAt: now.Add(-44 * time.Minute)})
@@ -142,13 +142,13 @@ func uicheckRuns(ctx context.Context, s *store.Store, ref graph.TaskRef, now tim
 	for _, event := range []struct{ kind, payload string }{
 		{"tool_call", `{"call_id":"call-2","name":"search","arguments":{"pattern":"status-tag","path":"cmd/theora/console"}}`},
 		{"tool_result", `{"call_id":"call-2","output":"cmd/theora/console/console.css:327 .status-tag{display:inline-flex;align-items:center;gap:4px}"}`},
-		{"model_response", `{"Provider":"codex","Model":"gpt-6.1-sol","Account":"main","Items":[{"Kind":"message","Text":"행 높이와 상태 라벨이 고르다."}],"Usage":{"Input":9200,"CachedInput":7000,"Output":640}}`},
+		{"model_response", `{"Provider":"codex","Model":"gpt-6.1-sol","Account":"main","Items":[{"Kind":"message","Text":"행 높이와 상태 라벨이 고르다."}],"Usage":{"Known":{"Input":true,"CachedInput":true,"Output":true},"Input":9200,"CachedInput":7000,"Output":640}}`},
 	} {
 		if err := s.AppendEvent(ctx, review, event.kind, event.payload, now.Add(-40*time.Minute)); err != nil {
 			return 0, err
 		}
 	}
-	err = s.FinishRun(ctx, review, "succeeded", "", `{"verdict":"pass"}`, store.Usage{Input: 9200, CachedInput: 7000, Output: 640}, now.Add(-35*time.Minute))
+	err = s.FinishRun(ctx, review, "succeeded", "", `{"verdict":"pass"}`, now.Add(-35*time.Minute))
 	return implement, err
 }
 

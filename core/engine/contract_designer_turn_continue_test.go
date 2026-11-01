@@ -92,7 +92,7 @@ func checkDesignInheritedReads(t *testing.T, mode string) {
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
 	designOK(t, err)
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, old.ID, run, "older answer", store.DesignTurnMeta{}, f.clock.Now()))
-	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", store.Usage{}, f.clock.Now()))
+	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", f.clock.Now()))
 	checkpoint := `{"notes":["kept checkpoint"]}`
 	designOK(t, f.db.CompactDesignChat(f.ctx, old.ChatID, checkpoint, nil, false, 0, f.clock.Now()))
 	first := queueDesign(t, f, old.ChatID, "read once")

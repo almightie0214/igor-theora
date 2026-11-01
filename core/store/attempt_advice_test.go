@@ -33,7 +33,7 @@ func newAttemptSource(t *testing.T, s *Store, ref graph.TaskRef, run Run, status
 		t.Fatal(err)
 	}
 	if status != "running" {
-		if err := s.FinishRun(context.Background(), id, status, fail, result, Usage{}, run.StartedAt.Add(time.Minute)); err != nil {
+		if err := s.FinishRun(context.Background(), id, status, fail, result, run.StartedAt.Add(time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -125,7 +125,7 @@ func checkAttemptAdviceChoices(t *testing.T) {
 	if _, err := s.db.Exec(`CREATE TRIGGER deny_choice BEFORE INSERT ON decisions BEGIN SELECT RAISE(ABORT,'denied'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), Usage{}, at); err == nil {
+	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), at); err == nil {
 		t.Fatal("decision failure ignored")
 	}
 	inputCount(t, s.db, `SELECT COUNT(*) FROM runs WHERE stage='advisor' AND status='running'`, 1)
@@ -134,8 +134,9 @@ func checkAttemptAdviceChoices(t *testing.T) {
 		t.Fatal(err)
 	}
 	usage := Usage{Input: 31, Output: 7, CachedInput: 11}
+	recordUsage(t, s, child.ID, usage, at)
 	for i := 0; i < 2; i++ {
-		if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), usage, at); err != nil {
+		if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), at); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -143,7 +144,7 @@ func checkAttemptAdviceChoices(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE tasks SET attempt=2 WHERE goal_id='g' AND id='a'`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), usage, at); err != nil {
+	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), at); err != nil {
 		t.Fatal("historical failure choice cannot be linked after next attempt", err)
 	}
 }
@@ -166,7 +167,7 @@ func checkAttemptChoiceRejections(t *testing.T, s *Store, child int64, value adv
 			wrong.Split = json.RawMessage(`{"tasks":[]}`)
 		}
 		data, _ := json.Marshal(wrong)
-		if err := s.FinishAdvisor(context.Background(), child, "succeeded", "", string(data), Usage{}, at); err == nil {
+		if err := s.FinishAdvisor(context.Background(), child, "succeeded", "", string(data), at); err == nil {
 			t.Fatal("invalid choice accepted", field)
 		}
 	}
@@ -186,7 +187,7 @@ func checkAttemptChoiceRecords(t *testing.T, s *Store, ref graph.TaskRef, child 
 	inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs`, 0)
 	value.Reason = "changed"
 	changed, _ := json.Marshal(value)
-	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(changed), usage, at); err == nil {
+	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(changed), at); err == nil {
 		t.Fatal("conflicting submission accepted")
 	}
 	if got, err := s.RecordDecision(ctx, d, at); err != nil || !reflect.DeepEqual(got, d) {
@@ -226,7 +227,7 @@ func checkAttemptAdviceHuman(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := fmt.Sprintf(`{"request_id":%d,"call_id":"human-submit","verdict":"human","category":"outcome","need":"choose result","reason":"requires user","recommendation":"prefer smaller result"}`, source.Seq)
-	question, chat, err := s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", result, Usage{}, at, "", "sandbox", "need\nreason\nrecommendation")
+	question, chat, err := s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", result, at, "", "sandbox", "need\nreason\nrecommendation")
 	if err != nil || question <= 0 || chat <= 0 {
 		t.Fatal(question, chat, err)
 	}

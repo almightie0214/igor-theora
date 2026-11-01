@@ -266,16 +266,12 @@ func checkCacheRecord(t *testing.T) {
 			_, err := Run(t.Context(), s)
 			loopEqual(t, err, nil)
 			loopEqual(t, len(payloads), 2)
-			first, judged := cacheEvent(t, payloads[0])
-			loopEqual(t, []any{judged, first.Add}, []any{false, map[string]int{"input": tc.primeInput, "cached": tc.primeInput - 5, "write": 5}})
+			_, judged := cacheEvent(t, payloads[0])
+			loopEqual(t, judged, false)
 			second, judged := cacheEvent(t, payloads[1])
-			want := cacheRecord{Add: map[string]int{"input": tc.primeInput, "cached": tc.cached, "write": 0}}
+			want := cacheRecord{}
 			if tc.want != nil {
 				want = *tc.want
-				want.Add = map[string]int{"input": tc.primeInput, "cached": tc.cached, "write": 0}
-				if want.Result != "" && !strings.HasPrefix(want.Result, "hit_") {
-					want.Add["reinput"] = tc.primeInput - tc.cached
-				}
 			}
 			if judged != (tc.want != nil) || !reflect.DeepEqual(second, want) {
 				t.Fatalf("second response: %s; want %+v", payloads[1], want)
@@ -348,22 +344,15 @@ func checkCacheAcrossCompaction(t *testing.T, ctx context.Context) {
 	_, err := Run(ctx, s)
 	loopEqual(t, err, nil)
 	loopEqual(t, x.refresh, 1)
-	judged, cached := []*cacheRecord{}, 0
+	judged := []*cacheRecord{}
 	for _, event := range x.events {
 		if event.Kind != ModelResponse {
 			continue
 		}
 		var value struct{ Cache *cacheRecord }
 		loopEqual(t, json.Unmarshal([]byte(event.Payload), &value), nil)
-		if value.Cache != nil {
-			cached = value.Cache.Add["cached"]
-			_, credited := value.Cache.Add["ka_kept_tokens"]
-			loopEqual(t, credited, false)
-			value.Cache.Add = nil
-		}
 		judged = append(judged, value.Cache)
 	}
-	loopEqual(t, cached, prevInput/4)
 	want := []*cacheRecord{{}, {}, nil, {Result: "compaction", GapSeconds: 880, TTL: "1h", PrevInput: prevInput}}
 	loopEqual(t, judged, want)
 }
@@ -882,11 +871,7 @@ func (x *toolRefreshTrial) checkEvents(t *testing.T, want int) {
 		case ToolResult:
 			results++
 		case ModelResponse:
-			cache, judged := cacheEvent(t, json.RawMessage(event.Payload))
-			if results == 1 {
-				kept := map[string]int{"ttl codex": 4999, "cost cap": 4999, "rewrite cap": 4999, "empty usage cap": 4999, "kept six minutes": 4999}[x.mode]
-				loopEqual(t, cache.Add["ka_kept_tokens"], kept)
-			}
+			_, judged := cacheEvent(t, json.RawMessage(event.Payload))
 			judgments = append(judgments, judged)
 		}
 	}
@@ -900,9 +885,8 @@ func checkToolRefreshEvent(t *testing.T, event EventRecord, fields map[string]js
 	case ModelRequest:
 		loopEqual(t, []string{string(fields["Keep"]), string(fields["Append"])}, []string{"1", "[]"})
 	case ModelResponse:
-		cache, judged := cacheEvent(t, json.RawMessage(event.Payload))
-		want := map[string]int{"ka_reads": 1, "ka_input": 5000, "ka_cached": 4995, "ka_write": 5}
-		loopEqual(t, []any{string(fields["Items"]), judged, cache.Add}, []any{"null", false, want})
+		_, judged := cacheEvent(t, json.RawMessage(event.Payload))
+		loopEqual(t, []any{string(fields["Items"]), judged}, []any{"null", false})
 	}
 }
 

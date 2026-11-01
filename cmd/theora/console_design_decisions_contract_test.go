@@ -84,7 +84,7 @@ func designProposed(t *testing.T, s *store.Store, card, action, state string) in
 	if state == "absent" {
 		result = `{"action":"reply","text":"ordinary answer"}`
 	}
-	if err := s.FinishRun(ctx, run, "succeeded", "", result, store.Usage{}, at); err != nil {
+	if err := s.FinishRun(ctx, run, "succeeded", "", result, at); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetDesignTurnRun(ctx, turn, run); err != nil {
@@ -123,7 +123,7 @@ func finishDesignProposed(t *testing.T, s *store.Store, chat, turn, run int64, s
 		if startErr != nil {
 			t.Fatal(startErr)
 		}
-		if err := s.FinishRun(ctx, other, "succeeded", "", `{}`, store.Usage{}, at); err != nil {
+		if err := s.FinishRun(ctx, other, "succeeded", "", `{}`, at); err != nil {
 			t.Fatal(err)
 		}
 		err = s.AnswerDesignTurn(ctx, turn, other, "other answer", store.DesignTurnMeta{}, at)

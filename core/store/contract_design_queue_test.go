@@ -104,7 +104,7 @@ func checkDesignQueueClaimSnapshot(t *testing.T) {
 	}
 	// Promotion was accepted before the terminal write, so the old input yields.
 	designError(t, s.AnswerDesignTurn(ctx, turns[0].ID, firstRun, "done", DesignTurnMeta{}, at), ErrDesignSteered)
-	designError(t, s.FinishRun(ctx, firstRun, "succeeded", "", "null", Usage{}, at), nil)
+	designError(t, s.FinishRun(ctx, firstRun, "succeeded", "", "null", at), nil)
 	run := fieldRun(t, s, "design", "", true)
 	claimed, err := s.ClaimDesignQueue(ctx, chat, d.ID, 1, run, at)
 	designError(t, err, nil)
@@ -394,7 +394,7 @@ func testDesignQueueHold(t *testing.T) {
 		t.Fatal("canceled input still interrupts")
 	}
 	designError(t, s.AnswerDesignTurn(ctx, active.ID, run, "answer", DesignTurnMeta{}, at), nil)
-	designError(t, s.FinishRun(ctx, run, "succeeded", "", "null", Usage{}, at), nil)
+	designError(t, s.FinishRun(ctx, run, "succeeded", "", "null", at), nil)
 	testDesignHeldDispatch(t, s, queued, held)
 }
 
@@ -413,7 +413,7 @@ func testDesignHeldDispatch(t *testing.T, s *Store, queued, held DesignDelivery)
 			t.Fatal("held contents changed", claimed, turn)
 		}
 		designError(t, s.AnswerDesignTurn(ctx, turn.ID, run, "answer", DesignTurnMeta{}, at), nil)
-		designError(t, s.FinishRun(ctx, run, "succeeded", "", "null", Usage{}, at), nil)
+		designError(t, s.FinishRun(ctx, run, "succeeded", "", "null", at), nil)
 	}
 }
 
@@ -465,7 +465,7 @@ func testDesignSteerDispatch(t *testing.T, s *Store, active, queued, edited Desi
 	nextRun := fieldRun(t, s, "design", "", true)
 	_, err := s.ClaimDesignQueue(ctx, chat, edited.ID, edited.EditVersion, nextRun, at)
 	designError(t, err, ErrDesignQueueChanged)
-	designError(t, s.FinishRun(ctx, run, "interrupted", "interrupted", "null", Usage{}, at), nil)
+	designError(t, s.FinishRun(ctx, run, "interrupted", "interrupted", "null", at), nil)
 	pending, err := s.PendingDesignTurn(ctx)
 	designError(t, err, nil)
 	if pending == nil || pending.ID != edited.ID || pending.Text != edited.Text || pending.Model != edited.Model {
@@ -482,7 +482,7 @@ func testDesignSteerDispatch(t *testing.T, s *Store, active, queued, edited Desi
 		t.Fatal("edited attachment bytes not stored", file)
 	}
 	designError(t, s.AnswerDesignTurn(ctx, edited.ID, nextRun, "answer", DesignTurnMeta{}, at), nil)
-	designError(t, s.FinishRun(ctx, nextRun, "succeeded", "", "null", Usage{}, at), nil)
+	designError(t, s.FinishRun(ctx, nextRun, "succeeded", "", "null", at), nil)
 	pending, err = s.PendingDesignTurn(ctx)
 	designError(t, err, nil)
 	if pending == nil || pending.ID != queued.ID {
@@ -519,7 +519,7 @@ func testDesignQueuePause(t *testing.T, failure bool) {
 			t.Fatal("stop changed an already paused queue", state, after)
 		}
 	}
-	designError(t, s.FinishRun(ctx, run, "interrupted", "interrupted", "null", Usage{}, at), nil)
+	designError(t, s.FinishRun(ctx, run, "interrupted", "interrupted", "null", at), nil)
 	pending, err := s.PendingDesignTurn(ctx)
 	designError(t, err, nil)
 	if pending != nil {
@@ -542,7 +542,7 @@ func fieldRun(t *testing.T, s *Store, stage, result string, open bool) int64 {
 	id, err := s.StartRun(ctx, Run{GoalID: DesignGoal, TaskID: DesignTask, Stage: stage, StartedAt: at})
 	designError(t, err, nil)
 	if !open {
-		designError(t, s.FinishRun(ctx, id, "succeeded", "", result, Usage{}, at), nil)
+		designError(t, s.FinishRun(ctx, id, "succeeded", "", result, at), nil)
 	}
 	return id
 }

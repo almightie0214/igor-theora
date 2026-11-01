@@ -75,7 +75,7 @@ func newAnswerCacheFixture(t *testing.T, ttl string) (*fixture, chan context.Con
 
 func answerCacheResponse(req codex.Request, r codex.Response, ttl string) codex.Response {
 	r.Provider, r.Model, r.Account, r.CacheTTL = "claude", req.Model, "account-a", ttl
-	r.Usage = codex.Usage{Input: 10000, CachedInput: 9000, Output: 3}
+	r.Usage = codex.Usage{Input: 10000, CachedInput: 9000, Output: 3, Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true}}
 	if req.Refresh {
 		r.Usage.CachedInput = 10000
 	}
@@ -154,7 +154,7 @@ func checkAnswerCacheBasis(t *testing.T, f *fixture, round, gapSeconds int) {
 		if record.Refresh {
 			continue
 		}
-		if record.Cache.Add["ka_kept_tokens"] != 9000 || record.Cache.GapSeconds != gapSeconds {
+		if !record.Cache.Kept || record.Usage.CachedInput != 9000 || record.Cache.GapSeconds != gapSeconds {
 			t.Fatal("answer lost the human-wait cache basis", event.Payload)
 		}
 		return

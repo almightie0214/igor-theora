@@ -37,7 +37,7 @@ func newChatCacheFixture(t *testing.T) (*fixture, chan context.Context, chan cod
 		sent <- req
 		r := designAnswer(req, "answer")
 		r.CacheTTL, r.Account, r.Effort, r.ServiceTier = "5m", "account-a", req.Effort, req.ServiceTier
-		r.Usage = codex.Usage{Input: 10000, CachedInput: 9000, Output: 3}
+		r.Usage = codex.Usage{Input: 10000, CachedInput: 9000, Output: 3, Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true}}
 		if req.Refresh {
 			r.Status, r.Items = "incomplete", nil
 		}
@@ -109,7 +109,7 @@ func checkChatCacheCap(t *testing.T) {
 		sent <- req
 		r := designAnswer(req, "answer")
 		r.Provider, r.Model, r.CacheTTL = "claude", "claude-haiku-5-5", "5m"
-		r.Usage = codex.Usage{Input: 10000, CachedInput: 10000}
+		r.Usage = codex.Usage{Input: 10000, CachedInput: 10000, Known: codex.UsageKnown{Input: true, CachedInput: true}}
 		if req.Refresh {
 			r.Status, r.Items = "incomplete", nil
 		}
@@ -168,7 +168,7 @@ func checkChatCacheRecords(t *testing.T, f *fixture, turn store.DesignTurn, read
 		designOK(t, json.Unmarshal([]byte(event.Payload), &record))
 		if record.Refresh {
 			responses++
-			if record.Cache.Add["ka_reads"] != 1 || record.Cache.Add["ka_cached"] != 9000 {
+			if record.Usage.CachedInput != 9000 {
 				t.Fatal(event.Payload)
 			}
 		}
@@ -179,8 +179,8 @@ func checkChatCacheRecords(t *testing.T, f *fixture, turn store.DesignTurn, read
 	runs, err := f.db.Runs(f.waitCtx, designRef(), nil)
 	designOK(t, err)
 	for _, run := range runs {
-		if run.ID == turn.RunID && run.Usage != (store.Usage{Input: 10000 * (reads + 1), CachedInput: 9000 * (reads + 1), Output: 3 * (reads + 1)}) {
-			t.Fatal("Refresh usage not added to finished run", run.Usage)
+		if run.ID == turn.RunID && runUsage(t, f, run.ID) != (store.Usage{Input: 10000 * (reads + 1), CachedInput: 9000 * (reads + 1), Output: 3 * (reads + 1)}) {
+			t.Fatal("Refresh usage not added to finished run", runUsage(t, f, run.ID))
 		}
 	}
 }
@@ -232,7 +232,7 @@ func checkChatCacheNext(t *testing.T) {
 			r.Items, r.Status = nil, "incomplete"
 		}
 		r.Provider, r.Model, r.Account, r.CacheTTL = req.Provider, req.Model, "account-a", "5m"
-		r.Usage = codex.Usage{Input: 10000, CachedInput: 9000, Output: 3}
+		r.Usage = codex.Usage{Input: 10000, CachedInput: 9000, Output: 3, Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true}}
 		return r, nil
 	})
 	f.clock.advance(cacheRefreshInterval)
@@ -271,7 +271,7 @@ func checkChatCacheNext(t *testing.T) {
 		if event.Kind == agent.ModelResponse {
 			var record cacheObservation
 			designOK(t, json.Unmarshal([]byte(event.Payload), &record))
-			if record.Cache.Add["ka_kept_tokens"] != 9000 || record.Cache.GapSeconds != 360 {
+			if !record.Cache.Kept || record.Usage.CachedInput != 9000 || record.Cache.GapSeconds != 360 {
 				t.Fatal("inherited Refresh basis lost", event.Payload)
 			}
 			return
@@ -353,7 +353,7 @@ func checkChatCacheShutdown(t *testing.T) {
 	turn = readDesignTurn(t, f, turn)
 	events, err := f.db.Events(f.waitCtx, turn.RunID)
 	designOK(t, err)
-	if !strings.Contains(events[len(events)-1].Payload, `"ka_reads":1`) {
+	if events[len(events)-1].Kind != agent.ModelResponse || !strings.Contains(events[len(events)-1].Payload, `"Refresh":true`) || runUsage(t, f, turn.RunID) != (store.Usage{Input: 16, CachedInput: 9, Output: 4}) {
 		t.Fatal("Run returned before Refresh result persisted", events)
 	}
 }

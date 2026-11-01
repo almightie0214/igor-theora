@@ -91,7 +91,7 @@ func (s *Store) startSideRun(ctx context.Context, run Run, title, spec string) (
 }
 
 func checkSideRunStart(run Run) error {
-	if run.ID != 0 || run.Failure != "" || !run.FinishedAt.IsZero() || run.Result != "" || run.Progress != "" || run.Model != "" || run.Usage != (Usage{}) {
+	if run.ID != 0 || run.Failure != "" || !run.FinishedAt.IsZero() || run.Result != "" || run.Progress != "" || run.Model != "" {
 		return fmt.Errorf("start %s run requires empty output fields", run.Stage)
 	}
 	if (run.Status != "" && run.Status != "running") || run.StartedAt.IsZero() {

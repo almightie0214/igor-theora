@@ -127,18 +127,6 @@ func (e *Engine) chatCheckpointCall(ctx context.Context, a *attemptState, spec *
 		return codex.Response{}, err
 	}
 	resp, err := spec.Provider.Complete(ctx, req)
-	usage := codex.Usage{}
-	if err == nil {
-		usage = resp.Usage
-	}
-	for _, tried := range resp.Tried {
-		usage.Input += tried.Usage.Input
-		usage.CachedInput += tried.Usage.CachedInput
-		usage.Output += tried.Usage.Output
-	}
-	a.usage.Input += usage.Input
-	a.usage.CachedInput += usage.CachedInput
-	a.usage.Output += usage.Output
 	if err != nil {
 		return resp, errors.Join(err, e.writeNote(ctx, a.runID, map[string]any{"provider_error": err.Error(), "provider_tried": resp.Tried}))
 	}

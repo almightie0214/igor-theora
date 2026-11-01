@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -79,24 +78,18 @@ func judgePCMonth(ctx context.Context, judge *config.Judge, now time.Time, row c
 		row["status"] = lang.Text(lang.Current(), "미확인")
 		return
 	}
-	s, err := store.OpenReadOnly(filepath.Join(home, "data", "core.sqlite3"))
+	month, err := jevMonth(ctx, home, now)
 	if err != nil {
 		row["status"] = lang.Text(lang.Current(), "미확인")
 		return
 	}
-	month, err := s.JevMonth(ctx, now)
-	err = errors.Join(err, s.Close())
-	if err != nil {
-		row["status"] = lang.Text(lang.Current(), "미확인")
-		return
-	}
-	row["pc_month_cost"] = judgeCostText(month.EstimatedUSD)
+	row["pc_month_cost"] = judgeCostText(month)
 	if judge.MonthlyUSDCap > 0 {
-		percent := math.Round(month.EstimatedUSD / judge.MonthlyUSDCap * 100)
+		percent := math.Round(month / judge.MonthlyUSDCap * 100)
 		if !math.IsInf(percent, 0) {
 			row["percent"] = percent
 		}
-		if month.EstimatedUSD >= judge.MonthlyUSDCap {
+		if month >= judge.MonthlyUSDCap {
 			row["status"] = lang.Text(lang.Current(), "한도 도달")
 		}
 	}

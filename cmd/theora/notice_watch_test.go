@@ -24,7 +24,6 @@ func TestPushWatch(t *testing.T) {
 	t.Run("registration race", checkPushWatchRegistration)
 	t.Run("watch shutdown", checkPushWatchJoin)
 	t.Run("home signal", checkPushWatchHome)
-	t.Run("Jev journal retry", checkPushWatchJev)
 }
 
 type pushWatchCase struct {

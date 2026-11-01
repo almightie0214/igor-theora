@@ -204,9 +204,6 @@ func (e *Engine) refreshCache(ctx context.Context, s cacheSnapshot) error {
 	if err := e.deps.Store.AppendEvent(writeCtx, s.runID, agent.ModelResponse, string(payload), e.deps.Clock.Now()); err != nil {
 		return err
 	}
-	if err := e.deps.Store.AddRunUsage(writeCtx, s.runID, store.Usage{Input: resp.Usage.Input, Output: resp.Usage.Output, CachedInput: resp.Usage.CachedInput}); err != nil {
-		return err
-	}
 	if resp.Status == "failed" {
 		return fmt.Errorf("cache refresh failed: %s", resp.Error)
 	}

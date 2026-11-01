@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -20,7 +19,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -627,7 +625,6 @@ func caseUICheckHomeSource(t *testing.T) {
 			if settingsDir() != source {
 				t.Fatal("command did not restore its caller's home")
 			}
-			checkUICheckSpending(t, source, row.captures)
 			for _, request := range h.seen() {
 				want := ""
 				if row.key {
@@ -641,21 +638,6 @@ func caseUICheckHomeSource(t *testing.T) {
 				t.Fatal(h.out.String())
 			}
 		})
-	}
-}
-
-func checkUICheckSpending(t *testing.T, source string, calls int) {
-	if calls == 0 {
-		return
-	}
-	ledger, err := store.OpenReadOnly(filepath.Join(filepath.Dir(source), "data", "core.sqlite3"))
-	designOK(t, err)
-	month, err := ledger.JevMonth(contractContext(t), time.Now())
-	designOK(t, err)
-	designOK(t, ledger.Close())
-	want := float64(calls*5) * config.DefaultJudgeUSDPerMillionInput / 1000000
-	if math.Abs(month.EstimatedUSD-want) > 1e-12 {
-		t.Fatal("uicheck spending escaped the original home", month, want)
 	}
 }
 

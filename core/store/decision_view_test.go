@@ -132,10 +132,10 @@ func checkDecisionViewAdvice(t *testing.T) {
 	if decisionViewDetail(t, reader, waiting).Verdict != "running" {
 		t.Fatal("separate request commit not visible")
 	}
-	designError(t, s.FinishAdvisor(ctx, child.ID, "interrupted", graph.Interrupted, "{}", Usage{}, at), nil)
+	designError(t, s.FinishAdvisor(ctx, child.ID, "interrupted", graph.Interrupted, "{}", at), nil)
 	child = decisionViewStart(t, s, waiting)
 	result := fmt.Sprintf(`{"request_id":%d,"verdict":"redirect","instruction":"Instruction TOKEN","reason":"change"}`, waiting.Seq)
-	designError(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, Usage{}, at), nil)
+	designError(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, at), nil)
 	v := decisionViewDetail(t, reader, waiting)
 	if v.Verdict != "redirect" || len(v.Advice) != 2 || v.Advice[0].RunStatus != "interrupted" || v.Advice[0].Status != "error" || v.Advice[1].RunID != strconv.FormatInt(child.ID, 10) || v.Advice[1].Result != result || v.ResponseStatus != "unrecorded" {
 		t.Fatal(v)
@@ -167,7 +167,7 @@ func checkDecisionViewOutcomes(t *testing.T, s, reader *Store, parent int64) {
 			body = fmt.Sprintf(`{"request_id":%d,"error":"provider failed"}`, d.Seq)
 		}
 		// The result and its linked input commit together.
-		designError(t, s.FinishAdvisor(ctx, r.ID, status, failure, body, Usage{}, at), nil)
+		designError(t, s.FinishAdvisor(ctx, r.ID, status, failure, body, at), nil)
 		got := decisionViewDetail(t, reader, d)
 		if got.Verdict != outcome || got.Advice[0].Result != body {
 			t.Fatal(got)
@@ -183,7 +183,7 @@ func checkDecisionViewLinks(t *testing.T) {
 	designError(t, s.db.QueryRow(`SELECT parent_run FROM runs WHERE id=(SELECT advisor_run FROM human_questions WHERE id=?)`, f.question).Scan(&parent), nil)
 	d := decisionViewRecord(t, s, parent, "original")
 	r := decisionViewStart(t, s, d)
-	designError(t, s.FinishAdvisor(ctx, r.ID, "succeeded", "", fmt.Sprintf(`{"request_id":%d,"verdict":"redirect","instruction":"choose another"}`, d.Seq), Usage{}, at), nil)
+	designError(t, s.FinishAdvisor(ctx, r.ID, "succeeded", "", fmt.Sprintf(`{"request_id":%d,"verdict":"redirect","instruction":"choose another"}`, d.Seq), at), nil)
 	_, err := s.AnswerTaskChat(ctx, f.chat, f.turn, f.run, f.question, "explicit answer", at)
 	designError(t, err, nil)
 	decisionViewRecord(t, s, parent, "subsequent response mentions D"+fmt.Sprint(d.Seq))
@@ -198,7 +198,7 @@ func checkDecisionViewLinks(t *testing.T) {
 		t.Fatal("read changed canonical rows or state")
 	}
 	designError(t, s.AnswerDesignTurn(ctx, f.turn, f.run, "done", DesignTurnMeta{}, at), nil)
-	designError(t, s.FinishRun(ctx, f.run, "succeeded", "", "{}", Usage{}, at), nil)
+	designError(t, s.FinishRun(ctx, f.run, "succeeded", "", "{}", at), nil)
 	_, err = s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='closed: end' WHERE goal_id='g' AND id='a'`)
 	designError(t, err, nil)
 	designError(t, s.DeleteDesignChat(ctx, f.chat), nil)
@@ -228,7 +228,7 @@ func checkDecisionViewSnapshot(t *testing.T) {
 	called := false
 	wrapGoalCardRead(t, reader, path, "SELECT r.id,r.status", func() {
 		called = true
-		writeErr = s.FinishAdvisor(ctx, child.ID, "succeeded", "", fmt.Sprintf(`{"request_id":%d,"verdict":"ok"}`, d.Seq), Usage{}, at)
+		writeErr = s.FinishAdvisor(ctx, child.ID, "succeeded", "", fmt.Sprintf(`{"request_id":%d,"verdict":"ok"}`, d.Seq), at)
 		if writeErr == nil {
 			_, writeErr = s.db.Exec(`UPDATE goals SET title='new title' WHERE id='g'`)
 		}
@@ -294,7 +294,7 @@ func checkDecisionViewErrors(t *testing.T) {
 				designError(t, err, nil)
 			case "result":
 				r := decisionViewStart(t, s, d)
-				designError(t, s.FinishRun(ctx, r.ID, "succeeded", "", `{"request_id":999,"verdict":"ok"}`, Usage{}, designAt()), nil)
+				designError(t, s.FinishRun(ctx, r.ID, "succeeded", "", `{"request_id":999,"verdict":"ok"}`, designAt()), nil)
 			}
 			if _, err := s.DecisionDetail(ctx, d.Seq); err == nil {
 				t.Fatal("broken detail accepted")

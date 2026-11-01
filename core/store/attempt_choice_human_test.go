@@ -29,7 +29,7 @@ func storedFailureHuman(t *testing.T, s *Store, source int64, event Event) (int6
 	}
 	value := advisorValue{RequestID: event.Seq, Verdict: "human", CallID: fmt.Sprintf("ask-%d", event.Seq), Category: "outcome", Need: "choose result", Reason: "requires user", Recommendation: "keep original outcome"}
 	data, _ := json.Marshal(value)
-	question, _, err := s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", string(data), Usage{}, designAt(), "", "sandbox", "need\nreason\nrecommendation")
+	question, _, err := s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", string(data), designAt(), "", "sandbox", "need\nreason\nrecommendation")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func checkAttemptHumanFollowup(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ := json.Marshal(advisorValue{RequestID: event.Seq, Verdict: "continue", CallID: "actual-continue", Reason: "user answered", Instruction: "retain original result"})
-	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), Usage{}, designAt()); err != nil {
+	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), designAt()); err != nil {
 		t.Fatal(err)
 	}
 	checkAttemptHumanDelivery(t, s, ref, source)
@@ -220,7 +220,7 @@ func checkAttemptHumanOrigins(t *testing.T) {
 				t.Fatal("forged answer admitted")
 			}
 			data, _ := json.Marshal(advisorValue{RequestID: next.Seq, Verdict: "continue", CallID: "finish", Reason: "new approach", Instruction: "same result"})
-			if err := s.FinishAdvisor(ctx, follow.ID, "succeeded", "", string(data), Usage{}, designAt()); err == nil {
+			if err := s.FinishAdvisor(ctx, follow.ID, "succeeded", "", string(data), designAt()); err == nil {
 				t.Fatal("forged answer linked as result")
 			}
 			after, err := s.Events(ctx, source)

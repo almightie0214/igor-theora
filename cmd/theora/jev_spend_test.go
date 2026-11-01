@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -20,22 +19,9 @@ import (
 )
 
 func TestJevCalls(t *testing.T) {
-	t.Run("PC sum and returning writer", checkJevPC)
-	t.Run("posting orders", checkJevPosting)
-	t.Run("central failure", checkJevWriteFailure)
+	t.Run("PC sum and cap", checkJevPC)
 	t.Run("in flight", checkJevFlight)
-	t.Run("price and UTC posting snapshot", checkJevSnapshot)
 	t.Run("errors", checkJevErrors)
-	for _, row := range []struct {
-		name                  string
-		cancel, expire, image bool
-	}{
-		{"cancel then write", true, false, false},
-		{"cancel then record deadline", true, true, false},
-		{"image record deadline", false, true, true},
-	} {
-		t.Run(row.name, func(t *testing.T) { checkJevRecordWait(t, row.cancel, row.expire, row.image) })
-	}
 }
 
 type jevFixture struct {
@@ -65,8 +51,11 @@ func newJevFixture(t *testing.T) *jevFixture {
 		return jevResponse(1000000), nil
 	})}
 	entries := []projectEntry{}
-	for _, name := range []string{"alpha", "beta"} {
+	for _, name := range []string{"alpha", "beta", "home"} {
 		root := t.TempDir()
+		if name == "home" {
+			root = filepath.Dir(home)
+		}
 		s, err := store.Open(filepath.Join(root, ".theora", "data", "core.sqlite3"))
 		designOK(t, err)
 		t.Cleanup(func() { designOK(t, s.Close()) })
@@ -74,8 +63,7 @@ func newJevFixture(t *testing.T) *jevFixture {
 		f.paths = append(f.paths, root)
 		entries = append(entries, projectEntry{Name: name, Path: root})
 	}
-	// Repeated home/project spellings must not multiply the imported rows.
-	entries = append(entries, projectEntry{Name: "alpha again", Path: f.paths[0]}, projectEntry{Name: "home", Path: filepath.Dir(home)})
+	entries = append(entries, projectEntry{Name: "alpha again", Path: f.paths[0]})
 	writeTestFile(t, filepath.Join(home, "projects.json"), string(mustJSON(t, entries)))
 	return f
 }
@@ -84,149 +72,65 @@ func jevResponse(tokens int) *http.Response {
 	return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(fmt.Sprintf(`{"answers":{"q":{"noul":0.8}},"usage":{"input_tokens":%d,"output_tokens":3}}`, tokens)))}
 }
 
-// A judge call writes both rows: the project audit the PC ledger imports and the usage row.
-func (f *jevFixture) audit(t *testing.T, s *store.Store, tokens int64, spend *store.JudgeSpend) {
-	designOK(t, s.AddJudgeUsage(contractContext(t), store.JudgeUsage{At: f.at, Purpose: "memory", Model: "typesafe:jev-preview", Requests: 1, InputTokens: tokens, Spend: spend}))
-	designOK(t, s.AddJudgeCall(contractContext(t), store.JudgeCall{At: f.at, Purpose: "memory", Provider: "typesafe", Model: "jev-preview", Input: tokens}))
+func (f *jevFixture) usage(t *testing.T, s *store.Store, tokens int64) {
+	usd := f.judge.settings.Cost(tokens)
+	designOK(t, s.AddJudgeCall(contractContext(t), store.JudgeCall{At: f.at, Purpose: "memory", Provider: "typesafe", Model: "jev-preview", Input: tokens, EstimatedUSD: &usd}))
 }
 
-func (f *jevFixture) observe(t *testing.T) store.JevSpendMonth {
-	month, err := (&jevCall{home: f.home}).observe(contractContext(t), f.judge.settings, f.at, nil)
+func (f *jevFixture) month(t *testing.T) float64 {
+	total, err := jevMonth(contractContext(t), f.home, f.at)
 	designOK(t, err)
-	return month
+	return total
 }
 
-func (f *jevFixture) call(ctx context.Context) (judgeSnapshot, error) {
+func (f *jevFixture) call(ctx context.Context) (codex.Usage, error) {
 	j, _ := f.judge.Snapshot()
-	snapshot := j.(judgeSnapshot)
-	_, _, err := snapshot.Nouls(ctx, "state", []codex.JudgeQuestion{{ID: "q"}})
-	return snapshot, err
+	_, usage, err := j.Nouls(ctx, "state", []codex.JudgeQuestion{{ID: "q"}})
+	return usage, err
 }
 
 func checkJevPC(t *testing.T) {
 	f := newJevFixture(t)
-	f.audit(t, f.projects[0], 1000000, nil)
-	f.audit(t, f.projects[1], 1000000, nil)
-	home, err := store.Open(filepath.Join(f.home, "data", "core.sqlite3"))
-	designOK(t, err)
-	f.audit(t, home, 500000, nil)
-	designOK(t, home.Close())
+	f.usage(t, f.projects[0], 1000000)
+	f.usage(t, f.projects[1], 1000000)
+	f.usage(t, f.projects[2], 500000)
 	if !f.judge.Ready() || !f.judge.Supports("uicheck") {
 		t.Fatal("prepared Jev is not ready")
 	}
-	before, err := store.OpenReadOnly(filepath.Join(f.home, "data", "core.sqlite3"))
+	usage, err := f.call(contractContext(t))
 	designOK(t, err)
-	month, err := before.JevMonth(contractContext(t), f.at)
-	designOK(t, err)
-	designOK(t, before.Close())
-	if month.EstimatedUSD != 0 {
-		t.Fatal("readiness posted spending", month)
+	f.usage(t, f.projects[0], int64(usage.Input))
+	if got := f.month(t); got != 3.5 {
+		t.Fatal("registered projects and call", got)
 	}
-	_, err = f.call(contractContext(t))
-	designOK(t, err)
-	if got := f.observe(t).EstimatedUSD; got != 3.5 {
-		t.Fatal("two projects, home and direct call", got)
-	}
-	// An old engine completes after the new direct CLI call, then a returning old writer adds another row.
 	for _, tokens := range []int64{500000, 1000000} {
 		f.at = f.at.Add(time.Second)
-		f.audit(t, f.projects[0], tokens, nil)
-		f.observe(t)
+		f.usage(t, f.projects[0], tokens)
 	}
-	if month := f.observe(t); month.EstimatedUSD != 5 || month.Warning == nil {
-		t.Fatal("late/returning writer not imported", month)
+	if got := f.month(t); got != 5 {
+		t.Fatal("project usage", got)
 	}
 	if _, err := f.call(contractContext(t)); !errors.Is(err, engine.ErrJudgeOff) || f.calls.Load() != 1 {
 		t.Fatal("PC cap sent a request", err, f.calls.Load())
 	}
+	row := consoleRow{}
+	judgePCMonth(contractContext(t), f.judge.settings, f.at, row)
+	if row["pc_month_cost"] != "$5.0000" || row["percent"] != float64(100) || row["status"] != "한도 도달" {
+		t.Fatal("PC month display", row)
+	}
 	price := 9.0
 	f.judge.settings.USDPerMillionInput = &price
-	if got := f.observe(t).EstimatedUSD; got != 5 {
-		t.Fatal("import repriced", got)
+	if got := f.month(t); got != 5 {
+		t.Fatal("stored usage repriced", got)
 	}
 	writeTestFile(t, filepath.Join(f.home, "projects.json"), `[]`)
-	if got := f.observe(t).EstimatedUSD; got != 5 {
-		t.Fatal("unregistration erased spending", got)
+	if got := f.month(t); got != 0 {
+		t.Fatal("removed project still counted", got)
 	}
 	f.at = f.at.AddDate(0, 1, 0)
 	f.judge.settings.MonthlyUSDCap = 0
 	_, err = f.call(contractContext(t))
 	designOK(t, err)
-	if month := f.observe(t); month.EstimatedUSD != 9 || month.Warning != nil {
-		t.Fatal("new UTC month / explicit unlimited cap", month)
-	}
-}
-
-func checkJevPosting(t *testing.T) {
-	for _, order := range []string{"central first", "audit first", "concurrent"} {
-		t.Run(order, func(t *testing.T) {
-			f := newJevFixture(t)
-			ctx := contractContext(t)
-			j, _ := f.judge.Snapshot()
-			snapshot := j.(judgeSnapshot)
-			done := make(chan error, 1)
-			if order != "central first" {
-				f.wire = func(r *http.Request) (*http.Response, error) {
-					spend := snapshot.JudgeSpend()
-					if spend == nil {
-						return nil, errors.New("missing logical call identity")
-					}
-					spend.EstimatedUSD = 1
-					err := f.projects[0].AddJudgeUsage(r.Context(), store.JudgeUsage{At: f.at, Purpose: "memory", Model: "typesafe:jev-preview", Requests: 1, InputTokens: 1000000, Spend: spend})
-					if err != nil {
-						return nil, err
-					}
-					observe := func() error {
-						_, err := (&jevCall{home: f.home}).observe(ctx, snapshot.settings, f.at, nil)
-						return err
-					}
-					if order == "concurrent" {
-						go func() { done <- observe() }()
-					} else if err := observe(); err != nil {
-						return nil, err
-					}
-					return jevResponse(1000000), nil
-				}
-			}
-			_, _, err := snapshot.Nouls(ctx, "state", []codex.JudgeQuestion{{ID: "q"}})
-			designOK(t, err)
-			if order == "concurrent" {
-				designOK(t, <-done)
-			}
-			if order == "central first" {
-				f.audit(t, f.projects[1], 1000000, snapshot.JudgeSpend())
-			}
-			if got := f.observe(t).EstimatedUSD; got != 1 {
-				t.Fatal("logical call counted twice", got)
-			}
-		})
-	}
-}
-
-func checkJevWriteFailure(t *testing.T) {
-	f := newJevFixture(t)
-	f.wire = func(r *http.Request) (*http.Response, error) {
-		db, err := sql.Open("sqlite", filepath.Join(f.home, "data", "core.sqlite3"))
-		if err != nil {
-			return nil, err
-		}
-		_, err = db.ExecContext(r.Context(), `CREATE TRIGGER deny_spending BEFORE INSERT ON jev_spend BEGIN SELECT RAISE(ABORT,'disk full'); END`)
-		err = errors.Join(err, db.Close())
-		return jevResponse(1000000), err
-	}
-	snapshot, err := f.call(contractContext(t))
-	if err == nil || errors.Is(err, engine.ErrJudgeOff) || f.calls.Load() != 1 || snapshot.JudgeSpend() == nil {
-		t.Fatal("central failure retried or lost metadata", err, f.calls.Load(), snapshot.JudgeSpend())
-	}
-	f.audit(t, f.projects[0], 1000000, snapshot.JudgeSpend())
-	db, err := sql.Open("sqlite", filepath.Join(f.home, "data", "core.sqlite3"))
-	designOK(t, err)
-	_, err = db.ExecContext(contractContext(t), `DROP TRIGGER deny_spending`)
-	designOK(t, err)
-	designOK(t, db.Close())
-	if got := f.observe(t).EstimatedUSD; got != 1 {
-		t.Fatal("audit did not fill central failure", got)
-	}
 }
 
 func checkJevFlight(t *testing.T) {
@@ -252,191 +156,19 @@ func checkJevFlight(t *testing.T) {
 		select {
 		case <-arrived:
 		case <-ctx.Done():
-			t.Fatal("network held a spending transaction", ctx.Err())
+			t.Fatal("network held a transaction", ctx.Err())
 		}
 	}
 	close(release)
 	for range 2 {
 		designOK(t, <-done)
+		f.usage(t, f.projects[0], 1000000)
 	}
-	if got := f.observe(t).EstimatedUSD; got != 2 {
+	if got := f.month(t); got != 2 {
 		t.Fatal("in-flight usage lost", got)
 	}
 	if _, err := f.call(ctx); !errors.Is(err, engine.ErrJudgeOff) || f.calls.Load() != 2 {
 		t.Fatal("post-flight cap", err, f.calls.Load())
-	}
-}
-
-func checkJevSnapshot(t *testing.T) {
-	f := newJevFixture(t)
-	before := f.at
-	arrived, release := make(chan struct{}), make(chan struct{})
-	f.wire = func(r *http.Request) (*http.Response, error) {
-		close(arrived)
-		select {
-		case <-release:
-			return jevResponse(1000000), nil
-		case <-r.Context().Done():
-			return nil, r.Context().Err()
-		}
-	}
-	ctx, cancel := context.WithCancel(contractContext(t))
-	defer cancel()
-	result := make(chan judgeSnapshot, 1)
-	done := make(chan error, 1)
-	go func() { snapshot, err := f.call(ctx); result <- snapshot; done <- err }()
-	select {
-	case <-arrived:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	f.at = f.at.Add(2 * time.Minute)
-	*f.judge.settings.USDPerMillionInput = 9
-	close(release)
-	designOK(t, <-done)
-	snapshot := <-result
-	f.audit(t, f.projects[0], 1000000, snapshot.JudgeSpend())
-	if got := f.observe(t).EstimatedUSD; got != 0 {
-		t.Fatal("late audit used completion month", got)
-	}
-	s, err := store.OpenReadOnly(filepath.Join(f.home, "data", "core.sqlite3"))
-	designOK(t, err)
-	month, err := s.JevMonth(ctx, before)
-	designOK(t, err)
-	designOK(t, s.Close())
-	if month.EstimatedUSD != 1 || !snapshot.JudgeSpend().At.Equal(before) {
-		t.Fatal("in-flight price or posting time changed", month, snapshot.JudgeSpend())
-	}
-}
-
-type jevWriteContext struct {
-	context.Context
-	waiting chan struct{}
-	until   time.Time
-}
-
-func (c jevWriteContext) Deadline() (time.Time, bool) { return c.until, true }
-func (c jevWriteContext) Done() <-chan struct{} {
-	select {
-	case c.waiting <- struct{}{}:
-	default:
-	}
-	return c.Context.Done()
-}
-func (c jevWriteContext) Err() error {
-	if c.Context.Err() != nil {
-		return context.DeadlineExceeded
-	}
-	return nil
-}
-
-type jevRecordWait struct {
-	f        *jevFixture
-	snapshot judgeSnapshot
-	cancel   context.CancelFunc
-	waiting  chan struct{}
-	expiry   chan context.CancelFunc
-	result   chan error
-	release  func() error
-}
-
-func newJevRecordWait(t *testing.T, image bool) *jevRecordWait {
-	f := newJevFixture(t)
-	ctx, cancel := context.WithCancel(contractContext(t))
-	w := &jevRecordWait{f: f, cancel: cancel, waiting: make(chan struct{}, 1), expiry: make(chan context.CancelFunc, 1), result: make(chan error, 1)}
-	f.judge.withTimeout = func(parent context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
-		if limit <= 0 || parent.Err() != nil || parent.Done() != nil {
-			t.Error("record must have a finite, caller-independent lifetime", limit, parent.Err())
-		}
-		writing, end := context.WithCancel(parent)
-		w.expiry <- end
-		return jevWriteContext{Context: writing, waiting: w.waiting, until: f.at.Add(limit)}, end
-	}
-	locked := make(chan func() error, 1)
-	f.wire = func(r *http.Request) (*http.Response, error) {
-		release, err := codex.LockFile(r.Context(), filepath.Join(f.home, "data", "core.sqlite3.jev.lock"))
-		locked <- release
-		if err != nil {
-			return nil, err
-		}
-		return jevResponse(1000000), nil
-	}
-	finished := make(chan struct{})
-	j, _ := f.judge.Snapshot()
-	w.snapshot = j.(judgeSnapshot)
-	go func() {
-		defer close(finished)
-		images := map[string]codex.JudgeImage(nil)
-		if image {
-			images = map[string]codex.JudgeImage{"shot": {Format: "png", Data: []byte("png")}}
-		}
-		_, _, err := w.snapshot.NoulsImages(ctx, "state", images, []codex.JudgeQuestion{{ID: "q"}})
-		w.result <- err
-	}()
-	select {
-	case w.release = <-locked:
-	case err := <-w.result:
-		t.Fatal("call ended before lock acquisition", err)
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	t.Cleanup(func() {
-		cancel()
-		if w.release != nil {
-			if err := w.release(); err != nil {
-				t.Error(err)
-			}
-		}
-		<-finished
-	})
-	return w
-}
-
-func checkJevRecordWait(t *testing.T, cancelCaller, expire, image bool) {
-	w := newJevRecordWait(t, image)
-	ctx := contractContext(t)
-	select {
-	case <-w.waiting:
-	case err := <-w.result:
-		t.Fatal("record did not wait on the real lock", err)
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	if cancelCaller {
-		w.cancel()
-	}
-	var wantErr error
-	if expire {
-		wantErr = context.DeadlineExceeded
-		(<-w.expiry)()
-	} else {
-		designOK(t, w.release())
-		w.release = nil
-	}
-	var err error
-	select {
-	case err = <-w.result:
-	case <-ctx.Done():
-		t.Fatal("record kept the call waiting", ctx.Err())
-	}
-	checkJevRecordResult(t, w, err, wantErr)
-}
-
-func checkJevRecordResult(t *testing.T, w *jevRecordWait, err, wantErr error) {
-	if !errors.Is(err, wantErr) || errors.Is(err, engine.ErrJudgeOff) || w.f.calls.Load() != 1 {
-		t.Fatal("record failure retried, hidden or misclassified", err, w.f.calls.Load())
-	}
-	spend := w.snapshot.JudgeSpend()
-	if spend == nil || spend.Key == "" || !spend.At.Equal(w.f.at) || spend.EstimatedUSD != 1 {
-		t.Fatal("record wait lost cost metadata", spend)
-	}
-	if w.release != nil {
-		designOK(t, w.release())
-		w.release = nil
-	}
-	w.f.audit(t, w.f.projects[0], 1000000, spend)
-	if got := w.f.observe(t).EstimatedUSD; got != 1 {
-		t.Fatal("audit did not fill timed-out recording", got)
 	}
 }
 
@@ -449,13 +181,13 @@ func checkJevUnauthorized(t *testing.T, revision string, err error) {
 }
 
 func checkJevErrors(t *testing.T) {
-	for _, kind := range []string{"registry", "audit", "401", "cancel", "retry"} {
+	for _, kind := range []string{"registry", "database", "401", "cancel", "retry"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newJevFixture(t)
 			switch kind {
 			case "registry":
 				writeTestFile(t, filepath.Join(f.home, "projects.json"), `broken`)
-			case "audit":
+			case "database":
 				broken := t.TempDir()
 				writeTestFile(t, filepath.Join(broken, ".theora", "data", "core.sqlite3"), "not a database")
 				writeTestFile(t, filepath.Join(f.home, "projects.json"), string(mustJSON(t, []projectEntry{{Name: "broken", Path: broken}})))
@@ -478,23 +210,25 @@ func checkJevErrors(t *testing.T) {
 				cancel()
 			}
 			defer cancel()
-			_, err := f.call(ctx)
+			usage, err := f.call(ctx)
 			if kind == "retry" {
 				designOK(t, err)
-				if f.calls.Load() != 2 || f.observe(t).EstimatedUSD != 2 {
-					t.Fatal("retry usage lost", f.calls.Load())
+				if f.calls.Load() != 2 || usage.Input != 2000000 {
+					t.Fatal("retry usage lost", f.calls.Load(), usage)
 				}
 				return
 			}
 			if err == nil {
 				t.Fatal("error hidden", kind)
 			}
-			want := int32(0)
-			if kind == "401" {
-				want = 1
-			}
+			want := map[string]int32{"401": 1}[kind]
 			if f.calls.Load() != want {
 				t.Fatal("unexpected transmission", kind, f.calls.Load())
+			}
+			if kind == "registry" || kind == "database" {
+				if !errors.Is(err, engine.ErrJudgeOff) {
+					t.Fatal("read failure did not disable judging", err)
+				}
 			}
 			if kind == "401" {
 				checkJevUnauthorized(t, f.judge.Revision(), err)

@@ -167,7 +167,7 @@ func decisionReadHistorySeed(t *testing.T, s *store.Store, project string, d sto
 	child, err := s.StartAdvisor(ctx, d.RunID, question.Seq, "question", question.Payload, at)
 	designOK(t, err)
 	result := fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"%s question","instruction":"choose direction","reason":"human boundary"}`, question.Seq, marker)
-	designOK(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, store.Usage{}, at))
+	designOK(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, at))
 	questions, err := s.HumanQuestions(ctx, ref)
 	designOK(t, err)
 	if len(questions) != 1 {

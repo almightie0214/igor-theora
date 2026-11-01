@@ -243,12 +243,12 @@ func (s *Store) SetDesignTurnRun(ctx context.Context, id, runID int64) (err erro
 }
 
 // The reply is durable before the turn is exposed; the run stays open for cleanup and a stopped turn cannot consume it.
-func (s *Store) SetDesignRunResult(ctx context.Context, runID int64, result any, usage Usage) error {
+func (s *Store) SetDesignRunResult(ctx context.Context, runID int64, result any) error {
 	data, err := json.Marshal(result)
 	if err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE runs SET result=?,input_tokens=?,output_tokens=?,cached_input_tokens=? WHERE id=? AND stage IN ('design','design_review') AND status='running'`, string(data), usage.Input, usage.Output, usage.CachedInput, runID)
+	res, err := s.db.ExecContext(ctx, `UPDATE runs SET result=? WHERE id=? AND stage IN ('design','design_review') AND status='running'`, string(data), runID)
 	return affected(res, err, "save open design run result")
 }
 
@@ -493,12 +493,12 @@ func (s *Store) DesignChatSnapshot(ctx context.Context, id int64) (chat DesignCh
 	return chat, turns, tx.Commit()
 }
 
-const designTurnColumns = `t.id,t.chat_id,t.kind,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),t.notice,COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END,COALESCE(t.decision,''),t.accepts_choices,COALESCE(t.compacted_at,''),t.unread,COALESCE(t.answers,''),COALESCE(t.choice_closed_at,''),COALESCE(t.task_question_seq,0),
+const designTurnColumns = `t.id,t.chat_id,t.kind,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),t.notice,COALESCE(t.answered_at,''),t.error,COALESCE(u.input-u.cached_input,0),COALESCE(u.output,0),COALESCE(u.cached_input,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END,COALESCE(t.decision,''),t.accepts_choices,COALESCE(t.compacted_at,''),t.unread,COALESCE(t.answers,''),COALESCE(t.choice_closed_at,''),COALESCE(t.task_question_seq,0),
  COALESCE((SELECT i.id FROM design_chats c JOIN task_inputs i ON i.goal_id=c.task_goal_id AND i.task_id=c.task_id
  WHERE c.id=t.chat_id AND i.source_question=t.task_question_seq AND i.kind='human_answer'),0)`
 
 func designTurns(ctx context.Context, q designQuery, where string, args ...any) ([]DesignTurn, error) {
-	rows, err := q.QueryContext(ctx, `SELECT `+designTurnColumns+` FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
+	rows, err := q.QueryContext(ctx, `SELECT `+designTurnColumns+` FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id LEFT JOIN `+usageTokensSQL("run_id")+` u ON u.run_id=t.run_id WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}

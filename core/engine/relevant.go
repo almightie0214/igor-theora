@@ -15,7 +15,7 @@ import (
 
 // A nil dependency disables judging.
 type Judge interface {
-	Nouls(context.Context, string, []codex.JudgeQuestion) (map[string]float64, codex.JudgeUsage, error)
+	Nouls(context.Context, string, []codex.JudgeQuestion) (map[string]float64, codex.Usage, error)
 }
 
 type relevantNote struct {
@@ -289,12 +289,12 @@ func (e *Engine) relevantAnswers(ctx context.Context, a *attemptState, questions
 		return nil, a.judgeInput.err
 	}
 	var answers map[string]float64
-	err := e.judgeCall(ctx, "relevant_files", a.task.GoalID, a.task.ID, a.runID, func(ctx context.Context, judge Judge, settings *config.Judge) (codex.JudgeUsage, error) {
-		var usage codex.JudgeUsage
+	err := e.judgeCall(ctx, "relevant_files", a.task.GoalID, a.task.ID, a.runID, func(ctx context.Context, judge Judge, settings *config.Judge) (codex.Usage, error) {
+		var usage codex.Usage
 		var err error
 		note.Input = e.judgeCallInput(a, questions, settings)
 		answers, usage, err = judge.Nouls(ctx, note.Input.State, questions)
-		note.Requests, note.InputTokens = usage.Requests, usage.InputTokens
+		note.Requests, note.InputTokens = 1, usage.Input
 		return usage, err
 	})
 	if ctx.Err() != nil || e.deps.Clock.Now().Sub(start) >= 60*time.Second {

@@ -56,7 +56,7 @@ func registerRevertSource(t *testing.T, f *fixture, to, result string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.db.FinishRun(f.ctx, id, "succeeded", "", result, store.Usage{}, f.clock.Now()); err != nil {
+	if err := f.db.FinishRun(f.ctx, id, "succeeded", "", result, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -178,7 +178,7 @@ func checkRevertAdoption(t *testing.T, point string) {
 	r := f.treeHead(a.worktree)
 	if point == "next_attempt" {
 		designOK(t, f.e.openStage(f.ctx, a, "gate"))
-		designOK(t, f.db.FinishRun(f.ctx, a.runID, "failed", graph.GateFailed, `{"attempt_end":{"max_fix_rounds":1,"ordinary_rounds":1,"consuming":true}}`, store.Usage{}, f.clock.Now()))
+		designOK(t, f.db.FinishRun(f.ctx, a.runID, "failed", graph.GateFailed, `{"attempt_end":{"max_fix_rounds":1,"ordinary_rounds":1,"consuming":true}}`, f.clock.Now()))
 		a.choiceSource = a.runID
 		designOK(t, f.e.returnAttempt(f.ctx, a).err)
 	} else {

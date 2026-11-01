@@ -82,9 +82,14 @@ func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, 
 	if err != nil {
 		return nil, err
 	}
+	tokens, err := s.RunTokens(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
 	rows := []consoleRow{}
 	for _, run := range runs {
-		rows = append(rows, consoleRow{"id": run.ID, "attempt": run.Attempt, "round": run.Round, "stage": run.Stage, "status": run.Status, "failure": run.Failure, "started_at": run.StartedAt, "finished_at": run.FinishedAt, "uncached": run.Usage.Input - run.Usage.CachedInput, "input": run.Usage.Input, "cached": run.Usage.CachedInput, "output": run.Usage.Output})
+		usage := tokens[run.ID]
+		rows = append(rows, consoleRow{"id": run.ID, "attempt": run.Attempt, "round": run.Round, "stage": run.Stage, "status": run.Status, "failure": run.Failure, "started_at": run.StartedAt, "finished_at": run.FinishedAt, "uncached": usage.Input - usage.CachedInput, "input": usage.Input, "cached": usage.CachedInput, "output": usage.Output})
 	}
 	for _, task := range tasks {
 		if task["goal"] == ref.GoalID && task["id"] == ref.ID {

@@ -13,7 +13,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
@@ -166,7 +165,6 @@ func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent
 		spec.PriorCache = basis
 	}
 	result, err := e.runAdvised(ctx, a, spec)
-	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
 	return result, err
 }
 

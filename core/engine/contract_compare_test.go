@@ -171,7 +171,7 @@ func checkGradeRequest(t *testing.T, f *fixture, req codex.Request) error {
 func checkGradeResult(t *testing.T, f *fixture, verdict string) {
 	grades := runsAt(f.runs("t1"), "grade")
 	var result gradeResult
-	if len(grades) != 1 || grades[0].Status != "succeeded" || json.Unmarshal([]byte(grades[0].Result), &result) != nil || result.Verdict != verdict || result.Lines != 1 || grades[0].Usage.Output == 0 {
+	if len(grades) != 1 || grades[0].Status != "succeeded" || json.Unmarshal([]byte(grades[0].Result), &result) != nil || result.Verdict != verdict || result.Lines != 1 || runUsage(t, f, grades[0].ID).Output == 0 {
 		t.Fatal("grade result lost", grades, result)
 	}
 }

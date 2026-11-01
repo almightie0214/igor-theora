@@ -179,7 +179,7 @@ func checkJudgeBatchRequests(t *testing.T) {
 	defer cancel()
 	arrivals := make(chan batchArrival, 5)
 	active := make(chan struct{}, 4)
-	j := Judge{Batch: func(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) ([]byte, JudgeUsage, error) {
+	j := Judge{Batch: func(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) ([]byte, Usage, error) {
 		select {
 		case active <- struct{}{}:
 			defer func() { <-active }()
@@ -195,7 +195,7 @@ func checkJudgeBatchRequests(t *testing.T) {
 		select {
 		case <-a.release:
 		case <-ctx.Done():
-			return nil, JudgeUsage{}, ctx.Err()
+			return nil, Usage{}, ctx.Err()
 		}
 		answers := map[string]float64{}
 		for _, q := range qs {
@@ -204,7 +204,7 @@ func checkJudgeBatchRequests(t *testing.T) {
 		}
 		data, err := json.Marshal(answers)
 		close(a.written)
-		return data, JudgeUsage{Requests: 1, InputTokens: a.id + 1, OutputTokens: 2 * (a.id + 1)}, err
+		return data, Usage{Input: a.id + 1, Output: 2 * (a.id + 1)}, err
 	}}
 	qs := make([]JudgeQuestion, 200)
 	for i := range qs {
@@ -225,7 +225,7 @@ func checkJudgeBatchRequests(t *testing.T) {
 		writeBatch(t, ctx, first[i])
 	}
 	r := takeBatchResult(t, ctx, done)
-	if r.err != nil || r.usage != (JudgeUsage{Requests: 5, InputTokens: 15, OutputTokens: 30}) || len(r.answers) != 200 {
+	if r.err != nil || r.usage != (Usage{Input: 15, Output: 30}) || len(r.answers) != 200 {
 		t.Fatalf("batch result: %+v", r)
 	}
 	for i := range qs {
@@ -250,8 +250,8 @@ func checkJudgeBatchAnswers(t *testing.T) {
 		{"failed", ``, errors.New("provider failed"), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			spent := JudgeUsage{Requests: 1, InputTokens: 17, OutputTokens: 13}
-			j := Judge{Batch: func(context.Context, any, map[string]JudgeImage, []JudgeQuestion) ([]byte, JudgeUsage, error) {
+			spent := Usage{Input: 17, Output: 13}
+			j := Judge{Batch: func(context.Context, any, map[string]JudgeImage, []JudgeQuestion) ([]byte, Usage, error) {
 				return []byte(tc.data), spent, tc.err
 			}}
 			a, u, err := j.Nouls(context.Background(), "state", []JudgeQuestion{{ID: "q"}})
@@ -309,7 +309,7 @@ func checkJudgeNoulBatches(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	sort.Ints(sizes)
-	if err != nil || len(answers) != 95 || usage.Requests != 3 || usage.InputTokens != 30 || !reflect.DeepEqual(sizes, []int{15, 40, 40}) {
+	if err != nil || len(answers) != 95 || usage.Input != 30 || !reflect.DeepEqual(sizes, []int{15, 40, 40}) {
 		t.Fatalf("answers=%d usage=%+v sizes=%v err=%v", len(answers), usage, sizes, err)
 	}
 	for _, value := range answers {
@@ -368,7 +368,7 @@ func checkJudgeImageRequest(t *testing.T) {
 	}
 	qs := []JudgeQuestion{{"clipped", "is it clipped?", "yes", "no"}}
 	answers, usage, err := (Judge{URL: server.URL, HTTP: server.Client()}).NoulsImages(context.Background(), map[string]string{"screen": "shot"}, images, qs)
-	if err != nil || answers["clipped"] != .25 || usage != (JudgeUsage{Requests: 1, InputTokens: 5, OutputTokens: 7}) {
+	if err != nil || answers["clipped"] != .25 || usage != (Usage{Input: 5, Output: 7}) {
 		t.Fatalf("answers=%v usage=%+v err=%v", answers, usage, err)
 	}
 }
@@ -392,7 +392,7 @@ func checkJudgeWithoutImages(t *testing.T) {
 	}))
 	defer server.Close()
 	answers, usage, err := (Judge{URL: server.URL, HTTP: server.Client()}).Nouls(context.Background(), "task state", []JudgeQuestion{{ID: "q"}})
-	if err != nil || answers["q"] != .5 || usage.InputTokens != 3 {
+	if err != nil || answers["q"] != .5 || usage.Input != 3 {
 		t.Fatalf("answers=%v usage=%+v err=%v", answers, usage, err)
 	}
 }
@@ -414,7 +414,7 @@ func checkJudgeImageValidation(t *testing.T) {
 		{"no_data", JudgeImage{Format: "png"}},
 	} {
 		_, usage, err := j.NoulsImages(context.Background(), "s", map[string]JudgeImage{"shot": c.image}, qs)
-		if err == nil || !strings.Contains(err.Error(), `"shot"`) || usage != (JudgeUsage{}) {
+		if err == nil || !strings.Contains(err.Error(), `"shot"`) || usage != (Usage{}) {
 			t.Fatalf("%s: usage=%+v err=%v", c.name, usage, err)
 		}
 	}
@@ -440,7 +440,7 @@ func testNoulsCancel(t *testing.T) {
 	first[1].release <- 422
 	r := takeBatchResult(t, ctx, done)
 	var status *JudgeStatusError
-	if !errors.As(r.err, &status) || status.Status != 422 || r.answers != nil || r.usage != (JudgeUsage{Requests: 2, InputTokens: first[0].id + 1}) {
+	if !errors.As(r.err, &status) || status.Status != 422 || r.answers != nil || r.usage != (Usage{Input: first[0].id + 1}) {
 		t.Fatalf("partial failure: %+v", r)
 	}
 	want := map[int]bool{first[2].id: true, first[3].id: true, fifth.id: true}
@@ -469,7 +469,7 @@ func takeBatchResult(t *testing.T, ctx context.Context, done <-chan batchResult)
 
 type batchResult struct {
 	answers map[string]float64
-	usage   JudgeUsage
+	usage   Usage
 	err     error
 }
 
@@ -571,7 +571,7 @@ func testNoulsBounded(t *testing.T) {
 		writeBatch(t, ctx, first[i])
 	}
 	r := takeBatchResult(t, ctx, done)
-	if r.err != nil || r.usage != (JudgeUsage{Requests: 5, InputTokens: 15}) || len(r.answers) != 200 {
+	if r.err != nil || r.usage != (Usage{Input: 15}) || len(r.answers) != 200 {
 		t.Fatalf("result: %+v answers=%d", r, len(r.answers))
 	}
 	for i := 0; i < 200; i++ {

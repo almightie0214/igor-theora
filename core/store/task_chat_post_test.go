@@ -41,7 +41,7 @@ func taskPostAdvisor(t *testing.T, s *Store) (graph.TaskRef, int64, Run, string)
 }
 
 func finishTaskPost(s *Store, ctx context.Context, child Run, result string) (int64, int64, error) {
-	return s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", result, Usage{Input: 7, Output: 3}, designAt(), "initial", "sandbox", taskQuestionBody)
+	return s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", result, designAt(), "initial", "sandbox", taskQuestionBody)
 }
 
 func checkTaskPostAtomic(t *testing.T) {
@@ -92,7 +92,7 @@ func checkTaskPostPublished(t *testing.T, s *Store, child Run, question, chat in
 	}
 	got, err := scanRun(s.db.QueryRow("SELECT "+runColumns+" FROM runs WHERE id=?", child.ID))
 	designError(t, err, nil)
-	if got.Status != "succeeded" || got.Result != body || got.Usage != (Usage{Input: 7, Output: 3}) {
+	if got.Status != "succeeded" || got.Result != body {
 		t.Fatal("확정 결과·사용량 불일치", got)
 	}
 	inputCount(t, s.db, `SELECT count(*) FROM human_questions`, 1)
@@ -110,7 +110,7 @@ func checkTaskPostRestart(t *testing.T) {
 	s, err := Open(path)
 	designError(t, err, nil)
 	_, parent, child, body := taskPostAdvisor(t, s)
-	designError(t, s.FinishAdvisor(ctx, child.ID, "interrupted", graph.Interrupted, "", Usage{}, designAt()), nil)
+	designError(t, s.FinishAdvisor(ctx, child.ID, "interrupted", graph.Interrupted, "", designAt()), nil)
 	if _, _, err := finishTaskPost(s, ctx, child, body); err == nil {
 		t.Fatal("취소된 자식에 늦은 성공을 게시")
 	}
@@ -156,7 +156,7 @@ func checkTaskPostExecution(t *testing.T) {
 			case "retry", "prepare":
 				humanQuestionBeginExecution(t, s, ref, state, designAt())
 			case "finished":
-				designError(t, s.FinishRun(ctx, parent, "succeeded", "", "{}", Usage{}, designAt()), nil)
+				designError(t, s.FinishRun(ctx, parent, "succeeded", "", "{}", designAt()), nil)
 			case "closed":
 				_, err := s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='closed: user' WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID)
 				designError(t, err, nil)
@@ -171,7 +171,7 @@ func checkTaskPostExecution(t *testing.T) {
 			if _, _, err := finishTaskPost(s, ctx, child, body); err == nil {
 				t.Fatal("게시 불가능한 상태를 수용", state)
 			}
-			if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", body, Usage{}, designAt()); err == nil {
+			if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", body, designAt()); err == nil {
 				t.Fatal("표시 없는 정본 저장이 실행·입력 검증을 우회", state)
 			}
 			checkTaskPostUnchanged(t, s, child)
@@ -183,8 +183,8 @@ func checkTaskPostMissing(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 	_, parent, child, body := taskPostAdvisor(t, s)
-	designError(t, s.FinishRun(ctx, child.ID, "succeeded", "", body, Usage{Input: 7, Output: 3}, designAt()), nil)
-	designError(t, s.FinishRun(ctx, parent, "interrupted", graph.Interrupted, "", Usage{}, designAt()), nil)
+	designError(t, s.FinishRun(ctx, child.ID, "succeeded", "", body, designAt()), nil)
+	designError(t, s.FinishRun(ctx, parent, "interrupted", graph.Interrupted, "", designAt()), nil)
 	if _, _, err := finishTaskPost(s, ctx, child, body+" "); err == nil {
 		t.Fatal("누락 연결 보충이 확정 본문을 바꿈")
 	}
@@ -202,7 +202,7 @@ func checkTaskPostOriginal(t *testing.T) {
 	original := strings.Repeat("과", 121) + "\r\n과거 원문을 자르지 않는다"
 	data, err := json.Marshal(map[string]any{"request_id": value.RequestID, "verdict": "human", "summary": original, "instruction": "옛 추천", "reason": "옛 이유"})
 	designError(t, err, nil)
-	designError(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), Usage{}, designAt()), nil)
+	designError(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), designAt()), nil)
 	questions, err := s.HumanQuestions(ctx, ref)
 	designError(t, err, nil)
 	question := questions[0].Seq
@@ -210,7 +210,7 @@ func checkTaskPostOriginal(t *testing.T) {
 	designError(t, err, nil)
 	before, err := s.Events(ctx, child.ID)
 	designError(t, err, nil)
-	q, chat, err := s.FinishTaskAdvisor(ctx, child.ID, child.Status, child.Failure, child.Result, child.Usage, designAt(), "", "unrestricted", original)
+	q, chat, err := s.FinishTaskAdvisor(ctx, child.ID, child.Status, child.Failure, child.Result, designAt(), "", "unrestricted", original)
 	designError(t, err, nil)
 	after, err := s.Events(ctx, child.ID)
 	designError(t, err, nil)
@@ -222,7 +222,7 @@ func checkTaskPostOriginal(t *testing.T) {
 	designError(t, s.SetDesignChatScope(ctx, chat, "sandbox", folders, designAt()), nil)
 	designError(t, s.SetDesignChatModel(ctx, chat, "chosen", designAt()), nil)
 	prior, oldTurns := readDesignChat(t, s, chat)
-	_, _, err = s.FinishTaskAdvisor(ctx, child.ID, child.Status, child.Failure, child.Result, child.Usage, designAt().Add(time.Hour), "replacement", "unrestricted", original)
+	_, _, err = s.FinishTaskAdvisor(ctx, child.ID, child.Status, child.Failure, child.Result, designAt().Add(time.Hour), "replacement", "unrestricted", original)
 	designError(t, err, nil)
 	c, got := readDesignChat(t, s, chat)
 	if !reflect.DeepEqual(prior, c) || !reflect.DeepEqual(oldTurns, got) {
@@ -234,7 +234,7 @@ func checkTaskPostPredecessor(t *testing.T) {
 	s := newStore(t)
 	ref, parent, child, body := taskPostAdvisor(t, s)
 	ctx := context.Background()
-	designError(t, s.FinishRun(ctx, parent, "interrupted", graph.Interrupted, "{}", Usage{}, designAt()), nil)
+	designError(t, s.FinishRun(ctx, parent, "interrupted", graph.Interrupted, "{}", designAt()), nil)
 	current := humanQuestionRun(t, s, ref, "implement", 1, designAt().Add(time.Minute))
 	if current == parent {
 		t.Fatal("fixture reused the source run")
@@ -327,7 +327,7 @@ func checkTaskPostInactive(t *testing.T, state string) {
 	s := newStore(t)
 	ref, _, child, body := taskPostAdvisor(t, s)
 	ctx := context.Background()
-	designError(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", body, Usage{Input: 7, Output: 3}, designAt()), nil)
+	designError(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", body, designAt()), nil)
 	switch state {
 	case "answered":
 		designError(t, s.Tell(ctx, ref, "human answer", "human"), nil)

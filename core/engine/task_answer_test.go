@@ -193,7 +193,7 @@ func checkChatAnswerDelivery(t *testing.T) {
 				if len(pending) != 1 {
 					t.Fatal("gate consumed chat answer", pending)
 				}
-				designOK(t, f.db.FinishRun(f.ctx, id, "succeeded", "", "{}", store.Usage{}, f.clock.Now()))
+				designOK(t, f.db.FinishRun(f.ctx, id, "succeeded", "", "{}", f.clock.Now()))
 			} else {
 				seedChatAnswer(t, f, a.runID, "keep me")
 			}
@@ -286,7 +286,7 @@ func chatAnswerQuestion(t *testing.T, f *fixture, parent int64, need string) sto
 	designOK(t, err)
 	result, err := json.Marshal(map[string]any{"request_id": source, "verdict": "human", "summary": need, "instruction": "Tell: " + need, "reason": "Human decides: " + need})
 	designOK(t, err)
-	designOK(t, f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", string(result), store.Usage{}, f.clock.Now()))
+	designOK(t, f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", string(result), f.clock.Now()))
 	questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"})
 	designOK(t, err)
 	return questions[len(questions)-1]

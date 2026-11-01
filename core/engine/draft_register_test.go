@@ -159,9 +159,9 @@ func requestDraftReview(t *testing.T, f *fixture, chat int64, card map[string]an
 	if value.DraftAction == nil {
 		t.Fatal("proposal blocked", notice)
 	}
-	designOK(t, f.db.SetDesignRunResult(f.ctx, run, value, store.Usage{}))
+	designOK(t, f.db.SetDesignRunResult(f.ctx, run, value))
 	designOK(t, f.db.AnswerDesignTurnThen(f.ctx, request.ID, run, value.Text, store.DesignTurnMeta{Notice: notice}, f.clock.Now(), &store.DesignTurnNext{Kind: "review", Text: "review"}))
-	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", briefJSON(value), store.Usage{}, f.clock.Now()))
+	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", briefJSON(value), f.clock.Now()))
 	next, err := f.db.PendingDesignTurn(f.ctx)
 	designOK(t, err)
 	if next == nil || next.Kind != "review" {
@@ -180,7 +180,7 @@ func checkDraftReset(t *testing.T, after bool) {
 	_, err = f.db.ClaimDesignQueue(f.ctx, turn.ChatID, turn.ID, 0, run, f.clock.Now())
 	designOK(t, err)
 	value := &designReviewResult{Goal: "draft", Revision: 1, Review: &agent.Review{Verdict: "pass", Summary: "Verified diff"}}
-	designOK(t, f.db.SetDesignRunResult(f.ctx, run, value, store.Usage{}))
+	designOK(t, f.db.SetDesignRunResult(f.ctx, run, value))
 	if after {
 		_, err := f.db.BeginDesignReviewRegistration(f.ctx, turn.ChatID, turn.ID, run, 1, "draft", store.DesignTurnMeta{}, f.clock.Now())
 		designOK(t, err)
@@ -225,7 +225,7 @@ func checkDraftConsoleFirst(t *testing.T, mode string) {
 	card["title"], card["design"] = "Console wins", reviewDraftText
 	_, err = f.db.UpdateGoal(f.ctx, []byte(briefJSON(map[string]any{"id": "draft", "goal": map[string]any{"title": card["title"], "design": card["design"]}})), "human")
 	designOK(t, err)
-	designOK(t, f.db.SetDesignRunResult(f.ctx, a.runID, value, store.Usage{}))
+	designOK(t, f.db.SetDesignRunResult(f.ctx, a.runID, value))
 	f.e.deps.RegisterGoal = func(context.Context, []byte) (string, error) {
 		t.Error("duplicate registration must not synchronize an issue")
 		return "", nil
@@ -237,7 +237,7 @@ func checkDraftConsoleFirst(t *testing.T, mode string) {
 		want = "Goal draft 등록을 재시작 뒤 확인했습니다."
 	} else {
 		designOK(t, f.e.finishDesignTurn(f.ctx, turn, a.runID, value, meta, nil))
-		designOK(t, f.db.FinishRun(f.ctx, a.runID, "succeeded", "", briefJSON(value), store.Usage{}, f.clock.Now()))
+		designOK(t, f.db.FinishRun(f.ctx, a.runID, "succeeded", "", briefJSON(value), f.clock.Now()))
 	}
 	row := readDesignTurn(t, f, turn)
 	if row.Error != "" || !strings.Contains(row.Notice, want) || !strings.Contains(row.Answer, "재사용") {

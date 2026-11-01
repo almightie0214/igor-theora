@@ -118,21 +118,21 @@ func priorAdvisor(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, kin
 	return Run{}, nil
 }
 
-func (s *Store) FinishAdvisor(ctx context.Context, id int64, status string, fail graph.Failure, result string, usage Usage, at time.Time) error {
-	return s.endAdvisor(ctx, id, status, fail, result, usage, at, false)
+func (s *Store) FinishAdvisor(ctx context.Context, id int64, status string, fail graph.Failure, result string, at time.Time) error {
+	return s.endAdvisor(ctx, id, status, fail, result, at, false)
 }
 
 // FailAdvisor closes an abandoned execution without replacing a committed choice.
-func (s *Store) FailAdvisor(ctx context.Context, id int64, fail graph.Failure, result string, usage Usage, at time.Time) error {
+func (s *Store) FailAdvisor(ctx context.Context, id int64, fail graph.Failure, result string, at time.Time) error {
 	status := "failed"
 	if fail == graph.Interrupted {
 		status = "interrupted"
 	}
-	return s.endAdvisor(ctx, id, status, fail, result, usage, at, true)
+	return s.endAdvisor(ctx, id, status, fail, result, at, true)
 }
 
-func (s *Store) endAdvisor(ctx context.Context, id int64, status string, fail graph.Failure, result string, usage Usage, at time.Time, onlyRunning bool) (err error) {
-	if err = checkRunFinish(status, fail, usage); err != nil {
+func (s *Store) endAdvisor(ctx context.Context, id int64, status string, fail graph.Failure, result string, at time.Time, onlyRunning bool) (err error) {
+	if err = checkRunFinish(status, fail); err != nil {
 		return err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -147,13 +147,13 @@ func (s *Store) endAdvisor(ctx context.Context, id int64, status string, fail gr
 	if onlyRunning && run.Stage == "advisor" && run.Status != "running" {
 		return nil
 	}
-	if err = finishAdvisor(ctx, tx, run, status, fail, result, usage, at); err != nil {
+	if err = finishAdvisor(ctx, tx, run, status, fail, result, at); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func finishAdvisor(ctx context.Context, tx *sql.Tx, run Run, status string, fail graph.Failure, result string, usage Usage, at time.Time) error {
+func finishAdvisor(ctx context.Context, tx *sql.Tx, run Run, status string, fail graph.Failure, result string, at time.Time) error {
 	if run.Stage != "advisor" || run.ParentRun == 0 {
 		return fmt.Errorf("finish advisor requires an advisor child")
 	}
@@ -172,7 +172,7 @@ func finishAdvisor(ctx context.Context, tx *sql.Tx, run Run, status string, fail
 				return err
 			}
 		}
-		if err := finishRun(ctx, tx, run.ID, status, fail, result, usage, at); err != nil {
+		if err := finishRun(ctx, tx, run.ID, status, fail, result, at); err != nil {
 			return err
 		}
 		run.Status, run.Result, run.FinishedAt = status, result, at

@@ -31,14 +31,14 @@ func checkHumanQuestionNewExecution(t *testing.T, boundary string) {
 	designError(t, err, nil)
 	child, err := s.StartAdvisor(ctx, old, source.Seq, "question", source.Payload, at)
 	designError(t, err, nil)
-	if err := s.FinishRun(ctx, old, "failed", graph.ReviewRejected, "", Usage{}, at); err != nil {
+	if err := s.FinishRun(ctx, old, "failed", graph.ReviewRejected, "", at); err != nil {
 		t.Fatal(err)
 	}
 	next := humanQuestionBeginExecution(t, s, ref, boundary, at)
 	_, err = s.db.Exec(`UPDATE tasks SET execution_selected=1 WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID)
 	designError(t, err, nil)
 	result := fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"late","instruction":"choose","reason":"human decision"}`, source.Seq)
-	designError(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, Usage{}, at.Add(3*time.Minute)), nil)
+	designError(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, at.Add(3*time.Minute)), nil)
 	checkHumanQuestionOldExecution(t, s, ref, old, next, at)
 	if err := s.Tell(ctx, ref, "ordinary in new execution", "human"); err != nil {
 		t.Fatal(err)
@@ -71,7 +71,7 @@ func humanQuestionBeginExecution(t *testing.T, s *Store, ref graph.TaskRef, boun
 		}
 	} else {
 		prepare := humanQuestionRun(t, s, ref, "prepare", 1, at.Add(time.Minute))
-		if err := s.FinishRun(ctx, prepare, "succeeded", "", "", Usage{}, at.Add(time.Minute)); err != nil {
+		if err := s.FinishRun(ctx, prepare, "succeeded", "", "", at.Add(time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 		attempt := 1
@@ -152,7 +152,7 @@ func checkHumanQuestionExecutionContinuity(t *testing.T) {
 	if err != nil || wait.ID != question {
 		t.Fatal(wait, err)
 	}
-	if err := s.FinishRun(ctx, old, "interrupted", graph.Interrupted, "", Usage{}, at); err != nil {
+	if err := s.FinishRun(ctx, old, "interrupted", graph.Interrupted, "", at); err != nil {
 		t.Fatal(err)
 	}
 	moveTask(t, s, ref, graph.Event{Kind: graph.UserStopped})
@@ -167,7 +167,7 @@ func checkHumanQuestionExecutionContinuity(t *testing.T) {
 	checkHumanQuestionCurrentWait(t, s, ref, question, wait)
 	moveTask(t, s, ref, graph.Event{Kind: graph.ExecutionStarted, AllDependenciesDone: true})
 	prepare := humanQuestionRun(t, s, ref, "prepare", 1, at.Add(time.Minute))
-	if err := s.FinishRun(ctx, prepare, "succeeded", "", "", Usage{}, at.Add(time.Minute)); err != nil {
+	if err := s.FinishRun(ctx, prepare, "succeeded", "", "", at.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	checkHumanQuestionCurrentWait(t, s, ref, question, wait)
@@ -190,7 +190,7 @@ func checkHumanQuestionContinuedRun(t *testing.T, s *Store, ref graph.TaskRef, o
 		t.Fatal("same execution changed its deadline", round, got, wait, err)
 	}
 	checkHumanQuestionCurrentWait(t, s, ref, question, wait)
-	if err := s.FinishRun(ctx, next, "succeeded", "", "", Usage{}, at.Add(time.Duration(round)*time.Hour)); err != nil {
+	if err := s.FinishRun(ctx, next, "succeeded", "", "", at.Add(time.Duration(round)*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	return next
@@ -208,7 +208,7 @@ func checkHumanQuestionOldAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	inputCount(t, s.db, fmt.Sprintf(`SELECT COUNT(*) FROM task_inputs WHERE kind='human_answer' AND source_question=%d AND delivered_run IS NULL`, question), 1)
-	if err := s.FinishRun(ctx, old, "failed", graph.ReviewRejected, "", Usage{}, at); err != nil {
+	if err := s.FinishRun(ctx, old, "failed", graph.ReviewRejected, "", at); err != nil {
 		t.Fatal(err)
 	}
 	humanQuestionBeginExecution(t, s, ref, "retry", at)

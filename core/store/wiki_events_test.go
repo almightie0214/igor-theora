@@ -55,7 +55,7 @@ func checkWikiRunRecords(t *testing.T, s *Store) {
 		if err != nil || id <= previous || !reflect.DeepEqual(got, want) {
 			t.Fatalf("wiki run: %+v %v; want %+v", got, err, want)
 		}
-		if err := s.FinishRun(ctx, id, "succeeded", "", "{}", Usage{Input: 10, Output: 4}, at); err != nil {
+		if err := s.FinishRun(ctx, id, "succeeded", "", "{}", at); err != nil {
 			t.Fatal(err)
 		}
 		recordUsage(t, s, id, Usage{Input: 10, Output: 4}, at)
@@ -105,7 +105,7 @@ func checkWikiQueue(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if err := s.FinishRun(ctx, wiki, tc.runStatus, tc.failure, "{}", Usage{}, at); err != nil {
+				if err := s.FinishRun(ctx, wiki, tc.runStatus, tc.failure, "{}", at); err != nil {
 					t.Fatal(err)
 				}
 			}

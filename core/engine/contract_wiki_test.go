@@ -245,7 +245,7 @@ func wikiPackets(t *testing.T) {
 			})
 			f.tick()
 			run := wikiFinish(t, f)
-			if run.Status != "succeeded" || run.Stage != "wiki" || run.Usage.Input == 0 || run.BaseCommit != f.head() {
+			if run.Status != "succeeded" || run.Stage != "wiki" || runUsage(t, f, run.ID).Input == 0 || run.BaseCommit != f.head() {
 				t.Fatalf("wiki run failed: %+v", run)
 			}
 			notes := wikiNotes(t, f, run.ID)

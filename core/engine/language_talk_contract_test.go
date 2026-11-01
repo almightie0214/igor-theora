@@ -96,7 +96,7 @@ func languageTalkSteer(t *testing.T) {
 	}
 	talkEnglish(t, rows[0].Notice)
 	requireText(t, rows[0].Notice, "additional instructions")
-	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", store.Usage{}, f.clock.Now()))
+	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", f.clock.Now()))
 }
 
 func languageTalkCompact(t *testing.T) {

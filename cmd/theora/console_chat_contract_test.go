@@ -172,7 +172,7 @@ func checkConsoleChatDelete(t *testing.T, s *store.Store, h http.Handler, chat i
 			checkConsoleChatRunning(t, h, chat, true)
 		})
 	}
-	designOK(t, s.FinishRun(ctx, run, "interrupted", "interrupted", "", store.Usage{}, at))
+	designOK(t, s.FinishRun(ctx, run, "interrupted", "interrupted", "", at))
 	checkConsoleChatRunning(t, h, chat, false)
 	chatPost(t, h, "/design/delete", consoleRow{"chat": chat}, 200)
 	chatPost(t, h, "/design/delete", consoleRow{"chat": chat}, 404)

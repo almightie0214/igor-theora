@@ -172,7 +172,7 @@ func continueTaskInput(t *testing.T, f *fixture, a *attemptState) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.db.FinishRun(f.waitCtx, a.runID, "interrupted", "interrupted", "{}", store.Usage{}, f.clock.Now()); err != nil {
+	if err := f.db.FinishRun(f.waitCtx, a.runID, "interrupted", "interrupted", "{}", f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.db.Close(); err != nil {
@@ -207,7 +207,7 @@ func checkTaskInputStages(t *testing.T) {
 			t.Fatal(err)
 		}
 		tellTaskInput(t, f, stage)
-		if err := f.db.FinishRun(f.ctx, id, "succeeded", "", "{}", store.Usage{}, f.clock.Now()); err != nil {
+		if err := f.db.FinishRun(f.ctx, id, "succeeded", "", "{}", f.clock.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -217,7 +217,7 @@ func checkTaskInputStages(t *testing.T) {
 		t.Fatal("tell changed paused state")
 	}
 	f.transition("t1", graph.Event{Kind: graph.ExecutionStarted, AllDependenciesDone: true})
-	if err := f.db.FinishRun(f.ctx, a.runID, "failed", "review_rejected", `{"attempt_end":{"max_fix_rounds":1,"ordinary_rounds":1,"consuming":true}}`, store.Usage{}, f.clock.Now()); err != nil {
+	if err := f.db.FinishRun(f.ctx, a.runID, "failed", "review_rejected", `{"attempt_end":{"max_fix_rounds":1,"ordinary_rounds":1,"consuming":true}}`, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	a.choiceSource = a.runID

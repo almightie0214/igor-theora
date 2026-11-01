@@ -32,7 +32,7 @@ func checkAskReadsByRun(t *testing.T, s *Store, at time.Time) {
 	ctx := context.Background()
 	_, turn := newDesignChat(t, s, "ask after finish", at)
 	run := askRun(t, s, turn, 2, at)
-	if err := s.FinishRun(ctx, run, "succeeded", "", "", Usage{}, at); err != nil {
+	if err := s.FinishRun(ctx, run, "succeeded", "", "", at); err != nil {
 		t.Fatal(err)
 	}
 	asks, err := s.PendingAssistantAsks(ctx)

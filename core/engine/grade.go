@@ -90,7 +90,6 @@ func (e *Engine) executeGrade(ctx context.Context, a *attemptState, s Settings) 
 	spec := e.agentSpecWith(ctx, a, "reviewer", s)
 	spec.CacheKey = fmt.Sprintf("%s/%s/a%d/grade", a.task.GoalID, a.task.ID, a.task.Attempt)
 	answer, err := agent.Run(ctx, spec)
-	a.usage = store.Usage{Input: answer.Usage.Input, Output: answer.Usage.Output, CachedInput: answer.Usage.CachedInput}
 	if err == nil && answer.Review == nil {
 		err = &agent.RunError{Failure: string(graph.NoSubmit)}
 	}
@@ -188,7 +187,7 @@ func (e *Engine) resetGrade(ctx context.Context) error {
 			if run.Stage != "grade" {
 				continue
 			}
-			if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, run.Usage, e.deps.Clock.Now()); err != nil && !errors.Is(err, store.ErrRunAlreadyFinished) {
+			if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, e.deps.Clock.Now()); err != nil && !errors.Is(err, store.ErrRunAlreadyFinished) {
 				return err
 			}
 		}

@@ -16,7 +16,7 @@ func (e *Engine) resetWatch(ctx context.Context) error {
 	}
 	for _, run := range runs {
 		if run.Stage == "watch" && run.Status == "running" {
-			err = e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, run.Usage, e.deps.Clock.Now())
+			err = e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, e.deps.Clock.Now())
 			if err != nil && !errors.Is(err, store.ErrRunAlreadyFinished) {
 				return err
 			}

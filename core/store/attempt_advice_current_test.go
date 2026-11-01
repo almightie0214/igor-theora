@@ -40,9 +40,9 @@ func checkAttemptAdviceHumanCurrent(t *testing.T) {
 				}
 				result := fmt.Sprintf(`{"request_id":%d,"call_id":"human-submit","verdict":"human","category":"outcome","need":"choose result","reason":"requires user","recommendation":"keep result"}`, source.Seq)
 				if display {
-					_, _, err = s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", result, Usage{}, at, "", "sandbox", "need\nreason\nrecommendation")
+					_, _, err = s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", result, at, "", "sandbox", "need\nreason\nrecommendation")
 				} else {
-					err = s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, Usage{}, at)
+					err = s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, at)
 				}
 				if err == nil {
 					t.Fatal("stale execution published a new human question")

@@ -75,7 +75,7 @@ func checkTaskAnswerAccept(t *testing.T) {
 	s, err = Open(path)
 	designError(t, err, nil)
 	defer s.Close()
-	designError(t, s.FinishRun(ctx, f.run, "interrupted", graph.Interrupted, "{}", Usage{}, at), nil)
+	designError(t, s.FinishRun(ctx, f.run, "interrupted", graph.Interrupted, "{}", at), nil)
 	restarted, err := s.StartRun(ctx, Run{GoalID: DesignGoal, TaskID: DesignTask, Stage: "design", StartedAt: at})
 	designError(t, err, nil)
 	inputs, err := s.DesignDeliveries(ctx, f.chat)
@@ -96,7 +96,7 @@ func checkTaskAnswerAccept(t *testing.T) {
 	}
 	_, err = s.db.Exec(`UPDATE design_turns SET answer='done',delivery='done' WHERE id=?`, f.turn)
 	designError(t, err, nil)
-	designError(t, s.FinishRun(ctx, restarted, "succeeded", "", "", Usage{}, at), nil)
+	designError(t, s.FinishRun(ctx, restarted, "succeeded", "", "", at), nil)
 	again, err = s.AnswerTaskChat(ctx, f.chat, f.turn, f.run, later, "選択 B\n確認済み", at)
 	designError(t, err, nil)
 	if again != id {
@@ -126,7 +126,7 @@ func checkTaskAnswerDecision(t *testing.T) {
 	f := newTaskAnswer(t, s)
 	ctx, at := context.Background(), designAt()
 	designError(t, s.AnswerDesignTurn(ctx, f.turn, f.run, "choose", DesignTurnMeta{Decision: json.RawMessage(choiceCard)}, at), nil)
-	designError(t, s.FinishRun(ctx, f.run, "succeeded", "", "", Usage{}, at), nil)
+	designError(t, s.FinishRun(ctx, f.run, "succeeded", "", "", at), nil)
 	d, err := s.AnswerDesignChoice(ctx, f.chat, f.turn, []DesignAnswer{{OptionID: "a"}, {Text: "決めた"}}, DesignTurnInput{RequestID: "human-choice"}, at)
 	designError(t, err, nil)
 	f.turn = d.ID

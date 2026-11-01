@@ -390,7 +390,7 @@ func caseCuratorSkipsFailedBatch(t *testing.T) {
 		if err := f.db.AppendEvent(f.ctx, run, "note", `{"material":"implementer"}`, f.clock.Now()); err != nil {
 			t.Fatal(err)
 		}
-		if err := f.db.FinishRun(f.ctx, run, "failed", graph.NoSubmit, "", store.Usage{}, f.clock.Now()); err != nil {
+		if err := f.db.FinishRun(f.ctx, run, "failed", graph.NoSubmit, "", f.clock.Now()); err != nil {
 			t.Fatal(err)
 		}
 		f.e = New(f.deps)
@@ -628,7 +628,7 @@ func caseSharedCurateRotation(t *testing.T) {
 			if err := f.db.AppendEvent(f.ctx, run, "note", note, f.clock.Now()); err != nil {
 				t.Fatal(err)
 			}
-			if err := f.db.FinishRun(f.ctx, run, "succeeded", "", "", store.Usage{}, f.clock.Now()); err != nil {
+			if err := f.db.FinishRun(f.ctx, run, "succeeded", "", "", f.clock.Now()); err != nil {
 				t.Fatal(err)
 			}
 			f.provider.set("t1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {

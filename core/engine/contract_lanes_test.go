@@ -180,7 +180,7 @@ func checkLaneTerminals(t *testing.T) {
 		t.Fatal("trailing call executed", err)
 	}
 	for _, run := range laneRows(t, f, parent) {
-		if run.Status != "succeeded" || run.Usage.Input == 0 {
+		if run.Status != "succeeded" || runUsage(t, f, run.ID).Input == 0 {
 			t.Fatal(run)
 		}
 		assertLaneRequest(t, f, run)

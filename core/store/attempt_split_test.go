@@ -82,7 +82,7 @@ func storedSplitChoice(t *testing.T, s *Store, ref graph.TaskRef, children strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), Usage{}, at); err != nil {
+	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), at); err != nil {
 		t.Fatal(err)
 	}
 	items, err := s.Decisions(ctx, ref)

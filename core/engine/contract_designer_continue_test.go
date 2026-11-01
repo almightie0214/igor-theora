@@ -113,7 +113,7 @@ func designSteeredInput(t *testing.T, f *fixture) (store.DesignTurn, store.Desig
 	if err := f.e.publishDesignTurn(f.ctx, turn, run, designSteeredResult(), store.DesignTurnMeta{}); !errors.Is(err, store.ErrDesignSteered) {
 		t.Fatal(err)
 	}
-	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", store.Usage{}, f.clock.Now()))
+	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", f.clock.Now()))
 	rows, err := f.db.DesignDeliveries(f.ctx, turn.ChatID)
 	designOK(t, err)
 	if row := rows[0]; row.Delivery != "steered" || row.Answer != "" || row.Notice != store.DesignSteeredText || !row.Complete() {

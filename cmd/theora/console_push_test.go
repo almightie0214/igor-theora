@@ -86,7 +86,6 @@ func TestConsolePushAPI(t *testing.T) {
 	checkPushAPIErrors(t, h, host, sub.Device)
 	checkPushAPIFailures(t, c, h, host)
 	checkPushAPIBaseline(t, c, h, host)
-	t.Run("Jev warning before subscription", checkPushAPIJev)
 }
 
 func checkPushAPIErrors(t *testing.T, h http.Handler, host, device string) {

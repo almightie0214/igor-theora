@@ -188,7 +188,7 @@ func executionBlockedTasks(t *testing.T) (*Store, map[string]int64) {
 				t.Fatal(err)
 			}
 			// A historical blocked Task without a current consuming failure remains restartable.
-			if err := s.FinishRun(ctx, run, "interrupted", graph.Interrupted, "", Usage{}, at); err != nil {
+			if err := s.FinishRun(ctx, run, "interrupted", graph.Interrupted, "", at); err != nil {
 				t.Fatal(err)
 			}
 			latest[id] = run
@@ -220,7 +220,7 @@ func (p executionProvider) finish(ctx context.Context, s *Store, run int64, at t
 	if err := s.AppendEvent(ctx, run, "model_response", p.response, at); err != nil {
 		return err
 	}
-	return s.FinishRun(ctx, run, "interrupted", graph.Interrupted, "", Usage{}, at)
+	return s.FinishRun(ctx, run, "interrupted", graph.Interrupted, "", at)
 }
 
 type executionProvider struct{ response string }

@@ -9,7 +9,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func checkAttemptReturnCold(t *testing.T) {
@@ -82,7 +81,7 @@ func checkAttemptReturnConversation(t *testing.T) {
 	appendRestartEvent(t, f, implement.ID, agent.ModelResponse, codex.Response{Provider: "codex", Model: "a", Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "old dialogue only"}}}, f.clock.Now())
 	designOK(t, f.e.openStage(f.ctx, a, "merge"))
 	source := a.runID
-	designOK(t, f.db.FinishRun(f.ctx, source, "failed", graph.MergeRaced, `{}`, store.Usage{}, f.clock.Now()))
+	designOK(t, f.db.FinishRun(f.ctx, source, "failed", graph.MergeRaced, `{}`, f.clock.Now()))
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		return response(attemptAdviceReply(flowRequestID(req), "continue")), nil
 	})

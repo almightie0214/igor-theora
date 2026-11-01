@@ -134,7 +134,7 @@ func (c *consoleControl) watchNoticeTicks(ctx context.Context, push *pushStore, 
 		return err
 	}
 	defer removeProjects()
-	homeChanges, removeHome, err := c.signals.subscribeChanges(c.home, []string{"run.state", "jev_spend"})
+	homeChanges, removeHome, err := c.signals.subscribeChanges(c.home, []string{"run.state"})
 	if err != nil {
 		return err
 	}
@@ -170,6 +170,16 @@ func (c *consoleControl) watchNoticeTicks(ctx context.Context, push *pushStore, 
 func (w *noticeWatch) dispatch(ctx context.Context, wake chan struct{}) {
 	w.control.noticeMu.Lock()
 	w.pushHome(ctx)
+	w.control.signals.mu.Lock()
+	warning := w.control.signals.commits.jev
+	w.control.signals.commits.jev = nil
+	w.control.signals.mu.Unlock()
+	if warning != nil {
+		at, _ := time.Parse("2006-01", warning.Month)
+		if err := w.push.recordNotices(judgeNotices(at, warning.Total, warning.Cap), false); err != nil {
+			w.control.logger.Warn("Jev notice sync failed", "error", err)
+		}
+	}
 	w.control.noticeMu.Unlock()
 	_ = w.push.sendPending(ctx, &w.sends, func() {
 		select {
@@ -217,10 +227,6 @@ func (c *consoleControl) noticeBaseline(ctx context.Context, p *pushStore) error
 			return err
 		}
 	}
-	if err := c.recordJudgeNotices(ctx, p); err != nil {
-		c.logger.Warn("Jev notice sync failed", "error", err)
-		return errors.New("notice source unavailable")
-	}
 	return nil
 }
 
@@ -228,8 +234,5 @@ func (w *noticeWatch) pushHome(ctx context.Context) {
 	row, err := w.control.engineState(ctx, w.control.home)
 	if err == nil {
 		_ = w.push.recordNotices(pushSystemNotices(row), false)
-	}
-	if err := w.control.recordJudgeNotices(ctx, w.push); err != nil && ctx.Err() == nil {
-		w.control.logger.Warn("Jev notice sync failed", "error", err)
 	}
 }

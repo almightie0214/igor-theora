@@ -111,7 +111,7 @@ func statusHostSource(t *testing.T) {
 		exists                     bool
 		gitErr                     error
 	}{
-		{name: "unrelated-repositories", source: "owner", exists: true, want: "main보다 2 commit 뒤, 빌드 대상 변경 있음 · 부모 parent-head 코드 바뀜 → run 재시작 필요"},
+		{name: "unrelated-repositories", source: "owner", exists: true, want: "main보다 2 commit 뒤, 빌드 대상 변경 있음"},
 		{name: "no-source", source: `""`},
 		{name: "absent-source"},
 		{name: "malformed-source", source: `42`, want: "main 비교 실패:"},
@@ -202,8 +202,6 @@ func sourceStatusMetadata(t *testing.T, source string) gitMetadata {
 			return nil, nil
 		case "rev-list":
 			return []byte("2\n"), nil
-		case "diff":
-			return []byte("cmd/theora/parent.go\n"), nil
 		}
 		t.Fatalf("unexpected metadata %q", args)
 		return nil, nil

@@ -48,7 +48,7 @@ func checkAttemptAdviceEnd(t *testing.T) {
 				t.Fatal("publication rejection returned success")
 			}
 			children := laneRows(t, f, source)
-			if len(children) != 1 || children[0].Status != "failed" || children[0].Failure != graph.InternalError || children[0].Usage != (store.Usage{Input: 5, Output: 3, CachedInput: 2}) {
+			if len(children) != 1 || children[0].Status != "failed" || children[0].Failure != graph.InternalError || runUsage(t, f, children[0].ID) != (store.Usage{Input: 5, Output: 3, CachedInput: 2}) {
 				t.Fatal("execution not closed with usage", children)
 			}
 			open, err := f.db.OpenLaneRuns(f.ctx, []int64{source})

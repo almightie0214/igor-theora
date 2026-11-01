@@ -371,5 +371,5 @@ func checkDesignChoiceCloseFailure(t *testing.T) {
 func publishChoice(t *testing.T, s *Store, d DesignDelivery, run int64) {
 	ctx, at := context.Background(), designAt()
 	designError(t, s.AnswerDesignTurn(ctx, d.ID, run, "결정해 주세요", DesignTurnMeta{Decision: json.RawMessage(choiceCard)}, at), nil)
-	designError(t, s.FinishRun(ctx, run, "succeeded", "", "null", Usage{}, at), nil)
+	designError(t, s.FinishRun(ctx, run, "succeeded", "", "null", at), nil)
 }

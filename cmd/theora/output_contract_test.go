@@ -155,7 +155,7 @@ func caseUsageOutput(t *testing.T) {
 			if run.status == "failed" {
 				failure = graph.BudgetExhausted
 			}
-			if err := s.FinishRun(ctx, id, run.status, failure, `{}`, run.usage, at); err != nil {
+			if err := s.FinishRun(ctx, id, run.status, failure, `{}`, at); err != nil {
 				t.Fatal(err)
 			}
 			appendUsageRow(t, s, id, at, run.usage)

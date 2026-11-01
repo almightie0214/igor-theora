@@ -18,13 +18,8 @@ var (
 	ErrJudgeOff = errors.New("judge_off")
 )
 
-// The transmission owner exposes cost data only after the call, including a failed central write.
-type judgeSpending interface {
-	JudgeSpend() *store.JudgeSpend
-}
-
 // No usage row when admit skips the call or the call returns ErrJudgeOff; every other result, including failure, records one.
-func (e *Engine) judgeCall(ctx context.Context, purpose, goal, task string, runID int64, call func(context.Context, Judge, *config.Judge) (codex.JudgeUsage, error)) error {
+func (e *Engine) judgeCall(ctx context.Context, purpose, goal, task string, runID int64, call func(context.Context, Judge, *config.Judge) (codex.Usage, error)) error {
 	judge, settings := e.deps.Judge, (*config.Judge)(nil)
 	if live, ok := judge.(interface{ Snapshot() (Judge, *config.Judge) }); ok {
 		judge, settings = live.Snapshot()
@@ -35,38 +30,22 @@ func (e *Engine) judgeCall(ctx context.Context, purpose, goal, task string, runI
 	}
 	usage, err := call(ctx, judge, settings)
 	if !errors.Is(err, ErrJudgeOff) {
-		var spend *store.JudgeSpend
-		if source, ok := judge.(judgeSpending); ok {
-			spend = source.JudgeSpend()
-		}
-		e.judgeRecord(ctx, settings, purpose, goal, task, runID, key, usage, spend, err)
+		e.judgeRecord(ctx, settings, purpose, goal, task, runID, key, usage, err)
 	}
 	return err
 }
 
 // Records the row even on failure; a 401 stops judging for the key the request reports, else the admitted key.
-func (e *Engine) judgeRecord(ctx context.Context, settings *config.Judge, purpose, goal, task string, runID int64, key string, usage codex.JudgeUsage, spend *store.JudgeSpend, err error) {
-	row := store.JudgeUsage{At: e.deps.Clock.Now(), Purpose: purpose, GoalID: goal, TaskID: task, RunID: runID,
-		Requests: int64(usage.Requests), InputTokens: int64(usage.InputTokens), OutputTokens: int64(usage.OutputTokens), Spend: spend}
-	if settings != nil {
-		row.Model = settings.ModelID()
-	}
-	if err != nil {
-		row.Error = err.Error()
-	}
-	// Spent tokens are recorded even when the engine is stopping.
-	if werr := e.deps.Store.AddJudgeUsage(context.WithoutCancel(ctx), row); werr != nil {
-		e.deps.Logger.Warn("judge usage write failed", "task", goal+"/"+task, "run", runID, "reason", werr.Error())
-	}
+func (e *Engine) judgeRecord(ctx context.Context, settings *config.Judge, purpose, goal, task string, runID int64, key string, usage codex.Usage, err error) {
 	// One judge call is one usage row: purpose is the stage and Jev cost is the estimate.
 	// The provider comes from ModelID's prefix so a local server is not read as TypeSafe.
 	call := store.JudgeCall{At: e.deps.Clock.Now(), Purpose: purpose, GoalID: goal, TaskID: task, RunID: runID,
-		Input: int64(usage.InputTokens), Output: int64(usage.OutputTokens)}
+		Input: int64(usage.Input), Output: int64(usage.Output)}
 	if settings != nil {
 		call.Provider, _, _ = strings.Cut(settings.ModelID(), ":")
 		call.Model = settings.Model
 		if settings.IsJev() {
-			cost := settings.Cost(int64(usage.InputTokens))
+			cost := settings.Cost(int64(usage.Input))
 			call.EstimatedUSD = &cost
 		}
 	}

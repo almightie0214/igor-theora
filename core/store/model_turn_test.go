@@ -144,7 +144,7 @@ func checkCycleApplicationHistory(t *testing.T, s *Store, ref graph.TaskRef, pla
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishRun(ctx, id, "failed", graph.InternalError, `{}`, Usage{}, at); err != nil {
+	if err := s.FinishRun(ctx, id, "failed", graph.InternalError, `{}`, at); err != nil {
 		t.Fatal(err)
 	}
 	plan.SourceRun, plan.Attempt = id, 3

@@ -109,9 +109,9 @@ func (e *Engine) selectSkills(ctx context.Context, a *attemptState, skills []age
 		start := e.deps.Clock.Now()
 		bounded, cancel := e.deps.Clock.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
-		err = e.judgeCall(bounded, "lessons", a.task.GoalID, a.task.ID, a.runID, func(ctx context.Context, judge Judge, settings *config.Judge) (codex.JudgeUsage, error) {
+		err = e.judgeCall(bounded, "lessons", a.task.GoalID, a.task.ID, a.runID, func(ctx context.Context, judge Judge, settings *config.Judge) (codex.Usage, error) {
 			input = e.judgeCallInput(a, questions, settings)
-			var usage codex.JudgeUsage
+			var usage codex.Usage
 			var err error
 			scores, usage, err = judge.Nouls(ctx, input.State, questions)
 			if ctx.Err() != nil || e.deps.Clock.Now().Sub(start) >= 60*time.Second {

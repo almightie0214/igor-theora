@@ -120,7 +120,7 @@ func consoleHumanQuestion(t *testing.T, s *store.Store, ref graph.TaskRef) int64
 	child, err := s.StartAdvisor(ctx, parent, source, "question", body, at)
 	designOK(t, err)
 	result := fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"choose path","instruction":"select this","reason":"human only"}`, source)
-	designOK(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, store.Usage{}, at))
+	designOK(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, at))
 	questions, err := s.HumanQuestions(ctx, ref)
 	designOK(t, err)
 	for _, q := range questions {
@@ -275,7 +275,7 @@ func caseInboxLandingCheck(t *testing.T) {
 			requestRun, err := s.StartRun(t.Context(), store.Run{GoalID: "g", TaskID: "t", Attempt: 1, Stage: "merge", StartedAt: time.Now()})
 			designOK(t, err)
 			designOK(t, s.RequestCheck(t.Context(), requestRun, "g", time.Now()))
-			designOK(t, s.FinishRun(t.Context(), requestRun, "succeeded", "", `{}`, store.Usage{}, time.Now()))
+			designOK(t, s.FinishRun(t.Context(), requestRun, "succeeded", "", `{}`, time.Now()))
 			events, err := s.Events(t.Context(), requestRun)
 			designOK(t, err)
 			request := events[0].Seq
@@ -283,7 +283,7 @@ func caseInboxLandingCheck(t *testing.T) {
 				prior, err := s.StartCheckRun(t.Context(), store.Run{Stage: "check", StartedAt: time.Now()})
 				designOK(t, err)
 				designOK(t, s.AppendEvent(t.Context(), prior, "note", `{"fix_goal":"g"}`, time.Now()))
-				designOK(t, s.FinishRun(t.Context(), prior, "succeeded", "", `{}`, store.Usage{}, time.Now()))
+				designOK(t, s.FinishRun(t.Context(), prior, "succeeded", "", `{}`, time.Now()))
 			}
 			var last int64
 			for i := 0; i < max(1, tc.failures); i++ {
@@ -350,7 +350,7 @@ func consoleLandingRun(t *testing.T, s *store.Store, request int64, result strin
 	if failed {
 		status, failure = "failed", graph.InternalError
 	}
-	designOK(t, s.FinishRun(t.Context(), id, status, failure, result, store.Usage{}, time.Now()))
+	designOK(t, s.FinishRun(t.Context(), id, status, failure, result, time.Now()))
 	return id
 }
 
@@ -472,7 +472,7 @@ func consoleFailRun(t *testing.T, s *store.Store, task, stage string, round int,
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishRun(context.Background(), id, "failed", failure, `{}`, store.Usage{}, time.Now()); err != nil {
+	if err := s.FinishRun(context.Background(), id, "failed", failure, `{}`, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	return id
@@ -527,7 +527,7 @@ func finishConsoleMaestro(t *testing.T, s *store.Store, task, result string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishRun(context.Background(), id, "succeeded", "", result, store.Usage{}, time.Now()); err != nil {
+	if err := s.FinishRun(context.Background(), id, "succeeded", "", result, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 }

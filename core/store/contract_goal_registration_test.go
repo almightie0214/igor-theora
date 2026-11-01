@@ -214,7 +214,7 @@ func newCheckFixRun(t *testing.T, s *Store) int64 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishRun(ctx, run, "succeeded", "", `{"goal":"original","items":[{"item":"app","result":"fail","reason":"broken"}]}`, Usage{}, at); err != nil {
+	if err := s.FinishRun(ctx, run, "succeeded", "", `{"goal":"original","items":[{"item":"app","result":"fail","reason":"broken"}]}`, at); err != nil {
 		t.Fatal(err)
 	}
 	return run

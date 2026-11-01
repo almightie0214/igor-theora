@@ -39,10 +39,10 @@ func (m Metrics) runMetrics(h retroHistory) {
 		if r.Stage == "grade" || !m.contains(r.StartedAt) {
 			continue
 		}
-		m.auxMetrics(r)
+		m.auxMetrics(r, h.usage[r.ID])
 		u := usage[r.Stage]
-		u.Input += r.Usage.Input
-		u.CachedInput += r.Usage.CachedInput
+		u.Input += h.usage[r.ID].Input
+		u.CachedInput += h.usage[r.ID].CachedInput
 		usage[r.Stage] = u
 		usageIDs[r.Stage] = append(usageIDs[r.Stage], r.ID)
 		if r.Stage == "merge" && r.Status == "failed" {
@@ -120,7 +120,7 @@ func (m Metrics) mergeWaits(h retroHistory, candidates map[int64]bool) {
 	m.distribution("merge_wait_min", waits, false)
 }
 
-func (m Metrics) auxMetrics(r Run) {
+func (m Metrics) auxMetrics(r Run, tokens Usage) {
 	switch r.Stage {
 	case "curate", "design", "watch", "brief", "retro", "check", "wiki", "goal_review", "maestro":
 		if r.Status == "failed" {
@@ -130,5 +130,5 @@ func (m Metrics) auxMetrics(r Run) {
 	if r.Status == "interrupted" {
 		m.add("interrupted@"+r.Stage, 1, r.ID)
 	}
-	m.add("tokens_m@"+r.Stage, (float64(r.Usage.Input)+float64(r.Usage.Output))/1e6, r.ID)
+	m.add("tokens_m@"+r.Stage, (float64(tokens.Input)+float64(tokens.Output))/1e6, r.ID)
 }

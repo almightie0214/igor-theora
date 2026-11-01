@@ -128,7 +128,7 @@ func currentExecutionRun(t *testing.T, s *Store, ref graph.TaskRef, run Run) int
 		if status == "" {
 			status = "succeeded"
 		}
-		if err := s.FinishRun(ctx, id, status, failure, result, Usage{}, run.StartedAt); err != nil {
+		if err := s.FinishRun(ctx, id, status, failure, result, run.StartedAt); err != nil {
 			t.Fatal(err)
 		}
 	}

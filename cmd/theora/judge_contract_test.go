@@ -98,7 +98,7 @@ func checkJudgeFallback(t *testing.T, cfg config.Config) {
 			judge.http = judgeTestHTTP(srv.URL)
 			writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"test-key"}`)
 			answers, usage, err := judge.NoulsImages(context.Background(), call.state, call.images, qs)
-			if (err == nil) != c.ok || strings.Join(models, ",") != strings.Join(c.want, ",") || usage.Requests != len(c.want) || assets != (call.images != nil) || (c.ok && (answers["q"] != 0.5 || usage.InputTokens != 7 || usage.OutputTokens != 4)) {
+			if (err == nil) != c.ok || strings.Join(models, ",") != strings.Join(c.want, ",") || assets != (call.images != nil) || (c.ok && (answers["q"] != 0.5 || usage.Input != 7 || usage.Output != 4)) {
 				t.Fatalf("%s state=%v: models=%v assets=%v usage=%+v err=%v", c.model, call.state, models, assets, usage, err)
 			}
 		}
@@ -184,7 +184,7 @@ func caseChatJudge(t *testing.T) {
 	j := liveJudge{dir: p.dir, settings: &config.Judge{Provider: "codex", Model: "cheap-model"}, provider: p}
 	qs := []codex.JudgeQuestion{{ID: "q", Instructions: "a question"}, {ID: "other"}}
 	answers, usage, err := j.Nouls(context.Background(), "judge-state", qs)
-	if err != nil || answers["q"] != .8 || usage != (codex.JudgeUsage{Requests: 1, InputTokens: 17, OutputTokens: 9}) || calls != 1 {
+	if err != nil || answers["q"] != .8 || usage != (codex.Usage{Input: 17, Output: 9}) || calls != 1 {
 		t.Fatal(answers, usage, calls, err)
 	}
 	frozen, _ := j.Snapshot()
@@ -192,7 +192,7 @@ func caseChatJudge(t *testing.T) {
 	refused = true
 	_, usage, err = frozen.Nouls(context.Background(), "judge-state", qs)
 	var keyed interface{ KeyRevision() string }
-	if err == nil || usage.Requests != 1 || calls != 2 {
+	if err == nil || calls != 2 {
 		t.Fatal("chat refusal retried or lost", calls, usage, err)
 	}
 	if !errors.As(err, &keyed) || keyed.KeyRevision() != "" {

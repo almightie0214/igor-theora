@@ -91,7 +91,7 @@ func (e *Engine) interruptOpenRuns(ctx context.Context, task graph.Task) error {
 				data = string(encoded)
 			}
 		}
-		if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, data, store.Usage{}, e.deps.Clock.Now()); err != nil {
+		if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, data, e.deps.Clock.Now()); err != nil {
 			return err
 		}
 	}

@@ -20,7 +20,7 @@ func checkReopenModelBasis(t *testing.T) {
 	f.e.deps.Roles.Implementer = turnTestRole([]string{"a", "b"})
 	a := startReopenScope(t, f)
 	designOK(t, f.e.openStage(f.ctx, a, "implement"))
-	designOK(t, f.db.FinishRun(f.ctx, a.runID, "failed", graph.NoSubmit, `{}`, store.Usage{}, f.clock.Now()))
+	designOK(t, f.db.FinishRun(f.ctx, a.runID, "failed", graph.NoSubmit, `{}`, f.clock.Now()))
 	plan, err := f.e.nextModelTurn(f.ctx, a, a.runID, 1, 0)
 	designOK(t, err)
 	if plan.BasisModel != "a" || plan.BasisIndex != 0 || plan.SelectedIndex != 1 || plan.Cycle || plan.Reason != "next" {
@@ -67,7 +67,7 @@ func checkReopenRoundScope(t *testing.T) {
 		designOK(t, err)
 		data, err := json.Marshal(map[string]any{"continue": mergedNext{Kind: "conflict", Base: f.base, PreviousBase: f.base, PreviousCandidate: f.base}})
 		designOK(t, err)
-		designOK(t, f.db.FinishRun(f.ctx, id, "failed", graph.MergeConflict, string(data), store.Usage{}, f.clock.Now()))
+		designOK(t, f.db.FinishRun(f.ctx, id, "failed", graph.MergeConflict, string(data), f.clock.Now()))
 	}
 	old := f.e.newAttempt(f.task("t1"), nil)
 	_, count, err := f.e.attemptRoundCounts(f.ctx, old)
@@ -107,7 +107,7 @@ func checkReopenSubmitScope(t *testing.T) {
 			designOK(t, err)
 			data, err := json.Marshal(agent.Cause{Prior: []agent.PriorFinding{{Finding: 1, Resolved: true, Reason: "old execution resolved"}}})
 			designOK(t, err)
-			designOK(t, f.db.FinishRun(f.ctx, child, "succeeded", "", string(data), store.Usage{}, f.clock.Now()))
+			designOK(t, f.db.FinishRun(f.ctx, child, "succeeded", "", string(data), f.clock.Now()))
 			if notice {
 				appendRestartEvent(t, f, parent, agent.ToolResult, codex.Item{Kind: "function_call_output", Name: "submit", CallID: "submit",
 					Output: "cause check notice: round 1\nold execution notice"}, f.clock.Now())
@@ -148,8 +148,8 @@ func seedReopenImplement(t *testing.T, f *fixture, model, ttl string) int64 {
 	appendRestartEvent(t, f, id, agent.ModelRequest, codex.Request{Provider: "codex", Model: model,
 		Items: []codex.Item{{Kind: "message", Role: "user", Text: "old execution main request"}}}, f.clock.Now())
 	appendRestartEvent(t, f, id, agent.ModelResponse, codex.Response{Provider: "codex", Model: model, CacheTTL: ttl, Status: "completed",
-		Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "old execution main response"}}, Usage: codex.Usage{Input: 100}}, f.clock.Now())
-	designOK(t, f.db.FinishRun(f.ctx, id, "succeeded", "", `{}`, store.Usage{}, f.clock.Now()))
+		Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "old execution main response"}}, Usage: codex.Usage{Input: 100, Known: codex.UsageKnown{Input: true}}}, f.clock.Now())
+	designOK(t, f.db.FinishRun(f.ctx, id, "succeeded", "", `{}`, f.clock.Now()))
 	return id
 }
 

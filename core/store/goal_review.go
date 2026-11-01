@@ -135,22 +135,16 @@ func (s *Store) CompleteReviewedTask(ctx context.Context, goal, task, commit str
 	return s.ApplyTransition(ctx, graph.TaskRef{GoalID: goal, ID: task}, tr, now)
 }
 
-// Records cleanup and usage without releasing durable ownership.
+// Records cleanup without releasing durable ownership.
 // Collection or Reset decides paused versus ready from the stored selection before closing this run.
-func (s *Store) InterruptGoalReviewRun(ctx context.Context, id int64, usage Usage) error {
-	if err := checkRunFinish("interrupted", graph.Interrupted, usage); err != nil {
-		return err
-	}
-	res, err := s.db.ExecContext(ctx, `UPDATE runs SET failure='interrupted',input_tokens=?,output_tokens=?,cached_input_tokens=?,model=`+runModelSQL+` WHERE id=? AND stage='goal_review' AND attempt=0 AND status='running'`, usage.Input, usage.Output, usage.CachedInput, id)
+func (s *Store) InterruptGoalReviewRun(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE runs SET failure='interrupted',model=`+runModelSQL+` WHERE id=? AND stage='goal_review' AND attempt=0 AND status='running'`, id)
 	return affected(res, err, "mark interrupted Goal review")
 }
 
 // Only after the owned review worker and cleanup finish. Keep the open run as ownership evidence until pause and close commit together.
 // Neither lifecycle write changes the latest execution selection.
-func (s *Store) StopGoalReviewRun(ctx context.Context, id int64, usage Usage, now time.Time) (err error) {
-	if err = checkRunFinish("interrupted", graph.Interrupted, usage); err != nil {
-		return err
-	}
+func (s *Store) StopGoalReviewRun(ctx context.Context, id int64, now time.Time) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -174,7 +168,7 @@ func (s *Store) StopGoalReviewRun(ctx context.Context, id int64, usage Usage, no
 	if err = applyTransition(ctx, tx, task, tr, now); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE runs SET status='interrupted',failure='interrupted',result=NULL,input_tokens=?,output_tokens=?,cached_input_tokens=?,finished_at=?,model=`+runModelSQL+` WHERE id=? AND status='running'`, usage.Input, usage.Output, usage.CachedInput, timestamp(now), id)
+	res, err := tx.ExecContext(ctx, `UPDATE runs SET status='interrupted',failure='interrupted',result=NULL,finished_at=?,model=`+runModelSQL+` WHERE id=? AND status='running'`, timestamp(now), id)
 	if err = affected(res, err, "stop Goal review run"); err != nil {
 		return err
 	}

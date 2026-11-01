@@ -107,7 +107,7 @@ func caseCheckRequestConditions(t *testing.T) {
 				if err := f.db.AppendEvent(f.ctx, id, "note", `{"fix_goal":"g1"}`, f.clock.Now()); err != nil {
 					t.Fatal(err)
 				}
-				if err := f.db.FinishRun(f.ctx, id, "succeeded", "", `{"cards":[]}`, store.Usage{}, f.clock.Now()); err != nil {
+				if err := f.db.FinishRun(f.ctx, id, "succeeded", "", `{"cards":[]}`, f.clock.Now()); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -403,7 +403,7 @@ func caseCheckRunEvidence(t *testing.T) {
 }
 
 func assertCheckEvidence(t *testing.T, f *fixture, run store.Run, process *checkServer) {
-	if run.Status != "succeeded" || run.Usage.Input == 0 {
+	if run.Status != "succeeded" || runUsage(t, f, run.ID).Input == 0 {
 		t.Fatalf("check result: %+v", run)
 	}
 	select {
@@ -664,7 +664,7 @@ func caseCheckReset(t *testing.T) {
 	}
 	result := checkResult{Goal: "g1", Items: []agent.CheckItem{{Item: "画面", Result: "manual", Reason: "ブラウザなし", Evidence: []string{}}}}
 	data, _ := json.Marshal(result)
-	if err := f.db.FinishRun(f.ctx, good, "succeeded", "", string(data), store.Usage{}, f.clock.Now()); err != nil {
+	if err := f.db.FinishRun(f.ctx, good, "succeeded", "", string(data), f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.git.AddWorktree(f.ctx, f.e.checkTree(), "", f.base); err != nil {

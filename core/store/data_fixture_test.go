@@ -57,7 +57,7 @@ func actionRun(t *testing.T, s *Store, ref graph.TaskRef, stage string, failure 
 		}
 		return id
 	}
-	if err := s.FinishRun(ctx, id, status, failure, `{}`, Usage{}, at); err != nil {
+	if err := s.FinishRun(ctx, id, status, failure, `{}`, at); err != nil {
 		t.Fatal(err)
 	}
 	return id

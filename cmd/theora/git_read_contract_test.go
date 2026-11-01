@@ -58,13 +58,12 @@ func (f readStub) GitHubRepo(context.Context, string) (string, error) {
 func statusGitCases(t *testing.T) {
 	testHome(t)
 	for _, tc := range []struct {
-		name, revision, parent, want string
-		exists, changed              bool
-		err                          error
+		name, revision, want string
+		exists, changed      bool
+		err                  error
 	}{
 		{name: "equal", revision: "head", want: " = main"},
 		{name: "behind", revision: "old", exists: true, changed: true, want: " · main보다 2 commit 뒤, 빌드 대상 변경 있음"},
-		{name: "parent", revision: "head", parent: "old", exists: true, want: " = main · 부모 old 코드 바뀜 → run 재시작 필요"},
 		{name: "missing", revision: "old", want: "error"},
 		{name: "read-error", revision: "head", err: errors.New("injected read failure"), want: "error"},
 	} {
@@ -82,16 +81,12 @@ func statusGitCases(t *testing.T) {
 						t.Fatal("commit count did not use integration head", args)
 					}
 					return []byte("2\n"), nil
-				case "diff":
-					if args[5] != "head" {
-						t.Fatal("parent comparison did not use integration head", args)
-					}
-					return []byte("cmd/theora/parent.go\n"), nil
+
 				}
 				t.Fatalf("unexpected metadata read %q", args)
 				return nil, nil
 			}
-			got, err := engineFactsFromGit(contractContext(t), repo, "project", tc.revision, tc.parent, true, metadata)
+			got, err := engineFactsFromGit(contractContext(t), repo, "project", tc.revision, true, metadata)
 			if tc.want == "error" {
 				if err == nil {
 					t.Fatal("read error hidden", got)

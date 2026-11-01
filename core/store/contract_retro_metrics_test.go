@@ -461,7 +461,7 @@ func checkAttemptLedgerSplitsExecutions(t *testing.T) {
 		outcome   string
 		questions int
 	}{
-		{"retry", []Run{{Stage: "prepare"}, {Stage: "implement", Round: 2, Status: "failed", Failure: graph.GateFailed, Usage: Usage{Input: 100, Output: 10}}}, 2, "gate_failed", 0},
+		{"retry", []Run{{Stage: "prepare"}, {Stage: "implement", Round: 2, Status: "failed", Failure: graph.GateFailed}}, 2, "gate_failed", 0},
 		{"interrupted prepare", []Run{{Stage: "prepare", Status: "interrupted", Failure: graph.Interrupted}}, 1, "merged", 0},
 		{"failed prepare", []Run{{Stage: "prepare", Status: "failed", Failure: graph.InternalError}}, 2, "internal_error", 0},
 		{"answer", []Run{{Stage: "prepare"}, {Stage: "implement", Round: 1, Status: "failed", Failure: graph.Failure("needs_input")}}, 1, "merged", 1},
@@ -477,12 +477,19 @@ func checkAttemptLedgerSplitsExecutions(t *testing.T) {
 			if tc.name != "answer" {
 				runs = append(runs, Run{Stage: "prepare"})
 			}
-			runs = append(runs, Run{Stage: "implement", Round: 1, Usage: Usage{Input: 200, Output: 20}}, Run{Stage: "capture"}, Run{Stage: "gate"}, Run{Stage: "review"}, Run{Stage: "merge"})
+			usage := map[int]Usage{len(runs): {Input: 200, Output: 20}}
+			if tc.name == "retry" {
+				usage[1] = Usage{Input: 100, Output: 10}
+			}
+			runs = append(runs, Run{Stage: "implement", Round: 1}, Run{Stage: "capture"}, Run{Stage: "gate"}, Run{Stage: "review"}, Run{Stage: "merge"})
 			var question int64
 			for i, r := range runs {
 				r.GoalID, r.TaskID, r.Attempt = "g", "work", 1
 				r.StartedAt, r.FinishedAt = ledgerAt(i*60), ledgerAt((i+1)*60)
 				id := ledgerRun(t, s, r)
+				if tokens, ok := usage[i]; ok {
+					recordUsage(t, s, id, tokens, r.FinishedAt)
+				}
 				if tc.name == "answer" && i == 2 {
 					data, err := json.Marshal(map[string]int64{"continued_from": question})
 					if err != nil {
@@ -599,26 +606,28 @@ func laneLedgerRows(t *testing.T, lanes bool) []AttemptRow {
 	}
 	for i, r := range []Run{
 		{TaskID: "z", Stage: "prepare", Status: "interrupted", Failure: graph.Interrupted},
-		{TaskID: "z", Stage: "implement", Round: 1, Status: "interrupted", Failure: graph.Interrupted, Usage: Usage{Input: 10, CachedInput: 5, Output: 1}},
-		{TaskID: "a", Stage: "implement", Round: 1, Usage: Usage{Input: 20, CachedInput: 10, Output: 2}},
+		{TaskID: "z", Stage: "implement", Round: 1, Status: "interrupted", Failure: graph.Interrupted},
+		{TaskID: "a", Stage: "implement", Round: 1},
 		{TaskID: "z", Stage: "prepare"},
-		{TaskID: "z", Stage: "implement", Round: 2, Status: "failed", Failure: graph.GateFailed, Usage: Usage{Input: 30, CachedInput: 15, Output: 3}},
+		{TaskID: "z", Stage: "implement", Round: 2, Status: "failed", Failure: graph.GateFailed},
 		{TaskID: "z", Stage: "prepare"},
-		{TaskID: "z", Stage: "implement", Round: 1, Model: "codex/parent", Usage: Usage{Input: 40, CachedInput: 20, Output: 4}},
+		{TaskID: "z", Stage: "implement", Round: 1, Model: "codex/parent"},
 		{TaskID: "z", Stage: "review", Result: `{"findings":[{},{}]}`},
 	} {
 		r.GoalID, r.Attempt = "g", 1
 		r.StartedAt, r.FinishedAt = ledgerAt(i*60), ledgerAt((i+1)*60)
 		id := ledgerRun(t, s, r)
+		tokens := map[int]Usage{1: {Input: 10, CachedInput: 5, Output: 1}, 2: {Input: 20, CachedInput: 10, Output: 2}, 4: {Input: 30, CachedInput: 15, Output: 3}, 6: {Input: 40, CachedInput: 20, Output: 4}}[i]
+		recordUsage(t, s, id, tokens, r.FinishedAt)
 		if !lanes || r.Stage != "implement" {
 			continue
 		}
 		for _, status := range []string{"succeeded", "failed"} {
-			lane := Run{GoalID: LanesGoal, TaskID: LanesTask, ParentRun: id, Attempt: 1, Round: 9, Stage: "implement", Status: status, Model: "codex/lane", Usage: r.Usage, StartedAt: ledgerAt(-60), FinishedAt: ledgerAt(900)}
+			lane := Run{GoalID: LanesGoal, TaskID: LanesTask, ParentRun: id, Attempt: 1, Round: 9, Stage: "implement", Status: status, Model: "codex/lane", StartedAt: ledgerAt(-60), FinishedAt: ledgerAt(900)}
 			if status == "failed" {
 				lane.Failure = graph.NoProgress
 			}
-			ledgerRun(t, s, lane)
+			recordUsage(t, s, ledgerRun(t, s, lane), tokens, lane.FinishedAt)
 		}
 	}
 	for task, count := range map[string]int{"z": 7, "a": 1} {
@@ -654,10 +663,11 @@ func checkGradeMeasurements(t *testing.T) {
 			if tc.status == "interrupted" {
 				failure = graph.Interrupted
 			}
-			grade := Run{GoalID: "g", TaskID: "work", Attempt: 1, Stage: "grade", Round: 9, Status: tc.status, Failure: failure, Result: tc.result, Usage: Usage{Input: 200, CachedInput: 100, Output: 20}, StartedAt: ledgerAt(300), FinishedAt: ledgerAt(400)}
+			grade := Run{GoalID: "g", TaskID: "work", Attempt: 1, Stage: "grade", Round: 9, Status: tc.status, Failure: failure, Result: tc.result, StartedAt: ledgerAt(300), FinishedAt: ledgerAt(400)}
 			id := ledgerRun(t, s, grade)
-			recordUsage(t, s, id, grade.Usage, ledgerAt(400))
-			want[0].GradeVerdict, want[0].GradeBlocking, want[0].GradeLines, want[0].Grade = tc.verdict, tc.blocking, tc.lines, grade.Usage
+			tokens := Usage{Input: 200, CachedInput: 100, Output: 20}
+			recordUsage(t, s, id, tokens, ledgerAt(400))
+			want[0].GradeVerdict, want[0].GradeBlocking, want[0].GradeLines, want[0].Grade = tc.verdict, tc.blocking, tc.lines, tokens
 			ledgerEqual(t, ledgerRead(t, s, ledgerAt(0), ledgerAt(600)), want)
 			m := retroRead(t, s)
 			for _, key := range []string{"tokens_m@grade", "cached_pct@grade", "aux_failed@grade", "interrupted@grade"} {
@@ -726,7 +736,8 @@ func checkCauseLedger(t *testing.T) {
 	parent := ledgerRun(t, s, Run{GoalID: "g", TaskID: "work", Attempt: 1, Stage: "implement", StartedAt: ledgerAt(0), FinishedAt: ledgerAt(60)})
 	want := ledgerRead(t, s, ledgerAt(0), ledgerAt(600))
 	usage := Usage{Input: 300, CachedInput: 200, Output: 20}
-	ledgerRun(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, ParentRun: parent, Attempt: 1, Stage: "review", Usage: usage, Result: `{"prior":[{"finding":1,"resolved":true},{"finding":2,"resolved":false}]}`, StartedAt: ledgerAt(200), FinishedAt: ledgerAt(900)})
+	child := ledgerRun(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, ParentRun: parent, Attempt: 1, Stage: "review", Result: `{"prior":[{"finding":1,"resolved":true},{"finding":2,"resolved":false}]}`, StartedAt: ledgerAt(200), FinishedAt: ledgerAt(900)})
+	recordUsage(t, s, child, usage, ledgerAt(900))
 	want[0].Review, want[0].CauseFixed, want[0].CauseUnresolved = usage, 2, 1
 	ledgerEqual(t, ledgerRead(t, s, ledgerAt(0), ledgerAt(600)), want)
 }
@@ -824,7 +835,7 @@ func retroRunRow(t *testing.T, s *Store, r Run) int64 {
 	} else if r.Status != "running" {
 		finished = timestamp(r.StartedAt)
 	}
-	res, err := s.db.Exec(`INSERT INTO runs(goal_id,task_id,stage,attempt,round,status,failure,started_at,finished_at,base_commit,candidate_commit,result,input_tokens,output_tokens,cached_input_tokens,parent_run) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULLIF(?,0))`, r.GoalID, r.TaskID, r.Stage, r.Attempt, r.Round, r.Status, string(r.Failure), timestamp(r.StartedAt), finished, r.BaseCommit, r.CandidateCommit, r.Result, r.Usage.Input, r.Usage.Output, r.Usage.CachedInput, r.ParentRun)
+	res, err := s.db.Exec(`INSERT INTO runs(goal_id,task_id,stage,attempt,round,status,failure,started_at,finished_at,base_commit,candidate_commit,result,parent_run) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NULLIF(?,0))`, r.GoalID, r.TaskID, r.Stage, r.Attempt, r.Round, r.Status, string(r.Failure), timestamp(r.StartedAt), finished, r.BaseCommit, r.CandidateCommit, r.Result, r.ParentRun)
 	if err != nil {
 		t.Fatal(err)
 	}

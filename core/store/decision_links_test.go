@@ -48,7 +48,7 @@ func decisionSourceInput(t *testing.T, s *Store, source Event, kind, outcome str
 		status, failure = "failed", graph.ProviderUnavailable
 		result = fmt.Sprintf(`{"request_id":%d,"error":"provider unavailable"}`, source.Seq)
 	}
-	if err := s.FinishAdvisor(ctx, child.ID, status, failure, result, Usage{}, designAt()); err != nil {
+	if err := s.FinishAdvisor(ctx, child.ID, status, failure, result, designAt()); err != nil {
 		t.Fatal(err)
 	}
 	var id int64
@@ -272,7 +272,7 @@ func checkDecisionSourceScope(t *testing.T) {
 	answer := decisionSourceInput(t, s, question, "question", "answer")
 	decisionSourceDeliver(t, s, parent, answer)
 	decisionSourceRecord(t, s, lane, "question-answer-from-parent", laneD.Seq, answer)
-	if err := s.FinishRun(context.Background(), parent, "failed", graph.GateFailed, "", Usage{}, designAt()); err != nil {
+	if err := s.FinishRun(context.Background(), parent, "failed", graph.GateFailed, "", designAt()); err != nil {
 		t.Fatal(err)
 	}
 	// This contract reads prior attempts independently of failure-choice execution.

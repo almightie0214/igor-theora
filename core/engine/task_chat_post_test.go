@@ -188,7 +188,7 @@ func checkPriorTaskQuestion(t *testing.T) {
 	value := agent.Advice{RequestID: request.ID, Verdict: "human", Summary: strings.Repeat("原文", 140) + "\nnext", Reason: "old reason", Instruction: "old instruction"}
 	raw, err := json.Marshal(value)
 	designOK(t, err)
-	designOK(t, f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", string(raw), store.Usage{}, f.clock.Now()))
+	designOK(t, f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", string(raw), f.clock.Now()))
 	questions, err := f.db.HumanQuestions(f.ctx, ref(a.task))
 	designOK(t, err)
 	executionSQL(t, f, `UPDATE tasks SET status='paused',pause_reason='user_stop',execution_selected=0 WHERE goal_id='g1' AND id='t1'`)
@@ -206,7 +206,7 @@ func checkTaskQuestionResetChange(t *testing.T, change string) {
 	child, err := f.db.StartAdvisor(f.ctx, a.runID, request.ID, request.Kind, request.Body, f.clock.Now())
 	designOK(t, err)
 	body := fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"pending","instruction":"choose","reason":"human"}`, request.ID)
-	designOK(t, f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", body, store.Usage{}, f.clock.Now()))
+	designOK(t, f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", body, f.clock.Now()))
 	executionSQL(t, f, `UPDATE tasks SET status='paused',pause_reason='user_stop',execution_selected=0 WHERE goal_id='g1' AND id='t1'`)
 	if change == "retry" {
 		executionSQL(t, f, `UPDATE tasks SET status='blocked',pause_reason='',blocked_reason='internal_error' WHERE goal_id='g1' AND id='t1'`)

@@ -162,7 +162,7 @@ func checkProjectIssueNumber(t *testing.T) {
 		if s == sa {
 			compareEqual(t, s.AppendEvent(ctx, run, "note", `{"issue_close_failed":7}`, at), nil)
 		}
-		compareEqual(t, s.FinishRun(ctx, run, "succeeded", "", "", store.Usage{}, at), nil)
+		compareEqual(t, s.FinishRun(ctx, run, "succeeded", "", "", at), nil)
 		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "abc"})
 	}
 	for _, tc := range []struct {

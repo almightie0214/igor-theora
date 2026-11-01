@@ -156,7 +156,7 @@ func (e *Engine) closeStoppedMerge(ctx context.Context, run store.Run) error {
 	if err != nil {
 		return err
 	}
-	return e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, string(data), run.Usage, e.deps.Clock.Now())
+	return e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, string(data), e.deps.Clock.Now())
 }
 
 func (e *Engine) checkStoppedPublication(ctx context.Context, task graph.Task, run store.Run, validated []mergeValidated) (string, error) {

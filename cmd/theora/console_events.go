@@ -72,6 +72,7 @@ type noticeCommits struct {
 	paths   map[string]bool
 	pending map[string]bool
 	wake    chan struct{}
+	jev     *jevWarning
 }
 
 func noticeProjectKey(path string) string { return strings.ToLower(filepath.Clean(path)) }

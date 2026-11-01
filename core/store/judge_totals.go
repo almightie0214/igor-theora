@@ -8,16 +8,6 @@ import (
 	"time"
 )
 
-// A failed invocation still records the tokens it spent (§12.9).
-type JudgeUsage struct {
-	At                                  time.Time
-	Purpose, GoalID, TaskID, Model      string
-	Error                               string
-	RunID                               int64
-	Requests, InputTokens, OutputTokens int64
-	Spend                               *JudgeSpend
-}
-
 // One judge call is one usage row, so Requests counts calls and TypeSafe follows the provider column.
 type JudgeTotal struct {
 	Requests, InputTokens, OutputTokens int64
@@ -34,23 +24,12 @@ func (t *JudgeTotal) add(u JudgeTotal) {
 	t.TypeSafeRows += u.TypeSafeRows
 }
 
-func (s *Store) AddJudgeUsage(ctx context.Context, u JudgeUsage) error {
-	if err := checkJudgeSpend(u.Spend); err != nil {
-		return err
+func (s *Store) JudgeMonthUSD(ctx context.Context, now time.Time) (float64, error) {
+	var total float64
+	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(estimated_usd),0) FROM usage WHERE kind='judge' AND at>=?`, now.UTC().Format("2006-01")+"-01T00:00:00Z").Scan(&total); err != nil {
+		return 0, fmt.Errorf("sum judge month cost: %w", err)
 	}
-	run := sql.NullInt64{Int64: u.RunID, Valid: u.RunID != 0}
-	columns, values := judgeUsageColumns, "?,?,?,?,?,?,?,?,?,?"
-	args := []any{timestamp(u.At), u.Purpose, u.GoalID, u.TaskID, run, u.Model, u.Requests, u.InputTokens, u.OutputTokens, u.Error}
-	if u.Spend != nil {
-		columns += ",spend_key,spend_at,estimated_usd"
-		values += ",?,?,?"
-		args = append(args, u.Spend.Key, u.Spend.At.UTC().Format(time.RFC3339Nano), u.Spend.EstimatedUSD)
-	}
-	_, err := s.db.ExecContext(ctx, "INSERT INTO judge_usage("+columns+") VALUES("+values+")", args...)
-	if err != nil {
-		return fmt.Errorf("add judge usage: %w", err)
-	}
-	return nil
+	return total, nil
 }
 
 func (s *Store) JudgeTotals(ctx context.Context, now time.Time) (JudgeTotals, error) {

@@ -97,7 +97,7 @@ func (u uicheck) command(ctx context.Context, a arguments, metadata gitMetadata)
 		if err != nil {
 			return u.skip(lines(), err.Error())
 		}
-		u.judge = liveJudge{dir: settingsDir(), settings: judgeSettings(cfg.Judge), http: u.judge.http, home: home, now: u.judge.now, withTimeout: u.judge.withTimeout}
+		u.judge = liveJudge{dir: settingsDir(), settings: judgeSettings(cfg.Judge), http: u.judge.http, home: home, now: u.judge.now}
 		if !u.judge.Supports("uicheck") {
 			return u.skip(lines(), "판정 방식이 화면 판정을 하지 않음")
 		}
@@ -196,7 +196,7 @@ func (u uicheck) judgeRun(ctx context.Context, s *store.Store, project string, f
 	for i, screen := range screens {
 		asked, usage, err := u.ask(ctx, pngs[i], screen)
 		// A failed request was still spent, so its reported usage belongs in the SKIPPED summary (§14.2).
-		tokens += usage.InputTokens
+		tokens += usage.Input
 		if err != nil {
 			return u.skip(lines(), err.Error())
 		}
@@ -213,7 +213,7 @@ func (u uicheck) judgeRun(ctx context.Context, s *store.Store, project string, f
 	return u.finish(lines(), verdict, pngs)
 }
 
-func (u uicheck) ask(ctx context.Context, png string, screen uicheckScreen) ([]uicheckValue, codex.JudgeUsage, error) {
+func (u uicheck) ask(ctx context.Context, png string, screen uicheckScreen) ([]uicheckValue, codex.Usage, error) {
 	applies := []uicheckQuestion{}
 	for _, q := range u.questions {
 		if uicheckApplies(q, screen.kind) {
@@ -221,11 +221,11 @@ func (u uicheck) ask(ctx context.Context, png string, screen uicheckScreen) ([]u
 		}
 	}
 	if len(applies) == 0 {
-		return nil, codex.JudgeUsage{}, nil
+		return nil, codex.Usage{}, nil
 	}
 	data, err := os.ReadFile(png)
 	if err != nil {
-		return nil, codex.JudgeUsage{}, fmt.Errorf("read capture: %w", err)
+		return nil, codex.Usage{}, fmt.Errorf("read capture: %w", err)
 	}
 	asked := make([]codex.JudgeQuestion, len(applies))
 	for i, q := range applies {

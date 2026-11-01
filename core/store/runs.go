@@ -26,12 +26,11 @@ type Run struct {
 	Failure                                             graph.Failure
 	StartedAt, FinishedAt                               time.Time
 	Worktree, BaseCommit, CandidateCommit, MergedCommit string
-	Usage                                               Usage
 	Result, Progress, Model                             string
 }
 
 func (s *Store) StartRun(ctx context.Context, run Run) (int64, error) {
-	if run.ID != 0 || run.Failure != "" || !run.FinishedAt.IsZero() || run.Result != "" || run.Progress != "" || run.Model != "" || run.Usage != (Usage{}) {
+	if run.ID != 0 || run.Failure != "" || !run.FinishedAt.IsZero() || run.Result != "" || run.Progress != "" || run.Model != "" {
 		return 0, fmt.Errorf("start run requires empty output fields")
 	}
 	if run.Status != "" && run.Status != "running" {
@@ -75,8 +74,8 @@ func (s *Store) SetRunProgress(ctx context.Context, id int64, progress string) e
 	return nil
 }
 
-func (s *Store) FinishRun(ctx context.Context, id int64, status string, failure graph.Failure, result string, usage Usage, finishedAt time.Time) (err error) {
-	if err := checkRunFinish(status, failure, usage); err != nil {
+func (s *Store) FinishRun(ctx context.Context, id int64, status string, failure graph.Failure, result string, finishedAt time.Time) (err error) {
+	if err := checkRunFinish(status, failure); err != nil {
 		return err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -84,7 +83,7 @@ func (s *Store) FinishRun(ctx context.Context, id int64, status string, failure 
 		return fmt.Errorf("begin run finish: %w", err)
 	}
 	defer rollback(tx, &err)
-	if err = finishRun(ctx, tx, id, status, failure, result, usage, finishedAt); err != nil {
+	if err = finishRun(ctx, tx, id, status, failure, result, finishedAt); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {
@@ -93,7 +92,7 @@ func (s *Store) FinishRun(ctx context.Context, id int64, status string, failure 
 	return nil
 }
 
-func finishRun(ctx context.Context, tx *sql.Tx, id int64, status string, failure graph.Failure, result string, usage Usage, finishedAt time.Time) (err error) {
+func finishRun(ctx context.Context, tx *sql.Tx, id int64, status string, failure graph.Failure, result string, finishedAt time.Time) (err error) {
 	var current string
 	if err = tx.QueryRowContext(ctx, "SELECT status FROM runs WHERE id=?", id).Scan(&current); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -104,24 +103,11 @@ func finishRun(ctx context.Context, tx *sql.Tx, id int64, status string, failure
 	if current != "running" {
 		return fmt.Errorf("finish run %d: %w", id, ErrRunAlreadyFinished)
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE runs SET status=?,failure=NULLIF(?,''),result=NULLIF(?,''),input_tokens=?,output_tokens=?,cached_input_tokens=?,finished_at=?,model=`+runModelSQL+` WHERE id=? AND status='running'`, status, failure, result, usage.Input, usage.Output, usage.CachedInput, timestamp(finishedAt), id)
+	res, err := tx.ExecContext(ctx, `UPDATE runs SET status=?,failure=NULLIF(?,''),result=NULLIF(?,''),finished_at=?,model=`+runModelSQL+` WHERE id=? AND status='running'`, status, failure, result, timestamp(finishedAt), id)
 	return affected(res, err, "finish open run")
 }
 
-// AddRunUsage accounts for round refresh requests after the implement run closes.
-func (s *Store) AddRunUsage(ctx context.Context, id int64, usage Usage) error {
-	if usage.Input < 0 || usage.Output < 0 || usage.CachedInput < 0 {
-		return fmt.Errorf("run usage must not be negative")
-	}
-	res, err := s.db.ExecContext(ctx, `UPDATE runs SET input_tokens=input_tokens+?,output_tokens=output_tokens+?,cached_input_tokens=cached_input_tokens+?
-		WHERE id=? AND status IN ('succeeded','failed','interrupted')`, usage.Input, usage.Output, usage.CachedInput, id)
-	return affected(res, err, "add finished run usage")
-}
-
-func checkRunFinish(status string, failure graph.Failure, usage Usage) error {
-	if usage.Input < 0 || usage.Output < 0 || usage.CachedInput < 0 {
-		return fmt.Errorf("run usage must not be negative")
-	}
+func checkRunFinish(status string, failure graph.Failure) error {
 	switch status {
 	case "succeeded":
 		if failure != "" {
@@ -144,18 +130,18 @@ func checkRunFinish(status string, failure graph.Failure, usage Usage) error {
 }
 
 // The last response with a model is authoritative, including compaction and fallback; a request cannot identify the model that answered.
-const runModelSQL = `COALESCE((SELECT COALESCE(json_extract(payload,'$.Provider'),'') || '/' || json_extract(payload,'$.Model')
- FROM events WHERE run_id = runs.id AND kind = 'model_response'
- AND json_extract(payload,'$.Model') IS NOT NULL AND json_extract(payload,'$.Model') <> ''
- ORDER BY seq DESC LIMIT 1), '')`
+const runModelSQL = `COALESCE((SELECT COALESCE(provider,'') || '/' || model
+ FROM usage WHERE run_id = runs.id AND kind = 'response' AND model IS NOT NULL
+ ORDER BY id DESC LIMIT 1), '')`
 
 const runColumns = `id,goal_id,task_id,attempt,round,stage,status,COALESCE(failure,''),started_at,COALESCE(finished_at,''),
-	COALESCE(worktree,''),COALESCE(base_commit,''),COALESCE(candidate_commit,''),COALESCE(merged_commit,''),input_tokens,output_tokens,cached_input_tokens,COALESCE(result,''),COALESCE(progress,''),model,COALESCE(parent_run,0)`
+	COALESCE(worktree,''),COALESCE(base_commit,''),COALESCE(candidate_commit,''),COALESCE(merged_commit,''),COALESCE(result,''),COALESCE(progress,''),model,COALESCE(parent_run,0)`
 
-func scanRun(row interface{ Scan(...any) error }) (Run, error) {
+func scanRun(row interface{ Scan(...any) error }, extra ...any) (Run, error) {
 	var run Run
 	var started, finished string
-	err := row.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Failure, &started, &finished, &run.Worktree, &run.BaseCommit, &run.CandidateCommit, &run.MergedCommit, &run.Usage.Input, &run.Usage.Output, &run.Usage.CachedInput, &run.Result, &run.Progress, &run.Model, &run.ParentRun)
+	fields := []any{&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Failure, &started, &finished, &run.Worktree, &run.BaseCommit, &run.CandidateCommit, &run.MergedCommit, &run.Result, &run.Progress, &run.Model, &run.ParentRun}
+	err := row.Scan(append(fields, extra...)...)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return run, fmt.Errorf("read run: %w", ErrRunNotFound)
@@ -202,6 +188,25 @@ func (s *Store) Runs(ctx context.Context, ref graph.TaskRef, attempt *int) ([]Ru
 		}
 	}
 	return runs[start:], nil
+}
+
+func (s *Store) RunTokens(ctx context.Context, ref graph.TaskRef) (map[int64]Usage, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT run_id,COALESCE(SUM(input),0),COALESCE(SUM(cached_input),0),COALESCE(SUM(output),0)
+	 FROM usage WHERE kind<>'judge' AND run_id IN (SELECT id FROM runs WHERE goal_id=? AND task_id=?) GROUP BY run_id`, ref.GoalID, ref.ID)
+	if err != nil {
+		return nil, fmt.Errorf("query run tokens: %w", err)
+	}
+	defer rows.Close()
+	tokens := map[int64]Usage{}
+	for rows.Next() {
+		var id int64
+		var u Usage
+		if err := rows.Scan(&id, &u.Input, &u.CachedInput, &u.Output); err != nil {
+			return nil, fmt.Errorf("read run tokens: %w", err)
+		}
+		tokens[id] = u
+	}
+	return tokens, rows.Err()
 }
 
 func (s *Store) runs(ctx context.Context, where string, args ...any) ([]Run, error) {

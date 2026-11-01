@@ -370,7 +370,7 @@ func checkConsoleLogModels(t *testing.T, s *store.Store, handler http.Handler) {
 		{"finished", "", "claude/last"},
 	} {
 		if tc.kind == "finished" {
-			if err := s.FinishRun(t.Context(), id, "succeeded", "", "", store.Usage{}, at); err != nil {
+			if err := s.FinishRun(t.Context(), id, "succeeded", "", "", at); err != nil {
 				t.Fatal(err)
 			}
 		} else if err := s.AppendEvent(t.Context(), id, tc.kind, tc.payload, at); err != nil {

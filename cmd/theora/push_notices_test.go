@@ -109,15 +109,9 @@ func checkPushNoticeSystem(t *testing.T, p *pushStore) {
 }
 
 func checkPushNoticeJudge(t *testing.T, p *pushStore, a *store.Store, now time.Time) {
-	ctx := context.Background()
-	s, err := store.Open(filepath.Join(p.home, "data", "core.sqlite3"))
-	designOK(t, err)
-	_, err = s.RecordJevSpend(ctx, []store.JevSpend{{Key: "call", Kind: "usage", Source: "jev", At: now, EstimatedUSD: .9}}, now, 1)
-	designOK(t, err)
-	designOK(t, s.Close())
-	rows, err := judgeNotices(ctx, p.home)
-	if err != nil || len(rows) != 1 || rows[0].Key != "jev-warning:2027-02" {
-		t.Fatal(rows, err)
+	rows := judgeNotices(now, .9, 1)
+	if len(rows) != 1 || rows[0].Key != "jev-warning:2027-02" {
+		t.Fatal(rows)
 	}
 	designOK(t, p.recordNotices(rows, false))
 	designOK(t, newPushStore(p.home).recordNotices(rows, false))
@@ -125,10 +119,10 @@ func checkPushNoticeJudge(t *testing.T, p *pushStore, a *store.Store, now time.T
 	if err != nil || len(d.Journal) != 4 {
 		t.Fatal(d, err)
 	}
-	t.Run("language", func(t *testing.T) { checkPushJudgeLanguage(t, p.home, a) })
+	t.Run("language", func(t *testing.T) { checkPushJudgeLanguage(t, a) })
 }
 
-func checkPushJudgeLanguage(t *testing.T, ledger string, source *store.Store) {
+func checkPushJudgeLanguage(t *testing.T, source *store.Store) {
 	home := projectHome(t)
 	p := newPushStore(t.TempDir())
 	origin := "https://one.ts.net"
@@ -136,15 +130,15 @@ func checkPushJudgeLanguage(t *testing.T, ledger string, source *store.Store) {
 	var first pushNotice
 	for _, language := range lang.Languages() {
 		designOK(t, lang.Save(home, language.Code))
-		rows, err := judgeNotices(t.Context(), ledger)
+		rows := judgeNotices(time.Date(2027, 2, 1, 0, 30, 0, 0, time.UTC), .9, 1)
 		title := lang.Text(language.Code, "Jev 사용량 알림")
 		body := lang.Text(language.Code, "PC 전체 UTC 월 추정 비용이 월 상한의 90%%에 도달했습니다 (%s / %s)")
 		if language.Code != "ko" && (title == "Jev 사용량 알림" || body == "PC 전체 UTC 월 추정 비용이 월 상한의 90%%에 도달했습니다 (%s / %s)") {
 			t.Fatal("missing judge translation", language.Code)
 		}
 		want := []pushNotice{{Key: "jev-warning:2027-02", Title: title, Body: fmt.Sprintf(body, "$0.9000", "$1.0000"), URL: "/settings"}}
-		if err != nil || !reflect.DeepEqual(rows, want) {
-			t.Fatal(language.Code, rows, err)
+		if !reflect.DeepEqual(rows, want) {
+			t.Fatal(language.Code, rows)
 		}
 		if first.Key == "" {
 			first = rows[0]

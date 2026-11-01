@@ -32,6 +32,7 @@ func caseCoordinationHistory(t *testing.T) {
 			events, err := f.db.Events(f.ctx, id)
 			designOK(t, err)
 			original := f.runs("t1")
+			originalUsage := runUsage(t, f, id)
 			pending, err := f.db.PendingTaskInputs(f.ctx, original[0].ID)
 			designOK(t, err)
 			if len(pending) != 1 {
@@ -43,7 +44,7 @@ func caseCoordinationHistory(t *testing.T) {
 				want := append([]store.Run(nil), original...)
 				last := &want[len(want)-1]
 				last.Status, last.Failure, last.FinishedAt = "interrupted", graph.Interrupted, f.clock.Now()
-				if !reflect.DeepEqual(after, want) || !reflect.DeepEqual(f.task("t1"), before) {
+				if !reflect.DeepEqual(after, want) || !reflect.DeepEqual(f.task("t1"), before) || runUsage(t, f, id) != originalUsage {
 					t.Fatal("역사 종료가 결과·사용량·이력 또는 Task를 바꿈", after, want, f.task("t1"))
 				}
 				gotSelection, err := f.db.ExecutionControl(f.ctx)
@@ -83,7 +84,8 @@ func coordinationHistoryFixture(t *testing.T, result, state string) (*fixture, i
 		t.Fatal("사람 답에 연결된 막힘 입력 없음", history)
 	}
 	designOK(t, f.db.AppendEvent(f.ctx, id, "note", fmt.Sprintf(`{"maestro_trigger":{"kind":"message","input_id":%d,"blocking_run":%d,"blocked_reason":"internal_error"}}`, history[0].ID, f.runs("t1")[0].ID), f.clock.Now()))
-	scopeSQL(t, f, "UPDATE runs SET result=?,input_tokens=17,output_tokens=4,cached_input_tokens=3 WHERE id=?", result, id)
+	scopeSQL(t, f, "UPDATE runs SET result=? WHERE id=?", result, id)
+	scopeSQL(t, f, `INSERT INTO usage(at,kind,run_id,owner_run,goal_id,task_id,stage,input,output,cached_input) SELECT started_at,'response',id,id,goal_id,task_id,stage,17,4,3 FROM runs WHERE id=?`, id)
 	if state != "selected" {
 		selectExecution(t, f, "task", "stop", "g1/t1")
 	}
@@ -108,6 +110,7 @@ func coordinationHistoryFixture(t *testing.T, result, state string) (*fixture, i
 func checkCoordinationHistoryError(t *testing.T, write bool) {
 	f, id := coordinationHistoryFixture(t, `{"action":"retry"}`, "blocked")
 	before := f.runs("t1")
+	beforeUsage := runUsage(t, f, id)
 	if write {
 		taskInputSQL(t, f, `CREATE TRIGGER stop_coordination_close BEFORE UPDATE OF status ON runs WHEN NEW.stage='maestro' BEGIN SELECT RAISE(ABORT,'historical close failed'); END`)
 	} else {
@@ -118,7 +121,7 @@ func checkCoordinationHistoryError(t *testing.T, write bool) {
 		t.Fatal("역사 조회/종료 실패를 숨김", err, f.e.reset)
 	}
 	if write {
-		if after := f.runs("t1"); !reflect.DeepEqual(before, after) {
+		if after := f.runs("t1"); !reflect.DeepEqual(before, after) || runUsage(t, f, id) != beforeUsage {
 			t.Fatal("종료 실패가 원 run을 바꿈", after)
 		}
 		taskInputSQL(t, f, "DROP TRIGGER stop_coordination_close")
@@ -127,7 +130,7 @@ func checkCoordinationHistoryError(t *testing.T, write bool) {
 	}
 	designOK(t, f.e.Reset(f.ctx))
 	after := f.runs("t1")
-	if last := after[len(after)-1]; last.ID != id || last.Status != "interrupted" || last.Failure != graph.Interrupted || last.Result != before[len(before)-1].Result || last.Usage != before[len(before)-1].Usage {
+	if last := after[len(after)-1]; last.ID != id || last.Status != "interrupted" || last.Failure != graph.Interrupted || last.Result != before[len(before)-1].Result || runUsage(t, f, last.ID) != beforeUsage {
 		t.Fatal("재초기화가 역사 결과를 잃음", last)
 	}
 }

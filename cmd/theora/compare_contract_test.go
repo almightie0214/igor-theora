@@ -343,7 +343,7 @@ func compareRun(t *testing.T, s *store.Store, task, stage string, attempt, round
 	if status == "failed" {
 		failure = graph.ProviderUnavailable
 	}
-	if err := s.FinishRun(ctx, id, status, failure, "", store.Usage{}, at.Add(time.Minute)); err != nil {
+	if err := s.FinishRun(ctx, id, status, failure, "", at.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	return id

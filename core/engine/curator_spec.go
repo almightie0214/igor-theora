@@ -23,7 +23,6 @@ func (e *Engine) runCurator(ctx context.Context, a *attemptState, batch curatorB
 		a.task.ID, batch.material, a.task.GoalID, a.task.ID, batch.through, batch.digest, strings.Join(batch.pairs, ""))
 	spec.CheckDigest = func(text string) error { return checkDigest(batch, text) }
 	result, err := agent.Run(ctx, spec)
-	a.usage.Input, a.usage.Output, a.usage.CachedInput = result.Usage.Input, result.Usage.Output, result.Usage.CachedInput
 	a.result = result.Digest
 	if err == nil && result.Digest == nil {
 		err = &agent.RunError{Failure: string(graph.NoSubmit)}

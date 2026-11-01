@@ -84,6 +84,6 @@ func checkTaskChatFinished(t *testing.T, state string) {
 	before, turns := readDesignChat(t, s, chat)
 	designError(t, s.DeleteDesignChat(ctx, chat), ErrDesignChatRunning)
 	assertTaskChatRows(t, s, chat, before, turns)
-	designError(t, s.FinishRun(ctx, run, "succeeded", "", "", Usage{}, at), nil)
+	designError(t, s.FinishRun(ctx, run, "succeeded", "", "", at), nil)
 	checkDesignChatDeleted(t, s, chat, turn)
 }

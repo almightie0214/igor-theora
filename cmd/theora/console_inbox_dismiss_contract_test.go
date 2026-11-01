@@ -273,7 +273,7 @@ func consoleDismissSameStop(t *testing.T) {
 		if failure != "" {
 			status = "failed"
 		}
-		if err := s.FinishRun(context.Background(), id, status, failure, `{}`, store.Usage{}, time.Now()); err != nil {
+		if err := s.FinishRun(context.Background(), id, status, failure, `{}`, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		if rows := consoleInboxOf(t, s, dir); len(rows) != 0 {

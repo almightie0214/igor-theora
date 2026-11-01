@@ -247,7 +247,7 @@ func taskQuestionPublisher(t *testing.T, s *store.Store, ref graph.TaskRef, prio
 	designOK(t, err)
 	result := fmt.Sprintf(`{"request_id":%d,"verdict":"human","category":"account","need":"Choose account","reason":"Human choice","recommendation":"Select account"}`, source.Seq)
 	return func() (int64, error) {
-		_, chat, err := s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", result, store.Usage{}, at, model, mode, "T-4 · 필요: Choose account\n이유: Human choice\n추천: Select account")
+		_, chat, err := s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", result, at, model, mode, "T-4 · 필요: Choose account\n이유: Human choice\n추천: Select account")
 		return chat, err
 	}
 }

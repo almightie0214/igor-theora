@@ -151,12 +151,12 @@ func (e *Engine) attemptAdviceHistory(ctx context.Context, a *attemptState) (str
 	return text.String(), nil
 }
 
-func (e *Engine) storeAdvisorResult(ctx context.Context, task graph.TaskRef, request agent.AdviceRequest, id int64, status string, fail graph.Failure, result string, usage store.Usage, at time.Time) (question, chat int64, err error) {
+func (e *Engine) storeAdvisorResult(ctx context.Context, task graph.TaskRef, request agent.AdviceRequest, id int64, status string, fail graph.Failure, result string, at time.Time) (question, chat int64, err error) {
 	if request.Kind != "failure" || status != "succeeded" {
-		return e.storeTaskAdvice(ctx, id, status, fail, result, usage, at)
+		return e.storeTaskAdvice(ctx, id, status, fail, result, at)
 	}
 	err = e.withDecisionLock(ctx, task, func() error {
-		question, chat, err = e.storeTaskAdvice(ctx, id, status, fail, result, usage, at)
+		question, chat, err = e.storeTaskAdvice(ctx, id, status, fail, result, at)
 		if err != nil {
 			return err
 		}

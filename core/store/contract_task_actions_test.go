@@ -194,7 +194,7 @@ func checkContextChoiceStored(t *testing.T, s *Store, ref graph.TaskRef, source 
 		t.Fatal(child, err)
 	}
 	data, _ := json.Marshal(advisorValue{RequestID: event.Seq, Verdict: "continue", CallID: "context-submit", Reason: "reduce context", Instruction: "keep original result"})
-	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), Usage{}, designAt()); err != nil {
+	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), designAt()); err != nil {
 		t.Fatal(err)
 	}
 	items, err := s.Decisions(ctx, ref)

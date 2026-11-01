@@ -147,7 +147,7 @@ func toolCall(name string, args any) codex.Item {
 }
 
 func response(items ...codex.Item) codex.Response {
-	return codex.Response{Status: "completed", Items: items, Usage: codex.Usage{Input: 5, Output: 3, CachedInput: 2}}
+	return codex.Response{Status: "completed", Items: items, Usage: codex.Usage{Input: 5, Output: 3, CachedInput: 2, Known: codex.UsageKnown{Input: true, Output: true, CachedInput: true}}}
 }
 
 func writeSubmit(path, body string) codex.Response {

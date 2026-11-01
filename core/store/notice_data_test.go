@@ -58,7 +58,7 @@ func noticeDataFixture(t *testing.T, path string) ([][2]int64, string) {
 	_, err = s.db.Exec(`INSERT INTO goals(id,title,spec,seq,created_at) VALUES('g','kept goal','spec',20,'2026-01-01T00:00:00Z');
  INSERT INTO tasks(goal_id,id,title,spec,status,seq,created_at,updated_at) VALUES('g','t','task','spec','ready',21,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
  UPDATE goals SET seq=11 WHERE id='theora-briefer'; UPDATE tasks SET seq=12 WHERE goal_id='theora-briefer';
- INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,started_at,input_tokens,output_tokens) VALUES(91,'theora-briefer','briefer',0,1,'brief','succeeded','2026-01-01T00:00:00Z',123,45);
+ INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,started_at) VALUES(91,'theora-briefer','briefer',0,1,'brief','succeeded','2026-01-01T00:00:00Z');
  INSERT INTO events(seq,run_id,at,kind,payload) VALUES(92,91,'2026-01-01T00:00:00Z','note','{"kept":true}');
  INSERT INTO design_chats(id,kind,title,draft,checkpoint,created_at,updated_at) VALUES(71,'telegram','kept title','kept draft','{"summary":"kept"}','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
  INSERT INTO design_turns(id,chat_id,text,request_id,created_at) VALUES(72,71,'known source','forward:src:1:2:dst','2026-01-01T00:00:00Z'),(73,71,'unknown source','newchat:8:9','2026-01-01T00:00:00Z'),(74,71,'handover','handover:g/t:1','2026-01-01T00:00:00Z');

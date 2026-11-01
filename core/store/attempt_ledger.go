@@ -143,14 +143,15 @@ func readAttemptTasks(ctx context.Context, tx *sql.Tx) (map[attemptTaskKey]attem
 }
 
 func readAttemptRows(ctx context.Context, tx *sql.Tx, tasks map[attemptTaskKey]attemptTask, until time.Time) ([]AttemptRow, error) {
-	rows, err := tx.QueryContext(ctx, attributedRunsSQL("r.*")+"SELECT "+runColumns+" FROM attributed_runs WHERE goal_id NOT IN "+reservedGoals+" ORDER BY goal_id,task_id,attempt,id")
+	rows, err := tx.QueryContext(ctx, attributedRunsSQL("r.*")+"SELECT "+runColumns+",COALESCE(u.input,0),COALESCE(u.cached_input,0),COALESCE(u.output,0) FROM attributed_runs LEFT JOIN "+usageTokensSQL("run_id")+" u ON u.run_id=attributed_runs.id WHERE goal_id NOT IN "+reservedGoals+" ORDER BY goal_id,task_id,attempt,id")
 	if err != nil {
 		return nil, fmt.Errorf("query attempt runs: %w", err)
 	}
 	defer rows.Close()
 	var ledger []attemptRow
 	for rows.Next() {
-		run, err := scanRun(rows)
+		var tokens Usage
+		run, err := scanRun(rows, &tokens.Input, &tokens.CachedInput, &tokens.Output)
 		if err != nil {
 			return nil, err
 		}
@@ -172,7 +173,7 @@ func readAttemptRows(ctx context.Context, tx *sql.Tx, tasks map[attemptTaskKey]a
 			row.Attempt, row.Execution, row.Models, row.Outcome = run.Attempt, execution, []string{}, "interrupted"
 			ledger = append(ledger, row)
 		}
-		if err := ledger[len(ledger)-1].addRun(run, until); err != nil {
+		if err := ledger[len(ledger)-1].addRun(run, tokens, until); err != nil {
 			return nil, err
 		}
 	}
@@ -200,12 +201,12 @@ func (r AttemptRow) contains(run Run) bool {
 	return r.Goal == run.GoalID && r.Task == run.TaskID && r.Attempt == run.Attempt
 }
 
-func (r *attemptRow) addRun(run Run, until time.Time) error {
+func (r *attemptRow) addRun(run Run, tokens Usage, until time.Time) error {
 	if run.Stage == "grade" {
-		return r.addGrade(run)
+		return r.addGrade(run, tokens)
 	}
 	if run.ParentRun != 0 {
-		return r.addChild(run)
+		return r.addChild(run, tokens)
 	}
 	if run.Status != "interrupted" {
 		r.onlyInterrupted = false
@@ -242,13 +243,13 @@ func (r *attemptRow) addRun(run Run, until time.Time) error {
 	case "gate":
 		r.GateMin += minutes
 	}
-	usage.Input += run.Usage.Input
-	usage.CachedInput += run.Usage.CachedInput
-	usage.Output += run.Usage.Output
+	usage.Input += tokens.Input
+	usage.CachedInput += tokens.CachedInput
+	usage.Output += tokens.Output
 	return r.addRunOutcome(run)
 }
 
-func (r *attemptRow) addChild(run Run) error {
+func (r *attemptRow) addChild(run Run, tokens Usage) error {
 	usage := &r.Implement
 	if run.Stage == "advisor" {
 		usage = &r.Review
@@ -274,16 +275,16 @@ func (r *attemptRow) addChild(run Run) error {
 			}
 		}
 	}
-	usage.Input += run.Usage.Input
-	usage.CachedInput += run.Usage.CachedInput
-	usage.Output += run.Usage.Output
+	usage.Input += tokens.Input
+	usage.CachedInput += tokens.CachedInput
+	usage.Output += tokens.Output
 	return nil
 }
 
-func (r *attemptRow) addGrade(run Run) error {
-	r.Grade.Input += run.Usage.Input
-	r.Grade.CachedInput += run.Usage.CachedInput
-	r.Grade.Output += run.Usage.Output
+func (r *attemptRow) addGrade(run Run, tokens Usage) error {
+	r.Grade.Input += tokens.Input
+	r.Grade.CachedInput += tokens.CachedInput
+	r.Grade.Output += tokens.Output
 	if run.Status != "succeeded" {
 		return nil
 	}

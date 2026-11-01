@@ -64,7 +64,7 @@ func checkTaskWaitWriteFailure(t *testing.T, s *Store, ref graph.TaskRef, run in
 
 func checkTaskWaitRestart(t *testing.T, s *Store, ref graph.TaskRef, run int64, wait AnswerWait, at time.Time) {
 	ctx := context.Background()
-	if err := s.FinishRun(ctx, run, "interrupted", graph.Interrupted, "", Usage{}, at); err != nil {
+	if err := s.FinishRun(ctx, run, "interrupted", graph.Interrupted, "", at); err != nil {
 		t.Fatal(err)
 	}
 	next, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at.Add(time.Hour)})
@@ -106,7 +106,7 @@ func taskWaitQuestion(t *testing.T, s *Store, parent int64, at time.Time) int64 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), Usage{}, at); err != nil {
+	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), at); err != nil {
 		t.Fatal(err)
 	}
 	var id int64

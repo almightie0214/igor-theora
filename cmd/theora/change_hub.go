@@ -19,8 +19,9 @@ import (
 type changeHubKey struct{}
 
 type changeNotice struct {
-	Project string   `json:"project"`
-	Tables  []string `json:"tables"`
+	Project string      `json:"project"`
+	Tables  []string    `json:"tables"`
+	Jev     *jevWarning `json:"jev,omitempty"`
 }
 
 // The startup callback stays fixed; the UI attaches its destination before serving, and other commands use the address file.
@@ -122,9 +123,12 @@ func changeAddressPath() (string, error) {
 
 func sendChange(project string, tables []string) {
 	path, err := changeAddressPath()
-	if err != nil {
-		return
+	if err == nil {
+		sendChangeNotice(path, changeNotice{Project: project, Tables: tables})
 	}
+}
+
+func sendChangeNotice(path string, notice changeNotice) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return
@@ -135,10 +139,10 @@ func sendChange(project string, tables []string) {
 	}
 	defer conn.Close()
 	_ = conn.SetWriteDeadline(time.Now().Add(200 * time.Millisecond))
-	_ = json.NewEncoder(conn).Encode(changeNotice{project, tables})
+	_ = json.NewEncoder(conn).Encode(notice)
 }
 
-func openChangeHub(handle func(string, []string)) (func(), error) {
+func openChangeHub(handle func(string, []string), judge func(jevWarning)) (func(), error) {
 	path, err := changeAddressPath()
 	if err != nil {
 		return nil, err
@@ -160,7 +164,7 @@ func openChangeHub(handle func(string, []string)) (func(), error) {
 			if err != nil {
 				return
 			}
-			readChanges(conn, handle)
+			readChanges(conn, handle, judge)
 		}
 	}()
 	return func() {
@@ -189,7 +193,7 @@ func writeChangeAddress(path, address string) error {
 	return os.Rename(file.Name(), path)
 }
 
-func readChanges(conn net.Conn, handle func(string, []string)) {
+func readChanges(conn net.Conn, handle func(string, []string), judge func(jevWarning)) {
 	defer conn.Close()
 	_ = conn.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
 	reader := bufio.NewReaderSize(conn, 65537)
@@ -199,7 +203,16 @@ func readChanges(conn net.Conn, handle func(string, []string)) {
 			return
 		}
 		var notice changeNotice
-		if len(line) > 65536 || decodeConsole(line, &notice) != nil || !filepath.IsAbs(notice.Project) || len(notice.Tables) == 0 || slices.Contains(notice.Tables, "") {
+		if len(line) > 65536 || decodeConsole(line, &notice) != nil {
+			continue
+		}
+		if notice.Jev != nil {
+			if judge != nil && notice.Jev.valid() {
+				judge(*notice.Jev)
+			}
+			continue
+		}
+		if !filepath.IsAbs(notice.Project) || len(notice.Tables) == 0 || slices.Contains(notice.Tables, "") {
 			continue
 		}
 		handle(notice.Project, notice.Tables)
@@ -215,5 +228,12 @@ func startChangeHub(ctx context.Context, project string, signals *consoleSignals
 	hub.project, hub.signals, hub.sources = project, signals, consoleProjectSources(project)
 	signals.hub = hub
 	hub.mu.Unlock()
-	return openChangeHub(hub.incoming)
+	return openChangeHub(hub.incoming, func(w jevWarning) {
+		hub.mu.Lock()
+		signals := hub.signals
+		hub.mu.Unlock()
+		if signals != nil {
+			signals.judgeWarning(w)
+		}
+	})
 }

@@ -18,7 +18,7 @@ func TestNewChatChoice(t *testing.T) {
 			designError(t, err, nil)
 			card := json.RawMessage(`{"questions":[{"title":"새 주제","options":[{"id":"new-chat","label":"새 대화"},{"id":"stay","label":"여기"}],"recommended":"new-chat"},{"title":"기존 주제","options":[{"id":"continue","label":"진행"}],"recommended":"continue"}]}`)
 			designError(t, s.AnswerDesignTurn(ctx, d.ID, run, "어디서 할까요", DesignTurnMeta{Decision: card}, at), nil)
-			designError(t, s.FinishRun(ctx, run, "succeeded", "", "null", Usage{}, at), nil)
+			designError(t, s.FinishRun(ctx, run, "succeeded", "", "null", at), nil)
 			if option == "rollback" {
 				_, err = s.db.Exec(`CREATE TRIGGER reject_choice BEFORE UPDATE OF queue_paused ON design_chats BEGIN SELECT RAISE(ABORT,'no answer'); END`)
 				designError(t, err, nil)

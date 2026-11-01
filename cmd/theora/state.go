@@ -160,14 +160,14 @@ func engineLineFromGit(ctx context.Context, project string, open func(context.Co
 		return line
 	}
 	source, _ := row["source_project"].(json.RawMessage)
-	facts, err := engineFacts(ctx, source, revision, parent.Revision, running, open, metadata)
+	facts, err := engineFacts(ctx, source, revision, running, open, metadata)
 	if err != nil {
 		return line + facts + lang.Text(language, " · main 비교 실패: ") + reasonCell(err.Error())
 	}
 	return line + facts
 }
 
-func engineFacts(ctx context.Context, source json.RawMessage, revision, parent string, running bool, open func(context.Context, string, string) (statusRepository, error), metadata gitMetadata) (string, error) {
+func engineFacts(ctx context.Context, source json.RawMessage, revision string, running bool, open func(context.Context, string, string) (statusRepository, error), metadata gitMetadata) (string, error) {
 	var project string
 	if len(source) > 0 {
 		if err := json.Unmarshal(source, &project); err != nil {
@@ -188,10 +188,10 @@ func engineFacts(ctx context.Context, source json.RawMessage, revision, parent s
 	if err != nil {
 		return "", err
 	}
-	return engineFactsFromGit(ctx, repo, project, revision, parent, running, metadata)
+	return engineFactsFromGit(ctx, repo, project, revision, running, metadata)
 }
 
-func engineFactsFromGit(ctx context.Context, repo statusRepository, project, revision, parent string, running bool, metadata gitMetadata) (string, error) {
+func engineFactsFromGit(ctx context.Context, repo statusRepository, project, revision string, running bool, metadata gitMetadata) (string, error) {
 	head, err := repo.IntegrationHead(ctx)
 	if err != nil {
 		return "", err
@@ -203,8 +203,7 @@ func engineFactsFromGit(ctx context.Context, repo statusRepository, project, rev
 			return "", err
 		}
 	}
-	tail, err := parentCodeTail(ctx, repo, project, parent, head, metadata)
-	return facts + tail, err
+	return facts, nil
 }
 
 func binaryComparison(ctx context.Context, repo statusRepository, project, revision, head string, metadata gitMetadata) (string, error) {
@@ -248,19 +247,4 @@ func statusAncestor(ctx context.Context, repo statusRepository, project, revisio
 		return false, nil
 	}
 	return err == nil, err
-}
-
-func parentCodeTail(ctx context.Context, repo statusRepository, project, revision, head string, metadata gitMetadata) (string, error) {
-	if revision == "" || revision == head {
-		return "", nil
-	}
-	ancestor, err := statusAncestor(ctx, repo, project, revision, head, metadata)
-	if err != nil || !ancestor {
-		return "", err
-	}
-	paths, err := metadata(ctx, project, "diff", "--name-only", "--no-ext-diff", "--no-textconv", revision, head, "--", "cmd/theora/parent*.go", ":(exclude)*_test.go")
-	if err != nil || len(paths) == 0 {
-		return "", err
-	}
-	return fmt.Sprintf(lang.Text(lang.Current(), " · 부모 %s 코드 바뀜 → run 재시작 필요"), commitCell(revision)), nil
 }

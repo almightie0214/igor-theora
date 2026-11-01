@@ -122,7 +122,7 @@ func checkRoundCache(t *testing.T, mode string) {
 			if mode == "skip" {
 				return codex.Response{}, codex.ErrRefreshSkipped
 			}
-			r := codex.Response{Status: "incomplete", Usage: codex.Usage{Input: 11, CachedInput: 7, Output: 1}, Items: []codex.Item{{Kind: "message", Text: "discard"}}}
+			r := codex.Response{Status: "incomplete", Usage: codex.Usage{Input: 11, CachedInput: 7, Output: 1, Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true}}, Items: []codex.Item{{Kind: "message", Text: "discard"}}}
 			if mode == "failed" {
 				r.Status = "failed"
 			}
@@ -192,7 +192,7 @@ func newTaskCacheFixture(t *testing.T, model string) (*fixture, chan context.Con
 		sent <- req
 		r := goalFixedSubmit("fixed\n", strings.Contains(requestText(req), "# Round 2"))
 		r.Provider, r.Model, r.Account, r.CacheTTL = "claude", model, "account-a", "5m"
-		r.Usage = codex.Usage{Input: 10000, CachedInput: 10000, Output: 1}
+		r.Usage = codex.Usage{Input: 10000, CachedInput: 10000, Output: 1, Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true}}
 		if req.Refresh {
 			r.Status, r.Items = "incomplete", nil
 		}
@@ -232,7 +232,7 @@ func checkTaskCacheCap(t *testing.T, model, mode string, reads int) {
 	if mode == "write" {
 		f.provider.set("t1/"+model, func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 			sent <- req
-			return codex.Response{Status: "incomplete", Usage: codex.Usage{Input: 10000, CacheWrite5m: 10000}}, nil
+			return codex.Response{Status: "incomplete", Usage: codex.Usage{Input: 10000, CacheWrite5m: 10000, Known: codex.UsageKnown{Input: true, CacheWrite5m: true}}}, nil
 		})
 	}
 	stop := runCacheEngine(t, f)
@@ -261,8 +261,8 @@ func checkTaskCacheCap(t *testing.T, model, mode string, reads int) {
 	designOK(t, err)
 	requests, err := RunRequests(events)
 	designOK(t, err)
-	if len(requests) != reads+1 || run.Usage.Input != (reads+1)*10000 {
-		t.Fatalf("Refresh accounting requests=%d usage=%+v", len(requests), run.Usage)
+	if len(requests) != reads+1 || runUsage(t, f, run.ID).Input != (reads+1)*10000 {
+		t.Fatalf("Refresh accounting requests=%d usage=%+v", len(requests), runUsage(t, f, run.ID))
 	}
 }
 
@@ -291,7 +291,7 @@ func checkTaskCacheState(t *testing.T, mode string) {
 			if mode == "error" {
 				return codex.Response{}, codex.ErrProviderUnavailable
 			}
-			r := codex.Response{Status: "incomplete", Usage: codex.Usage{Input: 10000, CachedInput: 10000}}
+			r := codex.Response{Status: "incomplete", Usage: codex.Usage{Input: 10000, CachedInput: 10000, Known: codex.UsageKnown{Input: true, CachedInput: true}}}
 			if mode == "failed" {
 				r.Status = "failed"
 			}
@@ -410,8 +410,8 @@ func checkTaskCacheTotal(t *testing.T, f *fixture, waits <-chan context.Context,
 		t.Fatal(got)
 	}
 	run := runsAt(f.runs("t1"), "implement")[0]
-	if run.Usage.Input != 250000 {
-		t.Fatalf("restart lost prior spend: %+v", run.Usage)
+	if runUsage(t, f, run.ID).Input != 250000 {
+		t.Fatalf("restart lost prior spend: %+v", runUsage(t, f, run.ID))
 	}
 }
 
@@ -464,7 +464,7 @@ func checkToolCacheFailure(t *testing.T) {
 		}
 		r := goalFixedSubmit("fixed\n", strings.Contains(requestText(req), "# Round 2"))
 		r.Provider, r.Model, r.CacheTTL = "claude", "implementer", "5m"
-		r.Usage = codex.Usage{Input: 10000, CachedInput: 10000}
+		r.Usage = codex.Usage{Input: 10000, CachedInput: 10000, Known: codex.UsageKnown{Input: true, CachedInput: true}}
 		return r, nil
 	})
 	f.e = New(f.deps)
@@ -516,7 +516,7 @@ func checkCacheResult(t *testing.T, f *fixture, enabled bool, waits <-chan conte
 		return
 	}
 	run := runsAt(f.runs("t1"), "implement")[0]
-	if run.Usage != (store.Usage{Input: 16, CachedInput: 9, Output: 4}) {
+	if runUsage(t, f, run.ID) != (store.Usage{Input: 16, CachedInput: 9, Output: 4}) {
 		t.Fatalf("refresh usage: %+v", run)
 	}
 	events, err := f.db.Events(f.waitCtx, run.ID)
@@ -625,7 +625,7 @@ func checkRoundCacheHistory(t *testing.T, mode string) {
 	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		r := goalFixedSubmit("fixed\n", strings.Contains(requestText(req), "# Round 2"))
 		r.Provider, r.Model, r.Account, r.CacheTTL = "codex", "implementer", "account-a", "5m"
-		r.Usage = codex.Usage{Input: 10000, CachedInput: 9000, Output: 3}
+		r.Usage = codex.Usage{Input: 10000, CachedInput: 9000, Output: 3, Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true}}
 		if mode == "no ttl judgment" {
 			r.CacheTTL = ""
 			r.Usage.CachedInput = 0
@@ -668,7 +668,7 @@ func advanceCacheRead(t *testing.T, f *fixture, waits <-chan context.Context) {
 type cacheObservation struct {
 	codex.Response
 	Cache struct {
-		Add        map[string]int
+		Kept       bool
 		Result     string
 		GapSeconds int
 	}
@@ -679,7 +679,7 @@ func checkCacheContinued(t *testing.T, record cacheObservation, mode string) {
 	if mode == "no ttl judgment" {
 		wantResult, wantKept = "gap_5_60", 0
 	}
-	if record.Cache.Result != wantResult || record.Cache.Add["ka_kept_tokens"] != wantKept || record.Cache.GapSeconds != 301 {
+	if record.Cache.Result != wantResult || record.Cache.Kept != (wantKept > 0) || record.Usage.CachedInput != wantKept || record.Cache.GapSeconds != 301 {
 		t.Fatalf("next round record=%+v; want result=%s kept=%d gap=301", record, wantResult, wantKept)
 	}
 }
@@ -705,7 +705,7 @@ func checkCacheHistoryRecords(t *testing.T, f *fixture, mode string) {
 			}
 			if record.Refresh {
 				refreshes++
-				if record.Cache.Add["ka_reads"] != 1 || record.Cache.Add["ka_input"] != 10000 || record.Cache.Result != "" {
+				if record.Usage.Input != 10000 || record.Cache.Result != "" {
 					t.Fatalf("refresh record=%s", event.Payload)
 				}
 			} else if i == 1 {
@@ -758,7 +758,7 @@ func (c *cacheCall) complete(ctx context.Context) (codex.Response, error) {
 	close(c.canceled)
 	<-c.release
 	defer close(c.returned)
-	return codex.Response{Status: "incomplete", Usage: codex.Usage{Input: 11, CachedInput: 7, Output: 1}}, nil
+	return codex.Response{Status: "incomplete", Usage: codex.Usage{Input: 11, CachedInput: 7, Output: 1, Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true}}}, nil
 }
 
 type cacheBoundaryLog struct {
@@ -808,7 +808,7 @@ func checkCacheJoin(t *testing.T, boundary string) {
 			return
 		}
 		rows := runsAt(runs, "implement")
-		if len(rows) == 0 || rows[0].Usage != (store.Usage{Input: 16, CachedInput: 9, Output: 4}) {
+		if len(rows) == 0 || runUsage(t, f, rows[0].ID) != (store.Usage{Input: 16, CachedInput: 9, Output: 4}) {
 			t.Errorf("%s entered before Refresh worker committed usage: %+v", stage, rows)
 		}
 	}

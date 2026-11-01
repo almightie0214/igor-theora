@@ -274,9 +274,11 @@ func caseCompareLaneCost(t *testing.T) {
 	for _, usage := range []store.Usage{{Input: 200, CachedInput: 50, Output: 20}, {Input: 300, CachedInput: 70, Output: 30}} {
 		lane, err := s.StartRun(ctx, store.Run{GoalID: store.LanesGoal, TaskID: store.LanesTask, ParentRun: parent, Attempt: 1, Round: 1, Stage: "implement", StartedAt: compareAt(2)})
 		designOK(t, err)
-		designOK(t, s.FinishRun(ctx, lane, "succeeded", "", "", usage, compareAt(3)))
+		appendUsageRow(t, s, lane, compareAt(3), usage)
+		designOK(t, s.FinishRun(ctx, lane, "succeeded", "", "", compareAt(3)))
 	}
-	designOK(t, s.FinishRun(ctx, parent, "succeeded", "", "", store.Usage{Input: 100, CachedInput: 40, Output: 10}, compareAt(4)))
+	appendUsageRow(t, s, parent, compareAt(4), store.Usage{Input: 100, CachedInput: 40, Output: 10})
+	designOK(t, s.FinishRun(ctx, parent, "succeeded", "", "", compareAt(4)))
 	report, err := consoleCompareReport(ctx, s, "lane-cost", compareAt(100))
 	designOK(t, err)
 	summary := report["summary"].([]compareSummary)

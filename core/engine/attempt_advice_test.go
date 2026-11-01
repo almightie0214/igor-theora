@@ -88,7 +88,7 @@ func attemptAdviceFixture(t *testing.T, stage string, failure graph.Failure, res
 		}
 	}
 	source := a.runID
-	if err := f.db.FinishRun(f.ctx, source, "failed", failure, result, store.Usage{}, f.clock.Now()); err != nil {
+	if err := f.db.FinishRun(f.ctx, source, "failed", failure, result, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	return f, a, source

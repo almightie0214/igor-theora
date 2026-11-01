@@ -133,7 +133,7 @@ func turnFailure(t *testing.T, f *fixture, mode, sent, served string) (*attemptS
 			a.runID = id
 		}
 		id := a.runID
-		designOK(t, f.db.FinishRun(f.ctx, id, "failed", graph.InternalError, `{}`, store.Usage{}, f.clock.Now()))
+		designOK(t, f.db.FinishRun(f.ctx, id, "failed", graph.InternalError, `{}`, f.clock.Now()))
 		return a, id
 	}
 	f.e.deps.Limits.MaxFixRounds = 1

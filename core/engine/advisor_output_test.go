@@ -47,7 +47,7 @@ func failureGateOutputFixture(t *testing.T, stage string) (*fixture, *attemptSta
 	if stage != "gate" {
 		status, fail = "succeeded", ""
 	}
-	if err := f.db.FinishRun(f.ctx, gateID, status, fail, string(data), store.Usage{}, f.clock.Now()); err != nil {
+	if err := f.db.FinishRun(f.ctx, gateID, status, fail, string(data), f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if stage != "gate" {
@@ -59,7 +59,7 @@ func failureGateOutputFixture(t *testing.T, stage string) (*fixture, *attemptSta
 			gateID = nestedAdviceGate(t, f, a, command)
 			fail = graph.MergedGateFailed
 		}
-		if err := f.db.FinishRun(f.ctx, a.runID, "failed", fail, "{}", store.Usage{}, f.clock.Now()); err != nil {
+		if err := f.db.FinishRun(f.ctx, a.runID, "failed", fail, "{}", f.clock.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -77,7 +77,7 @@ func nestedAdviceGate(t *testing.T, f *fixture, a *attemptState, command gate.Co
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.db.FinishRun(f.ctx, tree.runID, "failed", graph.MergedGateFailed, string(data), store.Usage{}, f.clock.Now()); err != nil {
+	if err := f.db.FinishRun(f.ctx, tree.runID, "failed", graph.MergedGateFailed, string(data), f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	return tree.runID
@@ -139,7 +139,7 @@ func adviceOutputBoundaries(t *testing.T, f *fixture, a *attemptState) []string 
 			t.Fatal(err)
 		}
 		appendAdvisorOutput(t, f, id, gate.CommandResult{Argv: []string{"private"}, Stdout: []byte("PRIVATE-OUTPUT")})
-		if err := f.db.FinishRun(f.ctx, id, "succeeded", "", "{}", store.Usage{}, f.clock.Now()); err != nil {
+		if err := f.db.FinishRun(f.ctx, id, "succeeded", "", "{}", f.clock.Now()); err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, fmt.Sprintf("gate-%d-1", id))

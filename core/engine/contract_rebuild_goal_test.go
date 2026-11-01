@@ -29,7 +29,7 @@ func finishBuildTask(f *fixture, goal, id, head string) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if err := f.db.FinishRun(f.ctx, idRun, "succeeded", "", `{"expected_old":"`+f.base+`","new":"`+head+`"}`, store.Usage{}, f.clock.Now()); err != nil {
+	if err := f.db.FinishRun(f.ctx, idRun, "succeeded", "", `{"expected_old":"`+f.base+`","new":"`+head+`"}`, f.clock.Now()); err != nil {
 		f.t.Fatal(err)
 	}
 }

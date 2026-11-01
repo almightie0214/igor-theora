@@ -46,10 +46,7 @@ func (p *pushStore) recordNotices(notices []pushNotice, baseline bool) error {
 	if err != nil {
 		return err
 	}
-	changed, err := linkJudgeNotices(&d)
-	if err != nil {
-		return err
-	}
+	changed := false
 	for _, n := range notices {
 		key := n.Project + "\x00" + n.Key
 		if d.Keys[key] {

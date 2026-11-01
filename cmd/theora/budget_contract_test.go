@@ -18,7 +18,7 @@ func caseHistoricalBudgetRestart(t *testing.T) {
 			ctx, at := t.Context(), time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 			id, err := s.StartRun(ctx, store.Run{GoalID: "g", TaskID: "t", Stage: "implement", Attempt: 1, Round: 1, StartedAt: at})
 			designOK(t, err)
-			designOK(t, s.FinishRun(ctx, id, "failed", graph.Failure(failure), `{"budget":"limit"}`, store.Usage{}, at))
+			designOK(t, s.FinishRun(ctx, id, "failed", graph.Failure(failure), `{"budget":"limit"}`, at))
 			payload := `{"budget_grant":{"by":"human","reason":"stored reason"}}`
 			if failure == "line_budget" {
 				payload = `{"line_grant":{"by":"human","reason":"stored reason","over":{"core_lines":10}}}`

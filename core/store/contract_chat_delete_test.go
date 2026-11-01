@@ -31,7 +31,7 @@ func TestChatDelete(t *testing.T) {
 				designError(t, s.AppendEvent(ctx, run, "note", `{"kind":"evidence"}`, at), nil)
 				switch state {
 				case "InterruptedUnfinished":
-					designError(t, s.FinishRun(ctx, run, "interrupted", graph.Interrupted, "", Usage{}, at), nil)
+					designError(t, s.FinishRun(ctx, run, "interrupted", graph.Interrupted, "", at), nil)
 				case "Stopped":
 					designError(t, s.StopDesignTurn(ctx, chat, turn, at), nil)
 				case "Answered":
@@ -42,7 +42,7 @@ func TestChatDelete(t *testing.T) {
 					designError(t, s.FailDesignTurn(ctx, turn, run, "설계자가 답하지 못했습니다 (no_submit).", DesignTurnMeta{}), nil)
 				}
 				if state != "InterruptedUnfinished" {
-					designError(t, s.FinishRun(ctx, run, "interrupted", graph.Interrupted, "", Usage{}, at), nil)
+					designError(t, s.FinishRun(ctx, run, "interrupted", graph.Interrupted, "", at), nil)
 				}
 			}
 			checkChatRunningFlag(t, s, chat, false)

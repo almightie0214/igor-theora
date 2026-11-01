@@ -171,9 +171,9 @@ func (e *Engine) pollGoalReview(parent context.Context, r graph.TaskRef, j *back
 	}
 	if run.Status == "running" && run.Failure == graph.Interrupted {
 		if stopped {
-			return e.deps.Store.StopGoalReviewRun(ctx, run.ID, run.Usage, e.deps.Clock.Now())
+			return e.deps.Store.StopGoalReviewRun(ctx, run.ID, e.deps.Clock.Now())
 		}
-		return e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, "", run.Usage, e.deps.Clock.Now())
+		return e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, "", e.deps.Clock.Now())
 	}
 	return err
 }
@@ -272,11 +272,10 @@ func (e *Engine) finishGoalReview(ctx context.Context, a *attemptState, result a
 			}
 		}
 	}
-	usage := store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
 	if kind == graph.Interrupted {
-		return e.interruptGoalReview(writeCtx, a, usage)
+		return e.interruptGoalReview(writeCtx, a)
 	}
-	finishErr := e.deps.Store.FinishRun(writeCtx, id, status, kind, data, usage, e.deps.Clock.Now())
+	finishErr := e.deps.Store.FinishRun(writeCtx, id, status, kind, data, e.deps.Clock.Now())
 	cleanupErr := e.removeTaskTree(writeCtx, a.worktree, "")
 	if finishErr == nil {
 		e.recordReviewLessons(ctx, a, result.Review, missed)
@@ -284,12 +283,12 @@ func (e *Engine) finishGoalReview(ctx context.Context, a *attemptState, result a
 	return errors.Join(finishErr, cleanupErr)
 }
 
-func (e *Engine) interruptGoalReview(ctx context.Context, a *attemptState, usage store.Usage) error {
+func (e *Engine) interruptGoalReview(ctx context.Context, a *attemptState) error {
 	if err := e.removeTaskTree(ctx, a.worktree, ""); err != nil {
 		return err
 	}
 	// Keep durable ownership until collection or Reset reads the saved stop; parent cancellation alone cannot decide the final status.
-	return e.deps.Store.InterruptGoalReviewRun(ctx, a.runID, usage)
+	return e.deps.Store.InterruptGoalReviewRun(ctx, a.runID)
 }
 
 func (e *Engine) resetGoalReview(ctx context.Context) error {
@@ -308,12 +307,12 @@ func (e *Engine) resetGoalReview(ctx context.Context) error {
 			if err := e.removeTaskTree(ctx, path, ""); err != nil {
 				return err
 			}
-			if err := e.deps.Store.StopGoalReviewRun(ctx, run.ID, run.Usage, e.deps.Clock.Now()); err != nil {
+			if err := e.deps.Store.StopGoalReviewRun(ctx, run.ID, e.deps.Clock.Now()); err != nil {
 				return err
 			}
 			continue
 		}
-		if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, "", run.Usage, e.deps.Clock.Now()); err != nil {
+		if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, "", e.deps.Clock.Now()); err != nil {
 			return err
 		}
 	}

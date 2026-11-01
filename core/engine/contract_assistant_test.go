@@ -123,7 +123,7 @@ func runAssistantInput(t *testing.T, f *fixture, turn store.DesignTurn) {
 	}
 	meta, err := f.e.runDesignWork(f.ctx, a, turn)
 	designOK(t, err)
-	designOK(t, f.db.SetDesignRunResult(f.ctx, a.runID, a.result, a.usage))
+	designOK(t, f.db.SetDesignRunResult(f.ctx, a.runID, a.result))
 	designOK(t, f.e.finishDesignTurn(f.ctx, turn, a.runID, a.result, meta, nil))
 	designOK(t, f.e.closeStage(f.ctx, a, nil, ""))
 }
@@ -199,7 +199,7 @@ type assistantReviewJudge struct {
 	score float64
 }
 
-func (j *assistantReviewJudge) Nouls(ctx context.Context, text string, questions []codex.JudgeQuestion) (map[string]float64, codex.JudgeUsage, error) {
+func (j *assistantReviewJudge) Nouls(ctx context.Context, text string, questions []codex.JudgeQuestion) (map[string]float64, codex.Usage, error) {
 	j.texts = append(j.texts, text)
 	answers, usage, err := j.testJudge.Nouls(ctx, text, questions)
 	for key := range answers {
@@ -262,7 +262,7 @@ func assistantTurnReviewRequest(t *testing.T, f *fixture, chat int64, j *assista
 	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
 	defer db.Close()
-	if err := db.QueryRowContext(f.ctx, `SELECT SUM(purpose='assistant_review'),group_concat(DISTINCT purpose) FROM judge_usage WHERE run_id=?`, readDesignTurn(t, f, turn).RunID).Scan(&usageReviews, &purposes); err != nil || usageReviews != 1 || !strings.Contains(purposes, "assistant_review") {
+	if err := db.QueryRowContext(f.ctx, `SELECT SUM(stage='assistant_review'),group_concat(DISTINCT stage) FROM usage WHERE kind='judge' AND run_id=?`, readDesignTurn(t, f, turn).RunID).Scan(&usageReviews, &purposes); err != nil || usageReviews != 1 || !strings.Contains(purposes, "assistant_review") {
 		t.Fatalf("judge usage = %d %q %v", usageReviews, purposes, err)
 	}
 }
@@ -447,7 +447,7 @@ func checkAssistantTurnReviewAnswer(t *testing.T, mode string) {
 		designOK(t, err)
 		designOK(t, f.db.SetDesignTurnRun(f.ctx, question.ID, run))
 		designOK(t, f.e.writeNote(f.ctx, run, map[string]any{"assistant_taint": "history"}))
-		designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", store.Usage{}, f.clock.Now()))
+		designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", f.clock.Now()))
 	}
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, question.ID, run, "untrusted surrounding prose", store.DesignTurnMeta{Decision: card}, f.clock.Now()))
 	answer, err := f.db.AnswerDesignChoice(f.ctx, question.ChatID, question.ID, []store.DesignAnswer{{OptionID: "b", Text: "only today's report"}, {Text: "yes, send"}}, store.DesignTurnInput{RequestID: "answer"}, f.clock.Now())

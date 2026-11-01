@@ -88,7 +88,7 @@ func checkInputRequestBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	inputIDs(t, s, run, []string{"after snapshot"})
-	if err := s.FinishRun(ctx, run, "interrupted", graph.Interrupted, `{}`, Usage{}, time.Now()); err != nil {
+	if err := s.FinishRun(ctx, run, "interrupted", graph.Interrupted, `{}`, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='gate_failed' WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID); err != nil {
@@ -247,7 +247,7 @@ func checkInputQuestionSources(t *testing.T) {
 	child, err := s.StartAdvisor(ctx, parent, source, "question", body, designAt())
 	designError(t, err, nil)
 	result := fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"Choose account","instruction":"Tell the account","reason":"Human owns the account"}`, source)
-	designError(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, Usage{}, designAt()), nil)
+	designError(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, designAt()), nil)
 	var later int64
 	designError(t, s.db.QueryRow(`SELECT id FROM human_questions WHERE advisor_run=?`, child.ID).Scan(&later), nil)
 	_, err = s.AnswerTaskChat(ctx, f.chat, f.turn, f.run, later, "account B", designAt())
@@ -353,7 +353,7 @@ func inputDecisionMessage(t *testing.T, s *Store, ref graph.TaskRef, run int64, 
 	child, err := s.StartAdvisor(ctx, source.RunID, source.Seq, requestKind, source.Payload, at)
 	designError(t, err, nil)
 	result := fmt.Sprintf(`{"request_id":%d,"verdict":%q,"summary":"Choice","instruction":"Choose B","reason":"Human owns this"}`, source.Seq, verdict)
-	designError(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, Usage{}, at), nil)
+	designError(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, at), nil)
 	if requestKind == "decision" || verdict == "answer" {
 		return result
 	}

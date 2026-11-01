@@ -20,23 +20,23 @@ func (e *Engine) taskChatDefaults(ctx context.Context) (string, string, error) {
 	return e.deps.TaskChatDefaults(ctx)
 }
 
-func (e *Engine) storeTaskAdvice(ctx context.Context, id int64, status string, fail graph.Failure, result string, usage store.Usage, at time.Time) (int64, int64, error) {
+func (e *Engine) storeTaskAdvice(ctx context.Context, id int64, status string, fail graph.Failure, result string, at time.Time) (int64, int64, error) {
 	var value agent.Advice
 	if err := json.Unmarshal([]byte(result), &value); err != nil {
 		return 0, 0, err
 	}
 	if status != "succeeded" || value.Verdict != "human" {
-		return 0, 0, e.deps.Store.FinishAdvisor(ctx, id, status, fail, result, usage, at)
+		return 0, 0, e.deps.Store.FinishAdvisor(ctx, id, status, fail, result, at)
 	}
 	model, mode, err := e.taskChatDefaults(ctx)
 	if err != nil {
 		// Keep the canonical result pending display when settings cannot be read.
-		return 0, 0, errors.Join(err, e.deps.Store.FinishAdvisor(ctx, id, status, fail, result, usage, at))
+		return 0, 0, errors.Join(err, e.deps.Store.FinishAdvisor(ctx, id, status, fail, result, at))
 	}
 	if value.Display == "" {
 		value.Display = priorTaskQuestion(value)
 	}
-	return e.deps.Store.FinishTaskAdvisor(ctx, id, status, fail, result, usage, at, model, mode, value.Display)
+	return e.deps.Store.FinishTaskAdvisor(ctx, id, status, fail, result, at, model, mode, value.Display)
 }
 
 func priorTaskQuestion(value agent.Advice) string {

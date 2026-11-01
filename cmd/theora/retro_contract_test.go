@@ -211,10 +211,10 @@ func seedRetroAttempt(t *testing.T, s *store.Store) time.Time {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.AppendEvent(ctx, id, "model_response", fmt.Sprintf(`{"Provider":"codex","Model":%q}`, model), at); err != nil {
+		if err := s.AppendEvent(ctx, id, "model_response", fmt.Sprintf(`{"Provider":"codex","Model":%q,"Usage":{"Input":100,"CachedInput":40,"Output":10,"Known":{"Input":true,"CachedInput":true,"Output":true}}}`, model), at); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.FinishRun(ctx, id, "succeeded", "", "", store.Usage{Input: 100, CachedInput: 40, Output: 10}, at.Add(time.Duration(i+1)*time.Minute)); err != nil {
+		if err := s.FinishRun(ctx, id, "succeeded", "", "", at.Add(time.Duration(i+1)*time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -222,7 +222,7 @@ func seedRetroAttempt(t *testing.T, s *store.Store) time.Time {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishRun(ctx, id, "succeeded", "", "", store.Usage{}, at.Add(3*time.Minute)); err != nil {
+	if err := s.FinishRun(ctx, id, "succeeded", "", "", at.Add(3*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	return at

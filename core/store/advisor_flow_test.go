@@ -124,7 +124,7 @@ func checkAdvisorFlowResult(t *testing.T, s *Store, question Event, want []Event
 		t.Fatal(err)
 	}
 	result := fmt.Sprintf(`{"request_id":%d,"verdict":"answer","summary":"small","instruction":"use small"}`, question.Seq)
-	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, Usage{}, at); err != nil {
+	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, at); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.AdvisorSources(ctx, question.RunID); err != nil || !reflect.DeepEqual(got, want) {
@@ -210,7 +210,7 @@ func checkAdvisorSourceExecution(t *testing.T, boundary string) {
 	advisorSourceDecision(t, s, old, at)
 	lane := advisorSourceLane(t, s, old, at)
 	advisorSourceDecision(t, s, lane, at)
-	if err := s.FinishRun(ctx, old, "failed", graph.ReviewRejected, "", Usage{}, at); err != nil {
+	if err := s.FinishRun(ctx, old, "failed", graph.ReviewRejected, "", at); err != nil {
 		t.Fatal(err)
 	}
 	next := humanQuestionBeginExecution(t, s, ref, boundary, at)
@@ -295,7 +295,7 @@ func checkAdvisorNestedInput(t *testing.T) {
 	defer other.Close()
 	checkAdvisorInputRollback(t, s, other, child.ID, result, at)
 	for i := 0; i < 2; i++ {
-		if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, Usage{Input: 7}, at); err != nil {
+		if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, at); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -311,12 +311,12 @@ func checkAdvisorInputRollback(t *testing.T, s, other *Store, run int64, result 
 	if _, err := s.db.Exec(`CREATE TRIGGER reject_advisor_input BEFORE INSERT ON task_inputs BEGIN SELECT RAISE(ABORT,'input failed'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishAdvisor(context.Background(), run, "succeeded", "", result, Usage{Input: 7}, at); err == nil {
+	if err := s.FinishAdvisor(context.Background(), run, "succeeded", "", result, at); err == nil {
 		t.Fatal("입력 저장 실패를 성공으로 처리")
 	}
 	inputCount(t, other.db, `SELECT COUNT(*) FROM task_inputs`, 0)
 	inputCount(t, other.db, fmt.Sprintf(`SELECT COUNT(*) FROM task_inputs WHERE source_run=%d`, run), 0)
-	inputCount(t, other.db, fmt.Sprintf(`SELECT COUNT(*) FROM runs WHERE id=%d AND status='running' AND finished_at IS NULL AND result IS NULL AND input_tokens=0`, run), 1)
+	inputCount(t, other.db, fmt.Sprintf(`SELECT COUNT(*) FROM runs WHERE id=%d AND status='running' AND finished_at IS NULL AND result IS NULL`, run), 1)
 	if _, err := s.db.Exec(`DROP TRIGGER reject_advisor_input`); err != nil {
 		t.Fatal(err)
 	}

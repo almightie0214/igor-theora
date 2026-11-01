@@ -133,8 +133,7 @@ func (e *Engine) finishCause(parent context.Context, id int64, header string, re
 	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 	defer cancel()
 	if err == nil {
-		err = e.deps.Store.FinishRun(ctx, id, status, kind, string(data), store.Usage{Input: result.Usage.Input,
-			Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}, e.deps.Clock.Now())
+		err = e.deps.Store.FinishRun(ctx, id, status, kind, string(data), e.deps.Clock.Now())
 	}
 	if err != nil {
 		return "", err

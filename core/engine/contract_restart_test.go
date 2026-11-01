@@ -176,7 +176,7 @@ func caseRestartWorkerErrors(t *testing.T) {
 			}
 			// A zero-duration independent write context expires deterministically before the store call.
 			writeCtx, cancel := context.WithTimeout(context.WithoutCancel(f.ctx), 0)
-			err = f.db.FinishRun(writeCtx, run, "succeeded", "", "{}", store.Usage{}, f.clock.Now())
+			err = f.db.FinishRun(writeCtx, run, "succeeded", "", "{}", f.clock.Now())
 			cancel()
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatal("record did not time out", err)
@@ -246,7 +246,7 @@ func caseRestartContinuesImplement(t *testing.T) {
 		case 0:
 			f.clock.advance(3 * time.Hour)
 			r := response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "before restart\n"}))
-			r.Usage = codex.Usage{Input: 2000000, CachedInput: 1000000, Output: 1500000}
+			r.Usage = codex.Usage{Input: 2000000, CachedInput: 1000000, Output: 1500000, Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true}}
 			r.Provider, r.Model, r.Account = "codex", "implementer", "original-account"
 			return r, nil
 		case 1:
@@ -432,7 +432,7 @@ func checkContinuedSpec(t *testing.T, f *fixture, first store.Run, prior *agent.
 	if spec.PriorTarget != (codex.TargetAccount{Provider: "codex", Model: "implementer", Account: "original-account"}) {
 		t.Fatalf("long run lost its target: %+v", spec.PriorTarget)
 	}
-	if saved := runsAt(f.runs("t1"), "implement")[0]; saved.Usage != (store.Usage{Input: 2000000, CachedInput: 1000000, Output: 1500000}) || saved.FinishedAt.Sub(saved.StartedAt) != 3*time.Hour {
+	if saved := runsAt(f.runs("t1"), "implement")[0]; runUsage(t, f, saved.ID) != (store.Usage{Input: 2000000, CachedInput: 1000000, Output: 1500000}) || saved.FinishedAt.Sub(saved.StartedAt) != 3*time.Hour {
 		t.Fatalf("long run lost usage or elapsed observation: %+v", saved)
 	}
 	if spec.RoundMessage != restartMessage || !reflect.DeepEqual(spec.Prior, prior) {
@@ -697,7 +697,7 @@ func caseRestartInvalidMaterialResets(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "order":
-				if err := f.db.FinishRun(f.ctx, a.runID, "interrupted", graph.Interrupted, "", store.Usage{}, f.clock.Now()); err != nil {
+				if err := f.db.FinishRun(f.ctx, a.runID, "interrupted", graph.Interrupted, "", f.clock.Now()); err != nil {
 					t.Fatal(err)
 				}
 				_, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 3, Stage: "implement", Worktree: a.worktree, BaseCommit: a.base, StartedAt: f.clock.Now()})

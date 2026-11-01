@@ -278,7 +278,7 @@ func assistantFiles(t *testing.T, dir string, turn int64) []string {
 
 func assistantFinished(t *testing.T, s *store.Store, turn, run int64) {
 	ctx := context.Background()
-	designOK(t, s.FinishRun(ctx, run, "succeeded", "", "", store.Usage{}, time.Now()))
+	designOK(t, s.FinishRun(ctx, run, "succeeded", "", "", time.Now()))
 	designOK(t, s.AnswerDesignTurn(ctx, turn, run, "파일을 고쳤습니다", store.DesignTurnMeta{Notice: store.DesignSteeredText}, time.Now()))
 }
 
@@ -316,6 +316,6 @@ func checkAssistantUndoStopping(t *testing.T) {
 		t.Fatal("undo offered during stop cleanup", row)
 	}
 	designStatus(t, consolePost(h, "/design/undo", body), 409, "")
-	designOK(t, s.FinishRun(context.Background(), run, "failed", "interrupted", "", store.Usage{}, time.Now()))
+	designOK(t, s.FinishRun(context.Background(), run, "failed", "interrupted", "", time.Now()))
 	designStatus(t, consolePost(h, "/design/undo", body), 200, "")
 }

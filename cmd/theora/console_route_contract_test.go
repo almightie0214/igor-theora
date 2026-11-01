@@ -295,7 +295,7 @@ func checkRouteRaw(t *testing.T) {
 		seedTask(t, s)
 		run := seedRun(t, s, "implement", 1)
 		designOK(t, s.AppendEvent(ctx, run, "note", []string{`{"text":"local log"}`, `{"text":"foreign log"}`}[i], compareAt(2)))
-		designOK(t, s.FinishRun(ctx, run, "succeeded", "", "", store.Usage{}, compareAt(3)))
+		designOK(t, s.FinishRun(ctx, run, "succeeded", "", "", compareAt(3)))
 	}
 	h := uiHandler(sa, a, "127.0.0.1:1234", "")
 	for _, selector := range []string{"", "g"} {
@@ -332,10 +332,12 @@ func checkRouteUsage(t *testing.T) {
 	seedStatusFixGoal(t, s, "done")
 	ctx := contractContext(t)
 	first := seedRun(t, s, "implement", 1)
-	designOK(t, s.FinishRun(ctx, first, "succeeded", "", "", store.Usage{Input: 11, Output: 3}, compareAt(3)))
+	appendUsageRow(t, s, first, compareAt(3), store.Usage{Input: 11, Output: 3})
+	designOK(t, s.FinishRun(ctx, first, "succeeded", "", "", compareAt(3)))
 	second, err := s.StartRun(ctx, store.Run{GoalID: "fix-7-1", TaskID: "fix", Attempt: 1, Round: 1, Stage: "implement", StartedAt: compareAt(2)})
 	designOK(t, err)
-	designOK(t, s.FinishRun(ctx, second, "succeeded", "", "", store.Usage{Input: 23, Output: 7}, compareAt(3)))
+	appendUsageRow(t, s, second, compareAt(3), store.Usage{Input: 23, Output: 7})
+	designOK(t, s.FinishRun(ctx, second, "succeeded", "", "", compareAt(3)))
 	h := uiHandler(s, project, "127.0.0.1:1234", "")
 	for _, tc := range []struct {
 		path, accept, media, vary string

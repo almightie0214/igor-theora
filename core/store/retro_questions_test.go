@@ -45,7 +45,7 @@ func checkRetroQuestionHistory(t *testing.T) {
 		{"login", -1}, {"login", 0}, {"account", 10}, {"outcome", 20}, {"login", 599}, {"outcome", 600},
 	} {
 		child, result := retroQuestionAdvisor(t, s, parent, fmt.Sprint(i), row.category)
-		question, room, err := s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", result, Usage{}, retroAt(row.minute), "", "sandbox", taskQuestionBody)
+		question, room, err := s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", result, retroAt(row.minute), "", "sandbox", taskQuestionBody)
 		designError(t, err, nil)
 		if question == 0 || room == 0 {
 			t.Fatal("정본 또는 표시가 없음", question, room)
@@ -54,16 +54,16 @@ func checkRetroQuestionHistory(t *testing.T) {
 			ids = append(ids, child.ID)
 		}
 		chat = room
-		q, c, err := s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", result, Usage{}, retroAt(300), "", "sandbox", taskQuestionBody)
+		q, c, err := s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", result, retroAt(300), "", "sandbox", taskQuestionBody)
 		designError(t, err, nil)
 		if q != question || c != room {
 			t.Fatal("재처리가 수용 seq를 변경", q, c)
 		}
 	}
 	old, result := retroQuestionAdvisor(t, s, parent, "old", "")
-	designError(t, s.FinishAdvisor(ctx, old.ID, "succeeded", "", result, Usage{}, retroAt(40)), nil)
+	designError(t, s.FinishAdvisor(ctx, old.ID, "succeeded", "", result, retroAt(40)), nil)
 	unlinked, result := retroQuestionAdvisor(t, s, parent, "unlinked", "login")
-	designError(t, s.FinishRun(ctx, unlinked.ID, "succeeded", "", result, Usage{}, retroAt(50)), nil)
+	designError(t, s.FinishRun(ctx, unlinked.ID, "succeeded", "", result, retroAt(50)), nil)
 	baseline := checkRetroQuestionRead(t, s, ids)
 	for key, metric := range before.Values {
 		if !strings.HasPrefix(key, "escalations") && !reflect.DeepEqual(metric, baseline.Values[key]) {
@@ -140,7 +140,7 @@ func checkRetroQuestionRuns(t *testing.T) {
 		ids = append(ids, child.ID)
 	}
 	for i := len(children) - 1; i >= 0; i-- {
-		_, _, err := s.FinishTaskAdvisor(context.Background(), children[i].ID, "succeeded", "", results[i], Usage{}, retroAt(10), "", "sandbox", taskQuestionBody)
+		_, _, err := s.FinishTaskAdvisor(context.Background(), children[i].ID, "succeeded", "", results[i], retroAt(10), "", "sandbox", taskQuestionBody)
 		designError(t, err, nil)
 	}
 	m := retroRead(t, s)

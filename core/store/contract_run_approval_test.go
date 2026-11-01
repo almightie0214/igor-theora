@@ -14,7 +14,7 @@ func endedMaestro(t *testing.T, s *Store, ref graph.TaskRef, status string, fail
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishRun(ctx, id, status, failure, result, Usage{}, time.Now()); err != nil {
+	if err := s.FinishRun(ctx, id, status, failure, result, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	return id

@@ -158,7 +158,6 @@ func (e *Engine) executeWiki(ctx context.Context, a *attemptState, spec agent.Sp
 		return agent.ValidateWiki(before, files)
 	}
 	answer, err := agent.Run(ctx, spec)
-	a.usage = store.Usage{Input: answer.Usage.Input, Output: answer.Usage.Output, CachedInput: answer.Usage.CachedInput}
 	if err != nil {
 		return err
 	}
@@ -245,7 +244,7 @@ func (e *Engine) resetWiki(ctx context.Context) error {
 	}
 	for _, run := range runs {
 		if run.Status == "running" {
-			if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, run.Usage, e.deps.Clock.Now()); err != nil && !errors.Is(err, store.ErrRunAlreadyFinished) {
+			if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, e.deps.Clock.Now()); err != nil && !errors.Is(err, store.ErrRunAlreadyFinished) {
 				return err
 			}
 		}

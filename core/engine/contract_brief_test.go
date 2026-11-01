@@ -19,7 +19,7 @@ func caseBriefHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scopeSQL(t, f, `UPDATE runs SET input_tokens=17,output_tokens=4,cached_input_tokens=3 WHERE id=?`, id)
+	scopeSQL(t, f, `INSERT INTO usage(at,kind,run_id,owner_run,goal_id,task_id,stage,input,output,cached_input) SELECT started_at,'response',id,id,goal_id,task_id,stage,17,4,3 FROM runs WHERE id=?`, id)
 	if err := f.db.AppendEvent(f.ctx, id, "note", `{"text":"history"}`, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -29,8 +29,8 @@ func caseBriefHistory(t *testing.T) {
 	if err != nil || len(runs) != 1 || runs[0].ID != id || runs[0].Status != "interrupted" || runs[0].Failure != graph.Interrupted {
 		t.Fatal(runs, err)
 	}
-	if runs[0].Usage != (store.Usage{Input: 17, Output: 4, CachedInput: 3}) {
-		t.Fatal("usage lost", runs[0].Usage)
+	if runUsage(t, f, runs[0].ID) != (store.Usage{Input: 17, Output: 4, CachedInput: 3}) {
+		t.Fatal("usage lost", runUsage(t, f, runs[0].ID))
 	}
 	events, err := f.db.Events(f.ctx, id)
 	if err != nil || len(events) != 1 || events[0].Payload != `{"text":"history"}` {

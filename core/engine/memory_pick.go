@@ -86,7 +86,7 @@ func (e *Engine) memoryScores(ctx context.Context, runID int64, state string, to
 	bounded, cancel := e.deps.Clock.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	var scores map[string]float64
-	err := e.judgeCall(bounded, "memory", store.DesignGoal, store.DesignTask, runID, func(ctx context.Context, judge Judge, _ *config.Judge) (codex.JudgeUsage, error) {
+	err := e.judgeCall(bounded, "memory", store.DesignGoal, store.DesignTask, runID, func(ctx context.Context, judge Judge, _ *config.Judge) (codex.Usage, error) {
 		answers, usage, err := judge.Nouls(ctx, state, questions)
 		if ctx.Err() != nil || e.deps.Clock.Now().Sub(start) >= 60*time.Second {
 			return usage, fmt.Errorf("selection exceeded 60 seconds")

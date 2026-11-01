@@ -62,8 +62,8 @@ func assertLessonsUsage(t *testing.T, f *fixture, a *attemptState, errorText str
 	defer db.Close()
 	var count, correct int
 	var recorded string
-	err = db.QueryRow(`SELECT COUNT(*),SUM(purpose='lessons' AND goal_id='g1' AND task_id=? AND run_id=? AND model='typesafe:jev-test' AND requests=1 AND input_tokens=99),group_concat(error) FROM judge_usage`, a.task.ID, a.runID).Scan(&count, &correct, &recorded)
-	if err != nil || count != 1 || correct != 1 || recorded != errorText {
+	err = db.QueryRow(`SELECT COUNT(*),SUM(stage='lessons' AND goal_id='g1' AND task_id=? AND run_id=? AND provider='typesafe' AND model='jev-test' AND input=99),COALESCE(MAX(status),'') FROM usage WHERE kind='judge'`, a.task.ID, a.runID).Scan(&count, &correct, &recorded)
+	if err != nil || count != 1 || correct != 1 || (recorded == "failed") != (errorText != "") {
 		t.Fatalf("usage count=%d correct=%d error=%q err=%v", count, correct, recorded, err)
 	}
 }
@@ -329,7 +329,7 @@ func seedLessonsRestart(t *testing.T, f *fixture, a *attemptState, missing bool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.db.FinishRun(f.ctx, id, "interrupted", graph.Interrupted, "null", store.Usage{}, f.clock.Now()); err != nil {
+	if err := f.db.FinishRun(f.ctx, id, "interrupted", graph.Interrupted, "null", f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 }

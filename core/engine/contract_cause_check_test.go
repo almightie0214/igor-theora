@@ -126,7 +126,7 @@ func checkCauseChild(t *testing.T, f *fixture, child store.Run, mode string) {
 		t.Fatalf("child metadata %+v parents %+v", child, parents)
 	}
 	captures := runsAt(f.runs("t1"), "capture")
-	if child.BaseCommit != runsAt(f.runs("t1"), "review")[0].CandidateCommit || child.Usage.Input != 5 && child.Status == "succeeded" {
+	if child.BaseCommit != runsAt(f.runs("t1"), "review")[0].CandidateCommit || runUsage(t, f, child.ID).Input != 5 && child.Status == "succeeded" {
 		t.Fatalf("wrong diff or usage: %+v captures %+v", child, captures)
 	}
 	checkCauseOutcome(t, f, child, mode)

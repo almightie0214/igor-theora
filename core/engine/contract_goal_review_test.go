@@ -57,7 +57,7 @@ func checkMissedRunBoundaries(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := f.db.FinishRun(f.ctx, id, run.Status, "", run.Result, store.Usage{}, f.clock.Now()); err != nil {
+				if err := f.db.FinishRun(f.ctx, id, run.Status, "", run.Result, f.clock.Now()); err != nil {
 					t.Fatal(err)
 				}
 				ids = append(ids, id)
@@ -195,7 +195,7 @@ func checkMissedQueryFailure(f *fixture) {
 	}
 	run := runs[0]
 	requireText(f.t, run.Result, `"error"`, "missed ancestry query failed")
-	if strings.Contains(run.Result, `"verdict"`) || run.Usage.Input == 0 {
+	if strings.Contains(run.Result, `"verdict"`) || runUsage(f.t, f, run.ID).Input == 0 {
 		f.t.Fatalf("metadata failure published verdict or lost usage: %+v", run)
 	}
 	path := filepath.Join(f.dir, ".theora", "worktrees", "release")
@@ -237,7 +237,7 @@ func writeMissedRun(f *fixture, task string, attempt int, stage, status string, 
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if err := f.db.FinishRun(f.ctx, id, status, kind, result, store.Usage{}, f.clock.Now()); err != nil {
+	if err := f.db.FinishRun(f.ctx, id, status, kind, result, f.clock.Now()); err != nil {
 		f.t.Fatal(err)
 	}
 	return id

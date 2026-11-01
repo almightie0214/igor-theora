@@ -57,7 +57,7 @@ func pushQuestionSource(t *testing.T, s *store.Store, ref graph.TaskRef, parent 
 	if old {
 		result = fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"옛 질문","instruction":"옛 추천","reason":"옛 이유"}`, source.Seq)
 	}
-	designOK(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, store.Usage{}, at))
+	designOK(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, at))
 	questions, err := s.HumanQuestions(ctx, ref)
 	designOK(t, err)
 	for _, q := range questions {

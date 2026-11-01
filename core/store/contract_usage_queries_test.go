@@ -42,7 +42,6 @@ func TestUsageQueries(t *testing.T) {
 		{"UsageAttributesAdvisorTokens", checkUsageAttributesAdvisorTokens},
 		{"StoreCacheStats", checkStoreCacheStats},
 		{"UsageAfterFinish", checkUsageAfterFinish},
-		{"UsageAdditionRejectsInvalid", checkUsageAdditionRejectsInvalid},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -113,7 +112,7 @@ func seedUsageAggregation(t *testing.T, s *Store, at time.Time) {
 			if test.status == "failed" {
 				failure = graph.GateFailed
 			}
-			if err := s.FinishRun(ctx, id, test.status, failure, "{}", test.usage, at); err != nil {
+			if err := s.FinishRun(ctx, id, test.status, failure, "{}", at); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -145,7 +144,7 @@ func checkUsageAfterFinish(t *testing.T) {
 			t.Fatal(err)
 		}
 		failure := map[string]graph.Failure{"failed": graph.GateFailed, "interrupted": graph.Interrupted}[status]
-		if err := s.FinishRun(ctx, id, status, failure, "{}", Usage{Input: 10, CachedInput: 4, Output: 2}, at); err != nil {
+		if err := s.FinishRun(ctx, id, status, failure, "{}", at); err != nil {
 			t.Fatal(err)
 		}
 		recordUsage(t, s, id, Usage{Input: 10, CachedInput: 4, Output: 2}, at)
@@ -153,15 +152,12 @@ func checkUsageAfterFinish(t *testing.T) {
 			if err := s.AppendEvent(ctx, id, "model_response", `{"Provider":"claude","Model":"m","Refresh":true,"Usage":{"Input":3,"CachedInput":2,"Output":1,"Known":{"Input":true,"CachedInput":true,"Output":true}}}`, at); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.AddRunUsage(ctx, id, Usage{Input: 3, CachedInput: 2, Output: 1}); err != nil {
-				t.Fatal(err)
-			}
 		}
-		if err := s.FinishRun(ctx, id, "succeeded", "", "{}", Usage{}, at); !errors.Is(err, ErrRunAlreadyFinished) {
+		if err := s.FinishRun(ctx, id, "succeeded", "", "{}", at); !errors.Is(err, ErrRunAlreadyFinished) {
 			t.Fatalf("second finish: %v", err)
 		}
 		run, err := s.LastRun(ctx, ref, "implement")
-		if err != nil || run.Usage != (Usage{Input: 16, CachedInput: 8, Output: 4}) || run.Status != status {
+		if err != nil || run.Status != status {
 			t.Fatalf("finished usage: %+v %v", run, err)
 		}
 	}
@@ -175,39 +171,6 @@ func checkFinishedUsageTotals(t *testing.T, s *Store, at time.Time) {
 	rows, err := s.AttemptLedger(ctx, at, at.Add(time.Hour))
 	if err != nil || len(rows) != 1 || rows[0].Implement != (Usage{Input: 48, CachedInput: 24, Output: 12}) {
 		t.Fatalf("attempt usage: %+v %v", rows, err)
-	}
-}
-
-func checkUsageAdditionRejectsInvalid(t *testing.T) {
-	s := newStore(t)
-	ref := addTasks(t, s)
-	ctx := context.Background()
-	at := time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC)
-	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, target := range []int64{id, id + 1} {
-		if err := s.AddRunUsage(ctx, target, Usage{Input: 1}); err == nil {
-			t.Fatalf("accepted missing or open run %d", target)
-		}
-	}
-	if err := s.FinishRun(ctx, id, "succeeded", "", "{}", Usage{Input: 5, CachedInput: 2, Output: 1}, at); err != nil {
-		t.Fatal(err)
-	}
-	for _, usage := range []Usage{{Input: -1}, {CachedInput: -1}, {Output: -1}} {
-		if err := s.AddRunUsage(ctx, id, usage); err == nil {
-			t.Fatalf("accepted negative usage: %+v", usage)
-		}
-	}
-	canceled, cancel := context.WithCancel(ctx)
-	cancel()
-	if err := s.AddRunUsage(canceled, id, Usage{Input: 1}); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled addition: %v", err)
-	}
-	run, err := s.LastRun(ctx, ref, "implement")
-	if err != nil || run.Usage != (Usage{Input: 5, CachedInput: 2, Output: 1}) {
-		t.Fatalf("invalid additions changed usage: %+v %v", run, err)
 	}
 }
 
@@ -240,7 +203,7 @@ func checkUsageAttributesLaneTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishRun(ctx, parent, "failed", graph.GateFailed, "{}", Usage{Input: 10, CachedInput: 4, Output: 2}, at); err != nil {
+	if err := s.FinishRun(ctx, parent, "failed", graph.GateFailed, "{}", at); err != nil {
 		t.Fatal(err)
 	}
 	recordUsage(t, s, parent, Usage{Input: 10, CachedInput: 4, Output: 2}, at)
@@ -253,7 +216,7 @@ func checkUsageAttributesLaneTokens(t *testing.T) {
 		if i == 1 {
 			status, failure = "failed", graph.NoProgress
 		}
-		if err := s.FinishRun(ctx, id, status, failure, "{}", usage, at); err != nil {
+		if err := s.FinishRun(ctx, id, status, failure, "{}", at); err != nil {
 			t.Fatal(err)
 		}
 		recordUsage(t, s, id, usage, at)

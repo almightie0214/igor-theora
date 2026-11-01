@@ -98,7 +98,7 @@ func seqTaskAction(t *testing.T, action string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.FinishRun(context.Background(), id, "failed", graph.GateFailed, `{}`, store.Usage{}, time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC)); err != nil {
+		if err := s.FinishRun(context.Background(), id, "failed", graph.GateFailed, `{}`, time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC)); err != nil {
 			t.Fatal(err)
 		}
 		compareSQL(t, compareDB(t, dir), "UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?", string(graph.GateFailed), "g", "u")

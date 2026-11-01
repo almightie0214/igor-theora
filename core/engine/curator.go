@@ -322,7 +322,7 @@ func (e *Engine) resetCurator(ctx context.Context) error {
 			if run.Stage != "curate" {
 				continue
 			}
-			if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, run.Usage, e.deps.Clock.Now()); err != nil {
+			if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, e.deps.Clock.Now()); err != nil {
 				return err
 			}
 		}

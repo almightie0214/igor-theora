@@ -194,7 +194,7 @@ func consoleReadyDesign(t *testing.T, s *store.Store) int64 {
 	run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design_review", StartedAt: at})
 	designOK(t, err)
 	designOK(t, s.SetDesignTurnRun(ctx, pending.ID, run))
-	designOK(t, s.FinishRun(ctx, run, "succeeded", "", `{"revision":1,"goal":"g","review":{"verdict":"pass","summary":"ready"}}`, store.Usage{}, at))
+	designOK(t, s.FinishRun(ctx, run, "succeeded", "", `{"revision":1,"goal":"g","review":{"verdict":"pass","summary":"ready"}}`, at))
 	designOK(t, s.AnswerDesignTurn(ctx, pending.ID, run, "PASS", store.DesignTurnMeta{}, at))
 	return chat
 }
@@ -269,7 +269,8 @@ func designAnswered(t *testing.T, s *store.Store, turn int64, failed bool) int64
 	if failed {
 		status, failure = "failed", graph.NoSubmit
 	}
-	if err = s.FinishRun(ctx, run, status, failure, "", store.Usage{Input: 100, CachedInput: 60, Output: 13}, at); err != nil {
+	appendUsageRow(t, s, run, at, store.Usage{Input: 100, CachedInput: 60, Output: 13})
+	if err = s.FinishRun(ctx, run, status, failure, "", at); err != nil {
 		t.Fatal(err)
 	}
 	if failed {
@@ -569,7 +570,7 @@ func checkDesignSourceStream(t *testing.T, a, b string, sa, sb *store.Store, sou
 		t.Fatal(event)
 	}
 	designOK(t, sb.AnswerDesignTurn(ctx, 1, 1, "Beta answer", store.DesignTurnMeta{}, at))
-	designOK(t, sb.FinishRun(ctx, 1, "succeeded", "", `{}`, store.Usage{}, at))
+	designOK(t, sb.FinishRun(ctx, 1, "succeeded", "", `{}`, at))
 	signals.change(b, []string{"design_turns", "runs"})
 	event = designNextEvent(t, scanner)
 	if event.event != "terminal" || !strings.Contains(event.raw, "Beta answer") {

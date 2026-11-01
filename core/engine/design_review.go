@@ -71,7 +71,6 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 	spec.ChatBoundary = e.designBoundary(turn.ID)
 	result, err := agent.Run(ctx, spec)
 	a.result = &designReviewResult{Revision: chat.Revision, Goal: chat.DraftID, Review: result.Review, card: chat.Draft, action: proposal.Action}
-	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
 	if result.Kind == "steered" {
 		a.result = designSteeredResult()
 		return e.designContext(spec, result), err

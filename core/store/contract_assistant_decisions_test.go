@@ -245,7 +245,7 @@ func assistantAskCase(t *testing.T, s *Store, chat, turn, run int64, mode string
 		_, err := s.DecideAssistantAsk(ctx, run, 1, "closed", "engine", now)
 		designError(t, err, nil)
 	case "finished":
-		designError(t, s.FinishRun(ctx, run, "interrupted", "interrupted", "", Usage{}, now), nil)
+		designError(t, s.FinishRun(ctx, run, "interrupted", "interrupted", "", now), nil)
 	case "stopped":
 		designError(t, s.StopDesignTurn(ctx, chat, turn, now), nil)
 	case "answered":

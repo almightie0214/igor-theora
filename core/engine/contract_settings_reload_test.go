@@ -47,7 +47,7 @@ func caseSettingsReloadNextRun(t *testing.T) {
 				return codex.Response{}, ctx.Err()
 			}
 			r := response(codex.Item{Kind: "message", Role: "assistant", Text: "continue"})
-			r.Usage = codex.Usage{Input: 2000000, CachedInput: 1000000, Output: 1500000}
+			r.Usage = codex.Usage{Input: 2000000, CachedInput: 1000000, Output: 1500000, Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true}}
 			return r, nil
 		}
 		next <- struct{}{}
@@ -88,7 +88,7 @@ func caseSettingsReloadNextRun(t *testing.T) {
 	if !reflect.DeepEqual(a, []string{"implementer", "implementer"}) || !reflect.DeepEqual(b, []string{"model-b"}) {
 		t.Fatal(a, b)
 	}
-	if run := runsAt(f.runs("t1"), "implement")[0]; run.Usage.Input != 2000005 || run.Usage.CachedInput != 1000002 || run.Usage.Output != 1500003 {
+	if run := runsAt(f.runs("t1"), "implement")[0]; runUsage(t, f, run.ID).Input != 2000005 || runUsage(t, f, run.ID).CachedInput != 1000002 || runUsage(t, f, run.ID).Output != 1500003 {
 		t.Fatalf("settings transition lost long-run usage: %+v", run)
 	}
 	t.Run("versions are tracked per engine", caseSettingsReloadVersions)

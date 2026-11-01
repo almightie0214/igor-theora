@@ -36,7 +36,7 @@ func seedHumanHistory(t *testing.T, f *fixture) {
 			if err := f.db.AppendEvent(f.ctx, id, "model_request", payload, f.clock.Now()); err != nil {
 				t.Fatal(err)
 			}
-			if err := f.db.FinishRun(f.ctx, id, "succeeded", "", "{}", store.Usage{}, f.clock.Now()); err != nil {
+			if err := f.db.FinishRun(f.ctx, id, "succeeded", "", "{}", f.clock.Now()); err != nil {
 				t.Fatal(err)
 			}
 			parent = id
@@ -49,7 +49,7 @@ func seedHumanHistory(t *testing.T, f *fixture) {
 	if err := seedHumanQuestion(f, fmt.Sprint(id)); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.db.FinishRun(f.ctx, id, "interrupted", graph.Interrupted, "{}", store.Usage{}, f.clock.Now()); err != nil {
+	if err := f.db.FinishRun(f.ctx, id, "interrupted", graph.Interrupted, "{}", f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 }

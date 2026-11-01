@@ -14,11 +14,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 func TestDesignTurns(t *testing.T) {
 	t.Run("StoreDesignTurnsLifecycle", checkStoreDesignTurnsLifecycle)
 	t.Run("StoreDesignTurnAtomic", checkStoreDesignTurnAtomic)
+	t.Run("StoreDesignTurnUsage", checkStoreDesignTurnUsage)
 	t.Run("StoreDesignChatSnapshot", checkStoreDesignChatSnapshot)
 	t.Run("StoreDesignChatSnapshotErrors", checkStoreDesignChatSnapshotErrors)
 	t.Run("StoreDesignAttachments", checkStoreDesignAttachments)
@@ -216,7 +219,7 @@ func checkStoreDesignChatSnapshot(t *testing.T) {
 	ctx, at := context.Background(), designAt()
 	d, queued, run := choiceSource(t, writer)
 	designError(t, writer.AnswerDesignTurn(ctx, d.ID, run, "answer", DesignTurnMeta{}, at), nil)
-	designError(t, writer.FinishRun(ctx, run, "succeeded", "", "null", Usage{}, at), nil)
+	designError(t, writer.FinishRun(ctx, run, "succeeded", "", "null", at), nil)
 	nextRun := fieldRun(t, writer, "design", "", true)
 	claimed, err := writer.ClaimDesignQueue(ctx, d.ChatID, queued.ID, queued.EditVersion, nextRun, at)
 	designError(t, err, nil)
@@ -268,6 +271,37 @@ func checkStoreDesignChatSnapshotErrors(t *testing.T) {
 	designError(t, err, nil)
 	if _, _, err = s.DesignChatSnapshot(ctx, id); err == nil || !strings.Contains(err.Error(), "edit_version") {
 		t.Fatalf("delivery SQL failure hidden: %v", err)
+	}
+}
+
+func checkStoreDesignTurnUsage(t *testing.T) {
+	s := newStore(t)
+	ctx, at := context.Background(), designAt()
+	_, turn := newDesignChat(t, s, "question", at)
+	run := fieldRun(t, s, "design", "", true)
+	designError(t, s.SetDesignTurnRun(ctx, turn, run), nil)
+	recordUsage(t, s, run, Usage{Input: 10, CachedInput: 4, Output: 2}, at)
+	designError(t, s.AppendEvent(ctx, run, "model_response", `{"Provider":"claude","Model":"answer","Usage":{"Input":7,"CachedInput":2,"Output":4,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Tried":[{"Provider":"codex","Model":"tried","Usage":{"Input":3,"CachedInput":1,"Output":1,"Known":{"Input":true,"CachedInput":true,"Output":true}}}]}`, at), nil)
+	designError(t, s.AppendEvent(ctx, run, "model_response", `{"Provider":"claude","Model":"refresh","Refresh":true,"Usage":{"Input":5,"CachedInput":3,"Output":0,"Known":{"Input":true,"CachedInput":true,"Output":true}}}`, at), nil)
+	designError(t, s.AddJudgeCall(ctx, JudgeCall{At: at, RunID: run, Purpose: "assistant_review", GoalID: DesignGoal, TaskID: DesignTask, Input: 100, Output: 100}), nil)
+	other := fieldRun(t, s, "design", "", true)
+	recordUsage(t, s, other, Usage{Input: 100, CachedInput: 50, Output: 100}, at)
+	designError(t, s.SetDesignRunResult(ctx, run, map[string]string{"answer": "saved"}), nil)
+	for _, finish := range []bool{false, true} {
+		if finish {
+			designError(t, s.AnswerDesignTurn(ctx, turn, run, "answer", DesignTurnMeta{}, at), nil)
+			designError(t, s.FinishRun(ctx, run, "succeeded", "", `{"answer":"saved"}`, at), nil)
+		}
+		got, err := s.DesignTurn(ctx, turn)
+		designError(t, err, nil)
+		if got.Uncached != 15 || got.Cached != 10 || got.Output != 7 {
+			t.Fatalf("design turn usage: %+v", got)
+		}
+		stored, err := s.Runs(ctx, graph.TaskRef{GoalID: DesignGoal, ID: DesignTask}, nil)
+		designError(t, err, nil)
+		if stored[0].Result != `{"answer":"saved"}` || finish && stored[0].Model != "claude/answer" {
+			t.Fatal("saved result or answering model changed", stored[0])
+		}
 	}
 }
 

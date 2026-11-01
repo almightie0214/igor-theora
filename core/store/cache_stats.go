@@ -91,27 +91,3 @@ func (s *Store) CacheStats(ctx context.Context, since time.Time) (CacheReport, e
 	sort.Slice(report.Rows, func(i, j int) bool { return report.Rows[i].ID < report.Rows[j].ID })
 	return report, nil
 }
-
-const cacheKeyPath = `'$.'||json_quote(COALESCE(json_extract(NEW.payload,'$.Provider'),'')||'/'||COALESCE(json_extract(NEW.payload,'$.Model'),''))`
-
-const cacheReasonPath = cacheKeyPath + `||'.'||json_extract(NEW.payload,'$.Cache.Result')`
-
-const cacheFollowsPath = cacheKeyPath + `||'.follows'`
-
-const runsCacheAdd = `CREATE TRIGGER runs_cache_add AFTER INSERT ON events
-WHEN NEW.kind='model_response' AND json_type(NEW.payload,'$.Cache')='object' BEGIN
- UPDATE runs SET cache=json_set(COALESCE(cache,'{}'),` + cacheKeyPath + `,json((
-  SELECT json_group_object(key,total) FROM (
-   SELECT key,SUM(value) AS total FROM (
-    SELECT key,value FROM json_each(COALESCE(json_extract(cache,` + cacheKeyPath + `),'{}'))
-    UNION ALL SELECT key,value FROM json_each(NEW.payload,'$.Cache.Add')
-   ) GROUP BY key
-  )
- ))) WHERE id=NEW.run_id AND json_type(NEW.payload,'$.Cache.Add')='object';
- UPDATE runs SET cache=json_set(COALESCE(cache,'{}'),
-  ` + cacheReasonPath + `,COALESCE(json_extract(cache,` + cacheReasonPath + `),0)+1)
- WHERE id=NEW.run_id AND COALESCE(json_extract(NEW.payload,'$.Cache.Result'),'')<>'';
- UPDATE runs SET cache=json_set(COALESCE(cache,'{}'),
-  ` + cacheFollowsPath + `,COALESCE(json_extract(cache,` + cacheFollowsPath + `),0)+1)
- WHERE id=NEW.run_id AND json_type(NEW.payload,'$.Cache.Result')='text';
-END`

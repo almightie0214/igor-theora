@@ -17,7 +17,7 @@ func inboxFailRun(f *fixture, id, stage string, failure graph.Failure) int64 {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if err := f.db.FinishRun(f.ctx, runID, "failed", failure, `{}`, store.Usage{}, f.clock.Now()); err != nil {
+	if err := f.db.FinishRun(f.ctx, runID, "failed", failure, `{}`, f.clock.Now()); err != nil {
 		f.t.Fatal(err)
 	}
 	return runID
@@ -28,7 +28,7 @@ func inboxMaestro(f *fixture, id, result string) int64 {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if err := f.db.FinishRun(f.ctx, runID, "succeeded", "", result, store.Usage{}, f.clock.Now()); err != nil {
+	if err := f.db.FinishRun(f.ctx, runID, "succeeded", "", result, f.clock.Now()); err != nil {
 		f.t.Fatal(err)
 	}
 	return runID

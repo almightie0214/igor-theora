@@ -25,7 +25,9 @@ func checkTaskCommandHistory(t *testing.T, state string) {
 		t.Fatal(err)
 	}
 	ref, blocking, maestro := seedTaskCommandHistory(t, s, state)
-	if _, err := s.db.Exec(`UPDATE runs SET input_tokens=17,output_tokens=4,cached_input_tokens=3 WHERE id=?`, maestro); err != nil {
+	recordUsage(t, s, maestro, Usage{Input: 17, Output: 4, CachedInput: 3}, time.Now())
+	usage, err := s.Usage(ctx, ref.GoalID)
+	if err != nil {
 		t.Fatal(err)
 	}
 	runs, err := s.Runs(ctx, ref, nil)
@@ -47,6 +49,10 @@ func checkTaskCommandHistory(t *testing.T, state string) {
 	gotRuns, err := s.Runs(ctx, ref, nil)
 	if err != nil || !reflect.DeepEqual(runs, gotRuns) {
 		t.Fatal("historical result or usage changed", gotRuns, err)
+	}
+	gotUsage, err := s.Usage(ctx, ref.GoalID)
+	if err != nil || !reflect.DeepEqual(usage, gotUsage) {
+		t.Fatal("historical usage changed", gotUsage, err)
 	}
 	after, err := s.Events(ctx, blocking)
 	if err != nil || !reflect.DeepEqual(before, after) {

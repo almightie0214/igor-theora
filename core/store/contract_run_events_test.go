@@ -139,7 +139,7 @@ func checkSideStage(t *testing.T, stage string) {
 	if err != nil || len(latest) != 0 {
 		t.Fatalf("ancillary check replaced Task stage: %+v %v", latest, err)
 	}
-	if err := s.FinishRun(ctx, id, "failed", graph.InternalError, "{}", Usage{}, at); err != nil {
+	if err := s.FinishRun(ctx, id, "failed", graph.InternalError, "{}", at); err != nil {
 		t.Fatal(err)
 	}
 	metrics, err := s.RetroMetrics(ctx, at, at.Add(time.Hour), nil)
@@ -222,7 +222,7 @@ func checkCheckQueue(t *testing.T) {
 				if failure == graph.Interrupted && tc.name == "interrupted_status" {
 					status = "interrupted"
 				}
-				if err := s.FinishRun(ctx, checkID, status, failure, "{}", Usage{}, at); err != nil {
+				if err := s.FinishRun(ctx, checkID, status, failure, "{}", at); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -365,15 +365,15 @@ func checkRunFinishRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 		want.ID, want.Status, want.Failure = id, ending.status, ending.failure
-		want.FinishedAt, want.Result, want.Usage = at.Add(time.Minute), `{"exit":0}`, Usage{Input: 12, Output: 7, CachedInput: 5}
-		if err := s.FinishRun(ctx, id, want.Status, want.Failure, want.Result, want.Usage, want.FinishedAt); err != nil {
+		want.FinishedAt, want.Result = at.Add(time.Minute), `{"exit":0}`
+		if err := s.FinishRun(ctx, id, want.Status, want.Failure, want.Result, want.FinishedAt); err != nil {
 			t.Fatal(err)
 		}
 		got, err := s.LastRun(ctx, ref, ending.stage)
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("run = %+v, %v; want %+v", got, err, want)
 		}
-		if err := s.FinishRun(ctx, id, "failed", graph.GateFailed, "changed", Usage{}, at); !errors.Is(err, ErrRunAlreadyFinished) {
+		if err := s.FinishRun(ctx, id, "failed", graph.GateFailed, "changed", at); !errors.Is(err, ErrRunAlreadyFinished) {
 			t.Fatalf("closed run rewritten: %v", err)
 		}
 		got, err = s.LastRun(ctx, ref, ending.stage)
@@ -381,7 +381,7 @@ func checkRunFinishRoundTrip(t *testing.T) {
 			t.Fatalf("repeated finish changed evidence: %+v, %v; want %+v", got, err, want)
 		}
 	}
-	if err := s.FinishRun(ctx, 999, "succeeded", "", "{}", Usage{}, at); !errors.Is(err, ErrRunNotFound) {
+	if err := s.FinishRun(ctx, 999, "succeeded", "", "{}", at); !errors.Is(err, ErrRunNotFound) {
 		t.Fatalf("missing run finish: %v", err)
 	}
 }
@@ -415,13 +415,11 @@ func checkRunAndEventRejections(t *testing.T) {
 	for _, test := range []struct {
 		status  string
 		failure graph.Failure
-		usage   Usage
 	}{
-		{"running", "", Usage{}}, {"failed", "unknown", Usage{}}, {"failed", "needs_input", Usage{}}, {"succeeded", graph.GateFailed, Usage{}}, {"succeeded", graph.ConflictUnresolved, Usage{}},
-		{"interrupted", "", Usage{}}, {"succeeded", "", Usage{Input: -1}},
-		{"succeeded", "", Usage{CachedInput: -1}},
+		{"running", ""}, {"failed", "unknown"}, {"failed", "needs_input"}, {"succeeded", graph.GateFailed}, {"succeeded", graph.ConflictUnresolved},
+		{"interrupted", ""},
 	} {
-		if err := s.FinishRun(ctx, id, test.status, test.failure, "{}", test.usage, time.Now()); err == nil {
+		if err := s.FinishRun(ctx, id, test.status, test.failure, "{}", time.Now()); err == nil {
 			t.Fatalf("accepted %+v", test)
 		}
 	}

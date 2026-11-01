@@ -76,7 +76,7 @@ func seedHumanQuestion(f *fixture, runID string) error {
 		return err
 	}
 	result, _ := json.Marshal(map[string]any{"request_id": source, "verdict": "human", "summary": "사람 판단", "instruction": "결정을 알려주세요", "reason": "사람 권한"})
-	return f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", string(result), store.Usage{}, f.clock.Now())
+	return f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", string(result), f.clock.Now())
 }
 
 func humanAnswer(t *testing.T, f *fixture, task string) {

@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -227,17 +229,9 @@ func caseJudgeCap(t *testing.T) {
 
 func caseJudgePCMonth(t *testing.T) {
 	f := newJevFixture(t)
-	f.audit(t, f.projects[0], 1000000, nil)
-	f.audit(t, f.projects[1], 5000000, nil)
-	path := filepath.Join(f.home, "data", "core.sqlite3")
+	f.usage(t, f.projects[0], 1000000)
+	f.usage(t, f.projects[1], 5000000)
 	view, err := judgeView(contractContext(t), f.projects[0], f.judge.settings, f.paths[0], f.at)
-	designOK(t, err)
-	if _, err := os.Stat(path); !os.IsNotExist(err) || view["pc_month_cost"] != nil {
-		t.Fatal("display created a ledger or treated its absence as zero", view, err)
-	}
-	f.observe(t)
-	f.audit(t, f.projects[1], 2000000, nil)
-	view, err = judgeView(contractContext(t), f.projects[0], f.judge.settings, f.paths[0], f.at)
 	designOK(t, err)
 	if view["month"].(consoleRow)["cost"] != "$1.0000" || view["pc_month_cost"] != "$6.0000" || view["percent"] != float64(120) || view["cap"] != "$5" || view["status"] != "한도 도달" {
 		t.Fatal("project audit and PC month were conflated", view)
@@ -253,7 +247,7 @@ func caseJudgePCMonth(t *testing.T) {
 			t.Fatal("small finite cap produced an invalid percentage", view, err)
 		}
 	}
-	writeTestFile(t, path, `invalid ledger`)
+	writeTestFile(t, filepath.Join(f.home, "projects.json"), "broken")
 	view, err = judgeView(contractContext(t), f.projects[0], f.judge.settings, f.paths[0], f.at)
 	designOK(t, err)
 	if view["pc_month_cost"] != nil || view["percent"] != nil || view["cap"] != "$5" || view["month"].(consoleRow)["cost"] != "$1.0000" {
@@ -428,7 +422,7 @@ func newJudgeScreenFor(t *testing.T, second, wantReady bool, prepare func(*judge
 		case p.changes <- tables:
 		case <-signals.ctx.Done():
 		}
-	})
+	}, nil)
 	designOK(t, err)
 	t.Cleanup(stop)
 	registry := consoleProjectSources(f.project)
@@ -853,10 +847,11 @@ func judgeAccountCommand(t *testing.T, project string, args []string, login ...f
 }
 
 func caseJudgeChildStateChanges(t *testing.T) {
+	t.Run("Jev notice wire", checkJudgeNoticeWire)
 	testHome(t)
 	project := t.TempDir()
 	notices := make(chan []string, 8)
-	stop, err := openChangeHub(func(_ string, tables []string) { notices <- tables })
+	stop, err := openChangeHub(func(_ string, tables []string) { notices <- tables }, nil)
 	designOK(t, err)
 	defer stop()
 	state := map[string]json.RawMessage{"value": json.RawMessage("1")}
@@ -888,6 +883,34 @@ func caseJudgeChildStateChanges(t *testing.T) {
 	}
 	sendChange(project, []string{"marker"})
 	checkChildNotice(t, notices, "marker")
+}
+
+func checkJudgeNoticeWire(t *testing.T) {
+	server, client := net.Pipe()
+	defer client.Close()
+	var warnings []jevWarning
+	var tables [][]string
+	go func() {
+		defer client.Close()
+		for _, raw := range []string{
+			`{"jev":{"month":"2026-13","total":1,"cap":1}}`,
+			`{"jev":{"month":"2026-06","total":-1,"cap":1}}`,
+			`{"jev":{"month":"2026-06","total":1,"cap":0}}`,
+			`{"jev":{"month":"2026-06","total":1,"cap":-1}}`,
+			`{"jev":{"month":"2026-06","total":1e309,"cap":1}}`,
+			`{"jev":{"month":"2026-06","total":1,"cap":1e309}}`,
+			`{"jev":{"month":"2026-06","total":0.9,"cap":1},"tables":["must-not-repaint"]}`,
+		} {
+			if _, err := fmt.Fprintln(client, raw); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	}()
+	readChanges(server, func(_ string, ts []string) { tables = append(tables, ts) }, func(w jevWarning) { warnings = append(warnings, w) })
+	if !reflect.DeepEqual(warnings, []jevWarning{{Month: "2026-06", Total: .9, Cap: 1}}) || len(tables) != 0 {
+		t.Fatal("invalid warning accepted or entered tables path", warnings, tables)
+	}
 }
 
 func checkChildNotice(t *testing.T, notices <-chan []string, want string) {

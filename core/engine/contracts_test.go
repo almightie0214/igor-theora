@@ -323,7 +323,6 @@ func TestJudgeAdmission(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"JudgeOutputUsage", caseJudgeOutputUsage},
-		{"JudgeSpendAudit", caseJudgeSpendAudit},
 		{"JudgeStopsAfterUnauthorized", caseJudgeStopsAfterUnauthorized},
 		{"JudgeSettingsSnapshot", caseJudgeSettingsSnapshot},
 		{"JudgeModeSwitch", caseJudgeModeSwitch},
@@ -822,7 +821,7 @@ func caseRestartRefreshTransparent(t *testing.T) {
 	_, a := seedRestartAttempt(t, f)
 	main := response(codex.Item{Kind: "message", Role: "assistant", Text: "main response"})
 	main.Provider, main.Model, main.Account = "claude", "implementer", "claude"
-	main.Usage = codex.Usage{Input: 2000000, CachedInput: 1000000, Output: 1500000}
+	main.Usage = codex.Usage{Input: 2000000, CachedInput: 1000000, Output: 1500000, Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true}}
 	f.clock.advance(3 * time.Hour)
 	appendRestartEvent(t, f, a.runID, agent.ModelResponse, main, f.clock.Now().Add(time.Minute))
 	events, err := f.db.Events(f.ctx, a.runID)

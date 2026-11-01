@@ -132,12 +132,12 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 	}
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	if err == nil {
-		err = e.deps.Store.SetDesignRunResult(writeCtx, a.runID, a.result, a.usage)
+		err = e.deps.Store.SetDesignRunResult(writeCtx, a.runID, a.result)
 	}
 	turnErr := e.finishDesignTurn(writeCtx, turn, a.runID, a.result, meta, err)
 	if errors.Is(turnErr, store.ErrDesignSteered) {
 		a.result, err = designSteeredResult(), nil
-		turnErr = e.deps.Store.SetDesignRunResult(writeCtx, a.runID, a.result, a.usage)
+		turnErr = e.deps.Store.SetDesignRunResult(writeCtx, a.runID, a.result)
 	}
 	value, _ := a.result.(*designReviewResult)
 	registering := value != nil && value.registering
@@ -191,9 +191,6 @@ func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store
 	spec.Recorded = requestRecords(events)
 	result, err := agent.Run(ctx, spec)
 	a.result = result.Reply
-	a.usage.Input += result.Usage.Input
-	a.usage.Output += result.Usage.Output
-	a.usage.CachedInput += result.Usage.CachedInput
 	if err == nil && result.Kind == "steered" {
 		a.result = designSteeredResult()
 		return e.designContext(spec, result), nil
@@ -444,7 +441,7 @@ func (e *Engine) resetDesigner(ctx context.Context) error {
 	}
 	for _, run := range runs {
 		if (run.Stage == "design" || run.Stage == "design_review") && run.Status == "running" {
-			err = e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, run.Usage, e.deps.Clock.Now())
+			err = e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, e.deps.Clock.Now())
 			if err != nil && !errors.Is(err, store.ErrRunAlreadyFinished) {
 				return err
 			}

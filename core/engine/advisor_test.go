@@ -76,7 +76,7 @@ func checkAdvisorOutcomes(t *testing.T) {
 				}
 				requireText(t, req.Items[0].Text, "Offline task lifecycle", "Implement t1", "# Advisor request", request.Body)
 				if verdict == "provider" {
-					return codex.Response{Tried: []codex.Tried{{Provider: "claude", Model: "fixed-reviewer", Usage: codex.Usage{Input: 7, Output: 2}}}}, codex.ErrProviderUnavailable
+					return codex.Response{Tried: []codex.Tried{{Provider: "claude", Model: "fixed-reviewer", Usage: codex.Usage{Input: 7, Output: 2, Known: codex.UsageKnown{Input: true, Output: true}}}}}, codex.ErrProviderUnavailable
 				}
 				if verdict == "auth" {
 					return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "advisor authentication denied"}
@@ -116,7 +116,7 @@ func checkAdvisorOutcome(t *testing.T, f *fixture, a *attemptState, child store.
 		checkAdvisorUsage(t, f, a, child)
 		return
 	}
-	if child.Status != "succeeded" || child.Usage != (store.Usage{Input: 5, Output: 3, CachedInput: 2}) {
+	if child.Status != "succeeded" || runUsage(t, f, child.ID) != (store.Usage{Input: 5, Output: 3, CachedInput: 2}) {
 		t.Fatal(child)
 	}
 	checkAdvisorUsage(t, f, a, child)
@@ -125,7 +125,7 @@ func checkAdvisorOutcome(t *testing.T, f *fixture, a *attemptState, child store.
 func checkAdvisorFailure(t *testing.T, f *fixture, child store.Run, verdict string) {
 	f.e.providerMu.Lock()
 	defer f.e.providerMu.Unlock()
-	if verdict == "provider" && (child.Failure != graph.ProviderUnavailable || f.e.backoff == 0 || child.Usage.Input != 7 || child.Usage.Output != 2) {
+	if verdict == "provider" && (child.Failure != graph.ProviderUnavailable || f.e.backoff == 0 || runUsage(t, f, child.ID).Input != 7 || runUsage(t, f, child.ID).Output != 2) {
 		t.Fatal("outage observation lost", child)
 	}
 	if verdict == "auth" && (child.Failure != graph.ProviderRejected || !f.e.authPaused || f.e.authStage != "advisor" || f.e.authRole().Model != "fixed-reviewer") {
@@ -135,7 +135,7 @@ func checkAdvisorFailure(t *testing.T, f *fixture, child store.Run, verdict stri
 
 func checkAdvisorUsage(t *testing.T, f *fixture, a *attemptState, child store.Run) {
 	ledger, err := f.db.AttemptLedger(f.ctx, f.clock.Now().Add(-time.Hour), f.clock.Now().Add(time.Hour))
-	if err != nil || len(ledger) != 1 || ledger[0].Review != child.Usage || ledger[0].Implement != (store.Usage{}) {
+	if err != nil || len(ledger) != 1 || ledger[0].Review != runUsage(t, f, child.ID) || ledger[0].Implement != (store.Usage{}) {
 		t.Fatalf("child usage attribution %+v %v", ledger, err)
 	}
 	events, err := f.db.Events(f.ctx, a.runID)
@@ -339,7 +339,7 @@ func checkAdvisorRollback(t *testing.T) {
 	}
 	scopeSQL(t, f, "CREATE TRIGGER reject_advisor_input BEFORE INSERT ON task_inputs BEGIN SELECT RAISE(ABORT,'input failed'); END")
 	data, _ := json.Marshal(map[string]any{"request_id": request.ID, "verdict": "redirect", "instruction": "writer owns it"})
-	if err := f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", string(data), store.Usage{Input: 5}, f.clock.Now()); err == nil {
+	if err := f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", string(data), f.clock.Now()); err == nil {
 		t.Fatal("failed input write returned success")
 	}
 	rows := laneRows(t, f, a.runID)
@@ -348,7 +348,7 @@ func checkAdvisorRollback(t *testing.T) {
 	}
 	scopeSQL(t, f, "DROP TRIGGER reject_advisor_input")
 	for i := 0; i < 2; i++ {
-		if err := f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", string(data), store.Usage{Input: 5}, f.clock.Now()); err != nil {
+		if err := f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", string(data), f.clock.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -367,4 +367,19 @@ func checkAdvisorRollback(t *testing.T) {
 	if _, err := f.db.StartAdvisor(f.ctx, a.runID, request.ID+999, request.Kind, request.Body, f.clock.Now()); err == nil || errors.Is(err, context.Canceled) {
 		t.Fatal("foreign source accepted", err)
 	}
+}
+
+// Runs carry lifecycle state; per-call usage is the authoritative token record.
+func runUsage(t *testing.T, f *fixture, id int64) store.Usage {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var usage store.Usage
+	if err := db.QueryRowContext(context.Background(), `SELECT COALESCE(SUM(input),0),COALESCE(SUM(output),0),COALESCE(SUM(cached_input),0) FROM usage WHERE run_id=? AND kind<>'judge'`, id).Scan(&usage.Input, &usage.Output, &usage.CachedInput); err != nil {
+		t.Fatal(err)
+	}
+	return usage
 }

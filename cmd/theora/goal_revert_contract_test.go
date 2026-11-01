@@ -101,7 +101,7 @@ func (f revertRequestFixture) landing(t *testing.T, task string, from, to int) {
 	designOK(t, err)
 	result, err := json.Marshal(map[string]string{"expected_old": revertHash(from), "new": revertHash(to)})
 	designOK(t, err)
-	designOK(t, f.s.FinishRun(ctx, id, "succeeded", "", string(result), store.Usage{}, compareAt(2)))
+	designOK(t, f.s.FinishRun(ctx, id, "succeeded", "", string(result), compareAt(2)))
 	compareSQL(t, f.db, "UPDATE tasks SET merged_commit=? WHERE goal_id='target' AND id=?", revertHash(to), task)
 	f.repo.from[revertHash(to)] = revertHash(from)
 	f.repo.rank[revertHash(to)] = to

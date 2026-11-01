@@ -106,7 +106,7 @@ func newTaskContext(t *testing.T) (*fixture, int64, int64) {
 	designOK(t, os.WriteFile(path+".owner", []byte(branch), 0600))
 	prepare, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 1, Stage: "prepare", Worktree: path, StartedAt: f.clock.Now()})
 	designOK(t, err)
-	designOK(t, f.db.FinishRun(f.ctx, prepare, "succeeded", "", fmt.Sprintf(`{"base_commit":%q}`, f.base), store.Usage{}, f.clock.Now()))
+	designOK(t, f.db.FinishRun(f.ctx, prepare, "succeeded", "", fmt.Sprintf(`{"base_commit":%q}`, f.base), f.clock.Now()))
 	parent, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 1, Stage: "implement", Worktree: path, BaseCommit: f.base, StartedAt: f.clock.Now()})
 	designOK(t, err)
 	return f, chat, parent
@@ -120,7 +120,7 @@ func addTaskContextQuestion(t *testing.T, f *fixture, chat, parent int64) int64 
 	child, err := f.db.StartAdvisor(f.ctx, parent, event.Seq, "question", event.Payload, f.clock.Now())
 	designOK(t, err)
 	result := fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"choice needed","instruction":"choose","reason":"human decision"}`, event.Seq)
-	designOK(t, f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", result, store.Usage{}, f.clock.Now()))
+	designOK(t, f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", result, f.clock.Now()))
 	questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"})
 	designOK(t, err)
 	seq := questions[len(questions)-1].Seq

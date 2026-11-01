@@ -8,7 +8,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func checkReopenTalkScope(t *testing.T) {
@@ -19,7 +18,7 @@ func checkReopenTalkScope(t *testing.T) {
 	appendRestartEvent(t, f, implement.ID, agent.ModelResponse, codex.Response{Provider: "codex", Model: "a", Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "old dialogue only"}}}, f.clock.Now())
 	designOK(t, f.e.openStage(f.ctx, a, "merge"))
 	source := a.runID
-	designOK(t, f.db.FinishRun(f.ctx, source, "failed", graph.MergeRaced, `{}`, store.Usage{}, f.clock.Now()))
+	designOK(t, f.db.FinishRun(f.ctx, source, "failed", graph.MergeRaced, `{}`, f.clock.Now()))
 	f.transition("t1", graph.Event{Kind: graph.UserStopped})
 	f.transition("t1", graph.Event{Kind: graph.Close, Reason: "reconsider"})
 	designOK(t, f.db.Reopen(f.ctx, ref(f.task("t1")), "human"))
