@@ -106,14 +106,14 @@ func caseConsoleChoiceMarkSourceError(t *testing.T) {
 	designOK(t, sb.Close())
 	db, err := sql.Open("sqlite", filepath.Join(b, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
-	_, err = db.Exec(`ALTER TABLE design_turns DROP COLUMN choice_closed_at`)
+	_, err = db.Exec(`PRAGMA user_version=2`)
 	designOK(t, err)
 	designOK(t, db.Close())
-	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Name: "Missing column"}, {Path: c, Name: "Readable"}})
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Name: "Unsupported version"}, {Path: c, Name: "Readable"}})
 	h := designFresh(a, sa)
 	list := designRead(t, h, "/api/projects")["projects"].([]any)
-	if row := list[1].(map[string]any); row["error"] == nil || !strings.Contains(row["error"].(string), "schema") {
-		t.Fatal("missing choice column was not an error source", row)
+	if row := list[1].(map[string]any); row["error"] == nil || !strings.Contains(row["error"].(string), "DB 초기화 필요") {
+		t.Fatal("unsupported database version was not an error source", row)
 	}
 	// Subscribe to the same readable-source set the navigation uses, leaving the error source visible in the registry.
 	sources := consoleProjectSources(a).Sources
