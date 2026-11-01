@@ -2,7 +2,9 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -31,34 +33,11 @@ func attemptEndResult(data []byte, end *attemptEnd) ([]byte, error) {
 }
 
 func (e *Engine) attemptAdviceRecorded(ctx context.Context, run store.Run) (bool, error) {
-	events, err := e.deps.Store.Events(ctx, run.ID)
-	if err != nil {
-		return false, err
+	_, err := e.deps.Store.LatestAttemptAdvice(ctx, graph.TaskRef{GoalID: run.GoalID, ID: run.TaskID}, run.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
 	}
-	for _, event := range events {
-		if event.Kind != "note" {
-			continue
-		}
-		var note struct {
-			Advice *struct {
-				Source  int64  `json:"source_run"`
-				Goal    string `json:"goal"`
-				Task    string `json:"task"`
-				Attempt int    `json:"attempt"`
-			} `json:"attempt_advice"`
-		}
-		if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
-			return false, err
-		}
-		if note.Advice != nil {
-			value := note.Advice
-			if value.Source != run.ID || value.Goal != run.GoalID || value.Task != run.TaskID || value.Attempt != run.Attempt {
-				return false, fmt.Errorf("attempt advice source identity changed")
-			}
-			return true, nil
-		}
-	}
-	return false, nil
+	return err == nil, err
 }
 
 func (e *Engine) attemptAdviceRound(ctx context.Context, run store.Run, before, after []store.Run) (bool, error) {

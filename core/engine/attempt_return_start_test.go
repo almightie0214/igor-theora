@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -76,7 +75,7 @@ func checkReturnStartRow(t *testing.T, mode string) {
 		}
 		latest, err := f.db.LatestAttemptAdvice(f.ctx, ref(a.task), source)
 		designOK(t, err)
-		if latest.Seq != before.Seq {
+		if latest != before {
 			t.Fatal("unanswered human request replaced")
 		}
 		designOK(t, f.db.Tell(f.ctx, ref(a.task), "original answer", "human"))
@@ -93,12 +92,10 @@ func checkReturnStartResult(t *testing.T, f *fixture, source int64, human bool) 
 	}
 	latest, err := f.db.LatestAttemptAdvice(f.ctx, ref(f.task("t1")), source)
 	designOK(t, err)
-	if human && !strings.Contains(latest.Payload, `"attempt_answer"`) {
+	if human && latest.AnswerInput == 0 {
 		t.Fatal("answer provenance lost", latest)
 	}
-	events, err := f.db.Events(f.ctx, source)
-	designOK(t, err)
-	if countAttemptNotes(events, "attempt_applied") != 1 {
+	if countAttemptAdvice(t, f, source, true) != 1 {
 		t.Fatal("duplicate application")
 	}
 	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))

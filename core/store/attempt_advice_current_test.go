@@ -31,14 +31,14 @@ func checkAttemptAdviceHumanCurrent(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				child, err := s.StartAdvisor(ctx, id, source.Seq, "failure", source.Payload, at)
+				child, err := s.StartAdvisor(ctx, id, source.SourceRun, "failure", adviceJSON(source), at)
 				if err != nil {
 					t.Fatal(err)
 				}
 				if _, err := s.db.Exec(row.change); err != nil {
 					t.Fatal(err)
 				}
-				result := fmt.Sprintf(`{"request_id":%d,"call_id":"human-submit","verdict":"human","category":"outcome","need":"choose result","reason":"requires user","recommendation":"keep result"}`, source.Seq)
+				result := fmt.Sprintf(`{"request_id":%d,"call_id":"human-submit","verdict":"human","category":"outcome","need":"choose result","reason":"requires user","recommendation":"keep result"}`, source.SourceRun)
 				if display {
 					_, _, err = s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", result, at, "", "sandbox", "need\nreason\nrecommendation")
 				} else {

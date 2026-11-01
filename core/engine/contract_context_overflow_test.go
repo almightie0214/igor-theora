@@ -39,10 +39,8 @@ func checkContextChoice(t *testing.T, f *fixture, source int64, out outcome) {
 		t.Fatal("context did not use failure choice", out, f.task("t1"))
 	}
 	returnReader(t, f)
-	events, err := f.db.Events(f.ctx, source)
-	designOK(t, err)
-	if countAttemptNotes(events, "attempt_advice") != 1 || countAttemptNotes(events, "attempt_applied") != 1 {
-		t.Fatal("source consumed more than once", events)
+	if countAttemptAdvice(t, f, source, false) != 1 || countAttemptAdvice(t, f, source, true) != 1 {
+		t.Fatal("source consumed more than once")
 	}
 	if pending, err := f.db.PendingAttemptChoice(f.ctx, ref(f.task("t1"))); err != nil || pending != 0 || f.provider.count("t1/reviewer") != 1 {
 		t.Fatal("reopen repeated context choice", pending, err)

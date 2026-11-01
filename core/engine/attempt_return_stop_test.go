@@ -92,9 +92,7 @@ func checkChoiceStopRow(t *testing.T, entry string) {
 			t.Fatal("stop changed the question or deadline", again, wait)
 		}
 	}
-	events, err := f.db.Events(f.ctx, source)
-	designOK(t, err)
-	if countAttemptNotes(events, "attempt_applied") != 0 || f.provider.count("t1/implementer") != 0 {
+	if countAttemptAdvice(t, f, source, true) != 0 || f.provider.count("t1/implementer") != 0 {
 		t.Fatal("stop applied or dispatched failure choice")
 	}
 	children, err := f.db.OpenLaneRuns(f.ctx, []int64{source})

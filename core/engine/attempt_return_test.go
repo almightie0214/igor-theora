@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,7 +30,6 @@ func TestAttemptReturn(t *testing.T) {
 	}
 	t.Run("nonconsuming and continuation", checkAttemptReturnExcluded)
 	t.Run("same attempt actual requests", checkAttemptReturnSame)
-	t.Run("malformed is not reset", checkAttemptReturnMalformed)
 	t.Run("saved request retains explicit terminal meaning", checkAttemptReturnSavedEnd)
 	t.Run("stale authority", checkAttemptReturnStale)
 	t.Run("failure produces choice", checkAttemptReturnProduction)
@@ -143,10 +143,8 @@ func checkReturnedChoice(t *testing.T, f *fixture, source int64, verdict string)
 	if f.provider.count("t1/implementer") != 0 || f.provider.count("t1/reviewer") != 1 {
 		t.Fatal("implementation bypass or rejudgment")
 	}
-	events, err := f.db.Events(f.ctx, source)
-	designOK(t, err)
-	if countAttemptNotes(events, "attempt_applied") != 1 {
-		t.Fatal("application not exactly once", events)
+	if countAttemptAdvice(t, f, source, true) != 1 {
+		t.Fatal("application not exactly once")
 	}
 	decisions, err := f.db.Decisions(f.ctx, ref(task))
 	designOK(t, err)
@@ -184,6 +182,19 @@ func continueAttemptChoices(t *testing.T, f *fixture) {
 	})
 }
 
+func countAttemptAdvice(t *testing.T, f *fixture, source int64, applied bool) (count int) {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	designOK(t, err)
+	defer db.Close()
+	query := `SELECT COUNT(*) FROM attempt_advice WHERE run_id=?`
+	if applied {
+		query += ` AND applied_decision IS NOT NULL`
+	}
+	designOK(t, db.QueryRowContext(f.ctx, query, source).Scan(&count))
+	return count
+}
+
 func countAttemptNotes(events []store.Event, key string) int {
 	count := 0
 	for _, event := range events {
@@ -211,30 +222,10 @@ func checkAttemptReturnExcluded(t *testing.T) {
 			if err != nil || prior != nil {
 				t.Fatal("nonconsuming became a new attempt", prior, err)
 			}
-			events, err := f.db.Events(f.ctx, source)
-			designOK(t, err)
-			if countAttemptNotes(events, "attempt_advice") != 0 || f.task("t1").Attempt != 1 {
+			if countAttemptAdvice(t, f, source, false) != 0 || f.task("t1").Attempt != 1 {
 				t.Fatal("nonconsuming request produced")
 			}
 		})
-	}
-}
-
-func checkAttemptReturnMalformed(t *testing.T) {
-	f, a, source := attemptAdviceFixture(t, "capture", graph.EmptyCandidate, `{}`)
-	designOK(t, f.db.AppendEvent(f.ctx, source, "note", `{"attempt_advice":42}`, f.clock.Now()))
-	returnReader(t, f)
-	if f.task("t1").Status != graph.Running {
-		t.Fatal("invalid choice fell through graph.Reset")
-	}
-	if _, err := f.e.restartAttempt(f.ctx, a.task); err == nil {
-		t.Fatal("invalid choice fell through restart")
-	}
-	if _, err := f.e.readyEntry(f.ctx, a.task); err == nil {
-		t.Fatal("invalid choice fell through ready")
-	}
-	if f.provider.requestCount() != 0 {
-		t.Fatal("invalid choice dispatched model")
 	}
 }
 

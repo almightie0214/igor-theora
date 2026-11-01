@@ -124,10 +124,8 @@ func checkAttemptReturnNoChoice(t *testing.T, f *fixture) {
 		}
 		events, err := f.db.Events(f.ctx, run.ID)
 		designOK(t, err)
-		for _, key := range []string{"attempt_advice", "attempt_applied", "model_turn"} {
-			if countAttemptNotes(events, key) != 0 {
-				t.Fatal("nonconsuming result produced failure choice or rotation", key, events)
-			}
+		if countAttemptAdvice(t, f, run.ID, false) != 0 || countAttemptAdvice(t, f, run.ID, true) != 0 || countAttemptNotes(events, "model_turn") != 0 {
+			t.Fatal("nonconsuming result produced failure choice or rotation", events)
 		}
 		children, err := f.db.LaneRuns(f.ctx, run.ID)
 		designOK(t, err)

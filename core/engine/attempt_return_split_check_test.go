@@ -150,10 +150,8 @@ func checkAcceptedSplit(t *testing.T, f *fixture, source int64) {
 	if len(children) != 1 || children[0].Status != "succeeded" || decisions[0].RunID != children[0].ID {
 		t.Fatal("correction lost child identity", children)
 	}
-	events, err := f.db.Events(f.ctx, source)
-	designOK(t, err)
-	if countAttemptNotes(events, "attempt_applied") != 1 {
-		t.Fatal("correction not applied once", events)
+	if countAttemptAdvice(t, f, source, true) != 1 {
+		t.Fatal("correction not applied once")
 	}
 }
 
@@ -180,10 +178,8 @@ func splitCheckMutation(ctx context.Context, f *fixture, mode string) error {
 func checkSplitCheckUnapplied(t *testing.T, f *fixture, source int64) {
 	decisions, err := f.db.Decisions(f.ctx, ref(f.task("t1")))
 	designOK(t, err)
-	events, err := f.db.Events(f.ctx, source)
-	designOK(t, err)
-	if len(decisions) != 0 || countAttemptNotes(events, "attempt_applied") != 0 || f.task("t1").Status != graph.Running {
-		t.Fatal("failed submission was finalized", decisions, events)
+	if len(decisions) != 0 || countAttemptAdvice(t, f, source, true) != 0 || f.task("t1").Status != graph.Running {
+		t.Fatal("failed submission was finalized", decisions)
 	}
 	_, err = f.db.Task(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: "small"})
 	if !errors.Is(err, store.ErrTaskNotFound) {

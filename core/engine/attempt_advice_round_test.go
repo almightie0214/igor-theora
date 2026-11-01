@@ -60,7 +60,9 @@ func prepareAttemptRoundChoice(t *testing.T, f *fixture, a *attemptState, source
 		if err != nil {
 			t.Fatal(err)
 		}
-		child, err := f.db.StartAdvisor(f.ctx, source, request.Seq, "failure", request.Payload, f.clock.Now())
+		body, err := json.Marshal(request)
+		designOK(t, err)
+		child, err := f.db.StartAdvisor(f.ctx, source, request.SourceRun, "failure", string(body), f.clock.Now())
 		if err != nil {
 			t.Fatal(err)
 		}

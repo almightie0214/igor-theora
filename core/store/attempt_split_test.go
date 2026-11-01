@@ -72,11 +72,11 @@ func storedSplitChoice(t *testing.T, s *Store, ref graph.TaskRef, children strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, err := s.StartAdvisor(ctx, id, event.Seq, "failure", event.Payload, at)
+	child, err := s.StartAdvisor(ctx, id, event.SourceRun, "failure", adviceJSON(event), at)
 	if err != nil {
 		t.Fatal(err)
 	}
-	value := advisorValue{RequestID: event.Seq, Verdict: "split", CallID: "actual-split", Reason: "smaller prerequisites", Instruction: "retain outcome"}
+	value := advisorValue{RequestID: event.SourceRun, Verdict: "split", CallID: "actual-split", Reason: "smaller prerequisites", Instruction: "retain outcome"}
 	value.Split = json.RawMessage(`{"tasks":` + children + `,"integration_spec":"Integrate all children and run the original completion tests."}`)
 	data, err := json.Marshal(value)
 	if err != nil {
@@ -145,7 +145,7 @@ func checkAttemptSplitStored(t *testing.T, existing bool) {
 	if before != executionCommandSnapshot(t, s) {
 		t.Fatal("duplicate split changed stored graph")
 	}
-	inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE json_type(payload,'$.attempt_applied')='object'`, 1)
+	inputCount(t, s.db, `SELECT COUNT(*) FROM attempt_advice WHERE applied_decision IS NOT NULL`, 1)
 }
 
 func checkAttemptSplitGraph(t *testing.T, s *Store) {
@@ -216,7 +216,7 @@ func checkAttemptSplitRefusals(t *testing.T) {
 		{name: "compare", compare: true},
 		{name: "other Goal addition", children: `[{"id":"small","goal_id":"outside","title":"bad","spec":"bad","touches":["core/"]}]`},
 		{name: "automatic review supplied", children: `[{"id":"goal-review","title":"bad","spec":"bad","touches":["core/"]}]`},
-		{name: "applied note error", mutation: `CREATE TRIGGER deny_split BEFORE INSERT ON events WHEN json_type(NEW.payload,'$.attempt_applied')='object' BEGIN SELECT RAISE(ABORT,'note failed'); END`},
+		{name: "applied note error", mutation: `CREATE TRIGGER deny_split BEFORE UPDATE OF applied_decision ON attempt_advice BEGIN SELECT RAISE(ABORT,'note failed'); END`},
 		{name: "selection error", mutation: `CREATE TRIGGER deny_split BEFORE UPDATE OF execution_selected ON tasks WHEN NEW.id='small' BEGIN SELECT RAISE(ABORT,'selection failed'); END`},
 		{name: "generation error", mutation: `CREATE TRIGGER deny_split BEFORE UPDATE OF command_generation ON run_control BEGIN SELECT RAISE(ABORT,'generation failed'); END`},
 	} {

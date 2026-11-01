@@ -3,7 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -63,8 +63,7 @@ func writeAttemptContinue(ctx context.Context, tx *sql.Tx, task graph.Task, sour
 	if err := writeTaskTransition(ctx, tx, task, tr, at); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',
- json_object('attempt_applied',json_object('source_run',?,'decision_seq',?,'verdict','continue','attempt',?)))`, sourceID, timestamp(at), sourceID, decisionSeq, tr.Attempt); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE attempt_advice SET applied_decision=?,applied_verdict='continue',applied_at=? WHERE run_id=?`, decisionSeq, timestamp(at), sourceID); err != nil {
 		return err
 	}
 	return nil
@@ -81,9 +80,8 @@ func (s *Store) AttemptChoiceCurrent(ctx context.Context, ref graph.TaskRef, sou
 	if err != nil {
 		return err
 	}
-	var body string
-	if err := tx.QueryRowContext(ctx, `SELECT payload FROM events WHERE run_id=? AND kind='note'
- AND json_type(payload,'$.attempt_advice') IS NOT NULL ORDER BY seq DESC LIMIT 1`, sourceID).Scan(&body); err != nil {
+	body, err := attemptAdviceBody(ctx, tx, source)
+	if err != nil {
 		return err
 	}
 	_, _, err = attemptChoiceExecution(ctx, tx, source, body)
@@ -125,27 +123,22 @@ func (s *Store) AttemptChoiceApplied(ctx context.Context, ref graph.TaskRef, sou
 }
 
 // PendingAttemptChoice reads the current attempt before ordinary stage restoration.
-// Invalid source notes are errors, not an absent choice.
+// Invalid source rows are errors, not an absent choice.
 func (s *Store) PendingAttemptChoice(ctx context.Context, ref graph.TaskRef) (sourceID int64, err error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return 0, err
 	}
 	defer rollback(tx, &err)
-	rows, err := tx.QueryContext(ctx, humanExecutionSQL(humanTaskSQL)+`SELECT r.id,e.payload FROM execution_runs r
- JOIN events e ON e.run_id=r.id WHERE r.parent_run IS NULL AND e.kind='note'
- AND json_type(e.payload,'$.attempt_advice') IS NOT NULL ORDER BY e.seq`, ref.GoalID, ref.ID)
+	rows, err := tx.QueryContext(ctx, humanExecutionSQL(humanTaskSQL)+`SELECT r.id FROM execution_runs r
+ JOIN attempt_advice a ON a.run_id=r.id WHERE r.parent_run IS NULL ORDER BY r.id`, ref.GoalID, ref.ID)
 	if err != nil {
 		return 0, err
 	}
-	type request struct {
-		id   int64
-		body string
-	}
-	var requests []request
+	var requests []int64
 	for rows.Next() {
-		var item request
-		if err := rows.Scan(&item.id, &item.body); err != nil {
+		var item int64
+		if err := rows.Scan(&item); err != nil {
 			rows.Close()
 			return 0, err
 		}
@@ -159,11 +152,15 @@ func (s *Store) PendingAttemptChoice(ctx context.Context, ref graph.TaskRef) (so
 		return 0, err
 	}
 	for _, item := range requests {
-		source, err := attemptAdviceSource(ctx, tx, ref, item.id)
+		source, err := attemptAdviceSource(ctx, tx, ref, item)
 		if err != nil {
 			return 0, err
 		}
-		if err := checkAttemptAdvice(source, item.body); err != nil {
+		body, err := attemptAdviceBody(ctx, tx, source)
+		if err != nil {
+			return 0, err
+		}
+		if err := checkFailureSource(ctx, tx, source.ID, body); err != nil {
 			return 0, err
 		}
 		applied, err := attemptChoiceApplied(ctx, tx, source)
@@ -181,64 +178,17 @@ func (s *Store) PendingAttemptChoice(ctx context.Context, ref graph.TaskRef) (so
 }
 
 func attemptChoiceApplied(ctx context.Context, tx *sql.Tx, source Run) (int64, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT payload FROM events WHERE run_id=? AND kind='note'
- AND json_type(payload,'$.attempt_applied') IS NOT NULL ORDER BY seq`, source.ID)
-	if err != nil {
-		return 0, err
-	}
-	defer rows.Close()
 	var seq int64
 	var verdict string
-	for rows.Next() {
-		var body string
-		if err := rows.Scan(&body); err != nil {
-			return 0, err
-		}
-		a, err := readAttemptApplication(body, source)
-		if err != nil {
-			return 0, err
-		}
-		if seq != 0 {
-			return 0, fmt.Errorf("multiple applied failure notes")
-		}
-		seq, verdict = a.DecisionSeq, a.Verdict
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(applied_decision,0),COALESCE(applied_verdict,'') FROM attempt_advice WHERE run_id=?`, source.ID).Scan(&seq, &verdict)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
 	}
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-	if err := rows.Close(); err != nil {
+	if err != nil {
 		return 0, err
 	}
 	if seq != 0 {
 		_, err = attemptChoiceDecision(ctx, tx, source, seq, verdict)
 	}
 	return seq, err
-}
-
-type attemptApplication struct {
-	SourceRun   int64  `json:"source_run"`
-	DecisionSeq int64  `json:"decision_seq"`
-	Verdict     string `json:"verdict"`
-	Attempt     int    `json:"attempt"`
-}
-
-func readAttemptApplication(body string, source Run) (*attemptApplication, error) {
-	var note struct {
-		Applied *attemptApplication `json:"attempt_applied"`
-	}
-	if err := json.Unmarshal([]byte(body), &note); err != nil {
-		return nil, err
-	}
-	a := note.Applied
-	if a == nil {
-		return nil, fmt.Errorf("invalid applied failure note")
-	}
-	attempt := source.Attempt
-	if a.Verdict == "continue" {
-		attempt++
-	}
-	if a.SourceRun != source.ID || a.DecisionSeq <= 0 || a.Attempt != attempt || (a.Verdict != "continue" && a.Verdict != "split") {
-		return nil, fmt.Errorf("applied failure identity mismatch")
-	}
-	return a, nil
 }

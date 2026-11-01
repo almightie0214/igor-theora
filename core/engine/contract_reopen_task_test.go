@@ -169,10 +169,8 @@ func checkReopenJudgment(t *testing.T) {
 	}
 	f.until(func() bool { return f.task("t1").Status == graph.Done })
 	checkVacantWorker(t, f, "g1", "other", otherCtx)
-	events, err := f.db.Events(f.ctx, source)
-	designOK(t, err)
-	if countAttemptNotes(events, "attempt_applied") != 0 {
-		t.Fatal("old failure choice was applied", events)
+	if countAttemptAdvice(t, f, source, true) != 0 {
+		t.Fatal("old failure choice was applied")
 	}
 	releaseOther <- struct{}{}
 	f.done()

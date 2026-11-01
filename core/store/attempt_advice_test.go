@@ -80,13 +80,13 @@ func checkAttemptAdviceSources(t *testing.T) {
 				if err == nil {
 					t.Fatal("invalid source accepted", event)
 				}
-				inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE json_type(payload,'$.attempt_advice')='object'`, 0)
+				inputCount(t, s.db, `SELECT COUNT(*) FROM attempt_advice`, 0)
 				return
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			child, err := s.StartAdvisor(context.Background(), id, event.Seq, "failure", event.Payload, at)
+			child, err := s.StartAdvisor(context.Background(), id, event.SourceRun, "failure", adviceJSON(event), at)
 			if err != nil || child.ParentRun != id {
 				t.Fatal(child, err)
 			}
@@ -94,10 +94,10 @@ func checkAttemptAdviceSources(t *testing.T) {
 			if err != nil || got != event {
 				t.Fatal("source not idempotent", got, err)
 			}
-			if _, err := s.StartAdvisor(context.Background(), id, event.Seq, "question", event.Payload, at); err == nil {
+			if _, err := s.StartAdvisor(context.Background(), id, event.SourceRun, "question", adviceJSON(event), at); err == nil {
 				t.Fatal("failure source accepted as question")
 			}
-			if _, err := s.StartAdvisor(context.Background(), id, event.Seq, "failure", event.Payload+" ", at); err == nil {
+			if _, err := s.StartAdvisor(context.Background(), id, event.SourceRun, "failure", adviceJSON(event)+" ", at); err == nil {
 				t.Fatal("nonoriginal body accepted")
 			}
 		})
@@ -115,11 +115,11 @@ func checkAttemptAdviceChoices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, err := s.StartAdvisor(ctx, id, source.Seq, "failure", source.Payload, at)
+	child, err := s.StartAdvisor(ctx, id, source.SourceRun, "failure", adviceJSON(source), at)
 	if err != nil {
 		t.Fatal(err)
 	}
-	value := advisorValue{RequestID: source.Seq, Verdict: "continue", CallID: "actual-submit", Reason: "smaller scope", Instruction: "retain tree and change approach"}
+	value := advisorValue{RequestID: source.SourceRun, Verdict: "continue", CallID: "actual-submit", Reason: "smaller scope", Instruction: "retain tree and change approach"}
 	checkAttemptChoiceRejections(t, s, child.ID, value, at)
 	data, _ := json.Marshal(value)
 	if _, err := s.db.Exec(`CREATE TRIGGER deny_choice BEFORE INSERT ON decisions BEGIN SELECT RAISE(ABORT,'denied'); END`); err != nil {
@@ -173,14 +173,14 @@ func checkAttemptChoiceRejections(t *testing.T, s *Store, child int64, value adv
 	}
 }
 
-func checkAttemptChoiceRecords(t *testing.T, s *Store, ref graph.TaskRef, child Run, source Event, value advisorValue, result string, usage Usage, at time.Time) {
+func checkAttemptChoiceRecords(t *testing.T, s *Store, ref graph.TaskRef, child Run, source AttemptAdvice, value advisorValue, result string, usage Usage, at time.Time) {
 	ctx := context.Background()
 	decisions, err := s.Decisions(ctx, ref)
 	if err != nil || len(decisions) != 1 {
 		t.Fatal(decisions, err)
 	}
 	d := decisions[0]
-	want := Decision{Seq: d.Seq, RunID: child.ID, CallID: value.CallID, Goal: ref.GoalID, Task: ref.ID, Attempt: 1, Round: 1, Situation: source.Payload, Choice: result, Reason: value.Reason}
+	want := Decision{Seq: d.Seq, RunID: child.ID, CallID: value.CallID, Goal: ref.GoalID, Task: ref.ID, Attempt: 1, Round: 1, Situation: adviceJSON(source), Choice: result, Reason: value.Reason}
 	if d.Seq <= 0 || !reflect.DeepEqual(d, want) {
 		t.Fatal("wrong decision identity", d)
 	}
@@ -203,7 +203,7 @@ func checkAttemptChoiceRecords(t *testing.T, s *Store, ref graph.TaskRef, child 
 	}
 	value.Verdict = "split"
 	value.Split = json.RawMessage(`{"tasks":[{"id":"small","title":"Small","spec":"finish","touches":["core/"]}],"integration_spec":"integrate"}`)
-	if err := value.check(source.Seq, "failure", "succeeded"); err != nil {
+	if err := value.check(source.SourceRun, "failure", "succeeded"); err != nil {
 		t.Fatal("valid split", err)
 	}
 }
@@ -222,11 +222,11 @@ func checkAttemptAdviceHuman(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, err := s.StartAdvisor(ctx, id, source.Seq, "failure", source.Payload, at)
+	child, err := s.StartAdvisor(ctx, id, source.SourceRun, "failure", adviceJSON(source), at)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := fmt.Sprintf(`{"request_id":%d,"call_id":"human-submit","verdict":"human","category":"outcome","need":"choose result","reason":"requires user","recommendation":"prefer smaller result"}`, source.Seq)
+	result := fmt.Sprintf(`{"request_id":%d,"call_id":"human-submit","verdict":"human","category":"outcome","need":"choose result","reason":"requires user","recommendation":"prefer smaller result"}`, source.SourceRun)
 	question, chat, err := s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", result, at, "", "sandbox", "need\nreason\nrecommendation")
 	if err != nil || question <= 0 || chat <= 0 {
 		t.Fatal(question, chat, err)
@@ -237,4 +237,9 @@ func checkAttemptAdviceHuman(t *testing.T) {
 	}
 	inputCount(t, s.db, `SELECT COUNT(*) FROM design_turns WHERE task_question_seq IS NOT NULL`, 1)
 	inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs`, 0)
+}
+
+func adviceJSON(advice AttemptAdvice) string {
+	data, _ := json.Marshal(advice)
+	return string(data)
 }

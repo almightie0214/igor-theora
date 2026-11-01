@@ -9,7 +9,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-func attemptAdviceAdmission(ctx context.Context, tx *sql.Tx, source Run, generation int64) (attemptAdvice, error) {
+func attemptAdviceAdmission(ctx context.Context, tx *sql.Tx, source Run, generation int64) (AttemptAdvice, error) {
 	identity, err := attemptAdviceIdentity(ctx, tx, source)
 	if err != nil {
 		return identity, err

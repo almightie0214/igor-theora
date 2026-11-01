@@ -14,18 +14,20 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-type attemptAdvice struct {
-	SourceRun         int64  `json:"source_run"`
-	Goal              string `json:"goal"`
-	Task              string `json:"task"`
-	Attempt           int    `json:"attempt"`
-	DefinitionHash    string `json:"definition_hash"`
-	CommandGeneration int64  `json:"command_generation"`
+type AttemptAdvice struct {
+	SourceRun         int64     `json:"source_run"`
+	Goal              string    `json:"goal"`
+	Task              string    `json:"task"`
+	Attempt           int       `json:"attempt"`
+	DefinitionHash    string    `json:"definition_hash"`
+	CommandGeneration int64     `json:"command_generation"`
+	AnswerInput       int64     `json:"answer_input,omitempty"`
+	At                time.Time `json:"at"`
 }
 
 // RecordAttemptAdvice pins the failed source, not a preceding successful run.
 // The execution owner excludes valid same-attempt continuations before calling.
-func (s *Store) RecordAttemptAdvice(ctx context.Context, ref graph.TaskRef, sourceID int64, at time.Time) (out Event, err error) {
+func (s *Store) RecordAttemptAdvice(ctx context.Context, ref graph.TaskRef, sourceID int64, at time.Time) (out AttemptAdvice, err error) {
 	if ref.GoalID == "" || ref.ID == "" || sourceID <= 0 || at.IsZero() {
 		return out, fmt.Errorf("attempt advice requires task, source and time")
 	}
@@ -41,42 +43,62 @@ func (s *Store) RecordAttemptAdvice(ctx context.Context, ref graph.TaskRef, sour
 	return out, tx.Commit()
 }
 
-func recordAttemptAdvice(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, sourceID int64, at time.Time) (out Event, err error) {
+func recordAttemptAdvice(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, sourceID int64, at time.Time) (out AttemptAdvice, err error) {
 	run, err := attemptAdviceSource(ctx, tx, ref, sourceID)
 	if err != nil {
 		return out, err
 	}
-	var text string
-	err = tx.QueryRowContext(ctx, `SELECT seq,at,payload FROM events WHERE run_id=? AND kind='note'
- AND CASE WHEN json_valid(payload) THEN json_type(payload,'$.attempt_advice') END='object' ORDER BY seq LIMIT 1`, sourceID).Scan(&out.Seq, &text, &out.Payload)
+	out, err = readAttemptAdvice(ctx, tx, run)
 	if err == nil {
-		out.RunID, out.Kind = sourceID, "note"
-		out.At, err = time.Parse(time.RFC3339, text)
-		if err == nil {
-			err = checkAttemptAdvice(run, out.Payload)
-		}
-		return out, err
+		return out, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return out, err
 	}
-	identity, err := attemptAdviceIdentity(ctx, tx, run)
+	out, err = attemptAdviceIdentity(ctx, tx, run)
 	if err != nil {
 		return out, err
 	}
-	data, err := json.Marshal(struct {
-		Advice attemptAdvice `json:"attempt_advice"`
-	}{identity})
-	if err != nil {
-		return out, err
-	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',?)`, sourceID, timestamp(at), string(data))
-	if err != nil {
-		return out, err
-	}
-	out = Event{RunID: sourceID, At: at.UTC().Truncate(time.Second), Kind: "note", Payload: string(data)}
-	out.Seq, err = result.LastInsertId()
+	out.At = at.UTC().Truncate(time.Second)
+	_, err = tx.ExecContext(ctx, `INSERT INTO attempt_advice(run_id,definition_hash,command_generation,at) VALUES(?,?,?,?)`, sourceID, out.DefinitionHash, out.CommandGeneration, timestamp(at))
 	return out, err
+}
+
+func readAttemptAdvice(ctx context.Context, tx *sql.Tx, run Run) (out AttemptAdvice, err error) {
+	out.SourceRun, out.Goal, out.Task, out.Attempt = run.ID, run.GoalID, run.TaskID, run.Attempt
+	var at string
+	err = tx.QueryRowContext(ctx, `SELECT definition_hash,command_generation,COALESCE(answer_input,0),at FROM attempt_advice WHERE run_id=?`, run.ID).Scan(&out.DefinitionHash, &out.CommandGeneration, &out.AnswerInput, &at)
+	if err != nil {
+		return out, err
+	}
+	out.At, err = time.Parse(time.RFC3339, at)
+	if err == nil && out.DefinitionHash == "" {
+		err = fmt.Errorf("failure source identity does not match its execution")
+	}
+	return out, err
+}
+
+func attemptAdviceBody(ctx context.Context, tx *sql.Tx, run Run) (string, error) {
+	advice, err := readAttemptAdvice(ctx, tx, run)
+	if err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(advice)
+	return string(data), err
+}
+
+// A committed decision owns its submitted snapshot after the advice row advances.
+func attemptChoiceBody(ctx context.Context, tx *sql.Tx, run Run) (string, error) {
+	var body string
+	err := tx.QueryRowContext(ctx, `SELECT situation FROM decisions WHERE run_id=?`, run.ID).Scan(&body)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return body, err
+	}
+	parent, err := scanRun(tx.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE id=?", run.ParentRun))
+	if err != nil {
+		return "", err
+	}
+	return attemptAdviceBody(ctx, tx, parent)
 }
 
 func attemptAdviceSource(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, sourceID int64) (Run, error) {
@@ -114,8 +136,8 @@ func AttemptExecutionRoot(run Run) bool {
 	return true
 }
 
-func attemptAdviceIdentity(ctx context.Context, tx *sql.Tx, run Run) (attemptAdvice, error) {
-	identity := attemptAdvice{SourceRun: run.ID, Goal: run.GoalID, Task: run.TaskID, Attempt: run.Attempt}
+func attemptAdviceIdentity(ctx context.Context, tx *sql.Tx, run Run) (AttemptAdvice, error) {
+	identity := AttemptAdvice{SourceRun: run.ID, Goal: run.GoalID, Task: run.TaskID, Attempt: run.Attempt}
 	var definition string
 	err := tx.QueryRowContext(ctx, humanExecutionSQL(runTaskSQL("?1"))+`SELECT t.command_generation,
  json_array(g.title,g.spec,g.design,t.title,t.spec,t.touches,t.allowed,t.checks,t.brief,t.compare,t.reverts,t.switch_on_merge,
@@ -146,16 +168,10 @@ func checkFailureSource(ctx context.Context, tx *sql.Tx, parentID int64, payload
 }
 
 func checkAttemptAdvice(run Run, payload string) error {
-	var note struct {
-		Advice *attemptAdvice `json:"attempt_advice"`
-	}
-	if err := json.Unmarshal([]byte(payload), &note); err != nil {
+	var identity AttemptAdvice
+	if err := json.Unmarshal([]byte(payload), &identity); err != nil {
 		return err
 	}
-	if note.Advice == nil {
-		return fmt.Errorf("failure kind requires recorded attempt advice")
-	}
-	identity := *note.Advice
 	if identity.SourceRun != run.ID || identity.Goal != run.GoalID || identity.Task != run.TaskID || identity.Attempt != run.Attempt || identity.DefinitionHash == "" || identity.CommandGeneration < 0 {
 		return fmt.Errorf("failure source identity does not match its execution")
 	}
@@ -167,14 +183,12 @@ func currentAttemptAdvice(ctx context.Context, tx *sql.Tx, run Run, payload stri
 	if err != nil {
 		return err
 	}
-	var note struct {
-		Advice attemptAdvice `json:"attempt_advice"`
-	}
-	if err := json.Unmarshal([]byte(payload), &note); err != nil {
+	var advice AttemptAdvice
+	if err := json.Unmarshal([]byte(payload), &advice); err != nil {
 		return err
 	}
-	if note.Advice != identity {
-		if note.Advice.CommandGeneration != identity.CommandGeneration {
+	if advice.DefinitionHash != identity.DefinitionHash || advice.CommandGeneration != identity.CommandGeneration {
+		if advice.CommandGeneration != identity.CommandGeneration {
 			var stopped bool
 			if err := tx.QueryRowContext(ctx, `SELECT execution_selected=0 AND status='running' AND attempt=? FROM tasks WHERE goal_id=? AND id=?`, run.Attempt, run.GoalID, run.TaskID).Scan(&stopped); err != nil {
 				return err
@@ -195,13 +209,11 @@ func recordAttemptChoice(ctx context.Context, tx *sql.Tx, run Run, body string, 
 	if strings.TrimSpace(value.CallID) == "" {
 		return fmt.Errorf("failure choice requires its submit_advice call_id")
 	}
-	var note struct {
-		Advice attemptAdvice `json:"attempt_advice"`
-	}
-	if err := json.Unmarshal([]byte(body), &note); err != nil {
+	var advice AttemptAdvice
+	if err := json.Unmarshal([]byte(body), &advice); err != nil {
 		return err
 	}
-	_, err := recordDecision(ctx, tx, Decision{RunID: run.ID, CallID: value.CallID, Goal: note.Advice.Goal, Task: note.Advice.Task,
+	_, err := recordDecision(ctx, tx, Decision{RunID: run.ID, CallID: value.CallID, Goal: advice.Goal, Task: advice.Task,
 		Attempt: run.Attempt, Round: run.Round, Situation: body, Choice: run.Result, Reason: value.Reason}, run.FinishedAt)
 	return err
 }
@@ -212,9 +224,10 @@ func attemptDecisionOwner(ctx context.Context, tx *sql.Tx, d Decision) error {
 		return err
 	}
 	var request int64
-	var body string
-	err = tx.QueryRowContext(ctx, `SELECT ar.advice_seq,e.payload FROM advisor_requests ar
- JOIN events e ON e.seq=ar.advice_seq WHERE ar.run_id=? AND ar.advice_run IS NOT NULL`, run.ID).Scan(&request, &body)
+	if err := tx.QueryRowContext(ctx, `SELECT advice_run FROM advisor_requests WHERE run_id=? AND advice_run IS NOT NULL`, run.ID).Scan(&request); err != nil {
+		return err
+	}
+	body, err := attemptChoiceBody(ctx, tx, run)
 	if err != nil {
 		return err
 	}
@@ -242,8 +255,12 @@ func taskAdvisorExecution(ctx context.Context, tx *sql.Tx, run Run) error {
 	if kind != "failure" {
 		return taskQuestionExecution(ctx, tx, run.ParentRun)
 	}
-	var body string
-	if err := tx.QueryRowContext(ctx, `SELECT payload FROM events WHERE seq=?`, source).Scan(&body); err != nil {
+	parentRun, err := scanRun(tx.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE id=?", run.ParentRun))
+	if err != nil {
+		return err
+	}
+	body, err := attemptAdviceBody(ctx, tx, parentRun)
+	if err != nil {
 		return err
 	}
 	parent, err := advisorParent(ctx, tx, run.ParentRun, source, kind, body)

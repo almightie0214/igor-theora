@@ -97,7 +97,7 @@ func (s *Store) AdvisorSources(ctx context.Context, runID int64) ([]Event, error
 // AdvisorHistory reads the domain sources of one run, including retired and answered questions.
 func (s *Store) AdvisorHistory(ctx context.Context, runID int64) ([]Event, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT q.id,q.run_id,q.at,'question',`+advisorQuestionPayload+` FROM advisor_questions q WHERE q.run_id=?1
- UNION ALL SELECT a.run_id,a.run_id,r.started_at,'request',json_object('advisor_request',json_object('id',COALESCE(a.decision_id,a.question_id,a.advice_seq),'kind',CASE WHEN a.decision_id IS NOT NULL THEN 'decision' WHEN a.question_id IS NOT NULL THEN 'question' ELSE 'failure' END)) FROM advisor_requests a JOIN runs r ON r.id=a.run_id WHERE a.run_id=?1
+ UNION ALL SELECT a.run_id,a.run_id,r.started_at,'request',json_object('advisor_request',json_object('id',COALESCE(a.decision_id,a.question_id,a.advice_run),'kind',CASE WHEN a.decision_id IS NOT NULL THEN 'decision' WHEN a.question_id IS NOT NULL THEN 'question' ELSE 'failure' END)) FROM advisor_requests a JOIN runs r ON r.id=a.run_id WHERE a.run_id=?1
  UNION ALL SELECT h.id,h.advisor_run,h.at,'human_question',json_object('human_question',json(r.result)) FROM human_questions h JOIN runs r ON r.id=h.advisor_run WHERE h.advisor_run=?1`, runID)
 	if err != nil {
 		return nil, err

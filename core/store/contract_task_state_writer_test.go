@@ -92,10 +92,11 @@ func checkReopenStateWriter(t *testing.T) {
 	checkExecutionSelected(t, s, "g", "a", false, 2)
 	checkExecutionSelected(t, s, "g", "b", true, 1)
 	events, err := s.Events(ctx, run)
-	if err != nil || len(events) != 2 {
+	if err != nil || len(events) != 1 {
 		t.Fatal(events, err)
 	}
-	checkActionNote(t, s, run, "operator_action", map[string]any{"by": "engine", "action": "reopen"}, 2)
+	inputCount(t, s.db, `SELECT COUNT(*) FROM attempt_advice`, 1)
+	checkActionNote(t, s, run, "operator_action", map[string]any{"by": "engine", "action": "reopen"}, 1)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	current := actionRun(t, s, ref, "implement", graph.NoSubmit)
 	if err := s.AttemptChoiceCurrent(ctx, ref, run); err == nil {

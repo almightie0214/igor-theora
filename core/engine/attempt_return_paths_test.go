@@ -24,13 +24,11 @@ func returnSource(t *testing.T, f *fixture) (*attemptState, int64) {
 }
 
 func checkActivationSource(t *testing.T, f *fixture, source int64) {
-	events, err := f.db.Events(f.ctx, source)
-	designOK(t, err)
 	children := laneRows(t, f, source)
 	decisions, err := f.db.Decisions(f.ctx, ref(f.task("t1")))
 	designOK(t, err)
-	if countAttemptNotes(events, "attempt_applied") != 1 || len(children) != 1 || children[0].ParentRun != source || len(decisions) != 1 {
-		t.Fatal("round trip duplicated source, decision or application", events, children, decisions)
+	if countAttemptAdvice(t, f, source, true) != 1 || len(children) != 1 || children[0].ParentRun != source || len(decisions) != 1 {
+		t.Fatal("round trip duplicated source, decision or application", children, decisions)
 	}
 }
 
@@ -182,10 +180,8 @@ func checkAttemptReturnSavedEnd(t *testing.T) {
 				if f.provider.requestCount() != 0 || len(laneRows(t, f, source)) != 0 || f.task("t1").Attempt != 1 {
 					t.Fatal("saved request overrode explicit terminal meaning", f.task("t1"), f.log.String())
 				}
-				events, err := f.db.Events(f.ctx, source)
-				designOK(t, err)
-				if countAttemptNotes(events, "attempt_applied") != 0 {
-					t.Fatal("excluded source applied", events)
+				if countAttemptAdvice(t, f, source, true) != 0 {
+					t.Fatal("excluded source applied")
 				}
 			})
 		}
@@ -201,8 +197,10 @@ func checkAttemptReturnIsolation(t *testing.T) {
 func checkChoiceIsolationRow(t *testing.T, state graph.Status) {
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"one"}}, {ID: "t2", Touches: []string{"two"}}}, nil)
 	f.deps.Limits.MaxParallelTasks, f.e.deps.Limits.MaxParallelTasks = 1, 1
-	_, source := returnSource(t, f)
-	designOK(t, f.db.AppendEvent(f.ctx, source, "note", `{"attempt_advice":42}`, f.clock.Now()))
+	a, source := returnSource(t, f)
+	_, err := f.db.RecordAttemptAdvice(f.ctx, ref(a.task), source, f.clock.Now())
+	designOK(t, err)
+	scopeSQL(t, f, `UPDATE attempt_advice SET definition_hash='' WHERE run_id=?`, source)
 	if state != graph.Running {
 		scopeSQL(t, f, "UPDATE tasks SET status=?,pause_reason=CASE WHEN ?='paused' THEN 'user_stop' ELSE '' END WHERE goal_id='g1' AND id='t1'", state, state)
 	}
@@ -210,5 +208,13 @@ func checkChoiceIsolationRow(t *testing.T, state graph.Status) {
 	f.until(func() bool { return f.task("t2").Status == graph.Done })
 	if f.task("t1").Status != state || f.provider.count("t1/implementer") != 0 || f.provider.count("t1/reviewer") != 0 {
 		t.Fatal("broken choice bypassed or blocked independent task")
+	}
+	if state == graph.Running {
+		if _, err := f.e.restartAttempt(f.ctx, a.task); err == nil {
+			t.Fatal("invalid choice fell through restart")
+		}
+		if _, err := f.e.readyEntry(f.ctx, a.task); err == nil {
+			t.Fatal("invalid choice fell through ready")
+		}
 	}
 }

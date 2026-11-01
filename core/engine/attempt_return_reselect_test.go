@@ -60,10 +60,8 @@ func checkChoiceReselectRow(t *testing.T, entry string) {
 		t.Fatal("worker did not finish normal interruption before management", out, old.userStop)
 	}
 	if entry == "request gap" {
-		events, err := f.db.Events(f.ctx, source)
-		designOK(t, err)
-		if countAttemptNotes(events, "attempt_advice") != 0 {
-			t.Fatal("fixture did not stop before its first request", events)
+		if countAttemptAdvice(t, f, source, false) != 0 {
+			t.Fatal("fixture did not stop before its first request")
 		}
 	}
 	f.e.beforeAttempt = nil
@@ -123,7 +121,7 @@ func checkReselectedApplication(t *testing.T, f *fixture, source int64, entry st
 	returnReader(t, f)
 	events, err := f.db.Events(f.ctx, source)
 	designOK(t, err)
-	if countAttemptNotes(events, "attempt_applied") != 1 {
+	if countAttemptAdvice(t, f, source, true) != 1 {
 		t.Fatal("reselection duplicated application", events)
 	}
 	decisions, err := f.db.Decisions(f.ctx, ref(f.task("t1")))

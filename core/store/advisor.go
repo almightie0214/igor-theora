@@ -33,6 +33,15 @@ func startAdvisorTx(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, k
 	if err != nil {
 		return out, err
 	}
+	if kind == "failure" {
+		original, err := attemptAdviceBody(ctx, tx, parent)
+		if err != nil {
+			return out, err
+		}
+		if body != original {
+			return out, fmt.Errorf("failure body must equal its recorded source")
+		}
+	}
 	out, err = priorAdvisor(ctx, tx, parent.ID, sourceID, kind)
 	if err != nil {
 		return Run{}, err
@@ -54,9 +63,9 @@ func startAdvisorTx(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, k
 	if err != nil {
 		return Run{}, err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO advisor_requests(run_id,decision_id,question_id,advice_run,advice_seq) VALUES(?,?,?,?,?)`, id,
+	if _, err = tx.ExecContext(ctx, `INSERT INTO advisor_requests(run_id,decision_id,question_id,advice_run) VALUES(?,?,?,?)`, id,
 		nullAdvisorSource(kind == "decision", sourceID), nullAdvisorSource(kind == "question", sourceID),
-		nullAdvisorSource(kind == "failure", parent.ID), nullAdvisorSource(kind == "failure", sourceID)); err != nil {
+		nullAdvisorSource(kind == "failure", sourceID)); err != nil {
 		return Run{}, err
 	}
 	return scanRun(tx.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE id=?", id))
@@ -72,11 +81,7 @@ func advisorParent(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, ki
 	case "question":
 		err = tx.QueryRowContext(ctx, `SELECT run_id FROM advisor_questions WHERE id=?`, sourceID).Scan(&sourceRun)
 	case "failure":
-		var original string
-		err = tx.QueryRowContext(ctx, `SELECT run_id,payload FROM events WHERE seq=? AND kind='note'`, sourceID).Scan(&sourceRun, &original)
-		if err == nil && original != body {
-			return Run{}, fmt.Errorf("failure body must equal its recorded source")
-		}
+		err = tx.QueryRowContext(ctx, `SELECT run_id FROM attempt_advice WHERE run_id=?`, sourceID).Scan(&sourceRun)
 	default:
 		return Run{}, &DecisionInputError{Reason: "advisor kind must be decision, question or failure"}
 	}
@@ -103,7 +108,11 @@ func advisorParent(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, ki
 
 const advisorPriorSQL = "SELECT " + runColumns + ` FROM runs r JOIN advisor_requests a ON a.run_id=r.id
  WHERE r.parent_run=? AND r.stage='advisor'
- AND CASE ?2 WHEN 'decision' THEN a.decision_id WHEN 'question' THEN a.question_id ELSE a.advice_seq END=?3
+ AND CASE ?2 WHEN 'decision' THEN a.decision_id WHEN 'question' THEN a.question_id ELSE a.advice_run END=?3
+ AND (?2<>'failure' OR r.id>COALESCE((SELECT q.advisor_run FROM attempt_advice advice
+ JOIN task_inputs i ON i.id=advice.answer_input JOIN human_questions q ON q.id=i.source_question WHERE advice.run_id=?3),0)
+ AND NOT EXISTS(SELECT 1 FROM decisions d JOIN attempt_advice advice ON advice.run_id=?3
+ WHERE d.run_id=r.id AND d.situation->>'$.command_generation'<>advice.command_generation))
  ORDER BY r.id DESC LIMIT 1`
 
 // A repeated request for the same source reuses the earlier child.
@@ -186,7 +195,7 @@ func finishAdvisor(ctx context.Context, tx *sql.Tx, run Run, status string, fail
 // A request row names its source kind and identity; reading it is the whole link.
 func advisorRequest(ctx context.Context, tx *sql.Tx, runID int64) (id int64, kind string, err error) {
 	var decision, question, advice int64
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(decision_id,0),COALESCE(question_id,0),COALESCE(advice_seq,0)
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(decision_id,0),COALESCE(question_id,0),COALESCE(advice_run,0)
  FROM advisor_requests WHERE run_id=?`, runID).Scan(&decision, &question, &advice)
 	if err != nil {
 		return 0, "", fmt.Errorf("read advisor request: %w", err)
@@ -208,7 +217,8 @@ func linkAdvisorResult(ctx context.Context, tx *sql.Tx, run Run) error {
 	}
 	body := ""
 	if kind == "failure" {
-		if err := tx.QueryRowContext(ctx, `SELECT payload FROM events WHERE seq=?`, source).Scan(&body); err != nil {
+		body, err = attemptChoiceBody(ctx, tx, run)
+		if err != nil {
 			return err
 		}
 	}

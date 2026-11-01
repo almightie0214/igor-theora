@@ -111,6 +111,13 @@ func (s *Store) AppendTaskRequest(ctx context.Context, runID int64, payload stri
 			return err
 		}
 	}
+	if len(ids) > 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE answer_waits SET ended_at=? WHERE ended_at IS NULL AND
+  (run_id=? OR question_id IN (SELECT source_question FROM task_inputs WHERE delivered_run=?))`, timestamp(at), runID, runID); err != nil {
+			return err
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit task request: %w", err)
 	}

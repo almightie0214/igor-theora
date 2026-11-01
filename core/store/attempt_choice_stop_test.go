@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -60,19 +59,15 @@ func checkAttemptAdviceAdmissionCase(t *testing.T, follow bool, row attemptAdmis
 			t.Fatal(err)
 		}
 	}
-	before, err := s.Events(ctx, source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	before := goalUpdateSnapshot(t, s, "attempt_advice", "answer_waits", "events")
 	if follow {
 		_, err = s.ContinueAttemptAdvice(ctx, ref, source, child, state.Generation, designAt())
 	} else {
 		_, err = s.StartAttemptAdvice(ctx, ref, source, state.Generation, designAt())
 	}
 	checkAttemptAdviceAdmissionError(t, row, err)
-	after, readErr := s.Events(ctx, source)
-	if readErr != nil || !reflect.DeepEqual(before, after) {
-		t.Fatal("rejected admission changed source", after, readErr)
+	if after := goalUpdateSnapshot(t, s, "attempt_advice", "answer_waits", "events"); before != after {
+		t.Fatal("rejected admission changed source", after)
 	}
 }
 

@@ -90,7 +90,7 @@ func checkAdmissionStopRow(t *testing.T, mode string) {
 	f.until(func() bool { return f.task("t2").Status == graph.Done })
 	latest, err := f.db.LatestAttemptAdvice(f.ctx, ref(a.task), source)
 	designOK(t, err)
-	if latest.Seq != before.Seq || f.provider.count("t1/implementer") != 0 {
+	if latest != before || f.provider.count("t1/implementer") != 0 {
 		t.Fatal("stop created a new judgment or implementation", latest)
 	}
 	want := 0

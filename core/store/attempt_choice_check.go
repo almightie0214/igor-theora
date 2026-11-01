@@ -36,9 +36,13 @@ func (s *Store) CheckAttemptSplit(ctx context.Context, ref graph.TaskRef, source
 	if err := checkAttemptAnswer(ctx, tx, source, body); err != nil {
 		return "", err
 	}
-	var request int64
-	if err := tx.QueryRowContext(ctx, `SELECT seq FROM events WHERE run_id=? AND kind='note' AND payload=? ORDER BY seq LIMIT 1`, sourceID, body).Scan(&request); err != nil {
+
+	original, err := attemptAdviceBody(ctx, tx, source)
+	if err != nil {
 		return "", err
+	}
+	if body != original {
+		return "", fmt.Errorf("failure body must equal its recorded source")
 	}
 	d := Decision{Situation: body, Choice: choice}
 	task, generation, err := attemptSplitExecution(ctx, tx, source, d)
@@ -47,7 +51,7 @@ func (s *Store) CheckAttemptSplit(ctx context.Context, ref graph.TaskRef, source
 		if decode := json.Unmarshal([]byte(choice), &value); decode != nil {
 			return decode.Error(), nil
 		}
-		if check := value.check(request, "failure", "succeeded"); check != nil {
+		if check := value.check(sourceID, "failure", "succeeded"); check != nil {
 			return check.Error(), nil
 		}
 		if value.Verdict != "split" {

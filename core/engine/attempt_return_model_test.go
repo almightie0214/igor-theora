@@ -55,9 +55,7 @@ func checkAttemptReturnLater(t *testing.T) {
 		t.Fatal("return policy duplicated or stopped", cycles, decisions)
 	}
 	for _, run := range runsAt(f.runs("t1"), "capture") {
-		events, err := f.db.Events(f.ctx, run.ID)
-		designOK(t, err)
-		if run.Failure != graph.EmptyCandidate || countAttemptNotes(events, "attempt_applied") != 1 {
+		if run.Failure != graph.EmptyCandidate || countAttemptAdvice(t, f, run.ID, true) != 1 {
 			t.Fatal("capture source not applied once", run)
 		}
 	}

@@ -91,10 +91,8 @@ func checkFreshPublication(t *testing.T, f *fixture, verdict string, parents <-c
 			t.Fatal("judgment replaced capture with another source", source, captures[0].ID)
 		}
 	}
-	events, err := f.db.Events(f.ctx, captures[0].ID)
-	designOK(t, err)
-	if countAttemptNotes(events, "attempt_applied") != 1 || len(runsAt(f.runs("t1"), "gate")) != 1 || len(runsAt(f.runs("t1"), "review")) != 1 {
-		t.Fatal("choice duplicated or bypassed gate and independent review", events)
+	if countAttemptAdvice(t, f, captures[0].ID, true) != 1 || len(runsAt(f.runs("t1"), "gate")) != 1 || len(runsAt(f.runs("t1"), "review")) != 1 {
+		t.Fatal("choice duplicated or bypassed gate and independent review")
 	}
 }
 

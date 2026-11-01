@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -48,7 +49,7 @@ func (e *Engine) choiceCandidates(ctx context.Context, candidates []graph.TaskRe
 	return out
 }
 
-func (e *Engine) choiceAuthority(ctx context.Context, a *attemptState, event store.Event) error {
+func (e *Engine) choiceAuthority(ctx context.Context, a *attemptState, advice store.AttemptAdvice) error {
 	if a.job != nil || a.choiceAdmission {
 		state, err := e.deps.Store.TaskExecution(ctx, ref(a.task))
 		if err != nil {
@@ -76,7 +77,20 @@ func (e *Engine) choiceAuthority(ctx context.Context, a *attemptState, event sto
 		if err := json.Unmarshal([]byte(child.Result), &result); err != nil {
 			return err
 		}
-		if result.Request == event.Seq && result.Verdict == "human" {
+		if result.Request != advice.SourceRun || result.Verdict != "human" {
+			continue
+		}
+		decisions, err := e.deps.Store.Decisions(ctx, ref(a.task))
+		if err != nil {
+			return err
+		}
+		body, err := json.Marshal(advice)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(decisions, func(decision store.Decision) bool {
+			return decision.RunID == child.ID && decision.Situation == string(body)
+		}) {
 			return nil
 		}
 	}

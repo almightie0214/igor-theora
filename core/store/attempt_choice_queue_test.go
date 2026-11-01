@@ -21,7 +21,7 @@ func checkAttemptChoiceQueue(t *testing.T) {
 		{name: "different attempt", mutation: `UPDATE tasks SET attempt=attempt+1 WHERE goal_id='g' AND id='a'`},
 		{name: "source parse failure after stop", stop: true, mutation: `UPDATE runs SET result='{' WHERE stage='capture'`},
 		{name: "SQL failure after stop", stop: true, mutation: `ALTER TABLE goals RENAME COLUMN design TO unavailable_design`},
-		{name: "request write failure", mutation: `CREATE TRIGGER deny_queue BEFORE INSERT ON events WHEN json_type(NEW.payload,'$.attempt_advice')='object' BEGIN SELECT RAISE(ABORT,'queue request failed'); END`},
+		{name: "request write failure", mutation: `CREATE TRIGGER deny_queue BEFORE INSERT ON attempt_advice BEGIN SELECT RAISE(ABORT,'queue request failed'); END`},
 		{name: "transition write failure", mutation: `CREATE TRIGGER deny_queue BEFORE UPDATE OF status ON tasks WHEN OLD.goal_id='g' AND OLD.id='a' BEGIN SELECT RAISE(ABORT,'queue write failed'); END`},
 	} {
 		t.Run(row.name, func(t *testing.T) {
@@ -71,7 +71,7 @@ func checkAttemptChoiceQueue(t *testing.T) {
 			if before != executionCommandSnapshot(t, s) {
 				t.Fatal("refused queue changed stored state")
 			}
-			inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE json_type(payload,'$.attempt_advice')='object'`, 0)
+			inputCount(t, s.db, `SELECT COUNT(*) FROM attempt_advice`, 0)
 		})
 	}
 }

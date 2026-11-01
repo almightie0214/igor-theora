@@ -33,7 +33,7 @@ func TestAttemptSplitCheck(t *testing.T) {
 		{name: "task insert error", mutation: `CREATE TRIGGER deny_split BEFORE INSERT ON tasks WHEN NEW.id='small' BEGIN SELECT RAISE(ABORT,'task is already registered'); END`, fault: true},
 		{name: "selection error", mutation: `CREATE TRIGGER deny_split BEFORE UPDATE OF execution_selected ON tasks WHEN NEW.id='small' BEGIN SELECT RAISE(ABORT,'selection failed'); END`, fault: true},
 		{name: "generation write error", mutation: `CREATE TRIGGER deny_split BEFORE UPDATE OF command_generation ON run_control BEGIN SELECT RAISE(ABORT,'generation failed'); END`, fault: true},
-		{name: "application note error", mutation: `CREATE TRIGGER deny_split BEFORE INSERT ON events WHEN json_type(NEW.payload,'$.attempt_applied')='object' BEGIN SELECT RAISE(ABORT,'note failed'); END`, fault: true},
+		{name: "application note error", mutation: `CREATE TRIGGER deny_split BEFORE UPDATE OF applied_decision ON attempt_advice BEGIN SELECT RAISE(ABORT,'note failed'); END`, fault: true},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "check.sqlite3"), true)
@@ -52,9 +52,9 @@ func TestAttemptSplitCheck(t *testing.T) {
 			if children == "" {
 				children = splitChildren
 			}
-			value := advisorValue{RequestID: event.Seq, Verdict: "split", CallID: "actual-submit", Reason: "smaller prerequisites", Instruction: "retain outcome",
+			value := advisorValue{RequestID: event.SourceRun, Verdict: "split", CallID: "actual-submit", Reason: "smaller prerequisites", Instruction: "retain outcome",
 				Split: json.RawMessage(`{"tasks":` + children + `,"integration_spec":"Integrate and keep original tests."}`)}
-			body := event.Payload
+			body := adviceJSON(event)
 			switch row.alter {
 			case "call":
 				value.CallID = ""

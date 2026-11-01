@@ -13,7 +13,7 @@ import (
 func TestAttemptChoice(t *testing.T) {
 	t.Run("continue atomic and repeat", checkAttemptContinue)
 	t.Run("continue refusals", checkAttemptContinueRefusals)
-	t.Run("pending source and malformed notes", checkAttemptPending)
+	t.Run("pending source and row constraints", checkAttemptPending)
 	t.Run("past failure queue authority", checkAttemptChoiceQueue)
 }
 
@@ -24,11 +24,11 @@ func storedContinueChoice(t *testing.T, s *Store, ref graph.TaskRef, failure gra
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, err := s.StartAdvisor(ctx, id, event.Seq, "failure", event.Payload, designAt())
+	child, err := s.StartAdvisor(ctx, id, event.SourceRun, "failure", adviceJSON(event), designAt())
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, _ := json.Marshal(advisorValue{RequestID: event.Seq, Verdict: "continue", CallID: "continue-submit", Reason: "new approach", Instruction: "keep original result"})
+	data, _ := json.Marshal(advisorValue{RequestID: event.SourceRun, Verdict: "continue", CallID: "continue-submit", Reason: "new approach", Instruction: "keep original result"})
 	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), designAt()); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func checkAttemptContinueStored(t *testing.T, s *Store, ref graph.TaskRef, befor
 	if executionCommandSnapshot(t, s) != snapshot {
 		t.Fatal("duplicate changed graph")
 	}
-	inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE json_type(payload,'$.attempt_applied')='object'`, 1)
+	inputCount(t, s.db, `SELECT COUNT(*) FROM attempt_advice WHERE applied_decision IS NOT NULL`, 1)
 	wantCycle := int64(0)
 	if plan.Cycle {
 		wantCycle = 1
@@ -136,7 +136,7 @@ func checkAttemptContinueRefusals(t *testing.T) {
 		{"plan failure", `CREATE TRIGGER deny_continue BEFORE INSERT ON events WHEN json_type(NEW.payload,'$.model_turn')='object' BEGIN SELECT RAISE(ABORT,'plan failed'); END`, false},
 		{"cycle failure", `CREATE TRIGGER deny_continue BEFORE INSERT ON events WHEN json_type(NEW.payload,'$.model_cycle')='object' BEGIN SELECT RAISE(ABORT,'cycle failed'); END`, false},
 		{"transition failure", `CREATE TRIGGER deny_continue BEFORE UPDATE OF status ON tasks BEGIN SELECT RAISE(ABORT,'transition failed'); END`, false},
-		{"applied failure", `CREATE TRIGGER deny_continue BEFORE INSERT ON events WHEN json_type(NEW.payload,'$.attempt_applied')='object' BEGIN SELECT RAISE(ABORT,'applied failed'); END`, false},
+		{"applied failure", `CREATE TRIGGER deny_continue BEFORE UPDATE OF applied_decision ON attempt_advice BEGIN SELECT RAISE(ABORT,'applied failed'); END`, false},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "reject.sqlite3"), false)
@@ -156,52 +156,41 @@ func checkAttemptContinueRefusals(t *testing.T) {
 			if before != executionCommandSnapshot(t, s) {
 				t.Fatal("partial application")
 			}
-			inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE json_type(payload,'$.attempt_applied')='object' OR json_type(payload,'$.model_turn')='object' OR json_type(payload,'$.model_cycle')='object'`, 0)
+			inputCount(t, s.db, `SELECT (SELECT COUNT(*) FROM attempt_advice WHERE applied_decision IS NOT NULL)+(SELECT COUNT(*) FROM events WHERE json_type(payload,'$.model_turn')='object' OR json_type(payload,'$.model_cycle')='object')`, 0)
 		})
 	}
 }
 
 func checkAttemptPending(t *testing.T) {
-	for _, row := range []struct {
-		name, note string
-		reject     bool
-	}{
-		{"unconfirmed", "", false},
-		{"invalid request type", `{"attempt_advice":42}`, true},
-		{"invalid applied type", `{"attempt_applied":42}`, true},
-		{"wrong applied source", `{"attempt_applied":{"source_run":999,"decision_seq":1,"verdict":"continue","attempt":2}}`, true},
-	} {
-		t.Run(row.name, func(t *testing.T) {
-			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "pending.sqlite3"), false)
-			ctx := context.Background()
-			if id, err := s.PendingAttemptChoice(ctx, ref); err != nil || id != 0 {
-				t.Fatal(id, err)
+	t.Run("unconfirmed", func(t *testing.T) {
+		s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "pending.sqlite3"), false)
+		ctx := context.Background()
+		if id, err := s.PendingAttemptChoice(ctx, ref); err != nil || id != 0 {
+			t.Fatal(id, err)
+		}
+		source := newAttemptSource(t, s, ref, Run{Stage: "capture"}, "failed", graph.InternalError, "{}")
+		if _, err := s.RecordAttemptAdvice(ctx, ref, source, designAt()); err != nil {
+			t.Fatal(err)
+		}
+		for _, change := range []string{
+			`command_generation=-1`, `answer_input=-1`,
+			`applied_verdict='continue'`, `applied_at=at`,
+			`applied_decision=0,applied_verdict='continue',applied_at=at`,
+			`applied_decision=1,applied_verdict='human',applied_at=at`,
+		} {
+			if _, err := s.db.Exec(`UPDATE attempt_advice SET ` + change); err == nil {
+				t.Fatal("invalid advice row accepted", change)
 			}
-			source := newAttemptSource(t, s, ref, Run{Stage: "capture"}, "failed", graph.InternalError, "{}")
-			if _, err := s.RecordAttemptAdvice(ctx, ref, source, designAt()); err != nil {
-				t.Fatal(err)
-			}
-			if row.note != "" {
-				if _, err := s.db.Exec(`INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',?)`, source, timestamp(designAt()), row.note); err != nil {
-					t.Fatal(err)
-				}
-			}
-			id, err := s.PendingAttemptChoice(ctx, ref)
-			if row.reject {
-				if err == nil {
-					t.Fatal("invalid note treated as absent", id)
-				}
-				return
-			}
-			if err != nil || id != source {
-				t.Fatal(id, err)
-			}
-			if _, err := s.db.Exec(`UPDATE tasks SET execution_selected=0 WHERE goal_id='g' AND id='a'`); err != nil {
-				t.Fatal(err)
-			}
-			if err := s.AttemptChoiceCurrent(ctx, ref, source); err == nil {
-				t.Fatal("stale dispatch accepted")
-			}
-		})
-	}
+		}
+		id, err := s.PendingAttemptChoice(ctx, ref)
+		if err != nil || id != source {
+			t.Fatal(id, err)
+		}
+		if _, err := s.db.Exec(`UPDATE tasks SET execution_selected=0 WHERE goal_id='g' AND id='a'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.AttemptChoiceCurrent(ctx, ref, source); err == nil {
+			t.Fatal("stale dispatch accepted")
+		}
+	})
 }

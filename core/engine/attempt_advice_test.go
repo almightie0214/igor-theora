@@ -179,14 +179,8 @@ func checkAttemptAdviceSources(t *testing.T) {
 			if err != nil || child.ID != 0 || len(laneRows(t, f, source)) != 0 || f.provider.count("t1/reviewer") != 0 {
 				t.Fatal("non-consuming/continued result requested judgment", child, err)
 			}
-			events, err := f.db.Events(f.ctx, source)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, event := range events {
-				if strings.Contains(event.Payload, `"attempt_advice"`) {
-					t.Fatal("non-consuming source request persisted")
-				}
+			if countAttemptAdvice(t, f, source, false) != 0 {
+				t.Fatal("non-consuming source request persisted")
 			}
 		})
 	}

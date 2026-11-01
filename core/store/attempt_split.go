@@ -162,7 +162,6 @@ func writeAttemptSplit(ctx context.Context, tx *sql.Tx, task graph.Task, sourceI
 	if err := writeExecutionSelection(ctx, tx, ExecutionRequest{Action: "start"}, refs, generation+1); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',
- json_object('attempt_applied',json_object('source_run',?,'decision_seq',?,'verdict','split','attempt',?)))`, sourceID, timestamp(at), sourceID, choice.Seq, task.Attempt)
+	_, err = tx.ExecContext(ctx, `UPDATE attempt_advice SET applied_decision=?,applied_verdict='split',applied_at=? WHERE run_id=?`, choice.Seq, timestamp(at), sourceID)
 	return err
 }

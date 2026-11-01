@@ -50,7 +50,7 @@ func assertCanonicalObjects(t *testing.T, db *sql.DB) {
 		{"index", "usage_at"}, {"index", "usage_run"}, {"index", "usage_task"}, {"index", "usage_judge_at"},
 		{"index", "decisions_task"}, {"index", "human_questions_task"},
 		{"index", "task_inputs_answer"}, {"index", "task_inputs_advisor"},
-		{"index", "advisor_requests_decision"}, {"index", "advisor_requests_question"}, {"index", "advisor_requests_advice"},
+		{"index", "advisor_requests_decision"}, {"index", "advisor_requests_question"},
 	} {
 		inputCount(t, db, `SELECT COUNT(*) FROM sqlite_master WHERE type='`+object[0]+`' AND name='`+object[1]+`'`, 1)
 	}

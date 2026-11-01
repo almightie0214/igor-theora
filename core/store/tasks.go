@@ -370,10 +370,8 @@ func checkAttemptTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr
 
 func attemptTransitionOwned(ctx context.Context, tx *sql.Tx, task graph.Task, consuming bool) (bool, error) {
 	var pending bool
-	if err := tx.QueryRowContext(ctx, humanExecutionSQL(humanTaskSQL)+`SELECT EXISTS(SELECT 1 FROM execution_runs r JOIN events e ON e.run_id=r.id
- WHERE r.parent_run IS NULL AND e.kind='note'
- AND json_type(e.payload,'$.attempt_advice') IS NOT NULL AND NOT EXISTS(SELECT 1 FROM events a
- WHERE a.run_id=r.id AND a.kind='note' AND json_type(a.payload,'$.attempt_applied') IS NOT NULL))`, task.GoalID, task.ID).Scan(&pending); err != nil {
+	if err := tx.QueryRowContext(ctx, humanExecutionSQL(humanTaskSQL)+`SELECT EXISTS(SELECT 1 FROM execution_runs r JOIN attempt_advice a ON a.run_id=r.id
+ WHERE r.parent_run IS NULL AND a.applied_decision IS NULL)`, task.GoalID, task.ID).Scan(&pending); err != nil {
 		return false, err
 	}
 	if pending {

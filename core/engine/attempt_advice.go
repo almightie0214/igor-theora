@@ -27,7 +27,7 @@ func (e *Engine) attemptAdvice(ctx context.Context, a *attemptState, sourceID in
 	return e.attemptAdviceRequest(ctx, a, sourceID, event)
 }
 
-func (e *Engine) attemptAdviceRequest(ctx context.Context, a *attemptState, sourceID int64, event store.Event) (out store.Run, err error) {
+func (e *Engine) attemptAdviceRequest(ctx context.Context, a *attemptState, sourceID int64, advice store.AttemptAdvice) (out store.Run, err error) {
 	source, eligible, err := e.attemptAdviceSource(ctx, a.task, sourceID)
 	if err != nil || !eligible {
 		return store.Run{}, err
@@ -40,7 +40,11 @@ func (e *Engine) attemptAdviceRequest(ctx context.Context, a *attemptState, sour
 		q.close()
 		err = errors.Join(err, q.recordError())
 	}()
-	id, err := q.request(ctx, agent.AdviceRequest{ID: event.Seq, Kind: "failure", Body: event.Payload})
+	body, err := json.Marshal(advice)
+	if err != nil {
+		return store.Run{}, err
+	}
+	id, err := q.request(ctx, agent.AdviceRequest{ID: advice.SourceRun, Kind: "failure", Body: string(body)})
 	if err != nil {
 		return store.Run{}, err
 	}

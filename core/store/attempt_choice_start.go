@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -11,7 +10,7 @@ import (
 )
 
 // A newly admitted job can replace stale authority, never an already running judgment.
-func (s *Store) StartAttemptAdvice(ctx context.Context, ref graph.TaskRef, sourceID, generation int64, at time.Time) (out Event, err error) {
+func (s *Store) StartAttemptAdvice(ctx context.Context, ref graph.TaskRef, sourceID, generation int64, at time.Time) (out AttemptAdvice, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return out, err
@@ -25,54 +24,39 @@ func (s *Store) StartAttemptAdvice(ctx context.Context, ref graph.TaskRef, sourc
 	if err != nil {
 		return out, err
 	}
-	var text string
-	if err := tx.QueryRowContext(ctx, `SELECT seq,at,payload FROM events WHERE run_id=? AND kind='note' AND json_type(payload,'$.attempt_advice') IS NOT NULL ORDER BY seq DESC LIMIT 1`, sourceID).Scan(&out.Seq, &text, &out.Payload); err != nil {
+	out, err = readAttemptAdvice(ctx, tx, source)
+	if err != nil {
 		return out, err
 	}
-	var prior attemptAdviceNote
-	if err := json.Unmarshal([]byte(out.Payload), &prior); err != nil {
+	body, err := attemptAdviceBody(ctx, tx, source)
+	if err != nil {
 		return out, err
 	}
-	if err := checkFailureSource(ctx, tx, sourceID, out.Payload); err != nil {
+	if err := checkFailureSource(ctx, tx, sourceID, body); err != nil {
 		return out, err
 	}
 	var human bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runs r JOIN advisor_requests a ON a.run_id=r.id
  WHERE r.parent_run=? AND r.stage='advisor' AND r.status='succeeded' AND r.result->>'$.verdict'='human'
- AND a.advice_seq=? AND a.advice_run=r.parent_run)`, sourceID, out.Seq).Scan(&human); err != nil {
+ AND a.advice_run=r.parent_run AND r.id>COALESCE((SELECT q.advisor_run FROM task_inputs i JOIN human_questions q ON q.id=i.source_question WHERE i.id=?),0))`, sourceID, out.AnswerInput).Scan(&human); err != nil {
 		return out, err
 	}
-	if human || identity.CommandGeneration == prior.Advice.CommandGeneration {
-		out.RunID, out.Kind = sourceID, "note"
-		out.At, err = time.Parse(time.RFC3339, text)
-		return out, err
+	if human || identity.CommandGeneration == out.CommandGeneration {
+		return out, nil
 	}
-	if identity.CommandGeneration < prior.Advice.CommandGeneration {
+	if identity.CommandGeneration < out.CommandGeneration {
 		return out, fmt.Errorf("failure admission generation moved backwards")
 	}
-	prior.Advice = identity
-	out, err = appendAttemptAdvice(ctx, tx, sourceID, prior, at)
+	identity.AnswerInput = out.AnswerInput
+	out, err = appendAttemptAdvice(ctx, tx, identity, at)
 	if err != nil {
 		return out, err
 	}
 	return out, tx.Commit()
 }
 
-type attemptAdviceNote struct {
-	Advice attemptAdvice  `json:"attempt_advice"`
-	Answer *attemptAnswer `json:"attempt_answer,omitempty"`
-}
-
-func appendAttemptAdvice(ctx context.Context, tx *sql.Tx, sourceID int64, note attemptAdviceNote, at time.Time) (Event, error) {
-	data, err := json.Marshal(note)
-	if err != nil {
-		return Event{}, err
-	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',?)`, sourceID, timestamp(at), string(data))
-	if err != nil {
-		return Event{}, err
-	}
-	out := Event{RunID: sourceID, Kind: "note", At: at.UTC().Truncate(time.Second), Payload: string(data)}
-	out.Seq, err = result.LastInsertId()
-	return out, err
+func appendAttemptAdvice(ctx context.Context, tx *sql.Tx, advice AttemptAdvice, at time.Time) (AttemptAdvice, error) {
+	advice.At = at.UTC().Truncate(time.Second)
+	result, err := tx.ExecContext(ctx, `UPDATE attempt_advice SET definition_hash=?,command_generation=?,answer_input=NULLIF(?,0),at=? WHERE run_id=?`, advice.DefinitionHash, advice.CommandGeneration, advice.AnswerInput, timestamp(at), advice.SourceRun)
+	return advice, affected(result, err, "update attempt advice")
 }

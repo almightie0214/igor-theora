@@ -63,9 +63,12 @@ func actionRun(t *testing.T, s *Store, ref graph.TaskRef, stage string, failure 
 	return id
 }
 
-func goalUpdateSnapshot(t *testing.T, s *Store) string {
+func goalUpdateSnapshot(t *testing.T, s *Store, tables ...string) string {
+	if len(tables) == 0 {
+		tables = []string{"goals", "tasks", "task_edges", "runs", "events", "attempt_advice", "answer_waits"}
+	}
 	var snapshot []any
-	for _, table := range []string{"goals", "tasks", "task_edges", "runs", "events"} {
+	for _, table := range tables {
 		rows, err := s.db.Query("SELECT * FROM " + table + " ORDER BY 1,2")
 		if err != nil {
 			t.Fatal(err)

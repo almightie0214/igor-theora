@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -21,13 +20,13 @@ func TestAttemptChoiceHuman(t *testing.T) {
 	t.Run("human wait stop and real errors", checkAttemptHumanWaitStops)
 }
 
-func storedFailureHuman(t *testing.T, s *Store, source int64, event Event) (int64, int64) {
+func storedFailureHuman(t *testing.T, s *Store, source int64, event AttemptAdvice) (int64, int64) {
 	ctx := context.Background()
-	child, err := s.StartAdvisor(ctx, source, event.Seq, "failure", event.Payload, designAt())
+	child, err := s.StartAdvisor(ctx, source, event.SourceRun, "failure", adviceJSON(event), designAt())
 	if err != nil {
 		t.Fatal(err)
 	}
-	value := advisorValue{RequestID: event.Seq, Verdict: "human", CallID: fmt.Sprintf("ask-%d", event.Seq), Category: "outcome", Need: "choose result", Reason: "requires user", Recommendation: "keep original outcome"}
+	value := advisorValue{RequestID: event.SourceRun, Verdict: "human", CallID: fmt.Sprintf("ask-%d", event.SourceRun), Category: "outcome", Need: "choose result", Reason: "requires user", Recommendation: "keep original outcome"}
 	data, _ := json.Marshal(value)
 	question, _, err := s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", string(data), designAt(), "", "sandbox", "need\nreason\nrecommendation")
 	if err != nil {
@@ -36,7 +35,7 @@ func storedFailureHuman(t *testing.T, s *Store, source int64, event Event) (int6
 	return child.ID, question
 }
 
-func attemptHumanStore(t *testing.T) (*Store, graph.TaskRef, int64, Event) {
+func attemptHumanStore(t *testing.T) (*Store, graph.TaskRef, int64, AttemptAdvice) {
 	s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "human.sqlite3"), false)
 	ctx := context.Background()
 	if err := s.Tell(ctx, ref, "ordinary instruction", "human"); err != nil {
@@ -65,7 +64,7 @@ func checkAttemptHumanFollowup(t *testing.T) {
 			t.Fatal("matching answer missing", id, err)
 		}
 		next, err := s.ContinueAttemptAdvice(ctx, ref, source, child, state.Generation, designAt())
-		if err != nil || next.Seq <= event.Seq {
+		if err != nil || next.AnswerInput <= event.AnswerInput {
 			t.Fatal(next, err)
 		}
 		again, err := s.ContinueAttemptAdvice(ctx, ref, source, child, state.Generation, designAt().Add(time.Hour))
@@ -78,11 +77,11 @@ func checkAttemptHumanFollowup(t *testing.T) {
 	if err != nil || latest != event {
 		t.Fatal(latest, err)
 	}
-	child, err := s.StartAdvisor(ctx, source, event.Seq, "failure", event.Payload, designAt())
+	child, err := s.StartAdvisor(ctx, source, event.SourceRun, "failure", adviceJSON(event), designAt())
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, _ := json.Marshal(advisorValue{RequestID: event.Seq, Verdict: "continue", CallID: "actual-continue", Reason: "user answered", Instruction: "retain original result"})
+	data, _ := json.Marshal(advisorValue{RequestID: event.SourceRun, Verdict: "continue", CallID: "actual-continue", Reason: "user answered", Instruction: "retain original result"})
 	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), designAt()); err != nil {
 		t.Fatal(err)
 	}
@@ -173,28 +172,40 @@ func checkAttemptHumanDelivery(t *testing.T, s *Store, ref graph.TaskRef, source
 		t.Fatal(inputs, err)
 	}
 	inputCount(t, s.db, `SELECT COUNT(*) FROM human_questions`, 2)
-	inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE json_type(payload,'$.attempt_answer')='object'`, 2)
-	inputCount(t, s.db, `SELECT COUNT(*) FROM events WHERE json_type(payload,'$.attempt_applied')='object'`, 1)
+	inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs i JOIN human_questions q ON q.id=i.source_question JOIN advisor_requests a ON a.run_id=q.advisor_run WHERE a.advice_run IS NOT NULL AND i.kind='human_answer'`, 2)
+	inputCount(t, s.db, `SELECT COUNT(*) FROM attempt_advice WHERE applied_decision IS NOT NULL`, 1)
 	if _, err := s.Decisions(ctx, ref); err != nil {
 		t.Fatal("history could not be read after application", err)
 	}
 }
 
 func checkAttemptHumanOrigins(t *testing.T) {
-	for _, row := range []struct{ name, change string }{
-
-		{"source writer", `UPDATE task_inputs SET source_run=NULL WHERE kind='human_answer'`},
-
-		{"question owner", `UPDATE task_inputs SET source_question=NULL WHERE kind='human_answer'`},
+	for _, row := range []struct {
+		name, change string
+		prior        bool
+	}{
+		{"source writer", `UPDATE task_inputs SET source_run=NULL WHERE kind='human_answer'`, false},
+		{"question owner", `UPDATE task_inputs SET source_question=NULL WHERE kind='human_answer'`, false},
+		{"earlier answer writer", `UPDATE task_inputs SET source_run=NULL WHERE id=(SELECT MIN(id) FROM task_inputs WHERE kind='human_answer')`, true},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s, ref, source, event := attemptHumanStore(t)
 			ctx := context.Background()
-			child, _ := storedFailureHuman(t, s, source, event)
 			state, err := s.TaskExecution(ctx, ref)
 			if err != nil {
 				t.Fatal(err)
 			}
+			if row.prior {
+				prior, _ := storedFailureHuman(t, s, source, event)
+				if err := s.Tell(ctx, ref, "earlier answer", "human"); err != nil {
+					t.Fatal(err)
+				}
+				event, err = s.ContinueAttemptAdvice(ctx, ref, source, prior, state.Generation, designAt())
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			child, _ := storedFailureHuman(t, s, source, event)
 			if err := s.Tell(ctx, ref, "actual answer", "human"); err != nil {
 				t.Fatal(err)
 			}
@@ -202,30 +213,26 @@ func checkAttemptHumanOrigins(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			follow, err := s.StartAdvisor(ctx, source, next.Seq, "failure", next.Payload, designAt())
+			follow, err := s.StartAdvisor(ctx, source, next.SourceRun, "failure", adviceJSON(next), designAt())
 			if err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.db.Exec(row.change); err != nil {
 				t.Fatal(err)
 			}
-			before, err := s.Events(ctx, source)
-			if err != nil {
-				t.Fatal(err)
-			}
+			before := goalUpdateSnapshot(t, s)
 			if _, err := s.ContinueAttemptAdvice(ctx, ref, source, child, state.Generation, designAt()); err == nil {
 				t.Fatal("forged answer reused")
 			}
-			if _, err := s.StartAdvisor(ctx, source, next.Seq, "failure", next.Payload, designAt()); err == nil {
+			if _, err := s.StartAdvisor(ctx, source, next.SourceRun, "failure", adviceJSON(next), designAt()); err == nil {
 				t.Fatal("forged answer admitted")
 			}
-			data, _ := json.Marshal(advisorValue{RequestID: next.Seq, Verdict: "continue", CallID: "finish", Reason: "new approach", Instruction: "same result"})
+			data, _ := json.Marshal(advisorValue{RequestID: next.SourceRun, Verdict: "continue", CallID: "finish", Reason: "new approach", Instruction: "same result"})
 			if err := s.FinishAdvisor(ctx, follow.ID, "succeeded", "", string(data), designAt()); err == nil {
 				t.Fatal("forged answer linked as result")
 			}
-			after, err := s.Events(ctx, source)
-			if err != nil || !reflect.DeepEqual(before, after) {
-				t.Fatal("failed validation wrote source", after, err)
+			if after := goalUpdateSnapshot(t, s); before != after {
+				t.Fatal("failed validation wrote source", after)
 			}
 			inputCount(t, s.db, fmt.Sprintf(`SELECT COUNT(*) FROM runs WHERE id=%d AND status='running'`, follow.ID), 1)
 		})

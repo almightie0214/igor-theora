@@ -15,6 +15,9 @@ func checkTaskInputWait(t *testing.T) {
 	ref := addTasks(t, s)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	ctx := context.Background()
+	if _, err := s.db.Exec(`UPDATE tasks SET execution_selected=1 WHERE goal_id='g' AND id='a'`); err != nil {
+		t.Fatal(err)
+	}
 	at := time.Date(2026, 1, 1, 0, 0, 0, 123, time.UTC)
 	run, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
 	if err != nil {
@@ -48,7 +51,7 @@ func checkTaskInputWait(t *testing.T) {
 
 func checkTaskWaitWriteFailure(t *testing.T, s *Store, ref graph.TaskRef, run int64, at time.Time) {
 	ctx := context.Background()
-	if _, err := s.db.Exec(`CREATE TRIGGER reject_wait BEFORE INSERT ON events WHEN json_type(NEW.payload,'$.answer_wait')='object' BEGIN SELECT RAISE(ABORT,'wait write failed'); END`); err != nil {
+	if _, err := s.db.Exec(`CREATE TRIGGER reject_wait BEFORE INSERT ON answer_waits BEGIN SELECT RAISE(ABORT,'wait write failed'); END`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.BeginAnswerWait(ctx, run, at, 20*time.Minute); err == nil {
@@ -79,16 +82,42 @@ func checkTaskWaitRestart(t *testing.T, s *Store, ref graph.TaskRef, run int64, 
 	if err != nil || stored != wait {
 		t.Fatal(stored, err)
 	}
-	if err := s.AppendEvent(ctx, next, "model_request", `{"Items":[]}`, at); err != nil {
+	checkTaskWaitDelivery(t, s, ref, next, at)
+	if got, err := s.BeginAnswerWait(ctx, next, at.Add(2*time.Hour), time.Hour); err != nil || got != wait {
+		t.Fatal("repeated wait extended deadline", got, err)
+	}
+	checkTaskWaitInput(t, s, ref, next, wait, at)
+}
+
+func checkTaskWaitDelivery(t *testing.T, s *Store, ref graph.TaskRef, run int64, at time.Time) {
+	ctx := context.Background()
+	result, err := s.db.Exec(`INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at) VALUES(?,?,'tell','resume',?)`, ref.GoalID, ref.ID, timestamp(at))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`CREATE TRIGGER reject_wait_end BEFORE UPDATE OF ended_at ON answer_waits BEGIN SELECT RAISE(ABORT,'wait end failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	before := goalUpdateSnapshot(t, s, "answer_waits", "task_inputs", "events")
+	if err := s.AppendTaskRequest(ctx, run, `{"Items":[]}`, []int64{id}, at); err == nil {
+		t.Fatal("wait end failure accepted")
+	}
+	if after := goalUpdateSnapshot(t, s, "answer_waits", "task_inputs", "events"); before != after {
+		t.Fatal("wait end failure partially delivered input")
+	}
+	if _, err := s.db.Exec(`DROP TRIGGER reject_wait_end`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendTaskRequest(ctx, run, `{"Items":[]}`, []int64{id}, at); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.TaskAnswerWait(ctx, ref); err != nil || got.ID != 0 {
 		t.Fatal("completed wait remained active", got, err)
 	}
-	if got, err := s.BeginAnswerWait(ctx, next, at.Add(2*time.Hour), time.Hour); err != nil || got != wait {
-		t.Fatal("repeated wait extended deadline", got, err)
-	}
-	checkTaskWaitInput(t, s, ref, next, wait, at)
 }
 
 func taskWaitQuestion(t *testing.T, s *Store, parent int64, at time.Time) int64 {

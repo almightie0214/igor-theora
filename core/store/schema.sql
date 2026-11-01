@@ -93,18 +93,15 @@ CREATE TABLE IF NOT EXISTS advisor_questions (
   source_decision INTEGER REFERENCES decisions(id),
   at TEXT NOT NULL,
   UNIQUE (run_id, call_id));
--- advisor 자식 run 1개 = 1행. 결과는 runs.result. advice_seq는 실패 선택 원천 note(attempt_advice)다.
+-- advisor 자식 run 1개 = 1행. 결과는 runs.result.
 CREATE TABLE IF NOT EXISTS advisor_requests (
   run_id INTEGER PRIMARY KEY REFERENCES runs(id),
   decision_id INTEGER REFERENCES decisions(id),
   question_id INTEGER REFERENCES advisor_questions(id),
   advice_run INTEGER REFERENCES runs(id),
-  advice_seq INTEGER REFERENCES events(seq),
-  CHECK ((decision_id IS NOT NULL) + (question_id IS NOT NULL) + (advice_run IS NOT NULL) = 1),
-  CHECK ((advice_run IS NULL) = (advice_seq IS NULL)));
+  CHECK ((decision_id IS NOT NULL) + (question_id IS NOT NULL) + (advice_run IS NOT NULL) = 1));
 CREATE INDEX IF NOT EXISTS advisor_requests_decision ON advisor_requests(decision_id);
 CREATE INDEX IF NOT EXISTS advisor_requests_question ON advisor_requests(question_id);
-CREATE INDEX IF NOT EXISTS advisor_requests_advice ON advisor_requests(advice_seq);
 CREATE TABLE IF NOT EXISTS human_questions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   advisor_run INTEGER NOT NULL UNIQUE REFERENCES runs(id),
@@ -128,6 +125,21 @@ CREATE TABLE IF NOT EXISTS task_inputs (
 CREATE INDEX IF NOT EXISTS task_inputs_task ON task_inputs(goal_id, task_id, id);
 CREATE UNIQUE INDEX IF NOT EXISTS task_inputs_answer ON task_inputs(source_question) WHERE kind = 'human_answer';
 CREATE UNIQUE INDEX IF NOT EXISTS task_inputs_advisor ON task_inputs(source_run) WHERE kind IN ('advisor_answer','redirect');
+CREATE TABLE IF NOT EXISTS answer_waits (
+  question_id INTEGER PRIMARY KEY REFERENCES human_questions(id),
+  run_id INTEGER NOT NULL REFERENCES runs(id),
+  started_at TEXT NOT NULL, deadline TEXT NOT NULL CHECK (deadline > started_at),
+  ended_at TEXT);
+CREATE TABLE IF NOT EXISTS attempt_advice (
+  run_id INTEGER PRIMARY KEY REFERENCES runs(id),
+  definition_hash TEXT NOT NULL,
+  command_generation INTEGER NOT NULL CHECK (command_generation >= 0),
+  answer_input INTEGER REFERENCES task_inputs(id),
+  at TEXT NOT NULL,
+  applied_decision INTEGER REFERENCES decisions(id) DEFERRABLE INITIALLY DEFERRED,
+  applied_verdict TEXT CHECK (applied_verdict IN ('continue','split')),
+  applied_at TEXT,
+  CHECK ((applied_decision IS NULL) = (applied_verdict IS NULL) AND (applied_verdict IS NULL) = (applied_at IS NULL)));
 CREATE TABLE IF NOT EXISTS quotas (
   provider TEXT PRIMARY KEY, observed_at TEXT,
   plan TEXT NOT NULL DEFAULT '', credits TEXT NOT NULL DEFAULT '',
