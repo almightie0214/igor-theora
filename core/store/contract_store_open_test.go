@@ -36,6 +36,7 @@ func TestStoreOpen(t *testing.T) {
 		{"RunsRebuildWithTriggers", checkRunsRebuildWithTriggers},
 		{"RunsRebuildFailureLeavesOriginal", checkRunsRebuildFailureLeavesOriginal},
 		{"RunsRebuildConcurrentOpen", checkRunsRebuildConcurrentOpen},
+		{"SchemaCanonical", checkOpenSchemaCanonical},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -602,7 +603,7 @@ func checkRunsRebuildFailureLeavesOriginal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, statement := range []string{runsCacheAdd, `CREATE VIEW run_snapshot AS SELECT id FROM runs`, "ALTER TABLE runs ADD COLUMN extra TEXT"} {
+	for _, statement := range []string{`CREATE VIEW run_snapshot AS SELECT id FROM runs`, "ALTER TABLE runs ADD COLUMN extra TEXT"} {
 		if _, err := s.db.Exec(statement); err != nil {
 			t.Fatal(err)
 		}

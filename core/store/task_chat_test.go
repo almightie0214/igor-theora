@@ -18,7 +18,6 @@ const taskQuestionBody = "T-4 · 필요: 선택\n이유: 사람 결정\n추천: 
 func TestTaskQuestionStorage(t *testing.T) {
 	t.Run("concurrent identity and explicit settings", checkTaskQuestionIdentity)
 	t.Run("source and write failures", checkTaskQuestionFailure)
-	t.Run("old database and read only", checkTaskQuestionOpen)
 	t.Run("schema failure rolls back additions", checkTaskQuestionSchemaFailure)
 	t.Run("reserved user requests", checkTaskQuestionRequests)
 	t.Run("reset keeps only current unanswered context", checkTaskQuestionReset)
@@ -209,44 +208,6 @@ func taskQuestionOldDB(t *testing.T) string {
 	}
 	designError(t, s.Close(), nil)
 	return path
-}
-
-func checkTaskQuestionOpen(t *testing.T) {
-	path := taskQuestionOldDB(t)
-	if s, err := OpenReadOnly(path); !errors.Is(err, ErrReadSchemaUnsupported) {
-		if s != nil {
-			s.Close()
-		}
-		t.Fatalf("unfilled read-only source accepted: %v", err)
-	}
-	s, err := Open(path)
-	designError(t, err, nil)
-	ref, _, question := humanQuestionTask(t, s)
-	queueCounts(t, s, 1, 0, 0) // Open does not publish existing unanswered questions.
-	chat, turn, err := s.PutTaskQuestion(context.Background(), ref, question, "", "sandbox", taskQuestionBody, designAt())
-	designError(t, err, nil)
-	before, turns := readDesignChat(t, s, chat)
-	designError(t, s.Close(), nil)
-	for range 2 {
-		s, err = Open(path)
-		designError(t, err, nil)
-		now, got := readDesignChat(t, s, chat)
-		if !reflect.DeepEqual(before, now) || !reflect.DeepEqual(turns, got) || got[0].ID != turn {
-			t.Fatal("reopen changed task links", now, got)
-		}
-		designError(t, s.Close(), nil)
-	}
-	s, err = OpenReadOnly(path)
-	designError(t, err, nil)
-	defer s.Close()
-	c, got := readDesignChat(t, s, chat)
-	if c.TaskGoalID != ref.GoalID || got[0].TaskQuestionSeq != question {
-		t.Fatal("read-only projection lost links", c, got)
-	}
-	old, _ := readDesignChat(t, s, 1)
-	if old.Title != "existing" || old.TaskGoalID != "" || old.TaskID != "" {
-		t.Fatal("old room reclassified", old)
-	}
 }
 
 func checkTaskQuestionSchemaFailure(t *testing.T) {

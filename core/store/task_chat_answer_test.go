@@ -36,29 +36,12 @@ func TestTaskQuestionAnswer(t *testing.T) {
 	t.Run("decision answer is human input", checkTaskAnswerDecision)
 	t.Run("failed source and queue writes roll back", checkTaskAnswerFailure)
 	t.Run("different answers serialize", checkTaskAnswerRace)
-	t.Run("open publishes a usable input trigger", checkTaskAnswerSchema)
 	for _, state := range []string{"user_stop", "answer_wait", "deselected", "interrupted question"} {
 		t.Run(state, func(t *testing.T) { checkTaskAnswerState(t, state) })
 	}
 	for _, state := range []string{"other room", "other task", "general room", "automatic", "question display", "forward", "cancelled", "steered", "pending steer", "stopped", "closed run", "wrong run", "done", "closed", "retired", "inactive", "answered by tell", "blank"} {
 		t.Run(state, func(t *testing.T) { checkTaskAnswerReject(t, state) })
 	}
-}
-
-func checkTaskAnswerSchema(t *testing.T) {
-	path := taskQuestionOldDB(t)
-	old, err := openChanges(writerDSN(path), path)
-	designError(t, err, nil)
-	defer old.Close()
-	ref, _, question := humanQuestionTask(t, old)
-	humanQuestionActive(t, old)
-	installer, err := openChanges(writerDSN(path), path)
-	designError(t, err, nil)
-	defer installer.Close()
-	// Exercise the old writer after the schema commit, before later Open initialization.
-	designError(t, applyOpenSchema(installer.db), nil)
-	designError(t, old.Tell(context.Background(), ref, "old writer answer", "human"), nil)
-	inputCount(t, old.db, fmt.Sprintf(`SELECT COUNT(*) FROM task_inputs WHERE kind='human_answer' AND source_question=%d AND body='old writer answer'`, question), 1)
 }
 
 func checkTaskAnswerAccept(t *testing.T) {

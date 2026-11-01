@@ -6,9 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
-	"reflect"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -22,13 +19,8 @@ func TestTaskInputStorage(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"before run and constraints", checkTaskInputBeforeRun},
-		{"open writer and reopened writer", checkTaskInputOldWriters},
-		{"backfill writer contention", checkTaskInputContention},
 		{"trigger rollback", checkTaskInputTriggerFailure},
-		{"backfill rollback", checkTaskInputFillFailure},
 		{"human wait storage", checkTaskInputWait},
-		{"consumed and pending Items history", func(t *testing.T) { checkTaskInputHistory(t, "items") }},
-		{"consumed and pending Append history", func(t *testing.T) { checkTaskInputHistory(t, "delta") }},
 		{"request candidates and first literal", checkTaskInputRequestCandidates},
 		{"activation writer serialization", checkTaskInputActivationWriter},
 		{"activation position rollback", func(t *testing.T) { checkTaskInputActivationFailure(t, "positions") }},
@@ -62,44 +54,6 @@ func checkTaskInputBeforeRun(t *testing.T) {
 	}
 }
 
-func inputMessages(s *Store, ref graph.TaskRef) ([]Event, error) {
-	logs, err := s.TaskLog(context.Background(), ref, 0, 0, 0)
-	if err != nil {
-		return nil, err
-	}
-	var messages []Event
-	for _, log := range logs {
-		for _, event := range log.Events {
-			var payload map[string]json.RawMessage
-			if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &payload) == nil && len(payload["operator_message"]) > 0 {
-				messages = append(messages, event)
-			}
-		}
-	}
-	sort.Slice(messages, func(i, j int) bool {
-		if messages[i].At.Equal(messages[j].At) {
-			return messages[i].Seq < messages[j].Seq
-		}
-		return messages[i].At.Before(messages[j].At)
-	})
-	return messages, nil
-}
-
-func taskInputOldSchema() string {
-	start := strings.Index(schema, "CREATE TABLE IF NOT EXISTS task_inputs (")
-	end := strings.Index(schema, "CREATE TABLE IF NOT EXISTS model_usage (")
-	definition := schema[:start] + schema[end:]
-	return strings.Replace(definition, ",\n  task_inputs_active INTEGER NOT NULL DEFAULT 0 CHECK (task_inputs_active IN (0,1))", "", 1)
-}
-
-func taskInputOldStore(t *testing.T) (*Store, string, int64) {
-	path := filepath.Join(t.TempDir(), "inputs.sqlite3")
-	s := runsStoreWithDefinition(t, path, "native", taskInputOldSchema())
-	ref := addTasks(t, s)
-	id := actionRun(t, s, ref, "implement", "")
-	return s, path, id
-}
-
 func inputEvent(t *testing.T, db *sql.DB, run int64, body string) int64 {
 	data, err := json.Marshal(map[string]any{"operator_message": map[string]string{"by": "human", "text": body}})
 	if err != nil {
@@ -123,84 +77,6 @@ func inputCount(t *testing.T, db *sql.DB, query string, want int64) {
 	}
 }
 
-func checkTaskInputOldWriters(t *testing.T) {
-	old, path, run := taskInputOldStore(t)
-	first := inputEvent(t, old.db, run, "before")
-	opened, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer opened.Close()
-	inputEvent(t, old.db, run, "already open")
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
-	// Applying the old schema is the SQL part of its Open; it must not unlink the trigger.
-	db, err := sql.Open("sqlite", writerDSN(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.Exec(taskInputOldSchema()); err != nil {
-		t.Fatal(err)
-	}
-	inputEvent(t, db, run, "reopened")
-	if _, err := db.Exec(`INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at,source_event) VALUES('g','a','tell','duplicate','now',?)`, first); err == nil {
-		t.Fatal("duplicate event source accepted")
-	}
-	var bodies string
-	if err := db.QueryRow(`SELECT group_concat(body,'|') FROM (SELECT body FROM task_inputs ORDER BY id)`).Scan(&bodies); err != nil || bodies != "before|already open|reopened" {
-		t.Fatal(bodies, err)
-	}
-	inputCount(t, db, `SELECT COUNT(*) FROM task_inputs i JOIN events e ON e.seq=i.source_event WHERE i.source_run=e.run_id AND i.created_at=e.at`, 3)
-	if err := opened.Close(); err != nil {
-		t.Fatal(err)
-	}
-	opened, err = Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer opened.Close()
-	inputCount(t, opened.db, `SELECT COUNT(*) FROM task_inputs`, 3)
-}
-
-func checkTaskInputContention(t *testing.T) {
-	s, path, run := taskInputOldStore(t)
-	inputEvent(t, s.db, run, "backfill")
-	other := writerWaitDB(t, path)
-	const write = `INSERT INTO events(run_id,at,kind,payload) VALUES(?,'2026-01-01T00:00:00Z','note','{"operator_message":{"text":"contender"}}')`
-	var attempted bool
-	var collision error
-	t.Cleanup(func() { s.Close() })
-	wrapWriterWait(t, s, path, nil, func() {
-		attempted = true
-		_, collision = other.Exec(write, run)
-	})
-	tx, err := s.db.BeginTx(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(schema); err != nil {
-		t.Fatal(err)
-	}
-	if err := ensureTaskInputs(context.Background(), tx); err != nil {
-		t.Fatal(err)
-	}
-	var coded interface{ Code() int }
-	if !attempted || !errors.As(collision, &coded) || coded.Code()&255 != 5 {
-		t.Fatalf("competing writer did not hit the installation lock: %t %v", attempted, collision)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := other.Exec(write, run); err != nil {
-		t.Fatal(err)
-	}
-	inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs`, 2)
-	inputCount(t, s.db, `SELECT COUNT(DISTINCT source_event) FROM task_inputs`, 2)
-}
-
 func checkTaskInputTriggerFailure(t *testing.T) {
 	s := newStore(t)
 	ref := addTasks(t, s)
@@ -221,86 +97,6 @@ func checkTaskInputTriggerFailure(t *testing.T) {
 	}
 	inputEvent(t, s.db, run, "success")
 	inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs`, 1)
-}
-
-func checkTaskInputFillFailure(t *testing.T) {
-	s, path, run := taskInputOldStore(t)
-	inputEvent(t, s.db, run, "first")
-	inputEvent(t, s.db, run, "fail")
-	start := strings.Index(schema, "CREATE TABLE IF NOT EXISTS task_inputs (")
-	end := strings.Index(schema, "CREATE TABLE IF NOT EXISTS model_usage (")
-	if _, err := s.db.Exec(schema[start:end] + `CREATE TRIGGER reject_fill BEFORE INSERT ON task_inputs WHEN NEW.body='fail' BEGIN SELECT RAISE(ABORT,'fill failure'); END`); err != nil {
-		t.Fatal(err)
-	}
-	before := taskInputHistoryText(t, s.db)
-	if opened, err := Open(path); err == nil {
-		opened.Close()
-		t.Fatal("accepted failing backfill")
-	} else if !strings.Contains(err.Error(), "fill failure") {
-		t.Fatal(err)
-	}
-	inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs`, 0)
-	inputCount(t, s.db, `SELECT COUNT(*) FROM sqlite_master WHERE name='task_inputs_add'`, 0)
-	inputCount(t, s.db, `SELECT COUNT(*) FROM pragma_table_info('run_control') WHERE name='task_inputs_active'`, 0)
-	if before != taskInputHistoryText(t, s.db) {
-		t.Fatal("failed fill changed original history")
-	}
-	if _, err := s.db.Exec(`DROP TRIGGER reject_fill`); err != nil {
-		t.Fatal(err)
-	}
-	opened, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer opened.Close()
-	inputCount(t, opened.db, `SELECT COUNT(*) FROM task_inputs`, 2)
-}
-
-func checkTaskInputHistory(t *testing.T, variant string) {
-	s, path, run := taskInputOldStore(t)
-	ref := graph.TaskRef{GoalID: "g", ID: "a"}
-	first := inputEvent(t, s.db, run, "consumed")
-	maestro := actionRun(t, s, ref, "maestro", "")
-	if err := s.AppendEvent(context.Background(), maestro, "note", fmt.Sprintf(`{"maestro_trigger":{"kind":"message","message_seq":%d}}`, first), time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	second := inputEvent(t, s.db, maestro, "in snapshot")
-	secondTwin := inputEvent(t, s.db, maestro, "in snapshot")
-	messages, err := inputMessages(s, ref)
-	if err != nil {
-		t.Fatal(err)
-	}
-	packet := "# Operator messages\n\n"
-	for _, e := range messages {
-		packet += e.At.Format(time.RFC3339) + " " + e.Payload + "\n"
-	}
-	packet += "\n# Maestro so far\n\n"
-	late := inputEvent(t, s.db, maestro, "after snapshot")
-	duplicate := inputEvent(t, s.db, maestro, "in snapshot")
-	inputRequest(t, s, maestro, packet, variant)
-	afterRequest := inputEvent(t, s.db, maestro, "in snapshot")
-	inputRequest(t, s, maestro, packet, "delta")
-	failed := actionRun(t, s, ref, "maestro", graph.Interrupted)
-	if err := s.AppendEvent(context.Background(), failed, "note", fmt.Sprintf(`{"maestro_trigger":{"kind":"message","message_seq":%d}}`, late), time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	inputRequest(t, s, failed, packet, "delta")
-	// The old run-ID heuristic hides this tell; the queue must retain it.
-	actionRun(t, s, ref, "implement", "")
-	before := taskInputHistoryText(t, s.db)
-	opened, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer opened.Close()
-	for _, row := range []struct{ seq, processed int64 }{{first, maestro}, {second, maestro}, {secondTwin, maestro}, {late, 0}, {duplicate, 0}, {afterRequest, 0}} {
-		inputCount(t, opened.db, fmt.Sprintf(`SELECT COALESCE(maestro_run,0) FROM task_inputs WHERE source_event=%d`, row.seq), row.processed)
-	}
-	inputCount(t, opened.db, `SELECT COUNT(*) FROM task_inputs WHERE delivered_run IS NULL`, 6)
-	if before != taskInputHistoryText(t, s.db) {
-		t.Fatal("fill changed source records")
-	}
-	checkTaskInputContinuation(t, s, opened, path, run)
 }
 
 func checkTaskInputRequestCandidates(t *testing.T) {
@@ -421,66 +217,5 @@ func inputRequest(t *testing.T, s *Store, run int64, text, variant string) {
 	}
 	if err := s.AppendEvent(context.Background(), run, "model_request", string(data), time.Now()); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func checkTaskInputContinuation(t *testing.T, s, opened *Store, path string, source int64) {
-	ref := graph.TaskRef{GoalID: "g", ID: "a"}
-	seq := inputEvent(t, s.db, source, "answer")
-	if err := s.AppendEvent(context.Background(), source, "note", `{"operator_answer":{"Answer":"answer","by":"maestro"}}`, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	continued := actionRun(t, s, ref, "implement", "")
-	if err := s.AppendEvent(context.Background(), continued, "note", fmt.Sprintf(`{"continued_from":%d}`, source), time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	text := "# Operator answer\n\n질문: q\n답: answer\nworktree는 그대로다. 답을 반영해 계속하라."
-	inputRequest(t, s, continued, text, "refresh")
-	inputRequest(t, s, continued, text, "compact")
-	if err := opened.Close(); err != nil {
-		t.Fatal(err)
-	}
-	opened, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer opened.Close()
-	inputCount(t, opened.db, fmt.Sprintf(`SELECT COALESCE(delivered_run,0) FROM task_inputs WHERE source_event=%d`, seq), 0)
-	inputRequest(t, s, continued, text, "delta")
-	duplicate := inputEvent(t, s.db, source, "answer")
-	if err := s.AppendEvent(context.Background(), source, "note", `{"operator_answer":{"Answer":"answer","by":"maestro"}}`, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	inputRequest(t, s, continued, text, "delta")
-	ambiguousA := inputEvent(t, s.db, source, "ambiguous")
-	ambiguousB := inputEvent(t, s.db, source, "ambiguous")
-	if err := s.AppendEvent(context.Background(), source, "note", `{"operator_answer":{"Answer":"ambiguous","by":"maestro"}}`, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	next := actionRun(t, s, ref, "implement", "")
-	if err := s.AppendEvent(context.Background(), next, "note", fmt.Sprintf(`{"continued_from":%d}`, source), time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	inputRequest(t, s, next, strings.Replace(text, "답: answer", "답: ambiguous", 1), "delta")
-	if err := opened.Close(); err != nil {
-		t.Fatal(err)
-	}
-	opened, err = Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer opened.Close()
-	inputCount(t, opened.db, fmt.Sprintf(`SELECT delivered_run FROM task_inputs WHERE source_event=%d`, seq), continued)
-	inputCount(t, opened.db, fmt.Sprintf(`SELECT COALESCE(delivered_run,0) FROM task_inputs WHERE source_event=%d`, duplicate), 0)
-	for _, id := range []int64{ambiguousA, ambiguousB} {
-		inputCount(t, opened.db, fmt.Sprintf(`SELECT COALESCE(delivered_run,0) FROM task_inputs WHERE source_event=%d`, id), 0)
-	}
-	before, err := inputMessages(s, ref)
-	if err != nil {
-		t.Fatal(err)
-	}
-	after, err := inputMessages(opened, ref)
-	if err != nil || !reflect.DeepEqual(before, after) {
-		t.Fatal(after, err)
 	}
 }

@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"reflect"
 	"testing"
 )
@@ -14,7 +13,6 @@ func TestTaskChatLifetime(t *testing.T) {
 	for _, state := range []string{"done", "closed"} {
 		t.Run(state, func(t *testing.T) { checkTaskChatFinished(t, state) })
 	}
-	t.Run("previous writer deletion and reopen", checkTaskChatPreviousWriter)
 }
 
 func taskChatWithRows(t *testing.T, s *Store) (int64, int64) {
@@ -88,49 +86,4 @@ func checkTaskChatFinished(t *testing.T, state string) {
 	assertTaskChatRows(t, s, chat, before, turns)
 	designError(t, s.FinishRun(ctx, run, "succeeded", "", "", Usage{}, at), nil)
 	checkDesignChatDeleted(t, s, chat, turn)
-}
-
-func checkTaskChatPreviousWriter(t *testing.T) {
-	path := taskQuestionOldDB(t)
-	writer, err := sql.Open("sqlite", writerDSN(path))
-	designError(t, err, nil)
-	// Force the connection to exist before Open installs columns and the trigger.
-	designError(t, writer.Ping(), nil)
-	s, err := Open(path)
-	designError(t, err, nil)
-	chat, _ := taskChatWithRows(t, s)
-	before, turns := readDesignChat(t, s, chat)
-	for range 2 {
-		oldTaskChatDelete(t, writer, chat)
-		assertTaskChatRows(t, s, chat, before, turns)
-		designError(t, writer.Close(), nil)
-		designError(t, s.Close(), nil)
-		s, err = Open(path)
-		designError(t, err, nil)
-		writer, err = sql.Open("sqlite", writerDSN(path))
-		designError(t, err, nil)
-		assertTaskChatRows(t, s, chat, before, turns)
-	}
-	defer s.Close()
-	defer writer.Close()
-	_, err = writer.Exec(`INSERT INTO design_chats(title,created_at,updated_at) VALUES('old writer','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`)
-	designError(t, err, nil)
-	inputCount(t, s.db, `SELECT count(*) FROM sqlite_master WHERE name IN ('task_chat_task','task_chat_question','task_chat_delete')`, 3)
-}
-
-func oldTaskChatDelete(t *testing.T, db *sql.DB, chat int64) {
-	tx, err := db.Begin()
-	designError(t, err, nil)
-	for _, query := range []string{
-		`DELETE FROM design_attachments WHERE turn_id IN (SELECT id FROM design_turns WHERE chat_id=?)`,
-		`DELETE FROM design_turns WHERE chat_id=?`,
-		`DELETE FROM design_drafts WHERE chat_id=?`,
-	} {
-		_, err = tx.Exec(query, chat)
-		designError(t, err, nil)
-	}
-	if _, err = tx.Exec(`DELETE FROM design_chats WHERE id=?`, chat); err == nil {
-		t.Error("old writer deleted an unfinished task room")
-	}
-	designError(t, tx.Rollback(), nil)
 }

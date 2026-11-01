@@ -26,7 +26,6 @@ func TestReadOnlyStore(t *testing.T) {
 	}{
 		{"StoreReadOnly", checkStoreReadOnly},
 		{"RelatedGoals", checkReadRelatedGoals},
-		{"ReadOnlyBeforeExecutionSchema", checkReadOnlyBeforeExecutionSchema},
 		{"ReadOnlyControlColumns", checkReadOnlyControlColumns},
 		{"DesignDeliveriesReadOnly", checkDesignDeliveriesReadOnly},
 		{"DesignChoiceSnapshot", checkDesignChoiceSnapshot},
@@ -74,85 +73,6 @@ func checkStoreReadOnly(t *testing.T) {
 	})
 }
 
-func checkReadOnlyBeforeExecutionSchema(t *testing.T) {
-	path := executionProject(t)
-	s := executionOldStore(t, path)
-	ref := seedOldExecutionTasks(t, s)
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	before := readDatabaseBytes(t, path)
-	r, err := OpenReadOnly(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-	control, err := r.ExecutionControl(ctx)
-	if err != nil || control != (ExecutionControl{}) {
-		t.Fatalf("old control %+v: %v", control, err)
-	}
-	if _, err := r.TaskExecution(ctx, ref); !errors.Is(err, ErrExecutionSchemaUnsupported) {
-		t.Fatalf("old execution read: %v", err)
-	}
-	checkExecutionOldBoard(t, r, ref)
-	checkReadOnlyWrites(t, r)
-	if err := r.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(before, readDatabaseBytes(t, path)) {
-		t.Fatal("old project modified")
-	}
-	// A prepared project is distinguishable from an unsupported old project.
-	s, err = Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	r, err = OpenReadOnly(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.Close()
-	control, err = r.ExecutionControl(ctx)
-	if err != nil || control != (ExecutionControl{Supported: true}) {
-		t.Fatalf("prepared control %+v: %v", control, err)
-	}
-	if state, err := r.TaskExecution(ctx, ref); err != nil || state != (TaskExecution{}) {
-		t.Fatalf("prepared execution %+v: %v", state, err)
-	}
-}
-
-func seedOldExecutionTasks(t *testing.T, s *Store) graph.TaskRef {
-	at := "2026-10-15T01:00:00Z"
-	if _, err := s.db.Exec(`INSERT INTO goals(id,title,spec,seq,created_at) VALUES('g','goal','spec',1,?)`, at); err != nil {
-		t.Fatal(err)
-	}
-	for i, task := range []struct{ id, title, spec, status, touches string }{
-		{"a", "first", "a spec", "ready", `["core/graph/"]`},
-		{"b", "second", "b spec", "pending", `[]`},
-		{"goal-review", "Goal 전체 리뷰", "이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.", "pending", `["core/graph/"]`},
-	} {
-		if _, err := s.db.Exec(`INSERT INTO tasks(goal_id,id,title,spec,status,touches,seq,created_at,updated_at) VALUES('g',?,?,?,?,?,?,?,?)`, task.id, task.title, task.spec, task.status, task.touches, i+1, at, at); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := s.db.Exec(`INSERT INTO task_edges VALUES('g','g','a','b'),('g','g','a','goal-review'),('g','g','b','goal-review')`); err != nil {
-		t.Fatal(err)
-	}
-	return graph.TaskRef{GoalID: "g", ID: "a"}
-}
-
-func executionOldStore(t *testing.T, path string) *Store {
-	definition := strings.Replace(schema, ",'paused'", "", 1)
-	for _, line := range strings.Split(schema, "\n") {
-		if strings.Contains(line, "execution_selected") || strings.Contains(line, "command_generation") || strings.Contains(line, "first_request_order") || strings.Contains(line, "execution_contract") || strings.Contains(line, "auto_start") {
-			definition = strings.Replace(definition, line+"\n", "", 1)
-		}
-	}
-	definition = strings.Replace(definition, "  id INTEGER PRIMARY KEY CHECK (id = 1),\nCREATE TABLE IF NOT EXISTS design_chats", "  id INTEGER PRIMARY KEY CHECK (id = 1));\nCREATE TABLE IF NOT EXISTS design_chats", 1)
-	return runsStoreWithDefinition(t, path, "native", definition)
-}
-
 func readDatabaseBytes(t *testing.T, path string) []byte {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -190,28 +110,6 @@ func checkReadOnlyWrites(t *testing.T, r *Store) {
 	}
 	if _, err := conn.ExecContext(ctx, "UPDATE tasks SET title='changed'"); err == nil {
 		t.Fatal("mode=ro allowed a write after query_only was disabled")
-	}
-}
-
-func checkExecutionOldBoard(t *testing.T, r *Store, ref graph.TaskRef) {
-	ctx := context.Background()
-	if task, err := r.Task(ctx, ref); err != nil || task.ID != ref.ID {
-		t.Fatalf("old task %+v: %v", task, err)
-	}
-	if goals, err := r.Goals(ctx); err != nil || len(goals) != 1 {
-		t.Fatalf("old goals %+v: %v", goals, err)
-	}
-	if _, err := r.GoalBySeq(ctx, 1); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.TaskBySeq(ctx, 1); err != nil {
-		t.Fatal(err)
-	}
-	if edges, err := r.Edges(ctx, "g"); err != nil || len(edges) != 3 {
-		t.Fatalf("old edges %+v: %v", edges, err)
-	}
-	if _, err := r.Runs(ctx, ref, nil); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -264,7 +162,6 @@ func checkReadOnlyDesignColumns(t *testing.T) {
 	for _, column := range []struct{ table, name string }{
 		{"design_turns", "choice_closed_at"},
 		{"design_turns", "decision"},
-		{"design_turns", "source_turn_id"},
 		{"design_chats", "checkpoint"},
 		{"design_turns", "answers"},
 	} {
@@ -275,10 +172,6 @@ func checkReadOnlyDesignColumns(t *testing.T) {
 			ctx, at := context.Background(), designAt()
 			chat, turn := newDesignChat(t, s, "stored text", at)
 			designError(t, s.AnswerDesignTurn(ctx, turn, 0, "stored answer", DesignTurnMeta{}, at), nil)
-			if column.name == "source_turn_id" {
-				_, err = s.db.Exec(`DROP INDEX design_answer_source`)
-				designError(t, err, nil)
-			}
 			_, err = s.db.Exec("ALTER TABLE " + column.table + " DROP COLUMN " + column.name)
 			designError(t, err, nil)
 			designError(t, s.Close(), nil)
