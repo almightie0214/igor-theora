@@ -146,31 +146,3 @@ func (r *Repo) RemoveOwner(path string) error {
 	}
 	return nil
 }
-
-// An interrupted move requires checking every checkout before deleting the branch or owner.
-func (r *Repo) RemoveRegistered(ctx context.Context, path string) error {
-	path, err := r.treePath(path)
-	if err != nil {
-		return err
-	}
-	branch, ok, err := r.RegisteredBranch(ctx, path)
-	if err != nil {
-		return err
-	}
-	if ok {
-		if !strings.HasPrefix(branch, "theora/") {
-			return errors.New("refusing to remove a non-task worktree")
-		}
-		if err := r.removeRegistered(ctx, path); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (r *Repo) DeleteTaskBranch(ctx context.Context, branch string) error {
-	if !strings.HasPrefix(branch, "theora/") {
-		return errors.New("refusing to delete a non-task branch")
-	}
-	return r.removeTaskBranch(ctx, branch)
-}

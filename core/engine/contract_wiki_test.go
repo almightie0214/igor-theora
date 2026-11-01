@@ -46,16 +46,11 @@ func TestWikiRun(t *testing.T) {
 type wikiRunGit struct {
 	Git
 	mu        sync.Mutex
-	files     map[string]gitops.WikiFile
 	processed map[string]bool
 	lastBase  string
 	base      string
 	goals     []string
 	committed map[string]gitops.WikiFile
-}
-
-func (g *wikiRunGit) WikiAt(context.Context, string) (map[string]gitops.WikiFile, error) {
-	return g.files, nil
 }
 
 func (g *wikiRunGit) WikiHistory(context.Context, string) (map[string]bool, string, error) {
@@ -89,12 +84,7 @@ func wikiNew(t *testing.T, files map[string]string) (*fixture, *wikiRunGit) {
 	}
 	f.done()
 	f.waitJobs()
-	g := &wikiRunGit{Git: f.git, files: map[string]gitops.WikiFile{}, processed: map[string]bool{}}
-	for name, data := range files {
-		if strings.HasPrefix(name, "docs/wiki/") {
-			g.files[name] = gitops.WikiFile{Kind: "file", Data: []byte(data)}
-		}
-	}
+	g := &wikiRunGit{Git: f.git, processed: map[string]bool{}}
 	f.write(".theora/roles/librarian/agent.md", strings.Repeat("Document current repository knowledge and reasons. ", 180))
 	f.deps.Git = g
 	f.deps.Roles.Librarian = Role{Provider: "codex", Model: "librarian", ContextTokens: 166667}
@@ -362,7 +352,6 @@ func wikiPacketLimits(t *testing.T) {
 		files[fmt.Sprintf("changed/%03d.txt", i)] = "Changed"
 	}
 	f.moveMain(f.commit(files))
-	g.files["docs/wiki/human/keep.md"] = gitops.WikiFile{Kind: "file", Data: []byte("After")}
 	f.provider.set("wiki/librarian", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		packet := requestText(req)
 		requireText(t, packet, "changed/000.txt", "changed/399.txt", "401", "400")

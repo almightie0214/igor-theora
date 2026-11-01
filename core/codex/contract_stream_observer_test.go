@@ -127,7 +127,7 @@ const streamCompleted = "event: response.completed\ndata: {\"response\":{\"usage
 
 func checkNilObserver(t *testing.T) {
 	input := textFragment + toolStart + toolFragment + partialStream + streamCompleted
-	want, err := DecodeStream(strings.NewReader(input))
+	want, err := decodeProgress(strings.NewReader(input), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

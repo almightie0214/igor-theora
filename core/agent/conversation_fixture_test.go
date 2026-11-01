@@ -358,5 +358,6 @@ func invokeTool(t *testing.T, spec Spec, name string, args any) (string, bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return executeTool(context.Background(), spec, codex.Item{Name: name, Arguments: string(raw)})
+	out, denied, _ := executeToolObserved(context.Background(), spec, codex.Item{Name: name, Arguments: string(raw)}, nil)
+	return out, denied
 }

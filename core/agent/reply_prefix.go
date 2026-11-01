@@ -8,15 +8,6 @@ import (
 
 const replyPrefixLimit = 256 * 1024
 
-// Later JSON can invalidate a preview already shown; final reply validation is still required.
-func replyPrefix(raw string) (text string, ok bool) {
-	p := readReplyPrefix(raw)
-	if p.bad || !p.found || p.capped {
-		return "", false
-	}
-	return p.text, true
-}
-
 func readReplyPrefix(raw string) replyPrefixReader {
 	p := replyPrefixReader{raw: raw}
 	if c := p.next(); c != '{' {

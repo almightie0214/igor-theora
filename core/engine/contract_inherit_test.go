@@ -263,14 +263,14 @@ func caseMoveOwnerMismatch(t *testing.T) {
 	if err := os.WriteFile(source.worktree+".owner", []byte("other"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	beforeCarry, beforeRemove, beforePush := len(f.calls("Carry")), len(f.calls("RemoveRegistered")), len(f.calls("PushCommit"))
+	beforeCarry, beforePush := len(f.calls("Carry")), len(f.calls("PushCommit"))
 	_, err = f.e.completeMove(f.ctx, a, f.git, f.runs("t1"), note)
 	if err == nil || !a.gitChanged {
 		t.Fatalf("move accepted: %v", err)
 	}
 	checkMoveSource(t, f, source)
-	if len(f.calls("Carry")) != beforeCarry || len(f.calls("RemoveRegistered")) != beforeRemove || len(f.calls("PushCommit")) != beforePush {
-		t.Fatal("unexpected carry, removal, or push")
+	if len(f.calls("Carry")) != beforeCarry || len(f.calls("PushCommit")) != beforePush {
+		t.Fatal("unexpected carry or push")
 	}
 	bad, err := f.e.changedTaskAttempts(f.ctx, f.runs("t1"))
 	if err != nil || !bad[1] || !bad[2] {
@@ -489,7 +489,7 @@ func checkMoveChanged(t *testing.T, kind string) {
 		t.Fatalf("changed move accepted: %v", err)
 	}
 	after, readErr := os.ReadFile(filepath.Join(source.worktree, "kept.txt"))
-	if readErr != nil || string(after) != string(file) || f.branchHead(source.branch) != branch || f.treeHead(source.worktree) != before || len(f.calls("Carry")) != count || len(f.calls("RemoveRegistered")) != 0 || len(f.calls("PushCommit")) != 0 {
+	if readErr != nil || string(after) != string(file) || f.branchHead(source.branch) != branch || f.treeHead(source.worktree) != before || len(f.calls("Carry")) != count || len(f.calls("PushCommit")) != 0 {
 		t.Fatal("changed move modified")
 	}
 }

@@ -677,8 +677,8 @@ func checkMoveSyncConflictRestart(t *testing.T, valid bool) {
 			t.Fatal("wrong move target accepted", err)
 		}
 		checkRejectedSync(t, f, a.worktree, file, before, head)
-		if len(f.calls("Carry")) != carry || len(f.calls("RemoveRegistered")) != 0 {
-			t.Fatal("wrong move target carried or removed")
+		if len(f.calls("Carry")) != carry {
+			t.Fatal("wrong move target carried")
 		}
 		return
 	}

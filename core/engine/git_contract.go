@@ -14,7 +14,6 @@ type Git interface {
 	CommitParents(context.Context, string) ([]string, error)
 	ConflictFiles(context.Context, string) ([]string, error)
 	Confirmed(context.Context, string, string) bool
-	DeleteTaskBranch(context.Context, string) error
 	Dirty(context.Context, string) (bool, error)
 	DropStagedFile(context.Context, string, string) error
 	FastForwardTask(context.Context, string, string, string) error
@@ -25,7 +24,6 @@ type Git interface {
 	Registration(context.Context, string) (string, string, error)
 	RegisteredBranch(context.Context, string) (string, bool, error)
 	RemoveOwner(string) error
-	RemoveRegistered(context.Context, string) error
 	RenameBranch(context.Context, string, string) error
 	StageFiles(context.Context, string) ([]string, error)
 	TaskState(context.Context, string, string) (gitops.TaskState, error)
@@ -52,7 +50,6 @@ type Git interface {
 	RevertCommit(context.Context, string, string, string) (string, error)
 	BaseCheckCommit(context.Context, string, string, []string) (string, error)
 	LatestDesignHash(context.Context, string, string) (string, error)
-	WikiAt(context.Context, string) (map[string]gitops.WikiFile, error)
 	WikiWorktree(context.Context, string) (map[string]gitops.WikiFile, error)
 	WikiHistory(context.Context, string) (map[string]bool, string, error)
 	CommitWiki(context.Context, string, string, int64, []string) (string, error)

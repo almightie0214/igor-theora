@@ -202,7 +202,7 @@ func checkDecodeStreamFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			response, err := DecodeStream(strings.NewReader(string(data)))
+			response, err := decodeProgress(strings.NewReader(string(data)), nil)
 			if err != nil || response.Status != tc.status || !reflect.DeepEqual(response.Usage, tc.usage) || len(response.Items) != tc.count {
 				t.Fatalf("response = %+v, error = %v", response, err)
 			}
@@ -243,7 +243,7 @@ func checkResponsesServedModels(t *testing.T) {
 		{"absent", "event: response.completed\ndata: {\"response\":{}}\n\n", "completed", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := DecodeStream(strings.NewReader(tc.stream))
+			got, err := decodeProgress(strings.NewReader(tc.stream), nil)
 			if err != nil || got.Status != tc.status || !reflect.DeepEqual(got.Served, tc.served) {
 				t.Fatalf("response %+v error %v, want served %v", got, err, tc.served)
 			}

@@ -38,11 +38,6 @@ type toolEdit struct {
 	New  string `json:"new"`
 }
 
-func executeTool(ctx context.Context, spec Spec, call codex.Item) (string, bool) {
-	out, denied, _ := executeToolObserved(ctx, spec, call, nil)
-	return out, denied
-}
-
 func executeTextTool(ctx context.Context, spec Spec, call codex.Item, rules *ruleState) (string, bool, batchStats) {
 	if !toolAvailable(spec.Role, call.Name) {
 		return "unknown tool: " + call.Name, false, batchStats{}

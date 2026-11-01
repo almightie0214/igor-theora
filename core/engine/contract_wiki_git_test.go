@@ -20,12 +20,6 @@ func wikiFakeFiles(files map[string][]byte) map[string]gitops.WikiFile {
 	return result
 }
 
-func (g *fakeGitBound) WikiAt(ctx context.Context, head string) (map[string]gitops.WikiFile, error) {
-	err := g.begin(ctx, "WikiAt", head)
-	defer g.state.mu.Unlock()
-	return wikiFakeFiles(g.state.commits[head].files), err
-}
-
 func (g *fakeGitBound) WikiWorktree(ctx context.Context, tree string) (map[string]gitops.WikiFile, error) {
 	err := g.begin(ctx, "WikiWorktree", tree)
 	defer g.state.mu.Unlock()
