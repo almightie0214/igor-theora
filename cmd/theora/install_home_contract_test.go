@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -24,15 +25,17 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+// Reset skips RemoteHead; Run's startup chat pass (runLoops -> tickChats -> startDesigner -> openDesignTurn -> goalHead) reaches it, then endRun's runFailure preserves the failure through host shutdown and runChild.
+// Tick's Git observations swallow errors as warnings; caseRestartTickErrors owns Tick's classification.
 type childMixedTickGit struct {
 	engine.Git
 	cancel  context.CancelFunc
 	failure error
 }
 
-func (g childMixedTickGit) PrepareIntegration(ctx context.Context) (string, error) {
+func (g childMixedTickGit) RemoteHead(ctx context.Context, remote, branch string) (string, error) {
 	g.cancel()
-	return "", g.failure
+	return "", errors.Join(context.Canceled, g.failure)
 }
 
 func caseChildMixedTickFailure(t *testing.T) {
@@ -67,14 +70,11 @@ func checkChildMixedTickFailure(t *testing.T, failure error) {
 	if p == nil {
 		t.Fatal("project did not enter", h.failed)
 	}
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","design":"# Design","tasks":[{"id":"t","title":"task","spec":"spec","touches":["t.txt"]}]}`))
-	designOK(t, err)
-	designOK(t, p.deps.Store.AddGoal(ctx, goal, tasks, edges))
-	control, err := p.deps.Store.ExecutionControl(ctx)
-	designOK(t, err)
-	_, err = p.deps.Store.SelectExecution(ctx, store.ExecutionRequest{Action: "start", Scope: "project", ExpectedGeneration: control.Generation})
-	designOK(t, err)
+	if _, _, err := p.deps.Store.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "mixed tick"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	h.startProjects(ctx, false)
+	var err error
 	select {
 	case err = <-p.runDone:
 		p.runDone <- err
