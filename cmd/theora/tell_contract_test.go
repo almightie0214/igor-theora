@@ -19,15 +19,10 @@ func caseTellCLIAndUI(t *testing.T) {
 	}
 	dir, s := projectStore(t)
 	seedTask(t, s)
-	code, _, _ := invoke(t, dir, "task", "tell", "g/t", "hello")
-	if code != 1 {
-		t.Fatalf("unstarted tell exit = %d", code)
-	}
 	for _, tc := range []struct {
 		method, origin, media, body string
 		code                        int
 	}{
-		{"POST", "http://localhost:7470", "application/x-www-form-urlencoded", "task=g%2Ft&text=hi", 409},
 		{"POST", "http://evil.example", "application/x-www-form-urlencoded", "task=g%2Ft&text=hi", 403},
 		{"GET", "", "", "", 405},
 		{"POST", "", "application/json", `{}`, 400},

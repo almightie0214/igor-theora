@@ -231,7 +231,7 @@ func uiPostStore(t *testing.T, state string) (string, *store.Store) {
 		if err := s.FinishRun(context.Background(), id, "failed", failure, `{}`, store.Usage{}, time.Now()); err != nil {
 			t.Fatal(err)
 		}
-		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: failure})
+		compareSQL(t, compareDB(t, dir), "UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?", string(failure), ref.GoalID, ref.ID)
 	}
 	return dir, s
 }

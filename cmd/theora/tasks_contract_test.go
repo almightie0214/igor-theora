@@ -65,7 +65,7 @@ func caseGoalCloseMarksRemainingTasks(t *testing.T) {
 	transitionTask(t, s, ref("done"), graph.Event{Kind: graph.AttemptStarted})
 	transitionTask(t, s, ref("done"), graph.Event{Kind: graph.AttemptMerged, Commit: "merged"})
 	transitionTask(t, s, ref("blocked"), graph.Event{Kind: graph.AttemptStarted})
-	transitionTask(t, s, ref("blocked"), graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed})
+	compareSQL(t, compareDB(t, dir), "UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?", string(graph.GateFailed), "g", "blocked")
 	transitionTask(t, s, ref("ready"), graph.Event{Kind: graph.AttemptStarted})
 	t.Run("running refuses atomically", func(t *testing.T) {
 		before, err := s.Tasks(ctx, "g")
@@ -170,7 +170,7 @@ func caseTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
 			if err := s.FinishRun(context.Background(), id, "failed", tc.failure, `{}`, store.Usage{}, time.Now()); err != nil {
 				t.Fatal(err)
 			}
-			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: tc.failure})
+			compareSQL(t, compareDB(t, dir), "UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?", string(tc.failure), ref.GoalID, ref.ID)
 			transitionTask(t, s, ref, graph.Event{Kind: graph.Close, Reason: "replaced"})
 			path := filepath.Join(dir, ".theora", "data", "task.lock")
 			writeTestFile(t, path, "unused\n")
@@ -238,7 +238,7 @@ func caseTaskReopenStates(t *testing.T) {
 			case graph.Paused:
 				transitionTask(t, s, ref, graph.Event{Kind: graph.UserStopped})
 			case graph.Blocked:
-				transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed})
+				compareSQL(t, compareDB(t, dir), "UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?", string(graph.GateFailed), ref.GoalID, ref.ID)
 			}
 			if tc.closed {
 				transitionTask(t, s, ref, graph.Event{Kind: graph.Close, Reason: "replaced"})

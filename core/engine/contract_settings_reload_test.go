@@ -76,6 +76,9 @@ func caseSettingsReloadNextRun(t *testing.T) {
 	if strings.Count(f.log.String(), `"msg":"settings reloaded"`) != 1 {
 		t.Fatal(f.log.String())
 	}
+	// second는 provider 진입일 뿐이다. t1의 긴 실행만 시계로 검증하고
+	// t2의 응답 저장·단계 종료에 쓰는 30초 context는 만료시키지 않는다.
+	f.until(func() bool { return f.task("t2").Status == graph.Done })
 	f.clock.advance(3 * time.Hour)
 	close(release)
 	awaitSignal(t, f.waitCtx, next)

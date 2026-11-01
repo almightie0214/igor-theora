@@ -101,7 +101,7 @@ func seqTaskAction(t *testing.T, action string) {
 		if err := s.FinishRun(context.Background(), id, "failed", graph.GateFailed, `{}`, store.Usage{}, time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC)); err != nil {
 			t.Fatal(err)
 		}
-		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed})
+		compareSQL(t, compareDB(t, dir), "UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?", string(graph.GateFailed), "g", "u")
 		if action == "reopen" {
 			transitionTask(t, s, ref, graph.Event{Kind: graph.Close, Reason: "replaced"})
 		}

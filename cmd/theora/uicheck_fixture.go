@@ -78,11 +78,17 @@ func uicheckSeed(ctx context.Context, s *store.Store, project string) (uicheckFi
 		{graph.TaskRef{GoalID: uicheckGoal, ID: "merged-row"}, graph.Event{Kind: graph.AttemptStarted}, -2 * time.Hour},
 		{graph.TaskRef{GoalID: uicheckGoal, ID: "merged-row"}, graph.Event{Kind: graph.AttemptMerged, Commit: strings.Repeat("c", 40)}, -90 * time.Minute},
 		{graph.TaskRef{GoalID: uicheckGoal, ID: "failed-row"}, graph.Event{Kind: graph.AttemptStarted}, -80 * time.Minute},
-		{graph.TaskRef{GoalID: uicheckGoal, ID: "failed-row"}, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed}, -70 * time.Minute},
 	} {
 		if err := uicheckTransition(ctx, s, step.ref, step.event, now.Add(step.at)); err != nil {
 			return uicheckFixture{}, err
 		}
+	}
+	failed, err := s.StartRun(ctx, store.Run{GoalID: uicheckGoal, TaskID: "failed-row", Attempt: 1, Round: 1, Stage: "gate", StartedAt: now.Add(-75 * time.Minute)})
+	if err != nil {
+		return uicheckFixture{}, err
+	}
+	if err := s.FinishRun(ctx, failed, "failed", graph.GateFailed, `{"attempt_end":{"max_fix_rounds":1,"ordinary_rounds":1,"consuming":true}}`, store.Usage{}, now.Add(-70*time.Minute)); err != nil {
+		return uicheckFixture{}, err
 	}
 	run, err := uicheckRuns(ctx, s, graph.TaskRef{GoalID: uicheckGoal, ID: "board-states"}, now)
 	if err != nil {
