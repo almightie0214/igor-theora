@@ -26,7 +26,6 @@ func TestUsageRows(t *testing.T) {
 }
 
 func usageStored(t *testing.T, s *Store) []string {
-	t.Helper()
 	rows, err := s.db.Query(`SELECT json_array(kind,run_id,owner_run,goal_id,task_id,stage,
 	 provider,account,model,effort,tier,status,input,cached_input,output,cache_write_5m,cache_write_1h,
 	 cache_result,cache_kept,prev_input,estimated_usd) FROM usage ORDER BY id`)
@@ -49,7 +48,6 @@ func usageStored(t *testing.T, s *Store) []string {
 }
 
 func checkUsageRows(t *testing.T, s *Store, want []string) {
-	t.Helper()
 	if got := usageStored(t, s); !reflect.DeepEqual(got, want) {
 		t.Fatalf("usage rows:\n%v\nwant:\n%v", got, want)
 	}
