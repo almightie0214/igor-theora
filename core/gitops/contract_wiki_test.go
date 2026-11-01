@@ -57,7 +57,6 @@ func wikiCommit(t *testing.T, r *Repo, path, base string, run int64, goals ...st
 
 // committedWiki reads the committed wiki blobs; worktree kinds stay with WikiWorktree.
 func committedWiki(t *testing.T, r *Repo, commit string) map[string][]byte {
-	t.Helper()
 	ctx := context.Background()
 	names, err := r.BaseTreeFiles(ctx, commit)
 	if err != nil {
