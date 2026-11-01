@@ -41,13 +41,12 @@
 ## 3. 코드와 테스트 규칙
 
 - **구조 하드 상한**(structurecheck, merge를 막음): production 파일 600, 테스트 파일 900, 함수 100 logical lines, cyclomatic 15, nesting 4. `go/format` 결과와 다르면 실패다. 수동 예외는 없다.
-- **금지 어휘**(식별자·파일명·테스트, 대소문자 무시 부분 일치): recover, recovery, resume, settle, settlement, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common. 재기동 초기화는 reset이라 부른다.
 - 오류는 원인별 sentinel·타입으로 구분한다. Task 상태 전이는 graph의 순수 함수와 store 메서드에서만 한다.
 - 동시성은 Mutex·context·채널만 쓰고 전역 가변 상태를 두지 않는다. `core/engine`·`core/agent`는 Clock을 주입받고 `time.Now`·`time.Sleep`을 직접 부르지 않는다.
 - 플랫폼 분기는 `core/gate/process_*`와 OS 경계 파일에만 둔다. OS 전용 테스트 파일은 없고 모든 테스트는 Linux·Windows에서 통과한다.
 - interface는 소비자가 정의한다. 환경변수로 동작을 바꾸지 않는다. 로그는 slog JSON stderr 하나다. 주석은 코드로 알 수 없는 이유만 쓴다.
 - **테스트.** 테스트는 요구한 동작이 없으면 실패해야 한다. 같은 동작을 여러 층에서 중복 검사하지 않는다: 순수 표 테스트 / 가짜 Git·scripted provider로 tick을 직접 부르는 엔진 테스트 / 실제 실행 스모크(`core/gitops` smoke, `core/gate` process, `core/agent` boundary, 콘솔 browser). 같은 약속의 새 입력은 기존 표에 더한다. sleep·polling 대신 신호 채널과 `t.Deadline()`을 쓰고 외부 network·mock 프레임워크를 쓰지 않는다. 구현을 다시 적은 단언, 문서·소스 글자 단언(금지·보안 확인 제외), 테스트에서만 쓰는 production 코드는 두지 않는다. 지운 동작의 테스트는 동작과 함께 지운다.
-- `core/policy`가 기계 검사하는 것: import 방향과 직접 의존, OS 전용 테스트 부재, 금지 어휘, engine·agent의 time 직접 호출, `os/exec` 허용 4파일, `core/gitops` 밖 `git` 실행 금지.
+- `core/policy`가 기계 검사하는 것: import 방향과 직접 의존, OS 전용 테스트 부재, engine·agent의 time 직접 호출, `os/exec` 허용 4파일, `core/gitops` 밖 `git` 실행 금지.
 
 ## 4. 실행 모델
 
