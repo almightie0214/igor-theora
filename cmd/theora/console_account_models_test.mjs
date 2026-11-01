@@ -115,7 +115,7 @@ for(const asset of ['views.js','console.js','design.js'])assert.doesNotMatch(awa
 console.log('PASS registered provider: key-only Orca dialog and account group; no Coral ID literals in UI');
 
 // A fresh controller on /usage must bind the source before it receives its base.
-apiOverrides.set('/api/usage',{available:true,home_available:true,history_available:true,from:'2026-01-01T00:00:00Z',to:'2026-01-02T00:00:00Z',zone:'UTC',bucket:'day',by:'provider',filters:{},facets:{},total:{coverage:{total:0}},rows:[],series:[],quotas:[],observations:[],relations:[]});
+apiOverrides.set('/api/usage',{available:true,home_available:true,from:'2026-01-01T00:00:00Z',to:'2026-01-02T00:00:00Z',zone:'UTC',bucket:'day',by:'provider',filters:{},facets:{},total:{coverage:{total:0}},rows:[],series:[],quotas:[],observations:[],relations:[]});
 apiOverrides.set('/api/quotas',[{provider:'orca',key:'orca',rank:1,name:'API key',kind:'api_key',connected:true,windows:[]}]);
 boot('http://fixture.invalid/usage');await flush();
 const usageBase=baseFor('A');usageBase.snapshot.providers=[extraProvider,...providerRows];

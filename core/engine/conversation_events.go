@@ -72,11 +72,6 @@ func RunRequests(events []store.Event) ([]codex.Request, error) {
 	return agent.AssembleRequests(requestRecords(events))
 }
 
-// Verifies replacement payloads without changing stored events.
-func CompactRequests(events []store.Event) ([]json.RawMessage, error) {
-	return agent.CompactRequests(requestRecords(events))
-}
-
 func requestRecords(events []store.Event) []agent.EventRecord {
 	records := make([]agent.EventRecord, len(events))
 	for i, event := range events {

@@ -2,8 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -18,11 +16,9 @@ const taskQuestionBody = "T-4 · 필요: 선택\n이유: 사람 결정\n추천: 
 func TestTaskQuestionStorage(t *testing.T) {
 	t.Run("concurrent identity and explicit settings", checkTaskQuestionIdentity)
 	t.Run("source and write failures", checkTaskQuestionFailure)
-	t.Run("schema failure rolls back additions", checkTaskQuestionSchemaFailure)
 	t.Run("reserved user requests", checkTaskQuestionRequests)
 	t.Run("reset keeps only current unanswered context", checkTaskQuestionReset)
 	t.Run("reset write failures roll back across connections", checkTaskQuestionResetFailure)
-	t.Run("context version migration", checkTaskQuestionContextOpen)
 }
 
 func checkTaskQuestionIdentity(t *testing.T) {
@@ -188,49 +184,6 @@ func checkTaskQuestionFailure(t *testing.T) {
 	inputCount(t, s.db, `SELECT count(*) FROM design_turns WHERE answer='different'`, 0)
 }
 
-func taskQuestionOldDB(t *testing.T) string {
-	path := filepath.Join(t.TempDir(), "old.sqlite3")
-	s, err := Open(path)
-	designError(t, err, nil)
-	for _, query := range []string{
-		`DROP TRIGGER task_inputs_add`,
-		`DROP TRIGGER task_chat_delete`,
-		`DROP INDEX task_chat_task`,
-		`DROP INDEX task_chat_question`,
-		`ALTER TABLE design_chats DROP COLUMN task_goal_id`,
-		`ALTER TABLE design_chats DROP COLUMN task_id`,
-		`ALTER TABLE design_chats DROP COLUMN context_version`,
-		`ALTER TABLE design_turns DROP COLUMN task_question_seq`,
-		`INSERT INTO design_chats(title,created_at,updated_at) VALUES('existing','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`,
-	} {
-		_, err = s.db.Exec(query)
-		designError(t, err, nil)
-	}
-	designError(t, s.Close(), nil)
-	return path
-}
-
-func checkTaskQuestionSchemaFailure(t *testing.T) {
-	path := taskQuestionOldDB(t)
-	db, err := sql.Open("sqlite", writerDSN(path))
-	designError(t, err, nil)
-	defer db.Close()
-	_, err = db.Exec(`CREATE TABLE task_chat_question(id INTEGER)`)
-	designError(t, err, nil)
-	if s, err := Open(path); err == nil {
-		s.Close()
-		t.Fatal("accepted broken schema install")
-	}
-	for _, column := range []struct{ table, name string }{{"design_chats", "task_goal_id"}, {"design_chats", "task_id"}, {"design_turns", "task_question_seq"}} {
-		found, err := columnExists(db, column.table, column.name)
-		designError(t, err, nil)
-		if found {
-			t.Fatal("failed schema install retained column", column)
-		}
-	}
-	inputCount(t, db, `SELECT count(*) FROM sqlite_master WHERE name IN ('task_chat_task','task_chat_delete')`, 0)
-}
-
 func checkTaskQuestionRequests(t *testing.T) {
 	s := newStore(t)
 	ref, _, question := humanQuestionTask(t, s)
@@ -363,46 +316,4 @@ func setTaskQuestionResetState(t *testing.T, s *Store, ref graph.TaskRef, chat, 
 		_, err = s.db.Exec(`UPDATE design_turns SET kind='' WHERE id=?`, turn)
 	}
 	designError(t, err, nil)
-}
-
-func checkTaskQuestionContextOpen(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "version.sqlite3")
-	s, err := Open(path)
-	designError(t, err, nil)
-	_, err = s.db.Exec(`ALTER TABLE design_chats DROP COLUMN context_version`)
-	designError(t, err, nil)
-	designError(t, s.Close(), nil)
-	if reader, err := OpenReadOnly(path); !errors.Is(err, ErrReadSchemaUnsupported) {
-		if reader != nil {
-			reader.Close()
-		}
-		t.Fatalf("read-only accepted absent context version: %v", err)
-	}
-	s, err = Open(path)
-	designError(t, err, nil)
-	ctx, at := context.Background(), designAt()
-	chat, _, err := s.AddDesignTurn(ctx, 0, DesignTurnInput{Text: "user"}, at)
-	designError(t, err, nil)
-	c, _ := readDesignChat(t, s, chat)
-	if c.ContextVersion != 0 {
-		t.Fatal("migrated version is not initial", c)
-	}
-	designError(t, s.ResetDesignChat(ctx, chat, at), nil)
-	designError(t, s.Close(), nil)
-	for range 2 {
-		s, err = Open(path)
-		designError(t, err, nil)
-		c, _ = readDesignChat(t, s, chat)
-		if c.ContextVersion != 1 {
-			t.Fatal("reopen lost context version", c)
-		}
-		designError(t, s.Close(), nil)
-	}
-	s, err = OpenReadOnly(path)
-	designError(t, err, nil)
-	defer s.Close()
-	c, _ = readDesignChat(t, s, chat)
-	if c.ContextVersion != 1 {
-		t.Fatal("read-only lost context version", c)
-	}
 }

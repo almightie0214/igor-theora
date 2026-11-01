@@ -25,7 +25,7 @@ async function checkNavigationAndDetail() {
  assert.ok(!requests.slice(before).some(p=>/^\/api\/(snapshot|quotas)(\?|$)/.test(p)),'navigation re-read snapshot/quotas');link.remove();
  for(const [path,api,data] of [
   ['/done?view=tasks','/api/project-done',{projects,view:'tasks',rows:[],groups:[],page:1,total:0,counts:counts()}],
-  ['/usage','/api/usage',{available:true,home_available:true,history_available:true,from:'2026-01-01T00:00:00Z',to:'2026-01-02T00:00:00Z',zone:'UTC',bucket:'day',by:'provider',filters:{},facets:{},total:{coverage:{total:0}},rows:[],series:[],quotas:[],observations:[],relations:[]}]]) {
+  ['/usage','/api/usage',{available:true,home_available:true,from:'2026-01-01T00:00:00Z',to:'2026-01-02T00:00:00Z',zone:'UTC',bucket:'day',by:'provider',filters:{},facets:{},total:{coverage:{total:0}},rows:[],series:[],quotas:[],observations:[],relations:[]}]]) {
   let release;apiOverrides.set(api,new Promise(r=>release=r));
   const reading=run('navigate('+JSON.stringify(path)+')');await flush();
   await run("navigate('/tasks?view=status')");await flush();const board=$('board');release(data);await reading;await flush();

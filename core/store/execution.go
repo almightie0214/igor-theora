@@ -43,13 +43,6 @@ func (s *Store) executionSelection(ctx context.Context, request ExecutionRequest
 	if request.ExpectedGeneration < 0 {
 		return 0, fmt.Errorf("negative expected execution generation")
 	}
-	control, err := s.ExecutionControl(ctx)
-	if err != nil {
-		return 0, err
-	}
-	if !control.Supported {
-		return 0, ErrExecutionSchemaUnsupported
-	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: !apply})
 	if err != nil {
 		return 0, fmt.Errorf("begin execution selection: %w", err)
@@ -143,13 +136,6 @@ func writeExecutionSelection(ctx context.Context, tx *sql.Tx, request ExecutionR
 func (s *Store) SetExecutionAutoStart(ctx context.Context, enabled bool, expected int64) (generation int64, err error) {
 	if expected < 0 {
 		return 0, fmt.Errorf("negative expected execution generation")
-	}
-	control, err := s.ExecutionControl(ctx)
-	if err != nil {
-		return 0, err
-	}
-	if !control.Supported {
-		return 0, ErrExecutionSchemaUnsupported
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

@@ -633,17 +633,13 @@ func checkGoalPriority(t *testing.T) {
 	ctx := context.Background()
 	addExecutionGoal(t, s, "a", "a")
 	addExecutionGoal(t, s, "b", "a")
-	// Open must supplement databases whose Goal rows predate the priority column.
-	if _, err := s.db.Exec("ALTER TABLE goals DROP COLUMN priority"); err != nil {
-		t.Fatal(err)
-	}
 	other, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	checkGoalPositions(t, other, 0, map[string]int{"a": 0, "b": 0})
 	if _, err := other.db.Exec("UPDATE goals SET priority=-1 WHERE id='a'"); err == nil {
-		t.Fatal("supplemented priority permits negative values")
+		t.Fatal("priority permits negative values")
 	}
 	if err := other.Close(); err != nil {
 		t.Fatal(err)

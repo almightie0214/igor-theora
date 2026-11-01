@@ -45,7 +45,7 @@ async function checkViews() {
  }
  const measure=n=>({recorded:n,confirmed:n,confirmed_n:1});
  const aggregate={tokens:Object.fromEntries(['input','uncached','cached','output','write','write_5m','write_1h','input_output'].map(k=>[k,measure(20)])),hit:.5,reuse:.2,hit_input:20,hit_cached:10,reuse_sum:.2,coverage:{total:1,hit_n:1,hit_m:1,reuse_n:1,reuse_m:1}};
- const usage={available:true,home_available:true,history_available:true,as_of:'2026-01-01T00:00:00Z',from:'2026-01-01T00:00:00Z',to:'2026-01-02T00:00:00Z',zone:'UTC',by:'goal',facets:{},filters:{},quotas:[],series:[],relations:[],total:aggregate,rows:[{...aggregate,tokens:{...aggregate.tokens},key:'A/g'}]};
+ const usage={available:true,home_available:true,as_of:'2026-01-01T00:00:00Z',from:'2026-01-01T00:00:00Z',to:'2026-01-02T00:00:00Z',zone:'UTC',by:'goal',facets:{},filters:{},quotas:[],series:[],relations:[],total:aggregate,rows:[{...aggregate,tokens:{...aggregate.tokens},key:'A/g'}]};
  apiOverrides.set('/api/usage',usage);await move('/usage');
  const usageTable=()=>document.querySelector('[data-table="usage-analysis"]');
  const widths=table=>table.querySelectorAll('col').map(col=>Number(col.getAttribute('width')));

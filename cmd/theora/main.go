@@ -138,11 +138,11 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		return a, err
 	}
 	if len(words) == 0 {
-		return a, errors.New("usage: theora <project add|project remove|project rename|project path|project list|login|logout|goal add|goal show|compare add|goal update|goal close|goal revert|goal issue|goal stop|goal start|run|start|stop|status|log|events compact|task reopen|task tell|usage|retro metrics|retro attempts|ui|window|gate|uicheck|version>")
+		return a, errors.New("usage: theora <project add|project remove|project rename|project path|project list|login|logout|goal add|goal show|compare add|goal update|goal close|goal revert|goal issue|goal stop|goal start|run|start|stop|status|log|task reopen|task tell|usage|retro metrics|retro attempts|ui|window|gate|uicheck|version>")
 	}
 	a.command, a.values = words[0], words[1:]
 	switch a.command {
-	case "goal", "task", "events", "ui", "retro", "compare", "project":
+	case "goal", "task", "ui", "retro", "compare", "project":
 		if len(a.values) > 0 {
 			a.command += " " + a.values[0]
 			a.values = a.values[1:]
@@ -159,7 +159,7 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	if strings.TrimSpace(a.project) == "" {
 		return errors.New("--project must not be blank")
 	}
-	counts := map[string][2]int{"project add": {1, 1}, "project list": {0, 0}, "project remove": {1, 1}, "project rename": {2, 2}, "project path": {2, 2}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "start": {0, 1}, "stop": {0, 1}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "goal show": {1, 1}, "compare add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal revert": {1, 1}, "goal issue": {1, 1}, "goal stop": {1, 1}, "goal start": {1, 1}, "task reopen": {1, 1}, "task tell": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "retro metrics": {0, 0}, "retro attempts": {0, 0}, "uicheck": {0, 0}, "window": {0, 0}, "version": {0, 0}}
+	counts := map[string][2]int{"project add": {1, 1}, "project list": {0, 0}, "project remove": {1, 1}, "project rename": {2, 2}, "project path": {2, 2}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "start": {0, 1}, "stop": {0, 1}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "goal show": {1, 1}, "compare add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal revert": {1, 1}, "goal issue": {1, 1}, "goal stop": {1, 1}, "goal start": {1, 1}, "task reopen": {1, 1}, "task tell": {2, 2}, "gate": {0, 0}, "retro metrics": {0, 0}, "retro attempts": {0, 0}, "uicheck": {0, 0}, "window": {0, 0}, "version": {0, 0}}
 	count, ok := counts[a.command]
 	if !ok || len(a.values) < count[0] || len(a.values) > count[1] {
 		return fmt.Errorf("invalid command or arguments for %q", a.command)
@@ -299,9 +299,6 @@ func dispatchSettingsFree(ctx context.Context, a arguments, cwd string, out, std
 			return 1, true, err
 		}
 		code, err := uicheckCommand(ctx, a, out)
-		return code, true, err
-	case "events compact":
-		code, err := eventsCompact(ctx, a.project, out, stderr)
 		return code, true, err
 	}
 	return 0, false, nil

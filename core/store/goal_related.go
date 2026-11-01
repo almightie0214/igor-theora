@@ -9,19 +9,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-func ensureGoalRelated(ctx context.Context, tx *sql.Tx) error {
-	var found bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_table_info('goals') WHERE name='related_goals')`).Scan(&found); err != nil {
-		return err
-	}
-	if !found {
-		if _, err := tx.ExecContext(ctx, `ALTER TABLE goals ADD COLUMN related_goals TEXT NOT NULL DEFAULT '[]'`); err != nil {
-			return fmt.Errorf("install related goals: %w", err)
-		}
-	}
-	return nil
-}
-
 // Use the card parser so stored and direct writer values follow the same format rules.
 func parseGoalRelated(id, raw string) ([]string, error) {
 	data, err := json.Marshal(map[string]any{"id": id, "title": "Related goals", "spec": "Related goals", "related_goals": json.RawMessage(raw)})

@@ -45,7 +45,6 @@ type analysisTotal struct {
 type analysisPage struct {
 	Available, Partial bool
 	HomeAvailable      bool       `json:"home_available"`
-	HistoryAvailable   bool       `json:"history_available"`
 	CollectedSince     *time.Time `json:"collected_since"`
 	Total              *analysisTotal
 	Coverage           json.RawMessage
@@ -135,7 +134,7 @@ func checkAnalysisSources(t *testing.T) {
 	}
 	before := []any{analysisFiles(t, home), analysisFiles(t, a), analysisFiles(t, b)}
 	page := analysisRead(t, sa, a, analysisPath+"&by=task")
-	compareEqual(t, []any{page.Available, page.Partial, page.HomeAvailable, page.HistoryAvailable, len(page.Sources), len(page.Rows), len(page.Series), len(page.Quotas), len(page.Observations)}, []any{true, false, true, true, 2, 2, 1, 2, 2})
+	compareEqual(t, []any{page.Available, page.Partial, page.HomeAvailable, len(page.Sources), len(page.Rows), len(page.Series), len(page.Quotas), len(page.Observations)}, []any{true, false, true, 2, 2, 1, 2, 2})
 	compareEqual(t, page.CollectedSince.Equal(at), true)
 	compareEqual(t, page.Total.Tokens["input"], analysisMetric{Recorded: 1400, Confirmed: 1100, ConfirmedN: 2, UnknownN: 1})
 	compareEqual(t, []int64{page.Total.Coverage.Total, page.Total.Coverage.HitN, page.Total.Coverage.ReuseN}, []int64{3, 2, 2})
@@ -349,7 +348,7 @@ func checkAnalysisFailures(t *testing.T) {
 }
 
 func checkAnalysisHome(t *testing.T) {
-	for _, state := range []string{"absent", "old", "broken", "query_error"} {
+	for _, state := range []string{"absent", "broken", "query_error"} {
 		t.Run(state, func(t *testing.T) {
 			home, a, _, sa, _ := analysisFixture(t)
 			path := filepath.Join(home, ".theora", "data", "core.sqlite3")
@@ -363,11 +362,7 @@ func checkAnalysisHome(t *testing.T) {
 					db, err := sql.Open("sqlite", path)
 					compareEqual(t, err, nil)
 					defer db.Close()
-					table := "quota_observations"
-					if state == "query_error" {
-						table = "quotas"
-					}
-					_, err = db.Exec("DROP TABLE " + table)
+					_, err = db.Exec("DROP TABLE quotas")
 					compareEqual(t, err, nil)
 					compareEqual(t, db.Close(), nil)
 				}
@@ -375,7 +370,7 @@ func checkAnalysisHome(t *testing.T) {
 			before := analysisFiles(t, home)
 			page := analysisRead(t, sa, a, analysisPath)
 			bad := state == "broken" || state == "query_error"
-			compareEqual(t, []any{page.HomeAvailable, page.HistoryAvailable, page.Partial, page.Total.Coverage.Total}, []any{!bad, false, bad, int64(3)})
+			compareEqual(t, []any{page.HomeAvailable, page.Partial, page.Total.Coverage.Total}, []any{!bad, bad, int64(3)})
 			if bad && (len(page.Errors) != 1 || page.Errors[0].Source != "home") {
 				t.Fatal(page.Errors)
 			}

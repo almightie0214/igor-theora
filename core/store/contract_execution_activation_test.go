@@ -20,7 +20,9 @@ func checkCompareSelection(t *testing.T) {
 			if err := s.AddGoal(ctx, graph.Goal{ID: goal}, []graph.Task{{GoalID: goal, ID: "a", Status: graph.ReadyStatus, Compare: `{"pair":1}`}}, nil); err != nil {
 				t.Fatal(err)
 			}
-			seedOldControl(t, s, true)
+			if _, err := s.db.Exec("UPDATE run_control SET auto_start=1,command_generation=7 WHERE id=1"); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := s.db.Exec("UPDATE goals SET stopped=? WHERE id=?", stopped, goal); err != nil {
 				t.Fatal(err)
 			}

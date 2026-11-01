@@ -328,91 +328,6 @@ func checkStoreCacheStats(t *testing.T) {
 	t.Cleanup(func() { s.Close() })
 	checkCacheReport(t, s, ctx, day(0), day(0), want)
 	checkCacheReport(t, s, ctx, day(20), day(0), []CacheRow{})
-	t.Run("rebuilt runs keep cache", func(t *testing.T) { checkCacheAcrossRunsRebuild(t, ctx) })
-	t.Run("replace cache trigger", checkCacheTriggerChange)
-}
-
-func checkCacheAcrossRunsRebuild(t *testing.T, ctx context.Context) {
-	path := filepath.Join(t.TempDir(), "cache.sqlite3")
-	s := runsStoreWithDefinition(t, path, "native", strings.Replace(schema, ",'release'", "", 1))
-	ref := addTasks(t, s)
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	// This open rebuilds runs for the missing stage, so the column and the trigger must both return.
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	at := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
-	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AppendEvent(ctx, id, "model_response", cachePayload("prefix", "m"), at); err != nil {
-		t.Fatal(err)
-	}
-	checkCacheReport(t, s, ctx, at, at, []CacheRow{{ID: "claude/m", Counts: map[string]int64{"follows": 1, "prefix": 1, "input": 10, "cached": 4, "write": 1}}})
-	if err := s.AppendEvent(ctx, id, "model_response", cachePayload("target", "m"), at); err != nil {
-		t.Fatal(err)
-	}
-	checkCacheReport(t, s, ctx, at, at, []CacheRow{{ID: "claude/m", Counts: map[string]int64{"follows": 2, "prefix": 1, "target": 1, "input": 20, "cached": 8, "write": 2}}})
-}
-
-func checkCacheTriggerChange(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "cache.sqlite3")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-	ref := addTasks(t, s)
-	const key = `'$."'||COALESCE(json_extract(NEW.payload,'$.Provider'),'')||'/'||json_extract(NEW.payload,'$.Cache.TTL')||'"'`
-	const reason = key + `||'.'||json_extract(NEW.payload,'$.Cache.Result')`
-	const follows = key + `||'.follows'`
-	const body = `CREATE TRIGGER runs_cache_add AFTER INSERT ON events
-WHEN NEW.kind='model_response' AND json_type(NEW.payload,'$.Cache')='object' BEGIN
- UPDATE runs SET cache=json_set(COALESCE(cache,'{}'),
- ` + reason + `,COALESCE(json_extract(cache,` + reason + `),0)+1,
- ` + follows + `,COALESCE(json_extract(cache,` + follows + `),0)+1)
- WHERE id=NEW.run_id AND COALESCE(json_extract(NEW.payload,'$.Cache.Result'),'')<>'';
- UPDATE runs SET cache=json_set(COALESCE(cache,'{}'),
- ` + follows + `,COALESCE(json_extract(cache,` + follows + `),0)+1)
- WHERE id=NEW.run_id AND COALESCE(json_extract(NEW.payload,'$.Cache.Result'),'')='';
-END`
-	if _, err := s.db.Exec("DROP TRIGGER runs_cache_add;" + body); err != nil {
-		t.Fatal(err)
-	}
-	at := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
-	startCacheRun(t, s, ctx, ref, 1, at, `{"Provider":"claude","Model":"m","Cache":{"Result":"prefix","TTL":"1h","Add":{"input":10}}}`)
-	const sums = `{"claude/1h":{"prefix":1,"follows":1}}`
-	checkStoredCache(t, s, sums)
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	for round := 2; round <= 3; round++ {
-		s, err = Open(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		checkStoredCache(t, s, sums)
-		if round == 2 {
-			checkCacheReport(t, s, ctx, at, time.Time{}, []CacheRow{})
-		}
-		startCacheRun(t, s, ctx, ref, round, at.Add(time.Hour), cachePayload("", "m"))
-		checkCacheReport(t, s, ctx, at, at.Add(time.Hour), []CacheRow{{ID: "claude/m", Counts: map[string]int64{"follows": int64(round - 1), "input": int64(round-1) * 10, "cached": int64(round-1) * 4, "write": int64(round - 1)}}})
-		if err := s.Close(); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-func checkStoredCache(t *testing.T, s *Store, want string) {
-	var got string
-	if err := s.db.QueryRow("SELECT cache FROM runs WHERE cache IS NOT NULL ORDER BY id LIMIT 1").Scan(&got); err != nil || got != want {
-		t.Fatalf("stored cache: %s %v; want %s", got, err, want)
-	}
 }
 
 func checkCacheReport(t *testing.T, s *Store, ctx context.Context, since, start time.Time, want []CacheRow) {
@@ -479,3 +394,11 @@ func wantUsageRows(t *testing.T, s *Store, goal string, want []UsageRow) {
 		t.Fatalf("usage(%q) = %+v, %v; want %+v", goal, got, err, want)
 	}
 }
+
+func noticePastBrief(t *testing.T, s *Store) {
+	_, err := s.db.Exec(noticeBriefRows)
+	designError(t, err, nil)
+}
+
+const noticeBriefRows = `INSERT INTO goals(id,title,spec,created_at) VALUES('theora-briefer','Telegram briefings','Reserved for brief runs','2026-01-01T00:00:00Z') ON CONFLICT(id) DO NOTHING;
+ INSERT INTO tasks(goal_id,id,title,spec,status,blocked_reason,created_at,updated_at) VALUES('theora-briefer','briefer','Telegram briefings','Reserved for brief runs','blocked','closed: reserved for brief runs','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z') ON CONFLICT(goal_id,id) DO NOTHING`

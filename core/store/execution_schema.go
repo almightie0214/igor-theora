@@ -5,51 +5,25 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"regexp"
-	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// Unsupported read-only projects can still supply board data.
 type ExecutionControl struct {
-	Supported  bool
 	AutoStart  bool
 	Generation int64
 }
 
-// Separate from board columns, which also read old databases.
 // GoalReviewRunID is a live slot-free attempt 0 review, not an attempt.
 type TaskExecution struct {
 	Selected                                       bool
 	Generation, FirstRequestOrder, GoalReviewRunID int64
 }
 
-var ErrExecutionSchemaUnsupported = errors.New("database does not support execution state")
-
 func (s *Store) ExecutionControl(ctx context.Context) (ExecutionControl, error) {
 	var c ExecutionControl
-	var columns int
-	err := s.db.QueryRowContext(ctx, `SELECT
- (SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name IN ('execution_selected','command_generation'))+
- (SELECT COUNT(*) FROM pragma_table_info('goals') WHERE name='first_request_order')+
- (SELECT COUNT(*) FROM pragma_table_info('run_control') WHERE name IN ('auto_start','command_generation'))`).Scan(&columns)
-	if err != nil {
-		return c, fmt.Errorf("inspect execution columns: %w", err)
-	}
-	if columns == 0 {
-		return c, nil
-	}
-	if columns != 5 {
-		// Execution columns are committed together, so a partial set is invalid.
-		return c, fmt.Errorf("%w: %d of 5 execution columns", ErrExecutionSchemaUnsupported, columns)
-	}
-	c.Supported = true
-	err = s.db.QueryRowContext(ctx, "SELECT auto_start,command_generation FROM run_control WHERE id=1").Scan(&c.AutoStart, &c.Generation)
-	if errors.Is(err, sql.ErrNoRows) {
-		return c, nil
-	}
+	err := s.db.QueryRowContext(ctx, "SELECT auto_start,command_generation FROM run_control WHERE id=1").Scan(&c.AutoStart, &c.Generation)
 	if err != nil {
 		return c, fmt.Errorf("read execution control: %w", err)
 	}
@@ -62,9 +36,6 @@ func (s *Store) ResetExecution(ctx context.Context) (generation int64, err error
 	control, err := s.ExecutionControl(ctx)
 	if err != nil {
 		return 0, err
-	}
-	if !control.Supported {
-		return 0, ErrExecutionSchemaUnsupported
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -128,14 +99,7 @@ func pauseColdComparisons(ctx context.Context, tx *sql.Tx) error {
 
 func (s *Store) TaskExecution(ctx context.Context, ref graph.TaskRef) (TaskExecution, error) {
 	var state TaskExecution
-	control, err := s.ExecutionControl(ctx)
-	if err != nil {
-		return state, err
-	}
-	if !control.Supported {
-		return state, ErrExecutionSchemaUnsupported
-	}
-	err = s.db.QueryRowContext(ctx, `SELECT t.execution_selected,t.command_generation,g.first_request_order,
+	err := s.db.QueryRowContext(ctx, `SELECT t.execution_selected,t.command_generation,g.first_request_order,
  COALESCE((SELECT MAX(r.id) FROM runs r WHERE r.goal_id=t.goal_id AND r.task_id=t.id
  AND t.id='goal-review' AND r.stage='goal_review' AND r.attempt=0 AND r.status='running'),0)
  FROM tasks t JOIN goals g ON g.id=t.goal_id WHERE t.goal_id=? AND t.id=?`, ref.GoalID, ref.ID).Scan(&state.Selected, &state.Generation, &state.FirstRequestOrder, &state.GoalReviewRunID)
@@ -157,121 +121,4 @@ func executionEvents(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 		return nil, fmt.Errorf("read transition Goal review: %w", err)
 	}
 	return []graph.Event{{Kind: graph.UserStopped, GoalReviewRunning: background}, {Kind: graph.ExecutionStarted, AllDependenciesDone: dependenciesDone}}, nil
-}
-
-// The execution columns and CHECK expansion commit together, even for concurrent opens.
-func ensureExecutionSchema(db *sql.DB) (err error) {
-	ctx := context.Background()
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return fmt.Errorf("execution schema connection: %w", err)
-	}
-	defer func() { err = errors.Join(err, conn.Close()) }()
-	if _, err = conn.ExecContext(ctx, "PRAGMA foreign_keys=OFF"); err != nil {
-		return err
-	}
-	defer func() {
-		_, failure := conn.ExecContext(ctx, "PRAGMA foreign_keys=ON")
-		err = errors.Join(err, failure)
-	}()
-	if _, err = conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			_, failure := conn.ExecContext(ctx, "ROLLBACK")
-			err = errors.Join(err, failure)
-		}
-	}()
-	if err = addExecutionColumns(ctx, conn); err != nil {
-		return err
-	}
-	for _, name := range []string{"mode", "target", "execution_contract"} {
-		var found bool
-		if err = conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('run_control') WHERE name=?)", name).Scan(&found); err != nil {
-			return fmt.Errorf("inspect run_control.%s: %w", name, err)
-		}
-		if found {
-			if _, err = conn.ExecContext(ctx, "ALTER TABLE run_control DROP COLUMN "+name); err != nil {
-				return fmt.Errorf("drop run_control.%s: %w", name, err)
-			}
-		}
-	}
-	if _, err = conn.ExecContext(ctx, "INSERT INTO run_control(id) VALUES(1) ON CONFLICT(id) DO NOTHING"); err != nil {
-		return fmt.Errorf("create execution control: %w", err)
-	}
-	if err = expandTaskStatus(ctx, conn); err != nil {
-		return fmt.Errorf("expand task status: %w", err)
-	}
-	_, err = conn.ExecContext(ctx, "COMMIT")
-	return err
-}
-
-func addExecutionColumns(ctx context.Context, conn *sql.Conn) error {
-	for _, column := range []struct{ table, name, domain string }{
-		{"goals", "first_request_order", "first_request_order >= 0"},
-		{"tasks", "execution_selected", "execution_selected IN (0,1)"},
-		{"tasks", "command_generation", "command_generation >= 0"},
-		{"run_control", "auto_start", "auto_start IN (0,1)"},
-		{"run_control", "command_generation", "command_generation >= 0"},
-	} {
-		var found bool
-		if err := conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?) WHERE name=?)", column.table, column.name).Scan(&found); err != nil {
-			return err
-		}
-		if found {
-			continue
-		}
-		if _, err := conn.ExecContext(ctx, "ALTER TABLE "+column.table+" ADD COLUMN "+column.name+" INTEGER NOT NULL DEFAULT 0 CHECK ("+column.domain+")"); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// Reuse the stored definition and column order, keeping appended columns, rowids, indexes and triggers; only the status IN list grows.
-func expandTaskStatus(ctx context.Context, conn *sql.Conn) error {
-	var definition string
-	if err := conn.QueryRowContext(ctx, "SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'").Scan(&definition); err != nil {
-		return err
-	}
-	pattern := regexp.MustCompile(`(?is)\bstatus\s+IN\s*\(([^)]*)\)`)
-	match := pattern.FindStringSubmatch(definition)
-	if match == nil {
-		return fmt.Errorf("tasks status CHECK is missing")
-	}
-	for _, value := range strings.Split(match[1], ",") {
-		if strings.TrimSpace(value) == "'paused'" {
-			return nil
-		}
-	}
-	definition = strings.Replace(definition, match[0], "status IN ("+match[1]+",'paused')", 1)
-	drops, objects, err := tableObjectsSQL(ctx, conn, "tasks")
-	if err != nil {
-		return err
-	}
-	var columns string
-	if err := conn.QueryRowContext(ctx, `SELECT group_concat('"'||replace(name,'"','""')||'"',',') FROM pragma_table_info('tasks')`).Scan(&columns); err != nil {
-		return err
-	}
-	statements := append(drops,
-		"CREATE TABLE tasks_next "+definition[strings.Index(definition, "("):],
-		"INSERT INTO tasks_next(rowid,"+columns+") SELECT rowid,"+columns+" FROM tasks",
-		"DROP TABLE tasks", "ALTER TABLE tasks_next RENAME TO tasks",
-	)
-	for _, statement := range append(statements, objects...) {
-		if _, err := conn.ExecContext(ctx, statement); err != nil {
-			return err
-		}
-	}
-	rows, err := conn.QueryContext(ctx, "PRAGMA foreign_key_check")
-	if err != nil {
-		return err
-	}
-	invalid := rows.Next()
-	err = errors.Join(rows.Err(), rows.Close())
-	if invalid {
-		return errors.Join(fmt.Errorf("execution schema has foreign key violations"), err)
-	}
-	return err
 }

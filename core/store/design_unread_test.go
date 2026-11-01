@@ -12,7 +12,6 @@ func TestDesignUnread(t *testing.T) {
 	t.Run("CompletedTurnsAreCounted", checkUnreadCounts)
 	t.Run("ReadMarksClearRepeatedTurns", checkUnreadReadMarks)
 	t.Run("OtherChatTurnsStayUnread", checkUnreadForeignTurns)
-	t.Run("ColumnAdditionLeavesOldTurnsRead", checkUnreadColumnAddition)
 }
 
 func chatCounts(t *testing.T, s *Store, id int64) DesignChat {
@@ -157,39 +156,5 @@ func checkUnreadForeignTurns(t *testing.T) {
 	}
 	if c := chatCounts(t, s, chat); c.UnreadAnswers != 1 {
 		t.Fatalf("absent chat read changed the owner: %+v", c)
-	}
-}
-
-func checkUnreadColumnAddition(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "unread.sqlite3")
-	s, err := Open(path)
-	designError(t, err, nil)
-	t.Cleanup(func() { designError(t, s.Close(), nil) })
-	ctx, at := context.Background(), designAt()
-	chat, first := newDesignChat(t, s, "old", at)
-	designError(t, s.AnswerDesignTurn(ctx, first, 0, "답", DesignTurnMeta{}, at), nil)
-	for _, statement := range []string{`DROP TRIGGER design_turn_unread`, `ALTER TABLE design_turns DROP COLUMN unread`} {
-		if _, err = s.db.Exec(statement); err != nil {
-			t.Fatal(err)
-		}
-	}
-	designError(t, s.Close(), nil)
-	readOnly, err := OpenReadOnly(path)
-	if readOnly != nil || !errors.Is(err, ErrReadSchemaUnsupported) {
-		t.Fatalf("read open without unread column = %v, %v", readOnly, err)
-	}
-	s, err = Open(path)
-	designError(t, err, nil)
-	if c := chatCounts(t, s, chat); c.UnreadAnswers != 0 || c.UnreadErrors != 0 {
-		t.Fatalf("old turn counted after open: %d/%d", c.UnreadAnswers, c.UnreadErrors)
-	}
-	_, second, err := s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "new"}, at)
-	designError(t, err, nil)
-	designError(t, s.AnswerDesignTurn(ctx, second, 0, "답", DesignTurnMeta{}, at), nil)
-	if c := chatCounts(t, s, chat); c.UnreadAnswers != 1 || c.UnreadErrors != 0 {
-		t.Fatalf("counts after open = %d/%d, want 1/0", c.UnreadAnswers, c.UnreadErrors)
-	}
-	if _, turns := readDesignChat(t, s, chat); turns[0].Unread || !turns[1].Unread {
-		t.Fatalf("marks after open = %+v", turns)
 	}
 }

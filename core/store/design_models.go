@@ -6,21 +6,6 @@ import (
 	"time"
 )
 
-func addDesignChatModel(ctx context.Context, tx *sql.Tx) error {
-	var found int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('design_chats') WHERE name='model'`).Scan(&found); err != nil {
-		return err
-	}
-	if found != 0 {
-		return nil
-	}
-	if _, err := tx.ExecContext(ctx, `ALTER TABLE design_chats ADD COLUMN model TEXT NOT NULL DEFAULT ''`); err != nil {
-		return err
-	}
-	_, err := tx.ExecContext(ctx, `UPDATE design_chats AS c SET model=COALESCE((SELECT CASE WHEN json_valid(t.model) THEN json_remove(t.model,'$.fallback') ELSE t.model END FROM design_turns t WHERE t.chat_id=c.id AND t.model<>'' ORDER BY t.id DESC LIMIT 1),'')`)
-	return err
-}
-
 // Omitted selections use the room under the same lock as input acceptance.
 func designInputSnapshot(ctx context.Context, tx *sql.Tx, chat DesignChat, input DesignTurnInput) (string, error) {
 	if input.RequestedModel == nil && chat.Model != "" {

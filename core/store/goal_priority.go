@@ -16,13 +16,6 @@ func (s *Store) SetGoalPriority(ctx context.Context, goals []string, expected in
 	if expected < 0 {
 		return 0, fmt.Errorf("negative expected execution generation")
 	}
-	control, err := s.ExecutionControl(ctx)
-	if err != nil {
-		return 0, err
-	}
-	if !control.Supported {
-		return 0, ErrExecutionSchemaUnsupported
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("begin goal priority: %w", err)

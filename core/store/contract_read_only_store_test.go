@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
-	"errors"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"net/url"
 	"os"
@@ -26,7 +25,6 @@ func TestReadOnlyStore(t *testing.T) {
 	}{
 		{"StoreReadOnly", checkStoreReadOnly},
 		{"RelatedGoals", checkReadRelatedGoals},
-		{"ReadOnlyControlColumns", checkReadOnlyControlColumns},
 		{"DesignDeliveriesReadOnly", checkDesignDeliveriesReadOnly},
 		{"DesignChoiceSnapshot", checkDesignChoiceSnapshot},
 		{"GoalCardSnapshot", checkGoalCardSnapshot},
@@ -51,8 +49,7 @@ func checkStoreReadOnly(t *testing.T) {
 		}
 	})
 	t.Run("existing", checkReadOnlyExisting)
-	t.Run("schema", checkReadOnlySchema)
-	t.Run("control", checkReadOnlyControl)
+	t.Run("version", checkReadOnlyVersion)
 	t.Run("wal", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "core.sqlite3")
 		s, err := Open(path)
@@ -113,144 +110,32 @@ func checkReadOnlyWrites(t *testing.T, r *Store) {
 	}
 }
 
-func checkReadOnlySchema(t *testing.T) {
-	for _, mutation := range []string{"ALTER TABLE goals DROP COLUMN related_goals", "ALTER TABLE tasks DROP COLUMN compare", "ALTER TABLE tasks DROP COLUMN checks", "DROP TABLE events"} {
-		path := filepath.Join(t.TempDir(), "core.sqlite3")
-		s, err := Open(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.db.Exec(mutation); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.Close(); err != nil {
-			t.Fatal(err)
-		}
-		before := readDatabaseBytes(t, path)
-		r, err := OpenReadOnly(path)
-		if !errors.Is(err, ErrReadSchemaUnsupported) {
-			if r != nil {
-				r.Close()
-			}
-			t.Fatalf("unsupported schema accepted: %v", err)
-		}
-		if !reflect.DeepEqual(before, readDatabaseBytes(t, path)) {
-			t.Fatal("unsupported schema was modified")
-		}
-	}
-	t.Run("design read columns", checkReadOnlyDesignColumns)
-	path := filepath.Join(t.TempDir(), "empty.sqlite3")
-	db, err := sql.Open("sqlite", path)
+func checkReadOnlyVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "unsupported.sqlite3")
+	s, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec("CREATE TABLE unrelated(id INTEGER)"); err != nil {
+	if _, err := s.db.Exec("PRAGMA user_version=2"); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if s, err := OpenReadOnly(path); !errors.Is(err, ErrReadSchemaUnsupported) {
-		if s != nil {
-			s.Close()
-		}
-		t.Fatalf("unrelated database error=%v", err)
-	}
-}
-
-func checkReadOnlyDesignColumns(t *testing.T) {
-	for _, column := range []struct{ table, name string }{
-		{"design_turns", "choice_closed_at"},
-		{"design_turns", "decision"},
-		{"design_chats", "checkpoint"},
-		{"design_turns", "answers"},
-	} {
-		t.Run(column.table+"."+column.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "design.sqlite3")
-			s, err := Open(path)
-			designError(t, err, nil)
-			ctx, at := context.Background(), designAt()
-			chat, turn := newDesignChat(t, s, "stored text", at)
-			designError(t, s.AnswerDesignTurn(ctx, turn, 0, "stored answer", DesignTurnMeta{}, at), nil)
-			_, err = s.db.Exec("ALTER TABLE " + column.table + " DROP COLUMN " + column.name)
-			designError(t, err, nil)
-			designError(t, s.Close(), nil)
-			before := readDatabaseBytes(t, path)
-			r, err := OpenReadOnly(path)
-			if r != nil {
-				r.Close()
-			}
-			designError(t, err, ErrReadSchemaUnsupported)
-			if !bytes.Equal(before, readDatabaseBytes(t, path)) {
-				t.Fatal("unsupported design schema was modified")
-			}
-			s, err = Open(path)
-			designError(t, err, nil)
-			designError(t, s.Close(), nil)
-			r, err = OpenReadOnly(path)
-			designError(t, err, nil)
-			defer r.Close()
-			chats, err := r.DesignChats(ctx)
-			designError(t, err, nil)
-			_, turns, err := r.DesignChat(ctx, chat)
-			designError(t, err, nil)
-			if len(chats) != 1 || chats[0].ID != chat || len(turns) != 1 || turns[0].ID != turn || turns[0].Text != "stored text" || turns[0].Answer != "stored answer" {
-				t.Fatal("write Open did not restore design reads", chats, turns)
-			}
-		})
-	}
-}
-
-func checkReadOnlyControlColumns(t *testing.T) {
-	s, path := newExecutionStore(t)
-	seedOldControl(t, s, true)
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	want := ExecutionControl{Supported: true, AutoStart: true, Generation: 7}
-	before, err := ReadExecutionControl(context.Background(), path)
-	if err != nil || before != want {
-		t.Fatal(before, err)
-	}
-	s, err = Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertControlColumns(t, s, "id,auto_start,command_generation,attempt_choices_active,task_inputs_active")
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	after, err := ReadExecutionControl(context.Background(), path)
-	if err != nil || after != want {
-		t.Fatal(after, err)
-	}
-}
-
-func checkReadOnlyControl(t *testing.T) {
-	ctx := context.Background()
-	s, path := newExecutionStore(t)
-	for _, step := range []struct {
-		mutation string
-		want     error
-	}{
-		{"UPDATE run_control SET auto_start=1,command_generation=4", nil},
-		{"ALTER TABLE run_control ADD COLUMN execution_contract INTEGER NOT NULL DEFAULT 0", nil},
-		{"ALTER TABLE goals DROP COLUMN priority", nil},
-		{"ALTER TABLE goals DROP COLUMN first_request_order", ErrExecutionSchemaUnsupported},
-		{"DROP TABLE tasks", ErrReadSchemaUnsupported},
-	} {
-		if _, err := s.db.Exec(step.mutation); err != nil {
-			t.Fatal(err)
+	before := readDatabaseBytes(t, path)
+	for _, open := range []func(string) (*Store, error){OpenReadOnly, func(path string) (*Store, error) {
+		_, err := ReadExecutionControl(context.Background(), path)
+		return nil, err
+	}} {
+		r, err := open(path)
+		if r != nil {
+			r.Close()
 		}
-		control, err := ReadExecutionControl(ctx, path)
-		if step.want != nil {
-			if !errors.Is(err, step.want) {
-				t.Fatalf("%s: %+v %v", step.mutation, control, err)
-			}
-			continue
+		if err == nil || !strings.Contains(err.Error(), "DB 초기화 필요") {
+			t.Fatalf("unsupported version accepted: %v", err)
 		}
-		if err != nil || !control.Supported || !control.AutoStart || control.Generation != 4 {
-			t.Fatalf("%s: %+v %v", step.mutation, control, err)
+		if !bytes.Equal(before, readDatabaseBytes(t, path)) {
+			t.Fatal("rejected read changed the database")
 		}
 	}
 }
@@ -262,7 +147,7 @@ func checkReadOnlyExisting(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := addTasks(t, s)
-	// General Open fills these numbers; a read must leave them untouched.
+	// A read must leave stored sequence numbers untouched.
 	if _, err := s.db.Exec("UPDATE tasks SET seq=NULL WHERE goal_id=? AND id<>?", ref.GoalID, ref.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -371,17 +256,6 @@ func seedReadOnlyDeliveries(t *testing.T, path string) (int64, int64) {
 	designError(t, err, nil)
 	empty, err := s.AddDesignChat(ctx, "sandbox", nil, at)
 	designError(t, err, nil)
-	// Model a pre-queue writer: Open, not a display query, must fill the source.
-	_, err = s.db.Exec(`UPDATE design_turns SET source_turn_id=NULL,accepts_choices=0 WHERE chat_id=? AND kind='review'`, d.ChatID)
-	designError(t, err, nil)
-	var before, after int64
-	designError(t, s.db.QueryRow(`SELECT total_changes()`).Scan(&before), nil)
-	stored, err := s.DesignDeliveries(ctx, d.ChatID)
-	designError(t, err, nil)
-	designError(t, s.db.QueryRow(`SELECT total_changes()`).Scan(&after), nil)
-	if len(stored) != 3 || stored[1].SourceTurnID != nil || stored[1].AcceptsChoices || before != after {
-		t.Fatalf("writer delivery query supplemented source: %+v, changes %d -> %d", stored, before, after)
-	}
 	designError(t, s.Close(), nil)
 	return d.ChatID, empty
 }

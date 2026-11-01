@@ -111,7 +111,7 @@ func usageQuotaHomeView(result consoleRow, quotas []store.Quota, history store.Q
 		}
 	}
 	result["quotas"], result["observations"] = quotas, observations
-	result["history_available"], result["collected_since"] = history.HistoryAvailable, history.CollectedSince
+	result["collected_since"] = history.CollectedSince
 	if err != nil {
 		usageReadError(result, "home", "account quota data could not be read")
 	}

@@ -865,13 +865,6 @@ func caseRestartRefreshTransparent(t *testing.T) {
 	if mainRequest, err := hasMainRequest(events[2:]); err != nil || mainRequest {
 		t.Fatalf("refresh counts as answer delivery: %v %v", mainRequest, err)
 	}
-	payloads, err := CompactRequests(events)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.db.ReplaceRequestPayloads(f.ctx, a.runID, payloads); err != nil {
-		t.Fatal(err)
-	}
 	checkRefreshRestart(t, f, want, main.Target())
 }
 

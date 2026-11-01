@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -11,42 +10,8 @@ import (
 
 func TestJudgeUsage(t *testing.T) {
 	t.Run("AssistantReviewFresh", judgeUsageAssistantReviewFresh)
-	t.Run("AssistantReviewExisting", judgeUsageAssistantReviewExisting)
 	t.Run("AssistantReviewInvalidPurpose", judgeUsageAssistantReviewInvalidPurpose)
-	t.Run("MemoryPurpose", judgeUsageMemoryPurpose)
 	t.Run("SourceTotals", judgeUsageSourceTotals)
-}
-
-func judgeUsageMemoryPurpose(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "core.sqlite3")
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(`CREATE TABLE judge_usage (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, purpose TEXT NOT NULL CHECK (purpose IN ('relevant_files','curator','lessons','assistant_detect','assistant_review')), goal_id TEXT NOT NULL, task_id TEXT NOT NULL, run_id INTEGER, model TEXT NOT NULL, requests INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '')`); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Date(2026, 10, 10, 14, 30, 0, 0, time.UTC)
-	if _, err := db.Exec(`INSERT INTO judge_usage(at,purpose,goal_id,task_id,model,requests,input_tokens,output_tokens) VALUES(?,?,?,?,?,?,?,?)`, timestamp(now), "assistant_review", "g", "a", "jev", 2, 40, 1); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	ctx := context.Background()
-	if err := s.AddJudgeUsage(ctx, JudgeUsage{At: now, Purpose: "memory", GoalID: "g", TaskID: "a", Model: "jev", Requests: 1}); err != nil {
-		t.Fatalf("reopened CHECK rejected memory: %v", err)
-	}
-	tasks, err := s.JudgeUsageBy(ctx, "g")
-	if err != nil || tasks["a"].Requests != 3 {
-		t.Fatalf("tasks = %+v, %v", tasks, err)
-	}
 }
 
 func judgeUsageAssistantReviewFresh(t *testing.T) {
@@ -88,84 +53,6 @@ func judgeUsageAssistantReviewFresh(t *testing.T) {
 	}
 	defer s.Close()
 	checkJudgeSums(t, s, now)
-}
-
-func judgeUsageBeforeReview(t *testing.T) string {
-	path := filepath.Join(t.TempDir(), "core.sqlite3")
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(`CREATE TABLE judge_usage (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, purpose TEXT NOT NULL CHECK (purpose IN ('relevant_files','curator','lessons','assistant_detect')), goal_id TEXT NOT NULL, task_id TEXT NOT NULL, run_id INTEGER, model TEXT NOT NULL, requests INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '')`); err != nil {
-		t.Fatal(err)
-	}
-	at := timestamp(time.Date(2026, 10, 10, 14, 30, 0, 0, time.UTC))
-	for _, requests := range []int{2, 9} {
-		if _, err := db.Exec(`INSERT INTO judge_usage(at,purpose,goal_id,task_id,model,requests,input_tokens,output_tokens) VALUES(?,?,?,?,?,?,?,?)`, at, "assistant_detect", "g", "a", "jev", requests, 40, 1); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Delete the highest id so retaining rows alone cannot retain the next generated id.
-	if _, err := db.Exec(`DELETE FROM judge_usage WHERE id=2`); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-func judgeUsageAssistantReviewExisting(t *testing.T) {
-	path := judgeUsageBeforeReview(t)
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	ctx := context.Background()
-	// Local midnight is the preceding UTC day, shared with the retained row.
-	now := time.Date(2026, 10, 11, 0, 30, 0, 0, time.FixedZone("KST", 9*3600))
-	if err := s.AddJudgeUsage(ctx, JudgeUsage{At: now.Add(-24 * time.Hour), Purpose: "assistant_review", GoalID: "g", TaskID: "a", RunID: 7, Model: "jev", Requests: 1, InputTokens: 5, OutputTokens: 1}); err != nil {
-		t.Fatal("reopened CHECK rejected assistant_review:", err)
-	}
-	if err := s.AddJudgeUsage(ctx, JudgeUsage{At: now, Purpose: "review", GoalID: "g", TaskID: "a", Model: "jev"}); err == nil {
-		t.Fatal("reopened CHECK accepted review")
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s, err = Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if err := s.AddJudgeUsage(ctx, JudgeUsage{At: now, Purpose: "assistant_review", GoalID: "h", TaskID: "b", RunID: 8, Model: "jev", Requests: 4, InputTokens: 9, OutputTokens: 2}); err != nil {
-		t.Fatal("second open rejected assistant_review:", err)
-	}
-	var count int
-	var ids string
-	if err := s.db.QueryRow(`SELECT COUNT(*),group_concat(id) FROM judge_usage`).Scan(&count, &ids); err != nil || count != 3 || ids != "1,3,4" {
-		t.Fatalf("rows = %d %q %v; want retained id 1 and fresh ids 3,4", count, ids, err)
-	}
-	checkJudgeReviewSums(t, s, now)
-}
-
-func checkJudgeReviewSums(t *testing.T, s *Store, now time.Time) {
-	ctx := context.Background()
-	totals, err := s.JudgeTotals(ctx, now)
-	want := JudgeTotals{Today: JudgeTotal{6, 49, 3, 49, 2}, Month: JudgeTotal{7, 54, 4, 54, 3}, All: JudgeTotal{7, 54, 4, 54, 3}}
-	if err != nil || totals != want {
-		t.Fatalf("totals = %+v, %v; want %+v", totals, err, want)
-	}
-	goals, err := s.JudgeUsageBy(ctx, "")
-	if err != nil || !reflect.DeepEqual(goals, map[string]JudgeTotal{"g": {3, 45, 2, 45, 2}, "h": {4, 9, 2, 9, 1}}) {
-		t.Fatalf("goals = %+v, %v", goals, err)
-	}
-	tasks, err := s.JudgeUsageBy(ctx, "g")
-	if err != nil || !reflect.DeepEqual(tasks, map[string]JudgeTotal{"a": {3, 45, 2, 45, 2}}) {
-		t.Fatalf("tasks = %+v, %v", tasks, err)
-	}
 }
 
 func judgeUsageAssistantReviewInvalidPurpose(t *testing.T) {

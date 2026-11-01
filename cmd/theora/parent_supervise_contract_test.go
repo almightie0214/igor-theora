@@ -608,7 +608,7 @@ func checkColdCandidateSelection(t *testing.T, entries []projectEntry, generatio
 			t.Fatal("automatic child reset execution generation", control.Generation, generations[i])
 		}
 		got = append(got, control.Generation)
-		tasks, err := s.ConsoleTasks(contractContext(t), true)
+		tasks, err := s.ConsoleTasks(contractContext(t))
 		designOK(t, err)
 		for _, task := range tasks {
 			state, err := s.TaskExecution(contractContext(t), graph.TaskRef{GoalID: task.GoalID, ID: task.ID})

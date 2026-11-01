@@ -457,12 +457,6 @@ func checkStoreDesignTurnStop(t *testing.T) {
 	})
 	stoppedAt := at.Add(time.Minute)
 	designError(t, s.StopDesignTurn(ctx, chat, turn, stoppedAt), nil)
-	// An older database has neither the notice column nor the completion trigger.
-	for _, statement := range []string{"DROP TRIGGER design_turn_unread", "ALTER TABLE design_turns DROP COLUMN notice"} {
-		if _, err = s.db.Exec(statement); err != nil {
-			t.Fatal(err)
-		}
-	}
 	designError(t, s.Close(), nil)
 	s, err = Open(path)
 	designError(t, err, nil)

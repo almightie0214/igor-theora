@@ -11,26 +11,6 @@ import (
 
 func executionProject(t *testing.T) string { return filepath.Join(t.TempDir(), "core.sqlite3") }
 
-func seedOldControl(t *testing.T, s *Store, withRow bool) {
-	for _, query := range []string{
-		`DROP TABLE run_control`,
-		`CREATE TABLE run_control (id INTEGER PRIMARY KEY CHECK (id=1),
-		 mode TEXT NOT NULL CHECK (mode IN ('stopped','running','until','draining')),
-		 target TEXT NOT NULL DEFAULT '', execution_contract INTEGER NOT NULL DEFAULT 0 CHECK (execution_contract IN (0,1)),
-		 auto_start INTEGER NOT NULL DEFAULT 0 CHECK (auto_start IN (0,1)),
-		 command_generation INTEGER NOT NULL DEFAULT 0 CHECK (command_generation >= 0))`,
-	} {
-		if _, err := s.db.Exec(query); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if withRow {
-		if _, err := s.db.Exec(`INSERT INTO run_control VALUES(1,'running','g/a',1,1,7)`); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
 func addExecutionGoal(t *testing.T, s *Store, goal string, ids ...string) {
 	var tasks []graph.Task
 	var edges []graph.Edge

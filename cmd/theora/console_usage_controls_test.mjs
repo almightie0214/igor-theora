@@ -17,7 +17,7 @@ run(`
   const records=usageGone?[]:usageRecords,matched=records.filter(r=>match(r)),by=q.get('by');
   const facets=Object.fromEntries(keys.map(k=>[k,[...new Set(records.filter(r=>match(r,k)).map(r=>r[k]))].map(value=>({value,count:1}))]));
   const rows=[...new Set(matched.map(r=>r[by]))].map(key=>({...usageSum(matched.filter(r=>r[by]===key)),key}));
-  return {available:true,home_available:true,history_available:true,as_of:'2026-01-02T00:00:00Z',collected_since:'2026-01-01T00:00:00Z',
+  return {available:true,home_available:true,as_of:'2026-01-02T00:00:00Z',collected_since:'2026-01-01T00:00:00Z',
    from:q.get('from'),to:q.get('to'),zone:q.get('zone'),bucket:q.get('bucket'),by,filters:Object.fromEntries(keys.filter(k=>q.has(k)&&(k!=='project'||q.get(k)!=='all')).map(k=>[k,q.getAll(k).map(v=>v==='null'?null:v)])),
    total:usageSum(matched),rows,series:[{...usageSum(matched),at:usageSeriesAt}],facets,sources:[{id:'A',name:'Alpha'},{id:'B',name:'Beta'}],quotas:[{provider:'one',plan:'Pro',observed_at:'2026-01-01T00:00:00Z',windows:[{label:'5h',used_percent:40+usageRecords[0].n,resets_at:'2026-01-04T00:00:00Z'}]}],observations:[],
    relations:[{account_key:'one',label:' raw window ',cycle:{start:'2026-01-01T00:00:00Z',end:'2026-01-04T00:00:00Z',reason:''},intervals:[{from:'2026-01-01T00:00:00Z',to:'2026-01-01T01:00:00Z',from_seq:1,to_seq:2,from_used:10,to_used:12,from_reset:'2026-01-04T00:00:00Z',to_reset:'2026-01-04T00:00:00Z',seconds:3600,delta:2,reason:'',tokens:usageSum(matched).tokens,coverage:usageSum(matched).coverage,ratio:.1}],interval_n:1,interval_m:1,delta_sum:2,tokens_sum:20,ratio:.1}]};

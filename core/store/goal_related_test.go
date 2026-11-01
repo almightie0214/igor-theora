@@ -235,45 +235,6 @@ func checkRelatedDrafts(t *testing.T) {
 	}
 }
 
-func checkOpenRelatedGoals(t *testing.T) {
-	s, path := newExecutionStore(t)
-	addGoalText(t, s, seqGoal("g", "a"))
-	_, err := s.db.Exec(`ALTER TABLE goals DROP COLUMN related_goals`)
-	designError(t, err, nil)
-	// Fail the next Open after the related column installation in its schema transaction.
-	_, err = s.db.Exec(`PRAGMA ignore_check_constraints=ON; UPDATE run_control SET attempt_choices_active=2; PRAGMA ignore_check_constraints=OFF`)
-	designError(t, err, nil)
-	designError(t, s.Close(), nil)
-	opened, err := Open(path)
-	if err == nil {
-		opened.Close()
-		t.Fatal("Open accepted invalid activation")
-	}
-	db, err := OpenReadOnly(path)
-	if db != nil {
-		db.Close()
-	}
-	if !errors.Is(err, ErrReadSchemaUnsupported) {
-		t.Fatalf("failed Open published related column: %v", err)
-	}
-	// Reopen the fixture without applying schema so the invalid activation can be repaired.
-	writer, err := openChanges(writerDSN(path), path)
-	designError(t, err, nil)
-	_, err = writer.db.Exec(`UPDATE run_control SET attempt_choices_active=0`)
-	designError(t, err, nil)
-	designError(t, writer.Close(), nil)
-	for range 2 {
-		s, err = Open(path)
-		designError(t, err, nil)
-		assertRelatedGoals(t, s, "g", []string{})
-		_, err = s.db.Exec(`UPDATE goals SET related_goals=NULL WHERE id='g'`)
-		if err == nil {
-			t.Fatal("related_goals accepted SQL NULL")
-		}
-		designError(t, s.Close(), nil)
-	}
-}
-
 func checkReadRelatedGoals(t *testing.T) {
 	s, path := newExecutionStore(t)
 	seedRelatedTargets(t, s)

@@ -21,9 +21,8 @@ type QuotaObservation struct {
 }
 
 type QuotaHistory struct {
-	HistoryAvailable bool               `json:"history_available"`
-	CollectedSince   *time.Time         `json:"collected_since"`
-	Observations     []QuotaObservation `json:"observations"`
+	CollectedSince *time.Time         `json:"collected_since"`
+	Observations   []QuotaObservation `json:"observations"`
 }
 
 func appendQuotaObservation(ctx context.Context, tx *sql.Tx, account, kind string, q Quota, at time.Time) error {
@@ -47,12 +46,6 @@ func (s *Store) QuotaHistory(ctx context.Context, account string, from, to *time
 		return result, err
 	}
 	defer rollback(tx, &err)
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='quota_observations')`).Scan(&result.HistoryAvailable); err != nil {
-		return result, err
-	}
-	if !result.HistoryAvailable {
-		return result, tx.Commit()
-	}
 	var since sql.NullString
 	if err = tx.QueryRowContext(ctx, `SELECT MIN(at) FROM quota_observations WHERE (?='' OR account_key=?)`, account, account).Scan(&since); err != nil {
 		return result, err

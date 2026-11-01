@@ -6,10 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
-	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 )
@@ -733,19 +731,12 @@ func checkCauseLedger(t *testing.T) {
 }
 
 func checkGradeSchema(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "grade.sqlite3")
-	s := runsStoreWithDefinition(t, path, "native", strings.Replace(schema, ",'grade'", "", 1))
+	s := newStore(t)
 	ref := addTasks(t, s)
-	before, events := seedOldRuns(t, s, ref, "native")
-	if err := s.Close(); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,started_at)
+	 VALUES(200,'g','a',2,1,'gate','running','2026-01-01T00:00:00Z'); DELETE FROM runs WHERE id=200`); err != nil {
 		t.Fatal(err)
 	}
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	assertRunsRebuilt(t, s, ref, before, events)
 	id, err := s.StartRun(context.Background(), Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 2, Round: 1, Stage: "grade", StartedAt: ledgerAt(0)})
 	if err != nil || id <= 200 {
 		t.Fatalf("grade insert: %d %v", id, err)

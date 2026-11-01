@@ -84,22 +84,6 @@ func (t DesignTurn) DisplayAnswer() string {
 	return t.Answer + "\n\n" + t.Notice
 }
 
-func addDesignTask(db *sql.DB) (err error) {
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer rollback(tx, &err)
-	at := timestamp(time.Now())
-	if _, err = tx.Exec(`INSERT INTO goals(id,title,spec,created_at) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING`, DesignGoal, "Design chats", "Reserved for design runs", at); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(`INSERT INTO tasks(goal_id,id,title,spec,status,blocked_reason,created_at,updated_at) VALUES(?,?,?,?,'blocked','closed: reserved for design runs',?,?) ON CONFLICT(goal_id,id) DO NOTHING`, DesignGoal, DesignTask, "Design chats", "Reserved for design runs", at, at); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
 func (s *Store) AddDesignTurn(ctx context.Context, chat int64, input DesignTurnInput, at time.Time) (chatID, turnID int64, err error) {
 	turn, err := s.AcceptDesignTurn(ctx, chat, input, at)
 	return turn.ChatID, turn.ID, err

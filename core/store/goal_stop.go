@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,18 +11,6 @@ var (
 	ErrGoalUnknown  = errors.New("goal unknown")
 	ErrGoalFinished = errors.New("goal already finished")
 )
-
-func addGoalStoppedColumn(db *sql.DB) error {
-	found, err := columnExists(db, "goals", "stopped")
-	if err != nil || found {
-		return err
-	}
-	_, err = db.Exec("ALTER TABLE goals ADD COLUMN stopped INTEGER NOT NULL DEFAULT 0")
-	if err != nil && !strings.Contains(err.Error(), "duplicate column name: stopped") {
-		return fmt.Errorf("add goals.stopped: %w", err)
-	}
-	return nil
-}
 
 func (s *Store) SetGoalStopped(ctx context.Context, goal string, stopped bool) (changed bool, err error) {
 	if strings.HasPrefix(goal, "theora-") && !strings.HasPrefix(goal, "theora-compare-") {

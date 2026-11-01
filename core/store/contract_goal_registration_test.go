@@ -35,46 +35,37 @@ func TestGoalRegistration(t *testing.T) {
 }
 
 func checkSwitchOnMergeRegistration(t *testing.T) {
-	for _, oldSchema := range []bool{false, true} {
-		t.Run(fmt.Sprint(oldSchema), func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "switch.sqlite3")
-			s, err := Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			addGoalText(t, s, seqGoal("old", "a"))
-			if oldSchema {
-				if _, err := s.db.Exec("ALTER TABLE tasks DROP COLUMN switch_on_merge"); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := s.Close(); err != nil {
-				t.Fatal(err)
-			}
-			s, err = Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			assertTaskSwitch(t, s, graph.TaskRef{GoalID: "old", ID: "a"}, false)
-			addGoalText(t, s, strings.Replace(seqGoal("new", "a"), `"spec":"s","touches"`, `"spec":"s","switch_on_merge":true,"touches"`, 1))
-			if err := s.Close(); err != nil {
-				t.Fatal(err)
-			}
-			s, err = Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer s.Close()
-			ref := graph.TaskRef{GoalID: "new", ID: "a"}
-			assertTaskSwitch(t, s, ref, true)
-			for _, invalid := range []string{"NULL", "2"} {
-				if _, err := s.db.Exec("UPDATE tasks SET switch_on_merge=" + invalid + " WHERE goal_id='new'"); err == nil {
-					t.Fatalf("accepted switch_on_merge=%s", invalid)
-				}
-			}
-			assertTaskSwitch(t, s, ref, true)
-		})
+	path := filepath.Join(t.TempDir(), "switch.sqlite3")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
 	}
+	addGoalText(t, s, seqGoal("old", "a"))
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertTaskSwitch(t, s, graph.TaskRef{GoalID: "old", ID: "a"}, false)
+	addGoalText(t, s, strings.Replace(seqGoal("new", "a"), `"spec":"s","touches"`, `"spec":"s","switch_on_merge":true,"touches"`, 1))
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ref := graph.TaskRef{GoalID: "new", ID: "a"}
+	assertTaskSwitch(t, s, ref, true)
+	for _, invalid := range []string{"NULL", "2"} {
+		if _, err := s.db.Exec("UPDATE tasks SET switch_on_merge=" + invalid + " WHERE goal_id='new'"); err == nil {
+			t.Fatalf("accepted switch_on_merge=%s", invalid)
+		}
+	}
+	assertTaskSwitch(t, s, ref, true)
 }
 
 func assertTaskSwitch(t *testing.T, s *Store, ref graph.TaskRef, want bool) {
@@ -230,53 +221,44 @@ func newCheckFixRun(t *testing.T, s *Store) int64 {
 }
 
 func checkRevertsSurvivesReopen(t *testing.T) {
-	for _, oldSchema := range []bool{false, true} {
-		t.Run(fmt.Sprint(oldSchema), func(t *testing.T) {
-			ctx := context.Background()
-			path := filepath.Join(t.TempDir(), "core.sqlite3")
-			s, err := Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			ref := addTasks(t, s)
-			if oldSchema {
-				if _, err := s.db.Exec("ALTER TABLE tasks DROP COLUMN reverts"); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := s.Close(); err != nil {
-				t.Fatal(err)
-			}
-			s, err = Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			task, err := s.Task(ctx, ref)
-			if err != nil || task.Reverts != "" {
-				t.Fatalf("original task: %+v, %v", task, err)
-			}
-			goal, tasks, edges, err := graph.ParseGoalSpec([]byte(seqGoal("reverse", "t")))
-			if err != nil {
-				t.Fatal(err)
-			}
-			tasks[0].Reverts = "g/a"
-			if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := s.UpdateGoal(ctx, []byte(`{"id":"reverse","update":[{"id":"t","title":"changed"}]}`), "human"); err != nil {
-				t.Fatal(err)
-			}
-			if err := s.Close(); err != nil {
-				t.Fatal(err)
-			}
-			s, err = Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer s.Close()
-			checkRegisteredReverts(t, s)
-		})
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "core.sqlite3")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
 	}
+	ref := addTasks(t, s)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.Task(ctx, ref)
+	if err != nil || task.Reverts != "" {
+		t.Fatalf("original task: %+v, %v", task, err)
+	}
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(seqGoal("reverse", "t")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tasks[0].Reverts = "g/a"
+	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateGoal(ctx, []byte(`{"id":"reverse","update":[{"id":"t","title":"changed"}]}`), "human"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	checkRegisteredReverts(t, s)
 }
 
 func checkRegisteredReverts(t *testing.T, s *Store) {

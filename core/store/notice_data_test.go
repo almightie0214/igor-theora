@@ -15,25 +15,42 @@ import (
 )
 
 func TestNoticeDataChange(t *testing.T) {
-	for _, state := range []string{"initial", "existing", "view", "table"} {
-		t.Run(state, func(t *testing.T) { checkNoticeDataChange(t, state) })
+	ctx, at := context.Background(), designAt()
+	path := filepath.Join(t.TempDir(), "data.sqlite3")
+	sources, marks := noticeDataFixture(t, path)
+	s, err := Open(path)
+	designError(t, err, nil)
+	t.Cleanup(func() { s.Close() })
+	checkNoticeDataMarks(t, s, sources)
+	if got := seqRows(t, s, `SELECT json_array(key,goal_id,task_id,at) FROM chat_marks ORDER BY key`); got != marks {
+		t.Fatal("reopen changed marks", marks, got)
 	}
-	t.Run("SQL rollback", checkNoticeDataFailure)
-	for _, first := range []string{"prepared", "final"} {
-		t.Run(first+" lock first", func(t *testing.T) { checkNoticeDataOrder(t, first) })
+	checkNoticeDataKeys(t, s)
+	checkNoticeDataDeletion(t, s)
+	before := noticeDataSnapshot(t, s.db)
+	chat, turn, err := s.AddDesignTurn(ctx, 0, DesignTurnInput{Text: "ordinary input", ScopeMode: "sandbox"}, at)
+	designError(t, err, nil)
+	target, source, err := s.AddTopicChat(ctx, chat, turn, false, DesignTurnInput{Text: "new source", ScopeMode: "sandbox"}, at)
+	designError(t, err, nil)
+	designError(t, s.SaveChatMark(ctx, "handover-chat:900", graph.TaskRef{GoalID: "written", ID: "fresh"}, at), nil)
+	designError(t, s.Close(), nil)
+	s, err = Open(path)
+	designError(t, err, nil)
+	defer s.Close()
+	checkNoticeWritten(t, s, chat, turn, target, source)
+	checkNoticeDataMarks(t, s, sources)
+	if got := noticeDataSnapshot(t, s.db); got != before {
+		t.Fatal("reopen changed existing data", before, got)
+	}
+	if chat <= 75 || turn <= 154 {
+		t.Fatal("sequence numbers reused", chat, turn)
 	}
 }
 
-func noticeDataFixture(t *testing.T, path, state string) ([][2]int64, string) {
-	if state == "initial" {
-		return nil, ""
-	}
-	s := noticePreparedOpen(t, path)
-	designError(t, ensureDisplayColumns(s.db), nil)
-	_, err := s.db.Exec(`ALTER TABLE goals ADD COLUMN related_goals TEXT NOT NULL DEFAULT '[]'`)
+func noticeDataFixture(t *testing.T, path string) ([][2]int64, string) {
+	s, err := Open(path)
 	designError(t, err, nil)
-	designError(t, ensurePauseReason(s.db), nil)
-	designError(t, ensureModelUsage(s.db), nil)
+	noticePastBrief(t, s)
 	ctx, at := context.Background(), designAt()
 	for _, key := range []string{"newchat:1:2", "forward:src:1:2:dst", "handover:g/t:1", "handover-chat:71", "handover-told:71", "delivery:71:72"} {
 		designError(t, s.SaveChatMark(ctx, key, graph.TaskRef{GoalID: "g", ID: "t"}, at), nil)
@@ -65,135 +82,11 @@ func noticeDataFixture(t *testing.T, path, state string) ([][2]int64, string) {
 	deleted, _, err := s.AddTopicChat(ctx, 31, 32, false, DesignTurnInput{Text: "deleted topic", ScopeMode: "sandbox"}, at)
 	designError(t, err, nil)
 	designError(t, s.DeleteDesignChat(ctx, deleted), nil)
-	_, err = s.db.Exec(`UPDATE telegram_messages SET goal_id=NULL,task_id=NULL WHERE key=?`, fmt.Sprintf("delivery:%d:%d", sources[0][0], sources[0][1]))
+	_, err = s.db.Exec(`UPDATE chat_marks SET goal_id=NULL,task_id=NULL WHERE key=?`, fmt.Sprintf("delivery:%d:%d", sources[0][0], sources[0][1]))
 	designError(t, err, nil)
-	noticeExcludedRows(t, s.db)
 	marks := seqRows(t, s, `SELECT json_array(key,goal_id,task_id,at) FROM chat_marks ORDER BY key`)
-	if state == "existing" || state == "view" {
-		_, err = s.db.Exec(`DROP TRIGGER chat_marks_insert; DROP VIEW chat_marks`)
-		designError(t, err, nil)
-		if state == "view" {
-			_, err = s.db.Exec(strings.Replace(noticeSchema, "kind IN ('newchat','delivery')", "kind='newchat'", 1))
-		}
-	} else if state == "table" {
-		_, err = s.db.Exec(`CREATE TABLE marks_next (key TEXT PRIMARY KEY,goal_id TEXT,task_id TEXT,at TEXT NOT NULL);
-   INSERT INTO marks_next SELECT * FROM chat_marks; DROP TRIGGER chat_marks_insert; DROP VIEW chat_marks;
-   ALTER TABLE marks_next RENAME TO chat_marks; DROP TABLE telegram_messages; DROP TABLE briefings;`)
-	}
-	designError(t, err, nil)
 	designError(t, s.Close(), nil)
 	return sources, marks
-}
-
-func noticeExcludedRows(t *testing.T, db *sql.DB) {
-	for _, row := range []struct {
-		key           string
-		chat, message int
-	}{
-		{"newchat:0:2", 0, 0}, {"newchat:1:abc", 0, 0}, {"delivery:0:2", 0, 0}, {"delivery:1:02", 0, 0}, {"delivery:1:2:3", 0, 0},
-		{"forward:src:1:2", 0, 0}, {"handover:g/:1", 0, 0}, {"handover-chat:0", 0, 0}, {"handover-told:-1", 0, 0},
-		{"assistant-out:4", 0, 0}, {`newchat:1\:2`, 0, 0}, {"handover-chat:42", 42, 0}, {"handover-told:42", 0, 42}, {"delivery:71:75", 71, 1},
-	} {
-		_, err := db.Exec(`INSERT INTO telegram_messages VALUES(?,?,?,'g','t',?)`, row.key, row.chat, row.message, timestamp(designAt()))
-		designError(t, err, nil)
-	}
-}
-
-func checkNoticeDataChange(t *testing.T, state string) {
-	ctx, at := context.Background(), designAt()
-	path := filepath.Join(t.TempDir(), "data.sqlite3")
-	sources, marks := noticeDataFixture(t, path, state)
-	var before, counters string
-	if state != "initial" {
-		db := writerWaitDB(t, path)
-		before = noticeDataSnapshot(t, db)
-		counters = seqRows(t, &Store{db: db}, `SELECT json_array(name,seq) FROM sqlite_sequence WHERE name IN ('runs','events','design_chats','design_turns') ORDER BY name`)
-	}
-	// This API connection is already open when another connection converts the VIEW.
-	var prior *Store
-	if state == "view" {
-		prior = &Store{db: writerWaitDB(t, path)}
-		found, err := prior.HasChatMark(ctx, "newchat:1:2")
-		if err != nil || !found {
-			t.Fatal("pre-conversion API read failed", found, err)
-		}
-	}
-	s, err := Open(path)
-	designError(t, err, nil)
-	t.Cleanup(func() { s.Close() })
-	checkNoticeDataObjects(t, s.db, state != "initial")
-	if state != "initial" {
-		if after := noticeDataSnapshot(t, s.db); after != before {
-			t.Fatal("existing data changed", before, after)
-		}
-		if got := seqRows(t, s, `SELECT json_array(name,seq) FROM sqlite_sequence WHERE name IN ('runs','events','design_chats','design_turns') ORDER BY name`); got != counters {
-			t.Fatal("sequence counters changed", counters, got)
-		}
-		checkNoticeDataMarks(t, s, sources)
-		if got := seqRows(t, s, `SELECT json_array(key,goal_id,task_id,at) FROM chat_marks ORDER BY key`); got != marks {
-			t.Fatal("projection and direct transfer differ", marks, got)
-		}
-	}
-	if prior != nil {
-		found, err := prior.HasChatMark(ctx, "delivery:71:72")
-		if err != nil || !found {
-			t.Fatal("open connection lost source", found, err)
-		}
-		designError(t, prior.SaveChatMark(ctx, "handover-told:777", graph.TaskRef{GoalID: "prior", ID: "api"}, at), nil)
-		designError(t, prior.Close(), nil)
-	}
-	checkNoticeDataKeys(t, s)
-	if state != "initial" {
-		checkNoticeDataDeletion(t, s)
-	}
-	designError(t, s.Close(), nil)
-	checkNoticeDataCycle(t, path, state, sources, before)
-}
-
-func checkNoticeDataCycle(t *testing.T, path, state string, sources [][2]int64, before string) {
-	ctx, at := context.Background(), designAt()
-	// New connection through the frozen prepared installer, ordinary API writes,
-	// close, then final Open: this is not an execution of an older binary.
-	prepared := noticePreparedOpen(t, path)
-	checkNoticeDataObjects(t, prepared.db, state != "initial")
-	chat, turn, err := prepared.AddDesignTurn(ctx, 0, DesignTurnInput{Text: "ordinary input", ScopeMode: "sandbox"}, at)
-	designError(t, err, nil)
-	target, source, err := prepared.AddTopicChat(ctx, chat, turn, false, DesignTurnInput{Text: "new source", ScopeMode: "sandbox"}, at)
-	designError(t, err, nil)
-	designError(t, prepared.SaveChatMark(ctx, "handover-chat:900", graph.TaskRef{GoalID: "written", ID: "fresh"}, at), nil)
-	designError(t, prepared.Close(), nil)
-	s, err := Open(path)
-	designError(t, err, nil)
-	defer s.Close()
-	checkNoticeDataObjects(t, s.db, state != "initial")
-	checkNoticeWritten(t, s, chat, turn, target, source)
-	if state == "view" {
-		checkNoticeMarkMetadata(t, s, "handover-told:777", "prior", "api")
-	}
-	if state != "initial" {
-		checkNoticeDataMarks(t, s, sources)
-		if got := noticeDataSnapshot(t, s.db); got != before {
-			t.Fatal("cross-version reopen changed existing data", before, got)
-		}
-		if chat <= 75 || turn <= 154 {
-			t.Fatal("sequence numbers reused", chat, turn)
-		}
-	}
-}
-
-func checkNoticeDataObjects(t *testing.T, db *sql.DB, past bool) {
-	var kind string
-	designError(t, db.QueryRow(`SELECT type FROM sqlite_master WHERE name='chat_marks'`).Scan(&kind), nil)
-	var objects, rows int
-	designError(t, db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name IN ('telegram_messages','briefings','chat_marks_insert')`).Scan(&objects), nil)
-	designError(t, db.QueryRow(`SELECT (SELECT count(*) FROM goals WHERE id='theora-briefer')+(SELECT count(*) FROM tasks WHERE goal_id='theora-briefer')`).Scan(&rows), nil)
-	want := 0
-	if past {
-		want = 2
-	}
-	if kind != "table" || objects != 0 || rows != want {
-		t.Fatal("wrong final objects", kind, objects, rows, want)
-	}
 }
 
 func checkNoticeDataMarks(t *testing.T, s *Store, sources [][2]int64) {
@@ -262,7 +155,7 @@ func checkNoticeMarkMetadata(t *testing.T, s *Store, key, wantGoal, wantTask str
 }
 
 func checkNoticeDataKeys(t *testing.T, s *Store) {
-	for _, key := range []string{"delivery:0:2", "delivery:1:02", "delivery:1:2:3", "newchat:1:abc", "forward:src:1:2", "handover:g/:1", "handover-chat:0", "handover-told:-1", "unknown:1"} {
+	for _, key := range []string{"newchat:0:2", `newchat:1\:2`, "assistant-out:4", "delivery:0:2", "delivery:1:02", "delivery:1:2:3", "newchat:1:abc", "forward:src:1:2", "handover:g/:1", "handover-chat:0", "handover-told:-1", "unknown:1"} {
 		_, err := s.db.Exec(`INSERT INTO chat_marks(key,at) VALUES(?,?)`, key, timestamp(designAt()))
 		if err == nil {
 			t.Fatal("invalid plain insert accepted", key)

@@ -12,14 +12,11 @@ import (
 )
 
 func consoleExecutionControl(c store.ExecutionControl) consoleRow {
-	return consoleRow{"supported": c.Supported, "available": c.Supported, "auto_start": c.AutoStart, "generation": c.Generation}
+	return consoleRow{"supported": true, "available": true, "auto_start": c.AutoStart, "generation": c.Generation}
 }
 
 // Activity is an open running Task or a Goal-review run, not selection alone.
 func consoleExecutionTask(ctx context.Context, s *store.Store, c store.ExecutionControl, row consoleRow, task graph.Task, run store.Run, open bool) error {
-	if !c.Supported {
-		return nil
-	}
 	state, err := s.TaskExecution(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID})
 	if err != nil {
 		return err
@@ -29,9 +26,6 @@ func consoleExecutionTask(ctx context.Context, s *store.Store, c store.Execution
 }
 
 func consoleExecutionRow(c store.ExecutionControl, row consoleRow, task graph.Task, state store.TaskExecution, run store.Run, open bool) {
-	if !c.Supported {
-		return
-	}
 	active := open && task.Status == graph.Running
 	background := state.GoalReviewRunID != 0 && (task.Status == graph.ReadyStatus || task.Status == graph.Running)
 	active = active || background
@@ -74,7 +68,7 @@ func consoleExecutionPhase(status graph.Status, selected, active, stopping bool)
 
 func taskExecutionLabel(ctx context.Context, s *store.Store, task graph.Task, runs []store.Run) (string, error) {
 	c, err := s.ExecutionControl(ctx)
-	if err != nil || !c.Supported {
+	if err != nil {
 		return string(task.Status), err
 	}
 	row := consoleRow{}

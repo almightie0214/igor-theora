@@ -6,7 +6,7 @@ const at=hour=>`2026-01-01T${String(hour).padStart(2,'0')}:00:00Z`;
 const reset='2026-01-08T00:00:00Z';
 const measure=(recorded,confirmed=recorded,n=4)=>({recorded,confirmed,confirmed_n:n,missing_n:0,unknown_n:4-n,invalid_n:0});
 const aggregate={tokens:{input:measure(1100,1000),cached:measure(800),uncached:measure(300,200),output:measure(90),input_output:measure(1190,1090),write:measure(5),write_5m:measure(0,0,0),write_1h:measure(0)},hit:.8,reuse:.3,hit_input:1000,hit_cached:800,reuse_sum:.6,coverage:{total:4,hit_n:3,hit_m:4,reuse_n:2,reuse_m:4,hit_reasons:{missing:1},reuse_reasons:{request_kind:1,unknown:1}}};
-const data={available:true,home_available:true,history_available:true,from:at(0),to:at(23),zone:'UTC',bucket:'hour',by:'model',sources:[],rows:[{...aggregate,key:'model<&>'},{...aggregate,key:null}],total:aggregate,series:[{...aggregate,at:at(1)},{...aggregate,at:at(4),hit:0,reuse:0,hit_cached:0,reuse_sum:0}],observations:[],relations:[]};
+const data={available:true,home_available:true,from:at(0),to:at(23),zone:'UTC',bucket:'hour',by:'model',sources:[],rows:[{...aggregate,key:'model<&>'},{...aggregate,key:null}],total:aggregate,series:[{...aggregate,at:at(1)},{...aggregate,at:at(4),hit:0,reuse:0,hit_cached:0,reuse_sum:0}],observations:[],relations:[]};
 const account='account<&>',label=' 1주 · model<&> ';
 const makeInterval=(seq,reason='',delta=2)=>({from:at(seq),to:at(seq+1),from_seq:seq,to_seq:seq+1,from_used:10,to_used:12,from_reset:reset,to_reset:reset,seconds:3600,delta,reason,ratio:delta===null?null:delta/1090,tokens:aggregate.tokens,coverage:aggregate.coverage});
 const excluded=['reset_unknown','reset_boundary','observation_error','disappeared','same_at','decrease','partial_period','invalid_percent','partial_sources','token_scope_unknown','tokens_unconfirmed'];
@@ -118,7 +118,6 @@ for(const extra of [{ctrlKey:true},{altKey:true},{metaKey:true},{isComposing:tru
 console.log('PASS keyboard: Tab semantics, arrows/Home/End focus and original selection, Enter/Space, native exact-read list, modifiers and IME');
 view={};draw({...data,available:false,total:null,home_available:false});
 assert.equal(chart('tokens'),undefined);assert.equal(chart('quota'),undefined);assert.match(root.textContent,/그래프에 표시할 자료가 없습니다./);
-draw({...data,history_available:false});assert.equal(chart('quota'),undefined);assert.ok(chart('tokens'));
 view={selected:{kind:'share',by:'model',key:'gone'}};draw();assert.equal(root.querySelector('.usage-selection'),null,'removed selection is never retargeted to the first item');
 console.log('PASS unavailable data/history and absent selection remain distinct from measured zero');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped views.js; DOM behavior only, no color/coordinate/viewport assertions or browser layout observation`);

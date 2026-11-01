@@ -5,7 +5,6 @@ import (
 	"database/sql"
 
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/graph"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -19,156 +18,76 @@ func TestStoreOpen(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"OpenIsIdempotent", checkOpenIsIdempotent},
+		{"UserVersion", checkOpenUserVersion},
 		{"OpenExecutionRow", checkOpenExecutionRow},
-		{"OpenOldControl", checkOpenOldControl},
-		{"OpenOldControlFailure", checkOpenOldControlFailure},
-		{"OpenWithoutOldControlColumns", checkOpenWithoutOldControlColumns},
 		{"OpenPragmas", checkOpenPragmas},
 		{"EventsKindIndex", checkOpenEventsKindIndex},
 		{"IndexStats", checkOpenIndexStats},
 		{"IndexStatsReuse", checkOpenIndexStatsReuse},
 		{"IndexStatsLimited", checkOpenIndexStatsLimited},
 		{"IndexStatsAtomic", checkOpenIndexStatsAtomic},
-		{"GoalDefectColumn", checkOpenDefectColumn},
-		{"RelatedGoals", checkOpenRelatedGoals},
-		{"TaskChecks", checkOpenTaskChecks},
-		{"RunsRebuildKeepsRows", checkRunsRebuildKeepsRows},
-		{"RunsRebuildWithTriggers", checkRunsRebuildWithTriggers},
-		{"RunsRebuildFailureLeavesOriginal", checkRunsRebuildFailureLeavesOriginal},
-		{"RunsRebuildConcurrentOpen", checkRunsRebuildConcurrentOpen},
 		{"SchemaCanonical", checkOpenSchemaCanonical},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
 }
 
-func assertControlColumns(t *testing.T, s *Store, want string) {
-	var got string
-	if err := s.db.QueryRow("SELECT group_concat(name, ',') FROM pragma_table_info('run_control')").Scan(&got); err != nil || got != want {
-		t.Fatalf("control columns=%q, want %q: %v", got, want, err)
-	}
-}
-
-func checkOpenOldControl(t *testing.T) {
-	for _, row := range []bool{true, false} {
-		t.Run(fmt.Sprintf("row=%t", row), func(t *testing.T) {
-			s, path := newExecutionStore(t)
-			seedOldControl(t, s, row)
-			if err := s.Close(); err != nil {
-				t.Fatal(err)
-			}
-			start, results := make(chan struct{}), make(chan error, 2)
-			for range 2 {
-				go func() {
-					<-start
-					opened, err := Open(path)
-					if err == nil {
-						err = opened.Close()
-					}
-					results <- err
-				}()
-			}
-			close(start)
-			for range 2 {
-				if err := <-results; err != nil {
-					t.Fatal(err)
+func checkOpenUserVersion(t *testing.T) {
+	for _, tc := range []struct {
+		name, setup string
+		version     int
+		reject      bool
+	}{
+		{"empty", "PRAGMA user_version=0", 0, false},
+		{"unversioned tables", "CREATE TABLE kept(value TEXT); INSERT INTO kept VALUES('original')", 0, true},
+		{"unsupported", "PRAGMA user_version=2", 2, true},
+		{"current", schema + "UPDATE run_control SET command_generation=7 WHERE id=1", 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "version.sqlite3")
+			db, err := sql.Open("sqlite", writerDSN(path))
+			designError(t, err, nil)
+			defer db.Close()
+			_, err = db.Exec(tc.setup)
+			designError(t, err, nil)
+			var before int
+			designError(t, db.QueryRow("PRAGMA schema_version").Scan(&before), nil)
+			s, err := Open(path)
+			if tc.reject {
+				if s != nil {
+					s.Close()
 				}
+				if err == nil || !strings.Contains(err.Error(), "DB 초기화 필요") {
+					t.Fatalf("unsupported database accepted: %v", err)
+				}
+				var version, after int
+				if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != tc.version {
+					t.Fatal(version, err)
+				}
+				if err := db.QueryRow("PRAGMA schema_version").Scan(&after); err != nil || after != before {
+					t.Fatal("rejected database schema changed", before, after, err)
+				}
+				if tc.version == 0 {
+					var value string
+					if err := db.QueryRow("SELECT value FROM kept").Scan(&value); err != nil || value != "original" {
+						t.Fatal(value, err)
+					}
+				}
+				return
 			}
-			opened, err := OpenReadOnly(path)
-			if err != nil {
-				t.Fatal(err)
+			designError(t, err, nil)
+			defer s.Close()
+			assertCanonicalSeeds(t, s.db)
+			var generation int
+			want := 0
+			if tc.version == 1 {
+				want = 7
 			}
-			assertControlColumns(t, opened, "id,auto_start,command_generation,attempt_choices_active,task_inputs_active")
-			var count, auto, generation int
-			err = opened.db.QueryRow("SELECT COUNT(*),MAX(auto_start),MAX(command_generation) FROM run_control").Scan(&count, &auto, &generation)
-			wantAuto, wantGeneration := 0, 0
-			if row {
-				wantAuto, wantGeneration = 1, 7
+			if err := s.db.QueryRow("SELECT command_generation FROM run_control WHERE id=1").Scan(&generation); err != nil || generation != want {
+				t.Fatal(generation, err)
 			}
-			if err != nil || count != 1 || auto != wantAuto || generation != wantGeneration {
-				t.Fatal(count, auto, generation, err)
-			}
-			if err := opened.Close(); err != nil {
-				t.Fatal(err)
-			}
-			checkReaddedControlColumn(t, path, wantAuto, wantGeneration)
 		})
 	}
-}
-
-func checkReaddedControlColumn(t *testing.T, path string, wantAuto, wantGeneration int) {
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec("ALTER TABLE run_control ADD COLUMN execution_contract INTEGER NOT NULL DEFAULT 0"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s, err = Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	assertControlColumns(t, s, "id,auto_start,command_generation,attempt_choices_active,task_inputs_active")
-	var auto, generation int
-	if err := s.db.QueryRow("SELECT auto_start,command_generation FROM run_control").Scan(&auto, &generation); err != nil || auto != wantAuto || generation != wantGeneration {
-		t.Fatal(auto, generation, err)
-	}
-}
-
-func checkOpenOldControlFailure(t *testing.T) {
-	s, path := newExecutionStore(t)
-	seedOldControl(t, s, true)
-	if _, err := s.db.Exec(`CREATE TRIGGER control_guard AFTER UPDATE ON run_control BEGIN SELECT NEW.execution_contract; END`); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	opened, err := Open(path)
-	if err == nil {
-		opened.Close()
-		t.Fatal("open accepted a column referenced by a trigger")
-	}
-	if !strings.Contains(err.Error(), "execution_contract") {
-		t.Fatalf("unexpected open error: %v", err)
-	}
-	reader, err := OpenReadOnly(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reader.Close()
-	assertControlColumns(t, reader, "id,mode,target,execution_contract,auto_start,command_generation,attempt_choices_active,task_inputs_active")
-	var mode, target string
-	var contract, auto, generation int
-	if err := reader.db.QueryRow("SELECT mode,target,execution_contract,auto_start,command_generation FROM run_control").Scan(&mode, &target, &contract, &auto, &generation); err != nil || mode != "running" || target != "g/a" || contract != 1 || auto != 1 || generation != 7 {
-		t.Fatal(mode, target, contract, auto, generation, err)
-	}
-}
-
-func checkOpenWithoutOldControlColumns(t *testing.T) {
-	s, path := newExecutionStore(t)
-	addExecutionGoal(t, s, "g", "a")
-	assertControlColumns(t, s, "id,auto_start,command_generation,attempt_choices_active,task_inputs_active")
-	other, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
-	var count int
-	if err := other.db.QueryRow("SELECT COUNT(*) FROM pragma_table_info('run_control') WHERE name IN ('mode','target','execution_contract')").Scan(&count); err != nil || count != 0 {
-		t.Fatal(count, err)
-	}
-	generation := executionCommand(t, other, 0, "task", "start", "g/a")
-	checkExecutionSelected(t, other, "g", "a", true, generation)
-	generation, err = other.ResetExecution(context.Background())
-	if err != nil || generation != 2 {
-		t.Fatal(generation, err)
-	}
-	checkExecutionSelected(t, other, "g", "a", false, generation)
 }
 
 func checkOpenExecutionRow(t *testing.T) {
@@ -258,7 +177,7 @@ func checkOpenIsIdempotent(t *testing.T) {
 func checkOpenEventsKindIndex(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "core.sqlite3")
 	definition := strings.Replace(schema, "CREATE INDEX IF NOT EXISTS events_kind ON events(kind);", "", 1)
-	s := runsStoreWithDefinition(t, path, "native", definition)
+	s := runsStoreWithDefinition(t, path, definition)
 	ref := addTasks(t, s)
 	id := actionRun(t, s, ref, "implement", "")
 	ctx := context.Background()
@@ -498,76 +417,6 @@ func assertEventsKindIndex(t *testing.T, s *Store) {
 	}
 }
 
-func checkOpenDefectColumn(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "core.sqlite3")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if s != nil {
-			s.Close()
-		}
-	})
-	addGoalText(t, s, seqGoal("g", "a"))
-	if _, err := s.db.Exec("ALTER TABLE goals DROP COLUMN defect_of"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		s, err = Open(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		goal, err := s.Goal(context.Background(), "g")
-		if err != nil || goal.DefectOf != "" || goal.Title != "short" {
-			t.Fatalf("old Goal = %+v, %v", goal, err)
-		}
-		if _, err := s.db.Exec("UPDATE goals SET defect_of=NULL WHERE id='g'"); err == nil {
-			t.Fatal("defect_of accepted NULL")
-		}
-		if err := s.Close(); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-func checkOpenTaskChecks(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "core.sqlite3")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	addGoalText(t, s, seqGoal("g", "a"))
-	if _, err := s.db.Exec("ALTER TABLE tasks DROP COLUMN checks"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		s, err = Open(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		assertTaskChecks(t, s, graph.TaskRef{GoalID: "g", ID: "a"}, "[]")
-		if _, err := s.db.Exec("UPDATE tasks SET checks=NULL WHERE goal_id='g'"); err == nil {
-			t.Fatal("checks accepted NULL")
-		}
-		if err := s.Close(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	r, err := OpenReadOnly(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.Close()
-	assertTaskChecks(t, r, graph.TaskRef{GoalID: "g", ID: "a"}, "[]")
-}
-
 func checkOpenPragmas(t *testing.T) {
 	s := newStore(t)
 	if s.db.Stats().MaxOpenConnections != 1 {
@@ -584,311 +433,4 @@ func checkOpenPragmas(t *testing.T) {
 			t.Fatalf("%s = %v; want %s", name, got, want)
 		}
 	}
-}
-
-func checkRunsRebuildKeepsRows(t *testing.T) {
-	for _, cached := range []string{"native", "appended", "absent"} {
-		t.Run(cached, func(t *testing.T) { checkRunsRebuild(t, cached, "") })
-	}
-	for _, stage := range []string{"check", "wiki", "advisor"} {
-		t.Run("only "+stage+" absent", func(t *testing.T) { checkRunsRebuild(t, "native", stage) })
-	}
-}
-
-func checkRunsRebuildFailureLeavesOriginal(t *testing.T) {
-	s := oldRunsStore(t, filepath.Join(t.TempDir(), "core.sqlite3"), "native")
-	ref := addTasks(t, s)
-	id := actionRun(t, s, ref, "implement", "")
-	before, err := s.Runs(context.Background(), ref, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, statement := range []string{`CREATE VIEW run_snapshot AS SELECT id FROM runs`, "ALTER TABLE runs ADD COLUMN extra TEXT"} {
-		if _, err := s.db.Exec(statement); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var trigger string
-	if err := s.db.QueryRow("SELECT sql FROM sqlite_master WHERE name='runs_cache_add'").Scan(&trigger); err != nil {
-		t.Fatal(err)
-	}
-	if err := rebuildRuns(s.db); err == nil {
-		t.Fatal("accepted an unrecognized source column")
-	}
-	assertRunObjects(t, s, trigger, len(before))
-	after, err := s.Runs(context.Background(), ref, nil)
-	if err != nil || !reflect.DeepEqual(before, after) || after[0].ID != id {
-		t.Fatalf("failed rebuild changed rows: %+v %v", after, err)
-	}
-	var enabled, count int
-	if err := s.db.QueryRow("PRAGMA foreign_keys").Scan(&enabled); err != nil || enabled != 1 {
-		t.Fatalf("failed rebuild left foreign keys off: %d %v", enabled, err)
-	}
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE name='runs_next'").Scan(&count); err != nil || count != 0 {
-		t.Fatalf("failed rebuild left runs_next: %d %v", count, err)
-	}
-	present, err := runsHaveStages(context.Background(), s.db)
-	if err != nil || present {
-		t.Fatalf("failed rebuild changed CHECK: %v %v", present, err)
-	}
-}
-
-func assertRunObjects(t *testing.T, s *Store, trigger string, count int) {
-	var afterTrigger string
-	if err := s.db.QueryRow("SELECT sql FROM sqlite_master WHERE name='runs_cache_add'").Scan(&afterTrigger); err != nil || afterTrigger != trigger {
-		t.Fatalf("failed rebuild changed trigger: %q %v", afterTrigger, err)
-	}
-	var visible int
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM run_snapshot").Scan(&visible); err != nil || visible != count {
-		t.Fatalf("failed rebuild changed view: %d %v", visible, err)
-	}
-}
-
-func checkRunsRebuildConcurrentOpen(t *testing.T) {
-	for iteration := range 10 {
-		t.Run(fmt.Sprint(iteration), func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "core.sqlite3")
-			s := runsStoreWithDefinition(t, path, "absent", strings.Replace(schema, ",'release'", "", 1))
-			addTasks(t, s)
-			if err := s.Close(); err != nil {
-				t.Fatal(err)
-			}
-			start := make(chan struct{})
-			results := make(chan error, 4)
-			for range 4 {
-				go func() {
-					<-start
-					s, err := Open(path)
-					if err == nil {
-						present, readErr := runsHaveStages(context.Background(), s.db)
-						if readErr != nil || !present {
-							err = fmt.Errorf("required stage absent: %v", readErr)
-						}
-						if closeErr := s.Close(); err == nil {
-							err = closeErr
-						}
-					}
-					results <- err
-				}()
-			}
-			close(start)
-			for range 4 {
-				if err := <-results; err != nil {
-					t.Error(err)
-				}
-			}
-		})
-	}
-}
-
-func checkRunsRebuildWithTriggers(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "core.sqlite3")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if s != nil {
-			s.Close()
-		}
-	})
-	ref := addTasks(t, s)
-	seedOldRuns(t, s, ref, "native")
-	ctx := context.Background()
-	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	payload := `{"Provider":"codex","Model":"fixture","Cache":{"Add":{"input":10,"cached":8}}}`
-	if err := s.AppendEvent(ctx, 17, "model_response", payload, at); err != nil {
-		t.Fatal(err)
-	}
-	for _, statement := range []string{
-		`INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,started_at,result) VALUES(201,'g','a',0,0,'design_review','succeeded','2026-01-01T00:00:00Z','{"revision":3}'),(202,'g','a',0,0,'design_review','succeeded','2026-01-01T00:00:00Z','{"revision":3}')`,
-		`INSERT INTO design_drafts(chat_id,id,title,body,revision,registered_run,updated_at) VALUES(1,'draft','Draft','Body',3,201,'2026-01-01T00:00:00Z')`,
-		`CREATE VIEW run_snapshot AS SELECT id,cache FROM runs`,
-		`CREATE TRIGGER run_progress_note AFTER UPDATE OF progress ON runs BEGIN INSERT INTO events(run_id,at,kind,payload) VALUES(NEW.id,NEW.started_at,'note',json_object('progress',NEW.progress)); END`,
-	} {
-		if _, err := s.db.Exec(statement); err != nil {
-			t.Fatal(err)
-		}
-	}
-	before, err := s.Runs(ctx, ref, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	events, err := s.Events(ctx, 17)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Start with Open's real triggers; change only the CHECK to the preceding schema.
-	var version int
-	if err := s.db.QueryRow("PRAGMA schema_version").Scan(&version); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.Exec(`PRAGMA writable_schema=ON;
-		UPDATE sqlite_master SET sql=replace(sql,',''check''','') WHERE type='table' AND name='runs';
-		PRAGMA writable_schema=OFF; PRAGMA schema_version=` + fmt.Sprint(version+1)); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s, err = Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertRunsRebuilt(t, s, ref, before, events)
-	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "check", StartedAt: at})
-	if err != nil || id <= 202 {
-		t.Fatalf("check insert / sequence: %d %v", id, err)
-	}
-	checkRebuiltRunTriggers(t, s, payload, at)
-}
-
-func checkRebuiltRunTriggers(t *testing.T, s *Store, payload string, at time.Time) {
-	ctx := context.Background()
-	if err := s.AppendEvent(ctx, 17, "model_response", payload, at); err != nil {
-		t.Fatal(err)
-	}
-	var input, cached int
-	if err := s.db.QueryRow(`SELECT json_extract(cache,'$."codex/fixture".input'),json_extract(cache,'$."codex/fixture".cached') FROM run_snapshot WHERE id=17`).Scan(&input, &cached); err != nil || input != 20 || cached != 16 {
-		t.Fatalf("cache or view not retained: input=%d cached=%d %v", input, cached, err)
-	}
-	if _, err := s.db.Exec("UPDATE design_drafts SET registered_run=202 WHERE id='draft'"); err == nil || !strings.Contains(err.Error(), "design draft revision already registered") {
-		t.Fatalf("draft registration trigger lost: %v", err)
-	}
-	var registered int64
-	if err := s.db.QueryRow("SELECT registered_run FROM design_drafts WHERE id='draft'").Scan(&registered); err != nil || registered != 201 {
-		t.Fatalf("rejected registration changed draft: %d %v", registered, err)
-	}
-	if err := s.SetRunProgress(ctx, 21, "ready"); err != nil {
-		t.Fatal(err)
-	}
-	events, err := s.Events(ctx, 21)
-	if err != nil || len(events) != 1 || events[0].Payload != `{"progress":"ready"}` {
-		t.Fatalf("run-owned trigger lost: %+v %v", events, err)
-	}
-}
-
-func oldRunsStore(t *testing.T, path, cached string) *Store {
-	definition := strings.Replace(schema, ",'maestro','release'", "", 1)
-	definition = strings.Replace(definition, ",'design'", "", 1)
-	definition = strings.Replace(definition, ",'check'", "", 1)
-	return runsStoreWithDefinition(t, path, cached, definition)
-}
-
-func checkRunsRebuild(t *testing.T, cached, onlyStage string) {
-	path := filepath.Join(t.TempDir(), "core.sqlite3")
-	var s *Store
-	if onlyStage != "" {
-		s = runsStoreWithDefinition(t, path, cached, strings.Replace(schema, ",'"+onlyStage+"'", "", 1))
-	} else {
-		s = oldRunsStore(t, path, cached)
-	}
-	ref := addTasks(t, s)
-	before, events := seedOldRuns(t, s, ref, cached)
-	ctx := context.Background()
-	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertRunsRebuilt(t, s, ref, before, events)
-	for _, stage := range []string{"maestro", "design", "check", "wiki"} {
-		id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 2, Round: 1, Stage: stage, StartedAt: at})
-		if err != nil || id <= 200 {
-			t.Fatalf("%s insert / sequence: %d %v", stage, id, err)
-		}
-	}
-	var version int
-	if err := s.db.QueryRow("PRAGMA schema_version").Scan(&version); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s, err = Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	var secondVersion int
-	if err := s.db.QueryRow("PRAGMA schema_version").Scan(&secondVersion); err != nil || version != secondVersion {
-		t.Fatalf("second open rebuilt schema: %d -> %d, %v", version, secondVersion, err)
-	}
-}
-
-func assertRunsRebuilt(t *testing.T, s *Store, ref graph.TaskRef, before []Run, events []Event) {
-	ctx := context.Background()
-	after, err := s.Runs(ctx, ref, nil)
-	if err != nil || !reflect.DeepEqual(before, after) {
-		t.Fatalf("runs changed: before=%+v after=%+v err=%v", before, after, err)
-	}
-	got, err := s.Events(ctx, 17)
-	if err != nil || !reflect.DeepEqual(events, got) {
-		t.Fatalf("events changed: %+v %v", got, err)
-	}
-	var count, enabled int
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='runs_task_idx'").Scan(&count); err != nil || count != 1 {
-		t.Fatalf("index lost: %d %v", count, err)
-	}
-	if err := s.db.QueryRow("PRAGMA foreign_keys").Scan(&enabled); err != nil || enabled != 1 {
-		t.Fatalf("foreign keys not enabled: %d %v", enabled, err)
-	}
-	rows, err := s.db.Query("PRAGMA foreign_key_check")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	if rows.Next() || rows.Err() != nil {
-		t.Fatalf("foreign key check failed: %v", rows.Err())
-	}
-	if err := s.AppendEvent(ctx, 999, "note", "{}", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err == nil {
-		t.Fatal("invalid run reference accepted after rebuild")
-	}
-}
-
-func seedOldRuns(t *testing.T, s *Store, ref graph.TaskRef, cached string) ([]Run, []Event) {
-	ctx := context.Background()
-	// Seed by name so the appended-column case also has meaningful data.
-	statements := []string{
-		`INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,failure,started_at,finished_at,worktree,base_commit,candidate_commit,merged_commit,input_tokens,output_tokens,result)
-		 VALUES(17,'g','a',2,3,'implement','failed','gate_failed','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','tree','base','candidate','merged',41,9,'{"summary":"kept"}')`,
-		`INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,started_at) VALUES(21,'g','a',2,3,'gate','running','2026-01-01T00:00:00Z')`,
-		`INSERT INTO events(seq,run_id,at,kind,payload) VALUES(31,17,'2026-01-01T00:00:00Z','note','{"kept":true}')`,
-		`CREATE INDEX runs_task_idx ON runs(goal_id,task_id,id DESC)`,
-		`INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,started_at) VALUES(200,'g','a',2,3,'gate','running','2026-01-01T00:00:00Z')`,
-		`DELETE FROM runs WHERE id=200`,
-	}
-	for _, statement := range statements {
-		if _, err := s.db.Exec(statement); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if cached != "absent" {
-		if _, err := s.db.Exec("UPDATE runs SET cached_input_tokens=13 WHERE id=17"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if cached == "absent" {
-		// Keep the fixture old; the expected Run will receive default zero on Open.
-		if err := addCachedColumn(s.db); err != nil {
-			t.Fatal(err)
-		}
-	}
-	before, err := s.Runs(ctx, ref, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cached == "absent" {
-		if _, err := s.db.Exec("ALTER TABLE runs DROP COLUMN cached_input_tokens"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	events, err := s.Events(ctx, 17)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return before, events
 }

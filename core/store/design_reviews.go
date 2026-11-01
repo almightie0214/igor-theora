@@ -36,9 +36,6 @@ func (s *Store) AnswerDesignTurnThen(ctx context.Context, turn, run int64, text 
 		return err
 	}
 	defer rollback(tx, &err)
-	if err = fillDesignSources(ctx, tx); err != nil {
-		return err
-	}
 	steer, err := designReplySteered(ctx, tx, turn, next)
 	if err != nil {
 		return err
@@ -104,9 +101,6 @@ func (s *Store) BeginDesignReviewRegistration(ctx context.Context, chat, turn, r
 	if err != nil {
 		return false, err
 	}
-	if err = fillDesignSources(ctx, tx); err != nil {
-		return false, err
-	}
 	if err = pendingDesignTurnForWrite(ctx, tx, chat, turn); err != nil {
 		return false, err
 	}
@@ -168,9 +162,6 @@ func (s *Store) FinishDesignReviewRegistration(ctx context.Context, chat, turn, 
 		return err
 	}
 	defer rollback(tx, &err)
-	if err = fillDesignSources(ctx, tx); err != nil {
-		return err
-	}
 	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='done',answer=?,notice=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=?,error='' WHERE id=? AND chat_id=? AND kind='review' AND answer IS NULL AND error IN ('',?)`, answer, meta.Notice, timestamp(at), run, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, turn, chat, DesignTurnStopped)
 	if err = affected(res, err, "finish design review registration"); err != nil {
 		return err

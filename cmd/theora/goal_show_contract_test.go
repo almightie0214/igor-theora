@@ -284,16 +284,7 @@ func caseGoalShowReadOnly(t *testing.T) {
 		if after := projectDBImage(t, dir); before != after {
 			t.Fatal("read changed database", before, after)
 		}
-		db := compareDB(t, dir)
-		compareSQL(t, db, "ALTER TABLE goals DROP COLUMN related_goals")
-		before = projectDBImage(t, dir)
-		code, out, stderr = invoke(t, dir, "goal", "show", "g")
-		if code != 1 || out != "" || !strings.Contains(stderr, store.ErrReadSchemaUnsupported.Error()) {
-			t.Fatal("missing related_goals schema", code, out, stderr)
-		}
-		if after := projectDBImage(t, dir); before != after {
-			t.Fatal("missing related_goals was installed", before, after)
-		}
+
 	})
 	t.Run("unsupported schema", func(t *testing.T) {
 		dir := t.TempDir()
@@ -312,7 +303,7 @@ func caseGoalShowReadOnly(t *testing.T) {
 		}
 		before := projectDBRows(t, db, "SELECT name FROM sqlite_master ORDER BY name")
 		code, out, stderr := invoke(t, dir, "goal", "show", "g")
-		if code != 1 || out != "" || !strings.Contains(stderr, store.ErrReadSchemaUnsupported.Error()) {
+		if code != 1 || out != "" || !strings.Contains(stderr, "DB 초기화 필요") {
 			t.Fatalf("unsupported schema: %d %q %s", code, out, stderr)
 		}
 		if after := projectDBRows(t, db, "SELECT name FROM sqlite_master ORDER BY name"); !reflect.DeepEqual(before, after) {

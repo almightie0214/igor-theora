@@ -288,7 +288,7 @@ console.log('PASS log: append without GET; source isolation; base reads once aft
 }
 await move('/tasks');n=requests.length;await tables(['design_turns']);await tables(['model_usage']);await flush();assert.equal(requests.length,n);
 await move('/design/1');n=requests.length;await tables(['design_turns']);await flush();assert.deepEqual(requests.slice(n),['/api/design']);
-const usage={available:true,home_available:true,history_available:true,from:'2026-01-01T00:00:00Z',to:'2026-01-02T00:00:00Z',zone:'UTC',bucket:'day',by:'provider',filters:{},facets:{},total:{coverage:{total:0}},rows:[],series:[],quotas:[],observations:[],relations:[]};
+const usage={available:true,home_available:true,from:'2026-01-01T00:00:00Z',to:'2026-01-02T00:00:00Z',zone:'UTC',bucket:'day',by:'provider',filters:{},facets:{},total:{coverage:{total:0}},rows:[],series:[],quotas:[],observations:[],relations:[]};
 apiOverrides.set('/api/usage',usage);apiOverrides.set('/api/usage?by=goal',{judge:null});await move('/usage?from=2026-01-01T00%3A00%3A00Z&to=2026-01-02T00%3A00%3A00Z&zone=UTC');
 const usagePath=requests.findLast(path=>new URL(path,'http://fixture.invalid').searchParams.get('mode')==='analysis');assert.ok(usagePath);assert.equal($('usage-error').textContent,'');assert.match($('content').textContent,/기록된 요청이 없습니다/);
 n=requests.length;await tables(['model_usage']);await flush();assert.deepEqual(requests.slice(n),[usagePath,'/api/usage?by=goal']);

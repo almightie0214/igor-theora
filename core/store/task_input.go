@@ -84,9 +84,6 @@ func taskInputInsertSQL() string {
 // Schema, source uniqueness, the trigger and the fill share Open's immediate
 // transaction, including writes from connections opened before installation.
 func ensureTaskInputs(ctx context.Context, tx *sql.Tx) error {
-	if err := ensureTaskChatSchema(ctx, tx); err != nil {
-		return err
-	}
 	var found bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_table_info('run_control') WHERE name='task_inputs_active')`).Scan(&found); err != nil {
 		return err

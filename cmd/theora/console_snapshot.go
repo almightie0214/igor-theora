@@ -301,7 +301,7 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	all, err := s.ConsoleTasks(ctx, control.Supported)
+	all, err := s.ConsoleTasks(ctx)
 	if err != nil {
 		return nil, nil, nil, err
 	}

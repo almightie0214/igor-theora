@@ -13,7 +13,7 @@ run(`
  function toolbarAnalysis(q,name='sample') {
   const measure={recorded:20,confirmed:20,confirmed_n:1,missing_n:0,unknown_n:0,invalid_n:0};
   const aggregate={tokens:Object.fromEntries(['input','uncached','cached','output','write','write_5m','write_1h','input_output'].map(k=>[k,measure])),hit:.5,reuse:.2,hit_input:20,hit_cached:10,reuse_sum:.2,coverage:{total:1,hit_n:1,hit_m:1,reuse_n:1,reuse_m:1}};
-  return {available:true,home_available:true,history_available:true,as_of:'2026-01-01T00:00:00Z',from:q.get('from'),to:q.get('to'),zone:q.get('zone'),bucket:q.get('bucket'),by:q.get('by'),filters:{},facets:{},total:aggregate,rows:[{...aggregate,key:name}],series:[],relations:[],quotas:[]};
+  return {available:true,home_available:true,as_of:'2026-01-01T00:00:00Z',from:q.get('from'),to:q.get('to'),zone:q.get('zone'),bucket:q.get('bucket'),by:q.get('by'),filters:{},facets:{},total:aggregate,rows:[{...aggregate,key:name}],series:[],relations:[],quotas:[]};
  }
  fetch=async(path,options)=>{
   const url=new URL(path,location), reply=data=>({ok:true,status:200,json:async()=>data});

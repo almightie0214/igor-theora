@@ -3,8 +3,6 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -62,34 +60,5 @@ func TestDesignChatModels(t *testing.T) {
 	designError(t, err, nil)
 	if again.ID != id.ID {
 		t.Fatal("Telegram duplicated input", again, id)
-	}
-}
-
-func TestDesignChatModelAddition(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "model.sqlite3")
-	s, err := Open(path)
-	designError(t, err, nil)
-	ctx, at := context.Background(), designAt()
-	chat, _ := newDesignChat(t, s, "old", at)
-	snapshot := `{"provider":"codex","model":"last","effort":"high","service_tier":"priority","context_tokens":100,"fallback":[{"Model":"other"}]}`
-	_, err = s.db.Exec(`UPDATE design_turns SET model=? WHERE chat_id=?`, snapshot, chat)
-	designError(t, err, nil)
-	_, err = s.db.Exec(`ALTER TABLE design_chats DROP COLUMN model`)
-	designError(t, err, nil)
-	designError(t, s.Close(), nil)
-	s, err = Open(path)
-	designError(t, err, nil)
-	c, _ := readDesignChat(t, s, chat)
-	if strings.Contains(c.Model, "fallback") || !strings.Contains(c.Model, `"model":"last"`) {
-		t.Fatal(c)
-	}
-	designError(t, s.SetDesignChatModel(ctx, chat, `{"model":"chosen"}`, at), nil)
-	designError(t, s.Close(), nil)
-	s, err = Open(path)
-	designError(t, err, nil)
-	defer s.Close()
-	c, _ = readDesignChat(t, s, chat)
-	if c.Model != `{"model":"chosen"}` {
-		t.Fatal("Open overwrote room selection", c)
 	}
 }

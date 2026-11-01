@@ -251,13 +251,6 @@ func consoleExecutionStore(ctx context.Context, source consoleProjectSource) (*s
 	if err != nil {
 		return nil, err
 	}
-	control, err := store.ReadExecutionControl(ctx, path)
-	if err != nil {
-		return nil, err
-	}
-	if !control.Supported {
-		return nil, store.ErrExecutionSchemaUnsupported
-	}
 	return store.Open(path)
 }
 
@@ -268,8 +261,6 @@ func consoleExecutionCode(err error) int {
 		return 503
 	case err == nil:
 		return 200
-	case errors.Is(err, store.ErrExecutionSchemaUnsupported):
-		return 503
 	case errors.Is(err, graph.ErrExecutionTargetUnknown):
 		return 400
 	case errors.Is(err, store.ErrExecutionGeneration), errors.Is(err, store.ErrExecutionTargetEnded), errors.Is(err, store.ErrExecutionSequenceFull):

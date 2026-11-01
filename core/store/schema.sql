@@ -111,6 +111,7 @@ CREATE TABLE IF NOT EXISTS run_control (
   command_generation INTEGER NOT NULL DEFAULT 0 CHECK (command_generation >= 0),
   attempt_choices_active INTEGER NOT NULL DEFAULT 0 CHECK (attempt_choices_active IN (0,1)),
   task_inputs_active INTEGER NOT NULL DEFAULT 0 CHECK (task_inputs_active IN (0,1)));
+INSERT OR IGNORE INTO run_control(id) VALUES(1);
 CREATE TABLE IF NOT EXISTS design_chats (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   model TEXT NOT NULL DEFAULT '',

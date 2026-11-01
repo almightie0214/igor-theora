@@ -2,11 +2,9 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strings"
 	"time"
 )
 
@@ -65,41 +63,6 @@ func (s *Store) CacheStats(ctx context.Context, since time.Time) (CacheReport, e
 	}
 	sort.Slice(report.Rows, func(i, j int) bool { return report.Rows[i].ID < report.Rows[j].ID })
 	return report, nil
-}
-
-func addRunCacheColumn(db *sql.DB) error {
-	found, err := columnExists(db, "runs", "cache")
-	if err != nil || found {
-		return err
-	}
-	if _, err := db.Exec("ALTER TABLE runs ADD COLUMN cache TEXT"); err != nil {
-		// Another opener may have added the column after our inspection.
-		if !strings.Contains(err.Error(), "duplicate column name: cache") {
-			return fmt.Errorf("add runs.cache: %w", err)
-		}
-	}
-	return nil
-}
-
-// Only new events are accumulated; opening a store does not backfill old events.
-func ensureCacheTrigger(db *sql.DB) (err error) {
-	tx, err := db.Begin()
-	if err != nil {
-		return fmt.Errorf("begin cache trigger: %w", err)
-	}
-	defer rollback(tx, &err)
-	var body string
-	if err := tx.QueryRow("SELECT COALESCE((SELECT sql FROM sqlite_master WHERE type='trigger' AND name='runs_cache_add'),'')").Scan(&body); err != nil {
-		return fmt.Errorf("inspect cache trigger: %w", err)
-	}
-	if body != runsCacheAdd {
-		for _, query := range []string{"DROP TRIGGER IF EXISTS runs_cache_add", runsCacheAdd} {
-			if _, err := tx.Exec(query); err != nil {
-				return fmt.Errorf("replace cache trigger: %w", err)
-			}
-		}
-	}
-	return tx.Commit()
 }
 
 const cacheKeyPath = `'$.'||json_quote(COALESCE(json_extract(NEW.payload,'$.Provider'),'')||'/'||COALESCE(json_extract(NEW.payload,'$.Model'),''))`

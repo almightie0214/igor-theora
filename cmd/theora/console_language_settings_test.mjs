@@ -144,7 +144,7 @@ context.fetch=async(path,options)=>{
  if(new URL(path,'http://fixture.invalid').pathname!=='/api/usage'||q.get('mode')!=='analysis')return languageUsageFetch(path,options);
  const measure={recorded:1,confirmed:1,confirmed_n:1,missing_n:0,unknown_n:0,invalid_n:0};
  const aggregate={tokens:Object.fromEntries(['input','uncached','cached','output','write','write_5m','write_1h','input_output'].map(k=>[k,measure])),hit:1,reuse:1,hit_input:1,hit_cached:1,reuse_sum:1,coverage:{total:1,hit_n:1,hit_m:1,reuse_n:1,reuse_m:1}};
- return {ok:true,status:200,json:async()=>({available:true,home_available:true,history_available:true,as_of:'2026-01-01T00:00:00Z',from:q.get('from'),to:q.get('to'),zone:q.get('zone'),by:q.get('by'),bucket:q.get('bucket'),filters:{},facets:{},rows:[{...aggregate,key:q.get('by')==='stage'?'implement':'model'}],total:aggregate,quotas:[],series:[],relations:[]})};
+ return {ok:true,status:200,json:async()=>({available:true,home_available:true,as_of:'2026-01-01T00:00:00Z',from:q.get('from'),to:q.get('to'),zone:q.get('zone'),by:q.get('by'),bucket:q.get('bucket'),filters:{},facets:{},rows:[{...aggregate,key:q.get('by')==='stage'?'implement':'model'}],total:aggregate,quotas:[],series:[],relations:[]})};
 };
 await move('/usage');translated($('content'));translated($('page-tools'));
 for(const by of ['stage','model']){

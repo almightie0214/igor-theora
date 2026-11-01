@@ -125,7 +125,7 @@ function usageQuotaDetail(data,r,key) {
 }
 // Query, history and focus restoration belong to the screen, not this renderer (§18.8).
 export function usageCharts(data,view={}) {
- const available=data.available&&data.total,relations=data.home_available&&data.history_available?data.relations||[]:[];
+ const available=data.available&&data.total,relations=data.home_available?data.relations||[]:[];
  const tokens=available&&(data.series?.length||data.rows?.length);
  const timeline=tokens?usageTokenChart(data,view.selected):`<p>${t('그래프에 표시할 자료가 없습니다.')}</p>`;
  const quotaCharts=relations.map(r=>usageQuotaChart(data,r,view.selected)).join('');

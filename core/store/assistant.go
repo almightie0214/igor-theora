@@ -11,18 +11,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-func addAssistantKind(db *sql.DB) error {
-	found, err := columnExists(db, "design_chats", "kind")
-	if err != nil || found {
-		return err
-	}
-	_, err = db.Exec(`ALTER TABLE design_chats ADD COLUMN kind TEXT NOT NULL DEFAULT ''`)
-	if err != nil && !strings.Contains(err.Error(), "duplicate column name: kind") {
-		return fmt.Errorf("add design chat kind: %w", err)
-	}
-	return nil
-}
-
 var ErrForwardDeleted = errors.New("forwarded chat was deleted")
 
 // The key identifies a forwarded answer, even when its source metadata later changes.

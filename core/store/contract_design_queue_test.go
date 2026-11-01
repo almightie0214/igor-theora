@@ -539,7 +539,6 @@ func queuedTurn(t *testing.T, s *Store, request string) (int64, DesignDelivery) 
 
 func fieldRun(t *testing.T, s *Store, stage, result string, open bool) int64 {
 	ctx, at := context.Background(), designAt()
-	designError(t, addDesignTask(s.db), nil)
 	id, err := s.StartRun(ctx, Run{GoalID: DesignGoal, TaskID: DesignTask, Stage: stage, StartedAt: at})
 	designError(t, err, nil)
 	if !open {

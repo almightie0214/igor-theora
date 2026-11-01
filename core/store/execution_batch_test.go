@@ -253,7 +253,7 @@ func checkExecutionBatchRace(t *testing.T) {
 		checkExecutionSelected(t, s, goal, "goal-review", false, 0)
 	}
 	control, err := s.ExecutionControl(ctx)
-	if err != nil || control != (ExecutionControl{Supported: true, Generation: 1}) {
+	if err != nil || control != (ExecutionControl{Generation: 1}) {
 		t.Fatalf("race control: %+v %v", control, err)
 	}
 }

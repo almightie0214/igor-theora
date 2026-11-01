@@ -11,7 +11,6 @@ import (
 func TestQuotaHistory(t *testing.T) {
 	t.Run("incoming_and_reopen", quotaHistoryIncoming)
 	t.Run("atomic_writers", quotaHistoryAtomic)
-	t.Run("installation_and_read_only", quotaHistoryInstallation)
 	t.Run("range_and_errors", quotaHistoryQueries)
 }
 
@@ -61,7 +60,7 @@ func quotaHistoryIncoming(t *testing.T) {
 	}
 	want[0].Windows = append([]QuotaWindow(nil), q.Windows...)
 	want[0].Windows[1].UsedPercent = 2
-	if !got.HistoryAvailable || got.CollectedSince == nil || !got.CollectedSince.Equal(at) || !reflect.DeepEqual(got.Observations, want) {
+	if got.CollectedSince == nil || !got.CollectedSince.Equal(at) || !reflect.DeepEqual(got.Observations, want) {
 		t.Fatalf("history=%+v; observations=%+v; want=%+v", got, got.Observations, want)
 	}
 }
@@ -110,45 +109,6 @@ func quotaHistoryAtomic(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func quotaHistoryInstallation(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "old.sqlite3")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = s.db.Exec(`DROP TABLE quota_observations;
- INSERT INTO quotas(provider,observed_at,plan,windows) VALUES('old','2026-01-01T00:00:00Z','old-plan','[]')`)
-	designError(t, err, nil)
-	designError(t, s.Close(), nil)
-	s, err = OpenReadOnly(path)
-	designError(t, err, nil)
-	got := mustQuotaHistory(t, s, "", nil, nil)
-	if got.HistoryAvailable || got.CollectedSince != nil || len(got.Observations) != 0 {
-		t.Fatalf("missing history=%+v", got)
-	}
-	var count int
-	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name='quota_observations'`).Scan(&count); err != nil || count != 0 {
-		t.Fatal(count, err)
-	}
-	designError(t, s.Close(), nil)
-	s, err = Open(path)
-	designError(t, err, nil)
-	defer s.Close()
-	got = mustQuotaHistory(t, s, "", nil, nil)
-	if !got.HistoryAvailable || got.CollectedSince != nil || len(got.Observations) != 0 {
-		t.Fatalf("installed history must not backfill: %+v", got)
-	}
-	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	checkQuotaRows(t, s, []Quota{{Provider: "old", ObservedAt: at, Plan: "old-plan", Windows: []QuotaWindow{}}})
-	if changed, err := s.MergeQuota(context.Background(), "old", Quota{Plan: "old-plan"}, at.AddDate(0, 1, 0)); err != nil || changed {
-		t.Fatal(changed, err)
-	}
-	got = mustQuotaHistory(t, s, "old", nil, nil)
-	if got.CollectedSince == nil || !got.CollectedSince.Equal(at.AddDate(0, 1, 0)) || len(got.Observations) != 1 {
-		t.Fatalf("first actual observation=%+v", got)
 	}
 }
 

@@ -218,11 +218,7 @@ func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
 }
 
 func (s *Store) Task(ctx context.Context, ref graph.TaskRef) (graph.Task, error) {
-	columns, err := s.taskReadColumns()
-	if err != nil {
-		return graph.Task{}, err
-	}
-	return scanTask(s.db.QueryRowContext(ctx, "SELECT "+columns+" FROM tasks WHERE goal_id=? AND id=?", ref.GoalID, ref.ID))
+	return scanTask(s.db.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", ref.GoalID, ref.ID))
 }
 
 func (s *Store) Tasks(ctx context.Context, goalID string) ([]graph.Task, error) {
@@ -234,11 +230,7 @@ func (s *Store) RunningTasks(ctx context.Context) ([]graph.Task, error) {
 }
 
 func (s *Store) tasks(ctx context.Context, where string, arg any) ([]graph.Task, error) {
-	columns, err := s.taskReadColumns()
-	if err != nil {
-		return nil, err
-	}
-	rows, err := s.db.QueryContext(ctx, "SELECT "+columns+" FROM tasks WHERE "+where+" ORDER BY goal_id,id", arg)
+	rows, err := s.db.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE "+where+" ORDER BY goal_id,id", arg)
 	if err != nil {
 		return nil, fmt.Errorf("query tasks: %w", err)
 	}

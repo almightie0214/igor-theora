@@ -89,7 +89,7 @@ function usageQuotas(data) {
  if(!data.home_available)body=`<p class="error-text" role="alert">${t('계정 한도 자료를 읽지 못했습니다.')}</p>`;
  else {
   body=data.quotas?.length?data.quotas.map((q,index)=>usageQuotaRow(q,index,now)).join(''):`<p>${t('수집된 계정 한도가 없습니다.')}</p>`;
-  const history=!data.history_available?t('한도 이력 미지원'):dateAt(data.collected_since)?t('수집 시작 {0}',usageExactTime(data.collected_since)):t('아직 한도 관측을 수집하지 않았습니다.');
+  const history=dateAt(data.collected_since)?t('수집 시작 {0}',usageExactTime(data.collected_since)):t('아직 한도 관측을 수집하지 않았습니다.');
   body+=`<small>${history}</small>`;
  }
  return `<section class="usage-quotas"><h3>${t('현재 계정 한도')}</h3><p class="subtext">${t('계정 전체의 최신 관측이며 선택한 Theora 토큰과 범위가 다릅니다.')}</p>${body}</section>`;

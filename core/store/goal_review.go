@@ -13,10 +13,6 @@ func (s *Store) StartGoalReviewRun(ctx context.Context, goal, task, designHash s
 	if task != "goal-review" || now.IsZero() {
 		return 0, "", fmt.Errorf("invalid Goal review identity or start time")
 	}
-	control, err := s.ExecutionControl(ctx)
-	if err != nil {
-		return 0, "", err
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, "", err
@@ -28,7 +24,7 @@ func (s *Store) StartGoalReviewRun(ctx context.Context, goal, task, designHash s
 	if DesignHash(design) != designHash {
 		return 0, "", nil
 	}
-	current, eligible, err := goalReviewCandidate(ctx, tx, goal, task, control.Supported)
+	current, eligible, err := goalReviewCandidate(ctx, tx, goal, task)
 	if err != nil || !eligible {
 		return 0, "", err
 	}
@@ -72,13 +68,10 @@ func (s *Store) SetGoalReviewTouches(ctx context.Context, goal, task string, fil
 	return tx.Commit()
 }
 
-func goalReviewCandidate(ctx context.Context, tx *sql.Tx, goal, task string, supported bool) (graph.Task, bool, error) {
+func goalReviewCandidate(ctx context.Context, tx *sql.Tx, goal, task string) (graph.Task, bool, error) {
 	current, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", goal, task))
 	if err != nil {
 		return current, false, err
-	}
-	if !supported {
-		return current, false, ErrExecutionSchemaUnsupported
 	}
 	var selected bool
 	if err = tx.QueryRowContext(ctx, "SELECT execution_selected FROM tasks WHERE goal_id=? AND id=?", goal, task).Scan(&selected); err != nil {
