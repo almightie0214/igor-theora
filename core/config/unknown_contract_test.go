@@ -45,11 +45,20 @@ func checkConfigUnknownKeysRejected(t *testing.T) {
 			}
 		})
 	}
-	// A project file carries the project member alone.
-	for _, data := range []string{`{"limits":{"no_progress_window":7}}`, `{"project":{"branch":"main","landing":"pr"}}`} {
-		writeSettingsFile(t, project, data)
-		if cfg, err := Load(project); err == nil {
-			t.Fatalf("accepted project file %s: %+v", data, cfg)
-		}
+	// A project file carries the project member alone; the shared file stays valid here.
+	writeSettingsFile(t, shared, `{}`)
+	for _, tc := range []struct{ name, data, field string }{
+		{"project file top level key", `{"limits":{"no_progress_window":7}}`, "limits"},
+		{"project file nested key", `{"project":{"branch":"main","landing":"pr"}}`, "landing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeSettingsFile(t, project, tc.data)
+			if cfg, err := Load(project); err == nil || !strings.Contains(err.Error(), tc.field) {
+				t.Fatalf("%s: load=%+v err=%v", tc.data, cfg, err)
+			}
+			if cfg, err := ParseWith(project, []byte(tc.data), nil); err == nil || !strings.Contains(err.Error(), tc.field) {
+				t.Fatalf("%s: parse=%+v err=%v", tc.data, cfg, err)
+			}
+		})
 	}
 }
