@@ -25,7 +25,7 @@ func TestConfigParsing(t *testing.T) {
 		{"RemovedProjectKey", checkRemovedProjectKey},
 		{"RemovedRoleKey", checkRemovedRoleKey},
 		{"ParseGate", checkParseGate},
-		{"UnknownKeys", checkConfigUnknownKeys},
+		{"UnknownKeysRejected", checkConfigUnknownKeysRejected},
 		{"JudgeSettings", checkJudgeConfig},
 		{"JudgeMonthlyCap", checkJudgeMonthlyCap},
 		{"SaveJudge", checkJudgeSave},
@@ -54,7 +54,7 @@ func checkJudgeConfig(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg, err := Parse(path, data)
-		if err != nil || cfg.Judge == nil || cfg.Judge.Provider != provider || cfg.Judge.Model != "chosen" || len(cfg.Unknown) != 0 {
+		if err != nil || cfg.Judge == nil || cfg.Judge.Provider != provider || cfg.Judge.Model != "chosen" {
 			t.Fatalf("provider %s: judge=%+v err=%v", provider, cfg.Judge, err)
 		}
 	}
@@ -183,7 +183,7 @@ func checkJudgeSaveChanged(t *testing.T) {
 	}{
 		{"default", `{}`, jev, false},
 		{"reordered", `{"judge":{"url":"","model":"jev-preview","provider":"typesafe"}}`, jev, false},
-		{"folded duplicates and unknown", `{"judge":{"provider":"typesafe","Provider":"codex","model":"old","MODEL":"luna","url":"http://localhost:7","URL":"","usd_per_million_input":0.25,"extra":{"x":null}}}`, Judge{Provider: "codex", Model: "luna"}, false},
+		{"folded duplicates and removed keys", `{"judge":{"provider":"typesafe","Provider":"codex","model":"old","MODEL":"luna","url":"http://localhost:7","URL":"","usd_per_million_input":0.25}}`, Judge{Provider: "codex", Model: "luna"}, false},
 		{"provider changed", `{"judge":{"provider":"typesafe","model":"jev-preview"}}`, Judge{Provider: "codex", Model: "jev-preview"}, true},
 		{"model changed", `{"judge":{"provider":"codex","model":"old"}}`, Judge{Provider: "codex", Model: "new"}, true},
 		{"url changed", `{"judge":{"provider":"typesafe","model":"local","url":"http://localhost:7"}}`, Judge{Provider: "typesafe", Model: "local", URL: "http://localhost:8"}, true},
@@ -230,10 +230,10 @@ func TestContextWindow(t *testing.T) {
 			}
 		})
 	}
-	path := configHome(t)
-	writeSettingsFile(t, path, `{}`)
-	data := `{"roles":{"reviewer":{"provider":"codex","model":"new-model","effort":"high"}}}`
-	writeSettingsFile(t, path, data)
+	shared := configHome(t)
+	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
+	writeSettingsFile(t, shared, `{"roles":{"reviewer":{"provider":"codex","model":"new-model","effort":"high"}}}`)
+	writeSettingsFile(t, path, `{"project":{"branch":"main"}}`)
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatalf("unknown model rejected at load: %v", err)
@@ -310,7 +310,6 @@ func TestConfigWrites(t *testing.T) {
 				}
 			}
 		}},
-		{"SaveLimitsDropsUnknownKeys", checkSaveLimitsDropsUnknownKeys},
 		{"SaveChatMinutesKeepsOtherKeys", checkSaveChatMinutesKeepsOtherKeys},
 		{"SaveChatMinutesValues", checkSaveChatMinutesValues},
 		{"SaveRetro", checkSaveRetro},
@@ -580,7 +579,10 @@ func checkConfigHarnessContractValues(t *testing.T) {
 		if err != nil || cfg.Project.HarnessContract != value || cfg.Project.RoleContracts != roles {
 			t.Fatalf("parse=%+v err=%v", cfg.Project, err)
 		}
-		if err := Save(path, cfg); err != nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0600); err != nil {
 			t.Fatal(err)
 		}
 		got, err := Load(path)
@@ -614,8 +616,8 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 	for _, percent := range []int{50, 95, 81} {
 		data := []byte(fmt.Sprintf(`{"limits":{"compaction_percent":%d}}`, percent))
 		cfg, err := Parse(path, data)
-		if err != nil || cfg.Limits.CompactionPercent != percent || len(cfg.Unknown) != 0 {
-			t.Fatalf("explicit percent %d: limits=%+v unknown=%v err=%v", percent, cfg.Limits, cfg.Unknown, err)
+		if err != nil || cfg.Limits.CompactionPercent != percent {
+			t.Fatalf("explicit percent %d: limits=%+v err=%v", percent, cfg.Limits, err)
 		}
 	}
 	invalid := []string{
@@ -651,9 +653,8 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 func checkRemovedProjectKey(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
 	writeSettingsFile(t, path, `{"project":{"branch":"main","landing":"pr"}}`)
-	cfg, err := Load(path)
-	if err != nil || cfg.Project.Branch != "main" || !reflect.DeepEqual(cfg.Unknown, []string{"project.landing"}) {
-		t.Fatalf("removed project key: project=%+v unknown=%v err=%v", cfg.Project, cfg.Unknown, err)
+	if cfg, err := Load(path); err == nil || !strings.Contains(err.Error(), "landing") {
+		t.Fatalf("removed project key: project=%+v err=%v", cfg.Project, err)
 	}
 }
 
@@ -792,7 +793,7 @@ func checkSaveChatMinutesKeepsOtherKeys(t *testing.T) {
  "roles": { "implementer": {"provider":"codex","model":"custom","effort":"high"} },
  "limits": { "max_parallel_tasks":2 },
  "tools": { "run_idle_timeout": "19m" },
- "cache": { "chat_minutes":20, "keep_alive":{"claude":false} }
+ "cache": { "chat_minutes":20 }
 }`)
 	if err := os.WriteFile(path, original, 0600); err != nil {
 		t.Fatal(err)
@@ -812,7 +813,7 @@ func checkSaveChatMinutesKeepsOtherKeys(t *testing.T) {
 		}
 	}
 	cfg, err := Parse(path, assistantData(t, path))
-	if err != nil || cfg.Cache.ChatMinutes != 12 || len(cfg.Unknown) != 0 {
+	if err != nil || cfg.Cache.ChatMinutes != 12 {
 		t.Fatal(cfg.Cache, err)
 	}
 	prior, err := os.ReadFile(old)
@@ -878,8 +879,8 @@ func checkConfigCacheChatMinutes(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || cfg.Cache.ChatMinutes != tc.want || len(cfg.Unknown) != 0 {
-				t.Fatalf("chat_minutes=%s: cache=%+v unknown=%v error=%v", tc.value, cfg.Cache, cfg.Unknown, err)
+			if err != nil || cfg.Cache.ChatMinutes != tc.want {
+				t.Fatalf("chat_minutes=%s: cache=%+v error=%v", tc.value, cfg.Cache, err)
 			}
 		})
 	}
@@ -892,17 +893,15 @@ func checkConfigCacheDefault(t *testing.T) {
 	for _, tc := range []struct {
 		data    string
 		minutes int
-		unknown []string
 	}{
-		{`{}`, 10, nil},
-		{`{"cache":{}}`, 10, nil},
-		{`{"cache":{"claude_ttl":null}}`, 10, []string{"cache.claude_ttl"}},
-		{`{"cache":{"chat_minutes":20,"keep_alive":{"claude":false,"codex":true}}}`, 20, []string{"cache.keep_alive"}},
+		{`{}`, 10},
+		{`{"cache":{}}`, 10},
+		{`{"cache":{"chat_minutes":20}}`, 20},
 	} {
 		writeSettingsFile(t, shared, tc.data)
 		cfg, err := Load(path)
-		if err != nil || cfg.Cache.ChatMinutes != tc.minutes || !reflect.DeepEqual(cfg.Unknown, tc.unknown) {
-			t.Fatalf("%s: cache=%+v unknown=%v err=%v", tc.data, cfg.Cache, cfg.Unknown, err)
+		if err != nil || cfg.Cache.ChatMinutes != tc.minutes {
+			t.Fatalf("%s: cache=%+v err=%v", tc.data, cfg.Cache, err)
 		}
 	}
 }

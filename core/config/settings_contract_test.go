@@ -114,9 +114,11 @@ func checkJudgeMonthlyCap(t *testing.T) {
 		if err != nil || cfg.Judge == nil || cfg.Judge.MonthlyUSDCap != tc.cap {
 			t.Fatalf("cap %s: judge=%+v error=%v", tc.raw, cfg.Judge, err)
 		}
-		if err := Save(path, cfg); err != nil {
+		data, err := json.Marshal(cfg)
+		if err != nil {
 			t.Fatal(err)
 		}
+		writeSettingsFile(t, path, string(data))
 		got, err := Parse(path, assistantData(t, path))
 		if err != nil || !reflect.DeepEqual(got.Judge, cfg.Judge) {
 			t.Fatalf("cap round trip: got=%+v want=%+v error=%v", got.Judge, cfg.Judge, err)
@@ -308,8 +310,8 @@ func checkConfigHumanWait(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || cfg.Limits.HumanWait != tc.want || len(cfg.Unknown) != 0 {
-				t.Fatalf("human_wait=%s: limits=%+v unknown=%v err=%v", tc.value, cfg.Limits, cfg.Unknown, err)
+			if err != nil || cfg.Limits.HumanWait != tc.want {
+				t.Fatalf("human_wait=%s: limits=%+v err=%v", tc.value, cfg.Limits, err)
 			}
 		})
 	}
@@ -320,25 +322,17 @@ func checkRemovedRoleKey(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
 	writeSettingsFile(t, path, `{"project":{"branch":"main"}}`)
 	roles := `"implementer":` + listJSON + `,"reviewer":{"provider":"codex","model":"chosen","effort":"high","service_tier":"priority"},"checker":{"provider":"codex","model":"chosen","effort":"low"}`
-	base, err := Parse(path, []byte(`{"roles":{`+roles+`},"limits":{"no_progress_window":7}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, entry := range []struct{ name, value string }{
-		{"briefer", `{"provider":"codex","model":"old","effort":"high"}`}, {"briefer", `null`},
-		{"maestro", `{"provider":"codex","model":"old","effort":"high"}`}, {"maestro", `null`},
+		{"briefer", `{"provider":"codex","model":"old","effort":"high"}`},
+		{"maestro", `{"provider":"codex","model":"old","effort":"high"}`},
 	} {
 		value := entry.value
 		data := []byte(`{"roles":{` + roles + `,"` + entry.name + `":` + value + `},"limits":{"no_progress_window":7}}`)
-		want := base
-		want.Unknown = []string{"roles." + entry.name}
-		got, err := Parse(path, data)
-		if err != nil || !reflect.DeepEqual(got, want) {
+		if got, err := Parse(path, data); err == nil || !strings.Contains(err.Error(), entry.name) {
 			t.Fatalf("Parse removed role %s: got=%+v error=%v", value, got, err)
 		}
 		writeSettingsFile(t, shared, string(data))
-		got, err = Load(path)
-		if err != nil || !reflect.DeepEqual(got, want) {
+		if got, err := Load(path); err == nil || !strings.Contains(err.Error(), entry.name) {
 			t.Fatalf("Load removed role %s: got=%+v error=%v", value, got, err)
 		}
 	}
@@ -357,11 +351,10 @@ func checkRemovedRoleWrites(t *testing.T) {
 		{"limits", func(path string, cfg Config) error {
 			return SaveLimits(path, cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent, "30m", "20m", nil, nil)
 		}},
-		{"full", func(path string, cfg Config) error { return Save(path, cfg) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "theora.json")
-			raw := `{"roles":{"implementer":` + listJSON + `,"curator":{"provider":"codex","model":"chosen","effort":"high"},"briefer":null,"maestro":{"provider":"missing"}},"limits":{"no_progress_window":7}}`
+			raw := `{"roles":{"implementer":` + listJSON + `,"curator":{"provider":"codex","model":"chosen","effort":"high"}},"limits":{"no_progress_window":7}}`
 			writeSettingsFile(t, path, raw)
 			cfg, err := Parse(path, []byte(raw))
 			if err != nil {
@@ -371,7 +364,6 @@ func checkRemovedRoleWrites(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, err := Parse(path, readSettingsFile(t, path))
-			cfg.Unknown = nil
 			if err != nil || !reflect.DeepEqual(got, cfg) {
 				t.Fatalf("saved settings changed: got=%+v want=%+v error=%v", got, cfg, err)
 			}
@@ -380,18 +372,17 @@ func checkRemovedRoleWrites(t *testing.T) {
 }
 
 func checkUnknownRoleSave(t *testing.T) {
-	for _, raw := range []string{`{}`, `{"roles":{"reviewer":{"provider":"codex","model":"kept","effort":"high"},"maestro":null},"limits":{"no_progress_window":7}}`} {
-		path := filepath.Join(t.TempDir(), "theora.json")
-		writeSettingsFile(t, path, raw)
-		for _, name := range []string{"briefer", "maestro"} {
-			previous := "untouched"
-			_, err := SaveRole(path, name, nil, []Role{{Provider: "codex", Model: "new", Effort: "high"}}, &previous)
-			if err == nil || err.Error() != "unknown role: "+name || previous != "untouched" {
-				t.Fatalf("removed role %s: error=%v previous=%s", name, err, previous)
-			}
-			if got := readSettingsFile(t, path); string(got) != raw {
-				t.Fatalf("rejected role %s changed file: %s", name, got)
-			}
+	path := filepath.Join(t.TempDir(), "theora.json")
+	raw := `{}`
+	writeSettingsFile(t, path, raw)
+	for _, name := range []string{"briefer", "maestro"} {
+		previous := "untouched"
+		_, err := SaveRole(path, name, nil, []Role{{Provider: "codex", Model: "new", Effort: "high"}}, &previous)
+		if err == nil || err.Error() != "unknown role: "+name || previous != "untouched" {
+			t.Fatalf("removed role %s: error=%v previous=%s", name, err, previous)
+		}
+		if got := readSettingsFile(t, path); string(got) != raw {
+			t.Fatalf("rejected role %s changed file: %s", name, got)
 		}
 	}
 }
@@ -412,7 +403,7 @@ func checkConfigSharedSettingsKeyCase(t *testing.T) {
  "limits":{"no_progress_window":7}
 }`)
 	writeSettingsJSON(t, own, map[string]any{
-		"PROJECT": map[string]string{"branch": "topic", "settings": "ignored"},
+		"PROJECT": map[string]string{"branch": "topic"},
 	})
 	cfg, err := Load(own)
 	if err != nil {
@@ -421,7 +412,6 @@ func checkConfigSharedSettingsKeyCase(t *testing.T) {
 	want := Default(root, DefaultRoles(root))
 	want.Project.Branch = "topic"
 	want.Limits.NoProgressWindow = 7
-	want.Unknown = []string{"PROJECT.settings"}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("Load = %+v; want %+v", cfg, want)
 	}
@@ -435,7 +425,7 @@ func checkConfigSharedSettingsDuplicates(t *testing.T) {
 	shared := configHome(t)
 	own := filepath.Join(root, ".theora", "config", "theora.json")
 	writeSettingsFile(t, shared, `{
- "limits":{"max_fix_rounds":5,"typo":1},
+ "limits":{"max_fix_rounds":5},
  "limits":{"no_progress_window":7}
 }`)
 	writeSettingsFile(t, own, `{
@@ -451,7 +441,6 @@ func checkConfigSharedSettingsDuplicates(t *testing.T) {
 	want.Project.HarnessContract = ""
 	want.Limits.MaxFixRounds = 5
 	want.Limits.NoProgressWindow = 7
-	want.Unknown = []string{"limits.typo"}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("Load = %+v; want %+v", cfg, want)
 	}
@@ -465,14 +454,9 @@ func checkConfigSharedSettings(t *testing.T) {
  "project":{"branch":"other","role_contracts":"/elsewhere/roles"},
  "roles":{"reviewer":{"provider":"claude","model":"claude-opus-5-5","effort":"high"}},
  "limits":{"no_progress_window":7},
- "retro":{"every":"off"},
- "unknown_shared":1
+ "retro":{"every":"off"}
 }`)
-	writeSettingsJSON(t, own, map[string]any{
-		"project": map[string]string{"branch": "main", "settings": "ignored"},
-		"roles":   map[string]any{"reviewer": map[string]string{"provider": "codex", "model": "ignored", "effort": "low"}},
-		"limits":  map[string]int{"no_progress_window": 99},
-	})
+	writeSettingsFile(t, own, `{"project":{"branch":"main"}}`)
 	cfg, err := Load(own)
 	if err != nil {
 		t.Fatal(err)
@@ -481,7 +465,6 @@ func checkConfigSharedSettings(t *testing.T) {
 	want.Roles.Reviewer = Role{Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}
 	want.Limits.NoProgressWindow = 7
 	want.Retro.Every = "off"
-	want.Unknown = []string{"limits", "project.settings", "roles", "unknown_shared"}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("Load = %+v; want %+v", cfg, want)
 	}
@@ -495,7 +478,7 @@ func checkConfigSharedSettingsAbsent(t *testing.T) {
 	root := t.TempDir()
 	shared := configHome(t)
 	path := filepath.Join(root, ".theora", "config", "theora.json")
-	data := `{"project":{"branch":"topic","settings":null},"limits":{"no_progress_window":5},"roles":{"reviewer":{"model":"custom"}}}`
+	data := `{"project":{"branch":"topic"}}`
 	writeSettingsFile(t, path, data)
 	cfg, err := Load(path)
 	if err != nil {
@@ -503,7 +486,6 @@ func checkConfigSharedSettingsAbsent(t *testing.T) {
 	}
 	want := Default(root, DefaultRoles(root))
 	want.Project.Branch = "topic"
-	want.Unknown = []string{"limits", "project.settings", "roles"}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("Load = %+v; want %+v", cfg, want)
 	}

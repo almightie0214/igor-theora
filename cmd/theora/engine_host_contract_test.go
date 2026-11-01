@@ -677,7 +677,7 @@ func hostPendingCandidate(t *testing.T) {
 	}
 	since := h.replace.since
 	old := h.projects[strings.ToLower(b.Path)]
-	designOK(t, config.SaveProject(projectConfigPath(a.Path), config.Default(a.Path, config.DefaultRoles(a.Path)).Project))
+	writeTestProjectConfig(t, projectConfigPath(a.Path), config.Default(a.Path, config.DefaultRoles(a.Path)).Project)
 	hostRegistry(t, a)
 	designOK(t, h.refresh(ctx))
 	select {
@@ -734,7 +734,7 @@ func checkHostSourceHandoff(t *testing.T, earlier bool) {
 	next := c
 	if earlier {
 		next = a
-		designOK(t, config.SaveProject(projectConfigPath(a.Path), config.Default(a.Path, config.DefaultRoles(a.Path)).Project))
+		writeTestProjectConfig(t, projectConfigPath(a.Path), config.Default(a.Path, config.DefaultRoles(a.Path)).Project)
 	} else {
 		hostRegistry(t, c)
 	}

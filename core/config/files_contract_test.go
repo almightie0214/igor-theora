@@ -112,29 +112,11 @@ func checkShownModelsSave(t *testing.T) {
 
 func checkProjectPathLocation(t *testing.T) {
 	root := t.TempDir()
-	elsewhere := filepath.Join(t.TempDir(), "elsewhere")
-	data, err := json.Marshal(map[string]any{"project": map[string]string{"path": elsewhere}})
-	if err != nil {
-		t.Fatal(err)
-	}
 	folder := filepath.Join(root, "first")
-	path := writeProjectConfig(t, folder, data)
-	if cfg := loadProjectConfig(t, path, folder); !reflect.DeepEqual(cfg.Unknown, []string{"project.path"}) {
-		t.Fatalf("unknown keys = %v; want the dropped key", cfg.Unknown)
-	}
-	if err := Save(path, loadProjectConfig(t, path, folder)); err != nil {
-		t.Fatal(err)
-	}
-	saved, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := projectFields(t, saved)["path"]; ok {
-		t.Fatalf("writer saved project.path: %s", saved)
-	}
+	path := writeProjectConfig(t, folder, []byte(`{"project":{}}`))
 	loadProjectConfig(t, path, folder)
 	moved := filepath.Join(root, "moved")
-	loadProjectConfig(t, writeProjectConfig(t, moved, data), moved)
+	loadProjectConfig(t, writeProjectConfig(t, moved, []byte(`{"project":{}}`)), moved)
 }
 
 func writeProjectConfig(t *testing.T, dir string, data []byte) string {
@@ -157,14 +139,6 @@ func loadProjectConfig(t *testing.T, path, folder string) Config {
 		t.Fatalf("%s: project = %q; want %q", path, cfg.Project.Path, folder)
 	}
 	return cfg
-}
-
-func projectFields(t *testing.T, data []byte) map[string]json.RawMessage {
-	var project map[string]json.RawMessage
-	if err := json.Unmarshal(rawFields(t, data)["project"], &project); err != nil {
-		t.Fatal(err)
-	}
-	return project
 }
 
 func checkParseMatchesLoad(t *testing.T) {
@@ -232,7 +206,6 @@ func checkAmbiguousTopLevelKeys(t *testing.T) {
 	for _, tc := range []struct{ name, text, key string }{
 		{"duplicate limits", `{"limits":{"no_progress_window":7},"limits":{"max_fix_rounds":5}}`, "limits"},
 		{"nonstandard roles", `{"ROLES":{"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}}}`, "ROLES"},
-		{"folded unknown duplicates", `{"extra":1,"EXTRA":2}`, "EXTRA"},
 		{"nonstandard folded roles", `{"roleſ":{}}`, "roleſ"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -363,14 +336,13 @@ func checkSaveRoleInvalidLeavesFile(t *testing.T) {
 }
 
 func checkSaveRoleValidatesPublishedVersion(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "theora.json")
-	original := `{"project":{"branch":"main","settings":` + quoteJSON(t, dir) + `},"roles":{"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}}`
+	path := filepath.Join(t.TempDir(), "theora.json")
+	original := `{"roles":{"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}}`
 	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := Parse(path, assistantData(t, path))
-	if err != nil || cfg.Project.Branch != "main" {
+	if err != nil || cfg.Roles.Reviewer.Model != "gpt-6.1-sol" {
 		t.Fatal(cfg, err)
 	}
 	before := cfg.Roles.Reviewer.Entries()

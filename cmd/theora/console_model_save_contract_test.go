@@ -66,7 +66,8 @@ func checkCatalogModelSave(t *testing.T) {
 		if calls != wantCalls {
 			t.Fatal("catalog not shared or not fetched once", cached, calls)
 		}
-		cfg, err := config.Load(settingsFileIn("theora.json"))
+		path := settingsFileIn("theora.json")
+		cfg, err := config.ParseWith(path, []byte("{}"), []byte(readFileString(t, path)))
 		if err != nil || cfg.Roles.Implementer.Model != "gpt-6-astra" {
 			t.Fatal(cfg.Roles, err)
 		}

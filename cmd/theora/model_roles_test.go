@@ -160,29 +160,6 @@ func roleWindowChains(t *testing.T) {
 			roleWindowReported(t, got, infos, tc.wantSources)
 		})
 	}
-	roleWindowLeftoverKey(t)
-}
-
-// A leftover context_tokens key is unknown input; the saved capability decides the window.
-func roleWindowLeftoverKey(t *testing.T) {
-	data := `{"roles":{"implementer":[{"provider":"coral","model":"deepseek-v4.1-flash-fast","effort":"high","context_tokens":500000}]},"models":{"shown":["coral:deepseek-v4.1-flash-fast"],"capabilities":{"coral:deepseek-v4.1-flash-fast":{"context_tokens":1048576}}}}`
-	cfg, err := config.Parse(filepath.Join(t.TempDir(), "theora.json"), []byte(data))
-	if err != nil || !reflect.DeepEqual(cfg.Unknown, []string{"roles.implementer[0].context_tokens"}) {
-		t.Fatalf("leftover key = %v, %v", cfg.Unknown, err)
-	}
-	log := &bytes.Buffer{}
-	logger := slog.New(slog.NewJSONHandler(log, nil))
-	catalogs, err := runRoleCatalog(context.Background(), config.Roles{Implementer: cfg.Roles.Implementer}, cfg.Models, failedCatalog, logger)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := resolveRoleList("implementer", cfg.Roles.Implementer, catalogs, true, logger)
-	want := engine.Role{Provider: "coral", Model: "deepseek-v4.1-flash-fast", Effort: "high", ContextTokens: 1048576}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("leftover role window: %+v %v", got, err)
-	}
-	_, infos := roleWindowLogs(t, log)
-	roleWindowReported(t, got, infos, []string{"catalog"})
 }
 
 func roleWindowRefused(t *testing.T, err error, infos []roleWindowLog, want string) {

@@ -349,7 +349,7 @@ func hostProjectSettings(t *testing.T) {
 			if mode == "unreadable settings" {
 				designOK(t, os.Remove(projectConfigPath(entry.Path)))
 			} else {
-				designOK(t, config.SaveProject(projectConfigPath(entry.Path), cfg.Project))
+				writeTestProjectConfig(t, projectConfigPath(entry.Path), cfg.Project)
 			}
 			checkHostSettingsDeparture(t, h, entry, old)
 			if mode == "unreadable settings" {
@@ -357,7 +357,7 @@ func hostProjectSettings(t *testing.T) {
 				if h.projects[key] != nil || readHostState(t, h)[0].Status != "unavailable" {
 					t.Fatal("missing settings did not isolate the project")
 				}
-				designOK(t, config.SaveProject(projectConfigPath(entry.Path), cfg.Project))
+				writeTestProjectConfig(t, projectConfigPath(entry.Path), cfg.Project)
 			}
 			designOK(t, h.update(ctx, false))
 			if next := h.projects[key]; next == nil || next == old || next.deps.Branch != "develop" || readHostState(t, h)[0].Status != "running" {

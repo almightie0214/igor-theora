@@ -189,7 +189,7 @@ func hostEntry(t *testing.T, name string) projectEntry {
 	path := filepath.Join(t.TempDir(), name)
 	designOK(t, os.MkdirAll(path, 0700))
 	cfg := config.Default(path, config.DefaultRoles(path))
-	designOK(t, config.SaveProject(projectConfigPath(path), cfg.Project))
+	writeTestProjectConfig(t, projectConfigPath(path), cfg.Project)
 	designOK(t, projectDatabase(path))
 	return projectEntry{Name: name, Path: path}
 }
@@ -508,7 +508,7 @@ func checkSharedAddSettings(t *testing.T, dir, shared, out string) {
 	if err != nil || cfg.Project.Branch != "main" {
 		t.Fatal(cfg, err)
 	}
-	if len(cfg.Unknown) != 0 || cfg.Limits.NoProgressWindow != 7 {
+	if cfg.Limits.NoProgressWindow != 7 {
 		t.Fatal("shared settings were not read", cfg)
 	}
 }

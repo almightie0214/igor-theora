@@ -62,8 +62,8 @@ func caseCompareAddRejections(t *testing.T) {
 		{"empty list", strings.Replace(valid, `[{"provider":"codex","model":"other","effort":"low"}]`, `[]`, 1), "must not be empty"},
 		{"duplicate model", strings.Replace(valid, `"provider":"claude","model":"second"`, `"provider":"codex","model":"first"`, 1), "duplicate"},
 		{"invalid provider", strings.Replace(valid, `"provider":"claude"`, `"provider":"bad"`, 1), "provider must be"},
-		{"unknown arm key", strings.Replace(valid, `[{"provider":"codex","model":"other","effort":"low"}]`, `[{"provider":"codex","model":"m","effort":"high","efort":"low"}]`, 1), "compare arm b: unknown key roles.implementer[0].efort"},
-		{"arm window key", strings.Replace(valid, `"model":"other"`, `"context_tokens":300000,"model":"other"`, 1), "compare arm b: unknown key roles.implementer[0].context_tokens"},
+		{"unknown arm key", strings.Replace(valid, `[{"provider":"codex","model":"other","effort":"low"}]`, `[{"provider":"codex","model":"m","effort":"high","efort":"low"}]`, 1), `compare arm b: decode config: json: unknown field "efort"`},
+		{"arm window key", strings.Replace(valid, `"model":"other"`, `"context_tokens":300000,"model":"other"`, 1), `compare arm b: decode config: json: unknown field "context_tokens"`},
 		{"missing", strings.ReplaceAll(valid, "source/one", "source/missing"), "source/missing"},
 		{"unmerged", strings.ReplaceAll(valid, "source/one", "source/unmerged"), "no merged attempt"},
 		{"reserved", strings.ReplaceAll(valid, "source/one", "theora-test/work"), "reserved"},
@@ -175,7 +175,8 @@ func compareCatalog(role config.Role) (map[string]map[string]int, error) {
 
 func compareFixture(t *testing.T) (string, *store.Store, config.Config) {
 	dir, s := projectStore(t)
-	cfg, err := config.Load(settingsFileIn("theora.json"))
+	settings := settingsFileIn("theora.json")
+	cfg, err := config.ParseWith(settings, []byte("{}"), []byte(readFileString(t, settings)))
 	if err != nil {
 		t.Fatal(err)
 	}

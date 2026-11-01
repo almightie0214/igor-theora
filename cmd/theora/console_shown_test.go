@@ -23,7 +23,7 @@ func TestSavedModelChoices(t *testing.T) {
 	body := `{"revision":"` + settings["revision"].(string) + `","shown":["codex:chosen","xai:unknown"],"capabilities":{"codex:chosen":{"context_tokens":1234,"reasoning_efforts":["high"],"service_tiers":[{"id":"priority","name":"Fast","description":"extra"}]},"codex:hidden":{"context_tokens":9000}}}`
 	designStatus(t, consolePost(h, "/settings/models", body), 200, "revision")
 	designStatus(t, consolePost(h, "/settings/models", body), 409, "")
-	cfg, err := config.Load(path)
+	cfg, err := config.ParseWith(path, []byte("{}"), []byte(readFileString(t, path)))
 	if err != nil || len(cfg.Models.Capabilities) != 1 {
 		t.Fatal(cfg.Models, err)
 	}

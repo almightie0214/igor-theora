@@ -73,9 +73,6 @@ func (r *settingsReader) reload(ctx context.Context) (engine.Settings, uint64, e
 	if err != nil {
 		return r.current, r.version, err
 	}
-	for _, path := range cfg.Unknown {
-		r.logger.Warn("config unknown key", "path", path)
-	}
 	r.current = engine.Settings{Roles: roles, Retro: cfg.Retro, Limits: engineLimits(cfg), RunIdleTimeout: time.Duration(cfg.Tools.RunIdleTimeout)}
 	r.shared = shared
 	r.cacheMu.Lock()

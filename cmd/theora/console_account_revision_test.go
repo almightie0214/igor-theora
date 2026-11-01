@@ -43,7 +43,7 @@ func caseConsolePostedRevisions(t *testing.T) {
 				t.Fatal("write and later snapshot revisions were conflated", response.Code, result, published, external, editErr)
 			}
 			response = consolePost(handler, "/judge/cap", string(mustJSON(t, consoleRow{"monthly_usd_cap": 2, "revision": result.Posted})))
-			cfg, err := config.Load(settingsPath())
+			cfg, err := config.ParseWith(settingsPath(), []byte("{}"), []byte(readFileString(t, settingsPath())))
 			if response.Code != 409 || err != nil || cfg.Judge.MonthlyUSDCap != 3 {
 				t.Fatal("posted revision bypassed an external edit", response.Code, cfg.Judge, err)
 			}

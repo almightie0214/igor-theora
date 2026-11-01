@@ -146,10 +146,6 @@ func configFields(data []byte) (map[string]json.RawMessage, error) {
 
 // Validate the exact candidate bytes before publication.
 func writeConfig(path string, data []byte) (string, error) {
-	data, _, err := knownJSON(data, reflect.TypeOf(Config{}), "")
-	if err != nil {
-		return "", err
-	}
 	if _, err := Parse(path, data); err != nil {
 		return "", err
 	}

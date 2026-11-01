@@ -7,8 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
-	"sort"
 	"strings"
 	"time"
 )
@@ -23,7 +21,6 @@ type Config struct {
 	Retro     Retro      `json:"retro"`
 	Assistant *Assistant `json:"assistant,omitempty"`
 	Cache     Cache      `json:"cache"`
-	Unknown   []string   `json:"-"`
 }
 
 type Cache struct {
@@ -188,19 +185,30 @@ func ParseWith(path string, own, shared []byte) (Config, error) {
 	if shared == nil {
 		shared = []byte("{}")
 	}
-	ownData, dropped, err := knownJSON(own, reflect.TypeOf(struct{ Project Project }{}), "")
-	if err != nil {
+	if err := ownSettings(own); err != nil {
 		return Config{}, fmt.Errorf("decode config JSON: %w", err)
 	}
-	sharedData, unknown, err := knownJSON(shared, reflect.TypeOf(Config{}), "")
+	merged, err := mergeSettings(own, shared)
 	if err != nil {
 		return Config{}, fmt.Errorf("decode shared settings: %w", err)
 	}
-	merged, err := mergeSettings(ownData, sharedData)
-	if err != nil {
-		return Config{}, fmt.Errorf("decode shared settings: %w", err)
+	return parseKnown(path, merged)
+}
+
+// A project file carries the project member alone; anything else is a load error.
+func ownSettings(own []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(own))
+	decoder.DisallowUnknownFields()
+	var fields struct {
+		Project json.RawMessage `json:"project"`
 	}
-	return parseKnown(path, merged, append(dropped, unknown...))
+	if err := decoder.Decode(&fields); err != nil {
+		return err
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return fmt.Errorf("config must contain exactly one JSON object")
+	}
+	return nil
 }
 
 // A map would discard duplicate members that the loader folds field by field.
@@ -262,14 +270,10 @@ func settingsMembers(data []byte, keep func(string) bool) ([][]byte, error) {
 }
 
 func Parse(path string, data []byte) (Config, error) {
-	data, unknown, err := knownJSON(data, reflect.TypeOf(Config{}), "")
-	if err != nil {
-		return Config{}, fmt.Errorf("decode config JSON: %w", err)
-	}
-	return parseKnown(path, data, unknown)
+	return parseKnown(path, data)
 }
 
-func parseKnown(path string, data []byte, unknown []string) (Config, error) {
+func parseKnown(path string, data []byte) (Config, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return Config{}, fmt.Errorf("resolve config path: %w", err)
@@ -303,8 +307,6 @@ func parseKnown(path string, data []byte, unknown []string) (Config, error) {
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}
-	sort.Strings(unknown)
-	cfg.Unknown = unknown
 	return cfg, nil
 }
 
@@ -323,59 +325,6 @@ func rejectNull(data []byte) error {
 			return fmt.Errorf("config values must not be null")
 		}
 	}
-}
-
-func Save(path string, cfg Config) error {
-	if err := cfg.validate(); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode config: %w", err)
-	}
-	return saveBytes(path, data)
-}
-
-// Project files carry no installation-wide settings.
-func SaveProject(path string, project Project) error {
-	if err := (Config{Project: project}).validateProject(); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(struct {
-		Project Project `json:"project"`
-	}{project}, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode config: %w", err)
-	}
-	return saveBytes(path, data)
-}
-
-func saveBytes(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return fmt.Errorf("create config directory: %w", err)
-	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".theora-config-*")
-	if err != nil {
-		return fmt.Errorf("create config temporary file: %w", err)
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	if err := file.Chmod(0600); err != nil {
-		return fmt.Errorf("set config permissions: %w", err)
-	}
-	if _, err := file.Write(append(data, '\n')); err != nil {
-		return fmt.Errorf("write config: %w", err)
-	}
-	if err := file.Sync(); err != nil {
-		return fmt.Errorf("sync config: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		return fmt.Errorf("close config: %w", err)
-	}
-	if err := os.Rename(file.Name(), path); err != nil {
-		return fmt.Errorf("replace config: %w", err)
-	}
-	return nil
 }
 
 func (c Config) validateProject() error {
