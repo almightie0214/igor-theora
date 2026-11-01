@@ -55,7 +55,7 @@ func checkUTF8RunOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, denied := executeTool(context.Background(), s, codex.Item{Name: "run", CallID: "utf8-call", Arguments: string(args)})
+	out, denied, _ := executeToolObserved(context.Background(), s, codex.Item{Name: "run", CallID: "utf8-call", Arguments: string(args)}, nil)
 	if denied || !utf8.ValidString(out) || len(out) > toolOutputLimit || !strings.Contains(out, "\n[exit 7]") || !strings.Contains(out, "[truncated ") {
 		t.Fatalf("run: bytes=%d valid=%v denied=%v tail=%q", len(out), utf8.ValidString(out), denied, out[max(0, len(out)-100):])
 	}

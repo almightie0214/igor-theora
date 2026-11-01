@@ -617,7 +617,7 @@ func checkLookInputBoundary(t *testing.T) {
 			}
 		}
 	}
-	out, denied := executeTool(t.Context(), Spec{}, call("look", `{"evidence":"look-1.png"}`))
+	out, denied, _ := executeToolObserved(t.Context(), Spec{}, call("look", `{"evidence":"look-1.png"}`), nil)
 	if !denied || !strings.HasPrefix(out, "tool_denied:") {
 		t.Fatalf("unavailable look: %s denied=%v", out, denied)
 	}
@@ -627,7 +627,7 @@ func checkLookInputBoundary(t *testing.T) {
 				t.Fatal("invalid input reached callback")
 				return "", codex.Image{}, nil
 			}}
-			out, denied := executeTool(t.Context(), s, call("look", raw))
+			out, denied, _ := executeToolObserved(t.Context(), s, call("look", raw), nil)
 			if denied || !strings.HasPrefix(out, "tool_error:") {
 				t.Fatalf("invalid look: %s denied=%v", out, denied)
 			}
@@ -699,7 +699,7 @@ func checkLookImageLifetime(t *testing.T) {
 			}
 			return "look-2.png", codex.Image{}, nil
 		}}
-		out, denied := executeTool(t.Context(), s, call("look", `{"url":"http://localhost/","width":1440,"height":900}`))
+		out, denied, _ := executeToolObserved(t.Context(), s, call("look", `{"url":"http://localhost/","width":1440,"height":900}`), nil)
 		if denied || out != "look-2.png" {
 			t.Fatalf("capture: %s denied=%v", out, denied)
 		}

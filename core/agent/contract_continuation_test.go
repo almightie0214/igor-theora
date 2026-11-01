@@ -117,6 +117,6 @@ func checkChangedReads(t *testing.T) {
 	loopEqual(t, ChangedReads(t.Context(), s, []codex.Item{gone, search, {Kind: "function_call_output", CallID: "search", Output: "old search"}}), []string(nil))
 	s, _ = testSpec(t)
 	c := call("read_file", `{"path":"missing"}`)
-	out, _ := executeTool(t.Context(), s, c)
+	out, _, _ := executeToolObserved(t.Context(), s, c, nil)
 	loopEqual(t, ChangedReads(t.Context(), s, []codex.Item{c, {Kind: "function_call_output", CallID: c.CallID, Output: out}}), []string{"missing"})
 }

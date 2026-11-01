@@ -15,36 +15,6 @@ type WikiFile struct {
 	Data []byte
 }
 
-func (r *Repo) WikiAt(ctx context.Context, commit string) (map[string]WikiFile, error) {
-	if err := commitID(commit); err != nil {
-		return nil, err
-	}
-	out, err := r.run(ctx, r.path, nil, nil, "ls-tree", "-r", "-z", commit, "--", "docs/wiki")
-	if err != nil {
-		return nil, err
-	}
-	files := map[string]WikiFile{}
-	for _, entry := range nulNames(out) {
-		header, name, _ := strings.Cut(entry, "\t")
-		fields := strings.Fields(header)
-		file := WikiFile{Kind: "other"}
-		switch fields[0] {
-		case "100644", "100755":
-			file.Kind = "file"
-		case "120000":
-			file.Kind = "symlink"
-		}
-		if fields[1] == "blob" {
-			file.Data, err = r.run(ctx, r.path, nil, nil, "cat-file", "blob", fields[2])
-			if err != nil {
-				return nil, err
-			}
-		}
-		files[name] = file
-	}
-	return files, nil
-}
-
 func (r *Repo) wikiTree(ctx context.Context, worktree string) (string, error) {
 	path, err := r.treePath(worktree)
 	if err != nil {

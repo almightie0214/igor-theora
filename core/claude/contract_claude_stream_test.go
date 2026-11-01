@@ -163,7 +163,7 @@ func checkClaudeStreamObserver(t *testing.T) {
 		if !reflect.DeepEqual(fragments, want[1:]) {
 			t.Fatalf("split fragments %+v", fragments)
 		}
-		plain, err := decodeStream(strings.NewReader(input))
+		plain, err := decodeProgress(strings.NewReader(input), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -185,7 +185,7 @@ func checkClaudeStreamPrivateBlocks(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(events, want) {
 		t.Fatalf("private events %+v error %v", events, err)
 	}
-	plain, err := decodeStream(strings.NewReader(string(fixture)))
+	plain, err := decodeProgress(strings.NewReader(string(fixture)), nil)
 	if err != nil || len(got.Items) != 2 {
 		t.Fatalf("private response %+v error %v", got, err)
 	}
@@ -329,7 +329,7 @@ func checkClaudeRetryEnding(t *testing.T, ending string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := decodeStream(strings.NewReader(string(text)))
+	want, err := decodeProgress(strings.NewReader(string(text)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
