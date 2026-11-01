@@ -277,7 +277,7 @@ func checkStoreDesignChatSnapshotErrors(t *testing.T) {
 func checkStoreDesignTurnUsage(t *testing.T) {
 	s := newStore(t)
 	ctx, at := context.Background(), designAt()
-	_, turn := newDesignChat(t, s, "question", at)
+	chat, turn := newDesignChat(t, s, "question", at)
 	run := fieldRun(t, s, "design", "", true)
 	designError(t, s.SetDesignTurnRun(ctx, turn, run), nil)
 	recordUsage(t, s, run, Usage{Input: 10, CachedInput: 4, Output: 2}, at)
@@ -285,7 +285,11 @@ func checkStoreDesignTurnUsage(t *testing.T) {
 	designError(t, s.AppendEvent(ctx, run, "model_response", `{"Provider":"claude","Model":"refresh","Refresh":true,"Usage":{"Input":5,"CachedInput":3,"Output":0,"Known":{"Input":true,"CachedInput":true,"Output":true}}}`, at), nil)
 	designError(t, s.AddJudgeCall(ctx, JudgeCall{At: at, RunID: run, Purpose: "assistant_review", GoalID: DesignGoal, TaskID: DesignTask, Input: 100, Output: 100}), nil)
 	other := fieldRun(t, s, "design", "", true)
-	recordUsage(t, s, other, Usage{Input: 100, CachedInput: 50, Output: 100}, at)
+	for range 128 {
+		recordUsage(t, s, other, Usage{Input: 100, CachedInput: 50, Output: 100}, at)
+	}
+	_, err := s.db.Exec("ANALYZE")
+	designError(t, err, nil)
 	designError(t, s.SetDesignRunResult(ctx, run, map[string]string{"answer": "saved"}), nil)
 	for _, finish := range []bool{false, true} {
 		if finish {
@@ -303,6 +307,32 @@ func checkStoreDesignTurnUsage(t *testing.T) {
 			t.Fatal("saved result or answering model changed", stored[0])
 		}
 	}
+	for _, target := range []struct {
+		where string
+		id    int64
+	}{{"t.id=?", turn}, {"t.chat_id=? ORDER BY t.id", chat}} {
+		q := &designTurnQuery{DB: s.db}
+		_, err := designTurns(t.Context(), q, target.where, target.id)
+		designError(t, err, nil)
+		plan := humanQuestionPlan(t, s.db, q.query, q.args...)
+		if !strings.Contains(plan, "usage_run (run_id=?)") || strings.Contains(plan, "SCAN usage") {
+			t.Fatal("turn lookup must only aggregate its run's usage", plan)
+		}
+		t.Log(target.where, plan)
+	}
+}
+
+type designTurnQuery struct {
+	*sql.DB
+	query string
+	args  []any
+}
+
+func (q *designTurnQuery) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if q.query == "" {
+		q.query, q.args = query, args
+	}
+	return q.DB.QueryContext(ctx, query, args...)
 }
 
 func checkStoreDesignTurnAtomic(t *testing.T) {

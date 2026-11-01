@@ -307,7 +307,7 @@ func checkDesignChoiceRead(t *testing.T, action string) {
 	defer reader.Close()
 	updated := false
 	var answer DesignDelivery
-	wrapGoalCardRead(t, reader, path, "u ON u.run_id=t.run_id WHERE t.chat_id=? ORDER BY t.id", func() {
+	wrapGoalCardRead(t, reader, path, "WHERE t.chat_id=? ORDER BY t.id", func() {
 		updated = true
 		if action == "close" {
 			designError(t, writer.CloseDesignChoice(ctx, d.ChatID, d.ID, designAt()), nil)
