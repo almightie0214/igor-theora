@@ -30,7 +30,7 @@ description: 등록 Goal의 related_goals 목록의 저장·검증·생략 의�
 규칙:
 
 - 후보에 `related_goals`가 있으면 같은 id 등록본보다 우선하고 명시 `[]`는 `없음`이다. 필드가 없는 같은 id 초안만 `Store.Goal`의 등록 목록을 상속한다. 등록된 적 없는 id(`ErrGoalNotFound`)는 빈 목록이며 다른 초안의 목록은 합치지 않는다.
-- 관련 Goal마다 `Store.GoalCard`로 읽어 `writeDesignGoal`이 `G-<seq> <id> (<title>); status`, summary, spec, 설계 정본 참조(`docs/design/<id>.md`와 `theora goal show`로 현재 등록본 확인), 각 Task의 `<goal>/<task> <status> — <title>; deps […]`와 spec(막힌 사유 포함)을 쓴다. done·closed·최근 40개 밖·파일 비겹침이라는 이유로 거르지 않는다. 설계 전문과 과거 build 로그는 복사하지 않는다.
+- 관련 Goal마다 `Store.GoalCard`로 읽어 `writeDesignGoal`이 `G-<seq> <id> (<title>); status`, summary, spec, 설계 참조(등록 카드에 설계가 있으면 `있음 (theora goal show <id>로 현재 등록본 확인)`, 없으면 `없음`, `core/engine/design_goal_context.go`의 `writeDesignGoal`), 각 Task의 `<goal>/<task> <status> — <title>; deps […]`와 spec(막힌 사유 포함)을 쓴다. done·closed·최근 40개 밖·파일 비겹침이라는 이유로 거르지 않는다. 설계 전문과 과거 build 로그는 복사하지 않는다.
 - 기존 `# Goals` 최근 목록과 `# Open tasks` 겹침 검사는 목적대로 그대로이며 이 문맥은 그 필터를 받지 않는다.
 - 대상 누락·손상된 목록·조회 오류는 요청 오류로 올라가고 정상 빈 문맥으로 숨기지 않는다. 문맥 읽기는 사양·상태·실행 선택·선행을 바꾸지 않는다.
 - 구현자·advisor 등 다른 runtime 역할 packet으로는 확대하지 않았다.

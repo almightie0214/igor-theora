@@ -24,7 +24,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[roles-and-agent-loop]] — 여섯 설정 역할(필수는 구현자·검토자 둘)과 advisor·cause·designer, 없어진 보고자·조율자와 남은 이력 읽기, 계약 조립, 모델 루프, 캐시 유지
 - [[implementation-decisions]] — 구현자의 비종료 `record_decision`과 결정 파일, 경로 승인 대신 범위 검토, 현재 실행 revision 관측
 - [[agent-assets]] — 구현자 도구·스킬 후보의 격리 저장·제한된 읽기·실행, 검토용 고정, done 뒤 홈 게시, 관련성 기반 스킬 선택
-- [[gate-and-quality-rules]] — gate 정의와 이 저장소의 직접 `go test` 검사, 규모 예산 폐지·구조 상한, 테스트 계약 규칙, 정책 검사의 `-trimpath` 도구체인 루트 준비, 테스트 대역의 `FailNow` 금지와 신호 규칙
+- [[gate-and-quality-rules]] — gate 정의와 이 저장소의 직접 `go test` 검사, 규모 예산 폐지·구조 상한과 자동 예외 셋뿐인 구조 검사, 테스트 계약 규칙, 정책 검사의 `-trimpath` 도구체인 루트 준비, 테스트 대역의 `FailNow` 금지와 신호 규칙
 - [[gate-reuse-and-task-checks]] — 이전 round 통과 패키지 재사용 조건, 같은 후보 Task checks를 한 번의 Go 검사로 충족하는 편입 규칙과 증거 연결, engine↔gitops 테스트 소유권, 재발 방지 검사
 - [[worktree-build-cache]] — worktree 경로가 달라도 Go 컴파일 캐시를 공유하는 `-trimpath`+링크 시점 `BuildSourceRoot`, `config.GoBuildArgs` 판정 규칙(`-C`·GOFLAGS·충돌 오류)과 agent·gate·CLI·재빌드 호출 경로
 - [[compare-ab]] — arm별 모델·리뷰어·도구·계약 비교와 심판
@@ -34,10 +34,10 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[storage-sqlite]] — 프로젝트 DB와 홈 DB, 표 그룹, `chat_marks` 단일 표식 표(전달 알림 출처 포함), Task 입력 비트 `task_inputs_active`(엔진 초기화의 `ActivateTaskInputs`가 원자적으로 켬), 읽기 전용 연결과 변경 알림
 - [[human-question-scope]] — 사람 질문·답 대기·입력 연결이 대상 Task의 실행 계보만 읽는 Store 구조(`scopedRunsSQL`·`runTaskSQL`), 소비자 표, plan 검증 소유, 뒤이은 입력 활성화와 확인하지 못한 것
 - [[push-notifications]] — Telegram을 대신한 기기별 PWA Web Push: 빈 신호 + journal, UI 단일 감시와 기기별 발신, 구독·만료·취소 경계, 서비스 worker, 언어, 확인하지 못한 것
-- [[git-and-publishing]] — Git 실행 보호, 소유 worktree, upstream push 한 길의 게시와 로컬 bare origin 보장, 설계·위키 commit, hosting 판정
+- [[git-and-publishing]] — Git 실행 보호, 소유 worktree, upstream push 한 길의 게시와 로컬 bare origin 보장, 위키 commit(설계 발행은 없음), hosting 판정
 - [[providers-and-accounts]] — provider와 계정, Codex API 공용 포털 잔액·조직 확인, Responses 캐시 식별자, 계정 선택과 실패·대기
 - [[judge-service]] — 판정 방식과 기능별 제한, PC Jev 월 원장·경고·설정 저장 경계
-- [[config-and-home]] — 홈과 프로젝트 `.theora`, 설정 병합과 기본값, 역할 상속(reviewer 부모)와 지워진 역할 키, 언어
+- [[config-and-home]] — 홈과 프로젝트 `.theora`, 설정 병합과 기본값, 모르는 키를 거부하는 로드 오류, 역할 상속(reviewer 부모)와 지워진 역할 키, 언어
 - [[first-run-and-hosting]] — 처음 사용자의 Git·계정·브랜치 안내와 gh 기본 경로, `not_github` 등 hosting 꺼진 이유
 - [[mcp-and-landing-check]] — MCP 연결 범위, 이미지 증거, 착륙 확인
 

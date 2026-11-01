@@ -31,7 +31,7 @@ description: 설계 대화(designer)의 저장 모델, 초안·결정 카드·�
    설계자 요청(새 요청·이어받기)과 검토 packet은 후보 카드의 `related_goals`로 정한 관련 Goal의 책임·Task spec·실제 deps도 같은 조립 함수(`designGoalContext`)로 읽는다. 최근 목록·파일 겹침·done/closed 필터와 무관하며 명시 `[]`는 빈 문맥, 같은 id 초안의 생략만 등록 목록을 상속한다 ([[related-goals-context]]).
 3. changes_requested면 지적과 이전 지적 판정을 담은 revise 턴이 이어지고 반복 횟수 상한은 없다. 사용자 입력·정지·같은 revision 재요청 또는 실패에서 멈춘다. run의 토큰·누적시간 예산은 없다 ([[roles-and-agent-loop]]).
 4. PASS 뒤 등록은 한 writer transaction에서 초안 revision 대조, Goal 추가/갱신, 새 Task와 필요한 선행 Task의 실행 선택까지 함께 한다. 같은 판본의 중복 등록은 `design_draft_register_once` 트리거가 막는다. 같은 id의 등록된 Goal을 갱신할 때 기존 Task의 비어 있지 않은 초안 deps는 최종 목록이라 빠진 저장 선행을 `drop_deps`로 지운다. 빈 deps나 생략한 Task는 저장값을 유지한다 (`core/store/design_goal.go`의 `designTaskDeps`).
-5. 등록 뒤 Goal 설계는 엔진이 `docs/design/<goal>.md`로 발행한다 ([[git-and-publishing]]). Goal issue 사본은 hosting이 있을 때만 만든다 ([[first-run-and-hosting]]).
+5. 등록된 Goal 카드의 설계(`design`)는 Goal 등록본(DB)이 정본이고 엔진은 이를 `docs/design/<goal>.md`로 main에 발행하지 않는다 (`core/engine/goal_branch.go`의 `syncDocuments`는 결함 교훈 기록과 위키 동기화만 한다, [[git-and-publishing]]). 현재 등록본은 `theora goal show <goal>`로 읽고, Task·검토 packet은 등록 카드의 설계를 직접 싣는다 (`core/engine/stages.go`, `core/agent/packet.go`). Goal issue 사본은 hosting이 있을 때만 만든다 ([[first-run-and-hosting]]).
 
 ## 정지와 끼어들기
 
