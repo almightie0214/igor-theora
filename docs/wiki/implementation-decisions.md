@@ -30,7 +30,7 @@ description: 구현자의 비종료 record_decision과 결정 파일, 경로 승
 
 ## 현재 실행 revision 관측
 
-`addRuntimePacket`·`runtimePacket`(`core/engine/runtime_packet.go`)은 Theora 저장소 Task(`Deps.TheoraRules`)의 구현자·검토자 입력 끝에 `# Engine revision` 절을 붙인다. 값은 실행 중 프로세스의 `Deps.Revision()`(BinaryRevision)과 현재 Task의 직접 선행별 `merged_commit`, 그리고 `Git.IsAncestor(commit, revision)`의 판정이다.
+`addRuntimePacket`·`runtimePacket`(`core/engine/runtime_packet.go`)은 Theora 저장소 Task(`Deps.TheoraRules`, 통합 head `go.mod` module로 판정, [[roles-and-agent-loop]]의 "저장소 전용 규칙")의 구현자·검토자 입력 끝에 `# Engine revision` 절을 붙인다. 값은 실행 중 프로세스의 `Deps.Revision()`(BinaryRevision)과 현재 Task의 직접 선행별 `merged_commit`, 그리고 `Git.IsAncestor(commit, revision)`의 판정이다.
 
 - 두 값이 40자 object id이고 `CommitExists`가 둘 다 참이며 조상 판정이 성공해야 `included`, 아니면 `not_included`다. 값 부재·객체 부재·조회 실패는 `unknown`이고 성공으로 바꾸지 않는다.
 - 이어가는 run(`spec.Prior != nil`)에는 `RoundMessage`에도 현재 관측을 붙여 예전 첫 packet의 값이 현재로 오인되지 않게 한다. lane Spec도 `lanes.go`에서 같은 함수를 부른다.
