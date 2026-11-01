@@ -108,7 +108,6 @@ func checkEventSummaryUsage(t *testing.T) {
 		{`{"Usage":{"Input":26000,"CachedInput":8676,"Output":30,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":8700,"PrevInputKnown":true}}`, "입력 26k · 히트 33.4% · 재사용 100% · 출력 30", "입력 26,000 · 캐시 읽기 8,676 · 직전 입력 8,700 · 출력 30"},
 		{`{"Usage":{"Input":26000,"Output":30,"Known":{"Input":true,"Output":true}},"Cache":{"PrevInput":8700,"PrevInputKnown":true}}`, "입력 26k · 히트 — · 재사용 — · 출력 30", "캐시 읽기 0 (미제공)"},
 		{`{"Usage":{"Input":26000,"CachedInput":0,"Output":30,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":8700,"PrevInputKnown":true}}`, "입력 26k · 히트 0.0% · 재사용 0% · 출력 30", "캐시 읽기 0 · 직전 입력 8,700"},
-		{`{"Usage":{"Input":26000,"CachedInput":0,"Output":30},"Cache":{"PrevInput":8700}}`, "입력 — · 히트 — · 재사용 — · 출력 —", "캐시 읽기 0 (제공 여부 미확인)"},
 		{`{"Usage":{"Input":26000,"CachedInput":8676,"Output":30,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":8700}}`, "입력 26k · 히트 33.4% · 재사용 — · 출력 30", "직전 입력 8,700 (제공 여부 미확인)"},
 		{`{"Usage":{"Input":100,"CachedInput":101,"Known":{"Input":true,"CachedInput":true}},"Cache":{"PrevInput":100,"PrevInputKnown":true}}`, "입력 100 · 히트 — · 재사용 — · 출력 —", "히트: 자료 이상"},
 		{`{"Refresh":true,"Usage":{"Input":100,"CachedInput":100,"Known":{"Input":true,"CachedInput":true}},"Cache":{"PrevInput":100,"PrevInputKnown":true}}`, "입력 100 · 히트 100.0% · 재사용 — · 출력 —", "재사용: 비교 대상 아님"},

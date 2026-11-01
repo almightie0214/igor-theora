@@ -121,25 +121,6 @@ func logScreenRoleLog(t *testing.T, home string, s *store.Store, dir string, eve
 
 func checkLanguageLogUsage(t *testing.T, home string) {
 	dir, s := projectStore(t)
-	seedTask(t, s)
-	id := seedRun(t, s, "implement", 1)
-	if err := s.AppendEvent(t.Context(), id, "model_response", `{"Usage":{"Input":11}}`, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
-		t.Fatal(err)
-	}
-	text := consoleGet(t, s, dir, "/api/usage?by=model")
-	logNoKorean(t, text)
-	if !strings.Contains(text, `"input":11`) || !strings.Contains(text, "Not recorded") {
-		t.Fatal(text)
-	}
-	if err := lang.Save(home, "ko"); err != nil {
-		t.Fatal(err)
-	}
-	if text := consoleGet(t, s, dir, "/api/usage?by=model"); !strings.Contains(text, "기록 전") || !strings.Contains(text, `"input":11`) {
-		t.Fatal("translated read changed stored usage", text)
-	}
-	if err := lang.Save(home, "en"); err != nil {
-		t.Fatal(err)
-	}
 	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"language-test-key"}`)
 	judge := &config.Judge{Provider: "typesafe", Model: "jev-preview"}
 	ledger, err := store.Open(filepath.Join(home, ".theora", "data", "core.sqlite3"))

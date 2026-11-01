@@ -81,7 +81,7 @@ func invalidateStream(req Request, resp *http.Response) error {
 }
 
 func decodeProgress(r io.Reader, observer StreamObserver) (Response, error) {
-	result := Response{Usage: Usage{Known: &UsageKnown{}}}
+	result := Response{}
 	items := make(map[int]StreamEvent)
 	err := Frames(r, func(name, data string) (bool, error) {
 		name = eventName(name, data)

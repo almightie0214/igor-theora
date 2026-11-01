@@ -340,12 +340,5 @@ func (a *UsageAggregate) add(s UsageSample) {
 }
 
 func (a *UsageAggregate) addWrite(u SampleUsage, five, hour UsageRateValue) {
-	value, reason := u.CacheWrite5m+u.CacheWrite1h, usageRateReason(five, hour)
-	if u.CacheWriteTotal != nil {
-		value, reason = *u.CacheWriteTotal, ""
-		if value < 0 || measureReason(five) == "" && measureReason(hour) == "" && value != u.CacheWrite5m+u.CacheWrite1h {
-			reason = "invalid"
-		}
-	}
-	a.measure("write", value, reason)
+	a.measure("write", u.CacheWrite5m+u.CacheWrite1h, usageRateReason(five, hour))
 }

@@ -145,8 +145,8 @@ func checkRollupCoverage(t *testing.T) {
 	at := time.Date(2026, 10, 8, 1, 0, 0, 0, time.UTC)
 	run := sampleRun(t, s, 0, "implement", at)
 	for _, payload := range []string{
-		`{"Usage":{"Input":100,"CachedInput":40,"Output":10,"CacheWrite5m":2,"CacheWrite1h":3,"CacheWriteTotal":5,"Known":{"Input":true,"CachedInput":true,"Output":true,"CacheWrite5m":true,"CacheWrite1h":true}},"Cache":{"PrevInput":80,"PrevInputKnown":true}}`,
-		`{"Usage":{"Input":100,"CachedInput":0,"Output":0,"CacheWrite5m":0,"CacheWrite1h":0,"CacheWriteTotal":0,"Known":{"Input":true,"CachedInput":true,"Output":true,"CacheWrite5m":true,"CacheWrite1h":true}},"Cache":{"PrevInput":50,"PrevInputKnown":true}}`,
+		`{"Usage":{"Input":100,"CachedInput":40,"Output":10,"CacheWrite5m":2,"CacheWrite1h":3,"Known":{"Input":true,"CachedInput":true,"Output":true,"CacheWrite5m":true,"CacheWrite1h":true}},"Cache":{"PrevInput":80,"PrevInputKnown":true}}`,
+		`{"Usage":{"Input":100,"CachedInput":0,"Output":0,"CacheWrite5m":0,"CacheWrite1h":0,"Known":{"Input":true,"CachedInput":true,"Output":true,"CacheWrite5m":true,"CacheWrite1h":true}},"Cache":{"PrevInput":50,"PrevInputKnown":true}}`,
 		`{"Usage":{"Input":1000000,"CachedInput":100,"Output":10},"Cache":{"PrevInput":100}}`,
 		`{"Usage":{"Input":2000000,"Output":20,"Known":{"Input":true,"Output":true}},"Cache":{"PrevInput":80,"PrevInputKnown":true}}`,
 		`{"Refresh":true,"Usage":{"Input":100,"CachedInput":50,"Output":10,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":80,"PrevInputKnown":true},"Tried":[{"Usage":{"Input":20,"CachedInput":10,"Output":2,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":10,"PrevInputKnown":true}}]}`,
@@ -199,8 +199,6 @@ func checkRollupInvalid(t *testing.T) {
 		{"null previous with true flag", `{"Input":100,"CachedInput":0,"Known":{"Input":true,"CachedInput":true}}`, `{"PrevInput":null,"PrevInputKnown":true}`, "cached", "", 1, 0, 0},
 		{"zero input", `{"Input":0,"CachedInput":0,"Known":{"Input":true,"CachedInput":true}}`, `{"PrevInput":50,"PrevInputKnown":true}`, "input", "", 0, 1, 0},
 		{"input absent reuse known", `{"CachedInput":20,"Known":{"CachedInput":true}}`, `{"PrevInput":10,"PrevInputKnown":true}`, "input", "missing", 0, 1, 0},
-		{"write disagreement", `{"CacheWriteTotal":9,"CacheWrite5m":2,"CacheWrite1h":3,"Known":{"CacheWrite5m":true,"CacheWrite1h":true}}`, `{}`, "write", "invalid", 0, 0, 0},
-		{"write aggregate only", `{"CacheWriteTotal":7,"Known":{}}`, `{}`, "write", "", 0, 0, 7},
 		{"write partial split", `{"CacheWrite5m":2,"Known":{"CacheWrite5m":true}}`, `{}`, "write", "missing", 0, 0, 0},
 		{"write exact splits", `{"CacheWrite5m":2,"CacheWrite1h":3,"Known":{"CacheWrite5m":true,"CacheWrite1h":true}}`, `{}`, "write", "", 0, 0, 5},
 	} {

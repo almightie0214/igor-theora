@@ -2,7 +2,6 @@ package codex
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -18,7 +17,6 @@ func TestUsageObservation(t *testing.T) {
 			checkUsageUpdates(t, protocol)
 		})
 	}
-	t.Run("optional JSON metadata", checkUsageJSON)
 }
 
 func checkUsageFields(t *testing.T, protocol string) {
@@ -27,15 +25,15 @@ func checkUsageFields(t *testing.T, protocol string) {
 		want       Usage
 		invalid    bool
 	}{
-		{"absent usage", "", Usage{Known: &UsageKnown{}}, false},
-		{"empty usage", `{}`, Usage{Known: &UsageKnown{}}, false},
-		{"cached absent", `{"input_tokens":12,"output_tokens":3}`, Usage{Input: 12, Output: 3, Known: &UsageKnown{Input: true, Output: true}}, false},
-		{"cached null", `{"input_tokens":12,"output_tokens":3,"input_tokens_details":{"cached_tokens":null}}`, Usage{Input: 12, Output: 3, Known: &UsageKnown{Input: true, Output: true}}, false},
-		{"cached zero", `{"input_tokens":12,"output_tokens":3,"input_tokens_details":{"cached_tokens":0}}`, Usage{Input: 12, Output: 3, Known: &UsageKnown{Input: true, Output: true, CachedInput: true}}, false},
-		{"cached positive", `{"input_tokens":12,"output_tokens":3,"input_tokens_details":{"cached_tokens":5}}`, Usage{Input: 12, Output: 3, CachedInput: 5, Known: &UsageKnown{Input: true, Output: true, CachedInput: true}}, false},
-		{"input absent", `{"output_tokens":3,"input_tokens_details":{"cached_tokens":5}}`, Usage{Output: 3, CachedInput: 5, Known: &UsageKnown{Output: true, CachedInput: true}}, false},
-		{"output absent", `{"input_tokens":12,"input_tokens_details":{"cached_tokens":5}}`, Usage{Input: 12, CachedInput: 5, Known: &UsageKnown{Input: true, CachedInput: true}}, false},
-		{"input output null", `{"input_tokens":null,"output_tokens":null,"input_tokens_details":{"cached_tokens":0}}`, Usage{Known: &UsageKnown{CachedInput: true}}, false},
+		{"absent usage", "", Usage{}, false},
+		{"empty usage", `{}`, Usage{}, false},
+		{"cached absent", `{"input_tokens":12,"output_tokens":3}`, Usage{Input: 12, Output: 3, Known: UsageKnown{Input: true, Output: true}}, false},
+		{"cached null", `{"input_tokens":12,"output_tokens":3,"input_tokens_details":{"cached_tokens":null}}`, Usage{Input: 12, Output: 3, Known: UsageKnown{Input: true, Output: true}}, false},
+		{"cached zero", `{"input_tokens":12,"output_tokens":3,"input_tokens_details":{"cached_tokens":0}}`, Usage{Input: 12, Output: 3, Known: UsageKnown{Input: true, Output: true, CachedInput: true}}, false},
+		{"cached positive", `{"input_tokens":12,"output_tokens":3,"input_tokens_details":{"cached_tokens":5}}`, Usage{Input: 12, Output: 3, CachedInput: 5, Known: UsageKnown{Input: true, Output: true, CachedInput: true}}, false},
+		{"input absent", `{"output_tokens":3,"input_tokens_details":{"cached_tokens":5}}`, Usage{Output: 3, CachedInput: 5, Known: UsageKnown{Output: true, CachedInput: true}}, false},
+		{"output absent", `{"input_tokens":12,"input_tokens_details":{"cached_tokens":5}}`, Usage{Input: 12, CachedInput: 5, Known: UsageKnown{Input: true, CachedInput: true}}, false},
+		{"input output null", `{"input_tokens":null,"output_tokens":null,"input_tokens_details":{"cached_tokens":0}}`, Usage{Known: UsageKnown{CachedInput: true}}, false},
 		{"invalid usage", `"not an object"`, Usage{}, true},
 		{"invalid input", `{"input_tokens":"12"}`, Usage{}, true},
 		{"invalid output", `{"output_tokens":1.5}`, Usage{}, true},
@@ -74,7 +72,7 @@ func checkUsageUpdates(t *testing.T, protocol string) {
 			stream := usageFrame(protocol, "in_progress", initial) + usageFrame(protocol, tc.status, tc.wire)
 			got, err := usageClientResult(t, protocol, stream)
 			want := Usage{Input: tc.input, Output: tc.output, CachedInput: tc.cached,
-				Known: &UsageKnown{Input: true, Output: true, CachedInput: true}}
+				Known: UsageKnown{Input: true, Output: true, CachedInput: true}}
 			if err != nil || got.Status != tc.status || !reflect.DeepEqual(got.Usage, want) {
 				t.Fatalf("usage=%+v known=%+v status=%s err=%v; want %+v status=%s", got.Usage, got.Usage.Known, got.Status, err, want, tc.status)
 			}
@@ -121,32 +119,4 @@ func usageClientResult(t *testing.T, protocol, stream string) (Response, error) 
 		t.Fatalf("calls=%d waits=%v", calls, *waits)
 	}
 	return got, err
-}
-
-func checkUsageJSON(t *testing.T) {
-	zero := 0
-	for _, tc := range []struct {
-		usage        Usage
-		known, total bool
-	}{
-		{Usage{}, false, false},
-		{Usage{Known: &UsageKnown{}}, true, false},
-		{Usage{CacheWriteTotal: &zero}, false, true},
-	} {
-		raw, err := json.Marshal(tc.usage)
-		var fields map[string]json.RawMessage
-		if err != nil || json.Unmarshal(raw, &fields) != nil {
-			t.Fatalf("JSON %s: %v", raw, err)
-		}
-		if (fields["Known"] != nil) != tc.known || (fields["CacheWriteTotal"] != nil) != tc.total {
-			t.Fatalf("optional fields lost: %s", raw)
-		}
-		if tc.total && string(fields["CacheWriteTotal"]) != "0" {
-			t.Fatalf("explicit aggregate zero lost: %s", raw)
-		}
-		var decoded Usage
-		if err := json.Unmarshal(raw, &decoded); err != nil || !reflect.DeepEqual(decoded, tc.usage) {
-			t.Fatalf("round trip %+v: %v", decoded, err)
-		}
-	}
 }

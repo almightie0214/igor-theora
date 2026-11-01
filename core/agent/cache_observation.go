@@ -40,6 +40,7 @@ type cacheRecord struct {
 	TTL            string         `json:"TTL"`
 	PrevInput      int            `json:"PrevInput"`
 	PrevInputKnown bool           `json:"PrevInputKnown"`
+	Kept           bool           `json:"Kept,omitempty"`
 }
 
 type responseRecord struct {
@@ -66,7 +67,7 @@ type cacheState struct {
 func (prev cacheState) judge(req codex.Request, sent time.Time, resp codex.Response) (cacheRecord, bool) {
 	record := cacheRecord{}
 	if kept := prev.keptTokens(req, sent, resp); kept > 0 {
-		record.Add = map[string]int{"ka_kept_tokens": kept}
+		record.Add, record.Kept = map[string]int{"ka_kept_tokens": kept}, true
 	}
 	if !prev.used || prev.input < cacheMinInput || prev.ttl != resp.CacheTTL {
 		return record, false
@@ -133,7 +134,7 @@ func cacheNext(req codex.Request, sent time.Time, resp codex.Response) cacheStat
 	return cacheState{used: true, instructions: req.Instructions, tools: toolsKey(req.Tools),
 		items: append([]codex.Item(nil), req.Items...), sent: sent, target: resp.Target(),
 		ttl: resp.CacheTTL, input: resp.Usage.Input,
-		inputKnown: resp.Usage.Known != nil && resp.Usage.Known.Input}
+		inputKnown: resp.Usage.Known.Input}
 }
 
 func toolsKey(tools []codex.ToolSpec) []byte {
@@ -154,7 +155,10 @@ func storedResponse(resp codex.Response, record cacheRecord, judged bool) respon
 	}
 	record.Add = add
 	if !judged {
-		return responseRecord{Response: resp, Cache: struct{ Add map[string]int }{add}}
+		return responseRecord{Response: resp, Cache: struct {
+			Add  map[string]int
+			Kept bool `json:"Kept,omitempty"`
+		}{add, record.Kept}}
 	}
 	if record.Result != "" && record.Result != cacheHit560 && record.Result != cacheHit60 {
 		record.Add["reinput"] = resp.Usage.Input - resp.Usage.CachedInput

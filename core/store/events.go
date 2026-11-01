@@ -99,10 +99,21 @@ func (s *Store) TaskEvent(ctx context.Context, ref graph.TaskRef, seq int64) (Ev
 
 var ErrEventNotFound = errors.New("event not found for task")
 
-func (s *Store) AppendEvent(ctx context.Context, runID int64, kind, payload string, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, "INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,?,?)", runID, timestamp(at), kind, payload)
+// The event and the usage rows it implies share one transaction.
+func (s *Store) AppendEvent(ctx context.Context, runID int64, kind, payload string, at time.Time) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("append event: %w", err)
+	}
+	defer rollback(tx, &err)
+	if _, err = tx.ExecContext(ctx, "INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,?,?)", runID, timestamp(at), kind, payload); err != nil {
+		return fmt.Errorf("append event: %w", err)
+	}
+	if err = appendEventUsage(ctx, tx, runID, kind, payload, at); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("commit event: %w", err)
 	}
 	return nil
 }

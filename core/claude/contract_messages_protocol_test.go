@@ -116,14 +116,13 @@ func checkEncodeMessagesRequest(t *testing.T) {
 }
 
 func checkDecodeMessagesFixtures(t *testing.T) {
-	thirty := 30
 	cases := []struct {
 		name        string
 		want        codex.Response
 		unavailable bool
 	}{
-		{"text", codex.Response{Status: "completed", Usage: codex.Usage{Input: 60, CachedInput: 20, Output: 7, Known: &codex.UsageKnown{Input: true, CachedInput: true, Output: true}, CacheWriteTotal: &thirty}, Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "Hello world"}}}, false},
-		{"tool", codex.Response{Status: "completed", Usage: codex.Usage{Input: 1, Output: 4, Known: &codex.UsageKnown{Output: true}}, Items: []codex.Item{
+		{"text", codex.Response{Status: "completed", Usage: codex.Usage{Input: 60, CachedInput: 20, Output: 7, Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true}}, Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "Hello world"}}}, false},
+		{"tool", codex.Response{Status: "completed", Usage: codex.Usage{Input: 1, Output: 4, Known: codex.UsageKnown{Output: true}}, Items: []codex.Item{
 			{Kind: "function_call", CallID: "call-1", Name: "read_file", Arguments: `{"path":"README.md"}`},
 			{Kind: "function_call", CallID: "call-2", Name: "list_dir", Arguments: `{}`},
 		}}, false},
@@ -131,7 +130,7 @@ func checkDecodeMessagesFixtures(t *testing.T) {
 			{Kind: "reasoning", Raw: json.RawMessage(`{"type":"thinking","thinking":"First think.","signature":"signed-block"}`)},
 			{Kind: "reasoning", Raw: json.RawMessage(`{"type":"redacted_thinking","data":"opaque-data"}`)},
 		}}, false},
-		{"max_tokens", codex.Response{Status: "incomplete", Usage: codex.Usage{Output: 64000, Known: &codex.UsageKnown{Output: true}}}, false},
+		{"max_tokens", codex.Response{Status: "incomplete", Usage: codex.Usage{Output: 64000, Known: codex.UsageKnown{Output: true}}}, false},
 		{"error", codex.Response{Status: "failed", Error: "invalid request"}, false},
 		{"overloaded", codex.Response{}, true},
 		{"api_error", codex.Response{}, true},
@@ -139,7 +138,7 @@ func checkDecodeMessagesFixtures(t *testing.T) {
 			{Kind: "reasoning", Raw: json.RawMessage(`{"type":"redacted_thinking","data":"opaque-data"}`)},
 			{Kind: "message", Role: "assistant", Text: "Visible answer."},
 		}}, false},
-		{"truncated", codex.Response{Status: "completed", Usage: codex.Usage{Output: 2, Known: &codex.UsageKnown{Output: true}}, Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "unfinished"}}}, true},
+		{"truncated", codex.Response{Status: "completed", Usage: codex.Usage{Output: 2, Known: codex.UsageKnown{Output: true}}, Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "unfinished"}}}, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -157,9 +156,6 @@ func checkDecodeMessagesFixtures(t *testing.T) {
 				}
 			} else if err != nil {
 				t.Fatal(err)
-			}
-			if tc.want.Usage.Known == nil {
-				tc.want.Usage.Known = &codex.UsageKnown{}
 			}
 			assertMessageResponse(t, got, tc.want)
 		})
@@ -378,7 +374,6 @@ func checkRefreshBody(t *testing.T) {
 }
 
 func checkCacheCreationUsage(t *testing.T) {
-	thirty := 30
 	start := `event: message_start
 data: {"message":{"usage":{"input_tokens":10,"cache_read_input_tokens":20,"cache_creation_input_tokens":30,"cache_creation":{"ephemeral_5m_input_tokens":5,"ephemeral_1h_input_tokens":25}}}}
 
@@ -402,8 +397,7 @@ data: {}
 			if err != nil {
 				t.Fatal(err)
 			}
-			tc.want.Known = &codex.UsageKnown{Input: true, CachedInput: true, Output: true, CacheWrite5m: true, CacheWrite1h: true}
-			tc.want.CacheWriteTotal = &thirty
+			tc.want.Known = codex.UsageKnown{Input: true, CachedInput: true, Output: true, CacheWrite5m: true, CacheWrite1h: true}
 			assertMessageResponse(t, got, codex.Response{Status: "incomplete", Usage: tc.want})
 		})
 	}

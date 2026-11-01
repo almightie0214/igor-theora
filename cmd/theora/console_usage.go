@@ -54,7 +54,7 @@ func consoleUsage(ctx context.Context, s *store.Store, project, by string) (cons
 	judge := projectJudge(project)
 	view, err := judgeView(ctx, s, judge, project, time.Now())
 	result["judge"] = view
-	if err != nil || view == nil || by != "" && by != "goal" {
+	if err != nil || view == nil {
 		return result, err
 	}
 	jev, err := s.JudgeUsageBy(ctx, "")
@@ -73,42 +73,31 @@ func consoleUsage(ctx context.Context, s *store.Store, project, by string) (cons
 }
 
 func consoleUsageRows(ctx context.Context, s *store.Store, by string) (consoleRow, error) {
-	if by == "model" {
-		return consoleModelUsage(ctx, s)
+	if by != "" && by != "goal" {
+		return nil, consoleInvalid("by must be goal")
 	}
-	var rows []store.UsageRow
-	var err error
-	switch by {
-	case "", "goal":
-		rows, err = s.Usage(ctx, "")
-	case "stage":
-		rows, err = s.StageUsage(ctx)
-	default:
-		return nil, consoleInvalid("by must be goal, stage or model")
-	}
+	rows, err := s.Usage(ctx, "")
 	if err != nil {
 		return nil, err
 	}
-	if by == "" || by == "goal" {
-		goals, _, _, err := consoleTasks(ctx, s)
-		if err != nil {
-			return nil, err
-		}
-		rank := map[string]int{}
-		for i, goal := range goals {
-			rank[goal["id"].(string)] = i + 1
-		}
-		sort.Slice(rows, func(i, j int) bool {
-			a, b := rank[rows[i].ID], rank[rows[j].ID]
-			if a == 0 || b == 0 {
-				if a != b {
-					return b == 0
-				}
-				return rows[i].ID < rows[j].ID
-			}
-			return a < b
-		})
+	goals, _, _, err := consoleTasks(ctx, s)
+	if err != nil {
+		return nil, err
 	}
+	rank := map[string]int{}
+	for i, goal := range goals {
+		rank[goal["id"].(string)] = i + 1
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		a, b := rank[rows[i].ID], rank[rows[j].ID]
+		if a == 0 || b == 0 {
+			if a != b {
+				return b == 0
+			}
+			return rows[i].ID < rows[j].ID
+		}
+		return a < b
+	})
 	result := []consoleRow{}
 	var total store.UsageRow
 	for _, row := range rows {

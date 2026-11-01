@@ -84,11 +84,10 @@ type ToolSpec struct {
 
 type Usage struct {
 	Input, Output, CachedInput, CacheWrite5m, CacheWrite1h int
-	Known                                                  *UsageKnown `json:"Known,omitempty"`
-	CacheWriteTotal                                        *int        `json:"CacheWriteTotal,omitempty"`
+	Known                                                  UsageKnown
 }
 
-// Nil Known means the producer did not collect field availability; false means it did not observe that field.
+// A false field means the producer did not observe that field.
 type UsageKnown struct {
 	Input, CachedInput, Output, CacheWrite5m, CacheWrite1h bool
 }

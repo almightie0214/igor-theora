@@ -17,13 +17,12 @@ func TestUsageRecording(t *testing.T) {
 	t.Run("refresh", checkUsageRefresh)
 	t.Run("compaction", checkUsageCompaction)
 	t.Run("previous input", checkUsagePreviousInput)
+	t.Run("cache kept", checkUsageCacheKept)
 }
 
 func recordingUsage() codex.Usage {
-	total := 3
 	return codex.Usage{Input: 5000, Output: 2, CachedInput: 4000, CacheWrite1h: 3,
-		Known:           &codex.UsageKnown{Input: true, CachedInput: true, Output: true, CacheWrite1h: true},
-		CacheWriteTotal: &total}
+		Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true, CacheWrite1h: true}}
 }
 
 func usageObject(t *testing.T, raw json.RawMessage) map[string]any {
@@ -37,7 +36,7 @@ func usageObject(t *testing.T, raw json.RawMessage) map[string]any {
 func checkRecordedUsage(t *testing.T, value any) {
 	want := map[string]any{
 		"Input": float64(5000), "Output": float64(2), "CachedInput": float64(4000),
-		"CacheWrite5m": float64(0), "CacheWrite1h": float64(3), "CacheWriteTotal": float64(3),
+		"CacheWrite5m": float64(0), "CacheWrite1h": float64(3),
 		"Known": map[string]any{"Input": true, "CachedInput": true, "Output": true, "CacheWrite5m": false, "CacheWrite1h": true},
 	}
 	if !reflect.DeepEqual(value, want) {
@@ -46,43 +45,29 @@ func checkRecordedUsage(t *testing.T, value any) {
 }
 
 func checkUsageResponse(t *testing.T) {
-	for _, known := range []bool{true, false} {
-		t.Run(map[bool]string{true: "observed", false: "unobserved"}[known], func(t *testing.T) {
-			r := response(roleEnd("implementer"))
-			r.Usage = recordingUsage()
-			if !known {
-				r.Usage.Known, r.Usage.CacheWriteTotal = nil, nil
-			}
-			r.Tried = []codex.Tried{{Provider: "claude", Model: "failed", Account: "a", Usage: recordingUsage()}}
-			s, _ := testSpec(t, r)
-			var payload json.RawMessage
-			s.Sink = func(kind string, raw json.RawMessage) error {
-				if kind == ModelResponse {
-					payload = append(json.RawMessage(nil), raw...)
-				}
-				return nil
-			}
-			_, err := Run(t.Context(), s)
-			loopEqual(t, err, nil)
-			value := usageObject(t, payload)
-			if known {
-				checkRecordedUsage(t, value["Usage"])
-			} else {
-				u := value["Usage"].(map[string]any)
-				loopEqual(t, u["Known"], nil)
-				loopEqual(t, u["CacheWriteTotal"], nil)
-			}
-			tried := value["Tried"].([]any)[0].(map[string]any)
-			checkRecordedUsage(t, tried["Usage"])
-			loopEqual(t, tried["Model"], "failed")
-		})
+	r := response(roleEnd("implementer"))
+	r.Usage = recordingUsage()
+	r.Tried = []codex.Tried{{Provider: "claude", Model: "failed", Account: "a", Usage: recordingUsage()}}
+	s, _ := testSpec(t, r)
+	var payload json.RawMessage
+	s.Sink = func(kind string, raw json.RawMessage) error {
+		if kind == ModelResponse {
+			payload = append(json.RawMessage(nil), raw...)
+		}
+		return nil
 	}
+	_, err := Run(t.Context(), s)
+	loopEqual(t, err, nil)
+	value := usageObject(t, payload)
+	checkRecordedUsage(t, value["Usage"])
+	tried := value["Tried"].([]any)[0].(map[string]any)
+	checkRecordedUsage(t, tried["Usage"])
+	loopEqual(t, tried["Model"], "failed")
 }
 
 func checkUsageZero(t *testing.T) {
-	zero := 0
 	r := response(roleEnd("implementer"))
-	r.Usage = codex.Usage{Known: &codex.UsageKnown{Input: true, CachedInput: true, Output: true}, CacheWriteTotal: &zero}
+	r.Usage = codex.Usage{Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true}}
 	s, _ := testSpec(t, r)
 	var payload json.RawMessage
 	s.Sink = func(kind string, raw json.RawMessage) error {
@@ -94,7 +79,6 @@ func checkUsageZero(t *testing.T) {
 	_, err := Run(t.Context(), s)
 	loopEqual(t, err, nil)
 	u := usageObject(t, payload)["Usage"].(map[string]any)
-	loopEqual(t, u["CacheWriteTotal"], float64(0))
 	loopEqual(t, u["Known"], map[string]any{"Input": true, "CachedInput": true, "Output": true, "CacheWrite5m": false, "CacheWrite1h": false})
 }
 
@@ -173,16 +157,42 @@ func checkUsageCompaction(t *testing.T) {
 	checkRecordedUsage(t, usageObject(t, payloads[0])["Usage"])
 }
 
+func checkUsageCacheKept(t *testing.T) {
+	at := time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC)
+	target := codex.TargetAccount{Provider: "claude", Model: "m", Account: "a"}
+	req := codex.Request{Instructions: "contract", Items: []codex.Item{{Kind: "message", Role: "user", Text: "packet"}}}
+	resp := codex.Response{Provider: target.Provider, Model: target.Model, Account: target.Account,
+		CacheTTL: "5m", Usage: codex.Usage{Input: 5000, CachedInput: 4000, Known: codex.UsageKnown{Input: true, CachedInput: true}}}
+	for _, tc := range []struct {
+		name   string
+		ttl    string
+		judged bool
+	}{
+		{"judged", "5m", true},
+		{"unjudged", "1h", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prev := cacheNext(req, at.Add(-10*time.Minute), codex.Response{Provider: target.Provider, Model: target.Model, Account: target.Account,
+				CacheTTL: tc.ttl, Usage: codex.Usage{Input: 5000}})
+			refresh := cacheNext(req, at, codex.Response{})
+			refresh.target = target
+			prev.refresh = &refresh
+			record, judged := prev.judge(req, at.Add(time.Minute), resp)
+			loopEqual(t, []any{judged, record.Kept}, []any{tc.judged, true})
+			stored, err := json.Marshal(storedResponse(resp, record, judged))
+			loopEqual(t, err, nil)
+			loopEqual(t, usageObject(t, stored)["Cache"].(map[string]any)["Kept"], true)
+		})
+	}
+}
+
 func checkUsagePreviousInput(t *testing.T) {
 	for _, inherited := range []bool{false, true} {
-		for _, state := range []string{"known", "unknown", "uncollected"} {
-			t.Run(map[bool]string{true: "basis/", false: "live/"}[inherited]+state, func(t *testing.T) {
+		for _, observed := range []bool{true, false} {
+			t.Run(map[bool]string{true: "basis/", false: "live/"}[inherited]+map[bool]string{true: "known", false: "unknown"}[observed], func(t *testing.T) {
 				first := response(call("list_dir", `{"path":"."}`))
 				first.Usage = recordingUsage()
-				first.Usage.Known = &codex.UsageKnown{Input: state == "known"}
-				if state == "uncollected" {
-					first.Usage.Known = nil
-				}
+				first.Usage.Known = codex.UsageKnown{Input: observed}
 				second := response(roleEnd("implementer"))
 				second.Usage = recordingUsage()
 				s, p := testSpec(t, first, second)
@@ -203,7 +213,7 @@ func checkUsagePreviousInput(t *testing.T) {
 				value := usageObject(t, payloads[len(payloads)-1])
 				cache := value["Cache"].(map[string]any)
 				loopEqual(t, cache["PrevInput"], float64(5000))
-				loopEqual(t, cache["PrevInputKnown"], state == "known")
+				loopEqual(t, cache["PrevInputKnown"], observed)
 				if !inherited {
 					firstCache := usageObject(t, payloads[0])["Cache"].(map[string]any)
 					loopEqual(t, firstCache["PrevInputKnown"], nil)

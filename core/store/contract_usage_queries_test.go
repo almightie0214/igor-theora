@@ -37,7 +37,6 @@ func TestUsageQueries(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"UsageAggregatesByGoalAndTask", checkUsageAggregatesByGoalAndTask},
-		{"StoreModelUsage", checkStoreModelUsage},
 		{"UsageHidesIdleBriefGoal", checkUsageHidesIdleBriefGoal},
 		{"UsageAttributesLaneTokens", checkUsageAttributesLaneTokens},
 		{"UsageAttributesAdvisorTokens", checkUsageAttributesAdvisorTokens},
@@ -88,11 +87,6 @@ func checkUsageAggregatesByGoalAndTask(t *testing.T) {
 			t.Fatalf("usage(%q) = %+v, %v; want %+v", test.goal, got, err, test.want)
 		}
 	}
-	stages, err := s.StageUsage(ctx)
-	wantStages := []UsageRow{{ID: "implement", Runs: 4, Failed: 2, Input: 21, Cached: 12, Output: 9}, {ID: "maestro", Runs: 1, Input: 20, Cached: 12, Output: 8}}
-	if err != nil || !reflect.DeepEqual(stages, wantStages) {
-		t.Fatal("historical stage usage", stages, err)
-	}
 	if _, err := s.Usage(ctx, "missing"); err == nil || err.Error() != `goal "missing" not found` {
 		t.Fatalf("missing goal: %v", err)
 	}
@@ -123,40 +117,6 @@ func seedUsageAggregation(t *testing.T, s *Store, at time.Time) {
 				t.Fatal(err)
 			}
 		}
-	}
-}
-
-func checkStoreModelUsage(t *testing.T) {
-	s := newStore(t)
-	ref := addTasks(t, s)
-	ctx := context.Background()
-	at := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
-	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Stage: "implement", StartedAt: at})
-	if err != nil {
-		t.Fatal(err)
-	}
-	samples := []struct{ kind, payload string }{
-		{"model_response", `{"Provider":"codex","Model":"m","Account":"codex","Usage":{"Input":100,"CachedInput":70,"Output":5},"Tried":[{"Provider":"xai","Model":"m","Account":"xai","Usage":{"Input":40,"CachedInput":10,"Output":2}}]}`},
-		{"model_response", `{"Provider":"codex","Model":"m","Account":"codex-2","Usage":{"Input":20,"CachedInput":10,"Output":3}}`},
-		{"model_response", `{"Usage":{"Input":7,"CachedInput":2,"Output":1}}`},
-		{"note", `{"provider_tried":[{"Provider":"xai","Model":"m","Account":"xai-2","Usage":{"Input":10,"CachedInput":0,"Output":1}},{"Provider":"codex","Model":"n","Usage":{"Input":5,"Output":2}}]}`},
-		{"note", `{"other":"not usage"}`},
-		{"model_request", `{"Provider":"codex","Model":"ignored"}`},
-	}
-	for _, sample := range samples {
-		if err := s.AppendEvent(ctx, id, sample.kind, sample.payload, at); err != nil {
-			t.Fatal(err)
-		}
-	}
-	rows, err := s.ModelUsage(ctx)
-	want := []ModelUsageRow{{ID: "codex/m", Responses: 2, Input: 120, Cached: 80, Output: 8}, {ID: "codex/n", Responses: 1, Input: 5, Output: 2}, {ID: "xai/m", Responses: 2, Input: 50, Cached: 10, Output: 3}, {ID: "기록 전", Input: 7, Cached: 2, Output: 1}}
-	if err != nil || !reflect.DeepEqual(rows, want) {
-		t.Fatalf("usage: %+v %v", rows, err)
-	}
-	canceled, cancel := context.WithCancel(ctx)
-	cancel()
-	if _, err := s.ModelUsage(canceled); !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
 	}
 }
 
@@ -200,10 +160,6 @@ func checkFinishedUsageTotals(t *testing.T, s *Store, at time.Time) {
 	rows, err := s.AttemptLedger(ctx, at, at.Add(time.Hour))
 	if err != nil || len(rows) != 1 || rows[0].Implement != (Usage{Input: 48, CachedInput: 24, Output: 12}) {
 		t.Fatalf("attempt usage: %+v %v", rows, err)
-	}
-	models, err := s.ModelUsage(ctx)
-	if err != nil || !reflect.DeepEqual(models, []ModelUsageRow{{ID: "claude/m", Responses: 6, Input: 18, Cached: 12, Output: 6}}) {
-		t.Fatalf("model usage counted by events only: %+v %v", models, err)
 	}
 }
 

@@ -68,7 +68,7 @@ func checkStreamObserver(t *testing.T) {
 	ctx, cancel := authTestContext(t)
 	defer cancel()
 	got, err := client.Complete(ctx, req)
-	if err != nil || got.Status != "completed" || !reflect.DeepEqual(got.Usage, Usage{Input: 5, Output: 2, Known: &UsageKnown{Input: true, Output: true}}) || len(events) != 4 {
+	if err != nil || got.Status != "completed" || !reflect.DeepEqual(got.Usage, Usage{Input: 5, Output: 2, Known: UsageKnown{Input: true, Output: true}}) || len(events) != 4 {
 		t.Fatalf("response %+v error %v events %+v", got, err, events)
 	}
 	checkProgressFragments(t, events)

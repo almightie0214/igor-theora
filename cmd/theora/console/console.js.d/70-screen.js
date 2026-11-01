@@ -1,5 +1,5 @@
 Object.assign(state,{reloading:false});
-const panelTables={decision:['events','runs','task_inputs','design_chats','design_turns'],task:['tasks','runs','events'],goal:['goals','tasks'],quotas:['quotas','login'],design:['design_chats','design_turns','design_attachments','design_drafts','runs','tasks','task_inputs'],done:['tasks','goals','runs'],usage:['events','runs','model_usage','judge_usage','quotas','quota_observations','login','projects'],inbox:['inbox.hidden'],compare:['goals','tasks','runs','task_edges','events']};
+const panelTables={decision:['events','runs','task_inputs','design_chats','design_turns'],task:['tasks','runs','events'],goal:['goals','tasks'],quotas:['quotas','login'],design:['design_chats','design_turns','design_attachments','design_drafts','runs','tasks','task_inputs'],done:['tasks','goals','runs'],usage:['events','runs','usage','judge_usage','quotas','quota_observations','login','projects'],inbox:['inbox.hidden'],compare:['goals','tasks','runs','task_edges','events']};
 const panelReads=new Map();
 function readPanels(message,base=false) {
  boardSearchChanged(message,base);

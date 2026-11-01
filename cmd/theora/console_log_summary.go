@@ -408,12 +408,8 @@ func consoleModelFields(row consoleRow, payload string) string {
 	return message
 }
 
-func consoleUsageConsistent(known *codex.UsageKnown, previousKnown *bool, values [4]*int) bool {
-	flags := [4]bool{}
-	if known != nil {
-		flags = [4]bool{known.Input, known.CachedInput, known.Output, false}
-	}
-	flags[3] = previousKnown != nil && *previousKnown
+func consoleUsageConsistent(known codex.UsageKnown, previousKnown *bool, values [4]*int) bool {
+	flags := [4]bool{known.Input, known.CachedInput, known.Output, previousKnown != nil && *previousKnown}
 	for i, confirmed := range flags {
 		if confirmed && values[i] == nil {
 			return false
@@ -424,10 +420,9 @@ func consoleUsageConsistent(known *codex.UsageKnown, previousKnown *bool, values
 
 func consoleUsageText(response codex.Response, previous int, previousKnown *bool) (string, string) {
 	code, u := lang.Current(), response.Usage
-	input, cached, output := store.UsageRateValue{Value: u.Input}, store.UsageRateValue{Value: u.CachedInput}, store.UsageRateValue{Value: u.Output}
-	if u.Known != nil {
-		input.Known, cached.Known, output.Known = &u.Known.Input, &u.Known.CachedInput, &u.Known.Output
-	}
+	input := store.UsageRateValue{Value: u.Input, Known: &u.Known.Input}
+	cached := store.UsageRateValue{Value: u.CachedInput, Known: &u.Known.CachedInput}
+	output := store.UsageRateValue{Value: u.Output, Known: &u.Known.Output}
 	prev := store.UsageRateValue{Value: previous, Known: previousKnown}
 	hit, reuse := store.CacheHit(input, cached), store.CacheReuse(cached, prev)
 	if hit.Reason == "invalid" {
@@ -437,7 +432,7 @@ func consoleUsageText(response codex.Response, previous int, previousKnown *bool
 		reuse = store.CacheRate{Reason: "excluded"}
 	}
 	inputText := consoleUsageValue(input, false)
-	if input.Known != nil && *input.Known && input.Value >= 10000 {
+	if *input.Known && input.Value >= 10000 {
 		inputText = strconv.Itoa(int(math.Round(float64(input.Value)/1000))) + "k"
 	}
 	usage := fmt.Sprintf(lang.Text(code, "입력 %s · 히트 %s · 재사용 %s · 출력 %s"), inputText,

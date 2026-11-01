@@ -70,9 +70,20 @@ func seedHistoryLast(t *testing.T, ctx context.Context, s *store.Store, last str
 
 // The VIEW delays only a test-owned runs read; each request still opens its real read-only Store.
 func historyReadBarrier(t *testing.T, ctx context.Context, db *sql.DB, path string) (chan<- struct{}, <-chan struct{}, chan<- struct{}) {
+	armed, entered, release := historyBarrierScope(t, ctx, path)
+	installHistoryRunsView(t, ctx, db, historyBarrierName(path))
+	return armed, entered, release
+}
+
+func historyBarrierName(path string) string {
+	return fmt.Sprintf("history_read_%x", sha256.Sum256([]byte(path)))
+}
+
+// A connection resolves the function when it prepares a statement, so a caller that
+// writes while a read is held registers first and opens its writer afterwards.
+func historyBarrierScope(t *testing.T, ctx context.Context, path string) (chan<- struct{}, <-chan struct{}, chan<- struct{}) {
 	armed, entered, release := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{})
-	name := fmt.Sprintf("history_read_%x", sha256.Sum256([]byte(path)))
-	err := sqlite.RegisterScalarFunction(name, 0, func(_ *sqlite.FunctionContext, _ []driver.Value) (driver.Value, error) {
+	err := sqlite.RegisterScalarFunction(historyBarrierName(path), 0, func(_ *sqlite.FunctionContext, _ []driver.Value) (driver.Value, error) {
 		select {
 		case <-armed:
 			entered <- struct{}{}
@@ -86,12 +97,15 @@ func historyReadBarrier(t *testing.T, ctx context.Context, db *sql.DB, path stri
 		return int64(1), nil
 	})
 	compareEqual(t, err, nil)
+	return armed, entered, release
+}
+
+func installHistoryRunsView(t *testing.T, ctx context.Context, db *sql.DB, name string) {
 	// The read barrier replaces runs, so remove the unrelated input writer dependency first.
-	_, err = db.ExecContext(ctx, "DROP TRIGGER task_inputs_add; ALTER TABLE runs RENAME TO history_runs")
+	_, err := db.ExecContext(ctx, "DROP TRIGGER task_inputs_add; ALTER TABLE runs RENAME TO history_runs")
 	compareEqual(t, err, nil)
 	_, err = db.ExecContext(ctx, "CREATE VIEW runs AS SELECT * FROM history_runs WHERE "+name+"()=1")
 	compareEqual(t, err, nil)
-	return armed, entered, release
 }
 
 func checkHistoryCompletionOverlap(t *testing.T, last string) {

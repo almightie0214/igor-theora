@@ -286,14 +286,14 @@ console.log('PASS log: append without GET; source isolation; base reads once aft
  for(const node of [...$('toasts').children])node.remove();run('clearAreaError()');
  console.log('PASS board search: server-only keys survive SSE; spec-only invalidation, dirty follow-up, hidden return/manual refresh, partial versus zero, old success/error cancellation and same-query failure continuity');
 }
-await move('/tasks');n=requests.length;await tables(['design_turns']);await tables(['model_usage']);await flush();assert.equal(requests.length,n);
+await move('/tasks');n=requests.length;await tables(['design_turns']);await tables(['usage']);await flush();assert.equal(requests.length,n);
 await move('/design/1');n=requests.length;await tables(['design_turns']);await flush();assert.deepEqual(requests.slice(n),['/api/design']);
 const usage={available:true,home_available:true,from:'2026-01-01T00:00:00Z',to:'2026-01-02T00:00:00Z',zone:'UTC',bucket:'day',by:'provider',filters:{},facets:{},total:{coverage:{total:0}},rows:[],series:[],quotas:[],observations:[],relations:[]};
 apiOverrides.set('/api/usage',usage);apiOverrides.set('/api/usage?by=goal',{judge:null});await move('/usage?from=2026-01-01T00%3A00%3A00Z&to=2026-01-02T00%3A00%3A00Z&zone=UTC');
 const usagePath=requests.findLast(path=>new URL(path,'http://fixture.invalid').searchParams.get('mode')==='analysis');assert.ok(usagePath);assert.equal($('usage-error').textContent,'');assert.match($('content').textContent,/기록된 요청이 없습니다/);
-n=requests.length;await tables(['model_usage']);await flush();assert.deepEqual(requests.slice(n),[usagePath,'/api/usage?by=goal']);
+n=requests.length;await tables(['usage']);await flush();assert.deepEqual(requests.slice(n),[usagePath,'/api/usage?by=goal']);
 let release;apiOverrides.set('/api/usage',new Promise(resolve=>release=resolve));n=requests.length;
-const firstRead=tables(['runs']);await flush();const secondRead=tables(['model_usage']),thirdRead=tables(['judge_usage']);await flush();
+const firstRead=tables(['runs']);await flush();const secondRead=tables(['usage']),thirdRead=tables(['judge_usage']);await flush();
 assert.deepEqual(requests.slice(n),[usagePath,'/api/usage?by=goal'],'overlapping panel reads must share their first analysis/Jev round');
 apiOverrides.set('/api/usage',usage);release(usage);await Promise.all([firstRead,secondRead,thirdRead]);await flush();assert.deepEqual(requests.slice(n),[usagePath,'/api/usage?by=goal',usagePath,'/api/usage?by=goal'],'queued table changes require exactly one later analysis/Jev round');
 apiOverrides.set('/api/compare',{compares:[]});await move('/compare');n=requests.length;await tables(['runs']);await flush();assert.deepEqual(requests.slice(n),['/api/compare']);

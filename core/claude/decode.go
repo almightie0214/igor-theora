@@ -51,10 +51,9 @@ func (u messageUsage) normalized() codex.Usage {
 	return codex.Usage{
 		Input:       tokenCount(u.Input) + tokenCount(u.Read) + tokenCount(total),
 		CachedInput: tokenCount(u.Read), Output: tokenCount(u.Output),
-		CacheWrite5m:    tokenCount(u.CacheCreation.FiveMinutes),
-		CacheWrite1h:    tokenCount(u.CacheCreation.OneHour),
-		CacheWriteTotal: total,
-		Known: &codex.UsageKnown{
+		CacheWrite5m: tokenCount(u.CacheCreation.FiveMinutes),
+		CacheWrite1h: tokenCount(u.CacheCreation.OneHour),
+		Known: codex.UsageKnown{
 			Input:       u.Input != nil && u.Read != nil && total != nil,
 			CachedInput: u.Read != nil, Output: u.Output != nil,
 			CacheWrite5m: u.CacheCreation.FiveMinutes != nil,

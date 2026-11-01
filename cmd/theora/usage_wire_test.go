@@ -351,7 +351,6 @@ func checkUsageWireSamples(t *testing.T, ctx context.Context, s *store.Store, ro
 			}
 		}
 		if sample.RequestKind == "refresh" {
-			compareEqual(t, sample.Usage.CacheWriteTotal, new(int64(0)))
 			compareEqual(t, sample.PrevInputKnown, (*bool)(nil))
 		}
 	}
@@ -366,14 +365,6 @@ func checkUsageWireJSON(t *testing.T, value any, known, input, cached bool, row 
 	if !reflect.DeepEqual(u["Known"], want) {
 		t.Fatalf("reopened Usage.Known=%v want=%v; usage=%v", u["Known"], want, u)
 	}
-	var total any
-	if known && row.provider == "claude" && !(row.unknown && response == 1) {
-		total = float64(200)
-		if row.split || row.refresh && response == 3 {
-			total = float64(0)
-		}
-	}
-	compareEqual(t, u["CacheWriteTotal"], total)
 }
 
 func checkUsageWireAnalysis(t *testing.T, ctx context.Context, s *store.Store, project string, row usageWireCase) {
@@ -444,24 +435,19 @@ func checkUsageWireRates(t *testing.T, total *analysisTotal, row usageWireCase, 
 }
 
 func checkUsageWireWrites(t *testing.T, total *analysisTotal, row usageWireCase) {
-	if row.provider == "claude" {
-		write, n, splitN := int64(400), int64(2), int64(0)
-		if row.unknown {
-			write, n = 200, 1
-		}
-		if row.split {
-			write, splitN = 0, 2
-		}
-		if row.refresh {
-			n, splitN = 3, 1
-		}
-		if row.switched {
-			write, n = 600, 3
-		}
-		compareEqual(t, total.Tokens["write"], analysisMetric{Recorded: write, Confirmed: write, ConfirmedN: n, MissingN: total.Coverage.Total - n})
-		for _, key := range []string{"write_5m", "write_1h"} {
-			compareEqual(t, total.Tokens[key], analysisMetric{ConfirmedN: splitN, MissingN: total.Coverage.Total - splitN})
-		}
+	if row.provider != "claude" {
+		return
+	}
+	// "write" is 5m+1h, so it is recorded only where both split counts were observed.
+	splitN := int64(0)
+	if row.split {
+		splitN = 2
+	}
+	if row.refresh {
+		splitN = 1
+	}
+	for _, key := range []string{"write", "write_5m", "write_1h"} {
+		compareEqual(t, total.Tokens[key], analysisMetric{ConfirmedN: splitN, MissingN: total.Coverage.Total - splitN})
 	}
 }
 

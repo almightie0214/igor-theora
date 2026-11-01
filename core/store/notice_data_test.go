@@ -60,7 +60,6 @@ func noticeDataFixture(t *testing.T, path string) ([][2]int64, string) {
  UPDATE goals SET seq=11 WHERE id='theora-briefer'; UPDATE tasks SET seq=12 WHERE goal_id='theora-briefer';
  INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,started_at,input_tokens,output_tokens) VALUES(91,'theora-briefer','briefer',0,1,'brief','succeeded','2026-01-01T00:00:00Z',123,45);
  INSERT INTO events(seq,run_id,at,kind,payload) VALUES(92,91,'2026-01-01T00:00:00Z','note','{"kept":true}');
- INSERT INTO model_usage VALUES('fixture/model',2,123,12,45);
  INSERT INTO design_chats(id,kind,title,draft,checkpoint,created_at,updated_at) VALUES(71,'telegram','kept title','kept draft','{"summary":"kept"}','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
  INSERT INTO design_turns(id,chat_id,text,request_id,created_at) VALUES(72,71,'known source','forward:src:1:2:dst','2026-01-01T00:00:00Z'),(73,71,'unknown source','newchat:8:9','2026-01-01T00:00:00Z'),(74,71,'handover','handover:g/t:1','2026-01-01T00:00:00Z');
  INSERT INTO design_drafts(chat_id,id,title,revision,body,updated_at) VALUES(71,'d','draft',3,'kept body','2026-01-01T00:00:00Z');
@@ -189,7 +188,7 @@ func noticeDataSnapshot(t *testing.T, db *sql.DB) string {
 	for _, query := range []string{
 		`SELECT * FROM goals WHERE id IN ('g','theora-briefer') ORDER BY id`,
 		`SELECT * FROM tasks WHERE goal_id IN ('g','theora-briefer') ORDER BY goal_id,id`,
-		`SELECT * FROM runs ORDER BY id`, `SELECT * FROM events ORDER BY seq`, `SELECT * FROM model_usage ORDER BY id`,
+		`SELECT * FROM runs ORDER BY id`, `SELECT * FROM events ORDER BY seq`,
 		`SELECT * FROM design_chats WHERE id<=75 ORDER BY id`, `SELECT * FROM design_turns WHERE id<=154 ORDER BY id`,
 		`SELECT * FROM design_drafts ORDER BY chat_id,id`, `SELECT * FROM design_attachments ORDER BY id`,
 	} {

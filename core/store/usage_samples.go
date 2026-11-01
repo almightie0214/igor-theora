@@ -16,7 +16,6 @@ type UsageKnown struct {
 type SampleUsage struct {
 	Input, CachedInput, Output, CacheWrite5m, CacheWrite1h int64
 	Known                                                  *UsageKnown
-	CacheWriteTotal                                        *int64
 	invalid                                                UsageKnown
 }
 
@@ -154,8 +153,7 @@ func usageSamplesSQL(where string) string {
  'Output',json_extract(e.payload,'$.Usage.Output'),
  'CacheWrite5m',json_extract(e.payload,'$.Usage.CacheWrite5m'),
  'CacheWrite1h',json_extract(e.payload,'$.Usage.CacheWrite1h'),
- 'Known',json_extract(e.payload,'$.Usage.Known'),
- 'CacheWriteTotal',json_extract(e.payload,'$.Usage.CacheWriteTotal')),
+ 'Known',json_extract(e.payload,'$.Usage.Known')),
  'prev_input',json_extract(e.payload,'$.Cache.PrevInput'),
  'prev_input_known',json(e.payload -> '$.Cache.PrevInputKnown'))
  FROM samples e JOIN attributed_runs r ON r.id=e.run_id JOIN runs owner ON owner.id=r.owner_id

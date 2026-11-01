@@ -49,7 +49,7 @@ type completionCall struct {
 
 // [DONE] is the only terminal frame, so a stream that stops earlier is broken even when it carried text or a finish reason.
 func decodeCompletions(r io.Reader, observer StreamObserver) (Response, error) {
-	result := Response{Usage: Usage{Known: &UsageKnown{}}}
+	result := Response{}
 	var body strings.Builder
 	calls := make(map[int]*completionCall)
 	finished := false

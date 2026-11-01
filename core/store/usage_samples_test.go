@@ -62,7 +62,7 @@ func checkSampleProjection(t *testing.T) {
 	parent := sampleRun(t, s, 0, "implement", at.Add(-time.Hour))
 	child := sampleRun(t, s, parent, "implement", at)
 	grandchild := sampleRun(t, s, child, "review", at)
-	first := appendSample(t, s, parent, "model_response", `{"Provider":"a","Model":"m","Account":"a-1","Effort":"high","ServiceTier":"fast","Status":"completed","Usage":{"Input":100,"CachedInput":40,"Output":10,"CacheWrite5m":2,"CacheWrite1h":3,"Known":{"Input":true,"CachedInput":true,"Output":true,"CacheWrite5m":true,"CacheWrite1h":true},"CacheWriteTotal":5},"Cache":{"PrevInput":80,"PrevInputKnown":true,"Add":{"input":900000,"cached":900000,"write":900000}},"Items":[{"text":"private-body"}],"Error":"private-body","Tried":[{"Provider":"b","Model":"n","Account":"b-1","ErrorCode":"limit","Usage":{"Input":20,"CachedInput":4,"Output":2,"Known":{"Input":true},"CacheWriteTotal":0}}]}`, at)
+	first := appendSample(t, s, parent, "model_response", `{"Provider":"a","Model":"m","Account":"a-1","Effort":"high","ServiceTier":"fast","Status":"completed","Usage":{"Input":100,"CachedInput":40,"Output":10,"CacheWrite5m":2,"CacheWrite1h":3,"Known":{"Input":true,"CachedInput":true,"Output":true,"CacheWrite5m":true,"CacheWrite1h":true}},"Cache":{"PrevInput":80,"PrevInputKnown":true,"Add":{"input":900000,"cached":900000,"write":900000}},"Items":[{"text":"private-body"}],"Error":"private-body","Tried":[{"Provider":"b","Model":"n","Account":"b-1","ErrorCode":"limit","Usage":{"Input":20,"CachedInput":4,"Output":2,"Known":{"Input":true}}}]}`, at)
 	second := appendSample(t, s, child, "model_response", `{"Provider":"b","Model":"n","Account":"b-2","Refresh":true,"Status":"completed","Usage":{"Input":30,"CachedInput":10,"Output":1},"Tried":null}`, at)
 	third := appendSample(t, s, grandchild, "note", `{"provider_tried":[{"Provider":"b","Model":"n","Account":"b-1","ErrorCode":"failed","Usage":{"Input":7,"Output":1}},{"Usage":{"Input":5,"CachedInput":2}}],"error":"private-body"}`, at)
 	appendSample(t, s, parent, "note", `{"provider_tried":null,"other":"private-body"}`, at)
@@ -81,10 +81,10 @@ func checkSampleProjection(t *testing.T) {
 	want := []UsageSample{
 		{Seq: first, RunID: parent, At: at, Goal: "g", Task: "a", Stage: "implement", Attempt: 3, Round: 2,
 			EventKind: "model_response", RequestKind: "response", Provider: new("a"), Model: new("m"), Account: new("a-1"), Effort: new("high"), ServiceTier: new("fast"), Status: new("completed"),
-			Usage: SampleUsage{Input: 100, CachedInput: 40, Output: 10, CacheWrite5m: 2, CacheWrite1h: 3, Known: &UsageKnown{Input: true, CachedInput: true, Output: true, CacheWrite5m: true, CacheWrite1h: true}, CacheWriteTotal: new(int64(5))}, PrevInput: new(int64(80)), PrevInputKnown: new(true)},
+			Usage: SampleUsage{Input: 100, CachedInput: 40, Output: 10, CacheWrite5m: 2, CacheWrite1h: 3, Known: &UsageKnown{Input: true, CachedInput: true, Output: true, CacheWrite5m: true, CacheWrite1h: true}}, PrevInput: new(int64(80)), PrevInputKnown: new(true)},
 		{Seq: first, Position: 1, RunID: parent, At: at, Goal: "g", Task: "a", Stage: "implement", Attempt: 3, Round: 2,
 			EventKind: "model_response", RequestKind: "tried", Provider: new("b"), Model: new("n"), Account: new("b-1"), ErrorCode: new("limit"),
-			Usage: SampleUsage{Input: 20, CachedInput: 4, Output: 2, Known: &UsageKnown{Input: true}, CacheWriteTotal: new(int64(0))}},
+			Usage: SampleUsage{Input: 20, CachedInput: 4, Output: 2, Known: &UsageKnown{Input: true}}},
 		{Seq: second, RunID: child, ParentRun: parent, At: at, Goal: "g", Task: "a", Stage: "implement", Attempt: 3, Round: 2,
 			EventKind: "model_response", RequestKind: "refresh", Provider: new("b"), Model: new("n"), Account: new("b-2"), Status: new("completed"), Usage: SampleUsage{Input: 30, CachedInput: 10, Output: 1}},
 		{Seq: third, Position: 1, RunID: grandchild, ParentRun: child, At: at, Goal: "g", Task: "a", Stage: "review", Attempt: 3, Round: 2,
@@ -113,25 +113,24 @@ func checkSampleAvailability(t *testing.T) {
 	cases := []struct {
 		payload   string
 		known     *UsageKnown
-		write     *int64
 		prevKnown *bool
 	}{
-		{`{"Usage":{"Input":100,"CachedInput":0},"Cache":{"PrevInput":80}}`, nil, nil, nil},
-		{`{"Usage":{"Input":100,"CachedInput":0,"Known":{"Input":true}},"Cache":{"PrevInput":80,"PrevInputKnown":false}}`, &UsageKnown{Input: true}, nil, new(bool)},
-		{`{"Usage":{"Input":100,"CachedInput":0,"Known":{"Input":true,"CachedInput":true},"CacheWriteTotal":0},"Cache":{"PrevInput":80,"PrevInputKnown":true}}`, &UsageKnown{Input: true, CachedInput: true}, new(int64), new(true)},
-		{`{"Usage":{"Input":100,"CachedInput":0,"Known":{},"CacheWrite5m":3},"Cache":{"PrevInput":80}}`, &UsageKnown{}, nil, nil},
+		{`{"Usage":{"Input":100,"CachedInput":0},"Cache":{"PrevInput":80}}`, nil, nil},
+		{`{"Usage":{"Input":100,"CachedInput":0,"Known":{"Input":true}},"Cache":{"PrevInput":80,"PrevInputKnown":false}}`, &UsageKnown{Input: true}, new(bool)},
+		{`{"Usage":{"Input":100,"CachedInput":0,"Known":{"Input":true,"CachedInput":true}},"Cache":{"PrevInput":80,"PrevInputKnown":true}}`, &UsageKnown{Input: true, CachedInput: true}, new(true)},
+		{`{"Usage":{"Input":100,"CachedInput":0,"Known":{},"CacheWrite5m":3},"Cache":{"PrevInput":80}}`, &UsageKnown{}, nil},
 	}
 	for _, tc := range cases {
 		appendSample(t, s, id, "model_response", tc.payload, at)
 	}
 	got, _ := collectSamples(t, s, nil, nil, nil)
 	for i, tc := range cases {
-		if got[i].Usage.Input != 100 || got[i].Usage.CachedInput != 0 || !reflect.DeepEqual(got[i].Usage.Known, tc.known) || !reflect.DeepEqual(got[i].Usage.CacheWriteTotal, tc.write) || !reflect.DeepEqual(got[i].PrevInputKnown, tc.prevKnown) || *got[i].PrevInput != 80 {
+		if got[i].Usage.Input != 100 || got[i].Usage.CachedInput != 0 || !reflect.DeepEqual(got[i].Usage.Known, tc.known) || !reflect.DeepEqual(got[i].PrevInputKnown, tc.prevKnown) || *got[i].PrevInput != 80 {
 			t.Errorf("availability %d: %+v", i, got[i])
 		}
 	}
-	if got[3].Usage.CacheWrite5m != 3 || got[3].Usage.CacheWriteTotal != nil {
-		t.Fatalf("partial split inferred total: %+v", got[3])
+	if got[3].Usage.CacheWrite5m != 3 {
+		t.Fatalf("partial write split lost: %+v", got[3])
 	}
 }
 

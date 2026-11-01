@@ -8,7 +8,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func consoleRolesRoutes() []consoleRoute {
@@ -98,25 +97,4 @@ func consoleRoleEntries(lists map[string][]config.Role) []config.Role {
 		entries = append(entries, lists[name]...)
 	}
 	return entries
-}
-
-func consoleModelUsage(ctx context.Context, s *store.Store) (consoleRow, error) {
-	rows, err := s.ModelUsage(ctx)
-	if err != nil {
-		return nil, err
-	}
-	result := []consoleRow{}
-	var total store.ModelUsageRow
-	for _, row := range rows {
-		result = append(result, consoleModelUsageRow(row))
-		total.Responses += row.Responses
-		total.Input += row.Input
-		total.Cached += row.Cached
-		total.Output += row.Output
-	}
-	return consoleRow{"rows": result, "total": consoleModelUsageRow(total)}, nil
-}
-
-func consoleModelUsageRow(row store.ModelUsageRow) consoleRow {
-	return consoleRow{"id": row.ID, "responses": row.Responses, "uncached": row.Input - row.Cached, "input": row.Input, "cached": row.Cached, "output": row.Output}
 }

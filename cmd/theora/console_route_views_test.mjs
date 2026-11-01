@@ -57,7 +57,7 @@ async function checkViews() {
  dispatch('pointermove',{target:document.documentElement,pointerId:27,clientX:110});
  const working=widths(original);assert.equal(working[0],initial[0]+10);
  usage.rows[0].tokens.output=measure(40);
- await run('readPanels({project:currentProject(),tables:["model_usage"]})');await flush();
+ await run('readPanels({project:currentProject(),tables:["usage"]})');await flush();
  const replacement=usageTable();
  assert.notEqual(replacement,original);assert.equal(handle.isConnected,false);
  assert.equal(oldScroll.isConnected,false);assert.equal(oldScroll.scrollLeft,0,'a removed scroll box cannot supply the previous scroll offset');
@@ -70,7 +70,7 @@ async function checkViews() {
  dispatch('pointerup',{target:document.documentElement,pointerId:27,clientX:125});await flush();
  assert.equal(document.documentElement.hasPointerCapture(27),false);assert.equal(replacement.hasAttribute('data-sizing'),false);
  usage.rows[0].tokens.output=measure(50);
- await run('readPanels({project:currentProject(),tables:["model_usage"]})');await flush();
+ await run('readPanels({project:currentProject(),tables:["usage"]})');await flush();
  assert.notEqual(usageTable(),replacement);assert.deepEqual(widths(usageTable()),committed,'the next live redraw must keep every committed column width');
  assert.equal(usageTable().closest('.table-scroll').scrollLeft,120);
  assert.equal(usageTable().querySelector('td[data-col="output"] summary').textContent,'50');

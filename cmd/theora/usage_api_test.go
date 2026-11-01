@@ -155,15 +155,13 @@ func checkAnalysisSources(t *testing.T) {
 		out := consoleGetRequest(uiHandler(sa, a, "127.0.0.1:1234", "127.0.0.1:1"), "/api/usage?"+query)
 		compareEqual(t, out.Code, 400)
 	}
-	for _, by := range []string{"goal", "stage", "model"} {
-		var scalar map[string]any
-		compareEqual(t, json.Unmarshal([]byte(consoleGet(t, sa, a, "/api/usage?by="+by)), &scalar), nil)
-		if scalar["rows"] == nil || scalar["total"] == nil || scalar["sources"] != nil {
-			t.Fatal("scalar path changed", scalar)
-		}
-		judge := scalar["judge"].(map[string]any)
-		compareEqual(t, judge["all"].(map[string]any)["requests"], float64(7))
+	var scalar map[string]any
+	compareEqual(t, json.Unmarshal([]byte(consoleGet(t, sa, a, "/api/usage?by=goal")), &scalar), nil)
+	if scalar["rows"] == nil || scalar["total"] == nil || scalar["sources"] != nil {
+		t.Fatal("scalar path changed", scalar)
 	}
+	judge := scalar["judge"].(map[string]any)
+	compareEqual(t, judge["all"].(map[string]any)["requests"], float64(7))
 }
 
 func checkAnalysisFilters(t *testing.T, s *store.Store, project, id string) {
@@ -391,14 +389,17 @@ func checkAnalysisOverlap(t *testing.T, cancelRead bool) {
 	ctx, cancel := context.WithCancel(contractContext(t))
 	defer cancel()
 	path := filepath.Join(a, ".theora", "data", "core.sqlite3")
+	db, err := sql.Open("sqlite", path)
+	compareEqual(t, err, nil)
+	defer db.Close()
+	// The writer connection must open after the barrier registers its function and before
+	// the held runs view exists, so its own statements still resolve.
+	armed, entered, release := historyBarrierScope(t, ctx, path)
 	writer, err := store.Open(path)
 	compareEqual(t, err, nil)
 	defer writer.Close()
 	run := seedRun(t, writer, "implement", 1)
-	db, err := sql.Open("sqlite", path)
-	compareEqual(t, err, nil)
-	defer db.Close()
-	armed, entered, release := historyReadBarrier(t, ctx, db, path)
+	installHistoryRunsView(t, ctx, db, historyBarrierName(path))
 	armed <- struct{}{}
 	handler := uiHandler(sa, a, "127.0.0.1:1234", "127.0.0.1:1")
 	result := make(chan *httptest.ResponseRecorder, 1)

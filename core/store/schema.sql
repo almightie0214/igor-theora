@@ -54,6 +54,28 @@ CREATE TABLE IF NOT EXISTS events (
   at TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('model_request','model_response','tool_call','tool_result','note')),
   payload TEXT NOT NULL);
+-- 호출 1건 = 1행. NULL = provider가 주지 않음(Known=false) 또는 해당 없음.
+CREATE TABLE IF NOT EXISTS usage (
+  id INTEGER PRIMARY KEY,
+  at TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('response','tried','refresh','judge')),
+  run_id INTEGER REFERENCES runs(id),
+  owner_run INTEGER REFERENCES runs(id),
+  goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
+  stage TEXT NOT NULL,
+  provider TEXT, account TEXT, model TEXT, effort TEXT, tier TEXT, status TEXT,
+  input INTEGER, cached_input INTEGER, output INTEGER,
+  cache_write_5m INTEGER, cache_write_1h INTEGER,
+  cache_result TEXT,
+  cache_kept INTEGER NOT NULL DEFAULT 0 CHECK (cache_kept IN (0,1)),
+  prev_input INTEGER,
+  estimated_usd REAL CHECK (estimated_usd >= 0),
+  CHECK ((run_id IS NULL) = (owner_run IS NULL)),
+  CHECK (kind = 'judge' OR run_id IS NOT NULL));
+CREATE INDEX IF NOT EXISTS usage_at ON usage(at);
+CREATE INDEX IF NOT EXISTS usage_run ON usage(run_id);
+CREATE INDEX IF NOT EXISTS usage_task ON usage(goal_id, task_id);
+CREATE INDEX IF NOT EXISTS usage_judge_at ON usage(at) WHERE kind = 'judge';
 CREATE TABLE IF NOT EXISTS task_inputs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
@@ -66,9 +88,6 @@ CREATE TABLE IF NOT EXISTS task_inputs (
   delivered_run INTEGER REFERENCES runs(id),
   FOREIGN KEY (goal_id, task_id) REFERENCES tasks(goal_id, id));
 CREATE INDEX IF NOT EXISTS task_inputs_task ON task_inputs(goal_id, task_id, id);
-CREATE TABLE IF NOT EXISTS model_usage (
-  id TEXT PRIMARY KEY, responses INTEGER NOT NULL, input INTEGER NOT NULL,
-  cached INTEGER NOT NULL, output INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS quotas (
   provider TEXT PRIMARY KEY, observed_at TEXT,
   plan TEXT NOT NULL DEFAULT '', credits TEXT NOT NULL DEFAULT '',
@@ -319,27 +338,6 @@ CREATE TRIGGER IF NOT EXISTS task_inputs_add AFTER INSERT ON events
  AND i.kind='human_answer' AND i.source_question=q.seq)
  ) SELECT EXISTS(
 	 SELECT 1 FROM human_questions q WHERE q.seq=NEW.payload->>'$.task_chat_answer.question'));
- END;
-CREATE TRIGGER IF NOT EXISTS model_usage_add AFTER INSERT ON events
- WHEN NEW.kind IN ('model_response','note') BEGIN
- INSERT INTO model_usage(id,responses,input,cached,output)
- SELECT CASE WHEN COALESCE(json_extract(payload,'$.Model'),'')='' THEN '기록 전'
- ELSE COALESCE(json_extract(payload,'$.Provider'),'') || '/' || json_extract(payload,'$.Model') END,
- CASE WHEN COALESCE(json_extract(payload,'$.Model'),'')='' THEN 0 ELSE 1 END,
- COALESCE(json_extract(payload,'$.Usage.Input'),0),
- COALESCE(json_extract(payload,'$.Usage.CachedInput'),0),
- COALESCE(json_extract(payload,'$.Usage.Output'),0)
- FROM (
- SELECT NEW.payload AS payload WHERE NEW.kind='model_response'
- UNION ALL
- SELECT j.value FROM json_each(CASE WHEN json_type(NEW.payload,'$.Tried')='array' THEN json_extract(NEW.payload,'$.Tried') ELSE '[]' END) j
- WHERE NEW.kind='model_response'
- UNION ALL
- SELECT j.value FROM json_each(CASE WHEN json_type(NEW.payload,'$.provider_tried')='array' THEN json_extract(NEW.payload,'$.provider_tried') ELSE '[]' END) j
- WHERE NEW.kind='note'
- ) WHERE true ON CONFLICT(id) DO UPDATE SET
- responses=responses+excluded.responses, input=input+excluded.input,
- cached=cached+excluded.cached, output=output+excluded.output;
  END;
 CREATE TRIGGER IF NOT EXISTS runs_cache_add AFTER INSERT ON events
 WHEN NEW.kind='model_response' AND json_type(NEW.payload,'$.Cache')='object' BEGIN

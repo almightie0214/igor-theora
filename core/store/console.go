@@ -94,21 +94,3 @@ func (s *Store) IssueCloseNotes(ctx context.Context) (map[string]int, error) {
 	}
 	return notes, rows.Err()
 }
-
-func (s *Store) StageUsage(ctx context.Context) ([]UsageRow, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT stage,COUNT(*),SUM(status='failed'),
- SUM(input_tokens),SUM(cached_input_tokens),SUM(output_tokens) FROM runs GROUP BY stage ORDER BY stage`)
-	if err != nil {
-		return nil, fmt.Errorf("query stage usage: %w", err)
-	}
-	defer rows.Close()
-	result := []UsageRow{}
-	for rows.Next() {
-		var row UsageRow
-		if err := rows.Scan(&row.ID, &row.Runs, &row.Failed, &row.Input, &row.Cached, &row.Output); err != nil {
-			return nil, err
-		}
-		result = append(result, row)
-	}
-	return result, rows.Err()
-}

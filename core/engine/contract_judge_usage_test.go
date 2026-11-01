@@ -358,6 +358,26 @@ func checkJudgeOutputUsage(t *testing.T, f *fixture, wantErr error) {
 	if err := db.QueryRowContext(f.ctx, `SELECT output_tokens,error,model FROM judge_usage`).Scan(&output, &text, &model); err != nil || output != 23 || text != wantText || model != "codex:chat" {
 		t.Fatalf("judge row output=%d error=%q model=%q: %v", output, text, model, err)
 	}
+	checkJudgeCallRow(t, f, db, wantErr)
+}
+
+// One judge call is one usage row: purpose is the stage, a non-Jev judge records no estimate.
+func checkJudgeCallRow(t *testing.T, f *fixture, db *sql.DB, wantErr error) {
+	var rows, input, output int
+	var stage, provider, model string
+	var status, estimated sql.NullString
+	if err := db.QueryRowContext(f.ctx, `SELECT COUNT(*),MAX(stage),MAX(provider),MAX(model),MAX(input),MAX(output),MAX(status),MAX(estimated_usd)
+	 FROM usage WHERE kind='judge'`).Scan(&rows, &stage, &provider, &model, &input, &output, &status, &estimated); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus := sql.NullString{}
+	if wantErr != nil {
+		wantStatus = sql.NullString{String: "failed", Valid: true}
+	}
+	if rows != 1 || stage != "memory" || provider != "codex" || model != "chat" || input != 70 || output != 23 || status != wantStatus || estimated.Valid {
+		t.Fatalf("judge usage rows=%d stage=%q provider=%q model=%q input=%d output=%d status=%v estimated=%v",
+			rows, stage, provider, model, input, output, status, estimated)
+	}
 }
 
 type spendingChoice struct {
