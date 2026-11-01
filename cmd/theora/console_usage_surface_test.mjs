@@ -11,10 +11,10 @@ Object.defineProperty(proto,'innerHTML',{get:html.get,set(value){html.set.call(t
 Object.defineProperty(proto,'closest',{value:function closest(selector){for(let node=this;node;node=node.parent)if(node.matches?.(selector))return node;return null;}});
 globalThis.ResizeObserver.prototype.unobserve=function(node){this.nodes=this.nodes.filter(n=>n!==node);};
 T.bindSizing(dom.root,()=>{});
-const measure=(recorded,confirmed=recorded,confirmed_n=1,missing_n=0,unknown_n=0,invalid_n=0)=>({recorded,confirmed,confirmed_n,missing_n,unknown_n,invalid_n});
-const high={key:'large<&>',tokens:{input:measure(1400,1100,2,1,1),uncached:measure(550,250,2,1,1),cached:measure(850,850,2,1,1),output:measure(1200,900,2,1,1),write:measure(40,40,2,1,1),write_5m:measure(0,0,0,4),write_1h:measure(0,0,0,0,4)},hit:850/1100,reuse:.65,hit_input:1100,hit_cached:850,reuse_sum:1.3,coverage:{total:4,hit_n:2,hit_m:4,reuse_n:2,reuse_m:4,hit_reasons:{missing:1,unknown:1},reuse_reasons:{missing:1,unknown:1}}};
+const measure=(recorded,confirmed=recorded,confirmed_n=1,missing_n=0,invalid_n=0)=>({recorded,confirmed,confirmed_n,missing_n,invalid_n});
+const high={key:'large<&>',tokens:{input:measure(1400,1100,2,1),uncached:measure(550,250,2,1),cached:measure(850,850,2,1),output:measure(1200,900,2,1),write:measure(40,40,2,1),write_5m:measure(0,0,0,4),write_1h:measure(0,0,0,0)},hit:850/1100,reuse:.65,hit_input:1100,hit_cached:850,reuse_sum:1.3,coverage:{total:4,hit_n:2,hit_m:4,reuse_n:2,reuse_m:4,hit_reasons:{missing:1,invalid:1},reuse_reasons:{missing:1,invalid:1}}};
 const low={key:'small',tokens:{input:measure(900),uncached:measure(900),cached:measure(0),output:measure(900),write:measure(0),write_5m:measure(0),write_1h:measure(0)},hit:0,reuse:0,hit_input:900,hit_cached:0,reuse_sum:0,coverage:{total:1,hit_n:1,hit_m:1,reuse_n:1,reuse_m:1,hit_reasons:{},reuse_reasons:{}}};
-const total={tokens:{input:measure(2300,2000,3,1,1),uncached:measure(1450,1150,3,1,1),cached:measure(850,850,3,1,1),output:measure(2100,1800,3,1,1),write:measure(40,40,3,1,1),write_5m:measure(0,0,1,4),write_1h:measure(0,0,1,0,4)},hit:.425,reuse:1.3/3,hit_input:2000,hit_cached:850,reuse_sum:1.3,coverage:{total:5,hit_n:3,hit_m:5,reuse_n:3,reuse_m:5,hit_reasons:{missing:1,unknown:1},reuse_reasons:{missing:1,unknown:1}}};
+const total={tokens:{input:measure(2300,2000,3,1),uncached:measure(1450,1150,3,1),cached:measure(850,850,3,1),output:measure(2100,1800,3,1),write:measure(40,40,3,1),write_5m:measure(0,0,1,4),write_1h:measure(0,0,1,0)},hit:.425,reuse:1.3/3,hit_input:2000,hit_cached:850,reuse_sum:1.3,coverage:{total:5,hit_n:3,hit_m:5,reuse_n:3,reuse_m:5,hit_reasons:{missing:1,invalid:1},reuse_reasons:{missing:1,invalid:1}}};
 const data={available:true,home_available:true,partial:false,errors:[],from:'2026-01-01T00:00:00Z',to:'2026-01-08T00:00:00Z',zone:'Asia/Seoul',as_of:'2026-01-08T01:00:00Z',by:'model',filters:{project:['a','gone'],account:['codex-auth',null],model:['large<&>'],status:['completed','incomplete','failed'],request_kind:['response','refresh','tried']},sources:[{id:'a',name:'First <project>',upper:20,as_of:'2026-01-08T01:00:00Z'},{id:'b',name:'Second'}],total,rows:[high,low],quotas:[{provider:'codex-auth',plan:'Plus',credits:'',observed_at:'2026-01-08T00:50:00Z',error:'',windows:[{label:'5h',used_percent:87.654321,resets_at:'2026-01-08T03:00:00Z'}]},{provider:'claude-auth',plan:'Pro',credits:'',observed_at:'2026-01-07T00:00:00Z',error:'portal <unavailable>',error_at:'2026-01-08T00:59:00Z',windows:[{label:'1주 · model',used_percent:0,resets_at:'0001-01-01T00:00:00Z'}]},{provider:'coral-auth',credits:'$3.1415',observed_at:'2026-01-08T00:40:00Z',windows:[]}],collected_since:'2026-01-01T09:00:00Z'};
 const judge={name:'Jev',status:'정상',url:'https://typesafe.example/',today:{requests:7,input:70,output:7,cost:'$0.0007'},month:{requests:9,input:90,output:9,cost:'$0.0009'},all:{requests:99,input:990,output:99,cost:'$0.0099'}};
 function draw(value=data,j=judge) {
@@ -40,18 +40,18 @@ assert.equal(text('[data-usage-condition="status"]'),'상태: 완료 / 미완료
 assert.equal(text('[data-usage-condition="request_kind"]'),'요청 종류: 본 응답 / 캐시 갱신 / 전환 전 시도');
 assert.equal(root.querySelectorAll('project,script').length,0,'user text must remain text');
 assert.equal(metric('input'),'2,300');
-assert.match(metric('input','p'),/기록값 2,300 · 확인값 2,000 · 확인 3\/5 · 미제공 1 · 미확인 1 · 자료 이상 0/);
+assert.match(metric('input','p'),/기록값 2,300 · 확인값 2,000 · 확인 3\/5 · 미제공 1 · 자료 이상 0/);
 assert.match(metric('hit'),/^42.5% 계산 가능 3\/5$/);
 assert.match(metric('hit','p'),/히트 분자 850 \/ 입력 분모 2,000/);
 assert.match(metric('reuse'),/^43.3% 계산 가능 3\/5$/);
 assert.match(metric('reuse','p'),/요청별 재사용률의 동일 비중 평균/);
 assert.match(metric('reuse','p'),/재사용 비율 합 1.3 \/ 계산 가능 3/);
-assert.match(metric('reuse','p'),/미제공 1 · 제공 여부 미확인 1/);
+assert.match(metric('reuse','p'),/미제공 1 · 자료 이상 1/);
 assert.equal(shortCell('input'),'1,400');
 assert.match(readCell('input'),/기록값 1,400 · 확인값 1,100 · 확인 2\/4/);
 assert.equal(shortCell('write'),'40');
 assert.equal(shortCell('write_5m'),'—');assert.match(readCell('write_5m'),/미제공 4/);
-assert.equal(shortCell('write_1h'),'—');assert.match(readCell('write_1h'),/미확인 4/);
+assert.equal(shortCell('write_1h'),'—');
 assert.equal(shortCell('write_5m',1),'0','confirmed split zero differs from an unprovided split');
 assert.equal(shortCell('hit',1),'0.0% 계산 가능 1/1');
 assert.equal(cells('hit')[0].dataset.sortValue,String(850/1100),'sorting must not use rounded percent text');
@@ -94,21 +94,21 @@ const changed=structuredClone(data);changed.filters={task:['b/g/t']};changed.tot
 draw(changed);assert.equal(root.querySelector('[data-usage-account="codex-auth"]').textContent,quota.textContent,'token filters never scale account-wide quotas');
 assert.match(text('.judge-usage'),/99/,'Jev keeps its separate all-time data');
 console.log('PASS quotas/Jev: common quota rows, relative and exact observation/reset, zero and missing reset, retained failure, unchanged account scope, separate UTC Jev table/link');
-for(const [state,missing,unknown,invalid] of [['missing',1,0,0],['unknown',0,1,0],['invalid',0,0,1]]) {
- const row=structuredClone(low);row.tokens.cached=measure(0,0,0,missing,unknown,invalid);row.hit=null;row.reuse=null;
+for(const [state,missing,invalid] of [['missing',1,0],['invalid',0,1]]) {
+ const row=structuredClone(low);row.tokens.cached=measure(0,0,0,missing,invalid);row.hit=null;row.reuse=null;
  row.coverage={...row.coverage,hit_n:0,reuse_n:0,hit_reasons:{[state]:1},reuse_reasons:{[state]:1}};
  draw({...data,total:row,rows:[row]},null);
  assert.equal(shortCell('cached'),'—',state+' zero must not become an observed zero');
  assert.equal(cells('cached')[0].dataset.sortValue,'');
  assert.match(readCell('cached'),/기록값 0 · 확인값 —/);
  assert.equal(metric('hit'),'— 계산 가능 0/1');assert.equal(metric('reuse'),'— 계산 가능 0/1');
- assert.match(metric('reuse','p'),new RegExp({missing:'미제공 1',unknown:'제공 여부 미확인 1',invalid:'자료 이상 1'}[state]));
+ assert.match(metric('reuse','p'),new RegExp({missing:'미제공 1',invalid:'자료 이상 1'}[state]));
 }
-const mixed=structuredClone(low);mixed.tokens.cached=measure(0,0,1,0,1);mixed.coverage.total=2;
+const mixed=structuredClone(low);mixed.tokens.cached=measure(0,0,1,1);mixed.coverage.total=2;
 draw({...data,total:mixed,rows:[mixed]},null);assert.equal(shortCell('cached'),'—','partial confirmed zero does not confirm the whole zero sum');assert.match(readCell('cached'),/확인값 0 · 확인 1\/2/);
 const unavailableRate=structuredClone(low);unavailableRate.hit=null;unavailableRate.reuse=null;unavailableRate.coverage={total:1,hit_n:0,hit_m:1,reuse_n:0,reuse_m:1,hit_reasons:{zero:1},reuse_reasons:{request_kind:1}};
 draw({...data,total:unavailableRate,rows:[unavailableRate]},null);assert.match(metric('hit','p'),/입력 분모 없음 1/);assert.match(metric('reuse','p'),/본 응답 외 요청 1/);
-console.log('PASS availability: unprovided, unconfirmed, invalid, actual/partially confirmed zero, zero denominators and non-response exclusions remain distinct');
+console.log('PASS availability: unprovided, invalid, actual/partially confirmed zero, zero denominators and non-response exclusions remain distinct');
 const zero={...low,coverage:{...low.coverage,total:0,hit_n:0,reuse_n:0}};
 draw({...data,filters:{},total:zero,rows:[]},null);assert.match(text('.empty'),/기록된 요청이 없습니다./);assert.equal(root.querySelector('[data-clear-filter]'),null);
 draw({...data,total:zero,rows:[]},null);assert.match(text('.empty'),/조건에 맞는 기록이 없습니다./);assert.ok(root.querySelector('[data-clear-filter]'));assert.match(text('.usage-conditions'),/gone/);

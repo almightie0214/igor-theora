@@ -125,8 +125,12 @@ func checkAnalysisSources(t *testing.T) {
 	compareEqual(t, err, nil)
 	defer hs.Close()
 	at, _ := time.Parse(time.RFC3339, analysisAt)
-	compareEqual(t, sa.AddJudgeCall(contractContext(t), store.JudgeCall{At: at, Purpose: "curator", Provider: "typesafe", Model: "jev", Input: 70}), nil)
-	compareEqual(t, sb.AddJudgeCall(contractContext(t), store.JudgeCall{At: at, Purpose: "curator", Provider: "typesafe", Model: "jev", Input: 990}), nil)
+	// One judge call is one usage row, so each project's call count is the number of rows it wrote.
+	for project, calls := range map[*store.Store]int{sa: 7, sb: 99} {
+		for range calls {
+			compareEqual(t, project.AddJudgeCall(contractContext(t), store.JudgeCall{At: at, Purpose: "curator", Provider: "typesafe", Model: "jev", Input: 10}), nil)
+		}
+	}
 	for _, account := range []string{"codex-auth", "codex-auth-2"} {
 		compareEqual(t, hs.SaveQuota(contractContext(t), account, store.Quota{Windows: []store.QuotaWindow{{Label: "5h", UsedPercent: 25, ResetsAt: at.Add(time.Hour)}}}, at), nil)
 	}
@@ -159,7 +163,7 @@ func checkAnalysisSources(t *testing.T) {
 		t.Fatal("scalar path changed", scalar)
 	}
 	judge := scalar["judge"].(map[string]any)
-	compareEqual(t, judge["all"].(map[string]any)["requests"], float64(1))
+	compareEqual(t, judge["all"].(map[string]any)["requests"], float64(7))
 }
 
 func checkAnalysisFilters(t *testing.T, s *store.Store, project, id string) {

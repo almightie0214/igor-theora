@@ -39,7 +39,7 @@
   "쓰기 1시간": "1-hour write",
   "평균 재사용": "Average reuse",
   "기록값 {0} · 확인값 {1}": "Recorded {0} · confirmed {1}",
-  "확인 {0}/{1} · 미제공 {2} · 미확인 {3} · 자료 이상 {4}": "Confirmed {0}/{1} · not provided {2} · unknown {3} · invalid data {4}",
+  "확인 {0}/{1} · 미제공 {2} · 자료 이상 {3}": "Confirmed {0}/{1} · not provided {2} · invalid data {3}",
   "계산 가능 {0}/{1}": "Calculable {0}/{1}",
   "히트 분자 {0} / 입력 분모 {1}": "Hit numerator {0} / input denominator {1}",
   "재사용 비율 합 {0} / 계산 가능 {1}": "Reuse ratio sum {0} / calculable {1}",

@@ -105,13 +105,13 @@ WHEN NEW.kind='model_response' AND json_type(NEW.payload,'$.Cache')='object' BEG
    SELECT key,SUM(value) AS total FROM (
     SELECT key,value FROM json_each(COALESCE(json_extract(cache,` + cacheKeyPath + `),'{}'))
     UNION ALL SELECT key,value FROM json_each(NEW.payload,'$.Cache.Add')
-    ) GROUP BY key
-   )
-  ))) WHERE id=NEW.run_id AND json_type(NEW.payload,'$.Cache.Add')='object';
+   ) GROUP BY key
+  )
+ ))) WHERE id=NEW.run_id AND json_type(NEW.payload,'$.Cache.Add')='object';
  UPDATE runs SET cache=json_set(COALESCE(cache,'{}'),
   ` + cacheReasonPath + `,COALESCE(json_extract(cache,` + cacheReasonPath + `),0)+1)
-  WHERE id=NEW.run_id AND COALESCE(json_extract(NEW.payload,'$.Cache.Result'),'')<>'';
+ WHERE id=NEW.run_id AND COALESCE(json_extract(NEW.payload,'$.Cache.Result'),'')<>'';
  UPDATE runs SET cache=json_set(COALESCE(cache,'{}'),
   ` + cacheFollowsPath + `,COALESCE(json_extract(cache,` + cacheFollowsPath + `),0)+1)
-  WHERE id=NEW.run_id AND json_type(NEW.payload,'$.Cache.Result')='text';
+ WHERE id=NEW.run_id AND json_type(NEW.payload,'$.Cache.Result')='text';
 END`

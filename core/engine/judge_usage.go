@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -58,10 +59,12 @@ func (e *Engine) judgeRecord(ctx context.Context, settings *config.Judge, purpos
 		e.deps.Logger.Warn("judge usage write failed", "task", goal+"/"+task, "run", runID, "reason", werr.Error())
 	}
 	// One judge call is one usage row: purpose is the stage and Jev cost is the estimate.
+	// The provider comes from ModelID's prefix so a local server is not read as TypeSafe.
 	call := store.JudgeCall{At: e.deps.Clock.Now(), Purpose: purpose, GoalID: goal, TaskID: task, RunID: runID,
 		Input: int64(usage.InputTokens), Output: int64(usage.OutputTokens)}
 	if settings != nil {
-		call.Provider, call.Model = settings.Provider, settings.Model
+		call.Provider, _, _ = strings.Cut(settings.ModelID(), ":")
+		call.Model = settings.Model
 		if settings.IsJev() {
 			cost := settings.Cost(int64(usage.InputTokens))
 			call.EstimatedUSD = &cost

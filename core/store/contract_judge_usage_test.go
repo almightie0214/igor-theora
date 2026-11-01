@@ -35,6 +35,15 @@ func judgeUsageAssistantReviewFresh(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The project audit table survives until b5, and the engine still writes it per call.
+	if err := s.AddJudgeUsage(ctx, JudgeUsage{At: now.Add(-time.Hour), Purpose: "curator", GoalID: "g", TaskID: "c", Model: "jev", InputTokens: 5, Error: "judge HTTP 429: busy"}); err != nil {
+		t.Fatal(err)
+	}
+	var run any
+	var errText string
+	if err := s.db.QueryRow("SELECT run_id,error FROM judge_usage WHERE purpose='curator'").Scan(&run, &errText); err != nil || run != nil || errText != "judge HTTP 429: busy" {
+		t.Fatalf("curator audit row: %v %q %v", run, errText, err)
+	}
 	if err := s.AddJudgeUsage(ctx, JudgeUsage{At: now, Purpose: "review", GoalID: "g", TaskID: "a", Model: "jev"}); err == nil {
 		t.Fatal("purpose CHECK accepted review")
 	}
@@ -70,6 +79,8 @@ func judgeUsageSourceTotals(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	now := time.Date(2026, 10, 10, 23, 30, 0, 0, time.FixedZone("KST", 9*3600))
+	// TypeSafe is the provider column, and a calls count is one row per call. A local server
+	// keeps provider "local", which is what the writer records for it.
 	for _, call := range []JudgeCall{
 		{At: now, GoalID: "g", TaskID: "a", Provider: "typesafe", Model: "jev-preview", Input: 10, Output: 1},
 		{At: now, GoalID: "g", TaskID: "b", Provider: "typesafe", Model: "jev-latest", Input: 10, Output: 1},

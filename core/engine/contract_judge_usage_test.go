@@ -296,7 +296,7 @@ func assistantModeJudge(mode string) Judge {
 
 func caseJudgeOutputUsage(t *testing.T) {
 	t.Parallel()
-	for _, settings := range []config.Judge{{Provider: "codex", Model: "chat"}, {Provider: "typesafe", Model: "jev"}} {
+	for _, settings := range []config.Judge{{Provider: "codex", Model: "chat"}, {Provider: "typesafe", Model: "jev"}, {Provider: "typesafe", Model: "laya", URL: "http://localhost:8000/"}} {
 		for _, mode := range []string{"success", "error", "cancelled"} {
 			t.Run(settings.Model+"/"+mode, func(t *testing.T) {
 				t.Parallel()
@@ -366,6 +366,12 @@ func checkJudgeOutputUsage(t *testing.T, f *fixture, settings config.Judge, want
 	checkJudgeUsageRow(t, db, settings, wantErr, f.ctx)
 }
 
+// The usage row names the provider the call actually used: a local server is not TypeSafe.
+func judgeProvider(settings config.Judge) string {
+	provider, _, _ := strings.Cut(settings.ModelID(), ":")
+	return provider
+}
+
 // One judge call is one usage row: purpose is the stage, and a Jev judge records its estimate.
 func checkJudgeUsageRow(t *testing.T, db *sql.DB, settings config.Judge, wantErr error, ctx context.Context) {
 	var rows, input, output int
@@ -384,7 +390,7 @@ func checkJudgeUsageRow(t *testing.T, db *sql.DB, settings config.Judge, wantErr
 	if settings.IsJev() {
 		wantCost = sql.NullFloat64{Float64: settings.Cost(70), Valid: true}
 	}
-	if rows != 1 || stage != "memory" || provider != settings.Provider || model != settings.Model ||
+	if rows != 1 || stage != "memory" || provider != judgeProvider(settings) || model != settings.Model ||
 		input != 70 || output != 23 || status != wantStatus || estimated != wantCost {
 		t.Fatalf("judge usage rows=%d stage=%q provider=%q model=%q input=%d output=%d status=%v estimated=%v want cost %v",
 			rows, stage, provider, model, input, output, status, estimated, wantCost)

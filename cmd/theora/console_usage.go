@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -48,13 +47,12 @@ func consoleUsagePage(r *http.Request) bool {
 }
 
 // The CLI table and the console read this one view: run counts and tokens per Goal or Task, and
-// the priced judge share of each. Cost is empty when the judge is configured but never used.
+// the priced TypeSafe share of each. A Goal with no TypeSafe row has an empty cost.
 type usageReport struct {
 	Rows  []store.UsageRow
 	Cost  map[string]string
 	Total string
 	View  consoleRow
-	judge *config.Judge
 }
 
 func readUsage(ctx context.Context, s *store.Store, project, goal string) (usageReport, error) {
@@ -71,7 +69,7 @@ func readUsage(ctx context.Context, s *store.Store, project, goal string) (usage
 	if err != nil {
 		return usageReport{}, err
 	}
-	report := usageReport{Rows: rows, View: view, Cost: map[string]string{}, judge: judge}
+	report := usageReport{Rows: rows, View: view, Cost: map[string]string{}}
 	var all store.JudgeTotal
 	for _, row := range rows {
 		report.Cost[row.ID] = judgeUsageCost(judge, jev[row.ID])

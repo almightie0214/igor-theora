@@ -26,7 +26,7 @@ function usageConditions(data) {
 function usageMeasureText(measure,total) {
  const m=measure||{};
  const confirmed=m.confirmed_n>0?usageNumber(m.confirmed):'—';
- return `${t('기록값 {0} · 확인값 {1}',usageNumber(m.recorded),confirmed)} · ${t('확인 {0}/{1} · 미제공 {2} · 미확인 {3} · 자료 이상 {4}',m.confirmed_n??0,total,m.missing_n??0,m.unknown_n??0,m.invalid_n??0)}`;
+ return `${t('기록값 {0} · 확인값 {1}',usageNumber(m.recorded),confirmed)} · ${t('확인 {0}/{1} · 미제공 {2} · 자료 이상 {3}',m.confirmed_n??0,total,m.missing_n??0,m.invalid_n??0)}`;
 }
 function usageMeasureValue(measure,total) {
  if(!measure || !total)return '—';
@@ -35,7 +35,7 @@ function usageMeasureValue(measure,total) {
 }
 const usageRead = (value,text) => `<details class="usage-read"><summary title="${esc(t('정확한 읽기'))}">${value}</summary><p>${text}</p></details>`;
 function usageReasons(reasons,key) {
- const names={missing:t('미제공'),unknown:t('제공 여부 미확인'),invalid:t('자료 이상'),zero:key==='hit'?t('입력 분모 없음'):t('직전 입력 분모 없음'),request_kind:t('본 응답 외 요청')};
+ const names={missing:t('미제공'),invalid:t('자료 이상'),zero:key==='hit'?t('입력 분모 없음'):t('직전 입력 분모 없음'),request_kind:t('본 응답 외 요청')};
  return Object.entries(reasons||{}).filter(([reason,count])=>reason && count>0).map(([reason,count])=>`${esc(names[reason]||reason)} ${usageNumber(count)}`).join(' · ');
 }
 function usageRate(aggregate,key) {
