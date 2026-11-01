@@ -8,7 +8,7 @@
 
 ## 2. 수치 budget과 분리
 
-수치는 DESIGN §3.1을 따른다. 권장 상한을 넘으면 reviewer는 파일이 하나의 명확한 책임인지, 분리가 오히려 인과 흐름·탐색성을 해치는지, 다음 기능이 같은 파일에 계속 누적될지를 본다. 하드 상한 중 하나라도 넘으면 blocking이다. 새 파일뿐 아니라 기존 파일이 상한을 넘게 되는 변경도 같다. 수동 예외는 §7의 정확한 대상에만 적용한다.
+수치는 DESIGN §3.1을 따른다. 권장 상한을 넘으면 reviewer는 파일이 하나의 명확한 책임인지, 분리가 오히려 인과 흐름·탐색성을 해치는지, 다음 기능이 같은 파일에 계속 누적될지를 본다. 하드 상한 중 하나라도 넘으면 blocking이다. 새 파일뿐 아니라 기존 파일이 상한을 넘게 되는 변경도 같다.
 
 긴 함수는 입력 정규화·검증, 순수 결정, 상태 저장, provider·filesystem·Git·network effect, 결과 반영, projection·presentation 같은 실제 책임 경계에서 나눈다. 줄 수만 줄이는 forwarding wrapper, 한 번만 호출되는 무의미한 함수 연쇄, 순차 단계의 파일 이동은 해결이 아니다.
 
@@ -91,20 +91,7 @@ composition root가 domain decision까지 수행하거나, 한 객체가 provide
 | `vendor` | root 상대 경로의 정확한 `vendor` segment |
 | `fixture` | root 상대 경로의 정확한 `testdata` segment |
 
-자동 분류된 파일은 parse·metric 없이 exception inventory에 경로·kind·근거를 남긴다. `fixtures`·`samples`·`data` 같은 이름이나 branch 없는 큰 catalog를 자동 예외로 보지 않는다. path/header 읽기·판정 실패는 예외로 추정하지 않고 fail closed한다. 포맷 검사는 metric 예외와 독립적이다.
-
-수동 예외는 root의 선택적 `structure-exceptions.json` 하나로 선언한다. source comment·CLI flag·directory glob로 우회하지 않는다. manifest는 현재 `policy_digest`와 `entries`를 가지며 모르는 키·중복 JSON 키·여러 JSON 값·잘못된 형식은 거부한다. 파일이 없으면 수동 예외가 없는 것이다. manifest symlink도 root 밖으로 나갈 수 없다.
-
-각 entry의 계약:
-
-- `path`는 root 상대 slash 형식의 정확한 Go 파일 경로다. directory·glob를 받지 않는다.
-- `metrics`는 `file.logical_lines`·`function.logical_lines`·`function.cyclomatic_complexity`·`function.nesting_depth` 중 적용할 항목을 열거한다. blanket 예외는 없다.
-- 함수 metric에는 정확한 이름 있는 함수·메서드 `symbol`이 필요하다. 파일 metric에는 symbol을 쓰지 않고 함수 리터럴 identity는 예외 대상으로 삼지 않는다.
-- `kind: fixture`·`static_data`는 `reason`·`review_when`, `production`은 `issue`·`reason`·`alternatives`·`review_when`이 필수다. production kind는 테스트에 적용하지 않는다. `static_data`에 함수 선언·함수 리터럴·제어 분기가 있으면 거부한다.
-- digest 불일치·중복 대상·없는 경로·kind 불일치·모르는 metric·더 이상 finding에 대응하지 않는 낡은 항목은 blocking이다. 자동 분류 항목을 manifest에 중복 선언하지 않는다.
-- 수동 예외는 정상 parse·측정 후 지정한 path·named symbol·metric의 finding에만 적용한다. 원래 측정값·finding·exception reference는 숨기지 않는다. 지정하지 않은 다른 hard finding과 parse·포맷 실패는 계속 막는다.
-
-문구만 `complexity exception`이라고 적는 것은 유효하지 않다. reviewer는 실제 단일 책임과 대체 구조를 쓰지 않은 이유, 재검토 조건을 확인한다. 예외는 측정을 지우는 수단이 아니라 검토 범위를 정확히 기록하는 수단이다.
+자동 분류된 파일은 parse·metric 없이 건너뛴다. `fixtures`·`samples`·`data` 같은 이름이나 branch 없는 큰 catalog를 자동 예외로 보지 않는다. path/header 읽기·판정 실패는 예외로 추정하지 않고 fail closed한다. 포맷 검사는 metric 예외와 독립적이다.
 
 ## 8. 역할별 책임
 
@@ -132,7 +119,6 @@ composition root가 domain decision까지 수행하거나, 한 객체가 provide
 - 결정·persistence·effect·presentation의 과도한 결합
 - 숫자를 맞추기 위한 무의미한 분할
 - 기존 over-limit 파일에 책임 추가
-- 근거 없는 production exception
 - 개발 완료 전 내부 계약 revision·버전별 호환 분기·migration의 불필요한 유지 또는 추가 (DESIGN §0)
 
 권장 상한 초과는 자동 blocker가 아니지만, 분리하지 않는 이유가 diff와 책임에서 납득되어야 한다.
@@ -150,19 +136,17 @@ CLI는 `cmd/structurecheck`, 구현은 `internal/structurecheck`다. `-root`(기
 
 ### 판정과 출력
 
-직접 실행한 checker binary의 exit 계약은 다음과 같다. 실패 전까지 수집한 측정·finding·예외는 판정 실패에도 버리지 않는다.
+직접 실행한 checker binary의 exit 계약은 다음과 같다. 실패 전까지 수집한 측정·finding은 판정 실패에도 버리지 않는다.
 
 | exit | 뜻 |
 | ---: | --- |
 | 0 | 판정 완료, 예외 아닌 hard finding 없음. soft warning은 있어도 된다. |
-| 1 | parse·포맷·예외 아닌 hard metric·의미상 무효 또는 낡은 예외 항목 같은 source/policy 위반. |
-| 2 | invocation·root/source discovery·manifest 읽기/JSON 형식·내부 실패로 판정 미완료. |
+| 1 | parse·포맷·예외 아닌 hard metric 같은 source/policy 위반. |
+| 2 | invocation·root/source discovery·내부 실패로 판정 미완료. |
 
 우선순위는 `2 > 1 > 0`이다. `go run`은 자식 exit 1과 2를 그대로 전달하지 않으므로 이를 구분하는 호출자는 직접 binary를 쓴다. 저장소 Task gate는 `go run ./cmd/structurecheck -root .`의 0/비0만 본다. hard 위반(포맷 포함)은 Task gate를 막는다. soft warning은 reviewer가 책임 경계를 판단할 입력이며 checker 자체에도 같은 구조 정책을 적용한다.
 
-JSON top-level은 `policy_digest`·`root`·`summary`·`findings`·`exceptions`·`errors`이고 `files`는 `-files`일 때만 있다. 경로는 root 상대 slash이며 root는 `.`이다. 빈 collection은 `[]`, 파일·함수·finding·예외는 안정 정렬한다. UTF-8·LF로 출력하고 시각·호스트·절대 경로·벽시계 duration을 넣지 않는다. 같은 source·manifest·정책 material은 같은 stdout 바이트와 exit를 만든다.
-
-`policy_digest`는 embed한 정책 소스 아홉 개(`automatic.go`·`check.go`·`complexity.go`·`discovery.go`·`exceptions.go`·`manifest.go`·`manifest_json.go`·`metrics.go`·`parse.go`)를 파일명순으로 정렬하여 `이름 + NUL + CRLF를 LF로 정규화한 소스 + NUL`을 이어 붙인 SHA-256 lowercase hex다. 별도 revision 번호나 digest별 실행 분기는 없다. 보고서 표현·테스트는 측정 정책 material에 넣지 않는다.
+JSON top-level은 `root`·`summary`·`findings`·`errors`이고 `files`는 `-files`일 때만 있다. 경로는 root 상대 slash이며 root는 `.`이다. 빈 collection은 `[]`, 파일·함수·finding은 안정 정렬한다. UTF-8·LF로 출력하고 시각·호스트·절대 경로·벽시계 duration을 넣지 않는다. 같은 source·정책 material은 같은 stdout 바이트와 exit를 만든다.
 
 ## 10. 정책 변경
 

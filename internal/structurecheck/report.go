@@ -7,13 +7,11 @@ import (
 )
 
 type reportDocument struct {
-	PolicyDigest string            `json:"policy_digest"`
-	Root         string            `json:"root"`
-	Summary      reportSummary     `json:"summary"`
-	Files        *[]reportFile     `json:"files,omitempty"`
-	Findings     []reportFinding   `json:"findings"`
-	Exceptions   []reportException `json:"exceptions"`
-	Errors       []reportError     `json:"errors"`
+	Root     string          `json:"root"`
+	Summary  reportSummary   `json:"summary"`
+	Files    *[]reportFile   `json:"files,omitempty"`
+	Findings []reportFinding `json:"findings"`
+	Errors   []reportError   `json:"errors"`
 }
 
 type reportSummary struct {
@@ -23,7 +21,6 @@ type reportSummary struct {
 	SoftWarnings     int  `json:"soft_warnings"`
 	HardFindings     int  `json:"hard_findings"`
 	BlockingFindings int  `json:"blocking_findings"`
-	Exceptions       int  `json:"exceptions"`
 	Complete         bool `json:"complete"`
 }
 
@@ -60,19 +57,7 @@ type reportFinding struct {
 	Severity           Severity       `json:"severity"`
 	Excepted           bool           `json:"excepted"`
 	ExceptionReference string         `json:"exception_reference,omitempty"`
-	PolicyDigest       string         `json:"policy_digest"`
 	Message            string         `json:"message,omitempty"`
-}
-
-type reportException struct {
-	Path      string          `json:"path"`
-	Kind      ExceptionKind   `json:"kind"`
-	Status    ExceptionStatus `json:"status"`
-	Basis     string          `json:"basis"`
-	Reference string          `json:"reference,omitempty"`
-	Symbol    string          `json:"symbol,omitempty"`
-	Metric    MetricKey       `json:"metric,omitempty"`
-	Observed  int             `json:"observed,omitempty"`
 }
 
 type reportError struct {
@@ -99,12 +84,10 @@ func RenderJSON(result Result, includeFiles bool) ([]byte, error) {
 func newReport(result Result) reportDocument {
 	files := make([]reportFile, 0, len(result.Files))
 	report := reportDocument{
-		PolicyDigest: CurrentPolicyDigest(),
-		Root:         ".",
-		Files:        &files,
-		Findings:     make([]reportFinding, 0, len(result.MetricFindings)+len(result.Failures)),
-		Exceptions:   make([]reportException, 0, len(result.Exceptions)),
-		Errors:       make([]reportError, 0, len(result.OperationalFailures)),
+		Root:     ".",
+		Files:    &files,
+		Findings: make([]reportFinding, 0, len(result.MetricFindings)+len(result.Failures)),
+		Errors:   make([]reportError, 0, len(result.OperationalFailures)),
 	}
 	for _, file := range result.Files {
 		functions := append([]FunctionMetric(nil), file.Functions...)
@@ -128,9 +111,6 @@ func newReport(result Result) reportDocument {
 	for _, failure := range result.Failures {
 		report.Findings = append(report.Findings, failureReportFinding(failure))
 	}
-	for _, exception := range result.Exceptions {
-		report.Exceptions = append(report.Exceptions, reportExceptionRecord(exception))
-	}
 	for _, failure := range result.OperationalFailures {
 		report.Errors = append(report.Errors, reportError(failure))
 	}
@@ -145,32 +125,14 @@ func metricReportFinding(finding MetricFinding) reportFinding {
 		Metric: string(finding.Metric), Observed: finding.Observed,
 		SoftLimit: finding.SoftLimit, HardLimit: finding.HardLimit,
 		Severity: finding.Severity, Excepted: finding.Excepted,
-		ExceptionReference: finding.ExceptionReference, PolicyDigest: finding.PolicyDigest,
+		ExceptionReference: finding.ExceptionReference,
 	}
 }
 
 func failureReportFinding(failure SourceFailure) reportFinding {
 	return reportFinding{
-		Path: canonicalFailurePath(failure), Position: reportSourcePosition(failure.Position), Metric: string(failure.Kind),
-		Severity: SeverityHard, PolicyDigest: CurrentPolicyDigest(), Message: failure.Message,
-	}
-}
-
-func canonicalFailurePath(failure SourceFailure) string {
-	if failure.Kind == FailureException && !validManifestPath(failure.Path) {
-		return ExceptionManifestName
-	}
-	return failure.Path
-}
-
-func reportExceptionRecord(exception ExceptionRecord) reportException {
-	path := exception.Path
-	if exception.Status == ExceptionInvalid && !validManifestPath(path) {
-		path = ExceptionManifestName
-	}
-	return reportException{
-		Path: path, Kind: exception.Kind, Status: exception.Status, Basis: exception.Basis,
-		Reference: exception.Reference, Symbol: exception.Symbol, Metric: exception.Metric, Observed: exception.Observed,
+		Path: failure.Path, Position: reportSourcePosition(failure.Position), Metric: string(failure.Kind),
+		Severity: SeverityHard, Message: failure.Message,
 	}
 }
 
@@ -196,22 +158,6 @@ func sortReport(report *reportDocument) {
 			return left.Metric < right.Metric
 		}
 		return left.Function < right.Function
-	})
-	sort.Slice(report.Exceptions, func(i, j int) bool {
-		left, right := report.Exceptions[i], report.Exceptions[j]
-		if left.Path != right.Path {
-			return left.Path < right.Path
-		}
-		if left.Kind != right.Kind {
-			return left.Kind < right.Kind
-		}
-		if left.Symbol != right.Symbol {
-			return left.Symbol < right.Symbol
-		}
-		if left.Metric != right.Metric {
-			return left.Metric < right.Metric
-		}
-		return left.Reference < right.Reference
 	})
 	sort.Slice(report.Errors, func(i, j int) bool {
 		left, right := report.Errors[i], report.Errors[j]
@@ -240,8 +186,7 @@ func sortFunctions(functions []FunctionMetric) {
 
 func summarize(report reportDocument) reportSummary {
 	summary := reportSummary{
-		Files: len(*report.Files), Findings: len(report.Findings),
-		Exceptions: len(report.Exceptions), Complete: len(report.Errors) == 0,
+		Files: len(*report.Files), Findings: len(report.Findings), Complete: len(report.Errors) == 0,
 	}
 	for _, file := range *report.Files {
 		summary.Functions += len(file.Functions)

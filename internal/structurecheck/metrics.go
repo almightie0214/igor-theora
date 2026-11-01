@@ -64,7 +64,6 @@ type MetricFinding struct {
 	SoftLimit          int
 	HardLimit          int
 	Severity           Severity
-	PolicyDigest       string
 	Excepted           bool
 	ExceptionReference string
 }
@@ -312,14 +311,13 @@ func hardLimitFinding(path string, position Position, function string, metric Me
 		return nil
 	}
 	return &MetricFinding{
-		Path:         path,
-		Position:     position,
-		Function:     function,
-		Metric:       metric,
-		Observed:     observed,
-		HardLimit:    hardLimit,
-		Severity:     SeverityHard,
-		PolicyDigest: CurrentPolicyDigest(),
+		Path:      path,
+		Position:  position,
+		Function:  function,
+		Metric:    metric,
+		Observed:  observed,
+		HardLimit: hardLimit,
+		Severity:  SeverityHard,
 	}
 }
 
@@ -334,14 +332,13 @@ func thresholdFinding(path string, position Position, function string, metric Me
 		return nil
 	}
 	return &MetricFinding{
-		Path:         path,
-		Position:     position,
-		Function:     function,
-		Metric:       metric,
-		Observed:     observed,
-		SoftLimit:    softLimit,
-		HardLimit:    hardLimit,
-		Severity:     severity,
-		PolicyDigest: CurrentPolicyDigest(),
+		Path:      path,
+		Position:  position,
+		Function:  function,
+		Metric:    metric,
+		Observed:  observed,
+		SoftLimit: softLimit,
+		HardLimit: hardLimit,
+		Severity:  severity,
 	}
 }

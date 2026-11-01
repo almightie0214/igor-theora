@@ -13,15 +13,14 @@ import (
 
 func TestStructureReport(t *testing.T) {
 	for _, tc := range []struct {
-		name, source, manifest string
-		exit                   int
-		flags                  []string
+		name, source string
+		exit         int
+		flags        []string
 	}{
 		{name: "clean", source: "package sample\nfunc f() {}\n"},
 		{name: "soft", source: "package sample\n" + strings.Repeat("var _ = 1\n", 401)},
 		{name: "hard", source: "package sample\nfunc f(){" + strings.Repeat("if true {", 5) + strings.Repeat("}", 5) + "}\n", exit: 1},
 		{name: "syntax", source: "package sample\nfunc broken( {", exit: 1},
-		{name: "operational overrides hard", source: "package sample\nfunc f(){" + strings.Repeat("if true {", 5) + strings.Repeat("}", 5) + "}\n", manifest: "{", exit: 2},
 		{name: "unknown flag", flags: []string{"-unknown"}, exit: 2},
 		{name: "invalid files flag", flags: []string{"-files=invalid"}, exit: 2},
 		{name: "positional", flags: []string{"unexpected"}, exit: 2},
@@ -30,9 +29,6 @@ func TestStructureReport(t *testing.T) {
 			root := t.TempDir()
 			if tc.source != "" {
 				writeFixture(t, root, "sample.go", tc.source)
-			}
-			if tc.manifest != "" {
-				writeFixture(t, root, "structure-exceptions.json", tc.manifest)
 			}
 			args := append([]string{"-root", root}, tc.flags...)
 			var plain, diag bytes.Buffer
@@ -54,7 +50,7 @@ func TestStructureReport(t *testing.T) {
 			if len(plain.Bytes()) >= 16<<10 || !bytes.HasSuffix(plain.Bytes(), []byte("\n")) {
 				t.Fatal("unbounded or unterminated output")
 			}
-			for _, key := range []string{"policy_digest", "root", "summary", "findings", "exceptions", "errors"} {
+			for _, key := range []string{"root", "summary", "findings", "errors"} {
 				if report[key] == nil {
 					t.Fatal("missing", key)
 				}
