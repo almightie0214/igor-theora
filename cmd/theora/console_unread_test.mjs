@@ -69,7 +69,15 @@ const item=id=>document.querySelectorAll('.design-chat').find(node=>node.getAttr
 const counts=node=>node.querySelectorAll('.unread-count').map(badge=>[badge.textContent,badge.getAttribute('role'),badge.getAttribute('aria-label')]);
 
 await page(true);
-assert.ok(drawn(),'a hidden tab must still draw its first chat base');
+assert.ok(!run('events'),'a hidden tab opened the engine stream');
+assert.equal(run('projectStreams.size'),0);
+assert.equal(drawn(),false,'a hidden tab drew before any base');
+assert.equal(posts(),0);
+
+document.hidden=false;
+dispatch('visibilitychange',{});
+for(let i=0;i<12;i++)await flush();
+assert.ok(drawn(),'the first visible base must draw the chat');
 assert.match(document.getElementById('design-thread').textContent,/첫 답/);
 assert.deepEqual(counts(item(8)),[['4','img','읽지 않은 답 4개']]);
 assert.deepEqual(counts(item(9)),[]);
@@ -92,12 +100,7 @@ for(const row of document.querySelectorAll('.design-chat')) {
  assert.doesNotMatch(row.textContent,/답하는 중|오류|새 답|새 오류/);
 }
 assert.equal(item(11).querySelector('strong').textContent,'대화 11');
-assert.equal(posts(),0,'a hidden tab stored the drawn chat as read');
-
-document.hidden=false;
-dispatch('visibilitychange',{});
-for(let i=0;i<12;i++)await flush();
-assert.equal(posted(),JSON.stringify([{path:'/design/read',body:{chat:7,turns:[70,71]}}]),'returning to the tab did not store one read for the open chat');
+assert.equal(posted(),JSON.stringify([{path:'/design/read',body:{chat:7,turns:[70,71]}}]),'the visible base did not store one read for the open chat');
 
 apiOverrides.set('/api/design/7',detail(7,readTurns()));
 await storedChange();
@@ -202,5 +205,5 @@ await emit('B','base',{sources:[fresh]});await flush();navigationCount(16);
 for(const project of ['A','B'])await emit(project,'rows',{project,design_unread:{}});
 await flush();navigationCount(0);
 console.log('PASS unread icons and totals: accessible spinner/triangle, one combined numeric row badge, list update time, stored chat kind uses ordinary counts, source-qualified open exclusion, all-source navigation counts and settings rows updates, empty totals hide and clear link labels');
-console.log('PASS console page entry: hidden first base draws without reading, visibilitychange reads once, unread-free draws do not, held and abandoned detail reads store nothing, a narrow screen\'s list or draft covering the body stores nothing and its return reads the turns it shows, a failed read leaves no toast and retries');
+console.log('PASS console page entry: a hidden tab opens no stream and draws nothing, the first visible base draws without a stored read then reads once, unread-free draws do not, held and abandoned detail reads store nothing, a narrow screen\'s list or draft covering the body stores nothing and its return reads the turns it shows, a failed read leaves no toast and retries');
 console.log(`Environment ${process.version} ${process.platform}/${process.arch}; shipped console.js and design.js on the isolated fixture DOM, no browser layout or style checks`);

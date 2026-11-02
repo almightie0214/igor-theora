@@ -164,9 +164,10 @@ function bindScreen(stream) {
 }
 const projectStreams=new Map();
 function syncPolling() {
+ if(document.hidden)return;
  const sources=new Set();
  for(const p of state.projects)if(!p.current && !p.error)sources.add(p.id);
- if(!document.hidden && state.selected && state.source!==currentProject())sources.add(state.source);
+ if(state.selected && state.source!==currentProject())sources.add(state.source);
  const ids=[...sources].sort();
  if(ids.join(',')!==[...projectStreams.keys()].join(',')) {
   projectStreams.values().next().value?.close();projectStreams.clear();
@@ -175,16 +176,12 @@ function syncPolling() {
 }
 let events;
 function connectScreen() {
+ if(document.hidden){events?.close();events=null;projectStreams.values().next().value?.close();projectStreams.clear();return;}
  if(!events){events=new EventSource('/events');bindScreen(events);events.addEventListener('ui',()=>toast(t('UI 재시작 중'),'info','ui',null,true));}
  syncPolling();
 }
 connectScreen();
-document.addEventListener('visibilitychange',()=>{
- connectScreen();
- if(!document.hidden){
-  paintPush();readVisiblePanels().catch(fail);
- }
-});
+document.addEventListener('visibilitychange',connectScreen);
 address(boardAddress(location.href),'replace');
 paintIcons();
 applyRoute();

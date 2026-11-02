@@ -247,7 +247,7 @@ for(const fails of [false,true]) {
 }
 console.log('PASS cross-source design reads: reversed completion and stale error keep the latest answer, ready draft and enabled composer');
 
-for(const [index,mode] of ['visible-running','visible-completed','refresh-completed'].entries()) {
+for(const [index,mode] of ['visible-active','visible-held'].entries()) {
  const runID=800+index,at='2026-10-17T00:00:00Z',base='/api/log/theora-designer/designer?run='+runID;
  const event=(seq,kind,text)=>({seq,at,kind,call:'c'+seq,label:'search',text});
  const entries=(events,open=true)=>[{run:runID,header:'run '+runID+' theora-designer/designer/a1/design-r1',open,events}];
@@ -260,24 +260,17 @@ for(const [index,mode] of ['visible-running','visible-completed','refresh-comple
  const log=document.querySelector('.design-progress-log'),responseStream=EventSource.all.at(-1);
  assert.match(log.textContent,new RegExp('initial-'+runID));
  document.querySelector('.design-progress-head').click();assert.equal(log.hidden,false);
- const reads=requests.length,logReads=requests.filter(path=>path.startsWith(base)).length;
+ const reads=requests.length;
  document.hidden=true;F.dispatch('visibilitychange',{});
- const completed=mode!=='visible-running';
- apiOverrides.set(base+'&after=1&project=B',entries(missed,!completed));apiOverrides.set(base+'&after=3&project=B',[]);
- await run('projectStreams.get("B").handlers.log({data:'+JSON.stringify(JSON.stringify({project:'B',goal:'theora-designer',task:'designer',runs:entries(missed,!completed),after:3}))+'})');
- await designTables('B',['design_turns','runs']);await flush();
- assert.equal(requests.length,reads,'hidden log/tables events made reads');assert.doesNotMatch(log.textContent,/missed-/);
- if(completed) {
-  const saved={chat:{id:1,project:'B',model},turns:[{...turn,delivery:'done',answer:'B completed',answered_at:at}],drafts:[]};
-  apiOverrides.set(detailPath,saved);responseStream.emit('terminal',3,saved);await flush();
-  assert.equal(responseStream.closed,true);assert.match(document.querySelector('.design-messages').textContent,/B completed/);
-  assert.equal(requests.filter(path=>path.startsWith(base)).length,logReads,'terminal reload already filled the test gap');
- }
- const savedDetail=apiOverrides.get(detailPath),pending=mode==='visible-completed'?[]:null;
- if(pending)apiOverrides.set(detailPath,{then(resolve){pending.push(()=>resolve(savedDetail));}});
- document.hidden=false;
- if(mode==='refresh-completed')await run('refresh()');else F.dispatch('visibilitychange',{});
+ assert.equal(responseStream.closed,true,'a hidden tab kept the design stream');
+ assert.ok(!run('events'),'a hidden tab kept the engine stream');assert.equal(run('projectStreams.size'),0);
+ apiOverrides.set(base+'&after=1&project=B',entries(missed));apiOverrides.set(base+'&after=3&project=B',[]);
  await flush();
+ assert.equal(requests.length,reads,'closing the streams made a read');assert.doesNotMatch(log.textContent,/missed-/);
+ const savedDetail=apiOverrides.get(detailPath),pending=mode==='visible-held'?[]:null;
+ if(pending)apiOverrides.set(detailPath,{then(resolve){pending.push(()=>resolve(savedDetail));}});
+ document.hidden=false;F.dispatch('visibilitychange',{});await flush();
+ assert.notEqual(EventSource.all.at(-1),responseStream,'the reopened design stream reused a closed one');
  if(pending) {
   assert.equal(pending.length,2,'return did not read both visible sources');
   const again=designTables('A',['design_turns']);
@@ -295,7 +288,7 @@ for(const [index,mode] of ['visible-running','visible-completed','refresh-comple
  assert.ok(requests.includes(base+'&after=3&project=B'),'later return did not use the advanced cursor');
  assert.equal(log.querySelectorAll('.event').length,rows,'return duplicated previously rendered events');
 }
-console.log('PASS foreign design work logs: loaded B cursor fills dropped hidden tool calls/results on return or refresh, including hidden terminal completion, keeps its node and advances without duplicates');
+console.log('PASS foreign design work logs: a hidden tab drops its design and screen streams without reading, the return reopens them and fills the B cursor from the server, including a held detail read, and keeps its node and advances without duplicates');
 
 const chats=['A','B'].map(project=>({id:1,title:(project==='A'?'Alpha':'Beta')+' conversation',project,project_name:project==='A'?'Alpha':'Beta'}));
 apiOverrides.set('/api/design',{chats:[chats[0]],partial:true,registry_error:'registry offline',projects:[{id:'A',name:'Alpha'},{id:'B',name:'Beta',error:'database unavailable'}]});

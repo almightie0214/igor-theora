@@ -41,6 +41,7 @@
   if(stream)stream.jump.hidden=stream.done||!!reading?.bottom||!stream.items.size;
  }
  function connectStream(s) {
+  if(document.hidden)return;
   streamStatus(s,t('실시간 응답 연결 중'));
   try {
    const source=new EventSource(projectPath(`/api/design/stream/${s.chat}?turn=${s.turn}&run=${s.run}`,s.project));s.source=source;
@@ -56,6 +57,8 @@
    });
   }catch {streamStatus(s,t('실시간 연결 실패 · 화면을 새로고침해 다시 연결하세요'));}
  }
+ // A hidden tab keeps no connection; the server refills a reopened stream from its snapshot event.
+ document.addEventListener('visibilitychange',()=>document.hidden?stream?.source?.close():stream&&streamActive(stream)&&!stream.done&&connectStream(stream));
  function receiveStream(s,kind,value,seq) {
   if(kind==='terminal') {
    if(value.chat?.id!==s.chat||!value.turns?.some(turn=>turn.id===s.turn))return;

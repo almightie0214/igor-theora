@@ -122,8 +122,10 @@ for(const [project,tables] of [['B',['events']],['B',['runs','usage']],['A',['qu
  const bar=document.querySelector('.usage-quotas [data-used]');assert.equal(bar.style.getPropertyValue('--used'),bar.dataset.used,'quota updates pass through the shared fill binding');assert.equal(rowRead('m2').hasAttribute('open'),true);assert.equal(rowRead('m1').hasAttribute('open'),false,'an expanded row must not be handed to its sibling after repaint/sort');
 }
 before=reads();await eventStream.handlers.tables({data:JSON.stringify({project:'B',tables:['task_edges']})});await flush();assert.equal(reads(),before);
-document.hidden=true;await eventStream.handlers.tables({data:JSON.stringify({project:'B',tables:['events']})});await flush();assert.equal(reads(),before);
-document.hidden=false;dispatch('visibilitychange',{});await flush();assert.ok(reads()>before);
+document.hidden=true;dispatch('visibilitychange',{});
+assert.ok(!run('events'),'a hidden tab kept the engine stream');assert.equal(run('projectStreams.size'),0);
+await eventStream.handlers.tables({data:JSON.stringify({project:'B',tables:['events']})});await flush();assert.equal(reads(),before,'a hidden tab read for a late frame');
+document.hidden=false;dispatch('visibilitychange',{});await flush();assert.ok(reads()>before,'the reopened base must reread the visible analysis');
 const remembered=run('location.href');await move('/projects');await back(-1);await flush();assert.equal(run('location.href'),remembered);assert.equal(wrap.scrollTop,322);assert.equal(document.querySelector('.table-scroll').scrollLeft,77);assert.equal(document.querySelector('[data-usage-extra]').hasAttribute('open'),true);checkUsageOrder();
 await move('/tasks?project=B');await back(-1);await flush();checkUsageOrder();assert.deepEqual(query().getAll('project'),['A','B'],'board project changes must not replace the independent analysis OR selection');
 await change(document.querySelector('[data-usage-query="bucket"]'),'hour');await back(-1);await flush();assert.equal(query().get('bucket'),'day');assert.equal(document.querySelector('[data-usage-metric="input"] details').hasAttribute('open'),true);await back(1);await flush();assert.equal(query().get('bucket'),'hour');checkUsageOrder();
@@ -136,7 +138,7 @@ for(const [key,raw] of [['provider','claude'],['model','m2']]) {
   await signalTables('B',['events']);await flush();assert.equal(document.activeElement===value(key,raw),true,'SSE must keep the focused non-first value');
  }
 }
-console.log('PASS lifecycle: relevant external/home/project SSE, hidden return, history, open/focus/selection/scroll/sort retention and untouched drafts');
+console.log('PASS lifecycle: relevant external/home/project SSE, hidden close without reads and reopen, history, open/focus/selection/scroll/sort retention and untouched drafts');
 // Reverse success/failure and A→B→A must not authorize an old response, even if fetch ignores abort.
 run('usageHold=true');
 await change(document.querySelector('[data-usage-query="by"]'),'goal');assert.equal(run('usageSlots.length'),1);assert.equal(document.querySelector('.usage-summary'),null,'new conditions cannot show an old total');
