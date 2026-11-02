@@ -4,7 +4,7 @@
     ["go", "build", "./..."],
     ["go", "vet", "./..."],
     ["go", "run", "./cmd/structurecheck", "-root", "."],
-    ["go", "test", "{affected}", "-count=1", "-timeout=45m"],
+    ["go", "test", "{affected}", "-timeout=45m"],
     ["go", "run", "./cmd/theora", "uicheck"]
   ],
   "timeout": "60m"
