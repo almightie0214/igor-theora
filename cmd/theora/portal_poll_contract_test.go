@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -26,8 +25,7 @@ type portalPoll struct {
 	store    *store.Store
 	provider *fileProvider
 	signals  *childSignals
-	ticks    chan time.Time
-	rounds   chan pollRequests
+	rounds   chan struct{}
 	cancel   context.CancelFunc
 
 	mu     sync.Mutex
@@ -41,13 +39,10 @@ type portalPoll struct {
 	sent   []string
 	active int
 	peak   int
-	closed int
-	// Runs after the round's pre-check read and before the request, so a test can replace the session file in that window.
-	preQuery func() error
 }
 
 func newPortalPoll(t *testing.T) *portalPoll {
-	f := &portalPoll{t: t, ticks: make(chan time.Time, 8), rounds: make(chan pollRequests, 32),
+	f := &portalPoll{t: t, rounds: make(chan struct{}, 32),
 		clock: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), status: map[string]int{}, enter: make(chan string, 8), bal: "1"}
 	server := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(server.Close)
@@ -60,14 +55,7 @@ func newPortalPoll(t *testing.T) *portalPoll {
 	query := func(ctx context.Context, key string) (codex.Quota, error) {
 		f.mu.Lock()
 		f.calls = append(f.calls, key)
-		pre := f.preQuery
 		f.mu.Unlock()
-		if pre != nil {
-			if err := pre(); err != nil {
-				t.Error(err)
-				return codex.Quota{}, err
-			}
-		}
 		if key == "coral" {
 			return codex.Quota{Credits: "$1.00", CreditState: "usable"}, nil
 		}
@@ -76,7 +64,7 @@ func newPortalPoll(t *testing.T) *portalPoll {
 	ctx, cancel := context.WithCancel(contractContext(t))
 	f.cancel = cancel
 	f.signals = &childSignals{project: f.project, wake: "invalid-test-address", ctx: ctx, cancel: cancel,
-		store: f.store, now: f.now, query: query, wakeup: make(chan struct{}, 1), ticks: f.ticks, rounds: f.rounds}
+		store: f.store, now: f.now, query: query, wakeup: make(chan struct{}, 1), rounds: f.rounds}
 	t.Cleanup(func() { cancel(); f.signals.close() })
 	return f
 }
@@ -143,8 +131,6 @@ func (f *portalPoll) set(fn func(*portalPoll)) {
 	fn(f)
 }
 
-func (f *portalPoll) fire() { f.ticks <- f.now() }
-
 func (f *portalPoll) manual() {
 	writeTestFile(f.t, runtimePath(f.project, "quota"), "")
 	f.signals.check()
@@ -170,16 +156,11 @@ func (f *portalPoll) awaitEnter() string {
 	}
 }
 
-func (f *portalPoll) awaitRound() pollRequests {
+func (f *portalPoll) awaitRound() {
 	select {
-	case taken := <-f.rounds:
-		f.mu.Lock()
-		f.closed++
-		f.mu.Unlock()
-		return taken
+	case <-f.rounds:
 	case <-contractContext(f.t).Done():
 		f.t.Fatal("the quota round did not finish")
-		return pollRequests{}
 	}
 }
 
@@ -231,11 +212,9 @@ func caseHivePortalPoll(t *testing.T) {
 	}{
 		{"SessionAccountsPolled", checkPortalSessionPoll},
 		{"CookieRotationAndLockedWrite", checkPortalCookieWrite},
-		{"PortalStopAndManualRound", checkPortalStop},
+		{"PortalRejectionAndManualRound", checkPortalRejected},
 		{"SignalDuringRound", checkPortalSignalDuringRound},
-		{"NewSessionAfterRejectedRound", checkPortalNewSession},
-		{"RejectedSessionMarker", checkPortalRejectedMarker},
-		{"TickAndManualDuringRound", checkPortalBothMarks},
+		{"NewSessionInLaterRound", checkPortalNewSession},
 		{"CookiesAfterFailedReply", checkPortalFailedReply},
 		{"OneWorkerJoinsOnCancel", checkPortalWorkerJoin},
 	} {
@@ -272,21 +251,21 @@ func checkKeyPortalPoll(t *testing.T, provider string) {
 	}
 	f.set(func(g *portalPoll) { g.bal = balance })
 	f.signals.start()
-	f.fire()
+	f.manual()
 	f.awaitRound()
 	if row := f.row(provider); row.Credits != want || row.CreditState != "usable" || !row.ObservedAt.Equal(f.now()) {
 		t.Fatal("the Console session balance was not saved", row)
 	}
 	first := f.row(provider)
-	f.set(func(g *portalPoll) { g.bal = "0"; g.clock = g.clock.Add(portalPollInterval) })
-	f.fire()
+	f.set(func(g *portalPoll) { g.bal = "0"; g.clock = g.clock.Add(time.Minute) })
+	f.manual()
 	f.awaitRound()
 	last := f.row(provider)
 	if last.Credits != "$0.00" || last.CreditState != "none" || !last.ObservedAt.Equal(f.now()) || !last.ObservedAt.After(first.ObservedAt) {
-		t.Fatal("the next 30 second Console poll did not save again", last)
+		t.Fatal("the next requested round did not save again", last)
 	}
 	checkKeyPortalFailure(f, provider, first, last)
-	checkClaudePortalStop(f, provider, last)
+	checkKeyPortalRejection(f, provider, last)
 	checkPortalReopen(f, provider)
 }
 
@@ -299,7 +278,7 @@ func checkKeyPortalFailure(f *portalPoll, provider string, first, last store.Quo
 	}
 	f.set(func(g *portalPoll) {
 		g.status["a"] = http.StatusInternalServerError
-		g.clock = g.clock.Add(portalPollInterval)
+		g.clock = g.clock.Add(time.Minute)
 	})
 	f.manual()
 	f.awaitRound()
@@ -341,43 +320,48 @@ func checkPortalReopen(f *portalPoll, provider string) {
 	}
 }
 
-func checkClaudePortalStop(f *portalPoll, provider string, last store.Quota) {
+func checkPortalRejected(t *testing.T) {
+	f := newPortalPoll(t)
+	f.addAccount("hive")
+	f.addSession("hive", "a")
+	f.signals.start()
+	f.manual()
+	f.awaitRound()
+	if row := f.row("hive"); row.Error != "" || row.Credits == "" {
+		t.Fatal("the requested round did not save the balance", row)
+	}
+	checkKeyPortalRejection(f, "hive", f.row("hive"))
+}
+
+func checkKeyPortalRejection(f *portalPoll, provider string, last store.Quota) {
 	t := f.t
+	_, before := f.wantSent()
 	f.set(func(g *portalPoll) {
 		g.status["a"] = http.StatusUnauthorized
-		g.clock = g.clock.Add(portalPollInterval)
+		g.clock = g.clock.Add(time.Minute)
 	})
-	f.fire()
+	f.manual()
 	f.awaitRound()
 	failed := f.row(provider)
 	assertQuotaLastGood(t, last, failed)
 	if failed.Error != portalLoginError || !failed.ErrorAt.Equal(f.now()) {
 		t.Fatal("the Console rejection did not request a portal login", failed)
 	}
-	f.set(func(g *portalPoll) { g.clock = g.clock.Add(portalPollInterval) })
-	f.fire()
+	// Nothing reads the portal on its own, so a later round is the user's own request and reads the session it finds.
+	f.set(func(g *portalPoll) { g.clock = g.clock.Add(time.Minute) })
+	f.manual()
 	f.awaitRound()
-	f.want([]string{provider, provider, provider, provider}, []string{"a", "a", "a", "a"})
-	if !reflect.DeepEqual(f.row(provider), failed) {
-		t.Fatal("the rejected session was polled again")
+	if again := f.row(provider); again.Error != portalLoginError || !again.ErrorAt.After(failed.ErrorAt) {
+		t.Fatal("a requested round skipped the session the portal rejected", again)
 	}
 	f.addSession(provider, "b")
-	f.set(func(g *portalPoll) {
-		g.bal = "700"
-		if provider == "codex" {
-			g.bal = "7"
-		}
-		g.clock = g.clock.Add(portalPollInterval)
-	})
-	f.fire()
+	f.set(func(g *portalPoll) { g.clock = g.clock.Add(time.Minute) })
+	f.manual()
 	f.awaitRound()
-	if row := f.row(provider); row.Error != "" || row.Credits != "$7.00" || !row.ObservedAt.Equal(f.now()) {
-		t.Fatal("the replaced Console session did not restart polling", row)
+	if row := f.row(provider); row.Error != "" || !row.ObservedAt.Equal(f.now()) {
+		t.Fatal("the replaced Console session did not save its balance", row)
 	}
-	f.want([]string{provider, provider, provider, provider, provider}, []string{"a", "a", "a", "a", "b"})
-	if rows := quotaRowsByKey(t, f.store); len(rows) != 1 {
-		t.Fatal("a sessionless key or OAuth account entered the 30 second poll", rows)
-	}
+	f.want(nil, append(before, "a", "a", "b"))
 }
 
 func checkPortalSessionPoll(t *testing.T) {
@@ -388,21 +372,21 @@ func checkPortalSessionPoll(t *testing.T) {
 	f.addSession("hive", "a")
 	f.set(func(g *portalPoll) { g.bal = "12.345" })
 	f.signals.start()
-	f.fire()
+	f.manual()
 	f.awaitRound()
-	f.want([]string{"hive"}, nil)
+	f.want([]string{"coral", "hive"}, nil)
 	if row := f.row("hive"); row.Credits != "$12.35" || row.CreditState != "usable" || !row.ObservedAt.Equal(f.now()) {
-		t.Fatal("the first poll did not save the balance", row)
+		t.Fatal("the requested round did not save the balance", row)
 	}
 	if _, ok := quotaRowsByKey(t, f.store)["hive-2"]; ok {
 		t.Fatal("a Hive account without a session was queried")
 	}
 	first := f.row("hive").ObservedAt
-	f.set(func(g *portalPoll) { g.bal = "0"; g.clock = g.clock.Add(portalPollInterval) })
-	f.fire()
+	f.set(func(g *portalPoll) { g.bal = "0"; g.clock = g.clock.Add(time.Minute) })
+	f.manual()
 	f.awaitRound()
 	if row := f.row("hive"); row.Credits != "$0.00" || row.CreditState != "none" || !row.ObservedAt.After(first) {
-		t.Fatal("the next 30 second poll did not save again", row)
+		t.Fatal("the next requested round did not save again", row)
 	}
 }
 
@@ -412,14 +396,14 @@ func checkPortalCookieWrite(t *testing.T) {
 	session := f.addSession("hive", "a")
 	f.set(func(g *portalPoll) { g.rotate = "b" })
 	f.signals.start()
-	f.fire()
+	f.manual()
 	f.awaitRound()
 	if value := sessionCookie(t, session); value != "b" {
 		t.Fatal("a response cookie did not reach the session file", value)
 	}
 
 	f.set(func(g *portalPoll) { g.rotate = "c"; g.hold = make(chan struct{}) })
-	f.fire()
+	f.manual()
 	f.awaitEnter()
 	writeTestFile(t, session, `{"org_id":"77","cookies":[{"name":"hive-portal-production","value":"mine","path":"/"}]}`)
 	f.release()
@@ -429,7 +413,7 @@ func checkPortalCookieWrite(t *testing.T) {
 	}
 
 	f.set(func(g *portalPoll) { g.hold = make(chan struct{}) })
-	f.fire()
+	f.manual()
 	f.awaitEnter()
 	if err := os.Remove(session); err != nil {
 		t.Fatal(err)
@@ -446,7 +430,7 @@ func checkPortalCookieWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.fire()
+	f.manual()
 	f.awaitRound()
 	if value := sessionCookie(t, session); value != "d" {
 		t.Fatal("the writer ignored a held portal lock", value)
@@ -454,41 +438,10 @@ func checkPortalCookieWrite(t *testing.T) {
 	if err := release(); err != nil {
 		t.Fatal(err)
 	}
-	f.fire()
+	f.manual()
 	f.awaitRound()
 	if value := sessionCookie(t, session); value != "e" {
 		t.Fatal("the released lock did not let the next round write", value)
-	}
-}
-
-func checkPortalStop(t *testing.T) {
-	f := newPortalPoll(t)
-	f.addAccount("hive")
-	f.addSession("hive", "a")
-	f.set(func(g *portalPoll) { g.status["a"] = http.StatusUnauthorized })
-	f.signals.start()
-	f.fire()
-	f.awaitRound()
-	row := f.row("hive")
-	if row.Error != portalLoginError || !row.ErrorAt.Equal(f.now()) {
-		t.Fatal("a rejected session did not store its line", row)
-	}
-	f.set(func(g *portalPoll) { g.clock = g.clock.Add(portalPollInterval) })
-	f.fire()
-	f.awaitRound()
-	f.want(nil, []string{"a"})
-	f.set(func(g *portalPoll) { g.clock = g.clock.Add(portalPollInterval) })
-	f.manual()
-	f.awaitRound()
-	if stopped := f.row("hive"); !stopped.ErrorAt.After(row.ErrorAt) || stopped.Error != portalLoginError {
-		t.Fatal("the manual poll did not move the error time", stopped)
-	}
-	f.addSession("hive", "b")
-	f.set(func(g *portalPoll) { g.bal = "7"; g.clock = g.clock.Add(portalPollInterval) })
-	f.fire()
-	f.awaitRound()
-	if after := f.row("hive"); after.Error != "" || after.Credits != "$7.00" {
-		t.Fatal("the poll after the new login kept the rejection", after)
 	}
 }
 
@@ -498,16 +451,6 @@ func checkPortalSignalDuringRound(t *testing.T) {
 	f.addAccount("hive")
 	f.addSession("hive", "a")
 	f.signals.start()
-	f.set(func(g *portalPoll) { g.hold = make(chan struct{}) })
-	f.fire()
-	f.awaitEnter()
-	f.manual()
-	f.release()
-	f.awaitRound()
-	f.awaitRound()
-	f.want([]string{"hive", "coral", "hive"}, nil)
-
-	f.set(func(g *portalPoll) { g.calls, g.sent, g.closed = nil, nil, 0 })
 	f.set(func(g *portalPoll) { g.hold = make(chan struct{}) })
 	f.manual()
 	f.awaitEnter()
@@ -560,78 +503,6 @@ func checkPortalChangedSession(t *testing.T, provider string) {
 	}
 }
 
-// Replaces the session between the pre-check read and the request; the stop marker must name the file the request sent (§8.5).
-func checkPortalRejectedMarker(t *testing.T) {
-	f := newPortalPoll(t)
-	f.addAccount("hive")
-	session := f.addSession("hive", "a")
-	body, err := json.Marshal(codex.Portal{Org: "77", Cookies: []codex.PortalCookie{{Name: "hive-portal-production", Value: "b", Path: "/"}}})
-	designOK(t, err)
-	f.set(func(g *portalPoll) {
-		g.status["b"] = http.StatusUnauthorized
-		g.preQuery = func() error { return os.WriteFile(session, body, 0600) }
-	})
-	f.signals.start()
-	f.fire()
-	f.awaitRound()
-	if row := f.row("hive"); row.Error != portalLoginError {
-		t.Fatal("the rejected session did not store its line", row)
-	}
-	f.want(nil, []string{"b"})
-	f.set(func(g *portalPoll) { g.clock = g.clock.Add(portalPollInterval); g.preQuery = nil })
-	f.fire()
-	f.awaitRound()
-	if _, sent := f.wantSent(); len(sent) != 1 {
-		t.Fatal("the rejected sent session was polled again", sent)
-	}
-	stored, err := os.ReadFile(portalSessionPath0(t, f))
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.signals.mu.Lock()
-	stopped := f.signals.stopped["hive"]
-	f.signals.mu.Unlock()
-	if !bytes.Equal(stopped, stored) {
-		t.Fatal("the stop marker does not name the session the request sent")
-	}
-}
-
-func portalSessionPath0(t *testing.T, f *portalPoll) string {
-	session, ok := portalSessionPath(settingsDir(), "hive", "hive")
-	if !ok {
-		t.Fatal("no hive session path")
-	}
-	return session
-}
-
-// A tick waiting in the timer channel must be folded into the set the manual signal raised, or the next round drops it (§8.5).
-func checkPortalBothMarks(t *testing.T) {
-	f := newPortalPoll(t)
-	f.addAccount("coral")
-	f.addAccount("hive")
-	f.addSession("hive", "a")
-	f.signals.start()
-	f.set(func(g *portalPoll) { g.hold = make(chan struct{}) })
-	f.manual()
-	f.awaitEnter()
-	f.fire()
-	f.manual()
-	f.release()
-	if first, second := f.awaitRound(), f.awaitRound(); !first.all || !second.all || !second.hive {
-		t.Fatalf("the standing tick was not folded into the manual round: %+v %+v", first, second)
-	}
-	f.want([]string{"coral", "hive", "coral", "hive"}, nil)
-	if all, hive := f.signals.take(); all || hive {
-		t.Fatal("a round was left standing after the combined round", all, hive)
-	}
-	f.mu.Lock()
-	closed := f.closed
-	f.mu.Unlock()
-	if closed != 2 {
-		t.Fatal("the standing tick ran a round of its own", closed)
-	}
-}
-
 // A failed reply's rotated cookie still reaches the file, and an incomplete session write is stored as an error, not an observation (§8.5).
 func checkPortalFailedReply(t *testing.T) {
 	f := newPortalPoll(t)
@@ -639,7 +510,7 @@ func checkPortalFailedReply(t *testing.T) {
 	session := f.addSession("hive", "a")
 	f.set(func(g *portalPoll) { g.rotate = "b"; g.status["a"] = http.StatusInternalServerError })
 	f.signals.start()
-	f.fire()
+	f.manual()
 	f.awaitRound()
 	if value := sessionCookie(t, session); value != "b" {
 		t.Fatal("a failed reply's rotated cookie was dropped", value)
@@ -650,7 +521,7 @@ func checkPortalFailedReply(t *testing.T) {
 
 	// The lock is free and the path still exists, so a failed re-read is not the allowed skip (§8.1).
 	f.set(func(g *portalPoll) { g.rotate = "c"; g.status["b"] = 0; g.bal = "4"; g.hold = make(chan struct{}) })
-	f.fire()
+	f.manual()
 	f.awaitEnter()
 	if err := os.Remove(session); err != nil {
 		t.Fatal(err)
@@ -681,7 +552,7 @@ func checkPortalWorkerJoin(t *testing.T) {
 	if f.signals.done != done {
 		t.Fatal("a second start opened another worker")
 	}
-	f.fire()
+	f.manual()
 	f.awaitRound()
 	f.mu.Lock()
 	peak := f.peak

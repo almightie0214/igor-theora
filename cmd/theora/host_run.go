@@ -74,9 +74,7 @@ func serveHost(ctx context.Context, h *engineHost, port *wakePort) error {
 	parent := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	ticker := time.NewTicker(portalPollInterval)
-	defer ticker.Stop()
-	h.signals = &childSignals{logger: h.logger, project: filepath.Dir(h.home), parent: parent, ctx: ctx, cancel: cancel, store: h.quota, query: h.provider.quota, now: time.Now, wakeup: make(chan struct{}, 1), ticks: ticker.C}
+	h.signals = &childSignals{logger: h.logger, project: filepath.Dir(h.home), parent: parent, ctx: ctx, cancel: cancel, store: h.quota, query: h.provider.quota, now: time.Now, wakeup: make(chan struct{}, 1)}
 	h.signals.start()
 	h.judgeReads = make(chan chan judgeReading)
 	port.judge = func() judgeReading { return h.readJudge(ctx) }
