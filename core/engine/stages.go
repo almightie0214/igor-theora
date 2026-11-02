@@ -62,9 +62,6 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 		}
 		a.packet.Dependencies = append(a.packet.Dependencies, agent.PacketDependency{Title: title, MergedCommit: task.MergedCommit})
 	}
-	if err := e.loadCheckFix(ctx, a); err != nil {
-		return err
-	}
 	return e.goalFixInput(ctx, a)
 }
 
@@ -125,7 +122,6 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		spec.Packet = strings.Replace(spec.Packet, "# Repository\n", "# Repository\n"+note+"\n", 1)
 		spec.Packet += "\n# Conflict files\n" + strings.Join(next.Files, "\n")
 	}
-	applyCheckFix(a.checkInput, &spec)
 	return spec
 }
 

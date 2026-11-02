@@ -383,7 +383,6 @@ func TestConsoleInbox(t *testing.T) {
 	t.Run("ConsoleRetroStart", caseConsoleRetroStart)
 	t.Run("ConsoleInboxDismiss", caseConsoleInboxDismiss)
 	t.Run("InboxShowsDesignReady", caseInboxShowsDesignReady)
-	t.Run("LandingCheck", caseInboxLandingCheck)
 	t.Run("EngineStopNames", consoleInboxScreenNames)
 	t.Run("HumanQuestions", caseConsoleHumanQuestions)
 }

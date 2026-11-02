@@ -113,27 +113,7 @@ func (e *Engine) checkPacket(ctx context.Context, goal string, def checkDefiniti
 		fmt.Fprintf(&out, "- %s: %s\n", task.ID, task.MergedCommit)
 	}
 	fmt.Fprintf(&out, "\n# Check definition\n%s\n", definition)
-	prior, err := e.checkPrior(ctx, goal)
-	return out.String() + prior, err
-}
-
-func (e *Engine) checkPrior(ctx context.Context, goal string) (string, error) {
-	run, result, err := e.checkFixSource(ctx, goal)
-	if err != nil || run.ID == 0 {
-		return "", err
-	}
-	original, err := e.deps.Store.Goal(ctx, result.Goal)
-	if err != nil {
-		return "", err
-	}
-	var failures []agent.CheckItem
-	for _, item := range result.Items {
-		if item.Result == "fail" {
-			failures = append(failures, item)
-		}
-	}
-	data, err := json.Marshal(failures)
-	return fmt.Sprintf("\n# Original design\n%s\n\n# Previous failed items\n%s\n", original.Design, data), err
+	return out.String(), nil
 }
 
 func (e *Engine) checkEvidence(goal string, run int64) string {

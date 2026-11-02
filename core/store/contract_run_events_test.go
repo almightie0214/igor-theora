@@ -163,17 +163,6 @@ func checkCheckNotes(t *testing.T) {
 	if err != nil || len(events) != 1 || events[0].Payload != `{"landing_check_request":"g"}` {
 		t.Fatalf("request notes: %+v %v", events, err)
 	}
-	for _, want := range []bool{false, true} {
-		if want {
-			if err := s.AppendEvent(ctx, id, "note", `{"fix_goal":"g"}`, at); err != nil {
-				t.Fatal(err)
-			}
-		}
-		got, err := s.IsCheckFix(ctx, "g")
-		if err != nil || got != want {
-			t.Fatalf("fix = %v, %v; want %v", got, err, want)
-		}
-	}
 }
 
 func checkCheckQueue(t *testing.T) {
