@@ -269,7 +269,11 @@ func setRebuildCommand(f *fixture, head, outcome string) {
 	t, binary := f.t, f.deps.BinaryPath
 	f.e.deps.BuildCommand = func(ctx context.Context, path string, argv []string, _ gate.Options) (gate.CommandResult, error) {
 		if argv[0] == "go" {
-			want := []string{"go", "build", "-o", binary + ".build", "-ldflags", "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=" + head, "./cmd/theora"}
+			root, err := filepath.EvalSymlinks(path)
+			if err != nil {
+				return gate.CommandResult{}, err
+			}
+			want := []string{"go", "build", "-trimpath", "-o", binary + ".build", "-ldflags", "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=" + head + ` -X "github.com/almightie0214/igor-theora/core/config.BuildSourceRoot=` + root + `"`, "./cmd/theora"}
 			if !slices.Equal(argv, want) {
 				t.Errorf("build command %q; want %q", argv, want)
 			}

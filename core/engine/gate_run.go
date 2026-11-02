@@ -52,7 +52,6 @@ func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit stri
 	prefix := len(commands)
 	commands = append(commands, definition.Commands...)
 	module := ""
-	var planErr error
 	if candidateGate {
 		fileCommands := append([][]string(nil), commands...)
 		commands = append(commands, a.task.Checks...)
@@ -61,17 +60,11 @@ func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit stri
 			var checks [][]string
 			checks, combined, module = e.planGateChecks(ctx, a, path, definition.Commands, &extra, prefix, selected)
 			planned := append(append([][]string(nil), fileCommands...), checks...)
-			planned, planErr = prepareGateCommands(path, planned, opts)
 			return planned, extra.Packages
 		}
 	}
-	commands, err = prepareGateInput(path, commands, &opts)
-	if err != nil {
-		return gate.Report{}, nil, nil, err
-	}
 	defaultsKnown := goDefaultsKnown(opts)
 	report, err = e.deps.Gate.Run(ctx, path, commands, opts)
-	err = errors.Join(err, planErr)
 	err = errors.Join(err, finishCombinedChecks(report, combined, module, err))
 	if err != nil {
 		report.Passed = false
@@ -131,32 +124,6 @@ func candidateGateReport(a *attemptState, root string, definition config.Gate, p
 	start := min(prefix, len(report.Commands))
 	report.Commands = report.Commands[start:min(start+len(definition.Commands), len(report.Commands))]
 	return &priorGate{runID: a.runID, base: a.base, candidate: a.candidate, report: report, root: root, commands: definition.Commands, defaultsKnown: defaultsKnown && goDefaultsKnown(gate.Options{})}
-}
-
-func prepareGateInput(root string, commands [][]string, opts *gate.Options) ([][]string, error) {
-	var err error
-	opts.Affected, err = config.GoBuildArgs(root, opts.Affected, gate.Environment(opts.Env))
-	if err != nil {
-		return nil, err
-	}
-	return prepareGateCommands(root, commands, *opts)
-}
-
-func prepareGateCommands(root string, commands [][]string, opts gate.Options) ([][]string, error) {
-	prepared := make([][]string, len(commands))
-	env := gate.Environment(opts.Env)
-	for i, argv := range commands {
-		dir := root
-		if i < len(opts.CommandOptions) && opts.CommandOptions[i].Dir != "" {
-			dir = opts.CommandOptions[i].Dir
-		}
-		var err error
-		prepared[i], err = config.GoBuildArgs(dir, argv, env)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return prepared, nil
 }
 
 func gateAffectedRecord(packages []string) any {

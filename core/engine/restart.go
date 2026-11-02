@@ -17,7 +17,7 @@ func implementEntry(a *attemptState) bool {
 }
 
 func (e *Engine) readyEntry(ctx context.Context, task graph.Task) (*attemptState, error) {
-	for _, entry := range []func(context.Context, graph.Task) (*attemptState, error){e.attemptReturnEntry, e.pendingMerge, e.grantedLinesEntry, e.answeredImplement, e.providerEntry} {
+	for _, entry := range []func(context.Context, graph.Task) (*attemptState, error){e.attemptReturnEntry, e.pendingMerge, e.providerEntry} {
 		prior, err := entry(ctx, task)
 		if err != nil || prior != nil {
 			return prior, err
@@ -181,10 +181,6 @@ func taskAttemptRuns(runs []store.Run) []store.Run {
 }
 
 func selectImplementEntry(a *attemptState, last store.Run, found bool) {
-	if budgetLimit(last) && a.packet.Operator != nil {
-		applyBudgetOperator(a, last.ID)
-		return
-	}
 	if found {
 		a.continuedFrom, a.feedback = last.ID, restartText(last.Failure, "implementer")
 		if a.fromReview && len(a.findings) > 0 {

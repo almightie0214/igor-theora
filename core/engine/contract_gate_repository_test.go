@@ -213,7 +213,7 @@ func checkPreparedGateReuse(t *testing.T, mode string) {
 			t.Fatal(err)
 		}
 	}
-	report, skipped, _, err := f.e.runGate(f.ctx, a, root, a.base, nil, true, nil)
+	_, skipped, _, err := f.e.runGate(f.ctx, a, root, a.base, nil, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,6 @@ func checkPreparedGateReuse(t *testing.T, mode string) {
 	if !reflect.DeepEqual(g.selected[1], want) || (skipped != nil) != (mode == "same") {
 		t.Fatalf("prepared package reuse: selected=%v skipped=%+v", g.selected, skipped)
 	}
-	checkPreparedArgv(t, report.Commands[4].Argv, root)
 }
 
 func caseRepositoryGateBoundaries(t *testing.T) {

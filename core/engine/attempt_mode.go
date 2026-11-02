@@ -13,7 +13,7 @@ func (e *Engine) failureChoice(ctx context.Context, a *attemptState, source int6
 		out.event.Failure = graph.Interrupted
 		return out
 	}
-	if !graph.ConsumesAttempt(out.event.Failure, false) {
+	if !graph.ConsumesAttempt(out.event.Failure) {
 		return out
 	}
 	_, eligible, err := e.attemptAdviceSource(ctx, a.task, source)

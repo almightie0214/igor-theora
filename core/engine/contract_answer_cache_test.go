@@ -15,7 +15,6 @@ import (
 func caseAnswerCache(t *testing.T) {
 	t.Run("answer joins before continuation", checkAnswerCacheJoin)
 	t.Run("no ttl", checkAnswerCacheNoTTL)
-	t.Run("line grant continuation", checkAnswerLineCache)
 	for _, mode := range []string{"cost cap", "closed", "paused", "engine stop"} {
 		t.Run(mode, func(t *testing.T) { checkAnswerCacheEnd(t, mode) })
 	}
@@ -160,51 +159,6 @@ func checkAnswerCacheBasis(t *testing.T, f *fixture, round, gapSeconds int) {
 		return
 	}
 	t.Fatal("continued main response missing")
-}
-
-func checkAnswerLineCache(t *testing.T) {
-	f, _ := newLineFixture(t, oneTask())
-	waits, sent := make(chan context.Context, 32), make(chan codex.Request, 32)
-	f.e.deps.Clock = cacheClock{f.clock, waits}
-	f.e.deps.Roles.Implementer.Provider = "claude"
-	var worker context.Context
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		sent <- req
-		r := goalFixedSubmit("fixed\n", strings.Contains(requestText(req), "# Round 2"))
-		if req.Refresh {
-			r.Items, r.Status = nil, "incomplete"
-		}
-		if !req.Refresh && worker != nil && worker.Err() == nil {
-			t.Error("line grant continuation did not join worker")
-		}
-		return answerCacheResponse(req, r, "5m"), nil
-	})
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
-			return rejectReview(), nil
-		}
-		return passPacketReview(req), nil
-	})
-	t.Cleanup(func() { f.e.cancelTaskCaches()() })
-	seedLineBlocked(t, f, "candidate")
-	f.tick()
-	f.waitJobs()
-	awaitSignal(t, f.waitCtx, sent)
-	worker = awaitSignal(t, f.waitCtx, waits)
-	for range 6 {
-		f.clock.advance(cacheRefreshInterval)
-		if req := awaitSignal(t, f.waitCtx, sent); !req.Refresh {
-			t.Fatal("line approval wait lost cache")
-		}
-		awaitSignal(t, f.waitCtx, waits)
-	}
-	f.clock.advance(3 * time.Minute)
-	approveLines(t, f, "t1", "human")
-	f.done()
-	if req := awaitSignal(t, f.waitCtx, sent); req.Refresh {
-		t.Fatal("line grant did not continue implement")
-	}
-	checkAnswerCacheBasis(t, f, 2, 1800)
 }
 
 func checkMergedCacheWait(t *testing.T) {

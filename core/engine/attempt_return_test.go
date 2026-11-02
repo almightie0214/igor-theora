@@ -211,7 +211,6 @@ func checkAttemptReturnExcluded(t *testing.T) {
 		kind                graph.Failure
 	}{
 		{"provider", "implement", `{}`, graph.ProviderUnavailable},
-		{"limit", "implement", `{"budget":"limit"}`, graph.BudgetExhausted},
 		{"publication", "merge", `{"publication_unknown":true}`, graph.MergeRaced},
 		{"conflict", "capture", `{"continue":{"kind":"conflict","base":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","previous_base":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","previous_candidate":"cccccccccccccccccccccccccccccccccccccccc"}}`, graph.MergeConflict},
 		{"fix", "gate", `{"attempt_end":{"max_fix_rounds":2,"ordinary_rounds":1,"consuming":false}}`, graph.GateFailed},
