@@ -19,15 +19,15 @@ func TestJevNotice(t *testing.T) {
 	signals := newConsoleSignals(ctx)
 	control := newConsoleControl(ctx, f.paths[0], "", signals)
 	control.push = p
-	watch := &pushWatchCase{t: t, ctx: ctx, control: control, ticks: make(chan time.Time), arrived: make(chan struct{}), release: make(chan struct{})}
+	w := &pushWatchCase{t: t, ctx: ctx, control: control, arrived: make(chan struct{}), release: make(chan struct{})}
 	control.engineState = func(ctx context.Context, _ string) (consoleRow, error) {
 		select {
-		case watch.arrived <- struct{}{}:
+		case w.arrived <- struct{}{}:
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
 		select {
-		case <-watch.release:
+		case <-w.release:
 			return consoleRow{}, nil
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -39,21 +39,26 @@ func TestJevNotice(t *testing.T) {
 	stopHub, err := startChangeHub(ctx, f.paths[0], signals)
 	designOK(t, err)
 	defer stopHub()
-	cancel, done := watch.start()
-	defer watch.stop(cancel, done)
-	watch.next()
+	cancel, done := w.start()
+	defer w.stop(cancel, done)
+	w.round()
+	// Each call finishes two loop rounds: the one holding the current dispatch and the next one,
+	// which proves the warning the same wake carried was recorded.
 	call := func() error {
 		_, err := f.call(ctx)
 		sendChange(f.paths[0], []string{"judge-wire-mark"})
 		waitPushSignal(t, ctx, marker)
-		watch.tick()
+		w.commit(f.paths[0])
+		w.round()
+		w.commit(f.paths[0])
+		w.round()
 		return err
 	}
 	f.usage(t, f.projects[0], 449999)
 	f.usage(t, f.projects[1], 450000)
 	err = call()
 	designOK(t, err)
-	if got := pushWatchData(t, p); got.Seq != 0 {
+	if got := pushWatchData(t, p); len(got.Keys) != 0 {
 		t.Fatal("rounded cost warned early", got)
 	}
 	f.usage(t, f.projects[0], 1000)
@@ -66,9 +71,12 @@ func TestJevNotice(t *testing.T) {
 	})
 	sendChange(f.paths[0], []string{"judge-wire-mark"})
 	waitPushSignal(t, ctx, marker)
-	watch.tick()
+	w.commit(f.paths[0])
+	w.round()
+	w.commit(f.paths[0])
+	w.round()
 	before := pushWatchData(t, p)
-	if before.Seq != 1 || before.Journal[0].Key != "jev-warning:2026-06" {
+	if !before.Keys["\x00jev-warning:2026-06"] {
 		t.Fatal("PC sum event", before)
 	}
 	err = call()
@@ -95,7 +103,7 @@ func TestJevNotice(t *testing.T) {
 		t.Fatal("cap did not stop request", err)
 	}
 	after := pushWatchData(t, p)
-	if after.Seq != 2 || after.Journal[1].Key != "jev-warning:2026-07" {
+	if !after.Keys["\x00jev-warning:2026-07"] {
 		t.Fatal("next UTC month lost", after)
 	}
 	writeTestFile(t, filepath.Join(f.home, "projects.json"), `[]`)

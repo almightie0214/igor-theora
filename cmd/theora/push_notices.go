@@ -3,9 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
-	"net/url"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -18,8 +15,7 @@ func pushProjectNotices(ctx context.Context, s *store.Store, source consoleProje
 	}
 	notices := make([]pushNotice, 0, len(rows))
 	for _, row := range rows {
-		link := fmt.Sprintf("/design/%d?project=%s", row.ChatID, url.QueryEscape(source.ID))
-		notices = append(notices, pushNotice{Key: row.Key, Project: source.ID, Title: designListPreview(row.Title), Body: designListPreview(row.Text), URL: link, Baseline: row.Baseline})
+		notices = append(notices, pushNotice{Key: row.Key, Project: source.ID, Baseline: row.Baseline})
 	}
 	cycles, err := pushCycleNotices(ctx, s, source)
 	if err != nil {
@@ -32,42 +28,37 @@ func pushSystemNotices(row consoleRow) []pushNotice {
 	var notices []pushNotice
 	for _, n := range []consoleRow{consoleRestartNotice(row), consoleStopNotice(row)} {
 		if n != nil {
-			notices = append(notices, pushNotice{Key: n["key"].(string), Title: n["title"].(string), Body: designListPreview(n["text"].(string)), URL: "/"})
+			notices = append(notices, pushNotice{Key: n["key"].(string)})
 		}
 	}
 	return notices
 }
 
-// recordNotices commits the keys and their journal entries together; baseline keys do not create entries.
-func (p *pushStore) recordNotices(notices []pushNotice, baseline bool) error {
+// recordNotices commits the keys and reports whether a new key that is not a baseline asked for a push.
+func (p *pushStore) recordNotices(notices []pushNotice) (bool, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	d, err := p.data()
 	if err != nil {
-		return err
+		return false, err
 	}
-	changed := false
+	changed, fresh := false, false
 	for _, n := range notices {
 		key := n.Project + "\x00" + n.Key
 		if d.Keys[key] {
 			continue
 		}
 		if n.Key == "" {
-			return errors.New("empty notice key")
+			return false, errors.New("empty notice key")
 		}
 		d.Keys[key] = true
-		changed = true
-		if !n.Baseline && (!baseline || strings.HasPrefix(n.Key, "approval:")) {
-			if d.Seq == int64(^uint64(0)>>1) {
-				return errors.New("push sequence exhausted")
-			}
-			d.Seq++
-			n.Seq, n.Target = d.Seq, ""
-			d.Journal = append(d.Journal, n)
-		}
+		changed, fresh = true, fresh || !n.Baseline
 	}
-	if changed {
-		return p.saveData(d)
+	if !changed {
+		return false, nil
 	}
-	return nil
+	if err := p.saveData(d); err != nil {
+		return false, err
+	}
+	return fresh, nil
 }

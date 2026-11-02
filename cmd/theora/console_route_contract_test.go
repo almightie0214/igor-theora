@@ -33,16 +33,14 @@ func TestConsoleRouteContract(t *testing.T) {
 		testHome(t)
 		project, s := projectStore(t)
 		h := uiHandler(s, project, "127.0.0.1:1234", "")
-		for _, path := range []string{"/api/push", "/api/notices"} {
-			r := httptest.NewRequest("GET", "https://pc.tailnet.ts.net"+path, nil)
-			r.Header.Set("Origin", "http://localhost:1234")
-			r.Header.Set("Sec-Fetch-Site", "cross-site")
-			out := httptest.NewRecorder()
-			h.ServeHTTP(out, r)
-			var row map[string]any
-			if out.Code != 403 || json.Unmarshal(out.Body.Bytes(), &row) != nil || row["error"] != "허용되지 않은 출처입니다" {
-				t.Fatalf("%s: %d %s", path, out.Code, out.Body)
-			}
+		r := httptest.NewRequest("GET", "https://pc.tailnet.ts.net/api/push", nil)
+		r.Header.Set("Origin", "http://localhost:1234")
+		r.Header.Set("Sec-Fetch-Site", "cross-site")
+		out := httptest.NewRecorder()
+		h.ServeHTTP(out, r)
+		var row map[string]any
+		if out.Code != 403 || json.Unmarshal(out.Body.Bytes(), &row) != nil || row["error"] != "허용되지 않은 출처입니다" {
+			t.Fatalf("%d %s", out.Code, out.Body)
 		}
 	})
 }
@@ -258,7 +256,7 @@ func checkRouteSensitiveReads(t *testing.T) {
 	testHome(t)
 	project, s := projectStore(t)
 	h := uiHandler(s, project, "127.0.0.1:1234", "")
-	for _, path := range []string{"/api/assistant/avatar", "/api/design", "/api/design/1", "/api/design/stream/1", "/api/mcp", "/api/settings/models", "/api/notices"} {
+	for _, path := range []string{"/api/assistant/avatar", "/api/design", "/api/design/1", "/api/design/stream/1", "/api/mcp", "/api/settings/models"} {
 		for _, site := range []string{"same-site", "cross-site"} {
 			r := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 			r.Header.Set("Sec-Fetch-Site", site)

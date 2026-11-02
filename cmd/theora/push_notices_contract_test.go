@@ -20,28 +20,26 @@ func checkPushTaskQuestions(t *testing.T) {
 	first := pushQuestionSource(t, s, ref, parent, false, at)
 	second := pushQuestionSource(t, s, ref, parent, false, at)
 	p := newPushStore(t.TempDir())
-	pushQuestionJournal(t, p, s, true, nil)
+	pushQuestionKeys(t, p, s, false)
 	chat, secondTurn, err := s.CompleteTaskQuestion(ctx, ref, second, "", "sandbox", "T-1 · 필요: 새 질문\n이유: 사람 선택\n추천: 답해 주세요", at)
 	designOK(t, err)
-	secondKey := fmt.Sprintf("turn:%d", secondTurn)
-	pushQuestionJournal(t, p, s, false, []string{secondKey})
 	_, firstTurn, err := s.CompleteTaskQuestion(ctx, ref, first, "", "sandbox", "낮은 seq의 늦은 표시", at)
 	designOK(t, err)
-	firstKey := fmt.Sprintf("turn:%d", firstTurn)
-	pushQuestionJournal(t, p, s, false, []string{secondKey, firstKey})
+	pushQuestionKeys(t, p, s, true, fmt.Sprintf("turn:%d", secondTurn), fmt.Sprintf("turn:%d", firstTurn))
 	_, oldTurn, err := s.CompleteTaskQuestion(ctx, ref, old, "", "sandbox", "기존 미답 원문", at)
 	designOK(t, err)
+	// The old-format question is recorded as a key but does not ask for a bodyless push.
+	pushQuestionKeys(t, p, s, false, fmt.Sprintf("turn:%d", secondTurn), fmt.Sprintf("turn:%d", firstTurn), fmt.Sprintf("turn:%d", oldTurn))
 	_, _, err = s.AddDesignTurn(ctx, chat, store.DesignTurnInput{Text: "내가 쓴 답"}, at)
 	designOK(t, err)
-	pushQuestionJournal(t, p, s, false, []string{secondKey, firstKey})
+	pushQuestionKeys(t, p, s, false)
 	p = newPushStore(p.home)
 	_, _, err = s.CompleteTaskQuestion(ctx, ref, second, "", "sandbox", "T-1 · 필요: 새 질문\n이유: 사람 선택\n추천: 답해 주세요", at)
 	designOK(t, err)
-	pushQuestionJournal(t, p, s, false, []string{secondKey, firstKey})
-	d, err := p.data()
-	designOK(t, err)
+	pushQuestionKeys(t, p, s, false)
+	d := pushWatchData(t, p)
 	if !d.Keys["source & one\x00"+fmt.Sprintf("turn:%d", oldTurn)] {
-		t.Fatal("기존 미답의 늦은 연결을 baseline key로 저장하지 않음", d)
+		t.Fatal("기존 미답의 늦은 연결을 key로 저장하지 않음", d)
 	}
 }
 
@@ -69,19 +67,27 @@ func pushQuestionSource(t *testing.T, s *store.Store, ref graph.TaskRef, parent 
 	return 0
 }
 
-func pushQuestionJournal(t *testing.T, p *pushStore, s *store.Store, baseline bool, keys []string) {
+// The recorded key set is the whole record: a bodyless push needs no body, URL or position.
+func pushQuestionKeys(t *testing.T, p *pushStore, s *store.Store, fresh bool, keys ...string) {
 	notices, err := pushProjectNotices(t.Context(), s, consoleProjectSource{ID: "source & one"})
 	designOK(t, err)
-	designOK(t, p.recordNotices(notices, baseline))
-	d, err := p.data()
+	got, err := p.recordNotices(notices)
 	designOK(t, err)
-	if len(d.Journal) != len(keys) || d.Seq != int64(len(keys)) {
-		t.Fatalf("journal = %+v, want keys %v", d, keys)
+	if got != fresh {
+		t.Fatalf("push asked for = %v, want %v", got, fresh)
 	}
-	for i, key := range keys {
-		n := d.Journal[i]
-		if n.Key != key || n.Project != "source & one" || n.URL != "/design/1?project=source+%26+one" || n.Target != "" || n.Body == "" {
-			t.Fatal("질문 신원·출처 이동·본문이 어긋남", n)
+	d := pushWatchData(t, p)
+	for _, n := range notices {
+		if !d.Keys["source & one\x00"+n.Key] {
+			t.Fatalf("missing recorded key %q", n.Key)
+		}
+	}
+	if keys == nil {
+		return
+	}
+	for _, key := range keys {
+		if !d.Keys["source & one\x00"+key] {
+			t.Fatalf("recorded keys = %v, want %v", d.Keys, keys)
 		}
 	}
 }

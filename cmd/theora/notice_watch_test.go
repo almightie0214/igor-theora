@@ -2,26 +2,23 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"path/filepath"
 	"reflect"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func TestPushWatch(t *testing.T) {
 	t.Run("delivery", checkPushSend)
 	t.Run("commits and retry", checkPushWatchCommits)
-	t.Run("registration race", checkPushWatchRegistration)
+	t.Run("registration", checkPushWatchRegistration)
 	t.Run("watch shutdown", checkPushWatchJoin)
 	t.Run("home signal", checkPushWatchHome)
 }
@@ -32,13 +29,12 @@ type pushWatchCase struct {
 	homeDir, project, b, c string
 	home, other, third     *store.Store
 	control                *consoleControl
-	ticks                  chan time.Time
 	arrived, release       chan struct{}
 	failing                atomic.Bool
 }
 
 func newPushWatchCase(t *testing.T, p *pushStore) *pushWatchCase {
-	w := &pushWatchCase{t: t, ctx: contractContext(t), homeDir: projectHome(t), ticks: make(chan time.Time), arrived: make(chan struct{}), release: make(chan struct{})}
+	w := &pushWatchCase{t: t, ctx: contractContext(t), homeDir: projectHome(t), arrived: make(chan struct{}), release: make(chan struct{})}
 	if deadline, ok := t.Deadline(); ok {
 		ctx, cancel := context.WithDeadline(w.ctx, deadline.Add(-time.Second))
 		t.Cleanup(cancel)
@@ -81,11 +77,13 @@ func newPushWatchCase(t *testing.T, p *pushStore) *pushWatchCase {
 func (w *pushWatchCase) start() (context.CancelFunc, <-chan error) {
 	ctx, cancel := context.WithCancel(w.ctx)
 	done := make(chan error, 1)
-	go func() { done <- w.control.watchNoticeTicks(ctx, w.control.push, w.ticks) }()
+	go func() { done <- w.control.watchNotices(ctx, w.control.push) }()
 	return cancel, done
 }
 
+// next waits until one loop round has read its sources and is blocked in its home-state read.
 func (w *pushWatchCase) next() { waitPushSignal(w.t, w.ctx, w.arrived) }
+
 func (w *pushWatchCase) proceed() {
 	select {
 	case w.release <- struct{}{}:
@@ -93,39 +91,17 @@ func (w *pushWatchCase) proceed() {
 		w.t.Fatal(w.ctx.Err())
 	}
 }
-func (w *pushWatchCase) tick() {
+
+// round finishes the blocked round, so its record and dispatch are complete when it returns.
+func (w *pushWatchCase) round() {
+	w.next()
 	w.proceed()
-	w.tickIdle()
-}
-func (w *pushWatchCase) tickIdle() {
-	for {
-		select {
-		case w.ticks <- time.Time{}:
-			w.next()
-			return
-		case <-w.arrived:
-			w.proceed()
-		case <-w.ctx.Done():
-			w.t.Fatal(w.ctx.Err())
-		}
-	}
-}
-func (w *pushWatchCase) sent(ch <-chan struct{}) {
-	for {
-		select {
-		case <-ch:
-			return
-		case <-w.arrived:
-			w.proceed()
-		case <-w.ctx.Done():
-			w.t.Fatal(w.ctx.Err())
-		}
-	}
 }
 
 func (w *pushWatchCase) commit(project string) {
 	w.control.signals.committed(project, []string{"runs"})
 }
+
 func (w *pushWatchCase) stop(cancel context.CancelFunc, done <-chan error) {
 	cancel()
 	wait := context.WithoutCancel(w.ctx)
@@ -156,123 +132,158 @@ func pushWatchData(t *testing.T, p *pushStore) pushData {
 	return d
 }
 
-func checkPushWatchCommits(t *testing.T) {
-	p := newPushStore(t.TempDir())
-	w := newPushWatchCase(t, p)
-	_, _ = addPushDevice(t, p, "https://one.ts.net", "a")
-	pushWatchAnswer(t, w.ctx, w.other, "old")
-	sent := make(chan struct{}, 8)
+// Sources are identified by their registered id, the same key the watcher records.
+func pushWatchSource(t *testing.T, dir, name string) consoleProjectSource {
+	for _, source := range consoleProjectSources(dir).Sources {
+		if source.Name == name {
+			return source
+		}
+	}
+	t.Fatalf("unregistered source %q", name)
+	return consoleProjectSource{}
+}
+
+func pushWatchKey(source consoleProjectSource, key string) string { return source.ID + "\x00" + key }
+
+// pushWatchSends installs a transport that accepts deliveries and reports their arrival.
+func pushWatchSends(t *testing.T, ctx context.Context, p *pushStore) func(int) {
+	sent := make(chan struct{}, 16)
 	p.transport = pushTestTransport(func(*http.Request) (*http.Response, error) {
 		sent <- struct{}{}
 		return &http.Response{StatusCode: 201, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
-	var fail atomic.Bool
-	p.write = func(path string, value any) error {
-		if d, ok := value.(pushData); ok && fail.Load() {
-			for _, row := range d.Journal {
-				if row.Body == "retry" {
-					return errors.New("write failure")
-				}
+	return func(want int) {
+		t.Helper()
+		for range want {
+			select {
+			case <-sent:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
 			}
 		}
-		return pushWrite(path, value)
-	}
-	cancel, done := w.start()
-	defer w.stop(cancel, done)
-	w.next()
-	if d := pushWatchData(t, p); d.Seq != 0 {
-		t.Fatal("history was not baselined", d)
-	}
-	pushWatchAnswer(t, w.ctx, w.other, "new")
-	w.commit(w.b)
-	w.proceed()
-	w.sent(sent)
-	w.tickIdle()
-	d := pushWatchData(t, p)
-	if len(d.Journal) != 1 || d.Journal[0].Body != "new" || d.Journal[0].Project == "" {
-		t.Fatal(d)
-	}
-	w.commit(w.b)
-	w.tick()
-	if got := pushWatchData(t, p); got.Seq != d.Seq {
-		t.Fatal("duplicate commit created notice", got)
-	}
-	fail.Store(true)
-	pushWatchAnswer(t, w.ctx, w.other, "retry")
-	w.commit(w.b)
-	w.tick()
-	if got := pushWatchData(t, p); got.Seq != d.Seq {
-		t.Fatal("failed record advanced", got)
-	}
-	fail.Store(false)
-	w.commit(w.project)
-	w.proceed()
-	w.sent(sent)
-	w.tickIdle()
-	if got := pushWatchData(t, p); got.Seq != d.Seq+1 || got.Journal[1].Body != "retry" {
-		t.Fatal("failed source was not retried", got)
-	}
-	pushWatchAnswer(t, w.ctx, w.third, "safety")
-	w.tick()
-	w.proceed()
-	w.sent(sent)
-	w.tickIdle()
-	if got := pushWatchData(t, p); got.Journal[len(got.Journal)-1].Body != "safety" {
-		t.Fatal("safety tick missed change", got)
-	}
-	entries := []projectEntry{{Name: "A", Path: w.project}, {Name: "B", Path: w.b}}
-	writeConsoleSourceRegistry(t, w.homeDir, entries)
-	w.control.signals.change(w.c, []string{"projects"})
-	w.tick()
-	before := pushWatchData(t, p).Seq
-	pushWatchAnswer(t, w.ctx, w.third, "readded")
-	w.commit(w.c)
-	w.tick()
-	if got := pushWatchData(t, p); got.Seq != before {
-		t.Fatal("removed source was inspected", got)
-	}
-	writeConsoleSourceRegistry(t, w.homeDir, append(entries, projectEntry{Name: "C", Path: w.c}))
-	w.control.signals.change(w.c, []string{"projects"})
-	w.proceed()
-	w.sent(sent)
-	w.tickIdle()
-	if got := pushWatchData(t, p); got.Seq != before+1 || got.Journal[len(got.Journal)-1].Body != "readded" {
-		t.Fatal("readded source lost a new event", got)
 	}
 }
 
-func checkPushWatchHome(t *testing.T) {
+func checkPushWatchCommits(t *testing.T) {
+	ctx := contractContext(t)
 	p := newPushStore(t.TempDir())
 	w := newPushWatchCase(t, p)
-	_, _ = addPushDevice(t, p, "https://one.ts.net", "a")
-	sent := make(chan struct{}, 2)
-	p.transport = pushTestTransport(func(*http.Request) (*http.Response, error) {
-		sent <- struct{}{}
-		return &http.Response{StatusCode: 201, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
-	})
+	addPushDevice(t, p, "https://one.ts.net", "a")
+	b := pushWatchSource(t, w.b, "B")
+	pushWatchAnswer(t, ctx, w.other, "old")
+	settle := pushWatchSends(t, ctx, p)
 	cancel, done := w.start()
 	defer w.stop(cancel, done)
-	w.next()
-	w.tick()
-	w.proceed()
-	w.failing.Store(true)
-	w.control.signals.engineChanged(w.project)
-	w.sent(sent)
-	w.tickIdle()
-	d := pushWatchData(t, p)
-	if len(d.Journal) != 1 || d.Journal[0].Key != "restart-failing:start" || d.Journal[0].Project != "" {
-		t.Fatal("missing home event", d)
+	// The first round records the starting history and asks once for every device.
+	w.round()
+	if d := pushWatchData(t, p); !d.Keys[pushWatchKey(b, "turn:1")] {
+		t.Fatal("history was not recorded", d)
 	}
-	w.tick()
-	if got := pushWatchData(t, p); got.Seq != d.Seq {
-		t.Fatal("repeated home event", got)
+	settle(1)
+	pushWatchAnswer(t, ctx, w.other, "new")
+	w.commit(w.b)
+	w.round()
+	d := pushWatchData(t, p)
+	if !d.Keys[pushWatchKey(b, "turn:2")] {
+		t.Fatal("new answer was not recorded", d)
+	}
+	settle(1)
+	// A repeated commit records nothing new.
+	w.commit(w.b)
+	w.round()
+	settle(0)
+	if got := pushWatchData(t, p); !reflect.DeepEqual(got, d) {
+		t.Fatal("repeated commit recorded a notice", got)
+	}
+	// A failed record keeps no key; the next commit for that source retries the record once.
+	p.write = func(path string, value any) error {
+		if data, ok := value.(pushData); ok && data.Keys[pushWatchKey(b, "turn:3")] {
+			return errors.New("write failure")
+		}
+		return pushWrite(path, value)
+	}
+	pushWatchAnswer(t, ctx, w.other, "retry")
+	w.commit(w.b)
+	w.round()
+	settle(0)
+	if got := pushWatchData(t, p); !reflect.DeepEqual(got, d) {
+		t.Fatal("failed record advanced keys", got)
+	}
+	p.write = pushWrite
+	w.commit(w.b)
+	w.round()
+	settle(1)
+	if got := pushWatchData(t, p); !got.Keys[pushWatchKey(b, "turn:3")] {
+		t.Fatal("failed source was not retried", got)
+	}
+	// A source that left the registry is not inspected, and re-adding it records its new key once.
+	c := pushWatchSource(t, w.c, "C")
+	pushWatchAnswer(t, ctx, w.third, "readded")
+	entries := []projectEntry{{Name: "A", Path: w.project}, {Name: "B", Path: w.b}}
+	writeConsoleSourceRegistry(t, w.homeDir, entries)
+	w.control.signals.change(w.c, []string{"projects"})
+	w.round()
+	removed := pushWatchData(t, p)
+	if removed.Keys[pushWatchKey(c, "turn:1")] {
+		t.Fatal("removed source was inspected", removed)
+	}
+	settle(0)
+	writeConsoleSourceRegistry(t, w.homeDir, append(entries, projectEntry{Name: "C", Path: w.c}))
+	w.control.signals.change(w.c, []string{"projects"})
+	w.round()
+	settle(1)
+	if got := pushWatchData(t, p); !got.Keys[pushWatchKey(c, "turn:1")] {
+		t.Fatal("readded source lost a new key", got)
+	}
+}
+
+func checkPushWatchRegistration(t *testing.T) {
+	ctx := contractContext(t)
+	p := newPushStore(t.TempDir())
+	w := newPushWatchCase(t, p)
+	a := pushWatchSource(t, w.project, "A")
+	addPushDevice(t, p, "https://one.ts.net", "prior")
+	pushWatchAnswer(t, ctx, w.home, "old")
+	settle := pushWatchSends(t, ctx, p)
+	h := uiHandlerControl(w.home, w.project, "127.0.0.1:1234", "", w.control.signals, w.control)
+	before := pushWatchData(t, p)
+	bad := pushAPIRequest(h, "POST", "/settings/push/subscribe", "one.ts.net", `{"endpoint":"https://invalid.example/x"}`, nil)
+	config, _, err := p.config()
+	if bad.Code != 400 || err != nil || len(config.Devices) != 1 || !reflect.DeepEqual(before, pushWatchData(t, p)) {
+		t.Fatal("invalid endpoint changed push state", bad.Code, config.Devices)
+	}
+	cancel, done := w.start()
+	defer w.stop(cancel, done)
+	// The starting history is recorded once and asks the registered device for one push.
+	w.round()
+	settle(1)
+	registered := pushAPIRequest(h, "POST", "/settings/push/subscribe", "one.ts.net", `{"endpoint":"https://fcm.googleapis.com/new"}`, nil)
+	if registered.Code != 200 {
+		t.Fatal(registered.Code, registered.Body)
+	}
+	// A new key after the registration reaches every device once; history is never repushed.
+	pushWatchAnswer(t, ctx, w.home, "after scan")
+	w.commit(w.project)
+	w.round()
+	settle(2)
+	after := pushWatchData(t, p)
+	if !after.Keys[pushWatchKey(a, "turn:2")] {
+		t.Fatal("registration lost the new notice", after)
+	}
+	w.commit(w.project)
+	w.round()
+	settle(0)
+	if d := pushWatchData(t, p); !reflect.DeepEqual(d, after) {
+		t.Fatal("recorded key was recorded again", d)
 	}
 }
 
 func checkPushWatchJoin(t *testing.T) {
+	ctx := contractContext(t)
 	p := newPushStore(t.TempDir())
 	w := newPushWatchCase(t, p)
-	_, _ = addPushDevice(t, p, "https://one.ts.net", "a")
+	addPushDevice(t, p, "https://one.ts.net", "a")
+	pushWatchAnswer(t, ctx, w.home, "pending")
 	entered, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	p.transport = pushTestTransport(func(r *http.Request) (*http.Response, error) {
 		close(entered)
@@ -283,12 +294,10 @@ func checkPushWatchJoin(t *testing.T) {
 	})
 	cancel, done := w.start()
 	w.next()
-	pushWatchAnswer(t, w.ctx, w.home, "pending")
-	w.commit(w.project)
 	w.proceed()
-	w.sent(entered)
+	waitPushSignal(t, ctx, entered)
 	cancel()
-	waitPushSignal(t, w.ctx, canceled)
+	waitPushSignal(t, ctx, canceled)
 	select {
 	case <-done:
 		t.Fatal("watch returned before the send joined")
@@ -298,112 +307,30 @@ func checkPushWatchJoin(t *testing.T) {
 	select {
 	case err := <-done:
 		designOK(t, err)
-	case <-w.ctx.Done():
-		t.Fatal(w.ctx.Err())
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
 	}
 }
 
-type noticeLockSignal struct {
-	sync.Locker
-	entered chan struct{}
-}
-
-func (l *noticeLockSignal) Lock() {
-	select {
-	case l.entered <- struct{}{}:
-	default:
-	}
-	l.Locker.Lock()
-}
-
-func checkPushWatchRegistration(t *testing.T) {
+func checkPushWatchHome(t *testing.T) {
+	ctx := contractContext(t)
 	p := newPushStore(t.TempDir())
 	w := newPushWatchCase(t, p)
-	lock := &noticeLockSignal{Locker: w.control.noticeMu, entered: make(chan struct{}, 2)}
-	w.control.noticeMu = lock
-	addPushGeneral(t, p)
-	pushWatchAnswer(t, w.ctx, w.home, "old")
-	h := uiHandlerControl(w.home, w.project, "127.0.0.1:1234", "", w.control.signals, w.control)
-	before := pushWatchData(t, p)
-	bad := pushAPIRequest(h, "POST", "/settings/push/subscribe", "one.ts.net", `{"endpoint":"https://invalid.example/x"}`, nil)
-	if bad.Code != 400 || !reflect.DeepEqual(before, pushWatchData(t, p)) {
-		t.Fatal("invalid endpoint changed baseline", bad.Code)
-	}
-	checkPushAPIMessage(t, bad, lang.Current(), "알림 전송 주소가 올바르지 않습니다")
-	select {
-	case <-lock.entered:
-	default:
-		t.Fatalf("completed invalid endpoint request skipped notice lock: %d %s", bad.Code, bad.Body)
-	}
-	entered, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	p.write = func(path string, value any) error {
-		if _, ok := value.(pushData); ok {
-			once.Do(func() {
-				close(entered)
-				select {
-				case <-release:
-				case <-w.ctx.Done():
-				}
-			})
-		}
-		return pushWrite(path, value)
-	}
-	sent := make(chan struct{}, 1)
-	p.transport = pushTestTransport(func(*http.Request) (*http.Response, error) {
-		sent <- struct{}{}
-		return &http.Response{StatusCode: 201, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
-	})
-	response := make(chan *http.Response, 1)
-	requestDone := make(chan struct{})
-	var releaseOnce sync.Once
-	unblock := func() { releaseOnce.Do(func() { close(release) }) }
-	defer func() { unblock(); <-requestDone }()
-	go func() {
-		defer close(requestDone)
-		r := pushAPIRequest(h, "POST", "/settings/push/subscribe", "one.ts.net", `{"endpoint":"https://fcm.googleapis.com/a"}`, nil)
-		response <- r.Result()
-	}()
-	await := func(signal <-chan struct{}) {
-		select {
-		case <-signal:
-		case result := <-response:
-			defer result.Body.Close()
-			body, err := io.ReadAll(result.Body)
-			t.Fatalf("registration completed before entry: %d %s (%v)", result.StatusCode, body, err)
-		case <-w.ctx.Done():
-			t.Fatal(w.ctx.Err())
-		}
-	}
-	await(entered)
-	await(lock.entered)
+	addPushDevice(t, p, "https://one.ts.net", "a")
+	settle := pushWatchSends(t, ctx, p)
 	cancel, done := w.start()
-	defer func() { unblock(); w.stop(cancel, done) }()
-	await(lock.entered)
-	pushWatchAnswer(t, w.ctx, w.home, "after scan")
-	unblock()
-	var result *http.Response
-	select {
-	case result = <-response:
-	case <-w.ctx.Done():
-		t.Fatal(w.ctx.Err())
-	}
-	defer result.Body.Close()
-	var sub struct {
-		Device string `json:"device"`
-		After  int64  `json:"after"`
-	}
-	designOK(t, json.NewDecoder(result.Body).Decode(&sub))
-	if result.StatusCode != 200 || sub.Device == "" || sub.After != 1 {
-		t.Fatal(result.StatusCode, sub)
-	}
-	w.next()
-	w.tick()
-	w.proceed()
-	w.sent(sent)
-	w.tickIdle()
+	defer w.stop(cancel, done)
+	w.round()
+	settle(0)
+	w.failing.Store(true)
+	w.control.signals.engineChanged(w.project)
+	w.round()
+	settle(1)
 	d := pushWatchData(t, p)
-	if len(d.Journal) != 2 || d.Journal[1].Body != "after scan" {
-		t.Fatal("registration lost or backfilled a notice", d)
+	if !d.Keys["\x00restart-failing:start"] {
+		t.Fatal("missing home event", d)
 	}
+	w.control.signals.engineChanged(w.project)
+	w.round()
+	settle(0)
 }

@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -22,7 +21,7 @@ func TestCycleNotice(t *testing.T) {
 	testHome(t)
 	t.Run("history and languages", checkCycleNoticeHistory)
 	t.Run("project isolation and dismiss", checkCycleNoticeSources)
-	t.Run("journal retry and delivery", checkCycleNoticeWatch)
+	t.Run("key record and delivery", checkCycleNoticeWatch)
 	runConsoleBrowser(t, consoleReadRoot, "console_cycle_notice_test.mjs")
 }
 
@@ -60,7 +59,7 @@ func checkCycleNoticeHistory(t *testing.T) {
 	if first[0]["key"] != key || first[0]["at"] != "2026-01-02T03:04:05Z" {
 		t.Fatal(first)
 	}
-	p := checkCycleNoticeLanguages(t, home, dir, s, key, plan.SourceRun)
+	p := checkCycleNoticeLanguages(t, home, dir, s, key)
 	checkCycleNoticeCompletion(t, dir, s, p, key)
 	task, err := s.Task(t.Context(), ref)
 	if err != nil || task.Status != graph.Done {
@@ -68,12 +67,9 @@ func checkCycleNoticeHistory(t *testing.T) {
 	}
 }
 
-func checkCycleNoticeLanguages(t *testing.T, home, dir string, s *store.Store, key string, run int64) *pushStore {
+func checkCycleNoticeLanguages(t *testing.T, home, dir string, s *store.Store, key string) *pushStore {
 	p := newPushStore(t.TempDir())
 	source := consoleProjectSources(dir).Sources[0]
-	task, err := s.Task(t.Context(), graph.TaskRef{GoalID: "g", ID: "t"})
-	designOK(t, err)
-	var stored pushNotice
 	for _, language := range lang.Languages() {
 		designOK(t, lang.Save(home, language.Code))
 		rows := consoleInboxOf(t, s, dir)
@@ -86,20 +82,16 @@ func checkCycleNoticeLanguages(t *testing.T, home, dir string, s *store.Store, k
 		}
 		notices, err := pushProjectNotices(t.Context(), s, source)
 		designOK(t, err)
-		want := pushNotice{Key: key, Project: source.ID, Title: lang.Text(language.Code, "모델 첫 순환"),
-			Body: fmt.Sprintf("T-%d | %s · %s", task.Seq, task.Title, text), URL: fmt.Sprintf("/task/g/t?source=%s&run=%d", source.ID, run)}
-		if !reflect.DeepEqual(notices, []pushNotice{want}) {
-			t.Fatal("wrong cycle content or Task log link", notices, want)
+		want := []pushNotice{{Key: key, Project: source.ID}}
+		if !reflect.DeepEqual(notices, want) {
+			t.Fatal("wrong cycle key", notices, want)
 		}
-		if stored.Key == "" {
-			stored = notices[0]
-			stored.Seq = 1
-		}
-		designOK(t, p.recordNotices(notices, false))
+		_, err = p.recordNotices(notices)
+		designOK(t, err)
 		p = newPushStore(p.home)
 		d, err := p.data()
-		if err != nil || !reflect.DeepEqual(d.Journal, []pushNotice{stored}) {
-			t.Fatal("language/restart rewrote journal", d, err)
+		if err != nil || !d.Keys[source.ID+"\x00"+key] {
+			t.Fatal("language/restart lost the key", d, err)
 		}
 	}
 	return p
@@ -117,10 +109,9 @@ func checkCycleNoticeCompletion(t *testing.T, dir string, s *store.Store, p *pus
 	defer read.Close()
 	notices, err := pushProjectNotices(t.Context(), read, consoleProjectSources(dir).Sources[0])
 	designOK(t, err)
-	designOK(t, p.recordNotices(notices, false))
-	d, err := p.data()
-	if err != nil || len(d.Journal) != 1 {
-		t.Fatal("second cycle created push", d, err)
+	fresh, err := p.recordNotices(notices)
+	if err != nil || fresh {
+		t.Fatal("second cycle asked for a push", fresh, err)
 	}
 }
 
@@ -140,7 +131,8 @@ func checkCycleNoticeSources(t *testing.T) {
 	for i, s := range []*store.Store{sa, sb} {
 		notices, err := pushProjectNotices(t.Context(), s, consoleProjectSource{ID: []string{"a", "b"}[i]})
 		designOK(t, err)
-		designOK(t, p.recordNotices(notices, false))
+		_, err = p.recordNotices(notices)
+		designOK(t, err)
 	}
 	before, err := sb.Task(t.Context(), graph.TaskRef{GoalID: "g", ID: "t"})
 	designOK(t, err)
@@ -150,18 +142,19 @@ func checkCycleNoticeSources(t *testing.T) {
 		t.Fatal("dismiss crossed source or changed Task", before, after, err)
 	}
 	d, err := p.data()
-	if err != nil || len(d.Journal) != 2 || d.Journal[0].Project == d.Journal[1].Project || d.Journal[0].Target != "" || d.Journal[1].Target != "" {
-		t.Fatal("project journal collision", d, err)
+	if err != nil || !d.Keys["a\x00"+rowsA[0]["key"].(string)] || !d.Keys["b\x00"+rowsB[0]["key"].(string)] {
+		t.Fatal("project key collision", d, err)
 	}
 }
 
 func checkCycleNoticeWatch(t *testing.T) {
+	ctx := contractContext(t)
 	p := newPushStore(t.TempDir())
 	w := newPushWatchCase(t, p)
 	seedTask(t, w.home)
 	seedTask(t, w.other)
 	writeCycleFixture(t, w.b, w.other, 1)
-	_, id := addPushDevice(t, p, "https://one.ts.net", "cycle")
+	addPushDevice(t, p, "https://one.ts.net", "cycle")
 	// Both initial history and later additions use the real watcher read/record boundary.
 	w.control.signals.commits = &noticeCommits{paths: map[string]bool{}, pending: map[string]bool{}, wake: make(chan struct{}, 1)}
 	watch := &noticeWatch{projects: map[string]*noticeProjectWatch{}, failed: map[string]bool{}, push: p, control: w.control}
@@ -171,31 +164,29 @@ func checkCycleNoticeWatch(t *testing.T) {
 			designOK(t, watch.close(project))
 		}
 	}()
-	watch.check(w.ctx, map[string]bool{}, true)
-	if d := pushWatchData(t, p); d.Seq != 0 || len(d.Journal) != 0 {
-		t.Fatal("baseline history was sent", d)
-	}
+	watch.check(ctx, map[string]bool{}, true)
+	baseline := pushWatchData(t, p)
 	writeCycleFixture(t, w.project, w.home, 1)
-	before, err := w.home.Task(w.ctx, graph.TaskRef{GoalID: "g", ID: "t"})
+	before, err := w.home.Task(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
 	designOK(t, err)
 	p.write = func(string, any) error { return errors.New("journal denied") }
-	watch.check(w.ctx, map[string]bool{}, true)
-	if d := pushWatchData(t, p); d.Seq != 0 {
-		t.Fatal("failed journal advanced key", d)
+	watch.check(ctx, map[string]bool{}, true)
+	if d := pushWatchData(t, p); !reflect.DeepEqual(d, baseline) {
+		t.Fatal("failed record advanced key", d)
 	}
 	inbox := consoleData{}
-	designOK(t, consoleCycleInbox(w.ctx, w.home, &inbox))
+	designOK(t, consoleCycleInbox(ctx, w.home, &inbox))
 	if len(watch.failed) != 1 || len(inbox.Inbox) != 1 {
-		t.Fatal("journal failure affected source", watch.failed, inbox.Inbox)
+		t.Fatal("record failure affected source", watch.failed, inbox.Inbox)
 	}
 	p.write = pushWrite
-	watch.check(w.ctx, map[string]bool{}, false)
+	watch.check(ctx, map[string]bool{}, false)
 	d := pushWatchData(t, p)
-	if d.Seq != 1 || len(d.Journal) != 1 || len(watch.failed) != 0 {
+	if len(d.Keys) != len(baseline.Keys)+1 || len(watch.failed) != 0 {
 		t.Fatal("watch did not complete failed record", d, watch.failed)
 	}
-	watch.check(w.ctx, map[string]bool{}, true)
-	if d := pushWatchData(t, p); d.Seq != 1 {
+	watch.check(ctx, map[string]bool{}, true)
+	if d := pushWatchData(t, p); len(d.Keys) != len(baseline.Keys)+1 {
 		t.Fatal("watch duplicated first event", d)
 	}
 	status := http.StatusServiceUnavailable
@@ -203,18 +194,15 @@ func checkCycleNoticeWatch(t *testing.T) {
 		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
 	var sends sync.WaitGroup
-	designOK(t, p.sendPending(w.ctx, &sends, nil))
+	designOK(t, p.sendPending(ctx, &sends, true))
 	sends.Wait()
-	if d := pushWatchData(t, p); d.Positions[id] != 0 || len(d.Journal) != 1 {
-		t.Fatal("send failure advanced position", d)
+	if config, _, err := p.config(); err != nil || len(config.Devices) != 1 {
+		t.Fatal("send failure removed the device", config.Devices, err)
 	}
 	status = http.StatusCreated
-	designOK(t, p.sendPending(w.ctx, &sends, nil))
+	designOK(t, p.sendPending(ctx, &sends, true))
 	sends.Wait()
-	if d := pushWatchData(t, p); d.Positions[id] != 1 {
-		t.Fatal("pending cycle was not sent", d)
-	}
-	after, err := w.home.Task(w.ctx, graph.TaskRef{GoalID: "g", ID: "t"})
+	after, err := w.home.Task(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatal("notification failure changed Task", before, after, err)
 	}
