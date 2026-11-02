@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -61,10 +60,7 @@ func (s *cacheSnapshot) read(events []store.Event, requests []codex.Request) err
 			if agent.CheckpointRequest(request) {
 				s.basis.Compacted = true
 			} else if request.Refresh {
-				_, w, _ := codex.CacheRates(s.request.Provider, s.request.Model)
-				s.spent += w * float64(s.basis.Response.Usage.Input)
-				s.refreshes++
-				s.pending = true
+				s.applyRefresh(request, at, nil)
 			} else {
 				s.mainSeen = true
 				s.request = codex.Request{}
@@ -80,17 +76,7 @@ func (s *cacheSnapshot) read(events []store.Event, requests []codex.Request) err
 				return err
 			}
 			if request.Refresh || resp.Refresh {
-				r, w, _ := codex.CacheRates(s.request.Provider, s.request.Model)
-				if resp.Usage.Input > 0 {
-					u := resp.Usage
-					write := u.CacheWrite5m + u.CacheWrite1h
-					s.spent += float64(u.CachedInput)*r + float64(write)*w + float64(u.Input-u.CachedInput-write) - w*float64(s.basis.Response.Usage.Input)
-				}
-				s.pending, s.failed = false, s.failed || resp.Status == "failed"
-				if resp.Status != "failed" && !s.at.IsZero() {
-					req := request
-					s.basis.RefreshRequest, s.basis.RefreshTarget, s.basis.RefreshAt = &req, resp.Target(), at
-				}
+				s.applyRefresh(request, at, &resp)
 			} else {
 				s.basis = agent.CacheBasis{Request: request, At: at, Response: resp}
 				s.request, s.at = request, at
@@ -100,6 +86,26 @@ func (s *cacheSnapshot) read(events []store.Event, requests []codex.Request) err
 		}
 	}
 	return nil
+}
+
+// Applies one Refresh request or its recorded response to the running cost and basis.
+func (s *cacheSnapshot) applyRefresh(request codex.Request, at time.Time, resp *codex.Response) {
+	r, w, _ := codex.CacheRates(s.request.Provider, s.request.Model)
+	if resp == nil {
+		s.spent += w * float64(s.basis.Response.Usage.Input)
+		s.refreshes++
+		s.pending = true
+		return
+	}
+	if resp.Usage.Input > 0 {
+		u := resp.Usage
+		write := u.CacheWrite5m + u.CacheWrite1h
+		s.spent += float64(u.CachedInput)*r + float64(write)*w + float64(u.Input-u.CachedInput-write) - w*float64(s.basis.Response.Usage.Input)
+	}
+	s.pending, s.failed = false, s.failed || resp.Status == "failed"
+	if resp.Status != "failed" && !s.at.IsZero() {
+		s.basis.RefreshRequest, s.basis.RefreshTarget, s.basis.RefreshAt = &request, resp.Target(), at
+	}
 }
 
 func (e *Engine) runCacheBasis(ctx context.Context, run int64) (*agent.CacheBasis, error) {
@@ -166,22 +172,13 @@ func (e *Engine) keepCache(ctx context.Context, s cacheSnapshot, end time.Time) 
 			return context.DeadlineExceeded
 		}
 		s.at = e.deps.Clock.Now()
-		if err := e.refreshCache(ctx, s); err != nil {
+		if err := e.refreshCache(ctx, &s); err != nil {
 			return err
 		}
-		next, err := e.runCacheSnapshot(ctx, s.runID, s.provider)
-		if err != nil {
-			return err
-		}
-		if next == nil || next.pending || next.failed {
-			return fmt.Errorf("cache refresh result unavailable")
-		}
-		s = *next
-		s.at = s.basis.RefreshAt
 	}
 }
 
-func (e *Engine) refreshCache(ctx context.Context, s cacheSnapshot) error {
+func (e *Engine) refreshCache(ctx context.Context, s *cacheSnapshot) error {
 	payload, err := agent.BuildRequestRefs(&s.previous, nil, nil, s.request)
 	if err != nil {
 		return err
@@ -189,6 +186,7 @@ func (e *Engine) refreshCache(ctx context.Context, s cacheSnapshot) error {
 	if err := e.deps.Store.AppendEvent(ctx, s.runID, agent.ModelRequest, string(payload), s.at); err != nil {
 		return err
 	}
+	s.applyRefresh(s.request, s.at, nil)
 	resp, err := s.provider.Complete(ctx, s.request)
 	if err != nil {
 		return err
@@ -204,6 +202,8 @@ func (e *Engine) refreshCache(ctx context.Context, s cacheSnapshot) error {
 	if err := e.deps.Store.AppendEvent(writeCtx, s.runID, agent.ModelResponse, string(payload), e.deps.Clock.Now()); err != nil {
 		return err
 	}
+	s.applyRefresh(s.request, s.at, &resp)
+	s.previous = s.request
 	if resp.Status == "failed" {
 		return fmt.Errorf("cache refresh failed: %s", resp.Error)
 	}
@@ -214,82 +214,6 @@ func (s *cacheSnapshot) affordsRefresh() bool {
 	r, w, _ := codex.CacheRates(s.request.Provider, s.request.Model)
 	i := float64(s.basis.Response.Usage.Input)
 	return i > 0 && s.spent+r*i <= (w-r)*i+1e-9*i
-}
-
-type taskCacheWorker struct {
-	run int64
-	*chatCacheWorker
-}
-
-// The map lock also serializes selection against implement's post-open join.
-func (e *Engine) syncTaskCaches(ctx context.Context) error {
-	tasks, _, err := e.graph(ctx)
-	if err != nil {
-		return err
-	}
-	e.taskCacheMu.Lock()
-	defer e.taskCacheMu.Unlock()
-	for _, task := range tasks {
-		if err := e.syncTaskCache(ctx, task); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (e *Engine) syncTaskCache(ctx context.Context, task graph.Task) error {
-	key := taskKey{task.GoalID, task.ID}
-	s, err := e.taskCacheSource(ctx, task)
-	if err != nil {
-		return err
-	}
-	worker := e.taskCaches[key]
-	if worker != nil && (s == nil || worker.run != s.runID) {
-		worker.cancel()
-		worker.join()
-		delete(e.taskCaches, key)
-		worker = nil
-	}
-	// An in-flight Refresh has an owner; only a new worker treats missing replies as failure.
-	if worker == nil && s != nil && !s.pending && !s.failed && s.affordsRefresh() && !e.stopping {
-		if e.taskCaches == nil {
-			e.taskCaches = make(map[taskKey]*taskCacheWorker)
-		}
-		workCtx, cancel := context.WithCancel(ctx)
-		e.taskCaches[key] = &taskCacheWorker{s.runID, &chatCacheWorker{cancel: cancel, join: e.startCache(workCtx, s, time.Time{})}}
-	}
-	return nil
-}
-
-func taskCacheAllowed(task graph.Task) bool {
-	if task.Attempt == 0 || task.Status == graph.Done || (task.Status == graph.Paused && task.PauseReason != graph.AnswerWait) {
-		return false
-	}
-	return task.Status != graph.Blocked || strings.HasPrefix(task.BlockedReason, "needs_input: ") || strings.HasPrefix(task.BlockedReason, "line_budget: ") || strings.HasPrefix(task.BlockedReason, "budget_exhausted: ")
-}
-
-func (e *Engine) taskCacheSource(ctx context.Context, task graph.Task) (*cacheSnapshot, error) {
-	if e.stopping || !taskCacheAllowed(task) {
-		return nil, nil
-	}
-	selected, err := e.executionSelected(ctx, ref(task))
-	if err != nil || !selected {
-		return nil, err
-	}
-	runs, err := e.deps.Store.Runs(ctx, ref(task), &task.Attempt)
-	if err != nil {
-		return nil, err
-	}
-	for _, run := range runs {
-		if run.Stage == "implement" && run.Status == "running" {
-			return nil, nil
-		}
-	}
-	s, err := e.latestImplementCache(ctx, task, runs, 0)
-	if s != nil && s.request.CacheTTL == "" {
-		return nil, err
-	}
-	return s, err
 }
 
 func (e *Engine) latestImplementCache(ctx context.Context, task graph.Task, runs []store.Run, before int64) (*cacheSnapshot, error) {
@@ -308,30 +232,4 @@ func (e *Engine) latestImplementCache(ctx context.Context, task graph.Task, runs
 		}
 	}
 	return nil, nil
-}
-
-func (e *Engine) stopTaskCache(task graph.Task) {
-	e.taskCacheMu.Lock()
-	defer e.taskCacheMu.Unlock()
-	key := taskKey{task.GoalID, task.ID}
-	if worker := e.taskCaches[key]; worker != nil {
-		worker.cancel()
-		worker.join()
-		delete(e.taskCaches, key)
-	}
-}
-
-func (e *Engine) cancelTaskCaches() func() {
-	e.taskCacheMu.Lock()
-	defer e.taskCacheMu.Unlock()
-	var workers []*taskCacheWorker
-	for _, worker := range e.taskCaches {
-		worker.cancel()
-		workers = append(workers, worker)
-	}
-	return func() {
-		for _, worker := range workers {
-			worker.join()
-		}
-	}
 }
