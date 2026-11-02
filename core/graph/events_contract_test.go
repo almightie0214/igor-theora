@@ -173,7 +173,7 @@ func checkNextCoversTransitionTable(t *testing.T) {
 			}
 			if tc.event.Kind == AttemptFailed {
 				want := got.Attempt > before.Attempt || got.Reason == string(tc.event.Failure)
-				if ConsumesAttempt(tc.event.Failure, false) != want {
+				if ConsumesAttempt(tc.event.Failure) != want {
 					t.Fatal("shared consumption differs from transition", tc.event)
 				}
 			}

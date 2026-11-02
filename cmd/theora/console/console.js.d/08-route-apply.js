@@ -5,7 +5,7 @@ onScreen('design',{title:t('대화'),match:path=>path==='/design'||/^\/design\/\
  draw:serial=>{const path=route,id=Number(route.split('/')[2]||0),source=state.source||(id?currentProject():state.project);const engine=sourceViews.get(source)?.engine||state.snapshot.engine;return design.draw($('content'),id,engine.state,()=>screen==='design'&&route===path&&serial===state.serial,{source,projects:state.projects});}});
 onScreen('settings',{title:t('설정'),match:path=>path.startsWith('/settings'),
  paths:['/settings','/settings/accounts','/settings/roles','/settings/execution','/settings/mcp','/settings/chat','/settings/notify','/settings/theme','/settings/gestures'],
- enter:(previous,query)=>{if(previous!=='settings')state.settingsDirty=true;
+ enter:(previous,query)=>{if(previous!=='settings'){state.settingsDirty=true;if(state.snapshot)refreshQuota();}
   const tab=route.split('/')[2]||'accounts';if(tab!==state.settingsTab){state.settingsTab=tab;state.settingsNav=false;}},
  draw:(serial,redraw)=>settingsScreen(serial,redraw)});
 onScreen('tasks',{title:t('Task 보드'),list:true,match:(path,query)=>path.startsWith('/task/')?!['done','decisions'].includes(query.get('from')):path==='/'||path==='/tasks',

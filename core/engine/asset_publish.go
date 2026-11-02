@@ -169,13 +169,13 @@ func (e *Engine) publishAssetRequest(ctx context.Context, task graph.Task, runID
 	if err != nil {
 		return err
 	}
-	if err := reviewAssetPath(home); err != nil {
+	if err := agent.InspectAssetPath(home); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(home, 0700); err != nil {
 		return err
 	}
-	if err := reviewAssetPath(home); err != nil {
+	if err := agent.InspectAssetPath(home); err != nil {
 		return err
 	}
 	lock := filepath.Join(home, "assets.lock")
@@ -211,9 +211,9 @@ func publishHomeAsset(home string, asset reviewAsset, snapshot map[string][]byte
 	if !reviewAssetValid(asset) {
 		return "", errors.New("invalid reviewed asset")
 	}
-	parts := []string{"snapshot", asset.Owner, "tools", asset.Name, asset.Digest}
+	parts := []string{asset.Owner, "tools", asset.Name, asset.Digest}
 	if asset.Kind == "skill" {
-		parts = []string{"snapshot", asset.Owner, "skills", asset.Role, asset.Name, asset.Digest}
+		parts = []string{asset.Owner, "skills", asset.Role, asset.Name, asset.Digest}
 	}
 	prefix := path.Join(parts...) + "/"
 	files := map[string][]byte{}
@@ -234,23 +234,13 @@ func publishHomeAsset(home string, asset reviewAsset, snapshot map[string][]byte
 }
 
 func publishHomeTool(home string, asset reviewAsset, files map[string][]byte) (string, error) {
-	target := filepath.Join(home, "tools", asset.Name)
-	if err := reviewAssetPath(target); err != nil {
-		return "", err
-	}
-	if _, err := os.Lstat(target); err == nil {
-		if err := matchReviewAssets(target, files); err != nil {
-			var mismatch assetContentMismatch
-			if errors.As(err, &mismatch) {
-				return "conflict", nil
-			}
-			return "", err
+	if _, err := agent.WriteAsset(home, "tools", asset.Name, files, nil); err != nil {
+		if errors.Is(err, agent.ErrAssetDiffers) {
+			return "conflict", nil
 		}
-		return "published", nil
-	} else if !os.IsNotExist(err) {
 		return "", err
 	}
-	return "published", publishReviewAssets(target, files)
+	return "published", nil
 }
 
 func publishHomeSkill(home string, asset reviewAsset, files map[string][]byte) (string, error) {
@@ -259,7 +249,7 @@ func publishHomeSkill(home string, asset reviewAsset, files map[string][]byte) (
 		return "", errors.New("invalid skill snapshot")
 	}
 	target := filepath.Join(home, "skills", asset.Role, asset.Name+".md")
-	if err := reviewAssetPath(target); err != nil {
+	if err := agent.InspectAssetPath(target); err != nil {
 		return "", err
 	}
 	if old, err := os.ReadFile(target); err == nil {
@@ -274,7 +264,7 @@ func publishHomeSkill(home string, asset reviewAsset, files map[string][]byte) (
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}
-	if err := reviewAssetPath(dir); err != nil {
+	if err := agent.InspectAssetPath(dir); err != nil {
 		return "", err
 	}
 	file, err := os.CreateTemp(dir, ".skill-")

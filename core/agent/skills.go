@@ -325,7 +325,7 @@ func readSkills(s Spec, versions map[string]string) ([]Skill, map[string]skillSn
 
 func readSkillDirectory(s Spec, dir, source, root string, byName map[string]skillSnapshot) {
 	if source == "home" {
-		if err := inspectAssetPath(dir); err != nil {
+		if err := InspectAssetPath(dir); err != nil {
 			guidanceWarning(s, "role skill skipped", dir, err)
 			return
 		}
@@ -343,7 +343,7 @@ func readSkillDirectory(s Spec, dir, source, root string, byName map[string]skil
 		}
 		file := filepath.Join(dir, entry.Name())
 		if source == "home" {
-			err = inspectAssetPath(file)
+			err = InspectAssetPath(file)
 		}
 		var skill Skill
 		if err == nil {
@@ -362,7 +362,7 @@ func readSkillDirectory(s Spec, dir, source, root string, byName map[string]skil
 
 func readCandidateSkills(s Spec, byName map[string]skillSnapshot, versions map[string]string) {
 	dir := filepath.Join(s.AssetRoot, "skills", s.Role)
-	if err := inspectAssetPath(dir); err != nil {
+	if err := InspectAssetPath(dir); err != nil {
 		guidanceWarning(s, "role skill skipped", dir, err)
 		return
 	}
@@ -407,7 +407,7 @@ func readCandidateSkill(base, name, version string) (skillSnapshot, error) {
 		return skillSnapshot{}, errors.New("recorded skill candidate is unavailable")
 	}
 	file := filepath.Join(base, version, name+".md")
-	if err := inspectAssetPath(file); err != nil {
+	if err := InspectAssetPath(file); err != nil {
 		return skillSnapshot{}, err
 	}
 	data, err := os.ReadFile(file)

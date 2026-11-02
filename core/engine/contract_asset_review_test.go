@@ -57,13 +57,11 @@ func TestAssetReview(t *testing.T) {
 		t.Fatal(again, rootAgain, digestAgain, err)
 	}
 	checkReviewAssetUpdate(t, f, a, digest)
-	checkReviewAssetTamper(t, f, a, root, assets[0])
+	checkReviewAssetTamper(t, f, a, assets[0])
 	for name, check := range map[string]func(*testing.T){
 		"only": checkAssetOnlyReview, "changed": checkAssetChangedReview,
 		"goal_fix": checkGoalFixAssets,
 		"restart":  checkAssetRestart, "prior": checkAssetPriorChanged, "merged": checkAssetMergedPass,
-		"line_candidate": func(t *testing.T) { checkAssetLineRestart(t, "candidate") },
-		"line_merged":    func(t *testing.T) { checkAssetLineRestart(t, "merged") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
@@ -356,49 +354,6 @@ func checkAssetMergedPass(t *testing.T) {
 	}
 }
 
-func checkAssetLineRestart(t *testing.T, stage string) {
-	f, _ := newLineFixture(t, oneTask())
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
-			return response(toolCall("save_skill", map[string]any{"role": "implementer", "name": "draft", "description": "test", "body": "line grant bytes"})), nil
-		}
-		return writeSubmit("t1.txt", "candidate\n"), nil
-	})
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if stage == "merged" && n == 0 {
-			f.moveMain(f.commit(map[string]string{"external.txt": "moved\n"}))
-		}
-		if n%2 == 0 {
-			_, section, ok := strings.Cut(requestText(req), "# Asset manifest\n\n")
-			var assets []reviewAsset
-			if !ok || json.NewDecoder(strings.NewReader(section)).Decode(&assets) != nil || len(assets) != 1 {
-				return codex.Response{}, fmt.Errorf("manifest missing from review: %s", requestText(req))
-			}
-			return response(toolCall("read_file", map[string]any{"path": assets[0].Files[0].Path})), nil
-		}
-		if !strings.Contains(req.Items[len(req.Items)-1].Output, "line grant bytes") {
-			return codex.Response{}, fmt.Errorf("snapshot unavailable: %+v", req.Items)
-		}
-		return passReview(), nil
-	})
-	seedLineBlocked(t, f, stage)
-	f.waitJobs()
-	captures := runsAt(f.runs("t1"), "capture")
-	var before attemptState
-	if err := loadAssetCapture(&before, captures); err != nil || before.assetDigest == "" {
-		t.Fatalf("capture asset missing: %+v %v", captures, err)
-	}
-	approveLines(t, f, "t1", "human")
-	a, err := f.e.grantedLinesEntry(f.ctx, f.task("t1"))
-	if err != nil || a == nil || a.assetDigest != before.assetDigest || a.assetManifest != before.assetManifest || a.assetRoot != before.assetRoot {
-		t.Fatalf("%s grant lost snapshot: before=%+v after=%+v err=%v", stage, before, a, err)
-	}
-	f.done()
-	if stage == "candidate" && f.provider.count("t1/reviewer") != 2 {
-		t.Fatal("resumed candidate was not independently read")
-	}
-}
-
 func checkReviewAssetFiles(t *testing.T, root string, assets []reviewAsset) {
 	for i, asset := range assets {
 		if (asset.Kind == "tool" && (asset.Name != "check" || len(asset.Files) != 2)) || (asset.Kind == "skill" && (asset.Name != "draft" || len(asset.Files) != 1)) {
@@ -434,20 +389,12 @@ func checkReviewAssetUpdate(t *testing.T, f *fixture, a *attemptState, previous 
 	}
 }
 
-func checkReviewAssetTamper(t *testing.T, f *fixture, a *attemptState, root string, first reviewAsset) {
+func checkReviewAssetTamper(t *testing.T, f *fixture, a *attemptState, first reviewAsset) {
 	file := filepath.Join(f.dir, ".theora", "agent-assets", "g1", "t1", "a1", first.Owner, "skills", first.Role, first.Name, first.Digest, first.Name+".md")
 	if err := os.WriteFile(file, []byte("tampered"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := f.e.freezeAssets(f.ctx, a); err == nil {
 		t.Fatal("tampered candidate was accepted")
-	}
-	for _, entry := range first.Files {
-		if strings.HasSuffix(entry.Path, "/"+first.Name+".md") {
-			data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(entry.Path, "{assets}/"))))
-			if err != nil || string(data) == "tampered" {
-				t.Fatal(string(data), err)
-			}
-		}
 	}
 }

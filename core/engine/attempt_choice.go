@@ -141,7 +141,7 @@ func (e *Engine) returnBlockedAttempts(ctx context.Context) error {
 		return err
 	}
 	for _, task := range tasks {
-		if task.Status != graph.Blocked || !graph.ConsumesAttempt(graph.Failure(task.BlockedReason), false) {
+		if task.Status != graph.Blocked || !graph.ConsumesAttempt(graph.Failure(task.BlockedReason)) {
 			continue
 		}
 		selected, err := e.executionSelected(ctx, ref(task))

@@ -568,6 +568,9 @@ func Environment(overrides map[string]string) []string {
 		if !ok {
 			value, ok = os.LookupEnv(name)
 		}
+		if !ok && name == "GOFLAGS" {
+			value, ok = "-trimpath", true
+		}
 		if ok {
 			env = append(env, name+"="+value)
 		}

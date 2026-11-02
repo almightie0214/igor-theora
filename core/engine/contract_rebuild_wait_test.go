@@ -231,14 +231,15 @@ func checkRebuildNextBuild(t *testing.T, outcome string) {
 		if i >= len(finish) {
 			return gate.CommandResult{}, os.ErrInvalid
 		}
-		entered <- strings.TrimPrefix(argv[5], "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=")
+		head, _, _ := strings.Cut(strings.TrimPrefix(argv[6], "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision="), " ")
+		entered <- head
 		select {
 		case <-finish[i]:
 		case <-ctx.Done():
 			return gate.CommandResult{}, ctx.Err()
 		}
 		if i == 1 && outcome == "failure" {
-			return gate.CommandResult{ExitCode: 1}, os.WriteFile(argv[3], []byte("partial H2"), 0700)
+			return gate.CommandResult{ExitCode: 1}, os.WriteFile(argv[4], []byte("partial H2"), 0700)
 		}
 		return build(ctx, path, argv, opts)
 	}

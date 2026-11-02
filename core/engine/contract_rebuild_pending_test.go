@@ -148,7 +148,8 @@ func enableBuild(f *fixture) {
 	f.deps.Revision = func() string { return f.base }
 	f.deps.BuildCommand = func(_ context.Context, _ string, argv []string, _ gate.Options) (gate.CommandResult, error) {
 		if argv[0] == "go" {
-			return gate.CommandResult{}, os.WriteFile(argv[3], []byte(strings.TrimPrefix(argv[5], "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=")), 0700)
+			head, _, _ := strings.Cut(strings.TrimPrefix(argv[6], "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision="), " ")
+			return gate.CommandResult{}, os.WriteFile(argv[4], []byte(head), 0700)
 		}
 		body, err := os.ReadFile(argv[0])
 		return gate.CommandResult{Stdout: body}, err

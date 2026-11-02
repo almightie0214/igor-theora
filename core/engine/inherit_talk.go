@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -13,11 +12,11 @@ func (e *Engine) bindTalk(ctx context.Context, a *attemptState, from int, head s
 	if err != nil {
 		return nil, 0, err
 	}
-	kind, budget := sourceFailure(runs, from)
+	kind := sourceFailure(runs, from)
 	if a.packet.Previous != nil && a.packet.Previous.Failure != "" {
 		kind = graph.Failure(a.packet.Previous.Failure)
 	}
-	if a.modelTurn != nil || !keepsTalk(kind, budget) {
+	if a.modelTurn != nil || !keepsTalk(kind) {
 		e.markInheritedPacket(a, head, note)
 		return nil, 0, nil
 	}
@@ -32,18 +31,13 @@ func (e *Engine) bindTalk(ctx context.Context, a *attemptState, from int, head s
 		gate, findings = a.packet.Previous.GateOutput, a.packet.Previous.Findings
 	}
 	a.feedback = attemptNotice(a.task.Attempt, string(kind), head, a.base, *note, gate, findings)
-	if op := a.packet.Operator; op != nil && strings.HasPrefix(op.Answer, "retry — ") {
-		a.feedback += "\n\n# Operator\n\n" + op.Answer
-	}
 	return conv, talkID, nil
 }
 
-func keepsTalk(kind graph.Failure, budget string) bool {
+func keepsTalk(kind graph.Failure) bool {
 	switch kind {
 	case graph.MergedGateFailed, graph.MergeRaced:
 		return true
-	case graph.BudgetExhausted:
-		return budget == "limit"
 	default:
 		return false
 	}

@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// Responses and outputs must belong to this run; references cannot cross run boundaries.
-func BuildRequestRefs(previous *codex.Request, responses [][]codex.Item, outputs map[string]codex.Item, req codex.Request) (json.RawMessage, error) {
+// Refs and outputs must belong to this run; references cannot cross run boundaries.
+func BuildRequestRefs(previous *codex.Request, refs map[string]any, outputs map[string]codex.Item, req codex.Request) (json.RawMessage, error) {
 	fields, items, err := requestFields(req)
 	if err != nil {
 		return nil, err
@@ -28,10 +29,6 @@ func BuildRequestRefs(previous *codex.Request, responses [][]codex.Item, outputs
 				delete(fields, key)
 			}
 		}
-	}
-	refs, err := responseRefs(responses)
-	if err != nil {
-		return nil, err
 	}
 	var added []any
 	if req.Items != nil {
@@ -64,22 +61,6 @@ func requestFields(req codex.Request) (map[string]json.RawMessage, []json.RawMes
 	return fields, items, nil
 }
 
-func responseRefs(responses [][]codex.Item) (map[string]any, error) {
-	refs := make(map[string]any)
-	for r, items := range responses {
-		for i, item := range items {
-			data, err := json.Marshal(item)
-			if err != nil {
-				return nil, err
-			}
-			if refs[string(data)] == nil {
-				refs[string(data)] = map[string]int{"response": r, "index": i}
-			}
-		}
-	}
-	return refs, nil
-}
-
 func appendedRef(item codex.Item, data json.RawMessage, refs map[string]any, outputs map[string]codex.Item) (any, error) {
 	if ref := refs[string(data)]; ref != nil {
 		return ref, nil
@@ -106,11 +87,12 @@ func marshalRequestRefs(fields map[string]json.RawMessage, keep int, added []any
 	return json.Marshal(fields)
 }
 
-// Keep an assembled snapshot so conversation mutations cannot change the comparison basis.
+// Keep a request snapshot so conversation mutations cannot change the comparison basis.
 type requestLog struct {
-	events    []EventRecord
+	events    []EventRecord // Used by refreshSpend to enforce the cache refresh cost cap.
 	previous  *codex.Request
-	responses [][]codex.Item
+	responses int
+	refs      map[string]any
 	outputs   map[string]codex.Item
 }
 
@@ -124,7 +106,19 @@ func (log *requestLog) record(kind string, data json.RawMessage) error {
 			return err
 		}
 		if kind == ModelResponse {
-			log.responses = append(log.responses, items)
+			if log.refs == nil {
+				log.refs = make(map[string]any)
+			}
+			for i, item := range items {
+				raw, err := json.Marshal(item)
+				if err != nil {
+					return err
+				}
+				if log.refs[string(raw)] == nil {
+					log.refs[string(raw)] = map[string]int{"response": log.responses, "index": i}
+				}
+			}
+			log.responses++
 		} else {
 			if log.outputs == nil {
 				log.outputs = make(map[string]codex.Item)
@@ -138,56 +132,22 @@ func (log *requestLog) record(kind string, data json.RawMessage) error {
 	return nil
 }
 
-func (log *requestLog) payload(req codex.Request, assemble func([]EventRecord) ([]codex.Request, error)) (json.RawMessage, error) {
-	data, err := BuildRequestRefs(log.previous, log.responses, log.outputs, req)
+func (log *requestLog) payload(req codex.Request) (json.RawMessage, error) {
+	data, err := BuildRequestRefs(log.previous, log.refs, log.outputs, req)
 	if err != nil {
 		return nil, err
 	}
-	actual, err := json.Marshal(req)
-	if err != nil {
-		return nil, err
-	}
-	next, err := log.verify(data, actual, assemble)
-	if err != nil {
-		// Include all headers to rule out inherited values as the source of a mismatch.
-		data, err = BuildRequestRefs(nil, nil, nil, req)
-		if err != nil {
-			return nil, err
-		}
-		next, err = log.verify(data, actual, AssembleRequests)
-		if err != nil {
-			return nil, fmt.Errorf("inline request does not match sent request: %w", err)
-		}
-	}
+	next := req
+	next.Items = slices.Clone(req.Items)
 	log.previous = &next
 	return data, nil
-}
-
-func (log *requestLog) verify(data, actual []byte, assemble func([]EventRecord) ([]codex.Request, error)) (codex.Request, error) {
-	events := append(append([]EventRecord(nil), log.events...), EventRecord{Kind: ModelRequest, Payload: string(data)})
-	requests, err := assemble(events)
-	if err != nil {
-		return codex.Request{}, err
-	}
-	if len(requests) == 0 {
-		return codex.Request{}, fmt.Errorf("assembled request missing")
-	}
-	next := requests[len(requests)-1]
-	got, err := json.Marshal(next)
-	if err != nil {
-		return next, err
-	}
-	if !bytes.Equal(got, actual) {
-		return next, fmt.Errorf("assembled request differs from sent request")
-	}
-	return next, nil
 }
 
 func (l *loop) requestPayload(req codex.Request) (json.RawMessage, error) {
 	if l.spec.Sink == nil {
 		return nil, nil
 	}
-	data, err := l.requests.payload(req, AssembleRequests)
+	data, err := l.requests.payload(req)
 	if err != nil {
 		return nil, &RunError{Failure: "internal_error", Cause: fmt.Errorf("encode request references: %w", err)}
 	}
