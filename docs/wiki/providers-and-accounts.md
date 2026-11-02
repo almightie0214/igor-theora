@@ -1,5 +1,5 @@
 ---
-description: 지원 provider와 인증 파일, 계정 순서·모델 사슬 선택, Chat Completions 요청 본문과 도구 인자 JSON 보장, 요청 재시도와 실패 분류, 사용량 관측, 응답 모델 기록(served)을 설명한다
+description: 지원 provider와 인증 파일, 계정 순서·모델 사슬 선택, Chat Completions 요청 본문과 도구 인자 JSON 객체 보장, 요청 재시도와 실패 분류, 사용량 관측, 응답 모델 기록(served)을 설명한다
 ---
 
 # Provider와 계정
@@ -61,8 +61,8 @@ Codex API 키 요청의 `prompt_cache_key`는 최대 64자다. 내부 식별자�
 
 Hive는 Responses 본문 대신 `core/codex/completions.go`의 `completionsBody`로 만든 Chat Completions 본문을 쓴다. 공통 `Request`의 항목(`Item`)을 `completionChat.add`가 메시지로 옮기고, 연속한 assistant 글과 `function_call`은 한 assistant 메시지(`content`와 하나의 `tool_calls` 목록)로 합친다. `reasoning` 항목은 이 방식에 저장된 생각을 실을 필드가 없어 버린다. `completionToolsFirst`는 도구 결과를 자기 호출 바로 뒤로 당기고 사이에 끼어든 안내(user 메시지 등)를 그 뒤로 보낸다. 이 방식이 도구 결과를 해당 호출 직후에만 받기 때문이다.
 
-- **도구 인자는 항상 JSON이다.** 이전 응답에서 모아 둔 `Item.Arguments`를 다시 보낼 때 `completionArguments`가 `json.Valid`로 검사한다. 유효하면 원문 그대로 보내고, 스트림이 끊기거나 모델이 깨뜨려 JSON이 아닌 원문(예: `{"path":`)이면 그 원문 전체를 JSON 문자열 값으로 다시 감싸(`json.Marshal`) 보낸다. 깨진 인자를 그대로 재전송하지 않으려는 선택이다(설계 파일을 읽지 못해 서버가 실제로 어떻게 반응했는지는 확인하지 못했다). 호출 자체와 `call_id` 짝은 지키고 원문은 잃지 않는다. 원문 복구나 교정은 하지 않는다.
-- **검증 위치.** `core/codex/contract_completions_protocol_test.go`의 요청 본문 사례(`checkCompletionsRequestBody`)가 유효한 인자(`{"path":"a"}`)는 그대로, 끊긴 인자(`{"path":`)는 `"{\"path\":"` 문자열로 나가는 전체 본문을 기대값과 비교한다. 이 위키 작업에서 테스트를 실행하지는 않았고, 설계 파일 `docs/design/completions-valid-arguments.md`는 저장소에서 읽지 못했다. 실제 Hive 서버가 감싼 문자열 인자를 어떻게 받아들이는지는 확인하지 못했다.
+- **도구 인자는 항상 JSON 객체다.** 이전 응답에서 모아 둔 `Item.Arguments`를 다시 보낼 때 `completionArguments`가 원문을 `map[string]json.RawMessage`로 풀어 본다. 풀리고 `nil`이 아니면(JSON 객체) 원문 그대로 보낸다. 스트림이 끊기거나 모델이 깨뜨려 JSON이 아닌 원문(예: `{"path":`), 빈 문자열, 객체가 아닌 유효한 JSON(배열 `["a"]`, `null` 등)이면 `{"invalid_arguments": <원문 문자열>}` 객체로 감싸(`json.Marshal`) 보낸다. 이전에는 비JSON 원문을 JSON 문자열 값 하나로 감쌌는데 그 값도 객체가 아니라서, 인자는 객체여야 한다는 기준으로 바뀌었다. 호출 자체와 `call_id` 짝은 지키고 원문은 `invalid_arguments` 값 안에 남기며 복구나 교정은 하지 않는다. 설계 파일 `docs/design/completions-object-arguments.md`는 저장소에서 읽지 못해 이 기준의 서버 쪽 근거는 확인하지 못했다.
+- **검증 위치.** `core/codex/contract_completions_protocol_test.go`의 `checkCompletionsRequestBody`가 객체 인자(`{"path":"a"}`)는 그대로, 끊긴 인자(`{"path":`)는 `{"invalid_arguments":"{\"path\":"}`로, 객체가 아닌 유효 JSON(`["a"]`, `call-c`)은 `{"invalid_arguments":"[\"a\"]"}`로 나가는 전체 본문을 기대값과 비교한다. 이 위키 작업에서 테스트를 실행하지는 않았고, 실제 Hive 서버가 감싼 객체 인자를 어떻게 받아들이는지는 확인하지 못했다.
 
 ## 계정 추가 화면
 

@@ -142,7 +142,7 @@ func combinedChecksFixture(t *testing.T, mode string) (*fixture, *attemptState, 
 }
 
 func caseCombinedTaskChecks(t *testing.T) {
-	for _, mode := range []string{"candidate", "merged", "pair", "separate", "conflict", "other_root"} {
+	for _, mode := range []string{"candidate", "merged", "pair", "separate", "other_root"} {
 		t.Run("prepared_"+mode, func(t *testing.T) { checkPreparedTaskChecks(t, mode) })
 	}
 	for _, selection := range []string{"example.org/project/gate", "./gate/...", "example.net/dep", "./gate/main_test.go", "-run=TestFast"} {
@@ -150,6 +150,7 @@ func caseCombinedTaskChecks(t *testing.T) {
 	}
 	t.Run("review", checkCombinedReview)
 	t.Run("checks_key", checkCombinedCheckKey)
+	t.Run("default_goflags", checkCombinedDefaultGoFlags)
 	for _, mode := range []string{"cached", "focused"} {
 		t.Run(mode+"_gate", func(t *testing.T) { checkSeparateGateOptions(t, mode) })
 	}
@@ -256,6 +257,21 @@ func checkSeparateTaskChecks(t *testing.T, args []string) {
 	}
 }
 
+// 기본 GOFLAGS=-trimpath를 넣어도 gate 재사용·checks 편입 판정은 변하지 않는다.
+func checkCombinedDefaultGoFlags(t *testing.T) {
+	t.Setenv("GOFLAGS", "")
+	if err := os.Unsetenv("GOFLAGS"); err != nil {
+		t.Fatal(err)
+	}
+	f, a, g := combinedChecksFixture(t, "pass")
+	if err := recordedRepositoryGate(f, a, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.commands[0]) != 1 || !reflect.DeepEqual(g.options[0].Packages, []string{"./gate", "./extra"}) {
+		t.Fatal("default GOFLAGS disabled check inclusion", g.commands, g.options)
+	}
+}
+
 func checkCombinedCheckKey(t *testing.T) {
 	t.Parallel()
 	f, a, g := combinedChecksFixture(t, "pass")
@@ -354,15 +370,14 @@ func checkCombinedSelector(t *testing.T, selection string) {
 	}
 }
 
-func preparedTaskFixture(t *testing.T, mode string) (*fixture, *attemptState, *combinedChecksGate, string) {
+func preparedTaskFixture(t *testing.T, mode string) (*fixture, *attemptState, *combinedChecksGate) {
 	f, a, g := combinedChecksFixture(t, "pass")
 	g.module = "github.com/almightie0214/igor-theora"
 	definition := `{"affected":["go","run","./cmd/affected"],"commands":[["go","test","{affected}","-count=1","-timeout=45m"]]}`
 	a.base = f.commit(map[string]string{"go.mod": "module " + g.module + "\n", "theora.gate.json": definition})
 	a.candidate = f.commit(map[string]string{"pkg/cause.go": "fixed again\n"})
-	other := ""
 	if mode == "other_root" {
-		other = filepath.Join(f.dir, ".theora", "worktrees", "other")
+		other := filepath.Join(f.dir, ".theora", "worktrees", "other")
 		if err := f.git.AddWorktree(f.ctx, other, "", a.candidate); err != nil {
 			t.Fatal(err)
 		}
@@ -371,26 +386,17 @@ func preparedTaskFixture(t *testing.T, mode string) (*fixture, *attemptState, *c
 	if mode == "separate" {
 		a.task.Checks[1] = append(a.task.Checks[1], "-tags=custom")
 	}
-	if mode == "conflict" {
-		a.task.Checks[1] = append(a.task.Checks[1], "-trimpath=false")
-	}
 	if mode == "pair" {
 		a.submit.Adjacent = []agent.Adjacent{{File: "pkg/cause.go", Rule: "2a", Check: a.task.Checks[0]}}
 	}
-	return f, a, g, other
+	return f, a, g
 }
 
 func checkPreparedTaskChecks(t *testing.T, mode string) {
 	t.Parallel()
-	f, a, g, other := preparedTaskFixture(t, mode)
+	f, a, g := preparedTaskFixture(t, mode)
 	before, _ := json.Marshal(a.task.Checks)
 	err := recordedRepositoryGate(f, a, mode == "merged")
-	if mode == "conflict" {
-		if failure(err) != graph.GateFailed || len(g.commands) != 0 {
-			t.Fatalf("conflicting check reached executor: %v %v", err, g.commands)
-		}
-		return
-	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,24 +404,12 @@ func checkPreparedTaskChecks(t *testing.T, mode string) {
 	if string(before) != string(after) {
 		t.Fatal("declared checks were rewritten", string(after))
 	}
-	checkPreparedArgv(t, g.options[0].Affected, f.dir)
 	want := map[string]int{"candidate": 1, "merged": 1, "pair": 3, "separate": 2, "other_root": 2}[mode]
 	if len(g.commands[0]) != want {
 		t.Fatalf("raw plan lost check inclusion: %v", g.commands)
 	}
-	for i, argv := range g.commands[0] {
-		root := f.dir
-		if mode == "pair" && i == 0 {
-			root = g.options[0].CommandOptions[0].Dir
-		}
-		if mode == "other_root" && i == 1 {
-			root = other
-		}
-		checkPreparedArgv(t, argv, root)
-	}
-	requireText(t, a.gateOutput, "-trimpath", "BuildSourceRoot=")
 	if mode == "candidate" || mode == "pair" {
-		requireText(t, a.gateOutput, "fulfilled=true", "Task check", `actual ["go","test","-trimpath"`)
+		requireText(t, a.gateOutput, "fulfilled=true", "Task check")
 	}
 }
 

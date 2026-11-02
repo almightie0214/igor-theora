@@ -66,9 +66,8 @@ func (e *Engine) freezeAssets(ctx context.Context, a *attemptState) (string, str
 		return "", "", "", nil
 	}
 	base := filepath.Join(e.deps.ProjectPath, ".theora", "agent-assets", a.task.GoalID, a.task.ID, fmt.Sprintf("a%d", a.task.Attempt))
-	files := map[string][]byte{}
 	for i := range candidates {
-		if err := collectReviewAsset(base, &candidates[i], files); err != nil {
+		if err := collectReviewAsset(base, &candidates[i]); err != nil {
 			return "", "", "", err
 		}
 	}
@@ -81,11 +80,7 @@ func (e *Engine) freezeAssets(ctx context.Context, a *attemptState) (string, str
 	}
 	sum := sha256.Sum256(data)
 	digest := hex.EncodeToString(sum[:])
-	root := filepath.Join(base, "snapshots", digest)
-	if err := publishReviewAssets(root, files); err != nil {
-		return "", "", "", err
-	}
-	return string(data), root, digest, nil
+	return string(data), base, digest, nil
 }
 
 func (e *Engine) attemptReviewAssets(ctx context.Context, runs []store.Run) ([]reviewAsset, error) {
@@ -200,7 +195,7 @@ func (e *Engine) reviewAssetSnapshot(a *attemptState) (map[string][]byte, error)
 		return nil, nil
 	}
 	sum := sha256.Sum256([]byte(a.assetManifest))
-	base := filepath.Join(e.deps.ProjectPath, ".theora", "agent-assets", a.task.GoalID, a.task.ID, fmt.Sprintf("a%d", a.task.Attempt), "snapshots", a.assetDigest)
+	base := filepath.Join(e.deps.ProjectPath, ".theora", "agent-assets", a.task.GoalID, a.task.ID, fmt.Sprintf("a%d", a.task.Attempt))
 	if fmt.Sprintf("%x", sum) != a.assetDigest || a.assetRoot != base {
 		return nil, errors.New("asset snapshot identity mismatch")
 	}
@@ -208,7 +203,7 @@ func (e *Engine) reviewAssetSnapshot(a *attemptState) (map[string][]byte, error)
 	if err := json.Unmarshal([]byte(a.assetManifest), &assets); err != nil || len(assets) == 0 {
 		return nil, errors.New("invalid asset manifest")
 	}
-	if err := reviewAssetPath(base); err != nil {
+	if err := agent.InspectAssetPath(base); err != nil {
 		return nil, err
 	}
 	root, err := os.OpenRoot(base)
@@ -220,9 +215,6 @@ func (e *Engine) reviewAssetSnapshot(a *attemptState) (map[string][]byte, error)
 	if err != nil {
 		return nil, err
 	}
-	if err := matchReviewAssets(base, files); err != nil {
-		return nil, err
-	}
 	return files, nil
 }
 
@@ -231,7 +223,7 @@ func readReviewAssetFiles(root *os.Root, assets []reviewAsset) (map[string][]byt
 	for _, asset := range assets {
 		for _, file := range asset.Files {
 			name := strings.TrimPrefix(file.Path, "{assets}/")
-			if name == file.Path || !fs.ValidPath(name) || !strings.HasPrefix(name, "snapshot/") {
+			if name == file.Path || !fs.ValidPath(name) {
 				return nil, errors.New("invalid snapshot path")
 			}
 			data, err := root.ReadFile(name)
@@ -256,11 +248,7 @@ func (e *Engine) goalReviewAssets(ctx context.Context, a *attemptState) (string,
 	if len(files) == 0 {
 		return text, "", nil
 	}
-	sum := sha256.Sum256([]byte(text))
-	root := filepath.Join(e.deps.ProjectPath, ".theora", "agent-assets", a.task.GoalID, "goal-review", "snapshots", fmt.Sprintf("%x", sum))
-	if err := publishReviewAssets(root, files); err != nil {
-		return "", "", err
-	}
+	root := filepath.Join(e.deps.ProjectPath, ".theora", "agent-assets", a.task.GoalID)
 	return text, root, nil
 }
 
@@ -277,13 +265,13 @@ func reviewAssetValid(a reviewAsset) bool {
 	return a.Kind == "skill" && slices.Contains([]string{"implementer", "reviewer", "cause", "maestro", "curator", "designer", "retro", "checker", "librarian"}, a.Role)
 }
 
-func collectReviewAsset(base string, a *reviewAsset, output map[string][]byte) error {
+func collectReviewAsset(base string, a *reviewAsset) error {
 	parts := []string{a.Owner, "tools", a.Name, a.Digest}
 	if a.Kind == "skill" {
 		parts = []string{a.Owner, "skills", a.Role, a.Name, a.Digest}
 	}
 	dir := filepath.Join(append([]string{base}, parts...)...)
-	if err := reviewAssetPath(dir); err != nil {
+	if err := agent.InspectAssetPath(dir); err != nil {
 		return err
 	}
 	root, err := os.OpenRoot(dir)
@@ -321,104 +309,9 @@ func collectReviewAsset(base string, a *reviewAsset, output map[string][]byte) e
 	}
 	slices.Sort(names)
 	for _, name := range names {
-		rel := path.Join(append([]string{"snapshot"}, append(parts, name)...)...)
+		rel := path.Join(append(parts, name)...)
 		sum := sha256.Sum256(files[name])
 		a.Files = append(a.Files, reviewAssetFile{Path: "{assets}/" + rel, Digest: hex.EncodeToString(sum[:])})
-		output[rel] = files[name]
-	}
-	return nil
-}
-
-func reviewAssetPath(name string) error {
-	for current := filepath.Clean(name); ; current = filepath.Dir(current) {
-		info, err := os.Lstat(current)
-		if err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		if err == nil && !info.Mode().IsRegular() && !info.IsDir() {
-			return fmt.Errorf("invalid asset path: %s", current)
-		}
-		if filepath.Dir(current) == current {
-			break
-		}
-	}
-	return nil
-}
-
-func publishReviewAssets(target string, files map[string][]byte) error {
-	if err := reviewAssetPath(target); err != nil {
-		return err
-	}
-	if _, err := os.Lstat(target); err == nil {
-		return matchReviewAssets(target, files)
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-	parent := filepath.Dir(target)
-	if err := os.MkdirAll(parent, 0700); err != nil {
-		return err
-	}
-	if err := reviewAssetPath(parent); err != nil {
-		return err
-	}
-	stage, err := os.MkdirTemp(parent, ".snapshot-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(stage)
-	for name, data := range files {
-		file := filepath.Join(stage, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
-			return err
-		}
-		if err := os.WriteFile(file, data, 0400); err != nil {
-			return err
-		}
-	}
-	if err := os.Rename(stage, target); err != nil {
-		if _, statErr := os.Lstat(target); statErr == nil {
-			return matchReviewAssets(target, files)
-		}
-		return err
-	}
-	return nil
-}
-
-type assetContentMismatch struct{}
-
-func (assetContentMismatch) Error() string { return "snapshot content differs" }
-
-func matchReviewAssets(dir string, files map[string][]byte) error {
-	if err := reviewAssetPath(dir); err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	found := map[string][]byte{}
-	err = fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() {
-			return nil
-		}
-		if !entry.Type().IsRegular() {
-			return errors.New("snapshot contains a special file")
-		}
-		data, err := root.ReadFile(name)
-		if err == nil {
-			found[name] = data
-		}
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	if len(found) != len(files) || agent.AssetDigest(found) != agent.AssetDigest(files) {
-		return assetContentMismatch{}
 	}
 	return nil
 }

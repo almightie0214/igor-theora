@@ -42,8 +42,5 @@ func advisorPacket(a *attemptState, request agent.AdviceRequest) string {
 	if p.Decisions != "" {
 		text += "\n# Decisions\n\n" + p.Decisions + "\n"
 	}
-	if p.Operator != nil {
-		text += fmt.Sprintf("\n# Related answer\n\n%s\n\n%s\n", p.Operator.Question, p.Operator.Answer)
-	}
 	return text + "\n# Scope\n\nGoal 설계와 Task가 가리키는 DESIGN 절을 직접 읽고 판단한다. 중간 diff 감독이나 최종 독립 검토가 아니다. 쓰기·명령·Task 분할·Goal 변경 권한은 없다.\n\n# Finish\n\nsubmit_advice로 이 요청에만 답한다.\n"
 }

@@ -349,7 +349,7 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 func checkAttemptTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition) error {
 	reset := task.Status == graph.Running && tr.To == graph.ReadyStatus
 	retry := task.Status == graph.Blocked && !strings.HasPrefix(task.BlockedReason, "closed: ") && tr.Attempt == 0 && (tr.To == graph.ReadyStatus || tr.To == graph.Pending)
-	consuming := task.Status == graph.Running && graph.ConsumesAttempt(tr.Failure, strings.HasPrefix(tr.Reason, "budget_exhausted: "))
+	consuming := task.Status == graph.Running && graph.ConsumesAttempt(tr.Failure)
 	if !reset && !retry && !consuming {
 		return nil
 	}
@@ -405,15 +405,14 @@ func attemptResetOwned(ctx context.Context, tx *sql.Tx, run Run) (bool, error) {
 		return false, nil
 	}
 	var result struct {
-		Budget             string `json:"budget"`
-		PublicationUnknown bool   `json:"publication_unknown"`
+		PublicationUnknown bool `json:"publication_unknown"`
 	}
 	if run.Result != "" {
 		if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
 			return false, err
 		}
 	}
-	if result.PublicationUnknown || !graph.ConsumesAttempt(run.Failure, run.Stage == "implement" && result.Budget == "limit") {
+	if result.PublicationUnknown || !graph.ConsumesAttempt(run.Failure) {
 		return false, nil
 	}
 	applied, err := attemptChoiceApplied(ctx, tx, run)

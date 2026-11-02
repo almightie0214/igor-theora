@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -31,17 +30,12 @@ type childSignals struct {
 	interrupted   bool
 	replaceSeen   bool
 	now           func() time.Time
-	// all already covers the portal session poll.
-	requests pollRequests
-	wakeup   chan struct{}
-	ticks    <-chan time.Time
+	// A quota signal asks for one full round over the accounts.
+	request bool
+	wakeup  chan struct{}
 	// A test seam: production leaves it nil.
-	rounds chan pollRequests
-	// Session content whose poll the portal rejected; the periodic poll waits until a login replaces that file.
-	stopped map[string][]byte
+	rounds chan struct{}
 }
-
-type pollRequests struct{ all, hive bool }
 
 func (s *childSignals) cause() string {
 	if s == nil {
@@ -68,7 +62,7 @@ func (s *childSignals) check() {
 		return
 	}
 	s.logSignal("quota", "consumed", runtimePath(s.project, "quota"))
-	s.mark(true)
+	s.mark()
 }
 
 func (s *childSignals) consumeReplace() {
@@ -117,36 +111,14 @@ func (s *childSignals) control() bool {
 	return false
 }
 
-func (s *childSignals) mark(all bool) {
+func (s *childSignals) mark() {
 	s.mu.Lock()
-	if all {
-		s.requests.all = true
-	} else {
-		s.requests.hive = true
-	}
+	s.request = true
 	s.mu.Unlock()
 	select {
 	case s.wakeup <- struct{}{}:
 	default:
 	}
-}
-
-// A tick that arrived during the last round is still in the timer channel, so it is folded in here (§8.5).
-func (s *childSignals) take() (all, hive bool) {
-	s.mu.Lock()
-	all, hive = s.requests.all, s.requests.hive
-	s.requests = pollRequests{}
-	s.mu.Unlock()
-	for draining := true; draining; {
-		select {
-		case _, ok := <-s.ticks:
-			draining = ok
-			hive = hive || ok
-		default:
-			draining = false
-		}
-	}
-	return all, hive
 }
 
 func (s *childSignals) start() {
@@ -162,27 +134,21 @@ func (s *childSignals) start() {
 
 func (s *childSignals) poll() {
 	for s.ctx.Err() == nil {
-		all, hive := s.take()
-		if all || hive {
-			if all {
-				s.refresh()
-			} else {
-				s.pollSessions()
-			}
+		s.mu.Lock()
+		requested := s.request
+		s.request = false
+		s.mu.Unlock()
+		if requested {
+			s.refresh()
 			// The test joins a round through this notice; production has none.
 			if s.rounds != nil {
-				s.rounds <- pollRequests{all: all, hive: hive}
+				s.rounds <- struct{}{}
 			}
 			continue
 		}
 		select {
 		case <-s.ctx.Done():
 			return
-		case _, ok := <-s.ticks:
-			if !ok {
-				return
-			}
-			s.mark(false)
 		case <-s.wakeup:
 		}
 	}
@@ -206,79 +172,30 @@ func (s *childSignals) refresh() {
 			if s.ctx.Err() != nil {
 				return
 			}
-			s.queryAccount(dir, name, key, true)
+			s.queryAccount(dir, name, key)
 		}
 	}
 }
 
-func (s *childSignals) pollSessions() {
-	defer connectProjectWake(s.project, s.wake)
-	dir := settingsDir()
-	for provider := range portalProviders {
-		for _, key := range accountFiles(dir, provider) {
-			if s.ctx.Err() != nil {
-				return
-			}
-			if _, err := readPortalSession(dir, provider, key); err == nil {
-				s.queryAccount(dir, provider, key, false)
-			}
-		}
-	}
-}
-
-// A manual round also polls an account whose session the portal rejected, so its completion is observable (§8.5).
-func (s *childSignals) queryAccount(dir, name, key string, manual bool) {
+func (s *childSignals) queryAccount(dir, name, key string) {
 	if !accountFileExists(dir, name, key) {
 		return
 	}
 	_, number, _ := accountNumberFromKey(name, key)
 	if auth, err := codex.LoadAuth(filepath.Join(dir, accountFileName(name, number, ".json"))); err == nil && providerOptions(name, auth).QuotaURL == "" {
-		session, err := readPortalSession(dir, name, key)
-		if err != nil || !manual && s.portalStopped(key, session) {
+		// A portal account without a session file has no balance to read.
+		if _, err := readPortalSession(dir, name, key); err != nil {
 			return
 		}
-		s.pollAccount(key, session)
-		return
 	}
-	s.pollAccount(key, nil)
+	s.pollAccount(key)
 }
 
-// Only a session round can stop or clear the periodic poll; session is nil without one.
-func (s *childSignals) pollAccount(key string, session []byte) {
+func (s *childSignals) pollAccount(key string) {
 	ctx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
 	q, err := s.query(ctx, key)
 	cancel()
-	if session != nil {
-		s.applyPortal(key, session, &err)
-	}
 	saveQueried(s.ctx, s.store, key, q, err, s.now())
-}
-
-// The marker is the session the request sent, so a login that replaced the file is not what the next tick compares (§8.5).
-// A rejected round never writes the session file, so this engine's own cookie refresh cannot lift the stop.
-func (s *childSignals) applyPortal(key string, session []byte, err *error) {
-	var rejected *portalRejected
-	if errors.As(*err, &rejected) {
-		s.mu.Lock()
-		if s.stopped == nil {
-			s.stopped = make(map[string][]byte)
-		}
-		s.stopped[key] = rejected.session
-		s.mu.Unlock()
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if *err == nil && s.stopped != nil && bytes.Equal(s.stopped[key], session) {
-		delete(s.stopped, key)
-	}
-}
-
-func (s *childSignals) portalStopped(key string, session []byte) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	stopped, ok := s.stopped[key]
-	return ok && bytes.Equal(stopped, session)
 }
 
 // A logged-out account keeps its quota row only.
@@ -317,7 +234,7 @@ func (p *fileProvider) quota(ctx context.Context, key string) (codex.Quota, erro
 		p.files[key] = file
 	}
 	p.mu.Unlock()
-	if q, used, err := portalRound(ctx, p.dir, key, p.portalBase, p.now()); used != nil {
+	if q, used, err := portalRound(ctx, p.dir, key, p.portalBase, p.now()); used {
 		if err == nil {
 			p.keepQueried(key, q)
 		}

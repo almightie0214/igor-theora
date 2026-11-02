@@ -19,7 +19,6 @@ type PacketInput struct {
 	GateCommands                                           [][]string
 	TaskChecks                                             [][]string
 	Previous                                               *PreviousAttempt
-	Operator                                               *OperatorAnswer
 	Round                                                  int
 	PriorFindings                                          []Finding
 	Cause                                                  []int
@@ -47,8 +46,6 @@ type PreviousAttempt struct {
 	Findings                                   []Finding
 	InheritedWorktree                          string
 }
-
-type OperatorAnswer struct{ Question, Answer string }
 
 func BuildPacket(in PacketInput) string {
 	var b strings.Builder
@@ -82,9 +79,6 @@ func BuildPacket(in PacketInput) string {
 		}
 		fmt.Fprintf(&b, "\nLast gate output:\n%s\n\nLast findings (reference only; not findings of this round. If this round's RoundMessage has no \"# Findings\" section, submit.dispositions is []):\n", p.GateOutput)
 		writeFindings(&b, p.Findings)
-	}
-	if a := in.Operator; a != nil {
-		fmt.Fprintf(&b, "\n# Operator answer\n\nQuestion: %s\nAnswer: %s\n", a.Question, a.Answer)
 	}
 	if in.Role == "reviewer" {
 		writeAllowedChanges(&b, in)

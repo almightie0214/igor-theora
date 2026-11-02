@@ -55,10 +55,8 @@ func languageTalkFailures(t *testing.T) {
 		name, kind, want string
 		err              error
 	}{
-		{"budget", "", "token or time limit", &agent.RunError{Failure: string(graph.BudgetExhausted)}},
 		{"designer", "", "designer could not answer", errors.New("failed")},
 		{"review", "review", "reviewer could not answer", errors.New("failed")},
-		{"review budget", "review", "review was interrupted", &agent.RunError{Failure: string(graph.BudgetExhausted)}},
 		{"context overflow", "", "model's context limit", &agent.RunError{Failure: string(graph.ContextOverflow)}},
 		{"review context overflow", "review", "model's context limit", &agent.RunError{Failure: string(graph.ContextOverflow)}},
 		{"quota", "", "reset", &codex.ErrQuotaReached{Quota: codex.Quota{Windows: []codex.QuotaWindow{{UsedPercent: 100, ResetsAt: newClock().Now().Add(time.Hour)}}}}},

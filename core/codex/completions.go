@@ -67,12 +67,13 @@ func (c *completionChat) add(item Item) error {
 	return nil
 }
 
-// Resent arguments must be JSON, so a non-JSON original stays as a JSON string value.
+// Resent arguments must be a JSON object, so a broken or non-object original travels under invalid_arguments.
 func completionArguments(raw string) string {
-	if json.Valid([]byte(raw)) {
+	var object map[string]json.RawMessage
+	if json.Unmarshal([]byte(raw), &object) == nil && object != nil {
 		return raw
 	}
-	wrapped, _ := json.Marshal(raw)
+	wrapped, _ := json.Marshal(map[string]string{"invalid_arguments": raw})
 	return string(wrapped)
 }
 

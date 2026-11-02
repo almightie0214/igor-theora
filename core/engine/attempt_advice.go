@@ -81,13 +81,12 @@ func (e *Engine) attemptAdviceSource(ctx context.Context, task graph.Task, sourc
 			return run, false, fmt.Errorf("attempt advice requires its terminated main failure run")
 		}
 		var result struct {
-			Budget             string `json:"budget"`
-			PublicationUnknown bool   `json:"publication_unknown"`
+			PublicationUnknown bool `json:"publication_unknown"`
 		}
 		if err := json.Unmarshal(normalizeResult(run.Result), &result); err != nil {
 			return run, false, err
 		}
-		if !graph.ConsumesAttempt(run.Failure, run.Stage == "implement" && result.Budget == "limit") || result.PublicationUnknown {
+		if !graph.ConsumesAttempt(run.Failure) || result.PublicationUnknown {
 			return run, false, nil
 		}
 		continued, err := e.attemptAdviceContinuation(ctx, run, runs[:i+1], runs[i+1:])

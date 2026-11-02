@@ -170,7 +170,7 @@ func requestAttemptAdvice(task Task, ev Event) (Transition, error) {
 	if task.Status != Blocked {
 		return Transition{}, fmt.Errorf("%w: %s -> ready (%s)", ErrTransitionNotAllowed, task.Status, ev.Kind)
 	}
-	if task.Attempt <= 0 || !ConsumesAttempt(Failure(task.BlockedReason), false) {
+	if task.Attempt <= 0 || !ConsumesAttempt(Failure(task.BlockedReason)) {
 		return Transition{}, &EventError{"invalid_advice_entry"}
 	}
 	tr := Transition{From: Blocked, To: ReadyStatus, Attempt: task.Attempt}
@@ -242,22 +242,15 @@ func validateEvent(task Task, ev Event) error {
 		if task.Compare != "" {
 			return &EventError{"compare_split"}
 		}
-	case AttemptFailed:
-		if ev.Failure == BudgetExhausted || ev.Failure == LineBudgetExceeded {
-			return &EventError{"unknown_failure"}
-		}
 	}
 	return nil
 }
 
 // ConsumesAttempt classifies failures independently of the stage that ended.
 // A valid same-attempt continuation is checked by the execution owner first.
-func ConsumesAttempt(failure Failure, limitReached bool) bool {
-	if failure == BudgetExhausted && limitReached {
-		return false
-	}
+func ConsumesAttempt(failure Failure) bool {
 	switch failure {
-	case NoSubmit, EmptyCandidate, GateFailed, ReviewRejected, MergeConflict, MergedGateFailed, MergeRaced, ContextOverflow, BudgetExhausted, CompactionFailed, NoProgress, ToolDenied, InternalError:
+	case NoSubmit, EmptyCandidate, GateFailed, ReviewRejected, MergeConflict, MergedGateFailed, MergeRaced, ContextOverflow, CompactionFailed, NoProgress, ToolDenied, InternalError:
 		return true
 	default:
 		return false
@@ -266,7 +259,7 @@ func ConsumesAttempt(failure Failure, limitReached bool) bool {
 
 func failedAttempt(tr Transition, ev Event) (Transition, error) {
 	tr.Failure = ev.Failure
-	if ConsumesAttempt(ev.Failure, false) {
+	if ConsumesAttempt(ev.Failure) {
 		tr.To, tr.Reason = Blocked, string(ev.Failure)
 		return tr, nil
 	}
