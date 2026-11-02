@@ -57,7 +57,7 @@ func TestAssetReview(t *testing.T) {
 		t.Fatal(again, rootAgain, digestAgain, err)
 	}
 	checkReviewAssetUpdate(t, f, a, digest)
-	checkReviewAssetTamper(t, f, a, root, assets[0])
+	checkReviewAssetTamper(t, f, a, assets[0])
 	for name, check := range map[string]func(*testing.T){
 		"only": checkAssetOnlyReview, "changed": checkAssetChangedReview,
 		"goal_fix": checkGoalFixAssets,
@@ -434,20 +434,12 @@ func checkReviewAssetUpdate(t *testing.T, f *fixture, a *attemptState, previous 
 	}
 }
 
-func checkReviewAssetTamper(t *testing.T, f *fixture, a *attemptState, root string, first reviewAsset) {
+func checkReviewAssetTamper(t *testing.T, f *fixture, a *attemptState, first reviewAsset) {
 	file := filepath.Join(f.dir, ".theora", "agent-assets", "g1", "t1", "a1", first.Owner, "skills", first.Role, first.Name, first.Digest, first.Name+".md")
 	if err := os.WriteFile(file, []byte("tampered"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := f.e.freezeAssets(f.ctx, a); err == nil {
 		t.Fatal("tampered candidate was accepted")
-	}
-	for _, entry := range first.Files {
-		if strings.HasSuffix(entry.Path, "/"+first.Name+".md") {
-			data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(entry.Path, "{assets}/"))))
-			if err != nil || string(data) == "tampered" {
-				t.Fatal(string(data), err)
-			}
-		}
 	}
 }

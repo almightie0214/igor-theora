@@ -16,7 +16,7 @@ func TestAssetAccess(t *testing.T) {
 	s := Spec{Role: "implementer", Worktree: t.TempDir(), AssetRoot: filepath.Join(t.TempDir(), "owner"), AssetHome: t.TempDir()}
 	files := map[string][]byte{"script.txt": []byte("candidate\n"), "tool.json": []byte(`{"name":"check","description":"candidate tool"}`)}
 	digest := assetDigest(files)
-	if _, err := writeAsset(s.AssetRoot, "tools/check", digest, files, nil); err != nil {
+	if _, err := WriteAsset(s.AssetRoot, "tools/check", digest, files, nil); err != nil {
 		t.Fatal(err)
 	}
 	putSkillText(t, filepath.Join(s.AssetHome, "tools", "shared", "main.txt"), "shared\n")
@@ -107,7 +107,7 @@ func checkAssetStagePaths(t *testing.T) {
 func checkAssetVersions(t *testing.T, s Spec, first string) {
 	files := map[string][]byte{"script.txt": []byte("second\n"), "tool.json": []byte(`{"name":"check","description":"second tool"}`)}
 	second := assetDigest(files)
-	if _, err := writeAsset(s.AssetRoot, "tools/check", second, files, nil); err != nil {
+	if _, err := WriteAsset(s.AssetRoot, "tools/check", second, files, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ path, want string }{
