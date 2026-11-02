@@ -21,7 +21,6 @@ type pushDevice struct {
 	ID       string `json:"id"`
 	Origin   string `json:"origin"`
 	Endpoint string `json:"endpoint"`
-	Start    int64  `json:"start"`
 }
 type pushConfig struct {
 	Key     string       `json:"key"`
@@ -29,19 +28,11 @@ type pushConfig struct {
 }
 type pushNotice struct {
 	Baseline bool   `json:"-"`
-	Seq      int64  `json:"seq"`
 	Key      string `json:"key"`
 	Project  string `json:"project"`
-	Title    string `json:"title"`
-	Body     string `json:"body"`
-	URL      string `json:"url"`
-	Target   string `json:"target,omitempty"`
 }
 type pushData struct {
-	Seq       int64            `json:"seq"`
-	Keys      map[string]bool  `json:"keys"`
-	Journal   []pushNotice     `json:"journal"`
-	Positions map[string]int64 `json:"positions"`
+	Keys map[string]bool `json:"keys"`
 }
 type pushFlight struct {
 	cancel context.CancelFunc
@@ -106,7 +97,7 @@ func (p *pushStore) config() (pushConfig, *ecdsa.PrivateKey, error) {
 	seen := map[string]bool{}
 	for _, d := range c.Devices {
 		_, e := pushEndpoint(d.Endpoint)
-		if e != nil || !pushOriginValid(d.Origin) || d.ID != pushID(d.Origin, d.Endpoint) || d.Start < 0 || seen[d.ID] {
+		if e != nil || !pushOriginValid(d.Origin) || d.ID != pushID(d.Origin, d.Endpoint) || seen[d.ID] {
 			return c, nil, errors.New("invalid push state")
 		}
 		seen[d.ID] = true
@@ -120,22 +111,10 @@ func (p *pushStore) data() (pushData, error) {
 		return d, err
 	}
 	if !exists {
-		return pushData{Keys: map[string]bool{}, Positions: map[string]int64{}}, nil
+		return pushData{Keys: map[string]bool{}}, nil
 	}
-	if d.Seq < 0 || d.Keys == nil || d.Positions == nil {
+	if d.Keys == nil {
 		return d, errors.New("invalid push state")
-	}
-	var last int64
-	for _, n := range d.Journal {
-		if n.Seq <= last || n.Seq > d.Seq {
-			return d, errors.New("invalid push state")
-		}
-		last = n.Seq
-	}
-	for _, pos := range d.Positions {
-		if pos < 0 || pos > d.Seq {
-			return d, errors.New("invalid push state")
-		}
 	}
 	return d, nil
 }
