@@ -283,6 +283,12 @@ func (c *consoleControl) executionEngine(ctx context.Context, project string, s 
 	if !live && uiRunState() != "stopped" {
 		return expected, &consoleExecutionSupportError{"execution child has no supported parent; restart theora run"}
 	}
+	// Subscribe before the launch so no readiness write is missed.
+	changes, remove, err := c.signals.subscribeChanges(c.home, []string{"run.state"})
+	if err != nil {
+		return expected, err
+	}
+	defer remove()
 	if !live && flight == nil {
 		flight, err = c.launchExecution(ctx)
 		if err != nil {
@@ -291,10 +297,7 @@ func (c *consoleControl) executionEngine(ctx context.Context, project string, s 
 		// Only this request crossed the cold-start reset; other projects keep their own generation.
 		expected++
 	}
-	if err := waitConsoleExecution(ctx, project, s, expected, flight); err != nil {
-		return expected, err
-	}
-	return expected, nil
+	return expected, waitConsoleExecution(ctx, project, s, expected, flight, changes)
 }
 
 // The control mutex owns the process entry; Wait only publishes through done.
@@ -334,11 +337,9 @@ func (c *consoleControl) launchExecution(ctx context.Context) (*consoleExecution
 	return flight, nil
 }
 
-func waitConsoleExecution(ctx context.Context, project string, s *store.Store, generation int64, flight *consoleExecutionProcess) error {
+func waitConsoleExecution(ctx context.Context, project string, s *store.Store, generation int64, flight *consoleExecutionProcess, changes <-chan struct{}) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	ticker := time.NewTicker(25 * time.Millisecond)
-	defer ticker.Stop()
 	var exited <-chan struct{}
 	if flight != nil {
 		exited = flight.done
@@ -353,7 +354,7 @@ func waitConsoleExecution(ctx context.Context, project string, s *store.Store, g
 			return fmt.Errorf("target engine not ready: %w", ctx.Err())
 		case <-exited:
 			return fmt.Errorf("target engine exited before ready: %v", flight.err)
-		case <-ticker.C:
+		case <-changes:
 		}
 	}
 }

@@ -98,6 +98,7 @@ func publishExecutionEndpoint(port *wakePort) (func() error, error) {
 	if err := os.Rename(file.Name(), path); err != nil {
 		return nil, err
 	}
+	sendChange(root, []string{"run.state"})
 	return func() error { return os.Remove(path) }, nil
 }
 

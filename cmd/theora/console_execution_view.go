@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net/http"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -141,10 +140,6 @@ func consoleCountStatus(row consoleRow) string {
 		}
 	}
 	return string(row["status"].(graph.Status))
-}
-
-func consoleExecutionWriteView(w http.ResponseWriter, r *http.Request, c *consoleControl) {
-	c.executionWrite(w, r)
 }
 
 func consoleExecutionSnapshot(ctx context.Context, s *store.Store, id string) (consoleRow, error) {
