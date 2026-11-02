@@ -69,8 +69,7 @@ assert.match($('content').textContent,/Reconnected Alpha/);
 assert.equal(requests.slice(n).filter(p=>p.startsWith('/api/log/')).length,1);assert.ok(requests.slice(n).some(p=>p.includes('&after=7')));
 assert.ok(!requests.slice(n).some(p=>p.startsWith('/api/project-board')||p.startsWith('/api/snapshot')));
 $('raw').onclick();await flush();n=requests.length;
-await frame('log',log);assert.equal(requests.length,n);assert.equal($('detail-log').textContent,'raw A');
-await tables(['events']);await flush();assert.deepEqual(requests.slice(n),['/log/g/t?project=A']);assert.equal($('detail-log').textContent,'raw A');
+await frame('log',log);await flush();assert.deepEqual(requests.slice(n),['/log/g/t?project=A']);assert.equal($('detail-log').textContent,'raw A');
 console.log('PASS log: append without GET; source isolation; base reads once after the Task cursor; raw remains separate');
 {
  $('raw').onclick();await flush();
@@ -291,9 +290,9 @@ await move('/design/1');n=requests.length;await tables(['design_turns']);await f
 const usage={available:true,home_available:true,from:'2026-01-01T00:00:00Z',to:'2026-01-02T00:00:00Z',zone:'UTC',bucket:'day',by:'provider',filters:{},facets:{},total:{coverage:{total:0}},rows:[],series:[],quotas:[],observations:[],relations:[]};
 apiOverrides.set('/api/usage',usage);await move('/usage?from=2026-01-01T00%3A00%3A00Z&to=2026-01-02T00%3A00%3A00Z&zone=UTC');
 const usagePath=requests.findLast(path=>new URL(path,'http://fixture.invalid').searchParams.get('mode')==='analysis');assert.ok(usagePath);assert.equal($('usage-error').textContent,'');assert.match($('content').textContent,/기록된 요청이 없습니다/);
-n=requests.length;await tables(['usage']);await flush();assert.deepEqual(requests.slice(n),[usagePath]);
+n=requests.length;await tables(['usage']);await flush();assert.deepEqual(requests.slice(n),[usagePath]);n=requests.length;await tables(['events','runs']);await flush();assert.deepEqual(requests.slice(n),[],'model commits must not recalculate the usage analysis');
 let release;apiOverrides.set('/api/usage',new Promise(resolve=>release=resolve));n=requests.length;
-const firstRead=tables(['runs']);await flush();const secondRead=tables(['usage']),thirdRead=tables(['quota_observations']);await flush();
+const firstRead=tables(['usage']);await flush();const secondRead=tables(['usage']),thirdRead=tables(['quota_observations']);await flush();
 assert.deepEqual(requests.slice(n),[usagePath],'overlapping panel reads must share their first analysis round');
 apiOverrides.set('/api/usage',usage);release(usage);await Promise.all([firstRead,secondRead,thirdRead]);await flush();assert.deepEqual(requests.slice(n),[usagePath,usagePath],'queued table changes require exactly one later analysis round');
 apiOverrides.set('/api/compare',{compares:[]});await move('/compare');n=requests.length;await tables(['runs']);await flush();assert.deepEqual(requests.slice(n),['/api/compare']);
@@ -925,7 +924,7 @@ control('design-edit-cancel').onclick();assert.equal(input.value,'대기 글');a
 input.value='   ';input.oninput();assert.equal(control('design-send').hidden,true);assert.equal(control('design-stop').hidden,false);
 const file=new Blob(['첨부'],{type:'text/plain'});file.name='note.txt';
 control('design-file-input').onchange({target:{files:[file],value:''}});await flush();
-assert.match(control('design-files').textContent,/note.txt/);assert.equal(control('design-send').hidden,false,'attachment-only send');assert.equal(control('design-stop').hidden,true);
+assert.match(control('design-files').textContent,/note.txt/);assert.equal(control('design-send').hidden,false,'attachment-only send');assert.equal(control('design-stop').hidden,true);const keptBlob=composeRecords.get(7).files[0].blob;input.value='다시 저장';input.dispatchEvent({type:'input'});await flush();assert.equal(composeRecords.get(7).files[0].blob,keptBlob,'a text-only save rebuilt the unchanged attachment Blob');input.value='';input.dispatchEvent({type:'input'});await flush();
 control('design-files').querySelector('[data-remove-file]').onclick();assert.equal(control('design-send').hidden,true);assert.equal(control('design-stop').hidden,false);
 input.value='추가 지시';input.oninput();assert.equal(control('design-send').hidden,false);assert.equal(control('design-stop').hidden,true);assert.equal(control('design-send').getAttribute('aria-label'),'보내기 (Ctrl+Enter)');actionReading();
 input.value='';input.oninput();assert.equal(control('design-send').hidden,true);assert.equal(control('design-stop').hidden,false);

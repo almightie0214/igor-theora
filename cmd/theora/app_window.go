@@ -7,7 +7,7 @@ func appWindowTarget(uri string) (inside, external bool) {
 	if err != nil {
 		return false, false
 	}
-	inside = u.Scheme == "http" && u.Host == "127.0.0.1:7470"
+	inside = u.Scheme == "http" && u.Host == appHost
 	return inside, !inside && (u.Scheme == "http" || u.Scheme == "https")
 }
 

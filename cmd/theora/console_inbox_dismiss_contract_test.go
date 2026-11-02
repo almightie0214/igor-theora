@@ -206,7 +206,7 @@ func consoleDismissHide(t *testing.T) {
 		t.Fatal(out.Code, out.Body.String(), err)
 	}
 	task, err := s.Task(context.Background(), ref)
-	if err != nil || task.Status != graph.Blocked || task.BlockedReason != "needs_input: Which?" {
+	if err != nil || task.Status != graph.Blocked || task.BlockedReason != "Which?" {
 		t.Fatal(task, err)
 	}
 }
@@ -244,7 +244,7 @@ func consoleDismissNewStop(t *testing.T) {
 	if err := s.Retry(context.Background(), ref, "human"); err != nil {
 		t.Fatal(err)
 	}
-	consoleNeedsInput(t, s, dir, ref, "Which?", 2)
+	consoleBlockedTask(t, s, dir, ref, "Which?", 2)
 	rows := consoleInboxOf(t, s, dir)
 	if len(rows) != 1 || rows[0]["key"] == key || rows[0]["text"] != row["text"] {
 		t.Fatalf("new stop: %+v, old: %+v", rows, row)
@@ -269,26 +269,29 @@ func consoleDismissPrune(t *testing.T) {
 func consoleDismissWriteError(t *testing.T) {
 	testHome(t)
 	dir, s, _, h, row := newConsoleDismiss(t)
-
-	if err := os.MkdirAll(consoleInboxPath(dir)+".tmp", 0o700); err != nil {
-		t.Fatal(err)
-	}
-	out := consolePost(h, "/inbox/dismiss", fmt.Sprintf(`{"keys":[%q]}`, row["key"]))
-	if out.Code != 500 {
+	key := row["key"].(string)
+	dismissConsoleKeys(t, h, "prior")
+	// A read-only file in a read-only directory cannot be replaced on either platform.
+	chmodInbox(t, dir, 0o400, 0o500)
+	t.Cleanup(func() { chmodInbox(t, dir, 0o600, 0o700) })
+	if out := consolePost(h, "/inbox/dismiss", fmt.Sprintf(`{"keys":[%q]}`, key)); out.Code != 500 {
 		t.Fatal(out.Code, out.Body.String())
 	}
 	if rows := consoleInboxOf(t, s, dir); len(rows) != 1 {
-		t.Fatal(rows)
+		t.Fatal("a failed write changed the inbox", rows)
 	}
-	if err := os.Remove(consoleInboxPath(dir) + ".tmp"); err != nil {
+	dismissConsoleKeys(t, h, "prior") // An already saved key writes nothing.
+	checkConsoleDismissFile(t, dir, []string{"prior"})
+}
+
+func chmodInbox(t *testing.T, dir string, file, folder os.FileMode) {
+	t.Helper()
+	if err := os.Chmod(consoleInboxPath(dir), file); err != nil {
 		t.Fatal(err)
 	}
-	dismissConsoleKeys(t, h, row["key"].(string))
-	if err := os.Mkdir(consoleInboxPath(dir)+".tmp", 0o700); err != nil {
+	if err := os.Chmod(filepath.Dir(consoleInboxPath(dir)), folder); err != nil {
 		t.Fatal(err)
 	}
-	dismissConsoleKeys(t, h, row["key"].(string)) // No new keys must not attempt a write.
-	checkConsoleDismissFile(t, dir, []string{row["key"].(string)})
 }
 
 func dismissConsoleKeys(t *testing.T, h http.Handler, keys ...string) {
@@ -304,7 +307,7 @@ func dismissConsoleKeys(t *testing.T, h http.Handler, keys ...string) {
 func newConsoleDismiss(t *testing.T) (string, *store.Store, graph.TaskRef, http.Handler, consoleRow) {
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
-	consoleNeedsInput(t, s, dir, ref, "Which?", 1)
+	consoleBlockedTask(t, s, dir, ref, "Which?", 1)
 	rows := consoleInboxOf(t, s, dir)
 	if len(rows) != 1 || len(rows[0]["key"].(string)) != 16 {
 		t.Fatalf("inbox: %+v", rows)

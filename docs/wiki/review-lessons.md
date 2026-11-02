@@ -140,10 +140,10 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 
 ## 푸시 알림 ([[push-notifications]])
 
-`telegram-to-push`의 `push-wire`·`push-devices`·`push-notices`·`notice-watch`·`push-device-ui`·`drop-telegram`·`goal-review` 검토에서 나온 교훈이다. 검증 실행 결과는 교훈 자료의 서술이며 이 위키가 다시 실행하지 않았다.
+`telegram-to-push`의 `push-wire`·`push-devices`·`push-notices`·`notice-watch`·`push-device-ui`·`drop-telegram`·`goal-review` 검토와 `cleanup-console`의 `push-bodyless` 검토에서 나온 교훈이다. 검증 실행 결과는 교훈 자료의 서술이며 이 위키가 다시 실행하지 않았다.
 
 - **L14538.0 — 클라이언트 timeout과 keep-alive 끄기는 transport의 비동기 연결 수립을 끝내지 않는다.** `cmd/theora/push_wire.go`의 전송 소유점이 요청이 취소돼도 DNS·TCP dial과 TLS handshake가 요청과 분리된 transport context로 계속될 수 있다는 점을 놓쳤다. `pushConnections.connect`가 소유 context로 수립하고 `close()`가 늦은 시작을 막고 진행 중 수립을 합류한 뒤 연결을 닫는다. 가짜 dial을 넣은 실제 `http.Transport`와 `net.Pipe` TLS handshake로 취소·합류·10초 기한을 검사했다고 자료는 적는다.
-- **L14683.0 — 같은 id·endpoint는 구독의 수명 신원이 아니다.** 늦게 온 만료(404·410) 응답이 같은 endpoint로 다시 등록한 새 구독을 지웠다. `push_devices.go`의 `expire`·`sent`가 flight 시작 때의 구독 값 전체와 현재 저장 값을 같은 잠금 안에서 비교하고, 만료·해제는 같은 기기의 형제 flight를 `cancelFlights`로 취소한다. 명시 해제는 반환 전에 합류한다.
+- **L14683.0 — 같은 id·endpoint는 구독의 수명 신원이 아니다.** 늦게 온 만료(404·410) 응답이 같은 endpoint로 다시 등록한 새 구독을 지웠다. `push_devices.go`의 `expire`가 flight 시작 때의 구독 값 전체와 현재 저장 값을 같은 잠금 안에서 비교하고(당시에는 발신 위치를 적는 `sent`도 같은 비교를 했으나 위치 기록은 이후 없어졌다), 만료·해제는 같은 기기의 형제 flight를 `cancelFlights`로 취소한다. 명시 해제는 반환 전에 합류한다.
 - **L14683.1 — 이미 있는 원자 저장기를 다시 구현하지 않는다.** `push_state.go`의 `pushWrite`가 공용 `writeConfigJSON`의 임의 디렉터리 지원을 쓰지 않고 파일 교체 절차를 복제했다. 공용 writer 호출과 경로 없는 오류 변환으로 바꾸고, 설정·데이터 두 저장이 같은 경로를 쓰게 했다.
 - **L14793.0 — 삭제 방지 표식은 "엔진이 만든 전달"의 증거가 아니다.** `newchat` 표식과 request_id만으로 전달 첫 입력을 판정해, 삭제 뒤 같은 접미의 사용자 입력이 알림이 될 수 있었다. 실제 생성 소유자인 `addInputChat`이 대상 chat·turn 출처(`delivery:`)를 같은 transaction에 기록하고 `DesignNotices`가 그 표식만 읽는다. 예약 접두 request_id는 일반 입력·선택 답·사전 조회가 중복 조회 전에 거부한다 ([[storage-sqlite]]).
 - **L14793.1 / L14843.0 — 판정의 영향을 분리하지 못하는 테스트는 잘못된 구현도 통과시킨다.** 승인 결정과 턴 완료, 중복 출처의 임계 초과가 한 사례에 섞여 있었고, 예약 접두 사례는 일치하는 이전 요청이 없어 "기존 요청 우선 반환" 경계를 시험하지 못했다. 각 조건을 독립시키고(결정 직후 미답·활성 run 상태에서 재조회, 중복 출처만의 합 45%/중복 계산 90%), 실제로 일치하는 이전 행을 준비해 공개 경계가 거부하는지 확인했다 (`DESIGN §3.3`).
@@ -151,7 +151,8 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 - **L14900.1 / L14995.0 — 독립 진행·경합 검사는 "시작했다"가 아니라 "그 지점에 도달했다"를 신호로 기다린다.** 느린 A가 끝나기 전에 B가 저장을 마쳤는지, 홈 신호·등록이 같은 잠금에 닿았는지를 최종 위치만으로 추론했다. B 위치의 저장 성공 신호를 기다린 뒤에야 A를 해제하고, `noticeMu`를 `sync.Locker`로 표현해 테스트 래퍼의 Lock 진입으로 두 경로의 도달을 고정한다. 홈 신호·잠금을 제거하는 변이가 실패함을 자료가 확인했다.
 - **L14935.0 — 긴 버튼 묶음은 휴대폰 넘침을 책임지는 공용 묶음에 둔다.** 기기 알림의 세 버튼이 짧은 저장·취소용 `key-actions`만 써 본문 밖으로 넘쳤다. `44-settings.js`의 묶음에 공용 `row`를 더했다. 자료는 정적 규칙 확인만 했고 화면 실측은 하지 않았다고 적는다.
 - **L14995.1 / L14995.2 — 전용 계약을 지울 때 같이 들어 있던 일반 약속과 일반 설명을 남긴다.** 전용 Telegram 최상위 테스트 안의 받은편지함 검사까지 지워졌고, 채널 이름 삭제가 저장 대화 집계 규칙과 push 사건 범위 문장까지 바꿔 적었다. 일반 약속은 `TestConsoleInbox`와 `docs/core/TESTS.md`로 옮기고, DESIGN §15.2·§18.3·§18.4·§18.11·§19.1·§19.2·§19.11 문장을 실제 조회·수집 경로(`design_choices`·`design_unread`·`pushSystemNotices`, 당시에는 `consoleHandoverInbox`도 포함)와 대조해 고쳤다.
-- **L15459.0 — 새 플랫폼 문구는 만드는 순간과 응답 순간에 선택 언어를 쓴다.** push 생성자(`pushJudgeNotice`, `pushStore.test`)가 문구를 한국어로 고정했고 HTTP 응답이 내부 영어 오류를 그대로 냈다. 생성자에 `lang.Current()`/`lang.Text`를 적용하고 `console_push.go`의 `consolePushJSON`을 모든 push 응답의 출력 경계로 삼았다(구독 baseline 실패·상태 파일 오류·공통 보안 거부 포함). 상태 코드·사건 키·저장된 journal 글은 유지한다. 번역 id는 `core/lang/<code>/notice.json`에 있다.
+- **L15459.0 — 새 플랫폼 문구는 만드는 순간과 응답 순간에 선택 언어를 쓴다.** HTTP 응답이 내부 영어 오류를 그대로 냈고 알림 문구는 한국어로 고정돼 있었다. `console_push.go`의 `consolePushJSON`을 모든 push 응답의 출력 경계로 삼아 알려진 플랫폼 오류만 `lang.Current()`로 번역한다(상태 파일 오류·공통 보안 거부 포함, 상태 코드는 유지). 알림 문구를 만들고 저장하던 생성자와 journal은 본문 없는 푸시로 바뀌며 없어졌고, 남은 고정 문구는 서비스 worker의 일반 알림 하나뿐이라 서버가 `/push-worker.js`를 낼 때 번역한다. 번역 id는 `core/lang/<code>/notice.json`에 있다.
+- **L18624.0 — 병렬로 도는 대역의 공유 카운터는 한 곳에서 보호한다.** `sendPending`이 기기마다 `go sendDevice`를 띄우고 `sendDevice`는 상태 잠금을 잡기 전에 transport를 부르므로, 맨 함수 타입인 `pushTestTransport` 대역은 직렬로 실행되지 않는다. 본문 없는 푸시를 재작성하면서 이전에 `mu.Lock()`으로 지키던 `sends++`가 `checkPushBodyless`와 `checkPushSendInFlight`에서 잠금 없는 공유 카운터가 되어 data race가 났다. 잠금을 가진 `pushSends`(`add`/`count`) 하나를 두 자리가 함께 쓰도록 고쳤고 같은 원인의 다른 transport 대역(`notice_watch_test.go`의 `pushWatchSends` 등)은 채널로 세거나 해당하지 않음을 검색으로 확인했다고 자료는 적는다. 자료에 따르면 `add()`의 잠금을 일시 제거하면 `-race`에서 DATA RACE와 `sends 1 devices 2`(증가 유실) 실패가 관찰됐고 되돌린 뒤에는 통과했다. 이 위키는 다시 실행하지 않았다 ([[push-notifications]]).
 
 ## MCP·증거 ([[mcp-and-landing-check]])
 

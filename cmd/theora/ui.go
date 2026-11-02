@@ -24,7 +24,7 @@ func uiCommand(ctx context.Context, command, project, wakeAt string) error {
 }
 
 func ui(ctx context.Context, project, wakeAt string) error {
-	return uiAtAddress(ctx, project, "127.0.0.1:7470", wakeAt)
+	return uiAtAddress(ctx, project, appHost, wakeAt)
 }
 
 func uiAtAddress(ctx context.Context, project, address, wakeAt string) (err error) {

@@ -360,7 +360,7 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 			consoleExecutionRow(control, row, t, details[key].Execution, run, ok)
 			ts = append(ts, row)
 		}
-		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "priority": g.Priority, "summary": g.Summary, "status": status, "closed": status == "closed", "stopped": g.Stopped, "done": done, "total": len(tasks), "issue": g.Issue, "issue_wait": goalIssueWait(g), "issue_close_failed": issueFailure})
+		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "priority": g.Priority, "summary": g.Summary, "status": status, "closed": status == "closed", "stopped": g.Stopped, "done": done, "total": len(tasks), "issue": g.Issue, "issue_close_failed": issueFailure})
 	}
 	consoleLinks(ts)
 	sort.Slice(gs, func(i, j int) bool { return consoleGoalLess(gs[i], gs[j]) })
@@ -376,8 +376,6 @@ func consoleRunStage(row consoleRow, t graph.Task, run store.Run, ok bool) {
 		row["stage"] = "merge"
 	}
 }
-
-func goalIssueWait(graph.Goal) bool { return false }
 
 func consoleGoalLess(a, b consoleRow) bool {
 	open := func(g consoleRow) bool {
@@ -415,11 +413,7 @@ func consoleTaskRow(t graph.Task, beforeEdges, afterEdges []graph.Edge, done map
 }
 
 func consoleTaskNotice(t consoleRow) consoleRow {
-	kind, text := "blocked", t["blocked_reason"].(string)
-	if strings.HasPrefix(text, "needs_input: ") {
-		kind, text = "needs_input", strings.TrimPrefix(text, "needs_input: ")
-	}
-	return consoleRow{"kind": kind, "goal": t["goal"], "task": t["id"], "seq": t["seq"], "title": t["title"], "text": text, "at": t["updated_at"], "url": ""}
+	return consoleRow{"kind": "blocked", "goal": t["goal"], "task": t["id"], "seq": t["seq"], "title": t["title"], "text": t["blocked_reason"], "at": t["updated_at"], "url": ""}
 }
 
 func consoleSystemInbox(d *consoleData) {

@@ -32,7 +32,7 @@ function draw(markup,name) {
  assert.ok(table,`${name} is not rendered with the shared table frame`);
  return table;
 }
-const PAGE_TABLES=['usage','compare-pairs','markdown'];
+const PAGE_TABLES=['compare-pairs','markdown'];
 const rows=table=>table.querySelectorAll('tbody tr');
 const heads=table=>table.querySelector('thead').querySelectorAll('th');
 const values=(table,key)=>rows(table).map(row=>row.querySelector(`[data-col="${key}"]`).textContent);
@@ -92,57 +92,6 @@ click(table,'status');assert.deepEqual(rows(table).map(row=>row.id),['project-go
 click(table,'status');assert.deepEqual(rows(table).map(row=>row.id),['project-goal-g1','project-goal-g2','project-goal-g3']);
 assert.ok(table.querySelectorAll('th').every(head=>head.getAttribute('aria-sort')==='none'));
 console.log('PASS projects and project-goals: shared columns/boundaries, numeric progress/running order, links/actions, status sort survives an added Goal and third press restores response order');
-const configs=[['goal',true,false],['goal',false,false],['stage',false,false],['model',false,true]];
-const usageData=([by,jev,model])=>({total:{uncached:2100,input:5800,output:2100,[model?'responses':'runs']:2100,...(jev?{jev:2100}:{})},rows:[
- {id:by==='stage'?'implementer':'high',uncached:1200,input:4000,output:1200,runs:1200,responses:1200,failed:1200,jev:'$1200.0000'},
- {id:by==='stage'?'reviewer':'low',uncached:900,input:1800,output:900,runs:900,responses:900,failed:900,jev:'$900.0000'}
-]});
-const cacheRaw=['',''];
-const rawOf=key=>key==='jev'?['1200.0000','900.0000']:key==='cache'?cacheRaw:key==='input'?['4000','1800']:['1200','900'];
-const usageView=config=>V.usage(usageData(config),[],config[0]);
-const pageWrites=writes.length,remembered=[];
-for(const [n,config] of configs.entries()) {
- const [by,jev,model]=config,cols=[by,'uncached','input','cache','output',model?'responses':'runs',...(model?[]:['failed']),...(jev?['jev']:[])];
- table=draw(usageView(config),'usage');
- frame(table,cols,by);
- assert.deepEqual(table.querySelectorAll('th').map(head=>head.textContent),[by==='goal'?'Goal':by==='stage'?'역할':'모델','uncached 입력','전체 입력 (캐시 포함)','캐시 히트','출력',model?'응답 수':'run 수',...(model?[]:['실패']),...(jev?['Jev (추정)']:[])]);
- const original=values(table,by);
- for(const key of cols.slice(1)) {
-  assert.deepEqual(rows(table).map(row=>row.querySelector(`[data-col="${key}"]`).getAttribute('data-sort-value')),rawOf(key),by+' '+key+' raw numeric values');
-  click(table,key);assert.deepEqual(values(table,by),key==='cache'?original:[original[1],original[0]],by+' '+key+' ascending');assert.equal(mark(table,key),'ascending');
-  click(table,key);assert.deepEqual(values(table,by),original,by+' '+key+' descending');
-  click(table,key);assert.deepEqual(values(table,by),original,by+' '+key+' default');assert.equal(mark(table,key),'none');
- }
- for(let move=0;move<=n;move++)press(table,by,'ArrowLeft');
- remembered.push(widths(table));
-}
-for(const [n,config] of configs.entries()) {
- table=draw(usageView(config),'usage');
- assert.deepEqual(widths(table),remembered[n],'usage configuration lost its own page widths: '+config.join('/'));
-}
-assert.equal(writes.length,pageWrites,'usage widths or sorting wrote to localStorage');
-console.log('PASS usage: goal with/without Jev, stage runs and model responses have shared heads/boundaries; recorded numeric tokens sort by raw numbers, unavailable cache rates keep response order; each configuration keeps isolated page widths');
-const cacheData={total:{uncached:80,input:1010,output:501,responses:4},rows:[
- {id:'high',uncached:70,input:1000,output:500,responses:2},
- {id:'none',uncached:0,input:0,output:0,responses:1},
- {id:'zero',uncached:10,input:10,output:1,responses:1}
-]};
-table=draw(V.usage(cacheData,[],'goal'),'usage');
-frame(table,['goal','uncached','input','cache','output','responses'],'goal');
-assert.deepEqual(table.querySelectorAll('th').map(head=>head.textContent),['Goal','uncached 입력','전체 입력 (캐시 포함)','캐시 히트','출력','응답 수'],'cache 히트 sits right after 전체 입력');
-assert.deepEqual(values(table,'cache'),['—','—','—'],'positive, absent and zero aggregate ratios all lack per-field evidence');
-assert.deepEqual(rows(table).map(row=>row.querySelector('[data-col="cache"]').getAttribute('data-sort-value')),['','',''],'unverified ratios cannot sort as confirmed numeric values');
-for(const row of rows(table)) {
- const note=row.querySelector('[data-col="cache"] [data-tip]');
- assert.equal(note.dataset.tip,'수치별 제공 여부 미확인');assert.equal(note.getAttribute('tabindex'),'0');
-}
-assert.deepEqual(values(table,'input'),['1,000','0','10'],'recorded tokens remain visible');
-assert.deepEqual(rows(table).map(row=>row.querySelector('[data-col="input"]').getAttribute('data-sort-value')),['1000','0','10']);
-const cacheOrder=values(table,'goal');
-click(table,'cache');assert.deepEqual(values(table,'goal'),cacheOrder,'equal unavailable values retain response order');assert.equal(mark(table,'cache'),'ascending');
-click(table,'cache');click(table,'cache');
-assert.match(V.usageSummary(cacheData.total),/전체 입력 \(캐시 포함\) 1,010 · 캐시 히트 — \(수치별 제공 여부 미확인\) · 출력 501/);
-assert.match(V.usageSummary({uncached:0,input:0,output:0,responses:0}),/캐시 히트 — \(수치별 제공 여부 미확인\)/);
 const judge={name:'Jev',status:'정상',url:'https://typesafe.example/',today:{requests:1200,input:1200,output:1200,cost:'$12.0000'},month:{requests:900,input:900,output:900,cost:'$9.0000'},all:{requests:2000,input:2000,output:2000,cost:'$20.0000'}};
 table=draw(V.judgeUsage(judge),'jev-usage');
 frame(table,['period','requests','input','output','cost'],'period');

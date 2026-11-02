@@ -295,7 +295,7 @@ func consoleProjectDoneFilter(all []consoleRow, selected []string, projects []co
 		if option == nil {
 			prefix := prefixes[row["project"].(string)]
 			if prefix == "" {
-				prefix = "G"
+				prefix = goalDefaultPrefix
 			}
 			option = consoleRow{"value": key, "label": fmt.Sprintf("%s-%v | %s", prefix, row["goal_seq"], row["goal_title"]), "count": 0}
 			byGoal[key] = option

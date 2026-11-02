@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {document,run,flush,move,rows,goals,V,executionControls,dispatch,push,storage,back,boot,mediaChange,projects} from './console_dom_fixture.mjs';
 const $=s=>document.querySelector(s), all=s=>document.querySelectorAll(s);
 const base={...rows[0],project:'A',project_name:'Alpha',goal:'g',goal_seq:7,goal_title:'Column Goal',execution_control:{generation:1000,available:true}};
-rows.splice(0,rows.length,...['running','ready','pending','blocked','done','paused'].map((status,i)=>({...base,id:status,seq:530+i,title:'Task '+status,status:status==='running'?'ready':status,stage:status==='running'?'goal_review':'',round:2,deps:status==='pending'?['ready']:[],blocked_reason:status==='blocked'?'needs_input: choose branch\nsecond line':'',execution:{selected:status==='running',active:status==='running',stopping:false}})));
+rows.splice(0,rows.length,...['running','ready','pending','blocked','done','paused'].map((status,i)=>({...base,id:status,seq:530+i,title:'Task '+status,status:status==='running'?'ready':status,stage:status==='running'?'goal_review':'',round:2,deps:status==='pending'?['ready']:[],blocked_reason:status==='blocked'?'choose branch\nsecond line':'',execution:{selected:status==='running',active:status==='running',stopping:false}})));
 goals.splice(0,goals.length,{project:'A',id:'g',seq:7,title:'Column Goal',status:'open',done:1,total:6,tasks:rows.map(t=>({...t}))});
 run(`
  doneRows=null;
@@ -319,7 +319,7 @@ console.log('PASS board header sorting within groups, numeric Goal and seq ties,
  const task={...base,status:'ready',attempt:2,round:3,stage:'',deps:['dep'],waits:[],execution:null};
  for(const [patch,text] of [
   [{status:'done'},''],
-  [{status:'blocked',blocked_reason:'needs_input: choose\nsecond'},'choose'],
+  [{status:'blocked',blocked_reason:'choose\nsecond'},'choose'],
   [{status:'running',stage:'review'},'검토 · 시도 2 · 검토 3회차'],
   [{status:'running'},'단계 대기 · 시도 2 · 검토 3회차'],
   [{status:'pending'},'선행 대기: dep'],
@@ -328,7 +328,7 @@ console.log('PASS board header sorting within groups, numeric Goal and seq ties,
   [{execution:{stopping:true,active:true},waits:['dep'],status:'paused'},'일시정지 중 · 중단·정리 확인 대기'],
   [{execution:{active:true},status:'blocked',stage:'implement'},'구현 · 시도 2 · 검토 3회차'],
   [{execution:{active:true}},'실행 중 · 시도 2 · 검토 3회차'],
-  [{execution:{},status:'blocked',waits:['dep'],blocked_reason:'needs_input: choose\nsecond'},'choose'],
+  [{execution:{},status:'blocked',waits:['dep'],blocked_reason:'choose\nsecond'},'choose'],
   [{execution:{selected:true},status:'paused',waits:['ready']},'파일 대기: T-531'],
   [{execution:{},status:'paused'},'일시정지 · 시작 대기'],
   [{execution:{selected:true},status:'paused'},'일시정지 · 실행 대기'],

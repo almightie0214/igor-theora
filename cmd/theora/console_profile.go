@@ -81,11 +81,8 @@ func refreshProfiles(ctx context.Context, project string, urls profileURLs) {
 		return
 	}
 	// A failed cache write leaves the old file whole; the next read asks again.
-	data, _ := json.Marshal(profiles)
-	temp := profilesPath(project) + ".tmp"
-	if os.MkdirAll(filepath.Dir(temp), 0o700) != nil || os.WriteFile(temp, data, 0o600) != nil || os.Rename(temp, profilesPath(project)) != nil {
-		_ = os.Remove(temp)
-	}
+	path := profilesPath(project)
+	_ = writeConfigJSON(filepath.Dir(path), filepath.Base(path), profiles)
 }
 
 func askProfile(ctx context.Context, provider, path string, urls profileURLs, old accountProfile) accountProfile {

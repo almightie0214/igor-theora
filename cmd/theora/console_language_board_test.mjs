@@ -42,7 +42,7 @@ translated(render(V.stale(new Date(now).toISOString(),'old')));
 const control={generation:1,available:true,auto_start:false};
 setExecutionControls({A:control,B:control});
 const base={...rows[0],project:'A',project_name:user[0],goal_title:user[1],title:user[2],goal:'g',execution_control:control,attempt:2,round:3};
-rows.splice(0,rows.length,...['running','paused','blocked','pending','ready'].map((status,i)=>({...base,id:'t'+i,seq:i+1,status,stage:'implement',blocked_reason:'needs_input: '+user[3],deps:['t3'],links:i?['t0']:[],waits:i===4?['t0']:[],execution:{selected:i===0,active:i===0,stopping:false}})));
+rows.splice(0,rows.length,...['running','paused','blocked','pending','ready'].map((status,i)=>({...base,id:'t'+i,seq:i+1,status,stage:'implement',blocked_reason:user[3],deps:['t3'],links:i?['t0']:[],waits:i===4?['t0']:[],execution:{selected:i===0,active:i===0,stopping:false}})));
 goals.splice(0,goals.length,{...goals[0],project:'A',project_name:user[0],id:'g',title:user[1],status:'open',priority:1,stopped:true,total:5,done:0,waits_for:[{kind:'dep',goal:'g',seq:1}]});
 boot('http://fixture.invalid/tasks?project=A');await flush();
 translated($('content'));
@@ -80,7 +80,7 @@ const nested=$('log-run-3');assert.ok(nested);assert.equal(nested.parentElement.
 translated(nested);translated($('log-run-2').querySelector('.run-heading'));
 const chip=nested.querySelector('.kind-chip');assert.ok(chip.classList.contains('kind-error'));assert.equal(chip.textContent,english?'Failed':'실패');
 const failed=render(V.eventChip({kind:'tool_result',label:'실패',tone:'error'}));translated(failed);assert.ok(failed.querySelector('.kind-error'));
-for(const label of ['read_file','list_dir','search','edit_file','write_file','delete_file','run','submit','ask_user','submit_review','모델','모델 전환','응답 모델','캐시 갱신','needs_input'])translated(render(V.eventChip({kind:'note',label})));
+for(const label of ['read_file','list_dir','search','edit_file','write_file','delete_file','run','submit','submit_review','모델','모델 전환','응답 모델','캐시 갱신'])translated(render(V.eventChip({kind:'note',label})));
 console.log('PASS '+code+' raw merge gate grouped under merge run, English display, unchanged failure tone');
 
 for(const [kind,icon] of [['api_key','trash'],['oauth','x']]){

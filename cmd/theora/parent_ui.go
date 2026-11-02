@@ -15,7 +15,7 @@ func parentUISettings(project string, opts parentOptions) *parentUIOptions {
 	if opts.ui != nil {
 		return opts.ui
 	}
-	return &parentUIOptions{address: "http://127.0.0.1:7470", pidPath: runtimePath(project, "ui.pid"), start: startConsoleProcess}
+	return &parentUIOptions{address: appAddress, pidPath: runtimePath(project, "ui.pid"), start: startConsoleProcess}
 }
 
 func startParentUI(ctx context.Context, project string, opts parentOptions) {

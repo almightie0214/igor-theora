@@ -24,10 +24,10 @@ MCP 도구 결과의 이미지는 `Spec.Look` 콜백으로 보내 `look`과 같�
 
 착륙 확인은 merge 조건이 아니라 **done 뒤의 앱 확인**이다.
 
-1. **요청.** 마지막 Task 완료 저장 직전, `roles.checker` 설정 + 병합 head의 `theora.check.json` + Goal 설계(또는 연결된 확인 수정 Goal)가 모두 있으면 완료 run에 `landing_check_request` note를 Goal당 하나 남긴다 (`core/engine/check.go`, 수정 Goal은 `check_fix.go`, packet은 `check_packet.go`). 조건이 빠지면 INFO `landing check: none ...`을 남긴다.
+1. **요청.** 마지막 Task 완료 저장 직전, `roles.checker` 설정 + 병합 head의 `theora.check.json` + Goal 설계(`goal.Design`)가 모두 있으면 완료 run에 `landing_check_request` note를 Goal당 하나 남긴다 (`core/engine/check.go`의 `requestCheck`, 정의 파싱과 packet은 `check_packet.go`). 조건이 빠지면 INFO `landing check: none <goal> <checker off|no design|no definition>`을 남긴다.
 2. **정의** (`theora.check.json`, 이 저장소에도 있다): `run_allow`(checker가 쓸 argv 접두), 선택 `serve{argv,url}`(`{port}` 치환), 선택 `timeout`. 신뢰하는 저장소의 실행 정의이지 OS sandbox가 아니다.
 3. **실행.** 보조 worker가 `.theora/worktrees/check`를 main head에 만들고 serve를 띄워 HTTP 응답을 받은 뒤에만 checker를 부른다. 정의 오류·serve 실패·응답 전 종료·timeout은 checker 없이 `앱 시작` fail 항목이 된다. checker는 `look`(path는 worktree/`{tmp}`, url은 이번 serve와 같은 origin만)과 MCP로 앱을 조작하며 `submit_check{items}`(0–20개, result `pass|fail|manual`, reason, evidence 이름)로 끝낸다. 직접 얻은 증거 없이 pass라 하지 않고, 임시 환경에서 재현할 수 없는 항목은 `manual`이다.
 4. **증거.** `.theora/evidence/<goal>/check-<run>/`에 이미지·serve.log·report.md를 남긴다.
-5. **실패 처리.** 성공한 확인에 fail이 있고 대상이 확인 수정 Goal이 아니면 `check-<run>` Goal과 `fix` Task 하나를 `Store.AddCheckFix`가 한 transaction으로 등록·시작한다. 수정 Task의 implementer·reviewer 입력에는 `# Landing check`로 결과를 싣는다. 수정 Goal 뒤 재확인이 다시 fail이면 사람에게 넘겨 반복 생성을 막는다. 알림은 받은편지함에만 보이고 푸시 사건 원천에는 들어 있지 않다 ([[push-notifications]]).
+5. **결과는 기록으로만 남는다.** checker run의 결과(`checkResult`의 항목들)는 run 행과 위 증거 디렉터리의 `report.md`에 있다. fail 항목이 있어도 확인 수정 Goal이나 Task를 자동으로 등록하지 않고(`Store.AddCheckFix`·`check_fix.go`는 현재 코드에 없다), 받은편지함 행이나 푸시 사건도 만들지 않는다 (`cmd/theora/console_inbox.go`의 `consoleActionInbox`와 `console_snapshot.go`의 받은편지함 원천에 착륙 확인이 없고, 푸시 원천에도 없다, [[push-notifications]]). 결과를 소비하는 다른 코드 경로는 찾지 못했다. 요청 재시도는 `PendingChecks`가 정한다: 성공한 run이 있으면 끝이고, interrupted가 아닌 실패가 두 번이면 더 시작하지 않는다 (`core/store/check.go`의 `pendingChecksSQL`).
 
 check-mcp 설계(`docs/design/check-mcp.md`)의 의도는 checker가 임시 CDP 스크립트 대신 사용자가 mcp.json에 붙인 브라우저 조작 MCP(기준: Playwright MCP)로 화면을 보며 단계적으로 확인하게 하는 것이다. 브라우저 조작 자체는 사용자가 설치한 MCP 서버가 맡고 Theora는 연결 범위와 이미지 전달만 넓힌다. 실제 Playwright MCP로 착륙 확인이 성공했는지는 이 위키가 확인하지 못했다.

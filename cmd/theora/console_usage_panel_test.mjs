@@ -14,7 +14,7 @@ for(const [hours,minutes,want] of [[53,0,'2일 5시간 후'],[53,30,'2일 5시�
  const at=new Date(now+hours*3600000+minutes*60000).toISOString();
  assert.equal(V.relative(at,now),want);
 }
-for(const [render,hours,want] of [[V.resetText,53,'2일 5시간 후'],[V.resetText,-79,'리셋 지남'],[V.doneTime,-79,'3일 7시간 전']]) {
+for(const [render,hours,want] of [[V.resetText,53,'2일 5시간 후'],[V.resetText,-79,'리셋 지남']]) {
  assert.equal(render(new Date(now+hours*3600000).toISOString(),now),want);
 }
 const dayReset=new Date(now+53*3600000).toISOString();

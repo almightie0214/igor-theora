@@ -48,7 +48,7 @@ const room={chat:{id:7,project:'A',project_name:authored[0],title:'retro 카드 
  {id:13,text:'설계 리뷰 · draft r2',answer:'설계 리뷰 r2: PASS. '+reviewBody,delivery:'done'}
 ],drafts:[{id:'draft',title:authored[12],revision:2,ready:true,body:{design:authored[11],tasks:[]}}]};
 apiOverrides.set('/api/settings',settings);
-apiOverrides.set('/api/design',{chats:[room.chat,{id:8,project:'A',project_name:authored[0],title:'T-5 넘김 분석',pending:true,unread_answers:1},{id:9,project:'A',title:authored[12],error:'failure',unread_errors:2}]});
+apiOverrides.set('/api/design',{chats:[room.chat,{id:8,project:'A',project_name:authored[0],title:authored[1],pending:true,unread_answers:1},{id:9,project:'A',title:authored[12],error:'failure',unread_errors:2}]});
 apiOverrides.set('/api/design/7',room);
 apiOverrides.set('/design/choice/answer',{chat:7,turn:6});
 run('globalThis').crypto=webcrypto;
@@ -84,7 +84,6 @@ const titles=document.querySelector('.design-list').querySelectorAll('a.design-c
 assert.ok(titles.some(title=>(english?/^Retrospective card 12$/:/^회고 카드 12$/).test(title)),JSON.stringify(titles));
 assert.equal(document.querySelector('[data-message="14:user"] .design-message').textContent,english?'Let\'s discuss retrospective card 12':'회고 카드 12를 상담하자');
 assert.equal(document.querySelector('[data-message="15:user"] .design-message').textContent,authored[13]);
-assert.ok(titles.some(title=>(english?/^T-5 handover analysis$/i:/^T-5 넘김 분석$/).test(title)),JSON.stringify(titles));
 assert.match(document.querySelector('[data-message="1:system"]').textContent,english?/Design review r2 \(run 9\)/i:/설계 검토 r2 \(run 9\)/);
 assert.match(document.querySelector('[data-message="21:system"]').textContent,english?/Design review r3 \(run 11\)/i:/설계 검토 r3 \(run 11\)/);
 assert.equal(document.querySelector('[data-message="2:answer"] .error-text').textContent,english?'The user stopped generation.':rawStop);
@@ -151,7 +150,6 @@ snapshot.inbox=[
  {kind:'retro',id:'12',key:'retro:12',title:'retro title',text:authored[11],source:'original retro body'},
  {kind:'human_question',chat:8,question_seq:5,key:'human-question:5',title:'T-5'},
  {kind:'design_ready',chat:7,goal:'draft',revision:2,key:'ready:7',title:authored[12],text:authored[11]},
- {kind:'needs_input',goal:'g',task:'t',key:'input:1',text:authored[1]},
  {kind:'run_request',goal:'g',task:'t',seq:3,key:'request:3',title:'command',argv:'["echo","hello"]',text:authored[9]},
  {kind:'auth_paused',key:'auth',title:'account',text:''},
  {kind:'push_failed',key:'push',title:'push',text:''},

@@ -24,14 +24,14 @@ type consoleCall struct {
 }
 
 type consoleToolArgs struct {
-	Path, Pattern, Old, New, Content, Summary, Question string
-	Offset, Limit                                       int
-	Paths                                               []string
-	Argv                                                []string
-	CallID                                              string `json:"call_id"`
-	From, To, Verdict, Name, Reason                     string
-	Findings                                            []struct{ Severity string }
-	Edits                                               []struct{ Path, Old, New string }
+	Path, Pattern, Old, New, Content, Summary string
+	Offset, Limit                             int
+	Paths                                     []string
+	Argv                                      []string
+	CallID                                    string `json:"call_id"`
+	From, To, Verdict, Name, Reason           string
+	Findings                                  []struct{ Severity string }
+	Edits                                     []struct{ Path, Old, New string }
 }
 
 func consoleArguments(raw json.RawMessage) json.RawMessage {
@@ -95,8 +95,6 @@ func consoleArgsSummary(name string, args consoleToolArgs, text string) string {
 		text = args.To + " · " + strings.SplitN(args.Reason, "\n", 2)[0]
 	case "submit":
 		text = strings.SplitN(args.Summary, "\n", 2)[0]
-	case "ask_user":
-		text = args.Question
 	}
 	return text
 }

@@ -31,7 +31,6 @@ export const badge = (status,label) => {
  status=taskStatus({status});
  return `<span class="badge ${esc(status)}">${esc(label??statusName(status))}</span>`;
 };
-export const pendingButton = (text, title=t('다음 단계에서 연결할 쓰기 동작')) => `<button disabled title="${esc(title)}">${esc(text)}</button>`;
 // Touch reorder starts here; the row body stays a scroll so a swipe is not a priority write (§18.9).
 const orderHandle = () => `<button type="button" class="icon-btn order-handle" aria-label="${t('순서 이동')}" data-tip="${t('순서 이동')}">${icons.grip}</button>`;
 export const actionButton = (text, action, attrs='',kind='') => {
@@ -39,7 +38,7 @@ export const actionButton = (text, action, attrs='',kind='') => {
  const all=`data-action="${esc(action)}" ${attrs}`;
  const icon=action==='provider-disconnect'?(kind==='api_key'?'trash':'x'):action==='judge-delete'?'trash':action==='role-add'?'plus':action==='accounts-refresh'||action==='models-refresh'?'refresh':'';
  if(icon)return `<button type="button" class="icon-btn" aria-label="${esc(text)}" data-tip="${esc(text)}" ${all.replace(/class="[^"]*"/g,'')}>${icons[icon]}</button>`;
- return attrs.includes('role="menuitem"')||['account-cancel','goal-close','judge-delete','provider-disconnect','telegram-unbind','provider-key','judge-key','telegram-token'].includes(action)?`<button ${all}>${esc(text)}</button>`:smallButton(text,all);
+ return attrs.includes('role="menuitem"')||['account-cancel','goal-close','judge-delete','provider-disconnect','provider-key','judge-key'].includes(action)?`<button ${all}>${esc(text)}</button>`:smallButton(text,all);
 };
 export const relative = (value,now=Date.now()) => {
  const seconds = Math.floor((now-Date.parse(value))/1000);
@@ -73,7 +72,6 @@ export function stamp(at) {
  const kst=new Date(date.getTime()+9*3600000);
  return `${String(kst.getUTCFullYear()).padStart(4,'0')}-${pad(kst.getUTCMonth()+1)}-${pad(kst.getUTCDate())} ${pad(kst.getUTCHours())}:${pad(kst.getUTCMinutes())} KST`;
 }
-export const doneTime=(at,now=new Date())=>dateAt(at)?relative(at,Number(now)):'—';
 export function timeTag(at,now=Date.now(),text) {
  const date=dateAt(at);
  return date?`<time datetime="${esc(date.toISOString())}" tabindex="0" data-tip="${esc(stamp(at))}">${esc(text??relative(at,now))}</time>`:'—';

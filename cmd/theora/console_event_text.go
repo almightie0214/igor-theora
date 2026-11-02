@@ -2,11 +2,8 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"sort"
-	"strings"
 
-	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -17,24 +14,7 @@ func consoleEventSummary(event store.Event) (string, string) {
 	if event.Kind != "note" {
 		return event.Kind, consoleCut(event.Payload, 160)
 	}
-	var note struct {
-		Grant *struct {
-			By   string         `json:"by"`
-			Over map[string]int `json:"over"`
-		} `json:"line_grant"`
-	}
-	if json.Unmarshal([]byte(event.Payload), &note) != nil {
-		return consoleNoteText(event.Payload)
-	}
-	if note.Grant == nil {
-		return consoleNoteText(event.Payload)
-	}
-	var parts []string
-	for key, value := range note.Grant.Over {
-		parts = append(parts, fmt.Sprintf("%s +%d", key, value))
-	}
-	sort.Strings(parts)
-	return lang.Text(lang.Current(), "줄 예산 승인"), consoleRoleName(lang.Current(), note.Grant.By) + ": " + strings.Join(parts, ", ")
+	return consoleNoteText(event.Payload)
 }
 
 func consoleNoteText(payload string) (string, string) {

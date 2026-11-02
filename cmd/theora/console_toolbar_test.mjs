@@ -386,7 +386,6 @@ console.log('PASS comparison list/report headers, summary/cell formats, escaped 
  const root=document.createElement('div'),hostile='<img src=x onerror="bad"> \"',url='https://typesafe.invalid/?q=\" onclick=\"bad';
  const j={name:hostile,status:hostile,cap:hostile,url,today:{requests:1,input:2,output:3,cost:hostile},month:{requests:1,input:2,output:3,cost:hostile},all:{requests:1,input:2,output:3,cost:hostile}};
  for(const html of [V.judgeLine(j),V.judgeUsage(j)]){root.innerHTML=html;assert.equal(root.querySelector('img'),null);assert.equal(root.querySelector('[onclick]'),null);assert.ok(root.textContent.includes(hostile));assert.equal(root.querySelector('a').getAttribute('href'),url);assert.equal(root.querySelector('a').getAttribute('rel'),'noopener noreferrer');}
- root.innerHTML=V.usage({rows:[{id:'g',uncached:0,input:0,output:0,runs:0,failed:0,jev:hostile}],total:{jev:hostile}});assert.equal(root.querySelector('img'),null);assert.ok(root.textContent.includes(hostile));
 }
 
 for(const [saved,theme,scheme] of [['dark','dark','dark'],['unknown-theme','light','light']]) {

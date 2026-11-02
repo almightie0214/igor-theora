@@ -28,7 +28,7 @@
    }
    const pending=!turn.answer&&!turn.error&&!['queued','steer','cancelled'].includes(turn.delivery);
    p.pending=pending;p.turn=turn;if(slot&&slot!==p.node)slot.replaceWith(p.node);paintProgress(p);
-   if(!p.loaded&&p.runID)loadProgress(turn.id,p);
+   if(!p.loaded&&p.runID&&(p.open||p.pending))loadProgress(turn.id,p);
   }
   progressClocks();
  }

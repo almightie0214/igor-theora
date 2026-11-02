@@ -5,7 +5,7 @@ import {root} from './rows_dom.mjs';
 import {File} from 'node:buffer';
 import {webcrypto} from 'node:crypto';
 globalThis.File=File;if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
-const records=new Map();let storageFault=false,cursorGate=null,draftReadGate=null;
+const records=new Map();let storageFault=false,cursorGate=null,draftReadGate=null,putCount=0;
 globalThis.IDBKeyRange={bound:(lower,upper)=>({lower,upper})};
 const database={transaction(){
  const tx={objectStore:()=>({get:key=>op('get',key),openCursor:range=>op('cursor',range),put:(value,key)=>op('put',key,value),delete:key=>op('delete',key)})};
@@ -21,7 +21,7 @@ const database={transaction(){
     req.result=structuredClone(records.get(key));
     if(draftReadGate?.key===key){const gate=draftReadGate;draftReadGate=null;gate.arrived.resolve();gate.release.promise.then(()=>tx.oncomplete?.());return;}
    }
-   if(kind==='put')records.set(key,structuredClone(value));if(kind==='delete')records.delete(key);
+   if(kind==='put'){putCount++;records.set(key,structuredClone(value));}if(kind==='delete')records.delete(key);
    tx.oncomplete?.();
   };
   if(kind==='cursor'&&cursorGate){const gate=cursorGate;cursorGate=null;gate.arrived.resolve();gate.release.promise.then(()=>setImmediate(finish));}
@@ -307,9 +307,9 @@ test('bubbles keep time, metadata, work and decision input through updates',asyn
   {id:72,text:'오류 질문',error:'오류',delivery:'done',answered_at:'2026-10-17T00:03:00Z'},
   {id:73,text:'시작 대기',delivery:'ready',created_at:'2026-10-17T00:04:00Z'}
  ]};
- const writes=[];let controller;
+ const writes=[],logReads=[];let controller;
  const render=()=>controller.draw(root,7,'running',()=>true);
- controller=D.create(async path=>path==='/api/design'?{chats:[room.chat]}:path==='/api/settings'?config:path.startsWith('/api/log/')?[]:structuredClone(room),async(path,body)=>{
+ controller=D.create(async path=>path==='/api/design'?{chats:[room.chat]}:path==='/api/settings'?config:path.startsWith('/api/log/')?(logReads.push(path),[]):structuredClone(room),async(path,body)=>{
   writes.push({path,body:structuredClone(body)});
   if(path==='/design/decide')room.turns[0].asks[0].status=body.decision;
   if(path==='/design/choice/answer'){
@@ -335,7 +335,7 @@ test('bubbles keep time, metadata, work and decision input through updates',asyn
   assert.ok(bubble.classList.contains('theirs'));assert.match(bubble.textContent,/저장 답/);
   assert.equal(button().querySelector('time').getAttribute('datetime'),room.turns[0].answered_at);
   assert.equal(button().getAttribute('aria-expanded'),'false');assert.equal(meta().querySelector('[data-fold-content]').hidden,true);
-  assert.ok(work.nextElementSibling===bubble,'the work line must precede the answer bubble');assert.equal(work.classList.contains('design-turn-card'),false,'the work line must not be a bordered card');
+  assert.ok(work.nextElementSibling===bubble,'the work line must precede the answer bubble');assert.equal(work.classList.contains('design-turn-card'),false,'the work line must not be a bordered card');assert.deepEqual(logReads,['/api/log/theora-designer/designer?run=701&after=0'],'only the running turn read its log on entry');
   assert.equal(bubble.nextElementSibling.className,'assistant-ask');assert.equal(bubble.nextElementSibling.nextElementSibling.dataset.choice,'70');
   const head=work.querySelector('.design-progress-head'),arrow=head.querySelector('.design-progress-arrow');
   assert.equal(head.children.filter(n=>n.tagName!=='#text').at(-1),arrow);assert.ok(arrow.classList.contains('folded'));
@@ -1046,8 +1046,8 @@ test('request bubbles own sending, uncertainty, rejection and drafts across cont
  };
  await t.test('textarea preserves whitespace, trailing newlines and Unicode in storage and payloads',async()=>{
   const s=await setup(),raw='  한글\t👩‍💻 e\u0301 <tag>\n\n';
-  type(raw);await s.idle();
-  assert.equal(input().value,raw);assert.equal(records.get(7).text,raw);
+  type(raw);const draftPuts=putCount;type(raw);await s.idle();
+  assert.equal(input().value,raw);assert.equal(records.get(7).text,raw);assert.equal(putCount-draftPuts,1,'a queued draft write must be skipped when a newer value already exists');
   const pending=s.start();await pending.arrived;assert.equal(s.writes.at(-1).payload.text,raw);
   pending.finish({status:400,error:'원문 그대로 복원'});await pending.done;await s.idle();assert.equal(input().value,raw);
  });

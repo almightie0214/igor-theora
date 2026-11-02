@@ -60,10 +60,10 @@ await click(document.querySelector('[data-usage-remove="model"]'));assert.equal(
 await choose('account','null');assert.equal(query().get('account'),'null');assert.match(count(),/전체 입력20/);
 assert.match(document.querySelector('[data-usage-remove="account"]').textContent,/미기록/);
 await click(document.querySelector('[data-usage-remove="account"]'));
-run('usageGone=true');await signalTables('B',['events']);await flush();
+run('usageGone=true');await signalTables('B',['usage']);await flush();
 assert.equal(query().get('provider'),'codex');assert.equal(value('provider','codex').checked,true);assert.match(value('provider','codex').parentElement.textContent,/\(0\)/);assert.match($('content').textContent,/조건에 맞는 기록이 없습니다/);
 await click(document.querySelector('[data-clear-filter]'));assert.equal(document.body.dataset.screen,'usage');assert.equal(query().get('project'),'all');assert.equal(query().has('provider'),false);assert.equal(query().get('by'),'model');assert.deepEqual([query().get('from'),query().get('to')],basePeriod);
-run('usageGone=false');await signalTables('B',['events']);await flush();
+run('usageGone=false');await signalTables('B',['usage']);await flush();
 await choose('project','A');await choose('project','B');await choose('provider','codex');
 console.log('PASS filters: actual controls send repeated OR projects and AND provider/model/null, independent grouping, chips, disappearing selections retained as checked zero');
 // Selection first, narrowing only after a separate explicit action.
@@ -113,7 +113,7 @@ const sortedKeys=()=>document.querySelectorAll('.usage-analysis-table [data-usag
 const checkUsageOrder=()=>{assert.equal(document.querySelector('.usage-analysis-table [data-sort="input"]').closest('th').getAttribute('aria-sort'),'descending');assert.deepEqual(sortedKeys(),['m2','m1']);assert.equal(document.querySelector('#judge-usage [data-sort="input"]').closest('th').getAttribute('aria-sort'),'descending');assert.equal(document.querySelector('#judge-usage tbody tr').querySelector('[data-col="period"]').textContent,'전체');};
 const sort=document.querySelector('.usage-analysis-table [data-sort="input"]').closest('th').getAttribute('aria-sort');input.focus();
 const rowRead=key=>document.querySelectorAll('[data-usage-row]').find(node=>JSON.parse(node.dataset.usageRow)[1]===key).querySelector('[data-col="input"] details');rowRead('m2').setAttribute('open','');
-for(const [project,tables] of [['B',['events']],['B',['runs','usage']],['A',['quota_observations']],['A',['quotas','login']],['B',['projects']]]) {
+for(const [project,tables] of [['B',['usage']],['B',['runs','usage']],['A',['quota_observations']],['A',['quotas','login']],['B',['projects']]]) {
  run('usageRecords[0].n++');before=reads();await signalTables(project,tables);await flush();assert.ok(reads()>before,project+':'+tables);
  assert.equal($('usage-zone')===input,true);assert.equal(input.value,'draft zone');assert.equal(document.activeElement===input,true);assert.equal(input.selectionStart,2);assert.equal(input.selectionEnd,5);
  assert.equal(wrap.scrollTop,322);assert.equal(document.querySelector('.table-scroll').scrollLeft,77);assert.equal(document.querySelector('[data-usage-field="provider"]').hasAttribute('open'),true);assert.equal(document.querySelector('[data-usage-extra]').hasAttribute('open'),true);assert.equal(document.querySelector('[data-usage-metric="input"] details').hasAttribute('open'),true);
@@ -134,7 +134,7 @@ for(const [key,raw] of [['provider','claude'],['model','m2']]) {
   const node=value(key,raw);node.focus();const space={target:node,key:' ',defaultPrevented:false,preventDefault(){this.defaultPrevented=true;}};dispatch('keydown',space);assert.equal(space.defaultPrevented,false,'native checkbox Space must stay available');
   // Supply the browser's native checkbox default and change notification after Space.
   node.checked=checked;dispatch('change',{target:node});await flush();assert.equal(document.activeElement===value(key,raw),true,'keyboard selection must keep the original value, not the first checkbox');
-  await signalTables('B',['events']);await flush();assert.equal(document.activeElement===value(key,raw),true,'SSE must keep the focused non-first value');
+  await signalTables('B',['usage']);await flush();assert.equal(document.activeElement===value(key,raw),true,'SSE must keep the focused non-first value');
  }
 }
 console.log('PASS lifecycle: relevant external/home/project SSE, hidden close without reads and reopen, history, open/focus/selection/scroll/sort retention and untouched drafts');
@@ -151,9 +151,9 @@ await change(document.querySelector('[data-usage-query="by"]'),'goal');await mov
 run('usageHold=false');await back(-1);await flush();assert.equal(query().get('by'),'goal');assert.equal(document.querySelector('.usage-analysis-table th').textContent,'Goal');
 run('usageHold=true');await change(document.querySelector('[data-usage-query="by"]'),'stage');await change(document.querySelector('[data-usage-query="by"]'),'goal');run('usageRecords[0].n=99');await change(document.querySelector('[data-usage-query="by"]'),'stage');
 run('usageSlots[7].ok()');await flush();const newest=count();run('usageSlots[5].ok();usageSlots[6].bad()');await flush();assert.equal(count(),newest,'same query A→B→A cannot adopt the first A response');assert.doesNotMatch($('usage-error').textContent,/late failure/);
-const failedRead=eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['events']})});await flush();run('usageSlots[8].bad()');await failedRead;await flush();assert.match($('usage-error').textContent,/late failure/);assert.equal(count(),newest,'same-condition failure retains its last observed result with an error');
-run('usageHold=false');await eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['events']})});await flush();assert.ok(document.querySelector('.usage-summary'));
-await eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['events']})});await flush();assert.equal($('usage-error').textContent,'');
+const failedRead=eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['usage']})});await flush();run('usageSlots[8].bad()');await failedRead;await flush();assert.match($('usage-error').textContent,/late failure/);assert.equal(count(),newest,'same-condition failure retains its last observed result with an error');
+run('usageHold=false');await eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['usage']})});await flush();assert.ok(document.querySelector('.usage-summary'));
+await eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['usage']})});await flush();assert.equal($('usage-error').textContent,'');
 run('usageHold=true');const signal=()=>eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['events','usage']})});const signalRead=signal();await flush();signal();signal();run('usageSlots[9].ok()');await flush();assert.equal(run('usageSlots.length'),11,'a burst during one source read needs one follow-up, not one request per signal');run('usageSlots[10].ok();usageHold=false');await signalRead;await flush();
 run(`const originalUsageDimensions=usageRecords.map(row=>({...row}));Object.assign(usageRecords[0],{account:'all',model:'all',tier:'all'});`);
 const metricValue=()=>run('document.querySelector(\'[data-usage-metric="input"] dd\').textContent').match(/^\d+/)[0];

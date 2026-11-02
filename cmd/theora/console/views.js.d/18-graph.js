@@ -59,11 +59,11 @@ export function eventChip(e) {
   if(['read_file','list_dir','search','read_output','diff','skill'].includes(e.label))tone='read';
   if(['edit_file','write_file','delete_file'].includes(e.label))tone='write';
   if(e.label==='run')tone='run';
-  if(['submit','ask_user','submit_review'].includes(e.label))tone='submit';
+  if(['submit','submit_review'].includes(e.label))tone='submit';
   if(e.tone==='error')tone='error';
  }
- else if(e.kind==='needs_input'||e.label==='needs_input'||e.label==='실패'||/fail|error/.test(e.kind)||/fail|error/.test(e.label))tone='error';
-   const kindNames={read_output:t('출력'),diff:t('비교'),skill:t('스킬'),submit_review:t('판정'),read_file:t('읽기'),list_dir:t('목록'),search:t('검색'),edit_file:t('수정'),write_file:t('쓰기'),delete_file:t('삭제'),run:t('명령'),submit:t('제출'),ask_user:t('질문'),tool_call:t('도구'),note:t('기록'),모델:t('모델'),'모델 전환':t('전환'),결과:t('결과'),실패:t('실패'),needs_input:t('입력 필요'),operator_answer:t('답변'),operator_action:t('동작')};
+ else if(e.label==='실패'||/fail|error/.test(e.kind)||/fail|error/.test(e.label))tone='error';
+   const kindNames={read_output:t('출력'),diff:t('비교'),skill:t('스킬'),submit_review:t('판정'),read_file:t('읽기'),list_dir:t('목록'),search:t('검색'),edit_file:t('수정'),write_file:t('쓰기'),delete_file:t('삭제'),run:t('명령'),submit:t('제출'),tool_call:t('도구'),note:t('기록'),모델:t('모델'),'모델 전환':t('전환'),결과:t('결과'),실패:t('실패'),operator_answer:t('답변'),operator_action:t('동작')};
   const shown=e.kind==='stage_start'?stageName(e.label):(kindNames[e.label]||t(e.label||''));
   return `<span class="kind-chip kind-${tone}" title="${esc(e.kind)}">${esc(shown)}</span>`;
 }

@@ -53,7 +53,7 @@ func consoleLogDetail(r *http.Request, s *store.Store) (consoleRow, error) {
 		format = "markdown"
 	} else if event.Kind == "tool_call" && json.Unmarshal([]byte(event.Payload), &call) == nil {
 		switch call.Name {
-		case "submit", "ask_user", "escalate", "submit_review":
+		case "submit", "escalate", "submit_review":
 			format = "markdown"
 		}
 	}

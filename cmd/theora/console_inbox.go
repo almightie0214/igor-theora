@@ -44,7 +44,7 @@ func consoleInboxKey(n consoleRow, occurrence any) string {
 }
 
 func consoleInboxOccurrence(ctx context.Context, s *store.Store, n consoleRow) (any, error) {
-	if n["kind"] != "blocked" && n["kind"] != "needs_input" {
+	if n["kind"] != "blocked" {
 		return n["at"], nil
 	}
 	goal, _ := n["goal"].(string)
@@ -78,22 +78,10 @@ func consoleInboxRead(project string) ([]string, error) {
 }
 
 func consoleInboxWrite(project string, keys []string) error {
-	data, _ := json.Marshal(keys)
 	path := consoleInboxPath(project)
-	temp := path + ".tmp"
 	consoleInboxFile.Lock()
 	defer consoleInboxFile.Unlock()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	if err := os.WriteFile(temp, data, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(temp, path); err != nil {
-		_ = os.Remove(temp)
-		return err
-	}
-	return nil
+	return writeConfigJSON(filepath.Dir(path), filepath.Base(path), keys)
 }
 
 func consoleInboxHide(ctx context.Context, s *store.Store, d *consoleData, project string) error {

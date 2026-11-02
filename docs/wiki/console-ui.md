@@ -46,7 +46,7 @@ Task 상세와 설계 대화 작업 로그는 `cmd/theora/console/console.js.d/5
 
 ## 갱신 경로
 
-Store 커밋 → 프로세스 사이 변경 신호(`core/store/changes.go`, `cmd/theora/change_hub.go`) → UI 허브 → 출처별 SSE 행 push(`console_events.go`)이고 브라우저는 알림을 재조회 신호로만 쓴다. SSE와 HTTP의 Task 목록 배열은 `spec`·`touches` 원문 없이 나가고(`console_list_rows.go`), 보드 본문 검색은 검색어가 있을 때만 `/api/project-search`로 일치 키를 읽으며, SSE 송신에는 고정 5초 deadline이 없고 요청 취소로 끝난다. 출처 읽기의 취소·합류까지 포함한 구조는 [[screen-demand-read]]를 본다. 엔진 접속 여부는 홈 `run.state`와 지속 연결 하나로 안다 ([[engine-process]]). 화면 단위 계약은 `console_snapshot.go`, `console_view_contract_test.go` 등 `console_*_contract_test.go`와 `console_*_test.mjs`가 검사한다 (동작만 검사하고 모양·px는 검사하지 않는다, [[gate-and-quality-rules]]).
+Store 커밋 → 프로세스 사이 변경 신호(`core/store/changes.go`, `cmd/theora/change_hub.go`) → UI 허브 → 출처별 SSE 행 push(`console_events.go`)이고 브라우저는 알림을 재조회 신호로만 쓴다. SSE와 HTTP의 Task 목록 배열은 `spec`·`touches` 원문 없이 나가고(`console_list_rows.go`), 보드 본문 검색은 검색어가 있을 때만 `/api/project-search`로 일치 키를 읽으며, SSE 송신에는 고정 5초 deadline이 없고 요청 취소로 끝난다. 출처 읽기의 취소·합류와 증분 읽기 범위, 숨은 탭에서 SSE를 끊고 보일 때 다시 연결하는 규칙, 브라우저 읽기의 합류까지 포함한 구조는 [[screen-demand-read]]를 본다. 엔진 접속 여부는 홈 `run.state`와 지속 연결 하나로 안다 ([[engine-process]]). 화면 단위 계약은 `console_snapshot.go`, `console_view_contract_test.go` 등 `console_*_contract_test.go`와 `console_*_test.mjs`가 검사한다 (동작만 검사하고 모양·px는 검사하지 않는다, [[gate-and-quality-rules]]).
 
 ## JSON 읽기 오류의 출처 표시
 

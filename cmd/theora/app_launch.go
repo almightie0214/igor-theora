@@ -19,7 +19,10 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
-const appAddress = "http://127.0.0.1:7470"
+const (
+	appHost    = "127.0.0.1:7470"
+	appAddress = "http://" + appHost
+)
 
 type appLaunchOptions struct {
 	console  func() (uint32, error)
@@ -58,7 +61,7 @@ func appLaunchSettings() appLaunchOptions {
 		},
 		registry: projectRegistryRead, add: projectAdd, home: os.UserHomeDir, binary: binaryEntry,
 		vacant: func() (bool, error) {
-			listener, err := net.Listen("tcp", "127.0.0.1:7470")
+			listener, err := net.Listen("tcp", appHost)
 			if err != nil {
 				return false, nil
 			}

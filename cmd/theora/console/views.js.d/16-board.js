@@ -59,7 +59,7 @@ export function taskHint(task,tasks=[]) {
  if(task.status==='done')return '';
  if(task.status==='paused'&&task.pause_reason==='answer_wait')return t('답 대기');
  const refs=ids=>ids.map(id=>refLabel(tasks.find(dep=>dep.project===task.project && dep.goal+'/'+dep.id===(id.includes('/')?id:task.goal+'/'+id)),task)||id).join(', ');
- const blocked=(task.blocked_reason||'').replace(/^needs_input: /,'').split('\n')[0];
+ const blocked=(task.blocked_reason||'').split('\n')[0];
  if(task.execution) {
   const x=task.execution;
   if(x.stopping)return executionName('stopping')+' · '+t('중단·정리 확인 대기');

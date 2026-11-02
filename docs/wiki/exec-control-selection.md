@@ -29,6 +29,16 @@ Task를 돌릴지 말지는 DB에 저장된 **실행 선택** 하나로만 정�
 
 바이너리 교체 뒤 빠른 실패로 직전 바이너리에 복귀한 호스트가 수정 Goal(`replace-<head 12자>`)을 등록·선택하던 장치(`addStartupGoal`)는 `drop-binary-fallback`에서 없어졌다. 복귀 자체가 없기 때문이다([[engine-process]]의 "자식 종료 코드").
 
+## 엔진 준비를 기다리는 방식
+
+외부 프로젝트의 첫 클릭이나 `POST /engine/start`가 엔진을 새로 띄워야 하면 `consoleControl.executionEngine`(`cmd/theora/console_execution.go`)이 준비될 때까지 기다린 뒤에야 `SelectExecution`을 한다. 이 대기는 고정 간격 polling이 아니라 홈 `run.state` 변경 신호다 (`docs/core/DESIGN.md` §16 "대기").
+
+- 시작 전에 `signals.subscribeChanges(home, ["run.state"])`로 먼저 구독해 시작 직후의 준비 기록을 놓치지 않는다. 신호는 버퍼 1이라 읽는 동안 온 변경도 하나로 남는다 (`console_events.go`의 `consoleNotice`).
+- `waitConsoleExecution`은 매 신호마다 `consoleExecutionReady`를 다시 판정한다: 부모 `parent.state`의 PID가 살아 있고(`consoleExecutionHostReady`), 방금 띄운 프로세스와 같으며, 자식이 `publishExecutionEndpoint`로 쓴 `runtime/execution.json`(loopback 주소, 자식의 `writer_pid` 일치)이 유효하고, 냉기동이면 `cold_done`이 부모 PID와 같다. 그다음 이 프로젝트를 엔진이 `running`으로 맡았는지(`consoleExecutionProject`)와 generation 일치를 본다.
+- 깨우는 쪽은 부모·자식의 상태 쓰기(`writeParentState`, `publishExecutionEndpoint` 등이 `sendChange(root, ["run.state"])`)와 띄운 프로세스의 종료 감시(`launchExecution`의 고루틴이 `engineChanged`)다. 프로세스가 준비 전에 끝나면 `exited` 채널로 즉시 오류를 낸다. 상한은 10초 context 하나다.
+- 같은 신호 구독이 UI 교체 대기(`consoleUIExitWait`, 새 바이너리가 `next_ready`로 15초 지속되면 교체)에도 쓰인다. 15초는 `alarm` 한 번이다.
+- 남아 있는 짧은 대기는 간격과 상한이 있다: 앱 실행기가 방금 띄운 UI를 기다리는 `awaitAppUI`(100ms 간격, 15초 상한)와 `theora ui stop`의 종료 확인 `waitUIExit`(100ms 간격, 5초 상한). 실행 요청 경로에는 이런 간격 대기가 없다.
+
 ## DB와 판본 사이 호환 규칙
 
 `simplify-exec-control` 때는 `store.Open`의 저장 변경이 직전 설치 바이너리(당시 부모의 빠른 실패 복귀 대상이었고 지금은 그 복귀가 없다)가 같은 DB를 계속 열고 쓸 수 있게 하려고, 열 삭제·값 의미 변경을 그 자료를 읽거나 쓰지 않는 판본이 먼저 설치된 다음 판본에서만 했다. 그 순서 때문에 Goal이 Task 넷으로 쪼개졌다(옛 명령 삭제 → 선택만 따르기 → 계약 삭제 → 열 삭제, 설계 §3). 지금은 판본 확인이 여기를 대신한다: `Open`은 `PRAGMA user_version`이 맞지 않으면 열기를 거부하고 열을 보충하거나 지우는 코드가 없다([[storage-sqlite]]의 "Open"). 아래 두 줄은 이 Goal 당시의 운영 고려로 남긴다.

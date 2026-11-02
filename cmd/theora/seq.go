@@ -13,6 +13,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+// goalDefaultPrefix labels Goals of a project that has no registered prefix.
+const goalDefaultPrefix = "G"
+
 type goalNumberSet struct {
 	prefix string
 	others map[string]string
@@ -21,7 +24,7 @@ type goalNumberSet struct {
 
 func goalNumbers(project ...string) goalNumberSet {
 	registry, err := projectRegistryRead()
-	numbers := goalNumberSet{prefix: "G", others: map[string]string{}, err: err}
+	numbers := goalNumberSet{prefix: goalDefaultPrefix, others: map[string]string{}, err: err}
 	for _, entry := range registry.Projects {
 		if len(project) > 0 && sameProjectPath(project[0], entry.Path) {
 			numbers.prefix = entry.Prefix

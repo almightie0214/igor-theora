@@ -28,7 +28,6 @@ type accountState struct {
 type accountCache struct {
 	Model             string            `json:"model"`
 	Account           string            `json:"account"`
-	Switched          bool              `json:"switched,omitempty"` // Read old records only.
 	Accounts          map[string]string `json:"accounts"`
 	SwitchedProviders []string          `json:"switched_providers"`
 	At                time.Time         `json:"at"`
@@ -37,14 +36,11 @@ type accountCache struct {
 func accountCacheFromRecord(cache accountCache) accountCache {
 	if cache.Accounts == nil {
 		cache.Accounts = make(map[string]string)
-		if cache.Switched {
-			cache.SwitchedProviders = []string{"codex", "xai"}
-		} else if cache.Model != "" {
+		if cache.Model != "" {
 			provider, _, _ := strings.Cut(cache.Account, "-")
 			cache.Accounts[provider] = cache.Account
 		}
 	}
-	cache.Switched = false
 	if cache.SwitchedProviders == nil {
 		cache.SwitchedProviders = []string{}
 	}
@@ -109,28 +105,7 @@ func writeAccountState(path string, state accountsState) error {
 	for key, cache := range state.CacheKeys {
 		state.CacheKeys[key] = accountCacheFromRecord(cache)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".accounts-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	if err := file.Chmod(0600); err != nil {
-		return err
-	}
-	if err := json.NewEncoder(file).Encode(state); err != nil {
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), path)
+	return writeConfigJSON(filepath.Dir(path), filepath.Base(path), state)
 }
 
 func (p *fileProvider) accountRequest(account string, req codex.Request) codex.Request {
@@ -140,7 +115,6 @@ func (p *fileProvider) accountRequest(account string, req codex.Request) codex.R
 	}
 	p.mu.Lock()
 	cache, found := p.state.CacheKeys[key]
-	oldFormat := cache.Accounts == nil
 	cache = accountCacheFromRecord(cache)
 	// A compaction delta fills OutputSchema, the same rule as agent.CheckpointRequest.
 	if len(req.OutputSchema) == 0 && !req.Refresh {
@@ -150,7 +124,7 @@ func (p *fileProvider) accountRequest(account string, req codex.Request) codex.R
 			cache.SwitchedProviders = append(cache.SwitchedProviders, req.Provider)
 			slices.Sort(cache.SwitchedProviders)
 		}
-		if !found || oldFormat || previous != account || cache.Account != account || cache.Model != req.Model || changed {
+		if !found || previous != account || cache.Account != account || cache.Model != req.Model || changed {
 			cache.Accounts[req.Provider] = account
 			cache.Account, cache.Model, cache.At = account, req.Model, p.now().UTC()
 			p.state.CacheKeys[key] = cache

@@ -178,7 +178,7 @@ function commandResult(e) {
 function logSentence(e) {
  const command=commandResult(e);
  if(command)return V.esc(t('명령'))+' · <span class="mono">'+V.esc(command.command)+'</span>';
- const names={read_output:t('출력'),diff:t('비교'),skill:t('스킬'),read_file:t('읽기'),list_dir:t('목록'),search:t('검색'),delete_file:t('삭제'),run:t('명령'),submit:t('제출'),ask_user:t('질문')};
+ const names={read_output:t('출력'),diff:t('비교'),skill:t('스킬'),read_file:t('읽기'),list_dir:t('목록'),search:t('검색'),delete_file:t('삭제'),run:t('명령'),submit:t('제출')};
  const action=names[e.label]||'';
  const mono=['read_file','list_dir','search','delete_file','run','read_output','diff','skill'].includes(e.label);
  const body=mono?'<span class="mono">'+V.esc(e.text||'')+'</span>':V.esc(e.text||'');

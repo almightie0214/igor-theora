@@ -56,7 +56,7 @@ description: 모델 호출·판정 호출 하나가 usage 행 하나인 표의 �
 
 ## 판정기 월 상한은 프로젝트 합산
 
-Jev 판정 한 번 전에 `jevCall.admit`(`cmd/theora/jev_spend.go`)이 등록된 프로젝트마다 읽기 전용으로 DB를 열어 `Store.JudgeMonthUSD`(`kind='judge'`이고 이번 UTC 달의 `estimated_usd` 합)를 더한다(`jevMonth`, `projects.json` 기준, 같은 물리 DB는 한 번). 합이 월 상한에 이르면 `ErrJudgeOff`로 호출을 건너뛰고(상한 0 이하는 무제한), 상한의 90%부터는 `sendChangeNotice`로 `jevWarning`을 UI 알림 감시에 보낸다. 감시는 `judgeNotices`가 만든 키 `jev-warning:<YYYY-MM>`으로 push journal에 기록한다([[push-notifications]]). 홈에 별도 원장을 두지 않는 이유는 설계가 든 세 가지다: 한 도메인의 표를 여러 파일로 나누지 않는다는 저장 원칙, 기록이 프로젝트 행 한 번뿐이라 홈 쓰기 실패·키 대조·백필이 없어지는 점, 사용량 분석이 이미 등록 프로젝트 DB를 읽기 전용으로 합산한다는 점이다. 감수한 차이는, 달 중간에 등록에서 뺀 프로젝트의 그 달 지출이 합계에서 빠진다는 것과 지난 달 경고를 다시 만들지 않는다는 것이다 (설계 §2, §5). 엔진 쪽에는 별도의 월 상한 판정이 없다. 판정 화면은 `cmd/theora/judge_usage.go`의 `judgeView`가 같은 `jevMonth`로 "PC 이번 달"을 보인다([[judge-service]]).
+Jev 판정 한 번 전에 `jevCall.admit`(`cmd/theora/jev_spend.go`)이 등록된 프로젝트마다 읽기 전용으로 DB를 열어 `Store.JudgeMonthUSD`(`kind='judge'`이고 이번 UTC 달의 `estimated_usd` 합)를 더한다(`jevMonth`, `projects.json` 기준, 같은 물리 DB는 한 번). 합이 월 상한에 이르면 `ErrJudgeOff`로 호출을 건너뛰고(상한 0 이하는 무제한), 상한의 90%부터는 `sendChangeNotice`로 `jevWarning`을 UI 알림 감시에 보낸다. 감시는 `judgeNotices`가 만든 키 `jev-warning:<YYYY-MM>`으로 푸시 사건 키 집합에 기록한다([[push-notifications]]). 홈에 별도 원장을 두지 않는 이유는 설계가 든 세 가지다: 한 도메인의 표를 여러 파일로 나누지 않는다는 저장 원칙, 기록이 프로젝트 행 한 번뿐이라 홈 쓰기 실패·키 대조·백필이 없어지는 점, 사용량 분석이 이미 등록 프로젝트 DB를 읽기 전용으로 합산한다는 점이다. 감수한 차이는, 달 중간에 등록에서 뺀 프로젝트의 그 달 지출이 합계에서 빠진다는 것과 지난 달 경고를 다시 만들지 않는다는 것이다 (설계 §2, §5). 엔진 쪽에는 별도의 월 상한 판정이 없다. 판정 화면은 `cmd/theora/judge_usage.go`의 `judgeView`가 같은 `jevMonth`로 "PC 이번 달"을 보인다([[judge-service]]).
 
 ## 확인하지 못한 것
 
