@@ -15,9 +15,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
-// Balance updates share one periodic worker (§8.5).
-const portalPollInterval = 30 * time.Second
-
 // A login holds the lock for its whole run and writes the new session itself (§8.1).
 const portalLockWait = time.Second
 
@@ -94,21 +91,21 @@ func readPortalSession(dir, provider, key string) ([]byte, error) {
 }
 
 // base is the caller's endpoint, so a test does not use a process-wide variable (§3.2).
-// used is the session the request sent, so the stop marker is not an earlier read a login may have replaced (§8.5).
-// Response cookies are stored even when balance parsing fails. ErrPortalLogin is the exception, so this engine's own write cannot clear the stop (§8.5).
-func portalRound(ctx context.Context, dir, key, base string, now time.Time) (codex.Quota, []byte, error) {
+// used reports whether a portal session carried this round, so the caller keeps its result instead of querying the provider.
+// Response cookies are stored even when balance parsing fails; a rejected login stores none.
+func portalRound(ctx context.Context, dir, key, base string, now time.Time) (codex.Quota, bool, error) {
 	provider, _, _ := strings.Cut(key, "-")
 	session, ok := portalSessionPath(dir, provider, key)
 	if !ok {
-		return codex.Quota{}, nil, nil
+		return codex.Quota{}, false, nil
 	}
 	seen, err := os.ReadFile(session)
 	if err != nil {
-		return codex.Quota{}, nil, nil
+		return codex.Quota{}, false, nil
 	}
 	var portal codex.Portal
 	if json.Unmarshal(seen, &portal) != nil {
-		return codex.Quota{}, nil, nil
+		return codex.Quota{}, false, nil
 	}
 	spec := portalProviders[provider]
 	if base == "" {
@@ -116,18 +113,16 @@ func portalRound(ctx context.Context, dir, key, base string, now time.Time) (cod
 	}
 	q, err := spec.balance(&portal, ctx, nil, base, now)
 	if errors.Is(err, codex.ErrPortalLogin) {
-		return q, seen, &portalRejected{session: seen}
+		return q, true, &portalRejected{}
 	}
 	if writeErr := savePortalCookies(ctx, session, &portal, seen); writeErr != nil {
-		return q, seen, writeErr
+		return q, true, writeErr
 	}
-	return q, seen, err
+	return q, true, err
 }
 
-// Carries the session this request sent, so the stop marker is not an earlier read a login may have replaced (§8.5).
-type portalRejected struct {
-	session []byte
-}
+// Keeps the localized line without carrying the session this round read.
+type portalRejected struct{}
 
 func (e *portalRejected) Error() string {
 	language := lang.Current()

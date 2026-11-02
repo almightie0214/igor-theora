@@ -6,6 +6,27 @@ async function checkSettingsMenu() {
  const settings=(extra={})=>({revision:'r0',accounts:[],roles:{},models:{},models_shown:[],limits:{max_parallel_tasks:2},cache:{chat_minutes:10},assistant:{name:'',mode:'sandbox',folders:[],detect_threshold:0.65,rules:[]},...extra});
  apiOverrides.set('/api/settings',settings());
  apiOverrides.set('/api/settings/cache',{days:7,since:'2026-01-01T00:00:00Z',rows:[{provider:'claude',model:'opus',effect:null,counts:{input:100,cached:50,write:0,follows:4,compaction:2,prefix:1,reinput:6000}}]});
+ // Both screens ask for one portal balance round when entered from another screen.
+ const quotaPosts=()=>writes.filter(write=>write.url.pathname==='/quota/refresh').length;
+ apiOverrides.set('/api/usage',{available:true,home_available:true,from:'2026-01-01T00:00:00Z',to:'2026-01-02T00:00:00Z',zone:'UTC',bucket:'day',by:'provider',filters:{},facets:{},total:{coverage:{total:0}},rows:[],series:[],quotas:[],observations:[],relations:[]});
+ apiOverrides.set('/api/usage?by=goal',{judge:null});
+ snapshot.engine.state='running';
+ for(const [path,label] of [['/settings/accounts','settings'],['/usage','usage']]) {
+  await move('/tasks');await flush();
+  const before=quotaPosts();
+  await move(path);await flush();
+  assert.equal(quotaPosts(),before+1,'entering '+label+' from another screen did not ask for one quota refresh');
+  const entered=quotaPosts();
+  await run('refresh(true)');await flush();
+  assert.equal(quotaPosts(),entered,'redrawing '+label+' asked for another quota refresh');
+ }
+ await move('/settings/accounts');
+ {
+  const before=quotaPosts();
+  await move('/settings/roles');await flush();
+  assert.equal(quotaPosts(),before,'a settings tab change asked for another quota refresh');
+ }
+ await move('/tasks');snapshot.engine.state='stopped';
  await move('/settings/execution');await flush();
  const cacheRow=document.querySelector('[data-cache-row="claude/opus"]');
  assert.ok(cacheRow,'the model statistics row was not drawn');
