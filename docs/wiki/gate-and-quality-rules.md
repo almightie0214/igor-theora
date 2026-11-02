@@ -1,5 +1,5 @@
 ---
-description: gate 정의와 실행 방식, 규모 예산 폐지와 남은 구조 상한, 테스트 계약 규칙을 설명한다
+description: gate 정의와 실행 방식(테스트 캐시를 쓰는 이 저장소의 go test 검사), 규모 예산 폐지와 남은 구조 상한, 테스트 계약 규칙을 설명한다
 ---
 
 # Gate와 품질 규칙
@@ -20,7 +20,11 @@ description: gate 정의와 실행 방식, 규모 예산 폐지와 남은 구조
 
 ## 이 저장소의 gate (`theora.gate.json`)
 
-순서대로 `go build ./...`, `go vet ./...`, `go run ./cmd/structurecheck -root .`, `go test {affected} -count=1 -timeout=45m`, `go run ./cmd/theora uicheck`이며 전체 timeout은 60분이다. build·vet·structurecheck는 전체를, 테스트만 `cmd/affected`가 고른 영향 패키지를 직접 한 번의 `go test`로 검사한다. 래퍼 없이 직접 검사이므로 엔진의 이전 round 통과 패키지 재사용(`gateSkipDefinition`)이 이 저장소 정의에서 작동한다 ([[gate-reuse-and-task-checks]]). 구조 검사는 긴 테스트 앞에 둔다. `uicheck`는 판정할 수 없는 환경(Jev·브라우저 불가)에서 SKIPPED exit 0이다.
+순서대로 `go build ./...`, `go vet ./...`, `go run ./cmd/structurecheck -root .`, `go test {affected} -timeout=45m`, `go run ./cmd/theora uicheck`이며 전체 timeout은 60분이다. build·vet·structurecheck는 전체를, 테스트만 `cmd/affected`가 고른 영향 패키지를 직접 한 번의 `go test`로 검사한다. 래퍼 없이 직접 검사이므로 엔진의 이전 round 통과 패키지 재사용(`gateSkipDefinition`)이 이 저장소 정의에서 작동한다 ([[gate-reuse-and-task-checks]]).
+
+테스트 명령에는 `-count=1`이 없다(`gate-test-cache`). `-count=1`은 Go 테스트 캐시를 끄는 옵션이므로, 지금 gate의 `go test`는 Go가 가진 테스트 캐시를 쓸 수 있다(`gate.Environment`가 `GOCACHE`를 자식에게 넘긴다, `core/gate/gate.go`). 대가는 이 정의가 같은 후보의 Task checks를 한 번의 실행에 편입하지 못한다는 것이다. 편입은 gate의 마지막 `go test`가 `-count=1`일 때만 허용되기 때문이다(`combinedGateChecks`의 `full.uncached`). 캐시된 결과를 새로 돌린 증거로 쓰지 않게 하려는 경계로 보이지만, 설계 문서(`docs/design/gate-test-cache.md`)는 저장소에서 읽지 못해 이유는 확인하지 못했다. 동작 자체는 `core/engine/contract_gate_checks_test.go`의 `checkSeparateGateOptions`(`cached`·`focused` 사례)가 고정한다. 자세한 영향은 [[gate-reuse-and-task-checks]]의 "gate에 `-count=1`이 없을 때"에 있다. 다른 프로젝트용 초안(`cmd/theora/gate.go`의 `draftCommands`의 `go.mod` 항목, 설계자 `draft` 스킬)은 여전히 `go test ./... -count=1`이다.
+
+구조 검사는 긴 테스트 앞에 둔다. `uicheck`는 판정할 수 없는 환경(Jev·브라우저 불가)에서 SKIPPED exit 0이다.
 
 ## 코드 규모와 구조
 
