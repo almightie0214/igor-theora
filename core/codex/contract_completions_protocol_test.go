@@ -112,7 +112,7 @@ func checkCompletionsRequestBody(t *testing.T) {
 				{"type":"image_url","image_url":{"url":"data:image/png;base64,AQID"}}]},
 			{"role":"assistant","content":"one two","tool_calls":[
 				{"id":"call-a","type":"function","function":{"name":"read","arguments":"{\"path\":\"a\"}"}},
-				{"id":"call-b","type":"function","function":{"name":"read","arguments":"\"{\\\"path\\\":\""}}]},
+				{"id":"call-b","type":"function","function":{"name":"read","arguments":"{\"invalid_arguments\":\"{\\\"path\\\":\"}"}}]},
 			{"role":"tool","tool_call_id":"call-a","content":"A"},
 			{"role":"tool","tool_call_id":"call-b","content":"B"},
 			{"role":"user","content":"note"}
@@ -128,6 +128,19 @@ func checkCompletionsRequestBody(t *testing.T) {
 	}
 	if got := completionWire(t, req); !reflect.DeepEqual(got, want) {
 		t.Fatalf("body = %#v", got)
+	}
+	// Valid JSON that is not an object is still not an arguments object.
+	const nonObject = `{"model":"m","stream":true,"stream_options":{"include_usage":true},
+		"messages":[{"role":"assistant","tool_calls":[
+			{"id":"call-c","type":"function","function":{"name":"read","arguments":"{\"invalid_arguments\":\"[\\\"a\\\"]\"}"}}]}]}`
+	var wantNonObject any
+	if err := json.Unmarshal([]byte(nonObject), &wantNonObject); err != nil {
+		t.Fatal(err)
+	}
+	gotNonObject := completionWire(t, Request{Model: "m",
+		Items: []Item{{Kind: "function_call", CallID: "call-c", Name: "read", Arguments: `["a"]`}}})
+	if !reflect.DeepEqual(gotNonObject, wantNonObject) {
+		t.Fatalf("non-object arguments body = %#v", gotNonObject)
 	}
 }
 
