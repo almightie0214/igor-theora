@@ -164,20 +164,13 @@ func checkTaskInputStop(t *testing.T, boundary string) {
 }
 
 func continueTaskInput(t *testing.T, f *fixture, a *attemptState) {
-	events, err := f.db.Events(f.waitCtx, a.runID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	prior, _, err := conversationFromEvents(events)
-	if err != nil {
-		t.Fatal(err)
-	}
 	if err := f.db.FinishRun(f.waitCtx, a.runID, "interrupted", "interrupted", "{}", f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.db.Close(); err != nil {
 		t.Fatal(err)
 	}
+	var err error
 	f.db, err = store.Open(filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +180,6 @@ func continueTaskInput(t *testing.T, f *fixture, a *attemptState) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.conversation = prior
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		assertTaskInputBodies(t, req, "keep me")
 		return response(toolCall("submit", map[string]any{"summary": "continued", "tests_run": []string{}})), nil

@@ -32,7 +32,6 @@ type attemptState struct {
 	round                                     int
 	packet                                    agent.PacketInput
 	conversation                              *agent.Conversation
-	reviewPrior                               *reviewContinuation
 	priorTarget                               codex.TargetAccount
 	submit                                    *agent.Submit
 	findings                                  []agent.Finding
@@ -133,7 +132,7 @@ func (e *Engine) runAttempt(ctx context.Context, a *attemptState, prepare bool) 
 	if a.choiceSource != 0 {
 		return e.returnAttempt(ctx, a)
 	}
-	err := e.runAttemptStages(ctx, a, prepare)
+	err := e.resumeStages(ctx, a, prepare)
 	// A wrapped control marker must not hide a recording or cleanup failure.
 	if err == errAnswerWait && ctx.Err() == nil {
 		return e.finishAnswerWait(ctx, a)
@@ -159,6 +158,34 @@ func (e *Engine) runAttempt(ctx context.Context, a *attemptState, prepare bool) 
 		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
 	}
 	return e.fail(ctx, a, err)
+}
+
+// The first job action settles the recorded stage before any stage work: a recorded publication, or the worktree.
+func (e *Engine) resumeStages(ctx context.Context, a *attemptState, prepare bool) error {
+	switch a.entry {
+	case "merge_confirm":
+		commit, err := e.confirmPublication(ctx, a)
+		if err != nil {
+			e.deps.Logger.Warn("merge confirmation deferred", "task", a.task.GoalID+"/"+a.task.ID, "attempt", a.task.Attempt, "reason", err.Error())
+			return &agent.RunError{Failure: string(graph.Interrupted), Cause: err}
+		}
+		if commit != "" {
+			a.merged = commit
+			return nil
+		}
+		a.entry = "capture"
+	}
+	if a.entry != "" {
+		replace, err := e.resumeTree(ctx, a)
+		if err != nil {
+			return err
+		}
+		if replace {
+			a.prepareFromScratch()
+			prepare = true
+		}
+	}
+	return e.runAttemptStages(ctx, a, prepare)
 }
 
 func (e *Engine) taskTree(task graph.Task, attempt int) (string, string) {
@@ -202,7 +229,6 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 		a.round++
 		a.gitExpected = nil
 		a.mergedGateDue = false
-		a.continuedFrom = 0
 		a.fromReview = kind == graph.ReviewRejected
 		if kind == graph.GateFailed {
 			a.keepReviewDispositions()
@@ -215,9 +241,6 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 }
 
 func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) error {
-	if stage == "implement" {
-		a.reviewPrior = nil
-	}
 	if stage == "implement" {
 		if err := e.prepareOpeningSync(ctx, a); err != nil {
 			return err
@@ -246,7 +269,7 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 	}
 	a.runID = id
 	if a.job != nil {
-		a.job.last = attemptRun{id: id, stage: stage, open: true, round: a.round, continuedFrom: a.continuedFrom}
+		a.job.last = attemptRun{id: id, stage: stage, open: true, round: a.round}
 		// The switch decision depends on the newly opened implement run.
 		if stage == "implement" {
 			e.Wake()
@@ -349,26 +372,10 @@ func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, p
 	return nil
 }
 
-func (a *attemptState) stageContinuationID() int64 {
-	if a.stage == "implement" {
-		return a.continuedFrom
-	}
-	if a.stage == "review" && a.reviewPrior != nil {
-		return a.reviewPrior.runID
-	}
-	return 0
-}
-
 func stageResult(a *attemptState, patch string, cause error) ([]byte, error) {
 	data, err := json.Marshal(a.result)
 	if err != nil {
 		return nil, fmt.Errorf("encode stage result: %w", err)
-	}
-	if id := a.stageContinuationID(); id != 0 {
-		data, err = stageContinuation(data, id)
-		if err != nil {
-			return nil, err
-		}
 	}
 	data, err = heldStageResult(data, a, cause)
 	if err != nil {

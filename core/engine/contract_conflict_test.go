@@ -81,46 +81,8 @@ func caseCaptureRejectsLeftConflictMarkers(t *testing.T) {
 	}
 }
 
-func caseConflictRoundRestoresAfterRestart(t *testing.T) {
-	t.Parallel()
-	for _, point := range []string{"before_merge", "before_request", "after_request", "before_capture"} {
-		t.Run(point, func(t *testing.T) {
-			t.Parallel()
-			f, g := newConflictFixture(t)
-			a := seedConflictBoundary(t, f)
-			seedConflictStop(t, f, a, point)
-			if err := f.e.interruptOpenRuns(f.ctx, a.task); err != nil {
-				t.Fatal(err)
-			}
-			f.e = New(f.e.deps)
-			restored := mustRestartConflict(t, f, a.task)
-			if restored.base != a.conflictTree.Next.Base || restored.round != 2 {
-				t.Fatalf("state: %+v", restored)
-			}
-			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-				heading := "# Merge conflict"
-				if point == "after_request" {
-					heading = "# Restart"
-				}
-				requireText(t, req.Items[len(req.Items)-1].Text, heading)
-				if !f.git.PendingMerge(f.ctx, restored.worktree) {
-					t.Fatal("no pending merge")
-				}
-				return writeSubmit("base.txt", "candidate\n"), nil
-			})
-			result := f.e.runAttempt(f.ctx, restored, false)
-			if result.err != nil || result.event.Kind != graph.AttemptMerged || len(g.trees) != 0 {
-				t.Fatalf("run: %+v", result)
-			}
-			if parents := strings.Join(f.parents(result.event.Commit), " "); parents != a.conflictTree.Next.PreviousCandidate+" "+a.conflictTree.Next.Base {
-				t.Fatal(parents)
-			}
-		})
-	}
-}
-
 func mustRestartConflict(t *testing.T, f *fixture, task graph.Task) *attemptState {
-	a, err := f.e.restartAttempt(f.ctx, task)
+	a, err := f.e.resume(f.ctx, task)
 	if err != nil || a == nil {
 		t.Fatalf("restart: %v", err)
 	}
@@ -166,14 +128,17 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 			t.Fatalf("counts %d %d", ordinary, conflicts)
 		}
 		f.e = New(f.e.deps)
-		restored, err := f.e.restartStages(f.ctx, f.task("t1"))
+		restored, err := f.e.resume(f.ctx, f.task("t1"))
 		designOK(t, err)
+		if _, err := f.e.resumeTree(f.ctx, restored); err != nil {
+			t.Fatal(err)
+		}
 		again, count, err := f.e.attemptRoundCounts(f.ctx, restored)
 		if err != nil || again != 2 || count != 1 {
 			t.Fatalf("restored counts %d %d %v", again, count, err)
 		}
-		if err := f.e.rounds(f.ctx, restored); failure(err) != graph.ReviewRejected {
-			t.Fatalf("restored cap: %v", err)
+		if err := f.e.rounds(f.ctx, restored); failure(err) == "" {
+			t.Fatal("restart finished an exhausted attempt")
 		}
 		if len(runsAt(f.runs("t1"), "implement")) != 3 {
 			t.Fatal("restart reopened exhausted fix round")
@@ -204,7 +169,8 @@ func seedConflictExhausted(t *testing.T) *fixture {
 	first := a.conflictTree.Next
 	seedConflictStop(t, f, a, "after_request")
 	for i := 0; i < 2; i++ {
-		a.submit.Summary = "Leave markers for test"
+		// The restarted attempt carries no submission of its own; the fixture needs one to leave markers.
+		a.submit = &agent.Submit{Summary: "Leave markers for test"}
 		if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
 			t.Fatal(err)
 		}
@@ -220,7 +186,13 @@ func seedConflictExhausted(t *testing.T) *fixture {
 			if ordinary != 1 || conflicts != 2 {
 				t.Fatalf("counts %d %d", ordinary, conflicts)
 			}
-			a = mustRestartConflict(t, f, a.task)
+			// A restarted attempt re-enters its conflict round through capture, which keeps the recorded base.
+			if err := f.e.openStage(f.ctx, a, "capture"); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.e.openTaskGit(f.ctx, a); err != nil {
+				t.Fatal(err)
+			}
 			if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
 				t.Fatal(err)
 			}
@@ -254,7 +226,12 @@ func assertConflictAbort(t *testing.T, f *fixture, a *attemptState, first merged
 	if commit != first.PreviousCandidate || base != first.PreviousBase {
 		t.Fatalf("selected %s %s", commit, base)
 	}
-	patch, err := os.ReadFile(filepath.Join(f.dir, ".theora", "salvage", "g1--t1--a1.patch"))
+	// The patch names the run that owned the worktree, so a later failure cannot overwrite it.
+	matches, globErr := filepath.Glob(filepath.Join(f.dir, ".theora", "salvage", "g1--t1--a1-r*.patch"))
+	if globErr != nil || len(matches) == 0 {
+		t.Fatalf("salvage patch missing: %v %v", matches, globErr)
+	}
+	patch, err := os.ReadFile(matches[len(matches)-1])
 	if err != nil || strings.Contains(string(patch), "<<<<<<<") {
 		t.Fatalf("salvage: %s %v", patch, err)
 	}

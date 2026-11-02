@@ -6,17 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/agent"
-	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/store"
-	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type tickDBError int
@@ -126,28 +127,6 @@ func checkRestartTickResult(t *testing.T, f *fixture, err error, tc restartTickC
 	}
 }
 
-func caseRestartScriptExit(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, twoReviewTasks(), nil)
-	f.provider.set("goal-review/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
-		runtime.Goexit()
-		return codex.Response{}, nil
-	})
-	f.until(func() bool { return f.e.goalReview != nil })
-	f.waitJobs()
-	runs := runsAt(f.runs("goal-review"), "goal_review")
-	if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Failure != graph.InternalError {
-		t.Fatalf("script exit did not finish Goal review: %+v", runs)
-	}
-	var result map[string]any
-	if err := json.Unmarshal([]byte(runs[0].Result), &result); err != nil {
-		t.Fatal(err)
-	}
-	if result["error"] != "internal_error: script ended without result" {
-		t.Fatalf("script exit error: %s", runs[0].Result)
-	}
-}
-
 func caseRestartWorkerErrors(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -235,227 +214,190 @@ func checkRestartWaitError(t *testing.T) {
 	}
 }
 
-func caseRestartContinuesImplement(t *testing.T) {
+// resumeEntry is the only restart rule: it reads the attempt's runs and the pending failure source.
+func TestResumeEntry(t *testing.T) {
 	t.Parallel()
-	t.Run("round2 input after request", checkRestartImplementInput)
+	prepare := store.Run{ID: 1, Stage: "prepare", Status: "succeeded", Round: 1, BaseCommit: "b0"}
+	implement := store.Run{ID: 2, Stage: "implement", Status: "interrupted", Round: 1, BaseCommit: "b0"}
+	capture := store.Run{ID: 3, Stage: "capture", Status: "interrupted", Round: 1, BaseCommit: "b0"}
+	round2 := store.Run{ID: 4, Stage: "implement", Status: "interrupted", Round: 2, BaseCommit: "b0"}
+	merge := store.Run{ID: 5, Stage: "merge", Status: "interrupted", Round: 2, BaseCommit: "b0"}
+	interruptedPrepare := store.Run{ID: 6, Stage: "prepare", Status: "interrupted", Round: 1, BaseCommit: "b0"}
+	chosen := store.Run{ID: 7, Stage: "capture", Status: "failed", Failure: graph.EmptyCandidate, Round: 1, BaseCommit: "b0"}
+	for _, row := range []struct {
+		name        string
+		task        graph.Task
+		runs        []store.Run
+		pending     int64
+		wantPrepare bool
+		want        string
+	}{
+		{name: "attempt zero prepares", task: graph.Task{Attempt: 0}},
+		{name: "no successful prepare prepares", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{interruptedPrepare}},
+		{name: "pending choice wins", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, chosen}, pending: chosen.ID, want: "attempt_choice"},
+		{name: "merge root confirms publication", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, implement, capture, round2, merge}, want: "merge_confirm"},
+		{name: "answered wait implements", task: graph.Task{Status: graph.Paused, PauseReason: graph.AnswerWait, Attempt: 1}, runs: []store.Run{prepare, implement, capture}, want: "implement"},
+		{name: "round one without capture implements", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, implement}, want: "implement"},
+		{name: "captured round recaptures", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, implement, capture}, want: "capture"},
+		{name: "later round recaptures", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, implement, capture, round2}, want: "capture"},
+		{name: "auxiliary roots are not the attempt", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, implement, {ID: 8, Stage: "gate", Status: "failed", Round: 1, Worktree: "/p/.theora/worktrees/integration"}}, want: "implement"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			if got := resumeEntry(row.task, row.runs, row.pending); got != row.want {
+				t.Fatalf("resumeEntry = %q, want %q", got, row.want)
+			}
+		})
+	}
+}
+
+// A recorded merge publication finishes the Task without another push.
+func caseRestartConfirmsPublication(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	f.e = New(f.deps)
-	blocked, continued := make(chan struct{}), make(chan codex.Request, 1)
-	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
-		switch n {
-		case 0:
-			f.clock.advance(3 * time.Hour)
-			r := response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "before restart\n"}))
-			r.Usage = codex.Usage{Input: 2000000, CachedInput: 1000000, Output: 1500000, Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true}}
-			r.Provider, r.Model, r.Account = "codex", "implementer", "original-account"
-			return r, nil
-		case 1:
-			close(blocked)
-			<-ctx.Done()
-			return codex.Response{}, ctx.Err()
-		default:
-			continued <- req
-			return response(toolCall("submit", map[string]any{"summary": "Continue task", "tests_run": []string{"fixture gate"}})), nil
+	pushes, next, offline := 0, "", false
+	g := publicationGit{Git: f.git}
+	g.push = func(ctx context.Context, remote, commit, branch string) error {
+		pushes++
+		if err := f.git.PushCommit(ctx, remote, commit, branch); err != nil {
+			return err
 		}
-	})
-	stopped := make(chan error, 1)
-	go func() { stopped <- f.e.Run(f.ctx) }()
-	awaitSignal(t, f.waitCtx, blocked)
-	first := runsAt(f.runs("t1"), "implement")[0]
-	f.cancel()
-	checkStopped(f, stopped)
-	f.ctx, f.cancel = context.WithCancel(context.Background())
-	t.Cleanup(f.cancel)
-	events, err := f.db.Events(f.ctx, first.ID)
-	if err != nil {
+		next, offline = commit, true
+		return errors.New("publication response lost")
+	}
+	g.fetch = func(ctx context.Context, remote, branch string) (gitops.CommandResult, error) {
+		if offline {
+			return gitops.CommandResult{}, errors.New("publication confirmation offline")
+		}
+		return f.git.Fetch(ctx, remote, branch)
+	}
+	f.e.deps.Git = g
+	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	prior, found, err := conversationFromEvents(events)
-	if err != nil || !found {
-		t.Fatalf("conversation: %v %v", found, err)
+	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	if err := f.e.start(f.ctx, ref(f.task("t1"))); err != nil {
+		t.Fatal(err)
+	}
+	awaitAttempt(f, f.e.active[taskKey{"g1", "t1"}])
+	if err := f.e.collect(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	merges := runsAt(f.runs("t1"), "merge")
+	if len(merges) != 1 || !strings.Contains(merges[0].Result, `"publication_unknown":true`) {
+		t.Fatalf("fixture did not reach uncertain publication: %+v", merges)
 	}
 	f.e = New(f.deps)
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	checkContinuedSpec(t, f, first, prior)
-	go func() { stopped <- f.e.Run(f.ctx) }()
-	f.done()
-	req := awaitSignal(t, f.waitCtx, continued)
-	want := append(append([]codex.Item(nil), prior.Items...), codex.Item{Kind: "message", Role: "user", Text: restartMessage})
-	if !reflect.DeepEqual(req.Items, want) {
-		t.Fatalf("restart request differs: %+v", req.Items)
+	prior, err := f.e.resume(f.ctx, f.task("t1"))
+	if err != nil || prior == nil || prior.entry != "merge_confirm" {
+		runs, _ := f.deps.Store.Runs(f.ctx, ref(f.task("t1")), new(int(1)))
+		t.Fatalf("publication confirmation entry missing: %+v %v entry=%q task=%+v runs=%+v", prior, err, resumeEntry(f.task("t1"), runs, 0), f.task("t1"), runs)
 	}
-	checkContinuedRuns(t, f, first)
-	f.cancel()
-	checkStopped(f, stopped)
+	offline = false
+	out := f.e.runAttempt(f.ctx, prior, false)
+	if out.err != nil || out.event.Kind != graph.AttemptMerged || out.event.Commit != next {
+		t.Fatalf("recorded publication did not finish the Task: %+v %s", out, f.log.String())
+	}
+	if pushes != 1 {
+		t.Fatalf("restart published again: %d", pushes)
+	}
 }
 
-func checkRestartImplementInput(t *testing.T) {
+// An owned worktree in another in-progress operation is replaced: salvage patch, new worktree, same attempt.
+func caseRestartReplacesTree(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	requests := make(chan codex.Request, 4)
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
-			return rejectReview(), nil
-		}
-		return passPacketReview(req), nil
-	})
-	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
-		switch n {
-		case 0:
-			return writeSubmit("t1.txt", "before answer\n"), nil
-		case 1, 2, 3:
-			requests <- req
-			<-ctx.Done()
-			return codex.Response{}, ctx.Err()
-		default:
-			requests <- req
-			return response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "answered\n"}), toolCall("submit", map[string]any{"summary": "Apply answer", "tests_run": []string{"fixture"}, "dispositions": []map[string]any{{"finding": 1, "action": "rejected", "reason": "Checked the requested behavior"}}})), nil
-		}
-	})
-	f.tick()
-	awaitSignal(t, f.waitCtx, requests)
-	f.cancel()
-	f.waitJobs()
-	source := runsAt(f.runs("t1"), "implement")[1]
-	if source.Round != 2 || source.Failure != graph.Interrupted {
-		t.Fatal("fixture did not interrupt the round-two request", source)
-	}
-	if err := f.db.Tell(f.waitCtx, ref(f.task("t1")), "Keep the second-round behavior", "human"); err != nil {
-		t.Fatal(err)
-	}
-	before, err := f.db.Events(f.waitCtx, source.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		reopenRawAnswerFixture(t, f, source.Worktree)
-		f.tick()
-		req := awaitSignal(t, f.waitCtx, requests)
-		checkRawAnswerRequest(t, req, "Check behavior", "Keep the second-round behavior")
-		checkRawAnswerSavedRequest(t, f, source, req)
-		f.cancel()
-		f.waitJobs()
-	}
-	reopenRawAnswerFixture(t, f, source.Worktree)
-	f.done()
-	checkRawAnswerRequest(t, awaitSignal(t, f.waitCtx, requests), "Check behavior", "Keep the second-round behavior")
-	checkRawAnswerRestartDone(t, f, source, before)
-}
-
-func reopenRawAnswerFixture(t *testing.T, f *fixture, worktree string) {
-	f.cancel()
-	f.waitJobs()
-	if err := f.db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	var err error
-	f.db, err = store.Open(filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.deps.Store = f.db
-	f.ctx, f.cancel = context.WithCancel(f.waitCtx)
-	t.Cleanup(f.cancel)
+	crashedCapture(t, f)
+	// A stopped cherry-pick leaves an operation the resumed capture cannot use; replacing the tree removes it.
+	g := &taskSequencerGit{Git: f.git, first: true}
+	g.active.Store(true)
+	f.deps.Git = g
 	f.e = New(f.deps)
-	if err := f.e.Reset(f.ctx); err != nil {
+	prior, err := f.e.resume(f.ctx, f.task("t1"))
+	if err != nil || prior == nil || prior.entry != "capture" {
+		t.Fatalf("capture restart entry missing: %+v %v", prior, err)
+	}
+	before := len(f.calls("RemoveWorktree"))
+	out := f.e.runAttempt(f.ctx, prior, false)
+	if out.err != nil || out.event.Kind != graph.AttemptMerged {
+		t.Fatalf("replaced tree did not finish the attempt: %+v %s", out, f.log.String())
+	}
+	checkReplacedTree(t, f, before)
+}
+
+// crashedCapture leaves the attempt with a succeeded implement and an interrupted capture.
+func crashedCapture(t *testing.T, f *fixture) {
+	t.Helper()
+	_, a := seedTaskImplementRun(t, f, "t1")
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return writeSubmit("t1.txt", "first\n"), nil
+	})
+	if err := f.e.implement(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(worktree, "t1.txt"))
-	if err != nil || string(data) != "before answer\n" {
-		t.Fatal("restart lost the original worktree", string(data), err)
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.openStage(f.ctx, a, "capture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func checkRawAnswerRestartDone(t *testing.T, f *fixture, source store.Run, before []store.Event) {
-	after, err := f.db.Events(f.ctx, source.ID)
-	if err != nil || !reflect.DeepEqual(before, after) {
-		t.Fatal("restart rewrote the original question/answer events", err)
+func checkReplacedTree(t *testing.T, f *fixture, before int) {
+	t.Helper()
+	if len(runsAt(f.runs("t1"), "prepare")) != 2 || len(f.calls("RemoveWorktree")) <= before {
+		t.Fatalf("replaced tree was not prepared again: %+v", f.runs("t1"))
 	}
-	implement := runsAt(f.runs("t1"), "implement")
-	if len(implement) != 5 || len(runsAt(f.runs("t1"), "prepare")) != 1 {
-		t.Fatal("answer restart prepared again or changed execution count", implement)
+	if len(f.calls("Salvage")) == 0 {
+		t.Fatal("replaced tree kept no salvage patch")
 	}
-	for i := 2; i < len(implement); i++ {
-		var result attemptRunResult
-		run := implement[i]
-		if err := json.Unmarshal([]byte(run.Result), &result); err != nil || result.ContinuedFrom != implement[i-1].ID || run.Attempt != source.Attempt || run.Round != source.Round || run.Worktree != source.Worktree {
-			t.Fatal("restart lost same-round implement ancestry", run, result, err)
+	var salvaged string
+	for _, run := range f.runs("t1") {
+		events, err := f.db.Events(f.ctx, run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range events {
+			var note struct {
+				Patch string `json:"salvage_patch"`
+			}
+			if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Patch != "" {
+				salvaged = note.Patch
+			}
 		}
 	}
-	if err := checkImplementOrder(f.runs("t1")); err != nil {
-		t.Fatal(err)
+	if !strings.HasSuffix(salvaged, fmt.Sprintf("-r%d.patch", runsAt(f.runs("t1"), "capture")[0].ID)) {
+		t.Fatalf("salvage patch is not named after the run that owned the tree: %q", salvaged)
 	}
 }
 
-func checkRawAnswerSavedRequest(t *testing.T, f *fixture, source store.Run, req codex.Request) {
-	implement := runsAt(f.runs("t1"), "implement")
-	run := implement[len(implement)-1]
-	if run.Attempt != source.Attempt || run.Round != source.Round || run.Worktree != source.Worktree {
-		t.Fatal("Ready dispatch changed the answered execution", run)
+// An interrupted capture restarts from capture, so gate and review run again.
+func caseRestartRecaptures(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	crashedCapture(t, f)
+	reviewed := 0
+	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		reviewed++
+		return passReview(), nil
+	})
+	f.e = New(f.deps)
+	prior, err := f.e.resume(f.ctx, f.task("t1"))
+	if err != nil || prior == nil || prior.entry != "capture" {
+		t.Fatalf("capture entry missing: %+v %v", prior, err)
 	}
-	events, err := f.db.Events(f.ctx, run.ID)
-	if err != nil {
-		t.Fatal(err)
+	out := f.e.runAttempt(f.ctx, prior, false)
+	if out.err != nil || out.event.Kind != graph.AttemptMerged {
+		t.Fatalf("restart did not finish from capture: %+v %s", out, f.log.String())
 	}
-	saved, err := RunRequests(events)
-	if err != nil || len(saved) != 1 || !reflect.DeepEqual(saved[0].Items, req.Items) {
-		t.Fatal("provider request was not durably stored", saved, err)
-	}
-}
-
-func checkContinuedRuns(t *testing.T, f *fixture, first store.Run) {
-	runs := runsAt(f.runs("t1"), "implement")
-	if len(runs) != 2 || runs[1].Attempt != 1 || runs[1].Round != 1 || runs[0].Worktree != runs[1].Worktree {
-		t.Fatalf("runs: %+v", runs)
-	}
-	var value attemptRunResult
-	if err := json.Unmarshal([]byte(runs[1].Result), &value); err != nil || value.ContinuedFrom != first.ID {
-		t.Fatalf("missing continued_from: %s %v", runs[1].Result, err)
-	}
-	events, err := f.db.Events(f.ctx, runs[1].ID)
-	if err != nil || continuedNote(events) != first.ID {
-		t.Fatalf("missing continuation provenance note: %v %v", events, err)
-	}
-	if len(runsAt(f.runs("t1"), "prepare")) != 1 || f.task("t1").Status != graph.Done {
-		t.Fatal("attempt prepared again or did not finish")
-	}
-}
-
-func checkContinuedSpec(t *testing.T, f *fixture, first store.Run, prior *agent.Conversation) {
-	a := f.e.continued[taskKey{"g1", "t1"}]
-	if a == nil {
-		t.Fatalf("not selected for continuation: %s", f.log.String())
-	}
-	spec := f.e.agentSpec(f.ctx, a, "implementer")
-	if spec.PriorTarget != (codex.TargetAccount{Provider: "codex", Model: "implementer", Account: "original-account"}) {
-		t.Fatalf("long run lost its target: %+v", spec.PriorTarget)
-	}
-	if saved := runsAt(f.runs("t1"), "implement")[0]; runUsage(t, f, saved.ID) != (store.Usage{Input: 2000000, CachedInput: 1000000, Output: 1500000}) || saved.FinishedAt.Sub(saved.StartedAt) != 3*time.Hour {
-		t.Fatalf("long run lost usage or elapsed observation: %+v", saved)
-	}
-	if spec.RoundMessage != restartMessage || !reflect.DeepEqual(spec.Prior, prior) {
-		t.Fatalf("wrong continued spec: %+v", spec)
-	}
-	if task := f.task("t1"); task.Status != graph.Running || task.Attempt != 1 {
-		t.Fatalf("startup changed task: %+v", task)
-	}
-	data, err := os.ReadFile(filepath.Join(first.Worktree, "t1.txt"))
-	if err != nil || string(data) != "before restart\n" {
-		t.Fatalf("worktree lost: %q %v", data, err)
-	}
-}
-
-func checkStopped(f *fixture, stopped <-chan error) {
-	t := f.t
-	select {
-	case err := <-stopped:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("Run returned %v", err)
-		}
-	case <-f.waitCtx.Done():
-		t.Fatal("Run did not stop")
+	if reviewed == 0 || len(runsAt(f.runs("t1"), "capture")) != 2 || len(runsAt(f.runs("t1"), "gate")) != 1 {
+		t.Fatalf("restart reused the dead round: %d reviews %+v", reviewed, f.runs("t1"))
 	}
 }
 
@@ -616,7 +558,7 @@ func checkRestartLookRequest(t *testing.T, f *fixture, spec agent.Spec, prior *a
 		}
 		return response(toolCall("submit", map[string]any{"summary": "Look checked", "tests_run": []string{}})), nil
 	})
-	spec.Prior, spec.RoundMessage, spec.Sink = prior, restartMessage, nil
+	spec.Prior, spec.Sink = prior, nil
 	spec.CheckSubmit, spec.SubmitNotice, spec.Join, spec.Close = nil, nil, nil, nil
 	result, err := agent.Run(f.ctx, spec)
 	if err != nil || result.Kind != "submit" {
@@ -674,46 +616,24 @@ func restartLookJSON(t *testing.T, value any) []byte {
 	return data
 }
 
-func caseRestartInvalidMaterialResets(t *testing.T) {
+func caseRestartScriptExit(t *testing.T) {
 	t.Parallel()
-	for _, cause := range []string{"owner", "branch", "events", "order"} {
-		t.Run(cause, func(t *testing.T) {
-			t.Parallel()
-			f := newFixture(t, oneTask(), nil)
-			_, a := seedRestartAttempt(t, f)
-			switch cause {
-			case "owner":
-				if err := os.Remove(a.worktree + ".owner"); err != nil {
-					t.Fatal(err)
-				}
-			case "branch":
-				g := f.git.(*fakeGit)
-				g.state.mu.Lock()
-				delete(g.state.branches, a.branch)
-				g.state.mu.Unlock()
-			case "events":
-
-				if err := f.db.AppendEvent(f.ctx, a.runID, "model_request", "{", f.clock.Now()); err != nil {
-					t.Fatal(err)
-				}
-			case "order":
-				if err := f.db.FinishRun(f.ctx, a.runID, "interrupted", graph.Interrupted, "", f.clock.Now()); err != nil {
-					t.Fatal(err)
-				}
-				_, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 3, Stage: "implement", Worktree: a.worktree, BaseCommit: a.base, StartedAt: f.clock.Now()})
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := f.e.Reset(f.ctx); err != nil {
-				t.Fatal(err)
-			}
-			if task := f.task("t1"); task.Status != graph.ReadyStatus || task.Attempt != 1 {
-				t.Fatalf("fallback: %+v", task)
-			}
-			if !strings.Contains(f.log.String(), `"level":"WARN"`) || !strings.Contains(f.log.String(), `"attempt":1`) {
-				t.Fatalf("no reason warning: %s", f.log.String())
-			}
-		})
+	f := newFixture(t, twoReviewTasks(), nil)
+	f.provider.set("goal-review/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		runtime.Goexit()
+		return codex.Response{}, nil
+	})
+	f.until(func() bool { return f.e.goalReview != nil })
+	f.waitJobs()
+	runs := runsAt(f.runs("goal-review"), "goal_review")
+	if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Failure != graph.InternalError {
+		t.Fatalf("script exit did not finish Goal review: %+v", runs)
+	}
+	var result map[string]any
+	if err := json.Unmarshal([]byte(runs[0].Result), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result["error"] != "internal_error: script ended without result" {
+		t.Fatalf("script exit error: %s", runs[0].Result)
 	}
 }

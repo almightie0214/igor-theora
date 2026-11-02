@@ -2,16 +2,16 @@ package engine
 
 import (
 	"context"
-	"strings"
+	"encoding/json"
+	"path/filepath"
+
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // Startup-only routing; after these stages, fix rounds use the ordinary path and fresh run budgets.
 func (e *Engine) roundEntry(ctx context.Context, a *attemptState) (string, error) {
 	entry := a.entry
 	a.entry = ""
-	if entry == "review" {
-		return e.reviewEntry(ctx, a)
-	}
 	if entry == "" || entry == "implement" {
 		if err := e.stage(ctx, a, "implement", func() error { return e.implement(ctx, a) }); err != nil {
 			return "", err
@@ -101,33 +101,6 @@ func (e *Engine) captureForRound(ctx context.Context, a *attemptState) error {
 	return nil
 }
 
-func (e *Engine) reviewEntry(ctx context.Context, a *attemptState) (string, error) {
-	if prior := a.reviewPrior; prior != nil {
-		text := prior.conversation.Items[0].Text
-		if a.assetManifest == "" && strings.Contains(text, "\n# Asset manifest\n") || a.assetManifest != "" && !strings.Contains(text, "\n# Asset manifest\n\n"+a.assetManifest+"\n") {
-			a.reviewPrior = nil
-		}
-	}
-	if a.packet.GateAbsent {
-		return "review", nil
-	}
-	passed, err := e.candidatePassed(ctx, a)
-	if err != nil {
-		return "", err
-	}
-	if !passed {
-		a.reviewPrior = nil
-		return "gate", nil
-	}
-	if prior := a.reviewPrior; prior != nil {
-		_, output, _ := strings.Cut(prior.conversation.Items[0].Text, "\nGate results:\n")
-		if !strings.HasPrefix(output, a.gateOutput+"\n\n# ") {
-			a.reviewPrior = nil
-		}
-	}
-	return "review", nil
-}
-
 func (e *Engine) roundGate(ctx context.Context, a *attemptState) error {
 	absent, err := e.gateAbsent(ctx, a.base)
 	if err != nil {
@@ -139,4 +112,31 @@ func (e *Engine) roundGate(ctx context.Context, a *attemptState) error {
 		return nil
 	}
 	return e.stage(ctx, a, "gate", func() error { return e.gate(ctx, a, a.worktree, a.base, false) })
+}
+
+func (e *Engine) assetReviewPassed(ctx context.Context, a *attemptState, candidate string) (bool, error) {
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
+	if err != nil {
+		return false, err
+	}
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.Stage != "review" || run.Status != "succeeded" || run.CandidateCommit != candidate {
+			continue
+		}
+		var value struct {
+			Verdict string `json:"verdict"`
+			Digest  string `json:"asset_digest"`
+		}
+		if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
+			return false, err
+		}
+		return value.Verdict == "pass" && value.Digest == a.assetDigest, nil
+	}
+	return false, nil
+}
+
+// The merged-tree gate runs in the integration worktree, not the Task's.
+func integrationGate(run store.Run) bool {
+	return run.Stage == "gate" && filepath.Base(run.Worktree) == "integration"
 }

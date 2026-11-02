@@ -68,29 +68,6 @@ func (e *Engine) resetRunningTasks(ctx context.Context) error {
 			return err
 		}
 	}
-	for _, task := range tasks {
-		choice, err := e.attemptReturnEntry(ctx, task)
-		if err != nil {
-			e.deps.Logger.Warn("attempt choice reset", "task", task.GoalID+"/"+task.ID, "reason", err.Error())
-			continue
-		}
-		if choice != nil {
-			e.continued[taskKey{task.GoalID, task.ID}] = choice
-			continue
-		}
-		a, err := e.restartAttempt(ctx, task)
-		if err != nil {
-			e.deps.Logger.Warn("restart reset", "task", task.GoalID+"/"+task.ID, "attempt", task.Attempt, "reason", err.Error())
-		}
-		if a != nil && err == nil {
-			e.continued[taskKey{task.GoalID, task.ID}] = a
-			continue
-		}
-		// A failed restart leaves the worktree for the next prepare to judge.
-		if err := e.transition(ctx, task, graph.Event{Kind: graph.Reset}); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
@@ -452,6 +429,7 @@ func (e *Engine) checkPrepareTree(ctx context.Context, a *attemptState, note pre
 	return checkCarriedMove(ctx, e.deps.Git, move, a.worktree, head)
 }
 
+// salvage keeps the worktree changes as a patch named by the run that owned them, so a later failure cannot overwrite it.
 func (e *Engine) salvage(ctx context.Context, a *attemptState) (string, error) {
 	if a.base == "" {
 		return "", nil
@@ -461,9 +439,18 @@ func (e *Engine) salvage(ctx context.Context, a *attemptState) (string, error) {
 	} else if err != nil {
 		return "", err
 	}
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
+	if err != nil {
+		return "", err
+	}
 	path := filepath.Join(e.deps.ProjectPath, ".theora", "salvage", filepath.Base(a.worktree)+".patch")
-	_, err := e.deps.Git.Salvage(ctx, a.worktree, a.base, path)
-	return path, err
+	if last, ok := resumeLast(runs); ok {
+		path = filepath.Join(e.deps.ProjectPath, ".theora", "salvage", fmt.Sprintf("%s-r%d.patch", filepath.Base(a.worktree), last.ID))
+	}
+	if _, err := e.deps.Git.Salvage(ctx, a.worktree, a.base, path); err != nil {
+		return path, err
+	}
+	return path, nil
 }
 
 func (e *Engine) history(ctx context.Context, a *attemptState) error {

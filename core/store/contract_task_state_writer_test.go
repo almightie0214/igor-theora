@@ -49,7 +49,7 @@ func checkApplyTransitionIsTheOnlyWriter(t *testing.T) {
 	if err != nil || len(running) != 1 || len(running[0].Touches) != 1 {
 		t.Fatalf("running tasks: %+v %v", running, err)
 	}
-	moveTask(t, s, ref, graph.Event{Kind: graph.Reset})
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.ProviderUnavailable})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})

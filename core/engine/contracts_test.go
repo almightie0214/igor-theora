@@ -96,7 +96,6 @@ func TestConflictRound(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"MergeConflictKeepsAttempt", caseMergeConflictKeepsAttempt},
 		{"CaptureRejectsLeftConflictMarkers", caseCaptureRejectsLeftConflictMarkers},
-		{"ConflictRoundRestoresAfterRestart", caseConflictRoundRestoresAfterRestart},
 	})
 }
 
@@ -104,7 +103,6 @@ func TestHeadSynchronization(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"CaptureSyncSkipsMergedGate", caseCaptureSyncSkipsMergedGate},
-		{"RestartSyncConflictLeavesWorktree", caseRestartSyncConflictLeavesWorktree},
 	})
 }
 
@@ -120,17 +118,16 @@ func TestAttemptInheritance(t *testing.T) {
 func TestRestart(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
-		{"RestartContinuesImplement", caseRestartContinuesImplement},
+		{"ResumeEntry", TestResumeEntry},
+		{"RestartConfirmsPublication", caseRestartConfirmsPublication},
+		{"RestartReplacesTree", caseRestartReplacesTree},
+		{"RestartRecaptures", caseRestartRecaptures},
 		{"TickShutdownErrors", caseRestartTickErrors},
 		{"WorkerShutdownErrors", caseRestartWorkerErrors},
 		{"ScriptExit", caseRestartScriptExit},
 		{"WaitShutdownError", checkRestartWaitError},
-		{"RestartInvalidMaterialResets", caseRestartInvalidMaterialResets},
 		{"LookSavedBeforeRequest", caseRestartLookSaved},
 		{"LookResponseSaved", caseRestartLookResponse},
-		{"RefreshTransparent", caseRestartRefreshTransparent},
-		{"CauseCheck", caseCauseRestart},
-		{"CauseStoredResult", caseCauseStoredResult},
 		{"HumanWaitDeadline", caseHumanWaitRestart},
 	})
 }
@@ -141,8 +138,8 @@ func TestProviderContinuation(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 
 	checkInputs(t, []contractInput{
-		{"ProviderRejectedContinuesAfterAuth", caseProviderRejectedContinuesAfterAuth},
-		{"ProviderFailureInReviewRedoesReview", caseProviderFailureInReviewRedoesReview},
+		{"ProviderRejectedRestarts", caseProviderRejectedRestarts},
+		{"ProviderFailureInReviewRecaptures", caseProviderFailureInReviewRecaptures},
 	})
 }
 
@@ -747,71 +744,6 @@ func caseGoalReviewTouchesKeepScope(t *testing.T) {
 	if err := f.db.SetGoalReviewTouches(f.ctx, "g1", "t1", []string{"a/z.go"}); err == nil || !reflect.DeepEqual(f.task("t1"), ordinary) {
 		t.Fatal("ordinary Task write was not rejected without effects", err)
 	}
-}
-
-func caseRestartRefreshTransparent(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
-	_, a := seedRestartAttempt(t, f)
-	main := response(codex.Item{Kind: "message", Role: "assistant", Text: "main response"})
-	main.Provider, main.Model, main.Account = "claude", "implementer", "claude"
-	main.Usage = codex.Usage{Input: 2000000, CachedInput: 1000000, Output: 1500000, Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true}}
-	f.clock.advance(3 * time.Hour)
-	appendRestartEvent(t, f, a.runID, agent.ModelResponse, main, f.clock.Now().Add(time.Minute))
-	events, err := f.db.Events(f.ctx, a.runID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want, found, err := conversationFromEvents(events)
-	if err != nil || !found {
-		t.Fatalf("baseline conversation: %v %v", found, err)
-	}
-	requests, err := RunRequests(events)
-	if err != nil {
-		t.Fatal(err)
-	}
-	refresh := requests[0]
-	refresh.Refresh = true
-	appendRestartEvent(t, f, a.runID, agent.ModelRequest, refresh, f.clock.Now().Add(5*time.Minute))
-	poison := response(codex.Item{Kind: "message", Role: "assistant", Text: "refresh output"})
-	poison.Refresh, poison.Provider, poison.Model, poison.Account = true, "claude", "other", "claude-2"
-	poison.Usage.Input = 10000
-	a.priorTarget = main.Target()
-	payload, err := json.Marshal(poison)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.clock.advance(6 * time.Minute)
-	if err := f.e.agentSpec(f.ctx, a, "implementer").Sink(agent.ModelResponse, payload); err != nil {
-		t.Fatal(err)
-	}
-	if a.priorTarget != main.Target() {
-		t.Fatalf("refresh changed live target: %+v", a.priorTarget)
-	}
-	checkRefreshRestart(t, f, want, main.Target())
-}
-
-func checkRefreshRestart(t *testing.T, f *fixture, want *agent.Conversation, target codex.TargetAccount) {
-	f.e = New(f.deps)
-	if err := f.e.Reset(f.ctx); err != nil {
-		t.Fatal(err)
-	}
-	next := f.e.continued[taskKey{"g1", "t1"}]
-	if next == nil {
-		t.Fatalf("continuation absent: %s", f.log.String())
-	}
-	spec := f.e.agentSpec(f.ctx, next, "implementer")
-	if !reflect.DeepEqual(spec.Prior, want) || spec.PriorTarget != target {
-		t.Fatalf("refresh changed continuation: prior=%+v target=%+v", spec.Prior, spec.PriorTarget)
-	}
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		items := append(append([]codex.Item(nil), want.Items...), codex.Item{Kind: "message", Role: "user", Text: restartMessage})
-		if !reflect.DeepEqual(req.Items, items) {
-			t.Errorf("refresh leaked into actual restart request: %+v", req.Items)
-		}
-		return writeSubmit("t1.txt", "complete\n"), nil
-	})
-	f.done()
 }
 
 func briefJSON(value any) string { data, _ := json.Marshal(value); return string(data) }

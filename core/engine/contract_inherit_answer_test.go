@@ -2,74 +2,46 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 func caseAnswerContinuesAttempt(t *testing.T) {
 	t.Parallel()
-	for _, round := range []int{1, 2} {
-		t.Run(string(rune('0'+round)), func(t *testing.T) {
-			t.Parallel()
-			checkAnsweredRound(t, round)
-		})
-	}
+	checkAnsweredRound(t)
 }
 
-func checkAnsweredRound(t *testing.T, round int) {
+// A stored answer restarts the paused attempt in the same worktree with the answer delivered.
+func checkAnsweredRound(t *testing.T) {
 	f := flowFixture(t)
 	entered := make(chan time.Duration, 10)
 	f.e.deps.Clock = answerClock{f.clock, entered}
 
-	f.e.deps.Limits.MaxFixRounds = 2
-	reviews := 0
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if id := flowRequestID(req); id != 0 {
 			return advisorReply(id, "human"), nil
 		}
-		reviews++
-		if round == 2 && reviews == 1 {
-			return rejectReview(), nil
-		}
 		return passPacketReview(req), nil
 	})
-	readAnswer := false
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if round == 2 && n == 0 {
-			return writeSubmit("t1.txt", "first\n"), nil
-		}
-		switch {
-		case n == round-1:
+		if n == 0 {
 			return response(toolCall("write_file", map[string]string{"path": "kept.txt", "content": "kept\n"}), toolCall("ask_reviewer", map[string]string{"question": "Which behavior?", "context": "Two valid choices"})), nil
-		case !strings.Contains(requestText(req), "\nHuman answer:\nUse option A"):
-			return response(toolCall("wait_answer", map[string]any{})), nil
-		case !readAnswer:
-			readAnswer = true
-			checkRawAnswerRequest(t, req, "human_answer", "Use option A")
-			requireText(t, requestText(req), "worktree는 그대로다")
-			if round == 2 {
-				requireText(t, requestText(req), "Check behavior")
-			}
-			data, err := os.ReadFile(filepath.Join(f.dir, ".theora", "worktrees", "g1--t1--a1", "kept.txt"))
-			if err != nil || string(data) != "kept\n" {
-				t.Errorf("answer lost worktree: %q %v", data, err)
-			}
-			return response(toolCall("read_file", map[string]string{"path": "kept.txt"})), nil
-		default:
-			submit := agent.Submit{Summary: "Apply answer", TestsRun: []string{"fixture"}}
-			if round == 2 {
-				submit.Dispositions = []agent.Disposition{{Finding: 1, Action: "rejected", Reason: "Requested behavior already holds"}}
-			}
-			return response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "answer applied\n"}), toolCall("submit", submit)), nil
 		}
+		if !strings.Contains(requestText(req), "Use option A") {
+			return response(toolCall("wait_answer", map[string]any{})), nil
+		}
+		checkRawAnswerRequest(t, req, "human_answer", "Use option A")
+		data, err := os.ReadFile(filepath.Join(f.dir, ".theora", "worktrees", "g1--t1--a1", "kept.txt"))
+		if err != nil || string(data) != "kept\n" {
+			t.Errorf("answer lost worktree: %q %v", data, err)
+		}
+		return response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "answer applied\n"}), toolCall("submit", map[string]any{"summary": "Apply answer", "tests_run": []string{"fixture"}})), nil
 	})
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
@@ -83,26 +55,20 @@ func checkAnsweredRound(t *testing.T, round int) {
 		t.Fatal(err)
 	}
 	f.done()
-	checkAnsweredRoundRuns(t, f, round)
+	checkAnsweredRuns(t, f)
 }
 
-func checkAnsweredRoundRuns(t *testing.T, f *fixture, round int) {
+func checkAnsweredRuns(t *testing.T, f *fixture) {
 	runs := runsAt(f.runs("t1"), "implement")
-	if len(runs) != round+1 || len(runsAt(f.runs("t1"), "prepare")) != 1 {
+	if len(runs) != 2 || len(runsAt(f.runs("t1"), "prepare")) != 1 {
 		t.Fatal("answer prepared another execution", runs)
 	}
-	source, next := runs[len(runs)-2], runs[len(runs)-1]
-	var result attemptRunResult
-	if err := json.Unmarshal([]byte(next.Result), &result); err != nil || result.ContinuedFrom != source.ID || next.Round != round || next.Attempt != 1 || next.Worktree != source.Worktree {
-		t.Fatal("answer did not continue the same round", next, result, err)
+	source, next := runs[0], runs[1]
+	if next.Round != 1 || next.Attempt != 1 || next.Worktree != source.Worktree {
+		t.Fatal("answer did not resume the same attempt and worktree", next)
 	}
-	events, err := f.db.Events(f.ctx, next.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	requests, err := RunRequests(events)
-	if err != nil || len(requests) != 2 {
-		t.Fatal("answered round did not progress to submit", requests, err)
+	if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 {
+		t.Fatalf("answer did not finish the attempt: %+v", task)
 	}
 }
 

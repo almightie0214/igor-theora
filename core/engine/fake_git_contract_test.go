@@ -36,7 +36,7 @@ func checkTaskMissingTree(t *testing.T, owner bool) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := f.e.restartAttempt(f.ctx, a.task); err == nil || failure(err) != graph.InternalError {
+	if _, err := f.e.resume(f.ctx, a.task); err == nil || failure(err) != graph.InternalError {
 		t.Fatal("missing tree accepted", err)
 	}
 	if f.branchHead(branch) != head {
@@ -179,7 +179,7 @@ func checkFailureAbortRestart(t *testing.T, phase string) {
 	}
 	aborts, captures, pushes := len(f.calls("AbortMerge")), len(f.calls("Capture")), len(f.calls("PushCommit"))
 	f.e = New(f.e.deps)
-	restarted, err := f.e.restartAttempt(f.ctx, a.task)
+	restarted, err := f.e.resume(f.ctx, a.task)
 	if phase == "changed" {
 		if err == nil || restarted != nil {
 			t.Fatal("changed abort accepted", err)
@@ -315,7 +315,7 @@ func checkCaptureAbortRestart(t *testing.T, f *fixture, a *attemptState, phase s
 	a.result, a.afterAbort = nil, nil
 	designOK(t, f.e.closeStage(f.ctx, a, context.Canceled, ""))
 	f.e = New(f.e.deps)
-	restarted, err := f.e.restartAttempt(f.ctx, a.task)
+	restarted, err := f.e.resume(f.ctx, a.task)
 	if phase == "changed" || phase == "head" {
 		if err == nil || restarted != nil {
 			t.Fatal("changed capture abort accepted", restarted, err)

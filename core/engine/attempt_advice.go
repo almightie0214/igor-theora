@@ -116,6 +116,19 @@ func (e *Engine) attemptAdviceHistory(ctx context.Context, a *attemptState) (str
 	return text.String(), nil
 }
 
+// The last response with a model identifies the account that owns the next request.
+func lastResponseTarget(events []store.Event, initial codex.TargetAccount) codex.TargetAccount {
+	for _, event := range events {
+		if event.Kind == agent.ModelResponse {
+			var response codex.Response
+			if json.Unmarshal([]byte(event.Payload), &response) == nil && !response.Refresh {
+				initial = response.Target()
+			}
+		}
+	}
+	return initial
+}
+
 func (e *Engine) storeAdvisorResult(ctx context.Context, task graph.TaskRef, request agent.AdviceRequest, id int64, status string, fail graph.Failure, result string, at time.Time) (question, chat int64, err error) {
 	if request.Kind != "failure" || status != "succeeded" {
 		return e.storeTaskAdvice(ctx, id, status, fail, result, at)

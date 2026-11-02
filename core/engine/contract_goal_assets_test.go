@@ -102,9 +102,9 @@ func checkGoalAssetFix(t *testing.T, own bool) {
 
 func checkGoalAssetRestart(t *testing.T, f *fixture, original string, own bool) {
 	f.e = New(f.e.deps)
-	a, err := f.e.restartAttempt(f.ctx, f.task("goal-review"))
-	if err != nil || a == nil || a.reviewPrior == nil {
-		t.Fatalf("fix review continuation missing: %+v %v", a, err)
+	a, err := f.e.resume(f.ctx, f.task("goal-review"))
+	if err != nil || a == nil || a.entry != "capture" {
+		t.Fatalf("fix review restart entry missing: %+v %v", a, err)
 	}
 	step := 0
 	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -115,6 +115,10 @@ func checkGoalAssetRestart(t *testing.T, f *fixture, original string, own bool) 
 		requireGoalAssetOutputs(t, req, own)
 		return passReview(1), nil
 	})
+	// The restart job settles the worktree before its first stage.
+	if _, err := f.e.resumeTree(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.e.roundStages(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}

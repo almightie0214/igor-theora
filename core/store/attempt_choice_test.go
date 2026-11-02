@@ -227,7 +227,7 @@ func checkAttemptTransitionGuard(t *testing.T) {
 			if row.blocked {
 				err = s.Retry(ctx, ref, "human")
 			} else {
-				tr, nextErr := graph.Next(task, graph.Event{Kind: graph.Reset})
+				tr, nextErr := graph.Next(task, graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted})
 				if nextErr != nil {
 					t.Fatal(nextErr)
 				}

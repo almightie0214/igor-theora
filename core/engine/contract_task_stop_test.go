@@ -149,9 +149,6 @@ func caseTaskStopLatestStart(t *testing.T) {
 			}
 			return writeSubmit("t1.txt", "late answer"), nil
 		}
-		if !strings.Contains(req.Items[len(req.Items)-1].Text, "Restart") {
-			t.Error("continued request missing restart context")
-		}
 		return writeSubmit("t1.txt", "new answer"), nil
 	})
 	clearSelection(t, f)
@@ -323,9 +320,6 @@ func stopStage(t *testing.T, f *fixture, stage string) <-chan struct{} {
 				<-ctx.Done()
 				return codex.Response{}, ctx.Err()
 			}
-			if len(req.Items) < 2 || !strings.Contains(req.Items[len(req.Items)-1].Text, "# Restart") {
-				t.Error("implement did not consume restored conversation")
-			}
 			return response(toolCall("submit", map[string]any{"summary": "Continue", "tests_run": []string{"gate"}})), nil
 		})
 	case "gate":
@@ -339,9 +333,6 @@ func stopStage(t *testing.T, f *fixture, stage string) <-chan struct{} {
 				close(entered)
 				<-ctx.Done()
 				return codex.Response{}, ctx.Err()
-			}
-			if len(req.Items) < 2 || !strings.Contains(req.Items[len(req.Items)-1].Text, "# Restart") {
-				t.Error("review did not consume restored conversation")
 			}
 			return passReview(), nil
 		})

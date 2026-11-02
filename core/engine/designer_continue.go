@@ -17,6 +17,23 @@ import (
 
 const designRestartMessage = "# Restart\n엔진이 재시작돼 이 요청을 이어서 처리한다. 마지막 기록 뒤의 도구 호출은 실행되지 않았거나 실행됐지만 결과가 기록되지 않았을 수 있다. 파일 쓰기·명령·초안 저장은 현재 상태를 먼저 확인한 뒤 다시 할지 정하라. 같은 사용자 요청을 끝내고 reply로 답하라."
 
+// A repeated delivery belongs to the earlier run that recorded it.
+func continuedNote(events []store.Event) int64 {
+	var id int64
+	for _, event := range events {
+		if event.Kind != "note" {
+			continue
+		}
+		var note struct {
+			ContinuedFrom int64 `json:"continued_from"`
+		}
+		if json.Unmarshal([]byte(event.Payload), &note) == nil && note.ContinuedFrom != 0 {
+			id = note.ContinuedFrom
+		}
+	}
+	return id
+}
+
 type designChain struct {
 	Start          int64   `json:"start"`
 	Prior          int64   `json:"prior,omitempty"`

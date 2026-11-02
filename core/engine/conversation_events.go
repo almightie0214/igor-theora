@@ -9,12 +9,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Passed as RoundMessage only when continuing an interrupted implement round, not when opening a fix round.
-const restartMessage = "# Restart\n프로세스가 재시작됐다. 마지막 기록 뒤의 tool 호출은 실행되지 않았을 수 있다. worktree는 그대로다. `git status`·`git diff`로 확인하고 계속하라."
-const reviewRestartMessage = "# Restart\n프로세스가 재시작됐다. 마지막 기록 뒤의 tool 호출은 실행되지 않았을 수 있다. 같은 diff의 리뷰를 이어서 하고 `submit_review`로 끝내라."
-
 // The last request is the authoritative snapshot, including elided outputs.
-// The restart message is not part of Prior; the caller appends it as RoundMessage only when continuing an interrupted round.
 func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, error) {
 	requests, err := RunRequests(events)
 	if err != nil {

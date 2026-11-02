@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
-	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -129,21 +128,4 @@ func (e *Engine) advanceLocal(parent context.Context) {
 		return
 	}
 	e.Wake()
-}
-
-func (e *Engine) pendingMerge(ctx context.Context, task graph.Task) (*attemptState, error) {
-	runs, err := e.deps.Store.Runs(ctx, ref(task), &task.Attempt)
-	if err != nil {
-		return nil, err
-	}
-	for i := len(runs) - 1; i >= 0; i-- {
-		if integrationGate(runs[i]) {
-			continue
-		}
-		if runs[i].Stage != "merge" || runs[i].Failure != graph.Interrupted {
-			return nil, nil
-		}
-		return e.restartAttempt(ctx, task)
-	}
-	return nil, nil
 }

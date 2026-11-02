@@ -67,30 +67,22 @@ func checkTaskChecksRestart(t *testing.T, mode string) {
 	if err := f.e.interruptOpenRuns(f.ctx, f.task("t1")); err != nil {
 		t.Fatal(err)
 	}
-	a, err := f.e.restartAttempt(f.ctx, f.task("t1"))
+	a, err := f.e.resume(f.ctx, f.task("t1"))
 	if err != nil || a == nil {
 		t.Fatalf("restart: %v", err)
+	}
+	if _, err := f.e.resumeTree(f.ctx, a); err != nil {
+		t.Fatal(err)
 	}
 	reviewed := false
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		reviewed = true
-		rows := runsAt(f.runs("t1"), "gate")
-		if len(rows) != 2 || strings.Contains(requestText(req), "OLD CHECK CONTEXT") {
-			t.Fatalf("review reused old gate or conversation: gates=%d packet=%s", len(rows), requestText(req))
-		}
-		encoded, _ := json.Marshal(check)
-		requireText(t, requestText(req), "Task checks:\n- "+string(encoded), fmt.Sprintf(`read_output "gate-%d-2"`, rows[1].ID))
+		checkUpdatedCheckReview(t, f, req, check)
 		return passPacketReview(req), nil
 	})
 	err = f.e.roundStages(f.ctx, a)
 	if mode == "review_fail" {
-		if failure(err) != graph.GateFailed || reviewed {
-			t.Fatalf("failed updated check reached review: %v, reviewed=%v", err, reviewed)
-		}
-		ordinary, _, countErr := f.e.attemptRoundCounts(f.ctx, a)
-		designOK(t, countErr)
-		a.roundEnd = &attemptEnd{MaxFixRounds: f.e.settings().Limits.MaxFixRounds, OrdinaryRounds: ordinary}
-		a.roundEnd.Consuming = ordinary >= a.roundEnd.MaxFixRounds
+		checkFailedUpdatedCheck(t, f, a, err, reviewed)
 	} else if err != nil || !reviewed {
 		t.Fatalf("updated check review: %v, reviewed=%v", err, reviewed)
 	}
@@ -102,7 +94,7 @@ func checkTaskChecksRestart(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	f.e = New(f.e.deps)
-	if _, err := f.e.restartAttempt(f.ctx, f.task("t1")); err != nil {
+	if _, err := f.e.resume(f.ctx, f.task("t1")); err != nil {
 		t.Fatalf("second restart after updated gate: %v", err)
 	}
 }
@@ -162,6 +154,27 @@ func checkEarlierCheckResults(t *testing.T) {
 	}
 }
 
+func checkUpdatedCheckReview(t *testing.T, f *fixture, req codex.Request, check []string) {
+	t.Helper()
+	rows := runsAt(f.runs("t1"), "gate")
+	if len(rows) != 2 || strings.Contains(requestText(req), "OLD CHECK CONTEXT") {
+		t.Fatalf("review reused old gate or conversation: gates=%d packet=%s", len(rows), requestText(req))
+	}
+	encoded, _ := json.Marshal(check)
+	requireText(t, requestText(req), "Task checks:\n- "+string(encoded), fmt.Sprintf(`read_output "gate-%d-2"`, rows[1].ID))
+}
+
+func checkFailedUpdatedCheck(t *testing.T, f *fixture, a *attemptState, err error, reviewed bool) {
+	t.Helper()
+	if failure(err) != graph.GateFailed || reviewed {
+		t.Fatalf("failed updated check reached review: %v, reviewed=%v", err, reviewed)
+	}
+	ordinary, _, countErr := f.e.attemptRoundCounts(f.ctx, a)
+	designOK(t, countErr)
+	a.roundEnd = &attemptEnd{MaxFixRounds: f.e.settings().Limits.MaxFixRounds, OrdinaryRounds: ordinary}
+	a.roundEnd.Consuming = ordinary >= a.roundEnd.MaxFixRounds
+}
+
 func checkReusedReviewRestart(t *testing.T, current string) {
 	t.Parallel()
 	tasks := oneTask()
@@ -205,21 +218,20 @@ func checkReusedReviewRestart(t *testing.T, current string) {
 	}
 	setReviewTaskChecks(t, f, a, current)
 	f.e = New(f.e.deps)
-	a, err = f.e.restartAttempt(f.ctx, f.task("t1"))
+	a, err = f.e.resume(f.ctx, f.task("t1"))
 	if err != nil || a == nil {
 		t.Fatalf("restart reused review: %v", err)
 	}
+	if _, err := f.e.resumeTree(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		rows := runsAt(f.runs("t1"), "gate")
-		continued := strings.Contains(requestText(req), "REVIEW USED A")
-		if len(rows) != 2 || continued != (current == "A") {
-			t.Fatalf("wrong gate or inherited review: %s", requestText(req))
+		// A restart reopens the round from capture, so the interrupted review is never carried.
+		if strings.Contains(requestText(req), "REVIEW USED A") {
+			t.Error("restart inherited an interrupted review")
 		}
-		selected := rows[0]
-		if current == "B" {
-			selected = rows[1]
-		}
-		requireText(t, requestText(req), fmt.Sprintf("Task checks:\n- [\"fixture\",\"pass\",\"%s\"]", current), fmt.Sprintf(`read_output "gate-%d-2"`, selected.ID))
+		encoded, _ := json.Marshal(gateArgs("pass", current))
+		requireText(t, requestText(req), "Task checks:\n- "+string(encoded))
 		return passReview(), nil
 	})
 	if err := f.e.roundStages(f.ctx, a); err != nil {

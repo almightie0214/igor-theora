@@ -32,35 +32,6 @@ func (e *Engine) stopTasks(ctx context.Context) error {
 			j.cancel()
 		}
 	}
-	return e.stopContinued(ctx)
-}
-
-// A process replacement can leave a joined worker waiting for admission; a durable deselection must not leave that Task running indefinitely.
-func (e *Engine) stopContinued(ctx context.Context) error {
-	for key, a := range e.continued {
-		if e.active[key] != nil {
-			continue
-		}
-		task, err := e.deps.Store.Task(ctx, ref(a.task))
-		if err != nil {
-			return err
-		}
-		state, err := e.deps.Store.TaskExecution(ctx, ref(task))
-		if err != nil {
-			return err
-		}
-		if state.Selected || task.Status != graph.Running {
-			continue
-		}
-		out := outcome{event: graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted}}
-		if err := e.stoppedResult(ctx, &job{task: task, userStop: true}, &out); err != nil {
-			return err
-		}
-		if err := e.applyCompleted(ctx, task, out); err != nil {
-			return err
-		}
-		delete(e.continued, key) // Restart reconstructs from the durable runs on demand.
-	}
 	return nil
 }
 

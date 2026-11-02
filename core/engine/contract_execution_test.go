@@ -108,11 +108,6 @@ func testExecutionPaused(t *testing.T) {
 	executionSQL(t, f, "UPDATE goals SET first_request_order=0 WHERE id='g1'")
 
 	f.transition("old", graph.Event{Kind: graph.AttemptStarted})
-	a, err := f.e.restartAttempt(f.ctx, f.task("old"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.e.continued[taskKey{"g1", "old"}] = a
 	f.transition("old", graph.Event{Kind: graph.UserStopped})
 	addExecutionGoal(t, f, "g5", controlTasks("new"), nil)
 	selectExecution(t, f, "goal", "start", "g5")
@@ -159,11 +154,6 @@ func testExecutionContinued(t *testing.T, higherRank bool) {
 	}
 	clearSelection(t, f)
 	f.transition("old", graph.Event{Kind: graph.AttemptStarted})
-	a, err := f.e.restartAttempt(f.ctx, f.task("old"))
-	if err != nil || a == nil {
-		t.Fatal("missing continued attempt", err)
-	}
-	f.e.continued[taskKey{"g1", "old"}] = a
 	addExecutionGoal(t, f, "g5", []graph.Task{{ID: "new", Touches: []string{"same.txt"}}, {ID: "next", Touches: []string{"next.txt"}}}, []graph.Edge{{From: "new", To: "next"}})
 	selectExecution(t, f, "goal", "start", "g5")
 	selectExecution(t, f, "goal", "start", "g1")

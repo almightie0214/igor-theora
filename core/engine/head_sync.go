@@ -177,18 +177,6 @@ func (e *Engine) applyHeadIntent(ctx context.Context, a *attemptState, state *ta
 	return true, nil
 }
 
-func appendRestartHead(a *attemptState, last store.Run) {
-	if last.Stage != "implement" || a.entry != "implement" || a.gitExpected == nil || a.headNote != nil || a.headSyncedRound != a.round || len(a.headChecks) == 0 {
-		return
-	}
-	note := a.headChecks[len(a.headChecks)-1].note
-	if note.To != a.base {
-		return
-	}
-	note.Candidate = a.gitExpected.Head
-	a.feedback += "\n" + headSyncText(note)
-}
-
 func (e *Engine) readOpeningHead(ctx context.Context, a *attemptState, run store.Run, events []store.Event) error {
 	if run.Stage != "implement" || run.BaseCommit == a.base || readHeadSync(events) != nil {
 		return nil

@@ -10,9 +10,10 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
+// A reviewer packet names the current Task authority and every earlier run as history, never a stale snapshot.
 func TestReviewCurrentTask(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"updated_scope", "unchanged_scope", "different_base", "invalid_packet", "review_evidence"} {
+	for _, name := range []string{"updated_scope", "unchanged_scope", "review_evidence"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			checkReviewCurrentTask(t, name)
@@ -23,27 +24,8 @@ func TestReviewCurrentTask(t *testing.T) {
 func checkReviewCurrentTask(t *testing.T, name string) {
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}}}, nil)
 	a, err := seedCurrentReview(t, f, name)
-	if name == "invalid_packet" {
-		if err == nil || !strings.Contains(err.Error(), "invalid implement packet") {
-			t.Fatalf("invalid implementation packet accepted: %v", err)
-		}
-		if f.provider.count("t1/reviewer") != 0 {
-			t.Fatal("invalid packet reached reviewer")
-		}
-		return
-	}
 	if err != nil {
 		t.Fatal(err)
-	}
-	if a.packetContext == "" || !strings.Contains(a.packetContext, "Only t1.txt is authorized") {
-		t.Fatal("fixture did not restore the original implementation context")
-	}
-	if name == "different_base" {
-		a.base = f.commit(map[string]string{"upstream.txt": "new base\n"})
-		f.moveMain(a.base)
-		if err := f.e.taskPacket(f.ctx, a); err != nil {
-			t.Fatal(err)
-		}
 	}
 	if name == "review_evidence" {
 		a.round = 2
@@ -56,30 +38,30 @@ func checkReviewCurrentTask(t *testing.T, name string) {
 		checkCurrentReviewRequest(t, req, a, name)
 		return passPacketReview(req), nil
 	})
-	a.entry = "capture"
 	if err := f.e.roundStages(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
 	if !reviewed || len(runsAt(f.runs("t1"), "review")) != 1 {
-		t.Fatal("restored attempt did not complete its reviewer request")
+		t.Fatal("restarted attempt did not complete its reviewer request")
 	}
 }
 
 func seedCurrentReview(t *testing.T, f *fixture, name string) (*attemptState, error) {
 	_, original := seedTaskImplementRun(t, f, "t1")
-	original.packet.TaskSpec += "\nOnly t1.txt is authorized"
 	if err := f.db.Tell(f.ctx, ref(original.task), "Only t1.txt is authorized", "human"); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.e.implement(f.ctx, original); err != nil {
 		t.Fatal(err)
 	}
-	id := original.runID
 	if err := f.e.closeStage(f.ctx, original, nil, ""); err != nil {
 		t.Fatal(err)
 	}
-	if name == "invalid_packet" {
-		appendRestartEvent(t, f, id, agent.ModelRequest, codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: "# Goal\ninvalid packet without base or Finish"}}}, f.clock.Now())
+	if err := f.e.openStage(f.ctx, original, "capture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, original, context.Canceled, ""); err != nil {
+		t.Fatal(err)
 	}
 	if name == "updated_scope" {
 		patch := `{"id":"g1","update":[{"id":"t1","title":"Expanded task","spec":"Allow the approved companion change","allowed":["t1.txt","approved.txt"],"touches":["t1.txt","approved.txt"]}]}`
@@ -90,7 +72,15 @@ func seedCurrentReview(t *testing.T, f *fixture, name string) (*attemptState, er
 			t.Fatal(err)
 		}
 	}
-	return f.e.restartAttempt(f.ctx, f.task("t1"))
+	f.e = New(f.e.deps)
+	a, err := f.e.resume(f.ctx, f.task("t1"))
+	if err != nil || a == nil {
+		t.Fatalf("restart: %v", err)
+	}
+	if _, err := f.e.resumeTree(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	return a, nil
 }
 
 func checkCurrentReviewRequest(t *testing.T, req codex.Request, a *attemptState, name string) {
@@ -107,9 +97,6 @@ func checkCurrentReviewRequest(t *testing.T, req codex.Request, a *attemptState,
 	}
 	if name == "unchanged_scope" {
 		requireText(t, packet, "Title: t1", "Implement t1", `Allowed paths: ["t1.txt"]`, "# Advisor history", "Only t1.txt is authorized")
-	}
-	if name == "different_base" && strings.Contains(packet, "base_commit: "+a.packetBase+"\n") {
-		t.Error("review reused implementation context from a different base")
 	}
 	if name == "review_evidence" {
 		requireText(t, packet, "Diff statistics:\nt1.txt\n\nGate results:\n"+a.gateOutput, `["fixture" "pass"]: exit 0`, "# Implementer claims", "Implement task", "# Prior findings", `"severity":"blocking"`, "Prior review issue", "Dispositions:\n1. fixed: Updated current candidate", "cause: Missing current evidence at request assembly")

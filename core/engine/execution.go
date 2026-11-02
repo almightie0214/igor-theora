@@ -46,7 +46,7 @@ func (e *Engine) readExecution(ctx context.Context) error {
 		if state.Selected {
 			selected = append(selected, r)
 		}
-		if task.Status == graph.Running && e.continued[key] != nil && e.active[key] == nil {
+		if task.Status == graph.Running && e.active[key] == nil {
 			p.continued[key] = true
 			tasks[i].Status = graph.ReadyStatus
 		}
@@ -132,22 +132,18 @@ func (e *Engine) executionGroup(ctx context.Context, group []graph.TaskRef) (boo
 }
 
 func (e *Engine) startPaused(ctx context.Context, task graph.Task) error {
-	prior := e.continued[taskKey{task.GoalID, task.ID}]
-	var err error
-	if prior == nil {
-		prior, err = e.restartAttempt(ctx, task)
-		if err != nil {
-			return err
-		}
-	}
-	if e.pendingSwitch() && !implementEntry(prior) {
-		return nil
-	}
 	if task.PauseReason == graph.AnswerWait {
 		input, err := e.deps.Store.AnswerWaitInput(ctx, ref(task))
 		if err != nil || input == 0 {
 			return err
 		}
+	}
+	prior, err := e.resume(ctx, task)
+	if err != nil {
+		return err
+	}
+	if e.pendingSwitch() && !implementEntry(prior) {
+		return nil
 	}
 	if err := e.transition(ctx, task, graph.Event{Kind: graph.ExecutionStarted, AllDependenciesDone: true}); err != nil {
 		if errors.Is(err, graph.ErrTransitionNotAllowed) {
@@ -159,7 +155,6 @@ func (e *Engine) startPaused(ctx context.Context, task graph.Task) error {
 	if err != nil {
 		return err
 	}
-	delete(e.continued, taskKey{task.GoalID, task.ID})
 	if prior != nil {
 		prior.task = task
 	}

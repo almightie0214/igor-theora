@@ -28,11 +28,13 @@ func (g *taskStateFailureGit) TaskState(ctx context.Context, path, branch string
 type taskSequencerGit struct {
 	Git
 	active atomic.Bool
+	reads  atomic.Int32
+	first  bool
 }
 
 func (g *taskSequencerGit) TaskState(ctx context.Context, path, branch string) (gitops.TaskState, error) {
 	state, err := g.Git.TaskState(ctx, path, branch)
-	if err == nil && g.active.Load() {
+	if err == nil && g.active.Load() && (!g.first || g.reads.Add(1) <= 1) {
 		state.Operations = append(state.Operations, "sequencer=0123456789abcdef")
 	}
 	return state, err
@@ -66,7 +68,7 @@ func checkTaskSequencer(t *testing.T, interrupted bool) {
 			t.Fatal(err)
 		}
 		f.e = New(f.e.deps)
-		if next, err := f.e.restartAttempt(f.ctx, a.task); err == nil {
+		if next, err := f.e.resume(f.ctx, a.task); err == nil {
 			t.Fatal("sequencer change accepted after restart", next)
 		}
 	} else if err == nil || !a.gitChanged {

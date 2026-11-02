@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -12,18 +11,224 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+type attemptRunResult struct {
+	BaseCommit      string              `json:"base_commit"`
+	CandidateCommit string              `json:"candidate_commit"`
+	Output          string              `json:"output"`
+	Findings        []agent.Finding     `json:"findings"`
+	Verdict         string              `json:"verdict"`
+	Summary         string              `json:"summary"`
+	Dispositions    []agent.Disposition `json:"dispositions"`
+	Adjacent        []agent.Adjacent    `json:"adjacent"`
+	Continue        *mergedNext         `json:"continue"`
+	AfterAbort      *mergedNext         `json:"after_abort"`
+	Synced          *syncedTree         `json:"synced"`
+}
+
 func implementEntry(a *attemptState) bool {
 	return a == nil || a.entry == "" || a.entry == "implement"
 }
 
-func (e *Engine) readyEntry(ctx context.Context, task graph.Task) (*attemptState, error) {
-	for _, entry := range []func(context.Context, graph.Task) (*attemptState, error){e.attemptReturnEntry, e.pendingMerge, e.providerEntry} {
-		prior, err := entry(ctx, task)
-		if err != nil || prior != nil {
-			return prior, err
+// resumeEntry names where an attempt without a job starts again, reading only run rows.
+func resumeEntry(task graph.Task, runs []store.Run, pendingChoice int64) string {
+	if task.Attempt == 0 {
+		return ""
+	}
+	if _, ok := resumePrepare(runs); !ok {
+		return ""
+	}
+	if pendingChoice != 0 {
+		return "attempt_choice"
+	}
+	last, ok := resumeLast(runs)
+	if !ok {
+		return ""
+	}
+	if last.Stage == "merge" {
+		return "merge_confirm"
+	}
+	// The caller confirmed a stored answer for this wait.
+	if task.Status == graph.Paused && task.PauseReason == graph.AnswerWait {
+		return "implement"
+	}
+	if last.Round == 1 && !resumeCaptured(runs) {
+		return "implement"
+	}
+	return "capture"
+}
+
+// A repeated prepare describes the current worktree; the last successful one owns the attempt base.
+func resumePrepare(runs []store.Run) (store.Run, bool) {
+	var prepare store.Run
+	found := false
+	for _, run := range runs {
+		if run.Stage == "prepare" && run.Status == "succeeded" {
+			prepare, found = run, true
 		}
 	}
-	return nil, nil
+	return prepare, found
+}
+
+// Auxiliary roots describe the Task but not its attempt result, and the latest root names the stage that died.
+func resumeLast(runs []store.Run) (store.Run, bool) {
+	var last store.Run
+	found := false
+	for _, run := range runs {
+		if store.AttemptExecutionRoot(run) {
+			last, found = run, true
+		}
+	}
+	return last, found
+}
+
+func resumeCaptured(runs []store.Run) bool {
+	for _, run := range runs {
+		if run.Stage == "capture" {
+			return true
+		}
+	}
+	return false
+}
+
+// resumeBase prefers the recorded column and falls back to the run result, which names the base a prepare produced.
+func resumeBase(run store.Run) string {
+	if run.BaseCommit != "" {
+		return run.BaseCommit
+	}
+	var value attemptRunResult
+	if json.Unmarshal(normalizeResult(run.Result), &value) != nil {
+		return ""
+	}
+	return value.BaseCommit
+}
+
+// A capture needs the reviewed submission of the implement run that produced its candidate.
+func resumeSubmit(runs []store.Run) *agent.Submit {
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.Stage != "implement" || run.Status != "succeeded" {
+			continue
+		}
+		var value attemptRunResult
+		if json.Unmarshal(normalizeResult(run.Result), &value) != nil || value.Summary == "" {
+			return nil
+		}
+		return &agent.Submit{Summary: value.Summary, Dispositions: value.Dispositions, Adjacent: value.Adjacent}
+	}
+	return nil
+}
+
+// resume restores an open attempt from its run rows so the job starts again at the recorded stage.
+// A nil state means the attempt starts from prepare.
+func (e *Engine) resume(ctx context.Context, task graph.Task) (*attemptState, error) {
+	if task.Attempt == 0 {
+		return nil, nil
+	}
+	runs, err := e.deps.Store.Runs(ctx, ref(task), &task.Attempt)
+	if err != nil {
+		return nil, err
+	}
+	pending, err := e.deps.Store.PendingAttemptChoice(ctx, ref(task))
+	if err != nil {
+		return nil, err
+	}
+	entry := resumeEntry(task, runs, pending)
+	if entry == "" {
+		return nil, nil
+	}
+	a := e.newAttempt(task, nil)
+	if a.compareErr != nil {
+		return nil, a.compareErr
+	}
+	if entry == "attempt_choice" {
+		a.entry, a.choiceSource = entry, pending
+		return a, nil
+	}
+	last, _ := resumeLast(runs)
+	prepare, _ := resumePrepare(runs)
+	// A base moved by the interrupted capture synchronization is restored by repeating it.
+	a.entry, a.round, a.base, a.candidate = entry, last.Round, resumeBase(last), last.CandidateCommit
+	a.packetBase = resumeBase(prepare)
+	// A capture repeats the submission of its implement run.
+	a.submit = resumeSubmit(runs)
+	if err := e.historyBefore(ctx, a, prepare.ID); err != nil {
+		return nil, err
+	}
+	return a, e.taskPacket(ctx, a)
+}
+
+// resumeTree judges the owned worktree once at the start of an implement or capture entry.
+// A true result means the attempt starts again from prepare with a new worktree.
+func (e *Engine) resumeTree(ctx context.Context, a *attemptState) (bool, error) {
+	// A capture repeats the submission of its implement; without one the recorded stage cannot continue.
+	if a.entry == "capture" && a.submit == nil {
+		return e.replaceResumedTree(ctx, a, fmt.Errorf("capture submission missing"))
+	}
+	state, err := e.deps.Git.TaskState(ctx, a.worktree, a.branch)
+	if err == nil && len(state.Operations) == 0 {
+		a.gitExpected = &taskGitState{Path: a.worktree, Branch: a.branch, Head: state.Head}
+		return false, nil
+	}
+	if err != nil {
+		return e.replaceResumedTree(ctx, a, err)
+	}
+	if len(state.Operations) != 1 || !strings.HasPrefix(state.Operations[0], "MERGE_HEAD=") {
+		return e.replaceResumedTree(ctx, a, fmt.Errorf("worktree has %v", state.Operations))
+	}
+	// Work left in a merge is kept as a patch, then the recorded capture repeats its synchronization.
+	if err := e.salvageResumed(ctx, a); err != nil {
+		return false, err
+	}
+	repo, err := e.repo(ctx, a.branch)
+	if err != nil {
+		return false, err
+	}
+	if err := repo.AbortMerge(ctx, a.worktree); err != nil {
+		return false, err
+	}
+	a.entry = "capture"
+	return false, nil
+}
+
+// replaceResumedTree keeps the changes of a worktree that cannot be resumed, then removes it.
+func (e *Engine) replaceResumedTree(ctx context.Context, a *attemptState, cause error) (bool, error) {
+	e.deps.Logger.Warn("restart tree replaced", "task", a.task.GoalID+"/"+a.task.ID, "attempt", a.task.Attempt, "reason", cause.Error())
+	if err := e.salvageResumed(ctx, a); err != nil {
+		return false, err
+	}
+	return true, e.removeTaskTree(ctx, a.worktree, a.branch)
+}
+
+// salvageResumed keeps the worktree changes on the run that owned them and records where they went.
+func (e *Engine) salvageResumed(ctx context.Context, a *attemptState) error {
+	path, err := e.salvage(ctx, a)
+	if err != nil || path == "" {
+		return err
+	}
+	e.deps.Logger.Warn("restart salvage", "task", a.task.GoalID+"/"+a.task.ID, "attempt", a.task.Attempt, "path", path)
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
+	if err != nil {
+		return err
+	}
+	if last, ok := resumeLast(runs); ok {
+		return e.writeNote(ctx, last.ID, map[string]any{"salvage_patch": path})
+	}
+	return nil
+}
+
+// prepareFromScratch restarts the same attempt in a new worktree.
+func (a *attemptState) prepareFromScratch() {
+	job, compare, compareErr := a.job, a.compare, a.compareErr
+	*a = attemptState{task: a.task, compare: compare, compareErr: compareErr, round: 1, worktree: a.worktree, branch: a.branch, job: job}
+}
+
+// confirmPublication finishes a merge whose push the dead process may already have completed.
+func (e *Engine) confirmPublication(ctx context.Context, a *attemptState) (string, error) {
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
+	if err != nil {
+		return "", err
+	}
+	return e.stoppedPublication(ctx, a.task, runs)
 }
 
 // Filter before allocating slots so a deferred gate cannot displace a fresh implementation.
@@ -40,34 +245,12 @@ func (e *Engine) switchCandidates(ctx context.Context, candidates []graph.TaskRe
 		if err != nil {
 			return nil, err
 		}
-		prior := e.continued[taskKey{r.GoalID, r.ID}]
-		if prior == nil {
-			if task.Status == graph.Paused {
-				prior, err = e.restartAttempt(ctx, task)
-			} else {
-				prior, err = e.readyEntry(ctx, task)
-			}
-			if err != nil {
-				return nil, err
-			}
-		}
-		if implementEntry(prior) {
+		// An open attempt resumes from its own runs after the replacement.
+		if task.Attempt == 0 {
 			out = append(out, r)
 		}
 	}
 	return out, nil
-}
-
-func stageContinuation(data []byte, id int64) ([]byte, error) {
-	var value map[string]json.RawMessage
-	if err := json.Unmarshal(data, &value); err != nil {
-		return nil, err
-	}
-	if value == nil {
-		value = make(map[string]json.RawMessage)
-	}
-	value["continued_from"], _ = json.Marshal(id)
-	return json.Marshal(value)
 }
 
 func (e *Engine) interruptOpenRuns(ctx context.Context, task graph.Task) error {
@@ -76,19 +259,7 @@ func (e *Engine) interruptOpenRuns(ctx context.Context, task graph.Task) error {
 		return err
 	}
 	for _, run := range runs {
-		data := run.Result
-		// Preserve continuation provenance even if the process died before FinishRun.
-		events, readErr := e.deps.Store.Events(ctx, run.ID)
-		if readErr == nil && (run.Stage == "implement" || run.Stage == "review") {
-			if id := continuedNote(events); id != 0 {
-				encoded, err := stageContinuation(normalizeResult(data), id)
-				if err != nil {
-					return err
-				}
-				data = string(encoded)
-			}
-		}
-		if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, data, e.deps.Clock.Now()); err != nil {
+		if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, string(normalizeResult(run.Result)), e.deps.Clock.Now()); err != nil {
 			return err
 		}
 	}
@@ -101,124 +272,4 @@ func normalizeResult(data string) []byte {
 		return []byte("null")
 	}
 	return []byte(data)
-}
-
-func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptState, error) {
-	if a, err := e.attemptReturnEntry(ctx, task); a != nil || err != nil {
-		return a, err
-	}
-	return e.restartStages(ctx, task)
-}
-
-func (e *Engine) restartStages(ctx context.Context, task graph.Task) (*attemptState, error) {
-	runs, err := e.runsAfterRetry(ctx, task)
-	if err != nil {
-		return nil, err
-	}
-	runs = currentAttemptRuns(runs, task.Attempt)
-	last, proceed, err := restartLast(task, runs)
-	if err != nil || !proceed {
-		return nil, err
-	}
-	a := e.newAttempt(task, nil)
-	if a.compareErr != nil {
-		return nil, a.compareErr
-	}
-	a.round = last.Round
-	start := latestPrepareIndex(runs)
-	if err := checkImplementOrder(runs[start:]); err != nil {
-		return nil, err
-	}
-	if err := e.historyBefore(ctx, a, runs[start].ID); err != nil {
-		return nil, err
-	}
-	found, err := e.readAttemptRuns(ctx, a, runs[start:])
-	if err != nil {
-		return nil, err
-	}
-	if a.base == "" {
-		return nil, fmt.Errorf("prepare base missing")
-	}
-	if err := e.taskPacket(ctx, a); err != nil {
-		return nil, err
-	}
-	if err := e.restartTaskGit(ctx, a, last); err != nil {
-		return nil, err
-	}
-	if err := e.selectRestartEntry(ctx, a, runs[start:], found); err != nil {
-		return nil, err
-	}
-	appendRestartHead(a, last)
-	if err := e.restartReady(ctx, a); err != nil {
-		return nil, err
-	}
-	a.syncHead = a.headNote == nil
-	return a, e.laneRestart(ctx, a)
-}
-
-func restartLast(task graph.Task, runs []store.Run) (store.Run, bool, error) {
-	if len(runs) == 0 {
-		if task.Status == graph.Paused {
-			return store.Run{}, false, nil
-		}
-		return store.Run{}, false, fmt.Errorf("no current attempt runs")
-	}
-	last := runs[len(runs)-1]
-	return last, last.Stage != "prepare", nil
-}
-
-func selectImplementEntry(a *attemptState, last store.Run, found bool) {
-	if found {
-		a.continuedFrom, a.feedback = last.ID, restartText(last.Failure, "implementer")
-		if a.fromReview && len(a.findings) > 0 {
-			// Submit validation reads finding obligations from RoundMessage, so retain them without opening another round or adding a Round title.
-			_, findings, _ := strings.Cut(agent.BuildRoundMessage(a.round, "", a.findings), "\n")
-			a.feedback += "\n" + findings
-		}
-	} else if a.round == 1 {
-		a.conversation, a.packetContext = nil, ""
-	} else {
-		a.feedback = agent.BuildRoundMessage(a.round, a.gateOutput, nil)
-		if a.fromReview {
-			a.feedback = agent.BuildRoundMessage(a.round, "", a.findings)
-		}
-	}
-}
-
-func restartText(kind graph.Failure, role string) string {
-	message := restartMessage
-	if role == "reviewer" {
-		message = reviewRestartMessage
-	}
-	if kind == graph.ProviderUnavailable || kind == graph.ProviderRejected {
-		message = strings.Replace(message, "프로세스가 재시작됐다.", "provider 요청이 실패해 run이 끝났다("+string(kind)+").", 1)
-	}
-	return message
-}
-
-func (e *Engine) checkRestartTree(ctx context.Context, a *attemptState) error {
-	info, err := os.Stat(a.worktree)
-	if err != nil {
-		if pathErr, ok := err.(*os.PathError); ok {
-			err = pathErr.Err
-		}
-		return fmt.Errorf("worktree missing: %w", err)
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("worktree is not a directory")
-	}
-	owner, err := os.ReadFile(a.worktree + ".owner")
-	if err != nil {
-		if pathErr, ok := err.(*os.PathError); ok {
-			err = pathErr.Err
-		}
-		return fmt.Errorf("worktree owner missing: %w", err)
-	}
-	if strings.TrimSpace(string(owner)) != a.branch {
-		return fmt.Errorf("worktree owner branch mismatch")
-	}
-	if _, err := e.repo(ctx, a.branch); err != nil {
-		return fmt.Errorf("task branch missing: %w", err)
-	}
-	return e.checkHeadSync(ctx, a)
 }

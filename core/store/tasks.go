@@ -326,7 +326,7 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 		{Kind: graph.DependenciesDone, AllDependenciesDone: !missing},
 		{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: tr.MergedCommit},
 		{Kind: graph.ReviewPassed, Commit: tr.MergedCommit},
-		{Kind: graph.Reset}, {Kind: graph.Retry, AllDependenciesDone: !missing},
+		{Kind: graph.Retry, AllDependenciesDone: !missing},
 		{Kind: graph.Reopen, AllDependenciesDone: !missing},
 		{Kind: graph.AnswerWaitExpired},
 		{Kind: graph.Close, Reason: strings.TrimPrefix(tr.Reason, "closed: ")},

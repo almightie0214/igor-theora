@@ -104,8 +104,8 @@ func checkAttemptReturnPublication(t *testing.T) {
 		t.Fatal("publication uncertainty became a failure judgment", out)
 	}
 	designOK(t, f.e.collect(f.ctx))
-	if f.task("t1").Status != graph.ReadyStatus || f.e.continued[taskKey{"g1", "t1"}] != nil {
-		t.Fatal("uncertain publication blocked pendingMerge admission", f.task("t1"))
+	if f.task("t1").Status != graph.ReadyStatus {
+		t.Fatal("uncertain publication blocked admission", f.task("t1"))
 	}
 	checkAttemptReturnNoChoice(t, f)
 	unavailable = false

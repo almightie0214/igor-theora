@@ -6,42 +6,7 @@ import (
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
-	"github.com/almightie0214/igor-theora/core/store"
 )
-
-func conflictStartsRound(a *attemptState, last store.Run, found bool) bool {
-	if a.conflictTree == nil {
-		return false
-	}
-	return conflictContinue(last) != nil || last.Stage == "implement" && !found && last.Round == a.conflictTree.Round+1
-}
-
-func mergedStartsRound(a *attemptState, last store.Run, found bool) bool {
-	if a.mergedTree == nil {
-		return false
-	}
-	return (last.Stage == "merge" || integrationGate(last)) && last.Round == a.mergedTree.Round || last.Stage == "implement" && !found && last.Round == a.mergedTree.Round+1
-}
-
-func applyCaptureResult(a *attemptState, run store.Run, value attemptRunResult) error {
-	if conflictContinue(run) != nil {
-		return applyConflictNext(a, run)
-	}
-	if value.CandidateCommit == "" {
-		if sameAsInterrupted(run) {
-			return nil
-		}
-		return fmt.Errorf("capture candidate missing")
-	}
-	a.candidate = value.CandidateCommit
-	if value.Synced != nil {
-		if value.Synced.Candidate != a.candidate || len(value.Synced.Base) != 40 {
-			return fmt.Errorf("capture synced result invalid")
-		}
-		a.base = value.Synced.Base
-	}
-	return nil
-}
 
 // The model may finish the merge itself; an unchanged submit still uses HEAD, but only after the staged marker check.
 func (e *Engine) captureConflictHead(ctx context.Context, a *attemptState, cause error) (bool, error) {
@@ -80,8 +45,8 @@ func (e *Engine) adoptConflictCommit(ctx context.Context, a *attemptState, repo 
 	if !hasBase || !hasCandidate || repo.PendingMerge(ctx, a.worktree) {
 		return fmt.Errorf("conflict worktree HEAD does not match candidate")
 	}
-	// A continued implement must still submit; only an engine merge finished before any request can skip capture.
-	if a.continuedFrom != 0 || next.Kind == "conflict_unresolved" {
+	// A continued engine merge finished before any request can skip capture; a conflict marker round always submits.
+	if next.Kind == "conflict_unresolved" {
 		return nil
 	}
 	dirty, err := repo.Dirty(ctx, a.worktree)

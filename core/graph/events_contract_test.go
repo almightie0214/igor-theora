@@ -115,7 +115,7 @@ func checkExecutionPausedTransition(t *testing.T) {
 		if _, err := Next(task, Event{Kind: ExecutionStarted}); err == nil {
 			t.Fatalf("started without dependencies: %+v", task)
 		}
-		for _, kind := range []EventKind{AttemptStarted, AttemptSplit, Reset, DependenciesDone, UserStopped, Retry, Reopen} {
+		for _, kind := range []EventKind{AttemptStarted, AttemptSplit, DependenciesDone, UserStopped, Retry, Reopen} {
 			if _, err := Next(task, Event{Kind: kind, AllDependenciesDone: true}); err == nil {
 				t.Fatalf("paused accepted old event %s", kind)
 			}
@@ -146,7 +146,6 @@ func checkNextCoversTransitionTable(t *testing.T) {
 		{"conflict pending", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: ConflictUnresolved}, Transition{From: Running, To: ReadyStatus, Attempt: 3, Failure: ConflictUnresolved}},
 		{"split", Task{Status: Running, Attempt: 2, BlockedReason: "old", MergedCommit: "old"}, Event{Kind: AttemptSplit}, Transition{From: Running, To: Pending, Attempt: 2}},
 		{"continued beyond old limit", Task{Status: Running, Attempt: 9}, Event{Kind: AttemptContinued}, Transition{From: Running, To: ReadyStatus, Attempt: 10}},
-		{"reset", Task{Status: Running, Attempt: 2}, Event{Kind: Reset}, Transition{From: Running, To: ReadyStatus, Attempt: 2, Failure: Interrupted}},
 		{"retry", Task{Status: Blocked, Attempt: 3, BlockedReason: "gate_failed"}, Event{Kind: Retry, AllDependenciesDone: true}, Transition{From: Blocked, To: ReadyStatus}},
 		{"retry waiting", Task{Status: Blocked, Attempt: 2, BlockedReason: "needs_input: question"}, Event{Kind: Retry}, Transition{From: Blocked, To: Pending}},
 		{"reopen", Task{Status: Blocked, Attempt: 3, BlockedReason: "closed: replaced"}, Event{Kind: Reopen, AllDependenciesDone: true}, Transition{From: Blocked, To: ReadyStatus}},
@@ -175,7 +174,7 @@ func checkNextCoversTransitionTable(t *testing.T) {
 func testForbiddenTransitions(t *testing.T) {
 	allowed := map[EventKind]Status{
 		DependenciesDone: Pending, AttemptStarted: ReadyStatus, AttemptMerged: Running,
-		AttemptFailed: Running, AttemptSplit: Running, AttemptContinued: Running, Reset: Running, Retry: Blocked, Reopen: Blocked,
+		AttemptFailed: Running, AttemptSplit: Running, AttemptContinued: Running, Retry: Blocked, Reopen: Blocked,
 	}
 	count := 0
 	for kind, allowedState := range allowed {

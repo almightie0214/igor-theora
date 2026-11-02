@@ -45,6 +45,11 @@ func (e *Engine) startDesigner(ctx context.Context) error {
 	return nil
 }
 
+// A continued design run names the run whose conversation it carries.
+func (e *Engine) continuationNote(ctx context.Context, a *attemptState, id int64) error {
+	return e.writeNote(ctx, a.runID, map[string]any{"continued_from": id})
+}
+
 func (e *Engine) startDesignTurn(ctx context.Context, turn store.DesignTurn) error {
 	deliveries, err := e.deps.Store.DesignDeliveries(ctx, turn.ChatID)
 	if err != nil {

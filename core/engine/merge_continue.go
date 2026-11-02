@@ -47,7 +47,6 @@ func (e *Engine) continueMergedRound(a *attemptState) {
 	a.base, a.candidate, a.round = tree.Next.Base, tree.Next.Candidate, tree.Round+1
 	a.entry, a.fromReview = "implement", false
 	a.mergedGateDue = true
-	a.continuedFrom = 0
 	a.packet.BaseCommit = a.base
 	a.packet.PriorFindings, a.packet.Dispositions = nil, nil
 	a.gateOutput = tree.Output
@@ -58,14 +57,6 @@ func (e *Engine) continueMergedRound(a *attemptState) {
 func unchangedMergedCapture(a *attemptState) bool {
 	value, ok := a.result.(map[string]any)
 	return a.mergedGateDue && a.mergedTree != nil && a.round == a.mergedTree.Round+1 && a.candidate == a.mergedTree.Next.Candidate && ok && value["unchanged"] == true
-}
-
-func (e *Engine) mergedCandidatePassed(ctx context.Context, a *attemptState) (bool, error) {
-	if a.mergedTree == nil || a.round != a.mergedTree.Round+1 || a.candidate != a.mergedTree.Next.Candidate {
-		return false, nil
-	}
-	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
-	return succeededCandidate(runs, a.mergedTree.PreviousCandidate), err
 }
 
 func mergedRoundMessage(round int, tree *mergedTree) string {
@@ -84,33 +75,5 @@ func (e *Engine) moveMergedTree(ctx context.Context, a *attemptState) error {
 	if err != nil {
 		return &agent.RunError{Failure: string(graph.InternalError), Cause: err}
 	}
-	return nil
-}
-
-// The outer merge row precedes its nested gate rows; apply its continuation only after those rows are checked against the old inputs.
-func applyMergedNext(a *attemptState, run store.Run, gates []store.Run) error {
-	if err := applyConflictNext(a, run); err != nil {
-		return err
-	}
-	next := mergeContinue(run)
-	if next == nil {
-		return nil
-	}
-	if len(next.Base) != 40 || len(next.Candidate) != 40 || next.GateRun <= run.ID || len(gates) == 0 {
-		return fmt.Errorf("merge %d invalid continue", run.ID)
-	}
-	gateRun := gates[len(gates)-1]
-	if gateRun.ID != next.GateRun || gateRun.Failure != graph.MergedGateFailed || gateRun.Status != "failed" {
-		return fmt.Errorf("merge %d continue gate mismatch", run.ID)
-	}
-	var value attemptRunResult
-	if err := json.Unmarshal([]byte(gateRun.Result), &value); err != nil {
-		return err
-	}
-	a.keepReviewDispositions()
-	a.mergedTree = &mergedTree{Next: *next, PreviousBase: a.base, PreviousCandidate: a.candidate, Output: value.Output, Round: run.Round}
-	a.base, a.candidate = next.Base, next.Candidate
-	a.gateOutput, a.fromReview = value.Output, false
-	a.mergedGateDue = true
 	return nil
 }

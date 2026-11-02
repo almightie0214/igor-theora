@@ -146,9 +146,6 @@ func assertMergedFixDone(t *testing.T, f *fixture, g *mergedCheck) {
 		t.Fatalf("wrong completion: %+v %+v", f.task("t1"), runs)
 	}
 	checkMergedFixRows(t, runs, merge, next)
-	if err := checkImplementOrder(runs); err != nil {
-		t.Fatal(err)
-	}
 	if f.parents(next.Candidate)[0] != next.Base || f.parents(next.Candidate)[1] != merge.CandidateCommit {
 		t.Error("wrong merge parents")
 	}

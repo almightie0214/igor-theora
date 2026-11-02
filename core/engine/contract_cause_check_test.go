@@ -276,7 +276,7 @@ func caseCauseRestart(t *testing.T) {
 		}
 		if n > 1 {
 			message := req.Items[len(req.Items)-1].Text
-			requireText(t, message, "# Restart", "# Findings")
+			requireText(t, message, "# Findings")
 			if strings.Contains(message, "lane ") {
 				t.Error("cause run was reported as a lane", message)
 			}
@@ -331,7 +331,7 @@ func caseCauseStoredResult(t *testing.T) {
 				}
 				if n == 2 {
 					message := req.Items[len(req.Items)-1].Text
-					requireText(t, message, "# Restart", "# Findings")
+					requireText(t, message, "# Findings")
 					if strings.Contains(message, "lane ") {
 						t.Error("cause child polluted lane restart", message)
 					}

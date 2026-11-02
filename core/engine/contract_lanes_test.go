@@ -24,7 +24,7 @@ func TestLanes(t *testing.T) {
 	}{
 		{"Validation", checkLaneValidation},
 		{"Submit", checkLaneTerminals},
-		{"FailureAndRestart", checkLaneRestart},
+		{"FailureKeepsAttempt", checkLaneRestart},
 		{"CancelAndDuration", checkLaneCancel},
 		{"CancelAll", checkLaneCancelAll},
 		{"RecordFailure", checkLaneRecordFailure},
@@ -385,14 +385,9 @@ func checkLaneRestart(t *testing.T) {
 			if err := f.e.transition(f.ctx, a.task, out.event); err != nil {
 				t.Fatal(err)
 			}
-			next, err := f.e.providerEntry(f.ctx, f.task("t1"))
-			if err != nil || next == nil || next.continuedFrom != parent {
-				t.Fatal(next, err)
+			if task := f.task("t1"); task.Attempt != 1 || task.Status != graph.ReadyStatus {
+				t.Fatal("lane failure consumed the attempt or stopped the Task", task)
 			}
-			for _, run := range rows {
-				requireText(t, next.feedback, fmt.Sprintf("lane %d (", run.ID), "failed/"+string(run.Failure))
-			}
-			requireText(t, next.feedback, "편집은 worktree에 남아 있다", "git status")
 		})
 	}
 }

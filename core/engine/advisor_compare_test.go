@@ -64,7 +64,7 @@ func checkAdvisorCompareRow(t *testing.T, lane, child bool) {
 	if f.provider.requestCount() != before {
 		t.Fatal("reset judged a source outside the current parent's fixed arm")
 	}
-	next, err := f.e.restartAttempt(f.ctx, f.task("t1"))
+	next, err := f.e.resume(f.ctx, f.task("t1"))
 	if err != nil || next == nil {
 		t.Fatal("restart did not restore the comparison", next, err)
 	}

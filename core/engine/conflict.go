@@ -112,6 +112,30 @@ func (e *Engine) openConflict(ctx context.Context, a *attemptState, head string,
 	return &agent.RunError{Failure: string(kind)}
 }
 
+func sameAsInterrupted(run store.Run) bool {
+	return run.Status == "interrupted" || run.Failure == graph.ProviderUnavailable || run.Failure == graph.ProviderRejected
+}
+
+func applyCaptureResult(a *attemptState, run store.Run, value attemptRunResult) error {
+	if conflictContinue(run) != nil {
+		return applyConflictNext(a, run)
+	}
+	if value.CandidateCommit == "" {
+		if sameAsInterrupted(run) {
+			return nil
+		}
+		return fmt.Errorf("capture candidate missing")
+	}
+	a.candidate = value.CandidateCommit
+	if value.Synced != nil {
+		if value.Synced.Candidate != a.candidate || len(value.Synced.Base) != 40 {
+			return fmt.Errorf("capture synced result invalid")
+		}
+		a.base = value.Synced.Base
+	}
+	return nil
+}
+
 func (e *Engine) continueConflictRound(a *attemptState) {
 	tree := a.conflictTree
 	a.gitExpected = nil
@@ -119,7 +143,6 @@ func (e *Engine) continueConflictRound(a *attemptState) {
 	a.base, a.candidate, a.round = tree.Next.Base, "", tree.Round+1
 	a.entry, a.fromReview = "implement", false
 	a.mergedGateDue = false
-	a.continuedFrom = 0
 	a.mergedTree = nil
 	a.packet.BaseCommit = a.base
 	a.packet.PriorFindings, a.packet.Dispositions = nil, nil

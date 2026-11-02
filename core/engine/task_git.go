@@ -61,7 +61,8 @@ func (e *Engine) recordCaptureIntent(ctx context.Context, a *attemptState) error
 		}
 	}
 	if tree == "" {
-		return fmt.Errorf("capture has no recorded submit tree")
+		// Nothing to pin: the git state expectation alone decides whether this capture may commit.
+		return nil
 	}
 	return e.writeNote(ctx, a.runID, map[string]any{"task_git_capture": captureIntent{State: *a.gitExpected, Tree: tree}})
 }

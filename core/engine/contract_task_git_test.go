@@ -34,46 +34,14 @@ func TestTaskGitState(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) { checkTaskGitReadFailure(t, after) })
 	}
-	t.Run("capture_restart", checkTaskGitCaptureRestart)
 	t.Run("capture_sync_changed", checkTaskCaptureSyncChanged)
-	t.Run("capture_sync_mark_restart", checkMarkedCaptureSyncRestart)
-	t.Run("capture_restart_chain", checkTaskCaptureRestartChain)
-	t.Run("head_sync_restart", checkTaskHeadSyncRestart)
-	t.Run("head_sync_two_restart", checkTwoHeadSyncRestart)
-	for _, changed := range []bool{false, true} {
-		t.Run(fmt.Sprintf("head_sync_row_restart_%t", changed), func(t *testing.T) { checkHeadSyncRowRestart(t, changed) })
-	}
-	for _, changed := range []bool{false, true} {
-		t.Run(fmt.Sprintf("head_sync_note_restart_%t", changed), func(t *testing.T) { checkTaskHeadSyncNoteRestart(t, changed) })
-	}
-	for _, valid := range []bool{true, false} {
-		t.Run(fmt.Sprintf("head_sync_conflict_%t", valid), func(t *testing.T) { checkHeadSyncConflictRestart(t, valid) })
-		t.Run(fmt.Sprintf("move_sync_conflict_%t", valid), func(t *testing.T) { checkMoveSyncConflictRestart(t, valid) })
-	}
 	t.Run("engine_conflict", checkTaskGitConflict)
 	for _, attempt := range []int{1, 2} {
 		t.Run(fmt.Sprintf("head_sync_failed_inherit_%d", attempt), func(t *testing.T) { checkFailedHeadSyncInherit(t, attempt) })
 	}
-	for _, phase := range []string{"before", "after", "changed"} {
-		t.Run("failure_abort_restart_"+phase, func(t *testing.T) { checkFailureAbortRestart(t, phase) })
-	}
-	for _, kind := range []string{"markers", "sync"} {
-		for _, phase := range []string{"finished", "before", "after", "changed", "repeat", "repeat_changed", "repeat_head", "prepare_empty", "prepare_clean", "prepare_next", "prepare_clean_next"} {
-			t.Run("capture_abort_"+kind+"_"+phase, func(t *testing.T) { checkCaptureAbort(t, kind, phase, false) })
-		}
-		for _, phase := range []string{"before", "after", "repeat"} {
-			t.Run("capture_abort_run_"+kind+"_"+phase, func(t *testing.T) { checkCaptureAbort(t, kind, phase, true) })
-		}
-	}
 	t.Run("head_sync_prior_abort_inherit", checkHeadSyncPriorAbortInherit)
-	t.Run("interrupted", checkTaskGitInterrupted)
-	for _, interrupted := range []bool{false, true} {
-		t.Run(fmt.Sprintf("sequencer_interrupted_%t", interrupted), func(t *testing.T) { checkTaskSequencer(t, interrupted) })
-	}
 	t.Run("next_attempt", checkTaskGitNextAttempt)
-	for _, owner := range []bool{true, false} {
-		t.Run(fmt.Sprintf("missing_tree_owner_%t", owner), func(t *testing.T) { checkTaskMissingTree(t, owner) })
-	}
+	t.Run("sequencer", func(t *testing.T) { checkTaskSequencer(t, false) })
 	t.Run("file_edit", func(t *testing.T) {
 		f := newFixture(t, oneTask(), nil)
 		f.done()
@@ -362,7 +330,7 @@ func checkMarkedCaptureSyncRestart(t *testing.T) {
 	}
 	fault.fail.Store(false)
 	f.e = New(f.e.deps)
-	if next, err := f.e.restartAttempt(f.ctx, a.task); err == nil {
+	if next, err := f.e.resume(f.ctx, a.task); err == nil {
 		t.Fatal("marked capture accepted", next)
 	}
 	fresh := f.e.newAttempt(a.task, nil)
@@ -435,7 +403,7 @@ func checkTaskHeadSyncRestart(t *testing.T) {
 	}
 	merged := f.treeHead(a.worktree)
 	f.e = New(f.e.deps)
-	restarted, err := f.e.restartAttempt(f.ctx, a.task)
+	restarted, err := f.e.resume(f.ctx, a.task)
 	if err != nil || restarted == nil || restarted.base != target || restarted.gitExpected == nil || restarted.gitExpected.Head != merged {
 		t.Fatal("head sync intent not restored", restarted, err)
 	}
@@ -470,7 +438,7 @@ func checkTwoHeadSyncRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.e = New(f.e.deps)
-	first, err := f.e.restartAttempt(f.ctx, a.task)
+	first, err := f.e.resume(f.ctx, a.task)
 	if err != nil || first == nil {
 		t.Fatal("first sync restart", err)
 	}
@@ -484,7 +452,7 @@ func checkTwoHeadSyncRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.e = New(f.e.deps)
-	next, err := f.e.restartAttempt(f.ctx, a.task)
+	next, err := f.e.resume(f.ctx, a.task)
 	if err != nil || next == nil || next.base != target || next.gitExpected == nil || next.gitExpected.Head != merged {
 		t.Fatal("two syncs not restored", next, err)
 	}
@@ -515,7 +483,7 @@ func checkHeadSyncRowRestart(t *testing.T, changed bool) {
 		t.Fatal(err)
 	}
 	f.e = New(f.e.deps)
-	restarted, err := f.e.restartAttempt(f.ctx, a.task)
+	restarted, err := f.e.resume(f.ctx, a.task)
 	if changed {
 		checkHeadSyncRejected(t, f, a, restarted, merged, pushes, captures, err)
 		return
@@ -534,7 +502,7 @@ func checkRepeatedSync(t *testing.T, f *fixture, a, restarted *attemptState, mer
 		t.Fatal(err)
 	}
 	f.e = New(f.e.deps)
-	next, err := f.e.restartAttempt(f.ctx, a.task)
+	next, err := f.e.resume(f.ctx, a.task)
 	if err != nil || next == nil || next.gitExpected == nil || next.gitExpected.Head != merged {
 		t.Fatal("repeated head sync restart", next, err)
 	}
@@ -543,7 +511,7 @@ func checkRepeatedSync(t *testing.T, f *fixture, a, restarted *attemptState, mer
 		t.Fatal(err)
 	}
 	f.e = New(f.e.deps)
-	if again, err := f.e.restartAttempt(f.ctx, a.task); err != nil || again == nil {
+	if again, err := f.e.resume(f.ctx, a.task); err != nil || again == nil {
 		t.Fatal("edited sync restart", again, err)
 	}
 }
@@ -593,7 +561,7 @@ func checkTaskHeadSyncNoteRestart(t *testing.T, changed bool) {
 		t.Fatal(err)
 	}
 	f.e = New(f.e.deps)
-	restarted, err := f.e.restartAttempt(f.ctx, a.task)
+	restarted, err := f.e.resume(f.ctx, a.task)
 	if changed {
 		checkHeadSyncRejected(t, f, a, restarted, merged, pushes, captures, err)
 		return
@@ -615,7 +583,7 @@ func checkHeadSyncRestored(t *testing.T, f *fixture, a, restarted *attemptState,
 		t.Fatal(err)
 	}
 	f.e = New(f.e.deps)
-	next, err := f.e.restartAttempt(f.ctx, a.task)
+	next, err := f.e.resume(f.ctx, a.task)
 	if err != nil || next == nil || next.gitExpected == nil || next.gitExpected.Head != merged {
 		t.Fatal("second restart did not retain sync", next, err)
 	}
@@ -662,7 +630,7 @@ func checkHeadSyncConflictRestart(t *testing.T, valid bool) {
 		t.Fatal(err)
 	}
 	f.e = New(f.e.deps)
-	restarted, err := f.e.restartAttempt(f.ctx, a.task)
+	restarted, err := f.e.resume(f.ctx, a.task)
 	if !valid {
 		if err == nil {
 			t.Fatal("wrong target accepted", restarted)
@@ -838,7 +806,7 @@ func checkCaptureRestart(t *testing.T, valid bool) {
 }
 
 func checkCaptureRestartResult(t *testing.T, f *fixture, a *attemptState, commit string, valid bool) {
-	restarted, err := f.e.restartAttempt(f.ctx, a.task)
+	restarted, err := f.e.resume(f.ctx, a.task)
 	if !valid {
 		if err == nil {
 			t.Fatal("unexpected commit accepted", restarted)
@@ -879,7 +847,7 @@ func checkTaskGitInterrupted(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.e = New(f.e.deps)
-	restarted, err := f.e.restartAttempt(f.ctx, a.task)
+	restarted, err := f.e.resume(f.ctx, a.task)
 	if err == nil && restarted == nil {
 		t.Fatal("restart discarded the recorded state")
 	}

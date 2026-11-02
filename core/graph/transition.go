@@ -16,7 +16,6 @@ const (
 	AttemptContinued  EventKind = "attempt_continued"
 	AttemptMerged     EventKind = "attempt_merged"
 	ReviewPassed      EventKind = "review_passed"
-	Reset             EventKind = "reset"
 	Retry             EventKind = "retry"
 	Reopen            EventKind = "reopen"
 	Close             EventKind = "close"
@@ -90,8 +89,6 @@ func taskEventTransition(task Task, to Status, ev Event) (Transition, error) {
 		tr.MergedCommit = ev.Commit
 	case AttemptFailed:
 		return failedAttempt(tr, ev)
-	case Reset:
-		tr.Failure = Interrupted
 	}
 	return tr, nil
 }
@@ -169,7 +166,7 @@ func eventStates(task Task, kind EventKind) (Status, Status) {
 		return Pending, ReadyStatus
 	case AttemptStarted:
 		return ReadyStatus, Running
-	case AttemptFailed, AttemptContinued, Reset:
+	case AttemptFailed, AttemptContinued:
 		return Running, ReadyStatus
 	case AttemptSplit:
 		return Running, Pending

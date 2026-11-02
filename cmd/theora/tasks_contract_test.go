@@ -78,7 +78,7 @@ func caseGoalCloseMarksRemainingTasks(t *testing.T) {
 			t.Fatalf("running close: %d %q %s; after=%+v err=%v", code, out, stderr, after, err)
 		}
 	})
-	transitionTask(t, s, ref("ready"), graph.Event{Kind: graph.Reset})
+	transitionTask(t, s, ref("ready"), graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted})
 	before, err := s.Tasks(ctx, "g")
 	if err != nil {
 		t.Fatal(err)

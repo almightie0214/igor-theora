@@ -43,13 +43,3 @@ func (e *Engine) runsAfterRetry(ctx context.Context, task graph.Task) ([]store.R
 	}
 	return runs[start:], nil
 }
-
-func (e *Engine) restartReady(ctx context.Context, a *attemptState) error {
-	// Publication is judged before requiring a worktree; it may already be removed.
-	if a.entry != "merge" || len(a.validated) == 0 {
-		if err := e.checkRestartTree(ctx, a); err != nil {
-			return err
-		}
-	}
-	return nil
-}

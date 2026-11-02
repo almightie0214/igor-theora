@@ -32,40 +32,14 @@ func TestAttemptReturn(t *testing.T) {
 	t.Run("cold selection stays off", checkAttemptReturnCold)
 	t.Run("fresh conversation with inherited tree", checkAttemptReturnConversation)
 	t.Run("provider waits before retrying judgment", checkAttemptReturnProvider)
-	t.Run("publication unknown keeps merge admission", checkAttemptReturnPublication)
 	t.Run("split rejects before the child commits", checkAttemptReturnSplitCheck)
-	t.Run("reset isolates a choice read error", checkResetIsolatesChoiceReadError)
-}
-
-// One Task's unreadable failure choice must not stop every Task from restarting.
-func checkResetIsolatesChoiceReadError(t *testing.T) {
-	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"one"}}, {ID: "t2", Touches: []string{"two"}}}, nil)
-	a, source := returnSource(t, f)
-	if _, err := f.db.RecordAttemptAdvice(f.ctx, ref(a.task), source, f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
-	scopeSQL(t, f, `UPDATE attempt_advice SET definition_hash='' WHERE run_id=?`, source)
-	scopeSQL(t, f, `UPDATE tasks SET status='running',attempt=1,execution_selected=1 WHERE goal_id='g1' AND id='t2'`)
-	returnReader(t, f)
-	if task := f.task("t1"); task.Status != graph.Running || task.Attempt != 1 {
-		t.Fatal("unreadable choice was not isolated to its Task", task)
-	}
-	if task := f.task("t2"); task.Status != graph.ReadyStatus {
-		t.Fatal("independent Task was not reset", task)
-	}
 }
 
 func checkAttemptReturn(t *testing.T, state, entry string, kind graph.Failure) {
 	f, a, source := attemptAdviceFixture(t, "capture", kind, attemptReturnResult(kind))
 	seedAttemptReturn(t, f, a, source, state, entry)
 	returnReader(t, f)
-	var prior *attemptState
-	var err error
-	if entry == "ready" {
-		prior, err = f.e.readyEntry(f.ctx, f.task("t1"))
-	} else {
-		prior, err = f.e.restartAttempt(f.ctx, f.task("t1"))
-	}
+	prior, err := f.e.resume(f.ctx, f.task("t1"))
 	designOK(t, err)
 	if prior == nil || prior.choiceSource != source || prior.entry != "attempt_choice" {
 		t.Fatal("failure was reconstructed as implementation", prior)
@@ -94,7 +68,7 @@ func checkAttemptReturnSplit(t *testing.T) {
 		requireText(t, requestText(req), "Kind: failure")
 		return response(attemptAdviceReply(flowRequestID(req), "split")), nil
 	})
-	prior, err := f.e.restartAttempt(f.ctx, f.task("t1"))
+	prior, err := f.e.resume(f.ctx, f.task("t1"))
 	designOK(t, err)
 	if prior == nil || prior.choiceSource != second {
 		t.Fatal("split source was not admitted", prior)
@@ -119,11 +93,23 @@ func checkAttemptReturnSplit(t *testing.T) {
 	}
 }
 
+// openCaptureFailure records the attempt's prepare and a failed capture, as a real attempt does.
 func openCaptureFailure(t *testing.T, f *fixture) int64 {
-	a := f.e.newAttempt(f.task("t1"), nil)
+	task := f.task("t1")
+	path, branch := f.e.taskTree(task, task.Attempt)
+	prepare, err := f.db.StartRun(f.ctx, store.Run{GoalID: task.GoalID, TaskID: task.ID, Attempt: task.Attempt, Round: 1, Stage: "prepare", Worktree: path, StartedAt: f.clock.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.FinishRun(f.ctx, prepare, "succeeded", "", `{"base_commit":"`+f.base+`"}`, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	a := f.e.newAttempt(task, nil)
+	a.base = f.base
 	designOK(t, f.e.openStage(f.ctx, a, "capture"))
 	source := a.runID
 	designOK(t, f.db.FinishRun(f.ctx, source, "failed", graph.EmptyCandidate, `{}`, f.clock.Now()))
+	_ = branch
 	return source
 }
 

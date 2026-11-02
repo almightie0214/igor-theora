@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -124,7 +123,6 @@ func caseLanguageContinued(t *testing.T, home string) {
 			return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "rejected"}
 		default:
 			checkLanguageRequest(t, req, "日本語")
-			requireText(t, req.Items[len(req.Items)-1].Text, "# Restart")
 			return writeSubmit("t1.txt", "kept\n"), nil
 		}
 	})
@@ -135,7 +133,7 @@ func caseLanguageContinued(t *testing.T, home string) {
 	setAuthFileTime(t, "codex", stamp.Add(time.Hour))
 	f.done()
 	runs := runsAt(f.runs("t1"), "implement")
-	if len(runs) != 2 || !strings.Contains(runs[1].Result, fmt.Sprintf(`"continued_from":%d`, runs[0].ID)) || runs[1].Status != "succeeded" {
-		t.Fatal("expected a continued run", runs)
+	if len(runs) != 2 || runs[1].Status != "succeeded" || runs[1].Attempt != runs[0].Attempt || runs[1].Round != runs[0].Round {
+		t.Fatal("expected a restarted run in the same attempt", runs)
 	}
 }

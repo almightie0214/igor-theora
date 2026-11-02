@@ -63,7 +63,7 @@ func caseTurnReentry(t *testing.T) {
 	deps := f.e.deps
 	deps.Roles.Implementer = turnTestRole([]string{"changed"})
 	f.e = New(deps)
-	prior, err := f.e.restartAttempt(f.ctx, f.task("t1"))
+	prior, err := f.e.resume(f.ctx, f.task("t1"))
 	designOK(t, err)
 	if prior == nil {
 		t.Fatal("interrupted implementation not restored")

@@ -26,13 +26,13 @@ func (e *Engine) readControl(ctx context.Context) error {
 	return e.readExecution(ctx)
 }
 
-// A suspended running task occupies neither a slot nor touches; an allowed one precedes new tasks in the one greedy pass.
+// A running task without a job resumes from its runs; an active one occupies a slot and its touches.
 func (e *Engine) controlCandidates(ready []graph.TaskRef, running []graph.Task) ([]graph.TaskRef, []graph.Task) {
 	var candidates []graph.TaskRef
 	var occupied []graph.Task
 	for _, task := range running {
 		key := taskKey{task.GoalID, task.ID}
-		if e.continued[key] != nil && e.active[key] == nil {
+		if e.active[key] == nil {
 			if e.ctl.allows(ref(task)) {
 				candidates = append(candidates, ref(task))
 			}

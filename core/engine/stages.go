@@ -99,7 +99,6 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 	if role == "reviewer" {
 		spec.Lessons = e.reviewerLessons(ctx, a)
 		spec.DiffBases = a.diffBases
-		a.reviewPrior.apply(&spec)
 		reviewAssetSpec(a, &spec)
 		if spec.Prior != nil && a.packet.Decisions != "" {
 			spec.RoundMessage += fmt.Sprintf("\n# Decisions\n\n현재 attempt: %d. 다른 attempt의 기록은 이력이다.\n\n%s", a.task.Attempt, a.packet.Decisions)
@@ -146,11 +145,6 @@ func agentModel(s Settings, role string) Role {
 }
 
 func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent.Result, error) {
-	if role == "reviewer" {
-		if err := e.reviewNotes(ctx, a); err != nil {
-			return agent.Result{}, err
-		}
-	}
 	spec := e.agentSpec(ctx, a, role)
 	if role == "implementer" {
 		basis, err := e.priorCache(ctx, a)
@@ -168,9 +162,6 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 		return err
 	}
 	if err := e.openTaskGit(ctx, a); err != nil || a.capturedHead != "" {
-		return err
-	}
-	if err := e.continuationNote(ctx, a, a.continuedFrom); err != nil {
 		return err
 	}
 	result, err := e.agent(ctx, a, implementRole(a.task.GoalID))
@@ -195,17 +186,6 @@ func (e *Engine) finishImplement(ctx context.Context, a *attemptState, result ag
 	}
 	if result.Submit == nil {
 		return &agent.RunError{Failure: string(graph.NoSubmit)}
-	}
-	return nil
-}
-
-func (e *Engine) continuationNote(ctx context.Context, a *attemptState, id int64) error {
-	if id != 0 {
-		data, err := stageContinuation([]byte("null"), id)
-		if err != nil {
-			return err
-		}
-		return e.deps.Store.AppendEvent(ctx, a.runID, "note", string(data), e.deps.Clock.Now())
 	}
 	return nil
 }
@@ -381,20 +361,7 @@ func (events *gateEvents) observe(p gate.Progress) {
 	_ = events.engine.deps.Store.SetRunProgress(events.ctx, events.runID, string(payload))
 }
 
-func (prior *reviewContinuation) apply(spec *agent.Spec) {
-	if prior == nil {
-		return
-	}
-	spec.Prior, spec.RoundMessage, spec.PriorTarget = prior.conversation, prior.message, prior.target
-}
-
 func (e *Engine) reviewNotes(ctx context.Context, a *attemptState) error {
-	if a.reviewPrior == nil {
-		return nil
-	}
-	if err := e.continuationNote(ctx, a, a.reviewPrior.runID); err != nil {
-		return err
-	}
 	return nil
 }
 

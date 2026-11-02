@@ -38,10 +38,18 @@ Human answer:
  LEFT JOIN design_turns answer ON answer.id=i.source_turn
  LEFT JOIN runs child ON child.id=i.source_run LEFT JOIN runs origin ON origin.id=child.parent_run `
 
+// An input consumed by an implement run that this attempt interrupted or failed is delivered again; a retry or
+// reopen starts a new execution and keeps its own delivery. Delivery and consumption share this predicate.
+const taskInputRedeliverable = `(i.delivered_run IS NULL OR EXISTS(SELECT 1 FROM runs delivered
+ WHERE delivered.id=i.delivered_run AND delivered.id>COALESCE((SELECT MAX(b.id) FROM runs b JOIN events e ON e.run_id=b.id
+  AND e.kind='note' WHERE b.goal_id=i.goal_id AND b.task_id=i.task_id
+  AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.operator_action.action') END IN ('retry','reopen')),0)
+ AND delivered.stage='implement' AND delivered.status IN ('interrupted','failed')))`
+
 func (s *Store) PendingTaskInputs(ctx context.Context, runID int64) ([]TaskInput, error) {
 	return s.taskInputRows(ctx, taskInputProjection+`JOIN runs r ON r.goal_id=i.goal_id AND r.task_id=i.task_id
  WHERE r.id=? AND `+taskInputWaitScope+`
- AND i.delivered_run IS NULL ORDER BY i.id`, runID)
+ AND `+taskInputRedeliverable+` ORDER BY i.id`, runID)
 }
 
 func (s *Store) TaskInputHistory(ctx context.Context, ref graph.TaskRef) ([]TaskInput, error) {
@@ -105,8 +113,8 @@ func (s *Store) AppendTaskRequest(ctx context.Context, runID int64, payload stri
 		return fmt.Errorf("append task request: %w", err)
 	}
 	for _, id := range ids {
-		result, failure := tx.ExecContext(ctx, `UPDATE task_inputs SET delivered_run=?
- WHERE id=? AND goal_id=? AND task_id=? AND delivered_run IS NULL`, runID, id, goal, task)
+		result, failure := tx.ExecContext(ctx, `UPDATE task_inputs AS i SET delivered_run=?
+ WHERE i.id=? AND i.goal_id=? AND i.task_id=? AND `+taskInputRedeliverable, runID, id, goal, task)
 		if err := affected(result, failure, "mark task input delivered"); err != nil {
 			return err
 		}

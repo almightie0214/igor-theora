@@ -60,8 +60,7 @@ func TestAssetReview(t *testing.T) {
 	checkReviewAssetTamper(t, f, a, assets[0])
 	for name, check := range map[string]func(*testing.T){
 		"only": checkAssetOnlyReview, "changed": checkAssetChangedReview,
-		"goal_fix": checkGoalFixAssets,
-		"restart":  checkAssetRestart, "prior": checkAssetPriorChanged, "merged": checkAssetMergedPass,
+		"goal_fix": checkGoalFixAssets, "merged": checkAssetMergedPass,
 	} {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
@@ -168,118 +167,6 @@ func checkAssetChangedReview(t *testing.T) {
 	f.until(func() bool { task := f.task("t1"); return task.Status == graph.Done || task.Status == graph.Blocked })
 	if task := f.task("t1"); task.Status != graph.Done || f.provider.count("t1/reviewer") != 2 {
 		t.Fatalf("changed review: %+v log=%s", task, f.log.String())
-	}
-}
-
-func checkAssetRestart(t *testing.T) {
-	f := newFixture(t, oneTask(), nil)
-	_, a := seedTaskImplementRun(t, f, "t1")
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
-			return response(toolCall("save_skill", map[string]any{"role": "implementer", "name": "draft", "description": "test", "body": "restart bytes"}), toolCall("record_decision", map[string]any{"situation": "restart decision", "choice": "choice", "reason": "reason"})), nil
-		}
-		return response(toolCall("submit", map[string]any{"summary": "saved", "tests_run": []string{}})), nil
-	})
-	if err := f.e.implement(f.ctx, a); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(f.ctx)
-	defer cancel()
-	f.provider.set("t1/reviewer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
-			return response(codex.Item{Kind: "message", Role: "assistant", Text: "review interrupted"}), nil
-		}
-		cancel()
-		return codex.Response{}, ctx.Err()
-	})
-	a.entry = "capture"
-	err := f.e.roundStages(ctx, a)
-	if err == nil {
-		t.Fatal("review did not interrupt")
-	}
-	if err := f.e.closeStage(f.ctx, a, err, ""); err != nil {
-		t.Fatal(err)
-	}
-	f.e = New(f.e.deps)
-	a, err = f.e.restartAttempt(f.ctx, f.task("t1"))
-	if err != nil || a == nil {
-		t.Fatalf("restart: %v", err)
-	}
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		packet := requestText(req)
-		if !strings.Contains(packet, "restart decision") || !strings.Contains(packet, "# Asset manifest") || !strings.Contains(packet, "review interrupted") {
-			t.Errorf("restart evidence: %s", packet)
-		}
-		return passReview(), nil
-	})
-	if err := f.e.roundStages(f.ctx, a); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func checkAssetPriorChanged(t *testing.T) {
-	f := newFixture(t, oneTask(), nil)
-	_, a := seedTaskImplementRun(t, f, "t1")
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
-		if n == 0 || n == 2 {
-			return response(toolCall("save_skill", map[string]any{"role": "implementer", "name": "draft", "description": "test", "body": fmt.Sprintf("prior-version-%d", n)})), nil
-		}
-		return writeSubmit("t1.txt", "candidate\n"), nil
-	})
-	if err := f.e.implement(f.ctx, a); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(f.ctx)
-	defer cancel()
-	f.provider.set("t1/reviewer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
-			return response(codex.Item{Kind: "message", Role: "assistant", Text: "old review context"}), nil
-		}
-		cancel()
-		return codex.Response{}, ctx.Err()
-	})
-	a.entry = "capture"
-	err := f.e.roundStages(ctx, a)
-	if err == nil {
-		t.Fatal("review did not interrupt")
-	}
-	if err := f.e.closeStage(f.ctx, a, err, ""); err != nil {
-		t.Fatal(err)
-	}
-	f.e = New(f.e.deps)
-	a, err = f.e.restartAttempt(f.ctx, f.task("t1"))
-	if err != nil || a == nil || a.reviewPrior == nil {
-		t.Fatalf("review continuation missing: %v", err)
-	}
-	prior, candidate, old := a.reviewPrior, a.candidate, a.assetDigest
-	a.gitExpected = &taskGitState{Path: a.worktree, Branch: a.branch, Head: candidate}
-	if err := f.e.stage(f.ctx, a, "implement", func() error { return f.e.implement(f.ctx, a) }); err != nil {
-		t.Fatal(err)
-	}
-	err = f.e.stage(f.ctx, a, "capture", func() error { return f.e.captureForRound(f.ctx, a) })
-	if err != nil || a.assetDigest == old || a.candidate != candidate {
-		t.Fatalf("changed manifest fixture: %v", err)
-	}
-	a.reviewPrior, a.entry = prior, "review"
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		for _, item := range req.Items {
-			if strings.Contains(item.Text, "old review context") {
-				t.Error("changed manifest reused interrupted review")
-			}
-		}
-		if !strings.Contains(requestText(req), a.assetManifest) {
-			t.Error("new manifest missing from review request")
-		}
-		return passReview(), nil
-	})
-	if err := f.e.roundStages(f.ctx, a); err != nil {
-		t.Fatal(err)
 	}
 }
 

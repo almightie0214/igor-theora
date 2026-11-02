@@ -122,11 +122,10 @@ type job struct {
 
 // Kept after close, until the worker opens its next run.
 type attemptRun struct {
-	id            int64
-	stage         string
-	open          bool
-	round         int
-	continuedFrom int64
+	id    int64
+	stage string
+	open  bool
+	round int
 }
 
 type Engine struct {
@@ -180,7 +179,6 @@ type Engine struct {
 	goalReview              *backgroundJob
 	curator                 *backgroundJob // one digest run outside the attempt slots
 	active                  map[taskKey]*job
-	continued               map[taskKey]*attemptState
 	touchWaits              map[string][]string // this tick's write-only observation, guarded by mu
 	reset, stopping         bool
 	ctl                     control // fixed for the current tick under mu
@@ -262,7 +260,7 @@ func New(deps Deps) *Engine {
 	if deps.ApprovedCommand == nil {
 		deps.ApprovedCommand = gate.RunCommand
 	}
-	return &Engine{deps: deps, lockLessons: codex.LockFile, settingsChanged: make(chan struct{}), wake: make(chan struct{}, 1), chatWake: make(chan struct{}, 1), answerChanged: make(chan struct{}), curateDue: make(chan struct{}, 1), switchPending: make(chan struct{}), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
+	return &Engine{deps: deps, lockLessons: codex.LockFile, settingsChanged: make(chan struct{}), wake: make(chan struct{}, 1), chatWake: make(chan struct{}, 1), answerChanged: make(chan struct{}), curateDue: make(chan struct{}, 1), switchPending: make(chan struct{}), active: make(map[taskKey]*job),
 		state: runState{HostState: HostState{BinaryRevision: deps.Revision(), ColdDone: deps.ColdDone}}}
 }
 

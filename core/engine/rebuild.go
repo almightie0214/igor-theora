@@ -195,6 +195,7 @@ func (e *Engine) waitingRuns() []int64 {
 	return ids
 }
 
+// Only a held implement, a durable wait, or an open implement run can be replaced without losing recorded stage work.
 func (e *Engine) canSwitchAttempt(ctx context.Context, j *job) (bool, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -202,22 +203,7 @@ func (e *Engine) canSwitchAttempt(ctx context.Context, j *job) (bool, error) {
 		return true, nil
 	}
 	run := j.last
-	if !run.open || run.stage != "implement" {
-		return false, nil
-	}
-	if run.round == 1 && run.continuedFrom == 0 {
-		return true, nil
-	}
-	events, err := e.deps.Store.Events(ctx, run.id)
-	if err != nil {
-		return false, err
-	}
-	for _, event := range events {
-		if event.Kind == "model_request" {
-			return true, nil
-		}
-	}
-	return false, nil
+	return run.open && run.stage == "implement", nil
 }
 
 // Workers read pending without taking the scheduler mutex.

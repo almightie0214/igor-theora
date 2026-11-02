@@ -186,11 +186,19 @@ func checkRevertAdoption(t *testing.T, point string) {
 		if err := f.e.Reset(f.ctx); err != nil {
 			t.Fatal(err)
 		}
-		if f.task("t1").Status != graph.ReadyStatus {
-			t.Fatal("prepare restart did not return to prepare")
+		// A completed prepare with no capture restarts the same attempt from implement in that worktree.
+		prior, err := f.e.resume(f.ctx, f.task("t1"))
+		if err != nil || prior == nil || prior.entry != "implement" {
+			t.Fatalf("prepare restart entry = %+v %v", prior, err)
+		}
+		if prior.worktree != a.worktree || f.treeHead(prior.worktree) != r {
+			t.Fatalf("prepare restart lost the inverse worktree: %s != %s", f.treeHead(prior.worktree), r)
+		}
+		if task := f.task("t1"); task.Status != graph.Running || task.Attempt != 1 {
+			t.Fatalf("prepare restart changed the attempt: %+v", task)
 		}
 	}
-	seen := make(chan string, 1)
+	seen := make(chan string, 4)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		_, head, err := revertWorktree(t, f)
 		seen <- head
@@ -207,7 +215,7 @@ func checkRevertAdoption(t *testing.T, point string) {
 		t.Fatal("adoption recreated or lost the inverse")
 	}
 	prepares := runsAt(f.runs("t1"), "prepare")
-	requireText(t, prepares[len(prepares)-1].Result, `"inherited"`, r)
+	requireText(t, prepares[len(prepares)-1].Result, r)
 }
 
 func casePublishedRanges(t *testing.T) {

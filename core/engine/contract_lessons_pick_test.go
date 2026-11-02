@@ -128,7 +128,7 @@ func caseLessonsPickSnapshot(t *testing.T) {
 	}
 	seedLessonsRestart(t, f, a, false)
 	f.e = New(f.deps)
-	restarted, err := f.e.restartAttempt(f.ctx, a.task)
+	restarted, err := f.e.resume(f.ctx, a.task)
 	if err != nil || restarted == nil {
 		t.Fatalf("restart: %v", err)
 	}
@@ -579,7 +579,7 @@ func checkSharedPickSnapshot(t *testing.T) {
 		}
 	}
 	f.e = New(f.deps)
-	restarted, err := f.e.restartAttempt(f.ctx, a.task)
+	restarted, err := f.e.resume(f.ctx, a.task)
 	if err != nil || restarted == nil || restarted.lessons != note.Text || j.calls != 1 {
 		t.Fatalf("shared snapshot changed on restart: attempt=%+v calls=%d err=%v", restarted, j.calls, err)
 	}

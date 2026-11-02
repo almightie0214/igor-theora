@@ -232,8 +232,8 @@ func (e *Engine) startEligible(ctx context.Context, r graph.TaskRef, selection b
 		return task, false, err
 	}
 	key := taskKey{r.GoalID, r.ID}
-	allowed := task.Status == graph.ReadyStatus || task.Status == graph.Paused ||
-		(task.Status == graph.Running && e.continued[key] != nil)
+	// A running Task without a job resumes from its runs; the job owns the start decision.
+	allowed := task.Status == graph.ReadyStatus || task.Status == graph.Paused || task.Status == graph.Running
 	return task, allowed && e.active[key] == nil, nil
 }
 
@@ -244,23 +244,24 @@ func (e *Engine) startTask(ctx context.Context, task graph.Task) error {
 	if task.Status == graph.Paused {
 		return e.startPaused(ctx, task)
 	}
-	key := taskKey{task.GoalID, task.ID}
-	if task.Status == graph.Running {
-		a := e.continued[key]
-		if e.pendingSwitch() && !implementEntry(a) {
-			return nil
-		}
-		delete(e.continued, key)
-		a.task = task
-		e.launch(ctx, task, a)
+	if task.Status != graph.Running {
+		return e.startReady(ctx, task)
+	}
+	prior, err := e.resume(ctx, task)
+	if err != nil {
+		return err
+	}
+	if e.pendingSwitch() && !implementEntry(prior) {
 		return nil
 	}
-	return e.startReady(ctx, task)
+	e.launch(ctx, task, prior)
+	return nil
 }
 
+// An open attempt starts again from its recorded stage; a Task without one prepares first.
 func (e *Engine) startReady(ctx context.Context, task graph.Task) error {
 	r := ref(task)
-	prior, err := e.readyEntry(ctx, task)
+	prior, err := e.resume(ctx, task)
 	if err != nil {
 		return err
 	}

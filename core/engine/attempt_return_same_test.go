@@ -36,7 +36,7 @@ func checkAttemptReturnSame(t *testing.T) {
 				}
 				designOK(t, f.e.applyCompleted(f.ctx, f.task("t1"), out))
 				f.clock.advance(time.Minute)
-				prior, err := f.e.readyEntry(f.ctx, f.task("t1"))
+				prior, err := f.e.resume(f.ctx, f.task("t1"))
 				designOK(t, err)
 				f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 				if prior != nil {

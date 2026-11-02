@@ -70,6 +70,51 @@ func (e *Engine) requestAssets(ctx context.Context, task graph.Task, runID int64
 	return e.writeAssetRequest(ctx, runID, request)
 }
 
+// The capture that froze the reviewed asset snapshot, so publication names that snapshot.
+func loadAssetCapture(a *attemptState, runs []store.Run) error {
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.Stage != "capture" || run.Status != "succeeded" {
+			continue
+		}
+		var value struct {
+			Manifest string `json:"asset_manifest"`
+			Root     string `json:"asset_root"`
+			Digest   string `json:"asset_digest"`
+		}
+		if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
+			return err
+		}
+		a.assetManifest, a.assetRoot, a.assetDigest = value.Manifest, value.Root, value.Digest
+		return nil
+	}
+	return nil
+}
+
+// An unchanged capture may skip gate and review only when the merged-tree gate and its review passed on this candidate.
+func unchangedMergedFix(runs []store.Run) bool {
+	capture := runs[len(runs)-1]
+	var value struct {
+		Candidate string `json:"candidate_commit"`
+		Unchanged bool   `json:"unchanged"`
+		Skipped   string `json:"skipped"`
+	}
+	if json.Unmarshal([]byte(capture.Result), &value) != nil || !value.Unchanged || value.Skipped != "gate_review_unchanged_after_merged_gate" || value.Candidate != capture.CandidateCommit {
+		return false
+	}
+	for i := len(runs) - 2; i >= 0; i-- {
+		run := runs[i]
+		switch run.Stage {
+		case "merge":
+			next := mergeContinue(run)
+			return next != nil && run.Round+1 == capture.Round && next.Candidate == value.Candidate && succeededCandidate(runs[:i], run.CandidateCommit)
+		case "gate", "review", "prepare":
+			return false
+		}
+	}
+	return false
+}
+
 func assetCompletionMatches(runs []store.Run, runID int64, candidate, commit string) bool {
 	for i, run := range runs {
 		if run.ID != runID || run.Status != "succeeded" {

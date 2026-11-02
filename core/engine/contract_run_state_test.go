@@ -194,7 +194,7 @@ func caseRebuildHostSafety(t *testing.T) {
 	entered := make(chan context.Context)
 	f.provider.set("t2/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n > 0 {
-			requireText(t, requestText(req), "# Restart")
+			requireText(t, requestText(req), "# Goal")
 			return writeSubmit("t2.txt", "continued\n"), nil
 		}
 		entered <- ctx

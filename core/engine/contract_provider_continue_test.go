@@ -3,17 +3,19 @@ package engine
 import (
 	"context"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/agent"
-	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/graph"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-func caseProviderRejectedContinuesAfterAuth(t *testing.T) {
+// A provider failure restarts the attempt from its recorded stage, keeping the worktree file.
+func caseProviderRejectedRestarts(t *testing.T) {
 
 	f := newFixture(t, oneTask(), nil)
 	stamp := f.clock.Now()
@@ -26,11 +28,8 @@ func caseProviderRejectedContinuesAfterAuth(t *testing.T) {
 		case 1:
 			return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "rejected"}
 		default:
-			last := req.Items[len(req.Items)-1].Text
-			requireText(t, last, "# Restart", "provider_rejected", "git status")
-			requireText(t, joinedRequest(req), "kept")
 			if _, err := os.Stat(filepath.Join(tree, "t1.txt")); err != nil {
-				t.Errorf("continuation lost worktree file: %v", err)
+				t.Errorf("restart lost worktree file: %v", err)
 			}
 			return writeSubmit("t1.txt", "kept\n"), nil
 		}
@@ -45,68 +44,68 @@ func caseProviderRejectedContinuesAfterAuth(t *testing.T) {
 	}
 	f.clock.advance(time.Hour)
 	f.tick()
-	if f.provider.count("t1/implementer") != 2 || f.e.canStart() {
-		t.Fatal("auth pause lifted without file change")
+	if f.provider.count("t1/implementer") != 2 {
+		t.Fatal("auth pause lifted without file change", f.log.String())
 	}
 	setAuthFileTime(t, "codex", stamp.Add(time.Hour))
 	f.done()
 	continued := runsAt(f.runs("t1"), "implement")
 	if len(continued) != 2 || continued[1].Attempt != 1 || continued[1].Round != 1 || len(runsAt(f.runs("t1"), "prepare")) != 1 {
-		t.Fatalf("auth continuation: %+v", continued)
+		t.Fatalf("auth restart: %+v", continued)
 	}
-	if !strings.Contains(continued[1].Result, fmt.Sprintf(`"continued_from":%d`, continued[0].ID)) || f.task("t1").Attempt != 1 {
-		t.Fatalf("continued_from missing: %s task=%+v", continued[1].Result, f.task("t1"))
+	if f.task("t1").Attempt != 1 {
+		t.Fatalf("provider restart consumed the attempt: %+v", f.task("t1"))
 	}
 }
 
-func caseProviderFailureInReviewRedoesReview(t *testing.T) {
+// A provider failure in review restarts the attempt from capture, so gate and review run again.
+func caseProviderFailureInReviewRecaptures(t *testing.T) {
 
 	f := newFixture(t, oneTask(), nil)
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
-			return writeSubmit("t1.txt", "first\n"), nil
-		}
-		return response(toolCall("submit", map[string]any{"summary": "Reject finding", "tests_run": []string{"fixture"}, "dispositions": []agent.Disposition{{Finding: 1, Action: "rejected", Reason: "already correct"}}})), nil
+	_, a := seedTaskImplementRun(t, f, "t1")
+	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		return writeSubmit("t1.txt", "first\n"), nil
 	})
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		switch n {
-		case 0:
-			return rejectReview(), nil
-		case 1:
-			return codex.Response{}, codex.ErrProviderUnavailable
-		default:
-			packet := req.Items[0].Text
-			requireText(t, packet, "# Prior findings", "Check behavior", "1. rejected: already correct")
-			if strings.Contains(packet, "# Restart") {
-				t.Errorf("review redo used restart message: %s", packet)
-			}
-			return passReview(1), nil
-		}
+	if err := f.e.implement(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.openStage(f.ctx, a, "capture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.captureCandidate(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	candidate := a.candidate
+	if err := f.e.closeStage(f.ctx, a, &agent.RunError{Failure: string(graph.ProviderUnavailable)}, ""); err != nil {
+		t.Fatal(err)
+	}
+	checkReviewRecapture(t, f, a.base, candidate)
+}
+
+func checkReviewRecapture(t *testing.T, f *fixture, base, candidate string) {
+	reviews := 0
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		reviews++
+		requireText(t, req.Items[0].Text, "Diff: "+base+".."+candidate)
+		return passReview(), nil
 	})
-	f.until(func() bool {
-		return f.provider.count("t1/reviewer") == 2 && f.task("t1").Status == graph.ReadyStatus
-	})
-	reviews := runsAt(f.runs("t1"), "review")
-	if len(reviews) != 2 || reviews[1].Failure != graph.ProviderUnavailable || reviews[1].Round != 2 {
-		t.Fatalf("review failure: %+v", reviews)
+	f.e = New(f.deps)
+	prior, err := f.e.resume(f.ctx, f.task("t1"))
+	if err != nil || prior == nil || prior.entry != "capture" {
+		t.Fatalf("review failure did not restart at capture: %+v %v", prior, err)
 	}
-	if _, err := os.Stat(reviews[1].Worktree); err != nil {
-		t.Fatalf("review failure removed worktree: %v", err)
+	out := f.e.runAttempt(f.ctx, prior, false)
+	if out.err != nil || out.event.Kind != graph.AttemptMerged {
+		t.Fatalf("review restart did not finish the attempt: %+v %s", out, f.log.String())
 	}
-	candidate, before := reviews[1].CandidateCommit, len(f.runs("t1"))
-	f.clock.advance(time.Minute - time.Second)
-	f.tick()
-	if f.provider.count("t1/reviewer") != 2 || len(f.runs("t1")) != before {
-		t.Fatal("backoff started a run")
+	if reviews != 1 || len(runsAt(f.runs("t1"), "capture")) != 2 || len(runsAt(f.runs("t1"), "gate")) != 1 {
+		t.Fatalf("review restart skipped capture or gate: reviews=%d %+v", reviews, f.runs("t1"))
 	}
-	f.clock.advance(time.Second)
-	f.done()
-	reviews = runsAt(f.runs("t1"), "review")
-	if len(reviews) != 3 || reviews[2].Round != 2 || reviews[2].CandidateCommit != candidate || reviews[2].Status != "succeeded" {
-		t.Fatalf("review redo: %+v", reviews)
-	}
-	if len(runsAt(f.runs("t1"), "implement")) != 2 || len(runsAt(f.runs("t1"), "capture")) != 2 || f.task("t1").Attempt != 1 {
-		t.Fatal("review redo reran implement or consumed the attempt")
+	if len(runsAt(f.runs("t1"), "implement")) != 1 || f.task("t1").Attempt != 1 {
+		t.Fatal("review restart reimplemented or consumed the attempt")
 	}
 }
 
@@ -119,3 +118,5 @@ func joinedRequest(req codex.Request) string {
 	}
 	return b.String()
 }
+
+var _ = fmt.Sprint

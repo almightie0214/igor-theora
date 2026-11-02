@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -15,9 +14,22 @@ import (
 	"time"
 )
 
+// A restart can reach the candidate gate again, so the signal closes only once.
+var gateSignals sync.Map
+
+func closeOnce(ch chan struct{}) {
+	value, _ := gateSignals.LoadOrStore(ch, &sync.Once{})
+	value.(*sync.Once).Do(func() { close(ch) })
+}
+
+// waitingGate holds the candidate gate until the test releases it.
+type waitingGate struct {
+	entered, finish chan struct{}
+}
+
 func (g waitingGate) Run(ctx context.Context, path string, commands [][]string, opts gate.Options) (gate.Report, error) {
 	if filepath.Base(path) == "g1--t1--a1" {
-		close(g.entered)
+		closeOnce(g.entered)
 		select {
 		case <-g.finish:
 		case <-ctx.Done():
@@ -86,10 +98,6 @@ func caseRebuildPendingWait(t *testing.T) {
 			t.Fatal("preexisting capture did not continue through gate and review", stage, runs)
 		}
 	}
-}
-
-type waitingGate struct {
-	entered, finish chan struct{}
 }
 
 func newWaitingBuild(t *testing.T, finishImplement <-chan struct{}, paths ...string) (*fixture, chan struct{}) {
@@ -162,7 +170,6 @@ func rebuildStageInputs() []contractInput {
 		{"RebuildWaitKeepsStages", caseRebuildWaitKeepsStages},
 		{"RebuildWaitWithWorkers", caseRebuildWaitWithWorkers},
 		{"RebuildHoldsFinishedImplement", caseRebuildHoldsFinishedImplement},
-		{"RebuildHoldsConflictCommit", caseRebuildHoldsConflictCommit},
 		{"RebuildMergeAfterLock", caseRebuildMergeAfterLock},
 	}
 }
@@ -307,7 +314,7 @@ func caseRebuildHoldsFinishedImplement(t *testing.T) {
 	finish := make(chan struct{})
 	f, gateFinish := newWaitingBuild(t, finish)
 	f.provider.set("t2/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		requireText(t, requestText(req), "# Restart")
+		requireText(t, requestText(req), "# Goal")
 		return response(toolCall("submit", map[string]any{"summary": "continue", "tests_run": []string{}})), nil
 	})
 	close(finish)
@@ -329,75 +336,8 @@ func caseRebuildHoldsFinishedImplement(t *testing.T) {
 	f.done()
 	impl := runsAt(f.runs("t2"), "implement")
 	captures := runsAt(f.runs("t2"), "capture")
-	var result attemptRunResult
-	if len(impl) != 2 || json.Unmarshal([]byte(impl[1].Result), &result) != nil || result.ContinuedFrom != first.ID || impl[1].Attempt != first.Attempt || impl[1].Round != first.Round || len(captures) != 1 || captures[0].ID <= impl[1].ID {
-		t.Fatal("submitted implement did not continue before capture", impl, captures)
-	}
-}
-
-func caseRebuildHoldsConflictCommit(t *testing.T) {
-	t.Parallel()
-	f, _ := newConflictFixture(t)
-	a := seedConflictBoundary(t, f)
-	next := f.commit(map[string]string{"base.txt": "candidate\n"})
-	f.moveMain(next)
-	merges := runsAt(f.runs("t1"), "merge")
-	scopeSQL(t, f, `UPDATE runs SET result=json_set(result, '$.continue.base', ?) WHERE id=?`, next, merges[len(merges)-1].ID)
-	s := &testSwitch{}
-	f.deps.Switch, f.e.deps.Switch = s, s
-	ready, proceed := make(chan struct{}), make(chan struct{})
-	f.e.beforeAttempt = func() { close(ready); <-proceed }
-	prior := mustRestartConflict(t, f, a.task)
-	f.e.launch(f.ctx, a.task, prior)
-	awaitSignal(t, f.waitCtx, ready)
-	s.pending = true
-	close(proceed)
-	awaitHeld(f, "t1", "implement")
-	checkConflictHeld(t, f)
-	commit := f.treeHead(a.worktree)
-	s.pending = false
-	f.deps.Gate = f.e.deps.Gate
-	f.e = New(f.deps)
-	f.tick()
-	f.waitJobs()
-	f.tick()
-	if task := f.task("t1"); task.Status != graph.Done {
-		t.Fatalf("conflict restart did not complete: %+v runs=%+v logs=%s", task, f.runs("t1"), f.log.String())
-	}
-	impl, captures := runsAt(f.runs("t1"), "implement"), runsAt(f.runs("t1"), "capture")
-	if len(impl) != 3 || impl[1].Round != 2 || impl[1].Status != "interrupted" || impl[2].Round != 2 || impl[2].Status != "succeeded" || captures[len(captures)-1].CandidateCommit != "" {
-		t.Fatal("requestless conflict implement did not reopen", impl, captures)
-	}
-	var captured attemptRunResult
-	if json.Unmarshal([]byte(captures[len(captures)-1].Result), &captured) != nil || captured.CandidateCommit != commit {
-		t.Fatal("conflict commit was not adopted again", commit, captures)
-	}
-}
-
-func checkConflictHeld(t *testing.T, f *fixture) {
-	impl := runsAt(f.runs("t1"), "implement")
-	before := len(runsAt(f.runs("t1"), "capture"))
-	events, err := f.db.Events(f.ctx, impl[len(impl)-1].ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, event := range events {
-		if event.Kind == "model_request" {
-			t.Fatal("adoption requested a model", events)
-		}
-	}
-	f.e.LockSwitch()
-	safe, err := f.e.CanSwitch(f.ctx)
-	if safe && err == nil {
-		f.e.CancelSwitch()
-	}
-	f.e.UnlockSwitch()
-	if err != nil || !safe || len(runsAt(f.runs("t1"), "capture")) != before {
-		t.Fatal("requestless implement was not safely held", safe, err)
-	}
-	awaitAttempt(f, f.e.active[taskKey{"g1", "t1"}])
-	if err := f.e.Leave(f.ctx); err != nil {
-		t.Fatal(err)
+	if len(impl) != 2 || impl[1].Attempt != first.Attempt || impl[1].Round != first.Round || len(captures) != 1 || captures[0].ID <= impl[1].ID {
+		t.Fatal("submitted implement did not restart before capture", impl, captures)
 	}
 }
 
@@ -431,15 +371,22 @@ func caseRebuildMergeAfterLock(t *testing.T) {
 	if first.Status != "interrupted" || !strings.Contains(first.Result, `"held":true`) || f.publishedHead() == candidate {
 		t.Fatal("pending merge published after locking", first)
 	}
-	head := f.e.switching.head
-	f.deps.Revision, f.deps.Gate = func() string { return head }, scriptGate{}
+	heading := f.e.switching.head
+	f.deps.Revision, f.deps.Gate = func() string { return heading }, scriptGate{}
 	f.provider.set("t2/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		return writeSubmit("t2.txt", "done\n"), nil
 	})
 	f.e = New(f.deps)
 	f.done()
+	// The restart repeats capture, gate and review from the recorded runs before merging again.
 	merges := runsAt(f.runs("t1"), "merge")
-	if len(merges) != 2 || merges[1].CandidateCommit != candidate || merges[1].Status != "succeeded" || merges[1].Attempt != first.Attempt || merges[1].Round != first.Round {
-		t.Fatal("merge did not continue with the same candidate", merges)
+	if len(merges) != 2 || merges[1].Status != "succeeded" || merges[1].Attempt != first.Attempt || merges[1].Round != first.Round {
+		t.Fatal("restart did not merge the attempt again", merges)
+	}
+	if len(runsAt(f.runs("t1"), "gate")) != 2 || len(runsAt(f.runs("t1"), "capture")) != 2 || len(runsAt(f.runs("t1"), "review")) != 2 {
+		t.Fatal("restart skipped the gate or review of its recorded candidate", f.runs("t1"))
+	}
+	if task := f.task("t1"); task.Status != graph.Done {
+		t.Fatalf("restart did not finish the Task: %+v", task)
 	}
 }
