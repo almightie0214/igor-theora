@@ -19,6 +19,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
+// ErrAssetDiffers marks an existing candidate whose files do not match the requested ones.
+var ErrAssetDiffers = errors.New("asset content differs")
+
 type assetFile struct {
 	Path    string `json:"path"`
 	Content string `json:"content"`
@@ -53,7 +56,7 @@ func (l *loop) saveAsset(call codex.Item) (bool, string, error) {
 		return false, "tool_error: candidate recording is unavailable", nil
 	}
 	digest := assetDigest(files)
-	created, err := writeAsset(l.spec.AssetRoot, target, digest, files, l.spec.assetOps)
+	created, err := WriteAsset(l.spec.AssetRoot, target, digest, files, l.spec.assetOps)
 	if err != nil {
 		return false, "tool_error: " + err.Error(), nil
 	}
@@ -61,7 +64,7 @@ func (l *loop) saveAsset(call codex.Item) (bool, string, error) {
 	if err := l.emit(Note, note); err != nil {
 		if created {
 			file := filepath.Join(l.spec.AssetRoot, filepath.FromSlash(target), digest)
-			if check := inspectAssetPath(file); check != nil {
+			if check := InspectAssetPath(file); check != nil {
 				return false, "", errors.Join(err, check)
 			}
 			return false, "", errors.Join(err, os.RemoveAll(file))
@@ -143,7 +146,7 @@ func skillConflict(spec Spec, input assetInput, data []byte) error {
 	}
 	if base != "" {
 		file := filepath.Join(base, "skills", input.Name+".md")
-		if err := inspectAssetPath(file); err != nil {
+		if err := InspectAssetPath(file); err != nil {
 			return err
 		}
 		if _, err := os.Lstat(file); err == nil {
@@ -156,7 +159,7 @@ func skillConflict(spec Spec, input assetInput, data []byte) error {
 		return errors.New("asset home is unavailable")
 	}
 	file := filepath.Join(spec.AssetHome, "skills", input.Role, input.Name+".md")
-	if err := inspectAssetPath(file); err != nil {
+	if err := InspectAssetPath(file); err != nil {
 		return err
 	}
 	info, err := os.Lstat(file)
@@ -280,7 +283,7 @@ func assetDigest(files map[string][]byte) string {
 }
 
 // Refuse links and special files before opening either the home or candidate tree.
-func inspectAssetPath(name string) error {
+func InspectAssetPath(name string) error {
 	if !filepath.IsAbs(name) {
 		return errors.New("asset path must be absolute")
 	}
@@ -311,18 +314,19 @@ func assetModeAllowed(mode os.FileMode) bool {
 	return mode.IsRegular() || mode.Type() == os.ModeDir
 }
 
-func writeAsset(base, target, digest string, files map[string][]byte, ops *assetOps) (bool, error) {
+// WriteAsset publishes the exact files under base/target/digest or reuses an identical digest.
+func WriteAsset(base, target, digest string, files map[string][]byte, ops *assetOps) (bool, error) {
 	if base == "" || !filepath.IsAbs(base) {
 		return false, errors.New("asset root is unavailable")
 	}
 	dir := filepath.Join(base, filepath.FromSlash(target))
-	if err := inspectAssetPath(dir); err != nil {
+	if err := InspectAssetPath(dir); err != nil {
 		return false, err
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return false, err
 	}
-	if err := inspectAssetPath(dir); err != nil {
+	if err := InspectAssetPath(dir); err != nil {
 		return false, err
 	}
 	root, err := os.OpenRoot(dir)
@@ -335,17 +339,17 @@ func writeAsset(base, target, digest string, files map[string][]byte, ops *asset
 		return false, err
 	}
 	defer os.RemoveAll(staging)
-	if err := inspectAssetPath(staging); err != nil {
+	if err := InspectAssetPath(staging); err != nil {
 		return false, err
 	}
 	if err := writeAssetFiles(staging, files, ops); err != nil {
 		return false, err
 	}
-	if err := inspectAssetPath(dir); err != nil {
+	if err := InspectAssetPath(dir); err != nil {
 		return false, err
 	}
 	if _, err := root.Lstat(digest); err == nil {
-		return false, matchAsset(filepath.Join(dir, digest), files)
+		return false, MatchAsset(filepath.Join(dir, digest), files)
 	} else if !os.IsNotExist(err) {
 		return false, err
 	}
@@ -362,8 +366,9 @@ func (ops *assetOps) publish(root *os.Root, old, next string) error {
 	return root.Rename(old, next)
 }
 
-func matchAsset(dir string, files map[string][]byte) error {
-	if err := inspectAssetPath(dir); err != nil {
+// MatchAsset compares one candidate directory with the requested files.
+func MatchAsset(dir string, files map[string][]byte) error {
+	if err := InspectAssetPath(dir); err != nil {
 		return err
 	}
 	root, err := os.OpenRoot(dir)
@@ -384,14 +389,14 @@ func matchAsset(dir string, files map[string][]byte) error {
 		}
 		want, ok := files[name]
 		if !ok {
-			return errors.New("candidate contains an unexpected file")
+			return fmt.Errorf("candidate contains an unexpected file: %w", ErrAssetDiffers)
 		}
 		data, err := root.ReadFile(name)
 		if err != nil {
 			return err
 		}
 		if !bytes.Equal(data, want) {
-			return errors.New("candidate content differs")
+			return fmt.Errorf("candidate content differs: %w", ErrAssetDiffers)
 		}
 		seen++
 		return nil
@@ -400,7 +405,7 @@ func matchAsset(dir string, files map[string][]byte) error {
 		return err
 	}
 	if seen != len(files) {
-		return errors.New("candidate is incomplete")
+		return fmt.Errorf("candidate is incomplete: %w", ErrAssetDiffers)
 	}
 	return nil
 }

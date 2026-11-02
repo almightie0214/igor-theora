@@ -504,9 +504,6 @@ func (e *Engine) historyBefore(ctx context.Context, a *attemptState, before int6
 		if run.ID == a.runID || before != 0 && run.ID >= before {
 			continue
 		}
-		if err := e.operatorAnswer(ctx, a, run.ID); err != nil {
-			return err
-		}
 		if run.Stage == "maestro" {
 			continue
 		}
@@ -581,31 +578,6 @@ func (e *Engine) readProviderHistory(a *attemptState, run store.Run, previous *a
 			"run", run.ID, "stage", run.Stage, "path", value.SalvagePatch, "error", err)
 	}
 	previous.SalvagePatch = patch
-	return nil
-}
-
-func (e *Engine) operatorAnswer(ctx context.Context, a *attemptState, runID int64) error {
-	events, err := e.deps.Store.Events(ctx, runID)
-	if err != nil {
-		return err
-	}
-	for _, event := range events {
-		if event.Kind != "note" {
-			continue
-		}
-		var note struct {
-			budgetNote
-		}
-		if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
-			return err
-		}
-		if note.Grant != nil {
-			a.packet.Operator = &agent.OperatorAnswer{Answer: note.Grant.Reason, Question: "budget granted"}
-		}
-		if note.Action != nil && note.Action.Action == "retry" {
-			a.packet.Operator = &agent.OperatorAnswer{Answer: "retry — " + note.Action.Reason}
-		}
-	}
 	return nil
 }
 

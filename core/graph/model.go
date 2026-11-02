@@ -83,8 +83,6 @@ const (
 	MergedGateFailed    Failure = "merged_gate_failed"
 	MergeRaced          Failure = "merge_raced"
 	ContextOverflow     Failure = "context_overflow"
-	BudgetExhausted     Failure = "budget_exhausted"
-	LineBudgetExceeded  Failure = "line_budget"
 	CompactionFailed    Failure = "compaction_failed"
 	NoProgress          Failure = "no_progress"
 	ProviderUnavailable Failure = "provider_unavailable"

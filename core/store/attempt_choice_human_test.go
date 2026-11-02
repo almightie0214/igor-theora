@@ -274,15 +274,11 @@ func checkAttemptTransitionGuard(t *testing.T) {
 		{name: "exhausted conflict with leftover continuation", failure: graph.MergeConflict, result: `{"after_abort":{"base":"old","candidate":"tree"},"continue":{"kind":"conflict"}}`},
 		{name: "fix continuation cannot discard source by reset", failure: graph.GateFailed, result: `{"attempt_end":{"consuming":false}}`},
 		{name: "provider remains old policy", failure: graph.ProviderUnavailable, allow: true},
-		{name: "implement budget remains old policy", failure: graph.BudgetExhausted, result: `{"budget":"limit"}`, allow: true},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "guard.sqlite3"), false)
 			ctx := context.Background()
 			stage := "capture"
-			if row.failure == graph.BudgetExhausted {
-				stage = "implement"
-			}
 			source := newAttemptSource(t, s, ref, Run{Stage: stage}, "failed", row.failure, row.result)
 			seedTransitionChoice(t, s, ref, source, row.request, row.retired)
 			if row.blocked {

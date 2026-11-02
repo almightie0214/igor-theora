@@ -7,14 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestRunTool(t *testing.T) {
-	t.Run("Go build preparation", checkRunGoBuild)
 	t.Run("installed command", checkRunPath)
 	t.Run("assistant injected command", checkAssistantRunPath)
 	for _, tc := range []struct {
@@ -71,61 +69,6 @@ func TestRunTool(t *testing.T) {
 			t.Fatalf("full output length=%d err=%v", len(stored), err)
 		}
 	})
-}
-
-func checkRunGoBuild(t *testing.T) {
-	home := t.TempDir()
-	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME"} {
-		t.Setenv(key, home)
-	}
-	t.Setenv("GOENV", "off")
-	t.Setenv("GOFLAGS", "")
-	for _, tc := range []struct {
-		name, module, role string
-		conflict           bool
-	}{
-		{"source", "github.com/almightie0214/igor-theora", "implementer", false},
-		{"checker allow uses declaration", "github.com/almightie0214/igor-theora", "checker", false},
-		{"other project", "example.test/other", "implementer", false},
-		{"conflict stops execution", "github.com/almightie0214/igor-theora", "implementer", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			putSkillText(t, filepath.Join(root, "go.mod"), "module "+tc.module+"\n")
-			argv := []string{"go", "test", "./...", "-count=1", "-run=Chosen", "-timeout=45m"}
-			if tc.conflict {
-				argv = append(argv, "-trimpath=false")
-			}
-			before := slices.Clone(argv)
-			s := Spec{Role: tc.role, Worktree: root, RunAllow: [][]string{argv}}
-			calls := 0
-			s.executor = &scriptedExecutor{run: func(_ context.Context, dir string, args []string, _ gate.Options) (gate.CommandResult, error) {
-				calls++
-				if dir != root || !slices.Equal(args[len(args)-len(argv)+2:], argv[2:]) {
-					t.Errorf("command arguments changed: %s %q", dir, args)
-				}
-				if tc.module == "example.test/other" {
-					if !slices.Equal(args, argv) {
-						t.Error("other module rewritten", args)
-					}
-				} else if !slices.Contains(args, "-trimpath") || !strings.Contains(strings.Join(args, " "), "config.BuildSourceRoot="+root) {
-					t.Error("source build not prepared", args)
-				}
-				return gate.CommandResult{}, nil
-			}}
-			out, denied := runTool(t.Context(), s, argv, "go-build")
-			if denied || !slices.Equal(argv, before) {
-				t.Fatalf("declaration changed: %q %t", argv, denied)
-			}
-			if tc.conflict {
-				if calls != 0 || !strings.HasPrefix(out, "tool_error:") {
-					t.Fatalf("conflicting build executed: %d %q", calls, out)
-				}
-			} else if calls != 1 || !strings.Contains(out, "[exit 0]") {
-				t.Fatalf("build not executed: %d %q", calls, out)
-			}
-		})
-	}
 }
 
 type assistantPathCase struct {

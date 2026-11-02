@@ -118,28 +118,3 @@ func checkRawAnswerRequest(t *testing.T, req codex.Request, question, answer str
 	}
 	requireText(t, requestText(req), question, answer)
 }
-
-func caseAnswerFallbackInheritsTree(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
-	_, a := seedRestartAttempt(t, f)
-	if err := os.WriteFile(filepath.Join(a.worktree, "kept.txt"), []byte("kept\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	appendRestartEvent(t, f, a.runID, agent.ModelRequest, codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: "invalid packet"}}}, f.clock.Now())
-	stopBudget(t, f, a)
-	seedStoredGrant(t, f, "finish the remaining work")
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		data, err := os.ReadFile(filepath.Join(a.worktree, "kept.txt"))
-		if err != nil || string(data) != "kept\n" {
-			t.Errorf("fallback lost the tree: %q %v", data, err)
-		}
-		requireText(t, req.Items[0].Text, "budget granted", "finish the remaining work")
-		return writeSubmit("kept.txt", "kept\n"), nil
-	})
-	f.done()
-	requireText(t, f.log.String(), "answer entry reset")
-	if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 {
-		t.Fatalf("fallback did not finish the same attempt: %+v", task)
-	}
-}

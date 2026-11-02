@@ -153,7 +153,7 @@ func caseUsageOutput(t *testing.T) {
 		if run.status != "running" {
 			var failure graph.Failure
 			if run.status == "failed" {
-				failure = graph.BudgetExhausted
+				failure = graph.GateFailed
 			}
 			if err := s.FinishRun(ctx, id, run.status, failure, `{}`, at); err != nil {
 				t.Fatal(err)
