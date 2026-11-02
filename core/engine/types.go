@@ -166,8 +166,6 @@ type Engine struct {
 	chatCaches              map[int64]*chatCacheWorker
 	answerMu                sync.Mutex // input wake broadcasting, independent of scheduler consumption
 	answerChanged           chan struct{}
-	taskCacheMu             sync.Mutex // worker map and post-open implement joins
-	taskCaches              map[taskKey]*taskCacheWorker
 	retro                   *backgroundJob
 	check                   *backgroundJob
 	grade                   *backgroundJob

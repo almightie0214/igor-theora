@@ -40,11 +40,6 @@ func checkReopenCacheScope(t *testing.T) {
 	returnSource(t, f)
 	old := seedReopenImplement(t, f, "implementer", "5m")
 	a := startReopenScope(t, f)
-	snapshot, err := f.e.taskCacheSource(f.ctx, a.task)
-	designOK(t, err)
-	if snapshot != nil {
-		t.Fatal("old TTL cache started before the fresh prepare", snapshot)
-	}
 	// Exercise the cache lookup before prepare even if a caller supplies a conversation.
 	a.conversation = &agent.Conversation{}
 	basis, err := f.e.priorCache(f.ctx, a)
