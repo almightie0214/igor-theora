@@ -88,7 +88,7 @@ func consoleProjectSources(project string) consoleProjects {
 	if err != nil {
 		result.Error = fmt.Sprintf("read project registry: %v", err)
 	}
-	entries := append([]projectEntry{{Path: project, Prefix: "G"}}, registry.Projects...)
+	entries := append([]projectEntry{{Path: project, Prefix: goalDefaultPrefix}}, registry.Projects...)
 	seen := make(map[string]int)
 	for i, entry := range entries {
 		path, failure := consoleProjectPath(entry.Path)

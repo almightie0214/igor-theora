@@ -269,26 +269,29 @@ func consoleDismissPrune(t *testing.T) {
 func consoleDismissWriteError(t *testing.T) {
 	testHome(t)
 	dir, s, _, h, row := newConsoleDismiss(t)
-
-	if err := os.MkdirAll(consoleInboxPath(dir)+".tmp", 0o700); err != nil {
-		t.Fatal(err)
-	}
-	out := consolePost(h, "/inbox/dismiss", fmt.Sprintf(`{"keys":[%q]}`, row["key"]))
-	if out.Code != 500 {
+	key := row["key"].(string)
+	dismissConsoleKeys(t, h, "prior")
+	// A read-only file in a read-only directory cannot be replaced on either platform.
+	chmodInbox(t, dir, 0o400, 0o500)
+	t.Cleanup(func() { chmodInbox(t, dir, 0o600, 0o700) })
+	if out := consolePost(h, "/inbox/dismiss", fmt.Sprintf(`{"keys":[%q]}`, key)); out.Code != 500 {
 		t.Fatal(out.Code, out.Body.String())
 	}
 	if rows := consoleInboxOf(t, s, dir); len(rows) != 1 {
-		t.Fatal(rows)
+		t.Fatal("a failed write changed the inbox", rows)
 	}
-	if err := os.Remove(consoleInboxPath(dir) + ".tmp"); err != nil {
+	dismissConsoleKeys(t, h, "prior") // An already saved key writes nothing.
+	checkConsoleDismissFile(t, dir, []string{"prior"})
+}
+
+func chmodInbox(t *testing.T, dir string, file, folder os.FileMode) {
+	t.Helper()
+	if err := os.Chmod(consoleInboxPath(dir), file); err != nil {
 		t.Fatal(err)
 	}
-	dismissConsoleKeys(t, h, row["key"].(string))
-	if err := os.Mkdir(consoleInboxPath(dir)+".tmp", 0o700); err != nil {
+	if err := os.Chmod(filepath.Dir(consoleInboxPath(dir)), folder); err != nil {
 		t.Fatal(err)
 	}
-	dismissConsoleKeys(t, h, row["key"].(string)) // No new keys must not attempt a write.
-	checkConsoleDismissFile(t, dir, []string{row["key"].(string)})
 }
 
 func dismissConsoleKeys(t *testing.T, h http.Handler, keys ...string) {

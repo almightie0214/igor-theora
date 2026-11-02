@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -83,19 +82,7 @@ func publishExecutionEndpoint(port *wakePort) (func() error, error) {
 		return nil, err
 	}
 	path := runtimePath(root, "execution.json")
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return nil, err
-	}
-	file, err := os.CreateTemp(filepath.Dir(path), "execution-*")
-	if err != nil {
-		return nil, err
-	}
-	defer os.Remove(file.Name())
-	writeErr := json.NewEncoder(file).Encode(endpoint)
-	if err := errors.Join(writeErr, file.Close()); err != nil {
-		return nil, err
-	}
-	if err := os.Rename(file.Name(), path); err != nil {
+	if err := writeConfigJSON(filepath.Dir(path), filepath.Base(path), endpoint); err != nil {
 		return nil, err
 	}
 	sendChange(root, []string{"run.state"})

@@ -105,28 +105,7 @@ func writeAccountState(path string, state accountsState) error {
 	for key, cache := range state.CacheKeys {
 		state.CacheKeys[key] = accountCacheFromRecord(cache)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".accounts-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	if err := file.Chmod(0600); err != nil {
-		return err
-	}
-	if err := json.NewEncoder(file).Encode(state); err != nil {
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), path)
+	return writeConfigJSON(filepath.Dir(path), filepath.Base(path), state)
 }
 
 func (p *fileProvider) accountRequest(account string, req codex.Request) codex.Request {

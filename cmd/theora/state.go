@@ -70,20 +70,7 @@ func writeParentState(parent parentState) error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(project, ".theora", "data")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(dir, "parent-state-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	writeErr := json.NewEncoder(file).Encode(parent)
-	if err := errors.Join(writeErr, file.Close()); err != nil {
-		return err
-	}
-	if err := os.Rename(file.Name(), filepath.Join(dir, "parent.state")); err != nil {
+	if err := writeConfigJSON(filepath.Join(project, ".theora", "data"), "parent.state", parent); err != nil {
 		return err
 	}
 	sendChange(project, []string{"run.state"})
