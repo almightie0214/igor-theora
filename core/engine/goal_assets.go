@@ -49,9 +49,9 @@ func (e *Engine) goalReviewAssetFiles(ctx context.Context, a *attemptState) (str
 			continue
 		}
 		for name, data := range captured {
-			files[path.Join(task.ID, name)] = data
+			files[path.Join(task.ID, fmt.Sprintf("a%d", task.Attempt), name)] = data
 		}
-		manifest := strings.ReplaceAll(item.assetManifest, "{assets}/snapshot/", "{assets}/"+task.ID+"/snapshot/")
+		manifest := strings.ReplaceAll(item.assetManifest, "{assets}/", fmt.Sprintf("{assets}/%s/a%d/", task.ID, task.Attempt))
 		fmt.Fprintf(&text, "\n# Asset manifest: %s\n\n%s\n", task.ID, manifest)
 	}
 	return text.String(), files, nil
@@ -82,8 +82,9 @@ func (e *Engine) goalFixAssets(ctx context.Context, a *attemptState) error {
 		return nil
 	}
 	sum := sha256.Sum256([]byte(text + "\n" + a.assetDigest))
-	root := filepath.Join(e.deps.ProjectPath, ".theora", "agent-assets", a.task.GoalID, "goal-review", "reviews", fmt.Sprintf("%x", sum))
-	if err := publishReviewAssets(root, files); err != nil {
+	base := filepath.Join(e.deps.ProjectPath, ".theora", "agent-assets", a.task.GoalID)
+	root := filepath.Join(base, "goal-review", "reviews", fmt.Sprintf("%x", sum))
+	if _, err := agent.WriteAsset(base, "goal-review/reviews", fmt.Sprintf("%x", sum), files, nil); err != nil {
 		return err
 	}
 	a.reviewAssetRoot = root

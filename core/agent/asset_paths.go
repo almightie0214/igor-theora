@@ -87,7 +87,7 @@ func toolAssetDir(spec Spec, parts []string) (string, string, error) {
 	name := parts[0]
 	own := filepath.Join(spec.AssetRoot, "tools", name)
 	if spec.Role == "implementer" && spec.AssetRoot != "" {
-		if err := inspectAssetPath(own); err != nil {
+		if err := InspectAssetPath(own); err != nil {
 			return "", "", pathDenial(err.Error())
 		}
 		versions, err := assetVersions(own)
@@ -146,7 +146,7 @@ func checkedAsset(base, rel string) (*os.Root, string, error) {
 	if rel == "" {
 		rel = "."
 	}
-	if err := inspectAssetPath(filepath.Join(base, filepath.FromSlash(rel))); err != nil {
+	if err := InspectAssetPath(filepath.Join(base, filepath.FromSlash(rel))); err != nil {
 		return nil, "", pathDenial(err.Error())
 	}
 	root, err := os.OpenRoot(base)
@@ -200,7 +200,7 @@ func listAssetTools(spec Spec) (string, error) {
 			continue
 		}
 		dir := filepath.Join(source.base, "tools")
-		if err := inspectAssetPath(dir); err != nil {
+		if err := InspectAssetPath(dir); err != nil {
 			return "", pathDenial(err.Error())
 		}
 		entries, err := os.ReadDir(dir)
