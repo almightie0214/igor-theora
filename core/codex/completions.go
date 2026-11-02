@@ -56,7 +56,7 @@ func (c *completionChat) add(item Item) error {
 	case "function_call":
 		c.assistant("")
 		c.calls = append(c.calls, map[string]any{"id": item.CallID, "type": "function",
-			"function": map[string]string{"name": item.Name, "arguments": item.Arguments}})
+			"function": map[string]string{"name": item.Name, "arguments": completionArguments(item.Arguments)}})
 	case "function_call_output":
 		c.output(map[string]any{"role": "tool", "tool_call_id": item.CallID, "content": item.Output})
 	case "reasoning":
@@ -65,6 +65,15 @@ func (c *completionChat) add(item Item) error {
 		return fmt.Errorf("unsupported request item kind %q", item.Kind)
 	}
 	return nil
+}
+
+// Resent arguments must be JSON, so a non-JSON original stays as a JSON string value.
+func completionArguments(raw string) string {
+	if json.Valid([]byte(raw)) {
+		return raw
+	}
+	wrapped, _ := json.Marshal(raw)
+	return string(wrapped)
 }
 
 func completionUserMessage(item Item) map[string]any {

@@ -95,7 +95,7 @@ func checkCompletionsRequestBody(t *testing.T) {
 			{Kind: "message", Role: "assistant", Text: "one "},
 			{Kind: "message", Role: "assistant", Text: "two"},
 			{Kind: "function_call", CallID: "call-a", Name: "read", Arguments: `{"path":"a"}`},
-			{Kind: "function_call", CallID: "call-b", Name: "read", Arguments: `{"path":"b"}`},
+			{Kind: "function_call", CallID: "call-b", Name: "read", Arguments: `{"path":`},
 			{Kind: "function_call_output", CallID: "call-a", Output: "A"},
 			{Kind: "message", Role: "user", Text: "note"},
 			{Kind: "function_call_output", CallID: "call-b", Output: "B"},
@@ -112,7 +112,7 @@ func checkCompletionsRequestBody(t *testing.T) {
 				{"type":"image_url","image_url":{"url":"data:image/png;base64,AQID"}}]},
 			{"role":"assistant","content":"one two","tool_calls":[
 				{"id":"call-a","type":"function","function":{"name":"read","arguments":"{\"path\":\"a\"}"}},
-				{"id":"call-b","type":"function","function":{"name":"read","arguments":"{\"path\":\"b\"}"}}]},
+				{"id":"call-b","type":"function","function":{"name":"read","arguments":"\"{\\\"path\\\":\""}}]},
 			{"role":"tool","tool_call_id":"call-a","content":"A"},
 			{"role":"tool","tool_call_id":"call-b","content":"B"},
 			{"role":"user","content":"note"}
