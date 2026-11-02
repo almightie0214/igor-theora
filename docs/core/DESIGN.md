@@ -237,7 +237,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 ## 19. 알림·받은편지함
 
 - 받은편지함은 읽기 면이다. 읽기·숨기기는 Task·질문 상태를 바꾸지 않는다. 모든 프로젝트의 행을 `(project,key)`로 합친다.
-- 행: 사람에게 넘긴 질문(escalate 포함), 사람이 닫은 Goal 외의 막힘, retro 카드, 등록 준비된 설계, 엔진 정지·재시작 필요, 인증 대기, push 실패, 모델 순환.
+- 행: 사람에게 넘긴 질문, 사람이 닫은 Goal 외의 막힘, 실패 선택(재시도·분할) 알림, retro 카드, 등록 준비된 설계, 엔진 정지·재시작 필요, 인증 대기, push 실패.
 - 숨김은 `.theora/data/inbox-dismissed.json` 하나에 키로 저장한다.
 - Web Push는 본문 없는 push(VAPID, HTTPS endpoint, redirect 거부)이며 404·410이면 구독을 지운다. 기기별 journal·위치·baseline은 두지 않는다.
 - Goal issue 사본: 등록 때 생성(제한된 재시도), Task done마다 본문 갱신, 마지막 Task 뒤 닫는다. 로컬 카드가 정본이다.

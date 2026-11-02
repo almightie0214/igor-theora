@@ -34,6 +34,25 @@ func TestAttemptReturn(t *testing.T) {
 	t.Run("provider waits before retrying judgment", checkAttemptReturnProvider)
 	t.Run("publication unknown keeps merge admission", checkAttemptReturnPublication)
 	t.Run("split rejects before the child commits", checkAttemptReturnSplitCheck)
+	t.Run("reset isolates a choice read error", checkResetIsolatesChoiceReadError)
+}
+
+// One Task's unreadable failure choice must not stop every Task from restarting.
+func checkResetIsolatesChoiceReadError(t *testing.T) {
+	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"one"}}, {ID: "t2", Touches: []string{"two"}}}, nil)
+	a, source := returnSource(t, f)
+	if _, err := f.db.RecordAttemptAdvice(f.ctx, ref(a.task), source, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	scopeSQL(t, f, `UPDATE attempt_advice SET definition_hash='' WHERE run_id=?`, source)
+	scopeSQL(t, f, `UPDATE tasks SET status='running',attempt=1,execution_selected=1 WHERE goal_id='g1' AND id='t2'`)
+	returnReader(t, f)
+	if task := f.task("t1"); task.Status != graph.Running || task.Attempt != 1 {
+		t.Fatal("unreadable choice was not isolated to its Task", task)
+	}
+	if task := f.task("t2"); task.Status != graph.ReadyStatus {
+		t.Fatal("independent Task was not reset", task)
+	}
 }
 
 func checkAttemptReturn(t *testing.T, state, entry string, kind graph.Failure) {
