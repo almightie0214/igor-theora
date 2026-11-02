@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
 )
 
@@ -121,10 +120,6 @@ func runTool(ctx context.Context, spec Spec, argv []string, callID string) (stri
 	}
 	if spec.TempDir != "" {
 		opts.Env = map[string]string{"TMP": spec.TempDir, "TEMP": spec.TempDir, "TMPDIR": spec.TempDir}
-	}
-	argv, err = config.GoBuildArgs(spec.Worktree, argv, gate.Environment(opts.Env))
-	if err != nil {
-		return toolFailure("run", err)
 	}
 	return runCommandTool(ctx, spec, argv, callID, opts)
 }

@@ -241,7 +241,7 @@ func selectedGoPackages(selected []string, module, root string) ([]string, bool)
 func goDefaultsKnown(opts gate.Options) bool {
 	for _, entry := range gate.Environment(opts.Env) {
 		name, value, _ := strings.Cut(entry, "=")
-		if name == "GOFLAGS" && strings.TrimSpace(value) != "" {
+		if name == "GOFLAGS" && strings.TrimSpace(value) != "" && strings.TrimSpace(value) != "-trimpath" {
 			return false
 		}
 		if (name == "HOME" || name == "APPDATA" || name == "XDG_CONFIG_HOME") && value != os.Getenv(name) {
