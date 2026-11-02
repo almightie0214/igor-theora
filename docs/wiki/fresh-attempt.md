@@ -26,7 +26,7 @@ description: 소모 실패의 source 검증과 검토자 판단, 한 번 적용�
 
 확정 continue의 새 attempt는 round 1과 새 캐시 식별자로 시작하고 이전 Conversation/Prior·PriorTarget·continued_from·캐시 연속 원본을 전달하지 않는다. 실패 요약·findings·미전달 지시와 정상 tree의 이어받기 또는 salvage는 별개다. `bindTalk`(`core/engine/inherit_talk.go`)는 모델 계획이 있으면 옛 대화를 잇지 않고, `adoptTree`(`core/engine/inherit.go`)는 tree 이력을 따로 판정한다. 이상 tree는 자동 채택·삭제하지 않는다 ([[task-git-state]]). 같은 attempt의 fix round나 중단 재진입은 새 attempt와 구별한다. 비교 arm은 고정 base·모델 사슬·계약을 유지하면서 새 대화로 이어지고 일반 모델 회전·분할·순환 알림을 하지 않는다 ([[compare-ab]]).
 
-첫 일반 모델 순환만 source run의 `model_cycle` note로 남는다. `RecordModelTurnTx`는 Task 전체의 기존 사건을 확인하므로 reopen이나 attempt 번호 초기화가 첫 사건을 지우지 않는다. `ModelCycleNotices`의 사건 seq 키를 `cmd/theora/cycle_notice.go`가 받은편지함과 기존 push journal에 연결한다. 안내는 질문이나 승인이 아니며 숨김과 상태 전이는 별개다. 구독 baseline 이전 사건의 소급 발송은 없고 서비스 수용이 기기 정확히 한 번 수신을 보장하지 않는다 ([[push-notifications]]).
+첫 일반 모델 순환만 source run의 `model_cycle` note로 남는다. `RecordModelTurnTx`는 Task 전체의 기존 사건을 확인하므로 reopen이나 attempt 번호 초기화가 첫 사건을 지우지 않는다. `ModelCycleNotices`의 사건 seq 키를 `cmd/theora/cycle_notice.go`가 받은편지함 행(`consoleCycleInbox`)과 푸시 사건 키(`pushCycleNotices`)에 연결한다. 안내는 질문이나 승인이 아니며 숨김과 상태 전이는 별개다. 푸시는 본문 없는 신호라 서비스 수용이 기기 정확히 한 번 수신을 보장하지 않는다 ([[push-notifications]]).
 
 ## 재진입과 실행 권한
 

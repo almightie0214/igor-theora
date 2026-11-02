@@ -10,7 +10,7 @@ description: 홈 ~/.theora 디렉터리와 프로젝트 .theora 디렉터리의 
 
 | 위치 | 담는 것 |
 | --- | --- |
-| 홈 `~/.theora/` (`config.HomeDir()`) | 일반 설정 `config/theora.json`, 자격 `config/<provider>-auth*.json`, `typesafe-auth.json`, `mcp.json`, 실행 중 즉시 적용하는 `accounts.json`·`credits.json`·`judge.json`, 기기 알림 구독과 VAPID 키 `config/push.json`, 등록 프로젝트 `projects.json`, UI 주소 `ui-changes.addr`, 언어 `language.json`, 상태 `data/`(parent.state, run.state, accounts.state, 알림 journal·발신 위치 `push.json`, 홈 `core.sqlite3`), 계약 사본 `contracts/<digest>/`, 로그 `runtime/` |
+| 홈 `~/.theora/` (`config.HomeDir()`) | 일반 설정 `config/theora.json`, 자격 `config/<provider>-auth*.json`, `typesafe-auth.json`, `mcp.json`, 실행 중 즉시 적용하는 `accounts.json`·`credits.json`·`judge.json`, 기기 알림 구독과 VAPID 키 `config/push.json`, 등록 프로젝트 `projects.json`, UI 주소 `ui-changes.addr`, 언어 `language.json`, 상태 `data/`(parent.state, run.state, accounts.state, 기록된 알림 사건 키 집합 `push.json`, 홈 `core.sqlite3`), 계약 사본 `contracts/<digest>/`, 로그 `runtime/` |
 | 프로젝트 `<project>/.theora/` | `config/theora.json`(**`project` 블록만**), `data/core.sqlite3`, `worktrees/`, `salvage/`, `outputs/`, `lessons/`, `retro/`, `compare/`, 선택 계약 `AGENTS.md`·`roles/` |
 
 프로젝트 `.theora/`는 로컬 운영 자료라 commit하지 않는다. 환경변수로 동작을 바꾸지 않으며 예외는 `THEORA_REBUILD_SKIP`이다 ([[engine-process]], [[gate-and-quality-rules]]).

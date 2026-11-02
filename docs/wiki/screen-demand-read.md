@@ -1,5 +1,5 @@
 ---
-description: 화면 연결이 가벼운 Task 목록만 받고 본문 검색·상세는 필요할 때 읽는 구조, 공유 출처 읽기의 취소·합류, 고정 5초 송신 제한이 없는 SSE 수명
+description: 화면 연결이 가벼운 Task 목록만 받고 본문 검색·상세는 필요할 때 읽는 구조, 공유 출처 읽기의 증분 범위·취소·합류, 숨은 탭의 연결 끊기, 브라우저 갱신 합류, 고정 5초 제한 없는 SSE 수명
 ---
 
 # 초기 본문 전송을 필요할 때 조회로 바꾼 화면 (screen-demand-read)
@@ -64,6 +64,34 @@ description: 화면 연결이 가벼운 Task 목록만 받고 본문 검색·상
 - `context.AfterFunc(ctx, …)` 한 개가 요청 취소 때만 write deadline을 `time.Now()`로 두어 막힌 Write/Flush를 깨운다. 반환되는 `stop`은 callback이 이미 시작됐으면 `done`까지 기다려 핸들러 반환 뒤 writer를 건드리지 않는다. 핸들러는 `defer stop()`을 쓴다.
 - `consoleStreamWrite`와 `designStreamWrite`에는 더 이상 미래 deadline이 없다. 30초 keepalive, framing·cursor, `ReadHeaderTimeout`, HTTP Shutdown의 5초 뒤 Close는 그대로다. 느려도 살아 있는 요청은 시간만으로 끊기지 않는 것이 의도된 결과다.
 - 화면에서는 `projectStream`의 `defer`가 `stop()`과 `screenRemove(refs, feed)`를 함께 부른다. 마지막 구독자의 송신이 막혀 있다 취소되면 출처 읽기까지 합류한 뒤 핸들러가 끝난다.
+
+## 출처 읽기의 증분 범위 (`screen-server-reads`)
+
+`screenSource.snapshot`(`screen_rows.go`)이 출처 하나의 변경 읽기를 얼마나 좁게 하는지가 정해져 있다. 같은 출처를 여러 브라우저가 공유하므로 이 비용이 연결 수에 곱해지지 않는다.
+
+- **저장소 주소는 출처당 한 번.** `src.repo`가 첫 읽기에서 `consoleRepoURL`로 정해지면 같은 `screenSource` 안에서 다시 git을 부르지 않는다. 출처가 바뀌면 새 `screenSource`다. 이후 다른 연결의 base도 첫 읽기가 정한 주소로 Goal issue 링크를 만든다 (`TestScreenSourceRepoReuse`: 첫 읽기 뒤 `.git`을 지워도 `issue_url`이 유지된다).
+- **이벤트는 커서 뒤만.** 첫 읽기는 `Store.ScreenLastSeq`로 커서만 잡고, 이후에는 `Store.ScreenEvents(after)`가 새 이벤트만 읽는다. SQL이 `model_request` 본문을 개수 요약(`Keep`은 `Keep`+`Items`+`Append` 길이)으로, `model_response`의 항목은 앞 161자까지만 줄여서 돌려준다. 커서를 보드 읽기보다 먼저 관찰하므로 동시 쓰기는 중복될 수는 있어도 건너뛰어지지 않는다.
+- **run 헤더는 필요한 것만.** 첫 읽기·`tables==nil`·`runs` 표 변경일 때는 `ScreenRuns(nil)`로 전체 헤더를 읽고, 그 밖에는 새 이벤트의 `run_id`만 `ScreenRuns(ids)`로 읽어 `screenMergeRuns`로 이전 헤더에 합친다. 로그 메시지(`screenLogs`)는 헤더나 이벤트가 바뀐 Task의 바뀐 행만 만든다.
+- **보드는 일괄 조회.** `consoleTasks`(`console_snapshot.go`)는 Goal·최신 run(`LatestTaskRuns`)·Task(`ConsoleTasks`)·관계(`ConsoleEdges`)·issue 닫기 note·사람 질문(`HumanQuestionsByTask`)을 각각 한 번씩 읽어 Task 행에 붙인다. Task마다 질의하지 않는다. `boardSnapshot`은 실행 generation이 읽는 도중 바뀌면(`ErrExecutionGeneration`) 최대 세 번 다시 읽는다.
+- **새 연결은 항상 새로 읽는다.** `base`는 연결이 끊겼다 돌아온 경우를 포함해 새 연결마다 `rebuild`를 한 번 한다. 마지막 구독자가 빠지면 출처는 닫히고 다음 연결이 새 `screenSource`를 만든다.
+
+## 숨은 탭은 연결을 들고 있지 않는다 (`hidden-tab-disconnect`)
+
+정본은 `docs/core/DESIGN.md` §16 "숨은 탭"이다. 탭이 숨으면 SSE 연결과 보이지 않는 동안 의미 없는 타이머를 끊고, 다시 보이면 새로 연결한다.
+
+- **화면 SSE**: `70-screen.js`의 `connectScreen`이 `visibilitychange`마다 불린다. `document.hidden`이면 `/events` 연결과 다른 프로젝트용 `projectStreams`를 닫고 비운다. 보이면 `new EventSource('/events')`를 다시 만들고 `syncPolling`이 다른 출처 연결을 복원한다. 숨은 동안 `syncPolling`·`readPanelsOnce`·`screenLog`는 아무것도 읽지 않고, `paintPush`는 이미 첫 base를 그렸으면 그리지 않는다.
+- **복귀 동기화**: 새 연결의 첫 `base`(서버의 새 읽기, 위 절)가 도착하면 `screenBase`가 이전 출처 뷰와 JSON이 다를 때만 다시 그리고, 이미 그린 화면이면 `readPanels({project}, true)`로 보이는 패널을 다시 읽는다. 열린 Task 로그는 `state.after` 이후만 읽는다. 보드 검색은 숨은 동안 `dirty`만 남기고 복귀 때 읽는다 (`27-board-search.js`).
+- **설계 대화**: `design.js.d/22-stream.js`가 진행 응답 stream의 `EventSource`를 숨을 때 닫고 보일 때 같은 턴이 아직 끝나지 않았으면 다시 연결한다. 서버는 재연결한 stream을 snapshot 이벤트로 채운다. 경과 시간 표시 1초 타이머(`20-progress.js`의 `progressClocks`)도 보이고 대기 중인 진행이 있을 때만 돈다.
+- 서버 쪽에는 숨음을 아는 코드가 없다. 연결이 닫히면 요청 context가 취소되고 위 절의 참조 해제가 출처 읽기를 정리한다.
+
+## 브라우저의 갱신 합류 (`screen-refresh-js`)
+
+`70-screen.js`의 읽기는 신호마다 새 요청을 쌓지 않고 합친다.
+
+- `readPanels`는 `(주소 소유자, 출처)` 키마다 진행 중인 읽기 하나만 둔다. 읽는 동안 온 SSE `tables` 이름은 같은 읽기의 `tables` 집합에 합치고 `again`을 세워 끝난 뒤 한 번 더 돈다 (`panelRounds`). 주소가 바뀌면(`owner!==addressKey`) 다음 바퀴를 돌지 않는다.
+- 어떤 패널을 다시 읽을지는 표 이름으로 정한다 (`panelTables`: 상세 `task`는 `tasks`·`runs`·`events`, `usage`는 `usage`·`quotas` 등). `base`가 참이면 모든 패널이 대상이다. 받은편지함은 행으로 도착하므로 `inbox.hidden` 이름만 `paintInbox`를 부르고 보드를 다시 읽지 않는다.
+- 수동 새로고침(`48-refresh.js`의 `refresh`)은 진행 중이면 `refreshAgain`만 세워 같은 요청에 합류한다. `readVisiblePanels`는 시작 출처와 열린 상세·결정 목록·검색 중인 출처만 읽는다 ([[review-lessons]]의 L18088.0).
+- 서버가 보낸 `rows`는 `screenRows`가 키별로 병합하고(`mergeRows`) 바뀐 키가 Task 목록이면 보드 검색을 `dirty`로 표시해 다시 읽는다.
 
 ## 확인 범위
 
