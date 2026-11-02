@@ -39,13 +39,13 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
    tx.oncomplete=()=>resolve(request.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
   });
  }
- const composeValue=(text,items)=>({text,files:items.map(f=>({name:f.name,mime:f.mime,blob:new Blob([f.bytes],{type:f.mime})}))});
+ const composeValue=(text,items)=>({text,files:items.map(f=>({name:f.name,mime:f.mime,blob:f.blob||=new Blob([f.bytes],{type:f.mime})}))});
  function releaseCompose(draft) {
   if(!draft.jobs&&!draft.unsaved&&pendingFiles.get(draft.key)===draft)pendingFiles.delete(draft.key);
  }
  function storeCompose(draft) {
   const value=composeValue(draft.text,draft.files);draft.value=value;draft.unsaved=true;
-  return composeTask(db=>composeIO(db,'readwrite',draft.key,value)).then(()=>{
+  return composeTask(db=>draft.value===value&&composeIO(db,'readwrite',draft.key,value)).then(()=>{
    if(draft.value!==value)return;
    draft.unsaved=false;
    releaseCompose(draft);
