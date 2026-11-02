@@ -77,7 +77,7 @@ apiOverrides.set(list(),page());apiOverrides.set(detail(d.seq),d);
 // A hidden document defers external-source reads and fills them on its real visibility event.
 const b=item('12','B');apiOverrides.set(list('B'),page([b],'B'));apiOverrides.set(detail('12','B'),b);
 await move('/task/g/t?source=B');await flush();head('12').click();await flush();
-const bReads=reads();document.hidden=true;await tables({project:'B',tables:['events']});await flush();assert.equal(reads(),bReads);
+const bReads=reads();document.hidden=true;dispatch('visibilitychange',{});await tables({project:'B',tables:['events']});await flush();assert.equal(reads(),bReads);
 apiOverrides.set(detail('12','B'),{...b,choice:'B 복귀 갱신'});document.hidden=false;dispatch('visibilitychange',{});await flush();assert.match(box.textContent,/B 복귀 갱신/);
 // Changing source while a detail read is held discards both its success and error.
 for(const reject of [false,true]) {

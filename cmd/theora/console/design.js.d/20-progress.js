@@ -141,10 +141,11 @@
   return Promise.all([...progress].map(([id,p])=>loadProgress(id,p,true)));
  }
  function progressClocks() {
-  const pending=progressValid()&&[...progress.values()].some(p=>p.pending);
+  const pending=progressValid()&&[...progress.values()].some(p=>p.pending)&&!document.hidden;
   if(!pending){clearInterval(progressTimer);progressTimer=null;}
   if(pending&&!progressTimer)progressTimer=setInterval(()=>{
    if(!progressValid()){progressClocks();return;}
    for(const p of progress.values())if(p.pending)paintProgress(p);
   },1000);
  }
+ document.addEventListener('visibilitychange',progressClocks);

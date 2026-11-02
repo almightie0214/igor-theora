@@ -179,10 +179,10 @@ console.log('PASS log: append without GET; source isolation; base reads once aft
  assert.equal(searches().length,reads+1,'a change during search needs one later read');
  assert.deepEqual(document.querySelectorAll('#board tr[data-task]').map(row=>row.dataset.task),['B/g/t']);
  document.hidden=true;F.dispatch('visibilitychange',{});reads=searches().length;
- await tables(['tasks']);await tables(['goals']);await delta('B',[{...rows[1],title:'Hidden update'}]);await flush();
- assert.equal(searches().length,reads,'hidden changes must not read');
+ assert.equal(run('events'),null,'a hidden tab kept the engine stream');assert.equal(run('projectStreams.size'),0);
+ await flush();assert.equal(searches().length,reads,'closing the streams made a search read');
  document.hidden=false;F.dispatch('visibilitychange',{});await flush();
- assert.ok(searches().length>reads,'return must fill the skipped search');
+ assert.ok(searches().length>reads,'the reopened base must reread the search');
  reads=searches().length;await run('refresh()');await flush();assert.ok(searches().length>reads,'manual refresh must reread the query');
  apiOverrides.set(key,{...reply('remote-only',[]),partial:true,projects:projects.map(p=>p.id==='B'?{...p,error:'search source offline'}:p)});
  await tables(['tasks']);await flush();
@@ -275,7 +275,7 @@ console.log('PASS log: append without GET; source isolation; base reads once aft
   document.hidden=true;F.dispatch('visibilitychange',{});await flush();before=searches().length;
   apiOverrides.set(key,reply('external-query',[]));
   document.hidden=false;F.dispatch('visibilitychange',{});await flush();
-  assert.equal(searches().length,before+1,'visibility return must reread the external selected query without a new table signal');
+  assert.equal(searches().length,before+1,'visibility return must reread the external selected query once without a new table signal');
   assert.match($('content').textContent,/일치하는 Task가 없습니다/);assert.equal($('board-search-status').hidden,true);
   assert.equal(new URL(searches().at(-1),'http://fixture.invalid').searchParams.get('project'),'B');
   assert.equal(new URL(searches().at(-1),'http://fixture.invalid').searchParams.get('q'),'external-query');
@@ -298,7 +298,8 @@ assert.deepEqual(requests.slice(n),[usagePath,'/api/usage?by=goal'],'overlapping
 apiOverrides.set('/api/usage',usage);release(usage);await Promise.all([firstRead,secondRead,thirdRead]);await flush();assert.deepEqual(requests.slice(n),[usagePath,'/api/usage?by=goal',usagePath,'/api/usage?by=goal'],'queued table changes require exactly one later analysis/Jev round');
 apiOverrides.set('/api/compare',{compares:[]});await move('/compare');n=requests.length;await tables(['runs']);await flush();assert.deepEqual(requests.slice(n),['/api/compare']);
 console.log('PASS fixed table scopes: only visible design, usage and compare panels read; never board/snapshot');
-
+// The reopened stream's own base carries no provider rows, so the account rows need one explicit base.
+await frame('base',{sources:[baseFor('A')]});await flush();
 const settings={accounts:[],roles:{},models:{},credits:{},retro:{},revision:'1'};
 apiOverrides.set('/api/settings',settings);apiOverrides.set('/api/settings/models',{});apiOverrides.set('/api/settings/budget',{error:'isolated'});apiOverrides.set('/api/settings/cache',{days:7,since:null,rows:[]});
 n=requests.length;await move('/settings/accounts');await flush();
@@ -434,14 +435,16 @@ for(const foreign of [{project:'B'},{goal:'g',task:'t'},{runs:[{...designLine(3,
 await flush();assert.doesNotMatch(designRoot.textContent,/wrong/);assert.equal(designReads.length,dn);
 assert.ok(![...designTimers.values()].some(timer=>timer.ms===2000),'2s progress polling still exists');
 for(const timer of designTimers.values())timer.fn();await flush();assert.equal(designReads.length,dn,'elapsed clock performed a read');
-await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathname==='/design/7');await flush();
+const designClock=()=>[...designTimers.values()].filter(timer=>timer.ms===1000).length;assert.ok(designClock(),'a running turn has no elapsed clock');
+globalThis.document.hidden=true;globalThis.document.dispatchEvent({type:'visibilitychange'});assert.equal(designClock(),0,'a hidden tab kept the design elapsed clock');
+globalThis.document.hidden=false;globalThis.document.dispatchEvent({type:'visibilitychange'});assert.ok(designClock(),'the return did not restart the design elapsed clock');await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathname==='/design/7');await flush();
 assert.equal(designReads.filter(p=>p.includes('?run=')).length,1,'ordinary panel redraw re-read a loaded log');
 assert.equal(designReads.filter(p=>p==='/api/settings').length,1,'chat refresh re-read settings');
 assert.equal(designReads.filter(p=>p==='/api/settings/models').length,0);
 fetchedRuns=[designLine(3,'gap after reconnect')];dn=designReads.length;n=requests.length;
-document.hidden=true;F.dispatch('visibilitychange',{});const hiddenDesign=designRoot.innerHTML;
-await frame('log',designFrame(fetchedRuns));await tables(['design_turns']);await flush();
-assert.equal(designRoot.innerHTML,hiddenDesign);assert.equal(designReads.length,dn);assert.equal(requests.length,n);
+document.hidden=true;F.dispatch('visibilitychange',{});
+assert.ok(!run('events'),'a hidden tab kept the engine stream');assert.equal(run('projectStreams.size'),0);
+await flush();assert.equal(designReads.length,dn);assert.equal(requests.length,n,'closing the streams read');
 document.hidden=false;F.dispatch('visibilitychange',{});await flush();
 assert.deepEqual(designReads.slice(dn),['/api/log/theora-designer/designer?run=700&after=2']);
 assert.match(designRoot.textContent,/gap after reconnect/);
