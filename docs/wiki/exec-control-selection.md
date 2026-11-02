@@ -23,15 +23,15 @@ Task를 돌릴지 말지는 DB에 저장된 **실행 선택** 하나로만 정�
 - **Task 목록 범위**: `ExecutionRequest`와 `graph.ExecutionScope`는 scalar 범위 외에 `scope:"tasks"`(`Targets`, start/stop만)를 받는다. 목록 전체를 한 transaction·generation 하나로 선택하거나 전부 거부한다. 상태별 보드 헤더의 일괄 요청이 쓰며 자세한 구조는 [[task-batch-execution]]에 있다.
 - **부모 확인**: 자식의 `checkChildExecution`(`cmd/theora/child_start.go`)이 부모 protocol 3과 부모 생존만 본다. 콘솔 실행 요청의 부모 확인도 protocol만 본다(`cmd/theora/console_execution.go`). 공유 UI의 계약 검사(`checkParentUIExecution`), 실행 파일 내부 `__execution-contract`, `parent.state.execution_contract`는 없다. `Theora-Execution-Control: 1` 응답 헤더는 앱 실행기가 UI를 알아보는 데 쓰이므로 남아 있다.
 
-## 냉기동과 복귀 수정 Goal
+## 냉기동
 
 사람이 켠 냉기동은 프로젝트마다 `execution-control.lock` 아래 `ResetExecution` 한 번이다. 선택·자동시작을 비우고 실행 중 비교 arm을 paused로 두며 generation을 올린다. 요청 순서·paused·attempt·run은 유지한다 (`Store.ResetExecution`, `cmd/theora/child_start.go`의 `writeExecutionColdStart`). `--start`는 그 뒤 프로젝트 전체 시작 요청을 따로 저장한다(`selectExecutionColdStart`). 백업 파일은 만들지 않는다.
 
-복귀한 자식 호스트의 `addStartupGoal`은 수정 Goal(`replace-<head 12자>`)을 등록하고 `SelectExecution`으로 시작한다. 이제 DB 계약과 무관하게 성공하며 선택 실패(세대 충돌·쓰기 오류)만 WARN이다 ([[engine-process]]).
+바이너리 교체 뒤 빠른 실패로 직전 바이너리에 복귀한 호스트가 수정 Goal(`replace-<head 12자>`)을 등록·선택하던 장치(`addStartupGoal`)는 `drop-binary-fallback`에서 없어졌다. 복귀 자체가 없기 때문이다([[engine-process]]의 "자식 종료 코드").
 
 ## DB와 판본 사이 호환 규칙
 
-`simplify-exec-control` 때는 `store.Open`의 저장 변경이 직전 설치 바이너리(부모의 빠른 실패 복귀 대상)가 같은 DB를 계속 열고 쓸 수 있게 하려고, 열 삭제·값 의미 변경을 그 자료를 읽거나 쓰지 않는 판본이 먼저 설치된 다음 판본에서만 했다. 그 순서 때문에 Goal이 Task 넷으로 쪼개졌다(옛 명령 삭제 → 선택만 따르기 → 계약 삭제 → 열 삭제, 설계 §3). 지금은 판본 확인이 여기를 대신한다: `Open`은 `PRAGMA user_version`이 맞지 않으면 열기를 거부하고 열을 보충하거나 지우는 코드가 없다([[storage-sqlite]]의 "Open"). 아래 두 줄은 이 Goal 당시의 운영 고려로 남긴다.
+`simplify-exec-control` 때는 `store.Open`의 저장 변경이 직전 설치 바이너리(당시 부모의 빠른 실패 복귀 대상이었고 지금은 그 복귀가 없다)가 같은 DB를 계속 열고 쓸 수 있게 하려고, 열 삭제·값 의미 변경을 그 자료를 읽거나 쓰지 않는 판본이 먼저 설치된 다음 판본에서만 했다. 그 순서 때문에 Goal이 Task 넷으로 쪼개졌다(옛 명령 삭제 → 선택만 따르기 → 계약 삭제 → 열 삭제, 설계 §3). 지금은 판본 확인이 여기를 대신한다: `Open`은 `PRAGMA user_version`이 맞지 않으면 열기를 거부하고 열을 보충하거나 지우는 코드가 없다([[storage-sqlite]]의 "Open"). 아래 두 줄은 이 Goal 당시의 운영 고려로 남긴다.
 
 - 더 옛 공유 UI는 지원하지 않는다. 그 UI는 `parent.state.execution_contract`와 DB 계약 번호를 확인하므로 실행 요청 거부로 드러나고 UI 재시작으로 푼다. UI는 자동 교체되지 않는다.
 - 설계는 이 순서의 전제(`drop-run-columns` 시점에 설치된 바이너리가 `drop-contract` 이후 판본)를 자동으로 막지 않고 운영 관찰로 남겼다. 이 위키는 그 설치 상태를 확인하지 못했다. 열을 지우던 `ALTER TABLE` 코드는 현재 저장소에 없다.

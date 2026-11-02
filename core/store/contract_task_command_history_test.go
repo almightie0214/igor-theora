@@ -24,8 +24,8 @@ func checkTaskCommandHistory(t *testing.T, state string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref, blocking, maestro := seedTaskCommandHistory(t, s, state)
-	recordUsage(t, s, maestro, Usage{Input: 17, Output: 4, CachedInput: 3}, time.Now())
+	ref, blocking, source := seedTaskCommandHistory(t, s, state)
+	recordUsage(t, s, source, Usage{Input: 17, Output: 4, CachedInput: 3}, time.Now())
 	usage, err := s.Usage(ctx, ref.GoalID)
 	if err != nil {
 		t.Fatal(err)
@@ -63,8 +63,8 @@ func checkTaskCommandHistory(t *testing.T, state string) {
 func seedTaskCommandHistory(t *testing.T, s *Store, state string) (graph.TaskRef, int64, int64) {
 	ctx := context.Background()
 	ref, blocking := askedTask(t, s)
-	maestro := endedMaestro(t, s, ref, "succeeded", "", `{"action":"escalate","to":"human","reason":"approve"}`)
-	payload := fmt.Sprintf(`{"run_request":{"argv":["do-not-execute"],"reason":"historic","by":"maestro","maestro_run":%d}}`, maestro)
+	source := endedRun(t, s, ref, "succeeded", "", `{"action":"escalate","to":"human","reason":"approve"}`)
+	payload := fmt.Sprintf(`{"run_request":{"argv":["do-not-execute"],"reason":"historic","by":"maestro","maestro_run":%d}}`, source)
 	if err := s.AppendEvent(ctx, blocking, "note", payload, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -85,5 +85,5 @@ func seedTaskCommandHistory(t *testing.T, s *Store, state string) (graph.TaskRef
 			t.Fatal(err)
 		}
 	}
-	return ref, blocking, maestro
+	return ref, blocking, source
 }

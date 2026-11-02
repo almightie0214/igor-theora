@@ -171,9 +171,6 @@ func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, clo
 	if err := consoleCycleInbox(ctx, s, d); err != nil {
 		return err
 	}
-	if err := consoleLandingInbox(ctx, s, d); err != nil {
-		return err
-	}
 	ready, err := s.DesignReady(ctx)
 	if err != nil {
 		return err

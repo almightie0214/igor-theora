@@ -306,7 +306,7 @@ func (e *Engine) unbuiltSwitch(ctx context.Context, head string) (bool, error) {
 		done[id] = graph.GoalStatus(part) == "done"
 	}
 	for _, task := range tasks {
-		if task.Status != graph.Done || task.Compare != "" || !unbuilt[task.MergedCommit] || (!done[task.GoalID] && !task.SwitchOnMerge) {
+		if task.Status != graph.Done || task.Compare != "" || !unbuilt[task.MergedCommit] || !done[task.GoalID] {
 			continue
 		}
 		changed, err := e.deps.Git.BuildChanged(ctx, e.buildTried, task.MergedCommit)
@@ -315,40 +315,6 @@ func (e *Engine) unbuiltSwitch(ctx context.Context, head string) (bool, error) {
 		}
 	}
 	return false, nil
-}
-
-// A dependency promises execution by the new binary, not merely a completed build.
-func (e *Engine) switchDependencies(ctx context.Context, tasks []graph.Task, edges []graph.Edge) (map[taskKey]bool, error) {
-	blocked := make(map[taskKey]bool)
-	if e.deps.Switch != nil && !e.deps.Switch.BuildEnabled() || e.buildChecked && !e.buildOn {
-		return blocked, nil
-	}
-	before := make(map[taskKey]graph.Task, len(tasks))
-	for _, task := range tasks {
-		before[taskKey{task.GoalID, task.ID}] = task
-	}
-	for _, edge := range edges {
-		task := before[taskKey{edge.SourceGoal(), edge.From}]
-		if task.Status != graph.Done || !task.SwitchOnMerge {
-			continue
-		}
-		key := "build-dependency:" + task.GoalID + "/" + task.ID
-		included := false
-		if e.retryReady(key) {
-			var err error
-			included, err = e.deps.Git.IsAncestor(ctx, task.MergedCommit, e.state.BinaryRevision)
-			if err != nil {
-				e.retryLater(key)
-				if err := e.buildWarning(ctx, task.MergedCommit, err); err != nil {
-					return nil, err
-				}
-			}
-		}
-		if !included {
-			blocked[taskKey{edge.GoalID, edge.To}] = true
-		}
-	}
-	return blocked, nil
 }
 
 func (e *Engine) judgmentHead(ctx context.Context) (string, bool, error) {

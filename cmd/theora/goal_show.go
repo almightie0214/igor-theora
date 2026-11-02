@@ -24,15 +24,14 @@ type goalCard struct {
 }
 
 type goalTask struct {
-	ID            string          `json:"id"`
-	Title         string          `json:"title"`
-	Spec          string          `json:"spec"`
-	Deps          []string        `json:"deps"`
-	Touches       []string        `json:"touches"`
-	Allowed       []string        `json:"allowed,omitempty"`
-	Checks        [][]string      `json:"checks,omitempty"`
-	SwitchOnMerge bool            `json:"switch_on_merge,omitempty"`
-	Brief         json.RawMessage `json:"brief,omitempty"`
+	ID      string          `json:"id"`
+	Title   string          `json:"title"`
+	Spec    string          `json:"spec"`
+	Deps    []string        `json:"deps"`
+	Touches []string        `json:"touches"`
+	Allowed []string        `json:"allowed,omitempty"`
+	Checks  [][]string      `json:"checks,omitempty"`
+	Brief   json.RawMessage `json:"brief,omitempty"`
 }
 
 func goalShowCommand(ctx context.Context, project, text string, out io.Writer) (code int, err error) {
@@ -84,7 +83,7 @@ func goalCardTasks(tasks []graph.Task, edges []graph.Edge) []goalTask {
 			deps = append(deps, dep)
 		}
 		slices.Sort(deps)
-		cards = append(cards, goalTask{task.ID, task.Title, task.Spec, deps, task.Touches, task.Allowed, task.Checks, task.SwitchOnMerge, json.RawMessage(task.Brief)})
+		cards = append(cards, goalTask{task.ID, task.Title, task.Spec, deps, task.Touches, task.Allowed, task.Checks, json.RawMessage(task.Brief)})
 	}
 	return cards
 }

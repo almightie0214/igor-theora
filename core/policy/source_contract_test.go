@@ -230,7 +230,7 @@ func allowedCoreImport(from, to string) bool {
 		"cmd/affected": {},
 		"core/claude":  {"codex"},
 		"core/engine":  {"graph", "store", "gitops", "gate", "codex", "agent", "config"},
-		"core/agent":   {"codex", "gate", "gitops", "config"},
+		"core/agent":   {"codex", "gate", "gitops"},
 		"core/store":   {"graph"},
 	}
 	if from == to || to == "core/lang" && (from == "cmd/theora" || strings.HasPrefix(from, "core/")) {

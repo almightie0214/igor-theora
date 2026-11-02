@@ -45,12 +45,8 @@ func (e *Engine) requestCheck(ctx context.Context, task graph.Task, run int64, h
 		if err != nil {
 			return err
 		}
-		fix, err := e.deps.Store.IsCheckFix(ctx, task.GoalID)
-		if err != nil {
-			return err
-		}
 		reason = "no design"
-		if goal.Design != "" || fix {
+		if goal.Design != "" {
 			_, err := e.deps.Git.FileAt(ctx, head, "theora.check.json")
 			if err == nil {
 				return e.deps.Store.RequestCheck(ctx, run, task.GoalID, e.deps.Clock.Now())
@@ -142,8 +138,7 @@ func (e *Engine) runCheck(ctx context.Context, a *attemptState, spec agent.Spec,
 		return closeErr
 	}
 	if err == nil {
-		result := a.result.(checkResult)
-		return errors.Join(e.writeCheckReport(id, result), e.registerFix(finalCtx, id, result))
+		return e.writeCheckReport(id, a.result.(checkResult))
 	}
 	return nil
 }
@@ -303,7 +298,7 @@ func (e *Engine) resetCheck(ctx context.Context) error {
 			if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
 				return fmt.Errorf("read check run %d: %w", run.ID, err)
 			}
-			if err := errors.Join(e.writeCheckReport(run.ID, result), e.registerFix(ctx, run.ID, result)); err != nil {
+			if err := e.writeCheckReport(run.ID, result); err != nil {
 				return err
 			}
 		}

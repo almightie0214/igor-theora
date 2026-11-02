@@ -182,32 +182,6 @@ async function checkTaskInboxNavigation() {
 }
 await checkTaskInboxNavigation();
 
-async function checkLandingInbox() {
- const manual='직접 볼 것: 화면\n모바일\n확인, two, three(외 1개)';
- const key='landing-check:original:42',text=`실패 1개 · 수정 Goal 5를 등록했습니다 · ${manual} · .theora/evidence/original/check-42/`;
- snapshot.inbox=[{kind:'landing_check',key,goal:'g',task:'t',title:'Original Goal',text}];
- await move('/design/1?source=B');await push();if($('inbox').hidden)$('bell').click();
- assert.match($('inbox').textContent,/착륙 확인/);assert.match($('inbox').textContent,/Original Goal/);
- assert.match($('inbox').textContent,/\.theora\/evidence\/original\/check-42\//);
- assert.equal(document.querySelector('#inbox .inbox-body').textContent,text);
- document.querySelector('#inbox [data-task="g/t"][data-source="A"]').click();await flush();
- assert.equal(location.pathname,'/task/g/t');assert.equal(location.searchParams.get('source'),'A');assert.match($('detail-heading').textContent,/Alpha Task/);
- const dismiss=document.querySelector('#inbox [data-action="inbox-dismiss"]');dismiss.click();await flush();
- assert.deepEqual(JSON.parse(writes.at(-1).options.body),{keys:[key]});assert.equal($('inbox-count').hidden,true);
- await push();assert.equal(document.querySelector('#inbox [data-action="inbox-dismiss"]'),null,'same check returned after dismiss');
- snapshot.inbox=[];await push();
- const manualText=`다시 실패 1개 · 직접 확인이 필요합니다 · ${manual} · .theora/evidence/original/check-43/`;
- snapshot.inbox=[{kind:'landing_check',key:'landing-check:original:43',title:'Original Goal',text:manualText}];await push();
- assert.match($('inbox').textContent,/직접 확인이 필요합니다/);assert.equal(document.querySelector('#inbox [data-task]'),null);
- assert.equal(document.querySelector('#inbox .inbox-body').textContent,manualText);
- const address=location.href,written=writes.length;
- document.querySelector('#inbox .inbox-item').click();await flush();
- assert.equal(location.href,address);assert.equal(writes.length,written);
- snapshot.inbox=[];await push();
- console.log('PASS landing check inbox: translated kind, complete multiline manual names/following items/count/evidence folder, original Goal title, fix Task/source navigation, same-key dismiss and non-navigable manual notice');
-}
-await checkLandingInbox();
-
 async function checkProjectInbox() {
  const task={kind:'blocked',key:'same-task',goal:'g',task:'t',text:'needs attention'};
  const retro={kind:'retro',key:'same-retro',id:'same-card',title:'retro'};

@@ -20,7 +20,7 @@ Task 상태는 `pending`(선행 미완료), `ready`, `running`, `done`(`merged_c
 
 1. **prepare** — base는 `attemptHead`가 고르는 통합 head(upstream의 remote-tracking head)다. admission은 등록 설계가 main에 발행됐는지 기다리지 않는다. 설계 문서 발행 단계가 없고 Goal 카드의 설계가 packet에 직접 실린다. 이전 attempt의 worktree는 확인 후 이어받는다 (`inherit.go`, `inherit_move.go`).
 2. **implement** — implementer 루프. 성공하려면 `submit`이 필요하다. 구현 명령은 허용 목록·승인 없이 돌고 직접 위험한 Git 호출만 거부되며 출력이 없는 시간이 `tools.run_idle_timeout`을 넘으면 끝난다 ([[implementer-commands]]). 시작 전 엔진이 Task worktree의 기대 HEAD·브랜치·Git 작업 상태를 `task_git_state` note로 기록하고 반환·submit·capture 전에 대조한다 ([[task-git-state]]). `delegate`로 같은 worktree의 독립 경로를 lane 1~4개에 맡길 수 있다(`lanes.go`). submit 때 직전 리뷰 지적에 `fixed`가 있으면 원인 판정(`cause_check.go`)이 한 번 돈다. 구현자는 `record_decision`으로 판단·경로 확장을 기록하고 계속하며(`.theora/decisions/<goal>/<task>.md`), `save_skill`/`save_tool`로 후보를 저장한다 ([[implementation-decisions]], [[agent-assets]]).
-3. **capture** — 엔진이 worktree 변경을 add·commit해 candidate로 기록한다. 같은 capture 전에 후보 도구·스킬의 manifest와 읽기 전용 snapshot을 고정하고 그 digest를 capture·review 결과에 함께 남긴다([[agent-assets]]). 기대 Git 상태와 다르면 capture하지 않고 `internal_error`로 실패한다. main head가 움직였으면 `capture_sync`로 병합한다. 충돌은 충돌 round로 보낸다 (`capture_sync.go`, `conflict*.go`).
+3. **capture** — 엔진이 worktree 변경을 add·commit해 candidate로 기록한다. 같은 capture 전에 후보 도구·스킬의 manifest(파일 경로·digest, 별도 사본 없이 저장된 후보 디렉터리를 가리킴)를 고정하고 그 digest를 capture·review 결과에 함께 남긴다([[agent-assets]]). 기대 Git 상태와 다르면 capture하지 않고 `internal_error`로 실패한다. main head가 움직였으면 `capture_sync`로 병합한다. 충돌은 충돌 round로 보낸다 (`capture_sync.go`, `conflict*.go`).
 4. **gate** — base의 `theora.gate.json`으로 후보 tree를 검사한다. 파일이 없을 때만 gate 없이 리뷰로 가며 결과에 `gate: "absent"`를 남긴다 ([[gate-and-quality-rules]]).
 5. **review** — reviewer가 읽기 전용 도구로 `base..candidate`를 보고 `submit_review`한다. 지적은 같은 implementer 대화의 fix round로 이어지며 implementer는 지적마다 고치거나 근거와 함께 거절한다.
 6. **merge** — 엔진 전역 merge mutex 아래에서 head를 읽고 병합한다. head가 base와 같지 않으면 integration worktree에서 병합 tree gate를 다시 돌린다. 게시 전 `merge_validated{head,commit}` note를 쓰고, 게시 뒤 결과를 저장한 다음에만 Task를 done으로 전이한다. 경합이면 최대 4회 시도한다 ([[git-and-publishing]]). 후보 도구·스킬이 있으면 done 직전 `asset_request` note를 남기고, 홈 공용 게시는 done이 durable해진 뒤 tick/reset이 한다 ([[agent-assets]]).
@@ -64,7 +64,7 @@ Goal 우선순위나 더 높은 순위 후보의 등장은 실행 중인 Task를
 - `switchCandidates`(`core/engine/restart.go`)가 대기 중 후보에서 `goal-review` Task와, 재진입 진입 단계가 implement가 아닌 attempt(`implementEntry`가 거짓)를 뺀다. 이어 가는 `startTask`·`startReady`도 같은 조건을 다시 본다. 새 attempt는 빈 슬롯에서 prepare를 거쳐 implement까지 진행한다.
 - 설계 턴은 교체를 막는 활성 job에 세지 않는다(교체 활성 조회에서 제외한다. designer는 `backgroundSlots`가 아니라 `chatMu` 아래 `e.designers`에 있다). 끊긴 턴은 새 엔진이 같은 대화로 잇는다.
 - 대기 전에 시작한 attempt는 지금 규칙대로 capture→gate→review를 이어 가다 merge에서 `held`가 되거나 fix round implement로 간다. 단계 사이에 새 held 지점을 만들지 않았다 (설계의 "하지 않는 것").
-- 의존 쪽 규칙: `switch_on_merge` 선행의 후속은 실행 중 바이너리가 그 병합을 포함하기 전에는 `dependencyReady`에서 ready가 아니다 (`switchDependencies`, [[engine-process]]).
+- 의존 쪽 규칙: `dependencyReady`는 실행 선택과 선행 완료로 고른 후보에 `DependenciesDone`을 일으킨다. 실행 중 바이너리가 선행 병합을 포함하는지는 묻지 않는다. 예전의 `switch_on_merge` 선행 게이트(`switchDependencies`)는 지워졌다 ([[engine-process]]).
 
 남아 있는 중단은 다른 이유의 것이다. 사용자 정지는 선택 해제 → 취소 → 합류·정리 → paused를 거치고(`core/engine/task_stop.go`), 시작하면 같은 attempt를 잇는다(`execution.go`의 `startPaused`). provider 오류, gate·검토 실패의 round 및 실패 판단, 엔진 종료와 안전한 바이너리 교체도 별도 경계다. `openStage`(`attempt.go`)의 implement 진입 `Wake`는 교체 안전 판정을 위해 남았고 `stageMu`도 사용자 정지·교체와 함께 쓴다. 사람 답 대기 해제 뒤 우선권은 이 Goal의 범위 밖이다. 이 위키는 새 테스트(`TestTaskAdmission` 등)를 실행하지 않았다.
 

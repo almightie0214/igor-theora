@@ -20,7 +20,6 @@ func TestGoalSpec(t *testing.T) {
 		{"ParseGoalSpecBriefValues", checkParseGoalSpecBriefValues},
 		{"GoalSpecAllowedCoversTouches", checkGoalSpecAllowedCoversTouches},
 		{"ParseGoalSpecCrossGoalDeps", checkParseGoalSpecCrossGoalDeps},
-		{"SwitchOnMerge", checkTaskSwitchOnMerge},
 		{"RelatedGoals", checkGoalRelatedGoals},
 	} {
 		t.Run(tc.name, tc.run)

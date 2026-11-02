@@ -179,7 +179,7 @@ func adviceSplitSchema() map[string]any {
 		"id": field("string"), "title": field("string"), "spec": field("string"),
 		"deps": array(field("string")), "touches": array(field("string")),
 		"allowed": array(field("string")), "checks": array(array(field("string"))),
-		"brief": object("why what how", map[string]any{"why": field("string"), "what": field("string"), "how": field("string")}), "switch_on_merge": field("boolean"),
+		"brief": object("why what how", map[string]any{"why": field("string"), "what": field("string"), "how": field("string")}),
 	})
 	return object("tasks integration_spec", map[string]any{
 		"tasks": array(task), "integration_spec": field("string"),
@@ -217,7 +217,6 @@ func validateAdviceSplit(raw json.RawMessage) error {
 				What string `json:"what"`
 				How  string `json:"how"`
 			} `json:"brief"`
-			SwitchOnMerge bool `json:"switch_on_merge"`
 		} `json:"tasks"`
 		IntegrationSpec string `json:"integration_spec"`
 	}

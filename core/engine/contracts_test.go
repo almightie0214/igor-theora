@@ -414,7 +414,6 @@ func TestRebuild(t *testing.T) {
 		{"RebuildCompletionOrder", caseRebuildCompletionOrder},
 		{"RebuildHistoryBatch", caseRebuildHistoryBatch},
 		{"RebuildIntermediateDiff", caseRebuildIntermediateDiff},
-		{"RebuildDependencyRevision", caseRebuildDependencyRevision},
 		{"RebuildGitRetry", caseRebuildGitRetry},
 		{"RebuildGitCancel", caseRebuildGitCancel},
 		{"RebuildWorkerAllowsCompletedAttempts", caseRebuildWorkerAllowsCompletedAttempts},

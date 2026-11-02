@@ -10,7 +10,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestGoalRegistration(t *testing.T) {
@@ -20,75 +19,14 @@ func TestGoalRegistration(t *testing.T) {
 	}{
 		{"GraphSurvivesReopen", checkGraphSurvivesReopen},
 		{"RelatedGoals", checkRelatedRegistration},
-		{"SwitchOnMerge", checkSwitchOnMergeRegistration},
 		{"FreshReservedGoals", checkFreshReservedGoals},
 		{"AddGoalIsAtomic", checkAddGoalIsAtomic},
 		{"AddGoalRejectsUnregisteredDependency", checkAddGoalRejectsUnregisteredDependency},
 		{"GoalSeqAssignedInOrder", checkGoalSeqAssignedInOrder},
 		{"RevertsSurvivesReopen", checkRevertsSurvivesReopen},
 		{"RevertsJSONBoundary", checkRevertsJSONBoundary},
-		{"CheckFixRegistration", checkCheckFixRegistration},
-		{"CheckFixRollback", checkCheckFixRollback},
 	} {
 		t.Run(scenario.name, scenario.check)
-	}
-}
-
-func checkSwitchOnMergeRegistration(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "switch.sqlite3")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	addGoalText(t, s, seqGoal("old", "a"))
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s, err = Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertTaskSwitch(t, s, graph.TaskRef{GoalID: "old", ID: "a"}, false)
-	addGoalText(t, s, strings.Replace(seqGoal("new", "a"), `"spec":"s","touches"`, `"spec":"s","switch_on_merge":true,"touches"`, 1))
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s, err = Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	ref := graph.TaskRef{GoalID: "new", ID: "a"}
-	assertTaskSwitch(t, s, ref, true)
-	for _, invalid := range []string{"NULL", "2"} {
-		if _, err := s.db.Exec("UPDATE tasks SET switch_on_merge=" + invalid + " WHERE goal_id='new'"); err == nil {
-			t.Fatalf("accepted switch_on_merge=%s", invalid)
-		}
-	}
-	assertTaskSwitch(t, s, ref, true)
-}
-
-func assertTaskSwitch(t *testing.T, s *Store, ref graph.TaskRef, want bool) {
-	ctx := context.Background()
-	task, err := s.Task(ctx, ref)
-	if err != nil || task.SwitchOnMerge != want {
-		t.Fatalf("task switch: %+v %v; want %v", task, err, want)
-	}
-	bySeq, err := s.TaskBySeq(ctx, task.Seq)
-	if err != nil || !reflect.DeepEqual(bySeq, task) {
-		t.Fatalf("seq switch: %+v %v", bySeq, err)
-	}
-	_, tasks, _, err := s.GoalCard(ctx, ref.GoalID)
-	found := false
-	for _, value := range tasks {
-		found = found || reflect.DeepEqual(value, task)
-	}
-	if err != nil || !found {
-		t.Fatalf("card switch: %+v %v", tasks, err)
-	}
-	var stored bool
-	if err := s.db.QueryRow("SELECT switch_on_merge FROM tasks WHERE goal_id=? AND id=?", ref.GoalID, ref.ID).Scan(&stored); err != nil || stored != want {
-		t.Fatalf("stored switch: %v %v; want %v", stored, err, want)
 	}
 }
 
@@ -115,109 +53,6 @@ func checkFreshReservedGoals(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-}
-
-func checkCheckFixRegistration(t *testing.T) {
-	s, path := newExecutionStore(t)
-	ctx := context.Background()
-	addExecutionGoal(t, s, "unrelated", "a")
-	autoStartCommand(t, s, true, 0)
-	run := newCheckFixRun(t, s)
-	goal := graph.Goal{ID: "check-1", Title: "Fix", Spec: "Fix landing check"}
-	tasks := []graph.Task{{GoalID: goal.ID, ID: "fix", Title: "Fix", Spec: "Fix", Status: graph.ReadyStatus, Touches: []string{"core/store/check.go"}, Allowed: []string{"core/store/"}}}
-	if err := s.AddCheckFix(ctx, run, goal, tasks); err != nil {
-		t.Fatal(err)
-	}
-	stored, err := s.Task(ctx, graph.TaskRef{GoalID: goal.ID, ID: "fix"})
-	if err != nil || stored.Seq == 0 || !reflect.DeepEqual(stored.Allowed, tasks[0].Allowed) || !reflect.DeepEqual(stored.Touches, tasks[0].Touches) {
-		t.Fatal(stored, err)
-	}
-	state := executionState(t, s, goal.ID, "fix")
-	if !state.Selected || state.Generation != 2 || state.FirstRequestOrder == 0 {
-		t.Fatal(state)
-	}
-	checkExecutionSelected(t, s, "unrelated", "a", false, 0)
-	linked, err := s.IsCheckFix(ctx, goal.ID)
-	if err != nil || !linked {
-		t.Fatal(linked, err)
-	}
-	checkCheckFixStopped(t, s, path, run, goal, tasks)
-}
-
-func checkCheckFixStopped(t *testing.T, s *Store, path string, run int64, goal graph.Goal, tasks []graph.Task) {
-	ctx := context.Background()
-	state := executionState(t, s, goal.ID, "fix")
-	generation := executionCommand(t, s, 2, "goal", "stop", goal.ID)
-	other, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
-	if err := other.AddCheckFix(ctx, run, goal, tasks); err != nil {
-		t.Fatal(err)
-	}
-	checkExecutionSelected(t, other, goal.ID, "fix", false, generation)
-	if got := executionState(t, other, goal.ID, "fix"); got.FirstRequestOrder != state.FirstRequestOrder {
-		t.Fatal(got)
-	}
-	control, err := other.ExecutionControl(ctx)
-	if err != nil || control.Generation != generation || !control.AutoStart {
-		t.Fatal(control, err)
-	}
-	events, err := other.Events(ctx, run)
-	if err != nil || len(events) != 1 || events[0].Payload != `{"fix_goal":"check-1"}` {
-		t.Fatal(events, err)
-	}
-}
-
-func checkCheckFixRollback(t *testing.T) {
-	for _, row := range []struct{ name, setup string }{
-		{"collision", "INSERT INTO goals(id,title,spec,seq,created_at) VALUES('check-1','Unrelated','Existing',6,'2026-01-01T00:00:00Z')"},
-		{"selection", `CREATE TRIGGER reject_fix_selection BEFORE UPDATE OF command_generation ON run_control BEGIN SELECT RAISE(ABORT,'selection rejected'); END`},
-		{"link", `CREATE TRIGGER reject_fix_link BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'link rejected'); END`},
-		{"unfinished check", "UPDATE runs SET status='running',finished_at=NULL"},
-		{"wrong stage", "UPDATE runs SET stage='retro'"},
-		{"missing run", "DELETE FROM runs"},
-	} {
-		t.Run(row.name, func(t *testing.T) {
-			s, _ := newExecutionStore(t)
-			ctx := context.Background()
-			run := newCheckFixRun(t, s)
-			if _, err := s.db.Exec(row.setup); err != nil {
-				t.Fatal(err)
-			}
-			before := seqState(t, s)
-			goal := graph.Goal{ID: "check-1", Title: "Fix"}
-			tasks := []graph.Task{{GoalID: goal.ID, ID: "fix", Status: graph.ReadyStatus}}
-			if err := s.AddCheckFix(ctx, run, goal, tasks); err == nil {
-				t.Fatal("accepted failed registration")
-			}
-			if got := seqState(t, s); got != before {
-				t.Fatalf("partial registration: %s; before %s", got, before)
-			}
-			control, err := s.ExecutionControl(ctx)
-			if err != nil || control.Generation != 0 {
-				t.Fatal(control, err)
-			}
-			events, err := s.Events(ctx, run)
-			if err != nil || len(events) != 0 {
-				t.Fatalf("partial link: %+v %v", events, err)
-			}
-		})
-	}
-}
-
-func newCheckFixRun(t *testing.T, s *Store) int64 {
-	ctx := context.Background()
-	at := time.Now()
-	run, err := s.StartCheckRun(ctx, Run{StartedAt: at})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.FinishRun(ctx, run, "succeeded", "", `{"goal":"original","items":[{"item":"app","result":"fail","reason":"broken"}]}`, at); err != nil {
-		t.Fatal(err)
-	}
-	return run
 }
 
 func checkRevertsSurvivesReopen(t *testing.T) {

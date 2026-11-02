@@ -187,22 +187,19 @@ func caseRebuildIntermediateDiff(t *testing.T) {
 }
 
 func caseRebuildGoalBoundary(t *testing.T) {
-	for _, boundary := range []string{"last merge", "review pass", "switch marked", "restart"} {
+	for _, boundary := range []string{"last merge", "review pass", "restart"} {
 		t.Run(boundary, func(t *testing.T) {
 			t.Parallel()
 			tasks := twoReviewTasks()
 			if boundary == "restart" {
 				tasks = oneTask()
 			}
-			tasks[0].SwitchOnMerge = boundary == "switch marked"
 			f, s := newGoalBuild(t, tasks)
 			head := f.commit(map[string]string{"core/change.go": "new binary\n"})
 			f.moveMain(head)
 			finishBuildTask(f, "g1", "t1", head)
 			if boundary == "restart" {
 				f.e = New(f.deps)
-			}
-			if boundary == "switch marked" || boundary == "restart" {
 				f.tick()
 				assertGoalBuild(f, s, head)
 				return
