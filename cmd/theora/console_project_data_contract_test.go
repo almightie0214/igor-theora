@@ -81,16 +81,6 @@ func checkProjectHumanQuestions(t *testing.T) {
 		for i, project := range projects.Projects {
 			compareEqual(t, []any{project.ID, project.Error, project.Counts}, []any{sources[i].ID, "", board.Projects[i].Counts})
 		}
-		var usage struct{ Rows []consoleRow }
-		decodeProjectJSON(t, consoleGet(t, sa, a, "/api/usage"), &usage)
-		for _, row := range usage.Rows {
-			want := float64(2)
-			if row["id"] == "noise" {
-				want = float64(13 + growth*12)
-			}
-			compareEqual(t, row["runs"], want)
-		}
-		compareEqual(t, len(usage.Rows), 2)
 	}
 }
 

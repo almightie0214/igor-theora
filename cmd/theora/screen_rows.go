@@ -68,6 +68,7 @@ type screenSource struct {
 	workWG   sync.WaitGroup
 	failed   bool
 	last     screenView // owned by read
+	repo     *string    // owned by read: resolved once for this source; a changed source is a new screenSource
 	load     func(context.Context, screenView, []string) (screenView, error)
 }
 
@@ -292,6 +293,13 @@ func (src *screenSource) snapshot(ctx context.Context, last screenView, tables [
 		return view, err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
+	if src.repo == nil {
+		repo, err := consoleRepoURL(ctx, src.source.Path, src.source.Branch)
+		if err != nil {
+			return view, err
+		}
+		src.repo = &repo
+	}
 	// Observe the cursor before the board: a concurrent write may repeat, but must not be skipped.
 	view.seq = last.seq
 	if last.data == nil {
@@ -326,7 +334,7 @@ func (src *screenSource) snapshot(ctx context.Context, last screenView, tables [
 
 func (src *screenSource) boardSnapshot(ctx context.Context, s *store.Store) (consoleRow, error) {
 	for attempt := 0; attempt < 3; attempt++ {
-		data, err := consoleSnapshot(ctx, s, src.source.Path)
+		data, err := consoleSnapshotRepo(ctx, s, src.source.Path, *src.repo)
 		if errors.Is(err, store.ErrExecutionGeneration) {
 			continue
 		}

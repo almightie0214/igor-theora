@@ -262,8 +262,9 @@ func consoleDesignAPI(r *http.Request, s *store.Store, project, home string) (an
 	value, err, code := consoleDesignDetail(r, s)
 	if err == nil {
 		detail := value.(consoleRow)
+		runs := map[int64]assistantRunRead{}
 		for _, row := range detail["turns"].([]consoleRow) {
-			if err := assistantTurnFields(r.Context(), s, project, row); err != nil {
+			if err := assistantTurnFields(r.Context(), s, project, row, runs); err != nil {
 				return nil, err, 500
 			}
 		}

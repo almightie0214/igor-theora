@@ -387,9 +387,8 @@ func caseJudgeSourceCosts(t *testing.T) {
 	}
 	out.Reset()
 	designOK(t, usageOutput(ctx, s, nil, &out, project))
-	console, err := consoleUsage(ctx, s, project, "goal")
-	if err != nil || strings.Contains(out.String(), "$") || console["total"].(consoleRow)["jev"] != "" {
-		t.Fatal("non-TypeSafe aggregate priced", console, out.String(), err)
+	if strings.Contains(out.String(), "$") {
+		t.Fatal("non-TypeSafe aggregate priced", out.String())
 	}
 	designOK(t, s.AddJudgeCall(ctx, store.JudgeCall{At: time.Now(), Purpose: "lessons", GoalID: "prices", TaskID: "work", Provider: "typesafe", Model: "jev-old", Input: 1000000}))
 	view, err = judgeView(ctx, s, settings, project, time.Now())
@@ -398,9 +397,8 @@ func caseJudgeSourceCosts(t *testing.T) {
 	}
 	out.Reset()
 	designOK(t, usageOutput(ctx, s, nil, &out, project))
-	console, err = consoleUsage(ctx, s, project, "goal")
-	if err != nil || !strings.Contains(out.String(), "$0.0420") || console["total"].(consoleRow)["jev"] != "$0.0420" {
-		t.Fatal("mixed sources priced together", console, out.String(), err)
+	if !strings.Contains(out.String(), "$0.0420") {
+		t.Fatal("mixed sources priced together", out.String())
 	}
 }
 

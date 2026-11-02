@@ -16,20 +16,20 @@ import (
 )
 
 func consoleUsageAPIRoutes() []consoleRoute {
-	return []consoleRoute{{path: "/api/usage", method: http.MethodGet, api: func(r *http.Request, s *store.Store, project string) (any, error, int) {
-		return consoleRouteResult(consoleUsageAPI(r, s, project, time.Now()))
+	return []consoleRoute{{path: "/api/usage", method: http.MethodGet, api: func(r *http.Request, _ *store.Store, project string) (any, error, int) {
+		return consoleRouteResult(consoleUsageAPI(r, project, time.Now()))
 	}}}
 }
 
-func consoleUsageAPI(r *http.Request, s *store.Store, project string, now time.Time) (consoleRow, error) {
+func consoleUsageAPI(r *http.Request, project string, now time.Time) (consoleRow, error) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
 		return nil, consoleInvalid("invalid usage query encoding")
 	}
-	if _, analysis := query["mode"]; analysis {
-		return consoleUsageAnalysis(r, project, now)
+	if _, ok := query["mode"]; !ok {
+		return nil, consoleInvalid("mode required")
 	}
-	return consoleUsage(r.Context(), s, project, query.Get("by"))
+	return consoleUsageAnalysis(r, project, now)
 }
 
 func consoleUsageAnalysis(r *http.Request, project string, now time.Time) (consoleRow, error) {

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import {run,flush,move,dispatch,$,document,back,eventStream} from './console_dom_fixture.mjs';
+import {run,flush,move,dispatch,$,document,back,eventStream,snapshot} from './console_dom_fixture.mjs';
 // Requests are observed at fetch, not reconstructed by a test-only screen callback.
 run(`
  const usageFetch=fetch,usageRequests=[],usageWrites=[],usageSlots=[];
- let usageHold=false,usageGone=false,usageScalarError=false,usageSeriesAt='2026-01-01T00:00:00Z';
+ let usageHold=false,usageGone=false,usageSeriesAt='2026-01-01T00:00:00Z';
  const usageRecords=[
   {project:'A',provider:'codex',account:'one',model:'m1',goal:'A/g',task:'A/g/t',stage:'implement',attempt:'1',round:'1',effort:'high',tier:'fast',request_kind:'response',status:'completed',n:10},
   {project:'B',provider:'claude',account:'two',model:'m2',goal:'B/g',task:'B/g/t',stage:'review',attempt:'2',round:'2',effort:'low',tier:'fast',request_kind:'tried',status:'failed',n:30},
@@ -27,8 +27,6 @@ run(`
   const url=new URL(path,location);
   if(url.pathname!=='/api/usage')return usageFetch(path,options);
   const reply=data=>({ok:true,status:200,json:async()=>data});
-  if(url.searchParams.get('mode')!=='analysis'&&usageScalarError)throw new Error('Jev offline');
-  if(url.searchParams.get('mode')!=='analysis')return reply({judge:{name:'Jev',status:'정상',url:'https://typesafe.invalid',today:{requests:1,input:1,output:1,cost:'$1'},month:{requests:2,input:2,output:2,cost:'$2'},all:{requests:3,input:3,output:3,cost:'$3'}}});
   usageRequests.push(url.search);
   const data=usageReply(url.searchParams);
   if(usageHold)return new Promise((resolve,reject)=>usageSlots.push({data,signal:options.signal,ok:()=>resolve(reply(data)),bad:()=>reject(new Error('late failure'))}));
@@ -44,6 +42,7 @@ async function choose(key,v,checked=true) {await change(value(key,v),checked);}
 async function click(node) {assert.ok(node,'missing action');node.click();await flush();}
 async function submitPeriod(preset='custom') {await change($('usage-preset'),preset);dispatch('submit',{target:$('usage-period')});await flush();}
 const count=()=>document.querySelector('.usage-summary').textContent;
+snapshot.judge={name:'Jev',status:'정상',url:'https://typesafe.invalid',today:{requests:1,input:1,output:1,cost:'$1'},month:{requests:2,input:2,output:2,cost:'$2'},all:{requests:3,input:3,output:3,cost:'$3'}};
 await move('/usage');
 assert.equal(query().get('mode'),'analysis');assert.equal(query().get('project'),'all');assert.equal(query().get('by'),'provider');assert.equal(query().get('bucket'),'day');
 assert.ok(query().get('zone'));assert.ok(Date.parse(query().get('to'))>Date.parse(query().get('from')));
@@ -153,7 +152,7 @@ run('usageHold=false');await back(-1);await flush();assert.equal(query().get('by
 run('usageHold=true');await change(document.querySelector('[data-usage-query="by"]'),'stage');await change(document.querySelector('[data-usage-query="by"]'),'goal');run('usageRecords[0].n=99');await change(document.querySelector('[data-usage-query="by"]'),'stage');
 run('usageSlots[7].ok()');await flush();const newest=count();run('usageSlots[5].ok();usageSlots[6].bad()');await flush();assert.equal(count(),newest,'same query A→B→A cannot adopt the first A response');assert.doesNotMatch($('usage-error').textContent,/late failure/);
 const failedRead=eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['events']})});await flush();run('usageSlots[8].bad()');await failedRead;await flush();assert.match($('usage-error').textContent,/late failure/);assert.equal(count(),newest,'same-condition failure retains its last observed result with an error');
-run('usageHold=false;usageScalarError=true');await eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['events']})});await flush();assert.ok(document.querySelector('.usage-summary'));assert.match($('usage-error').textContent,/Jev offline/);run('usageScalarError=false');
+run('usageHold=false');await eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['events']})});await flush();assert.ok(document.querySelector('.usage-summary'));
 await eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['events']})});await flush();assert.equal($('usage-error').textContent,'');
 run('usageHold=true');const signal=()=>eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['events','usage']})});const signalRead=signal();await flush();signal();signal();run('usageSlots[9].ok()');await flush();assert.equal(run('usageSlots.length'),11,'a burst during one source read needs one follow-up, not one request per signal');run('usageSlots[10].ok();usageHold=false');await signalRead;await flush();
 run(`const originalUsageDimensions=usageRecords.map(row=>({...row}));Object.assign(usageRecords[0],{account:'all',model:'all',tier:'all'});`);

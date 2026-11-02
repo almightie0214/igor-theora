@@ -9,7 +9,6 @@ async function checkSettingsMenu() {
  // Both screens ask for one portal balance round when entered from another screen.
  const quotaPosts=()=>writes.filter(write=>write.url.pathname==='/quota/refresh').length;
  apiOverrides.set('/api/usage',{available:true,home_available:true,from:'2026-01-01T00:00:00Z',to:'2026-01-02T00:00:00Z',zone:'UTC',bucket:'day',by:'provider',filters:{},facets:{},total:{coverage:{total:0}},rows:[],series:[],quotas:[],observations:[],relations:[]});
- apiOverrides.set('/api/usage?by=goal',{judge:null});
  snapshot.engine.state='running';
  for(const [path,label] of [['/settings/accounts','settings'],['/usage','usage']]) {
   await move('/tasks');await flush();

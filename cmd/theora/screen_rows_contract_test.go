@@ -4,15 +4,18 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/store"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func caseScreenBaseFirst(t *testing.T) {
@@ -206,6 +209,31 @@ func checkScreenListRead(t *testing.T) {
 		if checkListTasks(t, rows[field], want, source) == 0 {
 			t.Fatal("missing rows array", field)
 		}
+	}
+}
+
+// One source resolves its repository once; a later load reuses it instead of reading Git metadata again.
+func TestScreenSourceRepoReuse(t *testing.T) {
+	testHome(t)
+	dir, s := projectStore(t)
+	repo, err := gitops.CloneBoundary(filepath.Join(dir, "unused"))
+	designOK(t, err)
+	originGit(t, repo, "init", "-b", "main")
+	originGit(t, repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit", "--allow-empty", "-m", "initial")
+	originGit(t, repo, "remote", "add", "origin", "https://github.com/team/repo.git")
+	originGit(t, repo, "config", "branch.main.remote", "origin")
+	originGit(t, repo, "config", "branch.main.merge", "refs/heads/main")
+	originGit(t, repo, "update-ref", "refs/remotes/origin/main", originGit(t, repo, "rev-parse", "HEAD"))
+	goal := graph.Goal{ID: "g", Title: "title", Spec: "spec", Issue: 9}
+	designOK(t, s.AddGoal(t.Context(), goal, []graph.Task{{GoalID: "g", ID: "t", Title: "task", Spec: "spec", Status: graph.ReadyStatus}}, nil))
+	signals := screenSignals(t.Context(), dir)
+	nextScreen(t, openScreen(t, signals, dir, ""))
+	// Only the repository the first load resolved can still name this issue.
+	designOK(t, os.RemoveAll(filepath.Join(dir, ".git")))
+	base := nextScreen(t, openScreen(t, signals, dir, ""))
+	goals := base.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)["goals"].([]any)
+	if len(goals) != 1 || goals[0].(map[string]any)["issue_url"] != "https://github.com/team/repo/issues/9" {
+		t.Fatal(base)
 	}
 }
 

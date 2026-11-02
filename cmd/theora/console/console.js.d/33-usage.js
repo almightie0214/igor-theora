@@ -1,4 +1,4 @@
-Object.assign(state,{usageQuery:null,usageData:null,usageOptions:null,usageJudge:null,usageGeneration:0,usageRead:null});
+Object.assign(state,{usageQuery:null,usageData:null,usageOptions:null,usageGeneration:0,usageRead:null});
 const usageFields={project:t('프로젝트'),provider:t('프로바이더'),account:t('계정'),model:t('모델'),goal:'Goal',task:'Task',stage:t('역할'),attempt:t('시도'),round:t('회차'),effort:t('추론 강도'),tier:t('서비스 티어'),request_kind:t('요청 종류'),status:t('상태')};
 const usagePlaces=new Map(),usageUI=['pick','hide','period','period_before'];
 onScreen('usage',{title:t('사용량'),match:path=>path==='/usage'||path==='/usage-view',pageTools:true,
@@ -112,7 +112,7 @@ function usagePaint() {
   if(form.usagePeriod!==period){for(const key of ['from','to','zone'])$('usage-'+key).value=q.get(key);$('usage-preset').value=q.get('period')||'custom';form.usagePeriod=period;}
   const data=state.usageData,names=new Map();
   for(const key of ['goal','task'])for(const value of [...(data?.facets?.[key]||[]).map(c=>c.value),...state.usageQuery.getAll(key),...(data?.by===key?data.rows.map(r=>r.key):[])])if(value!==null)names.set(JSON.stringify([key,value]),usageChoiceLabel(key,value));
-  const box=$('usage-results'),html=data?V.usageAnalysis({...data,names},state.usageJudge,usageView()):'';
+  const box=$('usage-results'),html=data?V.usageAnalysis({...data,names},state.snapshot?.judge,usageView()):'';
   if(box.usageHTML!==html){box.innerHTML=html;box.usageHTML=html;}
   V.quotaFill(box);
  },{others:['#usage-preset']});
@@ -125,15 +125,15 @@ async function usageScreen(serial) {
  const read={key,owner,serial,again:false},generation=++state.usageGeneration;
  const current=()=>screen==='usage'&&serial===state.serial&&owner===addressKey&&generation===state.usageGeneration&&key===usageAPIQuery();
  state.usageRead=read;
- if(state.usageData?.queryKey!==key){state.usageData=null;state.usageJudge=null;}
+ if(state.usageData?.queryKey!==key)state.usageData=null;
  usagePaint();$('usage-status').textContent=t('조회 중');$('usage-error').textContent='';
  read.promise=(async()=>{
   do {
    read.again=false;
    try {
-    const [data,scalar]=await Promise.all([get('/api/usage?'+key),get('/api/usage?by=goal').catch(error=>({error}))]);
+    const data=await get('/api/usage?'+key);
     if(!current())return;
-    state.usageData={...data,queryKey:key};state.usageOptions=state.usageData;state.usageJudge=scalar.judge;usagePaint();$('usage-error').textContent=scalar.error?.message||'';
+    state.usageData={...data,queryKey:key};state.usageOptions=state.usageData;usagePaint();$('usage-error').textContent='';
    }catch(error){if(!current()||error.cancelled)return;$('usage-error').textContent=error.message;}
   }while(read.again&&current()&&!document.hidden);
  })().finally(()=>{if(current())$('usage-status').textContent='';if(state.usageRead===read)state.usageRead=null;});

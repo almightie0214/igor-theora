@@ -17,20 +17,31 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func assistantTurnFields(ctx context.Context, s *store.Store, project string, row consoleRow) error {
+// A designer run covers several turns, so one read answers every turn that shares it.
+type assistantRunRead struct {
+	events []store.Event
+	active bool
+}
+
+func assistantTurnFields(ctx context.Context, s *store.Store, project string, row consoleRow, runs map[int64]assistantRunRead) error {
 	run := row["run_id"].(int64)
-	events, err := s.Events(ctx, run)
-	if err != nil {
+	read, ok := runs[run]
+	if !ok {
+		events, err := s.Events(ctx, run)
+		if err != nil {
+			return err
+		}
+		active, err := s.AssistantRunActive(ctx, run)
+		if err != nil {
+			return err
+		}
+		read = assistantRunRead{events: events, active: active}
+		runs[run] = read
+	}
+	if err := assistantTurnNotes(read.events, read.active, row); err != nil {
 		return err
 	}
-	active, err := s.AssistantRunActive(ctx, run)
-	if err != nil {
-		return err
-	}
-	if err := assistantTurnNotes(events, active, row); err != nil {
-		return err
-	}
-	if active || row["stopping"] == true || row["answer"] == "" && row["error"] == "" {
+	if read.active || row["stopping"] == true || row["answer"] == "" && row["error"] == "" {
 		return nil
 	}
 	files, err := assistantTurnFiles(project, row["id"].(int64))

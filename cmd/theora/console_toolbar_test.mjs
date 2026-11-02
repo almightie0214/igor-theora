@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {document,run,flush,move,dispatch,boot,V,projects,writes,mediaDefaults,mediaChange,viewport,viewportEvent} from './console_dom_fixture.mjs';
+import {document,run,flush,move,dispatch,boot,V,projects,writes,mediaDefaults,mediaChange,viewport,viewportEvent,snapshot} from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id);
 assert.ok(document.querySelector('#sidebar a[href="/design"]'),'sidebar design link');
 const hostile='" onclick="bad()><img src=x>',panel=document.createElement('div');
@@ -18,7 +18,6 @@ run(`
  fetch=async(path,options)=>{
   const url=new URL(path,location), reply=data=>({ok:true,status:200,json:async()=>data});
   if(url.pathname==='/api/usage'&&url.searchParams.get('mode')==='analysis')return reply(toolbarAnalysis(url.searchParams));
-  if(url.pathname==='/api/usage')return reply({rows:[{id:url.searchParams.get('by')==='model'?'codex/sol':'sample',uncached:10,input:20,output:30,runs:2,failed:0,responses:4,jev:'$1'}],total:{uncached:10,input:20,output:30,...(url.searchParams.get('by')==='model'?{responses:4}:{runs:2}),jev:'$1'},judge:{name:'Jev',status:'정상',url:'https://typesafe.invalid',today:{requests:1,input:2,output:3,cost:'$1'},month:{requests:2,input:4,output:6,cost:'$2'},all:{requests:3,input:6,output:9,cost:'$3'}}});
   if(url.pathname==='/api/compare')return reply({compares:[{id:'sample',arms:[{name:'a',provider:'codex',model:'m'}],pairs:2,tasks:{done:1,total:4},summary:[{arm:'a',passed:1,n:2,grade_passed:1}]}]});
   if(url.pathname==='/api/compare/report/sample')return reply({id:'sample',goal:'g',grader:{provider:'claude',model:'judge'},arms:[{name:'a',provider:'codex',model:'m',implementer:{provider:'codex',model:'m'},reviewer:{provider:'claude',model:'review'},without:['delegate'],contracts:'123456789'}],summary:[{arm:'a',n:2,passed:1,grade_passed:1,grade_blocking:3,r1_passed:1,rounds_mean:1.5,questions:2,outcomes:{gate_failed:1},findings:7,cause_unresolved:1,cause_total:2,implement_uncached:12000,implement_output:3000,review_uncached:1000,review_output:200,other_uncached:50,other_output:10,cache_rate:0.5,implement_mean_min:1,review_mean_min:2,gate_mean_min:0.5,wall_mean_min:4.5,lanes:2,lines_median:30,grade_uncached:40,grade_output:4}],paired:[],pairs:[{pair:1,source:'g/t',source_title:'<img src=x onerror=bad> \"',source_seq:{goal:7,task:71},arms:{a:{task:'p1-a',finished:true,outcome:'passed',grade:'pass',grade_blocking:3,attempt:1,rounds:2,tokens:16260,wall_min:4.5}}}],tasks:{done:1,total:2},pairs_total:1});
   if(url.pathname==='/api/settings')return reply({accounts:[],models:{},roles:{}});
@@ -378,7 +377,7 @@ for(const [action,label] of [['goal-start','시작 중…'],['goal-stop','일시
  run('state.goalPending='+JSON.stringify({goal:'g',action})+';paintCompare()');
  const b=$('content').querySelector('[data-action="'+action+'"]');assert.ok(b.hasAttribute('disabled'));assert.equal(b.getAttribute('aria-busy'),'true');assert.match(b.textContent,new RegExp(label));
 }
-run('state.goalPending=null');await move('/usage');
+run('state.goalPending=null');snapshot.judge={name:'Jev',status:'정상',url:'https://typesafe.invalid',today:{requests:1,input:2,output:3,cost:'$1'},month:{requests:2,input:4,output:6,cost:'$2'},all:{requests:3,input:6,output:9,cost:'$3'}};await move('/usage');
 assert.equal($('judge-usage').querySelector('h3').textContent,'Jev');
 for(const text of ['오늘 (UTC)','이번 달 (UTC)','전체','비용 (추정)'])assert.ok($('judge-usage').textContent.includes(text));
 console.log('PASS comparison list/report headers, summary/cell formats, escaped source, row navigation/pending; Jev usage table');

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 
@@ -78,47 +77,4 @@ func readUsage(ctx context.Context, s *store.Store, project, goal string) (usage
 	}
 	report.Total = judgeUsageCost(judge, all)
 	return report, nil
-}
-
-func consoleUsage(ctx context.Context, s *store.Store, project, by string) (consoleRow, error) {
-	if by != "" && by != "goal" {
-		return nil, consoleInvalid("by must be goal")
-	}
-	report, err := readUsage(ctx, s, project, "")
-	if err != nil {
-		return nil, err
-	}
-	goals, _, _, err := consoleTasks(ctx, s)
-	if err != nil {
-		return nil, err
-	}
-	rank := map[string]int{}
-	for i, goal := range goals {
-		rank[goal["id"].(string)] = i + 1
-	}
-	sort.Slice(report.Rows, func(i, j int) bool {
-		a, b := rank[report.Rows[i].ID], rank[report.Rows[j].ID]
-		if a == 0 || b == 0 {
-			if a != b {
-				return b == 0
-			}
-			return report.Rows[i].ID < report.Rows[j].ID
-		}
-		return a < b
-	})
-	result := []consoleRow{}
-	var total store.UsageRow
-	for _, row := range report.Rows {
-		result = append(result, consoleUsageRow(row, report.Cost[row.ID]))
-		total.Runs += row.Runs
-		total.Failed += row.Failed
-		total.Input += row.Input
-		total.Cached += row.Cached
-		total.Output += row.Output
-	}
-	return consoleRow{"rows": result, "total": consoleUsageRow(total, report.Total), "judge": report.View}, nil
-}
-
-func consoleUsageRow(row store.UsageRow, cost string) consoleRow {
-	return consoleRow{"id": row.ID, "runs": row.Runs, "failed": row.Failed, "uncached": row.Input - row.Cached, "input": row.Input, "cached": row.Cached, "output": row.Output, "jev": cost}
 }

@@ -78,7 +78,9 @@ func consoleSnapshotRoutes() []consoleRoute {
 	}}}
 }
 
-func consoleSnapshot(ctx context.Context, s *store.Store, project string) (consoleData, error) {
+// The screen source reads one project many times, so it resolves the repository once and
+// passes it here; a changed source is a new screenSource.
+func consoleSnapshotRepo(ctx context.Context, s *store.Store, project, repo string) (consoleData, error) {
 	d := consoleData{Counts: map[string]int{"blocked": 0, "running": 0, "ready": 0, "pending": 0, "done": 0}, Goals: []consoleRow{}, Tasks: []consoleRow{}, GraphTasks: []consoleRow{}, Inbox: []consoleRow{}}
 	// connected hides a provider with no saved account from group lists; the add dialog still offers it. Shared settings mean shared accounts.
 	dir := settingsDir()
@@ -108,10 +110,6 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 		return d, err
 	}
 	d.allTasks = tasks
-	repo, err := consoleRepoURL(ctx, project, cfg.Project.Branch)
-	if err != nil {
-		return d, err
-	}
 	consoleIssueLinks(goals, repo)
 	consoleTaskWaits(tasks, d.Engine)
 	delete(d.Engine, "touch_waits") // internal input; the public observation is tasks[].waits
@@ -140,6 +138,18 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 		return d, err
 	}
 	return d, consoleExecutionUnchanged(ctx, s, control)
+}
+
+func consoleSnapshot(ctx context.Context, s *store.Store, project string) (consoleData, error) {
+	cfg, err := config.Load(projectConfigPath(project))
+	if err != nil {
+		return consoleData{}, err
+	}
+	repo, err := consoleRepoURL(ctx, project, cfg.Project.Branch)
+	if err != nil {
+		return consoleData{}, err
+	}
+	return consoleSnapshotRepo(ctx, s, project, repo)
 }
 
 func consoleBoardRows(d *consoleData, tasks []consoleRow, open, closed map[string]bool) {

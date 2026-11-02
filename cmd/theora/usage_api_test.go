@@ -157,13 +157,7 @@ func checkAnalysisSources(t *testing.T) {
 		out := consoleGetRequest(uiHandler(sa, a, "127.0.0.1:1234", "127.0.0.1:1"), "/api/usage?"+query)
 		compareEqual(t, out.Code, 400)
 	}
-	var scalar map[string]any
-	compareEqual(t, json.Unmarshal([]byte(consoleGet(t, sa, a, "/api/usage?by=goal")), &scalar), nil)
-	if scalar["rows"] == nil || scalar["total"] == nil || scalar["sources"] != nil {
-		t.Fatal("scalar path changed", scalar)
-	}
-	judge := scalar["judge"].(map[string]any)
-	compareEqual(t, judge["all"].(map[string]any)["requests"], float64(7))
+	compareEqual(t, consoleGetRequest(uiHandler(sa, a, "127.0.0.1:1234", "127.0.0.1:1"), "/api/usage").Code, 400)
 }
 
 func checkAnalysisFilters(t *testing.T, s *store.Store, project, id string) {
