@@ -617,7 +617,7 @@ func TestExecutionRequests(t *testing.T) {
 
 func TestGateCommand(t *testing.T) {
 	testHome(t)
-	t.Run("Go build preparation", checkGateGoBuild)
+	t.Run("unused selectors", checkUnusedGoSelector)
 	t.Run("output", gateOutputCases)
 	t.Run("gateGitCases", gateGitCases)
 	t.Run("GateCommandWithoutFile", caseGateCommandWithoutFile)

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
@@ -487,11 +486,11 @@ func (e *Engine) buildCommands(ctx context.Context, path, head string) error {
 	buildCtx, cancel := e.deps.Clock.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	opts := gate.Options{Timeout: 10 * time.Minute}
-	argv := []string{"go", "build", "-o", binary, "-ldflags", "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=" + head, "./cmd/theora"}
-	argv, err := config.GoBuildArgs(path, argv, gate.Environment(opts.Env))
+	root, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return err
 	}
+	argv := []string{"go", "build", "-trimpath", "-o", binary, "-ldflags", "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=" + head + ` -X "github.com/almightie0214/igor-theora/core/config.BuildSourceRoot=` + root + `"`, "./cmd/theora"}
 	for _, command := range [][]string{argv, {binary, "version"}} {
 		result, err := e.deps.BuildCommand(buildCtx, path, command, opts)
 		if err != nil {

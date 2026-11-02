@@ -2,7 +2,7 @@ Object.assign(state,{usageQuery:null,usageData:null,usageOptions:null,usageJudge
 const usageFields={project:t('프로젝트'),provider:t('프로바이더'),account:t('계정'),model:t('모델'),goal:'Goal',task:'Task',stage:t('역할'),attempt:t('시도'),round:t('회차'),effort:t('추론 강도'),tier:t('서비스 티어'),request_kind:t('요청 종류'),status:t('상태')};
 const usagePlaces=new Map(),usageUI=['pick','hide','period','period_before'];
 onScreen('usage',{title:t('사용량'),match:path=>path==='/usage'||path==='/usage-view',pageTools:true,
- paths:['/usage','/usage-view'],projectQuery:false,enter:(_previous,query)=>usageEnter(query),draw:serial=>usageScreen(serial)});
+ paths:['/usage','/usage-view'],projectQuery:false,enter:(previous,query)=>{if(previous!=='usage'&&state.snapshot)refreshQuota();usageEnter(query);},draw:serial=>usageScreen(serial)});
 function usageDateKey(at,zone) {
  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(at);
  return ['year','month','day'].map(key=>parts.find(p=>p.type===key).value).join('-');
