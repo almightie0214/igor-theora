@@ -20,20 +20,20 @@ description: 사람에게 보이는 글에서 역할은 화면 역할명, 채팅
 | 콘솔 JS | `roleNames`·`stageRoles` | `cmd/theora/console/views.js.d/12-names.js` (이 Goal 이전부터 있던 화면 역할명 표, 읽기만 확인) |
 | Go (화면 경계) | `consoleRoleName(code, value)` | `cmd/theora/console_roles.go` (Telegram 채널이 있던 때는 `telegram_status.go`에 있었다) |
 
-`consoleRoleName`은 역할 값(`designer`·`maestro`…)과 stage 값(`implement`·`review`·`advisor`·`merge`·`design_review`·`brief`·`check`…)을 한국어 화면 이름으로 옮긴 뒤 `lang.Text(code, …)`로 현재 언어에 번역한다. 표에 없는 값(예: 정지 사유 `exit`)은 그대로 돌려준다. 한 값이 영어에서는 `조율자` → `Maestro`처럼 번역된다 (`core/lang/en/board.json`). `merge` stage는 `조율자`로 보이고 `advisor`는 `검토자`, `gate`는 `Gate`, `grade`는 `심판`이다. 보고자(`briefer`·`brief`)는 이미 저장된 이력을 읽을 때를 위해 번역 항목이 남아 있다.
+`consoleRoleName`은 역할 값(`designer`·`implementer`·`reviewer`·`curator`·`retro`·`checker`·`librarian`)과 stage 값(`implement`·`review`·`advisor`·`merge`·`design_review`·`check`·`gate`·`grade`…)을 한국어 화면 이름으로 옮긴 뒤 `lang.Text(code, …)`로 현재 언어에 번역한다. 표에 없는 값(예: 정지 사유 `exit`)은 그대로 돌려준다. 한 값이 영어에서는 `조율자` → `Maestro`처럼 번역된다 (`core/lang/en/board.json`). `merge` stage는 `조율자`로 보이고 `advisor`는 `검토자`, `gate`는 `Gate`, `grade`는 `심판`이다. `maestro`·`briefer`·`brief` 값은 `drop-maestro-briefer` 뒤 이 표에 없어 표에 없는 값처럼 원문으로 돌아간다(`merge` stage의 화면 이름 `조율자`는 남아 있다). 언어 표 쪽 `core/lang/en/board.json`에는 `조율자`·`보고자` 번역 항목이 남아 있다.
 
 ## 적용 지점 (Go)
 
 | 화면 | 코드 | 결과 |
 | --- | --- | --- |
-| 엔진 정지 알림 | `consoleStopNotice`가 종료 사유를 `consoleRoleName`에 통과 | 저장된 `stop_reason=maestro`는 `이유: 조율자`, `exit`는 그대로. 받은편지함과 푸시 사건(`push_notices.go`의 `pushSystemNotices`)이 같은 함수를 쓴다 (`console_snapshot.go`) |
-| 콘솔 로그 행 | `console_event_text.go`의 `consoleEventSummary`, `console_log_summary.go`의 `consoleGoalUpdateText` | `{"maestro":"limit reached"}` note는 `조율자`·`한도 도달`, Goal 갱신과 줄 예산 승인(`line_grant.by`)의 주체도 화면 역할명 |
+| 엔진 정지 알림 | `consoleStopNotice`가 종료 사유를 `consoleRoleName`에 통과 | 표에 있는 값은 화면 이름으로, `exit`처럼 없는 값은 그대로. 받은편지함과 푸시 사건(`push_notices.go`의 `pushSystemNotices`)이 같은 함수를 쓴다 (`console_snapshot.go`) |
+| 콘솔 로그 행 | `console_event_text.go`의 `consoleEventSummary`, `console_log_summary.go`의 `consoleGoalUpdateText` | Goal 갱신과 줄 예산 승인(`line_grant.by`)의 주체도 화면 역할명(예전의 `{"maestro":"limit reached"}` note 요약 분기는 없다) |
 | 설계 검토 실패 안내 | `core/engine/design_review.go` | `검토자가 답하지 못했습니다 (<failure>).` |
 | 설계 검토 턴 글·단계 이름 | `design_review.go`, `designer_continue.go`, `00-templates.js`, `12-names.js` | `설계 검토 r<n>: …`, `Goal 최종 검토` (아래 "검토 활동어" 절) |
 
 Telegram `/status`·한도 알림·보고자 요청 안내처럼 Telegram 채널에 있던 적용 지점은 채널과 함께 사라졌다 ([[push-notifications]]).
 
-콘솔 로그에서 문장으로 요약하는 것은 이 세 가지(조율자 한도 note, Goal 갱신, 줄 예산 승인)뿐이다. 그 밖의 note·도구 결과는 기록 원문을 잘라 보이는 기술 기록이다. 로그 사건 요약은 예전 `briefer.EventSummary`가 아니라 콘솔이 소유한다 (DESIGN §12.5·§18.6).
+콘솔 로그에서 문장으로 요약하는 것은 이 두 가지(Goal 갱신, 줄 예산 승인)뿐이다(`consoleEventSummary`). 그 밖의 note·도구 결과는 기록 원문을 잘라 보이는 기술 기록이다. 로그 사건 요약은 예전 `briefer.EventSummary`가 아니라 콘솔이 소유한다 (DESIGN §12.5·§18.6).
 
 ## 적용 지점 (콘솔 JS)
 

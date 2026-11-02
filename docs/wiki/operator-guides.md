@@ -16,7 +16,7 @@ description: 사람용 안내(README·OPERATOR-BRIEF)와 에이전트 공통 하
 ## 운영 브리프의 다섯 절
 
 1. **시작 점검** — 프로젝트·통합 브랜치·엔진·실행 선택·계정과 필수 역할·부모 재시작 필요 여부. 정상 시작마다 fetch·build·gate를 강제하지 않는다. 엔진이 켜진 것과 Task가 선택된 것은 다르며 플래그 없는 `theora run`은 선택·자동시작을 비우고 대기한다 ([[engine-process]], [[exec-control-selection]]).
-2. **Goal 작성 체크리스트** — 기존 참조를 위해 번호를 유지한 절이다. 결과와 확인 방법, 전체안과 관련 책임(`related_goals`, [[related-goals-context]]), 사용자 결정의 정본 유지, Task 크기와 실제 소비 계약 deps, `allowed`와 `touches`의 구별, DESIGN 동시 갱신, 이름과 테스트 기준, 후보에 묶인 `checks`, 리뷰 전 확인과 착륙 뒤 관찰의 구분, `switch_on_merge`. 초안의 정본은 대화의 `save_draft`이며 사람이 `.theora/drafts/`나 `docs/design/`에 쓰지 않는다 ([[design-chat]]).
+2. **Goal 작성 체크리스트** — 기존 참조를 위해 번호를 유지한 절이다. 결과와 확인 방법, 전체안과 관련 책임(`related_goals`, [[related-goals-context]]), 사용자 결정의 정본 유지, Task 크기와 실제 소비 계약 deps, `allowed`와 `touches`의 구별, DESIGN 동시 갱신, 이름과 테스트 기준, 후보에 묶인 `checks`, 리뷰 전 확인과 착륙 뒤 관찰의 구분, 그리고 예전에 있던 `switch_on_merge` 항목(현재 운영 브리프는 이 필드를 쓰지 말라고 적는다, [[engine-process]]). 초안의 정본은 대화의 `save_draft`이며 사람이 `.theora/drafts/`나 `docs/design/`에 쓰지 않는다 ([[design-chat]]).
 3. **사람이 하는 일** — 받은편지함의 Task 대화에서 확정한 답을 하고, 일반 방향은 `theora task tell`, 일시정지는 `stop`, 닫기는 `theora goal close`, 닫힘 취소는 `theora task reopen` 뒤 필요한 `start`다. 답 접수는 입력 저장이지 구현 반영이 아니고, tell은 gate·review·merge 중이면 다음 구현 요청까지 보관되며 done·closed를 다시 열지 않는다. 답·tell은 사용자 stop을 풀지 않는다 ([[task-question-chat]], [[task-lifecycle]]).
 4. **사용 확인** — Goal `done`과 마지막 `goal-review`를 포함한 모든 Task `done`, 실제 통합 브랜치 반영, 로그·사용량·사용자 결과. 검사 정의 없음은 검사 통과가 아니고 gate 실패는 병합을 막는다. 후보 gate·독립 검토는 착륙 뒤 운영 관찰을 대신하지 않으며 결과는 확인·실패·미확인으로 나눠 `.theora/evidence/<goal>/`에 남긴다.
 5. **하지 않는 것** — 토큰·자격 노출, 운영 DB·사용자 작업물의 임의 삭제, gate·독립 검토를 건너뛴 직접 병합·push, 답 접수나 요청 성공을 구현 완료로 보고하는 일.

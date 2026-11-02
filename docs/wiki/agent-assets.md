@@ -10,10 +10,10 @@ description: 구현자가 만드는 개발 도구·스킬 후보의 격리 저�
 
 1. **저장** — `save_skill`/`save_tool`이 `<project>/.theora/agent-assets/<goal>/<task>/a<attempt>/<owner-run>/` 아래 완성 후보를 만든다.
 2. **사용** — `{assets}`·`{tools}` 별칭으로 자기 후보와 홈 공용 도구를 읽고 `run`의 정확한 argv 인자로 실행한다.
-3. **고정** — capture 단계가 후보 목록(manifest)과 읽기 전용 snapshot을 만들어 검토 packet에 붙인다.
+3. **고정** — capture 단계가 후보 목록(manifest: 파일 경로와 파일별 digest)을 만들어 검토 packet에 붙인다. 후보 파일을 다시 복사하지 않고 저장 때 만든 그 디렉터리를 가리킨다.
 4. **검토** — 같은 Git candidate라도 manifest digest가 다르면 이전 PASS·검토 대화를 재사용하지 않는다.
 5. **게시 요청** — done 직전 검토·manifest를 가리키는 `asset_request` note를 남긴다.
-6. **게시** — durable done 뒤에만 tick/reset이 홈에 게시하고 후보별 `asset_result`를 남긴다.
+6. **게시** — durable done 뒤에만 tick/reset이 후보 디렉터리를 다시 검증해 홈에 게시하고 후보별 `asset_result`를 남긴다. 후보 파일이 실제로 한 번 더 복사되는 곳은 이 홈 게시와 Goal 수정 검토의 합친 읽기 루트(아래)뿐이다 (`assets-copy-once`).
 
 ## 저장 (candidate-save)
 
@@ -26,26 +26,26 @@ description: 구현자가 만드는 개발 도구·스킬 후보의 격리 저�
 
 ## 사용 (candidate-use)
 
-- `read_file`/`list_dir`의 `{assets}/…`는 `Spec.AssetRoot`(자기 후보 루트 또는 검토자에게 주어진 고정 snapshot) 안만, `{tools}`는 목록과 `{tools}/<name>/…`만 풀린다 (`core/agent/asset_paths.go`의 `assetPath`, `assetFileTool`). 구현자·검토자만 `{assets}`를 읽고, 쓰기 도구는 별칭에 대해 `assets are read-only`로 거부한다. 일회용 파일은 `{tmp}`, 제품 코드는 worktree에 둔다.
+- `read_file`/`list_dir`의 `{assets}/…`는 `Spec.AssetRoot`(구현자는 자기 소유자 후보 루트, 검토자는 attempt의 후보 루트 `…/a<attempt>/`) 안만, `{tools}`는 목록과 `{tools}/<name>/…`만 풀린다 (`core/agent/asset_paths.go`의 `assetPath`, `assetFileTool`). 구현자·검토자만 `{assets}`를 읽고, 쓰기 도구는 별칭에 대해 `assets are read-only`로 거부한다. 일회용 파일은 `{tmp}`, 제품 코드는 worktree에 둔다.
 - `{tools}` 목록은 후보(구현자만, `candidate:<digest>`)와 홈(`home`) 도구를 이름·설명·출처로 보여 준다. 같은 도구에 후보 digest가 둘 이상이면 `{tools}/<name>/<digest>/…`로 골라야 한다 (`toolAssetDir`).
 - `run` argv의 정확한 `{tools}/<name>/…` 인자만 실제 절대 경로로 확장하며(`expandAssetArg`, `core/agent/paths.go`에서 호출) 구현자·checker에게만 허용된다. 명령 실행기와 고정 Git 거부·무출력 한도는 그대로이며 이 확장은 그것을 우회하지 않는다 ([[implementer-commands]]).
 - 완성 전 staging(`tools/<name>/.asset-*`, `skills/<role>/<name>/.asset-*`)만 접근·목록에서 막는다. 완성된 도구 내부의 `.asset-` 이름 파일은 정상 파일이다 — 위치와 무관한 접두 차단은 정상 후보를 거부했던 실수였다 (`assetStageParent`, `assetStagePath`).
 
 ## 검토용 고정 (asset-review)
 
-- `captureForRound`(`core/engine/round_stages.go`)가 capture 전에 `freezeAssets`(`core/engine/asset_review.go`)를 부른다. 현재 attempt의 부모 구현 run 노트와, 부모 `submit` 결과 또는 과거 `ask_user` 도구 결과가 `## lane N run ID`로 **합류했다고 보고한 lane**의 노트에서 후보를 모은다. 같은 owner/kind/role/name은 **마지막 note로 교체**한다(옛 digest를 게시 대상으로 남기지 않지만 과거 후보·snapshot 파일은 지우지 않는다).
-- manifest는 후보별 파일 경로(`{assets}/snapshot/<owner>/…`)와 digest의 JSON이고, 그 JSON의 sha256이 manifest digest이다. snapshot은 `…/a<attempt>/snapshots/<manifest digest>/`에 0400 파일로 rename 게시한다. capture 결과에는 `asset_manifest`·`asset_root`·`asset_digest`, 검토 결과에는 `asset_digest`가 함께 기록된다 (`assetStageResult`).
-- 검토 packet은 `# Asset manifest`와 결정 원문을 싣고(`reviewPacket`), reviewer의 `AssetRoot`가 snapshot이라 `{assets}/snapshot/…`을 읽기 전용으로 열 수 있다. 읽기 전 `reviewAssetSnapshot`이 manifest digest·루트 위치·파일 digest를 다시 대조한다. 읽지 못한 후보를 PASS로 간주하지 않는다.
+- `captureForRound`(`core/engine/round_stages.go`)가 capture 전에 `freezeAssets`(`core/engine/asset_review.go`)를 부른다. 현재 attempt의 부모 구현 run 노트와, 부모 `submit` 결과 또는 과거 `ask_user` 도구 결과가 `## lane N run ID`로 **합류했다고 보고한 lane**의 노트에서 후보를 모은다. 같은 owner/kind/role/name은 **마지막 note로 교체**한다(옛 digest를 게시 대상으로 남기지 않지만 과거 후보 파일은 지우지 않는다).
+- **새 복사본이 없다.** `freezeAssets`는 후보 디렉터리(`<owner>/tools/<name>/<digest>/` 또는 `<owner>/skills/<role>/<name>/<digest>/`)를 `collectReviewAsset`으로 읽어 파일 수·digest를 확인하고 파일별 sha256만 모은다. manifest는 후보별 파일 경로(`{assets}/<owner>/tools/<name>/<digest>/<파일>` 꼴, attempt 루트 기준)와 digest의 JSON이고 그 JSON의 sha256이 manifest digest이다. 예전에는 이 내용을 `…/a<attempt>/snapshots/<manifest digest>/`에 0400 파일로 다시 써서 검토용 사본을 만들었으나 지금은 그 경로도 사본 쓰기 코드도 없다. 저장 때 digest 이름으로 rename한 후보가 이미 내용 주소 디렉터리이기 때문이다. capture 결과에는 `asset_manifest`·`asset_root`(= attempt 후보 루트)·`asset_digest`, 검토 결과에는 `asset_digest`가 함께 기록된다 (`assetStageResult`).
+- 검토 packet은 `# Asset manifest`와 결정 원문을 싣고(`reviewPacket`), reviewer의 `AssetRoot`가 attempt 후보 루트라 manifest 경로를 읽기 전용으로 열 수 있다. 읽기 전 `reviewAssetSnapshot`(이름만 남았고 파일 사본을 만들지 않는다)이 manifest digest·루트 위치(`assetRoot`가 기대 attempt 루트와 같은지)·파일 digest를 다시 대조해 바이트를 읽는다. 읽지 못한 후보를 PASS로 간주하지 않는다.
 - PASS·검토 대화 재사용은 `(candidate commit, manifest digest)` 쌍에만 적용한다. `assetReviewPassed`(`core/engine/restart_stages.go`)가 이전 검토의 `verdict=pass`와 `asset_digest` 일치를 요구하고, `reviewEntry`(`round_stages.go`)는 이어가던 검토 대화의 manifest가 현재와 다르면 대화를 버린다.
-- 재진입: `selectRestartEntry`가 모든 분기 앞에서 `loadAssetCapture`로 마지막 성공 capture의 manifest를 복원한다. 예산 승인 뒤 재진입처럼 `selectLaterEntry`를 거치지 않는 길도 같은 복원을 받아야 후보 없이 검토하는 일이 없다 ([[review-lessons]]). 비교 심판 packet도 같은 `loadAssetCapture`+`reviewPacket`을 쓴다 (`core/engine/grade.go`).
-- Goal 최종 검토: `goalReviewAssets`가 합쳐진 Task들의 결정과 snapshot을 `…/<goal>/goal-review/snapshots/<digest>/<task>/…`로 모아 packet에 붙인다. 검토가 수정을 요구해 이어지는 수정 Task의 검토에서는 `goalFixReview` → `goalFixAssets`가 같은 수집(`goalReviewAssetFiles`)을 재사용해 "기존 Task의 고정 검토 자료"로 보여 주고, 현재 수정 후보와 합친 읽기 루트(`…/goal-review/reviews/<digest>`)를 `reviewAssetRoot`로 준다. 이 역사 자료는 현재 Task의 게시용 manifest에 들어가지 않는다 (`core/engine/goal_assets.go`의 `reviewAssetSpec`).
+- 재진입: `selectRestartEntry`가 모든 분기 앞에서 `loadAssetCapture`로 마지막 성공 capture의 manifest를 복원한다. `selectLaterEntry`를 거치지 않는 재진입 길도 같은 복원을 받아야 후보 없이 검토하는 일이 없다 ([[review-lessons]]). 코드 예산 승인 뒤 재진입이라는 그 길 자체는 `drop-budget-answer-reentry`에서 없어졌고 복원 위치만 남았다. 비교 심판 packet도 같은 `loadAssetCapture`+`reviewPacket`을 쓴다 (`core/engine/grade.go`).
+- Goal 최종 검토: `goalReviewAssets`가 합쳐진 Task들의 결정과 manifest를 packet에 붙이되 파일을 모으지 않고, 읽기 루트를 Goal의 후보 루트 `…/agent-assets/<goal>`로 준다. Task별 manifest의 `{assets}/`는 `{assets}/<task>/a<attempt>/`로 바꿔 같은 디스크 배치를 가리킨다 (`goalReviewAssetFiles`). 검토가 수정을 요구해 이어지는 수정 Task의 검토에서는 `goalFixReview` → `goalFixAssets`가 같은 수집을 재사용해 "기존 Task의 고정 검토 자료"로 보여 주고, 이 경우에만 기존 Task 파일과 현재 수정 후보를 합친 읽기 루트(`…/goal-review/reviews/<digest>`)를 `WriteAsset`으로 새로 쓰고 `reviewAssetRoot`로 준다. 이 역사 자료는 현재 Task의 게시용 manifest에 들어가지 않는다 (`core/engine/goal_assets.go`의 `reviewAssetSpec`).
 
 ## 완료 뒤 공용 게시 (asset-publish)
 
 - done 전환 직전 `applyCompleted`(`core/engine/scheduler.go`)가 `requestAssets`(`core/engine/asset_publish.go`)를 부른다. 성공한 마지막 검토가 PASS이고 manifest digest가 맞으며 완료 run의 candidate·commit이 일치(`assetCompletionMatches`)할 때만 `asset_request{candidate,commit,manifest,root,digest}` note를 쓴다. 맞지 않으면 오류라 done으로 가지 않는다. 같은 run의 같은 요청은 멱등, 다른 요청은 오류다.
 - 게시는 `Engine.Tick`의 `publishAssets`(`scheduler.go`)와 `Reset`의 `resetAssetState`(decisions 완결 뒤 `publishAssets`)가 한다. **요청 선택은 store가 먼저 한다**: `Store.PendingAssetRequests`(`core/store/asset_requests.go`)가 done Task이며 `commit == merged_commit`이고 후보 중 하나라도 결과(`published`/`conflict`)가 없는 요청만 고르고 그 결과 note만 읽는다. 완료 Task의 전체 대화 이력을 매 tick 읽지 않게 하려는 경계다. 새 표·worker·타이머는 없다.
-- `publishAssetRequest`는 snapshot을 다시 검증한 뒤 홈 `assets.lock`(`codex.LockFile`, ctx 취소를 따름) 아래에서 결과 없는 후보만 게시한다. 스킬은 `<home>/skills/<role>/<name>.md`, 도구는 `<home>/tools/<name>/`다. 같은 내용은 `published`(멱등), 다른 내용이면 덮지도 개명하지도 않고 `conflict` 결과와 WARN을 남긴다. 후보마다 `asset_result{index,status}` note를 쓰므로 부분 성공 뒤 중단·rename 뒤 note 전 중단도 내용 동일성으로 남은 것만 완결한다. snapshot 변조나 I/O 오류는 성공 처리하지 않고 요청을 미소비로 둔 채 다음 tick/reset에서 다시 시도한다(WARN `asset publication pending`). done이나 main을 되돌리지 않는다.
-- 후보 원본·snapshot은 자동 삭제하지 않으며 worktree·출력 정리가 이 루트를 지우지 않는다. 과거 done Task는 요청이 없어 소급 게시하지 않는다.
+- `publishAssetRequest`는 요청에 적힌 manifest·루트·digest로 후보 디렉터리를 다시 검증한 뒤 홈 `assets.lock`(`codex.LockFile`, ctx 취소를 따름) 아래에서 결과 없는 후보만 게시한다. 스킬은 `<home>/skills/<role>/<name>.md`, 도구는 `<home>/tools/<name>/`다. 같은 내용은 `published`(멱등), 다른 내용이면 덮지도 개명하지도 않고 `conflict` 결과와 WARN을 남긴다. 후보마다 `asset_result{index,status}` note를 쓰므로 부분 성공 뒤 중단·rename 뒤 note 전 중단도 내용 동일성으로 남은 것만 완결한다. 후보 파일 변조나 I/O 오류는 성공 처리하지 않고 요청을 미소비로 둔 채 다음 tick/reset에서 다시 시도한다(WARN `asset publication pending`). done이나 main을 되돌리지 않는다.
+- 후보 원본은 자동 삭제하지 않으며 worktree·출력 정리가 이 루트를 지우지 않는다. 과거 done Task는 요청이 없어 소급 게시하지 않는다.
 
 ## 스킬 선택 (skill-select)
 
