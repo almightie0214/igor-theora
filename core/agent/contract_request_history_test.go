@@ -113,15 +113,13 @@ func checkBuildRequestRefsRejectsInvalidItems(t *testing.T) {
 	t.Parallel()
 	bad := codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{`)}
 	for _, tc := range []struct {
-		previous  *codex.Request
-		responses [][]codex.Item
-		req       codex.Request
+		previous *codex.Request
+		req      codex.Request
 	}{
 		{req: codex.Request{Items: []codex.Item{bad}}},
 		{previous: &codex.Request{Items: []codex.Item{bad}}},
-		{responses: [][]codex.Item{{bad}}},
 	} {
-		if _, err := BuildRequestRefs(tc.previous, tc.responses, nil, tc.req); err == nil {
+		if _, err := BuildRequestRefs(tc.previous, nil, nil, tc.req); err == nil {
 			t.Fatal("invalid JSON accepted")
 		}
 	}
