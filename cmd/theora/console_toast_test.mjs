@@ -256,7 +256,7 @@ await move('/tasks');clear();
 }
 for(const [kind,title,want] of [
  ['engine_stopped','🛑 엔진이 멈췄다','엔진이 멈췄다'],
- ['needs_input','❓ 사용자 제목','❓ 사용자 제목'],['blocked','🔧 사용자 제목','🔧 사용자 제목'],['retro','📐 사용자 제안','📐 사용자 제안']]){
+ ['blocked','🔧 사용자 제목','🔧 사용자 제목'],['retro','📐 사용자 제안','📐 사용자 제안']]){
  run('screenRows({project:currentProject(),inbox:'+JSON.stringify([{kind,title,text:'내용',key:'k'}])+'})');
  assert.equal($('inbox').querySelector('.inbox-title').textContent,want);
  if(kind==='retro')assert.equal($('inbox').querySelector('.inbox-kind').textContent,'자가개선');

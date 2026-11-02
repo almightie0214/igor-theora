@@ -156,7 +156,6 @@ func checkReasoningRestart(t *testing.T, name string) {
 	p.mu.Lock()
 	p.state.CacheKeys = map[string]accountCache{
 		"mismatch":  {Account: name + "-2", Model: "fake-model", At: p.now()},
-		"switched":  {Account: name, Model: "fake-model", Switched: true, At: p.now()},
 		"unchanged": {Account: name, Model: "fake-model", At: p.now()},
 	}
 	p.saveAccountState()
@@ -165,16 +164,16 @@ func checkReasoningRestart(t *testing.T, name string) {
 	now := p.now
 	p = newFileProviderAt(project, nil, now)
 	connectReasoningClient(t, p, name, srv.URL)
-	for _, key := range []string{"mismatch", "switched", "missing", "unchanged"} {
+	for _, key := range []string{"mismatch", "missing", "unchanged"} {
 		assertReasoningRequest(t, p, reasoningRequest(name, key, "new-run"), name, name == "claude" || key == "unchanged")
 	}
 	req := reasoningRequest(name, "new-first", "first-run")
 	req.Items = []codex.Item{req.Items[0], req.Items[2]}
 	assertReasoningRequest(t, p, req, name, false)
 	state := readStateFile(t, p.statePath)
-	for _, key := range []string{"mismatch", "switched", "missing", "unchanged", "new-first"} {
+	for _, key := range []string{"mismatch", "missing", "unchanged", "new-first"} {
 		cache := state.CacheKeys[key]
-		want := key == "mismatch" || key == "switched" || key == "missing"
+		want := key == "mismatch" || key == "missing"
 		if cache.Account != name || cache.Accounts[name] != name || slices.Contains(cache.SwitchedProviders, name) != want || !cache.At.Equal(now()) {
 			t.Fatalf("cache %s = %+v, want account %s switched %v", key, cache, name, want)
 		}

@@ -29,7 +29,7 @@ function paintInbox() {
  for(const key of state.inboxHidden)if(!present.has(key))state.inboxHidden.delete(key);
  const shown=all.filter(n=>!state.inboxHidden.has(inboxKey(n.project,n.key)));
  const focus=$('inbox').contains(document.activeElement)?inboxButtonKey(document.activeElement?.closest('[data-action="inbox-dismiss"]')):null;
- const kinds={model_cycle:t('모델 첫 순환'),human_question:t("질문"),needs_input:t("질문"),blocked:V.statusName('blocked'),retro:t("자가개선"),design_ready:t("설계 등록"),engine_stopped:t("엔진 정지"),release:'release',auth_paused:t("계정"),push_failed:t("전송 실패")};
+ const kinds={model_cycle:t('모델 첫 순환'),human_question:t("질문"),blocked:V.statusName('blocked'),retro:t("자가개선"),design_ready:t("설계 등록"),engine_stopped:t("엔진 정지"),release:'release',auth_paused:t("계정"),push_failed:t("전송 실패")};
  const setup=setupInbox(),count=shown.length+(setup?1:0);
  $('inbox-count').textContent=count;$('inbox-count').hidden=count===0;
  const items=shown.map(n=>{

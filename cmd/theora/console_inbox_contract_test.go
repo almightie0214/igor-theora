@@ -348,12 +348,9 @@ func consoleInboxOf(t *testing.T, s *store.Store, dir string) []consoleRow {
 	return d.Inbox
 }
 
-func consoleNeedsInput(t *testing.T, s *store.Store, dir string, ref graph.TaskRef, question string, round int) int64 {
+func consoleBlockedTask(t *testing.T, s *store.Store, dir string, ref graph.TaskRef, reason string, round int) int64 {
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	id := consoleFailRun(t, s, ref.ID, "implement", round, graph.GateFailed)
-	// Stored questions remain readable without a public transition that creates them.
-	db := compareDB(t, dir)
-	compareSQL(t, db, `UPDATE runs SET failure='needs_input' WHERE id=?`, id)
-	compareSQL(t, db, `UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?`, "needs_input: "+question, ref.GoalID, ref.ID)
+	id := consoleFailRun(t, s, ref.ID, "implement", round, graph.Interrupted)
+	compareSQL(t, compareDB(t, dir), `UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?`, reason, ref.GoalID, ref.ID)
 	return id
 }

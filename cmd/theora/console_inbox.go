@@ -44,7 +44,7 @@ func consoleInboxKey(n consoleRow, occurrence any) string {
 }
 
 func consoleInboxOccurrence(ctx context.Context, s *store.Store, n consoleRow) (any, error) {
-	if n["kind"] != "blocked" && n["kind"] != "needs_input" {
+	if n["kind"] != "blocked" {
 		return n["at"], nil
 	}
 	goal, _ := n["goal"].(string)

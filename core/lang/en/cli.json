@@ -82,7 +82,6 @@
   " · 테스트 대상 %d개 패키지": " · testing %d packages",
   "theora.gate.json 초안:\n%s확인 후 커밋하라.\n": "theora.gate.json draft:\n%sReview and commit it.\n",
   "진행 중인 Goal 없음": "No Goals in progress",
-  "issue 없음 — 대기": "No issue — waiting",
   "숨긴 Goal: %s (--all)\n": "Hidden Goals: %s (--all)\n",
   "Goal 번호 접두를 확인하지 못했다: %w (slug로 지정하거나 ~/.theora/projects.json을 고친다)": "Could not verify Goal number prefix: %w (use a slug or fix ~/.theora/projects.json)",
   "%s은 프로젝트 %s의 Goal 번호다 (--project로 그 프로젝트를 지정)": "%s is a Goal number for project %s (select that project with --project)",

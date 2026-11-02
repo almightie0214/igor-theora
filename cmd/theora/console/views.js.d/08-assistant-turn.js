@@ -4,8 +4,7 @@ export function retroCardText(text) {
 }
 export function chatTitle(chat) {
  const title=chat?.title;if(!title)return t('새 대화');
- const retro=title.match(/^retro 카드 /),handover=title.match(/^(T-\d+) 넘김 분석$/);
- return retro?retroCardText(title):handover?t('{0} 넘김 분석',handover[1]):title;
+ return title.match(/^retro 카드 /)?retroCardText(title):title;
 }
 export function confirmAssistantUndo(turn,button,action,refresh) {
  const dialog=document.createElement('dialog');dialog.className='assistant-confirm';

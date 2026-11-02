@@ -206,7 +206,7 @@ func consoleDismissHide(t *testing.T) {
 		t.Fatal(out.Code, out.Body.String(), err)
 	}
 	task, err := s.Task(context.Background(), ref)
-	if err != nil || task.Status != graph.Blocked || task.BlockedReason != "needs_input: Which?" {
+	if err != nil || task.Status != graph.Blocked || task.BlockedReason != "Which?" {
 		t.Fatal(task, err)
 	}
 }
@@ -244,7 +244,7 @@ func consoleDismissNewStop(t *testing.T) {
 	if err := s.Retry(context.Background(), ref, "human"); err != nil {
 		t.Fatal(err)
 	}
-	consoleNeedsInput(t, s, dir, ref, "Which?", 2)
+	consoleBlockedTask(t, s, dir, ref, "Which?", 2)
 	rows := consoleInboxOf(t, s, dir)
 	if len(rows) != 1 || rows[0]["key"] == key || rows[0]["text"] != row["text"] {
 		t.Fatalf("new stop: %+v, old: %+v", rows, row)
@@ -304,7 +304,7 @@ func dismissConsoleKeys(t *testing.T, h http.Handler, keys ...string) {
 func newConsoleDismiss(t *testing.T) (string, *store.Store, graph.TaskRef, http.Handler, consoleRow) {
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
-	consoleNeedsInput(t, s, dir, ref, "Which?", 1)
+	consoleBlockedTask(t, s, dir, ref, "Which?", 1)
 	rows := consoleInboxOf(t, s, dir)
 	if len(rows) != 1 || len(rows[0]["key"].(string)) != 16 {
 		t.Fatalf("inbox: %+v", rows)

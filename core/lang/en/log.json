@@ -28,7 +28,6 @@
   "입력 %s · 캐시 읽기 %s · 직전 입력 %s · 출력 %s": "Input %s · cache read %s · previous input %s · output %s",
   "선행 +": "Dependency +",
   "선행": "Dependencies",
-  "줄 예산 승인": "Line budget approved",
   "대화 %d개": "%d conversation items",
   "캐시 갱신": "Cache refresh",
   "Goal 갱신": "Goal update",
@@ -50,6 +49,5 @@
   " 결과 대기": " awaiting result",
   "병합 tree gate": "Merged tree gate",
   " · 병합 tree gate 중": " · merged tree gate running",
-  "응답": "Response",
   "기록 전": "Not recorded"
 }

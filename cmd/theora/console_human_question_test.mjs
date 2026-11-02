@@ -28,7 +28,7 @@ for(const stage of ['gate','review','merge']) {
  Object.assign(rows[1],{status:'running',stage,human_questions:[]});await push();
  assert.equal(tell().hidden,false);assert.match($('task-questions').textContent,/일반 지시/);
 }
-Object.assign(rows[1],{status:'blocked',blocked_reason:'needs_input: Older question'});await push();
+Object.assign(rows[1],{status:'blocked',blocked_reason:'Older question'});await push();
 assert.equal(tell().hidden,false);assert.equal(document.querySelector('#task-compose [data-action="answer"]'),null);
 assert.match($('task-questions').textContent,/막힘에 대한 지시/);assert.match($('task-questions').textContent,/Older question/);
 Object.assign(rows[1],{status:'paused',pause_reason:'answer_wait'});await push();

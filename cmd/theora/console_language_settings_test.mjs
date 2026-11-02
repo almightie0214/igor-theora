@@ -48,13 +48,6 @@ for(const status of ['정상','disabled']){
  assert.equal(root.querySelector('.badge').textContent,status==='정상'?(english?'Normal':'정상'):status);
 }
 render(V.judgeUsage(judge));
-const totals={uncached:100,input:200,cache:100,output:10,runs:2,failed:1,jev:'$0.50'};
-for(const by of ['goal','stage','model']){
- const total=by==='model'?{...totals,responses:3}:totals;
- render(V.usage({total,rows:[{...total,id:by==='stage'?'implement':'g'}]},[],by));
- const summary=new Element();summary.textContent=V.usageSummary(total);translated(summary);
-}
-render(V.usage({total:totals,rows:[]}));
 for(const report of [null,{rows:[],since:null},{error:'offline'}, {since:'2026-01-01T00:00:00Z',rows:[{provider:'codex',model:'m',effect:-12.3,counts:{compaction:2,prefix:1,target:1,gap_5_60:1,gap_60:1,unknown:1,reinput:100}},{provider:'codex',model:'n',effect:2,counts:{}}]}])render(V.cacheCard(data.cache,report));
 render(V.modelMenu('curator','codex:missing',data.models,[],new Set(),1,3));
 render(V.shownModelsCard({codex:[{id:'unknown',listed:false}],status:{codex:{ok:false}}},['codex:unknown'],{}));
@@ -91,7 +84,6 @@ apiOverrides.set('/api/settings',data);apiOverrides.set('/api/settings/models',d
 apiOverrides.set('/api/settings/cache',{rows:[],since:null});apiOverrides.set('/api/quotas',[quota]);
 apiOverrides.set('/api/compare',{compares:[]});apiOverrides.set('/api/compare/candidates',{rows:[],total:0});
 apiOverrides.set('/api/compare/report/comparison',report);
-for(const by of ['goal','stage','model'])apiOverrides.set('/api/usage?by='+by,{total:by==='model'?{...totals,responses:3}:totals,rows:[{...totals,id:by==='stage'?'implement':'g'}],judge});
 apiOverrides.set('/api/project/inspect',{state:'empty',actions:{init:true,files:[],guide:true}});
 apiOverrides.set('/api/project/folders',{path:'',folders:[]});
 apiOverrides.set('/api/mcp',{servers:[{name:'server',kind:'command',command:['node','server'],state:'connected',tool_count:1,tools:['read']} ]});

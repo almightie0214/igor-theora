@@ -82,7 +82,6 @@
   " · 테스트 대상 %d개 패키지": " · テスト対象 %d パッケージ",
   "theora.gate.json 초안:\n%s확인 후 커밋하라.\n": "theora.gate.json 下書き:\n%s確認して commit してください。\n",
   "진행 중인 Goal 없음": "進行中の Goal はありません",
-  "issue 없음 — 대기": "issue なし — 待機",
   "숨긴 Goal: %s (--all)\n": "非表示の Goal: %s (--all)\n",
   "Goal 번호 접두를 확인하지 못했다: %w (slug로 지정하거나 ~/.theora/projects.json을 고친다)": "Goal 番号の接頭辞を確認できません: %w (slug を指定するか ~/.theora/projects.json を修正してください)",
   "%s은 프로젝트 %s의 Goal 번호다 (--project로 그 프로젝트를 지정)": "%s はプロジェクト %s の Goal 番号です (--project で指定してください)",

@@ -21,13 +21,6 @@ func wakeTarget(addresses []string) string {
 	return wakeAddress
 }
 
-func connectWake(address string) {
-	conn, err := net.DialTimeout("tcp", wakeTarget([]string{address}), time.Second)
-	if err == nil {
-		_ = conn.Close()
-	}
-}
-
 type wakePort struct {
 	listener net.Listener
 	mu       sync.Mutex
