@@ -11,7 +11,7 @@ import (
 func currentAttemptRuns(runs []store.Run, attempt int) []store.Run {
 	out := make([]store.Run, 0, len(runs))
 	for _, run := range runs {
-		if run.Attempt == attempt && run.Stage != "maestro" {
+		if run.Attempt == attempt {
 			out = append(out, run)
 		}
 	}
@@ -22,7 +22,7 @@ type budgetNote struct {
 	Action *struct{ Action, Reason string } `json:"operator_action"`
 }
 
-// Retry and reopen reuse attempt numbers; the boundary note may sit on a Maestro row.
+// Retry and reopen reuse attempt numbers, so note order, not the attempt, separates executions.
 func (e *Engine) runsAfterRetry(ctx context.Context, task graph.Task) ([]store.Run, error) {
 	runs, err := e.deps.Store.Runs(ctx, ref(task), nil)
 	if err != nil {

@@ -464,7 +464,7 @@ func checkPolicyImports(t *testing.T) {
 		{"claude_agent", map[string]string{"core/claude/a.go": "package claude\nimport _ \"example.org/project/core/agent\""}, "forbidden import"},
 		{"agent_claude", map[string]string{"core/agent/a.go": "package agent\nimport _ \"example.org/project/core/claude\""}, "forbidden import"},
 		{"agent_gitops", map[string]string{"core/agent/a.go": "package agent\nimport _ \"example.org/project/core/gitops\""}, ""},
-		{"agent_config", map[string]string{"core/agent/a.go": "package agent\nimport \"example.org/project/core/config\"\nvar prepare = config.GoBuildArgs"}, ""},
+		{"agent_config", map[string]string{"core/agent/a.go": "package agent\nimport _ \"example.org/project/core/config\""}, "forbidden import"},
 		{"config_agent", map[string]string{"core/config/a.go": "package config\nimport _ \"example.org/project/core/agent\""}, "forbidden import"},
 		{"gate_config", map[string]string{"core/gate/a.go": "package gate\nimport _ \"example.org/project/core/config\""}, "forbidden import"},
 		{"gitops_agent", map[string]string{"core/gitops/a.go": "package gitops\nimport _ \"example.org/project/core/agent\""}, "forbidden import"},
