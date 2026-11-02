@@ -276,9 +276,6 @@ func (c *consoleControl) executionEngine(ctx context.Context, project string, s 
 		return expected, err
 	}
 	live := parent.PID > 0 && processAlive(parent.PID)
-	if live && parent.Protocol < 3 {
-		return expected, &consoleExecutionSupportError{"execution requires a supported parent; restart theora run"}
-	}
 	flight := c.executionProcess()
 	if !live && uiRunState() != "stopped" {
 		return expected, &consoleExecutionSupportError{"execution child has no supported parent; restart theora run"}
@@ -366,9 +363,6 @@ func consoleExecutionHostReady(project string, flight *consoleExecutionProcess) 
 	}
 	if parent.PID <= 0 || !processAlive(parent.PID) {
 		return false, nil
-	}
-	if parent.Protocol < 3 {
-		return false, &consoleExecutionSupportError{"restart theora run with a supported parent"}
 	}
 	if flight != nil && parent.PID != flight.pid {
 		return false, errors.New("target engine parent changed during startup")

@@ -97,23 +97,3 @@ func (h *engineHost) handleWake(ctx context.Context) error {
 	clear(h.failed)
 	return h.refresh(ctx)
 }
-
-func (h *engineHost) startupGoal(ctx context.Context) {
-	parent, err := readParentState()
-	if err != nil {
-		h.logger.Warn("read replacement startup failure", "error", err)
-		return
-	}
-	if parent.ReplaceFailed == nil {
-		return
-	}
-	key := h.replace.source
-	if p := h.projects[key]; p != nil && p.left == nil {
-		if err := childStartupGoal(ctx, p.entry.Path, h.revision(), p.deps.Git); err != nil {
-			h.logger.Warn("register replacement startup Goal", "error", err)
-		}
-		p.engine.Wake()
-		return
-	}
-	h.logger.Warn("replacement startup Goal has no available source project")
-}

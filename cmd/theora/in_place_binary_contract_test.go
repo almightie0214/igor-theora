@@ -17,8 +17,6 @@ import (
 func TestInPlaceBinary(t *testing.T) {
 	testHome(t)
 	t.Run("consecutive", inPlaceConsecutive)
-	t.Run("quick-failure", inPlaceFailure)
-	t.Run("startup-failure-under-installation-lock", inPlaceStartFailure)
 	t.Run("no-candidate", inPlaceNoCandidate)
 	t.Run("cleanup", inPlaceCleanup)
 	t.Run("child-candidate-kept", inPlaceChildCandidate)
@@ -48,10 +46,9 @@ func inPlaceConsecutive(t *testing.T) {
 		}
 		data, err := os.ReadFile(binary)
 		state := savedParent(t, project)
-		if err != nil || string(data) != heads[index] || state.Installed != heads[index] || state.Protocol != 3 {
+		if err != nil || string(data) != heads[index] || state.Installed != heads[index] {
 			t.Fatal(string(data), state, err)
 		}
-		checkChildLaunchEnv(t, launch.childEnv, "")
 		if index == 2 {
 			if err := launch.steady(); err != nil {
 				t.Fatal(err)
@@ -60,47 +57,6 @@ func inPlaceConsecutive(t *testing.T) {
 		}
 		writeTestFile(t, binary+".new", heads[index+1])
 		return runChild(ctx, project, &engine.ErrRestartInto{})
-	}
-	code, err := superviseChildren(ctx, config.Default(project, ""), []string{"run", "--child"}, opts)
-	if err != nil || code != 0 || calls != 3 {
-		t.Fatal(code, err, calls)
-	}
-}
-
-func inPlaceFailure(t *testing.T) {
-	testHome(t)
-	ctx := contractContext(t)
-	project := t.TempDir()
-	opts := parentTestOptions(t, "theora.exe", io.Discard, io.Discard)
-	head := strings.Repeat("a", 40)
-	calls := 0
-	opts.launch = func(binary string, _ []string, launch parentOptions, _ *childStderr) (int, error) {
-		calls++
-		switch calls {
-		case 1:
-			writeTestFile(t, binary+".new", head)
-			return runChild(ctx, project, &engine.ErrRestartInto{})
-		case 2:
-			old := binary + ".old-" + strings.Repeat("0", 12)
-			if err := cleanBinary(binary, os.Remove); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := os.Stat(old); err != nil {
-				t.Fatal("competing cleanup removed rollback image", err)
-			}
-			return 1, errors.New("startup failed")
-		case 3:
-			data, err := os.ReadFile(binary)
-			state := savedParent(t, project)
-			if err != nil || string(data) != strings.Repeat("0", 40) || state.Installed != string(data) || state.ReplaceFailed == nil || state.ReplaceFailed.Revision != head {
-				t.Fatal(string(data), state, err)
-			}
-			checkChildLaunchEnv(t, launch.childEnv, head)
-			return 0, nil
-		default:
-			t.Fatal("unbounded retry")
-		}
-		return 0, nil
 	}
 	code, err := superviseChildren(ctx, config.Default(project, ""), []string{"run", "--child"}, opts)
 	if err != nil || code != 0 || calls != 3 {
@@ -136,8 +92,7 @@ func inPlaceCleanup(t *testing.T) {
 	testHome(t)
 	binary := filepath.Join(t.TempDir(), "theora.exe")
 	old := binary + ".old-" + strings.Repeat("a", 12)
-	failed := binary + ".failed-" + strings.Repeat("b", 12)
-	for _, path := range []string{binary, old, failed, binary + ".new", binary + ".build"} {
+	for _, path := range []string{binary, old, binary + ".new", binary + ".build"} {
 		writeTestFile(t, path, "image")
 	}
 	release, err := codex.LockFile(contractContext(t), binary+".lock")
@@ -157,13 +112,10 @@ func inPlaceCleanup(t *testing.T) {
 			return errors.New("image busy")
 		}
 		return os.Remove(path)
-	}); err != nil || calls != 2 {
+	}); err != nil || calls != 1 {
 		t.Fatal(err, calls)
 	}
 	if _, err := os.Stat(old); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(failed); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
 	if err := cleanBinary(binary, os.Remove); err != nil {

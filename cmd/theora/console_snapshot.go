@@ -413,12 +413,6 @@ func consoleTaskNotice(t consoleRow) consoleRow {
 }
 
 func consoleSystemInbox(d *consoleData) {
-	if notice := consoleRestartNotice(d.Engine); notice != nil {
-		d.Inbox = append(d.Inbox, notice)
-	}
-	if at, _ := d.Engine["restart_steady"].(string); at != "" {
-		d.Inbox = append(d.Inbox, consoleRow{"kind": "restart_steady", "key": "restart-steady:" + at, "title": lang.Text(lang.Current(), "엔진이 다시 정상으로 돕니다"), "text": "", "at": at})
-	}
 	if notice := consoleStopNotice(d.Engine); notice != nil {
 		d.Inbox = append(d.Inbox, notice)
 	}
@@ -503,7 +497,6 @@ func consoleEngineAt(ctx context.Context, project, current, binary string, metad
 	setup := []string{}
 	_ = json.Unmarshal(state["setup_needed"], &setup)
 	row["setup_needed"] = setup
-	row["restart_failing"], row["restart_steady"] = parent.RestartFailing, parent.RestartSteady
 	row["parent_restart_required"] = string(state["parent_restart_required"]) == "true"
 	row["projects"] = state["projects"]
 	local, err := readRunState(project)

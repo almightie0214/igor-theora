@@ -572,7 +572,6 @@ func (h *engineHost) Run(ctx context.Context) (err error) {
 	if err := h.refresh(ctx); err != nil {
 		return err
 	}
-	h.startupGoal(ctx)
 	for {
 		if err := ctx.Err(); err != nil {
 			h.checkShutdownSignal()

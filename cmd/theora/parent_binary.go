@@ -13,8 +13,8 @@ import (
 )
 
 type parentReplacement struct {
-	head, prior, old, skipHead string
-	release                    func() error
+	head, old string
+	release   func() error
 }
 
 func (r *parentReplacement) accept(ctx context.Context, binary string, opts parentOptions) (err error) {
@@ -39,7 +39,6 @@ func (r *parentReplacement) accept(ctx context.Context, binary string, opts pare
 	if err != nil {
 		return err
 	}
-	r.skipHead = head
 	prior, err := opts.revision(ctx, binary)
 	if err != nil {
 		return err
@@ -51,19 +50,7 @@ func (r *parentReplacement) accept(ctx context.Context, binary string, opts pare
 	if err := os.Rename(binary+".new", binary); err != nil {
 		return errors.Join(err, os.Rename(old, binary))
 	}
-	r.head, r.prior, r.old, r.skipHead, r.release = head, prior, old, "", release
-	return nil
-}
-
-func (r *parentReplacement) rollback(binary string) error {
-	failed := binary + ".failed-" + r.head[:12]
-	if err := os.Rename(binary, failed); err != nil {
-		return err
-	}
-	if err := os.Rename(r.old, binary); err != nil {
-		return errors.Join(err, os.Rename(failed, binary))
-	}
-	r.skipHead = r.head
+	r.head, r.old, r.release = head, old, release
 	return nil
 }
 
@@ -76,7 +63,7 @@ func (r *parentReplacement) finish() error {
 	return release()
 }
 
-// Cleanup never waits: another supervisor may still need its old image for a quick failure.
+// Cleanup never waits: another supervisor may still need its old image for an in-progress switch.
 func cleanBinary(binary string, remove func(string) error) (err error) {
 	release, acquired, err := codex.TryLockFile(binary + ".lock")
 	if err != nil || !acquired {
@@ -88,21 +75,15 @@ func cleanBinary(binary string, remove func(string) error) (err error) {
 		return err
 	}
 	for _, entry := range entries {
-		name := entry.Name()
-		suffix := ""
-		for _, kind := range []string{".old-", ".failed-"} {
-			if tail, ok := strings.CutPrefix(name, filepath.Base(binary)+kind); ok {
-				suffix = tail
-			}
-		}
-		if len(suffix) != 12 || entry.IsDir() {
+		suffix, ok := strings.CutPrefix(entry.Name(), filepath.Base(binary)+".old-")
+		if !ok || len(suffix) != 12 || entry.IsDir() {
 			continue
 		}
 		if _, err := hex.DecodeString(suffix); err != nil {
 			continue
 		}
 		// Windows may keep an image open; leave it for the next cleanup attempt.
-		_ = remove(filepath.Join(filepath.Dir(binary), name))
+		_ = remove(filepath.Join(filepath.Dir(binary), entry.Name()))
 	}
 	return nil
 }

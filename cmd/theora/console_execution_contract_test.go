@@ -621,7 +621,7 @@ func readyConsoleExecutionAt(project, address string) error {
 	if err != nil {
 		return err
 	}
-	if err := writeParentState(parentState{PID: os.Getpid(), Protocol: 3}); err != nil {
+	if err := writeParentState(parentState{PID: os.Getpid()}); err != nil {
 		return err
 	}
 	projects := []hostProjectState{}

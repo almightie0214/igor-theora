@@ -412,7 +412,6 @@ func TestSettingsReload(t *testing.T) {
 
 func TestRebuild(t *testing.T) {
 	checkInputs(t, append([]contractInput{
-		{"RebuildSkip", caseRebuildSkip},
 		{"RebuildGoalBoundary", caseRebuildGoalBoundary},
 		{"RebuildCompletionOrder", caseRebuildCompletionOrder},
 		{"RebuildHistoryBatch", caseRebuildHistoryBatch},

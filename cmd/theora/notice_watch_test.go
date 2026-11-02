@@ -67,7 +67,7 @@ func newPushWatchCase(t *testing.T, p *pushStore) *pushWatchCase {
 			return nil, ctx.Err()
 		}
 		if failing {
-			return consoleRow{"restart_failing": &parentRestartFailing{At: "start", Count: 3}}, nil
+			return consoleRow{"state": "stopped", "stopped_at": "start", "stop_reason": "exit"}, nil
 		}
 		return consoleRow{}, nil
 	}
@@ -327,7 +327,7 @@ func checkPushWatchHome(t *testing.T) {
 	w.round()
 	settle(1)
 	d := pushWatchData(t, p)
-	if !d.Keys["\x00restart-failing:start"] {
+	if !d.Keys["\x00engine-stopped:start"] {
 		t.Fatal("missing home event", d)
 	}
 	w.control.signals.engineChanged(w.project)

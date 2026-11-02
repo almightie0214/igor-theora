@@ -77,7 +77,6 @@ func caseRebuildGitCancel(t *testing.T) {
 }
 
 func caseRebuildGitRetry(t *testing.T) {
-	t.Setenv("THEORA_REBUILD_SKIP", "")
 	for _, method := range []string{"RemoteHead", "CommitExists", "CommitsBetween", "BuildChanged"} {
 		t.Run(method, func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)

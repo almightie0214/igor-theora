@@ -380,7 +380,6 @@ func TestConsoleGraph(t *testing.T) {
 
 func TestConsoleInbox(t *testing.T) {
 	testHome(t)
-	t.Run("parent-restart", caseConsoleParentRestart)
 	t.Run("ConsoleRetroStart", caseConsoleRetroStart)
 	t.Run("ConsoleInboxDismiss", caseConsoleInboxDismiss)
 	t.Run("InboxShowsDesignReady", caseInboxShowsDesignReady)
@@ -539,8 +538,6 @@ func TestEngineParent(t *testing.T) {
 	t.Run("ExecutionColdStart", caseExecutionColdStart)
 	t.Run("ExternalColdCandidate", caseExternalColdCandidate)
 	t.Run("ReplacementAdmission", caseReplacementAdmission)
-	t.Run("RejectedCandidateSkip", caseRejectedCandidateSkip)
-	t.Run("ReplacementWire", caseReplacementWire)
 	t.Run("RunParentRefusesSecondParent", caseRunParentRefusesSecondParent)
 	t.Run("RunHarnessFile", caseRunHarnessFile)
 	t.Run("ChildMixedTickFailure", caseChildMixedTickFailure)

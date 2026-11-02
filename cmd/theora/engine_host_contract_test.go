@@ -36,7 +36,6 @@ func TestEngineHost(t *testing.T) {
 	t.Run("home endpoint and protocol", caseExecutionHomeBoundary)
 	t.Run("registry wakes home", caseProjectRegistryHomeWake)
 	t.Run("chat wake during switch check", hostChatWakeDuringSwitch)
-	t.Run("source startup correction", hostStartupFailure)
 	t.Run("shutdown signal meaning", caseHostShutdown)
 	t.Run("shutdown log", caseHostShutdownLog)
 	t.Run("integration rules marker", hostRulesMarker)

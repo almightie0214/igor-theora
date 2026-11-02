@@ -71,7 +71,7 @@ func pushNoticeStore(t *testing.T) *store.Store {
 }
 
 func checkPushNoticeSystem(t *testing.T, p *pushStore) {
-	row := consoleRow{"state": "running", "restart_failing": &parentRestartFailing{At: "start", Count: 2}}
+	row := consoleRow{"state": "stopped", "stopped_at": "time", "stop_reason": "exit"}
 	notices := pushSystemNotices(row)
 	if len(notices) != 1 {
 		t.Fatal(notices)
@@ -79,14 +79,9 @@ func checkPushNoticeSystem(t *testing.T, p *pushStore) {
 	if fresh, err := p.recordNotices(notices); err != nil || !fresh {
 		t.Fatal(fresh, err)
 	}
-	row["restart_failing"] = &parentRestartFailing{At: "start", Count: 8}
 	d, err := p.data()
-	if err != nil || !d.Keys["\x00restart-failing:start"] {
+	if err != nil || !d.Keys["\x00engine-stopped:time"] {
 		t.Fatal("system notice key missing", d, err)
-	}
-	row = consoleRow{"state": "stopped", "stopped_at": "time", "stop_reason": "exit"}
-	if len(pushSystemNotices(row)) != 1 {
-		t.Fatal(row)
 	}
 	row["stop_reason"] = "user"
 	if len(pushSystemNotices(row)) != 0 {

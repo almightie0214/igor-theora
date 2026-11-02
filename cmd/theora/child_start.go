@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -70,7 +69,7 @@ func checkChildExecution(_ context.Context, _ string) error {
 	if err != nil {
 		return err
 	}
-	if parent.Protocol < 3 || parent.PID <= 0 || !processAlive(parent.PID) {
+	if parent.PID <= 0 || !processAlive(parent.PID) {
 		state, err := readEngineState()
 		if err != nil {
 			return err
@@ -153,53 +152,5 @@ func writeChildState(project string, state map[string]json.RawMessage) error {
 		return err
 	}
 	sendChange(project, []string{"run.state"})
-	return nil
-}
-
-func addStartupGoal(ctx context.Context, project, binary, head string, code int, stderr []byte) (err error) {
-	language := lang.Current()
-	if len(stderr) > 8*1024 {
-		stderr = stderr[len(stderr)-8*1024:]
-	}
-	evidence := fmt.Sprintf(lang.Text(language, "교체 자식 시작 실패: binary=%s\nhead=%s\nexit=%d\n\nstderr (마지막 부분):\n%s\n"), binary, head, code, stderr)
-	spec := evidence + "\n그 head의 바이너리가 교체 자식으로 시작하지 못한 원인을 고치고 그 실패를 재현하는 테스트를 더한다. 전체 검사는 gate가 한다."
-	paths := []string{"core", "cmd/theora", "docs/core", "roles"}
-	data, err := json.Marshal(map[string]any{
-		"id": "replace-" + head[:12], "title": fmt.Sprintf(lang.Text(language, "교체 바이너리 시작 실패를 고친다 (%s)"), head[:8]),
-		"summary": lang.Text(language, "교체 자식의 시작 실패 원인을 수정하고 재현 테스트로 검증한다."), "spec": spec,
-		"tasks": []any{map[string]any{"id": "startup-fix", "title": lang.Text(language, "교체 자식 시작 실패 원인을 고친다"), "spec": spec + "\n\n리뷰 전 필수 검사: 구현자가 더한 재현 테스트의 go test 명령을 실행한다. build·vet·전체 검사는 gate가 하며 작업 루트에 실행 파일을 만들지 않는다. 읽을 DESIGN 절: §15.1·§15.2·§15.4·§5.2.", "touches": paths, "allowed": paths,
-			"brief": map[string]string{"why": "교체 실패에도 엔진이 계속 돌며 내부에서 원인을 고쳐야 한다.", "what": "실패 head의 시작 오류를 고치고 재현 테스트를 더한다.", "how": "실패 증거로 원인을 찾아 수정하고 재현 테스트와 gate·독립 리뷰를 거친다."}}}})
-	if err != nil {
-		return fmt.Errorf("encode startup Goal: %w", err)
-	}
-	goal, tasks, edges, err := graph.ParseGoalSpec(data)
-	if err != nil {
-		return fmt.Errorf("validate startup Goal: %w", err)
-	}
-	s, err := store.Open(filepath.Join(project, ".theora", "data", "core.sqlite3"))
-	if err != nil {
-		return fmt.Errorf("open startup Goal store: %w", err)
-	}
-	defer func() {
-		if closeErr := s.Close(); closeErr != nil {
-			err = errors.Join(err, fmt.Errorf("close startup Goal store: %w", closeErr))
-		}
-	}()
-	if _, err := s.Goal(ctx, goal.ID); err == nil {
-		return nil
-	} else if !errors.Is(err, store.ErrGoalNotFound) {
-		return fmt.Errorf("find startup Goal: %w", err)
-	}
-	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
-		return fmt.Errorf("add startup Goal: %w", err)
-	}
-	control, err := s.ExecutionControl(ctx)
-	if err != nil {
-		return fmt.Errorf("read startup Goal execution: %w", err)
-	}
-	_, err = s.SelectExecution(ctx, store.ExecutionRequest{Scope: "goal", Action: "start", Target: goal.ID, ExpectedGeneration: control.Generation})
-	if err != nil {
-		return fmt.Errorf("select startup Goal execution: %w", err)
-	}
 	return nil
 }

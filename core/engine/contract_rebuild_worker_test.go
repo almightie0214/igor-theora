@@ -15,90 +15,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-func caseRebuildSkip(t *testing.T) {
-	for _, input := range []struct {
-		name, format, movement, skip string
-		build                        bool
-	}{
-		{"same", "sha1", "same", "head", false},
-		{"docs", "sha1", "docs", "head", false},
-		{"build", "sha1", "build", "head", true},
-		{"diverged-build", "sha1", "diverged-build", "head", true},
-		{"diverged-docs", "sha1", "diverged-docs", "head", false},
-		{"older", "sha1", "older", "head", false},
-		{"sha256", "sha256", "same", "head", false},
-		{"empty", "sha1", "same", "", true},
-		{"short", "sha1", "same", "short", true},
-		{"nonhex", "sha1", "same", strings.Repeat("g", 40), true},
-		{"unknown", "sha1", "same", strings.Repeat("f", 40), true},
-	} {
-		t.Run(input.name, func(t *testing.T) {
-			f, failed := rebuildSkipHistory(t, input.format, input.movement)
-			head := f.remoteHead()
-			recordBuildGoal(f, head)
-			skip, baseline := input.skip, f.base
-			if skip == "head" {
-				skip, baseline = failed, failed
-			} else if skip == "short" {
-				skip = failed[:12]
-			}
-			t.Setenv("THEORA_REBUILD_SKIP", skip)
-			enableBuild(f)
-			f.deps.BuildCommand = func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
-				return gate.CommandResult{}, errors.New("fixture build finished")
-			}
-			f.e = New(f.deps)
-			e, log := f.e, f.log
-			designOK(t, e.initRebuild(f.ctx))
-			if !e.buildOn || e.buildTried != baseline || e.state.BinaryRevision != f.base {
-				t.Fatalf("initial revision: enabled=%t tried=%s binary=%s", e.buildOn, e.buildTried, e.state.BinaryRevision)
-			}
-			if baseline == f.base && !strings.Contains(log.String(), `"level":"WARN"`) {
-				t.Fatal("invalid skip did not warn", log.String())
-			}
-			designOK(t, e.checkRebuild(f.ctx))
-			if (e.building != nil) != input.build {
-				t.Fatalf("build started=%t want=%t; logs=%s", e.building != nil, input.build, log.String())
-			}
-			if e.building != nil {
-				out := awaitSignal(t, f.ctx, e.building.done)
-				e.building.done <- out
-				designOK(t, e.collectBuild(f.ctx))
-				if out.err == nil || !strings.Contains(out.err.Error(), "fixture build finished") {
-					t.Fatalf("build did not reach command: %v", out.err)
-				}
-			}
-		})
-	}
-}
-
-func rebuildSkipHistory(t *testing.T, format, movement string) (*fixture, string) {
-	f := newFixture(t, oneTask(), nil)
-	f.base = f.commit(map[string]string{"core/change.go": "base\n"})
-	failed := f.commit(map[string]string{"core/change.go": "failed\n"})
-	if format == "sha256" {
-		g := f.git.(*fakeGit)
-		g.state.mu.Lock()
-		id := strings.Repeat("a", 64)
-		g.state.commits[id] = g.state.commits[failed]
-		g.state.mu.Unlock()
-		f.resetHead(id)
-		failed = id
-	}
-	if strings.HasPrefix(movement, "diverged") || movement == "older" {
-		f.resetHead(f.base)
-	}
-	if movement != "same" && movement != "older" {
-		body := "failed\n"
-		if strings.HasSuffix(movement, "build") {
-			body = "next\n"
-		}
-		f.commit(map[string]string{"core/change.go": body, "docs/change.md": "documentation\n"})
-	}
-	f.moveMain(f.head())
-	return f, failed
-}
-
 func commitBuildFile(f *fixture, path, body string) {
 	head := f.commit(map[string]string{path: body})
 	f.moveMain(head)
@@ -356,7 +272,6 @@ func caseRebuildTreePreparation(t *testing.T) {
 func caseRebuildStartupBusy(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	enableBuild(f)
-	t.Setenv("THEORA_REBUILD_SKIP", f.base)
 	binary := f.deps.BinaryPath
 	for _, suffix := range []string{".build", ".new"} {
 		if err := os.WriteFile(binary+suffix, []byte("leftover"), 0700); err != nil {
@@ -432,7 +347,6 @@ func caseRebuildStartupFiles(t *testing.T) {
 			if !source {
 				f.e.state.BinaryRevision = strings.Repeat("a", 40)
 			}
-			t.Setenv("THEORA_REBUILD_SKIP", f.base)
 			for _, suffix := range []string{".build", ".new"} {
 				if err := os.WriteFile(f.deps.BinaryPath+suffix, []byte("leftover"), 0700); err != nil {
 					t.Fatal(err)

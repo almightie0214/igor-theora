@@ -25,13 +25,11 @@ func pushProjectNotices(ctx context.Context, s *store.Store, source consoleProje
 }
 
 func pushSystemNotices(row consoleRow) []pushNotice {
-	var notices []pushNotice
-	for _, n := range []consoleRow{consoleRestartNotice(row), consoleStopNotice(row)} {
-		if n != nil {
-			notices = append(notices, pushNotice{Key: n["key"].(string)})
-		}
+	notice := consoleStopNotice(row)
+	if notice == nil {
+		return nil
 	}
-	return notices
+	return []pushNotice{{Key: notice["key"].(string)}}
 }
 
 // recordNotices commits the keys and reports whether a new key that is not a baseline asked for a push.

@@ -140,7 +140,7 @@ func statusHostSource(t *testing.T) {
 				raw = string(data)
 			}
 			publishStatusSource(t, raw)
-			if err := writeParentState(parentState{PID: os.Getpid(), Revision: "parent-head", Protocol: 3}); err != nil {
+			if err := writeParentState(parentState{PID: os.Getpid(), Revision: "parent-head"}); err != nil {
 				t.Fatal(err)
 			}
 			opens := 0

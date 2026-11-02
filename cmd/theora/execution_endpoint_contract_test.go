@@ -14,7 +14,7 @@ import (
 func caseExecutionHomeBoundary(t *testing.T) {
 	testHome(t)
 	t.Run("endpoint", checkHomeEndpoint)
-	t.Run("parent-protocol", checkHomeParentProtocol)
+	t.Run("parent-alive", checkHomeParentAlive)
 	t.Run("state-scope", checkHomeStateScope)
 }
 
@@ -69,17 +69,17 @@ func checkHomeEndpoint(t *testing.T) {
 	}
 }
 
-func checkHomeParentProtocol(t *testing.T) {
+func checkHomeParentAlive(t *testing.T) {
 	testHome(t)
 	project := t.TempDir()
-	for _, protocol := range []int{2, 3} {
-		if err := writeParentState(parentState{PID: os.Getpid(), Protocol: protocol}); err != nil {
+	for _, pid := range []int{0, os.Getpid()} {
+		if err := writeParentState(parentState{PID: pid}); err != nil {
 			t.Fatal(err)
 		}
 		err := checkChildExecution(contractContext(t), project)
 		var restart parentRestartRequired
-		if protocol == 2 && !errors.As(err, &restart) || protocol == 3 && err != nil {
-			t.Fatal(protocol, err)
+		if pid == 0 && !errors.As(err, &restart) || pid != 0 && err != nil {
+			t.Fatal(pid, err)
 		}
 	}
 	state, err := readEngineState()

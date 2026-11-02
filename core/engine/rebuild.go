@@ -413,20 +413,11 @@ func (e *Engine) initRebuild(ctx context.Context) error {
 		e.deps.Logger.Info("automatic rebuild disabled: binary revision absent from project repository", "binary_revision", initial)
 		return nil
 	}
-	revision := os.Getenv("THEORA_REBUILD_SKIP")
-	exists = false
-	if fullObjectID(revision) {
-		exists, err = e.deps.Git.CommitExists(ctx, revision)
-	}
-	if !exists || err != nil {
-		e.deps.Logger.Warn("rebuild skip ignored; using binary revision", "revision", revision, "error", err)
-		revision = initial
-	}
 	if err := e.clearBuildFiles(); err != nil {
 		return err
 	}
 	e.buildChecked, e.buildOn = true, true
-	e.buildHead, e.buildTried = revision, revision
+	e.buildHead, e.buildTried = initial, initial
 	e.stateMu.Lock()
 	e.writeStateLocked()
 	e.stateMu.Unlock()

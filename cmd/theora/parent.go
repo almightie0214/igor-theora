@@ -25,42 +25,20 @@ type parentOptions struct {
 	logger         *slog.Logger
 	launch         func(string, []string, parentOptions, *childStderr) (int, error)
 	revision       func(context.Context, string) (string, error)
-	childEnv       []string
 	ui             *parentUIOptions
 }
 
 type parentState struct {
-	Restarts       int                   `json:"restarts"`
-	LastExit       int                   `json:"last_exit"`
-	Installed      string                `json:"installed"`
-	Binary         string                `json:"binary"`
-	Revision       string                `json:"binary_revision"`
-	PID            int                   `json:"pid"`
-	StoppedAt      string                `json:"stopped_at,omitempty"`
-	StopReason     string                `json:"stop_reason,omitempty"`
-	Protocol       int                   `json:"protocol"`
-	ColdStart      int                   `json:"cold_start,omitempty"`
-	ReplaceFailed  *parentReplaceFailed  `json:"replace_failed,omitempty"`
-	RestartFailing *parentRestartFailing `json:"restart_failing,omitempty"`
-	RestartSteady  string                `json:"restart_steady,omitempty"`
+	Restarts   int    `json:"restarts"`
+	LastExit   int    `json:"last_exit"`
+	Installed  string `json:"installed"`
+	Binary     string `json:"binary"`
+	Revision   string `json:"binary_revision"`
+	PID        int    `json:"pid"`
+	StoppedAt  string `json:"stopped_at,omitempty"`
+	StopReason string `json:"stop_reason,omitempty"`
+	ColdStart  int    `json:"cold_start,omitempty"`
 }
-
-type parentReplaceFailed struct {
-	Revision string `json:"revision"`
-	Binary   string `json:"binary"`
-	Exit     int    `json:"exit"`
-	Stderr   string `json:"stderr"`
-	At       string `json:"at"`
-}
-
-type parentRestartFailing struct {
-	At     string `json:"at"`
-	Count  int    `json:"count"`
-	Exit   int    `json:"exit"`
-	Stderr string `json:"stderr"`
-}
-
-type parentFailures struct{ at []time.Time }
 
 func runParent(ctx context.Context, cfg config.Config, args []string, opts parentOptions) (code int, err error) {
 	started := opts.clock.Now()
@@ -113,7 +91,6 @@ func superviseChildren(ctx context.Context, cfg config.Config, args []string, op
 			code, err = 1, errors.Join(err, writeErr)
 		}
 	}()
-	failures := parentFailures{}
 	tail := &childStderr{out: opts.stderr}
 	for {
 		if err := writeParentState(state); err != nil {
@@ -126,8 +103,7 @@ func superviseChildren(ctx context.Context, cfg config.Config, args []string, op
 		start := opts.clock.Now()
 		tail.data = nil
 		launchOpts := opts
-		launchOpts.childEnv = childEnvironment(replacement.skipHead)
-		launchOpts.steady = parentSteady(cfg.Project.Path, opts, &state, &replacement, &failures)
+		launchOpts.steady = parentSteady(cfg.Project.Path, opts, &state, &replacement)
 		launchArgs, readErr := parentChildArgs(cfg.Project.Path, append(append([]string(nil), args...), "--binary", binary), state.ColdStart)
 		if readErr != nil {
 			return 1, readErr
@@ -142,16 +118,12 @@ func superviseChildren(ctx context.Context, cfg config.Config, args []string, op
 			logChildExit(opts.logger, code, opts.clock.Now().Sub(start), "stop", stopReason)
 			return exit, cause
 		}
-		if nextCode, nextErr := replacement.next(ctx, cfg.Project.Path, opts, &state, &failures, code, opts.clock.Now().Sub(start), tail.data); nextCode != 0 {
+		if nextCode, nextErr := replacement.next(ctx, opts, &state, code, opts.clock.Now().Sub(start)); nextCode != 0 {
 			return nextCode, errors.Join(err, nextErr)
 		}
 
 		state.Restarts++
 	}
-}
-
-func replacementFailed(code int, previous string, elapsed time.Duration) bool {
-	return code != 3 && previous != "" && elapsed <= 10*time.Second
 }
 
 // A busy wake port requires operator action, not a child restart or Maestro.
@@ -177,7 +149,6 @@ func parentExit(ctx context.Context, project string, code int, stderr []byte, er
 func launchChild(binary string, args []string, opts parentOptions, tail *childStderr) (int, error) {
 	// No CommandContext, process group, or signal forwarding: Ctrl+C already reaches both, and the parent waits.
 	cmd := exec.Command(binary, args...)
-	cmd.Env = opts.childEnv
 	cmd.Stdin, cmd.Stdout = opts.stdin, opts.stdout
 	pipe, err := cmd.StderrPipe()
 	if err != nil {
@@ -210,20 +181,6 @@ func launchChild(binary string, args []string, opts parentOptions, tail *childSt
 		return 1, err
 	}
 	return 0, nil
-}
-
-func childEnvironment(skip string) []string {
-	var env []string
-	for _, entry := range os.Environ() {
-		key, _, _ := strings.Cut(entry, "=")
-		if !strings.EqualFold(key, "THEORA_REBUILD_SKIP") {
-			env = append(env, entry)
-		}
-	}
-	if skip != "" {
-		env = append(env, "THEORA_REBUILD_SKIP="+skip)
-	}
-	return env
 }
 
 type childStderr struct {
@@ -267,15 +224,9 @@ func runChild(ctx context.Context, project string, err error) (int, error) {
 	return resultCode(err), err
 }
 
-func parentSteady(project string, opts parentOptions, state *parentState, replacement *parentReplacement, failures *parentFailures) func() error {
+func parentSteady(project string, opts parentOptions, state *parentState, replacement *parentReplacement) func() error {
 	return func() error {
-		if state.RestartFailing != nil {
-			state.RestartFailing = nil
-			state.RestartSteady = opts.clock.Now().UTC().Format(time.RFC3339Nano)
-			failures.at = nil
-		}
 		if replacement.old != "" {
-			state.ReplaceFailed = nil
 			if err := replacement.complete(opts.binary, opts); err != nil {
 				return err
 			}
@@ -284,19 +235,8 @@ func parentSteady(project string, opts parentOptions, state *parentState, replac
 	}
 }
 
-func (r *parentReplacement) next(ctx context.Context, project string, opts parentOptions, state *parentState, failures *parentFailures, code int, elapsed time.Duration, data []byte) (int, error) {
-	if replacementFailed(code, r.old, elapsed) {
-		logChildExit(opts.logger, code, elapsed, "rollback", "")
-		state.ReplaceFailed = &parentReplaceFailed{Revision: r.head, Binary: opts.binary, Exit: code, Stderr: stderrEnd(data), At: opts.clock.Now().UTC().Format(time.RFC3339Nano)}
-		opts.logger.Warn("new child binary failed; returning to previous binary", "binary", opts.binary, "exit", code)
-		if err := r.rollback(opts.binary); err != nil {
-			return 1, err
-		}
-		state.Installed = r.prior
-		if err := r.complete(opts.binary, opts); err != nil {
-			return 1, err
-		}
-	} else if code == 2 {
+func (r *parentReplacement) next(ctx context.Context, opts parentOptions, state *parentState, code int, elapsed time.Duration) (int, error) {
+	if code == 2 {
 		logChildExit(opts.logger, code, elapsed, "config", "")
 		return 2, nil
 	} else if code == 3 {
@@ -308,13 +248,11 @@ func (r *parentReplacement) next(ctx context.Context, project string, opts paren
 			action = "replace"
 		}
 		logChildExit(opts.logger, code, elapsed, action, "")
-		failures.at = nil
 	} else {
 		logChildExit(opts.logger, code, elapsed, "retry", "")
 		if err := r.complete(opts.binary, opts); err != nil {
 			return 1, err
 		}
-		failures.record(state, opts.clock.Now(), code, data)
 		if err := writeParentState(*state); err != nil {
 			return 1, err
 		}

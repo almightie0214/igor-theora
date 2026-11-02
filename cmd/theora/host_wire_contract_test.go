@@ -6,15 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/engine"
-	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -36,50 +32,6 @@ func coldChildControl(ctx context.Context, project string, a arguments, opts par
 	return resultCode(err), err
 }
 
-func hostStartupFailure(t *testing.T) {
-	for _, source := range []bool{false, true} {
-		t.Run(map[bool]string{false: "no source", true: "source"}[source], func(t *testing.T) {
-			h, model := newHostFixture(t)
-			entry := hostEntry(t, "source")
-			head := strings.Repeat("a", 40)
-			h.revision = func() string { return head }
-			build := h.build
-			h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
-				deps, close, err := build(ctx, cfg, logger)
-				deps.Git = hostSourceGit{hostGit: hostGit{chatWriteGit: chatWriteGit{dir: cfg.Project.Path}}, present: source}
-				deps.Revision = func() string { return "" }
-				return deps, close, err
-			}
-			designOK(t, writeParentState(parentState{ReplaceFailed: &parentReplaceFailed{Revision: head, Binary: "theora.exe", Exit: 1, Stderr: "startup failure"}}))
-			hostRegistry(t, entry)
-			if source {
-				startHostFixture(t, h, model)
-				if req := hostCall(t, model.calls); !strings.Contains(req.CacheKey, "/replace-"+head[:12]+"/startup-fix/") {
-					t.Fatal("host did not run the source project's startup correction", req.CacheKey)
-				}
-			} else {
-				designOK(t, h.loadSettings(contractContext(t)))
-				h.startupGoal(contractContext(t))
-			}
-			s, err := store.Open(filepath.Join(entry.Path, ".theora", "data", "core.sqlite3"))
-			designOK(t, err)
-			defer s.Close()
-			goals, err := s.Goals(contractContext(t))
-			designOK(t, err)
-			if len(goals) != boolCount(source) {
-				t.Fatal("source ownership did not bound correction registration", goals)
-			}
-			if source {
-				state, err := s.TaskExecution(contractContext(t), graph.TaskRef{GoalID: "replace-" + head[:12], ID: "startup-fix"})
-				designOK(t, err)
-				if !state.Selected {
-					t.Fatal("startup correction was not selected", state)
-				}
-			}
-		})
-	}
-}
-
 func homeQuotaStore(t *testing.T) *store.Store {
 	root, err := engineRoot()
 	designOK(t, err)
@@ -94,7 +46,7 @@ func hostOutsideProject(t *testing.T) {
 	outside := t.TempDir()
 	ctx, cancel := context.WithCancel(contractContext(t))
 	cancel()
-	designOK(t, writeParentState(parentState{PID: os.Getpid(), Protocol: 3}))
+	designOK(t, writeParentState(parentState{PID: os.Getpid()}))
 	if code := execute(ctx, []string{"run", "--child"}, outside, io.Discard, io.Discard, ""); code != 0 {
 		t.Fatal("run required project settings outside a project", code)
 	}
