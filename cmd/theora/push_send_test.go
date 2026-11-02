@@ -17,6 +17,24 @@ func checkPushSend(t *testing.T) {
 	t.Run("context cancellation", checkPushSendCancel)
 }
 
+// pushSends counts deliveries from several send goroutines, which reach transport before taking the store lock.
+type pushSends struct {
+	mu   sync.Mutex
+	come int
+}
+
+func (s *pushSends) add() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.come++
+}
+
+func (s *pushSends) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.come
+}
+
 // The whole notification contract: a new key asks every device for one empty push, and nothing else does.
 func checkPushBodyless(t *testing.T) {
 	ctx := contractContext(t)
@@ -63,15 +81,15 @@ func checkPushBodyless(t *testing.T) {
 			for i := range tc.devices {
 				_, device = addPushDevice(t, p, origin, string(rune('a'+i)))
 			}
-			sends := 0
+			sends := &pushSends{}
 			p.transport = pushTestTransport(func(*http.Request) (*http.Response, error) {
-				sends++
+				sends.add()
 				return &http.Response{StatusCode: tc.status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
 			})
 			tc.action(t, p, device)
 			config, _, err := p.config()
-			if err != nil || sends != tc.wantSends || len(config.Devices) != tc.wantRemaining {
-				t.Fatal("sends", sends, "devices", len(config.Devices), err)
+			if err != nil || sends.count() != tc.wantSends || len(config.Devices) != tc.wantRemaining {
+				t.Fatal("sends", sends.count(), "devices", len(config.Devices), err)
 			}
 		})
 	}
@@ -90,9 +108,9 @@ func checkPushSendInFlight(t *testing.T) {
 	addPushDevice(t, p, "https://one.ts.net", "a")
 	entered, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
-	sends := 0
+	sends := &pushSends{}
 	p.transport = pushTestTransport(func(*http.Request) (*http.Response, error) {
-		sends++
+		sends.add()
 		once.Do(func() { close(entered); <-release })
 		return &http.Response{StatusCode: 201, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
@@ -104,8 +122,8 @@ func checkPushSendInFlight(t *testing.T) {
 	close(release)
 	first.Wait()
 	second.Wait()
-	if sends != 1 {
-		t.Fatalf("in-flight device received another push: %d", sends)
+	if sends.count() != 1 {
+		t.Fatalf("in-flight device received another push: %d", sends.count())
 	}
 }
 
