@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -58,7 +59,9 @@ func (l cacheStopLog) Handle(ctx context.Context, record slog.Record) error {
 
 func caseRoundCache(t *testing.T) {
 	t.Run("snapshot", checkCacheSnapshot)
-	t.Run("no ttl judgment", checkRoundCacheHistory)
+	for _, mode := range []string{"no ttl judgment", "tool kept"} {
+		t.Run(mode, func(t *testing.T) { checkRoundCacheHistory(t, mode) })
+	}
 }
 
 func checkCacheSnapshot(t *testing.T) {
@@ -103,11 +106,23 @@ func checkCacheSnapshot(t *testing.T) {
 	}
 }
 
-// Review and merge waits have no cache worker; only the next response's cache judgment is recorded.
-func checkRoundCacheHistory(t *testing.T) {
+// Review and merge waits have no cache worker; a tool wait keeps the cache through the agent's own Refresh.
+func checkRoundCacheHistory(t *testing.T, mode string) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
+	waits := make(chan context.Context, 32)
+	f.deps.Clock = cacheHistoryClock{cacheClock{f.clock, waits}}
+	toolEntered, toolRelease := make(chan struct{}), make(chan struct{})
 	reviewEntered, reviewRelease := make(chan struct{}), make(chan struct{})
+	if mode == "tool kept" {
+		f.deps.Git = &cacheSubmitGit{Git: f.git, hold: func(ctx context.Context) {
+			close(toolEntered)
+			select {
+			case <-toolRelease:
+			case <-ctx.Done():
+			}
+		}}
+	}
 	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			close(reviewEntered)
@@ -122,18 +137,65 @@ func checkRoundCacheHistory(t *testing.T) {
 	})
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		r := goalFixedSubmit("fixed\n", strings.Contains(requestText(req), "# Round 2"))
-		r.Provider, r.Model, r.Account = "codex", "implementer", "account-a"
-		r.Usage = codex.Usage{Input: 10000, Output: 3, Known: codex.UsageKnown{Input: true, Output: true}}
+		r.Provider, r.Model, r.Account, r.CacheTTL = "codex", "implementer", "account-a", "5m"
+		r.Usage = codex.Usage{Input: 10000, CachedInput: 9000, Output: 3, Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true}}
+		if mode == "no ttl judgment" {
+			r.CacheTTL = ""
+			r.Usage.CachedInput = 0
+		}
+		if req.Refresh {
+			r.Items, r.Status = nil, "incomplete"
+		}
 		return r, nil
 	})
 	f.e = New(f.deps)
 	f.tick()
+	if mode == "tool kept" {
+		awaitSignal(t, f.waitCtx, toolEntered)
+		advanceCacheRead(t, f, waits)
+		close(toolRelease)
+	}
 	awaitSignal(t, f.waitCtx, reviewEntered)
 	f.tick()
-	f.clock.advance(5*time.Minute + time.Second)
+	if mode == "no ttl judgment" {
+		f.clock.advance(5*time.Minute + time.Second)
+	} else {
+		f.clock.advance(31 * time.Second)
+	}
 	close(reviewRelease)
 	f.done()
-	checkCacheHistoryRecords(t, f)
+	checkCacheHistoryRecords(t, f, mode)
+}
+
+type cacheHistoryClock struct{ cacheClock }
+
+func (c cacheHistoryClock) WithTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	wait, cancel := c.testClock.WithTimeout(ctx, d)
+	if d == cacheRefreshInterval {
+		c.waits <- ctx
+	}
+	return wait, cancel
+}
+
+func advanceCacheRead(t *testing.T, f *fixture, waits <-chan context.Context) {
+	for awaitSignal(t, f.waitCtx, waits).Err() != nil {
+	}
+	f.clock.advance(cacheRefreshInterval)
+	for awaitSignal(t, f.waitCtx, waits).Err() != nil {
+	}
+}
+
+type cacheSubmitGit struct {
+	Git
+	first atomic.Bool
+	hold  func(context.Context)
+}
+
+func (g *cacheSubmitGit) SubmitTree(ctx context.Context, path, base string) (string, []string, error) {
+	if !g.first.Swap(true) {
+		g.hold(ctx)
+	}
+	return g.Git.SubmitTree(ctx, path, base)
 }
 
 type cacheObservation struct {
@@ -145,13 +207,17 @@ type cacheObservation struct {
 	}
 }
 
-func checkCacheContinued(t *testing.T, record cacheObservation) {
-	if record.Cache.Result != "gap_5_60" || record.Cache.Kept || record.Usage.CachedInput != 0 || record.Cache.GapSeconds != 301 {
-		t.Fatalf("next round record=%+v; want result=gap_5_60 kept=0 gap=301", record)
+func checkCacheContinued(t *testing.T, record cacheObservation, mode string) {
+	wantResult, wantKept := "hit_5_60", 9000
+	if mode == "no ttl judgment" {
+		wantResult, wantKept = "gap_5_60", 0
+	}
+	if record.Cache.Result != wantResult || record.Cache.Kept != (wantKept > 0) || record.Usage.CachedInput != wantKept || record.Cache.GapSeconds != 301 {
+		t.Fatalf("next round record=%+v; want result=%s kept=%d gap=301", record, wantResult, wantKept)
 	}
 }
 
-func checkCacheHistoryRecords(t *testing.T, f *fixture) {
+func checkCacheHistoryRecords(t *testing.T, f *fixture, mode string) {
 	runs := runsAt(f.runs("t1"), "implement")
 	if len(runs) != 2 {
 		t.Fatalf("implement runs=%+v", runs)
@@ -172,15 +238,22 @@ func checkCacheHistoryRecords(t *testing.T, f *fixture) {
 			}
 			if record.Refresh {
 				refreshes++
+				if record.Usage.Input != 10000 || record.Cache.Result != "" {
+					t.Fatalf("refresh record=%s", event.Payload)
+				}
 			} else if i == 1 {
 				judged = true
-				checkCacheContinued(t, record)
+				checkCacheContinued(t, record, mode)
 				break
 			}
 		}
 	}
-	if refreshes != 0 || !judged {
-		t.Fatalf("refreshes=%d want=0; next response found=%v", refreshes, judged)
+	wantReads := 1
+	if mode == "no ttl judgment" {
+		wantReads = 0
+	}
+	if refreshes != wantReads || !judged {
+		t.Fatalf("refreshes=%d want=%d; next response found=%v", refreshes, wantReads, judged)
 	}
 }
 
