@@ -116,7 +116,7 @@ func checkFailureGateOutput(t *testing.T, stage string) {
 					t.Errorf("foreign output %s accepted: %s", blocked[i], output.Output)
 				}
 			}
-			return response(attemptAdviceReply(requestID, "continue")), nil
+			return response(attemptAdviceReply(requestID, "split")), nil
 		}
 	})
 	child, err := f.e.attemptAdvice(f.ctx, a, a.runID)

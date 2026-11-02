@@ -33,9 +33,6 @@ func (s *Store) CheckAttemptSplit(ctx context.Context, ref graph.TaskRef, source
 	if err := checkAttemptAdvice(source, body); err != nil {
 		return "", err
 	}
-	if err := checkAttemptAnswer(ctx, tx, source, body); err != nil {
-		return "", err
-	}
 
 	original, err := attemptAdviceBody(ctx, tx, source)
 	if err != nil {

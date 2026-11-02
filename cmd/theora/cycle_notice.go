@@ -2,26 +2,34 @@ package main
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func cycleNoticeText() (string, string) {
-	language := lang.Current()
-	return lang.Text(language, "모델 첫 순환"), lang.Text(language, "구현 모델을 처음으로 한 바퀴 돌았습니다. 새 대화로 작업을 이어 갔습니다.")
+// choiceNoticeText names the inbox row of one failure choice: retry, split or its fallback.
+func choiceNoticeText(code string, n store.FailureChoiceNotice) string {
+	switch {
+	case n.Fallback:
+		return fmt.Sprintf(lang.Text(code, "%s: 나누기 실패 — 다음 모델로 다시 시도한다"), n.TaskTitle)
+	case n.Choice == "split":
+		return fmt.Sprintf(lang.Text(code, "%s: 재시도도 실패 — %d개 Task로 나눴다"), n.TaskTitle, n.Tasks)
+	default:
+		return fmt.Sprintf(lang.Text(code, "%s: %s — 다음 모델로 다시 시도한다"), n.TaskTitle, n.Failure)
+	}
 }
 
 func consoleCycleInbox(ctx context.Context, s *store.Store, d *consoleData) error {
-	notices, err := s.ModelCycleNotices(ctx)
+	notices, err := s.FailureChoiceNotices(ctx)
 	if err != nil {
 		return err
 	}
-	title, text := cycleNoticeText()
+	language := lang.Current()
 	for _, n := range notices {
 		d.Inbox = append(d.Inbox, consoleRow{
-			"kind": "model_cycle", "key": n.Key, "goal": n.GoalID, "task": n.TaskID,
-			"seq": n.TaskSeq, "task_title": n.TaskTitle, "title": title, "text": text,
+			"kind": "failure_choice", "key": n.Key, "goal": n.GoalID, "task": n.TaskID,
+			"seq": n.TaskSeq, "task_title": n.TaskTitle, "text": choiceNoticeText(language, n),
 			"run": n.SourceRun, "at": n.At,
 		})
 	}
@@ -29,7 +37,7 @@ func consoleCycleInbox(ctx context.Context, s *store.Store, d *consoleData) erro
 }
 
 func pushCycleNotices(ctx context.Context, s *store.Store, source consoleProjectSource) ([]pushNotice, error) {
-	rows, err := s.ModelCycleNotices(ctx)
+	rows, err := s.FailureChoiceNotices(ctx)
 	if err != nil {
 		return nil, err
 	}

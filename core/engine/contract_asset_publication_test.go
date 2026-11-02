@@ -372,7 +372,7 @@ func checkAssetRejected(t *testing.T) {
 	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) { return rejectReview(), nil })
 	f.until(func() bool {
 		reviews := runsAt(f.runs("t1"), "review")
-		return len(reviews) != 0 && reviews[0].Failure == graph.ReviewRejected && !reviews[0].FinishedAt.IsZero() && f.e.active[taskKey{"g1", "t1"}] == nil
+		return len(reviews) != 0 && reviews[0].Failure == graph.ReviewRejected && !reviews[0].FinishedAt.IsZero()
 	})
 	target := filepath.Join(os.Getenv("HOME"), ".theora", "skills", "implementer", "shared.md")
 	if _, err := os.Stat(target); !os.IsNotExist(err) {

@@ -47,7 +47,7 @@ func checkImplementStopRow(t *testing.T, entry string) {
 	awaitAttempt(f, job)
 	out := <-job.done
 	job.done <- out
-	if job.userStop || out.err != nil || out.choice || out.event.Failure != graph.Interrupted {
+	if job.userStop || out.err != nil || out.event.Failure != graph.Interrupted {
 		t.Fatal("implementation stop became a failure judgment", out, job.userStop)
 	}
 	f.e.beforeAttempt = nil
@@ -100,7 +100,7 @@ func checkAttemptReturnPublication(t *testing.T) {
 	if len(merges) != 1 || merges[0].Status != "interrupted" || !strings.Contains(merges[0].Result, `"publication_unknown":true`) {
 		t.Fatal("fixture did not reach actual uncertain publication", merges)
 	}
-	if out.err != nil || out.choice || out.event.Failure != graph.Interrupted {
+	if out.err != nil || out.event.Failure != graph.Interrupted {
 		t.Fatal("publication uncertainty became a failure judgment", out)
 	}
 	designOK(t, f.e.collect(f.ctx))
@@ -124,7 +124,7 @@ func checkAttemptReturnNoChoice(t *testing.T, f *fixture) {
 		}
 		events, err := f.db.Events(f.ctx, run.ID)
 		designOK(t, err)
-		if countAttemptAdvice(t, f, run.ID, false) != 0 || countAttemptAdvice(t, f, run.ID, true) != 0 || countAttemptNotes(events, "model_turn") != 0 {
+		if countAttemptAdvice(t, f, run.ID, false) != 0 || countAttemptAdvice(t, f, run.ID, true) != 0 || countAttemptNotes(events, "model_turn") != 0 || countAttemptNotes(events, "failure_choice") != 0 {
 			t.Fatal("nonconsuming result produced failure choice or rotation", events)
 		}
 		children, err := f.db.LaneRuns(f.ctx, run.ID)
@@ -133,7 +133,7 @@ func checkAttemptReturnNoChoice(t *testing.T, f *fixture) {
 			t.Fatal("nonconsuming result started judgment children", children)
 		}
 	}
-	cycles, err := f.db.ModelCycleNotices(f.ctx)
+	cycles, err := f.db.FailureChoiceNotices(f.ctx)
 	designOK(t, err)
 	decisions, err := f.db.Decisions(f.ctx, ref(f.task("t1")))
 	designOK(t, err)

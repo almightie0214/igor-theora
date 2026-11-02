@@ -37,7 +37,7 @@ func caseTurnReentry(t *testing.T) {
 	a, source := turnFailure(t, f, "response", "a", "")
 	state, err := f.db.TaskExecution(f.ctx, ref(a.task))
 	designOK(t, err)
-	plan, err := f.e.nextModelTurn(f.ctx, a, source, 1, state.Generation)
+	plan, err := f.e.nextModelTurn(f.ctx, a, source, state.Generation)
 	designOK(t, err)
 	designOK(t, recordFixtureModelTurn(t, f, a, plan))
 	scopeSQL(t, f, "UPDATE tasks SET status='ready',attempt=2 WHERE goal_id='g1' AND id='t1'")

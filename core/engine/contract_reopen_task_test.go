@@ -113,12 +113,19 @@ func checkReopenIdle(t *testing.T, f *fixture) {
 
 func checkReopenJudgment(t *testing.T) {
 	f := newFixture(t, controlTasks("t1", "other"), nil)
+	f.write(".theora/roles/advisor/agent.md", strings.Repeat("Write only the smaller prerequisite tasks. ", 110))
+	f.write(".theora/roles/advisor/tools.md", "Read only; end with submit_advice.")
 	a, source := returnSource(t, f)
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		return response(attemptAdviceReply(flowRequestID(req), "continue")), nil
+		return response(attemptAdviceReply(flowRequestID(req), "split")), nil
 	})
-	child, err := f.e.attemptAdvice(f.ctx, a, source)
-	designOK(t, err)
+	if _, err := f.e.attemptAdvice(f.ctx, a, source); err != nil {
+		t.Fatal(err)
+	}
+	decisions, err := f.db.Decisions(f.ctx, ref(a.task))
+	if err != nil || len(decisions) != 1 {
+		t.Fatal("missing saved split decision", decisions, err)
+	}
 	old, err := f.e.attemptReturnEntry(f.ctx, a.task)
 	designOK(t, err)
 	if old == nil {
@@ -132,7 +139,7 @@ func checkReopenJudgment(t *testing.T) {
 	if out.err == nil && out.event.Failure != graph.Interrupted {
 		t.Fatal("old judgment retained authority after reopen", out)
 	}
-	if err := f.e.applyAttemptChoice(f.ctx, old, child, "continue"); err == nil {
+	if err := f.e.applyAttemptSplit(f.ctx, ref(f.task("t1")), source, decisions[0].Seq); err == nil {
 		t.Fatal("confirmed old judgment applied after reopen")
 	}
 	if f.provider.requestCount() != before || f.task("t1").Attempt != 0 {

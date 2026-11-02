@@ -141,20 +141,11 @@ func checkNextCoversTransitionTable(t *testing.T) {
 		{"dependencies", Task{Status: Pending}, Event{Kind: DependenciesDone, AllDependenciesDone: true}, Transition{From: Pending, To: ReadyStatus}},
 		{"start", Task{Status: ReadyStatus}, Event{Kind: AttemptStarted}, Transition{From: ReadyStatus, To: Running, Attempt: 1}},
 		{"merge", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptMerged, Commit: "abc"}, Transition{From: Running, To: Done, Attempt: 1, MergedCommit: "abc"}},
-		{"failure", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: GateFailed}, Transition{From: Running, To: Blocked, Attempt: 1, Failure: GateFailed, Reason: "gate_failed"}},
-		{"empty candidate", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: EmptyCandidate}, Transition{From: Running, To: Blocked, Attempt: 1, Failure: EmptyCandidate, Reason: "empty_candidate"}},
-		{"internal failure", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: InternalError}, Transition{From: Running, To: Blocked, Attempt: 1, Failure: InternalError, Reason: "internal_error"}},
-		{"conflict failure", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: MergeConflict}, Transition{From: Running, To: Blocked, Attempt: 3, Failure: MergeConflict, Reason: "merge_conflict"}},
-		{"context overflow", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: ContextOverflow}, Transition{From: Running, To: Blocked, Attempt: 1, Failure: ContextOverflow, Reason: "context_overflow"}},
-		{"later context failure", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: ContextOverflow}, Transition{From: Running, To: Blocked, Attempt: 3, Failure: ContextOverflow, Reason: "context_overflow"}},
-		{"later failure", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: GateFailed}, Transition{From: Running, To: Blocked, Attempt: 3, Failure: GateFailed, Reason: "gate_failed"}},
 		{"provider unavailable", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: ProviderUnavailable}, Transition{From: Running, To: ReadyStatus, Attempt: 3, Failure: ProviderUnavailable}},
 		{"provider rejected", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: ProviderRejected}, Transition{From: Running, To: ReadyStatus, Attempt: 3, Failure: ProviderRejected}},
 		{"conflict pending", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: ConflictUnresolved}, Transition{From: Running, To: ReadyStatus, Attempt: 3, Failure: ConflictUnresolved}},
 		{"split", Task{Status: Running, Attempt: 2, BlockedReason: "old", MergedCommit: "old"}, Event{Kind: AttemptSplit}, Transition{From: Running, To: Pending, Attempt: 2}},
 		{"continued beyond old limit", Task{Status: Running, Attempt: 9}, Event{Kind: AttemptContinued}, Transition{From: Running, To: ReadyStatus, Attempt: 10}},
-		{"past failure judgment", Task{Status: Blocked, Attempt: 3, BlockedReason: "empty_candidate"}, Event{Kind: AttemptAdviceRequested, AllDependenciesDone: true}, Transition{From: Blocked, To: ReadyStatus, Attempt: 3}},
-		{"past failure dependencies", Task{Status: Blocked, Attempt: 3, BlockedReason: "internal_error"}, Event{Kind: AttemptAdviceRequested}, Transition{From: Blocked, To: Pending, Attempt: 3}},
 		{"reset", Task{Status: Running, Attempt: 2}, Event{Kind: Reset}, Transition{From: Running, To: ReadyStatus, Attempt: 2, Failure: Interrupted}},
 		{"retry", Task{Status: Blocked, Attempt: 3, BlockedReason: "gate_failed"}, Event{Kind: Retry, AllDependenciesDone: true}, Transition{From: Blocked, To: ReadyStatus}},
 		{"retry waiting", Task{Status: Blocked, Attempt: 2, BlockedReason: "needs_input: question"}, Event{Kind: Retry}, Transition{From: Blocked, To: Pending}},
@@ -172,8 +163,7 @@ func checkNextCoversTransitionTable(t *testing.T) {
 				t.Fatal("Next mutated task")
 			}
 			if tc.event.Kind == AttemptFailed {
-				want := got.Attempt > before.Attempt || got.Reason == string(tc.event.Failure)
-				if ConsumesAttempt(tc.event.Failure) != want {
+				if got.Attempt != before.Attempt || ConsumesAttempt(tc.event.Failure) {
 					t.Fatal("shared consumption differs from transition", tc.event)
 				}
 			}
@@ -185,7 +175,7 @@ func checkNextCoversTransitionTable(t *testing.T) {
 func testForbiddenTransitions(t *testing.T) {
 	allowed := map[EventKind]Status{
 		DependenciesDone: Pending, AttemptStarted: ReadyStatus, AttemptMerged: Running,
-		AttemptFailed: Running, AttemptSplit: Running, AttemptContinued: Running, AttemptAdviceRequested: Blocked, Reset: Running, Retry: Blocked, Reopen: Blocked,
+		AttemptFailed: Running, AttemptSplit: Running, AttemptContinued: Running, Reset: Running, Retry: Blocked, Reopen: Blocked,
 	}
 	count := 0
 	for kind, allowedState := range allowed {
@@ -223,8 +213,7 @@ func checkNextRejectsMissingConditions(t *testing.T) {
 		{"split without attempt", Task{Status: Running}, Event{Kind: AttemptSplit}},
 		{"continue without attempt", Task{Status: Running}, Event{Kind: AttemptContinued}},
 		{"continue overflow", Task{Status: Running, Attempt: int(^uint(0) >> 1)}, Event{Kind: AttemptContinued}},
-		{"judgment cannot open input block", Task{Status: Blocked, Attempt: 1, BlockedReason: "needs_input: answer"}, Event{Kind: AttemptAdviceRequested}},
-		{"judgment without attempt", Task{Status: Blocked, BlockedReason: "empty_candidate"}, Event{Kind: AttemptAdviceRequested}},
+		{"exhausted failure needs its choice", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: GateFailed}},
 		{"split comparison", Task{Status: Running, Attempt: 1, Compare: "{}"}, Event{Kind: AttemptSplit}},
 		{"retry cannot reopen", Task{Status: Blocked, Attempt: 2, BlockedReason: "closed: replaced"}, Event{Kind: Retry, AllDependenciesDone: true}},
 		{"reopen cannot retry failure", Task{Status: Blocked, Attempt: 2, BlockedReason: "gate_failed"}, Event{Kind: Reopen, AllDependenciesDone: true}},

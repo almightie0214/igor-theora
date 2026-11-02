@@ -69,8 +69,6 @@ type attemptState struct {
 	gitChanged                                bool
 	roundEnd                                  *attemptEnd
 	choiceSource                              int64
-	choiceGeneration                          int64
-	choiceAdmission, choiceBlocked            bool
 }
 
 // Non-review rounds submit no dispositions; retain the last finding response.
@@ -476,8 +474,10 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 	kind := failure(cause)
 	failedRun := a.runID
 	event := graph.Event{Kind: graph.AttemptFailed, Failure: kind}
-	if _, err := graph.Next(a.task, event); err != nil {
-		return outcome{err: err}
+	if !graph.ConsumesAttempt(kind) {
+		if _, err := graph.Next(a.task, event); err != nil {
+			return outcome{err: err}
+		}
 	}
 	patch := ""
 	var err error

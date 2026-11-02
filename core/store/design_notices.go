@@ -8,40 +8,46 @@ import (
 	"time"
 )
 
-type ModelCycleNotice struct {
+type FailureChoiceNotice struct {
 	Key       string
 	GoalID    string
 	TaskID    string
 	TaskSeq   int
 	TaskTitle string
 	SourceRun int64
+	Choice    string
+	Failure   string
+	Tasks     int
+	Fallback  bool
 	At        time.Time
 }
 
-const modelCycleNoticesSQL = `SELECT e.seq,r.goal_id,r.task_id,t.seq,t.title,e.run_id,e.at
+const failureChoiceNoticesSQL = `SELECT e.seq,r.goal_id,r.task_id,t.seq,t.title,e.run_id,
+ json_extract(e.payload,'$.failure_choice.choice'),json_extract(e.payload,'$.failure_choice.failure'),
+ COALESCE(json_extract(e.payload,'$.failure_choice.tasks'),0),COALESCE(json_extract(e.payload,'$.failure_choice.fallback'),0),e.at
  FROM events e JOIN runs r ON r.id=e.run_id JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id
- WHERE e.kind='note' AND CASE WHEN json_valid(e.payload) THEN json_type(e.payload,'$.model_cycle')='object' ELSE 0 END
+ WHERE e.kind='note' AND CASE WHEN json_valid(e.payload) THEN json_type(e.payload,'$.failure_choice')='object' ELSE 0 END
  ORDER BY e.seq`
 
-// The event sequence, not mutable Task metadata, identifies the first cycle.
-func (s *Store) ModelCycleNotices(ctx context.Context) ([]ModelCycleNotice, error) {
-	rows, err := s.db.QueryContext(ctx, modelCycleNoticesSQL)
+// The event sequence, not mutable Task metadata, identifies one choice.
+func (s *Store) FailureChoiceNotices(ctx context.Context) ([]FailureChoiceNotice, error) {
+	rows, err := s.db.QueryContext(ctx, failureChoiceNoticesSQL)
 	if err != nil {
-		return nil, fmt.Errorf("query model cycle notices: %w", err)
+		return nil, fmt.Errorf("query failure choice notices: %w", err)
 	}
 	defer rows.Close()
-	var notices []ModelCycleNotice
+	var notices []FailureChoiceNotice
 	for rows.Next() {
-		var n ModelCycleNotice
+		var n FailureChoiceNotice
 		var seq int64
 		var at string
-		if err := rows.Scan(&seq, &n.GoalID, &n.TaskID, &n.TaskSeq, &n.TaskTitle, &n.SourceRun, &at); err != nil {
-			return nil, fmt.Errorf("read model cycle notice: %w", err)
+		if err := rows.Scan(&seq, &n.GoalID, &n.TaskID, &n.TaskSeq, &n.TaskTitle, &n.SourceRun, &n.Choice, &n.Failure, &n.Tasks, &n.Fallback, &at); err != nil {
+			return nil, fmt.Errorf("read failure choice notice: %w", err)
 		}
 		if n.At, err = time.Parse(time.RFC3339, at); err != nil {
-			return nil, fmt.Errorf("read model cycle notice time: %w", err)
+			return nil, fmt.Errorf("read failure choice notice time: %w", err)
 		}
-		n.Key = fmt.Sprintf("model-cycle:%d", seq)
+		n.Key = fmt.Sprintf("failure-choice:%d", seq)
 		notices = append(notices, n)
 	}
 	return notices, rows.Err()

@@ -109,9 +109,7 @@ func advisorParent(ctx context.Context, tx *sql.Tx, parentID, sourceID int64, ki
 const advisorPriorSQL = "SELECT " + runColumns + ` FROM runs r JOIN advisor_requests a ON a.run_id=r.id
  WHERE r.parent_run=? AND r.stage='advisor'
  AND CASE ?2 WHEN 'decision' THEN a.decision_id WHEN 'question' THEN a.question_id ELSE a.advice_run END=?3
- AND (?2<>'failure' OR r.id>COALESCE((SELECT q.advisor_run FROM attempt_advice advice
- JOIN task_inputs i ON i.id=advice.answer_input JOIN human_questions q ON q.id=i.source_question WHERE advice.run_id=?3),0)
- AND NOT EXISTS(SELECT 1 FROM decisions d JOIN attempt_advice advice ON advice.run_id=?3
+ AND (?2<>'failure' OR NOT EXISTS(SELECT 1 FROM decisions d JOIN attempt_advice advice ON advice.run_id=?3
  WHERE d.run_id=r.id AND d.situation->>'$.command_generation'<>advice.command_generation))
  ORDER BY r.id DESC LIMIT 1`
 

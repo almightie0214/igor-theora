@@ -19,6 +19,9 @@ func advisorSpec(t *testing.T, kind string, replies ...codex.Response) (Spec, *q
 	return s, p
 }
 
+// validSplitAdvice is a failure submission the advisor contract accepts.
+const validSplitAdvice = `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"id":"a","title":"t","spec":"s","touches":["source"]}],"integration_spec":"integrate the original outcome"}}`
+
 func checkAdvisorTools(t *testing.T) {
 	s, p := advisorSpec(t, "decision", response(
 		call("read_file", `{"path":"source.txt"}`), call("list_dir", `{"path":"."}`),
@@ -80,9 +83,7 @@ func checkAdvisorSubmission(t *testing.T) {
 		{"decision", `{"request_id":7,"verdict":"redirect","instruction":"use existing owner"}`},
 		{"question", `{"request_id":7,"verdict":"answer","summary":"existing rule applies","instruction":"use existing owner"}`},
 		{"question", `{"request_id":7,"verdict":"human","category":"login","need":"credentials absent","recommendation":"log in","reason":"requires human credentials"}`},
-		{"failure", `{"request_id":7,"verdict":"continue","reason":"capture failed","instruction":"inspect source ownership"}`},
 		{"failure", `{"request_id":7,"verdict":"split","reason":"separate concerns","instruction":"add a prerequisite","split":{"tasks":[{"id":"first","title":"Extract boundary","spec":"Keep the original tests","deps":[],"touches":["core/source.go"],"allowed":["core/"],"checks":[],"brief":{"why":"source boundary","what":"extract source","how":"reuse owner"}}],"integration_spec":"Integrate while keeping the original outcome"}}`},
-		{"failure", `{"request_id":7,"verdict":"human","category":"outcome","need":"choose outcome","recommendation":"keep original outcome","reason":"user outcomes conflict"}`},
 	} {
 		t.Run(tc.kind+tc.raw, func(t *testing.T) {
 			submission := call("submit_advice", tc.raw)
@@ -107,7 +108,7 @@ func checkAdvisorSubmission(t *testing.T) {
 }
 
 func checkAdvisorCallIdentity(t *testing.T) {
-	first := call("submit_advice", `{"request_id":7,"verdict":"continue","reason":"r","instruction":"i"}`)
+	first := call("submit_advice", validSplitAdvice)
 	first.CallID = ""
 	last := first
 	last.CallID = "actual-advice-call"
@@ -141,14 +142,12 @@ func checkAdvisorRejectedSubmissions(t *testing.T) {
 		{"question", `{"request_id":7,"verdict":"answer","summary":" ","instruction":"i"}`},
 		{"question", `{"request_id":7,"verdict":"answer","summary":"s","instruction":" "}`},
 		{"question", `{"request_id":7,"verdict":"human","summary":"s","instruction":"i","reason":" "}`},
-		{"failure", `{"request_id":8,"verdict":"continue","reason":"r","instruction":"i"}`},
+		{"failure", `{"request_id":8,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"id":"a","title":"t","spec":"s","touches":["x"]}],"integration_spec":"i"}}`},
 		{"failure", `{"request_id":7,"verdict":"ok"}`},
 		{"failure", `{"request_id":7,"verdict":"answer","summary":"s","instruction":"i"}`},
-		{"failure", `{"request_id":7,"verdict":"continue","reason":" ","instruction":"i"}`},
-		{"failure", `{"request_id":7,"verdict":"continue","reason":"r","instruction":" "}`},
-		{"failure", `{"request_id":7,"verdict":"continue","reason":"r","instruction":"i","call_id":"forged"}`},
-		{"failure", `{"request_id":7,"verdict":"human","category":"technical","need":"n","reason":"r","recommendation":"x"}`},
-		{"failure", `{"request_id":7,"verdict":"human","category":"outcome","need":"n","reason":"r","recommendation":"x","display":"forged"}`},
+		{"failure", `{"request_id":7,"verdict":"split","reason":" ","instruction":"i","split":{"tasks":[{"id":"a","title":"t","spec":"s","touches":["x"]}],"integration_spec":"i"}}`},
+		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":" ","split":{"tasks":[{"id":"a","title":"t","spec":"s","touches":["x"]}],"integration_spec":"i"}}`},
+		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","call_id":"forged","split":{"tasks":[{"id":"a","title":"t","spec":"s","touches":["x"]}],"integration_spec":"i"}}`},
 		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i"}`},
 		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":null}`},
 		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":[]}`},
@@ -158,7 +157,8 @@ func checkAdvisorRejectedSubmissions(t *testing.T) {
 		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"id":"a","title":"t","spec":"s","touches":[null]}],"integration_spec":"i"}}`},
 		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"id":"a","title":"t","spec":"s","touches":["a"],"deps":"a"}],"integration_spec":"i"}}`},
 		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"id":"a","title":"t","spec":"s","touches":["a"],"goal":"other"}],"integration_spec":"i"}}`},
-		{"failure", `{"request_id":7,"verdict":"continue","reason":"r","instruction":"i","split":{}}`},
+		{"failure", `{"request_id":7,"verdict":"continue","reason":"r","instruction":"i"}`},
+		{"failure", `{"request_id":7,"verdict":"human","category":"outcome","need":"n","reason":"r","recommendation":"x"}`},
 		{"decision", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{}}`},
 	} {
 		t.Run(tc.kind+tc.raw, func(t *testing.T) {
@@ -167,7 +167,7 @@ func checkAdvisorRejectedSubmissions(t *testing.T) {
 				valid = `{"request_id":7,"verdict":"answer","summary":"s","instruction":"i"}`
 			}
 			if tc.kind == "failure" {
-				valid = `{"request_id":7,"verdict":"continue","reason":"r","instruction":"i"}`
+				valid = validSplitAdvice
 			}
 			s, p := advisorSpec(t, tc.kind, response(call("submit_advice", tc.raw)), response(call("submit_advice", valid)))
 			result, err := Run(t.Context(), s)

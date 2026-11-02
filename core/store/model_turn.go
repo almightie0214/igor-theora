@@ -14,7 +14,6 @@ import (
 type ModelTurn struct {
 	SourceRun       int64           `json:"source_run"`
 	Attempt         int             `json:"attempt"`
-	DecisionSeq     int64           `json:"decision_seq"`
 	SettingsVersion uint64          `json:"settings_version"`
 	Generation      int64           `json:"generation"`
 	Chain           json.RawMessage `json:"chain"`
@@ -46,7 +45,6 @@ func (s *Store) ModelTurn(ctx context.Context, ref graph.TaskRef, attempt int) (
 	return &plan, nil
 }
 
-// The caller can bind the snapshot and first cycle to the same transaction as its apply note.
 func RecordModelTurnTx(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, plan ModelTurn, at time.Time) error {
 	if err := checkModelTurn(plan); err != nil {
 		return err
@@ -76,24 +74,6 @@ func RecordModelTurnTx(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, plan 
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',?)`, plan.SourceRun, timestamp(at), string(data)); err != nil {
 		return fmt.Errorf("record model turn: %w", err)
-	}
-	if !plan.Cycle {
-		return nil
-	}
-	cycle, err := json.Marshal(struct {
-		Plan ModelTurn `json:"model_cycle"`
-	}{plan})
-	if err != nil {
-		return fmt.Errorf("encode model cycle: %w", err)
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload)
- SELECT ?,?,'note',? WHERE NOT EXISTS (
- SELECT 1 FROM events e JOIN runs r ON r.id=e.run_id
- WHERE r.goal_id=? AND r.task_id=? AND e.kind='note'
- AND CASE WHEN json_valid(e.payload) THEN json_type(e.payload,'$.model_cycle')='object' ELSE 0 END)`,
-		plan.SourceRun, timestamp(at), string(cycle), ref.GoalID, ref.ID)
-	if err != nil {
-		return fmt.Errorf("record first model cycle: %w", err)
 	}
 	return nil
 }

@@ -68,8 +68,8 @@ func (l *loop) askReviewer(ctx context.Context, call codex.Item) (bool, string, 
 }
 
 func adviceSchema() codex.ToolSpec {
-	return toolSchema("submit_advice", "Finish this request's read-only judgment. Decisions use ok or redirect (instruction required); failures use continue or split (reason and instruction required, split also requires tasks and integration_spec) or human; questions use answer (summary and instruction required) or human (category login/account/outcome, need, reason and recommendation required; each completed translated display line including the Task number must be at most 120 Unicode characters, without CR, LF or NUL). Invalid submissions continue this child run.", "request_id verdict", map[string]any{
-		"request_id": field("integer"), "verdict": map[string]any{"type": "string", "enum": []string{"ok", "redirect", "answer", "human", "continue", "split"}},
+	return toolSchema("submit_advice", "Finish this request's read-only judgment. Decisions use ok or redirect (instruction required); failures use split only (reason and instruction required, with tasks and integration_spec); questions use answer (summary and instruction required) or human (category login/account/outcome, need, reason and recommendation required; each completed translated display line including the Task number must be at most 120 Unicode characters, without CR, LF or NUL). Invalid submissions continue this child run.", "request_id verdict", map[string]any{
+		"request_id": field("integer"), "verdict": map[string]any{"type": "string", "enum": []string{"ok", "redirect", "answer", "human", "split"}},
 		"summary": field("string"), "instruction": field("string"), "reason": field("string"),
 		"category": map[string]any{"type": "string", "enum": []string{"login", "account", "outcome"}},
 		"need":     field("string"), "recommendation": field("string"),
@@ -148,7 +148,7 @@ func validateAdvice(request *AdviceRequest, value *Advice) error {
 		return errors.New("split is only valid for a failure split verdict")
 	}
 	if request.Kind == "failure" {
-		return validateFailureAdvice(request, value)
+		return validateFailureAdvice(value)
 	}
 	if request.Kind == "decision" {
 		if value.Verdict == "ok" || value.Verdict == "redirect" && strings.TrimSpace(value.Instruction) != "" {
@@ -186,18 +186,12 @@ func adviceSplitSchema() map[string]any {
 	})
 }
 
-func validateFailureAdvice(request *AdviceRequest, value *Advice) error {
-	if value.Verdict == "human" {
-		return validateQuestionAdvice(request, value)
-	}
-	if value.Verdict != "continue" && value.Verdict != "split" {
-		return errors.New("failure requires continue, split or human")
+func validateFailureAdvice(value *Advice) error {
+	if value.Verdict != "split" {
+		return errors.New("failure requires split")
 	}
 	if strings.TrimSpace(value.Reason) == "" || strings.TrimSpace(value.Instruction) == "" {
 		return errors.New("failure requires a nonempty reason and instruction")
-	}
-	if value.Verdict == "continue" {
-		return nil
 	}
 	return validateAdviceSplit(value.Split)
 }

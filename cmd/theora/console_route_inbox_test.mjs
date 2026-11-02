@@ -3,13 +3,13 @@ import {run,flush,move,dispatch,$,document,body,html,counts,requests,rows,projec
 
 async function checkInbox() {
  const hostile='<img src=x onerror="bad"> "';
- snapshot.inbox=[{kind:'blocked',key:'run-key',goal:'g',task:'t',text:hostile},{kind:'model_cycle',key:'cycle-key',goal:'g',task:'t',run:42,seq:1,task_title:'Alpha Task',text:'구현 모델을 처음으로 한 바퀴 돌았습니다.\nsecond\ncycle third omitted'},{kind:'retro',key:'retro-key',id:'retro-id',text:hostile}];
+ snapshot.inbox=[{kind:'blocked',key:'run-key',goal:'g',task:'t',text:hostile},{kind:'failure_choice',key:'cycle-key',goal:'g',task:'t',run:42,seq:1,task_title:'Alpha Task',text:'T-1: empty_candidate — 다음 모델로 다시 시도한다\nsecond\ncycle third omitted'},{kind:'retro',key:'retro-key',id:'retro-id',text:hostile}];
  await move('/tasks');await push();$('bell').click();
  assert.equal($('inbox-count').textContent,'3');assert.equal($('inbox-count').hidden,false);
  assert.equal($('inbox').hidden,false);assert.equal($('bell').getAttribute('aria-expanded'),'true');assert.match($('inbox').textContent,/T-1 \| Alpha Task/);
  document.querySelector('.inbox-head').click();assert.equal($('inbox').hidden,false);
  assert.equal(document.querySelector('#inbox img'),null);assert.ok($('inbox').textContent.includes(hostile));
- assert.match($('inbox').textContent,/모델 첫 순환/);assert.match($('inbox').textContent,/구현 모델을 처음으로 한 바퀴 돌았습니다/);assert.match($('inbox').textContent,/자가개선/);assert.doesNotMatch($('inbox').textContent,/cycle third omitted/);
+ assert.match($('inbox').textContent,/실패 처리/);assert.match($('inbox').textContent,/empty_candidate — 다음 모델로 다시 시도한다/);assert.match($('inbox').textContent,/자가개선/);assert.doesNotMatch($('inbox').textContent,/cycle third omitted/);
  const inboxRows=[...snapshot.inbox],buttons=()=>document.querySelectorAll('#inbox [data-action="inbox-dismiss"]');
  const keys=()=>buttons().map(b=>b.dataset.key),focused=()=>document.activeElement?.isConnected?document.activeElement.dataset.key:null;
  let release,reject;

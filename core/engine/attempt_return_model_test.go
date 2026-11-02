@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -37,22 +36,29 @@ func checkAttemptReturnLater(t *testing.T) {
 		return resp, nil
 	})
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		return response(attemptAdviceReply(flowRequestID(req), "continue")), nil
+		return response(attemptAdviceReply(flowRequestID(req), "split")), nil
 	})
-	for attempt := 1; attempt <= 4; attempt++ {
-		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-		out := f.e.attempt(f.ctx, f.task("t1"), nil)
-		if out.err != nil || !out.choice || f.task("t1").Attempt != attempt+1 {
-			t.Fatal(out, f.task("t1"))
-		}
-		returnReader(t, f)
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	if out := f.e.attempt(f.ctx, f.task("t1"), nil); out.err != nil || f.task("t1").Attempt != 2 {
+		t.Fatal("first failure did not retry", out, f.task("t1"))
 	}
-	cycles, err := f.db.ModelCycleNotices(f.ctx)
+	returnReader(t, f)
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	out := f.e.attempt(f.ctx, f.task("t1"), nil)
+	if out.err != nil {
+		t.Fatal(out.err)
+	}
+	designOK(t, f.e.collect(f.ctx))
+	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 2 {
+		t.Fatal("exhausted retry did not split", task, f.log.String())
+	}
+	notices, err := f.db.FailureChoiceNotices(f.ctx)
 	designOK(t, err)
-	decisions, err := f.db.Decisions(f.ctx, ref(f.task("t1")))
-	designOK(t, err)
-	if len(cycles) != 1 || len(decisions) != 4 || f.provider.count("t1/reviewer") != 4 {
-		t.Fatal("return policy duplicated or stopped", cycles, decisions)
+	if len(notices) != 2 || notices[0].Choice != "continue" || notices[0].Fallback || notices[1].Choice != "split" || notices[1].Tasks != 1 {
+		t.Fatal("each step recorded one notice", notices)
+	}
+	if f.provider.count("t1/reviewer") != 1 {
+		t.Fatal("the first failure asked for a judgment", f.log.String())
 	}
 	for _, run := range runsAt(f.runs("t1"), "capture") {
 		if run.Failure != graph.EmptyCandidate || countAttemptAdvice(t, f, run.ID, true) != 1 {
@@ -115,31 +121,39 @@ func checkAttemptReturnConversation(t *testing.T) {
 	}
 }
 
+// A provider outage while writing the split never stops the Task: it falls back to a retry and keeps backoff.
 func checkAttemptReturnProvider(t *testing.T) {
-	f, a, source := attemptAdviceFixture(t, "capture", graph.EmptyCandidate, `{}`)
-	_, err := f.db.RecordAttemptAdvice(f.ctx, ref(a.task), source, f.clock.Now())
-	designOK(t, err)
+	f, a, first := attemptAdviceFixture(t, "capture", graph.EmptyCandidate, `{}`)
+	if _, err := f.db.RecordAttemptAdvice(f.ctx, ref(a.task), first, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	a.choiceSource = first
+	designOK(t, f.e.returnAttempt(f.ctx, a).err)
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	second := openCaptureFailure(t, f)
+	if _, err := f.db.RecordAttemptAdvice(f.ctx, ref(f.task("t1")), second, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
 	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return codex.Response{}, codex.ErrProviderUnavailable
 	})
 	returnReader(t, f)
-	designOK(t, f.e.start(f.ctx, ref(a.task)))
+	designOK(t, f.e.start(f.ctx, ref(f.task("t1"))))
 	awaitAttempt(f, f.e.active[taskKey{"g1", "t1"}])
 	designOK(t, f.e.collect(f.ctx))
-	if f.e.canStart() || f.provider.count("t1/reviewer") != 1 || f.task("t1").Attempt != 1 {
-		t.Fatal("outage became continue or lost backoff")
+	task := f.task("t1")
+	if task.Status != graph.ReadyStatus || task.Attempt != 3 || f.provider.count("t1/reviewer") != 1 {
+		t.Fatal("outage stopped the Task or reasked its judgment", task, f.log.String())
 	}
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		return response(attemptAdviceReply(flowRequestID(req), "continue")), nil
-	})
-	f.clock.advance(time.Minute)
-	if !f.e.canStart() {
-		t.Fatal("backoff did not expire")
+	if f.e.canStart() {
+		t.Fatal("provider outage lost its backoff")
 	}
-	designOK(t, f.e.start(f.ctx, ref(a.task)))
-	awaitAttempt(f, f.e.active[taskKey{"g1", "t1"}])
-	designOK(t, f.e.collect(f.ctx))
-	if f.task("t1").Attempt != 2 || f.provider.count("t1/reviewer") != 2 {
-		t.Fatal("unconfirmed judgment not retried")
+	notices, err := f.db.FailureChoiceNotices(f.ctx)
+	designOK(t, err)
+	if len(notices) != 2 || notices[0].Choice != "continue" || notices[1].Choice != "continue" || !notices[1].Fallback {
+		t.Fatal("outage did not fall back to a retry", notices)
+	}
+	if f.provider.count("t1/implementer") != 0 {
+		t.Fatal("outage bypassed the choice")
 	}
 }

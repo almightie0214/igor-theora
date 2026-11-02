@@ -43,12 +43,12 @@ func TestModelTurn(t *testing.T) {
 			f.e.settingsVersion = 7
 			state, err := f.db.TaskExecution(f.ctx, ref(a.task))
 			designOK(t, err)
-			plan, err := f.e.nextModelTurn(f.ctx, a, source, 1, state.Generation)
+			plan, err := f.e.nextModelTurn(f.ctx, a, source, state.Generation)
 			designOK(t, err)
 			if plan.BasisIndex != row.basis || plan.SelectedIndex != row.selected || plan.Cycle != row.cycle || plan.Reason != row.reason || plan.SettingsVersion != 7 {
 				t.Fatalf("plan = %+v", plan)
 			}
-			cycles, err := f.db.ModelCycleNotices(f.ctx)
+			cycles, err := f.db.FailureChoiceNotices(f.ctx)
 			designOK(t, err)
 			if len(cycles) != 0 {
 				t.Fatal("planning produced a cycle", cycles)
@@ -100,7 +100,7 @@ func TestModelTurn(t *testing.T) {
 	t.Run("missing chain waits for setup", func(t *testing.T) {
 		f := newFixture(t, oneTask(), nil)
 		f.e.deps.Roles.Implementer = Role{}
-		_, err := f.e.nextModelTurn(f.ctx, f.e.newAttempt(f.task("t1"), nil), 1, 1, 0)
+		_, err := f.e.nextModelTurn(f.ctx, f.e.newAttempt(f.task("t1"), nil), 1, 0)
 		if err == nil {
 			t.Fatal("empty chain accepted")
 		}
@@ -184,7 +184,7 @@ func caseTurnNonMain(t *testing.T) {
 		appendRestartEvent(t, f, run, agent.ModelRequest, request, f.clock.Now())
 		appendRestartEvent(t, f, run, agent.ModelResponse, codex.Response{Provider: "codex", Model: "c", Refresh: request.Refresh}, f.clock.Now())
 	}
-	plan, err := f.e.nextModelTurn(f.ctx, a, source, 1, 0)
+	plan, err := f.e.nextModelTurn(f.ctx, a, source, 0)
 	designOK(t, err)
 	if plan.BasisModel != "b" || plan.SelectedIndex != 2 || plan.Cycle {
 		t.Fatal(plan)
@@ -200,7 +200,7 @@ func caseTurnCompare(t *testing.T) {
 	task := f.task("t1")
 	task.Compare, task.Attempt = string(before), 1
 	a := f.e.newAttempt(task, nil)
-	plan, err := f.e.nextModelTurn(f.ctx, a, 1, 1, 0)
+	plan, err := f.e.nextModelTurn(f.ctx, a, 1, 0)
 	designOK(t, err)
 	if plan.Cycle || plan.SelectedIndex != 0 || plan.Reason != "compare" {
 		t.Fatal(plan)

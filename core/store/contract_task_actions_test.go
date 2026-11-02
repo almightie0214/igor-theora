@@ -144,33 +144,20 @@ func checkContextFailureChoice(t *testing.T) {
 
 func checkContextChoiceStored(t *testing.T, s *Store, ref graph.TaskRef, source int64, path string) {
 	ctx := context.Background()
-	event, err := s.RecordAttemptAdvice(ctx, ref, source, designAt())
-	if err != nil {
+	if _, err := s.RecordAttemptAdvice(ctx, ref, source, designAt()); err != nil {
 		t.Fatal(err)
-	}
-	child, err := s.StartAdvisor(ctx, source, event.SourceRun, "failure", adviceJSON(event), designAt())
-	if err != nil || child.ParentRun != source {
-		t.Fatal(child, err)
-	}
-	data, _ := json.Marshal(advisorValue{RequestID: event.SourceRun, Verdict: "continue", CallID: "context-submit", Reason: "reduce context", Instruction: "keep original result"})
-	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), designAt()); err != nil {
-		t.Fatal(err)
-	}
-	items, err := s.Decisions(ctx, ref)
-	if err != nil || len(items) != 1 {
-		t.Fatal(items, err)
 	}
 	execution, err := s.TaskExecution(ctx, ref)
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := ModelTurn{SourceRun: source, DecisionSeq: items[0].Seq, Attempt: 2, Generation: execution.Generation,
+	plan := ModelTurn{SourceRun: source, Attempt: 2, Generation: execution.Generation,
 		Chain: json.RawMessage(`[{"Provider":"p","Model":"m"}]`), BasisIndex: 0, SelectedIndex: 0, Cycle: true}
 	before, err := s.Task(ctx, ref)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ApplyAttemptContinue(ctx, ref, source, items[0].Seq, plan, designAt()); err != nil {
+	if err := s.ApplyAttemptContinue(ctx, ref, source, plan, designAt(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -181,7 +168,7 @@ func checkContextChoiceStored(t *testing.T, s *Store, ref graph.TaskRef, source 
 		t.Fatal(err)
 	}
 	defer s.Close()
-	checkAttemptContinueStored(t, s, ref, before, plan)
+	checkAttemptContinueStored(t, s, ref, source, before, plan, graph.ContextOverflow)
 }
 
 func checkTaskReopenStored(t *testing.T) {

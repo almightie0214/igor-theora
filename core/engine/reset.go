@@ -69,16 +69,6 @@ func (e *Engine) resetRunningTasks(ctx context.Context) error {
 		}
 	}
 	for _, task := range tasks {
-		choice, choiceErr := e.attemptReturnEntry(ctx, task)
-		if choiceErr != nil {
-			e.deps.Logger.Warn("attempt choice reset", "task", task.GoalID+"/"+task.ID, "reason", choiceErr.Error())
-			e.continued[taskKey{task.GoalID, task.ID}] = &attemptState{task: task, entry: "attempt_choice", choiceBlocked: true}
-			continue
-		}
-		if choice != nil {
-			e.continued[taskKey{task.GoalID, task.ID}] = choice
-			continue
-		}
 		a, err := e.restartAttempt(ctx, task)
 		if err != nil {
 			e.deps.Logger.Warn("restart reset", "task", task.GoalID+"/"+task.ID, "attempt", task.Attempt, "reason", err.Error())

@@ -9,21 +9,20 @@ import (
 type EventKind string
 
 const (
-	DependenciesDone       EventKind = "dependencies_done"
-	AttemptStarted         EventKind = "attempt_started"
-	AttemptFailed          EventKind = "attempt_failed"
-	AttemptSplit           EventKind = "attempt_split"
-	AttemptContinued       EventKind = "attempt_continued"
-	AttemptAdviceRequested EventKind = "attempt_advice_requested"
-	AttemptMerged          EventKind = "attempt_merged"
-	ReviewPassed           EventKind = "review_passed"
-	Reset                  EventKind = "reset"
-	Retry                  EventKind = "retry"
-	Reopen                 EventKind = "reopen"
-	Close                  EventKind = "close"
-	UserStopped            EventKind = "user_stopped"
-	ExecutionStarted       EventKind = "execution_started"
-	AnswerWaitExpired      EventKind = "answer_wait_expired"
+	DependenciesDone  EventKind = "dependencies_done"
+	AttemptStarted    EventKind = "attempt_started"
+	AttemptFailed     EventKind = "attempt_failed"
+	AttemptSplit      EventKind = "attempt_split"
+	AttemptContinued  EventKind = "attempt_continued"
+	AttemptMerged     EventKind = "attempt_merged"
+	ReviewPassed      EventKind = "review_passed"
+	Reset             EventKind = "reset"
+	Retry             EventKind = "retry"
+	Reopen            EventKind = "reopen"
+	Close             EventKind = "close"
+	UserStopped       EventKind = "user_stopped"
+	ExecutionStarted  EventKind = "execution_started"
+	AnswerWaitExpired EventKind = "answer_wait_expired"
 )
 
 type Event struct {
@@ -59,8 +58,6 @@ func Next(task Task, ev Event) (Transition, error) {
 		return closeTask(task, ev)
 	case Retry, Reopen:
 		return openTask(task, ev)
-	case AttemptAdviceRequested:
-		return requestAttemptAdvice(task, ev)
 	}
 	if ev.Kind == ReviewPassed {
 		if err := validateReviewPass(task, ev); err != nil {
@@ -166,20 +163,6 @@ func openTask(task Task, ev Event) (Transition, error) {
 	return tr, nil
 }
 
-func requestAttemptAdvice(task Task, ev Event) (Transition, error) {
-	if task.Status != Blocked {
-		return Transition{}, fmt.Errorf("%w: %s -> ready (%s)", ErrTransitionNotAllowed, task.Status, ev.Kind)
-	}
-	if task.Attempt <= 0 || !ConsumesAttempt(Failure(task.BlockedReason)) {
-		return Transition{}, &EventError{"invalid_advice_entry"}
-	}
-	tr := Transition{From: Blocked, To: ReadyStatus, Attempt: task.Attempt}
-	if !ev.AllDependenciesDone {
-		tr.To = Pending
-	}
-	return tr, nil
-}
-
 func eventStates(task Task, kind EventKind) (Status, Status) {
 	switch kind {
 	case DependenciesDone:
@@ -257,11 +240,33 @@ func ConsumesAttempt(failure Failure) bool {
 	}
 }
 
+type FailureChoice string
+
+const (
+	ChoiceNone  FailureChoice = ""
+	ChoiceRetry FailureChoice = "continue"
+	ChoiceSplit FailureChoice = "split"
+)
+
+// ChooseFailure is the only rule after an exhausted failure: retry first, split after a failed retry.
+func ChooseFailure(failure Failure, retried, compare bool) FailureChoice {
+	if !ConsumesAttempt(failure) {
+		return ChoiceNone
+	}
+	if compare {
+		return ChoiceRetry
+	}
+	if retried {
+		return ChoiceSplit
+	}
+	return ChoiceRetry
+}
+
 func failedAttempt(tr Transition, ev Event) (Transition, error) {
 	tr.Failure = ev.Failure
+	// Exhausted failures leave through the failure-choice writer, never through this generic event.
 	if ConsumesAttempt(ev.Failure) {
-		tr.To, tr.Reason = Blocked, string(ev.Failure)
-		return tr, nil
+		return Transition{}, &EventError{"exhausted_failure"}
 	}
 	switch ev.Failure {
 	case Interrupted, ProviderUnavailable, ProviderRejected, ConflictUnresolved:

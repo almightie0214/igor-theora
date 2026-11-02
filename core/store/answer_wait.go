@@ -16,17 +16,8 @@ type AnswerWait struct {
 	Deadline  time.Time `json:"deadline"`
 }
 
-// failureHumanQuestionSQL names the question of this failure run's latest advice request.
-const failureHumanQuestionSQL = `SELECT hq.id FROM advisor_requests ar
- JOIN human_questions hq ON hq.advisor_run=ar.run_id
- JOIN runs child ON child.id=ar.run_id AND child.parent_run=r.id AND child.stage='advisor' AND child.status='succeeded'
- JOIN attempt_advice a ON a.run_id=ar.advice_run
- WHERE ar.advice_run=r.id AND a.applied_decision IS NULL
- AND child.id>COALESCE((SELECT q.advisor_run FROM task_inputs i JOIN human_questions q ON q.id=i.source_question WHERE i.id=a.answer_input),0)`
-
-// Failure parents wait only for the question belonging to their current choice.
-const taskInputWaitScope = `(r.stage='implement' AND NOT EXISTS(SELECT 1 FROM attempt_advice advice WHERE advice.run_id=r.id)
- OR i.kind='human_answer' AND i.source_question IN (` + failureHumanQuestionSQL + `))`
+// Implementation parents wait only for their own implement run's questions.
+const taskInputWaitScope = `(r.stage='implement' AND NOT EXISTS(SELECT 1 FROM attempt_advice advice WHERE advice.run_id=r.id))`
 
 func (s *Store) BeginAnswerWait(ctx context.Context, runID int64, at time.Time, duration time.Duration) (out AnswerWait, err error) {
 	if at.IsZero() || duration <= 0 {
@@ -66,37 +57,18 @@ func (s *Store) BeginAnswerWait(ctx context.Context, runID int64, at time.Time, 
 }
 
 func answerWaitExecution(ctx context.Context, tx *sql.Tx, runID int64) error {
-	var status string
-	var selected bool
-	if err := tx.QueryRowContext(ctx, answerWaitCurrentSQL, runID).Scan(&status, &selected); err != nil {
+	var current int
+	if err := tx.QueryRowContext(ctx, answerWaitCurrentSQL, runID).Scan(&current); err != nil {
 		return fmt.Errorf("answer wait requires a current running Task execution: %w", err)
-	}
-	if status == "failed" {
-		run, err := scanRun(tx.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE id=?", runID))
-		if err != nil {
-			return err
-		}
-		body, err := attemptAdviceBody(ctx, tx, run)
-		if err != nil {
-			return err
-		}
-		if err := checkFailureSource(ctx, tx, runID, body); err != nil {
-			return err
-		}
-		if !selected {
-			return ErrTaskInputStopped
-		}
 	}
 	return nil
 }
 
-var answerWaitCurrentSQL = humanExecutionSQL(runTaskSQL("?1")) + `SELECT r.status,t.execution_selected
+var answerWaitCurrentSQL = humanExecutionSQL(runTaskSQL("?1")) + `SELECT 1
  FROM runs r JOIN execution_runs current ON current.id=r.id
  JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id
- WHERE r.id=?1 AND (r.stage='implement' AND r.status='running' OR r.status='failed' AND r.parent_run IS NULL
- AND EXISTS(SELECT 1 FROM attempt_advice a WHERE a.run_id=r.id))
- AND t.status='running' AND r.attempt=t.attempt
- AND NOT EXISTS(SELECT 1 FROM attempt_advice a WHERE a.run_id=r.id AND a.applied_decision IS NOT NULL)`
+ WHERE r.id=?1 AND r.stage='implement' AND r.status='running'
+ AND t.status='running' AND r.attempt=t.attempt`
 
 var taskAnswerWaitSQL = humanExecutionSQL(humanTaskSQL) + `SELECT w.question_id,w.started_at,w.deadline
  FROM execution_runs r JOIN answer_waits w ON w.run_id=r.id

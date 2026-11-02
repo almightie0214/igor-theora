@@ -52,7 +52,7 @@ func checkAttemptReturnSame(t *testing.T) {
 			}
 			decisions, err := f.db.Decisions(f.ctx, ref(f.task("t1")))
 			designOK(t, err)
-			cycles, err := f.db.ModelCycleNotices(f.ctx)
+			cycles, err := f.db.FailureChoiceNotices(f.ctx)
 			designOK(t, err)
 			if len(decisions) != 0 || len(cycles) != 0 {
 				t.Fatal("nonconsuming path produced choices or rotation", decisions, cycles)

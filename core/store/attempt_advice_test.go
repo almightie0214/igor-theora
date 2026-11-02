@@ -15,8 +15,6 @@ import (
 func TestAttemptAdvice(t *testing.T) {
 	t.Run("source ownership", checkAttemptAdviceSources)
 	t.Run("choice identity and atomic result", checkAttemptAdviceChoices)
-	t.Run("human uses failed execution", checkAttemptAdviceHuman)
-	t.Run("human requires current execution at publication", checkAttemptAdviceHumanCurrent)
 }
 
 func newAttemptSource(t *testing.T, s *Store, ref graph.TaskRef, run Run, status string, fail graph.Failure, result string) int64 {
@@ -118,8 +116,9 @@ func checkAttemptAdviceChoices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	value := advisorValue{RequestID: source.SourceRun, Verdict: "continue", CallID: "actual-submit", Reason: "smaller scope", Instruction: "retain tree and change approach"}
-	checkAttemptChoiceRejections(t, s, child.ID, value, at)
+	value := advisorValue{RequestID: source.SourceRun, Verdict: "split", CallID: "actual-submit", Reason: "smaller scope", Instruction: "retain tree and change approach",
+		Split: json.RawMessage(`{"tasks":[{"id":"small","title":"Small","spec":"finish","touches":["core/"]}],"integration_spec":"integrate"}`)}
+	checkAttemptChoiceRejections(t, s, child.ID, source, value, at)
 	data, _ := json.Marshal(value)
 	if _, err := s.db.Exec(`CREATE TRIGGER deny_choice BEFORE INSERT ON decisions BEGIN SELECT RAISE(ABORT,'denied'); END`); err != nil {
 		t.Fatal(err)
@@ -148,8 +147,8 @@ func checkAttemptAdviceChoices(t *testing.T) {
 	}
 }
 
-func checkAttemptChoiceRejections(t *testing.T, s *Store, child int64, value advisorValue, at time.Time) {
-	for _, field := range []string{"request", "call", "reason", "instruction", "kind", "split"} {
+func checkAttemptChoiceRejections(t *testing.T, s *Store, child int64, source AttemptAdvice, value advisorValue, at time.Time) {
+	for _, field := range []string{"request", "call", "reason", "instruction", "verdict", "split"} {
 		wrong := value
 		switch field {
 		case "request":
@@ -160,8 +159,8 @@ func checkAttemptChoiceRejections(t *testing.T, s *Store, child int64, value adv
 			wrong.Reason = " "
 		case "instruction":
 			wrong.Instruction = ""
-		case "kind":
-			wrong.Verdict = "ok"
+		case "verdict":
+			wrong.Verdict = "continue"
 		case "split":
 			wrong.Split = json.RawMessage(`{"tasks":[]}`)
 		}

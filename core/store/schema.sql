@@ -133,12 +133,11 @@ CREATE TABLE IF NOT EXISTS attempt_advice (
   run_id INTEGER PRIMARY KEY REFERENCES runs(id),
   definition_hash TEXT NOT NULL,
   command_generation INTEGER NOT NULL CHECK (command_generation >= 0),
-  answer_input INTEGER REFERENCES task_inputs(id),
   at TEXT NOT NULL,
   applied_decision INTEGER REFERENCES decisions(id) DEFERRABLE INITIALLY DEFERRED,
   applied_verdict TEXT CHECK (applied_verdict IN ('continue','split')),
   applied_at TEXT,
-  CHECK ((applied_decision IS NULL) = (applied_verdict IS NULL) AND (applied_verdict IS NULL) = (applied_at IS NULL)));
+  CHECK ((applied_verdict IS NULL) = (applied_at IS NULL) AND (applied_decision IS NULL) = (applied_verdict IS NOT 'split')));
 CREATE TABLE IF NOT EXISTS quotas (
   provider TEXT PRIMARY KEY, observed_at TEXT,
   plan TEXT NOT NULL DEFAULT '', credits TEXT NOT NULL DEFAULT '',
@@ -230,8 +229,8 @@ CREATE INDEX IF NOT EXISTS runs_task ON runs(goal_id, task_id);
 CREATE INDEX IF NOT EXISTS runs_parent ON runs(parent_run);
 CREATE INDEX IF NOT EXISTS events_run_kind ON events(run_id, kind);
 CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
-CREATE INDEX IF NOT EXISTS events_model_cycles ON events(kind,seq)
-  WHERE kind='note' AND CASE WHEN json_valid(payload) THEN json_type(payload,'$.model_cycle')='object' ELSE 0 END;
+CREATE INDEX IF NOT EXISTS events_failure_choices ON events(kind,seq)
+  WHERE kind='note' AND CASE WHEN json_valid(payload) THEN json_type(payload,'$.failure_choice')='object' ELSE 0 END;
 CREATE INDEX IF NOT EXISTS events_check_requests ON events(kind,seq,run_id,json_extract(payload,'$.landing_check_request'))
   WHERE kind='note' AND CASE WHEN json_valid(payload) THEN json_type(payload,'$.landing_check_request')='text' ELSE 0 END;
 CREATE INDEX IF NOT EXISTS events_check_results ON events(kind,json_extract(payload,'$.landing_check'),json_extract(payload,'$.request'),run_id)

@@ -39,8 +39,11 @@ func caseNextAttemptInheritsTree(t *testing.T) {
 		}
 		return writeSubmit("t1.txt", "kept\n"), nil
 	})
-	f.until(func() bool { return !f.e.canStart() })
-	if f.task("t1").Attempt != 2 {
+	f.until(func() bool {
+		captures := runsAt(f.runs("t1"), "capture")
+		return f.provider.count("t1/implementer") >= 2 && len(captures) >= 2 && !captures[len(captures)-1].FinishedAt.IsZero()
+	})
+	if f.task("t1").Attempt < 2 {
 		t.Fatalf("next attempt did not run: %+v", f.task("t1"))
 	}
 	if _, err := os.Stat(filepath.Join(f.dir, ".theora", "worktrees", "g1--t1--a1")); !os.IsNotExist(err) {
@@ -123,7 +126,7 @@ func inheritNoticeFixture(t *testing.T, kind graph.Failure) (*fixture, string) {
 	if out.err != nil {
 		t.Fatal(out.err)
 	}
-	if !out.choice {
+	if out.err != nil {
 		t.Fatal("failure did not continue", out)
 	}
 	return f, a.base

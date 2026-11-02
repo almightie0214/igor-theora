@@ -115,8 +115,7 @@ func (s *Store) HumanQuestionsByTask(ctx context.Context) (map[string][]HumanQue
 func humanQuestionQuery() string {
 	return humanQuestionsSQL(runTaskSQL("?1")) + `SELECT q.id FROM runs r CROSS JOIN task_questions q
  WHERE r.id=?1 AND r.id IN (SELECT id FROM execution_runs)
- AND (r.stage='implement' AND NOT EXISTS(SELECT 1 FROM attempt_advice advice WHERE advice.run_id=r.id)
- OR q.id IN (` + failureHumanQuestionSQL + `)) ORDER BY q.id LIMIT 1`
+ AND r.stage='implement' AND NOT EXISTS(SELECT 1 FROM attempt_advice advice WHERE advice.run_id=r.id) ORDER BY q.id LIMIT 1`
 }
 
 func (s *Store) HasHumanQuestion(ctx context.Context, runID int64) (bool, error) {

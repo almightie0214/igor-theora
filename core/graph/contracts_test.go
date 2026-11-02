@@ -36,8 +36,31 @@ func TestTaskTransitions(t *testing.T) {
 		{"ExecutionPausedTransition", checkExecutionPausedTransition},
 		{"PauseReasons", checkPauseReasons},
 		{"ReviewPassedForCompareTask", checkReviewPassedForCompareTask},
+		{"ChooseFailure", checkChooseFailure},
 	} {
 		t.Run(tc.name, tc.run)
+	}
+}
+
+func checkChooseFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		failure Failure
+		retried bool
+		compare bool
+		want    FailureChoice
+	}{
+		{"nonconsuming failure", Interrupted, false, false, ChoiceNone},
+		{"first exhausted failure", GateFailed, false, false, ChoiceRetry},
+		{"comparison retries even after its retry", EmptyCandidate, true, true, ChoiceRetry},
+		{"exhausted retry", GateFailed, true, false, ChoiceSplit},
+		{"comparison first exhausted failure", ReviewRejected, false, true, ChoiceRetry},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ChooseFailure(tc.failure, tc.retried, tc.compare); got != tc.want {
+				t.Fatalf("ChooseFailure(%q, %v, %v) = %q; want %q", tc.failure, tc.retried, tc.compare, got, tc.want)
+			}
+		})
 	}
 }
 

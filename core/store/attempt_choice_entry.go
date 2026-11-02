@@ -4,9 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"time"
-
-	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 func attemptAdviceAdmission(ctx context.Context, tx *sql.Tx, source Run, generation int64) (AttemptAdvice, error) {
@@ -31,49 +28,4 @@ func attemptAdviceAdmission(ctx context.Context, tx *sql.Tx, source Run, generat
 		return identity, fmt.Errorf("failure admission generation changed")
 	}
 	return identity, nil
-}
-
-// The execution owner verifies the same-attempt continuation before queueing.
-func (s *Store) QueueAttemptAdvice(ctx context.Context, ref graph.TaskRef, sourceID int64, at time.Time) (err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer rollback(tx, &err)
-	source, err := attemptAdviceSource(ctx, tx, ref, sourceID)
-	if err != nil {
-		return err
-	}
-	task, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", ref.GoalID, ref.ID))
-	if err != nil {
-		return err
-	}
-	var selected bool
-	if err := tx.QueryRowContext(ctx, `SELECT execution_selected FROM tasks WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID).Scan(&selected); err != nil {
-		return err
-	}
-	if _, err := attemptAdviceIdentity(ctx, tx, source); err != nil {
-		return err
-	}
-	if task.Status != graph.Blocked || task.Attempt != source.Attempt || task.BlockedReason != string(source.Failure) {
-		return fmt.Errorf("past failure is no longer current")
-	}
-	if !selected {
-		return ErrTaskInputStopped
-	}
-	missing, err := dependenciesMissing(ctx, tx, ref.GoalID, ref.ID)
-	if err != nil {
-		return err
-	}
-	tr, err := graph.Next(task, graph.Event{Kind: graph.AttemptAdviceRequested, AllDependenciesDone: !missing})
-	if err != nil {
-		return err
-	}
-	if _, err := recordAttemptAdvice(ctx, tx, ref, sourceID, at); err != nil {
-		return err
-	}
-	if err := writeTaskTransition(ctx, tx, task, tr, at); err != nil {
-		return err
-	}
-	return tx.Commit()
 }

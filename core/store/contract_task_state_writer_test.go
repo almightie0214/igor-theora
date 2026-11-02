@@ -99,7 +99,7 @@ func checkReopenStateWriter(t *testing.T) {
 	checkActionNote(t, s, run, "operator_action", map[string]any{"by": "engine", "action": "reopen"}, 1)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	current := actionRun(t, s, ref, "implement", graph.NoSubmit)
-	if err := s.AttemptChoiceCurrent(ctx, ref, run); err == nil {
+	if err := s.ApplyAttemptContinue(ctx, ref, run, ModelTurn{SourceRun: run, Attempt: 2, Chain: []byte(`[{"Provider":"p","Model":"m"}]`)}, designAt(), false); err == nil {
 		t.Fatal("accepted retired failure source")
 	}
 	choice, err := s.PendingAttemptChoice(ctx, ref)

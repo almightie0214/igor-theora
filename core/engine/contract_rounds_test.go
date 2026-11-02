@@ -106,7 +106,7 @@ func caseRoundsExhaustedConsumeAttempt(t *testing.T) {
 			f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 			out := f.e.attempt(f.ctx, f.task("t1"), nil)
 			task := f.task("t1")
-			if out.err != nil || !out.choice || task.Status != graph.ReadyStatus || task.Attempt != 2 {
+			if out.err != nil || task.Status != graph.ReadyStatus || task.Attempt != 2 {
 				t.Fatalf("round exhaustion did not reach a confirmed next attempt: %+v, %+v", task, out)
 			}
 			if len(runsAt(f.runs("t1"), "implement")) != 2 {

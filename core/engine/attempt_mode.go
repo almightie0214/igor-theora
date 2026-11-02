@@ -2,9 +2,11 @@ package engine
 
 import (
 	"context"
+
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
+// failureChoice hands one exhausted failure to the mechanical choice rule.
 func (e *Engine) failureChoice(ctx context.Context, a *attemptState, source int64, out outcome) outcome {
 	if out.err != nil {
 		return out
@@ -16,18 +18,6 @@ func (e *Engine) failureChoice(ctx context.Context, a *attemptState, source int6
 	if !graph.ConsumesAttempt(out.event.Failure) {
 		return out
 	}
-	_, eligible, err := e.attemptAdviceSource(ctx, a.task, source)
-	if err != nil {
-		return outcome{choice: true, err: err}
-	}
-	if !eligible {
-		return out
-	}
 	a.choiceSource = source
-	state, err := e.deps.Store.TaskExecution(ctx, ref(a.task))
-	if err != nil {
-		return outcome{choice: true, err: err}
-	}
-	a.choiceGeneration = state.Generation
 	return e.returnAttempt(ctx, a)
 }

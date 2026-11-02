@@ -13,8 +13,8 @@ import (
 )
 
 func checkAttemptAdviceEnd(t *testing.T) {
-	for _, row := range []struct{ name, verdict string }{
-		{"selection", "human"}, {"generation", "human"}, {"directory human", "human"}, {"directory continue", "continue"},
+	for _, row := range []struct{ name string }{
+		{"selection"}, {"generation"}, {"directory"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			f, a, source := attemptAdviceFixture(t, "capture", graph.InternalError, "{}")
@@ -28,7 +28,7 @@ func checkAttemptAdviceEnd(t *testing.T) {
 				}
 				var id int64
 				fmt.Sscan(packetValue(req.Items[0].Text, "Request ID: "), &id)
-				return response(attemptAdviceReply(id, row.verdict)), nil
+				return response(attemptAdviceReply(id, "split")), nil
 			})
 			done := make(chan error, 1)
 			go func() { _, err := f.e.attemptAdvice(f.ctx, a, source); done <- err }()

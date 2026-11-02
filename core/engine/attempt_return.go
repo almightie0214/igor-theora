@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -10,113 +9,91 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Read durable choices before any stage reconstruction.
-func (e *Engine) attemptReturnEntry(ctx context.Context, task graph.Task) (a *attemptState, err error) {
-	defer func() {
-		if err != nil {
-			err = &attemptChoiceReadError{err}
-		}
-	}()
+// A pending source means the failure choice must finish before any stage work.
+func (e *Engine) attemptReturnEntry(ctx context.Context, task graph.Task) (*attemptState, error) {
 	if task.Attempt == 0 {
 		return nil, nil
 	}
 	source, err := e.deps.Store.PendingAttemptChoice(ctx, ref(task))
-	if err != nil {
+	if err != nil || source == 0 {
 		return nil, err
 	}
-	if source == 0 {
-		source, err = e.attemptFailureSource(ctx, task)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if source == 0 {
-		return nil, nil
-	}
-	a = e.newAttempt(task, nil)
-	a.entry, a.choiceSource, a.choiceAdmission = "attempt_choice", source, true
-	state, err := e.deps.Store.TaskExecution(ctx, ref(task))
-	if err != nil {
-		return nil, err
-	}
-	a.choiceGeneration = state.Generation
+	a := e.newAttempt(task, nil)
+	a.entry, a.choiceSource = "attempt_choice", source
 	return a, a.compareErr
 }
 
-func (e *Engine) attemptFailureSource(ctx context.Context, task graph.Task) (int64, error) {
-	runs, err := e.runsAfterRetry(ctx, task)
+// returnAttempt applies the only rule after an exhausted failure: retry, or split after a failed retry.
+func (e *Engine) returnAttempt(ctx context.Context, a *attemptState) outcome {
+	if err := e.answerExecution(ctx, a); err != nil {
+		return e.choiceOutcome(ctx, err)
+	}
+	run, eligible, err := e.attemptAdviceSource(ctx, a.task, a.choiceSource)
+	if err != nil {
+		return e.choiceOutcome(ctx, err)
+	}
+	if !eligible {
+		return e.choiceOutcome(ctx, fmt.Errorf("failure source is no longer an exhausted failure"))
+	}
+	state, err := e.deps.Store.TaskExecution(ctx, ref(a.task))
+	if err != nil {
+		return e.choiceOutcome(ctx, err)
+	}
+	if _, err := e.deps.Store.RecordAttemptAdvice(ctx, ref(a.task), a.choiceSource, e.deps.Clock.Now()); err != nil {
+		return e.choiceOutcome(ctx, err)
+	}
+	if _, err := e.deps.Store.StartAttemptAdvice(ctx, ref(a.task), a.choiceSource, state.Generation, e.deps.Clock.Now()); err != nil {
+		return e.choiceOutcome(ctx, err)
+	}
+	if err := e.loadModelTurn(ctx, a); err != nil {
+		return e.choiceOutcome(ctx, err)
+	}
+	if graph.ChooseFailure(run.Failure, a.modelTurn != nil, a.compare != nil) != graph.ChoiceSplit {
+		return e.retryAttempt(ctx, a, false)
+	}
+	seq, err := e.splitDecision(ctx, a)
+	if err != nil {
+		if choiceInterrupted(ctx, err) {
+			return e.choiceOutcome(ctx, err)
+		}
+		// The split-writing child is never rerun; its failure retries the already available next attempt.
+		e.deps.Logger.Warn("failure split fallback", "task", a.task.GoalID+"/"+a.task.ID, "reason", err.Error())
+		return e.retryAttempt(ctx, a, true)
+	}
+	return e.choiceOutcome(ctx, e.applyAttemptSplit(ctx, ref(a.task), a.choiceSource, seq))
+}
+
+// splitDecision runs one split-writing child and returns the decision it recorded.
+func (e *Engine) splitDecision(ctx context.Context, a *attemptState) (int64, error) {
+	child, err := e.attemptAdvice(ctx, a, a.choiceSource)
 	if err != nil {
 		return 0, err
 	}
-	runs = currentAttemptRuns(runs, task.Attempt)
-	for i := len(runs) - 1; i >= 0; i-- {
-		run := runs[i]
-		if !store.AttemptExecutionRoot(run) {
-			continue
-		}
-		if run.Status != "failed" {
-			return 0, nil
-		}
-		_, eligible, err := e.attemptAdviceSource(ctx, task, run.ID)
-		if err != nil || !eligible {
-			return 0, err
-		}
-		applied, err := e.deps.Store.AttemptChoiceApplied(ctx, ref(task), run.ID)
-		if err != nil || applied {
-			return 0, err
-		}
-		return run.ID, nil
+	decisions, err := e.deps.Store.Decisions(ctx, ref(a.task))
+	if err != nil {
+		return 0, err
 	}
-	return 0, nil
+	for _, decision := range decisions {
+		if decision.RunID == child.ID {
+			return decision.Seq, nil
+		}
+	}
+	return 0, fmt.Errorf("split child recorded no decision")
 }
 
-func (e *Engine) returnAttempt(ctx context.Context, a *attemptState) outcome {
-	choiceOutcome := e.choiceOutcome
-	if err := e.answerExecution(ctx, a); err != nil {
-		return choiceOutcome(ctx, err)
-	}
-	event, err := e.deps.Store.RecordAttemptAdvice(ctx, ref(a.task), a.choiceSource, e.deps.Clock.Now())
+func (e *Engine) retryAttempt(ctx context.Context, a *attemptState, fallback bool) outcome {
+	state, err := e.deps.Store.TaskExecution(ctx, ref(a.task))
 	if err != nil {
-		return choiceOutcome(ctx, err)
+		return e.choiceOutcome(ctx, err)
 	}
-	if a.choiceAdmission {
-		event, err = e.deps.Store.StartAttemptAdvice(ctx, ref(a.task), a.choiceSource, a.choiceGeneration, e.deps.Clock.Now())
-	} else {
-		event, err = e.deps.Store.LatestAttemptAdvice(ctx, ref(a.task), a.choiceSource)
-	}
+	plan, err := e.nextModelTurn(ctx, a, a.choiceSource, state.Generation)
 	if err != nil {
-		return choiceOutcome(ctx, err)
+		return e.choiceOutcome(ctx, err)
 	}
-	for {
-		if err := e.choiceAuthority(ctx, a, event); err != nil {
-			return choiceOutcome(ctx, err)
-		}
-		child, err := e.attemptAdviceRequest(ctx, a, a.choiceSource, event)
-		if err != nil {
-			return choiceOutcome(ctx, err)
-		}
-		var choice struct {
-			Verdict string `json:"verdict"`
-		}
-		if err := json.Unmarshal([]byte(child.Result), &choice); err != nil {
-			return choiceOutcome(ctx, err)
-		}
-		if choice.Verdict != "human" {
-			return choiceOutcome(ctx, e.applyAttemptChoice(ctx, a, child, choice.Verdict))
-		}
-		a.runID = a.choiceSource
-		expired, err := e.waitHumanAnswer(ctx, a)
-		if err != nil {
-			return choiceOutcome(ctx, err)
-		}
-		if expired {
-			return outcome{event: graph.Event{Kind: graph.AnswerWaitExpired}}
-		}
-		event, err = e.deps.Store.ContinueAttemptAdvice(ctx, ref(a.task), a.choiceSource, child.ID, a.choiceGeneration, e.deps.Clock.Now())
-		if err != nil {
-			return choiceOutcome(ctx, err)
-		}
+	if err := e.deps.Store.ApplyAttemptContinue(ctx, ref(a.task), a.choiceSource, plan, e.deps.Clock.Now(), fallback); err != nil {
+		return e.choiceOutcome(ctx, err)
 	}
+	return outcome{}
 }
 
 // Applying a choice is already atomic in Store; collection must not apply a second transition.
@@ -124,7 +101,7 @@ func (e *Engine) choiceOutcome(ctx context.Context, err error) outcome {
 	if err != nil && choiceInterrupted(ctx, err) {
 		return outcome{event: graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted}}
 	}
-	return outcome{choice: true, err: err}
+	return outcome{err: err}
 }
 
 func choiceInterrupted(ctx context.Context, err error) bool {
@@ -146,40 +123,4 @@ func choiceInterrupted(ctx context.Context, err error) bool {
 		return choiceInterrupted(ctx, cause)
 	}
 	return false
-}
-
-func (e *Engine) applyAttemptChoice(ctx context.Context, a *attemptState, child store.Run, verdict string) error {
-	decisions, err := e.deps.Store.Decisions(ctx, ref(a.task))
-	if err != nil {
-		return err
-	}
-	for _, decision := range decisions {
-		if decision.RunID != child.ID {
-			continue
-		}
-		if verdict == "split" {
-			return e.applyAttemptSplit(ctx, ref(a.task), a.choiceSource, decision.Seq)
-		}
-		if verdict != "continue" {
-			return fmt.Errorf("unknown attempt choice %q", verdict)
-		}
-		state, err := e.deps.Store.TaskExecution(ctx, ref(a.task))
-		if err != nil {
-			return err
-		}
-		if _, err := e.modelSettings(ctx, "implement"); err != nil {
-			return err
-		}
-		plan, err := e.nextModelTurn(ctx, a, a.choiceSource, decision.Seq, state.Generation)
-		if err != nil {
-			return err
-		}
-		return e.withDecisionLock(ctx, ref(a.task), func() error {
-			if _, err := e.publishDecisions(ctx, ref(a.task)); err != nil {
-				return err
-			}
-			return e.deps.Store.ApplyAttemptContinue(ctx, ref(a.task), a.choiceSource, decision.Seq, plan, e.deps.Clock.Now())
-		})
-	}
-	return fmt.Errorf("attempt choice has no recorded decision")
 }

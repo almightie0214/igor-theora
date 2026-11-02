@@ -30,13 +30,13 @@ func (s *Store) ApplyAttemptSplit(ctx context.Context, ref graph.TaskRef, source
 	if err != nil {
 		return err
 	}
-	applied, err := attemptChoiceApplied(ctx, tx, source)
+	applied, appliedDecision, err := attemptChoiceApplied(ctx, tx, source)
 	if err != nil {
 		return err
 	}
-	if applied != 0 {
-		if applied != decisionSeq {
-			return fmt.Errorf("failure source already has another applied decision")
+	if applied != "" {
+		if applied != string(graph.ChoiceSplit) || appliedDecision != choice.Seq {
+			return fmt.Errorf("failure source already has another applied choice")
 		}
 		return nil
 	}
@@ -134,6 +134,14 @@ func writeAttemptSplit(ctx context.Context, tx *sql.Tx, task graph.Task, sourceI
 	if err != nil {
 		return err
 	}
+	var split struct {
+		Split struct {
+			Tasks []json.RawMessage `json:"tasks"`
+		} `json:"split"`
+	}
+	if err := json.Unmarshal([]byte(choice.Choice), &split); err != nil {
+		return err
+	}
 	before, err := readGoalUpdateTasks(ctx, tx, task.GoalID)
 	if err != nil {
 		return err
@@ -160,6 +168,9 @@ func writeAttemptSplit(ctx context.Context, tx *sql.Tx, task graph.Task, sourceI
 		}
 	}
 	if err := writeExecutionSelection(ctx, tx, ExecutionRequest{Action: "start"}, refs, generation+1); err != nil {
+		return err
+	}
+	if err := writeFailureChoice(ctx, tx, sourceID, string(graph.ChoiceSplit), len(split.Split.Tasks), false, at); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE attempt_advice SET applied_decision=?,applied_verdict='split',applied_at=? WHERE run_id=?`, choice.Seq, timestamp(at), sourceID)

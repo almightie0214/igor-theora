@@ -63,19 +63,6 @@ func (s *Store) seedModelTurn(ctx context.Context, ref graph.TaskRef, plan Model
 	return tx.Commit()
 }
 
-// Model-cycle notes retain their complete payload in ScreenEvents.
-func (s *Store) cycleEvents(ctx context.Context) ([]Event, error) {
-	events, err := s.ScreenEvents(ctx, 0)
-	var out []Event
-	for _, event := range events {
-		var note map[string]json.RawMessage
-		if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && len(note["model_cycle"]) > 0 && note["model_cycle"][0] == '{' {
-			out = append(out, event)
-		}
-	}
-	return out, err
-}
-
 func (s *Store) seedChatMark(ctx context.Context, key string, ref graph.TaskRef, at time.Time) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

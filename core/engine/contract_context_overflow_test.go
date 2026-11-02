@@ -17,10 +17,6 @@ func caseContextOverflow(t *testing.T) {
 		}
 		return codex.Response{}, codex.ErrContextOverflow
 	})
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		requireText(t, requestText(req), "Kind: failure", "context_overflow")
-		return response(attemptAdviceReply(flowRequestID(req), "continue")), nil
-	})
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	out := f.e.attempt(f.ctx, f.task("t1"), nil)
@@ -35,14 +31,19 @@ func caseContextOverflow(t *testing.T) {
 }
 
 func checkContextChoice(t *testing.T, f *fixture, source int64, out outcome) {
-	if !out.choice || f.task("t1").Attempt != 2 || f.provider.count("t1/reviewer") != 1 {
-		t.Fatal("context did not use failure choice", out, f.task("t1"))
+	if out.err != nil || f.task("t1").Attempt != 2 || f.provider.count("t1/reviewer") != 0 {
+		t.Fatal("context did not retry the next attempt", out, f.task("t1"))
 	}
 	returnReader(t, f)
 	if countAttemptAdvice(t, f, source, false) != 1 || countAttemptAdvice(t, f, source, true) != 1 {
 		t.Fatal("source consumed more than once")
 	}
-	if pending, err := f.db.PendingAttemptChoice(f.ctx, ref(f.task("t1"))); err != nil || pending != 0 || f.provider.count("t1/reviewer") != 1 {
+	if pending, err := f.db.PendingAttemptChoice(f.ctx, ref(f.task("t1"))); err != nil || pending != 0 {
 		t.Fatal("reopen repeated context choice", pending, err)
+	}
+	notices, err := f.db.FailureChoiceNotices(f.ctx)
+	designOK(t, err)
+	if len(notices) != 1 || notices[0].Choice != "continue" || notices[0].Failure != string(graph.ContextOverflow) {
+		t.Fatal("context retry did not record its notice", notices)
 	}
 }

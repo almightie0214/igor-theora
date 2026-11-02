@@ -21,7 +21,6 @@ type AttemptAdvice struct {
 	Attempt           int       `json:"attempt"`
 	DefinitionHash    string    `json:"definition_hash"`
 	CommandGeneration int64     `json:"command_generation"`
-	AnswerInput       int64     `json:"answer_input,omitempty"`
 	At                time.Time `json:"at"`
 }
 
@@ -67,7 +66,7 @@ func recordAttemptAdvice(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, sou
 func readAttemptAdvice(ctx context.Context, tx *sql.Tx, run Run) (out AttemptAdvice, err error) {
 	out.SourceRun, out.Goal, out.Task, out.Attempt = run.ID, run.GoalID, run.TaskID, run.Attempt
 	var at string
-	err = tx.QueryRowContext(ctx, `SELECT definition_hash,command_generation,COALESCE(answer_input,0),at FROM attempt_advice WHERE run_id=?`, run.ID).Scan(&out.DefinitionHash, &out.CommandGeneration, &out.AnswerInput, &at)
+	err = tx.QueryRowContext(ctx, `SELECT definition_hash,command_generation,at FROM attempt_advice WHERE run_id=?`, run.ID).Scan(&out.DefinitionHash, &out.CommandGeneration, &at)
 	if err != nil {
 		return out, err
 	}
@@ -163,7 +162,7 @@ func checkFailureSource(ctx context.Context, tx *sql.Tx, parentID int64, payload
 	if err := checkAttemptAdvice(source, payload); err != nil {
 		return err
 	}
-	return checkAttemptAnswer(ctx, tx, source, payload)
+	return nil
 }
 
 func checkAttemptAdvice(run Run, payload string) error {
@@ -202,172 +201,20 @@ func currentAttemptAdvice(ctx context.Context, tx *sql.Tx, run Run, payload stri
 }
 
 func (value advisorValue) checkAttemptChoice() error {
-	if strings.TrimSpace(value.CallID) == "" || strings.TrimSpace(value.Reason) == "" {
-		return fmt.Errorf("failure choice requires call_id and reason")
+	if strings.TrimSpace(value.CallID) == "" || strings.TrimSpace(value.Reason) == "" || strings.TrimSpace(value.Instruction) == "" {
+		return fmt.Errorf("failure choice requires call_id, reason and instruction")
 	}
-	if value.Verdict == "human" {
-		if len(value.Split) != 0 {
-			return fmt.Errorf("human choice cannot contain split")
-		}
-		return value.checkTaskQuestion()
+	if value.Verdict != "split" {
+		return fmt.Errorf("failure choice requires a split verdict")
 	}
-	if strings.TrimSpace(value.Instruction) == "" {
-		return fmt.Errorf("failure choice requires next approach")
+	var split struct {
+		Tasks       []json.RawMessage `json:"tasks"`
+		Integration string            `json:"integration_spec"`
 	}
-	switch value.Verdict {
-	case "continue":
-		if len(value.Split) == 0 {
-			return nil
-		}
-	case "split":
-		var split struct {
-			Tasks       []json.RawMessage `json:"tasks"`
-			Integration string            `json:"integration_spec"`
-		}
-		if err := json.Unmarshal(value.Split, &split); err == nil && len(split.Tasks) > 0 && strings.TrimSpace(split.Integration) != "" {
-			return nil
-		}
+	if err := json.Unmarshal(value.Split, &split); err == nil && len(split.Tasks) > 0 && strings.TrimSpace(split.Integration) != "" {
+		return nil
 	}
-	return fmt.Errorf("failure choice requires continue, split or human with matching content")
-}
-
-func (s *Store) LatestAttemptAdvice(ctx context.Context, ref graph.TaskRef, sourceID int64) (out AttemptAdvice, err error) {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return out, err
-	}
-	defer rollback(tx, &err)
-	source, err := attemptAdviceSource(ctx, tx, ref, sourceID)
-	if err != nil {
-		return out, err
-	}
-	out, err = readAttemptAdvice(ctx, tx, source)
-	if err != nil {
-		return out, err
-	}
-	body, err := json.Marshal(out)
-	if err == nil {
-		err = checkFailureSource(ctx, tx, sourceID, string(body))
-	}
-	return out, err
-}
-
-// The answer remains queued for the next real implementation; this only links judgment.
-func (s *Store) ContinueAttemptAdvice(ctx context.Context, ref graph.TaskRef, sourceID, childID, generation int64, at time.Time) (out AttemptAdvice, err error) {
-	if at.IsZero() {
-		return out, fmt.Errorf("failure follow-up requires time")
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return out, err
-	}
-	defer rollback(tx, &err)
-	source, err := attemptAdviceSource(ctx, tx, ref, sourceID)
-	if err != nil {
-		return out, err
-	}
-	body, input, err := attemptHumanAnswer(ctx, tx, source, childID)
-	if err != nil {
-		return out, err
-	}
-	out, err = readAttemptAdvice(ctx, tx, source)
-	if err != nil {
-		return out, err
-	}
-	if err := checkFailureSource(ctx, tx, sourceID, body); err != nil {
-		return out, err
-	}
-	if out.AnswerInput == input {
-		return out, nil
-	}
-	identity, err := attemptAdviceAdmission(ctx, tx, source, generation)
-	if err != nil {
-		return out, err
-	}
-	if input <= out.AnswerInput {
-		return out, fmt.Errorf("failure answer moved backwards")
-	}
-	identity.AnswerInput = input
-	out, err = appendAttemptAdvice(ctx, tx, identity, at)
-	if err != nil {
-		return out, err
-	}
-	return out, tx.Commit()
-}
-
-// Answers are linked by durable input and question identities. The preceding
-// judgment's decision retains its submitted snapshot, including earlier answers.
-func checkAttemptAnswer(ctx context.Context, tx *sql.Tx, source Run, payload string) error {
-	for {
-		var advice AttemptAdvice
-		if err := json.Unmarshal([]byte(payload), &advice); err != nil {
-			return err
-		}
-		if advice.AnswerInput == 0 {
-			return nil
-		}
-		var child int64
-		if err := tx.QueryRowContext(ctx, `SELECT q.advisor_run FROM task_inputs i JOIN human_questions q ON q.id=i.source_question WHERE i.id=?`, advice.AnswerInput).Scan(&child); err != nil {
-			return err
-		}
-		body, input, err := attemptHumanAnswer(ctx, tx, source, child)
-		if err != nil {
-			return err
-		}
-		var prior AttemptAdvice
-		if err := json.Unmarshal([]byte(body), &prior); err != nil {
-			return err
-		}
-		if input != advice.AnswerInput || prior.AnswerInput >= input {
-			return fmt.Errorf("failure follow-up does not match its preceding human answer")
-		}
-		payload = body
-	}
-}
-
-func attemptHumanAnswer(ctx context.Context, tx *sql.Tx, source Run, childID int64) (body string, input int64, err error) {
-	var result string
-	err = tx.QueryRowContext(ctx, `SELECT d.situation,r.result
- FROM runs r JOIN advisor_requests ar ON ar.run_id=r.id JOIN decisions d ON d.run_id=r.id
- WHERE r.id=? AND r.parent_run=? AND r.goal_id=? AND r.task_id=? AND r.attempt=? AND r.round=?
- AND r.stage='advisor' AND r.status='succeeded' AND ar.advice_run=?`, childID, source.ID, LanesGoal, LanesTask, source.Attempt, source.Round, source.ID).Scan(&body, &result)
-	if err != nil {
-		return
-	}
-	if err = checkAttemptAdvice(source, body); err != nil {
-		return
-	}
-	var value advisorValue
-	if err = json.Unmarshal([]byte(result), &value); err != nil {
-		return
-	}
-	if err = value.check(source.ID, "failure", "succeeded"); err != nil {
-		return
-	}
-	if value.Verdict != "human" {
-		err = fmt.Errorf("follow-up requires a human failure choice")
-		return
-	}
-	var userRequest sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT i.id,t.request_id FROM human_questions q JOIN task_inputs i ON i.source_question=q.id
- LEFT JOIN design_turns t ON t.id=i.source_turn
- WHERE q.advisor_run=? AND i.goal_id=? AND i.task_id=? AND i.kind='human_answer'
- AND (i.source_turn IS NULL AND EXISTS(SELECT 1 FROM (`+runTaskSQL("i.source_run")+`) owner WHERE owner.goal_id=i.goal_id AND owner.task_id=i.task_id)
- OR EXISTS(SELECT 1 FROM design_chats c JOIN runs writer ON writer.id=t.run_id
- WHERE c.id=t.chat_id AND c.task_goal_id=i.goal_id AND c.task_id=i.task_id
- AND writer.stage='design' AND writer.goal_id=? AND writer.task_id=? AND t.kind IN ('','answer')
- AND (t.kind='' OR EXISTS(SELECT 1 FROM design_turns chosen WHERE chosen.id=t.source_turn_id AND chosen.chat_id=c.id AND chosen.decision IS NOT NULL))))
- ORDER BY i.id LIMIT 1`, childID, source.GoalID, source.TaskID, DesignGoal, DesignTask).Scan(&input, &userRequest)
-	if err == nil && userRequest.Valid {
-		err = checkDesignUserRequest(userRequest.String)
-	}
-	return
-}
-
-func appendAttemptAdvice(ctx context.Context, tx *sql.Tx, advice AttemptAdvice, at time.Time) (AttemptAdvice, error) {
-	advice.At = at.UTC().Truncate(time.Second)
-	result, err := tx.ExecContext(ctx, `UPDATE attempt_advice SET definition_hash=?,command_generation=?,answer_input=NULLIF(?,0),at=? WHERE run_id=?`, advice.DefinitionHash, advice.CommandGeneration, advice.AnswerInput, timestamp(at), advice.SourceRun)
-	return advice, affected(result, err, "update attempt advice")
+	return fmt.Errorf("split choice requires tasks and integration_spec")
 }
 
 // A newly admitted job can replace stale authority, never an already running judgment.
@@ -396,38 +243,18 @@ func (s *Store) StartAttemptAdvice(ctx context.Context, ref graph.TaskRef, sourc
 	if err := checkFailureSource(ctx, tx, sourceID, body); err != nil {
 		return out, err
 	}
-	var human bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runs r JOIN advisor_requests a ON a.run_id=r.id
- WHERE r.parent_run=? AND r.stage='advisor' AND r.status='succeeded' AND r.result->>'$.verdict'='human'
- AND a.advice_run=r.parent_run AND r.id>COALESCE((SELECT q.advisor_run FROM task_inputs i JOIN human_questions q ON q.id=i.source_question WHERE i.id=?),0))`, sourceID, out.AnswerInput).Scan(&human); err != nil {
-		return out, err
-	}
-	if human || identity.CommandGeneration == out.CommandGeneration {
+	if identity.CommandGeneration == out.CommandGeneration {
 		return out, nil
 	}
 	if identity.CommandGeneration < out.CommandGeneration {
 		return out, fmt.Errorf("failure admission generation moved backwards")
 	}
-	identity.AnswerInput = out.AnswerInput
-	out, err = appendAttemptAdvice(ctx, tx, identity, at)
-	if err != nil {
-		return out, err
+	identity.At = at.UTC().Truncate(time.Second)
+	result, err := tx.ExecContext(ctx, `UPDATE attempt_advice SET definition_hash=?,command_generation=?,at=? WHERE run_id=?`, identity.DefinitionHash, identity.CommandGeneration, timestamp(at), sourceID)
+	if err := affected(result, err, "update attempt advice"); err != nil {
+		return identity, err
 	}
-	return out, tx.Commit()
-}
-
-func (s *Store) AttemptChoiceApplied(ctx context.Context, ref graph.TaskRef, sourceID int64) (applied bool, err error) {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return false, err
-	}
-	defer rollback(tx, &err)
-	source, err := attemptAdviceSource(ctx, tx, ref, sourceID)
-	if err != nil {
-		return false, err
-	}
-	seq, err := attemptChoiceApplied(ctx, tx, source)
-	return seq != 0, err
+	return identity, tx.Commit()
 }
 
 // PendingAttemptChoice reads the current attempt before ordinary stage restoration.
@@ -471,11 +298,11 @@ func (s *Store) PendingAttemptChoice(ctx context.Context, ref graph.TaskRef) (so
 		if err := checkFailureSource(ctx, tx, source.ID, body); err != nil {
 			return 0, err
 		}
-		applied, err := attemptChoiceApplied(ctx, tx, source)
+		verdict, _, err := attemptChoiceApplied(ctx, tx, source)
 		if err != nil {
 			return 0, err
 		}
-		if applied == 0 {
+		if verdict == "" {
 			if sourceID != 0 && sourceID != source.ID {
 				return 0, fmt.Errorf("multiple unresolved failure requests")
 			}
@@ -485,18 +312,11 @@ func (s *Store) PendingAttemptChoice(ctx context.Context, ref graph.TaskRef) (so
 	return sourceID, nil
 }
 
-func attemptChoiceApplied(ctx context.Context, tx *sql.Tx, source Run) (int64, error) {
-	var seq int64
-	var verdict string
-	err := tx.QueryRowContext(ctx, `SELECT COALESCE(applied_decision,0),COALESCE(applied_verdict,'') FROM attempt_advice WHERE run_id=?`, source.ID).Scan(&seq, &verdict)
+// attemptChoiceApplied reports the applied verdict and, for a split, its decision.
+func attemptChoiceApplied(ctx context.Context, tx *sql.Tx, source Run) (verdict string, decision int64, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(applied_verdict,''),COALESCE(applied_decision,0) FROM attempt_advice WHERE run_id=?`, source.ID).Scan(&verdict, &decision)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
+		return "", 0, nil
 	}
-	if err != nil {
-		return 0, err
-	}
-	if seq != 0 {
-		_, err = attemptChoiceDecision(ctx, tx, source, seq, verdict)
-	}
-	return seq, err
+	return verdict, decision, err
 }

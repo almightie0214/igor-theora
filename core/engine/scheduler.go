@@ -51,9 +51,6 @@ func (e *Engine) Tick(ctx context.Context) (err error) {
 
 // Called under mu after startup, stop requests and completed work have been collected.
 func (e *Engine) schedule(ctx context.Context) error {
-	if err := e.returnBlockedAttempts(ctx); err != nil {
-		return err
-	}
 	if err := e.readControl(ctx); err != nil {
 		return err
 	}
@@ -109,7 +106,6 @@ func (e *Engine) admit(ctx context.Context) error {
 		return err
 	}
 	candidates, occupied = e.controlCandidates(ready, running)
-	candidates = e.choiceCandidates(ctx, candidates)
 	candidates, err = e.switchCandidates(ctx, candidates)
 	if err != nil {
 		return err
@@ -251,9 +247,6 @@ func (e *Engine) startTask(ctx context.Context, task graph.Task) error {
 	key := taskKey{task.GoalID, task.ID}
 	if task.Status == graph.Running {
 		a := e.continued[key]
-		if allowed, err := e.choiceStart(ctx, a); err != nil || !allowed {
-			return err
-		}
 		if e.pendingSwitch() && !implementEntry(a) {
 			return nil
 		}
@@ -269,7 +262,7 @@ func (e *Engine) startReady(ctx context.Context, task graph.Task) error {
 	r := ref(task)
 	prior, err := e.readyEntry(ctx, task)
 	if err != nil {
-		return e.choiceEntryError(task, err)
+		return err
 	}
 	if e.pendingSwitch() && !implementEntry(prior) {
 		return nil
@@ -328,9 +321,6 @@ func (e *Engine) collect(ctx context.Context) error {
 				j.done <- result // Retain ownership until publication/cleanup is confirmed.
 				return err
 			}
-			if e.choiceReturned(key, j, result) {
-				continue
-			}
 			if result.err != nil && result.event.Kind != graph.AttemptMerged && result.event.Kind != graph.ReviewPassed {
 				if j.userStop {
 					j.done <- result
@@ -340,6 +330,9 @@ func (e *Engine) collect(ctx context.Context) error {
 				return workerError(result.err)
 			}
 			delete(e.active, key)
+			if result.event.Kind == "" {
+				continue // The failure-choice writer already applied this lifecycle change.
+			}
 			if e.stopping && result.event.Failure == graph.Interrupted && !j.userStop {
 				continue // Keep running state for startup continuation or reset.
 			}
@@ -353,8 +346,8 @@ func (e *Engine) collect(ctx context.Context) error {
 }
 
 func (e *Engine) applyCompleted(ctx context.Context, task graph.Task, result outcome) error {
-	if result.choice {
-		return workerError(result.err)
+	if result.event.Kind == "" {
+		return workerError(result.err) // The failure-choice writer applied this lifecycle change already.
 	}
 	if result.event.Kind == graph.AnswerWaitExpired {
 		return e.applyAnswerWait(ctx, task)

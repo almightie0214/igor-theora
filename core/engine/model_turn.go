@@ -61,8 +61,8 @@ func (e *Engine) loadModelTurn(ctx context.Context, a *attemptState) error {
 	return err
 }
 
-// Only the apply writer may persist this plan; planning must not create a cycle source.
-func (e *Engine) nextModelTurn(ctx context.Context, a *attemptState, source, decision, generation int64) (store.ModelTurn, error) {
+// Only the apply writer may persist this plan.
+func (e *Engine) nextModelTurn(ctx context.Context, a *attemptState, source, generation int64) (store.ModelTurn, error) {
 	e.settingsMu.Lock()
 	s, version := e.settingsLocked(), e.settingsVersion
 	e.settingsMu.Unlock()
@@ -72,7 +72,7 @@ func (e *Engine) nextModelTurn(ctx context.Context, a *attemptState, source, dec
 		role = s.Roles.Implementer
 	}
 	chain := modelChain(role)
-	plan := store.ModelTurn{SourceRun: source, Attempt: a.task.Attempt + 1, DecisionSeq: decision,
+	plan := store.ModelTurn{SourceRun: source, Attempt: a.task.Attempt + 1,
 		Generation: generation, SettingsVersion: version, BasisIndex: -1, Reason: "basis_missing"}
 	if len(chain) == 0 {
 		return plan, fmt.Errorf("model turn requires implementer setup")

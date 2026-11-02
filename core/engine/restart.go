@@ -48,10 +48,7 @@ func (e *Engine) switchCandidates(ctx context.Context, candidates []graph.TaskRe
 				prior, err = e.readyEntry(ctx, task)
 			}
 			if err != nil {
-				if err = e.choiceEntryError(task, err); err != nil {
-					return nil, err
-				}
-				continue
+				return nil, err
 			}
 		}
 		if implementEntry(prior) {

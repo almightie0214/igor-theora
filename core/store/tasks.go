@@ -349,11 +349,10 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 func checkAttemptTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition) error {
 	reset := task.Status == graph.Running && tr.To == graph.ReadyStatus
 	retry := task.Status == graph.Blocked && !strings.HasPrefix(task.BlockedReason, "closed: ") && tr.Attempt == 0 && (tr.To == graph.ReadyStatus || tr.To == graph.Pending)
-	consuming := task.Status == graph.Running && graph.ConsumesAttempt(tr.Failure)
-	if !reset && !retry && !consuming {
+	if !reset && !retry {
 		return nil
 	}
-	owned, err := attemptTransitionOwned(ctx, tx, task, consuming)
+	owned, err := attemptTransitionOwned(ctx, tx, task)
 	if err != nil {
 		return err
 	}
@@ -363,16 +362,13 @@ func checkAttemptTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr
 	return nil
 }
 
-func attemptTransitionOwned(ctx context.Context, tx *sql.Tx, task graph.Task, consuming bool) (bool, error) {
+func attemptTransitionOwned(ctx context.Context, tx *sql.Tx, task graph.Task) (bool, error) {
 	var pending bool
 	if err := tx.QueryRowContext(ctx, humanExecutionSQL(humanTaskSQL)+`SELECT EXISTS(SELECT 1 FROM execution_runs r JOIN attempt_advice a ON a.run_id=r.id
- WHERE r.parent_run IS NULL AND a.applied_decision IS NULL)`, task.GoalID, task.ID).Scan(&pending); err != nil {
+ WHERE r.parent_run IS NULL AND a.applied_verdict IS NULL)`, task.GoalID, task.ID).Scan(&pending); err != nil {
 		return false, err
 	}
 	if pending {
-		return true, nil
-	}
-	if consuming {
 		return true, nil
 	}
 	return terminalAttemptFailure(ctx, tx, task)
@@ -415,8 +411,8 @@ func attemptResetOwned(ctx context.Context, tx *sql.Tx, run Run) (bool, error) {
 	if result.PublicationUnknown || !graph.ConsumesAttempt(run.Failure) {
 		return false, nil
 	}
-	applied, err := attemptChoiceApplied(ctx, tx, run)
-	if err != nil || applied != 0 {
+	applied, _, err := attemptChoiceApplied(ctx, tx, run)
+	if err != nil || applied != "" {
 		return false, err
 	}
 	// A continuation stays in the running attempt; Reset must not erase its source.

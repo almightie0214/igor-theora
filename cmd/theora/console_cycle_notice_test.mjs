@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import {run,flush,move,$,document,rows,push,writes,snapshot,sourceInboxes,location} from './console_dom_fixture.mjs';
 
 run('t=consoleText');
-const text='구현 모델을 처음으로 한 바퀴 돌았습니다. 새 대화로 작업을 이어 갔습니다.';
-const notice={kind:'model_cycle',key:'model-cycle:42',goal:'g',task:'t',seq:1,task_title:'Task',title:'모델 첫 순환',text,run:7,at:'2026-01-02T03:04:05Z'};
+const text='T-1: empty_candidate — 다음 모델로 다시 시도한다';
+const notice={kind:'failure_choice',key:'failure-choice:42',goal:'g',task:'t',seq:1,task_title:'Task',text,run:7,at:'2026-01-02T03:04:05Z'};
 snapshot.inbox=[notice];sourceInboxes.set('B',[{...notice}]);
 await move('/tasks?project=A');await push();if($('inbox').hidden)$('bell').click();
 assert.equal($('inbox-count').textContent,'2');
-assert.ok($('inbox').textContent.includes('모델 첫 순환'));
+assert.ok($('inbox').textContent.includes('실패 처리'));
 assert.ok($('inbox').textContent.includes(text));
 // A historical budget block does not change the informational notice.
 assert.equal(rows[1].blocked_reason,'budget_exhausted: fixture');
@@ -34,4 +34,4 @@ await push();
 assert.equal(document.querySelector('#inbox [data-action="cycle-open"][data-source="B"]'),null);
 const all=document.querySelector('#inbox [data-action="inbox-dismiss-all"]');all.click();await flush();
 assert.equal($('inbox-count').hidden,true);assert.equal(document.activeElement,$('bell'));
-console.log('PASS cycle notice: informational text, source-specific Task log navigation, no answer/approval/budget actions, independent dismiss and mark-all');
+console.log('PASS failure choice notice: informational text, source-specific Task log navigation, no answer/approval/budget actions, independent dismiss and mark-all');

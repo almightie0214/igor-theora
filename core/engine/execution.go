@@ -137,7 +137,7 @@ func (e *Engine) startPaused(ctx context.Context, task graph.Task) error {
 	if prior == nil {
 		prior, err = e.restartAttempt(ctx, task)
 		if err != nil {
-			return e.choiceEntryError(task, err)
+			return err
 		}
 	}
 	if e.pendingSwitch() && !implementEntry(prior) {

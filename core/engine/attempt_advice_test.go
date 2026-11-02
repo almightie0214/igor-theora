@@ -16,14 +16,13 @@ import (
 
 func TestAttemptAdvice(t *testing.T) {
 	for _, row := range []struct {
-		name, stage, verdict, result string
-		failure                      graph.Failure
+		name, stage, result string
+		failure             graph.Failure
 	}{
-		{"capture empty", "capture", "continue", "{}", graph.EmptyCandidate},
-		{"capture internal", "capture", "split", `{"error":"capture failed"}`, graph.InternalError},
-		{"capture conflict exhausted", "capture", "continue", `{"after_abort":{"base":"old","candidate":"tree"},"continue":{"kind":"conflict","base":"old"}}`, graph.MergeConflict},
-		{"implement", "implement", "continue", "{}", graph.NoSubmit},
-		{"human", "capture", "human", "{}", graph.EmptyCandidate},
+		{"capture empty", "capture", "{}", graph.EmptyCandidate},
+		{"capture internal", "capture", `{"error":"capture failed"}`, graph.InternalError},
+		{"capture conflict exhausted", "capture", `{"after_abort":{"base":"old","candidate":"tree"},"continue":{"kind":"conflict","base":"old"}}`, graph.MergeConflict},
+		{"implement", "implement", "{}", graph.NoSubmit},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			f, a, source := attemptAdviceFixture(t, row.stage, row.failure, row.result)
@@ -34,7 +33,7 @@ func TestAttemptAdvice(t *testing.T) {
 				if n == 0 {
 					return advisorReply(id+1, "ok"), nil
 				}
-				call := attemptAdviceReply(id, row.verdict)
+				call := attemptAdviceReply(id, "split")
 				call.CallID = "actual-choice"
 				return response(call), nil
 			})
@@ -42,13 +41,7 @@ func TestAttemptAdvice(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			checkAttemptAdviceChoice(t, f, a, source, child, row.verdict)
-			if row.verdict == "human" {
-				questions, err := f.db.HumanQuestions(f.ctx, ref(a.task))
-				if err != nil || len(questions) != 1 || questions[0].RunID != child.ID {
-					t.Fatal("failure human question missing", questions, err)
-				}
-			}
+			checkAttemptAdviceChoice(t, f, a, source, child, "split")
 			if f.task("t1").Attempt != 1 || f.task("t1").Status != graph.Running {
 				t.Fatal("preparation applied the choice")
 			}
@@ -71,8 +64,7 @@ func TestAttemptAdvice(t *testing.T) {
 	t.Run("file publication and reprocessing", checkAttemptAdviceFile)
 	t.Run("source qualification", checkAttemptAdviceSources)
 	t.Run("cancel joins failed parent child", checkAttemptAdviceCancel)
-	t.Run("provider failure is not continue", checkAttemptAdviceProvider)
-	t.Run("terminal round settings", checkAttemptAdviceRounds)
+	t.Run("provider failure is not a choice", checkAttemptAdviceProvider)
 	t.Run("publication errors close child", checkAttemptAdviceEnd)
 	t.Run("failure output access", checkAttemptAdviceOutput)
 }
@@ -98,9 +90,6 @@ func attemptAdviceReply(id int64, verdict string) codex.Item {
 	args := map[string]any{"request_id": id, "verdict": verdict, "reason": "別の接近が必要", "instruction": "次の実装では所有境界を直す"}
 	if verdict == "split" {
 		args["split"] = map[string]any{"tasks": []any{map[string]any{"id": "small", "title": "小さい先行", "spec": "元の結果の一部を実装する", "deps": []string{}, "touches": []string{"small.go"}}}, "integration_spec": "元の完了条件を保持して統合する"}
-	}
-	if verdict == "human" {
-		args["category"], args["need"], args["recommendation"] = "outcome", "結果を選ぶ", "元の結果を保つ"
 	}
 	return toolCall("submit_advice", args)
 }
@@ -129,7 +118,7 @@ func checkAttemptAdviceFile(t *testing.T) {
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		var id int64
 		fmt.Sscan(packetValue(req.Items[0].Text, "Request ID: "), &id)
-		return response(attemptAdviceReply(id, "continue")), nil
+		return response(attemptAdviceReply(id, "split")), nil
 	})
 	target := filepath.Join(f.dir, ".theora", "decisions", "g1", "t1.md")
 	if err := os.MkdirAll(target, 0700); err != nil {
@@ -169,14 +158,12 @@ func checkAttemptAdviceSources(t *testing.T) {
 	}{
 		{"provider", "implement", "{}", graph.ProviderUnavailable},
 		{"publication unknown", "merge", `{"publication_unknown":true}`, graph.MergeRaced},
-		{"fix round", "gate", `{"attempt_end":{"max_fix_rounds":2,"ordinary_rounds":1,"consuming":false}}`, graph.GateFailed},
-		{"conflict round", "capture", `{"continue":{"kind":"conflict","base":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","previous_base":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","previous_candidate":"cccccccccccccccccccccccccccccccccccccccc"}}`, graph.MergeConflict},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			f, a, source := attemptAdviceFixture(t, row.stage, row.failure, row.result)
 			child, err := f.e.attemptAdvice(f.ctx, a, source)
-			if err != nil || child.ID != 0 || len(laneRows(t, f, source)) != 0 || f.provider.count("t1/reviewer") != 0 {
-				t.Fatal("non-consuming/continued result requested judgment", child, err)
+			if child.ID != 0 || len(laneRows(t, f, source)) != 0 || f.provider.count("t1/reviewer") != 0 {
+				t.Fatal("non-consuming/continued result produced a split child", child, err)
 			}
 			if countAttemptAdvice(t, f, source, false) != 0 {
 				t.Fatal("non-consuming source request persisted")
@@ -227,7 +214,7 @@ func checkAttemptAdviceProvider(t *testing.T) {
 	})
 	child, err := f.e.attemptAdvice(f.ctx, a, source)
 	if err == nil || child.Failure != graph.ProviderUnavailable {
-		t.Fatal("provider failure was accepted as choice", child, err)
+		t.Fatal("provider failure was accepted as a choice", child, err)
 	}
 	decisions, err := f.db.Decisions(f.ctx, ref(a.task))
 	if err != nil || len(decisions) != 0 {

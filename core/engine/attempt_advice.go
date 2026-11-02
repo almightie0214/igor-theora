@@ -72,54 +72,16 @@ func (e *Engine) attemptAdviceSource(ctx context.Context, task graph.Task, sourc
 	if err != nil {
 		return store.Run{}, false, err
 	}
-	runs = currentAttemptRuns(runs, task.Attempt)
-	for i, run := range runs {
+	for _, run := range currentAttemptRuns(runs, task.Attempt) {
 		if run.ID != sourceID {
 			continue
 		}
 		if !store.AttemptExecutionRoot(run) || run.Status != "failed" || run.FinishedAt.IsZero() {
 			return run, false, fmt.Errorf("attempt advice requires its terminated main failure run")
 		}
-		var result struct {
-			PublicationUnknown bool `json:"publication_unknown"`
-		}
-		if err := json.Unmarshal(normalizeResult(run.Result), &result); err != nil {
-			return run, false, err
-		}
-		if !graph.ConsumesAttempt(run.Failure) || result.PublicationUnknown {
-			return run, false, nil
-		}
-		continued, err := e.attemptAdviceContinuation(ctx, run, runs[:i+1], runs[i+1:])
-		return run, !continued && err == nil, err
+		return run, graph.ConsumesAttempt(run.Failure), nil
 	}
 	return store.Run{}, false, fmt.Errorf("attempt advice source does not belong to this Task execution")
-}
-
-func (e *Engine) attemptAdviceContinuation(ctx context.Context, run store.Run, before, after []store.Run) (bool, error) {
-	if run.Failure == graph.GateFailed || run.Failure == graph.ReviewRejected {
-		return e.attemptAdviceRound(ctx, run, before, after)
-	}
-	a := &attemptState{}
-	if conflictContinue(run) != nil {
-		if err := applyConflictNext(a, run); err != nil {
-			return false, err
-		}
-		return true, nil
-	}
-	if mergeContinue(run) == nil {
-		return false, nil
-	}
-	var gates []store.Run
-	for _, candidate := range after {
-		if !integrationGate(candidate) {
-			break
-		}
-		gates = append(gates, candidate)
-	}
-	if err := applyMergedNext(a, run, gates); err != nil {
-		return false, err
-	}
-	return true, nil
 }
 
 func (e *Engine) attemptAdviceHistory(ctx context.Context, a *attemptState) (string, error) {
