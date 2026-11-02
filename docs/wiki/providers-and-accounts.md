@@ -1,5 +1,5 @@
 ---
-description: 지원 provider와 인증 파일, 계정 순서·모델 사슬 선택, 요청 재시도와 실패 분류, 사용량 관측, 응답 모델 기록(served)을 설명한다
+description: 지원 provider와 인증 파일, 계정 순서·모델 사슬 선택, Chat Completions 요청 본문과 도구 인자 JSON 보장, 요청 재시도와 실패 분류, 사용량 관측, 응답 모델 기록(served)을 설명한다
 ---
 
 # Provider와 계정
@@ -56,6 +56,13 @@ Codex API 키 요청의 `prompt_cache_key`는 최대 64자다. 내부 식별자�
 - `core/codex/contract_responses_protocol_test.go`의 `CacheIdentity`는 프로젝트 접두가 있는 대화·Task, 후속 요청, 다른 프로젝트·역할, `RunID` 대체, refresh와 OAuth 헤더 일치를 HTTP fixture로 검사하도록 작성됐다. fixture는 64자 초과를 400으로 거부한다. `core/codex/provider_fixture_test.go`는 OAuth와 키 본문의 일치를, `cmd/theora/account_switch_contract_test.go`는 계정 전환 중 전송 헤더를 검사한다. 이 위키 작업에서 테스트를 실행하지는 않았다.
 
 설계에는 수정 전 별도의 실제 API probe에서 64자 합성 키가 수용됐다고 기록되어 있다. 이는 변경된 Theora의 운영 호출이나 캐시 적중을 확인한 증거는 아니다. 전송 키가 바뀐 직후 이전 캐시의 적중이 일시적으로 줄 수 있으며, 계정 정책·내부 식별자·운영 상태는 이 변경의 대상이 아니다.
+
+## Chat Completions 요청 본문 (Hive)
+
+Hive는 Responses 본문 대신 `core/codex/completions.go`의 `completionsBody`로 만든 Chat Completions 본문을 쓴다. 공통 `Request`의 항목(`Item`)을 `completionChat.add`가 메시지로 옮기고, 연속한 assistant 글과 `function_call`은 한 assistant 메시지(`content`와 하나의 `tool_calls` 목록)로 합친다. `reasoning` 항목은 이 방식에 저장된 생각을 실을 필드가 없어 버린다. `completionToolsFirst`는 도구 결과를 자기 호출 바로 뒤로 당기고 사이에 끼어든 안내(user 메시지 등)를 그 뒤로 보낸다. 이 방식이 도구 결과를 해당 호출 직후에만 받기 때문이다.
+
+- **도구 인자는 항상 JSON이다.** 이전 응답에서 모아 둔 `Item.Arguments`를 다시 보낼 때 `completionArguments`가 `json.Valid`로 검사한다. 유효하면 원문 그대로 보내고, 스트림이 끊기거나 모델이 깨뜨려 JSON이 아닌 원문(예: `{"path":`)이면 그 원문 전체를 JSON 문자열 값으로 다시 감싸(`json.Marshal`) 보낸다. 깨진 인자를 그대로 재전송하지 않으려는 선택이다(설계 파일을 읽지 못해 서버가 실제로 어떻게 반응했는지는 확인하지 못했다). 호출 자체와 `call_id` 짝은 지키고 원문은 잃지 않는다. 원문 복구나 교정은 하지 않는다.
+- **검증 위치.** `core/codex/contract_completions_protocol_test.go`의 요청 본문 사례(`checkCompletionsRequestBody`)가 유효한 인자(`{"path":"a"}`)는 그대로, 끊긴 인자(`{"path":`)는 `"{\"path\":"` 문자열로 나가는 전체 본문을 기대값과 비교한다. 이 위키 작업에서 테스트를 실행하지는 않았고, 설계 파일 `docs/design/completions-valid-arguments.md`는 저장소에서 읽지 못했다. 실제 Hive 서버가 감싼 문자열 인자를 어떻게 받아들이는지는 확인하지 못했다.
 
 ## 계정 추가 화면
 
