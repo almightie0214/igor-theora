@@ -212,7 +212,7 @@ func (e *Engine) bestTaskSource(ctx context.Context, a *attemptState, repo Git, 
 func attemptNumbers(runs []store.Run, current int) map[int]bool {
 	seen := map[int]bool{current: true}
 	for _, run := range runs {
-		if run.Stage != "maestro" && run.Attempt > 0 {
+		if run.Attempt > 0 {
 			seen[run.Attempt] = true
 		}
 	}
@@ -242,7 +242,7 @@ func recordedCommit(runs []store.Run, attempt int, skip int64) (commit, base str
 	base = latestBase(runs, attempt, skip)
 	var best int64
 	for _, run := range runs {
-		if run.ID == skip || run.Attempt != attempt || run.Stage == "maestro" || run.ID < best {
+		if run.ID == skip || run.Attempt != attempt || run.ID < best {
 			continue
 		}
 		found, ok := recordedOnRun(run)
@@ -312,7 +312,7 @@ func latestBase(runs []store.Run, attempt int, skip int64) string {
 	var best int64
 	base := ""
 	for _, run := range runs {
-		if run.ID == skip || run.Attempt != attempt || run.Stage == "maestro" || integrationGate(run) {
+		if run.ID == skip || run.Attempt != attempt || integrationGate(run) {
 			continue
 		}
 		var value struct {
@@ -348,7 +348,7 @@ func (e *Engine) recordedSourceState(a *attemptState, runs []store.Run, attempt 
 	state := &taskGitState{Path: path, Branch: branch, Head: head}
 	var id int64
 	for _, run := range runs {
-		if run.Attempt != attempt || run.ID == a.runID || run.Stage == "maestro" {
+		if run.Attempt != attempt || run.ID == a.runID {
 			continue
 		}
 		if run.ID > id {
@@ -454,7 +454,7 @@ func (e *Engine) markInheritedPacket(a *attemptState, head string, note *headSyn
 func sourceFailure(runs []store.Run, attempt int) graph.Failure {
 	var kind graph.Failure
 	for _, run := range runs {
-		if run.Attempt != attempt || run.Stage == "maestro" || run.Failure == "" {
+		if run.Attempt != attempt || run.Failure == "" {
 			continue
 		}
 		if run.Failure == graph.Interrupted || run.Failure == graph.ProviderUnavailable || run.Failure == graph.ProviderRejected {

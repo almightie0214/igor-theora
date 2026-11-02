@@ -431,7 +431,7 @@ func caseCompareMetadataRejected(t *testing.T) {
 			a := f.e.newAttempt(f.task("t1"), nil)
 			err := f.e.runAttemptStages(f.ctx, a, true)
 			designOK(t, f.e.closeStage(f.ctx, a, err, ""))
-			runs := taskAttemptRuns(f.runs("t1"))
+			runs := f.runs("t1")
 			if len(runs) != 1 || runs[0].Stage != "prepare" || runs[0].Failure != graph.InternalError || !strings.Contains(runs[0].Result, "compare") {
 				t.Fatal("invalid compare not recorded", runs)
 			}

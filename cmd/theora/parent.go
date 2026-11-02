@@ -154,7 +154,7 @@ func replacementFailed(code int, previous string, elapsed time.Duration) bool {
 	return code != 3 && previous != "" && elapsed <= 10*time.Second
 }
 
-// A busy wake port requires operator action, not a child restart or Maestro.
+// A busy wake port requires operator action, not a child restart.
 func parentExit(ctx context.Context, project string, code int, stderr []byte, err error) (int, error, string) {
 	if reason, stopErr := parentHalt(ctx, project); reason != "" {
 		return resultCode(stopErr), stopErr, reason

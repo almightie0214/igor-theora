@@ -357,7 +357,6 @@ func checkRunFinishRoundTrip(t *testing.T) {
 		stage   string
 	}{
 		{"succeeded", "", "gate"}, {"interrupted", graph.Interrupted, "gate"}, {"failed", graph.ProviderUnavailable, "gate"}, {"failed", graph.CompactionFailed, "gate"}, {"failed", graph.ConflictUnresolved, "gate"},
-		{"interrupted", graph.Interrupted, "maestro"},
 	} {
 		want := Run{GoalID: "g", TaskID: "a", Attempt: 1, Round: 1, Stage: ending.stage, StartedAt: at, Worktree: "tree", BaseCommit: "base", CandidateCommit: "candidate", MergedCommit: "merged"}
 		id, err := s.StartRun(ctx, want)

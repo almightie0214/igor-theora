@@ -31,17 +31,9 @@ type retroTask struct {
 	touches []string
 	deps    []string
 	runs    []Run
-	notes   []retroNote
-}
-
-type retroNote struct {
-	id    int64
-	at    time.Time
-	human bool
 }
 
 type retroResult struct {
-	Action   string `json:"action"`
 	Output   string `json:"output"`
 	Findings []struct {
 		Reraises int    `json:"reraises"`
@@ -67,7 +59,6 @@ type retroHistory struct {
 	tasks   map[string]*retroTask
 	runs    []Run
 	results map[int64]retroResult
-	parents map[int64]bool
 	usage   map[int64]Usage
 }
 
@@ -81,7 +72,7 @@ func (s *Store) RetroMetrics(ctx context.Context, since, until time.Time, shared
 		return metrics, fmt.Errorf("begin retro metrics: %w", err)
 	}
 	defer rollback(tx, &err)
-	h := retroHistory{tasks: make(map[string]*retroTask), results: make(map[int64]retroResult), parents: make(map[int64]bool)}
+	h := retroHistory{tasks: make(map[string]*retroTask), results: make(map[int64]retroResult)}
 	if err = h.readTasks(ctx, tx); err != nil {
 		return metrics, err
 	}
@@ -94,9 +85,6 @@ func (s *Store) RetroMetrics(ctx context.Context, since, until time.Time, shared
 	if err = h.readEdges(ctx, tx); err != nil {
 		return metrics, err
 	}
-	if err = h.readNotes(ctx, tx); err != nil {
-		return metrics, err
-	}
 	if err = metrics.readQuestions(ctx, tx); err != nil {
 		return metrics, err
 	}
@@ -104,7 +92,6 @@ func (s *Store) RetroMetrics(ctx context.Context, since, until time.Time, shared
 		return metrics, fmt.Errorf("finish retro snapshot: %w", err)
 	}
 	metrics.taskMetrics(h, shared)
-	metrics.waitMetrics(h)
 	metrics.runMetrics(h)
 	if err = metrics.missedMetrics(h); err != nil {
 		return metrics, err
@@ -206,45 +193,6 @@ func (h *retroHistory) readEdges(ctx context.Context, tx *sql.Tx) error {
 		}
 		t := h.tasks[goal+"/"+task]
 		t.deps = append(t.deps, depGoal+"/"+dep)
-	}
-	return rows.Err()
-}
-
-func (h *retroHistory) readNotes(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, `SELECT r.goal_id,r.task_id,e.run_id,e.at,e.payload FROM events e JOIN runs r ON r.id=e.run_id WHERE e.kind='note'`)
-	if err != nil {
-		return fmt.Errorf("query retro notes: %w", err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var goal, task, at, payload string
-		var n retroNote
-		if err := rows.Scan(&goal, &task, &n.id, &at, &payload); err != nil {
-			return err
-		}
-		var note struct {
-			Answer  struct{ By string }         `json:"operator_answer"`
-			Budget  struct{ By string }         `json:"budget_grant"`
-			Lines   struct{ By string }         `json:"line_grant"`
-			Action  struct{ By, Action string } `json:"operator_action"`
-			Trigger struct{ Kind string }       `json:"maestro_trigger"`
-		}
-		// Other notes may be plain text; they cannot release a Task.
-		if json.Unmarshal([]byte(payload), &note) != nil {
-			continue
-		}
-		if note.Trigger.Kind == "parent" {
-			h.parents[n.id] = true
-		}
-		n.human = note.Answer.By == "human" || note.Budget.By == "human" || note.Lines.By == "human" || note.Action.By == "human" && note.Action.Action == "retry"
-		if !n.human {
-			continue
-		}
-		if n.at, err = time.Parse(time.RFC3339, at); err != nil {
-			return fmt.Errorf("retro note time: %w", err)
-		}
-		t := h.tasks[goal+"/"+task]
-		t.notes = append(t.notes, n)
 	}
 	return rows.Err()
 }

@@ -63,7 +63,7 @@ func (e *Engine) attemptRoundCounts(ctx context.Context, a *attemptState) (int, 
 	if err != nil {
 		return 0, 0, err
 	}
-	ordinary, conflicts := roundCounts(taskAttemptRuns(runs), a.round)
+	ordinary, conflicts := roundCounts(runs, a.round)
 	return ordinary, conflicts, nil
 }
 

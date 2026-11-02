@@ -280,7 +280,7 @@ func testExecutionAutoUpdateRace(t *testing.T) {
 		updated := make(chan error, 1)
 		go func() {
 			<-begin
-			_, err := other.UpdateGoal(ctx, data, "maestro")
+			_, err := other.UpdateGoal(ctx, data, "designer")
 			updated <- err
 		}()
 		close(begin)
@@ -353,7 +353,7 @@ func testExecutionAutoUpdate(t *testing.T) {
 	}
 	generation = autoStartCommand(t, s, true, generation)
 	data := []byte(`{"id":"g","add":[{"id":"b","title":"b","spec":"b","touches":["g/b"],"deps":["a"]}]}`)
-	if _, err := s.UpdateGoal(ctx, data, "maestro"); err != nil {
+	if _, err := s.UpdateGoal(ctx, data, "designer"); err != nil {
 		t.Fatal(err)
 	}
 	checkExecutionSelected(t, s, "g", "a", false, 3)
@@ -516,7 +516,7 @@ func testExecutionRestart(t *testing.T) {
 		t.Fatalf("selection overwrote lifecycle: %+v %v", after, err)
 	}
 	checkExecutionSelected(t, s, "compare", "arm", true, 19)
-	for _, ref := range []graph.TaskRef{{GoalID: BriefGoal, ID: BriefTask}, {GoalID: DesignGoal, ID: DesignTask}, {GoalID: RetroGoal, ID: RetroTask}} {
+	for _, ref := range []graph.TaskRef{{GoalID: DesignGoal, ID: DesignTask}, {GoalID: RetroGoal, ID: RetroTask}} {
 		checkExecutionSelected(t, s, ref.GoalID, ref.ID, true, 20)
 	}
 	for _, target := range []string{"compare/arm", DesignGoal + "/" + DesignTask} {

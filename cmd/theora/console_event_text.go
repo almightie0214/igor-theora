@@ -18,17 +18,13 @@ func consoleEventSummary(event store.Event) (string, string) {
 		return event.Kind, consoleCut(event.Payload, 160)
 	}
 	var note struct {
-		Maestro string `json:"maestro"`
-		Grant   *struct {
+		Grant *struct {
 			By   string         `json:"by"`
 			Over map[string]int `json:"over"`
 		} `json:"line_grant"`
 	}
 	if json.Unmarshal([]byte(event.Payload), &note) != nil {
 		return consoleNoteText(event.Payload)
-	}
-	if note.Maestro == "limit reached" {
-		return consoleRoleName(lang.Current(), "maestro"), lang.Text(lang.Current(), "한도 도달")
 	}
 	if note.Grant == nil {
 		return consoleNoteText(event.Payload)

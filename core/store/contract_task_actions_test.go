@@ -31,7 +31,7 @@ func TestTaskActions(t *testing.T) {
 }
 
 func checkStoreWritesRecordBy(t *testing.T) {
-	for _, by := range []string{"human", "maestro"} {
+	for _, by := range []string{"human", "designer"} {
 		t.Run(by, func(t *testing.T) {
 			s := newStore(t)
 			ref, firstRun := askedTask(t, s)

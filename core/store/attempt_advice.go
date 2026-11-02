@@ -129,7 +129,7 @@ func AttemptExecutionRoot(run Run) bool {
 		return false
 	}
 	switch run.Stage {
-	case "maestro", "grade", "goal_review", "release", "brief", "watch", "land", "curate", "design", "retro", "design_review", "check", "wiki", "advisor":
+	case "grade", "goal_review", "curate", "design", "retro", "design_review", "check", "wiki", "advisor":
 		return false
 	}
 	return true

@@ -38,10 +38,8 @@ func caseConsoleTaskDepsAndStage(t *testing.T) {
 	transitionTask(t, s, a, graph.Event{Kind: graph.AttemptStarted})
 	transitionTask(t, s, a, graph.Event{Kind: graph.AttemptMerged, Commit: "merged"})
 	transitionTask(t, s, b, graph.Event{Kind: graph.AttemptStarted})
-	for _, stage := range []string{"review", "maestro"} {
-		if _, err := s.StartRun(context.Background(), store.Run{GoalID: "g", TaskID: "b", Attempt: 1, Round: 3, Stage: stage, StartedAt: time.Now()}); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := s.StartRun(context.Background(), store.Run{GoalID: "g", TaskID: "b", Attempt: 1, Round: 3, Stage: "review", StartedAt: time.Now()}); err != nil {
+		t.Fatal(err)
 	}
 	d, err := consoleSnapshot(context.Background(), s, dir)
 	if err != nil {

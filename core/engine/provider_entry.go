@@ -13,7 +13,6 @@ func (e *Engine) providerEntry(ctx context.Context, task graph.Task) (*attemptSt
 	if err != nil {
 		return nil, err
 	}
-	runs = taskAttemptRuns(runs)
 	if len(runs) == 0 || !providerFailure(runs[len(runs)-1]) {
 		return nil, nil
 	}

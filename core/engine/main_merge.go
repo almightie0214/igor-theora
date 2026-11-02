@@ -136,7 +136,6 @@ func (e *Engine) pendingMerge(ctx context.Context, task graph.Task) (*attemptSta
 	if err != nil {
 		return nil, err
 	}
-	runs = taskAttemptRuns(runs)
 	for i := len(runs) - 1; i >= 0; i-- {
 		if integrationGate(runs[i]) {
 			continue

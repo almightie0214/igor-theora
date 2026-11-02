@@ -214,9 +214,6 @@ func (e *Engine) markSourceChanged(ctx context.Context, a *attemptState, source 
 func (e *Engine) changedTaskAttempts(ctx context.Context, runs []store.Run) (map[int]bool, error) {
 	bad := map[int]bool{}
 	for _, run := range runs {
-		if run.Stage == "maestro" {
-			continue
-		}
 		events, err := e.deps.Store.Events(ctx, run.ID)
 		if err != nil {
 			return nil, err
@@ -310,7 +307,7 @@ func (e *Engine) taskGitNotes(ctx context.Context, runs []store.Run, attempt, ro
 	var id int64
 	changed := false
 	for _, run := range runs {
-		if run.Attempt != attempt || run.Stage == "maestro" {
+		if run.Attempt != attempt {
 			continue
 		}
 		events, err := e.deps.Store.Events(ctx, run.ID)

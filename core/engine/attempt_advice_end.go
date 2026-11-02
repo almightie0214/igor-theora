@@ -66,7 +66,7 @@ func (e *Engine) attemptAdviceRound(ctx context.Context, run store.Run, before, 
 			return false, err
 		}
 	}
-	ordinary, _ := roundCounts(taskAttemptRuns(append([]store.Run(nil), before...)), run.Round)
+	ordinary, _ := roundCounts(append([]store.Run(nil), before...), run.Round)
 	if end.MaxFixRounds < 1 || end.OrdinaryRounds != ordinary || end.Consuming != (ordinary >= end.MaxFixRounds) {
 		return false, fmt.Errorf("run %d missing or invalid terminal round decision", run.ID)
 	}

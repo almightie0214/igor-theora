@@ -121,8 +121,6 @@ func TestRestart(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"RestartContinuesImplement", caseRestartContinuesImplement},
-		{"BriefHistory", caseBriefHistory},
-		{"CoordinationHistory", caseCoordinationHistory},
 		{"TickShutdownErrors", caseRestartTickErrors},
 		{"WorkerShutdownErrors", caseRestartWorkerErrors},
 		{"ScriptExit", caseRestartScriptExit},
@@ -817,6 +815,8 @@ func checkRefreshRestart(t *testing.T, f *fixture, want *agent.Conversation, tar
 	})
 	f.done()
 }
+
+func briefJSON(value any) string { data, _ := json.Marshal(value); return string(data) }
 
 func checkInputs(t *testing.T, inputs []contractInput) {
 	for _, input := range inputs {

@@ -18,7 +18,7 @@ func TestGoalCardDefectOf(t *testing.T) {
 	}{
 		{"done", "source/a", "done", "", true},
 		{"empty", "", "done", "", true},
-		{"reserved", BriefGoal + "/" + BriefTask, "done", "", false},
+		{"reserved", DesignGoal + "/" + DesignTask, "done", "", false},
 		{"unknown goal", "absent/a", "done", "", false},
 		{"unknown task", "source/absent", "done", "", false},
 		{"pending", "source/a", "pending", "", false},
@@ -30,7 +30,7 @@ func TestGoalCardDefectOf(t *testing.T) {
 			noticePastBrief(t, s)
 			addGoalText(t, s, seqGoal("source", "a"))
 			addGoalText(t, s, seqGoal("fix", "a"))
-			if _, err := s.db.Exec("UPDATE tasks SET status=?,blocked_reason=? WHERE goal_id IN ('source',?)", row.status, row.reason, BriefGoal); err != nil {
+			if _, err := s.db.Exec("UPDATE tasks SET status=?,blocked_reason=? WHERE goal_id IN ('source',?)", row.status, row.reason, DesignGoal); err != nil {
 				t.Fatal(err)
 			}
 			before := goalUpdateSnapshot(t, s)

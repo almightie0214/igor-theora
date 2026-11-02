@@ -384,7 +384,7 @@ func checkRawAnswerRestartDone(t *testing.T, f *fixture, source store.Run, befor
 			t.Fatal("restart lost same-round implement ancestry", run, result, err)
 		}
 	}
-	if err := checkImplementOrder(taskAttemptRuns(f.runs("t1"))); err != nil {
+	if err := checkImplementOrder(f.runs("t1")); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -115,32 +115,9 @@ func (e *Engine) interruptPausedComparisons(ctx context.Context) error {
 
 // Slot-free runs need initialization independently of running Task attempts.
 func (e *Engine) resetSideRuns(ctx context.Context) error {
-	for _, reset := range []func(context.Context) error{e.resetLanes, e.resetWatch, e.resetBrief, e.resetDesigner, e.resetRetro, e.resetCheck, e.resetGrade, e.resetWiki, e.resetMaestro, e.resetCurator, e.resetGoalReview} {
+	for _, reset := range []func(context.Context) error{e.resetLanes, e.resetDesigner, e.resetRetro, e.resetCheck, e.resetGrade, e.resetWiki, e.resetCurator, e.resetGoalReview} {
 		if err := reset(ctx); err != nil {
 			return err
-		}
-	}
-	return nil
-}
-
-// Historical coordination rows are closed without interpreting results or changing Task state.
-func (e *Engine) resetMaestro(ctx context.Context) error {
-	tasks, _, err := e.graph(ctx)
-	if err != nil {
-		return err
-	}
-	for _, task := range tasks {
-		runs, err := e.deps.Store.OpenRuns(ctx, ref(task))
-		if err != nil {
-			return err
-		}
-		for _, run := range runs {
-			if run.Stage != "maestro" {
-				continue
-			}
-			if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, e.deps.Clock.Now()); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
@@ -158,7 +135,7 @@ func (e *Engine) removePriorTrees(ctx context.Context, task graph.Task) error {
 	}
 	seen := make(map[int]bool)
 	for _, run := range append(runs, store.Run{Attempt: task.Attempt}) {
-		if run.Stage == "maestro" || seen[run.Attempt] || bad[run.Attempt] {
+		if seen[run.Attempt] || bad[run.Attempt] {
 			continue
 		}
 		seen[run.Attempt] = true
@@ -502,9 +479,6 @@ func (e *Engine) historyBefore(ctx context.Context, a *attemptState, before int6
 	var previous agent.PreviousAttempt
 	for _, run := range runs {
 		if run.ID == a.runID || before != 0 && run.ID >= before {
-			continue
-		}
-		if run.Stage == "maestro" {
 			continue
 		}
 		if err := e.readHistoryRun(ctx, a, run, &previous); err != nil {
