@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"reflect"
-	"slices"
 	"testing"
 	"time"
 )
@@ -228,7 +227,6 @@ func TestRetroMetrics(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"RetroTaskMetrics", checkRetroTaskMetrics},
-		{"RetroWaitEpisodes", checkRetroWaitEpisodes},
 		{"AcceptedHumanQuestions", checkRetroQuestions},
 		{"AttemptLedgerSplitsExecutions", checkAttemptLedgerSplitsExecutions},
 		{"AttemptLedgerCompareRows", checkAttemptLedgerCompareRows},
@@ -305,167 +303,17 @@ func checkRetroTaskMetrics(t *testing.T) {
 	})
 }
 
-type retroWaitCase struct {
-	name, note          string
-	human, parent, open bool
-	runs                []Run
-	end                 int
-	noQuestion          bool
-	segments            [6]float64
-}
-
-func checkRetroWaitEpisodes(t *testing.T) {
-	for _, tc := range []retroWaitCase{
-		{name: "answer", note: `{"operator_answer":{"by":"human"}}`, human: true},
-		{name: "retry", note: `{"operator_action":{"by":"human","action":"retry"}}`, human: true},
-		{name: "budget", note: `{"budget_grant":{"by":"human"}}`, human: true},
-		{name: "lines", note: `{"line_grant":{"by":"human"}}`, human: true},
-		{name: "tell", note: `{"operator_message":{"by":"human"}}`, segments: [6]float64{10, 10, 0, 40, 0, 0}},
-		{name: "update", note: `{"operator_action":{"by":"human","action":"update_goal"}}`, segments: [6]float64{10, 10, 0, 40, 0, 0}},
-		{name: "maestro", note: `{"operator_answer":{"by":"maestro"}}`, segments: [6]float64{10, 10, 0, 40, 0, 0}},
-		{name: "parent", parent: true}, {name: "unfinished", open: true, segments: [6]float64{10, 10, 0, 560, 0, 0}},
-		{name: "maestro answer", end: 55, segments: [6]float64{10, 5, 20, 0, 0, 0}, runs: []Run{
-			{StartedAt: retroAt(30), FinishedAt: retroAt(35), Result: `{"action":"answer"}`},
-		}},
-		{name: "escalate", end: 55, segments: [6]float64{10, 5, 0, 20, 0, 0}, runs: []Run{
-			{StartedAt: retroAt(30), FinishedAt: retroAt(35), Result: `{"action":"escalate"}`},
-		}},
-		{name: "reply", end: 55, segments: [6]float64{10, 5, 0, 20, 0, 0}, runs: []Run{
-			{StartedAt: retroAt(30), FinishedAt: retroAt(35), Result: `{"action":"reply"}`},
-		}},
-		{name: "close goal", open: true, segments: [6]float64{10, 5, 0, 0, 0, 565}, runs: []Run{
-			{StartedAt: retroAt(30), FinishedAt: retroAt(35), Result: `{"action":"close_goal"}`},
-		}},
-		{name: "no maestro", segments: [6]float64{0, 0, 0, 0, 60, 0}, runs: []Run{}},
-		{name: "escalate start", noQuestion: true, segments: [6]float64{0, 5, 15, 20, 0, 0}, runs: []Run{
-			{StartedAt: retroAt(30), FinishedAt: retroAt(40), Result: `{"action":"escalate"}`},
-			{StartedAt: retroAt(60), FinishedAt: retroAt(65), Result: `{"action":"answer"}`},
-		}},
-		{name: "failed then answer", end: 60, segments: [6]float64{20, 10, 10, 0, 0, 0}, runs: []Run{
-			{StartedAt: retroAt(30), FinishedAt: retroAt(35), Status: "failed"},
-			{StartedAt: retroAt(45), FinishedAt: retroAt(50), Result: `{"action":"answer"}`},
-		}},
-		{name: "contained", segments: [6]float64{10, 30, 20, 0, 0, 0}, runs: []Run{
-			{StartedAt: retroAt(30), FinishedAt: retroAt(60), Result: `{"action":"answer"}`},
-			{StartedAt: retroAt(40), FinishedAt: retroAt(50), Status: "failed"},
-		}},
-		{name: "partial overlap", segments: [6]float64{10, 30, 0, 20, 0, 0}, runs: []Run{
-			{StartedAt: retroAt(30), FinishedAt: retroAt(50), Result: `{"action":"answer"}`},
-			{StartedAt: retroAt(40), FinishedAt: retroAt(60), Result: `{"action":"escalate"}`},
-		}},
-		{name: "equal ends", segments: [6]float64{10, 20, 30, 0, 0, 0}, runs: []Run{
-			{StartedAt: retroAt(30), FinishedAt: retroAt(50), Result: `{"action":"answer"}`},
-			{StartedAt: retroAt(40), FinishedAt: retroAt(50), Result: `{"action":"escalate"}`},
-		}},
-		{name: "running at period end", open: true, segments: [6]float64{570, 10, 0, 0, 0, 0}, runs: []Run{
-			{StartedAt: retroAt(590), Status: "running"},
-		}},
-		{name: "parent run", segments: [6]float64{0, 0, 0, 0, 60, 0}, runs: []Run{
-			{StartedAt: retroAt(30), FinishedAt: retroAt(40)},
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) { retroWaitEpisode(t, tc) })
-	}
-}
-
-func retroWaitEpisode(t *testing.T, tc retroWaitCase) {
-	s := newStore(t)
-	retroTaskRow(t, s, "g", "t", "ready", 1, `["x"]`)
-	if !tc.parent && !tc.noQuestion {
-		retroRunRow(t, s, Run{GoalID: "g", TaskID: "t", Stage: "implement", StartedAt: retroAt(10), FinishedAt: retroAt(20), Status: "failed", Failure: graph.Failure("needs_input")})
-	}
-	id, maestroIDs := retroWaitMaestros(t, s, tc.runs, tc.parent || tc.name == "parent run")
-	if tc.note != "" {
-		if err := s.AppendEvent(context.Background(), id, "note", tc.note, retroAt(50)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if !tc.open {
-		end := tc.end
-		if end == 0 {
-			end = 80
-		}
-		retroRunRow(t, s, Run{GoalID: "g", TaskID: "t", Stage: "prepare", StartedAt: retroAt(end)})
-	}
-	m := retroRead(t, s)
-	human, maestro, count := float64(0), float64(60), float64(0)
-	if tc.human {
-		human, maestro, count = 60, 0, 1
-	}
-	if tc.parent {
-		maestro = 0
-	}
-	if tc.open {
-		maestro = 580
-	}
-	if tc.runs != nil {
-		maestro = 0
-		for _, minutes := range tc.segments {
-			maestro += minutes
-		}
-	}
-	retroWaitSegments(t, m, tc.segments, maestroIDs)
-	retroValue(t, m, "human_waits", count)
-	retroValue(t, m, "human_wait_min.sum", human)
-	retroValue(t, m, "maestro_wait_min.sum", maestro)
-	if tc.human {
-		retroValue(t, m, "human_wait_min@g/t", 60)
-	}
-}
-
-func retroWaitMaestros(t *testing.T, s *Store, runs []Run, parent bool) (id int64, ids []int64) {
-	if runs == nil {
-		runs = []Run{{StartedAt: retroAt(30), FinishedAt: retroAt(40), Result: `{"action":"escalate"}`}}
-	}
-	for _, r := range runs {
-		r.GoalID, r.TaskID, r.Stage = "g", "t", "maestro"
-		id = retroRunRow(t, s, r)
-		if parent {
-			if _, err := s.db.Exec(`INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note','{"maestro_trigger":{"kind":"parent","message_seq":0}}')`, id, timestamp(r.StartedAt)); err != nil {
-				t.Fatal(err)
-			}
-		} else {
-			ids = append(ids, id)
-		}
-	}
-	return id, ids
-}
-
-func retroWaitSegments(t *testing.T, m Metrics, want [6]float64, maestroIDs []int64) {
-	var sum float64
-	for i, name := range []string{"queue", "run", "after_answer", "after_escalate", "unanswered", "after_close"} {
-		key := "maestro_" + name + "_min.sum"
-		retroValue(t, m, key, want[i])
-		metric := m.Values[key]
-		sum += metric.Value
-		if want[i] == 0 {
-			if len(metric.Runs) != 0 {
-				t.Errorf("%s: zero minutes have runs %v", key, metric.Runs)
-			}
-			continue
-		}
-		for _, id := range maestroIDs {
-			if !slices.Contains(metric.Runs, id) {
-				t.Errorf("%s: missing maestro run %d in %v", key, id, metric.Runs)
-			}
-		}
-	}
-	retroValue(t, m, "maestro_wait_min.sum", sum)
-}
-
 func checkAttemptLedgerSplitsExecutions(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		first     []Run
-		count     int
-		outcome   string
-		questions int
+		name    string
+		first   []Run
+		count   int
+		outcome string
 	}{
-		{"retry", []Run{{Stage: "prepare"}, {Stage: "implement", Round: 2, Status: "failed", Failure: graph.GateFailed}}, 2, "gate_failed", 0},
-		{"interrupted prepare", []Run{{Stage: "prepare", Status: "interrupted", Failure: graph.Interrupted}}, 1, "merged", 0},
-		{"failed prepare", []Run{{Stage: "prepare", Status: "failed", Failure: graph.InternalError}}, 2, "internal_error", 0},
-		{"answer", []Run{{Stage: "prepare"}, {Stage: "implement", Round: 1, Status: "failed", Failure: graph.Failure("needs_input")}}, 1, "merged", 1},
-		{"ordinary", nil, 1, "merged", 0},
+		{"retry", []Run{{Stage: "prepare"}, {Stage: "implement", Round: 2, Status: "failed", Failure: graph.GateFailed}}, 2, "gate_failed"},
+		{"interrupted prepare", []Run{{Stage: "prepare", Status: "interrupted", Failure: graph.Interrupted}}, 1, "merged"},
+		{"failed prepare", []Run{{Stage: "prepare", Status: "failed", Failure: graph.InternalError}}, 2, "internal_error"},
+		{"ordinary", nil, 1, "merged"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStore(t)
@@ -474,15 +322,12 @@ func checkAttemptLedgerSplitsExecutions(t *testing.T) {
 				t.Fatal(err)
 			}
 			runs := append([]Run{}, tc.first...)
-			if tc.name != "answer" {
-				runs = append(runs, Run{Stage: "prepare"})
-			}
+			runs = append(runs, Run{Stage: "prepare"})
 			usage := map[int]Usage{len(runs): {Input: 200, Output: 20}}
 			if tc.name == "retry" {
 				usage[1] = Usage{Input: 100, Output: 10}
 			}
 			runs = append(runs, Run{Stage: "implement", Round: 1}, Run{Stage: "capture"}, Run{Stage: "gate"}, Run{Stage: "review"}, Run{Stage: "merge"})
-			var question int64
 			for i, r := range runs {
 				r.GoalID, r.TaskID, r.Attempt = "g", "work", 1
 				r.StartedAt, r.FinishedAt = ledgerAt(i*60), ledgerAt((i+1)*60)
@@ -490,24 +335,12 @@ func checkAttemptLedgerSplitsExecutions(t *testing.T) {
 				if tokens, ok := usage[i]; ok {
 					recordUsage(t, s, id, tokens, r.FinishedAt)
 				}
-				if tc.name == "answer" && i == 2 {
-					data, err := json.Marshal(map[string]int64{"continued_from": question})
-					if err != nil {
-						t.Fatal(err)
-					}
-					if err := s.AppendEvent(context.Background(), id, "note", string(data), r.StartedAt); err != nil {
-						t.Fatal(err)
-					}
-				}
-				if r.Failure == graph.Failure("needs_input") {
-					question = id
-				}
 			}
 			rows := ledgerRead(t, s, ledgerAt(0), ledgerAt(600))
 			ledgerEqual(t, len(rows), tc.count)
 			ledgerEqual(t, []any{rows[0].Execution, rows[0].Outcome}, []any{1, tc.outcome})
 			last := rows[len(rows)-1]
-			ledgerEqual(t, []any{last.Execution, last.Outcome, last.Rounds, last.Questions, last.Finished}, []any{tc.count, "merged", 1, tc.questions, true})
+			ledgerEqual(t, []any{last.Execution, last.Outcome, last.Rounds, last.Questions, last.Finished}, []any{tc.count, "merged", 1, 0, true})
 			if tc.count == 2 {
 				ledgerEqual(t, []any{last.Implement.Input, last.WallMin, rows[0].WallMin}, []any{200, 6.0, float64(len(tc.first))})
 			}
@@ -811,7 +644,7 @@ func checkExecutionFinished(t *testing.T) {
 	}
 	ledgerRun(t, s, Run{GoalID: "g", TaskID: "work", Attempt: 1, Stage: "implement", Status: "failed", Failure: graph.Failure("needs_input")})
 	rows := ledgerRead(t, s, ledgerAt(0), ledgerAt(600))
-	if len(rows) != 1 || !rows[0].Finished || rows[0].Questions != 1 || rows[0].Outcome != "needs_input" {
+	if len(rows) != 1 || !rows[0].Finished || rows[0].Outcome != "needs_input" {
 		t.Fatalf("blocked: %+v", rows)
 	}
 }

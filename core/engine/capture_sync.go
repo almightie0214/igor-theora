@@ -332,7 +332,7 @@ func (e *Engine) cleanCaptureAbort(ctx context.Context, a *attemptState, repo Gi
 func (e *Engine) findCaptureAbort(ctx context.Context, a *attemptState, attempt int, runs []store.Run) (*mergedNext, error) {
 	for i := len(runs) - 1; i >= 0; i-- {
 		run := runs[i]
-		if run.ID == a.runID || run.Attempt != attempt || run.Stage == "maestro" {
+		if run.ID == a.runID || run.Attempt != attempt {
 			continue
 		}
 		events, err := e.deps.Store.Events(ctx, run.ID)
@@ -415,7 +415,7 @@ func (e *Engine) applySyncedCapture(a *attemptState, base, candidate string) {
 func (e *Engine) sourceAbortState(ctx context.Context, a *attemptState, runs []store.Run, attempt int, state *taskGitState, after int64) (*taskGitState, int64, error) {
 	var prior *sourceAbortNote
 	for _, run := range runs {
-		if run.ID < after || run.Stage == "maestro" {
+		if run.ID < after {
 			continue
 		}
 		if completedSourceAbort(run, state) {

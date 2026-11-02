@@ -122,7 +122,7 @@ func (m Metrics) mergeWaits(h retroHistory, candidates map[int64]bool) {
 
 func (m Metrics) auxMetrics(r Run, tokens Usage) {
 	switch r.Stage {
-	case "curate", "design", "watch", "brief", "retro", "check", "wiki", "goal_review", "maestro":
+	case "curate", "design", "retro", "check", "wiki", "goal_review":
 		if r.Status == "failed" {
 			m.add("aux_failed@"+r.Stage, 1, r.ID)
 		}

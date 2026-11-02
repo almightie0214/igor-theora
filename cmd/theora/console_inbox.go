@@ -43,7 +43,6 @@ func consoleInboxKey(n consoleRow, occurrence any) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// Historical coordination runs do not make a Task stop new.
 func consoleInboxOccurrence(ctx context.Context, s *store.Store, n consoleRow) (any, error) {
 	if n["kind"] != "blocked" && n["kind"] != "needs_input" {
 		return n["at"], nil
@@ -54,13 +53,10 @@ func consoleInboxOccurrence(ctx context.Context, s *store.Store, n consoleRow) (
 	if err != nil {
 		return nil, err
 	}
-	last := int64(0)
-	for _, run := range runs {
-		if run.Stage != "maestro" {
-			last = run.ID
-		}
+	if len(runs) == 0 {
+		return int64(0), nil
 	}
-	return last, nil
+	return runs[len(runs)-1].ID, nil
 }
 
 func consoleInboxRead(project string) ([]string, error) {

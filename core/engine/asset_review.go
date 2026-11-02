@@ -262,7 +262,7 @@ func reviewAssetValid(a reviewAsset) bool {
 	if a.Kind == "tool" {
 		return a.Role == ""
 	}
-	return a.Kind == "skill" && slices.Contains([]string{"implementer", "reviewer", "cause", "maestro", "curator", "designer", "retro", "checker", "librarian"}, a.Role)
+	return a.Kind == "skill" && slices.Contains([]string{"implementer", "reviewer", "cause", "curator", "designer", "retro", "checker", "librarian"}, a.Role)
 }
 
 func collectReviewAsset(base string, a *reviewAsset) error {

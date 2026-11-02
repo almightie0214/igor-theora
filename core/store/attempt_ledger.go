@@ -211,9 +211,6 @@ func (r *attemptRow) addRun(run Run, tokens Usage, until time.Time) error {
 	if run.Status != "interrupted" {
 		r.onlyInterrupted = false
 	}
-	if run.Failure == "needs_input" {
-		r.Questions++
-	}
 	if r.FirstRun.IsZero() || run.StartedAt.Before(r.FirstRun) {
 		r.FirstRun = run.StartedAt
 	}

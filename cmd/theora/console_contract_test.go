@@ -54,7 +54,7 @@ func caseConsoleLogSummaries(t *testing.T) {
 		{"tool_result", `{"output":"line one\nline two"}`, "결과", "2줄 · 17자", true},
 		// A short field list still opens the detail; a note recorded without previous values names the new values.
 		{"note", `{"operator_action":{"action":"update_goal","by":"human","changed":{"goal":{"design":"new design"},"task":{"spec":"new spec"}},"before":{"goal":{"design":"old design"},"task":{"spec":"old spec"}}}}`, "Goal 갱신", "human: Goal design · Task spec", true},
-		{"note", `{"operator_action":{"action":"update_goal","by":"maestro","changed":{"goal":{"title":"t","spec":"s"},"task":{"spec":"x","deps":["g/p"]}}}}`, "Goal 갱신", "조율자: Goal title · Goal spec · Task spec · 선행 +g/p", true},
+		{"note", `{"operator_action":{"action":"update_goal","by":"designer","changed":{"goal":{"title":"t","spec":"s"},"task":{"spec":"x","deps":["g/p"]}}}}`, "Goal 갱신", "설계자: Goal title · Goal spec · Task spec · 선행 +g/p", true},
 	}
 	checkSummaries(t, s, ctx, id, cases)
 	var rows []struct {

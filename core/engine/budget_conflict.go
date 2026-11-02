@@ -40,7 +40,7 @@ func (e *Engine) cleanSourceConflict(ctx context.Context, a *attemptState, repo 
 	old := &attemptState{task: a.task, worktree: source.path, branch: source.branch}
 	old.task.Attempt = source.attempt
 	for _, run := range runs {
-		if run.Attempt != source.attempt || run.Stage == "maestro" || run.ID == a.runID {
+		if run.Attempt != source.attempt || run.ID == a.runID {
 			continue
 		}
 		if err := e.readSourceConflict(ctx, old, source, run); err != nil {

@@ -23,6 +23,24 @@ type handoverCommand struct {
 	argv []string
 }
 
+func inboxBlockFailure(f *fixture, id string) {
+	f.transition(id, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition(id, graph.Event{Kind: graph.AttemptStarted})
+	// Historical handover state predates source-bound failure choices.
+	scopeSQL(f.t, f, `UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id='g1' AND id=?`, graph.InternalError, id)
+}
+
+func inboxFailRun(f *fixture, id, stage string, failure graph.Failure) int64 {
+	runID, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: id, Stage: stage, Attempt: 1, Round: 1, StartedAt: f.clock.Now()})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := f.db.FinishRun(f.ctx, runID, "failed", failure, `{}`, f.clock.Now()); err != nil {
+		f.t.Fatal(err)
+	}
+	return runID
+}
+
 func assistantTurnHandover(t *testing.T) {
 	for _, mode := range []string{"ask allow", "ask deny", "allow judged", "allow blocked", "deny priority", "restart", "unowned"} {
 		t.Run(mode, func(t *testing.T) { checkAssistantHandover(t, mode) })
@@ -31,8 +49,7 @@ func assistantTurnHandover(t *testing.T) {
 
 func seedAssistantHandover(t *testing.T, f *fixture) store.DesignTurn {
 	inboxBlockFailure(f, "t1")
-	inboxFailRun(f, "t1", "implement", graph.InternalError)
-	run := inboxMaestro(f, "t1", `{"action":"escalate","reason":"person"}`)
+	run := inboxFailRun(f, "t1", "implement", graph.InternalError)
 	key := fmt.Sprintf("handover:g1/t1:%d", run)
 	chat, turnID, err := f.db.AddDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "T-1 넘김 분석\n처리하고 짧게 보고한다", Attachments: []store.DesignAttachment{{Name: "handover.md", Mime: "text/plain", Data: []byte("PRIVATE-HANDOVER-BODY")}}, Model: `{"provider":"codex","model":"designer","context_tokens":166667}`, ScopeMode: "sandbox"}, f.clock.Now())
 	designOK(t, err)

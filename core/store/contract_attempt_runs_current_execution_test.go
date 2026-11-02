@@ -54,9 +54,6 @@ func TestAttemptRunsCurrentExecution(t *testing.T) {
 			{Stage: "implement"}, {Stage: "implement"}, {Stage: "capture", Attempt: 2},
 			{Stage: "implement"},
 		}, notes: map[int]string{0: "retry", 2: "reopen"}},
-		{name: "latest_action_maestro", attempt: 1, start: 2, runs: []Run{
-			{Stage: "implement"}, {Stage: "maestro", Attempt: 2}, {Stage: "implement"},
-		}, notes: map[int]string{1: "reopen"}},
 		{name: "interrupted_prepares_after_action", attempt: 1, start: 1, runs: []Run{
 			{Stage: "implement"},
 			{Stage: "prepare", Status: "interrupted", Failure: graph.Interrupted},

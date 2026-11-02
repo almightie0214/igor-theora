@@ -292,7 +292,7 @@ func checkAttemptTransitionGuard(t *testing.T) {
 			}
 			before := executionCommandSnapshot(t, s)
 			if row.blocked {
-				err = s.Retry(ctx, ref, "maestro")
+				err = s.Retry(ctx, ref, "human")
 			} else {
 				event := graph.Event{Kind: graph.Reset}
 				if row.failureEvent {

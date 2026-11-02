@@ -19,7 +19,6 @@ func TestTaskLogs(t *testing.T) {
 		{"TaskLogSnapshotAcrossRuns", checkTaskLogSnapshotAcrossRuns},
 		{"TaskLogFiltersAndEmptyHeaders", checkTaskLogFiltersAndEmptyHeaders},
 		{"ToolOutputTaskScope", checkToolOutputTaskScope},
-		{"HistoricalCoordination", checkTaskLogCoordination},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -147,32 +146,6 @@ func checkToolOutputTaskScope(t *testing.T) {
 	}
 	if _, err := s.ToolOutput(ctx, graph.TaskRef{GoalID: "g", ID: "absent"}, "old"); err == nil {
 		t.Fatal("accepted call from absent Task")
-	}
-}
-
-func checkTaskLogCoordination(t *testing.T) {
-	s := newStore(t)
-	ref := addTasks(t, s)
-	ctx := context.Background()
-	active, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "implement", Attempt: 1, StartedAt: designAt()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	old, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "maestro", StartedAt: designAt()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	const payload = `{"operator_message":{"by":"maestro","text":"raw direction"}}`
-	if err := s.AppendEvent(ctx, old, "note", payload, designAt()); err != nil {
-		t.Fatal(err)
-	}
-	logs, err := s.TaskLog(ctx, ref, 0, old, 0)
-	if err != nil || len(logs) != 1 || logs[0].Run.Stage != "maestro" || len(logs[0].Events) != 1 || logs[0].Events[0].Payload != payload {
-		t.Fatal("historical stage or by lost", logs, err)
-	}
-	latest, err := s.LatestTaskRuns(ctx)
-	if err != nil || len(latest) != 1 || latest[0].ID != active {
-		t.Fatal("historical stage replaced active run", latest, err)
 	}
 }
 
