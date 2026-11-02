@@ -8,7 +8,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-func endedMaestro(t *testing.T, s *Store, ref graph.TaskRef, status string, failure graph.Failure, result string) int64 {
+func endedRun(t *testing.T, s *Store, ref graph.TaskRef, status string, failure graph.Failure, result string) int64 {
 	ctx := context.Background()
 	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "implement", Attempt: 1, Round: 1, StartedAt: time.Now()})
 	if err != nil {
