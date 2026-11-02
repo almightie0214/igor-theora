@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
-	"net/url"
 
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -35,12 +33,9 @@ func pushCycleNotices(ctx context.Context, s *store.Store, source consoleProject
 	if err != nil {
 		return nil, err
 	}
-	title, text := cycleNoticeText()
 	var notices []pushNotice
 	for _, n := range rows {
-		link := fmt.Sprintf("/task/%s/%s?source=%s&run=%d", n.GoalID, n.TaskID, url.QueryEscape(source.ID), n.SourceRun)
-		notices = append(notices, pushNotice{Key: n.Key, Project: source.ID,
-			Title: title, Body: fmt.Sprintf("T-%d | %s · %s", n.TaskSeq, n.TaskTitle, text), URL: link})
+		notices = append(notices, pushNotice{Key: n.Key, Project: source.ID})
 	}
 	return notices, nil
 }

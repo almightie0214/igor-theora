@@ -1,11 +1,8 @@
 package main
 
 import (
-	"fmt"
 	"math"
 	"time"
-
-	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type jevWarning struct {
@@ -36,7 +33,5 @@ func judgeNotices(at time.Time, total, capUSD float64) []pushNotice {
 	if capUSD <= 0 || total < capUSD*0.9 {
 		return nil
 	}
-	language := lang.Current()
-	return []pushNotice{{Key: "jev-warning:" + at.UTC().Format("2006-01"), Title: lang.Text(language, "Jev 사용량 알림"),
-		Body: fmt.Sprintf(lang.Text(language, "PC 전체 UTC 월 추정 비용이 월 상한의 90%%에 도달했습니다 (%s / %s)"), judgeCostText(total), judgeCostText(capUSD)), URL: "/settings"}}
+	return []pushNotice{{Key: "jev-warning:" + at.UTC().Format("2006-01")}}
 }

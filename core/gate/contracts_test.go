@@ -239,6 +239,7 @@ func checkTaskValues(t *testing.T, data []byte, root, mode string) {
 
 func TestGateEnvironment(t *testing.T) {
 	t.Run("task command", checkTaskEnvironment)
+	t.Run("GOFLAGS default", checkGoFlagsDefault)
 	for _, tc := range []struct {
 		name, names string
 		allowed     bool
@@ -258,18 +259,7 @@ func TestGateEnvironment(t *testing.T) {
 			for _, name := range names {
 				t.Setenv(name, "host-"+name)
 			}
-			values := make(map[string]string)
-			for _, entry := range Environment(tc.overrides) {
-				name, value, ok := strings.Cut(entry, "=")
-				if !ok {
-					t.Fatalf("invalid environment entry %q", entry)
-				}
-				key := strings.ToUpper(name)
-				if _, exists := values[key]; exists {
-					t.Fatalf("duplicate environment name %q", name)
-				}
-				values[key] = value
-			}
+			values := environmentValues(t, tc.overrides)
 			for _, name := range names {
 				value, exists := values[strings.ToUpper(name)]
 				if exists != tc.allowed {
@@ -285,4 +275,50 @@ func TestGateEnvironment(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The shared -trimpath default applies only when neither the caller nor the host set GOFLAGS.
+func checkGoFlagsDefault(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		host      string
+		absent    bool
+		overrides map[string]string
+		want      string
+	}{
+		{"absent", "", true, nil, "-trimpath"},
+		{"host value", "-race", false, nil, "-race"},
+		{"empty host value", "", false, nil, ""},
+		{"caller value", "", true, map[string]string{"GOFLAGS": "-mod=readonly"}, "-mod=readonly"},
+		{"empty caller value", "", true, map[string]string{"GOFLAGS": ""}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GOFLAGS", tc.host)
+			if tc.absent {
+				if err := os.Unsetenv("GOFLAGS"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := environmentValues(t, tc.overrides)["GOFLAGS"]; got != tc.want {
+				t.Fatalf("GOFLAGS = %q; want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func environmentValues(t *testing.T, overrides map[string]string) map[string]string {
+	t.Helper()
+	values := make(map[string]string)
+	for _, entry := range Environment(overrides) {
+		name, value, ok := strings.Cut(entry, "=")
+		if !ok {
+			t.Fatalf("invalid environment entry %q", entry)
+		}
+		key := strings.ToUpper(name)
+		if _, exists := values[key]; exists {
+			t.Fatalf("duplicate environment name %q", name)
+		}
+		values[key] = value
+	}
+	return values
 }

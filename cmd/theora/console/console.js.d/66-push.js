@@ -24,7 +24,7 @@ async function pushRecord(value,write=false) {
   let result;request.onsuccess=()=>{
    result=request.result;
    if(write){
-    if(value){if(result?.device===value.device)value={...value,after:Math.max(value.after,result.after)};store.put(value,'device');result=value;}
+    if(value){store.put(value,'device');result=value;}
     else store.delete('device');
    }
   };
@@ -73,7 +73,7 @@ async function pushEnable() {
   const subscription=pushState.subscription||await pushState.registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKey(pushState.key)});
   pushState.subscription=subscription;
   const result=await pushPost('/settings/push/subscribe',{endpoint:subscription.endpoint});
-  const record={device:result.device,after:result.after};
+  const record={device:result.device};
   try{Object.assign(record,await pushRecord(record,true));}catch(error){
    try{await pushPost('/settings/push/unsubscribe',{device:record.device});}catch{pushState.device=record;pushMessage('기기 저장과 서버 해제에 실패했습니다. 이 기기 알림 끄기를 다시 시도하세요.');return;}
    pushMessage('기기에 알림 정보를 저장하지 못해 서버 구독을 해제했습니다.');return;

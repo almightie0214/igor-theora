@@ -3,13 +3,11 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -20,33 +18,23 @@ func TestPushNotices(t *testing.T) {
 	p := newPushStore(t.TempDir())
 	checkPushNoticeProjects(t, p, a, b, now)
 	checkPushNoticeSystem(t, p)
-	checkPushNoticeJudge(t, p, a, now)
+	checkPushNoticeJudge(t, p, now)
 	checkPushNoticeWrite(t, p)
 	checkPushNoticeBaseline(t)
-	checkPushNoticeLate(t, now)
+	checkPushNoticeEmptyKey(t)
 	t.Run("task questions and late display", checkPushTaskQuestions)
 }
 
 func checkPushNoticeProjects(t *testing.T, p *pushStore, a, b *store.Store, now time.Time) {
-	ctx := context.Background()
 	createPushNoticeProject(t, p, a, "a", now)
-	createPushNoticeProject(t, p, b, "b", now)
 	d, err := p.data()
-	if err != nil || len(d.Journal) != 2 || d.Journal[0].Key != d.Journal[1].Key {
+	if err != nil || !d.Keys["a\x00turn:1"] {
 		t.Fatal(d, err)
 	}
-	for _, n := range d.Journal {
-		if n.Target != "" {
-			t.Fatal(n)
-		}
-	}
-	p = newPushStore(p.home)
-	rows, err := pushProjectNotices(ctx, a, consoleProjectSource{ID: "a"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = p.recordNotices(rows, false); err != nil {
-		t.Fatal(err)
+	createPushNoticeProject(t, p, b, "b", now)
+	d, err = p.data()
+	if err != nil || !d.Keys["a\x00turn:1"] || !d.Keys["b\x00turn:1"] {
+		t.Fatal("same key in two sources collapsed", d, err)
 	}
 }
 
@@ -60,11 +48,12 @@ func createPushNoticeProject(t *testing.T, p *pushStore, s *store.Store, id stri
 		t.Fatal(err)
 	}
 	rows, err := pushProjectNotices(ctx, s, consoleProjectSource{ID: id})
-	if err != nil || len(rows) != 1 || rows[0].Project != id || rows[0].Body != "답변" || rows[0].URL != "/design/1?project="+id || chat != 1 {
+	if err != nil || len(rows) != 1 || rows[0] != (pushNotice{Key: "turn:1", Project: id}) || chat != 1 {
 		t.Fatal(rows, err)
 	}
-	if err = p.recordNotices(rows, false); err != nil {
-		t.Fatal(err)
+	fresh, err := p.recordNotices(rows)
+	if err != nil || !fresh {
+		t.Fatal(fresh, err)
 	}
 }
 
@@ -87,16 +76,13 @@ func checkPushNoticeSystem(t *testing.T, p *pushStore) {
 	if len(notices) != 1 {
 		t.Fatal(notices)
 	}
-	if err := p.recordNotices(notices, false); err != nil {
-		t.Fatal(err)
+	if fresh, err := p.recordNotices(notices); err != nil || !fresh {
+		t.Fatal(fresh, err)
 	}
 	row["restart_failing"] = &parentRestartFailing{At: "start", Count: 8}
-	if err := p.recordNotices(pushSystemNotices(row), false); err != nil {
-		t.Fatal(err)
-	}
 	d, err := p.data()
-	if err != nil || len(d.Journal) != 3 {
-		t.Fatal(d, err)
+	if err != nil || !d.Keys["\x00restart-failing:start"] {
+		t.Fatal("system notice key missing", d, err)
 	}
 	row = consoleRow{"state": "stopped", "stopped_at": "time", "stop_reason": "exit"}
 	if len(pushSystemNotices(row)) != 1 {
@@ -108,115 +94,22 @@ func checkPushNoticeSystem(t *testing.T, p *pushStore) {
 	}
 }
 
-func checkPushNoticeJudge(t *testing.T, p *pushStore, a *store.Store, now time.Time) {
+func checkPushNoticeJudge(t *testing.T, p *pushStore, now time.Time) {
 	rows := judgeNotices(now, .9, 1)
-	if len(rows) != 1 || rows[0].Key != "jev-warning:2027-02" {
+	if !reflect.DeepEqual(rows, []pushNotice{{Key: "jev-warning:2027-02"}}) {
 		t.Fatal(rows)
 	}
-	designOK(t, p.recordNotices(rows, false))
-	designOK(t, newPushStore(p.home).recordNotices(rows, false))
-	d, err := p.data()
-	if err != nil || len(d.Journal) != 4 {
-		t.Fatal(d, err)
+	if fresh, err := p.recordNotices(rows); err != nil || !fresh {
+		t.Fatal(fresh, err)
 	}
-	t.Run("language", func(t *testing.T) { checkPushJudgeLanguage(t, a) })
-}
-
-func checkPushJudgeLanguage(t *testing.T, source *store.Store) {
-	home := projectHome(t)
-	p := newPushStore(t.TempDir())
-	origin := "https://one.ts.net"
-	_, device := addPushDevice(t, p, origin, "judge")
-	var first pushNotice
-	for _, language := range lang.Languages() {
-		designOK(t, lang.Save(home, language.Code))
-		rows := judgeNotices(time.Date(2027, 2, 1, 0, 30, 0, 0, time.UTC), .9, 1)
-		title := lang.Text(language.Code, "Jev 사용량 알림")
-		body := lang.Text(language.Code, "PC 전체 UTC 월 추정 비용이 월 상한의 90%%에 도달했습니다 (%s / %s)")
-		if language.Code != "ko" && (title == "Jev 사용량 알림" || body == "PC 전체 UTC 월 추정 비용이 월 상한의 90%%에 도달했습니다 (%s / %s)") {
-			t.Fatal("missing judge translation", language.Code)
-		}
-		want := []pushNotice{{Key: "jev-warning:2027-02", Title: title, Body: fmt.Sprintf(body, "$0.9000", "$1.0000"), URL: "/settings"}}
-		if !reflect.DeepEqual(rows, want) {
-			t.Fatal(language.Code, rows)
-		}
-		if first.Key == "" {
-			first = rows[0]
-		}
-		designOK(t, p.recordNotices(rows, false))
-		stored, code, err := newPushStore(p.home).notices(origin, device, 0)
-		if err != nil || code != 200 {
-			t.Fatal(stored, code, err)
-		}
-		notices := stored["notices"].([]consoleRow)
-		wantStored := []consoleRow{{"seq": int64(1), "key": first.Key, "project": first.Project, "title": first.Title, "body": first.Body, "url": first.URL}}
-		if !reflect.DeepEqual(notices, wantStored) {
-			t.Fatal("language change rewrote journal", notices)
-		}
-		project, err := pushProjectNotices(t.Context(), source, consoleProjectSource{ID: "a"})
-		want = []pushNotice{{Key: "turn:1", Project: "a", Body: "답변", Title: "대화", URL: "/design/1?project=a"}}
-		if err != nil || !reflect.DeepEqual(project, want) {
-			t.Fatal("user text changed", project, err)
-		}
+	if fresh, err := newPushStore(p.home).recordNotices(rows); err != nil || fresh {
+		t.Fatal("reopened duplicate was fresh", fresh, err)
 	}
-}
-
-func checkPushNoticeLate(t *testing.T, now time.Time) {
-	ctx := context.Background()
-	s := pushNoticeStore(t)
-	p := newPushStore(t.TempDir())
-	_, first, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "first"}, now)
-	designOK(t, err)
-	_, second, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "second"}, now)
-	if err != nil {
-		t.Fatal(err)
+	if rows := judgeNotices(now, .89, 1); len(rows) != 0 {
+		t.Fatal(rows)
 	}
-	if err = s.AnswerDesignTurn(ctx, second, 0, "", store.DesignTurnMeta{Notice: "notice"}, now); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := pushProjectNotices(ctx, s, consoleProjectSource{ID: "late"})
-	if err != nil || len(rows) != 1 || rows[0].Body != "notice" {
-		t.Fatal(rows, err)
-	}
-	if err = p.recordNotices(rows, false); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.FailDesignTurn(ctx, first, 0, "error", store.DesignTurnMeta{}); err != nil {
-		t.Fatal(err)
-	}
-	rows, err = pushProjectNotices(ctx, s, consoleProjectSource{ID: "late"})
-	if err != nil || len(rows) != 2 || rows[0].Body != "error" {
-		t.Fatal(rows, err)
-	}
-	if err = p.recordNotices(rows, false); err != nil {
-		t.Fatal(err)
-	}
-	d, err := p.data()
-	if err != nil || len(d.Journal) != 2 || d.Journal[1].Body != "error" {
-		t.Fatal(d, err)
-	}
-}
-
-func checkPushNoticeBaseline(t *testing.T) {
-	p := newPushStore(t.TempDir())
-	old := []pushNotice{{Project: "a", Key: "turn:1"}, {Project: "a", Key: "delivery:2"}, {Project: "a", Key: "approval:3:4"}}
-	if err := p.recordNotices(old, true); err != nil {
-		t.Fatal(err)
-	}
-	p = newPushStore(p.home)
-	if err := p.recordNotices(old, false); err != nil {
-		t.Fatal(err)
-	}
-	d, err := p.data()
-	if err != nil || len(d.Journal) != 1 || d.Journal[0].Key != "approval:3:4" {
-		t.Fatal(d, err)
-	}
-	if err := p.recordNotices([]pushNotice{{Project: "a", Key: "turn:2", Target: "other"}}, false); err != nil {
-		t.Fatal(err)
-	}
-	d, err = p.data()
-	if err != nil || len(d.Journal) != 2 || d.Journal[1].Target != "" {
-		t.Fatal(d, err)
+	if rows := judgeNotices(now, .9, 0); len(rows) != 0 {
+		t.Fatal(rows)
 	}
 }
 
@@ -226,11 +119,40 @@ func checkPushNoticeWrite(t *testing.T, p *pushStore) {
 		t.Fatal(err)
 	}
 	p.write = func(string, any) error { return errors.New("write failed") }
-	if err = p.recordNotices([]pushNotice{{Key: "failure", Target: "one"}}, false); err == nil {
+	if _, err = p.recordNotices([]pushNotice{{Key: "failure"}}); err == nil {
 		t.Fatal("missing write failure")
 	}
 	after, err := p.data()
-	if err != nil || after.Seq != before.Seq || after.Keys["\x00failure"] {
+	if err != nil || !reflect.DeepEqual(after, before) || after.Keys["\x00failure"] {
 		t.Fatal(after, err)
+	}
+}
+
+func checkPushNoticeBaseline(t *testing.T) {
+	p := newPushStore(t.TempDir())
+	old := []pushNotice{{Project: "a", Key: "turn:1", Baseline: true}, {Project: "a", Key: "delivery:2", Baseline: true}}
+	if fresh, err := p.recordNotices(old); err != nil || fresh {
+		t.Fatal("baseline key asked for a push", fresh, err)
+	}
+	p = newPushStore(p.home)
+	if fresh, err := p.recordNotices(old); err != nil || fresh {
+		t.Fatal("repeated keys asked for a push", fresh, err)
+	}
+	if fresh, err := p.recordNotices([]pushNotice{{Project: "a", Key: "approval:3:4"}}); err != nil || !fresh {
+		t.Fatal(fresh, err)
+	}
+	if fresh, err := p.recordNotices([]pushNotice{{Project: "a", Key: "turn:2", Baseline: true}, {Project: "b", Key: "turn:2"}}); err != nil || !fresh {
+		t.Fatal("mixed baseline set lost its new key", fresh, err)
+	}
+	d, err := p.data()
+	if err != nil || len(d.Keys) != 5 {
+		t.Fatal(d, err)
+	}
+}
+
+func checkPushNoticeEmptyKey(t *testing.T) {
+	p := newPushStore(t.TempDir())
+	if _, err := p.recordNotices([]pushNotice{{Project: "a"}}); err == nil {
+		t.Fatal("empty key accepted")
 	}
 }
