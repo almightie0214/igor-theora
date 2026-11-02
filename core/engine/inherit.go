@@ -451,9 +451,8 @@ func (e *Engine) markInheritedPacket(a *attemptState, head string, note *headSyn
 	}
 }
 
-func sourceFailure(runs []store.Run, attempt int) (graph.Failure, string) {
+func sourceFailure(runs []store.Run, attempt int) graph.Failure {
 	var kind graph.Failure
-	budget := ""
 	for _, run := range runs {
 		if run.Attempt != attempt || run.Stage == "maestro" || run.Failure == "" {
 			continue
@@ -462,15 +461,8 @@ func sourceFailure(runs []store.Run, attempt int) (graph.Failure, string) {
 			continue
 		}
 		kind = run.Failure
-		if run.Failure == graph.BudgetExhausted {
-			var value struct {
-				Budget string `json:"budget"`
-			}
-			_ = json.Unmarshal([]byte(run.Result), &value)
-			budget = value.Budget
-		}
 	}
-	return kind, budget
+	return kind
 }
 
 func (e *Engine) loadTalk(ctx context.Context, runs []store.Run, attempt int) (*agent.Conversation, int64, error) {

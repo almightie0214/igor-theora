@@ -110,15 +110,14 @@ func attemptAdviceSource(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, sou
 		return run, fmt.Errorf("attempt advice requires a terminal failed Task execution root")
 	}
 	var result struct {
-		Budget             string `json:"budget"`
-		PublicationUnknown bool   `json:"publication_unknown"`
+		PublicationUnknown bool `json:"publication_unknown"`
 	}
 	if run.Result != "" {
 		if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
 			return run, fmt.Errorf("decode failed source result: %w", err)
 		}
 	}
-	if result.PublicationUnknown || !graph.ConsumesAttempt(run.Failure, run.Stage == "implement" && result.Budget == "limit") {
+	if result.PublicationUnknown || !graph.ConsumesAttempt(run.Failure) {
 		return run, fmt.Errorf("attempt advice requires a consuming failure")
 	}
 	return run, nil

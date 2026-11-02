@@ -10,7 +10,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/policy"
 )
 
-// The integration tree's go.mod names the repository, so rules and structure observations do not follow a document.
+// The integration tree's go.mod names the repository, so rules do not follow a document.
 func attachTheoraRules(ctx context.Context, deps *engine.Deps) error {
 	head, err := deps.Git.IntegrationHead(ctx)
 	if err != nil {
@@ -24,15 +24,9 @@ func attachTheoraRules(ctx context.Context, deps *engine.Deps) error {
 		return err
 	}
 	if config.IsTheoraModule(data) {
-		deps.MeasureLines = measureLines
 		deps.TheoraRules = true
 	}
 	return nil
-}
-
-func measureLines(root string) (engine.SourceLines, error) {
-	count, err := policy.MeasureSource(root)
-	return engine.SourceLines{CoreLines: count.CoreLines, CmdTheoraLines: count.CmdTheoraLines, PackageLines: count.PackageLines}, err
 }
 
 func measureDuplicates(root string) ([]engine.Duplicate, error) {

@@ -18,7 +18,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-const designBudgetLine = "이번 답이 limits의 토큰·시간 한도를 넘어 끊겼습니다. 저장된 초안은 남아 있습니다."
 const designContextLine = "이번 답이 모델의 컨텍스트 한도를 넘어 끊겼습니다. 저장된 초안은 남아 있습니다."
 
 func designRef() graph.TaskRef { return graph.TaskRef{GoalID: store.DesignGoal, ID: store.DesignTask} }
@@ -413,9 +412,8 @@ func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, ru
 			} else {
 				writeErr = e.deps.Store.PauseDesignQueue(ctx, turn.ChatID)
 			}
-		case graph.BudgetExhausted, graph.ContextOverflow:
-			text := map[graph.Failure]string{graph.BudgetExhausted: designBudgetLine, graph.ContextOverflow: designContextLine}[kind]
-			writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, lang.Text(code, text), meta)
+		case graph.ContextOverflow:
+			writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, lang.Text(code, designContextLine), meta)
 		default:
 			writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, fmt.Sprintf(lang.Text(code, "설계자가 답하지 못했습니다 (%s)."), kind), meta)
 		}
