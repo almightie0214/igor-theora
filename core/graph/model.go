@@ -29,7 +29,6 @@ type Task struct {
 	AllowedSet                  bool
 	Checks                      [][]string
 	ChecksRaw                   string
-	SwitchOnMerge               bool
 	Seq                         int
 	Compare                     string
 	Reverts                     string

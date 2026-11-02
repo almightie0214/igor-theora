@@ -20,7 +20,6 @@ func TestGoalRegistration(t *testing.T) {
 	}{
 		{"GraphSurvivesReopen", checkGraphSurvivesReopen},
 		{"RelatedGoals", checkRelatedRegistration},
-		{"SwitchOnMerge", checkSwitchOnMergeRegistration},
 		{"FreshReservedGoals", checkFreshReservedGoals},
 		{"AddGoalIsAtomic", checkAddGoalIsAtomic},
 		{"AddGoalRejectsUnregisteredDependency", checkAddGoalRejectsUnregisteredDependency},
@@ -31,64 +30,6 @@ func TestGoalRegistration(t *testing.T) {
 		{"CheckFixRollback", checkCheckFixRollback},
 	} {
 		t.Run(scenario.name, scenario.check)
-	}
-}
-
-func checkSwitchOnMergeRegistration(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "switch.sqlite3")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	addGoalText(t, s, seqGoal("old", "a"))
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s, err = Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertTaskSwitch(t, s, graph.TaskRef{GoalID: "old", ID: "a"}, false)
-	addGoalText(t, s, strings.Replace(seqGoal("new", "a"), `"spec":"s","touches"`, `"spec":"s","switch_on_merge":true,"touches"`, 1))
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s, err = Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	ref := graph.TaskRef{GoalID: "new", ID: "a"}
-	assertTaskSwitch(t, s, ref, true)
-	for _, invalid := range []string{"NULL", "2"} {
-		if _, err := s.db.Exec("UPDATE tasks SET switch_on_merge=" + invalid + " WHERE goal_id='new'"); err == nil {
-			t.Fatalf("accepted switch_on_merge=%s", invalid)
-		}
-	}
-	assertTaskSwitch(t, s, ref, true)
-}
-
-func assertTaskSwitch(t *testing.T, s *Store, ref graph.TaskRef, want bool) {
-	ctx := context.Background()
-	task, err := s.Task(ctx, ref)
-	if err != nil || task.SwitchOnMerge != want {
-		t.Fatalf("task switch: %+v %v; want %v", task, err, want)
-	}
-	bySeq, err := s.TaskBySeq(ctx, task.Seq)
-	if err != nil || !reflect.DeepEqual(bySeq, task) {
-		t.Fatalf("seq switch: %+v %v", bySeq, err)
-	}
-	_, tasks, _, err := s.GoalCard(ctx, ref.GoalID)
-	found := false
-	for _, value := range tasks {
-		found = found || reflect.DeepEqual(value, task)
-	}
-	if err != nil || !found {
-		t.Fatalf("card switch: %+v %v", tasks, err)
-	}
-	var stored bool
-	if err := s.db.QueryRow("SELECT switch_on_merge FROM tasks WHERE goal_id=? AND id=?", ref.GoalID, ref.ID).Scan(&stored); err != nil || stored != want {
-		t.Fatalf("stored switch: %v %v; want %v", stored, err, want)
 	}
 }
 

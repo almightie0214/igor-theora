@@ -126,7 +126,6 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		spec.Packet += "\n# Conflict files\n" + strings.Join(next.Files, "\n")
 	}
 	applyCheckFix(a.checkInput, &spec)
-	e.addRuntimePacket(ctx, a, role, &spec)
 	return spec
 }
 

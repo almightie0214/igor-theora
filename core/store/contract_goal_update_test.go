@@ -27,7 +27,6 @@ func TestGoalUpdate(t *testing.T) {
 		{"GoalUpdateAddsGoalReview", checkGoalUpdateAddsGoalReview},
 		{"TaskBriefAndAllowedUpdates", checkTaskBriefAndAllowedUpdates},
 		{"TaskChecks", checkTaskChecks},
-		{"SwitchOnMerge", checkSwitchOnMergeUpdate},
 		{"GoalUpdateKeepsBriefWhenMissing", checkGoalUpdateKeepsBriefWhenMissing},
 		{"GoalUpdateRollsBackWriteFailure", checkGoalUpdateRollsBackWriteFailure},
 		{"GoalUpdateRecordsChangedBefore", checkGoalUpdateRecordsChangedBefore},
@@ -36,68 +35,6 @@ func TestGoalUpdate(t *testing.T) {
 		{"GoalPatchRefusals", checkGoalPatchRefusals},
 	} {
 		t.Run(scenario.name, scenario.check)
-	}
-}
-
-func checkSwitchOnMergeUpdate(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "switch.sqlite3")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { s.Close() }()
-	ctx := context.Background()
-	seedUpdateGoal(t, s)
-	ref := graph.TaskRef{GoalID: "g", ID: "a"}
-	run := actionRun(t, s, ref, "implement", "")
-	for _, row := range []struct {
-		name, fields string
-		want         bool
-		count        int
-	}{
-		{"set", `,"switch_on_merge":true`, true, 1},
-		{"omit", `,"spec":"edited"`, true, 1},
-		{"clear", `,"switch_on_merge":false`, false, 1},
-		{"unchanged", `,"switch_on_merge":false`, false, 0},
-	} {
-		t.Run(row.name, func(t *testing.T) {
-			count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"a"`+row.fields+`}]}`), "human")
-			if err != nil || count != row.count {
-				t.Fatalf("update: %d %v; want %d", count, err, row.count)
-			}
-			if err := s.Close(); err != nil {
-				t.Fatal(err)
-			}
-			s, err = Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			assertTaskSwitch(t, s, ref, row.want)
-		})
-	}
-	events, err := s.Events(ctx, run)
-	if err != nil || len(events) != 3 {
-		t.Fatalf("update notes: %+v %v", events, err)
-	}
-	var note struct {
-		Action struct{ Before, Changed map[string]map[string]any } `json:"operator_action"`
-	}
-	if err := json.Unmarshal([]byte(events[2].Payload), &note); err != nil {
-		t.Fatal(err)
-	}
-	if note.Action.Before["task"]["switch_on_merge"] != true || note.Action.Changed["task"]["switch_on_merge"] != false {
-		t.Fatalf("switch note: %s", events[2].Payload)
-	}
-	count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","add":[{"id":"c","title":"C","spec":"new","touches":["core/"],"switch_on_merge":true}]}`), "human")
-	if err != nil || count != 2 {
-		t.Fatalf("addition: %d %v", count, err)
-	}
-	assertTaskSwitch(t, s, graph.TaskRef{GoalID: "g", ID: "c"}, true)
-	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "done"})
-	before := goalUpdateSnapshot(t, s)
-	if count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"a","switch_on_merge":true}]}`), "human"); err == nil || count != 0 || before != goalUpdateSnapshot(t, s) {
-		t.Fatalf("done switch changed: %d %v", count, err)
 	}
 }
 

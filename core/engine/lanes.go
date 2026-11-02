@@ -139,7 +139,6 @@ func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState,
 	fillAllowed(&spec, lane.paths)
 	spec.Locked = func(rel string) bool { return !graph.CoversPath(lane.paths, rel) }
 	spec.Prior, spec.RoundMessage, spec.PriorTarget, spec.PriorFindings = nil, "", codex.TargetAccount{}, 0
-	e.addRuntimePacket(ctx, a, "implementer", &spec)
 	spec.Images, spec.RoundImages = nil, nil
 	spec.CheckSubmit, spec.SubmitNotice, spec.Delegate, spec.Join, spec.Close = nil, nil, nil, nil, nil
 	spec.Lane = true

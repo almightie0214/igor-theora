@@ -201,10 +201,8 @@ func caseRebuildWaitDesigner(t *testing.T) {
 }
 
 func checkRebuildNextBuild(t *testing.T, outcome string) {
-	tasks := twoReviewTasks()
-	tasks[1].Touches = []string{"core/second.go"}
-	tasks[1].SwitchOnMerge = true
-	f := newFixture(t, tasks, nil)
+	f := newFixture(t, oneTask(), nil)
+	addExecutionGoal(t, f, "g2", []graph.Task{{ID: "t2", Touches: []string{"core/second.go"}}}, nil)
 	secondStarted, finishSecond := make(chan struct{}), make(chan struct{})
 	f.provider.set("t2/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		close(secondStarted)
@@ -253,10 +251,10 @@ func checkRebuildNextBuild(t *testing.T, outcome string) {
 		t.Fatal("first build used the wrong head", got, h1)
 	}
 	close(finishSecond)
-	awaitAttempt(f, f.e.active[taskKey{"g1", "t2"}])
+	awaitAttempt(f, f.e.active[taskKey{"g2", "t2"}])
 	f.tick()
 	h2 := f.remoteHead()
-	if task := f.task("t2"); task.Status != graph.Done || task.MergedCommit != h2 || h2 == h1 {
+	if task := reviewTask(f, "g2", "t2"); task.Status != graph.Done || task.MergedCommit != h2 || h2 == h1 {
 		t.Fatal("second Task did not publish H2 during the H1 build", task, h1, h2)
 	}
 	close(finish[0])
