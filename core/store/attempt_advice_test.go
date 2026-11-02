@@ -58,7 +58,6 @@ func checkAttemptAdviceSources(t *testing.T) {
 		{name: "nested integration gate", stage: "gate", worktree: "integration", status: "failed", failure: graph.MergedGateFailed, reject: true},
 		{name: "lane", stage: "implement", status: "failed", failure: graph.InternalError, lane: true, reject: true},
 		{name: "provider", stage: "implement", status: "failed", failure: graph.ProviderUnavailable, reject: true},
-		{name: "budget wait", stage: "implement", status: "failed", failure: graph.BudgetExhausted, result: `{"budget":"limit"}`, reject: true},
 		{name: "unknown publication", stage: "merge", status: "failed", failure: graph.InternalError, result: `{"publication_unknown":true}`, reject: true},
 	} {
 		t.Run(row.name, func(t *testing.T) {

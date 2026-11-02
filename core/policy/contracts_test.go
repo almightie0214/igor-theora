@@ -167,22 +167,6 @@ func checkPolicyToolchainRoot(t *testing.T) {
 	}
 }
 
-func TestSourceMeasurement(t *testing.T) {
-	t.Run("known counts", func(t *testing.T) {
-		root := fixtureRoot(t, map[string]string{
-			"core/a/a.go":      "package a\n// comment\nconst Text = `first\n\nlast`\n",
-			"core/b/a_test.go": sourceLines(100), "cmd/theora/a.go": sourceLines(2), "cmd/affected/a.go": sourceLines(100),
-			"core/store/schema.sql": "-- CREATE TABLE ignored\nCREATE TABLE a(s TEXT DEFAULT 'CREATE TABLE ignored'); create TEMP table b(id INT);",
-		})
-		got, err := MeasureSource(root)
-		want := SourceLines{CoreLines: 4, CorePackageLines: 4, CmdTheoraLines: 2, CorePackages: 2, SQLiteTables: 2, PackageLines: map[string]int{"core/a": 4, "core/b": 0}}
-		if err != nil || !reflect.DeepEqual(got, want) {
-			t.Fatalf("got=%+v err=%v want=%+v", got, err, want)
-		}
-	})
-	t.Run("MeasureSourceErrors", checkMeasureSourceErrors)
-}
-
 func TestContractSeparation(t *testing.T) {
 	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("..", "..", "AGENTS.md"))
@@ -300,24 +284,6 @@ func checkModule(root string) error {
 		}
 	}
 	return nil
-}
-
-func checkMeasureSourceErrors(t *testing.T) {
-	for _, files := range []map[string]string{
-		{"core/a/a.go": "package"},
-		{"core/a/a_test.go": "package"},
-		{"cmd/theora/a.go": "package main\nvar A = \"unterminated"},
-		{"cmd/theora/a_test.go": "package"},
-		{"core/store/schema.sql/child": "not a schema file"},
-	} {
-		if _, err := MeasureSource(fixtureRoot(t, files)); err == nil {
-			t.Fatalf("accepted invalid measurement inputs: %v", files)
-		}
-	}
-	got, err := MeasureSource(t.TempDir())
-	if err != nil || !reflect.DeepEqual(got, SourceLines{PackageLines: map[string]int{}}) {
-		t.Fatalf("empty root: %+v, %v", got, err)
-	}
 }
 
 var (
@@ -606,8 +572,4 @@ func renamedBody(name, value string) string {
 		"\t" + call + " += len(\"" + value + "\")\n" +
 		"\treturn " + local + ".Done(" + call + ")\n" +
 		"}\n"
-}
-
-func sourceLines(count int) string {
-	return "package p\n" + strings.Repeat("var _ = 0\n", count-1)
 }

@@ -68,18 +68,17 @@ func checkPacketLayout(t *testing.T) {
 		BaseCommit:   "base123", Branch: "core/p1", GateCommands: [][]string{{"go", "test", "./..."}},
 		Previous: &PreviousAttempt{Failure: "gate_failed", Summary: "prior summary", SalvagePatch: "patch content",
 			GateOutput: "gate error", Findings: []Finding{{Severity: "blocking", File: "x.go", Line: 7, Summary: "old finding", Reason: "old reason"}}},
-		Operator: &OperatorAnswer{Question: "which option?", Answer: "option A"},
 	}
 	packet := BuildPacket(in)
 	last := -1
-	for _, heading := range []string{"# Goal\n", "# Task\n", "# Repository\n", "# Previous attempt\n", "# Operator answer\n", "# Finish\n"} {
+	for _, heading := range []string{"# Goal\n", "# Task\n", "# Repository\n", "# Previous attempt\n", "# Finish\n"} {
 		at := strings.Index(packet, heading)
 		if at <= last {
 			t.Fatalf("heading %q missing or out of order: %s", heading, packet)
 		}
 		last = at
 	}
-	for _, want := range []string{"goal title", "goal spec", "task-6", "task title", "task spec", "dependency", "abc123", "base123", "core/p1", `["go","test","./..."]`, "gate_failed", "prior summary", "patch content", "gate error", "1. {", "old finding", "old reason", "which option?", "option A", "submit", "ask_reviewer", "wait_answer"} {
+	for _, want := range []string{"goal title", "goal spec", "task-6", "task title", "task spec", "dependency", "abc123", "base123", "core/p1", `["go","test","./..."]`, "gate_failed", "prior summary", "patch content", "gate error", "1. {", "old finding", "old reason", "submit", "ask_reviewer", "wait_answer"} {
 		if !strings.Contains(packet, want) {
 			t.Errorf("packet missing %q", want)
 		}
@@ -97,7 +96,7 @@ func checkPacketLayout(t *testing.T) {
 	}
 	for _, input := range []PacketInput{{Role: "implementer"}, {Role: "reviewer", Round: 1}} {
 		packet = BuildPacket(input)
-		for _, absent := range []string{"# Previous attempt", "# Operator answer", "# Changes outside declared touches", "# Prior findings", "Task checks:"} {
+		for _, absent := range []string{"# Previous attempt", "# Changes outside declared touches", "# Prior findings", "Task checks:"} {
 			if strings.Contains(packet, absent) {
 				t.Errorf("empty packet has optional heading %q", absent)
 			}
@@ -298,7 +297,6 @@ func checkCausePacketBoundary(t *testing.T) {
 		Dependencies: []PacketDependency{{Title: "excluded-dependency", MergedCommit: "excluded-merge"}},
 		GateCommands: [][]string{{"excluded-gate-command"}},
 		Previous:     &PreviousAttempt{Failure: "excluded-failure", Summary: "excluded-summary", SalvagePatch: "excluded-patch", GateOutput: "excluded-old-gate"},
-		Operator:     &OperatorAnswer{Question: "excluded-question", Answer: "excluded-answer"},
 		SyncReview:   "excluded-sync", RelevantFiles: "excluded-files", OutsideTouches: []string{"excluded-touches"},
 		Round: 2, UnchangedFix: true, Lane: &LanePacket{Brief: "excluded-lane"},
 	})

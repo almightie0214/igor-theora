@@ -178,7 +178,7 @@ func compactionInstruction(item codex.Item) bool {
 		return false
 	}
 	heading, _, _ := strings.Cut(item.Text, "\n")
-	if heading == "# Restart" || heading == "# Operator answer" || heading == "# Direction check" || heading == "# Turn" {
+	if heading == "# Restart" || heading == "# Direction check" || heading == "# Turn" {
 		return true
 	}
 	if !strings.HasPrefix(heading, "# Round ") {

@@ -131,9 +131,6 @@ func (e *Engine) readRunNotes(ctx context.Context, a *attemptState, run store.Ru
 			return fmt.Errorf("invalid event JSON in run %d", run.ID)
 		}
 	}
-	if err := e.operatorAnswer(ctx, a, run.ID); err != nil {
-		return err
-	}
 	if run.Stage == "merge" {
 		values, err := readMergeValidated(events)
 		if err != nil {

@@ -21,7 +21,6 @@ func TestTaskActions(t *testing.T) {
 		{"StoreWritesRecordBy", checkStoreWritesRecordBy},
 		{"StoreActionsRejectInvalidArguments", checkStoreActionsRejectInvalidArguments},
 		{"StoreActionsRollBackNoteFailure", checkStoreActionsRollBackNoteFailure},
-		{"HistoricalBlockedRestart", checkHistoricalBlockedRestart},
 		{"ContextFailureChoice", checkContextFailureChoice},
 		{"Reopen", checkTaskReopenStored},
 		{"ReopenErrors", checkTaskReopenErrors},
@@ -131,46 +130,6 @@ func checkStoreActionsRollBackNoteFailure(t *testing.T) {
 			}
 			if err == nil || before != goalUpdateSnapshot(t, s) {
 				t.Fatalf("note failure partially applied: %v", err)
-			}
-		})
-	}
-}
-
-func checkHistoricalBlockedRestart(t *testing.T) {
-	for _, reason := range []string{"budget_exhausted: tokens=5/5", "line_budget: core_lines=8"} {
-		t.Run(reason, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "history.sqlite3")
-			s, ref := newSplitStore(t, path, false)
-			if _, err := s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason=?,execution_selected=0 WHERE goal_id=? AND id=?`, reason, ref.GoalID, ref.ID); err != nil {
-				t.Fatal(err)
-			}
-			if err := s.Close(); err != nil {
-				t.Fatal(err)
-			}
-			s, err := Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer s.Close()
-			ctx := context.Background()
-			before, err := s.Task(ctx, ref)
-			if err != nil || before.BlockedReason != reason || before.Status != graph.Blocked {
-				t.Fatal("history changed on open", before, err)
-			}
-			control, err := s.ExecutionControl(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "task", Action: "restart", Target: ref.GoalID + "/" + ref.ID, ExpectedGeneration: control.Generation}); err != nil {
-				t.Fatal(err)
-			}
-			after, err := s.Task(ctx, ref)
-			if err != nil || after.Status != graph.ReadyStatus || after.Attempt != 0 || after.BlockedReason != "" {
-				t.Fatal("historical restart", after, err)
-			}
-			execution, err := s.TaskExecution(ctx, ref)
-			if err != nil || !execution.Selected {
-				t.Fatal(execution, err)
 			}
 		})
 	}

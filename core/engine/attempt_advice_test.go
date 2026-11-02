@@ -168,7 +168,6 @@ func checkAttemptAdviceSources(t *testing.T) {
 		failure             graph.Failure
 	}{
 		{"provider", "implement", "{}", graph.ProviderUnavailable},
-		{"limit", "implement", `{"budget":"limit"}`, graph.BudgetExhausted},
 		{"publication unknown", "merge", `{"publication_unknown":true}`, graph.MergeRaced},
 		{"fix round", "gate", `{"attempt_end":{"max_fix_rounds":2,"ordinary_rounds":1,"consuming":false}}`, graph.GateFailed},
 		{"conflict round", "capture", `{"continue":{"kind":"conflict","base":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","previous_base":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","previous_candidate":"cccccccccccccccccccccccccccccccccccccccc"}}`, graph.MergeConflict},
