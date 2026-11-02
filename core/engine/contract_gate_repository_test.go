@@ -34,7 +34,7 @@ func caseRepositoryGateDefinition(t *testing.T) {
 		{"go", "build", "./..."},
 		{"go", "vet", "./..."},
 		{"go", "run", "./cmd/structurecheck", "-root", "."},
-		{"go", "test", "{affected}", "-count=1", "-timeout=45m"},
+		{"go", "test", "{affected}", "-timeout=45m"},
 		{"go", "run", "./cmd/theora", "uicheck"},
 	}
 	if !reflect.DeepEqual(definition.Commands, want) || definition.Timeout != config.Duration(time.Hour) {
@@ -129,9 +129,19 @@ func (g *repositoryPackagesGate) testPackages(command *gate.CommandResult, packa
 	command.StdoutTruncated = g.calls == 1 && g.truncated
 }
 
-func repositoryGateFixture(t *testing.T, g *repositoryPackagesGate) *fixture {
+// uncachedGateDefinition adds -count=1 for cases that need the gate to absorb -count=1 Task checks.
+func uncachedGateDefinition(t *testing.T) string {
+	definition := repositoryGate(t)
+	uncached := strings.Replace(definition, `"{affected}",`, `"{affected}","-count=1",`, 1)
+	if uncached == definition {
+		t.Fatalf("repository gate has no {affected} argument to make uncached: %s", definition)
+	}
+	return uncached
+}
+
+func repositoryGateFixture(t *testing.T, g *repositoryPackagesGate, definition string) *fixture {
 	f := newFixture(t, oneTask(), nil)
-	f.base = f.commit(map[string]string{"go.mod": "module example.org/project\n", "theora.gate.json": repositoryGate(t)})
+	f.base = f.commit(map[string]string{"go.mod": "module example.org/project\n", "theora.gate.json": definition})
 	f.moveMain(f.base)
 	f.deps.Gate, f.e.deps.Gate = g, g
 	return f
@@ -142,7 +152,7 @@ func caseRepositoryGateRounds(t *testing.T) {
 		t.Run("prepared_"+mode, func(t *testing.T) { checkPreparedGateReuse(t, mode) })
 	}
 	g := &repositoryPackagesGate{}
-	f := repositoryGateFixture(t, g)
+	f := repositoryGateFixture(t, g, repositoryGate(t))
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("write_file", map[string]any{"path": "quiet/a.go", "content": "first\n"}),
@@ -182,7 +192,7 @@ func caseRepositoryGateRounds(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantArgv := append([]string{"go", "test"}, want[1]...)
-	wantArgv = append(wantArgv, "-count=1", "-timeout=45m")
+	wantArgv = append(wantArgv, "-timeout=45m")
 	if !reflect.DeepEqual(result.Commands[4].Argv, wantArgv) {
 		t.Fatal("executed Go command", result.Commands[4].Argv)
 	}
@@ -194,7 +204,7 @@ func caseRepositoryGateRounds(t *testing.T) {
 
 func checkPreparedGateReuse(t *testing.T, mode string) {
 	g := &repositoryPackagesGate{module: "github.com/almightie0214/igor-theora"}
-	f := repositoryGateFixture(t, g)
+	f := repositoryGateFixture(t, g, repositoryGate(t))
 	f.base = f.commit(map[string]string{"go.mod": "module " + g.module + "\n"})
 	a := f.e.newAttempt(f.task("t1"), nil)
 	a.worktree, a.base = f.dir, f.base
@@ -230,7 +240,11 @@ func caseRepositoryGateBoundaries(t *testing.T) {
 	for _, mode := range []string{"base", "non_go", "truncated", "merged", "new_attempt", "restart", "new_check"} {
 		t.Run(mode, func(t *testing.T) {
 			g := &repositoryPackagesGate{truncated: mode == "truncated"}
-			f := repositoryGateFixture(t, g)
+			definition := repositoryGate(t)
+			if mode == "new_check" {
+				definition = uncachedGateDefinition(t)
+			}
+			f := repositoryGateFixture(t, g, definition)
 			a := f.e.newAttempt(f.task("t1"), nil)
 			a.task.Attempt = 1
 			a.worktree, a.base, a.round = f.dir, f.base, 1
