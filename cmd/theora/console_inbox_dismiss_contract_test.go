@@ -14,16 +14,23 @@ import (
 	"sort"
 	"strings"
 	"testing"
-	"time"
 )
 
 func caseConsoleInboxDismiss(t *testing.T) {
 	testHome(t)
 	t.Run("hide", consoleDismissHide)
-	t.Run("same-stop", consoleDismissSameStop)
 	t.Run("new-stop", consoleDismissNewStop)
 	t.Run("prune", consoleDismissPrune)
 	t.Run("invalid", consoleDismissInvalid)
+	t.Run("key-stable", func(t *testing.T) {
+		_, _, _, _, row := newConsoleDismiss(t)
+		delete(row, "key")
+		before := consoleInboxKey(row, int64(1))
+		row["at"] = "a later edit"
+		if after := consoleInboxKey(row, int64(1)); after != before {
+			t.Fatalf("edit changed key: %s -> %s", before, after)
+		}
+	})
 	t.Run("engine-key", func(t *testing.T) {
 		if key := consoleInboxKey(consoleRow{"kind": "engine_stopped", "key": "engine-stopped:A"}, "A"); key != "engine-stopped:A" {
 			t.Fatal(key)
@@ -257,36 +264,6 @@ func consoleDismissPrune(t *testing.T) {
 	}
 	dismissConsoleKeys(t, h, key)
 	checkConsoleDismissFile(t, dir, []string{"stale", key})
-}
-
-func consoleDismissSameStop(t *testing.T) {
-	testHome(t)
-	dir, s, _, h, row := newConsoleDismiss(t)
-	key := row["key"].(string)
-	dismissConsoleKeys(t, h, key)
-	for _, failure := range []graph.Failure{"", graph.ProviderUnavailable} {
-		id, err := s.StartRun(context.Background(), store.Run{GoalID: "g", TaskID: "t", Attempt: 1, Round: 1, Stage: "maestro", StartedAt: time.Now()})
-		if err != nil {
-			t.Fatal(err)
-		}
-		status := "succeeded"
-		if failure != "" {
-			status = "failed"
-		}
-		if err := s.FinishRun(context.Background(), id, status, failure, `{}`, time.Now()); err != nil {
-			t.Fatal(err)
-		}
-		if rows := consoleInboxOf(t, s, dir); len(rows) != 0 {
-			t.Fatal(rows)
-		}
-	}
-
-	delete(row, "key")
-	before := consoleInboxKey(row, int64(1))
-	row["at"] = "a later edit"
-	if after := consoleInboxKey(row, int64(1)); after != before {
-		t.Fatalf("edit changed key: %s -> %s", before, after)
-	}
 }
 
 func consoleDismissWriteError(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 var ErrInvalidBy = errors.New("by is not allowed for this action")
 
 func checkBy(by string) error {
-	if by != "human" && by != "maestro" && by != "designer" && by != "engine" {
+	if by != "human" && by != "designer" && by != "engine" {
 		return ErrInvalidBy
 	}
 	return nil

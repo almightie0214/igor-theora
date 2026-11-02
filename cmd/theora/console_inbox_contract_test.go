@@ -8,7 +8,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -194,60 +193,6 @@ func consoleHumanNoise(t *testing.T, s *store.Store) {
 		payload, err := json.Marshal(consoleRow{"Instructions": strings.Repeat("unrelated ", 1024), "Items": []any{}})
 		designOK(t, err)
 		designOK(t, s.AppendEvent(ctx, child, "model_request", string(payload), at))
-	}
-}
-
-func caseInboxHistoricalHandover(t *testing.T) {
-	testHome(t)
-	for _, result := range []string{"answer", "notice", "error"} {
-		t.Run(result, func(t *testing.T) {
-			dir, s := projectStore(t)
-			ctx, at := t.Context(), time.Now()
-			ref := seedTask(t, s)
-			consoleNeedsInput(t, s, dir, ref, "Stored question", 1)
-			finishConsoleMaestro(t, s, ref.ID, `{"action":"escalate","to":"human","reason":"old choice"}`)
-			run, err := s.LastRun(ctx, ref, "maestro")
-			designOK(t, err)
-			designOK(t, s.AppendEvent(ctx, run.ID, "note", `{"maestro":"limit reached"}`, at))
-			events, err := s.Events(ctx, run.ID)
-			designOK(t, err)
-			key := fmt.Sprintf("handover:%s/%s:%d", ref.GoalID, ref.ID, run.ID)
-			chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "T-4 넘김 분석\n사람 선택"}, at)
-			designOK(t, err)
-			compareSQL(t, compareDB(t, dir), `UPDATE design_turns SET request_id=? WHERE id=?`, key, turn)
-			switch result {
-			case "answer":
-				designOK(t, s.AnswerDesignTurn(ctx, turn, 0, "원인\n답안", store.DesignTurnMeta{}, at))
-			case "notice":
-				designOK(t, s.AnswerDesignTurn(ctx, turn, 0, "", store.DesignTurnMeta{Notice: "분석 안내"}, at))
-			case "error":
-				designOK(t, s.FailDesignTurn(ctx, turn, 0, "분석 오류", store.DesignTurnMeta{}))
-			}
-			_, before, err := s.DesignChat(ctx, chat)
-			designOK(t, err)
-			question := consoleHumanQuestion(t, s, ref)
-			linked := consoleQuestionLink(t, s, ref, question)
-			rows := consoleInboxOf(t, s, dir)
-			if len(rows) != 2 || rows[0]["kind"] != "needs_input" || rows[1]["kind"] != "human_question" || rows[1]["question_seq"] != float64(question) || rows[1]["chat"] != float64(linked) {
-				t.Fatal("history obscured or duplicated the current question", rows)
-			}
-			_, after, err := s.DesignChat(ctx, chat)
-			designOK(t, err)
-			if !reflect.DeepEqual(before, after) || len(after) != 1 || !after[0].Complete() {
-				t.Fatal("history changed", before, after)
-			}
-			stored, err := s.LastRun(ctx, ref, "maestro")
-			designOK(t, err)
-			storedEvents, err := s.Events(ctx, run.ID)
-			designOK(t, err)
-			if !reflect.DeepEqual(run, stored) || !reflect.DeepEqual(events, storedEvents) {
-				t.Fatal("historical run or events changed", stored, storedEvents)
-			}
-			text := consoleGet(t, s, dir, fmt.Sprintf("/api/design/%d", chat))
-			if !strings.Contains(text, "T-4 넘김 분석") {
-				t.Fatal("historical chat unreadable", text)
-			}
-		})
 	}
 }
 
@@ -485,22 +430,14 @@ func consoleInboxScreenNames(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	for _, tc := range []struct{ code, title string }{
-		{"ko", "조율자"},
-		{"en", "Maestro"},
-	} {
-		t.Run(tc.code, func(t *testing.T) {
-			designOK(t, lang.Save(home, tc.code))
-			for _, reason := range []string{"maestro", "exit"} {
-				data := consoleData{Engine: consoleRow{"state": "stopped", "stopped_at": "2026-10-26T00:00:00Z", "stop_reason": reason, "last_exit": 1, "restarts": 0}}
-				consoleSystemInbox(&data)
-				want := reason
-				if reason == "maestro" {
-					want = tc.title
-				}
-				if !strings.Contains(fmt.Sprint(data.Inbox[len(data.Inbox)-1]["text"]), "이유: "+want) && !strings.Contains(fmt.Sprint(data.Inbox[len(data.Inbox)-1]["text"]), "Reason: "+want) {
-					t.Fatal(reason, data.Inbox)
-				}
+	for _, code := range []string{"ko", "en"} {
+		t.Run(code, func(t *testing.T) {
+			designOK(t, lang.Save(home, code))
+			data := consoleData{Engine: consoleRow{"state": "stopped", "stopped_at": "2026-10-26T00:00:00Z", "stop_reason": "exit", "last_exit": 1, "restarts": 0}}
+			consoleSystemInbox(&data)
+			text := fmt.Sprint(data.Inbox[len(data.Inbox)-1]["text"])
+			if !strings.Contains(text, "이유: exit") && !strings.Contains(text, "Reason: exit") {
+				t.Fatal(data.Inbox)
 			}
 		})
 	}
@@ -522,14 +459,4 @@ func consoleNeedsInput(t *testing.T, s *store.Store, dir string, ref graph.TaskR
 	compareSQL(t, db, `UPDATE runs SET failure='needs_input' WHERE id=?`, id)
 	compareSQL(t, db, `UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?`, "needs_input: "+question, ref.GoalID, ref.ID)
 	return id
-}
-
-func finishConsoleMaestro(t *testing.T, s *store.Store, task, result string) {
-	id, err := s.StartRun(context.Background(), store.Run{GoalID: "g", TaskID: task, Attempt: 1, Round: 1, Stage: "maestro", StartedAt: time.Now()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.FinishRun(context.Background(), id, "succeeded", "", result, time.Now()); err != nil {
-		t.Fatal(err)
-	}
 }

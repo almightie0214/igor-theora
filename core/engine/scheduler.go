@@ -57,9 +57,6 @@ func (e *Engine) schedule(ctx context.Context) error {
 	if err := e.readControl(ctx); err != nil {
 		return err
 	}
-	if err := e.syncTaskCaches(ctx); err != nil {
-		return err
-	}
 	e.advanceLocal(ctx)
 	if err := e.syncDocuments(ctx); err != nil {
 		return err
@@ -537,7 +534,6 @@ func (e *Engine) stop(parent context.Context) error {
 func (e *Engine) stopWorkers(ctx context.Context) error {
 	e.closeChats()
 	joinCaches := e.cancelChatCaches()
-	joinTaskCaches := e.cancelTaskCaches()
 	reads := e.backgroundWorkers()
 	for _, j := range reads {
 		if j != nil {
@@ -556,7 +552,6 @@ func (e *Engine) stopWorkers(ctx context.Context) error {
 	// Actions also take mu; release it before waiting so a cancelled action can finish without a shutdown lock cycle.
 	e.mu.Unlock()
 	defer joinCaches()
-	defer joinTaskCaches()
 	if building != nil {
 		select {
 		case out := <-building.done:

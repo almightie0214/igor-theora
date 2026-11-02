@@ -37,7 +37,6 @@ func TestUsageQueries(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"UsageAggregatesByGoalAndTask", checkUsageAggregatesByGoalAndTask},
-		{"UsageHidesIdleBriefGoal", checkUsageHidesIdleBriefGoal},
 		{"UsageAttributesLaneTokens", checkUsageAttributesLaneTokens},
 		{"UsageAttributesAdvisorTokens", checkUsageAttributesAdvisorTokens},
 		{"StoreCacheStats", checkStoreCacheStats},
@@ -97,7 +96,7 @@ func seedUsageAggregation(t *testing.T, s *Store, at time.Time) {
 		goal, task, status, stage string
 		usage                     Usage
 	}{
-		{"z", "z", "succeeded", "maestro", Usage{Input: 20, CachedInput: 12, Output: 8}},
+		{"z", "z", "succeeded", "retro", Usage{Input: 20, CachedInput: 12, Output: 8}},
 		{"a", "z", "succeeded", "implement", Usage{Input: 5, CachedInput: 2, Output: 3}},
 		{"a", "a", "failed", "implement", Usage{Input: 7, CachedInput: 4, Output: 2}},
 		{"a", "z", "failed", "implement", Usage{Input: 9, CachedInput: 6, Output: 4}},
@@ -172,26 +171,6 @@ func checkFinishedUsageTotals(t *testing.T, s *Store, at time.Time) {
 	if err != nil || len(rows) != 1 || rows[0].Implement != (Usage{Input: 48, CachedInput: 24, Output: 12}) {
 		t.Fatalf("attempt usage: %+v %v", rows, err)
 	}
-}
-
-func checkUsageHidesIdleBriefGoal(t *testing.T) {
-	s := newStore(t)
-	noticePastBrief(t, s)
-	ctx := context.Background()
-	wantUsageRows(t, s, "", nil)
-	wantUsageRows(t, s, BriefGoal, []UsageRow{{ID: BriefTask}})
-	if err := s.AddGoal(ctx, graph.Goal{ID: "idle", Title: "idle", Spec: "spec"}, []graph.Task{
-		{GoalID: "idle", ID: "t", Title: "t", Spec: "spec", Status: graph.ReadyStatus},
-	}, nil); err != nil {
-		t.Fatal(err)
-	}
-	wantUsageRows(t, s, "", []UsageRow{{ID: "idle"}})
-	at := time.Date(2026, 10, 8, 1, 0, 0, 0, time.UTC)
-	if _, err := s.StartRun(ctx, Run{GoalID: BriefGoal, TaskID: BriefTask, Stage: "brief", Round: 1, StartedAt: at}); err != nil {
-		t.Fatal(err)
-	}
-	wantUsageRows(t, s, "", []UsageRow{{ID: "idle"}, {ID: BriefGoal, Runs: 1}})
-	wantUsageRows(t, s, BriefGoal, []UsageRow{{ID: BriefTask, Runs: 1}})
 }
 
 func checkUsageAttributesLaneTokens(t *testing.T) {

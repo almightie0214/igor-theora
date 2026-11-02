@@ -436,7 +436,7 @@ func consoleStopNotice(row consoleRow) consoleRow {
 		return nil
 	}
 	switch reason {
-	case "exit", "maestro", "port":
+	case "exit", "port":
 	default:
 		return nil
 	}

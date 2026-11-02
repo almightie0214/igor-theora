@@ -54,7 +54,7 @@ func checkAttemptAdviceSources(t *testing.T) {
 		{name: "open", stage: "capture", status: "running", reject: true},
 		{name: "other attempt", stage: "capture", status: "failed", failure: graph.EmptyCandidate, attempt: 2, reject: true},
 		{name: "other Task", stage: "capture", status: "failed", failure: graph.EmptyCandidate, other: true, reject: true},
-		{name: "auxiliary", stage: "maestro", status: "failed", failure: graph.InternalError, reject: true},
+		{name: "auxiliary", stage: "retro", status: "failed", failure: graph.InternalError, reject: true},
 		{name: "nested integration gate", stage: "gate", worktree: "integration", status: "failed", failure: graph.MergedGateFailed, reject: true},
 		{name: "lane", stage: "implement", status: "failed", failure: graph.InternalError, lane: true, reject: true},
 		{name: "provider", stage: "implement", status: "failed", failure: graph.ProviderUnavailable, reject: true},

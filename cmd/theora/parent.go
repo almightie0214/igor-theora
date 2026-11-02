@@ -126,7 +126,7 @@ func superviseChildren(ctx context.Context, cfg config.Config, args []string, op
 	}
 }
 
-// A busy wake port requires operator action, not a child restart or Maestro.
+// A busy wake port requires operator action, not a child restart.
 func parentExit(ctx context.Context, project string, code int, stderr []byte, err error) (int, error, string) {
 	if reason, stopErr := parentHalt(ctx, project); reason != "" {
 		return resultCode(stopErr), stopErr, reason

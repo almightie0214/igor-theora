@@ -170,16 +170,6 @@ func restartLast(task graph.Task, runs []store.Run) (store.Run, bool, error) {
 	return last, last.Stage != "prepare", nil
 }
 
-func taskAttemptRuns(runs []store.Run) []store.Run {
-	attemptRuns := runs[:0]
-	for _, run := range runs {
-		if run.Stage != "maestro" {
-			attemptRuns = append(attemptRuns, run)
-		}
-	}
-	return attemptRuns
-}
-
 func selectImplementEntry(a *attemptState, last store.Run, found bool) {
 	if found {
 		a.continuedFrom, a.feedback = last.ID, restartText(last.Failure, "implementer")
