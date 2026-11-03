@@ -31,4 +31,4 @@ description: 결정의 명시 원천 연결, 읽기 전용 조회와 콘솔 목�
 
 ## 검증 범위와 주의
 
-`cmd/theora/console_decisions_contract_test.go`의 `TestConsoleDecisionRead`는 두 출처에 실제 미답 질문과 unread Task 턴을 준비하고 목록·상세 전후 원천 행과 질문 상태를 비교한다. `core/store/decision_history_test.go`, `core/agent/contract_decision_record_test.go`, `cmd/theora/console_decision_tab_test.mjs`, `cmd/theora/console_decision_list_test.mjs`는 각각 연결·입력 검증·탭·목록 계약의 근거다. 리뷰 교훈의 실행 결과는 자료의 보고이며 이 위키는 검사를 다시 실행하지 않았다. 실제 운영 UI 판본과 착륙 뒤 브라우저·터치·접근성 관찰 결과는 확인하지 못했다. 관련된 깨진 가정은 [[review-lessons]]에 정리한다.
+`cmd/theora/console_decisions_contract_test.go`의 `TestConsoleDecisionRead`는 두 출처에 실제 미답 질문과 unread Task 턴을 준비하고 목록·상세 전후 원천 행과 질문 상태를 비교한다. `core/store/decision_history_test.go`, `core/agent/contract_decision_record_test.go`, `cmd/theora/console/console_decision_tab_test.mjs`, `cmd/theora/console/console_decision_list_test.mjs`는 각각 연결·입력 검증·탭·목록 계약의 근거다. 리뷰 교훈의 실행 결과는 자료의 보고이며 이 위키는 검사를 다시 실행하지 않았다. 실제 운영 UI 판본과 착륙 뒤 브라우저·터치·접근성 관찰 결과는 확인하지 못했다. 관련된 깨진 가정은 [[review-lessons]]에 정리한다.

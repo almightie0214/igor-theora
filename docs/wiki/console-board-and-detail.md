@@ -39,7 +39,7 @@ description: Task 보드·상세의 실행 버튼과 다시 시작(restart) 동�
 - 묶음 정렬은 `goalSections`(`30-goal-board.js`)가 소유한다. `boardOrder().sort==='id'`일 때 열린 Goal 목록과 끝난 Goal 목록을 각각 정렬하며 둘 사이의 `끝난 Goal` 띠는 제자리다. 정렬 대상은 `filter`로 만든 사본이라 응답·snapshot 배열을 제자리 정렬하지 않으므로 기본으로 돌아가면 받은 순서가 남는다. 프로젝트로 묶기가 켜져 있으면 `goalBoard`가 프로젝트마다 `goalSections`를 불러 출처 순서의 프로젝트 띠를 유지한 채 그 안에서만 정렬한다. 단일/전체 프로젝트, 검색·열 필터 결과, 끝난 Goal 지연 조회가 같은 함수를 지난다.
 - 정렬은 화면 순서만 바꾼다. 실행 우선순위·실행 선택·generation·서버 요청·DB는 건드리지 않고, 접힘 키(출처/Goal)·포커스(`boardFocus`/`focusBoard`)·열린 상세·검색은 SSE 갱신 뒤에도 유지되도록 했다. 검색어의 본문 일치는 서버 키 조회를 거쳐 행에 붙는 `search_match`로 판정한다([[screen-demand-read]]).
 
-자동 단언은 `cmd/theora/console_board_columns_test.mjs`(Goal 응답 순서 10·2·7과 뒤섞인 Task 입력, ID 세 번 클릭, 네 칸 의미, 내림차순 중 SSE 추가, 기본 복귀 시 응답 순서)와 `console_route_project_groups_test.mjs`(프로젝트 묶기 안팎의 ID 머리)에 있다. 규칙 문장은 DESIGN §18.4·§18.5, `docs/core/uiux-principles.md` 원칙 11, `docs/core/ui-design-standard.md` §5.2, `docs/core/TESTS.md`의 ConsoleExecution·ConsoleNavigation에 있다. 이 위키는 그 테스트를 실행하지 않았고, 착륙 뒤 1440×900·1024×768·390×844 라이트·다크 화면 관찰은 운영 세션 몫이며 결과를 확인하지 못했다.
+자동 단언은 `cmd/theora/console/console_board_columns_test.mjs`(Goal 응답 순서 10·2·7과 뒤섞인 Task 입력, ID 세 번 클릭, 네 칸 의미, 내림차순 중 SSE 추가, 기본 복귀 시 응답 순서)와 `cmd/theora/console/console_route_project_groups_test.mjs`(프로젝트 묶기 안팎의 ID 머리)에 있다. 규칙 문장은 DESIGN §18.4·§18.5, `docs/core/uiux-principles.md` 원칙 11, `docs/core/ui-design-standard.md` §5.2, `docs/core/TESTS.md`의 ConsoleExecution·ConsoleNavigation에 있다. 이 위키는 그 테스트를 실행하지 않았고, 착륙 뒤 1440×900·1024×768·390×844 라이트·다크 화면 관찰은 운영 세션 몫이며 결과를 확인하지 못했다.
 
 ## 동작 열과 본문 여백
 
@@ -61,7 +61,7 @@ description: Task 보드·상세의 실행 버튼과 다시 시작(restart) 동�
 - 우선순위가 켜진 채 Task를 열면 패널만 숨고 저장값은 `on`으로 남으며 버튼 `aria-pressed`는 `false`다. 상세를 닫거나 뒤로 가면 패널이 돌아온다. 새 문구·저장 키·서버 요청은 없다.
 - 패널과 상세를 나란히 보이는 배치와 작업 이력·프로젝트 화면 변경은 하지 않기로 했다.
 
-자동 단언은 `cmd/theora/console_board_columns_test.mjs`의 우선순위 패널 블록이 맡고, 실제 창 캡처 확인은 착륙 뒤 운영자 몫이다. 이 위키는 그 테스트를 실행하거나 화면을 보지 않았다. 규칙 문장은 DESIGN §18.5, `docs/core/ui-design-standard.md`, `docs/core/TESTS.md`에 있다.
+자동 단언은 `cmd/theora/console/console_board_columns_test.mjs`의 우선순위 패널 블록이 맡고, 실제 창 캡처 확인은 착륙 뒤 운영자 몫이다. 이 위키는 그 테스트를 실행하거나 화면을 보지 않았다. 규칙 문장은 DESIGN §18.5, `docs/core/ui-design-standard.md`, `docs/core/TESTS.md`에 있다.
 
 ## 순서 이동 손잡이 드래그
 

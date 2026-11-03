@@ -45,4 +45,4 @@ description: 응답 기록의 사용량과 캐시 지표, 계정 한도 관측 �
 
 ## 검증 범위
 
-`core/store/usage_rollups_test.go`, `core/store/quota_history_test.go`, `cmd/theora/usage_api_test.go`, `cmd/theora/usage_wire_test.go`, `cmd/theora/console_usage_controls_test.mjs` 등에 각각 시간·제공 상태·API·생산 경로·화면 조작 계약이 있다. 리뷰 자료는 소수 초 양쪽 경계, 제공 표식과 누락 숫자의 모순, 다중 선택 포커스와 프로젝트 정렬 수명, 0 시도·회차를 특히 점검한 것으로 기술한다. 이 위키 작업에서 테스트를 실행하지 않았으며 설계가 요구한 착륙 뒤 화면 캡처와 실제 터치·외부 사용·장기간 리셋 관찰의 수행 여부는 확인하지 못했다.
+`core/store/usage_rollups_test.go`, `core/store/quota_history_test.go`, `cmd/theora/usage_api_test.go`, `cmd/theora/usage_wire_test.go`, `cmd/theora/console/console_usage_controls_test.mjs` 등에 각각 시간·제공 상태·API·생산 경로·화면 조작 계약이 있다. 리뷰 자료는 소수 초 양쪽 경계, 제공 표식과 누락 숫자의 모순, 다중 선택 포커스와 프로젝트 정렬 수명, 0 시도·회차를 특히 점검한 것으로 기술한다. 이 위키 작업에서 테스트를 실행하지 않았으며 설계가 요구한 착륙 뒤 화면 캡처와 실제 터치·외부 사용·장기간 리셋 관찰의 수행 여부는 확인하지 못했다.

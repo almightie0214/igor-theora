@@ -29,7 +29,7 @@ description: feature-owned-files Goal의 결과로 agent·engine 선언과 콘�
 ## 콘솔 소유 (cmd/theora)
 
 - **행 구성**: Goal은 `console_goal.go`(`consoleGoal`), Task는 `console_task.go`(`consoleTask`, `consoleExecutionBefore`), 완료 이력은 `console_done.go`, 사용량 행은 `console_usage.go`(`consoleUsage`·`consoleUsageRows`)가 소유한다. 이전의 중앙 `console_api.go`에는 선언 실행 경계와 JSON 응답 같은 공통 부분만 남았다.
-- **자산·언어**: `console_asset.go`가 embed 자산, 언어 페이지·모듈, 정적 파일 서빙을 소유한다.
+- **자산·언어**: `console_asset.go`는 자산 경로 선언과 shell 응답을 소유한다. embed 자산과 언어 페이지·모듈·정적 파일 서빙 조립은 나중에 `cmd/theora/console` 패키지로 옮겨졌다([[console-asset-package]]).
 - **쓰기 실행기**: 프로젝트 추가·삭제·이름·prefix·경로는 `console_project_write.go`, 설정은 `console_roles.go`·`console_limits.go`·`console_cache.go`·`console_language.go`, Goal 등록은 `console_goal_write.go`가 가진다. 공통 `console_write.go`에는 `consoleControl`, 본문 상한 읽기, JSON decode, `jsonWrite`만 남았다.
 - **경로 계약**: 위 파일들이 각자 `consoleRoute`를 선언하고 `console_routes.go`가 합성한다. 자세한 구조와 요청 처리 순서는 [[console-route-contract]]에 있다.
 

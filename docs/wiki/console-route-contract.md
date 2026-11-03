@@ -50,7 +50,7 @@ description: 콘솔 HTTP 경로가 기능 파일의 consoleRoute 선언 하나�
 
 기능군마다 자기 파일이 읽기·쓰기 선언을 함께 둔다. 이름이 비슷해 헷갈리는 소유만 적는다.
 
-- shell·정적 자산·언어 모듈: `console_asset.go`(`consoleFiles` embed, `consoleServeStatic`, `consoleAcceptsHTML`). 아이콘·manifest: `console_manifest.go`.
+- shell·정적 자산·언어 모듈: `console_asset.go`(`consoleAssetRoutes`, `consoleAsset`, `consoleAcceptsHTML`)가 경로를 선언하고, embed된 자산과 조립(`Files`, `AssetBytes`, `ServeStatic`, `StaticKnown`, `LanguagePage`, `LanguageModule`)은 `cmd/theora/console/` 패키지가 가진다([[console-asset-package]]). 아이콘·manifest: `console_manifest.go`.
 - Task·Goal·완료·사용량 읽기 행 구성과 선언: `console_task.go`, `console_goal.go`, `console_done.go`, `console_usage.go`(행 구성과 raw `/usage`), `usage_api.go`(`/api/usage`), `console_snapshot.go`. Task·Goal form 쓰기 실행기는 `console_task.go`(`taskForm`)·`console_goal.go`(`goalForm`).
 - raw `/status`·`/log`·`/run`: `console_status.go`, `console_log.go`, `console_execution.go`(`uiRunState`).
 - 프로젝트: 읽기 `console_projects.go`·`console_project_data.go`·`project_folders.go`, 쓰기 `console_project_write.go`·`project_folders.go`. 보드 본문 검색 GET `/api/project-search`는 새 기능군이 아니라 `consoleProjectRoutes()`의 선언이고 실행만 `console_search.go`의 `consoleSearchAPI`가 맡는다([[screen-demand-read]]).

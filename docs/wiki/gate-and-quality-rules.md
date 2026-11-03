@@ -38,7 +38,7 @@ description: gate 정의와 실행 방식(테스트 캐시를 쓰는 이 저장�
 
 ## 테스트 계약
 
-`TESTS.md`가 패키지별 `계약 이름 — 한 문장 — DESIGN §n`을 적고 최상위 `Test<계약 이름>` 하나가 검사한다 (`TestContractList`가 대응을 확인). 입력 변형은 한 테스트의 표 한 줄이다. 세 층은 (1) 순수 로직 표 테스트, (2) 가짜 Git·실행기·provider로 tick을 직접 부르는 엔진·명령 계약(`core/engine/fake_git_test.go`), (3) `os/exec`를 허용하는 네 파일의 스모크다(`core/gitops/smoke_test.go`, `core/gate/process_test.go`, `core/agent/boundary_test.go`, `cmd/theora/console_browser_test.go`). 실제 Git은 gitops 스모크만 검사하고 `core/engine` 테스트는 `RepoGit`·`CommandGate`·실제 gate 실행·`gitops.Open` 등을 정책 검사(`TestExecAllowedFiles`)가 거부한다. 같은 약속을 같은 경계·입력에서 반복하는 테스트는 한 소유 위치로 합치되 입력이 다른 표 사례는 남긴다 ([[gate-reuse-and-task-checks]]). 동기화는 채널 신호와 join만 쓰고 `time.Sleep`·폴링·벽시계 창을 두지 않는다. UI 모양(색·px·배치·폭)은 자동 단언하지 않고 리뷰와 착륙 뒤 검수가 본다 ([[console-board-and-detail]]).
+`TESTS.md`가 패키지별 `계약 이름 — 한 문장 — DESIGN §n`을 적고 최상위 `Test<계약 이름>` 하나가 검사한다 (`TestContractList`가 대응을 확인). 입력 변형은 한 테스트의 표 한 줄이다. 세 층은 (1) 순수 로직 표 테스트, (2) 가짜 Git·실행기·provider로 tick을 직접 부르는 엔진·명령 계약(`core/engine/fake_git_test.go`), (3) `os/exec`를 허용하는 다섯 파일의 스모크다(`core/gitops/smoke_test.go`, `core/gate/process_test.go`, `core/agent/boundary_test.go`, `cmd/theora/console_browser_test.go`, `cmd/theora/console/browser_test.go`; 화면 JS 시나리오의 자리는 [[console-asset-package]]). 실제 Git은 gitops 스모크만 검사하고 `core/engine` 테스트는 `RepoGit`·`CommandGate`·실제 gate 실행·`gitops.Open` 등을 정책 검사(`TestExecAllowedFiles`)가 거부한다. 같은 약속을 같은 경계·입력에서 반복하는 테스트는 한 소유 위치로 합치되 입력이 다른 표 사례는 남긴다 ([[gate-reuse-and-task-checks]]). 동기화는 채널 신호와 join만 쓰고 `time.Sleep`·폴링·벽시계 창을 두지 않는다. UI 모양(색·px·배치·폭)은 자동 단언하지 않고 리뷰와 착륙 뒤 검수가 본다 ([[console-board-and-detail]]).
 
 ### 정책 검사의 도구체인 루트 (`policy-toolchain`)
 

@@ -50,6 +50,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[console-ui]] — 서버 경계, 번들·갱신 경로, 공통 로그의 머리·본문 폭과 스크롤, JSON 읽기 오류 출처, 엔진 상태·재시작 토스트, 아이콘
 - [[screen-demand-read]] — 목록 행에서 `spec`·`touches` 분리, 보드 본문 검색을 `/api/project-search` 키 조회로 바꾼 구조(`27-board-search.js`), 공유 출처 읽기의 증분 범위·취소·합류, 숨은 탭에서 SSE를 끊고 다시 연결하는 규칙, 브라우저 읽기 합류, SSE 고정 5초 송신 제한 제거와 요청 수명 취소
 - [[decision-view]] — 결정의 명시 원천·응답·질문 연결, 읽기 전용 API와 콘솔 목록·상세 왕복
+- [[console-asset-package]] — 콘솔 화면 자산이 `cmd/theora/console` Go 패키지인 이유와 조립 함수, Go 값이 필요 없는 화면 JS 시나리오의 동시 실행 자리와 `cmd/theora`에 남은 것, git 재검사 정리, 고정 대기 주입점, `cmd/affected` 선택 규칙
 - [[console-route-contract]] — HTTP 경로가 기능 파일의 `consoleRoute` 선언 하나로 정해지는 구조, `consoleRoutes()` 합성·중복 검사, 요청 처리 순서, 새 endpoint를 더할 자리
 - [[console-board-and-detail]] — 다시 시작 동작, Goal별 보드의 네 칸 머리와 ID 묶음 정렬(세 상태), 동작 열·여백, 상세 머리, 우선순위 패널과 상세의 자리, 드래그 손잡이
 - [[console-done-history]] — 작업 이력의 Goal 완료 표시(미완료 완료 수/전체 수, 완료 뒤 시각), 상태·시각 한 SELECT 읽기, Goal별·Task별 열 구성

@@ -42,4 +42,4 @@ reload는 `reloadFromMouse`가 `leavePage`에 위임해 설정 저장과 대화 
 
 작업 시작·중지·삭제, 임의 URL·명령·스크립트, 감도 설정, 가져오기/내보내기, 탭 간 실시간 병합, 터치/펜 제스처는 제공하지 않는다. 브라우저 내장 제스처 자체를 제어하지 않으며 충돌 시 선호를 끌 수 있다.
 
-`cmd/theora/console_gesture_preferences_test.mjs`, `console_mouse_gestures_test.mjs`, `console_gesture_settings_test.mjs`는 각각 선호, 실제 이벤트·등록/실행·취소와 reload, 편집·저장 흐름을 다룬다. 이번 위키 작업에서 테스트를 실행하지 않았다. 설계가 요구한 실제 장치의 등록·실행·취소·OFF 및 화면 관찰 결과는 확인하지 못했다. 자동 fixture를 실제 장치 관찰로 간주하지 않으며 사용자의 환경 정보 비공개 결정을 유지한다.
+`cmd/theora/console/console_gesture_preferences_test.mjs`, `cmd/theora/console/console_mouse_gestures_test.mjs`, `cmd/theora/console_gesture_settings_test.mjs`(저장 흐름은 Go 값을 쓰므로 `cmd/theora`에 남았다)는 각각 선호, 실제 이벤트·등록/실행·취소와 reload, 편집·저장 흐름을 다룬다. 이번 위키 작업에서 테스트를 실행하지 않았다. 설계가 요구한 실제 장치의 등록·실행·취소·OFF 및 화면 관찰 결과는 확인하지 못했다. 자동 fixture를 실제 장치 관찰로 간주하지 않으며 사용자의 환경 정보 비공개 결정을 유지한다.

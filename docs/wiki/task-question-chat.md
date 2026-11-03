@@ -39,4 +39,4 @@ description: Task별 사람 질문의 게시, 대화 문맥 보호, 명시적 �
 
 ## 확인 범위
 
-관련 회귀 계약은 `core/engine/task_chat_context_test.go`, `core/store/task_chat_answer_test.go`, `core/store/task_input_delivery_test.go`, `cmd/theora/console_inbox_contract_test.go`, `cmd/theora/console_task_question_test.mjs`에 있다. 이 위키 작업에서는 테스트나 실제 화면·기기 PWA 수신을 실행하거나 관찰하지 않았다. 설계의 착륙 뒤 화면·기기 확인 요구를 실행 증거로 취급하지 않는다.
+관련 회귀 계약은 `core/engine/task_chat_context_test.go`, `core/store/task_chat_answer_test.go`, `core/store/task_input_delivery_test.go`, `cmd/theora/console_inbox_contract_test.go`, `cmd/theora/console/console_task_question_test.mjs`에 있다. 이 위키 작업에서는 테스트나 실제 화면·기기 PWA 수신을 실행하거나 관찰하지 않았다. 설계의 착륙 뒤 화면·기기 확인 요구를 실행 증거로 취급하지 않는다.

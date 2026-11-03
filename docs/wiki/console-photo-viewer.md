@@ -18,7 +18,7 @@ description: 설계 대화의 사진을 화면 안 dialog 뷰어로 여는 현�
 | `design.js.d/26-files.js` | `bindLocalPhoto`(로컬 사진 보기 연결), 보낸 사진 버튼 바인딩(`data-photo-id` → `openSentPhoto`) |
 | `design.js.d/28-choice.js`, `30-send.js` | 결정 카드 답 칩과 로컬 전송 말풍선이 `bindLocalPhoto`를 부름 |
 | `design.js.d/12-panels.js`, `14-draw.js` | 화면 이탈·출처 이동 때 `closePhoto(false)` |
-| `cmd/theora/console_photo_viewer_test.mjs`, `console_photo_viewer_contract_test.go` | DOM fixture에서 실제 모듈을 실행하는 `TestConsolePhotoViewer` |
+| `cmd/theora/console/console_photo_viewer_test.mjs`, `console_photo_viewer_contract_test.go` | DOM fixture에서 실제 모듈을 실행하는 `TestConsolePhotoViewer` |
 
 뷰어는 새 전역 상태·저장 표·API·외부 라이브러리를 두지 않고 `create` 안의 조각이다. 문구 키는 `core/lang/<언어>/chat.json`(`ko`는 원문 키라 표 없음)에 있다.
 

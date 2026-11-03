@@ -10,6 +10,7 @@ description: 저장소의 폴더와 core 패키지가 맡는 책임, 허용된 i
 
 | 경로 | 책임 |
 | --- | --- |
+| `cmd/theora/console/` | 콘솔 화면 자산(HTML·JS·CSS 번들)을 embed하는 Go 패키지와 자산 조립(`AssetBytes`, `LanguageModule`, `PrepareModules`), Go 값이 필요 없는 화면 JS 시나리오 테스트. core는 `core/lang`만 import한다 ([[console-asset-package]]). |
 | `cmd/theora/` | 단일 바이너리. CLI, 감독 부모·엔진 자식, 운영 콘솔(HTTP·정적 화면)의 조립. 인증과 프로젝트 명령도 여기서 연결한다. 콘솔 HTTP 경로는 `console_*.go` 기능 파일의 선언을 `console_routes.go`가 합성한다 ([[engine-process]], [[console-ui]], [[console-route-contract]]). |
 | `cmd/affected/` | gate가 `{affected}` 자리에 쓰는 영향 패키지 선택기. 표준 라이브러리만 쓴다. 테스트는 gate가 직접 `go test`로 돌리며 예전 묶음 실행기 `cmd/gatetest`는 없다 ([[gate-and-quality-rules]], [[gate-reuse-and-task-checks]]). |
 | `cmd/structurecheck/`, `internal/structurecheck/` | Go 구조 검사 CLI와 구현. 제품 패키지는 import하지 않고 gate가 명령으로 실행한다. |
@@ -40,7 +41,8 @@ description: 저장소의 폴더와 core 패키지가 맡는 책임, 허용된 i
 ## import 방향
 
 ```text
-cmd/theora → engine, config, store, graph, gitops, gate, codex, claude, policy
+cmd/theora → console, engine, config, store, graph, gitops, gate, codex, claude, policy
+cmd/theora/console → lang
 engine     → graph, store, gitops, gate, codex, agent, config
 agent      → codex, gate, gitops
 claude     → codex

@@ -4,7 +4,7 @@ description: 운영 콘솔의 서버 경계, 출처별 읽기, 화면 번들 구
 
 # 콘솔 (운영 UI)
 
-정본은 `docs/core/design/18-console.md`(§18)이고 모양은 `docs/core/ui-design-standard.md`, 동작 원칙은 `docs/core/uiux-principles.md`가 정한다. 사용량 필터·그래프와 계정 한도의 해석은 [[usage-analysis]]를 본다. 결정의 읽기 전용 목록과 상세는 [[decision-view]]를 본다. 화면 개별 동작은 [[console-board-and-detail]], [[console-chat-thread]], [[console-chat-composer]], [[design-chat]], 우클릭 제스처와 그 설정은 [[console-mouse-gestures]], 휴대폰의 당겨서 새로고침은 [[console-pull-refresh]]를 본다.
+정본은 `docs/core/design/18-console.md`(§18)이고 모양은 `docs/core/ui-design-standard.md`, 동작 원칙은 `docs/core/uiux-principles.md`가 정한다. 사용량 필터·그래프와 계정 한도의 해석은 [[usage-analysis]]를 본다. 결정의 읽기 전용 목록과 상세는 [[decision-view]]를 본다. 화면 자산의 Go 패키지(`cmd/theora/console`)와 화면 JS 시나리오 자리는 [[console-asset-package]]를 본다. 화면 개별 동작은 [[console-board-and-detail]], [[console-chat-thread]], [[console-chat-composer]], [[design-chat]], 우클릭 제스처와 그 설정은 [[console-mouse-gestures]], 휴대폰의 당겨서 새로고침은 [[console-pull-refresh]]를 본다.
 
 ## 서버와 프로세스
 
@@ -42,11 +42,11 @@ Task 상세와 설계 대화 작업 로그는 `cmd/theora/console/console.js.d/5
 - 펼친 행 머리는 sticky이고 run 머리 아래에 놓인다. `paintRunHeading`과 `sizeRunHead`가 실제 높이를 `--run-head`에 기록하고 떨어진 머리의 관찰을 해제한다. `showEventBody`는 호출과 결과 중 표시할 본문 하나를 선택하고 사용량 설명은 별도 텍스트로 둔다. 클릭·Enter·Space로 펼치고 본문 클릭은 접지 않는다.
 - 스크롤 소유자는 각각 `#detail-log`와 설계 대화의 `.design-progress-log`다. `loadLog`와 `progressTask`는 갱신 전 위치가 하단 근처면 추적하고 그렇지 않으면 읽던 위치를 유지한다. 설계 대화는 접었다 다시 열 때도 저장한 위치 또는 하단 추적을 복원한다.
 
-`cmd/theora/console_route_log_test.mjs`와 `cmd/theora/console_rows_test.mjs`에는 본문 선택·키보드·늦은 응답·긴 run 머리와 위치 유지 등의 동작 시나리오가 있다. 이 위키 작성에서 테스트나 브라우저를 실행하지 않았으며 실제 렌더링 해결이나 착륙 뒤 다중 화면 관찰을 확인하지 못했다. DOM 검사만으로 폭과 빈 공간의 시각적 결과를 입증하지 않는다는 구분은 `docs/design/log-flow-fit.md`의 검증 계획에도 명시돼 있다.
+`cmd/theora/console/console_route_log_test.mjs`와 `cmd/theora/console/console_rows_test.mjs`에는 본문 선택·키보드·늦은 응답·긴 run 머리와 위치 유지 등의 동작 시나리오가 있다. 이 위키 작성에서 테스트나 브라우저를 실행하지 않았으며 실제 렌더링 해결이나 착륙 뒤 다중 화면 관찰을 확인하지 못했다. DOM 검사만으로 폭과 빈 공간의 시각적 결과를 입증하지 않는다는 구분은 `docs/design/log-flow-fit.md`의 검증 계획에도 명시돼 있다.
 
 ## 갱신 경로
 
-Store 커밋 → 프로세스 사이 변경 신호(`core/store/changes.go`, `cmd/theora/change_hub.go`) → UI 허브 → 출처별 SSE 행 push(`console_events.go`)이고 브라우저는 알림을 재조회 신호로만 쓴다. SSE와 HTTP의 Task 목록 배열은 `spec`·`touches` 원문 없이 나가고(`console_list_rows.go`), 보드 본문 검색은 검색어가 있을 때만 `/api/project-search`로 일치 키를 읽으며, SSE 송신에는 고정 5초 deadline이 없고 요청 취소로 끝난다. 출처 읽기의 취소·합류와 증분 읽기 범위, 숨은 탭에서 SSE를 끊고 보일 때 다시 연결하는 규칙, 브라우저 읽기의 합류까지 포함한 구조는 [[screen-demand-read]]를 본다. 엔진 접속 여부는 홈 `run.state`와 지속 연결 하나로 안다 ([[engine-process]]). 화면 단위 계약은 `console_snapshot.go`, `console_view_contract_test.go` 등 `console_*_contract_test.go`와 `console_*_test.mjs`가 검사한다 (동작만 검사하고 모양·px는 검사하지 않는다, [[gate-and-quality-rules]]).
+Store 커밋 → 프로세스 사이 변경 신호(`core/store/changes.go`, `cmd/theora/change_hub.go`) → UI 허브 → 출처별 SSE 행 push(`console_events.go`)이고 브라우저는 알림을 재조회 신호로만 쓴다. SSE와 HTTP의 Task 목록 배열은 `spec`·`touches` 원문 없이 나가고(`console_list_rows.go`), 보드 본문 검색은 검색어가 있을 때만 `/api/project-search`로 일치 키를 읽으며, SSE 송신에는 고정 5초 deadline이 없고 요청 취소로 끝난다. 출처 읽기의 취소·합류와 증분 읽기 범위, 숨은 탭에서 SSE를 끊고 보일 때 다시 연결하는 규칙, 브라우저 읽기의 합류까지 포함한 구조는 [[screen-demand-read]]를 본다. 엔진 접속 여부는 홈 `run.state`와 지속 연결 하나로 안다 ([[engine-process]]). 화면 단위 계약은 `console_snapshot.go`, `console_view_contract_test.go` 등 `console_*_contract_test.go`가, 화면 JS 시나리오(`console_*_test.mjs`)는 대부분 `cmd/theora/console/` 패키지의 테스트가 검사한다([[console-asset-package]]) (동작만 검사하고 모양·px는 검사하지 않는다, [[gate-and-quality-rules]]).
 
 ## JSON 읽기 오류의 출처 표시
 
@@ -56,7 +56,7 @@ JSON을 읽다 실패하면 어느 요청·이벤트였는지 오류에 남는�
 - SSE: `70-screen.js`의 `bindScreen`이 `JSON.parse`와 `apply`를 따로 `try`한다. 파싱 실패만 `jsonReadError(error,'SSE /events '+name)`(`name`은 `base`·`rows`·`log`·`tables`)을 `fail`로 보내고 적용하지 않는다. 구독 query(`?project=`)는 출처에 넣지 않는다. 정상 JSON의 적용 오류(동기·비동기)는 표식 없이 `fail`로 가므로 깨진 JSON으로 오표시되지 않고, 적용 중 GET이 실패하면 그 GET의 출처를 유지한다.
 - 정리: `jsonReadError`는 오류 이름을 `SyntaxError`·`TypeError`·`AbortError`·`Error` 중 하나로 줄이고, 본문 없는 문자열 절단·EOF 진단 형식(`Unterminated string`, `Unexpected EOF`, `Unexpected end of JSON input`)만 정규식 완전 일치로 원문 유지한다. 그 밖의 파서 문구는 인용이 본문일 수 있으므로 `at position N …` 같은 숫자 위치만 남긴다. 정리를 읽기 경계에서 하므로 다른 영역이 `error.message`를 보여도 본문 인용은 전달되지 않는다.
 - 표시: `18-toast.js`의 `fail`이 `error.jsonSource`가 있으면 `JSON · <출처> · <유형·진단>`을 만들어 같은 문자열을 전역 토스트와 `leaveError`의 영역 오류에 함께 보낸다. 새 UI 영역·저장·외부 수집·재시도·추가 조회는 없다. 취소된 읽기(`error.cancelled`)는 표시하지 않고 `address` 소유권으로 이전 주소의 늦은 오류는 새 영역에 남기지 않는다.
-- 검사: `cmd/theora/console_toast_test.mjs`(GET의 pathname·본문 인용 제거·query/fragment/호스트 비노출·텍스트/적용 오류 구별·취소·늦은 오류 소유)와 `console_rows_test.mjs`의 SSE 시나리오(네 이벤트 이름·부분 적용 없음·재조회 없음·다음 정상 행 적용), 계약은 `docs/core/TESTS.md`의 ConsoleEngine·ConsoleScreen이다. 이 위키는 테스트를 다시 실행하지 않았고 gate 결과·착륙 뒤 재발 관찰도 확인하지 못했다.
+- 검사: `cmd/theora/console/console_toast_test.mjs`(GET의 pathname·본문 인용 제거·query/fragment/호스트 비노출·텍스트/적용 오류 구별·취소·늦은 오류 소유)와 `console_rows_test.mjs`의 SSE 시나리오(네 이벤트 이름·부분 적용 없음·재조회 없음·다음 정상 행 적용), 계약은 `docs/core/TESTS.md`의 ConsoleEngine·ConsoleScreen이다. 이 위키는 테스트를 다시 실행하지 않았고 gate 결과·착륙 뒤 재발 관찰도 확인하지 못했다.
 
 ## 엔진 상태 표시와 재시작 알림
 
@@ -66,7 +66,7 @@ JSON을 읽다 실패하면 어느 요청·이벤트였는지 오류에 남는�
 - 소비자: 헤더 `engineMenu`(`console.js.d/22-header.js`, 접근 이름 `엔진 상태 · …` 포함)와 프로젝트 표, 프로젝트 상세 머리의 배지(`projectPanel`)가 같은 라벨을 쓴다. 헤더의 켜기/끄기 요청 중 표시(`켜는 중…`·`끄는 중…`)는 호출부에서 라벨보다 우선한다. 프로젝트 표의 `맡지 못함`·`내보내는 중`과 사유는 라벨 대신 유지된다. 대기 중에도 엔진은 살아 있으므로 실행 점과 `엔진 끄기` 메뉴를 그대로 두며 라벨만 바뀐다.
 - 현재 관측만으로 그리므로 처음 접속·SSE 재접속도 같은 문구를 보이고 ready가 사라지면 즉시 사라진다.
 - 토스트(`console.js.d/18-toast.js`의 `restartToasts`): `ready`에서 빌드 완료 토스트를 만들지 않는다. 대신 `rebuild` 키 토스트를 닫아, building 안내뿐 아니라 failed의 오류 토스트도 성공 후보가 준비되면 대체된다. 같은 관측 반복·head 변경으로는 새 토스트가 없다. 빌드 중 안내, 빌드 실패의 수동 닫기 알림, 실제 재시작 중·교체 완료·엔진 오류 토스트의 수명은 그대로다.
-- 번역 `엔진 재시작 대기 중`은 `core/lang/<언어>/detail.json`(en·ja·zh-Hans·zh-Hant)에 있다. 규칙의 정본은 `docs/core/design/18-console.md` §18.4이고 DOM 검사는 `cmd/theora/console_engine_menu_test.mjs`(전환·우선순위·첫 base/재접속·프로젝트 표/상세), `console_restart_test.mjs`(토스트 수명), `console_language_detail_test.mjs`(번역)다.
+- 번역 `엔진 재시작 대기 중`은 `core/lang/<언어>/detail.json`(en·ja·zh-Hans·zh-Hant)에 있다. 규칙의 정본은 `docs/core/design/18-console.md` §18.4이고 DOM 검사는 `cmd/theora/console/console_engine_menu_test.mjs`(전환·우선순위·첫 base/재접속·프로젝트 표/상세), `cmd/theora/console_restart_test.mjs`(토스트 수명), `cmd/theora/console_language_detail_test.mjs`(번역)다.
 - 설계(`docs/design/engine-restart-wait.md`)가 남긴 착륙 뒤 운영 관찰(여러 뷰포트·테마의 헤더·프로젝트 화면 캡처, `.theora/evidence/engine-restart-wait/`)과 gate 결과는 이 위키가 확인하지 못했다. 테스트도 다시 실행하지 않았다.
 
 ## 테마·아이콘

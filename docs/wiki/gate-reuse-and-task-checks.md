@@ -48,8 +48,9 @@ gate와 checks의 Go 명령은 argv를 다시 쓰지 않는다. 실행기의 환
 ## 테스트 소유권
 
 - **engine ↔ gitops.** `core/engine` 테스트는 `newFakeGit`·주입 `Gate`만 쓴다. 객체 형식·CRLF checkout·symlink·GC·프로세스 의미는 `core/gitops/smoke_test.go`의 `TestRepository`·`TestOwnedWorktree`·`TestCandidateCapture`·`TestMergeHead`·`TestTreeReads`·`TestLocalBranchAdvance`·`TestBuildChanged`가 한 번만 검사한다. 가짜/실제 이중 실행 계약은 없어졌다. 삭제한 engine 쪽 검사의 고유 입력(committed/empty Salvage, 빈 `BaseTreeFiles`, 기대 head 불일치, dirty 병합 거부 뒤 보존 등)은 gitops의 기존 테스트에 합쳐졌다.
-- **`os/exec` 허용 파일은 네 개다.** `core/agent/boundary_test.go`, `core/gate/process_test.go`, `core/gitops/smoke_test.go`, `cmd/theora/console_browser_test.go` (`core/policy/tests_test.go`의 `execAllowedFiles`). engine 예외는 제거됐다.
-- **콘솔 시나리오.** 정적 시나리오는 한 번 펼친 불변 자산 `consoleReadRoot`를 읽고, 서버·DB·HOME·DOM·storage 격리는 기존 fixture와 개별 Node 프로세스가 맡는다. 파일을 쓰는 사례(언어·모듈·HTML 교체, worker·restart, 동적 스크립트, 사본 격리 검증)만 `consoleModuleDir`의 독립 사본을 쓴다 (`cmd/theora/browser_contract_test.go`, `console_table_contract_test.go`, `docs/core/TESTS.md` 머리말). 발견한 시나리오와 명시 파일 목록의 중복 등록은 실행 전에 거부된다. 일반 시나리오는 한 소유 진입점에서 한 번 돌고 서버 매개변수가 필요한 작은 사례만 따로 돈다.
+- **cmd/theora ↔ gitops.** origin 생성·unborn·object format 같은 git 상태 자체는 `core/gitops`(`TestRefPublication`)가 검사하고, `cmd/theora`는 `projectStub`·`readStub` 대역으로 자기 판단(어떤 상태에서 무엇을 부르거나 거부하는가)만 본다. 실제 저장소가 필요한 사례는 기준 저장소를 한 번 만들어 복사해 쓴다([[console-asset-package]]의 "git hosting 재검사 정리").
+- **`os/exec` 허용 파일은 다섯 개다.** `core/agent/boundary_test.go`, `core/gate/process_test.go`, `core/gitops/smoke_test.go`, `cmd/theora/console_browser_test.go`, `cmd/theora/console/browser_test.go` (`core/policy/tests_test.go`의 `execAllowedFiles`). engine 예외는 제거됐다.
+- **콘솔 시나리오.** Go 값이 필요 없는 화면 JS 시나리오는 `cmd/theora/console/`로 옮겨져 그 패키지 안에서 동시에 돈다(자리와 이유는 [[console-asset-package]]). 아래는 `cmd/theora`에 남은 시나리오의 규칙이다. 정적 시나리오는 한 번 펼친 불변 자산 `consoleReadRoot`를 읽고, 서버·DB·HOME·DOM·storage 격리는 기존 fixture와 개별 Node 프로세스가 맡는다. 파일을 쓰는 사례(언어·모듈·HTML 교체, worker·restart, 동적 스크립트, 사본 격리 검증)만 `consoleModuleDir`의 독립 사본을 쓴다 (`cmd/theora/browser_contract_test.go`, `console_table_contract_test.go`, `docs/core/TESTS.md` 머리말). 발견한 시나리오와 명시 파일 목록의 중복 등록은 실행 전에 거부된다. 일반 시나리오는 한 소유 진입점에서 한 번 돌고 서버 매개변수가 필요한 작은 사례만 따로 돈다.
 
 ## 재발 방지 검사 (새 도구 없음)
 
