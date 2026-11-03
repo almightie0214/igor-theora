@@ -94,9 +94,16 @@ func toolFailure(name string, err error) (string, bool) {
 	if denied {
 		prefix = "tool_denied: "
 	}
+	// An OS path may be absolute; the wrapping text names the file to fix.
 	var pathErr *os.PathError
 	if errors.As(err, &pathErr) {
-		err = fmt.Errorf("%s failed: %w", name, pathErr.Err)
+		reason := pathErr.Err.Error()
+		if err.Error() == pathErr.Error() {
+			reason = name + " failed: " + reason
+		} else {
+			reason = strings.ReplaceAll(err.Error(), pathErr.Error(), reason)
+		}
+		err = errors.New(reason)
 	}
 	return clipOutput(prefix+err.Error(), toolOutputLimit), denied
 }

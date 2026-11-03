@@ -64,6 +64,17 @@ implementer·reviewer·cause·advisor·designer 계약에는 `docs/wiki/index.md
 
 저장소 파일 tool은 worktree 상대 경로만 받고 `.git`·`.theora`·링크를 통한 탈출을 거부한다(`core/agent/paths.go`). checker는 `{tmp}`만 쓰고, librarian은 `docs/wiki/`(단 `human/` 제외)만 쓰며 `run`이 없다. `run` 명령은 worktree cwd에서 argv를 실행한다. 구현자 계열은 허용 목록·사람 승인 없이 `TaskCommandPolicy`의 고정 거부(`gh`·`theora`, 위험한 Git 하위 명령)만 지나고 `tools.run_idle_timeout`(기본 30분) 무출력 한도를 받으며, checker만 착륙 확인 정의의 `run_allow` 접두와 총시간 제한을 쓴다 ([[implementer-commands]], [[task-git-state]]). `{assets}`·`{tools}`는 제한된 읽기 별칭이다. 구현자는 자기 후보를, 검토자는 packet의 manifest가 가리키는 attempt 후보 디렉터리를(별도 사본 없이) 읽고, 실행은 `run` argv의 정확한 `{tools}/<name>/…` 인자로만 구현자·checker에게 열린다 ([[agent-assets]]). 서버 글·MCP 결과의 비밀은 가리되 엔진이 발급한 증거 이름은 원문으로 유지한다 ([[mcp-and-landing-check]], [[review-lessons]]).
 
+### search의 파일 목록 (`search-worktree`)
+
+`search`(`core/agent/search.go`의 `searchTool`)는 정규식·`glob`·`max`(기본 200)를 검증하고 `checkedPath`로 경로 경계를 확인한 뒤 `searchFiles`가 만든 파일 목록을 하나씩 읽는다. 목록의 기준은 index가 아니라 **worktree의 현재 모양**이다. 구현자가 파일을 지우거나 이름을 바꿨는데 아직 `git add`하지 않았어도 index에는 옛 경로가 남는데, 이 경로가 목록에 들어가면 읽기 단계에서 없는 파일을 열다 실패한다. 그래서 `searchFiles`는 Git을 두 번 읽는다 (`Spec.commands().ReadGit`, 둘 다 `--literal-pathspecs ls-files -z`).
+
+1. `--cached --deleted --others --exclude-standard -t`: 추적 파일과 추적하지 않은 새 파일을 태그와 함께 받는다. 항목은 `태그 경로`이며 worktree에 없는 추적 경로는 `--deleted`로 한 번 더 나와 `R` 태그를 받는다. `R` 경로는 목록에서 뺀다(같은 경로의 `cached` 항목도 함께).
+2. `--cached --ignored --exclude-standard`: `.gitignore`에 걸리지만 추적 중인 파일을 따로 받아 뺀다. 첫 호출의 `--exclude-standard`는 추적하지 않은 파일에만 작용하므로 이 호출이 필요하다.
+
+결과는 정렬 후 중복을 합쳐 이름 순으로 읽는다. `searchFile`은 `glob`(경로 전체 또는 base name 일치), 경로 경계 거부(`pathDenial`, 조용히 건너뜀), 바이너리(`binaryTextError`, 건너뜀)를 거르고 나머지 읽기 오류는 `search "<상대 경로>": …`로 올린다. 오류 문구에 worktree 절대 경로가 새지 않도록 `toolFailure`가 OS 오류의 이유만 남긴다. 둘 중 한 Git 호출이 실패하면 `list searchable files`/`list ignored tracked files` 오류가 도구 결과로 돌아간다. 출력은 `clipHeadTailOutput`으로 64 KiB에 맞춘다(`core/agent/tools.go`).
+
+검사는 `core/agent/contract_file_tools_test.go`의 `checkSearchWorktreeList`(삭제·이름 바꾸기 뒤 index에 옛 경로가 남은 실제 Git 저장소에서 새 목록만 검색됨)와 `checkSearchReadFailure`(읽기 실패가 상대 경로로만 보임)다. 가짜 Git을 쓰는 `advisor_test.go`·`contract_role_tools_test.go`의 대역은 이제 `-t` 태그 형식(`H 경로`)으로 답한다. 설계 파일 `docs/design/search-worktree.md`는 저장소에서 읽지 못했고 이 위키는 테스트를 실행하지 않았다. 어시스턴트(designer 비서)의 `search`는 Git 목록과 무관한 별도 도구 정의(`core/agent/assistant.go`)이며 이 절의 대상이 아니다.
+
 ## 캐시 유지
 
 마지막 본 응답에 캐시 TTL이 있을 때 약 4분 30초(`cacheRefreshInterval`)마다 `Refresh` 요청을 보내 캐시가 만료되지 않게 하는 곳은 정해진 세 군데뿐이다 (`cache-refresh-bounded`). Refresh 쌍은 대화 복원(`conversationFromEvents`가 건너뜀)·implement 예산·실행 시간에 넣지 않는다.

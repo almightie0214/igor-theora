@@ -21,10 +21,10 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[task-batch-execution]] — 상태별 보드 헤더의 일괄 시작·정지가 프로젝트당 `scope:tasks` 한 요청·한 transaction인 구조, Open의 native optimize, 알림 조회의 후보 먼저 고르기
 - [[implementer-commands]] — 구현 명령의 허용 목록·승인 제거, 고정 거부 정책, 무출력 한도(`tools.run_idle_timeout`), 좁힌 환경, 제거된 Task 명령 승인과 남은 비서 승인
 - [[task-git-state]] — 구현 명령 뒤 Task worktree의 HEAD·브랜치·Git 작업 상태 검증, 기록 note, 재진입·이어받기와 이상 tree 보존
-- [[roles-and-agent-loop]] — 여섯 설정 역할(필수는 구현자·검토자 둘)과 advisor·cause·designer, 없어진 보고자·조율자(이력 분기 없음), 계약 조립과 Theora 저장소 규칙(`theora.md`)의 `go.mod` module 판정, 모델 루프와 증분 요청 기록(`Keep`/`Append`), 캐시 유지 Refresh가 나가는 세 군데와 비용 상한
+- [[roles-and-agent-loop]] — 여섯 설정 역할(필수는 구현자·검토자 둘)과 advisor·cause·designer, 없어진 보고자·조율자(이력 분기 없음), 계약 조립과 Theora 저장소 규칙(`theora.md`)의 `go.mod` module 판정, 모델 루프와 증분 요청 기록(`Keep`/`Append`), `search` 도구의 worktree 기준 파일 목록, 캐시 유지 Refresh가 나가는 세 군데와 비용 상한
 - [[implementation-decisions]] — 구현자의 비종료 `record_decision`과 결정 파일, 경로 승인 대신 범위 검토, 지워진 현재 실행 revision 관측
 - [[agent-assets]] — 구현자 도구·스킬 후보의 격리 저장·제한된 읽기·실행, 별도 사본 없는 manifest 고정(저장 디렉터리를 검토가 직접 읽음), done 뒤 홈 게시, 관련성 기반 스킬 선택
-- [[gate-and-quality-rules]] — gate 정의와 이 저장소의 직접 `go test` 검사(`-count=1` 없이 테스트 캐시 사용), 규모 예산 폐지·구조 상한과 자동 예외 셋뿐인 구조 검사, 금지 어휘 검사 없음, 테스트 계약 규칙, 정책 검사의 `-trimpath` 도구체인 루트 준비, 테스트 대역의 `FailNow` 금지와 신호 규칙
+- [[gate-and-quality-rules]] — gate 정의와 이 저장소의 직접 `go test` 검사(`-count=1` 없이 테스트 캐시 사용), 규모 예산 폐지·구조 상한과 자동 예외 셋뿐인 구조 검사, 금지 어휘 검사 없음, 테스트 계약 규칙, 정책 검사의 `-trimpath` 도구체인 루트 준비, 테스트 대역의 `FailNow` 금지와 신호 규칙, 엔진 테스트의 가짜 시계 `remaining`(시계를 밀지 않고 시간 상한 부재 확인)
 - [[gate-reuse-and-task-checks]] — 이전 round 통과 패키지 재사용 조건, `-count=1` gate에서만 같은 후보 Task checks를 한 번의 Go 검사로 충족하는 편입 규칙과 증거 연결, gate의 `-count=1` 제거 영향, engine↔gitops 테스트 소유권, 재발 방지 검사
 - [[worktree-build-cache]] — worktree 경로가 달라도 Go 컴파일 캐시를 공유하는 `gate.Environment`의 `GOFLAGS=-trimpath` 기본값, 자동 재빌드에만 있는 링크 시점 `BuildSourceRoot`, 지워진 `config.GoBuildArgs`와 `agent → config` 의존
 - [[compare-ab]] — arm별 모델·리뷰어·도구·계약 비교와 심판

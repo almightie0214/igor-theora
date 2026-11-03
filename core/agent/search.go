@@ -66,7 +66,8 @@ func searchTool(ctx context.Context, spec Spec, args toolArguments) (string, err
 
 func searchFiles(ctx context.Context, spec Spec, path string) ([]string, error) {
 	var names, ignored bytes.Buffer
-	err := spec.commands().ReadGit(ctx, spec.Worktree, &names, "--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", filepath.ToSlash(path))
+	// -t keeps the listing to the worktree: an index path it cannot read is tagged R.
+	err := spec.commands().ReadGit(ctx, spec.Worktree, &names, "--literal-pathspecs", "ls-files", "-z", "-t", "--cached", "--deleted", "--others", "--exclude-standard", "--", filepath.ToSlash(path))
 	if err != nil {
 		return nil, fmt.Errorf("list searchable files: %w", err)
 	}
@@ -79,12 +80,21 @@ func searchFiles(ctx context.Context, spec Spec, path string) ([]string, error) 
 	for _, name := range strings.Split(ignored.String(), "\x00") {
 		excluded[name] = true
 	}
+	// Each -t entry is one tag, a space, then the path; a deleted path also keeps its cached entry.
+	deleted := make(map[string]bool)
 	var files []string
-	for _, name := range strings.Split(names.String(), "\x00") {
-		if !excluded[name] {
+	for _, entry := range strings.Split(names.String(), "\x00") {
+		tag, name, tagged := strings.Cut(entry, " ")
+		if !tagged || len(tag) != 1 {
+			continue
+		}
+		if tag == "R" {
+			deleted[name] = true
+		} else if !excluded[name] {
 			files = append(files, name)
 		}
 	}
+	files = slices.DeleteFunc(files, func(name string) bool { return deleted[name] })
 	slices.Sort(files)
 	return slices.Compact(files), nil
 }
