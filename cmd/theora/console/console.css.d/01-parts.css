@@ -133,6 +133,7 @@
  --p-provider-claude-icon:var(--warn);
  --p-provider-coral-icon:var(--accent);
  --p-provider-hive-icon:var(--done);
+ --p-provider-tokenharbor-icon:var(--accent);
  --p-provider-xai-icon:var(--text);
  --p-badge-ready-bg:var(--ready-bg);
  --p-badge-ready-icon:var(--ready);

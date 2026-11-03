@@ -1,5 +1,5 @@
 ---
-description: 지원 provider와 인증 파일, 계정 순서·모델 사슬 선택, Chat Completions 요청 본문과 도구 인자 JSON 객체 보장, 요청 재시도와 실패 분류, 사용량 관측, 응답 모델 기록(served)을 설명한다
+description: 지원 provider(Token Harbor 포함)와 인증 파일, 계정 순서·모델 사슬 선택, Chat Completions 요청 본문과 도구 인자 JSON 객체 보장, 요청 재시도와 실패 분류, 사용량 관측, 응답 모델 기록(served)을 설명한다
 ---
 
 # Provider와 계정
@@ -15,6 +15,7 @@ description: 지원 provider와 인증 파일, 계정 순서·모델 사슬 선�
 | `xai` | Responses | 직접 로그인 (출력된 URL + 코드) |
 | `coral` | Coral Bricks Responses | API 키만 |
 | `hive` | Hive Chat Completions | API 키만 |
+| `tokenharbor` | Token Harbor Responses | API 키만 |
 
 외부 모델 CLI의 설치나 자격 파일에 의존하지 않는다. CLI와 refresh token을 공유해 서로의 토큰을 회전시키는 일을 피하기 위해서다. `core/codex`의 순서 있는 `Providers` 표가 로그인 가능 여부·API 키 가능 여부·키 헤더를 소유하고, auth 파일 목록·CLI/콘솔 허용은 거기서 파생된다. 새 키 provider는 Options 함수 + 표 항목 + `cmd/theora`의 `providerPresets` 한 줄 + 설정 이름으로 추가한다 (`core/codex/provider.go`, `options.go`).
 
@@ -32,6 +33,18 @@ description: 지원 provider와 인증 파일, 계정 순서·모델 사슬 선�
 - **키 확인 문구.** 등록 때 `checkProviderKey`가 `Client.CheckAccess`(`/v1/models` GET 한 번)를 보내고 200이면 저장한다. 식별된 거부가 아닌 실패는 `providerKeyRejection(name, …)`이 표의 provider 이름으로 `<Name> 키 확인 실패 (HTTP <n>)`을 만든다(`cmd/theora/console_key_error.go`). 예전에는 provider와 무관하게 `Claude 키 확인 실패`로 나왔다. 401·403은 "키가 거부됐습니다"로, workspace 문구는 Claude 전용이다. 번역 문구는 `core/lang/*/api.json`에 있다.
 - **보안 정본.** 외부 전송 대상 표(`docs/core/design/13-security.md` §13.4)의 Codex 행은 OAuth 목적지(chatgpt.com·auth.openai.com)와 키 계정 목적지(api.openai.com의 `/v1/responses`·`/v1/models`, Bearer API 키)를 구분해 적는다.
 - **범위와 확인 한계.** 모델 요청에는 `OpenAI-Organization`·`OpenAI-Project` 헤더를 추가하지 않는다. 별도 `openai` provider, (계정, 모델) 단위 소진, SSE `response.failed`의 `insufficient_quota` 처리도 없다. 잔액 조회는 아래 포털 경로로 분리된다. OpenAI API 키 설계 시점에는 OAuth Codex 본문(`include`·`store:false`·`prompt_cache_key`·`tool_choice`)의 공개 API 수용을 실행해 보지 않았다. 이후 64자 캐시 키의 별도 API probe 범위와 변경된 Theora 호출의 확인 한계는 아래 전송 캐시 식별자 절에 있다.
+
+## Token Harbor(`tokenharbor`)
+
+설계 `docs/design/tokenharbor-provider.md`의 결과다. 콘솔에서 Token Harbor API 키를 넣으면 여섯 번째 provider 계정이 생긴다. Coral과 같은 Responses 키 provider이며 새 훅이나 로그 장치 없이 기존 문법(등록 표 세 곳, preset 함수 하나, `Reject`·`Limit`)만 쓴다.
+
+- **등록 세 곳.** `core/codex/provider.go`의 `Providers`(`{ID: "tokenharbor", Name: "Token Harbor", Key: true, KeyOnly: true}`), `core/config/context.go`의 `Providers`(역할 설정이 받는 이름), `cmd/theora/providers.go`의 `providerPresets`(`codex.TokenHarborOptions()` 연결)다. 자격 파일 검증·콘솔 계정·키 확인·모델 목록은 표에서 따라온다. 콘솔 점 색은 `console.css.d/01-parts.css`의 `--p-provider-tokenharbor-icon`, `22-providers.css`의 `.provider-tokenharbor`, `theme.js`의 provider 목록 두 곳에 있다.
+- **요청.** `TokenHarborOptions()`(`core/codex/options.go`)는 `POST https://tokenharbor.ai/v1/responses`, 모델 목록 `https://tokenharbor.ai/v1/models`, 인증 `Authorization: Bearer <키>`를 쓴다. 본문은 `responsesBody(req, false)`, 디코더는 Coral과 함께 쓰는 `decodeWithoutReasoning`(reasoning 항목은 진행 표시에만 쓰고 기록에서 뺀다)이다. 모든 요청에 `x-th-confirm-spend: true`를 보낸다. 이 헤더가 없으면 잔액 절반을 넘을 듯한 호출이 400 `spend_confirmation_required`로 멈추고 `Client.rejection`이 이를 인증 대기로 바꾸기 때문에, 폴백 provider로서 쓸 만큼 쓰게 하자는 운영자 결정이다. 지출 상한이나 금액 추정은 두지 않는다.
+- **멈춤은 vendor code가 아니라 status로 가른다.** 멈춤 응답이 문서에 없고 한 번 시험해도 같은 응답이라는 근거가 없어서다. `Reject`는 401·403이면 nil이어서 기존 `ErrProviderRejected`(인증 대기)로 가고, 그 밖의 재시도하지 않는 거부는 모두 `ErrCreditExhausted{Status, Body}`다. `Limit`은 `Retry-After`가 있는 429(rate limit)면 nil로 기존 재시도를 따르고, 없는 429는 `ErrCreditExhausted`다. 408·5xx는 `retryStatus`(`core/codex/client.go`)대로 재시도한다. 잔액 소진을 판별하는 것이 아니라 알 수 없는 비인증 거부에 기존 전환 정책을 적용하는 것이다. 그래서 계정은 `accountOutcome`(`cmd/theora/account_switch.go`)에서 1시간 `exhausted`가 되고 사슬은 다음 대상으로 넘어간다.
+- **로그.** 전환이 일어나면 기존 `provider model switch`·`provider account switch` 줄이 `run.log`에 남고 그 `detail`에 `credit: <응답 본문 요약>`(비밀 가림, 200자)이 들어간다. 다음 대상이 없을 때는 콘솔 계정 상태 사유에 같은 요약이 보인다. 새 거부 로그 장치는 없다.
+- **하지 않은 것.** `QuotaURL`이 없어 잔액·Pass 사용량을 조회하거나 표시하지 않는다(조회 API가 없다). Chat Completions·Messages 경로, vendor code 목록도 없다. HTTP 200 스트림 안의 `response.failed` 분류는 Coral·Hive와 같이 공용 동작을 따른다.
+- **검증.** `core/codex/contract_responses_protocol_test.go`(preset 표의 URL·Bearer·확인 헤더·reasoning 제외, `QuotaURL`·`Quota` 없음), `contract_authentication_test.go`·`provider_fixture_test.go`(키 파일 유효·거부 행), `contract_provider_quota_test.go`(400·402·413 exhausted, 401·403 rejected, 429의 `Retry-After` 유무, 408·503 재시도), `cmd/theora/account_switch_contract_test.go`의 `caseCoralChain`(tokenharbor 402 두 계정이 exhausted를 거쳐 codex로 끝남), `core/config/role_contract_test.go`(역할 수용), `cmd/theora/console_model_*_contract_test.go`(모델 목록 응답 키)에 행이 있다. 이 위키 작업에서 테스트를 실행하지는 않았다.
+- **확인하지 못한 것.** 실제 키로 계정 추가·모델 목록·run 완주·`theora usage` 토큰을 본 착륙 뒤 운영 관찰(설계가 `.theora/evidence/tokenharbor-provider/`에 남기도록 한 것)은 확인하지 못했다. 멈춤 응답이 실제로 어떤 status로 오는지도 알지 못한다.
 
 ## Codex API 잔액과 공용 포털
 

@@ -25,6 +25,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[implementation-decisions]] — 구현자의 비종료 `record_decision`과 결정 파일, 경로 승인 대신 범위 검토, 지워진 현재 실행 revision 관측
 - [[agent-assets]] — 구현자 도구·스킬 후보의 격리 저장·제한된 읽기·실행, 별도 사본 없는 manifest 고정(저장 디렉터리를 검토가 직접 읽음), done 뒤 홈 게시, 관련성 기반 스킬 선택
 - [[gate-and-quality-rules]] — gate 정의와 이 저장소의 직접 `go test` 검사(`-count=1` 없이 테스트 캐시 사용), 규모 예산 폐지·구조 상한과 자동 예외 셋뿐인 구조 검사, 금지 어휘 검사 없음, 테스트 계약 규칙, 정책 검사의 `-trimpath` 도구체인 루트 준비, 테스트 대역의 `FailNow` 금지와 신호 규칙, 엔진 테스트의 가짜 시계 `remaining`(시계를 밀지 않고 시간 상한 부재 확인)
+- [[engine-test-stall]] — 엔진 fixture 테스트가 `synctest` bubble 안에서 마감 없이 돌고 막힘은 deadlock·반복은 wake+provider 활동 수 상한(1000)으로 끊는 구조, `Deps.Listen`/`DialContext` 주입점과 65536 이상 포트의 메모리 네트워크, 하지 않은 것
 - [[gate-reuse-and-task-checks]] — 이전 round 통과 패키지 재사용 조건, `-count=1` gate에서만 같은 후보 Task checks를 한 번의 Go 검사로 충족하는 편입 규칙과 증거 연결, gate의 `-count=1` 제거 영향, engine↔gitops 테스트 소유권, 재발 방지 검사
 - [[worktree-build-cache]] — worktree 경로가 달라도 Go 컴파일 캐시를 공유하는 `gate.Environment`의 `GOFLAGS=-trimpath` 기본값, 자동 재빌드에만 있는 링크 시점 `BuildSourceRoot`, 지워진 `config.GoBuildArgs`와 `agent → config` 의존
 - [[compare-ab]] — arm별 모델·리뷰어·도구·계약 비교와 심판
@@ -37,7 +38,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[human-question-scope]] — 사람 질문·답 대기·입력 연결이 대상 Task의 실행 계보만 읽는 Store 구조(`scopedRunsSQL`·`runTaskSQL`), `human_questions` 표 위의 소비자, plan 검증 소유와 확인하지 못한 것
 - [[push-notifications]] — Telegram을 대신한 기기별 PWA Web Push: 본문 없는 빈 신호와 사건 키 집합(journal·위치 없음), UI 단일 감시(타이머 없음)와 기기별 발신, 구독·만료·취소 경계, 일반 알림만 보이는 서비스 worker, 확인하지 못한 것
 - [[git-and-publishing]] — Git 실행 보호, 소유 worktree, upstream push 한 길의 게시와 로컬 bare origin 보장, 위키 commit(설계 발행은 없음), hosting 판정
-- [[providers-and-accounts]] — provider와 계정, Codex API 공용 포털 잔액·조직 확인과 화면을 볼 때만 하는 한도·프로필 외부 조회, Responses 캐시 식별자, Hive Chat Completions 요청 본문과 도구 인자 JSON 객체 보장, 계정 선택과 실패·대기
+- [[providers-and-accounts]] — provider와 계정, Token Harbor(status 기반 멈춤 분류·확인 헤더), Codex API 공용 포털 잔액·조직 확인과 화면을 볼 때만 하는 한도·프로필 외부 조회, Responses 캐시 식별자, Hive Chat Completions 요청 본문과 도구 인자 JSON 객체 보장, 계정 선택과 실패·대기
 - [[judge-service]] — 판정 방식과 기능별 제한, `usage` 판정 행, PC Jev 월 상한(프로젝트 합산)·90% 경고·설정 저장 경계
 - [[config-and-home]] — 홈과 프로젝트 `.theora`, 설정 병합과 기본값, 모르는 키를 거부하는 로드 오류, 역할 상속(reviewer 부모)와 지워진 역할 키, 언어
 - [[first-run-and-hosting]] — 처음 사용자의 Git·계정·브랜치 안내와 gh 기본 경로, `not_github` 등 hosting 꺼진 이유

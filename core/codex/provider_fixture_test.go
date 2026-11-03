@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 
 	"fmt"
 	"io"
@@ -152,6 +153,62 @@ func checkCodexCredentialRequests(t *testing.T) {
 	}
 	if len(bodies) != 2 || !bytes.Equal(bodies[0], bodies[1]) {
 		t.Fatal("key and OAuth request bodies differ")
+	}
+}
+
+func checkKeyFiles(t *testing.T) {
+	for _, tc := range []struct {
+		provider, name, fields string
+		invalid                bool
+	}{
+		{"codex", "key", `"api_key":"openai-test-secret-key-1234"`, false},
+		{"codex", "mixed", `"api_key":"openai-test-secret-key-1234","access_token":"access"`, true},
+		{"coral", "key", `"api_key":"cb-test-secret-key-1234"`, false},
+		{"coral", "missing", `"access_token":"access","refresh_token":"refresh","expires_at":"2030-01-01T00:00:00Z"`, true},
+		{"coral", "mixed", `"api_key":"cb-test-secret-key-1234","access_token":"access"`, true},
+		{"coral", "workspace", `"api_key":"cb-test-secret-key-1234","workspace_id":"wrkspc_abc"`, true},
+		{"hive", "key", `"api_key":"hive-test-secret-key-1234"`, false},
+		{"hive", "missing", `"access_token":"access","refresh_token":"refresh","expires_at":"2030-01-01T00:00:00Z"`, true},
+		{"hive", "mixed", `"api_key":"hive-test-secret-key-1234","access_token":"access"`, true},
+		{"tokenharbor", "key", `"api_key":"th-test-secret-key-1234"`, false},
+		{"tokenharbor", "missing", `"access_token":"access","refresh_token":"refresh","expires_at":"2030-01-01T00:00:00Z"`, true},
+		{"tokenharbor", "mixed", `"api_key":"th-test-secret-key-1234","access_token":"access"`, true},
+	} {
+		t.Run(tc.provider+"/"+tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "auth.json")
+			if err := os.WriteFile(path, []byte(`{"provider":"`+tc.provider+`",`+tc.fields+`}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			auth, err := LoadAuth(path)
+			if tc.invalid {
+				if !errors.Is(err, ErrAuthFileInvalid) || auth != nil {
+					t.Fatalf("auth=%v err=%v", auth, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !auth.IsAPIKey() || auth.DisplayName(tc.provider) != "API 키 …1234" {
+				t.Fatal("key identity lost")
+			}
+		})
+	}
+}
+
+func checkKeyCreditError(t *testing.T, err error, status int, outcome, key string) {
+	t.Helper()
+	if outcome == "rejected" {
+		var rejected *ErrProviderRejected
+		if !errors.As(err, &rejected) || rejected.Status != status || errors.Is(err, ErrProviderUnavailable) || strings.Contains(rejected.Body, key) {
+			t.Fatalf("credential rejection not safely classified: %v", err)
+		}
+		return
+	}
+	var exhausted *ErrCreditExhausted
+	if !errors.As(err, &exhausted) || exhausted.Status != status || !errors.Is(err, ErrProviderUnavailable) ||
+		strings.Contains(exhausted.Body, key) || !strings.Contains(exhausted.Body, "[redacted]") {
+		t.Fatalf("credit exhaustion not safely classified: %v", err)
 	}
 }
 

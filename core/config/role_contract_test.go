@@ -40,6 +40,11 @@ func TestRoleConfiguration(t *testing.T) {
 				t.Fatal(r)
 			}
 		}},
+		{"tokenharbor", `"implementer":{"provider":"tokenharbor","model":"claude-opus-5.5","effort":"high"}`, func(t *testing.T, r Roles) {
+			if r.Implementer.Provider != "tokenharbor" {
+				t.Fatal(r)
+			}
+		}},
 		{"hive", `"implementer":{"provider":"hive","model":"zai-org/glm-5.3-flash","effort":"high"}`, func(t *testing.T, r Roles) {
 			if r.Implementer.Provider != "hive" {
 				t.Fatal(r)

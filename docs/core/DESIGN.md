@@ -18,7 +18,7 @@
 - 단일 바이너리 `cmd/theora`가 CLI, 감독 부모·엔진 자식, 127.0.0.1 콘솔을 제공한다. UI는 별도 프로세스라 엔진이 꺼져도 조회·설정이 된다.
 - 홈 `~/.theora`의 엔진 프로세스 하나가 등록된 모든 프로젝트를 맡는다. 프로젝트마다 `engine.Engine`이 Store·Git·gate·worktree·병합을 소유하고, 호스트가 provider·계정·설정·동시 Task 한도·바이너리 교체를 소유한다.
 - Goal의 Task DAG에서 ready Task를 Task별 worktree에서 병렬 실행하고 통합은 직렬화한다.
-- provider는 codex·claude·xai·coral·hive이며 로그인·refresh는 외부 CLI 없이 직접 한다.
+- provider는 codex·claude·xai·coral·hive·tokenharbor이며 로그인·refresh는 외부 CLI 없이 직접 한다.
 - 두지 않는 것: 별도 checkpoint·정산 상태, 충돌 해소 전용 역할·자동 rebase, 중간 diff를 감시하는 LLM 감독, 전역 자원 예약, 별도 검색 서비스, 코드 규모 상한, 프로젝트 사이 의존·통합 큐, Plugin·확장점.
 
 ## 2. 패키지와 의존
