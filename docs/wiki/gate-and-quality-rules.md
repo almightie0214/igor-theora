@@ -60,6 +60,18 @@ description: gate 정의와 실행 방식(테스트 캐시를 쓰는 이 저장�
 - **하지 않은 것.** production goroutine을 `Goexit`에 견디게 하지 않고, `fixture.until`·`fixture.waitJobs`·`awaitSignal`·Cleanup은 바꾸지 않으며, 규칙을 `core/policy` 기계 검사로 만들지 않는다(대역이 어느 goroutine에서 도는지는 production 호출자를 따라가야 정해진다). 처음 실패한 `TestAssetReview/goal_fix/false`의 manifest 누락 원인도 이 Goal 밖이다.
 - **확인하지 못한 것.** 이 위키는 테스트를 실행하지 않았다. 착륙 뒤 1주일 gate 기록에서 45분 timeout이 없는지 보는 일은 운영 세션 몫이며 결과를 확인하지 못했다. 변경 파일 목록의 개별 대역을 전수 대조하지 않았고 `core/engine` 스크립트 중 어느 것이 바뀌었는지는 위키가 보증하지 않는다.
 
+### 엔진 테스트의 가짜 시계 (`test-clock-owner`)
+
+설계는 `docs/design/test-clock-owner.md`이고 구현자 규칙은 `roles/implementer/skills/engine-tests.md`의 "Wait for events" 절이다. 코드는 `core/engine/fixture_test.go`에 있다.
+
+- **깨졌던 가정.** `testClock`은 fixture의 모든 job이 나눠 쓰는 시계 하나다. "시계를 밀어도 요청이 안 끊기면 그 요청에 시간 상한이 없다"고 보던 테스트는, 시계를 미는 순간 같은 시계에 기한을 둔 다른 job(예: 디자이너 `runDesigner`의 30초 기록 context)까지 타이밍에 따라 끊었다. 설계가 기록한 증상은 `TestHumanAnswerWait/restored_duration_budget/answer`의 `read run N status: context canceled` 간헐 실패다. 확인하려던 사실은 "이 요청 context에 기한이 붙어 있지 않다"뿐이라 시간을 흘릴 필요가 없었다.
+- **지금의 장치.** `testClock.WithTimeout`은 돌려주는 context에 `*clockDeadline`을 값으로 단다(키는 `*testClock` 자신). `clockDeadline.end`는 자기 마감과 부모에 이미 달린 fixture 기한 중 이른 쪽, 곧 context를 실제로 끊는 시각이고 `at`은 `advance`가 만료를 판정하는 자기 마감이다. `testClock.remaining(ctx)`는 가장 가까운 fixture 기한의 `end - Now()`와 `true`를 돌려주고 기한 아래가 아니면 `false`다. 바깥 4시간→중간 1시간→안쪽 4시간이면 안쪽은 1시간이 나온다(`TestTestClockRemaining`).
+- **`Deadline()`을 쓰지 않는 이유.** `ctx.Deadline()`은 실제 시각으로 읽히는 계약이라 2026-10-06 기준 가짜 마감이 이미 지난 마감으로 읽힐 수 있다. 가상 마감은 context 값으로만 달고 테스트가 부르는 `remaining` 하나로 읽는다. production은 이 값을 읽지 않는다.
+- **사용처.** 상한 부재 확인은 `requireNoDeadline(t, c, ctx, what)`(`fixture_test.go`)로 한다. 쓰는 곳은 `answer_wait_budget_test.go`(`checkHumanBudgetCase`의 answer 경우), `contract_chat_checkpoint_test.go`, `contract_lanes_test.go`(두 번째 lane 요청과 `spec.Join` 감싸기), `contract_settings_reload_test.go`(`caseSettingsReloadNextRun`)다. `contract_cause_check_test.go`의 `checkCauseParentLimit`는 부모 기한을 준 경우 남은 시간이 그 부모 기한 4시간과 같은지, 주지 않은 경우는 기한이 없는지 단언한다. 이를 위해 `causeDeadlineContext.Value`는 fixture 시계 키만 안쪽 context로 넘기고 나머지 키에는 계속 `nil`을 돌려준다(하위 context가 이 감싸기의 `Err()`를 보게 하려는 원래 목적 유지).
+- **전진이 남는 곳.** `clock.advance`는 대상 기한의 만료나 흐른 시간 자체(백오프·재시도 시각, 사람 답 대기 예산 소비, 캐시 TTL, rebuild 대기 등)를 확인하는 테스트 goroutine에서만 쓴다. 규칙은 skill 문서에 이유와 함께 있다. `advance`가 지난 기한을 모두 취소하는 동작과 `Now`·`Wait`는 바꾸지 않았다. 만료가 대상인 테스트가 거기에 기대기 때문이다.
+- **보장하지 않는 것.** 남은 전진도 그 순간 살아 있는 다른 job의 기한을 끝내거나 다음 `Now()`를 바꿀 수 있다. 설계는 측정 근거(끝낸 기한이 모두 그 테스트의 대상 기한, 전진이 모두 테스트 goroutine, 진행 중 요청은 테스트가 쥠)로 범위를 한정했을 뿐 그런 영향이 없다고 보장하지 않으며, 엔진 `Now()` 판정 전체 전환과 `synctest` 정지 보장은 하지 않았다. `context.WithoutCancel` 아래에서도 값이 남아 실제로는 끊기지 않는 ctx가 "상한 있음"으로 나올 수 있는데, 이는 단언을 실패시킬 뿐 거짓 통과를 만들지 않아 그대로 뒀다. production 엔진의 기한과 `Clock` 인터페이스, `cmd/theora`·`core/agent`·`core/store` 테스트의 가짜 시계는 이 Goal 밖이다.
+- **확인하지 못한 것.** 이 위키는 테스트를 실행하지 않았다. 설계가 검증으로 요구한 `-count=20` 통과와 base 대비 `go test ./core/engine -count=1` 시간 비교 원문은 읽지 못했다. 설계가 계획한 죽은 테스트 코드 두 개(`checkAttemptReturnSame`, `answeredInputStage`)는 현재 `core/engine`에서 검색되지 않는다. 같은 Goal의 변경 경로에는 이 주제 밖의 production 파일도 많이 들어 있으나 위키는 그 의미를 이 Goal의 결과로 쓰지 않았다.
+
 ## 리뷰와의 관계
 
 병합 조건은 gate exit 0(또는 정의 없음)과 독립 리뷰 PASS다. 리뷰어는 구조 정책의 blocking 항목(하드 상한, writer 중복, 근거 없는 production 예외 등)을 판정한다 ([[roles-and-agent-loop]], [[task-lifecycle]]). 사례는 [[review-lessons]]에 있다.
