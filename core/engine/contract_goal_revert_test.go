@@ -17,9 +17,7 @@ func TestGoalRevert(t *testing.T) {
 	t.Parallel()
 	t.Run("capture_sync", func(t *testing.T) { checkRevertCapture(t, false) })
 	t.Run("conflict_round", func(t *testing.T) { checkRevertCapture(t, true) })
-	for _, point := range []string{"next_attempt", "after_prepare"} {
-		t.Run(point, func(t *testing.T) { checkRevertAdoption(t, point) })
-	}
+	t.Run("after_prepare", checkRevertAdoption)
 	t.Run("invalid_range", checkRevertInvalidRange)
 }
 
@@ -164,7 +162,7 @@ func checkRevertSource(t *testing.T, f *fixture, to string) {
 	}
 }
 
-func checkRevertAdoption(t *testing.T, point string) {
+func checkRevertAdoption(t *testing.T) {
 	t.Parallel()
 	f, _, to := revertFixture(t)
 	continueAttemptChoices(t, f)
@@ -176,27 +174,20 @@ func checkRevertAdoption(t *testing.T, point string) {
 		t.Fatal(err)
 	}
 	r := f.treeHead(a.worktree)
-	if point == "next_attempt" {
-		designOK(t, f.e.openStage(f.ctx, a, "gate"))
-		designOK(t, f.db.FinishRun(f.ctx, a.runID, "failed", graph.GateFailed, `{"attempt_end":{"max_fix_rounds":1,"ordinary_rounds":1,"consuming":true}}`, f.clock.Now()))
-		a.choiceSource = a.runID
-		designOK(t, f.e.returnAttempt(f.ctx, a).err)
-	} else {
-		f.e = New(f.deps)
-		if err := f.e.Reset(f.ctx); err != nil {
-			t.Fatal(err)
-		}
-		// A completed prepare with no capture restarts the same attempt from implement in that worktree.
-		prior, err := f.e.resume(f.ctx, f.task("t1"))
-		if err != nil || prior == nil || prior.entry != "implement" {
-			t.Fatalf("prepare restart entry = %+v %v", prior, err)
-		}
-		if prior.worktree != a.worktree || f.treeHead(prior.worktree) != r {
-			t.Fatalf("prepare restart lost the inverse worktree: %s != %s", f.treeHead(prior.worktree), r)
-		}
-		if task := f.task("t1"); task.Status != graph.Running || task.Attempt != 1 {
-			t.Fatalf("prepare restart changed the attempt: %+v", task)
-		}
+	f.e = New(f.deps)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	// A completed prepare with no capture restarts the same attempt from implement in that worktree.
+	prior, err := f.e.resume(f.ctx, f.task("t1"))
+	if err != nil || prior == nil || prior.entry != "implement" {
+		t.Fatalf("prepare restart entry = %+v %v", prior, err)
+	}
+	if prior.worktree != a.worktree || f.treeHead(prior.worktree) != r {
+		t.Fatalf("prepare restart lost the inverse worktree: %s != %s", f.treeHead(prior.worktree), r)
+	}
+	if task := f.task("t1"); task.Status != graph.Running || task.Attempt != 1 {
+		t.Fatalf("prepare restart changed the attempt: %+v", task)
 	}
 	seen := make(chan string, 4)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {

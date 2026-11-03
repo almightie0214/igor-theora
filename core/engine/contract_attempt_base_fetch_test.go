@@ -72,12 +72,6 @@ func checkAttemptBaseFetch(t *testing.T, kind string) {
 		if run.BaseCommit != want || !strings.Contains(requestText(req), "base_commit: "+want) {
 			t.Error("attempt did not consume the selected base", run, requestText(req))
 		}
-		if kind == "inherited" {
-			data, err := os.ReadFile(filepath.Join(run.Worktree, "t1.txt"))
-			if err != nil || string(data) != "implemented\n" {
-				t.Error("inherited edit lost", string(data), err)
-			}
-		}
 		if want == next {
 			data, err := os.ReadFile(filepath.Join(run.Worktree, "outside.txt"))
 			if err != nil || string(data) != "external push\n" {

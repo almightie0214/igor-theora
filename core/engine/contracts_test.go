@@ -106,15 +106,6 @@ func TestHeadSynchronization(t *testing.T) {
 	})
 }
 
-func TestAttemptInheritance(t *testing.T) {
-	t.Parallel()
-	checkInputs(t, []contractInput{
-		{"NextAttemptInheritsTree", caseNextAttemptInheritsTree},
-		{"InheritUnmergedNotice", caseInheritUnmergedNotice},
-		{"InheritRejectsMismatchedHead", caseInheritRejectsMismatchedHead},
-	})
-}
-
 func TestRestart(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
@@ -147,7 +138,6 @@ func TestProviderContinuation(t *testing.T) {
 func TestAnswerContinuation(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
-		{"AnswerContinuesAttempt", caseAnswerContinuesAttempt},
 		{"AnswerCache", caseAnswerCache},
 	})
 }

@@ -40,8 +40,8 @@ func checkReopenTalkScope(t *testing.T) {
 	if strings.Contains(requestText(req), "old dialogue only") || strings.Contains(requestText(req), "# Attempt 1") || !strings.Contains(req.CacheKey, "a1/") {
 		t.Fatal("closed conversation was reused", requestText(req))
 	}
-	if !strings.Contains(requestText(req), "Inherited worktree: yes") || f.fileAt(next.candidate, "t1.txt") != "first\n" {
-		t.Fatal("fresh conversation discarded normal tree", requestText(req))
+	if strings.Contains(requestText(req), "Inherited worktree:") || f.fileAt(next.candidate, "fresh.txt") != "fresh after close\n" {
+		t.Fatal("fresh conversation discarded the new tree", requestText(req))
 	}
 	runs, err := f.db.Runs(f.ctx, ref(f.task("t1")), nil)
 	designOK(t, err)
