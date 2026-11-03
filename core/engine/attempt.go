@@ -47,25 +47,17 @@ type attemptState struct {
 	packetContext                             string
 	fromReview                                bool
 	mergedGateDue                             bool
-	acceptedBases                             []string
 	diffBases                                 []string
 	entry, capturedHead                       string
 	mergedTree                                *mergedTree
 	conflictTree                              *mergedTree
 	afterAbort                                *mergedNext
-	headSyncedRound                           int
 	syncHead                                  bool
-	headNote                                  *headSyncNote
-	headChecks                                []headSyncCheck
-	captureSync                               *captureSyncNote
 	packetBase                                string
 	judgeInput                                *judgeInput
 	lessons                                   string
 	lanes                                     []*laneState
 	job                                       *job
-	gitExpected                               *taskGitState
-	gitSubmitTree                             string
-	gitChanged                                bool
 	roundEnd                                  *attemptEnd
 	choiceSource                              int64
 }
@@ -120,7 +112,6 @@ func (e *Engine) runAttemptStages(ctx context.Context, a *attemptState, prepare 
 		if result.Continue.Kind == "conflict" {
 			e.continueConflictRound(a)
 		} else {
-			a.gitExpected = nil
 			e.continueMergedRound(a)
 		}
 		err = nil
@@ -227,7 +218,6 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 			return closeErr
 		}
 		a.round++
-		a.gitExpected = nil
 		a.mergedGateDue = false
 		a.fromReview = kind == graph.ReviewRejected
 		if kind == graph.GateFailed {
@@ -276,15 +266,7 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 		}
 	}
 	e.deps.Logger.Info("stage started", "task", a.task.GoalID+"/"+a.task.ID, "run", id, "stage", stage)
-	if err := e.recordModelStart(ctx, a, settings); err != nil {
-		return err
-	}
-	if stage == "implement" && a.headNote != nil {
-		note := a.headNote
-		a.headNote = nil
-		return e.writeNote(ctx, id, map[string]any{"head_sync": note})
-	}
-	return nil
+	return e.recordModelStart(ctx, a, settings)
 }
 
 func (e *Engine) stage(ctx context.Context, a *attemptState, stage string, execute func() error) error {
@@ -488,13 +470,13 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 	}
 	patch := ""
 	var err error
-	if !a.gitChanged && kind != graph.Interrupted && kind != graph.ProviderUnavailable && kind != graph.ProviderRejected {
+	if kind != graph.Interrupted && kind != graph.ProviderUnavailable && kind != graph.ProviderRejected {
 		if abortErr := e.abortConflict(ctx, a); abortErr != nil {
 			return outcome{err: abortErr}
 		}
 	}
 	// Interrupted work continues without salvage; provider failures are still salvaged (§4.4).
-	if kind != graph.Interrupted && !a.gitChanged {
+	if kind != graph.Interrupted {
 		patch, err = e.salvage(ctx, a)
 	}
 	err = errors.Join(err, e.closeStage(ctx, a, cause, patch))

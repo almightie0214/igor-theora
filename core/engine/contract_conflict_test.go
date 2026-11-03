@@ -190,7 +190,7 @@ func seedConflictExhausted(t *testing.T) *fixture {
 			if err := f.e.openStage(f.ctx, a, "capture"); err != nil {
 				t.Fatal(err)
 			}
-			if err := f.e.openTaskGit(f.ctx, a); err != nil {
+			if err := f.e.moveConflictTree(f.ctx, a); err != nil {
 				t.Fatal(err)
 			}
 			if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
@@ -221,10 +221,6 @@ func assertConflictAbort(t *testing.T, f *fixture, a *attemptState, first merged
 	}
 	if value.AfterAbort == nil || value.AfterAbort.Base != first.PreviousBase || value.AfterAbort.Candidate != first.PreviousCandidate || a.base != first.PreviousBase {
 		t.Fatalf("after_abort: %+v", value)
-	}
-	commit, base := recordedCommit(runs, 1, 0)
-	if commit != first.PreviousCandidate || base != first.PreviousBase {
-		t.Fatalf("selected %s %s", commit, base)
 	}
 	// The patch names the run that owned the worktree, so a later failure cannot overwrite it.
 	matches, globErr := filepath.Glob(filepath.Join(f.dir, ".theora", "salvage", "g1--t1--a1-r*.patch"))

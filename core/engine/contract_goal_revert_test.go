@@ -129,10 +129,26 @@ func checkRevertSync(t *testing.T, f *fixture, r, to, main string) {
 	if len(captures) == 0 {
 		t.Fatal("no capture run")
 	}
-	events, err := f.db.Events(f.ctx, captures[0].ID)
-	intent := readCaptureSync(events)
-	if err != nil || intent == nil || intent.Candidate != r || intent.From != to || intent.To != main {
-		t.Fatalf("no-change submit did not sync R from N to main: %+v %v", intent, err)
+	var value attemptRunResult
+	if err := json.Unmarshal([]byte(normalizeResult(captures[0].Result)), &value); err != nil {
+		t.Fatal(err)
+	}
+	if captures[0].BaseCommit != to {
+		t.Fatalf("no-change submit did not start at N: %+v", captures[0])
+	}
+	if value.Synced != nil {
+		if value.Synced.Base != main {
+			t.Fatalf("no-change submit did not sync R from N to main: %+v", value.Synced)
+		}
+		included, err := f.git.IsAncestor(f.ctx, r, value.Synced.Candidate)
+		if err != nil || !included {
+			t.Fatalf("synced candidate lost R: %+v %v", value.Synced, err)
+		}
+		return
+	}
+	next := conflictContinue(captures[0])
+	if next == nil || next.Base != main || next.PreviousBase != to || next.PreviousCandidate != r {
+		t.Fatalf("no-change submit did not attempt the sync from N to main: %+v", captures[0].Result)
 	}
 }
 

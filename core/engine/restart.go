@@ -185,7 +185,6 @@ func (e *Engine) resumeTree(ctx context.Context, a *attemptState) (bool, error) 
 		return false, err
 	}
 	if len(state.Operations) == 0 {
-		a.gitExpected = &taskGitState{Path: a.worktree, Branch: a.branch, Head: state.Head}
 		return false, nil
 	}
 	if len(state.Operations) != 1 || !strings.HasPrefix(state.Operations[0], "MERGE_HEAD=") {

@@ -11,6 +11,19 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func conflictResult(result any) bool {
+	data, err := json.Marshal(result)
+	if err != nil {
+		return false
+	}
+	var value attemptRunResult
+	return json.Unmarshal(data, &value) == nil && value.Continue != nil
+}
+
+func continuedCaptureConflict(kind graph.Failure, result any) bool {
+	return (kind == graph.MergeConflict || kind == graph.ConflictUnresolved) && conflictResult(result)
+}
+
 const maxConflictRounds = 2
 
 func conflictContinue(run store.Run) *mergedNext {
@@ -138,7 +151,6 @@ func applyCaptureResult(a *attemptState, run store.Run, value attemptRunResult) 
 
 func (e *Engine) continueConflictRound(a *attemptState) {
 	tree := a.conflictTree
-	a.gitExpected = nil
 	a.keepReviewDispositions()
 	a.base, a.candidate, a.round = tree.Next.Base, "", tree.Round+1
 	a.entry, a.fromReview = "implement", false
@@ -186,9 +198,6 @@ func (e *Engine) moveConflictTree(ctx context.Context, a *attemptState) error {
 			return err
 		}
 	}
-	if err := e.writeNote(ctx, a.runID, map[string]any{"task_git_move": map[string]string{"head": head, "target": next.Base}}); err != nil {
-		return err
-	}
 	files, err := repo.MergeHead(ctx, a.worktree, next.Base)
 	if err != nil {
 		return err
@@ -199,7 +208,7 @@ func (e *Engine) moveConflictTree(ctx context.Context, a *attemptState) error {
 			return err
 		}
 	}
-	return e.recordTaskGit(ctx, a)
+	return nil
 }
 
 func applyConflictNext(a *attemptState, run store.Run) error {

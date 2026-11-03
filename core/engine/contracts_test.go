@@ -104,6 +104,7 @@ func TestHeadSynchronization(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"CaptureSyncSkipsMergedGate", caseCaptureSyncSkipsMergedGate},
+		{"OpeningSyncLeavesWorktree", caseOpeningSyncLeavesWorktree},
 	})
 }
 

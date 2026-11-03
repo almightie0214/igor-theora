@@ -3,17 +3,23 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"github.com/almightie0214/igor-theora/core/codex"
-	"strings"
 	"testing"
 	"testing/synctest"
+
+	"github.com/almightie0214/igor-theora/core/codex"
 )
+
+func syncFixture(t *testing.T) (*fixture, *mergedCheck) {
+	f := configureSyncFixture(t, newFixture(t, oneTask(), nil))
+	return f, f.e.deps.Gate.(*mergedCheck)
+}
 
 func caseCaptureSyncSkipsMergedGate(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, bubblecaseCaptureSyncSkipsMergedGate)
 }
 
+// The capture candidate is merged with the moved integration head, and gate and review judge the merge result.
 func bubblecaseCaptureSyncSkipsMergedGate(t *testing.T) {
 
 	f, g := syncFixture(t)
@@ -40,11 +46,15 @@ func bubblecaseCaptureSyncSkipsMergedGate(t *testing.T) {
 		t.Fatal("merge tree gate opened")
 	}
 	run := runsAt(f.runs("t1"), "capture")[0]
-	intent := readCaptureSync(syncEvents(t, f, run.ID))
-	if intent == nil || intent.From != run.BaseCommit || intent.To != head || intent.Candidate == f.task("t1").MergedCommit {
-		t.Fatalf("intent: %+v", intent)
+	var value attemptRunResult
+	if err := json.Unmarshal([]byte(run.Result), &value); err != nil || value.Synced == nil {
+		t.Fatalf("synced tree missing: %s %v", run.Result, err)
 	}
-	if parents := strings.Join(f.parents(f.task("t1").MergedCommit), " "); parents != intent.Candidate+" "+head {
-		t.Fatal(parents)
+	merged := f.task("t1").MergedCommit
+	if run.BaseCommit != f.base || value.Synced.Base != head || value.Synced.Candidate != merged {
+		t.Fatalf("sync %+v from %s merged %s", value.Synced, run.BaseCommit, merged)
+	}
+	if parents := f.parents(merged); len(parents) != 2 || parents[1] != head || parents[0] == head {
+		t.Fatalf("merged parents %v for sync %+v", parents, value.Synced)
 	}
 }

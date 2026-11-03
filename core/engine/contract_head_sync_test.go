@@ -1,22 +1,20 @@
 package engine
 
 import (
-	"github.com/almightie0214/igor-theora/core/gate"
-	"github.com/almightie0214/igor-theora/core/store"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
-func syncFixture(t *testing.T) (*fixture, *mergedCheck) {
-	f := newFixture(t, oneTask(), nil)
-	return configureSyncFixture(f)
-}
-
-func configureSyncFixture(f *fixture) (*fixture, *mergedCheck) {
+func configureSyncFixture(t *testing.T, f *fixture) *fixture {
+	t.Helper()
 	f.setGate([]string{"go", "test", "./..."})
-	g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{}}
-	f.e.deps.Gate = g
-	return f, g
+	f.e.deps.Gate = &mergedCheck{f: f, failures: map[int]gate.CommandResult{}}
+	return f
 }
 
 func moveSyncHead(f *fixture, path, content string) string {
@@ -26,12 +24,77 @@ func moveSyncHead(f *fixture, path, content string) string {
 	return f.head()
 }
 
-func syncEvents(t *testing.T, f *fixture, id int64) []store.Event {
-	events, err := f.db.Events(f.ctx, id)
+func caseOpeningSyncLeavesWorktree(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"conflict", "dirty", "pending_merge"} {
+		t.Run(state, parallelFixtureBubble(func(t *testing.T) { checkOpeningSyncLeavesWorktree(t, state) }))
+	}
+}
+
+type syncWorktree struct {
+	path, candidate string
+	before          string
+	dirty, pending  bool
+}
+
+// leaveWorktree prepares the task worktree in the state the head sync must refuse to touch.
+func leaveWorktree(t *testing.T, f *fixture, a *attemptState, file, state, head string) syncWorktree {
+	t.Helper()
+	path := filepath.Join(a.worktree, file)
+	if err := os.WriteFile(path, []byte("candidate\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	candidate, err := f.git.Capture(f.ctx, a.worktree, gitops.Message{Summary: "candidate", Task: "g1/t1", Attempt: 1, Round: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return events
+	if state == "dirty" {
+		if err := os.WriteFile(path, []byte("editing\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if state == "pending_merge" {
+		if _, err := f.git.MergeHead(f.ctx, a.worktree, head); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirty, err := f.git.Dirty(f.ctx, a.worktree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return syncWorktree{path: path, candidate: candidate, before: string(before), dirty: dirty, pending: f.git.PendingMerge(f.ctx, a.worktree)}
+}
+
+// A worktree the engine must not sync is left as it is, and the notice names the head it skipped.
+func checkOpeningSyncLeavesWorktree(t *testing.T, state string) {
+	f := configureSyncFixture(t, newFixture(t, oneTask(), nil))
+	_, a := seedRestartAttempt(t, f)
+	head := moveSyncHead(f, "base.txt", "upstream\n")
+	worktree := leaveWorktree(t, f, a, "base.txt", state, head)
+	repo, err := f.e.repo(f.ctx, a.branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	note, err := f.e.inspectHead(f.ctx, repo, head, a.worktree, a.base)
+	if err != nil || note == nil || note.Outcome != state {
+		t.Fatalf("inspectHead(%s) = %+v %v", state, note, err)
+	}
+	checkUnmergedNotice(t, headSyncText(*note), state, a.base, head)
+	after, err := os.ReadFile(worktree.path)
+	if err != nil || string(after) != worktree.before {
+		t.Fatalf("worktree changed: %q %v", after, err)
+	}
+	dirty, err := f.git.Dirty(f.ctx, a.worktree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dirty != worktree.dirty || f.git.PendingMerge(f.ctx, a.worktree) != worktree.pending || f.treeHead(a.worktree) != worktree.candidate {
+		t.Fatal("git state changed")
+	}
 }
 
 func checkUnmergedNotice(t *testing.T, text, outcome, from, to string) {
@@ -49,16 +112,4 @@ func checkUnmergedNotice(t *testing.T, text, outcome, from, to string) {
 	if outcome == "pending_merge" {
 		requireText(t, text, "표식이 남으면 capture가 commit 전에 `conflict_unresolved` round로 돌려보낸다")
 	}
-}
-
-func restartSync(t *testing.T, f *fixture) *attemptState {
-	if err := f.e.interruptOpenRuns(f.ctx, f.task("t1")); err != nil {
-		t.Fatal(err)
-	}
-	f.e = New(f.e.deps)
-	a, err := f.e.resume(f.ctx, f.task("t1"))
-	if err != nil || a == nil {
-		t.Fatalf("restart: %v %+v", err, a)
-	}
-	return a
 }

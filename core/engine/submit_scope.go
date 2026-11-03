@@ -11,23 +11,12 @@ import (
 )
 
 func (e *Engine) submitNotice(ctx context.Context, a *attemptState, submit agent.Submit) (string, error) {
-	if err := e.verifyTaskGit(ctx, a, a.gitExpected, a.runID); err != nil {
-		return "", err
-	}
 	tree, files, err := e.deps.Git.SubmitTree(ctx, a.worktree, a.base)
 	if err != nil {
 		return "", fmt.Errorf("inspect submit tree: %w", err)
 	}
 	e.relevantNote(ctx, a, "submit_files", files)
-	notice, err := e.checkCause(ctx, a, submit, tree)
-	if err != nil || notice != "" {
-		return notice, err
-	}
-	if err := e.writeNote(ctx, a.runID, map[string]string{"task_git_submit": tree}); err != nil {
-		return "", err
-	}
-	a.gitSubmitTree = tree
-	return "", nil
+	return e.checkCause(ctx, a, submit, tree)
 }
 
 func (e *Engine) storedSubmitNotice(ctx context.Context, a *attemptState, header string) (bool, error) {

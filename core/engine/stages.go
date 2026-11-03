@@ -161,19 +161,23 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 	if err := e.goalFixInput(ctx, a); err != nil {
 		return err
 	}
-	if err := e.openTaskGit(ctx, a); err != nil || a.capturedHead != "" {
+	if err := e.moveConflictTree(ctx, a); err != nil {
 		return err
+	}
+	if a.capturedHead == "" {
+		if err := e.moveMergedTree(ctx, a); err != nil {
+			return err
+		}
+	}
+	// A conflict move that finished the merge needs no model turn; capture adopts its head.
+	if a.capturedHead != "" {
+		return nil
 	}
 	result, err := e.agent(ctx, a, implementRole(a.task.GoalID))
 	return e.finishImplement(ctx, a, result, err)
 }
 
 func (e *Engine) finishImplement(ctx context.Context, a *attemptState, result agent.Result, err error) error {
-	if ctx.Err() == nil {
-		if gitErr := e.verifyTaskGit(ctx, a, a.gitExpected, a.runID); gitErr != nil {
-			return gitErr
-		}
-	}
 	if laneErr := laneRecordError(a); laneErr != nil {
 		err = &agent.RunError{Failure: string(graph.InternalError), Cause: errors.Join(laneErr, err)}
 	}
@@ -190,24 +194,13 @@ func (e *Engine) finishImplement(ctx context.Context, a *attemptState, result ag
 	return nil
 }
 
-func (e *Engine) captureCandidate(ctx context.Context, a *attemptState) (err error) {
-	defer func() {
-		if err == nil && a.gitExpected != nil {
-			a.gitExpected = &taskGitState{Path: a.worktree, Branch: a.branch, Head: a.candidate}
-		}
-	}()
-	if err := e.verifyTaskGit(ctx, a, a.gitExpected, a.runID); err != nil {
-		return err
-	}
+func (e *Engine) captureCandidate(ctx context.Context, a *attemptState) error {
 	if a.capturedHead != "" {
 		a.candidate, a.capturedHead = a.capturedHead, ""
 		a.result = map[string]string{"candidate_commit": a.candidate}
 		return nil
 	}
 	if err := e.checkConflictMarkers(ctx, a); err != nil {
-		return err
-	}
-	if err := e.recordCaptureIntent(ctx, a); err != nil {
 		return err
 	}
 	commit, err := e.deps.Git.Capture(ctx, a.worktree, gitops.Message{Summary: a.submit.Summary,

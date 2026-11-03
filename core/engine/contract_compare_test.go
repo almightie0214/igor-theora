@@ -541,12 +541,9 @@ func checkCompareDone(t *testing.T, f *fixture, id, base, main string) {
 		if run.Stage != "prepare" && run.BaseCommit != base {
 			t.Errorf("base moved: %+v", run)
 		}
-		events, err := f.db.Events(f.ctx, run.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if readCaptureSync(events) != nil {
-			t.Fatal("compare capture synced main", events)
+		var value attemptRunResult
+		if json.Unmarshal([]byte(normalizeResult(run.Result)), &value) == nil && value.Synced != nil {
+			t.Fatal("compare capture synced main", run)
 		}
 	}
 	path, _ := f.e.taskTree(task, task.Attempt)
