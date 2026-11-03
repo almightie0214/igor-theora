@@ -18,6 +18,7 @@ func TestAffectedPackages(t *testing.T) {
 		{"AffectedMapsFilesToPackages", checkAffectedMapsFilesToPackages},
 		{"AffectedAddsReverseImporters", checkAffectedAddsReverseImporters},
 		{"AffectedMapsDocsByTestMentions", checkAffectedMapsDocsByTestMentions},
+		{"AffectedFollowsConsolePackage", checkAffectedFollowsConsolePackage},
 		{"AffectedWholeRepoTriggers", checkAffectedWholeRepoTriggers},
 		{"AffectedEmptyForUnmentionedDocs", checkAffectedEmptyForUnmentionedDocs},
 		{"AffectedFailures", checkAffectedFailures},
@@ -37,7 +38,8 @@ func packageRecords(root string) ([]byte, error) {
 		"exact": nil, "basename": nil, "docreader": nil, "consumer": {"docreader", "directory"},
 		"badglob": nil, "glob": nil, "directory": nil, "rootglob": nil,
 		"parent": nil, "wrong": nil, "split": nil, "one": nil,
-		"core/policy": nil, "core/store": nil, "core/config": nil,
+		"cmd/theora": {"cmd/theora/console", "core/engine"}, "cmd/theora/console": nil,
+		"core/engine": nil, "core/policy": nil, "core/store": nil, "core/config": nil,
 	}
 	consumer, err := os.ReadFile(filepath.Join(root, "consumer", "a.go"))
 	if err == nil {
@@ -158,6 +160,18 @@ func checkAffectedMapsDocsByTestMentions(t *testing.T) {
 		assertSelection(t, root, "unmentioned/design/05-storage.md\n", "")
 		assertSelection(t, root, "manual/chapters/intro.md\n", "./parent\n")
 	})
+}
+
+func checkAffectedFollowsConsolePackage(t *testing.T) {
+	root := newModule(t, map[string]string{
+		"cmd/theora/a.go":              "package main\nimport (\n_ \"example.org/project/cmd/theora/console\"\n_ \"example.org/project/core/engine\"\n)\n",
+		"cmd/theora/console/a.go":      "package console\n",
+		"cmd/theora/console/screen.js": "export const screen = 1;\n",
+		"core/engine/a.go":             "package engine\n",
+	})
+	// A core change reaches the command through its import, never through the screen package.
+	assertSelection(t, root, "core/engine/a.go\n", "./cmd/theora\n./core/engine\n./core/policy\n")
+	assertSelection(t, root, "cmd/theora/console/screen.js\n", "./cmd/theora\n./cmd/theora/console\n")
 }
 
 func checkAffectedWholeRepoTriggers(t *testing.T) {

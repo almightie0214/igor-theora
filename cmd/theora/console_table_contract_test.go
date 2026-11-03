@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/cmd/theora/console"
 )
 
 // TestMain owns this immutable tree; file-writing fixtures take a private copy.
@@ -31,29 +33,33 @@ func consoleModuleDir(t *testing.T, fixtures ...string) string {
 }
 
 func consolePrepareModules(dir string) error {
-	language := consoleLanguageModule("ko")
+	// The embedded tree is rooted at the package directory, so its files land under console/.
+	if err := os.MkdirAll(filepath.Join(dir, "console"), 0700); err != nil {
+		return err
+	}
+	language := console.LanguageModule("ko")
 	languageURL := "data:text/javascript;base64," + base64.StdEncoding.EncodeToString(language)
-	table, err := consoleAssetBytes(consoleFiles, "table.js")
+	table, err := console.AssetBytes(console.Files, "table.js")
 	if err != nil {
 		return err
 	}
 	table = []byte(strings.ReplaceAll(string(table), "'/static/lang.js'", "'"+languageURL+"'"))
 	tableURL := "data:text/javascript;base64," + base64.StdEncoding.EncodeToString(table)
-	err = fs.WalkDir(consoleFiles, "console", func(rel string, entry fs.DirEntry, err error) error {
+	err = fs.WalkDir(console.Files, ".", func(rel string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if entry.IsDir() {
 			return consoleModuleBundle(dir, rel, tableURL)
 		}
-		data, err := fs.ReadFile(consoleFiles, rel)
+		data, err := fs.ReadFile(console.Files, rel)
 		if err != nil {
 			return err
 		}
-		if rel == "console/table.js" {
+		if rel == "table.js" {
 			data = table
 		}
-		return os.WriteFile(filepath.Join(dir, filepath.FromSlash(rel)), data, 0600)
+		return os.WriteFile(filepath.Join(dir, "console", filepath.FromSlash(rel)), data, 0600)
 	})
 	if err != nil {
 		return err
@@ -95,12 +101,12 @@ func consoleModuleBundle(dir, rel, tableURL string) error {
 		return os.MkdirAll(filepath.Join(dir, filepath.FromSlash(rel)), 0700)
 	}
 	name := strings.TrimSuffix(path.Base(rel), ".d")
-	data, err := consoleAssetBytes(consoleFiles, name)
+	data, err := console.AssetBytes(console.Files, name)
 	if err != nil {
 		return err
 	}
 	if name == "design.js" || name == "views.js" {
-		languageURL := "data:text/javascript;base64," + base64.StdEncoding.EncodeToString(consoleLanguageModule("ko"))
+		languageURL := "data:text/javascript;base64," + base64.StdEncoding.EncodeToString(console.LanguageModule("ko"))
 		data = []byte(strings.ReplaceAll(string(data), "'/static/lang.js'", "'"+languageURL+"'"))
 	}
 	if name == "views.js" {

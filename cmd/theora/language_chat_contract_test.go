@@ -3,15 +3,17 @@ package main
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/cmd/theora/console"
 )
 
 func TestLanguageChat(t *testing.T) {
 	for _, code := range []string{"ko", "en"} {
 		t.Run(code, func(t *testing.T) {
 			dir := consoleModuleDir(t, "console_language_chat_test.mjs", "console_dom_fixture.mjs")
-			module := consoleLanguageModule(code)
+			module := console.LanguageModule(code)
 			writeTestFile(t, filepath.Join(dir, "console", "lang.js"), string(module))
-			page, err := consoleLanguagePage([]byte(mustConsoleAsset(t, "index.html")), code)
+			page, err := console.LanguagePage([]byte(mustConsoleAsset(t, "index.html")), code)
 			if err != nil {
 				t.Fatal(err)
 			}

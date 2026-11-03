@@ -4,13 +4,13 @@ description: 구현자 run의 run 도구가 허용 목록·사람 승인 없이 
 
 # 구현 명령 자유 실행
 
-구현자·위임 lane·비교 구현 run의 `run` 도구는 `tools.run_allow` 대조나 Task 명령 승인 없이 argv를 실행한다. 대신 엔진은 Git 상태를 직접 바꾸는 호출만 예방하고, 출력이 오래 없는 명령을 끝낸다. 설계는 `docs/design/free-commands.md`(Goal `free-commands`), 정본은 `docs/core/design/06-gate.md`·`07-agent.md`·`11-config.md`·`13-security.md`다. 이 경계가 만든 Git 상태 검증은 [[task-git-state]]에 따로 있다.
+구현자·위임 lane·비교 구현 run의 `run` 도구는 `tools.run_allow` 대조나 Task 명령 승인 없이 argv를 실행한다. 대신 엔진은 Git 상태를 직접 바꾸는 호출만 예방하고, 출력이 오래 없는 명령을 끝낸다. 설계는 `docs/design/free-commands.md`(Goal `free-commands`), 정본은 `docs/core/design/06-gate.md`·`07-agent.md`·`11-config.md`·`13-security.md`다. 이 경계가 만들었던 기대 Git 상태 검증·저널은 이후 지워졌고, 지금의 worktree 확인은 [[task-git-state]]에 있다.
 
 ## 무엇을 하고 무엇을 하지 않는가
 
-- **하는 것**: 일반 argv 실행, 직접 위험한 `gh`·`theora`·Git 하위 명령의 사전 거부와 대안 안내, 무출력 시간 종료, 구현 명령 전용 환경 축소, 자기 Task의 Git 상태 검증.
+- **하는 것**: 일반 argv 실행, 직접 위험한 `gh`·`theora`·Git 하위 명령의 사전 거부와 대안 안내, 무출력 시간 종료, 구현 명령 전용 환경 축소. 자기 Task worktree의 기대 Git 상태를 기록·대조하는 검증은 지워졌다.
 - **하지 않기로 한 것**: sandbox, 스크립트·별칭 내부 호출 추적, 원격 쓰기 차단 보장, 공유 ref 변화의 행위자 추정과 자동 원복. 정상 스크립트의 named remote SSH·로컬 bare push를 놓칠 수 있음을 설계가 수용했다. 보호는 사고 예방이지 악의적 우회 방어가 아니다 ([[project-overview]]의 신뢰 경계).
-- **그대로 둔 것**: 설계 대화의 PC 명령 승인(비서), 착륙 확인의 별도 명령 허용 목록 `run_allow`([[mcp-and-landing-check]]). attempt 횟수 상한은 현재 없고 실패 판단으로 잇는다 ([[fresh-attempt]]). 역할 전체의 토큰·누적 실행 시간 한도는 없다 ([[roles-and-agent-loop]]).
+- **그대로 둔 것**: 설계 대화의 PC 명령 승인(비서), 착륙 확인의 별도 명령 허용 목록 `run_allow`([[mcp-and-landing-check]]). attempt 횟수 상한은 현재 없고 소진 실패는 재시도 뒤 분할로 이어진다 ([[fresh-attempt]]). 역할 전체의 토큰·누적 실행 시간 한도는 없다 ([[roles-and-agent-loop]]).
 
 ## run 도구 경로
 

@@ -50,10 +50,10 @@ description: 상태별 보드 헤더의 일괄 시작·정지가 프로젝트당
 
 - 이 절을 만든 당시에는 Task별 조율자 run·한도 note를 읽는 `maestroNotices` 조회도 같은 방식으로 좁혔다. 조율자 현재 알림 조회와 그 계약 테스트(`TestMaestroNotices`)는 조율자 저장 API와 함께 지워졌다 ([[roles-and-agent-loop]]의 "없어진 조율자"). 아래 두 조회는 그대로다.
 - `PendingChecks`(`core/store/check.go`의 `pendingChecksSQL`): 요청 문자열 중 Task가 있고 모두 done인 Goal을 먼저 `requests`로 materialize한 뒤 그 Goal의 `landing_check` 결과만 연결한다. 성공·interrupted 제외 실패 두 번 규칙은 그대로다.
-- `ModelCycleNotices`(`core/store/design_notices.go`): 객체 `model_cycle` note만 seq 순으로 읽는다.
-- 이를 받치는 선택적(partial)·표현식 인덱스가 `core/store/schema.sql`에 있다: `events_model_cycles`, `events_check_requests`, `events_check_results`. 예전에 있던 `events_maestro_*` 인덱스는 현재 `schema.sql`에 없다. 읽기 전용 연결은 schema를 적용하지 않으며 인덱스가 없어도 같은 결과를 조회한다. 인덱스는 `Open`이 적용하는 `schema.sql`에서 만들어지고 통계는 DDL wrapper가 같은 commit에 공개한다 (`docs/core/design/05-storage.md`).
+- `FailureChoiceNotices`(`core/store/design_notices.go`): 객체 `failure_choice` note(재시도·분할 알림)만 seq 순으로 읽는다. 예전의 `ModelCycleNotices`가 이것으로 바뀌었다 ([[fresh-attempt]]).
+- 이를 받치는 선택적(partial)·표현식 인덱스가 `core/store/schema.sql`에 있다: `events_failure_choices`, `events_check_requests`, `events_check_results`. 예전에 있던 `events_maestro_*` 인덱스는 현재 `schema.sql`에 없다. 읽기 전용 연결은 schema를 적용하지 않으며 인덱스가 없어도 같은 결과를 조회한다. 인덱스는 `Open`이 적용하는 `schema.sql`에서 만들어지고 통계는 DDL wrapper가 같은 commit에 공개한다 (`docs/core/design/05-storage.md`).
 - JSON 판정은 문자열 검색이 아니라 SQLite JSON 함수와 `json_valid` 조건이라 키 escape·공백이 있는 유효 JSON도 같은 사건이고 잘못된 JSON·타입은 기존처럼 제외된다.
-- 계약 근거: `PendingChecks`는 `core/store/contract_run_events_test.go`, `ModelCycleNotices`는 `core/store/model_turn_test.go`가 `checkNoticePlan`으로 인덱스 사용을 본다. 이 위키는 실행하거나 `EXPLAIN`을 확인하지 않았다.
+- 계약 근거: `PendingChecks`는 `core/store/contract_run_events_test.go`, `checkNoticePlan`은 `PendingChecks`의 두 확인 인덱스 사용을 본다(`FailureChoiceNotices`의 인덱스 사용 검사는 찾지 못했다). 이 위키는 실행하거나 `EXPLAIN`을 확인하지 않았다.
 
 ## 하지 않은 것과 확인하지 못한 것
 

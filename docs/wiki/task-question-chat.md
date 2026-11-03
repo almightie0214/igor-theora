@@ -4,7 +4,7 @@ description: Task별 사람 질문의 게시, 대화 문맥 보호, 명시적 �
 
 # Task 질문과 대화
 
-사람이 해야 할 선택이나 행동은 구현 중 또는 소모 실패 판단의 검토자(advisor)가 질문하고, 사람과의 왕복 및 확정 답 접수는 설계자가 맡는다. 실패 source의 질문·답 뒤 후속 판단은 [[fresh-attempt]]에 있다. 최종 독립 검토와 역할을 합치지 않는다. 설계의 결정과 제외 범위는 `docs/design/escalate-chat.md` §0–§6, 공통 대화는 [[design-chat]], 현재 미답과 실행 계보의 판정은 [[human-question-scope]]에 있다.
+사람이 해야 할 선택이나 행동은 구현 중 검토자(advisor)가 질문하고, 사람과의 왕복 및 확정 답 접수는 설계자가 맡는다. 소진 실패는 사람 질문이나 답 대기로 처리하지 않고 재시도 뒤 분할로 이어진다([[fresh-attempt]]). 최종 독립 검토와 역할을 합치지 않는다. 설계의 결정과 제외 범위는 `docs/design/escalate-chat.md` §0–§6, 공통 대화는 [[design-chat]], 현재 미답과 실행 계보의 판정은 [[human-question-scope]]에 있다.
 
 ## 비종료 질문과 제거된 경계
 

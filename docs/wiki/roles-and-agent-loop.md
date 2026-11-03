@@ -15,7 +15,7 @@ description: 설정 역할과 계약 파일의 출처·조립, 모델 루프와 
 | implementer | Task worktree에서 구현하고 `submit`한다. `delegate`로 lane을 띄울 수 있다. 비종료 `record_decision`으로 Goal 안의 판단·경로 확장을 기록하고 `ask_reviewer`로 질문을 보내며, `save_skill`·`save_tool`로 개발 보조물 후보를 저장한다 ([[implementation-decisions]], [[agent-assets]]). |
 | reviewer | 읽기 전용으로 diff를 보고 `submit_review`한다. 다음 리뷰는 이전 지적의 해결 여부부터 본다. |
 | cause | submit 때 직전 지적 중 `fixed`로 보고된 것의 원인이 실제로 해결됐는지 `submit_cause`로 판정한다. |
-| advisor | 구현 중 결정·질문 또는 종료한 소모 실패 source를 읽기 전용으로 판단하는 자식 run이다. 일반 구현 부모와 실패 부모의 검증은 별개다 (`roles/advisor/agent.md`, `core/engine/advisor.go`, `core/engine/attempt_advice.go`). 화면 이름은 검토자다. 실패 판단은 [[fresh-attempt]], 사람 질문과 답은 [[task-question-chat]]에 있다. |
+| advisor | 구현 중 결정·질문을 판단하거나, 재시도도 소진된 실패에서 작은 선행 Task로 나누는 사양(`split`)만 쓰는 읽기 전용 자식 run이다(실패 요청에서 continue 판정이나 사람 질문은 없다). 일반 구현 부모와 실패 부모의 검증은 별개다 (`roles/advisor/agent.md`, `core/engine/advisor.go`, `core/engine/attempt_advice.go`). 화면 이름은 검토자다. 실패 분할은 [[fresh-attempt]], 사람 질문과 답은 [[task-question-chat]]에 있다. |
 | curator·retro | 교훈 digest 정리, 운영 회고 카드. |
 | checker | 착륙 뒤 확인 ([[mcp-and-landing-check]]). |
 | librarian | `docs/wiki/` 작성 ([[project-wiki]]). |

@@ -5,18 +5,20 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/cmd/theora/console"
 )
 
 func TestThemeParts(t *testing.T) {
-	data, err := consoleAssetBytes(consoleFiles, "console.css")
+	data, err := console.AssetBytes(console.Files, "console.css")
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts, err := consoleFiles.ReadFile("console/console.css.d/01-parts.css")
+	parts, err := console.Files.ReadFile("console.css.d/01-parts.css")
 	if err != nil {
 		t.Fatal(err)
 	}
-	palette, err := consoleFiles.ReadFile("console/console.css.d/00-tokens.css")
+	palette, err := console.Files.ReadFile("console.css.d/00-tokens.css")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +26,7 @@ func TestThemeParts(t *testing.T) {
 	if err := themePartCheck(string(parts), string(data), colors); err != nil {
 		t.Error(err)
 	}
-	files, err := consoleFiles.ReadDir("console/console.css.d")
+	files, err := console.Files.ReadDir("console.css.d")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +34,7 @@ func TestThemeParts(t *testing.T) {
 		if !strings.HasSuffix(file.Name(), ".css") {
 			continue
 		}
-		css, err := consoleFiles.ReadFile("console/console.css.d/" + file.Name())
+		css, err := console.Files.ReadFile("console.css.d/" + file.Name())
 		if err != nil {
 			t.Fatal(err)
 		}
