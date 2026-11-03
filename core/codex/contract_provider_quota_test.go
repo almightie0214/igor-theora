@@ -281,18 +281,7 @@ func checkKeyCreditLimit(t *testing.T) {
 			if calls != 1 || len(waits) != 0 {
 				t.Fatalf("calls=%d waits=%v", calls, waits)
 			}
-			if tc.outcome == "rejected" {
-				var rejected *ErrProviderRejected
-				if !errors.As(err, &rejected) || rejected.Status != tc.status || errors.Is(err, ErrProviderUnavailable) || strings.Contains(rejected.Body, auth.APIKey) {
-					t.Fatalf("credential rejection not safely classified: %v", err)
-				}
-				return
-			}
-			var exhausted *ErrCreditExhausted
-			if !errors.As(err, &exhausted) || exhausted.Status != tc.status || !errors.Is(err, ErrProviderUnavailable) ||
-				strings.Contains(exhausted.Body, auth.APIKey) || !strings.Contains(exhausted.Body, "[redacted]") {
-				t.Fatalf("credit exhaustion not safely classified: %v", err)
-			}
+			checkKeyCreditError(t, err, tc.status, tc.outcome, auth.APIKey)
 		})
 	}
 }
