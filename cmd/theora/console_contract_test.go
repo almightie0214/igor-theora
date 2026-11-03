@@ -16,6 +16,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/almightie0214/igor-theora/cmd/theora/console"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -223,7 +224,7 @@ func caseConsoleRoutesAndHeaders(t *testing.T) {
 				t.Fatalf("%d %s %v", out.Code, out.Body, out.Header())
 			}
 			if path == "/static/pipette.svg" {
-				want, err := consoleFiles.ReadFile("console/pipette.svg")
+				want, err := console.Files.ReadFile("pipette.svg")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -276,8 +277,8 @@ func caseConsoleBundleRoutes(t *testing.T, handler http.Handler) {
 		req := httptest.NewRequest("GET", "http://localhost:1234/static/"+name, nil)
 		out := httptest.NewRecorder()
 		handler.ServeHTTP(out, req)
-		want := joinedBundle(t, consoleFiles, "console/"+name+".d")
-		if out.Code != 200 || out.Header().Get("Content-Type") != consoleAssetType(name) || out.Body.String() != string(want) {
+		want := joinedBundle(t, console.Files, name+".d")
+		if out.Code != 200 || out.Header().Get("Content-Type") != console.AssetType(name) || out.Body.String() != string(want) {
 			t.Fatalf("%s: %d %q body %d want %d", name, out.Code, out.Header().Get("Content-Type"), out.Body.Len(), len(want))
 		}
 	}
@@ -295,18 +296,18 @@ func caseConsoleBundleRoutes(t *testing.T, handler http.Handler) {
 func caseConsoleBundleFragment(t *testing.T) {
 	const added = "ADDED"
 	fake := fstest.MapFS{
-		"console/console.js.d/00-early.js": {Data: []byte("EARLY")},
-		"console/console.js.d/20-late.js":  {Data: []byte("LATE")},
-		"console/console.js.d/10-added.js": {Data: []byte(added)},
+		"console.js.d/00-early.js": {Data: []byte("EARLY")},
+		"console.js.d/20-late.js":  {Data: []byte("LATE")},
+		"console.js.d/10-added.js": {Data: []byte(added)},
 	}
 	req := httptest.NewRequest("GET", "http://localhost:1234/static/console.js", nil)
 	out := httptest.NewRecorder()
 	http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !consoleStaticKnown(fake, r.URL.Path) {
+		if !console.StaticKnown(fake, r.URL.Path) {
 			http.NotFound(w, r)
 			return
 		}
-		consoleServeStatic(w, r, fake)
+		console.ServeStatic(w, r, fake)
 	}).ServeHTTP(out, req)
 	if out.Code != 200 || out.Header().Get("Content-Type") != "text/javascript; charset=utf-8" || out.Body.String() != "EARLY"+added+"LATE" {
 		t.Fatalf("%d %q %s", out.Code, out.Body.String(), out.Header().Get("Content-Type"))
@@ -417,9 +418,9 @@ func consoleGet(t *testing.T, s *store.Store, dir, path string) string {
 }
 
 func consoleIndex(t *testing.T, project string) string {
-	data, err := consoleFiles.ReadFile("console/index.html")
+	data, err := console.Files.ReadFile("index.html")
 	if err == nil {
-		data, err = consoleLanguagePage(data, "ko")
+		data, err = console.LanguagePage(data, "ko")
 	}
 	if err != nil {
 		t.Fatal(err)

@@ -2,16 +2,15 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/cmd/theora/console"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
@@ -20,36 +19,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-var consolePageHash, consoleStyleHash, consoleHashError = consoleAssetHashes(consoleFiles)
-
-// Style fragments are in the console.css bundle, so they change only ui_style; other files are hashed by path and content into ui_page.
-func consoleAssetHashes(fsys fs.FS) (string, string, error) {
-	styleBytes, err := consoleAssetBytes(fsys, "console.css")
-	if err != nil {
-		return "", "", err
-	}
-	var page, style []byte
-	err = fs.WalkDir(fsys, "console", func(filePath string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return err
-		}
-		if strings.HasPrefix(filePath, "console/console.css.d/") {
-			style = append(style, filePath...)
-			return nil
-		}
-		data, err := fs.ReadFile(fsys, filePath)
-		if err != nil {
-			return err
-		}
-		page = append(append(page, filePath...), data...)
-		return nil
-	})
-	if err != nil {
-		return "", "", err
-	}
-	style = append(style, styleBytes...)
-	return fmt.Sprintf("%x", sha256.Sum256(page)), fmt.Sprintf("%x", sha256.Sum256(style)), nil
-}
+var consolePageHash, consoleStyleHash, consoleHashError = console.Hashes(console.Files)
 
 type consoleRow map[string]any
 

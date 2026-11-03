@@ -4,11 +4,13 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/almightie0214/igor-theora/cmd/theora/console"
 )
 
 func caseConsoleAssetsOffline(t *testing.T) {
 	testHome(t)
-	entries, err := consoleFiles.ReadDir("console")
+	entries, err := console.Files.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +74,7 @@ func externalURLRef(name, text string) bool {
 			return true
 		}
 		body = strings.Trim(body, " \t\r\n\"'")
-		if !strings.HasPrefix(body, "none") && !strings.HasPrefix(body, "#") && !consoleStaticKnown(consoleFiles, body) {
+		if !strings.HasPrefix(body, "none") && !strings.HasPrefix(body, "#") && !console.StaticKnown(console.Files, body) {
 			return true
 		}
 		rest = tail
@@ -88,7 +90,7 @@ func mustConsoleAsset(t *testing.T, name string) string {
 }
 
 func readConsoleAsset(name string) (string, error) {
-	data, err := consoleAssetBytes(consoleFiles, name)
+	data, err := console.AssetBytes(console.Files, name)
 	if err != nil {
 		return "", err
 	}
@@ -97,23 +99,23 @@ func readConsoleAsset(name string) (string, error) {
 
 func caseConsoleBundleHashes(t *testing.T) {
 	base := fstest.MapFS{
-		"console/console.js.d/00-console.js":   {Data: []byte("js")},
-		"console/console.css.d/00-console.css": {Data: []byte("css")},
-		"console/index.html":                   {Data: []byte("html")},
+		"console.js.d/00-console.js":   {Data: []byte("js")},
+		"console.css.d/00-console.css": {Data: []byte("css")},
+		"index.html":                   {Data: []byte("html")},
 	}
-	page, style, err := consoleAssetHashes(base)
+	page, style, err := console.Hashes(base)
 	if err != nil {
 		t.Fatal(err)
 	}
 	styled := cloneAssetFS(base)
-	styled["console/console.css.d/00-console.css"] = &fstest.MapFile{Data: []byte("CSS")}
-	pageStyled, styleStyled, err := consoleAssetHashes(styled)
+	styled["console.css.d/00-console.css"] = &fstest.MapFile{Data: []byte("CSS")}
+	pageStyled, styleStyled, err := console.Hashes(styled)
 	if err != nil || pageStyled != page || styleStyled == style {
 		t.Fatalf("style fragment: page %s -> %s, style %s -> %s, err %v", page, pageStyled, style, styleStyled, err)
 	}
 	scripted := cloneAssetFS(base)
-	scripted["console/console.js.d/00-console.js"] = &fstest.MapFile{Data: []byte("JS")}
-	pageScript, styleScript, err := consoleAssetHashes(scripted)
+	scripted["console.js.d/00-console.js"] = &fstest.MapFile{Data: []byte("JS")}
+	pageScript, styleScript, err := console.Hashes(scripted)
 	if err != nil || pageScript == page || styleScript != style {
 		t.Fatalf("js fragment: page %s -> %s, style %s -> %s, err %v", page, pageScript, style, styleScript, err)
 	}

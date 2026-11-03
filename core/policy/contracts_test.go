@@ -476,6 +476,11 @@ func checkPolicyImports(t *testing.T) {
 		{"third_party", map[string]string{"core/graph/a.go": "package graph\nimport _ \"example.com/extra\""}, "forbidden import"},
 		{"fake_standard", map[string]string{"core/graph/a.go": "package graph\nimport _ \"notastandardpackage\""}, "forbidden import"},
 		{"command_gate", map[string]string{"cmd/theora/a.go": "package main\nimport _ \"example.org/project/core/gate\""}, ""},
+		{"console_package", map[string]string{"cmd/theora/a.go": "package main\nimport _ \"example.org/project/cmd/theora/console\""}, ""},
+		{"console_lang", map[string]string{"cmd/theora/console/a.go": "package console\nimport _ \"example.org/project/core/lang\""}, ""},
+		{"console_core_store", map[string]string{"cmd/theora/console/a.go": "package console\nimport _ \"example.org/project/core/store\""}, "forbidden import"},
+		{"core_console_package", map[string]string{"core/engine/a.go": "package engine\nimport _ \"example.org/project/cmd/theora/console\""}, "forbidden import"},
+		{"affected_console_package", map[string]string{"cmd/affected/a.go": "package main\nimport _ \"example.org/project/cmd/theora/console\""}, "forbidden import"},
 		{"platform_excluded", map[string]string{"core/graph/a_windows.go": "//go:build windows\n\npackage graph\nimport _ \"example.com/extra\""}, "forbidden import"},
 		{"malformed", map[string]string{"core/graph/a.go": "package"}, "expected"},
 	}

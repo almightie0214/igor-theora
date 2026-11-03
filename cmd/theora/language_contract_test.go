@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/cmd/theora/console"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -47,11 +48,11 @@ func TestConsoleLanguage(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := consoleModuleDir(t, "console_language_test.mjs", "console_dom_fixture.mjs", "console_compose_fixture.mjs")
-	module := strings.Replace(string(consoleLanguageModule("ko")), "export const languages=", "const listedLanguages=", 1) + "\nexport const languages=[...listedLanguages.filter(({code})=>code!=='de'),{code:'de',name:'Extra & <Language>'}].sort((a,b)=>a.code===b.code?0:a.code==='ko'?-1:b.code==='ko'?1:a.code<b.code?-1:1);\n"
+	module := strings.Replace(string(console.LanguageModule("ko")), "export const languages=", "const listedLanguages=", 1) + "\nexport const languages=[...listedLanguages.filter(({code})=>code!=='de'),{code:'de',name:'Extra & <Language>'}].sort((a,b)=>a.code===b.code?0:a.code==='ko'?-1:b.code==='ko'?1:a.code<b.code?-1:1);\n"
 	writeTestFile(t, filepath.Join(dir, "console", "lang.js"), module)
 	languageDetailFixture(t, dir, []byte(module))
-	writeTestFile(t, filepath.Join(dir, "console", "lang-en.js"), string(consoleLanguageModule("en")))
-	index, err := consoleLanguagePage([]byte(mustConsoleAsset(t, "index.html")), "ko")
+	writeTestFile(t, filepath.Join(dir, "console", "lang-en.js"), string(console.LanguageModule("en")))
+	index, err := console.LanguagePage([]byte(mustConsoleAsset(t, "index.html")), "ko")
 	if err != nil {
 		t.Fatal(err)
 	}
