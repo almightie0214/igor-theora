@@ -25,6 +25,7 @@ func TestMain(m *testing.M) {
 
 func TestRefPublication(t *testing.T) {
 	t.Run("IntegrationHeadWithoutUpstream", checkIntegrationHeadWithoutUpstream)
+	t.Run("UpstreamCompleteness", checkUpstreamCompleteness)
 	t.Run("AttachLocalOrigin", checkAttachLocalOrigin)
 	t.Run("AttachLocalOriginUnborn", checkLocalOriginUnborn)
 	t.Run("AttachLocalOriginObjectFormat", checkLocalOriginObjectFormat)
@@ -32,6 +33,45 @@ func TestRefPublication(t *testing.T) {
 	t.Run("GitPushCommitToBranch", checkGitPushCommitToBranch)
 	t.Run("GitHubRepo", checkGitHubRepo)
 	t.Run("GitHubRepoSystemConfig", checkGitHubRepoSystemConfig)
+}
+
+// Remote reports the configured key alone, and Upstream says whether that key also names a merge
+// branch and a reachable tracking ref — the difference between a repository that runs and one that
+// cannot.
+func checkUpstreamCompleteness(t *testing.T) {
+	for _, tc := range []struct {
+		name                     string
+		remote, merge, reachable bool
+	}{
+		{name: "none"},
+		{name: "remote-only", remote: true},
+		{name: "complete", remote: true, merge: true, reachable: true},
+		// A configured upstream whose tracking ref is absent is an error, not an absent upstream.
+		{name: "no-tracking", remote: true, merge: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, dir, _ := repository(t)
+			ctx := context.Background()
+			if tc.remote {
+				gitTest(t, dir, "remote", "add", "origin", "https://github.com/team/repo.git")
+				gitTest(t, dir, "config", "branch.main.remote", "origin")
+			}
+			if tc.merge {
+				gitTest(t, dir, "config", "branch.main.merge", "refs/heads/main")
+			}
+			if tc.reachable {
+				gitTest(t, dir, "update-ref", "refs/remotes/origin/main", gitTest(t, dir, "rev-parse", "HEAD"))
+			}
+			remote, hasRemote, err := r.Remote(ctx, "main")
+			if err != nil || hasRemote != tc.remote || (remote != "" && remote != "origin") {
+				t.Fatalf("remote %v %v %v", remote, hasRemote, err)
+			}
+			_, complete, err := r.Upstream(ctx, "main")
+			if complete != tc.reachable || (err != nil) != (tc.remote && tc.merge && !tc.reachable) {
+				t.Fatalf("upstream complete=%v err=%v", complete, err)
+			}
+		})
+	}
 }
 
 func checkGitHubRepoSystemConfig(t *testing.T) {

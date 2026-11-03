@@ -29,6 +29,9 @@ type projectStub struct {
 	tracking   string
 	branch     string
 	empty      bool
+	attached   int
+	attachErr  error
+	attachHead string
 	pushIndex  int
 	push       projectCall
 	cloneErr   error
@@ -63,11 +66,18 @@ func (f *projectStub) Upstream(context.Context, string) (string, bool, error) {
 }
 
 func (f *projectStub) AttachLocalOrigin(context.Context, string, string) (bool, error) {
+	f.attached++
+	if f.attachErr != nil {
+		return false, f.attachErr
+	}
 	if f.unborn {
 		return false, nil
 	}
 	f.remote = "theora-local"
 	f.tracking = f.localHead
+	if f.attachHead != "" {
+		f.tracking = f.attachHead
+	}
 	return true, nil
 }
 
@@ -570,24 +580,6 @@ func caseProjectRemoteNoFiles(t *testing.T) {
 	}
 }
 
-func newOriginProject(t *testing.T, unborn bool) (*gitops.Repo, string) {
-	dir := t.TempDir()
-	repo, err := gitops.CloneBoundary(filepath.Join(dir, "unused"))
-	designOK(t, err)
-	originGit(t, repo, "init", "-b", "main")
-	repo, _, failures := gitops.InspectProject(contractContext(t), dir)
-	if len(failures) != 0 {
-		t.Fatal(failures)
-	}
-	if !unborn {
-		originGit(t, repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit", "--allow-empty", "-m", "initial")
-		var err error
-		repo, err = gitops.Open(contractContext(t), dir, "main")
-		designOK(t, err)
-	}
-	return repo, dir
-}
-
 func originGit(t *testing.T, repo *gitops.Repo, args ...string) string {
 	out, err := repo.LocalIndex(contractContext(t), "", args...)
 	if err != nil {
@@ -596,66 +588,130 @@ func originGit(t *testing.T, repo *gitops.Repo, args ...string) string {
 	return out
 }
 
+// The Git state itself (origin creation, push, object format, unborn) belongs to core/gitops; what
+// the add decides on top of it — which state asks for an origin, what a refusal leaves behind and
+// what the user reads — is checked here through the stub repository.
 func caseNoUpstreamCreatesLocalOrigin(t *testing.T) {
-	for _, mode := range []string{"new", "engine-head", "engine-ahead", "unborn", "incomplete", "existing"} {
+	for _, mode := range []string{"new", "engine-ahead", "unborn", "incomplete", "existing"} {
 		t.Run(mode, func(t *testing.T) { checkOriginAdd(t, mode) })
 	}
-	t.Run("linked-origin", caseOriginLinkRefused)
+	for _, target := range []string{"add", "path"} {
+		t.Run("origin-refused/"+target, func(t *testing.T) { checkOriginRefused(t, target) })
+	}
 }
 
-func caseOriginLinkRefused(t *testing.T) {
-	for _, mode := range []string{"file", "link"} {
-		for _, target := range []string{"add", "path"} {
-			t.Run(mode+"/"+target, func(t *testing.T) { checkOriginLinkRefused(t, mode, target) })
+func checkOriginAdd(t *testing.T, mode string) {
+	projectHome(t)
+	dir := t.TempDir()
+	syncedRepo(t, dir)
+	stub := originAddStub(mode)
+	code, err, out := addFor(t, dir, stub)
+	switch mode {
+	case "engine-ahead":
+		// The engine published an integrated commit the local branch does not hold, so the add refuses.
+		refusedAdd(t, 2, code, err, out)
+		checkOriginWriteFree(t, dir, stub)
+		if registry, err := projectRegistryRead(); err != nil || len(registry.Projects) != 0 {
+			t.Fatal("refused add reached the list", registry, err)
 		}
+	case "incomplete", "existing":
+		passedAdd(t, code, err, out)
+		checkOriginUserRemote(t, mode, stub, out)
+	default:
+		passedAdd(t, code, err, out)
+		checkOriginCreated(t, mode, dir, stub, out)
 	}
 }
 
-// A file already in the way needs no link privilege, so the same refusal runs on every platform.
-func checkOriginLinkRefused(t *testing.T, mode, target string) {
+func originAddStub(mode string) *projectStub {
+	stub := &projectStub{}
+	switch mode {
+	case "engine-ahead":
+		stub.attachHead = strings.Repeat("b", 40)
+	case "unborn":
+		stub.unborn = true
+	case "incomplete":
+		stub.remote, stub.incomplete = "origin", true
+	case "existing":
+		stub.remote = "origin"
+	}
+	return stub
+}
+
+// A user remote is kept as it is and published to; only an incomplete one names the setting to fix.
+func checkOriginUserRemote(t *testing.T, mode string, stub *projectStub, out string) {
+	if stub.attached != 0 || !slices.ContainsFunc(stub.calls, func(c projectCall) bool { return c.args[0] == "push" && c.args[1] == "origin" }) {
+		t.Fatal("a user remote was replaced or not published to", stub.attached, stub.calls)
+	}
+	if got := strings.Contains(out, "git branch --set-upstream-to=origin/main main"); got != (mode == "incomplete") {
+		t.Fatal("upstream notice followed the incomplete state", mode, out)
+	}
+}
+
+// An unborn branch has nothing to publish at first, so the origin is asked for again after the first
+// commit; publishing to it then is core/gitops' own push, not the add's.
+func checkOriginCreated(t *testing.T, mode, dir string, stub *projectStub, out string) {
+	want := 1
+	if mode == "unborn" {
+		want = 2
+	} else if !slices.ContainsFunc(stub.calls, func(c projectCall) bool { return c.args[0] == "push" && c.args[1] == "theora-local" }) {
+		t.Fatal("the add commit was not published to the created origin", stub.calls)
+	}
+	if stub.attached != want || stub.remote != "theora-local" || strings.Contains(out, "--set-upstream-to") {
+		t.Fatal("the created origin was not completed without an upstream notice", mode, stub.attached, stub.remote, out)
+	}
+	if registry, err := projectRegistryRead(); err != nil || len(registry.Projects) != 1 {
+		t.Fatal("the project was not registered", registry, err)
+	}
+	if mode != "new" {
+		return
+	}
+	// A second install finds the origin it made and leaves the remote and head alone.
+	before := len(stub.calls)
+	stub.attached = 0
+	var repeat bytes.Buffer
+	code, err := projectInstall(contractContext(t), &arguments{project: dir}, dir, &repeat, projectStubInspect(t, dir, stub), stubBoundary(stub))
+	passedAdd(t, code, err, repeat.String())
+	if stub.attached != 0 || slices.ContainsFunc(stub.calls[before:], func(c projectCall) bool { return c.args[0] == "update-ref" || c.args[0] == "push" }) {
+		t.Fatal("a repeated install rewrote the remote, committed or published", stub.calls[before:])
+	}
+}
+
+// A refused local origin is surfaced by add and by path, and neither writes the project.
+func checkOriginRefused(t *testing.T, target string) {
 	home := projectHome(t)
-	repo, dir := newOriginProject(t, false)
-	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
-	outside := filepath.Join(t.TempDir(), "origin.git")
-	originGit(t, repo, "init", "--bare", outside)
-	if err := os.MkdirAll(filepath.Join(dir, ".theora"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	origin := filepath.Join(dir, ".theora", "origin.git")
-	if mode == "file" {
-		writeTestFile(t, origin, "not a repository\n")
-	} else if !projectLink(t, outside, origin) {
-		t.Skip("creating a link needs a privilege this platform denies")
-	}
-	before := originGit(t, repo, "config", "--local", "--list")
-	args := arguments{project: dir}
+	dir := t.TempDir()
+	syncedRepo(t, dir)
+	stub := &projectStub{attachErr: errors.New("theora-local points to another address")}
 	if target == "path" {
 		writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "moved", Path: t.TempDir()}})
 	}
-	// The list must keep exactly what it held before, which differs per target.
 	listed := registrySnapshot(t)
 	var code int
 	var err error
 	var out bytes.Buffer
 	if target == "add" {
-		code, err = projectAdd(contractContext(t), args, dir, &out)
+		code, err = projectAddWithGit(contractContext(t), arguments{project: dir}, dir, &out, projectStubInspect(t, dir, stub), stubBoundary(stub))
 	} else {
-		code, err = projectPathMove(contractContext(t), "moved", dir, "", dir, &out, inspectProjectGit, projectCloneRepo)
+		code, err = projectPathMove(contractContext(t), "moved", dir, "", dir, &out, projectStubInspect(t, dir, stub), stalledClone())
 	}
 	if code == 0 || err == nil {
-		t.Fatal("linked origin was accepted", code, err, out.String())
+		t.Fatal("a refused local origin was accepted", target, code, err, out.String())
 	}
-	if got := originGit(t, repo, "config", "--local", "--list"); got != before {
-		t.Fatal("refused add wrote configuration", got)
-	}
-	if got := originGit(t, repo, "for-each-ref", "--format=%(refname)"); strings.Contains(got, "theora-local") {
-		t.Fatal("refused add created a tracking ref", got)
-	}
-	if _, err := os.Stat(filepath.Join(outside, "refs", "heads", "main")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("refused add published into the linked repository", err)
-	}
+	checkOriginWriteFree(t, dir, stub)
 	if got := registrySnapshot(t); got != listed {
 		t.Fatalf("refused %s changed the list: %s", target, got)
+	}
+}
+
+func checkOriginWriteFree(t *testing.T, dir string, stub *projectStub) {
+	for _, name := range []string{".gitignore", ".theora/config/theora.json"} {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name))); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("refused add wrote", name, err)
+		}
+	}
+	if slices.ContainsFunc(stub.calls, func(c projectCall) bool { return c.args[0] == "update-ref" || c.args[0] == "push" }) {
+		t.Fatal("refused add committed or published", stub.calls)
 	}
 }
 
@@ -665,86 +721,6 @@ func registrySnapshot(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return fmt.Sprint(registry.Projects)
-}
-
-func checkOriginAdd(t *testing.T, mode string) {
-	projectHome(t)
-	repo, dir := newOriginProject(t, mode == "unborn")
-	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
-	var first string
-	if mode != "unborn" {
-		first = originGit(t, repo, "rev-parse", "HEAD")
-	}
-	switch mode {
-	case "engine-head", "engine-ahead":
-		if mode == "engine-ahead" {
-			tree := originGit(t, repo, "rev-parse", "HEAD^{tree}")
-			first = originGit(t, repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit-tree", tree, "-p", first, "-m", "engine")
-		}
-		originGit(t, repo, "update-ref", "refs/theora/main", first)
-	case "incomplete", "existing":
-		bare := filepath.Join(t.TempDir(), "origin.git")
-		originGit(t, repo, "init", "--bare", bare)
-		originGit(t, repo, "remote", "add", "origin", bare)
-		designOK(t, repo.PushCommit(contractContext(t), "origin", first, "main"))
-		originGit(t, repo, "config", "branch.main.remote", "origin")
-		if mode == "existing" {
-			originGit(t, repo, "config", "branch.main.merge", "refs/heads/main")
-			_, err := repo.Fetch(contractContext(t), "origin", "")
-			designOK(t, err)
-		}
-	}
-	before := originGit(t, repo, "config", "--local", "--list")
-	var out bytes.Buffer
-	code, err := projectAdd(contractContext(t), arguments{project: dir}, dir, &out)
-	if mode == "engine-ahead" {
-		refusedAdd(t, 2, code, err, out.String())
-		for _, path := range []string{".gitignore", "theora.gate.json", ".theora/config/theora.json"} {
-			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(path))); !errors.Is(err, os.ErrNotExist) {
-				t.Fatal("refused add wrote", path, err)
-			}
-		}
-		registry, err := projectRegistryRead()
-		if err != nil || len(registry.Projects) != 0 || originGit(t, repo, "rev-parse", "refs/remotes/theora-local/main") != first {
-			t.Fatal(registry, err)
-		}
-		return
-	}
-	passedAdd(t, code, err, out.String())
-	checkOriginAdded(t, repo, dir, mode, first, before, out.String())
-}
-
-func checkOriginAdded(t *testing.T, repo *gitops.Repo, dir, mode, first, before, output string) {
-	if mode == "incomplete" || mode == "existing" {
-		if got := originGit(t, repo, "config", "--local", "--list"); got != before {
-			t.Fatal("user upstream changed", got, before)
-		}
-		if originGit(t, repo, "remote") != "origin" || (mode == "incomplete" && !strings.Contains(output, "git branch --set-upstream-to=origin/main main")) {
-			t.Fatal("existing remote replaced or notice lost", output)
-		}
-		return
-	}
-	if originGit(t, repo, "rev-parse", "--abbrev-ref", "main@{upstream}") != "theora-local/main" {
-		t.Fatal("local origin is not upstream")
-	}
-	head := originGit(t, repo, "rev-parse", "main")
-	if originGit(t, repo, "rev-parse", "refs/remotes/theora-local/main") != head {
-		t.Fatal("add commit was not published")
-	}
-	if mode == "engine-head" && originGit(t, repo, "rev-parse", "main^") != first {
-		t.Fatal("add commit lost engine parent")
-	}
-	bare, _, failures := gitops.InspectProject(contractContext(t), filepath.Join(dir, ".theora", "origin.git"))
-	if bare == nil || originGit(t, bare, "rev-parse", "--is-bare-repository") != "true" {
-		t.Fatal("origin is not bare", failures)
-	}
-	before = originGit(t, repo, "config", "--local", "--list")
-	var out bytes.Buffer
-	code, err := projectInstall(contractContext(t), &arguments{project: dir}, dir, &out, inspectProjectGit, projectCloneRepo)
-	passedAdd(t, code, err, out.String())
-	if originGit(t, repo, "config", "--local", "--list") != before || originGit(t, repo, "rev-parse", "main") != head {
-		t.Fatal("repeated add changed remote settings or head")
-	}
 }
 
 func readProjectBranch(project string) (string, error) {

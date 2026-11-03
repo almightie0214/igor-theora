@@ -130,6 +130,7 @@ func gateGitCases(t *testing.T) {
 type hostingGitCase struct {
 	name, reason            string
 	upstream, auth, missing bool
+	githubErr               bool
 	bad, wantHost           bool
 }
 
@@ -143,16 +144,21 @@ func hostingGitCases(t *testing.T) {
 		{name: "hosting", upstream: true, auth: true, wantHost: true},
 		{name: "auth-off", upstream: true, reason: "gh_login"},
 		{name: "gh-absent", upstream: true, missing: true, reason: "gh_missing"},
+		// A remote the executor made itself is not GitHub, so gh is never asked about it.
+		{name: "local origin", upstream: true, githubErr: true, reason: "not_github"},
 		{name: "read-error", upstream: true, auth: true, bad: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkHostingGit(t, cfg, tc) })
 	}
-	t.Run("local origin entry", hostingOriginEntry)
-	t.Run("sha256 origin entry", hostingSHAOriginEntry)
+	t.Run("upstream decision", originEntryDecisions)
+	t.Run("upstream entry", checkUpstreamEntry)
 }
 
 func checkHostingGit(t *testing.T, cfg config.Config, tc hostingGitCase) {
 	repo := readStub{head: strings.Repeat("a", 40), exists: tc.upstream}
+	if tc.githubErr {
+		repo.githubErr = errors.New("local origin")
+	}
 	if tc.bad {
 		repo.err = errors.New("injected upstream read error")
 	}
@@ -177,6 +183,9 @@ func checkHostingGit(t *testing.T, cfg config.Config, tc hostingGitCase) {
 	if !tc.upstream && checks != 0 {
 		t.Fatal("local mode called hosting")
 	}
+	if tc.githubErr && checks != 0 {
+		t.Fatal("a non-GitHub upstream still asked gh", checks)
+	}
 }
 
 func (tc hostingGitCase) checkRun(t *testing.T, project string, host engine.Hosting, reason string, err error, logs string) {
@@ -191,133 +200,100 @@ func (tc hostingGitCase) checkRun(t *testing.T, project string, host engine.Host
 	}
 }
 
-func hostingOriginEntry(t *testing.T) {
-	for _, mode := range []string{"engine-ahead", "remote-mismatch", "github", "push-mismatch", "partial", "non-ff", "incomplete"} {
-		t.Run(mode, func(t *testing.T) { checkHostingOrigin(t, mode) })
+// The Git work behind these calls — origin creation, push refusal, object format, unborn — is
+// checked in core/gitops. What the command decides is which call each upstream state makes.
+type upstreamStub struct {
+	remote    string
+	hasRemote bool
+	complete  bool
+	attached  int
+	attachErr error
+}
+
+func (s *upstreamStub) Remote(context.Context, string) (string, bool, error) {
+	return s.remote, s.hasRemote, nil
+}
+
+func (s *upstreamStub) Upstream(context.Context, string) (string, bool, error) {
+	return s.remote, s.complete, nil
+}
+
+func (s *upstreamStub) AttachLocalOrigin(context.Context, string, string) (bool, error) {
+	s.attached++
+	return s.complete, s.attachErr
+}
+
+func originEntryDecisions(t *testing.T) {
+	for _, tc := range []struct {
+		name, remote   string
+		remoteSet      bool
+		complete, want bool
+		attachErr      error
+	}{
+		{name: "no remote creates a local origin", want: true, complete: true},
+		{name: "no remote without a first head"},
+		{name: "refused local origin", attachErr: errors.New("theora-local points to another address")},
+		{name: "complete user remote", remote: "origin", remoteSet: true, complete: true, want: true},
+		{name: "incomplete user remote", remote: "origin", remoteSet: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stub := &upstreamStub{remote: tc.remote, hasRemote: tc.remoteSet, complete: tc.complete, attachErr: tc.attachErr}
+			got, err := ensureUpstream(contractContext(t), stub, t.TempDir(), "main")
+			// Only a repository without a remote asks for an origin, and it does so once.
+			asked := map[bool]int{true: 1, false: 0}[!tc.remoteSet]
+			if got != tc.want || (err != nil) != (tc.attachErr != nil) || stub.attached != asked {
+				t.Fatal("upstream decision", got, err, stub.attached)
+			}
+		})
 	}
 }
 
-func hostingOriginFixture(t *testing.T, mode string) (*gitops.Repo, string, string) {
-	repo, dir := newOriginProject(t, false)
-	first := originGit(t, repo, "rev-parse", "HEAD")
-	switch mode {
-	case "engine-ahead":
-		tree := originGit(t, repo, "rev-parse", "HEAD^{tree}")
-		first = originGit(t, repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit-tree", tree, "-p", first, "-m", "engine")
-		originGit(t, repo, "update-ref", "refs/theora/main", first)
-	case "remote-mismatch":
-		originGit(t, repo, "remote", "add", "theora-local", t.TempDir())
-	case "github", "push-mismatch", "incomplete":
-		originGit(t, repo, "remote", "add", "origin", "https://github.example/owner/project.git")
-		originGit(t, repo, "config", "branch.main.remote", "origin")
-		originGit(t, repo, "update-ref", "refs/remotes/origin/main", first)
-		if mode != "incomplete" {
-			originGit(t, repo, "config", "branch.main.merge", "refs/heads/main")
-		}
-		if mode == "push-mismatch" {
-			originGit(t, repo, "remote", "set-url", "--push", "origin", "https://github.example/other/project.git")
-		}
-	case "partial", "non-ff":
-		complete, err := ensureUpstream(contractContext(t), repo, dir, "main")
-		if err != nil || !complete {
-			t.Fatal(complete, err)
-		}
-		originGit(t, repo, "config", "--unset", "branch.main.remote")
-		if mode == "non-ff" {
-			originGit(t, repo, "config", "--unset", "branch.main.merge")
-			tree := originGit(t, repo, "rev-parse", "HEAD^{tree}")
-			other := originGit(t, repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit-tree", tree, "-m", "unrelated")
-			originGit(t, repo, "update-ref", "refs/theora/main", other)
-		}
-	}
-	return repo, dir, first
-}
-
-func checkHostingOrigin(t *testing.T, mode string) {
-	repo, dir, first := hostingOriginFixture(t, mode)
-	before := originGit(t, repo, "config", "--local", "--list")
-	cfg := config.Default(dir, config.DefaultRoles(dir))
-	var logs strings.Builder
-	logger := slog.New(slog.NewTextHandler(&logs, nil))
-	checks := 0
-	deps, reason, err := assembleProjectDeps(contractContext(t), cfg, logger, nil, func() *fileProvider {
-		return newFileProvider(dir, logger)
-	}, nil, func(context.Context, string) error { checks++; return nil })
-	bad := mode == "remote-mismatch" || mode == "non-ff" || mode == "incomplete"
-	if (err != nil) != bad {
-		t.Fatal(mode, reason, err, logs.String())
-	}
-	if bad {
-		checkOriginEntryRefused(t, repo, dir, mode, before, checks, err)
-		return
-	}
-	checkOriginHosting(t, deps, mode, reason, checks)
-	if mode != "push-mismatch" && mode != "github" {
-		if originGit(t, repo, "rev-parse", "main@{upstream}") != first || originGit(t, repo, "rev-parse", "--abbrev-ref", "main@{upstream}") != "theora-local/main" {
-			t.Fatal("local origin did not retain first head")
-		}
-	}
-}
-
-func checkOriginEntryRefused(t *testing.T, repo *gitops.Repo, dir, mode, before string, checks int, err error) {
-	if originGit(t, repo, "config", "--local", "--list") != before || checks != 0 {
-		t.Fatal("refused entry rewrote settings or checked gh", checks)
-	}
-	if mode == "incomplete" {
-		if !errors.Is(err, errRunUpstreamIncomplete) {
-			t.Fatal("incomplete upstream lost fixed error", err)
-		}
-		if _, err := os.Stat(filepath.Join(dir, ".theora", "origin.git")); !errors.Is(err, os.ErrNotExist) {
-			t.Fatal("user upstream created a local origin", err)
-		}
-	}
-}
-
-func checkOriginHosting(t *testing.T, deps engine.Deps, mode, reason string, checks int) {
-	if mode == "github" {
-		if reason != "" || checks != 1 || deps.Hosting != (gitops.GitHub{ProjectPath: deps.ProjectPath}) {
-			t.Fatal("issue host changed its repository", deps.Hosting, reason, checks)
-		}
-		return
-	}
-	if reason != "not_github" || checks != 0 || deps.Hosting != nil {
-		t.Fatal("non-GitHub called gh", reason, checks, deps.Hosting)
-	}
-}
-
-func hostingSHAOriginEntry(t *testing.T) {
-	ctx := contractContext(t)
+// The one real repository here is the project the run opens; the Git work it holds is the run's own
+// refusal, not origin creation, which core/gitops owns.
+func runUpstreamRepo(t *testing.T, mode string) (*gitops.Repo, string) {
 	dir := t.TempDir()
 	repo, err := gitops.CloneBoundary(filepath.Join(dir, "unused"))
 	designOK(t, err)
-	originGit(t, repo, "init", "-b", "main", "--object-format=sha256")
-	repo, _, failures := gitops.InspectProject(ctx, dir)
-	if len(failures) != 0 {
-		t.Fatal(failures)
-	}
+	originGit(t, repo, "init", "-b", "main")
 	originGit(t, repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit", "--allow-empty", "-m", "initial")
-	local := originGit(t, repo, "rev-parse", "HEAD")
-	tree := originGit(t, repo, "rev-parse", "HEAD^{tree}")
-	first := originGit(t, repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit-tree", tree, "-p", local, "-m", "engine")
-	originGit(t, repo, "update-ref", "refs/theora/main", first)
-	cfg := config.Default(dir, config.DefaultRoles(dir))
-	logger := slog.New(slog.NewTextHandler(&strings.Builder{}, nil))
-	deps, reason, err := assembleProjectDeps(ctx, cfg, logger, nil, func() *fileProvider {
-		return newFileProvider(dir, logger)
-	}, nil, func(context.Context, string) error { t.Error("gh checked for local origin"); return nil })
-	if err != nil || reason != "not_github" {
-		t.Fatal(reason, err)
+	originGit(t, repo, "remote", "add", "origin", "https://github.example/owner/project.git")
+	originGit(t, repo, "config", "branch.main.remote", "origin")
+	originGit(t, repo, "update-ref", "refs/remotes/origin/main", originGit(t, repo, "rev-parse", "HEAD"))
+	if mode == "complete" {
+		originGit(t, repo, "config", "branch.main.merge", "refs/heads/main")
 	}
-	if len(first) != 64 || originGit(t, repo, "rev-parse", "main@{upstream}") != first {
-		t.Fatal("engine head not transferred", first)
-	}
-	next := originGit(t, repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit-tree", tree, "-p", first, "-m", "next")
-	designOK(t, deps.Git.PushCommit(ctx, "theora-local", next, "main"))
-	head, err := deps.Git.RemoteHead(ctx, "theora-local", "main")
-	if err != nil || head != next {
-		t.Fatal("subsequent publication", head, err)
+	return repo, dir
+}
+
+// The entry decides what an upstream state means for the run: refuse an incomplete one before asking
+// gh, and hand a complete one to the issue host. The Git work under both is core/gitops' own.
+func checkUpstreamEntry(t *testing.T) {
+	for _, mode := range []string{"incomplete", "complete"} {
+		t.Run(mode, func(t *testing.T) {
+			testHome(t)
+			repo, dir := runUpstreamRepo(t, mode)
+			before := originGit(t, repo, "config", "--local", "--list")
+			checks := 0
+			deps, reason, err := assembleProjectDeps(contractContext(t), config.Default(dir, config.DefaultRoles(dir)), discardLogger(), nil, func() *fileProvider {
+				return newFileProvider(dir, discardLogger())
+			}, nil, func(context.Context, string) error { checks++; return nil })
+			if mode == "complete" {
+				if err != nil || reason != "" || checks != 1 || deps.Hosting != (gitops.GitHub{ProjectPath: dir}) {
+					t.Fatal("complete upstream", err, reason, checks, deps.Hosting)
+				}
+			} else if !errors.Is(err, errRunUpstreamIncomplete) || reason != "" || checks != 0 {
+				t.Fatal("incomplete upstream", err, reason, checks)
+			} else if _, statErr := os.Stat(filepath.Join(dir, ".theora", "origin.git")); !errors.Is(statErr, os.ErrNotExist) {
+				t.Fatal("an incomplete user upstream created a local origin", statErr)
+			}
+			if got := originGit(t, repo, "config", "--local", "--list"); got != before {
+				t.Fatal("the entry rewrote the user's upstream", mode, got)
+			}
+		})
 	}
 }
+
+func discardLogger() *slog.Logger { return slog.New(slog.NewTextHandler(&strings.Builder{}, nil)) }
 
 type hostingHostGit struct{ hostGit }
 
@@ -334,11 +310,8 @@ func hostHostingSetup(t *testing.T) {
 func checkHostHostingSetup(t *testing.T, reason string) {
 	h, _ := newHostFixture(t)
 	ctx := contractContext(t)
-	realRepo, project := newOriginProject(t, false)
-	originGit(t, realRepo, "remote", "add", "origin", "https://github.example/owner/project.git")
-	originGit(t, realRepo, "config", "branch.main.remote", "origin")
-	originGit(t, realRepo, "config", "branch.main.merge", "refs/heads/main")
-	originGit(t, realRepo, "update-ref", "refs/remotes/origin/main", originGit(t, realRepo, "rev-parse", "HEAD"))
+	// The hosting decision is injected below, but the recheck after a reason opens the project repository.
+	_, project := runUpstreamRepo(t, "complete")
 	designOK(t, projectDatabase(project))
 	entry := projectEntry{Name: "needs-gh", Path: project}
 	key := strings.ToLower(entry.Path)
