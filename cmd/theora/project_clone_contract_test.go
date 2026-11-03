@@ -603,7 +603,8 @@ func caseNoUpstreamCreatesLocalOrigin(t *testing.T) {
 func checkOriginAdd(t *testing.T, mode string) {
 	projectHome(t)
 	dir := t.TempDir()
-	syncedRepo(t, dir)
+	writeTestFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
+	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
 	stub := originAddStub(mode)
 	code, err, out := addFor(t, dir, stub)
 	switch mode {
@@ -681,7 +682,8 @@ func checkOriginCreated(t *testing.T, mode, dir string, stub *projectStub, out s
 func checkOriginRefused(t *testing.T, target string) {
 	home := projectHome(t)
 	dir := t.TempDir()
-	syncedRepo(t, dir)
+	writeTestFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
+	writeTestFile(t, filepath.Join(dir, "go.mod"), "module fixture\n")
 	stub := &projectStub{attachErr: errors.New("theora-local points to another address")}
 	if target == "path" {
 		writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "moved", Path: t.TempDir()}})
@@ -695,7 +697,7 @@ func checkOriginRefused(t *testing.T, target string) {
 	} else {
 		code, err = projectPathMove(contractContext(t), "moved", dir, "", dir, &out, projectStubInspect(t, dir, stub), stalledClone())
 	}
-	if code == 0 || err == nil {
+	if code != 1 || !errors.Is(err, stub.attachErr) || stub.attached != 1 {
 		t.Fatal("a refused local origin was accepted", target, code, err, out.String())
 	}
 	checkOriginWriteFree(t, dir, stub)
@@ -705,7 +707,7 @@ func checkOriginRefused(t *testing.T, target string) {
 }
 
 func checkOriginWriteFree(t *testing.T, dir string, stub *projectStub) {
-	for _, name := range []string{".gitignore", ".theora/config/theora.json"} {
+	for _, name := range []string{".gitignore", "theora.gate.json", ".theora/config/theora.json"} {
 		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name))); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("refused add wrote", name, err)
 		}

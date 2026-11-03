@@ -201,47 +201,23 @@ func (tc hostingGitCase) checkRun(t *testing.T, project string, host engine.Host
 	}
 }
 
-// The Git work behind these calls — origin creation, push refusal, object format, unborn — is
-// checked in core/gitops. What the command decides is which call each upstream state makes.
-type upstreamStub struct {
-	remote    string
-	hasRemote bool
-	complete  bool
-	attached  int
-	attachErr error
-}
-
-func (s *upstreamStub) Remote(context.Context, string) (string, bool, error) {
-	return s.remote, s.hasRemote, nil
-}
-
-func (s *upstreamStub) Upstream(context.Context, string) (string, bool, error) {
-	return s.remote, s.complete, nil
-}
-
-func (s *upstreamStub) AttachLocalOrigin(context.Context, string, string) (bool, error) {
-	s.attached++
-	return s.complete, s.attachErr
-}
-
 func originEntryDecisions(t *testing.T) {
 	for _, tc := range []struct {
-		name, remote   string
-		remoteSet      bool
-		complete, want bool
-		attachErr      error
+		name, remote     string
+		incomplete, want bool
+		attachErr        error
 	}{
-		{name: "no remote creates a local origin", want: true, complete: true},
+		{name: "no remote creates a local origin", want: true},
 		{name: "refused local origin", attachErr: errors.New("theora-local points to another address")},
-		{name: "complete user remote", remote: "origin", remoteSet: true, complete: true, want: true},
-		{name: "incomplete user remote", remote: "origin", remoteSet: true},
+		{name: "complete user remote", remote: "origin", want: true},
+		{name: "incomplete user remote", remote: "origin", incomplete: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			stub := &upstreamStub{remote: tc.remote, hasRemote: tc.remoteSet, complete: tc.complete, attachErr: tc.attachErr}
+			stub := &projectStub{remote: tc.remote, incomplete: tc.incomplete, attachErr: tc.attachErr}
 			got, err := ensureUpstream(contractContext(t), stub, t.TempDir(), "main")
 			// Only a repository without a remote asks for an origin, and it does so once.
-			asked := map[bool]int{true: 1, false: 0}[!tc.remoteSet]
-			if got != tc.want || (err != nil) != (tc.attachErr != nil) || stub.attached != asked {
+			asked := map[bool]int{true: 1, false: 0}[tc.remote == ""]
+			if got != tc.want || !errors.Is(err, tc.attachErr) || stub.attached != asked {
 				t.Fatal("upstream decision", got, err, stub.attached)
 			}
 		})
@@ -256,12 +232,12 @@ var upstreamBaseline struct {
 	err  error
 }
 
-func upstreamBaselineDir() (string, error) {
-	upstreamBaseline.once.Do(func() { upstreamBaseline.dir, upstreamBaseline.err = makeUpstreamBaseline() })
+func upstreamBaselineDir(ctx context.Context) (string, error) {
+	upstreamBaseline.once.Do(func() { upstreamBaseline.dir, upstreamBaseline.err = makeUpstreamBaseline(ctx) })
 	return upstreamBaseline.dir, upstreamBaseline.err
 }
 
-func makeUpstreamBaseline() (string, error) {
+func makeUpstreamBaseline(ctx context.Context) (string, error) {
 	// TestMain's home is removed with the rest of the run's fixtures.
 	dir := filepath.Join(filepath.Dir(consoleReadRoot), "upstream-baseline")
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -279,7 +255,7 @@ func makeUpstreamBaseline() (string, error) {
 		{"config", "branch.main.merge", "refs/heads/main"},
 		{"update-ref", "refs/remotes/origin/main", "HEAD"},
 	} {
-		if _, err := repo.LocalIndex(context.Background(), "", args...); err != nil {
+		if _, err := repo.LocalIndex(ctx, "", args...); err != nil {
 			return "", err
 		}
 	}
@@ -287,7 +263,7 @@ func makeUpstreamBaseline() (string, error) {
 }
 
 func runUpstreamRepo(t *testing.T, mode string) string {
-	baseline, err := upstreamBaselineDir()
+	baseline, err := upstreamBaselineDir(contractContext(t))
 	designOK(t, err)
 	dir := filepath.Join(t.TempDir(), "project")
 	if err := os.CopyFS(dir, os.DirFS(baseline)); err != nil {
