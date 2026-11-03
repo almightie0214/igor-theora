@@ -28,7 +28,7 @@ description: Telegram을 대신하는 기기별 PWA Web Push의 현재 구조. �
 
 | 책임 | 위치 |
 | --- | --- |
-| 사건 원천 읽기 | `core/store/design_notices.go`의 `Store.DesignNotices`(턴 완료·전달 첫 입력·활성 비서 승인)와 `ModelCycleNotices`, `cmd/theora/push_notices.go`의 `pushProjectNotices`, `cmd/theora/cycle_notice.go`의 `pushCycleNotices` |
+| 사건 원천 읽기 | `core/store/design_notices.go`의 `Store.DesignNotices`(턴 완료·전달 첫 입력·활성 비서 승인)와 `FailureChoiceNotices`(실패 선택 알림), `cmd/theora/push_notices.go`의 `pushProjectNotices`, `cmd/theora/cycle_notice.go`의 `pushCycleNotices` |
 | 운영 사건 | `push_notices.go`의 `pushSystemNotices`(`console_snapshot.go`의 `consoleStopNotice` 키 재사용), `judge_notice.go`의 `judgeNotices`·`consoleSignals.judgeWarning` |
 | 감시 루프 | `cmd/theora/notice_watch.go`의 `consoleControl.watchNotices`, `noticeWatch`(`refresh`·`check`·`inspect`·`dispatch`) |
 | 상태 파일과 구독 | `push_state.go`(`pushStore`, `pushConfig`, `pushData`, `pushDevice`), `push_devices.go`(`status`·`subscribe`·`unsubscribe`·`test`·`expire`) |
@@ -38,7 +38,7 @@ description: Telegram을 대신하는 기기별 PWA Web Push의 현재 구조. �
 
 ## 사건 키와 푸시 여부
 
-- 사건은 `(project, key)` 문자열 하나다 (`pushNotice{Key, Project, Baseline}`). 키 예: 대화 완료 답 `turn:<id>`, 전달 첫 입력 `delivery:<id>`, 활성 비서 승인 `approval:<run>:<seq>`, 모델 첫 순환 `model-cycle:<seq>`, 엔진 정지 `engine-stopped:<시각>`·`parent-restart-required`, Jev 90% `jev-warning:<UTC 월>`. 번호 워터마크가 아니라 키 집합을 쓰는 이유는 턴이 먼저 만들어져도 늦게 끝날 수 있기 때문이다 (`pushProjectNotices` 주석).
+- 사건은 `(project, key)` 문자열 하나다 (`pushNotice{Key, Project, Baseline}`). 키 예: 대화 완료 답 `turn:<id>`, 전달 첫 입력 `delivery:<id>`, 활성 비서 승인 `approval:<run>:<seq>`, 실패 선택(재시도·분할) `failure-choice:<seq>`, 엔진 정지 `engine-stopped:<시각>`·`parent-restart-required`, Jev 90% `jev-warning:<UTC 월>`. 번호 워터마크가 아니라 키 집합을 쓰는 이유는 턴이 먼저 만들어져도 늦게 끝날 수 있기 때문이다 (`pushProjectNotices` 주석).
 - `recordNotices`는 한 번의 `saveData`로 새 키를 기록하고, **`Baseline`이 아닌 새 키가 하나라도 있었을 때만** 참을 돌려준다. 이미 기록된 키·빈 키는 푸시를 요구하지 않고(빈 키는 오류) 저장 실패는 이전 파일을 그대로 둔다.
 - `Baseline`은 "기록하되 푸시를 요구하지 않는다"는 뜻이다. `DesignNotices`의 SQL은 Task 질문 턴 중 연결된 사람 질문의 범주가 `login`·`account`·`outcome`이 아닌 것(옛 형식 질문 포함)에 이를 붙인다. 오래된 미답 질문이 뒤늦게 연결돼도 새 푸시가 쏟아지지 않게 하려는 장치이며 키는 남아 있어 반복되지 않는다 (`cmd/theora/push_notices_contract_test.go`의 `checkPushTaskQuestions`).
 - 엔진 정지 사건은 홈에서만 만든다: `state=="stopped"`이고 정지 이유가 `exit`·`port`일 때, 또는 부모 재시작이 필요할 때 키가 생긴다. Jev 90%는 Jev 판정 admission(`jevCall.admit`)이 프로젝트 `usage` 합계로 계산해 UI로 보내는 `jevWarning` 신호를 감시가 받아 월별 키로 기록한다 ([[judge-service]]).
