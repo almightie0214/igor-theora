@@ -24,7 +24,7 @@ func TestTaskQuestionPost(t *testing.T) {
 	t.Run("settings failure leaves canonical question for reset", checkTaskQuestionPending)
 	t.Run("prior unanswered original", checkPriorTaskQuestion)
 	t.Run("cancel during initial settings", checkTaskQuestionCancel)
-	for _, change := range []string{"answer", "retry", "close"} {
+	for _, change := range []string{"answer", "close"} {
 		t.Run("reset after concurrent "+change, func(t *testing.T) { checkTaskQuestionResetChange(t, change) })
 	}
 	for _, overflow := range []bool{false, true} {
@@ -208,9 +208,6 @@ func checkTaskQuestionResetChange(t *testing.T, change string) {
 	body := fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"pending","instruction":"choose","reason":"human"}`, request.ID)
 	designOK(t, f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", body, f.clock.Now()))
 	executionSQL(t, f, `UPDATE tasks SET status='paused',pause_reason='user_stop',execution_selected=0 WHERE goal_id='g1' AND id='t1'`)
-	if change == "retry" {
-		executionSQL(t, f, `UPDATE tasks SET status='blocked',pause_reason='',blocked_reason='internal_error' WHERE goal_id='g1' AND id='t1'`)
-	}
 	writer, err := store.Open(filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
 	defer writer.Close()
@@ -232,8 +229,6 @@ func checkTaskQuestionResetChange(t *testing.T, change string) {
 	switch change {
 	case "answer":
 		err = writer.Tell(f.ctx, ref(a.task), "human answer during reset", "human")
-	case "retry":
-		err = writer.Retry(f.ctx, ref(a.task), "human")
 	case "close":
 		_, err = writer.CloseGoal(f.ctx, "g1", "no longer needed", "human")
 	}

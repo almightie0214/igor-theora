@@ -80,7 +80,7 @@ func seedHumanQuestionNoise(t *testing.T, s *Store, ref graph.TaskRef, count int
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := tx.Exec(`INSERT INTO events(run_id,at,kind,payload) VALUES(?,'2026-01-01T00:00:00Z','note','{"operator_action":{"action":"retry"}}')`, parent); err != nil {
+			if _, err := tx.Exec(`INSERT INTO events(run_id,at,kind,payload) VALUES(?,'2026-01-01T00:00:00Z','note','{"operator_action":{"action":"reopen"}}')`, parent); err != nil {
 				t.Fatal(err)
 			}
 			if stage == "advisor" {

@@ -216,7 +216,6 @@ func checkConsoleRestart(t *testing.T, h http.Handler, a, b, id string, s *store
 	}
 	ref := graph.TaskRef{GoalID: "g", ID: "a"}
 	consoleTransition(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	compareSQL(t, compareDB(t, b), `UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?`, string(graph.GateFailed), ref.GoalID, ref.ID)
 	for _, tc := range []struct {
 		scope, target string
 		code          int
@@ -238,10 +237,6 @@ func checkConsoleRestart(t *testing.T, h http.Handler, a, b, id string, s *store
 		}
 		awaitSignal(t, wake)
 		selectedConsoleExecution(t, s, "g/a", "other/a")
-		task, err := s.Task(context.Background(), ref)
-		if err != nil || task.Status != graph.ReadyStatus || task.Attempt != 0 {
-			t.Fatal(task, err)
-		}
 	}
 }
 

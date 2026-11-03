@@ -187,7 +187,7 @@ func consoleHumanNoise(t *testing.T, s *store.Store) {
 	for range 12 {
 		root, err := s.StartRun(ctx, store.Run{GoalID: "noise", TaskID: "history", Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
 		designOK(t, err)
-		designOK(t, s.AppendEvent(ctx, root, "note", `{"operator_action":{"action":"retry"}}`, at))
+		designOK(t, s.AppendEvent(ctx, root, "note", `{"operator_action":{"action":"reopen"}}`, at))
 		child, err := s.StartRun(ctx, store.Run{GoalID: store.LanesGoal, TaskID: store.LanesTask, ParentRun: root, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
 		designOK(t, err)
 		payload, err := json.Marshal(consoleRow{"Instructions": strings.Repeat("unrelated ", 1024), "Items": []any{}})

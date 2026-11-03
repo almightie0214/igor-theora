@@ -57,9 +57,9 @@ func checkHumanQuestionNewExecution(t *testing.T, boundary string) {
 func humanQuestionBeginExecution(t *testing.T, s *Store, ref graph.TaskRef, boundary string, at time.Time) int64 {
 	ctx := context.Background()
 	if boundary == "retry" {
-		// Seed the historical boundary; consuming failures now require a source-bound choice.
+		// Only a reopen retires an execution; seed that boundary the way Reopen records it.
 		if _, err := s.db.Exec(`INSERT INTO events(run_id,at,kind,payload)
- SELECT MAX(id),?,'note','{"operator_action":{"by":"human","action":"retry"}}' FROM runs WHERE goal_id=? AND task_id=?`, timestamp(at), ref.GoalID, ref.ID); err != nil {
+ SELECT MAX(id),?,'note','{"operator_action":{"by":"human","action":"reopen"}}' FROM runs WHERE goal_id=? AND task_id=?`, timestamp(at), ref.GoalID, ref.ID); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.db.Exec(`UPDATE tasks SET status='ready',attempt=0,blocked_reason=NULL WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID); err != nil {

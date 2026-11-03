@@ -183,7 +183,7 @@ func seedTransitionChoice(t *testing.T, s *Store, ref graph.TaskRef, source int6
 		}
 	}
 	if retired {
-		if err := s.AppendEvent(ctx, source, "note", `{"operator_action":{"action":"retry"}}`, designAt()); err != nil {
+		if err := s.AppendEvent(ctx, source, "note", `{"operator_action":{"action":"reopen"}}`, designAt()); err != nil {
 			t.Fatal(err)
 		}
 		if pending, err := s.PendingAttemptChoice(ctx, ref); err != nil || pending != 0 {
@@ -194,16 +194,14 @@ func seedTransitionChoice(t *testing.T, s *Store, ref graph.TaskRef, source int6
 
 func checkAttemptTransitionGuard(t *testing.T) {
 	for _, row := range []struct {
-		name, result                     string
-		request, blocked, allow, retired bool
-		failure                          graph.Failure
+		name, result            string
+		request, allow, retired bool
+		failure                 graph.Failure
 	}{
 		{name: "reused number excludes old failure", failure: graph.EmptyCandidate, retired: true, allow: true},
 		{name: "reused number excludes old request", failure: graph.EmptyCandidate, request: true, retired: true, allow: true},
 		{name: "active reset rejects missing request", failure: graph.EmptyCandidate},
-		{name: "active retry rejects missing request", failure: graph.InternalError, blocked: true},
 		{name: "request still owns reset", failure: graph.EmptyCandidate, request: true},
-		{name: "request still owns retry", failure: graph.EmptyCandidate, request: true, blocked: true},
 		{name: "continuation cannot erase source by reset", failure: graph.MergeConflict, result: `{"continue":{"kind":"conflict"}}`},
 		{name: "exhausted conflict with leftover continuation", failure: graph.MergeConflict, result: `{"after_abort":{"base":"old","candidate":"tree"},"continue":{"kind":"conflict"}}`},
 		{name: "fix continuation cannot discard source by reset", failure: graph.GateFailed, result: `{"attempt_end":{"consuming":false}}`},
@@ -214,25 +212,16 @@ func checkAttemptTransitionGuard(t *testing.T) {
 			ctx := context.Background()
 			source := newAttemptSource(t, s, ref, Run{Stage: "capture"}, "failed", row.failure, row.result)
 			seedTransitionChoice(t, s, ref, source, row.request, row.retired)
-			if row.blocked {
-				if _, err := s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='internal_error' WHERE goal_id='g' AND id='a'`); err != nil {
-					t.Fatal(err)
-				}
-			}
 			task, err := s.Task(ctx, ref)
 			if err != nil {
 				t.Fatal(err)
 			}
 			before := executionCommandSnapshot(t, s)
-			if row.blocked {
-				err = s.Retry(ctx, ref, "human")
-			} else {
-				tr, nextErr := graph.Next(task, graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted})
-				if nextErr != nil {
-					t.Fatal(nextErr)
-				}
-				err = s.ApplyTransition(ctx, ref, tr, designAt())
+			tr, nextErr := graph.Next(task, graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted})
+			if nextErr != nil {
+				t.Fatal(nextErr)
 			}
+			err = s.ApplyTransition(ctx, ref, tr, designAt())
 			if (err == nil) != row.allow {
 				t.Fatal("wrong transition outcome", err)
 			}

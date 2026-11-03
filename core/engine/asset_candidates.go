@@ -15,11 +15,11 @@ func (e *Engine) bindAssets(ctx context.Context, spec *agent.Spec, a *attemptSta
 	owner := laneID
 	if owner == 0 {
 		owner = a.runID
-		runs, err := e.runsAfterRetry(ctx, a.task)
+		runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
 		if err != nil {
 			return
 		}
-		for _, run := range currentAttemptRuns(runs, a.task.Attempt) {
+		for _, run := range runs {
 			if run.Stage == "implement" {
 				owner = run.ID
 				break

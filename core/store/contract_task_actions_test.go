@@ -34,23 +34,13 @@ func checkStoreWritesRecordBy(t *testing.T) {
 	for _, by := range []string{"human", "designer"} {
 		t.Run(by, func(t *testing.T) {
 			s := newStore(t)
-			ref, firstRun := askedTask(t, s)
+			ref, _ := askedTask(t, s)
 			ctx := context.Background()
-			if err := s.Retry(ctx, ref, by); err != nil {
-				t.Fatal(err)
-			}
 			latest := actionRun(t, s, ref, "gate", graph.Failure("needs_input"))
-			if _, err := s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='needs_input: Choose?' WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID); err != nil {
-				t.Fatal(err)
-			}
-			if err := s.Retry(ctx, ref, by); err != nil {
-				t.Fatal(err)
-			}
-			checkActionNote(t, s, latest, "operator_action", map[string]any{"by": by, "action": "retry"}, 1)
 			if n, err := s.CloseGoal(ctx, "g", "replaced", by); err != nil || n != 3 {
 				t.Fatalf("close: %d %v", n, err)
 			}
-			checkActionNote(t, s, latest, "operator_action", map[string]any{"by": by, "action": "close_goal", "reason": "replaced"}, 2)
+			checkActionNote(t, s, latest, "operator_action", map[string]any{"by": by, "action": "close_goal", "reason": "replaced"}, 1)
 			// Keep one unexecuted Task open while editing the Goal card.
 			if err := s.Reopen(ctx, graph.TaskRef{GoalID: "g", ID: "b"}, by); err != nil {
 				t.Fatal(err)
@@ -60,15 +50,14 @@ func checkStoreWritesRecordBy(t *testing.T) {
 				t.Fatalf("update: %d %v", n, err)
 			}
 			moveTask(t, s, graph.TaskRef{GoalID: "g", ID: "b"}, graph.Event{Kind: graph.Close, Reason: "replaced"})
-			checkActionNote(t, s, latest, "operator_action", map[string]any{"by": by, "action": "update_goal"}, 3)
+			checkActionNote(t, s, latest, "operator_action", map[string]any{"by": by, "action": "update_goal"}, 2)
 			events, err := s.Events(ctx, latest)
-			if err != nil || !strings.Contains(events[2].Payload, `"changed":{"goal":{"spec":"changed goal","title":"goal"}}`) {
+			if err != nil || !strings.Contains(events[1].Payload, `"changed":{"goal":{"spec":"changed goal","title":"goal"}}`) {
 				t.Fatalf("update changed data: %+v %v", events, err)
 			}
-			checkActionNote(t, s, firstRun, "operator_action", map[string]any{"by": by, "action": "retry"}, 1)
 			t.Run("tasks without runs", func(t *testing.T) {
 				tasks, err := s.Tasks(ctx, "g")
-				if err != nil || tasks[0].Attempt != 0 || tasks[1].Status != graph.Blocked {
+				if err != nil || tasks[1].Status != graph.Blocked {
 					t.Fatalf("tasks: %+v %v", tasks, err)
 				}
 				if err := s.Reopen(ctx, graph.TaskRef{GoalID: "g", ID: "b"}, by); err != nil {
@@ -76,10 +65,10 @@ func checkStoreWritesRecordBy(t *testing.T) {
 				}
 				task, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "b"})
 				if err != nil || task.Status != graph.Pending || task.Attempt != 0 {
-					t.Fatalf("retry without run: %+v %v", task, err)
+					t.Fatalf("reopen without run: %+v %v", task, err)
 				}
 				var notes int
-				if err := s.db.QueryRow("SELECT COUNT(*) FROM events").Scan(&notes); err != nil || notes != 4 {
+				if err := s.db.QueryRow("SELECT COUNT(*) FROM events").Scan(&notes); err != nil || notes != 2 {
 					t.Fatalf("tasks without runs must not get notes: %d %v", notes, err)
 				}
 			})
@@ -93,7 +82,7 @@ func checkStoreActionsRejectInvalidArguments(t *testing.T) {
 	ctx := context.Background()
 	before := goalUpdateSnapshot(t, s)
 	for _, by := range []string{"", "worker", " human"} {
-		calls := []error{s.Retry(ctx, ref, by), s.Reopen(ctx, ref, by)}
+		calls := []error{s.Reopen(ctx, ref, by)}
 		_, closeErr := s.CloseGoal(ctx, "g", "why", by)
 		_, updateErr := s.UpdateGoal(ctx, []byte(updateOriginal), by)
 		calls = append(calls, closeErr, updateErr)
@@ -109,10 +98,10 @@ func checkStoreActionsRejectInvalidArguments(t *testing.T) {
 }
 
 func checkStoreActionsRollBackNoteFailure(t *testing.T) {
-	for _, action := range []string{"retry", "close", "update"} {
+	for _, action := range []string{"close", "update"} {
 		t.Run(action, func(t *testing.T) {
 			s := newStore(t)
-			ref, _ := askedTask(t, s)
+			askedTask(t, s)
 			if _, err := s.db.Exec(`CREATE TRIGGER reject_note BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'note refused'); END`); err != nil {
 				t.Fatal(err)
 			}
@@ -120,8 +109,6 @@ func checkStoreActionsRollBackNoteFailure(t *testing.T) {
 			ctx := context.Background()
 			var err error
 			switch action {
-			case "retry":
-				err = s.Retry(ctx, ref, "human")
 			case "close":
 				_, err = s.CloseGoal(ctx, "g", "why", "human")
 			case "update":

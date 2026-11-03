@@ -68,11 +68,11 @@ func (e *Engine) attemptAdviceRequest(ctx context.Context, a *attemptState, sour
 }
 
 func (e *Engine) attemptAdviceSource(ctx context.Context, task graph.Task, sourceID int64) (store.Run, bool, error) {
-	runs, err := e.runsAfterRetry(ctx, task)
+	runs, err := e.deps.Store.Runs(ctx, ref(task), &task.Attempt)
 	if err != nil {
 		return store.Run{}, false, err
 	}
-	for _, run := range currentAttemptRuns(runs, task.Attempt) {
+	for _, run := range runs {
 		if run.ID != sourceID {
 			continue
 		}
@@ -90,13 +90,13 @@ func (e *Engine) attemptAdviceHistory(ctx context.Context, a *attemptState) (str
 			return "", err
 		}
 	}
-	runs, err := e.runsAfterRetry(ctx, a.task)
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
 	if err != nil {
 		return "", err
 	}
 	var text strings.Builder
 	var target codex.TargetAccount
-	for _, run := range currentAttemptRuns(runs, a.task.Attempt) {
+	for _, run := range runs {
 		fmt.Fprintf(&text, "run %d / parent %d / stage %s / round %d / %s / %s\nworktree: %s\nbase: %s\ncandidate: %s\nresult: %s\n\n", run.ID, run.ParentRun, run.Stage, run.Round, run.Status, run.Failure, run.Worktree, run.BaseCommit, run.CandidateCommit, run.Result)
 		events, err := e.deps.Store.Events(ctx, run.ID)
 		if err != nil {

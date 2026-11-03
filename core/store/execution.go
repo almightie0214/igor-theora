@@ -82,15 +82,6 @@ func executionSelectionTx(ctx context.Context, tx *sql.Tx, request ExecutionRequ
 	if !apply {
 		return generation, nil
 	}
-	if request.Action == "restart" {
-		for _, task := range tasks {
-			if request.Target == task.GoalID+"/"+task.ID && task.Status == graph.Blocked {
-				if err := retryTask(ctx, tx, task, "human"); err != nil {
-					return generation, err
-				}
-			}
-		}
-	}
 	if err = writeExecutionSelection(ctx, tx, request, refs, generation+1); err != nil {
 		return generation, err
 	}

@@ -43,9 +43,6 @@ func TestAttemptRunsCurrentExecution(t *testing.T) {
 		}},
 		{name: "no_prepare", runs: []Run{{Stage: "design"}, {Stage: "retro"}}},
 		{name: "empty", attempt: 1},
-		{name: "retry_before_new_run", attempt: 1, start: 2, runs: []Run{
-			{Stage: "implement"}, {Stage: "capture", Status: "failed", Failure: graph.EmptyCandidate},
-		}, notes: map[int]string{1: "retry"}},
 		{name: "reopen_same_number_without_prepare", attempt: 1, start: 2, runs: []Run{
 			{Stage: "implement"}, {Stage: "capture", Status: "failed", Failure: graph.EmptyCandidate},
 			{Stage: "implement"},
@@ -53,13 +50,13 @@ func TestAttemptRunsCurrentExecution(t *testing.T) {
 		{name: "latest_action_other_attempt", attempt: 1, start: 3, runs: []Run{
 			{Stage: "implement"}, {Stage: "implement"}, {Stage: "capture", Attempt: 2},
 			{Stage: "implement"},
-		}, notes: map[int]string{0: "retry", 2: "reopen"}},
+		}, notes: map[int]string{0: "reopen", 2: "reopen"}},
 		{name: "interrupted_prepares_after_action", attempt: 1, start: 1, runs: []Run{
 			{Stage: "implement"},
 			{Stage: "prepare", Status: "interrupted", Failure: graph.Interrupted},
 			{Stage: "prepare", Status: "interrupted", Failure: graph.Interrupted},
 			{Stage: "prepare"}, {Stage: "implement"},
-		}, notes: map[int]string{0: "retry"}},
+		}, notes: map[int]string{0: "reopen"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()

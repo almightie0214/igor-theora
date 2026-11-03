@@ -163,7 +163,7 @@ func (s *Store) Runs(ctx context.Context, ref graph.TaskRef, attempt *int) ([]Ru
 	runs, err := s.runs(ctx, `goal_id=?1 AND task_id=?2 AND attempt=?3
 		AND id>COALESCE((SELECT MAX(r.id) FROM runs r JOIN events e ON e.run_id=r.id AND e.kind='note'
 		WHERE r.goal_id=?1 AND r.task_id=?2
-		AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.operator_action.action') END IN ('retry','reopen')),0)`, ref.GoalID, ref.ID, *attempt)
+		AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.operator_action.action') END = 'reopen'),0)`, ref.GoalID, ref.ID, *attempt)
 	if err != nil {
 		return nil, err
 	}

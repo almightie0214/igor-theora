@@ -23,7 +23,7 @@ type HumanQuestion struct {
 
 const humanTaskSQL = `SELECT ?1 AS goal_id,?2 AS task_id`
 
-// Attempt numbers repeat after retry; only root execution boundaries retire
+// Attempt numbers repeat after a reopen; only root execution boundaries retire
 // questions. Descendants stay tied to their root even if they finish later.
 // A question stays open until its own Task has a human answer for it.
 func humanExecutionSQL(task string) string {
@@ -33,7 +33,7 @@ func humanExecutionSQL(task string) string {
  WHERE a.parent_run IS NULL
  AND a.id>COALESCE((SELECT MAX(r.id) FROM runs r CROSS JOIN events e ON e.run_id=r.id AND e.kind='note'
  WHERE r.goal_id=a.goal_id AND r.task_id=a.task_id
- AND CASE WHEN json_valid(e.payload) THEN e.payload->>'$.operator_action.action' END IN ('retry','reopen')),0)
+ AND CASE WHEN json_valid(e.payload) THEN e.payload->>'$.operator_action.action' END = 'reopen'),0)
  AND NOT EXISTS(SELECT 1 FROM runs p WHERE p.goal_id=a.goal_id AND p.task_id=a.task_id
  AND p.attempt=a.attempt AND p.stage='prepare' AND p.id>a.id
  AND EXISTS(SELECT 1 FROM runs prior WHERE prior.goal_id=p.goal_id AND prior.task_id=p.task_id

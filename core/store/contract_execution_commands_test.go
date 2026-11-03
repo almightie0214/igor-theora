@@ -80,16 +80,13 @@ func checkExecutionTaskRestart(t *testing.T) {
 		statuses                    [2]graph.Status
 		attempts                    [2]int
 		selected                    [2]bool
-		retried                     string
 	}{
-		{"BlockedReady", "task", "restart", "g/a", false, [2]graph.Status{graph.ReadyStatus, graph.Blocked}, [2]int{0, 3}, [2]bool{true, false}, "a"},
-		{"BlockedPending", "task", "restart", "g/b", false, [2]graph.Status{graph.Blocked, graph.Pending}, [2]int{3, 0}, [2]bool{true, true}, "b"},
-		{"ReadyOnly", "task", "restart", "g/a", true, [2]graph.Status{graph.ReadyStatus, graph.Blocked}, [2]int{2, 3}, [2]bool{true, false}, ""},
-		{"TaskStart", "task", "start", "g/a", false, [2]graph.Status{graph.Blocked, graph.Blocked}, [2]int{3, 3}, [2]bool{true, false}, ""},
-		{"GoalStart", "goal", "start", "g", false, [2]graph.Status{graph.Blocked, graph.Blocked}, [2]int{3, 3}, [2]bool{true, true}, ""},
+		{"ReadyOnly", "task", "restart", "g/a", true, [2]graph.Status{graph.ReadyStatus, graph.Blocked}, [2]int{2, 3}, [2]bool{true, false}},
+		{"TaskStart", "task", "start", "g/a", false, [2]graph.Status{graph.Blocked, graph.Blocked}, [2]int{3, 3}, [2]bool{true, false}},
+		{"GoalStart", "goal", "start", "g", false, [2]graph.Status{graph.Blocked, graph.Blocked}, [2]int{3, 3}, [2]bool{true, true}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			s, latest := executionBlockedTasks(t)
+			s := executionBlockedTasks(t)
 			ctx := context.Background()
 			if row.ready {
 				if _, err := s.db.Exec("UPDATE tasks SET status='ready',attempt=2,blocked_reason=NULL WHERE goal_id='g' AND id='a'"); err != nil {
@@ -118,14 +115,9 @@ func checkExecutionTaskRestart(t *testing.T) {
 				reviewGeneration = generation
 			}
 			checkExecutionSelected(t, s, "g", "goal-review", row.scope == "goal", reviewGeneration)
-			wantNotes := 0
-			if row.retried != "" {
-				wantNotes = 1
-				checkActionNote(t, s, latest[row.retried], "operator_action", map[string]any{"by": "human", "action": "retry"}, 1)
-			}
 			var notes int
-			if err := s.db.QueryRow("SELECT COUNT(*) FROM events").Scan(&notes); err != nil || notes != wantNotes {
-				t.Fatalf("notes=%d, want %d: %v", notes, wantNotes, err)
+			if err := s.db.QueryRow("SELECT COUNT(*) FROM events").Scan(&notes); err != nil || notes != 0 {
+				t.Fatalf("notes=%d: %v", notes, err)
 			}
 		})
 	}
@@ -153,11 +145,10 @@ func checkExecutionTaskRestartErrors(t *testing.T) {
 		{"ProjectScope", ExecutionRequest{Scope: "project", Action: "restart"}, "", nil},
 		{"Stale", ExecutionRequest{Scope: "task", Action: "restart", Target: "g/a"}, "UPDATE run_control SET command_generation=1", ErrExecutionGeneration},
 		{"GenerationWrite", ExecutionRequest{Scope: "task", Action: "restart", Target: "g/a"}, `CREATE TRIGGER reject_restart BEFORE UPDATE OF command_generation ON run_control BEGIN SELECT RAISE(ABORT,'generation rejected'); END`, nil},
-		{"NoteWrite", ExecutionRequest{Scope: "task", Action: "restart", Target: "g/a"}, `CREATE TRIGGER reject_restart BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'note rejected'); END`, nil},
 		{"Closed", ExecutionRequest{Scope: "task", Action: "restart", Target: "g/b"}, "UPDATE tasks SET blocked_reason='closed: withdrawn' WHERE goal_id='g' AND id='b'", ErrExecutionTargetEnded},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			s, _ := executionBlockedTasks(t)
+			s := executionBlockedTasks(t)
 			if row.setup != "" {
 				if _, err := s.db.Exec(row.setup); err != nil {
 					t.Fatal(err)
@@ -175,10 +166,9 @@ func checkExecutionTaskRestartErrors(t *testing.T) {
 	}
 }
 
-func executionBlockedTasks(t *testing.T) (*Store, map[string]int64) {
+func executionBlockedTasks(t *testing.T) *Store {
 	s, _ := newExecutionStore(t)
 	addExecutionGoal(t, s, "g", "a", "b")
-	latest := make(map[string]int64)
 	ctx := context.Background()
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for _, id := range []string{"a", "b"} {
@@ -191,13 +181,12 @@ func executionBlockedTasks(t *testing.T) (*Store, map[string]int64) {
 			if err := s.FinishRun(ctx, run, "interrupted", graph.Interrupted, "", at); err != nil {
 				t.Fatal(err)
 			}
-			latest[id] = run
 		}
 	}
 	if _, err := s.db.Exec("UPDATE tasks SET status='blocked',attempt=3,blocked_reason=? WHERE goal_id='g' AND id IN ('a','b')", graph.GateFailed); err != nil {
 		t.Fatal(err)
 	}
-	return s, latest
+	return s
 }
 
 func executionCommandSnapshot(t *testing.T, s *Store) string {
