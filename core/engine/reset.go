@@ -127,11 +127,6 @@ func (e *Engine) removeTaskTree(ctx context.Context, path, branch string) error 
 	return e.deps.Git.RemoveWorktree(ctx, path, branch)
 }
 
-type sourceAbortNote struct {
-	Attempt int          `json:"attempt"`
-	Before  taskGitState `json:"before"`
-}
-
 // salvage keeps the worktree changes as a patch named by the run that owned them, so a later failure cannot overwrite it.
 func (e *Engine) salvage(ctx context.Context, a *attemptState) (string, error) {
 	if a.base == "" {

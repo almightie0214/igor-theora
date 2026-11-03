@@ -115,10 +115,6 @@ func (e *Engine) validateCaptureEntry(ctx context.Context, a *attemptState, last
 	if state == nil {
 		return e.markTaskGit(ctx, a, last.ID, nil, gitops.TaskState{}, fmt.Errorf("capture expectation missing"))
 	}
-	state, id, err = e.sourceAbortState(ctx, a, runs, a.task.Attempt, state, id)
-	if err != nil {
-		return err
-	}
 	actual, err := e.deps.Git.TaskState(ctx, a.worktree, a.branch)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -235,10 +231,6 @@ func (e *Engine) changedTaskAttempts(ctx context.Context, runs []store.Run) (map
 	return bad, nil
 }
 
-func matchesSourceAbort(note *sourceAbortNote, attempt int, state *taskGitState) bool {
-	return note != nil && note.Attempt == attempt && note.Before.Path == state.Path && note.Before.Branch == state.Branch && note.Before.Head == state.Head && slices.Equal(note.Before.Operations, state.Operations)
-}
-
 func (e *Engine) taskGitNotes(ctx context.Context, runs []store.Run, attempt, round int) (*taskGitState, int64, bool, error) {
 	var latest *taskGitState
 	var id int64
@@ -319,9 +311,6 @@ func (e *Engine) restartTaskGit(ctx context.Context, a *attemptState, last store
 	if err := e.checkStoredTaskGit(ctx, a); err != nil {
 		return err
 	}
-	if last.Stage == "capture" {
-		return e.checkCaptureAbortRestart(ctx, a, last)
-	}
 	if last.Stage != "implement" {
 		return nil
 	}
@@ -350,10 +339,6 @@ func (e *Engine) checkPriorTaskGit(ctx context.Context, a *attemptState) error {
 		state = a.gitExpected
 	}
 	if state != nil {
-		state, id, err = e.sourceAbortState(ctx, a, runs, a.task.Attempt, state, id)
-		if err != nil {
-			return err
-		}
 		previous := *state
 		state, err = e.acceptHeadIntent(ctx, a, runs, state, id)
 		if err != nil {
