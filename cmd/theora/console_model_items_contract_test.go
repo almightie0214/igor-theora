@@ -29,7 +29,7 @@ func modelConsole(t *testing.T) (string, *consoleControl, http.Handler) {
 				t.Error("missing Claude headers", r.Header)
 			}
 			w.Write([]byte(`{"data":[{"id":"claude-opus-5-5","max_input_tokens":200000},{"id":"claude-sonnet-5-5","max_input_tokens":1000000},{"id":"claude-fable-5-1","max_input_tokens":1000000},{"id":"claude-no-window"}]}`))
-		case "/hive":
+		case "/hive", "/tokenharbor":
 			w.Write([]byte(`{"data":[]}`))
 		case "/coral":
 			w.Write([]byte(`{"data":[{"id":"deepseek","context_length":1048576}]}`))
@@ -65,14 +65,15 @@ func readModelResponse(t *testing.T, h http.Handler) modelResponse {
 }
 
 type modelResponse struct {
-	Codex  []consoleModelItem            `json:"codex"`
-	Claude []consoleModelItem            `json:"claude"`
-	Coral  []consoleModelItem            `json:"coral"`
-	XAI    []consoleModelItem            `json:"xai"`
-	Hive   []consoleModelItem            `json:"hive"`
-	Status map[string]consoleModelStatus `json:"status"`
+	Codex       []consoleModelItem            `json:"codex"`
+	Claude      []consoleModelItem            `json:"claude"`
+	Coral       []consoleModelItem            `json:"coral"`
+	XAI         []consoleModelItem            `json:"xai"`
+	Hive        []consoleModelItem            `json:"hive"`
+	TokenHarbor []consoleModelItem            `json:"tokenharbor"`
+	Status      map[string]consoleModelStatus `json:"status"`
 }
 
 func (r modelResponse) lists() map[string][]consoleModelItem {
-	return map[string][]consoleModelItem{"codex": r.Codex, "claude": r.Claude, "xai": r.XAI, "coral": r.Coral, "hive": r.Hive}
+	return map[string][]consoleModelItem{"codex": r.Codex, "claude": r.Claude, "xai": r.XAI, "coral": r.Coral, "hive": r.Hive, "tokenharbor": r.TokenHarbor}
 }
