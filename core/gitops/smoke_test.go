@@ -573,22 +573,7 @@ func checkGitPushCommitToBranch(t *testing.T) {
 	if got, err := r.IntegrationHead(ctx); err != nil || got != child {
 		t.Fatal("remote-tracking head", got, err)
 	}
-	// The remote key alone tells which upstream is configured; a configured one whose tracking ref
-	// is gone cannot run, so it is an error, not a complete upstream.
-	if remote, ok, err := r.Remote(ctx, "main"); err != nil || !ok || remote != "origin" {
-		t.Fatalf("configured remote %q %v %v", remote, ok, err)
-	}
-	if remote, ok, err := r.Upstream(ctx, "main"); err != nil || !ok || remote != "origin" {
-		t.Fatalf("complete upstream %q %v %v", remote, ok, err)
-	}
-	gitTest(t, dir, "update-ref", "-d", "refs/remotes/origin/main")
-	if _, ok, err := r.Upstream(ctx, "main"); err == nil || ok {
-		t.Fatalf("upstream without a tracking ref reported complete: %v %v", ok, err)
-	}
-	gitTest(t, dir, "config", "--unset", "branch.main.remote")
-	if _, ok, err := r.Remote(ctx, "main"); err != nil || ok {
-		t.Fatalf("absent remote key reported one: %v %v", ok, err)
-	}
+	checkConfiguredUpstream(t, r, dir)
 	if got := gitTest(t, dir, "for-each-ref", "refs/heads/theora-release"); got != "" {
 		t.Fatalf("created local ref: %s", got)
 	}

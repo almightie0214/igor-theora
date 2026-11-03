@@ -34,6 +34,25 @@ func TestRefPublication(t *testing.T) {
 	t.Run("GitHubRepoSystemConfig", checkGitHubRepoSystemConfig)
 }
 
+// A remote key selects an upstream, but only an existing tracking ref completes it.
+func checkConfiguredUpstream(t *testing.T, r *Repo, dir string) {
+	ctx := context.Background()
+	if remote, ok, err := r.Remote(ctx, "main"); err != nil || !ok || remote != "origin" {
+		t.Fatalf("configured remote %q %v %v", remote, ok, err)
+	}
+	if remote, ok, err := r.Upstream(ctx, "main"); err != nil || !ok || remote != "origin" {
+		t.Fatalf("complete upstream %q %v %v", remote, ok, err)
+	}
+	gitTest(t, dir, "update-ref", "-d", "refs/remotes/origin/main")
+	if _, ok, err := r.Upstream(ctx, "main"); err == nil || ok {
+		t.Fatalf("upstream without a tracking ref reported complete: %v %v", ok, err)
+	}
+	gitTest(t, dir, "config", "--unset", "branch.main.remote")
+	if _, ok, err := r.Remote(ctx, "main"); err != nil || ok {
+		t.Fatalf("absent remote key reported one: %v %v", ok, err)
+	}
+}
+
 func checkGitHubRepoSystemConfig(t *testing.T) {
 	for _, tc := range []struct{ rewrite, want string }{
 		{"", "github.com/team/repo"},
