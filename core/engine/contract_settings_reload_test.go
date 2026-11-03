@@ -76,7 +76,6 @@ func caseSettingsReloadNextRun(t *testing.T) {
 	if strings.Count(f.log.String(), `"msg":"settings reloaded"`) != 1 {
 		t.Fatal(f.log.String())
 	}
-	// second는 provider 진입일 뿐이다. t1의 held 요청에는 기한이 없고, t2의 응답 저장·단계 종료에 쓰는 30초 context도 줄이지 않는다.
 	close(release)
 	awaitSignal(t, f.waitCtx, next)
 	f.done()

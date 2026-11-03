@@ -24,7 +24,7 @@ func TestLanes(t *testing.T) {
 		{"Validation", checkLaneValidation},
 		{"Submit", checkLaneTerminals},
 		{"FailureKeepsAttempt", checkLaneRestart},
-		{"CancelOrLongWait", checkLaneCancel},
+		{"CancelAndNoLimit", checkLaneCancel},
 		{"CancelAll", checkLaneCancelAll},
 		{"RecordFailure", checkLaneRecordFailure},
 		{"StartAndNoteFailure", checkLaneStartFailure},
@@ -392,8 +392,8 @@ func checkLaneRestart(t *testing.T) {
 }
 
 func checkLaneCancel(t *testing.T) {
-	for _, longWait := range []bool{false, true} {
-		t.Run(fmt.Sprint(longWait), func(t *testing.T) {
+	for _, complete := range []bool{false, true} {
+		t.Run(fmt.Sprint(complete), func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			a := laneAttempt(t, f)
 			entered := make(chan struct{})
@@ -441,7 +441,7 @@ func checkLaneCancel(t *testing.T) {
 			// First lane has durably finished while join waits for the second.
 			awaitSignal(t, f.waitCtx, a.lanes[0].done)
 			f.write(filepath.Join(".theora", "outputs", "g1--t1--a1", "lane-output"), "kept")
-			if longWait {
+			if complete {
 				close(leave)
 				if err := awaitSignal(t, f.waitCtx, done); err != nil {
 					t.Fatal("long lane join prevented submit", err)

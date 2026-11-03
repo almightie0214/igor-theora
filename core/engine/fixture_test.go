@@ -50,6 +50,7 @@ func (c *testClock) remaining(ctx context.Context) (time.Duration, bool) {
 
 // An in-flight request with no time limit reports no fixture deadline; scripts call this instead of advancing the clock.
 func requireNoDeadline(t *testing.T, c *testClock, ctx context.Context, what string) {
+	t.Helper()
 	if d, ok := c.remaining(ctx); ok {
 		t.Errorf("%s carries a fixture deadline of %v", what, d)
 	}
@@ -476,6 +477,8 @@ func TestTestClockRemaining(t *testing.T) {
 	defer cancelMiddle()
 	inner, cancelInner := c.WithTimeout(middle, 4*time.Hour)
 	defer cancelInner()
+	// 시간이 흘렀다면 생성 시 duration이 아니라 실효 마감까지 남은 시간을 돌려준다.
+	c.advance(10 * time.Minute)
 	for _, tc := range []struct {
 		name string
 		ctx  context.Context
@@ -485,8 +488,9 @@ func TestTestClockRemaining(t *testing.T) {
 		{"middle", middle, time.Hour},
 		{"inner", inner, time.Hour},
 	} {
-		if got, ok := c.remaining(tc.ctx); !ok || got != tc.want {
-			t.Fatalf("%s remaining = %v, %t; want %v", tc.name, got, ok, tc.want)
+		want := tc.want - 10*time.Minute
+		if got, ok := c.remaining(tc.ctx); !ok || got != want {
+			t.Fatalf("%s remaining = %v, %t; want %v", tc.name, got, ok, want)
 		}
 	}
 }
