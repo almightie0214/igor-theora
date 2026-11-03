@@ -27,6 +27,7 @@ type MCPServer struct {
 	Env        map[string]string
 	URL, Token string
 	Tools      []string
+	Transport  http.RoundTripper
 }
 
 type MCPScope struct {
@@ -168,7 +169,7 @@ func mcpTransport(ctx context.Context, s MCPServer, start mcpStart) mcp.Transpor
 		return &mcpCommand{ctx: ctx, server: s, start: start}
 	}
 	return &mcp.StreamableClientTransport{Endpoint: s.URL, DisableStandaloneSSE: true,
-		HTTPClient: &http.Client{Transport: mcpBearer{token: s.Token}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+		HTTPClient: &http.Client{Transport: mcpBearer{token: s.Token, transport: s.Transport}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
 type mcpCommand struct {
@@ -201,14 +202,21 @@ func (c *mcpCommand) Connect(ctx context.Context) (mcp.Connection, error) {
 	return nil, err
 }
 
-type mcpBearer struct{ token string }
+type mcpBearer struct {
+	token     string
+	transport http.RoundTripper
+}
 
 func (b mcpBearer) RoundTrip(req *http.Request) (*http.Response, error) {
 	req = req.Clone(req.Context())
 	if b.token != "" {
 		req.Header.Set("Authorization", "Bearer "+b.token)
 	}
-	return http.DefaultTransport.RoundTrip(req)
+	transport := b.transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	return transport.RoundTrip(req)
 }
 
 func (s *MCPSession) connect(ctx context.Context, server MCPServer, transport mcp.Transport, scope MCPScope) MCPServerStatus {

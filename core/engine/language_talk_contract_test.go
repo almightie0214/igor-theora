@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -247,7 +246,8 @@ func bubbleLanguageTalkApproval(t *testing.T, closed bool) {
 func languageTalkMCP(t *testing.T) { synctest.Test(t, bubbleLanguageTalkMCP) }
 
 func bubbleLanguageTalkMCP(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	network := newMemoryNetwork()
+	server := network.server(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var msg struct {
 			ID     json.RawMessage
 			Method string
@@ -278,9 +278,8 @@ func bubbleLanguageTalkMCP(t *testing.T) {
 			t.Error(err)
 		}
 	}))
-	defer server.Config.Close()
 	ctx := testContext(t)
-	session, states := agent.OpenMCP(ctx, []agent.MCPServer{{Name: "fixture", URL: server.URL}}, agent.MCPScope{Approval: true})
+	session, states := agent.OpenMCP(ctx, []agent.MCPServer{{Name: "fixture", URL: server.URL, Transport: network.client(t).Transport}}, agent.MCPScope{Approval: true})
 	defer func() { designOK(t, session.Close()) }()
 	if len(states) != 1 || states[0].State != "connected" {
 		t.Fatal(states)

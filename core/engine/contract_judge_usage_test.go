@@ -11,7 +11,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -419,10 +418,8 @@ func bubbleCaseJudgeStopsAfterUnauthorized(t *testing.T) {
 
 	f, _ := relevantFixture(t)
 	server := &judgeServer{statuses: []int{429, 529, 200, 401}}
-	h := httptest.NewServer(server)
-	defer h.Config.Close()
-	defer h.Client().CloseIdleConnections()
-	f.deps.Judge = &judgeChoice{Judge: codex.Judge{Model: "jev-test", Key: "secret-judge-key", URL: h.URL, HTTP: h.Client()},
+	h := f.network.server(t, server)
+	f.deps.Judge = &judgeChoice{Judge: codex.Judge{Model: "jev-test", Key: "secret-judge-key", URL: h.URL, HTTP: f.network.client(t)},
 		settings: config.Judge{Provider: "typesafe", Model: "jev-test"}}
 	f.e = New(f.deps)
 	a := prepareRankedRelevant(t, f)

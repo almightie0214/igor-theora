@@ -232,6 +232,7 @@ type fixture struct {
 	deps      Deps
 	e         *Engine
 	woken     chan struct{}
+	network   *memoryNetwork
 
 	activityMu sync.Mutex
 	activities int
@@ -292,6 +293,8 @@ func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue
 		f.write(filepath.Join(".theora", "roles", role, "tools.md"), role+" tool instructions.")
 	}
 	f.deps = Deps{Store: f.db, Git: f.git, Gate: scriptGate{}, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Roles: Roles{Implementer: Role{Provider: "codex", Model: "implementer", ContextTokens: 166667}, Reviewer: Role{Provider: "codex", Model: "reviewer", ContextTokens: 166667}}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
+	f.network = newMemoryNetwork()
+	f.deps.Listen, f.deps.DialContext = f.network.listen, f.network.dial
 	f.deps.AfterWake = func() {
 		f.recordActivity("wake")
 		select {

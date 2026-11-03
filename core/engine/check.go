@@ -210,7 +210,7 @@ func (e *Engine) checkMCP(spec *agent.Spec, def checkDefinition) (string, error)
 		return "", err
 	}
 	origin := u.Scheme + "://" + u.Host
-	spec.MCPServers, spec.MCPInvalid = runMCPServers()
+	spec.MCPServers, spec.MCPInvalid = e.runMCPServers()
 	spec.MCPScope = agent.MCPScope{Serve: origin, Required: "{serve}"}
 	return origin, nil
 }
@@ -229,7 +229,11 @@ func checkStartLog(goal string, cause error, log *os.File) (checkResult, error) 
 }
 
 func (e *Engine) startCheckServe(ctx context.Context, tree string, def *checkDefinition, out io.Writer) (checkProcess, error) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listen := e.deps.Listen
+	if listen == nil {
+		listen = net.Listen
+	}
+	listener, err := listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +265,7 @@ func (e *Engine) waitCheckServe(ctx context.Context, process checkProcess, def c
 		}
 	}()
 	defer func() { cancel(); <-joined }()
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Transport: e.httpTransport(), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for {
 		select {
 		case <-process.Done():

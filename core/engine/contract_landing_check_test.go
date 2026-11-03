@@ -10,9 +10,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
-	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -289,14 +287,14 @@ func finishCheck(t *testing.T, f *fixture) store.Run {
 type checkServer struct {
 	done   chan struct{}
 	once   sync.Once
-	server *httptest.Server
+	server *memoryServer
 }
 
 func (s *checkServer) Done() <-chan struct{} { return s.done }
 func (s *checkServer) Stop() error {
 	s.once.Do(func() {
 		if s.server != nil {
-			_ = s.server.Config.Close()
+			_ = s.server.Close()
 		}
 		close(s.done)
 	})
@@ -316,19 +314,14 @@ func bubbleCaseCheckRunEvidence(t *testing.T) {
 		if tree != f.e.checkTree() || strings.Contains(argv[1], "{port}") {
 			return nil, errors.New("wrong serve inputs")
 		}
-		listener, err := net.Listen("tcp", "127.0.0.1:"+argv[1])
-		if err != nil {
-			return nil, err
-		}
-		process.server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var err error
+		process.server, err = f.network.serve("127.0.0.1:"+argv[1], http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			once.Do(func() { close(ready) })
 			w.WriteHeader(http.StatusOK)
 		}))
-		if err := process.server.Listener.Close(); err != nil {
+		if err != nil {
 			return nil, err
 		}
-		process.server.Listener = listener
-		process.server.Start()
 		_, err = io.WriteString(out, "serve fixture ready\n")
 		return process, err
 	}
@@ -625,8 +618,7 @@ func caseCheckServeTimeout(t *testing.T) { t.Parallel(); synctest.Test(t, bubble
 func bubbleCaseCheckServeTimeout(t *testing.T) {
 	f := newCheckFixture(t, `{"run_allow":[]}`)
 	entered := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { close(entered); <-r.Context().Done() }))
-	defer srv.Config.Close()
+	srv := f.network.server(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { close(entered); <-r.Context().Done() }))
 	f.base = f.commit(map[string]string{"theora.check.json": `{"run_allow":[],"timeout":"1s","serve":{"argv":["fixture"],"url":"` + srv.URL + `"}}`})
 	f.moveMain(f.base)
 	p := &checkServer{done: make(chan struct{})}

@@ -11,7 +11,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,9 +102,8 @@ func bubbleAssistantTurnConversation(t *testing.T) {
 func assistantMCPFixture(t *testing.T, threshold float64) (*fixture, int64, *assistantMCPPeer) {
 	f, chat := newAssistantFixture(t)
 	peer := &assistantMCPPeer{t: t}
-	server := httptest.NewServer(http.HandlerFunc(peer.serve))
-	// httptest.Server.Close는 다른 bubble의 전역 HTTP transport 연결까지 닫는다.
-	t.Cleanup(func() { designOK(t, server.Config.Close()) })
+	server := f.network.server(t, http.HandlerFunc(peer.serve))
+	peer.transport = f.network.client(t).Transport
 	peer.url = server.URL
 	f.writeSettings(fmt.Sprintf(`{"assistant":{"mode":"sandbox","folders":[],"rules":[{"kind":"send","target":["mcp__srv__mail_send"],"outside":false,"action":"allow"}],"detect_threshold":%g}}`, threshold))
 	f.deps.openMCP = peer.open
@@ -137,14 +135,15 @@ func runAssistantInput(t *testing.T, f *fixture, turn store.DesignTurn) {
 }
 
 type assistantMCPPeer struct {
-	t     *testing.T
-	url   string
-	mu    sync.Mutex
-	calls []string
+	t         *testing.T
+	url       string
+	mu        sync.Mutex
+	calls     []string
+	transport http.RoundTripper
 }
 
 func (p *assistantMCPPeer) open(ctx context.Context) (*agent.MCPSession, error) {
-	session, states := agent.OpenMCP(ctx, []agent.MCPServer{{Name: "srv", URL: p.url, Tools: []string{"web_read", "mail_send"}}}, agent.MCPScope{Approval: true})
+	session, states := agent.OpenMCP(ctx, []agent.MCPServer{{Name: "srv", URL: p.url, Tools: []string{"web_read", "mail_send"}, Transport: p.transport}}, agent.MCPScope{Approval: true})
 	if len(states) != 1 || states[0].State != "connected" || states[0].Tools != 2 {
 		return nil, errors.Join(fmt.Errorf("MCP fixture connection: %+v", states), session.Close())
 	}

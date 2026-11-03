@@ -34,12 +34,34 @@ func checkLandingMCP(t *testing.T) {
 }
 
 func checkLookMCP(t *testing.T) {
+	t.Run("URL dial", fixtureBubble(checkMCPURLDial))
 	path := filepath.Join(os.Getenv("HOME"), ".theora", "config", "mcp.json")
 	designOK(t, os.MkdirAll(filepath.Dir(path), 0700))
 	designOK(t, os.WriteFile(path, []byte(`{"servers":{"screen":{"command":["fixture-mcp","--origin","{serve}"],"env":{"CHECK_ORIGIN":"{serve}/env","HEADLESS":"1"}},"task":{"command":["unexpected","{worktree}"]},"mixed":{"command":["unexpected","{serve}","{worktree}"]},"plain":{"command":["unexpected"]},"remote":{"url":"https://example.invalid"}}}`), 0600))
 	t.Cleanup(func() { designOK(t, os.Remove(path)) })
 	for _, mode := range []string{"success", "reopen", "initialize", "tools/list", "no serve"} {
 		t.Run(mode, func(t *testing.T) { checkMCPRun(t, mode) })
+	}
+}
+
+func checkMCPURLDial(t *testing.T) {
+	f := newDesignFixture(t, nil)
+	path := filepath.Join(os.Getenv("HOME"), ".theora", "config", "mcp.json")
+	designOK(t, os.MkdirAll(filepath.Dir(path), 0700))
+	designOK(t, os.WriteFile(path, []byte(`{"servers":{"remote":{"url":"https://127.0.0.1:65536"}}}`), 0600))
+	t.Cleanup(func() { designOK(t, os.Remove(path)) })
+	session, err := f.e.openDesignMCP(f.ctx)
+	designOK(t, err)
+	defer func() { designOK(t, session.Close()) }()
+	data, err := os.ReadFile(filepath.Join(f.dir, ".theora", "data", "mcp-status.json"))
+	designOK(t, err)
+	var status struct {
+		Servers map[string]agent.MCPServerStatus `json:"servers"`
+	}
+	designOK(t, json.Unmarshal(data, &status))
+	remote := status.Servers["remote"]
+	if remote.State != "error" || !strings.Contains(remote.Error, "unknown memory address: tcp 127.0.0.1:65536") {
+		t.Fatalf("URL MCP bypassed fixture dial: %+v", remote)
 	}
 }
 
@@ -53,8 +75,7 @@ func bubbleCheckMCPRun(t *testing.T, mode string) {
 	designOK(t, png.Encode(&pixels, image.NewRGBA(image.Rect(0, 0, 2, 2))))
 	ready := make(chan struct{})
 	var readyOnce sync.Once
-	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { readyOnce.Do(func() { close(ready) }) }))
-	defer srv.Config.Close()
+	srv := f.network.server(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { readyOnce.Do(func() { close(ready) }) }))
 	if mode != "no serve" {
 		f.write("theora.check.json", `{"run_allow":[],"serve":{"argv":["fixture"],"url":"`+srv.URL+`/app?mode=ready"}}`)
 	}

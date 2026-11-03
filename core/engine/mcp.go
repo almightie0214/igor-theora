@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -11,7 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 )
 
-func loadMCP() ([]agent.MCPServer, map[string]string, error) {
+func (e *Engine) loadMCP() ([]agent.MCPServer, map[string]string, error) {
 	dir, err := config.SettingsDir()
 	if err != nil {
 		return nil, nil, err
@@ -19,7 +20,7 @@ func loadMCP() ([]agent.MCPServer, map[string]string, error) {
 	servers, invalid, loadErr := config.LoadMCP(filepath.Join(dir, "mcp.json"))
 	var entries []agent.MCPServer
 	for name, s := range servers {
-		entries = append(entries, agent.MCPServer{Name: name, Command: s.Command, Env: s.Env, URL: s.URL, Token: s.Token, Tools: s.Tools})
+		entries = append(entries, agent.MCPServer{Name: name, Command: s.Command, Env: s.Env, URL: s.URL, Token: s.Token, Tools: s.Tools, Transport: e.httpTransport()})
 	}
 	if loadErr != nil {
 		reason := loadErr.Error()
@@ -32,9 +33,16 @@ func loadMCP() ([]agent.MCPServer, map[string]string, error) {
 	return entries, invalid, nil
 }
 
+func (e *Engine) httpTransport() http.RoundTripper {
+	if e.deps.DialContext == nil {
+		return nil
+	}
+	return &http.Transport{DialContext: e.deps.DialContext}
+}
+
 // Invalid names can contain credentials, so run notes do not publish them.
-func runMCPServers() ([]agent.MCPServer, []agent.MCPServerStatus) {
-	servers, invalid, err := loadMCP()
+func (e *Engine) runMCPServers() ([]agent.MCPServer, []agent.MCPServerStatus) {
+	servers, invalid, err := e.loadMCP()
 	if err != nil {
 		return nil, []agent.MCPServerStatus{{Name: "file", State: "error", Error: "failed to locate MCP settings"}}
 	}

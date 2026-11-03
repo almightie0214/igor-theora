@@ -259,7 +259,7 @@ func (e *Engine) openDesignMCP(ctx context.Context) (*agent.MCPSession, error) {
 	if e.deps.openMCP != nil {
 		return e.deps.openMCP(ctx)
 	}
-	entries, invalid, err := loadMCP()
+	entries, invalid, err := e.loadMCP()
 	if err != nil {
 		return nil, err
 	}
