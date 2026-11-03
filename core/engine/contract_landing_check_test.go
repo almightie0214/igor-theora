@@ -514,12 +514,12 @@ func caseCheckRunFailures(t *testing.T) {
 func caseCheckLookAccess(t *testing.T) {
 	t.Parallel()
 	t.Run("images", checkLookImages)
-	t.Run("paths", checkLookAccessPaths)
+	for _, name := range []string{"paths", "refusals"} {
+		t.Run(name, fixtureBubble(func(t *testing.T) { checkLookAccessPaths(t, name == "refusals") }))
+	}
 }
 
-func checkLookAccessPaths(t *testing.T) { synctest.Test(t, bubbleCheckLookAccessPaths) }
-
-func bubbleCheckLookAccessPaths(t *testing.T) {
+func checkLookAccessPaths(t *testing.T, refusals bool) {
 	f := newFixture(t, oneTask(), nil)
 	temp := t.TempDir()
 	dir := filepath.Join(f.dir, ".theora", "evidence", "g1", "check-1")
@@ -548,21 +548,28 @@ func bubbleCheckLookAccessPaths(t *testing.T) {
 	if err := validate([]agent.CheckItem{{Evidence: []string{name}}}); err != nil {
 		t.Fatal(err)
 	}
+	if refusals {
+		checkLookAccessRefusals(t, f.ctx, look, validate)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, name)); err != nil || !bytes.Equal(data, pixels.Bytes()) {
+		t.Fatalf("saved bytes: %v", err)
+	}
+}
+
+// refusals leaf가 자기 fixture에서 준비한 경로·증거 상태로 거부 경계를 검사한다.
+func checkLookAccessRefusals(t *testing.T, ctx context.Context, look func(context.Context, agent.LookRequest) (string, codex.Image, error), validate func([]agent.CheckItem) error) {
 	for _, args := range []agent.LookRequest{
 		{Path: ".theora/private.png"}, {Path: "../shot.png"}, {Path: "shot.png"}, {Evidence: "../look-1.png"}, {URL: "http://elsewhere"},
 	} {
-		if _, _, err := look(f.ctx, args); err == nil {
+		if _, _, err := look(ctx, args); err == nil {
 			t.Fatalf("accepted unsafe look: %+v", args)
 		}
 	}
 	if err := validate([]agent.CheckItem{{Evidence: []string{"invented.png"}}}); err == nil {
 		t.Fatal("accepted invented evidence")
 	}
-	if _, _, err := look(f.ctx, agent.LookRequest{URL: "http://localhost/"}); err == nil {
+	if _, _, err := look(ctx, agent.LookRequest{URL: "http://localhost/"}); err == nil {
 		t.Fatal("missing browser reported success")
-	}
-	if data, err := os.ReadFile(filepath.Join(dir, name)); err != nil || !bytes.Equal(data, pixels.Bytes()) {
-		t.Fatalf("saved bytes: %v", err)
 	}
 }
 
