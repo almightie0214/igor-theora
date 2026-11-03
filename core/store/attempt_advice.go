@@ -108,18 +108,37 @@ func attemptAdviceSource(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, sou
 	if !AttemptExecutionRoot(run) || run.Attempt <= 0 || run.Round <= 0 || run.Status != "failed" || run.FinishedAt.IsZero() {
 		return run, fmt.Errorf("attempt advice requires a terminal failed Task execution root")
 	}
-	var result struct {
-		PublicationUnknown bool `json:"publication_unknown"`
+	// A publication answer that was never observed leaves the merge to be confirmed, not the attempt exhausted.
+	unknown, err := publicationUnknown(run.Result)
+	if err != nil {
+		return run, fmt.Errorf("decode failed source result: %w", err)
 	}
-	if run.Result != "" {
-		if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
-			return run, fmt.Errorf("decode failed source result: %w", err)
-		}
-	}
-	if result.PublicationUnknown || !graph.ConsumesAttempt(run.Failure) {
+	if unknown || !graph.ConsumesAttempt(run.Failure) {
 		return run, fmt.Errorf("attempt advice requires a consuming failure")
 	}
 	return run, nil
+}
+
+// ExhaustedFailure reports a failed run that ends its attempt: a consuming failure whose publication answer is known.
+func ExhaustedFailure(run Run) (bool, error) {
+	if run.Status != "failed" || !graph.ConsumesAttempt(run.Failure) {
+		return false, nil
+	}
+	unknown, err := publicationUnknown(run.Result)
+	return !unknown, err
+}
+
+func publicationUnknown(result string) (bool, error) {
+	var value struct {
+		PublicationUnknown bool `json:"publication_unknown"`
+	}
+	if result == "" {
+		return false, nil
+	}
+	if err := json.Unmarshal([]byte(result), &value); err != nil {
+		return false, err
+	}
+	return value.PublicationUnknown, nil
 }
 
 // Auxiliary roots can refer to the Task but do not own its attempt result.

@@ -394,19 +394,9 @@ func terminalAttemptFailure(ctx context.Context, tx *sql.Tx, task graph.Task) (b
 }
 
 func attemptResetOwned(ctx context.Context, tx *sql.Tx, run Run) (bool, error) {
-	if run.Status != "failed" {
-		return false, nil
-	}
-	var result struct {
-		PublicationUnknown bool `json:"publication_unknown"`
-	}
-	if run.Result != "" {
-		if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
-			return false, err
-		}
-	}
-	if result.PublicationUnknown || !graph.ConsumesAttempt(run.Failure) {
-		return false, nil
+	exhausted, err := ExhaustedFailure(run)
+	if err != nil || !exhausted {
+		return false, err
 	}
 	applied, _, err := attemptChoiceApplied(ctx, tx, run)
 	if err != nil || applied != "" {

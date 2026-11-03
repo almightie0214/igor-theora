@@ -228,6 +228,8 @@ func TestResumeEntry(t *testing.T) {
 	merge := store.Run{ID: 5, Stage: "merge", Status: "interrupted", Round: 2, BaseCommit: "b0"}
 	interruptedPrepare := store.Run{ID: 6, Stage: "prepare", Status: "interrupted", Round: 1, BaseCommit: "b0"}
 	chosen := store.Run{ID: 7, Stage: "capture", Status: "failed", Failure: graph.EmptyCandidate, Round: 1, BaseCommit: "b0"}
+	// A split keeps the attempt number; its last root is the failure the split replaced.
+	splitSource := store.Run{ID: 9, Stage: "capture", Status: "failed", Failure: graph.ReviewRejected, Round: 2, BaseCommit: "b0", CandidateCommit: "c0"}
 	for _, row := range []struct {
 		name    string
 		task    graph.Task
@@ -244,6 +246,9 @@ func TestResumeEntry(t *testing.T) {
 		{name: "captured round recaptures", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, implement, capture}, want: "capture"},
 		{name: "later round recaptures", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, implement, capture, round2}, want: "capture"},
 		{name: "auxiliary roots are not the attempt", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, implement, {ID: 8, Stage: "gate", Status: "failed", Round: 1, Worktree: "/p/.theora/worktrees/integration"}}, want: "implement"},
+		{name: "split pending prepares again", task: graph.Task{Status: graph.Pending, Attempt: 2}, runs: []store.Run{prepare, implement, splitSource}, want: ""},
+		{name: "split prerequisite done prepares again", task: graph.Task{Status: graph.ReadyStatus, Attempt: 2}, runs: []store.Run{prepare, implement, splitSource}, want: ""},
+		{name: "running exhausted failure keeps its stage", task: graph.Task{Status: graph.Running, Attempt: 2}, runs: []store.Run{prepare, implement, splitSource}, want: "capture"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
@@ -437,6 +442,79 @@ func checkReplacedTree(t *testing.T, f *fixture, before int) {
 	}
 	if !strings.HasSuffix(salvaged, fmt.Sprintf("-r%d.patch", runsAt(f.runs("t1"), "capture")[0].ID)) {
 		t.Fatalf("salvage patch is not named after the run that owned the tree: %q", salvaged)
+	}
+}
+
+// A split returns the original Task to pending; after its prerequisite finishes it implements the appended obligation.
+func caseRestartAfterSplit(t *testing.T) { t.Parallel(); synctest.Test(t, bubblecaseRestartAfterSplit) }
+
+func bubblecaseRestartAfterSplit(t *testing.T) {
+
+	f := flowFixture(t)
+	f.deps.Limits.MaxFixRounds = 1
+	f.e = New(f.deps)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	integration := "元の完了条件を保持して統合する"
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n < 2 {
+			return writeSubmit("t1.txt", fmt.Sprintf("change %d\n", n)), nil
+		}
+		requireText(t, requestText(req), integration)
+		return writeSubmit("t1.txt", "integrated\n"), nil
+	})
+	rejections := 0
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if id := flowRequestID(req); id != 0 {
+			return response(attemptAdviceReply(id, "split")), nil
+		}
+		rejections++
+		if rejections <= 2 {
+			return rejectReview(), nil
+		}
+		return passPacketReview(req), nil
+	})
+	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	if out := f.e.attempt(f.ctx, f.task("t1"), nil); out.err != nil {
+		t.Fatalf("first exhausted failure: %+v %s", out, f.log.String())
+	}
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	if out := f.e.attempt(f.ctx, f.task("t1"), nil); out.err != nil {
+		t.Fatalf("exhausted retry: %+v %s", out, f.log.String())
+	}
+	if err := f.e.collect(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 2 {
+		t.Fatalf("exhausted retry did not split: %+v %s", task, f.log.String())
+	}
+	completeSplitPrerequisite(t, f, "small")
+	if prior, err := f.e.resume(f.ctx, f.task("t1")); err != nil || prior != nil {
+		t.Fatalf("split Task resumed an exhausted attempt instead of preparing again: %+v %v", prior, err)
+	}
+	f.until(func() bool { return f.task("t1").Status == graph.Done })
+	implements := runsAt(f.runs("t1"), "implement")
+	if len(implements) != 3 || implements[2].Attempt != 2 || implements[2].Round != 1 {
+		t.Fatalf("split Task did not implement the appended obligation: %+v %s", implements, f.log.String())
+	}
+	if prepares := runsAt(f.runs("t1"), "prepare"); len(prepares) != 3 {
+		t.Fatalf("split Task reused the failed attempt's worktree: %+v", prepares)
+	}
+}
+
+// completeSplitPrerequisite finishes one child of a split so the original Task's dependencies are done.
+func completeSplitPrerequisite(t *testing.T, f *fixture, id string) {
+	t.Helper()
+	if task := f.task(id); task.Status == graph.Pending {
+		f.transition(id, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	}
+	f.transition(id, graph.Event{Kind: graph.AttemptStarted})
+	f.transition(id, graph.Event{Kind: graph.AttemptMerged, Commit: f.base})
+	task := f.task(id)
+	if task.Status != graph.Done {
+		t.Fatalf("prerequisite %s not done: %+v", id, task)
 	}
 }
 
