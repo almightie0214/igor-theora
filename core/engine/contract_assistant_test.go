@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -24,6 +25,12 @@ func caseAssistantTurn(t *testing.T) {
 	for _, mode := range []string{"long wait", "chat judge", "local judge", "changed", "close write failure", "close write canceled"} {
 		t.Run(mode, func(t *testing.T) { assistantAskLifetime(t, mode) })
 	}
+	t.Run("conversation", assistantTurnConversation)
+}
+
+func assistantTurnConversation(t *testing.T) { synctest.Test(t, bubbleAssistantTurnConversation) }
+
+func bubbleAssistantTurnConversation(t *testing.T) {
 	f, chat := newAssistantFixture(t)
 	memory := filepath.Join(".theora", "assistant", "memory", "MEMORY.md")
 	f.write(memory, "- 기억: facts.md")
@@ -97,7 +104,8 @@ func assistantMCPFixture(t *testing.T, threshold float64) (*fixture, int64, *ass
 	f, chat := newAssistantFixture(t)
 	peer := &assistantMCPPeer{t: t}
 	server := httptest.NewServer(http.HandlerFunc(peer.serve))
-	t.Cleanup(server.Close)
+	// httptest.Server.Close는 다른 bubble의 전역 HTTP transport 연결까지 닫는다.
+	t.Cleanup(func() { designOK(t, server.Config.Close()) })
 	peer.url = server.URL
 	f.writeSettings(fmt.Sprintf(`{"assistant":{"mode":"sandbox","folders":[],"rules":[{"kind":"send","target":["mcp__srv__mail_send"],"outside":false,"action":"allow"}],"detect_threshold":%g}}`, threshold))
 	f.deps.openMCP = peer.open
@@ -361,10 +369,11 @@ func caseAssistantTurnReview(t *testing.T) {
 		{"tainted history", .1, assistantTurnReviewHistory},
 		{"truncated history", .1, assistantTurnReviewTruncated},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		testCase := func(t *testing.T) {
 			f, chat, peer := assistantMCPFixture(t, .65)
 			tc.check(t, f, chat, &assistantReviewJudge{score: tc.score}, peer)
-		})
+		}
+		t.Run(tc.name, func(t *testing.T) { synctest.Test(t, testCase) })
 	}
 	t.Run("question and answer", func(t *testing.T) {
 		for _, mode := range []string{"clean card", "tainted card", "without answers"} {
@@ -375,7 +384,9 @@ func caseAssistantTurnReview(t *testing.T) {
 	t.Run("forward", assistantTurnReviewInput)
 }
 
-func assistantTurnReviewInput(t *testing.T) {
+func assistantTurnReviewInput(t *testing.T) { synctest.Test(t, bubbleAssistantTurnReviewInput) }
+
+func bubbleAssistantTurnReviewInput(t *testing.T) {
 	f, chat := newAssistantFixture(t)
 	f.writeSettings(`{}`)
 	judge := &assistantReviewJudge{score: .9}
@@ -437,6 +448,10 @@ func assistantTurnReviewInput(t *testing.T) {
 
 // Judged from the linked question, not the source user's earlier request or the assistant's surrounding prose.
 func checkAssistantTurnReviewAnswer(t *testing.T, mode string) {
+	synctest.Test(t, func(t *testing.T) { bubbleCheckAssistantTurnReviewAnswer(t, mode) })
+}
+
+func bubbleCheckAssistantTurnReviewAnswer(t *testing.T, mode string) {
 	f, chat, peer := assistantMCPFixture(t, .65)
 	question, err := f.db.AcceptDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: "earlier request", Model: `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`, AcceptsChoices: true}, f.clock.Now())
 	designOK(t, err)
@@ -498,7 +513,7 @@ func checkAssistantTurnReviewAnswer(t *testing.T, mode string) {
 func caseAssistantTurnContinues(t *testing.T) {
 
 	for _, mode := range []string{"open restart", "closed interrupted", "provider failure", "before request", "before claim", "bad events"} {
-		t.Run(mode, func(t *testing.T) {
+		testCase := func(t *testing.T) {
 
 			f, chat := newAssistantFixture(t)
 			turn := queueAssistant(t, f, chat, "one request")
@@ -546,7 +561,8 @@ func caseAssistantTurnContinues(t *testing.T) {
 					t.Fatal("recorded write ran again", string(data), err)
 				}
 			}
-		})
+		}
+		t.Run(mode, func(t *testing.T) { synctest.Test(t, testCase) })
 	}
 	for _, mode := range []string{"blocked", "read", "compacted read"} {
 		t.Run(mode, func(t *testing.T) { assistantContinuedExposure(t, mode) })
@@ -632,6 +648,10 @@ func assistantEmptyContinuation(t *testing.T, f *fixture, turn store.DesignTurn,
 
 // Restart exposure is durable because subsequent turns can carry its original tool results.
 func assistantContinuedExposure(t *testing.T, mode string) {
+	synctest.Test(t, func(t *testing.T) { bubbleAssistantContinuedExposure(t, mode) })
+}
+
+func bubbleAssistantContinuedExposure(t *testing.T, mode string) {
 	f, chat, peer := assistantMCPFixture(t, .65)
 	judge := &assistantReviewJudge{score: .1}
 	f.deps.Judge = judge
@@ -778,6 +798,10 @@ func (c assistantWaitClock) Wait(ctx context.Context, d time.Duration) error {
 }
 
 func assistantAskLifetime(t *testing.T, mode string) {
+	synctest.Test(t, func(t *testing.T) { bubbleAssistantAskLifetime(t, mode) })
+}
+
+func bubbleAssistantAskLifetime(t *testing.T, mode string) {
 	f, chat := newAssistantFixture(t)
 	clock := assistantWaitClock{testClock: f.clock, steps: make(chan chan struct{})}
 	f.e.deps.Clock = clock

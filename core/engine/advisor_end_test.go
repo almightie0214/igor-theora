@@ -16,7 +16,7 @@ func checkAttemptAdviceEnd(t *testing.T) {
 	for _, row := range []struct{ name string }{
 		{"selection"}, {"generation"}, {"directory"},
 	} {
-		t.Run(row.name, func(t *testing.T) {
+		t.Run(row.name, fixtureBubble(func(t *testing.T) {
 			f, a, source := attemptAdviceFixture(t, "capture", graph.InternalError, "{}")
 			entered, release := make(chan struct{}), make(chan struct{})
 			f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -63,6 +63,6 @@ func checkAttemptAdviceEnd(t *testing.T) {
 			if err != nil || len(questions) != 0 {
 				t.Fatal("rejected publication created question", questions, err)
 			}
-		})
+		}))
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -51,8 +52,8 @@ func (j *judgeChoice) Supports(purpose string) bool {
 func caseJudgeSettingsSnapshot(t *testing.T) {
 	t.Parallel()
 	for _, purpose := range []string{"relevant_files", "lessons", "memory"} {
-		t.Run(purpose, func(t *testing.T) {
-			t.Parallel()
+		testCase := func(t *testing.T) {
+
 			f, old := relevantFixture(t)
 			next := passingLessonJudge()
 			choice := &judgeChoice{Judge: old, settings: config.Judge{Provider: "typesafe", Model: "old"}}
@@ -77,7 +78,8 @@ func caseJudgeSettingsSnapshot(t *testing.T) {
 				t.Fatalf("requests old=%d next=%d", old.calls, next.calls)
 			}
 			checkJudgeModels(t, f, "typesafe:old,codex:next")
-		})
+		}
+		t.Run(purpose, func(t *testing.T) { t.Parallel(); synctest.Test(t, testCase) })
 	}
 }
 
@@ -120,8 +122,8 @@ func caseJudgeModeSwitch(t *testing.T) {
 		provider string
 		late     bool
 	}{{"typesafe", false}, {"typesafe", true}, {"codex", false}} {
-		t.Run(fmt.Sprintf("%s/late=%t", tc.provider, tc.late), func(t *testing.T) {
-			t.Parallel()
+		testCase := func(t *testing.T) {
+
 			late := tc.late
 			f, j := relevantFixture(t)
 			choice := &judgeChoice{Judge: j, settings: config.Judge{Provider: tc.provider, Model: "jev-test"}}
@@ -156,12 +158,18 @@ func caseJudgeModeSwitch(t *testing.T) {
 				t.Fatal("chat kept old 401 state")
 			}
 			checkJudgeModels(t, f, firstModel+",codex:chat-test")
-		})
+		}
+		t.Run(fmt.Sprintf("%s/late=%t", tc.provider, tc.late), func(t *testing.T) { t.Parallel(); synctest.Test(t, testCase) })
 	}
 }
 
 func caseJudgeOldSnapshotAdmission(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubbleCaseJudgeOldSnapshotAdmission)
+}
+
+func bubbleCaseJudgeOldSnapshotAdmission(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	old, next := &testJudge{}, &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
 		return nil, &codex.ErrProviderRejected{Status: http.StatusUnauthorized}
@@ -228,8 +236,8 @@ func (e *judgeKeyError) KeyRevision() string { return e.key }
 func caseJudgeRequestRevision(t *testing.T) {
 	t.Parallel()
 	for _, late := range []bool{false, true} {
-		t.Run(fmt.Sprintf("late=%t", late), func(t *testing.T) {
-			t.Parallel()
+		testCase := func(t *testing.T) {
+
 			f := newFixture(t, oneTask(), nil)
 			j := &testJudge{}
 			choice := &judgeChoice{Judge: j, settings: config.Judge{Provider: "codex", Model: "chat"}, revision: "initial"}
@@ -255,15 +263,16 @@ func caseJudgeRequestRevision(t *testing.T) {
 			if late && (err != nil || j.calls != 2) || !late && (!errors.Is(err, errJudgeUnauthorized) || j.calls != 1) {
 				t.Fatalf("late=%t request credential not honored: err=%v calls=%d", late, err, j.calls)
 			}
-		})
+		}
+		t.Run(fmt.Sprintf("late=%t", late), func(t *testing.T) { t.Parallel(); synctest.Test(t, testCase) })
 	}
 }
 
 func caseJudgePurpose(t *testing.T) {
 	t.Parallel()
 	for _, settings := range []config.Judge{{Provider: "codex", Model: "chat"}, {Provider: "typesafe", Model: "local", URL: "http://localhost/"}} {
-		t.Run(settings.Model, func(t *testing.T) {
-			t.Parallel()
+		testCase := func(t *testing.T) {
+
 			f, j := relevantFixture(t)
 			f.deps.Judge = &judgeChoice{Judge: j, settings: settings}
 			f.e = New(f.deps)
@@ -277,7 +286,8 @@ func caseJudgePurpose(t *testing.T) {
 			if err != nil || totals.All.Requests != 0 || j.calls != 0 {
 				t.Fatalf("unsupported purpose sent or recorded: %+v calls=%d %v", totals, j.calls, err)
 			}
-		})
+		}
+		t.Run(settings.Model, func(t *testing.T) { t.Parallel(); synctest.Test(t, testCase) })
 	}
 }
 
@@ -298,8 +308,8 @@ func caseJudgeOutputUsage(t *testing.T) {
 	t.Parallel()
 	for _, settings := range []config.Judge{{Provider: "codex", Model: "chat"}, {Provider: "typesafe", Model: "jev"}, {Provider: "typesafe", Model: "laya", URL: "http://localhost:8000/"}} {
 		for _, mode := range []string{"success", "error", "cancelled", "admission_off"} {
-			t.Run(settings.Model+"/"+mode, func(t *testing.T) {
-				t.Parallel()
+			testCase := func(t *testing.T) {
+
 				f := newFixture(t, oneTask(), nil)
 				ctx, cancel := context.WithCancel(f.ctx)
 				defer cancel()
@@ -334,7 +344,8 @@ func caseJudgeOutputUsage(t *testing.T) {
 					return
 				}
 				checkJudgeOutputUsage(t, f, settings, wantErr)
-			})
+			}
+			t.Run(settings.Model+"/"+mode, func(t *testing.T) { t.Parallel(); synctest.Test(t, testCase) })
 		}
 	}
 }
@@ -400,12 +411,17 @@ func checkJudgeUsageRow(t *testing.T, db *sql.DB, settings config.Judge, wantErr
 func (s *judgeServer) count() int { s.mu.Lock(); defer s.mu.Unlock(); return s.requests }
 
 func caseJudgeStopsAfterUnauthorized(t *testing.T) {
-
 	t.Parallel()
+	synctest.Test(t, bubbleCaseJudgeStopsAfterUnauthorized)
+}
+
+func bubbleCaseJudgeStopsAfterUnauthorized(t *testing.T) {
+
 	f, _ := relevantFixture(t)
 	server := &judgeServer{statuses: []int{429, 529, 200, 401}}
 	h := httptest.NewServer(server)
-	defer h.Close()
+	defer h.Config.Close()
+	defer h.Client().CloseIdleConnections()
 	f.deps.Judge = &judgeChoice{Judge: codex.Judge{Model: "jev-test", Key: "secret-judge-key", URL: h.URL, HTTP: h.Client()},
 		settings: config.Judge{Provider: "typesafe", Model: "jev-test"}}
 	f.e = New(f.deps)

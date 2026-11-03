@@ -16,11 +16,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func TestSkillSelection(t *testing.T) {
 	for _, mode := range []string{"ranked", "off", "failure", "missing", "nan", "out_of_range", "cancel"} {
-		t.Run(mode, func(t *testing.T) { checkSkillSelection(t, mode) })
+		t.Run(mode, fixtureBubble(func(t *testing.T) { checkSkillSelection(t, mode) }))
 	}
 	t.Run("cancel_during_judge", checkSkillCancel)
 	t.Run("lane_identity", checkSkillLane)
@@ -117,7 +118,9 @@ func skillTestJudge(mode string) *testJudge {
 	}}
 }
 
-func checkSkillCancel(t *testing.T) {
+func checkSkillCancel(t *testing.T) { synctest.Test(t, bubblecheckSkillCancel) }
+
+func bubblecheckSkillCancel(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	entered := make(chan struct{})
 	f.deps.Judge = &testJudge{run: func(ctx context.Context, _ []codex.JudgeQuestion) (map[string]float64, error) {
@@ -154,7 +157,9 @@ func checkSkillCancel(t *testing.T) {
 	}
 }
 
-func checkSkillLane(t *testing.T) {
+func checkSkillLane(t *testing.T) { synctest.Test(t, bubblecheckSkillLane) }
+
+func bubblecheckSkillLane(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Judge = passingLessonJudge()
 	f.e = New(f.deps)
@@ -181,7 +186,9 @@ func checkSkillLane(t *testing.T) {
 	}
 }
 
-func checkSkillGoalReview(t *testing.T) {
+func checkSkillGoalReview(t *testing.T) { synctest.Test(t, bubblecheckSkillGoalReview) }
+
+func bubblecheckSkillGoalReview(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	j := passingLessonJudge()
 	f.deps.Judge = j
@@ -204,7 +211,9 @@ func checkSkillGoalReview(t *testing.T) {
 	}
 }
 
-func checkSkillVersions(t *testing.T) {
+func checkSkillVersions(t *testing.T) { synctest.Test(t, bubblecheckSkillVersions) }
+
+func bubblecheckSkillVersions(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	a := f.e.newAttempt(f.task("t1"), nil)
 	a.task.Attempt = 1
@@ -225,7 +234,9 @@ func checkSkillVersions(t *testing.T) {
 	}
 }
 
-func checkSkillRun(t *testing.T) {
+func checkSkillRun(t *testing.T) { synctest.Test(t, bubblecheckSkillRun) }
+
+func bubblecheckSkillRun(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Judge = skillTestJudge("ranked")
 	f.e = New(f.deps)
@@ -269,7 +280,9 @@ func checkSkillRun(t *testing.T) {
 	}
 }
 
-func checkSkillNoTask(t *testing.T) {
+func checkSkillNoTask(t *testing.T) { synctest.Test(t, bubblecheckSkillNoTask) }
+
+func bubblecheckSkillNoTask(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	a := &attemptState{}
 	for _, role := range []string{"designer", "reviewer", "curator"} {

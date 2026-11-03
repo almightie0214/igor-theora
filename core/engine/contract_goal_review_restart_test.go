@@ -12,10 +12,10 @@ import (
 func caseGoalReviewStopBeforePoll(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"collect", "reset"} {
-		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
+		t.Run(mode, parallelFixtureBubble(func(t *testing.T) {
+
 			testGoalReviewStopBeforePoll(t, mode)
-		})
+		}))
 	}
 }
 

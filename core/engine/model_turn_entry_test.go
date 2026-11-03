@@ -8,6 +8,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"testing/synctest"
 )
 
 func assertTurnPolicy(t *testing.T, req codex.Request, data json.RawMessage) {
@@ -31,7 +32,9 @@ func assertTurnPolicy(t *testing.T, req codex.Request, data json.RawMessage) {
 	}
 }
 
-func caseTurnReentry(t *testing.T) {
+func caseTurnReentry(t *testing.T) { synctest.Test(t, bubblecaseTurnReentry) }
+
+func bubblecaseTurnReentry(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Roles.Implementer = turnTestRole([]string{"a", "b"})
 	a, source := turnFailure(t, f, "response", "a", "")

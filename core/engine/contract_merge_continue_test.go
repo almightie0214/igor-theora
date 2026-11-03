@@ -9,6 +9,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 func submitMergedFix() codex.Response {
@@ -17,6 +18,11 @@ func submitMergedFix() codex.Response {
 
 func caseMergedGateFailureContinuesAttempt(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseMergedGateFailureContinuesAttempt)
+}
+
+func bubblecaseMergedGateFailureContinuesAttempt(t *testing.T) {
+
 	f, g := newMergedFix(t)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {

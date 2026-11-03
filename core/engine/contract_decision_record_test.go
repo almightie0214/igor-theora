@@ -16,13 +16,14 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func TestDecisionRecord(t *testing.T) {
 	t.Run("authors and review", checkDecisionAuthors)
 	t.Run("interrupted publication", checkDecisionReset)
 	for _, phase := range []string{"decision", "question", "request"} {
-		t.Run("storage failure "+phase, func(t *testing.T) { checkDecisionStorageFailure(t, phase) })
+		t.Run("storage failure "+phase, fixtureBubble(func(t *testing.T) { checkDecisionStorageFailure(t, phase) }))
 	}
 	t.Run("canceled callback", checkDecisionCanceled)
 }
@@ -121,7 +122,9 @@ func checkQuestionRequestRetry(t *testing.T, f *fixture, a *attemptState) {
 	}
 }
 
-func checkDecisionCanceled(t *testing.T) {
+func checkDecisionCanceled(t *testing.T) { synctest.Test(t, bubblecheckDecisionCanceled) }
+
+func bubblecheckDecisionCanceled(t *testing.T) {
 	f := flowFixture(t)
 	a := laneAttempt(t, f)
 	spec := f.e.agentSpec(f.ctx, a, "implementer")
@@ -145,7 +148,9 @@ func checkDecisionCanceled(t *testing.T) {
 	}
 }
 
-func checkDecisionAuthors(t *testing.T) {
+func checkDecisionAuthors(t *testing.T) { synctest.Test(t, bubblecheckDecisionAuthors) }
+
+func bubblecheckDecisionAuthors(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	a := laneAttempt(t, f)
 	var mu sync.Mutex
@@ -209,7 +214,9 @@ func checkDecisionAuthors(t *testing.T) {
 	}
 }
 
-func checkDecisionReset(t *testing.T) {
+func checkDecisionReset(t *testing.T) { synctest.Test(t, bubblecheckDecisionReset) }
+
+func bubblecheckDecisionReset(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	a := laneAttempt(t, f)
 	path := filepath.Join(f.dir, ".theora", "decisions", "g1", "t1.md")

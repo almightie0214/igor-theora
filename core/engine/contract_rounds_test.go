@@ -8,10 +8,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 func caseGateFailureTriggersFixRound(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseGateFailureTriggersFixRound)
+}
+
+func bubblecaseGateFailureTriggersFixRound(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	f.setGate(gateArgs("content", "t1.txt", "corrected\n"))
 	f.e = New(f.deps)
@@ -49,6 +55,11 @@ func caseGateFailureTriggersFixRound(t *testing.T) {
 
 func caseReviewRejectionThenPass(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseReviewRejectionThenPass)
+}
+
+func bubblecaseReviewRejectionThenPass(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
@@ -77,7 +88,7 @@ func caseRoundsExhaustedConsumeAttempt(t *testing.T) {
 	t.Parallel()
 
 	for _, stage := range []string{"gate", "review"} {
-		t.Run(stage, func(t *testing.T) {
+		t.Run(stage, fixtureBubble(func(t *testing.T) {
 			f := flowFixture(t)
 			f.deps.Limits.MaxFixRounds = 2
 			if stage == "gate" {
@@ -112,12 +123,17 @@ func caseRoundsExhaustedConsumeAttempt(t *testing.T) {
 			if len(runsAt(f.runs("t1"), "implement")) != 2 {
 				t.Error("did not use two rounds per attempt")
 			}
-		})
+		}))
 	}
 }
 
 func caseNoSubmitFailsAttempt(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseNoSubmitFailsAttempt)
+}
+
+func bubblecaseNoSubmitFailsAttempt(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 
 	f.e = New(f.deps)
@@ -142,6 +158,11 @@ func caseNoSubmitFailsAttempt(t *testing.T) {
 
 func caseMergeConflictKeepsAttempt(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseMergeConflictKeepsAttempt)
+}
+
+func bubblecaseMergeConflictKeepsAttempt(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	external := ""
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {

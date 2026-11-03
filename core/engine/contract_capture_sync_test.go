@@ -6,10 +6,16 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 func caseCaptureSyncSkipsMergedGate(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseCaptureSyncSkipsMergedGate)
+}
+
+func bubblecaseCaptureSyncSkipsMergedGate(t *testing.T) {
+
 	f, g := syncFixture(t)
 	var head string
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {

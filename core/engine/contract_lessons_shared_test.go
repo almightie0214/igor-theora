@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -70,6 +71,13 @@ func resetSharedPairs(t *testing.T, f *fixture) {
 
 func caseSharedPairsCopy(t *testing.T) {
 	t.Parallel()
+	t.Run("copy", caseSharedPairsCopyLeaf)
+	t.Run("SharedPairsDisabled", caseSharedPairsDisabled)
+}
+
+func caseSharedPairsCopyLeaf(t *testing.T) { synctest.Test(t, bubbleCaseSharedPairsCopyLeaf) }
+
+func bubbleCaseSharedPairsCopyLeaf(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "lessons")
 	f := newSharedPairs(t, dir, "project:a")
 	seedSharedPairs(f)
@@ -92,11 +100,17 @@ func caseSharedPairsCopy(t *testing.T) {
 			t.Fatal("reset changed shared bodies")
 		}
 	}
-	t.Run("SharedPairsDisabled", caseSharedPairsDisabled)
 }
 
 func caseSharedPairsMerge(t *testing.T) {
 	t.Parallel()
+	t.Run("merge", caseSharedPairsMergeLeaf)
+	t.Run("SharedPairsReview", caseSharedPairsReview)
+}
+
+func caseSharedPairsMergeLeaf(t *testing.T) { synctest.Test(t, bubbleCaseSharedPairsMergeLeaf) }
+
+func bubbleCaseSharedPairsMergeLeaf(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "lessons")
 	for _, key := range []string{"project:a", "project:b"} {
 		f := newSharedPairs(t, dir, key)
@@ -125,11 +139,14 @@ func caseSharedPairsMerge(t *testing.T) {
 	if got := sharedPairFile(t, dir, "log"); got != "project:a/L5.0\nproject:b/L5.0\n" {
 		t.Fatalf("project keys collided: %q", got)
 	}
-	t.Run("SharedPairsReview", caseSharedPairsReview)
 }
 
 func caseSharedPairsStartRace(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubbleCaseSharedPairsStartRace)
+}
+
+func bubbleCaseSharedPairsStartRace(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "lessons")
 	a, b := newSharedPairs(t, dir, "project:a"), newSharedPairs(t, dir, "project:b")
 	seedSharedPairs(a)
@@ -187,8 +204,7 @@ func caseSharedPairsStartRace(t *testing.T) {
 func caseSharedPairsDisabled(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"no directory", "no key"} {
-		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
+		bubble := func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "lessons")
 			f := newSharedPairs(t, dir, "project:a")
 			seedSharedPairs(f)
@@ -207,15 +223,15 @@ func caseSharedPairsDisabled(t *testing.T) {
 			if _, err := os.Stat(dir); !os.IsNotExist(err) {
 				t.Fatalf("disabled sharing created files: %v", err)
 			}
-		})
+		}
+		t.Run(mode, func(t *testing.T) { t.Parallel(); synctest.Test(t, bubble) })
 	}
 }
 
 func caseSharedPairsReview(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"R", "D"} {
-		t.Run(kind, func(t *testing.T) {
-			t.Parallel()
+		bubble := func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "lessons")
 			f := newSharedPairs(t, dir, "project:a")
 			commit := f.commit(map[string]string{"t1.txt": "done\n"})
@@ -236,7 +252,8 @@ func caseSharedPairsReview(t *testing.T) {
 			if got := sharedPairFile(t, dir, "reviewer/log"); got != "project:a/"+local {
 				t.Fatalf("review recording did not immediately share: %q, local %q", got, local)
 			}
-		})
+		}
+		t.Run(kind, func(t *testing.T) { t.Parallel(); synctest.Test(t, bubble) })
 	}
 }
 
@@ -244,8 +261,7 @@ func caseSharedPairsFailures(t *testing.T) {
 	t.Parallel()
 	t.Run("cancelled", caseSharedPairsCancelled)
 	for _, mode := range []string{"write error", "body without log"} {
-		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
+		bubble := func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "lessons")
 			f := newSharedPairs(t, dir, "project:a")
 			seedImplementerLessons(f)
@@ -278,17 +294,18 @@ func caseSharedPairsFailures(t *testing.T) {
 			if got := sharedPairFile(t, dir, "pairs.md"); strings.Count(got, "## project:a/L42.0\n") != 1 {
 				t.Fatalf("repeated shared body: %q", got)
 			}
-		})
+		}
+		t.Run(mode, func(t *testing.T) { t.Parallel(); synctest.Test(t, bubble) })
 	}
 }
 
 func caseSharedPairsCancelled(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"direct", "goal review"} {
-		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
+		bubble := func(t *testing.T) {
 			checkSharedPairsCancelled(t, mode)
-		})
+		}
+		t.Run(mode, func(t *testing.T) { t.Parallel(); synctest.Test(t, bubble) })
 	}
 }
 
@@ -467,6 +484,10 @@ func assertSharedCuratorRun(t *testing.T, f *fixture, count int, status, materia
 
 func caseSharedDigestBatches(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubbleCaseSharedDigestBatches)
+}
+
+func bubbleCaseSharedDigestBatches(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "lessons")
 	f := newSharedCurator(t, dir, "project:a")
 	seedSharedCurator(t, dir, "project:a", 1, 350)
@@ -517,11 +538,17 @@ func caseSharedCurateHandoff(t *testing.T) {
 		{"CrossRoleImplementerToReviewer", "implementer"},
 		{"CrossRoleReviewerToImplementer", "reviewer"},
 	} {
-		t.Run(row.name, func(t *testing.T) {
-			t.Parallel()
+		bubble := func(t *testing.T) {
 			checkCrossRoleHandoff(t, row.role)
-		})
+		}
+		t.Run(row.name, func(t *testing.T) { t.Parallel(); synctest.Test(t, bubble) })
 	}
+	t.Run("handoff", caseSharedCurateHandoffLeaf)
+}
+
+func caseSharedCurateHandoffLeaf(t *testing.T) { synctest.Test(t, bubbleCaseSharedCurateHandoffLeaf) }
+
+func bubbleCaseSharedCurateHandoffLeaf(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "lessons")
 	a, b := newSharedCurator(t, dir, "project:a"), newSharedCurator(t, dir, "project:b")
 	seedSharedCurator(t, dir, "project:a", 1, 160)
@@ -737,10 +764,10 @@ func caseSharedCurateReleaseRace(t *testing.T) {
 	t.Run("SyncLockErrorNoNotify", checkSyncLockErrorNoNotify)
 	t.Run("SyncLockCanceledNotify", checkSyncLockCanceledNotify)
 	for _, order := range []string{"append before release", "append after release"} {
-		t.Run(order, func(t *testing.T) {
-			t.Parallel()
+		bubble := func(t *testing.T) {
 			checkSharedCurateRelease(t, order)
-		})
+		}
+		t.Run(order, func(t *testing.T) { t.Parallel(); synctest.Test(t, bubble) })
 	}
 }
 
@@ -830,6 +857,10 @@ func appendSharedCuratorMerge(t *testing.T, f *fixture) {
 
 func caseSharedCurateDeparted(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubbleCaseSharedCurateDeparted)
+}
+
+func bubbleCaseSharedCurateDeparted(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "lessons")
 	seedSharedCurator(t, dir, "project:a", 1, 160)
 	pairs := sharedPairFile(t, dir, "pairs.md")

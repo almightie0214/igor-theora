@@ -12,7 +12,7 @@ import (
 
 func checkTaskInputWindow(t *testing.T) {
 	for _, mode := range []string{"live", "stored", "oversized"} {
-		t.Run(mode, func(t *testing.T) { taskInputWindowRow(t, mode) })
+		t.Run(mode, fixtureBubble(func(t *testing.T) { taskInputWindowRow(t, mode) }))
 	}
 }
 

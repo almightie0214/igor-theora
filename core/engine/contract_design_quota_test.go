@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -13,6 +14,32 @@ import (
 )
 
 func TestDesignQuota(t *testing.T) {
+	t.Run("unanswered input", checkDesignQuotaUnanswered)
+	t.Run("answered card", checkDesignQuotaChoice)
+	for _, kind := range []string{"", "revise", "review"} {
+		testBody := func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			f := newDesignFixture(t, nil)
+			d := queueDesign(t, f, 0, "question and answer")
+			d.Model, d.Kind = `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`, kind
+			err := f.e.finishDesignTurn(f.ctx, d, 0, nil, store.DesignTurnMeta{}, &agent.RunError{Cause: &codex.ErrQuotaReached{}})
+			designOK(t, err)
+			row := readDesignTurn(t, f, d)
+			if row.Error == "" || row.Answer != "" {
+				t.Fatal(row)
+			}
+		}
+		t.Run("terminal "+kind, func(t *testing.T) { synctest.Test(t, testBody) })
+	}
+}
+
+func checkDesignQuotaUnanswered(t *testing.T) {
+	synctest.Test(t, bubbleCheckDesignQuotaUnanswered)
+}
+
+func bubbleCheckDesignQuotaUnanswered(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -80,22 +107,16 @@ func TestDesignQuota(t *testing.T) {
 	if err != nil || continuedNote(events) != 0 {
 		t.Fatal("chat turn continued an earlier run", events, err)
 	}
-	t.Run("answered card", checkDesignQuotaChoice)
-	for _, kind := range []string{"", "revise", "review"} {
-		t.Run("terminal "+kind, func(t *testing.T) {
-			d := queueDesign(t, f, 0, "question and answer")
-			d.Model, d.Kind = snapshot, kind
-			err := f.e.finishDesignTurn(f.ctx, d, 0, nil, store.DesignTurnMeta{}, &agent.RunError{Cause: &codex.ErrQuotaReached{}})
-			designOK(t, err)
-			row := readDesignTurn(t, f, d)
-			if row.Error == "" || row.Answer != "" {
-				t.Fatal(row)
-			}
-		})
-	}
 }
 
 func checkDesignQuotaChoice(t *testing.T) {
+	synctest.Test(t, bubbleCheckDesignQuotaChoice)
+}
+
+func bubbleCheckDesignQuotaChoice(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	f := newDesignFixture(t, nil)
 	snapshot := `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`
 	question, err := f.db.AcceptDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "ask", Model: snapshot, AcceptsChoices: true}, f.clock.Now())
@@ -140,11 +161,10 @@ func checkDesignQuotaChoice(t *testing.T) {
 }
 
 func TestDesignReviseModel(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-
-	t.Run("saved catalog", func(t *testing.T) {
+	testBody := func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("USERPROFILE", home)
 		f := newDesignFixture(t, nil)
 		turn := queueDesign(t, f, 0, "question")
 		designOK(t, f.db.SetDesignChatModel(f.ctx, turn.ChatID, "", f.clock.Now()))
@@ -163,7 +183,19 @@ func TestDesignReviseModel(t *testing.T) {
 				t.Fatal(model, err)
 			}
 		}
-	})
+	}
+	t.Run("saved catalog", func(t *testing.T) { synctest.Test(t, testBody) })
+	t.Run("first reviewer", checkDesignReviseFirstReviewer)
+}
+
+func checkDesignReviseFirstReviewer(t *testing.T) {
+	synctest.Test(t, bubbleCheckDesignReviseFirstReviewer)
+}
+
+func bubbleCheckDesignReviseFirstReviewer(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	f := newDesignFixture(t, nil)
 	f.writeSettings(`{"roles":{"reviewer":[{"provider":"codex","model":"first","effort":"high"},{"provider":"codex","model":"other","effort":"low"}]},"models":{"shown":["codex:first"],"capabilities":{"codex:first":{"context_tokens":1234}}}}`)
 	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1})

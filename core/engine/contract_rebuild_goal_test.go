@@ -9,6 +9,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func finishBuildTask(f *fixture, goal, id, head string) {
@@ -73,8 +74,8 @@ func assertGoalBuild(f *fixture, s *testSwitch, head string) {
 
 func caseRebuildHistoryBatch(t *testing.T) {
 	for _, count := range []int{1, 1200} {
-		t.Run(fmt.Sprint(count), func(t *testing.T) {
-			t.Parallel()
+		t.Run(fmt.Sprint(count), parallelFixtureBubble(func(t *testing.T) {
+
 			f, s := newGoalBuild(t, oneTask())
 			seedBuildHistory(f, count)
 			f.e = New(f.deps)
@@ -111,7 +112,7 @@ func caseRebuildHistoryBatch(t *testing.T) {
 				t.Fatal("unbuilt code completion did not block switching and start a build", safe, err)
 			}
 			assertGoalBuild(f, s, head)
-		})
+		}))
 	}
 }
 
@@ -171,6 +172,11 @@ func seedBuildHistory(f *fixture, count int) {
 
 func caseRebuildIntermediateDiff(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseRebuildIntermediateDiff)
+}
+
+func bubblecaseRebuildIntermediateDiff(t *testing.T) {
+
 	f, s := newGoalBuild(t, oneTask())
 	f.base = f.commit(map[string]string{"core/change.go": "original\n"})
 	f.e = New(f.deps)
@@ -188,8 +194,8 @@ func caseRebuildIntermediateDiff(t *testing.T) {
 
 func caseRebuildGoalBoundary(t *testing.T) {
 	for _, boundary := range []string{"last merge", "review pass", "restart"} {
-		t.Run(boundary, func(t *testing.T) {
-			t.Parallel()
+		t.Run(boundary, parallelFixtureBubble(func(t *testing.T) {
+
 			tasks := twoReviewTasks()
 			if boundary == "restart" {
 				tasks = oneTask()
@@ -220,14 +226,14 @@ func caseRebuildGoalBoundary(t *testing.T) {
 				f.tick()
 			}
 			assertGoalBuild(f, s, head)
-		})
+		}))
 	}
 }
 
 func caseRebuildCompletionOrder(t *testing.T) {
 	for _, order := range []string{"docs before code", "code before docs", "code before review", "comparison candidate", "comparison on main"} {
-		t.Run(order, func(t *testing.T) {
-			t.Parallel()
+		t.Run(order, parallelFixtureBubble(func(t *testing.T) {
+
 			f, s := newGoalBuild(t, twoReviewTasks())
 			if order == "docs before code" {
 				docs := f.commit(map[string]string{"docs/done.md": "documentation\n"})
@@ -279,7 +285,7 @@ func caseRebuildCompletionOrder(t *testing.T) {
 				f.tick()
 			}
 			assertGoalBuild(f, s, head)
-		})
+		}))
 	}
 }
 

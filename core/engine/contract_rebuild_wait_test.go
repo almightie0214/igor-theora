@@ -9,10 +9,16 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"testing/synctest"
 )
 
 func caseRebuildWaitStartsAttempt(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseRebuildWaitStartsAttempt)
+}
+
+func bubblecaseRebuildWaitStartsAttempt(t *testing.T) {
+
 	f := newFixture(t, twoReviewTasks(), nil)
 	selectExecution(t, f, "task", "stop", "g1/t2")
 	g := waitingGate{make(chan struct{}), make(chan struct{})}
@@ -44,7 +50,7 @@ func caseRebuildWaitStartsAttempt(t *testing.T) {
 
 func caseRebuildWaitDefersJobs(t *testing.T) {
 	for _, kind := range []string{"card", "goal-review", "goal-fix", "gate", "paused gate"} {
-		t.Run(kind, func(t *testing.T) {
+		t.Run(kind, fixtureBubble(func(t *testing.T) {
 			switch kind {
 			case "card":
 				f, h := newCardFixture(t)
@@ -64,7 +70,7 @@ func caseRebuildWaitDefersJobs(t *testing.T) {
 			case "gate", "paused gate":
 				checkRebuildWaitGate(t, kind == "paused gate")
 			}
-		})
+		}))
 	}
 }
 
@@ -150,7 +156,9 @@ func checkRebuildWaitGate(t *testing.T, paused bool) {
 	}
 }
 
-func caseRebuildWaitDesigner(t *testing.T) {
+func caseRebuildWaitDesigner(t *testing.T) { synctest.Test(t, bubblecaseRebuildWaitDesigner) }
+
+func bubblecaseRebuildWaitDesigner(t *testing.T) {
 	f := newDesignFixture(t, oneTask())
 	g := waitingGate{make(chan struct{}), make(chan struct{})}
 	f.deps.Gate = g

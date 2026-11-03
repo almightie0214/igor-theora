@@ -15,6 +15,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func TestMain(m *testing.M) {
@@ -265,19 +266,7 @@ func TestAssistantTurn(t *testing.T) {
 		{"AssistantTurnReview", caseAssistantTurnReview},
 		{"ForwardChat", caseAssistantForwardChat},
 		{"NewChat", caseAssistantNewChat},
-		{"AssistantExposedRuns", func(t *testing.T) {
-			f, _ := newAssistantFixture(t)
-			for i, payload := range []string{`{"assistant_blocked":{}}`, `{"assistant_taint":"continued"}`, `{"assistant_exposed":{"source":"read_file","call_id":"read"}}`, `{"assistant_blocked":"text","assistant_taint":{},"assistant_exposed":"text"}`, `{}`} {
-				run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
-				designOK(t, err)
-				designOK(t, f.db.AppendEvent(f.ctx, run, agent.Note, payload, f.clock.Now()))
-				exposed, err := f.db.AssistantExposedRuns(f.ctx, []int64{run, run, 0})
-				designOK(t, err)
-				if exposed[run] != (i < 3) || len(exposed) > 1 {
-					t.Fatal("exposure query selected the wrong runs", i, exposed)
-				}
-			}
-		}},
+		{"AssistantExposedRuns", checkAssistantExposedRuns},
 	})
 }
 
@@ -343,55 +332,7 @@ func TestSettingsReload(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"SettingsReloadNextRun", caseSettingsReloadNextRun},
-		{"SettingsReloadCompactionSnapshot", func(t *testing.T) {
-			f := newFixture(t, oneTask(), nil)
-			a := f.e.newAttempt(f.task("t1"), nil)
-			a.worktree = f.dir
-			a.packet.TaskID = "t1"
-			f.e.deps.RunIdleTimeout = 30 * time.Minute
-			opened := f.e.agentSpec(f.ctx, a, "implementer")
-			next := f.e.settings()
-			next.RunIdleTimeout = 45 * time.Minute
-			next.Limits.CompactionPercent = 80
-			useSettings(f, next)
-			f.e.reloadSettings(f.ctx)
-			later := f.e.agentSpec(f.ctx, a, "implementer")
-			lane := f.e.laneSpec(f.ctx, a, &laneState{index: 1}, []agent.Lane{{Paths: []string{"t1.txt"}}}, f.e.settings())
-			a.compare = &compareMeta{Role: f.e.settings().Roles.Implementer}
-			comparison := f.e.agentSpec(f.ctx, a, "implementer")
-			if comparison.RunIdleTimeout != 45*time.Minute {
-				t.Fatalf("comparison idle timeout=%v", comparison.RunIdleTimeout)
-			}
-			if opened.Limits.CompactionPercent != 50 || later.Limits.CompactionPercent != 80 || lane.Limits.CompactionPercent != 80 {
-				t.Fatal(opened.Limits, later.Limits, lane.Limits)
-			}
-			if got, want := [3]time.Duration{opened.RunIdleTimeout, later.RunIdleTimeout, lane.RunIdleTimeout}, [3]time.Duration{30 * time.Minute, 45 * time.Minute, 45 * time.Minute}; got != want {
-				t.Fatalf("idle snapshot=%v want=%v", got, want)
-			}
-			var needs []int
-			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-				needs = append(needs, req.NeedsWindow)
-				return response(toolCall("submit", map[string]any{"summary": "done", "tests_run": []string{}})), nil
-			})
-			for _, spec := range []agent.Spec{opened, later, lane} {
-				spec.Provider, spec.Sink, spec.CheckSubmit, spec.SubmitNotice = f.provider, nil, nil, nil
-				spec.Prior = &agent.Conversation{CharsPerToken: 4, Items: []codex.Item{{Kind: "message", Role: "user", Text: "ID: t1\n"}, {Kind: "message", Role: "assistant", Text: strings.Repeat("x", 100000)}}}
-				if result, err := agent.Run(f.ctx, spec); err != nil || result.Kind != "submit" {
-					t.Fatal(result.Kind, err)
-				}
-			}
-			if len(needs) != 3 || needs[1] >= needs[0] || needs[2] >= needs[0] {
-				t.Fatalf("run and lane requirements: %v", needs)
-			}
-			for _, percent := range []int{49, 96} {
-				next.Limits.CompactionPercent = percent
-				useSettings(f, next)
-				f.e.reloadSettings(f.ctx)
-				if f.e.settings().Limits.CompactionPercent != 80 {
-					t.Fatal("invalid reload replaced active percent", percent)
-				}
-			}
-		}},
+		{"SettingsReloadCompactionSnapshot", checkSettingsReloadCompactionSnapshot},
 		{"SettingsReloadRejected", caseSettingsReloadRejected},
 	})
 }
@@ -443,7 +384,9 @@ type contractInput struct {
 }
 
 // An empty measurement reports zero for both keys, not an absent key.
-func caseRetroDuplicateMetrics(t *testing.T) {
+func caseRetroDuplicateMetrics(t *testing.T) { synctest.Test(t, bubblecaseRetroDuplicateMetrics) }
+
+func bubblecaseRetroDuplicateMetrics(t *testing.T) {
 	zero := agent.Card{Title: "중복 확인", Problem: "같은 본문 함수가 없다", Improvement: "그대로 둔다", Effect: "0줄",
 		Evidence: []agent.Evidence{{Metric: "dup_groups", Value: 0}, {Metric: "dup_lines", Value: 0}}, Proposal: "Task 초안과 테스트"}
 	empty, emptyPacket, _ := retroDuplicateFixture(t, func(string) ([]Duplicate, error) { return nil, nil }, []agent.Card{zero})
@@ -517,6 +460,11 @@ func retroDuplicateFixture(t *testing.T, measure func(string) ([]Duplicate, erro
 
 func caseGoalReviewFixNarrowsTouches(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseGoalReviewFixNarrowsTouches)
+}
+
+func bubblecaseGoalReviewFixNarrowsTouches(t *testing.T) {
+
 	f := reviewTouchesFixture(t)
 	reviewEntered, reviewRelease := make(chan struct{}, 1), make(chan struct{})
 	f.provider.set("goal-review/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -618,6 +566,11 @@ func reviewTask(f *fixture, goal, id string) graph.Task {
 
 func caseGoalReviewFixTouchesUseCurrentAllowed(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseGoalReviewFixTouchesUseCurrentAllowed)
+}
+
+func bubblecaseGoalReviewFixTouchesUseCurrentAllowed(t *testing.T) {
+
 	f := reviewTouchesFixture(t)
 	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","update":[{"id":"t2","touches":["b/"],"allowed":["b/"]},{"id":"goal-review","allowed":["a/","b/"]}]}`), "human"); err != nil {
 		t.Fatal(err)
@@ -658,6 +611,11 @@ func caseGoalReviewFixTouchesUseCurrentAllowed(t *testing.T) {
 
 func caseGoalReviewTouchesWriteFailure(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseGoalReviewTouchesWriteFailure)
+}
+
+func bubblecaseGoalReviewTouchesWriteFailure(t *testing.T) {
+
 	f := reviewTouchesFixture(t)
 	entered, release := make(chan struct{}, 2), make(chan struct{})
 	f.provider.set("goal-review/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -706,6 +664,11 @@ func caseGoalReviewTouchesWriteFailure(t *testing.T) {
 
 func caseGoalReviewTouchesKeepScope(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseGoalReviewTouchesKeepScope)
+}
+
+func bubblecaseGoalReviewTouchesKeepScope(t *testing.T) {
+
 	f := reviewTouchesFixture(t)
 	before := f.task("goal-review")
 	var many []string
@@ -742,5 +705,75 @@ func briefJSON(value any) string { data, _ := json.Marshal(value); return string
 func checkInputs(t *testing.T, inputs []contractInput) {
 	for _, input := range inputs {
 		t.Run(input.name, input.run)
+	}
+}
+
+func checkSettingsReloadCompactionSnapshot(t *testing.T) {
+	synctest.Test(t, bubbleSettingsReloadCompactionSnapshot)
+}
+
+func bubbleSettingsReloadCompactionSnapshot(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	a := f.e.newAttempt(f.task("t1"), nil)
+	a.worktree = f.dir
+	a.packet.TaskID = "t1"
+	f.e.deps.RunIdleTimeout = 30 * time.Minute
+	opened := f.e.agentSpec(f.ctx, a, "implementer")
+	next := f.e.settings()
+	next.RunIdleTimeout = 45 * time.Minute
+	next.Limits.CompactionPercent = 80
+	useSettings(f, next)
+	f.e.reloadSettings(f.ctx)
+	later := f.e.agentSpec(f.ctx, a, "implementer")
+	lane := f.e.laneSpec(f.ctx, a, &laneState{index: 1}, []agent.Lane{{Paths: []string{"t1.txt"}}}, f.e.settings())
+	a.compare = &compareMeta{Role: f.e.settings().Roles.Implementer}
+	comparison := f.e.agentSpec(f.ctx, a, "implementer")
+	if comparison.RunIdleTimeout != 45*time.Minute {
+		t.Fatalf("comparison idle timeout=%v", comparison.RunIdleTimeout)
+	}
+	if opened.Limits.CompactionPercent != 50 || later.Limits.CompactionPercent != 80 || lane.Limits.CompactionPercent != 80 {
+		t.Fatal(opened.Limits, later.Limits, lane.Limits)
+	}
+	if got, want := [3]time.Duration{opened.RunIdleTimeout, later.RunIdleTimeout, lane.RunIdleTimeout}, [3]time.Duration{30 * time.Minute, 45 * time.Minute, 45 * time.Minute}; got != want {
+		t.Fatalf("idle snapshot=%v want=%v", got, want)
+	}
+	var needs []int
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		needs = append(needs, req.NeedsWindow)
+		return response(toolCall("submit", map[string]any{"summary": "done", "tests_run": []string{}})), nil
+	})
+	for _, spec := range []agent.Spec{opened, later, lane} {
+		spec.Provider, spec.Sink, spec.CheckSubmit, spec.SubmitNotice = f.provider, nil, nil, nil
+		spec.Prior = &agent.Conversation{CharsPerToken: 4, Items: []codex.Item{{Kind: "message", Role: "user", Text: "ID: t1\n"}, {Kind: "message", Role: "assistant", Text: strings.Repeat("x", 100000)}}}
+		if result, err := agent.Run(f.ctx, spec); err != nil || result.Kind != "submit" {
+			t.Fatal(result.Kind, err)
+		}
+	}
+	if len(needs) != 3 || needs[1] >= needs[0] || needs[2] >= needs[0] {
+		t.Fatalf("run and lane requirements: %v", needs)
+	}
+	for _, percent := range []int{49, 96} {
+		next.Limits.CompactionPercent = percent
+		useSettings(f, next)
+		f.e.reloadSettings(f.ctx)
+		if f.e.settings().Limits.CompactionPercent != 80 {
+			t.Fatal("invalid reload replaced active percent", percent)
+		}
+	}
+}
+
+func checkAssistantExposedRuns(t *testing.T) { synctest.Test(t, bubbleAssistantExposedRuns) }
+
+func bubbleAssistantExposedRuns(t *testing.T) {
+	f, _ := newAssistantFixture(t)
+	for i, payload := range []string{`{"assistant_blocked":{}}`, `{"assistant_taint":"continued"}`, `{"assistant_exposed":{"source":"read_file","call_id":"read"}}`, `{"assistant_blocked":"text","assistant_taint":{},"assistant_exposed":"text"}`, `{}`} {
+		run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
+		designOK(t, err)
+		designOK(t, f.db.AppendEvent(f.ctx, run, agent.Note, payload, f.clock.Now()))
+		exposed, err := f.db.AssistantExposedRuns(f.ctx, []int64{run, run, 0})
+		designOK(t, err)
+		if exposed[run] != (i < 3) || len(exposed) > 1 {
+			t.Fatal("exposure query selected the wrong runs", i, exposed)
+		}
 	}
 }

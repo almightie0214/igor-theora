@@ -10,6 +10,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func TestAttemptReturn(t *testing.T) {
@@ -21,7 +22,7 @@ func TestAttemptReturn(t *testing.T) {
 		{"capture internal request", "request", "reset", graph.InternalError},
 		{"capture exhausted conflict", "request", "paused", graph.MergeConflict},
 	} {
-		t.Run(row.name, func(t *testing.T) { checkAttemptReturn(t, row.state, row.entry, row.failure) })
+		t.Run(row.name, fixtureBubble(func(t *testing.T) { checkAttemptReturn(t, row.state, row.entry, row.failure) }))
 	}
 	t.Run("split after a retry", checkAttemptReturnSplit)
 	t.Run("nonconsuming and continuation", checkAttemptReturnExcluded)
@@ -62,7 +63,9 @@ func attemptReturnResult(kind graph.Failure) string {
 }
 
 // checkAttemptReturnSplit records one retry and splits the exhausted retry that follows it.
-func checkAttemptReturnSplit(t *testing.T) {
+func checkAttemptReturnSplit(t *testing.T) { synctest.Test(t, bubblecheckAttemptReturnSplit) }
+
+func bubblecheckAttemptReturnSplit(t *testing.T) {
 	f, a, second := splitRetryFixture(t, "id corrected")
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requireText(t, requestText(req), "Kind: failure")
@@ -121,7 +124,7 @@ func checkAttemptReturnExcluded(t *testing.T) {
 		{"provider", "implement", `{}`, graph.ProviderUnavailable},
 		{"publication", "merge", `{"publication_unknown":true}`, graph.MergeRaced},
 	} {
-		t.Run(row.name, func(t *testing.T) {
+		t.Run(row.name, fixtureBubble(func(t *testing.T) {
 			f, a, source := attemptAdviceFixture(t, row.stage, row.kind, row.result)
 			prior, err := f.e.resume(f.ctx, a.task)
 			// A nonconsuming source never opens the failure-choice entry; the restart reads the recorded stage instead.
@@ -135,7 +138,7 @@ func checkAttemptReturnExcluded(t *testing.T) {
 			if countAttemptAdvice(t, f, source, false) != 0 || f.provider.count("t1/reviewer") != 0 || f.task("t1").Attempt != 1 {
 				t.Fatal("nonconsuming request produced a judgment")
 			}
-		})
+		}))
 	}
 }
 
@@ -220,7 +223,7 @@ func countAttemptNotes(events []store.Event, key string) int {
 
 func checkAttemptReturnStale(t *testing.T) {
 	for _, mutation := range []string{"execution_selected=0", "spec='changed'"} {
-		t.Run(mutation, func(t *testing.T) {
+		t.Run(mutation, fixtureBubble(func(t *testing.T) {
 			f, a, source := attemptAdviceFixture(t, "capture", graph.EmptyCandidate, `{}`)
 			_, err := f.db.RecordAttemptAdvice(f.ctx, ref(a.task), source, f.clock.Now())
 			designOK(t, err)
@@ -236,11 +239,13 @@ func checkAttemptReturnStale(t *testing.T) {
 			if f.provider.requestCount() != 0 || f.task("t1").Attempt != 1 {
 				t.Fatal("stale choice ran", out)
 			}
-		})
+		}))
 	}
 }
 
-func checkAttemptReturnProduction(t *testing.T) {
+func checkAttemptReturnProduction(t *testing.T) { synctest.Test(t, bubblecheckAttemptReturnProduction) }
+
+func bubblecheckAttemptReturnProduction(t *testing.T) {
 	f := flowFixture(t)
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		return response(attemptAdviceReply(flowRequestID(req), "split")), nil

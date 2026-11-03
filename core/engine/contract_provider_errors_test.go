@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -34,14 +35,14 @@ func TestProviderAdmission(t *testing.T) {
 		{"refresh failed", codex.Response{Status: "failed", Error: "refusal"}, nil, false, true},
 		{"refresh completed", codex.Response{Status: "completed"}, nil, true, true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(tc.name, fixtureBubble(func(t *testing.T) {
 
 			if tc.refresh {
 				checkRefreshAdmission(t, tc.resp, tc.err, tc.pause)
 				return
 			}
 			checkProviderAdmission(t, tc.resp, tc.err, tc.pause)
-		})
+		}))
 	}
 	for _, tc := range []struct {
 		name string
@@ -59,6 +60,11 @@ func TestProviderAdmission(t *testing.T) {
 
 func caseAdmissionEmptyRoles(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseAdmissionEmptyRoles)
+}
+
+func bubblecaseAdmissionEmptyRoles(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	ready := f.e.settings()
 	f.deps.Roles = Roles{}
@@ -74,6 +80,11 @@ func caseAdmissionEmptyRoles(t *testing.T) {
 
 func caseAdmissionRequiredRole(t *testing.T, role string, reload bool) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) { checkAdmissionRequiredRole(t, role, reload) })
+}
+
+func checkAdmissionRequiredRole(t *testing.T, role string, reload bool) {
+
 	f := newFixture(t, oneTask(), nil)
 	ready := f.e.settings()
 	missing := ready

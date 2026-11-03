@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
 	"time"
 )
 
@@ -56,8 +57,8 @@ func (g *rebuildReadGit) BuildChanged(ctx context.Context, revision, head string
 
 func caseRebuildGitCancel(t *testing.T) {
 	for _, method := range []string{"CommitsBetween", "BuildChanged"} {
-		t.Run(method, func(t *testing.T) {
-			t.Parallel()
+		t.Run(method, parallelFixtureBubble(func(t *testing.T) {
+
 			f, _ := newGoalBuild(t, oneTask())
 			f.tick()
 			head := f.commit(map[string]string{"core/change.go": "new binary\n"})
@@ -72,13 +73,13 @@ func caseRebuildGitCancel(t *testing.T) {
 			if len(f.calls(method)) != 1 || f.e.building != nil || f.e.buildTried != f.base || strings.Contains(f.log.String(), `"msg":"automatic rebuild failed"`) {
 				t.Fatal("canceled judgment was not exercised or consumed a switch point", f.log.String())
 			}
-		})
+		}))
 	}
 }
 
 func caseRebuildGitRetry(t *testing.T) {
 	for _, method := range []string{"RemoteHead", "CommitExists", "CommitsBetween", "BuildChanged"} {
-		t.Run(method, func(t *testing.T) {
+		t.Run(method, fixtureBubble(func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			f.deps.Revision = func() string { return f.base }
 			f.deps.BinaryPath = filepath.Join(t.TempDir(), "theora")
@@ -120,6 +121,6 @@ func caseRebuildGitRetry(t *testing.T) {
 			if strings.Count(f.log.String(), `"msg":"automatic rebuild failed"`) != 1 {
 				t.Fatal("successful retry reported a rebuild failure", f.log.String())
 			}
-		})
+		}))
 	}
 }

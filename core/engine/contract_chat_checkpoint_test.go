@@ -15,6 +15,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func TestChatCheckpoint(t *testing.T) {
@@ -48,7 +49,9 @@ func completeChatInput(t *testing.T, f *fixture, turn store.DesignTurn, answer s
 	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "{}", f.clock.Now()))
 }
 
-func checkChatCheckpointAuto(t *testing.T) {
+func checkChatCheckpointAuto(t *testing.T) { synctest.Test(t, bubblecheckChatCheckpointAuto) }
+
+func bubblecheckChatCheckpointAuto(t *testing.T) {
 
 	f, chat := newAssistantFixture(t)
 	first := queueDesign(t, f, chat, "history user 0")
@@ -106,7 +109,7 @@ func checkChatCheckpointAuto(t *testing.T) {
 
 func checkChatCheckpointNameBudget(t *testing.T) {
 	for _, name := range []string{"", strings.Repeat("별", 20)} {
-		t.Run(fmt.Sprintf("name length %d", len([]rune(name))), func(t *testing.T) {
+		t.Run(fmt.Sprintf("name length %d", len([]rune(name))), fixtureBubble(func(t *testing.T) {
 			f, chat := newAssistantFixture(t)
 			f.writeSettings(fmt.Sprintf(`{"assistant":{"name":%q,"mode":"sandbox","folders":[],"rules":[],"detect_threshold":0.8}}`, name))
 			for i := 0; i < 2; i++ {
@@ -128,7 +131,7 @@ func checkChatCheckpointNameBudget(t *testing.T) {
 			if summarized != (name != "") || readDesignTurn(t, f, turn).Answer != "done" {
 				t.Fatal("compaction threshold omitted the display name", summarized)
 			}
-		})
+		}))
 	}
 }
 
@@ -164,7 +167,9 @@ func assertChatCompactionNote(t *testing.T, events []store.Event, removed int) {
 	t.Fatal("missing compaction note")
 }
 
-func checkChatCheckpointManual(t *testing.T) {
+func checkChatCheckpointManual(t *testing.T) { synctest.Test(t, bubblecheckChatCheckpointManual) }
+
+func bubblecheckChatCheckpointManual(t *testing.T) {
 
 	f, chat := newAssistantFixture(t)
 	f.writeSettings(`{"assistant":{"name":"나래","mode":"sandbox","folders":[],"rules":[],"detect_threshold":0.8}}`)
@@ -296,7 +301,7 @@ func checkChatContextReset(t *testing.T, f *fixture, chat int64) {
 
 func checkChatCheckpointFailures(t *testing.T) {
 	for _, name := range []string{"provider", "invalid json", "no reduction"} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(name, fixtureBubble(func(t *testing.T) {
 
 			f, chat := newAssistantFixture(t)
 			for i := 0; i < 2; i++ {
@@ -340,13 +345,13 @@ func checkChatCheckpointFailures(t *testing.T) {
 			if !found {
 				t.Fatal("missing compaction_failed note")
 			}
-		})
+		}))
 	}
 }
 
 func checkChatCheckpointTriedUsage(t *testing.T) {
 	for _, failed := range []bool{false, true} {
-		t.Run(fmt.Sprintf("failed=%t", failed), func(t *testing.T) {
+		t.Run(fmt.Sprintf("failed=%t", failed), fixtureBubble(func(t *testing.T) {
 
 			f, chat := newAssistantFixture(t)
 			f.e = New(f.deps)
@@ -394,11 +399,13 @@ func checkChatCheckpointTriedUsage(t *testing.T) {
 			if (c.Checkpoint == "") != failed {
 				t.Fatal("wrong summary outcome", c.Checkpoint)
 			}
-		})
+		}))
 	}
 }
 
-func checkChatCheckpointResetRace(t *testing.T) {
+func checkChatCheckpointResetRace(t *testing.T) { synctest.Test(t, bubblecheckChatCheckpointResetRace) }
+
+func bubblecheckChatCheckpointResetRace(t *testing.T) {
 
 	f, chat := newAssistantFixture(t)
 	first := queueDesign(t, f, chat, "material before reset")
@@ -429,6 +436,10 @@ func checkChatCheckpointResetRace(t *testing.T) {
 }
 
 func checkChatCompactedTurnRestart(t *testing.T) {
+	synctest.Test(t, bubblecheckChatCompactedTurnRestart)
+}
+
+func bubblecheckChatCompactedTurnRestart(t *testing.T) {
 	f, chat := newAssistantFixture(t)
 	for i := 0; i < 2; i++ {
 		turn := queueDesign(t, f, chat, fmt.Sprintf("history %d", i))
@@ -518,7 +529,9 @@ func finishChatCompactedTurn(t *testing.T, f *fixture, turn store.DesignTurn, fi
 	}
 }
 
-func checkChatCompactRestart(t *testing.T) {
+func checkChatCompactRestart(t *testing.T) { synctest.Test(t, bubblecheckChatCompactRestart) }
+
+func bubblecheckChatCompactRestart(t *testing.T) {
 
 	f, chat := newAssistantFixture(t)
 	first := queueDesign(t, f, chat, "material")

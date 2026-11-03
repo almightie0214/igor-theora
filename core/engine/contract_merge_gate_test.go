@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 type mergedCheck struct {
@@ -53,7 +54,13 @@ func goPackageFailure(stdout, stderr string) gate.CommandResult {
 
 func caseMergedGateRerunRecordsTree(t *testing.T) {
 	t.Parallel()
+	t.Run("rerun records tree", caseMergedGateRerunLeaf)
+	t.Run("ineligible", caseMergedGateIneligible)
+}
 
+func caseMergedGateRerunLeaf(t *testing.T) { synctest.Test(t, bubbleCaseMergedGateRerunLeaf) }
+
+func bubbleCaseMergedGateRerunLeaf(t *testing.T) {
 	command := goPackageFailure(strings.Repeat("log\n", 20000)+"--- FAIL: TestOther\nFAIL\nFAIL\texample.org/project/other\t0.123s\n", "FAIL\texample.org/project/second\t1.200s\n")
 	f, g := newMergedCheck(t, command, "changed/file.go")
 	g.before = func(n int) error {
@@ -79,12 +86,16 @@ func caseMergedGateRerunRecordsTree(t *testing.T) {
 		t.Fatal("retry did not check and integrate the same merged tree")
 	}
 	assertMergedGateRows(t, gates[1:], merges[0], g.trees[0])
+}
 
-	t.Run("ineligible", func(t *testing.T) {
-		t.Parallel()
-		f, g := newMergedCheck(t, goPackageFailure("FAIL\texample.org/project/other\t0.100s\n", ""), "other/file.go")
-		assertNoMergedRerun(t, f, g)
-	})
+func caseMergedGateIneligible(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, bubbleCaseMergedGateIneligible)
+}
+
+func bubbleCaseMergedGateIneligible(t *testing.T) {
+	f, g := newMergedCheck(t, goPackageFailure("FAIL\texample.org/project/other\t0.100s\n", ""), "other/file.go")
+	assertNoMergedRerun(t, f, g)
 }
 
 func assertNoMergedRerun(t *testing.T, f *fixture, g *mergedCheck) {

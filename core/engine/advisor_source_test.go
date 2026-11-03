@@ -15,7 +15,7 @@ func checkAdvisorSourceIdentity(t *testing.T) {
 		{"missing decision", "decision", "decision"},
 		{"missing question", "question", "question"},
 	} {
-		t.Run(test.name, func(t *testing.T) {
+		t.Run(test.name, fixtureBubble(func(t *testing.T) {
 			f, a, _, _ := advisorFixture(t)
 			owner := *a
 			if test.name == "wrong decision owner" || test.name == "wrong question owner" {
@@ -41,6 +41,6 @@ func checkAdvisorSourceIdentity(t *testing.T) {
 			if err != nil || after != before || len(laneRows(t, f, a.runID)) != 0 {
 				t.Fatal("rejected source left a child or log", before, after, err)
 			}
-		})
+		}))
 	}
 }

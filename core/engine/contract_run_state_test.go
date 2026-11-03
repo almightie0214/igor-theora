@@ -13,6 +13,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"testing/synctest"
 )
 
 func readState(t *testing.T, f *fixture) runState {
@@ -27,7 +28,9 @@ func readState(t *testing.T, f *fixture) runState {
 	return state
 }
 
-func caseRunStateShowsAuthPause(t *testing.T) {
+func caseRunStateShowsAuthPause(t *testing.T) { synctest.Test(t, bubblecaseRunStateShowsAuthPause) }
+
+func bubblecaseRunStateShowsAuthPause(t *testing.T) {
 
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Revision = func() string { return f.base }
@@ -66,6 +69,10 @@ func caseRunStateShowsAuthPause(t *testing.T) {
 }
 
 func caseRunStateWriteFailureDoesNotStopAdmission(t *testing.T) {
+	synctest.Test(t, bubblecaseRunStateWriteFailureDoesNotStopAdmission)
+}
+
+func bubblecaseRunStateWriteFailureDoesNotStopAdmission(t *testing.T) {
 
 	f := newFixture(t, oneTask(), nil)
 	if err := os.Mkdir(filepath.Join(f.dir, ".theora", "data", "run.state"), 0700); err != nil {
@@ -96,8 +103,8 @@ func caseRebuildHostSource(t *testing.T) {
 		if enabled {
 			name = "source"
 		}
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+		t.Run(name, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newFixture(t, oneTask(), nil)
 			enableBuild(f)
 			s := &testSwitch{enabled: enabled}
@@ -131,7 +138,7 @@ func caseRebuildHostSource(t *testing.T) {
 			if len(s.heads) != 1 || f.e.switching != nil {
 				t.Fatal("source did not leave the host in charge while implementing")
 			}
-		})
+		}))
 	}
 	t.Run("ended engines", caseRebuildHostClosed)
 }
@@ -149,8 +156,8 @@ func caseRebuildHostClosed(t *testing.T) {
 		if stopped {
 			name = "stopped"
 		}
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+		t.Run(name, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newFixture(t, oneTask(), nil)
 			enableBuild(f)
 			f.e.deps.Switch = &testSwitch{enabled: true, pending: true}
@@ -180,12 +187,14 @@ func caseRebuildHostClosed(t *testing.T) {
 			if err != nil || safe || readErr != nil || string(body) != "accepted candidate" {
 				t.Fatalf("ended engine changed build ownership: safe=%t error=%v candidate=%q read=%v", safe, err, body, readErr)
 			}
-		})
+		}))
 	}
 }
 
-func caseRebuildHostSafety(t *testing.T) {
-	t.Parallel()
+func caseRebuildHostSafety(t *testing.T) { t.Parallel(); synctest.Test(t, bubblecaseRebuildHostSafety) }
+
+func bubblecaseRebuildHostSafety(t *testing.T) {
+
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
 	g := waitingGate{make(chan struct{}), make(chan struct{})}
 	s := &testSwitch{}
@@ -264,7 +273,9 @@ func caseRunState(t *testing.T) {
 	t.Run("Failures", caseRunStateFailures)
 }
 
-func caseRunStateColdDone(t *testing.T) {
+func caseRunStateColdDone(t *testing.T) { synctest.Test(t, bubblecaseRunStateColdDone) }
+
+func bubblecaseRunStateColdDone(t *testing.T) {
 
 	f := newFixture(t, oneTask(), nil)
 	f.deps.ColdDone = 123
@@ -275,8 +286,10 @@ func caseRunStateColdDone(t *testing.T) {
 	}
 }
 
-func caseRunStateChanges(t *testing.T) {
-	t.Parallel()
+func caseRunStateChanges(t *testing.T) { t.Parallel(); synctest.Test(t, bubblecaseRunStateChanges) }
+
+func bubblecaseRunStateChanges(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	path := filepath.Join(f.dir, ".theora", "data", "run.state")
 	var notices int
@@ -336,6 +349,11 @@ func caseRunStateFailures(t *testing.T) {
 
 func caseRunStateEncodeError(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseRunStateEncodeError)
+}
+
+func bubblecaseRunStateEncodeError(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	var notices int
 	f.e.deps.StateChanged = func() { notices++ }
@@ -356,8 +374,10 @@ func caseRunStateEncodeError(t *testing.T) {
 	}
 }
 
-func caseRunStateReadError(t *testing.T) {
-	t.Parallel()
+func caseRunStateReadError(t *testing.T) { t.Parallel(); synctest.Test(t, bubblecaseRunStateReadError) }
+
+func bubblecaseRunStateReadError(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	var notices int
 	f.e.deps.StateChanged = func() { notices++ }
@@ -379,6 +399,11 @@ func caseRunStateReadError(t *testing.T) {
 
 func caseRunStateWriteError(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseRunStateWriteError)
+}
+
+func bubblecaseRunStateWriteError(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	root := filepath.Join(f.dir, "blocked")
 	dir := filepath.Join(root, ".theora", "data")

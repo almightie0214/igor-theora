@@ -64,10 +64,10 @@ func wikiCheckoutAttempt(f *fixture) *attemptState {
 func wikiCheckout(t *testing.T) {
 	t.Parallel()
 	for _, changed := range []string{"", "docs/wiki/human/note.md", "docs/wiki/.gitignore"} {
-		t.Run(changed, func(t *testing.T) {
-			t.Parallel()
+		t.Run(changed, parallelFixtureBubble(func(t *testing.T) {
+
 			wikiCheckoutRun(t, changed)
-		})
+		}))
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"testing/synctest"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -20,6 +21,13 @@ import (
 
 func caseCompareAttemptPinsBaseAndModel(t *testing.T) {
 	t.Parallel()
+	t.Run("pinned base and model", caseComparePinnedLeaf)
+	t.Run("ref-write-fails", caseCompareRefWriteFails)
+}
+
+func caseComparePinnedLeaf(t *testing.T) { t.Parallel(); synctest.Test(t, bubbleCaseComparePinnedLeaf) }
+
+func bubbleCaseComparePinnedLeaf(t *testing.T) {
 	f := newCompareFixture(t, "t1")
 	base := f.base
 	main := f.commit(map[string]string{"main-only.txt": "original answer\n", "theora.gate.json": gateFile(gateArgs("fail"))})
@@ -50,40 +58,44 @@ func caseCompareAttemptPinsBaseAndModel(t *testing.T) {
 	if retained, err := f.git.CompareRef(f.ctx, task.GoalID, task.ID, ""); err != nil || retained != task.MergedCommit {
 		t.Fatal("compare candidate lost after cleanup", retained, task.MergedCommit, err)
 	}
-	t.Run("ref-write-fails", func(t *testing.T) {
-		t.Parallel()
-		f := newCompareFixture(t, "t1")
-		f.e.deps.Git = compareRefDenied{Git: f.git}
+}
 
-		prepareAttemptChoices(t, f)
-		f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-		a := f.e.newAttempt(f.task("t1"), nil)
-		err := f.e.runAttemptStages(f.ctx, a, true)
-		designOK(t, f.e.closeStage(f.ctx, a, err, ""))
-		if task := f.task("t1"); task.MergedCommit != "" {
-			t.Fatal("unretained candidate completed", task)
-		}
-		reviews := runsAt(f.runs("t1"), "review")
-		if len(reviews) != 1 || reviews[0].Status != "failed" || !strings.Contains(reviews[0].Result, "compare ref denied") {
-			t.Fatal("ref failure was reported as review success", reviews)
-		}
-	})
+func caseCompareRefWriteFails(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, bubbleCaseCompareRefWriteFails)
+}
+
+func bubbleCaseCompareRefWriteFails(t *testing.T) {
+	f := newCompareFixture(t, "t1")
+	f.e.deps.Git = compareRefDenied{Git: f.git}
+
+	prepareAttemptChoices(t, f)
+	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("t1"), nil)
+	err := f.e.runAttemptStages(f.ctx, a, true)
+	designOK(t, f.e.closeStage(f.ctx, a, err, ""))
+	if task := f.task("t1"); task.MergedCommit != "" {
+		t.Fatal("unretained candidate completed", task)
+	}
+	reviews := runsAt(f.runs("t1"), "review")
+	if len(reviews) != 1 || reviews[0].Status != "failed" || !strings.Contains(reviews[0].Result, "compare ref denied") {
+		t.Fatal("ref failure was reported as review success", reviews)
+	}
 }
 
 func caseCompareGrade(t *testing.T) {
-	t.Run("changed-lines", func(t *testing.T) {
-		t.Parallel()
+	bubble := func(t *testing.T) {
 		f := newFixture(t, oneTask(), nil)
 		before := f.commit(map[string]string{"answer.txt": "answer\n"})
 		after := f.commit(map[string]string{"answer.txt": "changed\n", "binary-name": "\x00data"})
 		if lines, err := f.e.gradeLines(f.ctx, before, after); err != nil || lines != 2 {
 			t.Fatal("grade lines must add insertions and deletions, excluding binary", lines, err)
 		}
-	})
+	}
+	t.Run("changed-lines", func(t *testing.T) { t.Parallel(); synctest.Test(t, bubble) })
 	for _, verdict := range []string{"pass", "changes_requested"} {
-		t.Run(verdict, func(t *testing.T) {
-			t.Parallel()
+		bubble := func(t *testing.T) {
 			f := newCompareFixture(t, "t1")
 			arm := compareArmSetup(t, f)
 			meta, err := json.Marshal(arm.compare)
@@ -135,7 +147,8 @@ func caseCompareGrade(t *testing.T) {
 			if len(runsAt(f.runs("t1"), "grade")) != 1 {
 				t.Fatal("successful grade repeated after reset")
 			}
-		})
+		}
+		t.Run(verdict, func(t *testing.T) { t.Parallel(); synctest.Test(t, bubble) })
 	}
 }
 
@@ -197,8 +210,7 @@ func compareGradeTask(t *testing.T, f *fixture, mode string) {
 
 func caseCompareGradeFailures(t *testing.T) {
 	for _, mode := range []string{"failure", "missing", "different", "auth", "stop", "reset"} {
-		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
+		bubble := func(t *testing.T) {
 			f := newCompareFixture(t, "t1")
 			compareGradeTask(t, f, mode)
 			entered := make(chan struct{})
@@ -241,14 +253,14 @@ func caseCompareGradeFailures(t *testing.T) {
 			if mode == "auth" && (!f.e.authPaused || f.e.authRole().Model != "grader") {
 				t.Fatal("grade authentication used arm role", f.e.authRole())
 			}
-		})
+		}
+		t.Run(mode, func(t *testing.T) { t.Parallel(); synctest.Test(t, bubble) })
 	}
 }
 
 func caseCompareRoleRuns(t *testing.T) {
 	for _, lanes := range []bool{true, false} {
-		t.Run(fmt.Sprintf("lanes-%t", lanes), func(t *testing.T) {
-			t.Parallel()
+		bubble := func(t *testing.T) {
 			f := newCompareFixture(t, "t1")
 			a := compareArmSetup(t, f)
 			if !lanes {
@@ -276,7 +288,8 @@ func caseCompareRoleRuns(t *testing.T) {
 			if f.provider.count("t1/reviewer") != 0 || f.task("t1").Attempt != 1 {
 				t.Fatal("arm fell back to configured reviewer", f.task("t1"))
 			}
-		})
+		}
+		t.Run(fmt.Sprintf("lanes-%t", lanes), func(t *testing.T) { t.Parallel(); synctest.Test(t, bubble) })
 	}
 }
 
@@ -352,8 +365,7 @@ func checkCompareRequest(t *testing.T, req codex.Request, role string, search bo
 
 func caseCompareAuthModels(t *testing.T) {
 	for _, role := range []string{"implementer", "lane", "reviewer", "cause", "implement-finish", "review-finish"} {
-		t.Run(role, func(t *testing.T) {
-			t.Parallel()
+		bubble := func(t *testing.T) {
 			f := newCompareFixture(t, "t1")
 			a := laneAttempt(t, f)
 			a.compare = compareArmSetup(t, f).compare
@@ -397,7 +409,8 @@ func caseCompareAuthModels(t *testing.T) {
 			if !paused || !reflect.DeepEqual(got, model) {
 				t.Fatal("authentication pause lost arm chain", paused, got, model)
 			}
-		})
+		}
+		t.Run(role, func(t *testing.T) { t.Parallel(); synctest.Test(t, bubble) })
 	}
 }
 
@@ -420,8 +433,7 @@ func caseCompareMetadataRejected(t *testing.T) {
 		texts = append(texts, string(data))
 	}
 	for _, text := range texts {
-		t.Run(text, func(t *testing.T) {
-			t.Parallel()
+		bubble := func(t *testing.T) {
 			f := newCompareFixture(t, "t1")
 			scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id=? AND id='t1'", text, f.goalID)
 
@@ -438,13 +450,18 @@ func caseCompareMetadataRejected(t *testing.T) {
 			if f.provider.count("t1/implementer") != 0 || f.provider.count("t1/reviewer") != 0 {
 				t.Fatal("invalid compare reached provider")
 			}
-		})
+		}
+		t.Run(text, func(t *testing.T) { t.Parallel(); synctest.Test(t, bubble) })
 	}
 }
 
 // A comparison stop pauses running arms like any Task stop; a later start continues the same attempt, and the paused Goal can be closed meanwhile.
 func caseCompareStopPausesRunningArms(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubbleCaseCompareStopPausesRunningArms)
+}
+
+func bubbleCaseCompareStopPausesRunningArms(t *testing.T) {
 	f := newCompareFixture(t, "t1")
 	clearSelection(t, f)
 	entered := make(chan struct{})

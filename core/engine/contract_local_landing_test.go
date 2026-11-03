@@ -9,10 +9,16 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"testing/synctest"
 )
 
 func caseLocalModeDirtyCheckoutDelaysAdvance(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseLocalModeDirtyCheckoutDelaysAdvance)
+}
+
+func bubblecaseLocalModeDirtyCheckoutDelaysAdvance(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	g := localAdvanceGit{Git: f.git, dirty: true}
 	f.e.deps.Git = &g
@@ -59,6 +65,11 @@ func (g *localAdvanceGit) IsAncestor(ctx context.Context, from, to string) (bool
 
 func caseLocalMainAncestryRetry(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseLocalMainAncestryRetry)
+}
+
+func bubblecaseLocalMainAncestryRetry(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	f.e.startAfter = f.clock.Now().Add(time.Hour)
 	if err := f.e.Reset(f.ctx); err != nil {

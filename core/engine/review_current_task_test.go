@@ -14,10 +14,10 @@ import (
 func TestReviewCurrentTask(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"updated_scope", "unchanged_scope", "review_evidence"} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+		t.Run(name, parallelFixtureBubble(func(t *testing.T) {
+
 			checkReviewCurrentTask(t, name)
-		})
+		}))
 	}
 }
 

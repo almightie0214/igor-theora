@@ -16,6 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 type handoverCommand struct {
@@ -43,7 +44,7 @@ func inboxFailRun(f *fixture, id, stage string, failure graph.Failure) int64 {
 
 func assistantTurnHandover(t *testing.T) {
 	for _, mode := range []string{"ask allow", "ask deny", "allow judged", "allow blocked", "deny priority", "restart", "unowned"} {
-		t.Run(mode, func(t *testing.T) { checkAssistantHandover(t, mode) })
+		t.Run(mode, fixtureBubble(func(t *testing.T) { checkAssistantHandover(t, mode) }))
 	}
 }
 
@@ -255,7 +256,9 @@ func checkUnownedHandover(t *testing.T, f *fixture, original store.DesignTurn, j
 	}
 }
 
-func checkDesignHandoverCarry(t *testing.T) {
+func checkDesignHandoverCarry(t *testing.T) { synctest.Test(t, bubblecheckDesignHandoverCarry) }
+
+func bubblecheckDesignHandoverCarry(t *testing.T) {
 	f, _ := newAssistantFixture(t, graph.Task{ID: "t1", Touches: []string{"one"}})
 	first := seedAssistantHandover(t, f)
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {

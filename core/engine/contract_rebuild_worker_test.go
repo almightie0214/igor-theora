@@ -13,6 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"testing/synctest"
 )
 
 func commitBuildFile(f *fixture, path, body string) {
@@ -36,6 +37,11 @@ func awaitBuild(f *fixture, job *buildJob) {
 
 func caseRebuildWorkerAllowsCompletedAttempts(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseRebuildWorkerAllowsCompletedAttempts)
+}
+
+func bubblecaseRebuildWorkerAllowsCompletedAttempts(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	f.deps.BinaryPath = filepath.Join(t.TempDir(), "theora")
 	f.deps.Revision = func() string { return f.base }
@@ -78,8 +84,8 @@ func caseRebuildWorkerAllowsCompletedAttempts(t *testing.T) {
 func caseRebuildPublication(t *testing.T) {
 	t.Parallel()
 	for _, outcome := range []string{"success", "build-exit", "build-error", "version-exit", "version-mismatch"} {
-		t.Run(outcome, func(t *testing.T) {
-			t.Parallel()
+		t.Run(outcome, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newFixture(t, oneTask(), nil)
 			enableBuild(f)
 			if err := f.e.initRebuild(f.ctx); err != nil {
@@ -112,13 +118,15 @@ func caseRebuildPublication(t *testing.T) {
 					t.Fatalf("build %s=%q error=%v; want %q", name, body, err, want)
 				}
 			}
-		})
+		}))
 	}
 	t.Run("worktree preparation", caseRebuildTreePreparation)
 	t.Run("source_root", checkRebuildSourceRoot)
 }
 
-func checkRebuildSourceRoot(t *testing.T) {
+func checkRebuildSourceRoot(t *testing.T) { synctest.Test(t, bubblecheckRebuildSourceRoot) }
+
+func bubblecheckRebuildSourceRoot(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	head := f.commit(map[string]string{"go.mod": "module github.com/almightie0214/igor-theora\n"})
 	enableBuild(f)
@@ -228,8 +236,8 @@ func (g buildCheckoutErrorGit) CheckoutDetached(context.Context, string, string)
 
 func caseRebuildTreePreparation(t *testing.T) {
 	for _, input := range []string{"owner only", "checkout failure", "unowned directory"} {
-		t.Run(input, func(t *testing.T) {
-			t.Parallel()
+		t.Run(input, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newFixture(t, oneTask(), nil)
 			enableBuild(f)
 			path := filepath.Join(f.dir, ".theora", "worktrees", "build")
@@ -265,7 +273,7 @@ func caseRebuildTreePreparation(t *testing.T) {
 			if err != nil || !os.SameFile(before, after) {
 				t.Fatalf("failed preparation replaced build directory: %v", err)
 			}
-		})
+		}))
 	}
 }
 
@@ -336,7 +344,7 @@ func checkBuildFiles(t *testing.T, binary, build, candidate string) {
 
 func caseRebuildStartupFiles(t *testing.T) {
 	for _, input := range []string{"source", "other", "lockbusy"} {
-		t.Run(input, func(t *testing.T) {
+		t.Run(input, fixtureBubble(func(t *testing.T) {
 			if input == "lockbusy" {
 				caseRebuildStartupBusy(t)
 				return
@@ -363,6 +371,6 @@ func caseRebuildStartupFiles(t *testing.T) {
 				want = ""
 			}
 			checkBuildFiles(t, f.deps.BinaryPath, want, "leftover")
-		})
+		}))
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func TestWikiPublish(t *testing.T) {
@@ -76,8 +77,10 @@ func wikiPublishUnchanged(t *testing.T, f *fixture, count int, runs []store.Run)
 	}
 }
 
-func wikiPublishDirect(t *testing.T) {
-	t.Parallel()
+func wikiPublishDirect(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewikiPublishDirect) }
+
+func bubblewikiPublishDirect(t *testing.T) {
+
 	f, run := newWikiPublish(t)
 	pushes, picks := len(f.calls("PushCommit")), len(f.calls("CherryPickWiki"))
 	wikiPublishHeld(t, f, run.ID, true)
@@ -108,8 +111,10 @@ func wikiPublishHeld(t *testing.T, f *fixture, run int64, want bool) {
 	}
 }
 
-func wikiPublishMoved(t *testing.T) {
-	t.Parallel()
+func wikiPublishMoved(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewikiPublishMoved) }
+
+func bubblewikiPublishMoved(t *testing.T) {
+
 	f, _ := newWikiPublish(t)
 	human := wikiPublishEdit(wikiPublishPage(), "Human", 15)
 	moved := f.commit(map[string]string{"docs/wiki/topic.md": human, "outside.txt": "Human outside wiki\n"})
@@ -122,8 +127,10 @@ func wikiPublishMoved(t *testing.T) {
 	}
 }
 
-func wikiPublishConflict(t *testing.T) {
-	t.Parallel()
+func wikiPublishConflict(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewikiPublishConflict) }
+
+func bubblewikiPublishConflict(t *testing.T) {
+
 	f, first := newWikiPublish(t)
 	human := wikiPublishEdit(wikiPublishPage(), "Human", 0)
 	moved := f.commit(map[string]string{"docs/wiki/topic.md": human})
@@ -142,8 +149,10 @@ func wikiPublishConflict(t *testing.T) {
 	}
 }
 
-func wikiPublishRestart(t *testing.T) {
-	t.Parallel()
+func wikiPublishRestart(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewikiPublishRestart) }
+
+func bubblewikiPublishRestart(t *testing.T) {
+
 	f, _ := newWikiPublish(t)
 	count, runs := f.provider.requestCount(), wikiRuns(t, f)
 	f.e.deps.Git = publicationGit{Git: f.git, push: func(ctx context.Context, remote, commit, branch string) error {
@@ -163,8 +172,10 @@ func wikiPublishRestart(t *testing.T) {
 	wikiPublishUnchanged(t, f, count, runs)
 }
 
-func wikiPublishBackoff(t *testing.T) {
-	t.Parallel()
+func wikiPublishBackoff(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewikiPublishBackoff) }
+
+func bubblewikiPublishBackoff(t *testing.T) {
+
 	f, _ := newWikiPublish(t)
 	tries := 0
 	f.e.deps.Git = publicationGit{Git: f.git, push: func(context.Context, string, string, string) error {
@@ -186,8 +197,10 @@ func wikiPublishBackoff(t *testing.T) {
 	wikiPublishUnchanged(t, f, count, runs)
 }
 
-func wikiPublishLock(t *testing.T) {
-	t.Parallel()
+func wikiPublishLock(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewikiPublishLock) }
+
+func bubblewikiPublishLock(t *testing.T) {
+
 	f, _ := newWikiPublish(t)
 	f.e.mergeMu.Lock()
 	f.tick()
@@ -202,10 +215,10 @@ func wikiPublishLock(t *testing.T) {
 func wikiPublishHuman(t *testing.T) {
 	for _, conflict := range []bool{false, true} {
 		name := map[bool]string{false: "disjoint", true: "same-line"}[conflict]
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+		t.Run(name, parallelFixtureBubble(func(t *testing.T) {
+
 			wikiPublishHumanCase(t, conflict)
-		})
+		}))
 	}
 }
 

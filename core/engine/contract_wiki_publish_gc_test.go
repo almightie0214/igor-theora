@@ -1,9 +1,15 @@
 package engine
 
 import "testing"
+import "testing/synctest"
 
 func wikiPublishPendingReset(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblewikiPublishPendingReset)
+}
+
+func bubblewikiPublishPendingReset(t *testing.T) {
+
 	f, run := newWikiPublish(t)
 	count, runs := f.provider.requestCount(), wikiRuns(t, f)
 	note, err := f.e.wikiNote(f.ctx, run.ID)

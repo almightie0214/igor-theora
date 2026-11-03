@@ -9,6 +9,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func TestTaskReopen(t *testing.T) {
@@ -18,10 +19,10 @@ func TestTaskReopen(t *testing.T) {
 		if pending {
 			name = "pending"
 		}
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+		t.Run(name, parallelFixtureBubble(func(t *testing.T) {
+
 			checkReopenAdmission(t, pending)
-		})
+		}))
 	}
 	t.Run("stale failure judgment", checkReopenJudgment)
 	t.Run("fresh conversation with carried tree", checkReopenTalkScope)
@@ -111,7 +112,9 @@ func checkReopenIdle(t *testing.T, f *fixture) {
 	}
 }
 
-func checkReopenJudgment(t *testing.T) {
+func checkReopenJudgment(t *testing.T) { synctest.Test(t, bubblecheckReopenJudgment) }
+
+func bubblecheckReopenJudgment(t *testing.T) {
 	f := newFixture(t, controlTasks("t1", "other"), nil)
 	f.write(".theora/roles/advisor/agent.md", strings.Repeat("Write only the smaller prerequisite tasks. ", 110))
 	f.write(".theora/roles/advisor/tools.md", "Read only; end with submit_advice.")

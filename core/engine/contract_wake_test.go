@@ -6,10 +6,16 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"testing"
+	"testing/synctest"
 )
 
 func caseEngineWakesOnStageCompletion(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseEngineWakesOnStageCompletion)
+}
+
+func bubblecaseEngineWakesOnStageCompletion(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 
 	entered, release := make(chan struct{}), make(chan struct{})

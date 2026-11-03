@@ -50,8 +50,8 @@ func causeChildren(t *testing.T, f *fixture) []store.Run {
 
 func caseCauseCheck(t *testing.T) {
 	for _, mode := range []string{"unresolved", "resolved", "provider", "auth", "rejected", "gate"} {
-		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
+		t.Run(mode, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newCauseFixture(t)
 			if mode == "gate" {
 				f.setGate(gateArgs("content", "t1.txt", "fixed\n"))
@@ -89,7 +89,7 @@ func caseCauseCheck(t *testing.T) {
 			if mode == "unresolved" && f.provider.count("t1/implementer") != 3 {
 				t.Fatal("notice did not allow correction in the same round")
 			}
-		})
+		}))
 	}
 }
 
@@ -158,10 +158,10 @@ func checkCauseOutcome(t *testing.T, f *fixture, child store.Run, mode string) {
 
 func caseCauseParentLimit(t *testing.T) {
 	for _, deadline := range []bool{false, true} {
-		t.Run(map[bool]string{false: "canceled", true: "deadline"}[deadline], func(t *testing.T) {
-			t.Parallel()
+		t.Run(map[bool]string{false: "canceled", true: "deadline"}[deadline], parallelFixtureBubble(func(t *testing.T) {
+
 			checkCauseParentLimit(t, deadline)
-		})
+		}))
 	}
 }
 
@@ -321,7 +321,7 @@ func caseCauseRestart(t *testing.T) {
 
 func caseCauseStoredResult(t *testing.T) {
 	for _, resolved := range []bool{false, true} {
-		t.Run(map[bool]string{false: "unresolved", true: "resolved"}[resolved], func(t *testing.T) {
+		t.Run(map[bool]string{false: "unresolved", true: "resolved"}[resolved], fixtureBubble(func(t *testing.T) {
 			f := newCauseFixture(t)
 			calls, reviews := 0, 0
 			f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -371,7 +371,7 @@ func caseCauseStoredResult(t *testing.T) {
 			if f.provider.count("t1/implementer") != wantRequests {
 				t.Fatal("stored result was not delivered", f.provider.count("t1/implementer"))
 			}
-		})
+		}))
 	}
 }
 

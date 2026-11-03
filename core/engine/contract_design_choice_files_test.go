@@ -10,9 +10,12 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
-func caseDesignerChoiceFiles(t *testing.T) {
+func caseDesignerChoiceFiles(t *testing.T) { synctest.Test(t, bubblecaseDesignerChoiceFiles) }
+
+func bubblecaseDesignerChoiceFiles(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
 	chat, source, err := f.db.AddDesignTurn(f.ctx, 0, store.DesignTurnInput{

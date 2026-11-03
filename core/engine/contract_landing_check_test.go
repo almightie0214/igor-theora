@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -50,8 +51,8 @@ func landingFixture(t *testing.T, review, design, definition, checker bool) *fix
 func caseCheckRequestBeforeCompletion(t *testing.T) {
 	t.Parallel()
 	for _, review := range []bool{false, true} {
-		t.Run(map[bool]string{false: "merge", true: "goal-review"}[review], func(t *testing.T) {
-			t.Parallel()
+		testCase := func(t *testing.T) {
+
 			f := landingFixture(t, review, true, true, true)
 			last, stage := "t1", "merge"
 			if review {
@@ -81,7 +82,8 @@ func caseCheckRequestBeforeCompletion(t *testing.T) {
 			if after := landingRequests(t, f); len(after) != 1 || after[0].Seq != requests[0].Seq {
 				t.Fatalf("restart duplicated request: %+v", after)
 			}
-		})
+		}
+		t.Run(map[bool]string{false: "merge", true: "goal-review"}[review], func(t *testing.T) { t.Parallel(); synctest.Test(t, testCase) })
 	}
 }
 
@@ -95,8 +97,8 @@ func caseCheckRequestConditions(t *testing.T) {
 		{name: "no design", definition: true, checker: true},
 		{name: "checker off", design: true, definition: true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+		testCase := func(t *testing.T) {
+
 			f := landingFixture(t, false, tc.design, tc.definition, tc.checker)
 			f.done()
 			requireText(t, f.log.String(), "landing check: none g1")
@@ -104,12 +106,15 @@ func caseCheckRequestConditions(t *testing.T) {
 				t.Fatalf("request conditions: %+v", got)
 			}
 			checkLandingPending(t, f, 0)
-		})
+		}
+		t.Run(tc.name, func(t *testing.T) { t.Parallel(); synctest.Test(t, testCase) })
 	}
 }
 
-func caseCheckAlreadyDone(t *testing.T) {
-	t.Parallel()
+func caseCheckAlreadyDone(t *testing.T) { t.Parallel(); synctest.Test(t, bubbleCaseCheckAlreadyDone) }
+
+func bubbleCaseCheckAlreadyDone(t *testing.T) {
+
 	f := landingFixture(t, false, true, true, false)
 	f.done()
 	f.waitJobs()
@@ -137,8 +142,8 @@ func (g checkReadGit) FileAt(ctx context.Context, commit, name string) ([]byte, 
 func caseCheckDefinitionReadFailure(t *testing.T) {
 	t.Parallel()
 	for _, source := range []string{"definition read", "request write"} {
-		t.Run(source, func(t *testing.T) {
-			t.Parallel()
+		testCase := func(t *testing.T) {
+
 			f := landingFixture(t, false, true, true, true)
 			cause := "check boundary failed"
 			if source == "definition read" {
@@ -159,15 +164,16 @@ func caseCheckDefinitionReadFailure(t *testing.T) {
 			f.e = New(f.deps)
 			f.done()
 			checkLandingPending(t, f, 1)
-		})
+		}
+		t.Run(source, func(t *testing.T) { t.Parallel(); synctest.Test(t, testCase) })
 	}
 }
 
 func caseCheckDefinitionAtMergedHead(t *testing.T) {
 	t.Parallel()
 	for _, committed := range []bool{false, true} {
-		t.Run(map[bool]string{false: "checkout only", true: "added by Task"}[committed], func(t *testing.T) {
-			t.Parallel()
+		testCase := func(t *testing.T) {
+
 			f := landingFixture(t, false, true, false, true)
 			definition := `{"run_allow":[["fixture"]]}`
 			f.write("theora.check.json", definition)
@@ -182,7 +188,8 @@ func caseCheckDefinitionAtMergedHead(t *testing.T) {
 				want = 1
 			}
 			checkLandingPending(t, f, want)
-		})
+		}
+		t.Run(map[bool]string{false: "checkout only", true: "added by Task"}[committed], func(t *testing.T) { t.Parallel(); synctest.Test(t, testCase) })
 	}
 }
 
@@ -289,15 +296,17 @@ func (s *checkServer) Done() <-chan struct{} { return s.done }
 func (s *checkServer) Stop() error {
 	s.once.Do(func() {
 		if s.server != nil {
-			s.server.Close()
+			_ = s.server.Config.Close()
 		}
 		close(s.done)
 	})
 	return nil
 }
 
-func caseCheckRunEvidence(t *testing.T) {
-	t.Parallel()
+func caseCheckRunEvidence(t *testing.T) { t.Parallel(); synctest.Test(t, bubbleCaseCheckRunEvidence) }
+
+func bubbleCaseCheckRunEvidence(t *testing.T) {
+
 	f := newCheckFixture(t, `{"run_allow":[["fixture"]],"serve":{"argv":["fixture","{port}"],"url":"http://127.0.0.1:{port}"}}`)
 	ready, entered, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var once sync.Once
@@ -315,6 +324,9 @@ func caseCheckRunEvidence(t *testing.T) {
 			once.Do(func() { close(ready) })
 			w.WriteHeader(http.StatusOK)
 		}))
+		if err := process.server.Listener.Close(); err != nil {
+			return nil, err
+		}
 		process.server.Listener = listener
 		process.server.Start()
 		_, err = io.WriteString(out, "serve fixture ready\n")
@@ -415,8 +427,8 @@ func caseCheckAppStart(t *testing.T) {
 		{"empty argv", `{"run_allow":[[]]}`},
 		{"early exit", `{"run_allow":[],"serve":{"argv":["fixture"],"url":"http://127.0.0.1:{port}"}}`},
 	} {
-		t.Run(row.name, func(t *testing.T) {
-			t.Parallel()
+		testCase := func(t *testing.T) {
+
 			f := newCheckFixture(t, row.definition)
 			f.e.deps.startCheckProcess = func(_ context.Context, _ string, _ []string, _ map[string]string, out io.Writer) (checkProcess, error) {
 				p := &checkServer{done: make(chan struct{})}
@@ -436,15 +448,16 @@ func caseCheckAppStart(t *testing.T) {
 			if row.name == "early exit" {
 				requireText(t, result.Items[0].Reason, "startup diagnostic")
 			}
-		})
+		}
+		t.Run(row.name, func(t *testing.T) { t.Parallel(); synctest.Test(t, testCase) })
 	}
 }
 
 func caseCheckRunFailures(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"failed", "interrupted", "auth"} {
-		t.Run(kind, func(t *testing.T) {
-			t.Parallel()
+		testCase := func(t *testing.T) {
+
 			f := newCheckFixture(t, `{"run_allow":[]}`)
 			entered := make(chan struct{}, 1)
 			f.provider.set("check/checker", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
@@ -493,13 +506,20 @@ func caseCheckRunFailures(t *testing.T) {
 			if runs := checkRuns(t, f); len(runs) != want {
 				t.Fatalf("abandoned request reopened: %+v", runs)
 			}
-		})
+		}
+		t.Run(kind, func(t *testing.T) { t.Parallel(); synctest.Test(t, testCase) })
 	}
 }
 
 func caseCheckLookAccess(t *testing.T) {
 	t.Parallel()
 	t.Run("images", checkLookImages)
+	t.Run("paths", checkLookAccessPaths)
+}
+
+func checkLookAccessPaths(t *testing.T) { synctest.Test(t, bubbleCheckLookAccessPaths) }
+
+func bubbleCheckLookAccessPaths(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	temp := t.TempDir()
 	dir := filepath.Join(f.dir, ".theora", "evidence", "g1", "check-1")
@@ -528,21 +548,19 @@ func caseCheckLookAccess(t *testing.T) {
 	if err := validate([]agent.CheckItem{{Evidence: []string{name}}}); err != nil {
 		t.Fatal(err)
 	}
-	t.Run("refusals", func(t *testing.T) {
-		for _, args := range []agent.LookRequest{
-			{Path: ".theora/private.png"}, {Path: "../shot.png"}, {Path: "shot.png"}, {Evidence: "../look-1.png"}, {URL: "http://elsewhere"},
-		} {
-			if _, _, err := look(f.ctx, args); err == nil {
-				t.Fatalf("accepted unsafe look: %+v", args)
-			}
+	for _, args := range []agent.LookRequest{
+		{Path: ".theora/private.png"}, {Path: "../shot.png"}, {Path: "shot.png"}, {Evidence: "../look-1.png"}, {URL: "http://elsewhere"},
+	} {
+		if _, _, err := look(f.ctx, args); err == nil {
+			t.Fatalf("accepted unsafe look: %+v", args)
 		}
-		if err := validate([]agent.CheckItem{{Evidence: []string{"invented.png"}}}); err == nil {
-			t.Fatal("accepted invented evidence")
-		}
-		if _, _, err := look(f.ctx, agent.LookRequest{URL: "http://localhost/"}); err == nil {
-			t.Fatal("missing browser reported success")
-		}
-	})
+	}
+	if err := validate([]agent.CheckItem{{Evidence: []string{"invented.png"}}}); err == nil {
+		t.Fatal("accepted invented evidence")
+	}
+	if _, _, err := look(f.ctx, agent.LookRequest{URL: "http://localhost/"}); err == nil {
+		t.Fatal("missing browser reported success")
+	}
 	if data, err := os.ReadFile(filepath.Join(dir, name)); err != nil || !bytes.Equal(data, pixels.Bytes()) {
 		t.Fatalf("saved bytes: %v", err)
 	}
@@ -570,7 +588,7 @@ func checkLookImages(t *testing.T) {
 		{"oversized", ".png", "image/png", append(pngData.Bytes(), make([]byte, 5*1024*1024+1-pngData.Len())...), false},
 		{"dimensions", ".png", "image/png", wideData.Bytes(), false},
 	} {
-		t.Run(row.name, func(t *testing.T) {
+		testCase := func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			f.write("shot"+row.ext, string(row.data))
 			dir := filepath.Join(f.dir, ".theora", "evidence", "g1", "check-1")
@@ -590,16 +608,20 @@ func checkLookImages(t *testing.T) {
 					t.Fatalf("image re-read: %v", err)
 				}
 			}
-		})
+		}
+		t.Run(row.name, func(t *testing.T) { synctest.Test(t, testCase) })
 	}
 }
 
-func caseCheckServeTimeout(t *testing.T) {
-	t.Parallel()
+func caseCheckServeTimeout(t *testing.T) { t.Parallel(); synctest.Test(t, bubbleCaseCheckServeTimeout) }
+
+func bubbleCaseCheckServeTimeout(t *testing.T) {
+	f := newCheckFixture(t, `{"run_allow":[]}`)
 	entered := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { close(entered); <-r.Context().Done() }))
-	defer srv.Close()
-	f := newCheckFixture(t, `{"run_allow":[],"timeout":"1s","serve":{"argv":["fixture"],"url":"`+srv.URL+`"}}`)
+	defer srv.Config.Close()
+	f.base = f.commit(map[string]string{"theora.check.json": `{"run_allow":[],"timeout":"1s","serve":{"argv":["fixture"],"url":"` + srv.URL + `"}}`})
+	f.moveMain(f.base)
 	p := &checkServer{done: make(chan struct{})}
 	f.e.deps.startCheckProcess = func(context.Context, string, []string, map[string]string, io.Writer) (checkProcess, error) {
 		return p, nil
@@ -622,8 +644,10 @@ func caseCheckServeTimeout(t *testing.T) {
 	}
 }
 
-func caseCheckReset(t *testing.T) {
-	t.Parallel()
+func caseCheckReset(t *testing.T) { t.Parallel(); synctest.Test(t, bubbleCaseCheckReset) }
+
+func bubbleCaseCheckReset(t *testing.T) {
+
 	f := newCheckFixture(t, `{"run_allow":[]}`)
 	id, err := f.db.StartCheckRun(f.ctx, store.Run{StartedAt: f.clock.Now(), Stage: "check"})
 	if err != nil {

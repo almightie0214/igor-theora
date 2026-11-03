@@ -11,6 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 type topicCase struct {
@@ -29,7 +30,7 @@ func caseAssistantNewChat(t *testing.T) {
 		{name: "oversized", text: strings.Repeat("a", 32768), failure: "대화를 열지 못했습니다"},
 		{name: "attachment limit", tainted: true, names: []string{"memo.txt", "memo.txt", "memo.txt", "memo.txt", "memo.txt"}, failure: "대화를 열지 못했습니다"},
 	} {
-		t.Run(row.name, func(t *testing.T) { assistantNewChatRow(t, row) })
+		t.Run(row.name, fixtureBubble(func(t *testing.T) { assistantNewChatRow(t, row) }))
 	}
 	t.Run("taint changes", assistantNewChatTaintChanges)
 }
@@ -258,7 +259,9 @@ func checkTopicRun(t *testing.T, f *fixture, run int64, want string) {
 	}
 }
 
-func assistantNewChatTaintChanges(t *testing.T) {
+func assistantNewChatTaintChanges(t *testing.T) { synctest.Test(t, bubbleassistantNewChatTaintChanges) }
+
+func bubbleassistantNewChatTaintChanges(t *testing.T) {
 	f, turn := topicFixture(t, false)
 	a := designActions{ctx: f.ctx, e: f.e, chat: turn.ChatID, turn: turn.ID}
 	out, err := a.NewChat("first", nil, false)

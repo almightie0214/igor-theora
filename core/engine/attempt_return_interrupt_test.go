@@ -14,7 +14,7 @@ import (
 
 func checkAttemptReturnImplementStop(t *testing.T) {
 	for _, entry := range []string{"request writer", "wait_answer"} {
-		t.Run(entry, func(t *testing.T) { checkImplementStopRow(t, entry) })
+		t.Run(entry, fixtureBubble(func(t *testing.T) { checkImplementStopRow(t, entry) }))
 	}
 }
 

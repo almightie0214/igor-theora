@@ -9,12 +9,29 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 func TestAssetPublication(t *testing.T) {
+	t.Run("published", checkAssetPublished)
+	t.Run("before_done", checkAssetBeforeDone)
+	t.Run("pending_reset_and_tamper", checkAssetPendingReset)
+	t.Run("project_collision", checkAssetProjectCollision)
+	t.Run("compare", checkAssetComparePublication)
+	t.Run("partial", checkAssetPartial)
+	t.Run("rejected", checkAssetRejected)
+	t.Run("revised", checkAssetRevised)
+	t.Run("stopped", checkAssetStopped)
+}
+
+func checkAssetPublished(t *testing.T) {
+	synctest.Test(t, bubbleCheckAssetPublished)
+}
+
+func bubbleCheckAssetPublished(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -46,14 +63,6 @@ func TestAssetPublication(t *testing.T) {
 	if err != nil || string(again) != string(data) {
 		t.Fatalf("repeated publication: %q %v", again, err)
 	}
-	t.Run("before_done", checkAssetBeforeDone)
-	t.Run("pending_reset_and_tamper", checkAssetPendingReset)
-	t.Run("project_collision", checkAssetProjectCollision)
-	t.Run("compare", checkAssetComparePublication)
-	t.Run("partial", checkAssetPartial)
-	t.Run("rejected", checkAssetRejected)
-	t.Run("revised", checkAssetRevised)
-	t.Run("stopped", checkAssetStopped)
 }
 
 func assertAssetResults(t *testing.T, f *fixture, want []string) {
@@ -122,6 +131,10 @@ func publicationScript(body string) script {
 }
 
 func checkAssetBeforeDone(t *testing.T) {
+	synctest.Test(t, bubbleCheckAssetBeforeDone)
+}
+
+func bubbleCheckAssetBeforeDone(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	f := newFixture(t, oneTask(), nil)
@@ -162,6 +175,10 @@ func checkAssetBeforeDone(t *testing.T) {
 }
 
 func checkAssetPendingReset(t *testing.T) {
+	synctest.Test(t, bubbleCheckAssetPendingReset)
+}
+
+func bubbleCheckAssetPendingReset(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	home := filepath.Join(os.Getenv("HOME"), ".theora")
@@ -287,6 +304,10 @@ func checkAssetRenameReset(t *testing.T, f *fixture, req assetRequest, parent, t
 }
 
 func checkAssetProjectCollision(t *testing.T) {
+	synctest.Test(t, bubbleCheckAssetProjectCollision)
+}
+
+func bubbleCheckAssetProjectCollision(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	first := newFixture(t, oneTask(), nil)
@@ -324,6 +345,10 @@ func checkAssetProjectCollision(t *testing.T) {
 }
 
 func checkAssetPartial(t *testing.T) {
+	synctest.Test(t, bubbleCheckAssetPartial)
+}
+
+func bubbleCheckAssetPartial(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	home := filepath.Join(os.Getenv("HOME"), ".theora")
@@ -362,6 +387,10 @@ func checkAssetPartial(t *testing.T) {
 }
 
 func checkAssetRejected(t *testing.T) {
+	synctest.Test(t, bubbleCheckAssetRejected)
+}
+
+func bubbleCheckAssetRejected(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	f := newFixture(t, oneTask(), nil)
@@ -381,6 +410,10 @@ func checkAssetRejected(t *testing.T) {
 }
 
 func checkAssetRevised(t *testing.T) {
+	synctest.Test(t, bubbleCheckAssetRevised)
+}
+
+func bubbleCheckAssetRevised(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -452,6 +485,10 @@ func checkAssetRevised(t *testing.T) {
 }
 
 func checkAssetStopped(t *testing.T) {
+	synctest.Test(t, bubbleCheckAssetStopped)
+}
+
+func bubbleCheckAssetStopped(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	f := newFixture(t, oneTask(), nil)
@@ -475,6 +512,10 @@ func checkAssetStopped(t *testing.T) {
 }
 
 func checkAssetComparePublication(t *testing.T) {
+	synctest.Test(t, bubbleCheckAssetComparePublication)
+}
+
+func bubbleCheckAssetComparePublication(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	f := newCompareFixture(t, "t1")

@@ -16,7 +16,7 @@ import (
 func checkAdvisorLifetime(t *testing.T) {
 	for _, source := range []string{"question", "decision", "lane"} {
 		for _, mode := range []string{"stop start", "unselected reset", "provider reentry"} {
-			t.Run(source+"/"+mode, func(t *testing.T) { checkAdvisorLifetimeRow(t, source, mode) })
+			t.Run(source+"/"+mode, fixtureBubble(func(t *testing.T) { checkAdvisorLifetimeRow(t, source, mode) }))
 		}
 	}
 }

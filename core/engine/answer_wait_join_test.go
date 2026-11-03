@@ -15,7 +15,7 @@ import (
 
 func checkHumanLaneReports(t *testing.T) {
 	for _, mode := range []string{"submitted", "failed", "record failure"} {
-		t.Run(mode, func(t *testing.T) { checkHumanLaneReport(t, mode) })
+		t.Run(mode, fixtureBubble(func(t *testing.T) { checkHumanLaneReport(t, mode) }))
 	}
 }
 
@@ -89,7 +89,7 @@ func checkHumanInputDuringJoin(t *testing.T) {
 		if stopped {
 			name = "stopped"
 		}
-		t.Run(name, func(t *testing.T) { checkHumanJoinInput(t, stopped) })
+		t.Run(name, fixtureBubble(func(t *testing.T) { checkHumanJoinInput(t, stopped) }))
 	}
 }
 

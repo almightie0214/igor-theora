@@ -6,9 +6,12 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"testing/synctest"
 )
 
-func caseContextOverflow(t *testing.T) {
+func caseContextOverflow(t *testing.T) { synctest.Test(t, bubblecaseContextOverflow) }
+
+func bubblecaseContextOverflow(t *testing.T) {
 	f := flowFixture(t)
 	designOK(t, f.e.Reset(f.ctx))
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {

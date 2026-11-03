@@ -13,11 +13,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func caseDesignerChatCacheKeep(t *testing.T) {
 	for _, minutes := range []int{10, 20} {
-		t.Run(fmt.Sprint(minutes), func(t *testing.T) { checkChatCacheSchedule(t, minutes) })
+		t.Run(fmt.Sprint(minutes), fixtureBubble(func(t *testing.T) { checkChatCacheSchedule(t, minutes) }))
 	}
 	t.Run("cost cap before configured minutes", checkChatCacheCap)
 	t.Run("late collection", checkChatCacheLate)
@@ -25,7 +26,7 @@ func caseDesignerChatCacheKeep(t *testing.T) {
 	t.Run("independent join", checkChatCacheIndependentJoin)
 	t.Run("shutdown", checkChatCacheShutdown)
 	for _, mode := range []string{"no ttl", "failed", "stopped", "steered", "compact", "stopping"} {
-		t.Run(mode, func(t *testing.T) { checkChatCacheExcluded(t, mode) })
+		t.Run(mode, fixtureBubble(func(t *testing.T) { checkChatCacheExcluded(t, mode) }))
 	}
 }
 
@@ -100,7 +101,9 @@ func checkChatCacheSchedule(t *testing.T, minutes int) {
 	checkChatCacheRecords(t, f, turn, reads)
 }
 
-func checkChatCacheCap(t *testing.T) {
+func checkChatCacheCap(t *testing.T) { synctest.Test(t, bubblecheckChatCacheCap) }
+
+func bubblecheckChatCacheCap(t *testing.T) {
 	f, waits, sent := newChatCacheFixture(t)
 	f.e.deps.ChatKeepMinutes = func() int { return 60 }
 	stopped := make(chan string, 2)
@@ -185,7 +188,9 @@ func checkChatCacheRecords(t *testing.T, f *fixture, turn store.DesignTurn, read
 	}
 }
 
-func checkChatCacheLate(t *testing.T) {
+func checkChatCacheLate(t *testing.T) { synctest.Test(t, bubblecheckChatCacheLate) }
+
+func bubblecheckChatCacheLate(t *testing.T) {
 	f, waits, sent := newChatCacheFixture(t)
 	turn := queueCacheChat(t, f, 0)
 	f.tick()
@@ -204,7 +209,9 @@ func checkChatCacheLate(t *testing.T) {
 	}
 }
 
-func checkChatCacheNext(t *testing.T) {
+func checkChatCacheNext(t *testing.T) { synctest.Test(t, bubblecheckChatCacheNext) }
+
+func bubblecheckChatCacheNext(t *testing.T) {
 	f, waits, sent := newChatCacheFixture(t)
 	first := queueCacheChat(t, f, 0)
 	f.tick()
@@ -319,7 +326,9 @@ func applyChatCacheOutcome(t *testing.T, f *fixture, turn store.DesignTurn, mode
 	}
 }
 
-func checkChatCacheShutdown(t *testing.T) {
+func checkChatCacheShutdown(t *testing.T) { synctest.Test(t, bubblecheckChatCacheShutdown) }
+
+func bubblecheckChatCacheShutdown(t *testing.T) {
 	f, waits, sent := newChatCacheFixture(t)
 	call := newCacheCall(t)
 	f.provider.set("/designer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -359,6 +368,10 @@ func checkChatCacheShutdown(t *testing.T) {
 }
 
 func checkChatCacheIndependentJoin(t *testing.T) {
+	synctest.Test(t, bubblecheckChatCacheIndependentJoin)
+}
+
+func bubblecheckChatCacheIndependentJoin(t *testing.T) {
 	f, waits, sent := newChatCacheFixture(t)
 	call := newCacheCall(t)
 	f.provider.set("/designer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {

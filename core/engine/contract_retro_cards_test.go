@@ -10,6 +10,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -19,7 +20,9 @@ func caseRetroCardAdoptedByRegistration(t *testing.T) {
 	t.Run("dropped", testCardDroppedRegistration)
 }
 
-func testCardRegistration(t *testing.T) {
+func testCardRegistration(t *testing.T) { synctest.Test(t, bubbletestCardRegistration) }
+
+func bubbletestCardRegistration(t *testing.T) {
 
 	f, h := newCardFixture(t)
 	cardCycle(t, f)
@@ -48,7 +51,9 @@ func testCardRegistration(t *testing.T) {
 	checkCardCompletion(t, f, h)
 }
 
-func testCardDroppedRegistration(t *testing.T) {
+func testCardDroppedRegistration(t *testing.T) { synctest.Test(t, bubbletestCardDroppedRegistration) }
+
+func bubbletestCardDroppedRegistration(t *testing.T) {
 
 	f, h := newCardFixture(t)
 	cardCycle(t, f)
@@ -114,6 +119,10 @@ func (h *cardFailHost) CreateIssue(ctx context.Context, title, path string) (int
 }
 
 func caseRetroCardGhFailureRetries(t *testing.T) {
+	synctest.Test(t, bubblecaseRetroCardGhFailureRetries)
+}
+
+func bubblecaseRetroCardGhFailureRetries(t *testing.T) {
 
 	f, base := newCardFixture(t)
 	h := &cardFailHost{testHosting: base, fail: true}

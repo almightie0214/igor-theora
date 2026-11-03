@@ -12,6 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func TestChatPacket(t *testing.T) {
@@ -24,7 +25,9 @@ func TestChatPacket(t *testing.T) {
 	t.Run("base unavailable", checkChatBaseUnavailable)
 }
 
-func checkChatPacket(t *testing.T) {
+func checkChatPacket(t *testing.T) { synctest.Test(t, bubblecheckChatPacket) }
+
+func bubblecheckChatPacket(t *testing.T) {
 
 	f := newDesignFixture(t, nil) // No assistant key: defaults still run a chat.
 	chat, err := f.db.AddDesignChat(f.ctx, "unrestricted", []string{f.dir}, f.clock.Now())
@@ -75,7 +78,9 @@ func checkChatPacket(t *testing.T) {
 	}
 }
 
-func checkChatNewChatPacket(t *testing.T) {
+func checkChatNewChatPacket(t *testing.T) { synctest.Test(t, bubblecheckChatNewChatPacket) }
+
+func bubblecheckChatNewChatPacket(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	origin, err := f.db.AcceptDesignTurn(f.ctx, 0, store.DesignTurnInput{
 		Text: "original task", RequestID: "origin", AcceptsChoices: true,
@@ -127,7 +132,9 @@ func (g chatBaseGit) Local(context.Context, string, ...string) (string, error) {
 	return "", errors.New("checkout status unavailable")
 }
 
-func checkChatBaseUnavailable(t *testing.T) {
+func checkChatBaseUnavailable(t *testing.T) { synctest.Test(t, bubblecheckChatBaseUnavailable) }
+
+func bubblecheckChatBaseUnavailable(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
 	f.e.deps.Git = chatBaseGit{f.deps.Git}
@@ -143,7 +150,9 @@ func checkChatBaseUnavailable(t *testing.T) {
 	}
 }
 
-func TestDesignNoWorktree(t *testing.T) {
+func TestDesignNoWorktree(t *testing.T) { synctest.Test(t, bubbleTestDesignNoWorktree) }
+
+func bubbleTestDesignNoWorktree(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -163,7 +172,9 @@ func TestDesignNoWorktree(t *testing.T) {
 	}
 }
 
-func caseChatReviewCheckout(t *testing.T) {
+func caseChatReviewCheckout(t *testing.T) { synctest.Test(t, bubblecaseChatReviewCheckout) }
+
+func bubblecaseChatReviewCheckout(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
 	cwd, err := os.Getwd()
@@ -199,7 +210,9 @@ func caseChatReviewCheckout(t *testing.T) {
 	}
 }
 
-func caseChatReviewRestart(t *testing.T) {
+func caseChatReviewRestart(t *testing.T) { synctest.Test(t, bubblecaseChatReviewRestart) }
+
+func bubblecaseChatReviewRestart(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
 	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1})

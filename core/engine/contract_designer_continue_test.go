@@ -15,9 +15,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
-func caseDesignerContinuesTurn(t *testing.T) {
+func caseDesignerContinuesTurn(t *testing.T) { synctest.Test(t, bubblecaseDesignerContinuesTurn) }
+
+func bubblecaseDesignerContinuesTurn(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
 	steered, first := designSteeredInput(t, f)
@@ -72,7 +75,9 @@ func designOK(t *testing.T, err error) {
 }
 
 // A fallback response's window is that model's saved capability, not a context_tokens field on the role entry.
-func caseDesignerOtherModelWindow(t *testing.T) {
+func caseDesignerOtherModelWindow(t *testing.T) { synctest.Test(t, bubblecaseDesignerOtherModelWindow) }
+
+func bubblecaseDesignerOtherModelWindow(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
 	f.writeSettings(`{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high"},"implementer":[{"provider":"codex","model":"other","effort":"high"}]},"models":{"shown":["codex:other"],"capabilities":{"codex:other":{"context_tokens":4321}}}}`)
@@ -134,7 +139,7 @@ func checkDesignNoticeContext(t *testing.T, f *fixture, current store.DesignTurn
 
 func checkDesignExposureCarry(t *testing.T) {
 	for _, mode := range []string{"read_file", "search", "list_dir", "mcp", "injection", "interrupted"} {
-		t.Run(mode, func(t *testing.T) { checkDesignExposedTurn(t, mode) })
+		t.Run(mode, fixtureBubble(func(t *testing.T) { checkDesignExposedTurn(t, mode) }))
 	}
 }
 
@@ -272,7 +277,7 @@ func checkDesignExposureApproval(t *testing.T, f *fixture, turn store.DesignTurn
 
 func checkDesignImageLimits(t *testing.T) {
 	for _, mode := range []string{"count", "bytes"} {
-		t.Run(mode, func(t *testing.T) { checkDesignImageCarry(t, mode) })
+		t.Run(mode, fixtureBubble(func(t *testing.T) { checkDesignImageCarry(t, mode) }))
 	}
 }
 
@@ -340,7 +345,9 @@ func checkDesignImageBudget(t *testing.T, req codex.Request) {
 	}
 }
 
-func checkDesignReviseCarry(t *testing.T) {
+func checkDesignReviseCarry(t *testing.T) { synctest.Test(t, bubblecheckDesignReviseCarry) }
+
+func bubblecheckDesignReviseCarry(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	first := queueDesign(t, f, 0, "prepare a design")
 	designOK(t, f.db.SetDesignChatModel(f.ctx, first.ChatID, first.Model, f.clock.Now()))

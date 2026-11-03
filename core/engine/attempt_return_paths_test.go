@@ -7,6 +7,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"testing/synctest"
 )
 
 func returnSource(t *testing.T, f *fixture) (*attemptState, int64) {
@@ -20,7 +21,9 @@ func returnSource(t *testing.T, f *fixture) (*attemptState, int64) {
 	return a, source
 }
 
-func checkAttemptReturnCompare(t *testing.T) {
+func checkAttemptReturnCompare(t *testing.T) { synctest.Test(t, bubblecheckAttemptReturnCompare) }
+
+func bubblecheckAttemptReturnCompare(t *testing.T) {
 	f := newCompareFixture(t, "t1")
 	a, source := returnSource(t, f)
 	before := a.task.Compare

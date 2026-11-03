@@ -11,12 +11,13 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func TestGoalRevert(t *testing.T) {
 	t.Parallel()
-	t.Run("capture_sync", func(t *testing.T) { checkRevertCapture(t, false) })
-	t.Run("conflict_round", func(t *testing.T) { checkRevertCapture(t, true) })
+	t.Run("capture_sync", parallelFixtureBubble(func(t *testing.T) { checkRevertCapture(t, false) }))
+	t.Run("conflict_round", parallelFixtureBubble(func(t *testing.T) { checkRevertCapture(t, true) }))
 	t.Run("after_prepare", checkRevertAdoption)
 	t.Run("invalid_range", checkRevertInvalidRange)
 }
@@ -60,7 +61,7 @@ func registerRevertSource(t *testing.T, f *fixture, to, result string) {
 }
 
 func checkRevertCapture(t *testing.T, conflict bool) {
-	t.Parallel()
+
 	f, _, to := revertFixture(t)
 	later := map[string]string{"later.txt": "later\n"}
 	if conflict {
@@ -162,8 +163,10 @@ func checkRevertSource(t *testing.T, f *fixture, to string) {
 	}
 }
 
-func checkRevertAdoption(t *testing.T) {
-	t.Parallel()
+func checkRevertAdoption(t *testing.T) { t.Parallel(); synctest.Test(t, bubblecheckRevertAdoption) }
+
+func bubblecheckRevertAdoption(t *testing.T) {
+
 	f, _, to := revertFixture(t)
 	continueAttemptChoices(t, f)
 	f.moveMain(to)
@@ -212,8 +215,8 @@ func checkRevertAdoption(t *testing.T) {
 func casePublishedRanges(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"absent", "published", "unchanged", "mismatch"} {
-		t.Run(kind, func(t *testing.T) {
-			t.Parallel()
+		t.Run(kind, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newFixture(t, oneTask(), nil)
 			from, to := f.base, f.commit(map[string]string{"base.txt": "landed\n"})
 			if kind == "unchanged" {
@@ -243,15 +246,15 @@ func casePublishedRanges(t *testing.T) {
 			if (reviewErr != nil) != (kind == "absent" || kind == "mismatch") {
 				t.Fatalf("Goal review range validation: %v", reviewErr)
 			}
-		})
+		}))
 	}
 }
 
 func checkRevertInvalidRange(t *testing.T) {
 	t.Parallel()
 	for _, result := range []string{"", `{`, `{"expected_old":"bad","new":"bad"}`} {
-		t.Run(result, func(t *testing.T) {
-			t.Parallel()
+		t.Run(result, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"base.txt"}, Reverts: "source/t1"}}, nil)
 			registerRevertSource(t, f, f.base, result)
 			task := f.task("t1")
@@ -263,6 +266,6 @@ func checkRevertInvalidRange(t *testing.T) {
 			if _, err := os.Stat(a.worktree); !os.IsNotExist(err) || len(f.calls("RevertCommit")) != 0 {
 				t.Fatal("invalid range made a worktree or inverse commit")
 			}
-		})
+		}))
 	}
 }

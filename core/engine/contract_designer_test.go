@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 func TestDesignInputSnapshot(t *testing.T) {
@@ -20,7 +21,7 @@ func TestDesignInputSnapshot(t *testing.T) {
 	t.Run("RelatedGoals", caseDesignRelatedGoals)
 	t.Run("RelatedGoalsErrors", caseDesignRelatedErrors)
 	for _, mode := range []string{"absent", "invalid", "empty fields", "selected", "rejected", "incomplete"} {
-		t.Run(mode, func(t *testing.T) {
+		testBody := func(t *testing.T) {
 
 			f := newDesignFixture(t, nil)
 			model := `{"provider":"claude","model":"selected","effort":"high","context_tokens":234567}`
@@ -58,7 +59,8 @@ func TestDesignInputSnapshot(t *testing.T) {
 					t.Fatal("missing or invalid snapshot reached provider", turn)
 				}
 			}
-		})
+		}
+		t.Run(mode, func(t *testing.T) { synctest.Test(t, testBody) })
 	}
 }
 
@@ -70,7 +72,7 @@ func caseDesignDraftWidth(t *testing.T) {
 		{"registered", "saved revision 1: sample tasks 1 edges 0\nwidth: tasks 1 chain 1 start 1 review-deps 0\nwarning: Goal sample is already registered; registering this draft updates it (omitted Tasks and deps stay; a nonempty deps list replaces that Task's deps)"},
 		{"chain", "saved revision 1: sample tasks 3 edges 2\nwarning: width: tasks 3 chain 3 start 1 review-deps 0"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		testBody := func(t *testing.T) {
 			f := newDesignFixture(t, nil)
 			turn := queueDesign(t, f, 0, "save sample")
 			goal := draftGoal("sample")
@@ -111,7 +113,8 @@ func caseDesignDraftWidth(t *testing.T) {
 			if len(drafts) != 1 || drafts[0].Revision != 1 {
 				t.Fatal(drafts)
 			}
-		})
+		}
+		t.Run(tc.name, func(t *testing.T) { synctest.Test(t, testBody) })
 	}
 }
 
@@ -195,7 +198,7 @@ func draftGoal(id string, deps ...string) map[string]any {
 
 func caseChatDraftCollision(t *testing.T) {
 	for _, name := range []string{"same-chat", "other-chat", "registered", "reserved"} {
-		t.Run(name, func(t *testing.T) {
+		testBody := func(t *testing.T) {
 
 			f := newDesignFixture(t, nil)
 			other := name == "other-chat"
@@ -254,7 +257,8 @@ func caseChatDraftCollision(t *testing.T) {
 			if len(drafts) != 1 || drafts[0].Revision != want {
 				t.Fatal(drafts)
 			}
-		})
+		}
+		t.Run(name, func(t *testing.T) { synctest.Test(t, testBody) })
 	}
 }
 
@@ -343,6 +347,16 @@ func checkDesignRelatedSection(t *testing.T, f *fixture, section string, ids ...
 }
 
 func caseDesignRelatedGoals(t *testing.T) {
+	for index, name := range []string{"omitted", "changed", "cleared", "omitted again"} {
+		testBody := func(t *testing.T) {
+			checkDesignRelatedGoalsThrough(t, index)
+		}
+		t.Run(name, func(t *testing.T) { synctest.Test(t, testBody) })
+	}
+}
+
+func checkDesignRelatedGoalsThrough(t *testing.T, last int) {
+	// Each bubble replays its prefix because later requests assert continuation and registration history.
 	f := newDesignFixture(t, nil)
 	seedDesignRelated(t, f, "sample")
 	card := draftGoal("sample")
@@ -369,7 +383,7 @@ func caseDesignRelatedGoals(t *testing.T) {
 		{"cleared", []string{}, nil},
 		{"omitted again", nil, []string{"done-src", "closed-src"}},
 	} {
-		t.Run(row.name, func(t *testing.T) {
+		func() {
 			card := draftGoal("sample")
 			if row.ids != nil {
 				card["related_goals"] = row.ids
@@ -400,11 +414,14 @@ func caseDesignRelatedGoals(t *testing.T) {
 			if designWorkSnapshot(t, f) != before {
 				t.Fatal("context read changed registered work")
 			}
-		})
+		}()
+		if i == last {
+			break
+		}
 	}
 	drafts, err := f.db.DesignDrafts(f.ctx, first.ChatID)
 	designOK(t, err)
-	if len(drafts) != 2 || drafts[1].ID != "sample" || drafts[1].GoalID != "sample" || drafts[1].Revision != 5 || drafts[1].RegisteredRevision != 1 || drafts[1].RegisteredRun != readDesignTurn(t, f, registered).RunID {
+	if len(drafts) != 2 || drafts[1].ID != "sample" || drafts[1].GoalID != "sample" || drafts[1].Revision != int64(last+2) || drafts[1].RegisteredRevision != 1 || drafts[1].RegisteredRun != readDesignTurn(t, f, registered).RunID {
 		t.Fatal("candidate read changed registration history", drafts)
 	}
 }
@@ -427,7 +444,7 @@ func registerContextDraft(t *testing.T, f *fixture, chat int64, card map[string]
 
 func caseDesignRelatedErrors(t *testing.T) {
 	for _, mode := range []string{"missing target", "invalid stored list", "query failure"} {
-		t.Run(mode, func(t *testing.T) {
+		testBody := func(t *testing.T) {
 			f := newDesignFixture(t, nil)
 			seedDesignRelated(t, f, "sample")
 			turn := queueDesign(t, f, 0, "read related context")
@@ -448,6 +465,7 @@ func caseDesignRelatedErrors(t *testing.T) {
 			if row := readDesignTurn(t, f, turn); row.Error == "" || row.Answer != "" || f.provider.requestCount() != 0 {
 				t.Fatal("related context error treated as empty", row, f.provider.requestCount())
 			}
-		})
+		}
+		t.Run(mode, func(t *testing.T) { synctest.Test(t, testBody) })
 	}
 }

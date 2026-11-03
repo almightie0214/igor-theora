@@ -8,9 +8,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"testing/synctest"
 )
 
-func checkAttemptReturnCold(t *testing.T) {
+func checkAttemptReturnCold(t *testing.T) { synctest.Test(t, bubblecheckAttemptReturnCold) }
+
+func bubblecheckAttemptReturnCold(t *testing.T) {
 	f, a, source := attemptAdviceFixture(t, "capture", graph.EmptyCandidate, `{}`)
 	_, err := f.db.RecordAttemptAdvice(f.ctx, ref(a.task), source, f.clock.Now())
 	designOK(t, err)
@@ -25,7 +28,9 @@ func checkAttemptReturnCold(t *testing.T) {
 	}
 }
 
-func checkAttemptReturnLater(t *testing.T) {
+func checkAttemptReturnLater(t *testing.T) { synctest.Test(t, bubblecheckAttemptReturnLater) }
+
+func bubblecheckAttemptReturnLater(t *testing.T) {
 	f := flowFixture(t)
 	designOK(t, f.e.Reset(f.ctx))
 
@@ -68,6 +73,10 @@ func checkAttemptReturnLater(t *testing.T) {
 }
 
 func checkAttemptReturnConversation(t *testing.T) {
+	synctest.Test(t, bubblecheckAttemptReturnConversation)
+}
+
+func bubblecheckAttemptReturnConversation(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.write(".theora/roles/advisor/agent.md", strings.Repeat("Read only the failed source. ", 150))
 	f.write(".theora/roles/advisor/tools.md", "End with submit_advice.")
@@ -122,7 +131,9 @@ func checkAttemptReturnConversation(t *testing.T) {
 }
 
 // A provider outage while writing the split never stops the Task: it falls back to a retry and keeps backoff.
-func checkAttemptReturnProvider(t *testing.T) {
+func checkAttemptReturnProvider(t *testing.T) { synctest.Test(t, bubblecheckAttemptReturnProvider) }
+
+func bubblecheckAttemptReturnProvider(t *testing.T) {
 	f, a, first := attemptAdviceFixture(t, "capture", graph.EmptyCandidate, `{}`)
 	if _, err := f.db.RecordAttemptAdvice(f.ctx, ref(a.task), first, f.clock.Now()); err != nil {
 		t.Fatal(err)

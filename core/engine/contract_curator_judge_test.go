@@ -5,10 +5,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 func caseCuratorPublicationFailureKeepsDigest(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseCuratorPublicationFailureKeepsDigest)
+}
+
+func bubblecaseCuratorPublicationFailureKeepsDigest(t *testing.T) {
+
 	f := newCurator(t)
 	seedCurator(f, 20)
 	before := digestText("0", "Current")

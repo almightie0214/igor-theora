@@ -10,6 +10,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
+	"testing/synctest"
 )
 
 func TestRoleLanguage(t *testing.T) {
@@ -28,14 +29,16 @@ func TestRoleLanguage(t *testing.T) {
 	} {
 		t.Run(row.name, row.run)
 	}
-	t.Run("continued_run_reads_setting", func(t *testing.T) { caseLanguageContinued(t, home) })
+	t.Run("continued_run_reads_setting", fixtureBubble(func(t *testing.T) { caseLanguageContinued(t, home) }))
 }
 
 func checkLanguageRequest(t *testing.T, req codex.Request, name string) {
 	requireText(t, req.Instructions, "# Language\n", name)
 }
 
-func caseLanguageTasks(t *testing.T) {
+func caseLanguageTasks(t *testing.T) { synctest.Test(t, bubblecaseLanguageTasks) }
+
+func bubblecaseLanguageTasks(t *testing.T) {
 	f := newFixture(t, twoReviewTasks(), nil)
 	f.done()
 	f.waitJobs()
@@ -60,7 +63,9 @@ func caseLanguageTasks(t *testing.T) {
 	}
 }
 
-func caseLanguageDesign(t *testing.T) {
+func caseLanguageDesign(t *testing.T) { synctest.Test(t, bubblecaseLanguageDesign) }
+
+func bubblecaseLanguageDesign(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	turn := queueDesign(t, f, 0, "設計してください")
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -84,7 +89,9 @@ func caseLanguageDesign(t *testing.T) {
 	}
 }
 
-func caseLanguageRetro(t *testing.T) {
+func caseLanguageRetro(t *testing.T) { synctest.Test(t, bubblecaseLanguageRetro) }
+
+func bubblecaseLanguageRetro(t *testing.T) {
 	f := newRetro(t)
 	f.provider.set("retro/retro", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		checkLanguageRequest(t, req, "日本語")
@@ -97,7 +104,9 @@ func caseLanguageRetro(t *testing.T) {
 	}
 }
 
-func caseLanguageChecker(t *testing.T) {
+func caseLanguageChecker(t *testing.T) { synctest.Test(t, bubblecaseLanguageChecker) }
+
+func bubblecaseLanguageChecker(t *testing.T) {
 	f := newCheckFixture(t, `{"run_allow":[]}`)
 	f.provider.set("check/checker", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		checkLanguageRequest(t, req, "日本語")

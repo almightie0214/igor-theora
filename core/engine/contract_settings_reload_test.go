@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 func modelsForRun(t *testing.T, f *fixture, id int64) []string {
@@ -33,6 +34,21 @@ func modelsForRun(t *testing.T, f *fixture, id int64) []string {
 
 func caseSettingsReloadNextRun(t *testing.T) {
 	t.Parallel()
+	t.Run("next run", caseSettingsReloadNextRunLeaf)
+	t.Run("versions are tracked per engine", caseSettingsReloadVersions)
+	t.Run("unset roles keep open run", caseSettingsUnsetOpenRun)
+	t.Run("opened model stage snapshot", caseSettingsStageSnapshot)
+	t.Run("opened background snapshot", caseSettingsBackgroundSnapshot)
+	t.Run("cause child waits for setup", caseSettingsCauseWait)
+	t.Run("cause child start snapshot", caseSettingsCauseSnapshot)
+	t.Run("delegate waits for setup", caseSettingsLaneWait)
+}
+
+func caseSettingsReloadNextRunLeaf(t *testing.T) {
+	synctest.Test(t, bubbleCaseSettingsReloadNextRunLeaf)
+}
+
+func bubbleCaseSettingsReloadNextRunLeaf(t *testing.T) {
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
 	f.e.deps.Limits.MaxParallelTasks = 1
 	entered, next, second := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
@@ -87,16 +103,11 @@ func caseSettingsReloadNextRun(t *testing.T) {
 	if run := runsAt(f.runs("t1"), "implement")[0]; runUsage(t, f, run.ID).Input != 2000005 || runUsage(t, f, run.ID).CachedInput != 1000002 || runUsage(t, f, run.ID).Output != 1500003 {
 		t.Fatalf("settings transition lost long-run usage: %+v", run)
 	}
-	t.Run("versions are tracked per engine", caseSettingsReloadVersions)
-	t.Run("unset roles keep open run", caseSettingsUnsetOpenRun)
-	t.Run("opened model stage snapshot", caseSettingsStageSnapshot)
-	t.Run("opened background snapshot", caseSettingsBackgroundSnapshot)
-	t.Run("cause child waits for setup", caseSettingsCauseWait)
-	t.Run("cause child start snapshot", caseSettingsCauseSnapshot)
-	t.Run("delegate waits for setup", caseSettingsLaneWait)
 }
 
-func caseSettingsLaneWait(t *testing.T) {
+func caseSettingsLaneWait(t *testing.T) { synctest.Test(t, bubbleCaseSettingsLaneWait) }
+
+func bubbleCaseSettingsLaneWait(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	entered, waiting, unexpected := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
 	selected := make(chan codex.Request, 1)
@@ -153,7 +164,9 @@ func caseSettingsLaneWait(t *testing.T) {
 	}
 }
 
-func caseSettingsCauseWait(t *testing.T) {
+func caseSettingsCauseWait(t *testing.T) { synctest.Test(t, bubbleCaseSettingsCauseWait) }
+
+func bubbleCaseSettingsCauseWait(t *testing.T) {
 	f := newCauseFixture(t)
 	checks := 0
 	installCauseReview(t, f, "resolved", &checks)
@@ -222,7 +235,9 @@ func (g causeSnapshotGit) DiffStat(ctx context.Context, base, head string) ([]by
 	}
 }
 
-func caseSettingsCauseSnapshot(t *testing.T) {
+func caseSettingsCauseSnapshot(t *testing.T) { synctest.Test(t, bubbleCaseSettingsCauseSnapshot) }
+
+func bubbleCaseSettingsCauseSnapshot(t *testing.T) {
 	f := newCauseFixture(t)
 	a := laneAttempt(t, f)
 	a.round = 2
@@ -264,6 +279,10 @@ func caseSettingsCauseSnapshot(t *testing.T) {
 }
 
 func caseSettingsBackgroundSnapshot(t *testing.T) {
+	synctest.Test(t, bubbleCaseSettingsBackgroundSnapshot)
+}
+
+func bubbleCaseSettingsBackgroundSnapshot(t *testing.T) {
 	f := newFixture(t, nil, nil)
 	f.e.deps.Roles.Retro = f.e.deps.Roles.Reviewer
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -297,7 +316,9 @@ func caseSettingsBackgroundSnapshot(t *testing.T) {
 	}
 }
 
-func caseSettingsStageSnapshot(t *testing.T) {
+func caseSettingsStageSnapshot(t *testing.T) { synctest.Test(t, bubbleCaseSettingsStageSnapshot) }
+
+func bubbleCaseSettingsStageSnapshot(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	a := f.e.newAttempt(f.task("t1"), nil)
 	a.task.Attempt = 1
@@ -319,7 +340,9 @@ func caseSettingsStageSnapshot(t *testing.T) {
 	}
 }
 
-func caseSettingsReloadVersions(t *testing.T) {
+func caseSettingsReloadVersions(t *testing.T) { synctest.Test(t, bubbleCaseSettingsReloadVersions) }
+
+func bubbleCaseSettingsReloadVersions(t *testing.T) {
 	first, second := newFixture(t, nil, nil), newFixture(t, nil, nil)
 	for _, tc := range []struct {
 		version     uint64
@@ -344,6 +367,10 @@ func caseSettingsReloadVersions(t *testing.T) {
 
 func caseSettingsReloadRejected(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubbleCaseSettingsReloadRejected)
+}
+
+func bubbleCaseSettingsReloadRejected(t *testing.T) {
 	f := newFixture(t, nil, nil)
 	original := f.e.settings()
 	f.e.deps.Reload = func(context.Context) (Settings, uint64, error) { return Settings{}, 0, errors.New("bad file") }
@@ -395,6 +422,10 @@ func caseSettingsReloadRejected(t *testing.T) {
 
 func caseSettingsUnsetOpenRun(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubbleCaseSettingsUnsetOpenRun)
+}
+
+func bubbleCaseSettingsUnsetOpenRun(t *testing.T) {
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
 	f.e.deps.Limits.MaxParallelTasks = 1
 	entered := make(chan context.Context, 1)

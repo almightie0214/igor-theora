@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -67,6 +68,11 @@ func awaitAttempt(f *fixture, j *job) {
 
 func caseRebuildPendingWait(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseRebuildPendingWait)
+}
+
+func bubblecaseRebuildPendingWait(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	entered, finish := make(chan struct{}), make(chan struct{})
 	f.deps.Git = cacheGit{f.git, func(ctx context.Context) {
@@ -144,10 +150,10 @@ func switchBuild(t *testing.T, f *fixture) *ErrRestartInto {
 func caseRebuildPendingCandidate(t *testing.T) {
 	t.Parallel()
 	for _, outcome := range []string{"success", "failure"} {
-		t.Run(outcome, func(t *testing.T) {
-			t.Parallel()
+		t.Run(outcome, parallelFixtureBubble(func(t *testing.T) {
+
 			checkRebuildNextBuild(t, outcome)
-		})
+		}))
 	}
 }
 
@@ -209,6 +215,11 @@ func (g *stageHoldGate) Run(ctx context.Context, path string, commands [][]strin
 
 func caseRebuildWaitKeepsStages(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseRebuildWaitKeepsStages)
+}
+
+func bubblecaseRebuildWaitKeepsStages(t *testing.T) {
+
 	tasks := []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}, {ID: "t3", Touches: []string{"t3.txt"}}}
 	f := newFixture(t, tasks, nil)
 	g := &stageHoldGate{candidateEntered: make(chan struct{}), candidateRelease: make(chan struct{}), mergedEntered: make(chan struct{}), mergedRelease: make(chan struct{})}
@@ -263,6 +274,11 @@ func assertRunningStages(t *testing.T, f *fixture) {
 
 func caseRebuildWaitWithWorkers(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseRebuildWaitWithWorkers)
+}
+
+func bubblecaseRebuildWaitWithWorkers(t *testing.T) {
+
 	f, finishGate := newWaitingBuild(t, nil)
 	close(finishGate)
 	awaitHeld(f, "t1", "merge")
@@ -311,6 +327,11 @@ func caseRebuildWaitWithWorkers(t *testing.T) {
 
 func caseRebuildHoldsFinishedImplement(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseRebuildHoldsFinishedImplement)
+}
+
+func bubblecaseRebuildHoldsFinishedImplement(t *testing.T) {
+
 	finish := make(chan struct{})
 	f, gateFinish := newWaitingBuild(t, finish)
 	f.provider.set("t2/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -343,6 +364,11 @@ func caseRebuildHoldsFinishedImplement(t *testing.T) {
 
 func caseRebuildMergeAfterLock(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseRebuildMergeAfterLock)
+}
+
+func bubblecaseRebuildMergeAfterLock(t *testing.T) {
+
 	f, finishGate := newWaitingBuild(t, nil)
 	j := f.e.active[taskKey{"g1", "t1"}]
 	notice := make(chan struct{}, 2)

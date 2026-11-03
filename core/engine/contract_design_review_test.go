@@ -11,9 +11,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
-func caseDesignReviewChanges(t *testing.T) {
+func caseDesignReviewChanges(t *testing.T) { synctest.Test(t, bubbleCaseDesignReviewChanges) }
+
+func bubbleCaseDesignReviewChanges(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
 	addReviewOpenTasks(t, f)
@@ -60,6 +63,10 @@ func checkDesignReviewChanges(t *testing.T, f *fixture, turn store.DesignTurn) {
 }
 
 func caseDesignReviewChangesPriorTable(t *testing.T) {
+	synctest.Test(t, bubbleCaseDesignReviewChangesPriorTable)
+}
+
+func bubbleCaseDesignReviewChangesPriorTable(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	chat := seedDesignTablePrior(t, f)
 	prior := queueDesignReview(t, f, chat, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 3})
@@ -246,7 +253,9 @@ func checkReviewQuestionAbsent(t *testing.T, f *fixture, chatID int64) {
 	}
 }
 
-func caseDesignReviewLateReply(t *testing.T) {
+func caseDesignReviewLateReply(t *testing.T) { synctest.Test(t, bubbleCaseDesignReviewLateReply) }
+
+func bubbleCaseDesignReviewLateReply(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
 	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1})
@@ -348,6 +357,12 @@ func checkReviewFailure(t *testing.T, f *fixture, turn store.DesignTurn, mode st
 
 func caseDesignReviewStopsAtPass(t *testing.T) {
 	t.Run("registered revision", caseDesignRegisteredContext)
+	t.Run("review stops at pass", caseDesignReviewPassLeaf)
+}
+
+func caseDesignReviewPassLeaf(t *testing.T) { synctest.Test(t, bubbleCaseDesignReviewPassLeaf) }
+
+func bubbleCaseDesignReviewPassLeaf(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	seedDesignRelated(t, f, "sample")
 	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1}, "done-src")
@@ -415,7 +430,7 @@ func caseDesignRegisteredContext(t *testing.T) {
 		{"omitted", nil, []string{"done-src", "closed-src"}},
 		{"cleared", []string{}, nil},
 	} {
-		t.Run(row.name, func(t *testing.T) {
+		bubble := func(t *testing.T) {
 			f := newDesignFixture(t, nil)
 			seedDesignRelated(t, f, "sample")
 			card := draftGoal("draft")
@@ -458,7 +473,8 @@ func caseDesignRegisteredContext(t *testing.T) {
 			if readDesignTurn(t, f, next[0]).Answer != "revision context read" || designWorkSnapshot(t, f) != before {
 				t.Fatal("revision context read changed registered work")
 			}
-		})
+		}
+		t.Run(row.name, func(t *testing.T) { synctest.Test(t, bubble) })
 	}
 }
 
@@ -481,7 +497,7 @@ func checkDesignPassOnly(t *testing.T, f *fixture, turn store.DesignTurn, revisi
 
 func caseDesignChoiceAction(t *testing.T) {
 	for _, action := range []string{"review", "register"} {
-		t.Run(action, func(t *testing.T) {
+		bubble := func(t *testing.T) {
 
 			f := newDesignFixture(t, nil)
 			answer := designConsentAnswer(t, f)
@@ -513,7 +529,8 @@ func caseDesignChoiceAction(t *testing.T) {
 			if f.provider.count("/reviewer") != 1 {
 				t.Fatal("answer source did not reach independent review")
 			}
-		})
+		}
+		t.Run(action, func(t *testing.T) { synctest.Test(t, bubble) })
 	}
 }
 
@@ -530,7 +547,9 @@ func designConsentAnswer(t *testing.T, f *fixture) store.DesignDelivery {
 	return answer
 }
 
-func caseDesignReviewReset(t *testing.T) {
+func caseDesignReviewReset(t *testing.T) { synctest.Test(t, bubbleCaseDesignReviewReset) }
+
+func bubbleCaseDesignReviewReset(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
 	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1})
@@ -551,7 +570,7 @@ func caseDesignReviewReset(t *testing.T) {
 
 func caseDesignReviewTable(t *testing.T) {
 	for _, mode := range []string{"review", "register", "reset", "unjudged"} {
-		t.Run(mode, func(t *testing.T) {
+		bubble := func(t *testing.T) {
 
 			f := newDesignFixture(t, nil)
 			chat := seedDesignTable(t, f)
@@ -604,13 +623,14 @@ func caseDesignReviewTable(t *testing.T) {
 				checkDesignReviewUnregistered(t, f, chat)
 				requireText(t, row.Notice, "r4은 등록 준비가 됐습니다")
 			}
-		})
+		}
+		t.Run(mode, func(t *testing.T) { synctest.Test(t, bubble) })
 	}
 }
 
 func caseDesignRegisterPassed(t *testing.T) {
 	for _, changed := range []bool{false, true} {
-		t.Run(map[bool]string{false: "ready", true: "changed"}[changed], func(t *testing.T) {
+		bubble := func(t *testing.T) {
 
 			f := newDesignFixture(t, nil)
 			chat, passRun := passedDraft(t, f)
@@ -650,7 +670,8 @@ func caseDesignRegisterPassed(t *testing.T) {
 				t.Fatal("registration bypassed the current review run", drafts, run)
 			}
 			checkReviewDelivery(t, f, turn)
-		})
+		}
+		t.Run(map[bool]string{false: "ready", true: "changed"}[changed], func(t *testing.T) { synctest.Test(t, bubble) })
 	}
 }
 

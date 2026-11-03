@@ -12,6 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"testing/synctest"
 )
 
 func seedChecksReview(t *testing.T, mode string) *fixture {
@@ -53,7 +54,7 @@ func seedChecksReview(t *testing.T, mode string) *fixture {
 }
 
 func checkTaskChecksRestart(t *testing.T, mode string) {
-	t.Parallel()
+
 	f := seedChecksReview(t, mode)
 	check := gateArgs("content", "t1.txt", "implemented\n")
 	if mode == "review_fail" {
@@ -101,6 +102,11 @@ func checkTaskChecksRestart(t *testing.T, mode string) {
 
 func checkEarlierCheckResults(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecheckEarlierCheckResults)
+}
+
+func bubblecheckEarlierCheckResults(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	f.base = f.commit(map[string]string{"pkg/cause.go": "bad\n"})
 	f.moveMain(f.base)
@@ -176,7 +182,7 @@ func checkFailedUpdatedCheck(t *testing.T, f *fixture, a *attemptState, err erro
 }
 
 func checkReusedReviewRestart(t *testing.T, current string) {
-	t.Parallel()
+
 	tasks := oneTask()
 	tasks[0].Checks = [][]string{gateArgs("pass", "A")}
 	f := newFixture(t, tasks, nil)
@@ -252,6 +258,11 @@ func setReviewTaskChecks(t *testing.T, f *fixture, a *attemptState, name string)
 
 func caseReadOutputGateResult(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseReadOutputGateResult)
+}
+
+func bubblecaseReadOutputGateResult(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	continueAttemptChoices(t, f)
 	f.setGate(gateArgs("large", "t1.txt"))

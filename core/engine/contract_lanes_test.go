@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -62,8 +63,6 @@ func laneRows(t *testing.T, f *fixture, parent int64) []store.Run {
 }
 
 func checkLaneValidation(t *testing.T) {
-	f := newFixture(t, []graph.Task{{ID: "t1", Allowed: []string{"left.txt", "right.txt", "t1.txt"}}}, nil)
-	a := laneAttempt(t, f)
 	tests := []struct {
 		name  string
 		lanes []agent.Lane
@@ -84,13 +83,24 @@ func checkLaneValidation(t *testing.T) {
 	}
 	tests[1].lanes = append(tests[1].lanes, agent.Lane{Paths: []string{"fifth"}, Brief: "brief"})
 	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
+		bubble := func(t *testing.T) {
+			f := newFixture(t, []graph.Task{{ID: "t1", Allowed: []string{"left.txt", "right.txt", "t1.txt"}}}, nil)
+			a := laneAttempt(t, f)
 			out, err := f.e.delegate(f.ctx, a, test.lanes, f.e.settings())
 			if err != nil || !strings.HasPrefix(out, "tool_error:") || len(laneRows(t, f, a.runID)) != 0 {
 				t.Fatalf("rejected batch opened runs: %q %v", out, err)
 			}
-		})
+		}
+		t.Run(test.name, func(t *testing.T) { synctest.Test(t, bubble) })
 	}
+	t.Run("active lanes reject another batch", checkLaneValidationActive)
+}
+
+func checkLaneValidationActive(t *testing.T) { synctest.Test(t, bubbleCheckLaneValidationActive) }
+
+func bubbleCheckLaneValidationActive(t *testing.T) {
+	f := newFixture(t, []graph.Task{{ID: "t1", Allowed: []string{"left.txt", "right.txt", "t1.txt"}}}, nil)
+	a := laneAttempt(t, f)
 	started := make(chan struct{}, 2)
 	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		started <- struct{}{}
@@ -113,8 +123,9 @@ func checkLaneValidation(t *testing.T) {
 	closeLanes(a)
 }
 
-func checkLaneTerminals(t *testing.T) {
-	t.Parallel()
+func checkLaneTerminals(t *testing.T) { t.Parallel(); synctest.Test(t, bubbleCheckLaneTerminals) }
+
+func bubbleCheckLaneTerminals(t *testing.T) {
 	f := newFixture(t, []graph.Task{{ID: "t1", Allowed: []string{"t1.txt"}}}, nil)
 	a := laneAttempt(t, f)
 	for _, path := range []string{"left.txt", "right.txt"} {
@@ -334,7 +345,7 @@ func assertLaneRequest(t *testing.T, f *fixture, run store.Run) {
 
 func checkLaneRestart(t *testing.T) {
 	for _, rejected := range []bool{false, true} {
-		t.Run(fmt.Sprint(rejected), func(t *testing.T) {
+		bubble := func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			a := laneAttempt(t, f)
 			step := 0
@@ -387,13 +398,14 @@ func checkLaneRestart(t *testing.T) {
 			if task := f.task("t1"); task.Attempt != 1 || task.Status != graph.ReadyStatus {
 				t.Fatal("lane failure consumed the attempt or stopped the Task", task)
 			}
-		})
+		}
+		t.Run(fmt.Sprint(rejected), func(t *testing.T) { synctest.Test(t, bubble) })
 	}
 }
 
 func checkLaneCancel(t *testing.T) {
 	for _, complete := range []bool{false, true} {
-		t.Run(fmt.Sprint(complete), func(t *testing.T) {
+		bubble := func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			a := laneAttempt(t, f)
 			entered := make(chan struct{})
@@ -461,7 +473,8 @@ func checkLaneCancel(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertLaneCancelled(t, f, a, parent, err)
-		})
+		}
+		t.Run(fmt.Sprint(complete), func(t *testing.T) { synctest.Test(t, bubble) })
 	}
 }
 
@@ -492,7 +505,7 @@ func assertLaneCancelled(t *testing.T, f *fixture, a *attemptState, parent int64
 
 func checkLaneRecordFailure(t *testing.T) {
 	for _, ending := range []string{"submit", "provider", "stop"} {
-		t.Run(ending, func(t *testing.T) {
+		bubble := func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			a := laneAttempt(t, f)
 			scopeSQL(t, f, `CREATE TRIGGER deny_lane_finish BEFORE UPDATE OF status ON runs WHEN OLD.parent_run IS NOT NULL BEGIN SELECT RAISE(FAIL,'lane finish denied'); END`)
@@ -541,7 +554,8 @@ func checkLaneRecordFailure(t *testing.T) {
 			designOK(t, perr)
 			designOK(t, f.e.closeStage(f.waitCtx, a, err, patch))
 			assertLaneRecordFailure(t, f, a, parent, ending, outcome{})
-		})
+		}
+		t.Run(ending, func(t *testing.T) { synctest.Test(t, bubble) })
 	}
 }
 
@@ -577,7 +591,7 @@ func assertLaneRecordFailure(t *testing.T, f *fixture, a *attemptState, parent i
 
 func checkLaneStartFailure(t *testing.T) {
 	for _, noteFailure := range []bool{false, true} {
-		t.Run(fmt.Sprint(noteFailure), func(t *testing.T) {
+		bubble := func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			a := laneAttempt(t, f)
 			query := `CREATE TRIGGER deny_second_lane BEFORE INSERT ON runs WHEN NEW.parent_run IS NOT NULL AND EXISTS(SELECT 1 FROM runs WHERE parent_run=NEW.parent_run) BEGIN SELECT RAISE(FAIL,'second lane denied'); END`
@@ -613,11 +627,14 @@ func checkLaneStartFailure(t *testing.T) {
 			if err := laneRecordError(a); err != nil {
 				t.Fatal("lane execution failure escaped as a recording failure", err)
 			}
-		})
+		}
+		t.Run(fmt.Sprint(noteFailure), func(t *testing.T) { synctest.Test(t, bubble) })
 	}
 }
 
-func checkLaneReset(t *testing.T) {
+func checkLaneReset(t *testing.T) { synctest.Test(t, bubbleCheckLaneReset) }
+
+func bubbleCheckLaneReset(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	a := laneAttempt(t, f)
 	parent := a.runID
@@ -654,7 +671,9 @@ func assertLaneClosing(t *testing.T, f *fixture, a *attemptState, parent int64) 
 	}
 }
 
-func checkLanePublished(t *testing.T) {
+func checkLanePublished(t *testing.T) { synctest.Test(t, bubbleCheckLanePublished) }
+
+func bubbleCheckLanePublished(t *testing.T) {
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}}}, nil)
 	step := 0
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -681,7 +700,9 @@ func checkLanePublished(t *testing.T) {
 	}
 }
 
-func checkLaneCancelAll(t *testing.T) {
+func checkLaneCancelAll(t *testing.T) { synctest.Test(t, bubbleCheckLaneCancelAll) }
+
+func bubbleCheckLaneCancelAll(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	a := laneAttempt(t, f)
 	entered := make(chan struct{}, 2)

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode"
 
@@ -33,12 +34,13 @@ func TestLanguageTalk(t *testing.T) {
 	t.Run("MCP omission", languageTalkMCP)
 	t.Run("English stop", languageTalkStop)
 	designOK(t, lang.Save(home, "ko"))
-	t.Run("Korean title", func(t *testing.T) {
+	testCase := func(t *testing.T) {
 		f := newDesignFixture(t, []graph.Task{{ID: "first"}, {ID: "second"}})
 		if got := f.task("goal-review").Title; got != "Goal 최종 검토" {
 			t.Fatal(got)
 		}
-	})
+	}
+	t.Run("Korean title", func(t *testing.T) { synctest.Test(t, testCase) })
 }
 
 func talkEnglish(t *testing.T, text string) {
@@ -61,7 +63,7 @@ func languageTalkFailures(t *testing.T) {
 		{"review context overflow", "review", "model's context limit", &agent.RunError{Failure: string(graph.ContextOverflow)}},
 		{"quota", "", "reset", &codex.ErrQuotaReached{Quota: codex.Quota{Windows: []codex.QuotaWindow{{UsedPercent: 100, ResetsAt: newClock().Now().Add(time.Hour)}}}}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		testCase := func(t *testing.T) {
 			f := newDesignFixture(t, nil)
 			turn := queueDesign(t, f, 0, "user's original 글")
 			turn.Kind = tc.kind
@@ -72,11 +74,14 @@ func languageTalkFailures(t *testing.T) {
 			if row.Text != turn.Text {
 				t.Fatal("user text changed", row.Text)
 			}
-		})
+		}
+		t.Run(tc.name, func(t *testing.T) { synctest.Test(t, testCase) })
 	}
 }
 
-func languageTalkSteer(t *testing.T) {
+func languageTalkSteer(t *testing.T) { synctest.Test(t, bubbleLanguageTalkSteer) }
+
+func bubbleLanguageTalkSteer(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	turn := queueDesign(t, f, 0, "original")
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
@@ -97,7 +102,9 @@ func languageTalkSteer(t *testing.T) {
 	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", f.clock.Now()))
 }
 
-func languageTalkCompact(t *testing.T) {
+func languageTalkCompact(t *testing.T) { synctest.Test(t, bubbleLanguageTalkCompact) }
+
+func bubbleLanguageTalkCompact(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	turn := queueDesign(t, f, 0, "original")
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, turn.ID, 0, "answer", store.DesignTurnMeta{}, f.clock.Now()))
@@ -112,7 +119,9 @@ func languageTalkCompact(t *testing.T) {
 	}
 }
 
-func languageTalkRegistration(t *testing.T) {
+func languageTalkRegistration(t *testing.T) { synctest.Test(t, bubbleLanguageTalkRegistration) }
+
+func bubbleLanguageTalkRegistration(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	card := draftGoal("draft")
 	card["tasks"] = append(card["tasks"].([]any), map[string]any{"id": "second", "title": "second", "spec": "second", "touches": []string{"core/agent/"}})
@@ -163,6 +172,10 @@ func languageTalkRegistration(t *testing.T) {
 }
 
 func languageTalkApproval(t *testing.T, closed bool) {
+	synctest.Test(t, func(t *testing.T) { bubbleLanguageTalkApproval(t, closed) })
+}
+
+func bubbleLanguageTalkApproval(t *testing.T, closed bool) {
 	f, chat := newAssistantFixture(t)
 	f.writeSettings(`{"assistant":{"mode":"sandbox","folders":[],"rules":[{"kind":"run","target":["theora","status"],"outside":true,"action":"ask"}],"detect_threshold":0.8}}`)
 	clock := chatAskClock{testClock: f.clock, entered: make(chan struct{}), release: make(chan struct{})}
@@ -231,7 +244,9 @@ func languageTalkApproval(t *testing.T, closed bool) {
 	}
 }
 
-func languageTalkMCP(t *testing.T) {
+func languageTalkMCP(t *testing.T) { synctest.Test(t, bubbleLanguageTalkMCP) }
+
+func bubbleLanguageTalkMCP(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var msg struct {
 			ID     json.RawMessage
@@ -263,7 +278,7 @@ func languageTalkMCP(t *testing.T) {
 			t.Error(err)
 		}
 	}))
-	defer server.Close()
+	defer server.Config.Close()
 	ctx := testContext(t)
 	session, states := agent.OpenMCP(ctx, []agent.MCPServer{{Name: "fixture", URL: server.URL}}, agent.MCPScope{Approval: true})
 	defer func() { designOK(t, session.Close()) }()
@@ -276,7 +291,9 @@ func languageTalkMCP(t *testing.T) {
 	}
 }
 
-func languageTalkStop(t *testing.T) {
+func languageTalkStop(t *testing.T) { synctest.Test(t, bubbleLanguageTalkStop) }
+
+func bubbleLanguageTalkStop(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	turn := queueDesign(t, f, 0, "stop this")
 	started := make(chan struct{})

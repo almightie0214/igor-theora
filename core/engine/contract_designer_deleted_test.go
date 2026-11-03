@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"testing/synctest"
 )
 
 func caseDesignerDeletedChat(t *testing.T) {
@@ -15,7 +16,9 @@ func caseDesignerDeletedChat(t *testing.T) {
 	t.Run("deleted before claim", checkDeletedDesignerClaim)
 }
 
-func checkDeletedDesignerJob(t *testing.T) {
+func checkDeletedDesignerJob(t *testing.T) { synctest.Test(t, bubblecheckDeletedDesignerJob) }
+
+func bubblecheckDeletedDesignerJob(t *testing.T) {
 
 	f, turns, releases, cancelled := newParallelDesigns(t)
 	job := f.e.designers[turns[0].ChatID]
@@ -52,7 +55,9 @@ func checkDeletedDesignerJob(t *testing.T) {
 	checkParallelDesignFinished(t, f, turns)
 }
 
-func checkDeletedDesignerClaim(t *testing.T) {
+func checkDeletedDesignerClaim(t *testing.T) { synctest.Test(t, bubblecheckDeletedDesignerClaim) }
+
+func bubblecheckDeletedDesignerClaim(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
 	turn := queueDesign(t, f, 0, "delete before claim")

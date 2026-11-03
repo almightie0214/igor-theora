@@ -5,6 +5,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/gate"
 	"reflect"
 	"testing"
+	"testing/synctest"
 )
 
 func caseGateSkipPlan(t *testing.T) {
@@ -93,6 +94,11 @@ func (g *taskCheckPackagesGate) Run(_ context.Context, _ string, commands [][]st
 
 func checkTaskCheckPackages(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecheckTaskCheckPackages)
+}
+
+func bubblecheckTaskCheckPackages(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	f.base = f.commit(map[string]string{"go.mod": "module example.org/project\n", "theora.gate.json": `{"affected":["select"],"commands":[["go","test","{affected}"]]}`})
 	f.moveMain(f.base)

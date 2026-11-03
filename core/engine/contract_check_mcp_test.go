@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -43,13 +44,17 @@ func checkLookMCP(t *testing.T) {
 }
 
 func checkMCPRun(t *testing.T, mode string) {
+	synctest.Test(t, func(t *testing.T) { bubbleCheckMCPRun(t, mode) })
+}
+
+func bubbleCheckMCPRun(t *testing.T, mode string) {
 	f := newCheckFixture(t, `{"run_allow":[]}`)
 	var pixels bytes.Buffer
 	designOK(t, png.Encode(&pixels, image.NewRGBA(image.Rect(0, 0, 2, 2))))
 	ready := make(chan struct{})
 	var readyOnce sync.Once
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { readyOnce.Do(func() { close(ready) }) }))
-	defer srv.Close()
+	defer srv.Config.Close()
 	if mode != "no serve" {
 		f.write("theora.check.json", `{"run_allow":[],"serve":{"argv":["fixture"],"url":"`+srv.URL+`/app?mode=ready"}}`)
 	}

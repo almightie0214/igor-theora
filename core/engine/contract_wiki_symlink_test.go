@@ -11,10 +11,10 @@ import (
 func wikiSymlink(t *testing.T) {
 	t.Parallel()
 	for _, action := range []string{"unchanged", "modify", "delete", "link"} {
-		t.Run(action, func(t *testing.T) {
-			t.Parallel()
+		t.Run(action, parallelFixtureBubble(func(t *testing.T) {
+
 			wikiSymlinkRun(t, action)
-		})
+		}))
 	}
 }
 

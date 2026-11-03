@@ -15,16 +15,17 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 )
 
 func TestGoalReviewMissed(t *testing.T) {
 	t.Parallel()
 	t.Run("review-run-boundaries", checkMissedRunBoundaries)
 	for _, last := range []string{"t1", "t2", "pass", "ancestry-error"} {
-		t.Run(last, func(t *testing.T) {
-			t.Parallel()
+		t.Run(last, parallelFixtureBubble(func(t *testing.T) {
+
 			checkGoalReviewMissed(t, last)
-		})
+		}))
 	}
 }
 
@@ -45,8 +46,8 @@ func checkMissedRunBoundaries(t *testing.T) {
 		{name: "no-matching-merge", runs: []store.Run{review, {Attempt: 1, Stage: "merge", Status: "succeeded", Result: `{"new":"other"}`}}},
 		{name: "invalid-merge-json", runs: []store.Run{review, {Attempt: 1, Stage: "merge", Status: "succeeded", Result: `{`}}, bad: true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+		t.Run(tc.name, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newFixture(t, oneTask(), nil)
 			ids := []int64{0}
 			for _, run := range tc.runs {
@@ -76,7 +77,7 @@ func checkMissedRunBoundaries(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("missed = %+v, want %+v: %v", got, want, err)
 			}
-		})
+		}))
 	}
 }
 
@@ -249,6 +250,11 @@ func twoReviewTasks() []graph.Task {
 
 func caseGoalReviewPassCompletesTask(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseGoalReviewPassCompletesTask)
+}
+
+func bubblecaseGoalReviewPassCompletesTask(t *testing.T) {
+
 	f := newFixture(t, twoReviewTasks(), nil)
 	h := &testHosting{f: f}
 	f.e.deps.Hosting = h
@@ -302,7 +308,7 @@ func (g *goalFixGate) Run(ctx context.Context, dir string, commands [][]string, 
 func caseGoalReviewFindingsFixedInRounds(t *testing.T) {
 	t.Parallel()
 	for _, retry := range []bool{false, true} {
-		t.Run(fmt.Sprint(retry), func(t *testing.T) {
+		t.Run(fmt.Sprint(retry), fixtureBubble(func(t *testing.T) {
 			f := newFixture(t, twoReviewTasks(), nil)
 			g := &goalFixGate{failures: 1}
 			f.deps.Gate = g
@@ -343,7 +349,7 @@ func caseGoalReviewFindingsFixedInRounds(t *testing.T) {
 			if f.remoteHead() != task.MergedCommit {
 				t.Fatal("fix not in remote main")
 			}
-		})
+		}))
 	}
 }
 
@@ -396,6 +402,11 @@ func goalFixedSubmit(body string, roundOne bool, extra ...int) codex.Response {
 
 func caseGoalDefinitionRelated(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseGoalDefinitionRelated)
+}
+
+func bubblecaseGoalDefinitionRelated(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	for _, id := range []string{"related-b", "related-a"} {
 		if err := f.db.AddGoal(f.ctx, graph.Goal{ID: id, Title: "Related", Spec: "Context"}, nil, nil); err != nil {

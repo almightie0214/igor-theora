@@ -60,14 +60,14 @@ func (l cacheStopLog) Handle(ctx context.Context, record slog.Record) error {
 func caseRoundCache(t *testing.T) {
 	t.Run("snapshot", checkCacheSnapshot)
 	for _, mode := range []string{"no ttl judgment", "tool kept"} {
-		t.Run(mode, func(t *testing.T) { checkRoundCacheHistory(t, mode) })
+		t.Run(mode, parallelFixtureBubble(func(t *testing.T) { checkRoundCacheHistory(t, mode) }))
 	}
 }
 
 func checkCacheSnapshot(t *testing.T) {
 	for _, provider := range []string{"claude", "codex"} {
-		t.Run(provider, func(t *testing.T) {
-			t.Parallel()
+		t.Run(provider, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newFixture(t, oneTask(), nil)
 			at := f.clock.Now()
 			id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "implement", Attempt: 1, Round: 1, StartedAt: at})
@@ -102,13 +102,13 @@ func checkCacheSnapshot(t *testing.T) {
 			if f.provider.requestCount() != 0 {
 				t.Fatal("disabled snapshot sent a request")
 			}
-		})
+		}))
 	}
 }
 
 // Review and merge waits have no cache worker; a tool wait keeps the cache through the agent's own Refresh.
 func checkRoundCacheHistory(t *testing.T, mode string) {
-	t.Parallel()
+
 	f := newFixture(t, oneTask(), nil)
 	waits := make(chan context.Context, 32)
 	f.deps.Clock = cacheHistoryClock{cacheClock{f.clock, waits}}

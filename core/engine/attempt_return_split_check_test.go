@@ -10,14 +10,15 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func checkAttemptReturnSplitCheck(t *testing.T) {
 	for _, mode := range []string{"id corrected", "cycle"} {
-		t.Run(mode, func(t *testing.T) { checkCorrectedSplit(t, mode) })
+		t.Run(mode, fixtureBubble(func(t *testing.T) { checkCorrectedSplit(t, mode) }))
 	}
-	t.Run("write error", func(t *testing.T) { checkSplitFallback(t, "write error", true) })
-	t.Run("definition changed", func(t *testing.T) { checkSplitFallback(t, "definition changed", false) })
+	t.Run("write error", fixtureBubble(func(t *testing.T) { checkSplitFallback(t, "write error", true) }))
+	t.Run("definition changed", fixtureBubble(func(t *testing.T) { checkSplitFallback(t, "definition changed", false) }))
 	t.Run("stop", checkStoppedSplit)
 }
 
@@ -183,7 +184,9 @@ func checkSplitFallback(t *testing.T, mode string, retried bool) {
 	}
 }
 
-func checkStoppedSplit(t *testing.T) {
+func checkStoppedSplit(t *testing.T) { synctest.Test(t, bubblecheckStoppedSplit) }
+
+func bubblecheckStoppedSplit(t *testing.T) {
 	f, a, _ := splitRetryFixture(t, "stop")
 	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if err := splitCheckMutation(ctx, f, "stop"); err != nil {

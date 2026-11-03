@@ -50,10 +50,10 @@ func TestMemoryPick(t *testing.T) {
 		{name: "reset context", outcome: "ranked", want: ranked, given: []string{"c.md", "a.md"}, reset: true},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(tc.name, fixtureBubble(func(t *testing.T) {
 
 			runMemoryCase(t, tc)
-		})
+		}))
 	}
 }
 

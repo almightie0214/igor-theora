@@ -13,6 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func TestTaskInputDelivery(t *testing.T) {
@@ -20,7 +21,7 @@ func TestTaskInputDelivery(t *testing.T) {
 	t.Run("window refusal", checkTaskInputWindow)
 	t.Run("consecutive restarts", checkTaskInputRestart)
 	for _, boundary := range []string{"before save", "after save", "after send", "save failure"} {
-		t.Run(boundary, func(t *testing.T) { checkTaskInputStop(t, boundary) })
+		t.Run(boundary, fixtureBubble(func(t *testing.T) { checkTaskInputStop(t, boundary) }))
 	}
 	t.Run("waiting stages and next attempt", checkTaskInputStages)
 	t.Run("chat answer", checkChatAnswerDelivery)
@@ -49,7 +50,9 @@ func tellTaskInput(t *testing.T, f *fixture, body string) {
 	}
 }
 
-func checkTaskInputRunning(t *testing.T) {
+func checkTaskInputRunning(t *testing.T) { synctest.Test(t, bubblecheckTaskInputRunning) }
+
+func bubblecheckTaskInputRunning(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	tellTaskInput(t, f, "first")
 	_, a := seedTaskImplementRun(t, f, "t1")
@@ -194,7 +197,9 @@ func continueTaskInput(t *testing.T, f *fixture, a *attemptState) {
 	}
 }
 
-func checkTaskInputStages(t *testing.T) {
+func checkTaskInputStages(t *testing.T) { synctest.Test(t, bubblecheckTaskInputStages) }
+
+func bubblecheckTaskInputStages(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	continueAttemptChoices(t, f)
 	_, a := seedTaskImplementRun(t, f, "t1")

@@ -13,6 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func TestDraftRegister(t *testing.T) {
@@ -21,13 +22,13 @@ func TestDraftRegister(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 
 	for _, mode := range []string{"success", "warning", "issue-error", "nil", "changed", "atomic", "input", "duplicate", "update", "update-atomic", "completed"} {
-		t.Run(mode, func(t *testing.T) { checkDraftRegistration(t, mode) })
+		t.Run(mode, fixtureBubble(func(t *testing.T) { checkDraftRegistration(t, mode) }))
 	}
 	for _, mode := range []string{"console-first", "console-reset"} {
-		t.Run(mode, func(t *testing.T) { checkDraftConsoleFirst(t, mode) })
+		t.Run(mode, fixtureBubble(func(t *testing.T) { checkDraftConsoleFirst(t, mode) }))
 	}
 	for _, after := range []bool{false, true} {
-		t.Run(map[bool]string{false: "before-write", true: "after-write"}[after], func(t *testing.T) { checkDraftReset(t, after) })
+		t.Run(map[bool]string{false: "before-write", true: "after-write"}[after], fixtureBubble(func(t *testing.T) { checkDraftReset(t, after) }))
 	}
 }
 
@@ -254,6 +255,10 @@ func checkDraftConsoleFirst(t *testing.T, mode string) {
 }
 
 func caseDesignRegisterReadFailure(t *testing.T) {
+	synctest.Test(t, bubblecaseDesignRegisterReadFailure)
+}
+
+func bubblecaseDesignRegisterReadFailure(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
 	chat, passRun := passedDraft(t, f)
@@ -291,7 +296,9 @@ func caseDesignRegisterReadFailure(t *testing.T) {
 	}
 }
 
-func TestDraftReviewHistory(t *testing.T) {
+func TestDraftReviewHistory(t *testing.T) { synctest.Test(t, bubbleTestDraftReviewHistory) }
+
+func bubbleTestDraftReviewHistory(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)

@@ -12,8 +12,8 @@ import (
 func caseMergedGrowth(t *testing.T) {
 	t.Parallel()
 	for _, outcome := range []string{"pass", "structure violation", "gate failure"} {
-		t.Run(outcome, func(t *testing.T) {
-			t.Parallel()
+		t.Run(outcome, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newFixture(t, oneTask(), nil)
 			g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{}}
 			f.e.deps.Gate = g
@@ -37,6 +37,6 @@ func caseMergedGrowth(t *testing.T) {
 			} else {
 				assertNoMergedRerun(t, f, g)
 			}
-		})
+		}))
 	}
 }

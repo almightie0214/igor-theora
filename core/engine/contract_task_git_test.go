@@ -11,39 +11,40 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"testing/synctest"
 )
 
 func TestTaskGitState(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"head", "detached", "branch", "merge"} {
-		t.Run(kind, func(t *testing.T) {
-			t.Parallel()
+		t.Run(kind, parallelFixtureBubble(func(t *testing.T) {
+
 			checkTaskGitChange(t, kind, false)
-		})
+		}))
 	}
-	t.Run("lane_join", func(t *testing.T) { checkTaskGitChange(t, "head", true) })
+	t.Run("lane_join", fixtureBubble(func(t *testing.T) { checkTaskGitChange(t, "head", true) }))
 	t.Run("record_failure", checkTaskGitRecordFailure)
 	for _, kind := range []string{"read", "head"} {
-		t.Run("retry_after_changed_"+kind, func(t *testing.T) { checkTaskGitRejectedAgain(t, kind) })
+		t.Run("retry_after_changed_"+kind, fixtureBubble(func(t *testing.T) { checkTaskGitRejectedAgain(t, kind) }))
 	}
 	for _, after := range []bool{false, true} {
 		name := "read_before_model"
 		if after {
 			name = "read_after_model"
 		}
-		t.Run(name, func(t *testing.T) { checkTaskGitReadFailure(t, after) })
+		t.Run(name, fixtureBubble(func(t *testing.T) { checkTaskGitReadFailure(t, after) }))
 	}
 	t.Run("capture_sync_changed", checkTaskCaptureSyncChanged)
 	t.Run("engine_conflict", checkTaskGitConflict)
 	t.Run("next_attempt", checkTaskGitNextAttempt)
-	t.Run("sequencer", func(t *testing.T) { checkTaskSequencer(t, false) })
-	t.Run("file_edit", func(t *testing.T) {
+	t.Run("sequencer", fixtureBubble(func(t *testing.T) { checkTaskSequencer(t, false) }))
+	t.Run("file_edit", fixtureBubble(func(t *testing.T) {
 		f := newFixture(t, oneTask(), nil)
 		f.done()
 		if got := f.fileAt(f.remoteHead(), "t1.txt"); got != "implemented\n" {
 			t.Fatal(got)
 		}
-	})
+	}))
 }
 
 func changeTaskGit(t *testing.T, f *fixture, path, kind string) string {
@@ -211,7 +212,9 @@ func checkTaskGitRejectedAgain(t *testing.T, kind string) {
 	}
 }
 
-func checkTaskGitRecordFailure(t *testing.T) {
+func checkTaskGitRecordFailure(t *testing.T) { synctest.Test(t, bubblecheckTaskGitRecordFailure) }
+
+func bubblecheckTaskGitRecordFailure(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	prepareAttemptChoices(t, f)
 
@@ -236,7 +239,9 @@ func checkTaskGitRecordFailure(t *testing.T) {
 	}
 }
 
-func checkTaskCaptureSyncChanged(t *testing.T) {
+func checkTaskCaptureSyncChanged(t *testing.T) { synctest.Test(t, bubblecheckTaskCaptureSyncChanged) }
+
+func bubblecheckTaskCaptureSyncChanged(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	_, a := seedRestartAttempt(t, f)
 	if err := f.e.implement(f.ctx, a); err != nil {
@@ -334,7 +339,9 @@ func checkHeadSyncDirection(t *testing.T, f *fixture, restarted *attemptState) {
 	}
 }
 
-func checkTaskGitConflict(t *testing.T) {
+func checkTaskGitConflict(t *testing.T) { synctest.Test(t, bubblecheckTaskGitConflict) }
+
+func bubblecheckTaskGitConflict(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	path, branch := f.e.taskTree(graph.Task{GoalID: "g1", ID: "t1"}, 1)
 	var head string
@@ -405,7 +412,7 @@ func checkTaskGitCaptureRestart(t *testing.T) {
 		if !valid {
 			name = "unexpected_commit"
 		}
-		t.Run(name, func(t *testing.T) { checkCaptureRestart(t, valid) })
+		t.Run(name, fixtureBubble(func(t *testing.T) { checkCaptureRestart(t, valid) }))
 	}
 }
 
@@ -504,7 +511,9 @@ func checkTaskGitInterrupted(t *testing.T) {
 	}
 }
 
-func checkTaskGitNextAttempt(t *testing.T) {
+func checkTaskGitNextAttempt(t *testing.T) { synctest.Test(t, bubblecheckTaskGitNextAttempt) }
+
+func bubblecheckTaskGitNextAttempt(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	continueAttemptChoices(t, f)
 

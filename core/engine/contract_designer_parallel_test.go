@@ -12,9 +12,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
-func caseDesignerStopOnlyThatChat(t *testing.T) {
+func caseDesignerStopOnlyThatChat(t *testing.T) { synctest.Test(t, bubblecaseDesignerStopOnlyThatChat) }
+
+func bubblecaseDesignerStopOnlyThatChat(t *testing.T) {
 
 	checkParallelDesigners(t, true)
 }

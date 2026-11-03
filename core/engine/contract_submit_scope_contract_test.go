@@ -22,9 +22,9 @@ func TestSubmitScope(t *testing.T) {
 		{name: "inside allowed", file: "src/main.go"},
 		{name: "no allowed", file: "other/extra.go", rule: "2a", noAllowed: true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+		t.Run(tc.name, parallelFixtureBubble(func(t *testing.T) {
+
 			checkScopeSubmission(t, tc)
-		})
+		}))
 	}
 }

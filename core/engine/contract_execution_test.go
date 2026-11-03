@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -42,14 +43,16 @@ func caseExecutionAdmission(t *testing.T) {
 	t.Parallel()
 	t.Run("G5 then project with slots touches and dependencies", testExecutionOrder)
 	t.Run("paused does not jump earlier requests", testExecutionPaused)
-	t.Run("process continued precedes same-rank longer chain", func(t *testing.T) { testExecutionContinued(t, false) })
-	t.Run("higher-rank new task precedes process continued", func(t *testing.T) { testExecutionContinued(t, true) })
+	t.Run("process continued precedes same-rank longer chain", parallelFixtureBubble(func(t *testing.T) { testExecutionContinued(t, false) }))
+	t.Run("higher-rank new task precedes process continued", parallelFixtureBubble(func(t *testing.T) { testExecutionContinued(t, true) }))
 	t.Run("active is not preempted", testExecutionActive)
 	t.Run("earlier paused task precedes new work", testExecutionOlderPaused)
 }
 
-func testExecutionOrder(t *testing.T) {
-	t.Parallel()
+func testExecutionOrder(t *testing.T) { t.Parallel(); synctest.Test(t, bubbletestExecutionOrder) }
+
+func bubbletestExecutionOrder(t *testing.T) {
+
 	f := newFixture(t, nil, nil)
 	clearSelection(t, f)
 	addExecutionGoal(t, f, "g2", controlTasks("later"), nil)
@@ -91,8 +94,10 @@ func testExecutionOrder(t *testing.T) {
 	}
 }
 
-func testExecutionPaused(t *testing.T) {
-	t.Parallel()
+func testExecutionPaused(t *testing.T) { t.Parallel(); synctest.Test(t, bubbletestExecutionPaused) }
+
+func bubbletestExecutionPaused(t *testing.T) {
+
 	f := newFixture(t, controlTasks("old"), nil)
 	entered, _ := holdControlTask(f, "old")
 	f.tick()
@@ -140,7 +145,7 @@ func testExecutionPaused(t *testing.T) {
 }
 
 func testExecutionContinued(t *testing.T, higherRank bool) {
-	t.Parallel()
+
 	f := newFixture(t, []graph.Task{{ID: "old", Touches: []string{"same.txt"}}}, nil)
 	entered, _ := holdControlTask(f, "old")
 	f.tick()
@@ -182,6 +187,11 @@ func testExecutionContinued(t *testing.T, higherRank bool) {
 
 func testExecutionOlderPaused(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubbletestExecutionOlderPaused)
+}
+
+func bubbletestExecutionOlderPaused(t *testing.T) {
+
 	f := newFixture(t, controlTasks("old"), nil)
 	clearSelection(t, f)
 	selectExecution(t, f, "goal", "start", "g1")
@@ -210,8 +220,10 @@ func testExecutionOlderPaused(t *testing.T) {
 	}
 }
 
-func testExecutionActive(t *testing.T) {
-	t.Parallel()
+func testExecutionActive(t *testing.T) { t.Parallel(); synctest.Test(t, bubbletestExecutionActive) }
+
+func bubbletestExecutionActive(t *testing.T) {
+
 	f := newFixture(t, controlTasks("active"), nil)
 	addExecutionGoal(t, f, "g5", controlTasks("selected"), nil)
 	clearSelection(t, f)
@@ -307,7 +319,7 @@ func (s *slotBook) count() int { s.mu.Lock(); defer s.mu.Unlock(); return s.used
 
 func caseSharedSlotReservations(t *testing.T) {
 	t.Run("shared limit converges after natural completion", testSharedConvergence)
-	t.Run("pair denied atomically and returned on finish", func(t *testing.T) {
+	t.Run("pair denied atomically and returned on finish", fixtureBubble(func(t *testing.T) {
 		f := newCompareFixture(t, "t1", "t2")
 		book := &slotBook{limit: 2, deny: true}
 		f.e.deps.Slots = book
@@ -333,8 +345,8 @@ func caseSharedSlotReservations(t *testing.T) {
 		if book.count() != 0 {
 			t.Fatal("finished jobs kept slots", book.count())
 		}
-	})
-	t.Run("selection change returns unused reservation", func(t *testing.T) {
+	}))
+	t.Run("selection change returns unused reservation", fixtureBubble(func(t *testing.T) {
 		f := newFixture(t, oneTask(), nil)
 		clearSelection(t, f)
 		selectExecution(t, f, "project", "start", "")
@@ -350,8 +362,8 @@ func caseSharedSlotReservations(t *testing.T) {
 		if book.count() != 0 {
 			t.Fatal("completed slot leaked", book.count())
 		}
-	})
-	t.Run("dispatch error returns reservation", func(t *testing.T) {
+	}))
+	t.Run("dispatch error returns reservation", fixtureBubble(func(t *testing.T) {
 		f := newFixture(t, oneTask(), nil)
 		book := &slotBook{limit: 1}
 		f.e.deps.Slots = book
@@ -364,10 +376,12 @@ func caseSharedSlotReservations(t *testing.T) {
 		}
 		executionSQL(t, f, "DROP TRIGGER deny_start")
 		f.done()
-	})
+	}))
 }
 
-func caseHostStateRouting(t *testing.T) {
+func caseHostStateRouting(t *testing.T) { synctest.Test(t, bubblecaseHostStateRouting) }
+
+func bubblecaseHostStateRouting(t *testing.T) {
 	f := newFixture(t, nil, nil)
 	var host HostState
 	f.e.deps.HostState = func(s HostState) error { host = s; return nil }
@@ -399,7 +413,7 @@ func caseHostStateRouting(t *testing.T) {
 func TestProjectProviderKeys(t *testing.T) {
 	t.Parallel()
 	for _, key := range []string{"", "project-a"} {
-		t.Run(key, func(t *testing.T) {
+		t.Run(key, fixtureBubble(func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			f.deps.ProjectKey = key
 			f.e = New(f.deps)
@@ -418,14 +432,14 @@ func TestProjectProviderKeys(t *testing.T) {
 					t.Error("run identity missing")
 				}
 			}
-		})
+		}))
 	}
 }
 
 func TestProjectLeave(t *testing.T) {
 	t.Parallel()
-	t.Run("tick joins without deadline", func(t *testing.T) { checkProjectLeave(t, false) })
-	t.Run("Run joins before returning", func(t *testing.T) { checkProjectLeave(t, true) })
+	t.Run("tick joins without deadline", fixtureBubble(func(t *testing.T) { checkProjectLeave(t, false) }))
+	t.Run("Run joins before returning", fixtureBubble(func(t *testing.T) { checkProjectLeave(t, true) }))
 }
 
 func checkProjectLeave(t *testing.T, run bool) {
@@ -472,7 +486,9 @@ func checkProjectLeave(t *testing.T, run bool) {
 	}
 }
 
-func testSharedConvergence(t *testing.T) {
+func testSharedConvergence(t *testing.T) { synctest.Test(t, bubbletestSharedConvergence) }
+
+func bubbletestSharedConvergence(t *testing.T) {
 	f := newFixture(t, controlTasks("a", "b"), nil)
 	clearSelection(t, f)
 	selectExecution(t, f, "goal", "start", "g1")

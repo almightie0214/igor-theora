@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -149,8 +150,15 @@ func repositoryGateFixture(t *testing.T, g *repositoryPackagesGate, definition s
 
 func caseRepositoryGateRounds(t *testing.T) {
 	for _, mode := range []string{"same", "root", "flags", "saved"} {
-		t.Run("prepared_"+mode, func(t *testing.T) { checkPreparedGateReuse(t, mode) })
+		bubble := func(t *testing.T) { checkPreparedGateReuse(t, mode) }
+		t.Run("prepared_"+mode, func(t *testing.T) { synctest.Test(t, bubble) })
 	}
+	t.Run("rounds", caseRepositoryGateRoundsLeaf)
+}
+
+func caseRepositoryGateRoundsLeaf(t *testing.T) { synctest.Test(t, bubbleCaseRepositoryGateRoundsLeaf) }
+
+func bubbleCaseRepositoryGateRoundsLeaf(t *testing.T) {
 	g := &repositoryPackagesGate{}
 	f := repositoryGateFixture(t, g, repositoryGate(t))
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -238,7 +246,7 @@ func checkPreparedGateReuse(t *testing.T, mode string) {
 
 func caseRepositoryGateBoundaries(t *testing.T) {
 	for _, mode := range []string{"base", "non_go", "truncated", "merged", "new_attempt", "restart", "new_check"} {
-		t.Run(mode, func(t *testing.T) {
+		bubble := func(t *testing.T) {
 			g := &repositoryPackagesGate{truncated: mode == "truncated"}
 			definition := repositoryGate(t)
 			if mode == "new_check" {
@@ -287,7 +295,8 @@ func caseRepositoryGateBoundaries(t *testing.T) {
 			if mode == "merged" && a.priorGate != first {
 				t.Fatal("merged gate changed candidate memory")
 			}
-		})
+		}
+		t.Run(mode, func(t *testing.T) { synctest.Test(t, bubble) })
 	}
 }
 

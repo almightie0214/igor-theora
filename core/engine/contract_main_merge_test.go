@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 type publicationGit struct {
@@ -42,8 +43,8 @@ func (g publicationGit) RemoveWorktree(ctx context.Context, path, branch string)
 func caseMergePushAckLost(t *testing.T) {
 	t.Parallel()
 	for _, restart := range []bool{false, true} {
-		t.Run(map[bool]string{false: "same_run", true: "restart"}[restart], func(t *testing.T) {
-			t.Parallel()
+		t.Run(map[bool]string{false: "same_run", true: "restart"}[restart], parallelFixtureBubble(func(t *testing.T) {
+
 			f := newFixture(t, oneTask(), nil)
 			pushes := 0
 			next := ""
@@ -92,12 +93,17 @@ func caseMergePushAckLost(t *testing.T) {
 				t.Fatal("republished", pushes)
 			}
 			assertPublishedRange(t, f, f.base, next)
-		})
+		}))
 	}
 }
 
 func caseMergeResultWriteFailure(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseMergeResultWriteFailure)
+}
+
+func bubblecaseMergeResultWriteFailure(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	var next string
 	f.e.deps.Git = publicationGit{Git: f.git, push: func(ctx context.Context, remote, commit, branch string) error {

@@ -11,7 +11,7 @@ import (
 
 func checkHumanWaitBudget(t *testing.T) {
 	for _, ending := range []string{"expiry", "answer", "cancel"} {
-		t.Run(ending, func(t *testing.T) { checkHumanBudgetCase(t, ending) })
+		t.Run(ending, fixtureBubble(func(t *testing.T) { checkHumanBudgetCase(t, ending) }))
 	}
 }
 

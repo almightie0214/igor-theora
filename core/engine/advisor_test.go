@@ -15,6 +15,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func TestAdvisorRun(t *testing.T) {
@@ -60,8 +61,8 @@ func advisorReply(id int64, verdict string) codex.Response {
 
 func checkAdvisorOutcomes(t *testing.T) {
 	for _, verdict := range []string{"ok", "redirect", "answer", "human", "provider", "auth"} {
-		t.Run(verdict, func(t *testing.T) {
-			t.Parallel()
+		t.Run(verdict, parallelFixtureBubble(func(t *testing.T) {
+
 			f, a, spec, q := advisorFixture(t)
 			kind := "decision"
 			if verdict == "answer" || verdict == "human" {
@@ -95,7 +96,7 @@ func checkAdvisorOutcomes(t *testing.T) {
 				t.Fatal(children)
 			}
 			checkAdvisorOutcome(t, f, a, children[0], verdict)
-		})
+		}))
 	}
 }
 
@@ -149,7 +150,9 @@ func checkAdvisorUsage(t *testing.T, f *fixture, a *attemptState, child store.Ru
 	}
 }
 
-func checkAdvisorOrder(t *testing.T) {
+func checkAdvisorOrder(t *testing.T) { synctest.Test(t, bubblecheckAdvisorOrder) }
+
+func bubblecheckAdvisorOrder(t *testing.T) {
 	f, a, spec, _ := advisorFixture(t)
 	first := advisorSource(t, f, a, "decision", "first")
 	second := advisorSource(t, f, a, "question", "second")
@@ -198,7 +201,7 @@ func checkAdvisorOrder(t *testing.T) {
 
 func checkAdvisorCancel(t *testing.T) {
 	for _, deadline := range []bool{false, true} {
-		t.Run(fmt.Sprint(deadline), func(t *testing.T) {
+		t.Run(fmt.Sprint(deadline), fixtureBubble(func(t *testing.T) {
 			f, a, spec, q := advisorFixture(t)
 			request := advisorSource(t, f, a, "question", "wait")
 			ctx, cancel := f.e.deps.Clock.WithTimeout(f.ctx, time.Minute)
@@ -237,11 +240,13 @@ func checkAdvisorCancel(t *testing.T) {
 			if len(children) != 1 || children[0].Status != "interrupted" || children[0].Failure != graph.Interrupted || q.recordError() != nil {
 				t.Fatal(children, q.recordError())
 			}
-		})
+		}))
 	}
 }
 
-func checkAdvisorStored(t *testing.T) {
+func checkAdvisorStored(t *testing.T) { synctest.Test(t, bubblecheckAdvisorStored) }
+
+func bubblecheckAdvisorStored(t *testing.T) {
 	f, a, spec, _ := advisorFixture(t)
 	seedHumanHistory(t, f)
 	request := advisorSource(t, f, a, "decision", "redirect once")
@@ -298,7 +303,9 @@ func checkAdvisorStoredInput(t *testing.T, f *fixture, a *attemptState) {
 	}
 }
 
-func checkAdvisorReset(t *testing.T) {
+func checkAdvisorReset(t *testing.T) { synctest.Test(t, bubblecheckAdvisorReset) }
+
+func bubblecheckAdvisorReset(t *testing.T) {
 	f, a, _, _ := advisorFixture(t)
 	request := advisorSource(t, f, a, "decision", "pending at shutdown")
 	child, err := f.db.StartAdvisor(f.ctx, a.runID, request.ID, request.Kind, request.Body, f.clock.Now())
@@ -330,7 +337,9 @@ func checkAdvisorReset(t *testing.T) {
 	}
 }
 
-func checkAdvisorRollback(t *testing.T) {
+func checkAdvisorRollback(t *testing.T) { synctest.Test(t, bubblecheckAdvisorRollback) }
+
+func bubblecheckAdvisorRollback(t *testing.T) {
 	f, a, _, _ := advisorFixture(t)
 	request := advisorSource(t, f, a, "decision", "atomic")
 	child, err := f.db.StartAdvisor(f.ctx, a.runID, request.ID, request.Kind, request.Body, f.clock.Now())

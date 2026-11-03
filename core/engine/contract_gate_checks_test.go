@@ -15,6 +15,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"testing/synctest"
 )
 
 type combinedChecksGate struct {
@@ -143,16 +144,16 @@ func combinedChecksFixture(t *testing.T, mode string) (*fixture, *attemptState, 
 
 func caseCombinedTaskChecks(t *testing.T) {
 	for _, mode := range []string{"candidate", "merged", "pair", "separate", "other_root"} {
-		t.Run("prepared_"+mode, func(t *testing.T) { checkPreparedTaskChecks(t, mode) })
+		t.Run("prepared_"+mode, parallelFixtureBubble(func(t *testing.T) { checkPreparedTaskChecks(t, mode) }))
 	}
 	for _, selection := range []string{"example.org/project/gate", "./gate/...", "example.net/dep", "./gate/main_test.go", "-run=TestFast"} {
-		t.Run("selector_"+selection, func(t *testing.T) { checkCombinedSelector(t, selection) })
+		t.Run("selector_"+selection, parallelFixtureBubble(func(t *testing.T) { checkCombinedSelector(t, selection) }))
 	}
 	t.Run("review", checkCombinedReview)
 	t.Run("checks_key", checkCombinedCheckKey)
 	t.Run("default_goflags", checkCombinedDefaultGoFlags)
 	for _, mode := range []string{"cached", "focused"} {
-		t.Run(mode+"_gate", func(t *testing.T) { checkSeparateGateOptions(t, mode) })
+		t.Run(mode+"_gate", parallelFixtureBubble(func(t *testing.T) { checkSeparateGateOptions(t, mode) }))
 	}
 	for _, tc := range []combinedCheckCase{
 		{"pass", "./gate", false}, {"all", "./...", false}, {"current", ".", false}, {"no_tests", "./gate", false},
@@ -160,14 +161,14 @@ func caseCombinedTaskChecks(t *testing.T) {
 		{"missing", "./gate", true}, {"partial_all", "./...", true}, {"start", "./gate", true},
 		{"merged", "./gate", false}, {"pair", "./gate", false},
 	} {
-		t.Run(tc.mode, func(t *testing.T) { checkCombinedTaskChecks(t, tc) })
+		t.Run(tc.mode, parallelFixtureBubble(func(t *testing.T) { checkCombinedTaskChecks(t, tc) }))
 	}
 	for _, args := range [][]string{
 		{"-race"}, {"-count=2"}, {"-timeout=1m"}, {"-run", "["}, {"-run", "Test", "-run", "Other"},
 	} {
-		t.Run(strings.Join(args, "_"), func(t *testing.T) { checkSeparateTaskChecks(t, args) })
+		t.Run(strings.Join(args, "_"), parallelFixtureBubble(func(t *testing.T) { checkSeparateTaskChecks(t, args) }))
 	}
-	t.Run("default_timeout", func(t *testing.T) { checkSeparateTaskChecks(t, nil) })
+	t.Run("default_timeout", parallelFixtureBubble(func(t *testing.T) { checkSeparateTaskChecks(t, nil) }))
 }
 
 type combinedCheckCase struct {
@@ -176,7 +177,7 @@ type combinedCheckCase struct {
 }
 
 func checkCombinedTaskChecks(t *testing.T, tc combinedCheckCase) {
-	t.Parallel()
+
 	f, a, g := combinedChecksFixture(t, tc.mode)
 	a.task.Checks[0][2] = tc.first
 	if tc.first == "." {
@@ -241,7 +242,7 @@ func checkCombinedRecord(t *testing.T, f *fixture, a *attemptState, event int, f
 }
 
 func checkSeparateTaskChecks(t *testing.T, args []string) {
-	t.Parallel()
+
 	f, a, g := combinedChecksFixture(t, "pass")
 	check := []string{"go", "test", "./extra", "-count=1"}
 	if len(args) > 0 {
@@ -258,7 +259,9 @@ func checkSeparateTaskChecks(t *testing.T, args []string) {
 }
 
 // 기본 GOFLAGS=-trimpath를 넣어도 gate 재사용·checks 편입 판정은 변하지 않는다.
-func checkCombinedDefaultGoFlags(t *testing.T) {
+func checkCombinedDefaultGoFlags(t *testing.T) { synctest.Test(t, bubblecheckCombinedDefaultGoFlags) }
+
+func bubblecheckCombinedDefaultGoFlags(t *testing.T) {
 	t.Setenv("GOFLAGS", "")
 	if err := os.Unsetenv("GOFLAGS"); err != nil {
 		t.Fatal(err)
@@ -272,8 +275,10 @@ func checkCombinedDefaultGoFlags(t *testing.T) {
 	}
 }
 
-func checkCombinedCheckKey(t *testing.T) {
-	t.Parallel()
+func checkCombinedCheckKey(t *testing.T) { t.Parallel(); synctest.Test(t, bubblecheckCombinedCheckKey) }
+
+func bubblecheckCombinedCheckKey(t *testing.T) {
+
 	f, a, g := combinedChecksFixture(t, "pass")
 	if err := recordedRepositoryGate(f, a, false); err != nil {
 		t.Fatal(err)
@@ -300,8 +305,10 @@ func checkCombinedCheckKey(t *testing.T) {
 	}
 }
 
-func checkCombinedReview(t *testing.T) {
-	t.Parallel()
+func checkCombinedReview(t *testing.T) { t.Parallel(); synctest.Test(t, bubblecheckCombinedReview) }
+
+func bubblecheckCombinedReview(t *testing.T) {
+
 	tasks := oneTask()
 	tasks[0].Checks = [][]string{{"go", "test", "./extra", "-run=TestRequired", "-count=1", "-timeout=45m"}}
 	f := newFixture(t, tasks, nil)
@@ -325,7 +332,7 @@ func checkCombinedReview(t *testing.T) {
 }
 
 func checkSeparateGateOptions(t *testing.T, mode string) {
-	t.Parallel()
+
 	f, a, g := combinedChecksFixture(t, "pass")
 	argv := []string{"go", "test", "{affected}", "-timeout=45m"}
 	if mode == "focused" {
@@ -343,7 +350,7 @@ func checkSeparateGateOptions(t *testing.T, mode string) {
 }
 
 func checkCombinedSelector(t *testing.T, selection string) {
-	t.Parallel()
+
 	f, a, g := combinedChecksFixture(t, "pass")
 	g.selected = []string{selection}
 	combined := selection == "example.org/project/gate" || selection == "./gate/..."
@@ -393,7 +400,7 @@ func preparedTaskFixture(t *testing.T, mode string) (*fixture, *attemptState, *c
 }
 
 func checkPreparedTaskChecks(t *testing.T, mode string) {
-	t.Parallel()
+
 	f, a, g := preparedTaskFixture(t, mode)
 	before, _ := json.Marshal(a.task.Checks)
 	err := recordedRepositoryGate(f, a, mode == "merged")
@@ -450,7 +457,7 @@ func checkGoFlagChecks(t *testing.T, saved bool) {
 		{"timeout_check", "-timeout=1m", "10m", []string{"go", "test", "./extra", "-count=1"}},
 		{"timeout_gate", "-timeout=1m", "", []string{"go", "test", "./extra", "-count=1", "-timeout=10m"}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(tc.name, fixtureBubble(func(t *testing.T) {
 			settings := writeGoDefaults(t, tc.flags, saved)
 			f, a, g := combinedChecksFixture(t, "pass")
 			if tc.timeout != "45m" {
@@ -477,7 +484,7 @@ func checkGoFlagChecks(t *testing.T, saved bool) {
 			if err := json.Unmarshal([]byte(runsAt(f.runs("t1"), "gate")[0].Result), &result); err != nil || len(result.Combined) != 0 {
 				t.Fatal("inherited defaults promoted", result, err)
 			}
-		})
+		}))
 	}
 }
 

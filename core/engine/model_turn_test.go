@@ -11,6 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func TestModelTurn(t *testing.T) {
@@ -32,8 +33,8 @@ func TestModelTurn(t *testing.T) {
 		{"old unrecorded", "missing", "", "", []string{"a", "b"}, nil, []string{"a", "b"}, -1, 0, false, "basis_missing"},
 		{"new settings", "response", "a", "", []string{"a", "b"}, []string{"c", "a", "b"}, []string{"b", "c", "a"}, 1, 2, false, "next"},
 	} {
-		t.Run(row.name, func(t *testing.T) {
-			t.Parallel()
+		t.Run(row.name, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newFixture(t, oneTask(), nil)
 			f.e.deps.Roles.Implementer = turnTestRole(row.chain)
 			a, source := turnFailure(t, f, row.mode, row.sent, row.served)
@@ -92,19 +93,19 @@ func TestModelTurn(t *testing.T) {
 			if f.provider.count("t1/new-reviewer") != 1 {
 				t.Fatal("implementation plan froze reviewer settings")
 			}
-		})
+		}))
 	}
 	t.Run("refresh and checkpoint are not the basis", caseTurnNonMain)
 	t.Run("compare stays fixed", caseTurnCompare)
 	t.Run("interrupted attempt reentry", caseTurnReentry)
-	t.Run("missing chain waits for setup", func(t *testing.T) {
+	t.Run("missing chain waits for setup", fixtureBubble(func(t *testing.T) {
 		f := newFixture(t, oneTask(), nil)
 		f.e.deps.Roles.Implementer = Role{}
 		_, err := f.e.nextModelTurn(f.ctx, f.e.newAttempt(f.task("t1"), nil), 1, 0)
 		if err == nil {
 			t.Fatal("empty chain accepted")
 		}
-	})
+	}))
 }
 
 func turnTestRole(names []string) Role {
@@ -175,7 +176,9 @@ func assertTurnRequest(t *testing.T, req codex.Request, want []string) {
 	}
 }
 
-func caseTurnNonMain(t *testing.T) {
+func caseTurnNonMain(t *testing.T) { synctest.Test(t, bubblecaseTurnNonMain) }
+
+func bubblecaseTurnNonMain(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Roles.Implementer = turnTestRole([]string{"a", "b", "c"})
 	a, source := turnFailure(t, f, "response", "b", "a")
@@ -191,7 +194,9 @@ func caseTurnNonMain(t *testing.T) {
 	}
 }
 
-func caseTurnCompare(t *testing.T) {
+func caseTurnCompare(t *testing.T) { synctest.Test(t, bubblecaseTurnCompare) }
+
+func bubblecaseTurnCompare(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	meta := compareMeta{Source: "source/task", Pair: 1, Base: f.base, Arm: "arm", Role: turnTestRole([]string{"a", "b"}),
 		Reviewer: f.e.deps.Roles.Reviewer, Grader: f.e.deps.Roles.Reviewer, Without: []string{"delegate"}}

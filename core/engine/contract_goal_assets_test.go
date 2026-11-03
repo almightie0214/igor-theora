@@ -16,11 +16,11 @@ import (
 
 func checkGoalFixAssets(t *testing.T) {
 	for _, own := range []bool{false, true} {
-		t.Run(fmt.Sprint(own), func(t *testing.T) {
+		t.Run(fmt.Sprint(own), fixtureBubble(func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
 			t.Setenv("USERPROFILE", os.Getenv("HOME"))
 			checkGoalAssetFix(t, own)
-		})
+		}))
 	}
 }
 

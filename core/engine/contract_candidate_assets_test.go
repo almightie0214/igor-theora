@@ -13,9 +13,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
-func TestCandidateAssets(t *testing.T) {
+func TestCandidateAssets(t *testing.T) { synctest.Test(t, bubbleTestCandidateAssets) }
+
+func bubbleTestCandidateAssets(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)

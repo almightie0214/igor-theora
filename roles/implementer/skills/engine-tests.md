@@ -29,8 +29,9 @@ The defaults implement by writing and submitting a file and pass reviewer packet
 - `f.until(func() bool { ... })` ticks, checks the condition, then waits on `Deps.AfterWake`'s channel. `f.done()` waits for Goal completion. Inspect the awaited condition and wake source when a wait stalls.
 - 시계 전진(`f.clock.advance`)은 대상 기한의 만료나 흐른 시간 자체를 확인할 때만, 테스트 goroutine에서 쓴다. `until`은 대신 밀어 주지 않는다.
 - 진행 중인 요청에 시간 상한이 없음은 그 요청 context에서 `f.clock.remaining(ctx)`로 확인한다. 이유: fixture 시계는 모든 job이 나눠 쓰므로, 공유 시계를 밀면 같은 시계를 쓰는 다른 job의 기한도 타이밍에 따라 함께 끝난다.
-- Fixture waits share the context derived from `t.Deadline()`. `f.waitJobs()` joins active and background jobs. Do not add sleeps, polling tickers, or wall-clock negative windows to synchronize a test.
-- Read `engine event wait` and `attempt join` failures with their logs before changing anything. Inspect the task, script, clock advance, and blocked operation rather than increasing a timeout to hide a deadlock.
+- fixture와 그 채널·context는 `synctest.Test` bubble 안에서 만든다. `t.Parallel()`은 bubble 진입 전 감싸는 쪽에서 부른다. fixture를 여러 subtest가 공유하지 말고 각 leaf에서 만든다.
+- `f.waitJobs()`는 엔진 취소와 독립적인 `f.waitCtx`로 active·background job을 합류한다. fixture 대기에는 시간 마감이 없다. sleeps, polling tickers, wall-clock negative windows로 동기화하지 않는다.
+- 막힘은 deadlock 실패와 goroutine 스택으로, 반복은 wake·provider 활동 수 상한 실패와 최근 활동 이력·Task별 run 목록으로 나온다. `engine event wait` 실패는 run 목록과 로그 끝부분을 함께 읽는다. Task·스크립트·시계 전진·막힌 연산을 조사하고 timeout을 늘려 다시 실행하지 않는다.
 
 Use `t.Parallel()` for independent tests and independent table subtests, each with its own fixture and captured inputs. Keep shared state instance-owned and locked.
 

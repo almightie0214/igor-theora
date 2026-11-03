@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
 	"time"
 )
 
@@ -81,7 +82,7 @@ func prepareRankedRelevant(t *testing.T, f *fixture) *attemptState {
 func caseRelevantFilesNamedFallback(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"error", "timeout", "off", "too_many", "ranked"} {
-		t.Run(mode, func(t *testing.T) {
+		t.Run(mode, fixtureBubble(func(t *testing.T) {
 			f, j := relevantFixture(t)
 			count := 21
 			if mode == "too_many" {
@@ -126,7 +127,7 @@ func caseRelevantFilesNamedFallback(t *testing.T) {
 				t.Fatal(err)
 			}
 			checkNamedFallback(t, f, j, a, paths, mode)
-		})
+		}))
 	}
 }
 
@@ -186,10 +187,10 @@ func checkNamedSection(t *testing.T, f *fixture, a *attemptState, note *relevant
 func caseRelevantFilesUsageNote(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"submitted", "no_submit"} {
-		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
+		t.Run(mode, parallelFixtureBubble(func(t *testing.T) {
+
 			checkRelevantUsage(t, mode)
-		})
+		}))
 	}
 	t.Run("last_submit_round_one", checkRelevantSubmitNotes)
 	t.Run("null_submit", func(t *testing.T) {
@@ -317,8 +318,8 @@ func checkRelevantReadNotes(t *testing.T, f *fixture) {
 
 func checkRelevantSubmitNotes(t *testing.T) {
 	for _, empty := range []bool{false, true} {
-		t.Run(fmt.Sprintf("empty=%t", empty), func(t *testing.T) {
-			t.Parallel()
+		t.Run(fmt.Sprintf("empty=%t", empty), parallelFixtureBubble(func(t *testing.T) {
+
 			f, _ := relevantFixture(t)
 			a := prepareRelevant(t, f, "src/f01.go src/f02.go src/f03.go")
 			submit := func(files map[string]string) {
@@ -356,7 +357,7 @@ func checkRelevantSubmitNotes(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("last round-one submit usage=%+v want=%+v err=%v", got, want, err)
 			}
-		})
+		}))
 	}
 }
 

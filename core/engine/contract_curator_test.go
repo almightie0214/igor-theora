@@ -13,6 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 func newCurator(t *testing.T) *fixture {
@@ -87,8 +88,8 @@ func curateRuns(t *testing.T, f *fixture) []store.Run {
 func caseCuratorCorrectsRejectedDigest(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"old", "future", "run.index", "overflow"} {
-		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
+		t.Run(mode, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newCurator(t)
 			before := digestText("5", "Current")
 			accepted := digestText("25", "Corrected content")
@@ -110,7 +111,7 @@ func caseCuratorCorrectsRejectedDigest(t *testing.T) {
 			if len(runs) != 1 || runs[0].Status != "succeeded" || f.provider.count("t1/curator") != 2 || lessonFile(t, f, "digest.md") != accepted || lessonFile(t, f, "digest-5.md") != before {
 				t.Fatalf("corrected digest not published: %+v", runs)
 			}
-		})
+		}))
 	}
 }
 
@@ -125,8 +126,8 @@ func mergeCurator(t *testing.T, f *fixture) {
 func checkReviewerBatches(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"R", "D"} {
-		t.Run(kind, func(t *testing.T) {
-			t.Parallel()
+		t.Run(kind, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newCurator(t)
 			seedImplementerLessons(f)
 			before := digestText("0", "Current reviewer digest")
@@ -155,10 +156,10 @@ func checkReviewerBatches(t *testing.T) {
 			if len(runsAt(f.runs("t1"), "merge")) != 0 || f.head() != f.base {
 				t.Fatal("reviewer batches required a Task merge")
 			}
-		})
+		}))
 	}
 	for _, outcome := range []string{"succeeded", "failed", "interrupted"} {
-		t.Run(outcome, func(t *testing.T) { checkCuratorAlternation(t, outcome) })
+		t.Run(outcome, parallelFixtureBubble(func(t *testing.T) { checkCuratorAlternation(t, outcome) }))
 	}
 }
 
@@ -181,7 +182,7 @@ func appendReviewerBatch(f *fixture, kind string, from, to int) {
 }
 
 func checkCuratorAlternation(t *testing.T, outcome string) {
-	t.Parallel()
+
 	f := newCurator(t)
 	seedCurator(f, 20)
 	appendReviewerBatch(f, "D", 1, 20)
@@ -243,8 +244,8 @@ func checkCuratorAlternation(t *testing.T, outcome string) {
 func caseCuratorWaitsForRebuild(t *testing.T) {
 	t.Parallel()
 	for _, state := range []string{"building", "switching", "host pending"} {
-		t.Run(state, func(t *testing.T) {
-			t.Parallel()
+		t.Run(state, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newCurator(t)
 			seedCurator(f, 20)
 			host := &testSwitch{}
@@ -267,7 +268,7 @@ func caseCuratorWaitsForRebuild(t *testing.T) {
 			f.tick()
 			waitCurator(t, f)
 			assertCuratorRun(t, f, 1, "succeeded", "implementer", 20)
-		})
+		}))
 	}
 	t.Run("merge starts build before curate", checkCuratorMergeBuild)
 	t.Run("running curator permits switch", checkCuratorSwitch)
@@ -275,6 +276,11 @@ func caseCuratorWaitsForRebuild(t *testing.T) {
 
 func checkCuratorMergeBuild(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecheckCuratorMergeBuild)
+}
+
+func bubblecheckCuratorMergeBuild(t *testing.T) {
+
 	f := newCurator(t)
 	enableBuild(f)
 	f.e.reset = true
@@ -305,8 +311,10 @@ func checkCuratorMergeBuild(t *testing.T) {
 	assertCuratorRun(t, f, 1, "succeeded", "implementer", 20)
 }
 
-func checkCuratorSwitch(t *testing.T) {
-	t.Parallel()
+func checkCuratorSwitch(t *testing.T) { t.Parallel(); synctest.Test(t, bubblecheckCuratorSwitch) }
+
+func bubblecheckCuratorSwitch(t *testing.T) {
+
 	f := newCurator(t)
 	seedCurator(f, 20)
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -331,8 +339,8 @@ func checkCuratorSwitch(t *testing.T) {
 func caseCuratorStartsAfterRestart(t *testing.T) {
 	t.Parallel()
 	for _, state := range []string{"interrupted", "deferred"} {
-		t.Run(state, func(t *testing.T) {
-			t.Parallel()
+		t.Run(state, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newCurator(t)
 			seedCurator(f, 20)
 			before := 0
@@ -372,15 +380,15 @@ func caseCuratorStartsAfterRestart(t *testing.T) {
 				f.tick()
 			}
 			assertCuratorRun(t, f, before+1, "succeeded", "implementer", 20)
-		})
+		}))
 	}
 }
 
 func caseCuratorSkipsFailedBatch(t *testing.T) {
 	t.Parallel()
 	t.Run("per-material failed batch", checkCuratorFailedMaterial)
-	t.Run("old note without through", func(t *testing.T) {
-		t.Parallel()
+	t.Run("old note without through", parallelFixtureBubble(func(t *testing.T) {
+
 		f := newCurator(t)
 		seedCurator(f, 20)
 		run, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "curate", StartedAt: f.clock.Now()})
@@ -397,11 +405,16 @@ func caseCuratorSkipsFailedBatch(t *testing.T) {
 		f.tick()
 		waitCurator(t, f)
 		assertCuratorRun(t, f, 2, "succeeded", "implementer", 20)
-	})
+	}))
 }
 
 func checkCuratorFailedMaterial(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecheckCuratorFailedMaterial)
+}
+
+func bubblecheckCuratorFailedMaterial(t *testing.T) {
+
 	f := newCurator(t)
 	seedCurator(f, 20)
 	appendReviewerBatch(f, "D", 1, 20)
@@ -474,6 +487,11 @@ func assertCuratorRun(t *testing.T, f *fixture, count int, status, material stri
 
 func caseSharedCurateProjectFirst(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseSharedCurateProjectFirst)
+}
+
+func bubblecaseSharedCurateProjectFirst(t *testing.T) {
+
 	dir := t.TempDir()
 	f := newSharedCurator(t, dir, "project:a")
 	seedCurator(f, 20)
@@ -525,6 +543,11 @@ func caseSharedCurateFailed(t *testing.T) {
 
 func checkSharedFailedLogEnd(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecheckSharedFailedLogEnd)
+}
+
+func bubblecheckSharedFailedLogEnd(t *testing.T) {
+
 	dir := t.TempDir()
 	a, b := newSharedCurator(t, dir, "project:a"), newSharedCurator(t, dir, "project:b")
 	seedSharedCurator(t, dir, "project:a", 1, 349)
@@ -563,6 +586,11 @@ func checkSharedFailedLogEnd(t *testing.T) {
 
 func checkSharedFailedAppend(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecheckSharedFailedAppend)
+}
+
+func bubblecheckSharedFailedAppend(t *testing.T) {
+
 	dir := t.TempDir()
 	a, b := newSharedCurator(t, dir, "project:a"), newSharedCurator(t, dir, "project:b")
 	seedSharedCurator(t, dir, "project:a", 1, 350)
@@ -612,8 +640,8 @@ func caseSharedCurateRotation(t *testing.T) {
 		{"reviewer", "shared-implementer"},
 		{"shared-reviewer", "implementer"},
 	} {
-		t.Run(row.last, func(t *testing.T) {
-			t.Parallel()
+		t.Run(row.last, parallelFixtureBubble(func(t *testing.T) {
+
 			dir := t.TempDir()
 			f := newSharedCurator(t, dir, "project:a")
 			seedCurator(f, 20)
@@ -649,7 +677,7 @@ func caseSharedCurateRotation(t *testing.T) {
 			} else {
 				assertSharedCuratorRun(t, f, 2, "succeeded", row.want, 20)
 			}
-		})
+		}))
 	}
 }
 
@@ -662,8 +690,8 @@ func caseSharedDigestProjects(t *testing.T) {
 		{"unknown key", "project:absent"},
 		{"key beyond through", "project:future"},
 	} {
-		t.Run(row.name, func(t *testing.T) {
-			t.Parallel()
+		t.Run(row.name, parallelFixtureBubble(func(t *testing.T) {
+
 			dir := t.TempDir()
 			f := newSharedCurator(t, dir, "project:a")
 			seedSharedCurator(t, dir, "project:a", 1, 10)
@@ -710,15 +738,15 @@ func caseSharedDigestProjects(t *testing.T) {
 			if f.provider.count("t1/curator") != 2 || sharedPairFile(t, dir, "digest.md") != accepted {
 				t.Fatal("corrected digest did not publish in the same run")
 			}
-		})
+		}))
 	}
 }
 
 func caseSharedCurateTaskSource(t *testing.T) {
 	t.Parallel()
 	for _, target := range []string{"g1/t1", "invalid", "g1/absent"} {
-		t.Run(target, func(t *testing.T) {
-			t.Parallel()
+		t.Run(target, parallelFixtureBubble(func(t *testing.T) {
+
 			dir := t.TempDir()
 			f := newSharedCurator(t, dir, "project:a")
 			otherTask := graph.Task{GoalID: "g2", ID: "t2", Status: graph.Pending}
@@ -767,7 +795,7 @@ func caseSharedCurateTaskSource(t *testing.T) {
 			} else {
 				checkSharedCuratorTaskRefusal(t, f)
 			}
-		})
+		}))
 	}
 }
 
@@ -790,8 +818,8 @@ func checkSyncLockErrorNoNotify(t *testing.T) {
 		name string
 		err  error
 	}{{"file error", nil}, {"canceled error with live context", context.Canceled}, {"deadline error with live context", context.DeadlineExceeded}} {
-		t.Run(row.name, func(t *testing.T) {
-			t.Parallel()
+		t.Run(row.name, parallelFixtureBubble(func(t *testing.T) {
+
 			dir := t.TempDir()
 			f := newSharedCurator(t, dir, "project:a")
 			seedSharedCurator(t, dir, "project:a", 1, 19)
@@ -819,12 +847,17 @@ func checkSyncLockErrorNoNotify(t *testing.T) {
 				t.Fatal("persistent lock failure generated its own retry, warning or request")
 			}
 			assertSharedCuratorUnlocked(t, dir)
-		})
+		}))
 	}
 }
 
 func checkSyncLockCanceledNotify(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecheckSyncLockCanceledNotify)
+}
+
+func bubblecheckSyncLockCanceledNotify(t *testing.T) {
+
 	dir := t.TempDir()
 	f := newSharedCurator(t, dir, "project:a")
 	seedSharedCurator(t, dir, "project:a", 1, 19)

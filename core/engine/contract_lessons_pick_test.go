@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 )
@@ -25,12 +26,17 @@ func TestReviewerLessons(t *testing.T) {
 	t.Run("snapshot", checkReviewerLessonSnapshot)
 	t.Run("SharedReviewerLessons", checkSharedReviewerLessons)
 	for _, mode := range []string{"judge_off", "judge_error"} {
-		t.Run(mode, func(t *testing.T) { checkReviewerLessonFallback(t, mode) })
+		t.Run(mode, parallelFixtureBubble(func(t *testing.T) { checkReviewerLessonFallback(t, mode) }))
 	}
 }
 
 func caseLessonsPickByJudge(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseLessonsPickByJudge)
+}
+
+func bubblecaseLessonsPickByJudge(t *testing.T) {
+
 	scores := map[string]float64{"a": .9, "b": .5, "c": .75}
 	j := &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) { return scores, nil }}
 	f, a := newLessonsPick(t, j, pickThree())
@@ -71,8 +77,8 @@ func assertLessonsUsage(t *testing.T, f *fixture, a *attemptState, errorText str
 func caseLessonsPickFallback(t *testing.T) {
 	t.Parallel()
 	for _, reason := range []string{"judge_off", "judge failure", "selection exceeded 60 seconds", "judge omitted or returned invalid answer"} {
-		t.Run(reason, func(t *testing.T) {
-			t.Parallel()
+		t.Run(reason, parallelFixtureBubble(func(t *testing.T) {
+
 			j := &testJudge{}
 			var judge Judge = j
 			if reason == "judge_off" {
@@ -108,12 +114,17 @@ func caseLessonsPickFallback(t *testing.T) {
 			} else if totals, err := f.db.JudgeTotals(f.ctx, f.clock.Now()); err != nil || totals.All != (store.JudgeTotal{}) {
 				t.Fatalf("disabled judge usage: %+v %v", totals, err)
 			}
-		})
+		}))
 	}
 }
 
 func caseLessonsPickSnapshot(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseLessonsPickSnapshot)
+}
+
+func bubblecaseLessonsPickSnapshot(t *testing.T) {
+
 	j := &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
 		return map[string]float64{"a": .9, "b": .5, "c": .75}, nil
 	}}
@@ -216,6 +227,11 @@ func lessonsEvent(t *testing.T, f *fixture, id int64) lessonsNote {
 
 func checkReviewerLessonRequests(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecheckReviewerLessonRequests)
+}
+
+func bubblecheckReviewerLessonRequests(t *testing.T) {
+
 	f := newFixture(t, twoReviewTasks(), nil)
 	seedReviewerLessonFiles(f)
 	f.done()
@@ -251,6 +267,11 @@ func checkReviewerLessonRequests(t *testing.T) {
 
 func checkReviewerLessonSnapshot(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecheckReviewerLessonSnapshot)
+}
+
+func bubblecheckReviewerLessonSnapshot(t *testing.T) {
+
 	j := &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
 		return map[string]float64{"a": .9, "b": .5, "c": .75}, nil
 	}}
@@ -292,7 +313,7 @@ func checkReviewerLessonSnapshot(t *testing.T) {
 }
 
 func checkReviewerLessonFallback(t *testing.T, mode string) {
-	t.Parallel()
+
 	var j Judge
 	if mode == "judge_error" {
 		j = &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
@@ -405,8 +426,10 @@ func caseSharedLessonsPick(t *testing.T) {
 	t.Run("snapshot", checkSharedPickSnapshot)
 }
 
-func checkSharedPickOnly(t *testing.T) {
-	t.Parallel()
+func checkSharedPickOnly(t *testing.T) { t.Parallel(); synctest.Test(t, bubblecheckSharedPickOnly) }
+
+func bubblecheckSharedPickOnly(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	j := &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
 		return map[string]float64{"shared/A": .9, "shared/B": .2}, nil
@@ -449,8 +472,8 @@ func checkSharedPickProjects(t *testing.T) {
 		{"project:b", []string{"torn_write", "shared/T1"}},
 		{"project:c", []string{"torn_write", "shared/T1", "shared/T2", "shared/T3"}},
 	} {
-		t.Run(row.key, func(t *testing.T) {
-			t.Parallel()
+		t.Run(row.key, parallelFixtureBubble(func(t *testing.T) {
+
 			j := passingLessonJudge()
 			f, a := newLessonsPick(t, j, pickIntro+"\n\n"+pickBlock("torn_write", 1, ""))
 			enableSharedPick(f, row.key)
@@ -460,12 +483,17 @@ func checkSharedPickProjects(t *testing.T) {
 			if !strings.HasPrefix(note.Text, pickIntro) || strings.Contains(note.Text, "- Projects:") {
 				t.Fatalf("wrong introduction or leaked origins: %q", note.Text)
 			}
-		})
+		}))
 	}
 }
 
 func checkSharedPickSameName(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecheckSharedPickSameName)
+}
+
+func bubblecheckSharedPickSameName(t *testing.T) {
+
 	j := passingLessonJudge()
 	f, a := newLessonsPick(t, j, pickIntro+"\n\n"+pickBlock("x", 1, "LOCAL_X"))
 	enableSharedPick(f, "project:a")
@@ -479,6 +507,11 @@ func checkSharedPickSameName(t *testing.T) {
 
 func checkSharedPickFallback(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecheckSharedPickFallback)
+}
+
+func bubblecheckSharedPickFallback(t *testing.T) {
+
 	local := pickBlock("local", 5, strings.Repeat("가", 11000))
 	shared := pickBlock("shared", 9, "")
 	f, a := newLessonsPick(t, nil, pickIntro+"\n\n"+local+"\n\n"+pickBlock("tail", 1, ""))
@@ -494,8 +527,8 @@ func checkSharedPickFallback(t *testing.T) {
 func checkSharedPickInvalid(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"invalid", "absent", "read_error"} {
-		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
+		t.Run(mode, parallelFixtureBubble(func(t *testing.T) {
+
 			j := passingLessonJudge()
 			f, a := newLessonsPick(t, j, pickIntro+"\n\n"+pickBlock("local", 1, ""))
 			enableSharedPick(f, "project:a")
@@ -521,15 +554,15 @@ func checkSharedPickInvalid(t *testing.T) {
 				}
 				requireText(t, log, `"msg":"lessons skipped"`, `"level":"WARN"`, "shared digest", reason)
 			}
-		})
+		}))
 	}
 }
 
 func checkSharedPickDisabled(t *testing.T) {
 	t.Parallel()
 	for _, field := range []string{"path", "key"} {
-		t.Run(field, func(t *testing.T) {
-			t.Parallel()
+		t.Run(field, parallelFixtureBubble(func(t *testing.T) {
+
 			j := passingLessonJudge()
 			f, a := newLessonsPick(t, j, pickIntro+"\n\n"+pickBlock("local", 1, ""))
 			enableSharedPick(f, "project:a")
@@ -545,12 +578,17 @@ func checkSharedPickDisabled(t *testing.T) {
 			if note.Text != pickIntro+"\n\n"+pickBlock("local", 1, "") || note.Given.SharedDigest != "" || len(note.Given.SharedTypes) != 0 || strings.Contains(f.log.String(), `"level":"WARN"`) {
 				t.Fatalf("disabled shared input read: %+v logs=%s", note, f.log.String())
 			}
-		})
+		}))
 	}
 }
 
 func checkSharedPickSnapshot(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecheckSharedPickSnapshot)
+}
+
+func bubblecheckSharedPickSnapshot(t *testing.T) {
+
 	j := passingLessonJudge()
 	f, a := newLessonsPick(t, j, pickIntro)
 	enableSharedPick(f, "project:a")
@@ -605,8 +643,8 @@ func checkSharedPickSnapshot(t *testing.T) {
 func caseSharedLessonsPickLag(t *testing.T) {
 	t.Parallel()
 	for _, folded := range []bool{false, true} {
-		t.Run(fmt.Sprintf("folded=%t", folded), func(t *testing.T) {
-			t.Parallel()
+		t.Run(fmt.Sprintf("folded=%t", folded), parallelFixtureBubble(func(t *testing.T) {
+
 			j := passingLessonJudge()
 			f, a := newLessonsPick(t, j, pickIntro+"\n\n"+pickBlock("U", 20, ""))
 			enableSharedPick(f, "project:b")
@@ -637,12 +675,17 @@ func caseSharedLessonsPickLag(t *testing.T) {
 			if strings.Contains(note.Text, "## T (") == folded || strings.Contains(note.Text, "## V (") || !strings.Contains(note.Text, "## U (") {
 				t.Fatalf("unexpected lag selection: %q", note.Text)
 			}
-		})
+		}))
 	}
 }
 
 func checkSharedReviewerLessons(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecheckSharedReviewerLessons)
+}
+
+func bubblecheckSharedReviewerLessons(t *testing.T) {
+
 	f := newFixture(t, twoReviewTasks(), nil)
 	seedReviewerLessonFiles(f)
 	enableSharedPick(f, "project:a")

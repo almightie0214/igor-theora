@@ -12,10 +12,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 )
 
-func caseIssueReviewFields(t *testing.T) {
-	t.Parallel()
+func caseIssueReviewFields(t *testing.T) { t.Parallel(); synctest.Test(t, bubblecaseIssueReviewFields) }
+
+func bubblecaseIssueReviewFields(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	h := setIssueHost(f)
 	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
@@ -49,7 +52,7 @@ func caseIssueClosedWhenLastTaskDone(t *testing.T) {
 	t.Parallel()
 	for _, reviewed := range []bool{false, true} {
 		for _, failed := range []bool{false, true} {
-			t.Run(fmt.Sprintf("review=%t/failure=%t", reviewed, failed), func(t *testing.T) {
+			t.Run(fmt.Sprintf("review=%t/failure=%t", reviewed, failed), fixtureBubble(func(t *testing.T) {
 				tasks := oneTask()
 				if reviewed {
 					tasks = twoReviewTasks()
@@ -82,7 +85,7 @@ func caseIssueClosedWhenLastTaskDone(t *testing.T) {
 				if failed {
 					requireText(t, f.log.String(), `"event":"close"`, `"exit":5`)
 				}
-			})
+			}))
 		}
 	}
 }
@@ -116,7 +119,7 @@ func assertIssueCloseNotes(t *testing.T, f *fixture, last, stage string, failed 
 func caseIssueFailureDoesNotBlockMerge(t *testing.T) {
 	t.Parallel()
 	for _, op := range []string{"edit", "comment"} {
-		t.Run(op, func(t *testing.T) {
+		t.Run(op, fixtureBubble(func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			h := setIssueHost(f)
 			h.fail = op
@@ -135,7 +138,7 @@ func caseIssueFailureDoesNotBlockMerge(t *testing.T) {
 			if len(h.edits) != 1 || len(h.comments) != 1 {
 				t.Fatal(h.edits, h.comments)
 			}
-		})
+		}))
 	}
 }
 

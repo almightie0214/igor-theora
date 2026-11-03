@@ -17,10 +17,10 @@ import (
 func checkAdvisorCompareContinuation(t *testing.T) {
 	for _, lane := range []bool{false, true} {
 		for _, child := range []bool{false, true} {
-			t.Run(fmt.Sprintf("lane=%t/child=%t", lane, child), func(t *testing.T) {
-				t.Parallel()
+			t.Run(fmt.Sprintf("lane=%t/child=%t", lane, child), parallelFixtureBubble(func(t *testing.T) {
+
 				checkAdvisorCompareRow(t, lane, child)
-			})
+			}))
 		}
 	}
 }

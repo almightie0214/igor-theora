@@ -9,10 +9,15 @@ import (
 
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 func caseHappyPathSingleTask(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubbleCaseHappyPathSingleTask)
+}
+
+func bubbleCaseHappyPathSingleTask(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.done()
 	task := f.task("t1")
@@ -45,6 +50,12 @@ func caseHappyPathSingleTask(t *testing.T) {
 func caseDependencyOrder(t *testing.T) {
 	t.Parallel()
 	t.Run("execution ordering", testSchedulingOrder)
+	t.Run("dependent base", caseDependentBaseLeaf)
+}
+
+func caseDependentBaseLeaf(t *testing.T) { synctest.Test(t, bubbleCaseDependentBaseLeaf) }
+
+func bubbleCaseDependentBaseLeaf(t *testing.T) {
 	tasks := []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}
 	f := newFixture(t, tasks, []graph.Edge{{From: "t1", To: "t2"}})
 	f.done()
@@ -69,8 +80,7 @@ func testSchedulingOrder(t *testing.T) {
 		{name: "priority does not select", priorities: []string{"high"}, deselect: true, want: []string{"long"}},
 		{name: "list change at next admission", change: true, want: []string{"long", "prep", "target"}},
 	} {
-		t.Run(row.name, func(t *testing.T) {
-			t.Parallel()
+		bubble := func(t *testing.T) {
 			f := schedulingFixture(t)
 			if row.deselect {
 				selectExecution(t, f, "goal", "stop", "high")
@@ -100,7 +110,8 @@ func testSchedulingOrder(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-		})
+		}
+		t.Run(row.name, func(t *testing.T) { t.Parallel(); synctest.Test(t, bubble) })
 	}
 }
 
@@ -128,8 +139,7 @@ func setSchedulingPriority(t *testing.T, f *fixture, goals []string) {
 func caseTouchesPreventConcurrentStart(t *testing.T) {
 	t.Parallel()
 	for _, touches := range [][]string{{"SRC/"}, nil} {
-		t.Run(strings.Join(touches, ""), func(t *testing.T) {
-			t.Parallel()
+		bubble := func(t *testing.T) {
 			f := newFixture(t, []graph.Task{{ID: "t1", Touches: touches}, {ID: "t2", Touches: []string{"src/file.txt"}}}, nil)
 			entered := make(chan struct{})
 			release := make(chan struct{})
@@ -151,7 +161,8 @@ func caseTouchesPreventConcurrentStart(t *testing.T) {
 			}
 			release <- struct{}{}
 			f.done()
-		})
+		}
+		t.Run(strings.Join(touches, ""), func(t *testing.T) { t.Parallel(); synctest.Test(t, bubble) })
 	}
 }
 
@@ -194,8 +205,9 @@ func checkVacantWorker(t *testing.T, f *fixture, goal, id string, ctx context.Co
 	}
 }
 
-func testVacantPriority(t *testing.T) {
-	t.Parallel()
+func testVacantPriority(t *testing.T) { t.Parallel(); synctest.Test(t, bubbleTestVacantPriority) }
+
+func bubbleTestVacantPriority(t *testing.T) {
 	f := newFixture(t, controlTasks("low"), nil)
 	addExecutionGoal(t, f, "other", controlTasks("other"), nil)
 	addExecutionGoal(t, f, "high", controlTasks("high"), nil)
@@ -229,8 +241,9 @@ func testVacantPriority(t *testing.T) {
 	}
 }
 
-func testVacantTouches(t *testing.T) {
-	t.Parallel()
+func testVacantTouches(t *testing.T) { t.Parallel(); synctest.Test(t, bubbleTestVacantTouches) }
+
+func bubbleTestVacantTouches(t *testing.T) {
 	f := newFixture(t, controlTasks("low"), nil)
 	clearSelection(t, f)
 	selectExecution(t, f, "goal", "start", "g1")
@@ -251,8 +264,9 @@ func testVacantTouches(t *testing.T) {
 	}
 }
 
-func testVacantReduced(t *testing.T) {
-	t.Parallel()
+func testVacantReduced(t *testing.T) { t.Parallel(); synctest.Test(t, bubbleTestVacantReduced) }
+
+func bubbleTestVacantReduced(t *testing.T) {
 	ids := []string{"a", "b", "c", "d"}
 	f := newFixture(t, controlTasks(ids...), nil)
 	clearSelection(t, f)
@@ -293,8 +307,9 @@ func testVacantReduced(t *testing.T) {
 	}
 }
 
-func testVacantFix(t *testing.T) {
-	t.Parallel()
+func testVacantFix(t *testing.T) { t.Parallel(); synctest.Test(t, bubbleTestVacantFix) }
+
+func bubbleTestVacantFix(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.setGate(gateArgs("content", "t1.txt", "fixed\n"))
 	f.e.deps.Limits.MaxParallelTasks = 1

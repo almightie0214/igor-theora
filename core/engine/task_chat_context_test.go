@@ -24,20 +24,20 @@ func TestTaskChatContext(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	for _, mode := range []string{"fresh", "continue", "manual", "automatic", "restart", "reset", "restart reset"} {
-		t.Run(mode, func(t *testing.T) { checkTaskChatContext(t, mode) })
+		t.Run(mode, fixtureBubble(func(t *testing.T) { checkTaskChatContext(t, mode) }))
 	}
 	for _, mode := range []string{"fresh", "continue", "restart", "compacted", "reset"} {
-		t.Run("tell answer status "+mode, func(t *testing.T) { checkTaskContextAnswerStatus(t, mode) })
+		t.Run("tell answer status "+mode, fixtureBubble(func(t *testing.T) { checkTaskContextAnswerStatus(t, mode) }))
 	}
 	t.Run("memory selection", checkTaskContextMemory)
 	for _, mode := range []string{"continue", "restart", "reset again"} {
-		t.Run("reset chain "+mode, func(t *testing.T) { checkTaskContextResetChain(t, mode) })
+		t.Run("reset chain "+mode, fixtureBubble(func(t *testing.T) { checkTaskContextResetChain(t, mode) }))
 	}
 	for _, mode := range []string{"manual", "automatic", "reset during summary"} {
-		t.Run("reset compact "+mode, func(t *testing.T) { checkTaskContextResetCompact(t, mode) })
+		t.Run("reset compact "+mode, fixtureBubble(func(t *testing.T) { checkTaskContextResetCompact(t, mode) }))
 	}
 	for _, state := range []string{"answered", "discarded"} {
-		t.Run("reset "+state, func(t *testing.T) { checkTaskContextResetAbsent(t, state) })
+		t.Run("reset "+state, fixtureBubble(func(t *testing.T) { checkTaskContextResetAbsent(t, state) }))
 	}
 }
 

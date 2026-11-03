@@ -12,13 +12,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 func caseGateAbsentSkipsGateRun(t *testing.T) {
 	t.Parallel()
 	for _, moved := range []bool{false, true} {
-		t.Run(map[bool]string{false: "fast-forward", true: "merged-tree"}[moved], func(t *testing.T) {
-			t.Parallel()
+		t.Run(map[bool]string{false: "fast-forward", true: "merged-tree"}[moved], parallelFixtureBubble(func(t *testing.T) {
+
 			f := newFixture(t, oneTask(), nil)
 			removeFixtureGate(t, f)
 			f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -48,12 +49,17 @@ func caseGateAbsentSkipsGateRun(t *testing.T) {
 			if moved && len(f.calls("PrepareIntegration")) == 0 {
 				t.Fatal("test did not exercise merged-tree gate boundary")
 			}
-		})
+		}))
 	}
 }
 
 func caseGateAddedByTaskAppliesNext(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseGateAddedByTaskAppliesNext)
+}
+
+func bubblecaseGateAddedByTaskAppliesNext(t *testing.T) {
+
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"theora.gate.json"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, []graph.Edge{{From: "t1", To: "t2"}})
 	removeFixtureGate(t, f)
 	definition := gateFile(gateArgs("pass"))
@@ -76,6 +82,11 @@ func caseGateAddedByTaskAppliesNext(t *testing.T) {
 
 func caseGateEmptyCommandsStillRejected(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseGateEmptyCommandsStillRejected)
+}
+
+func bubblecaseGateEmptyCommandsStillRejected(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	f.base = f.commit(map[string]string{"theora.gate.json": `{"commands":[]}`})
 	f.moveMain(f.base)
@@ -105,8 +116,8 @@ func (g gateReadGit) FileAt(ctx context.Context, commit, name string) ([]byte, e
 func caseGateAbsenceReadErrors(t *testing.T) {
 	t.Parallel()
 	for _, stage := range []string{"capture", "gate", "merged-gate"} {
-		t.Run(stage, func(t *testing.T) {
-			t.Parallel()
+		t.Run(stage, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newFixture(t, oneTask(), nil)
 			a := seedSubmittedAttempt(t, f)
 			cause := errors.New("cannot read gate")
@@ -125,7 +136,7 @@ func caseGateAbsenceReadErrors(t *testing.T) {
 			if !errors.Is(err, cause) || len(runsAt(f.runs("t1"), "gate")) != 0 {
 				t.Fatalf("read failure became absence: %v", err)
 			}
-		})
+		}))
 	}
 }
 

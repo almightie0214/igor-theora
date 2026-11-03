@@ -12,10 +12,13 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"testing/synctest"
 )
 
 // A provider failure restarts the attempt from its recorded stage, keeping the worktree file.
-func caseProviderRejectedRestarts(t *testing.T) {
+func caseProviderRejectedRestarts(t *testing.T) { synctest.Test(t, bubblecaseProviderRejectedRestarts) }
+
+func bubblecaseProviderRejectedRestarts(t *testing.T) {
 
 	f := newFixture(t, oneTask(), nil)
 	stamp := f.clock.Now()
@@ -60,6 +63,10 @@ func caseProviderRejectedRestarts(t *testing.T) {
 
 // A provider failure in review restarts the attempt from capture, so gate and review run again.
 func caseProviderFailureInReviewRecaptures(t *testing.T) {
+	synctest.Test(t, bubblecaseProviderFailureInReviewRecaptures)
+}
+
+func bubblecaseProviderFailureInReviewRecaptures(t *testing.T) {
 
 	f := newFixture(t, oneTask(), nil)
 	_, a := seedTaskImplementRun(t, f, "t1")

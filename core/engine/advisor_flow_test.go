@@ -13,6 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"testing/synctest"
 )
 
 func TestAdvisorFlow(t *testing.T) {
@@ -45,7 +46,9 @@ func flowDecision(choice string) codex.Item {
 	return item
 }
 
-func checkAdvisorProducerBit(t *testing.T) {
+func checkAdvisorProducerBit(t *testing.T) { synctest.Test(t, bubblecheckAdvisorProducerBit) }
+
+func bubblecheckAdvisorProducerBit(t *testing.T) {
 	f := flowFixture(t)
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		return advisorReply(flowRequestID(req), "ok"), nil
@@ -80,7 +83,9 @@ func checkAdvisorProducerBit(t *testing.T) {
 	}
 }
 
-func checkAdvisorQuestionFlow(t *testing.T) {
+func checkAdvisorQuestionFlow(t *testing.T) { synctest.Test(t, bubblecheckAdvisorQuestionFlow) }
+
+func bubblecheckAdvisorQuestionFlow(t *testing.T) {
 	f := flowFixture(t)
 	seedHumanHistory(t, f)
 	if err := f.db.Tell(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, "첫 실행 전 방향 지시 원문", "human"); err != nil {
@@ -133,7 +138,9 @@ func checkAdvisorQuestionFlow(t *testing.T) {
 	requireText(t, a.packet.Decisions, "구현 질문 원문", "다른 작업은 계속할 수 있다", `"verdict":"answer"`, "첫 실행 전 방향 지시 원문")
 }
 
-func checkAdvisorRedirectFlow(t *testing.T) {
+func checkAdvisorRedirectFlow(t *testing.T) { synctest.Test(t, bubblecheckAdvisorRedirectFlow) }
+
+func bubblecheckAdvisorRedirectFlow(t *testing.T) {
 	f := flowFixture(t)
 	seedHumanHistory(t, f)
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -170,7 +177,9 @@ func checkAdvisorRedirectFlow(t *testing.T) {
 	}
 }
 
-func checkAdvisorFailureHistory(t *testing.T) {
+func checkAdvisorFailureHistory(t *testing.T) { synctest.Test(t, bubblecheckAdvisorFailureHistory) }
+
+func bubblecheckAdvisorFailureHistory(t *testing.T) {
 	f := flowFixture(t)
 	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return codex.Response{}, codex.ErrProviderUnavailable
@@ -191,7 +200,9 @@ func checkAdvisorFailureHistory(t *testing.T) {
 	requireText(t, a.packet.Decisions, "실패한 질문 원문", `"error"`, "provider_unavailable", "/ failed")
 }
 
-func checkAdvisorSourceGap(t *testing.T) {
+func checkAdvisorSourceGap(t *testing.T) { synctest.Test(t, bubblecheckAdvisorSourceGap) }
+
+func bubblecheckAdvisorSourceGap(t *testing.T) {
 	f := flowFixture(t)
 	a := laneAttempt(t, f)
 	scopeSQL(t, f, "CREATE TRIGGER stop_advisor BEFORE INSERT ON runs WHEN NEW.stage='advisor' BEGIN SELECT RAISE(ABORT,'request interrupted'); END")
@@ -232,7 +243,9 @@ func checkAdvisorSourceGap(t *testing.T) {
 	}
 }
 
-func checkAdvisorHumanSubmit(t *testing.T) {
+func checkAdvisorHumanSubmit(t *testing.T) { synctest.Test(t, bubblecheckAdvisorHumanSubmit) }
+
+func bubblecheckAdvisorHumanSubmit(t *testing.T) {
 	f := flowFixture(t)
 	entered := make(chan time.Duration, 10)
 	f.e.deps.Clock = answerClock{f.clock, entered}
@@ -263,7 +276,7 @@ func checkAdvisorHumanSubmit(t *testing.T) {
 
 func checkAdvisorLaneFlow(t *testing.T) {
 	for _, fail := range []bool{false, true} {
-		t.Run(fmt.Sprint(fail), func(t *testing.T) { checkAdvisorLaneRow(t, fail) })
+		t.Run(fmt.Sprint(fail), fixtureBubble(func(t *testing.T) { checkAdvisorLaneRow(t, fail) }))
 	}
 }
 

@@ -6,9 +6,12 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"testing/synctest"
 )
 
-func checkTaskContextMemory(t *testing.T) {
+func checkTaskContextMemory(t *testing.T) { synctest.Test(t, bubblecheckTaskContextMemory) }
+
+func bubblecheckTaskContextMemory(t *testing.T) {
 	f, chat, parent := newTaskContext(t)
 	prior := queueDesign(t, f, chat, "prior user input")
 	completeChatInput(t, f, prior, "normal designer answer", false)

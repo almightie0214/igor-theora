@@ -8,6 +8,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func seedHumanHistory(t *testing.T, f *fixture) {
@@ -55,6 +56,10 @@ func seedHumanHistory(t *testing.T, f *fixture) {
 }
 
 func checkHumanAnswerRequestFailure(t *testing.T) {
+	synctest.Test(t, bubblecheckHumanAnswerRequestFailure)
+}
+
+func bubblecheckHumanAnswerRequestFailure(t *testing.T) {
 	f, entered := humanWaitFixture(t)
 	continueAttemptChoices(t, f)
 	f.tick()

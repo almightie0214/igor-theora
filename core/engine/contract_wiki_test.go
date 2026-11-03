@@ -16,6 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func TestWikiRun(t *testing.T) {
@@ -135,11 +136,15 @@ func wikiNotes(t *testing.T, f *fixture, run int64) map[string]json.RawMessage {
 	return notes
 }
 
-func wikiRequestMerge(t *testing.T)  { wikiRequest(t, false) }
-func wikiRequestReview(t *testing.T) { wikiRequest(t, true) }
+func wikiRequestMerge(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewikiRequestMerge) }
+
+func bubblewikiRequestMerge(t *testing.T) { wikiRequest(t, false) }
+func wikiRequestReview(t *testing.T)      { t.Parallel(); synctest.Test(t, bubblewikiRequestReview) }
+
+func bubblewikiRequestReview(t *testing.T) { wikiRequest(t, true) }
 
 func wikiRequest(t *testing.T, review bool) {
-	t.Parallel()
+
 	tasks := oneTask()
 	last, stage := "t1", "merge"
 	if review {
@@ -186,8 +191,8 @@ const wikiIndex = "---\ndescription: Project knowledge\n---\nProject index.\n"
 func wikiAdmission(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"role-off", "no-request", "processed", "publishing"} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
+		t.Run(name, parallelFixtureBubble(func(t *testing.T) {
+
 			f, g := wikiNew(t, nil)
 			switch name {
 			case "role-off":
@@ -211,15 +216,15 @@ func wikiAdmission(t *testing.T) {
 			if f.e.wiki != nil || len(wikiRuns(t, f)) != before {
 				t.Fatalf("inadmissible wiki run started: %s", name)
 			}
-		})
+		}))
 	}
 }
 
 func wikiPackets(t *testing.T) {
 	t.Parallel()
 	for _, update := range []bool{false, true} {
-		t.Run(map[bool]string{false: "build", true: "update"}[update], func(t *testing.T) {
-			t.Parallel()
+		t.Run(map[bool]string{false: "build", true: "update"}[update], parallelFixtureBubble(func(t *testing.T) {
+
 			files := map[string]string{}
 			if update {
 				files["docs/wiki/index.md"] = wikiIndex
@@ -260,12 +265,14 @@ func wikiPackets(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(f.dir, ".theora", "worktrees", "wiki")); !os.IsNotExist(err) {
 				t.Fatalf("wiki worktree not removed: %v", err)
 			}
-		})
+		}))
 	}
 }
 
-func wikiValidation(t *testing.T) {
-	t.Parallel()
+func wikiValidation(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewikiValidation) }
+
+func bubblewikiValidation(t *testing.T) {
+
 	f, _ := wikiNew(t, nil)
 	f.provider.set("wiki/librarian", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
@@ -285,8 +292,10 @@ func wikiValidation(t *testing.T) {
 	}
 }
 
-func wikiBatch(t *testing.T) {
-	t.Parallel()
+func wikiBatch(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewikiBatch) }
+
+func bubblewikiBatch(t *testing.T) {
+
 	f, g := wikiNew(t, nil)
 	role := f.deps.Roles.Librarian
 	f.deps.Roles.Librarian = Role{}
@@ -321,8 +330,10 @@ func wikiBatch(t *testing.T) {
 	}
 }
 
-func wikiDropped(t *testing.T) {
-	t.Parallel()
+func wikiDropped(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewikiDropped) }
+
+func bubblewikiDropped(t *testing.T) {
+
 	f, _ := wikiNew(t, nil)
 	f.provider.set("wiki/librarian", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return wikiSubmitPage(wikiIndex), nil
@@ -343,8 +354,10 @@ func wikiDropped(t *testing.T) {
 	}
 }
 
-func wikiPacketLimits(t *testing.T) {
-	t.Parallel()
+func wikiPacketLimits(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewikiPacketLimits) }
+
+func bubblewikiPacketLimits(t *testing.T) {
+
 	f, g := wikiNew(t, map[string]string{"docs/wiki/index.md": wikiIndex, "docs/wiki/human/keep.md": "Before"})
 	g.lastBase = f.head()
 	files := map[string]string{"docs/wiki/human/keep.md": "After"}
@@ -366,8 +379,10 @@ func wikiPacketLimits(t *testing.T) {
 	}
 }
 
-func wikiWorkerLifetime(t *testing.T) {
-	t.Parallel()
+func wikiWorkerLifetime(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewikiWorkerLifetime) }
+
+func bubblewikiWorkerLifetime(t *testing.T) {
+
 	f, _ := wikiNew(t, nil)
 	entered := make(chan struct{})
 	f.provider.set("wiki/librarian", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
@@ -400,8 +415,10 @@ func wikiWorkerLifetime(t *testing.T) {
 	}
 }
 
-func wikiResetOpen(t *testing.T) {
-	t.Parallel()
+func wikiResetOpen(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewikiResetOpen) }
+
+func bubblewikiResetOpen(t *testing.T) {
+
 	f, _ := wikiNew(t, nil)
 	id, err := f.db.StartWikiRun(f.ctx, store.Run{StartedAt: f.clock.Now(), Worktree: f.e.wikiTree(), BaseCommit: f.head()})
 	if err != nil {
@@ -427,8 +444,8 @@ func wikiResetOpen(t *testing.T) {
 func wikiFailures(t *testing.T) {
 	t.Parallel()
 	for _, interrupted := range []bool{false, true} {
-		t.Run(map[bool]string{false: "failed", true: "interrupted"}[interrupted], func(t *testing.T) {
-			t.Parallel()
+		t.Run(map[bool]string{false: "failed", true: "interrupted"}[interrupted], parallelFixtureBubble(func(t *testing.T) {
+
 			f, _ := wikiNew(t, nil)
 			entered := make(chan struct{}, 1)
 			f.provider.set("wiki/librarian", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
@@ -462,6 +479,6 @@ func wikiFailures(t *testing.T) {
 			if runs := wikiRuns(t, f); len(runs) != want || f.e.wiki != nil {
 				t.Fatalf("two failures did not exhaust request: %+v", runs)
 			}
-		})
+		}))
 	}
 }

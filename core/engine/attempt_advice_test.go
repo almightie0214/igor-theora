@@ -12,6 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func TestAttemptAdvice(t *testing.T) {
@@ -24,7 +25,7 @@ func TestAttemptAdvice(t *testing.T) {
 		{"capture conflict exhausted", "capture", `{"after_abort":{"base":"old","candidate":"tree"},"continue":{"kind":"conflict","base":"old"}}`, graph.MergeConflict},
 		{"implement", "implement", "{}", graph.NoSubmit},
 	} {
-		t.Run(row.name, func(t *testing.T) {
+		t.Run(row.name, fixtureBubble(func(t *testing.T) {
 			f, a, source := attemptAdviceFixture(t, row.stage, row.failure, row.result)
 			f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 				requireText(t, requestText(req), "Parent run: "+fmt.Sprint(source), "Kind: failure", row.stage, string(row.failure), a.task.Spec)
@@ -59,7 +60,7 @@ func TestAttemptAdvice(t *testing.T) {
 			if err != nil || again.ID != child.ID || f.provider.count("t1/reviewer") != before {
 				t.Fatal("confirmed choice was rejudged", again, err)
 			}
-		})
+		}))
 	}
 	t.Run("file publication and reprocessing", checkAttemptAdviceFile)
 	t.Run("source qualification", checkAttemptAdviceSources)
@@ -113,7 +114,9 @@ func checkAttemptAdviceChoice(t *testing.T, f *fixture, a *attemptState, source 
 	checkAdvisorUsage(t, f, a, child)
 }
 
-func checkAttemptAdviceFile(t *testing.T) {
+func checkAttemptAdviceFile(t *testing.T) { synctest.Test(t, bubblecheckAttemptAdviceFile) }
+
+func bubblecheckAttemptAdviceFile(t *testing.T) {
 	f, a, source := attemptAdviceFixture(t, "capture", graph.EmptyCandidate, "{}")
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		var id int64
@@ -159,7 +162,7 @@ func checkAttemptAdviceSources(t *testing.T) {
 		{"provider", "implement", "{}", graph.ProviderUnavailable},
 		{"publication unknown", "merge", `{"publication_unknown":true}`, graph.MergeRaced},
 	} {
-		t.Run(row.name, func(t *testing.T) {
+		t.Run(row.name, fixtureBubble(func(t *testing.T) {
 			f, a, source := attemptAdviceFixture(t, row.stage, row.failure, row.result)
 			child, err := f.e.attemptAdvice(f.ctx, a, source)
 			if child.ID != 0 || len(laneRows(t, f, source)) != 0 || f.provider.count("t1/reviewer") != 0 {
@@ -168,11 +171,13 @@ func checkAttemptAdviceSources(t *testing.T) {
 			if countAttemptAdvice(t, f, source, false) != 0 {
 				t.Fatal("non-consuming source request persisted")
 			}
-		})
+		}))
 	}
 }
 
-func checkAttemptAdviceCancel(t *testing.T) {
+func checkAttemptAdviceCancel(t *testing.T) { synctest.Test(t, bubblecheckAttemptAdviceCancel) }
+
+func bubblecheckAttemptAdviceCancel(t *testing.T) {
 	f, a, source := attemptAdviceFixture(t, "capture", graph.InternalError, "{}")
 	ctx, cancel := context.WithCancel(f.ctx)
 	defer cancel()
@@ -207,7 +212,9 @@ func checkAttemptAdviceCancel(t *testing.T) {
 	}
 }
 
-func checkAttemptAdviceProvider(t *testing.T) {
+func checkAttemptAdviceProvider(t *testing.T) { synctest.Test(t, bubblecheckAttemptAdviceProvider) }
+
+func bubblecheckAttemptAdviceProvider(t *testing.T) {
 	f, a, source := attemptAdviceFixture(t, "capture", graph.InternalError, "{}")
 	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return codex.Response{}, codex.ErrProviderUnavailable

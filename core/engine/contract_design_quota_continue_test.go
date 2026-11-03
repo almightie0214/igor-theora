@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -23,6 +24,10 @@ func TestDesignQuotaContinue(t *testing.T) {
 
 // A quota-failed input keeps its words in the next packet as an unanswered message, never its error line, and the next turn starts a fresh packet.
 func checkDesignQuotaFreshStart(t *testing.T) {
+	synctest.Test(t, bubbleCheckDesignQuotaFreshStart)
+}
+
+func bubbleCheckDesignQuotaFreshStart(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
 	f.moveMain(f.commit(map[string]string{"read.txt": "unfinished tool result"}))
@@ -75,21 +80,21 @@ func checkDesignQuotaFreshStart(t *testing.T) {
 }
 
 func checkDesignQuotaResetText(t *testing.T) {
-	f := newDesignFixture(t, nil)
-	now := f.clock.Now()
-	future := now.Add(2 * time.Hour).In(time.FixedZone("quota", 9*60*60))
-	full := codex.QuotaWindow{UsedPercent: 100, ResetsAt: future}
-	for _, tc := range []struct {
-		name    string
-		windows []codex.QuotaWindow
-		reset   string
-	}{
-		{name: "absent"},
-		{name: "overfull", windows: []codex.QuotaWindow{{UsedPercent: 120, ResetsAt: future}}, reset: future.Local().Format("01-02 15:04") + " 리셋 · "},
-		{name: "earliest full future", windows: []codex.QuotaWindow{{UsedPercent: 100, ResetsAt: future.Add(time.Hour)}, full, {UsedPercent: 120, ResetsAt: future.Add(time.Minute)}}, reset: future.Local().Format("01-02 15:04") + " 리셋 · "},
-		{name: "ineligible", windows: []codex.QuotaWindow{{UsedPercent: 100, ResetsAt: now}, {UsedPercent: 100, ResetsAt: now.Add(-time.Hour)}, {UsedPercent: 99, ResetsAt: now.Add(time.Minute)}, {UsedPercent: 100}}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, name := range []string{"absent", "overfull", "earliest full future", "ineligible"} {
+		testBody := func(t *testing.T) {
+			f := newDesignFixture(t, nil)
+			now := f.clock.Now()
+			future := now.Add(2 * time.Hour).In(time.FixedZone("quota", 9*60*60))
+			full := codex.QuotaWindow{UsedPercent: 100, ResetsAt: future}
+			tc := map[string]struct {
+				windows []codex.QuotaWindow
+				reset   string
+			}{
+				"absent":               {},
+				"overfull":             {windows: []codex.QuotaWindow{{UsedPercent: 120, ResetsAt: future}}, reset: future.Local().Format("01-02 15:04") + " 리셋 · "},
+				"earliest full future": {windows: []codex.QuotaWindow{{UsedPercent: 100, ResetsAt: future.Add(time.Hour)}, full, {UsedPercent: 120, ResetsAt: future.Add(time.Minute)}}, reset: future.Local().Format("01-02 15:04") + " 리셋 · "},
+				"ineligible":           {windows: []codex.QuotaWindow{{UsedPercent: 100, ResetsAt: now}, {UsedPercent: 100, ResetsAt: now.Add(-time.Hour)}, {UsedPercent: 99, ResetsAt: now.Add(time.Minute)}, {UsedPercent: 100}}},
+			}[name]
 			turn := queueDesign(t, f, 0, "quota input")
 			err := f.e.finishDesignTurn(f.ctx, turn, 0, nil, store.DesignTurnMeta{}, &agent.RunError{Cause: &codex.ErrQuotaReached{Quota: codex.Quota{Windows: tc.windows}}})
 			if err != nil {
@@ -99,6 +104,7 @@ func checkDesignQuotaResetText(t *testing.T) {
 			if got := readDesignTurn(t, f, turn).Error; got != want {
 				t.Fatalf("got %q, want %q", got, want)
 			}
-		})
+		}
+		t.Run(name, func(t *testing.T) { synctest.Test(t, testBody) })
 	}
 }

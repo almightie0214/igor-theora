@@ -12,10 +12,13 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
-func TestAttemptSplit(t *testing.T) {
-	t.Parallel()
+func TestAttemptSplit(t *testing.T) { t.Parallel(); synctest.Test(t, bubbleTestAttemptSplit) }
+
+func bubbleTestAttemptSplit(t *testing.T) {
+
 	f, a, source := attemptAdviceFixture(t, "capture", graph.EmptyCandidate, "{}")
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		var id int64

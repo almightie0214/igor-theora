@@ -11,9 +11,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
-func checkReopenModelBasis(t *testing.T) {
+func checkReopenModelBasis(t *testing.T) { synctest.Test(t, bubblecheckReopenModelBasis) }
+
+func bubblecheckReopenModelBasis(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	returnSource(t, f)
 	old := seedReopenImplement(t, f, "b", "")
@@ -35,7 +38,9 @@ func checkReopenModelBasis(t *testing.T) {
 	}
 }
 
-func checkReopenCacheScope(t *testing.T) {
+func checkReopenCacheScope(t *testing.T) { synctest.Test(t, bubblecheckReopenCacheScope) }
+
+func bubblecheckReopenCacheScope(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	returnSource(t, f)
 	old := seedReopenImplement(t, f, "implementer", "5m")
@@ -54,7 +59,9 @@ func checkReopenCacheScope(t *testing.T) {
 	}
 }
 
-func checkReopenRoundScope(t *testing.T) {
+func checkReopenRoundScope(t *testing.T) { synctest.Test(t, bubblecheckReopenRoundScope) }
+
+func bubblecheckReopenRoundScope(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	returnSource(t, f)
 	for round := 1; round <= maxConflictRounds; round++ {
@@ -93,7 +100,7 @@ func checkReopenSubmitScope(t *testing.T) {
 		if notice {
 			name = "stored notice"
 		}
-		t.Run(name, func(t *testing.T) {
+		t.Run(name, fixtureBubble(func(t *testing.T) {
 			f := newCauseFixture(t)
 			returnSource(t, f)
 			parent := seedReopenImplement(t, f, "implementer", "")
@@ -133,7 +140,7 @@ func checkReopenSubmitScope(t *testing.T) {
 			if len(children) != 1 || children[0].ID != child || children[0].Result != string(data) || len(causeChildren(t, f)) != 2 {
 				t.Fatal("old cause history changed or new cause was not stored", children)
 			}
-		})
+		}))
 	}
 }
 

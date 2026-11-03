@@ -18,8 +18,8 @@ import (
 func caseCaptureRejectsLeftConflictMarkers(t *testing.T) {
 	t.Parallel()
 	for _, moved := range []bool{false, true} {
-		t.Run(map[bool]string{false: "same_path", true: "moved_path"}[moved], func(t *testing.T) {
-			t.Parallel()
+		t.Run(map[bool]string{false: "same_path", true: "moved_path"}[moved], parallelFixtureBubble(func(t *testing.T) {
+
 			f, _ := newConflictFixture(t)
 			path := "base.txt"
 			if moved {
@@ -53,10 +53,10 @@ func caseCaptureRejectsLeftConflictMarkers(t *testing.T) {
 			if f.task("t1").Attempt != 1 || len(runsAt(f.runs("t1"), "implement")) != 3 {
 				t.Fatal("markers consumed attempt")
 			}
-		})
+		}))
 	}
-	t.Run("marker_without_merge", func(t *testing.T) {
-		t.Parallel()
+	t.Run("marker_without_merge", parallelFixtureBubble(func(t *testing.T) {
+
 		f, _ := newConflictFixture(t)
 		f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return passReview(), nil })
 		f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -70,7 +70,7 @@ func caseCaptureRejectsLeftConflictMarkers(t *testing.T) {
 		if len(runsAt(f.runs("t1"), "implement")) != 2 || f.task("t1").Attempt != 1 {
 			t.Fatal("standalone markers not rejected")
 		}
-	})
+	}))
 	for _, tc := range []struct {
 		text  string
 		lines []int
@@ -91,8 +91,8 @@ func mustRestartConflict(t *testing.T, f *fixture, task graph.Task) *attemptStat
 
 func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 	t.Parallel()
-	t.Run("review_cap", func(t *testing.T) {
-		t.Parallel()
+	t.Run("review_cap", parallelFixtureBubble(func(t *testing.T) {
+
 		f, _ := newConflictFixture(t)
 		prepareAttemptChoices(t, f)
 		original := f.provider.scripts["t1/reviewer"]
@@ -143,13 +143,13 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 		if len(runsAt(f.runs("t1"), "implement")) != 3 {
 			t.Fatal("restart reopened exhausted fix round")
 		}
-	})
-	t.Run("third_conflict_abort", func(t *testing.T) {
-		t.Parallel()
+	}))
+	t.Run("third_conflict_abort", parallelFixtureBubble(func(t *testing.T) {
+
 		seedConflictExhausted(t)
-	})
-	t.Run("pending_failure_abort", func(t *testing.T) {
-		t.Parallel()
+	}))
+	t.Run("pending_failure_abort", parallelFixtureBubble(func(t *testing.T) {
+
 		f, _ := newConflictFixture(t)
 		a := seedConflictBoundary(t, f)
 		first := a.conflictTree.Next
@@ -159,7 +159,7 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 		designOK(t, err)
 		designOK(t, f.e.closeStage(f.ctx, a, &agent.RunError{Failure: string(graph.ContextOverflow)}, patch))
 		assertConflictAbort(t, f, a, first)
-	})
+	}))
 }
 
 func seedConflictExhausted(t *testing.T) *fixture {

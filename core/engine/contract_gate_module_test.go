@@ -49,10 +49,10 @@ func (g moduleChecksGate) Run(ctx context.Context, dir string, commands [][]stri
 
 func caseGoModuleChecks(t *testing.T) {
 	for _, mode := range []string{"vendor_selector", "vendor_check", "vendor_gate"} {
-		t.Run(mode, func(t *testing.T) { checkGoVendorChecks(t, mode) })
+		t.Run(mode, parallelFixtureBubble(func(t *testing.T) { checkGoVendorChecks(t, mode) }))
 	}
 	for _, mode := range []string{"workspace_root", "workspace_parent", "workspace_check", "nested_selector", "nested_check"} {
-		t.Run(mode, func(t *testing.T) { checkGoModuleChecks(t, mode) })
+		t.Run(mode, parallelFixtureBubble(func(t *testing.T) { checkGoModuleChecks(t, mode) }))
 	}
 }
 
@@ -91,7 +91,6 @@ func goModuleChecksFixture(t *testing.T, mode string) (*fixture, *attemptState, 
 }
 
 func checkGoModuleChecks(t *testing.T, mode string) {
-	t.Parallel()
 	f, a, g := goModuleChecksFixture(t, mode)
 	g.selected = []string{"./nested/pkg"}
 	wantCommands, wantCombined := 3, 0
@@ -145,7 +144,6 @@ func checkGoModuleRecord(t *testing.T, f *fixture, a *attemptState, mode string,
 }
 
 func checkGoVendorChecks(t *testing.T, mode string) {
-	t.Parallel()
 	f, a, g := goModuleChecksFixture(t, mode)
 	vendor := "./vendor/example.net/dep"
 	g.selected = []string{"./gate"}

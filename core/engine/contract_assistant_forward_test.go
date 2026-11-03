@@ -31,7 +31,7 @@ func caseAssistantForwardChat(t *testing.T) {
 				{"inactive", "target", "실행 중이 아닌 프로젝트", "Project is not running", errors.New("forward target is not running")},
 				{"deleted", "target", "열었던 대화가 삭제됨", "The previously opened conversation was deleted", fmt.Errorf("PRIVATE-PATH: %w", store.ErrForwardDeleted)},
 			} {
-				t.Run(row.name, func(t *testing.T) {
+				t.Run(row.name, fixtureBubble(func(t *testing.T) {
 					f, chat := newAssistantFixture(t)
 					f.writeSettings(`{"assistant":{"mode":"sandbox","folders":[],"detect_threshold":0.65,"rules":[{"kind":"send","target":["forward_chat"],"action":"allow"}]}}`)
 					turn := queueAssistant(t, f, chat, "open the target conversation")
@@ -79,7 +79,7 @@ func caseAssistantForwardChat(t *testing.T) {
 					if row.cause != nil && !strings.Contains(f.log.String(), row.cause.Error()) {
 						t.Fatal("forward error absent from engine log", f.log.String())
 					}
-				})
+				}))
 			}
 		})
 	}

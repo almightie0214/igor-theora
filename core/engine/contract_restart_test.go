@@ -19,6 +19,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 type tickDBError int
@@ -51,8 +52,8 @@ func caseRestartTickErrors(t *testing.T) {
 		{"tick failure and final worker cancellation", failure, failure, context.Canceled, true},
 		{"tick failure and final worker deadline", failure, failure, context.DeadlineExceeded, true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+		t.Run(tc.name, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newFixture(t, nil, nil)
 			if err := f.e.Reset(f.ctx); err != nil {
 				t.Fatal(err)
@@ -104,7 +105,7 @@ func caseRestartTickErrors(t *testing.T) {
 			close(release)
 			err = awaitSignal(t, f.waitCtx, done)
 			checkRestartTickResult(t, f, err, tc)
-		})
+		}))
 	}
 }
 
@@ -140,8 +141,8 @@ func caseRestartWorkerErrors(t *testing.T) {
 		{"record interrupt", tickDBError(9), false},
 		{"record rolled back", sql.ErrTxDone, false},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+		t.Run(tc.name, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newFixture(t, nil, nil)
 			chat, turn, err := f.db.AddDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "work"}, f.clock.Now())
 			if err != nil {
@@ -184,12 +185,14 @@ func caseRestartWorkerErrors(t *testing.T) {
 			if readErr != nil || len(runs) != 1 || runs[0].Status != "running" {
 				t.Fatal("timed-out recording unexpectedly completed", runs, readErr)
 			}
-		})
+		}))
 	}
 }
 
-func checkRestartWaitError(t *testing.T) {
-	t.Parallel()
+func checkRestartWaitError(t *testing.T) { t.Parallel(); synctest.Test(t, bubblecheckRestartWaitError) }
+
+func bubblecheckRestartWaitError(t *testing.T) {
+
 	f := newFixture(t, nil, nil)
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
@@ -254,6 +257,11 @@ func TestResumeEntry(t *testing.T) {
 // A recorded merge publication finishes the Task without another push.
 func caseRestartConfirmsPublication(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseRestartConfirmsPublication)
+}
+
+func bubblecaseRestartConfirmsPublication(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	pushes, next, offline := 0, "", false
 	g := publicationGit{Git: f.git}
@@ -310,8 +318,8 @@ func caseRestartConfirmsPublication(t *testing.T) {
 func caseRestartOwnership(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"mismatch", "read"} {
-		t.Run(kind, func(t *testing.T) {
-			t.Parallel()
+		t.Run(kind, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newFixture(t, oneTask(), nil)
 			crashedCapture(t, f)
 			g := &registrationGit{Git: f.git}
@@ -335,7 +343,7 @@ func caseRestartOwnership(t *testing.T) {
 				t.Fatalf("ownership mismatch did not replace the tree: %+v %s", out, f.log.String())
 			}
 			checkReplacedTree(t, f, before)
-		})
+		}))
 	}
 }
 
@@ -359,6 +367,11 @@ func (g *registrationGit) Registration(ctx context.Context, path string) (string
 // An owned worktree in another in-progress operation is replaced: salvage patch, new worktree, same attempt.
 func caseRestartReplacesTree(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseRestartReplacesTree)
+}
+
+func bubblecaseRestartReplacesTree(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	crashedCapture(t, f)
 	// A stopped cherry-pick leaves an operation the resumed capture cannot use; replacing the tree removes it.
@@ -428,8 +441,10 @@ func checkReplacedTree(t *testing.T, f *fixture, before int) {
 }
 
 // An interrupted capture restarts from capture, so gate and review run again.
-func caseRestartRecaptures(t *testing.T) {
-	t.Parallel()
+func caseRestartRecaptures(t *testing.T) { t.Parallel(); synctest.Test(t, bubblecaseRestartRecaptures) }
+
+func bubblecaseRestartRecaptures(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	crashedCapture(t, f)
 	reviewed := 0
@@ -488,20 +503,20 @@ func appendRestartEvent(t *testing.T, f *fixture, id int64, kind string, value a
 func caseRestartLookSaved(t *testing.T) {
 	t.Parallel()
 	for _, boundary := range []string{"tool_result", "checkpoint", "refresh"} {
-		t.Run(boundary, func(t *testing.T) {
-			t.Parallel()
+		t.Run(boundary, parallelFixtureBubble(func(t *testing.T) {
+
 			checkRestartLook(t, boundary)
-		})
+		}))
 	}
 }
 
 func caseRestartLookResponse(t *testing.T) {
 	t.Parallel()
 	for _, status := range []string{"completed", "incomplete", "failed"} {
-		t.Run(status, func(t *testing.T) {
-			t.Parallel()
+		t.Run(status, parallelFixtureBubble(func(t *testing.T) {
+
 			checkRestartLook(t, status)
-		})
+		}))
 	}
 }
 
@@ -666,8 +681,10 @@ func restartLookJSON(t *testing.T, value any) []byte {
 	return data
 }
 
-func caseRestartScriptExit(t *testing.T) {
-	t.Parallel()
+func caseRestartScriptExit(t *testing.T) { t.Parallel(); synctest.Test(t, bubblecaseRestartScriptExit) }
+
+func bubblecaseRestartScriptExit(t *testing.T) {
+
 	f := newFixture(t, twoReviewTasks(), nil)
 	f.provider.set("goal-review/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		runtime.Goexit()

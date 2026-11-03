@@ -13,6 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func TestDesignConversation(t *testing.T) {
@@ -33,7 +34,7 @@ func TestDesignConversation(t *testing.T) {
 
 func caseDesignerContinuesPriorTurn(t *testing.T) {
 	for _, mode := range []string{"stable", "changed", "back", "plain reply"} {
-		t.Run(mode, func(t *testing.T) { checkDesignInheritedReads(t, mode) })
+		t.Run(mode, fixtureBubble(func(t *testing.T) { checkDesignInheritedReads(t, mode) }))
 	}
 	t.Run("fresh boundaries", checkDesignFreshBoundaries)
 	t.Run("restart", checkDesignTurnRestart)
@@ -197,7 +198,7 @@ func checkDesignPrefix(t *testing.T, req codex.Request, prior []codex.Item, head
 
 func checkDesignFreshBoundaries(t *testing.T) {
 	for _, mode := range []string{"provider", "model", "instructions", "tools", "large answer", "failed", "stopped", "steered", "missing chain", "conversation absent", "bad conversation", "reset", "checkpoint"} {
-		t.Run(mode, func(t *testing.T) { checkDesignFreshBoundary(t, mode) })
+		t.Run(mode, fixtureBubble(func(t *testing.T) { checkDesignFreshBoundary(t, mode) }))
 	}
 }
 
@@ -289,7 +290,7 @@ func applyDesignBoundary(t *testing.T, f *fixture, first store.DesignTurn, mode 
 
 func checkDesignTurnRestart(t *testing.T) {
 	for _, mode := range []string{"before request", "after request", "reset after request", "changed read"} {
-		t.Run(mode, func(t *testing.T) { checkDesignInterruptedTurn(t, mode) })
+		t.Run(mode, fixtureBubble(func(t *testing.T) { checkDesignInterruptedTurn(t, mode) }))
 	}
 }
 
@@ -373,7 +374,7 @@ func claimDesignInput(t *testing.T, f *fixture, turn store.DesignTurn) {
 
 func checkDesignInterveningReview(t *testing.T) {
 	for _, verdict := range []string{"pass", "changes_requested"} {
-		t.Run(verdict, func(t *testing.T) { checkDesignReviewCarry(t, verdict) })
+		t.Run(verdict, fixtureBubble(func(t *testing.T) { checkDesignReviewCarry(t, verdict) }))
 	}
 }
 
@@ -455,7 +456,7 @@ func containsDesignTurn(turns []int64, id int64) bool {
 
 func checkDesignTurnMemory(t *testing.T) {
 	for _, selected := range []bool{true, false} {
-		t.Run(fmt.Sprint(selected), func(t *testing.T) {
+		t.Run(fmt.Sprint(selected), fixtureBubble(func(t *testing.T) {
 			f := newDesignFixture(t, nil)
 			index := "- [Topic](topic.md) — needed topic\n"
 			f.write(".theora/assistant/memory/MEMORY.md", index)
@@ -488,11 +489,13 @@ func checkDesignTurnMemory(t *testing.T) {
 			if !containsDesignTurn(designChainAt(t, f, next).Turns, first.ID) {
 				t.Fatal("memory path started fresh")
 			}
-		})
+		}))
 	}
 }
 
-func checkDesignContractSnapshot(t *testing.T) {
+func checkDesignContractSnapshot(t *testing.T) { synctest.Test(t, bubblecheckDesignContractSnapshot) }
+
+func bubblecheckDesignContractSnapshot(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	f.write(".theora/assistant/memory/MEMORY.md", "- [Topic](topic.md) — topic\n")
 	f.write(".theora/assistant/memory/topic.md", "topic")
@@ -546,7 +549,7 @@ func checkDesignContractSnapshot(t *testing.T) {
 
 func checkDesignPacketReset(t *testing.T) {
 	for _, mode := range []string{"reset", "compact"} {
-		t.Run(mode, func(t *testing.T) {
+		t.Run(mode, fixtureBubble(func(t *testing.T) {
 			f := newDesignFixture(t, nil)
 			first := queueDesign(t, f, 0, "first")
 			checkpoint := `{"notes":["original checkpoint"]}`
@@ -589,11 +592,13 @@ func checkDesignPacketReset(t *testing.T) {
 			if len(req.Items) != 1 || designChainAt(t, f, next).Start == designChainAt(t, f, first).Start {
 				t.Fatal("checkpoint mismatch continued", req.Items)
 			}
-		})
+		}))
 	}
 }
 
-func checkDesignResetInFlight(t *testing.T) {
+func checkDesignResetInFlight(t *testing.T) { synctest.Test(t, bubblecheckDesignResetInFlight) }
+
+func bubblecheckDesignResetInFlight(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	requests := make(chan codex.Request, 3)
 	entered, release := make(chan struct{}), make(chan struct{})

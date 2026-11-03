@@ -11,9 +11,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
-func caseRetroWritesCardFiles(t *testing.T) {
+func caseRetroWritesCardFiles(t *testing.T) { synctest.Test(t, bubblecaseRetroWritesCardFiles) }
+
+func bubblecaseRetroWritesCardFiles(t *testing.T) {
 
 	f := newRetro(t)
 	card := agent.Card{Title: "대기 줄이기", Problem: "대기가 0분이다", Improvement: "대기를 보인다", Effect: "분을 줄인다", Evidence: []agent.Evidence{{Metric: "tasks_done", Value: 0}}, Proposal: "Task 초안과 테스트"}

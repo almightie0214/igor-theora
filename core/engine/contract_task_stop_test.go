@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 )
 
 func (g *taskStopGate) Run(ctx context.Context, _ string, _ [][]string, _ gate.Options) (gate.Report, error) {
@@ -61,8 +62,8 @@ func (g *taskStopGit) Fetch(ctx context.Context, remote, branch string) (gitops.
 func caseTaskStopStages(t *testing.T) {
 	t.Parallel()
 	for _, stage := range []string{"implement", "gate", "review", "merge"} {
-		t.Run(stage, func(t *testing.T) {
-			t.Parallel()
+		t.Run(stage, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newFixture(t, oneTask(), nil)
 			entered := stopStage(t, f, stage)
 			clearSelection(t, f)
@@ -101,7 +102,7 @@ func caseTaskStopStages(t *testing.T) {
 					t.Fatal("attempt/worktree changed", run)
 				}
 			}
-		})
+		}))
 	}
 }
 
@@ -132,6 +133,11 @@ func assertStoppedAssets(t *testing.T, f *fixture, path, branch string) {
 
 func caseTaskStopLatestStart(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecaseTaskStopLatestStart)
+}
+
+func bubblecaseTaskStopLatestStart(t *testing.T) {
+
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t1.txt"}}}, nil)
 	entered, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{}, 1)
 	t.Cleanup(func() { close(release) })
@@ -186,8 +192,8 @@ func caseTaskStopLatestStart(t *testing.T) {
 func caseTaskStopBeforePrepare(t *testing.T) {
 	t.Parallel()
 	for _, timing := range []string{"after stop", "during stop"} {
-		t.Run(timing, func(t *testing.T) {
-			t.Parallel()
+		t.Run(timing, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newFixture(t, oneTask(), nil)
 			entered, release := make(chan struct{}), make(chan struct{}, 1)
 			t.Cleanup(func() { close(release) })
@@ -233,15 +239,15 @@ func caseTaskStopBeforePrepare(t *testing.T) {
 			if f.task("t1").Attempt != 1 || len(runsAt(f.runs("t1"), "prepare")) != 1 {
 				t.Fatal("restart did not prepare the same attempt", f.task("t1"), f.runs("t1"))
 			}
-		})
+		}))
 	}
 }
 
 func caseTaskStopPublishedMerge(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"confirmed", "unknown published", "unknown absent"} {
-		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
+		t.Run(mode, parallelFixtureBubble(func(t *testing.T) {
+
 			f := newFixture(t, oneTask(), nil)
 			g := &taskStopGit{Git: f.git, entered: make(chan struct{}), publish: mode != "unknown absent", unknown: mode != "confirmed"}
 			f.e.deps.Git = g
@@ -284,7 +290,7 @@ func caseTaskStopPublishedMerge(t *testing.T) {
 			if calls != 1 {
 				t.Fatal("stop published again", calls)
 			}
-		})
+		}))
 	}
 }
 

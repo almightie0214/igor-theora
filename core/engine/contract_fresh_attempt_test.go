@@ -7,6 +7,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"testing/synctest"
 )
 
 func TestFreshAttempt(t *testing.T) {
@@ -14,7 +15,9 @@ func TestFreshAttempt(t *testing.T) {
 }
 
 // The first exhausted failure retries with the next model in a fresh conversation.
-func checkFreshRetry(t *testing.T) {
+func checkFreshRetry(t *testing.T) { synctest.Test(t, bubblecheckFreshRetry) }
+
+func bubblecheckFreshRetry(t *testing.T) {
 	f := flowFixture(t)
 	f.deps.Roles.Implementer = turnTestRole([]string{"a", "b"})
 	f.e = New(f.deps)

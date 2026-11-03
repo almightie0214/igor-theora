@@ -17,10 +17,10 @@ import (
 func TestAttemptBaseFetch(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"fresh", "inherited", "compare", "fetch failure"} {
-		t.Run(kind, func(t *testing.T) {
-			t.Parallel()
+		t.Run(kind, parallelFixtureBubble(func(t *testing.T) {
+
 			checkAttemptBaseFetch(t, kind)
-		})
+		}))
 	}
 }
 

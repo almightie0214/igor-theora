@@ -14,6 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func answerTaskInChat(t *testing.T, f *fixture, task, text string, target ...int64) int64 {
@@ -88,7 +89,7 @@ func currentTaskAnswerQuestion(t *testing.T, f *fixture, task string, target []i
 
 func checkChatAnswerScope(t *testing.T) {
 	for _, kind := range []string{"general", "forward"} {
-		t.Run(kind, func(t *testing.T) {
+		t.Run(kind, fixtureBubble(func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			f.write(".theora/config/theora.json", `{}`)
 			f.write(".theora/roles/designer/agent.md", strings.Repeat("Discuss designs and save drafts before replying. ", 100))
@@ -116,7 +117,7 @@ func checkChatAnswerScope(t *testing.T) {
 			if len(turns) != 1 || turns[0].Answer != "ordinary reply" || turns[0].Error != "" {
 				t.Fatal("non-Task chat failed", turns, f.log.String())
 			}
-		})
+		}))
 	}
 }
 
@@ -178,10 +179,10 @@ func checkChatAnswerDelivery(t *testing.T) {
 	t.Run("tool scope", checkChatAnswerScope)
 	t.Run("explicit question sources across restart", checkChatAnswerSources)
 	for _, input := range []bool{false, true} {
-		t.Run(fmt.Sprintf("stop at request/%t", input), func(t *testing.T) { checkChatAnswerRequestStop(t, input) })
+		t.Run(fmt.Sprintf("stop at request/%t", input), fixtureBubble(func(t *testing.T) { checkChatAnswerRequestStop(t, input) }))
 	}
 	for _, phase := range []string{"running", "gate", "restart"} {
-		t.Run(phase, func(t *testing.T) {
+		t.Run(phase, fixtureBubble(func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			_, a := seedTaskImplementRun(t, f, "t1")
 			if phase == "gate" {
@@ -227,11 +228,13 @@ func checkChatAnswerDelivery(t *testing.T) {
 			if len(pending) != 0 {
 				t.Fatal("chat answer was not marked delivered", pending)
 			}
-		})
+		}))
 	}
 }
 
-func checkChatAnswerSources(t *testing.T) {
+func checkChatAnswerSources(t *testing.T) { synctest.Test(t, bubblecheckChatAnswerSources) }
+
+func bubblecheckChatAnswerSources(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	_, a := seedTaskImplementRun(t, f, "t1")
 	first := chatAnswerQuestion(t, f, a.runID, "Select an account")

@@ -17,10 +17,10 @@ import (
 
 func checkAttemptAdviceOutput(t *testing.T) {
 	for _, stage := range []string{"gate", "merge", "merge tree"} {
-		t.Run(stage+" raw output", func(t *testing.T) { checkFailureGateOutput(t, stage) })
+		t.Run(stage+" raw output", fixtureBubble(func(t *testing.T) { checkFailureGateOutput(t, stage) }))
 	}
 	for _, kind := range []string{"decision", "question"} {
-		t.Run(kind+" output isolation", func(t *testing.T) { checkOrdinaryAdvisorOutput(t, kind) })
+		t.Run(kind+" output isolation", fixtureBubble(func(t *testing.T) { checkOrdinaryAdvisorOutput(t, kind) }))
 	}
 }
 

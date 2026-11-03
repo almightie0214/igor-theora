@@ -10,9 +10,12 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
-func caseDesignStream(t *testing.T) {
+func caseDesignStream(t *testing.T) { synctest.Test(t, bubblecaseDesignStream) }
+
+func bubblecaseDesignStream(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
 	turns := []store.DesignTurn{queueDesign(t, f, 0, "first"), queueDesign(t, f, 0, "second")}
@@ -77,7 +80,9 @@ func caseDesignStream(t *testing.T) {
 	}
 }
 
-func caseDesignStreamCancel(t *testing.T) {
+func caseDesignStreamCancel(t *testing.T) { synctest.Test(t, bubblecaseDesignStreamCancel) }
+
+func bubblecaseDesignStreamCancel(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
 	turn := queueDesign(t, f, 0, "cancel")

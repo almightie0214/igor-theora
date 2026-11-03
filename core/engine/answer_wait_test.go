@@ -13,6 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func TestHumanAnswerWait(t *testing.T) {
@@ -105,7 +106,9 @@ func humanAnswer(t *testing.T, f *fixture, task string) {
 	f.e.Wake()
 }
 
-func checkHumanExpiry(t *testing.T) {
+func checkHumanExpiry(t *testing.T) { synctest.Test(t, bubblecheckHumanExpiry) }
+
+func bubblecheckHumanExpiry(t *testing.T) {
 	f, entered := humanWaitFixture(t)
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
@@ -138,7 +141,9 @@ func checkHumanExpiry(t *testing.T) {
 	}
 }
 
-func checkHumanEarlyAnswer(t *testing.T) {
+func checkHumanEarlyAnswer(t *testing.T) { synctest.Test(t, bubblecheckHumanEarlyAnswer) }
+
+func bubblecheckHumanEarlyAnswer(t *testing.T) {
 	f, entered := humanWaitFixture(t)
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
@@ -151,7 +156,7 @@ func checkHumanEarlyAnswer(t *testing.T) {
 
 func checkHumanReviewer(t *testing.T) {
 	for _, input := range []bool{false, true} {
-		t.Run(fmt.Sprint(input), func(t *testing.T) { checkHumanReviewerCase(t, input) })
+		t.Run(fmt.Sprint(input), fixtureBubble(func(t *testing.T) { checkHumanReviewerCase(t, input) }))
 	}
 }
 
@@ -202,7 +207,9 @@ func checkHumanReviewerCase(t *testing.T, input bool) {
 	}
 }
 
-func checkHumanNoRequest(t *testing.T) {
+func checkHumanNoRequest(t *testing.T) { synctest.Test(t, bubblecheckHumanNoRequest) }
+
+func bubblecheckHumanNoRequest(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
@@ -225,7 +232,7 @@ func checkHumanNoRequest(t *testing.T) {
 
 func caseHumanWaitStop(t *testing.T) {
 	for _, timing := range []string{"before expiry", "after expiry before collection", "after pause"} {
-		t.Run(timing, func(t *testing.T) {
+		t.Run(timing, fixtureBubble(func(t *testing.T) {
 			f, entered := humanWaitFixture(t)
 			waiting, release := make(chan struct{}, 1), make(chan struct{})
 			if timing == "before expiry" {
@@ -267,13 +274,13 @@ func caseHumanWaitStop(t *testing.T) {
 			if f.provider.count("t1/implementer") != 1 {
 				t.Fatal("answer bypassed deselection")
 			}
-		})
+		}))
 	}
 }
 
 func caseHumanWaitRestart(t *testing.T) {
 	for _, answered := range []bool{false, true} {
-		t.Run(fmt.Sprint(answered), func(t *testing.T) { checkHumanWaitRestart(t, answered) })
+		t.Run(fmt.Sprint(answered), fixtureBubble(func(t *testing.T) { checkHumanWaitRestart(t, answered) }))
 	}
 }
 
@@ -326,7 +333,7 @@ func checkHumanWaitRestart(t *testing.T, answered bool) {
 
 func checkHumanAdmission(t *testing.T) {
 	for _, constraint := range []string{"priority", "slots", "touches", "dependency", "provider", "deselected", "closed"} {
-		t.Run(constraint, func(t *testing.T) { checkHumanAdmissionCase(t, constraint) })
+		t.Run(constraint, fixtureBubble(func(t *testing.T) { checkHumanAdmissionCase(t, constraint) }))
 	}
 }
 

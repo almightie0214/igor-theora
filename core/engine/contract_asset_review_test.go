@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -17,6 +18,27 @@ import (
 )
 
 func TestAssetReview(t *testing.T) {
+	t.Run("lane snapshot", checkAssetLaneReview)
+	t.Run("goal_fix", checkGoalFixAssets)
+	for name, check := range map[string]func(*testing.T){
+		"only": checkAssetOnlyReview, "changed": checkAssetChangedReview,
+		"merged": checkAssetMergedPass,
+	} {
+		testBody := func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			check(t)
+		}
+		t.Run(name, func(t *testing.T) { synctest.Test(t, testBody) })
+	}
+}
+
+func checkAssetLaneReview(t *testing.T) {
+	synctest.Test(t, bubbleCheckAssetLaneReview)
+}
+
+func bubbleCheckAssetLaneReview(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -58,17 +80,6 @@ func TestAssetReview(t *testing.T) {
 	}
 	checkReviewAssetUpdate(t, f, a, digest)
 	checkReviewAssetTamper(t, f, a, assets[0])
-	for name, check := range map[string]func(*testing.T){
-		"only": checkAssetOnlyReview, "changed": checkAssetChangedReview,
-		"goal_fix": checkGoalFixAssets, "merged": checkAssetMergedPass,
-	} {
-		t.Run(name, func(t *testing.T) {
-			home := t.TempDir()
-			t.Setenv("HOME", home)
-			t.Setenv("USERPROFILE", home)
-			check(t)
-		})
-	}
 	other := *a
 	other.task.Attempt = 2
 	if m, r, d, err := f.e.freezeAssets(f.ctx, &other); err != nil || m != "" || r != "" || d != "" {

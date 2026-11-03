@@ -7,6 +7,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"testing/synctest"
 )
 
 func caseAnswerCache(t *testing.T) {
@@ -68,7 +69,9 @@ func answerCacheResponse(req codex.Request, r codex.Response) codex.Response {
 	return r
 }
 
-func checkAnswerCacheNoTTL(t *testing.T) {
+func checkAnswerCacheNoTTL(t *testing.T) { synctest.Test(t, bubblecheckAnswerCacheNoTTL) }
+
+func bubblecheckAnswerCacheNoTTL(t *testing.T) {
 	f, waits, sent := newAnswerCacheFixture(t)
 	f.clock.advance(time.Hour)
 	f.tick()

@@ -19,7 +19,7 @@ func checkAttemptReturnStop(t *testing.T) {
 		{"stop with record error", errors.New("choice record failed"), false},
 		{"stop with independent write interrupt", workerError(tickDBError(9)), true},
 	} {
-		t.Run(row.name, func(t *testing.T) {
+		t.Run(row.name, fixtureBubble(func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			ctx := f.ctx
 			if row.canceled {
@@ -33,6 +33,6 @@ func checkAttemptReturnStop(t *testing.T) {
 			if out.err != combined || !errors.Is(out.err, row.record) || out.event.Failure == graph.Interrupted {
 				t.Fatal("stop hid actual record error", out)
 			}
-		})
+		}))
 	}
 }

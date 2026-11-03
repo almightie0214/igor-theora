@@ -26,25 +26,25 @@ func lessonFile(t *testing.T, f *fixture, name string) string {
 func TestReviewerPairs(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"rejected", "pass", "write-error", "busy-merge"} {
-		t.Run("goal-review/"+mode, func(t *testing.T) {
-			t.Parallel()
+		t.Run("goal-review/"+mode, parallelFixtureBubble(func(t *testing.T) {
+
 			checkReviewerResult(t, mode)
-		})
+		}))
 	}
 	for _, mode := range []string{"no-design", "design", "updated", "goal-review", "write-error"} {
-		t.Run("defect/"+mode, func(t *testing.T) {
-			t.Parallel()
+		t.Run("defect/"+mode, parallelFixtureBubble(func(t *testing.T) {
+
 			checkReviewerDefect(t, mode)
-		})
+		}))
 	}
-	t.Run("invalid-files", func(t *testing.T) {
-		t.Parallel()
+	t.Run("invalid-files", parallelFixtureBubble(func(t *testing.T) {
+
 		f := newFixture(t, oneTask(), nil)
 		f.write(".theora/lessons/reviewer/pairs.md", "## D2\n- files: invalid\n\n")
 		if _, err := lessonPairs(filepath.Join(f.e.lessonsDir(), "reviewer")); err == nil {
 			t.Fatal("invalid file list accepted")
 		}
-	})
+	}))
 }
 
 func seedReviewerTask(f *fixture, task, from, to string) int64 {

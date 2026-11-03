@@ -15,6 +15,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 type affectedGate struct {
@@ -57,7 +58,7 @@ func (g *affectedGate) Run(ctx context.Context, dir string, args [][]string, opt
 func caseAffectedAndProgress(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"selected", "empty", "selection failed"} {
-		t.Run(mode, func(t *testing.T) { checkAffectedAndProgress(t, mode) })
+		t.Run(mode, parallelFixtureBubble(func(t *testing.T) { checkAffectedAndProgress(t, mode) }))
 	}
 }
 
@@ -77,7 +78,7 @@ func affectedReport(mode string) gate.Report {
 }
 
 func checkAffectedAndProgress(t *testing.T, mode string) {
-	t.Parallel()
+
 	f := newFixture(t, oneTask(), nil)
 	f.base = f.commit(map[string]string{"theora.gate.json": `{"affected":["select"],"commands":[["check","{affected}"]]}`})
 	f.moveMain(f.base)
@@ -156,24 +157,24 @@ func TestGateTaskChecks(t *testing.T) {
 	t.Run("saved_go_flags", checkSavedGoFlags)
 	t.Run("module_mappings", caseGoModuleChecks)
 	for _, mode := range []string{"pass", "check_failure", "gate_failure", "absent", "merged"} {
-		t.Run(mode, func(t *testing.T) { checkTaskChecks(t, mode) })
+		t.Run(mode, parallelFixtureBubble(func(t *testing.T) { checkTaskChecks(t, mode) }))
 	}
 	for _, mode := range []string{"same", "argv", "file", "base", "reason", "order"} {
-		t.Run("unchanged_"+mode, func(t *testing.T) { checkUnchangedChecks(t, mode) })
+		t.Run("unchanged_"+mode, parallelFixtureBubble(func(t *testing.T) { checkUnchangedChecks(t, mode) }))
 	}
 	t.Run("packages", checkTaskCheckPackages)
 	t.Run("combined", caseCombinedTaskChecks)
 	for _, mode := range []string{"review_pass", "review_fail", "requestless_fix"} {
-		t.Run("restart_"+mode, func(t *testing.T) { checkTaskChecksRestart(t, mode) })
+		t.Run("restart_"+mode, parallelFixtureBubble(func(t *testing.T) { checkTaskChecksRestart(t, mode) }))
 	}
 	t.Run("earlier_results", checkEarlierCheckResults)
 	for _, check := range []string{"A", "B"} {
-		t.Run("reused_review_restart_"+check, func(t *testing.T) { checkReusedReviewRestart(t, check) })
+		t.Run("reused_review_restart_"+check, parallelFixtureBubble(func(t *testing.T) { checkReusedReviewRestart(t, check) }))
 	}
 }
 
 func checkTaskChecks(t *testing.T, mode string) {
-	t.Parallel()
+
 	tasks := oneTask()
 	tasks[0].Checks = [][]string{gateArgs("pass"), gateArgs("pass")}
 	if mode == "check_failure" {
@@ -274,7 +275,7 @@ func checkTaskCheckRuns(t *testing.T, f *fixture, mode string) {
 }
 
 func checkUnchangedChecks(t *testing.T, mode string) {
-	t.Parallel()
+
 	tasks := oneTask()
 	tasks[0].Checks = [][]string{gateArgs("pass")}
 	f := newFixture(t, tasks, nil)
@@ -315,7 +316,7 @@ func checkUnchangedChecks(t *testing.T, mode string) {
 func TestAdjacentBaseCheck(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"pass", "base_pass", "candidate_fail", "build_exit", "missing_check", "absent", "merged", "add_error", "remove_error", "execution_error", "denied", "upper_new", "upper_existing"} {
-		t.Run(mode, func(t *testing.T) { checkAdjacentBase(t, mode) })
+		t.Run(mode, parallelFixtureBubble(func(t *testing.T) { checkAdjacentBase(t, mode) }))
 	}
 	t.Run("reset", checkAdjacentBaseReset)
 	t.Run("test_argv_changed", checkAdjacentTestArgv)
@@ -324,6 +325,11 @@ func TestAdjacentBaseCheck(t *testing.T) {
 
 func checkAdjacentStoredDenied(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecheckAdjacentStoredDenied)
+}
+
+func bubblecheckAdjacentStoredDenied(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	a := &attemptState{runID: 1, submit: &agent.Submit{Adjacent: []agent.Adjacent{{File: "pkg/cause.go", Rule: "2a", Check: []string{"git", "-C", ".", "push"}}}}}
 	var opts gate.Options
@@ -333,8 +339,10 @@ func checkAdjacentStoredDenied(t *testing.T) {
 	}
 }
 
-func checkAdjacentTestArgv(t *testing.T) {
-	t.Parallel()
+func checkAdjacentTestArgv(t *testing.T) { t.Parallel(); synctest.Test(t, bubblecheckAdjacentTestArgv) }
+
+func bubblecheckAdjacentTestArgv(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	f.base = f.commit(map[string]string{"pkg/cause.go": "bad\n", "pkg/other.go": "bad\n"})
 	f.moveMain(f.base)
@@ -431,7 +439,7 @@ func checkAdjacentOptions(t *testing.T, opts gate.Options) error {
 }
 
 func checkAdjacentBase(t *testing.T, mode string) {
-	t.Parallel()
+
 	tasks := oneTask()
 	tasks[0].Allowed = []string{"pkg/target.go"}
 	f := newFixture(t, tasks, nil)
@@ -617,6 +625,11 @@ func (g adjacentGit) RemoveWorktree(ctx context.Context, path, branch string) er
 
 func checkAdjacentBaseReset(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, bubblecheckAdjacentBaseReset)
+}
+
+func bubblecheckAdjacentBaseReset(t *testing.T) {
+
 	f := newFixture(t, oneTask(), nil)
 	base := f.e.runTemp(31, "gate-base")
 	other := filepath.Join(f.dir, ".theora", "worktrees", "check")

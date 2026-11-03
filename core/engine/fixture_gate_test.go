@@ -12,13 +12,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/gate"
 )
 
-// Every wait shares the test deadline rather than an elapsed-time success window.
+// 합류 context는 엔진 취소와 독립적이며, 시간 마감 대신 bubble이 막힘을 판정한다.
 func testContext(t *testing.T) context.Context {
-	if at, ok := t.Deadline(); ok {
-		ctx, cancel := context.WithDeadline(context.WithoutCancel(t.Context()), at)
-		t.Cleanup(cancel)
-		return ctx
-	}
 	return context.WithoutCancel(t.Context())
 }
 

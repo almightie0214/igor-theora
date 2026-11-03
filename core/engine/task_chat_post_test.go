@@ -14,6 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func TestTaskQuestionPost(t *testing.T) {
@@ -25,10 +26,10 @@ func TestTaskQuestionPost(t *testing.T) {
 	t.Run("prior unanswered original", checkPriorTaskQuestion)
 	t.Run("cancel during initial settings", checkTaskQuestionCancel)
 	for _, change := range []string{"answer", "close"} {
-		t.Run("reset after concurrent "+change, func(t *testing.T) { checkTaskQuestionResetChange(t, change) })
+		t.Run("reset after concurrent "+change, fixtureBubble(func(t *testing.T) { checkTaskQuestionResetChange(t, change) }))
 	}
 	for _, overflow := range []bool{false, true} {
-		t.Run(fmt.Sprintf("submission language overflow=%t", overflow), func(t *testing.T) { checkTaskQuestionLanguage(t, home, overflow) })
+		t.Run(fmt.Sprintf("submission language overflow=%t", overflow), fixtureBubble(func(t *testing.T) { checkTaskQuestionLanguage(t, home, overflow) }))
 	}
 }
 
@@ -54,7 +55,9 @@ func postTaskReply(request int64) codex.Response {
 	}))
 }
 
-func checkPostedTaskContext(t *testing.T) {
+func checkPostedTaskContext(t *testing.T) { synctest.Test(t, bubblecheckPostedTaskContext) }
+
+func bubblecheckPostedTaskContext(t *testing.T) {
 	f, chat, a, spec := newTaskPost(t)
 	request := advisorSource(t, f, a, "question", "사람 결과 선택")
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -93,7 +96,9 @@ func checkPostedTaskContext(t *testing.T) {
 	assertTaskContextTaint(t, f, readDesignTurn(t, f, turn), "task_question")
 }
 
-func checkTaskQuestionPending(t *testing.T) {
+func checkTaskQuestionPending(t *testing.T) { synctest.Test(t, bubblecheckTaskQuestionPending) }
+
+func bubblecheckTaskQuestionPending(t *testing.T) {
 	f, chat, a, spec := newTaskPost(t)
 	f.e.deps.TaskChatDefaults = func(context.Context) (string, string, error) {
 		return "", "", errors.New("assistant settings unreadable")
@@ -129,7 +134,7 @@ func checkTaskQuestionPending(t *testing.T) {
 
 func checkTaskQuestionCancel(t *testing.T) {
 	for _, fault := range []bool{false, true} {
-		t.Run(fmt.Sprintf("settings_error=%t", fault), func(t *testing.T) { checkTaskQuestionCancelRow(t, fault) })
+		t.Run(fmt.Sprintf("settings_error=%t", fault), fixtureBubble(func(t *testing.T) { checkTaskQuestionCancelRow(t, fault) }))
 	}
 }
 
@@ -180,7 +185,9 @@ func checkTaskQuestionCancelRow(t *testing.T, fault bool) {
 	}
 }
 
-func checkPriorTaskQuestion(t *testing.T) {
+func checkPriorTaskQuestion(t *testing.T) { synctest.Test(t, bubblecheckPriorTaskQuestion) }
+
+func bubblecheckPriorTaskQuestion(t *testing.T) {
 	f, chat, a, _ := newTaskPost(t)
 	request := advisorSource(t, f, a, "question", "old request")
 	child, err := f.db.StartAdvisor(f.ctx, a.runID, request.ID, request.Kind, request.Body, f.clock.Now())

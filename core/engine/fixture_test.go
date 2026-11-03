@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -109,6 +110,7 @@ type testProvider struct {
 	scripts  map[string]script
 	counts   map[string]int
 	requests []codex.Request
+	activity func(string)
 }
 
 func (p *testProvider) Complete(ctx context.Context, req codex.Request) (result codex.Response, err error) {
@@ -121,6 +123,9 @@ func (p *testProvider) Complete(ctx context.Context, req codex.Request) (result 
 	p.requests = append(p.requests, req)
 	f := p.scripts[key]
 	p.mu.Unlock()
+	if p.activity != nil {
+		p.activity("provider " + key)
+	}
 	if f != nil {
 		done := make(chan error)
 		// 스크립트의 Goexit가 worker의 완료 통지를 없애지 않게 격리한다.
@@ -227,6 +232,10 @@ type fixture struct {
 	deps      Deps
 	e         *Engine
 	woken     chan struct{}
+
+	activityMu sync.Mutex
+	activities int
+	recent     []string
 }
 
 func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
@@ -243,6 +252,7 @@ func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.provider.activity = f.recordActivity
 	f.base = f.head()
 	f.db, err = store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
 	if err != nil {
@@ -256,6 +266,7 @@ func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue
 		if err := f.db.Close(); err != nil {
 			t.Error(err)
 		}
+		f.requireBubble()
 	})
 	if _, err = f.db.SetExecutionAutoStart(ctx, true, 0); err != nil {
 		t.Fatal(err)
@@ -282,6 +293,7 @@ func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue
 	}
 	f.deps = Deps{Store: f.db, Git: f.git, Gate: scriptGate{}, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Roles: Roles{Implementer: Role{Provider: "codex", Model: "implementer", ContextTokens: 166667}, Reviewer: Role{Provider: "codex", Model: "reviewer", ContextTokens: 166667}}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
 	f.deps.AfterWake = func() {
+		f.recordActivity("wake")
 		select {
 		case f.woken <- struct{}{}:
 		default:
@@ -296,6 +308,16 @@ func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue
 	}
 	f.e = New(f.deps)
 	return f
+}
+
+// 합류 뒤 Wait는 bubble 밖에서만 panic하므로, 새 fixture 테스트의 bubble 누락도 실패시킨다.
+func (f *fixture) requireBubble() {
+	defer func() {
+		if recover() != nil {
+			f.t.Error("engine fixture must run inside synctest.Test")
+		}
+	}()
+	synctest.Wait()
 }
 
 func fixtureLimits() Limits {
@@ -368,7 +390,7 @@ func (f *fixture) until(check func() bool) {
 		select {
 		case <-f.woken:
 		case <-f.ctx.Done():
-			f.t.Fatalf("engine event wait: %v; logs=%s", f.ctx.Err(), f.log.String())
+			f.t.Fatalf("engine event wait: %v; %s; log tail=%s", f.ctx.Err(), f.runSummary(), f.logTail())
 		}
 	}
 }

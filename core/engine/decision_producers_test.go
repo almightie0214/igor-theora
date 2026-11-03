@@ -14,15 +14,16 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"testing/synctest"
 )
 
 func TestDecisionProducers(t *testing.T) {
 	for _, mode := range []string{"parent", "lane", "human", "answer"} {
-		t.Run(mode, func(t *testing.T) { checkDecisionProducer(t, mode) })
+		t.Run(mode, fixtureBubble(func(t *testing.T) { checkDecisionProducer(t, mode) }))
 	}
 	t.Run("interrupted linked publication", checkLinkedPublication)
 	for _, tool := range []string{"record_decision", "ask_reviewer"} {
-		t.Run("correct rejected "+tool, func(t *testing.T) { checkRejectedReference(t, tool) })
+		t.Run("correct rejected "+tool, fixtureBubble(func(t *testing.T) { checkRejectedReference(t, tool) }))
 	}
 }
 
@@ -323,7 +324,9 @@ func rejectedQuestionState(ctx context.Context, f *fixture, a *attemptState, bas
 	return nil
 }
 
-func checkLinkedPublication(t *testing.T) {
+func checkLinkedPublication(t *testing.T) { synctest.Test(t, bubblecheckLinkedPublication) }
+
+func bubblecheckLinkedPublication(t *testing.T) {
 	f := flowFixture(t)
 	a := laneAttempt(t, f)
 	path := filepath.Join(f.dir, ".theora", "decisions", "g1", "t1.md")
