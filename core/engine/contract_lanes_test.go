@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -25,7 +24,7 @@ func TestLanes(t *testing.T) {
 		{"Validation", checkLaneValidation},
 		{"Submit", checkLaneTerminals},
 		{"FailureKeepsAttempt", checkLaneRestart},
-		{"CancelAndDuration", checkLaneCancel},
+		{"CancelOrLongWait", checkLaneCancel},
 		{"CancelAll", checkLaneCancelAll},
 		{"RecordFailure", checkLaneRecordFailure},
 		{"StartAndNoteFailure", checkLaneStartFailure},
@@ -393,8 +392,8 @@ func checkLaneRestart(t *testing.T) {
 }
 
 func checkLaneCancel(t *testing.T) {
-	for _, duration := range []bool{false, true} {
-		t.Run(fmt.Sprint(duration), func(t *testing.T) {
+	for _, longWait := range []bool{false, true} {
+		t.Run(fmt.Sprint(longWait), func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			a := laneAttempt(t, f)
 			entered := make(chan struct{})
@@ -406,6 +405,7 @@ func checkLaneCancel(t *testing.T) {
 					return writeSubmit("left.txt", "finished first"), nil
 				}
 				if index == 2 {
+					requireNoDeadline(t, f.clock, ctx, "second lane request")
 					close(entered)
 					select {
 					case <-leave:
@@ -430,15 +430,18 @@ func checkLaneCancel(t *testing.T) {
 			spec := f.e.agentSpec(f.ctx, a, "implementer")
 			joining := make(chan struct{}, 2)
 			join := spec.Join
-			spec.Join = func(ctx context.Context) (string, error) { joining <- struct{}{}; return join(ctx) }
+			spec.Join = func(ctx context.Context) (string, error) {
+				requireNoDeadline(t, f.clock, ctx, "lane join")
+				joining <- struct{}{}
+				return join(ctx)
+			}
 			go func() { _, err := agent.Run(f.ctx, spec); done <- err }()
 			awaitSignal(t, f.waitCtx, entered)
 			awaitSignal(t, f.waitCtx, joining)
 			// First lane has durably finished while join waits for the second.
 			awaitSignal(t, f.waitCtx, a.lanes[0].done)
 			f.write(filepath.Join(".theora", "outputs", "g1--t1--a1", "lane-output"), "kept")
-			if duration {
-				f.clock.advance(3 * time.Hour)
+			if longWait {
 				close(leave)
 				if err := awaitSignal(t, f.waitCtx, done); err != nil {
 					t.Fatal("long lane join prevented submit", err)

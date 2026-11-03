@@ -29,9 +29,30 @@ func (c *testClock) WithTimeout(ctx context.Context, duration time.Duration) (co
 	child, cancel := context.WithCancel(ctx)
 	c.mu.Lock()
 	d := &clockDeadline{at: c.at.Add(duration), cancel: cancel}
+	d.end = d.at
+	// Cancellation flows from parent to child, so an earlier parent deadline also ends this one.
+	if parent, ok := ctx.Value(c).(*clockDeadline); ok && parent.end.Before(d.end) {
+		d.end = parent.end
+	}
 	c.deadlines[d] = true
 	c.mu.Unlock()
-	return child, func() { cancel(); c.mu.Lock(); delete(c.deadlines, d); c.mu.Unlock() }
+	return context.WithValue(child, c, d), func() { cancel(); c.mu.Lock(); delete(c.deadlines, d); c.mu.Unlock() }
+}
+
+// remaining reports when the nearest fixture deadline on ctx ends; the context value keeps virtual deadlines out of context.Deadline.
+func (c *testClock) remaining(ctx context.Context) (time.Duration, bool) {
+	d, ok := ctx.Value(c).(*clockDeadline)
+	if !ok {
+		return 0, false
+	}
+	return d.end.Sub(c.Now()), true
+}
+
+// An in-flight request with no time limit reports no fixture deadline; scripts call this instead of advancing the clock.
+func requireNoDeadline(t *testing.T, c *testClock, ctx context.Context, what string) {
+	if d, ok := c.remaining(ctx); ok {
+		t.Errorf("%s carries a fixture deadline of %v", what, d)
+	}
 }
 
 func (c *testClock) advance(d time.Duration) {
@@ -438,6 +459,34 @@ type testClock struct {
 }
 
 type clockDeadline struct {
-	at     time.Time
+	at     time.Time // The deadline this context asked for; advance ends the deadlines whose own time passed.
+	end    time.Time // When the context actually ends: its own deadline or an earlier parent deadline.
 	cancel context.CancelFunc
+}
+
+func TestTestClockRemaining(t *testing.T) {
+	t.Parallel()
+	c := newClock()
+	if _, ok := c.remaining(context.Background()); ok {
+		t.Fatal("context without a fixture deadline reported one")
+	}
+	outer, cancelOuter := c.WithTimeout(context.Background(), 4*time.Hour)
+	defer cancelOuter()
+	middle, cancelMiddle := c.WithTimeout(outer, time.Hour)
+	defer cancelMiddle()
+	inner, cancelInner := c.WithTimeout(middle, 4*time.Hour)
+	defer cancelInner()
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		want time.Duration
+	}{
+		{"outer", outer, 4 * time.Hour},
+		{"middle", middle, time.Hour},
+		{"inner", inner, time.Hour},
+	} {
+		if got, ok := c.remaining(tc.ctx); !ok || got != tc.want {
+			t.Fatalf("%s remaining = %v, %t; want %v", tc.name, got, ok, tc.want)
+		}
+	}
 }

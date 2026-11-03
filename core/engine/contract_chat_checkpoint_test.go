@@ -362,10 +362,7 @@ func checkChatCheckpointTriedUsage(t *testing.T) {
 			}
 			f.provider.set("/designer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 				if agent.CheckpointRequest(req) {
-					f.clock.advance(3 * time.Hour)
-					if err := ctx.Err(); err != nil {
-						return codex.Response{}, err
-					}
+					requireNoDeadline(t, f.clock, ctx, "design checkpoint request")
 					r := chatDeltaResponse(chatDelta)
 					r.Usage.Output = 1000001
 					r.Tried = []codex.Tried{{Provider: "codex", Model: "prior", Account: "first", ErrorCode: "unavailable", Usage: tried}}
