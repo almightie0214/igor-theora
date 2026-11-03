@@ -200,7 +200,7 @@ func compareFixture(t *testing.T) (string, *store.Store, config.Config) {
 
 	compareRun(t, s, "one", "implement", 2, 1, strings.Repeat("7", 40), "succeeded")
 	id := compareRun(t, s, "two", "implement", 1, 1, strings.Repeat("3", 40), "failed")
-	if err := s.AppendEvent(context.Background(), id, "note", `{"action":"retry","by":"human"}`, time.Date(2026, 10, 14, 0, 0, 0, 0, time.UTC)); err != nil {
+	if err := s.AppendEvent(context.Background(), id, "note", `{"action":"reopen","by":"human"}`, time.Date(2026, 10, 14, 0, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
 	compareRun(t, s, "two", "implement", 1, 1, strings.Repeat("2", 40), "succeeded")

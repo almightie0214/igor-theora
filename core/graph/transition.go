@@ -16,7 +16,6 @@ const (
 	AttemptContinued  EventKind = "attempt_continued"
 	AttemptMerged     EventKind = "attempt_merged"
 	ReviewPassed      EventKind = "review_passed"
-	Retry             EventKind = "retry"
 	Reopen            EventKind = "reopen"
 	Close             EventKind = "close"
 	UserStopped       EventKind = "user_stopped"
@@ -55,7 +54,7 @@ func Next(task Task, ev Event) (Transition, error) {
 		return executionTransition(task, ev)
 	case Close:
 		return closeTask(task, ev)
-	case Retry, Reopen:
+	case Reopen:
 		return openTask(task, ev)
 	}
 	if ev.Kind == ReviewPassed {
@@ -146,8 +145,7 @@ func closeTask(task Task, ev Event) (Transition, error) {
 }
 
 func openTask(task Task, ev Event) (Transition, error) {
-	closed := strings.HasPrefix(task.BlockedReason, "closed: ")
-	if task.Status != Blocked || (ev.Kind == Reopen) != closed {
+	if task.Status != Blocked || !strings.HasPrefix(task.BlockedReason, "closed: ") {
 		return Transition{}, fmt.Errorf("%w: %s -> ready (%s)", ErrTransitionNotAllowed, task.Status, ev.Kind)
 	}
 	if err := validateTaskAttempt(task); err != nil {

@@ -27,7 +27,7 @@ func seedHumanHistory(t *testing.T, f *fixture) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, payload := range []string{`{"operator_action":{"action":"retry"}}`, `{"advisor_question":"unrelated question"}`} {
+			for _, payload := range []string{`{"operator_action":{"action":"reopen"}}`, `{"advisor_question":"unrelated question"}`} {
 				if err := f.db.AppendEvent(f.ctx, id, "note", payload, f.clock.Now()); err != nil {
 					t.Fatal(err)
 				}

@@ -326,7 +326,6 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 		{Kind: graph.DependenciesDone, AllDependenciesDone: !missing},
 		{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: tr.MergedCommit},
 		{Kind: graph.ReviewPassed, Commit: tr.MergedCommit},
-		{Kind: graph.Retry, AllDependenciesDone: !missing},
 		{Kind: graph.Reopen, AllDependenciesDone: !missing},
 		{Kind: graph.AnswerWaitExpired},
 		{Kind: graph.Close, Reason: strings.TrimPrefix(tr.Reason, "closed: ")},
@@ -345,11 +344,9 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 	return fmt.Errorf("apply transition to %s/%s: %w", task.GoalID, task.ID, graph.ErrTransitionNotAllowed)
 }
 
-// Ordinary reset/retry must not discard a source owned by the failure-choice path.
+// An ordinary reset must not discard a source owned by the failure-choice path.
 func checkAttemptTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition) error {
-	reset := task.Status == graph.Running && tr.To == graph.ReadyStatus
-	retry := task.Status == graph.Blocked && !strings.HasPrefix(task.BlockedReason, "closed: ") && tr.Attempt == 0 && (tr.To == graph.ReadyStatus || tr.To == graph.Pending)
-	if !reset && !retry {
+	if task.Status != graph.Running || tr.To != graph.ReadyStatus {
 		return nil
 	}
 	owned, err := attemptTransitionOwned(ctx, tx, task)
@@ -357,7 +354,7 @@ func checkAttemptTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr
 		return err
 	}
 	if owned {
-		return fmt.Errorf("failed attempt requires its source-bound choice before reset or retry")
+		return fmt.Errorf("failed attempt requires its source-bound choice before reset")
 	}
 	return nil
 }

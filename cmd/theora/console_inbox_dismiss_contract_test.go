@@ -241,9 +241,7 @@ func consoleDismissNewStop(t *testing.T) {
 	dir, s, ref, h, row := newConsoleDismiss(t)
 	key := row["key"].(string)
 	dismissConsoleKeys(t, h, key)
-	if err := s.Retry(context.Background(), ref, "human"); err != nil {
-		t.Fatal(err)
-	}
+	compareSQL(t, compareDB(t, dir), `UPDATE tasks SET status='ready',blocked_reason=NULL WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID)
 	consoleBlockedTask(t, s, dir, ref, "Which?", 2)
 	rows := consoleInboxOf(t, s, dir)
 	if len(rows) != 1 || rows[0]["key"] == key || rows[0]["text"] != row["text"] {

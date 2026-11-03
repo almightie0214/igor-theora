@@ -237,10 +237,9 @@ func checkGoalSeqAssignedInOrder(t *testing.T) {
 	}
 	ref := graph.TaskRef{GoalID: "g", ID: "c"}
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	if _, err := s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='gate_failed' WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Retry(ctx, ref, "human"); err != nil {
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted})
+	moveTask(t, s, ref, graph.Event{Kind: graph.Close, Reason: "test"})
+	if err := s.Reopen(ctx, ref, "human"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.CloseGoal(ctx, "h", "finished", "human"); err != nil {

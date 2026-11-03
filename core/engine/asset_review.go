@@ -53,11 +53,10 @@ type reviewAssetFile struct {
 }
 
 func (e *Engine) freezeAssets(ctx context.Context, a *attemptState) (string, string, string, error) {
-	runs, err := e.runsAfterRetry(ctx, a.task)
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
 	if err != nil {
 		return "", "", "", err
 	}
-	runs = currentAttemptRuns(runs, a.task.Attempt)
 	candidates, err := e.attemptReviewAssets(ctx, runs)
 	if err != nil {
 		return "", "", "", err
