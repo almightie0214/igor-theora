@@ -126,7 +126,7 @@ func checkReopenJudgment(t *testing.T) {
 	if err != nil || len(decisions) != 1 {
 		t.Fatal("missing saved split decision", decisions, err)
 	}
-	old, err := f.e.attemptReturnEntry(f.ctx, a.task)
+	old, err := f.e.resume(f.ctx, a.task)
 	designOK(t, err)
 	if old == nil {
 		t.Fatal("missing saved judgment")

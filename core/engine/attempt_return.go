@@ -9,20 +9,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// A pending source means the failure choice must finish before any stage work.
-func (e *Engine) attemptReturnEntry(ctx context.Context, task graph.Task) (*attemptState, error) {
-	if task.Attempt == 0 {
-		return nil, nil
-	}
-	source, err := e.deps.Store.PendingAttemptChoice(ctx, ref(task))
-	if err != nil || source == 0 {
-		return nil, err
-	}
-	a := e.newAttempt(task, nil)
-	a.entry, a.choiceSource = "attempt_choice", source
-	return a, a.compareErr
-}
-
 // returnAttempt applies the only rule after an exhausted failure: retry, or split after a failed retry.
 func (e *Engine) returnAttempt(ctx context.Context, a *attemptState) outcome {
 	if err := e.answerExecution(ctx, a); err != nil {

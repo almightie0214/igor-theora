@@ -145,6 +145,12 @@ func (e *Engine) resume(ctx context.Context, task graph.Task) (*attemptState, er
 		return a, nil
 	}
 	last, _ := resumeLast(runs)
+	// The restart discards the dead implement conversation, so its input deliveries return to the queue.
+	if last.Stage == "implement" && last.Status != "succeeded" {
+		if err := e.deps.Store.ReleaseTaskInputs(ctx, last.ID); err != nil {
+			return nil, err
+		}
+	}
 	prepare, _ := resumePrepare(runs)
 	// A base moved by the interrupted capture synchronization is restored by repeating it.
 	a.entry, a.round, a.base, a.candidate = entry, last.Round, resumeBase(last), last.CandidateCommit
@@ -164,13 +170,23 @@ func (e *Engine) resumeTree(ctx context.Context, a *attemptState) (bool, error) 
 	if a.entry == "capture" && a.submit == nil {
 		return e.replaceResumedTree(ctx, a, fmt.Errorf("capture submission missing"))
 	}
+	// The tree itself must still be the one this attempt owns. Ownership is read and compared as a value, so a
+	// mismatch replaces the tree while a failed read only defers to the next start.
+	cause, err := e.resumedTreeMismatch(ctx, a)
+	if err != nil {
+		return false, err
+	}
+	if cause != nil {
+		return e.replaceResumedTree(ctx, a, cause)
+	}
 	state, err := e.deps.Git.TaskState(ctx, a.worktree, a.branch)
-	if err == nil && len(state.Operations) == 0 {
+	if err != nil {
+		// Ownership matched, so what failed here is the read; the job ends and the next start asks again.
+		return false, err
+	}
+	if len(state.Operations) == 0 {
 		a.gitExpected = &taskGitState{Path: a.worktree, Branch: a.branch, Head: state.Head}
 		return false, nil
-	}
-	if err != nil {
-		return e.replaceResumedTree(ctx, a, err)
 	}
 	if len(state.Operations) != 1 || !strings.HasPrefix(state.Operations[0], "MERGE_HEAD=") {
 		return e.replaceResumedTree(ctx, a, fmt.Errorf("worktree has %v", state.Operations))
@@ -188,6 +204,19 @@ func (e *Engine) resumeTree(ctx context.Context, a *attemptState) (bool, error) 
 	}
 	a.entry = "capture"
 	return false, nil
+}
+
+// resumedTreeMismatch reports why the recorded worktree is not this attempt's own, or nil when it still is.
+// The comparison is against the recorded branch, so a mismatch is a value and a failed read stays an error.
+func (e *Engine) resumedTreeMismatch(ctx context.Context, a *attemptState) (error, error) {
+	registered, owner, err := e.deps.Git.Registration(ctx, a.worktree)
+	if err != nil {
+		return nil, err
+	}
+	if registered != a.branch || owner != a.branch {
+		return fmt.Errorf("worktree registration %q owner %q for %q", registered, owner, a.branch), nil
+	}
+	return nil, nil
 }
 
 // replaceResumedTree keeps the changes of a worktree that cannot be resumed, then removes it.

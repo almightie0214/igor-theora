@@ -123,8 +123,9 @@ func checkAttemptReturnExcluded(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			f, a, source := attemptAdviceFixture(t, row.stage, row.kind, row.result)
-			prior, err := f.e.attemptReturnEntry(f.ctx, a.task)
-			if err != nil || prior != nil {
+			prior, err := f.e.resume(f.ctx, a.task)
+			// A nonconsuming source never opens the failure-choice entry; the restart reads the recorded stage instead.
+			if err != nil || prior != nil && prior.entry == "attempt_choice" {
 				t.Fatal("nonconsuming became a new attempt", prior, err)
 			}
 			out := f.e.returnAttempt(f.ctx, &attemptState{task: a.task, choiceSource: source})

@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -225,12 +226,11 @@ func TestResumeEntry(t *testing.T) {
 	interruptedPrepare := store.Run{ID: 6, Stage: "prepare", Status: "interrupted", Round: 1, BaseCommit: "b0"}
 	chosen := store.Run{ID: 7, Stage: "capture", Status: "failed", Failure: graph.EmptyCandidate, Round: 1, BaseCommit: "b0"}
 	for _, row := range []struct {
-		name        string
-		task        graph.Task
-		runs        []store.Run
-		pending     int64
-		wantPrepare bool
-		want        string
+		name    string
+		task    graph.Task
+		runs    []store.Run
+		pending int64
+		want    string
 	}{
 		{name: "attempt zero prepares", task: graph.Task{Attempt: 0}},
 		{name: "no successful prepare prepares", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{interruptedPrepare}},
@@ -304,6 +304,56 @@ func caseRestartConfirmsPublication(t *testing.T) {
 	if pushes != 1 {
 		t.Fatalf("restart published again: %d", pushes)
 	}
+}
+
+// A recorded ownership mismatch replaces the tree, while a failed ownership read only defers to the next start.
+func caseRestartOwnership(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"mismatch", "read"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			crashedCapture(t, f)
+			g := &registrationGit{Git: f.git}
+			f.deps.Git = g
+			f.e = New(f.deps)
+			prior, err := f.e.resume(f.ctx, f.task("t1"))
+			if err != nil || prior == nil || prior.entry != "capture" {
+				t.Fatalf("capture restart entry missing: %+v %v", prior, err)
+			}
+			before := len(f.calls("RemoveWorktree"))
+			g.armed.Store(true)
+			g.fail.Store(kind == "read")
+			out := f.e.runAttempt(f.ctx, prior, false)
+			if kind == "read" {
+				if out.err == nil || len(f.calls("RemoveWorktree")) != before {
+					t.Fatalf("failed read removed the tree: %+v %s", out, f.log.String())
+				}
+				return
+			}
+			if out.err != nil || out.event.Kind != graph.AttemptMerged {
+				t.Fatalf("ownership mismatch did not replace the tree: %+v %s", out, f.log.String())
+			}
+			checkReplacedTree(t, f, before)
+		})
+	}
+}
+
+// registrationGit hides or corrupts the recorded ownership once armed.
+type registrationGit struct {
+	Git
+	armed, fail atomic.Bool
+}
+
+func (g *registrationGit) Registration(ctx context.Context, path string) (string, string, error) {
+	if g.armed.Load() && g.fail.Load() {
+		return "", "", errors.New("ownership read failed")
+	}
+	branch, owner, err := g.Git.Registration(ctx, path)
+	if g.armed.Load() {
+		owner = "theora/other/task/a1"
+	}
+	return branch, owner, err
 }
 
 // An owned worktree in another in-progress operation is replaced: salvage patch, new worktree, same attempt.

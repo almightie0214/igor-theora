@@ -91,7 +91,7 @@ func checkAttemptReturnConversation(t *testing.T) {
 	})
 	_, err := f.db.RecordAttemptAdvice(f.ctx, ref(a.task), source, f.clock.Now())
 	designOK(t, err)
-	prior, err := f.e.attemptReturnEntry(f.ctx, a.task)
+	prior, err := f.e.resume(f.ctx, a.task)
 	designOK(t, err)
 	if prior == nil {
 		t.Fatal("stored request ignored")

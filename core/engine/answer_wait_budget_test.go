@@ -36,7 +36,12 @@ func checkHumanBudgetCase(t *testing.T, ending string) {
 			}
 			return writeSubmit("t1.txt", "answered after a long wait"), nil
 		})
-		humanAnswer(t, f, "t1")
+		// The long model turn is simulated on the fixture clock, which is shared with every live deadline; deliver the
+		// answer through the same canonical queue without opening a design chat whose write deadline would expire.
+		if err := f.db.Tell(f.ctx, ref(f.task("t1")), "사람의 답", "human"); err != nil {
+			t.Fatal(err)
+		}
+		f.e.Wake()
 		f.done()
 		if f.task("t1").Attempt != 1 || f.provider.count("t1/implementer") != 2 {
 			t.Fatal("long wait did not continue the same attempt", f.runs("t1"))

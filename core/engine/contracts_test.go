@@ -121,6 +121,7 @@ func TestRestart(t *testing.T) {
 		{"ResumeEntry", TestResumeEntry},
 		{"RestartConfirmsPublication", caseRestartConfirmsPublication},
 		{"RestartReplacesTree", caseRestartReplacesTree},
+		{"RestartOwnership", caseRestartOwnership},
 		{"RestartRecaptures", caseRestartRecaptures},
 		{"TickShutdownErrors", caseRestartTickErrors},
 		{"WorkerShutdownErrors", caseRestartWorkerErrors},

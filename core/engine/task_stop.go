@@ -32,6 +32,34 @@ func (e *Engine) stopTasks(ctx context.Context) error {
 			j.cancel()
 		}
 	}
+	return e.stopIdleTasks(ctx)
+}
+
+// A joined worker can be waiting for admission; a durable deselection must not leave that Task running indefinitely.
+func (e *Engine) stopIdleTasks(ctx context.Context) error {
+	tasks, err := e.deps.Store.RunningTasks(ctx)
+	if err != nil {
+		return err
+	}
+	for _, task := range tasks {
+		if e.active[taskKey{task.GoalID, task.ID}] != nil {
+			continue
+		}
+		state, err := e.deps.Store.TaskExecution(ctx, ref(task))
+		if err != nil {
+			return err
+		}
+		if state.Selected {
+			continue
+		}
+		out := outcome{event: graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted}}
+		if err := e.stoppedResult(ctx, &job{task: task, userStop: true}, &out); err != nil {
+			return err
+		}
+		if err := e.applyCompleted(ctx, task, out); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

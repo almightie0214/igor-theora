@@ -176,7 +176,12 @@ func continueTaskInput(t *testing.T, f *fixture, a *attemptState) {
 		t.Fatal(err)
 	}
 	f.e.deps.Store = f.db
-	a.runID, err = f.db.StartRun(f.waitCtx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "implement", Attempt: 1, Round: 1, StartedAt: f.clock.Now()})
+	// The restart discards the dead conversation, so its delivery marks return to the queue.
+	next, err := f.e.resume(f.waitCtx, f.task("t1"))
+	if err != nil || next == nil || next.entry != "implement" {
+		t.Fatalf("interrupted implement restart: %+v %v", next, err)
+	}
+	next.runID, err = f.db.StartRun(f.waitCtx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "implement", Attempt: 1, Round: 1, StartedAt: f.clock.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +189,7 @@ func continueTaskInput(t *testing.T, f *fixture, a *attemptState) {
 		assertTaskInputBodies(t, req, "keep me")
 		return response(toolCall("submit", map[string]any{"summary": "continued", "tests_run": []string{}})), nil
 	})
-	if _, err := agent.Run(f.waitCtx, taskInputSpec(f, a)); err != nil {
+	if _, err := agent.Run(f.waitCtx, taskInputSpec(f, next)); err != nil {
 		t.Fatal(err)
 	}
 }

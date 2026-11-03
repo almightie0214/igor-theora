@@ -361,10 +361,6 @@ func (events *gateEvents) observe(p gate.Progress) {
 	_ = events.engine.deps.Store.SetRunProgress(events.ctx, events.runID, string(payload))
 }
 
-func (e *Engine) reviewNotes(ctx context.Context, a *attemptState) error {
-	return nil
-}
-
 func (e *Engine) reviewPacket(ctx context.Context, a *attemptState) error {
 	if _, err := e.reviewAssetSnapshot(a); err != nil {
 		return err
