@@ -16,7 +16,8 @@ import (
 )
 
 // A login holds the lock for its whole run and writes the new session itself (§8.1).
-const portalLockWait = time.Second
+// A test shortens the wait; production keeps one second.
+var portalLockWait = time.Second
 
 // Fixed text: no cookie or response body (§13).
 const portalLoginError = "포털 로그인 필요"

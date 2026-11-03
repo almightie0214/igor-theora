@@ -547,6 +547,8 @@ func caseBrowserSecretFree(t *testing.T) {
 
 func caseBrowserNoReply(t *testing.T) {
 	testHome(t)
+	// The answer never comes, so the read's own limit ends it instead of ten seconds.
+	shortenWait(t, &devToolsLimit, 250*time.Millisecond)
 	f := newBrowserFixture(t)
 	f.installPath("msedge.exe")
 	server := &devToolsFake{requests: make(chan string, 4)}
@@ -554,8 +556,13 @@ func caseBrowserNoReply(t *testing.T) {
 	defer srv.Close()
 	profile := filepath.Join(t.TempDir(), "profile")
 	startHeadless(t, f, profile, srv.Listener.Addr().String())
-	if _, err := readCookies(contractContext(t), profile); err == nil {
-		t.Fatal("an unresponsive debug connection returned cookies")
+	// A connection that never answers ends at the read limit as the fixed debug failure, not another error.
+	started := time.Now()
+	if _, err := readCookies(contractContext(t), profile); err != errBrowserDebug {
+		t.Fatalf("an unresponsive debug connection returned %v", err)
+	}
+	if waited := time.Since(started); waited < devToolsLimit {
+		t.Fatalf("the read gave up after %v; want the %v limit", waited, devToolsLimit)
 	}
 	select {
 	case <-server.requests:

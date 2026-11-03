@@ -35,6 +35,8 @@ func TestPortalLogin(t *testing.T) {
 }
 
 func newPortalConsole(t *testing.T) (string, *consoleControl, http.Handler, string, context.CancelFunc) {
+	// A lock another login holds is already held for the whole subtest, so its wait need not last a second.
+	shortenWait(t, &portalLockWait, 100*time.Millisecond)
 	dir, _, c, h := writeConsole(t)
 	ctx, cancel := context.WithCancel(contractContext(t))
 	c.ctx = ctx
