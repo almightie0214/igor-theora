@@ -27,7 +27,8 @@ The defaults implement by writing and submitting a file and pass reviewer packet
 ## Wait for events, not elapsed guesses
 
 - `f.until(func() bool { ... })` ticks, checks the condition, then waits on `Deps.AfterWake`'s channel. `f.done()` waits for Goal completion. Inspect the awaited condition and wake source when a wait stalls.
-- Advance `f.clock.advance(duration)` for an injected time boundary such as backoff expiry; `until` does not advance it for you.
+- 시계 전진(`f.clock.advance`)은 대상 기한의 만료나 흐른 시간 자체를 확인할 때만, 테스트 goroutine에서 쓴다. `until`은 대신 밀어 주지 않는다.
+- 진행 중인 요청에 시간 상한이 없음은 그 요청 context에서 `f.clock.remaining(ctx)`로 확인한다. 이유: fixture 시계는 모든 job이 나눠 쓰므로, 공유 시계를 밀면 같은 시계를 쓰는 다른 job의 기한도 타이밍에 따라 함께 끝난다.
 - Fixture waits share the context derived from `t.Deadline()`. `f.waitJobs()` joins active and background jobs. Do not add sleeps, polling tickers, or wall-clock negative windows to synchronize a test.
 - Read `engine event wait` and `attempt join` failures with their logs before changing anything. Inspect the task, script, clock advance, and blocked operation rather than increasing a timeout to hide a deadlock.
 

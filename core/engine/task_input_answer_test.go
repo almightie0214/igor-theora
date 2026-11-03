@@ -4,29 +4,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/graph"
 )
-
-func answeredInputStage(t *testing.T) (*fixture, *attemptState) {
-	f, entered := humanWaitFixture(t)
-	f.tick()
-	awaitSignal(t, f.waitCtx, entered)
-	f.clock.advance(20 * time.Minute)
-	awaitAttempt(f, f.e.active[taskKey{"g1", "t1"}])
-	f.tick()
-	if task := f.task("t1"); task.Status != graph.Paused || task.PauseReason != graph.AnswerWait {
-		t.Fatal("human wait did not return its slot", task)
-	}
-	if err := f.db.Tell(f.ctx, ref(f.task("t1")), "큐 답 원문", "human"); err != nil {
-		t.Fatal(err)
-	}
-	runs := runsAt(f.runs("t1"), "implement")
-	run := runs[len(runs)-1]
-	return f, &attemptState{task: f.task("t1"), runID: run.ID, round: run.Round, worktree: run.Worktree}
-}
 
 func checkAnsweredInputRequest(t *testing.T, f *fixture, req codex.Request) {
 	inputs, err := f.db.TaskInputHistory(f.ctx, ref(f.task("t1")))
