@@ -31,7 +31,7 @@ func TestLanguageDetail(t *testing.T) {
 // Supply the server's leaf language module to both the VM shell and data-URL modules.
 func languageDetailFixture(t *testing.T, dir string, module []byte) {
 	path := filepath.Join(dir, "console_dom_fixture.mjs")
-	data, err := os.ReadFile("console_dom_fixture.mjs")
+	data, err := os.ReadFile("console/console_dom_fixture.mjs")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,5 +42,5 @@ func languageDetailFixture(t *testing.T, dir string, module []byte) {
 	views := strings.ReplaceAll(mustConsoleAsset(t, "views.js"), "'/static/lang.js'", "'"+url+"'")
 	views = strings.Replace(views, "'./table.js'", "'"+tableURL+"'", 1)
 	writeTestFile(t, filepath.Join(dir, "console", "views.js"), views)
-	writeTestFile(t, path, consoleDOMLanguage(string(data), url))
+	writeTestFile(t, path, console.DOMLanguage(string(data), url))
 }

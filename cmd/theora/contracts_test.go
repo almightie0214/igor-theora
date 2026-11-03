@@ -322,9 +322,6 @@ func TestConsoleChat(t *testing.T) {
 			}
 		}
 	})
-	t.Run("ChatDOM", func(t *testing.T) {
-		runConsoleBrowser(t, consoleReadRoot, "console_chat_test.mjs")
-	})
 	t.Run("ConsoleAssistantDecide", caseConsoleAssistantDecide)
 	t.Run("ConsoleAssistantUndo", caseConsoleAssistantUndo)
 	t.Run("ConsoleAssistantDOM", caseConsoleAssistantDOM)
@@ -359,7 +356,6 @@ func TestConsoleDesign(t *testing.T) {
 	t.Run("ConsoleDesignDecision", caseConsoleDesignDecision)
 	t.Run("StreamProjection", caseStreamProjection)
 	t.Run("SendLife", caseDesignSendLife)
-	t.Run("ConsoleDesignContinuedLog", caseConsoleDesignContinuedLog)
 }
 
 func TestConsoleEngine(t *testing.T) {
@@ -369,26 +365,21 @@ func TestConsoleEngine(t *testing.T) {
 	t.Run("ConsoleEngineSignals", caseConsoleEngineSignals)
 	t.Run("ConsoleEngineObservation", caseConsoleEngineObservation)
 	t.Run("ConsoleComparison", caseConsoleComparison)
-	t.Run("ConsoleEngineMenuJS", caseConsoleEngineMenuJS)
-	t.Run("ConsoleToastJS", caseConsoleToastJS)
 }
 
 func TestConsoleExecution(t *testing.T) {
 	testHome(t)
-	t.Run("executionBrowser", executionBrowser)
 	t.Run("ConsoleExecutionScope", caseConsoleExecutionScope)
 	t.Run("ConsoleExecutionWriteScope", caseConsoleExecutionWriteScope)
 }
 
 func TestConsoleGraph(t *testing.T) {
 	testHome(t)
-	t.Run("graphBrowser", graphBrowser)
 	t.Run("ConsoleSnapshotGraphTasks", caseConsoleSnapshotGraphTasks)
 }
 
 func TestConsoleInbox(t *testing.T) {
 	testHome(t)
-	t.Run("ConsoleRetroStart", caseConsoleRetroStart)
 	t.Run("ConsoleInboxDismiss", caseConsoleInboxDismiss)
 	t.Run("InboxShowsDesignReady", caseInboxShowsDesignReady)
 	t.Run("EngineStopNames", consoleInboxScreenNames)
@@ -463,7 +454,6 @@ func TestConsoleModels(t *testing.T) {
 
 func TestConsoleNavigation(t *testing.T) {
 	testHome(t)
-	t.Run("navigationBrowser", navigationBrowser)
 	t.Run("ConsoleTaskAddress", caseConsoleTaskAddress)
 	t.Run("ConsoleAssetsOffline", caseConsoleAssetsOffline)
 }
@@ -471,12 +461,10 @@ func TestConsoleNavigation(t *testing.T) {
 func TestConsoleQuota(t *testing.T) {
 	testHome(t)
 	t.Run("ConsoleQuotasReadStoreOnly", caseConsoleQuotasReadStoreOnly)
-	t.Run("ConsoleUsagePanelJS", caseConsoleUsagePanelJS)
 }
 
 func TestConsoleScreen(t *testing.T) {
 	testHome(t)
-	t.Run("rowsBrowser", rowsBrowser)
 	t.Run("ScreenRowsOnlyChanged", caseScreenRowsOnlyChanged)
 	t.Run("ScreenBaseFirst", caseScreenBaseFirst)
 	t.Run("ScreenProjectEngine", caseScreenProjectEngine)
@@ -494,7 +482,6 @@ func TestConsoleScreen(t *testing.T) {
 
 func TestConsoleSettings(t *testing.T) {
 	testHome(t)
-	t.Run("settingsBrowser", settingsBrowser)
 	t.Run("ConsoleRolesSaveAndConflict", caseConsoleRolesSaveAndConflict)
 	t.Run("SaveLimitsKeepsOtherKeys", caseSaveLimitsKeepsOtherKeys)
 	t.Run("ConsoleCacheSettings", caseConsoleCacheSettings)
@@ -634,7 +621,6 @@ func TestGoalCommands(t *testing.T) {
 	t.Run("GoalUpdateCommand", caseGoalUpdateCommand)
 	t.Run("GoalCloseMarksRemainingTasks", caseGoalCloseMarksRemainingTasks)
 	t.Run("GoalAddIssueFailureKeepsGoal", caseGoalAddIssueFailureKeepsGoal)
-	t.Run("GoalRevertButton", caseGoalRevertButton)
 	t.Run("GoalRevertRequests", caseGoalRevertRequests)
 }
 

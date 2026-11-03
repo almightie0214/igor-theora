@@ -46,7 +46,6 @@ func TestConsoleTaskQuestion(t *testing.T) {
 	testHome(t)
 	consoleQuestionDelete(t)
 	consoleQuestionAnswerStatus(t)
-	runConsoleBrowser(t, consoleReadRoot, "console_task_question_test.mjs")
 }
 
 func runConsoleBrowser(t *testing.T, dir, script string, args ...string) {

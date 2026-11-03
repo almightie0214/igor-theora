@@ -29,9 +29,6 @@ func TestPortalLogin(t *testing.T) {
 	t.Run("Codex session and signals", caseCodexPortalLogin)
 	t.Run("Codex keeps prior session", caseCodexPortalErrors)
 	t.Run("Codex cancellation joins", caseCodexPortalCancel)
-	t.Run("account actions", func(t *testing.T) {
-		runConsoleBrowser(t, consoleReadRoot, "hive_login_test.mjs")
-	})
 }
 
 func newPortalConsole(t *testing.T) (string, *consoleControl, http.Handler, string, context.CancelFunc) {

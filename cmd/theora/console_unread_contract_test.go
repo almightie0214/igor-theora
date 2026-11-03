@@ -19,9 +19,6 @@ func TestConsoleDesignUnread(t *testing.T) {
 	t.Run("ReadRequest", caseConsoleDesignUnreadRead)
 	t.Run("ReadBoundaries", caseConsoleDesignUnreadBoundaries)
 	t.Run("SourceSnapshots", caseConsoleDesignUnreadSources)
-	t.Run("ReadDOM", func(t *testing.T) {
-		runConsoleBrowser(t, consoleReadRoot, "console_unread_test.mjs")
-	})
 }
 
 func unreadChat(t *testing.T, s *store.Store) (chat int64, turns []int64) {

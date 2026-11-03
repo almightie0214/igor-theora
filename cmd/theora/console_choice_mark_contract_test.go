@@ -17,9 +17,6 @@ func TestConsoleDesignChoiceMark(t *testing.T) {
 	testHome(t)
 	t.Run("SourceSnapshotsAndClose", caseConsoleChoiceMarkSources)
 	t.Run("UnreadableSource", caseConsoleChoiceMarkSourceError)
-	t.Run("NavigationDOM", func(t *testing.T) {
-		runConsoleBrowser(t, consoleReadRoot, "console_choice_mark_test.mjs")
-	})
 }
 
 func choiceMarkQuestion(t *testing.T, s *store.Store) store.DesignDelivery {

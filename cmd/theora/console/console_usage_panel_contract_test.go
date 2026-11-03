@@ -1,10 +1,10 @@
-package main
+package console
 
 import (
 	"testing"
 )
 
-func caseConsoleUsagePanelJS(t *testing.T) {
-	testHome(t)
+func TestConsoleUsagePanelJS(t *testing.T) {
+	t.Parallel()
 	runConsoleBrowser(t, consoleReadRoot, "console_usage_panel_test.mjs")
 }

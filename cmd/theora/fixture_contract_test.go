@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/cmd/theora/console"
 )
 
 func TestMain(m *testing.M) {
@@ -21,7 +23,7 @@ func TestMain(m *testing.M) {
 		}
 	}
 	consoleReadRoot = filepath.Join(home, "console-modules")
-	if err := consolePrepareModules(consoleReadRoot); err != nil {
+	if err := console.PrepareModules(consoleReadRoot, "console", "."); err != nil {
 		_ = os.RemoveAll(home)
 		panic(err)
 	}

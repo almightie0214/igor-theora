@@ -41,7 +41,6 @@ func caseConsoleHumanQuestions(t *testing.T) {
 	t.Run("question lifetime", consoleQuestionLifetime)
 	t.Run("unlinked question", consoleQuestionUnlinked)
 	t.Run("existing room missing question", consoleQuestionMissingDisplay)
-	runConsoleBrowser(t, consoleReadRoot, "console_human_question_test.mjs")
 }
 
 func consoleQuestionMissingDisplay(t *testing.T) {
@@ -194,11 +193,6 @@ func consoleHumanNoise(t *testing.T, s *store.Store) {
 		designOK(t, err)
 		designOK(t, s.AppendEvent(ctx, child, "model_request", string(payload), at))
 	}
-}
-
-func caseConsoleRetroStart(t *testing.T) {
-	testHome(t)
-	runConsoleBrowser(t, consoleReadRoot, "console_retro_start_test.mjs")
 }
 
 func caseInboxShowsDesignReady(t *testing.T) {

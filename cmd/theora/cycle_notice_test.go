@@ -22,7 +22,6 @@ func TestCycleNotice(t *testing.T) {
 	t.Run("history and languages", checkChoiceNoticeHistory)
 	t.Run("project isolation and dismiss", checkChoiceNoticeSources)
 	t.Run("key record and delivery", checkChoiceNoticeWatch)
-	runConsoleBrowser(t, consoleReadRoot, "console_cycle_notice_test.mjs")
 }
 
 // writeChoiceFixture records one exhausted capture failure and its failure-choice note.

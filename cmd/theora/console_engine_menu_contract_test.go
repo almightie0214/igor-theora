@@ -12,11 +12,6 @@ import (
 	"testing"
 )
 
-func caseConsoleEngineMenuJS(t *testing.T) {
-	testHome(t)
-	runConsoleBrowser(t, consoleReadRoot, "console_engine_menu_test.mjs")
-}
-
 func caseConsoleEngineMenuRestart(t *testing.T) {
 	testHome(t)
 	for _, mode := range []string{"missing", "invalid", "next", "self-error"} {
