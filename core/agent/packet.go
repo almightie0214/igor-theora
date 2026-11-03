@@ -44,7 +44,6 @@ type PacketDependency struct{ Title, MergedCommit string }
 type PreviousAttempt struct {
 	Failure, Summary, SalvagePatch, GateOutput string
 	Findings                                   []Finding
-	InheritedWorktree                          string
 }
 
 func BuildPacket(in PacketInput) string {
@@ -72,11 +71,7 @@ func BuildPacket(in PacketInput) string {
 	}
 	if p := in.Previous; p != nil {
 		fmt.Fprintf(&b, "\n# Previous attempt\n\nFailure: %s\nSummary: %s\n", p.Failure, p.Summary)
-		if p.InheritedWorktree != "" {
-			fmt.Fprintf(&b, "\nInherited worktree: %s\n변경은 이미 worktree에 있다.\n", p.InheritedWorktree)
-		} else {
-			fmt.Fprintf(&b, "\nSalvage patch (input only; do not apply automatically):\n%s\n", packetPatch(p.SalvagePatch))
-		}
+		fmt.Fprintf(&b, "\nSalvage patch (input only; do not apply automatically):\n%s\n", packetPatch(p.SalvagePatch))
 		fmt.Fprintf(&b, "\nLast gate output:\n%s\n\nLast findings (reference only; not findings of this round. If this round's RoundMessage has no \"# Findings\" section, submit.dispositions is []):\n", p.GateOutput)
 		writeFindings(&b, p.Findings)
 	}

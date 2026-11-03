@@ -13,26 +13,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"testing"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
-
-func repeatCaptureAbort(t *testing.T, f *fixture, a *attemptState, phase string, run bool) {
-	f.e.deps.Git = stopFailureAbortGit{Git: f.git, after: true}
-	out := f.e.runAttempt(f.ctx, a, false)
-	if !errors.Is(out.err, context.Canceled) {
-		t.Fatal("second abort not interrupted", out.err)
-	}
-	next := strings.TrimPrefix(phase, "repeat_")
-	if next == "repeat" {
-		next = "after"
-	}
-	checkCaptureAbortRestart(t, f, a, next, run)
-	if bad, err := f.e.changedTaskAttempts(f.ctx, f.runs("t1")); next == "after" && (err != nil || len(bad) != 0) {
-		t.Fatal("repeated normal abort marked changed", bad, err)
-	}
-}
 
 type fakeCommit struct {
 	parents []string

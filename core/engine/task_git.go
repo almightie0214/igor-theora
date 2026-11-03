@@ -204,14 +204,6 @@ func (e *Engine) matchCaptureIntent(ctx context.Context, a *attemptState, expect
 	return nil
 }
 
-func (e *Engine) markSourceChanged(ctx context.Context, a *attemptState, source treeSource, reason string) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	note := map[string]any{"task_git_changed": map[string]any{"path": source.path, "branch": source.branch, "attempt": source.attempt, "expected": source.commit, "reason": reason}}
-	return e.writeNote(ctx, a.runID, note)
-}
-
 func (e *Engine) changedTaskAttempts(ctx context.Context, runs []store.Run) (map[int]bool, error) {
 	bad := map[int]bool{}
 	for _, run := range runs {
@@ -241,62 +233,6 @@ func (e *Engine) changedTaskAttempts(ctx context.Context, runs []store.Run) (map
 		}
 	}
 	return bad, nil
-}
-
-func (e *Engine) inspectTaskSources(ctx context.Context, a *attemptState, runs []store.Run, bad map[int]bool, heads map[int]string) error {
-	for attempt := range attemptNumbers(runs, a.task.Attempt) {
-		if bad[attempt] {
-			continue
-		}
-		state, id, _, err := e.taskGitNotes(ctx, runs, attempt, 0)
-		if err != nil {
-			return err
-		}
-		if state == nil {
-			state, _ = e.recordedSourceState(a, runs, attempt)
-			id = 0
-		}
-		present, err := sourcePathPresent(state.Path)
-		if err != nil {
-			return err
-		}
-		if !present {
-			exists, err := e.deps.Git.BranchExists(ctx, state.Branch)
-			if err != nil {
-				return err
-			}
-			if !exists {
-				continue
-			}
-		}
-		state, id, err = e.sourceTransitions(ctx, a, runs, attempt, state, id)
-		if err != nil {
-			return err
-		}
-		if id == 0 {
-			id = a.runID
-		}
-		copy := *a
-		copy.task.Attempt, copy.worktree, copy.branch, copy.runID = attempt, state.Path, state.Branch, 0
-		if err := e.verifyTaskGit(ctx, &copy, state, id); err != nil {
-			marked, readErr := e.changedTaskAttempts(ctx, runs)
-			if readErr != nil || !marked[attempt] {
-				return fmt.Errorf("record changed source: %w", err)
-			}
-			bad[attempt] = true
-			if attempt == a.task.Attempt {
-				a.gitChanged = true
-				return err
-			}
-			continue
-		}
-		heads[attempt] = state.Head
-	}
-	return nil
-}
-
-func validSourceAbort(source *treeSource, next mergedNext, expected *taskGitState, actual gitops.TaskState) bool {
-	return expected.Path == source.path && expected.Branch == source.branch && expected.Head == next.PreviousCandidate && actual.Head == expected.Head && slices.Equal(actual.Operations, expected.Operations) && (len(expected.Operations) == 0 || len(expected.Operations) == 1 && expected.Operations[0] == "MERGE_HEAD="+next.Base)
 }
 
 func matchesSourceAbort(note *sourceAbortNote, attempt int, state *taskGitState) bool {

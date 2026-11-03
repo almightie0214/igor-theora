@@ -511,6 +511,14 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 	return e.failureChoice(parent, a, failedRun, outcome{event: event, err: err})
 }
 
+func (e *Engine) writeNote(ctx context.Context, runID int64, payload any) error {
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	return e.deps.Store.AppendEvent(ctx, runID, "note", string(data), e.deps.Clock.Now())
+}
+
 func (e *Engine) finish(ctx context.Context, a *attemptState) error {
 	// The ref was confirmed under the merge mutex; another task may advance it again before cleanup finishes.
 	cleanup, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
