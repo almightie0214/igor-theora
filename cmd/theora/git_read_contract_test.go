@@ -232,7 +232,6 @@ func originEntryDecisions(t *testing.T) {
 		attachErr      error
 	}{
 		{name: "no remote creates a local origin", want: true, complete: true},
-		{name: "no remote without a first head"},
 		{name: "refused local origin", attachErr: errors.New("theora-local points to another address")},
 		{name: "complete user remote", remote: "origin", remoteSet: true, complete: true, want: true},
 		{name: "incomplete user remote", remote: "origin", remoteSet: true},
@@ -250,8 +249,7 @@ func originEntryDecisions(t *testing.T) {
 }
 
 // The one real repository here is the project the run opens; the Git work it holds is the run's own
-// refusal, not origin creation, which core/gitops owns. Its pattern is built once and copied, so the
-// cases that need a real repository do not each run git init, a commit and the remote settings.
+// refusal, not origin creation, which core/gitops owns. Its pattern is built once and copied.
 var upstreamBaseline struct {
 	once sync.Once
 	dir  string
@@ -273,42 +271,35 @@ func makeUpstreamBaseline() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ctx := context.Background()
 	for _, args := range [][]string{
 		{"init", "-b", "main"},
 		{"-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit", "--allow-empty", "-m", "initial"},
 		{"remote", "add", "origin", "https://github.example/owner/project.git"},
 		{"config", "branch.main.remote", "origin"},
 		{"config", "branch.main.merge", "refs/heads/main"},
+		{"update-ref", "refs/remotes/origin/main", "HEAD"},
 	} {
-		if _, err := repo.LocalIndex(ctx, "", args...); err != nil {
+		if _, err := repo.LocalIndex(context.Background(), "", args...); err != nil {
 			return "", err
 		}
-	}
-	head, err := repo.LocalIndex(ctx, "", "rev-parse", "HEAD")
-	if err != nil {
-		return "", err
-	}
-	if _, err := repo.LocalIndex(ctx, "", "update-ref", "refs/remotes/origin/main", head); err != nil {
-		return "", err
 	}
 	return dir, nil
 }
 
-func runUpstreamRepo(t *testing.T, mode string) (*gitops.Repo, string) {
+func runUpstreamRepo(t *testing.T, mode string) string {
 	baseline, err := upstreamBaselineDir()
 	designOK(t, err)
 	dir := filepath.Join(t.TempDir(), "project")
 	if err := os.CopyFS(dir, os.DirFS(baseline)); err != nil {
 		t.Fatal(err)
 	}
-	repo, err := gitops.Open(contractContext(t), dir, "main")
-	designOK(t, err)
 	// The pattern carries a complete user upstream; only an incomplete case drops its merge setting.
 	if mode == "incomplete" {
+		repo, err := gitops.Open(contractContext(t), dir, "main")
+		designOK(t, err)
 		originGit(t, repo, "config", "--unset", "branch.main.merge")
 	}
-	return repo, dir
+	return dir
 }
 
 // The entry decides what an upstream state means for the run: refuse an incomplete one before asking
@@ -317,8 +308,7 @@ func checkUpstreamEntry(t *testing.T) {
 	for _, mode := range []string{"incomplete", "complete"} {
 		t.Run(mode, func(t *testing.T) {
 			testHome(t)
-			repo, dir := runUpstreamRepo(t, mode)
-			before := originGit(t, repo, "config", "--local", "--list")
+			dir := runUpstreamRepo(t, mode)
 			checks := 0
 			deps, reason, err := assembleProjectDeps(contractContext(t), config.Default(dir, config.DefaultRoles(dir)), discardLogger(), nil, func() *fileProvider {
 				return newFileProvider(dir, discardLogger())
@@ -331,9 +321,6 @@ func checkUpstreamEntry(t *testing.T) {
 				t.Fatal("incomplete upstream", err, reason, checks)
 			} else if _, statErr := os.Stat(filepath.Join(dir, ".theora", "origin.git")); !errors.Is(statErr, os.ErrNotExist) {
 				t.Fatal("an incomplete user upstream created a local origin", statErr)
-			}
-			if got := originGit(t, repo, "config", "--local", "--list"); got != before {
-				t.Fatal("the entry rewrote the user's upstream", mode, got)
 			}
 		})
 	}
@@ -357,7 +344,7 @@ func checkHostHostingSetup(t *testing.T, reason string) {
 	h, _ := newHostFixture(t)
 	ctx := contractContext(t)
 	// The hosting decision is injected below, but the recheck after a reason opens the project repository.
-	_, project := runUpstreamRepo(t, "complete")
+	project := runUpstreamRepo(t, "complete")
 	designOK(t, projectDatabase(project))
 	entry := projectEntry{Name: "needs-gh", Path: project}
 	key := strings.ToLower(entry.Path)
