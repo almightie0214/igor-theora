@@ -35,7 +35,7 @@ func checkAdvisorTools(t *testing.T) {
 		if strings.Contains(strings.Join(argv, " "), "--ignored") {
 			return "", nil
 		}
-		return "source.txt\x00", nil
+		return "H source.txt\x00", nil
 	}}
 	s.ReadOutput = func(string) (string, error) { return "advisor output marker", nil }
 	s.Look = func(context.Context, LookRequest) (string, codex.Image, error) {

@@ -183,9 +183,9 @@ func checkCheckerFiles(t *testing.T) {
 			return "", nil
 		}
 		if argv[len(argv)-1] == "{tmp}" {
-			return "{tmp}/literal.txt\x00", nil
+			return "H {tmp}/literal.txt\x00", nil
 		}
-		return "app.txt\x00", nil
+		return "H app.txt\x00", nil
 	}}
 	for _, tc := range []struct {
 		name string

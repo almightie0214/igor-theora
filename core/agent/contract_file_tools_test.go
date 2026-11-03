@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -16,6 +17,8 @@ import (
 func TestFileTools(t *testing.T) {
 	t.Run("text operations", checkTextFiles)
 	t.Run("authorized git reads and errors", checkGitReads)
+	t.Run("search follows the worktree", checkSearchWorktreeList)
+	t.Run("search read failure names the file", checkSearchReadFailure)
 	for _, scenario := range []struct {
 		name  string
 		check func(*testing.T)
@@ -206,13 +209,80 @@ func checkEditFileRequiresExactlyOneMatch(t *testing.T) {
 	}
 }
 
+// A worktree change that the index still carries must not enter the search list.
+func checkSearchWorktreeList(t *testing.T) {
+	for _, tc := range []struct{ name, want string }{
+		{"deleted", "keep.txt:1:needle keep\n"},
+		{"renamed", "keep.txt:1:needle keep\nrenamed.txt:1:needle renamed\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := Spec{Role: "implementer", Worktree: t.TempDir()}
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			putSkillText(t, filepath.Join(s.Worktree, "keep.txt"), "needle keep\n")
+			putSkillText(t, filepath.Join(s.Worktree, "worktree.txt"), "needle worktree\n")
+			searchGit(t, s, "init", "-q")
+			searchGit(t, s, "add", "-A")
+			if tc.name == "deleted" {
+				if err := os.Remove(filepath.Join(s.Worktree, "worktree.txt")); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(filepath.Join(s.Worktree, "renamed.txt"), []byte("needle renamed\n"), 0600); err != nil {
+				t.Fatal(err)
+			} else if err := os.Remove(filepath.Join(s.Worktree, "worktree.txt")); err != nil {
+				t.Fatal(err)
+			}
+			// The index still holds the old path, so only the list decides what is searched.
+			if got := searchGit(t, s, "ls-files", "--cached", "-z", "--", "."); !strings.Contains(got, "worktree.txt\x00") {
+				t.Fatalf("fixture index lost the old path: %q", got)
+			}
+			out, denied := invokeTool(t, s, "search", map[string]any{"pattern": "needle"})
+			if denied || out != tc.want {
+				t.Fatalf("search=%q denied=%t want %q", out, denied, tc.want)
+			}
+		})
+	}
+}
+
+func searchGit(t *testing.T, s Spec, args ...string) string {
+	t.Helper()
+	var out bytes.Buffer
+	if err := (commandExecutor{}).ReadGit(t.Context(), s.Worktree, &out, args...); err != nil {
+		t.Fatalf("git %q: %v", args, err)
+	}
+	return out.String()
+}
+
+// The relative path tells the next call which file to fix without naming the worktree.
+func checkSearchReadFailure(t *testing.T) {
+	s := Spec{Role: "implementer", Worktree: t.TempDir()}
+	putSkillText(t, filepath.Join(s.Worktree, "sub"), "a file now blocks the listed directory")
+	s.executor = &scriptedExecutor{git: func(argv []string) (string, error) {
+		if slices.Contains(argv, "--ignored") {
+			return "", nil
+		}
+		return "H sub/page.txt\x00", nil
+	}}
+	out, denied := invokeTool(t, s, "search", map[string]any{"pattern": "needle"})
+	if denied || !strings.HasPrefix(out, `tool_error: search "sub/page.txt": `) || strings.Contains(out, s.Worktree) {
+		t.Fatalf("search failure=%q denied=%t", out, denied)
+	}
+	// An OS error may name an absolute path; only its reason reaches the model.
+	absolute := filepath.Join(s.Worktree, "sub", "page.txt")
+	out, denied = toolFailure("search", fmt.Errorf("search %q: %w", "sub/page.txt", &os.PathError{Op: "open", Path: absolute, Err: errors.New("The system cannot find the file specified.")}))
+	if denied || out != `tool_error: search "sub/page.txt": The system cannot find the file specified.` {
+		t.Fatalf("os error failure=%q denied=%t", out, denied)
+	}
+}
+
 func checkTextFiles(t *testing.T) {
 	e := &scriptedExecutor{git: func(argv []string) (string, error) {
 		if slices.Contains(argv, "--ignored") {
 			return "ignore.txt\x00", nil
 		}
 		if slices.Contains(argv, "ls-files") {
-			return "sub/a.txt\x00ignore.txt\x00", nil
+			return "H sub/a.txt\x00H ignore.txt\x00", nil
 		}
 		if slices.Contains(argv, "diff") {
 			return "-before\n+after\n", nil
