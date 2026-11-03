@@ -22,6 +22,14 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+// A production wait stays long enough for a real browser, lock or screen; a test that checks its
+// outcome runs the same wait shorter. The value is restored after the test's own goroutines join.
+func shortenWait(t *testing.T, wait *time.Duration, short time.Duration) {
+	saved := *wait
+	*wait = short
+	t.Cleanup(func() { *wait = saved })
+}
+
 func TestAccountProfiles(t *testing.T) {
 	testHome(t)
 	t.Run("AccountProfileRefresh", caseAccountProfileRefresh)

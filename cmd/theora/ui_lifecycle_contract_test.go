@@ -451,6 +451,8 @@ type uiShutdownTest struct {
 }
 
 func newUIShutdown(t *testing.T, configure func(*uiShutdownTest)) *uiShutdownTest {
+	// A restart notice is already sent by the time the process stops; the wait before stopping is shortened.
+	shortenWait(t, &uiNoticeWait, 50*time.Millisecond)
 	project, s := projectStore(t)
 	ctx, cancel := context.WithCancel(contractContext(t))
 	c := newConsoleControl(ctx, project, "", newConsoleSignals(ctx))
