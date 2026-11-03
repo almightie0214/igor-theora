@@ -69,6 +69,7 @@
 6. **merge**: 엔진 전역 merge mutex 아래 fetch한 head H에 병합하고, H가 base와 다르면 병합 tree gate를 다시 돌린다(리뷰는 다시 하지 않음). `merge_validated{H,N}`을 남긴 뒤 non-force push하고, 결과를 저장한 뒤에만 done이다. 충돌·병합 tree 실패는 같은 Task의 round로 돌아간다. 사용자 checkout 전진은 ff-only best-effort다.
 
 - 재시작하면 열린 run은 interrupted로 닫고, 진행 중이던 attempt는 capture부터 다시 한다(gate·review 재실행). 단계 중간 재개는 없다.
+- 분할로 pending이 된 Task는 선행이 끝난 뒤에도 그 attempt의 죽은 worktree를 이어 쓰지 않고 prepare부터 다시 한다(round 1). 통합 의무는 그때 implement가 한다.
 - worktree 대조가 실패하면 salvage patch를 남기고 새 worktree로 시작한다.
 
 ### 4.3 Goal review

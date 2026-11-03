@@ -44,6 +44,14 @@ func resumeEntry(task graph.Task, runs []store.Run, pendingChoice int64) string 
 	if !ok {
 		return ""
 	}
+	// A split keeps the attempt number and returns the Task to pending, so the exhausted root is still the last row
+	// once its prerequisite Tasks are done. That worktree belongs to the dead attempt and never implemented the
+	// integration obligation the split appended, so the attempt prepares a new worktree and implements from round one.
+	// A running or paused Task keeps its recorded stage: its failure has no applied choice yet, so the job still
+	// resolves the retry or split that the contract requires.
+	if (task.Status == graph.Pending || task.Status == graph.ReadyStatus) && exhaustedRoot(last) {
+		return ""
+	}
 	if last.Stage == "merge" {
 		return "merge_confirm"
 	}
@@ -79,6 +87,12 @@ func resumeLast(runs []store.Run) (store.Run, bool) {
 		}
 	}
 	return last, found
+}
+
+// A publication-unknown merge is confirmed from its record, so it is not an exhausted attempt.
+func exhaustedRoot(run store.Run) bool {
+	exhausted, err := store.ExhaustedFailure(run)
+	return err == nil && exhausted
 }
 
 func resumeCaptured(runs []store.Run) bool {
@@ -133,6 +147,14 @@ func (e *Engine) resume(ctx context.Context, task graph.Task) (*attemptState, er
 		return nil, err
 	}
 	entry := resumeEntry(task, runs, pending)
+	last, found := resumeLast(runs)
+	// A restart discards the dead implement conversation, so its input deliveries return to the queue. The
+	// failure-choice entry keeps them: that job runs a child and never reopens an implementation.
+	if found && entry != "attempt_choice" && last.Stage == "implement" && last.Status != "succeeded" {
+		if err := e.deps.Store.ReleaseTaskInputs(ctx, last.ID); err != nil {
+			return nil, err
+		}
+	}
 	if entry == "" {
 		return nil, nil
 	}
@@ -143,13 +165,6 @@ func (e *Engine) resume(ctx context.Context, task graph.Task) (*attemptState, er
 	if entry == "attempt_choice" {
 		a.entry, a.choiceSource = entry, pending
 		return a, nil
-	}
-	last, _ := resumeLast(runs)
-	// The restart discards the dead implement conversation, so its input deliveries return to the queue.
-	if last.Stage == "implement" && last.Status != "succeeded" {
-		if err := e.deps.Store.ReleaseTaskInputs(ctx, last.ID); err != nil {
-			return nil, err
-		}
 	}
 	prepare, _ := resumePrepare(runs)
 	// A base moved by the interrupted capture synchronization is restored by repeating it.
