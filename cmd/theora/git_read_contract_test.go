@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -249,18 +250,63 @@ func originEntryDecisions(t *testing.T) {
 }
 
 // The one real repository here is the project the run opens; the Git work it holds is the run's own
-// refusal, not origin creation, which core/gitops owns.
-func runUpstreamRepo(t *testing.T, mode string) (*gitops.Repo, string) {
-	dir := t.TempDir()
+// refusal, not origin creation, which core/gitops owns. Its pattern is built once and copied, so the
+// cases that need a real repository do not each run git init, a commit and the remote settings.
+var upstreamBaseline struct {
+	once sync.Once
+	dir  string
+	err  error
+}
+
+func upstreamBaselineDir() (string, error) {
+	upstreamBaseline.once.Do(func() { upstreamBaseline.dir, upstreamBaseline.err = makeUpstreamBaseline() })
+	return upstreamBaseline.dir, upstreamBaseline.err
+}
+
+func makeUpstreamBaseline() (string, error) {
+	// TestMain's home is removed with the rest of the run's fixtures.
+	dir := filepath.Join(filepath.Dir(consoleReadRoot), "upstream-baseline")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
 	repo, err := gitops.CloneBoundary(filepath.Join(dir, "unused"))
+	if err != nil {
+		return "", err
+	}
+	ctx := context.Background()
+	for _, args := range [][]string{
+		{"init", "-b", "main"},
+		{"-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit", "--allow-empty", "-m", "initial"},
+		{"remote", "add", "origin", "https://github.example/owner/project.git"},
+		{"config", "branch.main.remote", "origin"},
+		{"config", "branch.main.merge", "refs/heads/main"},
+	} {
+		if _, err := repo.LocalIndex(ctx, "", args...); err != nil {
+			return "", err
+		}
+	}
+	head, err := repo.LocalIndex(ctx, "", "rev-parse", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	if _, err := repo.LocalIndex(ctx, "", "update-ref", "refs/remotes/origin/main", head); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+func runUpstreamRepo(t *testing.T, mode string) (*gitops.Repo, string) {
+	baseline, err := upstreamBaselineDir()
 	designOK(t, err)
-	originGit(t, repo, "init", "-b", "main")
-	originGit(t, repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit", "--allow-empty", "-m", "initial")
-	originGit(t, repo, "remote", "add", "origin", "https://github.example/owner/project.git")
-	originGit(t, repo, "config", "branch.main.remote", "origin")
-	originGit(t, repo, "update-ref", "refs/remotes/origin/main", originGit(t, repo, "rev-parse", "HEAD"))
-	if mode == "complete" {
-		originGit(t, repo, "config", "branch.main.merge", "refs/heads/main")
+	dir := filepath.Join(t.TempDir(), "project")
+	if err := os.CopyFS(dir, os.DirFS(baseline)); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := gitops.Open(contractContext(t), dir, "main")
+	designOK(t, err)
+	// The pattern carries a complete user upstream; only an incomplete case drops its merge setting.
+	if mode == "incomplete" {
+		originGit(t, repo, "config", "--unset", "branch.main.merge")
 	}
 	return repo, dir
 }
