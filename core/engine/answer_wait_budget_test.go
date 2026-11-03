@@ -30,18 +30,10 @@ func checkHumanBudgetCase(t *testing.T, ending string) {
 	if ending == "answer" {
 		f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 			requireText(t, requestText(req), "사람의 답")
-			f.clock.advance(20 * time.Minute)
-			if err := ctx.Err(); err != nil {
-				return codex.Response{}, err
-			}
+			requireNoDeadline(t, f.clock, ctx, "answered implement request")
 			return writeSubmit("t1.txt", "answered after a long wait"), nil
 		})
-		// The long model turn is simulated on the fixture clock, which is shared with every live deadline; deliver the
-		// answer through the same canonical queue without opening a design chat whose write deadline would expire.
-		if err := f.db.Tell(f.ctx, ref(f.task("t1")), "사람의 답", "human"); err != nil {
-			t.Fatal(err)
-		}
-		f.e.Wake()
+		humanAnswer(t, f, "t1")
 		f.done()
 		if f.task("t1").Attempt != 1 || f.provider.count("t1/implementer") != 2 {
 			t.Fatal("long wait did not continue the same attempt", f.runs("t1"))

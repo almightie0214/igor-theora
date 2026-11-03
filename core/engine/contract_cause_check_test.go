@@ -194,7 +194,13 @@ func (ctx causeDeadlineContext) Err() error {
 }
 
 // Derived contexts must observe this clock's deadline error, not its inner cancellation.
-func (ctx causeDeadlineContext) Value(any) any { return nil }
+// The fixture clock key passes through so the child request still reports the parent's remaining time.
+func (ctx causeDeadlineContext) Value(key any) any {
+	if _, ok := key.(*testClock); ok {
+		return ctx.Context.Value(key)
+	}
+	return nil
+}
 
 func checkCauseParentLimit(t *testing.T, deadline bool) {
 	f := newCauseFixture(t)
@@ -224,17 +230,22 @@ func checkCauseParentLimit(t *testing.T, deadline bool) {
 		if n == 0 {
 			return writeSubmit("t1.txt", "initial\n"), nil
 		}
-		f.clock.advance(time.Minute)
 		return response(causeSubmit("fixed")), nil
 	})
 	f.tick()
 	child := awaitSignal(t, f.waitCtx, entered)
-	f.clock.advance(3 * time.Hour)
+	if deadline {
+		if left, ok := f.clock.remaining(child); !ok || left != 4*time.Hour {
+			t.Fatalf("cause check request remaining = %v, %t; want %v", left, ok, 4*time.Hour)
+		}
+	} else {
+		requireNoDeadline(t, f.clock, child, "cause check request under a canceled parent")
+	}
 	if err := child.Err(); err != nil {
 		t.Fatal("run duration interrupted cause check", err)
 	}
 	if deadline {
-		f.clock.advance(time.Hour)
+		f.clock.advance(4 * time.Hour)
 	} else {
 		cancel()
 	}
