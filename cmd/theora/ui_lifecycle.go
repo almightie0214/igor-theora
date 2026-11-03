@@ -15,6 +15,10 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+// A restart tells connected screens before this process stops serving them.
+// A test shortens the wait; production keeps one second.
+var uiNoticeWait = time.Second
+
 func serveConsole(ctx context.Context, s *store.Store, project, address, wake string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -76,7 +80,7 @@ func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *stor
 	}
 	if next != "" {
 		signals.publish(4)
-		_ = (clock{}).Wait(ctx, time.Second)
+		_ = (clock{}).Wait(ctx, uiNoticeWait)
 	}
 	// Close admission before Shutdown; Close alone does not wait for handlers.
 	cancel()

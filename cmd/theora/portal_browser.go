@@ -20,13 +20,15 @@ var (
 	browserStart   = gate.StartDesktop
 	browserNow     = time.Now
 	browserSleep   = sleepContext
+	// How long a DevTools answer may take; a test shortens it instead of waiting (§8.1).
+	devToolsLimit = 10 * time.Second
 )
 
 const (
 	// A browser holds the profile while lockfile exists; the headless one writes its port and path to DevToolsActivePort.
 	profileLock, devToolsPort        = "lockfile", "DevToolsActivePort"
 	windowPoll, windowStart          = time.Second, 10 * time.Second
-	loginLimit, devToolsLimit        = 15 * time.Minute, 10 * time.Second
+	loginLimit                       = 15 * time.Minute
 	devToolsPoll, devToolsFrameLimit = 100 * time.Millisecond, 1 << 20
 )
 

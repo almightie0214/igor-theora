@@ -42,6 +42,8 @@ type portalPoll struct {
 }
 
 func newPortalPoll(t *testing.T) *portalPoll {
+	// A held portal lock stays held for the round, so its wait need not last a second.
+	shortenWait(t, &portalLockWait, 100*time.Millisecond)
 	f := &portalPoll{t: t, rounds: make(chan struct{}, 32),
 		clock: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), status: map[string]int{}, enter: make(chan string, 8), bal: "1"}
 	server := httptest.NewServer(http.HandlerFunc(f.serve))
