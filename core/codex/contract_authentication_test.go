@@ -131,6 +131,9 @@ func checkKeyFiles(t *testing.T) {
 		{"hive", "key", `"api_key":"hive-test-secret-key-1234"`, false},
 		{"hive", "missing", `"access_token":"access","refresh_token":"refresh","expires_at":"2030-01-01T00:00:00Z"`, true},
 		{"hive", "mixed", `"api_key":"hive-test-secret-key-1234","access_token":"access"`, true},
+		{"tokenharbor", "key", `"api_key":"th-test-secret-key-1234"`, false},
+		{"tokenharbor", "missing", `"access_token":"access","refresh_token":"refresh","expires_at":"2030-01-01T00:00:00Z"`, true},
+		{"tokenharbor", "mixed", `"api_key":"th-test-secret-key-1234","access_token":"access"`, true},
 	} {
 		t.Run(tc.provider+"/"+tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "auth.json")

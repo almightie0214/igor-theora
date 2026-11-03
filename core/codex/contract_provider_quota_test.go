@@ -27,7 +27,7 @@ func TestProviderQuota(t *testing.T) {
 		{"CoralBalance", checkCoralBalance},
 		{"CoralCreditLimit", checkCoralCreditLimit},
 		{"CodexKeyCreditLimit", checkCodexKeyCreditLimit},
-		{"HiveCreditLimit", checkHiveCreditLimit},
+		{"KeyCreditLimit", checkKeyCreditLimit},
 		{"HivePortalBalance", checkHivePortalBalance},
 		{"HivePortalCookieUpdates", checkHivePortalCookieUpdates},
 		{"HivePortalRejection", checkHivePortalRejection},
@@ -227,38 +227,69 @@ func checkCodexKeyCreditLimit(t *testing.T) {
 	}
 }
 
-func checkHiveCreditLimit(t *testing.T) {
-	for _, status := range []int{405, 429} {
-		t.Run(http.StatusText(status), func(t *testing.T) {
+func checkKeyCreditLimit(t *testing.T) {
+	for _, tc := range []struct {
+		provider, retryAfter, outcome string
+		status                        int
+	}{
+		{"hive", "2", "exhausted", 405},
+		{"hive", "2", "retry", 429},
+		{"tokenharbor", "", "exhausted", 400},
+		{"tokenharbor", "", "exhausted", 402},
+		{"tokenharbor", "", "exhausted", 413},
+		{"tokenharbor", "", "rejected", 401},
+		{"tokenharbor", "", "rejected", 403},
+		{"tokenharbor", "", "exhausted", 429},
+		{"tokenharbor", "2", "retry", 429},
+		{"tokenharbor", "", "retry", 408},
+		{"tokenharbor", "", "retry", 503},
+	} {
+		t.Run(fmt.Sprintf("%s/%d/retry-after=%s", tc.provider, tc.status, tc.retryAfter), func(t *testing.T) {
 			calls := 0
-			auth := completionAuth()
+			auth := &Auth{Provider: tc.provider, APIKey: "fixture-api-key-1234"}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
 				if calls == 1 {
-					w.Header().Set("Retry-After", "2")
-					w.WriteHeader(status)
-					w.Write([]byte(`{"status_code":405,"message":"Out of Balance ` + auth.APIKey + `"}`))
+					if tc.retryAfter != "" {
+						w.Header().Set("Retry-After", tc.retryAfter)
+					}
+					w.WriteHeader(tc.status)
+					fmt.Fprint(w, `{"message":"denied `+auth.APIKey+`"}`)
 					return
 				}
-				w.Write([]byte(completionOKStream))
+				if tc.provider == "hive" {
+					fmt.Fprint(w, completionOKStream)
+				} else {
+					respondText(t, w)
+				}
 			}))
 			defer server.Close()
 			opts := HiveOptions()
+			if tc.provider == "tokenharbor" {
+				opts = TokenHarborOptions()
+			}
 			opts.URL = server.URL
 			var waits []time.Duration
 			opts.Wait = func(_ context.Context, delay time.Duration) error { waits = append(waits, delay); return nil }
-			_, err := NewClient(auth, opts).Complete(context.Background(), Request{Model: "m"})
-			if status == 429 {
-				if err != nil || calls != 2 || !reflect.DeepEqual(waits, []time.Duration{2 * time.Second}) {
-					t.Fatalf("calls=%d waits=%v err=%v", calls, waits, err)
+			result, err := NewClient(auth, opts).Complete(context.Background(), Request{Model: "m"})
+			if tc.outcome == "retry" {
+				if err != nil || result.Status != "completed" || calls != 2 || !reflect.DeepEqual(waits, []time.Duration{2 * time.Second}) {
+					t.Fatalf("result=%+v calls=%d waits=%v err=%v", result, calls, waits, err)
 				}
 				return
 			}
 			if calls != 1 || len(waits) != 0 {
 				t.Fatalf("calls=%d waits=%v", calls, waits)
 			}
+			if tc.outcome == "rejected" {
+				var rejected *ErrProviderRejected
+				if !errors.As(err, &rejected) || rejected.Status != tc.status || errors.Is(err, ErrProviderUnavailable) || strings.Contains(rejected.Body, auth.APIKey) {
+					t.Fatalf("credential rejection not safely classified: %v", err)
+				}
+				return
+			}
 			var exhausted *ErrCreditExhausted
-			if !errors.As(err, &exhausted) || exhausted.Status != 405 || !errors.Is(err, ErrProviderUnavailable) ||
+			if !errors.As(err, &exhausted) || exhausted.Status != tc.status || !errors.Is(err, ErrProviderUnavailable) ||
 				strings.Contains(exhausted.Body, auth.APIKey) || !strings.Contains(exhausted.Body, "[redacted]") {
 				t.Fatalf("credit exhaustion not safely classified: %v", err)
 			}

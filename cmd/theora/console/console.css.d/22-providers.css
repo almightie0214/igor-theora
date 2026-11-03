@@ -2,6 +2,7 @@
 .provider-claude{background:var(--p-provider-claude-icon)}
 .provider-coral{background:var(--p-provider-coral-icon)}
 .provider-hive{background:var(--p-provider-hive-icon)}
+.provider-tokenharbor{background:var(--p-provider-tokenharbor-icon)}
 .provider-xai{background:var(--p-provider-xai-icon)}
 .dot.on{background:var(--p-engine-on-icon)}
 .provider-table{table-layout:fixed}

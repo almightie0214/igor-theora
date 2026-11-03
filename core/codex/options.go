@@ -64,16 +64,40 @@ func CoralOptions() Options {
 		},
 		Encode:  func(req Request) ([]byte, error) { return responsesBody(req, false) },
 		Headers: func(string) map[string]string { return nil },
-		Decode: func(r io.Reader, observer StreamObserver) (Response, error) {
-			result, err := decodeProgress(r, observer)
-			result.Items = slices.DeleteFunc(result.Items, func(item Item) bool { return item.Kind == "reasoning" })
-			return result, err
-		},
+		Decode:  decodeWithoutReasoning,
 		Limit: func(_ http.Header, body []byte) error {
 			if responseErrorCode(body) == "insufficient_credits" {
 				return &ErrCreditExhausted{Status: http.StatusTooManyRequests}
 			}
 			return nil
+		},
+	}
+}
+
+func decodeWithoutReasoning(r io.Reader, observer StreamObserver) (Response, error) {
+	result, err := decodeProgress(r, observer)
+	result.Items = slices.DeleteFunc(result.Items, func(item Item) bool { return item.Kind == "reasoning" })
+	return result, err
+}
+
+func TokenHarborOptions() Options {
+	return Options{
+		URL:       "https://tokenharbor.ai/v1/responses",
+		ModelsURL: "https://tokenharbor.ai/v1/models",
+		Encode:    func(req Request) ([]byte, error) { return responsesBody(req, false) },
+		Decode:    decodeWithoutReasoning,
+		Headers:   func(string) map[string]string { return map[string]string{"x-th-confirm-spend": "true"} },
+		Reject: func(status int, _ []byte, message string) error {
+			if status == http.StatusUnauthorized || status == http.StatusForbidden {
+				return nil
+			}
+			return &ErrCreditExhausted{Status: status, Body: message}
+		},
+		Limit: func(header http.Header, _ []byte) error {
+			if header.Get("Retry-After") != "" {
+				return nil
+			}
+			return &ErrCreditExhausted{Status: http.StatusTooManyRequests}
 		},
 	}
 }

@@ -13,6 +13,7 @@ var Providers = []Provider{
 	{ID: "xai", Name: "xAI", Login: true},
 	{ID: "coral", Name: "Coral", Key: true, KeyOnly: true},
 	{ID: "hive", Name: "Hive", Key: true, KeyOnly: true},
+	{ID: "tokenharbor", Name: "Token Harbor", Key: true, KeyOnly: true},
 }
 
 func ProviderByID(id string) (Provider, bool) {
