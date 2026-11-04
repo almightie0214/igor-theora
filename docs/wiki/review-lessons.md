@@ -40,6 +40,8 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 
 ## Git 게시와 회귀 테스트 경계 ([[git-and-publishing]])
 
+- **L268.0 — 등록 순서는 완료 순서가 아니다.** Goal update로 최종 검토 뒤에 등록된 Task가 실제로는 검토 수정 commit보다 먼저 병합될 수 있다. issue 닫기 문구는 `core/engine/goal_issue.go`에서 `latestGoalMerge`의 조상 관계 판정을 재사용한다. 교훈 자료는 성공·닫기 실패 양쪽의 실제 닫기 인자를 검사했다고 기록하며, 이 위키는 테스트를 다시 실행하지 않았다.
+
 - **L14300.0 / L14318.0 / L14373.0 — 회귀 테스트는 실제로 실행되고 요구를 단언해야 한다.** 링크 fixture가 부모 디렉터리와 바깥 저장소를 잘못 가정해 전 플랫폼에서 skip되거나 실패했고(`core/gitops/smoke_fixture_test.go`, `cmd/theora/project_clone_contract_test.go`), path 대상의 목록 단언이 add와 같은 절대값(빈 목록)이라 Linux에서 틀렸다. 링크 생성 실패는 probe 링크까지 실패할 때만 skip하고, 목록은 호출 전후 동일 비교로 단언하며, 링크 없는 `file` 행을 더해 권한 없는 플랫폼에서도 거부 경계가 실행된다. 잘못된 객체 ID 테스트는 PATH를 비워도 `Repo`에 저장된 실행 파일 경로가 남는다는 사실을 놓쳐 `commitID` 제거를 검출하지 못했으므로, 실행 파일을 없는 경로로 지정하고 사전 거부와 실행 오류를 구분한다. 자료에 따르면 Linux 실행은 그 환경에서 확인되지 않았다.
 - **L14349.0 — 최종 전환 뒤 중간 계약 문장이 DESIGN에 남지 않게 한다.** §11·§13의 독립 설명이 엔진 ref 게시·landing 보존·이전 hosting 조건을 계속 적고 있었다. 해당 정본 문장을 직접 고쳐 단일 upstream 게시, 모르는 `project.landing` 키 제거, `GitHubRepo` 선판정과 `not_github`를 적었다.
 

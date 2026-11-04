@@ -91,4 +91,4 @@ Goal 우선순위나 더 높은 순위 후보의 등장은 실행 중인 Task를
 
 ## Goal 사이
 
-Goal review는 Task가 둘 이상인 Goal의 마지막 Task다(`goal_review.go`). 선행(edge)이 만드는 직렬도와 pending 선행 삭제는 [[deps-graph-width]]에 있다. Goal이 done이 되는 두 자리(마지막 Task 병합, Goal review pass)에서 엔진이 `wiki_request`와 조건부 `landing_check_request` note를 Goal당 한 번 남긴다 ([[project-wiki]], [[mcp-and-landing-check]]).
+Goal review는 Task가 둘 이상인 Goal의 마지막 Task다(`goal_review.go`). 선행(edge)이 만드는 직렬도와 pending 선행 삭제는 [[deps-graph-width]]에 있다. Goal이 done이 되는 두 자리(마지막 Task 병합, Goal review pass)에서 엔진이 `goals.wiki_request`와 조건부 `landing_check_request` note를 기록한다 ([[project-wiki]], [[mcp-and-landing-check]]).

@@ -16,7 +16,7 @@ description: docs/wiki 위키의 형식 규약, 사서 역할의 요청·실행�
 
 ## 요청과 실행
 
-1. **요청.** Goal이 done이 되는 두 자리(마지막 Task 병합, Goal review pass)에서 엔진이 done 저장 직전에 `{"wiki_request":"<goal>"}` note를 Goal당 한 번 남긴다 (`core/engine/check.go`가 `Store.RequestWiki`를 부르고 `core/store/wiki.go`가 note를 쓴다, [[task-lifecycle]]). 사서가 꺼져 있어도 요청은 남지만 이미 done인 Goal은 소급하지 않는다.
+1. **요청.** Goal이 done이 되는 두 자리(마지막 Task 병합, Goal review pass)에서 엔진이 done 저장 직전에 `Store.RequestWiki`로 `goals.wiki_request` 순서 값을 기록한다 (`core/engine/check.go`, `core/store/wiki.go`, [[task-lifecycle]]). 사서가 꺼져 있어도 요청은 남지만 이미 done인 Goal은 소급하지 않는다. `PendingWiki`는 Task가 있고 모두 done이며 실패 횟수가 2 미만인 요청을 순서대로 고른다. 중단이 아닌 사서 run 실패는 `wiki_failures`를 올리고, main의 trailer로 완료가 확인되면 요청과 실패 횟수를 지운다.
 2. **새 run 조건** (`core/engine/wiki.go`의 `startWiki`): 보조 실행이 허용되고 `roles.librarian`이 설정됐으며 처리 완료도 게시 중도 아닌 요청이 있고 게시 대기 위키 commit이 없을 때 슬롯 밖 worker 하나를 연다. 한 run이 새 요청 전부를 처리하고 시작에 `wiki_goals` note를 먼저 남긴다. 성공한 commit의 게시는 새 사서 run의 admission이나 역할 설정과 독립적이다.
 3. **구축 vs 갱신.** main head에 `docs/wiki/index.md`가 없으면 구축 run(저장소 전체와 Goal 설계를 훑어 첫 위키 작성), 있으면 갱신 run이다. packet에는 모드, Main head, Goal id·제목·Task별 병합 commit, 마지막 `Wiki-Base`부터 위키 밖에서 바뀐 경로(최대 400), Goal별 교훈 쌍 원문(합계 12,000 rune), **정리 목록**, 현재 목차가 든다(`core/engine/wiki.go`의 `wikiPacket`). Goal 설계의 경로나 본문은 싣지 않는다. 발행 설계 문서가 없고 완료된 Goal의 설계 문서(`docs/design/`)도 저장소에서 지워졌으므로, 사서는 실행 자료로 주어지는 Goal 설계·교훈과 현재 코드, `docs/core/`의 정본에서 설계의 결과·이유를 읽는다.
 4. **작업 장소.** main head를 detach한 `.theora/worktrees/wiki`에서 읽고 쓴다. 쓰기는 `docs/wiki/` 아래 `human/` 제외만, 명령 실행은 없다 (`core/agent/paths.go`의 `checkFileWrite`, `core/agent/wiki.go`의 `wikiWritable`).
