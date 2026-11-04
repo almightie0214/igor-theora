@@ -12,8 +12,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 )
 
-// Selection and state changes hold the provider mutex; model, query, and refresh I/O do not (§8.4).
-// This request's attempted set is an account, or an account and model after a usage stop, even if a reset passes meanwhile (§8.4).
+// Selection and state changes hold the provider mutex; model, query, and refresh I/O do not (§8).
+// This request's attempted set is an account, or an account and model after a usage stop or request rejection, even if a reset passes meanwhile (§8).
 func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
 	if ctx.Value(judgeRequestKey{}) != nil {
 		return p.judgeComplete(ctx, req)
@@ -226,7 +226,7 @@ func (p *fileProvider) targetSwitch(req codex.Request, from, to codex.TargetAcco
 }
 
 // Observations stay on the account that sent the request, not a newly selected priority account.
-// A usage stop never writes accounts.state (§8.4).
+// Usage stops and request rejections do not persist account state (§8).
 func (p *fileProvider) accountResult(ctx context.Context, provider, key, model string, result codex.Response, err error) (accountState, string) {
 	if result.Quota != nil {
 		p.saveQuota(ctx, key, *result.Quota)
@@ -239,6 +239,8 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 			p.markAccountActive(provider, key)
 		}
 		return state, ""
+	case "request":
+		return state, key + "\x00" + model
 	case "quota":
 		var reached *codex.ErrQuotaReached
 		if errors.As(err, &reached) && (len(reached.Quota.Windows) > 0 || reached.Quota.CreditState != "") {
@@ -250,7 +252,7 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 		return state, key + "\x00" + model
 	}
 	p.mu.Lock()
-	// Rejection lasts for the child lifetime, so a later success or model denial does not clear it (§8.4).
+	// Credential rejection lasts for the child lifetime, so a later success or model denial does not clear it (§8).
 	prior := p.state.Accounts[key]
 	if prior.State == "rejected" {
 		state = prior
@@ -311,13 +313,17 @@ func (p *fileProvider) selectAccount(provider, model string, tried map[string]bo
 	return nil, "", blocked
 }
 
-// A usage stop is not account exhaustion; only model denial and credit exhaustion take the one-hour cooldown (§8.4).
+// A usage stop is not account exhaustion; only model denial and credit exhaustion take the one-hour cooldown (§8).
 func accountOutcome(result codex.Response, err error, now time.Time) accountState {
+	if err == nil && result.Status == "failed" {
+		err = codex.FailedResponseError(result)
+	}
 	state := accountState{At: now.UTC()}
 	var unsupported *codex.ErrModelUnsupported
 	var credit *codex.ErrCreditExhausted
 	var reached *codex.ErrQuotaReached
 	var rejected *codex.ErrProviderRejected
+	var request *codex.ErrRequestRejected
 	switch {
 	case errors.As(err, &unsupported):
 		state.State, state.Reason = "exhausted", "model_unsupported: "+unsupported.Body
@@ -329,12 +335,8 @@ func accountOutcome(result codex.Response, err error, now time.Time) accountStat
 		state.State, state.Reason = "quota", reached.Body
 	case errors.As(err, &rejected):
 		state.State, state.Reason = "rejected", rejected.Body
-	case err == nil && result.Status == "failed" && result.ErrorCode != "context_length_exceeded":
-		state.State, state.Reason = "rejected", result.Error
-		switch result.ErrorCode {
-		case "usage_limit_reached", "rate_limit_exceeded", "insufficient_quota":
-			state.State = "quota"
-		}
+	case errors.As(err, &request):
+		state.State, state.Reason = "request", request.Body
 	default:
 		return accountState{}
 	}

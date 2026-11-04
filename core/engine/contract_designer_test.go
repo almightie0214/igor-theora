@@ -20,7 +20,7 @@ func TestDesignInputSnapshot(t *testing.T) {
 	t.Run("SaveDraftWidth", caseDesignDraftWidth)
 	t.Run("RelatedGoals", caseDesignRelatedGoals)
 	t.Run("RelatedGoalsErrors", caseDesignRelatedErrors)
-	for _, mode := range []string{"absent", "invalid", "empty fields", "selected", "rejected", "incomplete"} {
+	for _, mode := range []string{"absent", "invalid", "empty fields", "selected", "rejected", "failed", "incomplete"} {
 		testBody := func(t *testing.T) {
 
 			f := newDesignFixture(t, nil)
@@ -40,6 +40,9 @@ func TestDesignInputSnapshot(t *testing.T) {
 				if mode == "incomplete" {
 					return codex.Response{Status: "incomplete"}, nil
 				}
+				if mode == "failed" {
+					return codex.Response{Status: "failed", Error: "refusal"}, nil
+				}
 				return response(toolCall("reply", map[string]any{"text": "selected answer"})), nil
 			})
 			f.tick()
@@ -50,7 +53,9 @@ func TestDesignInputSnapshot(t *testing.T) {
 				if turn.Answer != "selected answer" || turn.Error != "" || f.provider.count("/selected") != 1 {
 					t.Fatal(turn)
 				}
-			case "rejected", "incomplete":
+			case "failed", "incomplete":
+				assertDesignInternalFailure(t, f, turn)
+			case "rejected":
 				if turn.Answer != "" || !f.e.authPaused || f.e.authProvider != "claude" || f.e.authRole().Model != "selected" {
 					t.Fatal(turn, f.e.authProvider, f.e.authRole())
 				}
@@ -61,6 +66,38 @@ func TestDesignInputSnapshot(t *testing.T) {
 			}
 		}
 		t.Run(mode, func(t *testing.T) { synctest.Test(t, testBody) })
+	}
+}
+
+func assertDesignInternalFailure(t *testing.T, f *fixture, turn store.DesignTurn) {
+	runs, err := f.db.Runs(f.waitCtx, designRef(), nil)
+	designOK(t, err)
+	var current store.Run
+	for _, run := range runs {
+		if run.ID == turn.RunID {
+			current = run
+		}
+	}
+	if turn.Answer != "" || !strings.Contains(turn.Error, "internal_error") || current.Status != "failed" || current.Failure != graph.InternalError {
+		t.Fatal("request failure was not terminal internal_error", turn, current)
+	}
+	if f.e.authPaused || f.e.backoff != 0 || !f.e.startAfter.IsZero() {
+		t.Fatal("request failure blocked admission", f.e.authPaused, f.e.backoff, f.e.startAfter)
+	}
+}
+
+func assertDesignProviderWait(t *testing.T, f *fixture, turn store.DesignTurn, auth bool) {
+	runs, err := f.db.Runs(f.waitCtx, designRef(), nil)
+	designOK(t, err)
+	want := graph.ProviderUnavailable
+	if auth {
+		want = graph.ProviderRejected
+	}
+	if len(runs) != 1 || runs[0].ID != turn.RunID || runs[0].Status != "failed" || runs[0].Failure != want {
+		t.Fatal("provider wait lost its failure scope", runs, want)
+	}
+	if f.e.authPaused != auth || (!auth && (f.e.backoff == 0 || f.e.startAfter.IsZero())) {
+		t.Fatal("provider wait has wrong admission scope", f.e.authPaused, f.e.backoff, f.e.startAfter)
 	}
 }
 

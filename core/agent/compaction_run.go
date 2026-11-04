@@ -259,13 +259,13 @@ func ChatCheckpointRequest(spec Spec, prior []byte, removed string) codex.Reques
 func CheckpointRequest(req codex.Request) bool { return len(req.OutputSchema) > 0 }
 
 func checkpointResponseDelta(resp codex.Response) (checkpoint, error) {
+	if resp.Status == "failed" {
+		return checkpoint{}, providerFailure(codex.FailedResponseError(resp))
+	}
 	if resp.Status != "completed" {
-		failure := "provider_rejected"
+		failure := "internal_error"
 		if resp.Status == "incomplete" {
 			failure = "compaction_failed"
-		}
-		if resp.ErrorCode == "context_length_exceeded" {
-			failure = "context_overflow"
 		}
 		return checkpoint{}, &RunError{Failure: failure, Cause: errors.New("checkpoint response: " + resp.Status + " " + resp.Error)}
 	}

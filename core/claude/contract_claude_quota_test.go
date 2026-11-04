@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ func TestClaudeQuota(t *testing.T) {
 		{"ClaudeUnknownWindowIsModelScoped", checkClaudeUnknownWindowIsModelScoped},
 		{"ClaudeRejectedHeadersMergeQuota", checkClaudeRejectedHeadersMergeQuota},
 		{"ClaudeCreditExhausted", checkClaudeCreditExhausted},
+		{"SharedFailureCodes", checkClaudeSharedFailureCodes},
 		{"ClaudeOrganization", checkClaudeOrganization},
 	} {
 		t.Run(scenario.name, scenario.check)
@@ -179,6 +181,45 @@ func checkClaudeCreditExhausted(t *testing.T) {
 	t.Run("other bad requests", assertKeyBadRequests)
 }
 
+func checkClaudeSharedFailureCodes(t *testing.T) {
+	for _, tc := range []struct {
+		code string
+		want error
+	}{
+		{"usage_limit_reached", &codex.ErrQuotaReached{}},
+		{"insufficient_quota", &codex.ErrCreditExhausted{}},
+		{"credit_balance_exhausted", &codex.ErrCreditExhausted{}},
+		{"organization_spend_limit_exceeded", &codex.ErrCreditExhausted{}},
+		{"project_spend_limit_exceeded", &codex.ErrCreditExhausted{}},
+		{"organization_usage_limit_exceeded", &codex.ErrCreditExhausted{}},
+		{"insufficient_credits", &codex.ErrCreditExhausted{}},
+		{"enforced_spend_limit_reached", &codex.ErrCreditExhausted{}},
+		{"usage_not_included", &codex.ErrProviderRejected{}},
+		{"context_length_exceeded", codex.ErrContextOverflow},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			body := []byte(fmt.Sprintf(`{"error":{"details":{"error_code":%q},"message":"diagnostic test-access"}}`, tc.code))
+			_, calls, waits, err := runProviderLimit(t, Options(claudeAuth()), nil, body, 1)
+			streamErr := codex.FailedResponseError(codex.Response{Status: "failed", ErrorCode: tc.code, Error: "diagnostic"})
+			if calls != 1 || len(waits) != 0 {
+				t.Fatalf("calls=%d waits=%v", calls, waits)
+			}
+			for _, got := range []error{err, streamErr} {
+				matches := reflect.TypeOf(got) == reflect.TypeOf(tc.want)
+				if tc.want == codex.ErrContextOverflow {
+					matches = errors.Is(got, tc.want)
+				}
+				if !matches {
+					t.Fatalf("error=%T %v; want %T", got, got, tc.want)
+				}
+			}
+			if !strings.Contains(err.Error(), "diagnostic") || strings.Contains(err.Error(), "test-access") {
+				t.Fatalf("unsafe or missing HTTP diagnostic: %v", err)
+			}
+		})
+	}
+}
+
 func assertKeyBadRequests(t *testing.T) {
 	for _, body := range []string{
 		`{"error":{"message":"bad input"}}`,
@@ -194,7 +235,7 @@ func assertKeyBadRequests(t *testing.T) {
 		opts.URL = server.URL
 		_, err := codex.NewClient(auth, opts).Complete(context.Background(), codex.Request{Model: "claude-test"})
 		server.Close()
-		var rejected *codex.ErrProviderRejected
+		var rejected *codex.ErrRequestRejected
 		if !errors.As(err, &rejected) || rejected.Status != 400 {
 			t.Fatalf("other bad request: %v", err)
 		}

@@ -231,35 +231,75 @@ func checkProviderFailuresAndCancellation(t *testing.T) {
 		t.Fatal("provider called after cancellation")
 	}
 	partial := codex.Response{Status: "incomplete"}
-	s, _ = testSpec(t, partial, partial)
+	s, p = testSpec(t, partial, partial)
 	_, err = Run(context.Background(), s)
-	assertFailure(t, err, "provider_rejected")
+	assertFailure(t, err, "internal_error")
+	if len(p.requests) != 2 || !strings.Contains(err.Error(), "repeated incomplete response") {
+		t.Fatalf("requests=%d error=%v", len(p.requests), err)
+	}
+}
+
+func providerFailureCases() []struct {
+	name, failure string
+	resp          codex.Response
+	cause         error
+} {
+	cases := []struct {
+		name, failure string
+		resp          codex.Response
+		cause         error
+	}{
+		{name: "provider error", failure: "internal_error", cause: errors.New("provider down")},
+		{name: "context error", failure: "context_overflow", cause: codex.ErrContextOverflow},
+		{name: "quota error", failure: "provider_unavailable", cause: &codex.ErrQuotaReached{Body: "usage limit reached"}},
+		{name: "credit error", failure: "provider_unavailable", cause: &codex.ErrCreditExhausted{Status: 429, Body: "no credits remaining"}},
+		{name: "credential error", failure: "provider_rejected", cause: &codex.ErrProviderRejected{Status: 401, Body: "invalid key"}},
+		{name: "request error", failure: "internal_error", cause: &codex.ErrRequestRejected{Status: 400, Body: "invalid model"}},
+		{name: "unknown status", failure: "internal_error", resp: codex.Response{Status: "unexpected"}},
+		{name: "message is not code", failure: "internal_error", resp: codex.Response{Status: "failed", Error: "context_length_exceeded"}},
+	}
+	for _, tc := range []struct{ code, failure string }{
+		{"usage_limit_reached", "provider_unavailable"},
+		{"rate_limit_exceeded", "provider_unavailable"},
+		{"insufficient_quota", "provider_unavailable"},
+		{"credit_balance_exhausted", "provider_unavailable"},
+		{"organization_spend_limit_exceeded", "provider_unavailable"},
+		{"project_spend_limit_exceeded", "provider_unavailable"},
+		{"organization_usage_limit_exceeded", "provider_unavailable"},
+		{"insufficient_credits", "provider_unavailable"},
+		{"enforced_spend_limit_reached", "provider_unavailable"},
+		{"usage_not_included", "provider_rejected"},
+		{"context_length_exceeded", "context_overflow"},
+		{"invalid_model", "internal_error"},
+		{"refusal", "internal_error"},
+		{"content_policy", "internal_error"},
+		{"", "internal_error"},
+	} {
+		cases = append(cases, struct {
+			name, failure string
+			resp          codex.Response
+			cause         error
+		}{name: "failed " + tc.code, failure: tc.failure, resp: codex.Response{Status: "failed", ErrorCode: tc.code, Error: "provider failure details"}})
+	}
+	return cases
 }
 
 func checkContextOverflow(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		resp    codex.Response
-		err     error
-		failure string
-	}{
-		{resp: codex.Response{Status: "failed", ErrorCode: "context_length_exceeded", Error: "too long"}, failure: "context_overflow"},
-		{err: codex.ErrContextOverflow, failure: "context_overflow"},
-		{resp: codex.Response{Status: "failed", ErrorCode: "invalid_model", Error: "bad model"}, failure: "provider_rejected"},
-		{resp: codex.Response{Status: "failed", Error: "context_length_exceeded"}, failure: "provider_rejected"},
-		{err: &codex.ErrProviderRejected{Status: 400, Body: "invalid model"}, failure: "provider_rejected"},
-	} {
-		s, p := testSpec(t, tc.resp)
-		p.err = tc.err
-		s.CacheKey = "g/t/a2/implementer"
-		_, err := Run(context.Background(), s)
-		var failure *RunError
-		if !errors.As(err, &failure) || failure.Failure != tc.failure {
-			t.Fatalf("want %s: %v", tc.failure, err)
-		}
-		if len(p.requests) != 1 || p.requests[0].CacheKey != s.CacheKey {
-			t.Fatalf("cache key not passed: %+v", p.requests)
-		}
+	for _, tc := range providerFailureCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p := testSpec(t, tc.resp)
+			p.err = tc.cause
+			s.CacheKey = "g/t/a2/implementer"
+			_, err := Run(t.Context(), s)
+			assertFailure(t, err, tc.failure)
+			if tc.cause != nil && !errors.Is(err, tc.cause) || tc.resp.Error != "" && !strings.Contains(err.Error(), tc.resp.Error) {
+				t.Fatalf("failure lost provider details: %v", err)
+			}
+			if len(p.requests) != 1 || p.requests[0].CacheKey != s.CacheKey {
+				t.Fatalf("cache key not passed: %+v", p.requests)
+			}
+		})
 	}
 }
 

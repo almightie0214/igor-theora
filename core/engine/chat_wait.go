@@ -34,6 +34,9 @@ func (e *Engine) observeChatWait(ctx context.Context, wait *chatWait, req codex.
 	if wait == nil {
 		return
 	}
+	if err == nil && resp.Status == "failed" {
+		err = codex.FailedResponseError(resp)
+	}
 	if err == nil && resp.Status == "completed" {
 		*wait = chatWait{turn: wait.turn}
 	}
@@ -51,7 +54,7 @@ func (e *Engine) observeChatWait(ctx context.Context, wait *chatWait, req codex.
 		e.wakeAfter(timerCtx, wait.backoff)
 	}
 	var rejected *codex.ErrProviderRejected
-	if errors.As(err, &rejected) || resp.Status == "failed" && resp.ErrorCode != "context_length_exceeded" {
+	if errors.As(err, &rejected) {
 		e.rejectChatWait(wait, req.Provider, role)
 	}
 }

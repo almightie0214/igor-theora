@@ -320,7 +320,10 @@ func (c *Client) rejection(status int, body []byte, secrets []string) error {
 			return &ErrModelUnsupported{Status: status, Body: message}
 		}
 	}
-	return &ErrProviderRejected{Status: status, Body: message}
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return &ErrProviderRejected{Status: status, Body: message}
+	}
+	return &ErrRequestRejected{Status: status, Body: message}
 }
 
 func (c *Client) retryDelay(resp *http.Response, run string, fallback time.Duration, secrets []string) time.Duration {

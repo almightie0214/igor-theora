@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -63,6 +64,9 @@ func withLimitBody(err error, raw []byte, secrets []string) error {
 		out.Body = body
 		return &out
 	default:
+		if errors.Is(err, ErrContextOverflow) {
+			return fmt.Errorf("%w: %s", ErrContextOverflow, body)
+		}
 		return err
 	}
 }
@@ -93,6 +97,14 @@ func limitSecrets(known []string, auth *Auth) []string {
 }
 
 func codexKeyLimit(_ http.Header, body []byte) error {
+	return codexBodyLimit(body)
+}
+
+func codexAccountLimit(_ http.Header, body []byte) error {
+	return codexBodyLimit(body)
+}
+
+func codexBodyLimit(body []byte) error {
 	var payload struct {
 		Error struct {
 			Code string `json:"code"`
@@ -102,32 +114,44 @@ func codexKeyLimit(_ http.Header, body []byte) error {
 	if json.Unmarshal(body, &payload) != nil {
 		return nil
 	}
-	if payload.Error.Type == "insufficient_quota" {
-		return &ErrCreditExhausted{Status: http.StatusTooManyRequests}
+	if err := LimitCodeError(payload.Error.Type); err != nil {
+		return err
 	}
-	switch payload.Error.Code {
-	case "credit_balance_exhausted", "organization_spend_limit_exceeded", "project_spend_limit_exceeded", "organization_usage_limit_exceeded":
-		return &ErrCreditExhausted{Status: http.StatusTooManyRequests}
-	}
-	return nil
+	return LimitCodeError(payload.Error.Code)
 }
 
-// usage_limit_reached is a usage stop whose windows come from the headers; usage_not_included is a rejection.
-func codexAccountLimit(_ http.Header, body []byte) error {
-	var payload struct {
-		Error struct {
-			Type string `json:"type"`
-		} `json:"error"`
-	}
-	if json.Unmarshal(body, &payload) != nil {
-		return nil
-	}
-	switch payload.Error.Type {
+// LimitCodeError leaves unknown codes and rate_limit_exceeded on HTTP retry backoff.
+func LimitCodeError(code string) error {
+	return providerCodeError(code, http.StatusTooManyRequests, "")
+}
+
+func providerCodeError(code string, status int, body string) error {
+	switch code {
 	case "usage_limit_reached":
-		return &ErrQuotaReached{}
+		return &ErrQuotaReached{Body: body}
+	case "insufficient_quota", "credit_balance_exhausted", "organization_spend_limit_exceeded",
+		"project_spend_limit_exceeded", "organization_usage_limit_exceeded", "insufficient_credits", "enforced_spend_limit_reached":
+		return &ErrCreditExhausted{Status: status, Body: body}
 	case "usage_not_included":
-		return &ErrProviderRejected{Status: http.StatusTooManyRequests}
+		return &ErrProviderRejected{Status: status, Body: body}
+	case "context_length_exceeded":
+		return fmt.Errorf("%w: %s", ErrContextOverflow, body)
 	default:
 		return nil
 	}
+}
+
+// FailedResponseError classifies a terminal stream failure without losing its diagnostic.
+func FailedResponseError(resp Response) error {
+	err := providerCodeError(resp.ErrorCode, 0, resp.Error)
+	if resp.ErrorCode == "rate_limit_exceeded" {
+		err = &ErrQuotaReached{Body: resp.Error}
+	}
+	if reached, ok := err.(*ErrQuotaReached); ok && resp.Quota != nil {
+		reached.Quota = *resp.Quota
+	}
+	if err == nil {
+		return &ErrRequestRejected{Body: resp.Error}
+	}
+	return err
 }

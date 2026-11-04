@@ -42,6 +42,7 @@ func TestProviderQuota(t *testing.T) {
 		{"PortalRequestFailures", checkPortalRequestFailures},
 		{"CodexUsageLimitIsQuotaReached", checkCodexUsageLimitIsQuotaReached},
 		{"Plain429KeepsBackoff", checkPlain429KeepsBackoff},
+		{"SharedFailureCodes", checkSharedFailureCodes},
 		{"CompleteAttachesQuotaOnSuccessOnly", checkCompleteAttachesQuotaOnSuccessOnly},
 	} {
 		t.Run(scenario.name, scenario.check)

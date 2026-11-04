@@ -69,7 +69,7 @@ func checkReasoningFailure(t *testing.T, name, reason string) {
 				w.WriteHeader(429)
 				fmt.Fprint(w, `{"error":{"type":"usage_limit_reached"}}`)
 			} else {
-				w.WriteHeader(400)
+				w.WriteHeader(401)
 				fmt.Fprint(w, "A rejected")
 			}
 			return

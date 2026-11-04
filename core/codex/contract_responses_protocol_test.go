@@ -99,6 +99,79 @@ func checkResponsesCacheIdentity(t *testing.T) {
 	}
 }
 
+func checkSharedFailureCodes(t *testing.T) {
+	for _, tc := range []struct {
+		code string
+		want error
+	}{
+		{"usage_limit_reached", &ErrQuotaReached{}},
+		{"insufficient_quota", &ErrCreditExhausted{}},
+		{"credit_balance_exhausted", &ErrCreditExhausted{}},
+		{"organization_spend_limit_exceeded", &ErrCreditExhausted{}},
+		{"project_spend_limit_exceeded", &ErrCreditExhausted{}},
+		{"organization_usage_limit_exceeded", &ErrCreditExhausted{}},
+		{"insufficient_credits", &ErrCreditExhausted{}},
+		{"enforced_spend_limit_reached", &ErrCreditExhausted{}},
+		{"usage_not_included", &ErrProviderRejected{}},
+		{"context_length_exceeded", ErrContextOverflow},
+		{"rate_limit_exceeded", &ErrQuotaReached{}},
+		{"refusal", &ErrRequestRejected{}},
+		{"content_policy", &ErrRequestRejected{}},
+		{"", &ErrRequestRejected{}},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			client, waits := scriptedClient(t, func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprint(w, failedEvent(tc.code, "diagnostic test-access"))
+			})
+			resp, err := client.Complete(t.Context(), Request{Model: "m"})
+			if err != nil || resp.Status != "failed" || len(*waits) != 0 {
+				t.Fatalf("response=%+v waits=%v error=%v", resp, *waits, err)
+			}
+			streamErr := FailedResponseError(resp)
+			assertFailureCode(t, streamErr, tc.want)
+			checkFailureCodeHTTP(t, tc.code, tc.want)
+		})
+	}
+}
+
+func checkFailureCodeHTTP(t *testing.T, code string, want error) {
+	for _, preset := range []struct {
+		name, field string
+		opts        Options
+	}{
+		{"OAuth", "type", CodexOptions(testAuth())},
+		{"OAuth", "code", CodexOptions(testAuth())},
+		{"key", "type", CodexOptions(codexKeyAuth())},
+		{"key", "code", CodexOptions(codexKeyAuth())},
+		{"coral", "code", CoralOptions()},
+	} {
+		t.Run(preset.name+"/"+preset.field, func(t *testing.T) {
+			body := []byte(fmt.Sprintf(`{"error":{%q:%q,"message":"diagnostic test-access"}}`, preset.field, code))
+			_, calls, delays, httpErr := runLimit(t, preset.opts, 429, nil, body, 1)
+			if code == "rate_limit_exceeded" || reflect.TypeOf(want) == reflect.TypeOf(&ErrRequestRejected{}) {
+				if httpErr != nil || calls != 2 || len(delays) != 1 {
+					t.Fatalf("HTTP retry: calls=%d waits=%v error=%v", calls, delays, httpErr)
+				}
+				return
+			}
+			assertFailureCode(t, httpErr, want)
+			if calls != 1 || len(delays) != 0 {
+				t.Fatalf("calls=%d waits=%v", calls, delays)
+			}
+		})
+	}
+}
+
+func assertFailureCode(t *testing.T, got, want error) {
+	t.Helper()
+	if (want == ErrContextOverflow && !errors.Is(got, want)) || (want != ErrContextOverflow && reflect.TypeOf(got) != reflect.TypeOf(want)) {
+		t.Fatalf("error=%T %v; want %T", got, got, want)
+	}
+	if !strings.Contains(got.Error(), "diagnostic") || strings.Contains(got.Error(), "test-access") {
+		t.Fatalf("unsafe or missing diagnostic: %v", got)
+	}
+}
+
 func checkResponsesRefreshOutputLimit(t *testing.T) {
 	for _, enc := range []struct {
 		name string
@@ -304,7 +377,7 @@ func checkResponseModelHeaderErrors(t *testing.T) {
 	}
 	resp.StatusCode, resp.Body = http.StatusBadRequest, io.NopCloser(strings.NewReader("denied"))
 	got, err = client.readResponse(context.Background(), resp, nil, nil)
-	var rejected *ErrProviderRejected
+	var rejected *ErrRequestRejected
 	if !errors.As(err, &rejected) || rejected.Status != http.StatusBadRequest || !reflect.DeepEqual(got, Response{}) {
 		t.Fatalf("rejection response %+v error %v", got, err)
 	}

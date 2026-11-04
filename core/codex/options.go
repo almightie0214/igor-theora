@@ -66,10 +66,7 @@ func CoralOptions() Options {
 		Headers: func(string) map[string]string { return nil },
 		Decode:  decodeWithoutReasoning,
 		Limit: func(_ http.Header, body []byte) error {
-			if responseErrorCode(body) == "insufficient_credits" {
-				return &ErrCreditExhausted{Status: http.StatusTooManyRequests}
-			}
-			return nil
+			return LimitCodeError(responseErrorCode(body))
 		},
 	}
 }
