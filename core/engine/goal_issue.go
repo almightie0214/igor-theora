@@ -149,13 +149,22 @@ func (e *Engine) closeIssue(ctx context.Context, copy store.IssueCopy) error {
 		return nil
 	}
 	text := ""
+	var merges []goalReviewMerge
 	for _, task := range copy.Tasks {
 		if status == "done" {
-			text = "Merged into main: " + task.MergedCommit
+			merges = append(merges, goalReviewMerge{DiffRange: agent.DiffRange{To: task.MergedCommit}})
 		}
 		if status == "closed" && task.Status != graph.Done {
 			text = "Closed: " + strings.TrimPrefix(task.BlockedReason, "closed: ")
 		}
+	}
+	if status == "done" {
+		latest, err := e.latestGoalMerge(ctx, merges, "")
+		if err != nil {
+			e.issueWarn(graph.Task{GoalID: copy.Goal.ID}, "close_commit", nil)
+			return err
+		}
+		text = "Merged into main: " + latest.To
 	}
 	callCtx, cancel := e.deps.Clock.WithTimeout(ctx, 2*time.Minute)
 	records, err := e.deps.Hosting.CloseIssue(callCtx, copy.Goal.Issue, text)

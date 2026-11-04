@@ -53,14 +53,10 @@ func bubblecaseIssueReviewFields(t *testing.T) {
 
 func caseIssueClosedWhenLastTaskDone(t *testing.T) {
 	t.Parallel()
-	for _, reviewed := range []bool{false, true} {
+	for _, mode := range []string{"single", "review", "updated-review"} {
 		for _, failed := range []bool{false, true} {
-			t.Run(fmt.Sprintf("review=%t/failure=%t", reviewed, failed), fixtureBubble(func(t *testing.T) {
-				tasks := oneTask()
-				if reviewed {
-					tasks = twoReviewTasks()
-				}
-				f := newFixture(t, tasks, nil)
+			t.Run(fmt.Sprintf("%s/failure=%t", mode, failed), fixtureBubble(func(t *testing.T) {
+				f := issueCloseFixture(t, mode)
 				h := setIssueHost(f)
 				if failed {
 					h.fail = "close"
@@ -68,8 +64,14 @@ func caseIssueClosedWhenLastTaskDone(t *testing.T) {
 				f.done()
 				waitIssueCopy(f)
 				last := "t1"
-				if reviewed {
+				if mode != "single" {
 					last = "goal-review"
+				}
+				if mode == "updated-review" {
+					review, added := f.task(last), f.task("t3")
+					if review.Seq >= added.Seq || review.MergedCommit == added.MergedCommit || len(runsAt(f.runs(last), "merge")) != 1 {
+						t.Fatal("expected final review fix after later-registered Task", review, added)
+					}
 				}
 				if len(h.closes) != 1 || h.closes[0] != "Merged into main: "+f.task(last).MergedCommit {
 					t.Fatal(h.closes)
@@ -90,6 +92,25 @@ func caseIssueClosedWhenLastTaskDone(t *testing.T) {
 			}))
 		}
 	}
+}
+
+func issueCloseFixture(t *testing.T, mode string) *fixture {
+	tasks := oneTask()
+	if mode != "single" {
+		tasks = twoReviewTasks()
+	}
+	f := newFixture(t, tasks, nil)
+	if mode == "updated-review" {
+		patch := []byte(`{"id":"g1","add":[{"id":"t3","title":"Added Task","spec":"Implement t3","touches":["t3.txt"],"allowed":["t3.txt"]}]}`)
+		if _, err := f.db.UpdateGoal(f.ctx, patch, "human"); err != nil {
+			t.Fatal(err)
+		}
+		setGoalFindings(f)
+		f.provider.set("goal-review/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+			return goalFixedSubmit("final review fix\n", currentRoundHasFindings(req)), nil
+		})
+	}
+	return f
 }
 
 func assertIssueCloseState(t *testing.T, f *fixture, failed bool) {

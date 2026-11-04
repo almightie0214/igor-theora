@@ -408,11 +408,12 @@ func (e *Engine) goalReviewMissed(ctx context.Context, merges []goalReviewMerge,
 	return missed, nil
 }
 
+// An empty file selects across all merges, using recorded commits rather than registration or run order.
 func (e *Engine) latestGoalMerge(ctx context.Context, merges []goalReviewMerge, file string) (*goalReviewMerge, error) {
 	var latest *goalReviewMerge
 	for i := range merges {
 		merge := &merges[i]
-		if !slices.Contains(merge.Files, file) {
+		if file != "" && !slices.Contains(merge.Files, file) {
 			continue
 		}
 		if latest != nil {
