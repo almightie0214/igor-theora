@@ -122,6 +122,13 @@ func (e *Engine) gradePacket(ctx context.Context, a *attemptState) error {
 		a.submit = &submit
 	}
 	a.submit.Dispositions = nil
+	value, err := reviewEvidence(runs, a.candidate)
+	if err != nil {
+		return err
+	}
+	if value != nil {
+		a.checks = value.Checks
+	}
 	if err := loadAssetCapture(a, runs); err != nil {
 		return err
 	}

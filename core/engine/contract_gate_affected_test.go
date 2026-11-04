@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -161,12 +162,66 @@ func TestGateTaskChecks(t *testing.T) {
 		t.Run("unchanged_"+mode, parallelFixtureBubble(func(t *testing.T) { checkUnchangedChecks(t, mode) }))
 	}
 	t.Run("packages", checkTaskCheckPackages)
+	for _, mode := range []string{"valid", "absent", "invalid"} {
+		t.Run("timeout_"+mode, parallelFixtureBubble(func(t *testing.T) { checkCandidateTimeout(t, mode) }))
+	}
 	for _, mode := range []string{"review_pass", "review_fail", "requestless_fix"} {
 		t.Run("restart_"+mode, parallelFixtureBubble(func(t *testing.T) { checkTaskChecksRestart(t, mode) }))
 	}
 	t.Run("earlier_results", checkEarlierCheckResults)
 	for _, check := range []string{"A", "B"} {
 		t.Run("reused_review_restart_"+check, parallelFixtureBubble(func(t *testing.T) { checkReusedReviewRestart(t, check) }))
+	}
+}
+
+type candidateTimeoutGate struct{ timeouts []time.Duration }
+
+func (g *candidateTimeoutGate) Run(ctx context.Context, dir string, commands [][]string, opts gate.Options) (gate.Report, error) {
+	g.timeouts = append(g.timeouts, opts.Timeout)
+	return (scriptGate{}).Run(ctx, dir, commands, opts)
+}
+
+func checkCandidateTimeout(t *testing.T, mode string) {
+	tasks := oneTask()
+	tasks[0].Checks = [][]string{gateArgs("pass")}
+	f := newFixture(t, tasks, nil)
+	definition := `{"timeout":"60m","commands":[["fixture","pass"]]}`
+	if mode == "invalid" {
+		definition = `{"timeout":"60m","commands":[]}`
+	}
+	f.base = f.commit(map[string]string{"theora.gate.json": definition})
+	f.moveMain(f.base)
+	if mode == "absent" {
+		removeFixtureGate(t, f)
+	}
+	g := &candidateTimeoutGate{}
+	f.e.deps.Gate = g
+	f.e.deps.Limits.MaxFixRounds = 1
+	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("t1"), nil)
+	cause := f.e.runAttemptStages(f.ctx, a, true)
+	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
+	want := []time.Duration{0}
+	if mode == "valid" {
+		want = []time.Duration{time.Hour, time.Hour}
+	}
+	if !reflect.DeepEqual(g.timeouts, want) {
+		t.Fatalf("candidate checks and project gate timeouts=%v want=%v", g.timeouts, want)
+	}
+	reviews := runsAt(f.runs("t1"), "review")
+	if len(reviews) != 1 || reviews[0].Status != "succeeded" || f.provider.count("t1/reviewer") != 1 {
+		t.Fatalf("definition prevented candidate checks or review: %+v", reviews)
+	}
+	requireText(t, reviews[0].Result, `"argv":["fixture","pass"]`, `"exit_code":0`)
+	if mode == "invalid" {
+		gates := runsAt(f.runs("t1"), "gate")
+		if failure(cause) != graph.GateFailed || len(gates) != 1 || gates[0].Failure != graph.GateFailed {
+			t.Fatalf("invalid definition did not fail after review: %+v %v", gates, cause)
+		}
+		requireText(t, gates[0].Result, "gate.commands must contain at least one command")
+	} else if cause != nil {
+		t.Fatal(cause)
 	}
 }
 
@@ -313,6 +368,36 @@ func TestAdjacentBaseCheck(t *testing.T) {
 	t.Run("reset", checkAdjacentBaseReset)
 	t.Run("test_argv_changed", checkAdjacentTestArgv)
 	t.Run("stored_denied", checkAdjacentStoredDenied)
+	t.Run("prepare_feedback", parallelFixtureBubble(checkAdjacentPrepareFeedback))
+}
+
+func checkAdjacentPrepareFeedback(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	f.base = f.commit(map[string]string{"pkg/cause.go": "bad\n", "pkg/other.go": "bad\n"})
+	f.moveMain(f.base)
+	f.e.deps.Git = adjacentGit{Git: f.git, mode: "add_error"}
+	f.e.deps.Limits.MaxFixRounds = 2
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 1 {
+			requireText(t, req.Items[len(req.Items)-1].Text, "# Round 2", "# Gate output", "base worktree creation failed")
+		}
+		return adjacentSubmit("pass"), nil
+	})
+	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("t1"), nil)
+	cause := f.e.runAttemptStages(f.ctx, a, true)
+	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
+	reviews := runsAt(f.runs("t1"), "review")
+	if failure(cause) != graph.GateFailed || len(reviews) != 2 || f.provider.count("t1/implementer") != 2 {
+		t.Fatalf("preparation failure did not open its fix round: %+v %v", reviews, cause)
+	}
+	for _, run := range reviews {
+		requireText(t, run.Result, "candidate_checks", "base worktree creation failed")
+	}
+	if f.provider.count("t1/reviewer") != 0 || len(runsAt(f.runs("t1"), "gate")) != 0 {
+		t.Fatal("failed preparation reached a reviewer or project gate")
+	}
 }
 
 func checkAdjacentStoredDenied(t *testing.T) {
@@ -561,6 +646,9 @@ func checkAdjacentBaseRuns(t *testing.T, f *fixture, mode string, failed bool) {
 		}
 		if mode == "base_pass" {
 			requireText(t, checks[0].Result, "regression check passes without fix")
+		}
+		if mode == "add_error" {
+			requireText(t, checks[0].Result, "base worktree creation failed")
 		}
 	} else {
 		checkAdjacentPassingRuns(t, f, mode, checks[0], rows)

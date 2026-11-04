@@ -34,8 +34,8 @@ func (e *Engine) advisorOutput(ctx context.Context, a *attemptState, id int64, r
 		return "", err
 	}
 	run := runByID(runs, runID)
-	// Candidate checks fail inside the review stage, so the source run's own output is eligible as well as a gate run.
-	if runByID(runs, source.ID) == nil || run == nil || run.ParentRun != 0 || run.FinishedAt.IsZero() || (run.ID != source.ID && run.Stage != "gate") {
+	// Failure history includes candidate checks from earlier review rounds as well as project gates.
+	if runByID(runs, source.ID) == nil || run == nil || run.ParentRun != 0 || run.FinishedAt.IsZero() || (run.Stage != "gate" && run.Stage != "review") {
 		return "", fmt.Errorf("unknown advisor call_id %q", callID)
 	}
 	return e.deps.Store.ToolOutput(ctx, ref(task), callID)

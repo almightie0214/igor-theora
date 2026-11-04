@@ -52,10 +52,6 @@ func (e *Engine) roundStages(ctx context.Context, a *attemptState) error {
 			return nil
 		}
 		a.mergedGateDue = false
-		entry = "review"
-	}
-	if entry == "gate" {
-		return e.roundGate(ctx, a)
 	}
 	if err := e.stage(ctx, a, "review", func() error { return e.reviewRound(ctx, a) }); err != nil {
 		return err

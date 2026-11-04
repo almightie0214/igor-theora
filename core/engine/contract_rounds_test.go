@@ -82,6 +82,10 @@ func bubblecaseReviewRejectionThenPass(t *testing.T) {
 	if f.provider.count("t1/reviewer") != 2 || f.task("t1").Attempt != 1 {
 		t.Fatalf("review flow did not complete within attempt: %+v", f.task("t1"))
 	}
+	gates := runsAt(f.runs("t1"), "gate")
+	if len(gates) != 1 || gates[0].Round != 2 || gates[0].Status != "succeeded" {
+		t.Fatalf("rejected round ran a gate: %+v", gates)
+	}
 }
 
 func caseRoundsExhaustedConsumeAttempt(t *testing.T) {

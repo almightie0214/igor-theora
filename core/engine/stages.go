@@ -236,6 +236,11 @@ func (e *Engine) gateAbsent(ctx context.Context, commit string) (bool, error) {
 	return false, err
 }
 
+// Parsing errors are deferred to the project gate; I/O failures still stop a caller that needs the definition.
+type gateDefinitionError struct{ error }
+
+func (err *gateDefinitionError) Unwrap() error { return err.error }
+
 func (e *Engine) loadGate(ctx context.Context, commit string) (config.Gate, error) {
 	data, err := e.deps.Git.FileAt(ctx, commit, "theora.gate.json")
 	if err != nil {
@@ -243,7 +248,7 @@ func (e *Engine) loadGate(ctx context.Context, commit string) (config.Gate, erro
 	}
 	definition, err := config.ParseGate(data)
 	if err != nil {
-		return config.Gate{}, fmt.Errorf("parse theora.gate.json at %s: %w", commit, err)
+		return config.Gate{}, &gateDefinitionError{fmt.Errorf("parse theora.gate.json at %s: %w", commit, err)}
 	}
 	return definition, nil
 }

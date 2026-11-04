@@ -97,6 +97,7 @@ func caseCompareGrade(t *testing.T) {
 	for _, verdict := range []string{"pass", "changes_requested"} {
 		bubble := func(t *testing.T) {
 			f := newCompareFixture(t, "t1")
+			scopeSQL(t, f, "UPDATE tasks SET checks=? WHERE goal_id=? AND id='t1'", briefJSON([][]string{gateArgs("pass", "grade-check")}), f.goalID)
 			arm := compareArmSetup(t, f)
 			meta, err := json.Marshal(arm.compare)
 			if err != nil {
@@ -175,6 +176,15 @@ func checkGradeRequest(t *testing.T, f *fixture, req codex.Request) error {
 		t.Error("grade lost fixed model or candidate", req, run, task)
 	}
 	requireText(t, requestText(req), "Diff: "+f.base+".."+task.MergedCommit, "base_commit: "+f.base)
+	reviews := runsAt(rows, "review")
+	if len(reviews) == 0 || reviews[len(reviews)-1].Status != "succeeded" || reviews[len(reviews)-1].CandidateCommit != task.MergedCommit {
+		err := fmt.Errorf("grade candidate has no successful review: %+v", reviews)
+		t.Error(err)
+		return err
+	}
+	_, checks, _ := strings.Cut(requestText(req), "Candidate checks:\n")
+	checks, _, _ = strings.Cut(checks, "# Implementer claims")
+	requireText(t, checks, `["fixture" "pass" "grade-check"]: exit 0`, fmt.Sprintf(`read_output "gate-%d-1"`, reviews[len(reviews)-1].ID))
 	if strings.Contains(requestText(req), "# Prior findings") || strings.Contains(req.Instructions, "Arm reviewer contract") {
 		t.Error("grade inherited arm review history or contract")
 	}

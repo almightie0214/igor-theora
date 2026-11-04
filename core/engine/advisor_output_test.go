@@ -16,7 +16,7 @@ import (
 )
 
 func checkAttemptAdviceOutput(t *testing.T) {
-	for _, stage := range []string{"gate", "merge", "merge tree", "review"} {
+	for _, stage := range []string{"gate", "merge", "merge tree", "review", "prior review"} {
 		t.Run(stage+" raw output", fixtureBubble(func(t *testing.T) { checkFailureGateOutput(t, stage) }))
 	}
 	for _, kind := range []string{"decision", "question"} {
@@ -31,7 +31,7 @@ func failureGateOutputFixture(t *testing.T, stage string) (*fixture, *attemptSta
 		t.Fatal(err)
 	}
 	opened := "gate"
-	if stage == "review" {
+	if stage == "review" || stage == "prior review" {
 		opened = "review"
 	}
 	if err := f.e.openStage(f.ctx, a, opened); err != nil {
@@ -54,6 +54,9 @@ func failureGateOutputFixture(t *testing.T, stage string) (*fixture, *attemptSta
 	if err := f.db.FinishRun(f.ctx, gateID, status, fail, string(data), f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
+	if stage == "prior review" {
+		finalAdviceGate(t, f, a)
+	}
 	if stage == "merge" || stage == "merge tree" {
 		if err := f.e.openStage(f.ctx, a, "merge"); err != nil {
 			t.Fatal(err)
@@ -68,6 +71,23 @@ func failureGateOutputFixture(t *testing.T, stage string) (*fixture, *attemptSta
 		}
 	}
 	return f, a, gateID, blocked
+}
+
+// A later round can exhaust the attempt after an earlier candidate-check failure.
+func finalAdviceGate(t *testing.T, f *fixture, a *attemptState) {
+	a.round++
+	if err := f.e.openStage(f.ctx, a, "gate"); err != nil {
+		t.Fatal(err)
+	}
+	last := gate.CommandResult{Argv: []string{"fixture", "final gate"}, ExitCode: 1}
+	appendAdvisorOutput(t, f, a.runID, last)
+	data, err := json.Marshal(map[string]any{"passed": false, "output": gate.Summary(gate.Report{Commands: []gate.CommandResult{last}}, a.runID, "", nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.FinishRun(f.ctx, a.runID, "failed", graph.GateFailed, string(data), f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func nestedAdviceGate(t *testing.T, f *fixture, a *attemptState, command gate.CommandResult) int64 {
@@ -95,6 +115,9 @@ func checkFailureGateOutput(t *testing.T, stage string) {
 		switch n {
 		case 0:
 			requireText(t, requestText(req), fmt.Sprintf("Parent run: %d", a.runID), callID)
+			if stage == "prior review" {
+				requireText(t, requestText(req), "# Failure execution history", fmt.Sprintf("run %d / parent 0 / stage review / round 1 / failed / gate_failed", gateID), fmt.Sprintf("run %d / parent 0 / stage gate / round 2 / failed / gate_failed", a.runID))
+			}
 			if strings.Contains(requestText(req), "FIRST-RAW-ONLY") {
 				t.Error("fixture did not omit the raw diagnostic from its summary")
 			}
@@ -136,15 +159,28 @@ func adviceOutputBoundaries(t *testing.T, f *fixture, a *attemptState) []string 
 		{GoalID: "other", TaskID: "other", Attempt: 1, Stage: "gate"},
 		{GoalID: "g1", TaskID: "t1", Attempt: 2, Stage: "gate"},
 		{GoalID: "g1", TaskID: "t1", Attempt: 1, Stage: "gate", ParentRun: a.runID},
+		{GoalID: "other", TaskID: "other", Attempt: 1, Stage: "review"},
+		{GoalID: "g1", TaskID: "t1", Attempt: 2, Stage: "review"},
+		{GoalID: "g1", TaskID: "t1", Attempt: 1, Stage: "review", ParentRun: a.runID},
+		{GoalID: "g1", TaskID: "t1", Attempt: 1, Stage: "review", Status: "running"},
+		{GoalID: "g1", TaskID: "t1", Attempt: 1, Stage: "review", Status: "ordinary output"},
 	} {
+		mode := row.Status
+		row.Status = "running"
 		row.Round, row.StartedAt = 1, f.clock.Now()
 		id, err := f.db.StartRun(f.ctx, row)
 		if err != nil {
 			t.Fatal(err)
 		}
-		appendAdvisorOutput(t, f, id, gate.CommandResult{Argv: []string{"private"}, Stdout: []byte("PRIVATE-OUTPUT")})
-		if err := f.db.FinishRun(f.ctx, id, "succeeded", "", "{}", f.clock.Now()); err != nil {
-			t.Fatal(err)
+		if mode == "ordinary output" {
+			appendAdvisorOutput(t, f, id, map[string]any{"call_id": "reviewer-private", "output": "PRIVATE-OUTPUT", "Stdout": []byte("PRIVATE-OUTPUT")})
+		} else {
+			appendAdvisorOutput(t, f, id, gate.CommandResult{Argv: []string{"private"}, Stdout: []byte("PRIVATE-OUTPUT")})
+		}
+		if mode != "running" {
+			if err := f.db.FinishRun(f.ctx, id, "succeeded", "", "{}", f.clock.Now()); err != nil {
+				t.Fatal(err)
+			}
 		}
 		ids = append(ids, fmt.Sprintf("gate-%d-1", id))
 	}
