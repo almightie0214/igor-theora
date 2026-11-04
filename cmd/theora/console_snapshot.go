@@ -309,6 +309,9 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	// Engine observation errors must not hide readable project data.
+	parent, _ := readParentState()
+	pid, _ := consoleEngineProcess(parent)
 	gs, ts := []consoleRow{}, []consoleRow{}
 	for _, g := range goals {
 		tasks := byGoal[g.ID]
@@ -327,7 +330,7 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 			row["updated_at"] = details[key].UpdatedAt
 			run, ok := active[g.ID+"/"+t.ID]
 			consoleRunStage(row, t, run, ok)
-			consoleExecutionRow(control, row, t, details[key].Execution, run, ok)
+			consoleExecutionRow(control, row, t, details[key].Execution, run, ok, pid > 0)
 			ts = append(ts, row)
 		}
 		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "priority": g.Priority, "summary": g.Summary, "status": status, "closed": status == "closed", "stopped": g.Stopped, "done": done, "total": len(tasks), "issue": g.Issue, "issue_close_failed": issueFailure})
@@ -455,14 +458,10 @@ func consoleEngineAt(ctx context.Context, project, current, binary string, metad
 	}
 	var revision string
 	_ = json.Unmarshal(state["binary_revision"], &revision)
-	pid := 0
-	_, _ = fmt.Sscanf(uiRunState(), "running %d", &pid)
-	status, restarting := "stopped", false
-	if pid > 0 || parent.PID > 0 && processAlive(parent.PID) {
+	pid, restarting := consoleEngineProcess(parent)
+	status := "stopped"
+	if pid > 0 {
 		status = "running"
-		if pid == 0 {
-			pid, restarting = parent.PID, true
-		}
 	}
 	row := consoleRow{"rebuild": nil, "state": status, "pid": pid, "restarting": restarting, "revision": revision, "ui_revision": current, "ui_page": consolePageHash, "ui_style": consoleStyleHash, "next_ready": false, "restarts": parent.Restarts, "last_exit": parent.LastExit, "stopped_at": parent.StoppedAt, "stop_reason": parent.StopReason, "auth_paused": nil, "push_failed": nil}
 	if raw := state["auth_paused"]; len(raw) > 0 && string(raw) != "null" {
@@ -491,6 +490,17 @@ func consoleEngineAt(ctx context.Context, project, current, binary string, metad
 	row["next_ready"] = consoleNextReady(ctx, source, current, binary, parent, metadata)
 	consoleEngineUpdate(state, row)
 	return row, nil
+}
+
+// A live parent owns execution even while its child is restarting.
+func consoleEngineProcess(parent parentState) (pid int, restarting bool) {
+	if endpoint, err := readExecutionEndpoint(); err == nil {
+		return endpoint.PID, false
+	}
+	if parent.PID > 0 && processAlive(parent.PID) {
+		return parent.PID, true
+	}
+	return 0, false
 }
 
 func consoleEngineUpdate(state map[string]json.RawMessage, row consoleRow) {

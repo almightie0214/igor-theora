@@ -14,18 +14,20 @@ func consoleExecutionControl(c store.ExecutionControl) consoleRow {
 	return consoleRow{"supported": true, "available": true, "auto_start": c.AutoStart, "generation": c.Generation}
 }
 
-// Activity is an open running Task or a Goal-review run, not selection alone.
+// Activity follows the live engine's Task ownership, not open runs or selection.
 func consoleExecutionTask(ctx context.Context, s *store.Store, c store.ExecutionControl, row consoleRow, task graph.Task, run store.Run, open bool) error {
 	state, err := s.TaskExecution(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID})
 	if err != nil {
 		return err
 	}
-	consoleExecutionRow(c, row, task, state, run, open)
+	parent, _ := readParentState()
+	pid, _ := consoleEngineProcess(parent)
+	consoleExecutionRow(c, row, task, state, run, open, pid > 0)
 	return nil
 }
 
-func consoleExecutionRow(c store.ExecutionControl, row consoleRow, task graph.Task, state store.TaskExecution, run store.Run, open bool) {
-	active := open && task.Status == graph.Running
+func consoleExecutionRow(c store.ExecutionControl, row consoleRow, task graph.Task, state store.TaskExecution, run store.Run, open, engineLive bool) {
+	active := engineLive && task.Status == graph.Running
 	background := state.GoalReviewRunID != 0 && (task.Status == graph.ReadyStatus || task.Status == graph.Running)
 	active = active || background
 	stopping := (active || task.Status == graph.Running) && !state.Selected
@@ -35,7 +37,7 @@ func consoleExecutionRow(c store.ExecutionControl, row consoleRow, task graph.Ta
 		row["stage"], row["round"] = "goal_review", 0
 	}
 	runID := int64(0)
-	if active {
+	if active && open {
 		runID = run.ID
 	}
 	if background {
