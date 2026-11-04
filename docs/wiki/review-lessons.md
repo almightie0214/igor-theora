@@ -8,6 +8,11 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 
 > 이 페이지는 사서 작업 중 파일을 잘못 덮어써서 일부 절의 항목을 복원하지 못한 상태다. 아래에 남은 항목은 덮어쓰기 전에 읽은 내용을 옮긴 것이고, 이 목록에 없는 과거 항목(특히 콘솔 제스처·입력부·보드 화면 계열)의 원문은 git 이력의 이전 판본에 있다. 다른 위키 페이지가 가리키는 `L…` id 중 여기 없는 것은 그 판본을 본다.
 
+## 테스트 대기와 근거 전달 ([[gate-and-quality-rules]])
+
+- **L226.0 — 제출 메모가 원인 판정까지 전달된다고 가정하지 않는다.** 교훈 자료에 따르면 원인 판정 packet에는 dispositions의 Reason/Cause만 전달되어, 별도 notes나 summary의 일회성 재현 근거가 누락됐다. 판정에 필요한 실행 범위와 결과는 실제 전달되는 소유 필드에 담아야 한다. 자료가 구분한 과거 실행과 현재 후보의 대응은 현재 HEAD에서 새로 실행했다는 뜻이 아니다.
+- **L226.1 — 안쪽 helper 표시만으로 바깥 fixture의 실패 줄까지 건너뛰지 않는다.** `newUIShutdown`·`uiExitFixture`와 같은 준비 대기 래퍼에도 `t.Helper()`가 필요하다. 같은 형태의 `awaitScopeResponse`도 표시한다 (`cmd/theora/ui_lifecycle_contract_test.go`, `cmd/theora/console_chat_scope_test.go`). 교훈 자료는 임시 재현을 기록하며, 이 위키는 다시 실행하지 않았다.
+
 ## 포털 계정과 응답 투영 ([[providers-and-accounts]])
 
 - **L18008.0 — 공통 행과 외부 응답은 같은 계약이 아니다.** `consoleAccount`의 `portal` 필드는 설정의 계정 행에 있지만, `consoleQuotas`는 필요한 필드만 새 행으로 구성해 `/api/quotas`에 내보낸다 (`cmd/theora/console_accounts.go`, `cmd/theora/console_settings.go`). 교훈 자료는 포털 필드가 양쪽에 있다고 가정한 문서와 형제 설명을 실제 투영에 맞게 수정했다고 기록한다. 이 위키는 검사를 다시 실행하지 않았다.
@@ -112,7 +117,7 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 
 ## 반복 판정의 기억 키 ([[project-wiki]], [[engine-process]])
 
-- **L18977.0 — 판정을 기억하는 키는 판정의 입력 전부를 덮어야 한다.** `cleanup-perf-verify/wiki-repeat-skip`의 첫 시도는 위키 시작 판정(`startWiki`)을 `(head, requests)` 쌍으로만 기억했고, 게시 대기 run이 있어서 시작하지 않은 판정까지 그 키로 기억했다. 그러나 이 판정은 게시 대기 run의 존재와 상태라는 세 번째 입력에도 달려 있다. 게시가 그 run을 올리거나 충돌로 `wiki_dropped`로 버려도 head와 `PendingWiki` 결과는 그대로여서, 잠금 때문에 게시가 미뤄진 tick에서 기억이 생기면 다음 tick에 버려진 Goal이 새 사서 run으로 돌아오지 않았다(DESIGN §16 반복 판정 예산과 [[project-wiki]]의 충돌 폐기 뒤 같은 Goal 재요청 계약). 고친 자리는 판정을 소유한 `core/engine/wiki.go`의 `startWiki`다. 대기 run을 만나면 기억하지 않고 돌아가며, 기억은 대기 run이 없고 남은 Goal이 없을 때만 세운다. 먼저 `contract_wiki_publish_test.go`에 `conflict-after-lock` 행을 넣어 실패를 확인했다고 자료는 적는다. 같은 원인의 형제 자리인 게시 판정 `wikiSynced`(`judgeWiki`)는 head만으로 키잉되지만 그 판정이 history와 새 run 시작으로만 바뀌고 `startWiki`·`resetWiki`가 지우므로 그대로 두었고, 게시 쪽에서 `wikiSynced`를 지우는 코드는 실험에서 무효라 넣지 않았다고 자료는 적는다. 이 위키는 테스트를 다시 실행하지 않았다.
+- **L18977.0 — 판정을 기억하는 키는 판정의 입력 전부를 덮어야 한다.** `cleanup-perf-verify/wiki-repeat-skip`의 첫 시도는 위키 시작 판정(`startWiki`)을 `(head, requests)` 쌍으로만 기억했고, 게시 대기 run이 있어서 시작하지 않은 판정까지 그 키로 기억했다. 그러나 이 판정은 게시 대기 run의 존재와 상태라는 세 번째 입력에도 달려 있다. 게시가 그 run을 올리거나 충돌로 `wiki_dropped`로 버려도 head와 `PendingWiki` 결과는 그대로여서, 잠금 때문에 게시가 미뤄진 tick에서 기억이 생기면 다음 tick에 버려진 Goal이 새 사서 run으로 돌아오지 않았다(DESIGN §16 반복 판정 예산과 [[project-wiki]]의 충돌 폐기 뒤 같은 Goal 재요청 계약). 현재 `core/engine/wiki.go`의 `startWiki`는 대기 run을 만나면 판정을 기억하지 않고 게시 job을 연다. 대기가 없고 완료됐거나 시작할 수 없을 때의 기억에는 `canStart`도 포함한다 ([[project-wiki]]). 자료는 `contract_wiki_publish_test.go`의 `conflict-after-lock` 행으로 실패를 확인했다고 적는다. 이 위키는 테스트를 다시 실행하지 않았다.
 
 ## 재시작·실패 선택·Git 저널 축소 ([[fresh-attempt]], [[task-lifecycle]], [[task-git-state]])
 

@@ -24,7 +24,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[roles-and-agent-loop]] — 여섯 설정 역할(필수는 구현자·검토자 둘)과 advisor·cause·designer, 없어진 보고자·조율자(이력 분기 없음), 계약 조립과 Theora 저장소 규칙(`theora.md`)의 `go.mod` module 판정, 모델 루프와 증분 요청 기록(`Keep`/`Append`), `search` 도구의 worktree 기준 파일 목록, 캐시 유지 Refresh가 나가는 세 군데와 비용 상한
 - [[implementation-decisions]] — 구현자의 비종료 `record_decision`과 결정 파일, 경로 승인 대신 범위 검토, 지워진 현재 실행 revision 관측
 - [[agent-assets]] — 구현자 도구·스킬 후보의 격리 저장·제한된 읽기·실행, 별도 사본 없는 manifest 고정(저장 디렉터리를 검토가 직접 읽음), done 뒤 홈 게시, 관련성 기반 스킬 선택
-- [[gate-and-quality-rules]] — gate 정의와 이 저장소의 직접 `go test` 검사(`-count=1` 없이 테스트 캐시 사용), 규모 예산 폐지·구조 상한과 자동 예외 셋뿐인 구조 검사, 금지 어휘 검사 없음, 테스트 계약 규칙, 정책 검사의 `-trimpath` 도구체인 루트 준비, 테스트 대역의 `FailNow` 금지와 신호 규칙, 엔진 테스트의 가짜 시계 `remaining`(시계를 밀지 않고 시간 상한 부재 확인)
+- [[gate-and-quality-rules]] — gate·구조와 테스트 계약, 명령 테스트의 기한·정리, 대역의 `FailNow` 금지, 엔진 가짜 시계와 정책 검사 도구체인
 - [[engine-test-stall]] — 엔진 fixture 테스트가 `synctest` bubble 안에서 마감 없이 돌고 막힘은 deadlock·반복은 wake+provider 활동 수 상한(1000)으로 끊는 구조, `Deps.Listen`/`DialContext` 주입점과 65536 이상 포트의 메모리 네트워크, 하지 않은 것
 - [[gate-reuse-and-task-checks]] — round 순서 capture→review→gate→merge, review 단계에서 reviewer 전에 도는 후보 전용 검사(Task checks·2a 쌍)의 실패 경로·증거 연결(리뷰 결과·심판·advisor), 이전 round 통과 패키지 재사용 조건, gate의 `-count=1` 제거 영향, engine↔gitops 테스트 소유권, 재발 방지 검사
 - [[gitops-test-structure]] — `core/gitops` 테스트의 TestMain 환경 격리(`testRootDir`)·한 번 만든 기준 저장소 복사(`baselineRepository`)·저장소 소유 단위 `t.Parallel`, 직렬로 남는 환경 검사, 저장소 없이 검사하는 URL 판단, checkout 밖 빈 폴더로 하는 저장소 없음 검사(`InspectProject`)
@@ -71,7 +71,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 
 ## 지식 체계와 기록
 
-- [[project-wiki]] — 이 위키의 형식 규약, 사서 역할, 제출 검사, 게시, 반복 판정 기억(`wikiSynced`·`wikiIdle`), 사람 페이지 경계
+- [[project-wiki]] — 형식 규약, 사서 역할, 제출 검사, 백그라운드 게시와 반복 판정 기억(`wikiIdle`), 사람 페이지 경계
 - [[operator-guides]] — README·운영 브리프(다섯 절)·AGENTS.md가 맡는 일의 분리, 사람이 하는 일과 엔진이 하는 일의 구별, 현행 참조와 문구 고정 테스트 결정
 - [[feature-owned-files]] — 독립 기능의 수정이 기능 소유 파일에서 끝나도록 agent·engine 선언과 콘솔 행 구성·쓰기 실행기를 나눈 결과, 하지 않은 것, 대기 감소 확인 범위
 - [[review-lessons]] — 리뷰 지적에서 얻은 깨진 가정과 현재 지켜야 할 경계

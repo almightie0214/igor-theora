@@ -61,7 +61,7 @@ bubble은 돌고 있는 goroutine이 있는 반복을 감지하지 못한다. �
 - 테스트 쪽에서 실제 listener를 여는 것을 막는 금지 import·호출 목록은 두지 않는다. 형태가 끝없이 늘어 우회된다는 이유다. 대신 메모리 네트워크를 대역 서버의 유일한 생성 함수로 제공하고 skill 문서에 이유(실제 I/O 대기는 durable 막힘이 아니라 그 테스트의 감지가 사라진다)를 적었다. 새 테스트의 실제 listener는 리뷰가 본다.
 - production 엔진에 반복 방지 장치를 더하지 않았다. 반복 감지는 fixture에만 있다.
 - `sync.Mutex` 교착, wake도 provider 호출도 없이 store·메모리만 쓰며 도는 엔진 루프는 감지하지 못한다. 구현자 `run` 도구의 30분 상한과 gate `-timeout=45m`은 바꾸지 않았다.
-- `cmd/theora`·`core/agent`·`core/codex`·`core/store` 테스트의 `t.Deadline()` 대기 변환과 `core/agent` 테스트의 실제 소켓은 후속으로 남겼다. 이 페이지가 읽은 범위에서 `core/agent`의 기존 MCP 테스트(`contract_mcp_session_test.go` 등)는 `openMCP`에 인메모리 transport를 넘겨 쓰며, `Transport`가 비어 있는 `mcpBearer` 기본 경로를 직접 검사하는 사례는 검색으로 찾지 못했다. 설계가 요구한 그 사례가 있는지는 확인하지 못했다.
+- `cmd/theora` 테스트에는 별도의 기한 기반 대기와 정리가 있다 ([[gate-and-quality-rules]]의 "명령 테스트의 기한과 정리"]). `core/agent`·`core/codex`·`core/store` 테스트 전체의 대기 변환과 `core/agent` 테스트의 실제 소켓은 이 구조의 범위 밖이다. 이 페이지가 읽은 범위에서 `core/agent`의 기존 MCP 테스트(`contract_mcp_session_test.go` 등)는 `openMCP`에 인메모리 transport를 넘겨 쓰며, `Transport`가 비어 있는 `mcpBearer` 기본 경로를 직접 검사하는 사례는 검색으로 찾지 못했다. 설계가 요구한 그 사례가 있는지는 확인하지 못했다.
 
 ## 구현자가 알아야 할 것
 
