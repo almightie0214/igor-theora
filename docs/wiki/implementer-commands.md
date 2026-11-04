@@ -1,5 +1,5 @@
 ---
-description: 구현자 run의 run 도구가 허용 목록·사람 승인 없이 argv를 실행하는 구조, 고정 거부 정책, POSIX 파일 명령의 파일 도구 안내, 무출력 한도, 제거된 Task 승인 경로를 설명한다
+description: 구현자 run의 run 도구가 허용 목록·사람 승인 없이 argv를 실행하는 구조, 고정 거부 정책, 좁은 go test만 허용하는 구현자 정책, POSIX 파일 명령 안내, 무출력 한도, 제거된 승인 경로
 ---
 
 # 구현 명령 자유 실행
@@ -22,6 +22,15 @@ description: 구현자 run의 run 도구가 허용 목록·사람 승인 없이 
 | 그 밖의 run 사용 역할(구현자 계열) | `TaskCommandPolicy` | `IdleTimeout = spec.RunIdleTimeout`(0이면 30분), 총시간 없음, `Clock`·`TaskEnv` 지정 |
 
 `{tmp}`는 인자 검증 뒤 `expandTempArgs`가 확장하고, 확장된 argv를 정책에 보낸 뒤 기존 `runCommandTool`·`commandExecutor`로 실행한다.
+
+### 구현자 run의 `go test` 정책 (`run-test-policy`)
+
+구현자(`spec.Role == "implementer"`, 위임 lane 포함)의 `run`은 `go test`와 `go -C <dir> test`를 **좋은 형태로만** 실행한다. `implementerTestPolicy`(`core/agent/task_command.go`)가 `TaskCommandPolicy` 뒤에서 부른다. 이유는 전체·반복 테스트를 구현자가 반복하지 않게 하고, 그것이 필요하면 Task `checks`로 두어 엔진이 review 단계에서 실행하게 하려는 것이다 ([[gate-reuse-and-task-checks]]).
+
+- **허용.** `-run`이 비어 있지 않은 값으로 정확히 한 번, 패키지는 생략하거나 한 덩어리로만(`...` 금지, 플래그 뒤 패키지 재등장 금지), 플래그는 값을 받는 `-run`·`-timeout`(분리형·`=`형)과 값 없는 단독 `-v`·`-race`·`-short`·`-failfast`·`-json`(`-name`·`--name`)뿐이다. 전역 `-C`는 첫 인자일 때만(`-C <dir>`·`-C=<dir>`·`--C`) 건너뛴다.
+- **거부.** `-count`·`-test.*`·`-args`·`--` 등 나머지 플래그, 불리언 플래그의 `=true`·`=false`, `-run` 없음·빈 값·중복. 거부는 허용 형태를 적은 `tool_error:`로 돌아오고 `denied`는 false라 누적 권한 거부로 세지 않는다. `-run` 패턴의 의미는 따지지 않는다(`-run=...`도 허용).
+- **적용 범위.** 공유 `TaskCommandPolicy`는 바뀔 것이 없고 비서·checker·후보 검사·submit 2a 검사·gate는 이 제한을 받지 않는다. 그래서 후보 검사와 gate는 전체·반복 테스트를 여전히 돌릴 수 있다. 역할 계약(`roles/implementer/agent.md`·`tools.md`·스킬)도 같은 내용을 안내한다.
+- **검사.** `core/agent/contract_run_tool_test.go`의 `checkRunGoTestPolicy`가 허용·거부 표를 일반 구현자와 lane 둘 다에서 보고, `checkGoTestOtherCallers`가 checker가 `go test ./... -count=100`을 여전히 실행함을 본다. 이 위키는 테스트를 실행하지 않았다.
 
 ### POSIX 파일 명령은 파일 도구로 안내한다 (`run-file-tools`)
 
