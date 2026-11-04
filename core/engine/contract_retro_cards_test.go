@@ -160,6 +160,8 @@ func bubblecaseRetroCardGhFailureRetries(t *testing.T) {
 
 func newCardFixture(t *testing.T) (*fixture, *testHosting) {
 	f := newIssueFixture(t, oneTask(), nil, 0)
+	// This fixture observes retro copies, not the ordinary Goal issue job.
+	designOK(t, f.db.SetIssueClosed(f.ctx, "g1", 1))
 	f.write(".theora/config/theora.json", `{}`)
 	f.writeSettings(`{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high"}},"models":{"shown":["codex:reviewer"],"capabilities":{"codex:reviewer":{"context_tokens":166667}}}}`)
 	f.e.reset = true
@@ -211,6 +213,8 @@ func registerCardChat(t *testing.T, f *fixture, goal string, at time.Time) int64
 	f.clock.advance(at.Sub(original))
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
+	// Keep registration's Goal copy outside this retro-only hosting recorder.
+	designOK(t, f.db.SetIssueClosed(f.ctx, goal, 1))
 	clearSelection(t, f)
 	f.clock.advance(original.Sub(at))
 	row := readDesignTurn(t, f, turn)
