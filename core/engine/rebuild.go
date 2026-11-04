@@ -253,14 +253,27 @@ func (e *Engine) checkBuildHead(ctx context.Context) (bool, error) {
 	if head == e.buildTried {
 		return true, nil
 	}
-	older, diverged, err := e.rejectOlderHead(ctx, head)
-	if err != nil || older {
-		return false, err
+	// An unchanged head was already judged: its ancestry result is only needed to start a build.
+	judged := head == e.buildHead
+	var diverged bool
+	if !judged {
+		older, value, err := e.rejectOlderHead(ctx, head)
+		if err != nil || older {
+			return false, err
+		}
+		diverged = value
 	}
 	changed, err := e.unbuiltSwitch(ctx, head)
 	if err != nil {
 		e.retryLater("build")
 		return false, e.buildWarning(ctx, head, err)
+	}
+	if changed && judged {
+		older, value, err := e.rejectOlderHead(ctx, head)
+		if err != nil || older {
+			return false, err
+		}
+		diverged = value
 	}
 	e.buildHead = head
 	if !changed {
@@ -271,13 +284,9 @@ func (e *Engine) checkBuildHead(ctx context.Context) (bool, error) {
 
 // Completion can change without moving head; only build attempts consume a switch point.
 func (e *Engine) unbuiltSwitch(ctx context.Context, head string) (bool, error) {
-	commits, err := e.deps.Git.CommitsBetween(ctx, e.buildTried, head)
+	unbuilt, err := e.unbuiltCommits(ctx, head)
 	if err != nil {
 		return false, err
-	}
-	unbuilt := make(map[string]bool, len(commits))
-	for _, commit := range commits {
-		unbuilt[commit] = true
 	}
 	tasks, _, err := e.graph(ctx)
 	if err != nil {
@@ -292,15 +301,33 @@ func (e *Engine) unbuiltSwitch(ctx context.Context, head string) (bool, error) {
 		done[id] = graph.GoalStatus(part) == "done"
 	}
 	for _, task := range tasks {
-		if task.Status != graph.Done || task.Compare != "" || !unbuilt[task.MergedCommit] || !done[task.GoalID] {
+		if task.Status != graph.Done || task.Compare != "" || !unbuilt[task.MergedCommit] || !done[task.GoalID] || e.buildUnchanged[task.MergedCommit] {
 			continue
 		}
 		changed, err := e.deps.Git.BuildChanged(ctx, e.buildTried, task.MergedCommit)
 		if err != nil || changed {
 			return changed, err
 		}
+		e.buildUnchanged[task.MergedCommit] = true
 	}
 	return false, nil
+}
+
+// One judged head has one batch commit set; it is read again only for another head.
+func (e *Engine) unbuiltCommits(ctx context.Context, head string) (map[string]bool, error) {
+	if e.buildCommits != nil && e.buildCommitsHead == head {
+		return e.buildCommits, nil
+	}
+	commits, err := e.deps.Git.CommitsBetween(ctx, e.buildTried, head)
+	if err != nil {
+		return nil, err
+	}
+	unbuilt := make(map[string]bool, len(commits))
+	for _, commit := range commits {
+		unbuilt[commit] = true
+	}
+	e.buildCommits, e.buildCommitsHead = unbuilt, head
+	return unbuilt, nil
 }
 
 func (e *Engine) judgmentHead(ctx context.Context) (string, bool, error) {
@@ -338,6 +365,7 @@ func (e *Engine) startBuild(ctx context.Context, head string, diverged bool) (bo
 		e.deps.Logger.Info("rebuild from diverged revision", "head", head, "revision", e.buildTried)
 	}
 	e.buildTried, e.skippedHead = head, ""
+	e.buildCommits, e.buildCommitsHead, e.buildUnchanged = nil, "", map[string]bool{}
 	workCtx, cancel := context.WithCancel(ctx)
 	j := &buildJob{head: head, cancel: cancel, done: make(chan buildOutcome, 1)}
 	e.building = j
@@ -370,6 +398,7 @@ func (e *Engine) initRebuild(ctx context.Context) error {
 	}
 	e.buildChecked, e.buildOn = true, true
 	e.buildHead, e.buildTried = initial, initial
+	e.buildCommits, e.buildCommitsHead, e.buildUnchanged = nil, "", map[string]bool{}
 	e.stateMu.Lock()
 	e.writeStateLocked()
 	e.stateMu.Unlock()

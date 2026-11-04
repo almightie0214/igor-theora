@@ -198,6 +198,9 @@ type Engine struct {
 	uncheckedHead           string // guarded by stateMu
 	buildChecked, buildOn   bool
 	buildHead, buildTried   string
+	buildCommits            map[string]bool // reachable from buildCommitsHead but not from buildTried
+	buildCommitsHead        string
+	buildUnchanged          map[string]bool // commits whose build diff from buildTried was asked and false
 	skippedHead             string
 	building                *buildJob
 	switching               *buildReady
