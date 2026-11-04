@@ -28,6 +28,12 @@ type wikiNote struct {
 	Dropped bool     `json:"wiki_dropped"`
 }
 
+// One admission verdict answers one head and one request set.
+type wikiVerdict struct {
+	head     string
+	requests []string
+}
+
 // Success is only a pending publication; reachable trailers alone complete requests.
 func (e *Engine) pendingWiki(ctx context.Context, completed map[string]bool) (*store.Run, error) {
 	runs, err := e.deps.Store.Runs(ctx, wikiRef(), nil)
@@ -84,16 +90,27 @@ func (e *Engine) startWiki(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// The same requests on the same head already reached the same verdict.
+	if e.wikiIdle.head == base && slices.Equal(e.wikiIdle.requests, requests) {
+		return nil
+	}
+	e.wikiIdle = wikiVerdict{}
 	completed, lastBase, err := e.deps.Git.WikiHistory(ctx, base)
 	if err != nil {
 		return err
 	}
 	pending, err := e.pendingWiki(ctx, completed)
-	if err != nil || pending != nil {
+	if err != nil {
 		return err
 	}
-	goals := slices.DeleteFunc(requests, func(goal string) bool { return completed[goal] })
+	// A pending run is publication's transient input: dropping or publishing it changes the verdict without
+	// moving the head, so only the head-and-requests verdicts below may be remembered.
+	if pending != nil {
+		return nil
+	}
+	goals := slices.DeleteFunc(slices.Clone(requests), func(goal string) bool { return completed[goal] })
 	if len(goals) == 0 {
+		e.wikiIdle = wikiVerdict{head: base, requests: requests}
 		return nil
 	}
 	a := &attemptState{task: graph.Task{GoalID: store.WikiGoal, ID: store.WikiTask}, stage: "wiki", round: 1, base: base, worktree: e.wikiTree()}
@@ -107,6 +124,8 @@ func (e *Engine) startWiki(ctx context.Context) error {
 		return errors.Join(err, e.closeStage(finalCtx, a, err, ""))
 	}
 	spec := e.agentSpecWith(ctx, a, "librarian", s)
+	// The started job decides publication; the next publication judgment must rerun it.
+	e.wikiSynced = ""
 	e.startBackground(ctx, &e.wiki, &backgroundJob{runID: a.runID}, func(workCtx context.Context) error {
 		return e.runWiki(workCtx, a, spec, goals, lastBase)
 	})
@@ -254,5 +273,6 @@ func (e *Engine) resetWiki(ctx context.Context) error {
 			}
 		}
 	}
+	e.wikiSynced, e.wikiIdle = "", wikiVerdict{}
 	return e.removeTaskTree(ctx, e.wikiTree(), "")
 }

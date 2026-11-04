@@ -105,6 +105,10 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 
 - **L18823.0 — 변경 없는 후보는 Task 요구를 하나도 채우지 못한다.** `engine-test-stall/fixture-bubble`의 첫 시도는 후보 diff가 비어 있어(`core/engine/fixture_gate_test.go:17`의 `t.Deadline` 의존이 그대로) 마감 제거·반복 판정·bubble 판별·진입점 변환·skill 문서 요구가 모두 구현되지 않은 채였다. 이후 run 18827에서 `fixture_gate_test.go`의 마감 제거, `fixture_test.go`·`fixture_stall_test.go`의 활동 계수와 Cleanup 판별, 각 테스트의 독립 leaf bubble 진입점, 혼합 부모·간접 테이블·소켓 정리, skill 안내가 들어갔다고 자료는 적는다. 자료는 필수 checks가 통과했고 일시 probe 네 개가 시간 마감 없이 지정된 실패를 재현했다고 적으며 이 위키는 다시 실행하지 않았다. 현재 구조는 [[engine-test-stall]]에 있다.
 
+## 반복 판정의 기억 키 ([[project-wiki]], [[engine-process]])
+
+- **L18977.0 — 판정을 기억하는 키는 판정의 입력 전부를 덮어야 한다.** `cleanup-perf-verify/wiki-repeat-skip`의 첫 시도는 위키 시작 판정(`startWiki`)을 `(head, requests)` 쌍으로만 기억했고, 게시 대기 run이 있어서 시작하지 않은 판정까지 그 키로 기억했다. 그러나 이 판정은 게시 대기 run의 존재와 상태라는 세 번째 입력에도 달려 있다. 게시가 그 run을 올리거나 충돌로 `wiki_dropped`로 버려도 head와 `PendingWiki` 결과는 그대로여서, 잠금 때문에 게시가 미뤄진 tick에서 기억이 생기면 다음 tick에 버려진 Goal이 새 사서 run으로 돌아오지 않았다(DESIGN §16 반복 판정 예산과 [[project-wiki]]의 충돌 폐기 뒤 같은 Goal 재요청 계약). 고친 자리는 판정을 소유한 `core/engine/wiki.go`의 `startWiki`다. 대기 run을 만나면 기억하지 않고 돌아가며, 기억은 대기 run이 없고 남은 Goal이 없을 때만 세운다. 먼저 `contract_wiki_publish_test.go`에 `conflict-after-lock` 행을 넣어 실패를 확인했다고 자료는 적는다. 같은 원인의 형제 자리인 게시 판정 `wikiSynced`(`judgeWiki`)는 head만으로 키잉되지만 그 판정이 history와 새 run 시작으로만 바뀌고 `startWiki`·`resetWiki`가 지우므로 그대로 두었고, 게시 쪽에서 `wikiSynced`를 지우는 코드는 실험에서 무효라 넣지 않았다고 자료는 적는다. 이 위키는 테스트를 다시 실행하지 않았다.
+
 ## 재시작·실패 선택·Git 저널 축소 ([[fresh-attempt]], [[task-lifecycle]], [[task-git-state]])
 
 `cleanup-engine-restart`의 `failure-chooser`·`drop-task-retry`·`restart-from-capture`·`fresh-prepare`·`drop-git-journal`·`goal-review` 검토에서 나온 교훈이다. 아래 검사 결과는 교훈 자료의 서술이며 이 위키는 다시 실행하지 않았다. 코드 위치는 현재 파일에서 확인했다.

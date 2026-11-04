@@ -26,6 +26,7 @@ func TestWikiPublish(t *testing.T) {
 		{"direct", wikiPublishDirect},
 		{"moved-head", wikiPublishMoved},
 		{"conflict", wikiPublishConflict},
+		{"conflict-after-lock", wikiPublishConflictLocked},
 		{"human-rename", wikiPublishHuman},
 		{"published-before-record", wikiPublishRestart},
 		{"backoff", wikiPublishBackoff},
@@ -146,6 +147,39 @@ func bubblewikiPublishConflict(t *testing.T) {
 	wikiPublishHeld(t, f, first.ID, false)
 	if second.ID == first.ID || second.Status != "succeeded" || len(wikiRuns(t, f)) != 2 || string(wikiNotes(t, f, second.ID)["wiki_goals"]) != `["g1"]` {
 		t.Fatal("버린 commit의 Goal이 실패 소모 없이 새 run으로 돌아오지 않음", wikiRuns(t, f))
+	}
+}
+
+func wikiPublishConflictLocked(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, bubblewikiPublishConflictLocked)
+}
+
+// Admission judges the pending run before the publication that drops it; the drop must still return the Goal.
+func bubblewikiPublishConflictLocked(t *testing.T) {
+
+	f, first := newWikiPublish(t)
+	human := wikiPublishEdit(wikiPublishPage(), "Human", 0)
+	moved := f.commit(map[string]string{"docs/wiki/topic.md": human})
+	f.moveMain(moved)
+	// The publication cannot take the merge lock, so this tick only judges admission.
+	f.e.mergeMu.Lock()
+	f.tick()
+	f.e.mergeMu.Unlock()
+	if f.e.wiki != nil || f.publishedHead() != moved {
+		t.Fatalf("잠금 중 사서 run을 시작하거나 게시함: wiki=%t main=%s", f.e.wiki != nil, f.publishedHead())
+	}
+	f.tick()
+	if string(wikiNotes(t, f, first.ID)["wiki_dropped"]) != "true" || f.publishedHead() != moved {
+		t.Fatal("충돌 commit을 버리지 않거나 사람 변경을 덮음")
+	}
+	// The dropped run no longer blocks admission, so its Goal must return in a new run.
+	if f.e.wiki == nil {
+		f.tick()
+	}
+	second := wikiFinish(t, f)
+	if second.ID == first.ID || second.Status != "succeeded" || string(wikiNotes(t, f, second.ID)["wiki_goals"]) != `["g1"]` {
+		t.Fatal("버린 commit의 Goal이 기억된 판정에 막혀 새 run으로 돌아오지 않음", wikiRuns(t, f))
 	}
 }
 

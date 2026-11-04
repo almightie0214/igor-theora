@@ -4,13 +4,13 @@
 
 ## 0. 결과
 
-`go test ./core/gitops -count=1 -timeout=30m`이 608초(2026-11-04 main 418d71881 실측, 그 뒤 core/gitops 변경 없음) → **150초 이하**. 실제 git을 검사하는 패키지라 검사 대상(git)은 그대로 두고, 같은 준비를 한 번만 하고, 저장소가 필요 없는 판단은 저장소 없이 검사하고, 기다리는 일을 겹친다.
+`go test ./core/gitops -count=1 -timeout=30m`이 608초(2026-11-04 main 418d71881 실측, 그 뒤 core/gitops 변경 없음) → 150초 안팎 기대(관찰값). 실제 git을 검사하는 패키지라 검사 대상(git)은 그대로 두고, 같은 준비를 한 번만 하고, 저장소가 필요 없는 판단은 저장소 없이 검사하고, 기다리는 일을 겹친다.
 
 완료 후 관찰 가능한 결과:
 
-1. 위 시간. 측정값은 checks의 `go test ./core/gitops -count=1 -timeout=30m` 출력 `ok ... <초>s` 한 줄이다. 기준은 위 608초를 쓰고 바꾼 뒤만 잰다. 150초를 넘으면 이 Goal 안에서 더 줄인다(착륙 뒤로 미루지 않는다).
+1. 완료 조건은 §1-4~1-6 원인 제거(§2 규칙 1~4)다. 시간은 엔진 checks `go test ./core/gitops` 1회 출력으로 보고하는 관찰값이다(같은 코드도 기계 부하로 110~206초 흔들린다). 숫자를 맞추려고 규칙 밖 변경(순서 사례 쪼개기, 검사 약화·삭제)을 하지 않는다.
 2. 보호하는 동작과 입력 범위는 그대로다. 사례 이름·수는 바뀔 수 있다(§2 규칙 3). 리뷰는 지운 사례마다 같은 입력을 어느 검사가 덮는지 본다.
-3. Goal 전체가 순감소다(`git diff --numstat` 합계로 추가 < 삭제). 새 기능·호환 코드·production 변경 없음. 바뀌는 것은 `core/gitops/*_test.go`뿐이다.
+3. 줄 수(`git diff --numstat`)는 보고한다. 새 기능·호환 코드·production 변경 없음. 바뀌는 것은 `core/gitops/*_test.go`뿐이다.
 
 검증 담당: Task checks와 gate, 독립 리뷰. 착륙 뒤 운영 관찰: gitops를 고치는 다음 Goal들의 gate에서 core/gitops 시간.
 
@@ -63,8 +63,8 @@
 touches/allowed: `core/gitops/`(spec에 `_test.go`만 바꾼다고 적는다).
 checks:
 - `go vet ./core/gitops`
-- `go test ./core/gitops -count=1 -timeout=30m` — 측정값(150초 이하)
-- `go test -race ./core/gitops -count=1 -timeout=30m` — 병렬로 바꾼 사례의 공유 메모리 경합
+- `go test ./core/gitops` — 측정값(관찰)
+- `go test -race ./core/gitops` — 병렬로 바꾼 사례의 공유 메모리 경합
 
 ## 3. 순서·실행
 
