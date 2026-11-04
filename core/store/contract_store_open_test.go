@@ -3,13 +3,16 @@ package store
 import (
 	"context"
 	"database/sql"
-
+	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 func TestStoreOpen(t *testing.T) {
@@ -18,6 +21,7 @@ func TestStoreOpen(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"OpenIsIdempotent", checkOpenIsIdempotent},
+		{"OpenNoBackfill", checkOpenNoBackfill},
 		{"UserVersion", checkOpenUserVersion},
 		{"OpenExecutionRow", checkOpenExecutionRow},
 		{"OpenPragmas", checkOpenPragmas},
@@ -172,6 +176,130 @@ func checkOpenIsIdempotent(t *testing.T) {
 			t.Fatalf("tables = %d, %v; want 21", count, err)
 		}
 	}
+}
+
+// §16 Store Open: a second Open only applies the schema, so stored rows cannot change.
+func checkOpenNoBackfill(t *testing.T) {
+	for _, scale := range []struct {
+		name          string
+		tasks, events int
+	}{
+		{"tasks_10", 10, 10},
+		{"tasks_100", 100, 1000},
+	} {
+		t.Run(scale.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "core.sqlite3")
+			s, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			seedOpenRows(t, s, scale.tasks, scale.events)
+			before := openTableSnapshot(t, s.db)
+			var tasks, events int
+			if err := s.db.QueryRow("SELECT (SELECT COUNT(*) FROM tasks),(SELECT COUNT(*) FROM events)").Scan(&tasks, &events); err != nil || tasks <= scale.tasks || events != scale.events {
+				t.Fatalf("fixture rows = %d tasks/%d events, %v; want more than %d tasks and %d events", tasks, events, err, scale.tasks, scale.events)
+			}
+			// The snapshot must really hold the seeded rows, or a missing table would pass by agreement.
+			if len(before["tasks"]) != tasks || len(before["events"]) != events {
+				t.Fatalf("snapshot rows = %d tasks/%d events; want %d/%d", len(before["tasks"]), len(before["events"]), tasks, events)
+			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			s, err = Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if after := openTableSnapshot(t, s.db); !reflect.DeepEqual(before, after) {
+				t.Fatalf("Open rewrote stored rows:\nbefore %v\nafter  %v", before, after)
+			}
+		})
+	}
+}
+
+func seedOpenRows(t *testing.T, s *Store, count, events int) {
+	t.Helper()
+	ctx := context.Background()
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	tasks := make([]graph.Task, count)
+	for i := range tasks {
+		tasks[i] = graph.Task{GoalID: "g", ID: fmt.Sprintf("t%d", i+1), Title: "task", Spec: "spec", Status: graph.Pending}
+	}
+	if err := s.AddGoal(ctx, graph.Goal{ID: "g", Title: "goal", Spec: "spec"}, tasks, nil); err != nil {
+		t.Fatal(err)
+	}
+	runs := make([]int64, count)
+	for i := range runs {
+		id, err := s.StartRun(ctx, Run{GoalID: "g", TaskID: fmt.Sprintf("t%d", i+1), Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		runs[i] = id
+	}
+	for i := range events {
+		if err := s.AppendEvent(ctx, runs[i%len(runs)], "note", `{"seed":true}`, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Open's bounded optimize runs ANALYZE, which only refreshes SQLite's own statistics tables
+// (stat1 and stat4); every table the process owns keeps its rows.
+func openTableSnapshot(t *testing.T, db *sql.DB) map[string][]string {
+	t.Helper()
+	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN ('sqlite_stat1','sqlite_stat4') ORDER BY name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tables []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		tables = append(tables, name)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := make(map[string][]string, len(tables))
+	for _, table := range tables {
+		snapshot[table] = openTableRows(t, db, table)
+	}
+	return snapshot
+}
+
+func openTableRows(t *testing.T, db *sql.DB, table string) []string {
+	t.Helper()
+	rows, err := db.Query("SELECT * FROM " + table + " ORDER BY rowid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	columns, err := rows.Columns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for rows.Next() {
+		values := make([]any, len(columns))
+		pointers := make([]any, len(columns))
+		for i := range values {
+			pointers[i] = &values[i]
+		}
+		if err := rows.Scan(pointers...); err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(values)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, string(data))
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 func checkOpenEventsKindIndex(t *testing.T) {
