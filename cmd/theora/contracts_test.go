@@ -466,6 +466,7 @@ func TestConsoleQuota(t *testing.T) {
 func TestConsoleScreen(t *testing.T) {
 	testHome(t)
 	t.Run("ScreenRowsOnlyChanged", caseScreenRowsOnlyChanged)
+	t.Run("ScreenBoardReuse", caseScreenBoardReuse)
 	t.Run("ScreenBaseFirst", caseScreenBaseFirst)
 	t.Run("ScreenProjectEngine", caseScreenProjectEngine)
 	t.Run("ScreenEngineFailure", caseScreenEngineFailure)

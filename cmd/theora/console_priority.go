@@ -65,7 +65,7 @@ func consolePriorityDecode(data []byte) (consolePriorityInput, error) {
 	return input, nil
 }
 
-func (c *consoleControl) priorityWrite(w http.ResponseWriter, r *http.Request) {
+func (c *consoleControl) priorityWrite(w http.ResponseWriter, r *http.Request, target consoleTarget) {
 	if !consoleReadSite(r) {
 		consoleJSON(w, nil, errors.New("forbidden fetch site"), 403)
 		return
@@ -89,14 +89,14 @@ func (c *consoleControl) priorityWrite(w http.ResponseWriter, r *http.Request) {
 		consoleJSON(w, nil, err, 400)
 		return
 	}
-	value, code, err := c.prioritize(r.Context(), input)
+	value, code, err := c.prioritize(r.Context(), target, input)
 	if err != nil {
 		value["error"] = strings.NewReplacer("\r", " ", "\n", " ").Replace(err.Error())
 	}
 	consoleJSON(w, value, nil, code)
 }
 
-func (c *consoleControl) prioritize(ctx context.Context, input consolePriorityInput) (value consoleRow, code int, err error) {
+func (c *consoleControl) prioritize(ctx context.Context, target consoleTarget, input consolePriorityInput) (value consoleRow, code int, err error) {
 	value = consoleRow{"project": input.Project, "accepted": false}
 	c.mu.Lock() // Priority and selection share one execution generation.
 	defer c.mu.Unlock()
@@ -104,12 +104,14 @@ func (c *consoleControl) prioritize(ctx context.Context, input consolePriorityIn
 	if err != nil {
 		return value, 400, err
 	}
-	s, err := consoleExecutionStore(ctx, source)
+	s, err := consoleExecutionStore(target, source)
 	if err != nil {
 		return value, consoleExecutionCode(err), err
 	}
 	defer func() {
-		err = errors.Join(err, s.Close())
+		if s != target.Store {
+			err = errors.Join(err, s.Close())
+		}
 		if err != nil {
 			code = consoleExecutionCode(err)
 		}

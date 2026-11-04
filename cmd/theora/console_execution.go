@@ -32,13 +32,13 @@ func consoleExecutionWriteRoutes() []consoleRoute {
 	return []consoleRoute{
 		{path: "/execution", method: http.MethodPost, fetchSite: true, owned: true, errorReply: consoleJSONError,
 			body: consoleRouteBody{media: "execution", limit: 64 * 1024},
-			serve: func(w http.ResponseWriter, r *http.Request, _ consoleTarget, c *consoleControl) {
-				c.executionWrite(w, r)
+			serve: func(w http.ResponseWriter, r *http.Request, target consoleTarget, c *consoleControl) {
+				c.executionWrite(w, r, target)
 			}},
 		{path: "/execution/priority", method: http.MethodPost, fetchSite: true, owned: true, errorReply: consoleJSONError,
 			body: consoleRouteBody{media: "execution", limit: 64 * 1024},
-			serve: func(w http.ResponseWriter, r *http.Request, _ consoleTarget, c *consoleControl) {
-				c.priorityWrite(w, r)
+			serve: func(w http.ResponseWriter, r *http.Request, target consoleTarget, c *consoleControl) {
+				c.priorityWrite(w, r, target)
 			}},
 	}
 }
@@ -151,7 +151,7 @@ func consoleExecutionKeys(data []byte) error {
 	return nil // decodeConsole checks the closing delimiter and trailing data.
 }
 
-func (c *consoleControl) executionWrite(w http.ResponseWriter, r *http.Request) {
+func (c *consoleControl) executionWrite(w http.ResponseWriter, r *http.Request, target consoleTarget) {
 	if !consoleReadSite(r) {
 		consoleJSON(w, nil, errors.New("forbidden fetch site"), 403)
 		return
@@ -175,7 +175,7 @@ func (c *consoleControl) executionWrite(w http.ResponseWriter, r *http.Request) 
 		consoleJSON(w, nil, err, 400)
 		return
 	}
-	value, code, err := c.execute(r.Context(), input)
+	value, code, err := c.execute(r.Context(), target, input)
 	if err != nil {
 		value["error"] = strings.NewReplacer("\r", " ", "\n", " ").Replace(err.Error())
 	}
@@ -183,7 +183,7 @@ func (c *consoleControl) executionWrite(w http.ResponseWriter, r *http.Request) 
 	consoleJSON(w, value, nil, code)
 }
 
-func (c *consoleControl) execute(ctx context.Context, input consoleExecutionInput) (value consoleRow, code int, err error) {
+func (c *consoleControl) execute(ctx context.Context, target consoleTarget, input consoleExecutionInput) (value consoleRow, code int, err error) {
 	value = consoleRow{"project": input.Project, "scope": input.Scope, "action": input.Action, "accepted": false}
 	request := store.ExecutionRequest{Scope: input.Scope, Action: input.Action, Targets: input.Targets, ExpectedGeneration: *input.Expected}
 	if input.Scope == "tasks" {
@@ -198,12 +198,14 @@ func (c *consoleControl) execute(ctx context.Context, input consoleExecutionInpu
 	if err != nil {
 		return value, 400, err
 	}
-	s, err := consoleExecutionStore(ctx, source)
+	s, err := consoleExecutionStore(target, source)
 	if err != nil {
 		return value, consoleExecutionCode(err), err
 	}
 	defer func() {
-		err = errors.Join(err, s.Close())
+		if s != target.Store {
+			err = errors.Join(err, s.Close())
+		}
 		if err != nil {
 			code = consoleExecutionCode(err)
 		}
@@ -246,10 +248,17 @@ func (c *consoleControl) execute(ctx context.Context, input consoleExecutionInpu
 	return value, consoleExecutionCode(err), err
 }
 
-func consoleExecutionStore(ctx context.Context, source consoleProjectSource) (*store.Store, error) {
+func consoleExecutionStore(target consoleTarget, source consoleProjectSource) (*store.Store, error) {
 	path, err := consoleProjectDatabase(source.Path)
 	if err != nil {
 		return nil, err
+	}
+	current, err := consoleProjectPath(target.Path)
+	if err != nil {
+		return nil, err
+	}
+	if current == source.Path {
+		return target.Store, nil
 	}
 	return store.Open(path)
 }

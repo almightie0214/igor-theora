@@ -63,7 +63,7 @@ func executionCommand(ctx context.Context, s *store.Store, project, scope, actio
 		return 1, err
 	}
 	c := newConsoleControl(ctx, project, "", newConsoleSignals(ctx))
-	value, status, err := c.execute(ctx, consoleExecutionInput{Project: source.ID, Scope: scope, Action: action, Target: &target, Expected: &control.Generation})
+	value, status, err := c.execute(ctx, consoleTarget{Path: project, Store: s}, consoleExecutionInput{Project: source.ID, Scope: scope, Action: action, Target: &target, Expected: &control.Generation})
 	if err != nil {
 		code := 1
 		if status == 400 {

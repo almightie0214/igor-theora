@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -169,6 +168,87 @@ func caseScreenRowsOnlyChanged(t *testing.T) {
 	}
 }
 
+func caseScreenBoardReuse(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, day            string
+		tables                     []string
+		judge, priorJudge, changed bool
+	}{
+		{name: "events without new rows", tables: []string{"events"}},
+		{name: "request", kind: "model_request", tables: []string{"events"}},
+		{name: "response and usage", kind: "model_response", tables: []string{"events", "usage"}},
+		{name: "tool call", kind: "tool_call", tables: []string{"events"}},
+		{name: "tool result", kind: "tool_result", tables: []string{"events"}},
+		{name: "usage only", tables: []string{"usage"}},
+		{name: "unchanged judge", kind: "model_response", tables: []string{"events", "usage"}, priorJudge: true},
+		{name: "another judge", tables: []string{"usage"}, priorJudge: true, judge: true, changed: true},
+		{name: "note", kind: "note", tables: []string{"events"}, changed: true},
+		{name: "note observed with usage", kind: "note", tables: []string{"usage"}, changed: true},
+		{name: "judge without event", tables: []string{"usage"}, judge: true, changed: true},
+		{name: "yesterday", kind: "model_request", tables: []string{"events"}, day: "day", changed: true},
+		{name: "previous month", kind: "model_request", tables: []string{"events"}, day: "month", changed: true},
+		{name: "base", changed: true},
+		{name: "tasks", tables: []string{"tasks", "events"}, changed: true},
+		{name: "goals", tables: []string{"goals"}, changed: true},
+		{name: "runs", tables: []string{"runs"}, changed: true},
+		{name: "login", tables: []string{"login"}, changed: true},
+		{name: "engine", tables: []string{"run.state"}, changed: true},
+		{name: "hidden inbox", tables: []string{"inbox.hidden"}, changed: true},
+		{name: "projects", tables: []string{"projects"}, changed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testHome(t)
+			project, s := projectStore(t)
+			seedTask(t, s)
+			run := seedRun(t, s, "implement", 1)
+			if tc.priorJudge {
+				designOK(t, s.AddJudgeCall(t.Context(), store.JudgeCall{At: time.Now(), Purpose: "lessons", Provider: "typesafe", Input: 7}))
+			}
+			registry := consoleProjectSources(project)
+			signals := screenSignals(t.Context(), project)
+			src, err := signals.screenSource(t.Context(), registry, registry.Sources[0])
+			designOK(t, err)
+			feed := newScreenFeed()
+			t.Cleanup(func() { signals.screenRemove([]*screenSource{src}, feed) })
+			_, err = src.base(t.Context(), feed)
+			designOK(t, err)
+			before := src.last.data["tasks"].([]consoleRow)[0]["title"]
+			// No commit notice: only a board rebuild can observe this row change.
+			db := compareDB(t, project)
+			compareSQL(t, db, "UPDATE tasks SET title='Changed' WHERE goal_id='g' AND id='t'")
+			now := time.Now().UTC()
+			switch tc.day {
+			case "day":
+				src.last.boardDay = now.AddDate(0, 0, -1).Format("2006-01-02")
+			case "month":
+				src.last.boardDay = time.Date(now.Year(), now.Month(), 0, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
+			}
+			if tc.kind != "" {
+				designOK(t, s.AppendEvent(t.Context(), run, tc.kind, `{}`, now))
+			}
+			if tc.judge {
+				designOK(t, s.AddJudgeCall(t.Context(), store.JudgeCall{At: now, Purpose: "lessons", Provider: "typesafe", Input: 13}))
+			}
+			designOK(t, src.rebuild(t.Context(), tc.tables, nil))
+			want := before
+			if tc.changed {
+				want = "Changed"
+			}
+			compareEqual(t, src.last.data["tasks"].([]consoleRow)[0]["title"], want)
+			if tc.kind != "" {
+				compareEqual(t, src.last.seq, int64(1))
+				messages, failed := feed.take()
+				compareEqual(t, failed, false)
+				found := false
+				for _, message := range messages {
+					found = found || message.event == "log"
+				}
+				compareEqual(t, found, true)
+			}
+		})
+	}
+}
+
 func checkScreenListRead(t *testing.T) {
 	project, s := seedListProject(t)
 	want := listTaskMetadata(t, s)
@@ -212,7 +292,7 @@ func checkScreenListRead(t *testing.T) {
 	}
 }
 
-// One source resolves its repository once; a later load reuses it instead of reading Git metadata again.
+// Ordinary batches keep the repository URL; each new connection refreshes it.
 func TestScreenSourceRepoReuse(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
@@ -227,12 +307,23 @@ func TestScreenSourceRepoReuse(t *testing.T) {
 	goal := graph.Goal{ID: "g", Title: "title", Spec: "spec", Issue: 9}
 	designOK(t, s.AddGoal(t.Context(), goal, []graph.Task{{GoalID: "g", ID: "t", Title: "task", Spec: "spec", Status: graph.ReadyStatus}}, nil))
 	signals := screenSignals(t.Context(), dir)
-	nextScreen(t, openScreen(t, signals, dir, ""))
-	// Only the repository the first load resolved can still name this issue.
-	designOK(t, os.RemoveAll(filepath.Join(dir, ".git")))
-	base := nextScreen(t, openScreen(t, signals, dir, ""))
+	events := openScreen(t, signals, dir, "")
+	checkScreenRepoURL(t, nextScreen(t, events), "https://github.com/team/repo/issues/9")
+	originGit(t, repo, "remote", "set-url", "origin", "https://github.com/team/changed.git")
+	// A board rebuild in an ordinary batch still uses the last connection's URL.
+	db := compareDB(t, dir)
+	compareSQL(t, db, "UPDATE goals SET title='Changed' WHERE id='g'")
+	signals.change(dir, []string{"goals"})
+	rows := screenFind(t, screenBatch(t, events), "rows")
+	goals := rows.data["goals"].([]any)
+	compareEqual(t, goals[0].(map[string]any)["issue_url"], "https://github.com/team/repo/issues/9")
+	checkScreenRepoURL(t, nextScreen(t, openScreen(t, signals, dir, "")), "https://github.com/team/changed/issues/9")
+}
+
+func checkScreenRepoURL(t *testing.T, base screenWire, want string) {
+	t.Helper()
 	goals := base.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)["goals"].([]any)
-	if len(goals) != 1 || goals[0].(map[string]any)["issue_url"] != "https://github.com/team/repo/issues/9" {
+	if len(goals) != 1 || goals[0].(map[string]any)["issue_url"] != want {
 		t.Fatal(base)
 	}
 }
