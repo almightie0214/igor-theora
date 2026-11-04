@@ -9,6 +9,7 @@ import (
 	"runtime"
 
 	"github.com/almightie0214/igor-theora"
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 // BuildSourceRoot is set with -X to keep contract lookup independent of compiler paths.
@@ -111,33 +112,22 @@ func completeContracts(root string, files []contractFile) bool {
 		if err != nil || !info.Mode().IsRegular() {
 			return false
 		}
-		if _, err := os.ReadFile(path); err != nil {
-			return false
-		}
 	}
 	return true
 }
 
 func publishContracts(dir string, files []contractFile) (string, error) {
-	if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", fmt.Errorf("create contracts directory: %w", err)
 	}
-	tmp, err := os.MkdirTemp(filepath.Dir(dir), ".contracts-*")
-	if err != nil {
-		return "", fmt.Errorf("create contracts temporary directory: %w", err)
-	}
-	defer os.RemoveAll(tmp)
 	for _, file := range files {
-		path := filepath.Join(tmp, filepath.FromSlash(file.name))
+		path := filepath.Join(dir, filepath.FromSlash(file.name))
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			return "", fmt.Errorf("create role directory: %w", err)
 		}
-		if err := os.WriteFile(path, file.data, 0600); err != nil {
-			return "", fmt.Errorf("write bundled contract: %w", err)
+		if err := fileio.PublishFile(path, file.data, 0600); err != nil {
+			return "", fmt.Errorf("publish bundled contract: %w", err)
 		}
-	}
-	if err := os.Rename(tmp, dir); err != nil && !completeContracts(dir, files) {
-		return "", fmt.Errorf("publish bundled contracts: %w", err)
 	}
 	return dir, nil
 }

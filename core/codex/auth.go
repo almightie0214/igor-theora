@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -76,7 +77,7 @@ func (a *Auth) IsAPIKey() bool {
 }
 
 func LoadAuth(path string) (*Auth, error) {
-	data, err := os.ReadFile(path)
+	data, err := fileio.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNotLoggedIn
 	}
@@ -420,25 +421,11 @@ func saveAuth(auth *Auth) error {
 	if err := os.MkdirAll(filepath.Dir(auth.path), 0700); err != nil {
 		return fmt.Errorf("create authentication directory: %w", err)
 	}
-	file, err := os.CreateTemp(filepath.Dir(auth.path), ".codex-auth-*")
+	data, err := json.Marshal(auth)
 	if err != nil {
-		return fmt.Errorf("create authentication temporary file: %w", err)
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	if err := file.Chmod(0600); err != nil {
-		return fmt.Errorf("set authentication permissions: %w", err)
-	}
-	if err := json.NewEncoder(file).Encode(auth); err != nil {
 		return fmt.Errorf("write authentication: %w", err)
 	}
-	if err := file.Sync(); err != nil {
-		return fmt.Errorf("flush authentication: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		return fmt.Errorf("close authentication: %w", err)
-	}
-	if err := os.Rename(file.Name(), auth.path); err != nil {
+	if err := fileio.WriteFile(auth.path, append(data, '\n'), 0600); err != nil {
 		return fmt.Errorf("replace authentication: %w", err)
 	}
 	return nil

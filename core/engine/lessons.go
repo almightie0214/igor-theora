@@ -16,6 +16,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
@@ -283,7 +284,7 @@ func (e *Engine) lessonsWarn(a *attemptState, reason string) {
 }
 
 func (e *Engine) lessonDigest(a *attemptState, dir, source string) (string, string) {
-	data, err := os.ReadFile(filepath.Join(dir, "digest.md"))
+	data, err := fileio.ReadFile(filepath.Join(dir, "digest.md"))
 	if source == "shared digest" && errors.Is(err, os.ErrNotExist) {
 		return "", ""
 	}

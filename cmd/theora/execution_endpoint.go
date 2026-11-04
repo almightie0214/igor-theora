@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 type executionEndpoint struct {
@@ -45,7 +47,7 @@ func readExecutionEndpoint() (executionEndpoint, error) {
 	if !info.Mode().IsRegular() {
 		return endpoint, fmt.Errorf("execution endpoint must be a regular file")
 	}
-	data, err := os.ReadFile(path)
+	data, err := fileio.ReadFile(path)
 	if err != nil {
 		return endpoint, err
 	}

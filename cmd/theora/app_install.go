@@ -14,6 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
@@ -137,7 +138,7 @@ func stageAppBinary(ctx context.Context, self string, opts appInstallOptions) (p
 	if head != opts.current {
 		return false, fmt.Errorf("installed copy revision %q differs from %q", head, opts.current)
 	}
-	if err := os.Rename(temp, target); err != nil {
+	if err := fileio.Rename(temp, target); err != nil {
 		return false, err
 	}
 	return !first, nil

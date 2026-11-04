@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -262,7 +263,7 @@ func (e *Engine) curatorDirectory(ctx context.Context, dir, material string) (cu
 }
 
 func readCuratorDigest(dir string, logEnd int) (string, int, error) {
-	digest, err := os.ReadFile(filepath.Join(dir, "digest.md"))
+	digest, err := fileio.ReadFile(filepath.Join(dir, "digest.md"))
 	if errors.Is(err, os.ErrNotExist) {
 		return "", 0, nil
 	}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -44,7 +45,7 @@ func profilesPath(project string) string {
 
 func readProfiles(project string) map[string]accountProfile {
 	profiles := map[string]accountProfile{}
-	if data, err := os.ReadFile(profilesPath(project)); err == nil {
+	if data, err := fileio.ReadFile(profilesPath(project)); err == nil {
 		_ = json.Unmarshal(data, &profiles)
 	}
 	return profiles
@@ -92,7 +93,7 @@ func askProfile(ctx context.Context, provider, path string, urls profileURLs, ol
 		Access string `json:"access_token"`
 		Agent  string `json:"user_agent"`
 	}
-	data, err := os.ReadFile(path)
+	data, err := fileio.ReadFile(path)
 	if err != nil || json.Unmarshal(data, &auth) != nil {
 		return old
 	}

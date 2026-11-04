@@ -34,6 +34,7 @@
 | `core/engine` | 스케줄러·attempt·통합 직렬화·reset |
 | `core/config` | 설정과 내장 계약(루트 `contracts.go`의 embed를 import하는 유일한 패키지) |
 | `core/lang`·`core/policy` | 번역 leaf, 저장소 기계 규칙 |
+| `core/fileio` | 파일 교체·한 번 게시·이름 바꾸기·대상 읽기, Windows 일시 거부의 유한 재시도를 맡는 leaf |
 
 - import는 표준 라이브러리, 직접 의존 4개(modernc sqlite, x/sys, MCP go-sdk는 agent에서만, go-webview2 loader는 cmd/theora에서만), 허용 방향의 core만 쓴다. 역방향은 테스트에도 금지다. 의존을 늘리려면 이 표부터 바꾼다.
 - 콘솔 JS는 번들 vanilla JS이며 외부 라이브러리는 고정한 elkjs 하나다.
@@ -41,6 +42,7 @@
 ## 3. 코드와 테스트 규칙
 
 - **구조 하드 상한**(structurecheck, merge를 막음): production 파일 600, 테스트 파일 900, 함수 100 logical lines, cyclomatic 15, nesting 4. `go/format` 결과와 다르면 실패다. 수동 예외는 없다.
+- 파일 교체·이름 바꾸기와 그 대상 읽기는 `core/fileio`만 거친다.
 - 오류는 원인별 sentinel·타입으로 구분한다. Task 상태 전이는 graph의 순수 함수와 store 메서드에서만 한다.
 - 동시성은 Mutex·context·채널만 쓰고 전역 가변 상태를 두지 않는다. `core/engine`·`core/agent`는 Clock을 주입받고 `time.Now`·`time.Sleep`을 직접 부르지 않는다.
 - 플랫폼 분기는 `core/gate/process_*`와 OS 경계 파일에만 둔다. OS 전용 테스트 파일은 없고 모든 테스트는 Linux·Windows에서 통과한다.

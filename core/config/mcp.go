@@ -8,6 +8,8 @@ import (
 	"os"
 	"regexp"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 type MCPServer struct {
@@ -40,7 +42,7 @@ func ValidateMCPServer(name string, s MCPServer) error {
 // Decode errors may contain credentials, so report fixed messages instead.
 func LoadMCP(path string) (map[string]MCPServer, map[string]string, error) {
 	servers, errs := map[string]MCPServer{}, map[string]string{}
-	data, err := os.ReadFile(path)
+	data, err := fileio.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return servers, errs, nil
 	}

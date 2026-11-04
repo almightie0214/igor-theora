@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
@@ -131,25 +132,11 @@ func (e *Engine) writeDigest(ctx context.Context, batch curatorBatch, text strin
 }
 
 // Replace the current edition in one rename so a stopped process leaves either edition, never a missing digest.
-func replaceDigest(dir, before, text string) (err error) {
-	file, err := os.CreateTemp(dir, "digest-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if removeErr := os.Remove(file.Name()); !errors.Is(removeErr, os.ErrNotExist) {
-			err = errors.Join(err, removeErr)
-		}
-	}()
-	_, writeErr := file.WriteString(text)
-	if err := errors.Join(writeErr, file.Close()); err != nil {
-		return err
-	}
-	current := filepath.Join(dir, "digest.md")
+func replaceDigest(dir, before, text string) error {
 	if err := archiveDigest(dir, before); err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), current)
+	return fileio.WriteFile(filepath.Join(dir, "digest.md"), []byte(text), 0600)
 }
 
 // A hard link publishes the old edition atomically and keeps it readable as digest.md; a retry may find that archive.

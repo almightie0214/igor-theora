@@ -9,10 +9,10 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"sync"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -61,7 +61,7 @@ func consoleInboxOccurrence(ctx context.Context, s *store.Store, n consoleRow) (
 
 func consoleInboxRead(project string) ([]string, error) {
 	consoleInboxFile.Lock()
-	data, err := os.ReadFile(consoleInboxPath(project))
+	data, err := fileio.ReadFile(consoleInboxPath(project))
 	consoleInboxFile.Unlock()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
