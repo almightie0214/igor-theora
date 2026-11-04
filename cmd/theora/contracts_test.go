@@ -44,6 +44,8 @@ func TestAccountSelection(t *testing.T) {
 	t.Run("JudgeReadJoin", caseJudgeReadJoin)
 	t.Run("FileProviderSwitchesOnExhausted", caseFileProviderSwitchesOnExhausted)
 	t.Run("FileProviderSwitchesOnRejected", caseFileProviderSwitchesOnRejected)
+	t.Run("FailureCause", caseAccountFailureCause)
+	t.Run("RequestRejectionScope", caseRequestRejectionScope)
 	t.Run("FileProviderFallsToNextModel", caseFileProviderFallsToNextModel)
 	t.Run("FileProviderDropsReasoningAfterSwitch", caseFileProviderDropsReasoningAfterSwitch)
 	t.Run("FileProviderCacheTTL", caseFileProviderCacheTTL)

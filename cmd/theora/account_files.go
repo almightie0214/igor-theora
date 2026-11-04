@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 type accountOrderDoc map[string][]string
@@ -157,7 +159,7 @@ func orderAccounts(keys []string, doc accountOrderDoc, provider string) []string
 }
 
 func readAccountOrder(dir, provider string, logger *slog.Logger) []string {
-	data, err := os.ReadFile(filepath.Join(dir, "accounts.json"))
+	data, err := fileio.ReadFile(filepath.Join(dir, "accounts.json"))
 	if os.IsNotExist(err) {
 		return accountFiles(dir, provider)
 	}
@@ -186,7 +188,7 @@ func readAccountOrderIfChanged(dir, provider string, cache *accountOrderCache, l
 		return accountFiles(dir, provider)
 	}
 	if !info.ModTime().Equal(cache.stamp) {
-		data, readErr := os.ReadFile(path)
+		data, readErr := fileio.ReadFile(path)
 		if readErr != nil {
 			warnAccountOrder(logger, readErr)
 			cache.order = nil

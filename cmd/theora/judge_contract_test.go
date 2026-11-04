@@ -411,7 +411,7 @@ type judgeAvailabilityFixture struct {
 	handler  http.Handler
 	calls    atomic.Int32
 	tokens   atomic.Int32
-	refuse   atomic.Bool
+	refuse   atomic.Int32
 	sent     chan string
 }
 
@@ -434,8 +434,8 @@ func newJudgeAvailabilityFor(t *testing.T, second bool, prepare func(*judgeAvail
 		case f.sent <- r.Header.Get("Authorization"):
 		default:
 		}
-		if f.refuse.Load() && r.Header.Get("Authorization") == "Bearer codex-access" {
-			w.WriteHeader(400)
+		if status := f.refuse.Load(); status != 0 && r.Header.Get("Authorization") == "Bearer codex-access" {
+			w.WriteHeader(int(status))
 			fmt.Fprint(w, `{"error":{"message":"role denied"}}`)
 			return
 		}
@@ -491,7 +491,7 @@ func caseJudgeAvailability(t *testing.T) {
 		second bool
 		ready  bool
 	}{
-		{"ready", false, true}, {"rejected", false, false}, {"exhausted", false, false},
+		{"ready", false, true}, {"rejected", false, false}, {"request", false, true}, {"exhausted", false, false},
 		{"quota", false, false}, {"other model", false, true}, {"second account", true, true}, {"state write failure", false, false}, {"quota write failure", false, false},
 	} {
 		t.Run(row.name, func(t *testing.T) {
@@ -506,12 +506,21 @@ func (f *judgeAvailabilityFixture) block(t *testing.T, name string) {
 	ctx := contractContext(t)
 	switch name {
 	case "rejected", "second account":
-		f.refuse.Store(true)
+		f.refuse.Store(401)
 		result, err := f.provider.Complete(ctx, codex.Request{Provider: "codex", Model: "cheap-model", CacheKey: "role"})
-		f.refuse.Store(false)
+		f.refuse.Store(0)
 		var rejected *codex.ErrProviderRejected
-		if name == "rejected" && !errors.As(err, &rejected) || name == "second account" && (err != nil || result.Account != "codex-2") {
+		wantAccount := map[string]string{"rejected": "", "second account": "codex-2"}[name]
+		if !reflect.DeepEqual([]any{err == nil, errors.As(err, &rejected), result.Account}, []any{name == "second account", name == "rejected", wantAccount}) {
 			t.Fatal("role request did not produce the expected account state", result, err)
+		}
+	case "request":
+		f.refuse.Store(400)
+		_, err := f.provider.Complete(ctx, codex.Request{Provider: "codex", Model: "cheap-model", CacheKey: "role"})
+		f.refuse.Store(0)
+		var rejected *codex.ErrRequestRejected
+		if !errors.As(err, &rejected) || len(f.provider.state.Accounts) != 0 || len(readStateFile(t, f.provider.statePath).Accounts) != 0 {
+			t.Fatal("request rejection disabled account", err, f.provider.state.Accounts)
 		}
 	case "exhausted":
 		f.provider.accountResult(ctx, "codex", "codex", "cheap-model", codex.Response{}, &codex.ErrCreditExhausted{Status: 429, Body: "no credits"})
@@ -523,7 +532,7 @@ func (f *judgeAvailabilityFixture) block(t *testing.T, name string) {
 		f.provider.saveQuota(ctx, "codex", codex.Quota{Windows: []codex.QuotaWindow{{Label: label, UsedPercent: 100, ResetsAt: time.Now().Add(time.Hour)}}})
 	case "state write failure":
 		designOK(t, os.MkdirAll(f.provider.statePath, 0700))
-		f.provider.accountResult(ctx, "codex", "codex", "cheap-model", codex.Response{}, &codex.ErrProviderRejected{Status: 400, Body: "denied"})
+		f.provider.accountResult(ctx, "codex", "codex", "cheap-model", codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "denied"})
 	case "quota write failure":
 		failed, err := store.Open(filepath.Join(t.TempDir(), "quota.sqlite3"))
 		designOK(t, err)

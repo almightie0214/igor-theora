@@ -484,6 +484,17 @@ func checkPolicyImports(t *testing.T) {
 		{"platform_excluded", map[string]string{"core/graph/a_windows.go": "//go:build windows\n\npackage graph\nimport _ \"example.com/extra\""}, "forbidden import"},
 		{"malformed", map[string]string{"core/graph/a.go": "package"}, "expected"},
 	}
+	for _, from := range []string{"cmd/theora", "cmd/theora/console", "core/agent", "core/config", "core/codex", "core/engine", "core/graph", "core/lang"} {
+		cases = append(cases, policyCase{from + "_fileio", map[string]string{from + "/a.go": "package p\nimport _ \"example.org/project/core/fileio\""}, ""})
+	}
+	for _, target := range []string{"core/lang", "core/config", "modernc.org/sqlite"} {
+		path := target
+		if strings.HasPrefix(target, "core/") {
+			path = "example.org/project/" + target
+		}
+		cases = append(cases, policyCase{"fileio_" + target, map[string]string{"core/fileio/a.go": "package fileio\nimport _ \"" + path + "\""}, "forbidden import"})
+	}
+	cases = append(cases, policyCase{"fileio_system", map[string]string{"core/fileio/a.go": "package fileio\nimport _ \"golang.org/x/sys/windows\""}, ""})
 	runCases(t, checkImports, cases)
 }
 

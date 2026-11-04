@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -53,7 +53,7 @@ func consoleMCPMask(project string, known map[string]config.MCPServer) func(stri
 	var file struct {
 		Servers map[string]json.RawMessage `json:"servers"`
 	}
-	raw, err := os.ReadFile(settingsFileIn("mcp.json"))
+	raw, err := fileio.ReadFile(settingsFileIn("mcp.json"))
 	if err != nil || json.Unmarshal(raw, &file) != nil {
 		file.Servers = nil
 	}
@@ -98,7 +98,7 @@ func consoleMCP(project string) (consoleRow, error) {
 			Error string `json:"error"`
 		} `json:"servers"`
 	}
-	if raw, err := os.ReadFile(filepath.Join(project, ".theora", "data", "mcp-status.json")); err == nil {
+	if raw, err := fileio.ReadFile(filepath.Join(project, ".theora", "data", "mcp-status.json")); err == nil {
 		if json.Unmarshal(raw, &status) != nil {
 			status.Servers = nil
 		}

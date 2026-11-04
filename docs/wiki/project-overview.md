@@ -10,7 +10,7 @@ Theora(저장소 이름 igor-theora)는 Git 저장소의 변경 작업을 구현
 
 1. **Goal 등록.** 콘솔 설계 채팅 또는 `theora goal add goal.json`으로 Goal과 Task DAG를 등록한다 ([[design-chat]]).
 2. **선택과 실행.** 의존이 끝난 Task만 후보가 되며 사용자가 시작을 선택한 범위만 실제로 돈다. Task마다 전용 worktree에서 implementer가 구현한다 ([[task-lifecycle]]).
-3. **검사.** 대상 프로젝트의 `theora.gate.json`이 있으면 후보 tree를 검사한다. 없으면 검사 없이 리뷰로 간다 ([[gate-and-quality-rules]]).
+3. **검사.** 후보를 만들면 엔진이 별도로 적어 둔 Task `checks` 같은 후보 전용 검사를 먼저 돌리고 통과하면 독립 리뷰를 부른다. 대상 프로젝트의 `theora.gate.json`(전체 검사)은 리뷰 PASS 뒤에 후보 tree에서 돌고, 정의가 없으면 이 gate만 생략한다 ([[gate-and-quality-rules]], [[gate-reuse-and-task-checks]]).
 4. **독립 리뷰.** reviewer가 `base..candidate` diff를 읽는다. 지적이면 같은 implementer 대화에서 수정 round를 돈다 ([[roles-and-agent-loop]]).
 5. **병합·게시.** 엔진이 통합 head와 병합하고 필요하면 병합 tree를 다시 검사한 뒤 upstream에 non-force push한다. 위키 게시도 같은 길이다. 등록된 Goal 설계는 main에 문서로 발행하지 않는다. upstream이 없는 프로젝트는 참가·`project add` 때 엔진이 만든 로컬 bare origin(`.theora/origin.git`)이 upstream이 된다 ([[git-and-publishing]]).
 6. **마무리.** Task가 둘 이상인 Goal은 마지막에 Goal 리뷰(`goal-review` Task, 화면 이름은 "Goal 최종 검토")를 거친다. Goal이 done이 되면 착륙 확인 요청과 위키 요청이 남는다 ([[mcp-and-landing-check]], [[project-wiki]]).

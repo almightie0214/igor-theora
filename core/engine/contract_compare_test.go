@@ -398,9 +398,6 @@ func caseCompareAuthModels(t *testing.T) {
 			}
 			finish := strings.HasSuffix(role, "-finish")
 			f.provider.set("t1/"+model.Model, func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
-				if finish {
-					return codex.Response{Status: "incomplete"}, nil
-				}
 				return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "arm authentication denied"}
 			})
 			_, err := agent.Run(f.ctx, spec)
@@ -408,6 +405,12 @@ func caseCompareAuthModels(t *testing.T) {
 				t.Fatal("script did not reject", err)
 			}
 			if finish {
+				// Isolate the finish path from the request observer's authentication pause.
+				f.e.providerMu.Lock()
+				f.e.authPaused = false
+				f.e.authModel = nil
+				delete(f.e.authNotified, a.runID)
+				f.e.providerMu.Unlock()
 				out := f.e.fail(f.ctx, a, err)
 				if out.err != nil {
 					t.Fatal(out.err)

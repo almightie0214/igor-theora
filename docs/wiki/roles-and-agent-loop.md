@@ -52,7 +52,7 @@ implementer·reviewer·cause·advisor·designer 계약에는 `docs/wiki/index.md
 4. function_call을 순서대로 하나씩 실행한다(병렬 없음). 고정 목록 밖 이름은 `unknown tool`로 거절한다.
 5. 종료 tool이 검증을 통과하면 끝난다. 일반 tool 오류는 결과로 돌려주고 계속한다.
 
-`reply` 하나로 끝나는 역할(designer 대화)은 tool 호출 없이 글만 있어도 그 글을 답으로 받는다. 연속 두 번 진전이 없으면 `no_progress`, provider 응답이 `incomplete`로 반복되면 `provider_rejected`다. step 횟수와 run 전체 토큰·누적시간 상한은 없다. 부모 취소, 무진전, provider 오류와 실제 context 초과는 여전히 처리한다. 사용량과 대화·캐시 연속성은 관측과 재진입에 남긴다 ([[config-and-home]], [[task-lifecycle]]).
+`reply` 하나로 끝나는 역할(designer 대화)은 tool 호출 없이 글만 있어도 그 글을 답으로 받는다. 연속 두 번 진전이 없으면 `no_progress`, provider 응답이 `incomplete`로 반복되면 `internal_error`다(`provider_rejected`는 자격 거절에만 쓴다, `core/agent/loop.go`의 `responseStatus`, [[providers-and-accounts]]). step 횟수와 run 전체 토큰·누적시간 상한은 없다. 부모 취소, 무진전, provider 오류와 실제 context 초과는 여전히 처리한다. 사용량과 대화·캐시 연속성은 관측과 재진입에 남긴다 ([[config-and-home]], [[task-lifecycle]]).
 
 **요청 기록은 증분이다 (`request-log-delta`).** `model_request` event의 payload는 같은 run의 직전 요청과 비교한 변경분이다. `BuildRequestRefs`(`core/agent/request_emit.go`)가 직전 요청과 앞에서부터 같은 `Items` 개수를 `Keep`으로, 이어 붙는 항목을 `Append`로 적는다. 항목은 이 run이 기록한 응답의 `{response: 번호, index}`, 이미 기록된 도구 결과의 `{tool_result: call_id}`, 아니면 원문 `{item}`이다. `Instructions`·`Tools`는 직전과 같으면 생략한다. 계속하는 run의 첫 요청은 `Keep`이 0이고 이전 run 항목을 `{item}` 원문으로 싣는다(run 사이 참조는 없다). 읽는 쪽은 `AssembleRequests`(`core/agent/request_refs.go`)이고 `Items`가 직접 들어 있는 payload는 전체 스냅샷으로 읽는다. 엔진은 `RunRequests`로 같은 조립을 쓰며(`conversationFromEvents`, 캐시 스냅샷), `theora log`는 `--raw`가 아니면 `RunRequestEvents`로 전체 요청을 펼쳐 보인다(`cmd/theora/output.go`). 기록 조립이 실패하면 `internal_error`다. 검사는 `core/agent/contract_request_history_test.go`의 `TestRequestHistory`다. 이 Goal의 설계 `docs/design/cleanup-engine.md`는 읽지 못했고 이전 기록 형식과의 차이나 크기 절감은 확인하지 못했다.
 
@@ -62,7 +62,7 @@ implementer·reviewer·cause·advisor·designer 계약에는 `docs/wiki/index.md
 
 ## tool 경계
 
-저장소 파일 tool은 worktree 상대 경로만 받고 `.git`·`.theora`·링크를 통한 탈출을 거부한다(`core/agent/paths.go`). checker는 `{tmp}`만 쓰고, librarian은 `docs/wiki/`(단 `human/` 제외)만 쓰며 `run`이 없다. `run` 명령은 worktree cwd에서 argv를 실행한다. 구현자 계열은 허용 목록·사람 승인 없이 `TaskCommandPolicy`의 고정 거부(`gh`·`theora`, 위험한 Git 하위 명령)만 지나고 `tools.run_idle_timeout`(기본 30분) 무출력 한도를 받으며, checker만 착륙 확인 정의의 `run_allow` 접두와 총시간 제한을 쓴다 ([[implementer-commands]], [[task-git-state]]). `{assets}`·`{tools}`는 제한된 읽기 별칭이다. 구현자는 자기 후보를, 검토자는 packet의 manifest가 가리키는 attempt 후보 디렉터리를(별도 사본 없이) 읽고, 실행은 `run` argv의 정확한 `{tools}/<name>/…` 인자로만 구현자·checker에게 열린다 ([[agent-assets]]). 서버 글·MCP 결과의 비밀은 가리되 엔진이 발급한 증거 이름은 원문으로 유지한다 ([[mcp-and-landing-check]], [[review-lessons]]).
+저장소 파일 tool은 worktree 상대 경로만 받고 `.git`·`.theora`·링크를 통한 탈출을 거부한다(`core/agent/paths.go`). checker는 `{tmp}`만 쓰고, librarian은 `docs/wiki/`(단 `human/` 제외)만 쓰며 `run`이 없다. `run` 명령은 worktree cwd에서 argv를 실행한다. 구현자 계열은 허용 목록·사람 승인 없이 `TaskCommandPolicy`의 고정 거부(`gh`·`theora`, 위험한 Git 하위 명령)만 지나고 `tools.run_idle_timeout`(기본 30분) 무출력 한도를 받고(구현자는 `grep`·`cat`·`ls`·`bash` 같은 POSIX 파일 명령 이름을 `run`에 넣으면 실행 전에 `search`·`read_file`·`list_dir` 안내 `tool_error`를 받는다), checker만 착륙 확인 정의의 `run_allow` 접두와 총시간 제한을 쓴다 ([[implementer-commands]], [[task-git-state]]). `{assets}`·`{tools}`는 제한된 읽기 별칭이다. 구현자는 자기 후보를, 검토자는 packet의 manifest가 가리키는 attempt 후보 디렉터리를(별도 사본 없이) 읽고, 실행은 `run` argv의 정확한 `{tools}/<name>/…` 인자로만 구현자·checker에게 열린다 ([[agent-assets]]). 서버 글·MCP 결과의 비밀은 가리되 엔진이 발급한 증거 이름은 원문으로 유지한다 ([[mcp-and-landing-check]], [[review-lessons]]).
 
 ### search의 파일 목록 (`search-worktree`)
 

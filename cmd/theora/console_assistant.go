@@ -13,6 +13,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -27,7 +28,7 @@ func assistantTurnFields(ctx context.Context, s *store.Store, project string, ro
 	run := row["run_id"].(int64)
 	read, ok := runs[run]
 	if !ok {
-		events, err := s.Events(ctx, run)
+		events, err := s.NoteEvents(ctx, run)
 		if err != nil {
 			return err
 		}
@@ -99,7 +100,7 @@ func assistantTurnNotes(events []store.Event, active bool, row consoleRow) error
 }
 
 func assistantTurnFiles(project string, turn int64) ([]string, error) {
-	data, err := os.ReadFile(filepath.Join(project, ".theora", "assistant", "undo", strconv.FormatInt(turn, 10), "index.json"))
+	data, err := fileio.ReadFile(filepath.Join(project, ".theora", "assistant", "undo", strconv.FormatInt(turn, 10), "index.json"))
 	if err != nil {
 		return nil, err
 	}

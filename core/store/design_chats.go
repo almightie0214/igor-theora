@@ -421,16 +421,29 @@ const designTurnColumns = `t.id,t.chat_id,t.kind,t.text,t.created_at,COALESCE(t.
  WHERE c.id=t.chat_id AND i.source_question=t.task_question_seq AND i.kind='human_answer'),0)`
 
 func designTurns(ctx context.Context, q designQuery, where string, args ...any) ([]DesignTurn, error) {
-	rows, err := q.QueryContext(ctx, `SELECT `+designTurnColumns+` FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
+	deliveries, err := readDesignTurns(ctx, q, where, args...)
+	if err != nil {
+		return nil, err
+	}
+	turns := make([]DesignTurn, 0, len(deliveries))
+	for _, d := range deliveries {
+		turns = append(turns, d.DesignTurn)
+	}
+	return turns, nil
+}
+
+func readDesignTurns(ctx context.Context, q designQuery, where string, args ...any) ([]DesignDelivery, error) {
+	rows, err := q.QueryContext(ctx, `SELECT `+designTurnColumns+`,t.delivery,t.request_id,t.edit_version,t.previous_turn_id,t.source_turn_id FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	turns := []DesignTurn{}
+	var turns []DesignDelivery
 	for rows.Next() {
-		var t DesignTurn
+		var d DesignDelivery
+		t := &d.DesignTurn
 		var created, answered, result, decision, compacted, answers, closed string
-		if err := rows.Scan(&t.ID, &t.ChatID, &t.Kind, &t.Text, &created, &t.RunID, &t.Answer, &t.Notice, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow, &result, &decision, &t.AcceptsChoices, &compacted, &t.Unread, &answers, &closed, &t.TaskQuestionSeq, &t.TaskAnswerInput); err != nil {
+		if err := rows.Scan(&t.ID, &t.ChatID, &t.Kind, &t.Text, &created, &t.RunID, &t.Answer, &t.Notice, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow, &result, &decision, &t.AcceptsChoices, &compacted, &t.Unread, &answers, &closed, &t.TaskQuestionSeq, &t.TaskAnswerInput, &d.Delivery, &d.RequestID, &d.EditVersion, &d.PreviousTurnID, &d.SourceTurnID); err != nil {
 			return nil, err
 		}
 		t.CreatedAt, err = time.Parse(time.RFC3339, created)
@@ -456,16 +469,13 @@ func designTurns(ctx context.Context, q designQuery, where string, args ...any) 
 			t.Answers = json.RawMessage(answers)
 		}
 		t.readDraftAction(result)
-		turns = append(turns, t)
+		turns = append(turns, d)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return nil, err
 	}
-	for i := range turns {
-		turns[i].Attachments, err = designTurnAttachments(ctx, q, turns[i].ID)
-		if err != nil {
-			return nil, err
-		}
+	if err := designTurnAttachments(ctx, q, turns); err != nil {
+		return nil, err
 	}
 	return turns, nil
 }

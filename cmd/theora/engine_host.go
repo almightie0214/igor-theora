@@ -15,6 +15,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -253,7 +254,7 @@ func (h *engineHost) include(ctx context.Context, key string, entry projectEntry
 		row.Name = entry.Name
 		h.states[key] = row
 		h.stateMu.Unlock()
-		own, err := os.ReadFile(projectConfigPath(entry.Path))
+		own, err := fileio.ReadFile(projectConfigPath(entry.Path))
 		if err != nil || string(own) != string(p.own) {
 			h.leave(key, p)
 		} else if p.left == nil && (row.HostingReason == "gh_missing" || row.HostingReason == "gh_login") {
@@ -279,7 +280,7 @@ func (h *engineHost) include(ctx context.Context, key string, entry projectEntry
 
 func (h *engineHost) enter(ctx context.Context, key string, entry projectEntry) (*hostProject, error) {
 	path := projectConfigPath(entry.Path)
-	own, err := os.ReadFile(path)
+	own, err := fileio.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}

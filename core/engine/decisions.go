@@ -11,6 +11,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -177,7 +178,7 @@ func (e *Engine) publishDecisions(ctx context.Context, ref graph.TaskRef) (strin
 	if err := decisionRegular(target); err != nil {
 		return "", err
 	}
-	if err := os.Rename(name, target); err != nil {
+	if err := fileio.Rename(name, target); err != nil {
 		return "", err
 	}
 	return text, nil

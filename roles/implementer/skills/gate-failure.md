@@ -16,10 +16,10 @@ Even a frequently failing test needs current evidence.
 For a reported test TestX in a repository package, replace the placeholders in:
 
 ```text
-go test ./<pkg> -run '^TestX$' -count=1
+go test ./<pkg> -run '^TestX$'
 ```
 
-The anchors avoid running similarly named tests; `-count=1` avoids cached results. Keep the relevant fixture, subtest, and failure input. For build failures, first correct the reported source error within scope, then run the narrow test.
+앵커와 실제 변경·실패 테스트 이름으로 범위를 좁힌다. 관련 fixture·subtest·실패 입력은 유지한다. 빌드 실패는 범위 안의 소스 오류를 먼저 고친 뒤 좁힌 테스트를 실행한다. 구현자(lane 포함)의 `run`은 비어 있지 않은 `-run`을 정확히 한 번 요구하며 `...` 패키지·`-count` 등 허용 목록 밖 플래그를 거부한다. 전체·반복 검사는 엔진이 한다. 반복 검사가 필요하면 Task `checks`에 두며 엔진이 review에서 실행하므로 직접 돌릴 필요가 없다. 전체 검사는 review PASS 뒤 프로젝트 gate가 한다.
 
 If the failing package was not changed, still attempt this narrow reproduction before calling it a flake. Check whether the intended contract change explains the failure. A non-reproduction is evidence only for that command and run, not proof that the gate was wrong. Report the original failure, actual reproduction command, exit/output, and any observed flake evidence in summary, following the contract's check-evidence rules.
 

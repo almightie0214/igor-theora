@@ -128,6 +128,9 @@ func checkRetryPolicy(t *testing.T) {
 		{"429 then success", 429, 2, 3, []time.Duration{2 * time.Second, 4 * time.Second}},
 		{"503 exhausted", 503, 6, 6, []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second}},
 		{"400 immediate", 400, 1, 1, nil},
+		{"404 immediate", 404, 1, 1, nil},
+		{"422 immediate", 422, 1, 1, nil},
+		{"403 credential rejection", 403, 1, 1, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
@@ -154,9 +157,14 @@ func checkRetryPolicy(t *testing.T) {
 				if !errors.Is(err, ErrProviderUnavailable) {
 					t.Fatal(err)
 				}
-			case 400:
+			case 400, 404, 422:
+				var rejected *ErrRequestRejected
+				if !errors.As(err, &rejected) || rejected.Status != tc.status {
+					t.Fatal(err)
+				}
+			case 403:
 				var rejected *ErrProviderRejected
-				if !errors.As(err, &rejected) || rejected.Status != 400 {
+				if !errors.As(err, &rejected) || rejected.Status != 403 {
 					t.Fatal(err)
 				}
 			}
@@ -194,8 +202,8 @@ func checkCoralRejections(t *testing.T) {
 				if !errors.As(err, &unsupported) || unsupported.Status != 404 {
 					t.Fatal(err)
 				}
-			} else if !errors.As(err, &rejected) || rejected.Status != tc.status {
-				t.Fatal(err)
+			} else {
+				rejected = assertHTTPRejectionStatus(t, err, tc.status)
 			}
 			wantCalls := 1
 			if tc.status == 401 {
@@ -253,14 +261,30 @@ func checkCodexKeyRejections(t *testing.T) {
 				if !errors.As(err, &unsupported) || unsupported.Status != 404 || !errors.Is(err, ErrProviderUnavailable) || errors.As(err, &rejected) {
 					t.Fatalf("expected model unsupported, got %v", err)
 				}
-			} else if !errors.As(err, &rejected) || rejected.Status != tc.status || errors.As(err, &unsupported) {
-				t.Fatalf("expected rejection, got %v", err)
+			} else {
+				assertHTTPRejectionStatus(t, err, tc.status)
 			}
 			if calls != 1 || waits != 0 || strings.Contains(err.Error(), secret) {
 				t.Fatalf("calls=%d waits=%d or credential leaked", calls, waits)
 			}
 		})
 	}
+}
+
+func assertHTTPRejectionStatus(t *testing.T, err error, status int) *ErrProviderRejected {
+	t.Helper()
+	var rejected *ErrProviderRejected
+	if status == 401 || status == 403 {
+		if !errors.As(err, &rejected) || rejected.Status != status {
+			t.Fatalf("expected credential rejection HTTP %d, got %v", status, err)
+		}
+	} else {
+		var request *ErrRequestRejected
+		if !errors.As(err, &request) || request.Status != status {
+			t.Fatalf("expected request rejection HTTP %d, got %v", status, err)
+		}
+	}
+	return rejected
 }
 
 func checkBrokenStreamRetries(t *testing.T) {
@@ -311,7 +335,7 @@ func checkOtherBadRequest(t *testing.T) {
 	})
 	_, err := client.Complete(context.Background(), Request{Model: "m"})
 	var unsupported *ErrModelUnsupported
-	var rejected *ErrProviderRejected
+	var rejected *ErrRequestRejected
 	if calls != 1 || len(*waits) != 0 || errors.As(err, &unsupported) || !errors.As(err, &rejected) || rejected.Status != 400 {
 		t.Fatalf("calls %d waits %v err %v", calls, *waits, err)
 	}

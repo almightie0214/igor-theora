@@ -68,15 +68,12 @@ func consoleRetroHistory(ctx context.Context, s *store.Store) ([]engine.RetroRun
 	}
 	history := []engine.RetroRun{}
 	for _, run := range runs {
-		events, err := s.Events(ctx, run.ID)
+		events, err := s.NoteEvents(ctx, run.ID)
 		if err != nil {
 			return nil, nil, err
 		}
 		var trigger engine.RetroTrigger
 		for _, event := range events {
-			if event.Kind != "note" {
-				continue
-			}
 			var note engine.RetroTrigger
 			if json.Unmarshal([]byte(event.Payload), &note) == nil && note.Trigger != "" {
 				trigger = note

@@ -22,6 +22,7 @@ func TestDesignTurns(t *testing.T) {
 	t.Run("StoreDesignTurnsLifecycle", checkStoreDesignTurnsLifecycle)
 	t.Run("StoreDesignTurnAtomic", checkStoreDesignTurnAtomic)
 	t.Run("StoreDesignTurnUsage", checkStoreDesignTurnUsage)
+	t.Run("bounded read statements", checkDesignTurnReadStatements)
 	t.Run("StoreDesignChatSnapshot", checkStoreDesignChatSnapshot)
 	t.Run("StoreDesignChatSnapshotErrors", checkStoreDesignChatSnapshotErrors)
 	t.Run("StoreDesignAttachments", checkStoreDesignAttachments)
@@ -29,6 +30,91 @@ func TestDesignTurns(t *testing.T) {
 	t.Run("StoreDesignTurnStop", checkStoreDesignTurnStop)
 	t.Run("reserved request prefixes", checkReservedDesignRequests)
 	t.Run("reserved choice and lookup", checkReservedDesignChoice)
+}
+
+func checkDesignTurnReadStatements(t *testing.T) {
+	for _, count := range []int{0, 1, 7} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			s, path := newExecutionStore(t)
+			ctx := t.Context()
+			chat, want := seedDesignReadTurns(t, s, count)
+			statements := wrapWriterWait(t, s, path, nil, nil)
+			wantStatements := 1
+			if count > 0 {
+				wantStatements = 2
+			}
+			*statements = 0
+			got, err := s.DesignDeliveries(ctx, chat)
+			designError(t, err, nil)
+			if *statements != wantStatements || !reflect.DeepEqual(got, want) {
+				t.Fatalf("deliveries: statements=%d want=%d; got=%+v want=%+v", *statements, wantStatements, got, want)
+			}
+			*statements = 0
+			_, snapshot, err := s.DesignChatSnapshot(ctx, chat)
+			designError(t, err, nil)
+			if *statements != wantStatements+1 || !reflect.DeepEqual(snapshot, want) {
+				t.Fatalf("snapshot: statements=%d turns=%+v", *statements, snapshot)
+			}
+			*statements = 0
+			_, turns, err := s.DesignChat(ctx, chat)
+			designError(t, err, nil)
+			if *statements != wantStatements+1 || len(turns) != count {
+				t.Fatalf("chat: statements=%d turns=%+v", *statements, turns)
+			}
+			for i := range turns {
+				if !reflect.DeepEqual(turns[i], want[i].DesignTurn) {
+					t.Fatalf("turn %d: got=%+v want=%+v", i, turns[i], want[i].DesignTurn)
+				}
+			}
+			_, err = s.db.Exec(`DROP TABLE design_attachments`)
+			designError(t, err, nil)
+			if count > 0 {
+				_, err = s.DesignDeliveries(ctx, chat)
+				if err == nil || !strings.Contains(err.Error(), "design_attachments") {
+					t.Fatalf("attachment read failure hidden: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func seedDesignReadTurns(t *testing.T, s *Store, count int) (int64, []DesignDelivery) {
+	ctx, at := t.Context(), designAt()
+	chat, err := s.AddDesignChat(ctx, "sandbox", nil, at)
+	designError(t, err, nil)
+	_, err = s.AcceptDesignTurn(ctx, 0, DesignTurnInput{Text: "other chat", Attachments: []DesignAttachment{{Name: "outside.txt", Mime: "text/plain"}}}, at)
+	designError(t, err, nil)
+	var want []DesignDelivery
+	for i := range count {
+		input := DesignTurnInput{Text: fmt.Sprint(i), RequestID: fmt.Sprintf("bounded-%d", i), Mode: "queue", AcceptsChoices: i%2 == 0}
+		if i%2 == 0 {
+			input.Attachments = []DesignAttachment{{Name: "one.txt", Mime: "text/plain", Data: []byte("one")}, {Name: "two.txt", Mime: "text/plain", Data: []byte("two")}}
+		}
+		d, err := s.AcceptDesignTurn(ctx, chat, input, at)
+		designError(t, err, nil)
+		wantDelivery := "queued"
+		if i == 0 {
+			wantDelivery = "ready"
+		}
+		if d.Delivery != wantDelivery || d.RequestID != input.RequestID || d.AcceptsChoices != input.AcceptsChoices || len(d.Attachments) != len(input.Attachments) {
+			t.Fatalf("turn %d lost delivery or attachments: %+v", i, d)
+		}
+		for j, a := range d.Attachments {
+			wantInfo := DesignAttachmentInfo{ID: a.ID, Name: input.Attachments[j].Name, Mime: "text/plain", Size: 3}
+			if a.ID <= 0 || a != wantInfo {
+				t.Fatal("attachment metadata/order changed", d)
+			}
+		}
+		d.EditVersion = int64(i + 1)
+		if i > 0 {
+			previous, source := want[i-1].ID, want[0].ID
+			d.PreviousTurnID, d.SourceTurnID = &previous, &source
+		}
+		_, err = s.db.ExecContext(ctx, `UPDATE design_turns SET edit_version=?,previous_turn_id=?,source_turn_id=? WHERE id=?`, d.EditVersion, d.PreviousTurnID, d.SourceTurnID, d.ID)
+		designError(t, err, nil)
+		want = append(want, d)
+	}
+	return chat, want
 }
 
 func checkReservedDesignRequests(t *testing.T) {

@@ -119,7 +119,7 @@ func assertNoLoginTemp(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), "login-") || strings.HasPrefix(entry.Name(), ".acct-") {
+		if strings.HasPrefix(entry.Name(), "login-") || strings.HasPrefix(entry.Name(), ".fileio-") {
 			t.Fatalf("temporary file remains: %s", entry.Name())
 		}
 	}

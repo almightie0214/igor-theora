@@ -54,9 +54,14 @@ func TestChatStandby(t *testing.T) {
 	for _, mode := range []string{"reply", "stop", "no task slots", "missing task roles", "other provider backoff", "other provider auth", "shutdown", "dispatch error"} {
 		t.Run(mode, fixtureBubble(func(t *testing.T) { checkChatStandby(t, mode) }))
 	}
-	for _, cause := range []string{"unavailable", "exhausted", "rejected", "incomplete"} {
+	for _, cause := range []string{"unavailable", "exhausted", "rejected", "credit", "usage_not_included"} {
 		for _, kind := range []string{"input", "answer"} {
 			t.Run(cause+" "+kind, fixtureBubble(func(t *testing.T) { checkChatFailureWait(t, cause, kind) }))
+		}
+	}
+	for _, cause := range []string{"request", "failed", "incomplete"} {
+		for _, kind := range []string{"input", "answer"} {
+			t.Run(cause+" "+kind, fixtureBubble(func(t *testing.T) { checkChatTerminalFailure(t, cause, kind) }))
 		}
 	}
 }

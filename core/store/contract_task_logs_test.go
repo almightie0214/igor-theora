@@ -19,6 +19,7 @@ func TestTaskLogs(t *testing.T) {
 		{"TaskLogSnapshotAcrossRuns", checkTaskLogSnapshotAcrossRuns},
 		{"TaskLogFiltersAndEmptyHeaders", checkTaskLogFiltersAndEmptyHeaders},
 		{"ToolOutputTaskScope", checkToolOutputTaskScope},
+		{"RunNotes", checkRunNotes},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -146,6 +147,54 @@ func checkToolOutputTaskScope(t *testing.T) {
 	}
 	if _, err := s.ToolOutput(ctx, graph.TaskRef{GoalID: "g", ID: "absent"}, "old"); err == nil {
 		t.Fatal("accepted call from absent Task")
+	}
+}
+
+func checkRunNotes(t *testing.T) {
+	reader, writer, _, a, b := newTaskLogPair(t)
+	ctx := t.Context()
+	at := time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC)
+	for _, row := range []struct {
+		run           int64
+		kind, payload string
+	}{
+		{a, "model_request", `{}`},
+		{b, "note", `{"message":"other run"}`},
+		{a, "note", `{"message":"later"}`},
+	} {
+		if err := writer.AppendEvent(ctx, row.run, row.kind, row.payload, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, err := reader.Events(ctx, a)
+	if err != nil || len(all) != 3 || all[1].Kind != "model_request" {
+		t.Fatalf("full events changed: %+v %v", all, err)
+	}
+	// A non-note row must not even reach the event decoder.
+	if _, err := writer.db.ExecContext(ctx, `UPDATE events SET at='invalid' WHERE run_id=? AND kind<>'note'`, a); err != nil {
+		t.Fatal(err)
+	}
+	notes, err := reader.NoteEvents(ctx, a)
+	want := []Event{
+		{Seq: 1, RunID: a, At: at.Add(-time.Hour), Kind: "note", Payload: `{"message":"before"}`},
+		{Seq: 5, RunID: a, At: at, Kind: "note", Payload: `{"message":"later"}`},
+	}
+	if err != nil || !reflect.DeepEqual(notes, want) {
+		t.Fatalf("notes: %+v %v; want %+v", notes, err, want)
+	}
+	if notes, err := reader.NoteEvents(ctx, 99999); err != nil || len(notes) != 0 {
+		t.Fatalf("absent run: %+v %v", notes, err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := reader.NoteEvents(canceled, a); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled notes: %v", err)
+	}
+	if _, err := writer.db.ExecContext(ctx, `UPDATE events SET at='invalid' WHERE seq=5`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reader.NoteEvents(ctx, a); err == nil {
+		t.Fatal("invalid note timestamp was ignored")
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -37,7 +38,7 @@ func (e *Engine) retroPacket(ctx context.Context, tree string, runs []store.Run,
 	if err != nil {
 		return "", metrics, err
 	}
-	lessons, err := os.ReadFile(filepath.Join(e.lessonsDir(), "digest.md"))
+	lessons, err := fileio.ReadFile(filepath.Join(e.lessonsDir(), "digest.md"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", metrics, err
 	}

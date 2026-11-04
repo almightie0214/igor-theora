@@ -14,19 +14,19 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 
 ## 실행과 프로세스
 
-- [[task-lifecycle]] — 상태 전이(blocked는 Close뿐), 단계, 재시작 재개(`resumeEntry`: capture부터 다시), 스케줄러와 빈자리 배정(선점 없음), wake의 일괄 그래프 읽기
+- [[task-lifecycle]] — 상태 전이(blocked는 Close뿐), 단계(capture → review[후보 전용 검사 포함] → gate → merge), 재시작 재개(`resumeEntry`: capture부터 다시), 스케줄러와 빈자리 배정(선점 없음), wake의 일괄 그래프 읽기
 - [[fresh-attempt]] — 소진 실패를 `graph.ChooseFailure`가 횟수로 고르는 재시도(다음 모델·새 대화·새 worktree) 뒤 분할, 적용·`failure_choice` 알림, 재시작 때의 이어가기와 분할 뒤 새 prepare, reopen
 - [[engine-process]] — 감독 부모/엔진 자식/UI, 초기화 순서와 실패 중단, wake, Goal 완료 때의 일괄 재빌드 판정(같은 head 반복 시 Git 0회)과 상한 없는 안전 교체 대기, 부모의 후보 바이너리 수용과 복귀·수정 Goal 없음, 지워진 실행 바이너리 revision 게이트, 설정 판본
 - [[exec-control-selection]] — 실행 제어가 저장된 실행 선택 하나인 이유와 구조, 지워진 계약·mode·긴급종료, 냉기동, 엔진 준비를 `run.state` 변경 신호로 기다리는 대기, DB 판본 호환 규칙, 비교 Goal 시작·종료
 - [[task-batch-execution]] — 상태별 보드 헤더의 일괄 시작·정지가 프로젝트당 `scope:tasks` 한 요청·한 transaction인 구조, Open의 native optimize, 알림 조회의 후보 먼저 고르기
-- [[implementer-commands]] — 구현 명령의 허용 목록·승인 제거, 고정 거부 정책, 무출력 한도(`tools.run_idle_timeout`), 좁힌 환경, 제거된 Task 명령 승인과 남은 비서 승인
+- [[implementer-commands]] — 구현 명령의 허용 목록·승인 제거, 고정 거부 정책, 구현자 `go test`는 `-run` 하나의 좁은 형태만 허용하는 정책, POSIX 파일 명령(grep·cat·ls·bash 등)을 파일 도구로 안내하는 `run` 사전 응답, 무출력 한도(`tools.run_idle_timeout`), 좁힌 환경, 제거된 Task 명령 승인과 남은 비서 승인
 - [[task-git-state]] — 재시작으로 열린 attempt의 Task worktree를 `resumeTree`가 한 번 판정하는 규칙(salvage 뒤 교체), `gitops.TaskState`·`Registration`, salvage 파일, 지워진 Git 의도 저널과 물려받기
 - [[roles-and-agent-loop]] — 여섯 설정 역할(필수는 구현자·검토자 둘)과 advisor·cause·designer, 없어진 보고자·조율자(이력 분기 없음), 계약 조립과 Theora 저장소 규칙(`theora.md`)의 `go.mod` module 판정, 모델 루프와 증분 요청 기록(`Keep`/`Append`), `search` 도구의 worktree 기준 파일 목록, 캐시 유지 Refresh가 나가는 세 군데와 비용 상한
 - [[implementation-decisions]] — 구현자의 비종료 `record_decision`과 결정 파일, 경로 승인 대신 범위 검토, 지워진 현재 실행 revision 관측
 - [[agent-assets]] — 구현자 도구·스킬 후보의 격리 저장·제한된 읽기·실행, 별도 사본 없는 manifest 고정(저장 디렉터리를 검토가 직접 읽음), done 뒤 홈 게시, 관련성 기반 스킬 선택
 - [[gate-and-quality-rules]] — gate 정의와 이 저장소의 직접 `go test` 검사(`-count=1` 없이 테스트 캐시 사용), 규모 예산 폐지·구조 상한과 자동 예외 셋뿐인 구조 검사, 금지 어휘 검사 없음, 테스트 계약 규칙, 정책 검사의 `-trimpath` 도구체인 루트 준비, 테스트 대역의 `FailNow` 금지와 신호 규칙, 엔진 테스트의 가짜 시계 `remaining`(시계를 밀지 않고 시간 상한 부재 확인)
 - [[engine-test-stall]] — 엔진 fixture 테스트가 `synctest` bubble 안에서 마감 없이 돌고 막힘은 deadlock·반복은 wake+provider 활동 수 상한(1000)으로 끊는 구조, `Deps.Listen`/`DialContext` 주입점과 65536 이상 포트의 메모리 네트워크, 하지 않은 것
-- [[gate-reuse-and-task-checks]] — 이전 round 통과 패키지 재사용 조건, `-count=1` gate에서만 같은 후보 Task checks를 한 번의 Go 검사로 충족하는 편입 규칙과 증거 연결, gate의 `-count=1` 제거 영향, engine↔gitops 테스트 소유권, 재발 방지 검사
+- [[gate-reuse-and-task-checks]] — round 순서 capture→review→gate→merge, review 단계에서 reviewer 전에 도는 후보 전용 검사(Task checks·2a 쌍)의 실패 경로·증거 연결(리뷰 결과·심판·advisor), 이전 round 통과 패키지 재사용 조건, gate의 `-count=1` 제거 영향, engine↔gitops 테스트 소유권, 재발 방지 검사
 - [[gitops-test-structure]] — `core/gitops` 테스트의 TestMain 환경 격리(`testRootDir`)·한 번 만든 기준 저장소 복사(`baselineRepository`)·저장소 소유 단위 `t.Parallel`, 직렬로 남는 환경 검사, 저장소 없이 검사하는 URL 판단, checkout 밖 빈 폴더로 하는 저장소 없음 검사(`InspectProject`)
 - [[worktree-build-cache]] — worktree 경로가 달라도 Go 컴파일 캐시를 공유하는 `gate.Environment`의 `GOFLAGS=-trimpath` 기본값, 자동 재빌드에만 있는 링크 시점 `BuildSourceRoot`, 지워진 `config.GoBuildArgs`와 `agent → config` 의존
 - [[compare-ab]] — arm별 모델·리뷰어·도구·계약 비교와 심판
@@ -39,8 +39,9 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[human-question-scope]] — 사람 질문·답 대기·입력 연결이 대상 Task의 실행 계보만 읽는 Store 구조(`scopedRunsSQL`·`runTaskSQL`), `human_questions` 표 위의 소비자, plan 검증 소유와 확인하지 못한 것
 - [[push-notifications]] — Telegram을 대신한 기기별 PWA Web Push: 본문 없는 빈 신호와 사건 키 집합(journal·위치 없음), UI 단일 감시(타이머 없음)와 기기별 발신, 구독·만료·취소 경계, 일반 알림만 보이는 서비스 worker, 확인하지 못한 것
 - [[git-and-publishing]] — Git 실행 보호, 소유 worktree, upstream push 한 길의 게시와 로컬 bare origin 보장, 위키 commit(설계 발행은 없음), hosting 판정
-- [[providers-and-accounts]] — provider와 계정, Token Harbor(status 기반 멈춤 분류·확인 헤더), Codex API 공용 포털 잔액·조직 확인과 화면을 볼 때만 하는 한도·프로필 외부 조회, Responses 캐시 식별자, Hive Chat Completions 요청 본문과 도구 인자 JSON 객체 보장, 계정 선택과 실패·대기
+- [[providers-and-accounts]] — provider와 계정, Token Harbor(status 기반 멈춤 분류·확인 헤더), Codex API 공용 포털 잔액·조직 확인과 화면을 볼 때만 하는 한도·프로필 외부 조회, Responses 캐시 식별자, Hive Chat Completions 요청 본문과 도구 인자 JSON 객체 보장, 계정 선택, 자격 거절(`rejected`·인증 대기)과 요청 거부(`internal_error`)의 구분, 실패·대기
 - [[judge-service]] — 판정 방식과 기능별 제한, `usage` 판정 행, PC Jev 월 상한(프로젝트 합산)·90% 경고·설정 저장 경계
+- [[file-replacement]] — `core/fileio`가 파일 교체·한 번 게시·이름 바꾸기·교체 대상 읽기를 Windows 일시 거부(접근 거부·공유 위반)에 견디는 유한 재시도(최대 9회, 대기 합 1.91초)로 모은 구조, 호출부, 임시 파일 정리 결과 규칙, 의존 경계
 - [[config-and-home]] — 홈과 프로젝트 `.theora`, 설정 병합과 기본값, 모르는 키를 거부하는 로드 오류, 역할 상속(reviewer 부모)와 지워진 역할 키, 언어
 - [[first-run-and-hosting]] — 처음 사용자의 Git·계정·브랜치 안내와 gh 기본 경로, `not_github` 등 hosting 꺼진 이유
 - [[mcp-and-landing-check]] — MCP 연결 범위, 이미지 증거, 착륙 확인(결과는 기록만 남기고 받은편지함·푸시·수정 Goal은 없음)
@@ -65,7 +66,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[design-chat]] — 설계 대화, 초안·리뷰·등록, 대기열·끼어들기·중지, 목록 미리보기, 일반 정책으로 돌아간 옛 넘김 대화와 비서 이름
 - [[related-goals-context]] — Goal 카드의 `related_goals`(문맥이지 deps 아님)의 저장·검증·생략/`[]` 의미와 설계자·설계 검토 packet의 공용 조립(`designGoalContext`), 후보 선택 경계
 - [[task-question-chat]] — 비종료 질문·답 대기와 공통 입력, 제거된 종료형 경로, 이력 판독과 받은편지함·회고 집계
-- [[chat-standby]] — 채팅 시작·정지·수거를 관리 Tick과 분리한 채팅 루프(`chatMu`·`chatWake`), Task admission과의 분리, 대화별 실패 대기 `chatWait`, 호스트 Wake 직접 전달, 종료·교체 경계
+- [[chat-standby]] — 채팅 시작·정지·수거를 관리 Tick과 분리한 채팅 루프(`chatMu`·`chatWake`), Task admission과의 분리, 대화별 실패 대기 `chatWait`(자격 거절만 자격 변경까지 대기, 요청 거부·반복 incomplete는 대기 없이 턴 종료), 호스트 Wake 직접 전달, 종료·교체 경계
 - [[screen-terms]] — 사람에게 보이는 글의 역할 이름(화면 역할명)·"대화" 용어 규칙, 활동어 "검토"(설계 검토·Goal 최종 검토), 적용 경계와 원문으로 남는 저장 글, agent `# Language` 용어 줄
 
 ## 지식 체계와 기록

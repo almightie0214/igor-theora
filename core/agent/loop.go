@@ -293,6 +293,10 @@ func requestFailure(parent, ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return &RunError{Failure: "interrupted", Cause: ctx.Err()}
 	}
+	return providerFailure(err)
+}
+
+func providerFailure(err error) error {
 	var runErr *RunError
 	if errors.As(err, &runErr) {
 		return err
@@ -318,19 +322,15 @@ func (l *loop) responseStatus(resp codex.Response) (bool, error) {
 	case "incomplete":
 		l.incomplete++
 		if l.incomplete > 1 {
-			return false, &RunError{Failure: "provider_rejected", Cause: errors.New("repeated incomplete response")}
+			return false, &RunError{Failure: "internal_error", Cause: errors.New("repeated incomplete response")}
 		}
 		l.dropIncomplete(resp.Items)
 		l.notice("출력이 잘렸다. 출력을 나눠서 tool을 호출하라.")
 		return true, nil
 	case "failed":
-		failure := "provider_rejected"
-		if resp.ErrorCode == "context_length_exceeded" {
-			failure = "context_overflow"
-		}
-		return false, &RunError{Failure: failure, Cause: errors.New(resp.Error)}
+		return false, providerFailure(codex.FailedResponseError(resp))
 	default:
-		return false, &RunError{Failure: "provider_rejected", Cause: errors.New("unknown response status")}
+		return false, &RunError{Failure: "internal_error", Cause: errors.New("unknown response status")}
 	}
 }
 

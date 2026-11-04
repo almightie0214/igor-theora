@@ -14,6 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 // The host calls reload serially; consumers each track the returned version (§15.5).
@@ -49,7 +50,7 @@ func (r *settingsReader) judgeSettings() *config.Judge {
 }
 
 func (r *settingsReader) reload(ctx context.Context) (engine.Settings, uint64, error) {
-	shared, err := os.ReadFile(r.path)
+	shared, err := fileio.ReadFile(r.path)
 	if errors.Is(err, os.ErrNotExist) {
 		shared, err = []byte("{}"), nil
 	}

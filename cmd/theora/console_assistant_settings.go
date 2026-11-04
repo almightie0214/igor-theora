@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 func consoleAssistantRoutes() []consoleRoute {
@@ -118,26 +119,14 @@ func (c *consoleControl) assistantAvatarSet(route string, data []byte) (consoleR
 	default:
 		return nil, 400, fmt.Errorf("expected PNG, JPEG or WebP")
 	}
-	file, err := os.CreateTemp(filepath.Dir(path), "assistant-avatar-*")
-	if err != nil {
-		return nil, 500, err
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	if _, err := file.Write(data); err != nil {
-		return nil, 500, err
-	}
-	if err := file.Close(); err != nil {
-		return nil, 500, err
-	}
-	if err := os.Rename(file.Name(), path); err != nil {
+	if err := fileio.WriteFile(path, data, 0600); err != nil {
 		return nil, 500, err
 	}
 	return consoleRow{"saved": true}, 200, nil
 }
 
 func consoleAssistantAvatar(w http.ResponseWriter, r *http.Request, project string) {
-	data, err := os.ReadFile(filepath.Join(project, ".theora", "data", "assistant-avatar"))
+	data, err := fileio.ReadFile(filepath.Join(project, ".theora", "data", "assistant-avatar"))
 	if os.IsNotExist(err) {
 		http.NotFound(w, r)
 		return

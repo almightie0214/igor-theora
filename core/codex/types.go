@@ -140,6 +140,15 @@ func (e *ErrProviderRejected) Error() string {
 	return fmt.Sprintf("provider_rejected (HTTP %d): %s", e.Status, e.Body)
 }
 
+type ErrRequestRejected struct {
+	Status int
+	Body   string
+}
+
+func (e *ErrRequestRejected) Error() string {
+	return fmt.Sprintf("request_rejected (HTTP %d): %s", e.Status, e.Body)
+}
+
 // Unsupported models should back off admission instead of pausing for authentication.
 type ErrModelUnsupported struct {
 	Status int

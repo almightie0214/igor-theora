@@ -38,4 +38,4 @@ Use `t.Parallel()` for independent tests and independent table subtests, each wi
 
 ## Verify only the work you changed
 
-변경한 소비 계약만 `go test ./core/engine -run '<anchored-test-pattern>' -count=1`로 집중 검사한다. 패턴의 실제 테스트 이름은 소스에서 확인한다. `core/gitops` 소유 계약도 바꿨다면 그 변경 테스트만 별도로 집중 검사하며, 가짜 변경을 이유로 실제 Git 스모크를 반복 실행하지 않는다. 전체 기계 검사는 엔진 gate에 맡긴다.
+변경한 소비 계약만 `go test ./core/engine -run '<anchored-test-pattern>'`로 집중 검사한다. 패턴의 실제 변경 테스트 이름은 소스에서 확인한다. `core/gitops` 소유 계약도 바꿨다면 그 변경 테스트만 별도로 집중 검사하며, 가짜 변경을 이유로 실제 Git 스모크를 반복 실행하지 않는다. 구현자(lane 포함)의 `run`은 비어 있지 않은 `-run`을 정확히 한 번 요구하며 `...` 패키지·`-count` 등 허용 목록 밖 플래그를 거부한다. 전체·반복 검사는 엔진이 한다. 반복 검사가 필요하면 Task `checks`에 두며 엔진이 review에서 실행하므로 직접 돌릴 필요가 없다. 전체 검사는 review PASS 뒤 프로젝트 gate에 맡긴다.

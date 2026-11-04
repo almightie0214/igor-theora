@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 type changeHubKey struct{}
@@ -129,7 +129,7 @@ func sendChange(project string, tables []string) {
 }
 
 func sendChangeNotice(path string, notice changeNotice) {
-	data, err := os.ReadFile(path)
+	data, err := fileio.ReadFile(path)
 	if err != nil {
 		return
 	}
@@ -170,7 +170,7 @@ func openChangeHub(handle func(string, []string), judge func(jevWarning)) (func(
 	return func() {
 		_ = listener.Close()
 		<-done
-		data, err := os.ReadFile(path)
+		data, err := fileio.ReadFile(path)
 		if err == nil && string(data) == address {
 			_ = os.Remove(path)
 		}
@@ -181,16 +181,7 @@ func writeChangeAddress(path, address string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(filepath.Dir(path), "ui-changes-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	_, err = file.WriteString(address)
-	if err := errors.Join(err, file.Close()); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), path)
+	return fileio.WriteFile(path, []byte(address), 0600)
 }
 
 func readChanges(conn net.Conn, handle func(string, []string), judge func(jevWarning)) {

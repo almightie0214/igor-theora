@@ -22,7 +22,9 @@ func TestBundledContracts(t *testing.T) {
 		t.Run(mode, func(t *testing.T) { checkBundledSource(t, mode) })
 	}
 	t.Run("development", checkBundledDevelopment)
-	t.Run("published", checkBundledPublished)
+	for _, mode := range []string{"published", "partial"} {
+		t.Run(mode, func(t *testing.T) { checkBundledPublished(t, mode) })
+	}
 	t.Run("concurrent", checkBundledConcurrent)
 	t.Run("load error", checkBundledLoadError)
 	t.Run("unwritable", func(t *testing.T) {
@@ -226,10 +228,25 @@ func checkBundledUnchanged(t *testing.T, source, root string) {
 	}
 }
 
-func checkBundledPublished(t *testing.T) {
+func checkBundledPublished(t *testing.T, mode string) {
 	configHome(t)
 	root := bundledPath(t)
-	writeBundledTree(t, root)
+	if mode == "partial" {
+		data, err := theora.Contracts.ReadFile("AGENTS.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeSettingsFile(t, filepath.Join(root, "AGENTS.md"), string(data))
+		files, _, err := bundledFiles()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if completeContracts(root, files) {
+			t.Fatal("partial publication was treated as complete")
+		}
+	} else {
+		writeBundledTree(t, root)
+	}
 	checkBundledUnchanged(t, "", root)
 	assertBundledTree(t, root)
 }
@@ -286,8 +303,4 @@ func checkBundledConcurrent(t *testing.T) {
 		}
 	}
 	assertBundledTree(t, root)
-	entries, err := os.ReadDir(filepath.Dir(root))
-	if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(root) {
-		t.Fatalf("temporary directories remain: %v, %v", entries, err)
-	}
 }

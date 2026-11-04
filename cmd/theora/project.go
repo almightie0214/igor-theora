@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -389,7 +390,7 @@ func projectInstall(ctx context.Context, a *arguments, cwd string, out io.Writer
 // Defaults belong to reads, not the saved choice of a project's contracts.
 func projectBranchConfig(project, branch string) error {
 	path := projectConfigPath(project)
-	data, err := os.ReadFile(path)
+	data, err := fileio.ReadFile(path)
 	if err != nil {
 		return err
 	}

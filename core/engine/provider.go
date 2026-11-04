@@ -32,11 +32,15 @@ func (p observedProvider) Complete(ctx context.Context, req codex.Request) (code
 	defer p.engine.providerMu.Unlock()
 	e := p.engine
 	e.observeChatWait(ctx, p.chatWait, req, resp, err, p.model)
+	cause := err
+	if cause == nil && resp.Status == "failed" {
+		cause = codex.FailedResponseError(resp)
+	}
 	if err == nil && resp.Status == "completed" {
 		e.backoff = 0
 		e.startAfter = time.Time{}
 	}
-	if errors.Is(err, codex.ErrProviderUnavailable) {
+	if errors.Is(cause, codex.ErrProviderUnavailable) {
 		l := e.settings().Limits
 		e.backoff = min(e.backoff*2, l.ProviderBackoffMax)
 		if e.backoff == 0 {
@@ -50,10 +54,8 @@ func (p observedProvider) Complete(ctx context.Context, req codex.Request) (code
 		e.wakeAfter(timerCtx, e.backoff)
 	}
 	var rejected *codex.ErrProviderRejected
-	if errors.As(err, &rejected) {
-		e.observeAuth(p.task, p.run, p.stage, req.Provider, err, p.model)
-	} else if resp.Status == "failed" && resp.ErrorCode != "context_length_exceeded" {
-		e.observeAuth(p.task, p.run, p.stage, req.Provider, errors.New(resp.Error), p.model)
+	if errors.As(cause, &rejected) {
+		e.observeAuth(p.task, p.run, p.stage, req.Provider, cause, p.model)
 	}
 	return resp, err
 }

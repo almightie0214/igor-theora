@@ -14,6 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -297,7 +298,7 @@ func publishHomeSkill(home string, asset reviewAsset, files map[string][]byte) (
 	if err := agent.InspectAssetPath(target); err != nil {
 		return "", err
 	}
-	if old, err := os.ReadFile(target); err == nil {
+	if old, err := fileio.ReadFile(target); err == nil {
 		if !bytes.Equal(old, data) {
 			return "conflict", nil
 		}
@@ -312,15 +313,5 @@ func publishHomeSkill(home string, asset reviewAsset, files map[string][]byte) (
 	if err := agent.InspectAssetPath(dir); err != nil {
 		return "", err
 	}
-	file, err := os.CreateTemp(dir, ".skill-")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(file.Name())
-	_, err = file.Write(data)
-	err = errors.Join(err, file.Close())
-	if err != nil {
-		return "", err
-	}
-	return "published", os.Rename(file.Name(), target)
+	return "published", fileio.WriteFile(target, data, 0600)
 }

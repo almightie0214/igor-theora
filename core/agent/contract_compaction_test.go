@@ -664,15 +664,7 @@ func checkUsageBetweenChunks(t *testing.T) {
 }
 
 func checkSplitChunkFailure(t *testing.T) {
-	for _, tc := range []struct {
-		name, failure string
-		resp          codex.Response
-		cause         error
-	}{
-		{name: "provider error", failure: "internal_error", cause: errors.New("provider down")},
-		{name: "context error", failure: "context_overflow", cause: codex.ErrContextOverflow},
-		{name: "context response", failure: "context_overflow", resp: codex.Response{Status: "failed", ErrorCode: "context_length_exceeded", Error: "too long"}},
-	} {
+	for _, tc := range providerFailureCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			s := splitSpec(t)
 			normal, chunks := 0, 0
@@ -702,6 +694,9 @@ func checkSplitChunkFailure(t *testing.T) {
 			assertFailure(t, err, tc.failure)
 			if tc.cause != nil && !errors.Is(err, tc.cause) || chunks != 2 || normal != 1 {
 				t.Fatalf("error = %v chunks=%d normal=%d", err, chunks, normal)
+			}
+			if tc.resp.Error != "" && !strings.Contains(err.Error(), tc.resp.Error) {
+				t.Fatalf("checkpoint failure lost provider details: %v", err)
 			}
 			assertCompactionOrder(t, events, tc.cause == nil)
 		})

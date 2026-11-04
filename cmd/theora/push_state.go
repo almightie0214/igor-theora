@@ -15,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 type pushDevice struct {
@@ -54,7 +56,7 @@ func pushID(origin, endpoint string) string {
 	return hex.EncodeToString(sum[:])
 }
 func pushRead(path string, out any) (bool, error) {
-	b, err := os.ReadFile(path)
+	b, err := fileio.ReadFile(path)
 	if os.IsNotExist(err) {
 		return false, nil
 	}

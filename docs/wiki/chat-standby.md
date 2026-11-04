@@ -45,7 +45,8 @@ description: 채팅(설계 대화) 실행이 관리 Tick과 분리된 이유, ch
 
 - `openDesignTurn`이 턴마다 `chatWait`를 만들고(이전 대기가 같은 턴이면 `backoff`를 이어받는다), `observedProvider`가 실제 요청마다 `observeChatWait`로 결과를 기록한다. 이 기록은 요청 worker가 쓰고 `backgroundJob.chatWait`로 들고 있다가 `collectDesigners`→`keepChatWait`가 `chatMu` 소유자인 `e.chatWaits[chat]`로 넘긴다.
 - unavailable(계정 소진 포함, `codex.ErrProviderUnavailable`): `limits.ProviderBackoffInitial`부터 같은 턴의 연속 실패마다 두 배로 늘려 `ProviderBackoffMax`까지, `wait.after`를 정하고 `wakeAfter`로 그 시각에 wake한다. completed 응답이면 backoff를 비운다.
-- rejected(`ErrProviderRejected`, context 초과가 아닌 failed 응답, `runDesigner`가 보는 agent 수준 `ProviderRejected` — 반복 불완전 응답 포함): `rejectChatWait`가 요청 모델 provider와 그 시점의 자격 파일 시각(`roleAuthTime`, fallback provider 포함)을 기록한다. `chatReady`는 이 시각이 달라질 때까지 그 턴을 다시 시작하지 않는다.
+- rejected(자격 거절 `ErrProviderRejected`와 `usage_not_included` failed 응답, `runDesigner`가 보는 agent 수준 `ProviderRejected`): `rejectChatWait`가 요청 모델 provider와 그 시점의 자격 파일 시각(`roleAuthTime`, fallback provider 포함)을 기록한다. `chatReady`는 이 시각이 달라질 때까지 그 턴을 다시 시작하지 않는다.
+- 요청 거부(`ErrRequestRejected`)·코드 없는 failed 응답·같은 run 안의 반복 incomplete 응답은 자격 문제가 아니므로 `chatWait`를 만들지 않는다. `failure(err)`가 `internal_error`가 되어 `runDesigner`의 마무리가 그 턴에 "설계자가 답하지 못했습니다 (internal_error)."를 쓰고 끝내며(`FailDesignTurn`), 전역 `authPaused`·backoff도 바꾸지 않는다. 후속 입력은 새 턴으로 정상 시작한다 (`core/engine/designer.go`, `contract_chat_wait_test.go`의 `checkChatTerminalFailure`).
 - `startDesigner`는 `chatReady(turn)`가 거짓이면 그 턴만 건너뛴다. 다른 대화의 성공이나 중복 wake는 대기를 풀지 않는다. 후보에서 빠진 턴(완료·정지·삭제)의 대기는 `startDesigner` 끝에서 지운다.
 
 ## 호스트 Wake 직접 전달
@@ -60,5 +61,5 @@ description: 채팅(설계 대화) 실행이 관리 Tick과 분리된 이유, ch
 
 ## 검증 범위와 미확인
 
-- `TestChatStandby`(`docs/core/TESTS.md` 등록)는 실제 `Engine.Run`의 관리 순회를 차단 가능한 Git 대역에 묶은 채 채팅의 첫 provider 요청·정지·중복 wake·종료 합류를 보고, 실패 대기는 원인(unavailable·exhausted·rejected·incomplete)×입력 종류(input·answer) 여덟 행으로 본다. 호스트 쪽은 `cmd/theora/host_chat_wake_test.go`가 교체 대기와 `e.mu`를 쥔 Git 조회가 막힌 상태의 새 채팅 요청·정지를 본다. 이 위키는 위 테스트를 직접 실행하지 않았고 결과는 교훈 자료의 서술이다.
+- `TestChatStandby`(`docs/core/TESTS.md` 등록)는 실제 `Engine.Run`의 관리 순회를 차단 가능한 Git 대역에 묶은 채 채팅의 첫 provider 요청·정지·중복 wake·종료 합류를 보고, 실패 대기는 원인(unavailable·exhausted·rejected·credit·usage_not_included)×입력 종류(input·answer) 열 개 행(`checkChatFailureWait`)으로, 끝나는 실패는 원인(request·failed·incomplete)×입력 종류 여섯 행(`checkChatTerminalFailure`)으로 본다. 호스트 쪽은 `cmd/theora/host_chat_wake_test.go`가 교체 대기와 `e.mu`를 쥔 Git 조회가 막힌 상태의 새 채팅 요청·정지를 본다. 이 위키는 위 테스트를 직접 실행하지 않았고 결과는 교훈 자료의 서술이다.
 - 설계 §4는 정상 자식 바이너리 교체 뒤 실제 채팅의 입력 수용·run 시작·첫 `model_request` 시각과 적용 binary revision 확인을 착륙 뒤 몫으로 두었다. 이 위키는 그 결과를 확인하지 못했고, 기존 146초 지연이 재현됐다고 주장하지 않는다.

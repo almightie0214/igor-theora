@@ -76,7 +76,7 @@ func checkClaudeHeadersAndRejection(t *testing.T) {
 				}
 				return
 			}
-			var rejected *codex.ErrProviderRejected
+			var rejected *codex.ErrRequestRejected
 			if !errors.As(err, &rejected) || rejected.Status != status || !strings.Contains(rejected.Body, "rejected") {
 				t.Fatalf("rejection = %v", err)
 			}

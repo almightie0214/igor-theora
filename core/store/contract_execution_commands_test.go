@@ -652,6 +652,7 @@ func checkExecutionWakeReads(t *testing.T) {
 				t.Fatalf("Graph does not match concatenated Goals/Tasks/Edges: %d/%d tasks, %d/%d edges",
 					len(tasks), len(wantTasks), len(edges), len(wantEdges))
 			}
+			checkExecutionConsoleReads(t, s, statements, tasks, edges)
 			*statements = 0
 			selections, err := s.TaskSelections(ctx)
 			if err != nil || *statements != 1 {
@@ -666,6 +667,24 @@ func checkExecutionWakeReads(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func checkExecutionConsoleReads(t *testing.T, s *Store, statements *int, tasks []graph.Task, edges []graph.Edge) {
+	*statements = 0
+	console, err := s.ConsoleTasks(t.Context())
+	if err != nil || *statements != 1 || len(console) != len(tasks) {
+		t.Fatalf("ConsoleTasks reads %d statements, %d tasks: %v", *statements, len(console), err)
+	}
+	for i, row := range console {
+		if !reflect.DeepEqual(row.Task, tasks[i]) || row.UpdatedAt == "" {
+			t.Fatalf("console task %+v differs from graph task %+v", row, tasks[i])
+		}
+	}
+	*statements = 0
+	consoleEdges, err := s.ConsoleEdges(t.Context())
+	if err != nil || *statements != 1 || !reflect.DeepEqual(consoleEdges, edges) {
+		t.Fatalf("ConsoleEdges reads %d statements, %d edges: %v", *statements, len(consoleEdges), err)
 	}
 }
 

@@ -54,10 +54,10 @@ func spendLimit(_ http.Header, body []byte) error {
 			} `json:"details"`
 		} `json:"error"`
 	}
-	if json.Unmarshal(body, &payload) == nil && payload.Error.Details.Code == "enforced_spend_limit_reached" {
-		return &codex.ErrCreditExhausted{Status: http.StatusTooManyRequests}
+	if json.Unmarshal(body, &payload) != nil {
+		return nil
 	}
-	return nil
+	return codex.LimitCodeError(payload.Error.Details.Code)
 }
 
 func reject(status int, raw []byte, message string) error {

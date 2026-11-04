@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 type Config struct {
@@ -141,7 +143,7 @@ func Sources(path string) (own, shared []byte, err error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("resolve config path: %w", err)
 	}
-	own, err = os.ReadFile(abs)
+	own, err = fileio.ReadFile(abs)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read config: %w", err)
 	}
@@ -173,7 +175,7 @@ func SettingsDir() (string, error) {
 }
 
 func readConfigBytes(path string) ([]byte, error) {
-	data, err := os.ReadFile(path)
+	data, err := fileio.ReadFile(path)
 	if os.IsNotExist(err) {
 		return []byte("{}"), nil
 	}

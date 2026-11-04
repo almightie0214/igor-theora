@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -272,7 +274,7 @@ func checkRejectedSwitch(t *testing.T, refresh bool) {
 		key := strings.TrimSuffix(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "-access")
 		calls = append(calls, key)
 		if key == "codex" {
-			w.WriteHeader(400)
+			w.WriteHeader(401)
 			fmt.Fprint(w, "A rejected")
 			return
 		}
@@ -318,6 +320,162 @@ func checkRejectedSwitch(t *testing.T, refresh bool) {
 		}
 	} else {
 		assertAccountCalls(t, calls, []string{"codex", "codex-2", "codex-2", "codex", "codex-2"})
+	}
+}
+
+func caseAccountFailureCause(t *testing.T) {
+	for _, row := range []struct {
+		code, state string
+		status      int
+	}{
+		{"usage_limit_reached", "", 429}, {"rate_limit_exceeded", "", 0},
+		{"insufficient_quota", "exhausted", 429}, {"credit_balance_exhausted", "exhausted", 429},
+		{"organization_spend_limit_exceeded", "exhausted", 429}, {"project_spend_limit_exceeded", "exhausted", 429},
+		{"organization_usage_limit_exceeded", "exhausted", 429}, {"insufficient_credits", "exhausted", 429},
+		{"enforced_spend_limit_reached", "exhausted", 429}, {"usage_not_included", "rejected", 429},
+		{"refusal", "", 400}, {"content_policy", "", 422}, {"", "", 404},
+		{"context_length_exceeded", "", 0}, {"auth", "rejected", 401}, {"forbidden", "rejected", 403},
+	} {
+		for _, stream := range []bool{false, true} {
+			if row.status == 0 && !stream || row.status == 401 && stream || row.status == 403 && stream {
+				continue
+			}
+			t.Run(fmt.Sprintf("%s/stream=%v", row.code, stream), func(t *testing.T) {
+				checkAccountFailureCause(t, row.code, row.state, row.status, stream)
+			})
+		}
+	}
+}
+
+func checkAccountFailureCause(t *testing.T, code, state string, status int, stream bool) {
+	var calls []string
+	refuse := true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := strings.TrimSuffix(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "-access")
+		calls = append(calls, key)
+		if key != "codex" || !refuse {
+			sendCompleted(w)
+			return
+		}
+		if stream {
+			fmt.Fprintf(w, "event: response.failed\ndata: {\"response\":{\"status\":\"failed\",\"error\":{\"code\":%q,\"message\":\"original failure\"}}}\n\n", code)
+			return
+		}
+		w.WriteHeader(status)
+		fmt.Fprintf(w, `{"error":{"code":%q,"message":"original failure"}}`, code)
+	}))
+	defer srv.Close()
+	p := newFailureCauseProvider(t, srv.URL, state == "exhausted" || status == 401)
+	resp, err := p.Complete(contractContext(t), switchRequest())
+	wantStatus, wantAccount := "completed", "codex-2"
+	if code == "context_length_exceeded" {
+		wantStatus, wantAccount = "failed", "codex"
+	}
+	if err != nil || !reflect.DeepEqual([]string{resp.Status, resp.Account}, []string{wantStatus, wantAccount}) {
+		t.Fatal("unexpected selection", resp, err, calls)
+	}
+	got := readStateFile(t, p.statePath).Accounts["codex"]
+	if got.State != state {
+		t.Fatal("failure persisted with wrong scope", got)
+	}
+	if state == "exhausted" {
+		if !reflect.DeepEqual([]any{strings.HasPrefix(got.Reason, "credit: "), got.Until}, []any{true, p.now().Add(time.Hour).Format(time.RFC3339)}) {
+			t.Fatal("credit failure lost cooldown", got)
+		}
+	}
+	refuse = false
+	resp, err = p.Complete(contractContext(t), switchRequest())
+	want := "codex"
+	if state != "" {
+		want = "codex-2"
+	}
+	if err != nil || resp.Account != want {
+		t.Fatal("next request inherited request-local failure or lost durable stop", resp, err)
+	}
+	if state == "exhausted" {
+		reset := p.now().Add(time.Hour)
+		p.now = func() time.Time { return reset }
+		resp, err = p.Complete(contractContext(t), switchRequest())
+		if err != nil || resp.Account != "codex" {
+			t.Fatal("credit cooldown did not expire", resp, err)
+		}
+	}
+}
+
+func newFailureCauseProvider(t *testing.T, endpoint string, apiKey bool) *fileProvider {
+	p := newAccountProvider(t, "codex", endpoint)
+	for _, key := range []string{"codex", "codex-2"} {
+		if apiKey {
+			file := &providerFile{path: p.files[key].path}
+			p.files[key] = file
+			writeTestFile(t, file.path, fmt.Sprintf(`{"provider":"codex","api_key":%q}`, key))
+			_, err := p.loadClient("codex", file)
+			designOK(t, err)
+		}
+		file := p.files[key]
+		opts := codex.CodexOptions(file.auth)
+		opts.URL, opts.Now, opts.NoRefresh, opts.QuotaURL = endpoint+"/model", p.now, true, ""
+		file.current = codex.NewClient(file.auth, opts)
+	}
+	return p
+}
+
+func caseRequestRejectionScope(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		t.Run(fmt.Sprint(stream), func(t *testing.T) {
+			var calls []string
+			refuseAll := false
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				key := strings.TrimSuffix(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "-access")
+				var body struct{ Model string }
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				calls = append(calls, key+"/"+body.Model)
+				if body.Model == "second" && !refuseAll {
+					sendCompleted(w)
+				} else if stream {
+					fmt.Fprint(w, "event: response.failed\ndata: {\"response\":{\"status\":\"failed\",\"error\":{\"code\":\"refusal\",\"message\":\"original refusal\"}}}\n\n")
+				} else {
+					w.WriteHeader(400)
+					fmt.Fprint(w, "original refusal")
+				}
+			}))
+			defer srv.Close()
+			p := newFailureCauseProvider(t, srv.URL, false)
+			var logs bytes.Buffer
+			p.logger = slog.New(slog.NewJSONHandler(&logs, nil))
+			req := switchRequest()
+			req.Model = "first"
+			req.Fallback = []codex.Target{{Provider: "codex", Model: "second"}}
+			resp, err := p.Complete(contractContext(t), req)
+			if err != nil || resp.Account != "codex" || resp.Model != "second" {
+				t.Fatal("request rejection blocked another model", resp, err)
+			}
+			assertAccountCalls(t, calls, []string{"codex/first", "codex-2/first", "codex/second"})
+			if !strings.Contains(logs.String(), `"msg":"provider account switch"`) || !strings.Contains(logs.String(), `"msg":"provider model switch"`) || strings.Count(logs.String(), `"reason":"request"`) != 2 {
+				t.Fatal("switch reason did not preserve request scope", logs.String())
+			}
+			refuseAll = true
+			for _, identity := range []struct{ cache, run string }{{req.CacheKey, req.RunID}, {"other-cache", "other-run"}} {
+				req.CacheKey, req.RunID = identity.cache, identity.run
+				before := mustJSON(t, readStateFile(t, p.statePath).Accounts)
+				calls = nil
+				resp, err = p.Complete(contractContext(t), req)
+				if stream {
+					if err != nil || resp.Status != "failed" {
+						t.Fatal("all-request refusal lost failed response", resp, err)
+					}
+					err = codex.FailedResponseError(resp)
+				}
+				var rejected *codex.ErrRequestRejected
+				if !errors.As(err, &rejected) || !strings.Contains(rejected.Body, "original refusal") {
+					t.Fatal("all-request refusal lost original failure", resp, err)
+				}
+				assertAccountCalls(t, calls, []string{"codex/first", "codex-2/first", "codex/second", "codex-2/second"})
+				if !bytes.Equal(before, mustJSON(t, readStateFile(t, p.statePath).Accounts)) {
+					t.Fatal("request refusal changed persisted account state")
+				}
+			}
+		})
 	}
 }
 

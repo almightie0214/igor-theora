@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 var ErrConfigChanged = errors.New("configuration changed; reload before saving")
@@ -152,16 +154,7 @@ func writeConfig(path string, data []byte) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return "", err
 	}
-	file, err := os.CreateTemp(filepath.Dir(path), "config-*.json")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(file.Name())
-	_, writeErr := file.Write(data)
-	if err := errors.Join(writeErr, file.Close()); err != nil {
-		return "", err
-	}
-	if err := os.Rename(file.Name(), path); err != nil {
+	if err := fileio.WriteFile(path, data, 0600); err != nil {
 		return "", err
 	}
 	return rolesRevision(data), nil

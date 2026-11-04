@@ -49,6 +49,7 @@ func assertCanonicalObjects(t *testing.T, db *sql.DB) {
 	for _, object := range [][2]string{
 		{"index", "goals_seq"}, {"index", "tasks_seq"},
 		{"index", "design_request_id"}, {"index", "design_answer_source"},
+		{"index", "design_turns_chat"}, {"index", "design_attachments_turn"},
 		{"index", "task_chat_task"}, {"index", "task_chat_question"},
 		{"trigger", "design_turn_unread"}, {"trigger", "design_draft_register_once"},
 		{"trigger", "task_pause_stop"}, {"trigger", "task_pause_state"}, {"trigger", "task_pause_insert"},

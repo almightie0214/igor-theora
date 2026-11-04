@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -28,8 +29,19 @@ func TestProviderAdmission(t *testing.T) {
 	}{
 		{"model unsupported", codex.Response{}, &codex.ErrModelUnsupported{Status: 400, Body: "The 'm' model is not supported"}, false, false},
 		{"overloaded", codex.Response{}, fmt.Errorf("server_is_overloaded: busy: %w", codex.ErrProviderUnavailable), false, false},
-		{"other failed", codex.Response{Status: "failed", ErrorCode: "invalid_model", Error: "bad model"}, nil, true, false},
-		{"rejected", codex.Response{}, &codex.ErrProviderRejected{Status: 400, Body: "denied"}, true, false},
+		{"usage limit", codex.Response{Status: "failed", ErrorCode: "usage_limit_reached", Error: "usage limit"}, nil, false, false},
+		{"rate limit", codex.Response{Status: "failed", ErrorCode: "rate_limit_exceeded", Error: "rate limit"}, nil, false, false},
+		{"credit", codex.Response{Status: "failed", ErrorCode: "credit_balance_exhausted", Error: "no credits"}, nil, false, false},
+		{"insufficient quota credit", codex.Response{Status: "failed", ErrorCode: "insufficient_quota", Error: "no credits"}, nil, false, false},
+		{"organization spend", codex.Response{Status: "failed", ErrorCode: "organization_spend_limit_exceeded", Error: "no credits"}, nil, false, false},
+		{"project spend", codex.Response{Status: "failed", ErrorCode: "project_spend_limit_exceeded", Error: "no credits"}, nil, false, false},
+		{"organization usage", codex.Response{Status: "failed", ErrorCode: "organization_usage_limit_exceeded", Error: "no credits"}, nil, false, false},
+		{"coral credit", codex.Response{Status: "failed", ErrorCode: "insufficient_credits", Error: "no credits"}, nil, false, false},
+		{"claude spend", codex.Response{Status: "failed", ErrorCode: "enforced_spend_limit_reached", Error: "no credits"}, nil, false, false},
+		{"http quota", codex.Response{}, &codex.ErrQuotaReached{Body: "usage limit"}, false, false},
+		{"http credit", codex.Response{}, &codex.ErrCreditExhausted{Status: 429, Body: "no credits"}, false, false},
+		{"usage not included", codex.Response{Status: "failed", ErrorCode: "usage_not_included", Error: "subscription"}, nil, true, false},
+		{"rejected", codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "denied"}, true, false},
 		{"refresh unavailable", codex.Response{}, codex.ErrProviderUnavailable, false, true},
 		{"refresh rejected", codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "denied"}, false, true},
 		{"refresh failed", codex.Response{Status: "failed", Error: "refusal"}, nil, false, true},
@@ -43,6 +55,21 @@ func TestProviderAdmission(t *testing.T) {
 			}
 			checkProviderAdmission(t, tc.resp, tc.err, tc.pause)
 		}))
+	}
+	for _, tc := range []struct {
+		name    string
+		resp    codex.Response
+		err     error
+		failure graph.Failure
+	}{
+		{"request", codex.Response{}, &codex.ErrRequestRejected{Status: 400, Body: "invalid arguments"}, graph.InternalError},
+		{"other failed", codex.Response{Status: "failed", ErrorCode: "invalid_model", Error: "bad model"}, nil, graph.InternalError},
+		{"missing code", codex.Response{Status: "failed", Error: "refusal"}, nil, graph.InternalError},
+		{"incomplete", codex.Response{Status: "incomplete"}, nil, graph.InternalError},
+		{"unknown status", codex.Response{Status: "unexpected"}, nil, graph.InternalError},
+		{"context", codex.Response{Status: "failed", ErrorCode: "context_length_exceeded", Error: "too long"}, nil, graph.ContextOverflow},
+	} {
+		t.Run(tc.name, fixtureBubble(func(t *testing.T) { checkTerminalProviderFailure(t, tc.resp, tc.err, tc.failure) }))
 	}
 	for _, tc := range []struct {
 		name string
@@ -166,6 +193,30 @@ func checkProviderAdmission(t *testing.T, resp codex.Response, cause error, paus
 		return
 	}
 	assertBackoffThenContinues(t, f)
+}
+
+func checkTerminalProviderFailure(t *testing.T, resp codex.Response, cause error, want graph.Failure) {
+	f := newFixture(t, oneTask(), nil)
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return resp, cause
+	})
+	f.until(func() bool { return len(runsAt(f.runs("t1"), "implement")) > 0 })
+	f.waitJobs()
+	runs := runsAt(f.runs("t1"), "implement")
+	if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Failure != want {
+		t.Fatalf("terminal provider failure = %+v, want %s", runs, want)
+	}
+	diagnostic := resp.Error
+	if cause != nil {
+		diagnostic = cause.Error()
+	}
+	if want == graph.InternalError && diagnostic != "" && !strings.Contains(runs[0].Result, diagnostic) {
+		t.Fatal("provider error missing from run result", runs[0].Result)
+	}
+	if !f.e.canStart() || f.e.backoff != 0 || !f.e.startAfter.IsZero() {
+		t.Fatal("request or context failure blocked admission", f.e.authPaused, f.e.backoff, f.e.startAfter)
+	}
+	assertAuthObservation(t, f, false)
 }
 
 func assertProviderFailure(t *testing.T, f *fixture, pause bool) {

@@ -1,5 +1,5 @@
 ---
-description: 지원 provider(Token Harbor 포함)와 인증 파일, 계정 순서·모델 사슬 선택, Chat Completions 요청 본문과 도구 인자 JSON 객체 보장, 요청 재시도와 실패 분류, 사용량 관측, 응답 모델 기록(served)을 설명한다
+description: 지원 provider(Token Harbor 포함)와 인증, 계정 순서·모델 사슬, 자격 거절과 요청 거부의 구분, 요청 재시도·실패 분류, Chat Completions 본문, 사용량 관측, 응답 모델 기록을 설명한다
 ---
 
 # Provider와 계정
@@ -19,7 +19,7 @@ description: 지원 provider(Token Harbor 포함)와 인증 파일, 계정 순�
 
 외부 모델 CLI의 설치나 자격 파일에 의존하지 않는다. CLI와 refresh token을 공유해 서로의 토큰을 회전시키는 일을 피하기 위해서다. `core/codex`의 순서 있는 `Providers` 표가 로그인 가능 여부·API 키 가능 여부·키 헤더를 소유하고, auth 파일 목록·CLI/콘솔 허용은 거기서 파생된다. 새 키 provider는 Options 함수 + 표 항목 + `cmd/theora`의 `providerPresets` 한 줄 + 설정 이름으로 추가한다 (`core/codex/provider.go`, `options.go`).
 
-자격은 홈 `~/.theora/config/<provider>-auth.json`, 추가 계정은 `<provider>-auth-<n>.json`(0600, temp+rename)이다. 같은 자격 파일의 자동 갱신은 `codex.LockFile`의 OS 파일 잠금으로 프로세스 간 직렬화한다. 토큰은 로그·DB·콘솔 응답에 나오지 않는다 (`core/codex/redact.go`, [[config-and-home]]).
+자격은 홈 `~/.theora/config/<provider>-auth.json`, 추가 계정은 `<provider>-auth-<n>.json`(0600, `fileio.WriteFile`의 임시 파일 + rename, [[file-replacement]])이다. 같은 자격 파일의 자동 갱신은 `codex.LockFile`의 OS 파일 잠금으로 프로세스 간 직렬화한다. 토큰은 로그·DB·콘솔 응답에 나오지 않는다 (`core/codex/redact.go`, [[config-and-home]]).
 
 ## OpenAI(`codex`) API 키 계정
 
@@ -28,7 +28,7 @@ description: 지원 provider(Token Harbor 포함)와 인증 파일, 계정 순�
 - **표와 자격.** `codex.Providers`의 codex 항목이 `Key: true`이고 `KeyOnly`는 아니라 OAuth 로그인이 그대로 남는다. 자격 파일 검증·콘솔 `/provider/key` 허용은 이 표에서 파생된다 (`core/codex/provider.go`). 프로젝트·조직 ID는 받지 않는다. 인증은 `Authorization: Bearer <키>` 하나이며 workspace 필드는 Claude만 쓴다 (`cmd/theora/console_provider.go`의 `providerKey`).
 - **요청 갈래.** `CodexOptions(auth)`는 `auth.IsAPIKey()`로 갈라진다 (`core/codex/options.go`). 키 분기는 `POST https://api.openai.com/v1/responses`, `ModelsURL`은 `https://api.openai.com/v1/models`, 추가 헤더 없음, 본문·디코더는 OAuth와 같고 `QuotaURL`·`Quota`·`QuotaFromHeaders`는 없다. 그래서 `ChatGPT-Account-ID`·`OpenAI-Beta`·`Originator`·`session_id` 같은 ChatGPT 전용 헤더와 `wham/usage` 조회·`x-codex-*` 해석은 OAuth 계정에만 있다. 콘솔 계정 행은 `api_key` 종류와 플랜 `API 크레딧`으로 나오며 포털 세션이 있으면 tracked다 (`cmd/theora/console_accounts.go`; 아래 포털 절). OAuth 분기의 URL·헤더는 바뀌지 않았다. `cmd/theora/providers.go`의 `providerPresets`가 `codex.CodexOptions`를 `codex` 항목에 연결한다.
 - **크레딧 소진.** 키 분기의 `Limit`인 `codexKeyLimit`(`core/codex/limit.go`)은 429 본문의 `error.type`이 `insufficient_quota`이거나 `error.code`가 `credit_balance_exhausted`·`organization_spend_limit_exceeded`·`project_spend_limit_exceeded`·`organization_usage_limit_exceeded`이면 `ErrCreditExhausted{Status:429}`로 끝내고 재시도하지 않는다. 그 계정은 한 시간 소진 상태가 되어 다음 계정·항목으로 넘어간다. `rate_limit_exceeded` 같은 다른 429는 기존 재시도를 따른다. OAuth의 `codexAccountLimit`은 `usage_limit_reached`·`usage_not_included`만 본다.
-- **모델 없음.** 키 분기의 `Reject`는 HTTP 404의 원문 `error.code`가 `model_not_found`일 때만 `ErrModelUnsupported{Status:404}`로 바꾼다(ChatGPT 전용 모델 등). 다른 404와 OAuth의 404는 공용 거부다. `model_not_found` 코드는 공식 오류 문서에 없고 설계 시점에 공개 API 응답을 확인하지 못했다. 다른 코드가 오면 공용 거부 note로 드러난다. 미지원이 계정 전체를 한 시간 소진시키는 기존 규칙은 그대로이므로 ChatGPT 전용 모델로 소진된 키 계정은 다른 모델에도 한 시간 쓰이지 않는다.
+- **모델 없음.** 키 분기의 `Reject`는 HTTP 404의 원문 `error.code`가 `model_not_found`일 때만 `ErrModelUnsupported{Status:404}`로 바꾼다(ChatGPT 전용 모델 등). 다른 404와 OAuth의 404는 공용 거부다. `model_not_found` 코드는 공식 오류 문서에 없고 설계 시점에 공개 API 응답을 확인하지 못했다. 다른 404 코드가 오면 공용 요청 거부(`ErrRequestRejected`)로 드러난다. 미지원이 계정 전체를 한 시간 소진시키는 기존 규칙은 그대로이므로 ChatGPT 전용 모델로 소진된 키 계정은 다른 모델에도 한 시간 쓰이지 않는다.
 - **모델 목록.** `Client.CatalogModels`는 `CatalogURL`이 비고 `ModelsURL`이 있으면 `ListedModels`(`data[].id`, 창 0)를 읽고, 그렇지 않으면 ChatGPT 카탈로그를 읽는다 (`core/codex/catalog.go`). 그래서 첫 계정이 키 계정이어도 명령 계층의 `provider == "codex"` 분기 하나가 자격 종류에 맞는 목록을 얻고, `Catalog`가 양수 창만 남기므로 키 목록의 창은 비어 역할 창은 저장 능력·코드 표로 정해진다.
 - **키 확인 문구.** 등록 때 `checkProviderKey`가 `Client.CheckAccess`(`/v1/models` GET 한 번)를 보내고 200이면 저장한다. 식별된 거부가 아닌 실패는 `providerKeyRejection(name, …)`이 표의 provider 이름으로 `<Name> 키 확인 실패 (HTTP <n>)`을 만든다(`cmd/theora/console_key_error.go`). 예전에는 provider와 무관하게 `Claude 키 확인 실패`로 나왔다. 401·403은 "키가 거부됐습니다"로, workspace 문구는 Claude 전용이다. 번역 문구는 `core/lang/*/api.json`에 있다.
 - **보안 정본.** 외부 전송 대상 표(`docs/core/design/13-security.md` §13.4)의 Codex 행은 OAuth 목적지(chatgpt.com·auth.openai.com)와 키 계정 목적지(api.openai.com의 `/v1/responses`·`/v1/models`, Bearer API 키)를 구분해 적는다.
@@ -39,7 +39,7 @@ description: 지원 provider(Token Harbor 포함)와 인증 파일, 계정 순�
 `tokenharbor-provider` Goal의 결과다(설계 문서 `docs/design/tokenharbor-provider.md`는 저장소에서 지워졌다). 콘솔에서 Token Harbor API 키를 넣으면 여섯 번째 provider 계정이 생긴다. Coral과 같은 Responses 키 provider이며 새 훅이나 로그 장치 없이 기존 문법(등록 표 세 곳, preset 함수 하나, `Reject`·`Limit`)만 쓴다.
 
 - **등록 세 곳.** `core/codex/provider.go`의 `Providers`(`{ID: "tokenharbor", Name: "Token Harbor", Key: true, KeyOnly: true}`), `core/config/context.go`의 `Providers`(역할 설정이 받는 이름), `cmd/theora/providers.go`의 `providerPresets`(`codex.TokenHarborOptions()` 연결)다. 자격 파일 검증·콘솔 계정·키 확인·모델 목록은 표에서 따라온다. 콘솔 점 색은 `console.css.d/01-parts.css`의 `--p-provider-tokenharbor-icon`, `22-providers.css`의 `.provider-tokenharbor`, `theme.js`의 provider 목록 두 곳에 있다.
-- **요청.** `TokenHarborOptions()`(`core/codex/options.go`)는 `POST https://tokenharbor.ai/v1/responses`, 모델 목록 `https://tokenharbor.ai/v1/models`, 인증 `Authorization: Bearer <키>`를 쓴다. 본문은 `responsesBody(req, false)`, 디코더는 Coral과 함께 쓰는 `decodeWithoutReasoning`(reasoning 항목은 진행 표시에만 쓰고 기록에서 뺀다)이다. 모든 요청에 `x-th-confirm-spend: true`를 보낸다. 이 헤더가 없으면 잔액 절반을 넘을 듯한 호출이 400 `spend_confirmation_required`로 멈추고 `Client.rejection`이 이를 인증 대기로 바꾸기 때문에, 폴백 provider로서 쓸 만큼 쓰게 하자는 운영자 결정이다. 지출 상한이나 금액 추정은 두지 않는다.
+- **요청.** `TokenHarborOptions()`(`core/codex/options.go`)는 `POST https://tokenharbor.ai/v1/responses`, 모델 목록 `https://tokenharbor.ai/v1/models`, 인증 `Authorization: Bearer <키>`를 쓴다. 본문은 `responsesBody(req, false)`, 디코더는 Coral과 함께 쓰는 `decodeWithoutReasoning`(reasoning 항목은 진행 표시에만 쓰고 기록에서 뺀다)이다. 모든 요청에 `x-th-confirm-spend: true`를 보낸다. 이 헤더가 없으면 잔액 절반을 넘을 듯한 호출이 400 `spend_confirmation_required`로 멈추므로, 폴백 provider로서 쓸 만큼 쓰게 하자는 운영자 결정이다. 지출 상한이나 금액 추정은 두지 않는다.
 - **멈춤은 vendor code가 아니라 status로 가른다.** 멈춤 응답이 문서에 없고 한 번 시험해도 같은 응답이라는 근거가 없어서다. `Reject`는 401·403이면 nil이어서 기존 `ErrProviderRejected`(인증 대기)로 가고, 그 밖의 재시도하지 않는 거부는 모두 `ErrCreditExhausted{Status, Body}`다. `Limit`은 `Retry-After`가 있는 429(rate limit)면 nil로 기존 재시도를 따르고, 없는 429는 `ErrCreditExhausted`다. 408·5xx는 `retryStatus`(`core/codex/client.go`)대로 재시도한다. 잔액 소진을 판별하는 것이 아니라 알 수 없는 비인증 거부에 기존 전환 정책을 적용하는 것이다. 그래서 계정은 `accountOutcome`(`cmd/theora/account_switch.go`)에서 1시간 `exhausted`가 되고 사슬은 다음 대상으로 넘어간다.
 - **로그.** 전환이 일어나면 기존 `provider model switch`·`provider account switch` 줄이 `run.log`에 남고 그 `detail`에 `credit: <응답 본문 요약>`(비밀 가림, 200자)이 들어간다. 다음 대상이 없을 때는 콘솔 계정 상태 사유에 같은 요약이 보인다. 새 거부 로그 장치는 없다.
 - **하지 않은 것.** `QuotaURL`이 없어 잔액·Pass 사용량을 조회하거나 표시하지 않는다(조회 API가 없다). Chat Completions·Messages 경로, vendor code 목록도 없다. HTTP 200 스트림 안의 `response.failed` 분류는 Coral·Hive와 같이 공용 동작을 따른다.
@@ -89,16 +89,33 @@ Hive는 Responses 본문 대신 `core/codex/completions.go`의 `completionsBody`
 - 선택한 대상의 모델 창이 요청의 `NeedsWindow`보다 작으면 `codex.ErrWindowTooSmall`을 돌려주고 다음 대상으로 넘어가지 않는다. 사슬 순서가 우선순위이기 때문이다.
 - 구독 크레딧 사용은 `credits.json`, 사용량 관측은 홈 DB의 `quotas` 표다 ([[storage-sqlite]]). 조회 실패는 마지막 성공 값을 유지하고 오류·시각만 남긴다.
 
+## 거부의 두 종류
+
+`account-reject-scope` Goal의 결과다(설계 문서는 저장소에 없고 규칙 정본은 `docs/core/DESIGN.md` §8의 코드·조건 표다). 계정 `rejected`와 인증 대기는 **자격 거절**에만 쓰고, 그 밖의 거부는 **요청 거부**로 따로 둔다. 요청 하나가 잘못됐다는 이유로 계정 전체를 `rejected`로 굳히면 자격은 멀쩡한데 자식이 끝날 때까지 그 계정이 막히고 인증 대기를 만들기 때문이다.
+
+| 종류 | 타입 | 만들어지는 곳 | 계정 상태 | 최종 실패 |
+| --- | --- | --- | --- | --- |
+| 자격 거절 | `codex.ErrProviderRejected` | 훅이 분류하지 않은 401(API 키는 즉시, OAuth는 refresh 뒤)·403, 로그인 없음·자격 파일 읽기·refresh 실패, `usage_not_included`(`providerCodeError`) | `rejected`, 자식 수명 동안 유지 | `provider_rejected`, 전역 인증 대기 |
+| 요청 거부 | `codex.ErrRequestRejected` | 훅이 분류하지 않은 나머지 4xx(`Client.rejection`의 마지막 줄), 표에 없는 stream `failed`(코드 없음 포함, `FailedResponseError`) | 저장하지 않음 | `internal_error` |
+
+- `Client.rejection`(`core/codex/client.go`)의 판정 순서는 provider `Reject` 훅 → 400 "model is not supported"(`ErrModelUnsupported`) → 401·403(`ErrProviderRejected`) → 나머지(`ErrRequestRejected`)다.
+- `agent.providerFailure`(`core/agent/loop.go`)는 `ErrProviderRejected`만 `provider_rejected`로 옮기고 `ErrRequestRejected`는 기본값 `internal_error`로 둔다. 반복 `incomplete` 응답과 모르는 status(`responseStatus`)도 `provider_rejected`가 아니라 `internal_error`다.
+- 계정 쪽은 `accountOutcome`(`cmd/theora/account_switch.go`)이 `ErrRequestRejected`를 상태 `request`로 분류한다. `accountResult`는 이 상태를 홈 계정 상태 파일에 쓰지 않고, 그 요청의 `attempted`에 `계정\x00모델`만 넣어 같은 (계정, 모델)을 빼고 다음 계정·항목으로 넘긴다. 전환 로그의 reason은 `request`다. 모든 대상이 거부하면 마지막 오류의 원문이 run 결과에 남고, 다른 run·다음 요청·admission에는 흔적이 없다. 판정 호출 쪽도 같아서 `cmd/theora/judge_contract_test.go`의 `caseJudgeAvailability` `request` 행은 400 거부 뒤 계정 상태가 비어 있고 판정기가 계속 쓸 수 있다고 본다.
+- `observedProvider`(`core/engine/provider.go`)와 `observeChatWait`(`core/engine/chat_wait.go`)의 `errors.As(…, *codex.ErrProviderRejected)`가 인증 대기 진입점이다. 요청 거부는 여기에 걸리지 않으므로 설계 대화의 해당 턴도 대기하지 않고 `internal_error`로 끝난다 ([[chat-standby]]).
+- 모델 목록·한도·키 확인·포털 조회가 내는 오류 타입(`core/codex/query.go`·`portal.go`의 `ErrProviderRejected` 등)과 Claude stream의 `overloaded_error`·`api_error` 장애 분류는 이 모델 요청 규칙과 별개라 바꾸지 않았다.
+- 읽은 범위의 한계: 테스트는 실행하지 않았다. 훅 밖 4xx 중 실제로 자격 때문인 것이 있는지(예: 어떤 provider의 자격 오류가 401·403이 아닌 status로 오는 경우)는 알지 못한다. 그런 응답은 요청 거부로 읽혀 인증 대기를 만들지 않는다.
+
 ## 실패와 대기
 
 `fileProvider`가 전환할 대상을 다 살핀 뒤 엔진의 `observedProvider`가 결과를 본다 (`core/engine/provider.go`).
 
 - completed는 backoff를 지운다.
 - 과부하·서버 장애·모델 미지원·크레딧/사용량 소진은 unavailable 계열로 전역 admission backoff를 늘린다 (`limits.provider_backoff_initial`/`_max`, 기본 1분~30분).
-- 거부(`ErrProviderRejected`)나 `context_length_exceeded`가 아닌 failed 응답은 전역 인증 대기다. 같은 거부를 반복하는 attempt를 열지 않기 위해서다. 로그인·로그아웃은 설정 판본 변경으로 다음 admission에 반영된다 ([[engine-process]]).
+- 자격 거절(`ErrProviderRejected`)만 전역 인증 대기다. `observedProvider`는 원인이 이 타입일 때만 `observeAuth`를 부른다. 같은 거절을 반복하는 attempt를 열지 않기 위해서다. 로그인·로그아웃은 설정 판본 변경으로 다음 admission에 반영된다 ([[engine-process]]).
+- 요청 거부(`ErrRequestRejected`)는 인증 대기도 backoff도 만들지 않는다. 응답 원인이 자격이 아니라 요청이므로 자격 파일을 고쳐도 달라지지 않는다. 최종 실패는 `internal_error`다. 분류 기준은 위 "거부의 두 종류"에 있다.
 - 실제 context 초과는 `context_overflow`이지 인증 대기가 아니다 (`core/graph/model.go`, [[task-lifecycle]]).
 - Refresh와 채팅 모델 판정은 `observedProvider` 밖에서 실행되어 본 작업의 backoff·인증 대기 상태를 바꾸지 않는다 ([[judge-service]]).
-- 위 전역 backoff·인증 대기는 Task admission(`canStart`)의 정책이다. 설계 대화(채팅) 시작은 이를 보지 않고 입력의 모델 snapshot으로 시작하며, 채팅 자신의 실패는 대화별 `chatWait`(unavailable은 그 대화의 지수 backoff, rejected·반복 불완전 응답은 요청 모델의 자격 변경)로 같은 턴의 재시도를 미룬다 ([[chat-standby]]).
+- 위 전역 backoff·인증 대기는 Task admission(`canStart`)의 정책이다. 설계 대화(채팅) 시작은 이를 보지 않고 입력의 모델 snapshot으로 시작하며, 채팅 자신의 실패는 대화별 `chatWait`(unavailable은 그 대화의 지수 backoff, 자격 거절은 요청 모델의 자격 변경. 요청 거부·반복 불완전 응답은 대기 없이 그 턴이 `internal_error`로 끝난다)로 같은 턴의 재시도를 미룬다 ([[chat-standby]]).
 
 ## 응답한 모델 기록 (served-model)
 

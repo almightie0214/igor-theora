@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
@@ -366,7 +367,7 @@ func assistantHash(data []byte) string {
 }
 
 func assistantIndex(dir string) ([]assistantFile, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "index.json"))
+	data, err := fileio.ReadFile(filepath.Join(dir, "index.json"))
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -411,12 +412,7 @@ func saveAssistantFile(dir string, file assistantFile, before []byte) error {
 	if err != nil {
 		return err
 	}
-	// Rename avoids leaving an incomplete index if the engine stops mid-write.
-	tmp := filepath.Join(dir, "index.tmp")
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(dir, "index.json"))
+	return fileio.WriteFile(filepath.Join(dir, "index.json"), data, 0600)
 }
 
 // Do not undo later edits or follow links to a different target.

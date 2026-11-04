@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -47,7 +48,7 @@ func (p *fileProvider) readCreditsIfChanged() map[string]bool {
 		return p.credits.allow
 	}
 	var allow map[string]bool
-	data, err := os.ReadFile(path)
+	data, err := fileio.ReadFile(path)
 	if err == nil {
 		err = json.Unmarshal(data, &allow)
 	}

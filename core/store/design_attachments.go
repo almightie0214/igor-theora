@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
@@ -93,21 +94,34 @@ type designQuery interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-func designTurnAttachments(ctx context.Context, q designQuery, turn int64) ([]DesignAttachmentInfo, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id,name,mime,size FROM design_attachments WHERE turn_id=? ORDER BY id`, turn)
+func designTurnAttachments(ctx context.Context, q designQuery, turns []DesignDelivery) error {
+	if len(turns) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(turns))
+	byID := make(map[int64]int, len(turns))
+	for i := range turns {
+		ids[i], byID[turns[i].ID] = turns[i].ID, i
+	}
+	data, err := json.Marshal(ids)
 	if err != nil {
-		return nil, err
+		return err
+	}
+	rows, err := q.QueryContext(ctx, `SELECT turn_id,id,name,mime,size FROM design_attachments WHERE turn_id IN (SELECT value FROM json_each(?)) ORDER BY turn_id,id`, string(data))
+	if err != nil {
+		return err
 	}
 	defer rows.Close()
-	var result []DesignAttachmentInfo
 	for rows.Next() {
+		var turn int64
 		var a DesignAttachmentInfo
-		if err := rows.Scan(&a.ID, &a.Name, &a.Mime, &a.Size); err != nil {
-			return nil, err
+		if err := rows.Scan(&turn, &a.ID, &a.Name, &a.Mime, &a.Size); err != nil {
+			return err
 		}
-		result = append(result, a)
+		i := byID[turn]
+		turns[i].Attachments = append(turns[i].Attachments, a)
 	}
-	return result, rows.Err()
+	return rows.Err()
 }
 
 func (s *Store) DesignAttachments(ctx context.Context, chat int64) ([]DesignAttachment, error) {

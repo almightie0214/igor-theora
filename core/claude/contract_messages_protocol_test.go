@@ -158,6 +158,12 @@ func checkDecodeMessagesFixtures(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertMessageResponse(t, got, tc.want)
+			if got.Status == "failed" {
+				var request *codex.ErrRequestRejected
+				if failure := codex.FailedResponseError(got); !errors.As(failure, &request) || request.Body != "invalid request" {
+					t.Fatalf("failed stream: %v", failure)
+				}
+			}
 		})
 	}
 }

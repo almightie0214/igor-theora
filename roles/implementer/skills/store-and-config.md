@@ -11,10 +11,10 @@ description: Use when the Task adds or changes a SQLite table, column, trigger, 
 4. Put each domain fact in its own table owned by its store code. `events` is a log; do not store questions, answers, decisions, waits or usage in event JSON.
 5. Test with a fresh temporary DB. Check the durable rows and constraints after open, including the failure path relevant to the Task. Never open, modify, or delete the operational `.theora/data/core.sqlite3` for a test.
 
-Run the relevant changed tests narrowly and the open contract:
+관련 변경 테스트 이름으로 `-run` 범위를 좁히고, open 계약을 바꿨다면 다음처럼 검사한다. 구현자(lane 포함)의 `run`은 비어 있지 않은 `-run`을 정확히 한 번 요구하며 `...` 패키지·`-count` 등 허용 목록 밖 플래그를 거부한다. 전체·반복 검사는 엔진이 한다. 반복 검사가 필요하면 Task `checks`에 두며 엔진이 review에서 실행하므로 직접 돌릴 필요가 없다. 전체 검사는 review PASS 뒤 프로젝트 gate가 한다:
 
 ```text
-go test ./core/store -run '^TestStoreOpen$' -count=1
+go test ./core/store -run '^TestStoreOpen$'
 ```
 
 ## Config changes
@@ -25,7 +25,7 @@ go test ./core/store -run '^TestStoreOpen$' -count=1
 4. A removed key needs no code. Test key handling with temporary files or byte input; never change the operational `.theora/config/theora.json`.
 
 ```text
-go test ./core/config -run '^TestConfigParsing$' -count=1
+go test ./core/config -run '^TestConfigParsing$'
 ```
 
 ## When saved settings take effect (DESIGN §11·§15)

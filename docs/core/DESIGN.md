@@ -34,6 +34,7 @@
 | `core/engine` | 스케줄러·attempt·통합 직렬화·reset |
 | `core/config` | 설정과 내장 계약(루트 `contracts.go`의 embed를 import하는 유일한 패키지) |
 | `core/lang`·`core/policy` | 번역 leaf, 저장소 기계 규칙 |
+| `core/fileio` | 파일 교체·한 번 게시·이름 바꾸기·대상 읽기, Windows 일시 거부의 유한 재시도를 맡는 leaf |
 
 - import는 표준 라이브러리, 직접 의존 4개(modernc sqlite, x/sys, MCP go-sdk는 agent에서만, go-webview2 loader는 cmd/theora에서만), 허용 방향의 core만 쓴다. 역방향은 테스트에도 금지다. 의존을 늘리려면 이 표부터 바꾼다.
 - 콘솔 JS는 번들 vanilla JS이며 외부 라이브러리는 고정한 elkjs 하나다.
@@ -41,6 +42,7 @@
 ## 3. 코드와 테스트 규칙
 
 - **구조 하드 상한**(structurecheck, merge를 막음): production 파일 600, 테스트 파일 900, 함수 100 logical lines, cyclomatic 15, nesting 4. `go/format` 결과와 다르면 실패다. 수동 예외는 없다.
+- 파일 교체·이름 바꾸기와 그 대상 읽기는 `core/fileio`만 거친다.
 - 오류는 원인별 sentinel·타입으로 구분한다. Task 상태 전이는 graph의 순수 함수와 store 메서드에서만 한다.
 - 동시성은 Mutex·context·채널만 쓰고 전역 가변 상태를 두지 않는다. `core/engine`·`core/agent`는 Clock을 주입받고 `time.Now`·`time.Sleep`을 직접 부르지 않는다.
 - 플랫폼 분기는 `core/gate/process_*`와 OS 경계 파일에만 둔다. OS 전용 테스트 파일은 없고 모든 테스트는 Linux·Windows에서 통과한다.
@@ -52,7 +54,7 @@
 
 ### 4.1 식별자와 상태
 
-- Goal·Task id는 slug, 전역 참조는 `<goal>/<task>`. attempt는 1부터(미시작 0), round는 implement마다 오르고 같은 round의 capture·gate·review·merge가 그 번호를 쓴다.
+- Goal·Task id는 slug, 전역 참조는 `<goal>/<task>`. attempt는 1부터(미시작 0), round는 implement마다 오르고 같은 round의 capture·review·gate·merge가 그 번호를 쓴다.
 - Task 상태: `pending`(선행 미완) · `ready` · `running` · `paused`(`user_stop`|`answer_wait`) · `done`(`merged_commit` 있음) · `blocked`(`closed:` 사유뿐).
 - 전이는 `graph.Next` 순수 함수가 계산하고 store가 writer 잠금 아래 재검증해 상태·attempt·사유·commit을 함께 쓴다. Goal 상태는 저장하지 않고 Task에서 계산한다.
 - `running→ready`: provider 장애·중단·충돌 미해결. attempt를 쓰지 않는다. `running→paused`: 사용자 stop 또는 사람 답 대기 만료(20분). `paused→running`: 같은 attempt로 다시 시작.
@@ -127,9 +129,23 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 ## 8. Provider·계정
 
 - 자격은 홈 `config/<p>-auth[-n].json`(0600, temp+rename)에만 둔다. refresh는 엔진이 OS 파일 잠금 아래 하고 UI는 refresh하지 않는다.
-- 재시도: 연결 실패·408·429·5xx는 짧은 지수 재시도(최대 5회). 오류는 quota·credit·모델 미지원·context 초과·거부·장애로 분류한다.
+- 모델 요청의 재시도: 연결 실패·408·429·5xx는 짧은 지수 재시도(최대 5회). 429는 먼저 provider `Limit` 훅, 그 밖의 non-2xx(408·5xx 제외)는 provider `Reject` 훅 → 400 "model is not supported" → 401·403 → 나머지 순으로 판정한다. TokenHarbor의 비인증 거절·Retry-After 없는 429, Hive 405, Claude 크레딧 400은 크레딧 소진이고 Claude "prompt is too long"은 context 초과다. 모델 미지원은 provider·자격별 `Reject` 훅에 둔다.
+- HTTP 429 훅과 stream `failed`는 `core/codex`의 코드 표 하나로 뜻을 정한다. stream은 그 표 → `rate_limit_exceeded` → 나머지 순서다.
+
+| 코드·조건 | 오류·범위 |
+| --- | --- |
+| `usage_limit_reached` | quota, 계정 상태를 쓰지 않고 사용량 멈춤, 최종 `provider_unavailable` |
+| `insufficient_quota`·`credit_balance_exhausted`·`organization_spend_limit_exceeded`·`project_spend_limit_exceeded`·`organization_usage_limit_exceeded`·`insufficient_credits`·`enforced_spend_limit_reached` | credit, 계정 `exhausted`·`credit:`로 1시간 쉼, 최종 `provider_unavailable` |
+| `usage_not_included` | 자격 거절 `ErrProviderRejected`, 계정 `rejected`, 최종 `provider_rejected` |
+| `context_length_exceeded` | context 초과, 계정 상태 없음, `context_overflow` |
+| provider·자격별 모델 미지원 코드, 400 "model is not supported" | `ErrModelUnsupported`, 계정 `exhausted`·`model_unsupported:`로 1시간 쉼, 최종 `provider_unavailable` |
+| `rate_limit_exceeded` | HTTP 429는 재시도, stream은 quota 사용량 멈춤 |
+| 훅 예외가 아닌 401(OAuth refresh 뒤)·403, 로그인 없음·자격 파일·refresh 실패 | 자격 거절 `ErrProviderRejected`, 계정 `rejected`, 최종 `provider_rejected` |
+| 훅이 분류하지 않은 나머지 4xx, 표에 없는 stream `failed`(코드 없음 포함) | 요청 거부 `ErrRequestRejected`, 계정 상태 없음, 최종 `internal_error` |
+
+- 요청 거부는 그 요청 안에서만 같은 (계정, 모델)을 빼고 다음 대상으로 넘기며 전환 reason은 `request`다. 다른 run·다음 요청·admission에는 남지 않는다. 모든 대상이 거부하면 오류 원문을 run 결과에 남긴다. 반복 `incomplete`·모르는 status도 인증 대기가 아닌 `internal_error`다. 모델 목록·한도·키 확인·포털 조회의 오류 타입과 Claude stream `overloaded_error`·`api_error`의 장애 분류는 이 모델 요청 규칙과 별개다.
 - 계정 순서는 `accounts.json`, 모델 사슬은 역할 목록 순서다. 막힌 (계정, 모델)은 건너뛰고 모두 막히면 소진 실패로 §4.1의 선택에 넘긴다.
-- provider 장애는 Task 결함이 아니다: 장애는 전역 backoff, 거부는 자격 파일이 바뀔 때까지 admission 대기.
+- provider 장애는 Task 결함이 아니다: 장애·소진은 전역 backoff다. 계정 거부는 자격 거절에만 쓰고 `rejected`는 자식 수명 동안 유지한다. 남은 대상이 없으면 엔진 admission과 해당 설계 대화는 자격 파일이 바뀔 때까지 인증 대기한다. 요청 거부는 인증 대기를 만들지 않는다.
 - 한도·잔액 관측은 홈 `quotas`·`quota_observations`에 쓴다. 포털 조회는 사용량 화면을 볼 때만 한다(§16).
 
 ## 9. Git

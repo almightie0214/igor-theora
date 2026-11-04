@@ -212,6 +212,9 @@ func allowedImport(module, from, target string) bool {
 		return from == "core/agent"
 	}
 	if target == "modernc.org/sqlite" || target == "golang.org/x/sys" || strings.HasPrefix(target, "golang.org/x/sys/") {
+		if from == "core/fileio" {
+			return target != "modernc.org/sqlite"
+		}
 		return from != "cmd/affected" && from != "core/lang"
 	}
 	if target == module+"/cmd/theora/console" {
@@ -236,7 +239,13 @@ func allowedCoreImport(from, to string) bool {
 		"core/agent":   {"codex", "gate", "gitops"},
 		"core/store":   {"graph"},
 	}
-	if from == to || to == "core/lang" && (from == "cmd/theora" || from == "cmd/theora/console" || strings.HasPrefix(from, "core/")) {
+	if from == to {
+		return true
+	}
+	if from == "core/fileio" {
+		return false
+	}
+	if (to == "core/lang" || to == "core/fileio") && (from == "cmd/theora" || from == "cmd/theora/console" || strings.HasPrefix(from, "core/")) {
 		return true
 	}
 	for _, name := range directions[from] {
