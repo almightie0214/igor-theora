@@ -21,7 +21,7 @@ func TestDraftRegister(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 
-	for _, mode := range []string{"success", "warning", "issue-error", "nil", "changed", "atomic", "input", "duplicate", "update", "update-atomic", "completed"} {
+	for _, mode := range []string{"success", "changed", "atomic", "duplicate", "update", "update-atomic", "completed"} {
 		t.Run(mode, fixtureBubble(func(t *testing.T) { checkDraftRegistration(t, mode) }))
 	}
 	for _, mode := range []string{"console-first", "console-reset"} {
@@ -75,42 +75,12 @@ func checkDraftRegistration(t *testing.T, mode string) {
 		designOK(t, err)
 		designOK(t, db.Close())
 	}
-	calls := 0
-	if mode != "nil" {
-		f.e.deps.RegisterGoal = func(ctx context.Context, _ []byte) (string, error) {
-			calls++
-			run, err := f.db.LastRun(ctx, designRef(), "design_review")
-			designOK(t, err)
-			drafts, err := f.db.DesignDrafts(ctx, turn.ChatID)
-			designOK(t, err)
-			if len(drafts) != 1 || drafts[0].RegisteredRun != run.ID || drafts[0].GoalID != "draft" || !strings.Contains(run.Result, `"verdict":"pass"`) {
-				t.Error("Goal link must be committed before issue", drafts, run)
-			}
-			if _, err := f.db.Goal(ctx, "draft"); err != nil {
-				t.Error(err)
-			}
-			if mode == "input" {
-				_, _, err := f.db.AddDesignTurn(ctx, turn.ChatID, store.DesignTurnInput{Text: "during issue", Mode: "queue", RequestID: "during-issue"}, f.clock.Now())
-				designOK(t, err)
-			}
-			if mode == "warning" {
-				return "issue unavailable", nil
-			}
-			if mode == "issue-error" {
-				return "", errors.New("issue failed")
-			}
-			return "", nil
-		}
-	}
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
-	if checkDraftRefusal(t, f, turn, mode, calls) {
+	if checkDraftRefusal(t, f, turn, mode) {
 		return
 	}
 	checkDraftSuccess(t, f, turn, mode)
-	if mode != "nil" && calls != 1 {
-		t.Fatal(calls)
-	}
 	_, _, err := f.db.AddDesignTurn(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "keep talking"}, f.clock.Now())
 	designOK(t, err)
 }
@@ -124,8 +94,12 @@ func checkDraftSuccess(t *testing.T, f *fixture, turn store.DesignTurn, mode str
 	if row.Error != "" || !strings.Contains(row.Answer, "PASS") || !strings.HasPrefix(row.Notice, notice) {
 		t.Fatal(row)
 	}
-	if (mode == "warning" || mode == "issue-error") && !strings.Contains(row.Notice, "issue 경고") {
-		t.Fatal(row)
+	run, err := f.db.LastRun(f.ctx, designRef(), "design_review")
+	designOK(t, err)
+	drafts, err := f.db.DesignDrafts(f.ctx, turn.ChatID)
+	designOK(t, err)
+	if len(drafts) != 1 || drafts[0].RegisteredRun != run.ID || drafts[0].GoalID != "draft" || !strings.Contains(run.Result, `"verdict":"pass"`) {
+		t.Fatal("Goal registration link missing", drafts, run)
 	}
 	goal, err := f.db.Goal(f.ctx, "draft")
 	designOK(t, err)
@@ -134,14 +108,6 @@ func checkDraftSuccess(t *testing.T, f *fixture, turn store.DesignTurn, mode str
 		designOK(t, err)
 		if goal.Title != "Changed title" || len(tasks) != 3 {
 			t.Fatal(goal, tasks)
-		}
-	}
-	if mode == "input" {
-		deliveries, err := f.db.DesignDeliveries(f.ctx, turn.ChatID)
-		designOK(t, err)
-		last := deliveries[len(deliveries)-1]
-		if last.Text != "during issue" || last.Error != "" || last.Delivery != "queued" {
-			t.Fatal(last)
 		}
 	}
 	checkReviewDelivery(t, f, turn)
@@ -227,10 +193,6 @@ func checkDraftConsoleFirst(t *testing.T, mode string) {
 	_, err = f.db.UpdateGoal(f.ctx, []byte(briefJSON(map[string]any{"id": "draft", "goal": map[string]any{"title": card["title"], "design": card["design"]}})), "human")
 	designOK(t, err)
 	designOK(t, f.db.SetDesignRunResult(f.ctx, a.runID, value))
-	f.e.deps.RegisterGoal = func(context.Context, []byte) (string, error) {
-		t.Error("duplicate registration must not synchronize an issue")
-		return "", nil
-	}
 	want := "r1은 이미 등록했습니다 (Goal draft)."
 	if mode == "console-reset" {
 		f.e = New(f.deps)
@@ -356,10 +318,10 @@ func bubbleTestDraftReviewHistory(t *testing.T) {
 	}
 }
 
-func checkDraftRefusal(t *testing.T, f *fixture, turn store.DesignTurn, mode string, calls int) bool {
+func checkDraftRefusal(t *testing.T, f *fixture, turn store.DesignTurn, mode string) bool {
 	row := readDesignTurn(t, f, turn)
 	if strings.HasSuffix(mode, "atomic") {
-		checkDraftAtomic(t, f, turn, mode, calls)
+		checkDraftAtomic(t, f, turn, mode)
 		return true
 	}
 	if mode == "changed" {
@@ -372,8 +334,8 @@ func checkDraftRefusal(t *testing.T, f *fixture, turn store.DesignTurn, mode str
 		return true
 	}
 	if mode == "duplicate" || mode == "completed" {
-		if row.Notice == "" || calls != 0 {
-			t.Fatal(row, calls)
+		if row.Notice == "" {
+			t.Fatal(row)
 		}
 		if mode == "completed" {
 			goal, err := f.db.Goal(f.ctx, "draft")
@@ -392,10 +354,10 @@ func checkDraftRefusal(t *testing.T, f *fixture, turn store.DesignTurn, mode str
 	return false
 }
 
-func checkDraftAtomic(t *testing.T, f *fixture, turn store.DesignTurn, mode string, calls int) {
+func checkDraftAtomic(t *testing.T, f *fixture, turn store.DesignTurn, mode string) {
 	row := readDesignTurn(t, f, turn)
-	if !strings.Contains(row.Notice, "draft link rejected") || calls != 0 {
-		t.Fatal(row, calls)
+	if !strings.Contains(row.Notice, "draft link rejected") {
+		t.Fatal(row)
 	}
 	goal, err := f.db.Goal(f.ctx, "draft")
 	if mode == "atomic" && !errors.Is(err, store.ErrGoalNotFound) {

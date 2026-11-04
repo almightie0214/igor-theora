@@ -20,6 +20,8 @@ import (
 	"time"
 )
 
+const issueSpec = `{"id":"g","title":"Goal","summary":"Summary","spec":"Specification","design":"Design","tasks":[{"id":"t","title":"Task","spec":"work","touches":["core/"]}]}`
+
 func caseConsoleDesignAttachment(t *testing.T) {
 	testHome(t)
 	_, s, _, h := writeConsole(t)
@@ -110,39 +112,32 @@ func caseConsoleDesignRegisterLocks(t *testing.T) {
 
 func testConsoleDesignReadyRegistration(t *testing.T) {
 	testHome(t)
-	for _, issueFailure := range []string{"", "warning", "error"} {
-		t.Run("issue="+issueFailure, func(t *testing.T) {
-			_, s, c, h := writeConsole(t)
-			ctx := context.Background()
-			chat := consoleReadyDesign(t, s)
-			path := fmt.Sprintf("/api/design/%d", chat)
-			draft := designRead(t, h, path)["drafts"].([]any)[0].(map[string]any)
-			if draft["ready"] != true {
-				t.Fatal(draft)
-			}
-			if issueFailure != "" {
-				c.issues.host.(*issueHost).failures = 5
-			}
-			if issueFailure == "error" {
-				c.issues.wait = func(context.Context, time.Duration) error { return errors.New("hosting interrupted") }
-			}
-			body := fmt.Sprintf(`{"chat":%d,"goal":"g","revision":1}`, chat)
-			r := consolePost(h, "/design/register", body)
-			designStatus(t, r, 200, `"goal":"g"`)
-			if issueFailure != "" && !strings.Contains(r.Body.String(), "theora goal issue g") {
-				t.Fatal(r.Body)
-			}
-			assertDesignGoal(t, s, issueSpec)
-			draft = designRead(t, h, path)["drafts"].([]any)[0].(map[string]any)
-			if draft["ready"] != false || draft["goal_id"] != "g" {
-				t.Fatal(draft)
-			}
-			designStatus(t, consolePost(h, "/design/register", body), 409, "등록 준비가 된 판본이 아닙니다.")
-			_, turns, err := s.DesignChat(ctx, chat)
-			if err != nil || len(turns) != 2 {
-				t.Fatal(turns, err)
-			}
-		})
+	// Registration is local even when neither Git nor gh is available.
+	t.Setenv("PATH", t.TempDir())
+	_, s, _, h := writeConsole(t)
+	ctx := context.Background()
+	chat := consoleReadyDesign(t, s)
+	path := fmt.Sprintf("/api/design/%d", chat)
+	draft := designRead(t, h, path)["drafts"].([]any)[0].(map[string]any)
+	if draft["ready"] != true {
+		t.Fatal(draft)
+	}
+	body := fmt.Sprintf(`{"chat":%d,"goal":"g","revision":1}`, chat)
+	r := consolePost(h, "/design/register", body)
+	designStatus(t, r, 200, `"goal":"g"`)
+	assertDesignGoal(t, s, issueSpec)
+	goal, err := s.Goal(ctx, "g")
+	if err != nil || goal.Issue != 0 {
+		t.Fatal(goal, err)
+	}
+	draft = designRead(t, h, path)["drafts"].([]any)[0].(map[string]any)
+	if draft["ready"] != false || draft["goal_id"] != "g" {
+		t.Fatal(draft)
+	}
+	designStatus(t, consolePost(h, "/design/register", body), 409, "등록 준비가 된 판본이 아닙니다.")
+	_, turns, err := s.DesignChat(ctx, chat)
+	if err != nil || len(turns) != 2 {
+		t.Fatal(turns, err)
 	}
 }
 
@@ -293,7 +288,6 @@ func designDraft(t *testing.T, s *store.Store, card string) int64 {
 func designFresh(project string, s *store.Store) http.Handler {
 	signals := newConsoleSignals(context.Background())
 	c := newConsoleControl(context.Background(), project, "127.0.0.1:1", signals)
-	c.issues = testIssues()
 	return uiHandlerControl(s, project, "127.0.0.1:1234", "127.0.0.1:1", signals, c)
 }
 

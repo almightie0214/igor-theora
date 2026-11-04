@@ -78,7 +78,6 @@ func checkDesignCompareScope(t *testing.T) {
 	writeTestFile(t, settingsFileIn("theora.json"), `{"roles":{"reviewer":[{"provider":"codex","model":"reviewer","effort":"high"}]},"models":{"shown":["codex:first","claude:second","codex:other","codex:reviewer","claude:grader"],"capabilities":{"codex:first":{"context_tokens":400000},"claude:second":{"context_tokens":200000},"codex:other":{"context_tokens":300000},"codex:reviewer":{"context_tokens":250000},"claude:grader":{"context_tokens":200000}}}}`)
 	signals := newConsoleSignals(context.Background())
 	c := newConsoleControl(context.Background(), a, "", signals)
-	c.issues = testIssues()
 	if address, err := projectWakeAddress(context.Background(), b, ""); err != nil || address == wakeAddress {
 		t.Fatalf("requested project endpoint %q %v", address, err)
 	}

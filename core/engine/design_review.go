@@ -21,7 +21,6 @@ type designReviewResult struct {
 	Goal        string        `json:"goal"`
 	Review      *agent.Review `json:"review"`
 	Reused      int64         `json:"reused,omitempty"`
-	card        []byte
 	action      string
 	registering bool
 }
@@ -70,7 +69,7 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 	spec.Packet, spec.PriorFindings, spec.OutputDir = packet, len(prior), ""
 	spec.ChatBoundary = e.designBoundary(turn.ID)
 	result, err := agent.Run(ctx, spec)
-	a.result = &designReviewResult{Revision: chat.Revision, Goal: chat.DraftID, Review: result.Review, card: chat.Draft, action: proposal.Action}
+	a.result = &designReviewResult{Revision: chat.Revision, Goal: chat.DraftID, Review: result.Review, action: proposal.Action}
 	if result.Kind == "steered" {
 		a.result = designSteeredResult()
 		return e.designContext(spec, result), err
@@ -130,7 +129,7 @@ func (e *Engine) reuseDesignReview(ctx context.Context, chat store.DesignChat) (
 		if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
 			return nil, fmt.Errorf("read design review %d: %w", id, err)
 		}
-		value.Reused, value.card, value.action = id, chat.Draft, "register"
+		value.Reused, value.action = id, "register"
 		return &value, nil
 	}
 	return nil, fmt.Errorf("design review %d not found", id)
@@ -399,7 +398,7 @@ func (e *Engine) registerDesignReview(ctx context.Context, turn store.DesignTurn
 	if err != nil {
 		return err
 	}
-	// Admission repeats the send checks under the same writer authority; the external call owns no transaction.
+	// Registration repeats the admission checks under the same writer authority.
 	started, err := e.deps.Store.BeginDesignReviewRegistration(ctx, turn.ChatID, turn.ID, runID, value.Revision, value.Goal, meta, e.deps.Clock.Now())
 	if err != nil {
 		if errors.Is(err, store.ErrDesignDraftChanged) || errors.Is(err, store.ErrDesignProposalAbsent) {
@@ -422,17 +421,6 @@ func (e *Engine) registerDesignReview(ctx context.Context, turn store.DesignTurn
 		notice = "Goal %s를 등록했습니다. 바로 시작합니다. [Goal 확인](/projects)."
 	}
 	meta.Notice = fmt.Sprintf(lang.Text(code, notice), value.Goal)
-	if e.deps.RegisterGoal != nil {
-		bodyCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
-		warning, callErr := e.deps.RegisterGoal(bodyCtx, value.card)
-		cancel()
-		if callErr != nil {
-			warning = callErr.Error()
-		}
-		if warning != "" {
-			meta.Notice += fmt.Sprintf(lang.Text(code, " issue 경고: %s theora goal issue %s로 다시 동기화하세요."), warning, value.Goal)
-		}
-	}
 	finish, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	return e.deps.Store.FinishDesignReviewRegistration(finish, turn.ChatID, turn.ID, runID, answer, meta, e.deps.Clock.Now())

@@ -80,7 +80,7 @@ onAction('inbox-dismiss-all', button=>dismissInbox([...$('inbox').querySelectorA
 posted('design-register',{send:async button=>{
  const result=await post('/design/register',{chat:Number(button.dataset.chat),goal:button.dataset.goal,revision:Number(button.dataset.revision)},button.dataset.source);
  if(result.status!==200)throw new Error(result.error);
- toast(t('Goal {0}를 등록했습니다.',result.goal)+(result.warning?' '+result.warning:''),'info');
+ toast(t('Goal {0}를 등록했습니다.',result.goal),'info');
  return result;
 }});
 onAction('design-chat', button=>retroStartDialog(button));

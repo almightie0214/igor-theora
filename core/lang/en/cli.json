@@ -90,7 +90,6 @@
   "해당 기간 attempt 없음": "No attempts in this period",
   "비교 ": "Comparison ",
   "%s %s: %d쌍 %dTask 등록\n": "%s %s: registered %d pairs, %d Tasks\n",
-  "issue not created (exit %d); issue 없이 진행한다. 나중에 `theora goal issue %s`로 만든다": "issue not created (exit %d); continuing without an issue. Create it later with `theora goal issue %s`",
   "프로젝트 검증 실패": "Project validation failed",
   "목록에 없는 프로젝트": "Project not in the list",
   "프로젝트가 사용 중이다": "Project is in use",

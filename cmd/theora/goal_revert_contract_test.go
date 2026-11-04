@@ -115,7 +115,6 @@ func (f revertRequestFixture) actions() goalRevertActions {
 			}
 			return f.repo, nil
 		},
-		issues: testIssues(),
 	}
 }
 
@@ -161,6 +160,7 @@ func caseGoalRevertRegistration(t *testing.T) {
 			if mode == "console" {
 				arg = strings.ToLower(goalNumbers(f.project).Label(target.Seq))
 			}
+			t.Setenv("PATH", t.TempDir())
 			var out bytes.Buffer
 			code, err := sendRevertRequest(t, f, mode, arg, &out)
 			if code != 0 || err != nil {
@@ -189,14 +189,13 @@ func sendRevertRequest(t *testing.T, f revertRequestFixture, mode, arg string, o
 	ctx := contractContext(t)
 	actions := f.actions()
 	if mode == "cli" {
-		return goalRevertCommand(ctx, f.s, arguments{project: f.project, values: []string{arg}, issues: actions.issues, stderr: io.Discard}, out, actions.open)
+		return goalRevertCommand(ctx, f.s, arguments{project: f.project, values: []string{arg}}, out, actions.open)
 	}
 	homeProject, _ := executionTestProject(t)
 	home, err := os.UserHomeDir()
 	designOK(t, err)
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: f.project, Prefix: "G"}})
 	c := newConsoleControl(ctx, homeProject, "", newConsoleSignals(ctx))
-	c.issues = actions.issues
 	before := projectDBImage(t, homeProject)
 	code, err := c.goalRevert(ctx, consoleTarget{Path: f.project, Store: f.s}, arg, out, actions.open)
 	if projectDBImage(t, homeProject) != before {
@@ -210,7 +209,7 @@ func checkRevertRegistration(t *testing.T, f revertRequestFixture, id string, do
 	goal, err := f.s.Goal(ctx, id)
 	designOK(t, err)
 	wantSpec := fmt.Sprintf("Target Goal: G-%s\nCompleted dependent Goals: %s", strings.TrimPrefix(id, "revert-"), goalNumbers(f.project).Label(done.Seq))
-	if goal.Title != "Revert Goal" || goal.Spec != wantSpec || goal.Issue != 42 || output != goalNumbers(f.project).Label(goal.Seq)+"\n" {
+	if goal.Title != "Revert Goal" || goal.Spec != wantSpec || goal.Issue != 0 || output != goalNumbers(f.project).Label(goal.Seq)+"\n" {
 		t.Fatal("registered card or output", goal, output, wantSpec)
 	}
 	oldTasks, err := f.s.Tasks(ctx, "target")
@@ -293,7 +292,7 @@ func caseGoalRevertRejections(t *testing.T) {
 			actions := f.actions()
 			actions.start = func(string) error { t.Error("rejected request started"); return nil }
 			var out bytes.Buffer
-			code, err := goalRevert(contractContext(t), f.s, f.project, "target", &out, io.Discard, actions)
+			code, err := goalRevert(contractContext(t), f.s, f.project, "target", &out, actions)
 			if code != wantCode || err == nil || !strings.Contains(err.Error(), message) || out.Len() != 0 || projectDBImage(t, f.project) != before {
 				t.Fatalf("%s: %d %v output=%s; expected %d %s without writes", name, code, err, &out, wantCode, message)
 			}
@@ -369,7 +368,7 @@ func caseGoalRevertStartFailure(t *testing.T) {
 	startErr := errors.New("engine start failed")
 	actions.start = func(string) error { return startErr }
 	var out bytes.Buffer
-	code, err := goalRevert(contractContext(t), f.s, f.project, "target", &out, io.Discard, actions)
+	code, err := goalRevert(contractContext(t), f.s, f.project, "target", &out, actions)
 	if code != 1 || !errors.Is(err, startErr) {
 		t.Fatal(code, err)
 	}

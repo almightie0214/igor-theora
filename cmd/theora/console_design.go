@@ -525,7 +525,7 @@ func (c *consoleControl) designRegister(ctx context.Context, data []byte, s *sto
 	if input.Chat <= 0 || input.Revision <= 0 || !regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`).MatchString(input.Goal) {
 		return nil, 400, errors.New(lang.Text(language, "chat, goal, revision을 확인하세요"))
 	}
-	card, err := s.RegisterReadyDesign(ctx, input.Chat, input.Goal, input.Revision, c.now())
+	_, err := s.RegisterReadyDesign(ctx, input.Chat, input.Goal, input.Revision, c.now())
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, 404, errors.New(lang.Text(language, "대화를 찾을 수 없습니다"))
@@ -534,10 +534,6 @@ func (c *consoleControl) designRegister(ctx context.Context, data []byte, s *sto
 	case err != nil:
 		return nil, 500, err
 	}
-	warning, err := syncGoalIssue(ctx, target.Path, c.issues, s, card)
-	if err != nil {
-		warning = strings.TrimSpace(warning + fmt.Sprintf(lang.Text(language, "\nissue 동기화 실패: %v. theora goal issue %s로 다시 동기화하세요."), err, input.Goal))
-	}
 	c.wakeEngine(target.Path, target.Wake)
-	return consoleRow{"goal": input.Goal, "warning": warning}, 200, nil
+	return consoleRow{"goal": input.Goal}, 200, nil
 }

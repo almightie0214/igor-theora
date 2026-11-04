@@ -622,10 +622,8 @@ func TestGoalCommands(t *testing.T) {
 	testHome(t)
 	t.Run("GoalShowPrintsCard", caseGoalShowPrintsCard)
 	t.Run("GoalShowReadOnly", caseGoalShowReadOnly)
-	t.Run("hosting", issueGitCases)
 	t.Run("GoalUpdateCommand", caseGoalUpdateCommand)
 	t.Run("GoalCloseMarksRemainingTasks", caseGoalCloseMarksRemainingTasks)
-	t.Run("GoalAddIssueFailureKeepsGoal", caseGoalAddIssueFailureKeepsGoal)
 	t.Run("GoalRevertRequests", caseGoalRevertRequests)
 }
 

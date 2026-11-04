@@ -71,7 +71,6 @@ func runHosting(ctx context.Context, repo hostingRepository, cfg config.Config, 
 	return hosting, reason, nil
 }
 
-// Registration and run startup use the same hosting decision.
 func hostingEnabled(ctx context.Context, repo hostingRepository, cfg config.Config, checkGh func(context.Context, string) error) (string, string, error) {
 	remote, exists, err := repo.Upstream(ctx, cfg.Project.Branch)
 	if err != nil {
@@ -277,7 +276,6 @@ func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Lo
 		},
 		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts, HarnessContract: cfg.Project.HarnessContract,
 	}
-	attachGoalRegistration(&deps, &goalIssues{host: hosting, wait: clock{}.Wait})
 	return deps, hostingReason, nil
 }
 
@@ -319,12 +317,6 @@ func openHarnessFile(path string) error {
 		return fmt.Errorf("%w: %s: %v", errRunHarnessUnreadable, path, err)
 	}
 	return nil
-}
-
-func attachGoalRegistration(deps *engine.Deps, issues *goalIssues) {
-	deps.RegisterGoal = func(ctx context.Context, card []byte) (string, error) {
-		return syncGoalIssue(ctx, deps.ProjectPath, issues, deps.Store, card)
-	}
 }
 
 func runRoles(ctx context.Context, roles config.Roles, models config.Models, available map[string]bool, live func(string) (map[string]int, error), logger *slog.Logger) (engine.Roles, error) {

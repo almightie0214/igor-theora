@@ -24,7 +24,6 @@
   "이 모델의 컨텍스트 창을 모릅니다. 설정에서 컨텍스트 창을 적으세요": "このモデルのコンテキストウィンドウが不明です。設定でコンテキストウィンドウを入力してください",
   "chat, goal, revision을 확인하세요": "chat、goal、revision を確認してください",
   "등록 준비가 된 판본이 아닙니다. 대화를 다시 확인하세요.": "登録の準備ができた版ではありません。会話を再度確認してください。",
-  "\nissue 동기화 실패: %v. theora goal issue %s로 다시 동기화하세요.": "\nissue の同期に失敗しました: %v。theora goal issue %s で再度同期してください。",
   "model은 객체여야 합니다": "model はオブジェクトである必要があります",
   "질문 답은 chat, source_turn_id와 질문 수만큼의 answers(option_id·text·첨부, text 합 32 KiB 이하)가 필요합니다": "質問への回答には chat、source_turn_id と質問数と同じ数の answers（option_id・text・添付ファイル、text は合計 32 KiB 以下）が必要です",
   "답 text는 공백만일 수 없습니다": "回答の text を空白のみにすることはできません",

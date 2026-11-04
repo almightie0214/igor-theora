@@ -23,10 +23,13 @@ type revertRepository interface {
 	IsAncestor(context.Context, string, string) (bool, error)
 }
 
+type goalExistsError struct{ id string }
+
+func (e *goalExistsError) Error() string { return "Goal already exists: " + e.id }
+
 type goalRevertActions struct {
-	open   func(context.Context, string) (revertRepository, error)
-	start  func(string) error
-	issues *goalIssues
+	open  func(context.Context, string) (revertRepository, error)
+	start func(string) error
 }
 
 type revertLanding struct {
@@ -44,8 +47,8 @@ func openRevertRepository(ctx context.Context, project string) (revertRepository
 }
 
 func goalRevertCommand(ctx context.Context, s *store.Store, a arguments, out io.Writer, open func(context.Context, string) (revertRepository, error)) (int, error) {
-	return goalRevert(ctx, s, a.project, a.values[0], out, a.stderr, goalRevertActions{
-		issues: a.issues, open: open,
+	return goalRevert(ctx, s, a.project, a.values[0], out, goalRevertActions{
+		open: open,
 		start: func(id string) error {
 			_, err := executionCommand(ctx, s, a.project, "goal", "start", id, io.Discard)
 			return err
@@ -53,7 +56,7 @@ func goalRevertCommand(ctx context.Context, s *store.Store, a arguments, out io.
 	})
 }
 
-func goalRevert(ctx context.Context, s *store.Store, project, goalArg string, out, stderr io.Writer, actions goalRevertActions) (int, error) {
+func goalRevert(ctx context.Context, s *store.Store, project, goalArg string, out io.Writer, actions goalRevertActions) (int, error) {
 	id, err := resolveGoalArg(ctx, s, goalNumbers(project), goalArg)
 	if err != nil {
 		return commandCode(err), err
@@ -81,12 +84,12 @@ func goalRevert(ctx context.Context, s *store.Store, project, goalArg string, ou
 	if err != nil {
 		return 2, err
 	}
-	err = issueService(project, actions.issues).register(ctx, s, card, parsed, edges, stderr)
-	var exists *goalExistsError
-	if errors.As(err, &exists) {
-		return 2, taskCommandMessage{cause: err, text: fmt.Sprintf(lang.Text(lang.Current(), "되돌림 Goal이 이미 있습니다: %s"), card.ID)}
+	if _, err := s.Goal(ctx, card.ID); err == nil {
+		return 2, taskCommandMessage{cause: &goalExistsError{id: card.ID}, text: fmt.Sprintf(lang.Text(lang.Current(), "되돌림 Goal이 이미 있습니다: %s"), card.ID)}
+	} else if !errors.Is(err, store.ErrGoalNotFound) {
+		return 1, err
 	}
-	if err != nil {
+	if err := s.AddGoal(ctx, card, parsed, edges); err != nil {
 		return 1, err
 	}
 	created, err := s.Goal(ctx, card.ID)
@@ -237,8 +240,8 @@ func revertCard(project string, target graph.Goal, landings []revertLanding, dep
 }
 
 func (c *consoleControl) goalRevert(ctx context.Context, target consoleTarget, arg string, out io.Writer, open func(context.Context, string) (revertRepository, error)) (int, error) {
-	return goalRevert(ctx, target.Store, target.Path, arg, out, io.Discard, goalRevertActions{
-		open: open, issues: c.issues,
+	return goalRevert(ctx, target.Store, target.Path, arg, out, goalRevertActions{
+		open: open,
 		start: func(id string) error {
 			control, err := target.Store.ExecutionControl(ctx)
 			if err != nil {

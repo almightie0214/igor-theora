@@ -144,13 +144,12 @@ func bubbleLanguageTalkRegistration(t *testing.T) {
 		t.Fatal(next)
 	}
 	turn := next[0]
-	f.e.deps.RegisterGoal = func(context.Context, []byte) (string, error) { return "issue unavailable", nil }
 	f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return passReview(), nil })
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
 	row := readDesignTurn(t, f, turn)
 	talkEnglish(t, row.Notice)
-	requireText(t, row.Notice, "Registered Goal draft", "Issue warning", "theora goal issue draft")
+	requireText(t, row.Notice, "Registered Goal draft")
 	if !strings.HasPrefix(row.Answer, "설계 검토 r1: PASS.") {
 		t.Fatal("review heading is not the canonical original", row.Answer)
 	}

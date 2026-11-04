@@ -24,7 +24,6 @@
   "이 모델의 컨텍스트 창을 모릅니다. 설정에서 컨텍스트 창을 적으세요": "此模型的上下文窗口未知。请在设置中填写上下文窗口",
   "chat, goal, revision을 확인하세요": "请检查 chat、goal 和 revision",
   "등록 준비가 된 판본이 아닙니다. 대화를 다시 확인하세요.": "此版本尚未准备好注册。请重新查看对话。",
-  "\nissue 동기화 실패: %v. theora goal issue %s로 다시 동기화하세요.": "\nissue 同步失败：%v。请使用 theora goal issue %s 重新同步。",
   "model은 객체여야 합니다": "model 必须为对象",
   "질문 답은 chat, source_turn_id와 질문 수만큼의 answers(option_id·text·첨부, text 합 32 KiB 이하)가 필요합니다": "回答问题需要 chat、source_turn_id，以及与问题数量相同的 answers（option_id、text、附件，text 总计不超过 32 KiB）",
   "답 text는 공백만일 수 없습니다": "回答的 text 不能只包含空白",

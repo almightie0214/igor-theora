@@ -15,6 +15,8 @@ import (
 func caseGoalAddIsAllOrNothing(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
+	// Valid registration and duplicate rejection need no Git or gh executable.
+	t.Setenv("PATH", t.TempDir())
 	path := filepath.Join(dir, "goal.json")
 	for _, task := range []string{
 		`{"id":"Bad","title":"bad","spec":"bad","touches":["bad.txt"]}`,
@@ -33,6 +35,12 @@ func caseGoalAddIsAllOrNothing(t *testing.T) {
 	if code != 0 || !strings.Contains(stderr, "WARN Goal g width: tasks 2 chain 2 start 1 review-deps 0\n") {
 		t.Fatalf("valid goal: %d %s", code, stderr)
 	}
+	t.Run("local card", func(t *testing.T) {
+		goal, err := s.Goal(context.Background(), "g")
+		if err != nil || goal.Issue != 0 {
+			t.Fatal(goal, err)
+		}
+	})
 	code, _, stderr = invoke(t, dir, "goal", "add", path)
 	tasks, err := s.Tasks(context.Background(), "g")
 	if code != 1 || err != nil || len(tasks) != 3 || tasks[0].ID != "goal-review" || tasks[1].Status != graph.ReadyStatus || tasks[2].Status != graph.Pending || strings.Contains(stderr, "width:") {

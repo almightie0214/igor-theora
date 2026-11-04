@@ -92,9 +92,10 @@ func checkForeignProjectWrites(t *testing.T, h http.Handler, foreign, name strin
 
 func checkConsoleGoalAdd(t *testing.T, body string, want []graph.Task) {
 	_, s, _, h := writeConsole(t)
+	t.Setenv("PATH", t.TempDir())
 	r := consolePost(h, "/goal/add", body)
 	var response map[string]any
-	if err := json.Unmarshal(r.Body.Bytes(), &response); err != nil || r.Code != 200 || response["warning"] != "" {
+	if err := json.Unmarshal(r.Body.Bytes(), &response); err != nil || r.Code != 200 {
 		t.Fatal("console registration must not include CLI width", r.Code, r.Body, err)
 	}
 	got, err := s.Tasks(context.Background(), "g")
@@ -919,6 +920,5 @@ func writeConsoleWake(t *testing.T, wake string) (string, *store.Store, *console
 	t.Cleanup(cancel)
 	signals := newConsoleSignals(ctx)
 	c := newConsoleControl(ctx, dir, wake, signals)
-	c.issues = testIssues()
 	return dir, s, c, uiHandlerControl(s, dir, "127.0.0.1:1234", wake, signals, c)
 }

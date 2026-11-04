@@ -366,10 +366,6 @@ func bubbleCaseDesignReviewPassLeaf(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	seedDesignRelated(t, f, "sample")
 	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1}, "done-src")
-	f.e.deps.RegisterGoal = func(context.Context, []byte) (string, error) {
-		t.Error("review must not register or synchronize an issue")
-		return "", nil
-	}
 	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			checkReviewWidth(t, req.Items[0].Text, 1, "width: tasks 1 chain 1 start 1 review-deps 0")

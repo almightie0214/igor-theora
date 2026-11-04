@@ -165,7 +165,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 | --- | --- |
 | `project add\|list\|remove\|rename\|path` | 프로젝트 등록·조회·제거(디렉터리·DB는 남김) |
 | `login`·`logout` | 계정 자격 추가·삭제 |
-| `goal add\|update\|show\|close\|revert\|issue` | Goal 원자 등록·부분 갱신·카드 출력·닫기·되돌림 Goal 등록·issue 사본 |
+| `goal add\|update\|show\|close\|revert` | Goal 원자 등록·부분 갱신·카드 출력·닫기·되돌림 Goal 등록 |
 | `compare add` | 비교 Goal 등록 |
 | `run [--start]` | 홈 감독 부모. 냉기동은 실행 선택을 비운다 |
 | `start`·`stop [goal[/task]]` | 실행 선택. 출력은 접수이지 완료가 아니다 |
@@ -258,7 +258,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 행: 사람에게 넘긴 질문, 사람이 닫은 Goal 외의 막힘, 실패 선택(재시도·분할) 알림, retro 카드, 등록 준비된 설계, 엔진 정지·재시작 필요, 인증 대기, push 실패.
 - 숨김은 `.theora/data/inbox-dismissed.json` 하나에 키로 저장한다.
 - Web Push는 본문 없는 push(VAPID, HTTPS endpoint, redirect 거부)이며 404·410이면 구독을 지운다. 기기별 journal·위치·baseline은 두지 않는다.
-- Goal issue 사본: 엔진 issue job이 Goal 상태와 사본 상태를 비교해 생성·본문 갱신·병합 리뷰 댓글·닫기(done·goal close)를 보낸다. 한 Goal의 실패는 다른 Goal 전송을 막지 않고, 1분 뒤 다시 시도한다. Goal 종료와 사본 완료는 별개이며 로컬 카드가 정본이다.
+- Goal issue 사본: 등록·닫기는 gh를 부르지 않는다. 엔진 issue job이 Goal 상태와 사본 상태를 비교해 생성·본문 갱신·병합 리뷰 댓글·닫기(done·goal close)를 보낸다. 한 Goal의 실패는 다른 Goal 전송을 막지 않고, 1분 뒤 다시 시도한다. Goal 종료와 사본 완료는 별개이며 로컬 카드가 정본이다.
 
 ## 20. 설계 대화
 

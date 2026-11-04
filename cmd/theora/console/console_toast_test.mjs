@@ -319,9 +319,9 @@ console.log('PASS retro card payload, inbox closes and design route; vanished ca
  $('bell').click();register.click();await flush();
  assert.deepEqual(payload,{chat:17,goal:'ready-goal',revision:4});assert.match($('toasts').textContent,/등록 준비가 된 판본이 아닙니다/);
  assert.equal(run('route'),'/tasks');assert.equal(register.disabled,false);clear();
- faults.set('/design/register',(_path,options)=>{payload=JSON.parse(options.body);return response({goal:'ready-goal',warning:'issue 동기화 실패'});});
+ faults.set('/design/register',(_path,options)=>{payload=JSON.parse(options.body);return response({goal:'ready-goal'});});
  register.click();await flush();
- assert.deepEqual(payload,{chat:17,goal:'ready-goal',revision:4});assert.deepEqual(messages(),['Goal ready-goal를 등록했습니다. issue 동기화 실패']);
+ assert.deepEqual(payload,{chat:17,goal:'ready-goal',revision:4});assert.deepEqual(messages(),['Goal ready-goal를 등록했습니다.']);
  assert.equal(run('route'),'/tasks');assert.equal($('inbox').hidden,false);
  run('screenRows({project:currentProject(),inbox:[]})');await flush();assert.equal($('inbox').querySelector('[data-action="design-register"]'),null);
  run('screenRows({project:currentProject(),inbox:toastData.snapshot.inbox})');
@@ -334,7 +334,7 @@ console.log('PASS retro card payload, inbox closes and design route; vanished ca
  assert.equal(requests.filter(path=>path==='/api/design').length,reads+1,'another window changing or registering a draft must re-read the open draft panel');
  faults.delete('/design/register');data.snapshot.inbox=[];run('state.snapshot.inbox=[]');await move('/tasks');clear();
 }
-console.log('PASS ready design sibling controls, registration payload/conflict/warning, snapshot removal and read-only chat navigation');
+console.log('PASS ready design sibling controls, registration payload/conflict/success, snapshot removal and read-only chat navigation');
 
 // Execute the shipped page script with the host present before its constants initialize.
 const pageCode=js.replace(/^import .*;\r?\n/gm,'');

@@ -14,13 +14,11 @@ import (
 )
 
 type Deps struct {
-	Slots            Slots
-	Switch           Switch
-	ProjectKey       string
-	SharedLessonsDir string
-	HostState        func(HostState) error
-	// RegisterGoal syncs only the issue copy after the draft's Goal transaction.
-	RegisterGoal      func(context.Context, []byte) (warning string, err error)
+	Slots             Slots
+	Switch            Switch
+	ProjectKey        string
+	SharedLessonsDir  string
+	HostState         func(HostState) error
 	ForwardChat       func(ctx context.Context, chat, turn int64, target, text string) (ForwardedChat, error)
 	MeasureDuplicates func(string) ([]Duplicate, error)
 	TheoraRules       bool

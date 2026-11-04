@@ -107,11 +107,11 @@ test('unified chat list, profile, draft selection and four menu actions',async()
  assert.deepEqual(failures,['등록 준비가 된 판본이 아닙니다.']);
  assert.equal(document.getElementById('design-register').disabled,false);
  assert.equal(notices.length,0);expectFailure=false;
- reply={status:200,goal:'two',warning:'issue 동기화 실패'};
+ reply={status:200,goal:'two'};
  await document.getElementById('design-register').onclick();await flush();
  assert.equal(root.querySelector('[data-draft-id="two"]'),null,'registration must re-read and remove the ready draft');
  assert.equal(document.getElementById('design-register'),null);
- assert.deepEqual(notices,[{text:'Goal two를 등록했습니다. issue 동기화 실패',kind:'info'}]);
+ assert.deepEqual(notices,[{text:'Goal two를 등록했습니다.',kind:'info'}]);
  reply={status:200};
  const action=name=>{const menu=document.getElementById('design-chat-menu');menu.showPopover();menu.querySelector(`[data-chat-action="${name}"]`).onclick();};
  const confirm=()=>root.querySelector('[data-chat-dialog="dialog-confirm"]');

@@ -82,7 +82,7 @@ func invoke(t *testing.T, dir string, args ...string) (int, string, string) {
 		wakeAt = testWakeAddress(t)
 	}
 
-	code := executeWithIssues(context.Background(), args, dir, &out, &stderr, wakeAt, testIssues())
+	code := execute(context.Background(), args, dir, &out, &stderr, wakeAt)
 	return code, out.String(), stderr.String()
 }
 

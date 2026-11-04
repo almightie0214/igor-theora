@@ -33,7 +33,7 @@
    try {
     const result=await post('/design/register',{chat:id,goal:current.id,revision:current.revision});
     if(result.status!==200)throw new Error(result.error);
-    toast(t('Goal {0}를 등록했습니다.',result.goal)+(result.warning?' '+result.warning:''),'info');
+    toast(t('Goal {0}를 등록했습니다.',result.goal),'info');
     if(chatID===id&&currentChat())await reload();
    }catch(error){fail(error);}
    finally{register.disabled=false;}

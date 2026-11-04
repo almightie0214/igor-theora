@@ -437,7 +437,6 @@ func caseConsoleExecutionWriteScope(t *testing.T) {
 	// No injected endpoint: every wake resolves from the project it names.
 	signals := newConsoleSignals(context.Background())
 	c := newConsoleControl(context.Background(), a, "", signals)
-	c.issues = testIssues()
 	h := uiHandlerControl(sa, a, "127.0.0.1:1234", "", signals, c)
 	ctx := context.Background()
 	id := consoleProjectSources(a).Sources[1].ID

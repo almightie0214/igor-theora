@@ -63,7 +63,6 @@ type consoleControl struct {
 	providerPreset    func(string, *codex.Auth) codex.Options
 	labelLow          func(string) error
 	unlabelLow        func(string) error
-	issues            *goalIssues
 	execution         *consoleExecutionProcess
 	wakeEngine        func(string, string)
 }

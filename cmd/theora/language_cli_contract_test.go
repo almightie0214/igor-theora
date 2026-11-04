@@ -92,7 +92,7 @@ func languageCliTouches(t *testing.T) {
 				}
 				return []byte("core/graph/spec.go\x00unrelated.go\x00"), nil
 			}
-			code, err := addGoalFromGit(contractContext(t), s, path, project, testIssues(), io.Discard, metadata)
+			code, err := addGoalFromGit(contractContext(t), s, path, project, io.Discard, metadata)
 			var invalid *graph.SpecError
 			if code != 2 || !errors.As(err, &invalid) || invalid.Rule != "touches_required" {
 				t.Fatal(code, err)

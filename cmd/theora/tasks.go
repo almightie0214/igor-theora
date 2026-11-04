@@ -38,11 +38,9 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 		if a.command == "goal update" {
 			return updateGoal(ctx, s, path, project, out, a.wakeAt)
 		}
-		return addGoal(ctx, s, path, project, a.issues, a.stderr, a.wakeAt)
+		return addGoal(ctx, s, path, project, a.stderr, a.wakeAt)
 	case "goal stop", "goal start":
 		return goalStopCommand(ctx, s, a, out)
-	case "goal issue":
-		return goalIssueCommand(ctx, s, a, project, out, a.stderr)
 	case "goal close":
 		return closeGoalCommand(ctx, s, a, out)
 	case "goal revert":
@@ -74,11 +72,11 @@ func closeGoalCommand(ctx context.Context, s *store.Store, a arguments, out io.W
 	return resultCode(err), err
 }
 
-func addGoal(ctx context.Context, s *store.Store, path, project string, issues *goalIssues, stderr io.Writer, addresses ...string) (int, error) {
-	return addGoalFromGit(ctx, s, path, project, issues, stderr, consoleGitMetadata, addresses...)
+func addGoal(ctx context.Context, s *store.Store, path, project string, stderr io.Writer, addresses ...string) (int, error) {
+	return addGoalFromGit(ctx, s, path, project, stderr, consoleGitMetadata, addresses...)
 }
 
-func addGoalFromGit(ctx context.Context, s *store.Store, path, project string, issues *goalIssues, stderr io.Writer, metadata gitMetadata, addresses ...string) (int, error) {
+func addGoalFromGit(ctx context.Context, s *store.Store, path, project string, stderr io.Writer, metadata gitMetadata, addresses ...string) (int, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return 1, fmt.Errorf("read goal: %w", err)
@@ -87,7 +85,7 @@ func addGoalFromGit(ctx context.Context, s *store.Store, path, project string, i
 	if err != nil {
 		return 2, goalSpecErrorFromGit(ctx, project, data, err, metadata)
 	}
-	err = issueService(project, issues).register(ctx, s, goal, tasks, edges, stderr)
+	err = s.AddGoal(ctx, goal, tasks, edges)
 	var invalid *graph.SpecError
 	if errors.As(err, &invalid) {
 		return 2, err

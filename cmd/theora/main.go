@@ -39,7 +39,6 @@ type arguments struct {
 	since                                       string
 	childArgs                                   []string
 	wakeAt                                      string
-	issues                                      *goalIssues
 	stderr                                      io.Writer
 }
 
@@ -62,10 +61,6 @@ func main() {
 }
 
 func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writer, wakeAt string) int {
-	return executeWithIssues(ctx, args, cwd, out, stderr, wakeAt, nil)
-}
-
-func executeWithIssues(ctx context.Context, args []string, cwd string, out, stderr io.Writer, wakeAt string, issues *goalIssues) int {
 	if len(args) == 0 {
 		return appLaunch(ctx, cwd, stderr, appLaunchSettings())
 	}
@@ -76,7 +71,7 @@ func executeWithIssues(ctx context.Context, args []string, cwd string, out, stde
 		return 2
 	}
 	arg.wakeAt = wakeAt
-	arg.issues, arg.stderr = issues, stderr
+	arg.stderr = stderr
 	code, err := dispatch(ctx, arg, cwd, out, stderr, logger)
 	if err != nil {
 		logger.Error(arg.command, "error", err)
@@ -134,7 +129,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		return a, err
 	}
 	if len(words) == 0 {
-		return a, errors.New("usage: theora <project add|project remove|project rename|project path|project list|login|logout|goal add|goal show|compare add|goal update|goal close|goal revert|goal issue|goal stop|goal start|run|start|stop|status|log|task reopen|task tell|usage|retro metrics|retro attempts|ui|window|gate|uicheck|version>")
+		return a, errors.New("usage: theora <project add|project remove|project rename|project path|project list|login|logout|goal add|goal show|compare add|goal update|goal close|goal revert|goal stop|goal start|run|start|stop|status|log|task reopen|task tell|usage|retro metrics|retro attempts|ui|window|gate|uicheck|version>")
 	}
 	a.command, a.values = words[0], words[1:]
 	switch a.command {
@@ -155,7 +150,7 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	if strings.TrimSpace(a.project) == "" {
 		return errors.New("--project must not be blank")
 	}
-	counts := map[string][2]int{"project add": {1, 1}, "project list": {0, 0}, "project remove": {1, 1}, "project rename": {2, 2}, "project path": {2, 2}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "start": {0, 1}, "stop": {0, 1}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "goal show": {1, 1}, "compare add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal revert": {1, 1}, "goal issue": {1, 1}, "goal stop": {1, 1}, "goal start": {1, 1}, "task reopen": {1, 1}, "task tell": {2, 2}, "gate": {0, 0}, "retro metrics": {0, 0}, "retro attempts": {0, 0}, "uicheck": {0, 0}, "window": {0, 0}, "version": {0, 0}}
+	counts := map[string][2]int{"project add": {1, 1}, "project list": {0, 0}, "project remove": {1, 1}, "project rename": {2, 2}, "project path": {2, 2}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "start": {0, 1}, "stop": {0, 1}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "goal show": {1, 1}, "compare add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal revert": {1, 1}, "goal stop": {1, 1}, "goal start": {1, 1}, "task reopen": {1, 1}, "task tell": {2, 2}, "gate": {0, 0}, "retro metrics": {0, 0}, "retro attempts": {0, 0}, "uicheck": {0, 0}, "window": {0, 0}, "version": {0, 0}}
 	count, ok := counts[a.command]
 	if !ok || len(a.values) < count[0] || len(a.values) > count[1] {
 		return fmt.Errorf("invalid command or arguments for %q", a.command)
