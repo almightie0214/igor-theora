@@ -154,7 +154,8 @@ func caseScreenRowsOnlyChanged(t *testing.T) {
 		t.Fatal(rows)
 	}
 	counts := rows["counts"].(map[string]any)
-	if counts["running"] != float64(1) || counts["ready"] != float64(1) {
+	// No live engine owns the open run in this fixture.
+	if counts["running"] != float64(0) || counts["waiting"] != float64(1) || counts["ready"] != float64(1) {
 		t.Fatal(rows)
 	}
 	if len(rows) != 4 || len(rows["goal_tasks"].([]any)) != 1 {
