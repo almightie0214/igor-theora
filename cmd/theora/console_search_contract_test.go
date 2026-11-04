@@ -281,7 +281,6 @@ func checkSearchCanceled(t *testing.T) {
 	requestCtx, endRequest := context.WithCancel(ctx)
 	defer endRequest()
 	armed, entered, release := historyReadBarrier(t, requestCtx, db, path)
-	defer close(release)
 	beforeOther = searchDatabaseText(t, other)
 	armed <- struct{}{}
 	result := make(chan *httptest.ResponseRecorder, 1)
@@ -294,9 +293,10 @@ func checkSearchCanceled(t *testing.T) {
 	defer func() {
 		endRequest()
 		if !joined {
-			<-result
+			awaitSignal(t, result)
 		}
 	}()
+	defer close(release)
 	select {
 	case <-entered:
 	case out := <-result:

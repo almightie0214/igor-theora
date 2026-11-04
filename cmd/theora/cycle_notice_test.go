@@ -201,13 +201,13 @@ func checkChoiceNoticeWatch(t *testing.T) {
 	})
 	var sends sync.WaitGroup
 	designOK(t, p.sendPending(ctx, &sends, true))
-	sends.Wait()
+	awaitGroup(t, &sends)
 	if config, _, err := p.config(); err != nil || len(config.Devices) != 1 {
 		t.Fatal("send failure removed the device", config.Devices, err)
 	}
 	status = http.StatusCreated
 	designOK(t, p.sendPending(ctx, &sends, true))
-	sends.Wait()
+	awaitGroup(t, &sends)
 	after, err := w.home.Task(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatal("notification failure changed Task", before, after, err)

@@ -67,8 +67,16 @@ func newPortalPoll(t *testing.T) *portalPoll {
 	f.cancel = cancel
 	f.signals = &childSignals{project: f.project, wake: "invalid-test-address", ctx: ctx, cancel: cancel,
 		store: f.store, now: f.now, query: query, wakeup: make(chan struct{}, 1), rounds: f.rounds}
-	t.Cleanup(func() { cancel(); f.signals.close() })
+	t.Cleanup(f.close)
+	t.Cleanup(f.release)
 	return f
+}
+
+func (f *portalPoll) close() {
+	f.t.Helper()
+	done := make(chan struct{})
+	go func() { f.signals.close(); close(done) }()
+	awaitSignal(f.t, done)
 }
 
 func (f *portalPoll) serve(w http.ResponseWriter, r *http.Request) {
@@ -149,6 +157,7 @@ func (f *portalPoll) release() {
 }
 
 func (f *portalPoll) awaitEnter() string {
+	f.t.Helper()
 	select {
 	case cookie := <-f.enter:
 		return cookie
@@ -159,6 +168,7 @@ func (f *portalPoll) awaitEnter() string {
 }
 
 func (f *portalPoll) awaitRound() {
+	f.t.Helper()
 	select {
 	case <-f.rounds:
 	case <-contractContext(f.t).Done():
@@ -302,7 +312,7 @@ func checkKeyPortalFailure(f *portalPoll, provider string, first, last store.Quo
 
 func checkPortalReopen(f *portalPoll, provider string) {
 	t := f.t
-	f.signals.close()
+	f.close()
 	before := f.row(provider)
 	history, err := f.store.QuotaHistory(contractContext(t), provider, nil, nil)
 	if err != nil {

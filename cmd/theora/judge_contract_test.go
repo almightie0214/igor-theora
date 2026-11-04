@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -97,7 +98,7 @@ func checkJudgeFallback(t *testing.T, cfg config.Config) {
 			judge := liveJudge{dir: settingsDir(), settings: judgeSettings(cfg.Judge)}
 			judge.http = judgeTestHTTP(srv.URL)
 			writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"test-key"}`)
-			answers, usage, err := judge.NoulsImages(context.Background(), call.state, call.images, qs)
+			answers, usage, err := judge.NoulsImages(contractContext(t), call.state, call.images, qs)
 			if (err == nil) != c.ok || strings.Join(models, ",") != strings.Join(c.want, ",") || assets != (call.images != nil) || (c.ok && (answers["q"] != 0.5 || usage.Input != 7 || usage.Output != 4)) {
 				t.Fatalf("%s state=%v: models=%v assets=%v usage=%+v err=%v", c.model, call.state, models, assets, usage, err)
 			}
@@ -183,14 +184,14 @@ func caseChatJudge(t *testing.T) {
 	switchClient(p, "codex", srv.URL, nil)
 	j := liveJudge{dir: p.dir, settings: &config.Judge{Provider: "codex", Model: "cheap-model"}, provider: p}
 	qs := []codex.JudgeQuestion{{ID: "q", Instructions: "a question"}, {ID: "other"}}
-	answers, usage, err := j.Nouls(context.Background(), "judge-state", qs)
+	answers, usage, err := j.Nouls(contractContext(t), "judge-state", qs)
 	if err != nil || answers["q"] != .8 || usage != (codex.Usage{Input: 17, Output: 9}) || calls != 1 {
 		t.Fatal(answers, usage, calls, err)
 	}
 	frozen, _ := j.Snapshot()
 	writeProviderOrder(t, p, `{"codex":["codex-2","codex"]}`, p.now())
 	refused = true
-	_, usage, err = frozen.Nouls(context.Background(), "judge-state", qs)
+	_, usage, err = frozen.Nouls(contractContext(t), "judge-state", qs)
 	var keyed interface{ KeyRevision() string }
 	if err == nil || calls != 2 {
 		t.Fatal("chat refusal retried or lost", calls, usage, err)
@@ -290,7 +291,9 @@ func caseChatJudgeCredentials(t *testing.T) {
 				_, _, err := frozen.Nouls(ctx, "s", []codex.JudgeQuestion{{ID: "q"}})
 				result <- err
 			}()
-			t.Cleanup(func() { cancel(); <-finished })
+			t.Cleanup(func() { cancel(); awaitSignal(t, finished) })
+			release := sync.OnceFunc(func() { close(wire.release) })
+			t.Cleanup(release)
 			if !row.tokenRefused {
 				select {
 				case <-wire.final:
@@ -302,7 +305,7 @@ func caseChatJudgeCredentials(t *testing.T) {
 					writeProviderLogin(t, file.path, "codex", "later", j.provider.now().Add(time.Hour), j.provider.now().Add(2*time.Second))
 					designOK(t, file.auth.Reload())
 				}
-				close(wire.release)
+				release()
 			}
 			var err error
 			select {
@@ -355,7 +358,7 @@ func caseLocalJudgeKey(t *testing.T) {
 	}))
 	defer srv.Close()
 	j := liveJudge{dir: settingsDir(), settings: &config.Judge{Provider: "typesafe", Model: "local-text", URL: srv.URL}}
-	answers, _, err := j.Nouls(context.Background(), "s", []codex.JudgeQuestion{{ID: "q"}})
+	answers, _, err := j.Nouls(contractContext(t), "s", []codex.JudgeQuestion{{ID: "q"}})
 	if err != nil || calls != 1 || answers["q"] != .3 {
 		t.Fatal(answers, calls, err)
 	}
@@ -472,7 +475,7 @@ func newJudgeAvailabilityFor(t *testing.T, second bool, prepare func(*judgeAvail
 	go func() { done <- serveHost(ctx, f.host, f.port) }()
 	t.Cleanup(func() {
 		cancel()
-		if err := <-done; err != nil {
+		if err := awaitSignal(t, done); err != nil {
 			t.Error(err)
 		}
 		designOK(t, remove())

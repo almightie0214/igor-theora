@@ -579,6 +579,7 @@ func checkDesignSourceStream(t *testing.T, a, b string, sa, sb *store.Store, sou
 }
 
 func designNextEvent(t *testing.T, scanner *bufio.Scanner) screenWire {
+	t.Helper()
 	event := screenWire{}
 	for scanner.Scan() {
 		line := scanner.Text()

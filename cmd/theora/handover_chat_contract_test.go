@@ -310,7 +310,7 @@ func forwardChatConcurrent(t *testing.T) {
 		go func(h http.Handler) { <-start; results <- consolePost(h, "/design/forward?project="+from.ID, body) }(handler)
 	}
 	close(start)
-	first, next := <-results, <-results
+	first, next := awaitSignal(t, results), awaitSignal(t, results)
 	designStatus(t, first, 200, "")
 	designStatus(t, next, 200, "")
 	chats, err := sb.DesignChats(ctx)
@@ -389,6 +389,7 @@ func hostForwardLifetime(t *testing.T) {
 }
 
 func hostForwardWake(t *testing.T, h *engineHost, model *hostModel, pa *hostProject, wakes <-chan struct{}) {
+	t.Helper()
 	ctx := contractContext(t)
 	select {
 	case <-h.wake:

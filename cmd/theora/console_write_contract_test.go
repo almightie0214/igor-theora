@@ -620,14 +620,6 @@ func cacheConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Han
 	return dir, s, c, uiHandlerControl(s, dir, "127.0.0.1:1234", "127.0.0.1:1234", signals, c)
 }
 
-func awaitSignal(t *testing.T, ch <-chan struct{}) {
-	select {
-	case <-ch:
-	case <-contractContext(t).Done():
-		t.Fatal("signal timeout")
-	}
-}
-
 func consolePost(h http.Handler, path, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest("POST", "http://localhost:1234"+path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -643,7 +635,7 @@ func quotaListener(t *testing.T) (string, <-chan struct{}) {
 	}
 	ctx, cancel := context.WithCancel(contractContext(t))
 	done := make(chan struct{})
-	t.Cleanup(func() { cancel(); listener.Close(); <-done })
+	t.Cleanup(func() { cancel(); listener.Close(); awaitSignal(t, done) })
 	accepted := make(chan struct{}, 16)
 	go func() {
 		defer close(done)

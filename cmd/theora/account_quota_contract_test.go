@@ -88,9 +88,10 @@ func accountQuotaServer(name string, calls chan string) *httptest.Server {
 }
 
 func assertQuotaCalls(t *testing.T, calls chan string, want []string) {
+	t.Helper()
 	var got []string
 	for len(calls) > 0 {
-		got = append(got, <-calls)
+		got = append(got, awaitSignal(t, calls))
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("requests = %v, want %v", got, want)

@@ -49,6 +49,7 @@ func TestConsoleTaskQuestion(t *testing.T) {
 }
 
 func runConsoleBrowser(t *testing.T, dir, script string, args ...string) {
+	t.Helper()
 	cmd := exec.CommandContext(contractContext(t), "node", append([]string{script}, args...)...)
 	cmd.Dir = dir
 	output, err := cmd.CombinedOutput()

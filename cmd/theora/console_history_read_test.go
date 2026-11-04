@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -129,7 +130,8 @@ func checkHistoryCompletionOverlap(t *testing.T, last string) {
 	compareEqual(t, priority, 0)
 	before, err := writer.ExecutionControl(ctx)
 	compareEqual(t, err, nil)
-	armed, entered, release := historyReadBarrier(t, ctx, db, path)
+	armed, entered, held := historyReadBarrier(t, ctx, db, path)
+	release := sync.OnceFunc(func() { close(held) })
 	checkHistoryBefore(t, s, project, last, total)
 	armed <- struct{}{}
 	result := make(chan *httptest.ResponseRecorder, 1)
@@ -144,9 +146,10 @@ func checkHistoryCompletionOverlap(t *testing.T, last string) {
 	defer func() {
 		cancel()
 		if !joined {
-			<-result
+			awaitSignal(t, result)
 		}
 	}()
+	defer release()
 	select {
 	case <-entered:
 	case out := <-result:
@@ -160,7 +163,7 @@ func checkHistoryCompletionOverlap(t *testing.T, last string) {
 	after, err := writer.ExecutionControl(ctx)
 	compareEqual(t, err, nil)
 	compareEqual(t, after, before)
-	close(release)
+	release()
 	select {
 	case out := <-result:
 		joined = true

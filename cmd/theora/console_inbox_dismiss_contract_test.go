@@ -160,7 +160,7 @@ func consoleDismissConcurrent(t *testing.T) {
 		}(i)
 	}
 	for i := 0; i < 8; i++ {
-		if code := <-codes; code != 200 {
+		if code := awaitSignal(t, codes); code != 200 {
 			t.Errorf("concurrent status: %d", code)
 		}
 	}

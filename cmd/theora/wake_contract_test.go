@@ -104,7 +104,7 @@ func checkHomeWatch(t *testing.T) {
 	}
 	ch, take, remove := signals.subscribe()
 	defer remove()
-	<-ch
+	awaitSignal(t, ch)
 	take()
 	ctx, cancel := context.WithCancel(contractContext(t))
 	defer cancel()
@@ -163,7 +163,7 @@ func checkPendingHomeWatch(t *testing.T) {
 	retry := make(chan time.Time)
 	done := make(chan struct{})
 	go func() { defer close(done); signals.watchTicks(ctx, project, retry) }()
-	defer func() { cancel(); <-done }()
+	defer func() { cancel(); awaitSignal(t, done) }()
 	// The second send joins the preceding dial attempt, not a wall-clock silence window.
 	for range 2 {
 		select {

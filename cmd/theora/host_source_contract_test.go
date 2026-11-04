@@ -231,7 +231,7 @@ func uiSourceRevision(t *testing.T) {
 	c.mu.Unlock()
 	c.signals.change(c.home, []string{"run.state"})
 	alarm := nextUIAlarm(t, f, 15*time.Second)
-	<-f.reads
+	awaitSignal(t, f.reads)
 	f.set(15, os.Getpid(), true)
 	alarm.fire <- f.now()
 	select {
@@ -242,6 +242,6 @@ func uiSourceRevision(t *testing.T) {
 	case <-contractContext(t).Done():
 		t.Fatal("source-owned installed revision did not replace unrelated-project UI")
 	}
-	<-f.reads
+	awaitSignal(t, f.reads)
 	t.Log("host source differs from UI context; installed descendant schedules one 15s check and replaces the UI")
 }

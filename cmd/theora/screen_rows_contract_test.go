@@ -330,21 +330,19 @@ func checkScreenRepoURL(t *testing.T, base screenWire, want string) {
 }
 
 func nextScreen(t *testing.T, events <-chan screenWire) screenWire {
-	select {
-	case event, ok := <-events:
-		if !ok {
-			t.Fatal("screen stream closed")
-		}
-		return event
-	case <-contractContext(t).Done():
-		t.Fatal("screen event timeout")
+	t.Helper()
+	event := awaitSignal(t, events)
+	if event.event == "" {
+		t.Fatal("screen stream closed")
 	}
-	return screenWire{}
+	return event
 }
 
 func openScreen(t *testing.T, s *consoleSignals, project, query string) <-chan screenWire {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.projectStream(w, r, project) }))
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(contractContext(t))
+	t.Cleanup(func() { cancel(); server.Close() })
 	request, err := http.NewRequestWithContext(ctx, "GET", server.URL+"/events"+query, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -356,7 +354,7 @@ func openScreen(t *testing.T, s *consoleSignals, project, query string) <-chan s
 	if response.StatusCode != 200 {
 		t.Fatal(response.Status)
 	}
-	t.Cleanup(func() { cancel(); response.Body.Close(); server.Close() })
+	t.Cleanup(func() { cancel(); response.Body.Close() })
 	events := make(chan screenWire, 100)
 	go func() {
 		defer close(events)
@@ -388,6 +386,7 @@ func openScreen(t *testing.T, s *consoleSignals, project, query string) <-chan s
 }
 
 func screenBatch(t *testing.T, events <-chan screenWire) []screenWire {
+	t.Helper()
 	batch := []screenWire{}
 	for {
 		event := nextScreen(t, events)

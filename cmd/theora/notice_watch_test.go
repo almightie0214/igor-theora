@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -35,11 +36,6 @@ type pushWatchCase struct {
 
 func newPushWatchCase(t *testing.T, p *pushStore) *pushWatchCase {
 	w := &pushWatchCase{t: t, ctx: contractContext(t), homeDir: projectHome(t), arrived: make(chan struct{}), release: make(chan struct{})}
-	if deadline, ok := t.Deadline(); ok {
-		ctx, cancel := context.WithDeadline(w.ctx, deadline.Add(-time.Second))
-		t.Cleanup(cancel)
-		w.ctx = ctx
-	}
 	open := func() (string, *store.Store) {
 		path := t.TempDir()
 		writeTestFile(t, projectConfigPath(path), `{"project":{"branch":"main"}}`)
@@ -82,9 +78,13 @@ func (w *pushWatchCase) start() (context.CancelFunc, <-chan error) {
 }
 
 // next waits until one loop round has read its sources and is blocked in its home-state read.
-func (w *pushWatchCase) next() { waitPushSignal(w.t, w.ctx, w.arrived) }
+func (w *pushWatchCase) next() {
+	w.t.Helper()
+	awaitSignal(w.t, w.arrived)
+}
 
 func (w *pushWatchCase) proceed() {
+	w.t.Helper()
 	select {
 	case w.release <- struct{}{}:
 	case <-w.ctx.Done():
@@ -94,6 +94,7 @@ func (w *pushWatchCase) proceed() {
 
 // round finishes the blocked round, so its record and dispatch are complete when it returns.
 func (w *pushWatchCase) round() {
+	w.t.Helper()
 	w.next()
 	w.proceed()
 }
@@ -103,19 +104,9 @@ func (w *pushWatchCase) commit(project string) {
 }
 
 func (w *pushWatchCase) stop(cancel context.CancelFunc, done <-chan error) {
+	w.t.Helper()
 	cancel()
-	wait := context.WithoutCancel(w.ctx)
-	if deadline, ok := w.t.Deadline(); ok {
-		var stop context.CancelFunc
-		wait, stop = context.WithDeadline(wait, deadline)
-		defer stop()
-	}
-	select {
-	case err := <-done:
-		designOK(w.t, err)
-	case <-wait.Done():
-		w.t.Fatal(wait.Err())
-	}
+	designOK(w.t, awaitSignal(w.t, done))
 }
 
 func pushWatchAnswer(t *testing.T, ctx context.Context, s *store.Store, text string) {
@@ -293,23 +284,20 @@ func checkPushWatchJoin(t *testing.T) {
 		return nil, r.Context().Err()
 	})
 	cancel, done := w.start()
+	defer w.stop(cancel, done)
+	releaseSend := sync.OnceFunc(func() { close(release) })
+	defer releaseSend()
 	w.next()
 	w.proceed()
-	waitPushSignal(t, ctx, entered)
+	awaitSignal(t, entered)
 	cancel()
-	waitPushSignal(t, ctx, canceled)
+	awaitSignal(t, canceled)
 	select {
 	case <-done:
 		t.Fatal("watch returned before the send joined")
 	default:
 	}
-	close(release)
-	select {
-	case err := <-done:
-		designOK(t, err)
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
+	releaseSend()
 }
 
 func checkPushWatchHome(t *testing.T) {

@@ -174,8 +174,9 @@ func checkMeasureParts(t *testing.T, h http.Handler, fake *measureFake) {
 
 // The slot wait is a signal: if the second request reaches the provider, the slot is gone.
 func checkMeasureSerial(t *testing.T, c *consoleControl, h http.Handler, fake *measureFake) {
+	t.Helper()
 	for len(fake.arrived) > 0 {
-		<-fake.arrived
+		awaitSignal(t, fake.arrived)
 	}
 	queued := make(chan struct{}, 4)
 	c.measureQueued = func() { queued <- struct{}{} }
@@ -197,10 +198,10 @@ func checkMeasureSerial(t *testing.T, c *consoleControl, h http.Handler, fake *m
 		t.Fatal("the second measurement never reached the slot")
 	}
 	release()
-	if code := <-first; code != 200 {
+	if code := awaitSignal(t, first); code != 200 {
 		t.Fatal("first measurement", code)
 	}
-	if code := <-second; code != 200 {
+	if code := awaitSignal(t, second); code != 200 {
 		t.Fatal("second measurement", code)
 	}
 	if hits, peak := fake.counts(); peak != 1 || hits < 2 {
@@ -238,8 +239,9 @@ func checkMeasureRefusal(t *testing.T, c *consoleControl, h http.Handler, fake *
 }
 
 func checkMeasureCancelled(t *testing.T, h http.Handler, fake *measureFake) {
+	t.Helper()
 	for len(fake.arrived) > 0 {
-		<-fake.arrived
+		awaitSignal(t, fake.arrived)
 	}
 	hold := make(chan struct{})
 	fake.setHold(hold)

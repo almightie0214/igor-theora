@@ -37,7 +37,7 @@ func newPortalConsole(t *testing.T) (string, *consoleControl, http.Handler, stri
 	dir, _, c, h := writeConsole(t)
 	ctx, cancel := context.WithCancel(contractContext(t))
 	c.ctx = ctx
-	t.Cleanup(func() { cancel(); c.joinWork() })
+	t.Cleanup(func() { cancel(); joinPortalConsole(t, c) })
 	c.engineState = func(context.Context, string) (consoleRow, error) { return consoleRow{"state": "stopped"}, nil }
 	c.wakeEngine = func(string, string) {}
 	c.openLogin = func(context.Context, string, string) error { return nil }
@@ -48,6 +48,13 @@ func newPortalConsole(t *testing.T) (string, *consoleControl, http.Handler, stri
 	writeTestFile(t, path, `{"provider":"hive","api_key":"key-for-testing-only"}`)
 	session, _ := portalSessionPath(filepath.Dir(path), "hive", "hive")
 	return dir, c, h, session, cancel
+}
+
+func joinPortalConsole(t *testing.T, c *consoleControl) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { c.joinWork(); close(done) }()
+	awaitSignal(t, done)
 }
 
 func portalLoginView(t *testing.T, h http.Handler, key string) portalLoginState {
@@ -85,7 +92,7 @@ func casePortalLoginSaved(t *testing.T) {
 	testHome(t)
 	for _, running := range []bool{false, true} {
 		t.Run(fmt.Sprint(running), func(t *testing.T) {
-			dir, c, h, _, _ := newPortalConsole(t)
+			dir, c, h, _, cancel := newPortalConsole(t)
 			// Shared settings must own every portal asset, not the UI project's config.
 			shared := settingsDir()
 			writeTestFile(t, filepath.Join(shared, "theora.json"), `{}`)
@@ -128,6 +135,7 @@ func casePortalLoginSaved(t *testing.T) {
 				fmt.Fprint(w, `{"data":{"results":[{"id":77,"default":true}]}}`)
 			}))
 			defer srv.Close()
+			defer cancel()
 			c.portalBase = srv.URL
 			portalPost(t, h, "/provider/portal", `{"provider":"hive","key":"hive"}`, 202)
 			awaitSignal(t, opened)
@@ -138,7 +146,7 @@ func casePortalLoginSaved(t *testing.T) {
 			}
 			checkPortalHeld(t, h, session)
 			close(closeWindow)
-			c.workWG.Wait()
+			awaitGroup(t, &c.workWG)
 			awaitSignal(t, changes)
 			awaitSignal(t, wakes)
 			checkPortalSaved(t, h, session, c.now())
@@ -286,7 +294,7 @@ func casePortalLoginErrors(t *testing.T) {
 				}
 			}))
 			defer srv.Close()
-			defer func() { cancel(); c.workWG.Wait() }()
+			defer func() { cancel(); awaitGroup(t, &c.workWG) }()
 			c.portalBase = srv.URL
 			if tc.name == "organization deadline" {
 				c.portalClient = client
@@ -308,7 +316,7 @@ func casePortalLoginErrors(t *testing.T) {
 				awaitSignal(t, entered)
 				close(tick)
 			}
-			c.workWG.Wait()
+			awaitGroup(t, &c.workWG)
 			state := portalLoginView(t, h, "hive")
 			if state.Pending || state.Error != tc.want {
 				t.Fatal(state, tc.want)
@@ -348,7 +356,7 @@ func casePortalLoginKeys(t *testing.T) {
 		}
 	}
 	cancel()
-	c.joinWork()
+	joinPortalConsole(t, c)
 	for _, key := range []string{"hive", "hive-2"} {
 		if state := portalLoginView(t, h, key); state.Pending {
 			t.Fatal("one account did not join", key, state)
@@ -432,7 +440,7 @@ func caseClaudePortalLogin(t *testing.T) {
 	testHome(t)
 	for _, status := range []int{200, 403, 404} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
-			dir, c, h, session, _ := newClaudePortalConsole(t)
+			dir, c, h, session, cancel := newClaudePortalConsole(t)
 			calls := make(chan string, 2)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls <- r.URL.Path
@@ -455,6 +463,7 @@ func caseClaudePortalLogin(t *testing.T) {
 				}
 			}))
 			defer srv.Close()
+			defer cancel()
 			if status == 200 {
 				// Keep the constructor's endpoint: the transport intercepts before any external I/O.
 				c.portalClient = &http.Client{Transport: portalLoginTransport(func(r *http.Request) (*http.Response, error) {
@@ -474,7 +483,7 @@ func caseClaudePortalLogin(t *testing.T) {
 				return opts
 			}
 			portalPost(t, h, "/provider/portal", `{"provider":"claude","key":"claude"}`, 202)
-			c.workWG.Wait()
+			awaitGroup(t, &c.workWG)
 			for _, want := range []string{"/models", "/api/organizations/key-organization/prepaid/credits"} {
 				select {
 				case got := <-calls:
@@ -548,7 +557,7 @@ func newCodexPortalConsole(t *testing.T) (*consoleControl, http.Handler, string,
 
 func caseCodexPortalLogin(t *testing.T) {
 	testHome(t)
-	c, h, session, _ := newCodexPortalConsole(t)
+	c, h, session, cancel := newCodexPortalConsole(t)
 	c.engineState = func(context.Context, string) (consoleRow, error) { return consoleRow{"state": "running"}, nil }
 	c.now = func() time.Time { return time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC) }
 	wakes := make(chan struct{}, 4)
@@ -595,6 +604,7 @@ func caseCodexPortalLogin(t *testing.T) {
 	})
 	srv := httptest.NewServer(handler)
 	defer srv.Close()
+	defer cancel()
 	c.portalClient = &http.Client{Transport: portalLoginTransport(func(r *http.Request) (*http.Response, error) {
 		out := httptest.NewRecorder()
 		handler.ServeHTTP(out, r)
@@ -619,7 +629,7 @@ func caseCodexPortalLogin(t *testing.T) {
 		t.Fatal("locked deletion changed session")
 	}
 	close(closeWindow)
-	c.workWG.Wait()
+	awaitGroup(t, &c.workWG)
 	awaitSignal(t, changes)
 	awaitSignal(t, wakes)
 	checkCodexPortalSaved(t, h, session, calls)
@@ -679,7 +689,7 @@ func caseCodexPortalErrors(t *testing.T) {
 	testHome(t)
 	for _, failure := range []string{"organization mismatch", "organization missing", "organization rejected", "session read", "balance denied", "balance unavailable", "balance format"} {
 		t.Run(failure, func(t *testing.T) {
-			c, h, session, _ := newCodexPortalConsole(t)
+			c, h, session, cancel := newCodexPortalConsole(t)
 			writeTestFile(t, session, `{"org_id":"old","session_key":"old-session"}`)
 			before := readFileString(t, session)
 			calls := make(chan string, 2)
@@ -709,6 +719,7 @@ func caseCodexPortalErrors(t *testing.T) {
 				fmt.Fprint(w, "portal-secret")
 			}))
 			defer srv.Close()
+			defer cancel()
 			c.portalBase = srv.URL
 			c.providerPreset = func(name string, auth *codex.Auth) codex.Options {
 				opts := providerOptions(name, auth)
@@ -723,7 +734,7 @@ func caseCodexPortalErrors(t *testing.T) {
 				want = "브라우저를 띄우지 못함"
 			}
 			portalPost(t, h, "/provider/portal", `{"provider":"codex","key":"codex"}`, 202)
-			c.workWG.Wait()
+			awaitGroup(t, &c.workWG)
 			state := portalLoginView(t, h, "codex")
 			if state.Pending || state.Error != want || readFileString(t, session) != before {
 				t.Fatal("failed login changed prior session or public state", state)
@@ -777,7 +788,7 @@ func caseCodexPortalCancel(t *testing.T) {
 			portalPost(t, h, "/provider/portal", `{"provider":"codex","key":"codex"}`, 202)
 			awaitSignal(t, entered)
 			cancel()
-			c.joinWork()
+			joinPortalConsole(t, c)
 			awaitSignal(t, ended)
 			if state := portalLoginView(t, h, "codex"); state.Pending || state.Error == "" || readFileString(t, session) != before {
 				t.Fatal("canceled login did not preserve prior session", state)
@@ -803,6 +814,7 @@ func caseClaudePortalOrgCancel(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer srv.Close()
+	defer cancel()
 	c.providerPreset = func(name string, auth *codex.Auth) codex.Options {
 		opts := providerOptions(name, auth)
 		opts.ModelsURL = srv.URL + "/models"
@@ -814,7 +826,7 @@ func caseClaudePortalOrgCancel(t *testing.T) {
 		t.Fatal("unanswered organization request did not remain pending", state)
 	}
 	cancel()
-	c.workWG.Wait()
+	awaitGroup(t, &c.workWG)
 	state := portalLoginView(t, h, "claude")
 	if state.Pending || state.Error == "" {
 		t.Fatal("canceled organization request did not end login", state)
@@ -823,7 +835,7 @@ func caseClaudePortalOrgCancel(t *testing.T) {
 	c.ctx = contractContext(t)
 	c.openLogin = func(context.Context, string, string) error { return errBrowserMissing }
 	portalPost(t, h, "/provider/portal", `{"provider":"claude","key":"claude"}`, 202)
-	c.workWG.Wait()
+	awaitGroup(t, &c.workWG)
 	if state := portalLoginView(t, h, "claude"); state.Pending || state.Error != errBrowserMissing.Error() {
 		t.Fatal("canceled login retained its pending state or portal lock", state)
 	}

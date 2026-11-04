@@ -61,7 +61,7 @@ func caseUIExitOnStateNotice(t *testing.T) {
 	f.set(0, 10, true)
 	c.signals.change(c.home, []string{"run.state"})
 	alarm := nextUIAlarm(t, f, 15*time.Second)
-	<-f.reads
+	awaitSignal(t, f.reads)
 	c.signals.change(c.home, []string{"events"})
 	c.signals.change(c.home+"-other", []string{"run.state"})
 	f.set(15, 10, true)
@@ -75,7 +75,7 @@ func caseUIExitOnStateNotice(t *testing.T) {
 		row, code, err := c.lifecycle(t.Context(), "/ui/update", consoleTarget{Path: c.home})
 		t.Fatalf("no replacement after one notice and fifteen fake seconds: %v %d %v", row, code, err)
 	}
-	<-f.reads
+	awaitSignal(t, f.reads)
 	select {
 	case <-f.reads:
 		t.Fatal("unrelated notice read UI state")
@@ -105,11 +105,11 @@ func caseUIExitStateDeadlineReset(t *testing.T) {
 	f.set(5, 11, true)
 	c.signals.change(c.home, []string{"run.state"})
 	second := nextUIAlarm(t, f, 15*time.Second)
-	<-first.stopped
+	awaitSignal(t, first.stopped)
 	f.set(10, 11, true)
 	c.signals.change(c.home, []string{"run.state"})
 	third := nextUIAlarm(t, f, 10*time.Second)
-	<-second.stopped
+	awaitSignal(t, second.stopped)
 	f.set(20, 11, false)
 	third.fire <- f.now()
 
@@ -134,10 +134,11 @@ func caseUIExitStateDeadlineReset(t *testing.T) {
 	case <-contractContext(t).Done():
 		t.Fatal("cancel did not exit")
 	}
-	<-third.stopped
+	awaitSignal(t, third.stopped)
 }
 
 func nextUIAlarm(t *testing.T, f *uiTestClock, delay time.Duration) uiTestAlarm {
+	t.Helper()
 	select {
 	case alarm := <-f.alarms:
 		if alarm.delay != delay {
@@ -494,7 +495,14 @@ func newUIShutdown(t *testing.T, configure func(*uiShutdownTest)) *uiShutdownTes
 	configure(f)
 	closed := make(chan struct{})
 	go func() { defer close(closed); f.done <- c.serveConsole(ctx, cancel, s, address, "") }()
-	t.Cleanup(func() { cancel(); c.joinWork(); <-closed; f.client.CloseIdleConnections() })
+	t.Cleanup(func() {
+		cancel()
+		joined := make(chan struct{})
+		go func() { c.joinWork(); close(joined) }()
+		awaitSignal(t, joined)
+		awaitSignal(t, closed)
+		f.client.CloseIdleConnections()
+	})
 	select {
 	case <-ready:
 	case err := <-f.done:
@@ -526,6 +534,7 @@ func (f *uiShutdownTest) request(t *testing.T, method, path, body string) (*http
 }
 
 func (f *uiShutdownTest) post(t *testing.T, path, body string) {
+	t.Helper()
 	resp, err := f.request(t, "POST", path, body)
 	if err != nil {
 		t.Fatal(err)
@@ -538,12 +547,13 @@ func (f *uiShutdownTest) post(t *testing.T, path, body string) {
 }
 
 func (f *uiShutdownTest) partial(t *testing.T) net.Conn {
+	t.Helper()
 	conn, err := (&net.Dialer{}).DialContext(contractContext(t), "tcp", f.address)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	if deadline, ok := t.Deadline(); ok {
+	if deadline, ok := contractDeadline(t); ok {
 		_ = conn.SetDeadline(deadline)
 	}
 	if _, err := io.WriteString(conn, "GET / HTTP/1.1\r\nHost:"); err != nil {
@@ -563,6 +573,7 @@ func (f *uiShutdownTest) partial(t *testing.T) net.Conn {
 }
 
 func (f *uiShutdownTest) forced(t *testing.T, conn net.Conn) {
+	t.Helper()
 	select {
 	case line := <-f.logs:
 		if !strings.Contains(line, `"level":"WARN"`) || !strings.Contains(line, `"msg":"ui shutdown forced"`) || !strings.Contains(line, `"error":"context deadline exceeded"`) {
@@ -579,6 +590,7 @@ func (f *uiShutdownTest) forced(t *testing.T, conn net.Conn) {
 }
 
 func (f *uiShutdownTest) finish(t *testing.T, want error, started bool) {
+	t.Helper()
 	select {
 	case err := <-f.done:
 		if !errors.Is(err, want) {

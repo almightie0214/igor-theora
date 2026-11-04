@@ -252,6 +252,7 @@ func caseCompareArmSettings(t *testing.T) {
 }
 
 func checkCompareContractPublish(t *testing.T, dir, digest string) {
+	t.Helper()
 	writeTestFile(t, filepath.Join(dir, "same", "roles", "implementer", "agent.md"), "arm original")
 	writeTestFile(t, filepath.Join(dir, "same", "roles", "implementer", "skills", "engine-tests.md"), "skill changed")
 	results := make(chan string, 2)
@@ -267,8 +268,8 @@ func checkCompareContractPublish(t *testing.T, dir, digest string) {
 			results <- got
 		}()
 	}
-	wg.Wait()
-	first, second := <-results, <-results
+	awaitGroup(t, &wg)
+	first, second := awaitSignal(t, results), awaitSignal(t, results)
 	if first != second {
 		t.Fatal("concurrent publication disagreed", first, second)
 	}

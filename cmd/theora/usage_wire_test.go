@@ -62,6 +62,9 @@ func (c *usageWireClock) Now() time.Time {
 	return c.at
 }
 func (c *usageWireClock) WithTimeout(ctx context.Context, _ time.Duration) (context.Context, context.CancelFunc) {
+	if c.end.IsZero() {
+		return context.WithCancel(ctx)
+	}
 	return context.WithDeadline(ctx, c.end)
 }
 func (c *usageWireClock) Wait(ctx context.Context, d time.Duration) error {
@@ -86,7 +89,7 @@ func checkUsageWire(t *testing.T, row usageWireCase) {
 	home := projectHome(t)
 	project, s := projectStore(t)
 	clock := &usageWireClock{at: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), waits: make(chan time.Duration), advance: make(chan struct{})}
-	clock.end, _ = t.Deadline()
+	clock.end, _ = contractDeadline(t)
 	frames := usageWireFrames(row, project)
 	calls := 0
 	var mu sync.Mutex
@@ -152,6 +155,7 @@ func usageWireProvider(t *testing.T, name, endpoint string, clock *usageWireCloc
 }
 
 func usageWireRun(t *testing.T, ctx context.Context, s *store.Store, project string, p *fileProvider, clock *usageWireClock, row usageWireCase) int64 {
+	t.Helper()
 	roles := filepath.Join(project, ".theora", "roles")
 	writeTestFile(t, filepath.Join(roles, "designer", "agent.md"), strings.Repeat("Read the directory and reply. ", 200))
 	writeTestFile(t, filepath.Join(roles, "designer", "tools.md"), "Use list_dir and reply.")
@@ -203,7 +207,11 @@ func usageWireRun(t *testing.T, ctx context.Context, s *store.Store, project str
 				t.Fatal(ctx.Err())
 			}
 		}
-		clock.advance <- struct{}{}
+		select {
+		case clock.advance <- struct{}{}:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
 		// The next wait is reached only after RefreshResponse and its usage commit.
 		usageWireWait(t, ctx, clock.waits)
 	}
@@ -212,6 +220,7 @@ func usageWireRun(t *testing.T, ctx context.Context, s *store.Store, project str
 }
 
 func usageWireWait(t *testing.T, ctx context.Context, waits <-chan time.Duration) {
+	t.Helper()
 	select {
 	case d := <-waits:
 		compareEqual(t, d, 4*time.Minute+30*time.Second)

@@ -8,6 +8,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -49,6 +50,7 @@ func (w *hostSwitchWriter) Write(data []byte) (int, error) {
 }
 
 func hostAwaitVerdicts(t *testing.T, ctx context.Context, checks <-chan []any, want []any) {
+	t.Helper()
 	for {
 		select {
 		case got := <-checks:
@@ -87,6 +89,11 @@ func hostLastProjectEvent(t *testing.T) {
 	done, joined := make(chan error, 1), make(chan struct{})
 	go func() { defer close(joined); done <- h.Run(ctx) }()
 	defer func() { cancel(); model.stop(); awaitSignal(t, joined) }()
+	releases := make([]func(), len(blocked))
+	for i, g := range blocked {
+		releases[i] = sync.OnceFunc(func() { close(g.release) })
+		defer releases[i]()
+	}
 	for _, g := range blocked {
 		awaitSignal(t, g.entered)
 	}
@@ -96,10 +103,10 @@ func hostLastProjectEvent(t *testing.T) {
 	h.replace.mu.Unlock()
 	h.signal()
 	hostAwaitVerdicts(t, ctx, writer.checks, []any{"unsafe", "unsafe"})
-	close(blocked[0].release)
+	releases[0]()
 	hostCall(t, model.calls)
 	hostAwaitVerdicts(t, ctx, writer.checks, []any{"safe", "unsafe"})
-	close(blocked[1].release)
+	releases[1]()
 	model.stop()
 	select {
 	case err := <-done:
@@ -145,6 +152,8 @@ func hostExternalPendingSource(t *testing.T) {
 	h.chooseSource(ctx)
 	p := h.projects[key]
 	started, release, published := make(chan struct{}), make(chan struct{}), make(chan struct{}, 1)
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
 	p.deps.AfterWake = func() { published <- struct{}{} }
 	p.deps.BuildCommand = func(ctx context.Context, _ string, argv []string, _ gate.Options) (gate.CommandResult, error) {
 		if argv[0] != "go" {
@@ -175,7 +184,7 @@ func hostExternalPendingSource(t *testing.T) {
 	if readFileString(t, h.binary+".new") != external {
 		t.Fatal("pending build discarded the external candidate")
 	}
-	close(release)
+	unblock()
 	awaitSignal(t, published)
 	ready, err = h.replace.decide(ctx, h.switchProjects())
 	designOK(t, err)

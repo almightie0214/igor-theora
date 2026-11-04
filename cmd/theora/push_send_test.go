@@ -99,7 +99,7 @@ func sendAll(t *testing.T, ctx context.Context, p *pushStore, pending bool) {
 	t.Helper()
 	var wg sync.WaitGroup
 	designOK(t, p.sendPending(ctx, &wg, pending))
-	wg.Wait()
+	awaitGroup(t, &wg)
 }
 
 func checkPushSendInFlight(t *testing.T) {
@@ -114,27 +114,24 @@ func checkPushSendInFlight(t *testing.T) {
 		once.Do(func() { close(entered); <-release })
 		return &http.Response{StatusCode: 201, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
-	var first sync.WaitGroup
+	var first, second sync.WaitGroup
+	defer awaitGroup(t, &first)
+	defer awaitGroup(t, &second)
+	releaseSend := sync.OnceFunc(func() { close(release) })
+	defer releaseSend()
 	designOK(t, p.sendPending(ctx, &first, true))
-	waitPushSignal(t, ctx, entered)
-	var second sync.WaitGroup
+	awaitSignal(t, entered)
 	designOK(t, p.sendPending(ctx, &second, true))
-	close(release)
-	first.Wait()
-	second.Wait()
+	releaseSend()
+	awaitGroup(t, &first)
+	awaitGroup(t, &second)
 	if sends.count() != 1 {
 		t.Fatalf("in-flight device received another push: %d", sends.count())
 	}
 }
 
 func checkPushSendCancel(t *testing.T) {
-	deadline, ok := t.Deadline()
-	if !ok {
-		t.Fatal("test deadline missing")
-	}
-	ctx, stop := context.WithDeadline(contractContext(t), deadline)
-	defer stop()
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithCancel(contractContext(t))
 	p := newPushStore(t.TempDir())
 	addPushDevice(t, p, "https://one.ts.net", "a")
 	arrived := make(chan struct{})
@@ -144,10 +141,12 @@ func checkPushSendCancel(t *testing.T) {
 		return nil, r.Context().Err()
 	})
 	var wg sync.WaitGroup
+	defer awaitGroup(t, &wg)
+	defer cancel()
 	designOK(t, p.sendPending(ctx, &wg, true))
-	waitPushSignal(t, ctx, arrived)
+	awaitSignal(t, arrived)
 	cancel()
-	wg.Wait()
+	awaitGroup(t, &wg)
 	var canceled sync.WaitGroup
 	if err := p.sendPending(ctx, &canceled, true); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled admission: %v", err)
@@ -176,9 +175,11 @@ func checkPushSendJoin(t *testing.T) {
 		return &http.Response{StatusCode: 201, Body: io.NopCloser(strings.NewReader("")), Header: http.Header{}}, nil
 	})
 	var wg sync.WaitGroup
+	defer awaitGroup(t, &wg)
+	defer cancel()
 	designOK(t, p.sendPending(ctx, &wg, true))
-	waitPushSignal(t, ctx, entered)
-	waitPushSignal(t, ctx, bDone)
+	awaitSignal(t, entered)
+	awaitSignal(t, bDone)
 	select {
 	case <-canceled:
 		t.Fatal("A ended before B completed")
@@ -192,7 +193,7 @@ func checkPushSendJoin(t *testing.T) {
 	default:
 		t.Fatal("unsubscribe did not join the send")
 	}
-	wg.Wait()
+	awaitGroup(t, &wg)
 	state, code, err := p.status(origin, b)
 	if err != nil || code != 200 || state["active"] != true {
 		t.Fatal(state, code, err)

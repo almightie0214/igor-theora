@@ -655,7 +655,7 @@ func caseChangeHubListSignal(t *testing.T) {
 	hub := &changeHub{project: dir, signals: signals, sources: consoleProjectSources(dir)}
 	wake, take, remove := signals.subscribe()
 	defer remove()
-	<-wake
+	awaitSignal(t, wake)
 	take()
 	hub.receive(filepath.Join(dir, "gone"), []string{"projects"})
 	select {

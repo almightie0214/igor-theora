@@ -101,7 +101,7 @@ func newHostFixture(t *testing.T) (*engineHost, *hostModel) {
 			h.leave(key, p)
 		}
 		for key, p := range h.projects {
-			<-p.left
+			awaitSignal(t, p.left)
 			delete(h.projects, key)
 		}
 		designOK(t, h.quota.Close())
@@ -209,6 +209,7 @@ func hostRegistry(t *testing.T, entries ...projectEntry) {
 }
 
 func hostCall(t *testing.T, calls <-chan codex.Request) codex.Request {
+	t.Helper()
 	select {
 	case req := <-calls:
 		return req
@@ -339,13 +340,8 @@ func hostRunningRegistry(t *testing.T) {
 	defer func() {
 		model.stop()
 		cancel()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Error(err)
-			}
-		case <-parent.Done():
-			t.Error("host did not join projects")
+		if err := awaitSignal(t, done); err != nil {
+			t.Error(err)
 		}
 	}()
 	first := hostCall(t, model.calls)
@@ -498,7 +494,7 @@ func startHostFixture(t *testing.T, h *engineHost, model *hostModel) {
 	t.Cleanup(func() {
 		model.stop()
 		cancel()
-		if err := <-done; !errors.Is(err, context.Canceled) {
+		if err := awaitSignal(t, done); !errors.Is(err, context.Canceled) {
 			t.Error(err)
 		}
 	})
@@ -549,7 +545,7 @@ func hostBuildSource(t *testing.T) {
 	for _, key := range h.order[1:] {
 		p := h.projects[key]
 		h.leave(key, p)
-		designOK(t, <-p.left)
+		designOK(t, awaitSignal(t, p.left))
 		delete(h.projects, key)
 	}
 	h.chooseSource(ctx)
@@ -657,6 +653,7 @@ func hostBuildGoal(t *testing.T, ctx context.Context, s *store.Store, head strin
 }
 
 func hostBuildSignal(t *testing.T, ch <-chan string) string {
+	t.Helper()
 	select {
 	case value := <-ch:
 		return value

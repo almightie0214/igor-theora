@@ -80,13 +80,8 @@ func hostChatWakeDuringSwitch(t *testing.T) {
 		cancel()
 		close(g.release)
 		model.stop()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Error(err)
-			}
-		case <-parent.Done():
-			t.Error("host did not join after switch query cancellation")
+		if err := awaitSignal(t, done); err != nil {
+			t.Error(err)
 		}
 	}()
 	hostCall(t, model.calls)

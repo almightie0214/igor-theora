@@ -60,12 +60,13 @@ func caseConsoleEngineMenuStart(t *testing.T) {
 }
 
 func consoleMenuRequest(t *testing.T, h http.Handler, path, mode string) {
+	t.Helper()
 	if mode == "concurrent" {
 		results := make(chan *httptest.ResponseRecorder, 2)
 		for i := 0; i < 2; i++ {
 			go func() { results <- consolePost(h, path, `{}`) }()
 		}
-		a, b := <-results, <-results
+		a, b := awaitSignal(t, results), awaitSignal(t, results)
 		if !((a.Code == 200 && b.Code == 409) || (a.Code == 409 && b.Code == 200)) {
 			t.Fatal(a.Code, a.Body, b.Code, b.Body)
 		}
@@ -87,6 +88,7 @@ func consoleMenuRequest(t *testing.T, h http.Handler, path, mode string) {
 }
 
 func consoleMenuStart(t *testing.T, mode string) {
+	t.Helper()
 	a, sa, dir, s, _, c, h := consoleExecutionFixture(t)
 	if mode == "without-store" {
 		h = uiHandlerControl(nil, a, "127.0.0.1:1234", "", c.signals, c)

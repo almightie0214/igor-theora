@@ -408,7 +408,7 @@ func checkAnalysisOverlap(t *testing.T, cancelRead bool) {
 	defer func() {
 		cancel()
 		if !joined {
-			<-result
+			awaitSignal(t, result)
 		}
 	}()
 	select {
@@ -427,7 +427,7 @@ func checkAnalysisOverlap(t *testing.T, cancelRead bool) {
 		compareEqual(t, writer.AppendEvent(ctx, run, "model_response", payload, at), nil)
 		close(release)
 	}
-	out := <-result
+	out := awaitSignal(t, result)
 	joined = true
 	if cancelRead {
 		if out.Code == 200 || !strings.Contains(out.Body.String(), context.Canceled.Error()) {

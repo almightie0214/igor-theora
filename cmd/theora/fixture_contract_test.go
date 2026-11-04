@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/cmd/theora/console"
 )
@@ -57,7 +59,8 @@ func testHome(t *testing.T) {
 }
 
 func acceptTestConnection(t *testing.T, listener net.Listener) net.Conn {
-	if deadline, ok := t.Deadline(); ok {
+	t.Helper()
+	if deadline, ok := contractDeadline(t); ok {
 		if err := listener.(*net.TCPListener).SetDeadline(deadline); err != nil {
 			t.Fatal(err)
 		}
@@ -69,12 +72,51 @@ func acceptTestConnection(t *testing.T, listener net.Listener) net.Conn {
 	return conn
 }
 
+func contractDeadline(t *testing.T) (time.Time, bool) {
+	t.Helper()
+	deadline, ok := t.Deadline()
+	if ok {
+		deadline = deadline.Add(-time.Until(deadline) / 10)
+	}
+	return deadline, ok
+}
+
 func contractContext(t *testing.T) context.Context {
+	t.Helper()
 	ctx := t.Context()
-	if deadline, ok := t.Deadline(); ok {
+	if deadline, ok := contractDeadline(t); ok {
 		child, cancel := context.WithDeadline(ctx, deadline)
 		t.Cleanup(cancel)
 		return child
 	}
 	return ctx
+}
+
+// Cleanup waits must survive the cancellation of t.Context().
+func awaitSignal[T any](t *testing.T, ch <-chan T) T {
+	t.Helper()
+	var timeout <-chan time.Time
+	if deadline, ok := contractDeadline(t); ok {
+		timer := time.NewTimer(time.Until(deadline))
+		defer timer.Stop()
+		timeout = timer.C
+	}
+	select {
+	case value := <-ch:
+		return value
+	case <-timeout:
+		t.Fatalf("timeout waiting for channel element from %T", ch)
+		var zero T
+		return zero
+	}
+}
+
+func awaitGroup(t *testing.T, group *sync.WaitGroup) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		group.Wait()
+		close(done)
+	}()
+	awaitSignal(t, done)
 }

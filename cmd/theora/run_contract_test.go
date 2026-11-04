@@ -251,15 +251,15 @@ func checkJudgeSaveAfterReadFailure(t *testing.T, f *judgeAvailabilityFixture, f
 	locked := true
 	defer func() {
 		if locked {
-			<-first.source.read
-			<-second.source.read
+			awaitSignal(t, first.source.read)
+			awaitSignal(t, second.source.read)
 		}
 	}()
 	firstCount, secondCount := first.count.Load(), second.count.Load()
 	out := consolePost(handler, "/judge/settings", body)
 	designOK(t, os.WriteFile(path, original, 0600))
-	<-first.source.read
-	<-second.source.read
+	awaitSignal(t, first.source.read)
+	awaitSignal(t, second.source.read)
 	locked = false
 	if out.Code != 500 || !strings.Contains(out.Body.String(), "judge availability endpoint") {
 		t.Fatal("availability observation did not fail the response", out.Code, out.Body)
@@ -363,6 +363,7 @@ func checkJudgeWriteFailures(t *testing.T, f *judgeAvailabilityFixture, first, s
 }
 
 func judgeWriteBoth(t *testing.T, f *judgeAvailabilityFixture, first, second *judgeScreenProbe, path, body string, want judgeScreenState) {
+	t.Helper()
 	before := second.count.Load()
 	postJudgeSetting(t, first, path, body, 200, true)
 	second.directChange(t, before)
@@ -370,6 +371,7 @@ func judgeWriteBoth(t *testing.T, f *judgeAvailabilityFixture, first, second *ju
 }
 
 func checkJudgeWriteBoth(t *testing.T, f *judgeAvailabilityFixture, first, second *judgeScreenProbe, want judgeScreenState) {
+	t.Helper()
 	for _, p := range []*judgeScreenProbe{first, second} {
 		batch := screenBatch(t, p.events)
 		p.readDone(t)

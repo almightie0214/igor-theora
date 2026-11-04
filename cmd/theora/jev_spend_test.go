@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -147,10 +148,15 @@ func checkJevFlight(t *testing.T) {
 		}
 	}
 	ctx, cancel := context.WithCancel(contractContext(t))
-	defer cancel()
 	done := make(chan error, 2)
+	var joined sync.WaitGroup
+	defer awaitGroup(t, &joined)
+	defer cancel()
+	releaseCalls := sync.OnceFunc(func() { close(release) })
+	defer releaseCalls()
 	for range 2 {
-		go func() { _, err := f.call(ctx); done <- err }()
+		joined.Add(1)
+		go func() { defer joined.Done(); _, err := f.call(ctx); done <- err }()
 	}
 	for range 2 {
 		select {
@@ -159,9 +165,9 @@ func checkJevFlight(t *testing.T) {
 			t.Fatal("network held a transaction", ctx.Err())
 		}
 	}
-	close(release)
+	releaseCalls()
 	for range 2 {
-		designOK(t, <-done)
+		designOK(t, awaitSignal(t, done))
 		f.usage(t, f.projects[0], 1000000)
 	}
 	if got := f.month(t); got != 2 {

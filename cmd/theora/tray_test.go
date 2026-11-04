@@ -237,7 +237,7 @@ func trayServeExit(t *testing.T) {
 				}
 				f.c.wakeEngine = func(string, string) { stopped = true }
 			})
-			choose := <-choices
+			choose := awaitSignal(t, choices)
 			choose(2, "")
 			f.finish(t, nil, false)
 			if stopped != running {
@@ -301,7 +301,7 @@ func trayServeJoin(t *testing.T) {
 			return originalStart(binary, args, project, log)
 		}
 	})
-	choose := <-choices
+	choose := awaitSignal(t, choices)
 	go choose(0, "")
 	awaitSignal(t, workEntered)
 	f.post(t, "/ui/restart", "{}")

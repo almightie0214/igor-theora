@@ -151,7 +151,11 @@ func (h *uicheckHarness) serve(t *testing.T) string {
 
 // Reads the served stylesheet so a calibration capture records whether the defect variant reached the page.
 func (h *uicheckHarness) capture(ctx context.Context, _, url, png string, _, _ int) error {
-	page, err := http.Get(url)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	page, err := http.DefaultClient.Do(request)
 	if err != nil {
 		return err
 	}
@@ -207,7 +211,7 @@ func uicheckTestQuestions() []uicheckQuestion {
 func caseUICheckScreens(t *testing.T) {
 	testHome(t)
 	h := newUICheckHarness(t, t.TempDir())
-	code, err := h.check.run(context.Background())
+	code, err := h.check.run(contractContext(t))
 	if code != 0 || err != nil {
 		t.Fatalf("run: %d %v %q", code, err, h.out)
 	}
@@ -255,7 +259,7 @@ func caseUICheckVerdict(t *testing.T) {
 				}
 			}
 			h.score = func(bool) float64 { return c.score }
-			code, err := h.check.run(context.Background())
+			code, err := h.check.run(contractContext(t))
 			lines := strings.Split(strings.TrimSuffix(h.out.String(), "\n"), "\n")
 			if code != c.code || err != nil || lines[len(lines)-1] != c.last {
 				t.Fatalf("%s: %d %v %q", c.name, code, err, h.out)
@@ -283,7 +287,7 @@ func caseUICheckUnsupportedJudge(t *testing.T) {
 				if mode == "local" {
 					h.check.judge.settings = &config.Judge{Provider: "typesafe", Model: "local", URL: h.serverURL}
 				}
-				code, err := h.check.run(context.Background())
+				code, err := h.check.run(contractContext(t))
 				if code != 0 || err != nil || len(h.seen()) != 0 || h.captured() != 0 || !strings.Contains(h.out.String(), "uicheck: SKIPPED 판정 방식이 화면 판정을 하지 않음") {
 					t.Fatal(code, err, h.out.String(), h.seen())
 				}
@@ -298,7 +302,7 @@ func caseUICheckJudgeOff(t *testing.T) {
 	h := newUICheckHarness(t, t.TempDir())
 	h.score = func(bool) float64 { return 0.9 }
 	writeTestFile(t, settingsFileIn("judge.json"), `{"enabled":false}`)
-	code, err := h.check.run(context.Background())
+	code, err := h.check.run(contractContext(t))
 	if code != 0 || err != nil || len(h.seen()) != 0 || !strings.Contains(h.out.String(), "uicheck: SKIPPED judge off") {
 		t.Fatalf("judge off: %d %v %d %q", code, err, len(h.seen()), h.out)
 	}
@@ -309,7 +313,7 @@ func caseUICheckCaptureFailure(t *testing.T) {
 	testHome(t)
 	h := newUICheckHarness(t, "")
 	h.check.capture = func(context.Context, string, string, string, int, int) error { return os.ErrNotExist }
-	code, err := h.check.run(context.Background())
+	code, err := h.check.run(contractContext(t))
 	if code != 0 || err != nil || len(h.seen()) != 0 || !strings.Contains(h.out.String(), "uicheck: SKIPPED capture failed") {
 		t.Fatalf("capture failure: %d %v %d %q", code, err, len(h.seen()), h.out)
 	}
@@ -335,7 +339,7 @@ func caseUICheckLateCaptureFailure(t *testing.T) {
 				}
 				return inner(ctx, browser, url, png, width, height)
 			}
-			code, err := h.check.run(context.Background())
+			code, err := h.check.run(contractContext(t))
 			if code != 0 || err != nil || len(h.seen()) != 0 || !strings.Contains(h.out.String(), "uicheck: SKIPPED capture failed") {
 				t.Fatalf("%s: %d %v requests %d %q", c.name, code, err, len(h.seen()), h.out)
 			}
@@ -377,7 +381,7 @@ func caseUICheckJudgeError(t *testing.T) {
 				h.status = http.StatusInternalServerError
 			}
 			h.failFrom, h.badAnswer = c.failFrom, c.bad
-			code, err := h.check.run(context.Background())
+			code, err := h.check.run(contractContext(t))
 			seen := h.seen()
 			if code != 0 || err != nil || len(seen) != c.requests || !strings.Contains(h.out.String(), "uicheck: SKIPPED") {
 				t.Fatalf("judge error: %d %v %d %q", code, err, len(seen), h.out)
@@ -528,7 +532,7 @@ func caseUICheckCalibrate(t *testing.T) {
 			h := newUICheckHarness(t, "")
 			h.score = c.score
 			h.check.calibrate = true
-			if code, err := h.check.run(context.Background()); code != 0 || err != nil {
+			if code, err := h.check.run(contractContext(t)); code != 0 || err != nil {
 				t.Fatalf("calibrate: %d %v %q", code, err, h.out)
 			}
 			if h.captured() != 18 || len(h.seen()) != 18 {
@@ -708,8 +712,21 @@ func caseUICheckServe(t *testing.T) {
 		defer writer.Close()
 		code = execute(ctx, []string{"uicheck", "--serve", port}, project, writer, &stderr, "")
 	}()
-	t.Cleanup(func() { cancel(); _ = reader.Close(); <-done })
-	line, err := bufio.NewReader(reader).ReadString('\n')
+	t.Cleanup(func() { cancel(); _ = reader.Close(); awaitSignal(t, done) })
+	defer reader.Close()
+	ready := make(chan struct {
+		line string
+		err  error
+	}, 1)
+	go func() {
+		line, err := bufio.NewReader(reader).ReadString('\n')
+		ready <- struct {
+			line string
+			err  error
+		}{line, err}
+	}()
+	result := awaitSignal(t, ready)
+	line, err := result.line, result.err
 	if err != nil || line != "uicheck: serving "+address+"/\n" {
 		t.Fatalf("serve readiness: %q %v", line, err)
 	}
@@ -725,7 +742,7 @@ func caseUICheckServe(t *testing.T) {
 		t.Fatalf("fixture snapshot: %d %s", response.StatusCode, data)
 	}
 	cancel()
-	<-done
+	awaitSignal(t, done)
 	if code != 0 || stderr.Len() != 0 || len(h.seen()) != 0 || settingsDir() != source {
 		t.Fatalf("serve exit: %d %q, requests %v, home %s", code, &stderr, h.seen(), settingsDir())
 	}

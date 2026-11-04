@@ -362,11 +362,7 @@ func caseConsoleExecutionProjectStartup(t *testing.T) {
 			defer func() {
 				close(wait)
 				if c.execution != nil {
-					select {
-					case <-c.execution.done:
-					case <-contractContext(t).Done():
-						t.Error("engine Wait did not return")
-					}
+					awaitSignal(t, c.execution.done)
 				}
 			}()
 			launches := 0

@@ -47,7 +47,7 @@ func TestJevNotice(t *testing.T) {
 	call := func() error {
 		_, err := f.call(ctx)
 		sendChange(f.paths[0], []string{"judge-wire-mark"})
-		waitPushSignal(t, ctx, marker)
+		awaitSignal(t, marker)
 		w.commit(f.paths[0])
 		w.round()
 		w.commit(f.paths[0])
@@ -70,7 +70,7 @@ func TestJevNotice(t *testing.T) {
 		designOK(t, err)
 	})
 	sendChange(f.paths[0], []string{"judge-wire-mark"})
-	waitPushSignal(t, ctx, marker)
+	awaitSignal(t, marker)
 	w.commit(f.paths[0])
 	w.round()
 	w.commit(f.paths[0])

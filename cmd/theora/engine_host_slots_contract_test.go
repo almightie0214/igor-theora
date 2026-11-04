@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -37,13 +38,8 @@ func slotsEngineJobs(t *testing.T) {
 	defer func() {
 		model.stop()
 		cancel()
-		select {
-		case err := <-done:
-			if !errors.Is(err, context.Canceled) {
-				t.Error(err)
-			}
-		case <-parent.Done():
-			t.Error("host did not stop")
+		if err := awaitSignal(t, done); !errors.Is(err, context.Canceled) {
+			t.Error(err)
 		}
 	}()
 	first, second := hostCall(t, model.calls), hostCall(t, model.calls)
@@ -84,7 +80,7 @@ func slotsConcurrent(t *testing.T) {
 	close(start)
 	taken := 0
 	for range 3 {
-		if <-results {
+		if awaitSignal(t, results) {
 			taken++
 		}
 	}
@@ -155,6 +151,8 @@ func slotsPriority(t *testing.T) {
 	hostSelectedTask(t, b, "g")
 	hostRegistry(t, a, b)
 	startHostFixture(t, h, model)
+	release := sync.OnceFunc(func() { close(provider.release) })
+	t.Cleanup(release)
 	first, second := hostHeld(t, ctx, provider.held), hostHeld(t, ctx, provider.held)
 	low, other := first, second
 	if strings.Contains(second.request.CacheKey, "/low/") {
@@ -188,7 +186,7 @@ func slotsPriority(t *testing.T) {
 	if occupied != 2 {
 		t.Fatal("shared occupancy changed", occupied)
 	}
-	close(provider.release)
+	release()
 	started := hostHeld(t, ctx, provider.held)
 	if !strings.Contains(started.request.CacheKey, "/high/t/") {
 		t.Fatal("high priority task did not get the returned slot", started.request.CacheKey)
@@ -244,6 +242,7 @@ func (p *slotModel) Complete(ctx context.Context, req codex.Request) (codex.Resp
 }
 
 func hostHeld(t *testing.T, ctx context.Context, requests <-chan hostRequest) hostRequest {
+	t.Helper()
 	select {
 	case request := <-requests:
 		return request

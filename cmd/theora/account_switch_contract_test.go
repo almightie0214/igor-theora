@@ -94,9 +94,12 @@ func caseJudgeReadBoundary(t *testing.T) {
 			port.close()
 		}
 	})
-	watch, err := net.Dial("tcp", port.listener.Addr().String())
+	watch, err := (&net.Dialer{}).DialContext(contractContext(t), "tcp", port.listener.Addr().String())
 	designOK(t, err)
 	defer watch.Close()
+	if deadline, ok := contractDeadline(t); ok {
+		designOK(t, watch.SetDeadline(deadline))
+	}
 	awaitSignal(t, wakes)
 	port.mu.Lock()
 	var watchDone <-chan struct{}
@@ -108,9 +111,9 @@ func caseJudgeReadBoundary(t *testing.T) {
 		t.Fatal("watch connection not admitted")
 	}
 	for _, command := range []string{"?invalid\n", "?judge\n"} {
-		conn, err := net.Dial("tcp", port.listener.Addr().String())
+		conn, err := (&net.Dialer{}).DialContext(contractContext(t), "tcp", port.listener.Addr().String())
 		designOK(t, err)
-		if deadline, ok := t.Deadline(); ok {
+		if deadline, ok := contractDeadline(t); ok {
 			designOK(t, conn.SetDeadline(deadline))
 		}
 		awaitSignal(t, wakes)
@@ -256,7 +259,8 @@ func assertAccountCalls(t *testing.T, got, want []string) {
 }
 
 func assertSwitchSuccess(t *testing.T, p *fileProvider) {
-	result, err := p.Complete(context.Background(), switchRequest())
+	t.Helper()
+	result, err := p.Complete(contractContext(t), switchRequest())
 	if err != nil || result.Status != "completed" {
 		t.Fatal("same request did not succeed", result, err)
 	}
@@ -553,7 +557,7 @@ func caseCoralChain(t *testing.T) {
 			req.Provider = tc.provider
 			req.Fallback = []codex.Target{{Provider: tc.provider, Model: "other", Effort: "high"}, {Provider: "codex", Model: "last", Effort: "high"}}
 			for i := 0; i < 2; i++ {
-				resp, err := p.Complete(context.Background(), req)
+				resp, err := p.Complete(contractContext(t), req)
 				if err != nil || resp.Provider != "codex" || resp.Account != "codex" || resp.Model != "last" || resp.Status != "completed" {
 					t.Fatal(resp, err)
 				}

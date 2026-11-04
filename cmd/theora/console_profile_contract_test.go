@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -28,13 +29,14 @@ func caseAccountProfileRefresh(t *testing.T) {
 	testHome(t)
 	dir, s, _, h := writeConsole(t)
 	var calls atomic.Int32
-	started, release := make(chan struct{}, 1), make(chan struct{})
+	started, held := make(chan struct{}, 1), make(chan struct{})
+	release := sync.OnceFunc(func() { close(held) })
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if calls.Add(1) == 1 {
 			close(started)
 		}
 		select {
-		case <-release:
+		case <-held:
 		case <-r.Context().Done():
 			return
 		}
@@ -51,6 +53,7 @@ func caseAccountProfileRefresh(t *testing.T) {
 		w.Write([]byte(`{"email":"x@example.invalid","subscriptionTier":"GrokPro"}`))
 	}))
 	defer srv.Close()
+	defer release()
 	before := accountProfileURLs
 	accountProfileURLs = profileURLs{claude: srv.URL + "/claude", xai: srv.URL + "/xai"}
 	defer func() { accountProfileURLs = before }()
@@ -74,18 +77,21 @@ func caseAccountProfileRefresh(t *testing.T) {
 	for _, query := range []string{"", "?profiles=0", "?profiles=true"} {
 		profileSettingsFields(t, dir, read(query, 0), map[string]consoleRow{"xai": {"name": "saved@example.invalid", "plan": "Saved"}})
 	}
+	ctx := contractContext(t)
 	out, done := httptest.NewRecorder(), make(chan struct{})
 	go func() {
-		h.ServeHTTP(out, httptest.NewRequest("GET", "http://localhost:1234/api/settings?profiles=1", nil))
+		h.ServeHTTP(out, httptest.NewRequest("GET", "http://localhost:1234/api/settings?profiles=1", nil).WithContext(ctx))
 		close(done)
 	}()
 	select {
 	case <-started:
 	case <-done:
 		t.Fatal("explicit settings did not wait for profile server")
+	case <-ctx.Done():
+		t.Fatal("profile server never started")
 	}
-	close(release)
-	<-done
+	release()
+	awaitSignal(t, done)
 	want := map[string]consoleRow{
 		"claude": {"name": "c@example.invalid", "plan": "Max 5x", "subscription_status": "active", "subscription_until": ""},
 		"xai":    {"name": "x@example.invalid", "plan": "GrokPro", "subscription_status": "", "subscription_until": ""},

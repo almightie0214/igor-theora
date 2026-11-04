@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -58,9 +59,12 @@ func checkPushLifetime(t *testing.T, key *ecdsa.PrivateKey, endpoint, origin str
 	t.Run("dial cancellation joins", func(t *testing.T) {
 		parent := contractContext(t)
 		ctx, cancel := context.WithCancel(parent)
-		defer cancel()
 		entered, canceled, release, done := make(chan bool, 1), make(chan struct{}), make(chan struct{}), make(chan error, 1)
-		defer close(release)
+		joined := make(chan struct{})
+		defer awaitSignal(t, joined)
+		releaseDial := sync.OnceFunc(func() { close(release) })
+		defer releaseDial()
+		defer cancel()
 		dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
 			deadline, ok := ctx.Deadline()
 			entered <- ok && time.Until(deadline) <= 10*time.Second
@@ -69,7 +73,11 @@ func checkPushLifetime(t *testing.T, key *ecdsa.PrivateKey, endpoint, origin str
 			<-release
 			return nil, ctx.Err()
 		}
-		go func() { _, err := sendPushWithDial(ctx, nil, key, endpoint, origin, now, dial); done <- err }()
+		go func() {
+			defer close(joined)
+			_, err := sendPushWithDial(ctx, nil, key, endpoint, origin, now, dial)
+			done <- err
+		}()
 		select {
 		case limited := <-entered:
 			if !limited {
@@ -89,18 +97,9 @@ func checkPushLifetime(t *testing.T, key *ecdsa.PrivateKey, endpoint, origin str
 			t.Fatal("returned before dial finished")
 		default:
 		}
-		select {
-		case release <- struct{}{}:
-		case <-parent.Done():
-			t.Fatal("dial did not finish")
-		}
-		select {
-		case err := <-done:
-			if !errors.Is(err, context.Canceled) {
-				t.Fatalf("cancel: %v", err)
-			}
-		case <-parent.Done():
-			t.Fatal("send did not finish")
+		releaseDial()
+		if err := awaitSignal(t, done); !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancel: %v", err)
 		}
 	})
 	t.Run("TLS cancellation closes connection", func(t *testing.T) {
@@ -109,7 +108,7 @@ func checkPushLifetime(t *testing.T, key *ecdsa.PrivateKey, endpoint, origin str
 		defer cancel()
 		client, peer := net.Pipe()
 		defer peer.Close()
-		if deadline, ok := t.Deadline(); ok {
+		if deadline, ok := contractDeadline(t); ok {
 			if err := peer.SetDeadline(deadline); err != nil {
 				t.Fatal(err)
 			}
