@@ -1,5 +1,5 @@
 ---
-description: 구현자 run의 run 도구가 허용 목록·사람 승인 없이 일반 argv를 실행하는 구조, 고정 거부 정책, 무출력 한도, 제거된 Task 명령 승인 경로와 남은 비서 승인을 설명한다
+description: 구현자 run의 run 도구가 허용 목록·사람 승인 없이 argv를 실행하는 구조, 고정 거부 정책, 좁은 go test만 허용하는 구현자 정책, POSIX 파일 명령 안내, 무출력 한도, 제거된 승인 경로
 ---
 
 # 구현 명령 자유 실행
@@ -22,6 +22,33 @@ description: 구현자 run의 run 도구가 허용 목록·사람 승인 없이 
 | 그 밖의 run 사용 역할(구현자 계열) | `TaskCommandPolicy` | `IdleTimeout = spec.RunIdleTimeout`(0이면 30분), 총시간 없음, `Clock`·`TaskEnv` 지정 |
 
 `{tmp}`는 인자 검증 뒤 `expandTempArgs`가 확장하고, 확장된 argv를 정책에 보낸 뒤 기존 `runCommandTool`·`commandExecutor`로 실행한다.
+
+### 구현자 run의 `go test` 정책 (`run-test-policy`)
+
+구현자(`spec.Role == "implementer"`, 위임 lane 포함)의 `run`은 `go test`와 `go -C <dir> test`를 **좋은 형태로만** 실행한다. `implementerTestPolicy`(`core/agent/task_command.go`)가 `TaskCommandPolicy` 뒤에서 부른다. 이유는 전체·반복 테스트를 구현자가 반복하지 않게 하고, 그것이 필요하면 Task `checks`로 두어 엔진이 review 단계에서 실행하게 하려는 것이다 ([[gate-reuse-and-task-checks]]).
+
+- **허용.** `-run`이 비어 있지 않은 값으로 정확히 한 번, 패키지는 생략하거나 한 덩어리로만(`...` 금지, 플래그 뒤 패키지 재등장 금지), 플래그는 값을 받는 `-run`·`-timeout`(분리형·`=`형)과 값 없는 단독 `-v`·`-race`·`-short`·`-failfast`·`-json`(`-name`·`--name`)뿐이다. 전역 `-C`는 첫 인자일 때만(`-C <dir>`·`-C=<dir>`·`--C`) 건너뛴다.
+- **거부.** `-count`·`-test.*`·`-args`·`--` 등 나머지 플래그, 불리언 플래그의 `=true`·`=false`, `-run` 없음·빈 값·중복. 거부는 허용 형태를 적은 `tool_error:`로 돌아오고 `denied`는 false라 누적 권한 거부로 세지 않는다. `-run` 패턴의 의미는 따지지 않는다(`-run=...`도 허용).
+- **적용 범위.** 공유 `TaskCommandPolicy`는 바뀔 것이 없고 비서·checker·후보 검사·submit 2a 검사·gate는 이 제한을 받지 않는다. 그래서 후보 검사와 gate는 전체·반복 테스트를 여전히 돌릴 수 있다. 역할 계약(`roles/implementer/agent.md`·`tools.md`·스킬)도 같은 내용을 안내한다.
+- **검사.** `core/agent/contract_run_tool_test.go`의 `checkRunGoTestPolicy`가 허용·거부 표를 일반 구현자와 lane 둘 다에서 보고, `checkGoTestOtherCallers`가 checker가 `go test ./... -count=100`을 여전히 실행함을 본다. 이 위키는 테스트를 실행하지 않았다.
+
+### POSIX 파일 명령은 파일 도구로 안내한다 (`run-file-tools`)
+
+이 호스트의 `run` PATH에는 grep·ls·cat·sed·bash 같은 POSIX 도구가 없다(rg는 있다). 모델이 이 명령을 `run`에 넣고 실행 실패를 겪은 뒤에야 알게 하지 않으려고, 구현자 역할의 `runTool`은 실행 전에 `runFileToolHint`(`core/agent/task_command.go`)로 이름을 대조해 대신 쓸 도구를 `tool_error:`로 알려 준다. 설계는 `docs/design/run-file-tools.md`(Goal `run-file-tools`)이며 이 파일은 저장소에서 읽지 못했으므로 아래는 코드와 테스트에서 확인한 내용이다.
+
+| 실행 파일 이름 | 안내 |
+| --- | --- |
+| `grep`, `awk` | `search`(Go 정규식, path·glob 지정) |
+| `cat`, `head`, `tail`, `sed` | `read_file`(offset·limit, 여러 파일은 paths) |
+| `ls` | `list_dir` |
+| `wc` | `read_file` 머리의 전체 줄 수 |
+| `bash`, `sh` | POSIX 셸이 없으니 실행할 프로그램과 인자를 argv로 바로 넘김 |
+| `pwd` | 경로는 worktree 기준 상대 경로 |
+
+- **판정**: `taskCommandName`을 거쳐 소문자로 보고 `.exe`를 뗀 이름이라 `GREP`, `cat.exe`, `LS.EXE`도 같은 안내를 받는다. 경로 구분자(`/`·`\`)가 들어 있는 실행 파일(`./tools/grep.exe`, `/tools/cat`, `{tmp}/bash.exe`)과 표에 없는 이름(`find`, `cp`, `go`, `rg`, `node`, `powershell`, `cmd`)은 안내 없이 평소처럼 실행된다. 이 판정은 PATH를 실제로 조회하지 않는 이름 표다.
+- **자리**: 구현자(`spec.Role == "implementer"`, 위임 lane 포함)만 적용한다. `validateTaskArgv` 뒤, `{tmp}` 확장과 `TaskCommandPolicy`·`implementerTestPolicy`보다 앞이라 명령은 실행되지 않는다. 결과는 `denied`가 false인 `tool_error:`라 누적 권한 거부로 세지 않고, 다른 고정 거부처럼 같은 호출을 되풀이하는 무진전 감시만 받는다. checker는 `run_allow` 접두 대조 그대로이며 이 안내를 받지 않고, 공유 `TaskCommandPolicy`도 이 이름들을 막지 않는다(비서·checker 호출은 같은 argv를 실행).
+- **미리 알림**: 같은 내용을 `core/agent/schema.go`의 `runDescription`(구현자 쪽 `run` 도구 설명)과 `roles/implementer/tools.md`가 모델에 먼저 알린다. checker용 설명은 바뀌지 않았다.
+- **검사**: `core/agent/contract_run_tool_test.go`의 `checkRunFileTools`(이름·대소문자·`.exe` 변형이 일반 구현자와 lane 모두에서 실행 0회로 안내 문장을 받음), `checkRunFileToolPassthrough`(경로가 있는 실행 파일과 표 밖 이름은 그대로 실행), `checkGoTestOtherCallers`(공유 정책·checker·비서는 같은 이름을 막지 않음). 이 위키는 테스트를 실행하지 않았다.
 
 ### 고정 거부 정책 (`TaskCommandPolicy`)
 

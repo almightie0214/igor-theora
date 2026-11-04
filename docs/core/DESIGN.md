@@ -54,7 +54,7 @@
 
 ### 4.1 식별자와 상태
 
-- Goal·Task id는 slug, 전역 참조는 `<goal>/<task>`. attempt는 1부터(미시작 0), round는 implement마다 오르고 같은 round의 capture·gate·review·merge가 그 번호를 쓴다.
+- Goal·Task id는 slug, 전역 참조는 `<goal>/<task>`. attempt는 1부터(미시작 0), round는 implement마다 오르고 같은 round의 capture·review·gate·merge가 그 번호를 쓴다.
 - Task 상태: `pending`(선행 미완) · `ready` · `running` · `paused`(`user_stop`|`answer_wait`) · `done`(`merged_commit` 있음) · `blocked`(`closed:` 사유뿐).
 - 전이는 `graph.Next` 순수 함수가 계산하고 store가 writer 잠금 아래 재검증해 상태·attempt·사유·commit을 함께 쓴다. Goal 상태는 저장하지 않고 Task에서 계산한다.
 - `running→ready`: provider 장애·중단·충돌 미해결. attempt를 쓰지 않는다. `running→paused`: 사용자 stop 또는 사람 답 대기 만료(20분). `paused→running`: 같은 attempt로 다시 시작.

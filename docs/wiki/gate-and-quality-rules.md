@@ -4,14 +4,14 @@ description: gate 정의와 실행 방식(테스트 캐시를 쓰는 이 저장�
 
 # Gate와 품질 규칙
 
-정본은 `docs/core/design/06-gate.md`(§6), `03-budgets.md`(§3), `docs/code-structure-policy.md`, `docs/core/TESTS.md`다. 구현은 `core/gate/`, `core/policy/`, `cmd/affected/`, `cmd/structurecheck/`+`internal/structurecheck/`다. 통과 패키지 재사용과 Task checks 편입은 [[gate-reuse-and-task-checks]]에 따로 있다.
+정본은 `docs/core/design/06-gate.md`(§6), `03-budgets.md`(§3), `docs/code-structure-policy.md`, `docs/core/TESTS.md`다. 구현은 `core/gate/`, `core/policy/`, `cmd/affected/`, `cmd/structurecheck/`+`internal/structurecheck/`다. 통과 패키지 재사용과 gate 앞 review 단계에서 도는 후보 전용 검사(Task checks·2a 회귀 쌍)는 [[gate-reuse-and-task-checks]]에 따로 있다.
 
 ## gate 정의
 
 대상 프로젝트 루트에 **커밋된** `theora.gate.json`이 병합 조건의 기계 검사다. JSON 객체 하나로 `commands`(비지 않은 argv 배열의 배열), 선택 `affected`(argv 하나), 선택 `timeout`(기본 `30m`)을 가진다. 모르는 키·null·빈 argv는 오류이고 셸 문자열로 해석하지 않는다. 첫 실패에서 멈추며 timeout은 명령 전체 목록의 deadline 하나다.
 
-- 후보 gate는 attempt의 `base_commit`에서 정의를 읽고 후보 worktree에서, 병합 tree gate는 병합 직전 통합 head H의 정의를 integration worktree에서 실행한다. 후보가 자기 검사 정의를 약하게 만들 수 없도록 **후보가 아닌 base의 정의**를 쓴다.
-- 파일 읽기의 `gitops.ErrFileNotFound`만 "정의 없음"이다. 이때 gate run 없이 리뷰하고 결과에 `gate: "absent"`를 남긴다. 파싱 실패나 빈 commands는 gate 실패다.
+- 후보 gate는 review PASS 뒤 attempt의 `base_commit`에서 정의를 읽고 후보 worktree에서, 병합 tree gate는 병합 직전 통합 head H의 정의를 integration worktree에서 실행한다. 후보가 자기 검사 정의를 약하게 만들 수 없도록 **후보가 아닌 base의 정의**를 쓴다.
+- 파일 읽기의 `gitops.ErrFileNotFound`만 "정의 없음"이다. 이때 gate run 없이 지나가고 capture 결과에 `gate: "absent"`를 남긴다. 정의가 없어도 Task checks는 review 단계에서 실행된다. 파싱 실패나 빈 commands는 review PASS 뒤 gate에서 실패로 드러난다(후보 검사는 정의 유효성을 판단하지 않고 유효하게 파싱된 정의의 `timeout`만 받는다).
 - `{affected}` 자리는 `affected` argv의 stdout(변경 경로를 stdin으로 준 결과)로 펼쳐진다. 자리 없이 키만 쓰거나 그 반대는 오류다.
 - 실행은 `core/gate`가 프로세스 tree 단위로 시작·종료한다(Unix 프로세스 그룹, Windows Job object). `gate.Start`·`StartPipe`·`StartDesktop`은 플랫폼 분기가 허용된 몇 안 되는 자리다 (`process_unix.go`, `process_windows.go`).
 - 출력은 실패 명령 발췌 16 KiB, stdout·stderr 캡처 각 1 MiB 상한이며 `core/gate.Summary`가 요약 경계를 모은다.
@@ -22,7 +22,7 @@ description: gate 정의와 실행 방식(테스트 캐시를 쓰는 이 저장�
 
 순서대로 `go build ./...`, `go vet ./...`, `go run ./cmd/structurecheck -root .`, `go test {affected} -timeout=45m`, `go run ./cmd/theora uicheck`이며 전체 timeout은 60분이다. build·vet·structurecheck는 전체를, 테스트만 `cmd/affected`가 고른 영향 패키지를 직접 한 번의 `go test`로 검사한다. 래퍼 없이 직접 검사이므로 엔진의 이전 round 통과 패키지 재사용(`gateSkipDefinition`)이 이 저장소 정의에서 작동한다 ([[gate-reuse-and-task-checks]]).
 
-테스트 명령에는 `-count=1`이 없다(`gate-test-cache`). `-count=1`은 Go 테스트 캐시를 끄는 옵션이므로, 지금 gate의 `go test`는 Go가 가진 테스트 캐시를 쓸 수 있다(`gate.Environment`가 `GOCACHE`를 자식에게 넘긴다, `core/gate/gate.go`). 대가는 이 정의가 같은 후보의 Task checks를 한 번의 실행에 편입하지 못한다는 것이다. 편입은 gate의 마지막 `go test`가 `-count=1`일 때만 허용되기 때문이다(`combinedGateChecks`의 `full.uncached`). 캐시된 결과를 새로 돌린 증거로 쓰지 않게 하려는 경계로 보이지만, 설계 문서(`docs/design/gate-test-cache.md`)는 저장소에서 읽지 못해 이유는 확인하지 못했다. 동작 자체는 `core/engine/contract_gate_checks_test.go`의 `checkSeparateGateOptions`(`cached`·`focused` 사례)가 고정한다. 자세한 영향은 [[gate-reuse-and-task-checks]]의 "gate에 `-count=1`이 없을 때"에 있다. 다른 프로젝트용 초안(`cmd/theora/gate.go`의 `draftCommands`의 `go.mod` 항목, 설계자 `draft` 스킬)은 여전히 `go test ./... -count=1`이다.
+테스트 명령에는 `-count=1`이 없다(`gate-test-cache`). `-count=1`은 Go 테스트 캐시를 끄는 옵션이므로, 지금 gate의 `go test`는 Go가 가진 테스트 캐시를 쓸 수 있다(`gate.Environment`가 `GOCACHE`를 자식에게 넘긴다, `core/gate/gate.go`). 이전에는 이 정의가 같은 후보의 Task checks를 gate 실행에 편입하지 못하는 대가가 있었지만, 후보 검사가 gate 앞 review 단계로 옮겨 가며 편입 코드는 없어졌다. 지금 gate의 `-count=1` 유무는 후보 검사와 무관하다. 설계 문서(`docs/design/gate-test-cache.md`)는 저장소에서 읽지 못했다. 자세한 영향은 [[gate-reuse-and-task-checks]]의 "gate에 `-count=1`이 없을 때"에 있다. 다른 프로젝트용 초안(`cmd/theora/gate.go`의 `draftCommands`의 `go.mod` 항목, 설계자 `draft` 스킬)은 여전히 `go test ./... -count=1`이다.
 
 구조 검사는 긴 테스트 앞에 둔다. `uicheck`는 판정할 수 없는 환경(Jev·브라우저 불가)에서 SKIPPED exit 0이다.
 
@@ -74,4 +74,4 @@ description: gate 정의와 실행 방식(테스트 캐시를 쓰는 이 저장�
 
 ## 리뷰와의 관계
 
-병합 조건은 gate exit 0(또는 정의 없음)과 독립 리뷰 PASS다. 리뷰어는 구조 정책의 blocking 항목(하드 상한, writer 중복, 근거 없는 production 예외 등)을 판정한다 ([[roles-and-agent-loop]], [[task-lifecycle]]). 사례는 [[review-lessons]]에 있다.
+병합 조건은 gate exit 0(또는 정의 없음)과 독립 리뷰 PASS다. 순서는 후보 전용 검사 → 리뷰 → gate라서 리뷰어는 gate 결과를 근거로 쓰지 못하고 후보 검사 결과(`Candidate checks:`)만 살펴본다(`roles/reviewer/theora.md`). 리뷰어는 구조 정책의 blocking 항목(하드 상한, writer 중복, 근거 없는 production 예외 등)을 판정한다 ([[roles-and-agent-loop]], [[task-lifecycle]]). 사례는 [[review-lessons]]에 있다.
