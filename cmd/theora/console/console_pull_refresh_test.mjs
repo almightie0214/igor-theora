@@ -171,19 +171,21 @@ await pull(target);$('pull-refresh-confirm').querySelector('[data-action="dialog
 console.log('PASS failed settings save still asks; only explicit risk acceptance may reload');
 
 const store=await composeStore(),model={provider:'codex',model:'test',effort:'high'};
+const attachmentKey=id=>id+':files';
+const storedFiles=id=>store.records.get(attachmentKey(id))?.files||[];
 F.snapshot.providers=[{id:'codex',name:'Codex',connected:true}];apiOverrides.set('/api/settings',{roles:{reviewer:[model]},models:{codex:[]}});apiOverrides.set('/api/design',{chats:[{id:1,title:'chat',project:'A'}]});apiOverrides.set('/api/design/1?project=A',{chat:{id:1,model},turns:[],drafts:[]});
 async function conversation(){await phone('http://fixture.invalid/design/1?source=A',store.D);assert.ok($('design-text'));}
 await conversation();let finishFile;
 class WaitingFile extends File{arrayBuffer(){return new Promise(resolve=>finishFile=()=>super.arrayBuffer().then(resolve));}}
 $('design-file-input').dispatchEvent({type:'change',target:{files:[new WaitingFile(['saved attachment bytes'],'draft.txt',{type:'text/plain'})],value:''}});await flush();
 await move('/tasks');trackReload();target=$('content');await pull(target);assert.equal(reloads,0);assert.equal($('pull-refresh-confirm'),null);assert.equal(document.body.inert,true);
-finishFile();await flush();if($('pull-refresh-confirm')){$('pull-refresh-confirm').querySelector('[data-action="dialog-confirm"]').click();await flush();}assert.equal(reloads,1);assert.equal(await store.records.get(1).files[0].blob.text(),'saved attachment bytes');
+finishFile();await flush();if($('pull-refresh-confirm')){$('pull-refresh-confirm').querySelector('[data-action="dialog-confirm"]').click();await flush();}assert.equal(reloads,1);assert.equal(await storedFiles(1)[0].blob.text(),'saved attachment bytes');
 await conversation();assert.match($('design-files').textContent,/draft.txt/);
-await pull($('content'));assert.ok($('pull-refresh-confirm'));$('pull-refresh-confirm').querySelector('[data-action="dialog-cancel"]').click();await flush();assert.equal(reloads,0);assert.match($('design-files').textContent,/draft.txt/);assert.equal(await store.records.get(1).files[0].blob.text(),'saved attachment bytes');
+await pull($('content'));assert.ok($('pull-refresh-confirm'));$('pull-refresh-confirm').querySelector('[data-action="dialog-cancel"]').click();await flush();assert.equal(reloads,0);assert.match($('design-files').textContent,/draft.txt/);assert.equal(await storedFiles(1)[0].blob.text(),'saved attachment bytes');
 store.setHoldWrites(true);$('design-text').value='저장한 새로고침 초안';$('design-text').dispatchEvent({type:'input'});await flush();assert.equal(store.held.length,1);
 await move('/tasks');trackReload();await pull($('content'));assert.equal(reloads,0);assert.equal($('pull-refresh-confirm'),null);
 store.setHoldWrites(false);store.held.splice(0).forEach(finish=>finish());await flush();assert.ok($('pull-refresh-confirm'));$('pull-refresh-confirm').querySelector('[data-action="dialog-confirm"]').click();await flush();assert.equal(reloads,1);
-await conversation();assert.equal($('design-text').value,'저장한 새로고침 초안');assert.match($('design-files').textContent,/draft.txt/);assert.equal(await store.records.get(1).files[0].blob.text(),'saved attachment bytes');
+await conversation();assert.equal($('design-text').value,'저장한 새로고침 초안');assert.match($('design-files').textContent,/draft.txt/);assert.equal(await storedFiles(1)[0].blob.text(),'saved attachment bytes');
 console.log('PASS actual attachment decode and IndexedDB draft waits; new shell restores text and Blob bytes');
 // The shipped answer markup includes an ancestor without its own CSS box.
 store.records.clear();apiOverrides.set('/api/design/1?project=A',{chat:{id:1,model},turns:[{id:1,text:'질문',answer:'답 본문의 일반 글',delivery:'done',created_at:'2026-01-01T00:00:00Z',answered_at:'2026-01-01T00:00:01Z'}],drafts:[]});
@@ -220,9 +222,11 @@ for(const failure of ['attachment','text']){
  await move('/design/1?source=A');trackReload();
  if(failure==='attachment'){
   assert.match($('design-files').textContent,/unsaved.txt/);
-  // An explicit edit persists the retained bytes through the same writer.
+  // Text edits only write the text key; a new attachment change persists the retained bytes.
   store.setFailWrites(false);$('design-text').value='첨부를 남김';$('design-text').dispatchEvent({type:'input'});await flush();
-  assert.equal(await store.records.get(1).files[0].blob.text(),'unsaved bytes');
+  assert.equal(store.records.has(attachmentKey(1)),false);
+  $('design-file-input').dispatchEvent({type:'change',target:{files:[new File(['retry bytes'],'retry.txt',{type:'text/plain'})],value:''}});await flush();
+  assert.equal(await storedFiles(1)[0].blob.text(),'unsaved bytes');
  }else{
   assert.equal($('design-text').value,'다른 작성창 뒤에도 남길 글');
   store.setFailWrites(false);$('design-text').value+='!';$('design-text').dispatchEvent({type:'input'});await flush();assert.equal(store.records.get(1).text,'다른 작성창 뒤에도 남길 글!');

@@ -1,4 +1,12 @@
  async function draw(root,id,engine,valid,options={}) {
+  const listRead=++listSequence;
+  if(options.listOnly) {
+   try {
+    const list=await get('/api/design');
+    if(valid()&&listRead===listSequence&&root.querySelector('.design-list')){paintChatList(list);listPainted=listRead;}
+   }catch(error){if(valid()&&listRead===listSequence)throw error;}
+   return;
+  }
   const sequence=++drawSequence,current=valid;
   valid=()=>sequence===drawSequence&&current();
   const source=options.source||'';
@@ -22,6 +30,8 @@
    throw error;
   }
   if(!valid())return;
+  // A list-only read that already painted is newer than the list this draw read.
+  if(listPainted>listRead)list=chatListing||list;
   if(config)settings=config;
   if(readSettings) {
    if(config&&pickChange===change&&!pickUnsaved)knownStart=config.design_model||settings?.roles.reviewer?.[0];
@@ -174,7 +184,7 @@
   input.onpaste=event=>{const images=[...event.clipboardData.items].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);if(images.length){event.preventDefault();queueFiles(images);}};
   $('design-send').onclick=send;
   $('design-stop').onclick=stop;
-  $('design-edit-cancel').onclick=()=>{if(!sending&&!pendingSend()&&!e.editRequest?.uncertain){e.editing=null;e.editRequest=null;fileError='';saveCompose();paintFiles();paintSend();paintQueue(document);input.focus({preventScroll:true});}};
+  $('design-edit-cancel').onclick=()=>{if(!sending&&!pendingSend()&&!e.editRequest?.uncertain){e.editing=null;e.editRequest=null;fileError='';saveCompose(true);paintFiles();paintSend();paintQueue(document);input.focus({preventScroll:true});}};
   $('design-attach').onclick=()=>$('design-file-input').click();
   $('design-file-input').onchange=event=>{queueFiles([...event.target.files]);event.target.value='';};
   bindModels();

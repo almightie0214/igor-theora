@@ -374,7 +374,11 @@ const api=D.create(async path=>{
  if(path==='/api/design/7'||path==='/api/design/7?project=B')return structuredClone(detail);
  if(path==='/api/settings')return config;
  if(path==='/api/settings/models')assert.fail('chat queried live models');
- if(path.startsWith('/api/log/'))return delayRead?await delayRead:fetchedRuns;
+ if(path.startsWith('/api/log/')) {
+  if(delayRead)return await delayRead;
+  const query=new URL(path,'http://fixture.invalid').searchParams,after=Number(query.get('after')||0),wanted=Number(query.get('run'));
+  return fetchedRuns.filter(run=>run.run===wanted).map(run=>({...run,events:run.events.filter(event=>event.seq>after)}));
+ }
  throw Error('unexpected design read '+path);
 },async(path,body,source)=>{if(path==='/design/choice/close'){closePosts.push({body:structuredClone(body),source});if(closeReply instanceof Error)throw closeReply;return await closeReply;}if(['/design/stop','/design/send'].includes(path)){composerPosts.push({path,body:structuredClone(body)});return await composerReply;}if(path==='/design/choice/answer'){choicePosts.push(structuredClone(body));return await choiceReply;}assert.equal(path,'/design/model');assert.equal(body.chat,7);modelPosts.push(structuredClone(body));if(modelReply)return modelReply;detail.chat.model=structuredClone(body.model);return {status:200,model:detail.chat.model};},()=>{},error=>{if(!modelReply)assert.fail(error.message);modelFailures.push(error.message);},()=>choiceReload(),drawRows);
 await move('/design/7');
@@ -525,6 +529,23 @@ await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathn
 const box77=followBox(77);followHead(77).onclick();await flush();
 assert.equal(box77.scrollTop,0);await followPush(717,[[201,'a'],[202,'b'],[203,'c']]);
 assert.equal(box77.scrollTop,0,'the first rows of an open box start at the top');assert.ok(box77.scrollHeight-box77.clientHeight>0);
+box77.scrollTop=0;followHead(77).onclick();assert.equal(box77.hidden,true,'folding did not hide the log');
+detail.turns[2].answer='finished while folded';detail.turns[2].delivery='done';
+detail.turns.push({...followTurn(78,718),answer:'already completed',delivery:'done'});
+fetchedRuns=[...followRuns(717,[[201,'a'],[202,'b'],[203,'c'],[204,'offline gap']]),...followRuns(718,[[301,'never read before']])];
+await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathname==='/design/7');await flush();
+const foldedReads=designReads.length;
+await frame('base',{sources:[baseFor('A')]});await flush();
+assert.equal(designReads.slice(foldedReads).filter(path=>/run=(717|718)\b/.test(path)).length,0,'base read a folded completed progress');
+const openReads=designReads.length;followHead(77).onclick();await flush();
+assert.deepEqual(designReads.slice(openReads),['/api/log/theora-designer/designer?run=717&after=203']);
+assert.match(box77.textContent,/offline gap/);assert.equal(box77.querySelectorAll('.event').length,4,'reopening lost the gap or duplicated old rows');
+assert.equal(box77.scrollTop,0,'incremental reopening moved the saved reading offset');
+followHead(77).onclick();followHead(77).onclick();await flush();assert.equal(box77.querySelectorAll('.event').length,4,'reopening read the same rows twice');
+const firstFoldRead=designReads.length;followHead(78).onclick();await flush();
+assert.deepEqual(designReads.slice(firstFoldRead),['/api/log/theora-designer/designer?run=718&after=0']);
+assert.match(followBox(78).textContent,/never read before/);
+console.log('PASS folded progress: base skips never-read and formerly-pending completed logs, reopening fills after its saved cursor once without duplicate rows or a moved offset');
 detail.turns=[detail.turns[0]];fetchedRuns=[];
 await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathname==='/design/7');await flush();
 console.log('PASS work log follow: first open and first fill at the top, bottom follows push, offset held above bottom, fold remembers follow state and offset through a folded push');
@@ -683,7 +704,7 @@ for(const trigger of [()=>nextButton.click(),()=>choiceKey(firstNote)]) {
 firstNote.value='  이 부분 수정  ';firstNote.dispatchEvent({type:'input'});
 head(1).click();
 const text=control('design-text'),sendButton=control('design-send');
-assert.deepEqual(composeRecords.get(7),{text:'카드 전 작성값',files:[]},'the pre-card draft was not saved');
+assert.deepEqual(composeRecords.get(7),{text:'카드 전 작성값'},'the pre-card draft was not saved');
 const cardWrites=composeWrites.length;
 radios(1)[2].onchange();await flush();
 assert.equal(note(1).getAttribute('aria-label'),'직접 입력');
@@ -748,7 +769,7 @@ questionCard(1).querySelector('[data-choice-file-input]').onchange({target:{file
 assert.equal(chips().querySelectorAll('.design-file').length,1);
 assert.equal(advance(1),sendAdvance,'attachment edits replaced Send');
 assert.equal(composeWrites.length,cardWrites,'card input must not overwrite the stored draft');
-assert.deepEqual(composeRecords.get(7),{text:'카드 전 작성값',files:[]});
+assert.deepEqual(composeRecords.get(7),{text:'카드 전 작성값'});
 assert.equal(text.value,'카드 전 작성값');assert.equal(text.disabled,true);
 let finishChoice;choiceReply=new Promise(resolve=>finishChoice=resolve);
 note(1).oncompositionstart();choiceKey(note(1));note(1).oncompositionend();
@@ -924,7 +945,13 @@ control('design-edit-cancel').onclick();assert.equal(input.value,'대기 글');a
 input.value='   ';input.oninput();assert.equal(control('design-send').hidden,true);assert.equal(control('design-stop').hidden,false);
 const file=new Blob(['첨부'],{type:'text/plain'});file.name='note.txt';
 control('design-file-input').onchange({target:{files:[file],value:''}});await flush();
-assert.match(control('design-files').textContent,/note.txt/);assert.equal(control('design-send').hidden,false,'attachment-only send');assert.equal(control('design-stop').hidden,true);const keptBlob=composeRecords.get(7).files[0].blob;input.value='다시 저장';input.dispatchEvent({type:'input'});await flush();assert.equal(composeRecords.get(7).files[0].blob,keptBlob,'a text-only save rebuilt the unchanged attachment Blob');input.value='';input.dispatchEvent({type:'input'});await flush();
+assert.match(control('design-files').textContent,/note.txt/);assert.equal(control('design-send').hidden,false,'attachment-only send');assert.equal(control('design-stop').hidden,true);
+const keptFiles=composeRecords.get('7:files'),fileWrites=composeWrites.filter(key=>key==='7:files').length;
+assert.equal(keptFiles.files[0].name,'note.txt');
+input.value='다시 저장';input.dispatchEvent({type:'input'});await flush();
+assert.equal(composeRecords.get('7:files'),keptFiles,'a text-only save replaced the unchanged attachment record');
+assert.equal(composeWrites.filter(key=>key==='7:files').length,fileWrites,'a text-only save wrote the attachment key');
+input.value='';input.dispatchEvent({type:'input'});await flush();
 control('design-files').querySelector('[data-remove-file]').onclick();assert.equal(control('design-send').hidden,true);assert.equal(control('design-stop').hidden,false);
 input.value='추가 지시';input.oninput();assert.equal(control('design-send').hidden,false);assert.equal(control('design-stop').hidden,true);assert.equal(control('design-send').getAttribute('aria-label'),'보내기 (Ctrl+Enter)');actionReading();
 input.value='';input.oninput();assert.equal(control('design-send').hidden,true);assert.equal(control('design-stop').hidden,false);

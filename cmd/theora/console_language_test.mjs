@@ -92,6 +92,8 @@ console.log('PASS language switch: unsaved folder addition/removal asks and canc
 
 // Real composer operations remain owned by the module after navigation removes its DOM.
 const {D,records,held,setHoldWrites,setFailWrites}=await composeStore();
+// The draft text and its attachments live in separate records under one draft key.
+const attachmentKey=id=>id+':files';
 const model={provider:'codex',model:'test',effort:'high'};
 F.snapshot.providers=[{id:'codex',name:'Codex',connected:true}];
 apiOverrides.set('/api/settings',{roles:{reviewer:[model]},models:{codex:[]}});
@@ -106,7 +108,7 @@ await move('/tasks');trackReload();const startWrites=languageWrites().length,sta
 await pick();assert.equal(document.body.inert,true);assert.equal(languageWrites().length,startWrites);assert.equal($('language-confirm'),null);assert.equal(reloads,startReloads);
 finishFile();await flush();
 if($('language-confirm')){$('language-confirm').querySelector('[data-action="dialog-confirm"]').click();await flush();}
-assert.equal(reloads,startReloads+1,JSON.stringify({toasts:$('toasts').textContent,dialog:!!$('language-confirm'),busy:run('state.languageBusy'),saved:[...records.keys()]}));assert.equal(await records.get(1).files[0].blob.text(),'attached bytes');
+assert.equal(reloads,startReloads+1,JSON.stringify({toasts:$('toasts').textContent,dialog:!!$('language-confirm'),busy:run('state.languageBusy'),saved:[...records.keys()]}));assert.equal(await records.get(attachmentKey(1)).files[0].blob.text(),'attached bytes');
 await start();assert.match($('design-files').textContent,/draft.txt/);
 const beforeAttachmentCancel=languageWrites().length;
 await pick();assert.ok($('language-confirm'));

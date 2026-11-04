@@ -5,7 +5,7 @@
    const button=chip.querySelector('[data-draft-photo]');
    if(button){if(files[i].preview)button.prepend(files[i].preview);bindLocalPhoto(button,files,files[i],editor);}
   }
-  for(const button of $('design-files').querySelectorAll('[data-remove-file]'))button.onclick=()=>{if(data?.chat.pending_choice)return;if(sending&&editor?.editing)return;files.splice(Number(button.dataset.removeFile),1);editor.change++;saveCompose();paintFiles();};
+  for(const button of $('design-files').querySelectorAll('[data-remove-file]'))button.onclick=()=>{if(data?.chat.pending_choice)return;if(sending&&editor?.editing)return;files.splice(Number(button.dataset.removeFile),1);editor.change++;saveCompose(true);paintFiles();};
   $('design-error').textContent=fileError;resizeText();
  });}
  function bindLocalPhoto(button,items,file,owner) {
@@ -40,8 +40,8 @@
      const next=[...draft.files,a],total=next.reduce((n,f)=>n+f.bytes.length,0),text=next.filter(f=>f.mime==='text/plain').reduce((n,f)=>n+f.bytes.length,0);
      if(total>10*1048576||text>256*1024)throw Error(t('첨부 합계는 10 MiB, text 합계는 256 KiB까지입니다'));
      draft.files=next;
-     if(visible()){files=next;editor.change++;paintFiles();await saveCompose();}
-     else if(!editing)await storeCompose(draft);
+     if(visible()){files=next;editor.change++;paintFiles();await saveCompose(true);}
+     else if(!editing)await storeCompose(draft,true);
     }catch(error){if(visible()){fileError=error.message;paintFiles();}}
    }
   }).finally(()=>{--draft.jobs;releaseCompose(draft);});

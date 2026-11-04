@@ -22,7 +22,7 @@
      }else {
       p.follow=log.scrollHeight-log.scrollTop-log.clientHeight<40;p.logTop=log.scrollTop;log.hidden=true;
      }
-     if(p.open&&!p.loaded)loadProgress(turn.id,p);
+     if(p.open)loadProgress(turn.id,p);
      progressClocks();
     });
    }
@@ -138,7 +138,8 @@
   if(changed&&progressValid())await reload();
  }
  function refreshLogs() {
-  return Promise.all([...progress].map(([id,p])=>loadProgress(id,p,true)));
+  // Folded and finished runs keep their cursor until the person opens them.
+  return Promise.all([...progress].filter(([,p])=>p.open||p.pending).map(([id,p])=>loadProgress(id,p,true)));
  }
  function progressClocks() {
   const pending=progressValid()&&[...progress.values()].some(p=>p.pending)&&!document.hidden;

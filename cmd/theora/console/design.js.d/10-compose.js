@@ -1,5 +1,5 @@
 export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
- let chatSource='',composeHome='',drawSequence=0;
+ let chatSource='',composeHome='',drawSequence=0,listSequence=0,listPainted=0;
  const get=(path,type,source=chatSource)=>read(path==='/api/design'||path.startsWith('/api/settings')?path:projectPath(path,source),type);
  const post=(path,body,source=chatSource)=>write(path,body,source);
  // A new draft has no project owner until it is sent.
@@ -35,7 +35,7 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
  function composeIO(db,mode,key,value) {
   return new Promise((resolve,reject)=>{
    const tx=db.transaction('compose',mode),store=tx.objectStore('compose');
-   const request=mode==='readonly'?store.get(key):value?.state||value?.text||value?.files.length?store.put(value,key):store.delete(key);
+   const request=mode==='readonly'?store.get(key):value?.state||value?.text||value?.files?.length?store.put(value,key):store.delete(key);
    tx.oncomplete=()=>resolve(request.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
   });
  }
@@ -43,22 +43,37 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
  function releaseCompose(draft) {
   if(!draft.jobs&&!draft.unsaved&&pendingFiles.get(draft.key)===draft)pendingFiles.delete(draft.key);
  }
- function storeCompose(draft) {
-  const value=composeValue(draft.text,draft.files);draft.value=value;draft.unsaved=true;
-  return composeTask(db=>draft.value===value&&composeIO(db,'readwrite',draft.key,value)).then(()=>{
-   if(draft.value!==value)return;
-   draft.unsaved=false;
-   releaseCompose(draft);
-  }).catch(()=>{});
+ // Text changes often and attachments rarely, so each has its own record under one draft key.
+ const filesKey=key=>key+':files';
+ function composeWrite(draft,attachments) {
+  const key=draft.key,parts=[['text',{text:draft.text}]];
+  if(attachments)parts.push(['files',{files:composeValue('',draft.files).files}]);
+  draft.writes ||= new Map();
+  for(const [part,value] of parts)draft.writes.set(part,value);
+  draft.unsaved=true;
+  return async db=>{
+   const results=await Promise.allSettled(parts.map(async([part,value])=>{
+    // A newer change to the same part owns the record; this write is already stale.
+    if(draft.key!==key||draft.writes.get(part)!==value)return;
+    await composeIO(db,'readwrite',part==='text'?key:filesKey(key),value);
+    if(draft.writes.get(part)===value)draft.writes.delete(part);
+   }));
+   draft.unsaved=draft.writes.size>0;releaseCompose(draft);
+   const failed=results.find(result=>result.status==='rejected');
+   if(failed)throw failed.reason;
+  };
  }
- function saveCompose() {
+ function storeCompose(draft,attachments=false) {
+  return composeTask(composeWrite(draft,attachments)).then(()=>true,()=>false);
+ }
+ function saveCompose(attachments=false) {
   if(choiceState?.typing&&choiceState.chat===chatID)return;
   if(!currentEditor(editor)||editor.editing)return;
   const key=editor.composeKey??composeKey();
   let draft=pendingFiles.get(key);
   if(!draft){draft={key,jobs:0};pendingFiles.set(key,draft);}
   draft.text=editor.input.value;draft.files=files;
-  return storeCompose(draft);
+  return storeCompose(draft,attachments===true);
  }
  async function chatIdle() {
   await editor?.composeLoad;
@@ -75,11 +90,11 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
   const change=e?.change,oldFiles=files,pending=pendingFiles.get(key);
   if(pending){e.input.value=pending.text;files=pending.files;paintFiles();resizeText();return;}
   try {
-   const value=await composeTask(db=>composeIO(db,'readonly',key));
-   if(!value)return;
-   const loaded=await Promise.all(value.files.map(f=>readFile(new File([f.blob],f.name,{type:f.mime}))));
+   const [value,attachments]=await composeTask(db=>Promise.all([composeIO(db,'readonly',key),composeIO(db,'readonly',filesKey(key))]));
+   if(!value&&!attachments)return;
+   const loaded=await Promise.all((attachments?.files||[]).map(f=>readFile(new File([f.blob],f.name,{type:f.mime}))));
    if(!currentEditor(e)||composeKey()!==key||e.change!==change||files!==oldFiles||e.editing)return;
-   e.input.value=value.text;files=loaded;paintFiles();resizeText();
+   e.input.value=value?.text||'';files=loaded;paintFiles();resizeText();
   }catch{}
  }
  const requests=new Map();
@@ -127,11 +142,12 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
   if(!currentEditor(e)||chatID!==0)return;
   const key=r.key,nextKey=composeKey(result.chat,r.source);
   chatSource=r.source;e.source=r.source;e.composeKey=nextKey;
-  const pending=pendingFiles.get(key);
-  if(pending){pending.key=nextKey;pendingFiles.delete(key);pendingFiles.set(nextKey,pending);}
+  const pending=pendingFiles.get(key)||{jobs:0};
+  pending.key=nextKey;pending.text=e.input.value;pending.files=files;
+  pendingFiles.delete(key);pendingFiles.set(nextKey,pending);
   const remaining=localRequests();
-  const value=composeValue(e.input.value,files);
-  await composeTask(async db=>{await composeIO(db,'readwrite',nextKey,value);await composeIO(db,'readwrite',key,null);});
+  await composeTask(composeWrite(pending,true));
+  await composeTask(db=>Promise.all([composeIO(db,'readwrite',key,null),composeIO(db,'readwrite',filesKey(key),null)]));
   for(const other of remaining) {
    const oldKey=sendKey(other);other.key=nextKey;
    await saveRequest(other);await composeTask(db=>composeIO(db,'readwrite',oldKey,null));

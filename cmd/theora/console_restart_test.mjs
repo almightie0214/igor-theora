@@ -77,6 +77,10 @@ let originalWidth=20,previewFault=false;const decoded=[],closed=[],encoded=[];
 doc.createElement=tag=>{const n=createElement(tag);if(tag==='canvas'){Object.defineProperty(n,'height',{value:0,writable:true});n.getContext=()=>previewFault?null:({drawImage(){}});n.toBlob=(fn,mime)=>{encoded.push([n.width,n.height]);fn(new Blob(['converted image'],{type:mime}));};}return n;};
 globalThis.createImageBitmap=async blob=>{const bytes=Buffer.from(await blob.arrayBuffer());decoded.push(bytes);const original=blob instanceof File;const width=original?originalWidth:bytes.toString()==='converted image'?2000:20;return {width,height:width/2,close(){closed.push(bytes);}};};
 const records=new Map(),history=[],reads=[];
+// A draft keeps its text and its attachments in separate records under one draft key.
+const attachmentKey=id=>id+':files';
+const storedFiles=id=>records.get(attachmentKey(id))?.files||[];
+const assertDraftDeleted=(id,reason)=>{assert.equal(records.has(id),false,reason);assert.equal(records.has(attachmentKey(id)),false,reason);};
 let holdRead=false,writeFault=false,openFault=false;
 const database={createObjectStore(){},transaction(_store,mode){
  const tx={objectStore(){return {get:key=>operation('get',key),openCursor:range=>operation('cursor',range),put:(v,key)=>operation('put',key,v),delete:key=>operation('delete',key)};}};
@@ -172,7 +176,7 @@ assert.equal(list().hidden,true);assert.equal(body().hidden,false);assert.equal(
 assert.equal(body().inert,false);assert.equal(list().inert,true);assert.equal(draft().inert,true);
 const field=text(),listToggle=node('design-list-toggle');input('쓰던 글 seven');field.selectionStart=2;field.selectionEnd=6;await attach('kept.png');
 assert.equal(chips().length,1);assert.equal(chips()[0].querySelector('[data-remove-file]')!==null,true);
-const blobBytes=async()=>Buffer.from(await records.get(7).files[0].blob.arrayBuffer()).toString();
+const blobBytes=async()=>Buffer.from(await storedFiles(7)[0].blob.arrayBuffer()).toString();
 listToggle.onclick();await settle();
 assert.equal(list().hidden,false);assert.equal(list().inert,false);assert.equal(body().hidden,true);assert.equal(body().inert,true);
 assert.equal(node('design-list-back').hidden,false);assert.equal(listToggle.hidden,true);
@@ -212,7 +216,7 @@ readBlock.release.resolve();await late;readBlock=null;await settle();
 assert.equal(body().hidden,false,'the late read covered the body it belongs to');assert.match(body().textContent,/Question 7/);
 root.replaceChildren();records.clear();api=init();await draw(7);
 input('보관할 글');await attach('kept.png');
-assert.equal(chips().length,1);assert.equal(Buffer.from(await records.get(7).files[0].blob.arrayBuffer()).toString(),'image');
+assert.equal(chips().length,1);assert.equal(Buffer.from(await storedFiles(7)[0].blob.arrayBuffer()).toString(),'image');
 const currentList=()=>node('design-list-toggle');
 currentList().onclick();await settle();
 assert.equal(body().hidden,true,'the current list did not open');
@@ -225,7 +229,7 @@ assert.equal(text().value,'보관할 글 계속','the text the person typed afte
 assert.equal(chips().length,1,'a fresh controller lost the attachment the panels kept');
 currentList().onclick();await settle();node('design-list-back').onclick();await settle();
 assert.equal(chips().length,1,'the current controller lost the attachment on its own list round trip');
-assert.equal(Buffer.from(await records.get(7).files[0].blob.arrayBuffer()).toString(),'image','the round trip on the fresh controller changed the stored blob');
+assert.equal(Buffer.from(await storedFiles(7)[0].blob.arrayBuffer()).toString(),'image','the round trip on the fresh controller changed the stored blob');
 assert.match(chips()[0].textContent,/kept\.png/);
 assert.ok(chips()[0].querySelector('canvas'),'the restored attachment kept no preview');
 send();await settle();
@@ -253,7 +257,7 @@ console.log('PASS narrow panes keep the composer text and its attachment Blob th
  root.replaceChildren();api=init();await draw(7);
  assert.equal(text().value,'한글 조합','a fresh controller did not restore the refused text');
  assert.equal(chips().length,1,'a fresh controller did not restore the refused attachment');
- assert.equal(Buffer.from(await records.get(7).files[0].blob.arrayBuffer()).toString(),'image','the refused attachment changed bytes');
+ assert.equal(Buffer.from(await storedFiles(7)[0].blob.arrayBuffer()).toString(),'image','the refused attachment changed bytes');
  assert.match(chips()[0].textContent,/hangul\.png/);
  chips()[0].querySelector('[data-remove-file]').onclick();await settle();input('   ');
  const empty=posts.length;send();await settle();
@@ -312,10 +316,10 @@ globalThis.window=wideWindow;
 console.log('PASS narrow panes: direct entry opens the body despite a stored draft; the list holds the composer text and selection, selects with the real route, returns focus to its trigger, keeps its place and active chat, keeps itself on a failed read and retries the same id');
 }
 records.clear();details.clear();errors=[];root.replaceChildren();api=init();await draw(7);input('chat seven');await attach();
-assert.equal(records.get(7).text,'chat seven');assert.equal(records.get(7).files.length,1,node('design-error').textContent);assert.equal(records.get(7).files[0].blob.type,'image/png');
+assert.equal(records.get(7).text,'chat seven');assert.equal(storedFiles(7).length,1,node('design-error').textContent);assert.equal(storedFiles(7)[0].blob.type,'image/png');
 await draw(8);input('chat eight');await draw(7);assert.equal(text().value,'chat seven');assert.equal(chips().length,1);assert.ok(chips()[0].querySelector('canvas'),'restored preview');
 root.replaceChildren();api=init();await draw(7);assert.equal(text().value,'chat seven');assert.ok(chips()[0].querySelector('canvas'));
-chips()[0].querySelector('[data-remove-file]').onclick();await settle();assert.equal(records.get(7).files.length,0);send();await settle();assert.equal(posts.at(-1).payload.text,'chat seven');assert.equal(records.has(7),false);assert.equal(text().value,'');
+chips()[0].querySelector('[data-remove-file]').onclick();await settle();assert.equal(storedFiles(7).length,0);send();await settle();assert.equal(posts.at(-1).payload.text,'chat seven');assertDraftDeleted(7);assert.equal(text().value,'');
 console.log('PASS per-chat immediate text/image save, navigation and fresh-controller restore including preview, remove restored file and send');
 
 input('saved old');await settle();holdRead=true;await draw(8);await draw(7);input('newer');
@@ -325,13 +329,13 @@ holdRead=false;for(const finish of reads.splice(0))finish();await settle();asser
 console.log('PASS delayed IndexedDB reads cannot replace another chat or newer input');
 
 await draw(0);input('first');await attach('first.png');let pending=deferred();nextResult=pending.promise;send();await settle();input('after first');pending.resolve({status:200,chat:9,turn:99});await settle();nextResult=null;
-assert.equal(records.has(0),false);assert.equal(records.get(9).text,'after first');assert.equal(records.get(9).files.length,0);assert.equal(text().value,'after first');
-await draw(7);input('existing');await attach();pending=deferred();nextResult=pending.promise;send();await settle();input('after existing');pending.resolve({status:200,chat:7,turn:100});await settle();nextResult=null;assert.equal(records.get(7).text,'after existing');assert.equal(records.get(7).files.length,0);
+assertDraftDeleted(0);assert.equal(records.get(9).text,'after first');assert.equal(storedFiles(9).length,0);assert.equal(text().value,'after first');
+await draw(7);input('existing');await attach();pending=deferred();nextResult=pending.promise;send();await settle();input('after existing');pending.resolve({status:200,chat:7,turn:100});await settle();nextResult=null;assert.equal(records.get(7).text,'after existing');assert.equal(storedFiles(7).length,0);
 console.log('PASS first send deletes key 0 and moves remaining text to actual id; existing acceptance keeps only remaining draft');
 
 for(const chat of [7,0]){
  await draw(chat);input('sent while away');await attach();pending=deferred();nextResult=pending.promise;send();await settle();await draw(8);pending.resolve({status:200,chat:chat||10,turn:101});await settle();nextResult=null;
- assert.equal(text().value,'chat eight');assert.equal(records.has(chat),false);await draw(chat||10);assert.equal(text().value,'');assert.equal(chips().length,0);
+ assert.equal(text().value,'chat eight');assertDraftDeleted(chat);await draw(chat||10);assert.equal(text().value,'');assert.equal(chips().length,0);
  await draw(chat);input('send this');await attach();pending=deferred();nextResult=pending.promise;send();await settle();await draw(8);await draw(chat);input('different stored text');await attach('extra.png');await draw(8);
  pending.resolve({status:200,chat:chat||11,turn:102});await settle();nextResult=null;
  if(!chat)assert.equal(records.get(0).text,'different stored text');
@@ -350,16 +354,16 @@ for(const chat of [7,0]) {
  await draw(chat);input('');for(const chip of [...chips()])chip.querySelector('[data-remove-file]').onclick();await settle();input('return before acceptance');await attach('return.png');pending=deferred();nextResult=pending.promise;send();await settle();await draw(8);await draw(chat);
  assert.equal(text().value,'');assert.equal(chips().length,0);
  pending.resolve({status:200,chat:chat||12,turn:104});await settle();nextResult=null;
- assert.equal(location.pathname,chat?'/design/'+chat:'/design');assert.equal(text().value,'');assert.equal(chips().length,0);assert.equal(records.has(chat),false);
- input('next draft');await settle();assert.equal(records.get(chat).files.length,0,'sent files must not be saved again');
+ assert.equal(location.pathname,chat?'/design/'+chat:'/design');assert.equal(text().value,'');assert.equal(chips().length,0);assertDraftDeleted(chat);
+ input('next draft');await settle();assert.equal(storedFiles(chat).length,0,'sent files must not be saved again');
  input('');await settle();
 }
 await draw(7);input('sent text');await attach('twins.png');pending=deferred();nextResult=pending.promise;send();await settle();await draw(8);holdRead=true;await draw(7);
 pending.resolve({status:200,chat:7,turn:105});await settle();holdRead=false;for(const finish of reads.splice(0))finish();await settle();nextResult=null;
-assert.equal(text().value,'');assert.equal(chips().length,0);assert.equal(records.has(7),false);
+assert.equal(text().value,'');assert.equal(chips().length,0);assertDraftDeleted(7);
 input('sent text');await attach('twins.png');pending=deferred();nextResult=pending.promise;send();await settle();await draw(8);await draw(7);input('new unsent text');await attach('twins.png');
 pending.resolve({status:200,chat:7,turn:106});await settle();nextResult=null;
-assert.equal(text().value,'new unsent text');assert.equal(chips().length,1);assert.equal(records.get(7).files.length,1);assert.equal(records.get(7).text,'new unsent text');
+assert.equal(text().value,'new unsent text');assert.equal(chips().length,1);assert.equal(storedFiles(7).length,1);assert.equal(records.get(7).text,'new unsent text');
 input('');chips()[0].querySelector('[data-remove-file]').onclick();await settle();
 console.log('PASS return before acceptance keeps sent text/files out of the composer, waits for a pending load, retains newer text/images and navigation, and cannot save sent files again');
 
@@ -373,7 +377,7 @@ for(const chat of [7,0])for(const returnEarly of [false,true]) {
  if(returnEarly){await draw(chat);input('newer attachment draft');}
  bitmap.resolve();await settle();globalThis.createImageBitmap=decode;
  if(!returnEarly){assert.equal(chips().length,0);assert.equal(text().value,'chat eight');await draw(chat);}
- assert.equal(text().value,returnEarly?'newer attachment draft':'pending attachment');assert.equal(chips().length,2,JSON.stringify({chat,returnEarly,files:records.get(chat)?.files.map(f=>f.name)}));for(const chip of chips())assert.ok(chip.querySelector('canvas'));assert.equal(records.get(chat).files.length,2);
+ assert.equal(text().value,returnEarly?'newer attachment draft':'pending attachment');assert.equal(chips().length,2,JSON.stringify({chat,returnEarly,files:storedFiles(chat).map(f=>f.name)}));for(const chip of chips())assert.ok(chip.querySelector('canvas'));assert.equal(storedFiles(chat).length,2);
  while(chips().length)chips()[0].querySelector('[data-remove-file]').onclick();input('');await settle();
 }
 for(const chat of [7,0]) {
@@ -382,15 +386,15 @@ for(const chat of [7,0]) {
  globalThis.createImageBitmap=async blob=>{if(!started){started=true;await bitmap.promise;}return decode(blob);};
  node('design-file-input').onchange({target:{files:[new File(['image'],'later.png',{type:'image/png'})],value:''}});await draw(8);
  pending.resolve({status:200,chat:chat||13,turn:107});await settle();nextResult=null;bitmap.resolve();await settle();globalThis.createImageBitmap=decode;
- if(!chat)assert.equal(records.get(0).files.length,1);await draw(chat);assert.equal(text().value,'');assert.equal(chips().length,1);assert.match(chips()[0].textContent,/later.png/);assert.equal(records.get(chat).files.length,1);
+ if(!chat)assert.equal(storedFiles(0).length,1);await draw(chat);assert.equal(text().value,'');assert.equal(chips().length,1);assert.match(chips()[0].textContent,/later.png/);assert.equal(storedFiles(chat).length,1);
  chips()[0].querySelector('[data-remove-file]').onclick();await settle();
 }
 console.log('PASS immediate navigation during queued/blocked image decoding saves origin attachment and preview without changing another chat; off-screen acceptance leaves pending selections at their draft key');
 
 await draw(7);input('');for(const chip of [...chips()])chip.querySelector('[data-remove-file]').onclick();await settle();details.set(7,{chat:{id:7,queue_paused:true},turns:[{id:70,text:'queued original',delivery:'queued',edit_version:1,attachments:[]}]});
-await draw(7);root.querySelector('[data-queue-action="edit"]').onclick();await settle();assert.equal(text().value,'queued original');input('editing queued');await settle();assert.equal(records.has(7),false);
+await draw(7);root.querySelector('[data-queue-action="edit"]').onclick();await settle();assert.equal(text().value,'queued original');input('editing queued');await settle();assertDraftDeleted(7);
 node('design-edit-cancel').onclick();await settle();assert.equal(records.get(7).text,'editing queued');
-input('');await settle();assert.equal(records.has(7),false);
+input('');await settle();assertDraftDeleted(7);
 console.log('PASS queue edit never persists; edit close persists remaining input; empty draft deletes key');
 
 for(const [status,remaining] of [[200,'typed while edit was sending'],[200,null],[409,'still editing after rejection']]) {
@@ -398,24 +402,24 @@ for(const [status,remaining] of [[200,'typed while edit was sending'],[200,null]
  assert.equal(text().value,'');root.querySelector('[data-queue-action="edit"]').onclick();await settle();input('sent queue edit');await attach('edited.png');
  pending=deferred();nextResult=pending.promise;const editSending=send();await settle();
  const editPost=posts.at(-1);assert.equal(editPost.path,'/design/queue/edit');assert.equal(editPost.payload.text,'sent queue edit');assert.equal(editPost.payload.turn,70);assert.equal(editPost.payload.edit_version,1);assert.equal(editPost.payload.attachments.length,1);
- if(remaining!==null)input(remaining);await settle();assert.equal(records.has(7),false,'pending edits must not be saved as unsent drafts');
+ if(remaining!==null)input(remaining);await settle();assertDraftDeleted(7,'pending edits must not be saved as unsent drafts');
  pending.resolve(status===200?{status,chat:7,turn:70,input:{id:70,text:editPost.payload.text,delivery:'queued',edit_version:2,attachments:[]}}:{status,error:'queue edit rejected'});await editSending;await settle();nextResult=null;
  if(status===200) {
   assert.equal(text().value,remaining||'');assert.equal(chips().length,0);assert.equal(node('design-edit-cancel').hidden,true);
-  if(remaining!==null){assert.equal(records.get(7)?.text,remaining);assert.equal(records.get(7).files.length,0);}
-  else assert.equal(records.has(7),false,'unchanged accepted edit must not become an unsent draft');
+  if(remaining!==null){assert.equal(records.get(7)?.text,remaining);assert.equal(storedFiles(7).length,0);}
+  else assertDraftDeleted(7,'unchanged accepted edit must not become an unsent draft');
   await draw(8);await draw(7);assert.equal(text().value,remaining||'');assert.equal(chips().length,0);
   root.replaceChildren();api=init();await draw(7);assert.equal(text().value,remaining||'');assert.equal(chips().length,0);
  }else {
-  assert.equal(text().value,remaining);assert.equal(node('design-edit-cancel').hidden,false);assert.equal(records.has(7),false,'rejected edit stays editing, not an unsent draft');assert.match(node('design-error').textContent,/queue edit rejected/);
+  assert.equal(text().value,remaining);assert.equal(node('design-edit-cancel').hidden,false);assertDraftDeleted(7,'rejected edit stays editing, not an unsent draft');assert.match(node('design-error').textContent,/queue edit rejected/);
   node('design-edit-cancel').onclick();await settle();assert.equal(records.get(7).text,remaining);
  }
- input('');for(const chip of [...chips()])chip.querySelector('[data-remove-file]').onclick();await settle();assert.equal(records.has(7),false);
+ input('');for(const chip of [...chips()])chip.querySelector('[data-remove-file]').onclick();await settle();assertDraftDeleted(7);
 }
 console.log('PASS delayed queue edit success saves only remaining ordinary input across navigation/fresh controller, consumes sent files, leaves unchanged input empty; rejection stays unsaved editing until closed');
 
 const registered={chat:{id:19,title:'Registered conversation'},turns:[{id:190,text:'Registered request',answer:'Registered answer',delivery:'done'}],drafts:[{id:'published',title:'Published draft',revision:3,goal_id:'registered-goal',body:{design:'Published design content',tasks:[]}},{id:'next',title:'Next draft',revision:3,goal_id:'',body:{design:'Registered design content',tasks:[{id:'registered-task',title:'Registered task title'}]}}]};
-details.set(19,registered);records.set(19,{text:'Restored follow-up draft',files:[]});
+details.set(19,registered);records.set(19,{text:'Restored follow-up draft'});
 const checkRegistered=()=>{
  assert.equal(text().value,'Restored follow-up draft');assert.ok(node('design-send'));
  assert.doesNotMatch(root.querySelector('.design-input').textContent,/등록된 대화입니다/);
@@ -433,7 +437,7 @@ root.querySelector('[data-draft-tab="tasks"]').onclick();await settle();assert.m
 root.querySelector('[data-draft-tab="json"]').onclick();await settle();assert.match(root.querySelector('.design-draft-body').textContent,/registered-task/);
 assert.equal(posts.length,postsBeforeRegistered);assert.deepEqual(records.get(19),storedRegistered);assert.equal(history.slice(historyBeforeRegistered).some(([kind,key])=>kind==='get'&&key===19),true);assert.deepEqual(errors,[]);
 await draw(8);assert.equal(text().value,'Keep editable chat draft');
-await draw(19);send();await settle();assert.equal(posts.at(-1).path,'/design/send');assert.equal(posts.at(-1).payload.chat,19);assert.equal(posts.at(-1).payload.text,'Restored follow-up draft');assert.equal(records.has(19),false);
+await draw(19);send();await settle();assert.equal(posts.at(-1).path,'/design/send');assert.equal(posts.at(-1).payload.chat,19);assert.equal(posts.at(-1).payload.text,'Restored follow-up draft');assertDraftDeleted(19);
 console.log('PASS published draft direct entry, chat navigation and repeated draw retain transcript/Goal link/next draft tabs, restore composition and send follow-up without changing another chat draft');
 
 // A failed request-record write leaves the live draft intact and does not post.

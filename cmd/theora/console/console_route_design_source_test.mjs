@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import * as F from './console_dom_fixture.mjs';
 import {composeRecords} from './rows_dom.mjs';
-const {boot,run,flush,move,$,document,apiOverrides,writes,requests}=F;
+const {boot,run,flush,move,$,document,apiOverrides,writes,requests,baseFor}=F;
 Object.defineProperty(F.Element.prototype,'previousElementSibling',{configurable:true,get(){
  const siblings=this.parentElement?.children||[];return siblings[siblings.indexOf(this)-1];
 }});
@@ -73,7 +73,7 @@ chip(picks.S);
 const input=$('design-text');input.value='Beta draft';input.dispatchEvent({type:'input'});
 $('design-file-input').dispatchEvent({type:'change',target:{files:[new File(['Beta bytes'],'beta.txt',{type:'text/plain'})],value:''}});await flush();
 assert.equal(composeRecords.get(0).text,'Beta draft');
-assert.equal(await composeRecords.get(0).files[0].blob.text(),'Beta bytes');
+assert.equal(await composeRecords.get('0:files').files[0].blob.text(),'Beta bytes');
 let finishNewPick;apiOverrides.set('/design/model',new Promise(resolve=>finishNewPick=resolve));const saves=modelSaves().length;
 await choose(picks.T);assert.equal(modelSaves().length,saves+1);
 assert.deepEqual(JSON.parse(modelSaves().at(-1).options.body),{chat:0,model:{...picks.T,context_tokens:0}});
@@ -129,7 +129,7 @@ for(const [opening,closing] of [['Enter','Escape'],['ArrowDown','outside'],['Arr
  assert.equal($('design-text'),composeInput);assert.equal(composeInput.value,'Beta draft');
  assert.deepEqual([composeInput.selectionStart,composeInput.selectionEnd],[2,6]);
  assert.match($('design-files').textContent,/beta.txt/);chip(picks.T);
- assert.equal(composeRecords.get(0).text,'Beta draft');assert.equal(await composeRecords.get(0).files[0].blob.text(),'Beta bytes');
+ assert.equal(composeRecords.get(0).text,'Beta draft');assert.equal(await composeRecords.get('0:files').files[0].blob.text(),'Beta bytes');
 }
 const pointerButton=$('design-project');
 projectPointer(pointerButton,'mouse');assert.equal(projectMenu().matches(':popover-open'),true);
@@ -233,10 +233,10 @@ for(const fails of [false,true]) {
  let finish,deny;
  apiOverrides.set(detailPath,new Promise((resolve,reject)=>{finish=resolve;deny=reject;}));
  const before=requests.filter(p=>p===detailPath).length;
- const older=designTables('A',['design_turns']);await flush();
+ const older=run('view(++state.serial)');await flush();
  apiOverrides.set(detailPath,latestDetail);
  await designTables('B',['design_turns']);await flush();
- assert.equal(requests.filter(p=>p===detailPath).length,before+2,'different source notifications did not overlap the same detail read');
+ assert.equal(requests.filter(p=>p===detailPath).length,before+2,'a selected-source notification did not supersede the older detail read');
  assert.match(document.querySelector('.design-messages').textContent,/latest answer/);assert.ok($('design-register'));
  if(fails)deny(new Error('older read failed'));else finish(olderDetail);
  await older;await flush();
@@ -245,7 +245,62 @@ for(const fails of [false,true]) {
  assert.ok($('design-register'));assert.equal($('design-send').disabled,false);
  assert.doesNotMatch($('toasts').textContent,/older read failed/);
 }
-console.log('PASS cross-source design reads: reversed completion and stale error keep the latest answer, ready draft and enabled composer');
+console.log('PASS selected-source design reads: reversed completion and stale error keep the latest answer, ready draft and enabled composer');
+
+// A notification from another source can only change the conversation list.
+const selectedDetail={chat:{id:1,project:'B',model},turns:[{id:70,text:'B input',answer:'selected answer',delivery:'done'}],drafts:[]};
+apiOverrides.set(detailPath,selectedDetail);apiOverrides.set('/api/design',{chats:[{id:1,title:'Beta conversation',project:'B',project_name:'Beta'}]});
+await move('/design/1?source=B');
+for(const base of [false,true]) {
+ const draft=$('design-text');draft.value='foreign notification draft';draft.dispatchEvent({type:'input'});draft.selectionStart=3;draft.focus();
+ const thread=document.querySelector('.design-messages'),listed=requests.length;
+ const updated=[{id:1,title:'Beta conversation',project:'B',project_name:'Beta'},{id:8,title:'New Alpha conversation '+base,project:'A',project_name:'Alpha'}];
+ apiOverrides.set('/api/design',{chats:updated});
+ if(base)await run('events.handlers.base({data:'+JSON.stringify(JSON.stringify({sources:[baseFor('A')]}))+'})');
+ else await designTables('A',['design_turns']);
+ await flush();
+ assert.deepEqual(requests.slice(listed).filter(path=>path.startsWith('/api/design')),['/api/design'],'another source re-read the selected conversation detail');
+ assert.match(document.querySelector('.design-list').textContent,/New Alpha conversation/);
+ assert.equal($('design-text'),draft);assert.equal(draft.value,'foreign notification draft');assert.equal(document.activeElement,draft);
+ assert.equal(document.querySelector('.design-messages'),thread);assert.match(thread.textContent,/selected answer/);
+}
+apiOverrides.set(detailPath,{chat:{id:1,project:'B',model},turns:[{id:70,text:'B input',answer:'own source answer',delivery:'done'}],drafts:[]});
+const ownListed=requests.length;
+await designTables('B',['design_turns']);await flush();
+assert.deepEqual(requests.slice(ownListed).filter(path=>path.startsWith('/api/design')).sort(),['/api/design',detailPath]);
+assert.match(document.querySelector('.design-messages').textContent,/own source answer/);
+assert.equal($('design-text').value,'foreign notification draft');
+console.log('PASS design source reads: foreign table and base notifications re-read only the list, keeping the selected thread, draft, selection and focus; the selected source still re-reads its detail');
+// A list-only read that already painted stays newer than the list a held full draw read.
+{
+ const held=[];
+ apiOverrides.set('/api/design',new Promise(resolve=>held.push(resolve)));
+ const drawing=designTables('B',['design_turns']);await flush();
+ const newer={chats:[{id:1,title:'Painted by the list-only read',project:'B',project_name:'Beta'}]};
+ apiOverrides.set('/api/design',newer);
+ await designTables('A',['design_turns']);await flush();
+ assert.match(document.querySelector('.design-list').textContent,/Painted by the list-only read/,'the list-only read did not paint');
+ held[0]({chats:[{id:1,title:'Older list the full draw started',project:'B',project_name:'Beta'}]});
+ await drawing;await flush();
+ assert.match(document.querySelector('.design-list').textContent,/Painted by the list-only read/,'the older full draw list replaced the painted list');
+ apiOverrides.set('/api/design',newer);
+ console.log('PASS list-only ordering: a painted list-only read stays newer than a full draw that started before it');
+}
+// A list-only read that never painted cannot make the full draw reuse an older list.
+{
+ const held=[];
+ apiOverrides.set('/api/design',new Promise(resolve=>held.push(resolve)));
+ const drawing=designTables('B',['design_turns']);await flush();
+ apiOverrides.set('/api/design',Promise.reject(new Error('foreign list unavailable')));
+ await designTables('A',['design_turns']);await flush();
+ const own={chats:[{id:1,title:'List the full draw read',project:'B',project_name:'Beta'}]};
+ apiOverrides.set('/api/design',own);
+ held[0](own);
+ await drawing;await flush();
+ assert.match(document.querySelector('.design-list').textContent,/List the full draw read/,'a failed list-only read replaced the list the full draw read');
+ apiOverrides.set('/api/design',{chats:[{id:1,title:'Beta conversation',project:'B',project_name:'Beta'}]});
+ console.log('PASS list-only failure: a list-only read that did not paint leaves the full draw its own list');
+}
 
 for(const [index,mode] of ['visible-active','visible-held'].entries()) {
  const runID=800+index,at='2026-10-17T00:00:00Z',base='/api/log/theora-designer/designer?run='+runID;
@@ -259,7 +314,7 @@ for(const [index,mode] of ['visible-active','visible-held'].entries()) {
  boot('http://fixture.invalid/design/1?source=B',undefined,false,D);await flush();
  const log=document.querySelector('.design-progress-log'),responseStream=EventSource.all.at(-1);
  assert.match(log.textContent,new RegExp('initial-'+runID));
- document.querySelector('.design-progress-head').click();assert.equal(log.hidden,false);
+ document.querySelector('.design-progress-head').click();assert.equal(log.hidden,false);await flush();
  const reads=requests.length;
  document.hidden=true;F.dispatch('visibilitychange',{});
  assert.equal(responseStream.closed,true,'a hidden tab kept the design stream');
@@ -272,12 +327,11 @@ for(const [index,mode] of ['visible-active','visible-held'].entries()) {
  document.hidden=false;F.dispatch('visibilitychange',{});await flush();
  assert.notEqual(EventSource.all.at(-1),responseStream,'the reopened design stream reused a closed one');
  if(pending) {
-  assert.equal(pending.length,2,'return did not read both visible sources');
-  const again=designTables('A',['design_turns']);
-  pending[0]();await flush();assert.equal(pending.length,3,'newer detail was not held behind the A notification');
-  pending[1]();await flush();
-  assert.match(log.textContent,new RegExp('missed-result-'+runID),'same-run log fill was discarded with an older draw serial');
-  pending[2]();await again;await flush();apiOverrides.set(detailPath,savedDetail);
+  assert.equal(pending.length,1,'return must read only the selected source detail');
+  const again=designTables('A',['design_turns']);await flush();
+  assert.equal(pending.length,1,'foreign notification requested the held detail');
+  pending[0]();await again;await flush();apiOverrides.set(detailPath,savedDetail);
+  assert.match(log.textContent,new RegExp('missed-result-'+runID),'same-run log fill was discarded during a foreign list read');
  }
  assert.equal(document.querySelector('.design-progress-log'),log,'same-run refresh replaced the existing work log');
  assert.match(log.textContent,new RegExp('missed-call-'+runID));assert.match(log.textContent,new RegExp('missed-result-'+runID));
@@ -308,7 +362,10 @@ console.log('PASS design partial list: direct entry retains readable conversatio
 
 composeRecords.clear();apiOverrides.set('/api/design',{chats});
 for(const project of ['A','B'])apiOverrides.set('/api/design/1?project='+project,{chat:{id:1,project,model},turns:[],drafts:[]});
-for(const id of [0,1])composeRecords.set(id,{text:'stored Alpha '+id,files:[{name:'stored-'+id+'.txt',mime:'text/plain',blob:new Blob(['stored bytes '+id],{type:'text/plain'})}]});
+for(const id of [0,1]){
+ composeRecords.set(id,{text:'stored Alpha '+id});
+ composeRecords.set(id+':files',{files:[{name:'stored-'+id+'.txt',mime:'text/plain',blob:new Blob(['stored bytes '+id],{type:'text/plain'})}]});
+}
 boot('http://fixture.invalid/design/1?source=B',undefined,false,D);await flush();
 assert.equal($('design-text').value,'');assert.doesNotMatch($('design-files').textContent,/stored-/);
 await move('/design?source=B');assert.equal($('design-text').value,'stored Alpha 0');assert.match($('design-files').textContent,/stored-0\.txt/);
@@ -386,14 +443,14 @@ await move('/design?source=B');chip(picks.U);
 await move('/design/1?source=B');chip(model);await move('/design?source=B');chip(picks.S);
 console.log('PASS failed pick is visible as an error and supplies exactly one new-chat start before server authority returns');
 await modelScreen(false);
-const oldDraft={text:'untouched old key',files:[]};composeRecords.set('B:0',oldDraft);composeRecords.set(':0',oldDraft);
+const oldDraft={text:'untouched old key'};composeRecords.set('B:0',oldDraft);composeRecords.set(':0',oldDraft);
 let finishFile;const slowFile=new File(['pending bytes'],'pending.txt',{type:'text/plain'});
 slowFile.arrayBuffer=()=>new Promise(resolve=>finishFile=()=>resolve(new TextEncoder().encode('pending bytes').buffer));
 $('design-text').value='pending draft';$('design-text').dispatchEvent({type:'input'});
 $('design-file-input').dispatchEvent({type:'change',target:{files:[slowFile],value:''}});await flush();
 await projectPick('A');
 assert.equal($('design-text').value,'pending draft');finishFile();await flush();
-assert.match($('design-files').textContent,/pending.txt/);assert.equal(await composeRecords.get(0).files[0].blob.text(),'pending bytes');
+assert.match($('design-files').textContent,/pending.txt/);assert.equal(await composeRecords.get('0:files').files[0].blob.text(),'pending bytes');
 assert.deepEqual(composeRecords.get('B:0'),oldDraft);assert.deepEqual(composeRecords.get(':0'),oldDraft);
 console.log('PASS pending attachment follows the shared draft across project changes without migrating or clearing old project-zero keys');
 for(const outcome of [400,503,'transport']) {

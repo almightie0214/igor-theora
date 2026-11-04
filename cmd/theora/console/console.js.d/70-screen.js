@@ -42,7 +42,11 @@ async function readPanelsOnce(message,base) {
  if(screen==='done' && (visibleSource && hit('done') || tables.includes('projects')))work.push(view(state.serial));
  if(screen==='usage' && hit('usage'))work.push(view(state.serial));
  if(own && screen==='compare' && hit('compare'))work.push(view(state.serial));
- if(screen==='design' && hit('design'))work.push(view(state.serial).then(()=>base && source===(state.source||currentProject())?design.refreshLogs():undefined));
+ // A foreign source changed, so only the conversation list can differ.
+ if(screen==='design' && hit('design')) {
+  if(source===(state.source||currentProject()))work.push(view(state.serial).then(()=>base?design.refreshLogs():undefined));
+  else work.push(design.draw($('content'),0,null,()=>screen==='design'&&serial===state.serial,{listOnly:true}));
+ }
  if(own && tables.includes('login')){state.settingsDirty=true;state.settingsSerial++;}
  if(own && screen==='settings' && (base || tables.includes('login'))){state.settingsDirty=true;work.push(view(state.serial));}
  else if(own && state.loginPending && tables.includes('login'))work.push(get('/api/settings').then(data=>{if(loginDone(data)){state.loginPending=null;closeToast('login');}}));

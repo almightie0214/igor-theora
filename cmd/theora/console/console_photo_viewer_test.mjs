@@ -236,12 +236,12 @@ test('draft and queued edit view only their verified photos without saving or re
  const room={chat:{id:7,title:'작성'},drafts:[],turns:[{id:5,text:'대기 원문',delivery:'queued',edit_version:1,attachments:[note,photo(15,'queue.png')]}]};
  const s=await localRoom(room);text().value='작성 글';text().dispatchEvent({type:'input'});
  await addFiles(document.getElementById('design-file-input'),mixed(),s.c);
- text().selectionStart=1;text().selectionEnd=3;const stored=composeRecords.get(7),writesBefore=composeWrites.length;
+ text().selectionStart=1;text().selectionEnd=3;const stored=composeRecords.get(7),storedFiles=composeRecords.get('7:files'),writesBefore=composeWrites.length;
  await assertPhoto(draftPhoto(2),'two.jpg','two bytes',2,2);
  dialog().querySelector('.photo-prev').click();await flush();assert.equal(name(),'one.png');assert.deepEqual(bytes(),[...new TextEncoder().encode('one bytes')]);
  closeView();await flush();assert.equal(document.activeElement,draftPhoto(2));assert.equal(text().value,'작성 글');assert.equal(text().selectionStart,1);assert.equal(text().selectionEnd,3);
- assert.equal(composeRecords.get(7),stored);assert.equal(composeWrites.length,writesBefore);assert.deepEqual(s.posted,[]);
- assert.deepEqual(await Promise.all(stored.files.map(f=>f.blob.text())),['note','one bytes','two bytes']);
+ assert.equal(composeRecords.get(7),stored);assert.equal(composeRecords.get('7:files'),storedFiles);assert.equal(composeWrites.length,writesBefore);assert.deepEqual(s.posted,[]);
+ assert.deepEqual(await Promise.all(storedFiles.files.map(f=>f.blob.text())),['note','one bytes','two bytes']);
  const original=draftPhoto(1);await assertPhoto(original,'one.png','one bytes',1,2);
  await addFiles(document.getElementById('design-file-input'),[chosen('later.png','later','image/png')],s.c);
  assert.notEqual(draftPhoto(1),original);assert.match(count(),/1\s*\/\s*2/);closeView();assert.equal(document.activeElement,draftPhoto(1));

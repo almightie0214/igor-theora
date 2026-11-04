@@ -92,19 +92,19 @@
     return false;
    }
    e.input.value=r.payload.text;files=[...r.files];e.change++;
-   const value=composeValue(e.input.value,files);
-   await composeTask(db=>composeIO(db,'readwrite',r.key,value));
+   fileError=r.reason||'';paintFiles();
+   if(!await saveCompose(true))return false;
    await deleteRequest(r);
-   if(currentEditor(e)){fileError=r.reason||'';paintFiles();paintLocal();e.input.focus({preventScroll:true});}
+   if(currentEditor(e)){paintLocal();e.input.focus({preventScroll:true});}
    return true;
   }
   if(explicit)return false;
   return composeTask(async db=>{
-   const value=await composeIO(db,'readonly',r.key);
-   if(pendingFiles.has(r.key)||currentEditor(editor)&&r.key===composeKey()||value?.text||value?.files.length)return false;
+   const [value,attachments]=await Promise.all([composeIO(db,'readonly',r.key),composeIO(db,'readonly',filesKey(r.key))]);
+   if(pendingFiles.has(r.key)||currentEditor(editor)&&r.key===composeKey()||value?.text||attachments?.files.length)return false;
    const draft={key:r.key,text:r.payload.text,files:[...r.files],jobs:0};pendingFiles.set(draft.key,draft);
    try {
-    await composeIO(db,'readwrite',draft.key,composeValue(draft.text,draft.files));
+    await composeWrite(draft,true)(db);
     await composeIO(db,'readwrite',sendKey(r),null);requests.delete(r.payload.request_id);return true;
    }finally{releaseCompose(draft);}
   });
@@ -154,7 +154,7 @@
   if(result.status!==200){fileError=result.error;paintFiles();if(result.status===409)await reload();return;}
   e.editRequest=null;e.editing=null;files=files.filter(f=>!request.files.includes(f));
   if(e.change===request.change&&!e.composing)e.input.value='';
-  fileError='';saveCompose();paintFiles();await showAccepted(result,{chat:chatID,source:e.source},e);
+  fileError='';saveCompose(true);paintFiles();await showAccepted(result,{chat:chatID,source:e.source},e);
  }
  async function send() {
   const e=editor;
@@ -179,7 +179,7 @@
    if(!currentEditor(e)){await deleteRequest(r);return;}
    if(e.change===change&&!e.composing)e.input.value='';
    files=files===items?[]:files.filter(f=>!r.files.includes(f));
-   e.change++;fileError='';saveCompose();paintFiles();paintLocal();
+   e.change++;fileError='';saveCompose(true);paintFiles();paintLocal();
    sending=false;await transmit(r);
   }catch(error){if(currentEditor(e)){fileError=e.editRequest?.uncertain?t('전송 결과 미확인 · 같은 요청을 재전송하세요'):error.message;paintFiles();fail(error);}}
   finally{if(currentEditor(e)){sending=false;paintSend();paintLocal();paintQueue(document);}}
