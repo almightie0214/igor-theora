@@ -1,5 +1,5 @@
 ---
-description: 화면 연결이 가벼운 Task 목록만 받고 본문 검색·상세는 필요할 때 읽는 구조, 공유 출처 읽기의 증분 범위·취소·합류, 숨은 탭의 연결 끊기, 브라우저 갱신 합류, 고정 5초 제한 없는 SSE 수명
+description: 화면 연결이 가벼운 Task 목록만 받고 본문 검색·상세는 필요할 때 읽는 구조, 출처 읽기의 증분 범위와 events·usage 변경 때의 보드 재사용, 취소·합류, 숨은 탭 연결 끊기, 표별 패널 재조회, 같은 내용 쓰기 생략
 ---
 
 # 초기 본문 전송을 필요할 때 조회로 바꾼 화면 (screen-demand-read)
@@ -72,7 +72,8 @@ description: 화면 연결이 가벼운 Task 목록만 받고 본문 검색·상
 - **저장소 주소는 출처당 한 번.** `src.repo`가 첫 읽기에서 `consoleRepoURL`로 정해지면 같은 `screenSource` 안에서 다시 git을 부르지 않는다. 출처가 바뀌면 새 `screenSource`다. 이후 다른 연결의 base도 첫 읽기가 정한 주소로 Goal issue 링크를 만든다 (`TestScreenSourceRepoReuse`: 첫 읽기 뒤 `.git`을 지워도 `issue_url`이 유지된다).
 - **이벤트는 커서 뒤만.** 첫 읽기는 `Store.ScreenLastSeq`로 커서만 잡고, 이후에는 `Store.ScreenEvents(after)`가 새 이벤트만 읽는다. SQL이 `model_request` 본문을 개수 요약(`Keep`은 `Keep`+`Items`+`Append` 길이)으로, `model_response`의 항목은 앞 161자까지만 줄여서 돌려준다. 커서를 보드 읽기보다 먼저 관찰하므로 동시 쓰기는 중복될 수는 있어도 건너뛰어지지 않는다.
 - **run 헤더는 필요한 것만.** 첫 읽기·`tables==nil`·`runs` 표 변경일 때는 `ScreenRuns(nil)`로 전체 헤더를 읽고, 그 밖에는 새 이벤트의 `run_id`만 `ScreenRuns(ids)`로 읽어 `screenMergeRuns`로 이전 헤더에 합친다. 로그 메시지(`screenLogs`)는 헤더나 이벤트가 바뀐 Task의 바뀐 행만 만든다.
-- **보드는 일괄 조회.** `consoleTasks`(`console_snapshot.go`)는 Goal·최신 run(`LatestTaskRuns`)·Task(`ConsoleTasks`)·관계(`ConsoleEdges`)·issue 닫기 note·사람 질문(`HumanQuestionsByTask`)을 각각 한 번씩 읽어 Task 행에 붙인다. Task마다 질의하지 않는다. `boardSnapshot`은 실행 generation이 읽는 도중 바뀌면(`ErrExecutionGeneration`) 최대 세 번 다시 읽는다.
+- **보드는 일괄 조회.** `consoleTasks`(`console_snapshot.go`)는 Goal·최신 run(`LatestTaskRuns`)·Task(`ConsoleTasks`)·관계(`ConsoleEdges`)·issue 닫기 note·사람 질문(`HumanQuestionsByTask`)을 각각 한 번씩 읽어 Task 행에 붙인다. Task마다 질의하지 않는다. `LatestTaskRuns`(`core/store/console.go`)는 `status='running'`인 run만, 설계·retro·check·wiki·grade 같은 보조 stage와 예약 Goal을 빼고 Task당 최신 하나를 고르므로, 끝난 run은 보드 행의 `stage`를 정하지 못한다([[exec-control-selection]]의 콘솔 row 실행 상태). `boardSnapshot`은 실행 generation이 읽는 도중 바뀌면(`ErrExecutionGeneration`) 최대 세 번 다시 읽는다.
+- **`events`·`usage`만 바뀌면 보드를 다시 만들지 않는다.** `screenSource.snapshot`은 이벤트 커서와 run 헤더를 읽은 뒤 `screenReuseBoard`로 이전 `last.data`를 그대로 쓸지 정한다. 재사용 조건은 모두 맞아야 한다: 이전 보드가 있고, 이번 알림의 표 이름이 있으며(`base`는 `tables==nil`이라 항상 새로 읽음) 전부 `events` 또는 `usage`이고, 이전 보드를 만든 UTC 날짜(`boardDay`)가 지금과 같고, 새로 읽은 이벤트 중 `note`가 없으며(보드의 issue 닫기·실패 선택·비서 알림 읽기가 note만 고름), `usage`가 있으면 `JudgeTotals`의 전체 요청 수가 이전 보드의 `judge.all.requests`와 같다. 그 밖(`tasks`·`goals`·`runs`·`login`·`run.state`·`inbox.hidden`·`projects`)은 모두 다시 만든다. 날짜 경계를 건너면 한 번 더 만들 뿐 낡은 보드를 재사용하지 않는 쪽으로 어긋난다(코드 주석). 재사용해도 새 이벤트의 로그(`screenLogs`)와 `tables` 알림은 평소대로 나가고 `screenRows` 비교는 같은 보드끼리라 `rows`가 비어 나간다. `caseScreenBoardReuse`는 `model_request`·`model_response`·`tool_call`·`tool_result` 이벤트와 `usage`만 바뀐 경우를 재사용으로, `note`·다른 판정 호출·날짜 경계·위 표들을 재생성으로 고정한다. 모델 호출 중 쏟아지는 이 이벤트들이 Task·Goal·Inbox 전체 읽기를 일으키지 않게 하는 구조로 읽히지만, 호출 빈도와 시간 이득은 이 위키가 측정하지 않았다.
 - **새 연결은 항상 새로 읽는다.** `base`는 연결이 끊겼다 돌아온 경우를 포함해 새 연결마다 `rebuild`를 한 번 한다. 마지막 구독자가 빠지면 출처는 닫히고 다음 연결이 새 `screenSource`를 만든다.
 
 ## 숨은 탭은 연결을 들고 있지 않는다 (`hidden-tab-disconnect`)
@@ -89,12 +90,22 @@ description: 화면 연결이 가벼운 Task 목록만 받고 본문 검색·상
 `70-screen.js`의 읽기는 신호마다 새 요청을 쌓지 않고 합친다.
 
 - `readPanels`는 `(주소 소유자, 출처)` 키마다 진행 중인 읽기 하나만 둔다. 읽는 동안 온 SSE `tables` 이름은 같은 읽기의 `tables` 집합에 합치고 `again`을 세워 끝난 뒤 한 번 더 돈다 (`panelRounds`). 주소가 바뀌면(`owner!==addressKey`) 다음 바퀴를 돌지 않는다.
-- 어떤 패널을 다시 읽을지는 표 이름으로 정한다 (`panelTables`: 상세 `task`는 `tasks`·`runs`·`events`, `usage`는 `usage`·`quotas` 등). `base`가 참이면 모든 패널이 대상이다. 받은편지함은 행으로 도착하므로 `inbox.hidden` 이름만 `paintInbox`를 부르고 보드를 다시 읽지 않는다.
+- 어떤 패널을 다시 읽을지는 표 이름으로 정한다. `panelTables`(`70-screen.js`)는 `task: tasks·runs·events`, `goal: goals·tasks`, `decision: events·runs·task_inputs·design_chats·design_turns`, `design: design_chats·design_turns·design_attachments·design_drafts·runs·tasks·task_inputs`, `done: tasks·goals·runs`, `usage: usage·quotas·quota_observations·login·projects`, `quotas: quotas·login`, `compare: goals·tasks·runs·task_edges·events`, `inbox: inbox.hidden`다. 그래서 `events`·`runs` 커밋은 사용량 분석 화면을 다시 계산하지 않고, 열린 화면과 무관한 표(`design_turns`, `usage`)는 `/tasks`에서 요청을 만들지 않는다. 다른 출처의 알림은 그 출처가 보이는 화면(`visibleSource`)이나 대화 목록(`listOnly`)에만 읽기를 만든다. `base`가 참이면 모든 패널이 대상이다. 이 대응은 `console_rows_test.mjs`가 요청 경로 목록으로 고정한다(`tables(['events','runs'])` 뒤 요청 없음, `design_turns`는 `/api/design` 하나, 사용량 중첩 읽기는 첫 바퀴에 합류하고 이후 한 바퀴). 받은편지함은 행으로 도착하므로 `inbox.hidden` 이름만 `paintInbox`를 부르고 보드를 다시 읽지 않는다.
 - 수동 새로고침(`48-refresh.js`의 `refresh`)은 진행 중이면 `refreshAgain`만 세워 같은 요청에 합류한다. `readVisiblePanels`는 시작 출처와 열린 상세·결정 목록·검색 중인 출처만 읽는다 ([[review-lessons]]의 L18088.0).
 - 서버가 보낸 `rows`는 `screenRows`가 키별로 병합하고(`mergeRows`) 바뀐 키가 Task 목록이면 보드 검색을 `dirty`로 표시해 다시 읽는다.
 
+## 같은 내용은 다시 쓰지 않는다 (설계 대화 화면)
+
+설계 대화 controller(`design.js.d/`)는 자주 다시 그리는 영역에서 직전과 같은 값을 DOM에 다시 쓰지 않는다. 입력 포커스·IME·스크롤 위치를 DOM 교체가 깨뜨리는 일을 줄이는 쪽이 같은 규칙의 다른 효과다.
+
+- `12-panels.js`의 `put(node, html)`은 `node.designHTML`과 새 HTML이 같으면 아무것도 하지 않는다. 대화 본문(`16-contents.js`, `26-files.js`의 `renderQueue`), 초안 패널, 대화 목록, 로컬 말풍선(`30-send.js`의 `paintLocal`), 보내기/중지 아이콘(`paintSend`), 모델 목록·선택 상자, 상태 아이콘이 이 함수를 지난다. 결정 카드가 열려 입력 중이면 같은 HTML 비교에 더해 카드와 그 조상 사슬은 두고 형제만 바꾸는 `putChoiceMessages`로 간다(카드를 DOM 밖으로 뺐다 넣으면 IME가 끊김).
+- `14-draw.js`의 `foldFace`는 접힘 버튼의 얼굴(이름+펼침 상태)이 같으면 `innerHTML`을 쓰지 않고, `paintProject`는 프로젝트 메뉴 내용이 같으면(`menu.projectContent`) 메뉴를 다시 만들지 않는다. 메뉴 내용이 바뀔 때만 포커스 중인 옵션을 값으로 찾아 돌려준다.
+- 진행 중 턴의 경과 시간은 보일 때·대기 턴이 있을 때만 1초 타이머가 돌며 `paintProgress`만 다시 쓴다(`20-progress.js`의 `progressClocks`).
+
+이 절의 사실은 현재 코드에서 읽은 것이다. 위 변경이 어느 Goal 단계에서 들어갔는지, 쓰기 횟수가 얼마나 줄었는지는 이 위키가 측정하지 않았다.
+
 ## 확인 범위
 
-계약 검사는 `docs/core/TESTS.md`의 `ConsoleData`(검색·목록 투영), `ConsoleScreen`(`cmd/theora/screen_rows_contract_test.go`, `screen_source_test.go`, `console_rows_test.mjs`의 `rowsBrowser`), `ConsoleDesign`, `UILifecycle`(`ui_lifecycle_contract_test.go`)에 있다. 목록 투영은 `console_list_rows_test.go`, 송신은 `console_stream_test.go`, 검색은 `console_search_contract_test.go`다. 이 위키는 그 테스트를 실행하지 않았다. 설계가 착륙 뒤 운영 관찰로 남긴 것(Chromium/Edge의 세 해상도 라이트/다크 화면, 전송 본문 비노출 관찰, `.theora/evidence/screen-demand-read/`)과 실제 iPhone 재발 여부는 확인하지 못했다.
+계약 검사는 `docs/core/TESTS.md`의 `ConsoleData`(검색·목록 투영, 실행 상태 `ExecutionActivity`·`MergeActivity`), `ConsoleScreen`(`cmd/theora/screen_rows_contract_test.go`의 `ScreenBoardReuse` 사례, `screen_source_test.go`, `console_rows_test.mjs`의 `rowsBrowser`), `ConsoleDesign`, `UILifecycle`(`ui_lifecycle_contract_test.go`)에 있다. 목록 투영은 `console_list_rows_test.go`, 송신은 `console_stream_test.go`, 검색은 `console_search_contract_test.go`다. 이 위키는 그 테스트를 실행하지 않았다. 설계가 착륙 뒤 운영 관찰로 남긴 것(Chromium/Edge의 세 해상도 라이트/다크 화면, 전송 본문 비노출 관찰, `.theora/evidence/screen-demand-read/`)과 실제 iPhone 재발 여부는 확인하지 못했다.
 
 관련: 이 Goal의 경로 소유는 [[feature-owned-files]], JSON 읽기 오류 출처 표시는 [[console-ui]]의 해당 절, 보드 화면은 [[console-board-and-detail]], 대화 SSE는 [[design-chat]], 결과 표는 [[recent-goals]].

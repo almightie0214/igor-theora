@@ -16,6 +16,10 @@ description: Task 보드·상세의 실행 버튼과 다시 시작(restart) 동�
 - 콘솔 행·상세는 blocked Task에 선택 여부와 관계없이 `restart`(아이콘 play, 이름 `다시 시작`, 설명 "막힘을 풀고 이 Task를 처음부터 다시 시작합니다. 남은 질문·작업은 버립니다.")를 보낸다 (`views.js.d/16-board.js`의 `taskExecution`). 이 문구가 설명하는 동작과 저장소의 closed 거부가 화면에서 어떻게 보이는지는 확인하지 못했다. 공개 서버 `/task/retry`와 CLI `task retry`는 제공하지 않는다.
 - 요청 중 의도 판정 `groupOn`(`console.js.d/04-execution.js`)은 대기 중인 동작이 `stop`이 아니면(`start`·`restart`) 켜짐으로 센다. Goal·프로젝트 전체 토글과 상태별 묶음 머리가 이 판정을 공유하므로, 응답을 기다리는 사이 SSE가 행을 다른 묶음으로 옮겨도 묶음 동작이 뒤집히지 않는다. 묶음·전체 전송이 보내는 동작은 계속 `start`/`stop`이다. 상태별 묶음 머리는 확인창에서 고정한 Task 목록을 프로젝트당 `scope:tasks` 한 요청으로 보내고 화면 갱신도 프로젝트 수에 비례한다 ([[task-batch-execution]]).
 
+## 진행 중으로 세는 기준
+
+보드의 상태별 개수는 저장 상태 `running`이 아니라 row의 `execution.active`를 따른다(Task row 표시가 어떤 필드를 읽는지는 개수 계산 밖이라 이 위키가 대조하지 않았다). 엔진이 살아 있고 Task가 `running`이면 열린 run이 없는 병합 직후(merge run은 끝났고 `AttemptMerged` 전)에도 active이고, `running`인데 엔진이 꺼져 있으면 `waiting`으로 센다. 서버(`consoleCountStatus`)와 브라우저(`console.js.d/06-board-data.js`의 검색 중 재계산)가 같은 규칙을 쓴다. 자세한 판정은 [[exec-control-selection]]의 콘솔 row 실행 상태에 있다.
+
 ## Goal별 보드: 네 칸 머리와 ID 묶음 정렬
 
 **왜.** Goal 머리가 전 열을 덮는 한 칸이라 ID 열에 Goal 번호가 놓이지 않았고, ID 머리의 방향이 Task 비교(`seq`)에만 적용되어 Goal 순서를 바꿀 수 없었다. 정렬 대상이 Goal 묶음인지 Task인지 구별하지 않은 것이 원인이다 (`goal-id-order` Goal).

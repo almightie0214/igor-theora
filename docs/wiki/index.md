@@ -17,7 +17,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[task-lifecycle]] — 상태 전이(blocked는 Close뿐), 단계(capture → review[후보 전용 검사 포함] → gate → merge), 재시작 재개(`resumeEntry`: capture부터 다시), 스케줄러와 빈자리 배정(선점 없음), wake의 일괄 그래프 읽기
 - [[fresh-attempt]] — 소진 실패를 `graph.ChooseFailure`가 횟수로 고르는 재시도(다음 모델·새 대화·새 worktree) 뒤 분할, 적용·`failure_choice` 알림, 재시작 때의 이어가기와 분할 뒤 새 prepare, reopen
 - [[engine-process]] — 감독 부모/엔진 자식/UI, 초기화 순서와 실패 중단, wake, Goal 완료 때의 일괄 재빌드 판정(같은 head 반복 시 Git 0회)과 상한 없는 안전 교체 대기, 부모의 후보 바이너리 수용과 복귀·수정 Goal 없음, 지워진 실행 바이너리 revision 게이트, 설정 판본
-- [[exec-control-selection]] — 실행 제어가 저장된 실행 선택 하나인 이유와 구조, 지워진 계약·mode·긴급종료, 냉기동, 엔진 준비를 `run.state` 변경 신호로 기다리는 대기, DB 판본 호환 규칙, 비교 Goal 시작·종료
+- [[exec-control-selection]] — 실행 제어가 저장된 실행 선택 하나인 이유와 구조, 콘솔 row의 실행 상태(엔진이 살아 있고 `running`이면 병합 직후도 진행 중), 지워진 계약·mode·긴급종료, 냉기동, 엔진 준비를 `run.state` 변경 신호로 기다리는 대기, DB 판본 호환 규칙, 비교 Goal 시작·종료
 - [[task-batch-execution]] — 상태별 보드 헤더의 일괄 시작·정지가 프로젝트당 `scope:tasks` 한 요청·한 transaction인 구조, Open의 native optimize, 알림 조회의 후보 먼저 고르기
 - [[implementer-commands]] — 구현 명령의 허용 목록·승인 제거, 고정 거부 정책, 구현자 `go test`는 `-run` 하나의 좁은 형태만 허용하는 정책, POSIX 파일 명령(grep·cat·ls·bash 등)을 파일 도구로 안내하는 `run` 사전 응답, 무출력 한도(`tools.run_idle_timeout`), 좁힌 환경, 제거된 Task 명령 승인과 남은 비서 승인
 - [[task-git-state]] — 재시작으로 열린 attempt의 Task worktree를 `resumeTree`가 한 번 판정하는 규칙(salvage 뒤 교체), `gitops.TaskState`·`Registration`, salvage 파일, 지워진 Git 의도 저널과 물려받기
@@ -50,7 +50,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 
 - [[usage-analysis]] — `usage` 표 기반 응답별 사용량·두 캐시 지표, 계정 한도 이력, 필터·그래프와 해석 경계
 - [[console-ui]] — 서버 경계, 번들·갱신 경로, 공통 로그의 머리·본문 폭과 스크롤, JSON 읽기 오류 출처, 엔진 상태·재시작 토스트, 아이콘
-- [[screen-demand-read]] — 목록 행에서 `spec`·`touches` 분리, 보드 본문 검색을 `/api/project-search` 키 조회로 바꾼 구조(`27-board-search.js`), 공유 출처 읽기의 증분 범위·취소·합류, 숨은 탭에서 SSE를 끊고 다시 연결하는 규칙, 브라우저 읽기 합류, SSE 고정 5초 송신 제한 제거와 요청 수명 취소
+- [[screen-demand-read]] — 목록 행에서 `spec`·`touches` 분리, 보드 본문 검색을 `/api/project-search` 키 조회로 바꾼 구조(`27-board-search.js`), 공유 출처 읽기의 증분 범위·취소·합류, `events`·`usage`만 바뀌면 보드를 재사용하는 `screenReuseBoard`, 숨은 탭에서 SSE를 끊고 다시 연결하는 규칙, 표별 패널 재조회(`panelTables`)와 브라우저 읽기 합류, 설계 대화의 같은 내용 쓰기 생략(`put`), SSE 고정 5초 송신 제한 제거와 요청 수명 취소
 - [[decision-view]] — 결정의 명시 원천·응답·질문 연결, 읽기 전용 API와 콘솔 목록·상세 왕복
 - [[console-asset-package]] — 콘솔 화면 자산이 `cmd/theora/console` Go 패키지인 이유와 조립 함수, Go 값이 필요 없는 화면 JS 시나리오의 동시 실행 자리와 `cmd/theora`에 남은 것, git 재검사 정리, 고정 대기 주입점, `cmd/affected` 선택 규칙
 - [[console-route-contract]] — HTTP 경로가 기능 파일의 `consoleRoute` 선언 하나로 정해지는 구조, `consoleRoutes()` 합성·중복 검사, 요청 처리 순서, 새 endpoint를 더할 자리
